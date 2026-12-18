@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpState
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCacheBase
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -14,13 +14,19 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `UnivHeapDen`-Backed `TcLowerCicInv` HashMap & PSet Externs (`14`–`18`)
+# Zero-Mock `LkTwoZoneExtInv`-Backed HashMap & PSet Externs (`14`–`18`, `UnivTcCicEnvWpCache`)
 
 Architecture-free (`0` ISA imports, `XPost := False`, `<= std3`, `0` `sorry`, `0` `maxHeartbeats`,
 direct `#assert_std3` on 100% of public declarations) companion module discharging ALL `5`
 HashMap and PSet extern fields of `TcLowerCicInv` (`sf_mapInsert_ok`, `sf_mapFind_whnf_sound`,
-`sf_mapFind_infer_sound`, `sf_psetInsert_ok`, `sf_psetContains_defEq_sound`) plus shared
-cache-disjointness and heap-reachability lemmas used by `UnivTcCicEnvWp`.
+`sf_mapFind_infer_sound`, `sf_psetInsert_ok`, `sf_psetContains_defEq_sound`) over unified
+`LkTwoZoneExtInv` (`[P0-5]`):
+
+- **`[P1-2]` Binder-name obstruction removed**: `SfMapInferBindCompat` is completely eliminated;
+  `sf_mapFind_infer_sound` returns alpha-equiv-invariant `SfTcInferPost`.
+- **`[P0-3]` Scoped cache entries**: all 5 cache ops respect `(lps, fvSt)`-scoped `SfCtxCompat`.
+- **`[P0-4]` Honest eviction & OOM RC safety**: `SfMapEvictSafe` adds `ent.val ≠ vNew` and uses
+  real `LkDecOomSafeOnExt` + `lkWorklistDropOomSafe_incAtN` (also reused by `sf_applyRevArgs_spec`).
 -/
 
 set_option autoImplicit false
@@ -34,6 +40,10 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
@@ -54,9 +64,15 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWp
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpCore
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpZoneEx
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBridges
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpMaps
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpState
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCacheBase
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -71,622 +87,177 @@ open scoped LeanQbe.T.FC
 
 public section
 
-/-! ## 1. HashMap & PSet Slot Accessors, Safety Predicates, & Externs 14–18 -/
 
-@[expose] def sfGetMap (cs : SfTcCaches) : SfCacheSlot → SfMapState
-  | .infer => cs.mInfer | .inferOnly => cs.mInferOnly | .whnf => cs.mWhnf
-  | .whnfCore => cs.mWhnfCore | .unfold => cs.mUnfold
+/-! ## 1. All `5` HashMap & PSet Extern Discharges (`14`–`18`) -/
 
-@[expose] def sfSetMap (cs : SfTcCaches) (slot : SfCacheSlot) (ms : SfMapState) :
-    SfTcCaches :=
-  match slot with
-  | .infer => { cs with mInfer := ms } | .inferOnly => { cs with mInferOnly := ms }
-  | .whnf => { cs with mWhnf := ms } | .whnfCore => { cs with mWhnfCore := ms }
-  | .unfold => { cs with mUnfold := ms }
+private def lkZoneCore_cast_ext {rt : BitVec 64} {H : LkHeapMap} {e1 e2 : AllocMap}
+    (h : e1 = e2) (w : LkZoneCoreData rt H [] LkHeapMap.empty 0 e1 0) :
+    LkZoneCoreData rt H [] LkHeapMap.empty 0 e2 0 := h ▸ w
 
-@[expose] def sfRestMapMem (cs : SfTcCaches) (slot : SfCacheSlot) (st : BitVec 64) :
-    Mem 64 → Prop :=
-  match slot with
-  | .infer => cs.mInferOnly.mem (st + 64#64) ⋆ cs.mWhnf.mem (st + 88#64) ⋆
-      cs.mWhnfCore.mem (st + 112#64) ⋆ cs.mUnfold.mem (st + 136#64) ⋆
-      cs.pDefEq.mem (st + 160#64) ⋆ cs.pFail.mem (st + 184#64)
-  | .inferOnly => cs.mInfer.mem (st + 40#64) ⋆ cs.mWhnf.mem (st + 88#64) ⋆
-      cs.mWhnfCore.mem (st + 112#64) ⋆ cs.mUnfold.mem (st + 136#64) ⋆
-      cs.pDefEq.mem (st + 160#64) ⋆ cs.pFail.mem (st + 184#64)
-  | .whnf => cs.mInfer.mem (st + 40#64) ⋆ cs.mInferOnly.mem (st + 64#64) ⋆
-      cs.mWhnfCore.mem (st + 112#64) ⋆ cs.mUnfold.mem (st + 136#64) ⋆
-      cs.pDefEq.mem (st + 160#64) ⋆ cs.pFail.mem (st + 184#64)
-  | .whnfCore => cs.mInfer.mem (st + 40#64) ⋆ cs.mInferOnly.mem (st + 64#64) ⋆
-      cs.mWhnf.mem (st + 88#64) ⋆ cs.mUnfold.mem (st + 136#64) ⋆
-      cs.pDefEq.mem (st + 160#64) ⋆ cs.pFail.mem (st + 184#64)
-  | .unfold => cs.mInfer.mem (st + 40#64) ⋆ cs.mInferOnly.mem (st + 64#64) ⋆
-      cs.mWhnf.mem (st + 88#64) ⋆ cs.mWhnfCore.mem (st + 112#64) ⋆
-      cs.pDefEq.mem (st + 160#64) ⋆ cs.pFail.mem (st + 184#64)
+private theorem lkZoneCore_cast_ext_fields {rt : BitVec 64} {H : LkHeapMap} {e1 e2 : AllocMap}
+    (h : e1 = e2) (w : LkZoneCoreData rt H [] LkHeapMap.empty 0 e1 0) :
+    (lkZoneCore_cast_ext h w).regs = w.regs ∧ (lkZoneCore_cast_ext h w).live = w.live ∧
+    (lkZoneCore_cast_ext h w).rm = w.rm ∧ (lkZoneCore_cast_ext h w).addrs = w.addrs ∧
+    (lkZoneCore_cast_ext h w).dsRest = w.dsRest ∧
+    (lkZoneCore_cast_ext h w).dsCapBytes = w.dsCapBytes := by
+  subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-@[expose] def sfGetPset (cs : SfTcCaches) : SfPsetSlot → SfPsetState
-  | .defEq => cs.pDefEq | .fail => cs.pFail
+private theorem lkDecRc1_incRcN_eq_or_sticky_c (h : LeanObjHdr) (h0 : h.rc ≠ 0#32) :
+    lkDecRc1 (lkIncRcN h 1) = h ∨ lkRcIsLastRef (lkDecRc1 (lkIncRcN h 1)).rc = false := by
+  have hcond : ¬ ((1 : Nat) = 0 ∨ h.rc = 0#32) := fun hc => hc.elim (by decide) h0
+  have hstLo : 2 ^ 31 ≤ lkRcSticky.toNat := by decide
+  have hstLe : lkRcSticky.toNat ≤ lkRcStickyDrop.toNat := by decide
+  have hskLo : 2 ^ 31 ≤ lkRcStuckSt.toNat := by decide
+  have hskLe : lkRcStuckSt.toNat ≤ lkRcStickyDrop.toNat := by decide
+  have h1Pos : 1 ≤ h.rc.toNat := Nat.pos_of_ne_zero fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+  have hstickyNoop : ∀ x : LeanObjHdr,
+      2 ^ 31 ≤ x.rc.toNat → x.rc.toNat ≤ lkRcStickyDrop.toNat → lkDecRc1 x = x := by
+    intro x hlo hhi; unfold lkDecRc1
+    have c1 : ¬ (1 < x.rc.toNat ∧ x.rc.toNat < 2 ^ 31) := by omega
+    have c2 : ¬ (lkRcStickyDrop.toNat < x.rc.toNat ∧ x.rc.toNat < 0xFFFFFFFF) := by omega
+    rw [ite_eq_right c1, ite_eq_right c2]
+  unfold lkIncRcN; rw [ite_eq_right hcond]
+  by_cases hlt : h.rc.toNat < 2 ^ 31
+  · rw [ite_eq_left hlt]
+    by_cases hlt1 : h.rc.toNat + 1 < 2 ^ 31
+    · rw [ite_eq_left hlt1]; left; unfold lkDecRc1
+      have htn : (BitVec.ofNat 32 (h.rc.toNat + 1)).toNat = h.rc.toNat + 1 := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      rw [ite_eq_left (by dsimp only; rw [htn]; omega)]
+      have hrcEq : BitVec.ofNat 32 (h.rc.toNat + 1) - 1#32 = h.rc := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; rw [htn]; change 1 ≤ _; omega), htn,
+          show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
+      cases h; simp only [LeanObjHdr.mk.injEq, and_true]; exact hrcEq
+    · rw [ite_eq_right hlt1]; right; rw [hstickyNoop _ hskLo hskLe]
+      exact rcAtLeast1More_not_lastRef (rc1 := h.rc) (Or.inr (Or.inl ⟨hskLo, hskLe⟩)) h0
+  · rw [ite_eq_right hlt]
+    by_cases hleS : h.rc.toNat ≤ lkRcSticky.toNat
+    · rw [ite_eq_left hleS]; left; exact hstickyNoop h (by omega) (Nat.le_trans hleS hstLe)
+    · rw [ite_eq_right hleS]
+      by_cases h1 : 1 < h.rc.toNat - lkRcSticky.toNat
+      · rw [ite_eq_left h1]
+        have hsubN : (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat = h.rc.toNat - 1 := by
+          have := h.rc.isLt; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        by_cases hsd : h.rc.toNat - 1 ≤ lkRcStickyDrop.toNat
+        · right
+          rw [hstickyNoop _ (by dsimp only; rw [hsubN]; omega)
+            (by dsimp only; rw [hsubN]; exact hsd)]
+          exact rcAtLeast1More_not_lastRef (rc1 := h.rc)
+            (Or.inr (Or.inl ⟨by dsimp only; rw [hsubN]; omega,
+              by dsimp only; rw [hsubN]; exact hsd⟩)) h0
+        · left; unfold lkDecRc1
+          have c1 : ¬ (1 < (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat ∧
+              (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat < 2 ^ 31) := by rw [hsubN]; omega
+          have c2 : lkRcStickyDrop.toNat < (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat ∧
+              (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat < 0xFFFFFFFF := by
+            have := h.rc.isLt; rw [hsubN]; omega
+          rw [ite_eq_right c1, ite_eq_left c2]
+          have hrcEq : BitVec.ofNat 32 (h.rc.toNat - 1) + 1#32 = h.rc := by
+            apply BitVec.eq_of_toNat_eq
+            have := h.rc.isLt
+            rw [BitVec.toNat_add, hsubN, show (1#32 : BitVec 32).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]; omega
+          cases h; simp only [LeanObjHdr.mk.injEq, and_true]; exact hrcEq
+      · rw [ite_eq_right h1]; right; rw [hstickyNoop _ hstLo hstLe]
+        exact rcAtLeast1More_not_lastRef (rc1 := h.rc) (Or.inr (Or.inl ⟨hstLo, hstLe⟩)) h0
 
-@[expose] def sfSetPset (cs : SfTcCaches) (slot : SfPsetSlot) (ps : SfPsetState) :
-    SfTcCaches :=
-  match slot with
-  | .defEq => { cs with pDefEq := ps } | .fail => { cs with pFail := ps }
+private theorem lkTwoZoneExt_dec_oom_keep_v {M : Nat} {rt v o : BitVec 64} {H : LkHeapMap}
+    {S0 : BitVec 64 → Prop} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]}
+    (hExtFr : LkExtFramed ext F)
+    (htc1 : LkHeapTcWf M (H.incAtN v 1))
+    (hcs1 : ∀ p obj, (H.incAtN v 1) p = some obj → LkObjCsSzWf obj)
+    (hSv : S0 v) (hvLive : ∃ ov, H v = some ov)
+    (hrcV : ∀ ov, H v = some ov → ov.hdr.rc ≠ 0#32)
+    (hEv : o ≠ v → LkDecOomSafeOnExt M H S0 o)
+    (hm : (LkTwoZoneExtInv rt (H.incAtN v 1) LkPersistMap.empty ext ⋆ F) m)
+    (hQ : ∀ r H2 m', LkHeapLeOn S0 (H.incAtN v 1) H2 → LkHeapTcWf M H2 →
+      (∀ p obj, H2 p = some obj → LkObjCsSzWf obj) →
+      ((∀ S, HeapClosed H S → LkDecOomSafeOnExt M H S v) →
+        ∀ S, HeapClosed H2 S → LkDecOomSafeOnExt M H2 S v) →
+      (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m') :
+    lkDecExtCoreSpec (rt, o, ()) m Q (fun _ _ _ _ => False) := by
+  let H1 := H.incAtN v 1
+  have hInc := heapIncAt_of_incAtN (H := H) (v := v) hrcV
+  obtain ⟨ov, hov⟩ := hvLive
+  by_cases hovEq : o = v
+  · subst hovEq
+    have hnf := heapIncAt_nonFreeAt hInc ⟨ov, hov⟩
+    refine lkTwoZoneExt_dec_nonfree_step hExtFr hm hnf fun m' hm' => ?_
+    refine hQ 0#32 (H1.decSharedAt o) m' (lkHeapLe_of_decSharedAt H1 o).to_on
+      (lkHeapTcWf_decSharedAt htc1 o) (lkObjCsSzWf_decSharedAt hcs1 o) ?_ hm'
+    intro hOomV S hclS
+    have hH1o : H1 o = some { ov with hdr := lkIncRcN ov.hdr 1 } := by
+      unfold H1 LkHeapMap.incAtN; rw [hov]; simp [LkHeapMap.insert]
+    rcases lkDecRc1_incRcN_eq_or_sticky_c ov.hdr (hrcV ov hov) with hEq | hnl
+    · have hHeapEq : H1.decSharedAt o = H := by
+        funext q; unfold LkHeapMap.decSharedAt; rw [hH1o]; dsimp only
+        by_cases hqo : q = o
+        · subst hqo; simp [LkHeapMap.insert, hEq, hov]
+        · simp only [LkHeapMap.insert, hqo, ↓reduceIte]; exact hInc.1 q hqo
+      rw [hHeapEq] at hclS ⊢; exact hOomV S hclS
+    · left; unfold LkHeapMap.decSharedAt; rw [hH1o]; dsimp only
+      exact Or.inr (Or.inr ⟨{ ov with hdr := lkDecRc1 (lkIncRcN ov.hdr 1) },
+        by simp [LkHeapMap.insert], hnl⟩)
+  · rcases hEv hovEq with hnf | ⟨eo, steps, ho, hlast, hdrop⟩
+    · have hnf1 : LkDecNonFreeAt H1 o := by
+        rcases hnf with rfl | hsc | ⟨eo, heo, hnl⟩
+        · exact Or.inl rfl
+        · exact Or.inr (Or.inl hsc)
+        · exact Or.inr (Or.inr ⟨eo, by dsimp only [H1]; rw [hInc.1 o hovEq]; exact heo, hnl⟩)
+      refine lkTwoZoneExt_dec_nonfree_step hExtFr hm hnf1 fun m' hm' => ?_
+      refine hQ 0#32 (H1.decSharedAt o) m' (lkHeapLe_of_decSharedAt H1 o).to_on
+        (lkHeapTcWf_decSharedAt htc1 o) (lkObjCsSzWf_decSharedAt hcs1 o) ?_ hm'
+      intro _ _ _
+      left
+      have hH1v : H1 v = some { ov with hdr := lkIncRcN ov.hdr 1 } := by
+        unfold H1 LkHeapMap.incAtN; rw [hov]; simp [LkHeapMap.insert]
+      have hDecV : (H1.decSharedAt o) v = some { ov with hdr := lkIncRcN ov.hdr 1 } := by
+        unfold LkHeapMap.decSharedAt; cases h1o : H1 o with
+        | none => exact hH1v
+        | some _ => simp [LkHeapMap.insert, Ne.symm hovEq, hH1v]
+      exact Or.inr (Or.inr ⟨_, hDecV,
+        rcAtLeast1More_not_lastRef (rcAtLeast1More_inc1 ov.hdr (hrcV ov hov)) (hrcV ov hov)⟩)
+    · have hIncEr : HeapIncAt v (H.erase o) (H1.erase o) := by
+        refine ⟨fun q hqv => by
+          by_cases hqo : q = o
+          · subst hqo; simp [LkHeapMap.erase]
+          · dsimp only [H1]; simp [LkHeapMap.erase, hqo, hInc.1 q hqv], ?_⟩
+        rw [lkHeapMap_erase_ne _ (Ne.symm hovEq), lkHeapMap_erase_ne _ (Ne.symm hovEq)]
+        exact hInc.2
+      have hdropHi := lkWorklistDropOomSafe_incAtN hSv ⟨ov, hov⟩ steps o eo (H.erase o) []
+        LkHeapMap.empty hdrop (H1.erase o) hIncEr
+      have hleBack : LkHeapLe H1 H := by
+        intro q ob _ hq; by_cases hqv : q = v
+        · subst hqv; have h2 := hInc.2; rw [hov] at h2
+          obtain ⟨oh, hoh, _, _, _, hpay, htag, hoth, hcs, _⟩ := h2
+          dsimp only [H1] at hq; rw [hoh] at hq; injection hq with hEq; subst hEq
+          exact ⟨ov, hov, hpay.symm, htag.symm, hoth.symm, hcs.symm⟩
+        · dsimp only [H1] at hq; rw [hInc.1 q hqv] at hq; exact ⟨ob, hq, rfl, rfl, rfl, rfl⟩
+      refine lkTwoZoneExt_dec_free_step hExtFr hm (by rw [hInc.1 o hovEq]; exact ho)
+        hlast hdropHi fun H2 m' ⟨H_base, hInc', hleB, htcB, hcsB⟩ hm' => ?_
+      have hvBase : ∃ ob, H_base v = some ob := by
+        obtain ⟨ob, hob, _⟩ := hleB v ov hSv hov; exact ⟨ob, hob⟩
+      exact hQ 1#32 H2 m' (hleBack.to_on.trans (hleB.trans (heapIncAt_to_heapLe hInc').to_on))
+        (heapIncAt_to_heapTcWf hInc' htcB) (heapIncAt_to_csSzWf hInc' hcsB)
+        (fun _ _ _ => Or.inl (heapIncAt_nonFreeAt hInc' hvBase)) hm'
 
-@[expose] def sfRestPsetMem (cs : SfTcCaches) (slot : SfPsetSlot) (st : BitVec 64) :
-    Mem 64 → Prop :=
-  match slot with
-  | .defEq => cs.mInfer.mem (st + 40#64) ⋆ cs.mInferOnly.mem (st + 64#64) ⋆
-      cs.mWhnf.mem (st + 88#64) ⋆ cs.mWhnfCore.mem (st + 112#64) ⋆
-      cs.mUnfold.mem (st + 136#64) ⋆ cs.pFail.mem (st + 184#64)
-  | .fail => cs.mInfer.mem (st + 40#64) ⋆ cs.mInferOnly.mem (st + 64#64) ⋆
-      cs.mWhnf.mem (st + 88#64) ⋆ cs.mWhnfCore.mem (st + 112#64) ⋆
-      cs.mUnfold.mem (st + 136#64) ⋆ cs.pDefEq.mem (st + 160#64)
-
-/-- Honest RC/eviction-safety side-condition for `lk_expr_map_insert` updating an existing slot:
-every evicted cached value either has `rc ≠ 1` (`lkRcIsLastRef = false`) or is unreachable from the
-post-update closed root set `SfTcRootSet`. -/
-@[expose] def SfMapEvictSafe (cfg : SfTcConfig) (env : SpecVEnv) (lkenv : LkEnv)
-    (Ψ : CodeSpecEnv) (H : LkHeapMap) (Δ : VLCtx) (lps : List LkName) (k : Nat)
-    (slot : SfCacheSlot) (vNew : BitVec 64) (E : BitVec 64 → Prop) (m : Mem 64) : Prop :=
-  ∀ (R : Mem 64 → Prop) (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
-    (addrs : List (BitVec 64)) (dyn : SfTcDyn) (cs : SfTcCaches),
-    cs.Wf env lkenv live H → dyn.fl.toNat ≤ k →
-    VLCtx.WF env lps.length Δ.entries → VLCtx.FVarsNodup Δ.entries →
-    LiveVLCtxChainWf env lkenv lps H dyn.head Δ.entries → LiveLpsIn H dyn.lpP lps →
-    (SfHeapCore cfg.rt regs live rm H addrs ⋆
-     lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-       dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-     cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-     region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-     cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-     lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R) m →
-    ∀ (msA : SfMapState) (dst : Nat) (hdst : dst < msA.es.length),
-      (∀ e ∈ msA.es, e.state ≠ 0#32 →
-        ∃ e0 ∈ (sfGetMap cs slot).es, e0.state ≠ 0#32 ∧ e0.val = e.val) →
-      (msA.es[dst]'hdst).state ≠ 0#32 →
-      let ent := msA.es[dst]'hdst
-      let csPost := sfSetMap cs slot { msA with es := msA.es.set dst { ent with val := vNew } }
-      ∀ obj, H ent.val = some obj →
-        lkRcIsLastRef obj.hdr.rc = false ∨ ¬ SfTcRootSet lkenv H dyn csPost E ent.val
-
-/-- Outer-lambda binder compatibility for `infer` cache collision (`True` for `.whnf`/`.whnfCore`/
-`.unfold`, for all non-`.lam` keys, and vacuously on every cache miss). -/
-@[expose] def SfMapInferBindCompat (cfg : SfTcConfig) (env : SpecVEnv) (lkenv : LkEnv)
-    (Ψ : CodeSpecEnv) (H : LkHeapMap) (Δ : VLCtx) (lps : List LkName) (k : Nat)
-    (slot : SfCacheSlot) (kExpr : LkExpr) (m : Mem 64) : Prop :=
-  (slot = .infer ∨ slot = .inferOnly) →
-    ∀ (R : Mem 64 → Prop) (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
-      (addrs : List (BitVec 64)) (dyn : SfTcDyn) (cs : SfTcCaches),
-      cs.Wf env lkenv live H → dyn.fl.toNat ≤ k →
-      VLCtx.WF env lps.length Δ.entries → VLCtx.FVarsNodup Δ.entries →
-      LiveVLCtxChainWf env lkenv lps H dyn.head Δ.entries → LiveLpsIn H dyn.lpP lps →
-      (SfHeapCore cfg.rt regs live rm H addrs ⋆
-       lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-         dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-       cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-       region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-       cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-       lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R) m →
-      ∀ e ∈ (sfGetMap cs slot).es, e.state ≠ 0#32 → ∀ eK, LiveExprIn H e.key eK →
-        eK.eqv kExpr = true → LkExprLamBinderMatch kExpr eK
-
-private theorem lkSyntax_beq_symm_aux :
-    (∀ s1 s2 : LkSyntax, s1.beq s2 = true → s2.beq s1 = true) ∧
-    (∀ xs ys : List LkSyntax, LkSyntax.beqList xs ys = true → LkSyntax.beqList ys xs = true) := by
-  have hsub : ∀ r1 r2 : LkSubstringRaw, r1.beq r2 = true → r2.beq r1 = true := by
-    intro r1 r2 h; unfold LkSubstringRaw.beq at h ⊢; simp only [beq_iff_eq] at h ⊢; exact h.symm
-  suffices ∀ n : Nat,
-      (∀ s1 s2 : LkSyntax, sizeOf s1 ≤ n → s1.beq s2 = true → s2.beq s1 = true) ∧
-      (∀ xs ys : List LkSyntax, sizeOf xs ≤ n → LkSyntax.beqList xs ys = true →
-        LkSyntax.beqList ys xs = true) from
-    ⟨fun s1 s2 => (this (sizeOf s1)).1 s1 s2 (Nat.le_refl _),
-     fun xs ys => (this (sizeOf xs)).2 xs ys (Nat.le_refl _)⟩
-  intro n; induction n with
-  | zero =>
-    exact ⟨fun s1 _ h => by cases s1 <;> simp at h,
-           fun xs _ h => by cases xs <;> simp at h⟩
-  | succ k ih =>
-    refine ⟨fun s1 s2 hsz heq => ?_, fun xs ys hsz heq => ?_⟩
-    · cases s1 with
-      | missing => cases s2 <;> exact heq
-      | node _ k1 as1 =>
-        cases s2 <;> try cases heq
-        simp only [LkSyntax.beq, Bool.and_eq_true, beq_iff_eq] at heq ⊢
-        exact ⟨heq.1.symm, ih.2 as1 _ (by simp at hsz; omega) heq.2⟩
-      | atom _ v1 =>
-        cases s2 <;> try cases heq
-        simp only [LkSyntax.beq, beq_iff_eq] at heq ⊢; exact heq.symm
-      | ident _ r1 v1 p1 =>
-        cases s2 <;> try cases heq
-        simp only [LkSyntax.beq, Bool.and_eq_true, beq_iff_eq] at heq ⊢
-        exact ⟨⟨hsub _ _ heq.1.1, heq.1.2.symm⟩, heq.2.symm⟩
-    · cases xs with
-      | nil => cases ys <;> exact heq
-      | cons x xs' =>
-        cases ys with
-        | nil => cases heq
-        | cons y ys' =>
-          simp only [LkSyntax.beqList, Bool.and_eq_true] at heq ⊢
-          exact ⟨ih.1 x y (by simp at hsz; omega) heq.1, ih.2 xs' ys' (by simp at hsz; omega) heq.2⟩
-
-private theorem lkMDataBeq_symm : ∀ m1 m2 : LkMData, lkMDataBeq m1 m2 = true →
-    lkMDataBeq m2 m1 = true
-  | [], [], _ => rfl
-  | (k1, v1) :: xs, (k2, v2) :: ys, h => by
-    simp only [lkMDataBeq, Bool.and_eq_true, beq_iff_eq] at h ⊢
-    have hv : v2.beq v1 = true := by
-      cases v1 <;> cases v2 <;> try cases h.1.2
-      all_goals try (simp only [LkDataValue.beq, beq_iff_eq] at h ⊢; exact h.1.2.symm)
-      exact lkSyntax_beq_symm_aux.1 _ _ h.1.2
-    exact ⟨⟨h.1.1.symm, hv⟩, lkMDataBeq_symm xs ys h.2⟩
-  | [], _ :: _, h | _ :: _, [], h => by cases h
-
-theorem lkExpr_eqv_symm : ∀ a b : LkExpr, a.eqv b = true → b.eqv a = true := by
-  intro a; induction a with
-  | bvar _ | fvar _ | mvar _ | sort _ | lit _ =>
-    intro b h; cases b <;> try cases h
-    simp only [LkExpr.eqv, LkExpr.eqWith, beq_iff_eq] at h ⊢; exact h.symm
-  | const _ _ =>
-    intro b h; cases b <;> try cases h
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true, beq_iff_eq] at h ⊢
-    exact ⟨h.1.symm, h.2.symm⟩
-  | app f a ihf iha =>
-    intro b h; cases b <;> try cases h
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true] at h ⊢
-    exact ⟨ihf _ h.1, iha _ h.2⟩
-  | lam _ t bd _ ihT ihB | forallE _ t bd _ ihT ihB =>
-    intro b h; cases b <;> try cases h
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.true_and,
-      Bool.and_eq_true] at h ⊢
-    exact ⟨ihT _ h.1, ihB _ h.2⟩
-  | letE _ t v bd _ ihT ihV ihB =>
-    intro b h; cases b <;> try cases h
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.and_true,
-      Bool.and_eq_true, beq_iff_eq] at h ⊢
-    exact ⟨⟨⟨h.1.1.1.symm, ihT _ h.1.1.2⟩, ihV _ h.1.2⟩, ihB _ h.2⟩
-  | mdata md e ih =>
-    intro b h; cases b <;> try cases h
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true] at h ⊢
-    exact ⟨lkMDataBeq_symm _ _ h.1, ih _ h.2⟩
-  | proj _ _ e ih =>
-    intro b h; cases b <;> try cases h
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true, beq_iff_eq] at h ⊢
-    exact ⟨⟨h.1.1.symm, h.1.2.symm⟩, ih _ h.2⟩
-
-private theorem cell64_sep_ne {p q v1 v2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (cell64 p v1 ⋆ cell64 q v2 ⋆ F) m) : p ≠ q := by
-  intro heq; subst heq
-  have h1 : (cell64 p v1 ⋆ (cell64 p v2 ⋆ F)) m := by fperm hm
-  obtain ⟨_, h2⟩ := store_cell64 (v2 + 1#64) h1
-  have hvEq : v2 + 1#64 = v2 :=
-    Option.some.inj ((loadVal_cell64 h2).symm.trans (loadVal_cell64 (by fperm h2)))
-  have htn := congrArg BitVec.toNat hvEq
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl] at htn; omega
-
-private theorem mapBufFoot_cell64 {entries cap : BitVec 64} {es : List LkExprMapEntryVal}
-    {ac : Nat} {F : Mem 64 → Prop} {m : Mem 64}
-    (he0 : entries ≠ 0#64) (hc0 : cap ≠ 0#64) (hlen : es.length = cap.toNat)
-    (hm : (lkExprMapBufFoot entries cap es ac ⋆ F) m) :
-    ∃ v R, (cell64 entries v ⋆ R) m := by
-  unfold lkExprMapBufFoot at hm; rw [ite_eq_right he0] at hm
-  cases es with
-  | nil => exact absurd (BitVec.eq_of_toNat_eq (by simpa using hlen.symm)) hc0
-  | cons hd _ =>
-    unfold lkExprMapEntriesMem LkExprMapEntryVal.atPtr at hm
-    exact ⟨hd.key, _, by fperm hm⟩
-
-private theorem psetBufFoot_cell64 {entries cap : BitVec 64} {es : List LkExprPairEntryVal}
-    {ac : Nat} {F : Mem 64 → Prop} {m : Mem 64}
-    (he0 : entries ≠ 0#64) (hc0 : cap ≠ 0#64) (hlen : es.length = cap.toNat)
-    (hm : (lkExprPsetBufFoot entries cap es ac ⋆ F) m) :
-    ∃ v R, (cell64 entries v ⋆ R) m := by
-  unfold lkExprPsetBufFoot at hm; rw [ite_eq_right he0] at hm
-  cases es with
-  | nil => exact absurd (BitVec.eq_of_toNat_eq (by simpa using hlen.symm)) hc0
-  | cons hd _ =>
-    unfold lkExprPsetEntriesMem LkExprPairEntryVal.atPtr at hm
-    exact ⟨hd.a, _, by fperm hm⟩
-
-private theorem mapCountUsed_set_empty :
-    ∀ (es : List LkExprMapEntryVal) (dst : Nat) (hdst : dst < es.length) (e' : LkExprMapEntryVal),
-      (es[dst]'hdst).state = 0#32 →
-      lkExprMapCountUsed (es.set dst e') ≤ lkExprMapCountUsed es + 1
-  | [], _, h, _, _ => by cases h
-  | _ :: _, 0, _, _, _ => by
-    simp only [List.set_cons_zero, lkExprMapCountUsed]; split <;> split <;> omega
-  | _ :: tl, dst + 1, h, e', h0 => by
-    simp only [List.set_cons_succ, lkExprMapCountUsed]
-    have ih := mapCountUsed_set_empty tl dst (by simp at h; omega) e' h0; split <;> omega
-
-private theorem mapCountUsed_set_used :
-    ∀ (es : List LkExprMapEntryVal) (dst : Nat) (hdst : dst < es.length) (v' : BitVec 64),
-      lkExprMapCountUsed (es.set dst { es[dst]'hdst with val := v' }) = lkExprMapCountUsed es
-  | [], _, h, _ => by cases h
-  | _ :: _, 0, _, _ => by simp [lkExprMapCountUsed]
-  | _ :: tl, dst + 1, h, v' => by
-    simp only [List.set_cons_succ, lkExprMapCountUsed, List.getElem_cons_succ]
-    rw [mapCountUsed_set_used tl dst (by simp at h; omega) v']
-
-private theorem psetCountUsed_set_empty :
-    ∀ (es : List LkExprPairEntryVal) (dst : Nat) (hdst : dst < es.length) (e' : LkExprPairEntryVal),
-      (es[dst]'hdst).state = 0#64 →
-      lkExprPsetCountUsed (es.set dst e') ≤ lkExprPsetCountUsed es + 1
-  | [], _, h, _, _ => by cases h
-  | _ :: _, 0, _, _, _ => by
-    simp only [List.set_cons_zero, lkExprPsetCountUsed]; split <;> split <;> omega
-  | _ :: tl, dst + 1, h, e', h0 => by
-    simp only [List.set_cons_succ, lkExprPsetCountUsed]
-    have ih := psetCountUsed_set_empty tl dst (by simp at h; omega) e' h0; split <;> omega
-
-private theorem sfTcCaches_map_focus {st : BitVec 64} {cs : SfTcCaches} {R : Mem 64 → Prop}
-    {m : Mem 64} (slot : SfCacheSlot) (hm : (cs.mem st ⋆ R) m) :
-    ((sfGetMap cs slot).mem (slot.addr st) ⋆ sfRestMapMem cs slot st ⋆ R) m := by
-  cases slot <;>
-    (dsimp only [SfTcCaches.mem, sfGetMap, sfRestMapMem, SfCacheSlot.addr] at hm ⊢; fperm hm)
-
-private theorem sfTcCaches_map_unfocus {st : BitVec 64} {cs : SfTcCaches} {ms : SfMapState}
-    {R : Mem 64 → Prop} {m : Mem 64} (slot : SfCacheSlot)
-    (hm : (ms.mem (slot.addr st) ⋆ sfRestMapMem cs slot st ⋆ R) m) :
-    ((sfSetMap cs slot ms).mem st ⋆ R) m := by
-  cases slot <;>
-    (dsimp only [SfTcCaches.mem, sfSetMap, sfRestMapMem, SfCacheSlot.addr] at hm ⊢; fperm hm)
-
-private theorem sfTcCaches_pset_focus {st : BitVec 64} {cs : SfTcCaches} {R : Mem 64 → Prop}
-    {m : Mem 64} (slot : SfPsetSlot) (hm : (cs.mem st ⋆ R) m) :
-    ((sfGetPset cs slot).mem (slot.addr st) ⋆ sfRestPsetMem cs slot st ⋆ R) m := by
-  cases slot <;>
-    (dsimp only [SfTcCaches.mem, sfGetPset, sfRestPsetMem, SfPsetSlot.addr] at hm ⊢; fperm hm)
-
-private theorem sfTcCaches_pset_unfocus {st : BitVec 64} {cs : SfTcCaches} {ps : SfPsetState}
-    {R : Mem 64 → Prop} {m : Mem 64} (slot : SfPsetSlot)
-    (hm : (ps.mem (slot.addr st) ⋆ sfRestPsetMem cs slot st ⋆ R) m) :
-    ((sfSetPset cs slot ps).mem st ⋆ R) m := by
-  cases slot <;>
-    (dsimp only [SfTcCaches.mem, sfSetPset, sfRestPsetMem, SfPsetSlot.addr] at hm ⊢; fperm hm)
-
-private theorem sep_buf_ne {P1 P2 F : Mem 64 → Prop} {p1 p2 : BitVec 64} {m : Mem 64}
-    (h1 : ∀ mA, P1 mA → ∃ v R, (cell64 p1 v ⋆ R) mA)
-    (h2 : ∀ mB, (P2 ⋆ F) mB → ∃ v R, (cell64 p2 v ⋆ R) mB)
-    (hm : (P1 ⋆ (P2 ⋆ F)) m) : p1 ≠ p2 := by
-  obtain ⟨mA, mB, hu, hd, hA, hB⟩ := sep_iff.mp hm
-  obtain ⟨v1, R1, hA'⟩ := h1 mA hA; obtain ⟨v2, R2, hB'⟩ := h2 mB hB
-  exact cell64_sep_ne (by have hc := sep_iff.mpr ⟨mA, mB, hu, hd, hA', hB'⟩; fperm hc)
-
-private theorem map_map_disj {live H} {ms1 ms2 : SfMapState} {m : Mem 64}
-    (hw1 : ms1.Wf live H) (hw2 : ms2.Wf live H) (hne2 : ms2.entries ≠ 0#64)
-    (hm : ∃ F, (lkExprMapBufFoot ms1.entries ms1.cap ms1.es ms1.allocCap ⋆
-      lkExprMapBufFoot ms2.entries ms2.cap ms2.es ms2.allocCap ⋆ F) m) :
-    ms1.entries ≠ ms2.entries := by
-  obtain ⟨F, hm⟩ := hm
-  by_cases h1 : ms1.entries = 0#64; · rw [h1]; exact hne2.symm
-  · exact sep_buf_ne
-      (fun _ hA => mapBufFoot_cell64 h1 (fun h => h1 (hw1.2.1.mpr h)) (hw1.2.2 h1).1
-        (by rw [sep_emp]; exact hA))
-      (fun _ hB => mapBufFoot_cell64 hne2 (fun h => hne2 (hw2.2.1.mpr h)) (hw2.2.2 hne2).1 hB)
-      (by fperm hm)
-
-private theorem pset_map_disj {live H} {ps1 : SfPsetState} {ms2 : SfMapState} {m : Mem 64}
-    (hw1 : ps1.Wf live H) (hw2 : ms2.Wf live H) (hne2 : ms2.entries ≠ 0#64)
-    (hm : ∃ F, (lkExprPsetBufFoot ps1.entries ps1.cap ps1.es ps1.allocCap ⋆
-      lkExprMapBufFoot ms2.entries ms2.cap ms2.es ms2.allocCap ⋆ F) m) :
-    ps1.entries ≠ ms2.entries := by
-  obtain ⟨F, hm⟩ := hm
-  by_cases h1 : ps1.entries = 0#64; · rw [h1]; exact hne2.symm
-  · exact sep_buf_ne
-      (fun _ hA => psetBufFoot_cell64 h1 (fun h => h1 (hw1.2.1.mpr h)) (hw1.2.2 h1).1
-        (by rw [sep_emp]; exact hA))
-      (fun _ hB => mapBufFoot_cell64 hne2 (fun h => hne2 (hw2.2.1.mpr h)) (hw2.2.2 hne2).1 hB)
-      (by fperm hm)
-
-private theorem pset_pset_disj {live H} {ps1 ps2 : SfPsetState} {m : Mem 64}
-    (hw1 : ps1.Wf live H) (hw2 : ps2.Wf live H) (hne2 : ps2.entries ≠ 0#64)
-    (hm : ∃ F, (lkExprPsetBufFoot ps1.entries ps1.cap ps1.es ps1.allocCap ⋆
-      lkExprPsetBufFoot ps2.entries ps2.cap ps2.es ps2.allocCap ⋆ F) m) :
-    ps1.entries ≠ ps2.entries := by
-  obtain ⟨F, hm⟩ := hm
-  by_cases h1 : ps1.entries = 0#64; · rw [h1]; exact hne2.symm
-  · exact sep_buf_ne
-      (fun _ hA => psetBufFoot_cell64 h1 (fun h => h1 (hw1.2.1.mpr h)) (hw1.2.2 h1).1
-        (by rw [sep_emp]; exact hA))
-      (fun _ hB => psetBufFoot_cell64 hne2 (fun h => hne2 (hw2.2.1.mpr h)) (hw2.2.2 hne2).1 hB)
-      (by fperm hm)
-
-private theorem sfSlot_entryOk_exprs {env lkenv H k v} (slot : SfCacheSlot)
-    (h : slot.entryOk env lkenv H k v) :
-    (∃ kE, LiveExprIn H k kE) ∧ (∃ vE, LiveExprIn H v vE) := by
-  cases slot <;> (rcases h with ⟨kE, vE, hk, hv, _⟩; exact ⟨⟨kE, hk⟩, ⟨vE, hv⟩⟩)
-
-private theorem sfSlot_entryOk_mono {env lkenv H H' k v} (slot : SfCacheSlot)
-    (hle : H ⊆_heap H') (h : slot.entryOk env lkenv H k v) : slot.entryOk env lkenv H' k v := by
-  cases slot with
-  | infer | inferOnly => exact sfInferEntryOk_mono_on hle (heapClosed_true H) trivial trivial h
-  | whnf | whnfCore | unfold =>
-    exact sfWhnfEntryOk_mono_on hle (heapClosed_true H) trivial trivial h
-
-private theorem sfPsetSlot_entryOk_mono {env lkenv H H' a b} (slot : SfPsetSlot)
-    (hle : H ⊆_heap H') (h : slot.entryOk env lkenv H a b) : slot.entryOk env lkenv H' a b := by
-  cases slot with
-  | defEq => exact sfDefEqEntryOk_mono_on hle (heapClosed_true H) trivial trivial h
-  | fail => exact sfFailEntryOk_mono_on hle (heapClosed_true H) trivial trivial h
-
-private theorem sfPsetSlot_entryOk_symm {env lkenv H a b} (slot : SfPsetSlot)
-    (h : slot.entryOk env lkenv H a b) : slot.entryOk env lkenv H b a := by
-  cases slot with
-  | defEq =>
-    rcases h with ⟨aE, bE, ha, hb, hpost⟩
-    exact ⟨bE, aE, hb, ha, fun lps Δ x y A hwf htr hxT =>
-      hpost lps Δ x y A hwf
-        (htr.elim (fun h => Or.inr ⟨h.2, h.1⟩) (fun h => Or.inl ⟨h.2, h.1⟩)) hxT⟩
-  | fail => exact ⟨h.2, h.1⟩
-
-private theorem lkRcIsLastRef_incRcN (h : LeanObjHdr) :
-    lkRcIsLastRef (lkIncRcN h 1).rc = false := by
-  have hcheck : ∀ x : BitVec 32, x.toNat ≠ 1 → x.toNat ≠ 0xFFFFFFFF → lkRcIsLastRef x = false := by
-    intro x h1 h2; unfold lkRcIsLastRef lkRcLastMt
-    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-    exact ⟨fun he => h1 (congrArg BitVec.toNat he), fun he => h2 (congrArg BitVec.toNat he)⟩
-  have hstHi : lkRcSticky.toNat < 0xFFFFFFFF := by decide
-  have hstLo : 2 ≤ lkRcSticky.toNat := by decide
-  unfold lkIncRcN
-  split
-  · rename_i h0
-    have hrc0 : h.rc = 0#32 := h0.elim (fun h1 => absurd h1 (by decide)) id
-    rw [hrc0]; decide
-  · rename_i hne0
-    have hrcNe0 : h.rc.toNat ≠ 0 := fun h0 => hne0 (Or.inr (BitVec.eq_of_toNat_eq h0))
-    split
-    · split
-      · apply hcheck <;> (rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
-      · dsimp only; decide
-    · split
-      · rename_i hge hle; apply hcheck <;> omega
-      · split
-        · rename_i hge hgt hlt
-          have hlt2 : h.rc.toNat < 2 ^ 32 := h.rc.isLt
-          apply hcheck <;> (rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
-        · dsimp only; decide
-
-private theorem lkHeapLe_incAtN_back (H : LkHeapMap) (q : BitVec 64) :
-    LkHeapLe (H.incAtN q 1) H := by
-  intro a o _ ho; unfold LkHeapMap.incAtN at ho
-  cases hq : H q with
-  | none => rw [hq] at ho; exact ⟨o, ho, rfl, rfl, rfl, rfl⟩
-  | some oq =>
-    rw [hq] at ho; by_cases haq : a = q
-    · subst haq; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho; subst ho
-      obtain ⟨o1, h1, hp, ht, hoth, hcsz⟩ := lkHeapLe_of_incAtN H a 1 a oq trivial hq
-      unfold LkHeapMap.incAtN at h1; rw [hq] at h1
-      simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at h1; subst h1
-      exact ⟨oq, hq, hp.symm, ht.symm, hoth.symm, hcsz.symm⟩
-    · simp only [LkHeapMap.insert, haq, ↓reduceIte] at ho; exact ⟨o, ho, rfl, rfl, rfl, rfl⟩
-
-theorem twoZoneEdge_mono {H H' : LkHeapMap} {p q : BitVec 64}
-    (hle : H ⊆_heap H') (he : TwoZoneEdge H LkPersistMap.empty p q) :
-    TwoZoneEdge H' LkPersistMap.empty p q := by
-  rcases he with ⟨t, ob, sc, hc, hm⟩ | ⟨el, ha, hm⟩
-  · exact Or.inl ⟨t, ob, sc, lkTwoZoneCtor_mono hle.to_lkHeapMono hc, hm⟩
-  · refine Or.inr ⟨el, ?_, hm⟩
-    rcases ha with ⟨hp0, hpNs, ⟨o, ac, ho, htag, hpay⟩ | ⟨_, _, _, hp, _⟩⟩
-    · obtain ⟨o', ho', hp', ht', _, _⟩ := hle p o trivial ho
-      exact ⟨hp0, hpNs, Or.inl ⟨o', ac, ho', by rw [ht', htag], by rw [hp', hpay]⟩⟩
-    · cases hp
-
-private theorem sfTcRootSet_incAtN {lkenv : LkEnv} {H : LkHeapMap} {dyn : SfTcDyn} {cs : SfTcCaches}
-    {E : BitVec 64 → Prop} {q p : BitVec 64}
-    (h : SfTcRootSet lkenv (H.incAtN q 1) dyn cs E p) : SfTcRootSet lkenv H dyn cs E p := by
-  have hleB := lkHeapLe_incAtN_back H q
-  induction h with
-  | root hr =>
-    apply TwoZoneReach.root
-    rcases hr with rfl | rfl | hr | hr | ⟨nm, hnm, hf⟩ | ⟨ci, nm, hci, hf⟩
-    · exact Or.inl rfl
-    · exact Or.inr (Or.inl rfl)
-    · exact Or.inr (Or.inr (Or.inl hr))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl hr)))
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨nm, liveNameIn_mono hleB hnm, hf⟩))))
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨ci, nm, liveCInfoIn_mono hleB hci, hf⟩))))
-  | step _ hedge ih => exact .step ih (twoZoneEdge_mono hleB hedge)
-
-private theorem sfTcCaches_bufs_sep {st : BitVec 64} {cs : SfTcCaches} {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (cs.mem st ⋆ R) m) :
-    ∃ Rh : Mem 64 → Prop,
-      (lkExprMapBufFoot cs.mInfer.entries cs.mInfer.cap cs.mInfer.es cs.mInfer.allocCap ⋆
-       lkExprMapBufFoot cs.mInferOnly.entries cs.mInferOnly.cap cs.mInferOnly.es
-         cs.mInferOnly.allocCap ⋆
-       lkExprMapBufFoot cs.mWhnf.entries cs.mWhnf.cap cs.mWhnf.es cs.mWhnf.allocCap ⋆
-       lkExprMapBufFoot cs.mWhnfCore.entries cs.mWhnfCore.cap cs.mWhnfCore.es
-         cs.mWhnfCore.allocCap ⋆
-       lkExprMapBufFoot cs.mUnfold.entries cs.mUnfold.cap cs.mUnfold.es cs.mUnfold.allocCap ⋆
-       lkExprPsetBufFoot cs.pDefEq.entries cs.pDefEq.cap cs.pDefEq.es cs.pDefEq.allocCap ⋆
-       lkExprPsetBufFoot cs.pFail.entries cs.pFail.cap cs.pFail.es cs.pFail.allocCap ⋆ Rh) m := by
-  unfold SfTcCaches.mem SfMapState.mem SfPsetState.mem at hm
-  exact ⟨lkExprMapHdrMem (st + 40#64) cs.mInfer.entries cs.mInfer.cap cs.mInfer.len ⋆
-    lkExprMapHdrMem (st + 64#64) cs.mInferOnly.entries cs.mInferOnly.cap cs.mInferOnly.len ⋆
-    lkExprMapHdrMem (st + 88#64) cs.mWhnf.entries cs.mWhnf.cap cs.mWhnf.len ⋆
-    lkExprMapHdrMem (st + 112#64) cs.mWhnfCore.entries cs.mWhnfCore.cap cs.mWhnfCore.len ⋆
-    lkExprMapHdrMem (st + 136#64) cs.mUnfold.entries cs.mUnfold.cap cs.mUnfold.len ⋆
-    lkExprPsetHdrMem (st + 160#64) cs.pDefEq.entries cs.pDefEq.cap cs.pDefEq.len ⋆
-    lkExprPsetHdrMem (st + 184#64) cs.pFail.entries cs.pFail.cap cs.pFail.len ⋆ R, by fperm hm⟩
-
-private theorem sfTcCaches_wf_setMap {env lkenv live live' H st} {cs : SfTcCaches}
-    {R : Mem 64 → Prop} {m : Mem 64} (slot : SfCacheSlot) (ms' : SfMapState)
-    (hcs : cs.Wf env lkenv live H) (hm : (cs.mem st ⋆ R) m) (hW' : ms'.Wf live' H)
-    (hS' : SfMapSemOk (slot.entryOk env lkenv H) ms'.es)
-    (hOther : ∀ b c, b ≠ 0#64 → b ≠ (sfGetMap cs slot).entries → live b = some c →
-      live' b = some c) : (sfSetMap cs slot ms').Wf env lkenv live' H := by
-  rcases hcs with ⟨w1, s1, w2, s2, w3, s3, w4, s4, w5, s5, w6, s6, w7, s7⟩
-  obtain ⟨Rh, hb⟩ := sfTcCaches_bufs_sep hm
-  let b1 := lkExprMapBufFoot cs.mInfer.entries cs.mInfer.cap cs.mInfer.es cs.mInfer.allocCap
-  let b2 := lkExprMapBufFoot cs.mInferOnly.entries cs.mInferOnly.cap cs.mInferOnly.es
-    cs.mInferOnly.allocCap
-  let b3 := lkExprMapBufFoot cs.mWhnf.entries cs.mWhnf.cap cs.mWhnf.es cs.mWhnf.allocCap
-  let b4 := lkExprMapBufFoot cs.mWhnfCore.entries cs.mWhnfCore.cap cs.mWhnfCore.es
-    cs.mWhnfCore.allocCap
-  let b5 := lkExprMapBufFoot cs.mUnfold.entries cs.mUnfold.cap cs.mUnfold.es cs.mUnfold.allocCap
-  let b6 := lkExprPsetBufFoot cs.pDefEq.entries cs.pDefEq.cap cs.pDefEq.es cs.pDefEq.allocCap
-  let b7 := lkExprPsetBufFoot cs.pFail.entries cs.pFail.cap cs.pFail.es cs.pFail.allocCap
-  have hb' : (b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh) m := hb
-  have keepM : ∀ {ms : SfMapState}, ms.Wf live H →
-      ((sfGetMap cs slot).entries ≠ 0#64 → ms.entries ≠ (sfGetMap cs slot).entries) →
-      ms.Wf live' H :=
-    fun hw hne => sfMapState_wf_buf hw fun h =>
-      ⟨hOther _ _ h (by by_cases h0 : (sfGetMap cs slot).entries = 0#64
-                        · rw [h0]; exact h
-                        · exact hne h0) (hw.2.2 h).2.2.2.2.2.1, (hw.2.2 h).2.2.2.2.2.2⟩
-  have keepP : ∀ {ps : SfPsetState}, ps.Wf live H →
-      ((sfGetMap cs slot).entries ≠ 0#64 → ps.entries ≠ (sfGetMap cs slot).entries) →
-      ps.Wf live' H :=
-    fun hw hne => sfPsetState_wf_buf hw fun h =>
-      ⟨hOther _ _ h (by by_cases h0 : (sfGetMap cs slot).entries = 0#64
-                        · rw [h0]; exact h
-                        · exact hne h0) (hw.2.2 h).2.2.2.2.2.1, (hw.2.2 h).2.2.2.2.2.2⟩
-  have mm : ∀ {ms1 ms2 : SfMapState}, ms1.Wf live H → ms2.Wf live H → ms2.entries ≠ 0#64 →
-      (∃ R', (lkExprMapBufFoot ms1.entries ms1.cap ms1.es ms1.allocCap ⋆
-        lkExprMapBufFoot ms2.entries ms2.cap ms2.es ms2.allocCap ⋆ R') m) →
-      ms1.entries ≠ ms2.entries := fun w1 w2 h hsep => map_map_disj w1 w2 h hsep
-  have pm : ∀ {ps1 : SfPsetState} {ms2 : SfMapState}, ps1.Wf live H → ms2.Wf live H →
-      ms2.entries ≠ 0#64 →
-      (∃ R', (lkExprPsetBufFoot ps1.entries ps1.cap ps1.es ps1.allocCap ⋆
-        lkExprMapBufFoot ms2.entries ms2.cap ms2.es ms2.allocCap ⋆ R') m) →
-      ps1.entries ≠ ms2.entries := fun w1 w2 h hsep => pset_map_disj w1 w2 h hsep
-  cases slot <;> dsimp only [sfGetMap, sfSetMap]
-  · exact ⟨hW', hS',
-      keepM w2 (fun h => mm w2 w1 h ⟨b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s2,
-      keepM w3 (fun h => mm w3 w1 h ⟨b2 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s3,
-      keepM w4 (fun h => mm w4 w1 h ⟨b2 ⋆ b3 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s4,
-      keepM w5 (fun h => mm w5 w1 h ⟨b2 ⋆ b3 ⋆ b4 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s5,
-      keepP w6 (fun h => pm w6 w1 h ⟨b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s6,
-      keepP w7 (fun h => pm w7 w1 h ⟨b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s7⟩
-  · exact ⟨
-      keepM w1 (fun h => mm w1 w2 h ⟨b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s1,
-      hW', hS',
-      keepM w3 (fun h => mm w3 w2 h ⟨b1 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s3,
-      keepM w4 (fun h => mm w4 w2 h ⟨b1 ⋆ b3 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s4,
-      keepM w5 (fun h => mm w5 w2 h ⟨b1 ⋆ b3 ⋆ b4 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s5,
-      keepP w6 (fun h => pm w6 w2 h ⟨b1 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s6,
-      keepP w7 (fun h => pm w7 w2 h ⟨b1 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s7⟩
-  · exact ⟨
-      keepM w1 (fun h => mm w1 w3 h ⟨b2 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s1,
-      keepM w2 (fun h => mm w2 w3 h ⟨b1 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s2,
-      hW', hS',
-      keepM w4 (fun h => mm w4 w3 h ⟨b1 ⋆ b2 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s4,
-      keepM w5 (fun h => mm w5 w3 h ⟨b1 ⋆ b2 ⋆ b4 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s5,
-      keepP w6 (fun h => pm w6 w3 h ⟨b1 ⋆ b2 ⋆ b4 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s6,
-      keepP w7 (fun h => pm w7 w3 h ⟨b1 ⋆ b2 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s7⟩
-  · exact ⟨
-      keepM w1 (fun h => mm w1 w4 h ⟨b2 ⋆ b3 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s1,
-      keepM w2 (fun h => mm w2 w4 h ⟨b1 ⋆ b3 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s2,
-      keepM w3 (fun h => mm w3 w4 h ⟨b1 ⋆ b2 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s3,
-      hW', hS',
-      keepM w5 (fun h => mm w5 w4 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s5,
-      keepP w6 (fun h => pm w6 w4 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s6,
-      keepP w7 (fun h => pm w7 w4 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s7⟩
-  · exact ⟨
-      keepM w1 (fun h => mm w1 w5 h ⟨b2 ⋆ b3 ⋆ b4 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s1,
-      keepM w2 (fun h => mm w2 w5 h ⟨b1 ⋆ b3 ⋆ b4 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s2,
-      keepM w3 (fun h => mm w3 w5 h ⟨b1 ⋆ b2 ⋆ b4 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s3,
-      keepM w4 (fun h => mm w4 w5 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b6 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s4,
-      hW', hS',
-      keepP w6 (fun h => pm w6 w5 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s6,
-      keepP w7 (fun h => pm w7 w5 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s7⟩
-
-private theorem sfTcCaches_wf_setPset {env lkenv live live' H st} {cs : SfTcCaches}
-    {R : Mem 64 → Prop} {m : Mem 64} (slot : SfPsetSlot) (ps' : SfPsetState)
-    (hcs : cs.Wf env lkenv live H) (hm : (cs.mem st ⋆ R) m) (hW' : ps'.Wf live' H)
-    (hS' : SfPsetSemOk (slot.entryOk env lkenv H) ps'.es)
-    (hOther : ∀ b c, b ≠ 0#64 → b ≠ (sfGetPset cs slot).entries → live b = some c →
-      live' b = some c) : (sfSetPset cs slot ps').Wf env lkenv live' H := by
-  rcases hcs with ⟨w1, s1, w2, s2, w3, s3, w4, s4, w5, s5, w6, s6, w7, s7⟩
-  obtain ⟨Rh, hb⟩ := sfTcCaches_bufs_sep hm
-  let b1 := lkExprMapBufFoot cs.mInfer.entries cs.mInfer.cap cs.mInfer.es cs.mInfer.allocCap
-  let b2 := lkExprMapBufFoot cs.mInferOnly.entries cs.mInferOnly.cap cs.mInferOnly.es
-    cs.mInferOnly.allocCap
-  let b3 := lkExprMapBufFoot cs.mWhnf.entries cs.mWhnf.cap cs.mWhnf.es cs.mWhnf.allocCap
-  let b4 := lkExprMapBufFoot cs.mWhnfCore.entries cs.mWhnfCore.cap cs.mWhnfCore.es
-    cs.mWhnfCore.allocCap
-  let b5 := lkExprMapBufFoot cs.mUnfold.entries cs.mUnfold.cap cs.mUnfold.es cs.mUnfold.allocCap
-  let b6 := lkExprPsetBufFoot cs.pDefEq.entries cs.pDefEq.cap cs.pDefEq.es cs.pDefEq.allocCap
-  let b7 := lkExprPsetBufFoot cs.pFail.entries cs.pFail.cap cs.pFail.es cs.pFail.allocCap
-  have hb' : (b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ b7 ⋆ Rh) m := hb
-  have keepM : ∀ {ms : SfMapState}, ms.Wf live H →
-      ((sfGetPset cs slot).entries ≠ 0#64 → ms.entries ≠ (sfGetPset cs slot).entries) →
-      ms.Wf live' H :=
-    fun hw hne => sfMapState_wf_buf hw fun h =>
-      ⟨hOther _ _ h (by by_cases h0 : (sfGetPset cs slot).entries = 0#64
-                        · rw [h0]; exact h
-                        · exact hne h0) (hw.2.2 h).2.2.2.2.2.1, (hw.2.2 h).2.2.2.2.2.2⟩
-  have keepP : ∀ {ps : SfPsetState}, ps.Wf live H →
-      ((sfGetPset cs slot).entries ≠ 0#64 → ps.entries ≠ (sfGetPset cs slot).entries) →
-      ps.Wf live' H :=
-    fun hw hne => sfPsetState_wf_buf hw fun h =>
-      ⟨hOther _ _ h (by by_cases h0 : (sfGetPset cs slot).entries = 0#64
-                        · rw [h0]; exact h
-                        · exact hne h0) (hw.2.2 h).2.2.2.2.2.1, (hw.2.2 h).2.2.2.2.2.2⟩
-  have mkM : ∀ {ps : SfPsetState} {ms : SfMapState}, ps.Wf live H → ms.Wf live H →
-      (∃ R', (lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap ⋆
-        lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆ R') m) →
-      ps.entries ≠ 0#64 → ms.entries ≠ ps.entries := fun {ps ms} hp hm hsep h0 => by
-    by_cases h1 : ms.entries = 0#64
-    · rw [h1]; exact h0.symm
-    · exact (pset_map_disj (m := m) hp hm h1 hsep).symm
-  have pp : ∀ {ps1 ps2 : SfPsetState}, ps1.Wf live H → ps2.Wf live H → ps2.entries ≠ 0#64 →
-      (∃ R', (lkExprPsetBufFoot ps1.entries ps1.cap ps1.es ps1.allocCap ⋆
-        lkExprPsetBufFoot ps2.entries ps2.cap ps2.es ps2.allocCap ⋆ R') m) →
-      ps1.entries ≠ ps2.entries := fun w1 w2 h hsep => pset_pset_disj w1 w2 h hsep
-  cases slot <;> dsimp only [sfGetPset, sfSetPset]
-  · exact ⟨
-      keepM w1 (mkM w6 w1 ⟨b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s1,
-      keepM w2 (mkM w6 w2 ⟨b1 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s2,
-      keepM w3 (mkM w6 w3 ⟨b1 ⋆ b2 ⋆ b4 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s3,
-      keepM w4 (mkM w6 w4 ⟨b1 ⋆ b2 ⋆ b3 ⋆ b5 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s4,
-      keepM w5 (mkM w6 w5 ⟨b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b7 ⋆ Rh, by fperm hb'⟩), s5,
-      hW', hS',
-      keepP w7 (fun h => pp w7 w6 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ Rh, by fperm hb'⟩), s7⟩
-  · exact ⟨
-      keepM w1 (mkM w7 w1 ⟨b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s1,
-      keepM w2 (mkM w7 w2 ⟨b1 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s2,
-      keepM w3 (mkM w7 w3 ⟨b1 ⋆ b2 ⋆ b4 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s3,
-      keepM w4 (mkM w7 w4 ⟨b1 ⋆ b2 ⋆ b3 ⋆ b5 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s4,
-      keepM w5 (mkM w7 w5 ⟨b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b6 ⋆ Rh, by fperm hb'⟩), s5,
-      keepP w6 (fun h => pp w6 w7 h ⟨b1 ⋆ b2 ⋆ b3 ⋆ b4 ⋆ b5 ⋆ Rh, by fperm hb'⟩), s6,
-      hW', hS'⟩
-
-private theorem sfTcCaches_getMap_wf {env lkenv live H} {cs : SfTcCaches} (slot : SfCacheSlot)
-    (hcs : cs.Wf env lkenv live H) :
-    (sfGetMap cs slot).Wf live H ∧ SfMapSemOk (slot.entryOk env lkenv H) (sfGetMap cs slot).es := by
-  rcases hcs with ⟨w1, s1, w2, s2, w3, s3, w4, s4, w5, s5, _, _, _, _⟩
-  cases slot <;> exact ⟨‹_›, ‹_›⟩
-
-private theorem sfTcCaches_getPset_wf {env lkenv live H} {cs : SfTcCaches} (slot : SfPsetSlot)
-    (hcs : cs.Wf env lkenv live H) :
-    (sfGetPset cs slot).Wf live H ∧
-      SfPsetSemOk (slot.entryOk env lkenv H) (sfGetPset cs slot).es := by
-  rcases hcs with ⟨_, _, _, _, _, _, _, _, _, _, w6, s6, w7, s7⟩
-  cases slot <;> exact ⟨‹_›, ‹_›⟩
-
-theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
+theorem sfMapInsert_spec {cfg env lkenv Ψ fvSt H Δ lps k slot kE v m}
     {E : BitVec 64 → Prop} {Q : Post [i32]}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m)
-    (hent : slot.entryOk env lkenv H kE v)
-    (hEvict : SfMapEvictSafe cfg env lkenv Ψ H Δ lps k slot v E m)
-    (hBind : ∀ kExpr, LiveExprIn H kE kExpr →
-      SfMapInferBindCompat cfg env lkenv Ψ H Δ lps k slot kExpr m)
+    (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
+    (hent : slot.entryOk env lkenv lps fvSt H kE v)
+    (hEvict : SfMapEvictSafe cfg env lkenv Ψ fvSt H Δ lps k slot v E m)
     (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H E) H H' → (r = 2#32 → H' = H) →
-      SfTcCicInvAt cfg env lkenv Ψ H' Δ lps k m' → Q (r, ()) m') :
-    lkExprMapInsertLiveSpec SfDecLiveSpec (cfg.rt, cfg.pool, slot.addr cfg.st, kE, v, ()) m Q
+      (r ≠ 2#32 → (∀ S, HeapClosed H S → LkDecOomSafeOnExt cfg.M H S v) →
+        ∀ S, HeapClosed H' S → LkDecOomSafeOnExt cfg.M H' S v) →
+      SfTcCicInvAt cfg env lkenv Ψ fvSt H' Δ lps k m' → Q (r, ()) m') :
+    lkExprMapInsertLiveSpec lkDecExtCoreSpec (cfg.rt, cfg.pool, slot.addr cfg.st, kE, v, ()) m Q
       (fun _ _ _ _ => False) := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, hwf, hnd, hch, hlp, hmem⟩
-  have hmemC : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-      (lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-         dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-       cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-       region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-       cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-       lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) m := by
-    fperm hmem
-  have hwf0 : SfHeapWf live H addrs := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hmemC; exact hC.1
-  have hEv0 := hEvict R regs live rm addrs dyn cs hcs hfl hwf hnd hch hlp (by fperm hmem)
+  have hwfH0 := hm.to_heapWf
+  rcases hm with ⟨R, dyn, cs, htc, hcs0, hcs, hfl, hcompat, hwf, hnd, hch, hlp, hmem⟩
+  have hEv0 := hEvict R dyn cs htc hcs0 hcs hfl hcompat hwf hnd hch hlp hmem
   obtain ⟨⟨kExpr, hkLive⟩, ⟨vExpr, hvLive⟩⟩ := sfSlot_entryOk_exprs slot hent
-  have hBind0 := hBind kExpr hkLive
   obtain ⟨hmsW, hmsS⟩ := sfTcCaches_getMap_wf slot hcs
   let ms := sfGetMap cs slot
   let TcTail : Mem 64 → Prop :=
@@ -696,27 +267,60 @@ theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
     region (cfg.st + 24#64) 16 ⋆ sfRestMapMem cs slot cfg.st ⋆
     cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
     lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R
-  have hAfter : ∀ (regsA : List RegionEntry) (liveA : AllocMap) (msA : SfMapState) (mA : Mem 64),
-      SfHeapWf liveA H addrs → (sfSetMap cs slot msA).Wf env lkenv liveA H →
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
+      (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
+    have h1 := sfTcCaches_map_focus slot (by fperm hmem : (cs.mem cfg.st ⋆ _) m)
+    dsimp only [TcTail, ms]; fperm h1
+  rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
+  obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
+    (LkZoneCoreInv cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 ⋆
+     (LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)) m)
+  obtain ⟨mObjs, mNonObjs, huO0, hdO0, hmObjs, hmRest0⟩ := sep_iff.mp (by
+    dsimp only [LkZoneCoreData.mem] at hmW0; fperm hmW0 :
+      (lkHeapObjsMem H w0.addrs ⋆
+       (MultiHeapInv cfg.rt w0.regs w0.live ⋆ lkRtMetaMem cfg.rt w0.rm ⋆
+        lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+        LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)) m)
+  have hNoSynObjs : LkNoNonMissingSyntaxMData (LiveNatIn H) mObjs :=
+    fun p md e' k s hExpr hMem =>
+      hNoSyn p md e' k s (lkExprMemAt_lift_b (F := Eq mNonObjs)
+        (by have h0 : (Eq mObjs ⋆ Eq mNonObjs) m :=
+              sep_iff.mpr ⟨mObjs, mNonObjs, huO0, hdO0, rfl, rfl⟩
+            fperm h0) hExpr) hMem
+  have hAfter : ∀ (msA : SfMapState)
+      (wA : LkZoneCoreData cfg.rt H [] LkHeapMap.empty 0 (sfSetMap cs slot msA).bufLive 0)
+      (mA : Mem 64),
+      wA.addrs = w0.addrs →
+      (sfSetMap cs slot msA).Wf env lkenv lps fvSt H →
       msA.entries ≠ 0#64 → msA.cap ≠ 0#64 → msA.len.toNat < msA.cap.toNat →
       (∀ e ∈ msA.es, e.state ≠ 0#32 →
         ∃ e0 ∈ ms.es, e0.state ≠ 0#32 ∧ e0.key = e.key ∧ e0.val = e.val) →
-      (MultiHeapInv cfg.rt regsA liveA ⋆ lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
-       msA.mem (slot.addr cfg.st) ⋆ TcTail) mA →
-      lkExprMapInsertAfterLiveSpec SfDecLiveSpec cfg.rt cfg.pool (slot.addr cfg.st) kE v mA Q := by
-    intro regsA liveA msA mA hwfA hcsA hneA hcapA hlenLt hsubOld hmA
+      (MultiHeapInv cfg.rt wA.regs wA.live ⋆ Eq mObjs ⋆ lkRtMetaMem cfg.rt wA.rm ⋆
+       lkDelStackMem wA.rm [] wA.dsRest wA.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+       LkPersistMem LkPersistMap.empty ⋆ msA.mem (slot.addr cfg.st) ⋆ TcTail) mA →
+      lkExprMapInsertAfterLiveSpec lkDecExtCoreSpec cfg.rt cfg.pool (slot.addr cfg.st)
+        kE v mA Q := by
+    intro msA wA mA hAddrsEq hcsA hneA hcapA hlenLt hsubOld hmA
     let csA := sfSetMap cs slot msA
     obtain ⟨hmsAW, hmsAS⟩ := sfTcCaches_getMap_wf slot hcsA
     have hmsEq : sfGetMap csA slot = msA := by cases slot <;> rfl
     rw [hmsEq] at hmsAW hmsAS
     have hcsSetId : ∀ msB, sfSetMap csA slot msB = sfSetMap cs slot msB := fun msB => by
       cases slot <;> rfl
-    have hmASplit : (MultiHeapInv cfg.rt regsA liveA ⋆
-        (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
-         lkExprMapHdrMem (slot.addr cfg.st) msA.entries msA.cap msA.len ⋆
-         lkExprMapBufFoot msA.entries msA.cap msA.es msA.allocCap ⋆ TcTail)) mA := by
-      unfold SfMapState.mem at hmA; fperm hmA
-    obtain ⟨mMH, mR, huA, hdA, hmMH, hmR⟩ := sep_iff.mp hmASplit
+    let FtailA : Mem 64 → Prop :=
+      lkDelStackMem wA.rm [] wA.dsRest wA.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+      LkPersistMem LkPersistMap.empty ⋆ TcTail
+    obtain ⟨mMH, mR, huA, hdA, hmMH, hmR⟩ := sep_iff.mp (by
+      unfold SfMapState.mem at hmA; dsimp only [FtailA]; fperm hmA :
+      (MultiHeapInv cfg.rt wA.regs wA.live ⋆
+       (Eq mObjs ⋆ lkRtMetaMem cfg.rt wA.rm ⋆
+        lkExprMapHdrMem (slot.addr cfg.st) msA.entries msA.cap msA.len ⋆
+        lkExprMapBufFoot msA.entries msA.cap msA.es msA.allocCap ⋆ FtailA)) mA)
+    have hwfA : LkMapHeapWf cfg.M wA.live H wA.addrs mObjs :=
+      ⟨wA.nd, wA.domH, htc, hNoSynObjs, fun p o hp =>
+        let hw := wA.objWf p o (Or.inl hp)
+        ⟨hw.1, hw.2.1, hw.2.2.1, hw.2.2.2.1, hw.2.2.2.2.1, hw.2.2.2.2.2.1, hcs0 p o hp,
+         hw.2.2.2.2.2.2⟩⟩
     have hkeyOf : ∀ e ∈ msA.es, e.state ≠ 0#32 → ∃ ke, LiveExprIn H e.key ke := fun e he hs =>
       (sfSlot_entryOk_exprs slot (hmsAS e he hs)).1
     let keyOf : BitVec 64 → LkExpr := open Classical in fun p =>
@@ -725,38 +329,37 @@ theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
         LiveExprIn H e.key (keyOf e.key) := fun e he hs _ => by
       have hex := hkeyOf e he hs; dsimp only [keyOf]; rw [dite_eq_left hex]
       exact Classical.choose_spec hex
-    have mkBase : ∀ (regs' : List RegionEntry) (m' : Mem 64),
-        (MultiHeapInv cfg.rt regs' liveA ⋆ Eq mR) m' →
-        (SfHeapCore cfg.rt regs' liveA rm H addrs ⋆
-         (msA.mem (slot.addr cfg.st) ⋆ TcTail)) m' := fun regs' m' hm' => by
-      have h1 : (MultiHeapInv cfg.rt regs' liveA ⋆
-          (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
-           lkExprMapHdrMem (slot.addr cfg.st) msA.entries msA.cap msA.len ⋆
-           lkExprMapBufFoot msA.entries msA.cap msA.es msA.allocCap ⋆ TcTail)) m' :=
-        let h' := sep_mono (fun _ hx => by subst hx; exact hmR) (by fperm hm' : (Eq mR ⋆ _) m')
-        by fperm h'
-      refine sep_mono (fun _ hc => ⟨hwfA, hc⟩) (by unfold SfMapState.mem; fperm h1)
-    have repack : ∀ {regs' live' rm' H' addrs'} {S : BitVec 64 → Prop} {msB : SfMapState}
-        {mB : Mem 64},
+    have mkExt : ∀ (regs' : List RegionEntry) (m' : Mem 64),
+        SameRegionsGeom wA.regs regs' → (MultiHeapInv cfg.rt regs' wA.live ⋆ Eq mR) m' →
+        (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty csA.bufLive ⋆
+         (msA.mem (slot.addr cfg.st) ⋆ TcTail)) m' := fun regs' m' _ hm' => by
+      have h1 : (MultiHeapInv cfg.rt regs' wA.live ⋆ Eq mObjs ⋆ lkRtMetaMem cfg.rt wA.rm ⋆
+          lkExprMapHdrMem (slot.addr cfg.st) msA.entries msA.cap msA.len ⋆
+          lkExprMapBufFoot msA.entries msA.cap msA.es msA.allocCap ⋆ FtailA) m' := by
+        have h := sep_mono_r (fun _ hx => by subst hx; exact hmR) hm'; fperm h
+      have h2 := sep_mono (P' := lkHeapObjsMem H wA.addrs)
+        (fun _ hx => by subst hx; rw [hAddrsEq]; exact hmObjs) (by fperm h1 : (Eq mObjs ⋆ _) m')
+      let wA' : LkZoneCoreData cfg.rt H [] LkHeapMap.empty 0 csA.bufLive 0 :=
+        { wA with regs := regs' }
+      have hcore := lkZoneCore_pack wA'
+        (F := LkPersistMem LkPersistMap.empty ⋆ msA.mem (slot.addr cfg.st) ⋆ TcTail)
+        (by dsimp only [LkZoneCoreData.mem, wA', FtailA] at h2 ⊢; unfold SfMapState.mem; fperm h2)
+      exact sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore)⟩
+    have repack : ∀ {H' : LkHeapMap} {S : BitVec 64 → Prop} {msB : SfMapState} {mB : Mem 64},
         LkHeapLeOn S H H' → HeapClosed H S → S dyn.head → S dyn.lpP →
         (∀ p nm, LiveNameIn H p nm → lkenv.find? nm ≠ none → S p) →
         (∀ p ci, LiveCInfoIn H p ci → (∃ nm, lkenv.find? nm = some ci) → S p) →
-        (sfSetMap cs slot msB).Wf env lkenv live' H' →
-        (SfHeapCore cfg.rt regs' live' rm' H' addrs' ⋆
+        LkHeapTcWf cfg.M H' → (∀ p o, H' p = some o → LkObjCsSzWf o) →
+        (sfSetMap cs slot msB).Wf env lkenv lps fvSt H' →
+        (sfSetMap cs slot msB).bufLive = csA.bufLive →
+        (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty csA.bufLive ⋆
          (msB.mem (slot.addr cfg.st) ⋆ TcTail)) mB →
-        SfTcCicInvAt cfg env lkenv Ψ H' Δ lps k mB := by
-      intro regs' live' rm' H' addrs' S msB mB hle hcl hSh hSl hNm hCi hcsB hmB
-      have hmCs : ((sfSetMap cs slot msB).mem cfg.st ⋆
-          (SfHeapCore cfg.rt regs' live' rm' H' addrs' ⋆
-           lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-             dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-           cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-           cell64 (cfg.st + 16#64) cfg.envP ⋆ region (cfg.st + 24#64) 16 ⋆
-           cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-           lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) mB :=
-        sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hmB; fperm hmB)
+        SfTcCicInvAt cfg env lkenv Ψ fvSt H' Δ lps k mB := by
+      intro H' S msB mB hle hcl hSh hSl hNm hCi htc' hcs0' hcsB hblEq hmB
+      rw [← hblEq] at hmB
+      have hmCs := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hmB; fperm hmB)
       have h1 : (lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆
-          (SfHeapCore cfg.rt regs' live' rm' H' addrs' ⋆
+          (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty (sfSetMap cs slot msB).bufLive ⋆
            lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
              dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
            cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
@@ -765,46 +368,48 @@ theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
            cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
            SfHooksMem cfg env lkenv Ψ ⋆ R)) mB := by fperm hmCs
       have h2 := sep_mono (fun _ hx => lkEnvLiveMemVer_mono_on hle hcl hNm hCi hx) h1
-      exact ⟨R, regs', live', rm', addrs', dyn, sfSetMap cs slot msB, hcsB, hfl, hwf, hnd,
+      exact ⟨R, dyn, sfSetMap cs slot msB, htc', hcs0', hcsB, hfl, hcompat, hwf, hnd,
         liveVLCtxChainWf_mono_on hle hcl hSh hch, liveLpsIn_mono_on hle hcl hSl hlp, by fperm h2⟩
-    refine ⟨H, keyOf, kExpr, regsA, liveA, rm, addrs, msA.entries, msA.cap, msA.len, msA.es,
-      msA.allocCap, TcTail, mR, hwfA, hcapA, hneA, (hmsAW.2.2 hneA).1, (hmsAW.2.2 hneA).2.1,
-      sep_iff.mpr ⟨mMH, mR, huA, hdA, hmMH, rfl⟩, hmR, hkLive, hSlotKeys,
-      fun regs' m' _ hm' => hQ 2#32 H m' (LkHeapLeOn.refl _ H) (fun _ => rfl)
+    refine ⟨cfg.M, H, keyOf, kExpr, wA.regs, wA.live, wA.rm, wA.addrs, msA.entries, msA.cap,
+      msA.len, msA.es, msA.allocCap, FtailA, mObjs, mR, hwfA, hcapA, hneA, (hmsAW.2.2.2 hneA).1,
+      (hmsAW.2.2.2 hneA).2.1, sep_iff.mpr ⟨mMH, mR, huA, hdA, hmMH, rfl⟩,
+      by rw [hAddrsEq]; exact hmObjs, hmR, hkLive, hSlotKeys,
+      fun regs' m' hg hm' => hQ 2#32 H m' (LkHeapLeOn.refl _ H) (fun _ => rfl)
+        (fun h => absurd rfl h)
         (repack (LkHeapLe.refl H) (heapClosed_true H) trivial trivial
-          (fun _ _ _ _ => trivial) (fun _ _ _ _ => trivial) hcsA (mkBase regs' m' hm')),
-      fun dst hdst regs' m2 hst0 _ hm2 => ?_,
-      fun dst hdst regs' m2 hstNe hkh heqv _ hm2 => ?_⟩
-    · have hm2Core := mkBase regs' m2 hm2
+          (fun _ _ _ _ => trivial) (fun _ _ _ _ => trivial) htc hcs0 hcsA rfl
+          (mkExt regs' m' hg hm')),
+      fun dst hdst regs' m2 hst0 hg hm2 => ?_,
+      fun dst hdst regs' m2 hstNe hkh heqv hg hm2 => ?_⟩
+    · have hm2Ext := mkExt regs' m2 hg hm2
       have hkPtr : LiveObjPtrOrNull H kE := Or.inr (Or.inr (liveExpr_ptr_props hkLive).2.2)
-      refine sfHeapCore_inc hm2Core hkPtr fun m3 hm3 => ?_
+      refine sfTcInv_inc_step htc hcs0 hkPtr hm2Ext fun m3 htc1 hcs01 hm3 => ?_
       have hle1 := lkHeapLe_of_incAtN H kE 1
       have hvPtr : LiveObjPtrOrNull (H.incAtN kE 1) v :=
         liveObjPtrOrNull_mono hle1 (Or.inr (Or.inr (liveExpr_ptr_props hvLive).2.2))
-      refine ⟨SfHeapCore cfg.rt regs' liveA rm (H.incAtN kE 1) addrs ⋆ TcTail,
+      refine ⟨LkTwoZoneExtInv cfg.rt (H.incAtN kE 1) LkPersistMap.empty csA.bufLive ⋆ TcTail,
         by unfold SfMapState.mem at hm3; fperm hm3, ?_⟩
-      refine sfHeapCore_inc hm3 hvPtr fun m4 hm4 => ?_
+      refine sfTcInv_inc_step htc1 hcs01 hvPtr hm3 fun m4 htc2 hcs02 hm4 => ?_
       have hle2 := hle1.trans (lkHeapLe_of_incAtN (H.incAtN kE 1) v 1)
       let H2 := (H.incAtN kE 1).incAtN v 1
-      refine ⟨SfHeapCore cfg.rt regs' liveA rm H2 addrs ⋆ TcTail,
+      refine ⟨LkTwoZoneExtInv cfg.rt H2 LkPersistMap.empty csA.bufLive ⋆ TcTail,
         by unfold SfMapState.mem at hm4; fperm hm4, fun m5 hm5 => ?_⟩
       let msNew : SfMapState :=
         { msA with len := msA.len + 1#64,
                    es := msA.es.set dst ⟨kE, v, lkDataHash kExpr.data, 1#32⟩ }
       have hlen1 : (msA.len + 1#64).toNat = msA.len.toNat + 1 := by
-        have hlt := (hmsAW.2.2 hneA).2.1
+        have hlt := (hmsAW.2.2.2 hneA).2.1
         rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega)]
-      have hcsA2 := sfTcCaches_wf_inc (o := v) (sfTcCaches_wf_inc (o := kE) hcsA)
-      have hWNew : msNew.Wf liveA H2 := by
-        obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := hmsAW.2.2 hneA
-        refine ⟨by dsimp only [msNew]; omega, hmsAW.2.1, fun _ =>
+      have hWNew : msNew.Wf := by
+        obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hmsAW.2.2.2 hneA
+        refine ⟨by dsimp only [msNew]; omega, hmsAW.2.1, fun h0 => absurd h0 hneA, fun _ =>
           ⟨by simp [msNew, h1], h2, by
             dsimp only [msNew]; rw [hlen1]
             exact Nat.le_trans (mapCountUsed_set_empty msA.es dst hdst _ hst0)
               (Nat.succ_le_succ h3),
-           h4, h5, h6, sfBufNotInH_inc (sfBufNotInH_inc h7)⟩⟩
-      have hSNew : SfMapSemOk (slot.entryOk env lkenv H2) msNew.es := by
+           h4, h5, h6⟩⟩
+      have hSNew : SfMapSemOk (slot.entryOk env lkenv lps fvSt H2) msNew.es := by
         intro e he hst; rcases List.mem_iff_getElem.mp he with ⟨j, hj, rfl⟩
         by_cases hjd : j = dst
         · subst hjd; simp only [msNew, List.getElem_set_self]
@@ -812,192 +417,196 @@ theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
         · simp only [msNew, List.getElem_set_ne (Ne.symm hjd)] at hst ⊢
           exact sfSlot_entryOk_mono slot hle2
             (hmsAS (msA.es[j]'(by simp [msNew] at hj; omega)) (List.getElem_mem _) hst)
-      have hm4Cs : (csA.mem cfg.st ⋆
-          (SfHeapCore cfg.rt regs' liveA rm H2 addrs ⋆
-           lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-             dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-           cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-           cell64 (cfg.st + 16#64) cfg.envP ⋆ region (cfg.st + 24#64) 16 ⋆
-           cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-           lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) m4 :=
-        sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hm4; fperm hm4)
-      have hcsNew : (sfSetMap cs slot msNew).Wf env lkenv liveA H2 := by
+      have hcsNew : (sfSetMap cs slot msNew).Wf env lkenv lps fvSt H2 := by
         rw [← hcsSetId msNew]
-        exact sfTcCaches_wf_setMap slot msNew hcsA2 hm4Cs hWNew hSNew fun _ _ _ _ h => h
+        exact sfTcCaches_wf_setMap slot msNew (sfTcCaches_wf_mono hle2 hcsA) hWNew hSNew
+      have hblNew : (sfSetMap cs slot msNew).bufLive = csA.bufLive := by
+        rw [← hcsSetId msNew]; exact sfTcCaches_bufLive_same_map (by rw [hmsEq]) (by rw [hmsEq])
+      have hrcV1 : ∀ o, (H.incAtN kE 1) v = some o → o.hdr.rc ≠ 0#32 :=
+        fun o ho => lkTwoZoneExt_rc_ne0 hm3 v o ho
+      have hvLive1 : ∃ o, (H.incAtN kE 1) v = some o :=
+        let ⟨ov, hov⟩ := (liveExpr_ptr_props hvLive).2.2
+        let ⟨ov1, hov1, _⟩ := hle1 v ov trivial hov; ⟨ov1, hov1⟩
       exact hQ 1#32 H2 m5 hle2.to_on (fun h => absurd h (by decide))
+        (fun _ _ _ _ => Or.inl (heapIncAt_nonFreeAt (heapIncAt_of_incAtN hrcV1) hvLive1))
         (repack hle2 (heapClosed_true H) trivial trivial
-          (fun _ _ _ _ => trivial) (fun _ _ _ _ => trivial) hcsNew
+          (fun _ _ _ _ => trivial) (fun _ _ _ _ => trivial) htc2 hcs02 hcsNew hblNew
           (by unfold SfMapState.mem; fperm hm5))
-    · have hm2Core := mkBase regs' m2 hm2
+    · have hm2Ext := mkExt regs' m2 hg hm2
       have hvPtr : LiveObjPtrOrNull H v := Or.inr (Or.inr (liveExpr_ptr_props hvLive).2.2)
-      refine sfHeapCore_inc hm2Core hvPtr fun m3 hm3 => ?_
+      refine sfTcInv_inc_step htc hcs0 hvPtr hm2Ext fun m3 htc1 hcs01 hm3 => ?_
       have hle1 := lkHeapLe_of_incAtN H v 1; let H1 := H.incAtN v 1
-      refine ⟨SfHeapCore cfg.rt regs' liveA rm H1 addrs ⋆ TcTail,
+      refine ⟨LkTwoZoneExtInv cfg.rt H1 LkPersistMap.empty csA.bufLive ⋆ TcTail,
         by unfold SfMapState.mem at hm3; fperm hm3, fun m4 hm4 => ?_⟩
       let ent := msA.es[dst]'hdst
       let msUpd : SfMapState := { msA with es := msA.es.set dst { ent with val := v } }
       let csUpd := sfSetMap cs slot msUpd
-      have hcsA1 := sfTcCaches_wf_inc (o := v) hcsA
-      have hWUpd : msUpd.Wf liveA H1 := by
-        obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := hmsAW.2.2 hneA
-        refine ⟨hmsAW.1, hmsAW.2.1, fun _ =>
+      have hWUpd : msUpd.Wf := by
+        obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hmsAW.2.2.2 hneA
+        refine ⟨hmsAW.1, hmsAW.2.1, fun h0 => absurd h0 hneA, fun _ =>
           ⟨by simp [msUpd, h1], h2,
-            by dsimp only [msUpd, ent]; rw [mapCountUsed_set_used]; exact h3,
-           h4, h5, h6, sfBufNotInH_inc h7⟩⟩
+           by dsimp only [msUpd, ent]; rw [mapCountUsed_set_used]; exact h3,
+           h4, h5, h6⟩⟩
       have hEntKeyLive : LiveExprIn H ent.key (keyOf ent.key) :=
         hSlotKeys ent (List.getElem_mem hdst) hstNe hkh
-      have hSUpd : SfMapSemOk (slot.entryOk env lkenv H1) msUpd.es := by
+      have hwfH1 : LkHeapWf H1 := lkTwoZoneExt_heapWf (by fperm hm3)
+      have hSUpd : SfMapSemOk (slot.entryOk env lkenv lps fvSt H1) msUpd.es := by
         intro e he hst; rcases List.mem_iff_getElem.mp he with ⟨j, hj, rfl⟩
         by_cases hjd : j = dst
         · subst hjd; simp only [msUpd, List.getElem_set_self]
           have hent1 := sfSlot_entryOk_mono slot hle1 hent
-          have hwfH := sfHeapWf_lkHeapWf hwf0
           cases slot with
           | whnf | whnfCore | unfold =>
             rcases hent1 with ⟨kE', vE', hk', hv', hpost⟩
-            have hwfH1 : LkHeapWf H1 := fun p o hp =>
-              let ⟨o0, h0, _⟩ := lkHeapLe_incAtN_back H v p o trivial hp; hwfH p o0 h0
             have hkEq1 := liveExprIn_func hwfH1 hk' (liveExprIn_mono hle1 hkLive); subst hkEq1
             refine ⟨keyOf ent.key, vE', liveExprIn_mono hle1 hEntKeyLive, hv',
-              fun lps' Δ' e' A' hwf' htr' heT' => hpost lps' Δ' e' A' hwf'
+              fun Δ' e' A' hcompat' htr' heT' => hpost Δ' e' A' hcompat'
                 (trExprS_of_eqv heqv htr') heT'⟩
           | infer | inferOnly =>
             rcases hent1 with ⟨kE', vE', hk', hv', hpost⟩
-            have hwfH1 : LkHeapWf H1 := fun p o hp =>
-              let ⟨o0, h0, _⟩ := lkHeapLe_incAtN_back H v p o trivial hp; hwfH p o0 h0
             have hkEq1 := liveExprIn_func hwfH1 hk' (liveExprIn_mono hle1 hkLive); subst hkEq1
-            obtain ⟨e0, he0M, he0S, he0K, _⟩ := hsubOld ent (List.getElem_mem hdst) hstNe
-            have hlam := hBind0 (by first | exact Or.inl rfl | exact Or.inr rfl)
-              R regs live rm addrs dyn cs hcs hfl hwf hnd hch hlp (by fperm hmem) e0 he0M he0S
-              (keyOf ent.key) (he0K ▸ hEntKeyLive) heqv
             refine ⟨keyOf ent.key, vE', liveExprIn_mono hle1 hEntKeyLive, hv',
-              fun lps' Δ' hwf' hpre' =>
-                tcInferPost_of_eqv (lkExpr_eqv_symm _ _ heqv) hlam
-                  (hpost lps' Δ' hwf' (tcInferPre_of_eqv heqv hpre'))⟩
+              fun Δ' hcompat' hfv' hpre' =>
+                sfTcInferPost_of_eqv (lkExpr_eqv_symm _ _ heqv)
+                  (hpost Δ' hcompat' (lkExprFVarsIn_of_eqv heqv hfv')
+                    (tcInferPre_of_eqv heqv hpre'))⟩
         · simp only [msUpd, List.getElem_set_ne (Ne.symm hjd)] at hst ⊢
           exact sfSlot_entryOk_mono slot hle1
             (hmsAS (msA.es[j]'(by simp [msUpd] at hj; omega)) (List.getElem_mem _) hst)
-      have hm3Cs : (csA.mem cfg.st ⋆
-          (SfHeapCore cfg.rt regs' liveA rm H1 addrs ⋆
-           lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-             dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-           cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-           cell64 (cfg.st + 16#64) cfg.envP ⋆ region (cfg.st + 24#64) 16 ⋆
-           cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-           lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) m3 :=
-        sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hm3; fperm hm3)
-      have hcsUpd : csUpd.Wf env lkenv liveA H1 := by
+      have hcsUpd : csUpd.Wf env lkenv lps fvSt H1 := by
         dsimp only [csUpd]; rw [← hcsSetId msUpd]
-        exact sfTcCaches_wf_setMap slot msUpd hcsA1 hm3Cs hWUpd hSUpd fun _ _ _ _ h => h
-      let S1 := SfTcRootSet lkenv H1 dyn csUpd E
-      have hcl1 : HeapClosed H1 S1 := heapClosed_reach H1 _
-      have hEvEnt : ∃ obj, H1 ent.val = some obj ∧
-          (lkRcIsLastRef obj.hdr.rc = false ∨ ¬ S1 ent.val) := by
-        obtain ⟨_, ⟨vOldE, hvOld⟩⟩ :=
-          sfSlot_entryOk_exprs slot (hmsAS ent (List.getElem_mem hdst) hstNe)
-        obtain ⟨obj0, hH0⟩ := (liveExpr_ptr_props hvOld).2.2
-        have hEv := hEv0 msA dst hdst
-          (fun e he hs => let ⟨e0, h1, h2, _, h4⟩ := hsubOld e he hs; ⟨e0, h1, h2, h4⟩)
-          hstNe obj0 hH0
-        unfold H1 LkHeapMap.incAtN
-        cases hv0 : H v with
-        | none =>
-          exact ⟨obj0, hH0, hEv.elim Or.inl fun hns =>
-            Or.inr fun hS1 => hns (sfTcRootSet_incAtN hS1)⟩
-        | some ov =>
-          by_cases hev : ent.val = v
-          · subst hev; rw [hH0] at hv0; cases hv0
-            exact ⟨{ obj0 with hdr := lkIncRcN obj0.hdr 1 }, by simp [LkHeapMap.insert],
-              Or.inl (lkRcIsLastRef_incRcN obj0.hdr)⟩
-          · exact ⟨obj0, by simp [LkHeapMap.insert, hev, hH0],
-              hEv.elim Or.inl fun hns => Or.inr fun hS1 => hns (sfTcRootSet_incAtN hS1)⟩
-      refine ⟨S1, regs', liveA, csUpd.bufLive, rm, H1, addrs,
-        msUpd.mem (slot.addr cfg.st) ⋆ TcTail, hcl1, sfTcCaches_bufLive_ok hcsUpd,
-        Or.inr (Or.inr hEvEnt), by unfold SfMapState.mem; fperm hm4,
-        fun _ regs2 live2 rm2 H2 addrs2 m5 _ hle12 hbl2 hm5 => ?_⟩
-      have hle02 : LkHeapLeOn (SfTcRootSet lkenv H dyn csUpd E) H H2 :=
-        fun p o hS hHo => by
-          have hS1' : S1 p := by
-            clear hHo
-            induction hS with
-            | root hr =>
-              apply TwoZoneReach.root
-              rcases hr with rfl | rfl | hr | hr | ⟨nm, hnm, hf⟩ | ⟨ci, nm, hci, hf⟩
-              · exact Or.inl rfl
-              · exact Or.inr (Or.inl rfl)
-              · exact Or.inr (Or.inr (Or.inl hr))
-              · exact Or.inr (Or.inr (Or.inr (Or.inl hr)))
-              · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨nm, liveNameIn_mono hle1 hnm, hf⟩))))
-              · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-                  ⟨ci, nm, liveCInfoIn_mono hle1 hci, hf⟩))))
-            | step _ hedge ih => exact .step ih (twoZoneEdge_mono hle1 hedge)
-          exact (hle1.to_on.trans hle12) p o hS1' hHo
-      have hcs2 := sfTcCaches_wf_of_bufLive hle12 hcl1
-        (fun p hp => TwoZoneReach.root (Or.inr (Or.inr (Or.inl hp)))) hcsUpd hbl2
+        exact sfTcCaches_wf_setMap slot msUpd (sfTcCaches_wf_mono hle1 hcsA) hWUpd hSUpd
+      have hblUpd : csUpd.bufLive = csA.bufLive := by
+        dsimp only [csUpd]; rw [← hcsSetId msUpd]
+        exact sfTcCaches_bufLive_same_map (by rw [hmsEq]) (by rw [hmsEq])
+      have hExtFrUpd : LkExtFramed csA.bufLive (msUpd.mem (slot.addr cfg.st) ⋆ TcTail) := by
+        rw [← hblUpd]; intro q c hqc m' hm'
+        have h1 := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hm'; fperm hm')
+        exact sep_mem_of_left h1 (sfTcCaches_extFramed hcsUpd q c hqc)
+      let S0 := SfTcRootSet lkenv H dyn csUpd E
+      have hcl0 : HeapClosed H S0 := heapClosed_reach H _
+      have hvInS0 : S0 v := by
+        apply TwoZoneReach.root; right; right; left
+        have hmemDst : { ent with val := v } ∈ msUpd.es := by
+          have : dst < msUpd.es.length := by simp [msUpd, hdst]
+          have hget : msUpd.es[dst]'this = { ent with val := v } := by
+            simp [msUpd, List.getElem_set_self]
+          exact hget ▸ List.getElem_mem this
+        cases slot <;> dsimp only [SfTcCaches.roots, csUpd, sfSetMap]
+        · exact Or.inl ⟨_, hmemDst, hstNe, Or.inr rfl⟩
+        · exact Or.inr (Or.inl ⟨_, hmemDst, hstNe, Or.inr rfl⟩)
+        · exact Or.inr (Or.inr (Or.inl ⟨_, hmemDst, hstNe, Or.inr rfl⟩))
+        · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨_, hmemDst, hstNe, Or.inr rfl⟩)))
+        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, hmemDst, hstNe, Or.inr rfl⟩))))
+      have hrcV : ∀ ov, H v = some ov → ov.hdr.rc ≠ 0#32 :=
+        fun ov hov => lkTwoZoneExt_rc_ne0 hmFocus v ov hov
+      refine lkTwoZoneExt_dec_oom_keep_v hExtFrUpd htc1 hcs01 hvInS0 (liveExpr_ptr_props hvLive).2.2
+        hrcV (fun hev => hEv0 msA dst hdst
+          (fun e he hs => let ⟨e0, h1, h2, _, h4⟩ := hsubOld e he hs; ⟨e0, h1, h2, h4⟩) hstNe hev)
+        (by unfold SfMapState.mem; fperm hm4) fun _ H2 m5 hle12 htc2 hcs02 hvOom2 hm5 => ?_
+      have hle02 : LkHeapLeOn S0 H H2 := hle1.to_on.trans hle12
+      have hS10 : ∀ p, SfTcRootSet lkenv H1 dyn csUpd E p → S0 p := by
+        have hleB : LkHeapLe H1 H := by
+          intro q ob _ hq; unfold H1 LkHeapMap.incAtN at hq
+          cases hv0 : H v with
+          | none => rw [hv0] at hq; exact ⟨ob, hq, rfl, rfl, rfl, rfl⟩
+          | some ov =>
+            rw [hv0] at hq; by_cases hqv : q = v
+            · subst hqv; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq
+              subst hq
+              obtain ⟨o1, h1, hpay, htag, hoth, hcsz⟩ := hle1 q ov trivial hv0
+              unfold LkHeapMap.incAtN at h1; rw [hv0] at h1
+              simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at h1; subst h1
+              exact ⟨ov, hv0, hpay.symm, htag.symm, hoth.symm, hcsz.symm⟩
+            · simp only [LkHeapMap.insert, hqv, ↓reduceIte] at hq
+              exact ⟨ob, hq, rfl, rfl, rfl, rfl⟩
+        intro p hp; induction hp with
+        | root hr =>
+          apply TwoZoneReach.root
+          rcases hr with rfl | rfl | hr | hr | ⟨nm, hnm, hf⟩ | ⟨ci, nm, hci, hf⟩
+          · exact Or.inl rfl
+          · exact Or.inr (Or.inl rfl)
+          · exact Or.inr (Or.inr (Or.inl hr))
+          · exact Or.inr (Or.inr (Or.inr (Or.inl hr)))
+          · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨nm, liveNameIn_mono hleB hnm, hf⟩))))
+          · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨ci, nm, liveCInfoIn_mono hleB hci, hf⟩))))
+        | step _ hedge ih => exact .step ih (twoZoneEdge_mono hleB hedge)
+      have hcs2 : csUpd.Wf env lkenv lps fvSt H2 :=
+        sfTcCaches_wf_mono_on (hle12.anti hS10) (heapClosed_reach H1 _)
+          (fun p hp => TwoZoneReach.root (Or.inr (Or.inr (Or.inl hp)))) hcsUpd
       have hleE : LkHeapLeOn (HeapReach H E) H H2 :=
         hle02.anti fun p hp => by
           induction hp with
           | root he => exact TwoZoneReach.root (Or.inr (Or.inr (Or.inr (Or.inl he))))
           | step _ hedge ih => exact .step ih hedge
-      exact hQ 0#32 H2 m5 hleE (fun h => absurd h (by decide))
-        (repack hle02 (heapClosed_reach H _) (TwoZoneReach.root (Or.inl rfl))
+      exact hQ 0#32 H2 m5 hleE (fun h => absurd h (by decide)) (fun _ => hvOom2)
+        (repack hle02 hcl0 (TwoZoneReach.root (Or.inl rfl))
           (TwoZoneReach.root (Or.inr (Or.inl rfl)))
           (fun p nm hnm hf =>
             TwoZoneReach.root (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨nm, hnm, hf⟩))))))
           (fun p ci hci ⟨nm, hf⟩ =>
             TwoZoneReach.root (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨ci, nm, hci, hf⟩))))))
-          hcs2 hm5)
-  have hmUnp : (MultiHeapInv cfg.rt regs live ⋆ lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
-      ms.mem (slot.addr cfg.st) ⋆ TcTail) m := by
-    have h1 := sfTcCaches_map_focus slot (by fperm hmem : (cs.mem cfg.st ⋆ _) m)
-    have h2 : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-        (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
-      dsimp only [TcTail, ms]; fperm h1
-    have h3 := sep_mono (fun _ hc => hc.2) h2; fperm h3
-  have hmReh : (MultiHeapInv cfg.rt regs live ⋆
+          htc2 hcs02 hcs2 hblUpd hm5)
+  have hmUnp0 : (MultiHeapInv cfg.rt w0.regs w0.live ⋆ Eq mObjs ⋆ lkRtMetaMem cfg.rt w0.rm ⋆
+      lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+      LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail) m := by
+    have h0 := sep_iff.mpr ⟨mObjs, mNonObjs, huO0, hdO0, rfl, hmRest0⟩; fperm h0
+  let RReh : Mem 64 → Prop :=
+    Eq mObjs ⋆ lkRtMetaMem cfg.rt w0.rm ⋆ lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆
+    lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆ TcTail
+  have hmReh : (MultiHeapInv cfg.rt w0.regs w0.live ⋆
       lkExprMapHdrMem (slot.addr cfg.st) ms.entries ms.cap ms.len ⋆
-      lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆
-      (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆ TcTail)) m := by
-    unfold SfMapState.mem at hmUnp; fperm hmUnp
+      lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆ RReh) m := by
+    unfold SfMapState.mem at hmUnp0; dsimp only [RReh]; fperm hmUnp0
+  have hOldDisj : ms.entries ≠ 0#64 →
+      ms.entries ∉ w0.addrs ∧ (0 < w0.rm.delCap → ms.entries ≠ w0.rm.delStack) ∧
+      (∀ q o lc, H q = some o → o.pay.mpzBuf? = some (ms.entries, lc) → False) ∧
+      cs.bufLive ms.entries = some ms.allocCap := fun hne => by
+    have hbl := bufLive_get_map slot hcs (by fperm hmem) hne
+    have hreg : (region ms.entries ms.allocCap ⋆ w0.mem ⋆
+        (lkExprMapHdrMem (slot.addr cfg.st) ms.entries ms.cap ms.len ⋆
+         LkPersistMem LkPersistMap.empty ⋆ TcTail)) m := by
+      have h0 := sep_mono (P' := region ms.entries ms.allocCap)
+        (fun _ hx => mapBufFoot_to_region hmsW hne hx)
+        (by unfold SfMapState.mem at hmW0; fperm hmW0 :
+          (lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆
+            (w0.mem ⋆ lkExprMapHdrMem (slot.addr cfg.st) ms.entries ms.cap ms.len ⋆
+             LkPersistMem LkPersistMap.empty ⋆ TcTail)) m)
+      fperm h0
+    obtain ⟨h1, _, h2, h3⟩ := lkZoneCore_disjoint_of_region w0 (hmsW.2.2.2 hne).2.2.2.2.2 hreg
+    exact ⟨h1, h2, fun q o lc hq hm => h3 q o lc (Or.inl hq) hm, hbl⟩
   have doRehash : ∀ (newCap : BitVec 64),
       lkExprMapRehashSpec (cfg.rt, slot.addr cfg.st, newCap, ()) m
         (fun (ok, ()) m1 =>
           if ok = 0#64 then Q (2#32, ()) m1
-          else lkExprMapInsertAfterLiveSpec SfDecLiveSpec cfg.rt cfg.pool
+          else lkExprMapInsertAfterLiveSpec lkDecExtCoreSpec cfg.rt cfg.pool
             (slot.addr cfg.st) kE v m1 Q)
         (fun _ _ _ _ => False) := by
     intro newCap
-    refine ⟨regs, live, ms.entries, ms.cap, ms.len, ms.es, ms.allocCap,
-      lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆ TcTail,
-      fun h => let x := hmsW.2.2 h; ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1⟩,
+    refine ⟨w0.regs, w0.live, ms.entries, ms.cap, ms.len, ms.es, ms.allocCap, RReh,
+      fun h => let x := hmsW.2.2.2 h
+               ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1,
+                w0.extra ms.entries ms.allocCap (hOldDisj h).2.2.2⟩,
       hmReh, fun ok m1 hok => ?_⟩
     rcases hok with ⟨rfl, _, hm1⟩ |
       ⟨rfl, hc1, _, hcapMax, hlenLt, regs1, ne, newEs, newAllocCap,
         _, hne0, _, hnone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hm1⟩
     · dsimp only; rw [ite_eq_left rfl]
-      have hm1Core : (SfHeapCore cfg.rt regs live rm H addrs ⋆
+      have hm1Objs := sep_mono (P' := lkHeapObjsMem H w0.addrs)
+        (fun _ hx => by subst hx; exact hmObjs)
+        (by dsimp only [RReh] at hm1; fperm hm1 : (Eq mObjs ⋆ _) m1)
+      have hcore1 := lkZoneCore_pack w0
+        (F := LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)
+        (by dsimp only [LkZoneCoreData.mem]; unfold SfMapState.mem; fperm hm1Objs)
+      have hm1Ext : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
           (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m1 :=
-        sep_mono (fun _ hc => ⟨hwf0, hc⟩) (by unfold SfMapState.mem; fperm hm1)
-      have hm1Cs := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hm1Core; fperm hm1Core)
+        sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore1)⟩
+      have hm1Cs := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hm1Ext; fperm hm1Ext)
       have hsetEq : sfSetMap cs slot ms = cs := by cases slot <;> rfl
       rw [hsetEq] at hm1Cs
-      exact hQ 2#32 H m1 (LkHeapLeOn.refl _ H) (fun _ => rfl)
-        ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, hwf, hnd, hch, hlp, by fperm hm1Cs⟩
+      exact hQ 2#32 H m1 (LkHeapLeOn.refl _ H) (fun _ => rfl) (fun h => absurd rfl h)
+        ⟨R, dyn, cs, htc, hcs0, hcs, hfl, hcompat, hwf, hnd, hch, hlp, by fperm hm1Cs⟩
     · dsimp only; rw [ite_eq_right (by decide)]
-      let live1 := if ms.entries = 0#64 then AllocMap.insert live ne newAllocCap
-                   else (AllocMap.insert live ne newAllocCap).erase ms.entries
-      have hwf1 : SfHeapWf live1 H addrs := by
-        dsimp only [live1]; by_cases he0 : ms.entries = 0#64
-        · rw [ite_eq_left he0]; exact sfHeapWf_insert_buf hwf0 hnone
-        · rw [ite_eq_right he0]
-          exact sfHeapWf_erase_buf (sfHeapWf_insert_buf hwf0 hnone) (hmsW.2.2 he0).2.2.2.2.2.2
-      have hliveNe : live1 ne = some newAllocCap := by
-        dsimp only [live1]; by_cases he0 : ms.entries = 0#64
-        · rw [ite_eq_left he0]; simp [AllocMap.insert]
-        · rw [ite_eq_right he0]
-          have hneq : ne ≠ ms.entries := fun h => by
-            subst h; have := (hmsW.2.2 he0).2.2.2.2.2.1; rw [hnone] at this; cases this
-          simp [AllocMap.erase, AllocMap.insert, hneq]
       have hsub1 : ∀ e ∈ newEs, e.state ≠ 0#32 →
           ∃ e0 ∈ ms.es, e0.state ≠ 0#32 ∧ e0.key = e.key ∧ e0.val = e.val := by
         intro e he hst
@@ -1006,28 +615,44 @@ theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
           ⟨e, he, hs1, rfl, rfl, rfl⟩
         exact ⟨e0, he0, by rw [hs0]; decide, hk0, hv0⟩
       let ms1 : SfMapState := ⟨ne, newCap, ms.len, newEs, newAllocCap⟩
-      have hW1 : ms1.Wf live1 H :=
-        ⟨Nat.le_of_lt hlenLt, ⟨fun h => absurd h hne0, fun h => absurd h hc1⟩, fun _ =>
+      have hW1 : ms1.Wf :=
+        ⟨Nat.le_of_lt hlenLt, ⟨fun h => absurd h hne0, fun h => absurd h hc1⟩,
+         fun h => absurd h hne0, fun _ =>
           ⟨hesLen1, by dsimp only [ms1]; omega, by
             dsimp only [ms1]; rw [hcnt1]; split; · exact Nat.zero_le _
-            · exact (hmsW.2.2 ‹_›).2.2.1,
-           hle1, hfit1, hliveNe, sfBufNotInH_of_live_none hwf0 hnone⟩⟩
-      have hS1 : SfMapSemOk (slot.entryOk env lkenv H) ms1.es := fun e he hst => by
+            · exact (hmsW.2.2.2 ‹_›).2.2.1,
+           hle1, hfit1, by
+            have hcapPos : 0 < newCap.toNat :=
+              Nat.pos_of_ne_zero fun h0 => hc1 (BitVec.eq_of_toNat_eq h0)
+            have hle1' : newCap.toNat * 24 ≤ newAllocCap := hle1
+            dsimp only [ms1]; omega⟩⟩
+      have hS1 : SfMapSemOk (slot.entryOk env lkenv lps fvSt H) ms1.es := fun e he hst => by
         obtain ⟨e0, he0, hs0, hk0, hv0⟩ := hsub1 e he hst
         rw [← hk0, ← hv0]; exact hmsS e0 he0 hs0
-      have hOther : ∀ b c, b ≠ 0#64 → b ≠ ms.entries → live b = some c → live1 b = some c := by
-        intro b c _ hneOld hlb
-        have hbn : b ≠ ne := fun h => by subst h; rw [hnone] at hlb; cases hlb
-        dsimp only [live1]; split
-        · simp [AllocMap.insert, hbn, hlb]
-        · simp [AllocMap.erase, AllocMap.insert, hneOld, hbn, hlb]
-      have hcs1 := sfTcCaches_wf_setMap slot ms1 hcs (by fperm hmem) hW1 hS1 hOther
-      exact hAfter regs1 live1 ms1 m1 hwf1 hcs1 hne0 hc1 hlenLt hsub1
-        (by unfold SfMapState.mem; fperm hm1)
+      have hcs1 := sfTcCaches_wf_setMap slot ms1 hcs hW1 hS1
+      have hNeNotInCs : cs.bufLive ne = none := by
+        cases h : cs.bufLive ne with
+        | none => rfl
+        | some c => rw [w0.extra ne c h] at hnone; cases hnone
+      have hbl1Eq := bufLive_swap_map slot ms1 hcs (by fperm hmem) hne0 hNeNotInCs
+      have hm1Objs := sep_mono (P' := lkHeapObjsMem H w0.addrs)
+        (fun _ hx => by subst hx; exact hmObjs)
+        (by dsimp only [RReh] at hm1; fperm hm1 : (Eq mObjs ⋆ _) m1)
+      let w1Raw := lkZoneCore_swap_ext w0 regs1 ms.entries ne ms.allocCap newAllocCap hnone hOldDisj
+        (F' := ms1.mem (slot.addr cfg.st) ⋆ TcTail)
+        (by unfold SfMapState.mem; dsimp only [ms1]; fperm hm1Objs)
+      let w1 := lkZoneCore_cast_ext hbl1Eq.symm w1Raw
+      obtain ⟨hR1, hL1, hRm1, hA1, hDs1, hDc1⟩ := lkZoneCore_cast_ext_fields hbl1Eq.symm w1Raw
+      have hm1Ready : (MultiHeapInv cfg.rt w1.regs w1.live ⋆ Eq mObjs ⋆ lkRtMetaMem cfg.rt w1.rm ⋆
+          lkDelStackMem w1.rm [] w1.dsRest w1.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+          LkPersistMem LkPersistMap.empty ⋆ ms1.mem (slot.addr cfg.st) ⋆ TcTail) m1 := by
+        rw [hR1, hL1, hRm1, hDs1, hDc1]
+        dsimp only [w1Raw, lkZoneCore_swap_ext, ms1]
+        unfold SfMapState.mem; dsimp only [RReh] at hm1; fperm hm1
+      exact hAfter ms1 w1 m1 hA1 hcs1 hne0 hc1 hlenLt hsub1 hm1Ready
   refine ⟨ms.entries, ms.cap, ms.len,
     lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆
-    MultiHeapInv cfg.rt regs live ⋆ lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆ TcTail,
-    by fperm hmReh, ?_⟩
+    MultiHeapInv cfg.rt w0.regs w0.live ⋆ RReh, by fperm hmReh, ?_⟩
   by_cases hc0 : ms.cap = 0#64
   · rw [ite_eq_left hc0]; exact doRehash 16#64
   · rw [ite_eq_right hc0]
@@ -1035,7 +660,7 @@ theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
     · rw [ite_eq_left hgr]; exact doRehash (ms.cap <<< 1#64)
     · rw [ite_eq_right hgr]
       have he0 : ms.entries ≠ 0#64 := fun h => hc0 (hmsW.2.1.mp h)
-      have hcapLt : ms.cap.toNat < 2 ^ 59 := (hmsW.2.2 he0).2.1
+      have hcapLt : ms.cap.toNat < 2 ^ 59 := (hmsW.2.2.2 he0).2.1
       have hlenLt : ms.len.toNat < ms.cap.toNat := by
         have hle : ms.len.toNat ≤ ms.cap.toNat := hmsW.1
         have hf : ms.cap.ult ((ms.len + 1#64) * 2#64) = false := Bool.eq_false_iff.mpr hgr
@@ -1048,43 +673,42 @@ theorem sfMapInsert_spec {cfg env lkenv Ψ H Δ lps k slot kE v m}
             Nat.mod_eq_of_lt (by omega)]
         omega
       have hsetEq : sfSetMap cs slot ms = cs := by cases slot <;> rfl
-      exact hAfter regs live ms m hwf0 (by rw [hsetEq]; exact hcs) he0 hc0 hlenLt
-        (fun e he hs => ⟨e, he, hs, rfl, rfl⟩) hmUnp
+      have hbl0Eq : cs.bufLive = (sfSetMap cs slot ms).bufLive := by rw [hsetEq]
+      let w0' := lkZoneCore_cast_ext hbl0Eq w0
+      obtain ⟨hR0, hL0, hRm0, hA0, hDs0, hDc0⟩ := lkZoneCore_cast_ext_fields hbl0Eq w0
+      have hmUnp0' : (MultiHeapInv cfg.rt w0'.regs w0'.live ⋆ Eq mObjs ⋆ lkRtMetaMem cfg.rt w0'.rm ⋆
+          lkDelStackMem w0'.rm [] w0'.dsRest w0'.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+          LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail) m := by
+        rw [hR0, hL0, hRm0, hDs0, hDc0]; exact hmUnp0
+      exact hAfter ms w0' m hA0 (by rw [hsetEq]; exact hcs) he0 hc0 hlenLt
+        (fun e he hs => ⟨e, he, hs, rfl, rfl⟩) hmUnp0'
 
-/-- Extern 14 (`mapInsert_ok`): compiled live `lk_expr_map_insert` on all `5` cache slots. -/
-theorem sf_mapInsert_ok {Γ cfg env lkenv Ψ H Δ lps k slot kE v m}
+/-- Extern 14 (`mapInsert_ok`, ZERO MOCKS, `[P0-3]`, `[P0-4]`, `[P1-2]`): compiled live
+`lk_expr_map_insert` on all `5` cache slots over `LkTwoZoneExtInv`. -/
+theorem sf_mapInsert_ok {Γ cfg env lkenv Ψ fvSt H Δ lps k slot kE v m}
     {E : BitVec 64 → Prop} {Q : Post [i32]}
-    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m)
-    (hent : slot.entryOk env lkenv H kE v)
-    (hEvict : SfMapEvictSafe cfg env lkenv Ψ H Δ lps k slot v E m)
-    (hBind : ∀ kExpr, LiveExprIn H kE kExpr →
-      SfMapInferBindCompat cfg env lkenv Ψ H Δ lps k slot kExpr m)
+    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
+    (hent : slot.entryOk env lkenv lps fvSt H kE v)
+    (hEvict : SfMapEvictSafe cfg env lkenv Ψ fvSt H Δ lps k slot v E m)
     (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H E) H H' →
-      SfTcCicInvAt cfg env lkenv Ψ H' Δ lps k m' → Q (r, ()) m') :
+      SfTcCicInvAt cfg env lkenv Ψ fvSt H' Δ lps k m' → Q (r, ()) m') :
     Γ "lk_expr_map_insert" [i64, i64, i64, i64, i64] [i32]
       (cfg.rt, cfg.pool, slot.addr cfg.st, kE, v, ()) m Q (fun _ _ _ _ => False) :=
   hEnv.hMapIns _ _ _ _
-    (sfMapInsert_spec hm hent hEvict hBind fun r H' m' hle _ hm' => hQ r H' m' hle hm')
+    (sfMapInsert_spec hm hNoSyn hent hEvict fun r H' m' hle _ _ hm' => hQ r H' m' hle hm')
 
-theorem sfMapFind_spec {cfg env lkenv Ψ H Δ lps k} {slot : SfCacheSlot} {e eE m}
+theorem sfMapFind_spec {cfg env lkenv Ψ fvSt H Δ lps k} {slot : SfCacheSlot} {e eE m}
     {Q : Post [i64]}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) (he : LiveExprIn H e eE)
-    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' →
+    (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m) (he : LiveExprIn H e eE)
+    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m' →
       (hit ≠ 2#64 → hit ≠ 0#64 →
-        ∃ kP kE, LiveExprIn H kP kE ∧ kE.eqv eE = true ∧ slot.entryOk env lkenv H kP hit) →
+        ∃ kP kE, LiveExprIn H kP kE ∧ kE.eqv eE = true ∧ slot.entryOk env lkenv lps fvSt H kP hit) →
       Q (hit, ()) m') :
     lkExprMapFindLiveSpec (cfg.rt, cfg.pool, slot.addr cfg.st, e, ()) m Q
       (fun _ _ _ _ => False) := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, hwf, hnd, hch, hlp, hmem⟩
-  have hmemC : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-      (lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-         dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-       cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-       region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-       cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-       lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) m := by
-    fperm hmem
-  have hwf0 : SfHeapWf live H addrs := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hmemC; exact hC.1
+  rcases hm with ⟨R, dyn, cs, htc, hcs0, hcs, hfl, hcompat, hwf, hnd, hch, hlp, hmem⟩
   obtain ⟨hmsW, hmsS⟩ := sfTcCaches_getMap_wf slot hcs; let ms := sfGetMap cs slot
   let TcTail : Mem 64 → Prop :=
     lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
@@ -1093,37 +717,52 @@ theorem sfMapFind_spec {cfg env lkenv Ψ H Δ lps k} {slot : SfCacheSlot} {e eE 
     region (cfg.st + 24#64) 16 ⋆ sfRestMapMem cs slot cfg.st ⋆
     cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
     lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R
-  have hmSp : (MultiHeapInv cfg.rt regs live ⋆
-      (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
-       lkExprMapHdrMem (slot.addr cfg.st) ms.entries ms.cap ms.len ⋆
-       lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆ TcTail)) m := by
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
+      (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
     have h1 := sfTcCaches_map_focus slot (by fperm hmem : (cs.mem cfg.st ⋆ _) m)
-    have h2 : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-        (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
-      dsimp only [TcTail, ms]; fperm h1
-    have h3 := sep_mono (fun _ hc => hc.2) h2; unfold SfMapState.mem at h3; fperm h3
-  obtain ⟨mMH, mR, hu, hd, hmMH, hmR⟩ := sep_iff.mp hmSp
+    dsimp only [TcTail, ms]; fperm h1
+  rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
+  obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
+    (LkZoneCoreInv cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 ⋆
+     (LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)) m)
+  let Ftail : Mem 64 → Prop :=
+    lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+    LkPersistMem LkPersistMap.empty ⋆ TcTail
+  obtain ⟨mMH, mR, hu, hd, hmMH, hmR⟩ := sep_iff.mp (by
+    dsimp only [LkZoneCoreData.mem] at hmW0; unfold SfMapState.mem at hmW0; dsimp only [Ftail]
+    fperm hmW0 :
+    (MultiHeapInv cfg.rt w0.regs w0.live ⋆
+     (lkRtMetaMem cfg.rt w0.rm ⋆ lkHeapObjsMem H w0.addrs ⋆
+      lkExprMapHdrMem (slot.addr cfg.st) ms.entries ms.cap ms.len ⋆
+      lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆ Ftail)) m)
+  have hLift : (MultiHeapInv cfg.rt w0.regs w0.live ⋆ Eq mR) m :=
+    sep_iff.mpr ⟨mMH, mR, hu, hd, hmMH, rfl⟩
+  have hwf0 := lkZoneCore_to_mapHeapWf w0 htc hcs0 hNoSyn hLift
   let keyOf : BitVec 64 → LkExpr := open Classical in fun p =>
     if h : ∃ ke, LiveExprIn H p ke then Classical.choose h else .bvar 0
-  refine ⟨H, keyOf, eE, regs, live, rm, addrs, ms.entries, ms.cap, ms.len, ms.es, ms.allocCap,
-    TcTail, mR, hwf0, sep_iff.mpr ⟨mMH, mR, hu, hd, hmMH, rfl⟩, hmR, he,
-    fun _ hne => ⟨(hmsW.2.2 hne).1, (hmsW.2.2 hne).2.1, fun ent hmE hsE _ => by
+  refine ⟨cfg.M, H, keyOf, eE, w0.regs, w0.live, w0.rm, w0.addrs, ms.entries, ms.cap, ms.len,
+    ms.es, ms.allocCap, Ftail, mR, hwf0, hLift, hmR, he,
+    fun _ hne => ⟨(hmsW.2.2.2 hne).1, (hmsW.2.2.2 hne).2.1, fun ent hmE hsE _ => by
       have hex := (sfSlot_entryOk_exprs slot (hmsS ent hmE hsE)).1
       dsimp only [keyOf]; rw [dite_eq_left hex]; exact Classical.choose_spec hex⟩,
     fun ret regs' m' _ hm' hret => ?_⟩
-  have hmInv' : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' := by
-    have h1 : (MultiHeapInv cfg.rt regs' live ⋆
-        (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
+  have hmInv' : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m' := by
+    have h1 : (MultiHeapInv cfg.rt regs' w0.live ⋆
+        (lkRtMetaMem cfg.rt w0.rm ⋆ lkHeapObjsMem H w0.addrs ⋆
          lkExprMapHdrMem (slot.addr cfg.st) ms.entries ms.cap ms.len ⋆
-         lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆ TcTail)) m' :=
-      let h' := sep_mono (fun _ hx => by subst hx; exact hmR) (by fperm hm' : (Eq mR ⋆ _) m')
-      by fperm h'
-    have h2 : (SfHeapCore cfg.rt regs' live rm H addrs ⋆ (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m' :=
-      sep_mono (fun _ hc => ⟨hwf0, hc⟩) (by unfold SfMapState.mem; fperm h1)
-    have h3 := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at h2; fperm h2)
+         lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆ Ftail)) m' :=
+      sep_mono_r (fun _ hx => by subst hx; exact hmR) hm'
+    let w' : LkZoneCoreData cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 := { w0 with regs := regs' }
+    have hcore' := lkZoneCore_pack w'
+      (F := LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)
+      (by dsimp only [LkZoneCoreData.mem, w', Ftail] at h1 ⊢; unfold SfMapState.mem; fperm h1)
+    have hmExt' : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
+        (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m' :=
+      sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore')⟩
+    have h3 := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hmExt'; fperm hmExt')
     have hsetEq : sfSetMap cs slot ms = cs := by cases slot <;> rfl
     rw [hsetEq] at h3
-    exact ⟨R, regs', live, rm, addrs, dyn, cs, hcs, hfl, hwf, hnd, hch, hlp, by fperm h3⟩
+    exact ⟨R, dyn, cs, htc, hcs0, hcs, hfl, hcompat, hwf, hnd, hch, hlp, by fperm h3⟩
   refine hQ ret m' hmInv' fun hne2 hne0 => ?_
   rcases hret with rfl | rfl | ⟨ent, hmE, hsE, _, heqv, rfl⟩
   · exact absurd rfl hne0
@@ -1133,36 +772,41 @@ theorem sfMapFind_spec {cfg env lkenv Ψ H Δ lps k} {slot : SfCacheSlot} {e eE 
       dsimp only [keyOf]; rw [dite_eq_left hex]; exact Classical.choose_spec hex
     exact ⟨ent.key, keyOf ent.key, hliveK, heqv, hmsS ent hmE hsE⟩
 
-private theorem sfMapFind_whnf_spec {cfg env lkenv Ψ H Δ lps k} {slot : SfCacheSlot} {e eE e' A m}
-    {Q : Post [i64]}
+private theorem sfMapFind_whnf_spec {cfg env lkenv Ψ fvSt H Δ lps k} {slot : SfCacheSlot}
+    {e eE e' A m} {Q : Post [i64]}
     (hSlot : slot = .whnf ∨ slot = .whnfCore ∨ slot = .unfold)
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m)
+    (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
     (he : LiveExprIn H e eE) (htr : TrExprS env lkenv lps Δ eE e')
     (heT : env.HasType lps.length Δ.toVCtx e' A)
-    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' →
+    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m' →
       (hit ≠ 2#64 → hit ≠ 0#64 →
         ∃ r', denVOf env lkenv lps (LiveExprIn H) Δ hit r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (hit, ()) m') :
     lkExprMapFindLiveSpec (cfg.rt, cfg.pool, slot.addr cfg.st, e, ()) m Q
       (fun _ _ _ _ => False) := by
-  have hwfC := sf_inv_ctx_wf hm; have hwfH := lkLiveHeapInv_wf hm.to_liveHeapInv
-  refine sfMapFind_spec hm he fun hit m' hm' hhit => hQ hit m' hm' fun hne2 hne0 => ?_
+  have hwfH := hm.to_heapWf
+  have hcompat : SfCtxCompat env lkenv lps fvSt Δ := by
+    rcases hm with ⟨_, _, _, _, _, _, _, hc, _⟩; exact hc
+  refine sfMapFind_spec hm hNoSyn he fun hit m' hm' hhit => hQ hit m' hm' fun hne2 hne0 => ?_
   obtain ⟨kP, kE, hkLive, heqv, hok⟩ := hhit hne2 hne0
-  have hwhnf : SfWhnfEntryOk env lkenv H kP hit := by
+  have hwhnf : SfWhnfEntryOk env lkenv lps fvSt H kP hit := by
     rcases hSlot with rfl | rfl | rfl <;> exact hok
   rcases hwhnf with ⟨kE', vE, hk', hv', hpost⟩
   have hkEq := liveExprIn_func hwfH hkLive hk'; subst hkEq
   obtain ⟨r', hrTr, hdeq⟩ :=
-    hpost lps Δ e' A hwfC (trExprS_of_eqv (lkExpr_eqv_symm _ _ heqv) htr) heT
+    hpost Δ e' A hcompat (trExprS_of_eqv (lkExpr_eqv_symm _ _ heqv) htr) heT
   exact ⟨r', ⟨vE, hv', hrTr⟩, hdeq⟩
 
-/-- Extern 15 (`mapFind_whnf_sound`): compiled live `lk_expr_map_find` on `st+88`/`st+112`. -/
-theorem sf_mapFind_whnf_sound {Γ cfg env lkenv Ψ H Δ lps k st mp e eE e' A m} {Q : Post [i64]}
-    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m)
+/-- Extern 15 (`mapFind_whnf_sound`, ZERO MOCKS, `[P0-3]`): compiled live `lk_expr_map_find` on
+`st+88`/`st+112`. -/
+theorem sf_mapFind_whnf_sound {Γ cfg env lkenv Ψ fvSt H Δ lps k st mp e eE e' A m} {Q : Post [i64]}
+    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
     (hst : ∃ R1, (cell64 cfg.tc st ⋆ R1) m) (hmp : mp = st + 88#64 ∨ mp = st + 112#64)
     (he : LiveExprIn H e eE) (htr : TrExprS env lkenv lps Δ eE e')
     (heT : env.HasType lps.length Δ.toVCtx e' A)
-    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' →
+    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m' →
       (hit ≠ 2#64 → hit ≠ 0#64 →
         ∃ r', denVOf env lkenv lps (LiveExprIn H) Δ hit r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (hit, ()) m') :
@@ -1170,72 +814,66 @@ theorem sf_mapFind_whnf_sound {Γ cfg env lkenv Ψ H Δ lps k st mp e eE e' A m}
       (fun _ _ _ _ => False) := by
   have hstEq : st = cfg.st := by
     obtain ⟨R1, h1⟩ := hst
-    rcases hm with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
+    rcases hm with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
     unfold lkTypeCheckerMem at hmem
     exact Option.some.inj ((loadVal_cell64 h1).symm.trans (loadVal_cell64 (by fperm hmem)))
   subst hstEq
   rcases hmp with rfl | rfl
-  · exact hEnv.hMapFind _ _ _ _ (sfMapFind_whnf_spec (slot := .whnf) (Or.inl rfl) hm he htr heT hQ)
   · exact hEnv.hMapFind _ _ _ _
-      (sfMapFind_whnf_spec (slot := .whnfCore) (Or.inr (Or.inl rfl)) hm he htr heT hQ)
+      (sfMapFind_whnf_spec (slot := .whnf) (Or.inl rfl) hm hNoSyn he htr heT hQ)
+  · exact hEnv.hMapFind _ _ _ _
+      (sfMapFind_whnf_spec (slot := .whnfCore) (Or.inr (Or.inl rfl)) hm hNoSyn he htr heT hQ)
 
-/-- Extern 16 (`mapFind_infer_sound`): compiled live `lk_expr_map_find` on `st+40`/`st+64`. -/
-theorem sf_mapFind_infer_sound {Γ cfg env lkenv Ψ H Δ lps k st} {io : Bool} {e eE m}
+/-- Extern 16 (`mapFind_infer_sound`, ZERO MOCKS, `[P0-3]`, `[P1-2]`): compiled live
+`lk_expr_map_find` on `st+40`/`st+64`, returning alpha-equiv-invariant `SfTcInferPost` with ZERO
+binder-name side condition! -/
+theorem sf_mapFind_infer_sound {Γ cfg env lkenv Ψ fvSt H Δ lps k st} {io : Bool} {e eE m}
     {Q : Post [i64]}
-    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m)
+    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
     (hst : ∃ R1, (cell64 cfg.tc st ⋆ R1) m)
-    (he : LiveExprIn H e eE) (hpre : TcInferPre env lkenv lps Δ io eE)
-    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' →
-      (hit ≠ 2#64 → hit ≠ 0#64 →
-        ∃ kE rE e' r' u, kE.eqv eE = true ∧ LiveExprIn H hit rE ∧
-          TrTyping env lkenv lps Δ eE rE ∧ TrExprS env lkenv lps Δ eE e' ∧
-          TrExprS env lkenv lps Δ rE r' ∧ env.HasType lps.length Δ.toVCtx e' r' ∧
-          env.HasType lps.length Δ.toVCtx r' (.sort u) ∧
-          (LkExprLamBinderMatch kE eE → TcInferPost env lkenv lps (LiveExprIn H) Δ eE hit)) →
+    (he : LiveExprIn H e eE) (hfv : LkExprFVarsIn Δ eE)
+    (hpre : TcInferPre env lkenv lps Δ io eE)
+    (hQ : ∀ hit m', SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m' →
+      (hit ≠ 2#64 → hit ≠ 0#64 → SfTcInferPost env lkenv lps (LiveExprIn H) Δ eE hit) →
       Q (hit, ()) m') :
     Γ "lk_expr_map_find" [i64, i64, i64, i64] [i64]
       (cfg.rt, cfg.pool, if io = true then st + 64#64 else st + 40#64, e, ()) m Q
       (fun _ _ _ _ => False) := by
   have hstEq : st = cfg.st := by
     obtain ⟨R1, h1⟩ := hst
-    rcases hm with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
+    rcases hm with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
     unfold lkTypeCheckerMem at hmem
     exact Option.some.inj ((loadVal_cell64 h1).symm.trans (loadVal_cell64 (by fperm hmem)))
-  subst hstEq; have hwfC := sf_inv_ctx_wf hm; have hwfH := lkLiveHeapInv_wf hm.to_liveHeapInv
+  subst hstEq
+  have hwfH := hm.to_heapWf
+  have hcompat : SfCtxCompat env lkenv lps fvSt Δ := by
+    rcases hm with ⟨_, _, _, _, _, _, _, hc, _⟩; exact hc
   let slot : SfCacheSlot := if io then .inferOnly else .infer
   have haddr : (if io = true then cfg.st + 64#64 else cfg.st + 40#64) = slot.addr cfg.st := by
     cases io <;> rfl
   rw [haddr]; apply hEnv.hMapFind
-  refine sfMapFind_spec (slot := slot) hm he fun hit m' hm' hhit =>
+  refine sfMapFind_spec (slot := slot) hm hNoSyn he fun hit m' hm' hhit =>
     hQ hit m' hm' fun hne2 hne0 => ?_
   obtain ⟨kP, kE, hkLive, heqv, hok⟩ := hhit hne2 hne0
-  have hinf : SfInferEntryOk env lkenv H io kP hit := by cases io <;> exact hok
+  have hinf : SfInferEntryOk env lkenv lps fvSt H io kP hit := by cases io <;> exact hok
   rcases hinf with ⟨kE', _, hk', _, hpost⟩
   have hkEq := liveExprIn_func hwfH hkLive hk'; subst hkEq
-  have hP := hpost lps Δ hwfC (tcInferPre_of_eqv (lkExpr_eqv_symm _ _ heqv) hpre)
-  obtain ⟨rE, e', r', u, hr, hchk, htrE, htrR, hT, hS⟩ := hP
-  exact ⟨kE, rE, e', r', u, heqv, hr, trTyping_of_eqv heqv hchk.sound, trExprS_of_eqv heqv htrE,
-    htrR, hT, hS, fun hlam =>
-      tcInferPost_of_eqv heqv hlam ⟨rE, e', r', u, hr, hchk, htrE, htrR, hT, hS⟩⟩
+  have hsym := lkExpr_eqv_symm _ _ heqv
+  exact sfTcInferPost_of_eqv heqv
+    (hpost Δ hcompat (lkExprFVarsIn_of_eqv hsym hfv) (tcInferPre_of_eqv hsym hpre))
 
-/-- Extern 17 (`psetInsert_ok`): compiled live `lk_expr_pset_insert` on `st+160`/`st+184`. -/
-theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a b m}
+/-- Extern 17 (`psetInsert_ok`, ZERO MOCKS): compiled live `lk_expr_pset_insert` on
+`st+160`/`st+184` over `LkTwoZoneExtInv`. -/
+theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ fvSt H Δ lps k} {slot : SfPsetSlot} {a b m}
     {Q : Post [i32]}
-    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m)
-    (hent : slot.entryOk env lkenv H a b)
-    (hQ : ∀ r H' m', H ⊆_heap H' → SfTcCicInvAt cfg env lkenv Ψ H' Δ lps k m' → Q (r, ()) m') :
+    (hEnv : SfLowerCalleeEnv Γ Ψ) (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
+    (hent : slot.entryOk env lkenv lps fvSt H a b)
+    (hQ : ∀ r H' m', H ⊆_heap H' → SfTcCicInvAt cfg env lkenv Ψ fvSt H' Δ lps k m' → Q (r, ()) m') :
     Γ "lk_expr_pset_insert" [i64, i64, i64, i64, i64] [i32]
       (cfg.rt, cfg.pool, slot.addr cfg.st, a, b, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, hwf, hnd, hch, hlp, hmem⟩
-  have hmemC : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-      (lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-         dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-       cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-       region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-       cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-       lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) m := by
-    fperm hmem
-  have hwf0 : SfHeapWf live H addrs := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hmemC; exact hC.1
+  rcases hm with ⟨R, dyn, cs, htc, hcs0, hcs, hfl, hcompat, hwf, hnd, hch, hlp, hmem⟩
   obtain ⟨hpsW, hpsS⟩ := sfTcCaches_getPset_wf slot hcs; let ps := sfGetPset cs slot
   have hab : (∃ ea, LiveExprIn H a ea) ∧ (∃ eb, LiveExprIn H b eb) := by
     cases slot with
@@ -1249,33 +887,60 @@ theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a
     region (cfg.st + 24#64) 16 ⋆ sfRestPsetMem cs slot cfg.st ⋆
     cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
     lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R
-  have hmObjSp : (MultiHeapInv cfg.rt regs live ⋆
-      (ps.mem (slot.addr cfg.st) ⋆
-        (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆ TcTail))) m := by
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
+      (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
     have h1 := sfTcCaches_pset_focus slot (by fperm hmem : (cs.mem cfg.st ⋆ _) m)
-    have h2 : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-        (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
-      dsimp only [TcTail, ps]; fperm h1
-    have h3 := sep_mono (fun _ hc => hc.2) h2; fperm h3
-  obtain ⟨mMH, mR, hu0, hd0, hmMH, hmR0⟩ := sep_iff.mp hmObjSp
+    dsimp only [TcTail, ps]; fperm h1
+  rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
+  obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
+    (LkZoneCoreInv cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 ⋆
+     (LkPersistMem LkPersistMap.empty ⋆ ps.mem (slot.addr cfg.st) ⋆ TcTail)) m)
+  let Ftail : Mem 64 → Prop :=
+    lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+    LkPersistMem LkPersistMap.empty ⋆ TcTail
+  obtain ⟨mMH, mR, hu0, hd0, hmMH, hmR0⟩ := sep_iff.mp (by
+    dsimp only [LkZoneCoreData.mem] at hmW0; dsimp only [Ftail]; fperm hmW0 :
+    (MultiHeapInv cfg.rt w0.regs w0.live ⋆
+     (ps.mem (slot.addr cfg.st) ⋆ (lkRtMetaMem cfg.rt w0.rm ⋆ lkHeapObjsMem H w0.addrs ⋆ Ftail))) m)
   obtain ⟨mPs, mObj, hu1, hd1, hmPs, hmObj⟩ := sep_iff.mp hmR0
   have hmR : (lkExprPsetHdrMem (slot.addr cfg.st) ps.entries ps.cap ps.len ⋆
       lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap ⋆ Eq mObj) mR := by
     unfold SfPsetState.mem at hmPs
     have h := sep_iff.mpr ⟨mPs, mObj, hu1, hd1, hmPs, rfl⟩; fperm h
+  have hLift : (MultiHeapInv cfg.rt w0.regs w0.live ⋆ Eq mR) m :=
+    sep_iff.mpr ⟨mMH, mR, hu0, hd0, hmMH, rfl⟩
+  have hwf0 := lkZoneCore_to_mapHeapWf w0 htc hcs0 hNoSyn hLift
+  have hOldDisj : ps.entries ≠ 0#64 →
+      ps.entries ∉ w0.addrs ∧ (0 < w0.rm.delCap → ps.entries ≠ w0.rm.delStack) ∧
+      (∀ q o lc, H q = some o → o.pay.mpzBuf? = some (ps.entries, lc) → False) ∧
+      cs.bufLive ps.entries = some ps.allocCap := fun hne => by
+    have hbl := bufLive_get_pset slot hcs (by fperm hmem) hne
+    have hreg : (region ps.entries ps.allocCap ⋆ w0.mem ⋆
+        (lkExprPsetHdrMem (slot.addr cfg.st) ps.entries ps.cap ps.len ⋆
+         LkPersistMem LkPersistMap.empty ⋆ TcTail)) m := by
+      have h0 := sep_mono (P' := region ps.entries ps.allocCap)
+        (fun _ hx => psetBufFoot_to_region hpsW hne hx)
+        (by unfold SfPsetState.mem at hmW0; fperm hmW0 :
+          (lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap ⋆
+            (w0.mem ⋆ lkExprPsetHdrMem (slot.addr cfg.st) ps.entries ps.cap ps.len ⋆
+             LkPersistMem LkPersistMap.empty ⋆ TcTail)) m)
+      fperm h0
+    obtain ⟨h1, _, h2, h3⟩ := lkZoneCore_disjoint_of_region w0 (hpsW.2.2.2 hne).2.2.2.2.2 hreg
+    exact ⟨h1, h2, fun q o lc hq hm => h3 q o lc (Or.inl hq) hm, hbl⟩
   let exprOf : BitVec 64 → LkExpr := open Classical in fun p =>
     if h : ∃ e, LiveExprIn H p e then Classical.choose h else .bvar 0
   have hExprOf : ∀ p, (∃ e, LiveExprIn H p e) → LiveExprIn H p (exprOf p) := fun p hex => by
     dsimp only [exprOf]; rw [dite_eq_left hex]; exact Classical.choose_spec hex
-  have repack : ∀ {regs' live' H'} {psB : SfPsetState} {mB : Mem 64},
-      H ⊆_heap H' → (sfSetPset cs slot psB).Wf env lkenv live' H' →
-      (SfHeapCore cfg.rt regs' live' rm H' addrs ⋆
+  have repack : ∀ {H' : LkHeapMap} {psB : SfPsetState} {mB : Mem 64},
+      H ⊆_heap H' → LkHeapTcWf cfg.M H' → (∀ p o, H' p = some o → LkObjCsSzWf o) →
+      (sfSetPset cs slot psB).Wf env lkenv lps fvSt H' →
+      (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty (sfSetPset cs slot psB).bufLive ⋆
        (psB.mem (slot.addr cfg.st) ⋆ TcTail)) mB →
-      SfTcCicInvAt cfg env lkenv Ψ H' Δ lps k mB := by
-    intro regs' live' H' psB mB hle hcsB hmB
+      SfTcCicInvAt cfg env lkenv Ψ fvSt H' Δ lps k mB := by
+    intro H' psB mB hle htc' hcs0' hcsB hmB
     have hmCs := sfTcCaches_pset_unfocus slot (by dsimp only [TcTail] at hmB; fperm hmB)
     have h1 : (lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆
-        (SfHeapCore cfg.rt regs' live' rm H' addrs ⋆
+        (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty (sfSetPset cs slot psB).bufLive ⋆
          lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
            dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
          cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
@@ -1285,13 +950,18 @@ theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a
          SfHooksMem cfg env lkenv Ψ ⋆ R)) mB := by fperm hmCs
     have h2 := sep_mono (fun _ hx => lkEnvLiveMemVer_mono_on hle (heapClosed_true H)
       (fun _ _ _ _ => trivial) (fun _ _ _ _ => trivial) hx) h1
-    exact ⟨R, regs', live', rm, addrs, dyn, sfSetPset cs slot psB, hcsB, hfl, hwf, hnd,
+    exact ⟨R, dyn, sfSetPset cs slot psB, htc', hcs0', hcsB, hfl, hcompat, hwf, hnd,
       liveVLCtxChainWf_mono_on hle (heapClosed_true H) trivial hch,
       liveLpsIn_mono hle hlp, by fperm h2⟩
   apply hEnv.hPsetIns
-  refine ⟨H, exprOf, ea, eb, regs, live, rm, addrs, ps.entries, ps.cap, ps.len, ps.es, ps.allocCap,
-    TcTail, mObj, mR, hwf0, hpsW.2.1, hpsW.2.2, sep_iff.mpr ⟨mMH, mR, hu0, hd0, hmMH, rfl⟩,
-    hmR, hmObj, haLive, hbLive,
+  refine ⟨cfg.M, H, exprOf, ea, eb, w0.regs, w0.live, w0.rm, w0.addrs, ps.entries, ps.cap, ps.len,
+    ps.es, ps.allocCap, Ftail, mObj, mR, hwf0, hpsW.2.1,
+    fun h => let x := hpsW.2.2.2 h; let d := hOldDisj h
+             ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, w0.extra _ _ d.2.2.2,
+              fun _ => ⟨by cases hH : H ps.entries with
+                          | none => rfl | some o => exact absurd ((w0.domH _).mp ⟨o, hH⟩) d.1,
+                        fun q o hq lc hmp => d.2.2.1 q o lc hq hmp⟩⟩,
+    hLift, hmR, hmObj, haLive, hbLive,
     fun _ _ e hmE hsE _ _ => by
       have habE : (∃ ea', LiveExprIn H e.a ea') ∧ (∃ eb', LiveExprIn H e.b eb') := by
         cases slot with
@@ -1300,37 +970,54 @@ theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a
       exact ⟨hExprOf _ habE.1, hExprOf _ habE.2⟩,
     fun r regs' m' _ _ hm' => ?_,
     fun regs1 live1 entries1 cap1 es1 allocCap1 m1 hSt => ?_⟩
-  · have h1 : (MultiHeapInv cfg.rt regs' live ⋆ ps.mem (slot.addr cfg.st) ⋆
-        (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆ TcTail)) m' :=
-      let h' := sep_mono (fun _ hx => by subst hx; exact hmObj) (by fperm hm' : (Eq mObj ⋆ _) m')
-      by unfold SfPsetState.mem; fperm h'
-    have h2 : (SfHeapCore cfg.rt regs' live rm H addrs ⋆ (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m' :=
-      sep_mono (fun _ hc => ⟨hwf0, hc⟩) (by fperm h1)
+  · have h1 := sep_mono (fun _ hx => by subst hx; exact hmObj) (by fperm hm' : (Eq mObj ⋆ _) m')
+    let w' : LkZoneCoreData cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 := { w0 with regs := regs' }
+    have hcore' := lkZoneCore_pack w'
+      (F := LkPersistMem LkPersistMap.empty ⋆ ps.mem (slot.addr cfg.st) ⋆ TcTail)
+      (by dsimp only [LkZoneCoreData.mem, w', Ftail] at h1 ⊢; unfold SfPsetState.mem; fperm h1)
+    have hmExt' : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
+        (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m' :=
+      sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore')⟩
     have hsetEq : sfSetPset cs slot ps = cs := by cases slot <;> rfl
     exact hQ r H m' (LkHeapLe.refl H)
-      (by rw [← hsetEq] at hcs; exact repack (LkHeapLe.refl H) hcs h2)
+      (repack (LkHeapLe.refl H) htc hcs0 (by rw [hsetEq]; exact hcs) (by rw [hsetEq]; exact hmExt'))
   · rcases hSt with
       ⟨_, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm1⟩
     let ps1 : SfPsetState := ⟨entries1, cap1, ps.len, es1, allocCap1⟩
-    have hwf1 : SfHeapWf live1 H addrs ∧ SfBufNotInH H entries1 ∧ ps.len.toNat < cap1.toNat ∧
+    have hcap1Pos : 0 < cap1.toNat := Nat.pos_of_ne_zero fun h0 => hc1 (BitVec.eq_of_toNat_eq h0)
+    have hsubAndW : ps.len.toNat < cap1.toNat ∧
         (∀ e ∈ es1, e.state ≠ 0#64 → ∃ e0 ∈ ps.es, e0.state ≠ 0#64 ∧ e0.a = e.a ∧ e0.b = e.b) ∧
-        (∀ b c, b ≠ 0#64 → b ≠ ps.entries → live b = some c → live1 b = some c) := by
+        ∃ (w1 : LkZoneCoreData cfg.rt H [] LkHeapMap.empty 0 (sfSetPset cs slot ps1).bufLive 0),
+          w1.regs = regs1 ∧ w1.live = live1 ∧
+          (MultiHeapInv cfg.rt regs1 live1 ⋆ lkRtMetaMem cfg.rt w1.rm ⋆
+           lkDelStackMem w1.rm [] w1.dsRest w1.dsCapBytes ⋆ lkHeapObjsMem H w1.addrs ⋆
+           lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆
+           ps1.mem (slot.addr cfg.st) ⋆ TcTail) m1 := by
+      have hm1Full := sep_mono (fun _ hx => by subst hx; exact hmObj)
+        (by fperm hm1 : (Eq mObj ⋆ _) m1)
       by_cases hrg : ps.cap = 0#64 ∨ ps.cap.ult ((ps.len + 1#64) * 2#64) = true
       · obtain ⟨hnone1, hlenLt1, hst1, hliveEq⟩ := hReh hrg
-        refine ⟨?_, sfBufNotInH_of_live_none hwf0 hnone1, hlenLt1, fun e he hst => ?_,
-          fun b c _ hneOld hlb => ?_⟩
-        · rw [hliveEq]; by_cases he0 : ps.entries = 0#64
-          · rw [ite_eq_left he0]; exact sfHeapWf_insert_buf hwf0 hnone1
-          · rw [ite_eq_right he0]
-            exact sfHeapWf_erase_buf (sfHeapWf_insert_buf hwf0 hnone1) (hpsW.2.2 he0).2.2.2.2.2.2
-        · have hs1 : e.state = 1#64 := (hst1 e he).elim (fun h0 => absurd h0 hst) id
+        have hsub1 : ∀ e ∈ es1, e.state ≠ 0#64 →
+            ∃ e0 ∈ ps.es, e0.state ≠ 0#64 ∧ e0.a = e.a ∧ e0.b = e.b := by
+          intro e he hst
+          have hs1 : e.state = 1#64 := (hst1 e he).elim (fun h0 => absurd h0 hst) id
           obtain ⟨_, e0, he0, hs0, ha0, hb0, _, _⟩ := (hmem1 e.a e.b e.ha e.hb).mp
             ⟨e, he, hs1, rfl, rfl, rfl, rfl⟩
           exact ⟨e0, he0, by rw [hs0]; decide, ha0, hb0⟩
-        · have hbn : b ≠ entries1 := fun h => by subst h; rw [hnone1] at hlb; cases hlb
-          rw [hliveEq]; split
-          · simp [AllocMap.insert, hbn, hlb]
-          · simp [AllocMap.erase, AllocMap.insert, hneOld, hbn, hlb]
+        have hNotInCs : cs.bufLive entries1 = none := by
+          cases h : cs.bufLive entries1 with
+          | none => rfl | some c => rw [w0.extra entries1 c h] at hnone1; cases hnone1
+        have hbl1Eq := bufLive_swap_pset slot ps1 hcs (by fperm hmem) he1 hNotInCs
+        subst hliveEq
+        let w1Raw := lkZoneCore_swap_ext w0 regs1 ps.entries entries1 ps.allocCap allocCap1 hnone1
+          hOldDisj (F' := ps1.mem (slot.addr cfg.st) ⋆ TcTail)
+          (by unfold SfPsetState.mem; dsimp only [ps1, Ftail] at hm1Full ⊢; fperm hm1Full)
+        let w1 := lkZoneCore_cast_ext hbl1Eq.symm w1Raw
+        obtain ⟨hR1, hL1, hRm1, hA1, hDs1, hDc1⟩ := lkZoneCore_cast_ext_fields hbl1Eq.symm w1Raw
+        refine ⟨hlenLt1, hsub1, w1, hR1, hL1, ?_⟩
+        rw [hRm1, hA1, hDs1, hDc1]
+        dsimp only [w1Raw, lkZoneCore_swap_ext, Ftail] at hm1Full ⊢
+        unfold SfPsetState.mem; dsimp only [ps1]; fperm hm1Full
       · have hc0 : ps.cap ≠ 0#64 := fun h => hrg (Or.inl h)
         have hgf : ps.cap.ult ((ps.len + 1#64) * 2#64) = false :=
           Bool.eq_false_iff.mpr fun h => hrg (Or.inr h)
@@ -1338,7 +1025,7 @@ theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a
         subst hlEq; subst heEq; subst hcEq; subst hesEq
         have hlenLt1 : ps.len.toNat < ps.cap.toNat := by
           have hle : ps.len.toNat ≤ ps.cap.toNat := hpsW.1
-          have hlt : ps.cap.toNat < 2 ^ 58 := (hpsW.2.2 he1).2.1
+          have hlt : ps.cap.toNat < 2 ^ 58 := (hpsW.2.2.2 he1).2.1
           unfold BitVec.ult at hgf; simp only [decide_eq_false_iff_not, Nat.not_lt] at hgf
           have ha1 : (ps.len + 1#64).toNat = ps.len.toNat + 1 := by
             rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -1347,28 +1034,101 @@ theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a
             rw [BitVec.toNat_mul, ha1, show (2#64 : BitVec 64).toNat = 2 from rfl,
               Nat.mod_eq_of_lt (by omega)]
           omega
-        exact ⟨hwf0, (hpsW.2.2 he1).2.2.2.2.2.2, hlenLt1, fun e he hs => ⟨e, he, hs, rfl, rfl⟩,
-          fun _ _ _ _ h => h⟩
-    obtain ⟨hwf1', hnb1, hlenLt1, hsub1, hOther1⟩ := hwf1
-    have hW1 : ps1.Wf live1 H :=
-      ⟨Nat.le_of_lt hlenLt1, ⟨fun h => absurd h he1, fun h => absurd h hc1⟩, fun _ =>
+        have hAllocEq : allocCap1 = ps.allocCap :=
+          Option.some.inj (hlive1.symm.trans (w0.extra _ _ (hOldDisj he1).2.2.2))
+        have hblEq : (sfSetPset cs slot ps1).bufLive = cs.bufLive :=
+          sfTcCaches_bufLive_same_pset rfl hAllocEq
+        let w1Raw : LkZoneCoreData cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 :=
+          { w0 with regs := regs1 }
+        let w1 := lkZoneCore_cast_ext hblEq.symm w1Raw
+        obtain ⟨hR1, hL1, hRm1, hA1, hDs1, hDc1⟩ := lkZoneCore_cast_ext_fields hblEq.symm w1Raw
+        refine ⟨hlenLt1, (fun e he hs => ⟨e, he, hs, rfl, rfl⟩), w1, hR1, hL1, ?_⟩
+        rw [hRm1, hA1, hDs1, hDc1]
+        dsimp only [w1Raw, Ftail] at hm1Full ⊢
+        unfold SfPsetState.mem; dsimp only [ps1]; fperm hm1Full
+    obtain ⟨hlenLt1, hsub1, w1, hw1Regs, hw1Live, hm1W⟩ := hsubAndW
+    have hPackW1 : ∀ {H' : LkHeapMap} {psB : SfPsetState} {mB : Mem 64},
+        H ⊆_heap H' → (∀ p, (∃ o, H' p = some o) ↔ (∃ o, H p = some o)) →
+        (∀ p o, H' p = some o → ∃ o0, H p = some o0 ∧ o.cap = o0.cap ∧ o.pay = o0.pay ∧
+          o.hdr.tag = o0.hdr.tag ∧ o.hdr.other = o0.hdr.other ∧ o.hdr.csSz = o0.hdr.csSz ∧
+          o.hdr.rc ≠ 0#32) →
+        (sfSetPset cs slot psB).bufLive = (sfSetPset cs slot ps1).bufLive →
+        (MultiHeapInv cfg.rt regs1 live1 ⋆ lkRtMetaMem cfg.rt w1.rm ⋆
+         lkDelStackMem w1.rm [] w1.dsRest w1.dsCapBytes ⋆ lkHeapObjsMem H' w1.addrs ⋆
+         lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆
+         psB.mem (slot.addr cfg.st) ⋆ TcTail) mB →
+        (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty (sfSetPset cs slot psB).bufLive ⋆
+         (psB.mem (slot.addr cfg.st) ⋆ TcTail)) mB := by
+      intro H' psB mB _ hdomEq hSame hblEq hmB
+      let w' : LkZoneCoreData cfg.rt H' [] LkHeapMap.empty 0 (sfSetPset cs slot ps1).bufLive 0 :=
+        { w1 with
+          disjHQ := fun _ => Or.inr rfl,
+          domH := fun q => (hdomEq q).trans (w1.domH q),
+          objWf := fun q o hqo => by
+            rcases hqo with h1 | h2
+            · obtain ⟨o0, h0, hcap, hpay, htag, hoth, hcsz, hrc0⟩ := hSame q o h1
+              have hw := w1.objWf q o0 (Or.inl h0)
+              have hwfP' : o.pay.Wf o.hdr o.cap := by
+                have hwf0 := hw.2.2.2.2.2.1
+                rw [hpay, hcap]; cases hp0 : o0.pay <;>
+                  (rw [hp0] at hwf0; dsimp only [LkObjPayload.Wf] at hwf0 ⊢
+                   try rw [htag]
+                   try rw [hoth]
+                   exact hwf0)
+              exact ⟨hw.1, hw.2.1, hw.2.2.1, hrc0, hcap ▸ hw.2.2.2.2.1, hwfP',
+                fun d l hdl => hw.2.2.2.2.2.2 d l (hpay ▸ hdl)⟩
+            · unfold LkHeapMap.empty at h2; cases h2
+          liveDom := fun q => by
+            rw [w1.liveDom q]
+            constructor
+            · rintro (h1 | h2 | h3 | h4 | ⟨r, o0, lc, hr0, hmp⟩)
+              · exact Or.inl h1
+              · exact Or.inr (Or.inl h2)
+              · exact Or.inr (Or.inr (Or.inl h3))
+              · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+              · rcases hr0 with h1 | h2
+                · obtain ⟨o1, h1'⟩ := (hdomEq r).mpr ⟨o0, h1⟩
+                  obtain ⟨o0', h0', _, hpay, _, _, _, _⟩ := hSame r o1 h1'
+                  rw [h1] at h0'; injection h0' with hEq; subst hEq
+                  exact Or.inr (Or.inr (Or.inr (Or.inr ⟨r, o1, lc, Or.inl h1', hpay ▸ hmp⟩)))
+                · unfold LkHeapMap.empty at h2; cases h2
+            · rintro (h1 | h2 | h3 | h4 | ⟨r, o1, lc, hr1, hmp⟩)
+              · exact Or.inl h1
+              · exact Or.inr (Or.inl h2)
+              · exact Or.inr (Or.inr (Or.inl h3))
+              · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+              · rcases hr1 with h1 | h2
+                · obtain ⟨o0, h0, _, hpay, _, _, _, _⟩ := hSame r o1 h1
+                  exact Or.inr (Or.inr (Or.inr (Or.inr ⟨r, o0, lc, Or.inl h0, hpay ▸ hmp⟩)))
+                · unfold LkHeapMap.empty at h2; cases h2 }
+      have hcore := lkZoneCore_pack w'
+        (F := LkPersistMem LkPersistMap.empty ⋆ psB.mem (slot.addr cfg.st) ⋆ TcTail)
+        (by dsimp only [LkZoneCoreData.mem, w']; rw [hw1Regs, hw1Live]; fperm hmB)
+      rw [hblEq]; exact sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore)⟩
+    have hm1Ext : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty (sfSetPset cs slot ps1).bufLive ⋆
+        (ps1.mem (slot.addr cfg.st) ⋆ TcTail)) m1 :=
+      hPackW1 (LkHeapLe.refl H) (fun _ => Iff.rfl)
+        (fun p o hp => ⟨o, hp, rfl, rfl, rfl, rfl, rfl, (w1.objWf p o (Or.inl hp)).2.2.2.1⟩)
+        rfl hm1W
+    have hW1 : ps1.Wf :=
+      ⟨Nat.le_of_lt hlenLt1, ⟨fun h => absurd h he1, fun h => absurd h hc1⟩,
+       fun h => absurd h he1, fun _ =>
         ⟨hes1, hcapLt1, by dsimp only [ps1]; rw [hcnt1]; split; · exact Nat.zero_le _
-                           · exact (hpsW.2.2 ‹_›).2.2.1,
-         hle1, hfit1, hlive1, hnb1⟩⟩
-    have hS1 : SfPsetSemOk (slot.entryOk env lkenv H) ps1.es := fun e he hst => by
+                           · exact (hpsW.2.2.2 ‹_›).2.2.1,
+         hle1, hfit1, by
+          have hcapPos : 0 < cap1.toNat :=
+            Nat.pos_of_ne_zero fun h0 => hc1 (BitVec.eq_of_toNat_eq h0)
+          dsimp only [ps1]; omega⟩⟩
+    have hS1 : SfPsetSemOk (slot.entryOk env lkenv lps fvSt H) ps1.es := fun e he hst => by
       obtain ⟨e0, he0, hs0, ha0, hb0⟩ := hsub1 e he hst
       rw [← ha0, ← hb0]; exact hpsS e0 he0 hs0
-    have hcs1 := sfTcCaches_wf_setPset slot ps1 hcs (by fperm hmem) hW1 hS1 hOther1
-    have hm1Core : (SfHeapCore cfg.rt regs1 live1 rm H addrs ⋆
-        (ps1.mem (slot.addr cfg.st) ⋆ TcTail)) m1 := by
-      have h1 := sep_mono (fun _ hx => by subst hx; exact hmObj) (by fperm hm1 : (Eq mObj ⋆ _) m1)
-      refine sep_mono (fun _ hc => ⟨hwf1', hc⟩) (by unfold SfPsetState.mem; fperm h1)
-    refine ⟨hQ 2#32 H m1 (LkHeapLe.refl H) (repack (LkHeapLe.refl H) hcs1 hm1Core), ?_⟩
+    have hcs1 := sfTcCaches_wf_setPset slot ps1 hcs hW1 hS1
+    refine ⟨hQ 2#32 H m1 (LkHeapLe.refl H) (repack (LkHeapLe.refl H) htc hcs0 hcs1 hm1Ext), ?_⟩
     dsimp only [lkExprPsetCanonPair]
     let pC := if (lkDataHash ea.data).ule (lkDataHash eb.data) = true then
                 (a, b, lkDataHash ea.data, lkDataHash eb.data)
               else (b, a, lkDataHash eb.data, lkDataHash ea.data)
-    have hCanonOk : slot.entryOk env lkenv H pC.1 pC.2.1 := by
+    have hCanonOk : slot.entryOk env lkenv lps fvSt H pC.1 pC.2.1 := by
       dsimp only [pC]; split; · exact hent
       · exact sfPsetSlot_entryOk_symm slot hent
     have hCanonPtrs : LiveObjPtrOrNull H pC.1 ∧ LiveObjPtrOrNull H pC.2.1 := by
@@ -1377,39 +1137,128 @@ theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a
                Or.inr (Or.inr (liveExpr_ptr_props hbLive).2.2)⟩
       · exact ⟨Or.inr (Or.inr (liveExpr_ptr_props hbLive).2.2),
                Or.inr (Or.inr (liveExpr_ptr_props haLive).2.2)⟩
+    have hIncObjs : ∀ (H' : LkHeapMap) (p : BitVec 64) (F' : Mem 64 → Prop) (m' : Mem 64)
+        (Q' : Post []),
+        (∀ q, (∃ o, H' q = some o) ↔ q ∈ w1.addrs) →
+        (∀ q o, H' q = some o → q ≠ 0#64 ∧ isTaggedScalar q = false ∧ o.hdr.rc ≠ 0#32) →
+        LiveObjPtrOrNull H' p → (lkHeapObjsMem H' w1.addrs ⋆ F') m' →
+        (∀ m'', (lkHeapObjsMem (H'.incAtN p 1) w1.addrs ⋆ F') m'' → Q' () m'') →
+        lkIncSpec (p, ()) m' Q' (fun _ _ _ _ => False) := by
+      intro H' p F' m' Q' hdom' hwf' hp hm' hQ'
+      dsimp only [lkIncSpec]
+      by_cases hskip : p = 0#64 ∨ isTaggedScalar p = true
+      · rw [ite_eq_left hskip]
+        have hEq : H'.incAtN p 1 = H' := by
+          unfold LkHeapMap.incAtN; cases h : H' p with
+          | none => rfl
+          | some o =>
+            rcases hskip with rfl | hsc
+            · exact absurd rfl (hwf' 0#64 o h).1
+            · rw [(hwf' p o h).2.1] at hsc; cases hsc
+        rw [hEq] at hQ'; exact hQ' m' hm'
+      · rw [ite_eq_right hskip]
+        rcases hp with h0 | hsc | ⟨op, hop⟩
+        · exact absurd (Or.inl h0) hskip
+        · exact absurd (Or.inr hsc) hskip
+        · have hmemA : p ∈ w1.addrs := (hdom' p).mp ⟨op, hop⟩
+          have hExt : ∀ (xs : List (BitVec 64)) (F0 : Mem 64 → Prop) (m0 : Mem 64),
+              xs.Nodup → p ∈ xs → (lkHeapObjsMem H' xs ⋆ F0) m0 →
+              ∃ R0, (LeanObjHdr.bytesRep.atPtr p op.hdr ⋆ R0) m0 ∧
+                ∀ m1, (LeanObjHdr.bytesRep.atPtr p (lkIncRcN op.hdr 1) ⋆ R0) m1 →
+                  (lkHeapObjsMem (H'.incAtN p 1) xs ⋆ F0) m1 := by
+            intro xs; induction xs with
+            | nil => intro _ _ _ h; cases h
+            | cons x tl ih =>
+              intro F0 m0 hnd' hmem hm0; rcases List.nodup_cons.mp hnd' with ⟨hxtl, hndtl⟩
+              unfold lkHeapObjsMem at hm0 ⊢
+              rcases List.mem_cons.mp hmem with rfl | hmem'
+              · rw [hop] at hm0; unfold LkHeapObj.atPtr at hm0
+                refine ⟨op.pay.atPtr p op.cap ⋆ lkHeapObjsMem H' tl ⋆ F0, by fperm hm0,
+                  fun m1 hm1 => ?_⟩
+                have hcongr := lkHeapObjsMem_congr (H1 := H') (H2 := H'.incAtN p 1) tl
+                  fun q hq => by
+                    have hqp : q ≠ p := fun h => hxtl (h ▸ hq)
+                    unfold LkHeapMap.incAtN; rw [hop]; simp [LkHeapMap.insert, hqp]
+                have hself : H'.incAtN p 1 p = some { op with hdr := lkIncRcN op.hdr 1 } := by
+                  unfold LkHeapMap.incAtN; rw [hop]; simp [LkHeapMap.insert]
+                rw [hself, ← hcongr]; unfold LkHeapObj.atPtr; fperm hm1
+              · have hxp : x ≠ p := fun h => hxtl (h ▸ hmem')
+                cases hx : H' x with
+                | none => rw [hx] at hm0; obtain ⟨_, _, _, _, h1, _⟩ := sep_iff.mp hm0
+                          obtain ⟨_, _, _, _, hf, _⟩ := sep_iff.mp h1; exact False.elim hf
+                | some ox =>
+                  rw [hx] at hm0
+                  obtain ⟨R0, hR0, hBack⟩ := ih (ox.atPtr x ⋆ F0) m0 hndtl hmem' (by fperm hm0 :
+                    (lkHeapObjsMem H' tl ⋆ (ox.atPtr x ⋆ F0)) m0)
+                  refine ⟨R0, hR0, fun m1 hm1 => ?_⟩
+                  have h1 := hBack m1 hm1
+                  have hxh : H'.incAtN p 1 x = some ox := by
+                    unfold LkHeapMap.incAtN; rw [hop]; simp [LkHeapMap.insert, hxp, hx]
+                  rw [hxh]; dsimp only; fperm h1
+          obtain ⟨R0, hR0, hBack⟩ := hExt w1.addrs F' m' w1.nd hmemA hm'
+          exact ⟨op.hdr, R0, hR0, fun m'' hm'' => hQ' m'' (hBack m'' hm'')⟩
+    have hSameInc : ∀ (H' : LkHeapMap) (p : BitVec 64),
+        (∀ q o, H' q = some o → o.hdr.rc ≠ 0#32) →
+        (∀ q, (∃ o, H'.incAtN p 1 q = some o) ↔ (∃ o, H' q = some o)) ∧
+        (∀ q o, H'.incAtN p 1 q = some o → ∃ o0, H' q = some o0 ∧ o.cap = o0.cap ∧
+          o.pay = o0.pay ∧ o.hdr.tag = o0.hdr.tag ∧ o.hdr.other = o0.hdr.other ∧
+          o.hdr.csSz = o0.hdr.csSz ∧ o.hdr.rc ≠ 0#32) := by
+      intro H' p hrc'
+      have hInc := heapIncAt_of_incAtN (H := H') (v := p) fun o ho => hrc' p o ho
+      constructor
+      · intro q; by_cases hqp : q = p
+        · subst hqp; cases hp : H' q with
+          | none => have h2 := hInc.2; rw [hp] at h2; simp [h2]
+          | some op =>
+            have h2 := hInc.2; rw [hp] at h2; obtain ⟨oh, hoh, _⟩ := h2; simp [hoh]
+        · rw [hInc.1 q hqp]
+      · intro q o hq; by_cases hqp : q = p
+        · subst hqp; cases hp : H' q with
+          | none => have h2 := hInc.2; rw [hp] at h2; rw [h2] at hq; cases hq
+          | some op =>
+            have h2 := hInc.2; rw [hp] at h2
+            obtain ⟨oh, hoh, _, hoh0, hcap, hpay, htag, hoth, hcsz, _⟩ := h2
+            rw [hoh] at hq; injection hq with hEq; subst hEq
+            exact ⟨op, rfl, hcap, hpay, htag, hoth, hcsz, hoh0⟩
+        · rw [hInc.1 q hqp] at hq; exact ⟨o, hq, rfl, rfl, rfl, rfl, rfl, hrc' q o hq⟩
+    have hwfH0' : ∀ q o, H q = some o → q ≠ 0#64 ∧ isTaggedScalar q = false ∧ o.hdr.rc ≠ 0#32 :=
+      fun q o hq => let hw := w1.objWf q o (Or.inl hq); ⟨hw.1, hw.2.1, hw.2.2.2.1⟩
     intro dst hdst hst0
-    refine sfHeapCore_inc hm1Core hCanonPtrs.1 fun m2 hm2 => ?_
+    refine hIncObjs H pC.1 _ m1 _ w1.domH hwfH0' hCanonPtrs.1 (by fperm hm1W) fun m2 hm2 => ?_
     have hleA := lkHeapLe_of_incAtN H pC.1 1
-    have h1M : (MultiHeapInv cfg.rt regs1 live1 ⋆
-        lkExprPsetHdrMem (slot.addr cfg.st) entries1 cap1 ps.len ⋆
-        lkExprPsetBufFoot entries1 cap1 es1 allocCap1 ⋆
-        (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem (H.incAtN pC.1 1) addrs ⋆ TcTail)) m2 := by
-      have h := sep_mono (fun _ hc => hc.2) hm2; unfold SfPsetState.mem at h; fperm h
-    refine ⟨_, h1M, sfHeapCore_inc hm2 (liveObjPtrOrNull_mono hleA hCanonPtrs.2) fun m3 hm3 => ?_⟩
-    have hleB := hleA.trans (lkHeapLe_of_incAtN (H.incAtN pC.1 1) pC.2.1 1)
-    let H2 := (H.incAtN pC.1 1).incAtN pC.2.1 1
-    have hwfH2 : SfHeapWf live1 H2 addrs := by
-      obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm3; exact hC.1
-    have h3M : (MultiHeapInv cfg.rt regs1 live1 ⋆
-        lkExprPsetHdrMem (slot.addr cfg.st) entries1 cap1 ps.len ⋆
-        lkExprPsetBufFoot entries1 cap1 es1 allocCap1 ⋆
-        (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H2 addrs ⋆ TcTail)) m3 := by
-      have h := sep_mono (fun _ hc => hc.2) hm3; unfold SfPsetState.mem at h; fperm h
-    refine ⟨_, h3M, fun m4 hm4 => ?_⟩
+    let H1 := H.incAtN pC.1 1
+    obtain ⟨hdom1Eq, hSame1⟩ := hSameInc H pC.1 (fun q o hq => (hwfH0' q o hq).2.2)
+    have hwfH1' : ∀ q o, H1 q = some o → q ≠ 0#64 ∧ isTaggedScalar q = false ∧ o.hdr.rc ≠ 0#32 :=
+      fun q o hq =>
+        let ⟨o0, h0, _, _, _, _, _, hrc0⟩ := hSame1 q o hq
+        ⟨(hwfH0' q o0 h0).1, (hwfH0' q o0 h0).2.1, hrc0⟩
+    refine ⟨lkRtMetaMem cfg.rt w1.rm ⋆ lkDelStackMem w1.rm [] w1.dsRest w1.dsCapBytes ⋆
+        lkHeapObjsMem H1 w1.addrs ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+        LkPersistMem LkPersistMap.empty ⋆ TcTail,
+      by unfold SfPsetState.mem at hm2; dsimp only [ps1] at hm2; fperm hm2,
+      hIncObjs H1 pC.2.1 _ m2 _ (fun q => (hdom1Eq q).trans (w1.domH q)) hwfH1'
+        (liveObjPtrOrNull_mono hleA hCanonPtrs.2) (by fperm hm2) fun m3 hm3 => ?_⟩
+    have hleB := hleA.trans (lkHeapLe_of_incAtN H1 pC.2.1 1)
+    let H2 := H1.incAtN pC.2.1 1
+    obtain ⟨hdom2Eq, hSame2⟩ := hSameInc H1 pC.2.1 (fun q o hq => (hwfH1' q o hq).2.2)
+    refine ⟨lkRtMetaMem cfg.rt w1.rm ⋆ lkDelStackMem w1.rm [] w1.dsRest w1.dsCapBytes ⋆
+        lkHeapObjsMem H2 w1.addrs ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+        LkPersistMem LkPersistMap.empty ⋆ TcTail,
+      by unfold SfPsetState.mem at hm3; dsimp only [ps1] at hm3; fperm hm3, fun m4 hm4 => ?_⟩
     let psNew : SfPsetState :=
       ⟨entries1, cap1, ps.len + 1#64,
         es1.set dst ⟨pC.1, pC.2.1, pC.2.2.1, pC.2.2.2, 1#64⟩, allocCap1⟩
     have hlen1 : (ps.len + 1#64).toNat = ps.len.toNat + 1 := by
       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
-    have hWNew : psNew.Wf live1 H2 := by
-      obtain ⟨h1', h2', h3', h4', h5', h6', h7'⟩ := hW1.2.2 he1
-      refine ⟨by dsimp only [psNew]; omega, hW1.2.1, fun _ =>
+    have hWNew : psNew.Wf := by
+      obtain ⟨h1', h2', h3', h4', h5', h6'⟩ := hW1.2.2.2 he1
+      refine ⟨by dsimp only [psNew]; omega, hW1.2.1, fun h0 => absurd h0 he1, fun _ =>
         ⟨by dsimp only [psNew]; rw [List.length_set, h1'], h2', by
           dsimp only [psNew]; rw [hlen1]
           exact Nat.le_trans (psetCountUsed_set_empty es1 dst hdst _ hst0) (Nat.succ_le_succ h3'),
-         h4', h5', h6', sfBufNotInH_inc (sfBufNotInH_inc h7')⟩⟩
-    have hSNew : SfPsetSemOk (slot.entryOk env lkenv H2) psNew.es := by
+         h4', h5', h6'⟩⟩
+    have hSNew : SfPsetSemOk (slot.entryOk env lkenv lps fvSt H2) psNew.es := by
       intro e he hst; rcases List.mem_iff_getElem.mp he with ⟨j, hj, rfl⟩
       by_cases hjd : j = dst
       · subst hjd; dsimp only [psNew] at hst ⊢; rw [List.getElem_set_self]
@@ -1417,47 +1266,50 @@ theorem sf_psetInsert_ok {Γ cfg env lkenv Ψ H Δ lps k} {slot : SfPsetSlot} {a
       · dsimp only [psNew] at hst ⊢; rw [List.getElem_set_ne (Ne.symm hjd)] at hst ⊢
         exact sfPsetSlot_entryOk_mono slot hleB
           (hS1 (es1[j]'(by simp [psNew] at hj; omega)) (List.getElem_mem _) hst)
-    have hcs1' := sfTcCaches_wf_inc (o := pC.2.1) (sfTcCaches_wf_inc (o := pC.1) hcs1)
     have hcsSetId : sfSetPset (sfSetPset cs slot ps1) slot psNew = sfSetPset cs slot psNew := by
       cases slot <;> rfl
-    have hm3Cs := sfTcCaches_pset_unfocus slot (by dsimp only [TcTail] at hm3; fperm hm3)
-    have hcsNew : (sfSetPset cs slot psNew).Wf env lkenv live1 H2 := by
+    have hcsNew : (sfSetPset cs slot psNew).Wf env lkenv lps fvSt H2 := by
       rw [← hcsSetId]
-      exact sfTcCaches_wf_setPset slot psNew hcs1' hm3Cs hWNew hSNew fun _ _ _ _ h => h
-    have hm4Core : (SfHeapCore cfg.rt regs1 live1 rm H2 addrs ⋆
-        (psNew.mem (slot.addr cfg.st) ⋆ TcTail)) m4 :=
-      sep_mono (fun _ hc => ⟨hwfH2, hc⟩)
-        (by unfold SfPsetState.mem; dsimp only [psNew, pC]; fperm hm4)
-    exact hQ 1#32 H2 m4 hleB (repack hleB hcsNew hm4Core)
+      exact sfTcCaches_wf_setPset slot psNew (sfTcCaches_wf_mono hleB hcs1) hWNew hSNew
+    have hblNew : (sfSetPset cs slot psNew).bufLive = (sfSetPset cs slot ps1).bufLive := by
+      rw [← hcsSetId]
+      have hpsEq : sfGetPset (sfSetPset cs slot ps1) slot = ps1 := by cases slot <;> rfl
+      exact sfTcCaches_bufLive_same_pset (by rw [hpsEq]) (by rw [hpsEq])
+    have hm4Ext := hPackW1 hleB (fun q => (hdom2Eq q).trans (hdom1Eq q))
+      (fun q o hq =>
+        let ⟨o1, h1, c2, p2, t2, o2, s2, r2⟩ := hSame2 q o hq
+        let ⟨o0, h0, c1, p1, t1, o1', s1, _⟩ := hSame1 q o1 h1
+        ⟨o0, h0, c2.trans c1, p2.trans p1, t2.trans t1, o2.trans o1', s2.trans s1, r2⟩)
+      hblNew (by unfold SfPsetState.mem; dsimp only [psNew, pC]; fperm hm4)
+    have htc2 : LkHeapTcWf cfg.M H2 := lkHeapTcWf_incAtN (lkHeapTcWf_incAtN htc pC.1 1) pC.2.1 1
+    have hcs02 : ∀ p o, H2 p = some o → LkObjCsSzWf o :=
+      lkObjCsSzWf_incAtN (lkObjCsSzWf_incAtN hcs0 pC.1 1) pC.2.1 1
+    exact hQ 1#32 H2 m4 hleB (repack hleB htc2 hcs02 hcsNew hm4Ext)
 
-/-- Extern 18 (`psetContains_defEq_sound`): compiled live `lk_expr_pset_contains` on `st+160`. -/
-theorem sf_psetContains_defEq_sound {Γ cfg env lkenv Ψ H Δ lps k st a b aE bE a' b' A m}
+/-- Extern 18 (`psetContains_defEq_sound`, ZERO MOCKS, `[P0-3]`): compiled live
+`lk_expr_pset_contains` on `st+160` over `LkTwoZoneExtInv`. -/
+theorem sf_psetContains_defEq_sound {Γ cfg env lkenv Ψ fvSt H Δ lps k st a b aE bE a' b' A m}
     {Q : Post [i32]} (hEnv : SfLowerCalleeEnv Γ Ψ)
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) (hst : ∃ R1, (cell64 cfg.tc st ⋆ R1) m)
+    (hm : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m)
+    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
+    (hst : ∃ R1, (cell64 cfg.tc st ⋆ R1) m)
     (ha : LiveExprIn H a aE) (hb : LiveExprIn H b bE)
     (htra : TrExprS env lkenv lps Δ aE a') (htrb : TrExprS env lkenv lps Δ bE b')
     (haT : env.HasType lps.length Δ.toVCtx a' A)
-    (hQ : ∀ r m', SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' →
+    (hQ : ∀ r m', SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m' →
       (r ≠ 2#32 → r ≠ 0#32 → env.IsDefEq lps.length Δ.toVCtx a' b' A) → Q (r, ()) m') :
     Γ "lk_expr_pset_contains" [i64, i64, i64, i64, i64] [i32]
       (cfg.rt, cfg.pool, st + 160#64, a, b, ()) m Q (fun _ _ _ _ => False) := by
-  have hwfC := sf_inv_ctx_wf hm; have hwfH := lkLiveHeapInv_wf hm.to_liveHeapInv
+  have hwfH := hm.to_heapWf
+  have hcompat : SfCtxCompat env lkenv lps fvSt Δ := by
+    rcases hm with ⟨_, _, _, _, _, _, _, hc, _⟩; exact hc
   have hstEq : st = cfg.st := by
     obtain ⟨R1, h1⟩ := hst
-    rcases hm with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
+    rcases hm with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
     unfold lkTypeCheckerMem at hmem
     exact Option.some.inj ((loadVal_cell64 h1).symm.trans (loadVal_cell64 (by fperm hmem)))
   subst hstEq
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, hwf, hnd, hch, hlp, hmem⟩
-  have hmemC : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-      (lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-         dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-       cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-       region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-       cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-       lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) m := by
-    fperm hmem
-  have hwf0 : SfHeapWf live H addrs := by obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hmemC; exact hC.1
+  rcases hm with ⟨R, dyn, cs, htc, hcs0, hcs, hfl, _, hwf, hnd, hch, hlp, hmem⟩
   obtain ⟨hpsW, hpsS⟩ := sfTcCaches_getPset_wf .defEq hcs; let ps := cs.pDefEq
   let TcTail : Mem 64 → Prop :=
     lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
@@ -1466,39 +1318,51 @@ theorem sf_psetContains_defEq_sound {Γ cfg env lkenv Ψ H Δ lps k st a b aE bE
     region (cfg.st + 24#64) 16 ⋆ sfRestPsetMem cs .defEq cfg.st ⋆
     cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
     lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R
-  have hmSp : (MultiHeapInv cfg.rt regs live ⋆
-      (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
-       lkExprPsetHdrMem (cfg.st + 160#64) ps.entries ps.cap ps.len ⋆
-       lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap ⋆ TcTail)) m := by
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
+      (ps.mem (cfg.st + 160#64) ⋆ TcTail)) m := by
     have h1 := sfTcCaches_pset_focus .defEq (by fperm hmem : (cs.mem cfg.st ⋆ _) m)
-    have h2 : (SfHeapCore cfg.rt regs live rm H addrs ⋆ (ps.mem (cfg.st + 160#64) ⋆ TcTail)) m := by
-      dsimp only [TcTail, ps]; fperm h1
-    have h3 := sep_mono (fun _ hc => hc.2) h2; unfold SfPsetState.mem at h3; fperm h3
-  obtain ⟨mMH, mR, hu, hd, hmMH, hmR⟩ := sep_iff.mp hmSp
+    dsimp only [TcTail, ps, SfPsetSlot.addr] at h1 ⊢; fperm h1
+  rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
+  obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
+    (LkZoneCoreInv cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 ⋆
+     (LkPersistMem LkPersistMap.empty ⋆ ps.mem (cfg.st + 160#64) ⋆ TcTail)) m)
+  let Ftail : Mem 64 → Prop :=
+    lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+    LkPersistMem LkPersistMap.empty ⋆ TcTail
+  obtain ⟨mMH, mR, hu, hd, hmMH, hmR⟩ := sep_iff.mp (by
+    dsimp only [LkZoneCoreData.mem] at hmW0; unfold SfPsetState.mem at hmW0; dsimp only [Ftail]
+    fperm hmW0 :
+    (MultiHeapInv cfg.rt w0.regs w0.live ⋆
+     (lkRtMetaMem cfg.rt w0.rm ⋆ lkHeapObjsMem H w0.addrs ⋆
+      lkExprPsetHdrMem (cfg.st + 160#64) ps.entries ps.cap ps.len ⋆
+      lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap ⋆ Ftail)) m)
+  have hLift : (MultiHeapInv cfg.rt w0.regs w0.live ⋆ Eq mR) m :=
+    sep_iff.mpr ⟨mMH, mR, hu, hd, hmMH, rfl⟩
+  have hwf0 := lkZoneCore_to_mapHeapWf w0 htc hcs0 hNoSyn hLift
   let exprOf : BitVec 64 → LkExpr := open Classical in fun p =>
     if h : ∃ e, LiveExprIn H p e then Classical.choose h else .bvar 0
   have hExprOf : ∀ p, (∃ e, LiveExprIn H p e) → LiveExprIn H p (exprOf p) := fun p hex => by
     dsimp only [exprOf]; rw [dite_eq_left hex]; exact Classical.choose_spec hex
   apply hEnv.hPsetCont
-  refine ⟨H, exprOf, aE, bE, regs, live, rm, addrs, ps.entries, ps.cap, ps.len, ps.es, ps.allocCap,
-    TcTail, mR, hwf0, sep_iff.mpr ⟨mMH, mR, hu, hd, hmMH, rfl⟩, hmR, ha, hb,
-    fun _ hne => ⟨(hpsW.2.2 hne).1, (hpsW.2.2 hne).2.1, fun ent hmE hsE _ _ => by
+  refine ⟨cfg.M, H, exprOf, aE, bE, w0.regs, w0.live, w0.rm, w0.addrs, ps.entries, ps.cap, ps.len,
+    ps.es, ps.allocCap, Ftail, mR, hwf0, hLift, hmR, ha, hb,
+    fun _ hne => ⟨(hpsW.2.2.2 hne).1, (hpsW.2.2.2 hne).2.1, fun ent hmE hsE _ _ => by
       rcases hpsS ent hmE hsE with ⟨x, y, hx, hy, _⟩; exact ⟨hExprOf _ ⟨x, hx⟩, hExprOf _ ⟨y, hy⟩⟩⟩,
     fun res regs' m' _ hm' hres => ?_⟩
-  have hmInv' : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' := by
-    have h1 : (MultiHeapInv cfg.rt regs' live ⋆
-        (lkRtMetaMem cfg.rt rm ⋆ lkHeapObjsMem H addrs ⋆
-         lkExprPsetHdrMem (cfg.st + 160#64) ps.entries ps.cap ps.len ⋆
-         lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap ⋆ TcTail)) m' :=
-      let h' := sep_mono (fun _ hx => by subst hx; exact hmR) (by fperm hm' : (Eq mR ⋆ _) m')
-      by fperm h'
-    have h2 : (SfHeapCore cfg.rt regs' live rm H addrs ⋆ (ps.mem (cfg.st + 160#64) ⋆ TcTail)) m' :=
-      sep_mono (fun _ hc => ⟨hwf0, hc⟩) (by unfold SfPsetState.mem; fperm h1)
+  have hmInv' : SfTcCicInvAt cfg env lkenv Ψ fvSt H Δ lps k m' := by
+    have h1 := sep_mono_r (fun _ hx => by subst hx; exact hmR) hm'
+    let w' : LkZoneCoreData cfg.rt H [] LkHeapMap.empty 0 cs.bufLive 0 := { w0 with regs := regs' }
+    have hcore' := lkZoneCore_pack w'
+      (F := LkPersistMem LkPersistMap.empty ⋆ ps.mem (cfg.st + 160#64) ⋆ TcTail)
+      (by dsimp only [LkZoneCoreData.mem, w', Ftail] at h1 ⊢; unfold SfPsetState.mem; fperm h1)
+    have hmExt' : (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty cs.bufLive ⋆
+        (ps.mem (cfg.st + 160#64) ⋆ TcTail)) m' :=
+      sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore')⟩
     have h3 := sfTcCaches_pset_unfocus .defEq
-      (by dsimp only [SfPsetSlot.addr, TcTail] at h2 ⊢; fperm h2)
+      (by dsimp only [SfPsetSlot.addr, TcTail] at hmExt' ⊢; fperm hmExt')
     have hsetEq : sfSetPset cs .defEq ps = cs := rfl
     rw [hsetEq] at h3
-    exact ⟨R, regs', live, rm, addrs, dyn, cs, hcs, hfl, hwf, hnd, hch, hlp, by fperm h3⟩
+    exact ⟨R, dyn, cs, htc, hcs0, hcs, hfl, hcompat, hwf, hnd, hch, hlp, by fperm h3⟩
   refine hQ res m' hmInv' fun hne2 hne0 => ?_
   rcases hres with rfl | rfl | ⟨rfl, ent, hmE, hsE, hpair⟩
   · exact absurd rfl hne0
@@ -1511,107 +1375,17 @@ theorem sf_psetContains_defEq_sound {Γ cfg env lkenv Ψ H Δ lps k st a b aE bE
     rw [dite_eq_left ⟨yE, hy⟩] at hyEq hpair
     rw [hxEq, hyEq] at hpair
     rcases hpair with ⟨hxa, hyb⟩ | ⟨hxb, hya⟩
-    · exact hpost lps Δ a' b' A hwfC
+    · exact hpost Δ a' b' A hcompat
         (Or.inl ⟨trExprS_of_eqv (lkExpr_eqv_symm _ _ hxa) htra,
                  trExprS_of_eqv (lkExpr_eqv_symm _ _ hyb) htrb⟩) haT
-    · exact hpost lps Δ a' b' A hwfC
+    · exact hpost Δ a' b' A hcompat
         (Or.inr ⟨trExprS_of_eqv (lkExpr_eqv_symm _ _ hxb) htrb,
                  trExprS_of_eqv (lkExpr_eqv_symm _ _ hya) htra⟩) haT
-
-/-! ## 2. AccelHook (`Plain` + `Mode-V`) & Delta-Unfold Extern Discharges (Externs 22–23) -/
-
-private theorem twoZoneEdge_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap} {p q : BitVec 64}
-    (hle : LkHeapLeOn S H H') (hSp : S p) (he : TwoZoneEdge H LkPersistMap.empty p q) :
-    TwoZoneEdge H' LkPersistMap.empty p q := by
-  rcases he with ⟨t, ob, sc, hc, hm⟩ | ⟨el, ha, hm⟩
-  · exact Or.inl ⟨t, ob, sc, lkTwoZoneCtor_monoOn hle.to_lkHeapMonoOn hSp hc, hm⟩
-  · refine Or.inr ⟨el, ?_, hm⟩
-    rcases ha with ⟨hp0, hpNs, ⟨o, ac, ho, htag, hpay⟩ | ⟨_, _, _, hp, _⟩⟩
-    · obtain ⟨o', ho', hp', ht', _, _⟩ := hle p o hSp ho
-      exact ⟨hp0, hpNs, Or.inl ⟨o', ac, ho', by rw [ht', htag], by rw [hp', hpay]⟩⟩
-    · cases hp
-
-theorem heapReach_mono_on {H H' : LkHeapMap} {R1 R2 : BitVec 64 → Prop}
-    (hle : LkHeapLeOn (HeapReach H R1) H H') (hsub : ∀ p, R1 p → R2 p) :
-    ∀ p, HeapReach H R1 p → HeapReach H' R2 p := by
-  intro p hp; induction hp with
-  | root hr => exact TwoZoneReach.root (hsub _ hr)
-  | step hreach hedge ih => exact .step ih (twoZoneEdge_mono_on hle hreach hedge)
-
-theorem sfTcCore_wf_of_mem {cfg env lkenv Ψ H regs live rm addrs}
-    {dyn : SfTcDyn} {cs : SfTcCaches} {R : Mem 64 → Prop} {m : Mem 64}
-    (hmem : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-      lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-        dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-      cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-      region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-      cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-      lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ (SfHooksMem cfg env lkenv Ψ ⋆ R)) m) :
-    SfHeapWf live H addrs := by
-  have hC : (SfHeapCore cfg.rt regs live rm H addrs ⋆
-      (lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-         dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-       cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-       region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-       cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-       lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ SfHooksMem cfg env lkenv Ψ ⋆ R)) m := by
-    fperm hmem
-  obtain ⟨_, _, _, _, hc, _⟩ := sep_iff.mp hC; exact hc.1
-
-theorem region_disj_caches {env lkenv live H st raw capRaw} {cs : SfTcCaches}
-    {R : Mem 64 → Prop} {m : Mem 64} (hcs : cs.Wf env lkenv live H) (h8 : 8 ≤ capRaw)
-    (hcap : capRaw ≤ 2 ^ 64) (hm : (region raw capRaw ⋆ cs.mem st ⋆ R) m) :
-    ∀ b, b ≠ 0#64 →
-      (b = cs.mInfer.entries ∨ b = cs.mInferOnly.entries ∨ b = cs.mWhnf.entries ∨
-       b = cs.mWhnfCore.entries ∨ b = cs.mUnfold.entries ∨ b = cs.pDefEq.entries ∨
-       b = cs.pFail.entries) → b ≠ raw := by
-  obtain ⟨Rh, hb⟩ := sfTcCaches_bufs_sep (by fperm hm : (cs.mem st ⋆ (region raw capRaw ⋆ R)) m)
-  rcases hcs with ⟨w1, _, w2, _, w3, _, w4, _, w5, _, w6, _, w7, _⟩
-  have hM : ∀ {ms : SfMapState} {F : Mem 64 → Prop}, ms.Wf live H → ms.entries ≠ 0#64 →
-      (lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap ⋆ (region raw capRaw ⋆ F)) m →
-      ms.entries ≠ raw := fun {ms F} hw hne hF =>
-    sep_buf_ne
-      (fun _ hA => mapBufFoot_cell64 hne (fun h => hne (hw.2.1.mpr h)) (hw.2.2 hne).1
-        (by rw [sep_emp]; exact hA))
-      (fun _ hB =>
-        let ⟨v, hv⟩ := region_step64 (p := raw) (p' := raw + 8#64) (capRaw - 8)
-          (by omega) hcap rfl hB
-        ⟨v, region (raw + 8#64) (capRaw - 8) ⋆ F, by fperm hv⟩) hF
-  have hP : ∀ {ps : SfPsetState} {F : Mem 64 → Prop}, ps.Wf live H → ps.entries ≠ 0#64 →
-      (lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap ⋆ (region raw capRaw ⋆ F)) m →
-      ps.entries ≠ raw := fun {ps F} hw hne hF =>
-    sep_buf_ne
-      (fun _ hA => psetBufFoot_cell64 hne (fun h => hne (hw.2.1.mpr h)) (hw.2.2 hne).1
-        (by rw [sep_emp]; exact hA))
-      (fun _ hB =>
-        let ⟨v, hv⟩ := region_step64 (p := raw) (p' := raw + 8#64) (capRaw - 8)
-          (by omega) hcap rfl hB
-        ⟨v, region (raw + 8#64) (capRaw - 8) ⋆ F, by fperm hv⟩) hF
-  unfold SfTcCaches.mem SfMapState.mem SfPsetState.mem at hm
-  intro b hb0 hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact hM w1 hb0 (by fperm hm)
-  · exact hM w2 hb0 (by fperm hm)
-  · exact hM w3 hb0 (by fperm hm)
-  · exact hM w4 hb0 (by fperm hm)
-  · exact hM w5 hb0 (by fperm hm)
-  · exact hP w6 hb0 (by fperm hm)
-  · exact hP w7 hb0 (by fperm hm)
 
 end
 
 /-! ## 2. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
-#assert_std3 sfGetMap
-#assert_std3 sfSetMap
-#assert_std3 sfRestMapMem
-#assert_std3 sfGetPset
-#assert_std3 sfSetPset
-#assert_std3 sfRestPsetMem
-#assert_std3 SfMapEvictSafe
-#assert_std3 SfMapInferBindCompat
-#assert_std3 lkExpr_eqv_symm
-#assert_std3 twoZoneEdge_mono
 #assert_std3 sfMapInsert_spec
 #assert_std3 sf_mapInsert_ok
 #assert_std3 sfMapFind_spec
@@ -1619,8 +1393,5 @@ end
 #assert_std3 sf_mapFind_infer_sound
 #assert_std3 sf_psetInsert_ok
 #assert_std3 sf_psetContains_defEq_sound
-#assert_std3 heapReach_mono_on
-#assert_std3 sfTcCore_wf_of_mem
-#assert_std3 region_disj_caches
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCache

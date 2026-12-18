@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge2
@@ -90,6 +91,7 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -842,10 +844,6 @@ theorem liveNatIn_toProjIdx {H : LkHeapMap} {idxNat : BitVec 64} {n : Nat}
       exact absurd hz' hz
     · cases hp
 
-/-- Bounded-MPZ-limb invariant on tracked mutable heap `H` (`limbs.length < lkMaxMpzLimbs`). -/
-@[expose] def LkHeapMpzBounded (H : LkHeapMap) : Prop :=
-  ∀ p o ma ms md ls lc, H p = some o → o.pay = .mpz ma ms md ls lc → ls.length < lkMaxMpzLimbs
-
 /-- Bridge `LiveNatIn H p n` under `LkLiveHeapInv rt H m` directly to `UpNatAt m p n`. -/
 theorem liveNatIn_to_upNatAt {rt : BitVec 64} {H : LkHeapMap} {p : BitVec 64} {n : Nat}
     {m : Mem 64} (hinv : LkLiveHeapInv rt H m) (hlimb : LkHeapMpzBounded H)
@@ -1160,63 +1158,6 @@ theorem trTyping_of_eqv {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
     TrTyping env lkenv lps Δ e2 ty :=
   let ⟨e', ty', htrE, htrT, hT⟩ := h1; ⟨e', ty', trExprS_of_eqv heq htrE, htrT, hT⟩
 
-/-- Outer `.lam` binder compatibility for `TcCheckRule` transport across `eqv`. -/
-@[expose] def LkExprLamBinderMatch (e1 e2 : LkExpr) : Prop :=
-  match e1, e2 with
-  | .lam nm1 A1 _ bi1, .lam nm2 A2 _ bi2 => nm1 = nm2 ∧ A1 = A2 ∧ bi1 = bi2
-  | .mdata _ c1, .mdata _ c2 => LkExprLamBinderMatch c1 c2
-  | _, _ => True
-
-theorem tcCheckRule_of_eqv {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
-    {Δ : VLCtx} {e1 e2 ty : LkExpr} (heq : e1.eqv e2 = true) (hlam : LkExprLamBinderMatch e1 e2)
-    (h1 : TcCheckRule env lkenv lps Δ e1 ty) : TcCheckRule env lkenv lps Δ e2 ty := by
-  induction h1 generalizing e2 with
-  | bvar hlu hty hT =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, beq_iff_eq] at heq; subst heq; exact .bvar hlu hty hT
-  | fvar hlu hty hT =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, beq_iff_eq] at heq; subst heq; exact .fvar hlu hty hT
-  | sort hu =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, beq_iff_eq] at heq; subst heq; exact .sort hu
-  | const hf hvc hus hlen hty =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true, beq_iff_eq] at heq
-    rcases heq with ⟨rfl, rfl⟩; exact .const hf hvc hus hlen hty
-  | app hf ha hfT haT hconv hret =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true] at heq
-    exact .app (trExprS_of_eqv heq.1 hf) (trExprS_of_eqv heq.2 ha) hfT haT hconv hret
-  | lam hA hb hB hAT hbT =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.true_and,
-      Bool.and_eq_true] at heq
-    rcases hlam with ⟨rfl, rfl, rfl⟩
-    exact .lam (trExprS_of_eqv heq.1 hA) (trExprS_of_eqv heq.2 hb) hB hAT hbT
-  | forallE hA hB hu hv hAT hBT =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.true_and,
-      Bool.and_eq_true] at heq
-    exact .forallE (trExprS_of_eqv heq.1 hA) (trExprS_of_eqv heq.2 hB) hu hv hAT hBT
-  | letE hty hval htyT hvalT hbody hbodyTy hbT =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.and_true,
-      Bool.and_eq_true, beq_iff_eq] at heq
-    exact .letE (trExprS_of_eqv heq.1.1.2 hty) (trExprS_of_eqv heq.1.2 hval) htyT hvalT
-      (trExprS_of_eqv heq.2 hbody) hbodyTy hbT
-  | lit hty hT =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, beq_iff_eq] at heq; subst heq; exact .lit hty hT
-  | mdata _ ih =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true] at heq
-    exact .mdata (ih heq.2 hlam)
-  | proj he heT hpr hty =>
-    cases e2 <;> try cases heq
-    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true, beq_iff_eq] at heq
-    rcases heq with ⟨⟨rfl, rfl⟩, he2⟩; exact .proj (trExprS_of_eqv he2 he) heT hpr hty
-
 theorem tcInferPre_of_eqv {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
     {Δ : VLCtx} {io : Bool} {e1 e2 : LkExpr}
     (heq : e1.eqv e2 = true) (h : TcInferPre env lkenv lps Δ io e1) :
@@ -1224,13 +1165,30 @@ theorem tcInferPre_of_eqv {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
   let ⟨e', T, htr, hT⟩ := h hio
   ⟨e', T, trExprS_of_eqv heq htr, hT⟩
 
-theorem tcInferPost_of_eqv {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+/-- Alpha-equivalence-invariant CIC inference postcondition (`[P1-2]`): preserves the full
+kernel typing judgment (`denE`, `TrExprS`, `VEnv.HasType e' r'`, and sort witness `r' : Sort u`)
+without `TcCheckRule.lam`'s outer binder-name equality obstruction. -/
+@[expose] def SfTcInferPost (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName)
+    (denE : BitVec 64 → LkExpr → Prop) (Δ : VLCtx) (eE : LkExpr) (r : BitVec 64) : Prop :=
+  ∃ rE e' r' u,
+    denE r rE ∧
+    TrExprS env lkenv lps Δ eE e' ∧
+    TrExprS env lkenv lps Δ rE r' ∧
+    env.HasType lps.length Δ.toVCtx e' r' ∧
+    env.HasType lps.length Δ.toVCtx r' (.sort u)
+
+theorem TcInferPost.toSfTcInferPost {env lkenv lps denE Δ eE r}
+    (h : TcInferPost env lkenv lps denE Δ eE r) :
+    SfTcInferPost env lkenv lps denE Δ eE r :=
+  let ⟨rE, e', r', u, hdr, _, htrE, htrR, hT, hS⟩ := h
+  ⟨rE, e', r', u, hdr, htrE, htrR, hT, hS⟩
+
+theorem sfTcInferPost_of_eqv {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
     {denE : BitVec 64 → LkExpr → Prop} {Δ : VLCtx} {e1 e2 : LkExpr} {r : BitVec 64}
-    (heq : e1.eqv e2 = true) (hlam : LkExprLamBinderMatch e1 e2)
-    (h : TcInferPost env lkenv lps denE Δ e1 r) :
-    TcInferPost env lkenv lps denE Δ e2 r :=
-  let ⟨rE, e', r', u, hdr, hchk, htrE, htrR, hT, hS⟩ := h
-  ⟨rE, e', r', u, hdr, tcCheckRule_of_eqv heq hlam hchk, trExprS_of_eqv heq htrE, htrR, hT, hS⟩
+    (heq : e1.eqv e2 = true) (h : SfTcInferPost env lkenv lps denE Δ e1 r) :
+    SfTcInferPost env lkenv lps denE Δ e2 r :=
+  let ⟨rE, e', r', u, hdr, htrE, htrR, hT, hS⟩ := h
+  ⟨rE, e', r', u, hdr, trExprS_of_eqv heq htrE, htrR, hT, hS⟩
 
 /-- Exact `TrExprS` translation of `lkStrLitToCtorPure bs` equals `trStrLit bs`! -/
 theorem trExprS_lkStrLitToCtorPure {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
@@ -2026,233 +1984,139 @@ theorem trExprS_weaken_empty {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName
       exact trExprS_weaken_let_aux (fv? := fv?) (ty := ty) (val := val) (ps := [])
         (Or.inl hfv0) (fun _ h => by cases h) (by omega) ih
 
-/-! ## 4. Tracked-Heap `SfHeapCore`, Live Specs, & CIC Unfold Metatheory (`SfTcCicEnvMeta`) -/
+/-! ## 4. Monotonic `FVar` Store (`[P0-3]`) & `LiveExprIn → lkExprHashSpec` Bridge -/
 
-/-- Well-formedness of a tracked mutable heap `H` backed by `MultiHeapInv rt regs live`
-(allowing non-`H` cache/scratch buffers to coexist in `live`). -/
-@[expose] def SfHeapWf (live : AllocMap) (H : LkHeapMap) (addrs : List (BitVec 64)) : Prop :=
-  addrs.Nodup ∧ (∀ p, (∃ o, H p = some o) ↔ p ∈ addrs) ∧ LkHeapMpzBounded H ∧
-  ∀ p o, H p = some o →
-    p ≠ 0#64 ∧ isTaggedScalar p = false ∧ p.toNat % 16 = 0 ∧ o.hdr.rc ≠ 0#32 ∧
-    live p = some o.cap ∧ o.pay.Wf o.hdr o.cap ∧ LkObjCsSzWf o ∧
-    (∀ mpD lcap, o.pay.mpzBuf? = some (mpD, lcap) →
-      mpD ≠ 0#64 ∧ mpD ≠ p ∧ live mpD = some lcap)
+/-- Syntax-level `fvar` declaration recorded in a monotonic store `Σ` (`[P0-3]`). -/
+inductive SfFVarDecl where
+  | cdecl (tyE : LkExpr)
+  | ldecl (tyE valE : LkExpr)
 
-/-- Exact-footprint spatial heap core (`MultiHeapInv ⋆ lkRtMetaMem ⋆ lkHeapObjsMem`). -/
-@[expose] def SfHeapCore (rt : BitVec 64) (regs : List RegionEntry) (live : AllocMap)
-    (rm : LkRtMeta) (H : LkHeapMap) (addrs : List (BitVec 64)) (m : Mem 64) : Prop :=
-  SfHeapWf live H addrs ∧
-  (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs) m
+/-- Monotonic `fvar` store pinning each allocated `fvar` identifier to its syntax-level type
+(and optional `let`-value) across a type-checked declaration. -/
+abbrev SfFVarStore := LkName → Option SfFVarDecl
 
-theorem sfHeapCore_to_liveHeapInvCore {rt : BitVec 64} {regs : List RegionEntry} {live : AllocMap}
-    {rm : LkRtMeta} {H : LkHeapMap} {addrs : List (BitVec 64)} {m : Mem 64}
-    (h : SfHeapCore rt regs live rm H addrs m) : LkLiveHeapInvCore rt H m :=
-  ⟨regs, live, rm, addrs, h.1.1, h.1.2.1, h.1.2.2.2, h.2⟩
+/-- Empty `fvar` store (at top-level declaration entry before opening any binder). -/
+@[expose] def SfFVarStore.empty : SfFVarStore := fun _ => none
 
-theorem sfHeapCore_to_liveHeapInv {rt : BitVec 64} {regs : List RegionEntry} {live : AllocMap}
-    {rm : LkRtMeta} {H : LkHeapMap} {addrs : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
-    (h : (SfHeapCore rt regs live rm H addrs ⋆ F) m) : LkLiveHeapInv rt H m :=
-  lkLiveHeapInv_of_core (sep_mono (fun _ hc => sfHeapCore_to_liveHeapInvCore hc) h)
+/-- Monotonic extension order on `fvar` stores (`fvSt1 ⊆ fvSt2`). -/
+@[expose] def SfFVarStore.Le (fvSt1 fvSt2 : SfFVarStore) : Prop :=
+  ∀ id d, fvSt1 id = some d → fvSt2 id = some d
 
-theorem sfHeapWf_lkHeapWf {live : AllocMap} {H : LkHeapMap} {addrs : List (BitVec 64)}
-    (h : SfHeapWf live H addrs) : LkHeapWf H :=
-  fun p o ho => ⟨(h.2.2.2 p o ho).1, (h.2.2.2 p o ho).2.1⟩
+theorem SfFVarStore.Le.refl (fvSt : SfFVarStore) : SfFVarStore.Le fvSt fvSt := fun _ _ h => h
 
-/-- Disjointness of a raw `c0_mheap_malloc` buffer address `b` from all `H` objects & MPZ limbs. -/
-@[expose] def SfBufNotInH (H : LkHeapMap) (b : BitVec 64) : Prop :=
-  b ≠ 0#64 → H b = none ∧ ∀ p o, H p = some o → ∀ lcap, o.pay.mpzBuf? ≠ some (b, lcap)
+theorem SfFVarStore.Le.trans {fvSt1 fvSt2 fvSt3 : SfFVarStore}
+    (h12 : SfFVarStore.Le fvSt1 fvSt2) (h23 : SfFVarStore.Le fvSt2 fvSt3) :
+    SfFVarStore.Le fvSt1 fvSt3 :=
+  fun id d h => h23 id d (h12 id d h)
 
-theorem sfBufNotInH_of_live_none {live : AllocMap} {H : LkHeapMap} {addrs : List (BitVec 64)}
-    (hwf : SfHeapWf live H addrs) {b : BitVec 64} (hnone : live b = none) : SfBufNotInH H b := by
-  intro _
-  refine ⟨?_, fun p o ho lcap hmp => ?_⟩
-  · cases hHb : H b with
-    | none => rfl
-    | some o => have := (hwf.2.2.2 b o hHb).2.2.2.2.1; rw [hnone] at this; cases this
-  · have h := (hwf.2.2.2 p o ho).2.2.2.2.2.2.2 b lcap hmp; rw [hnone] at h; cases h.2.2
+/-- Every free variable occurring syntactically in `e` is bound in local context `Δ`. -/
+@[expose] def LkExprFVarsIn (Δ : VLCtx) : LkExpr → Prop
+  | .bvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => True
+  | .fvar id => (Δ.lookupFVar id).isSome = true
+  | .app f a => LkExprFVarsIn Δ f ∧ LkExprFVarsIn Δ a
+  | .lam _ A b _ | .forallE _ A b _ => LkExprFVarsIn Δ A ∧ LkExprFVarsIn Δ b
+  | .letE _ t v b _ => LkExprFVarsIn Δ t ∧ LkExprFVarsIn Δ v ∧ LkExprFVarsIn Δ b
+  | .mdata _ e | .proj _ _ e => LkExprFVarsIn Δ e
 
-theorem sfHeapWf_erase_buf {live : AllocMap} {H : LkHeapMap} {addrs : List (BitVec 64)}
-    (hwf : SfHeapWf live H addrs) {b : BitVec 64} (hb : SfBufNotInH H b) :
-    SfHeapWf (live.erase b) H addrs := by
-  refine ⟨hwf.1, hwf.2.1, hwf.2.2.1, fun p o ho => ?_⟩
-  have w := hwf.2.2.2 p o ho
-  by_cases hb0 : b = 0#64
-  · subst hb0
-    exact ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, by simp [AllocMap.erase, w.1, w.2.2.2.2.1],
-      w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, fun md lc hmp =>
-        let wm := w.2.2.2.2.2.2.2 md lc hmp
-        ⟨wm.1, wm.2.1, by simp [AllocMap.erase, wm.1, wm.2.2]⟩⟩
-  · obtain ⟨hHb, hMp⟩ := hb hb0
-    have hpb : p ≠ b := fun heq => by rw [heq, hHb] at ho; cases ho
-    refine ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, by simp [AllocMap.erase, hpb, w.2.2.2.2.1],
-      w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, fun md lc hmp => ?_⟩
-    have wm := w.2.2.2.2.2.2.2 md lc hmp
-    have hmdb : md ≠ b := fun heq => by subst heq; exact hMp p o ho lc hmp
-    exact ⟨wm.1, wm.2.1, by simp [AllocMap.erase, hmdb, wm.2.2]⟩
+theorem lkExprFVarsIn_of_eqv {Δ : VLCtx} : ∀ {e1 e2 : LkExpr},
+    e1.eqv e2 = true → LkExprFVarsIn Δ e1 → LkExprFVarsIn Δ e2
+  | .bvar _, e2, heq, _ => by cases e2 <;> first | trivial | cases heq
+  | .fvar _, e2, heq, h => by
+    cases e2 <;> try cases heq
+    simp only [LkExpr.eqv, LkExpr.eqWith, beq_iff_eq] at heq; subst heq; exact h
+  | .mvar _, e2, heq, _ => by cases e2 <;> first | trivial | cases heq
+  | .sort _, e2, heq, _ => by cases e2 <;> first | trivial | cases heq
+  | .const _ _, e2, heq, _ => by cases e2 <;> first | trivial | cases heq
+  | .lit _, e2, heq, _ => by cases e2 <;> first | trivial | cases heq
+  | .app _ _, e2, heq, ⟨hf, ha⟩ => by
+    cases e2 <;> try cases heq
+    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true] at heq
+    exact ⟨lkExprFVarsIn_of_eqv heq.1 hf, lkExprFVarsIn_of_eqv heq.2 ha⟩
+  | .lam _ _ _ _, e2, heq, ⟨hA, hb⟩ => by
+    cases e2 <;> try cases heq
+    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.true_and,
+      Bool.and_eq_true] at heq
+    exact ⟨lkExprFVarsIn_of_eqv heq.1 hA, lkExprFVarsIn_of_eqv heq.2 hb⟩
+  | .forallE _ _ _ _, e2, heq, ⟨hA, hb⟩ => by
+    cases e2 <;> try cases heq
+    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.true_and,
+      Bool.and_eq_true] at heq
+    exact ⟨lkExprFVarsIn_of_eqv heq.1 hA, lkExprFVarsIn_of_eqv heq.2 hb⟩
+  | .letE _ _ _ _ _, e2, heq, ⟨ht, hv, hb⟩ => by
+    cases e2 <;> try cases heq
+    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.not_false, Bool.true_or, Bool.and_true,
+      Bool.and_eq_true] at heq
+    exact ⟨lkExprFVarsIn_of_eqv heq.1.1.2 ht, lkExprFVarsIn_of_eqv heq.1.2 hv,
+      lkExprFVarsIn_of_eqv heq.2 hb⟩
+  | .mdata _ _, e2, heq, h => by
+    cases e2 <;> try cases heq
+    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true] at heq
+    unfold LkExprFVarsIn; exact lkExprFVarsIn_of_eqv heq.2 h
+  | .proj _ _ _, e2, heq, h => by
+    cases e2 <;> try cases heq
+    simp only [LkExpr.eqv, LkExpr.eqWith, Bool.and_eq_true] at heq
+    unfold LkExprFVarsIn; exact lkExprFVarsIn_of_eqv heq.2 h
 
-theorem sfHeapWf_insert_buf {live : AllocMap} {H : LkHeapMap} {addrs : List (BitVec 64)}
-    (hwf : SfHeapWf live H addrs) {b : BitVec 64} {c : Nat} (hnone : live b = none) :
-    SfHeapWf (live.insert b c) H addrs := by
-  refine ⟨hwf.1, hwf.2.1, hwf.2.2.1, fun p o ho => ?_⟩
-  have w := hwf.2.2.2 p o ho
-  have hpb : p ≠ b := fun heq => by subst heq; rw [hnone] at w; cases w.2.2.2.2.1
-  refine ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, by simp [AllocMap.insert, hpb, w.2.2.2.2.1],
-    w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, fun md lc hmp => ?_⟩
-  have wm := w.2.2.2.2.2.2.2 md lc hmp
-  have hmdb : md ≠ b := fun heq => by subst heq; rw [hnone] at wm; cases wm.2.2
-  exact ⟨wm.1, wm.2.1, by simp [AllocMap.insert, hmdb, wm.2.2]⟩
+private theorem vLCtx_lookupFVar_pushNone {Δ : VLCtx} {d : VLocalDecl} {id : LkName}
+    (h : ((⟨(none, d) :: Δ.entries⟩ : VLCtx).lookupFVar id).isSome = true) :
+    (Δ.lookupFVar id).isSome = true := by
+  cases d <;> simp only [VLCtx.lookupFVar, vLCtxLookupFVar] at h ⊢
+  · cases hlu : vLCtxLookupFVar Δ.entries id with
+    | none => rw [hlu] at h; cases h
+    | some _ => rfl
+  · exact h
 
-private theorem lkHeapObjsMem_insert_not_mem (H : LkHeapMap) (p : BitVec 64) (o : LkHeapObj) :
-    ∀ {xs : List (BitVec 64)}, p ∉ xs → lkHeapObjsMem (H.insert p o) xs = lkHeapObjsMem H xs
-  | [], _ => rfl
-  | x :: xs, h => by
-    have hxp : x ≠ p := fun heq => h (heq ▸ List.mem_cons_self)
-    simp only [lkHeapObjsMem, LkHeapMap.insert, hxp, ↓reduceIte,
-      lkHeapObjsMem_insert_not_mem H p o (fun hm => h (List.mem_cons_of_mem _ hm))]
+theorem lkExprFVarsIn_of_trExprS {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+    {Δ : VLCtx} {e : LkExpr} {e' : VExpr} (h : TrExprS env lkenv lps Δ e e') :
+    LkExprFVarsIn Δ e := by
+  have hwe : ∀ {Δ0 : VLCtx} {d : VLocalDecl} (e0 : LkExpr),
+      LkExprFVarsIn ⟨(none, d) :: Δ0.entries⟩ e0 → LkExprFVarsIn Δ0 e0 := by
+    intro Δ0 d e0; induction e0 with
+    | bvar _ | mvar _ | sort _ | const _ _ | lit _ => intro _; trivial
+    | fvar _ => exact vLCtx_lookupFVar_pushNone
+    | app _ _ ih1 ih2 => rintro ⟨h1, h2⟩; exact ⟨ih1 h1, ih2 h2⟩
+    | lam _ _ _ _ ih1 ih2 | forallE _ _ _ _ ih1 ih2 => rintro ⟨h1, h2⟩; exact ⟨ih1 h1, ih2 h2⟩
+    | letE _ _ _ _ _ ih1 ih2 ih3 => rintro ⟨h1, h2, h3⟩; exact ⟨ih1 h1, ih2 h2, ih3 h3⟩
+    | mdata _ _ ih1 | proj _ _ _ ih1 => exact ih1
+  induction h with
+  | bvar _ | sort _ | const _ | lit => trivial
+  | fvar hlu => unfold LkExprFVarsIn; rw [hlu]; rfl
+  | app _ _ ihf iha => exact ⟨ihf, iha⟩
+  | lam _ _ ihA ihb => exact ⟨ihA, hwe _ ihb⟩
+  | forallE _ _ ihA ihB => exact ⟨ihA, hwe _ ihB⟩
+  | letE _ _ _ _ _ iht ihv ihb => exact ⟨iht, ihv, hwe _ ihb⟩
+  | mdata _ ih | proj _ _ _ ih => exact ih
 
-private theorem lkHeapObjsMem_focus_hdr {H : LkHeapMap} :
-    ∀ {addrs : List (BitVec 64)} {p : BitVec 64} {o : LkHeapObj} {m : Mem 64},
-      addrs.Nodup → p ∈ addrs → H p = some o → lkHeapObjsMem H addrs m →
-      ∃ R : Mem 64 → Prop, (LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ R) m ∧
-        ∀ (hdr' : LeanObjHdr) (m' : Mem 64), (LeanObjHdr.bytesRep.atPtr p hdr' ⋆ R) m' →
-          lkHeapObjsMem (H.insert p { o with hdr := hdr' }) addrs m'
-  | [], _, _, _, _, hmem, _, _ => by cases hmem
-  | a :: as, p, o, m, hnd, hmem, ho, hm => by
-    obtain ⟨hNotIn, hnd'⟩ := List.nodup_cons.mp hnd; dsimp only [lkHeapObjsMem] at hm
-    rcases List.mem_cons.mp hmem with rfl | hmem'
-    · rw [ho] at hm; dsimp only [LkHeapObj.atPtr] at hm
-      refine ⟨o.pay.atPtr p o.cap ⋆ lkHeapObjsMem H as, by fperm hm, fun hdr' m' hm' => ?_⟩
-      dsimp only [lkHeapObjsMem]
-      simp only [LkHeapMap.insert, ↓reduceIte, lkHeapObjsMem_insert_not_mem H p _ hNotIn]
-      dsimp only [LkHeapObj.atPtr]; fperm hm'
-    · have hap : a ≠ p := fun h => hNotIn (h ▸ hmem')
-      obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-      obtain ⟨R, hR, hCl⟩ := lkHeapObjsMem_focus_hdr hnd' hmem' ho h2
-      refine ⟨Eq m1 ⋆ R, by
-          have hc : (Eq m1 ⋆ (LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ R)) m :=
-            sep_iff.mpr ⟨m1, m2, hu, hd, rfl, hR⟩; fperm hc,
-        fun hdr' m' hm' => ?_⟩
-      obtain ⟨m1', m2', hu', hd', hm1', hm2'⟩ :=
-        sep_iff.mp (by fperm hm' : (Eq m1 ⋆ (LeanObjHdr.bytesRep.atPtr p hdr' ⋆ R)) m')
-      subst hm1'; dsimp only [lkHeapObjsMem]; simp only [LkHeapMap.insert, hap, ↓reduceIte]
-      exact sep_iff.mpr ⟨m1, m2', hu', hd', h1, hCl hdr' m2' hm2'⟩
+/-- Context compatibility with monotonic `fvar` store `fvSt` (`[P0-3]`):
+`Δ` is well-formed (`env.CtxWF lps.length Δ.toVCtx`), and every `fvar` identifier recorded in `fvSt`
+that is bound in `Δ` has matching `TrExprS` typing (and definitional value equality for `ldecl`).
+Contravariant in `fvSt` (`SfFVarStore.Le`), so all cache entries remain valid across binder entry
+AND exit without ever over-quantifying over conflicting contexts! -/
+@[expose] def SfCtxCompat (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName)
+    (fvSt : SfFVarStore) (Δ : VLCtx) : Prop :=
+  env.CtxWF lps.length Δ.toVCtx ∧
+  ∀ id d e', fvSt id = some d → Δ.lookupFVar id = some e' →
+    match d with
+    | .cdecl tyE =>
+      ∃ ty' u, TrExprS env lkenv lps Δ tyE ty' ∧
+        env.HasType lps.length Δ.toVCtx e' ty' ∧
+        env.HasType lps.length Δ.toVCtx ty' (.sort u)
+    | .ldecl tyE valE =>
+      ∃ ty' val' u, TrExprS env lkenv lps Δ tyE ty' ∧
+        TrExprS env lkenv lps Δ valE val' ∧
+        env.HasType lps.length Δ.toVCtx e' ty' ∧
+        env.HasType lps.length Δ.toVCtx ty' (.sort u) ∧
+        env.IsDefEq lps.length Δ.toVCtx e' val' ty'
 
-private theorem sfHeapCore_update_hdr {rt o : BitVec 64} {regs : List RegionEntry}
-    {live : AllocMap} {rm : LkRtMeta} {H : LkHeapMap} {addrs : List (BitVec 64)}
-    {obj : LkHeapObj} {hdr' : LeanObjHdr} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (SfHeapCore rt regs live rm H addrs ⋆ F) m) (hHo : H o = some obj)
-    (hrc : hdr'.rc ≠ 0#32) (ht : hdr'.tag = obj.hdr.tag)
-    (ho : hdr'.other = obj.hdr.other) (hc : hdr'.csSz = obj.hdr.csSz) :
-    ∃ R : Mem 64 → Prop, (LeanObjHdr.bytesRep.atPtr o obj.hdr ⋆ R) m ∧
-      ∀ m', (LeanObjHdr.bytesRep.atPtr o hdr' ⋆ R) m' →
-        (SfHeapCore rt regs live rm (H.insert o { obj with hdr := hdr' }) addrs ⋆ F) m' := by
-  obtain ⟨mC, mF, hu, hd, ⟨hwf, hmC⟩, hF⟩ := sep_iff.mp hm
-  obtain ⟨mM, mO, hu1, hd1, hmM, hmO⟩ := sep_iff.mp hmC
-  obtain ⟨R, hR, hCl⟩ := lkHeapObjsMem_focus_hdr hwf.1 ((hwf.2.1 o).mp ⟨obj, hHo⟩) hHo hmO
-  have hwf' : SfHeapWf live (H.insert o { obj with hdr := hdr' }) addrs := by
-    refine ⟨hwf.1, fun p => ?_, fun p o' ma ms md ls lc hp hpay => ?_, fun p o' hp => ?_⟩
-    · by_cases hpo : p = o
-      · subst hpo; simp [LkHeapMap.insert, (hwf.2.1 p).mp ⟨obj, hHo⟩]
-      · simp [LkHeapMap.insert, hpo, hwf.2.1 p]
-    · by_cases hpo : p = o
-      · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp; subst hp
-        exact hwf.2.2.1 p obj ma ms md ls lc hHo hpay
-      · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp
-        exact hwf.2.2.1 p o' ma ms md ls lc hp hpay
-    · by_cases hpo : p = o
-      · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp; subst hp
-        have w := hwf.2.2.2 p obj hHo
-        have hpw : obj.pay.Wf hdr' obj.cap := by
-          have hw0 := w.2.2.2.2.2.1
-          cases hpy : obj.pay <;> rw [hpy] at hw0 <;>
-            simp only [LkObjPayload.Wf, ht, ho] at hw0 ⊢ <;> exact hw0
-        exact ⟨w.1, w.2.1, w.2.2.1, hrc, w.2.2.2.2.1, hpw,
-          fun objs sc hpay => hc ▸ w.2.2.2.2.2.2.1 objs sc hpay, w.2.2.2.2.2.2.2⟩
-      · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp; exact hwf.2.2.2 p o' hp
-  refine ⟨R ⋆ (Eq mM ⋆ F), by
-      have ha : (Eq mM ⋆ (LeanObjHdr.bytesRep.atPtr o obj.hdr ⋆ R)) mC :=
-        sep_iff.mpr ⟨mM, mO, hu1, hd1, rfl, hR⟩
-      have hb : ((Eq mM ⋆ (LeanObjHdr.bytesRep.atPtr o obj.hdr ⋆ R)) ⋆ F) m :=
-        sep_iff.mpr ⟨mC, mF, hu, hd, ha, hF⟩; fperm hb,
-    fun m' hm' => ?_⟩
-  obtain ⟨mC', mF', hu', hd', hmC', hF'⟩ :=
-    sep_iff.mp (by fperm hm' : ((Eq mM ⋆ (LeanObjHdr.bytesRep.atPtr o hdr' ⋆ R)) ⋆ F) m')
-  obtain ⟨mM', mO', hu1', hd1', hmM', hmO'⟩ := sep_iff.mp hmC'; subst hmM'
-  exact sep_iff.mpr ⟨mC', mF', hu', hd', ⟨hwf',
-    sep_iff.mpr ⟨mM, mO', hu1', hd1', hmM, hCl hdr' mO' hmO'⟩⟩, hF'⟩
+theorem sfCtxCompat_of_storeLe {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+    {fvSt1 fvSt2 : SfFVarStore} {Δ : VLCtx}
+    (hle : SfFVarStore.Le fvSt1 fvSt2) (h : SfCtxCompat env lkenv lps fvSt2 Δ) :
+    SfCtxCompat env lkenv lps fvSt1 Δ :=
+  ⟨h.1, fun id d e' h1 hlu => h.2 id d e' (hle id d h1) hlu⟩
 
-theorem sfHeapCore_inc {rt o : BitVec 64} {regs : List RegionEntry} {live : AllocMap}
-    {rm : LkRtMeta} {H : LkHeapMap} {addrs : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post []} {X : XPost}
-    (hm : (SfHeapCore rt regs live rm H addrs ⋆ F) m)
-    (hok : o = 0#64 ∨ isTaggedScalar o = true ∨ ∃ obj, H o = some obj)
-    (hQ : ∀ m', (SfHeapCore rt regs live rm (H.incAtN o 1) addrs ⋆ F) m' → Q () m') :
-    lkIncSpec (o, ()) m Q X := by
-  dsimp only [lkIncSpec]
-  by_cases hskip : o = 0#64 ∨ isTaggedScalar o = true
-  · rw [ite_eq_left hskip]
-    have hnone : H o = none := by
-      cases ho : H o with
-      | none => rfl
-      | some obj =>
-        obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm; have w := hC.1.2.2.2 o obj ho
-        rcases hskip with h0 | hs
-        · exact absurd h0 w.1
-        · rw [w.2.1] at hs; cases hs
-    exact hQ m (by unfold LkHeapMap.incAtN; rw [hnone]; exact hm)
-  · rw [ite_eq_right hskip]
-    obtain ⟨obj, hHo⟩ : ∃ obj, H o = some obj :=
-      hok.elim (fun h => absurd (Or.inl h) hskip)
-        (fun h => h.elim (fun s => absurd (Or.inr s) hskip) id)
-    obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm; have w := hC.1.2.2.2 o obj hHo
-    have hle := lkHeapLe_of_incAtN H o 1
-    have hincEq : H.incAtN o 1 = H.insert o { obj with hdr := lkIncRcN obj.hdr 1 } := by
-      unfold LkHeapMap.incAtN; rw [hHo]
-    obtain ⟨o1, h1, _, ht1, ho1, hc1⟩ := hle o obj trivial hHo
-    rw [hincEq] at h1; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at h1; subst h1
-    obtain ⟨R, hR, hCl⟩ := sfHeapCore_update_hdr hm hHo (lkIncRcN_never_zero obj.hdr 1 w.2.2.2.1)
-      ht1 ho1 hc1
-    exact ⟨obj.hdr, R, hR, fun m' hm' => hQ m' (by rw [hincEq]; exact hCl m' hm')⟩
-
-theorem sfHeapCore_insert_fresh {rt p : BitVec 64} {_regs regs' : List RegionEntry}
-    {live : AllocMap} {_rm rm' : LkRtMeta} {H : LkHeapMap} {addrs : List (BitVec 64)}
-    {o : LkHeapObj} {F : Mem 64 → Prop} {m' : Mem 64}
-    (hwf : SfHeapWf live H addrs) (hpNe : p ≠ 0#64) (hpNs : isTaggedScalar p = false)
-    (hpAl : p.toNat % 16 = 0) (hrc : o.hdr.rc ≠ 0#32) (hnone : live p = none)
-    (hpayWf : o.pay.Wf o.hdr o.cap) (hcsWf : LkObjCsSzWf o) (hnoMpz : o.pay.mpzBuf? = none)
-    (hmpzB : ∀ ma ms md ls lc, o.pay = .mpz ma ms md ls lc → ls.length < lkMaxMpzLimbs)
-    (hm' : (MultiHeapInv rt regs' (live.insert p o.cap) ⋆ lkRtMetaMem rt rm' ⋆
-      o.atPtr p ⋆ lkHeapObjsMem H addrs ⋆ F) m') :
-    H p = none ∧ H ⊆_heap H.insert p o ∧
-    (SfHeapCore rt regs' (live.insert p o.cap) rm' (H.insert p o) (p :: addrs) ⋆ F) m' := by
-  have hHp : H p = none := by
-    cases h : H p with
-    | none => rfl
-    | some ob => have := (hwf.2.2.2 p ob h).2.2.2.2.1; rw [hnone] at this; cases this
-  have hpNot : p ∉ addrs := fun hmem => by
-    obtain ⟨ob, h⟩ := (hwf.2.1 p).mpr hmem; rw [hHp] at h; cases h
-  have hwf' : SfHeapWf (live.insert p o.cap) (H.insert p o) (p :: addrs) := by
-    have hbase := sfHeapWf_insert_buf hwf (c := o.cap) hnone
-    refine ⟨List.nodup_cons.mpr ⟨hpNot, hwf.1⟩, fun q => ?_, fun q ob ma ms md ls lc hq hpay => ?_,
-      fun q ob hq => ?_⟩
-    · by_cases hqp : q = p
-      · subst hqp; simp [LkHeapMap.insert]
-      · simp [LkHeapMap.insert, hqp, hwf.2.1 q]
-    · by_cases hqp : q = p
-      · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
-        exact hmpzB ma ms md ls lc hpay
-      · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq
-        exact hwf.2.2.1 q ob ma ms md ls lc hq hpay
-    · by_cases hqp : q = p
-      · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
-        exact ⟨hpNe, hpNs, hpAl, hrc, by simp [AllocMap.insert], hpayWf, hcsWf,
-          fun md lc hmp => by rw [hnoMpz] at hmp; cases hmp⟩
-      · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq; exact hbase.2.2.2 q ob hq
-  refine ⟨hHp, lkHeapLe_of_alloc hHp, sep_mono (fun _ hc => ⟨hwf', hc⟩) ?_⟩
-  change ((MultiHeapInv rt regs' (live.insert p o.cap) ⋆ lkRtMetaMem rt rm' ⋆
-    lkHeapObjsMem (H.insert p o) (p :: addrs)) ⋆ F) m'
-  dsimp only [lkHeapObjsMem]
-  simp only [LkHeapMap.insert, ↓reduceIte, lkHeapObjsMem_insert_not_mem H p o hpNot]; fperm hm'
+theorem sfCtxCompat_empty {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+    {fvSt : SfFVarStore} : SfCtxCompat env lkenv lps fvSt .empty :=
+  ⟨.nil, fun _ _ _ _ hlu => by cases hlu⟩
 
 theorem liveExprIn_to_exprHash {rt : BitVec 64} {H : LkHeapMap} {m : Mem 64} {e : BitVec 64}
     {eE : LkExpr} {Q : Post [i32]} {X : XPost}
@@ -2303,95 +2167,6 @@ theorem liveExprIn_to_exprHash {rt : BitVec 64} {H : LkHeapMap} {m : Mem 64} {e 
       Nat.mod_eq_of_lt (by omega : objs.length * 8 < 2 ^ 64)]
   exact ⟨hdr, eE.data, _, by rw [hoff]; fperm hm, hQ⟩
 
-/-- Tracked-`LkHeapMap` live spec for `lk_expr_eqv(rt, pool, a, b)` (ZERO `LkExprMemDet`). -/
-@[expose] def SfExprEqvSpec : Spec [i64, i64, i64, i64] [i32] :=
-  fun (rt, _pool, a, b, ()) m Q _ =>
-    ∃ (H : LkHeapMap) (ea eb : LkExpr) (regs : List RegionEntry) (live : AllocMap) (mR : Mem 64),
-      LkHeapWf H ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
-      (∃ rm addrs R, (lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆ R) mR) ∧
-      LiveExprIn H a ea ∧ LiveExprIn H b eb ∧
-      ∀ (res : BitVec 32) (regs' : List RegionEntry) (m' : Mem 64),
-        SameRegionsGeom regs regs' → (MultiHeapInv rt regs' live ⋆ Eq mR) m' →
-        (res = (if ea.eqv eb then 1#32 else 0#32) ∨ res = 2#32) → Q (res, ()) m'
-
-theorem sfExprEqvSpec_mono : SpecMono SfExprEqvSpec := by
-  rintro ⟨rt, pool, a, b, ⟨⟩⟩ m Q1 Q2 _ _
-    ⟨H, ea, eb, regs, live, mR, hwf, hm, hmR, ha, hb, hQ⟩ himp
-  exact ⟨H, ea, eb, regs, live, mR, hwf, hm, hmR, ha, hb,
-    fun res regs' m' hg hm' hres => himp _ _ (hQ res regs' m' hg hm' hres)⟩
-
-/-- Tracked-`LkHeapMap` live specification for `lk_dec(rt, o)` over `SfHeapCore` allowing coexisting
-non-`H` buffers `extraLive` and preserving closed subgraph `S` (`LkHeapLeOn S H H'`). -/
-@[expose] def SfDecLiveSpec : Spec [i64, i64] [i32] :=
-  fun (rt, o, ()) m Q _ =>
-    ∃ (S : BitVec 64 → Prop) (regs : List RegionEntry) (live extraLive : AllocMap)
-      (rm : LkRtMeta) (H : LkHeapMap) (addrs : List (BitVec 64)) (F : Mem 64 → Prop),
-      HeapClosed H S ∧ (∀ b c, extraLive b = some c → live b = some c ∧ SfBufNotInH H b) ∧
-      (o = 0#64 ∨ isTaggedScalar o = true ∨
-        ∃ obj, H o = some obj ∧ (lkRcIsLastRef obj.hdr.rc = false ∨ ¬ S o)) ∧
-      (SfHeapCore rt regs live rm H addrs ⋆ F) m ∧
-      ∀ (r : BitVec 32) (regs' : List RegionEntry) (live' : AllocMap) (rm' : LkRtMeta)
-        (H' : LkHeapMap) (addrs' : List (BitVec 64)) (m' : Mem 64),
-        SameRegionsGeom regs regs' → LkHeapLeOn S H H' →
-        (∀ b c, extraLive b = some c → live' b = some c ∧ SfBufNotInH H' b) →
-        (SfHeapCore rt regs' live' rm' H' addrs' ⋆ F) m' → Q (r, ()) m'
-
-theorem sfDecLiveSpec_mono : SpecMono SfDecLiveSpec := by
-  rintro ⟨rt, o, ⟨⟩⟩ m Q1 Q2 _ _ ⟨S, regs, live, exL, rm, H, addrs, F, hcl, hex, hok, hm, hQ⟩ himp
-  exact ⟨S, regs, live, exL, rm, H, addrs, F, hcl, hex, hok, hm,
-    fun r regs' live' rm' H' addrs' m' hg hle hex' hm' =>
-      himp _ _ (hQ r regs' live' rm' H' addrs' m' hg hle hex' hm')⟩
-
-theorem lkDecCoreSpec_to_sfDecLive_nonFree {rt o : BitVec 64} {S : BitVec 64 → Prop}
-    {regs : List RegionEntry} {live extraLive : AllocMap} {rm : LkRtMeta}
-    {H : LkHeapMap} {addrs : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i32]} {X : XPost}
-    (hex : ∀ b c, extraLive b = some c → live b = some c ∧ SfBufNotInH H b)
-    (hnf : o = 0#64 ∨ isTaggedScalar o = true ∨
-      ∃ obj, H o = some obj ∧ lkRcIsLastRef obj.hdr.rc = false)
-    (hm : (SfHeapCore rt regs live rm H addrs ⋆ F) m)
-    (hQ : ∀ m', LkHeapLeOn S H (H.decSharedAt o) →
-      (∀ b c, extraLive b = some c → live b = some c ∧ SfBufNotInH (H.decSharedAt o) b) →
-      (SfHeapCore rt regs live rm (H.decSharedAt o) addrs ⋆ F) m' → Q (0#32, ()) m') :
-    lkDecCoreSpec (rt, o, ()) m Q X := by
-  right; dsimp only [lkDecNonFreeSpec]
-  by_cases hskip : o = 0#64 ∨ isTaggedScalar o = true
-  · rw [ite_eq_left hskip]
-    have hnone : H o = none := by
-      cases ho : H o with
-      | none => rfl
-      | some obj =>
-        obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm; have w := hC.1.2.2.2 o obj ho
-        rcases hskip with h0 | hs
-        · exact absurd h0 w.1
-        · rw [w.2.1] at hs; cases hs
-    have hd : H.decSharedAt o = H := by unfold LkHeapMap.decSharedAt; rw [hnone]
-    exact hQ m (by rw [hd]; exact LkHeapLeOn.refl S H) (by simpa [hd] using hex) (by rwa [hd])
-  · rw [ite_eq_right hskip]
-    obtain ⟨obj, hHo, hnl⟩ : ∃ obj, H o = some obj ∧ lkRcIsLastRef obj.hdr.rc = false :=
-      hnf.elim (fun h => absurd (Or.inl h) hskip)
-        (fun h => h.elim (fun s => absurd (Or.inr s) hskip) id)
-    obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hm; have w := hC.1.2.2.2 o obj hHo
-    have hle := lkHeapLe_of_decSharedAt H o
-    have hdecEq : H.decSharedAt o = H.insert o { obj with hdr := lkDecRc1 obj.hdr } := by
-      unfold LkHeapMap.decSharedAt; rw [hHo]
-    obtain ⟨o1, h1, _, ht1, ho1, hc1⟩ := hle o obj trivial hHo
-    rw [hdecEq] at h1; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at h1; subst h1
-    obtain ⟨R, hR, hCl⟩ := sfHeapCore_update_hdr hm hHo (lkDecRc1_never_zero obj.hdr w.2.2.2.1)
-      ht1 ho1 hc1
-    have hex' : ∀ b c, extraLive b = some c →
-        live b = some c ∧ SfBufNotInH (H.decSharedAt o) b := by
-      intro b c hbc; obtain ⟨hlb, hnb⟩ := hex b c hbc
-      refine ⟨hlb, fun hb0 => ?_⟩; obtain ⟨hHb, hMp⟩ := hnb hb0
-      have hbo : b ≠ o := fun heq => by rw [heq, hHo] at hHb; cases hHb
-      rw [hdecEq]; refine ⟨by simp [LkHeapMap.insert, hbo, hHb], fun p o' hp lc hmp => ?_⟩
-      by_cases hpo : p = o
-      · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp; subst hp
-        exact hMp p obj hHo lc hmp
-      · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp; exact hMp p o' hp lc hmp
-    exact ⟨obj.hdr, R, hnl, hR, fun m' hm' =>
-      hQ m' hle.to_on hex' (by rw [hdecEq]; exact hCl m' hm')⟩
-
 end
 
 /-! ## 5. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
@@ -2419,7 +2194,6 @@ end
 #assert_std3 liveCtor_field_cell64
 #assert_std3 liveStrIn_to_lkStringMemAt
 #assert_std3 liveNatIn_toProjIdx
-#assert_std3 LkHeapMpzBounded
 #assert_std3 liveNatIn_to_upNatAt
 #assert_std3 liveNameIn_to_upNameAt
 #assert_std3 liveNameIn_to_lkNameMemAt
@@ -2433,10 +2207,10 @@ end
 #assert_std3 lkEnvLiveMem_to_sfEnvFindLocal
 #assert_std3 trExprS_of_eqv
 #assert_std3 trTyping_of_eqv
-#assert_std3 LkExprLamBinderMatch
-#assert_std3 tcCheckRule_of_eqv
 #assert_std3 tcInferPre_of_eqv
-#assert_std3 tcInferPost_of_eqv
+#assert_std3 SfTcInferPost
+#assert_std3 TcInferPost.toSfTcInferPost
+#assert_std3 sfTcInferPost_of_eqv
 #assert_std3 trExprS_lkStrLitToCtorPure
 #assert_std3 lkLookupParamIdx_isSome_of_mem
 #assert_std3 LkLevelParamsIn
@@ -2458,22 +2232,18 @@ end
 #assert_std3 liveVLCtxChainWf_to_chainAt
 #assert_std3 trExprS_empty_closedN
 #assert_std3 trExprS_weaken_empty
-#assert_std3 SfHeapWf
-#assert_std3 SfHeapCore
-#assert_std3 sfHeapCore_to_liveHeapInvCore
-#assert_std3 sfHeapCore_to_liveHeapInv
-#assert_std3 sfHeapWf_lkHeapWf
-#assert_std3 SfBufNotInH
-#assert_std3 sfBufNotInH_of_live_none
-#assert_std3 sfHeapWf_erase_buf
-#assert_std3 sfHeapWf_insert_buf
-#assert_std3 sfHeapCore_inc
-#assert_std3 sfHeapCore_insert_fresh
+#assert_std3 SfFVarDecl
+#assert_std3 SfFVarStore
+#assert_std3 SfFVarStore.empty
+#assert_std3 SfFVarStore.Le
+#assert_std3 SfFVarStore.Le.refl
+#assert_std3 SfFVarStore.Le.trans
+#assert_std3 LkExprFVarsIn
+#assert_std3 lkExprFVarsIn_of_eqv
+#assert_std3 lkExprFVarsIn_of_trExprS
+#assert_std3 SfCtxCompat
+#assert_std3 sfCtxCompat_of_storeLe
+#assert_std3 sfCtxCompat_empty
 #assert_std3 liveExprIn_to_exprHash
-#assert_std3 SfExprEqvSpec
-#assert_std3 sfExprEqvSpec_mono
-#assert_std3 SfDecLiveSpec
-#assert_std3 sfDecLiveSpec_mono
-#assert_std3 lkDecCoreSpec_to_sfDecLive_nonFree
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase

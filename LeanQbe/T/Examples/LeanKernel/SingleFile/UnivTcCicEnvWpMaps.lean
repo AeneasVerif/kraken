@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBridges
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprHelpers
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
@@ -25,21 +26,19 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Concrete `UnivHeapDen`-Backed Live Map/PSet WPs & Structural Invariants (`UnivTcCicEnvWpMaps`)
+# Concrete `UnivHeapDen`-Backed Live Map/PSet & Engine Callee WPs (`UnivTcCicEnvWpMaps`)
 
 Architecture-free (`0` ISA imports, `XPost := False`, `<= std3`, `0` `sorry`, `0` `maxHeartbeats`,
-direct `#assert_std3` on 100% of public declarations) core live-WP and state-invariant layer for
+direct `#assert_std3` on 100% of public declarations) real compiled FrameCalc WP layer for
 `SingleFile/UnivTcCicEnvWp`:
 
-1. **Tracked-Heap (`SfHeapCore` / `LkLiveHeapInvCore`) Compiled FrameCalc WPs**:
+1. **Zero-Mock Compiled Map/PSet WPs over `Core.ProofsCoreAlgExprEq2.lkExprEqvSpec`**:
    - `lk_expr_map_find`, `lk_expr_map_insert`, `lk_expr_pset_contains_ordered`,
-     `lk_expr_pset_contains`, `lk_expr_pset_insert` directly over `LkLiveHeapInvCore` +
-     `LiveExprIn` (ZERO raw-memory `LkExprMemDet mR`, ZERO `LkTwoZoneInv` `↔` cache obstruction!).
-   - Live-`SfDecLiveSpec` compiled WPs for `lk_apply_rev_args`, `lk_tc_unfold_definition_core`,
+     `lk_expr_pset_contains`, `lk_expr_pset_insert` directly over `LkMapHeapWf` (`LkHeapTcWf` +
+     `LkNoNonMissingSyntaxMData`) and real compiled `lkExprEqvSpec` (ZERO mocks!).
+2. **Parametric Live-`SDec` Compiled Callee WPs**:
+   - `lk_apply_rev_args`, `lk_tc_unfold_definition_core`, `lk_tc_unfold_definition`,
      `lk_tc_is_nat_succ`, and `lk_lit_type`.
-2. **Pure CIC Metatheory & Unfold Soundness (`SfTcCicEnvMeta`, `lkUnfoldConst_isDefEq`,
-   `lkUnfoldAppSpine_isDefEq`)**.
-3. **Concrete `SfTcCicInvAt` / `SfTcCicInv` & All `11` Structural Invariants**.
 -/
 
 set_option autoImplicit false
@@ -69,6 +68,8 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq2Base
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq2
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprHelpers
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap2
@@ -89,7 +90,11 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWp
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpZoneEx
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBridges
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -233,14 +238,94 @@ private theorem lkNameIsNatOpSpec_mono' : SpecMono lkNameIsNatOpSpec := by
 
 public section
 
+/-- Disjointness of a raw `c0_mheap_malloc` buffer address `b` from all `H` objects & MPZ limbs. -/
+@[expose] def LkBufDisjH (H : LkHeapMap) (b : BitVec 64) : Prop :=
+  b ≠ 0#64 → H b = none ∧ ∀ p o, H p = some o → ∀ lcap, o.pay.mpzBuf? ≠ some (b, lcap)
+
+/-- Tracked-heap well-formedness for `ExprMap` / `PSet` compiled WPs, carrying `LkHeapTcWf M H`
+and `LkNoNonMissingSyntaxMData (LiveNatIn H) mR` so every `lk_expr_eqv` call discharges directly
+against REAL compiled `Core.ProofsCoreAlgExprEq2.lkExprEqvSpec` (zero mocks!). -/
+@[expose] def LkMapHeapWf (M : Nat) (live : AllocMap) (H : LkHeapMap)
+    (addrs : List (BitVec 64)) (mR : Mem 64) : Prop :=
+  addrs.Nodup ∧ (∀ p, (∃ o, H p = some o) ↔ p ∈ addrs) ∧
+  LkHeapTcWf M H ∧ LkNoNonMissingSyntaxMData (LiveNatIn H) mR ∧
+  ∀ p o, H p = some o →
+    p ≠ 0#64 ∧ isTaggedScalar p = false ∧ p.toNat % 16 = 0 ∧ o.hdr.rc ≠ 0#32 ∧
+    live p = some o.cap ∧ o.pay.Wf o.hdr o.cap ∧ LkObjCsSzWf o ∧
+    (∀ mpD lcap, o.pay.mpzBuf? = some (mpD, lcap) →
+      mpD ≠ 0#64 ∧ mpD ≠ p ∧ live mpD = some lcap)
+
+private theorem lkMapHeapWf_lkHeapWf {M live H addrs mR}
+    (h : LkMapHeapWf M live H addrs mR) : LkHeapWf H :=
+  fun p o ho => ⟨(h.2.2.2.2 p o ho).1, (h.2.2.2.2 p o ho).2.1⟩
+
+private theorem lkMapHeapWf_to_liveHeapInv {M rt regs live rm H addrs mR F m}
+    (hwf : LkMapHeapWf M live H addrs mR)
+    (hm : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆ F) m) :
+    LkLiveHeapInv rt H m :=
+  lkLiveHeapInv_of_core (sep_mono (fun _ hc =>
+    ⟨regs, live, rm, addrs, hwf.1, hwf.2.1, hwf.2.2.2.2, hc⟩)
+    (by fperm hm : ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs) ⋆ F) m))
+
+private theorem lkMapHeapWf_insert_buf {M live H addrs mR}
+    (hwf : LkMapHeapWf M live H addrs mR) {b : BitVec 64} {c : Nat} (hnone : live b = none) :
+    LkMapHeapWf M (live.insert b c) H addrs mR := by
+  refine ⟨hwf.1, hwf.2.1, hwf.2.2.1, hwf.2.2.2.1, fun p o ho => ?_⟩
+  have w := hwf.2.2.2.2 p o ho
+  have hpb : p ≠ b := fun heq => by subst heq; rw [hnone] at w; cases w.2.2.2.2.1
+  refine ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, by simp [AllocMap.insert, hpb, w.2.2.2.2.1],
+    w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, fun md lc hmp => ?_⟩
+  have wm := w.2.2.2.2.2.2.2 md lc hmp
+  have hmdb : md ≠ b := fun heq => by subst heq; rw [hnone] at wm; cases wm.2.2
+  exact ⟨wm.1, wm.2.1, by simp [AllocMap.insert, hmdb, wm.2.2]⟩
+
+private theorem lkMapHeapWf_erase_buf {M live H addrs mR}
+    (hwf : LkMapHeapWf M live H addrs mR) {b : BitVec 64} (hb : LkBufDisjH H b) :
+    LkMapHeapWf M (live.erase b) H addrs mR := by
+  refine ⟨hwf.1, hwf.2.1, hwf.2.2.1, hwf.2.2.2.1, fun p o ho => ?_⟩
+  have w := hwf.2.2.2.2 p o ho
+  by_cases hb0 : b = 0#64
+  · subst hb0
+    exact ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, by simp [AllocMap.erase, w.1, w.2.2.2.2.1],
+      w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, fun md lc hmp =>
+        let wm := w.2.2.2.2.2.2.2 md lc hmp
+        ⟨wm.1, wm.2.1, by simp [AllocMap.erase, wm.1, wm.2.2]⟩⟩
+  · obtain ⟨hHb, hMp⟩ := hb hb0
+    have hpb : p ≠ b := fun heq => by rw [heq, hHb] at ho; cases ho
+    refine ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, by simp [AllocMap.erase, hpb, w.2.2.2.2.1],
+      w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, fun md lc hmp => ?_⟩
+    have wm := w.2.2.2.2.2.2.2 md lc hmp
+    have hmdb : md ≠ b := fun heq => by subst heq; exact hMp p o ho lc hmp
+    exact ⟨wm.1, wm.2.1, by simp [AllocMap.erase, hmdb, wm.2.2]⟩
+
+private theorem lkMapHeapWf_to_exprEqv {M : Nat} {rt pool a b : BitVec 64} {ea eb : LkExpr}
+    {regs : List RegionEntry} {live : AllocMap} {H : LkHeapMap} {addrs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {mR m1 : Mem 64} {Q : Post [i32]} {X : XPost}
+    (hwf : LkMapHeapWf M live H addrs mR)
+    (hm1 : (MultiHeapInv rt regs live ⋆ Eq mR) m1)
+    (hmR : (lkHeapObjsMem H addrs ⋆ R) mR)
+    (ha : LiveExprIn H a ea) (hb : LiveExprIn H b eb)
+    (hQ : ∀ res regs' m', SameRegionsGeom regs regs' → (MultiHeapInv rt regs' live ⋆ Eq mR) m' →
+      (res = (if ea.eqv eb then 1#32 else 0#32) ∨ res = 2#32) → Q (res, ()) m') :
+    lkExprEqvSpec (rt, pool, a, b, ()) m1 Q X := by
+  have hwfH := lkMapHeapWf_lkHeapWf hwf
+  have hwfO : ∀ p o, H p = some o → o.pay.Wf o.hdr o.cap :=
+    fun p o ho => (hwf.2.2.2.2 p o ho).2.2.2.2.2.1
+  have hNC := lkHeapObjsMem_to_natPairCompat hwf.1 hwf.2.1 hwfH hwfO hwf.2.2.1.1 hmR
+  exact ⟨LiveNatIn H, fun _ _ => False, ea, eb, regs, live, mR, hm1, hNC,
+    lkIntPairCompat_false mR, lkLevelMemDet_of_nat_det hNC.2,
+    lkExprMemDet_of_no_nonmissing_syntax hNC.2 hwf.2.2.2.1,
+    lkHeapObjsMem_to_exprMemAt hwf.2.1 hwfO hmR ha (hwf.2.2.1.2.2 a ea ha).2,
+    lkHeapObjsMem_to_exprMemAt hwf.2.1 hwfO hmR hb (hwf.2.2.1.2.2 b eb hb).2, hQ⟩
+
 /-- Relational tracked-heap WP spec for `lk_expr_map_find(rt, pool, m, key)`. -/
 @[expose] def lkExprMapFindLiveSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (rt, _pool, p, key, ()) m Q _ =>
-    ∃ (H : LkHeapMap) (keyOf : BitVec 64 → LkExpr) (kExpr : LkExpr)
+    ∃ (M : Nat) (H : LkHeapMap) (keyOf : BitVec 64 → LkExpr) (kExpr : LkExpr)
       (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (addrs : List (BitVec 64))
       (entries cap len : BitVec 64) (es : List LkExprMapEntryVal) (allocCap : Nat)
       (R : Mem 64 → Prop) (mR : Mem 64),
-      SfHeapWf live H addrs ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
+      LkMapHeapWf M live H addrs mR ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
       (lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
        lkExprMapHdrMem p entries cap len ⋆ lkExprMapBufFoot entries cap es allocCap ⋆ R) mR ∧
       LiveExprIn H key kExpr ∧
@@ -256,10 +341,10 @@ public section
 theorem lk_expr_map_find_live_wp (Γ : Env)
     (hExprHash : Γ.Has "lk_expr_hash" lkExprHashSpec)
     (hHashU64 : Γ.Has "lk_hash_u64" Runtime.ProofsContainers.lkHashU64Spec)
-    (hEqv : Γ.Has "lk_expr_eqv" SfExprEqvSpec) :
+    (hEqv : Γ.Has "lk_expr_eqv" lkExprEqvExtSpec) :
     ∀ xs m Q X, lkExprMapFindLiveSpec xs m Q X → Func.wp Γ lk_expr_map_find.body xs m Q X := by
   rintro ⟨rt, pool, p, key, ⟨⟩⟩ m0 Q X
-    ⟨H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
+    ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
       hwf, hm0, hmR, hKeyLive, hSlots, hQ⟩
   dsimp only [Func.wp, lk_expr_map_find, lk_expr_map_find_body]
   have hmUnp : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
@@ -278,9 +363,7 @@ theorem lk_expr_map_find_live_wp (Γ : Env)
   obtain ⟨hesLen, hcapLt, hSlotKeys⟩ := hSlots hcap0 hent0
   let kh := lkDataHash kExpr.data
   have hInv0 : LkLiveHeapInv rt H m0 :=
-    sfHeapCore_to_liveHeapInv (F := lkExprMapHdrMem p entries cap len ⋆
-      lkExprMapBufFoot entries cap es allocCap ⋆ R)
-      (sep_mono (fun _ hc => ⟨hwf, hc⟩) (by fperm hmUnp))
+    lkMapHeapWf_to_liveHeapInv hwf (by fperm hmUnp)
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; refine hExprHash _ _ _ _ ?_; dsimp only [vals, Arg.val]
   refine liveExprIn_to_exprHash hInv0 hKeyLive ?_
@@ -329,16 +412,15 @@ theorem lk_expr_map_find_live_wp (Γ : Env)
         by_cases hkeq : ent.key = key
         · have heqvT : (keyOf ent.key).eqv kExpr = true := by
             have hkEq : keyOf ent.key = kExpr :=
-              liveExprIn_func (sfHeapWf_lkHeapWf hwf) (hkeq ▸ hEntLive) hKeyLive
+              liveExprIn_func (lkMapHeapWf_lkHeapWf hwf) (hkeq ▸ hEntLive) hKeyLive
             rw [hkEq]; exact lkExpr_eqWith_refl false kExpr
           sym => fsteps; tactic =>
             exact hQ ent.val regsC m1 hgeomC hm1
               (Or.inr (Or.inr ⟨ent, List.getElem_mem hidxB, hst0, hkh, heqvT, rfl⟩))
         · sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; refine hEqv _ _ _ _ ?_; dsimp only [vals, Arg.val, SfExprEqvSpec]
-          refine ⟨H, keyOf ent.key, kExpr, regsC, live, mR, sfHeapWf_lkHeapWf hwf, hm1,
-            ⟨rm, addrs, _, by fperm hmR⟩, hEntLive, hKeyLive,
-            fun res regs2 m2 hgeom2 hm2 hres => ?_⟩
+          apply wp_call_of_spec; refine hEqv _ _ _ _ (Or.inl ?_); dsimp only [vals, Arg.val]
+          refine lkMapHeapWf_to_exprEqv hwf hm1 (by fperm hmR) hEntLive hKeyLive
+            fun res regs2 m2 hgeom2 hm2 hres => ?_
           have hgeom02 := SameRegionsGeom.trans hgeomC hgeom2
           rcases hres with rfl | rfl
           · by_cases heqv : (keyOf ent.key).eqv kExpr = true
@@ -361,16 +443,19 @@ theorem lk_expr_map_find_live_wp (Γ : Env)
   · have hult : step.ult cap = false := by simp [BitVec.ult, hslt]
     clear ih; sym => fsteps; tactic => exact hQ 0#64 regsC m1 hgeomC hm1 (Or.inl rfl)
 
-/-- Relational post-rehash contract for `lk_expr_map_insert`. -/
+/-- Relational post-rehash contract for `lk_expr_map_insert`, keeping immutable heap objects
+`mObjs` (`LkMapHeapWf M live H addrs mObjs`) separated from the mutable cache buffer frame so
+`LkNoNonMissingSyntaxMData (LiveNatIn H) mObjs` is preserved unchanged across rehashes! -/
 @[expose] def lkExprMapInsertAfterLiveSpec (SDec : Spec [i64, i64] [i32])
     (rt _pool p key val : BitVec 64) (m : Mem 64) (Q : Post [i32]) : Prop :=
-  ∃ (H : LkHeapMap) (keyOf : BitVec 64 → LkExpr) (kExpr : LkExpr)
+  ∃ (M : Nat) (H : LkHeapMap) (keyOf : BitVec 64 → LkExpr) (kExpr : LkExpr)
     (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (addrs : List (BitVec 64))
     (entries cap len : BitVec 64) (es : List LkExprMapEntryVal) (allocCap : Nat)
-    (R : Mem 64 → Prop) (mR : Mem 64),
-    SfHeapWf live H addrs ∧ cap ≠ 0#64 ∧ entries ≠ 0#64 ∧ es.length = cap.toNat ∧
+    (R : Mem 64 → Prop) (mObjs mR : Mem 64),
+    LkMapHeapWf M live H addrs mObjs ∧ cap ≠ 0#64 ∧ entries ≠ 0#64 ∧ es.length = cap.toNat ∧
     cap.toNat < 2 ^ 59 ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
-    (lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
+    lkHeapObjsMem H addrs mObjs ∧
+    (Eq mObjs ⋆ lkRtMetaMem rt rm ⋆
      lkExprMapHdrMem p entries cap len ⋆ lkExprMapBufFoot entries cap es allocCap ⋆ R) mR ∧
     LiveExprIn H key kExpr ∧
     (∀ e ∈ es, e.state ≠ 0#32 → e.keyHash = lkDataHash kExpr.data →
@@ -424,7 +509,7 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
     (hRehash : Γ.Has "lk_expr_map_rehash" lkExprMapRehashSpec)
     (hExprHash : Γ.Has "lk_expr_hash" lkExprHashSpec)
     (hHashU64 : Γ.Has "lk_hash_u64" Runtime.ProofsContainers.lkHashU64Spec)
-    (hEqv : Γ.Has "lk_expr_eqv" SfExprEqvSpec)
+    (hEqv : Γ.Has "lk_expr_eqv" lkExprEqvExtSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec) (hDec : Γ.Has "lk_dec" SDec) :
     ∀ xs m Q X, lkExprMapInsertLiveSpec SDec xs m Q X →
       Func.wp Γ lk_expr_map_insert.body xs m Q X := by
@@ -437,12 +522,17 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
     (fun capJ m1 => (∃ Rcap : Mem 64 → Prop, (cell64 (p + 8#64) capJ ⋆ Rcap) m1) ∧
       lkExprMapInsertAfterLiveSpec SDec rt pool p key val m1 Q)
     (fun _ capJ m1 ⟨⟨Rcap, hcapCell⟩, hAfter⟩ => ?_) (fun Jmain hJmain => ?_)
-  · rcases hAfter with ⟨H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, allocCap,
-      R, mR, hwf, hcap0, hent0, hesLen, hcapLt, hm1, hmR, hKeyLive, hSlotKeys, hOom, hInsEmpty,
-      hInsUpd⟩
+  · rcases hAfter with ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, allocCap,
+      R, mObjs, mR, hwf, hcap0, hent0, hesLen, hcapLt, hm1, hmObjs, hmR, hKeyLive, hSlotKeys, hOom,
+      hInsEmpty, hInsUpd⟩
+    have hmRFull : (lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
+        lkExprMapHdrMem p entries cap len ⋆ lkExprMapBufFoot entries cap es allocCap ⋆ R) mR := by
+      have h := sep_mono (P' := lkHeapObjsMem H addrs) (fun _ hx => by subst hx; exact hmObjs)
+        (by fperm hmR : (Eq mObjs ⋆ _) mR)
+      fperm h
     have hmUnp : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
         lkExprMapHdrMem p entries cap len ⋆ lkExprMapBufFoot entries cap es allocCap ⋆ R) m1 := by
-      have h := sep_eq_unpack hmR hm1; fperm h
+      have h := sep_eq_unpack hmRFull hm1; fperm h
     have hm1Hdr : (cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
         (lkExprMapBufFoot entries cap es allocCap ⋆ R ⋆ MultiHeapInv rt regs live ⋆
          lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs)) m1 := by
@@ -450,9 +540,7 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
     have hcapEq : capJ = cap := cell64_eq_of_mem hcapCell (by fperm hm1Hdr); subst capJ
     let kh := lkDataHash kExpr.data
     have hInv1 : LkLiveHeapInv rt H m1 :=
-      sfHeapCore_to_liveHeapInv (F := lkExprMapHdrMem p entries cap len ⋆
-        lkExprMapBufFoot entries cap es allocCap ⋆ R)
-        (sep_mono (fun _ hc => ⟨hwf, hc⟩) (by fperm hmUnp))
+      lkMapHeapWf_to_liveHeapInv hwf (by fperm hmUnp)
     clear hm0 hm0Hdr hbr0 hcapCell hmUnp; sym => fsteps_nogrp; ftactic =>
     apply wp_call_of_spec; refine hExprHash _ _ _ _ ?_; dsimp only [vals, Arg.val]
     refine liveExprIn_to_exprHash hInv1 hKeyLive ?_; sym => fsteps_nogrp; ftactic =>
@@ -477,7 +565,7 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
       have hm2Buf : (lkExprMapEntriesMem entries es ⋆
           (lkExprMapHdrMem p entries cap len ⋆ tailR ⋆ R ⋆ MultiHeapInv rt regsC live ⋆
            lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs)) m2 := by
-        have h1 := sep_eq_unpack hmR hm2
+        have h1 := sep_eq_unpack hmRFull hm2
         unfold lkExprMapBufFoot at h1; rw [ite_eq_right hent0] at h1; dsimp only [tailR]; fperm h1
       obtain ⟨R', hslot, _⟩ := lkExprMapEntriesMem_focus_frame (m := m2) hidxB hm2Buf
       rw [bv64_mul24_eq idx (by omega)] at hslot; unfold LkExprMapEntryVal.atPtr at hslot
@@ -551,15 +639,41 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
           · by_cases hkeq : ent.key = key
             · have heqvT : (keyOf ent.key).eqv kExpr = true := by
                 have hkEq : keyOf ent.key = kExpr :=
-                  liveExprIn_func (sfHeapWf_lkHeapWf hwf) (hkeq ▸ hEntLive) hKeyLive
+                  liveExprIn_func (lkMapHeapWf_lkHeapWf hwf) (hkeq ▸ hEntLive) hKeyLive
                 rw [hkEq]; exact lkExpr_eqWith_refl false kExpr
               sym => fsteps; tactic => exact hJm (1#32, regsC) m2 ⟨hgeomC, hm2, fun _ => heqvT⟩
             · sym => fsteps_nogrp; ftactic =>
-              apply wp_call_of_spec; refine hEqv _ _ _ _ ?_
-              dsimp only [vals, Arg.val, SfExprEqvSpec]
-              refine ⟨H, keyOf ent.key, kExpr, regsC, live, mR, sfHeapWf_lkHeapWf hwf, hm2,
-                ⟨rm, addrs, _, by fperm hmR⟩, hEntLive, hKeyLive,
-                fun res regs2 m3 hgeom2 hm3 hres => ?_⟩
+              apply wp_call_of_spec; refine hEqv _ _ _ _ (Or.inr ?_); dsimp only [vals, Arg.val]
+              obtain ⟨mO, mTail, huRT, hdRT, hmOEq, _⟩ := sep_iff.mp (by fperm hmR :
+                (Eq mObjs ⋆ (lkRtMetaMem rt rm ⋆ lkExprMapHdrMem p entries cap len ⋆
+                  lkExprMapBufFoot entries cap es allocCap ⋆ R)) mR)
+              subst hmOEq
+              have hm2Split : (MultiHeapInv rt regsC live ⋆ Eq mObjs ⋆ Eq mTail) m2 := by
+                have h := sep_mono_r (Q' := Eq mObjs ⋆ Eq mTail)
+                  (fun _ hx => by subst hx; exact sep_iff.mpr ⟨mObjs, mTail, huRT, hdRT, rfl, rfl⟩)
+                  hm2
+                fperm h
+              have hwfH := lkMapHeapWf_lkHeapWf hwf
+              have hwfO : ∀ q o, H q = some o → o.pay.Wf o.hdr o.cap :=
+                fun q o hq => (hwf.2.2.2.2 q o hq).2.2.2.2.2.1
+              have hObjsEmp : (lkHeapObjsMem H addrs ⋆ emp) mObjs := by rw [sep_emp]; exact hmObjs
+              have hNC := lkHeapObjsMem_to_natPairCompat hwf.1 hwf.2.1 hwfH hwfO hwf.2.2.1.1
+                hObjsEmp
+              refine ⟨LiveNatIn H, fun _ _ => False, keyOf ent.key, kExpr, regsC, live, mObjs,
+                Eq mTail, hm2Split, hNC, lkIntPairCompat_false mObjs,
+                lkLevelMemDet_of_nat_det hNC.2,
+                lkExprMemDet_of_no_nonmissing_syntax hNC.2 hwf.2.2.2.1,
+                lkHeapObjsMem_to_exprMemAt hwf.2.1 hwfO hObjsEmp hEntLive
+                  (hwf.2.2.1.2.2 _ _ hEntLive).2,
+                lkHeapObjsMem_to_exprMemAt hwf.2.1 hwfO hObjsEmp hKeyLive
+                  (hwf.2.2.1.2.2 _ _ hKeyLive).2,
+                fun res regs2 m3 hgeom2 hm3' hres => ?_⟩
+              have hm3 : (MultiHeapInv rt regs2 live ⋆ Eq mR) m3 := by
+                have h := sep_mono_r (Q' := Eq mR) (fun _ hx => by
+                  obtain ⟨a, b, hua, _, ha, hb⟩ := sep_iff.mp hx
+                  subst ha; subst hb; exact huRT.symm.trans hua) (by fperm hm3' :
+                    (MultiHeapInv rt regs2 live ⋆ (Eq mObjs ⋆ Eq mTail)) m3)
+                exact h
               have hgeom02 := SameRegionsGeom.trans hgeomC hgeom2
               rcases hres with rfl | rfl
               · have hne2 : (if (keyOf ent.key).eqv kExpr then 1#32 else 0#32) ≠ 2#32 := by
@@ -576,12 +690,13 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
   · have hMkJ : ∀ m1, lkExprMapInsertAfterLiveSpec SDec rt pool p key val m1 Q →
         ∃ cap1, (∃ Rcap, (cell64 (p + 8#64) cap1 ⋆ Rcap) m1) ∧
           lkExprMapInsertAfterLiveSpec SDec rt pool p key val m1 Q := fun m1 hA => by
-      rcases hA with ⟨H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, allocCap,
-        R, mR, hwf, hcap0, hent0, hesLen, hcapLt, hm1, hmR, hKeyLive, hSlotKeys, hOom, hE, hU⟩
+      rcases hA with ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, allocCap,
+        R, mObjs, mR, hwf, hcap0, hent0, hesLen, hcapLt, hm1, hmObjs, hmR, hKeyLive, hSlotKeys,
+        hOom, hE, hU⟩
       have h1 := sep_eq_unpack hmR hm1; unfold lkExprMapHdrMem at h1
-      exact ⟨cap, ⟨_, by fperm h1⟩, ⟨H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es,
-        allocCap, R, mR, hwf, hcap0, hent0, hesLen, hcapLt, hm1, hmR, hKeyLive, hSlotKeys, hOom,
-        hE, hU⟩⟩
+      exact ⟨cap, ⟨_, by fperm h1⟩, ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len,
+        es, allocCap, R, mObjs, mR, hwf, hcap0, hent0, hesLen, hcapLt, hm1, hmObjs, hmR, hKeyLive,
+        hSlotKeys, hOom, hE, hU⟩⟩
     by_cases hc0 : cap0 = 0#64
     · rw [ite_eq_left hc0] at hbr0; subst hc0; clear hm0Hdr hm0
       sym => fsteps_nogrp; ftactic =>
@@ -616,11 +731,11 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
 /-- Relational tracked-heap WP spec for `lk_expr_pset_contains_ordered(rt, pool, s, a, b)`. -/
 @[expose] def lkExprPsetContainsOrderedLiveSpec : Spec [i64, i64, i64, i64, i64] [i32] :=
   fun (rt, _pool, s, a, b, ()) m Q _ =>
-    ∃ (H : LkHeapMap) (exprOf : BitVec 64 → LkExpr) (ea eb : LkExpr)
+    ∃ (M : Nat) (H : LkHeapMap) (exprOf : BitVec 64 → LkExpr) (ea eb : LkExpr)
       (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (addrs : List (BitVec 64))
       (entries cap len : BitVec 64) (es : List LkExprPairEntryVal) (allocCap : Nat)
       (R : Mem 64 → Prop) (mR : Mem 64),
-      SfHeapWf live H addrs ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
+      LkMapHeapWf M live H addrs mR ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
       (lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
        lkExprPsetHdrMem s entries cap len ⋆ lkExprPsetBufFoot entries cap es allocCap ⋆ R) mR ∧
       LiveExprIn H a ea ∧ LiveExprIn H b eb ∧
@@ -636,11 +751,11 @@ theorem lk_expr_map_insert_live_wp (Γ : Env)
 theorem lk_expr_pset_contains_ordered_live_wp (Γ : Env)
     (hExprHash : Γ.Has "lk_expr_hash" lkExprHashSpec)
     (hPair : Γ.Has "lk_hash_pair" lkHashPairSpec)
-    (hEqv : Γ.Has "lk_expr_eqv" SfExprEqvSpec) :
+    (hEqv : Γ.Has "lk_expr_eqv" lkExprEqvExtSpec) :
     ∀ xs m Q X, lkExprPsetContainsOrderedLiveSpec xs m Q X →
       Func.wp Γ lk_expr_pset_contains_ordered.body xs m Q X := by
   rintro ⟨rt, pool, s, a, b, ⟨⟩⟩ m0 Q X
-    ⟨H, exprOf, ea, eb, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
+    ⟨M, H, exprOf, ea, eb, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
       hwf, hm0, hmR, haLive, hbLive, hSlots, hQ⟩
   dsimp only [Func.wp, lk_expr_pset_contains_ordered, lk_expr_pset_contains_ordered_body]
   have hmUnp : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
@@ -659,9 +774,7 @@ theorem lk_expr_pset_contains_ordered_live_wp (Γ : Env)
   obtain ⟨hesLen, hcapLt, hSlotPairs⟩ := hSlots hcap0 hent0
   let ha := lkDataHash ea.data; let hb := lkDataHash eb.data
   have hInv0 : LkLiveHeapInv rt H m0 :=
-    sfHeapCore_to_liveHeapInv (F := lkExprPsetHdrMem s entries cap len ⋆
-      lkExprPsetBufFoot entries cap es allocCap ⋆ R)
-      (sep_mono (fun _ hc => ⟨hwf, hc⟩) (by fperm hmUnp))
+    lkMapHeapWf_to_liveHeapInv hwf (by fperm hmUnp)
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; refine hExprHash _ _ _ _ ?_; dsimp only [vals, Arg.val]
   refine liveExprIn_to_exprHash hInv0 haLive ?_
@@ -744,16 +857,14 @@ theorem lk_expr_pset_contains_ordered_live_wp (Γ : Env)
               · by_cases hbeq : ent.b = b
                 · have hbT : (exprOf ent.b).eqv eb = true := by
                     have hbEq : exprOf ent.b = eb :=
-                      liveExprIn_func (sfHeapWf_lkHeapWf hwf) (hbeq ▸ hEntB) hbLive
+                      liveExprIn_func (lkMapHeapWf_lkHeapWf hwf) (hbeq ▸ hEntB) hbLive
                     rw [hbEq]; exact lkExpr_eqWith_refl false eb
                   sym => fsteps; tactic =>
                     exact hJb (1#32, regsA) mA ⟨hgeomA, hmA, Or.inr (Or.inr ⟨rfl, hbT⟩)⟩
                 · sym => fsteps_nogrp; ftactic =>
-                  apply wp_call_of_spec; refine hEqv _ _ _ _ ?_
-                  dsimp only [vals, Arg.val, SfExprEqvSpec]
-                  refine ⟨H, exprOf ent.b, eb, regsA, live, mR, sfHeapWf_lkHeapWf hwf, hmA,
-                    ⟨rm, addrs, _, by fperm hmR⟩, hEntB, hbLive,
-                    fun res regsB mB hgeomB hmB hres => ?_⟩
+                  apply wp_call_of_spec; refine hEqv _ _ _ _ (Or.inl ?_); dsimp only [vals, Arg.val]
+                  refine lkMapHeapWf_to_exprEqv hwf hmA (by fperm hmR) hEntB hbLive
+                    fun res regsB mB hgeomB hmB hres => ?_
                   refine hJb (res, regsB) mB ⟨SameRegionsGeom.trans hgeomA hgeomB, hmB, ?_⟩
                   rcases hres with rfl | rfl
                   · cases hqb : (exprOf ent.b).eqv eb
@@ -763,16 +874,14 @@ theorem lk_expr_pset_contains_ordered_live_wp (Γ : Env)
           · by_cases haeq : ent.a = a
             · have haT : (exprOf ent.a).eqv ea = true := by
                 have haEq : exprOf ent.a = ea :=
-                  liveExprIn_func (sfHeapWf_lkHeapWf hwf) (haeq ▸ hEntA) haLive
+                  liveExprIn_func (lkMapHeapWf_lkHeapWf hwf) (haeq ▸ hEntA) haLive
                 rw [haEq]; exact lkExpr_eqWith_refl false ea
               sym => fsteps; tactic =>
                 exact hJa (1#32, regsC) m1 ⟨hgeomC, hm1, Or.inr (Or.inr ⟨rfl, haT⟩)⟩
             · sym => fsteps_nogrp; ftactic =>
-              apply wp_call_of_spec; refine hEqv _ _ _ _ ?_
-              dsimp only [vals, Arg.val, SfExprEqvSpec]
-              refine ⟨H, exprOf ent.a, ea, regsC, live, mR, sfHeapWf_lkHeapWf hwf, hm1,
-                ⟨rm, addrs, _, by fperm hmR⟩, hEntA, haLive,
-                fun res regsA mA hgeomA hmA hres => ?_⟩
+              apply wp_call_of_spec; refine hEqv _ _ _ _ (Or.inl ?_); dsimp only [vals, Arg.val]
+              refine lkMapHeapWf_to_exprEqv hwf hm1 (by fperm hmR) hEntA haLive
+                fun res regsA mA hgeomA hmA hres => ?_
               refine hJa (res, regsA) mA ⟨SameRegionsGeom.trans hgeomC hgeomA, hmA, ?_⟩
               rcases hres with rfl | rfl
               · cases hqa : (exprOf ent.a).eqv ea
@@ -787,11 +896,11 @@ theorem lk_expr_pset_contains_ordered_live_wp (Γ : Env)
 /-- Relational symmetric tracked-heap WP spec for `lk_expr_pset_contains(rt, pool, s, t, u)`. -/
 @[expose] def lkExprPsetContainsLiveSpec : Spec [i64, i64, i64, i64, i64] [i32] :=
   fun (rt, _pool, s, t, u, ()) m Q _ =>
-    ∃ (H : LkHeapMap) (exprOf : BitVec 64 → LkExpr) (et eu : LkExpr)
+    ∃ (M : Nat) (H : LkHeapMap) (exprOf : BitVec 64 → LkExpr) (et eu : LkExpr)
       (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (addrs : List (BitVec 64))
       (entries cap len : BitVec 64) (es : List LkExprPairEntryVal) (allocCap : Nat)
       (R : Mem 64 → Prop) (mR : Mem 64),
-      SfHeapWf live H addrs ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
+      LkMapHeapWf M live H addrs mR ∧ (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
       (lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
        lkExprPsetHdrMem s entries cap len ⋆ lkExprPsetBufFoot entries cap es allocCap ⋆ R) mR ∧
       LiveExprIn H t et ∧ LiveExprIn H u eu ∧
@@ -813,13 +922,12 @@ theorem lk_expr_pset_contains_live_wp (Γ : Env)
     ∀ xs m Q X, lkExprPsetContainsLiveSpec xs m Q X →
       Func.wp Γ lk_expr_pset_contains.body xs m Q X := by
   rintro ⟨rt, pool, s, t, u, ⟨⟩⟩ m0 Q X
-    ⟨H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
+    ⟨M, H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
       hwf, hm0, hmR, htLive, huLive, hSlots, hQ⟩
   dsimp only [Func.wp, lk_expr_pset_contains, lk_expr_pset_contains_body]
   have hInv0 : LkLiveHeapInv rt H m0 := by
     have h := sep_eq_unpack hmR hm0
-    exact sfHeapCore_to_liveHeapInv (F := lkExprPsetHdrMem s entries cap len ⋆
-      lkExprPsetBufFoot entries cap es allocCap ⋆ R) (sep_mono (fun _ hc => ⟨hwf, hc⟩) (by fperm h))
+    exact lkMapHeapWf_to_liveHeapInv hwf (by fperm h)
   apply wp_call_of_spec; refine hExprHash _ _ _ _ ?_; dsimp only [vals, Arg.val]
   refine liveExprIn_to_exprHash hInv0 htLive ?_
   apply wp_call_of_spec; refine hExprHash _ _ _ _ ?_; dsimp only [vals, Arg.val]
@@ -828,7 +936,7 @@ theorem lk_expr_pset_contains_live_wp (Γ : Env)
   · sym => fsteps_nogrp; ftactic =>
     apply wp_call_of_spec; refine hOrd _ _ _ _ ?_
     dsimp only [vals, Arg.val, lkExprPsetContainsOrderedLiveSpec]
-    refine ⟨H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
+    refine ⟨M, H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
       hwf, hm0, hmR, htLive, huLive, fun hc he =>
         let ⟨h1, h2, h3⟩ := hSlots hc he
         ⟨h1, h2, fun e hm hs ha hb => h3 e hm hs (by simpa [hlt] using ha)
@@ -843,7 +951,7 @@ theorem lk_expr_pset_contains_live_wp (Γ : Env)
     · sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; refine hOrd _ _ _ _ ?_
       dsimp only [vals, Arg.val, lkExprPsetContainsOrderedLiveSpec]
-      refine ⟨H, exprOf, eu, et, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
+      refine ⟨M, H, exprOf, eu, et, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
         hwf, hm0, hmR, huLive, htLive, fun hc he =>
           let ⟨h1, h2, h3⟩ := hSlots hc he
           ⟨h1, h2, fun e hm hs ha hb => h3 e hm hs (by simpa [hltF] using ha)
@@ -860,7 +968,7 @@ theorem lk_expr_pset_contains_live_wp (Γ : Env)
       sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; refine hOrd _ _ _ _ ?_
       dsimp only [vals, Arg.val, lkExprPsetContainsOrderedLiveSpec]
-      refine ⟨H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
+      refine ⟨M, H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
         hwf, hm0, hmR, htLive, huLive, fun hc he =>
           let ⟨h1, h2, h3⟩ := hSlots hc he
           ⟨h1, h2, fun e hm hs ha hb => h3 e hm hs (by simpa [hltF, hheq] using ha)
@@ -870,8 +978,8 @@ theorem lk_expr_pset_contains_live_wp (Γ : Env)
       · sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; refine hOrd _ _ _ _ ?_
         dsimp only [vals, Arg.val, lkExprPsetContainsOrderedLiveSpec]
-        refine ⟨H, exprOf, eu, et, regs1, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
-          hwf, hm1, hmR, huLive, htLive, fun hc he =>
+        refine ⟨M, H, exprOf, eu, et, regs1, live, rm, addrs, entries, cap, len, es, allocCap,
+          R, mR, hwf, hm1, hmR, huLive, htLive, fun hc he =>
             let ⟨h1', h2', h3'⟩ := hSlots hc he
             ⟨h1', h2', fun e hm hs ha hb => h3' e hm hs (by simpa [hltF, hheq] using ha)
               (by simpa [hltF, hheq] using hb)⟩,
@@ -887,14 +995,14 @@ theorem lk_expr_pset_contains_live_wp (Γ : Env)
 /-- Relational tracked-heap WP spec for `lk_expr_pset_insert(rt, pool, s, t, u)`. -/
 @[expose] def lkExprPsetInsertLiveSpec : Spec [i64, i64, i64, i64, i64] [i32] :=
   fun (rt, _pool, s, t, u, ()) m Q _ =>
-    ∃ (H : LkHeapMap) (exprOf : BitVec 64 → LkExpr) (et eu : LkExpr)
+    ∃ (M : Nat) (H : LkHeapMap) (exprOf : BitVec 64 → LkExpr) (et eu : LkExpr)
       (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (addrs : List (BitVec 64))
       (entries cap len : BitVec 64) (es : List LkExprPairEntryVal) (allocCap : Nat)
       (R : Mem 64 → Prop) (mObj mR : Mem 64),
-      SfHeapWf live H addrs ∧ (entries = 0#64 ↔ cap = 0#64) ∧
+      LkMapHeapWf M live H addrs mR ∧ (entries = 0#64 ↔ cap = 0#64) ∧
       (entries ≠ 0#64 → es.length = cap.toNat ∧ cap.toNat < 2 ^ 58 ∧
         lkExprPsetCountUsed es ≤ len.toNat ∧ cap.toNat * 32 ≤ allocCap ∧ allocCap ≤ 2 ^ 64 ∧
-        live entries = some allocCap ∧ SfBufNotInH H entries) ∧
+        live entries = some allocCap ∧ LkBufDisjH H entries) ∧
       (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
       (lkExprPsetHdrMem s entries cap len ⋆
        lkExprPsetBufFoot entries cap es allocCap ⋆ Eq mObj) mR ∧
@@ -937,7 +1045,7 @@ theorem lk_expr_pset_insert_live_wp (Γ : Env)
     ∀ xs m Q X, lkExprPsetInsertLiveSpec xs m Q X →
       Func.wp Γ lk_expr_pset_insert.body xs m Q X := by
   rintro ⟨rt, pool, s, t, u, ⟨⟩⟩ m0 Q X
-    ⟨H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mObj, mR,
+    ⟨M, H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mObj, mR,
       hwf, hec, hes, hm0, hmR, hmObj, htLive, huLive, hSlots, hDoneNoMut, hInsPost⟩
   dsimp only [Func.wp, lk_expr_pset_insert, lk_expr_pset_insert_body]
   have hmRFull : (lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrs ⋆
@@ -948,7 +1056,7 @@ theorem lk_expr_pset_insert_live_wp (Γ : Env)
     fperm h
   apply wp_call_of_spec; refine hCont _ _ _ _ ?_
   dsimp only [vals, Arg.val, lkExprPsetContainsLiveSpec]
-  refine ⟨H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
+  refine ⟨M, H, exprOf, et, eu, regs, live, rm, addrs, entries, cap, len, es, allocCap, R, mR,
     hwf, hm0, hmRFull, htLive, huLive, fun hc he => ⟨(hes he).1, (hes he).2.1, hSlots hc he⟩,
     fun pres regs1 m1 hgeom1 hm1 hpres => ?_⟩
   rcases hpres with rfl | rfl | ⟨rfl, _⟩
@@ -969,22 +1077,20 @@ theorem lk_expr_pset_insert_live_wp (Γ : Env)
         hnoReh, hReh, hm2⟩
       obtain ⟨hFullQ, hInsSlot⟩ := hInsPost regs2 live2 entries1 cap1 es1 allocCap1 m2
         ⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm2⟩
-      have hwf2 : SfHeapWf live2 H addrs := by
+      have hwf2 : LkMapHeapWf M live2 H addrs mR := by
         by_cases hrg : cap = 0#64 ∨ cap.ult ((len + 1#64) * 2#64) = true
         · obtain ⟨hnone1, _, _, hliveEq⟩ := hReh hrg; rw [hliveEq]
           by_cases he0' : entries = 0#64
-          · rw [ite_eq_left he0']; exact sfHeapWf_insert_buf hwf hnone1
+          · rw [ite_eq_left he0']; exact lkMapHeapWf_insert_buf hwf hnone1
           · rw [ite_eq_right he0']
-            exact sfHeapWf_erase_buf (sfHeapWf_insert_buf hwf hnone1) (hes he0').2.2.2.2.2.2
+            exact lkMapHeapWf_erase_buf (lkMapHeapWf_insert_buf hwf hnone1) (hes he0').2.2.2.2.2.2
         · obtain ⟨hlEq, _, _, _⟩ := hnoReh (fun h => hrg (Or.inl h))
             (Bool.eq_false_iff.mpr fun h => hrg (Or.inr h)); rwa [hlEq]
       have hInv2 : LkLiveHeapInv rt H m2 := by
         have h := sep_eq_unpack hmObj (by fperm hm2 :
           ((MultiHeapInv rt regs2 live2 ⋆ lkExprPsetHdrMem s entries1 cap1 len ⋆
             lkExprPsetBufFoot entries1 cap1 es1 allocCap1) ⋆ Eq mObj) m2)
-        exact sfHeapCore_to_liveHeapInv (F := lkExprPsetHdrMem s entries1 cap1 len ⋆
-          lkExprPsetBufFoot entries1 cap1 es1 allocCap1 ⋆ R)
-          (sep_mono (fun _ hc => ⟨hwf2, hc⟩) (by fperm h))
+        exact lkMapHeapWf_to_liveHeapInv hwf2 (by fperm h)
       clear hm0 hm1 hm1Unp hm1Hdr hmR hmRFull
       apply wp_call_of_spec; refine hExprHash _ _ _ _ ?_; dsimp only [vals, Arg.val]
       refine liveExprIn_to_exprHash hInv2 htLive ?_
@@ -1315,6 +1421,140 @@ theorem lk_tc_unfold_definition_core_live_wp (Γ : Env)
               refine wp_call_m hVal lkCinfoValueOrNullSpec_mono h4 fun (val, ()) _ h5 => ?_
               exact wp_call_m hInc lkIncSpec_mono h5 fun () _ h => by sym => fsteps
 
+/-- Parametric live-`SDec`/`SRevApp` WP spec for `lk_tc_unfold_definition(tc, e)`
+(`TypeChecker/State.lean:1290`), matching `lk_sf_tc_unfold_definition` without Mode-V hooks. -/
+@[expose] def lkTcUnfoldDefinitionLiveSpec
+    (SUnfoldCore : Spec [i64, i64] [i64]) (SDec : Spec [i64, i64] [i32])
+    (SRevApp : Spec [i64, i64, i64, i64] [i64]) : Spec [i64, i64] [i64] :=
+  fun (tc, e, ()) m Q _ =>
+    lkCps lkObjTagSpec (e, ()) (fun (t, ()) m1 =>
+      if t = 5#32 then
+        lkCps lkExprGetAppFnSpec (e, ()) (fun (f0, ()) =>
+        lkCps SUnfoldCore (tc, f0, ()) (fun (f, ()) m2 =>
+          if f = 0#64 then Q (0#64, ()) m2
+          else ∃ st rt R0, (cell64 tc st ⋆ cell64 st rt ⋆ R0) m2 ∧
+            lkCps lkExprGetAppNumArgsSpec (e, ()) (fun (n, ()) m3 =>
+              let cont (data sz ret : BitVec 64) (m4 : Mem 64) : Prop :=
+                if ret = 0#64 then
+                  lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ()) (fun () =>
+                  lkCps lkTcU64VecFreeSpec (rt, data, ()) (fun () =>
+                  lkCps SDec (rt, f, ()) (fun _ m7 => Q (0#64, ()) m7))) m4
+                else
+                  lkCps SRevApp (rt, f, data, sz, ()) (fun (out, ()) m5 =>
+                    if out = 0#64 then
+                      lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ()) (fun () =>
+                      lkCps lkTcU64VecFreeSpec (rt, data, ()) (fun () =>
+                      lkCps SDec (rt, 1#64, ()) (fun _ m8 => Q (0#64, ()) m8))) m5
+                    else
+                      lkCps lkTcU64VecFreeSpec (rt, data, ()) (fun () =>
+                      lkCps SDec (rt, 1#64, ()) (fun _ m7 => Q (out, ()) m7)) m5) m4
+              if n = 0#64 then cont 0#64 0#64 e m3
+              else lkCps lkTcU64VecAllocSpec (rt, 0#64, n, ()) (fun (raw, ()) m4 =>
+                if raw = 0#64 then cont 0#64 0#64 0#64 m4
+                else lkCps lkTcU64VecFillRevSpec (e, raw, n, ()) (fun (hd, ()) m5 =>
+                  cont raw n hd m5) m4) m3) m2)) m1
+      else lkCps SUnfoldCore (tc, e, ()) Q m1) m
+
+theorem lk_tc_unfold_definition_live_wp (Γ : Env)
+    (SUnfoldCore : Spec [i64, i64] [i64]) (hUCoreM : SpecMono SUnfoldCore)
+    (SDec : Spec [i64, i64] [i32]) (hDecM : SpecMono SDec)
+    (SRevApp : Spec [i64, i64, i64, i64] [i64]) (hRevAppM : SpecMono SRevApp)
+    (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
+    (hFn : Γ.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec)
+    (hUCore : Γ.Has "lk_tc_unfold_definition_core" SUnfoldCore)
+    (hNargs : Γ.Has "lk_expr_get_app_num_args" lkExprGetAppNumArgsSpec)
+    (hVAlloc : Γ.Has "lk_tc_u64_vec_alloc" lkTcU64VecAllocSpec)
+    (hVFill : Γ.Has "lk_tc_u64_vec_fill_rev" lkTcU64VecFillRevSpec)
+    (hSetErr : Γ.Has "lk_tc_set_err" lkTcSetErrSpec)
+    (hVFree : Γ.Has "lk_tc_u64_vec_free" lkTcU64VecFreeSpec)
+    (hDec : Γ.Has "lk_dec" SDec)
+    (hRevApp : Γ.Has "lk_apply_rev_args" SRevApp) :
+    ∀ xs m Q X, lkTcUnfoldDefinitionLiveSpec SUnfoldCore SDec SRevApp xs m Q X →
+      Func.wp Γ lk_tc_unfold_definition.body xs m Q X := by
+  dsimp [lk_tc_unfold_definition]; rintro ⟨tc, e, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_tc_unfold_definition_body
+  dsimp only [lkTcUnfoldDefinitionLiveSpec] at hspec
+  refine wp_call_m hTag lkObjTagSpec_mono hspec fun (t, ()) _ h1 => ?_; dsimp only at h1
+  by_cases h5 : t = 5#32
+  · rw [ite_eq_left h5] at h1; subst h5
+    sym => fsteps_nogrp; ftactic =>
+      refine wp_call_m hFn lkExprGetAppFnSpec_mono h1 fun (f0, ()) _ h2 => ?_
+      refine wp_call_m hUCore hUCoreM h2 fun (f, ()) _ h3 => ?_; dsimp only at h3
+      by_cases hf0 : f = 0#64
+      · rw [ite_eq_left hf0] at h3; subst hf0; sym => fsteps
+      · rw [ite_eq_right hf0] at h3
+        rcases h3 with ⟨st, rt, R0, hm2, h3⟩
+        sym => fsteps_nogrp; ftactic =>
+          rintro ⟨_Jc, ⟨⟩⟩ ⟨hJc, _⟩; dsimp only [Blocks.get] at hJc
+          have hCont : ∀ data sz cap ret m4,
+              (if ret = 0#64 then
+                lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ()) (fun () =>
+                lkCps lkTcU64VecFreeSpec (rt, data, ()) (fun () =>
+                lkCps (as := [i64, i64]) (bs := [i32]) SDec (rt, f, ())
+                  (fun _ m7 => Q (0#64, ()) m7))) m4
+              else
+                lkCps (as := [i64, i64, i64, i64]) (bs := [i64]) SRevApp (rt, f, data, sz, ())
+                  (fun (out, ()) m5 =>
+                    if out = 0#64 then
+                      lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ()) (fun () =>
+                      lkCps lkTcU64VecFreeSpec (rt, data, ()) (fun () =>
+                      lkCps (as := [i64, i64]) (bs := [i32]) SDec (rt, 1#64, ())
+                        (fun _ m8 => Q (0#64, ()) m8))) m5
+                    else
+                      lkCps lkTcU64VecFreeSpec (rt, data, ()) (fun () =>
+                      lkCps (as := [i64, i64]) (bs := [i32]) SDec (rt, 1#64, ())
+                        (fun _ m7 => Q (out, ()) m7)) m5) m4) →
+              _Jc (rt, data, sz, cap, ret, ()) m4 := by
+            intro data sz cap ret m4 hC; apply hJc
+            by_cases hr0 : ret = 0#64
+            · rw [ite_eq_left hr0] at hC; subst hr0
+              sym => fsteps_nogrp; ftactic =>
+                refine wp_call_m hSetErr lkTcSetErrSpec_mono hC fun () _ h => ?_
+                refine wp_call_m hVFree lkTcU64VecFreeSpec_mono h fun () _ h => ?_
+                exact wp_call_m hDec hDecM h fun _ _ h => by sym => fsteps
+            · rw [ite_eq_right hr0] at hC
+              sym => fsteps_nogrp; ftactic =>
+                refine wp_call_m hRevApp hRevAppM hC fun (out, ()) _ h => ?_; dsimp only at h
+                by_cases ho0 : out = 0#64
+                · rw [ite_eq_left ho0] at h; subst ho0
+                  sym => fsteps_nogrp; ftactic =>
+                    refine wp_call_m hSetErr lkTcSetErrSpec_mono h fun () _ h => ?_
+                    refine wp_call_m hVFree lkTcU64VecFreeSpec_mono h fun () _ h => ?_
+                    exact wp_call_m hDec hDecM h fun _ _ h => h
+                · rw [ite_eq_right ho0] at h
+                  sym => fsteps_nogrp; ftactic =>
+                    refine wp_call_m hVFree lkTcU64VecFreeSpec_mono h fun () _ h => ?_
+                    exact wp_call_m hDec hDecM h fun _ _ h => h
+          clear hJc
+          refine wp_call_m hNargs lkExprGetAppNumArgsSpec_mono h3 fun (n, ()) m3 h4 => ?_
+          dsimp only at h4
+          by_cases hn0 : n = 0#64
+          · rw [ite_eq_left hn0] at h4; subst hn0
+            have hg := hCont 0#64 0#64 0#64 e m3 h4; clear hCont; sym => fsteps
+          · rw [ite_eq_right hn0] at h4
+            have hgt0 : (0#64 : BitVec 64).ult n = true := by
+              unfold BitVec.ult; simp only [BitVec.toNat_ofNat, Nat.zero_mod, decide_eq_true_eq]
+              cases h : n.toNat with
+              | zero => exact absurd (BitVec.eq_of_toNat_eq (by simpa using h)) hn0
+              | succ _ => exact Nat.succ_pos _
+            sym => fsteps_nogrp; ftactic =>
+              rintro ⟨_Jf, ⟨⟩⟩ ⟨hJf, _⟩; dsimp only [Blocks.get] at hJf
+              sym => fsteps; ftactic =>
+                refine wp_call_m hVAlloc lkTcU64VecAllocSpec_mono h4 fun (raw, ()) m4 h5 => ?_
+                dsimp only at h5
+                by_cases hraw0 : raw = 0#64
+                · rw [ite_eq_left hraw0] at h5; subst hraw0
+                  have hg := hCont 0#64 0#64 0#64 0#64 m4 h5; clear hCont hJf; sym => fsteps
+                · rw [ite_eq_right hraw0] at h5
+                  have hg : _Jf (raw, n, ()) m4 := by
+                    apply hJf
+                    refine wp_call_m hVFill lkTcU64VecFillRevSpec_mono h5 fun (hd, ()) m5 h6 => ?_
+                    exact hCont raw n n hd m5 h6
+                  clear hCont hJf; sym => fsteps
+  · rw [ite_eq_right h5] at h1
+    sym => fsteps_nogrp; ftactic =>
+      exact wp_call_m hUCore hUCoreM h1 fun _ _ h => h
+
 @[expose] def lkTcIsNatSuccLiveSpec (SNatSub : Spec [i64, i64, i64, i64] [i64])
     (SLitNat SMkLit : Spec [i64, i64] [i64]) : Spec [i64, i64] [i64] :=
   fun (tc, e, ()) m Q _ =>
@@ -1545,693 +1785,12 @@ theorem lk_lit_type_live_wp (Γ : Env)
           have hEq6 : (0 + 1 + 1 + 1 + 1 + 1 + 1 : Nat) = 6 := rfl
           rw [hEq39, hEq7, hEq6]; fperm hm2
 
-/-! ## 2. Pure CIC Metatheory & Unfold Soundness Bridges -/
-
-/-- Declarative CIC metatheory and environment invariants needed to discharge all
-`Env` / `State` / `HashMap` / `PSet` / `LocalCtx` / `AccelHook` / `LitType` extern contracts. -/
-structure SfTcCicEnvMeta (env : SpecVEnv) (lkenv : LkEnv) : Prop where
-  trEnv : TrEnv' lkenv env
-  safe_defns : ∀ nm dv, lkenv.findDefn? nm = some dv → dv.safety = .safeDef
-  type_uniq : ∀ {U Γ e T1 T2}, env.CtxWF U Γ →
-    env.HasType U Γ e T1 → env.HasType U Γ e T2 → ∃ u, env.IsDefEq U Γ T1 T2 (.sort u)
-  pi_inv : ∀ {U Γ A B u}, env.CtxWF U Γ →
-    env.HasType U Γ (.forallE A B) (.sort u) → ∃ uA, env.HasType U Γ A (.sort uA)
-  tr_defeq : ∀ {lps Δ e e1 e2 T}, env.CtxWF lps.length Δ.toVCtx →
-    TrExprS env lkenv lps Δ e e1 → TrExprS env lkenv lps Δ e e2 →
-    env.HasType lps.length Δ.toVCtx e1 T → env.IsDefEq lps.length Δ.toVCtx e1 e2 T
-  app_inv : ∀ {U Γ f a T}, env.CtxWF U Γ → env.HasType U Γ (.app f a) T →
-    ∃ A B, env.HasType U Γ f (.forallE A B) ∧ env.HasType U Γ a A
-  pi_dom_eq : ∀ {U Γ A1 A2 B1 B2 u}, env.CtxWF U Γ →
-    env.IsDefEq U Γ (.forallE A1 B1) (.forallE A2 B2) (.sort u) →
-    ∃ uA, env.IsDefEq U Γ A1 A2 (.sort uA)
-  nat_lit_ty : ∀ n, env.HasType 0 [] (trNatLit n) (.const vNameNat [])
-  str_lit_ty : ∀ bs, env.HasType 0 [] (trStrLit bs) (.const vNameString [])
-  nat_type : ∃ u, env.HasType 0 [] (.const vNameNat []) (.sort u)
-  str_type : ∃ u, env.HasType 0 [] (.const vNameString []) (.sort u)
-  nat_succ_ty : env.HasType 0 [] vNatSucc (.forallE (.const vNameNat []) (.const vNameNat []))
-  bool_true_no_us : ∀ {U Γ us' A}, env.HasType U Γ (.const vNameBoolTrue us') A → us' = []
-  instL_tr_defeq : ∀ {ps us lps us' e val' A},
-    ps.Nodup → us.length = ps.length → lkLevelsToVLevels lps us = some us' →
-    TrExprS env lkenv ps .empty e val' →
-    env.HasType lps.length [] (val'.instL us') A →
-    ∃ r', TrExprS env lkenv lps .empty (e.instantiateLParamsPure ps us) r' ∧
-      env.IsDefEq lps.length [] (val'.instL us') r' A
-
-theorem SfTcCicEnvMeta.toTcEnvMeta {env lkenv} (hm : SfTcCicEnvMeta env lkenv)
-    (denE : BitVec 64 → LkExpr → Prop) : TcEnvMeta env lkenv denE :=
-  TcEnvMeta.of_type_uniq hm.trEnv.env_wf.closed hm.type_uniq hm.pi_inv hm.tr_defeq
-
-theorem SfTcCicEnvMeta.defeq_cast {env lkenv} (hm : SfTcCicEnvMeta env lkenv)
-    {U Γ e1 e2 T1 T2} (hwf : env.CtxWF U Γ)
-    (hd : env.IsDefEq U Γ e1 e2 T1) (ht : env.HasType U Γ e1 T2) :
-    env.IsDefEq U Γ e1 e2 T2 :=
-  let ⟨_, hT⟩ := hm.type_uniq hwf hd.refl_l ht; .defeq hT hd
-
-theorem hasType_lift_closed0 {env : SpecVEnv} (hcl : env.Closed) {U : Nat} {Γ : List VExpr}
-    {e T : VExpr} (hT : env.HasType 0 [] e T) (hClT : T.ClosedN 0) :
-    env.HasType U Γ e T := by
-  have hm := hT.mono_u (Nat.zero_le U)
-  have hclE : e.ClosedN 0 := (specVEnv_isDefEq_closedN hcl hm).1
-  have hw := VEnv.IsDefEq.weakenN (Δ := Γ) hcl hm
-  simp only [List.append_nil, VExpr.liftN_closed hclE, VExpr.liftN_closed hClT] at hw; exact hw
-
-theorem lkUnfoldConst_isDefEq {env : SpecVEnv} {lkenv : LkEnv} (hm : SfTcCicEnvMeta env lkenv)
-    {lps : List LkName} {Δ : VLCtx} {nm : LkName} {us : List LkLevel} {dv : LkDefinitionVal}
-    {e' A : VExpr} (hwfC : env.CtxWF lps.length Δ.toVCtx)
-    (hfind : lkenv.find? nm = some (.defnInfo dv))
-    (hlen : us.length = dv.toConstantVal.levelParams.length)
-    (htr : TrExprS env lkenv lps Δ (.const nm us) e')
-    (heT : env.HasType lps.length Δ.toVCtx e' A) :
-    ∃ r', TrExprS env lkenv lps Δ
-        (dv.value.instantiateLParamsPure dv.toConstantVal.levelParams us) r' ∧
-      env.IsDefEq lps.length Δ.toVCtx e' r' A := by
-  cases htr with
-  | const hus =>
-    rename_i us'
-    have ⟨hlen', hwfUs⟩ := lkLevelsToVLevels_wf hus
-    have hfd : lkenv.findDefn? nm = some dv := by unfold LkEnv.findDefn?; rw [hfind]
-    have hsafe := hm.safe_defns nm dv hfd
-    obtain ⟨_, _, hcv⟩ := hm.trEnv.consts_tr nm (.defnInfo dv) hfind
-    obtain ⟨vc, val', hvc, hvalTr, hdelta⟩ :=
-      tc_whnf_delta_defn_sound (U := lps.length) (Γ := []) hm.trEnv hfd hsafe
-        (hlen'.trans hlen) hwfUs
-    obtain ⟨r', hrTr0, hinstEq⟩ := hm.instL_tr_defeq hcv.1 hlen hus hvalTr hdelta.refl_r
-    have hcomb0 := VEnv.IsDefEq.trans hdelta hinstEq
-    have hcl := hm.trEnv.env_wf.closed
-    have hclR : r'.ClosedN 0 := (specVEnv_isDefEq_closedN hcl hcomb0).2
-    have hclT : (vc.type.instL us').ClosedN 0 := VExpr.closedN_instL (hcl.1 _ _ hvc).2
-    have hcomb := VEnv.IsDefEq.weakenN (Δ := Δ.toVCtx) hcl hcomb0
-    simp only [List.append_nil, VExpr.liftN, VExpr.liftN_closed hclR,
-      VExpr.liftN_closed hclT] at hcomb
-    exact ⟨r', trExprS_weaken_empty hcl hrTr0 Δ, hm.defeq_cast hwfC hcomb heT⟩
-
-theorem lkUnfoldAppSpine_isDefEq {env : SpecVEnv} {lkenv : LkEnv} (hm : SfTcCicEnvMeta env lkenv)
-    {lps : List LkName} {Δ : VLCtx} {fn0 fn1 : LkExpr} (hwfC : env.CtxWF lps.length Δ.toVCtx)
-    (hHead : ∀ fn0' B, TrExprS env lkenv lps Δ fn0 fn0' → env.HasType lps.length Δ.toVCtx fn0' B →
-      ∃ fn1', TrExprS env lkenv lps Δ fn1 fn1' ∧ env.IsDefEq lps.length Δ.toVCtx fn0' fn1' B) :
-    ∀ (revArgs : List LkExpr) {e' A : VExpr},
-      TrExprS env lkenv lps Δ (lkMkAppSpine fn0 revArgs.reverse) e' →
-      env.HasType lps.length Δ.toVCtx e' A →
-      ∃ r', TrExprS env lkenv lps Δ (lkMkAppSpine fn1 revArgs.reverse) r' ∧
-        env.IsDefEq lps.length Δ.toVCtx e' r' A := by
-  intro revArgs
-  induction revArgs with
-  | nil => intro e' A htr heT; exact hHead e' A htr heT
-  | cons a rest ih =>
-    intro e' A htr heT
-    have hsp : ∀ g, lkMkAppSpine g (a :: rest).reverse = .app (lkMkAppSpine g rest.reverse) a :=
-      fun g => by simp [lkMkAppSpine, List.reverse_cons, List.foldl_append]
-    rw [hsp fn0] at htr; rw [hsp fn1]
-    cases htr with
-    | app hf ha =>
-      rename_i f' a'
-      obtain ⟨Dom, Cod, hfT, haT⟩ := hm.app_inv hwfC heT
-      obtain ⟨f1', hf1Tr, hfeq⟩ := ih hf hfT
-      exact ⟨.app f1' a', .app hf1Tr ha, hm.defeq_cast hwfC (.appDF hfeq haT) heT⟩
-
-/-! ## 3. Concrete `UnivHeapDen`-Backed `SfTcCicInv` & All `11` Structural Invariants -/
-
-/-- Immutable configuration pointers and scalar settings of a `SingleFile` `LkTypeChecker`. -/
-structure SfTcConfig where
-  tc : BitVec 64
-  st : BitVec 64
-  rt : BitVec 64
-  pool : BitVec 64
-  envP : BitVec 64
-  envVer : BitVec 64
-  hooks : BitVec 64
-  defSafety : BitVec 32
-  natMax : BitVec 64
-
-/-- Live state of one `LkExprMap` hash table (`24`-byte header + optional slab buffer). -/
-structure SfMapState where
-  entries : BitVec 64
-  cap : BitVec 64
-  len : BitVec 64
-  es : List LkExprMapEntryVal
-  allocCap : Nat
-
-@[expose] def SfMapState.Wf (live : AllocMap) (H : LkHeapMap) (ms : SfMapState) : Prop :=
-  ms.len.toNat ≤ ms.cap.toNat ∧ (ms.entries = 0#64 ↔ ms.cap = 0#64) ∧
-  (ms.entries ≠ 0#64 →
-    ms.es.length = ms.cap.toNat ∧ ms.cap.toNat < 2 ^ 59 ∧
-    lkExprMapCountUsed ms.es ≤ ms.len.toNat ∧ ms.cap.toNat * 24 ≤ ms.allocCap ∧
-    ms.allocCap ≤ 2 ^ 64 ∧ live ms.entries = some ms.allocCap ∧ SfBufNotInH H ms.entries)
-
-@[expose] def SfMapState.mem (p : BitVec 64) (ms : SfMapState) : Mem 64 → Prop :=
-  lkExprMapHdrMem p ms.entries ms.cap ms.len ⋆
-  lkExprMapBufFoot ms.entries ms.cap ms.es ms.allocCap
-
-/-- Live state of one `LkExprPairSet` hash table (`24`-byte header + optional slab buffer). -/
-structure SfPsetState where
-  entries : BitVec 64
-  cap : BitVec 64
-  len : BitVec 64
-  es : List LkExprPairEntryVal
-  allocCap : Nat
-
-@[expose] def SfPsetState.Wf (live : AllocMap) (H : LkHeapMap) (ps : SfPsetState) : Prop :=
-  ps.len.toNat ≤ ps.cap.toNat ∧ (ps.entries = 0#64 ↔ ps.cap = 0#64) ∧
-  (ps.entries ≠ 0#64 →
-    ps.es.length = ps.cap.toNat ∧ ps.cap.toNat < 2 ^ 58 ∧
-    lkExprPsetCountUsed ps.es ≤ ps.len.toNat ∧ ps.cap.toNat * 32 ≤ ps.allocCap ∧
-    ps.allocCap ≤ 2 ^ 64 ∧ live ps.entries = some ps.allocCap ∧ SfBufNotInH H ps.entries)
-
-@[expose] def SfPsetState.mem (p : BitVec 64) (ps : SfPsetState) : Mem 64 → Prop :=
-  lkExprPsetHdrMem p ps.entries ps.cap ps.len ⋆
-  lkExprPsetBufFoot ps.entries ps.cap ps.es ps.allocCap
-
-/-- Semantic entry invariant for `infer_cache` (`st+40`, `io=false`) and `infer_only_cache`
-(`st+64`, `io=true`), universal over all `(lps, Δ)` so `lctx` and `lparams` changes preserve it. -/
-@[expose] def SfInferEntryOk (env : SpecVEnv) (lkenv : LkEnv) (H : LkHeapMap)
-    (io : Bool) (k v : BitVec 64) : Prop :=
-  ∃ kE vE, LiveExprIn H k kE ∧ LiveExprIn H v vE ∧
-    ∀ lps Δ, env.CtxWF lps.length Δ.toVCtx → TcInferPre env lkenv lps Δ io kE →
-      TcInferPost env lkenv lps (LiveExprIn H) Δ kE v
-
-/-- Semantic entry invariant for `whnf_cache` (`st+88`), `whnf_core_cache` (`st+112`), and
-`unfold_cache` (`st+136`), universal over all `(lps, Δ)`. -/
-@[expose] def SfWhnfEntryOk (env : SpecVEnv) (lkenv : LkEnv) (H : LkHeapMap)
-    (k v : BitVec 64) : Prop :=
-  ∃ kE vE, LiveExprIn H k kE ∧ LiveExprIn H v vE ∧
-    ∀ lps Δ e' A, env.CtxWF lps.length Δ.toVCtx → TrExprS env lkenv lps Δ kE e' →
-      env.HasType lps.length Δ.toVCtx e' A →
-      ∃ r', TrExprS env lkenv lps Δ vE r' ∧ env.IsDefEq lps.length Δ.toVCtx e' r' A
-
-/-- Symmetric semantic entry invariant for `def_eq_cache` (`st+160`), universal over `(lps, Δ)`. -/
-@[expose] def SfDefEqEntryOk (env : SpecVEnv) (lkenv : LkEnv) (H : LkHeapMap)
-    (a b : BitVec 64) : Prop :=
-  ∃ aE bE, LiveExprIn H a aE ∧ LiveExprIn H b bE ∧
-    ∀ lps Δ a' b' A, env.CtxWF lps.length Δ.toVCtx →
-      ((TrExprS env lkenv lps Δ aE a' ∧ TrExprS env lkenv lps Δ bE b') ∨
-       (TrExprS env lkenv lps Δ aE b' ∧ TrExprS env lkenv lps Δ bE a')) →
-      env.HasType lps.length Δ.toVCtx a' A → env.IsDefEq lps.length Δ.toVCtx a' b' A
-
-/-- Memory-safety entry invariant for `failure_cache` (`st+184`). -/
-@[expose] def SfFailEntryOk (H : LkHeapMap) (a b : BitVec 64) : Prop :=
-  (∃ aE, LiveExprIn H a aE) ∧ (∃ bE, LiveExprIn H b bE)
-
-@[expose] def SfMapSemOk (P : BitVec 64 → BitVec 64 → Prop)
-    (es : List LkExprMapEntryVal) : Prop :=
-  ∀ e ∈ es, e.state ≠ 0#32 → P e.key e.val
-
-@[expose] def SfPsetSemOk (P : BitVec 64 → BitVec 64 → Prop)
-    (es : List LkExprPairEntryVal) : Prop :=
-  ∀ e ∈ es, e.state ≠ 0#64 → P e.a e.b
-
-/-- Enumerated `LkExprMap` slots in `LkTcState` (`st + 40/64/88/112/136`). -/
-inductive SfCacheSlot where
-  | infer | inferOnly | whnf | whnfCore | unfold
-
-@[expose] def SfCacheSlot.addr (st : BitVec 64) : SfCacheSlot → BitVec 64
-  | .infer => st + 40#64 | .inferOnly => st + 64#64 | .whnf => st + 88#64
-  | .whnfCore => st + 112#64 | .unfold => st + 136#64
-
-@[expose] def SfCacheSlot.entryOk (env : SpecVEnv) (lkenv : LkEnv) (H : LkHeapMap) :
-    SfCacheSlot → BitVec 64 → BitVec 64 → Prop
-  | .infer => SfInferEntryOk env lkenv H false
-  | .inferOnly => SfInferEntryOk env lkenv H true
-  | .whnf | .whnfCore | .unfold => SfWhnfEntryOk env lkenv H
-
-/-- Enumerated `LkExprPairSet` slots in `LkTcState` (`st + 160/184`). -/
-inductive SfPsetSlot where
-  | defEq | fail
-
-@[expose] def SfPsetSlot.addr (st : BitVec 64) : SfPsetSlot → BitVec 64
-  | .defEq => st + 160#64 | .fail => st + 184#64
-
-@[expose] def SfPsetSlot.entryOk (env : SpecVEnv) (lkenv : LkEnv) (H : LkHeapMap) :
-    SfPsetSlot → BitVec 64 → BitVec 64 → Prop
-  | .defEq => SfDefEqEntryOk env lkenv H
-  | .fail => SfFailEntryOk H
-
-/-- All `7` cache hash tables stored inside `LkTcState` (`st + 40..184`). -/
-structure SfTcCaches where
-  mInfer : SfMapState
-  mInferOnly : SfMapState
-  mWhnf : SfMapState
-  mWhnfCore : SfMapState
-  mUnfold : SfMapState
-  pDefEq : SfPsetState
-  pFail : SfPsetState
-
-@[expose] def SfTcCaches.Wf (env : SpecVEnv) (lkenv : LkEnv) (live : AllocMap)
-    (H : LkHeapMap) (cs : SfTcCaches) : Prop :=
-  cs.mInfer.Wf live H ∧ SfMapSemOk (SfInferEntryOk env lkenv H false) cs.mInfer.es ∧
-  cs.mInferOnly.Wf live H ∧ SfMapSemOk (SfInferEntryOk env lkenv H true) cs.mInferOnly.es ∧
-  cs.mWhnf.Wf live H ∧ SfMapSemOk (SfWhnfEntryOk env lkenv H) cs.mWhnf.es ∧
-  cs.mWhnfCore.Wf live H ∧ SfMapSemOk (SfWhnfEntryOk env lkenv H) cs.mWhnfCore.es ∧
-  cs.mUnfold.Wf live H ∧ SfMapSemOk (SfWhnfEntryOk env lkenv H) cs.mUnfold.es ∧
-  cs.pDefEq.Wf live H ∧ SfPsetSemOk (SfDefEqEntryOk env lkenv H) cs.pDefEq.es ∧
-  cs.pFail.Wf live H ∧ SfPsetSemOk (SfFailEntryOk H) cs.pFail.es
-
-@[expose] def SfTcCaches.mem (st : BitVec 64) (cs : SfTcCaches) : Mem 64 → Prop :=
-  cs.mInfer.mem (st + 40#64) ⋆ cs.mInferOnly.mem (st + 64#64) ⋆
-  cs.mWhnf.mem (st + 88#64) ⋆ cs.mWhnfCore.mem (st + 112#64) ⋆
-  cs.mUnfold.mem (st + 136#64) ⋆ cs.pDefEq.mem (st + 160#64) ⋆ cs.pFail.mem (st + 184#64)
-
-@[expose] def SfTcCaches.roots (cs : SfTcCaches) (p : BitVec 64) : Prop :=
-  (∃ e ∈ cs.mInfer.es, e.state ≠ 0#32 ∧ (p = e.key ∨ p = e.val)) ∨
-  (∃ e ∈ cs.mInferOnly.es, e.state ≠ 0#32 ∧ (p = e.key ∨ p = e.val)) ∨
-  (∃ e ∈ cs.mWhnf.es, e.state ≠ 0#32 ∧ (p = e.key ∨ p = e.val)) ∨
-  (∃ e ∈ cs.mWhnfCore.es, e.state ≠ 0#32 ∧ (p = e.key ∨ p = e.val)) ∨
-  (∃ e ∈ cs.mUnfold.es, e.state ≠ 0#32 ∧ (p = e.key ∨ p = e.val)) ∨
-  (∃ e ∈ cs.pDefEq.es, e.state ≠ 0#64 ∧ (p = e.a ∨ p = e.b)) ∨
-  (∃ e ∈ cs.pFail.es, e.state ≠ 0#64 ∧ (p = e.a ∨ p = e.b))
-
-@[expose] def SfTcCaches.bufLive (cs : SfTcCaches) : AllocMap :=
-  let ins (m : AllocMap) (b : BitVec 64) (c : Nat) : AllocMap :=
-    if b = 0#64 then m else AllocMap.insert m b c
-  ins (ins (ins (ins (ins (ins (ins AllocMap.empty
-    cs.mInfer.entries cs.mInfer.allocCap)
-    cs.mInferOnly.entries cs.mInferOnly.allocCap)
-    cs.mWhnf.entries cs.mWhnf.allocCap)
-    cs.mWhnfCore.entries cs.mWhnfCore.allocCap)
-    cs.mUnfold.entries cs.mUnfold.allocCap)
-    cs.pDefEq.entries cs.pDefEq.allocCap)
-    cs.pFail.entries cs.pFail.allocCap
-
-/-- Mutable scalar/pointer fields inside `LkTypeChecker` (`120` B). -/
-structure SfTcDyn where
-  head : BitVec 64
-  numIdx : BitVec 64
-  er : BitVec 32
-  lpP : BitVec 64
-  recD : BitVec 64
-  maxRecD : BitVec 64
-  fl : BitVec 64
-  err : BitVec 32
-  pad : BitVec 32
-  d1 : BitVec 64
-  d2 : BitVec 64
-  dn : BitVec 64
-
-/-- `UnivHeapDen.lkEnvLiveMem` paired with its pinned version word `envVer` at `envP + 40#64`. -/
-@[expose] def lkEnvLiveMemVer (H : LkHeapMap) (envP envVer : BitVec 64) (lkenv : LkEnv)
-    (m : Mem 64) : Prop :=
-  lkEnvLiveMem H envP lkenv m ∧ UpCell64 m (envP + 40#64) envVer
-
-/-- Core tracked-heap `LkTypeChecker` + `LkTcState` + `LkEnv` invariant separated from an
-external hooks/frame predicate `F` (so `SfHooksMem` and `SfModeVAccelSound` remain non-circular). -/
-@[expose] def SfTcCoreInv (cfg : SfTcConfig) (env : SpecVEnv) (lkenv : LkEnv) (H : LkHeapMap)
-    (Δ : VLCtx) (lps : List LkName) (k : Nat) (F : Mem 64 → Prop) (m : Mem 64) : Prop :=
-  ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (addrs : List (BitVec 64))
-    (dyn : SfTcDyn) (cs : SfTcCaches),
-    cs.Wf env lkenv live H ∧ dyn.fl.toNat ≤ k ∧
-    VLCtx.WF env lps.length Δ.entries ∧ VLCtx.FVarsNodup Δ.entries ∧
-    LiveVLCtxChainWf env lkenv lps H dyn.head Δ.entries ∧ LiveLpsIn H dyn.lpP lps ∧
-    (SfHeapCore cfg.rt regs live rm H addrs ⋆
-     lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety dyn.er dyn.lpP
-       dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn cfg.hooks cfg.natMax ⋆
-     cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ cell64 (cfg.st + 16#64) cfg.envP ⋆
-     region (cfg.st + 24#64) 16 ⋆ cs.mem cfg.st ⋆
-     cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-     lkEnvLiveMemVer H cfg.envP cfg.envVer lkenv ⋆ F) m
-
-/-- Live Mode-V (`hooks ≠ 0`) CIC soundness contract bridging `LiveAccelWp`'s
-`lkCpp0TryReduceAccelGatedSpec Ψ` directly to `SfTcCoreInv` + `IsDefEq`! -/
-@[expose] def SfModeVAccelSound (cfg : SfTcConfig) (env : SpecVEnv) (lkenv : LkEnv)
-    (Ψ : CodeSpecEnv) : Prop :=
-  ∀ (H : LkHeapMap) (Δ : VLCtx) (lps : List LkName) (k : Nat)
-    (raw e : BitVec 64) (eE : LkExpr) (e' A : VExpr) (cb cbCtx : BitVec 64)
-    (inHook wpMode : BitVec 32) (hits misses rej fuel0 : BitVec 64) (capRaw : Nat)
-    (R : Mem 64 → Prop) (m2 : Mem 64) (Q : Post [i64]),
-    LiveExprIn H e eE → TrExprS env lkenv lps Δ eE e' → env.HasType lps.length Δ.toVCtx e' A →
-    raw ≠ 0#64 → 96 ≤ capRaw → SfBufNotInH H raw →
-    SfTcCoreInv cfg env lkenv H Δ lps k
-      (lkAccelHooksMem cfg.hooks cb cbCtx inHook wpMode hits misses rej ⋆
-       TypeChecker.LiveAccelWp.lkWhnfCtxMem raw cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel0 0#32
-         0#32 1#32 1#32 cfg.envP cfg.envVer ⋆ region (raw + 96#64) (capRaw - 96) ⋆ R) m2 →
-    (∀ (r : BitVec 64) (H' : LkHeapMap) (cb' cbCtx' : BitVec 64) (ih' wm' : BitVec 32)
-      (hi' mi' rj' : BitVec 64) (werr uc' pi' cpi' : BitVec 32)
-      (ew' wcE wcC wcL dcE dcC dcL fuelN cenv' cver' : BitVec 64) (m3 : Mem 64),
-      H ⊆_heap H' → fuelN.toNat ≤ k → SfBufNotInH H' raw →
-      (werr ≠ 0#32 → r = 0#64) →
-      (werr = 0#32 → r ≠ 0#64 →
-        ∃ r', denVOf env lkenv lps (LiveExprIn H') Δ r r' ∧
-          env.IsDefEq lps.length Δ.toVCtx e' r' A) →
-      (∃ (regs' : List RegionEntry) (live' : AllocMap) (rm' : LkRtMeta)
-        (addrs' : List (BitVec 64)) (dyn' : SfTcDyn) (cs' : SfTcCaches),
-        live' raw = some capRaw ∧ cs'.Wf env lkenv live' H' ∧
-        VLCtx.WF env lps.length Δ.entries ∧ VLCtx.FVarsNodup Δ.entries ∧
-        LiveVLCtxChainWf env lkenv lps H' dyn'.head Δ.entries ∧ LiveLpsIn H' dyn'.lpP lps ∧
-        (SfHeapCore cfg.rt regs' live' rm' H' addrs' ⋆
-         lkTypeCheckerMem cfg.tc cfg.st dyn'.head dyn'.numIdx cfg.pool cfg.defSafety dyn'.er
-           dyn'.lpP dyn'.recD dyn'.maxRecD dyn'.fl dyn'.err dyn'.pad dyn'.d1 dyn'.d2 dyn'.dn
-           cfg.hooks cfg.natMax ⋆
-         cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-         cell64 (cfg.st + 16#64) cfg.envP ⋆ region (cfg.st + 24#64) 16 ⋆ cs'.mem cfg.st ⋆
-         cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-         lkEnvLiveMemVer H' cfg.envP cfg.envVer lkenv ⋆
-         lkAccelHooksMem cfg.hooks cb' cbCtx' ih' wm' hi' mi' rj' ⋆
-         TypeChecker.LiveAccelWp.lkWhnfCtxMem raw ew' wcE wcC wcL dcE dcC dcL fuelN werr uc' pi'
-           cpi' cenv' cver' ⋆ region (raw + 96#64) (capRaw - 96) ⋆ R) m3) → Q (r, ()) m3) →
-    lkCpp0TryReduceAccelGatedSpec Ψ (cfg.rt, raw, cfg.hooks, e, 1#32, ()) m2 Q
-      (fun _ _ _ _ => False)
-
-/-- Unified hooks footprint supporting BOTH Plain (`hooks = 0#64`) AND Live Mode-V (`hooks ≠ 0`). -/
-@[expose] def SfHooksMem (cfg : SfTcConfig) (env : SpecVEnv) (lkenv : LkEnv)
-    (Ψ : CodeSpecEnv) (m : Mem 64) : Prop :=
-  (cfg.hooks = 0#64 ∧ emp m) ∨
-  (cfg.hooks ≠ 0#64 ∧ ∃ cb cbCtx inHook wpMode hits misses rej,
-    lkAccelHooksMem cfg.hooks cb cbCtx inHook wpMode hits misses rej m ∧
-    SfModeVAccelSound cfg env lkenv Ψ)
-
-/-- Concrete tracked-heap `SingleFile` TypeChecker CIC invariant at explicit heap `H`. -/
-@[expose] def SfTcCicInvAt (cfg : SfTcConfig) (env : SpecVEnv) (lkenv : LkEnv)
-    (Ψ : CodeSpecEnv) (H : LkHeapMap) (Δ : VLCtx) (lps : List LkName) (k : Nat)
-    (m : Mem 64) : Prop :=
-  ∃ R : Mem 64 → Prop, SfTcCoreInv cfg env lkenv H Δ lps k (SfHooksMem cfg env lkenv Ψ ⋆ R) m
-
-/-- Existentialized `SingleFile` TypeChecker CIC invariant (`inv : VLCtx → List LkName → Nat →
-Mem 64 → Prop`, matching `TcLowerCicInv`'s exact `inv` signature). -/
-@[expose] def SfTcCicInv (cfg : SfTcConfig) (env : SpecVEnv) (lkenv : LkEnv)
-    (Ψ : CodeSpecEnv) (Δ : VLCtx) (lps : List LkName) (k : Nat) (m : Mem 64) : Prop :=
-  ∃ H, SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m
-
-/-- Valid C0 object pointer in `H` (or null / tagged scalar, where `lk_inc` is a no-op). -/
-@[expose] def LiveObjPtrOrNull (H : LkHeapMap) (p : BitVec 64) : Prop :=
-  p = 0#64 ∨ isTaggedScalar p = true ∨ ∃ o, H p = some o
-
-/-- Closed root set of a `SfTcCoreInv` state (optionally augmented with extra live roots `E`). -/
-@[expose] def SfTcRootSet (lkenv : LkEnv) (H : LkHeapMap) (dyn : SfTcDyn) (cs : SfTcCaches)
-    (E : BitVec 64 → Prop := fun _ => False) : BitVec 64 → Prop :=
-  HeapReach H (fun p =>
-    p = dyn.head ∨ p = dyn.lpP ∨ cs.roots p ∨ E p ∨
-    (∃ nm, LiveNameIn H p nm ∧ lkenv.find? nm ≠ none) ∨
-    (∃ ci nm, LiveCInfoIn H p ci ∧ lkenv.find? nm = some ci))
-
-/-! ### 3A. Monotonicity Helpers (`LkHeapLeOn S H H'` & `H ⊆_heap H'`) -/
-
-theorem liveVLCtxChainWf_mono_on {S : BitVec 64 → Prop} {env : SpecVEnv} {lkenv : LkEnv}
-    {lps : List LkName} {H H' : LkHeapMap} (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) :
-    ∀ {p : BitVec 64} {es : List (Option LkName × VLocalDecl)},
-      S p → LiveVLCtxChainWf env lkenv lps H p es → LiveVLCtxChainWf env lkenv lps H' p es
-  | _, [], _, h => h
-  | p, (_, .vlam _) :: _, hSp, ⟨dp, np, idxp, fidp, unp, typ, idx, fid, un, tyE, bi,
-      hc, hdc, hi, hf, hu, ht, hfv, hb, htr, hr⟩ => by
-    have hdp : S dp := hcl p dp hSp (Or.inl ⟨0, [dp, np], _, hc, by simp⟩)
-    have hnp : S np := hcl p np hSp (Or.inl ⟨0, [dp, np], _, hc, by simp⟩)
-    have ch : ∀ q ∈ [idxp, fidp, unp, typ], S q := fun q hq =>
-      hcl dp q hdp (Or.inl ⟨0, [idxp, fidp, unp, typ], _, hdc, hq⟩)
-    exact ⟨dp, np, idxp, fidp, unp, typ, idx, fid, un, tyE, bi,
-      lkTwoZoneCtor_monoOn hm.to_lkHeapMonoOn hSp hc,
-      lkTwoZoneCtor_monoOn hm.to_lkHeapMonoOn hdp hdc,
-      liveNatIn_mono_on hm (ch _ (by simp)) hi, liveNameIn_mono_on hm hcl (ch _ (by simp)) hf,
-      liveNameIn_mono_on hm hcl (ch _ (by simp)) hu, liveExprIn_mono_on hm hcl (ch _ (by simp)) ht,
-      hfv, hb, htr, liveVLCtxChainWf_mono_on hm hcl hnp hr⟩
-  | p, (_, .vlet _ _) :: _, hSp, ⟨dp, np, idxp, fidp, unp, typ, valp, idx, fid, un, tyE, valE,
-      hc, hdc, hi, hf, hu, ht, hv, hfv, hb1, hb2, htrt, htrv, hr⟩ => by
-    have hdp : S dp := hcl p dp hSp (Or.inl ⟨0, [dp, np], _, hc, by simp⟩)
-    have hnp : S np := hcl p np hSp (Or.inl ⟨0, [dp, np], _, hc, by simp⟩)
-    have ch : ∀ q ∈ [idxp, fidp, unp, typ, valp], S q := fun q hq =>
-      hcl dp q hdp (Or.inl ⟨1, [idxp, fidp, unp, typ, valp], _, hdc, hq⟩)
-    exact ⟨dp, np, idxp, fidp, unp, typ, valp, idx, fid, un, tyE, valE,
-      lkTwoZoneCtor_monoOn hm.to_lkHeapMonoOn hSp hc,
-      lkTwoZoneCtor_monoOn hm.to_lkHeapMonoOn hdp hdc,
-      liveNatIn_mono_on hm (ch _ (by simp)) hi, liveNameIn_mono_on hm hcl (ch _ (by simp)) hf,
-      liveNameIn_mono_on hm hcl (ch _ (by simp)) hu, liveExprIn_mono_on hm hcl (ch _ (by simp)) ht,
-      liveExprIn_mono_on hm hcl (ch _ (by simp)) hv, hfv, hb1, hb2, htrt, htrv,
-      liveVLCtxChainWf_mono_on hm hcl hnp hr⟩
-
-theorem sfInferEntryOk_mono_on {S : BitVec 64 → Prop} {env lkenv H H' io k v}
-    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hSk : S k) (hSv : S v)
-    (h : SfInferEntryOk env lkenv H io k v) : SfInferEntryOk env lkenv H' io k v := by
-  rcases h with ⟨kE, vE, hk, hv, hpost⟩
-  refine ⟨kE, vE, liveExprIn_mono_on hm hcl hSk hk, liveExprIn_mono_on hm hcl hSv hv,
-    fun lps Δ hwf hpre => ?_⟩
-  obtain ⟨rE, e', r', u, hr, hchk, htrE, htrR, hT, hS⟩ := hpost lps Δ hwf hpre
-  exact ⟨rE, e', r', u, liveExprIn_mono_on hm hcl hSv hr, hchk, htrE, htrR, hT, hS⟩
-
-theorem sfWhnfEntryOk_mono_on {S : BitVec 64 → Prop} {env lkenv H H' k v}
-    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hSk : S k) (hSv : S v)
-    (h : SfWhnfEntryOk env lkenv H k v) : SfWhnfEntryOk env lkenv H' k v := by
-  rcases h with ⟨kE, vE, hk, hv, hpost⟩
-  exact ⟨kE, vE, liveExprIn_mono_on hm hcl hSk hk, liveExprIn_mono_on hm hcl hSv hv, hpost⟩
-
-theorem sfDefEqEntryOk_mono_on {S : BitVec 64 → Prop} {env lkenv H H' a b}
-    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hSa : S a) (hSb : S b)
-    (h : SfDefEqEntryOk env lkenv H a b) : SfDefEqEntryOk env lkenv H' a b := by
-  rcases h with ⟨aE, bE, ha, hb, hpost⟩
-  exact ⟨aE, bE, liveExprIn_mono_on hm hcl hSa ha, liveExprIn_mono_on hm hcl hSb hb, hpost⟩
-
-theorem sfFailEntryOk_mono_on {S : BitVec 64 → Prop} {H H' a b}
-    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hSa : S a) (hSb : S b)
-    (h : SfFailEntryOk H a b) : SfFailEntryOk H' a b :=
-  ⟨let ⟨aE, ha⟩ := h.1; ⟨aE, liveExprIn_mono_on hm hcl hSa ha⟩,
-   let ⟨bE, hb⟩ := h.2; ⟨bE, liveExprIn_mono_on hm hcl hSb hb⟩⟩
-
-theorem sfMapState_wf_buf {live live' : AllocMap} {H H' : LkHeapMap} {ms : SfMapState}
-    (h : ms.Wf live H)
-    (hbuf : ms.entries ≠ 0#64 → live' ms.entries = some ms.allocCap ∧ SfBufNotInH H' ms.entries) :
-    ms.Wf live' H' :=
-  ⟨h.1, h.2.1, fun hne => let x := h.2.2 hne; let y := hbuf hne
-    ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, y.1, y.2⟩⟩
-
-theorem sfPsetState_wf_buf {live live' : AllocMap} {H H' : LkHeapMap} {ps : SfPsetState}
-    (h : ps.Wf live H)
-    (hbuf : ps.entries ≠ 0#64 → live' ps.entries = some ps.allocCap ∧ SfBufNotInH H' ps.entries) :
-    ps.Wf live' H' :=
-  ⟨h.1, h.2.1, fun hne => let x := h.2.2 hne; let y := hbuf hne
-    ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, y.1, y.2⟩⟩
-
-theorem sfTcCaches_wf_mono_on {S : BitVec 64 → Prop} {env lkenv live live' H H'}
-    {cs : SfTcCaches} (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S)
-    (hS : ∀ p, cs.roots p → S p) (hcs : cs.Wf env lkenv live H)
-    (hbuf : ∀ b c, b ≠ 0#64 → live b = some c → SfBufNotInH H b →
-      (b = cs.mInfer.entries ∨ b = cs.mInferOnly.entries ∨ b = cs.mWhnf.entries ∨
-       b = cs.mWhnfCore.entries ∨ b = cs.mUnfold.entries ∨ b = cs.pDefEq.entries ∨
-       b = cs.pFail.entries) → live' b = some c ∧ SfBufNotInH H' b) :
-    cs.Wf env lkenv live' H' := by
-  rcases hcs with ⟨w1, s1, w2, s2, w3, s3, w4, s4, w5, s5, w6, s6, w7, s7⟩
-  refine ⟨sfMapState_wf_buf w1 (fun h =>
-      let w := w1.2.2 h; hbuf _ _ h w.2.2.2.2.2.1 w.2.2.2.2.2.2 (by simp)),
-    fun e he hs => sfInferEntryOk_mono_on hm hcl (hS _ (Or.inl ⟨e, he, hs, Or.inl rfl⟩))
-      (hS _ (Or.inl ⟨e, he, hs, Or.inr rfl⟩)) (s1 e he hs),
-    sfMapState_wf_buf w2 (fun h =>
-      let w := w2.2.2 h; hbuf _ _ h w.2.2.2.2.2.1 w.2.2.2.2.2.2 (by simp)),
-    fun e he hs => sfInferEntryOk_mono_on hm hcl (hS _ (Or.inr (Or.inl ⟨e, he, hs, Or.inl rfl⟩)))
-      (hS _ (Or.inr (Or.inl ⟨e, he, hs, Or.inr rfl⟩))) (s2 e he hs),
-    sfMapState_wf_buf w3 (fun h =>
-      let w := w3.2.2 h; hbuf _ _ h w.2.2.2.2.2.1 w.2.2.2.2.2.2 (by simp)),
-    fun e he hs => sfWhnfEntryOk_mono_on hm hcl
-      (hS _ (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inl rfl⟩))))
-      (hS _ (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inr rfl⟩)))) (s3 e he hs),
-    sfMapState_wf_buf w4 (fun h =>
-      let w := w4.2.2 h; hbuf _ _ h w.2.2.2.2.2.1 w.2.2.2.2.2.2 (by simp)),
-    fun e he hs => sfWhnfEntryOk_mono_on hm hcl
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inl rfl⟩)))))
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inr rfl⟩))))) (s4 e he hs),
-    sfMapState_wf_buf w5 (fun h =>
-      let w := w5.2.2 h; hbuf _ _ h w.2.2.2.2.2.1 w.2.2.2.2.2.2 (by simp)),
-    fun e he hs => sfWhnfEntryOk_mono_on hm hcl
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inl rfl⟩))))))
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inr rfl⟩)))))) (s5 e he hs),
-    sfPsetState_wf_buf w6 (fun h =>
-      let w := w6.2.2 h; hbuf _ _ h w.2.2.2.2.2.1 w.2.2.2.2.2.2 (by simp)),
-    fun e he hs => sfDefEqEntryOk_mono_on hm hcl
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inl rfl⟩)))))))
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, he, hs, Or.inr rfl⟩)))))))
-      (s6 e he hs),
-    sfPsetState_wf_buf w7 (fun h =>
-      let w := w7.2.2 h; hbuf _ _ h w.2.2.2.2.2.1 w.2.2.2.2.2.2 (by simp)),
-    fun e he hs => sfFailEntryOk_mono_on hm hcl
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨e, he, hs, Or.inl rfl⟩)))))))
-      (hS _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨e, he, hs, Or.inr rfl⟩)))))))
-      (s7 e he hs)⟩
-
-theorem lkEnvLiveMemVer_mono_on {S : BitVec 64 → Prop} {H H' envP envVer lkenv m}
-    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S)
-    (hNm : ∀ p nm, LiveNameIn H p nm → lkenv.find? nm ≠ none → S p)
-    (hCi : ∀ p ci, LiveCInfoIn H p ci → (∃ nm, lkenv.find? nm = some ci) → S p)
-    (h : lkEnvLiveMemVer H envP envVer lkenv m) :
-    lkEnvLiveMemVer H' envP envVer lkenv m :=
-  ⟨lkEnvLiveMem_mono_on hm hcl hNm hCi h.1, h.2⟩
-
-theorem sfBufNotInH_inc {H : LkHeapMap} {o b : BitVec 64}
-    (h : SfBufNotInH H b) : SfBufNotInH (H.incAtN o 1) b := by
-  intro hb0; obtain ⟨hHb, hMp⟩ := h hb0; unfold LkHeapMap.incAtN
-  cases ho : H o with
-  | none => exact ⟨hHb, hMp⟩
-  | some obj =>
-    have hbo : b ≠ o := fun heq => by rw [heq, ho] at hHb; cases hHb
-    refine ⟨by simp [LkHeapMap.insert, hbo, hHb], fun p o' hp lc hmp => ?_⟩
-    by_cases hpo : p = o
-    · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp; subst hp
-      exact hMp p obj ho lc hmp
-    · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp; exact hMp p o' hp lc hmp
-
-theorem sfTcCaches_wf_inc {env lkenv live H o} {cs : SfTcCaches}
-    (hcs : cs.Wf env lkenv live H) : cs.Wf env lkenv live (H.incAtN o 1) :=
-  sfTcCaches_wf_mono_on (lkHeapLe_of_incAtN H o 1) (heapClosed_true H) (fun _ _ => trivial) hcs
-    fun _ _ _ hlb hnb _ => ⟨hlb, sfBufNotInH_inc hnb⟩
-
-theorem sfTcCaches_wf_insert_fresh {env lkenv live H p obj} {cs : SfTcCaches}
-    (hnone : live p = none) (hHnone : H p = none) (hnoMpz : obj.pay.mpzBuf? = none)
-    (hcs : cs.Wf env lkenv live H) :
-    cs.Wf env lkenv (live.insert p obj.cap) (H.insert p obj) :=
-  sfTcCaches_wf_mono_on (lkHeapLe_of_alloc hHnone) (heapClosed_true H) (fun _ _ => trivial) hcs
-    fun b c _ hlb hnb _ => by
-      have hbp : b ≠ p := fun heq => by rw [heq, hnone] at hlb; cases hlb
-      refine ⟨by simp [AllocMap.insert, hbp, hlb], fun hb0 => ?_⟩
-      obtain ⟨hHb, hMp⟩ := hnb hb0
-      refine ⟨by simp [LkHeapMap.insert, hbp, hHb], fun q o' hq lc hmp => ?_⟩
-      by_cases hqp : q = p
-      · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
-        rw [hnoMpz] at hmp; cases hmp
-      · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq; exact hMp q o' hq lc hmp
-
-theorem SfTcCicInvAt.to_liveHeapInv {cfg env lkenv Ψ H Δ lps k m}
-    (h : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) : LkLiveHeapInv cfg.rt H m := by
-  rcases h with ⟨R, regs, live, rm, addrs, dyn, cs, _, _, _, _, _, _, hm⟩
-  exact sfHeapCore_to_liveHeapInv (by fperm hm)
-
-/-! ### 3B. All `11` Structural Invariants (`TcLowerCicInv` Fields 1–11) -/
-
-theorem sf_inv_mono {cfg env lkenv Ψ H Δ lps k1 k2 m} (hle : k1 ≤ k2)
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k1 m) :
-    SfTcCicInvAt cfg env lkenv Ψ H Δ lps k2 m := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, h1, h2, h3, h4, hmem⟩
-  exact ⟨R, regs, live, rm, addrs, dyn, cs, hcs, Nat.le_trans hfl hle, h1, h2, h3, h4, hmem⟩
-
-theorem sf_inv_ctx_wf {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) : env.CtxWF lps.length Δ.toVCtx := by
-  rcases hm with ⟨_, _, _, _, _, _, _, _, _, hwf, _, _, _, _⟩
-  exact vLCtx_wf_to_ctxWF hwf
-
-theorem sf_inv_ptrs {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ st R1, (cell64 cfg.tc st ⋆ R1) m ∧
-    ∃ rt R2, (cell64 st rt ⋆ R2) m ∧
-    ∃ pool R3, (cell64 (st + 8#64) pool ⋆ R3) m ∧
-    ∃ envP R4, (cell64 (st + 16#64) envP ⋆ R4) m ∧ True := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, _, _, _, _, _, _, hmem⟩
-  unfold lkTypeCheckerMem at hmem
-  exact ⟨cfg.st, _, by fperm hmem, cfg.rt, _, by fperm hmem, cfg.pool, _, by fperm hmem,
-    cfg.envP, _, by fperm hmem, trivial⟩
-
-theorem sf_inv_err {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ err R, (cell (t := i32) (cfg.tc + 72#64) err ⋆ R) m := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, _, _, _, _, _, _, hmem⟩
-  unfold lkTypeCheckerMem lkKernelDiagMem at hmem
-  exact ⟨dyn.err, _, by fperm hmem⟩
-
-theorem sf_inv_hooks {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ hooks R, (cell64 (cfg.tc + 104#64) hooks ⋆ R) m := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, _, _, _, _, _, _, hmem⟩
-  unfold lkTypeCheckerMem at hmem
-  exact ⟨cfg.hooks, _, by fperm hmem⟩
-
-theorem sf_inv_eager {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ er R, (cell (t := i32) (cfg.tc + 36#64) er ⋆ R) m ∧
-      ∀ v m', (cell (t := i32) (cfg.tc + 36#64) v ⋆ R) m' →
-        SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, h1, h2, h3, h4, hmem⟩
-  unfold lkTypeCheckerMem at hmem
-  refine ⟨dyn.er, _, by fperm hmem, fun v m' hm' =>
-    ⟨R, regs, live, rm, addrs, { dyn with er := v }, cs, hcs, hfl, h1, h2, h3, h4, ?_⟩⟩
-  unfold lkTypeCheckerMem; fperm hm'
-
-theorem sf_inv_lparams {cfg env lkenv Ψ H Δ lpsOld lpsNew lp k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lpsOld k m) (hlp : LiveLpsIn H lp lpsNew)
-    (hCompat : VLCtx.WF env lpsNew.length Δ.entries ∧
-      ∀ head, LiveVLCtxChainWf env lkenv lpsOld H head Δ.entries →
-        LiveVLCtxChainWf env lkenv lpsNew H head Δ.entries)
-    (hBack : ∀ H2 head, H ⊆_heap H2 → LiveVLCtxChainWf env lkenv lpsNew H2 head Δ.entries →
-      LiveVLCtxChainWf env lkenv lpsOld H2 head Δ.entries) :
-    ∃ prevLp R, (cell64 (cfg.tc + 40#64) prevLp ⋆ R) m ∧
-      (∀ m1, (cell64 (cfg.tc + 40#64) lp ⋆ R) m1 →
-        SfTcCicInvAt cfg env lkenv Ψ H Δ lpsNew k m1) ∧
-      (∀ H2 k' m2, H ⊆_heap H2 → SfTcCicInvAt cfg env lkenv Ψ H2 Δ lpsNew k' m2 →
-        ∃ curLp R2, (cell64 (cfg.tc + 40#64) curLp ⋆ R2) m2 ∧
-          ∀ m3, (cell64 (cfg.tc + 40#64) prevLp ⋆ R2) m3 →
-            SfTcCicInvAt cfg env lkenv Ψ H2 Δ lpsOld k' m3) := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, hwfOld, hnd, hchOld, hlpOld, hmem⟩
-  unfold lkTypeCheckerMem at hmem
-  refine ⟨dyn.lpP, _, by fperm hmem, fun m1 hm1 =>
-    ⟨R, regs, live, rm, addrs, { dyn with lpP := lp }, cs, hcs, hfl, hCompat.1, hnd,
-      hCompat.2 dyn.head hchOld, hlp, by unfold lkTypeCheckerMem; fperm hm1⟩,
-    fun H2 k' m2 hle hm2 => ?_⟩
-  rcases hm2 with ⟨R2, regs2, live2, rm2, addrs2, dyn2, cs2, hcs2, hfl2, _, hnd2, hch2, _, hmem2⟩
-  unfold lkTypeCheckerMem at hmem2
-  exact ⟨dyn2.lpP, _, by fperm hmem2, fun m3 hm3 =>
-    ⟨R2, regs2, live2, rm2, addrs2, { dyn2 with lpP := dyn.lpP }, cs2, hcs2, hfl2, hwfOld, hnd2,
-      hBack H2 dyn2.head hle hch2, liveLpsIn_mono hle hlpOld,
-      by unfold lkTypeCheckerMem; fperm hm3⟩⟩
-
-theorem sf_inv_fuel {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ fl R, (cell64 (cfg.tc + 64#64) fl ⋆ R) m ∧ fl.toNat ≤ k ∧
-      (fl ≠ 0#64 → ∀ m', (cell64 (cfg.tc + 64#64) (fl - 1#64) ⋆ R) m' →
-        SfTcCicInvAt cfg env lkenv Ψ H Δ lps (fl.toNat - 1) m') := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, h1, h2, h3, h4, hmem⟩
-  unfold lkTypeCheckerMem at hmem
-  refine ⟨dyn.fl, _, by fperm hmem, hfl, fun hne m' hm' => ?_⟩
-  have hpos : 0 < dyn.fl.toNat := Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-  have hsub : (dyn.fl - 1#64).toNat = dyn.fl.toNat - 1 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ _; omega),
-      show (1#64 : BitVec 64).toNat = 1 from rfl]
-  exact ⟨R, regs, live, rm, addrs, { dyn with fl := dyn.fl - 1#64 }, cs, hcs,
-    by dsimp only; omega, h1, h2, h3, h4, by unfold lkTypeCheckerMem; fperm hm'⟩
-
-theorem sf_inv_rec {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ rd maxRd fl R,
-      (cell64 (cfg.tc + 48#64) rd ⋆ cell64 (cfg.tc + 56#64) maxRd ⋆
-       cell64 (cfg.tc + 64#64) fl ⋆ R) m ∧ fl.toNat ≤ k ∧
-      (rd.ult maxRd = true → fl ≠ 0#64 →
-        ∀ m1, (cell64 (cfg.tc + 48#64) (rd + 1#64) ⋆ cell64 (cfg.tc + 56#64) maxRd ⋆
-               cell64 (cfg.tc + 64#64) (fl - 1#64) ⋆ R) m1 →
-          SfTcCicInvAt cfg env lkenv Ψ H Δ lps (fl.toNat - 1) m1) := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, h1, h2, h3, h4, hmem⟩
-  unfold lkTypeCheckerMem at hmem
-  refine ⟨dyn.recD, dyn.maxRecD, dyn.fl, _, by fperm hmem, hfl, fun _ hne m1 hm1 => ?_⟩
-  have hpos : 0 < dyn.fl.toNat := Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-  have hsub : (dyn.fl - 1#64).toNat = dyn.fl.toNat - 1 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ _; omega),
-      show (1#64 : BitVec 64).toNat = 1 from rfl]
-  exact ⟨R, regs, live, rm, addrs, { dyn with recD := dyn.recD + 1#64, fl := dyn.fl - 1#64 }, cs,
-    hcs, by dsimp only; omega, h1, h2, h3, h4, by unfold lkTypeCheckerMem; fperm hm1⟩
-
-theorem sf_inv_rec_exit {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ rd R, (cell64 (cfg.tc + 48#64) rd ⋆ R) m ∧
-      ∀ m', (cell64 (cfg.tc + 48#64) (rd - 1#64) ⋆ R) m' →
-        SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m' := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, hcs, hfl, h1, h2, h3, h4, hmem⟩
-  unfold lkTypeCheckerMem at hmem
-  exact ⟨dyn.recD, _, by fperm hmem, fun m' hm' =>
-    ⟨R, regs, live, rm, addrs, { dyn with recD := dyn.recD - 1#64 }, cs, hcs, hfl, h1, h2, h3, h4,
-      by unfold lkTypeCheckerMem; fperm hm'⟩⟩
-
-theorem sf_inv_lctx_save {cfg env lkenv Ψ H Δ lps k m}
-    (hm : SfTcCicInvAt cfg env lkenv Ψ H Δ lps k m) :
-    ∃ sh sn R, (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R) m ∧
-      ∀ H' Δ' k' m', H ⊆_heap H' → SfTcCicInvAt cfg env lkenv Ψ H' Δ' lps k' m' →
-        ∃ cur oldN R', (cell64 (cfg.tc + 8#64) cur ⋆ cell64 (cfg.tc + 16#64) oldN ⋆ R') m' ∧
-          ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
-            SfTcCicInvAt cfg env lkenv Ψ H' Δ lps k' m'' := by
-  rcases hm with ⟨R, regs, live, rm, addrs, dyn, cs, _, _, hwf, hnd, hch, _, hmem⟩
-  unfold lkTypeCheckerMem lkLocalCtxMem at hmem
-  rw [show cfg.tc + 8#64 + 8#64 = cfg.tc + 16#64 by rw [BitVec.add_assoc]; rfl] at hmem
-  refine ⟨dyn.head, dyn.numIdx, _, by fperm hmem, fun H' Δ' k' m' hle hm' => ?_⟩
-  rcases hm' with ⟨R', regs', live', rm', addrs', dyn', cs', hcs', hfl', _, _, _, hlp', hmem'⟩
-  unfold lkTypeCheckerMem lkLocalCtxMem at hmem'
-  rw [show cfg.tc + 8#64 + 8#64 = cfg.tc + 16#64 by rw [BitVec.add_assoc]; rfl] at hmem'
-  refine ⟨dyn'.head, dyn'.numIdx, _, by fperm hmem', fun m'' hm'' =>
-    ⟨R', regs', live', rm', addrs', { dyn' with head := dyn.head, numIdx := dyn.numIdx }, cs',
-      hcs', hfl', hwf, hnd, liveVLCtxChainWf_mono_on hle (heapClosed_true H) trivial hch, hlp',
-      ?_⟩⟩
-  unfold lkTypeCheckerMem lkLocalCtxMem
-  rw [show cfg.tc + 8#64 + 8#64 = cfg.tc + 16#64 by rw [BitVec.add_assoc]; rfl]; fperm hm''
-
 end
 
-/-! ## 4.  Axiom Hygiene Guards (100% Direct Public Coverage) -/
+/-! ## 2. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
+#assert_std3 LkBufDisjH
+#assert_std3 LkMapHeapWf
 #assert_std3 lkExprMapFindLiveSpec
 #assert_std3 lk_expr_map_find_live_wp
 #assert_std3 lkExprMapInsertAfterLiveSpec
@@ -2249,72 +1808,11 @@ end
 #assert_std3 lk_apply_rev_args_live_wp
 #assert_std3 lkTcUnfoldCoreLiveSpec
 #assert_std3 lk_tc_unfold_definition_core_live_wp
+#assert_std3 lkTcUnfoldDefinitionLiveSpec
+#assert_std3 lk_tc_unfold_definition_live_wp
 #assert_std3 lkTcIsNatSuccLiveSpec
 #assert_std3 lk_tc_is_nat_succ_live_wp
 #assert_std3 lkLitTypeLiveSpec
 #assert_std3 lk_lit_type_live_wp
-#assert_std3 SfTcCicEnvMeta
-#assert_std3 SfTcCicEnvMeta.toTcEnvMeta
-#assert_std3 SfTcCicEnvMeta.defeq_cast
-#assert_std3 hasType_lift_closed0
-#assert_std3 lkUnfoldConst_isDefEq
-#assert_std3 lkUnfoldAppSpine_isDefEq
-#assert_std3 SfTcConfig
-#assert_std3 SfMapState
-#assert_std3 SfMapState.Wf
-#assert_std3 SfMapState.mem
-#assert_std3 SfPsetState
-#assert_std3 SfPsetState.Wf
-#assert_std3 SfPsetState.mem
-#assert_std3 SfInferEntryOk
-#assert_std3 SfWhnfEntryOk
-#assert_std3 SfDefEqEntryOk
-#assert_std3 SfFailEntryOk
-#assert_std3 SfMapSemOk
-#assert_std3 SfPsetSemOk
-#assert_std3 SfCacheSlot
-#assert_std3 SfCacheSlot.addr
-#assert_std3 SfCacheSlot.entryOk
-#assert_std3 SfPsetSlot
-#assert_std3 SfPsetSlot.addr
-#assert_std3 SfPsetSlot.entryOk
-#assert_std3 SfTcCaches
-#assert_std3 SfTcCaches.Wf
-#assert_std3 SfTcCaches.mem
-#assert_std3 SfTcCaches.roots
-#assert_std3 SfTcCaches.bufLive
-#assert_std3 SfTcDyn
-#assert_std3 lkEnvLiveMemVer
-#assert_std3 SfTcCoreInv
-#assert_std3 SfModeVAccelSound
-#assert_std3 SfHooksMem
-#assert_std3 SfTcCicInvAt
-#assert_std3 SfTcCicInv
-#assert_std3 LiveObjPtrOrNull
-#assert_std3 SfTcRootSet
-#assert_std3 liveVLCtxChainWf_mono_on
-#assert_std3 sfInferEntryOk_mono_on
-#assert_std3 sfWhnfEntryOk_mono_on
-#assert_std3 sfDefEqEntryOk_mono_on
-#assert_std3 sfFailEntryOk_mono_on
-#assert_std3 sfMapState_wf_buf
-#assert_std3 sfPsetState_wf_buf
-#assert_std3 sfTcCaches_wf_mono_on
-#assert_std3 lkEnvLiveMemVer_mono_on
-#assert_std3 sfBufNotInH_inc
-#assert_std3 sfTcCaches_wf_inc
-#assert_std3 sfTcCaches_wf_insert_fresh
-#assert_std3 SfTcCicInvAt.to_liveHeapInv
-#assert_std3 sf_inv_mono
-#assert_std3 sf_inv_ctx_wf
-#assert_std3 sf_inv_ptrs
-#assert_std3 sf_inv_err
-#assert_std3 sf_inv_hooks
-#assert_std3 sf_inv_eager
-#assert_std3 sf_inv_lparams
-#assert_std3 sf_inv_fuel
-#assert_std3 sf_inv_rec
-#assert_std3 sf_inv_rec_exit
-#assert_std3 sf_inv_lctx_save
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpMaps
