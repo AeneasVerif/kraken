@@ -127,6 +127,33 @@ def imm16Fits (v : Int64) : Bool := decide (0 ≤ v.toInt ∧ v.toInt < 65536)
 def csWord (sf op o2 : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) : BitVec 32 :=
   sf ++ op ++ 0b011010100#9 ++ rm ++ cond ++ 0#1 ++ o2 ++ rn ++ rd
 
+/-! ## PC-relative addresses -/
+
+/-- `ADR`, `ADRP`: `op immlo 10000 immhi Rd`, where `imm21 = immhi:immlo`. -/
+def adrWord (op : BitVec 1) (imm21 : BitVec 21) (rd : BitVec 5) : BitVec 32 :=
+  op ++ imm21.extractLsb' 0 2 ++ 0b10000#5 ++ imm21.extractLsb' 2 19 ++ rd
+
+/-- An offset fits `ADR`'s field: within `±2 ^ 20` bytes. As for branches, the offset of a literal
+target is the literal (`adr x0, #8`), and of any other target the address minus the instruction's
+(`branchOffset`). -/
+def adrFits (off : Int64) : Bool :=
+  decide (-(2 ^ 20 : Int) ≤ off.toInt ∧ off.toInt < 2 ^ 20)
+
+/-- The 4 KiB page of an address: its low 12 bits cleared. -/
+def pageOf (a : Int64) : Int64 := Int64.ofBitVec (a.toBitVec &&& ~~~0xFFF#64)
+
+/-- The offset of an `ADRP` target's page from the instruction's page, as Kraken computes the
+result (the page of the target): a literal is the offset itself, as `clang` reads `adrp x0, #4096`;
+any other target is an address, whose page the instruction's page (that of `.` minus 4) is
+subtracted from. -/
+def adrpOffset (val : ConstExpr → Int64) : ConstExpr → Int64
+  | .int64 imm => imm
+  | t => pageOf (val t) - pageOf (val (.sub .after_current_instruction (.int64 4)))
+
+/-- An offset fits `ADRP`'s field: a multiple of 4 KiB within `±2 ^ 32` bytes. -/
+def adrpFits (off : Int64) : Bool :=
+  decide (off.toInt % 4096 = 0 ∧ -(2 ^ 32 : Int) ≤ off.toInt ∧ off.toInt < 2 ^ 32)
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -139,6 +166,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
   | ⟨_, .MOVZ _ _ _⟩ | ⟨_, .MOVN _ _ _⟩ | ⟨_, .MOVK _ _ _⟩ => true
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
+  | ⟨_, .ADR _ _⟩ | ⟨_, .ADRP _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -151,6 +179,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
   | ⟨_, .MOVZ _ c _⟩ | ⟨_, .MOVN _ c _⟩ | ⟨_, .MOVK _ c _⟩ => imm16Fits (val c)
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
+  | ⟨_, .ADR _ t⟩ => adrFits (branchOffset val t)
+  | ⟨_, .ADRP _ t⟩ => adrpFits (adrpOffset val t)
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -216,6 +246,14 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
     [⟨.instr_csinv, csWord (sfBit w) 1 0 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩]
   | ⟨w, .CSNEG d n m cc⟩ =>
     [⟨.instr_csneg, csWord (sfBit w) 1 1 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩]
+  | ⟨_, .ADR r t⟩ =>
+    let off := branchOffset val t
+    if adrFits off then [⟨.instr_adr, adrWord 0 (BitVec.ofInt 21 off.toInt) (zrField r)⟩] else []
+  | ⟨_, .ADRP r t⟩ =>
+    let off := adrpOffset val t
+    if adrpFits off then
+      [⟨.instr_adrp, adrWord 1 (BitVec.ofInt 21 (off.toInt / 4096)) (zrField r)⟩]
+    else []
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -224,6 +262,7 @@ entries); `Proofs/Decode.lean` checks this list against `encode` (`encode_classe
 def encoderClasses : List String :=
   ["instr_add_addsub_imm", "instr_b_uncond", "instr_bl", "instr_b_cond", "instr_cbz", "instr_cbnz",
     "instr_tbz", "instr_tbnz", "instr_br", "instr_blr", "instr_ret", "instr_movz", "instr_movn",
-    "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg"]
+    "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
+    "instr_adr", "instr_adrp"]
 
 end KrakenASL

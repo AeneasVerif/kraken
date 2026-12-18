@@ -48,5 +48,5 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 
 `inScope`: `ADD_e` with an immediate operand; the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
 `TBZ`, `TBNZ`, `BR`, `BLR`, `RET`; the move-wide immediates `MOVZ`, `MOVN`, `MOVK` (both widths,
-every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`. `imprecise`: empty.
-`excluded`: empty.
+every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-relative `ADR`,
+`ADRP`. `imprecise`: empty. `excluded`: empty.

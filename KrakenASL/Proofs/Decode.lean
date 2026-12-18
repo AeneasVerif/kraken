@@ -209,6 +209,32 @@ theorem instr_movk_encodings_ok : Encoding.all.all (fun enc =>
       enc.name ∈ (Cls.encodings .instr_movk).map (·.name)) = true := by
   decide +kernel
 
+theorem adr_fixed (imm21 : BitVec 21) (rd : BitVec 5) :
+    adrWord 0 imm21 rd &&& 0x9f000000#32 = 0x10000000#32 := by
+  ext i hi
+  simp only [adrWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_extractLsb']
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem adrp_fixed (imm21 : BitVec 21) (rd : BitVec 5) :
+    adrWord 1 imm21 rd &&& 0x9f000000#32 = 0x90000000#32 := by
+  ext i hi
+  simp only [adrWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_extractLsb']
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_adr_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x9f000000#32 &&& (enc.value ^^^ 0x10000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_adr).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_adrp_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x9f000000#32 &&& (enc.value ^^^ 0x90000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_adrp).map (·.name)) = true := by
+  decide +kernel
+
 /-- From a class's fixed bits and its table check: every encoding in the XML matching one of its
 words is one of the class's. -/
 theorem csel_fixed (sf : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) :
@@ -347,6 +373,16 @@ theorem decode_unique : DecodeUnique := by
     exact unique_of (csinv_fixed ..) instr_csinv_encodings_ok enc henc hm
   · simp only [List.mem_singleton] at he; subst he
     exact unique_of (csneg_fixed ..) instr_csneg_encodings_ok enc henc hm
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he
+      exact unique_of (adr_fixed ..) instr_adr_encodings_ok enc henc hm
+    · simp at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he
+      exact unique_of (adrp_fixed ..) instr_adrp_encodings_ok enc henc hm
+    · simp at he
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -403,6 +439,14 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+    · simp at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+    · simp at he
   · simp at he
 
 end KrakenASL
