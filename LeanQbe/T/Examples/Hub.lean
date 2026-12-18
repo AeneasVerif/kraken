@@ -1440,6 +1440,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpExt
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpPlain
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpAll
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpLift
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaTotalSafetyWpAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaTotalSafetyWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaTotalSafetyWpLoop

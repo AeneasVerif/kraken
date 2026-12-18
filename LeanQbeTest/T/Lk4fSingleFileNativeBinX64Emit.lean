@@ -454,7 +454,7 @@ theorem lkSfNbX64_hExtEq :
   intro p hp q hq hnm
   exact congrArg Prod.snd (eq_of_map_nodup_nb hnd p hp q hq hnm)
 
-theorem lkSfNbX64_hExtDisj :
+public theorem lkSfNbX64_hExtDisj :
     ∀ p ∈ lkSfNbX64Ext0, p.1.1 ∉ lkSfNativeBinMod.fns.map Fn.name := by
   intro p hp hmem
   exact (List.nodup_append.mp lkSfNbExtAndFns_nodup).2.2 p.1.1
@@ -1290,7 +1290,8 @@ theorem bvSolve_fnSpecRo_of_infix
 
 /-- Combined Mode-V + parametric `NativeBinCb` Layer-1b indirect-call `CodeSpecEnv` supporting
 BOTH `lk_sf_mode_v_cb` AND `lk_sf_native_bin_cb` simultaneously (`0` extra assumptions!). -/
-public def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) : CodeSpecEnv :=
+@[expose] public def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) :
+    CodeSpecEnv :=
   fun p as bs xs m Q X =>
     lkSfModeVCodeSpec Γplain ro p as bs xs m Q X ∨
     (ro.codeAddr "lk_sf_native_bin_cb" = some p ∧
@@ -2131,5 +2132,7 @@ theorem lkSfNativeBinX64Emit_std3_bundle : True := by
   ]
 
 #assert_std3 lkSfNativeBinX64Emit_std3_bundle
+#assert_std3 lkSfNbX64_hExtDisj
+#assert_std3 lkSfModeVAndNbCodeSpec
 
 end LeanQbeTest.T.Lk4fSingleFileNativeBinX64Emit
