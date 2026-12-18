@@ -85,12 +85,29 @@ def rndTarget (bits : Nat) (pc : Int64) : R ConstExpr := do
   let off64 := Int64.ofInt off
   return if ← rndBool then .int64 off64 else .add (.int64 pc) (.int64 off64)
 
+/-- A logical immediate at width `w`: usually the value of random fields (one in 8 is a random
+64-bit constant, which the encoder must reject unless it is a logical immediate). At 32 bits the
+upper half is all zeros or, one time in 4, all ones, as assemblers accept. -/
+def rndLogImm (w : RegWidth) : R ConstExpr := do
+  let n0 ← rnd 2
+  let n := if w = .W64 then BitVec.ofNat 1 n0 else 0
+  let immr := BitVec.ofNat 6 (← rnd 64)
+  let imms := BitVec.ofNat 6 (← rnd 64)
+  let any := Int64.ofNat (← rnd (2 ^ 64))
+  let upper ← rnd 4
+  if (← rnd 8) == 0 then return .int64 any
+  match bitmaskImm w.bits n immr imms with
+  | some m =>
+    let hi : Nat := if w = .W32 ∧ upper == 0 then 0xffffffff00000000 else 0
+    return .int64 (Int64.ofNat (m.toNat + hi))
+  | none => return .int64 any
+
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Branches only when
 `branches` (the hardware harness cannot yet place a branch target). -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 11
-  match if branches then k else 0 with
+  let k ← rnd 15
+  match if branches || k ≥ 11 then k else 0 with
   | 1 => return ⟨.W64, .B (← rndTarget 26 pc)⟩
   | 2 => return ⟨.W64, .BL (← rndTarget 26 pc)⟩
   | 3 => return ⟨.W64, .B_cond (condCodes[← rnd 16]?.getD .AL) (← rndTarget 19 pc)⟩
@@ -101,6 +118,10 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 8 => return ⟨.W64, .BR (← rndRegOrZr .W64)⟩
   | 9 => return ⟨.W64, .BLR (← rndRegOrZr .W64)⟩
   | 10 => return ⟨.W64, .RET (← rndRegOrZr .W64)⟩
+  | 11 => return ⟨w, .AND_i (← rndRegOrSp w) (← rndRegOrZr w) (← rndLogImm w)⟩
+  | 12 => return ⟨w, .ORR_i (← rndRegOrSp w) (← rndRegOrZr w) (← rndLogImm w)⟩
+  | 13 => return ⟨w, .EOR_i (← rndRegOrSp w) (← rndRegOrZr w) (← rndLogImm w)⟩
+  | 14 => return ⟨w, .ANDS_i (← rndRegOrZr w) (← rndRegOrZr w) (← rndLogImm w)⟩
   | _ =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
