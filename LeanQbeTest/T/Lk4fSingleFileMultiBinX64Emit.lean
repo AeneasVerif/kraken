@@ -18,10 +18,10 @@ import LeanQbe.T.RodataLemmas
 import LeanQbe.T.InlinePlan
 import LeanQbe.T.Spill
 import LeanQbe.T.Native.CertBridge
-import LeanQbe.T.Native.Qbe3Wp
+public import LeanQbe.T.Native.Qbe3Wp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Amd64.Native.AbiClean
-import LeanQbe.T.Amd64.Native.RealizeRo
+public import LeanQbe.T.Amd64.Native.RealizeRo
 import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 import LeanQbe.T.Amd64.Examples.NativeCec.Check0
 import LeanQbe.T.Amd64.Examples.NativeBvSolve.Chunks
@@ -46,9 +46,9 @@ import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData
 import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
-import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
-import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
-import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinMulti
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinMulti
 import LeanQbeTest.T.Lk3cFullKernelAssemble
 import LeanQbeTest.T.Lk4fSingleFileCommon
 import LeanQbeTest.T.Lk4fSingleFileRoSpec
@@ -58,7 +58,7 @@ import LeanQbeTest.T.Lk4fSingleFileX64TcPlan
 import LeanQbeTest.T.Lk4fSingleFileX64TcFlat
 import LeanQbeTest.T.Lk4fSingleFileX64AdPlan
 import LeanQbeTest.T.Lk4fSingleFileX64AdCert
-import LeanQbeTest.T.Lk4fSingleFileX64Emit
+public import LeanQbeTest.T.Lk4fSingleFileX64Emit
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.AsmV2.ImageCheckElabCore
@@ -99,9 +99,9 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # Closed Multi-Binary x86-64 Static Link (`1,514` fns, `6` Verified Native Binaries) on
 `Amd64.Native.byteSemRoRel`
 
-Strictly X64-isolated leaf emitter/verifier (`checkEnvNoArm`, `0` `public import`, `<= std3`,
-`0` `sorry`, `0` `maxHeartbeats`, **ZERO edits to `SingleFile/Kernel.lean`,
-`Lk4fSingleFileX64Emit.lean`, or `Lk4fSingleFileNativeBinX64Emit.lean`**):
+Strictly X64-isolated emitter/verifier (`checkEnvNoArm`, minimal `public` exports for
+`Lk4fSingleFileUnivKissatX64SoundTest`, `<= std3`, `0` `sorry`, `0` `maxHeartbeats`, **ZERO edits
+to `SingleFile/Kernel.lean` or `Lk4fSingleFileX64Emit.lean`**):
 
 Extends `SF-4a`'s `1,398`-fn Kissat-only `RoCodeImage` into ONE closed **`1,514`-fn Multi-Binary
 x86-64 `RoCodeImage`** statically linking `SingleFile` (`899` fns) + `lkSfNativeBinMod` (`16` fns,
@@ -661,7 +661,7 @@ private def lkSfNbX64BoundOf (nm : Sym) : Nat :=
   else if (lkSfTcEngine_fns.map Fn.name).contains nm then 7168
   else 7424
 
-private def lkSfNbX64Ext0 : List (SigEntry × Nat) :=
+public def lkSfNbX64Ext0 : List (SigEntry × Nat) :=
   by_elab
     return Lean.toExpr (mkSfExtBoundsBy x64LegalTarget lkSfNativeBinExterns lkSfNbX64BoundOf)
 
@@ -1107,8 +1107,11 @@ theorem lkSfMultiAllX64Code_noBareRel : noBareRelLabelProg lkSfMultiAllX64Code =
 
 /-- Complete `38`-symbol export table (`31` `lkSfRoExports` + `"lk_sf_native_bin_cb"` + ALL `6`
 linked binary entry symbols `multi6EntrySyms`). -/
-private def lkSfMultiRoExports : List Sym :=
+public def lkSfMultiRoExports : List Sym :=
   lkSfRoExports ++ ["lk_sf_native_bin_cb"] ++ multi6EntrySyms
+
+public theorem lkSfArenaEntrySym_mem_lkSfMultiRoExports :
+    "lk_sf_check_arena_native" ∈ lkSfMultiRoExports := by decide
 
 theorem lkSfMultiRoExports_nodup : lkSfMultiRoExports.Nodup :=
   listNodup_nodup (by t_kernel_rfl : listNodup lkSfMultiRoExports = true)
@@ -1122,7 +1125,7 @@ private def checkCodeOffsetsPos (img : RoCodeImage) (syms : List Sym) : Bool :=
 
 /-- Complete closed `RoCodeImage` build witness for the `1,514`-fn statically-linked 6-binary image
 with relocated `240`-byte `.data.rel.ro` dispatch table (`multi6TableRoDefs`). -/
-private def lkSfMultiX64Built (img : RoCodeImage) : Prop :=
+public def lkSfMultiX64Built (img : RoCodeImage) : Prop :=
   assembleX64RoCodeImage {} lkSfMultiRoExports lkSfMultiAllX64Code multi6TableRoDefs = .ok img ∧
   img.toCodeImage.checkValid lkSfMultiRoExports = .ok img.toCodeImage ∧
   img.nxValid lkSfMultiRoExports = true ∧
@@ -1277,7 +1280,7 @@ private theorem ro_codeAddr_ne_zero_of_checkCodeOffsetsPos
 + EVERY SINGLE ONE of the `6` linked binary entry symbols (`bv_solve_bytes_buf`, `cec_check_bytes`,
 `cec_fd_check_bytes`, `arisca_check_bytes`, `lrat_check_bytes`, `order_check_unsat_bytes`) — zero
 `_` discards! -/
-def LkSfMultiCodeAddrsNonNull (ro : RoState) : Prop :=
+public def LkSfMultiCodeAddrsNonNull (ro : RoState) : Prop :=
   LkSfCodeAddrsNonNull ro ∧
   (∃ p, ro.codeAddr "lk_sf_native_bin_cb" = some p ∧ p ≠ 0#64) ∧
   (∀ s ∈ multi6EntrySyms, ∃ p, ro.codeAddr s = some p ∧ p ≠ 0#64)
@@ -1849,12 +1852,12 @@ theorem arisca_fnSpecRo_of_infixes
 /-- Placement-polymorphic `NativeBinAlignedSlabIndep` hypothesis bundle across ALL 6 linked binaries
 (strictly non-vacuous — all 6 have concrete arch-free witnesses in `SingleFile.NativeBinMulti`!).
 -/
-def Multi6AlignedSlabIndepHyp : Prop :=
+public def Multi6AlignedSlabIndepHyp : Prop :=
   ∀ bin ∈ multi6VerifiedBins, ∀ (b0 b1 : ByteArray) (workCap : Nat),
     Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) →
     ∃ rc : UInt64, NativeBinAlignedSlabIndep bin b0 b1 workCap rc
 
-private def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) : CodeSpecEnv :=
+public def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) : CodeSpecEnv :=
   fun p as bs xs m Q X =>
     lkSfModeVCodeSpec Γplain ro p as bs xs m Q X ∨
     (ro.codeAddr "lk_sf_native_bin_cb" = some p ∧
@@ -2229,7 +2232,7 @@ inner `indBudget := 4,096 B`) + `multiSolverCert` (`599` deduplicated fns across
 with ONE `240`-byte `.data.rel.ro` dispatch table (`multi6TableRoDefs`, `12` relocations), lifting
 ALL 5 Pass-2 SingleFile stages (Pass-2 bound `≤ 32,768 B = maxNativeStack`) directly onto REAL
 `Amd64.Native.byteSemRoRel`! -/
-theorem lkSfMultiBinX64_spec_byteSemRoRel
+public theorem lkSfMultiBinX64_spec_byteSemRoRel
     (img : RoCodeImage) (hbuilt : lkSfMultiX64Built img)
     (Γplain Γnb Γ : RoState → Env)
     (hwp : LkSf5StageWpHypWithAddrs lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule
@@ -2454,11 +2457,13 @@ theorem lkSfMultiBinX64Emit_std3_bundle : True := by
   let _ := @cecFd_nonvacuous_empty
   let _ := @arisca_nonvacuous_empty
   let _ := @lrat_nonvacuous_empty
+  let _ := @lkSfArenaEntrySym_mem_lkSfMultiRoExports
   let _ := @order_nonvacuous_unaligned1
   trivial
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
   [ ``lkSfMultiBinX64Emit_std3_bundle
+  , ``lkSfArenaEntrySym_mem_lkSfMultiRoExports
   , ``lkSfMultiBin_1514_namesNodup
   , ``multiSolver_disjoint_lkSfAndNb
   , ``lkSfMultiBin_total_fns

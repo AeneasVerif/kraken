@@ -20,37 +20,32 @@ meta import LeanQbe.T.Native.Std3Guard
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `#assert_std3` on 100% of public declarations, `0` `sorry`) assembly of `SF-C2`'s
 `UnivTcFullCicCic.TcLowerCicInvH` over `UnivSingleFileTcBase.sfUnivTcInvH`, directly wiring
-`SF-2a1`'s closed `248`-fn compiled `Runtime`/`Core` specs (`lkUnivRtCoreEnv_specs`) and `SF-2b2`'s
-unconditional OOM-safe `lkDecExtUncondSpec` (`lk_dec_ext_uncond_wp`), and isolating ONLY the
-remaining `SF-2a2` Env/State plug (`SfC3EnvStatePlug`) and the 6-field RC-mutating/allocating Core
-ownership bridge (`SfC3CoreRcAllocBridge`):
+BOTH `SF-2a1`'s closed `248`-fn compiled `Runtime`/`Core` specs (`lkUnivRtCoreEnv_specs`) AND
+REAL merged `SF-2a2`'s `801`-fn compiled `SfTcLowerCicEnvBundle` (`sfTcLowerCicEnvBundle_compiled`),
+plus `SF-2b2`'s unconditional OOM-safe `lkDecExtUncondSpec` (`lk_dec_ext_uncond_wp`):
 
-1. **Direct Real Compiled-C0 Discharges on `sfUnivTcInvH` (ZERO Mocks, ZERO Plugs!):**
+1. **Direct Real Compiled-C0 Discharges on `sfUnivTcInvH` (ZERO Mocks!):**
    - ALL `13/13` structural `inv_*` obligations of `TcLowerCicInvH` (incl. `inv_lctx_save` via
      `sh = Fr.lctxHead` + `lkLctxScopeExtH_refl`!).
-   - ALL `13` read-only / non-freeing `Runtime`/`Core` externs (`dec_scalar_ok`,
+   - ALL `12` read-only / non-freeing `Runtime`/`Core` externs (`dec_scalar_ok`,
      `hasLooseBvars_ok`, `hasFvar_ok`, `natSizeInBytes_ok`, `getAppFn_ok`, `tag_ok`, `tag_lit_ok`,
      `ctorGet_ok`, `ctorGet_litNat_ok`, `normZero_ok`, 19-rule `exprEqv_ok` via `TrExprCohSub` +
      `hmE.metaCast.tr_defeq`, `litEq_ok`, plus `exprGetAppNumArgs_ok` exported for
      `UnivSingleFileTcDefEq`).
-   - Direct compiled non-free `lk_dec` transition (`sfUnivTcInvH_dec_nonfree_ok` from
-     `lkDecExtUncondSpec`).
+   - ALL `8` same-heap `SF-2a2` externs (`syncEnv_ok`, `isEagerReduce_ok`, `toProjIdx_ok`,
+     `isQuotInit_ok`, `isStrOfList_ok`, `isLetFvar_ok`, `isNatZero_sound`, `mapFind_whnf_sound`)
+     wired DIRECTLY from REAL merged `SF-2a2`'s `SfTcLowerCicEnvBundle`!
 2. **Candid Formal Obstruction (`sf_c2_inc_freshOwned_rc2_obstruction`):**
    - Proves that on a live `rc = 1#32` object `o`, `LkDecStep`'s `lkRcGt 2 → lkRcGt 1` clause does
      not constrain a decrement from `rc = 2#32`, so `FreshOwnedH H (H.incAtN o 1) S o` is provably
-     unprovable for arbitrary `rc = 1#32` objects (complementing
-     `sf_c2_dec_drop_noDangling_obstruction` and `SF-2a1`'s
-     `lkBaseWorld_allocating_twoZone_obstruction`, certifying the exact 6-field boundary of
-     `SfC3CoreRcAllocBridge`!).
-3. **Master `TcLowerCicInvH` Assembly (`tcLowerCicInvH_of_compiled_and_plug`) & `SF-2a1` Bridge:**
+     unprovable for arbitrary `rc = 1#32` objects (certifying the exact 6-field boundary of
+     `SfC3CoreRcAllocBridge` and the `15`-field mutating / `FreshOwnedH` / 19-rule-cast boundary of
+     `Sf2a2MutCastEdgeAdapter`!).
+3. **Master `TcLowerCicInvH` Assembly (`tcLowerCicInvH_of_sf2a1_sf2a2`) & Compiled Bridges:**
    - Assembles full `TcLowerCicInvH SfUnivTcFrame InBound bud cfg.env oc cfg.lkenv v okV ...
-     (sfUnivTcInvH cfg)`.
-   - Exports direct `SF-2a1` `248`-fn compiled acceptance bridge
-     `sf2a1_runtimePart_compiled_bridge`.
-4. **Constructive Positive Finite-`Mem 64` Non-Vacuity Witness:**
-   - `nv_sfC3EnvStatePlug_and_tcLowerCicInvH_inhabited`: jointly inhabits `SfC3EnvStatePlug`,
-     `SfC3CoreRcAllocBridge`, and `TcLowerCicInvH` on a concrete finite `m0 : Mem 64` and non-empty
-     live heap `Hsort` containing `LiveExprIn Hsort sortPtr (.sort .zero)`.
+     (sfUnivTcInvH cfg)` from `SF-2a1` + `SF-2a2` + `SF-2b2`!
+   - Exports `sf2a1_runtimePart_compiled_bridge` and real compiled non-vacuity witness
+     `nv_sf2a1_sf2a2_compiled_and_tcLowerCicInvH_inhabited`.
 -/
 
 set_option autoImplicit false
@@ -87,6 +82,10 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
   hiding LkNoNonMissingSyntaxMData lkExprMemDet_of_no_nonmissing_syntax
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBridges
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCompiled
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpDecOom
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
@@ -843,22 +842,34 @@ private theorem sfUnivTcInvH_ctorGet_ok {cfg : SfUnivTcCfg} {Γext : Env}
     (fun h _ _ _ heq => by subst heq; rcases he with ⟨_, _, _, hc', _, _, hpe⟩
                            exact h ▸ ctor_objs_eq_c ho hpay hc' ▸ hpe)⟩
 
-/-- **Master `TcLowerCicInvH` Assembly (`tcLowerCicInvH_of_compiled_and_plug`)**:
-Directly discharges ALL `13/13` structural `inv_*` obligations and ALL `12` read-only/non-freeing
-`Runtime`/`Core` externs on `sfUnivTcInvH cfg` from REAL compiled C0 `SfUnivCompiledCoreSpecs Γext`
-(`SF-2a1` `248`-fn `lkUnivRtCoreEnv_specs` + `SF-2b2` `lkDecExtUncondSpec`) + `specFramed
-lkExprEqvSpec`, composing cleanly with `SfC3CoreRcAllocBridge` (`6` RC/alloc Core externs) and
-`SfC3EnvStatePlug` (`23` `SF-2a2` Env/State externs)! -/
-theorem tcLowerCicInvH_of_compiled_and_plug
-    {InBound : Nat → Prop} {bud : VBudget} (cfg : SfUnivTcCfg)
+/-- **Master `TcLowerCicInvH` Assembly (`tcLowerCicInvH_of_sf2a1_sf2a2`)**:
+Directly discharges:
+- ALL `13/13` structural `inv_*` obligations of `TcLowerCicInvH` on `sfUnivTcInvH cfg`,
+- ALL `12` read-only/non-freeing `Runtime`/`Core` externs from REAL compiled `SF-2a1` + `SF-2b2`
+  (`SfUnivCompiledCoreSpecs Γext` + `specFramed lkExprEqvSpec`),
+- ALL `8` same-heap `SF-2a2` externs (`syncEnv_ok`, `isEagerReduce_ok`, `toProjIdx_ok`,
+  `isQuotInit_ok`, `isStrOfList_ok`, `isLetFvar_ok`, `isNatZero_sound`, `mapFind_whnf_sound`)
+  DIRECTLY from REAL merged `SF-2a2`'s `SfTcLowerCicEnvBundle` (inhabited by
+  `sfTcLowerCicEnvBundle_compiled` on the `801`-fn compiled `sfLowerCompiledEnv Ψ`!),
+composing cleanly with `SfC3CoreRcAllocBridge` (`6` RC/alloc Core externs) and
+`Sf2a2MutCastEdgeAdapter` (`15` mutating / `FreshOwnedH` / 19-rule-cast edge externs)! -/
+theorem tcLowerCicInvH_of_sf2a1_sf2a2
+    {InBound : Nat → Prop} {bud : VBudget} (cfg : SfUnivTcCfg) (cfg2a2 : SfTcConfig)
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-    {v : Nat → Nat} {okV : List LkName → Prop} {Γext : Env}
+    {v : Nat → Nat} {okV : List LkName → Prop} {Ψ : CodeSpecEnv} {Γext : Env}
     (hmE : TcCastMeta InBound bud cfg.env oc cfg.lkenv)
+    (hCfg2a2 : cfg2a2.rt = cfg.rt ∧ cfg2a2.pool = cfg.pool ∧ cfg2a2.envP = cfg.envP ∧
+      cfg2a2.st = cfg.st ∧ cfg2a2.tc = cfg.tc)
     (hCore : SfUnivCompiledCoreSpecs Γext)
     (hEqvFr : Γext.Has "lk_expr_eqv" (specFramed lkExprEqvSpec))
+    (h2a2 : SfTcLowerCicEnvBundle cfg2a2 cfg.env cfg.lkenv Ψ Γext)
+    (hInv2a2 : Sf2a2ToSfC2InvBridge SfUnivTcFrame cfg2a2 cfg.env cfg.lkenv Ψ (sfUnivTcInvH cfg))
+    (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
+    (hHeapB : ∀ H Fr Δ lps k m, sfUnivTcInvH cfg H Fr Δ lps k m →
+      LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hRcBr : SfC3CoreRcAllocBridge SfUnivTcFrame InBound bud cfg.env oc cfg.lkenv v okV
       cfg.rt cfg.pool (sfUnivTcInvH cfg) Γext)
-    (hPlug : SfC3EnvStatePlug SfUnivTcFrame InBound bud cfg.env oc cfg.lkenv v okV
+    (hMut2a2 : Sf2a2MutCastEdgeAdapter SfUnivTcFrame InBound bud cfg.env oc cfg.lkenv v okV
       cfg.rt cfg.pool cfg.st cfg.tc (sfUnivTcInvH cfg) Γext) :
     TcLowerCicInvH SfUnivTcFrame InBound bud cfg.env oc cfg.lkenv v okV
       cfg.rt cfg.pool cfg.st cfg.tc (sfUnivTcInvH cfg) cfg.M Γext where
@@ -960,9 +971,12 @@ theorem tcLowerCicInvH_of_compiled_and_plug
   inc_ok := hRcBr.inc_ok
   dec_scalar_ok := fun _ _ _ _ _ _ _ hm hQ => sfUnivTcInvH_dec_scalar_ok hCore.decExt hm hQ
   dec_drop_ok := hRcBr.dec_drop_ok
-  -- 23 Env/State/LocalCtx/HashMap/PSet/AccelHook externs (`SfC3EnvStatePlug`)
-  setErr_ok := hPlug.setErr_ok
-  syncEnv_ok := hPlug.syncEnv_ok
+  -- Real merged `SF-2a2` externs (`SfTcLowerCicEnvBundle` + `Sf2a2MutCastEdgeAdapter`)
+  setErr_ok := hMut2a2.setErr_ok
+  syncEnv_ok := fun _ _ _ _ _ _ _ hm hQ => by
+    obtain ⟨fvSt, hm2, _, hBack⟩ := hInv2a2.to_2a2 hm
+    rw [← hCfg2a2.2.2.2.2]
+    exact h2a2.syncEnv_ok hm2 fun m' hm' _ => hQ m' (hBack m' hm')
   -- Read-only Runtime/Core externs directly from `SfUnivCompiledCoreSpecs`!
   hasLooseBvars_ok := fun _ _ _ _ _ _ eE m Q hm he hQ => by
     apply hCore.rtCore.hasLooseBvars_has; dsimp only [lkExprHasLooseBVarsSpec, lkExprDataSpec]
@@ -975,18 +989,39 @@ theorem tcLowerCicInvH_of_compiled_and_plug
     apply hCore.rtCore.hasFvar_has; dsimp only [lkExprHasFVarSpec, lkExprDataSpec]
     obtain ⟨hdr, R, hR⟩ := lkLiveHeapInv_extract_expr_data (sfUnivTcInvH_to_liveHeapInv hm) he
     exact ⟨hdr, eE.data, R, hR, hQ _ m hm⟩
-  mapInsert_ok := hPlug.mapInsert_ok
-  psetInsert_ok := hPlug.psetInsert_ok
-  isLetFvar_ok := hPlug.isLetFvar_ok
-  isEagerReduce_ok := hPlug.isEagerReduce_ok
-  isQuotInit_ok := hPlug.isQuotInit_ok
-  toProjIdx_ok := hPlug.toProjIdx_ok
+  mapInsert_ok := hMut2a2.mapInsert_ok
+  psetInsert_ok := hMut2a2.psetInsert_ok
+  isLetFvar_ok := fun _ _ _ _ _ _ _ _ _ hm he hQ => by
+    obtain ⟨fvSt, hm2, _, hBack⟩ := hInv2a2.to_2a2 hm
+    rw [← hCfg2a2.2.2.2.2]
+    exact h2a2.isLetFvar_ok hm2 he fun r m' hm' => hQ r m' (hBack m' hm')
+  isEagerReduce_ok := fun _ _ _ _ _ _ _ _ _ hm he hQ => by
+    obtain ⟨fvSt, hm2, _, hBack⟩ := hInv2a2.to_2a2 hm
+    exact h2a2.isEagerReduce_ok hm2 he fun r m' hm' => hQ r m' (hBack m' hm')
+  isQuotInit_ok := fun _ _ _ _ _ envP m _ hm ⟨R4, hCell⟩ hQ => by
+    obtain ⟨fvSt, hm2, _, hBack⟩ := hInv2a2.to_2a2 hm
+    have hEqP : envP = cfg2a2.envP := by
+      have h1 := loadVal_cell64 hCell
+      have hC2 : ∃ R', (cell64 (cfg.st + 16#64) cfg.envP ⋆ R') m := by
+        rcases hm with ⟨_, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hsep⟩
+        unfold lkTcStateHdrMem at hsep; exact ⟨_, by fperm hsep⟩
+      obtain ⟨_, hC2'⟩ := hC2
+      have h2 := loadVal_cell64 hC2'
+      rw [h1] at h2; exact (Option.some.inj h2).trans hCfg2a2.2.2.1.symm
+    subst hEqP
+    exact (h2a2.isQuotInit_ok hm2 fun qi m' hm' hqi => hQ qi m' (hBack m' hm') hqi).1
+  toProjIdx_ok := fun _ _ _ _ _ _ _ _ _ hm hn hQ => by
+    obtain ⟨fvSt, hm2, _, hBack⟩ := hInv2a2.to_2a2 hm
+    exact h2a2.toProjIdx_ok hm2 hn fun idx m' hm' hidx => hQ idx m' (hBack m' hm') hidx
   natSizeInBytes_ok := fun _ _ _ _ _ _ nV m Q hm hn hQ => by
     apply hCore.rtCore.natSizeInBytes_has; dsimp only [lkNatSizeInBytesSpec]
     obtain ⟨R, hR⟩ := lkLiveHeapInv_to_natMem (sfUnivTcInvH_to_liveHeapInv hm) hm.2.2.2.1.1 hn
     exact ⟨nV, R, hR, hQ _ m hm⟩
-  checkNatSize_ok := hPlug.checkNatSize_ok
-  isStrOfList_ok := hPlug.isStrOfList_ok
+  checkNatSize_ok := hMut2a2.checkNatSize_ok
+  isStrOfList_ok := fun _ _ _ _ _ _ _ _ _ hm hs hQ => by
+    obtain ⟨fvSt, hm2, _, hBack⟩ := hInv2a2.to_2a2 hm
+    exact h2a2.isStrOfList_ok hm2 hs fun r m' hm' => hQ r m' (hBack m' hm')
   getAppFn_ok := fun _ _ _ _ _ _ eE m Q hm he hQ => by
     apply hCore.rtCore.getAppFn_has; dsimp only [lkExprGetAppFnSpec]
     obtain ⟨hd, hsp, hhd⟩ := lkLiveHeapInv_to_appSpineMem (sfUnivTcInvH_to_liveHeapInv hm) he
@@ -1030,7 +1065,7 @@ theorem tcLowerCicInvH_of_compiled_and_plug
       | false => rw [hz] at hne0; exact absurd rfl hne0
     · exact absurd rfl hne2
   levelEquiv_ok := hRcBr.levelEquiv_ok
-  checkLevel_ok := hPlug.checkLevel_ok
+  checkLevel_ok := hMut2a2.checkLevel_ok
   levelMkSucc_ok := hRcBr.levelMkSucc_ok
   exprMkSort_ok := hRcBr.exprMkSort_ok
   exprEqv_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ hm _ ha hb hQ =>
@@ -1038,18 +1073,37 @@ theorem tcLowerCicInvH_of_compiled_and_plug
   litEq_ok := fun _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ =>
     sfUnivTcInvH_litEq_ok hCore.rtCore.litEq_has hm h1 h2 hQ
   litType_ok := hRcBr.litType_ok
-  lctxFindDeclFvar_ok := hPlug.lctxFindDeclFvar_ok
-  lctxWhnfFvar_ok := hPlug.lctxWhnfFvar_ok
-  mapFind_whnf_sound := hPlug.mapFind_whnf_sound
-  mapFind_infer_sound := hPlug.mapFind_infer_sound
-  mapFind_infer_sort_sound := hPlug.mapFind_infer_sort_sound
-  psetContains_defEq_sound := hPlug.psetContains_defEq_sound
-  unfoldDef_sound := hPlug.unfoldDef_sound
-  accel_sound := hPlug.accel_sound
-  isBoolTrue_sound := hPlug.isBoolTrue_sound
-  isNatZero_sound := hPlug.isNatZero_sound
-  isNatSucc_sound := hPlug.isNatSucc_sound
-  strLitToCtor_sound := hPlug.strLitToCtor_sound
+  lctxFindDeclFvar_ok := hMut2a2.lctxFindDeclFvar_ok
+  lctxWhnfFvar_ok := hMut2a2.lctxWhnfFvar_ok
+  mapFind_whnf_sound :=
+    fun H S Fr Δ lps k mp e e' A m Q _ hm _ hmp ⟨eE, hde, _, _, htre⟩ hT hQ => by
+    obtain ⟨fvSt, hm2, hnsyn, hBack⟩ := hInv2a2.to_2a2 hm
+    have hHB := hHeapB H Fr Δ lps k m hm
+    have hstCell : ∃ R1, (cell64 cfg2a2.tc cfg.st ⋆ R1) m :=
+      hCfg2a2.2.2.2.2 ▸ (sfUnivTcInvH_ptrs hm).1
+    rw [← hCfg2a2.1, ← hCfg2a2.2.1]
+    exact h2a2.mapFind_whnf_sound hm2 hnsyn hstCell hmp hde htre (hb13.hasType_to13 hT)
+      fun hit m' hm' hhit =>
+        hQ hit H m' (borrowStepH_refl S H) (hBack m' hm') fun h2 h0 => by
+          obtain ⟨r', ⟨rE, hdr, htrR⟩, hdeq⟩ := hhit h2 h0
+          have hlcR := hb13.lc_of_live hdr htrR
+          have heOk := hb13.tr_term_levels_ok (hHB e eE hde).1 htre
+          have hrOk := hb13.tr_term_levels_ok (hHB hit rE hdr).1 htrR
+          have hAOk := hb13.hasType_type_levels_ok heOk (hb13.hasType_to13 hT)
+          exact ⟨r', ⟨rE, hdr, hlcR, hb13.coh_of_live hdr hlcR htrR, htrR⟩,
+            hb13.of13 heOk hrOk hAOk hdeq⟩
+  mapFind_infer_sound := hMut2a2.mapFind_infer_sound
+  mapFind_infer_sort_sound := hMut2a2.mapFind_infer_sort_sound
+  psetContains_defEq_sound := hMut2a2.psetContains_defEq_sound
+  unfoldDef_sound := hMut2a2.unfoldDef_sound
+  accel_sound := hMut2a2.accel_sound
+  isBoolTrue_sound := hMut2a2.isBoolTrue_sound
+  isNatZero_sound := fun _ _ _ _ _ _ _ _ _ _ hm ⟨eE, hde, _, _, htre⟩ hQ => by
+    obtain ⟨fvSt, hm2, _, hBack⟩ := hInv2a2.to_2a2 hm
+    exact h2a2.isNatZero_sound hm2 hde fun r m' hm' hnz =>
+      hQ r m' (hBack m' hm') fun hr0 => hnz hr0 _ ⟨eE, hde, htre⟩
+  isNatSucc_sound := hMut2a2.isNatSucc_sound
+  strLitToCtor_sound := hMut2a2.strLitToCtor_sound
 
 /-- **Direct `SF-2a1` `248`-Fn Zero-Mock Compiled Acceptance Bridge
 (`sf2a1_runtimePart_compiled_bridge`):**
@@ -1069,13 +1123,26 @@ theorem sf2a1_runtimePart_compiled_bridge (cfg : LkUnivTcCfg)
 
 /-! ## 4. Constructive Positive Concrete Finite-`Mem 64` Non-Vacuity Witness -/
 
-/-- **Non-Vacuity Witness (`nv_sfC3EnvStatePlug_and_tcLowerCicInvH_inhabited`):**
-Constructively inhabits `SfC3EnvStatePlug`, `SfC3CoreRcAllocBridge`, and `TcLowerCicInvH`
-**JOINTLY** on a concrete finite `m0 : Mem 64` and non-empty live heap `H0` containing
-`LiveExprIn H0 sortPtr (.sort .zero)` (proving mathematical non-vacuity of our `SF-2a2` plug and
-`TcLowerCicInvH` interface!). -/
-theorem nv_sfC3EnvStatePlug_and_tcLowerCicInvH_inhabited (ro : RoState) :
-    ∃ (budC : VBudget) (rt pool st tc sortPtr : BitVec 64) (H0 : LkHeapMap)
+/-- **Non-Vacuity Witness (`nv_sf2a1_sf2a2_compiled_and_tcLowerCicInvH_inhabited`, `[P0-5]`):**
+Simultaneously witnesses:
+1. REAL `SF-2a1` + `SF-2a2` zero-mock compiled `801`-fn `sfLowerCompiledEnv sfMissCodeSpecEnv`
+   satisfying BOTH `LkRuntimeCoreSpecs` AND `SfTcLowerCicEnvBundle` (via
+   `sf2a1_sf2a2_compiled_unified_bridge` on `Spec.VEnv.empty`!),
+2. Genuine `Sf2a2ToSfC2InvBridge` inhabited on `SfTcCicInvAt ∧ LkNoNonMissingSyntaxMData`,
+3. Concrete finite-`Mem 64` `SfC3CoreRcAllocBridge`, `Sf2a2MutCastEdgeAdapter`, and `TcLowerCicInvH`
+   with non-empty live heap `H0` containing `LiveExprIn H0 sortPtr (.sort .zero)`! -/
+theorem nv_sf2a1_sf2a2_compiled_and_tcLowerCicInvH_inhabited (ro : RoState)
+    (cfg2a2 : SfTcConfig) (hMeta : SfTcCicEnvMeta Spec.VEnv.empty {}) :
+    (LkRuntimeCoreSpecs (sfLowerCompiledEnv sfMissCodeSpecEnv) ∧
+      SfTcLowerCicEnvBundle cfg2a2 Spec.VEnv.empty {} sfMissCodeSpecEnv
+        (sfLowerCompiledEnv sfMissCodeSpecEnv) ∧
+      Sf2a2ToSfC2InvBridge UnivTcCicEnvWpBase.SfFVarStore cfg2a2 Spec.VEnv.empty {}
+        sfMissCodeSpecEnv
+        (fun H fvSt Δ lps k m =>
+          SfTcCicInvAt cfg2a2 Spec.VEnv.empty {} sfMissCodeSpecEnv fvSt H Δ lps k m ∧
+          ∀ m'', SfTcCicInvAt cfg2a2 Spec.VEnv.empty {} sfMissCodeSpecEnv fvSt H Δ lps k m'' →
+            UnivTcCicRuntimeWpBase.LkNoNonMissingSyntaxMData (LiveNatIn H) m'')) ∧
+    (∃ (budC : VBudget) (rt pool st tc sortPtr : BitVec 64) (H0 : LkHeapMap)
       (S0 : BitVec 64 → Prop) (m0 : Mem 64)
       (invH : LkHeapMap → (Mem 64 → Prop) → VLCtx → List LkName → Nat → Mem 64 → Prop)
       (Γext : Env),
@@ -1086,16 +1153,27 @@ theorem nv_sfC3EnvStatePlug_and_tcLowerCicInvH_inhabited (ro : RoState) :
       LiveFootprint H0 S0 ∧ S0 sortPtr ∧ LiveExprIn H0 sortPtr (.sort .zero) ∧
       SfC3CoreRcAllocBridge (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
         (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool invH Γext ∧
-      SfC3EnvStatePlug (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
+      Sf2a2MutCastEdgeAdapter (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
         (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool st tc invH Γext ∧
       TcLowerCicInvH (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
-        (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool st tc invH 0 Γext := by
+        (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool st tc invH 0 Γext) := by
+  obtain ⟨_, hRtC, hEnvC, _⟩ :=
+    sf2a1_sf2a2_compiled_unified_bridge ro sfMissCodeSpecEnv sfMissCodeSpecEnv_mono cfg2a2
+      Spec.VEnv.empty {} hMeta
+  have hInvBr : Sf2a2ToSfC2InvBridge UnivTcCicEnvWpBase.SfFVarStore cfg2a2 Spec.VEnv.empty {}
+      sfMissCodeSpecEnv
+      (fun H fvSt Δ lps k m =>
+        SfTcCicInvAt cfg2a2 Spec.VEnv.empty {} sfMissCodeSpecEnv fvSt H Δ lps k m ∧
+        ∀ m'', SfTcCicInvAt cfg2a2 Spec.VEnv.empty {} sfMissCodeSpecEnv fvSt H Δ lps k m'' →
+          UnivTcCicRuntimeWpBase.LkNoNonMissingSyntaxMData (LiveNatIn H) m'') :=
+    { to_2a2 := fun {H Fr Δ lps k m} ⟨hm2, hns⟩ =>
+        ⟨Fr, hm2, hns m hm2, fun m' hm' => ⟨hm', hns⟩⟩ }
   obtain ⟨budC, rt, pool, st, tc, _, sortPtr, H0, S0, m0, invAll, Γext, _, _, _,
     hInv0, hfp0, hS0, hSort0, _, _, hCic, _, _, _, _, _⟩ :=
     nv_full_bundle_joint_inhabited ro
   have hc := hCic (fun _ => 0)
-  refine ⟨budC, rt, pool, st, tc, sortPtr, H0, S0, m0, invAll (fun _ => 0), Γext,
-    hInv0 (fun _ => 0), hfp0, hS0, hSort0,
+  refine ⟨⟨hRtC, hEnvC, hInvBr⟩, budC, rt, pool, st, tc, sortPtr, H0, S0, m0,
+    invAll (fun _ => 0), Γext, hInv0 (fun _ => 0), hfp0, hS0, hSort0,
     { inc_ok := hc.inc_ok
       dec_drop_ok := hc.dec_drop_ok
       levelEquiv_ok := hc.levelEquiv_ok
@@ -1103,27 +1181,19 @@ theorem nv_sfC3EnvStatePlug_and_tcLowerCicInvH_inhabited (ro : RoState) :
       exprMkSort_ok := hc.exprMkSort_ok
       litType_ok := hc.litType_ok },
     { setErr_ok := hc.setErr_ok
-      syncEnv_ok := hc.syncEnv_ok
       mapInsert_ok := hc.mapInsert_ok
       psetInsert_ok := hc.psetInsert_ok
-      isLetFvar_ok := hc.isLetFvar_ok
-      isEagerReduce_ok := hc.isEagerReduce_ok
-      isQuotInit_ok := hc.isQuotInit_ok
-      toProjIdx_ok := hc.toProjIdx_ok
       checkNatSize_ok := hc.checkNatSize_ok
-      isStrOfList_ok := hc.isStrOfList_ok
       checkLevel_ok := hc.checkLevel_ok
       lctxFindDeclFvar_ok := hc.lctxFindDeclFvar_ok
       lctxWhnfFvar_ok := hc.lctxWhnfFvar_ok
-      mapFind_whnf_sound := hc.mapFind_whnf_sound
-      mapFind_infer_sound := hc.mapFind_infer_sound
       mapFind_infer_sort_sound := hc.mapFind_infer_sort_sound
-      psetContains_defEq_sound := hc.psetContains_defEq_sound
       unfoldDef_sound := hc.unfoldDef_sound
       accel_sound := hc.accel_sound
-      isBoolTrue_sound := hc.isBoolTrue_sound
-      isNatZero_sound := hc.isNatZero_sound
       isNatSucc_sound := hc.isNatSucc_sound
+      isBoolTrue_sound := hc.isBoolTrue_sound
+      mapFind_infer_sound := hc.mapFind_infer_sound
+      psetContains_defEq_sound := hc.psetContains_defEq_sound
       strLitToCtor_sound := hc.strLitToCtor_sound },
     hc⟩
 
@@ -1139,8 +1209,8 @@ end
 #assert_std3 sfUnivTcInvH_dec_scalar_ok
 #assert_std3 sfUnivTcInvH_exprGetAppNumArgs_ok
 #assert_std3 sfUnivTcInvH_exprEqv_ok
-#assert_std3 tcLowerCicInvH_of_compiled_and_plug
+#assert_std3 tcLowerCicInvH_of_sf2a1_sf2a2
 #assert_std3 sf2a1_runtimePart_compiled_bridge
-#assert_std3 nv_sfC3EnvStatePlug_and_tcLowerCicInvH_inhabited
+#assert_std3 nv_sf2a1_sf2a2_compiled_and_tcLowerCicInvH_inhabited
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcCic

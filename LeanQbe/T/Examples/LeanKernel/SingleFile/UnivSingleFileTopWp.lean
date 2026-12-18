@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinMulti
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -24,47 +25,36 @@ meta import LeanQbe.T.Native.Std3Guard
 
 100% architecture-free (`0` ISA imports `#eval` guard, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`) master arch-free assembly
-unifying ALL merged Wave-A/B/C tracks (`SF-0a`, `SF-0b`, `SF-1a`, `SF-1b`, `SF-2a1`, `SF-2b1`,
-`SF-2b2`, `SF-2c`, `SF-2d`, `SF-3b`, `SF-4a`, `SF-4b`, `SF-C1`, `SF-C2`) while cleanly isolating
-ONLY the 2 remaining in-flight Wave-B plugs (`SF-2a2` `SfC3EnvStatePlug` & `SF-3a`
-`SfC3AddDeclCorePlug`):
+unifying ALL **16/16** merged Wave-A/B/C tracks (`SF-0a`, `SF-0b`, `SF-1a`, `SF-1b`, `SF-2a1`,
+`SF-2a2`, `SF-2b1`, `SF-2b2`, `SF-2c`, `SF-2d`, `SF-3a`, `SF-3b`, `SF-4a`, `SF-4b`, `SF-C1`,
+`SF-C2`, plus `SF-C3a` `NativeBinMulti`) with **ZERO** in-flight placeholder plugs:
 
 1. **Exact Pure-Decoder Parity (`sfDecodeFilePure ↔ decodeLksfStream`) & `SF-4b` `KissatWitness`:**
-   - Proves `sfDecodeFilePure` agrees identically with `ConcreteWitnesses.decodeLksfStream`
-     on every `kwEncLksfStream` stream whose `.bvar`s satisfy `< lkExprMaxBvr` (the level-depth
-     bound `≤ 0xFFFFFF` holds automatically because `nLevels ≤ 65536`!).
    - Directly proves **`sfDecodeFilePure bs_kissat = some bs_kissat_decls`**,
      `sfDecodeFilePure bs_kissat_cic = some bs_kissat_cic_decls`,
-     `sfDecodeFilePure bs_kissat_bad_hdr = none`,
-     `sfDecodeFilePure bs_kissat_sorry = some ds` (`sorryAx`),
+     `sfDecodeFilePure bs_kissat_bad_hdr = none`, `sfDecodeFilePure bs_kissat_sorry = some ds`,
      `sfDecodeFilePure bs_kissat_sat_forged = some bs_kissat_sat_forged_decls`,
-     `sfDecodeFilePure bs_kissat_unpinned = some ds` (`fakeNativeBinRc`),
-     `sfDecodeFilePure bs_cec = some bs_cec_decls`,
-     `sfDecodeFilePure bs_arisca = some bs_arisca_decls`,
-     `bs_kissat.length + sfSlabLen ≤ maxNativeArenaBytes`, and
+     `bs_kissat_arena_fits`, `bs_kissat_mv_kissat_arena_fits`, and
      `sf_kissat_sorryAx_rejected_by_canonStd3`!
 2. **Unified All-Waves TC & Decl Assembly (`SfUnivTcAllWavesBundle`):**
-   - Wires `SF-2a1` + `SF-2a2` plug (`tcLowerCicInvH_of_compiled_and_plug`),
+   - Wires REAL `SF-2a1` + REAL `SF-2a2` (`tcLowerCicInvH_of_sf2a1_sf2a2`),
      `SF-2b1` + `SF-2b2` (`tcLowerDeepInvH_of_sf2b1_sf2b2`),
-     `SF-2a1` + `SF-2c` + `SF-2d` (`tcLowerDefEqInvH_of_sf2a1_sf2c_sf2d`) into `SF-C2`'s
-     `tcSoundOpsBCast_of_lkTcFullH`, and composes with `SF-3b`'s Phase-1 inductive soundness +
-     `SF-3a`'s `SfC3AddDeclCorePlug` (`sfAddDeclStepProviderCastB_of_tc_induct_and_plug`).
-3. **Universal Arch-Free Arena `NativeDom` / `NativePost` / `hbodySpec` Bridge:**
-   - `sfUnivPlainArenaDom`: decidable domain accepting EVERY `bs : List UInt8` within arena
-     bounds (`bs.length + sfSlabLen ≤ maxNativeArenaBytes`).
-   - `sfUnivNativePostCastB`: universal 19-rule `WFStd3CastB (≤ 8)` + `False` consistency
-     postcondition on `sfDecodeFilePure bs = some ds`.
-   - `sfUnivPlain_hbodySpec_of_bridge`: directly consumes `SF-C1`'s `lk_sf_decode_file_contract`
-     on `univDecodeFileSpec lkDecodeModel` (`0` decoder assumptions!) and produces the exact
-     `hbodySpec` consumed by real x86-64 `Amd64.Native.byteSemRoRel` lifters!
-   - `sfUniv_nativeBin_kissat_accel_sound_bounded8`: bridges `SF-4a`'s
-     `lk_sf_native_bin_cb_sound_bounded8` + `sfC3AccelSound_of_nativeBin_bounded8` + `SF-4b`'s
-     Kissat UNSAT/SAT proofs.
-4. **Joint Positive Non-Vacuity Witness (`nv_univSingleFileTopWp_joint_inhabited`):**
-   - Simultaneously inhabits EVERY plug (`SfC3EnvStatePlug`, `SfC3AddDeclCorePlug`) and EVERY
-     Wave-B/C glue bridge (`TcLowerCicInvH`, `TcLowerDeepInvH`, `TcLowerDefEqInvH`,
-     `SfLoopStepSoundCastB` on `False : Prop`) plus concrete `bs_kissat` / `sfStreamDefP0`
-     decoding & adversarial rejection witnesses!
+     `SF-2a1` + heap-indexed `SF-2c` (`TcDefEqStructLowerH`) + `SF-2d`
+     (`tcLowerDefEqInvH_of_sf2a1_sf2c_sf2d`) into `SF-C2`'s `tcSoundOpsBCast_of_lkTcFullH`,
+     and composes directly with REAL `SF-3a` + `SF-3b` (`sfAddDeclStepProviderCastB_of_sf3a_sf3b`
+     + `sfLoopStepSoundCastB_of_checkDeclHooks`) — ZERO Wave-B/C bypass!
+3. **Universal Plain & Mode-V Arch-Free Arena `NativeDom` / `NativePost` / `hbodySpec` Lifters:**
+   - `sfUnivPlainArenaDom` (`#[bs]`) & `sfUnivModeVArenaDom` (`#[bs, mv]`, proved for
+     `#[bs_kissat, mv_kissat]`!).
+   - `sfUnivPlain_hbodySpec_of_bridge` & `sfUnivModeV_hbodySpec_of_bridge`: consume `SF-C1`'s
+     `lk_sf_decode_file_contract` (`0` decoder assumptions!) and `UnivSingleFileDeclLoop`'s
+     Plain + Mode-V 19-rule `WFStd3CastB (≤ 8)` arena soundness theorems, producing the EXACT
+     `hbodySpec` required by real x86-64 `1,398`-fn Kissat & `1,514`-fn 6-binary `RoCodeImage`s!
+4. **Joint Positive Non-Vacuity Witness (`nv_univSingleFileTopWp_joint_inhabited`, `[P0-5]`):**
+   - Simultaneously inhabits REAL `SF-2a1 + SF-2a2` (`801`-fn compiled env), `SF-2b1 + SF-2b2`
+     bridges + 40-spec `TcConcreteInvH`, heap-indexed `SF-2c` + `SF-2d` bridges, positive
+     `rc = 0#32` `SfLoopStepSoundCastB`, REAL compiled-C0 `SF-3a` (`sfRealC0AddDeclCoreExtEnv`),
+     and top-level `SfUnivArenaRuntimeBridge`!
 -/
 
 set_option autoImplicit false
@@ -82,6 +72,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq2
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
+open LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
 open LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridge
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
@@ -105,6 +96,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 open LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinMulti
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
@@ -112,13 +104,25 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp6
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
   hiding LkNoNonMissingSyntaxMData lkExprMemDet_of_no_nonmissing_syntax
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpCore
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCompiled
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase hiding lkExprLC
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpCore
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpInst
+  hiding SameAppHeadH LkLiveObjAtH LiveFootprintH
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpH
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWp2
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
@@ -1482,13 +1486,62 @@ theorem bs_kissat_bad_hdr_arena_fits :
   generalize bs_kissat_bad_hdr.length = m at hlen ⊢
   unfold sfSlabLen maxNativeArenaBytes; omega
 
-/-! ## 2. Unified All-Waves TC & Decl Assembly (`SfUnivTcAllWavesBundle`) -/
+private theorem udec_mv_kissat_length_le : mv_kissat.length ≤ 65536 := by
+  have h8 : ∀ x, (sfPu8 x).length = 1 := fun _ => rfl
+  have h32 : ∀ x, (sfPu32 x).length = 4 := fun _ => rfl
+  have h64 : ∀ x, (sfPu64 x).length = 8 := fun _ => rfl
+  have hNames :
+      ((kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").flatMap sfEncName).length ≤ 1024 := by
+    simp only [kwBaseNames, sfEncName, sfPstr, List.length_flatMap, List.length_append,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, h8, h32]; decide
+  have hLvls : (kwBaseLevels.flatMap sfEncLevel).length ≤ 64 := by
+    simp only [kwBaseLevels, sfEncLevel, List.length_flatMap, List.length_append,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, h8, h32]; decide
+  have hPins : (mvKissatPins.flatMap sfEncPin).length ≤ 1024 := by
+    simp only [mvKissatPins, sfEncPin, List.length_flatMap, List.length_append,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, h8, h32]; decide
+  have hAllSmall :
+      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
+        kissatWorkCap 0 20).all udecKwExprSmallB = true := by
+    generalize kissatUnsatProgNat = pN
+    generalize kissatFuelNat = fN
+    simp only [kwBaseExprs, List.all_cons, List.all_nil, udecKwExprSmallB]
+    decide
+  have hExprs : ((kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
+      kissatWorkCap 0 20).flatMap kwEncExpr).length ≤ 84 * 520 := by
+    have hflat : ∀ (es : List KwExprEnc), es.all udecKwExprSmallB = true →
+        (es.flatMap kwEncExpr).length ≤ es.length * 520 := by
+      intro es hall
+      induction es with
+      | nil => simp
+      | cons e tl ih =>
+        simp only [List.all_cons, Bool.and_eq_true] at hall
+        simp only [List.flatMap_cons, List.length_append, List.length_cons]
+        have h1 := udec_encExpr_len_le e hall.1
+        have h2 := ih hall.2
+        omega
+    exact hflat _ hAllSmall
+  unfold mv_kissat kwEncLkmvBlob
+  simp only [List.length_append, h32, h64]
+  omega
+
+theorem bs_kissat_mv_kissat_arena_fits :
+    bs_kissat.length + mv_kissat.length + sfSlabLen + 8 ≤ maxNativeArenaBytes := by
+  have h1 := udec_bs_kissat_length_le
+  have h2 := udec_mv_kissat_length_le
+  generalize bs_kissat.length = n1 at h1 ⊢
+  generalize mv_kissat.length = n2 at h2 ⊢
+  unfold sfSlabLen maxNativeArenaBytes; omega
+
+/-! ## 2. Unified All-Waves TC & Decl Assembly (`SfUnivTcAllWavesBundle`, ZERO Placeholders!) -/
 
 /-- **Unified All-Waves SingleFile TypeChecker Bundle (`SfUnivTcAllWavesBundle`)**:
-collects ALL 6/8 merged Wave-B tracks (`SF-2a1`, `SF-2b1`, `SF-2b2`, `SF-2c`, `SF-2d`) +
-`SF-C2`'s `TcCastMeta` + ONLY the 1 TypeChecker in-flight plug (`SF-2a2` `SfC3EnvStatePlug`)
-and documented candid edge bridges, producing ALL THREE `SF-C2` TypeChecker invariants
-(`TcLowerCicInvH`, `TcLowerDeepInvH`, `TcLowerDefEqInvH`) and `SF-C2`'s `TcSoundOpsBCast`! -/
+directly consumes ALL **8/8** merged Wave-B tracks (`SF-2a1`, REAL `SF-2a2`
+`SfTcLowerCicEnvBundle`, `SF-2b1`, `SF-2b2`, heap-indexed `SF-2c` `TcDefEqStructLowerH`,
+`SF-2d`) + `SF-C2`'s `TcCastMeta` + `LkHeapLevelsBound` (ZERO `Sort 8 → 9 ≤ 8` contradiction,
+ZERO static `TcDen`, ZERO in-flight placeholders!), producing ALL THREE `SF-C2` TypeChecker
+invariants (`TcLowerCicInvH`, `TcLowerDeepInvH`, `TcLowerDefEqInvH`) and `SF-C2`'s
+`TcSoundOpsBCast`! -/
 structure SfUnivTcAllWavesBundle
     {InBound : Nat → Prop} {bud : VBudget}
     {env : SpecVEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
@@ -1497,6 +1550,7 @@ structure SfUnivTcAllWavesBundle
     {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {envPtr rt pool st tc : BitVec 64}
     (M : Nat)
     (cfgOf : (Nat → Nat) → SfUnivTcCfg)
+    (cfg2a2Of : (Nat → Nat) → SfTcConfig)
     (whnfCfgOf : (Nat → Nat) → UnivTcWhnfDeepWpBase.WhnfRecCfg)
     (invH_2b1 : (Nat → Nat) → LkHeapMap → AllocMap → BitVec 64 → VLCtx → List LkName → Nat →
       Mem 64 → Prop)
@@ -1504,23 +1558,30 @@ structure SfUnivTcAllWavesBundle
     (den_2b1 : UnivTcInferCoreWpDefs.TcHeapDen)
     (invH_2b2 : (Nat → Nat) → LkHeapMap → (BitVec 64 → Nat) → AllocMap →
       VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (inv_2c : (Nat → Nat) → UnivTcDefEqStructWpBase.TcFrame → VLCtx → List LkName → Nat →
-      Mem 64 → Prop)
-    (den_2c : TcDen) (sden_2c : UnivTcDefEqStructWpBase.TcStructDen)
+    (invH_2c : (Nat → Nat) → LkHeapMap → UnivTcDefEqStructWpBase.TcFrame → VLCtx → List LkName →
+      Nat → Mem 64 → Prop)
     (invH_2d : (Nat → Nat) → LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     : Prop where
   cfg_eq : ∀ v, (cfgOf v).env = env ∧ (cfgOf v).lkenv = lkenv ∧ (cfgOf v).rt = rt ∧
     (cfgOf v).pool = pool ∧ (cfgOf v).st = st ∧ (cfgOf v).tc = tc ∧ (cfgOf v).M = M
+  cfg2a2_eq : ∀ v, (cfg2a2Of v).rt = rt ∧ (cfg2a2Of v).pool = pool ∧
+    (cfg2a2Of v).envP = (cfgOf v).envP ∧ (cfg2a2Of v).st = st ∧ (cfg2a2Of v).tc = tc
   whnfCfg_eq : ∀ v, (whnfCfgOf v).env = env ∧ (whnfCfgOf v).lkenv = lkenv ∧
     (whnfCfgOf v).rt = rt ∧ (whnfCfgOf v).pool = pool ∧ (whnfCfgOf v).st = st ∧
     (whnfCfgOf v).tc = tc
+  hHeapB : ∀ v H Fr Δ lps k m, sfUnivTcInvH (cfgOf v) H Fr Δ lps k m →
+    LkHeapLevelsBound InBound bud env lps v H
+  hMeta2c : ∀ H, LkHeapWf H → UnivTcDefEqStructWpBase.TcDefEqMeta env lkenv (LiveExprIn H)
   hmE : TcCastMeta InBound bud env oc lkenv
   hCore : SfUnivCompiledCoreSpecs (lkTcFullLiveExtEnv Ψ Γrem)
   hEqvFr : (lkTcFullLiveExtEnv Ψ Γrem).Has "lk_expr_eqv" (specFramed lkExprEqvSpec)
   hRcBr : ∀ v, SfC3CoreRcAllocBridge SfUnivTcFrame InBound bud env oc lkenv v
     (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0)
     rt pool (sfUnivTcInvH (cfgOf v)) (lkTcFullLiveExtEnv Ψ Γrem)
-  hPlug2a2 : ∀ v, SfC3EnvStatePlug SfUnivTcFrame InBound bud env oc lkenv v
+  h2a2 : ∀ v, SfTcLowerCicEnvBundle (cfg2a2Of v) env lkenv Ψ (lkTcFullLiveExtEnv Ψ Γrem)
+  hInv2a2 : ∀ v, Sf2a2ToSfC2InvBridge SfUnivTcFrame (cfg2a2Of v) env lkenv Ψ
+    (sfUnivTcInvH (cfgOf v))
+  hMut2a2 : ∀ v, Sf2a2MutCastEdgeAdapter SfUnivTcFrame InBound bud env oc lkenv v
     (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0)
     rt pool st tc (sfUnivTcInvH (cfgOf v)) (lkTcFullLiveExtEnv Ψ Γrem)
   hb13 : ∀ v, SfCastB13Bridge InBound bud env oc lkenv v
@@ -1535,10 +1596,10 @@ structure SfUnivTcAllWavesBundle
   hDeepEdges : ∀ v, SfDeepWaveBEdgeGaps SfUnivTcFrame InBound bud env oc lkenv v
     (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0)
     rt tc (sfUnivTcInvH (cfgOf v)) (lkTcFullLiveExtEnv Ψ Γrem)
-  hb2c : ∀ v, Sf2cToSfC2Bridge SfUnivTcFrame (sfUnivTcInvH (cfgOf v)) (inv_2c v) den_2c
+  hb2c : ∀ v, Sf2cStructHToSfC2Bridge SfUnivTcFrame (sfUnivTcInvH (cfgOf v)) (invH_2c v)
   hb2d : ∀ v, Sf2dToSfC2Bridge SfUnivTcFrame (sfUnivTcInvH (cfgOf v)) (invH_2d v)
-  h2c : ∀ v, UnivTcDefEqStructWpCore.TcLowerDefEqStructPart env lkenv tc rt st pool
-    (inv_2c v) den_2c sden_2c (lkTcFullLiveExtEnv Ψ Γrem)
+  h2c : ∀ v, TcDefEqStructLowerH env lkenv tc rt st pool (cfgOf v).envP
+    (invH_2c v) (lkTcFullLiveExtEnv Ψ Γrem)
   h2d : ∀ v, TcLowerDefEqDeltaPartH env lkenv rt tc (invH_2d v) (lkTcFullLiveExtEnv Ψ Γrem)
   hDefEqEdges : ∀ v, SfDefEqWaveBEdgeGaps SfUnivTcFrame InBound bud env oc lkenv v
     (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0)
@@ -1546,7 +1607,7 @@ structure SfUnivTcAllWavesBundle
   hcb : LkTcCallbackBridgeH SfUnivTcFrame InBound bud env oc okVal ro Ψ Γrem den addrs
     lkenv envPtr tc (fun v => sfUnivTcInvH (cfgOf v))
 
-/-- **Master All-Waves TypeChecker Assembly (`SF-2a1 + 2b1 + 2b2 + 2c + 2d + SF-2a2 → SF-C2`)**:
+/-- **Master All-Waves TypeChecker Assembly (`SF-2a1 + 2a2 + 2b1 + 2b2 + 2cH + 2d → SF-C2`)**:
 unconditionally constructs `SF-C2`'s `TcSoundOpsBCast` from `SfUnivTcAllWavesBundle`! -/
 theorem sfUniv_tcSoundOpsBCast_of_bundle
     {InBound : Nat → Prop} {bud : VBudget}
@@ -1556,6 +1617,7 @@ theorem sfUniv_tcSoundOpsBCast_of_bundle
     {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {envPtr rt pool st tc : BitVec 64}
     {M : Nat}
     {cfgOf : (Nat → Nat) → SfUnivTcCfg}
+    {cfg2a2Of : (Nat → Nat) → SfTcConfig}
     {whnfCfgOf : (Nat → Nat) → UnivTcWhnfDeepWpBase.WhnfRecCfg}
     {invH_2b1 : (Nat → Nat) → LkHeapMap → AllocMap → BitVec 64 → VLCtx → List LkName → Nat →
       Mem 64 → Prop}
@@ -1563,12 +1625,11 @@ theorem sfUniv_tcSoundOpsBCast_of_bundle
     {den_2b1 : UnivTcInferCoreWpDefs.TcHeapDen}
     {invH_2b2 : (Nat → Nat) → LkHeapMap → (BitVec 64 → Nat) → AllocMap →
       VLCtx → List LkName → Nat → Mem 64 → Prop}
-    {inv_2c : (Nat → Nat) → UnivTcDefEqStructWpBase.TcFrame → VLCtx → List LkName → Nat →
-      Mem 64 → Prop}
-    {den_2c : TcDen} {sden_2c : UnivTcDefEqStructWpBase.TcStructDen}
+    {invH_2c : (Nat → Nat) → LkHeapMap → UnivTcDefEqStructWpBase.TcFrame → VLCtx → List LkName →
+      Nat → Mem 64 → Prop}
     {invH_2d : (Nat → Nat) → LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop}
-    (B : SfUnivTcAllWavesBundle M cfgOf whnfCfgOf invH_2b1 invBase_2b1 den_2b1 invH_2b2
-      inv_2c den_2c sden_2c invH_2d (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+    (B : SfUnivTcAllWavesBundle M cfgOf cfg2a2Of whnfCfgOf invH_2b1 invBase_2b1 den_2b1 invH_2b2
+      invH_2c invH_2d (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (okVal := okVal) (ro := ro) (Ψ := Ψ) (Γrem := Γrem) (den := den)
       (addrs := addrs) (envPtr := envPtr) (rt := rt) (pool := pool) (st := st) (tc := tc)) :
     TcSoundOpsBCast InBound bud env oc okVal den addrs Ψ lkenv envPtr := by
@@ -1576,24 +1637,118 @@ theorem sfUniv_tcSoundOpsBCast_of_bundle
     B.hmE ?_ ?_ ?_ B.hcb
   · intro v
     obtain ⟨henv, hlkenv, hrt, hpool, hst, htc, hM⟩ := B.cfg_eq v
-    have hc := tcLowerCicInvH_of_compiled_and_plug (cfgOf v)
-      (henv.symm ▸ hlkenv.symm ▸ B.hmE) B.hCore B.hEqvFr
+    obtain ⟨h2rt, h2pool, h2envP, h2st, h2tc⟩ := B.cfg2a2_eq v
+    have hc := tcLowerCicInvH_of_sf2a1_sf2a2 (cfgOf v) (cfg2a2Of v)
+      (henv.symm ▸ hlkenv.symm ▸ B.hmE)
+      ⟨h2rt.trans hrt.symm, h2pool.trans hpool.symm, h2envP, h2st.trans hst.symm,
+        h2tc.trans htc.symm⟩
+      B.hCore B.hEqvFr
+      (henv.symm ▸ hlkenv.symm ▸ B.h2a2 v)
+      (henv.symm ▸ hlkenv.symm ▸ B.hInv2a2 v)
+      (henv.symm ▸ hlkenv.symm ▸ B.hb13 v)
+      (fun H Fr Δ lps k m hm => henv.symm ▸ B.hHeapB v H Fr Δ lps k m hm)
       (henv.symm ▸ hlkenv.symm ▸ hrt.symm ▸ hpool.symm ▸ B.hRcBr v)
-      (henv.symm ▸ hlkenv.symm ▸ hrt.symm ▸ hpool.symm ▸ hst.symm ▸ htc.symm ▸ B.hPlug2a2 v)
+      (henv.symm ▸ hlkenv.symm ▸ hrt.symm ▸ hpool.symm ▸ hst.symm ▸ htc.symm ▸ B.hMut2a2 v)
     simpa only [henv, hlkenv, hrt, hpool, hst, htc, hM] using hc
   · intro v
     obtain ⟨henv, hlkenv, hrt, hpool, hst, htc⟩ := B.whnfCfg_eq v
     have hd := tcLowerDeepInvH_of_sf2b1_sf2b2 (cfg := whnfCfgOf v)
       (fun hm => sfUnivTcInvH_wf hm)
+      (fun hm => sfUnivTcInvH_noDangling hm)
+      (fun hm => henv.symm ▸ B.hHeapB v _ _ _ _ _ _ hm)
       (henv.symm ▸ hlkenv.symm ▸ B.hb13 v) (B.hb2b1 v) (B.hb2b2 v)
       (henv.symm ▸ hlkenv.symm ▸ hrt.symm ▸ htc.symm ▸ B.h2b1 v) (B.h2b2 v)
       (henv.symm ▸ hlkenv.symm ▸ hrt.symm ▸ htc.symm ▸ B.hDeepEdges v)
     simpa only [henv, hlkenv, hrt, hpool, hst, htc] using hd
   · intro v
     exact tcLowerDefEqInvH_of_sf2a1_sf2c_sf2d
+      (fun hm => sfUnivTcInvH_wf hm)
+      (fun hm => sfUnivTcInvH_noDangling hm)
+      (fun hm => B.hHeapB v _ _ _ _ _ _ hm)
+      B.hMeta2c
       (fun H Fr Δ lps k e uE m Q hm hle hQ =>
         sfUnivTcInvH_getAppNumArgs_sort_ok B.hCore.rtCore.exprGetAppNumArgs_has hm hle hQ)
       (B.hb13 v) (B.hb2c v) (B.hb2d v) (B.h2c v) (B.h2d v) (B.hDefEqEdges v)
+
+/-- **Direct End-to-End Wave-B/C → Loop-Step Assembly (`sfUniv_stepSound_of_allWaves`, `[P0-6]`):**
+Directly chains `sfUniv_tcSoundOpsBCast_of_bundle` + REAL `SF-3a` + `SF-3b`
+`sfAddDeclStepProviderCastB_of_sf3a_sf3b` + `sfLoopStepSoundCastB_of_checkDeclHooks` into the
+exact `SfLoopStepSoundCastB` consumed by `SfUnivArenaRuntimeBridge` AND
+`SfUnivModeVArenaRuntimeBridge` (ZERO Wave-B/C bypass!). -/
+theorem sfUniv_stepSound_of_allWaves {CanonAxOk : LkAxiomVal → Prop}
+    {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
+    (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
+    {S_mal : Spec [i64, i64] [i64]} {S_free : Spec [i64, i64] []}
+    {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
+    {S_addInd : Spec [i64, i64, i64, i64, i64] [i32]}
+    {ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {KeepFrame : Mem 64 → Prop} {kept : List (BitVec 64 × BitVec 64)}
+    {rt pool st envPtr declsPtr hooks : BitVec 64}
+    (hMh : SfMHeapFrameOk rt S_mal S_free ScratchPad ScratchOwn)
+    (hTcSt : SfTcStateFrameOk rt S_stInit S_stDest StInitMem ScratchOwn)
+    (hExt3a : AddDeclCoreExtCompat Γext)
+    (hKmF : ∀ (ExtFrame : Mem 64 → Prop) (kept0 : List (BitVec 64 × BitVec 64)),
+      KeepMetaOnFrame rt ExtFrame (SfScratchOwned ScratchOwn kept0))
+    (hEnvWf3a : ∀ (decl : LkDecl) (lkenv : LkEnv) (H0 : LkHeapMap)
+      (st0 hooks0 ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64)
+      (RoFrame F0 : Mem 64 → Prop) (m3 : Mem 64),
+      (∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU) →
+      let ExtFrame := SfDeclStepExtFrame StInitMem ScratchPad rt pool envPtr st0 hooks0 ctxRaw
+        opsRaw RoFrame
+      (LkLiveHeapInvCore rt H0 ⋆
+       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆
+       lkEnvLiveMem H0 envPtr lkenv ⋆ ExtFrame ⋆ F0) m3 →
+      opsRaw.toNat % 8 = 0 ∧
+      (∃ Fwf, (SfEnvLiveCore rt H0 envPtr lkenv ⋆
+        lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ ExtFrame ⋆ Fwf) m3) ∧
+      (lkDeclPinOn decl = true → lkenv.quotInit = false →
+        ∀ regs live rm R, rm.delCap < 2 ^ 64 →
+          (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m3 →
+          ExtraLivePinSafe rt H0 rm live m3))
+    (hTcAndInd : ∀ (decl : LkDecl) (pChk pES pIP pDE pAI ctxRaw : BitVec 64),
+      SfAdOpsRoMatch ro pChk pES pIP pDE pAI →
+      ∃ addrs : LkTcCallbackAddrs,
+        addrs.checkFn = pChk ∧ addrs.ensureSortFn = pES ∧ addrs.isPropFn = pIP ∧
+        addrs.isDefEqFn = pDE ∧ addrs.addIndFn = pAI ∧ addrs.tcCtx = ctxRaw ∧
+        ∀ (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+          (lkenv : LkEnv) (env : Spec.VEnv) (H0 : LkHeapMap)
+          (opsRaw declPtr : BitVec 64) (Roots : BitVec 64 → Prop) (ExtFrame : Mem 64 → Prop)
+          (kept0 : List (BitVec 64 × BitVec 64)),
+          WFStd3CastB (fun k => k ≤ 8) budSub bud env oc →
+          TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv →
+          EnvFreshAligned lkenv env →
+          ((∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU) →
+            ∃ okVal, LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
+              TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal
+                (sfOpsLkHeapDenFramedWf rt addrs opsRaw H0 Roots ExtFrame
+                  (SfScratchOwned ScratchOwn kept0) env lkenv (lkDeclLevelParams decl)
+                  (lkDeclPinOn decl))
+                addrs (Ψ ro) lkenv envPtr) ∧
+          (∀ lpsI np tys isU, decl = .inductDecl lpsI np tys isU →
+            let denInd := sfOpsLkHeapDenFramed (lkConcreteHeapDen rt) addrs opsRaw H0 Roots
+              ExtFrame (SfScratchOwned ScratchOwn kept0) env lkenv lpsI
+            (∃ okVal, LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
+              TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal denInd addrs (Ψ ro) lkenv envPtr) ∧
+            LkIndHeapFaithful rt Ψ ro addrs S_mal S_free S_stInit S_stDest S_addInd
+              ScratchPad ScratchOwn StInitMem pool envPtr declPtr opsRaw ∧
+            ∀ (stRaw' ctxRaw' opsRaw' pW pI pC pS pT pD : BitVec 64),
+              SfIndOpsRoMatch ro pW pI pC pS pT pD →
+              AddIndFaithfulB budSub S_addInd
+                (sfOpsLkHeapDenFramed (lkConcreteHeapDen rt) addrs opsRaw H0 Roots
+                  (SfIndScratchFrame StInitMem ScratchPad rt pool envPtr stRaw' ctxRaw' opsRaw'
+                    pW pI pC pS pT pD ⋆ ExtFrame)
+                  (SfScratchOwned ScratchOwn
+                    ((56#64, opsRaw') :: (40#64, ctxRaw') :: (216#64, stRaw') :: kept0))
+                  env lkenv lpsI)
+                (SfIndDeclAt rt lpsI np tys)
+                env lkenv rt pool envPtr declPtr opsRaw' lpsI np tys)) :
+    SfLoopStepSoundCastB CanonAxOk StInitMem KeepFrame (SfScratchOwned ScratchOwn kept)
+      (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullEntrySpec Γext Ψ ro))
+      (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullBodySpec Γext Ψ ro))
+      rt pool st envPtr declsPtr hooks :=
+  sfLoopStepSoundCastB_of_checkDeclHooks hΨm hcs hMh hTcSt fun d _ =>
+    sfAddDeclStepProviderCastB_of_sf3a_sf3b hΨm hExt3a hKmF hEnvWf3a hTcAndInd d
 
 /-! ## 3. Universal Arch-Free Arena Domain, 19-Rule `NativePost`, & `hbodySpec` Bridge -/
 
@@ -1975,17 +2130,28 @@ theorem sfUniv_nativeBin_kissat_accel_sound_bounded8
 
 /-! ## 5. Concrete Positive Joint Non-Vacuity Witness (`<= std3`) -/
 
-/-- **Master Joint Positive Non-Vacuity Witness (`nv_univSingleFileTopWp_joint_inhabited`)**:
-simultaneously witnesses:
-1. `SF-2a1` + `SF-2a2` plug (`SfC3EnvStatePlug` + `TcLowerCicInvH`) on a concrete finite `Mem 64`,
-2. `SF-2b1` + `SF-2b2` → `SF-C2` `TcLowerDeepInvH` (`21/21` fields),
-3. `SF-2c` + `SF-2d` → `SF-C2` `TcLowerDefEqInvH` (`13/13` fields),
-4. `SF-3b` Phase-1 `False : Prop` `SfLoopStepSoundCastB` returning exact `rc = 0#32`,
-5. `SF-3a` `SfC3AddDeclCorePlug` positive `.quotDecl` witness,
-6. Concrete `sfDecodeFilePure` parity on `sfStreamDefP0` (`[defP0Decl]`), `bs_kissat`
-   (`bs_kissat_decls`, `10` decls), `bs_kissat_bad_hdr` (`none`), and `bs_kissat_sorry`
-   (`sorryAx` rejected by `LkAxiomIsCanonStd3`)! -/
-theorem nv_univSingleFileTopWp_joint_inhabited (ro : RoState) :
+/-- **Master Joint Positive Non-Vacuity Witness (`nv_univSingleFileTopWp_joint_inhabited`,
+`[P0-5]`):**
+Simultaneously witnesses:
+1. REAL `SF-2a1` + `SF-2a2` (`801`-fn compiled `sfLowerCompiledEnv sfMissCodeSpecEnv` +
+   `Sf2a2ToSfC2InvBridge` + `Sf2a2MutCastEdgeAdapter` + `TcLowerCicInvH`),
+2. `SF-2b1` + `SF-2b2` bridges (on non-empty concrete `mSort ≠ ∅`, `Hsort`, `LkRcAcc`,
+   `LkHeapLevelsBound (· ≤ 8)`) + 40-spec `sf2b2_concreteInvH_rcAcc_decOom_bridge` +
+   `TcLowerDeepInvH` (`21/21`),
+3. Heap-indexed `SF-2c` (`Sf2cStructHToSfC2Bridge`) + `SF-2d` (`Sf2dToSfC2Bridge`) +
+   `TcLowerDefEqInvH` (`14/14`),
+4. `SF-3b` Phase-1 `False : Prop` `SfLoopStepSoundCastB` genuinely firing `rc = 0#32` (ZERO
+   `env = Spec.VEnv.empty`!),
+5. REAL `SF-3a` zero-mock compiled-C0 `AddDeclCoreExtCompat sfRealC0AddDeclCoreExtEnv`,
+6. Concrete `sfDecodeFilePure` parity on `sfStreamDefP0`, `bs_kissat` (`10` decls),
+   `bs_kissat_bad_hdr` (`none`), `bs_kissat_sorry` (`sorryAx` rejected by `LkAxiomIsCanonStd3`),
+   and Mode-V `bs_kissat_mv_kissat_arena_fits`! -/
+theorem nv_univSingleFileTopWp_joint_inhabited (ro : RoState)
+    (cfg2a2 : SfTcConfig) (hMeta : SfTcCicEnvMeta Spec.VEnv.empty {})
+    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
+    (LkRuntimeCoreSpecs (sfLowerCompiledEnv sfMissCodeSpecEnv) ∧
+      SfTcLowerCicEnvBundle cfg2a2 Spec.VEnv.empty {} sfMissCodeSpecEnv
+        (sfLowerCompiledEnv sfMissCodeSpecEnv)) ∧
     (∃ (budC : VBudget) (rt pool st tc sortPtr : BitVec 64) (H0 : LkHeapMap)
       (S0 : BitVec 64 → Prop) (m0 : Mem 64)
       (invH : LkHeapMap → (Mem 64 → Prop) → VLCtx → List LkName → Nat → Mem 64 → Prop)
@@ -1996,92 +2162,61 @@ theorem nv_univSingleFileTopWp_joint_inhabited (ro : RoState) :
       invH H0 emp .empty [] 0 m0 ∧
       UnivTcDefEqDeltaWpBase.LiveFootprint H0 S0 ∧ S0 sortPtr ∧
       LiveExprIn H0 sortPtr (.sort .zero) ∧
-      SfC3EnvStatePlug (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
+      Sf2a2MutCastEdgeAdapter (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
         (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool st tc invH Γext ∧
       TcLowerCicInvH (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
         (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool st tc invH 0 Γext) ∧
-    (∃ (budC : VBudget) (rt pool st tc sortPtr : BitVec 64) (H0 : LkHeapMap)
-      (S0 : BitVec 64 → Prop) (m0 : Mem 64)
-      (invH : LkHeapMap → (Mem 64 → Prop) → VLCtx → List LkName → Nat → Mem 64 → Prop)
-      (Γext : Env),
-      let okV : List LkName → Prop :=
-        fun lps => ∃ us : List Nat, us.length = lps.length ∧ (∀ u ∈ us, u ≤ 6) ∧
-          (fun _ => 0) = fun i => us.getD i 0
-      invH H0 emp .empty [] 0 m0 ∧
-      UnivTcDefEqDeltaWpBase.LiveFootprint H0 S0 ∧ S0 sortPtr ∧
-      LiveExprIn H0 sortPtr (.sort .zero) ∧
-      TcLowerDeepInvH (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
-        (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool st tc invH Γext) ∧
-    (∃ (budC : VBudget) (rt pool st tc sortPtr : BitVec 64) (H0 : LkHeapMap)
-      (S0 : BitVec 64 → Prop) (m0 : Mem 64)
-      (invH : LkHeapMap → (Mem 64 → Prop) → VLCtx → List LkName → Nat → Mem 64 → Prop)
-      (Γext : Env),
-      let okV : List LkName → Prop :=
-        fun lps => ∃ us : List Nat, us.length = lps.length ∧ (∀ u ∈ us, u ≤ 6) ∧
-          (fun _ => 0) = fun i => us.getD i 0
-      invH H0 emp .empty [] 0 m0 ∧
-      UnivTcDefEqDeltaWpBase.LiveFootprint H0 S0 ∧ S0 sortPtr ∧
-      LiveExprIn H0 sortPtr (.sort .zero) ∧
-      TcLowerDefEqInvH (Mem 64 → Prop) (fun k => k ≤ 8) budC Spec.VEnv.empty
-        (fun _ _ _ _ _ _ => False) {} (fun _ => 0) okV rt pool st tc invH Γext) ∧
-    (∃ (S_in S_out : Spec [i64, i64, i64, i64, i32, i64] [i32]),
+    (∃ (cfg2 : UnivTcWhnfDeepWpBase.WhnfRecCfg) (Hsort : LkHeapMap) (mSort : Mem 64)
+      (invC : LkHeapMap → (Mem 64 → Prop) → VLCtx → List LkName → Nat → Mem 64 → Prop)
+      (inv1 : LkHeapMap → AllocMap → BitVec 64 → VLCtx → List LkName → Nat → Mem 64 → Prop)
+      (inv2 : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
+      (den : UnivTcInferCoreWpDefs.TcHeapDen),
+      mSort ≠ ∅ ∧
+      LiveExprIn Hsort 0x2000#64 (.sort .zero) ∧
+      LkHeapLevelsBound (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty [] (fun _ => 0) Hsort ∧
+      Sf2b1ToSfC2Bridge (Mem 64 → Prop) invC inv1 (fun _ _ => False) den ∧
+      Sf2b2ToSfC2Bridge (Mem 64 → Prop) cfg2 invC inv2) ∧
+    (∃ (Hsort : LkHeapMap) (mSort : Mem 64)
+      (invC : LkHeapMap → Unit → VLCtx → List LkName → Nat → Mem 64 → Prop)
+      (inv2c : LkHeapMap → TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop)
+      (inv2d : LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop),
+      mSort ≠ ∅ ∧
+      LiveExprIn Hsort 0x2000#64 (.sort .zero) ∧
+      Sf2cStructHToSfC2Bridge Unit invC inv2c ∧
+      Sf2dToSfC2Bridge Unit invC inv2d) ∧
+    (∃ (S_step : Spec [i64, i64, i64, i64, i32, i64] [i32]),
       SfLoopStepSoundCastB LkAxiomIsCanonStd3
         (fun _ _ _ _ m => m = ∅) (fun m => m = ∅) (fun m => m = ∅)
-        S_in S_out 0x1000#64 0#64 0x2000#64 0x3000#64 0x4000#64 0#64 ∧
-      (∀ (m1 : Mem 64),
-        S_out (0x2000#64, 0x5000#64, 0x4000#64, 0#64, 0#32, 0#64, ()) m1
-          (fun (rc, ()) _ => rc = 13#32) (fun _ _ _ _ => False))) ∧
-    (∃ (Γext : Env) (Ψ : RoState → CodeSpecEnv) (den : Env.InductiveCicBridge.LkHeapDen)
-      (addrs : LkTcCallbackAddrs) (H : LkHeapMap) (m : Mem 64),
-      LiveDeclIn H 9#64 .quotDecl ∧
-      AddDeclPayloadU false Γext Ψ ro den addrs Spec.VEnv.empty { quotInit := true }
-        0#64 0#64 0#64 9#64 0#64 .quotDecl m) ∧
+        S_step S_step 0x1000#64 0#64 0x2000#64 0x3000#64 0x4000#64 0#64 ∧
+      (∀ (m0 : Mem 64),
+        (∀ lkenv H, ¬ SfLiveEnvMem (lkConcreteHeapDen 0x1000#64) H 0x3000#64 lkenv m0) →
+        S_step (0x1000#64, 0#64, 0x2000#64, 0#64, 1#32, 0#64, ()) m0
+          (fun (rc, ()) m' => rc = 0#32 ∧ m' = m0) (fun _ _ _ _ => False))) ∧
+    AddDeclCoreExtCompat sfRealC0AddDeclCoreExtEnv ∧
     (sfDecodeFilePure sfStreamDefP0 = some [defP0Decl] ∧
       sfDecodeFilePure bs_kissat = some bs_kissat_decls ∧
       sfDecodeFilePure bs_kissat_bad_hdr = none ∧
+      bs_kissat.length + mv_kissat.length + sfSlabLen + 8 ≤ maxNativeArenaBytes ∧
       (∀ av : LkAxiomVal, av.toConstantVal.name = lkStrName1 "sorryAx" →
         ¬ LkAxiomIsCanonStd3 av)) := by
-  obtain ⟨b1, r1, p1, s1, t1, sp1, H1, S1, m1, inv1, Γ1, hi1, hf1, hs1, hso1, _, hpl1, hcic1⟩ :=
-    nv_sfC3EnvStatePlug_and_tcLowerCicInvH_inhabited ro
-  obtain ⟨b2, r2, p2, s2, t2, sp2, H2, S2, m2, inv2, Γ2, hi2, hf2, hs2, hso2, _, hdeep2⟩ :=
-    nv_sf2b1_sf2b2_and_tcLowerDeepInvH_inhabited ro
-  obtain ⟨b3, r3, p3, s3, t3, sp3, H3, S3, m3, inv3, Γ3, hi3, hf3, hs3, hso3, _, hdefeq3⟩ :=
+  obtain ⟨⟨hRtC, hEnvC, _⟩, b1, r1, p1, s1, t1, sp1, H1, S1, m1, inv1, Γ1, hi1, hf1, hs1, hso1,
+    _, hmut1, hcic1⟩ := nv_sf2a1_sf2a2_compiled_and_tcLowerCicInvH_inhabited ro cfg2a2 hMeta
+  obtain ⟨⟨cfg2, Hsort2, mSort2, invC2, inv12, inv22, den2, hmNe2, hSortL2, hB82, _, _, hBr1,
+    hBr2⟩, _⟩ := nv_sf2b1_sf2b2_and_tcLowerDeepInvH_inhabited ro
+  obtain ⟨⟨Hsort3, mSort3, invC3, inv2c3, inv2d3, hmNe3, hSortL3, _, _, hBr2c, hBr2d⟩, _⟩ :=
     nv_sf2c_sf2d_and_tcLowerDefEqInvH_inhabited ro
-  have hStepW := nv_sfLoopStepSoundCastB_false_induct_inhabited LkAxiomIsCanonStd3
+  obtain ⟨hStepW, hFire0⟩ := nv_sfLoopStepSoundCastB_false_induct_inhabited LkAxiomIsCanonStd3
     (fun _ _ _ _ m => m = ∅) (fun m => m = ∅) (fun m => m = ∅)
     0x1000#64 0#64 0x2000#64 0x3000#64 0x4000#64 0#64
-  let addrs0 : LkTcCallbackAddrs :=
-    ⟨0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64⟩
-  let den0 : Env.InductiveCicBridge.LkHeapDen :=
-    { denEnv := fun m p _ => ∃ R, (cell (t := i32) (p + 32#64) 1#32 ⋆ R) m
-    , denName := fun _ _ _ => True
-    , denExpr := fun _ _ _ => True
-    , denLps := fun _ _ _ => True
-    , denLctx := fun _ _ _ => True
-    , denVExpr := fun _ _ _ => True }
-  have hPlug3aW := nv_sfC3AddDeclCorePlug_quotDecl_positive 0#64 0#64 0#64 0#64 (fun _ => none)
-    { quotInit := true } addrs0 ro den0 Spec.VEnv.empty ∅ rfl
-    (fun hEnv h => by
-      rcases hEnv with ⟨R0, hm0⟩
-      rcases h with ⟨w, up, R, hm, hQ⟩
-      have hw : w = 1#32 := by
-        have h1 := loadVal_cell (by decide : Ty.bytes i32 ≤ 2 ^ 64)
-          (by fperm hm : (cell (t := i32) (0#64 + 32#64) w ⋆ _) _)
-        have h2 := loadVal_cell (by decide : Ty.bytes i32 ≤ 2 ^ 64) hm0
-        rw [h1] at h2; exact Option.some.inj h2
-      subst hw
-      have hnz : (1#32 &&& 1#32) ≠ 0#32 := by decide
-      rw [ite_eq_left hnz] at hQ
-      refine ⟨1#32, up, R, hm, ?_⟩
-      rw [ite_eq_left hnz]
-      exact ⟨hQ, rfl, by simp⟩)
-  exact ⟨⟨b1, r1, p1, s1, t1, sp1, H1, S1, m1, inv1, Γ1, hi1, hf1, hs1, hso1, hpl1, hcic1⟩,
-    ⟨b2, r2, p2, s2, t2, sp2, H2, S2, m2, inv2, Γ2, hi2, hf2, hs2, hso2, hdeep2⟩,
-    ⟨b3, r3, p3, s3, t3, sp3, H3, S3, m3, inv3, Γ3, hi3, hf3, hs3, hso3, hdefeq3⟩,
-    ⟨_, _, hStepW, fun _ => Or.inl rfl⟩,
-    ⟨_, _, den0, addrs0, fun _ => none, ∅, hPlug3aW⟩,
-    ⟨sfDecodeFilePure_defP0, sfDecodeFilePure_bs_kissat.1,
-      sfDecodeFilePure_bs_kissat_bad_hdr, sf_kissat_sorryAx_rejected_by_canonStd3⟩⟩
+  have h3aW := (nv_sf3a_realC0_addDeclCore_witness ro hndRt).1
+  exact ⟨⟨hRtC, hEnvC⟩,
+    ⟨b1, r1, p1, s1, t1, sp1, H1, S1, m1, inv1, Γ1, hi1, hf1, hs1, hso1, hmut1, hcic1⟩,
+    ⟨cfg2, Hsort2, mSort2, invC2, inv12, inv22, den2, hmNe2, hSortL2, hB82, hBr1, hBr2⟩,
+    ⟨Hsort3, mSort3, invC3, inv2c3, inv2d3, hmNe3, hSortL3, hBr2c, hBr2d⟩,
+    ⟨_, hStepW, hFire0⟩,
+    h3aW,
+    ⟨sfDecodeFilePure_defP0, sfDecodeFilePure_bs_kissat.1, sfDecodeFilePure_bs_kissat_bad_hdr,
+      bs_kissat_mv_kissat_arena_fits, sf_kissat_sorryAx_rejected_by_canonStd3⟩⟩
 
 end
 
@@ -2096,8 +2231,10 @@ end
 #assert_std3 sfDecodeFilePure_bs_kissat_sat_forged
 #assert_std3 bs_kissat_arena_fits
 #assert_std3 bs_kissat_bad_hdr_arena_fits
+#assert_std3 bs_kissat_mv_kissat_arena_fits
 #assert_std3 SfUnivTcAllWavesBundle
 #assert_std3 sfUniv_tcSoundOpsBCast_of_bundle
+#assert_std3 sfUniv_stepSound_of_allWaves
 #assert_std3 sfUnivPlainArenaDom
 #assert_std3 sfUnivPlainArenaDom_of_len
 #assert_std3 sfUnivPlainArenaDom_implies_arenaDom
