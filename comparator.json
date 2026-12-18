@@ -1,0 +1,6 @@
+{
+  "challenge_module": "KrakenSDMChallenge",
+  "solution_module": "KrakenSDM.Proofs.Headline",
+  "theorem_names": ["KrakenSDM.Spec.kraken_matches_sdm"],
+  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
+}
