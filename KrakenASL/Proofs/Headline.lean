@@ -1,6 +1,7 @@
 module
 
 public import KrakenASL.Proofs.AddImm
+public import KrakenASL.Proofs.Adr
 public import KrakenASL.Proofs.Branch
 public import KrakenASL.Proofs.Decode
 
@@ -67,6 +68,8 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case BR => exact Proofs.Branch.br_matches _
     case BLR => exact Proofs.Branch.blr_matches _
     case RET => exact Proofs.Branch.ret_matches _
+    case ADR => exact Proofs.Adr.adr_matches _ _
+    case ADRP => exact Proofs.Adr.adrp_matches _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/

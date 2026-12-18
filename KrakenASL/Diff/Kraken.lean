@@ -85,11 +85,33 @@ def rndTarget (bits : Nat) (pc : Int64) : R ConstExpr := do
   let off64 := Int64.ofInt off
   return if ← rndBool then .int64 off64 else .add (.int64 pc) (.int64 off64)
 
+/-- An `ADR` target: a literal offset (`adr x0, #off`) or an address (`pc + off`), within the
+21-bit byte-offset field's reach; one in 16 possibly out of range, which the encoder must reject. -/
+def rndAdrTarget (pc : Int64) : R ConstExpr := do
+  let off : Int := ((← rnd (2 ^ 21)) : Int) - 2 ^ 20
+  let off := if (← rnd 16) == 0 then off * 4 else off
+  let off64 := Int64.ofInt off
+  return if ← rndBool then .int64 off64 else .add (.int64 pc) (.int64 off64)
+
+/-- An `ADRP` target: a literal page offset (`adrp x0, #off`, a multiple of 4096, one in 16 not), an
+address (`pc + off`, any alignment), or the page of one (`:pg_hi21:`), within reach of the 21-bit
+page-offset field; one in 16 possibly out of range. -/
+def rndAdrpTarget (pc : Int64) : R ConstExpr := do
+  let pages : Int := ((← rnd (2 ^ 21)) : Int) - 2 ^ 20
+  let pages := if (← rnd 16) == 0 then pages * 4 else pages
+  let lit := pages * 4096 + (if (← rnd 16) == 0 then 2048 else 0)
+  let addr : Int := pages * 4096 + ((← rnd 4096) : Int) - 2048
+  match ← rnd 3 with
+  | 0 => return .int64 (Int64.ofInt lit)
+  | 1 => return .add (.int64 pc) (.int64 (Int64.ofInt addr))
+  | _ => return .pg_hi21 (.add (.int64 pc) (.int64 (Int64.ofInt addr)))
+
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Branches only when
-`branches` (the hardware harness cannot yet place a branch target). -/
+`branches` (the hardware harness cannot yet place a branch target); likewise the PC-relative
+`ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 11
+  let k ← rnd 13
   match if branches then k else 0 with
   | 1 => return ⟨.W64, .B (← rndTarget 26 pc)⟩
   | 2 => return ⟨.W64, .BL (← rndTarget 26 pc)⟩
@@ -101,6 +123,8 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 8 => return ⟨.W64, .BR (← rndRegOrZr .W64)⟩
   | 9 => return ⟨.W64, .BLR (← rndRegOrZr .W64)⟩
   | 10 => return ⟨.W64, .RET (← rndRegOrZr .W64)⟩
+  | 11 => return ⟨.W64, .ADR (← rndRegOrZr .W64) (← rndAdrTarget pc)⟩
+  | 12 => return ⟨.W64, .ADRP (← rndRegOrZr .W64) (← rndAdrpTarget pc)⟩
   | _ =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
