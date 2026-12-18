@@ -199,8 +199,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .pclmulqdq none a b i => s!"pclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}"
-  | .pclmulqdq (some d) a b i => s!"vpclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .pclmulqdq d x i => s!"pclmulqdq ${const i}, {avxRm aw x}, {avxRm aw d}"
+  | .vpclmulqdq d a b i => s!"vpclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

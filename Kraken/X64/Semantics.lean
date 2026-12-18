@@ -1050,13 +1050,11 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.permute2Halves b ((imm.interp! p).toBitVec.take 8)) p next))
-  -- The legacy form has no destination of its own: it writes its first source, keeps the bits above
-  -- 128, and faults on a memory operand that is not 16-byte aligned.
-  | .pclmulqdq none src1 src2 imm =>
-    src2.interp s p (checkAlign := true) (fun b s =>
-    src1.interp s p (fun a s =>
-      s.setAvxLegacy src1 (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
-  | .pclmulqdq (some dst) src1 src2 imm =>
+  | .pclmulqdq dst src imm =>
+    src.interp s p (checkAlign := true) (fun b s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .vpclmulqdq dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
