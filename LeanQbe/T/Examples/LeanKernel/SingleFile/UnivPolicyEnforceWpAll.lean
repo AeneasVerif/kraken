@@ -43,21 +43,24 @@ Wave-E Track `SF-E2c` assembly building on `SingleFile/UnivPolicyEnforceWpBase`:
      soundness of `sfCheckStreamPolicyBool`, and discharges `sfUnivStepStreamPolicyOk` with **`0`
      hypotheses** on ALL `7` streams (`bs_kissat`..`bs_arisca_cic` + `sfStreamDefP0`)!
    - Preserves `DeclAddOutcomeCastB` in `SfLoopStepSoundCastBStep` (from
-     `lkSfCheckDeclHooksSpec_castB_sound_bounded`) to eliminate the vacuity of stateless
-     `sfUnivStreamPolicyOk` across `lkSfCheckDeclsHooksSpec`, `lkSfCheckFileFromEmptySpec`,
-     `lkSfCheckFileModeVSpec`, and Mode-V `lk_sf_check_arena_native` (`sfUnivModeVArenaDomChecked`
-     + `SfStreamPolicyOn` / `sfUnivStepStreamPolicyOk`)!
-3. **Zero-Mock Compiled-C0 `lk_sf_check_expr_std3` Lifter, Mode-V Transitive Canonical-`std3`
-   Axiom Enforcement, & C0 Dynamic-Enforcement Audit:**
+     `lkSfCheckDeclHooksSpec_castB_sound_bounded`, with ZERO `SfTcStateFrameOk` obstruction!) to
+     eliminate the vacuity of stateless `sfUnivStreamPolicyOk` in `lkSfCheckDeclsHooksSpec` (and
+     completed end-to-end through `lkSfCheckFileFromEmptySpec`, `lkSfCheckFileModeVSpec`,
+     `lk_sf_check_arena_native`, and `SF-E2b` total safety in `UnivPolicyEnforceWpArena.lean`)!
+3. **Zero-Mock Compiled-C0 `lk_sf_check_expr_std3` Lifter, Mode-V Axiom Enforcement Components,
+   & C0 Dynamic-Enforcement Audit:**
    - Lifts REAL `lk_env_find_entry_state`, `lk_env_is_entry_clean`, `lk_sf_seen_find`,
      `lk_sf_dfs_push_deps`, `lk_sf_dfs_scan_cinfo`, and **`lk_sf_check_expr_std3`** (wired to REAL
      `SF-1a` `lkSfCheckCanonStd3AxiomRoSpec`, REAL `lkWpHookMod`, and REAL `Std3CleanCacheWp` —
      ZERO mocks!) directly into `sfCanonΓL1 lkSfRtLiveMod ro`, plugging straight into `SF-D2`'s
-     `sfNativeBinPlainΓ_has_native_bin_cb`!
-   - Proves that for ANY Mode-V proof checked by `lk_sf_native_bin_cb`, every axiom transitively
-     visited by `lk_sf_check_expr_std3` (live DFS via `lk_sf_check_canon_std3_axiom`, or clean-cache
-     leaf pruning under `Std3CleanInv`) is dynamically enforced to satisfy `LkAxiomIsCanonStd3`
-     (`Std3DeclPolicy`), and formalizes the full `SfC0EnforcementAudit` boundary!
+     `sfNativeBinPlainΓ_has_native_bin_cb_realStd3`!
+   - Proves the `4` Mode-V enforcement components matching `SfC0EnforcementAudit`: (i) zero-mock L1
+     lifters for `lk_sf_check_expr_std3`, `lk_sf_check_canon_std3_axiom`, and
+     `lk_sf_verify_env_pinned`; (ii) single-axiom enforcement
+     (`sfCanonΓL1_check_canon_std3_axiom_enforces_policy`); (iii) clean-cache transitive axiom
+     enforcement under `Std3CleanInv` (`std3CleanInv_enforces_canonStd3_axioms`); and (iv) gate
+     sequencing (`lkSfNbCbGates_realStd3_enforces_std3_and_pins`: `lk_sf_check_expr_std3` +
+     `lk_sf_verify_env_pinned` before native-bin dispatch), plus the full `SfC0EnforcementAudit`!
 -/
 
 set_option autoImplicit false
@@ -1181,18 +1184,20 @@ fixes `SfLoopStepSoundCastB` by retaining `DeclAddOutcomeCastB` from
            KeepFrame ⋆ F_used') m')) m
 
 /-- Directly instantiates `SfLoopStepSoundCastBStep` from
-`lkSfCheckDeclHooksSpec_castB_sound_bounded` with **ZERO** extra hypotheses! -/
+`lkSfCheckDeclHooksSpec_castB_sound_bounded` using ONLY the `StInitMem` 3-word header projection
+(ZERO `SfTcStateFrameOk` / `stDest_pres` obstruction!). -/
 theorem sfLoopStepSoundCastBStep_of_checkDeclHooks {CanonAxOk : LkAxiomVal → Prop}
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
     (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
     {S_mal : Spec [i64, i64] [i64]} {S_free : Spec [i64, i64] []}
-    {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
     {ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop}
     {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
     {KeepFrame : Mem 64 → Prop} {kept : List (BitVec 64 × BitVec 64)}
     {rt pool st envPtr declsPtr hooks : BitVec 64}
     (hMh : SfMHeapFrameOk rt S_mal S_free ScratchPad ScratchOwn)
-    (hTcSt : SfTcStateFrameOk rt S_stInit S_stDest StInitMem ScratchOwn)
+    (hStHdr : ∀ {stRaw pool envPtr : BitVec 64} {m : Mem 64}, StInitMem stRaw rt pool envPtr m →
+      ∃ R : Mem 64 → Prop,
+        (cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆ cell64 (stRaw + 16#64) envPtr ⋆ R) m)
     (hProv : ∀ d : LkDecl, SfSupportedDecl d →
       SfAddDeclStepProviderCastB Γext Ψ ro rt pool envPtr StInitMem ScratchPad ScratchOwn d) :
     SfLoopStepSoundCastBStep CanonAxOk StInitMem KeepFrame (SfScratchOwned ScratchOwn kept)
@@ -1207,14 +1212,19 @@ theorem sfLoopStepSoundCastBStep_of_checkDeclHooks {CanonAxOk : LkAxiomVal → P
     have t1 : (SfDeclsArrayMem declsPtr idx (p :: ps) ⋆
         (SfLiveEnvCore (lkConcreteHeapDen rt) H envPtr lkenv ⋆
          StInitMem st rt pool envPtr ⋆ KeepFrame ⋆ F_used)) m := by fperm hMem
-    have t2 := sep_mono (P' := cell64 (declsPtr + BitVec.ofNat 64 (idx * 8)) p ⋆
-        SfDeclsArrayMem declsPtr (idx + 1) ps) (fun _ ha => sfDeclsArrayMem_cons_split ha) t1
-    fperm t2
+    fperm (sep_mono (P' := cell64 (declsPtr + BitVec.ofNat 64 (idx * 8)) p ⋆
+      SfDeclsArrayMem declsPtr (idx + 1) ps) (fun _ ha => sfDeclsArrayMem_cons_split ha) t1)
+  have hTcHdr : SfTcStateFrameOk rt (fun _ _ _ _ => False) (fun _ _ _ _ => False)
+      StInitMem ScratchOwn :=
+    { stInit_mono := fun _ _ _ _ _ _ h _ => False.elim h
+      stDest_mono := fun _ _ _ _ _ _ h _ => False.elim h
+      stInit_header := hStHdr
+      stInit_pres := fun _ _ _ h => False.elim h
+      stDest_pres := fun _ _ h => False.elim h }
   have hStep := lkSfCheckDeclHooksSpec_castB_sound_bounded
-    (Roots := fun q => q ∈ (p :: ps))
-    (RoFrame := SfDeclsArrayMem declsPtr (idx + 1) ps ⋆ KeepFrame)
-    (F0 := cell64 (declsPtr + BitVec.ofNat 64 (idx * 8)) p ⋆ F_used)
-    hΨm hcs hMh hTcSt (hProv d hSup) hInv hArrSplit hOwn hSup (sfDeclPolicyOn_to_phase1 hPolOn)
+    (Roots := fun q => q ∈ (p :: ps)) (RoFrame := SfDeclsArrayMem declsPtr (idx + 1) ps ⋆ KeepFrame)
+    (F0 := cell64 (declsPtr + BitVec.ofNat 64 (idx * 8)) p ⋆ F_used) hΨm hcs hMh hTcHdr
+    (hProv d hSup) hInv hArrSplit hOwn hSup (sfDeclPolicyOn_to_phase1 hPolOn)
     (sfDeclsLiveIn_head hLiveArr) List.mem_cons_self hPre
   refine lkCps_mono
     (lkSfCheckDeclHooksSpec_mono hMh.mal_mono hMh.free_mono (lkAddDeclFullBodySpec_mono Γext Ψ ro))
@@ -1324,7 +1334,8 @@ private theorem pe_declLoop_castB_stepPolicy_aux {CanonAxOk : LkAxiomVal → Pro
 public section
 
 /-- **Non-Vacuous 19-Rule `lkSfCheckDeclsHooksSpec` Soundness** over step-indexed
-`SfStreamPolicyOnCastB` (unconditionally satisfiable on `bs_kissat`, `bs_cec`, `bs_arisca`!). -/
+`SfStreamPolicyOnCastB` with ZERO `SfTcStateFrameOk` / `stDest_pres` obstruction — works with
+`lkTcStateInitExtSpec` AND real freeing `lkTcStateDestroyExtSpec` (any `SpecMono S_stDest`)! -/
 theorem lkSfCheckDeclsHooksSpec_castB_stepPolicy_sound_bounded {CanonAxOk : LkAxiomVal → Prop}
     {S_mal : Spec [i64, i64] [i64]} {S_free : Spec [i64, i64] []}
     {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
@@ -1337,9 +1348,15 @@ theorem lkSfCheckDeclsHooksSpec_castB_stepPolicy_sound_bounded {CanonAxOk : LkAx
     (hDec : sfDecodeFilePure bs = some ds)
     (hPol : SfStreamPolicyOnCastB CanonAxOk VBudget.empty VBudget.empty
       (fun _ _ _ _ _ _ => False) {} Spec.VEnv.empty ds)
-    (hOutM : SpecMono S_declOut)
+    (hStIM : SpecMono S_stInit) (hStDM : SpecMono S_stDest) (hOutM : SpecMono S_declOut)
     (hMh : SfMHeapFrameOk rt S_mal S_free ScratchPad ScratchOwn)
-    (hTcSt : SfTcStateFrameOk rt S_stInit S_stDest StInitMem ScratchOwn)
+    (hStInitPres : ∀ {stRaw : BitVec 64} {P : Mem 64 → Prop} {kept : List (BitVec 64 × BitVec 64)}
+      {m : Mem 64} {K : Post [i32]}, stRaw ≠ 0#64 →
+      (LkLiveHeapInvCore rt H0 ⋆ region stRaw 216 ⋆ P) m → SfScratchOwned ScratchOwn kept m →
+      S_stInit (stRaw, rt, pool, envPtr, ()) m K (fun _ _ _ _ => False) →
+      S_stInit (stRaw, rt, pool, envPtr, ()) m (fun (ok, ()) m' => K (ok, ()) m' ∧
+        (ok ≠ 0#32 → (LkLiveHeapInvCore rt H0 ⋆ StInitMem stRaw rt pool envPtr ⋆ P) m' ∧
+          SfScratchOwned ScratchOwn kept m')) (fun _ _ _ _ => False))
     (hStep : ∀ stRaw : BitVec 64,
       SfLoopStepSoundCastBStep CanonAxOk StInitMem (ScratchPad 216#64 stRaw)
         (SfScratchOwned ScratchOwn [(216#64, stRaw)]) S_declIn S_declOut
@@ -1367,11 +1384,10 @@ theorem lkSfCheckDeclsHooksSpec_castB_stepPolicy_sound_bounded {CanonAxOk : LkAx
   by_cases hnd : BitVec.ofNat 64 ds.length ≠ 0#64 ∧ declsPtr = 0#64
   · rw [ite_eq_left hnd] at hbr ⊢; exact hErr 13#32 m0 (by decide) hbr
   rw [ite_eq_right hnd] at hbr ⊢
-  have hmCore0 : (LkLiveHeapInvCore rt H0 ⋆
-      (lkEnvLiveMem H0 envPtr {} ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F0)) m0 := by fperm hEmptyMem
-  refine hMh.mal_mono _ _ _ _ _ _
-    (hMh.mal_pres (kept := []) (by decide) hmCore0 (fun _ h => by cases h) hbr)
-    fun ⟨stRaw, ⟨⟩⟩ m1 ⟨h1, hSt1⟩ => ?_; dsimp only at h1 ⊢
+  refine hMh.mal_mono _ _ _ _ _ _ (hMh.mal_pres (kept := []) (by decide) (by fperm hEmptyMem :
+      (LkLiveHeapInvCore rt H0 ⋆ (lkEnvLiveMem H0 envPtr {} ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆
+        F0)) m0) (fun _ h => by cases h) hbr) fun ⟨stRaw, ⟨⟩⟩ m1 ⟨h1, hSt1⟩ => ?_
+  dsimp only at h1 ⊢
   by_cases hs : stRaw = 0#64; · rw [ite_eq_left hs] at h1 ⊢; exact hErr 15#32 m1 (by decide) h1
   rw [ite_eq_right hs] at h1 ⊢; obtain ⟨hm1a, hOwnSt1, _, _⟩ := hSt1 hs
   have hOwn1 : SfScratchOwned ScratchOwn [(216#64, stRaw)] m1 := fun bp hbp => by
@@ -1379,15 +1395,14 @@ theorem lkSfCheckDeclsHooksSpec_castB_stepPolicy_sound_bounded {CanonAxOk : LkAx
   have hm1 : (LkLiveHeapInvCore rt H0 ⋆ region stRaw 216 ⋆
       (ScratchPad 216#64 stRaw ⋆ lkEnvLiveMem H0 envPtr {} ⋆
        SfDeclsArrayMem declsPtr 0 ptrs ⋆ F0)) m1 := by fperm hm1a
-  refine hTcSt.stInit_mono _ _ _ _ _ _ (hTcSt.stInit_pres hs hm1 hOwn1 h1)
-    fun ⟨ok, ⟨⟩⟩ m2 ⟨h2, hOk2⟩ => ?_; dsimp only at h2 ⊢
+  refine hStIM _ _ _ _ _ _ (hStInitPres hs hm1 hOwn1 h1) fun ⟨ok, ⟨⟩⟩ m2 ⟨h2, hOk2⟩ => ?_
+  dsimp only at h2 ⊢
   by_cases hok : ok = 0#32
   · rw [ite_eq_left hok] at h2 ⊢
     exact hMh.free_mono _ _ _ _ _ _ h2 fun () m3 h3 => hErr 15#32 m3 (by decide) h3
   rw [ite_eq_right hok] at h2 ⊢; obtain ⟨hm2a, hOwn2⟩ := hOk2 hok
-  have hm2 : (SfLiveEnvCore (lkConcreteHeapDen rt) H0 envPtr {} ⋆
-      StInitMem stRaw rt pool envPtr ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆
-      ScratchPad 216#64 stRaw ⋆ F0) m2 := by
+  have hm2 : (SfLiveEnvCore (lkConcreteHeapDen rt) H0 envPtr {} ⋆ StInitMem stRaw rt pool envPtr ⋆
+      SfDeclsArrayMem declsPtr 0 ptrs ⋆ ScratchPad 216#64 stRaw ⋆ F0) m2 := by
     dsimp only [SfLiveEnvCore, lkConcreteHeapDen]; fperm hm2a
   rcases h2 with ⟨dsP, hlenP, hfitP, hlp2⟩
   have hdsLen : (BitVec.ofNat 64 ds.length).toNat = ds.length := by
@@ -1403,7 +1418,7 @@ theorem lkSfCheckDeclsHooksSpec_castB_stepPolicy_sound_bounded {CanonAxOk : LkAx
       lkCps S_free (rt, stRaw, ()) (fun () m5 => Q (rc, ()) m5) m4) m3)
     (hlenP.trans hdsLen) (sfDecodeFilePure_supported hDec).2 hPol hInv2 hLive0 hOwn2 hm2 hlp2
   refine lkSfDeclLoopSpec_mono hOutM hLpOut fun ⟨rc, ⟨⟩⟩ m3 ⟨h3, hRes3⟩ => ?_
-  refine hTcSt.stDest_mono _ _ _ _ _ _ h3 fun () _ h4 =>
+  refine hStDM _ _ _ _ _ _ h3 fun () _ h4 =>
     hMh.free_mono _ _ _ _ _ _ h4 fun () m5 hq5 => ⟨hq5, fun hrc0 => ?_⟩
   obtain ⟨budSub', bud', oc', lkenv', env', _, _, hInv3, _, _, hLe', hCons'⟩ := hRes3 hrc0
   exact ⟨budSub', bud', oc', lkenv', env', hInv3.1, hInv3.2.1, hInv3.2.2.1, hLe', hCons'⟩
