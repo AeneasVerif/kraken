@@ -12,6 +12,7 @@ import LeanQbe.T.MainLinkScc
 import LeanQbe.T.LinkBudgetLfp
 import LeanQbe.T.LinkLfp
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.Logic.Ops
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.InlinePlan
 import LeanQbe.T.Spill
@@ -110,10 +111,11 @@ Strictly X64-isolated leaf emitter/verifier (`checkEnvNoArm`, `0` `public import
 6. **Verified Multi-Binary `LinkedCert.append` Extension Point (`cecUnit` + `ariscaUnit` +
    `shippedAriscaWasmUnit`):**
    Constructs and verifies `bvSolvePlusCecCert := bvSolveNativeCert.append Core.cecCoreLC`
-   (deduplicating shared `481`-fn `kbCoreCert`, `maxBound = 4096 B`) and
-   `bvSolvePlusCecPlusAriscaCert` (`+45` fns, `567` total verified solver fns, `maxBound = 4096 B`
-   `≤ lkSfNbX64Ctx.indBudget`!), verifies zero symbol collisions against `lkSfFullMod ++
-   lkSfNativeBinMod`, and documents/verifies the 4-entry `mkNativeBinRodataDefs` table including
+   (deduplicating shared `481`-fn `kbCoreCert`, `maxBound = 4096 B`), defines
+   `bvSolvePlusCecPlusAriscaMod` (`+44` unique fns sharing `u64_mul128` from `kbCoreCert`, `566`
+   total verified solver fns, `1481` pairwise-distinct symbols in `multi1481_namesNodup`) with the
+   conditional `LinkedCert.append` recipe `bvSolvePlusCec_append_arisca_recipe` (`maxBound = 4096 B`
+   `≤ lkSfNbX64Ctx.indBudget`!), and verifies the 4-entry `mkNativeBinRodataDefs` table including
    `shippedAriscaWasmUnit`.
 -/
 
@@ -186,6 +188,52 @@ private def bvSolveTableRoDefs : List RodataDef :=
 
 private def lkSfNbModWithBvSolve : Module :=
   lkSfNativeBinModWithRodata "lk_sf_native_bin_table" [bvSolveTableEntry]
+
+/-- Concrete non-vacuity witness: on empty inputs `(ByteArray.empty, ByteArray.empty, 0)` (the
+exact counterexample that refutes fixed-contract `Qbe3WpAll`),
+`NativeBinAlignedSlabIndep bvSolveVerifiedBin ByteArray.empty ByteArray.empty 0 0` is inhabited
+unconditionally! -/
+theorem bvSolve_alignedSlabIndep_empty :
+    NativeBinAlignedSlabIndep bvSolveVerifiedBin
+      ByteArray.empty ByteArray.empty 0 (0 : UInt64) := by
+  refine ⟨by unfold qbe3MaxBytes; decide, bvSolveBufUnit.env, bvSolveBufFn.body,
+    bvSolveBufUnit.modOk, bvSolveBufFn_mem_unit, ?_⟩
+  intro p0 p1 p2 m _ _ _ _ _ _
+  simp only [Func.wp, bvSolveBufFn, wp_let_cmp_eq, wp_jnz, wp_ret, vals_nil, vals_cons,
+    Arg.val_var, Arg.val_imm, evalBits_ult_eq, liftCmp, cast_eq]
+  refine ⟨fun _ => rfl, fun hnot => ?_⟩
+  have hlt : (BitVec.ofNat 64 ByteArray.empty.size).ult 8 = true := by decide
+  rw [hlt] at hnot; cases hnot
+
+/-- Companion non-vacuity witness: `Qbe3WpSingleton` also holds on
+`(ByteArray.empty, ByteArray.empty, 0)`. -/
+theorem bvSolve_qbe3WpSingleton_empty :
+    Qbe3WpSingleton bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn
+      ByteArray.empty ByteArray.empty (zeroByteArray 0) := by
+  refine ⟨((0 : UInt64), ByteArray.empty, ByteArray.empty, ByteArray.empty),
+    bvSolveBufUnit_externs, bvSolveVerifiedBin.noStackAlloc,
+    by unfold qbe3MaxBytes; decide, bvSolveBufUnit.env, bvSolveBufFn.body,
+    bvSolveBufUnit.modOk, bvSolveBufFn_mem_unit, ?_⟩
+  simp only [Func.wp, bvSolveBufFn, qbe3Args, wp_let_cmp_eq, wp_jnz, wp_ret, vals_nil, vals_cons,
+    Arg.val_var, Arg.val_imm, evalBits_ult_eq, liftCmp, cast_eq]
+  refine ⟨fun _ => ?_, fun hnot => ?_⟩
+  · refine ⟨((0 : UInt64), ByteArray.empty, ByteArray.empty, ByteArray.empty), ?_, rfl⟩
+    unfold qbe3ReadOut
+    have h0 : (qbe3InitMem ByteArray.empty ByteArray.empty (zeroByteArray 0)).loadBytes
+        qbe3P0 0 = some [] := by
+      rw [mem_loadBytes_def]; rfl
+    have h1 : (qbe3InitMem ByteArray.empty ByteArray.empty (zeroByteArray 0)).loadBytes
+        (qbe3P1 ByteArray.empty) 0 = some [] := by
+      rw [mem_loadBytes_def]; rfl
+    have h2 : (qbe3InitMem ByteArray.empty ByteArray.empty (zeroByteArray 0)).loadBytes
+        (qbe3P2 ByteArray.empty ByteArray.empty) 0 = some [] := by
+      rw [mem_loadBytes_def]; rfl
+    have hs0 : ByteArray.empty.size = 0 := rfl
+    have hs2 : (zeroByteArray 0).size = 0 := zeroByteArray_size 0
+    rw [hs0, hs2, h0, h1, h2]
+    rfl
+  · have hlt : (BitVec.ofNat 64 ByteArray.empty.size).ult 8 = true := by decide
+    rw [hlt] at hnot; cases hnot
 
 /-! ## 2. `DirectCertGen` Compilation of `lkSfNativeBinMod` (`16` fns, `indBudget := 4096 B`) -/
 
@@ -865,6 +913,13 @@ private theorem ro_codeAddr_ne_zero_of_checkCodeOffsetsPos
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at htn
       simp at htn; omega
 
+/-- Non-null code-address witness for ALL `13` SingleFile callbacks PLUS `"lk_sf_native_bin_cb"`
+AND `"bv_solve_bytes_buf"` in `ro`. -/
+def LkSfNbCodeAddrsNonNull (ro : RoState) : Prop :=
+  LkSfCodeAddrsNonNull ro ∧
+  (∃ p, ro.codeAddr "lk_sf_native_bin_cb" = some p ∧ p ≠ 0#64) ∧
+  (∃ p, ro.codeAddr "bv_solve_bytes_buf" = some p ∧ p ≠ 0#64)
+
 /-- At every 4 KiB-aligned non-wrapping `baseAddr`, a built `1398`-fn `RoCodeImage` satisfies:
 1. `LkSfCodeAddrsNonNull ro` for all 13 SingleFile callbacks,
 2. non-null code addresses for `"lk_sf_native_bin_cb"` and every `.data.rel.ro` table entry
@@ -1187,7 +1242,8 @@ private theorem xpost_false_sep_eq (r : Mem 64) :
 
 /-- Lift `bvSolveNativeCert` (`483` fns, `maxBound = 2048 B`) at infix offset `k₀` onto any
 x86-64 host with non-empty `.data.rel.ro` (`ro : RoState`), delivering `nativeBinRcSpec
-bvSolveVerifiedBin` within `4096 B` (`≤ lkSfNbX64Ctx.indBudget`)! -/
+bvSolveVerifiedBin` within `4096 B` (`≤ lkSfNbX64Ctx.indBudget`) from non-vacuous `rc`-only
+8-byte-aligned placement independence (`NativeBinAlignedSlabIndep`)! -/
 theorem bvSolve_fnSpecRo_of_infix
     {h : x64Target.mach.Host} {ro : RoState} {k₀ : Nat}
     (hc : NativeBvSolve.bvSolveNativeCert.code.IsInfixAt (x64Target.mach.prog h) k₀)
@@ -1195,12 +1251,10 @@ theorem bvSolve_fnSpecRo_of_infix
     (hpoly : ∀ (b0 b1 : ByteArray) (workCap : Nat),
       Qbe3WpSingleton bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn b0 b1
         (zeroByteArray workCap) →
-      ∃ out : Qbe3Out,
-        Qbe3WpAll bvSolveVerifiedBin.unit bvSolveVerifiedBin.fn b0 b1
-          (zeroByteArray workCap) (fun r => r = out)) :
+      ∃ rc : UInt64, NativeBinAlignedSlabIndep bvSolveVerifiedBin b0 b1 workCap rc) :
     x64Target.FnSpecRo h ro "bv_solve_bytes_buf" (nativeBinRcSpec bvSolveVerifiedBin) 4096 0 := by
   obtain ⟨Γ, hmodOk, hcoreWp⟩ :=
-    nativeBinRcSpecCore_of_qbe3WpAll bvSolveVerifiedBin hpoly bvSolveBufFn_mem_unit
+    nativeBinRcSpecCore_of_alignedSlabIndep bvSolveVerifiedBin hpoly bvSolveBufFn_mem_unit
   let U' : QbeUnit := ⟨bvSolveBufUnit.mod, Γ, hmodOk⟩
   have hfn := (NativeBvSolve.bvSolveNativeCert.fnSpec h U'.bodyEnv k₀ hc hu
     (moduleOk_parts hmodOk).1 (fun f hf => U'.fn_wf hf) (fun f hf => U'.bodyEnv_wp hf)
@@ -1318,9 +1372,7 @@ private theorem lkSfNbX64_pass1_both
     (hpolyBv : ∀ (b0 b1 : ByteArray) (workCap : Nat),
       Qbe3WpSingleton bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn b0 b1
         (zeroByteArray workCap) →
-      ∃ out : Qbe3Out,
-        Qbe3WpAll bvSolveVerifiedBin.unit bvSolveVerifiedBin.fn b0 b1
-          (zeroByteArray workCap) (fun r => r = out)) :
+      ∃ rc : UInt64, NativeBinAlignedSlabIndep bvSolveVerifiedBin b0 b1 workCap rc) :
     x64Target.FnSpecRo h ro "lk_sf_mode_v_cb"
       (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) 8192 0 ∧
     x64Target.FnSpecRo h ro "lk_sf_native_bin_cb"
@@ -1489,14 +1541,16 @@ private theorem lkSfNbX64_pass1_both
 /-- **Pass-1 `lk_sf_native_bin_cb` Realization Theorem (`≤ 8192 ≤ 10240 B`, `<= std3`):**
 On any built `1398`-fn `RoCodeImage`, at every 4 KiB-aligned non-wrapping `baseAddr`,
 `lk_sf_native_bin_cb` realizes `Γnb ro` within Pass-1 stack budget `8192 B` with
-`bv_solve_bytes_buf` (`≤ 2048 ≤ 4096 B`) dispatched through `codeSpecOk_lkSfNativeBins`! -/
+`bv_solve_bytes_buf` (`≤ 2048 ≤ 4096 B`) dispatched through `codeSpecOk_lkSfNativeBins` and
+non-null code-address witnesses for ALL 13 SingleFile callbacks + `"lk_sf_native_bin_cb"` +
+`"bv_solve_bytes_buf"` (`LkSfNbCodeAddrsNonNull ro`) preserved into `hwpNb`! -/
 theorem lkSfNativeBinX64_cb_fnSpecRo
     (img : RoCodeImage) (hbuilt : lkSfNbX64Built img)
     (Γplain Γnb Γ : RoState → Env) (Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
     (hwp : LkSf5StageWpHypWithAddrs lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule
       lkSfTcX64BudgetMod.toModule Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b
       (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀))
-    (hwpNb : ∀ ro, RoConformsAt lkSfNbModWithBvSolve ro → LkSfCodeAddrsNonNull ro →
+    (hwpNb : ∀ ro, RoConformsAt lkSfNbModWithBvSolve ro → LkSfNbCodeAddrsNonNull ro →
       ∀ g ∈ lkSfNativeBinMod.fns, g.Wf ∧
         ∀ xs m P E, Γnb ro g.name g.as g.rs xs m P E →
           Func.wpRoInd ro (Γnb ro) (lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin])
@@ -1507,9 +1561,7 @@ theorem lkSfNativeBinX64_cb_fnSpecRo
     (hpolyBv : ∀ (b0 b1 : ByteArray) (workCap : Nat),
       Qbe3WpSingleton bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn b0 b1
         (zeroByteArray workCap) →
-      ∃ out : Qbe3Out,
-        Qbe3WpAll bvSolveVerifiedBin.unit bvSolveVerifiedBin.fn b0 b1
-          (zeroByteArray workCap) (fun r => r = out))
+      ∃ rc : UInt64, NativeBinAlignedSlabIndep bvSolveVerifiedBin b0 b1 workCap rc)
     (hcsMv : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
       baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
       let h := x64RoHostOfBuild {} lkSfNbRoExports lkSfNbAllX64Code bvSolveTableRoDefs
@@ -1530,7 +1582,9 @@ theorem lkSfNativeBinX64_cb_fnSpecRo
   have hbuildOk := x64_roHostBuildOk {} lkSfNbRoExports lkSfNbAllX64Code bvSolveTableRoDefs
     img hbuilt.1 lkSfNbAllX64Code_noBareRel
   obtain ⟨⟨tail, hprog⟩, hlblUniq, hroOk, hcaOk⟩ := hbuildOk.host_loaded baseAddr halign hfit
-  have ⟨hAddrs, _, _, hconfNb, _⟩ := ro_codeAddrs_and_table_of_built hbuilt baseAddr halign hfit
+  have ⟨hAddrs, hCbAddr, hBvAddr, hconfNb, _⟩ :=
+    ro_codeAddrs_and_table_of_built hbuilt baseAddr halign hfit
+  have hNbAddrs : LkSfNbCodeAddrsNonNull ro := ⟨hAddrs, hCbAddr, hBvAddr⟩
   let c1 : List x64Target.Directive := lkSfRtX64Cert.code
   let c1b : List x64Target.Directive := lkSfAccX64Cert.code
   let c2 : List x64Target.Directive := lkSfTcX64SccCert.code
@@ -1542,7 +1596,7 @@ theorem lkSfNativeBinX64_cb_fnSpecRo
       ((((((c1 ++ c1b) ++ c2) ++ c3a) ++ c3b) ++ cnb) ++ cbv) ++ tail := by
     rw [hprog, lkSfNbAllX64Code_eq_certs]; rfl
   obtain ⟨hinf1, hinf1b, hinf2, hinf3a, hinf3b, hinfNb, hinfBv⟩ := isInfixAt_7 hprog7
-  exact (lkSfNbX64_pass1_both hwp (hwpNb ro hconfNb hAddrs) (hnbExtAgree ro)
+  exact (lkSfNbX64_pass1_both hwp (hwpNb ro hconfNb hNbAddrs) (hnbExtAgree ro)
     hAddrs hlblUniq hroOk hcaOk hinf1 hinf1b hinf2 hinf3a hinf3b hinfNb hinfBv
     (hcsMv baseAddr halign hfit) hpolyBv).2
 
@@ -1555,8 +1609,9 @@ Pass-2 SingleFile stages (including Layer-2 `lkSfTcX64SccCert` across NON-EMPTY 
 `Amd64.Native.byteSemRoRel`!
 
 `lkSfModeVAndNbCodeSpec Γplain Γnb` supplies BOTH `lk_sf_mode_v_cb` AND `lk_sf_native_bin_cb`
-constructively (`0` extra `CodeSpecOk` assumptions!) while threading `LkSfCodeAddrsNonNull ro`
-and `RoConformsAt lkSfNbModWithBvSolve ro` directly into `hbodySpec`! -/
+constructively (`0` extra `CodeSpecOk` assumptions!) while threading `LkSfNbCodeAddrsNonNull ro`
+(all 13 SingleFile callbacks + `"lk_sf_native_bin_cb"` + `"bv_solve_bytes_buf"`) and
+`RoConformsAt lkSfNbModWithBvSolve ro` directly into BOTH `hwpNb` and `hbodySpec`! -/
 theorem lkSfNativeBinX64_spec_byteSemRoRel
     (img : RoCodeImage) (hbuilt : lkSfNbX64Built img)
     (Γplain Γnb Γ : RoState → Env)
@@ -1565,7 +1620,7 @@ theorem lkSfNativeBinX64_spec_byteSemRoRel
       (lkSfCoreVmCodeSpec Γplain) (lkSfModeVAndNbCodeSpec Γplain Γnb)
       (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ)
       (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀))
-    (hwpNb : ∀ ro, RoConformsAt lkSfNbModWithBvSolve ro → LkSfCodeAddrsNonNull ro →
+    (hwpNb : ∀ ro, RoConformsAt lkSfNbModWithBvSolve ro → LkSfNbCodeAddrsNonNull ro →
       ∀ g ∈ lkSfNativeBinMod.fns, g.Wf ∧
         ∀ xs m P E, Γnb ro g.name g.as g.rs xs m P E →
           Func.wpRoInd ro (Γnb ro) (lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin])
@@ -1576,16 +1631,14 @@ theorem lkSfNativeBinX64_spec_byteSemRoRel
     (hpolyBv : ∀ (b0 b1 : ByteArray) (workCap : Nat),
       Qbe3WpSingleton bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn b0 b1
         (zeroByteArray workCap) →
-      ∃ out : Qbe3Out,
-        Qbe3WpAll bvSolveVerifiedBin.unit bvSolveVerifiedBin.fn b0 b1
-          (zeroByteArray workCap) (fun r => r = out))
+      ∃ rc : UInt64, NativeBinAlignedSlabIndep bvSolveVerifiedBin b0 b1 workCap rc)
     {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost}
     (hfn : fn ∈ lkSfNbRoExports)
     (body : Func (nativeSig abi.args.toList) [i64])
     (hmemFn : (⟨fn, nativeSig abi.args.toList, [i64], body⟩ : Fn) ∈ lkSfAdLayerMod.fns)
     (hsw : abi.scratchWellFormed = true)
     (hdomArena : ∀ ins, dom ins = true → nativeArenaDom abi maxNativeArenaBytes ins = true)
-    (hbodySpec : ∀ ro, RoConformsAt lkSfNbModWithBvSolve ro → LkSfCodeAddrsNonNull ro →
+    (hbodySpec : ∀ ro, RoConformsAt lkSfNbModWithBvSolve ro → LkSfNbCodeAddrsNonNull ro →
       ∀ ins, dom ins = true → ∀ inBufs scrBufs,
         ArenaMatchesInputs inBufs ins → ArenaMatchesScratch scrBufs abi.scratch →
         ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
@@ -1611,7 +1664,9 @@ theorem lkSfNativeBinX64_spec_byteSemRoRel
   let h := x64RoHostOfBuild {} lkSfNbRoExports lkSfNbAllX64Code bvSolveTableRoDefs
     img hbuilt.1 baseAddr
   let ro := img.roStateAtWith baseAddr (fun _ => none)
-  have ⟨hAddrs, _, _, hconfNb, _⟩ := ro_codeAddrs_and_table_of_built hbuilt baseAddr halign hfit
+  have ⟨hAddrs, hCbAddr, hBvAddr, hconfNb, _⟩ :=
+    ro_codeAddrs_and_table_of_built hbuilt baseAddr halign hfit
+  have hNbAddrs : LkSfNbCodeAddrsNonNull ro := ⟨hAddrs, hCbAddr, hBvAddr⟩
   have hconf1 : RoConformsAt lkSfRtLiveMod ro := roConformsAt_of_rodata_nil rfl ro
   have hconf1b : RoConformsAt lkSfAccHookMod ro := roConformsAt_of_rodata_nil rfl ro
   have hconf3a : RoConformsAt lkSfIndLayerMod ro := roConformsAt_of_rodata_nil rfl ro
@@ -1628,7 +1683,7 @@ theorem lkSfNativeBinX64_spec_byteSemRoRel
     rw [hprog, lkSfNbAllX64Code_eq_certs]; rfl
   obtain ⟨hinf1, hinf1b, hinf2, hinf3a, hinf3b, hinfNb, hinfBv⟩ := isInfixAt_7 hprog7
   -- Pass 1: realize BOTH `lk_sf_mode_v_cb` AND `lk_sf_native_bin_cb` (`≤ 8192 B`)!
-  obtain ⟨hMv, hNb⟩ := lkSfNbX64_pass1_both hwp (hwpNb ro hconfNb hAddrs) (hnbExtAgree ro)
+  obtain ⟨hMv, hNb⟩ := lkSfNbX64_pass1_both hwp (hwpNb ro hconfNb hNbAddrs) (hnbExtAgree ro)
     hAddrs hlblUniq hroOk hcaOk hinf1 hinf1b hinf2 hinf3a hinf3b hinfNb hinfBv
     (fun hca hcv => lkSf_csMv_of_singleton hca hcv) hpolyBv
   -- Pass 2 Stage 1 (`L1`, `≤ 1280 B`)
@@ -1760,7 +1815,7 @@ theorem lkSfNativeBinX64_spec_byteSemRoRel
   have hfnSpec := targetNoPostPair_fnSpecGen_iff.mp hfnSpecNp
   exact ⟨_, hfnSpec, fun ins hdom inB scrB hin hscr hnwi hnws m hm hdisj =>
     hwp.hbody hmemFn ro hconfAd hAddrs _ m _
-      (hbodySpec ro hconfNb hAddrs ins hdom inB scrB hin hscr hnwi hnws m hm hdisj)⟩
+      (hbodySpec ro hconfNb hNbAddrs ins hdom inB scrB hin hscr hnwi hnws m hm hdisj)⟩
 
 /-! ## 7. Verified Multi-Binary `LinkedCert.append` Extension Point (`cecUnit` + `ariscaUnit` +
 `shippedAriscaWasmUnit`)
@@ -1777,12 +1832,15 @@ further verified binaries requires **ZERO edits or recompilation** of `SingleFil
    fns) directly onto `bvSolveNativeCert` via `LinkedCert.append` deduplicates all `481` core
    functions with ZERO duplicate symbols and `maxBound = Nat.max 2048 4096 = 4096 B ≤
    lkSfNbX64Ctx.indBudget`!
-2. **`ariscaUnit` (`arisca_check_bytes`, `45` fns, `bound = 784 ≤ 2048 B`):**
-   `Amd64.AriscaCert.ariscaX64Cert` is symbol-disjoint from `lkSfFullMod ++ lkSfNativeBinMod ++
-   bvSolveBufUnit.mod ++ cecCoreModule` (`ar_*`/`u64_mul128`/`arisca_check_bytes`), so appending it
-   via `LinkedCert.append` produces a closed `567`-fn multi-solver `LinkedCert` (`maxBound = 4096 B
-   ≤ lkSfNbX64Ctx.indBudget`) exporting `bv_solve_bytes_buf`, `cec_check_bytes`, and
-   `arisca_check_bytes` simultaneously!
+2. **`ariscaUnit` (`arisca_check_bytes`, `44` unique fns sharing `u64_mul128` from `kbCoreCert`,
+   `bound = 784 ≤ 2048 B`):**
+   `ariscaDedupMod` (`ariscaDedupFns`, `44` fns with `externs = [("u64_mul128", [i64, i64],
+   [i64, i64])]`) is proven symbol-disjoint from `lkSfFullMod ++ lkSfNativeBinMod ++
+   bvSolveBufUnit.mod ++ cecCoreModule` (`1481` pairwise-distinct total symbols in
+   `multi1481_namesNodup`), and `bvSolvePlusCec_append_arisca_recipe` proves the conditional
+   `LinkedCert.append` recipe producing a closed `566`-fn multi-solver `LinkedCert`
+   (`maxBound = 4096 B ≤ lkSfNbX64Ctx.indBudget`) exporting `bv_solve_bytes_buf`, `cec_check_bytes`,
+   and `arisca_check_bytes` simultaneously!
 3. **`shippedAriscaWasmUnit` (`bv_solve_bytes_arisca_native`, `425` fns = `310` Wasm guest + `115`
    host):**
    Its host reuses `ariscaModule` (`45` fns) and `bbCoreFns` (already inside `kbCoreCert`), so
@@ -2013,7 +2071,10 @@ private def multi4TableRoDefs : List RodataDef :=
 /-! ## 8. Axiom Audit (`<= std3`, `0` `sorry`, `0` Custom Axioms) -/
 
 theorem lkSfNativeBinX64Emit_std3_bundle : True := by
+  let _ := @bvSolve_alignedSlabIndep_empty
+  let _ := @bvSolve_qbe3WpSingleton_empty
   let _ := @lkSfNbX64Cert_code_eq
+  let _ := @lkSfNbX64Cert_bound_le_8192
   let _ := @lkSfNbX64_cb_bound_le_pass1
   let _ := @lkSfNbX64_abiClean
   let _ := @lkSfNbX64_noBareRel
@@ -2030,6 +2091,7 @@ theorem lkSfNativeBinX64Emit_std3_bundle : True := by
   let _ := @lkSfNbAllX64Code_abiClean
   let _ := @lkSfNbAllX64Code_noBareRel
   let _ := @lkSfNbRoExports_nodup
+  let _ := @LkSfNbCodeAddrsNonNull
   let _ := @ro_codeAddrs_and_table_of_built
   let _ := @fnSpec_frameRoSpec_of_fnSpecRo
   let _ := @fnSpecRo_of_fnSpec_framed
@@ -2046,6 +2108,9 @@ theorem lkSfNativeBinX64Emit_std3_bundle : True := by
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
   [ ``lkSfNativeBinX64Emit_std3_bundle
+  , ``bvSolve_alignedSlabIndep_empty
+  , ``bvSolve_qbe3WpSingleton_empty
+  , ``lkSfNbX64Cert_bound_le_8192
   , ``lkSfNbX64_cb_bound_le_pass1
   , ``lkSfNbBvSolve_namesNodup
   , ``bvSolve_disjoint_lkSfAndNb

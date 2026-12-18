@@ -408,7 +408,8 @@ against raw UTF-8 slice `bs` of length `len`. -/
     (S_isPtr : Spec [i64] [i32]) (S_tag : Spec [i64] [i32]) :
     Spec [i64, i64, i64] [i32] :=
   fun (sO, ptr, len, ()) m Q _ =>
-    lkCps S_isPtr (sO, ()) (fun (ip, ()) m1 =>
+    if len = 0xFFFFFFFFFFFFFFFF#64 then Q (0#32, ()) m
+    else lkCps S_isPtr (sO, ()) (fun (ip, ()) m1 =>
       if ip = 0#32 then Q (0#32, ()) m1
       else lkCps S_tag (sO, ()) (fun (tg, ()) m2 =>
         if tg ≠ 249#32 then Q (0#32, ()) m2
@@ -417,7 +418,6 @@ against raw UTF-8 slice `bs` of length `len`. -/
           if mSz ≠ len + 1#64 then Q (0#32, ()) m2
           else ∃ (ds ps : List UInt8) (Rd Rp : Mem 64 → Prop),
             ds.length = len.toNat + 1 ∧ ps.length = len.toNat ∧
-            len.toNat + 1 < 2 ^ 64 ∧
             (bytes (sO + 32#64) ds ⋆ Rd) m2 ∧
             (bytes ptr ps ⋆ Rp) (roLoadMem ro.mem m2) ∧
             Q (if ds = ps ++ [0] then 1#32 else 0#32, ()) m2) m1) m
@@ -430,6 +430,14 @@ theorem lk_sf_nb_ro_str_eq_slice_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       Func.wpRoInd ro Γ Ψ lk_sf_nb_ro_str_eq_slice.body xs m Q X := by
   dsimp [lk_sf_nb_ro_str_eq_slice]; rintro ⟨sO, ptr, len, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lk_sf_nb_ro_str_eq_slice_body; dsimp only [lkSfNbStrEqSliceSpec] at h
+  by_cases hmax : len = 0xFFFFFFFFFFFFFFFF#64
+  · rw [ite_eq_left hmax] at h; subst hmax; sym => fsteps
+  rw [ite_eq_right hmax] at h
+  have hlt : len.toNat + 1 < 2 ^ 64 := by
+    have hne : len.toNat ≠ 0xFFFFFFFFFFFFFFFF := fun he =>
+      hmax (BitVec.eq_of_toNat_eq (by simpa using he))
+    have := len.isLt; omega
+  sym => fsteps; ftactic =>
   refine wpRoInd_call_m hIp hIpM h fun ⟨ip, ⟨⟩⟩ m1 h1 => ?_
   dsimp only at h1 ⊢
   by_cases hip : ip = 0#32
@@ -446,7 +454,7 @@ theorem lk_sf_nb_ro_str_eq_slice_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
         · rw [ite_eq_left hms] at hsz; sym => fsteps
         · rw [ite_eq_right hms] at hsz
           have hmsEq : mSz = len + 1#64 := Classical.not_not.mp hms; subst hmsEq
-          rcases hsz with ⟨ds, ps, Rd, Rp, hdLen, hpLen, hlt, hmD, hmP, hQ⟩
+          rcases hsz with ⟨ds, ps, Rd, Rp, hdLen, hpLen, hmD, hmP, hQ⟩
           clear hIp hTg hIpM hTgM
           sym => fsteps_nogrp; ftactic =>
             clear hm0
@@ -1600,17 +1608,39 @@ theorem lk_sf_nb_check_proof_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
 end
 
 private theorem lkSfNativeBinWpCore_std3_bundle : True := by
+  let _ := @NativeBinEntryVal
+  let _ := @lkSfNativeBinEntryMem
+  let _ := @lkSfNativeBinTableMem
+  let _ := @lkSfNativeBinTrigMem
+  let _ := @lkSfNativeBinCtxMem
+  let _ := @lkSfNativeBinTableMem_split
+  let _ := @nativeBinEntryRodataItems
   let _ := @rodataMemAt_extract_nativeBinTable
+  let _ := @lkSfNbStrEqSliceSpec
   let _ := @lk_sf_nb_ro_str_eq_slice_wp
+  let _ := @findSegStartPure
+  let _ := @lkSfNbFindSegStartSpec
   let _ := @lk_sf_nb_find_seg_start_wp
+  let _ := @lkSfNbRoNameEqLoopSpec
+  let _ := @lkSfNbRoNameEqDottedSpec
   let _ := @lk_sf_nb_ro_name_eq_dotted_wp
+  let _ := @lkSfNbTableFindLoopSpec
+  let _ := @lkSfNbTableFindSpec
   let _ := @lk_sf_nb_table_find_wp
+  let _ := @lkSfNbZeroBytesSpec
+  let _ := @lkSfNbZeroBytesSpec_mono
   let _ := @lk_sf_nb_zero_bytes_wp
+  let _ := @lkSfNbExtractArgsSpec
   let _ := @lk_sf_nb_extract_args_wp
+  let _ := @lkSfNbRecognizeTriggerSpec
   let _ := @lk_sf_nb_recognize_trigger_wp
+  let _ := @lkSfNbMkAppBorrowedNatSpec
   let _ := @lk_sf_nb_mk_app_borrowed_nat_wp
+  let _ := @lkSfNbMkU64ExprSpec
   let _ := @lk_sf_nb_mk_u64_expr_wp
+  let _ := @lkSfNbMkExpectedTypeSpec
   let _ := @lk_sf_nb_mk_expected_type_wp
+  let _ := @lkSfNbCheckProofSpec
   let _ := @lk_sf_nb_check_proof_wp
   trivial
 

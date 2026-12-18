@@ -523,14 +523,15 @@ private theorem allocMap_erase_insert_self (live : AllocMap) (p : BitVec 64) (ca
   · simp [hq]
 
 /-- Native binary 6-arg contract parameterized over ANY `bin : VerifiedNativeBin` and ANY disjoint
-non-wrapping heap-allocated placements `(p0, p1, p2)` (preserving arbitrary frame `R` including
-`MultiHeapInv rt`!). -/
+non-null 8-byte-aligned non-wrapping heap-allocated placements `(p0, p1, p2)` (preserving arbitrary
+frame `R` including `MultiHeapInv rt`!). -/
 @[expose] def nativeBinRcSpec (bin : VerifiedNativeBin) : Spec qbe3Sig [i64] :=
   fun (p0, l0, p1, l1, p2, l2, ()) m Q _ =>
     ∃ (b0 b1 : ByteArray) (workCap : Nat) (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1
         (zeroByteArray workCap)) (R : Mem 64 → Prop),
       l0 = BitVec.ofNat 64 b0.size ∧ l1 = BitVec.ofNat 64 b1.size ∧
       l2 = BitVec.ofNat 64 workCap ∧
+      p0 ≠ 0#64 ∧ p1 ≠ 0#64 ∧ p2 ≠ 0#64 ∧ p2.toNat % 8 = 0 ∧
       b0.size + b1.size + workCap ≤ qbe3MaxBytes ∧
       workCap ≤ bin.maxWorkCap ∧
       ArenaNoWrap [(p0, b0.data.toList), (p1, b1.data.toList),
@@ -681,7 +682,7 @@ theorem lk_sf_nb_run_bin_preserves_multiHeapInv
       have hz0 : (0#64 : BitVec 64).toNat = 0 := rfl
       simp only [BitVec.ult, hwToNat, hz0, decide_eq_true_eq] at hw0; omega
   refine ⟨rgs2, (live.insert p0 cap0).insert p1 cap1, _, by framecalc using hm2, ?_⟩
-  rintro p2 m3 (⟨rfl, _, hm3⟩ | ⟨rgs3, cap2, hG23, hp2, _, hleReq, _, _, _, hnw2, hlv2, hm3⟩)
+  rintro p2 m3 (⟨rfl, _, hm3⟩ | ⟨rgs3, cap2, hG23, hp2, hAl2, hleReq, _, _, _, hnw2, hlv2, hm3⟩)
   · simp only [↓reduceIte]
     -- Free p1 then p0, exact zero-leak rollback!
     have hsp1 : region p1 cap1 =
@@ -783,7 +784,8 @@ theorem lk_sf_nb_run_bin_preserves_multiHeapInv
         cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
         cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
         cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ R_caller
-      refine ⟨b0, b1, workCap, hwp, R_bin, rfl, rfl, rfl, hfit, hwLe, ?_, ?_, fun m4 hm4 => ?_⟩
+      refine ⟨b0, b1, workCap, hwp, R_bin, rfl, rfl, rfl, hp0, hp1, hp2, by omega, hfit, hwLe,
+        ?_, ?_, fun m4 hm4 => ?_⟩
       · intro p hp
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
         rcases hp with rfl | rfl | rfl
@@ -871,6 +873,7 @@ automatically via `Target.FnSpecRo`'s built-in frame `R`). -/
         (zeroByteArray workCap)),
       l0 = BitVec.ofNat 64 b0.size ∧ l1 = BitVec.ofNat 64 b1.size ∧
       l2 = BitVec.ofNat 64 workCap ∧
+      p0 ≠ 0#64 ∧ p1 ≠ 0#64 ∧ p2 ≠ 0#64 ∧ p2.toNat % 8 = 0 ∧
       b0.size + b1.size + workCap ≤ qbe3MaxBytes ∧
       workCap ≤ bin.maxWorkCap ∧
       ArenaNoWrap [(p0, b0.data.toList), (p1, b1.data.toList),
@@ -887,7 +890,8 @@ theorem fnSpecRo_nativeBinRcSpec_of_core {T : Target} {h : T.mach.Host} {ro : Ro
     (hf : T.FnSpecRo h ro bin.fn (nativeBinRcSpecCore bin) n nX) :
     T.FnSpecRo h ro bin.fn (nativeBinRcSpec bin) n nX := by
   rintro ⟨p0, l0, p1, l1, p2, l2, ⟨⟩⟩ m Q X
-    ⟨b0, b1, workCap, hwp, R, rfl, rfl, rfl, hfit, hwLe, hnw, hm, hQ⟩ s ra R_out hargs hra hsp hmem
+    ⟨b0, b1, workCap, hwp, R, rfl, rfl, rfl, hp0, hp1, hp2, hal2, hfit, hwLe, hnw, hm, hQ⟩
+    s ra R_out hargs hra hsp hmem
   have hmS : ((bytes p0 b0.data.toList ⋆ bytes p1 b1.data.toList ⋆
       bytes p2 (zeroByteArray workCap).data.toList) ⋆ R) m := by framecalc using hm
   rcases sep_iff.mp hmS with ⟨mA, mR, rfl, hdisj, hmA, hmR⟩
@@ -903,7 +907,8 @@ theorem fnSpecRo_nativeBinRcSpec_of_core {T : Target} {h : T.mach.Host} {ro : Ro
     (fun r mA' => r = ((evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp).toBitVec, ()) ∧
       (region p0 b0.size ⋆ region p1 b1.size ⋆ region p2 workCap) mA')
     (fun _ _ _ _ => False)
-    ⟨b0, b1, workCap, hwp, rfl, rfl, rfl, hfit, hwLe, hnw, hmA, fun mA' hreg => ⟨rfl, hreg⟩⟩
+    ⟨b0, b1, workCap, hwp, rfl, rfl, rfl, hp0, hp1, hp2, hal2, hfit, hwLe, hnw, hmA,
+      fun mA' hreg => ⟨rfl, hreg⟩⟩
     s ra (Eq mR ⋆ R_out) hargs hra hsp hmem'
   refine eventually_weaken _ _ _ _ ?_ hev
   rintro st (⟨hpc, rets, mA', ⟨rfl, hreg⟩, hrets, hrest, hmm⟩ | ⟨_, _, _, _, hF, _⟩)
@@ -1257,53 +1262,225 @@ private theorem fn_eq_of_mem_nodup : ∀ {fns : List Fn}, (fns.map Fn.name).Nodu
     · exact absurd (hnm.symm ▸ List.mem_map_of_mem hf') hnd.1
     · exact fn_eq_of_mem_nodup hnd.2 hf' hg' hnm
 
-/-- Placement-polymorphic `rc` bridge: whenever a `bin : VerifiedNativeBin` has a
-placement-polymorphic `Qbe3WpAll` proof matching `out`, there exists a sound `ModuleOk Γ` for
-`bin.unit.mod` under which `bin.fn`'s QBE body satisfies `nativeBinRcSpecCore bin`! -/
-theorem nativeBinRcSpecCore_of_qbe3WpAll (bin : VerifiedNativeBin)
+private theorem loadBytes_isSome_of_forall_mem {m' : Mem 64} {p : BitVec 64} {n : Nat}
+    (hmem : ∀ i, i < n → p + BitVec.ofNat 64 i ∈ m') :
+    ∃ bs : List UInt8, m'.loadBytes p n = some bs := by
+  rw [mem_loadBytes_def]
+  have hrec : ∀ xs : List Nat, (∀ x ∈ xs, p + BitVec.ofNat 64 x ∈ m') →
+      ∃ bs : List UInt8, (xs.map fun j => m'.get? (p + BitVec.ofNat 64 j)).mapM id = some bs := by
+    intro xs
+    induction xs with
+    | nil => intro _; exact ⟨[], rfl⟩
+    | cons x xs ih =>
+      intro hxs
+      have hx : p + BitVec.ofNat 64 x ∈ m' := hxs x List.mem_cons_self
+      have hsome : (m'.get? (p + BitVec.ofNat 64 x)).isSome = true := by
+        rw [ExtHashMap.get?_eq_getElem?]; exact ExtHashMap.mem_iff_isSome_getElem?.mp hx
+      cases hg : m'.get? (p + BitVec.ofNat 64 x) with
+      | none => rw [hg] at hsome; cases hsome
+      | some b =>
+        obtain ⟨tl, htl⟩ := ih (fun y hy => hxs y (List.mem_cons_of_mem _ hy))
+        refine ⟨b :: tl, ?_⟩
+        simp only [List.map_cons, List.mapM_cons, id_eq, Option.bind_eq_bind, hg, htl,
+          Option.bind_some]; rfl
+  exact hrec (List.range n) (fun i hi => hmem i (List.mem_range.mp hi))
+
+private theorem loadBytes_isSome_of_bytes_sep {m m' : Mem 64} {p : BitVec 64} {xs : List UInt8}
+    {R : Mem 64 → Prop} (hm : (bytes p xs ⋆ R) m) (hdom : ∀ k, k ∈ m' ↔ k ∈ m) :
+    ∃ bs : List UInt8, m'.loadBytes p xs.length = some bs := by
+  refine loadBytes_isSome_of_forall_mem fun i hi => (hdom _).mpr ?_
+  rcases sep_iff.mp hm with ⟨m0, mR, rfl, _, hm0, _⟩
+  dsimp only [bytes] at hm0; subst hm0
+  rw [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+  exact Or.inl ((mem_At_iff _ _ _).mpr ⟨i, hi, rfl⟩)
+
+private theorem qbe3P0_ne_zero : qbe3P0 ≠ 0#64 := by
+  decide
+
+private theorem qbe3P1_ne_zero {b0 b1 : ByteArray} {workCap : Nat}
+    (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes) : qbe3P1 b0 ≠ 0#64 := by
+  intro hz
+  have htn := congrArg BitVec.toNat hz
+  dsimp only [qbe3P1, arenaStride, qbe3BaseAddr, qbe3MaxBytes] at htn hfit ⊢
+  rw [BitVec.toNat_ofNat] at htn
+  have hmod : (0x1000000000 + (b0.size / 4096 + 1) * 4096) % 2 ^ 64 =
+      0x1000000000 + (b0.size / 4096 + 1) * 4096 := Nat.mod_eq_of_lt (by omega)
+  rw [hmod] at htn; simp at htn
+
+private theorem qbe3P2_ne_zero {b0 b1 : ByteArray} {workCap : Nat}
+    (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes) : qbe3P2 b0 b1 ≠ 0#64 := by
+  intro hz
+  have htn := congrArg BitVec.toNat hz
+  dsimp only [qbe3P2, arenaStride, qbe3BaseAddr, qbe3MaxBytes] at htn hfit ⊢
+  rw [BitVec.toNat_ofNat] at htn
+  have hmod : (0x1000000000 + (b0.size / 4096 + 1) * 4096 + (b1.size / 4096 + 1) * 4096) %
+      2 ^ 64 = 0x1000000000 + (b0.size / 4096 + 1) * 4096 + (b1.size / 4096 + 1) * 4096 :=
+    Nat.mod_eq_of_lt (by omega)
+  rw [hmod] at htn; simp at htn
+
+private theorem qbe3P2_mod8 {b0 b1 : ByteArray} {workCap : Nat}
+    (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes) : (qbe3P2 b0 b1).toNat % 8 = 0 := by
+  dsimp only [qbe3P2, arenaStride, qbe3BaseAddr, qbe3MaxBytes] at hfit ⊢
+  rw [BitVec.toNat_ofNat]
+  have hmod : (0x1000000000 + (b0.size / 4096 + 1) * 4096 + (b1.size / 4096 + 1) * 4096) %
+      2 ^ 64 = 0x1000000000 + (b0.size / 4096 + 1) * 4096 + (b1.size / 4096 + 1) * 4096 :=
+    Nat.mod_eq_of_lt (by omega)
+  rw [hmod]; omega
+
+/-- Non-vacuous, `rc`-only, non-null 8-byte-aligned placement-polymorphic return-code
+specification for `bin : VerifiedNativeBin` (existential over ANY sound `ModuleOk Γ bin.unit.mod`
+— such as `Env.orRun bin.unit.env bin.unit.mod` — so internal pointer-bearing `b2'` is NOT pinned
+and 8-byte alignment of `work_ptr` matches `c0MheapMallocSpec`!). -/
+@[expose] def NativeBinAlignedSlabIndep (bin : VerifiedNativeBin) (b0 b1 : ByteArray)
+    (workCap : Nat) (rc : UInt64) : Prop :=
+  b0.size + b1.size + workCap ≤ qbe3MaxBytes ∧
+  ∃ (Γ : Env) (body : Func qbe3Sig [i64]),
+    ModuleOk Γ bin.unit.mod ∧
+    (⟨bin.fn, qbe3Sig, [i64], body⟩ : Fn) ∈ bin.unit.mod.fns ∧
+    ∀ (p0 p1 p2 : BitVec 64) (m : Mem 64),
+      p0 ≠ 0#64 → p1 ≠ 0#64 → p2 ≠ 0#64 → p2.toNat % 8 = 0 →
+      ArenaNoWrap [(p0, b0.data.toList), (p1, b1.data.toList),
+                   (p2, (zeroByteArray workCap).data.toList)] →
+      (bytes p0 b0.data.toList ⋆ bytes p1 b1.data.toList ⋆
+       bytes p2 (zeroByteArray workCap).data.toList) m →
+      Func.wp Γ body
+        (p0, BitVec.ofNat 64 b0.size, p1, BitVec.ofNat 64 b1.size,
+         p2, BitVec.ofNat 64 workCap, ()) m
+        (fun rets _ => rets.1 = rc.toBitVec)
+        (fun _ _ _ _ => False)
+
+/-- Bridge from `SingleFile/NativeBinSpec.NativeBinSlabIndep` into `NativeBinAlignedSlabIndep`. -/
+theorem NativeBinAlignedSlabIndep.of_specSlabIndep {stackBound : Nat} {bin : VerifiedNativeBin}
+    {b0 b1 : ByteArray} {workCap : Nat} {rc : UInt64}
+    (h : SingleFile.NativeBinSpec.NativeBinSlabIndep (bin.toSpecBin stackBound) b0 b1 workCap rc) :
+    NativeBinAlignedSlabIndep bin b0 b1 workCap rc := by
+  rcases h with ⟨hfit, body, hmem, hall⟩
+  refine ⟨hfit, bin.unit.env, body, bin.unit.modOk, hmem, ?_⟩
+  intro p0 p1 p2 m _ _ _ _ hnw hm
+  have hnwIn : ArenaNoWrap [(p0, b0.data.toList), (p1, b1.data.toList)] := by
+    intro x hx; apply hnw
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx ⊢
+    rcases hx with rfl | rfl
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl rfl)
+  have hnwScr : ArenaNoWrap [(p2, List.replicate workCap 0)] := by
+    intro x hx; simp only [List.mem_singleton] at hx; subst hx
+    rw [← zeroByteArray_data_toList workCap]; exact hnw _ (by simp)
+  have hmSplit : (arenaMem [(p0, b0.data.toList), (p1, b1.data.toList)] ⋆
+      arenaMem [(p2, List.replicate workCap 0)]) m := by
+    simp only [arenaMem, sep_emp, ← zeroByteArray_data_toList workCap]
+    dsimp only [bytes] at hm
+    exact hm
+  exact hall p0 p1 p2 m hnwIn hnwScr hmSplit
+
+/-- Any `NativeBinAlignedSlabIndep` witness pins `evalNativeBinRc ... hwp = rc`! -/
+theorem evalNativeBinRc_eq_of_alignedSlabIndep {bin : VerifiedNativeBin} {b0 b1 : ByteArray}
+    {workCap : Nat} {rc : UInt64}
+    (hsi : NativeBinAlignedSlabIndep bin b0 b1 workCap rc)
+    (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) :
+    evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp = rc := by
+  rcases hsi with ⟨hfit, Γ1, body, hMod1, hmem, hall⟩
+  have hfit' : b0.size + b1.size + (zeroByteArray workCap).size ≤ qbe3MaxBytes := by
+    rwa [zeroByteArray_size]
+  have hnwAll : ArenaNoWrap (qbe3Bufs b0 b1 (zeroByteArray workCap)) := qbe3Bufs_noWrap hfit'
+  have hmAll : (bytes qbe3P0 b0.data.toList ⋆ bytes (qbe3P1 b0) b1.data.toList ⋆
+      bytes (qbe3P2 b0 b1) (zeroByteArray workCap).data.toList)
+      (qbe3InitMem b0 b1 (zeroByteArray workCap)) := by
+    have hm0 := qbe3InitMem_arenaMem hfit'
+    dsimp only [qbe3Bufs, arenaMem] at hm0; rw [sep_emp] at hm0
+    dsimp only [bytes]
+    exact sep_cast hm0 (sep_assoc _ _ _).symm
+  have hbody := hall qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1)
+    (qbe3InitMem b0 b1 (zeroByteArray workCap))
+    qbe3P0_ne_zero (qbe3P1_ne_zero hfit) (qbe3P2_ne_zero hfit) (qbe3P2_mod8 hfit) hnwAll hmAll
+  have hargsEq : (qbe3P0, BitVec.ofNat 64 b0.size, qbe3P1 b0, BitVec.ofNat 64 b1.size,
+      qbe3P2 b0 b1, BitVec.ofNat 64 workCap, ()) =
+      qbe3Args b0 b1 (zeroByteArray workCap) := by
+    simp [qbe3Args, zeroByteArray_size]
+  rw [hargsEq] at hbody
+  have hwp_all : Func.wp (Env.ofModule bin.unit.mod Γ1) body
+      (qbe3Args b0 b1 (zeroByteArray workCap))
+      (qbe3InitMem b0 b1 (zeroByteArray workCap))
+      (fun rets _ => rets.1 = rc.toBitVec) (fun _ _ _ _ => False) := by
+    rcases List.mem_iff_append.mp hmem with ⟨pre, post', hsplit⟩
+    have ⟨hwf, hcalls, _⟩ := hMod1.fnsOk pre ⟨bin.fn, qbe3Sig, [i64], body⟩ post' hsplit
+    refine wp_env_agree_of_callsOk
+      (hwf Val (fun _ => Unit) Cont (fun _ => Unit) _ (Tup.units _))
+      hcalls (fun g as bs hmem_g _ _ _ _ hg => ⟨?_, hg⟩) _ hbody
+    rcases List.mem_append.mp hmem_g with hp | he
+    · exact List.mem_append_left _
+        (by rw [hsplit, List.map_append]; exact List.mem_append_left _ hp)
+    · simp [bin.externs_nil] at he
+  haveI : ModuleNoStackAlloc bin.unit.mod := ModuleNoStackAlloc.of_opsDet bin.opsDet
+  obtain ⟨e, hrun⟩ := evalQbe3Wp_witness bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) hwp
+  have hlook := lookupFnLinear_of_mem (FlatModule.ofModule_refines bin.unit.mod) hMod1.nodup hmem
+  unfold interpQbe3Call at hrun
+  rw [hlook] at hrun; dsimp only at hrun
+  have hwfB : body.Wf := hMod1.wf_mem hmem
+  have hrenorm := Func.renorm_spec hwfB hwp_all
+  dsimp only [Func.wp, Func.renorm, denoteFunc] at hrenorm
+  have hEnv := flatEnv_sound_of_moduleOk hMod1 bin.externs_nil
+    (FlatModule.ofModule_refines bin.unit.mod)
+  have hok := specInterpFlat_sound (FlatModule.ofModule bin.unit.mod)
+    (Env.ofModule bin.unit.mod Γ1) hEnv (2 ^ e) _ _ [] []
+    (pushTup (qbe3Args b0 b1 (zeroByteArray workCap)) []) (reifyFunc body)
+    (qbe3InitMem b0 b1 (zeroByteArray workCap)) .nil hrenorm
+  rw [evalNativeBinRc_eq_fst]
+  cases hs : specInterpFlat (FlatModule.ofModule bin.unit.mod) (2 ^ e) []
+      (pushTup (qbe3Args b0 b1 (zeroByteArray workCap)) []) (reifyFunc body)
+      (qbe3InitMem b0 b1 (zeroByteArray workCap)) with
+  | outOfFuel | ub | exit _ _ _ => rw [hs] at hrun; cases hrun
+  | ok rets' m'' =>
+    rw [hs] at hrun hok
+    dsimp only [SpecOk] at hok
+    unfold qbe3ReadOut at hrun
+    cases h0 : m''.loadBytes qbe3P0 b0.size <;>
+      cases h1 : m''.loadBytes (qbe3P1 b0) b1.size <;>
+      cases h2 : m''.loadBytes (qbe3P2 b0 b1) (zeroByteArray workCap).size <;>
+      simp only [h0, h1, h2] at hrun
+    · cases hrun
+    · cases hrun
+    · cases hrun
+    · cases hrun
+    · cases hrun
+    · cases hrun
+    · cases hrun
+    · have h1eq := congrArg Prod.fst (Option.some.inj hrun)
+      have hbv : (evalQbe3Wp bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) hwp).1.toBitVec =
+          rc.toBitVec := by
+        rw [← h1eq]; simpa using hok
+      exact UInt64.eq_of_toBitVec_eq hbv
+
+/-- Non-vacuous placement-polymorphic `rc` bridge: whenever `bin : VerifiedNativeBin` has an
+`rc`-only non-null 8-byte-aligned placement-polymorphic witness (`NativeBinAlignedSlabIndep`),
+`Env.orRun bin.unit.env bin.unit.mod` satisfies `ModuleOk` and realizes `nativeBinRcSpecCore bin`
+for `bin.fn`! -/
+theorem nativeBinRcSpecCore_of_alignedSlabIndep (bin : VerifiedNativeBin)
     (hpoly : ∀ (b0 b1 : ByteArray) (workCap : Nat),
       Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) →
-      ∃ out : Qbe3Out,
-        Qbe3WpAll bin.unit bin.fn b0 b1 (zeroByteArray workCap) (fun r => r = out))
+      ∃ rc : UInt64, NativeBinAlignedSlabIndep bin b0 b1 workCap rc)
     {body : Func qbe3Sig [i64]} (hmem : (⟨bin.fn, qbe3Sig, [i64], body⟩ : Fn) ∈ bin.unit.mod.fns) :
     ∃ Γ : Env, ModuleOk Γ bin.unit.mod ∧
       ∀ xs m Q X, nativeBinRcSpecCore bin xs m Q X → Func.wp Γ body xs m Q X := by
   refine ⟨Env.orRun bin.unit.env bin.unit.mod, bin.unit.modOk.orRun bin.opsDet, ?_⟩
   rintro ⟨p0, l0, p1, l1, p2, l2, ⟨⟩⟩ m Q X
-    ⟨b0, b1, workCap, hwp, rfl, rfl, rfl, hfit, _, hnw, hm, hQ⟩
-  obtain ⟨out, hall⟩ := hpoly b0 b1 workCap hwp
-  have heval : evalQbe3Wp bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) hwp = out :=
-    evalQbe3Wp_unique hwp hall.toQbe3Wp
-  rcases hall with ⟨_, _, _, body', hmem', hall_wp⟩
+    ⟨b0, b1, workCap, hwp, rfl, rfl, rfl, hp0, hp1, hp2, hal2, hfit, _, hnw, hm, hQ⟩
+  obtain ⟨rc, hsi⟩ := hpoly b0 b1 workCap hwp
+  have hevalRc : evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp = rc :=
+    evalNativeBinRc_eq_of_alignedSlabIndep hsi hwp
+  rcases hsi with ⟨_, Γ1, body', hMod1, hmem', hall⟩
   have hbodyEq : body' = body := by
     have hfnEq := fn_eq_of_mem_nodup (List.nodup_append.mp bin.unit.modOk.nodup).1 hmem' hmem rfl
     cases hfnEq; rfl
   subst hbodyEq
-  have hmA : arenaMem [(p0, b0.data.toList), (p1, b1.data.toList),
-      (p2, (zeroByteArray workCap).data.toList)] m := by
-    dsimp only [arenaMem]; rw [sep_emp]; dsimp only [bytes] at hm
-    exact sep_cast hm (sep_assoc (Eq (b0.data.toList.At p0))
-      (Eq (b1.data.toList.At p1)) (Eq ((zeroByteArray workCap).data.toList.At p2)))
-  have hwpA := hall_wp p0 p1 p2 m hnw hmA
-  have hargsEq : (p0, BitVec.ofNat 64 b0.size, p1, BitVec.ofNat 64 b1.size,
-      p2, BitVec.ofNat 64 workCap, ()) =
-      (p0, BitVec.ofNat 64 b0.size, p1, BitVec.ofNat 64 b1.size,
-      p2, BitVec.ofNat 64 (zeroByteArray workCap).size, ()) := by
-    rw [zeroByteArray_size]
-  rw [hargsEq]
+  have hwpA := hall p0 p1 p2 m hp0 hp1 hp2 hal2 hnw hm
   haveI : ModuleNoStackAlloc bin.unit.mod := ModuleNoStackAlloc.of_opsDet bin.opsDet
   rcases List.mem_iff_append.mp hmem with ⟨pre, post', hsplit⟩
-  have ⟨hwf, hcalls, _⟩ := bin.unit.modOk.fnsOk pre ⟨bin.fn, qbe3Sig, [i64], body'⟩ post' hsplit
-  have hwp_mod : Func.wp (Env.ofModule bin.unit.mod bin.unit.env) body'
+  have ⟨hwf, hcalls, _⟩ := hMod1.fnsOk pre ⟨bin.fn, qbe3Sig, [i64], body'⟩ post' hsplit
+  have hwp_mod : Func.wp (Env.ofModule bin.unit.mod Γ1) body'
       (p0, BitVec.ofNat 64 b0.size, p1, BitVec.ofNat 64 b1.size,
-       p2, BitVec.ofNat 64 (zeroByteArray workCap).size, ()) m
-      (fun rets m' =>
-        ∃ b0' b1' b2',
-          m'.loadBytes p0 b0.size = some b0' ∧
-          m'.loadBytes p1 b1.size = some b1' ∧
-          m'.loadBytes p2 (zeroByteArray workCap).size = some b2' ∧
-          (UInt64.ofBitVec rets.1, ⟨b0'.toArray⟩, ⟨b1'.toArray⟩, ⟨b2'.toArray⟩) = out)
-      (fun _ _ _ _ => False) := by
+       p2, BitVec.ofNat 64 workCap, ()) m
+      (fun rets _ => rets.1 = rc.toBitVec) (fun _ _ _ _ => False) := by
     refine wp_env_agree_of_callsOk
       (hwf Val (fun _ => Unit) Cont (fun _ => Unit) _ (Tup.units _))
       hcalls (fun g as bs hmem_g _ _ _ _ hg => ⟨?_, hg⟩) _ hwpA
@@ -1311,12 +1488,17 @@ theorem nativeBinRcSpecCore_of_qbe3WpAll (bin : VerifiedNativeBin)
     · exact List.mem_append_left _
         (by rw [hsplit, List.map_append]; exact List.mem_append_left _ hp)
     · simp [bin.externs_nil] at he
-  obtain ⟨fuel, rets, m', hrun, b0', b1', b2', hl0, hl1, hl2, hEq⟩ :=
-    interpFn_terminates_of_wp bin.unit.modOk bin.externs_nil hmem hwp_mod
+  obtain ⟨fuel, rets, m', hrun, hrcEq⟩ :=
+    interpFn_terminates_of_wp hMod1 bin.externs_nil hmem hwp_mod
   have hdom := interpFlat_mem_dom_eq fuel [] _ (reifyFunc body') m m' rets hrun
+  obtain ⟨b0', hl0⟩ := loadBytes_isSome_of_bytes_sep (p := p0) (xs := b0.data.toList)
+    (by framecalc using hm) hdom
+  obtain ⟨b1', hl1⟩ := loadBytes_isSome_of_bytes_sep (p := p1) (xs := b1.data.toList)
+    (by framecalc using hm) hdom
+  obtain ⟨b2', hl2⟩ := loadBytes_isSome_of_bytes_sep (p := p2)
+    (xs := (zeroByteArray workCap).data.toList) (by framecalc using hm) hdom
   have hrc : rets.1 = (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp).toBitVec := by
-    rw [evalNativeBinRc_eq_fst, heval]
-    exact congrArg UInt64.toBitVec (congrArg Prod.fst hEq)
+    rw [hevalRc]; exact hrcEq
   have hreg' : (region p0 b0.size ⋆ region p1 b1.size ⋆ region p2 workCap) m' := by
     have hqMax : qbe3MaxBytes ≤ 2 ^ 64 := by decide
     have hb0l : b0.data.toList.length = b0.size := Array.length_toList
@@ -1324,17 +1506,12 @@ theorem nativeBinRcSpecCore_of_qbe3WpAll (bin : VerifiedNativeBin)
     have hb2l : (zeroByteArray workCap).data.toList.length = workCap := by
       rw [zeroByteArray_data_toList, List.length_replicate]
     have h0 := regions3_of_dom_eq
-      (by rw [hb0l]; omega)
-      (by rw [hb1l]; omega)
-      (by rw [hb2l]; omega)
-      hm hdom
-      (by rwa [hb0l])
-      (by rwa [hb1l])
-      (by rw [hb2l]; rwa [zeroByteArray_size] at hl2)
+      (by rw [hb0l]; omega) (by rw [hb1l]; omega) (by rw [hb2l]; omega)
+      hm hdom hl0 hl1 hl2
     simpa [hb0l, hb1l, hb2l] using h0
   have hrun_ok : runEnv bin.unit.mod bin.fn qbe3Sig [i64]
       (p0, BitVec.ofNat 64 b0.size, p1, BitVec.ofNat 64 b1.size,
-       p2, BitVec.ofNat 64 (zeroByteArray workCap).size, ()) m Q X :=
+       p2, BitVec.ofNat 64 workCap, ()) m Q X :=
     ⟨body', fuel, .ok rets m', lookupFn_of_mem bin.unit.modOk.nodup hmem, hrun,
       (fun hc => by cases hc), by
         have hr1 : rets = (rets.1, ()) := rfl
@@ -1349,36 +1526,103 @@ a Lean `LkName`. -/
 @[expose] def lkNameOfDotted (s : String) : LkName :=
   (s.splitOn ".").foldl (fun acc seg => .str acc seg.toUTF8.toList) .anonymous
 
-/-- Syntactic codec extending `Qbe3WpKernelSound.Qbe3SyntaxCodec` with compact `Nat` & `UInt64`
-literals and `evalNativeBinRc` trigger applications (`0` ISA imports, `<= std3`). -/
+/-- Syntactic codec extending `Qbe3WpKernelSound.Qbe3SyntaxCodec` with bare packed-`Nat` byte
+literals (`lkSizedBytesNat`, matching `lk_sf_nb_extract_args`), `sized_to_ba_head` / `zero_ba_head`
+wrapper heads (matching `lk_sf_nb_mk_expected_type`), and compact `Nat`/`UInt64` literals (`0` ISA
+imports, `<= std3`). -/
 structure NativeBinSyntaxCodec where
-  base            : Qbe3SyntaxCodec
-  lkNat           : Nat → LkExpr
-  vNat            : Nat → VExpr
-  lkUInt64        : UInt64 → LkExpr
-  vUInt64         : UInt64 → VExpr
-  vUInt64Type     : VExpr
-  lkNat_ground    : ∀ n, lkExprIsGround (lkNat n) = true
-  vNat_wf         : ∀ n, (vNat n).WF 0 0
-  lkUInt64_ground : ∀ rc, lkExprIsGround (lkUInt64 rc) = true
-  lkUInt64_inj    : ∀ {a b}, lkUInt64 a = lkUInt64 b → a = b
-  vUInt64_wf      : ∀ rc, (vUInt64 rc).WF 0 0
-  vUInt64Type_wf  : vUInt64Type.WF 0 0
-  tr_nat          : ∀ env lkenv n e', TrExprS env lkenv [] .empty (lkNat n) e' → e' = vNat n
-  tr_uint64       : ∀ env lkenv rc e',
+  base                   : Qbe3SyntaxCodec
+  lkSizedBytesNat        : ByteArray → LkExpr
+  vSizedBytesNat         : ByteArray → VExpr
+  lkSizedToBaHead        : LkExpr
+  vSizedToBaHead         : VExpr
+  lkZeroBaHead           : LkExpr
+  vZeroBaHead            : VExpr
+  lkNat                  : Nat → LkExpr
+  vNat                   : Nat → VExpr
+  lkUInt64               : UInt64 → LkExpr
+  vUInt64                : UInt64 → VExpr
+  vUInt64Type            : VExpr
+  lkSizedBytesNat_ground : ∀ b, lkExprIsGround (lkSizedBytesNat b) = true
+  lkSizedBytesNat_inj    : ∀ {a b}, lkSizedBytesNat a = lkSizedBytesNat b → a = b
+  vSizedBytesNat_wf      : ∀ b, (vSizedBytesNat b).WF 0 0
+  lkSizedToBaHead_ground : lkExprIsGround lkSizedToBaHead = true
+  vSizedToBaHead_wf      : vSizedToBaHead.WF 0 0
+  lkZeroBaHead_ground    : lkExprIsGround lkZeroBaHead = true
+  vZeroBaHead_wf         : vZeroBaHead.WF 0 0
+  lkNat_ground           : ∀ n, lkExprIsGround (lkNat n) = true
+  vNat_wf                : ∀ n, (vNat n).WF 0 0
+  lkUInt64_ground        : ∀ rc, lkExprIsGround (lkUInt64 rc) = true
+  lkUInt64_inj           : ∀ {a b}, lkUInt64 a = lkUInt64 b → a = b
+  vUInt64_wf             : ∀ rc, (vUInt64 rc).WF 0 0
+  vUInt64Type_wf         : vUInt64Type.WF 0 0
+  tr_sizedBytesNat       : ∀ env lkenv b e',
+    TrExprS env lkenv [] .empty (lkSizedBytesNat b) e' → e' = vSizedBytesNat b
+  tr_sizedToBaHead       : ∀ env lkenv e',
+    TrExprS env lkenv [] .empty lkSizedToBaHead e' → e' = vSizedToBaHead
+  tr_zeroBaHead          : ∀ env lkenv e',
+    TrExprS env lkenv [] .empty lkZeroBaHead e' → e' = vZeroBaHead
+  tr_nat                 : ∀ env lkenv n e',
+    TrExprS env lkenv [] .empty (lkNat n) e' → e' = vNat n
+  tr_uint64              : ∀ env lkenv rc e',
     TrExprS env lkenv [] .empty (lkUInt64 rc) e' → e' = vUInt64 rc
 
-/-- Ground `LkExpr` trigger `((Const (lkNameOfDotted bin.triggerName) []) b0 b1 workCap hwp)`. -/
+/-- Ground `LkExpr` trigger `((((Const trigName []) b0_nat) b1_nat) workCap) hwp` with bare
+`NatLit` arguments matching `lk_sf_nb_extract_args`. -/
 @[expose] def lkMkEvalNativeBinRcApp (C : NativeBinSyntaxCodec) (bin : VerifiedNativeBin)
     (b0 b1 : ByteArray) (workCap : Nat) (hwp : LkExpr) : LkExpr :=
   lkMkAppSpine (.const (lkNameOfDotted bin.triggerName) [])
-    [C.base.lkBytes b0, C.base.lkBytes b1, C.lkNat workCap, hwp]
+    [C.lkSizedBytesNat b0, C.lkSizedBytesNat b1, C.lkNat workCap, hwp]
 
-/-- Layer 1A `VExpr` trigger for `evalNativeBinRc`. -/
+/-- Layer 1A `VExpr` trigger for `evalNativeBinRc` with bare `Nat` byte encodings matching
+`lk_sf_nb_extract_args`. -/
 @[expose] def vMkEvalNativeBinRcApp (C : NativeBinSyntaxCodec) (bin : VerifiedNativeBin)
     (b0 b1 : ByteArray) (workCap : Nat) (hwp' : VExpr) : VExpr :=
   VExpr.apps (.const (lkNameToVName (lkNameOfDotted bin.triggerName)) [])
-    [C.base.vBytes b0, C.base.vBytes b1, C.vNat workCap, hwp']
+    [C.vSizedBytesNat b0, C.vSizedBytesNat b1, C.vNat workCap, hwp']
+
+/-- Ground `LkExpr` expected proof-gate type matching `lk_sf_nb_mk_expected_type`:
+`Qbe3WpSingleton bin.unit.mod bin.fn (sized_to_ba b0_nat) (sized_to_ba b1_nat) (zero_ba wcap)`. -/
+@[expose] def lkMkNbExpectedSingletonType (ns : Qbe3KernelNames) (C : NativeBinSyntaxCodec)
+    (bin : VerifiedNativeBin) (b0 b1 : ByteArray) (workCap : Nat) : LkExpr :=
+  lkMkAppSpine (.const ns.qbe3WpSingletonName [])
+    [C.base.lkMod bin.unit.mod, C.base.lkSym bin.fn,
+     .app C.lkSizedToBaHead (C.lkSizedBytesNat b0),
+     .app C.lkSizedToBaHead (C.lkSizedBytesNat b1),
+     .app C.lkZeroBaHead (C.lkNat workCap)]
+
+/-- Layer 1A `VExpr` expected proof-gate type matching `lk_sf_nb_mk_expected_type`. -/
+@[expose] def vMkNbExpectedSingletonApp (ns : Qbe3KernelNames) (C : NativeBinSyntaxCodec)
+    (bin : VerifiedNativeBin) (b0 b1 : ByteArray) (workCap : Nat) : VExpr :=
+  VExpr.apps (.const (lkNameToVName ns.qbe3WpSingletonName) [])
+    [C.base.vMod bin.unit.mod, C.base.vSym bin.fn,
+     .app C.vSizedToBaHead (C.vSizedBytesNat b0),
+     .app C.vSizedToBaHead (C.vSizedBytesNat b1),
+     .app C.vZeroBaHead (C.vNat workCap)]
+
+theorem trExprS_nbExpectedSingletonType_inv {env : SpecVEnv} {lkenv : LkEnv}
+    {ns : Qbe3KernelNames} {C : NativeBinSyntaxCodec} {bin : VerifiedNativeBin}
+    {b0 b1 : ByteArray} {workCap : Nat} {ty' : VExpr}
+    (h : TrExprS env lkenv [] .empty
+      (lkMkNbExpectedSingletonType ns C bin b0 b1 workCap) ty') :
+    ty' = vMkNbExpectedSingletonApp ns C bin b0 b1 workCap := by
+  unfold lkMkNbExpectedSingletonType lkMkAppSpine at h
+  dsimp only [List.foldl] at h
+  cases h with | app h4 ha5 =>
+  cases h4 with | app h3 ha4 =>
+  cases h3 with | app h2 ha3 =>
+  cases h2 with | app h1 ha2 =>
+  cases h1 with | app h0 ha1 =>
+  cases ha3 with | app hs0 hb0 =>
+  cases ha4 with | app hs1 hb1 =>
+  cases ha5 with | app hz0 hwc =>
+  cases h0 with | const hus =>
+  cases hus
+  rw [C.base.tr_mod _ _ _ _ ha1, C.base.tr_sym _ _ _ _ ha2,
+    C.tr_sizedToBaHead _ _ _ hs0, C.tr_sizedBytesNat _ _ _ _ hb0,
+    C.tr_sizedToBaHead _ _ _ hs1, C.tr_sizedBytesNat _ _ _ _ hb1,
+    C.tr_zeroBaHead _ _ _ hz0, C.tr_nat _ _ _ _ hwc]
+  rfl
 
 private theorem vMkEvalNativeBinRcApp_wf (C : NativeBinSyntaxCodec) (bin : VerifiedNativeBin)
     (b0 b1 : ByteArray) (workCap : Nat) {hwp' : VExpr} (hh : hwp'.WF 0 0) :
@@ -1387,13 +1631,31 @@ private theorem vMkEvalNativeBinRcApp_wf (C : NativeBinSyntaxCodec) (bin : Verif
   dsimp only [List.foldl]
   have hc : (VExpr.const (lkNameToVName (lkNameOfDotted bin.triggerName)) []).WF 0 0 :=
     ⟨(fun _ h => nomatch h), trivial⟩
-  have h1 : (VExpr.app _ (C.base.vBytes b0)).WF 0 0 :=
-    ⟨⟨hc.1, (C.base.vBytes_wf b0).1⟩, ⟨hc.2, (C.base.vBytes_wf b0).2⟩⟩
-  have h2 : (VExpr.app _ (C.base.vBytes b1)).WF 0 0 :=
-    ⟨⟨h1.1, (C.base.vBytes_wf b1).1⟩, ⟨h1.2, (C.base.vBytes_wf b1).2⟩⟩
+  have h1 : (VExpr.app _ (C.vSizedBytesNat b0)).WF 0 0 :=
+    ⟨⟨hc.1, (C.vSizedBytesNat_wf b0).1⟩, ⟨hc.2, (C.vSizedBytesNat_wf b0).2⟩⟩
+  have h2 : (VExpr.app _ (C.vSizedBytesNat b1)).WF 0 0 :=
+    ⟨⟨h1.1, (C.vSizedBytesNat_wf b1).1⟩, ⟨h1.2, (C.vSizedBytesNat_wf b1).2⟩⟩
   have h3 : (VExpr.app _ (C.vNat workCap)).WF 0 0 :=
     ⟨⟨h2.1, (C.vNat_wf workCap).1⟩, ⟨h2.2, (C.vNat_wf workCap).2⟩⟩
   exact ⟨⟨h3.1, hh.1⟩, ⟨h3.2, hh.2⟩⟩
+
+private theorem qbe3WpSingleton_of_hasTypeB.{u} {InBound : Nat → Prop}
+    (H : SemHierarchy.{u} InBound)
+    {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec} {bud : VBudget} {env : SpecVEnv}
+    (hwf : WFStd3B InBound bud env) (hfaith : VEnvFaithfulQbe3.{u} InBound ns C bud env)
+    {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h' : VExpr}
+    (hwfMod : ModuleWf mod)
+    (hty : HasTypeB InBound bud env 0 (fun _ => 0) [] h'
+      (vMkQbe3WpSingletonApp ns C mod fn b0 b1 b2)) :
+    Qbe3WpSingleton mod fn b0 b1 b2 := by
+  obtain ⟨hcl, _, M, hM, _, hhooks⟩ := wfStd3B_model_exists H hwf
+  have hCanEq : HasCanonicalEq H M := (hhooks.1 hfaith.has_eq).1
+  by_cases hOk : Qbe3WpSingleton mod fn b0 b1 b2
+  · exact hOk
+  · have hsd := hty.sound hcl hM .nil
+    have hmem := hsd.2.1.sEq_mem_left hsd.2.2
+    exact False.elim
+      (hfaith.singleton_uninhabited_of_not hcl hM hCanEq mod fn b0 b1 b2 hwfMod hOk ⟨_, hmem⟩)
 
 /-- Parametric `EnvPinned` contract over ANY `bins : List VerifiedNativeBin` extending
 `LkEnvPinnedForQbe3`. -/
@@ -1408,22 +1670,29 @@ structure LkEnvPinnedForNativeBins (ns : Qbe3KernelNames) (C : NativeBinSyntaxCo
     ∀ bin ∈ bins, ∀ (b0 b1 : ByteArray) (workCap : Nat)
       (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h : LkExpr),
       lkExprIsGround h = true →
-      typed h
-        (lkMkQbe3WpSingletonType ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) →
+      typed h (lkMkNbExpectedSingletonType ns C bin b0 b1 workCap) →
       LkDefEqRel lkenv (lkMkEvalNativeBinRcApp C bin b0 b1 workCap h)
         (C.lkUInt64 (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp))
 
 /-- Parametric declarative `SpecVEnv` faithfulness over ANY `bins : List VerifiedNativeBin`
-extending `VEnvFaithfulQbe3`. -/
+extending `VEnvFaithfulQbe3`, including definitional equivalence between the C0-constructed
+expected type (`App sized_to_ba_head b0_nat`, `App zero_ba_head workCap`) and canonical
+`vMkQbe3WpSingletonApp`. -/
 structure VEnvFaithfulNativeBins.{u} (InBound : Nat → Prop) (ns : Qbe3KernelNames)
     (C : NativeBinSyntaxCodec) (bins : List VerifiedNativeBin) (bud : VBudget)
     (env : SpecVEnv) : Prop where
   base : VEnvFaithfulQbe3.{u} InBound ns C.base bud env
+  expectedType_defEq :
+    ∀ bin ∈ bins, ∀ (b0 b1 : ByteArray) (workCap : Nat),
+      IsDefEqB InBound bud env 0 (fun _ => 0) []
+        (vMkNbExpectedSingletonApp ns C bin b0 b1 workCap)
+        (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap))
+        (.sort .zero)
   evalNativeBinRc_defEq :
     ∀ bin ∈ bins, ∀ (b0 b1 : ByteArray) (workCap : Nat)
       (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h' : VExpr),
       HasTypeB InBound bud env 0 (fun _ => 0) [] h'
-        (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) →
+        (vMkNbExpectedSingletonApp ns C bin b0 b1 workCap) →
       ∀ (U : Nat) (v : Nat → Nat),
         IsDefEqB InBound bud env U v []
           (vMkEvalNativeBinRcApp C bin b0 b1 workCap h')
@@ -1439,8 +1708,8 @@ structure VEnvFaithfulNativeBins.{u} (InBound : Nat → Prop) (ns : Qbe3KernelNa
 `0` extra hypotheses beyond `std3`, PROVED ONCE FOR ALL `bins : List VerifiedNativeBin`!):**
 For ANY `bins : List VerifiedNativeBin`, whenever `lk_sf_native_bin_cb` matches `bin ∈ bins`,
 passes the closed empty-`lctx` `hooks = NULL` `<= std3` + `EnvPinned` ProofGate on
-`Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)`, and executes `bin.fn`
-producing `rc = evalNativeBinRc ...`, then:
+`lkMkNbExpectedSingletonType ns C bin b0 b1 workCap` (the exact type constructed by
+`lk_sf_nb_mk_expected_type`), and executes `bin.fn` producing `rc = evalNativeBinRc ...`, then:
 1. `hwpSem : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)` holds,
 2. `rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem`,
 3. `IsDefEqB (fun k => k ≤ 8)` holds between `e` and `C.vUInt64 rc` in `WFStd3B`,
@@ -1457,7 +1726,7 @@ theorem lk_sf_native_bin_cb_sound_bounded8
     {bin : VerifiedNativeBin} (hbin : bin ∈ bins)
     {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
     (hgate : lkQbe3ProofGateB8 bud env lkenv true h
-      (lkMkQbe3WpSingletonType ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)))
+      (lkMkNbExpectedSingletonType ns C bin b0 b1 workCap))
     (hrc_exec : ∀ hwpSem : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap),
       rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem)
     (hhWf : ∀ h', TrExprS env lkenv [] .empty h h' → h'.WF 0 0) :
@@ -1470,11 +1739,14 @@ theorem lk_sf_native_bin_cb_sound_bounded8
       ValidQbe3WhnfRulesB (fun k => k ≤ 8) bud env
         (fun df => df = nativeBinWhnfRule C bin b0 b1 workCap h' rc) := by
   have hwfMod : ModuleWf bin.unit.mod := moduleWf_of_moduleOk bin.unit.modOk
-  have hwpSem := qbe3_proofGate_adequate_bounded8 hwf hfaith.base hwfMod hgate
-  have hrcEq : rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem := hrc_exec hwpSem
   have htrGate := hgate.2
   obtain ⟨_, h', ty', htrH, htrTy, htyB, hstd3⟩ := hgate
-  rw [trExprS_qbe3WpSingletonType_inv htrTy] at htyB
+  rw [trExprS_nbExpectedSingletonType_inv htrTy] at htyB
+  have htyQbe : HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h'
+      (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) :=
+    IsDefEqB.defeq (by simp [VLevel.eval]) (hfaith.expectedType_defEq bin hbin b0 b1 workCap) htyB
+  have hwpSem := qbe3WpSingleton_of_hasTypeB boundedHierarchy8 hwf hfaith.base hwfMod htyQbe
+  have hrcEq : rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem := hrc_exec hwpSem
   have hdef : ∀ U v, IsDefEqB (fun k => k ≤ 8) bud env U v []
       (vMkEvalNativeBinRcApp C bin b0 b1 workCap h') (C.vUInt64 rc) C.vUInt64Type := fun U v => by
     rw [hrcEq]
@@ -1504,7 +1776,7 @@ theorem lk_sf_native_bin_cb_sound_unbounded.{u} (H : OmegaInaccessible.{u})
     {bin : VerifiedNativeBin} (hbin : bin ∈ bins)
     {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
     (hchk : TcCheckRule env lkenv [] .empty h
-      (lkMkQbe3WpSingletonType ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)))
+      (lkMkNbExpectedSingletonType ns C bin b0 b1 workCap))
     (hstd3 : LkExprClosedStd3 lkenv h)
     (hrc_exec : ∀ hwpSem : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap),
       rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem)
@@ -1518,12 +1790,16 @@ theorem lk_sf_native_bin_cb_sound_unbounded.{u} (H : OmegaInaccessible.{u})
       ValidQbe3WhnfRules env (fun df => df = nativeBinWhnfRule C bin b0 b1 workCap h' rc) := by
   have hgate := lkQbe3ProofGate_of_tcCheck hchk hstd3
   have hwfMod : ModuleWf bin.unit.mod := moduleWf_of_moduleOk bin.unit.modOk
-  have hwpSem := qbe3_proofGate_adequate_unbounded H hwf hfaith.base hwfMod hgate
-  have hrcEq : rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem := hrc_exec hwpSem
   have htrGate := hgate.2
   obtain ⟨_, h', ty', htrH, htrTy, hty, _⟩ := hgate
-  rw [trExprS_qbe3WpSingletonType_inv htrTy] at hty
+  rw [trExprS_nbExpectedSingletonType_inv htrTy] at hty
   have htyB := isDefEq_to_isDefEqB_unbounded (v := fun _ => 0) hty
+  have htyQbe : HasTypeB (fun _ => True) VBudget.top env 0 (fun _ => 0) [] h'
+      (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) :=
+    IsDefEqB.defeq trivial (hfaith.expectedType_defEq bin hbin b0 b1 workCap) htyB
+  have hwpSem := qbe3WpSingleton_of_hasTypeB H (wfStd3StdHooks_to_wfStd3B_top hwf).2 hfaith.base
+    hwfMod htyQbe
+  have hrcEq : rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem := hrc_exec hwpSem
   have hdefB : ∀ U v, IsDefEqB (fun _ => True) VBudget.top env U v []
       (vMkEvalNativeBinRcApp C bin b0 b1 workCap h') (C.vUInt64 rc) C.vUInt64Type := fun U v => by
     rw [hrcEq]
@@ -1595,15 +1871,36 @@ private theorem lkSfNativeBinWp_std3_bundle : True := by
   let _ := @lk_sf_nb_mk_u64_expr_wp
   let _ := @lk_sf_nb_mk_expected_type_wp
   let _ := @lk_sf_nb_check_proof_wp
+  let _ := @lkSfNbAllocCopyBufSpec
   let _ := @lk_sf_nb_alloc_copy_buf_wp
+  let _ := @lkSfNbAllocZeroWorkSpec
   let _ := @lk_sf_nb_alloc_zero_work_wp
+  let _ := @lkSfNbRunBinSpec
   let _ := @lk_sf_nb_run_bin_wp
+  let _ := @lkSfNbCbGatesSpec
   let _ := @lk_sf_nb_cb_gates_wp
+  let _ := @lkSfNativeBinCbSpec
   let _ := @lk_sf_native_bin_cb_wp
+  let _ := @nativeBinRcSpec
   let _ := @lk_sf_nb_run_bin_preserves_multiHeapInv
+  let _ := @lkSfNativeBinsCodeSpec
   let _ := @codeSpecOk_lkSfNativeBins
+  let _ := @nativeBinRcSpecCore
   let _ := @fnSpecRo_nativeBinRcSpec_of_core
-  let _ := @nativeBinRcSpecCore_of_qbe3WpAll
+  let _ := @NativeBinAlignedSlabIndep
+  let _ := @NativeBinAlignedSlabIndep.of_specSlabIndep
+  let _ := @evalNativeBinRc_eq_of_alignedSlabIndep
+  let _ := @nativeBinRcSpecCore_of_alignedSlabIndep
+  let _ := @lkNameOfDotted
+  let _ := @NativeBinSyntaxCodec
+  let _ := @lkMkEvalNativeBinRcApp
+  let _ := @vMkEvalNativeBinRcApp
+  let _ := @lkMkNbExpectedSingletonType
+  let _ := @vMkNbExpectedSingletonApp
+  let _ := @trExprS_nbExpectedSingletonType_inv
+  let _ := @LkEnvPinnedForNativeBins
+  let _ := @VEnvFaithfulNativeBins.{1}
+  let _ := @nativeBinWhnfRule
   let _ := @lk_sf_native_bin_cb_sound_bounded8
   let _ := @lk_sf_native_bin_cb_sound_unbounded.{1}
   let _ := @lk_sf_native_bin_whnf_conservative_bounded8

@@ -10,6 +10,7 @@ public import LeanQbe.T.Rodata
 public import LeanQbe.T.WP
 public import LeanQbe.T.Native.Qbe3Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.Elab
@@ -133,6 +134,63 @@ structure VerifiedNativeBin where
 /-- Every `VerifiedNativeBin` has `unit.mod.noStackAlloc = true` (derived from `opsDet = true`). -/
 theorem VerifiedNativeBin.noStackAlloc (b : VerifiedNativeBin) : b.unit.mod.noStackAlloc = true :=
   (ModuleNoStackAlloc.of_opsDet b.opsDet).noStackAlloc
+
+/-- Convert a `NativeBinCb.VerifiedNativeBin` (with verified x86-64/AArch64 `stackBound`) into
+`SingleFile/NativeBinSpec.VerifiedNativeBin` for zero-duplication Wave-C integration. -/
+@[expose] def VerifiedNativeBin.toSpecBin (stackBound : Nat) (b : VerifiedNativeBin) :
+    SingleFile.NativeBinSpec.VerifiedNativeBin where
+  triggerName  := b.triggerName
+  entrySym     := b.fn
+  unit         := b.unit
+  stackBound   := stackBound
+  opsDet       := b.opsDet
+  noStackAlloc := b.noStackAlloc
+  externsNil   := b.externs_nil
+  outLen       := b.outLen
+
+/-- Lift any `SingleFile/NativeBinSpec.VerifiedNativeBin` with `exits = []`, non-empty trigger
+name, `outLen = 0`, and entry membership into a `NativeBinCb.VerifiedNativeBin`. -/
+@[expose] def VerifiedNativeBin.ofSpecBin (b : SingleFile.NativeBinSpec.VerifiedNativeBin)
+    (maxWorkCap : Nat)
+    (exits_nil : b.unit.mod.exits = [])
+    (fn_mem : ∃ body : Func qbe3Sig [i64],
+      (⟨b.entrySym, qbe3Sig, [i64], body⟩ : Fn) ∈ b.unit.mod.fns)
+    (trigName_nonempty : 0 < b.triggerName.utf8ByteSize)
+    (maxWorkCap_le : maxWorkCap ≤ qbe3MaxBytes)
+    (outLen_zero : b.outLen = 0) : VerifiedNativeBin where
+  triggerName       := b.triggerName
+  unit              := b.unit
+  fn                := b.entrySym
+  maxWorkCap        := maxWorkCap
+  outLen            := b.outLen
+  externs_nil       := b.externsNil
+  exits_nil         := exits_nil
+  opsDet            := b.opsDet
+  fn_mem            := fn_mem
+  trigName_nonempty := trigName_nonempty
+  maxWorkCap_le     := maxWorkCap_le
+  outLen_zero       := outLen_zero
+
+/-- Exact round-trip identity `(VerifiedNativeBin.ofSpecBin b ...).toSpecBin b.stackBound = b`. -/
+theorem VerifiedNativeBin.toSpecBin_ofSpecBin (b : SingleFile.NativeBinSpec.VerifiedNativeBin)
+    (maxWorkCap : Nat) (exits_nil : b.unit.mod.exits = [])
+    (fn_mem : ∃ body : Func qbe3Sig [i64],
+      (⟨b.entrySym, qbe3Sig, [i64], body⟩ : Fn) ∈ b.unit.mod.fns)
+    (trigName_nonempty : 0 < b.triggerName.utf8ByteSize)
+    (maxWorkCap_le : maxWorkCap ≤ qbe3MaxBytes)
+    (outLen_zero : b.outLen = 0) :
+    (VerifiedNativeBin.ofSpecBin b maxWorkCap exits_nil fn_mem trigName_nonempty
+      maxWorkCap_le outLen_zero).toSpecBin b.stackBound = b := by
+  cases b; rfl
+
+/-- Definitional identity (`rfl`) unifying `NativeBinCb.evalNativeBinRc` and
+`NativeBinSpec.evalNativeBinRc`. -/
+theorem evalNativeBinRc_eq_spec (stackBound : Nat) (b : VerifiedNativeBin)
+    (b0 b1 : ByteArray) (workCap : Nat)
+    (hwp : Qbe3WpSingleton b.unit.mod b.fn b0 b1 (zeroByteArray workCap)) :
+    evalNativeBinRc b.unit.mod b.fn b0 b1 workCap hwp =
+      SingleFile.NativeBinSpec.evalNativeBinRc (b.toSpecBin stackBound) b0 b1 workCap hwp :=
+  rfl
 
 /-- Computable `.data.rel.ro` dispatch-table entry record (exact 40-byte ABI payload). -/
 structure NativeBinTableEntry where
@@ -308,6 +366,9 @@ lk_cpp0! lkSfNativeBinSrc "
 /* Strictly read-only comparison of Lean String `s_o` (m_size includes trailing NUL) against
    raw UTF-8 slice `ptr[0..len)`. Returns `1u` on exact match, `0u` otherwise (`0` stackalloc). */
 extern \"C\" u32 lk_sf_nb_ro_str_eq_slice(u64 s_o, u8 *ptr, u64 len) {
+  if (len == 0xFFFFFFFFFFFFFFFFULL) {
+    return 0u;
+  }
   if (lk_ro_is_ptr(s_o) == 0u || lk_ro_obj_tag(s_o) != LK_TAG_STRING) {
     return 0u;
   }
@@ -763,9 +824,21 @@ private theorem lkSfNativeBinCb_std3_bundle : True := by
   let _ := @evalNativeBinRc
   let _ := @evalNativeBinRc_irrel
   let _ := @evalNativeBinRc_eq_fst
+  let _ := @VerifiedNativeBin
   let _ := @VerifiedNativeBin.noStackAlloc
+  let _ := @VerifiedNativeBin.toSpecBin
+  let _ := @VerifiedNativeBin.ofSpecBin
+  let _ := @VerifiedNativeBin.toSpecBin_ofSpecBin
+  let _ := @evalNativeBinRc_eq_spec
+  let _ := @NativeBinTableEntry
+  let _ := @VerifiedNativeBin.toTableEntry
+  let _ := @lkSfNativeBinEntryStride
   let _ := @mkNativeBinRodataDefs
   let _ := @mkNativeBinRodataDefs_tableByteSize
+  let _ := @lkSfNativeBin_fns
+  let _ := @lkSfNativeBinExterns
+  let _ := @lkSfNativeBinMod
+  let _ := @lkSfNativeBinModWithRodata
   let _ := @lkSfNativeBin_fns_wf
   let _ := @lkSfNativeBinMod_checkAcyclic
   let _ := @lkSfNativeBin_fns_nodup
