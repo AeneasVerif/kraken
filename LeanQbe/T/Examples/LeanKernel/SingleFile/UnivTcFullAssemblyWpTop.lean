@@ -763,7 +763,8 @@ theorem sfAssemblyCompiled_envSub_full (ro : RoState) (Ψ : CodeSpecEnv)
 
 /-- Complete Wave-E assembly bundle at **GENERAL `InBound` (including `Sort 0..8`!)** on ONE common
 `SfUnifiedTcCfg` + `SfAssemblyInvH cfg Ψ` + zero-shadowing `sfAssemblyExtEnv Ψ Γalg` (**ZERO**
-Wave-B/C bridge structures, **ZERO** `hEtaExp`, **ZERO** `→ False`!)! -/
+Wave-B/C bridge structures, **ZERO** `hEtaExp`, **ZERO** `PiDomEqCastB`, **ZERO**
+`TcInferCastBMeta.pi_dom_eq`, **ZERO** `→ False`!)! -/
 structure SfAssemblyWaveEBundle {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env) : Prop
     where
@@ -772,11 +773,6 @@ structure SfAssemblyWaveEBundle {InBound bud env oc lkenv v okV}
   hbeta : BetaOneSoundCastB InBound bud env oc v
   hrc : SfAssemblyCicRcBoundary cfg Ψ Γalg
   haW : SfAssemblyWhnfAlgExt cfg Ψ Γalg
-  haI : SfAssemblyInferAlgExt cfg Ψ Γalg
-  hmI : TcInferCastBMeta InBound bud env oc lkenv
-    (sfAssembly_inferLowerExt_of_compiled cfg Ψ Γalg
-      (sfAssembly_tcLowerCicInvH_of_compiled cfg Ψ Γalg hMeta hrc) haI).domExpr
-  heP : TcEnvProjCastBMeta InBound bud env oc lkenv
   hInfPart : TcLowerDeepInferCastBPartH SfAssemblyFrame InBound bud env oc lkenv v okV
     cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
     (sfAssemblyExtEnv Ψ Γalg)
@@ -793,9 +789,8 @@ abbrev SfAssemblyWaveETopBundle {bud env oc lkenv v okV}
   SfAssemblyWaveEBundle cfg Ψ Γalg
 
 /-- Every `SfAssemblyWaveEBundle` (at ANY `InBound`, including `Sort 0..8` AND unbounded!) yields
-ALL 3 `SF-C2` lower-layer contracts (`TcLowerCicInvH`, `TcLowerDeepInvH`, `15/15` verbatim
-`TcLowerDefEqInvH`) PLUS pure 19-rule `SF-D4a` `TcLowerDeepInferCastB` on ONE common
-`SfAssemblyInvH` + zero-shadowing `sfAssemblyExtEnv Ψ Γalg`! -/
+ALL 3 `SF-C2` lower-layer contracts (`TcLowerCicInvH`, `21/21 TcLowerDeepInvH`, `15/15` verbatim
+`TcLowerDefEqInvH`) on ONE common `SfAssemblyInvH` + zero-shadowing `sfAssemblyExtEnv Ψ Γalg`! -/
 theorem SfAssemblyWaveEBundle.to_lower_triad {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ Γalg}
     (B : SfAssemblyWaveEBundle cfg Ψ Γalg) :
@@ -807,17 +802,13 @@ theorem SfAssemblyWaveEBundle.to_lower_triad {InBound bud env oc lkenv v okV}
       (sfAssemblyExtEnv Ψ Γalg) ∧
     TcLowerDefEqInvH SfAssemblyFrame InBound bud env oc lkenv v okV
       cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
-      (sfAssemblyExtEnv Ψ Γalg) ∧
-    TcLowerDeepInferCastB SfFrame4a InBound bud env oc lkenv v okV
-      cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH4a cfg Ψ)
       (sfAssemblyExtEnv Ψ Γalg) := by
   have hcic := sfAssembly_tcLowerCicInvH_of_compiled cfg Ψ Γalg B.hMeta B.hrc
   have hdeep := sfAssembly_tcLowerDeepInvH_of_compiled cfg Ψ Γalg B.hMeta.castMeta B.hr B.hbeta hcic
     B.haW B.hInfPart
   have hdefeq := sfAssembly_tcLowerDefEqInvH_noEta_of_compiled cfg Ψ Γalg B.hmS B.hdm hcic
     B.haS B.haD B.hnoEta
-  have h4a := sfAssembly_tcLowerDeepInferCastB_of_compiled cfg Ψ Γalg hcic B.haI B.hmI B.heP
-  exact ⟨hcic, hdeep, hdefeq, h4a⟩
+  exact ⟨hcic, hdeep, hdefeq⟩
 
 /-- Specialization of `SfAssemblyWaveEBundle.to_lower_triad` at `InBound := fun _ => True`! -/
 theorem SfAssemblyWaveETopBundle.to_lower_triad {bud env oc lkenv v okV}
@@ -831,9 +822,6 @@ theorem SfAssemblyWaveETopBundle.to_lower_triad {bud env oc lkenv v okV}
       (sfAssemblyExtEnv Ψ Γalg) ∧
     TcLowerDefEqInvH SfAssemblyFrame (fun _ => True) bud env oc lkenv v okV
       cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
-      (sfAssemblyExtEnv Ψ Γalg) ∧
-    TcLowerDeepInferCastB SfFrame4a (fun _ => True) bud env oc lkenv v okV
-      cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH4a cfg Ψ)
       (sfAssemblyExtEnv Ψ Γalg) :=
   SfAssemblyWaveEBundle.to_lower_triad B
 
@@ -901,7 +889,7 @@ theorem sfUnified_lkTcFullWithLive_sound {ro : RoState} {InBound bud env oc lken
             (∀ uE u', lkStripMData eE = .sort uE → lkLevelToVLevel lps uE = some u' → False) ∧
             ∃ e', TrExprS env lkenv lps Δ eE e' ∧
               HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort .zero))) X) := by
-  obtain ⟨hcic, hdeep, hdefeq, _⟩ := B.to_lower_triad
+  obtain ⟨hcic, hdeep, hdefeq⟩ := B.to_lower_triad
   have hSub := sfAssemblyRec_envSub_full Ψ Γalg
   exact
     ⟨fun hv hm hfp hSe hd heT =>
@@ -1325,7 +1313,7 @@ theorem sfUnified_tcSoundOpsBCast_of_compiled {InBound bud env oc lkenv okVal ro
         (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0)
         rt pool st tc (SfAssemblyInvH (cfgOf v) Ψ) (sfAssemblyExtEnv Ψ Γalg) := fun v => by
     obtain ⟨hrt, hpool, hst, htc, hM⟩ := hBase v
-    obtain ⟨hc, hd, hde, _⟩ := (hB v).to_lower_triad
+    obtain ⟨hc, hd, hde⟩ := (hB v).to_lower_triad
     rw [hrt, hpool, hst, htc, hM] at hc; rw [hrt, hpool, hst, htc] at hd hde
     exact ⟨hc, hd, hde⟩
   exact sfUnified_tcSoundOpsBCast_of_triad cfgOf hmE (fun v => (hTriad v).1)

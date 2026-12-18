@@ -1212,7 +1212,10 @@ def sfAssembly_inferLowerExt_of_compiled {InBound bud env oc lkenv v okV}
       hcapAl h8le hfit hQ =>
     sfAssembly_fillFwd4a_i hm he heq hlen hn0 hnle hraw0 hrawAl h16 hcapAl h8le hfit hQ
 
-/-- Direct **`8/8`** `SF-D4a` `TcLowerDeepInferCastB` on `SfFrame4a` + `SfAssemblyInvH4a`! -/
+/-- Direct **`8/8`** `SF-D4a` `TcLowerDeepInferCastB` on `SfFrame4a` + `SfAssemblyInvH4a`!
+Kept standalone outside `SfAssemblyWaveEBundle` because upstream `TcInferCastBMeta.pi_dom_eq`
+quantifies `v : Nat → Nat` independently of `cfg`'s valuation `v0`, creating a `Sort 8`
+polymorphic-lctx boundary at `InBound := fun k => k ≤ 8`. -/
 theorem sfAssembly_tcLowerDeepInferCastB_of_compiled {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
     (hcic : TcLowerCicInvH SfAssemblyFrame InBound bud env oc lkenv v okV
@@ -1254,38 +1257,6 @@ theorem sfAssembly_tcLowerDeepInvH_of_compiled {InBound bud env oc lkenv v okV}
   tcLowerDeepInvH_of_infer_and_whnfCastB hInfPart hmE hr hbeta
     (sfAssembly_whnfLowerExtH_of_compiled cfg Ψ Γalg hcic haW)
 
-/-- Derived **`21/21`** `TcLowerDeepInvH` where `BetaOneSoundCastB` is discharged automatically
-from `WFStd3CastB` + `DefEqsLamInvCastB` + `PiDomEqCastB` via
-`betaOneSoundCastB_of_wfStd3CastB_piDom` (`0` `type_uniq`, `0` strong `lam_inv`!). -/
-theorem sfAssembly_tcLowerDeepInvH_of_wfStd3_piDom {InBound budSub bud env oc lkenv v okV}
-    (hwf : WFStd3CastB InBound budSub bud env oc) :
-    ∃ budSubC budC : VBudget,
-      (∀ c us, bud.okConst c us → budC.okConst c us) ∧
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
-      (∀ df us, budSub.okDefEq df us → budSubC.okDefEq df us) ∧
-      WFStd3CastB InBound budSubC budC env oc ∧
-      ∀ (cfg : SfUnifiedTcCfg InBound budC env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
-        (_hmE : TcCastMeta InBound budC env oc lkenv)
-        (_hr : WhnfRecCicRulesCastB InBound budC env oc lkenv v)
-        (_hLam : DefEqsLamInvCastB InBound budC env oc)
-        (_hPiDom : PiDomEqCastB InBound budC env oc v)
-        (_hcic : TcLowerCicInvH SfAssemblyFrame InBound budC env oc lkenv v okV
-          cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ) cfg.base.M
-          (sfAssemblyExtEnv Ψ Γalg))
-        (_haW : SfAssemblyWhnfAlgExt cfg Ψ Γalg)
-        (_hInfPart : TcLowerDeepInferCastBPartH SfAssemblyFrame InBound budC env oc lkenv v okV
-          cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
-          (sfAssemblyExtEnv Ψ Γalg)),
-        TcLowerDeepInvH SfAssemblyFrame InBound budC env oc lkenv v okV
-          cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
-          (sfAssemblyExtEnv Ψ Γalg) := by
-  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, hbeta⟩ :=
-    betaOneSoundCastB_of_wfStd3CastB_piDom (v := v) hwf
-  exact ⟨budSubC, budC, hC, hD, hDs, hwfC,
-    fun cfg Ψ Γalg hmE hr hLam hPiDom hcic haW hInfPart =>
-      sfAssembly_tcLowerDeepInvH_of_compiled cfg Ψ Γalg hmE hr (hbeta hLam hPiDom)
-        hcic haW hInfPart⟩
-
 end
 
 /-! ## 3. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
@@ -1297,6 +1268,5 @@ end
 #assert_std3 sfAssembly_inferLowerExt_of_compiled
 #assert_std3 sfAssembly_tcLowerDeepInferCastB_of_compiled
 #assert_std3 sfAssembly_tcLowerDeepInvH_of_compiled
-#assert_std3 sfAssembly_tcLowerDeepInvH_of_wfStd3_piDom
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDeep

@@ -31,19 +31,19 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
    - ALL `5/5` Wave-E algebraic extern boundaries (`SfAssemblyCicRcBoundary`,
      `SfAssemblyWhnfAlgExt`, `SfAssemblyInferAlgExt`, `SfAssemblyStructAlgExt` with ZERO
      `inv_lctx_ext_of_push`, AND `SfAssemblyDeltaAlgExt` over `sfAssemblyLevEqvSpec`!),
-   - ALL `5` empty-env meta structures (`SfUnifiedCicMeta`, `WhnfRecCicRulesCastB`,
-     `TcEnvProjCastBMeta`, `TcDefEqStructCastBMetaCore`, `TcDeltaCastMeta`),
+   - ALL `4` Wave-E empty-env meta structures (`SfUnifiedCicMeta`, `WhnfRecCicRulesCastB`,
+     `TcDefEqStructCastBMetaCore`, `TcDeltaCastMeta`),
    - ALL `7` compiled lower-layer assemblies (`TcLowerCicInvH`, `TcLowerDeepWhnfCastBPartH`,
      `TcLowerDeepInferCastBPartH`, `TcInferCastBLowerExt`, `TcDefEqStructCastBLowerH` with
      `inv_lctx_head_det`, `TcLiveDeltaExternsCastH`, `TcLowerDefEqDeltaPartCastH`)!
 2. **`sfAsmWit_waveEBundle_inhabited`**:
    On the EXACT SAME concrete `5`-object `m0` + `VBudget.top` + `VEnv.empty` + `lkEnvEmpty` +
    `sfAssemblyExtEnv sfMissCodeSpecEnv witTopAlgEnv`, given only the 4 pure-CC syntactic metatheory
-   laws on `VEnv.empty` (`PiDomEqCastB`, `tr_ctxConv_head`, `strengthen_lc`, `pi_spine_bound` —
-   ZERO C0/heap/memory/assembly hypotheses!), jointly inhabits FULL `SfAssemblyWaveEBundle`, ALL
-   `15/15` verbatim `TcLowerDefEqInvH`, ALL `21/21` `TcLowerDeepInvH`, `TcLowerCicInvH`, `8/8`
-   `TcLowerDeepInferCastB`, AND fires `sfUnified_lkTcFullWithLive_sound` on BOTH `pSort = Sort 0`
-   and `pPropPi = Prop → Prop` on `m0`!
+   laws on `VEnv.empty` (`BetaOneSoundCastB`, `tr_ctxConv_head`, `strengthen_lc`, `pi_spine_bound` —
+   ZERO `PiDomEqCastB`, ZERO `TcInferCastBMeta.pi_dom_eq`, ZERO C0/heap/memory/assembly
+   hypotheses!), jointly inhabits FULL `SfAssemblyWaveEBundle`, ALL `15/15` verbatim
+   `TcLowerDefEqInvH`, ALL `21/21` `TcLowerDeepInvH`, `TcLowerCicInvH`, AND fires
+   `sfUnified_lkTcFullWithLive_sound` on BOTH `pSort = Sort 0` and `pPropPi = Prop → Prop` on `m0`!
 3. **`sfAsmWit_full102_sort0_propPi`** (`0` hypotheses!):
    Exercises the `102`-fn closed `Env.ofModuleRec lkTcFullRecMod` `lkTcFullH_check_sound` and
    `LkTcCallbackBridgeH` structural wiring on `m0` (`pSort` & `pPropPi`).
@@ -164,45 +164,12 @@ private theorem wit_cCall_ext_direct {Ψ : CodeSpecEnv} {Γc : Env}
     hext ⟨nm, as, bs⟩ hmem xs m _ (fun _ _ _ _ => False) (Or.inr trivial),
     fun _ _ h => False.elim h⟩
 
-private theorem wit_trExprCastB_uniq_empty {InBound bud env oc lps v} :
-    ∀ {Δ : VLCtx} {e : LkExpr} {e1 e2 : VExpr},
-      TrExprCastB InBound bud env oc lkEnvEmpty lps v Δ e e1 →
-      TrExprCastB InBound bud env oc lkEnvEmpty lps v Δ e e2 → e1 = e2 := by
-  intro Δ e e1 e2 h1
-  induction h1 generalizing e2 with
-  | bvar hlu1 =>
-    intro h2; cases h2 with | bvar hlu2 => rw [hlu1] at hlu2; exact Option.some.inj hlu2
-  | fvar hlu1 =>
-    intro h2; cases h2 with | fvar hlu2 => rw [hlu1] at hlu2; exact Option.some.inj hlu2
-  | sort hu1 => intro h2; cases h2 with | sort hu2 => rw [hu1] at hu2; cases hu2; rfl
-  | const hus1 => intro h2; cases h2 with | const hus2 => rw [hus1] at hus2; cases hus2; rfl
-  | app _ _ ih1 ih2 => intro h2; cases h2 with | app h2f h2a => rw [ih1 h2f, ih2 h2a]
-  | lam _ _ ih1 ih2 =>
-    intro h2; cases h2 with | lam h2t h2b => have ht := ih1 h2t; subst ht; rw [ih2 h2b]
-  | forallE _ _ ih1 ih2 =>
-    intro h2; cases h2 with | forallE h2t h2b => have ht := ih1 h2t; subst ht; rw [ih2 h2b]
-  | letE _ _ _ _ _ _ iht ihv ihb =>
-    intro h2; cases h2 with | letE h2t h2v _ _ _ h2b =>
-      have ht := iht h2t; have hv := ihv h2v; subst ht; subst hv; exact ihb h2b
-  | lit => intro h2; cases h2; rfl
-  | mdata _ ih => intro h2; cases h2 with | mdata h2' => exact ih h2'
-  | proj _ _ hpr => obtain ⟨_, _, _, _, _, _, _, _, _, hf, _⟩ := hpr; cases hf
-
 private theorem wit_empty_deltaMeta_top (InBound : Nat → Prop) (hIB : InBoundWf InBound) :
     TcDeltaCastMeta InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) lkEnvEmpty :=
   { castMeta := (sfAsmWit_empty_cicMeta_top InBound hIB).castMeta
     const_inv := fun _ _ h => False.elim h
     proj_congr := fun htrPT _ _ _ _ =>
       proj_congr_of_noStruct (fun _ _ _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf) htrPT }
-
-private theorem wit_empty_projMeta_top (InBound : Nat → Prop) :
-    TcEnvProjCastBMeta InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) lkEnvEmpty where
-  consts_tr := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h
-  const_proj_instL := fun _ _ => fun {_ _ _ _ _ _ _} htr => by
-    obtain ⟨_, _, _, _, _, _, _, _, _, hf, _⟩ := htr; simp [LkEnv.find?, lkEnvEmpty] at hf
-  hasProj_wf := fun h => by simp [LkEnv.find?, lkEnvEmpty] at h
-  hasProj_param_wellTyped := fun h => by simp [LkEnv.find?, lkEnvEmpty] at h
-  hasProj_field_rec := fun h => by simp [LkEnv.find?, lkEnvEmpty] at h
 
 private theorem wit_assembly_boundaries_all {pLp : BitVec 64} :
     let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
@@ -399,16 +366,17 @@ Non-Vacuity Witness on Concrete `m0` (`sfAsmWit_waveEBundle_inhabited`)**:
 On our REAL `5`-object `c0MultiHeapMod` memory `m0` (live `lkNameGenMem`, `pSort = Sort 0`,
 `pPropPi = Prop → Prop`), concrete `(VBudget.top, oc := False, VEnv.empty, lkEnvEmpty)`, and
 zero-shadowing `sfAssemblyExtEnv sfMissCodeSpecEnv witTopAlgEnv`, given ONLY the 4 standard pure-CC
-syntactic metatheory laws on `VEnv.empty` (`PiDomEqCastB`, `tr_ctxConv_head`, `strengthen_lc`,
-`pi_spine_bound` — ZERO C0/heap/memory/assembly hypotheses!), jointly inhabits:
-- **FULL `SfAssemblyWaveEBundle cfg sfMissCodeSpecEnv witTopAlgEnv`** (`14/14` fields!),
+syntactic metatheory laws on `VEnv.empty` (`BetaOneSoundCastB`, `tr_ctxConv_head`, `strengthen_lc`,
+`pi_spine_bound` — ZERO `PiDomEqCastB`, ZERO `TcInferCastBMeta.pi_dom_eq`, ZERO
+C0/heap/memory/assembly hypotheses!), jointly inhabits:
+- **FULL `SfAssemblyWaveEBundle cfg sfMissCodeSpecEnv witTopAlgEnv`** (`11/11` fields!),
 - **ALL `3` `SF-C2` lower contracts (`TcLowerCicInvH`, `21/21 TcLowerDeepInvH`, `15/15` verbatim
-  `TcLowerDefEqInvH`) + `8/8` pure 19-rule `TcLowerDeepInferCastB`**,
+  `TcLowerDefEqInvH`)**,
 - **AND fires `sfUnified_lkTcFullWithLive_sound` (`lk_tc_check.body` inside `sfAssemblyFullEnv`)
   on BOTH `pSort = Sort 0` AND `pPropPi = Prop → Prop` on `m0`!** -/
 theorem sfAsmWit_waveEBundle_inhabited (ro : RoState)
-    (hPiDom : ∀ v, PiDomEqCastB (fun k => k ≤ 8) VBudget.top VEnv.empty
-      (fun _ _ _ _ _ _ => False) v)
+    (hBeta : BetaOneSoundCastB (fun k => k ≤ 8) VBudget.top VEnv.empty
+      (fun _ _ _ _ _ _ => False) (fun _ => 0))
     (hCtxConv : ∀ {lps : List LkName} {Δ : VLCtx} {fid A1 A2 u e e' T},
       u.eval (fun _ => 0) ≤ 8 →
       IsDefEqCastB (fun k => k ≤ 8) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
@@ -456,9 +424,6 @@ theorem sfAsmWit_waveEBundle_inhabited (ro : RoState)
       TcLowerDefEqInvH SfAssemblyFrame (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
         (fun _ => 0) (fun _ => True) sfuWitRt 0#64 sfuWitSt sfuWitTc
         (SfAssemblyInvH cfg sfMissCodeSpecEnv) (sfAssemblyExtEnv sfMissCodeSpecEnv Γalg) ∧
-      TcLowerDeepInferCastB SfFrame4a (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
-        (fun _ => 0) (fun _ => True) sfuWitRt 0#64 sfuWitSt sfuWitTc
-        (SfAssemblyInvH4a cfg sfMissCodeSpecEnv) (sfAssemblyExtEnv sfMissCodeSpecEnv Γalg) ∧
       Func.wpRoInd ro (sfAssemblyFullEnv sfMissCodeSpecEnv Γalg) sfMissCodeSpecEnv
         lk_tc_check.body (sfuWitTc, pSort, 1#64, ()) m0
         (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
@@ -486,7 +451,7 @@ theorem sfAsmWit_waveEBundle_inhabited (ro : RoState)
           rtNe := by decide, tc8Ne := by decide }
       R_env := rcUnit pLp
       envPNe := by decide }
-  obtain ⟨hrc, haW, haI, haS, haD, hInfPart⟩ := wit_assembly_boundaries_all (pLp := pLp)
+  obtain ⟨hrc, haW, _, haS, haD, hInfPart⟩ := wit_assembly_boundaries_all (pLp := pLp)
   have hmCore : TcDefEqStructCastBMetaCore (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
       (fun _ => 0) :=
     nonvacuity_tcDefEqStructCastBMetaCore_empty (fun k => k ≤ 8) inBoundWf_le8 (fun _ => 0)
@@ -496,36 +461,19 @@ theorem sfAsmWit_waveEBundle_inhabited (ro : RoState)
       tr_ctxConv_head := hCtxConv
       strengthen_lc := hStr
       pi_spine_bound := hSpine }
-  have hcic0 := sfAssembly_tcLowerCicInvH_of_compiled cfg sfMissCodeSpecEnv witTopAlgEnv hMeta hrc
-  have hmI : TcInferCastBMeta (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
-      (sfAssembly_inferLowerExt_of_compiled cfg sfMissCodeSpecEnv witTopAlgEnv hcic0 haI).domExpr :=
-    { inBound_wf := inBoundWf_le8
-      metaCast := hMeta.castMeta.metaCast
-      curIdx_lt := fun h => False.elim h
-      sort_inv := hMeta.castMeta.sort_inv
-      const_inv := fun h => isDefEqCastB_const_inv (fun _ _ hc => False.elim hc) h
-      tr_defeq_castB := fun h1 h2 hT => by cases wit_trExprCastB_uniq_empty h1 h2; exact hT
-      lam_inv := fun {U v Γ A b T} h =>
-        isDefEqCastB_lam_inv hMeta.castMeta.metaCast.closed (fun _ _ hc => False.elim hc)
-          (fun hc => False.elim hc) h
-      pi_dom_eq := fun {lps v Δ fE piE subst nm domE bodyE bi f A1 A2 B1 B2}
-          _ _ _ _ _ _ hf1 hf2 => hPiDom v hf1 hf2 }
   have hB : SfAssemblyWaveEBundle cfg sfMissCodeSpecEnv witTopAlgEnv :=
     { hMeta := hMeta
       hr := whnfRecCicRulesCastB_empty hMeta.castMeta
-      hbeta := betaOneSoundCastB_empty_of_piDom (hPiDom (fun _ => 0))
+      hbeta := hBeta
       hrc := hrc
       haW := haW
-      haI := haI
-      hmI := hmI
-      heP := wit_empty_projMeta_top (fun k => k ≤ 8)
       hInfPart := hInfPart
       hmS := hmS
       hdm := wit_empty_deltaMeta_top (fun k => k ≤ 8) inBoundWf_le8
       haS := haS
       haD := haD
       hnoEta := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h }
-  obtain ⟨hcic, hdeep, hdefeq, h4a⟩ := hB.to_lower_triad
+  obtain ⟨hcic, hdeep, hdefeq⟩ := hB.to_lower_triad
   let S : BitVec 64 → Prop := HeapReach H (fun p => p = pSort ∨ p = pPropPi)
   have hfp : LiveFootprint H S :=
     liveFootprint_reach (sfAssemblyInvH_to_noDangling hInvA) fun p hp =>
@@ -539,7 +487,7 @@ theorem sfAsmWit_waveEBundle_inhabited (ro : RoState)
       LkExprLevelsBound (fun k => k ≤ 8) VBudget.top VEnv.empty [] (fun _ => 0) sfAsmPropPiExpr :=
     ⟨fun u' hu => by cases hu; decide, fun u' hu => by cases hu; decide⟩
   obtain ⟨_, _, _, hCheck, _, _⟩ := sfUnified_lkTcFullWithLive_sound (ro := ro) hB
-  exact ⟨pLp, pSort, pPropPi, H, S, m0, witTopAlgEnv, hInvA, hB, hcic, hdeep, hdefeq, h4a,
+  exact ⟨pLp, pSort, pPropPi, H, S, m0, witTopAlgEnv, hInvA, hB, hcic, hdeep, hdefeq,
     hCheck trivial hInvA hfp hSsort hLiveSort rfl rfl hLvlSort,
     hCheck trivial hInvA hfp hSpi hLivePi rfl rfl hLvlPi⟩
 

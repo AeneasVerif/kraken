@@ -400,10 +400,10 @@ theorem sfAssembly_tcLowerDefEqDeltaPart_of_compiled {InBound bud env oc lkenv v
   tcLowerDefEqDeltaPartCastH_of_cicInvH hdm hcic (sfAssemblyInvH_to_liveHeapBackedCastH cfg Ψ)
     (sfAssembly_liveDeltaExterns_of_compiled cfg Ψ Γalg hD)
 
-/-! ## 2. Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `42/56` Compiled C0 + `hcic`!) -/
+/-! ## 2. Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `41/56` Compiled C0 + `hcic`!) -/
 
-/-- Minimal `14`-field `SF-D5a` uncompiled/builder/growable-vec/LCtx-push boundary on
-`SfAssemblyInvH` + `sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (**`42/56`** fields of
+/-- Minimal `15`-field `SF-D5a` uncompiled/builder/growable-vec/LCtx-push boundary on
+`SfAssemblyInvH` + `sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (**`41/56`** fields of
 `TcDefEqStructCastBLowerH` — including `inv_lctx_head_det` via `LctxUnique`, `exprEqv_ok` via
 `sfAssembly_exprEqv_raw_ok`, and `envFind_ok` via `sfAssembly_envFindRt_local_ok` — are discharged
 directly from real compiled C0 + `hcic` + `SfAssemblyInvH`; ZERO `inv_lctx_ext_of_push`!). -/
@@ -1176,7 +1176,7 @@ private theorem liveHeap_cinfoIsKind_iff_q {rt : BitVec 64} {H : LkHeapMap} {m :
 public section
 
 /-- Direct construction of `SF-D5a`'s `TcDefEqStructCastBLowerH` on `SfAssemblyInvH` +
-`sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (`40/56` fields discharged directly from real
+`sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (`41/56` fields discharged directly from real
 compiled C0 + `hcic` + `SfAssemblyInvH`!). -/
 theorem sfAssembly_defEqStructLowerH_of_compiled {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
