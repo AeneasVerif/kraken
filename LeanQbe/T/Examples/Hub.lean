@@ -1413,6 +1413,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinMulti
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWpCore
