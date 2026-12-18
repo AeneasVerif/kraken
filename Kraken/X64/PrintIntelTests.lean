@@ -41,6 +41,8 @@ open Lean Meta Kraken.X64.Parser
   "palignr xmm6, xmm5, OFFSET L"
 #guard (AvxOperation.pblendw (w := .W128) (.avx (.xmm .mm6)) (.avx (.xmm .mm5)) (.label "L")).toStr ==
   "pblendw xmm6, xmm5, OFFSET L"
+#guard (AvxOperation.pclmulqdq (w := .W128) none (.avx (.xmm .mm6)) (.avx (.xmm .mm5)) (.label "L")).toStr ==
+  "pclmulqdq xmm6, xmm5, OFFSET L"
 #guard (AvxOperation.vpror .W32 (w := .W512) (.avx (.zmm .mm8)) (.avx (.zmm .mm7)) (.label "L")).toStr ==
   "vprord zmm8, zmm7, OFFSET L"
 #guard (AvxOperation.vpsrl .W32 (w := .W128) (.avx (.xmm .mm10)) (.avx (.xmm .mm9)) (.imm8 (.label "L"))).toStr ==
@@ -55,6 +57,8 @@ open Lean Meta Kraken.X64.Parser
   (.label "L")).toStr == "vshufps zmm7, zmm6, zmm5, OFFSET L"
 #guard (AvxOperation.vinserti64x4 (w := .W512) (.avx (.zmm .mm16)) (.avx (.zmm .mm15)) (.avx (.ymm .mm14))
   (.label "L")).toStr == "vinserti64x4 zmm16, zmm15, ymm14, OFFSET L"
+#guard (AvxOperation.pclmulqdq (w := .W256) (some (.avx (.ymm .mm7))) (.avx (.ymm .mm6)) (.avx (.ymm .mm5))
+  (.label "L")).toStr == "vpclmulqdq ymm7, ymm6, ymm5, OFFSET L"
 
 private def toIntel (s : String) : MetaM String := do
   let p ← Meta.parse s
@@ -74,12 +78,14 @@ run_meta do
     ("pshufd $L, %xmm5, %xmm6", "pshufd xmm6, xmm5, OFFSET L"),
     ("palignr $L, %xmm5, %xmm6", "palignr xmm6, xmm5, OFFSET L"),
     ("pblendw $L, %xmm5, %xmm6", "pblendw xmm6, xmm5, OFFSET L"),
+    ("pclmulqdq $L, %xmm5, %xmm6", "pclmulqdq xmm6, xmm5, OFFSET L"),
     ("vprord $L, %zmm7, %zmm8", "vprord zmm8, zmm7, OFFSET L"),
     ("vpsrld $L, %xmm9, %xmm10", "vpsrld xmm10, xmm9, OFFSET L"),
     ("vpsllq $L, %ymm9, %ymm10", "vpsllq ymm10, ymm9, OFFSET L"),
     ("vpternlogd $L, %zmm11, %zmm12, %zmm13", "vpternlogd zmm13, zmm12, zmm11, OFFSET L"),
     ("vshufps $L, %zmm5, %zmm6, %zmm7", "vshufps zmm7, zmm6, zmm5, OFFSET L"),
-    ("vinserti64x4 $L, %ymm14, %zmm15, %zmm16", "vinserti64x4 zmm16, zmm15, ymm14, OFFSET L")
+    ("vinserti64x4 $L, %ymm14, %zmm15, %zmm16", "vinserti64x4 zmm16, zmm15, ymm14, OFFSET L"),
+    ("vpclmulqdq $L, %zmm5, %zmm6, %zmm7", "vpclmulqdq zmm7, zmm6, zmm5, OFFSET L")
   ]
   for (att, expected) in cases do
     let got ← toIntel att
