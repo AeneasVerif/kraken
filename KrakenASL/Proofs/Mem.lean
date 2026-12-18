@@ -613,8 +613,10 @@ theorem mapped_one (m : Asl.Mem) (addr : BitVec 64) :
     Asl.Mem.mapped m addr 1 = (m.get? addr).isSome := by
   simp [Asl.Mem.mapped]
 
-/-- A read that touches an unmapped byte faults (some behaviour of the spec is an exception or a
-failure). -/
+/-- A read that touches an unmapped byte faults: some behaviour of the spec is an exception or a
+model failure (`Outcome.Bad`). That is what completeness needs where Kraken reports the unmapped
+access: the spec's outcomes do not all end normally, so its hypothesis is false. Soundness does not
+use it, since Kraken faults there. -/
 theorem mem_read_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
     (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
     (hm : Asl.Mem.mapped σ.mem addr k = false) :
@@ -758,7 +760,7 @@ theorem store_loop_bad (σ : St) (k : Nat) (addr : BitVec 64) (v : BitVec (8 * k
   · refine ⟨1 + Int.ofNat (i0 - 1), List.mem_map.mpr ⟨i0 - 1, by simp; omega, rfl⟩, ?_⟩
     rw [ofInt_idx, Nat.sub_add_cancel hi0, hn]; simp
 
-/-- A store that touches an unmapped byte faults. -/
+/-- A store that touches an unmapped byte faults, in the same sense as `mem_read_bad`. -/
 theorem mem_write_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8)
     (addr : BitVec 64) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
     (v : BitVec (8 * k)) (hm : Asl.Mem.mapped σ.mem addr k = false) :

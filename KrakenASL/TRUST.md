@@ -10,8 +10,8 @@ translated from Arm's files. Everything else is either generated from Arm's file
   everything they reach), sliced and lowered to Lean by `translate/`. Checked by `aslref`'s
   type-checker before lowering, and against `aslref` by the differential test
   (`translate/difftest.py`). The translator (`translate/ocaml/lower.ml`) is trusted to preserve the
-  meaning of what it lowers. An implementation-defined function with width parameters (only
-  `ConstrainUnpredictableBits`, which is cut) is lowered as an ordinary function, not an oracle.
+  meaning of what it lowers. An implementation-defined function with width parameters has no oracle; it
+  must be cut (only `ConstrainUnpredictableBits` is), and the lowering fails if one is not.
 - `Generated/Encodings.lean`: each class's encodings and every A64 encoding (`Encoding.all`), read
   from Arm's instruction XML by `translate/encodings.py`.
 

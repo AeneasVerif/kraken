@@ -70,21 +70,27 @@ clause of `Inv` or a limit of `step`.
     not covered.
   - **Watchpoints.** A debugger's watchpoint would make the access fault; not modelled.
 
-  **MTE tag checks** are excluded by `Inv.noTagCheck` (`NoTagCheckFaults`: tag-check faults have no
-  effect at EL0, for reads and writes), and the exclusion is enforced, not merely documented: the
-  replacement keeps a stand-in for the dropped check (`KrakenTagCheck`), under which a possibly
-  tag-checked access while tag-check faults have an effect is a model failure, so every proof must
-  show it is not reached. The stand-in is broader than the spec's check (it ignores whether MTE is
-  enabled, `PSTATE.TCO`, `TCR_ELx.TBI`/`MTX`/`TCMA` and the memory's tag type), so it can only make
-  the theorems claim less. Kraken never faults on a tag mismatch, so it would be unsound for a process
-  with synchronous, asynchronous or asymmetric tag checking. Linux 7.4-rc4 enables MTE for EL0
-  (`SCTLR_EL1.ATA0`, `cpufeature.c`) but leaves `TCF0` zero unless the process opts in with `prctl`
-  (`mte.c`). The reserved `TCF` value without FEAT_MTE_ASYM_FAULT asks the implementation for a value
-  (`ConstrainUnpredictableBits`), which is cut from the slice (`translate/cuts.txt`): `NoTagCheckFaults`
-  rules that path out.
-
   Excluded by `Inv`: translation regimes and address tagging (GAP-2), alignment faults (GAP-9; the
-  caller `Mem`, which checks alignment, is kept), the memory type (GAP-10), profiling (GAP-3).
+  caller `Mem`, which checks alignment, is kept), the memory type (GAP-10), profiling (GAP-3), and
+  MTE tag-check faults (below).
+
+  **MTE tag-check faults: excluded by `Inv.noTagCheck`, enforced by the replacement's check.**
+  `NoTagCheckFaults` says the `TCF0` field of EL0's system control register selects no tag-check
+  faults, for reads and for writes (the asymmetric mode faults on reads only). The replacement keeps
+  a stand-in for the spec's tag check (`KrakenTagCheck`): an access whose encoding permits tag
+  checking (`accdesc.tagchecked`) while tag-check faults are selected is a model failure, so every
+  proof must show it is not reached. The stand-in is broader than the spec's check (it ignores
+  whether MTE is enabled, `PSTATE.TCO`, `TCR_ELx.TBI`/`MTX`/`TCMA` and the memory's tag type), so it
+  can only make the theorems claim less. Kraken never faults on a tag mismatch, so it would be
+  unsound for a process with synchronous, asynchronous or asymmetric tag checking. Linux 7.4-rc4
+  enables MTE for EL0 (`SCTLR_EL1.ATA0`, `cpufeature.c`) but leaves `TCF0` zero unless the process
+  opts in with `prctl` (`mte.c`); on a VHE host it writes `SCTLR_EL2.TCF0` through the `SCTLR_EL1`
+  name. Two configurations fall outside the clause: the reserved `TCF0` value without
+  FEAT_MTE_ASYM_FAULT, where the spec asks the implementation for a value
+  (`ConstrainUnpredictableBits`, cut from the slice), and Secure EL0 under an AArch32 EL3, where the
+  spec's function is not defined; neither concerns Linux. With tag-check faults off the real
+  processor still reads the allocation tag and could take an external abort doing so; that falls
+  with the other external aborts the replacement drops.
 
 **Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
 the processor to obey the spec where the model would let it not. `Inv.scaGranule` (`ScaGranuleOK`):
@@ -102,10 +108,10 @@ and `SA0` is clear, Kraken rejects what the processor runs: incomplete, not wron
 does not check SP alignment, so only real hardware can test Kraken's fault.
 
 `Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck` and `NoTagCheckFaults` are
-required of every state
-with the same configuration (`St.fixed`: the features, `PSTATE.EL`/`nRW`/`IL`/`SS`, the control
-registers those functions read, and the implementation choices `ScaGranuleOK` and `Devpage2OK`
-constrain), so they constrain only the configuration, which no instruction in scope changes.
+required of every state with the same configuration (`St.fixed`: the features,
+`PSTATE.EL`/`nRW`/`IL`/`SS`, the control registers those functions read, and the implementation
+choices `ScaGranuleOK` and `Devpage2OK` constrain), so they constrain only the configuration, which
+no instruction in scope changes.
 
 Every other feature and implementation-defined choice is unconstrained: the theorems quantify over
 the spec state's `oracle_*` fields.

@@ -77,7 +77,7 @@ each.
 | `noAlignCheck` | B | misaligned accesses do not fault (GAP-9) | Linux 7.4-rc4 leaves `SCTLR_EL1.A` clear (`INIT_SCTLR_EL1_MMU_ON`) |
 | `littleEndian` | B | user data is little-endian (GAP-11) | Linux 7.4-rc4 leaves `SCTLR_EL1.E0E` clear (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM |
 | `noPointerCheck` | B | checked pointer arithmetic (FEAT_CPA2) is off, so an address is base plus offset (GAP-12) | Linux 7.4-rc4 never writes `SCTLR2_EL1`/`EL2` for the host; on a VHE host this also relies on firmware or reset values (GAP-12) |
-| `noTagCheck` | B | MTE tag-check faults have no effect (GAP-13) | Linux 7.4-rc4 leaves `SCTLR_EL1.TCF0` zero unless the process opts in (`prctl`, `mte.c`) |
+| `noTagCheck` | B | MTE tag mismatches do not fault (GAP-13) | Linux 7.4-rc4 leaves `SCTLR_EL1.TCF0` zero unless the process opts in (`prctl`, `mte.c`) |
 | `noSpe`, `noBrbe` | B | no profiling or branch records (GAP-3) | none: an assumption (real processors implement both; decision 13.3-B would weaken it to "not enabled") |
 | `scaGranule` | C | the atomicity granule is 16 to 64 bytes (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 works around a defect in the spec (`ASL_FINDINGS.md`, finding 1) |
 | `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
@@ -159,9 +159,8 @@ register bits would have to restate. Each is required of every state with the sa
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide
 `Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults` and
-`StackAlignChecked`
-(`EDSCR` for whether the processor is halted in debug state); the implementation choices are those
-`ScaGranuleOK` and `Devpage2OK` constrain. -/
+`StackAlignChecked` (`EDSCR` for whether the processor is halted in debug state); the
+implementation choices are those `ScaGranuleOK` and `Devpage2OK` constrain. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
   (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented,
     (σ._SCR, σ._SCR_EL3, σ._HCR_EL2, σ._HCRX_EL2), (σ._TCR_EL1, σ._TCR_EL2, σ._TCR_EL3),
@@ -215,14 +214,23 @@ is not checked here (GAP-12). -/
 def NoPointerCheck (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → (EffectiveCPTA ⟨2, 0⟩).run σ' = .ok (⟨1, 0⟩, σ')
 
-/-- **Assumption: MTE tag-check faults have no effect at EL0.** The spec's `AArch64_EffectiveTCF`
-for EL0 is `TCFType_Ignore`, for reads and for writes, in every state with `σ`'s configuration.
-Kraken never faults on a tag mismatch, so it would be unsound for a process with synchronous,
-asynchronous or asymmetric tag checking. The replacement of the spec's memory access enforces this
-(`KrakenTagCheck` in `translate/asl/replacements.asl`: a possibly tag-checked access while tag-check
-faults have an effect is a model failure), and no more is assumed about MTE. Evidence: Linux 7.4-rc4
-enables MTE for EL0 (`SCTLR_EL1.ATA0`, `cpufeature.c`) but leaves `TCF0` zero unless the process
-opts in with `prctl` (`mte.c`). -/
+/-- **Assumption: MTE tag mismatches do not fault at EL0.** The OS selects what a tag mismatch
+does with the `TCF0` field of EL0's system control register (`SCTLR_EL1`, or `SCTLR_EL2` on a VHE
+host). This says that field selects no tag-check faults: the spec's `AArch64_EffectiveTCF` for EL0 is
+`TCFType_Ignore` in every state with `σ`'s configuration. It is required for reads and for writes
+separately because the asymmetric mode faults on reads only. Kraken never faults on a tag mismatch,
+so it would be unsound for a process with synchronous, asynchronous or asymmetric tag checking.
+
+The replacement of the spec's memory access enforces this: it keeps a stand-in for the spec's tag
+check (`KrakenTagCheck` in `translate/asl/replacements.asl`), under which an access whose encoding
+permits tag checking (`accdesc.tagchecked`) while this does not hold is a model failure. The
+stand-in ignores everything else that decides whether an access is tag checked, so this clause is
+the only assumption about MTE. Like `NoPointerCheck`, the clause also excludes a configuration
+irrelevant to Linux: Secure EL0 under an AArch32 EL3, where the spec's function is not defined.
+
+Evidence: Linux 7.4-rc4 enables MTE for EL0 (`SCTLR_EL1.ATA0`, `cpufeature.c`) but leaves `TCF0`
+zero unless the process opts in with `prctl` (`mte.c`); on a VHE host it writes `SCTLR_EL2.TCF0`
+through the `SCTLR_EL1` name. -/
 def NoTagCheckFaults (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → ∀ read : Bool,
     (AArch64_EffectiveTCF ⟨2, 0⟩ read).run σ' = .ok (.TCFType_Ignore, σ')
@@ -280,7 +288,7 @@ structure Inv (σ : St) : Prop where
   littleEndian : LittleEndian σ
   /-- An address is base plus offset (`NoPointerCheck`, `GAPS.md`, GAP-12). -/
   noPointerCheck : NoPointerCheck σ
-  /-- MTE tag-check faults have no effect at EL0 (`NoTagCheckFaults`, `GAPS.md`, GAP-13). Needed
+  /-- MTE tag mismatches do not fault at EL0 (`NoTagCheckFaults`, `GAPS.md`, GAP-13). Needed
   for soundness of every load and store. -/
   noTagCheck : NoTagCheckFaults σ
   /-- The Statistical Profiling Extension and Branch Record Buffer Extension are not implemented:

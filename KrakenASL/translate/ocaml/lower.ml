@@ -23,8 +23,9 @@
    - An `impdef` function returning a value reads an oracle, a field of St:
      a function of its arguments, fixed for the run and quantified over by the
      theorems. `IsFeatureImplemented` is one. One with width parameters has
-     no oracle (its result type varies); it must be cut, and is lowered as an
-     ordinary function with its cut body.
+     no oracle (its result type varies): it must be cut, and is lowered as an
+     ordinary function with its cut body (a model failure); the lowering
+     fails if such a function is not cut.
 
    Usage: lower -o OUT.lean FILES... *)
 
@@ -160,6 +161,20 @@ let build_env (ast : t) =
       | D_Func f -> funcs := SMap.add f.name f !funcs
       | D_Pragma _ -> ())
     ast;
+  (* A width-parameterised impdef has no oracle (its result type varies with
+     the parameters). Lowering its body would silently fix an
+     implementation-defined result to the spec's example, so it must be cut:
+     anything but the cut stub ([unreachable]) is an error. *)
+  SMap.iter
+    (fun n (f : func) ->
+      if f.override = Some Impdef && f.return_type <> None && f.parameters <> []
+         && not (SMap.mem n lean_prims)
+      then
+        match f.body with
+        | SB_ASL { desc = S_Unreachable; _ } -> ()
+        | _ ->
+            die "%s: implementation-defined with width parameters: add it to cuts.txt" n)
+    !funcs;
   let oracles =
     SMap.fold
       (fun n (f : func) acc ->
