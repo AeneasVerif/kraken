@@ -27,8 +27,11 @@ Every class the encoder emits must be compared at least once (raise `--count` if
   of the syntax is wrong. Fails.
 - UNASSEMBLABLE: the encoder gives a word, and no assembler accepts the text. The encoder's scope
   is wider than the syntax. Fails.
-- one assembler rejects, the other agrees: reported, and listed by reason; does not fail (the
-  assemblers differ, `RATCHET.md`).
+- one assembler rejects, the other agrees: confirmed (a word counts as confirmed when every
+  assembler that accepts the text gives it, and at least one does). Reported as "agree, but
+  rejected by" the other, by mnemonic, so which assembler confirmed it stays visible; does not fail
+  (the assemblers differ, `RATCHET.md`: for example clang rejects `add x0, x1, x2, uxtb`, which GNU
+  as accepts and `extRegFits` encodes).
 - unencoded: the encoder gives no word and an assembler accepts the text (it rewrote the operand,
   `RATCHET.md`). The headline holds vacuously there. Reported; does not fail.
 

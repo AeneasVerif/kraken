@@ -79,9 +79,9 @@ an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a ne
 GNU as and clang rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and
 `ADRP` operands that are defined absolute symbols rather than literals are accepted by GNU as but
 encoded here by value, as for every other constant. Kraken's extended-register operand carries its
-register's width, which the spec does not read; the encoder accepts only the width clang requires
-(`extRegFits`: `W` at 32 bits, and at 64 bits `X` exactly for `UXTX`/`SXTX`), so forms GNU as also
-accepts, such as `add x0, x1, x2, uxtb`, have no encoding.
+register's width, which the spec does not read; the encoder accepts the widths GNU as accepts
+(`extRegFits`: `W` at 32 bits, either at 64 bits), so `add x0, x1, x2, uxtb` and
+`add x0, x1, w2, uxtx` are encoded, confirmed by GNU as alone (clang rejects them).
 A branch target that is not a multiple of 4 from the instruction, or out of the field's reach, has no
 encoding either; GNU ld accepts both (it drops the low bits, or routes a far `B`/`BL` through a
 veneer). `translate/check-encodings.py` reports all of these as "unencoded" on each run.

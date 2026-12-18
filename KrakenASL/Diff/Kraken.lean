@@ -178,12 +178,14 @@ def rndShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 def extTypes : Array _root_.ExtendType := #[.UXTB, .UXTH, .UXTW, .UXTX, .SXTB, .SXTH, .SXTW, .SXTX]
 def extAmounts : Array ExtendAmount := #[.E0, .E1, .E2, .E3, .E4]
 
-/-- An extended-register operand at width `w`. The register's width is usually the one assemblers
-require (`extRegFits`); one in 8 is random, which the encoder must reject unless it fits. -/
+/-- An extended-register operand at width `w`. The register's width is usually the one clang
+requires; at 64 bits one in 4 is the other width, which only GNU as accepts (`extRegFits`); one in
+8 is random, which the encoder must reject unless it fits. -/
 def rndExtReg (w : RegWidth) : R ExtRegExpr := do
   let t := extTypes[← rnd 8]?.getD .UXTB
   let a := extAmounts[← rnd 5]?.getD .E0
   let fit : RegWidth := if w = .W64 ∧ (t = .UXTX ∨ t = .SXTX) then .W64 else .W32
+  let fit := if w = .W64 ∧ (← rnd 4) == 0 then (if fit = .W64 then .W32 else .W64) else fit
   let odd := (← rnd 8) == 0
   let any := if ← rndBool then RegWidth.W64 else .W32
   let rw : RegWidth := if odd then any else fit
