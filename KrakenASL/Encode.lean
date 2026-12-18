@@ -203,6 +203,34 @@ def logImmEnc (w : RegWidth) (cls : Cls) (opc : BitVec 2) (rd rn : BitVec 5) (c 
   | some (n, immr, imms) => [⟨cls, logImmWord (sfBit w) opc n immr imms rn rd⟩]
   | none => []
 
+/-! ## Add and subtract (shifted register) -/
+
+/-- `ADD`, `ADDS`, `SUB`, `SUBS` (shifted register): `sf op S 01011 shift 0 Rm imm6 Rn Rd`. -/
+def addSubShiftWord (sf op s : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    BitVec 32 :=
+  sf ++ op ++ s ++ 0b01011#5 ++ shift ++ 0#1 ++ rm ++ imm6 ++ rn ++ rd
+
+/-- The `shift` field of an add/subtract (shifted register) operand: `LSL` 00, `LSR` 01, `ASR` 10.
+`ROR` (11) is reserved for these instructions, so it is never emitted (`addSubShiftFits`). -/
+def addSubShiftType : _root_.ShiftType → BitVec 2
+  | .LSL => 0
+  | .LSR => 1
+  | .ASR => 2
+  | .ROR => 3
+
+/-- A shifted-register operand of an add/subtract fits its fields, as assemblers require: the shift
+is `LSL`, `LSR` or `ASR` (not `ROR`), by `#0` to `#31` at 32 bits or `#0` to `#63` at 64 bits. -/
+def addSubShiftFits {w : RegWidth} (e : ShiftRegExpr w) : Bool :=
+  e.shift != .ROR && decide (0 ≤ e.amount.toInt ∧ e.amount.toInt < w.bits)
+
+/-- The encoding of an add/subtract (shifted register) of class `cls`, if its operand fits. -/
+def addSubShiftEnc {w : RegWidth} (cls : Cls) (op s : BitVec 1) (dst src1 : RegOrZr w) (src2 : ShiftRegExpr w) :
+    List Enc :=
+  if addSubShiftFits src2 then
+    [⟨cls, addSubShiftWord (sfBit w) op s (addSubShiftType src2.shift) (zrField src2.reg)
+      (BitVec.ofInt 6 src2.amount.toInt) (zrField src1) (zrField dst)⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -218,6 +246,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | ⟨_, .ADR _ _⟩ | ⟨_, .ADRP _ _⟩ => true
   | ⟨_, .AND_i _ _ _⟩ | ⟨_, .ORR_i _ _ _⟩ | ⟨_, .EOR_i _ _ _⟩ | ⟨_, .ANDS_i _ _ _⟩ => true
+  | ⟨_, .ADD_s _ _ _⟩ | ⟨_, .ADDS_s _ _ _⟩ | ⟨_, .SUB_s _ _ _⟩ | ⟨_, .SUBS_s _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -235,6 +264,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .ADRP _ t⟩ => adrpFits (adrpOffset val t)
   | ⟨w, .AND_i _ _ c⟩ | ⟨w, .ORR_i _ _ c⟩ | ⟨w, .EOR_i _ _ c⟩ | ⟨w, .ANDS_i _ _ c⟩ =>
     (logImmFields w (val c)).isSome
+  | ⟨_, .ADD_s _ _ e⟩ | ⟨_, .ADDS_s _ _ e⟩ | ⟨_, .SUB_s _ _ e⟩ | ⟨_, .SUBS_s _ _ e⟩ => addSubShiftFits e
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -330,6 +360,10 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .ORR_i dst src c⟩ => logImmEnc w .instr_orr_log_imm 1 (regField dst) (zrField src) (val c)
   | ⟨w, .EOR_i dst src c⟩ => logImmEnc w .instr_eor_log_imm 2 (regField dst) (zrField src) (val c)
   | ⟨w, .ANDS_i dst src c⟩ => logImmEnc w .instr_ands_log_imm 3 (zrField dst) (zrField src) (val c)
+  | ⟨_, .ADD_s dst src1 src2⟩ => addSubShiftEnc .instr_add_addsub_shift 0 0 dst src1 src2
+  | ⟨_, .ADDS_s dst src1 src2⟩ => addSubShiftEnc .instr_adds_addsub_shift 0 1 dst src1 src2
+  | ⟨_, .SUB_s dst src1 src2⟩ => addSubShiftEnc .instr_sub_addsub_shift 1 0 dst src1 src2
+  | ⟨_, .SUBS_s dst src1 src2⟩ => addSubShiftEnc .instr_subs_addsub_shift 1 1 dst src1 src2
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -341,6 +375,8 @@ def encoderClasses : List String :=
     "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
     "instr_adr", "instr_adrp",
     "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm",
-    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm"]
+    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm",
+    "instr_add_addsub_shift", "instr_adds_addsub_shift", "instr_sub_addsub_shift",
+    "instr_subs_addsub_shift"]
 
 end KrakenASL
