@@ -152,7 +152,7 @@ public theorem slvs_ball_nonneg_wp (Γ : Env) :
     ∀ xs m Q X, slvsBallNonnegSpec xs m Q X → Func.wp Γ slvs_ball_nonneg.body xs m Q X := by
   dsimp [slvs_ball_nonneg]
   rintro ⟨aPtr, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, hldR, _, _⟩, _, hQ⟩
-  unfold Func.wp slvs_ball_nonneg_body
+  dsimp only [Func.wp, slvs_ball_nonneg_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -187,7 +187,7 @@ public theorem slvs_ball_from_f64_rad_wp (Γ : Env)
       Func.wp Γ slvs_ball_from_f64_rad.body xs m Q X := by
   dsimp [slvs_ball_from_f64_rad]
   rintro ⟨resPtr, bits, ⟨⟩⟩ m Q X ⟨R, hmSlot, hQ⟩
-  unfold Func.wp slvs_ball_from_f64_rad_body
+  dsimp only [Func.wp, slvs_ball_from_f64_rad_body]
   have hBexp : (bits >>> 52 &&& 2047).toNat = f64ExpBits bits := rfl
   have hFrac : (bits &&& 4503599627370495).toNat = f64FracBits bits := rfl
   sym =>
@@ -324,13 +324,24 @@ public theorem slvs_ball_from_f64_rad_wp (Γ : Env)
 
 /-! ## 5. `slvs_ball_abs_hi_wp` (fn 12) -/
 
+private theorem fb64_wf_finite_bounds {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ fb64IndetRad) :
+    w.mid_m.toInt.natAbs < 2 ^ 60 ∧ w.rad_m.toNat < 2 ^ 30 ∧ w.exp.toInt.natAbs ≤ 2 ^ 29 ∧
+    (w.exp.signExtend 64).toInt = w.exp.toInt := by
+  have hF := hwf.resolve_left hfin
+  have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
+  have h2 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
+  have hm := hF.1; unfold fb64MaxMid at hm; rw [h1] at hm; simp only [Int.ofNat_eq_natCast] at hm
+  have hr := hF.2.1; unfold fb64MaxRad at hr
+  have he := hF.2.2; unfold fb64MaxExp at he; rw [h2] at he; simp only [Int.ofNat_eq_natCast] at he
+  exact ⟨by omega, by omega, by omega, BitVec.toInt_signExtend_of_le (by decide)⟩
+
 public theorem slvs_ball_abs_hi_wp (Γ : Env)
     (hIndet : Γ.Has "brep_fb64_set_indet" brepFb64SetIndetSpec)
     (hPack : Γ.Has "brep_fb64_pack" brepFb64PackSpec) :
     ∀ xs m Q X, slvsBallAbsHiSpec xs m Q X → Func.wp Γ slvs_ball_abs_hi.body xs m Q X := by
   dsimp [slvs_ball_abs_hi]
   rintro ⟨resPtr, aPtr, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, hldR, hldE, hWfA⟩, hmSlot, hQ⟩
-  unfold Func.wp slvs_ball_abs_hi_body
+  dsimp only [Func.wp, slvs_ball_abs_hi_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -352,19 +363,7 @@ public theorem slvs_ball_abs_hi_wp (Γ : Env)
                         (fun hne => absurd hc hne) hm'⟩
                 · ftactic =>
                     have hfin : wa.rad_m ≠ fb64IndetRad := hc
-                    have hwfF := hWfA.resolve_left hfin
-                    have hmaxMid : wa.mid_m.toInt.natAbs < 2 ^ 60 := by
-                      have h := hwfF.1; unfold fb64MaxMid at h
-                      have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
-                      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-                    have hmaxRad : wa.rad_m.toNat < 2 ^ 30 := by
-                      have h := hwfF.2.1; unfold fb64MaxRad at h; omega
-                    have hmaxExp : wa.exp.toInt.natAbs ≤ 2 ^ 29 := by
-                      have h := hwfF.2.2; unfold fb64MaxExp at h
-                      have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-                      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-                    have hsext : (wa.exp.signExtend 64).toInt = wa.exp.toInt :=
-                      BitVec.toInt_signExtend_of_le (by decide)
+                    obtain ⟨hmaxMid, hmaxRad, hmaxExp, hsext⟩ := fb64_wf_finite_bounds hWfA hfin
                     have h263 : (2 ^ 63 : Nat) = 9223372036854775808 := by decide
                     have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                     let amBV := if wa.mid_m.toInt < 0 then 0#64 - wa.mid_m else wa.mid_m
@@ -425,7 +424,7 @@ public theorem slvs_div_pow2_ceil_wp (Γ : Env) :
     ∀ xs m Q X, slvsDivPow2CeilSpec xs m Q X → Func.wp Γ slvs_div_pow2_ceil.body xs m Q X := by
   dsimp [slvs_div_pow2_ceil]
   rintro ⟨k, d, roundUp, ⟨⟩⟩ m Q X ⟨hkLe, hdGe, hdLt, hQ⟩
-  unfold Func.wp slvs_div_pow2_ceil_body
+  dsimp only [Func.wp, slvs_div_pow2_ceil_body]
   have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
   have h261 : (2 ^ 61 : Nat) = 2305843009213693952 := by decide
   have hpowK : (1#64 <<< (k.toNat % 64)).toNat = 2 ^ k.toNat := by
@@ -569,7 +568,7 @@ public theorem slvs_ball_inv_wp (Γ : Env)
     ∀ xs m Q X, slvsBallInvSpec xs m Q X → Func.wp Γ slvs_ball_inv.body xs m Q X := by
   dsimp [slvs_ball_inv]
   rintro ⟨resPtr, bPtr, ⟨⟩⟩ m Q X ⟨wb, R, ⟨hldM, hldR, hldE, hWfB⟩, hmSlot, hQ⟩
-  unfold Func.wp slvs_ball_inv_body
+  dsimp only [Func.wp, slvs_ball_inv_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -591,19 +590,7 @@ public theorem slvs_ball_inv_wp (Γ : Env)
                         (fun x _ _ => henc x⁻¹) hm'⟩
                 · ftactic =>
                     have hfin : wb.rad_m ≠ fb64IndetRad := hc
-                    have hwfF := hWfB.resolve_left hfin
-                    have hmaxMid : wb.mid_m.toInt.natAbs < 2 ^ 60 := by
-                      have h := hwfF.1; unfold fb64MaxMid at h
-                      have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
-                      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-                    have hmaxRad : wb.rad_m.toNat < 2 ^ 30 := by
-                      have h := hwfF.2.1; unfold fb64MaxRad at h; omega
-                    have hmaxExp : wb.exp.toInt.natAbs ≤ 2 ^ 29 := by
-                      have h := hwfF.2.2; unfold fb64MaxExp at h
-                      have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-                      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-                    have hsext : (wb.exp.signExtend 64).toInt = wb.exp.toInt :=
-                      BitVec.toInt_signExtend_of_le (by decide)
+                    obtain ⟨hmaxMid, hmaxRad, hmaxExp, hsext⟩ := fb64_wf_finite_bounds hWfB hfin
                     have hrN : (wb.rad_m.setWidth 64).toNat = wb.rad_m.toNat :=
                       (slvs_bv32_setWidth64_toInt wb.rad_m).2
                     have h263 : (2 ^ 63 : Nat) = 9223372036854775808 := by decide
@@ -806,7 +793,7 @@ public theorem slvs_isqrt_shl_wp (Γ : Env) :
     ∀ xs m Q X, slvsIsqrtShlSpec xs m Q X → Func.wp Γ slvs_isqrt_shl.body xs m Q X := by
   dsimp [slvs_isqrt_shl]
   rintro ⟨x, shift, roundUp, ⟨⟩⟩ m Q X ⟨hxLt, hshCases, hQ⟩
-  unfold Func.wp slvs_isqrt_shl_body
+  dsimp only [Func.wp, slvs_isqrt_shl_body]
   have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
   have h261 : (2 ^ 61 : Nat) = 2305843009213693952 := by decide
   have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide
@@ -938,7 +925,7 @@ public theorem slvs_ball_sqrt_wp (Γ : Env)
     ∀ xs m Q X, slvsBallSqrtSpec xs m Q X → Func.wp Γ slvs_ball_sqrt.body xs m Q X := by
   dsimp [slvs_ball_sqrt]
   rintro ⟨resPtr, aPtr, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, hldR, hldE, hWfA⟩, hmSlot, hQ⟩
-  unfold Func.wp slvs_ball_sqrt_body
+  dsimp only [Func.wp, slvs_ball_sqrt_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -975,13 +962,7 @@ public theorem slvs_ball_sqrt_wp (Γ : Env)
                     let w0 : Fb64Word := ⟨0#64, 0#32, 0#32⟩
                     have hWf0 : w0.Wf := Or.inr ⟨by decide, by decide, by decide⟩
                     obtain ⟨hok0, hok1, hok2, hm'⟩ := slvs_fb64Slot_store w0 hmSlot
-                    have hwfF := hWfA.resolve_left hfin
-                    have hmaxMid : wa.mid_m.toInt.natAbs < 2 ^ 60 := by
-                      have h := hwfF.1; unfold fb64MaxMid at h
-                      have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
-                      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-                    have hmaxRad : wa.rad_m.toNat < 2 ^ 30 := by
-                      have h := hwfF.2.1; unfold fb64MaxRad at h; omega
+                    obtain ⟨hmaxMid, hmaxRad, _, _⟩ := fb64_wf_finite_bounds hWfA hfin
                     have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                     have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide
                     have hmN : wa.mid_m.toNat = wa.mid_m.toInt.natAbs := by
@@ -1031,19 +1012,7 @@ public theorem slvs_ball_sqrt_wp (Γ : Env)
                       have h : ¬(wa.mid_m.toInt < Int.ofNat wa.rad_m.toNat) := fun hlt =>
                         hnot (BitVec.slt_iff_toInt_lt.mpr (by rw [hrI]; exact hlt))
                       simp only [Int.ofNat_eq_natCast] at h ⊢; omega
-                    have hwfF := hWfA.resolve_left hfin
-                    have hmaxMid : wa.mid_m.toInt.natAbs < 2 ^ 60 := by
-                      have h := hwfF.1; unfold fb64MaxMid at h
-                      have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
-                      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-                    have hmaxRad : wa.rad_m.toNat < 2 ^ 30 := by
-                      have h := hwfF.2.1; unfold fb64MaxRad at h; omega
-                    have hmaxExp : wa.exp.toInt.natAbs ≤ 2 ^ 29 := by
-                      have h := hwfF.2.2; unfold fb64MaxExp at h
-                      have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-                      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-                    have hsext : (wa.exp.signExtend 64).toInt = wa.exp.toInt :=
-                      BitVec.toInt_signExtend_of_le (by decide)
+                    obtain ⟨hmaxMid, hmaxRad, hmaxExp, hsext⟩ := fb64_wf_finite_bounds hWfA hfin
                     have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                     have h264I : (2 ^ 64 : Int) = 18446744073709551616 := by decide
                     have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide

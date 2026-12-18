@@ -26,6 +26,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 meta import LeanQbe.T.Native.Std3Guard

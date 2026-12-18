@@ -5,12 +5,18 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
+public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbeAttest
 public import Tier1.PostKit
+import LeanQbe.T.Det.OpDet
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Qbe3WpElab
 public meta import Lean
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
+public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public meta import Tier1.PostKit
+meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
 # End-to-End 541-Fn Native `CecFrontDoor` Demo (`NativeCecFdDemo`)
@@ -32,6 +38,21 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Spec LeanQbe.T.Examples.Cec.FrontDoor.Proo
 open LeanQbe.T.Examples.Native.CecFrontDoorProc
 
 /-! ## 1. Pure Binary AIGER / `RMAP1` Fixtures & `SizedBytes` Bridge Helpers -/
+
+@[qbe_ops_det] public theorem cecFdUnit_opsDet : cecFdUnit.mod.opsDet = true := by
+  have hPlan : LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod.opsDet = true :=
+    LeanQbe.T.Examples.Native.BvDecideUnitsDet.cecUnit_opsDet
+  have hPair : LeanQbe.T.Examples.Cec.FrontDoor.Src.Module.cecFrontDoorPairModule.opsDet = true :=
+    LeanQbe.T.Module.opsDet_of_exprOpsDet
+      (fun fn hfn =>
+        LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full.cecFrontDoorPair_moduleOk.wf_mem hfn)
+      (by t_kernel_rfl)
+  have hWrap : cecFdWrapMod.opsDet = true :=
+    LeanQbe.T.Module.opsDet_of_exprOpsDet (fun fn hfn => cecFdWrap_moduleOk.wf_mem hfn)
+      (by t_kernel_rfl)
+  simp only [cecFdUnit, cecFdMod, LeanQbe.T.Examples.Cec.FrontDoor.Link.cecFrontDoorLinkedMod,
+    LeanQbe.T.Module.link, LeanQbe.T.Module.opsDet, List.all_append, Bool.and_eq_true]
+  exact ⟨⟨hPlan, hPair⟩, hWrap⟩
 
 public section
 
@@ -198,22 +219,32 @@ def auditCecFdDemo (posThms : List Name) : MetaM Unit := do
   let (rej, _) ← LeanQbe.Attest.runExec procSmoke #[ByteArray.mk #[0, 1, 2, 3], ByteArray.empty]
   unless rej.rc == 0 && rej.mechanism == mech do
     throwError "malformed FDP1: expected rc=0 & {repr mech}, got rc={rej.rc}"
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
   let imgs ← LeanQbe.Attest.loadedImages
-  unless imgs == 1 do throwError "expected loadedImages=1, got {imgs}"
+  let wantImgs : Nat := if vk then 0 else 1
+  unless imgs == wantImgs do throwError "expected loadedImages={wantImgs}, got {imgs}"
   let isNatObs (n : Name) : Bool :=
     (n.toString.splitOn "_native_obs").length > 1 &&
     (n.toString.splitOn "_native_obs_unpinned").length == 1
   let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool := isNatObs n || isIntObs n
   for thm in posThms do
     let some ci := env.find? thm | throwError "missing theorem {thm}"
     if ci.isUnsafe then throwError "{thm}: unexpectedly unsafe"
     let axs ← collectAxioms thm
-    unless (axs.filter isNatObs).size == 1 && !axs.any isIntObs do
-      throwError "{thm}: expected single _native_obs axiom, got {axs}"
-    for ax in axs do
-      unless isNatObs ax || allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
-  IO.println s!"NativeCecFdDemo OK: native=true, loadedImages={imgs}, std3+_native_obs=true"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
+    else
+      unless (axs.filter isNatObs).size == 1 && !axs.any isIntObs do
+        throwError "{thm}: expected single _native_obs axiom, got {axs}"
+      for ax in axs do
+        unless isNatObs ax || allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
+  IO.println "NativeCecFdDemo OK: native=true, axioms_ok=true"
 
 end
 

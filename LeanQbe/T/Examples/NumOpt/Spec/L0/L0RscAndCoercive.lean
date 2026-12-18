@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.DualGapTermination
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.CoerciveSublevel
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!

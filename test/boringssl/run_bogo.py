@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build bogo_shim against LeanQbe-compiled BoringSSL X64 ELF and run upstream BoGo."""
+"""Build bogo_shim against LeanQbe-compiled BoringSSL M7 X64 ELF/archives and run upstream BoGo."""
 
 from __future__ import annotations
 
@@ -16,6 +16,18 @@ import tempfile
 
 G3_ROOT = Path("/google/src/files/head/depot/google3")
 BSSL_SRC = G3_ROOT / "third_party" / "openssl" / "boringssl" / "src"
+FULLM7_OLEAN_REL = (
+    Path(".lake")
+    / "build"
+    / "lib"
+    / "lean"
+    / "LeanQbe"
+    / "T"
+    / "Examples"
+    / "BoringSsl"
+    / "Src"
+    / "FullM7.olean"
+)
 FULLMOD_OLEAN_REL = (
     Path(".lake")
     / "build"
@@ -69,6 +81,34 @@ GO_PACKAGES = [
     ("third_party/golang/go_sys/cpu", "golang.org/x/sys/cpu"),
     ("third_party/golang/go_sys/unix", "golang.org/x/sys/unix"),
 ]
+
+
+def _pick_cxx_prefix() -> list[str]:
+    """Return a working C++20 compiler prefix, handling headerless GCC runtimes."""
+    probe = "#include <cstddef>\n"
+    candidates: list[list[str]] = [["clang++"]]
+    gcc_root = Path("/usr/lib/gcc/x86_64-linux-gnu")
+    if gcc_root.is_dir():
+        vers = sorted(
+            (p.name for p in gcc_root.iterdir() if p.name.isdigit()),
+            key=int,
+            reverse=True,
+        )
+        for v in vers:
+            if (Path("/usr/include/c++") / v / "cstddef").is_file():
+                candidates.append(["clang++", f"--gcc-install-dir={gcc_root / v}"])
+    candidates.append(["g++"])
+    for cand in candidates:
+        res = subprocess.run(
+            [*cand, "-std=c++20", "-x", "c++", "-fsyntax-only", "-"],
+            input=probe,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0:
+            return cand
+    return ["clang++"]
 
 
 def _rewrite_go_imports(txt: str) -> str:
@@ -138,20 +178,30 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def ensure_bssl_obj(
+def resolve_link_inputs(
     root: Path,
     cache_dir: Path,
     explicit_obj: str | None,
+    ssl_archive: str | None,
+    crypto_archive: str | None,
+    emitter: str | None,
     force_emit: bool,
-) -> Path:
-    if explicit_obj is not None:
-        obj_path = Path(explicit_obj)
-        if obj_path.is_file() and not force_emit:
-            return obj_path
-    else:
-        obj_path = cache_dir / "bssl_qbe_x64.o"
+) -> list[Path]:
+    if ssl_archive or crypto_archive:
+        if not (ssl_archive and crypto_archive):
+            raise RuntimeError("both --ssl-archive and --crypto-archive must be specified")
+        return [Path(ssl_archive).resolve(), Path(crypto_archive).resolve()]
 
-    olean_path = root / FULLMOD_OLEAN_REL
+    if explicit_obj is not None:
+        obj_path = Path(explicit_obj).resolve()
+        if obj_path.is_file() and not force_emit:
+            return [obj_path]
+    else:
+        obj_path = cache_dir / "bssl_m7_x64.o"
+
+    olean_path = root / FULLM7_OLEAN_REL
+    if not olean_path.is_file():
+        olean_path = root / FULLMOD_OLEAN_REL
     olean_hash = sha256_file(olean_path) if olean_path.is_file() else None
     hash_path = obj_path.with_suffix(obj_path.suffix + ".sha256")
     if (
@@ -162,56 +212,74 @@ def ensure_bssl_obj(
         and hash_path.is_file()
         and hash_path.read_text().strip() == olean_hash
     ):
-        return obj_path
+        return [obj_path]
+
+    if emitter is not None:
+        emit_path = Path(emitter).resolve()
+    elif (root / "test" / "boringssl" / "emit_bssl_libs.lean").is_file():
+        emit_path = root / "test" / "boringssl" / "emit_bssl_libs.lean"
+    else:
+        emit_path = root / "test" / "boringssl" / "emit_bssl_x64.lean"
 
     tmp_obj = obj_path.with_suffix(obj_path.suffix + f".tmp.{os.getpid()}")
     try:
-        subprocess.run(
-            ["lake", "env", "lean", "--run", "test/boringssl/emit_bssl_x64.lean", str(tmp_obj)],
-            cwd=root,
-            check=True,
-        )
+        if emit_path.name == "emit_bssl_libs.lean":
+            cmd = [
+                "lake",
+                "env",
+                "lean",
+                "--run",
+                str(emit_path),
+                "--arch=x64",
+                "--mode=full",
+                f"--script-dir={emit_path.parent}",
+                f"--out={tmp_obj}",
+            ]
+        else:
+            cmd = ["lake", "env", "lean", "--run", str(emit_path), str(tmp_obj)]
+        subprocess.run(cmd, cwd=root, check=True)
         os.replace(tmp_obj, obj_path)
     finally:
         if tmp_obj.exists():
             tmp_obj.unlink()
     if olean_hash is not None:
         hash_path.write_text(olean_hash + "\n")
-    return obj_path
+    return [obj_path]
 
 
-def extract_header(root: Path, out_hdr: Path) -> None:
-    types_src = (
-        root / "LeanQbe" / "T" / "Examples" / "BoringSsl" / "Src" / "Header.lean"
-    ).read_text()
-    m = re.search(r'cpp0_header!\s+"bssl_tls13\.hpp"\s+"(.*?)\n"\n', types_src, re.S)
+def _extract_cpp0_header(lean_path: Path, hdr_name: str, out_hdr: Path) -> None:
+    src = lean_path.read_text()
+    pat = rf'cpp0_header!\s+"{re.escape(hdr_name)}"\s+"(.*?)\n"\n'
+    m = re.search(pat, src, re.S)
     if not m:
-        raise RuntimeError("failed to extract bssl_tls13.hpp from Src/Header.lean")
-    out_hdr.write_text(m.group(1) + "\n")
+        raise RuntimeError(f"failed to extract {hdr_name} from {lean_path}")
+    body = m.group(1).replace('\\"', '"').replace("\\\\", "\\")
+    out_hdr.write_text(body + "\n")
+
+
+def extract_headers(root: Path, out_dir: Path) -> None:
+    src_dir = root / "LeanQbe" / "T" / "Examples" / "BoringSsl" / "Src"
+    _extract_cpp0_header(src_dir / "Header.lean", "bssl_tls13.hpp", out_dir / "bssl_tls13.hpp")
+    m7b_lean = src_dir / "Ssl" / "HeaderM7b.lean"
+    if m7b_lean.is_file():
+        _extract_cpp0_header(m7b_lean, "bssl_tls13_m7b.hpp", out_dir / "bssl_tls13_m7b.hpp")
 
 
 def build_shim(
     root: Path,
-    obj_path: Path,
+    shim_src: Path,
+    link_inputs: list[Path],
     tmp: Path,
     asan: bool,
 ) -> Path:
-    extract_header(root, tmp / "bssl_tls13.hpp")
+    extract_headers(root, tmp)
     shim_bin = tmp / "bogo_shim"
-    cmd = ["clang++", "-std=c++20"]
+    cmd = [*_pick_cxx_prefix(), "-std=c++20", "-Wall", "-Wextra", "-Werror"]
     if asan:
         cmd.extend(["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"])
     else:
         cmd.append("-O2")
-    cmd.extend(
-        [
-            f"-I{tmp}",
-            str(root / "test" / "boringssl" / "bogo_shim.cc"),
-            str(obj_path),
-            "-o",
-            str(shim_bin),
-        ]
-    )
+    cmd.extend([f"-I{tmp}", str(shim_src), *(str(p) for p in link_inputs), "-o", str(shim_bin)])
     subprocess.run(cmd, check=True)
     return shim_bin
 
@@ -219,8 +287,12 @@ def build_shim(
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
-    ap.add_argument("--obj", default=None, help="Pre-emitted bssl_qbe_x64.o path")
-    ap.add_argument("--force-emit", action="store_true", help="Re-emit bssl_qbe_x64.o")
+    ap.add_argument("--obj", default=None, help="Pre-emitted bssl_m7_x64.o / bssl_qbe_x64.o path")
+    ap.add_argument("--ssl-archive", default=None, help="Pre-built libssl_verified_x64.a path")
+    ap.add_argument("--crypto-archive", default=None, help="Pre-built libcrypto_verified_x64.a path")
+    ap.add_argument("--emitter", default=None, help="Lean emitter script (default: emit_bssl_libs.lean)")
+    ap.add_argument("--shim-src", default=None, help="Override bogo_shim.cc source path")
+    ap.add_argument("--force-emit", action="store_true", help="Re-emit bssl X64 ELF object")
     ap.add_argument("--test", default="TLS13-", help="BoGo -test filter")
     ap.add_argument("--cache-dir", default="/tmp/bssl_bogo_cache")
     ap.add_argument("--json-out", default=None)
@@ -239,14 +311,27 @@ def main() -> int:
     args = ap.parse_args()
 
     root = Path(args.root).resolve()
+    shim_src = (
+        Path(args.shim_src).resolve()
+        if args.shim_src
+        else (root / "test" / "boringssl" / "bogo_shim.cc")
+    )
     cache_dir = Path(args.cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     runner_bin = ensure_bogo_runner(cache_dir)
-    obj_path = ensure_bssl_obj(root, cache_dir, args.obj, args.force_emit)
+    link_inputs = resolve_link_inputs(
+        root,
+        cache_dir,
+        args.obj,
+        args.ssl_archive,
+        args.crypto_archive,
+        args.emitter,
+        args.force_emit,
+    )
 
     with tempfile.TemporaryDirectory(prefix="bogo_shim_") as tmpdir:
         tmp = Path(tmpdir)
-        shim_bin = build_shim(root, obj_path, tmp, args.asan)
+        shim_bin = build_shim(root, shim_src, link_inputs, tmp, args.asan)
         json_out = Path(args.json_out) if args.json_out else (tmp / "results.json")
         cmd = [
             str(runner_bin),

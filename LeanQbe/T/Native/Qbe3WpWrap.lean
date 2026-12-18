@@ -180,6 +180,13 @@ public theorem qbe3WrapMod_opsDet {mod : Module} {wrapNm fn : Sym} {numIns : Nat
   simp only [List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
   exact ⟨hdet, qbe3WrapFunc_opsDet wrapNm fn numIns args⟩
 
+public theorem qbe3WrapMod_noStackAlloc {mod : Module} {wrapNm fn : Sym} {numIns : Nat}
+    {args : List NativeArg} (hno : mod.noStackAlloc = true) :
+    (qbe3WrapMod mod wrapNm fn numIns args).noStackAlloc = true := by
+  unfold Module.noStackAlloc qbe3WrapMod
+  simp only [List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
+  exact ⟨hno, TFlat.noStackAlloc_of_opsDet _ (qbe3WrapFunc_opsDet wrapNm fn numIns args)⟩
+
 private def pick3 {α : Type _} (x0 x1 x2 : α) : Nat → α
   | 0 => x0 | 1 => x1 | _ => x2
 
@@ -465,20 +472,22 @@ private theorem nativeAbi_args_in_bounds {abi : NativeAbi} {n : Nat}
   | scratchPtr j => exact of_decide_eq_true h
   | scratchLen j => exact of_decide_eq_true h
 
-/-- Direct zero-axiom `Qbe3WpSingleton` constructor for ANY `opsDet`, `≤ 3`-buffer `NativeProc`
-wrapped via `qbe3WrapMod` (covers 1E, 1F, Collatz, and AttestToy with zero caller changes!). -/
-public theorem qbe3WpSingleton_of_wrapped {P : NativeProc} {wrapNm : Sym}
+/-- Construct the `in3Scr0` wrapped `NativeProc` witness for any closed `≤ 3`-buffer `NativeProc`
+(shared by both `opsDet` and `detFloatMod` singleton bridges). -/
+public theorem qbe3Wrap_in3Scr0_exists {P : NativeProc} {wrapNm : Sym}
     {bs : Array SizedBytes}
     (hext : P.unit.mod.externs = [])
-    (hdet : P.unit.mod.opsDet = true)
     (hfresh : wrapNm ∉ P.unit.mod.fns.map Fn.name)
     (h3 : bs.size + P.abi.scratch.size ≤ 3)
     (hdom : P.dom (sizedInputs bs) = true)
     (hfit : let p := qbe3PackBufs bs P.abi.scratch
             p.1.size + p.2.1.size + p.2.2.size ≤ qbe3MaxBytes) :
     let p := qbe3PackBufs bs P.abi.scratch
-    Qbe3WpSingleton (qbe3WrapMod P.unit.mod wrapNm P.fn bs.size P.abi.args.toList)
-      wrapNm p.1 p.2.1 p.2.2 := by
+    ∃ wProc : NativeProc,
+      wProc.unit.mod = qbe3WrapMod P.unit.mod wrapNm P.fn bs.size P.abi.args.toList ∧
+      wProc.fn = wrapNm ∧
+      wProc.abi = Qbe3Layout.in3Scr0.abi ∧
+      wProc.dom #[p.1.data.toList, p.2.1.data.toList, p.2.2.data.toList] = true := by
   dsimp only
   let b0 := (qbe3PackBufs bs P.abi.scratch).1
   let b1 := (qbe3PackBufs bs P.abi.scratch).2.1
@@ -566,9 +575,28 @@ public theorem qbe3WpSingleton_of_wrapped {P : NativeProc} {wrapNm : Sym}
         rw [hsel]
         exact hwp0
       · simp [ins3] at hinLen3
-  let wProc : NativeProc := ⟨wUnit, wrapNm, Qbe3Layout.in3Scr0.abi, wDom, fun _ _ => True, hwSpec⟩
-  exact qbe3WpSingleton_of_in3Scr0 (P := wProc) hext (qbe3WrapMod_opsDet hdet) rfl
-    b0 b1 b2 hwDom hfit
+  exact ⟨⟨wUnit, wrapNm, Qbe3Layout.in3Scr0.abi, wDom, fun _ _ => True, hwSpec⟩,
+    rfl, rfl, rfl, hwDom⟩
+
+/-- Direct zero-axiom `Qbe3WpSingleton` constructor for ANY `opsDet`, `≤ 3`-buffer `NativeProc`
+wrapped via `qbe3WrapMod` (covers 1E, 1F, Collatz, and AttestToy with zero caller changes!). -/
+public theorem qbe3WpSingleton_of_wrapped {P : NativeProc} {wrapNm : Sym}
+    {bs : Array SizedBytes}
+    (hext : P.unit.mod.externs = [])
+    (hdet : P.unit.mod.opsDet = true)
+    (hfresh : wrapNm ∉ P.unit.mod.fns.map Fn.name)
+    (h3 : bs.size + P.abi.scratch.size ≤ 3)
+    (hdom : P.dom (sizedInputs bs) = true)
+    (hfit : let p := qbe3PackBufs bs P.abi.scratch
+            p.1.size + p.2.1.size + p.2.2.size ≤ qbe3MaxBytes) :
+    let p := qbe3PackBufs bs P.abi.scratch
+    Qbe3WpSingleton (qbe3WrapMod P.unit.mod wrapNm P.fn bs.size P.abi.args.toList)
+      wrapNm p.1 p.2.1 p.2.2 := by
+  dsimp only
+  obtain ⟨wProc, hmod, hfn, habi, hwDom⟩ := qbe3Wrap_in3Scr0_exists hext hfresh h3 hdom hfit
+  have h := qbe3WpSingleton_of_in3Scr0 (P := wProc) (hmod ▸ hext)
+    (hmod ▸ qbe3WrapMod_opsDet hdet) habi _ _ _ hwDom hfit
+  rwa [hmod, hfn] at h
 
 private theorem nativeProc_returns_of_evalQbe3Wp_wrapped_core {P : NativeProc} {wrapNm : Sym}
     {bs : Array SizedBytes} {outs : NativeOutputs}
@@ -905,6 +933,8 @@ public theorem nativeProc_returns_of_evalQbe3Wp_wrapped_out1_zero {P : NativePro
 #assert_std3 qbe3PackSlot
 #assert_std3 qbe3PackBufs
 #assert_std3 qbe3WrapMod_opsDet
+#assert_std3 qbe3WrapMod_noStackAlloc
+#assert_std3 qbe3Wrap_in3Scr0_exists
 #assert_std3 qbe3WpSingleton_of_wrapped
 #assert_std3 nativeProc_returns_of_evalQbe3Wp_wrapped_noOut
 #assert_std3 nativeProc_returns_of_evalQbe3Wp_wrapped_out1

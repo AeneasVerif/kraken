@@ -22,8 +22,8 @@ linking onto `rtC0CoreMod` via `compile_linked_budget_scc!`:
 * `RecDemo.listSum`: `match xs with | [] => 0 | x :: rest => x + listSum rest`, lowering to a
   genuine non-tail self-recursive `.call` SCC calling runtime `lcnf_nat_slow` and
   `lcnf_dec_ref_cold`.
-* Shared dual-arch stack budget parameters (`maxFrame = 32`, `minEntry = 256`, depth `D = 16`,
-  `exportBound = 256 + 16 * 32 = 768 ≤ 2048`), exact on both `x64Target` and `armTarget`.
+* Shared dual-arch stack budget parameters (`maxFrame = 32`, `minEntry = 360`, depth `D = 16`,
+  `exportBound = 360 + 16 * 32 = 872 ≤ 2048`), exact on both `x64Target` and `armTarget`.
 -/
 
 set_option autoImplicit false
@@ -66,7 +66,7 @@ lcnf_lower_thm! recDemoTfs recDemoLcMod
 /-- Certified maximum `List Nat` recursion depth (`D = 16`). -/
 @[expose] def recDemoDepthBudget : Nat := 16
 
-/-- Exported stack bound for `listSum` at depth `D = 16`: `256 + 16 * 32 = 768 ≤ 2048`. -/
+/-- Exported stack bound for `listSum` at depth `D = 16`: `360 + 16 * 32 = 872 ≤ 2048`. -/
 @[expose] def recDemoExportBound : Nat :=
   recDemoMinEntry + recDemoDepthBudget * recDemoMaxFrame
 

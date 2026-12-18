@@ -80,7 +80,7 @@ private theorem bytesReadable_of_sep_eq_l {ro : RoState} {m mL : Mem 64} {p q : 
   · right; exact ⟨inter_ro_empty_of_sep_bytes hd hm hro, R_ro, hroM⟩
 
 private abbrev lblResumptionSym : Sym :=
-  "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_9483aeac_str_1"
+  "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_af5292b2_str_1"
 
 private theorem nonce_bytesReadable_sel {ro : RoState} {m : Mem 64}
     {rmPtr noncePtr nonceLen : BitVec 64} {nonceBs : List UInt8}

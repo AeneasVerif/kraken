@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.RatKit
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.BwenDuality`: Unified Optimality, Fenchel Duality, & Gap-Safe / Box-Saturation Theory

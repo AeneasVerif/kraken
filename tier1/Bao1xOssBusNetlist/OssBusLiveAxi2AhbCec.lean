@@ -31,7 +31,6 @@ x86-64 JIT images (`NativeHmacHkdf`, `NativeWordAig`, `NativeElabAig`, `NativeVe
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -110,7 +109,6 @@ end
 
 public section
 
-set_option maxHeartbeats 700000 in
 run_meta do
   certifyBijectiveZeroGapNativeX64 liveNs "axi2ahb" axi2AhbSynthPin.fileName "axi2ahb" false
     (mkConst ``Axi2AhbIn.qtype) (mkConst ``Axi2AhbState.qtype) (mkConst ``Axi2AhbOut.qtype)

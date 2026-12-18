@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
+import Init.Data.Rat.Lemmas
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 

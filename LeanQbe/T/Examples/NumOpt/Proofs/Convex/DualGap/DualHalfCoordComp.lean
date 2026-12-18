@@ -11,6 +11,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64ScalarComp
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.DualGap.DualHalfCoordComp`: Completeness WP for Half-Line & Coord Conjugates

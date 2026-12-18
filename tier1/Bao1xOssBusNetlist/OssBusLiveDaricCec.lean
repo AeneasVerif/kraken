@@ -36,7 +36,6 @@ verified x86-64 JIT images (`NativeHmacHkdf`, `NativeWordAig`, `NativeElabAig`,
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -142,7 +141,6 @@ end
 public section
 
 -- 1. `oss_ahb_to_apb_gl.v` (56 FF) vs `qOssAhbToApb` (closed zero-gap + linked mutant)
-set_option maxHeartbeats 700000 in
 run_meta do
   certifyBijectiveZeroGapNativeX64 liveNs "oss_ahb_to_apb" ossAhbToApbSynthPin.fileName
     "oss_ahb_to_apb" false
@@ -155,7 +153,6 @@ run_meta do
     (buildAhbToApbBijectiveRMap false) true
 
 -- 2. `oss_ahb_to_apb_bio_mux_gl.v` (56 FF) vs `qOssAhbToApbBioMux` (closed zero-gap + mutant)
-set_option maxHeartbeats 700000 in
 run_meta do
   certifyBijectiveZeroGapNativeX64 liveNs "oss_ahb_to_apb_bio_mux"
     ossAhbToApbBioMuxSynthPin.fileName "oss_ahb_to_apb_bio_mux" false
@@ -172,7 +169,6 @@ run_meta do
     (buildAhbToApbBijectiveRMap true) true
 
 -- 3. `oss_ahb_to_ahb_sync_b0_gl.v` (83 FF) vs `qOssAhbToAhbSyncB0` (closed zero-gap)
-set_option maxHeartbeats 700000 in
 run_meta do
   certifyBijectiveZeroGapNativeX64 liveNs "oss_ahb_to_ahb_sync_b0"
     ossAhbToAhbSyncB0SynthPin.fileName "oss_ahb_to_ahb_sync" false
@@ -186,7 +182,6 @@ run_meta do
     buildAhbToAhbSyncB0BijectiveRMap false
 
 -- 4. `oss_ahb_to_ahb_sync_b1_gl.v` (91 FF) vs `qOssAhbToAhbSync` (closed zero-gap + mutant)
-set_option maxHeartbeats 700000 in
 run_meta do
   certifyBijectiveZeroGapNativeX64 liveNs "oss_ahb_to_ahb_sync_b1"
     ossAhbToAhbSyncB1SynthPin.fileName "oss_ahb_to_ahb_sync" false

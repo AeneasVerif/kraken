@@ -108,6 +108,20 @@ public theorem bp_getD_set_ne (l : List (BitVec 64)) {i j : Nat} (v : BitVec 64)
     (hne : i ≠ j) : (l.set i v).getD j 0#64 = l.getD j 0#64 := by
   rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
 
+private theorem bv_addr_mul8 (x : BitVec 64) : BitVec.ofNat 64 (8 * x.toNat) = x * 8#64 := by
+  rw [BitVec.ofNat_mul, BitVec.ofNat_toNat, BitVec.mul_comm]; rfl
+
+private theorem bv_addr_step (p a : BitVec 64) : p + a * 8#64 + 8 = p + (a + 1#64) * 8#64 := by
+  rw [BitVec.add_assoc, BitVec.add_mul, BitVec.one_mul]; rfl
+
+private theorem bv_addr_step_k (p a k : BitVec 64) :
+    p + (a + k) * 8#64 + 8 = p + (a + (k + 1#64)) * 8#64 := by
+  rw [bv_addr_step, BitVec.add_assoc]
+
+private theorem list_drop_cons_getD {l : List (BitVec 64)} {n : Nat} (h : n < l.length) :
+    l.drop n = l.getD n 0#64 :: l.drop (n + 1) := by
+  rw [List.drop_eq_getElem_cons h, bp_getElem_eq_getD_eq l h rfl]
+
 public theorem bp_array64_join_scr4 (p scrOffBV : BitVec 64)
     (wMain wTail : List (BitVec 64)) (s0 s1 s2 s3 : BitVec 64)
     (hml : wMain.length = scrOffBV.toNat) (hbig : scrOffBV.toNat + 4 < 2 ^ 60) :
@@ -118,45 +132,17 @@ public theorem bp_array64_join_scr4 (p scrOffBV : BitVec 64)
      cell64 (p + (scrOffBV + 3#64) * 8#64) s3 ⋆
      array64 (p + (scrOffBV + 4#64) * 8#64) wTail) =
     array64 p (wMain ++ [s0, s1, s2, s3] ++ wTail) := by
-  have h1 : BitVec.ofNat 64 (8 * wMain.length) = scrOffBV * 8#64 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, BitVec.toNat_mul, hml, show (8#64 : BitVec 64).toNat = 8 from rfl]
-    rw [Nat.mod_eq_of_lt (by omega : 8 * scrOffBV.toNat < 2 ^ 64), Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
-  have hmul : ∀ k : Nat, k ≤ 4 →
-      p + scrOffBV * 8#64 + BitVec.ofNat 64 (8 * k) =
-        p + (scrOffBV + BitVec.ofNat 64 k) * 8#64 := fun k hk => by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    have h8m : (8 : Nat) % 2 ^ 64 = 8 := by decide
-    have hk64 : (BitVec.ofNat 64 k).toNat = k := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_mul, BitVec.toNat_add,
-      BitVec.toNat_ofNat, BitVec.toNat_ofNat, h8m, hk64,
-      Nat.mod_eq_of_lt (by omega : scrOffBV.toNat * 8 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 8 * k < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : scrOffBV.toNat + k < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : scrOffBV.toNat * 8 + 8 * k < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : (scrOffBV.toNat + k) * 8 < 2 ^ 64)]
-    omega
-  rw [List.append_assoc, array64_append, h1]
-  have hmid : array64 (p + scrOffBV * 8#64) ([s0, s1, s2, s3] ++ wTail) =
-      (cell64 (p + scrOffBV * 8#64) s0 ⋆
-       cell64 (p + (scrOffBV + 1#64) * 8#64) s1 ⋆
-       cell64 (p + (scrOffBV + 2#64) * 8#64) s2 ⋆
-       cell64 (p + (scrOffBV + 3#64) * 8#64) s3 ⋆
-       array64 (p + (scrOffBV + 4#64) * 8#64) wTail) := by
-    simp only [List.cons_append, List.nil_append, array64_cons]
-    have ha1 : p + scrOffBV * 8#64 + 8 = p + (scrOffBV + 1#64) * 8#64 := hmul 1 (by omega)
-    have ha2 : p + (scrOffBV + 1#64) * 8#64 + 8 = p + (scrOffBV + 2#64) * 8#64 := by
-      rw [← ha1, BitVec.add_assoc]; exact hmul 2 (by omega)
-    have ha3 : p + (scrOffBV + 2#64) * 8#64 + 8 = p + (scrOffBV + 3#64) * 8#64 := by
-      rw [← ha2, ← ha1, BitVec.add_assoc, BitVec.add_assoc]; exact hmul 3 (by omega)
-    have ha4 : p + (scrOffBV + 3#64) * 8#64 + 8 = p + (scrOffBV + 4#64) * 8#64 := by
-      rw [← ha3, ← ha2, ← ha1, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc]
-      exact hmul 4 (by omega)
-    rw [ha1, ha2, ha3, ha4]; fperm
-  rw [hmid]; fperm
+  have _ := hbig
+  rw [List.append_assoc, array64_append, hml, bv_addr_mul8]
+  simp only [List.cons_append, List.nil_append, array64_cons]
+  have ha1 : p + scrOffBV * 8#64 + 8 = p + (scrOffBV + 1#64) * 8#64 := bv_addr_step p scrOffBV
+  have ha2 : p + (scrOffBV + 1#64) * 8#64 + 8 = p + (scrOffBV + 2#64) * 8#64 :=
+    bv_addr_step_k p scrOffBV 1#64
+  have ha3 : p + (scrOffBV + 2#64) * 8#64 + 8 = p + (scrOffBV + 3#64) * 8#64 :=
+    bv_addr_step_k p scrOffBV 2#64
+  have ha4 : p + (scrOffBV + 3#64) * 8#64 + 8 = p + (scrOffBV + 4#64) * 8#64 :=
+    bv_addr_step_k p scrOffBV 3#64
+  rw [ha1, ha2, ha3, ha4]; fperm
 
 public theorem bp_array64_split_scr4 (p scrOffBV : BitVec 64) (wws : List (BitVec 64))
     (hscr : scrOffBV.toNat + 4 ≤ wws.length) (hbig : scrOffBV.toNat + 4 < 2 ^ 60) :
@@ -167,41 +153,23 @@ public theorem bp_array64_split_scr4 (p scrOffBV : BitVec 64) (wws : List (BitVe
        cell64 (p + (scrOffBV + 2#64) * 8#64) (wws.getD (scrOffBV.toNat + 2) 0#64) ⋆
        cell64 (p + (scrOffBV + 3#64) * 8#64) (wws.getD (scrOffBV.toNat + 3) 0#64) ⋆
        array64 (p + (scrOffBV + 4#64) * 8#64) (wws.drop (scrOffBV.toNat + 4))) := by
-  have hml : (wws.take scrOffBV.toNat).length = scrOffBV.toNat := by rw [List.length_take]; omega
-  rw [bp_array64_join_scr4 p scrOffBV _ _ _ _ _ _ hml hbig]
+  have hle : scrOffBV.toNat ≤ wws.length := Nat.le_trans (Nat.le_add_right _ 4) hscr
+  have hml : (wws.take scrOffBV.toNat).length = scrOffBV.toNat :=
+    List.length_take.trans (Nat.min_eq_left hle)
+  rw [bp_array64_join_scr4 p scrOffBV _ _ _ _ _ _ hml hbig, List.append_assoc]
   congr 1
-  have hrec : wws = wws.take scrOffBV.toNat ++
-      ([wws.getD scrOffBV.toNat 0#64, wws.getD (scrOffBV.toNat + 1) 0#64,
-        wws.getD (scrOffBV.toNat + 2) 0#64, wws.getD (scrOffBV.toNat + 3) 0#64] ++
-       wws.drop (scrOffBV.toNat + 4)) := by
-    apply List.ext_getElem
-    · simp only [List.length_append, List.length_take, List.length_cons, List.length_nil,
-        List.length_drop]; omega
-    · intro i h1 h2
-      by_cases hi1 : i < scrOffBV.toNat
-      · rw [List.getElem_append_left (by simp; omega), List.getElem_take]
-      · rw [List.getElem_append_right (by simp; omega)]
-        by_cases hi2 : i < scrOffBV.toNat + 4
-        · rw [List.getElem_append_left (by rw [hml]; simp; omega)]
-          have hsub : i - (wws.take scrOffBV.toNat).length = i - scrOffBV.toNat := by rw [hml]
-          simp only [hsub]
-          have hcases : i - scrOffBV.toNat = 0 ∨ i - scrOffBV.toNat = 1 ∨
-              i - scrOffBV.toNat = 2 ∨ i - scrOffBV.toNat = 3 := by omega
-          rcases hcases with h0 | h1' | h2' | h3'
-          · simp only [h0, List.getElem_cons_zero, List.getD_eq_getElem?_getD]
-            rw [List.getElem?_eq_getElem (by omega)]; simp only [Option.getD_some]; congr 1; omega
-          · simp only [h1', List.getElem_cons_succ, List.getElem_cons_zero,
-              List.getD_eq_getElem?_getD]
-            rw [List.getElem?_eq_getElem (by omega)]; simp only [Option.getD_some]; congr 1; omega
-          · simp only [h2', List.getElem_cons_succ, List.getElem_cons_zero,
-              List.getD_eq_getElem?_getD]
-            rw [List.getElem?_eq_getElem (by omega)]; simp only [Option.getD_some]; congr 1; omega
-          · simp only [h3', List.getElem_cons_succ, List.getElem_cons_zero,
-              List.getD_eq_getElem?_getD]
-            rw [List.getElem?_eq_getElem (by omega)]; simp only [Option.getD_some]; congr 1; omega
-        · rw [List.getElem_append_right (by rw [hml]; simp; omega), List.getElem_drop]
-          congr 1; rw [hml]; simp; omega
-  rw [List.append_assoc]; exact hrec
+  have h0 : scrOffBV.toNat < wws.length :=
+    Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) hscr
+  have h1 : scrOffBV.toNat + 1 < wws.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) hscr
+  have h2 : scrOffBV.toNat + 2 < wws.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) hscr
+  have h3 : scrOffBV.toNat + 3 < wws.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) hscr
+  conv => lhs; rw [← List.take_append_drop scrOffBV.toNat wws]
+  rw [list_drop_cons_getD h0, list_drop_cons_getD h1, list_drop_cons_getD h2,
+    list_drop_cons_getD h3]
+  rfl
 
 /-- Shared post-Pass-3 invariant passed into Pass 4 (`<= std3`). -/
 @[expose] public def BpPre4Inv (pws cws wM : List (BitVec 64)) (eRef zLo zHi : BitVec 64) : Prop :=
@@ -253,27 +221,63 @@ public theorem bp_array64_split_scr4 (p scrOffBV : BitVec 64) (wws : List (BitVe
       finSum (fun m : Fin mDedup =>
         if c.val ∈ dcs m then f64ValRat (wM.getD (whiOff + m.val) 0#64) else 0) ≤ f64ValRat ph))
 
+private theorem add_mul2 (a n : Nat) : a + 2 * n = a + n + n := by
+  rw [Nat.two_mul, ← Nat.add_assoc]
+
+private theorem add_mul3 (a n : Nat) : a + 3 * n = a + n + n + n := by
+  rw [Nat.succ_mul, ← Nat.add_assoc, add_mul2]
+
+private theorem add_mul4 (a n : Nat) : a + 4 * n = a + n + n + n + n := by
+  rw [Nat.succ_mul, ← Nat.add_assoc, add_mul3]
+
+private theorem hdr8_sub4 (a b : Nat) : ruqOutHdrWords + a + b - 4 = 4 + a + b := by
+  rw [show ruqOutHdrWords = 4 + 4 from rfl, Nat.add_assoc 4 4 a, Nat.add_assoc 4 (4 + a) b,
+    Nat.add_sub_cancel_left]
+
+private theorem hdr8_ge4 (a b : Nat) : 4 ≤ ruqOutHdrWords + a + b :=
+  Nat.le_trans (by decide : 4 ≤ ruqOutHdrWords)
+    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
+
+private theorem hdr8_lt7 (a b : Nat) : 7 < ruqOutHdrWords + a + b :=
+  Nat.lt_of_lt_of_le (by decide : 7 < ruqOutHdrWords)
+    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
+
+private theorem hdr8_ge8_add (k : Nat) : 8 ≤ ruqOutHdrWords + k := Nat.le_add_right 8 k
+
+private theorem finSum_cast {n1 n2 : Nat} (hn : n1 = n2) (f : Fin n2 → Rat) :
+    finSum (fun i : Fin n1 => f ⟨i.val, hn ▸ i.isLt⟩) = finSum f := by
+  subst hn; rfl
+
+private theorem finSum_cset_eq {n1 n2 : Nat} (hn : n1 = n2) (c : Nat)
+    (s1 : Fin n1 → List Nat) (s2 : Nat → List Nat) (w1 : Fin n1 → Rat) (w2 : Nat → Rat)
+    (hs : ∀ m : Fin n1, s1 m = s2 m.val) (hw : ∀ m : Fin n1, w1 m = w2 m.val) :
+    finSum (fun m : Fin n1 => if c ∈ s1 m then w1 m else 0) =
+    finSum (fun m : Fin n2 => if c ∈ s2 m.val then w2 m.val else 0) := by
+  subst hn; exact finSum_congr fun m => by rw [hs m, hw m]
+
+private theorem hdrOut_drop_take {mDedup nComps : Nat}
+    {wM wTail : List (BitVec 64)} {a0 a1 a2 a3 : BitVec 64}
+    (hwML : wM.length = ruqOutHdrWords + 4 * mDedup + 2 * nComps) :
+    ((wM ++ [a0, a1, a2, a3] ++ wTail).drop 4).take (4 + 4 * mDedup + 2 * nComps) = wM.drop 4 := by
+  have hdLen : (wM.drop 4).length = 4 + 4 * mDedup + 2 * nComps := by
+    rw [List.length_drop, hwML, hdr8_sub4]
+  rw [List.append_assoc, List.drop_append_of_le_length (hwML ▸ hdr8_ge4 _ _),
+    List.take_append_of_le_length (Nat.le_of_eq hdLen.symm),
+    List.take_of_length_le (Nat.le_of_eq hdLen)]
+
 private theorem hdrOut_getD_ge4 {mDedup bestIdx nComps : Nat}
     {wM wTail : List (BitVec 64)} {a0 a1 a2 a3 : BitVec 64}
     (hwML : wM.length = ruqOutHdrWords + 4 * mDedup + 2 * nComps)
-    {idx : Nat} (h4 : 4 ≤ idx) (hlt : idx < ruqOutHdrWords + 4 * mDedup + 2 * nComps) :
+    {idx : Nat} (h4 : 4 ≤ idx) :
     let wws' := wM ++ [a0, a1, a2, a3] ++ wTail
     let hdrOut := [1#64, 0#64, BitVec.ofNat 64 mDedup, BitVec.ofNat 64 bestIdx] ++
       (wws'.drop 4).take (4 + 4 * mDedup + 2 * nComps)
     hdrOut.getD idx 0#64 = wM.getD idx 0#64 := by
   dsimp only
-  have hdrop : ((wM ++ [a0, a1, a2, a3] ++ wTail).drop 4).take (4 + 4 * mDedup + 2 * nComps) =
-      wM.drop 4 := by
-    rw [List.append_assoc, List.drop_append_of_le_length (by unfold ruqOutHdrWords at hwML; omega),
-      List.take_append_of_le_length (by rw [List.length_drop, hwML]; unfold ruqOutHdrWords; omega),
-      List.take_of_length_le (by rw [List.length_drop, hwML]; unfold ruqOutHdrWords; omega)]
-  rw [hdrop]
-  have h1 : idx < 4 + (wM.drop 4).length := by
-    rw [List.length_drop, hwML]; unfold ruqOutHdrWords at *; omega
-  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-    List.getElem?_append_right (by simp; omega), List.getElem?_drop]
-  simp only [List.length_cons, List.length_nil]
-  rw [show 4 + (idx - 4) = idx by omega]
+  rw [hdrOut_drop_take hwML, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+    List.getElem?_append_right h4, List.getElem?_drop]
+  change (wM[4 + (idx - 4)]?).getD 0#64 = _
+  rw [Nat.add_sub_of_le h4]
 
 private theorem assemble_final_ruq_witness
     {pws cws wM wTail : List (BitVec 64)} {wLen : Nat}
@@ -310,25 +314,22 @@ private theorem assemble_final_ruq_witness
       (wws'.drop 4).take (4 + 4 * C.mDedup + 2 * P.nComps)
   have hHdrLen : hdrOut.length = ruqOutHdrWords + 4 * C.mDedup + 2 * P.nComps := by
     dsimp only [hdrOut, wws']
-    rw [List.append_assoc, List.length_append, List.length_take, List.length_drop,
-      List.length_append, hM'L]
-    simp only [List.length_cons, List.length_nil]
-    unfold ruqOutHdrWords; omega
-  have hHdrGet : ∀ idx, 4 ≤ idx → idx < ruqOutHdrWords + 4 * C.mDedup + 2 * P.nComps →
-      hdrOut.getD idx 0#64 = wM'.getD idx 0#64 := fun idx h4 hlt =>
-    hdrOut_getD_ge4 (wM := wM') (wTail := wTail) hM'L h4 hlt
+    rw [List.length_append, hdrOut_drop_take hM'L, List.length_drop, hM'L, hdr8_sub4]
+    change 4 + (4 + 4 * C.mDedup + 2 * P.nComps) = _
+    rw [← Nat.add_assoc, ← Nat.add_assoc]; rfl
+  have hHdrGet : ∀ idx, 4 ≤ idx → hdrOut.getD idx 0#64 = wM'.getD idx 0#64 := fun idx h4 =>
+    hdrOut_getD_ge4 (wM := wM') (wTail := wTail) hM'L h4
   have hHdr7 : hdrOut.getD 7 0#64 = tailBit := by
-    rw [hHdrGet 7 (by omega) (by unfold ruqOutHdrWords; omega)]
-    exact bp_getD_set_eq wM tailBit (by rw [hwML]; unfold ruqOutHdrWords; omega)
-  have hHdrNe7 : ∀ idx, 4 ≤ idx → idx ≠ 7 → idx < ruqOutHdrWords + 4 * C.mDedup + 2 * P.nComps →
-      hdrOut.getD idx 0#64 = wM.getD idx 0#64 := fun idx h4 hne hlt => by
-    rw [hHdrGet idx h4 hlt]; exact bp_getD_set_ne wM tailBit hne.symm
-  have hHdr4 : hdrOut.getD 4 0#64 = eRef := by
-    rw [hHdrNe7 4 (by omega) (by omega) (by unfold ruqOutHdrWords; omega), h4Eq]
-  have hHdr5 : hdrOut.getD 5 0#64 = zLo := by
-    rw [hHdrNe7 5 (by omega) (by omega) (by unfold ruqOutHdrWords; omega), h5Eq]
-  have hHdr6 : hdrOut.getD 6 0#64 = zHi := by
-    rw [hHdrNe7 6 (by omega) (by omega) (by unfold ruqOutHdrWords; omega), h6Eq]
+    rw [hHdrGet 7 (by decide)]
+    exact bp_getD_set_eq wM tailBit (hwML ▸ hdr8_lt7 _ _)
+  have hHdrNe7 : ∀ idx, 4 ≤ idx → idx ≠ 7 → hdrOut.getD idx 0#64 = wM.getD idx 0#64 :=
+    fun idx h4 hne => by rw [hHdrGet idx h4]; exact bp_getD_set_ne wM tailBit hne.symm
+  have hHdrGe8 : ∀ idx, 8 ≤ idx → hdrOut.getD idx 0#64 = wM.getD idx 0#64 := fun idx h8 =>
+    hHdrNe7 idx (Nat.le_trans (by decide) h8) (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) h8))
+  have hGe8Add : ∀ {a b : Nat}, 8 ≤ a → 8 ≤ a + b := fun h => Nat.le_trans h (Nat.le_add_right _ _)
+  have hHdr4 : hdrOut.getD 4 0#64 = eRef := (hHdrNe7 4 (by decide) (by decide)).trans h4Eq
+  have hHdr5 : hdrOut.getD 5 0#64 = zLo := (hHdrNe7 5 (by decide) (by decide)).trans h5Eq
+  have hHdr6 : hdrOut.getD 6 0#64 = zHi := (hHdrNe7 6 (by decide) (by decide)).trans h6Eq
   have hFinOk :
       (hdrOut.getD 0 0#64 == 1#64 && hdrOut.getD 1 0#64 == 0#64 &&
        hdrOut.getD 2 0#64 == BitVec.ofNat 64 C.mDedup &&
@@ -346,42 +347,20 @@ private theorem assemble_final_ruq_witness
          f64IsFinite (hdrOut.getD (ruqOutHdrWords + C.mDedup + C.mDedup + C.mDedup + C.mDedup +
            P.nComps + c) 0#64))) = true := by
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range]
-    refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, by rw [hHdr4]; exact heRefF⟩,
-      by rw [hHdr5]; exact hzLoF⟩, by rw [hHdr6]; exact hzHiF⟩, by rw [hHdr7]; exact htailF⟩,
-      fun m hm => ?_⟩, fun c hc => ?_⟩
-    · have he1 := hEbVal.2 m (by rw [← hCm]; exact hm)
-      have hw1 := hWBounds m (by rw [← hCm]; exact hm)
-      rw [hHdrNe7 _ (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega),
-        hHdrNe7 _ (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega),
-        hHdrNe7 _ (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega),
-        hHdrNe7 _ (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega)]
-      refine ⟨⟨⟨he1.1, ?_⟩, ?_⟩, ?_⟩
-      · simpa only [hCm] using he1.2.1
-      · simpa only [show ruqOutHdrWords + C.mDedup + C.mDedup + m =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m by omega]
-          using hw1.1
-      · simpa only [show ruqOutHdrWords + C.mDedup + C.mDedup + C.mDedup + m =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m by omega] using hw1.2.2.2.1
-    · have hp1 := hPip ⟨c, by rw [← hPnc]; exact hc⟩
-      rw [hHdrNe7 _ (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega),
-        hHdrNe7 _ (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega)]
-      exact ⟨by simpa only [show ruqOutHdrWords + C.mDedup + C.mDedup + C.mDedup + C.mDedup + c =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + c by omega] using hp1.1,
-        by simpa only [show ruqOutHdrWords + C.mDedup + C.mDedup + C.mDedup + C.mDedup +
-              P.nComps + c =
-            ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-              (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + (pws.getD 4 0#64).toNat + c
-            by omega]
-          using hp1.2.2.2.1⟩
-  have hNotLt : ¬(hdrOut.length < ruqOutHdrWords + 4 * C.mDedup + 2 * P.nComps) := by omega
+    refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hHdr4 ▸ heRefF⟩,
+      hHdr5 ▸ hzLoF⟩, hHdr6 ▸ hzHiF⟩, hHdr7 ▸ htailF⟩, fun m hm => ?_⟩, fun c hc => ?_⟩
+    · have he1 := hEbVal.2 m (hCm ▸ hm)
+      have hw1 := hWBounds m (hCm ▸ hm)
+      rw [hHdrGe8 _ (hdr8_ge8_add _), hHdrGe8 _ (hGe8Add (hdr8_ge8_add _)),
+        hHdrGe8 _ (hGe8Add (hGe8Add (hdr8_ge8_add _))),
+        hHdrGe8 _ (hGe8Add (hGe8Add (hGe8Add (hdr8_ge8_add _)))), hCm]
+      exact ⟨⟨⟨he1.1, he1.2.1⟩, hw1.1⟩, hw1.2.2.2.1⟩
+    · have hp1 := hPip ⟨c, hPnc ▸ hc⟩
+      rw [hHdrGe8 _ (hGe8Add (hGe8Add (hGe8Add (hGe8Add (hdr8_ge8_add _))))),
+        hHdrGe8 _ (hGe8Add (hGe8Add (hGe8Add (hGe8Add (hGe8Add (hdr8_ge8_add _)))))), hCm, hPnc]
+      exact ⟨hp1.1, hp1.2.2.2.1⟩
+  have hNotLt : ¬(hdrOut.length < ruqOutHdrWords + 4 * C.mDedup + 2 * P.nComps) :=
+    hHdrLen ▸ Nat.lt_irrefl _
   have hdecO : ∃ O : RuqOutSpec P C, decodeRuqOutWords P C hdrOut = some O ∧
       O.eRef = f64ValRat eRef ∧ O.zLo = f64ValRat zLo ∧ O.zHi = f64ValRat zHi ∧
       O.tailHi = f64ValRat tailBit ∧
@@ -398,29 +377,15 @@ private theorem assemble_final_ruq_witness
     simp only [hNotLt, ↓reduceIte, hFinOk, Bool.not_true, Bool.false_eq_true]
     refine ⟨_, rfl, by rw [hHdr4], by rw [hHdr5], by rw [hHdr6], by rw [hHdr7], fun m => ?_,
       fun c => ?_⟩
-    · refine ⟨?_, ?_, ?_, ?_⟩
-      · dsimp only; rw [hHdrNe7 (ruqOutHdrWords + m.val) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)]
-      · dsimp only
-        rw [hHdrNe7 (ruqOutHdrWords + C.mDedup + m.val) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)]
-      · dsimp only; rw [hHdrNe7 (ruqOutHdrWords + C.mDedup + C.mDedup + m.val)
-          (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega)]
-        congr 2; omega
-      · dsimp only; rw [hHdrNe7 (ruqOutHdrWords + C.mDedup + C.mDedup + C.mDedup + m.val)
-          (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega)]
-        congr 2; omega
-    · refine ⟨?_, ?_⟩
-      · dsimp only; rw [hHdrNe7 (ruqOutHdrWords + C.mDedup + C.mDedup + C.mDedup + C.mDedup + c.val)
-          (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega)]
-        congr 2; omega
-      · dsimp only; rw [hHdrNe7 (ruqOutHdrWords + C.mDedup + C.mDedup + C.mDedup + C.mDedup +
-          P.nComps + c.val) (by unfold ruqOutHdrWords; omega) (by unfold ruqOutHdrWords; omega)
-          (by unfold ruqOutHdrWords; omega)]
-        congr 2; omega
+    · dsimp only
+      rw [hHdrGe8 _ (hdr8_ge8_add _), hHdrGe8 _ (hGe8Add (hdr8_ge8_add _)),
+        hHdrGe8 _ (hGe8Add (hGe8Add (hdr8_ge8_add _))),
+        hHdrGe8 _ (hGe8Add (hGe8Add (hGe8Add (hdr8_ge8_add _)))), add_mul2, add_mul3]
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    · dsimp only
+      rw [hHdrGe8 _ (hGe8Add (hGe8Add (hGe8Add (hGe8Add (hdr8_ge8_add _))))),
+        hHdrGe8 _ (hGe8Add (hGe8Add (hGe8Add (hGe8Add (hGe8Add (hdr8_ge8_add _)))))), add_mul4]
+      exact ⟨rfl, rfl⟩
   obtain ⟨O, hdecOEq, hOeRef, hOzLo, hOzHi, hOtail, hOm, hOc⟩ := hdecO
   refine ⟨P, C, O, hdecP, hdecC, hdecOEq, ?_⟩
   rcases ctx.hPoolHdr with ⟨_, _, _, hnR1, _, hp1, _, hnc1, _, hnp1, _, _, hkcNC, hkcP, _, _,
@@ -429,35 +394,35 @@ private theorem assemble_final_ruq_witness
   rcases ctx.hDedup with ⟨hCid, hDedM, hSL, hPoolA, hRepM⟩
   have hCsetLen : ∀ m : Fin C.mDedup, (C.cset m).length =
       (cws.getD (ruqCertHdrWords + P.nPool + 2 * C.mDedup + m.val) 0#64).toNat := fun m => by
-    rw [(hCrep m).2.2, List.length_map, List.length_range]; congr 2; omega
-  refine ⟨by rw [hPnR]; exact hnR1, by rw [hPp]; exact hp1, by rw [hPnc]; exact hnc1,
-    by rw [hPnp]; exact hnp1, by rw [hPkc, hPnc]; exact hkcNC, by rw [hPkc, hPp]; exact hkcP,
-    by rw [hPne]; exact hne2, by rw [hPgam]; exact hgam0, by rw [hCtol]; exact htol0,
-    fun j => by rw [hPcid j, hPnc]; exact hCid ⟨j.val, by rw [← hPp]; exact j.isLt⟩,
+    rw [(hCrep m).2.2, List.length_map, List.length_range, add_mul2]
+  let dcs2 (k : Nat) : List Nat :=
+    (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
+      2 * (cws.getD 2 0#64).toNat + k) 0#64).toNat).map fun t =>
+        (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * (cws.getD 2 0#64).toNat +
+          (cws.getD 2 0#64).toNat + k * (pws.getD 6 0#64).toNat + t) 0#64).toNat
+  have hCsetEq : ∀ m : Fin C.mDedup, C.cset m = dcs2 m.val := fun m => by
+    dsimp only [dcs2]; rw [(hCrep m).2.2]; simp only [hPnp, hCm, hPkc, add_mul2]
+  refine ⟨hPnR ▸ hnR1, hPp ▸ hp1, hPnc ▸ hnc1, hPnp ▸ hnp1,
+    by rw [hPkc, hPnc]; exact hkcNC, by rw [hPkc, hPp]; exact hkcP,
+    hPne ▸ hne2, hPgam ▸ hgam0, hCtol ▸ htol0,
+    fun j => by rw [hPcid j, hPnc]; exact hCid ⟨j.val, hPp ▸ j.isLt⟩,
     fun a => by
-      have ha := hPoolA a.val (by rw [← hPnp]; exact a.isLt)
+      have ha := hPoolA a.val (hPnp ▸ a.isLt)
       rw [(hPpool a).1, (hPpool a).2, List.length_map, List.length_range, hPkc]
-      exact ⟨by simpa only [hPp] using ha.2.1, by simpa only [hPp, hPnp] using ha.2.2.1⟩,
+      simp only [hPp, hPnp]; exact ⟨ha.2.1, ha.2.2.1⟩,
     fun m => by
-      have hm := hDedM m.val (by rw [← hCm]; exact m.isLt)
+      have hm := hDedM m.val (hCm ▸ m.isLt)
       rw [(hCrep m).2.1, hCsetLen m, (hCrep m).2.2, hPkc, hPnc]
-      refine ⟨by simpa only [hPnp, hCm] using hm.2.1,
-        by simpa only [show ruqCertHdrWords + P.nPool + 2 * C.mDedup + m.val =
-          ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m.val by omega] using hm.2.2.1,
-        ?_, ?_⟩
-      · simpa only [hPnp, hCm, hPkc] using hm.2.2.2.1
-      · simpa only [hPnp, hCm, hPkc] using hm.2.2.2.2,
+      simp only [hPnp, hCm, add_mul2]; exact ⟨hm.2.1, hm.2.2.1, hm.2.2.2.1, hm.2.2.2.2⟩,
     fun m hm => by
-      have hsl := hSL m (by rw [← hCm]; exact hm)
-      rw [(hCrep ⟨m, by omega⟩).2.2, (hCrep ⟨m + 1, hm⟩).2.2]
-      simpa only [hPnp, hCm, hPkc] using hsl,
+      have hsl := hSL m (hCm ▸ hm)
+      rw [(hCrep ⟨m, Nat.lt_of_succ_lt hm⟩).2.2, (hCrep ⟨m + 1, hm⟩).2.2]
+      simp only [hPnp, hCm, hPkc]; exact hsl,
     fun a => by
-      have ha := hPoolA a.val (by rw [← hPnp]; exact a.isLt)
+      have ha := hPoolA a.val (hPnp ▸ a.isLt)
       have hma : (C.mapIdx a).val = (cws.getD (ruqCertHdrWords + a.val) 0#64).toNat := hCmap a
       refine ⟨?_, ?_⟩
       · rw [(hPpool a).2, (hCrep (C.mapIdx a)).2.2, hma]
-        have heq := ha.2.2.2.2.2.2
         have hfun : P.compId = fun j : Fin P.p => (pws.getD (ruqPoolHdrWords + j.val) 0#64).toNat :=
           funext hPcid
         rw [hfun]
@@ -473,208 +438,60 @@ private theorem assemble_final_ruq_witness
               (cws.getD (ruqCertHdrWords + np' + m' + m' + m' +
                 (cws.getD (ruqCertHdrWords + a.val) 0#64).toNat * kc' + t) 0#64).toNat := by
           intro p' nc' np' kc' m' hp hnc hnp hkc hm
-          subst hp hnc hnp hkc hm; exact heq
+          subst hp hnc hnp hkc hm; exact ha.2.2.2.2.2.2
         exact hEqSet hPp hPnc hPnp hPkc hCm
       · rw [(hCrep (C.mapIdx a)).2.1, (hPpool a).1, hma]
-        simpa only [hPp, hPnp, hCm] using ha.2.2.2.2.2.1,
+        simp only [hPp, hPnp, hCm]; exact ha.2.2.2.2.2.1,
     fun m => by
-      have hr := hRepM m.val (by rw [← hCm]; exact m.isLt)
+      have hr := hRepM m.val (hCm ▸ m.isLt)
       refine ⟨Fin.ext ?_, ?_⟩
-      · rw [hCmap (C.repIdx m), (hCrep m).1]
-        simpa only [hPnp] using hr.2.1
+      · rw [hCmap (C.repIdx m), (hCrep m).1, hPnp]; exact hr.2.1
       · rw [(hCrep m).2.1, (hPpool (C.repIdx m)).1, (hCrep m).1]
-        have heq := hr.2.2
-        have h1 : ruqCertHdrWords + P.nPool + C.mDedup + m.val =
-            ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat + m.val := by omega
-        have h2 :
-            ruqPoolHdrWords + P.p + (cws.getD (ruqCertHdrWords + P.nPool + m.val) 0#64).toNat =
-            ruqPoolHdrWords + (pws.getD 3 0#64).toNat +
-              (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat + m.val) 0#64).toNat := by
-          rw [hPp, hPnp]
-        rw [h1, h2, heq],
-    by rw [hOzLo]; exact hzLoPos, by rw [hOzLo, hOzHi]; exact hzLe,
+        simp only [hPp, hPnp, hCm]; exact congrArg f64ValRat hr.2.2,
+    hOzLo ▸ hzLoPos, by rw [hOzLo, hOzHi]; exact hzLe,
     fun m => by
-      have he := hEbVal.2 m.val (by rw [← hCm]; exact m.isLt)
-      have hw := hWBounds m.val (by rw [← hCm]; exact m.isLt)
+      have he := hEbVal.2 m.val (hCm ▸ m.isLt)
+      have hw := hWBounds m.val (hCm ▸ m.isLt)
       have hmO := hOm m
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · rw [hOeRef, hmO.1]; rw [← h4Eq]; exact he.2.2.1
-      · rw [hmO.1, hmO.2.1]; simpa only [hCm] using he.2.2.2.1
-      · rw [hmO.1, hmO.2.1, hPnR, hPne, hPnc, hPgam, (hCrep m).2.1, hCsetLen m]
-        simpa only [hPnp, hCm, show ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-          2 * (cws.getD 2 0#64).toNat + m.val =
-          ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m.val by omega] using he.2.2.2.2.1
-      · intro hne
-        have hneV : m.val ≠ (cws.getD 3 0#64).toNat :=
-          fun h => hne (Fin.ext (by rw [hCbest]; exact h))
-        have hopt := he.2.2.2.2.2 hneV
-        rw [(hOm C.bestIdx).2.1, hmO.1, hCtol, hCbest]
-        simpa only [hCm] using hopt
-      · rw [hmO.2.2.1]; simpa only [show ruqOutHdrWords + 2 * C.mDedup + m.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val by omega]
-          using hw.2.1
-      · rw [hmO.2.2.1]; simpa only [show ruqOutHdrWords + 2 * C.mDedup + m.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val by omega]
-          using hw.2.2.1
-      · rw [hmO.2.2.2]; simpa only [show ruqOutHdrWords + 3 * C.mDedup + m.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m.val by omega] using hw.2.2.2.2.1
-      · rw [hmO.2.2.2]; simpa only [show ruqOutHdrWords + 3 * C.mDedup + m.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m.val by omega] using hw.2.2.2.2.2,
-    by
-      refine ⟨fun m => uLo ⟨m.val, by rw [← hCm]; exact m.isLt⟩,
-        fun m => uHi ⟨m.val, by rw [← hCm]; exact m.isLt⟩, fun m => ?_, ?_, ?_, fun m => ?_⟩
-      · have hb := huBr ⟨m.val, by rw [← hCm]; exact m.isLt⟩
-        rw [(hOm m).1, (hOm m).2.1, hOeRef]
-        simpa only [hCm] using hb
-      · rw [hOzLo]
-        have hCast : ∀ {n1 n2 : Nat} (hn : n1 = n2) (f : Fin n2 → Rat),
-            finSum (fun i : Fin n1 => f ⟨i.val, hn ▸ i.isLt⟩) = finSum f := by
-          intro n1 n2 hn f; subst hn; rfl
-        rw [hCast hCm uLo]; exact hzLoLe
-      · rw [hOzHi]
-        have hCast : ∀ {n1 n2 : Nat} (hn : n1 = n2) (f : Fin n2 → Rat),
-            finSum (fun i : Fin n1 => f ⟨i.val, hn ▸ i.isLt⟩) = finSum f := by
-          intro n1 n2 hn f; subst hn; rfl
-        rw [hCast hCm uHi]; exact hzHiGe
-      · have hr := hWRel ⟨m.val, by rw [← hCm]; exact m.isLt⟩
-        rw [(hOm m).2.2.1, (hOm m).2.2.2, hOzHi, hOzLo]
-        exact ⟨by simpa only [show ruqOutHdrWords + 2 * C.mDedup + m.val =
-            ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val by omega]
-            using hr.1,
-          by simpa only [show ruqOutHdrWords + 3 * C.mDedup + m.val =
-            ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-              (cws.getD 2 0#64).toNat + m.val by omega] using hr.2⟩,
+      refine ⟨by rw [hOeRef, hmO.1, ← h4Eq]; exact he.2.2.1,
+        by rw [hmO.1, hmO.2.1]; simp only [hCm]; exact he.2.2.2.1,
+        by rw [hmO.1, hmO.2.1, hPnR, hPne, hPnc, hPgam, (hCrep m).2.1, hCsetLen m]
+           simp only [hPnp, hCm, add_mul2]; exact he.2.2.2.2.1,
+        fun hne => by
+          have hopt := he.2.2.2.2.2 (fun h => hne (Fin.ext (h.trans hCbest.symm)))
+          rw [(hOm C.bestIdx).2.1, hmO.1, hCtol, hCbest]; simp only [hCm]; exact hopt,
+        by rw [hmO.2.2.1, add_mul2]; simp only [hCm]; exact hw.2.1,
+        by rw [hmO.2.2.1, add_mul2]; simp only [hCm]; exact hw.2.2.1,
+        by rw [hmO.2.2.2, add_mul3]; simp only [hCm]; exact hw.2.2.2.2.1,
+        by rw [hmO.2.2.2, add_mul3]; simp only [hCm]; exact hw.2.2.2.2.2⟩,
+    ⟨fun m => uLo ⟨m.val, hCm ▸ m.isLt⟩, fun m => uHi ⟨m.val, hCm ▸ m.isLt⟩,
+      fun m => by
+        rw [(hOm m).1, (hOm m).2.1, hOeRef]; simp only [hCm]; exact huBr ⟨m.val, hCm ▸ m.isLt⟩,
+      by rw [hOzLo, finSum_cast hCm uLo]; exact hzLoLe,
+      by rw [hOzHi, finSum_cast hCm uHi]; exact hzHiGe,
+      fun m => by
+        have hr := hWRel ⟨m.val, hCm ▸ m.isLt⟩
+        rw [(hOm m).2.2.1, (hOm m).2.2.2, hOzHi, hOzLo, add_mul2, add_mul3]
+        simp only [hCm]; exact hr⟩,
     fun c => by
-      have hp := hPip ⟨c.val, by rw [← hPnc]; exact c.isLt⟩
+      have hp := hPip ⟨c.val, hPnc ▸ c.isLt⟩
       have hcO := hOc c
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-      · rw [hcO.1]; simpa only [show ruqOutHdrWords + 4 * C.mDedup + c.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + c.val by omega] using hp.2.1
-      · rw [hcO.1]; simpa only [show ruqOutHdrWords + 4 * C.mDedup + c.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + c.val by omega] using hp.2.2.1
-      · rw [hcO.2]; simpa only [show ruqOutHdrWords + 4 * C.mDedup + P.nComps + c.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + (pws.getD 4 0#64).toNat + c.val
-          by omega] using hp.2.2.2.2.1
-      · rw [hcO.2]; simpa only [show ruqOutHdrWords + 4 * C.mDedup + P.nComps + c.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + (pws.getD 4 0#64).toNat + c.val
-          by omega] using hp.2.2.2.2.2.1
-      · rw [hcO.1]
-        have hEqSum :
-            finSum (fun m : Fin C.mDedup => if c.val ∈ C.cset m then O.wLo m else 0) =
-            finSum (fun m : Fin (cws.getD 2 0#64).toNat =>
-              if c.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                2 * (cws.getD 2 0#64).toNat + m.val) 0#64).toNat).map (fun t =>
-                  (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                    2 * (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-                    m.val * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-                f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-                  (cws.getD 2 0#64).toNat + m.val) 0#64)
-              else 0) := by
-          have hCm' : C.mDedup = (cws.getD 2 0#64).toNat := hCm
-          have hStep : ∀ m : Fin C.mDedup,
-              (if c.val ∈ C.cset m then O.wLo m else 0) =
-              (if c.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                2 * (cws.getD 2 0#64).toNat + m.val) 0#64).toNat).map (fun t =>
-                  (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                    2 * (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-                    m.val * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-                f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-                  (cws.getD 2 0#64).toNat + m.val) 0#64)
-              else 0) := fun m => by
-            rw [(hCrep m).2.2, (hOm m).2.2.1]
-            have h1 : ruqCertHdrWords + P.nPool + C.mDedup + C.mDedup + m.val =
-                ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                  2 * (cws.getD 2 0#64).toNat + m.val := by
-              omega
-            have h2 : ∀ t, ruqCertHdrWords + P.nPool + C.mDedup + C.mDedup + C.mDedup +
-                m.val * P.kCap + t =
-                ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * (cws.getD 2 0#64).toNat +
-                  (cws.getD 2 0#64).toNat + m.val * (pws.getD 6 0#64).toNat + t := fun t => by
-              rw [hPnp, hPkc]; omega
-            have h3 : ruqOutHdrWords + 2 * C.mDedup + m.val =
-                ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val := by
-              omega
-            simp only [h1, h2, h3]
-          rw [finSum_congr hStep]
-          have hCast : ∀ {n1 n2 : Nat} (hn : n1 = n2) (f : Nat → Rat),
-              finSum (fun i : Fin n1 => f i.val) = finSum (fun i : Fin n2 => f i.val) := by
-            intro n1 n2 hn f; subst hn; rfl
-          exact hCast hCm (fun k =>
-            if c.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-              2 * (cws.getD 2 0#64).toNat + k) 0#64).toNat).map (fun t =>
-                (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                  2 * (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-                  k * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-              f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-                (cws.getD 2 0#64).toNat + k) 0#64) else 0)
-        rw [hEqSum]
-        simpa only [show ruqOutHdrWords + 4 * C.mDedup + c.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + c.val by omega]
-          using hp.2.2.2.2.2.2.1
-      · rw [hcO.2]
-        have hEqSum :
-            finSum (fun m : Fin C.mDedup => if c.val ∈ C.cset m then O.wHi m else 0) =
-            finSum (fun m : Fin (cws.getD 2 0#64).toNat =>
-              if c.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                2 * (cws.getD 2 0#64).toNat + m.val) 0#64).toNat).map (fun t =>
-                  (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                    2 * (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-                    m.val * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-                f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-                  (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val) 0#64)
-              else 0) := by
-          have hCm' : C.mDedup = (cws.getD 2 0#64).toNat := hCm
-          have hStep : ∀ m : Fin C.mDedup,
-              (if c.val ∈ C.cset m then O.wHi m else 0) =
-              (if c.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                2 * (cws.getD 2 0#64).toNat + m.val) 0#64).toNat).map (fun t =>
-                  (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                    2 * (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-                    m.val * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-                f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-                  (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val) 0#64)
-              else 0) := fun m => by
-            rw [(hCrep m).2.2, (hOm m).2.2.2]
-            have h1 : ruqCertHdrWords + P.nPool + C.mDedup + C.mDedup + m.val =
-                ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                  2 * (cws.getD 2 0#64).toNat + m.val := by
-              omega
-            have h2 : ∀ t, ruqCertHdrWords + P.nPool + C.mDedup + C.mDedup + C.mDedup +
-                m.val * P.kCap + t =
-                ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * (cws.getD 2 0#64).toNat +
-                  (cws.getD 2 0#64).toNat + m.val * (pws.getD 6 0#64).toNat + t := fun t => by
-              rw [hPnp, hPkc]; omega
-            have h3 : ruqOutHdrWords + 3 * C.mDedup + m.val =
-                ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-                  (cws.getD 2 0#64).toNat + m.val := by omega
-            simp only [h1, h2, h3]
-          rw [finSum_congr hStep]
-          have hCast : ∀ {n1 n2 : Nat} (hn : n1 = n2) (f : Nat → Rat),
-              finSum (fun i : Fin n1 => f i.val) = finSum (fun i : Fin n2 => f i.val) := by
-            intro n1 n2 hn f; subst hn; rfl
-          exact hCast hCm (fun k =>
-            if c.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-              2 * (cws.getD 2 0#64).toNat + k) 0#64).toNat).map (fun t =>
-                (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-                  2 * (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-                  k * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-              f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-                (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + k) 0#64) else 0)
-        rw [hEqSum]
-        simpa only [show ruqOutHdrWords + 4 * C.mDedup + P.nComps + c.val =
-          ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + (pws.getD 4 0#64).toNat + c.val
-          by omega] using hp.2.2.2.2.2.2.2,
-    by rw [hOtail]; exact htail0, by rw [hOtail]; exact htail1,
-    fun hfl => hTailRat (by rw [← hPfl]; exact hfl) P C O hdecP hdecC hOeRef hOzLo hOtail⟩
+      refine ⟨by rw [hcO.1, add_mul4, hCm]; exact hp.2.1,
+        by rw [hcO.1, add_mul4, hCm]; exact hp.2.2.1,
+        by rw [hcO.2, add_mul4, hCm]; simp only [hPnc]; exact hp.2.2.2.2.1,
+        by rw [hcO.2, add_mul4, hCm]; simp only [hPnc]; exact hp.2.2.2.2.2.1,
+        by rw [hcO.1, finSum_cset_eq hCm c.val C.cset dcs2 O.wLo
+            (fun k => f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
+              (cws.getD 2 0#64).toNat + k) 0#64)) hCsetEq
+            (fun m => by rw [(hOm m).2.2.1, add_mul2]; simp only [hCm]), add_mul4, hCm]
+           exact hp.2.2.2.2.2.2.1,
+        by rw [hcO.2, finSum_cset_eq hCm c.val C.cset dcs2 O.wHi
+            (fun k => f64ValRat (wM.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
+              (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + k) 0#64)) hCsetEq
+            (fun m => by rw [(hOm m).2.2.2, add_mul3]; simp only [hCm]), add_mul4, hCm]
+           simp only [hPnc]; exact hp.2.2.2.2.2.2.2⟩,
+    hOtail ▸ htail0, hOtail ▸ htail1,
+    fun hfl => hTailRat (hPfl ▸ hfl) P C O hdecP hdecC hOeRef hOzLo hOtail⟩
 
 /-! ## 2. Structural Sub-ASTs (`c0_subexpr!`) for Pass 4 -/
 
@@ -723,28 +540,30 @@ private theorem logBinom_extend {nComps k : Nat}
   have hsh := hsubHi hshF
   let loSeq' : Nat → Rat := fun u => if u = k + 1 then f64ValRat lbLo' else loSeq u
   let hiSeq' : Nat → Rat := fun u => if u = k + 1 then f64ValRat lbHi' else hiSeq u
-  refine ⟨by omega, hclamp.1, loSeq', hiSeq', by dsimp only [loSeq']; simp [hlo0],
+  refine ⟨hkLt, hclamp.1, loSeq', hiSeq', by dsimp only [loSeq']; simp [hlo0],
     by dsimp only [hiSeq']; simp [hhi0], fun u hu => ?_,
     by dsimp only [loSeq']; simp only [↓reduceIte]; exact Rat.le_refl,
     by dsimp only [hiSeq']; simp only [↓reduceIte]; exact Rat.le_refl⟩
   by_cases huk : u = k
   · subst huk
+    have hne : u ≠ u + 1 := Nat.ne_of_lt (Nat.lt_succ_self u)
     refine ⟨f64ValRat aLo, f64ValRat aHi, f64ValRat bLo, f64ValRat bHi, haBr, hbBr,
       by dsimp only [loSeq']; simp only [↓reduceIte]; exact hclamp.1, ?_, ?_⟩
-    · dsimp only [loSeq']; simp only [↓reduceIte, show u ≠ u + 1 by omega]
+    · dsimp only [loSeq']; simp only [↓reduceIte, hne]
       rcases hclamp.2 with h0 | ⟨heq, hl0F⟩
       · exact Or.inl h0
       · obtain ⟨_, hslF, haddL⟩ := haddLo hl0F
         have hsl := hsubLo hslF
         exact Or.inr (by rw [heq]; grind)
-    · dsimp only [hiSeq']; simp only [↓reduceIte, show u ≠ u + 1 by omega]; grind
-  · obtain ⟨al, ah, bl, bh, h1, h2, h3, h4, h5⟩ := hsteps u (by omega)
+    · dsimp only [hiSeq']; simp only [↓reduceIte, hne]; grind
+  · have huLt : u < k := Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hu) huk
+    have hne1 : u + 1 ≠ k + 1 := fun h => huk (Nat.succ.inj h)
+    have hne0 : u ≠ k + 1 := Nat.ne_of_lt (Nat.lt_succ_of_lt huLt)
+    obtain ⟨al, ah, bl, bh, h1, h2, h3, h4, h5⟩ := hsteps u huLt
     refine ⟨al, ah, bl, bh, h1, h2, ?_, ?_, ?_⟩
-    · dsimp only [loSeq']; simp only [show u + 1 ≠ k + 1 by omega, ↓reduceIte]; exact h3
-    · dsimp only [loSeq']
-      simp only [show u + 1 ≠ k + 1 by omega, show u ≠ k + 1 by omega, ↓reduceIte]; exact h4
-    · dsimp only [hiSeq']
-      simp only [show u + 1 ≠ k + 1 by omega, show u ≠ k + 1 by omega, ↓reduceIte]; exact h5
+    · dsimp only [loSeq']; simp only [hne1, ↓reduceIte]; exact h3
+    · dsimp only [loSeq']; simp only [hne1, hne0, ↓reduceIte]; exact h4
+    · dsimp only [hiSeq']; simp only [hne1, hne0, ↓reduceIte]; exact h5
 
 private theorem foldl_range_tail_step (kMin k : Nat) (tHi : Nat → Rat) :
     (List.range (k + 1)).foldl (fun acc j => if kMin ≤ j then acc + tHi j else acc) 0 =
@@ -759,12 +578,34 @@ private theorem foldl_range_tail_congr (kMin : Nat) (f g : Nat → Rat) :
   | 0, _ => rfl
   | n + 1, h => by
       rw [foldl_range_tail_step, foldl_range_tail_step,
-        foldl_range_tail_congr kMin f g n (fun j hj => h j (by omega)), h n (by omega)]
+        foldl_range_tail_congr kMin f g n (fun j hj => h j (Nat.lt_succ_of_lt hj)),
+        h n (Nat.lt_succ_self n)]
 
 private theorem fcmpLeaf_ge_rat {a b : BitVec 64}
     (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
     (h : fcmpLeaf .ge .d a b = true) : f64ValRat b ≤ f64ValRat a :=
   (fcmpLeaf_eq_rat_ge ha hb).mp h
+
+private theorem f64ValRat_one_nonneg : (0 : Rat) ≤ f64ValRat 0x3FF0000000000000#64 :=
+  f64ValRat_one ▸ by decide
+
+private theorem f64ValRat_one_le_one : f64ValRat 0x3FF0000000000000#64 ≤ 1 :=
+  f64ValRat_one ▸ Rat.le_refl
+
+private theorem f64ValRat_zero_le_one : f64ValRat 0#64 ≤ 1 :=
+  f64ValRat_zero ▸ by decide
+
+private theorem ctx_7_lt_scr {pws cws : List (BitVec 64)} {wLen : Nat} (ctx : BpCtx pws cws wLen) :
+    7 < ctx.scrOff.toNat := ctx.hscr ▸ hdr8_lt7 _ _
+
+private theorem k_add1_lt64 {k kc : Nat} (hk : k ≤ kc) (hkc : kc ≤ 63) : k + 1 < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.le_trans hk hkc) 1) (by decide)
+
+private theorem k_add1_lt53 {k kc : Nat} (hk : k ≤ kc) (hkc : kc ≤ 63) : k + 1 < 2 ^ 53 :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.le_trans hk hkc) 1) (by decide)
+
+private theorem scr4_len_eq {a b n : Nat} (h1 : a + 4 ≤ n) (h2 : b = n - (a + 4)) :
+    a + 4 + b = n := h2 ▸ Nat.add_sub_of_le h1
 
 /-! ## 4. Pass 4 Exit, Loop, & Top-Level WP (`bp_pass4_exit_wp`..`bp_pass4_wp`) -/
 
@@ -793,7 +634,7 @@ private theorem bp_pass4_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           f64ValRat zuHi / (f64ValRat zLo + f64ValRat zuHi) ≤ f64ValRat tailBit)) →
       Q (true, ()) m') :
     wp Γ Q X (bpPass4ExitSub workPtr zLo zuHi sat) mk := by
-  have hw7 : 7 < wM.length := by rw [hwML, ctx.hscr]; unfold ruqOutHdrWords; omega
+  have hw7 : 7 < wM.length := hwML ▸ ctx_7_lt_scr ctx
   unfold bpPass4ExitSub
   refine wp_join_let _ _ (fun (tailBit, ()) m' =>
     m' = mk ∧ f64IsFinite tailBit = true ∧ 0 ≤ f64ValRat tailBit ∧ f64ValRat tailBit ≤ 1 ∧
@@ -802,8 +643,7 @@ private theorem bp_pass4_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         f64ValRat zuHi / (f64ValRat zLo + f64ValRat zuHi) ≤ f64ValRat tailBit))) ?_ ?_
   · intro JsT hJsT
     have hOne : JsT.fst (0x3FF0000000000000#64, ()) mk :=
-      hJsT _ mk ⟨rfl, f64IsFinite_one_c,
-        by rw [f64ValRat_one]; grind, by rw [f64ValRat_one]; exact Rat.le_refl,
+      hJsT _ mk ⟨rfl, f64IsFinite_one_c, f64ValRat_one_nonneg, f64ValRat_one_le_one,
         Or.inl f64ValRat_one⟩
     sym =>
       fsteps_nogrp
@@ -821,8 +661,7 @@ private theorem bp_pass4_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               f64ValRat zuHi / (f64ValRat zLo + f64ValRat zuHi) ≤ f64ValRat tb2)) ?_ ?_
           · intro JsT2 hJsT2
             have hOne2 : JsT2.fst (0x3FF0000000000000#64, ()) mk :=
-              hJsT2 _ mk ⟨rfl, f64IsFinite_one_c,
-                by rw [f64ValRat_one]; grind, by rw [f64ValRat_one]; exact Rat.le_refl,
+              hJsT2 _ mk ⟨rfl, f64IsFinite_one_c, f64ValRat_one_nonneg, f64ValRat_one_le_one,
                 Or.inl f64ValRat_one⟩
             sym =>
               fsteps_nogrp
@@ -839,9 +678,8 @@ private theorem bp_pass4_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       f64ValRat zuHi / (f64ValRat zLo + f64ValRat zuHi) ≤ f64ValRat tb3)) ?_ ?_
                   · intro JsT3 hJsT3
                     have hOne3 : JsT3.fst (0x3FF0000000000000#64, ()) mk :=
-                      hJsT3 _ mk ⟨rfl, f64IsFinite_one_c,
-                        by rw [f64ValRat_one]; grind,
-                        by rw [f64ValRat_one]; exact Rat.le_refl, Or.inl f64ValRat_one⟩
+                      hJsT3 _ mk ⟨rfl, f64IsFinite_one_c, f64ValRat_one_nonneg,
+                        f64ValRat_one_le_one, Or.inl f64ValRat_one⟩
                     sym =>
                       fsteps_nogrp
                       · tactic =>
@@ -936,8 +774,9 @@ private theorem bp_pass4_step2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · intro Js2 hJs2
     by_cases hkEnd : ctx.kcBV.toNat ≤ k.toNat
     · sym => fsteps; tactic =>
-        exact hJs2 _ m1 ⟨b0, b1, b2, b3, hm1, fun h => ⟨h, fun hlt => by omega⟩⟩
-    · have hkLtCap : k.toNat < ctx.kcBV.toNat := by omega
+        exact hJs2 _ m1 ⟨b0, b1, b2, b3, hm1, fun h =>
+          ⟨h, fun hlt => absurd (Nat.le_trans hlt hkEnd) (Nat.not_succ_le_self _)⟩⟩
+    · have hkLtCap : k.toNat < ctx.kcBV.toNat := Nat.lt_of_not_le hkEnd
       sym =>
         fsteps_nogrp
         fcall hIvLn; rename_i okA aLo aHi m1a haSpec; fsteps_nogrp
@@ -951,9 +790,10 @@ private theorem bp_pass4_step2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have hokB : okB = true := by assumption
               obtain ⟨_, _, _, _, haBr⟩ := haSpec hokA
               obtain ⟨_, _, _, _, hbBr⟩ := hbSpec hokB
-              have hk1N := bp_bv_add1_toNat (a := k) (by omega)
-              have haEx := uitofp64_exact_lt_2_53 (ctx.ncBV.toNat - k.toNat) (by omega)
-              have hbEx := uitofp64_exact_lt_2_53 (k.toNat + 1) (by omega)
+              have hk1N := bp_bv_add1_toNat (a := k) (k_add1_lt64 hkLeCap hkcM)
+              have haEx := uitofp64_exact_lt_2_53 (ctx.ncBV.toNat - k.toNat)
+                (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.sub_le _ _) hncM) (by decide))
+              have hbEx := uitofp64_exact_lt_2_53 (k.toNat + 1) (k_add1_lt53 hkLeCap hkcM)
               have haVal : f64ValRat (packFloat .d (Float.Model.UnpackedFloat.ofInt
                   .binary64 ((ctx.ncBV.toNat - k.toNat : Nat) : Int))) =
                   ((ctx.ncBV.toNat - k.toNat : Nat) : Rat) := haEx.2
@@ -987,16 +827,16 @@ private theorem bp_pass4_step2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     have hhi'F : f64IsFinite lbHi' = true :=
                       (f64IsFinite_iff_expMask lbHi').mpr (by assumption)
                     refine hJsSat2 _ m1b (hJs2 _ m1b ⟨aLo, aHi, bLo, bHi,
-                      sep_cast (by assumption) (by fperm), fun hs1 => ⟨hs1, fun _ => ?_⟩⟩)
-                    exact ⟨hlo'F, hhi'F, logBinom_extend (by omega) (hLBPrev hs1) haBr hbBr
-                      (fun hf => (hsubLo hf).2.2) (fun hf => (hsubHi hf).2.2)
-                      hlbLo0 (hcl hlo'F) hlbHi' hlo'F hhi'F⟩
+                      by fperm, fun hs1 => ⟨hs1, fun _ => ?_⟩⟩)
+                    exact ⟨hlo'F, hhi'F, logBinom_extend (Nat.lt_of_lt_of_le hkLtCap hkcNC)
+                      (hLBPrev hs1) haBr hbBr (fun hf => (hsubLo hf).2.2)
+                      (fun hf => (hsubHi hf).2.2) hlbLo0 (hcl hlo'F) hlbHi' hlo'F hhi'F⟩
                 · tactic => exact hJsSat2 _ m1b (hJs2 _ m1b ⟨aLo, aHi, bLo, bHi,
-                    sep_cast (by assumption) (by fperm), fun h => Bool.noConfusion h⟩)
+                    by fperm, fun h => Bool.noConfusion h⟩)
                 · tactic => exact hJsSat2 _ m1b (hJs2 _ m1b ⟨aLo, aHi, bLo, bHi,
-                    sep_cast (by assumption) (by fperm), fun h => Bool.noConfusion h⟩)
-          · tactic => exact hFail aLo aHi bLo bHi m1b (sep_cast (by assumption) (by fperm))
-        · tactic => exact hFail aLo aHi b2 b3 m1a (sep_cast (by assumption) (by fperm))
+                    by fperm, fun h => Bool.noConfusion h⟩)
+          · tactic => exact hFail aLo aHi bLo bHi m1b (by fperm)
+        · tactic => exact hFail aLo aHi b2 b3 m1a (by fperm)
   rintro ⟨lbLo2, lbHi2, sat2, ⟨⟩⟩ m2 ⟨c0, c1, c2, c3, hm2, hStep2⟩
   sym => fsteps; tactic => exact hNext lbLo2 lbHi2 c0 c1 c2 c3 sat2 m2 hm2 hStep2
 
@@ -1059,7 +899,7 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hzLoF : f64IsFinite zLo = true := hPre.2.2.2.2.2.1
   have hzLoPos : 0 < f64ValRat zLo := hPre.2.2.2.2.2.2.2.1
   have hBig : 2 ^ 64 = 18446744073709551616 := by decide
-  have hw7 : 7 < wM.length := by rw [hwML, ctx.hscr]; unfold ruqOutHdrWords; omega
+  have hw7 : 7 < wM.length := hwML ▸ ctx_7_lt_scr ctx
   unfold bpPass4LoopSub
   refine wp_loop_inv (ts := [f64, f64, f64, .bool, i64])
     (fun (lbLo, lbHi, zuHi, sat, k, ()) mk =>
@@ -1098,13 +938,13 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           by change LogBinomBracket ctx.ncBV.toNat 0 (f64ValRat 0#64) (f64ValRat 0#64)
              rw [f64ValRat_zero]
              exact ⟨Nat.zero_le _, Rat.le_refl, fun _ => 0, fun _ => 0,
-               rfl, rfl, fun _ h => by omega, Rat.le_refl, Rat.le_refl⟩⟩,
+               rfl, rfl, fun _ h => absurd h (Nat.not_lt_zero _), Rat.le_refl, Rat.le_refl⟩⟩,
           fun _ h => by simp at h, fun _ => by
             change (List.range 0).foldl _ 0 ≤ f64ValRat 0#64
             simp only [List.range_zero, List.foldl_nil, f64ValRat_zero]; exact Rat.le_refl⟩⟩
   · by_cases hkDone : ctx.kcBV.toNat < k.toNat
     · -- Exit loop (`k = k_cap + 1`): dispatch to `bp_pass4_exit_wp`
-      have hkEq : k.toNat = ctx.kcBV.toNat + 1 := by omega
+      have hkEq : k.toNat = ctx.kcBV.toNat + 1 := Nat.le_antisymm hkLe hkDone
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1120,9 +960,8 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           rcases htailCase with h1 | ⟨hsatF, hzuF, hzuNN, hdivBd⟩
           · exact Or.inl (hOtail.trans h1)
           · obtain ⟨_, hSteps, hZuBd⟩ := hUnsat hsatF
-            have hg2F : f64IsFinite g2Lo = true := by
-              have h := hSteps ctx.kMinBV.toNat (by omega) (Nat.le_refl _)
-              exact h.2.2.1
+            have hg2F : f64IsFinite g2Lo = true :=
+              (hSteps ctx.kMinBV.toNat (hkEq ▸ Nat.lt_succ_of_le hkMinLe) (Nat.le_refl _)).2.2.1
             refine Or.inr ⟨f64ValRat lnUrLo, f64ValRat lnUrHi, f64ValRat lnNrLo,
               f64ValRat lnNrHi, f64ValRat lnNeLo, f64ValRat lnNeHi, f64ValRat g2Lo,
               f64ValRat zuHi, lbLoF, lbHiF, hLoF, tLoF, tHiF,
@@ -1131,15 +970,16 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               by rw [hPne, ← ctx.hnEffEq]; exact hlnNe,
               by rw [hPgam, ← ctx.hgamEq]; exact hg2Lo hg2F, hzuNN, fun j hjMin hjCap => ?_,
               ?_, ?_⟩
-            · have hj := hSteps j (by rw [hPkc, ← ctx.hkcEq] at hjCap; omega)
-                (by rw [hPkmin, ← ctx.hkMinEq] at hjMin; exact hjMin)
+            · have hj := hSteps j
+                (hkEq ▸ Nat.lt_succ_of_le (by rwa [hPkc, ← ctx.hkcEq] at hjCap))
+                (by rwa [hPkmin, ← ctx.hkMinEq] at hjMin)
               rw [hPnc, hPne, hOeRef, ← ctx.hncEq, ← ctx.hnEffEq]
               exact ⟨hj.1, hj.2.1, hj.2.2.2.1, hj.2.2.2.2⟩
             · rw [hPkc, hPkmin, ← ctx.hkcEq, ← ctx.hkMinEq]
               have hbd := hZuBd hzuF; rwa [hkEq] at hbd
             · rw [hOzLo, hOtail]; exact hdivBd
     · -- Loop body (`k ≤ k_cap`)
-      have hkLeCap : k.toNat ≤ ctx.kcBV.toNat := by omega
+      have hkLeCap : k.toNat ≤ ctx.kcBV.toNat := Nat.not_lt.mp hkDone
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1241,7 +1081,8 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                   obtain ⟨hd0F, hgtF, hdAdd⟩ := hdLo hdLoF
                                   obtain ⟨hc0F, hkNeF, hd0Add⟩ := hd0 hd0F
                                   obtain ⟨_, _, hkNeMul⟩ := hkNe hkNeF
-                                  have hkEx := uitofp64_exact_lt_2_53 k.toNat (by omega)
+                                  have hkEx := uitofp64_exact_lt_2_53 k.toNat
+                                    (Nat.lt_of_le_of_lt (Nat.le_trans hkLeCap hkcM) (by decide))
                                   have hkVal : f64ValRat (packFloat .d
                                       (Float.Model.UnpackedFloat.ofInt
                                         .binary64 (k.toNat : Int))) = (k.toNat : Rat) := hkEx.2
@@ -1260,7 +1101,7 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                     if j = k.toNat then f64ValRat tHi else tHiF j
                                   refine hJsB _ me (hJsA _ me (hJs1 _ me
                                     ⟨tLo, tHi, a2, a3, lbLoF1, lbHiF1, hLoF1, tLoF1, tHiF1,
-                                      sep_cast (by assumption) (by fperm), fun _ =>
+                                      by fperm, fun _ =>
                                       ⟨hsatF, fun j hj hjM => ?_, fun hf => ?_⟩⟩))
                                   · by_cases hjk : j = k.toNat
                                     · subst hjk
@@ -1271,7 +1112,8 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                         simp only [hg0, ↓reduceIte] at hgtBd ⊢ <;> grind
                                     · dsimp only [lbLoF1, lbHiF1, hLoF1, tLoF1, tHiF1]
                                       simp only [hjk, ↓reduceIte]
-                                      exact hPrevSteps j (by omega) hjM
+                                      exact hPrevSteps j
+                                        (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) hjk) hjM
                                   · obtain ⟨hzuF0, _, hzuAdd⟩ := hzuHi' hf
                                     have hprevBd := hZuPrev hzuF0
                                     rw [foldl_range_tail_step]
@@ -1280,40 +1122,41 @@ private theorem bp_pass4_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                       ctx.kMinBV.toNat tHiF1 tHiF
                                       k.toNat (fun j hj => by
                                         dsimp only [tHiF1]
-                                        simp only [show j ≠ k.toNat by omega, ↓reduceIte])
+                                        simp only [Nat.ne_of_lt hj, ↓reduceIte])
                                     rw [hcongr]
                                     have htHiEq : tHiF1 k.toNat = f64ValRat tHi := by
                                       dsimp only [tHiF1]; simp only [↓reduceIte]
                                     rw [htHiEq]; grind
                               · tactic => exact hJsB _ me (hJsA _ me (hJs1 _ me
                                   ⟨tLo, tHi, a2, a3, lbLoF, lbHiF, hLoF, tLoF, tHiF,
-                                    sep_cast (by assumption) (by fperm),
-                                    fun h => Bool.noConfusion h⟩))
+                                    by fperm, fun h => Bool.noConfusion h⟩))
                         · tactic => exact hJsA _ mk (hJs1 _ mk ⟨a0, a1, a2, a3, lbLoF, lbHiF,
                             hLoF, tLoF, tHiF, hmk, fun h => Bool.noConfusion h⟩)
                         · tactic => exact hJsA _ mk (hJs1 _ mk ⟨a0, a1, a2, a3, lbLoF, lbHiF,
                             hLoF, tLoF, tHiF, hmk, fun h => Bool.noConfusion h⟩)
               · tactic =>
-                  have hkLtMin : k.toNat < ctx.kMinBV.toNat := by omega
+                  have hkLtMin : k.toNat < ctx.kMinBV.toNat := Nat.lt_of_not_le (by assumption)
                   refine hJs1 _ mk ⟨a0, a1, a2, a3, lbLoF, lbHiF, hLoF, tLoF, tHiF, hmk,
                     fun hsatF => ?_⟩
-                  obtain ⟨_, hPrevSteps, hZuPrev⟩ := hUnsat hsatF
-                  refine ⟨hsatF, fun j hj hjM => hPrevSteps j (by omega) hjM, fun hf => ?_⟩
+                  obtain ⟨_, _, hZuPrev⟩ := hUnsat hsatF
+                  refine ⟨hsatF, fun j hj hjM =>
+                    absurd (Nat.le_trans hjM (Nat.lt_succ_iff.mp hj)) (Nat.not_le_of_gt hkLtMin),
+                    fun hf => ?_⟩
                   rw [foldl_range_tail_step]
-                  have hnot : ¬(ctx.kMinBV.toNat ≤ k.toNat) := by omega
-                  simp only [hnot, ↓reduceIte]; exact hZuPrev hf
+                  simp only [Nat.not_le_of_gt hkLtMin, ↓reduceIte]; exact hZuPrev hf
           rintro ⟨zuHi1, sat1, ⟨⟩⟩ m1 ⟨b0, b1, b2, b3, lbLoF1, lbHiF1, hLoF1, tLoF1, tHiF1, hm1,
             hStep1⟩
           clear hmk
           refine bp_pass4_step2_wp hIvLn hAddLo hAddHi hSubLo hSubHi ctx hkcM hkcNC hncM hkLeCap
             (fun hs1 => ((hUnsat (hStep1 hs1).1).1 hkLeCap).2.2) hm1 hFail
             fun lbLo2 lbHi2 c0 c1 c2 c3 sat2 m2 hm2 hStep2 => ?_
-          have hk1N := bp_bv_add1_toNat (a := k) (by omega)
+          have hk1N := bp_bv_add1_toNat (a := k) (k_add1_lt64 hkLeCap hkcM)
           refine ih (lbLo2, lbHi2, zuHi1, sat2, k + (1 : BitVec 64), ()) m2
-            (by dsimp only; rw [hk1N]; omega) ?_
+            (by dsimp only; rw [hk1N]
+                exact Nat.sub_lt_sub_left (Nat.lt_succ_of_le hkLeCap) (Nat.lt_succ_self _)) ?_
           dsimp only
-          refine ⟨c0, c1, c2, c3, lbLoF1, lbHiF1, hLoF1, tLoF1, tHiF1, hm2, by rw [hk1N]; omega,
-            fun hs2 => ?_⟩
+          refine ⟨c0, c1, c2, c3, lbLoF1, lbHiF1, hLoF1, tLoF1, tHiF1, hm2,
+            hk1N ▸ Nat.add_le_add_right hkLeCap 1, fun hs2 => ?_⟩
           obtain ⟨hs1, hLB2⟩ := hStep2 hs2
           obtain ⟨_, hSt1, hZu1⟩ := hStep1 hs1
           rw [hk1N]
@@ -1351,12 +1194,13 @@ public theorem bp_pass4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ctx.gammaBV ctx.unseenBV ctx.kMinBV ctx.scrOff eRef zLo) mem := by
   have hPool := ctx.hPoolHdr; have hCert := ctx.hCertHdr
   have hScrBig : ctx.scrOff.toNat + 4 < 2 ^ 60 := by
-    have hscr := ctx.hscr
-    have hmM : ctx.mBV.toNat ≤ 4096 := by
-      rw [ctx.hmEq]; have := hCert.2.2.2.2.1; have := hPool.2.2.2.2.2.2.2.2.2.2.1
-      unfold ruqMaxPool at this; omega
-    have hncM : ctx.ncBV.toNat ≤ 65536 := by rw [ctx.hncEq]; exact hPool.2.2.2.2.2.2.2.2.1
-    unfold ruqOutHdrWords at hscr; omega
+    have hmM : ctx.mBV.toNat ≤ 4096 :=
+      ctx.hmEq ▸ Nat.le_trans hCert.2.2.2.2.1 hPool.2.2.2.2.2.2.2.2.2.2.1
+    have hncM : ctx.ncBV.toNat ≤ 65536 := ctx.hncEq ▸ hPool.2.2.2.2.2.2.2.2.1
+    rw [ctx.hscr]
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_right
+      (Nat.add_le_add (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hmM) _)
+        (Nat.mul_le_mul_left 2 hncM)) 4) (by decide)
   have hwFit := ctx.hwFit
   have hFail : ∀ (a0 a1 a2 a3 : BitVec 64) (m' : Mem 64),
       (array64 poolPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wM ⋆
@@ -1368,8 +1212,9 @@ public theorem bp_pass4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Q (false, ()) m' := fun a0 a1 a2 a3 m' hm' => by
     have hj := bp_array64_join_scr4 workPtr ctx.scrOff wM wTail a0 a1 a2 a3 hwML hScrBig
     exact hPost false (wM ++ [a0, a1, a2, a3] ++ wTail) m'
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hwML, hwTL]; omega)
-      (by rw [← hj]; exact sep_cast hm' (by fperm)) (fun h => Bool.noConfusion h)
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hwML]
+          exact scr4_len_eq hwFit hwTL)
+      (by rw [← hj]; exact fperm% hm') (fun h => Bool.noConfusion h)
   have hRetOk : ∀ (tailBit a0 a1 a2 a3 : BitVec 64) (m' : Mem 64),
       (array64 poolPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr (wM.set 7 tailBit) ⋆
         cell64 (workPtr + ctx.scrOff * 8#64) a0 ⋆
@@ -1384,23 +1229,22 @@ public theorem bp_pass4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           O.eRef = f64ValRat eRef → O.zLo = f64ValRat zLo → O.tailHi = f64ValRat tailBit →
           TailStepRat P C O) →
       Q (true, ()) m' := fun tailBit a0 a1 a2 a3 m' hm' htf ht0 ht1 hTR => by
-    have hml' : (wM.set 7 tailBit).length = ctx.scrOff.toNat := by
-      have := List.length_set (as := wM) (i := 7) (a := tailBit); omega
+    have hml' : (wM.set 7 tailBit).length = ctx.scrOff.toNat := List.length_set.trans hwML
     have hj := bp_array64_join_scr4 workPtr ctx.scrOff (wM.set 7 tailBit) wTail a0 a1 a2 a3
       hml' hScrBig
     exact hPost true (wM.set 7 tailBit ++ [a0, a1, a2, a3] ++ wTail) m'
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hml', hwTL]; omega)
-      (by rw [← hj]; exact sep_cast hm' (by fperm))
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hml']
+          exact scr4_len_eq hwFit hwTL)
+      (by rw [← hj]; exact fperm% hm')
       (fun _ => assemble_final_ruq_witness ctx hPre htf ht0 ht1 hTR)
-  have hw7 : 7 < wM.length := by rw [hwML, ctx.hscr]; unfold ruqOutHdrWords; omega
+  have hw7 : 7 < wM.length := hwML ▸ ctx_7_lt_scr ctx
   unfold bpPass4Sub
   by_cases hFl0 : (ctx.flagsBV &&& 1#64) = 0#64
   · sym =>
       fsteps
       tactic =>
         refine hRetOk 0#64 s0 s1 s2 s3 _ (by framecalc) f64IsFinite_zero_c
-          (by rw [f64ValRat_zero]; exact Rat.le_refl)
-          (by rw [f64ValRat_zero]; grind) fun hne => ?_
+          (f64ValRat_zero ▸ Rat.le_refl) f64ValRat_zero_le_one fun hne => ?_
         rw [← ctx.hflEq] at hne
         change ((ctx.flagsBV &&& 1#64) != 0#64) = true at hne
         rw [hFl0] at hne; cases hne
@@ -1420,10 +1264,9 @@ public theorem bp_pass4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have ⟨_, _, _, _, hUrBr⟩ := hUrSpec (by assumption)
               have ⟨_, _, _, _, hNrBr⟩ := hNrSpec (by assumption)
               have ⟨_, _, _, _, hNeBr⟩ := hNeSpec (by assumption)
-              have hnRM : ctx.nRawBV.toNat ≤ ruqMaxNRaw := by
-                rw [ctx.hnRawEq]; exact hPool.2.2.2.2.1
+              have hnRM : ctx.nRawBV.toNat ≤ ruqMaxNRaw := ctx.hnRawEq ▸ hPool.2.2.2.2.1
               have hnREx := uitofp64_exact_lt_2_53 ctx.nRawBV.toNat
-                (by unfold ruqMaxNRaw at hnRM; omega)
+                (Nat.lt_of_le_of_lt hnRM (by decide))
               have hnRVal : f64ValRat (packFloat .d (Float.Model.UnpackedFloat.ofInt .binary64
                   (ctx.nRawBV.toNat : Int))) = (ctx.nRawBV.toNat : Rat) := hnREx.2
               rw [hnRVal] at hNrBr
@@ -1434,8 +1277,8 @@ public theorem bp_pass4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 intro hf; obtain ⟨hd1F, _, hsub⟩ := hc0Lo hf
                 obtain ⟨_, hd0F, hmul⟩ := hd1 hd1F
                 obtain ⟨_, _, hsub0⟩ := hd0 hd0F
-                have hneNN : (0 : Rat) ≤ f64ValRat ctx.nEffBV := by
-                  rw [ctx.hnEffEq]; have := hPool.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1; grind
+                have hneNN : (0 : Rat) ≤ f64ValRat ctx.nEffBV :=
+                  Rat.le_trans (by decide) (ctx.hnEffEq ▸ hPool.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
                 have h1 := Rat.mul_le_mul_of_nonneg_left hsub0 hneNN
                 grind
               have hg2Bd : f64IsFinite g2Lo = true →
@@ -1446,12 +1289,12 @@ public theorem bp_pass4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 have h1r : f64ValRat (0x3FF0000000000000 : BitVec 64) = 1 := f64ValRat_one
                 rw [h2r] at hmul; rw [h1r] at hsub; grind
               exact bp_pass4_loop_wp hIvLn hIvExp hAddLo hAddHi hSubLo hSubHi hMulLo hDivHi ctx
-                hwML hwTL (sep_cast (by assumption) (by fperm)) hPre hFlagOn hUrBr hNrBr hNeBr
+                hwML hwTL (by fperm) hPre hFlagOn hUrBr hNrBr hNeBr
                 hc0Bd hg2Bd hFail (fun t b0 b1 b2 b3 m' hm' htf ht0 ht1 hTR =>
                   hRetOk t b0 b1 b2 b3 m' hm' htf ht0 ht1 (fun _ => hTR))
-          · tactic => exact hFail lnNeLo lnNeHi s2 s3 m3 (sep_cast (by assumption) (by fperm))
-        · tactic => exact hFail lnNrLo lnNrHi s2 s3 m2 (sep_cast (by assumption) (by fperm))
-      · tactic => exact hFail lnUrLo lnUrHi s2 s3 m1 (sep_cast (by assumption) (by fperm))
+          · tactic => exact hFail lnNeLo lnNeHi s2 s3 m3 (by fperm)
+        · tactic => exact hFail lnNrLo lnNrHi s2 s3 m2 (by fperm)
+      · tactic => exact hFail lnUrLo lnUrHi s2 s3 m1 (by fperm)
 
 #assert_std3 bp_pass4_wp
 
