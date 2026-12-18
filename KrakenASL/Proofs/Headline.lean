@@ -9,6 +9,7 @@ public import KrakenASL.Proofs.CondCmp
 public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 public import KrakenASL.Proofs.Logic
+public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
 
@@ -55,6 +56,9 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
     | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
   case AND_i | ORR_i | EOR_i | ANDS_i =>
     simp only [encode, Instr.inScope, Instr.isEncodable, logImmEnc, Bool.true_and]
+    split <;> simp_all
+  case AND_s | BIC_s | ORR_s | ORN_s | EOR_s | EON_s | ANDS_s | BICS_s =>
+    simp only [encode, Instr.inScope, Instr.isEncodable, logShiftEnc, Bool.true_and]
     split <;> simp_all
   all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
   all_goals (try split) <;> simp_all
@@ -139,6 +143,14 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case UMSUBL => exact Proofs.MulDiv.umsubl_matches _ _ _ _
     case UDIV => exact Proofs.MulDiv.udiv_matches _ _ _
     case SDIV => exact Proofs.MulDiv.sdiv_matches _ _ _
+    case AND_s => exact Proofs.LogShift.and_s_matches _ _ _
+    case BIC_s => exact Proofs.LogShift.bic_s_matches _ _ _
+    case ORR_s => exact Proofs.LogShift.orr_s_matches _ _ _
+    case ORN_s => exact Proofs.LogShift.orn_s_matches _ _ _
+    case EOR_s => exact Proofs.LogShift.eor_s_matches _ _ _
+    case EON_s => exact Proofs.LogShift.eon_s_matches _ _ _
+    case ANDS_s => exact Proofs.LogShift.ands_s_matches _ _ _
+    case BICS_s => exact Proofs.LogShift.bics_s_matches _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/

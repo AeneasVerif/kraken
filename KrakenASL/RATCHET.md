@@ -54,7 +54,9 @@ every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-
 `ADC`, `ADCS`, `SBC`, `SBCS` (so `NGC`, `NGCS`); the conditional compares `CCMP_reg`, `CCMP_imm`,
 `CCMN_reg`, `CCMN_imm` (immediate 0 to 31, `nzcv` 0 to 15); the multiplies `MADD`, `MSUB` (both widths), `SMULH`,
 `UMULH`, `SMADDL`, `SMSUBL`, `UMADDL`, `UMSUBL` (so `MUL`, `MNEG`, `SMULL`, `UMULL`, `SMNEGL`,
-`UMNEGL`) and the divides `UDIV`, `SDIV` (both widths). `imprecise`: empty.
+`UMNEGL`) and the divides `UDIV`, `SDIV` (both widths); the logical (shifted register) `AND_s`, `BIC_s`, `ORR_s`, `ORN_s`, `EOR_s`,
+`EON_s`, `ANDS_s`, `BICS_s` (both widths, every shift type incl. `ROR`, every amount below the
+width; so `MOV`, `MVN`, `TST` (register)). `imprecise`: empty.
 `excluded`: empty.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):

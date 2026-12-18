@@ -335,6 +335,121 @@ theorem logImmEnc_mem {w : RegWidth} {cls : Cls} {opc : BitVec 2} {rd rn : BitVe
   · exact ⟨_, _, _, List.mem_singleton.mp he⟩
   · simp at he
 
+/-! Logical (shifted register): `opc`, `01010` and `N` are fixed. -/
+
+theorem andShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 0 sh 0 rm imm6 rn rd &&& 0x7f200000#32 = 0x0a000000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem bicShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 0 sh 1 rm imm6 rn rd &&& 0x7f200000#32 = 0x0a200000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem orrShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 1 sh 0 rm imm6 rn rd &&& 0x7f200000#32 = 0x2a000000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem ornShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 1 sh 1 rm imm6 rn rd &&& 0x7f200000#32 = 0x2a200000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem eorShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 2 sh 0 rm imm6 rn rd &&& 0x7f200000#32 = 0x4a000000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem eonShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 2 sh 1 rm imm6 rn rd &&& 0x7f200000#32 = 0x4a200000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem andsShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 3 sh 0 rm imm6 rn rd &&& 0x7f200000#32 = 0x6a000000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem bicsShift_fixed (sf : BitVec 1) (sh : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    logShiftWord sf 3 sh 1 rm imm6 rn rd &&& 0x7f200000#32 = 0x6a200000#32 := by
+  ext i hi
+  simp only [logShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_and_log_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x0a000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_and_log_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_bic_log_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x0a200000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_bic_log_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_orr_log_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x2a000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_orr_log_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_orn_log_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x2a200000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_orn_log_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_eor_log_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x4a000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_eor_log_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_eon_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x4a200000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_eon).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_ands_log_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x6a000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ands_log_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_bics_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x6a200000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_bics).map (·.name)) = true := by
+  decide +kernel
+
+/-- A logical (shifted register) encoding is the class's word for some fields. -/
+theorem logShiftEnc_mem {w : RegWidth} {cls : Cls} {opc : BitVec 2} {nb : BitVec 1} {d n : RegOrZr w}
+    {src2 : ShiftRegExpr w} {e : Enc} (he : e ∈ logShiftEnc cls opc nb d n src2) :
+    ∃ sh rm imm6 rn rd, e = ⟨cls, logShiftWord (sfBit w) opc sh nb rm imm6 rn rd⟩ := by
+  unfold logShiftEnc at he
+  split at he
+  · exact ⟨_, _, _, _, _, List.mem_singleton.mp he⟩
+  · simp at he
+
 /-- From a class's fixed bits and its table check: every encoding in the XML matching one of its
 words is one of the class's. -/
 theorem csel_fixed (sf : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) :
@@ -786,6 +901,22 @@ theorem decode_unique : DecodeUnique := by
     exact unique_of (udiv_fixed ..) instr_udiv_encodings_ok enc henc hm
   · simp only [List.mem_singleton] at he; subst he
     exact unique_of (sdiv_fixed ..) instr_sdiv_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (andShift_fixed ..) instr_and_log_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (bicShift_fixed ..) instr_bic_log_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (orrShift_fixed ..) instr_orr_log_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (ornShift_fixed ..) instr_orn_log_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (eorShift_fixed ..) instr_eor_log_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (eonShift_fixed ..) instr_eon_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (andsShift_fixed ..) instr_ands_log_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he
+    exact unique_of (bicsShift_fixed ..) instr_bics_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -892,6 +1023,14 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, _, _, rfl⟩ := logShiftEnc_mem he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL
