@@ -77,3 +77,10 @@ encoded here by value, as for every other constant. Kraken's extended-register o
 register's width, which the spec does not read; the encoder accepts only the width clang requires
 (`extRegFits`: `W` at 32 bits, and at 64 bits `X` exactly for `UXTX`/`SXTX`), so forms GNU as also
 accepts, such as `add x0, x1, x2, uxtb`, have no encoding.
+A branch target that is not a multiple of 4 from the instruction, or out of the field's reach, has no
+encoding either; GNU ld accepts both (it drops the low bits, or routes a far `B`/`BL` through a
+veneer). `translate/check-encodings.py` reports all of these as "unencoded" on each run.
+
+A branch or `ADR` target written as a constant expression with no label in it (other than a plain
+literal) is encoded with Kraken's reading, an address, where assemblers read an offset
+(`ASL_FINDINGS.md`, finding 16).

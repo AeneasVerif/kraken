@@ -23,8 +23,8 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory, fetch) | reviewed; differential test |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
 | `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
-| `Encode.lean` | the encoder; `Instr.inScope`, `Instr.isEncodable`; for branches, `branchOffset` (a literal target is an offset, any other an address, as in Kraken's `evalBranchTarget` and assembler syntax); for logical immediates, `bitmaskImm` (the value of the fields, proved equal to the spec's `DecodeBitMasks` in `Proofs/Bitmask.lean`) and `logImmFields` (a search for fields standing for the constant at the operand width; at 32 bits the constant's upper half must be all zeros or all ones, as assemblers require); for `ADRP`, `adrpOffset` (a literal is the page offset, as clang reads `adrp x0, #4096`; any other target's page less the instruction's); for bitfield moves and `EXTR`, `bfmEnc` and the `EXTR` case (`immr`, `imms`, `lsb` must be below the operation size, as assemblers require); for extended registers, `extRegFits` (the register width clang requires, which the spec does not read; GNU as accepts more) | `decode_unique` checks it against the XML; `encode_ne_nil_iff` ties it to the scope; the words were compared with GNU as and clang (13 cases; move wide: 9 encodings and 7 rejected out-of-range operands; conditional selects: 7; `ADR`/`ADRP`: 10, incl. field boundaries and `XZR`; 12 `ADDS`/`SUB`/`SUBS`/`CMN`/`CMP` immediate cases; logical immediates: 14 cases, and every logical immediate at both widths; `ADC`/`ADCS`/`SBC`/`SBCS`/`CCMP`/`CCMN`: 9 encodings and 3 rejected out-of-range operands; multiply and divide: 17 cases, incl. `XZR` operands and the `MUL`/`MNEG`/`SMULL`/`UMULL`/`SMNEGL` aliases; logical (shifted register): 12 cases incl. `MOV`/`MVN`/`TST`, every shift type, amounts 0 and width-1, `XZR` in each operand, and 3 rejected out-of-range amounts (`shiftFits`); bitfield moves and `EXTR`: 7 words incl. aliases and `XZR`, and 3 rejected out-of-range `immr`/`lsb`; extended register: 14 `ADD`/`ADDS`/`SUB`/`SUBS`/`CMN` cases incl. `SP`, `XZR`/`WZR` and shift `#4`, and 3 rejected register widths; shifts by a register and `CLZ`/`CLS`/`RBIT`/`REV*`: 12 cases, incl. `XZR` in each operand and both `REV` widths; add/subtract (shifted register): 11 cases incl. `CMP`/`CMN`/`NEG`/`NEGS`, amounts 0 and width-1 and `XZR` operands, and 4 rejected operands (`ROR`, amounts of the width, 64 and -1)) |
-| `Statement.lean` | `Inv` (with `Untagged`, `NoGcs`, `St.fixed`), `Rel`, `SoundFor`, `CompleteFor`, `MatchesASL`, `imprecise`, `Instr.excluded`, `Satisfiable` | the statement; reviewed |
+| `Encode.lean` | the encoder (`encode`), its scope (`Instr.inScope`) and which constants fit (`Instr.isEncodable`): Kraken's instruction to Arm's class and 32-bit word | the proofs force each word to behave as Kraken says the instruction does; `decode_unique` checks the word against every encoding in Arm's XML; `scope_encoded` ties `encode` to the scope; CI compares the words with GNU as and clang on Kraken's own printed text, for every class (`translate/check-encodings.py`, below) |
+| `Statement.lean` | `Inv` (with `Untagged`, `NoGcs`, `St.fixed`), `Rel`, `SoundFor`, `CompleteFor`, `MatchesASL`, `imprecise`, `Instr.excluded`, `ScopeEncoded`, `DecodeUnique`, `Satisfiable` | the statement; reviewed |
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
 instruction: the class is the encoder's; the word is checked against the class's encodings (a
@@ -33,5 +33,17 @@ advances by 4 unless the instruction wrote it (`krakenBranched`, set by the tran
 write of `_PC`); the differential test checks it against `aslref` with an independent PC rule
 (`difftest.py --step`). `decode_unique` (`Proofs/Decode.lean`) proves that no other encoding in the XML
 matches a word the encoder produces, so the class is the one Arm's decode tables give.
+
+**Encoder.** The theorems are about the words `encode` gives. A wrong word that still behaves as
+Kraken says the instruction does would pass every proof, so the encoder is also compared with real
+assemblers: `translate/check-encodings.py` prints random in-scope instructions with Kraken's
+printer (the dialect Kraken's parser reads), assembles the text with GNU as and clang at the
+instruction's address, and requires the same word, for every class the encoder emits. Where the
+conventions it encodes are not obvious they are documented at their definitions: `branchOffset` (a
+literal target is an offset, any other an address, as in Kraken's `evalBranchTarget`), `adrpOffset`,
+`logImmFields` (a search for the fields of a logical immediate; `bitmaskImm` is proved equal to the
+spec's `DecodeBitMasks`), `bfmEnc`, `extRegFits`, `addSubShiftFits`, `shiftFits`. Known differences
+from assemblers are in `RATCHET.md` (forms with no encoding) and `ASL_FINDINGS.md`, finding 16
+(constant targets without a label).
 
 **Statement.** Changes to `Statement.lean` change what is proved, and need review by a person.

@@ -1,6 +1,7 @@
 module
 
 public import KrakenASL.Proofs.Headline
+public import Kraken.AArch64.Print
 
 /-!
 # Differential testing: Kraken against the translated spec
@@ -22,6 +23,10 @@ Verdicts, as in KrakenSDM:
 `lake exe kraken_asl_diff hw SEED COUNT` prints the same tests as JSON lines (word, address,
 initial state, and both sides' outcomes) for `translate/hw-diff.py`, which runs each word on an
 AArch64 processor or under QEMU and compares.
+
+`lake exe kraken_asl_diff asm SEED COUNT` prints random instructions as Kraken's printer writes
+them, each with its address and the encoder's word, for `translate/check-encodings.py`, which
+assembles the text with GNU as and clang and compares the words.
 
 This is a test, not a proof: two oracle choices can miss a value that happens to agree under both.
 -/
@@ -77,15 +82,31 @@ def rndRegOrZr (w : RegWidth) : R (RegOrZr w) := do
 def condCodes : Array CondCode :=
   #[.EQ, .NE, .CS, .CC, .MI, .PL, .VS, .VC, .HI, .LS, .GE, .LT, .GT, .LE, .AL, .NV]
 
+/-- The label of the address `a`: `Lx` and the address in hexadecimal. -/
+def labelAt (a : Int64) : Label := "Lx" ++ String.ofList (Nat.toDigits 16 a.toBitVec.toNat)
+
+/-- The address `a` as a target: a label at it (as a program would write it and Kraken's parser
+reads it), a label plus a constant, or, one time in 4, the constant expression `pc + (a - pc)`.
+Kraken reads all three as the address `a` (`evalBranchTarget`). An assembler reads the first two
+that way too, but takes a constant expression without a label as an offset, so the third is left
+out of `translate/check-encodings.py` (`ASL_FINDINGS.md`, finding 16). -/
+def rndAddr (pc : Int64) (a : Int64) : R ConstExpr := do
+  let lbl (x : Int64) : ConstExpr := .label (labelAt x)
+  let k := Int64.ofInt (4 * (((← rnd 16) : Int) - 8))
+  match ← rnd 4 with
+  | 0 => return .add (.int64 pc) (.int64 (a - pc))
+  | 1 => return .add (lbl (a - k)) (.int64 k)
+  | _ => return lbl a
+
 /-- A branch target within reach of a `bits`-bit word-offset field: a literal offset (`b #off`),
-or an address (`pc + off`, standing for a label), so both forms of `evalBranchTarget` are tested.
+or an address (`rndAddr`: usually a label), so both forms of `evalBranchTarget` are tested.
 One in 16 is misaligned and possibly out of range, which the encoder must reject. -/
 def rndTarget (bits : Nat) (pc : Int64) : R ConstExpr := do
   let reach : Int := 2 ^ (bits + 1)
   let off : Int := 4 * ((← rnd (2 ^ bits)) : Int) - reach
   let off := if (← rnd 16) == 0 then off * 2 + 1 else off
   let off64 := Int64.ofInt off
-  return if ← rndBool then .int64 off64 else .add (.int64 pc) (.int64 off64)
+  if ← rndBool then return .int64 off64 else rndAddr pc (pc + off64)
 
 /-- A move-wide shift valid at width `w`. -/
 def rndMovShift : (w : RegWidth) → R (MovShift w)
@@ -98,7 +119,7 @@ def rndAdrTarget (pc : Int64) : R ConstExpr := do
   let off : Int := ((← rnd (2 ^ 21)) : Int) - 2 ^ 20
   let off := if (← rnd 16) == 0 then off * 4 else off
   let off64 := Int64.ofInt off
-  return if ← rndBool then .int64 off64 else .add (.int64 pc) (.int64 off64)
+  if ← rndBool then return .int64 off64 else rndAddr pc (pc + off64)
 
 /-- An `ADRP` target: a literal page offset (`adrp x0, #off`, a multiple of 4096, one in 16 not), an
 address (`pc + off`, any alignment), or the page of one (`:pg_hi21:`), within reach of the 21-bit
@@ -110,8 +131,8 @@ def rndAdrpTarget (pc : Int64) : R ConstExpr := do
   let addr : Int := pages * 4096 + ((← rnd 4096) : Int) - 2048
   match ← rnd 3 with
   | 0 => return .int64 (Int64.ofInt lit)
-  | 1 => return .add (.int64 pc) (.int64 (Int64.ofInt addr))
-  | _ => return .pg_hi21 (.add (.int64 pc) (.int64 (Int64.ofInt addr)))
+  | 1 => rndAddr pc (pc + Int64.ofInt addr)
+  | _ => return .pg_hi21 (← rndAddr pc (pc + Int64.ofInt addr))
 
 /-- A logical immediate at width `w`: usually the value of random fields (one in 8 is a random
 64-bit constant, which the encoder must reject unless it is a logical immediate). At 32 bits the
@@ -367,7 +388,17 @@ def compare (k0 k1 s0 s1 : Result) : Verdict :=
   | none, some _ => .incomplete "kraken faults, spec completes"
   | none, none => .agree
 
-instance : Kraken.Labels := ⟨fun _ => none⟩
+/-- The labels of the tests: `Lx<hex>` is at address `<hex>` (`labelAt`), so a random target can be
+written as a label, which is how a program names an address and what Kraken's parser produces. -/
+def hexDigit (c : Char) : Option Nat :=
+  if c.isDigit then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 'a'.toNat + 10) else none
+
+instance : Kraken.Labels := ⟨fun l =>
+  if l.startsWith "Lx" then
+    ((l.toList.drop 2).foldlM (init := (0 : Nat)) fun acc c => (hexDigit c).map (acc * 16 + ·)).map
+      fun n => Int64.ofInt (BitVec.ofNat 64 n).toInt
+  else none⟩
 
 structure Test where
   i : Instr
@@ -394,12 +425,36 @@ end KrakenASL.Diff
 
 open KrakenASL KrakenASL.Diff in
 public def main (args : List String) : IO UInt32 := do
-  let (hw, rest) := match args with
-    | "hw" :: r => (true, r)
-    | r => (false, r)
+  let (hw, asm, rest) := match args with
+    | "hw" :: r => (true, false, r)
+    | "asm" :: r => (false, true, r)
+    | r => (false, false, r)
   let seed := (rest.getD 0 "1").toNat!
   let count := (rest.getD 1 "1000").toNat!
   let mut g := mkStdGen seed
+  if asm then
+    -- Each random instruction as Kraken prints it, with the encoder's word (or none). First, the
+    -- encoder's classes, so the checker can tell that each was compared.
+    IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
+    for _ in [0:count] do
+      let (v, g') := (do
+        let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
+        let i ← rndInstr pc true
+        return (pc, i)).run g
+      g := g'
+      let (pc, i) := v
+      let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
+      let (word, cls) := match encode i (·.interp! p) with
+        | [e] => (s!"{e.word.toNat}", jsonStr e.cls.name)
+        | [] => ("null", "null")
+        | _ => ("\"many\"", "null")
+      let text := Kraken.AArch64.Print.instr i
+      -- A constant expression without a label means an offset to an assembler and an address to
+      -- Kraken (`ASL_FINDINGS.md`, finding 16): not comparable.
+      if (text.splitOn "(").length > 1 && (text.splitOn "Lx").length == 1 then continue
+      IO.println ("{" ++ s!"\"pc\":{pc.toBitVec.toNat},\"asm\":{jsonStr text}," ++
+        s!"\"word\":{word},\"cls\":{cls}" ++ "}")
+    return 0
   let mut n := 0
   let mut bad := 0
   let mut counts : Std.HashMap String Nat := {}

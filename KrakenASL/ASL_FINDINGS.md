@@ -1,7 +1,7 @@
 # Findings from Arm's machine-readable A64 specification
 
 What KrakenASL has found while bundling, slicing, type-checking, translating and testing Arm's A-profile
-machine-readable release, so far (phases 0 and 1). Arm's text may not be reproduced, so this file
+machine-readable release, and checking Kraken against it, so far (phases 0 to 4). Arm's text may not be reproduced, so this file
 names spec functions, types and values and does not quote the ASL.
 
 - Release: `ISA_A64_xml_A_profile-2026-12_na`, `SysReg_xml_A_profile-2026-12_na`,
@@ -12,7 +12,8 @@ names spec functions, types and values and does not quote the ASL.
   slice" findings come from type-checking the whole release and have not been investigated further.
 
 Status key: **spec** = a defect or omission in Arm's release; **tool** = in herdtools7 or GNU
-binutils; **note** = not a defect, but it shapes how KrakenASL models the spec.
+binutils; **note** = not a defect, but it shapes how KrakenASL models the spec; **kraken** = about
+Kraken's AArch64 syntax, printer or semantics.
 
 ## Summary
 
@@ -32,6 +33,9 @@ binutils; **note** = not a defect, but it shapes how KrakenASL models the spec.
 | 12 | herdtools7 pipeline out of step with the 2026-12 release | tool | — | Worked around in `prepare.py` |
 | 13 | asllib's printer output does not parse back | tool | — | Slicer copies source text |
 | 14 | `aslref` resolves `ARBITRARY` deterministically | note | — | Limits the differential test, not the theorems |
+| 15 | Mask patterns were lowered with their quotes | ours | Yes (fixed) | Fixed in the lowering |
+| 16 | A constant expression without a label, as a branch or `ADR` target: Kraken reads an address, assemblers an offset; `.` differs too | kraken | Only for syntax Kraken's parser does not produce | Open: for the phase 3 gate. Left out of `check-encodings.py` |
+| 17 | herdtools7's bundler writes its output in thread completion order | tool | — | One job, and sorted, in `prepare.py` |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
 
@@ -241,6 +245,50 @@ produced such an input.
 
 Fix: the lowering strips the quotes, and stops on a mask with any digit other than `0`, `1`, `x`.
 After the fix, seeds 1 to 4 (8775 tests, with and without `--step`) agree.
+
+## 16. Constant branch targets without a label: an address to Kraken, an offset to assemblers (kraken; open)
+
+Found by `translate/check-encodings.py`, which prints random instructions with Kraken's printer,
+assembles the text with GNU as and clang, and compares the words with the encoder's.
+
+Kraken's `ConstExpr.evalBranchTarget` reads a branch target in two ways: a literal (`.int64 n`) is
+an offset from the instruction, and anything else is an address (`interp!`). `ADR` and `ADRP` use
+it too. GNU as and clang instead read *every* constant expression that names no symbol as an offset:
+`b 8`, `b #8` and `b (4 + 4)` all branch 8 bytes forward, and `adr x0, (4 + 4)` gives the address 8
+bytes ahead. So for a target such as `.add (.int64 4) (.int64 4)`:
+
+| | Meaning |
+|---|---|
+| Kraken (`evalBranchTarget`) | the address 8 |
+| Kraken's printer | `b (4 + 4)` |
+| GNU as, clang on that text | the instruction's address plus 8 |
+
+A target with a label in it (`L`, `(L + 8)`) is an address to both, and a plain literal is an
+offset to both; the test finds no other disagreement (about 3,750 comparisons a seed, every class
+the encoder emits). The same holds of `ConstExpr.after_current_instruction`, which Kraken evaluates
+to the address *after* the instruction and prints as `.`, the assembler's name for the address *of*
+the instruction: `b .` is a branch to itself to an assembler and to the next instruction to Kraken.
+
+Reach: Kraken's parser produces only literals, labels and `:pg_hi21:`/`:lo12:` of a label
+(`Kraken/AArch64/Parser/Elab.lean`), so a program that comes from text is not affected. A program
+built as a Lean term can contain the other forms, be verified with Kraken's reading, and then be
+printed and assembled into code that branches elsewhere.
+
+KrakenASL's encoder follows Kraken (`branchOffset`: a literal is an offset, anything else an
+address), so the theorems hold of these instructions with Kraken's reading, and the encoder's word
+for them is not the word an assembler gives for Kraken's printed text. `check-encodings.py` leaves
+them out, and tests addresses written as labels instead. Options for Kraken: have
+`evalBranchTarget` treat every label-free expression as an offset, as assemblers do; or print such
+targets in a form assemblers read as an address; or reject them (well-formedness). To decide at the
+phase 3 gate; until then the encoder's scope is unchanged.
+
+## 17. herdtools7's bundler writes in thread completion order (tool)
+
+`bundler.py --make-funs` submits one job per instruction XML file to a thread pool and writes the
+results as they complete, so two runs give the same declarations in different orders (and
+`--make-regs` does the same with more than one job). The order reaches the generated Lean through
+the names the lowering gives temporaries. `prepare.py` runs the bundler with one job and sorts the
+instruction chunks; two runs are then byte-identical.
 
 ## Kraken candidates (from reading; to confirm in phase 3)
 
