@@ -226,6 +226,22 @@ rejects. So the slicer copies each kept declaration's source text instead of pri
 - **Syntax details:** identifiers starting with `__` are reserved; the qualifier order is `readonly
   implementation func`; `+` and `-` must be parenthesised when mixed.
 
+## 15. Mask patterns were lowered with their quotes (ours; fixed)
+
+asllib's `Bitvector.mask_to_canonical_string` prints a mask as an ASL literal, quoted (`'000000x'`).
+The lowering passed that string to `Asl.Bits.matchMask`, which compares lengths first, so every mask
+pattern (`case ... of when '0x' =>`, `x IN {'01x'}`) was false. The slice has eight, one in
+`DecodeBitMasks` (the logical-immediate decode), where the spec marks an encoding UNDEFINED.
+
+The differential test found it on 1 of 675 tests (an `ANDS` immediate with `immN:NOT(imms)` of the
+form `000000x`): `aslref` raised UNDEFINED; the translation missed the pattern and reached an
+assertion, a model failure. A model failure falsifies `Outcome.All`, so no theorem could rely on
+the wrong path; the ADD proof does not reach a mask pattern. Earlier runs used a seed that never
+produced such an input.
+
+Fix: the lowering strips the quotes, and stops on a mask with any digit other than `0`, `1`, `x`.
+After the fix, seeds 1 to 4 (8775 tests, with and without `--step`) agree.
+
 ## Kraken candidates (from reading; to confirm in phase 3)
 
 These are about Kraken's AArch64 semantics, not Arm's spec. None has been tested yet.

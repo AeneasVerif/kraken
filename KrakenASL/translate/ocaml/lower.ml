@@ -467,8 +467,13 @@ and pattern c (v : string) (vty : ty) (p : pattern) =
   | Pattern_Range (a, b) ->
       Printf.sprintf "(decide (%s ≤ %s) && decide (%s ≤ %s))" (expr c a) v v (expr c b)
   | Pattern_Mask m ->
-      Printf.sprintf "(Asl.Bits.matchMask %s %s)" v
-        (lean_string (Bitvector.mask_to_canonical_string m))
+      (* asllib prints a mask as an ASL literal, quoted ('01x'); matchMask takes the bare digits. *)
+      let s = Bitvector.mask_to_canonical_string m in
+      let n = String.length s in
+      let s = if n >= 2 && s.[0] = '\'' && s.[n - 1] = '\'' then String.sub s 1 (n - 2) else s in
+      if String.exists (fun ch -> not (ch = '0' || ch = '1' || ch = 'x')) s then
+        die "unexpected mask literal %s" s;
+      Printf.sprintf "(Asl.Bits.matchMask %s %s)" v (lean_string s)
 
 and expr c (e : expr) : string =
   match e.desc with
