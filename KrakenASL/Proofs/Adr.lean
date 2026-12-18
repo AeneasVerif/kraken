@@ -317,7 +317,7 @@ theorem adr_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASL ⟨.W64, .
     exact ⟨hi, hfx, _, rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len), hk⟩
   · obtain ⟨hf, rfl⟩ := encode_adr dst t p e he
     intro s σ post hs harm
-    rw [arm_adr dst t s p σ hs hf] at harm
+    rw [arm_adr dst t s p σ hs.toSetting hf] at harm
     rw [kraken_adr]
     exact harm _ (rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len))
 
@@ -331,7 +331,7 @@ theorem adrp_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASL ⟨.W64, 
     exact ⟨hi, hfx, _, rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len), hk⟩
   · obtain ⟨hf, rfl⟩ := encode_adrp dst t p e he
     intro s σ post hs harm
-    rw [arm_adrp dst t s p σ hs hf] at harm
+    rw [arm_adrp dst t s p σ hs.toSetting hf] at harm
     rw [kraken_adrp]
     exact harm _ (rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len))
 

@@ -139,6 +139,6 @@ theorem _root_.KrakenASL.Inv.of_fixed {σ σ' : St} (h : Inv σ) (hf : σ'.fixed
   obtain ⟨hel, hnrw, hil, hss, hfeat, -⟩ := hf'
   exact ⟨hel ▸ h.el0, hnrw ▸ h.aarch64, hfeat ▸ h.aa64, hfeat ▸ h.noSpe, hfeat ▸ h.noBrbe,
     fun σ'' h'' => h.untagged σ'' (h''.trans hf), fun σ'' h'' => h.noGcs σ'' (h''.trans hf),
-    hil ▸ h.legal, hss ▸ h.noStep⟩
+    fun σ'' h'' => h.noAlignCheck σ'' (h''.trans hf), hil ▸ h.legal, hss ▸ h.noStep⟩
 
 end KrakenASL.Proofs

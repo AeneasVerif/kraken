@@ -29,6 +29,7 @@ by a person. Proofs are in `Proofs/`.
 
     theorem kraken_complete (i : Instr) (hx : i.excluded = false) (hp : imprecise i = false)
         ... the same setting ...
+        (hstack : StackOK s σ)                                   -- see "Alignment" below
         (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
         (Kraken.run i s p).All post
 
@@ -50,6 +51,7 @@ The two theorems above unfold these definitions, which the rest of the file give
 
 - `Inv`: the environment (a user process in AArch64 state, and the assumptions of `GAPS.md`).
 - `Rel`: Kraken's state is the registers, flags, PC and memory of the spec's state.
+- `StackOK`: completeness's one extra hypothesis (see "Alignment" below).
 - `SoundFor`, `CompleteFor`: the two statements for one encoding; `SoundWrtASL`, `CompleteWrtASL`:
   for every encoding and placement; `MatchesASL i`: both (completeness unless `imprecise i`).
 
@@ -74,6 +76,30 @@ and the headline theorems are
   (`GAPS.md`, GAP-1). The conclusion re-establishes `Inv` and `Rel`, so steps compose, but no
   theorem here is about a whole program.
 - **The environment** `Inv` leaves out configurations Kraken does not model (`GAPS.md`).
+
+## Alignment: two assumptions about how the OS configures the processor
+
+Whether a misaligned memory access faults is not fixed by the architecture. The OS chooses it, with
+bits of the system control register (`SCTLR_EL1`, or `SCTLR_EL2` when the OS runs at EL2 with VHE)
+that a user process cannot change. Kraken builds in one choice, the one Linux makes (`SA0` set,
+`A` clear: `INIT_SCTLR_EL1_MMU_ON` in Linux's `arch/arm64/include/asm/sysreg.h`), without saying
+so. The theorems state it:
+
+- **Data alignment (`A`), an assumption of both theorems** (`Inv.noAlignCheck`, `GAPS.md` GAP-9).
+  With `A` set, a load or store to an address that is not a multiple of its size faults. Kraken
+  never faults on such an access, so on a system with `A` set Kraken is **unsound**: it proves
+  things about loads that do not complete. The theorems therefore assume alignment checking is off
+  for user code. On a system that turns it on, they say nothing about loads and stores.
+- **Stack alignment (`SA0`), an assumption of completeness only** (`StackOK`). With `SA0` set, a
+  load or store whose base register is SP faults if SP is not a multiple of 16. Kraken always
+  faults in that case. Soundness needs no assumption: it holds whether `SA0` is set or not, and in
+  fact forces Kraken's fault, because a Kraken that carried on would be unsound where `SA0` is set.
+  Completeness (Kraken reports no fault the spec does not raise) needs: SP is 16-byte aligned, or
+  `SA0` is set. Where neither holds, Kraken faults but the processor would carry on: Kraken is
+  incomplete there (it rejects such a program), never wrong.
+
+Both are checked against how a real OS behaves only by reading Linux's source: QEMU's user mode
+does not model `SA0`, and no test here runs with `A` set. `GAPS.md` and `TRUST.md` say more.
 -/
 
 @[expose] public section
@@ -103,11 +129,11 @@ register bits would have to restate. Each is required of every state with the sa
 
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide
-`Untagged` and `NoGcs`. -/
+`Untagged`, `NoGcs`, `NoAlignCheck` and `StackAlignChecked`. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
   (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented,
     (σ._SCR, σ._SCR_EL3, σ._HCR_EL2, σ._HCRX_EL2), (σ._TCR_EL1, σ._TCR_EL2, σ._TCR_EL3),
-    σ._GCSCRE0_EL1)
+    σ._GCSCRE0_EL1, (σ._SCTLR_EL1, σ._SCTLR_EL2))
 
 /-- Addresses are untagged at EL0: the spec takes bit 63 as an address's top bit (`AddrTop`, which
 gives 55 under top-byte-ignore and 31 for AArch32), for every 64-bit address, instruction or data,
@@ -120,6 +146,14 @@ def Untagged (σ : St) : Prop :=
 configuration: calls and returns do not push to or check a shadow stack in memory. -/
 def NoGcs (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → (GCSPCREnabled ⟨2, 0⟩).run σ' = .ok (false, σ')
+
+/-- **Assumption: the OS does not make misaligned data accesses fault** (see "Alignment" at the top
+of this file). The spec's `AlignmentEnforced` (the `A` bit of the system control register of EL0's
+translation regime) is false, in every state with `σ`'s configuration. Without it Kraken would be
+unsound: Kraken lets a load or store use any address, but with `A` set an access that is not
+aligned to its size faults. Linux leaves `A` clear for user processes. -/
+def NoAlignCheck (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → AlignmentEnforced.run σ' = .ok (false, σ')
 
 structure Inv (σ : St) : Prop where
   /-- User mode: EL0. -/
@@ -138,6 +172,9 @@ structure Inv (σ : St) : Prop where
   untagged : Untagged σ
   /-- No shadow stack: its memory and faults are outside Kraken's state (`NoGcs`, `GAPS.md`). -/
   noGcs : NoGcs σ
+  /-- Misaligned data accesses do not fault (`NoAlignCheck`, `GAPS.md`, GAP-9). Needed for
+  soundness of every load and store. -/
+  noAlignCheck : NoAlignCheck σ
   /-- The processor is not in an illegal state (`PSTATE.IL`). The step glue does not make the
   illegal-state check the architecture makes before each instruction, so it is assumed away
   (`GAPS.md`, GAP-6). -/
@@ -202,11 +239,30 @@ any address, and every encoding of `i` there. -/
 def SoundWrtASL (i : Instr) : Prop :=
   ∀ (_ : Labels) (p : Std.Rco Int64) e, e ∈ encode i (·.interp! p) → SoundFor i e p
 
+/-- The OS makes a load or store through a misaligned SP fault: the `SA0` bit of the system control
+register that the spec's `CheckSPAlignment` reads at EL0 (`SCTLR_ELx`, the register of EL0's
+translation regime) is set. Linux sets it. -/
+def StackAlignChecked (σ : St) : Prop :=
+  ∃ v : Asl.Bits, SCTLR_ELx.run σ = .ok (v, σ) ∧ v.v.getLsbD 4 = true
+
+/-- **Assumption of completeness only: the stack is aligned, or the OS checks that it is** (see
+"Alignment" at the top of this file). Kraken faults on every load or store whose base register is a
+misaligned SP. The spec faults there only if `StackAlignChecked`; otherwise the access goes ahead.
+So where SP is misaligned and the OS does not check, Kraken rejects what the processor runs, and
+completeness cannot hold. Soundness needs no such assumption. -/
+def StackOK (s : MachineData) (σ : St) : Prop :=
+  s.regs.SP % 16 = 0 ∨ StackAlignChecked σ
+
+/-- The starting point of completeness: `Setting`, and `StackOK`. -/
+structure CompleteSetting (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop
+    extends Setting s p σ where
+  stack : StackOK s σ
+
 /-- Completeness of Kraken's `i` with respect to one encoding `e`, the converse of `SoundFor`: if
 `post` holds of every Kraken state related to an outcome of the spec (and the spec neither faults
 nor fails), then Kraken proves `post`. -/
 def CompleteFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
-  ∀ s σ post, Setting s p σ →
+  ∀ s σ post, CompleteSetting s p σ →
     (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False) →
       (Kraken.run i s p).All post
 
@@ -254,9 +310,10 @@ def ScopeEncoded : Prop :=
   ∀ (i : Instr) (val : ConstExpr → Int64), encode i val ≠ [] ↔ (i.inScope && i.isEncodable val) = true
 
 /-- The hypotheses about states can be met: for every Kraken state and every 4-byte placement there
-is a spec state meeting every hypothesis of `SoundFor` and `CompleteFor`.
+is a spec state meeting every hypothesis of `SoundFor` and `CompleteFor` (`CompleteSetting` includes
+`Setting`), even where SP is misaligned: the witness checks stack alignment, as Linux does.
 Proved in `Proofs/Headline.lean` (`witness_ok`). -/
 def Satisfiable : Prop :=
-  ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, Setting s p σ
+  ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, CompleteSetting s p σ
 
 end KrakenASL

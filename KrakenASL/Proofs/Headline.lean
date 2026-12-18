@@ -213,29 +213,33 @@ theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
       (fun _ => False) :=
   (kraken_matches_asl i hx).1 _ p e he s σ post ⟨hinv, hrel, hlen⟩ hk
 
-/-- Completeness, the converse. In the same setting, for an instruction not listed as imprecise: if
-the spec neither faults nor fails, and `post` holds of every Kraken state that agrees with one of
-its outcomes, then Kraken proves `post`. So Kraken leaves nothing undetermined, and reports no
-fault, where the spec determines the outcome. -/
+/-- Completeness, the converse. In the same setting, for an instruction not listed as imprecise, and
+where the stack is aligned or the OS checks that it is (`StackOK`; see "Alignment" in
+`Statement.lean`): if the spec neither faults nor fails, and `post` holds of every Kraken state
+that agrees with one of its outcomes, then Kraken proves `post`. So Kraken leaves nothing
+undetermined, and reports no fault, where the spec determines the outcome. -/
 theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false) (hp : imprecise i = false)
     (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
     (e : Enc) (he : e ∈ encode i (·.interp! p))
     (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
-    (post : MachineState → Prop)
+    (post : MachineState → Prop) (hstack : StackOK s σ)
     (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
     (Kraken.run i s p).All post :=
-  (kraken_matches_asl i hx).2 (by simp [Imprecise, hp]) _ p e he s σ post ⟨hinv, hrel, hlen⟩ hs
+  (kraken_matches_asl i hx).2 (by simp [Imprecise, hp]) _ p e he s σ post
+    ⟨⟨hinv, hrel, hlen⟩, hstack⟩ hs
 
 /-! ## The hypotheses can be met -/
 
 /-- A spec state related to Kraken's `s` at `pc`, with every feature off except AArch64 at EL0 and
-EL1, and every other state at `aslref`'s initial value. -/
+EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux), and every other state at
+`aslref`'s initial value. -/
 def witness (s : MachineData) (pc : Int64) : St :=
   { St.init with
     «_R» := fun i => if h : 0 ≤ i ∧ i < 31 then
         bits64 (s.regs.getXReg (xregOfNat i.toNat (by omega))).toBitVec else St.init.«_R» i,
     «_SP_EL0» := bits64 s.regs.SP.toBitVec,
     «_PC» := bits64 pc.toBitVec,
+    «_SCTLR_EL1» := bits64 0x10,
     PSTATE := { St.init.PSTATE with
       N := bit s.status.n, Z := bit s.status.z, C := bit s.status.c, V := bit s.status.v },
     oracle_IsFeatureImplemented := fun f => match f with
@@ -256,7 +260,7 @@ is EL1's, and `TCR_EL1` is zero. -/
 theorem witness_untagged (s : MachineData) (pc : Int64) : Untagged (witness s pc) := by
   intro σ' h a instr ha
   simp only [St.fixed, witness, Prod.mk.injEq] at h
-  obtain ⟨-, -, -, -, hf, -, ⟨ht1, -, -⟩, -⟩ := h
+  obtain ⟨-, -, -, -, hf, -, ⟨ht1, -, -⟩, -, -⟩ := h
   obtain ⟨aw, av⟩ := a
   simp only at ha; subst ha
   simp [AddrTop, EffectiveTBI, S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
@@ -269,14 +273,36 @@ theorem witness_untagged (s : MachineData) (pc : Int64) : Untagged (witness s pc
 theorem witness_noGcs (s : MachineData) (pc : Int64) : NoGcs (witness s pc) := by
   intro σ' h
   simp only [St.fixed, witness, Prod.mk.injEq] at h
-  obtain ⟨-, -, -, -, -, -, -, hg⟩ := h
+  obtain ⟨-, -, -, -, -, -, -, hg, -⟩ := h
   simp [GCSPCREnabled, GCSPCRSelected, GCSCRE0_EL1, hg, St.init, Asl.Bits.eq, Asl.Bits.lit]
   intro h; rw [hg] at h; simp [St.init, Asl.Bits.lit] at h
 
+/-- The witness does not enforce data alignment: EL0's regime is EL1's, and `SCTLR_EL1.A` is clear. -/
+theorem witness_noAlignCheck (s : MachineData) (pc : Int64) : NoAlignCheck (witness s pc) := by
+  intro σ' h
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩⟩ := h
+  have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
+  have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
+  simp [AlignmentEnforced, TranslationRegime, CurrentSecurityState, SecurityStateAtEL, ELUsingAArch32,
+    ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
+    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
+    Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_rec, SCTLR_EL1]
+  rw [hs1]; rfl
+
+/-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
+theorem witness_stack (s : MachineData) (pc : Int64) : StackAlignChecked (witness s pc) := by
+  refine ⟨bits64 0x10, ?_, by decide⟩
+  simp [SCTLR_ELx, «S1TranslationRegime-1», S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32,
+    ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
+    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
+    Asl.Bits.eq, Asl.Bits.lit, witness, St.init, ELIsInHost]
+
 theorem witness_ok : Satisfiable := by
   intro s p hp
-  refine ⟨witness s p.lower, ⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged s _,
-    witness_noGcs s _, rfl, rfl⟩, ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩
+  refine ⟨witness s p.lower, ⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged s _,
+    witness_noGcs s _, witness_noAlignCheck s _, rfl, rfl⟩, ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩,
+    .inr (witness_stack s _)⟩
   intro r; cases r <;> rfl
 
 end KrakenASL

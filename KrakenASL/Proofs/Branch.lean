@@ -588,9 +588,9 @@ theorem cond_matches [Kraken.Labels] {w} (op : Operation w) (b : MachineData →
     rw [key s σ hs]
     obtain ⟨hi, hfx, hr⟩ := post_ok s σ hs
     exact ⟨hi, hfx, _, hr, hk⟩
-  · rw [key s σ hs] at ha
+  · rw [key s σ hs.toSetting] at ha
     rw [hkr]
-    exact ha _ (post_ok s σ hs).2.2
+    exact ha _ (post_ok s σ hs.toSetting).2.2
 
 theorem arm_run_cond (e : Enc) (σ : St) (b : Bool) (bt : BranchType) (t : BitVec 64)
     (hm : e.cls.encodings.any (·.matches e.word) = true)

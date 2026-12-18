@@ -15,7 +15,11 @@ For every instruction in scope, and every machine-code encoding of it:
 - **Soundness** (`kraken_sound`): whatever Kraken lets you prove about one execution of the
   instruction is true of every behaviour Arm's spec allows, on every processor the spec describes,
   in a user process.
-- **Completeness** (`kraken_complete`): where the spec determines the outcome, so does Kraken.
+- **Completeness** (`kraken_complete`): where the spec determines the outcome, so does Kraken,
+  provided the stack is 16-byte aligned or the OS checks that it is (`StackOK`).
+
+Both assume the OS does not make misaligned data accesses fault (Linux's choice). The
+"Alignment" section of [`Statement.lean`](Statement.lean) explains both assumptions.
 
 In scope are 75 instruction classes: the integer data-processing instructions and the branches.
 [`RATCHET.md`](RATCHET.md) has the table. Loads and stores are not in scope yet. No instruction is

@@ -36,8 +36,25 @@ clause of `Inv` or a limit of `step`.
 - **GAP-8 Guarded Control Stack.** `Inv.noGcs` (`NoGcs`): the shadow stack is not enabled at EL0
   (`GCSPCREnabled`). With it enabled, `BL` and `BLR` push the return address to shadow-stack memory
   and `RET` checks it (faulting on a mismatch); Kraken models neither the memory nor the fault.
+- **GAP-9 Data alignment checking.** `Inv.noAlignCheck` (`NoAlignCheck`): the spec's
+  `AlignmentEnforced` is false at EL0, i.e. the `A` bit of the system control register of EL0's
+  translation regime is clear. With it set, a load or store whose address is not a multiple of its
+  access size faults; Kraken never faults there, so Kraken would be unsound. Linux leaves `A` clear
+  for user processes (`INIT_SCTLR_EL1_MMU_ON`). Not tested: QEMU user mode and the differential test
+  run only with `A` clear. Matters once loads and stores are in scope.
+- **GAP-10 Memory type.** The replacement for `AArch64_MemSingle` treats all memory as Normal memory.
+  A misaligned access to Device memory faults whatever `A` says, and Device accesses have other
+  effects; Kraken's flat memory has neither. The theorems cover a process whose data memory is
+  Normal memory, as a user process's ordinary memory is.
 
-`Untagged` and `NoGcs` are required of every state with the same configuration (`St.fixed`: the
+**Stack alignment (completeness only).** `kraken_complete` assumes `StackOK`: SP is 16-byte aligned,
+or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does). Kraken faults on every load
+or store through a misaligned SP. Soundness holds without the assumption (and requires that fault,
+since on a system with `SA0` set a Kraken that carried on would be unsound). Where SP is misaligned
+and `SA0` is clear, Kraken rejects what the processor runs: incomplete, not wrong. QEMU user mode
+does not check SP alignment, so only real hardware can test Kraken's fault.
+
+`Untagged`, `NoGcs` and `NoAlignCheck` are required of every state with the same configuration (`St.fixed`: the
 features, `PSTATE.EL`/`nRW`/`IL`/`SS`, and the control registers those functions read), so they
 constrain only the configuration, which no instruction in scope changes.
 

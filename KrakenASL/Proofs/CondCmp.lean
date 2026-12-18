@@ -147,7 +147,7 @@ theorem cc_matches_of [Kraken.Labels] {w : RegWidth} (o : Operation w) (e : Enc)
     rw [harm s σ hs]
     exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed .., _,
       rel_cc s _ _ σ hs.rel _ (lr_eq p hs.len).symm, hkr⟩
-  · rw [harm s σ hs] at ha
+  · rw [harm s σ hs.toSetting] at ha
     rw [hk]
     exact ha _ (rel_cc s _ _ σ hs.rel _ (lr_eq p hs.len).symm)
 

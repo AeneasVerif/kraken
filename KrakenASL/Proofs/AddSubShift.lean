@@ -383,7 +383,7 @@ theorem add_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shift
     rw [harm s σ hs]
     exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed .., _,
       CondSel.rel_post s _ _ σ hs.rel d _ (Branch.lr_eq p hs.len).symm, hk⟩
-  · rw [harm s σ hs] at ha
+  · rw [harm s σ hs.toSetting] at ha
     rw [kraken_add_run]
     exact ha _ (CondSel.rel_post s _ _ σ hs.rel d _ (Branch.lr_eq p hs.len).symm)
 
@@ -402,7 +402,7 @@ theorem sub_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shift
     rw [harm s σ hs]
     exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed .., _,
       CondSel.rel_post s _ _ σ hs.rel d _ (Branch.lr_eq p hs.len).symm, hk⟩
-  · rw [harm s σ hs] at ha
+  · rw [harm s σ hs.toSetting] at ha
     rw [kraken_sub_run]
     exact ha _ (CondSel.rel_post s _ _ σ hs.rel d _ (Branch.lr_eq p hs.len).symm)
 
@@ -422,7 +422,7 @@ theorem adds_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shif
     rw [harm s σ hs]
     exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed .., _,
       AddSubImm.rel_flags s p.lower p.upper σ hs.rel d _ _ (by rw [hs.len]; simp), hk⟩
-  · rw [harm s σ hs] at ha
+  · rw [harm s σ hs.toSetting] at ha
     rw [kraken_adds_run]
     exact ha _ (AddSubImm.rel_flags s p.lower p.upper σ hs.rel d _ _ (by rw [hs.len]; simp))
 
@@ -442,7 +442,7 @@ theorem subs_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shif
     rw [harm s σ hs]
     exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed .., _,
       AddSubImm.rel_flags s p.lower p.upper σ hs.rel d _ _ (by rw [hs.len]; simp), hk⟩
-  · rw [harm s σ hs] at ha
+  · rw [harm s σ hs.toSetting] at ha
     rw [kraken_subs_run]
     exact ha _ (AddSubImm.rel_flags s p.lower p.upper σ hs.rel d _ _ (by rw [hs.len]; simp))
 
