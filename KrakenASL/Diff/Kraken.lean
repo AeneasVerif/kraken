@@ -94,7 +94,7 @@ def rndMovShift : (w : RegWidth) → R (MovShift w)
 `branches` (the hardware harness cannot yet place a branch target). -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 14
+  let k ← rnd 18
   match if branches || k ≥ 11 then k else 0 with
   | 11 | 12 | 13 =>
     -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
@@ -119,6 +119,10 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 8 => return ⟨.W64, .BR (← rndRegOrZr .W64)⟩
   | 9 => return ⟨.W64, .BLR (← rndRegOrZr .W64)⟩
   | 10 => return ⟨.W64, .RET (← rndRegOrZr .W64)⟩
+  | 14 => return ⟨w, .CSEL (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) (condCodes[← rnd 16]?.getD .AL)⟩
+  | 15 => return ⟨w, .CSINC (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) (condCodes[← rnd 16]?.getD .AL)⟩
+  | 16 => return ⟨w, .CSINV (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) (condCodes[← rnd 16]?.getD .AL)⟩
+  | 17 => return ⟨w, .CSNEG (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) (condCodes[← rnd 16]?.getD .AL)⟩
   | _ =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0

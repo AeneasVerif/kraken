@@ -211,6 +211,60 @@ theorem instr_movk_encodings_ok : Encoding.all.all (fun enc =>
 
 /-- From a class's fixed bits and its table check: every encoding in the XML matching one of its
 words is one of the class's. -/
+theorem csel_fixed (sf : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) :
+    csWord sf 0 0 rm cond rn rd &&& 0x7fe00c00#32 = 0x1a800000#32 := by
+  ext i hi
+  simp only [csWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem csinc_fixed (sf : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) :
+    csWord sf 0 1 rm cond rn rd &&& 0x7fe00c00#32 = 0x1a800400#32 := by
+  ext i hi
+  simp only [csWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem csinv_fixed (sf : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) :
+    csWord sf 1 0 rm cond rn rd &&& 0x7fe00c00#32 = 0x5a800000#32 := by
+  ext i hi
+  simp only [csWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem csneg_fixed (sf : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) :
+    csWord sf 1 1 rm cond rn rd &&& 0x7fe00c00#32 = 0x5a800400#32 := by
+  ext i hi
+  simp only [csWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_csel_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe00c00#32 &&& (enc.value ^^^ 0x1a800000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_csel).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_csinc_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe00c00#32 &&& (enc.value ^^^ 0x1a800400#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_csinc).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_csinv_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe00c00#32 &&& (enc.value ^^^ 0x5a800000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_csinv).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_csneg_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe00c00#32 &&& (enc.value ^^^ 0x5a800400#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_csneg).map (·.name)) = true := by
+  decide +kernel
+
+/-- From a class's fixed bits and its table check: every encoding in the XML matching one of its
+words is one of the class's. -/
 theorem unique_of {w k c : BitVec 32} {cls : Cls} (hw : w &&& k = c)
     (ht : Encoding.all.all (fun enc => enc.mask &&& k &&& (enc.value ^^^ c) != 0 ||
       enc.name ∈ cls.encodings.map (·.name)) = true) :
@@ -285,6 +339,14 @@ theorem decode_unique : DecodeUnique := by
     · simp only [List.mem_singleton] at he; subst he
       exact unique_of (movk_fixed ..) instr_movk_encodings_ok enc henc hm
     · simp at he
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (csel_fixed ..) instr_csel_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (csinc_fixed ..) instr_csinc_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (csinv_fixed ..) instr_csinv_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (csneg_fixed ..) instr_csneg_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -337,6 +399,10 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · split at he
     · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
     · simp at he
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL

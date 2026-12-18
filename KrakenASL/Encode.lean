@@ -121,6 +121,12 @@ def _root_.MovShift.hw {w} : MovShift w → BitVec 2
 /-- A move-wide immediate fits its 16-bit field, as assemblers require (`#0` to `#65535`). -/
 def imm16Fits (v : Int64) : Bool := decide (0 ≤ v.toInt ∧ v.toInt < 65536)
 
+/-! ## Conditional select -/
+
+/-- `CSEL`, `CSINC`, `CSINV`, `CSNEG`: `sf op 0 11010100 Rm cond 0 o2 Rn Rd`. -/
+def csWord (sf op o2 : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ op ++ 0b011010100#9 ++ rm ++ cond ++ 0#1 ++ o2 ++ rn ++ rd
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -132,6 +138,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .TBZ _ _ _⟩ | ⟨_, .TBNZ _ _ _⟩ => true
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
   | ⟨_, .MOVZ _ _ _⟩ | ⟨_, .MOVN _ _ _⟩ | ⟨_, .MOVK _ _ _⟩ => true
+  | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -143,6 +150,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨w, .TBZ _ bit t⟩ | ⟨w, .TBNZ _ bit t⟩ => decide (bit < w.bits) && offsetFits 14 (branchOffset val t)
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
   | ⟨_, .MOVZ _ c _⟩ | ⟨_, .MOVN _ c _⟩ | ⟨_, .MOVK _ c _⟩ => imm16Fits (val c)
+  | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -200,6 +208,14 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
     if imm16Fits (val c) then
       [⟨.instr_movk, movWideWord (sfBit w) 3 sh.hw (BitVec.ofInt 16 (val c).toInt) (zrField r)⟩]
     else []
+  | ⟨w, .CSEL d n m cc⟩ =>
+    [⟨.instr_csel, csWord (sfBit w) 0 0 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩]
+  | ⟨w, .CSINC d n m cc⟩ =>
+    [⟨.instr_csinc, csWord (sfBit w) 0 1 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩]
+  | ⟨w, .CSINV d n m cc⟩ =>
+    [⟨.instr_csinv, csWord (sfBit w) 1 0 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩]
+  | ⟨w, .CSNEG d n m cc⟩ =>
+    [⟨.instr_csneg, csWord (sfBit w) 1 1 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩]
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -208,6 +224,6 @@ entries); `Proofs/Decode.lean` checks this list against `encode` (`encode_classe
 def encoderClasses : List String :=
   ["instr_add_addsub_imm", "instr_b_uncond", "instr_bl", "instr_b_cond", "instr_cbz", "instr_cbnz",
     "instr_tbz", "instr_tbnz", "instr_br", "instr_blr", "instr_ret", "instr_movz", "instr_movn",
-    "instr_movk"]
+    "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg"]
 
 end KrakenASL
