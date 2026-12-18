@@ -1417,7 +1417,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInst
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpNv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpRec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpRec2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
