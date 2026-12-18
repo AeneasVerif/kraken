@@ -441,6 +441,35 @@ def MachineData.repString [address_size : AddressSize]
       next (if clear then (Reg64.rcx :: rs).foldl (fun s r => s.stepString r 0) s else s)
   else repeatString step count s next
 
+@[kstep] def MachineData.bitTest {w} [Labels] [address_size : AddressSize]
+    (s : MachineData) (dst : RegOrMem w) (src : Operand w) (p : Std.Rco Int64)
+    (update : Option (w.type → w.type → w.type)) (next : MachineData → Effects) : Effects :=
+  src.interp s p (fun b s =>
+  let bitIdx := b.toNat % w.bits
+  (fun (finish : Bool → MachineData → Effects) =>
+    match dst with
+    | .reg r =>
+      let val := s.regs.get r
+      let cf := val.getLsbD bitIdx
+      match update with
+      | none => finish cf s
+      | some f =>
+        let v := f val (BitVec.ofNat w.bits 1 <<< bitIdx)
+        finish cf (s.setReg r v)
+    | .mem a =>
+      let effAddr := match src with
+        | .regOrMem (.reg _) =>
+          let wordOff := b.toInt / w.bits * w.bytes
+          (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
+        | _ => (a.interp s.regs p).zeroExtend 64
+      s.load effAddr w (fun val s =>
+        let cf := val.getLsbD bitIdx
+        match update with
+        | none => finish cf s
+        | some f => s.store effAddr (f val (BitVec.ofNat w.bits 1 <<< bitIdx)) (finish cf)))
+    (fun cf s => undefined (fun (status : StatusFlags) =>
+      next { s with status := { status with cf, zf := s.status.zf } })))
+
 set_option maxHeartbeats 1000000
 @[kstep] def Operation.interp [Labels] [address_size : AddressSize]
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
@@ -778,22 +807,10 @@ set_option maxHeartbeats 1000000
     let v := a.cpop
     let zf := a == 0
     next { (s.setReg dst v) with status := { cf := false, pf := false, af := false, zf, sf := false, of := false } })
-  | .btc dst src =>
-    src.interp s p (fun b s =>
-    let toggle (a : w.type) (bitIdx : Nat) (setDst : w.type → (MachineData → Effects) → Effects) :=
-      let cf := a.getLsbD bitIdx
-      let v := a ^^^ (BitVec.ofNat w.bits 1 <<< bitIdx)
-      undefined (fun (status : StatusFlags) =>
-      setDst v (fun s => next { s with status := { status with cf, zf := s.status.zf } }))
-    match dst, src with
-    | .mem a, .regOrMem (.reg _) =>
-      let wordOff := b.toInt.fdiv w.bits * w.bytes
-      let effAddr := (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
-      s.load effAddr w (fun val s =>
-        toggle val (b.toInt.fmod w.bits).toNat (fun v ret => s.store effAddr v ret))
-    | _, _ =>
-      dst.interp s p (fun a s =>
-        toggle a (b.toNat % w.bits) (fun v ret => s.set dst v p ret)))
+  | .bt a b => s.bitTest a b p none next
+  | .bts dst src => s.bitTest dst src p (some (· ||| ·)) next
+  | .btr dst src => s.bitTest dst src p (some (fun a m => a &&& ~~~m)) next
+  | .btc dst src => s.bitTest dst src p (some (· ^^^ ·)) next
   | .xchg dst src =>
     match dst with
     | .reg r =>

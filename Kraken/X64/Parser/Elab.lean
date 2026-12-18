@@ -585,6 +585,9 @@ def elabBinOp : String → TermElabM Expr
   | "or"             => pure (mkConst ``Operation.or)
   | "cmp"            => pure (mkConst ``Operation.cmp)
   | "test"           => pure (mkConst ``Operation.test)
+  | "bt"             => pure (mkConst ``Operation.bt)
+  | "bts"            => pure (mkConst ``Operation.bts)
+  | "btr"            => pure (mkConst ``Operation.btr)
   | "btc"            => pure (mkConst ``Operation.btc)
   | stem             => throwError "invalid binary instruction mnemonic '{stem}'"
 

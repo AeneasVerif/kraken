@@ -667,9 +667,10 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
   | Operation.or   _ _ _ => delabBinOp "or"   aw w?
   | Operation.cmp  _ _ _ => delabBinOp "cmp"  aw w?
   | Operation.test _ _ _ => delabBinOp "test" aw w?
-  | Operation.btc  _ _ _ =>
-    if w? == some .W8 then failure
-    delabBinOp "btc" aw w?
+  | Operation.bt   _ _ _ => delabBinOp "bt"   aw w?
+  | Operation.bts  _ _ _ => delabBinOp "bts"  aw w?
+  | Operation.btr  _ _ _ => delabBinOp "btr"  aw w?
+  | Operation.btc  _ _ _ => delabBinOp "btc"  aw w?
   -- Carry-chain and bit-count/scan
   | Operation.adcx   _ _ _ => delabRmRegOp "adcx"   aw
   | Operation.adox   _ _ _ => delabRmRegOp "adox"   aw

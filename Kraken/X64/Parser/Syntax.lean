@@ -283,8 +283,14 @@ syntax_affixed (suffixes := bwlq) "or" : x64_bin_op
 syntax_affixed (suffixes := bwlq) "cmp" : x64_bin_op
 /-- Logical compare (`dst & src`, setting flags). -/
 syntax_affixed (suffixes := bwlq) "test" : x64_bin_op
+/-- Bit test (`CF ← Bit(dst, src)`). -/
+syntax_affixed (suffixes := bwlq) "bt" : x64_bin_op
+/-- Bit test and set (`CF ← Bit(dst, src); Bit(dst, src) ← 1`). -/
+syntax_affixed (suffixes := bwlq) "bts" : x64_bin_op
+/-- Bit test and reset (`CF ← Bit(dst, src); Bit(dst, src) ← 0`). -/
+syntax_affixed (suffixes := bwlq) "btr" : x64_bin_op
 /-- Bit test and complement (`CF ← Bit(dst, src); Bit(dst, src) ← ~Bit(dst, src)`). -/
-syntax_affixed (suffixes := wlq) "btc" : x64_bin_op
+syntax_affixed (suffixes := bwlq) "btc" : x64_bin_op
 
 /-- Binary mnemonics taking `(src : RegOrMem, dst : Reg)`. -/
 declare_syntax_cat x64_rm_reg_op (behavior := both)
