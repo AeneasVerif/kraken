@@ -1448,6 +1448,15 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpH
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpInst
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic3
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicClose
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCore2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicFuel
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicSound
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpBase2
