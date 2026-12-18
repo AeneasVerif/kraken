@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanGrind
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
-import Init.Grind
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -39,7 +39,213 @@ universe u
 namespace LeanQbe.T.Examples.NumOpt.Spec
 
 open ArchimedeanField
-open scoped ArchimedeanGrind
+
+/-! ## 0. Private Pure-Kernel `ArchimedeanField` & `Rat` Micro-Kit -/
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· + ·) := ⟨ArchimedeanField.add_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· + ·) := ⟨ArchimedeanField.add_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· * ·) := ⟨ArchimedeanField.mul_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· * ·) := ⟨ArchimedeanField.mul_comm⟩
+
+section CoreKit
+
+variable {R : Type u} [ArchimedeanField R]
+
+private theorem r_sub_le_swap {a b c : Rat} (h : a - b ≤ c) : a - c ≤ b := by
+  rw [Rat.sub_right_le_iff_le_add] at h ⊢; rwa [Rat.add_comm]
+
+private theorem r_mul_div_cancel {d : Rat} (hd : d ≠ 0) (x : Rat) : d * (x / d) = x := by
+  rw [Rat.mul_comm, Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel d hd, Rat.mul_one]
+
+private theorem af_neg_zero : -(0 : R) = 0 :=
+  add_left_cancel (c := (0 : R)) (by rw [add_neg_cancel, add_zero])
+
+private theorem af_neg_neg (a : R) : -(-a) = a :=
+  add_left_cancel (c := -a) (by rw [add_neg_cancel, neg_add_cancel])
+
+private theorem af_neg_add (a b : R) : -(a + b) = -a + -b :=
+  add_left_cancel (c := a + b) (by
+    rw [add_neg_cancel, show (a + b) + (-a + -b) = (a + -a) + (b + -b) by ac_rfl,
+      add_neg_cancel, add_neg_cancel, add_zero])
+
+private theorem af_sub_self (a : R) : a - a = 0 := by
+  rw [sub_eq_add_neg, add_neg_cancel]
+
+private theorem af_sub_zero (a : R) : a - 0 = a := by
+  rw [sub_eq_add_neg, af_neg_zero, add_zero]
+
+private theorem af_sub_add_cancel (a b : R) : a - b + b = a := by
+  rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero]
+
+private theorem af_mul_sub (a b c : R) : a * (b - c) = a * b - a * c := by
+  rw [sub_eq_add_neg, left_distrib, mul_neg, ← sub_eq_add_neg]
+
+private theorem af_sub_mul (a b c : R) : (a - b) * c = a * c - b * c := by
+  rw [sub_eq_add_neg, right_distrib, neg_mul, ← sub_eq_add_neg]
+
+private theorem af_sub_sub_sub_same (y a b : R) : (y - a) - (y - b) = -(a - b) := by
+  rw [sub_eq_add_neg, sub_eq_add_neg, sub_eq_add_neg, af_neg_add, af_neg_neg,
+    show (y + -a) + (-y + b) = (y + -y) + (-a + b) by ac_rfl,
+    add_neg_cancel, zero_add, sub_eq_add_neg, af_neg_add, af_neg_neg]
+
+private theorem af_add_sub_add_right (a b c : R) : (a + c) - (b + c) = a - b := by
+  rw [sub_eq_add_neg, af_neg_add,
+    show (a + c) + (-b + -c) = (a + -b) + (c + -c) by ac_rfl,
+    add_neg_cancel, add_zero, ← sub_eq_add_neg]
+
+private theorem af_two_mul (a : R) : ofRat 2 * a = a + a := by
+  have h2q : (2 : Rat) = 1 + 1 := by
+    change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add]
+  rw [h2q, ofRat_add, right_distrib, one_mul]
+
+private theorem af_sqR_mul (a b : R) : sqR (a * b) = sqR a * sqR b := by
+  unfold sqR; ac_rfl
+
+private theorem af_sqR_sub (a b : R) : sqR b - sqR a = (b - a) * (b + a) := by
+  unfold sqR
+  rw [af_sub_mul, left_distrib, left_distrib, mul_comm a b]
+  simp only [sub_eq_add_neg, af_neg_add]
+  rw [show (b * b + b * a) + (-(b * a) + -(a * a)) = b * b + (b * a + -(b * a)) + -(a * a) by
+        ac_rfl,
+      add_neg_cancel, add_zero]
+
+private theorem af_sqR_add (a b : R) : sqR (a + b) = sqR a + ofRat 2 * a * b + sqR b := by
+  unfold sqR
+  rw [right_distrib, left_distrib, left_distrib, mul_comm b a, mul_assoc (ofRat 2),
+    af_two_mul (a * b)]
+  ac_rfl
+
+private theorem af_convex_self (t l : R) : (ofRat 1 - t) * l + t * l = l := by
+  rw [← right_distrib, af_sub_add_cancel, one_mul]
+
+private theorem af_convex_sub (y t sa sb : R) :
+    y - ((ofRat 1 - t) * sa + t * sb) = (ofRat 1 - t) * (y - sa) + t * (y - sb) := by
+  rw [af_mul_sub, af_mul_sub, sub_eq_add_neg y, sub_eq_add_neg ((ofRat 1 - t) * y),
+    sub_eq_add_neg (t * y), af_neg_add,
+    show ((ofRat 1 - t) * y + -((ofRat 1 - t) * sa)) + (t * y + -(t * sb)) =
+      ((ofRat 1 - t) * y + t * y) + (-((ofRat 1 - t) * sa) + -(t * sb)) by ac_rfl,
+    af_convex_self]
+
+private theorem af_convex_eq_add_mul_sub (t a b : R) :
+    (ofRat 1 - t) * a + t * b = a + t * (b - a) := by
+  rw [af_sub_mul, one_mul, af_mul_sub, sub_eq_add_neg, sub_eq_add_neg]; ac_rfl
+
+private theorem af_convex_add_sub (t a b c d e : R) :
+    ((ofRat 1 - t) * a + t * b) + ((ofRat 1 - t) * c + t * d - e) =
+      (ofRat 1 - t) * (a + c) + t * (b + d) - e := by
+  rw [left_distrib, left_distrib]; simp only [sub_eq_add_neg]; ac_rfl
+
+private theorem af_convex_sub_add (t a b c d e : R) :
+    ((ofRat 1 - t) * a + t * b - e) + ((ofRat 1 - t) * c + t * d) =
+      (ofRat 1 - t) * (a + c) + t * (b + d) - e := by
+  rw [left_distrib, left_distrib]; simp only [sub_eq_add_neg]; ac_rfl
+
+private theorem af_not_le_of_lt {a b : R} (h : a < b) : ¬(b ≤ a) :=
+  (lt_iff_le_not_le.mp h).2
+
+private theorem af_lt_of_not_le {a b : R} (h : ¬(b ≤ a)) : a < b :=
+  lt_iff_le_not_le.mpr ⟨(le_total a b).elim id (fun hba => absurd hba h), h⟩
+
+private theorem af_ne_of_gt {a b : R} (h : b < a) : a ≠ b :=
+  fun heq => af_not_le_of_lt h (heq ▸ le_refl b)
+
+private theorem af_lt_of_le_of_ne {a b : R} (hle : a ≤ b) (hne : a ≠ b) : a < b :=
+  lt_iff_le_not_le.mpr ⟨hle, fun hba => hne (le_antisymm hle hba)⟩
+
+private theorem af_lt_of_le_of_lt {a b c : R} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  lt_iff_le_not_le.mpr ⟨le_trans h1 (le_of_lt h2), fun hca => af_not_le_of_lt h2 (le_trans hca h1)⟩
+
+private theorem af_lt_of_lt_of_le {a b c : R} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  lt_iff_le_not_le.mpr ⟨le_trans (le_of_lt h1) h2, fun hca => af_not_le_of_lt h1 (le_trans h2 hca)⟩
+
+private theorem af_lt_trans {a b c : R} (h1 : a < b) (h2 : b < c) : a < c :=
+  af_lt_of_lt_of_le h1 (le_of_lt h2)
+
+private theorem af_add_le {a b c d : R} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  le_trans (add_le_add_right h1 c) (add_le_add_left h2 b)
+
+private theorem af_an {a b : R} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
+  have h := af_add_le ha hb; rwa [add_zero] at h
+
+private theorem af_add_lt_add_left {a b : R} (h : a < b) (c : R) : c + a < c + b :=
+  lt_iff_le_not_le.mpr ⟨add_le_add_left (le_of_lt h) c, fun hle =>
+    af_not_le_of_lt h (le_of_add_le_add_right (by rwa [add_comm b c, add_comm a c]))⟩
+
+private theorem af_add_lt_add_right {a b : R} (h : a < b) (c : R) : a + c < b + c := by
+  rw [add_comm a c, add_comm b c]; exact af_add_lt_add_left h c
+
+private theorem af_lt_add_pos_right (a : R) {b : R} (hb : 0 < b) : a < a + b := by
+  have h := af_add_lt_add_left hb a; rwa [add_zero] at h
+
+private theorem af_add_pos_of_nonneg_of_pos {a b : R} (ha : 0 ≤ a) (hb : 0 < b) : 0 < a + b :=
+  af_lt_of_le_of_lt ha (af_lt_add_pos_right a hb)
+
+private theorem af_add_pos {a b : R} (ha : 0 < a) (hb : 0 < b) : 0 < a + b :=
+  af_add_pos_of_nonneg_of_pos (le_of_lt ha) hb
+
+private theorem af_neg_le_neg {a b : R} (h : a ≤ b) : -b ≤ -a := by
+  have h1 := add_le_add_left h (-a + -b)
+  rwa [show (-a + -b) + a = -b by
+        rw [show (-a + -b) + a = (a + -a) + -b by ac_rfl, add_neg_cancel, zero_add],
+       show (-a + -b) + b = -a by rw [add_assoc, neg_add_cancel, add_zero]] at h1
+
+private theorem af_neg_lt_neg {a b : R} (h : a < b) : -b < -a :=
+  lt_iff_le_not_le.mpr ⟨af_neg_le_neg (le_of_lt h), fun hle =>
+    af_not_le_of_lt h (by have h1 := af_neg_le_neg hle; rwa [af_neg_neg, af_neg_neg] at h1)⟩
+
+private theorem af_sub_le {a b c d : R} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [sub_eq_add_neg, sub_eq_add_neg]; exact af_add_le h1 (af_neg_le_neg h2)
+
+private theorem af_sub_nn {a b : R} (h : b ≤ a) : 0 ≤ a - b := by
+  have h1 := af_sub_le h (le_refl b); rwa [af_sub_self] at h1
+
+private theorem af_sub_pos {a b : R} (h : b < a) : 0 < a - b := by
+  have h1 := af_add_lt_add_right h (-b); rwa [add_neg_cancel, ← sub_eq_add_neg] at h1
+
+private theorem af_sub_le_self (a : R) {b : R} (hb : 0 ≤ b) : a - b ≤ a := by
+  have h := af_sub_le (le_refl a) hb; rwa [af_sub_zero] at h
+
+private theorem af_sub_le_iff {a b c : R} : a - b ≤ c ↔ a ≤ c + b :=
+  ⟨fun h => by have h1 := add_le_add_right h b; rwa [af_sub_add_cancel] at h1,
+   fun h => by
+     have h1 := add_le_add_right h (-b)
+     rwa [← sub_eq_add_neg, add_assoc, add_neg_cancel, add_zero] at h1⟩
+
+private theorem af_sub_le_swap {a b c : R} (h : a - b ≤ c) : a - c ≤ b :=
+  af_sub_le_iff.mpr (by rw [add_comm]; exact af_sub_le_iff.mp h)
+
+private theorem af_le_of_sub_le_sub {a b c d : R} (h1 : a - b ≤ c - d) (h2 : b ≤ d) : a ≤ c := by
+  have h := af_add_le h1 h2; rwa [af_sub_add_cancel, af_sub_add_cancel] at h
+
+private theorem af_le_of_le_add_sub {a b c : R} (h : a ≤ a + b - c) : c ≤ b := by
+  have h1 := add_le_add_right h c
+  rw [af_sub_add_cancel, add_comm a c, add_comm a b] at h1
+  exact le_of_add_le_add_right h1
+
+private theorem af_sub_lt_of_lt_add {a b c : R} (h : a < b + c) : a - b < c := by
+  have h1 := af_add_lt_add_right h (-b)
+  rwa [← sub_eq_add_neg, add_comm b c, add_assoc, add_neg_cancel, add_zero] at h1
+
+private theorem af_lt_add_of_le_of_absR_sub_lt {b a x ε : R}
+    (hbd : b ≤ a) (hnear : absR (a - x) < ε) : b < x + ε := by
+  have h1 : a - x < ε := af_lt_of_le_of_lt (le_absR (a - x)) hnear
+  have h2 := af_add_lt_add_right h1 x
+  rw [af_sub_add_cancel, add_comm ε x] at h2
+  exact af_lt_of_le_of_lt hbd h2
+
+private theorem af_sqR_sub_pos {a b : R} (ha : 0 < a) (hab : a < b) : 0 < sqR b - sqR a := by
+  rw [af_sqR_sub]; exact mul_pos (af_sub_pos hab) (af_add_pos (af_lt_trans ha hab) ha)
+
+end CoreKit
 
 /-! ## 1. Real-Lifted Objectives (`BwenProblem`, `UnifiedProb`, `L0BwenProb`) & `ofRat` Agreement -/
 
@@ -207,7 +413,7 @@ public theorem l0ObjR_eq_objR_add_l0 (P : UnifiedProb) (lam0 : RVec P.p)
       finSumR_congr fun g => by unfold blockPenR; rw [hbwen g]
     rw [hcongr]
     exact finSumR_rangeSumR_partition P.gPtr P.hgPtr0 P.hgPtrLast P.hgPtrMono _
-  rw [hblk, finSumR_add]; grind
+  rw [hblk, finSumR_add]; ac_rfl
 
 end
 end UnifiedProb
@@ -244,7 +450,7 @@ public section
 public theorem objR_eq_bwen_add_l0 (P : L0BwenProb m p) (β : Fin p → R) :
     P.objR β = P.toBwenProblem.objR β +
       finSumR (fun j => open Classical in if β j = 0 then (0 : R) else ofRat (P.lam0 j)) := by
-  unfold objR BwenProblem.objR primalL0CoordR; rw [finSumR_add]; grind
+  unfold objR BwenProblem.objR primalL0CoordR; rw [finSumR_add]; ac_rfl
 
 public theorem objR_ofRat (P : L0BwenProb m p) (β : RVec p) :
     P.objR (fun j => ofRat (R := R) (β j)) = ofRat (P.primalL0Obj β) := by
@@ -314,8 +520,8 @@ private theorem dataFit_lip_bound {m p : Nat} (X : Fin m → Fin p → Rat) (y :
   let C : R := ofRat (1 / 2) * finSumR (fun i => (ofRat 2 * absR (rβ i) + rowL1 i) * rowL1 i)
   have hrow_nn : ∀ i, 0 ≤ rowL1 i := fun i => finSumR_nonneg fun j => absR_nonneg _
   have hC_nn : 0 ≤ C := mul_nonneg (le_of_lt ofRat_half_pos) (finSumR_nonneg fun i =>
-    mul_nonneg (by have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg (rβ i))
-                   have := hrow_nn i; grind) (hrow_nn i))
+    mul_nonneg (af_an (mul_nonneg (le_of_lt ofRat_two_pos) (absR_nonneg (rβ i))) (hrow_nn i))
+      (hrow_nn i))
   refine ⟨C, hC_nn, fun γ δ hδ0 hδ1 hclose => ?_⟩
   let rγ : Fin m → R := fun i => ofRat (y i) - finSumR (fun j => ofRat (X i j) * γ j)
   have hdiff_i : ∀ i : Fin m, absR (rγ i - rβ i) ≤ rowL1 i * δ := fun i => by
@@ -324,37 +530,41 @@ private theorem dataFit_lip_bound {m p : Nat} (X : Fin m → Fin p → Rat) (y :
       have hfs : finSumR (fun j => ofRat (X i j) * γ j) -
           finSumR (fun j => ofRat (X i j) * β j) =
           finSumR (fun j => ofRat (X i j) * (γ j - β j)) := by
-        rw [← finSumR_sub]; exact finSumR_congr fun j => by grind
-      grind
+        rw [← finSumR_sub]; exact finSumR_congr fun j => (af_mul_sub _ _ _).symm
+      rw [← hfs]; exact af_sub_sub_sub_same _ _ _
     rw [hsub, absR_neg]; refine le_trans (finSumR_absR_le _) ?_
     have hterm : finSumR (fun j => absR (ofRat (X i j) * (γ j - β j))) ≤
         finSumR (fun j => δ * absR (ofRat (X i j))) :=
       finSumR_le fun j => by
-        rw [absR_mul]; have := mul_le_mul_of_nonneg_left (hclose j) (absR_nonneg (ofRat (X i j)))
-        grind
-    rw [finSumR_mul_left] at hterm; grind
+        rw [absR_mul, mul_comm δ]
+        exact mul_le_mul_of_nonneg_left (hclose j) (absR_nonneg (ofRat (X i j)))
+    rw [finSumR_mul_left, mul_comm δ] at hterm; exact hterm
   have hsq_i : ∀ i : Fin m,
       absR (sqR (rγ i) - sqR (rβ i)) ≤ ((ofRat 2 * absR (rβ i) + rowL1 i) * rowL1 i) * δ := by
     intro i; have h1 := sqR_sub_absR_le (rβ i) (rγ i); have hd := hdiff_i i
     have hdl1 : absR (rγ i - rβ i) ≤ rowL1 i := by
-      have hm := mul_le_mul_of_nonneg_left hδ1 (hrow_nn i); rw [mul_one] at hm; grind
-    have hfac_nn : 0 ≤ ofRat 2 * absR (rβ i) + rowL1 i := by
-      have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg (rβ i))
-      have := hrow_nn i; grind
-    have := mul_le_mul_of_nonneg_right (by grind : ofRat 2 * absR (rβ i) + absR (rγ i - rβ i) ≤
-      ofRat 2 * absR (rβ i) + rowL1 i) (absR_nonneg (rγ i - rβ i))
-    have := mul_le_mul_of_nonneg_left hd hfac_nn; grind
+      have hm := mul_le_mul_of_nonneg_left hδ1 (hrow_nn i); rw [mul_one] at hm
+      exact le_trans hd hm
+    have hfac_nn : 0 ≤ ofRat 2 * absR (rβ i) + rowL1 i :=
+      af_an (mul_nonneg (le_of_lt ofRat_two_pos) (absR_nonneg (rβ i))) (hrow_nn i)
+    have h2 := mul_le_mul_of_nonneg_right (add_le_add_left hdl1 (ofRat 2 * absR (rβ i)))
+      (absR_nonneg (rγ i - rβ i))
+    have h3 := mul_le_mul_of_nonneg_left hd hfac_nn
+    rw [← mul_assoc] at h3; exact le_trans h1 (le_trans h2 h3)
   have hsub_tot : ofRat (1 / 2) * normSqR rγ - ofRat (1 / 2) * normSqR rβ =
       ofRat (1 / 2) * finSumR (fun i => sqR (rγ i) - sqR (rβ i)) := by
-    unfold normSqR; rw [finSumR_sub]; grind
+    unfold normSqR; rw [finSumR_sub]; exact (af_mul_sub _ _ _).symm
   dsimp only; rw [hsub_tot, absR_mul, absR_of_nonneg (le_of_lt (ofRat_half_pos (R := R)))]
   have hs := le_trans (finSumR_absR_le (fun i => sqR (rγ i) - sqR (rβ i))) (finSumR_le hsq_i)
   have hr : finSumR (fun i => ((ofRat 2 * absR (rβ i) + rowL1 i) * rowL1 i) * δ) =
       δ * finSumR (fun i => (ofRat 2 * absR (rβ i) + rowL1 i) * rowL1 i) := by
-    rw [← finSumR_mul_left]; exact finSumR_congr fun i => by grind
+    rw [← finSumR_mul_left]; exact finSumR_congr fun i => mul_comm _ δ
   rw [hr] at hs
   have hm := mul_le_mul_of_nonneg_left hs (le_of_lt (ofRat_half_pos (R := R)))
-  dsimp only [C]; grind
+  dsimp only [C]
+  rwa [show ofRat (1 / 2) * (δ * finSumR (fun i => (ofRat 2 * absR (rβ i) + rowL1 i) * rowL1 i)) =
+    ofRat (1 / 2) * finSumR (fun i => (ofRat 2 * absR (rβ i) + rowL1 i) * rowL1 i) * δ by ac_rfl]
+    at hm
 
 private theorem penCoord_lip_bound (lp ln ρ : Rat) (hρ : 0 ≤ ρ) (x : R) :
     ∀ (y δ : R), 0 ≤ δ → δ ≤ ofRat 1 → absR (y - x) ≤ δ →
@@ -369,39 +579,37 @@ private theorem penCoord_lip_bound (lp ln ρ : Rat) (hρ : 0 ≤ ρ) (x : R) :
   have ht2 := absR_add_sub_le (ofRat lp * posPartR y) (ofRat ln * negPartR y)
     (ofRat lp * posPartR x) (ofRat ln * negPartR x)
   have h1 : absR (ofRat lp * posPartR y - ofRat lp * posPartR x) ≤ absR (ofRat lp) * δ := by
-    rw [show ofRat lp * posPartR y - ofRat lp * posPartR x =
-      ofRat lp * (posPartR y - posPartR x) by grind, absR_mul]
+    rw [← af_mul_sub, absR_mul]
     exact mul_le_mul_of_nonneg_left (le_trans (posPartR_sub_absR_le x y) hclose) (absR_nonneg _)
   have h2 : absR (ofRat ln * negPartR y - ofRat ln * negPartR x) ≤ absR (ofRat ln) * δ := by
-    rw [show ofRat ln * negPartR y - ofRat ln * negPartR x =
-      ofRat ln * (negPartR y - negPartR x) by grind, absR_mul]
+    rw [← af_mul_sub, absR_mul]
     exact mul_le_mul_of_nonneg_left (le_trans (negPartR_sub_absR_le x y) hclose) (absR_nonneg _)
   have hρ2_nn : (0 : R) ≤ ofRat (ρ / 2) := ofRat_nonneg (rat_div_nonneg hρ (by decide))
   have h3 : absR (ofRat (ρ / 2) * sqR y - ofRat (ρ / 2) * sqR x) ≤
       ofRat (ρ / 2) * (ofRat 2 * absR x + ofRat 1) * δ := by
-    rw [show ofRat (ρ / 2) * sqR y - ofRat (ρ / 2) * sqR x =
-      ofRat (ρ / 2) * (sqR y - sqR x) by grind, absR_mul, absR_of_nonneg hρ2_nn]
-    have hfac_nn : 0 ≤ ofRat 2 * absR x + ofRat 1 := by
-      have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg x)
-      have := le_of_lt (zero_lt_one (R := R)); grind
+    rw [← af_mul_sub, absR_mul, absR_of_nonneg hρ2_nn]
+    have hfac_nn : 0 ≤ ofRat 2 * absR x + ofRat 1 :=
+      af_an (mul_nonneg (le_of_lt ofRat_two_pos) (absR_nonneg x)) (le_of_lt zero_lt_one)
     have hs3 := le_trans (sqR_sub_absR_le x y)
-      (le_trans (mul_le_mul_of_nonneg_right (by grind : ofRat 2 * absR x + absR (y - x) ≤
-          ofRat 2 * absR x + ofRat 1) (absR_nonneg (y - x)))
+      (le_trans (mul_le_mul_of_nonneg_right
+          (add_le_add_left (le_trans hclose hδ1) (ofRat 2 * absR x)) (absR_nonneg (y - x)))
         (mul_le_mul_of_nonneg_left hclose hfac_nn))
-    have := mul_le_mul_of_nonneg_left hs3 hρ2_nn; grind
-  grind
+    have hm := mul_le_mul_of_nonneg_left hs3 hρ2_nn
+    rwa [← mul_assoc] at hm
+  have hsum := le_trans ht1 (af_add_le (le_trans ht2 (af_add_le h1 h2)) h3)
+  rwa [← right_distrib, ← right_distrib] at hsum
 
 private theorem lip_strict_lt_eps {C1 C2 ε : R} (hC1 : 0 ≤ C1) (hC2 : 0 ≤ C2) (hε : 0 < ε) :
     let δ := minR (ofRat 1) (ε / (C1 + C2 + ofRat 1))
     0 < δ ∧ δ ≤ ofRat 1 ∧ (C1 + C2) * δ < ε := by
   let L := C1 + C2 + ofRat 1
-  have hL_pos : 0 < L := by have := zero_lt_one (R := R); grind
+  have hL_pos : 0 < L := af_add_pos_of_nonneg_of_pos (af_an hC1 hC2) zero_lt_one
   let δ := minR (ofRat 1) (ε / L)
   have hδ_pos : 0 < δ := lt_minR zero_lt_one (div_pos hε hL_pos)
   have hLδ : δ * L ≤ ε := (le_div_iff hL_pos).mp (minR_le_right _ _)
   have hstrict : (C1 + C2) * δ < L * δ :=
-    mul_lt_mul_of_pos_right (by dsimp only [L]; have := zero_lt_one (R := R); grind) hδ_pos
-  exact ⟨hδ_pos, minR_le_left _ _, by grind⟩
+    mul_lt_mul_of_pos_right (af_lt_add_pos_right (C1 + C2) zero_lt_one) hδ_pos
+  exact ⟨hδ_pos, minR_le_left _ _, af_lt_of_lt_of_le hstrict (by rw [mul_comm]; exact hLδ)⟩
 
 /-- Local continuity of `BwenProblem.objR` at any `β : Fin n → R`. -/
 public theorem BwenProblem.objR_continuous {m n : Nat} (P : BwenProblem m n)
@@ -414,13 +622,10 @@ public theorem BwenProblem.objR_continuous {m n : Nat} (P : BwenProblem m n)
     absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
       ofRat (P.rho j / 2) * (ofRat 2 * absR (β j) + ofRat 1)
   have hCpen_nn : 0 ≤ Cpen := finSumR_nonneg fun j => by
-    have := absR_nonneg (ofRat (R := R) (P.lamPos j))
-    have := absR_nonneg (ofRat (R := R) (P.lamNeg j))
     have h3 : (0 : R) ≤ ofRat (P.rho j / 2) := ofRat_nonneg (rat_div_nonneg (P.hrho j) (by decide))
-    have h4 : (0 : R) ≤ ofRat 2 * absR (β j) + ofRat 1 := by
-      have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg (β j))
-      have := le_of_lt (zero_lt_one (R := R)); grind
-    have := mul_nonneg h3 h4; grind
+    have h4 : (0 : R) ≤ ofRat 2 * absR (β j) + ofRat 1 :=
+      af_an (mul_nonneg (le_of_lt ofRat_two_pos) (absR_nonneg (β j))) (le_of_lt zero_lt_one)
+    exact af_an (af_an (absR_nonneg _) (absR_nonneg _)) (mul_nonneg h3 h4)
   have ⟨hδ_pos, hδ1, hCδ⟩ := lip_strict_lt_eps hCfit_nn hCpen_nn hε
   refine ⟨minR (ofRat 1) (ε / (Cfit + Cpen + ofRat 1)), hδ_pos, fun γ hγ => ?_⟩
   let δ := minR (ofRat 1) (ε / (Cfit + Cpen + ofRat 1))
@@ -436,13 +641,14 @@ public theorem BwenProblem.objR_continuous {m n : Nat} (P : BwenProblem m n)
         (absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
           ofRat (P.rho j / 2) * (ofRat 2 * absR (β j) + ofRat 1)) * δ) = Cpen * δ := by
       dsimp only [Cpen]; rw [mul_comm Cpen δ, ← finSumR_mul_left]
-      exact finSumR_congr fun _ => by grind
+      exact finSumR_congr fun _ => mul_comm _ δ
     rwa [hr] at hs
   unfold BwenProblem.objR
   have htri := absR_add_sub_le
     (ofRat (1 / 2) * normSqR (P.resR γ)) (finSumR (fun j => P.penCoordR j (γ j)))
     (ofRat (1 / 2) * normSqR (P.resR β)) (finSumR (fun j => P.penCoordR j (β j)))
-  unfold BwenProblem.resR BwenProblem.matVecR at htri ⊢; grind
+  unfold BwenProblem.resR BwenProblem.matVecR at htri ⊢
+  exact af_lt_of_le_of_lt (le_trans htri (by rw [right_distrib]; exact af_add_le hfit hpen)) hCδ
 
 /-- **Universal `ℚ^n → R^n` Optimality Lift for `BwenProblem` (`<= std3`):** -/
 public theorem BwenProblem.lift_rat_opt_to_archimedean {m n : Nat} (P : BwenProblem m n)
@@ -458,7 +664,7 @@ public theorem BwenProblem.lift_rat_opt_to_archimedean {m n : Nat} (P : BwenProb
   have hbd : ofRat (R := R) bound ≤ P.objR (fun j => ofRat (q j)) := by
     rw [P.objR_ofRat]; exact ofRat_le (hrat q fun j => ⟨(hq j).1, (hq j).2.1⟩)
   have hnear := hcont (fun j => ofRat (q j)) (fun j => (hq j).2.2)
-  have := le_absR (P.objR (fun j => ofRat (q j)) - P.objR β'); grind
+  exact af_lt_add_of_le_of_absR_sub_lt hbd hnear
 
 /-- Local continuity of `UnifiedProb.objR` in `(β, s)` across all 3 block kinds. -/
 public theorem UnifiedProb.objR_continuous (P : UnifiedProb)
@@ -473,13 +679,10 @@ public theorem UnifiedProb.objR_continuous (P : UnifiedProb)
     absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
       ofRat (P.rho j / 2) * (ofRat 2 * absR (β j) + ofRat 1)
   have hpenLip_nn : ∀ j, 0 ≤ penLip j := fun j => by
-    have := absR_nonneg (ofRat (R := R) (P.lamPos j))
-    have := absR_nonneg (ofRat (R := R) (P.lamNeg j))
     have h3 : (0 : R) ≤ ofRat (P.rho j / 2) := ofRat_nonneg (rat_div_nonneg (P.hrho j) (by decide))
-    have h4 : (0 : R) ≤ ofRat 2 * absR (β j) + ofRat 1 := by
-      have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg (β j))
-      have := le_of_lt (zero_lt_one (R := R)); grind
-    have := mul_nonneg h3 h4; grind
+    have h4 : (0 : R) ≤ ofRat 2 * absR (β j) + ofRat 1 :=
+      af_an (mul_nonneg (le_of_lt ofRat_two_pos) (absR_nonneg (β j))) (le_of_lt zero_lt_one)
+    exact af_an (af_an (absR_nonneg _) (absR_nonneg _)) (mul_nonneg h3 h4)
   let blkLip : Fin P.effNg → R := fun g =>
     rangeSumR (P.g0 g) (P.g1 g) penLip +
     match P.gKind g with
@@ -494,7 +697,7 @@ public theorem UnifiedProb.objR_continuous (P : UnifiedProb)
     have hb := rangeSumR_nonneg (R := R) (p := P.p) (g0 := P.g0 g) (g1 := P.g1 g)
       (fun j _ _ => hpenLip_nn j)
     cases P.gKind g with
-    | bwen => grind
+    | bwen => rw [add_zero]; exact hb
     | elitist =>
       have hw : (0 : R) ≤ ofRat (P.gWeight g / 2) :=
         ofRat_nonneg (rat_div_nonneg (P.hgWeight g) (by decide))
@@ -502,10 +705,8 @@ public theorem UnifiedProb.objR_continuous (P : UnifiedProb)
         rangeSumR_nonneg fun j _ _ => absR_nonneg (β j)
       have hp : (0 : R) ≤ ofRat (P.p : Rat) := ofRat_nonneg (Rat.natCast_nonneg (a := P.p))
       have h2a := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) ha
-      have hmid : (0 : R) ≤ ofRat 2 * rangeSumR (P.g0 g) (P.g1 g) (fun j => absR (β j)) +
-          ofRat (P.p : Rat) := by grind
-      have hprod := mul_nonneg (mul_nonneg hw hmid) hp; grind
-    | groupSgl => have := ofRat_nonneg (R := R) (P.hgWeight g); grind
+      exact af_an hb (mul_nonneg (mul_nonneg hw (af_an h2a hp)) hp)
+    | groupSgl => exact af_an hb (ofRat_nonneg (P.hgWeight g))
   let Cblk : R := finSumR blkLip
   have ⟨hδ_pos, hδ1, hCδ⟩ := lip_strict_lt_eps hCfit_nn (finSumR_nonneg hblkLip_nn) hε
   refine ⟨minR (ofRat 1) (ε / (Cfit + Cblk + ofRat 1)), hδ_pos, fun γ t hγ ht => ?_⟩
@@ -529,16 +730,17 @@ public theorem UnifiedProb.objR_continuous (P : UnifiedProb)
           · simp only [hr]
             exact penCoord_lip_bound (R := R) (P.lamPos j) (P.lamNeg j) (P.rho j) (P.hrho j)
               (β j) (γ j) δ (le_of_lt hδ_pos) hδ1 (hγ_le j)
-          · simp only [hr, ↓reduceIte, absR_zero]; grind
+          · simp only [hr, ↓reduceIte, absR_zero]; exact le_refl 0
       have hr : finSumR (fun j : Fin P.p =>
           if P.g0 g ≤ j.val ∧ j.val < P.g1 g then penLip j * δ else 0) =
           finSumR (fun j : Fin P.p =>
             if P.g0 g ≤ j.val ∧ j.val < P.g1 g then penLip j else 0) * δ := by
-        rw [mul_comm _ δ, ← finSumR_mul_left]; exact finSumR_congr fun j => by split <;> grind
+        rw [mul_comm _ δ, ← finSumR_mul_left]
+        exact finSumR_congr fun j => by split; exact mul_comm _ δ; exact (mul_zero δ).symm
       rwa [hr] at hs
     unfold blockPenR; dsimp only [blkLip]
     cases P.gKind g with
-    | bwen => grind
+    | bwen => rw [add_zero]; exact hbase
     | elitist =>
       let Sβ := rangeSumR (P.g0 g) (P.g1 g) (fun j => absR (β j))
       let Sγ := rangeSumR (P.g0 g) (P.g1 g) (fun j => absR (γ j))
@@ -556,53 +758,54 @@ public theorem UnifiedProb.objR_continuous (P : UnifiedProb)
         rwa [finSumR_const] at hs
       have hp_nn : (0 : R) ≤ ofRat (P.p : Rat) := ofRat_nonneg (Rat.natCast_nonneg (a := P.p))
       have hSdiff_p : absR (Sγ - Sβ) ≤ ofRat (P.p : Rat) := by
-        have hm := mul_le_mul_of_nonneg_left hδ1 hp_nn; rw [mul_one] at hm; grind
+        have hm := mul_le_mul_of_nonneg_left hδ1 hp_nn; rw [mul_one] at hm; exact le_trans hSdiff hm
       have hsq : absR (sqR Sγ - sqR Sβ) ≤
           (ofRat 2 * Sβ + ofRat (P.p : Rat)) * (ofRat (P.p : Rat) * δ) := by
         have h1 := sqR_sub_absR_le Sβ Sγ; rw [absR_of_nonneg hSβ_nn] at h1
-        have hfac_nn : 0 ≤ ofRat 2 * Sβ + ofRat (P.p : Rat) := by
-          have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) hSβ_nn; grind
+        have hfac_nn : 0 ≤ ofRat 2 * Sβ + ofRat (P.p : Rat) :=
+          af_an (mul_nonneg (le_of_lt ofRat_two_pos) hSβ_nn) hp_nn
         exact le_trans h1
-          (le_trans (mul_le_mul_of_nonneg_right (by grind : ofRat 2 * Sβ + absR (Sγ - Sβ) ≤
-            ofRat 2 * Sβ + ofRat (P.p : Rat)) (absR_nonneg (Sγ - Sβ)))
+          (le_trans (mul_le_mul_of_nonneg_right (add_le_add_left hSdiff_p (ofRat 2 * Sβ))
+              (absR_nonneg (Sγ - Sβ)))
             (mul_le_mul_of_nonneg_left hSdiff hfac_nn))
       have hw : (0 : R) ≤ ofRat (P.gWeight g / 2) :=
         ofRat_nonneg (rat_div_nonneg (P.hgWeight g) (by decide))
       have hextra : absR (ofRat (P.gWeight g / 2) * sqR Sγ - ofRat (P.gWeight g / 2) * sqR Sβ) ≤
           ofRat (P.gWeight g / 2) * (ofRat 2 * Sβ + ofRat (P.p : Rat)) * ofRat (P.p : Rat) * δ := by
-        rw [show ofRat (P.gWeight g / 2) * sqR Sγ - ofRat (P.gWeight g / 2) * sqR Sβ =
-          ofRat (P.gWeight g / 2) * (sqR Sγ - sqR Sβ) by grind, absR_mul, absR_of_nonneg hw]
-        have := mul_le_mul_of_nonneg_left hsq hw; grind
+        rw [← af_mul_sub, absR_mul, absR_of_nonneg hw]
+        have hm := mul_le_mul_of_nonneg_left hsq hw
+        rwa [← mul_assoc, ← mul_assoc] at hm
       have htri := absR_add_sub_le
         (rangeSumR (P.g0 g) (P.g1 g) (fun j => P.penCoordR j (γ j)))
         (ofRat (P.gWeight g / 2) * sqR Sγ)
         (rangeSumR (P.g0 g) (P.g1 g) (fun j => P.penCoordR j (β j)))
         (ofRat (P.gWeight g / 2) * sqR Sβ)
-      dsimp only [Sγ, Sβ] at htri hextra ⊢; grind
+      dsimp only [Sγ, Sβ] at htri hextra ⊢
+      exact le_trans htri (by rw [right_distrib]; exact af_add_le hbase hextra)
     | groupSgl =>
       have hw : (0 : R) ≤ ofRat (P.gWeight g) := ofRat_nonneg (P.hgWeight g)
       have hextra : absR (ofRat (P.gWeight g) * t g - ofRat (P.gWeight g) * s g) ≤
           ofRat (P.gWeight g) * δ := by
-        rw [show ofRat (P.gWeight g) * t g - ofRat (P.gWeight g) * s g =
-          ofRat (P.gWeight g) * (t g - s g) by grind, absR_mul, absR_of_nonneg hw]
+        rw [← af_mul_sub, absR_mul, absR_of_nonneg hw]
         exact mul_le_mul_of_nonneg_left (ht_le g) hw
-      have := absR_add_sub_le
+      have htri := absR_add_sub_le
         (rangeSumR (P.g0 g) (P.g1 g) (fun j => P.penCoordR j (γ j))) (ofRat (P.gWeight g) * t g)
         (rangeSumR (P.g0 g) (P.g1 g) (fun j => P.penCoordR j (β j))) (ofRat (P.gWeight g) * s g)
-      grind
+      exact le_trans htri (by rw [right_distrib]; exact af_add_le hbase hextra)
   have hblk_tot : absR (finSumR (fun g => P.blockPenR g γ (t g)) -
       finSumR (fun g => P.blockPenR g β (s g))) ≤ Cblk * δ := by
     rw [← finSumR_sub]; refine le_trans (finSumR_absR_le _) ?_
     have hs := finSumR_le hblk_step
     have hr : finSumR (fun g => blkLip g * δ) = Cblk * δ := by
       dsimp only [Cblk]; rw [mul_comm Cblk δ, ← finSumR_mul_left]
-      exact finSumR_congr fun _ => by grind
+      exact finSumR_congr fun _ => mul_comm _ δ
     rwa [hr] at hs
   unfold UnifiedProb.objR
   have htri := absR_add_sub_le
     (ofRat (1 / 2) * normSqR (P.resR γ)) (finSumR (fun g => P.blockPenR g γ (t g)))
     (ofRat (1 / 2) * normSqR (P.resR β)) (finSumR (fun g => P.blockPenR g β (s g)))
-  unfold UnifiedProb.resR UnifiedProb.matVecR at htri ⊢; grind
+  unfold UnifiedProb.resR UnifiedProb.matVecR at htri ⊢
+  exact af_lt_of_le_of_lt (le_trans htri (by rw [right_distrib]; exact af_add_le hfit hblk_tot)) hCδ
 
 /-- **Universal `ℚ^p → R^p` Optimality Lift for `UnifiedProb` (`BWEN` + `ELITIST_L12` + `GROUP_SGL`,
 `<= std3`):** -/
@@ -618,12 +821,15 @@ public theorem UnifiedProb.lift_rat_opt_to_archimedean (P : UnifiedProb) {bound 
         (s' g = 0 → tg = 0) ∧ (0 < s' g → s' g < ofRat (R := R) tg) := fun g => by
     have hs0 := (hs' g).1
     by_cases hz : s' g = 0
-    · refine ⟨0, Rat.le_refl, ?_, fun _ => rfl, fun hpos => absurd hz (by grind)⟩
-      rw [hz, ofRat_zero, show (0 : R) - 0 = 0 by grind, absR_zero]; exact hδ
-    · rcases exists_rat_between (R := R) (by grind : s' g < s' g + δ) with ⟨tg, h1, h2⟩
-      refine ⟨tg, Rat.le_of_lt ((ofRat_lt_iff (R := R)).mp (by rw [ofRat_zero]; grind)), ?_,
+    · refine ⟨0, Rat.le_refl, ?_, fun _ => rfl, fun hpos => absurd hz (af_ne_of_gt hpos)⟩
+      rw [hz, ofRat_zero, af_sub_self, absR_zero]; exact hδ
+    · rcases exists_rat_between (R := R) (af_lt_add_pos_right (s' g) hδ) with ⟨tg, h1, h2⟩
+      refine ⟨tg, Rat.le_of_lt ((ofRat_lt_iff (R := R)).mp (by
+          rw [ofRat_zero]; exact af_lt_of_le_of_lt hs0 h1)), ?_,
         fun h0 => absurd h0 hz, fun _ => h1⟩
-      rw [absR_lt_iff]; grind
+      rw [absR_lt_iff]
+      have hneg : -δ < 0 := by have h0 := af_neg_lt_neg hδ; rwa [af_neg_zero] at h0
+      exact ⟨af_lt_trans hneg (af_sub_pos h1), af_sub_lt_of_lt_add h2⟩
   let t : Fin P.effNg → Rat := fun g => Classical.choose (ht_ex g)
   have ht := fun g => Classical.choose_spec (ht_ex g)
   have hblk_ex : ∀ j : Fin P.p, ∃ g : Fin P.effNg, P.g0 g ≤ j.val ∧ j.val < P.g1 g ∧
@@ -645,8 +851,8 @@ public theorem UnifiedProb.lift_rat_opt_to_archimedean (P : UnifiedProb) {bound 
         have h1 := rangeSumR_le_of_nonneg_single (R := R) (p := P.p) (g0 := P.g0 g) (g1 := P.g1 g)
           (f := fun k => sqR (β' k)) (fun k _ _ => sq_nonneg (β' k)) (hblk j).1 (hblk j).2.1
         have h2 := (hs' g).2
-        rw [hz, show sqR (0 : R) = 0 by unfold sqR; grind] at h2; grind
-      have hβ0 : β' j = 0 := sqR_eq_zero_iff.mp (by have := sq_nonneg (β' j); grind)
+        rw [hz, show sqR (0 : R) = 0 from mul_zero 0] at h2; exact le_trans h1 h2
+      have hβ0 : β' j = 0 := sqR_eq_zero_iff.mp (le_antisymm hle0 (sq_nonneg (β' j)))
       have hlo0 : loSat (P.lo j) 0 := by
         have h := (hβ' j).1; rw [hβ0] at h
         cases hlo : P.lo j with
@@ -657,39 +863,35 @@ public theorem UnifiedProb.lift_rat_opt_to_archimedean (P : UnifiedProb) {bound 
         cases hhi : P.hi j with
         | none => trivial
         | some h' => rw [hhi] at h; exact (ofRat_le_iff (R := R)).mp (by rw [ofRat_zero]; exact h)
-      refine ⟨0, hlo0, hhi0, ?_, fun _ => rfl, fun hpos => absurd hz (by grind)⟩
-      rw [hβ0, ofRat_zero, show (0 : R) - 0 = 0 by grind, absR_zero]; exact hδ
-    · have hpos : 0 < s' g := by grind
+      refine ⟨0, hlo0, hhi0, ?_, fun _ => rfl, fun hpos => absurd hz (af_ne_of_gt hpos)⟩
+      rw [hβ0, ofRat_zero, af_sub_self, absR_zero]; exact hδ
+    · have hpos : 0 < s' g := af_lt_of_le_of_ne hs0 (Ne.symm hz)
       have ht_gt : s' g < ofRat (R := R) (t g) := (ht g).2.2.2 hpos
-      have hΔ_pos : 0 < sqR (ofRat (R := R) (t g)) - sqR (s' g) := by
-        have := mul_pos (by grind : 0 < ofRat (R := R) (t g) - s' g)
-          (by grind : 0 < ofRat (R := R) (t g) + s' g)
-        unfold sqR; grind
+      have hΔ_pos : 0 < sqR (ofRat (R := R) (t g)) - sqR (s' g) := af_sqR_sub_pos hpos ht_gt
       let fac : R := ofRat 2 * absR (β' j) + ofRat 1
-      have hfac_pos : 0 < fac := by
-        have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg (β' j))
-        have := zero_lt_one (R := R); grind
+      have hfac_pos : 0 < fac :=
+        af_add_pos_of_nonneg_of_pos (mul_nonneg (le_of_lt ofRat_two_pos) (absR_nonneg (β' j)))
+          zero_lt_one
       let margin : R := (sqR (ofRat (R := R) (t g)) - sqR (s' g)) / ofRat (P.p : Rat)
       let δj : R := minR δ (minR (ofRat 1) (margin / fac))
       have hδj_pos : 0 < δj :=
         lt_minR hδ (lt_minR zero_lt_one (div_pos (div_pos hΔ_pos hp_pos) hfac_pos))
       rcases exists_rat_approx_in_box_opt (P.lo j) (P.hi j) (β' j) (hβ' j).1 (hβ' j).2 hδj_pos
         with ⟨qj, hloq, hhiq, hdist⟩
-      have hdist_1 : absR (ofRat (R := R) qj - β' j) ≤ ofRat 1 := by
-        have := minR_le_right δ (minR (ofRat 1) (margin / fac))
-        have := minR_le_left (ofRat (R := R) 1) (margin / fac); grind
-      have hdist_m : absR (ofRat (R := R) qj - β' j) ≤ margin / fac := by
-        have := minR_le_right δ (minR (ofRat 1) (margin / fac))
-        have := minR_le_right (ofRat (R := R) 1) (margin / fac); grind
-      have hdist_δ : absR (ofRat (R := R) qj - β' j) < δ := by
-        have := minR_le_left δ (minR (ofRat 1) (margin / fac)); grind
+      have hdist_1 : absR (ofRat (R := R) qj - β' j) ≤ ofRat 1 :=
+        le_of_lt (af_lt_of_lt_of_le hdist (le_trans (minR_le_right _ _) (minR_le_left _ _)))
+      have hdist_m : absR (ofRat (R := R) qj - β' j) ≤ margin / fac :=
+        le_of_lt (af_lt_of_lt_of_le hdist (le_trans (minR_le_right _ _) (minR_le_right _ _)))
+      have hdist_δ : absR (ofRat (R := R) qj - β' j) < δ :=
+        af_lt_of_lt_of_le hdist (minR_le_left _ _)
       refine ⟨qj, hloq, hhiq, hdist_δ, fun h0 => absurd h0 hz, fun _ => ?_⟩
       have hle2 : absR (sqR (ofRat (R := R) qj) - sqR (β' j)) ≤ fac * (margin / fac) :=
         le_trans (sqR_sub_absR_le (β' j) (ofRat qj))
-          (le_trans (mul_le_mul_of_nonneg_right (by dsimp only [fac]; grind) (absR_nonneg _))
+          (le_trans (mul_le_mul_of_nonneg_right
+              (add_le_add_left hdist_1 (ofRat 2 * absR (β' j))) (absR_nonneg _))
             (mul_le_mul_of_nonneg_left hdist_m (le_of_lt hfac_pos)))
-      rw [mul_comm, div_mul_cancel (by grind)] at hle2
-      have := le_absR (sqR (ofRat (R := R) qj) - sqR (β' j)); grind
+      rw [mul_comm, div_mul_cancel (af_ne_of_gt hfac_pos)] at hle2
+      exact le_trans (le_absR _) hle2
   let q : RVec P.p := fun j => Classical.choose (hq_ex j)
   have hq := fun j => Classical.choose_spec (hq_ex j)
   have hq_norm : P.NormBounds q t := by
@@ -704,15 +906,12 @@ public theorem UnifiedProb.lift_rat_opt_to_archimedean (P : UnifiedProb) {bound 
           · simp only [hr]
             have hgb : g = blk j := (hblk j).2.2 g hr
             have hqj0 : q j = 0 := (hq j).2.2.2.1 (hgb ▸ hz)
-            rw [hqj0, ofRat_zero]; unfold sqR; grind
+            rw [hqj0, ofRat_zero]; exact mul_zero 0
           · simp [hr]), finSumR_zero]
       rw [h0]; exact sq_nonneg _
-    · have hpos : 0 < s' g := by have := (hs' g).1; grind
-      have hΔ_nn : 0 ≤ (sqR (ofRat (R := R) (t g)) - sqR (s' g)) / ofRat (P.p : Rat) := by
-        have ht_gt := (ht g).2.2.2 hpos
-        have := mul_pos (by grind : 0 < ofRat (R := R) (t g) - s' g)
-          (by grind : 0 < ofRat (R := R) (t g) + s' g)
-        exact div_nonneg (by unfold sqR; grind) hp_pos
+    · have hpos : 0 < s' g := af_lt_of_le_of_ne (hs' g).1 (Ne.symm hz)
+      have hΔ_nn : 0 ≤ (sqR (ofRat (R := R) (t g)) - sqR (s' g)) / ofRat (P.p : Rat) :=
+        div_nonneg (le_of_lt (af_sqR_sub_pos hpos ((ht g).2.2.2 hpos))) hp_pos
       have hdiff_le :
           rangeSumR (P.g0 g) (P.g1 g) (fun j => sqR (ofRat (R := R) (q j))) -
           rangeSumR (P.g0 g) (P.g1 g) (fun j => sqR (β' j)) ≤
@@ -731,19 +930,19 @@ public theorem UnifiedProb.lift_rat_opt_to_archimedean (P : UnifiedProb) {bound 
                 (hq j).2.2.2.2 (hgb ▸ hpos)
               simp only [← hgb] at hstep; exact hstep
             · simp only [hr, ↓reduceIte]; exact hΔ_nn
-        rwa [finSumR_const, mul_comm, div_mul_cancel (by grind)] at hs
-      have := (hs' g).2; grind
+        rwa [finSumR_const, mul_comm, div_mul_cancel (af_ne_of_gt hp_pos)] at hs
+      exact af_le_of_sub_le_sub hdiff_le (hs' g).2
   have hbd : ofRat (R := R) bound ≤ P.objR (fun j => ofRat (q j)) (fun g => ofRat (t g)) := by
     rw [P.objR_ofRat]; exact ofRat_le (hrat q t (fun j => ⟨(hq j).1, (hq j).2.1⟩) hq_norm)
   have hnear := hcont (fun j => ofRat (q j)) (fun g => ofRat (t g))
     (fun j => (hq j).2.2.1) (fun g => (ht g).2.1)
-  have := le_absR (P.objR (fun j => ofRat (q j)) (fun g => ofRat (t g)) - P.objR β' s'); grind
+  exact af_lt_add_of_le_of_absR_sub_lt hbd hnear
 
 private theorem cardFeas_of_eq {p : Nat} {mode : CardMode} {q : RVec p} {β' : Fin p → R}
     (hcard : CardFeasR mode β') (heq : supportCount q = supportSizeR β') : CardFeas mode q := by
   cases mode with
-  | atMost K => unfold CardFeas; unfold CardFeasR at hcard; omega
-  | exact K => unfold CardFeas; unfold CardFeasR at hcard; omega
+  | atMost K => unfold CardFeas; unfold CardFeasR at hcard; rw [heq]; exact hcard
+  | exact K => unfold CardFeas; unfold CardFeasR at hcard; rw [heq]; exact hcard
 
 /-- Extended-box (`Option Rat`) support- and `MinEffectFeas`-preserving rational approximation
 (covers finite boxes `[lo, hi]`, nonnegative half-lines `[0, +∞)`, and unconstrained `(-∞, +∞)`). -/
@@ -759,11 +958,16 @@ public theorem exists_rat_approx_in_box_opt_min_effect (lo hi : Option Rat) (δ 
   have hlo' : ofRat (R := R) lo' ≤ x := by
     cases lo with
     | some l => exact hlo
-    | none => dsimp only [lo']; rw [ofRat_neg, ofRat_add]; have := zero_lt_one (R := R); grind
+    | none =>
+      dsimp only [lo']; rw [ofRat_neg, ofRat_add]
+      have h1 := af_neg_le_neg (le_of_lt (af_lt_trans hM2 (af_lt_add_pos_right _ zero_lt_one)))
+      rwa [af_neg_neg] at h1
   have hhi' : x ≤ ofRat (R := R) hi' := by
     cases hi with
     | some h => exact hhi
-    | none => dsimp only [hi']; rw [ofRat_add]; have := zero_lt_one (R := R); grind
+    | none =>
+      dsimp only [hi']; rw [ofRat_add]
+      exact le_of_lt (af_lt_trans hM1 (af_lt_add_pos_right _ zero_lt_one))
   rcases exists_rat_approx_in_box_min_effect lo' hi' δ hδ x hlo' hhi' hme hε with
     ⟨q, hql, hqh, hsupp, hmeq, hdist⟩
   refine ⟨q, ?_, ?_, hsupp, hmeq, hdist⟩
@@ -808,12 +1012,13 @@ public theorem UnifiedProb.exists_rat_approx_l0_same_supp (P : UnifiedProb) (lam
       simp [h0, h0q]
   have hdiff : P.l0ObjR lam0 (fun j => ofRat (R := R) (q j)) - P.l0ObjR lam0 β' =
       P.objR (fun j => ofRat (R := R) (q j)) (fun _ => 0) - P.objR β' (fun _ => 0) := by
-    rw [P.l0ObjR_eq_objR_add_l0 lam0 hbwen, P.l0ObjR_eq_objR_add_l0 lam0 hbwen, hl0_same]; grind
+    rw [P.l0ObjR_eq_objR_add_l0 lam0 hbwen, P.l0ObjR_eq_objR_add_l0 lam0 hbwen, hl0_same]
+    exact af_add_sub_add_right _ _ _
   refine ⟨q, fun j => ⟨(hq j).1, (hq j).2.1⟩, fun j => (hq j).2.2.1, hcard_eq,
     fun j => (hq j).2.2.2.1, ?_⟩
   rw [hdiff]
   exact hcont (fun j => ofRat (q j)) (fun _ => 0) (fun j => (hq j).2.2.2.2) (fun _ => by
-    rw [show (0 : R) - 0 = 0 by grind, absR_zero]; exact hδ_pos)
+    rw [af_sub_self, absR_zero]; exact hδ_pos)
 
 /-- Core support- & `MinEffectFeas`-preserving rational approximation for `L0BwenProb`. -/
 public theorem L0BwenProb.exists_rat_approx_same_supp {m p : Nat} (P : L0BwenProb m p)
@@ -847,7 +1052,7 @@ public theorem L0BwenProb.exists_rat_approx_same_supp {m p : Nat} (P : L0BwenPro
       simp [h0, h0q]
   have hdiff : P.objR (fun j => ofRat (R := R) (q j)) - P.objR β' =
       P.toBwenProblem.objR (fun j => ofRat (R := R) (q j)) - P.toBwenProblem.objR β' := by
-    rw [P.objR_eq_bwen_add_l0, P.objR_eq_bwen_add_l0, hl0_same]; grind
+    rw [P.objR_eq_bwen_add_l0, P.objR_eq_bwen_add_l0, hl0_same]; exact af_add_sub_add_right _ _ _
   refine ⟨q, fun j => ⟨(hq j).1, (hq j).2.1⟩, fun j => (hq j).2.2.1, hcard_eq,
     fun j => (hq j).2.2.2.1, ?_⟩
   rw [hdiff]; exact hcont (fun j => ofRat (q j)) (fun j => (hq j).2.2.2.2)
@@ -862,7 +1067,7 @@ public theorem L0BwenProb.lift_rat_l0_opt_to_archimedean {m p : Nat} (P : L0Bwen
   rcases P.exists_rat_approx_same_supp Rat.le_refl β' hβ' hme0 hε with ⟨q, hq_feas, _, _, _, hnear⟩
   have hbd : ofRat (R := R) bound ≤ P.objR (fun j => ofRat (q j)) := by
     rw [P.objR_ofRat]; exact ofRat_le (hrat q hq_feas)
-  have := le_absR (P.objR (fun j => ofRat (q j)) - P.objR β'); grind
+  exact af_lt_add_of_le_of_absR_sub_lt hbd hnear
 
 /-- **Universal `ℚ^p → R^p` Cardinality-Constrained (`‖β‖₀ ≤ K` and `‖β‖₀ = K`) `ℓ₀` Lift:** -/
 public theorem L0BwenProb.lift_rat_card_opt_to_archimedean {m p : Nat} (P : L0BwenProb m p)
@@ -877,7 +1082,7 @@ public theorem L0BwenProb.lift_rat_card_opt_to_archimedean {m p : Nat} (P : L0Bw
     ⟨q, hq_feas, _, hcard_eq, _, hnear⟩
   have hbd : ofRat (R := R) bound ≤ P.objR (fun j => ofRat (q j)) := by
     rw [P.objR_ofRat]; exact ofRat_le (hrat q hq_feas (cardFeas_of_eq hcard hcard_eq))
-  have := le_absR (P.objR (fun j => ofRat (q j)) - P.objR β'); grind
+  exact af_lt_add_of_le_of_absR_sub_lt hbd hnear
 
 /-- **Universal `ℚ^p → R^p` Cardinality + `MinEffectFeas` `ℓ₀` Lift:** -/
 public theorem L0BwenProb.lift_rat_min_effect_opt_to_archimedean {m p : Nat} (P : L0BwenProb m p)
@@ -891,7 +1096,7 @@ public theorem L0BwenProb.lift_rat_min_effect_opt_to_archimedean {m p : Nat} (P 
     ⟨q, hq_feas, _, hcard_eq, hq_me, hnear⟩
   have hbd : ofRat (R := R) bound ≤ P.objR (fun j => ofRat (q j)) := by
     rw [P.objR_ofRat]; exact ofRat_le (hrat q hq_feas (cardFeas_of_eq hcard hcard_eq) hq_me)
-  have := le_absR (P.objR (fun j => ofRat (q j)) - P.objR β'); grind
+  exact af_lt_add_of_le_of_absR_sub_lt hbd hnear
 
 private theorem lift_topm_rashomon_core {m p : Nat} {P : L0BwenProb m p} {mode : CardMode}
     {δ_min : Rat} (hδ0 : 0 ≤ δ_min) {M : Nat} {pool : TopMPool p} {tol : Rat}
@@ -928,13 +1133,16 @@ private theorem lift_topm_rashomon_core {m p : Nat} {P : L0BwenProb m p} {mode :
         hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hq_supp j).symm.trans (hsq j)
       have hq_opt := (hout q hq_feas (cardFeas_of_eq hcard hq_card_eq) hq_me hq_not).2.2
       have hbd : ofRat (R := R) (pool.pHi (M - 1) - tol) ≤ P.objR (fun j => ofRat (q j)) := by
-        rw [P.objR_ofRat]; exact ofRat_le (by grind)
-      have := le_absR (P.objR (fun j => ofRat (q j)) - P.objR β'); grind
+        rw [P.objR_ofRat]; exact ofRat_le (r_sub_le_swap hq_opt)
+      exact af_lt_add_of_le_of_absR_sub_lt hbd hnear
     rw [ofRat_sub] at hbound
     have hobj_mR : P.objR (fun j => ofRat (R := R) (pool.beta (M - 1) j)) ≤
         ofRat (pool.pHi (M - 1)) := by
-      rw [P.objR_ofRat]; exact ofRat_le (hvalid.2.1 (M - 1) (by omega)).2.2
-    exact ⟨hfull, hMpos, by grind, by grind⟩
+      rw [P.objR_ofRat]
+      have hlt : M - 1 < pool.len := by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one
+      exact ofRat_le (hvalid.2.1 (M - 1) hlt).2.2
+    have h1 := af_sub_le_swap hbound
+    exact ⟨hfull, hMpos, h1, le_trans (af_sub_le hobj_mR (le_refl _)) h1⟩
   · intro a ha β' hβ' hcard hme hsupp
     have hbound : ofRat (R := R) (pool.pHi a - tol) ≤ P.objR β' := by
       apply le_of_forall_pos_lt; intro ε hε
@@ -944,12 +1152,13 @@ private theorem lift_topm_rashomon_core {m p : Nat} {P : L0BwenProb m p} {mode :
         have hs := hsupp j; rw [ofRat_eq_zero_iff] at hs; exact (hq_supp j).trans hs
       have hq_opt := hin a ha q hq_feas (cardFeas_of_eq hcard hq_card_eq) hq_me hq_supp_a
       have hbd : ofRat (R := R) (pool.pHi a - tol) ≤ P.objR (fun j => ofRat (q j)) := by
-        rw [P.objR_ofRat]; exact ofRat_le (by grind)
-      have := le_absR (P.objR (fun j => ofRat (q j)) - P.objR β'); grind
+        rw [P.objR_ofRat]; exact ofRat_le (r_sub_le_swap hq_opt)
+      exact af_lt_add_of_le_of_absR_sub_lt hbd hnear
     rw [ofRat_sub] at hbound
     have hobj_aR : P.objR (fun j => ofRat (R := R) (pool.beta a j)) ≤ ofRat (pool.pHi a) := by
       rw [P.objR_ofRat]; exact ofRat_le (hvalid.2.1 a ha).2.2
-    exact ⟨by grind, by grind⟩
+    have h1 := af_sub_le_swap hbound
+    exact ⟨h1, le_trans (af_sub_le hobj_aR (le_refl _)) h1⟩
 
 /-- **Universal `ℚ^p → R^p` Top-`M` Rashomon Pool Optimality Lift (`<= std3`):** -/
 public theorem L0BwenProb.lift_topm_rashomon_to_archimedean {m p : Nat} {P : L0BwenProb m p}
@@ -1005,63 +1214,75 @@ variable {R : Type u} [ArchimedeanField R]
 
 private theorem le_convex_comb {a b t l : R} (ht0 : 0 ≤ t) (ht1 : t ≤ ofRat 1)
     (ha : l ≤ a) (hb : l ≤ b) : l ≤ (ofRat 1 - t) * a + t * b := by
-  have := mul_le_mul_of_nonneg_left ha (by grind : (0 : R) ≤ ofRat 1 - t)
-  have := mul_le_mul_of_nonneg_left hb ht0; grind
+  have h1 := mul_le_mul_of_nonneg_left ha (af_sub_nn ht1)
+  have h2 := mul_le_mul_of_nonneg_left hb ht0
+  have hs := af_add_le h1 h2; rwa [af_convex_self] at hs
 
 private theorem convex_comb_le {a b t u : R} (ht0 : 0 ≤ t) (ht1 : t ≤ ofRat 1)
     (ha : a ≤ u) (hb : b ≤ u) : (ofRat 1 - t) * a + t * b ≤ u := by
-  have := mul_le_mul_of_nonneg_left ha (by grind : (0 : R) ≤ ofRat 1 - t)
-  have := mul_le_mul_of_nonneg_left hb ht0; grind
+  have h1 := mul_le_mul_of_nonneg_left ha (af_sub_nn ht1)
+  have h2 := mul_le_mul_of_nonneg_left hb ht0
+  have hs := af_add_le h1 h2; rwa [af_convex_self] at hs
 
 /-- Shared `t → 0+` strong-convexity extraction yielding `ofRat ρMin * D ≤ ofRat (2 * tol)`. -/
 private theorem strong_convexity_finish {F_star F_out D : R} {ρMin tol : Rat}
-    (hρPos : 0 < ρMin) (hD : 0 ≤ D) (hle_opt : F_star ≤ F_out)
+    (_hρPos : 0 < ρMin) (_hD : 0 ≤ D) (hle_opt : F_star ≤ F_out)
     (hgap : F_out - F_star ≤ ofRat tol)
     (hstep : ∀ t : R, 0 < t → t < ofRat 1 →
       F_star ≤ (ofRat 1 - t) * F_star + t * F_out - ofRat (ρMin / 2) * t * (ofRat 1 - t) * D) :
     ofRat (R := R) ρMin * D ≤ ofRat (2 * tol) := by
-  have htol_nn : (0 : R) ≤ ofRat tol := by grind
+  have htol_nn : (0 : R) ≤ ofRat tol := le_trans (af_sub_nn hle_opt) hgap
   have h2tol_nn : (0 : R) ≤ ofRat (2 * tol) := by
     rw [ofRat_mul]; exact mul_nonneg (le_of_lt ofRat_two_pos) htol_nn
   let A : R := ofRat ρMin * D
   let B : R := ofRat (2 * tol)
-  have hA_nn : 0 ≤ A := mul_nonneg (le_of_lt (ofRat_pos hρPos)) hD
   have hbound : ∀ t : R, 0 < t → t < ofRat 1 → (ofRat 1 - t) * A ≤ B := by
     intro t ht0 ht1
     have hs := hstep t ht0 ht1
+    rw [af_convex_eq_add_mul_sub] at hs
     have hmul_gap := mul_le_mul_of_nonneg_left hgap (le_of_lt ht0)
-    have hmul_t : t * (ofRat (ρMin / 2) * (ofRat 1 - t) * D) ≤ t * ofRat tol := by grind
+    have hmul_t : t * (ofRat (ρMin / 2) * (ofRat 1 - t) * D) ≤ t * ofRat tol := by
+      rw [show t * (ofRat (ρMin / 2) * (ofRat 1 - t) * D) =
+        ofRat (ρMin / 2) * t * (ofRat 1 - t) * D by ac_rfl]
+      exact le_trans (af_le_of_le_add_sub hs) hmul_gap
     have hcancel_t : ofRat (ρMin / 2) * (ofRat 1 - t) * D ≤ ofRat tol := by
       by_cases hle : ofRat (ρMin / 2) * (ofRat 1 - t) * D ≤ ofRat tol
       · exact hle
       · exfalso
-        have := mul_lt_mul_of_pos_left (by grind :
-          ofRat tol < ofRat (ρMin / 2) * (ofRat 1 - t) * D) ht0; grind
+        exact af_not_le_of_lt (mul_lt_mul_of_pos_left (af_lt_of_not_le hle) ht0) hmul_t
     have hmul2 := mul_le_mul_of_nonneg_left hcancel_t (le_of_lt (ofRat_two_pos (R := R)))
     have h2_eq : ofRat (R := R) 2 * ofRat (ρMin / 2) = ofRat ρMin := by
-      rw [← ofRat_mul, show (2 : Rat) * (ρMin / 2) = ρMin by grind]
-    dsimp only [A, B]; rw [ofRat_mul, ← h2_eq]; grind
+      rw [← ofRat_mul, r_mul_div_cancel (by decide : (2 : Rat) ≠ 0)]
+    dsimp only [A, B]; rw [ofRat_mul, ← h2_eq]
+    rwa [show ofRat (R := R) 2 * (ofRat (ρMin / 2) * (ofRat 1 - t) * D) =
+      (ofRat 1 - t) * (ofRat 2 * ofRat (ρMin / 2) * D) by ac_rfl] at hmul2
   by_cases hle : A ≤ B
   · exact hle
   · exfalso
-    have hApos : 0 < A := by grind
-    have hgapAB : 0 < A - B := by grind
+    have hBA : B < A := af_lt_of_not_le hle
+    have hApos : 0 < A := af_lt_of_le_of_lt h2tol_nn hBA
+    have hgapAB : 0 < A - B := af_sub_pos hBA
     let t : R := minR (ofRat (1 / 2)) ((A - B) / (ofRat 2 * A))
     have ht_pos : 0 < t := lt_minR ofRat_half_pos (div_pos hgapAB (mul_pos ofRat_two_pos hApos))
-    have ht_lt1 : t < ofRat 1 := by
-      have := minR_le_left (ofRat (R := R) (1 / 2)) ((A - B) / (ofRat 2 * A))
-      have := ofRat_lt (R := R) (by grind : (1 / 2 : Rat) < 1); grind
+    have hhalf_lt1 : ofRat (R := R) (1 / 2) < ofRat 1 := by
+      have h2h : ofRat (R := R) (1 / 2) + ofRat (1 / 2) = ofRat 1 := by
+        rw [← af_two_mul, ← ofRat_mul, r_mul_div_cancel (by decide : (2 : Rat) ≠ 0)]
+      rw [← h2h]; exact af_lt_add_pos_right _ ofRat_half_pos
+    have ht_lt1 : t < ofRat 1 := af_lt_of_le_of_lt (minR_le_left _ _) hhalf_lt1
     have hts := hbound t ht_pos ht_lt1
     have hmul := mul_le_mul_of_nonneg_right (minR_le_right _ _ : t ≤ (A - B) / (ofRat 2 * A))
       (le_of_lt hApos)
     have hcancel : (A - B) / (ofRat 2 * A) * A = (A - B) / ofRat 2 := by
-      have h2ne : ofRat (R := R) 2 ≠ 0 := by have := ofRat_two_pos (R := R); grind
+      have h2ne : ofRat (R := R) 2 ≠ 0 := af_ne_of_gt ofRat_two_pos
       apply mul_right_cancel h2ne
       rw [div_mul_cancel h2ne, show (A - B) / (ofRat 2 * A) * A * ofRat 2 =
-        (A - B) / (ofRat 2 * A) * (ofRat 2 * A) by grind, div_mul_cancel (by grind)]
+        (A - B) / (ofRat 2 * A) * (ofRat 2 * A) by ac_rfl,
+        div_mul_cancel (af_ne_of_gt (mul_pos ofRat_two_pos hApos))]
     rw [hcancel] at hmul
-    have hhalf : (A - B) / ofRat 2 < A - B := by rw [div_lt_iff ofRat_two_pos]; grind
-    grind
+    have hhalf : (A - B) / ofRat 2 < A - B := by
+      rw [div_lt_iff ofRat_two_pos, mul_comm, af_two_mul]; exact af_lt_add_pos_right _ hgapAB
+    rw [af_sub_mul, one_mul] at hts
+    exact af_not_le_of_lt (af_lt_of_le_of_lt hmul hhalf) (af_sub_le_swap hts)
 
 private theorem asym_l1_convex {lp ln : Rat} (hlam : 0 ≤ lp + ln)
     {t a b : R} (ht0 : 0 ≤ t) (ht1 : t ≤ ofRat 1) :
@@ -1074,9 +1295,19 @@ private theorem asym_l1_convex {lp ln : Rat} (hlam : 0 ≤ lp + ln)
     rw [← ofRat_add]; exact div_nonneg (ofRat_nonneg hlam) ofRat_two_pos
   have habs : absR z ≤ (ofRat 1 - t) * absR a + t * absR b := by
     dsimp only [z]; have ht := absR_triangle ((ofRat 1 - t) * a) (t * b)
-    rwa [absR_mul, absR_mul, absR_of_nonneg (by grind : (0 : R) ≤ ofRat 1 - t),
-      absR_of_nonneg ht0] at ht
-  have := mul_le_mul_of_nonneg_left habs hcoeff_nn; dsimp only [z]; grind
+    rwa [absR_mul, absR_mul, absR_of_nonneg (af_sub_nn ht1), absR_of_nonneg ht0] at ht
+  have hm := add_le_add_right (mul_le_mul_of_nonneg_left habs hcoeff_nn)
+    (((ofRat lp - ofRat ln) / ofRat 2) * z)
+  dsimp only [z] at hm ⊢
+  have heq :
+      ((ofRat lp + ofRat ln) / ofRat 2) * ((ofRat 1 - t) * absR a + t * absR b) +
+        ((ofRat lp - ofRat ln) / ofRat 2) * ((ofRat 1 - t) * a + t * b) =
+      (ofRat 1 - t) *
+          (((ofRat lp + ofRat ln) / ofRat 2) * absR a + ((ofRat lp - ofRat ln) / ofRat 2) * a) +
+        t * (((ofRat lp + ofRat ln) / ofRat 2) * absR b +
+          ((ofRat lp - ofRat ln) / ofRat 2) * b) := by
+    simp only [left_distrib]; ac_rfl
+  rwa [heq] at hm
 
 private theorem penCoordR_strongly_convex {lp ln ρ ρMin : Rat}
     (hlam : 0 ≤ lp + ln) (hρMin : ofRat (R := R) ρMin ≤ ofRat ρ)
@@ -1090,11 +1321,26 @@ private theorem penCoordR_strongly_convex {lp ln ρ ρMin : Rat}
   have hl1 := asym_l1_convex (R := R) hlam ht0 ht1 (a := a) (b := b)
   have hρ_le : ofRat (R := R) (ρMin / 2) ≤ ofRat (ρ / 2) := by
     rw [ofRat_div ρMin 2 (by decide), ofRat_div ρ 2 (by decide), div_le_iff ofRat_two_pos,
-      div_mul_cancel (by have := ofRat_two_pos (R := R); grind)]
+      div_mul_cancel (af_ne_of_gt ofRat_two_pos)]
     exact hρMin
   have hmul := mul_le_mul_of_nonneg_right hρ_le
-    (mul_nonneg (mul_nonneg ht0 (by grind : (0 : R) ≤ ofRat 1 - t)) (sq_nonneg (b - a)))
-  dsimp only [z] at hl1 ⊢; rw [sqR_convex_comb t a b]; grind
+    (mul_nonneg (mul_nonneg ht0 (af_sub_nn ht1)) (sq_nonneg (b - a)))
+  have hsq : ofRat (ρ / 2) * sqR z ≤
+      (ofRat 1 - t) * (ofRat (ρ / 2) * sqR a) + t * (ofRat (ρ / 2) * sqR b) -
+      ofRat (ρMin / 2) * t * (ofRat 1 - t) * sqR (b - a) := by
+    dsimp only [z]
+    rw [sqR_convex_comb t a b, af_mul_sub, left_distrib,
+      show ofRat (ρ / 2) * ((ofRat 1 - t) * sqR a) = (ofRat 1 - t) * (ofRat (ρ / 2) * sqR a) by
+        ac_rfl,
+      show ofRat (ρ / 2) * (t * sqR b) = t * (ofRat (ρ / 2) * sqR b) by ac_rfl,
+      show ofRat (ρMin / 2) * t * (ofRat 1 - t) * sqR (b - a) =
+        ofRat (ρMin / 2) * (t * (ofRat 1 - t) * sqR (b - a)) by ac_rfl,
+      show ofRat (ρ / 2) * (t * (ofRat 1 - t) * sqR (b - a)) =
+        ofRat (ρ / 2) * (t * (ofRat 1 - t) * sqR (b - a)) from rfl]
+    exact af_sub_le (le_refl _) hmul
+  have htot := af_add_le hl1 hsq
+  dsimp only [z] at htot ⊢
+  rwa [af_convex_add_sub] at htot
 
 private theorem dataFit_convex {m p : Nat} (X : Fin m → Fin p → Rat) (y : RVec m)
     {t : R} (ht0 : 0 ≤ t) (ht1 : t ≤ ofRat 1) (a b : Fin p → R) :
@@ -1112,17 +1358,22 @@ private theorem dataFit_convex {m p : Nat} (X : Fin m → Fin p → Rat) (y : RV
       ofRat (y i) - finSumR (fun j => ofRat (X i j) * z j) = (ofRat 1 - t) * ra i + t * rb i := by
     intro i; dsimp only [z, ra, rb]
     rw [finSumR_congr (g := fun j => (ofRat 1 - t) * (ofRat (X i j) * a j) +
-        t * (ofRat (X i j) * b j)) (fun j => by grind),
-      finSumR_add, finSumR_mul_left, finSumR_mul_left]; grind
+        t * (ofRat (X i j) * b j)) (fun j => by rw [left_distrib]; congr 1 <;> ac_rfl),
+      finSumR_add, finSumR_mul_left, finSumR_mul_left]
+    exact af_convex_sub _ _ _ _
   have hsum : normSqR (fun i => ofRat (y i) - finSumR (fun j => ofRat (X i j) * z j)) ≤
       (ofRat 1 - t) * normSqR ra + t * normSqR rb := by
     unfold normSqR; rw [← finSumR_mul_left, ← finSumR_mul_left, ← finSumR_add]
     refine finSumR_le fun i => ?_
     dsimp only; rw [hres i, sqR_convex_comb t (ra i) (rb i)]
-    have := mul_nonneg (mul_nonneg ht0 (by grind : (0 : R) ≤ ofRat 1 - t)) (sq_nonneg (rb i - ra i))
-    grind
+    exact af_sub_le_self _ (mul_nonneg (mul_nonneg ht0 (af_sub_nn ht1)) (sq_nonneg (rb i - ra i)))
   have hm := mul_le_mul_of_nonneg_left hsum (le_of_lt ofRat_half_pos)
-  dsimp only [ra, rb] at hm; grind
+  rw [left_distrib,
+    show ofRat (1 / 2) * ((ofRat 1 - t) * normSqR ra) =
+      (ofRat 1 - t) * (ofRat (1 / 2) * normSqR ra) by ac_rfl,
+    show ofRat (1 / 2) * (t * normSqR rb) =
+      t * (ofRat (1 / 2) * normSqR rb) by ac_rfl] at hm
+  exact hm
 
 /-- **Sharp Strong-Convexity Primal Distance Theorem for `BwenProblem` (`<= std3`):** -/
 public theorem BwenProblem.primal_dist_sq_le {m n : Nat} (P : BwenProblem m n)
@@ -1149,7 +1400,9 @@ public theorem BwenProblem.primal_dist_sq_le {m n : Nat} (P : BwenProblem m n)
     exact finSumR_le fun j =>
       penCoordR_strongly_convex (R := R) (P.hlam j) (hρ j) (le_of_lt ht0) (le_of_lt ht1)
         (a := βStar j) (b := βOut j)
-  unfold BwenProblem.objR BwenProblem.resR BwenProblem.matVecR at hopt ⊢; grind
+  unfold BwenProblem.objR BwenProblem.resR BwenProblem.matVecR at hopt ⊢
+  have htot := le_trans hopt (af_add_le hfit hpen)
+  rwa [af_convex_add_sub] at htot
 
 /-- Equivalent divided form: `‖βOut - βStar‖₂² ≤ ofRat (2 * tol / ρMin)`. -/
 public theorem BwenProblem.primal_dist_sq_div_le {m n : Nat} (P : BwenProblem m n)
@@ -1160,7 +1413,8 @@ public theorem BwenProblem.primal_dist_sq_div_le {m n : Nat} (P : BwenProblem m 
     (hmin : ∀ z : Fin n → R, P.BoxFeasR z → P.objR βStar ≤ P.objR z) :
     normSqR (fun j => βOut j - βStar j) ≤ ofRat (R := R) (2 * tol / ρMin) := by
   have h := P.primal_dist_sq_le hOut hStar hρPos hρ hgap hmin
-  rw [ofRat_div (2 * tol) ρMin (by grind), le_div_iff (ofRat_pos hρPos)]; grind
+  rw [ofRat_div (2 * tol) ρMin (Rat.ne_of_gt hρPos), le_div_iff (ofRat_pos hρPos), mul_comm]
+  exact h
 
 /-- **End-to-End Rational Certificate → Real Primal Distance (`BwenProblem`, `<= std3`):** -/
 public theorem BwenProblem.primal_dist_sq_le_of_rat_opt {m n : Nat} (P : BwenProblem m n)
@@ -1173,9 +1427,10 @@ public theorem BwenProblem.primal_dist_sq_le_of_rat_opt {m n : Nat} (P : BwenPro
     ofRat (R := R) ρMin * normSqR (fun j => ofRat (βOut j) - βStar j) ≤ ofRat (2 * tol) ∧
     normSqR (fun j => ofRat (βOut j) - βStar j) ≤ ofRat (2 * tol / ρMin) := by
   have hlift := P.lift_rat_opt_to_archimedean (R := R) (bound := P.obj βOut - tol)
-    (fun γ hγ => by have := hrat γ hγ; grind) βStar hStar
+    (fun γ hγ => r_sub_le_swap (hrat γ hγ)) βStar hStar
   rw [ofRat_sub, ← P.objR_ofRat] at hlift
-  have hgap : P.objR (fun j => ofRat (R := R) (βOut j)) - P.objR βStar ≤ ofRat tol := by grind
+  have hgap : P.objR (fun j => ofRat (R := R) (βOut j)) - P.objR βStar ≤ ofRat tol :=
+    af_sub_le_swap hlift
   have hOutR := (P.boxFeasR_ofRat_iff (R := R) βOut).mpr hOut
   have hρR : ∀ j, ofRat (R := R) ρMin ≤ ofRat (P.rho j) := fun j => ofRat_le (hρ j)
   exact ⟨P.primal_dist_sq_le hOutR hStar hρPos hρR hgap hmin,
@@ -1187,16 +1442,15 @@ private theorem normBoundsR_convex (P : UnifiedProb)
     {t : R} (ht0 : 0 ≤ t) (ht1 : t ≤ ofRat 1) :
     P.NormBoundsR (fun j => (ofRat 1 - t) * a j + t * b j)
       (fun g => (ofRat 1 - t) * sa g + t * sb g) := by
-  intro g; have hsa := (ha g).1; have hsb := (hb g).1; have h1mt : 0 ≤ ofRat 1 - t := by grind
-  refine ⟨by have := mul_nonneg h1mt hsa; have := mul_nonneg ht0 hsb; grind, ?_⟩
+  intro g; have hsa := (ha g).1; have hsb := (hb g).1; have h1mt : 0 ≤ ofRat 1 - t := af_sub_nn ht1
+  refine ⟨af_an (mul_nonneg h1mt hsa) (mul_nonneg ht0 hsb), ?_⟩
   have hcs := rangeSumR_cauchy_schwarz (R := R) (P.g0 g) (P.g1 g) a b
   have hprod : sqR (rangeSumR (P.g0 g) (P.g1 g) (fun j => a j * b j)) ≤ sqR (sa g * sb g) := by
     have hna := rangeSumR_nonneg (R := R) (p := P.p) (g0 := P.g0 g) (g1 := P.g1 g)
       (f := fun j => sqR (a j)) (fun j _ _ => sq_nonneg (a j))
-    have := mul_le_mul_of_nonneg_left (hb g).2 hna
-    have := mul_le_mul_of_nonneg_right (ha g).2 (sq_nonneg (sb g))
-    have : sqR (sa g) * sqR (sb g) = sqR (sa g * sb g) := by unfold sqR; grind
-    grind
+    rw [af_sqR_mul]
+    exact le_trans hcs (le_trans (mul_le_mul_of_nonneg_left (hb g).2 hna)
+      (mul_le_mul_of_nonneg_right (ha g).2 (sq_nonneg (sb g))))
   have hdot_le : rangeSumR (P.g0 g) (P.g1 g) (fun j => a j * b j) ≤ sa g * sb g :=
     le_of_sqR_le (mul_nonneg hsa hsb) hprod
   have hexp : rangeSumR (P.g0 g) (P.g1 g) (fun j => sqR ((ofRat 1 - t) * a j + t * b j)) =
@@ -1205,13 +1459,19 @@ private theorem normBoundsR_convex (P : UnifiedProb)
       sqR t * rangeSumR (P.g0 g) (P.g1 g) (fun j => sqR (b j)) := by
     rw [← rangeSumR_mul_left, ← rangeSumR_mul_left, ← rangeSumR_mul_left,
       ← rangeSumR_add, ← rangeSumR_add]
-    exact rangeSumR_congr fun j _ _ => by unfold sqR; grind
+    exact rangeSumR_congr fun j _ _ => by
+      rw [af_sqR_add, af_sqR_mul, af_sqR_mul,
+        show ofRat 2 * ((ofRat 1 - t) * a j) * (t * b j) =
+          ofRat 2 * t * (ofRat 1 - t) * (a j * b j) by ac_rfl]
   rw [hexp]
   have hm1 := mul_le_mul_of_nonneg_left (ha g).2 (sq_nonneg (ofRat 1 - t))
   have hm2 := mul_le_mul_of_nonneg_left hdot_le
     (mul_nonneg (mul_nonneg (le_of_lt ofRat_two_pos) ht0) h1mt)
   have hm3 := mul_le_mul_of_nonneg_left (hb g).2 (sq_nonneg t)
-  unfold sqR at hm1 hm3 ⊢; grind
+  rw [af_sqR_add, af_sqR_mul, af_sqR_mul,
+    show ofRat 2 * ((ofRat 1 - t) * sa g) * (t * sb g) =
+      ofRat 2 * t * (ofRat 1 - t) * (sa g * sb g) by ac_rfl]
+  exact af_add_le (af_add_le hm1 hm2) hm3
 
 /-- **Sharp Strong-Convexity Primal Distance Theorem for `UnifiedProb` (`BWEN` + `ELITIST_L12` +
 `GROUP_SGL`, `<= std3`):** -/
@@ -1228,7 +1488,7 @@ public theorem UnifiedProb.primal_dist_sq_le (P : UnifiedProb)
   intro t ht0 ht1
   let z : Fin P.p → R := fun j => (ofRat 1 - t) * βStar j + t * βOut j
   let s : Fin P.effNg → R := fun g => (ofRat 1 - t) * sStar g + t * sOut g
-  have h1mt : 0 ≤ ofRat 1 - t := by grind
+  have h1mt : 0 ≤ ofRat 1 - t := af_sub_nn (le_of_lt ht1)
   have hz_feas : P.BoxFeasR z := fun j => by
     constructor
     · have hlo1 := (hStar j).1; have hlo2 := (hOut j).1
@@ -1257,7 +1517,7 @@ public theorem UnifiedProb.primal_dist_sq_le (P : UnifiedProb)
       rw [← rangeSumR_mul_left, ← rangeSumR_mul_left, ← rangeSumR_mul_left,
         ← rangeSumR_add, ← rangeSumR_sub]
       exact rangeSumR_le fun j _ _ =>
-        penCoordR_strongly_convex (R := R) (by have := P.hlamPos j; have := P.hlamNeg j; grind)
+        penCoordR_strongly_convex (R := R) (Rat.add_nonneg (P.hlamPos j) (P.hlamNeg j))
           (hρ j) (le_of_lt ht0) (le_of_lt ht1) (a := βStar j) (b := βOut j)
     unfold blockPenR
     cases P.gKind g with
@@ -1274,17 +1534,35 @@ public theorem UnifiedProb.primal_dist_sq_le (P : UnifiedProb)
         refine rangeSumR_le fun j _ _ => ?_; dsimp only [z]
         have htri := absR_triangle ((ofRat 1 - t) * βStar j) (t * βOut j)
         rwa [absR_mul, absR_mul, absR_of_nonneg h1mt, absR_of_nonneg (le_of_lt ht0)] at htri
-      have hcomb_nn : 0 ≤ (ofRat 1 - t) * A + t * B := by
-        have := mul_nonneg h1mt hA_nn'; have := mul_nonneg (le_of_lt ht0) hB_nn'; grind
+      have hcomb_nn : 0 ≤ (ofRat 1 - t) * A + t * B :=
+        af_an (mul_nonneg h1mt hA_nn') (mul_nonneg (le_of_lt ht0) hB_nn')
       have hC_sq : sqR C ≤ (ofRat 1 - t) * sqR A + t * sqR B := by
         have h1sq := sqR_le_sqR_of_absR_le (a := C) (b := (ofRat 1 - t) * A + t * B)
           (by rw [absR_of_nonneg hC_nn, absR_of_nonneg hcomb_nn]; exact hC_le)
         rw [sqR_convex_comb t A B] at h1sq
-        have := mul_nonneg (mul_nonneg (le_of_lt ht0) h1mt) (sq_nonneg (B - A)); grind
+        exact le_trans h1sq
+          (af_sub_le_self _ (mul_nonneg (mul_nonneg (le_of_lt ht0) h1mt) (sq_nonneg (B - A))))
       have hw : (0 : R) ≤ ofRat (P.gWeight g / 2) :=
         ofRat_nonneg (rat_div_nonneg (P.hgWeight g) (by decide))
-      have hm := mul_le_mul_of_nonneg_left hC_sq hw; dsimp only [C, A, B] at hm; grind
-    | groupSgl => dsimp only [s]; grind
+      have hm := mul_le_mul_of_nonneg_left hC_sq hw
+      rw [left_distrib,
+        show ofRat (P.gWeight g / 2) * ((ofRat 1 - t) * sqR A) =
+          (ofRat 1 - t) * (ofRat (P.gWeight g / 2) * sqR A) by ac_rfl,
+        show ofRat (P.gWeight g / 2) * (t * sqR B) =
+          t * (ofRat (P.gWeight g / 2) * sqR B) by ac_rfl] at hm
+      dsimp only [C, A, B] at hm
+      have htot := af_add_le hbase hm
+      rwa [af_convex_sub_add] at htot
+    | groupSgl =>
+      dsimp only [s]
+      have hlin : ofRat (P.gWeight g) * ((ofRat 1 - t) * sStar g + t * sOut g) =
+          (ofRat 1 - t) * (ofRat (P.gWeight g) * sStar g) +
+          t * (ofRat (P.gWeight g) * sOut g) := by
+        rw [left_distrib]; congr 1 <;> ac_rfl
+      rw [hlin]
+      have htot := add_le_add_right hbase
+        ((ofRat 1 - t) * (ofRat (P.gWeight g) * sStar g) + t * (ofRat (P.gWeight g) * sOut g))
+      rwa [af_convex_sub_add] at htot
   have hblk_tot : finSumR (fun g => P.blockPenR g z (s g)) ≤
       (ofRat 1 - t) * finSumR (fun g => P.blockPenR g βStar (sStar g)) +
       t * finSumR (fun g => P.blockPenR g βOut (sOut g)) -
@@ -1294,7 +1572,9 @@ public theorem UnifiedProb.primal_dist_sq_le (P : UnifiedProb)
       (fun j => sqR (βOut j - βStar j)),
       ← finSumR_mul_left, ← finSumR_mul_left, ← finSumR_mul_left, ← finSumR_add, ← finSumR_sub]
     exact finSumR_le hblk
-  unfold UnifiedProb.objR UnifiedProb.resR UnifiedProb.matVecR at hopt ⊢; grind
+  unfold UnifiedProb.objR UnifiedProb.resR UnifiedProb.matVecR at hopt ⊢
+  have htot := le_trans hopt (af_add_le hfit hblk_tot)
+  rwa [af_convex_add_sub] at htot
 
 /-- Equivalent divided form for `UnifiedProb`: `‖βOut - βStar‖₂² ≤ ofRat (2 * tol / ρMin)`. -/
 public theorem UnifiedProb.primal_dist_sq_div_le (P : UnifiedProb)
@@ -1307,7 +1587,8 @@ public theorem UnifiedProb.primal_dist_sq_div_le (P : UnifiedProb)
       P.BoxFeasR z → P.NormBoundsR z s → P.objR βStar sStar ≤ P.objR z s) :
     normSqR (fun j => βOut j - βStar j) ≤ ofRat (R := R) (2 * tol / ρMin) := by
   have h := P.primal_dist_sq_le hOut hsOut hStar hsStar hρPos hρ hgap hmin
-  rw [ofRat_div (2 * tol) ρMin (by grind), le_div_iff (ofRat_pos hρPos)]; grind
+  rw [ofRat_div (2 * tol) ρMin (Rat.ne_of_gt hρPos), le_div_iff (ofRat_pos hρPos), mul_comm]
+  exact h
 
 /-- **End-to-End Rational Certificate → Real Primal Distance (`UnifiedProb`, `<= std3`):** -/
 public theorem UnifiedProb.primal_dist_sq_le_of_rat_opt (P : UnifiedProb)
@@ -1323,10 +1604,10 @@ public theorem UnifiedProb.primal_dist_sq_le_of_rat_opt (P : UnifiedProb)
     ofRat (R := R) ρMin * normSqR (fun j => ofRat (βOut j) - βStar j) ≤ ofRat (2 * tol) ∧
     normSqR (fun j => ofRat (βOut j) - βStar j) ≤ ofRat (2 * tol / ρMin) := by
   have hlift := P.lift_rat_opt_to_archimedean (R := R) (bound := P.unifiedObj βOut sOut - tol)
-    (fun γ s hγ hs => by have := hrat γ s hγ hs; grind) βStar sStar hStar hsStar
+    (fun γ s hγ hs => r_sub_le_swap (hrat γ s hγ hs)) βStar sStar hStar hsStar
   rw [ofRat_sub, ← P.objR_ofRat] at hlift
   have hgap : P.objR (fun j => ofRat (R := R) (βOut j)) (fun g => ofRat (sOut g)) -
-      P.objR βStar sStar ≤ ofRat tol := by grind
+      P.objR βStar sStar ≤ ofRat tol := af_sub_le_swap hlift
   have hOutR := (P.boxFeasR_ofRat_iff (R := R) βOut).mpr hOut
   have hsOutR := (P.normBoundsR_ofRat_iff (R := R) βOut sOut).mpr hsOut
   have hρR : ∀ j, ofRat (R := R) ρMin ≤ ofRat (P.rho j) := fun j => ofRat_le (hρ j)

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Flint.Src.Nmod
 public import LeanQbe.T.Examples.Flint.Src.NmodVec
 public import LeanQbe.T.Examples.Flint.Spec.Nmod
 public import LeanQbe.T.Examples.Flint.Proofs.UlongExtras
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
@@ -44,27 +45,6 @@ open LeanQbe.T.Examples.Flint.Src.Nmod
 open LeanQbe.T.Examples.Flint.Src.NmodVec
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-/-! ## Private Array, List, & Address Helpers -/
-
-private theorem ptr_add_mul8_fl (p i : BitVec 64) :
-    p + i * 8 = p + BitVec.ofNat 64 (8 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
 
 private theorem nmodCtx_unpack {modPtr n : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (NmodCtxAt modPtr n ⋆ R) m) :
@@ -432,9 +412,9 @@ theorem nmod_vec_add_wp (Γ : Env) :
     · have hi1 : i.toNat < v1.length := by omega
       have hi2 : i.toNat < v2.length := by omega
       have hLd1 : loadVal ml i64 (v1Ptr + i * 8) = some (v1[i.toNat]'hi1) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (fperm% hml)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hi1 (fperm% hml)
       have hLd2 : loadVal ml i64 (v2Ptr + i * 8) = some (v2[i.toNat]'hi2) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (fperm% hml)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hi2 (fperm% hml)
       fsteps_straight; refine wp_ld hLd1 ?_; fsteps_straight; refine wp_ld hLd2 ?_; fsteps_straight
       have haLt : (v1[i.toNat]'hi1).toNat < n.toNat := hv1Lt _ (mem_take_of_lt hiLt hlen1)
       have hbLt : (v2[i.toNat]'hi2).toNat < n.toNat := hv2Lt _ (mem_take_of_lt hiLt hlen2)
@@ -456,7 +436,7 @@ theorem nmod_vec_add_wp (Γ : Env) :
           (i := i.toNat) (v := rv)
           (R := array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ NmodCtxAt modPtr n ⋆ R)
           (by omega) (fperm% hml)
-        rw [← ptr_add_mul8_fl] at hst
+        rw [← fk_ptr_mul8] at hst
         refine wp_st hst.1 ?_; fsteps_straight
         have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
             natToWords (nmodVecAddRef n.toNat (wordsToNat (v1.take (i.toNat + 1)))
@@ -506,9 +486,9 @@ theorem nmod_vec_sub_wp (Γ : Env) :
     · have hi1 : i.toNat < v1.length := by omega
       have hi2 : i.toNat < v2.length := by omega
       have hLd1 : loadVal ml i64 (v1Ptr + i * 8) = some (v1[i.toNat]'hi1) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (fperm% hml)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hi1 (fperm% hml)
       have hLd2 : loadVal ml i64 (v2Ptr + i * 8) = some (v2[i.toNat]'hi2) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (fperm% hml)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hi2 (fperm% hml)
       fsteps_straight; refine wp_ld hLd1 ?_; fsteps_straight; refine wp_ld hLd2 ?_; fsteps_straight
       have haLt : (v1[i.toNat]'hi1).toNat < n.toNat := hv1Lt _ (mem_take_of_lt hiLt hlen1)
       have hbLt : (v2[i.toNat]'hi2).toNat < n.toNat := hv2Lt _ (mem_take_of_lt hiLt hlen2)
@@ -531,7 +511,7 @@ theorem nmod_vec_sub_wp (Γ : Env) :
           (i := i.toNat) (v := rv)
           (R := array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ NmodCtxAt modPtr n ⋆ R)
           (by omega) (fperm% hml)
-        rw [← ptr_add_mul8_fl] at hst
+        rw [← fk_ptr_mul8] at hst
         refine wp_st hst.1 ?_; fsteps_straight
         have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
             natToWords (nmodVecSubRef n.toNat (wordsToNat (v1.take (i.toNat + 1)))
@@ -577,7 +557,7 @@ theorem nmod_vec_neg_wp (Γ : Env) :
     fguard => hiLt hge
     · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal ml i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (fperm% hml)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hiV (fperm% hml)
       fsteps_straight; refine wp_ld hLd ?_; fsteps_straight
       have haLt : (v[i.toNat]'hiV).toNat < n.toNat := hvLt _ (mem_take_of_lt hiLt hlenV)
       let resVal := BitVec.ofNat 64 (nmodNegRef (v[i.toNat]'hiV).toNat n.toNat)
@@ -594,7 +574,7 @@ theorem nmod_vec_neg_wp (Γ : Env) :
         have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
           (i := i.toNat) (v := rv) (R := array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R)
           (by omega) (fperm% hml)
-        rw [← ptr_add_mul8_fl] at hst
+        rw [← fk_ptr_mul8] at hst
         refine wp_st hst.1 ?_; fsteps_straight
         have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
             natToWords (nmodVecNegRef n.toNat (wordsToNat (v.take (i.toNat + 1)))) ++
@@ -642,7 +622,7 @@ theorem nmod_vec_scalar_mul_nmod_wp (Γ : Env)
     fguard => hiLt hge
     · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal ml i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (fperm% hml)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hiV (fperm% hml)
       fsteps_straight; refine wp_ld hLd ?_; fsteps_straight
       have haLt : (v[i.toNat]'hiV).toNat < n.toNat := hvLt _ (mem_take_of_lt hiLt hlenV)
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
@@ -658,7 +638,7 @@ theorem nmod_vec_scalar_mul_nmod_wp (Γ : Env)
       have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
         (i := i.toNat) (v := rv) (R := array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R)
         (by omega) (fperm% hml)
-      rw [← ptr_add_mul8_fl] at hst
+      rw [← fk_ptr_mul8] at hst
       refine wp_st hst.1 ?_; fsteps_straight
       have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
           natToWords (nmodVecScalarMulRef n.toNat c.toNat (wordsToNat (v.take (i.toNat + 1)))) ++
@@ -712,7 +692,7 @@ theorem nmod_vec_scalar_mul_nmod_shoup_wp (Γ : Env)
     fguard => hiLt hge
     · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal ml i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (fperm% hml)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hiV (fperm% hml)
       fsteps_straight; refine wp_ld hLd ?_; fsteps_straight
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hShoup _ ml _ X ⟨hP.1, hnLe, hcLt, hcPreTo, ?_⟩
@@ -727,7 +707,7 @@ theorem nmod_vec_scalar_mul_nmod_shoup_wp (Γ : Env)
       have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
         (i := i.toNat) (v := rv) (R := array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R)
         (by omega) (fperm% hml)
-      rw [← ptr_add_mul8_fl] at hst
+      rw [← fk_ptr_mul8] at hst
       refine wp_st hst.1 ?_; fsteps_straight
       have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
           natToWords (nmodVecScalarMulRef n.toNat c.toNat (wordsToNat (v.take (i.toNat + 1)))) ++
@@ -766,9 +746,9 @@ theorem nmod_vec_dot_wp (Γ : Env)
     · have hi1 : i.toNat < v1.length := by omega
       have hi2 : i.toNat < v2.length := by omega
       have hLd1 : loadVal m i64 (v1Ptr + i * 8) = some (v1[i.toNat]'hi1) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (fperm% hm)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hi1 (fperm% hm)
       have hLd2 : loadVal m i64 (v2Ptr + i * 8) = some (v2[i.toNat]'hi2) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (fperm% hm)
+        rw [fk_ptr_mul8]; exact loadVal_array64 hi2 (fperm% hm)
       fsteps_straight; refine wp_ld hLd1 ?_; fsteps_straight; refine wp_ld hLd2 ?_
       refine wp_umulw_mk _ _ _ fun plo phi hmul => ?_
       dsimp only [Arg.val] at hmul
@@ -871,7 +851,7 @@ theorem flint_vec_lt_wp (Γ : Env) :
     fguard => hiLt hge
     · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal m i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV hm
+        rw [fk_ptr_mul8]; exact loadVal_array64 hiV hm
       fsteps_straight; refine wp_ld hLd ?_
       fguard => hgeN hok
       · have hfail : ¬ (∀ x ∈ v.take len.toNat, x.toNat < n.toNat) := by

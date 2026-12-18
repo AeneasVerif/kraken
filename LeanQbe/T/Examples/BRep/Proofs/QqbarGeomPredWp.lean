@@ -26,6 +26,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 WP Proofs — 2D Cross-Sign & Orientation (`Fns 17–18`)
@@ -56,20 +57,11 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.QqbarGeom
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (wp_ld wp_st)
 
 /-! ## 0. Private FrameCalc V2.10b Micro-Kit -/
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {k : Expr Val Cont rs}
-    (v : BitVec 64) (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem qg_arb_sgn_filter_call {rs : List Ty} {Γ : Env}
+public theorem qg_arb_sgn_filter_call {rs : List Ty} {Γ : Env}
     {acPtr poolPtr scrPtr sgnPtr wPtr : BitVec 64} {scrCap : Nat}
     {st : PoolState} {oldSgn : BitVec 64} {vw : ArbVal} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post rs} {X : XPost} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -302,7 +294,6 @@ public theorem qg_arb_sgn_filter_step {rs : List Ty} {Γ : Env}
     (AcbCtxPtrs acPtr poolPtr st scrPtr scrCap ⋆
       (cell64 sgnPtr sgn ⋆ ArbAt st wPtr vw ⋆ R)) m')
   exact hK rc sgn m' h01 hCert (fperm% hCtx')
-
 
 public theorem qg_arb_restore_to_qqbar
     {ctxPtr polyPtr arbPtr poolPtr arenaPtr s0 w : BitVec 64} {c0 used : Nat}
@@ -1257,7 +1248,6 @@ public theorem brep_qqbar_orient2d_wp (Γ : Env)
         exact hJ 0#64 m1 ⟨st, oldSgn, Or.inl rfl, hwfSt, PoolState.Extends.refl st,
           fun h => absurd h (by decide), Or.inl ⟨hwZ, fperm% hCtx⟩⟩
       · exact absurd hwZ hne
-
 
 /-! ## 3. `<= std3` Compile-Time Axiom Guards (`100%` of Public Theorems) -/
 

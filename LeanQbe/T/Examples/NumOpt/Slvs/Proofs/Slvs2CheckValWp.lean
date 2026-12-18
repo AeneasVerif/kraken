@@ -22,7 +22,6 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckValWp
 
@@ -57,39 +56,30 @@ open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (ofInt32_ofBytes_toBytes4 u32_load_at_eq
   wp_join1_pure)
-open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.ValWp (bv64_align8_eq bv64_vars_al_eq bv64_vars_offs
-  f64BitsIsFinite_of_bv_lt ofInt_drop4_toBytes8 ofInt_take4_toBytes8 slvs1F64IsNonneg_of_bv
-  slvs1F64IsPos_of_bv slvs1F64IsZero_of_bv slvs1GetU32_lt_2_32 slvs1GetU32_of_getElem_even
-  slvs1GetU32_of_getElem_odd validate_dag_offG_eq validate_vars_baseVecs_of_parts
-  validate_vars_gdt_of_forall validate_vars_loop1_step validate_vars_loop2_finish
-  validate_vars_loop2_pre validate_vars_loop2_step wp_join0_mem)
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.ValWp (f64BitsIsFinite_of_bv_lt
+  ofInt_drop4_toBytes8 ofInt_take4_toBytes8 slvs1GetU32_lt_2_32 slvs1GetU32_of_getElem_even
+  slvs1GetU32_of_getElem_odd slvsKraw_scratch_bytes_v2_wp slvsKraw_validate_vars_v2_wp
+  validate_dag_offG_eq)
 
 /-! ## 1. BitVec, Alignment, `array64` U32/U64 Load, & `f64` Predicate Helpers -/
+
+private theorem lt_of_le_ne {a b : Nat} (hle : a < b + 1) (hne : a ≠ b) : a < b :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hle) hne
+
+private theorem lt_of_mod64_le {a b : Nat} (hb : b ≤ 65536) (h : a < b % 2 ^ 64) : a < b := by
+  rwa [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hb (by decide))] at h
+
+private theorem eq_of_le_not_mod64 {a b : Nat} (hb : b ≤ 65536) (hle : a ≤ b)
+    (hnot : ¬ a < b % 2 ^ 64) : a = b := by
+  rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hb (by decide))] at hnot
+  exact Nat.le_antisymm hle (Nat.not_lt.mp hnot)
 
 /-! ## 2. `slvs1_expected_bytes_wp` (`18`) & `slvs2_scratch_bytes_wp` (`19`) -/
 
 public theorem slvs2_scratch_bytes_wp (Γ : Env) :
     ∀ xs m Q X, slvs2ScratchBytesSpec xs m Q X →
-      Func.wp Γ slvs2_scratch_bytes.body xs m Q X := by
-  dsimp [slvs2_scratch_bytes]
-  rintro ⟨flags, nVars, mEqs, nNodes, ⟨⟩⟩ m Q X ⟨hV, hM, hN, hQ⟩
-  unfold Func.wp slvs2_scratch_bytes_body
-  sym =>
-    fsteps
-    all_goals ftactic =>
-      have h1 := bv64_and1_ne_zero_iff flags
-      have halV : (4#64 * nVars + 7#64) &&& ~~~7#64 =
-          BitVec.ofNat 64 (((4 * nVars.toNat + 7) / 8) * 8) := by
-        have hv4 : (4#64 * nVars).toNat = 4 * nVars.toNat := by
-          rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-            Nat.mod_eq_of_lt (by omega)]
-        have h := bv64_align8_eq (x := 4#64 * nVars) (by omega)
-        rwa [hv4] at h
-      try rw [halV]
-      refine Eq.mpr (congrArg (fun v => Q (v, ()) m) ?_) hQ
-      unfold slvs2ScratchBytes slvs2TmpBytes slvs2Align8
-      apply BitVec.eq_of_toNat_eq
-      c0_grind
+      Func.wp Γ slvs2_scratch_bytes.body xs m Q X :=
+  slvsKraw_scratch_bytes_v2_wp Γ
 
 #assert_std3 slvs2_scratch_bytes_wp
 
@@ -129,10 +119,10 @@ private theorem checkHeader_bounds {ws : List (BitVec 64)} (hhdr : slvs2CheckHea
     by_cases hbg : ((slvs1GetU32 ws 0 2 / 2) % 2 == 1) = true
     · have := h6.1 hbg
       simp only [hbg, ↓reduceIte, Bool.not_eq_true', Bool.or_eq_false_iff,
-        beq_eq_false_iff_ne, decide_eq_false_iff_not]; omega
+        beq_eq_false_iff_ne, decide_eq_false_iff_not]; c0_grind
     · have := h6.2 (Bool.eq_false_iff.mpr hbg)
       simp only [hbg, Bool.false_eq_true, ↓reduceIte, Bool.not_eq_true', Bool.or_eq_false_iff,
-        beq_eq_false_iff_ne, decide_eq_false_iff_not, bne_eq_false_iff_eq]; omega
+        beq_eq_false_iff_ne, decide_eq_false_iff_not, bne_eq_false_iff_eq]; c0_grind
   have hRaw : ws.length * 8 = slvs1PayloadBytesRaw (slvs1GetU32 ws 0 2) (slvs1GetU32 ws 0 3)
       (slvs1GetU32 ws 0 4) (slvs1GetU32 ws 0 5) (slvs1GetU32 ws 0 6) (slvs1GetU32 ws 0 7) := by
     rw [hlenEq]; unfold slvs1ExpectedBytes; simp only [hValid, ↓reduceIte]
@@ -140,12 +130,12 @@ private theorem checkHeader_bounds {ws : List (BitVec 64)} (hhdr : slvs2CheckHea
     have hngLe : slvs1GetU32 ws 0 7 ≤ 2048 := by
       by_cases hbg : (slvs1GetU32 ws 0 2 / 2 % 2 == 1) = true
       · exact h6.1 hbg
-      · have := h6.2 (Bool.eq_false_iff.mpr hbg); omega
+      · have := h6.2 (Bool.eq_false_iff.mpr hbg); c0_grind
     have hm8 : 8 * slvs1GetU32 ws 0 4 * slvs1GetU32 ws 0 4 ≤ 8 * 2048 * 2048 :=
-      Nat.mul_le_mul (by omega) h3.2.1
+      Nat.mul_le_mul (by c0_grind) h3.2.1
     unfold slvs1PayloadBytesRaw slvs1Align8 slvs1HdrBytes at hRaw
     dsimp only at hRaw
-    split at hRaw <;> (try split at hRaw) <;> (try split at hRaw) <;> omega
+    split at hRaw <;> (try split at hRaw) <;> (try split at hRaw) <;> c0_grind
   exact ⟨h1, h2, h3, h4, h5, h6, hlenEq, hRaw, hwsLt⟩
 
 /-! ## 4. Shared Validation Helpers & `slvs2_validate_dag_wp` (`20`) -/
@@ -172,11 +162,11 @@ private theorem checkHeader_wordLen {ws : List (BitVec 64)} (hhdr : slvs2CheckHe
   by_cases hro : (slvs1GetU32 ws 0 2 % 2 == 1) = true <;>
     by_cases hbg : (slvs1GetU32 ws 0 2 / 2 % 2 == 1) = true
   · simp only [hro, hbg, ↓reduceIte] at hRaw ⊢
-    by_cases hg : slvs1GetU32 ws 0 7 > 0 <;> simp only [hg, ↓reduceIte] at hRaw ⊢ <;> omega
-  · simp only [hro, hbg, Bool.false_eq_true, ↓reduceIte] at hRaw ⊢; omega
+    by_cases hg : slvs1GetU32 ws 0 7 > 0 <;> simp only [hg, ↓reduceIte] at hRaw ⊢ <;> c0_grind
+  · simp only [hro, hbg, Bool.false_eq_true, ↓reduceIte] at hRaw ⊢; c0_grind
   · simp only [hro, hbg, Bool.false_eq_true, ↓reduceIte] at hRaw ⊢
-    by_cases hg : slvs1GetU32 ws 0 7 > 0 <;> simp only [hg, ↓reduceIte] at hRaw ⊢ <;> omega
-  · simp only [hro, hbg, Bool.false_eq_true, ↓reduceIte] at hRaw ⊢; omega
+    by_cases hg : slvs1GetU32 ws 0 7 > 0 <;> simp only [hg, ↓reduceIte] at hRaw ⊢ <;> c0_grind
+  · simp only [hro, hbg, Bool.false_eq_true, ↓reduceIte] at hRaw ⊢; c0_grind
 
 private theorem checkNodeWord_of_branches {ws : List (BitVec 64)} {maxOp nVars nConsts i : Nat}
     (hpad : slvs1GetU32 ws 8 (4 * i + 3) = 0)
@@ -228,11 +218,11 @@ private theorem checkNodeWord_op0 {ws : List (BitVec 64)} {maxOp nVars nConsts i
   have hop0 := bv64_ofNat_eq_zero (Nat.lt_trans (slvs1GetU32_lt_2_32 ws 8 (4 * i)) (by decide)) h0
   have haLt : slvs1GetU32 ws 8 (4 * i + 1) < nConsts := by
     have := slvs1GetU32_lt_2_32 ws 8 (4 * i + 1)
-    rw [Nat.mod_eq_of_lt hnc, Nat.mod_eq_of_lt (by omega)] at ha; omega
+    rw [Nat.mod_eq_of_lt hnc, Nat.mod_eq_of_lt (by c0_grind)] at ha; c0_grind
   have hb0 := bv64_ofNat_eq_zero
     (Nat.lt_trans (slvs1GetU32_lt_2_32 ws 8 (4 * i + 2)) (by decide)) hb
   exact checkNodeWord_of_branches hPad hLe (fun _ => ⟨haLt, hb0⟩)
-    (fun h => by omega) (fun h => by omega) (fun h => absurd hop0 h)
+    (fun h => by c0_grind) (fun h => by c0_grind) (fun h => absurd hop0 h)
 
 private theorem checkNodeWord_op1 {ws : List (BitVec 64)} {maxOp nVars nConsts i : Nat}
     (hnv : nVars < 2 ^ 64) (hPad : slvs1GetU32 ws 8 (4 * i + 3) = 0)
@@ -244,11 +234,11 @@ private theorem checkNodeWord_op1 {ws : List (BitVec 64)} {maxOp nVars nConsts i
   have hop1 := bv64_ofNat_eq_one (Nat.lt_trans (slvs1GetU32_lt_2_32 ws 8 (4 * i)) (by decide)) h1
   have haLt : slvs1GetU32 ws 8 (4 * i + 1) < nVars := by
     have := slvs1GetU32_lt_2_32 ws 8 (4 * i + 1)
-    rw [Nat.mod_eq_of_lt hnv, Nat.mod_eq_of_lt (by omega)] at ha; omega
+    rw [Nat.mod_eq_of_lt hnv, Nat.mod_eq_of_lt (by c0_grind)] at ha; c0_grind
   have hb0 := bv64_ofNat_eq_zero
     (Nat.lt_trans (slvs1GetU32_lt_2_32 ws 8 (4 * i + 2)) (by decide)) hb
-  exact checkNodeWord_of_branches hPad hLe (fun h => by omega)
-    (fun _ => ⟨haLt, hb0⟩) (fun h => by omega) (fun _ h => absurd hop1 h)
+  exact checkNodeWord_of_branches hPad hLe (fun h => by c0_grind)
+    (fun _ => ⟨haLt, hb0⟩) (fun h => by c0_grind) (fun _ h => absurd hop1 h)
 
 private theorem checkNodeWord_op6 {ws : List (BitVec 64)} {maxOp nVars nConsts i : Nat}
     (hPad : slvs1GetU32 ws 8 (4 * i + 3) = 0)
@@ -259,14 +249,14 @@ private theorem checkNodeWord_op6 {ws : List (BitVec 64)} {maxOp nVars nConsts i
     slvs2CheckNodeWord ws maxOp nVars nConsts i = true := by
   have hop6 : 6 ≤ slvs1GetU32 ws 8 (4 * i) := by
     have hlt := slvs1GetU32_lt_2_32 ws 8 (4 * i)
-    rw [Nat.mod_eq_of_lt (by omega)] at h6; exact h6
+    rw [Nat.mod_eq_of_lt (by c0_grind)] at h6; exact h6
   have haLt : slvs1GetU32 ws 8 (4 * i + 1) < i := by
     have := slvs1GetU32_lt_2_32 ws 8 (4 * i + 1)
-    rw [Nat.mod_eq_of_lt (by omega)] at ha; omega
+    rw [Nat.mod_eq_of_lt (by c0_grind)] at ha; c0_grind
   have hb0 := bv64_ofNat_eq_zero
     (Nat.lt_trans (slvs1GetU32_lt_2_32 ws 8 (4 * i + 2)) (by decide)) hb
-  exact checkNodeWord_of_branches hPad hLe (fun h => by omega)
-    (fun h => by omega) (fun _ => ⟨haLt, hb0⟩) (fun _ _ h => absurd hop6 h)
+  exact checkNodeWord_of_branches hPad hLe (fun h => by c0_grind)
+    (fun h => by c0_grind) (fun _ => ⟨haLt, hb0⟩) (fun _ _ h => absurd hop6 h)
 
 private theorem checkNodeWord_bin {ws : List (BitVec 64)} {maxOp nVars nConsts i : Nat}
     (hPad : slvs1GetU32 ws 8 (4 * i + 3) = 0)
@@ -280,12 +270,12 @@ private theorem checkNodeWord_bin {ws : List (BitVec 64)} {maxOp nVars nConsts i
   have hOpLt := slvs1GetU32_lt_2_32 ws 8 (4 * i)
   have hALt := slvs1GetU32_lt_2_32 ws 8 (4 * i + 1)
   have hBLt := slvs1GetU32_lt_2_32 ws 8 (4 * i + 2)
-  rw [Nat.mod_eq_of_lt (by omega)] at hlt6 ha hb
+  rw [Nat.mod_eq_of_lt (by c0_grind)] at hlt6 ha hb
   exact checkNodeWord_of_branches hPad hLe
     (fun h => absurd (by rw [h]; rfl) hn0)
     (fun h => absurd (by rw [h]; rfl) hn1)
     (fun h => absurd h hlt6)
-    (fun _ _ _ => ⟨by omega, by omega⟩)
+    (fun _ _ _ => ⟨by c0_grind, by c0_grind⟩)
 
 public theorem slvs2_validate_dag_wp (Γ : Env) :
     ∀ xs m Q X, slvs2ValidateDagSpec xs m Q X →
@@ -310,48 +300,56 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
   have hngLe : nGuards ≤ 2048 := by
     by_cases hbg : ((flags / 2) % 2 == 1) = true
     · exact hG1 hbg
-    · have := hG0 (Bool.eq_false_iff.mpr hbg); omega
+    · have := hG0 (Bool.eq_false_iff.mpr hbg); c0_grind
   let resOnlyBV : BitVec 64 := if flags % 2 == 1 then 1#64 else 0#64
   let boxGdtBV : BitVec 64 := if (flags / 2) % 2 == 1 then 1#64 else 0#64
-  unfold Func.wp slvs2_validate_dag_body
+  dsimp only [Func.wp, slvs2_validate_dag_body]
   sym =>
     fsteps_nogrp
     tactic =>
       rename_i ld2 ld3 ld4 ld5 ld6 ld7
       dsimp only [ld2, ld3, ld4, ld5, ld6, ld7]
+      have hws8 : 8 ≤ ws.length := by c0_grind
       simp only [ofInt_take4_toBytes8, ofInt_drop4_toBytes8,
         show (8 : Nat) / 8 = 1 by decide, show (16 : Nat) / 8 = 2 by decide,
         show (24 : Nat) / 8 = 3 by decide,
-        slvs1GetU32_of_getElem_even (ws := ws) (k := 1) (by omega),
-        slvs1GetU32_of_getElem_odd (ws := ws) (k := 1) (by omega),
-        slvs1GetU32_of_getElem_even (ws := ws) (k := 2) (by omega),
-        slvs1GetU32_of_getElem_odd (ws := ws) (k := 2) (by omega),
-        slvs1GetU32_of_getElem_even (ws := ws) (k := 3) (by omega),
-        slvs1GetU32_of_getElem_odd (ws := ws) (k := 3) (by omega),
+        slvs1GetU32_of_getElem_even (ws := ws) (k := 1) (Nat.lt_of_lt_of_le (by decide) hws8),
+        slvs1GetU32_of_getElem_odd (ws := ws) (k := 1) (Nat.lt_of_lt_of_le (by decide) hws8),
+        slvs1GetU32_of_getElem_even (ws := ws) (k := 2) (Nat.lt_of_lt_of_le (by decide) hws8),
+        slvs1GetU32_of_getElem_odd (ws := ws) (k := 2) (Nat.lt_of_lt_of_le (by decide) hws8),
+        slvs1GetU32_of_getElem_even (ws := ws) (k := 3) (Nat.lt_of_lt_of_le (by decide) hws8),
+        slvs1GetU32_of_getElem_odd (ws := ws) (k := 3) (Nat.lt_of_lt_of_le (by decide) hws8),
         show 2 * 1 = 2 from rfl, show 2 * 1 + 1 = 3 from rfl,
         show 2 * 2 = 4 from rfl, show 2 * 2 + 1 = 5 from rfl,
         show 2 * 3 = 6 from rfl, show 2 * 3 + 1 = 7 from rfl]
       clear ld2 ld3 ld4 ld5 ld6 ld7
-      rw [bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 2),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 3),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 4),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 5),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 6),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 7)]
+      rw [bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 0 3),
+        bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 0 4),
+        bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 0 5),
+        bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 0 6),
+        bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 0 7)]
       apply wp_join1_pure resOnlyBV; rotate_left
       · intro J hJ
         sym =>
           fsteps_nogrp
-          · tactic => change J (1#64, ()) m; rwa [flags_resOnly_one hFl (by assumption)]
-          · tactic => change J (0#64, ()) m; rwa [flags_resOnly_zero hFl (by assumption)]
+          · tactic =>
+              dsimp only [resOnlyBV] at hJ
+              rw [← (flag_bit1_resOnly hFl).1 (by assumption)] at hJ; exact hJ
+          · tactic =>
+              dsimp only [resOnlyBV] at hJ
+              rw [← (flag_bit1_resOnly hFl).2 (by assumption)] at hJ; exact hJ
       intro _
       sym => fsteps_nogrp; tactic =>
       apply wp_join1_pure boxGdtBV; rotate_left
       · intro J hJ
         sym =>
           fsteps_nogrp
-          · tactic => change J (1#64, ()) m; rwa [flags_boxGdt_one hFl (by assumption)]
-          · tactic => change J (0#64, ()) m; rwa [flags_boxGdt_zero hFl (by assumption)]
+          · tactic =>
+              dsimp only [boxGdtBV] at hJ
+              rw [← (flag_bit2_boxGdt hFl).1 (by assumption)] at hJ; exact hJ
+          · tactic =>
+              dsimp only [boxGdtBV] at hJ
+              rw [← (flag_bit2_boxGdt hFl).2 (by assumption)] at hJ; exact hJ
       intro _
       sym => fsteps_nogrp; tactic =>
       -- Loop 1: validate nodes[0..nNodes-1]
@@ -362,64 +360,72 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
             slvs2CheckNodeWord ws maxOpBV.toNat nVars nConsts j.val = true)
         (μ := fun (i, ()) => nNodes - i.toNat)
       · fjump
-        exact ⟨rfl, Nat.zero_le _, fun j hj => by change j.val < 0 at hj; omega⟩
+        exact ⟨rfl, Nat.zero_le _, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
       rename_i ih hiLe hNodesOk
       sym =>
         fsteps_nogrp
         all_goals try (ftactic => exact hQ3)
         · tactic =>
             rename_i hcLt ldOp ldA ldB ldPad hcPad
-            have hiLt : i.toNat < nNodes := by rw [Nat.mod_eq_of_lt (by omega)] at hcLt; exact hcLt
-            obtain ⟨h0, h1, h2, h3⟩ := bv64_node_offs i (by omega)
+            have hiLt : i.toNat < nNodes := lt_of_mod64_le hNM hcLt
+            have hi65 : i.toNat < 65536 := Nat.lt_of_lt_of_le hiLt hNM
+            obtain ⟨h0, h1, h2, h3⟩ := bv64_node_offs i hi65
+            have hwsNode : 8 + 2 * i.toNat + 1 < ws.length := by c0_grind
             have hOpEq : ldOp = BitVec.ofNat 32 (slvs1GetU32 ws 8 (4 * i.toNat)) := by
               dsimp only [ldOp]
-              rw [ofInt_take4_toBytes8, slvs1GetU32_of_getElem_even (by omega),
-                show 2 * ((64#64 + 16#64 * i).toNat / 8) = 2 * 8 + 4 * i.toNat by omega,
+              rw [ofInt_take4_toBytes8,
+                slvs1GetU32_of_getElem_even (by rw [h0]; c0_grind),
+                show 2 * ((64#64 + 16#64 * i).toNat / 8) = 2 * 8 + 4 * i.toNat by rw [h0]; c0_grind,
                 ← slvs1GetU32_add_word]
             have hAEq : ldA = BitVec.ofNat 32 (slvs1GetU32 ws 8 (4 * i.toNat + 1)) :=
-              u32_load_at_eq h1 (by omega)
+              u32_load_at_eq h1 (by c0_grind)
             have hBEq : ldB = BitVec.ofNat 32 (slvs1GetU32 ws 8 (4 * i.toNat + 2)) := by
               dsimp only [ldB]
-              rw [ofInt_take4_toBytes8, slvs1GetU32_of_getElem_even (by omega),
+              rw [ofInt_take4_toBytes8,
+                slvs1GetU32_of_getElem_even (by c0_grind),
                 show 2 * ((64#64 + 16#64 * i + 8#64).toNat / 8) =
-                  2 * 8 + (4 * i.toNat + 2) by omega, ← slvs1GetU32_add_word]
+                  2 * 8 + (4 * i.toNat + 2) by rw [h2]; c0_grind, ← slvs1GetU32_add_word]
             have hPEq : ldPad = BitVec.ofNat 32 (slvs1GetU32 ws 8 (4 * i.toNat + 3)) :=
-              u32_load_at_eq h3 (by omega)
+              u32_load_at_eq h3 (by c0_grind)
             have hcOp : ¬ maxOpBV.toNat < ldOp.toNat % 2 ^ 64 := by assumption
             rw [hPEq] at hcPad
             rw [hOpEq] at hcOp
             have hPad0 := bv32_ofNat_eq_zero (slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat + 3)) hcPad
             have hOpLe : slvs1GetU32 ws 8 (4 * i.toNat) ≤ maxOpBV.toNat := by
               have hlt32 := slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat)
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt32, Nat.mod_eq_of_lt (by omega)] at hcOp
-              omega
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt32,
+                Nat.mod_eq_of_lt (Nat.lt_trans hlt32 (by decide))] at hcOp
+              exact Nat.not_lt.mp hcOp
             apply wp_join_state_pure (α := Unit) (proj := fun _ => ())
               (Inv := fun _ => slvs2CheckNodeWord ws maxOpBV.toNat nVars nConsts i.toNat = true)
             · intro _ _ hCheck
-              have hi1 := bv64_add1_toNat (x := i) (by omega)
+              obtain ⟨hi1, hiDec, hiLe'⟩ := slvsKraw_bv64_step hiLt hNM
               sym =>
                 fsteps_nogrp
-                · tactic => rw [hi1]; omega
+                · tactic => exact hiDec
                 · tactic =>
-                    refine ⟨rfl, by rw [hi1]; omega, fun j hj => ?_⟩
+                    refine ⟨rfl, hiLe', fun j hj => ?_⟩
                     rw [hi1] at hj
                     by_cases hjeq : j.val = i.toNat
                     · rw [hjeq]; exact hCheck
-                    · exact hNodesOk j (by omega)
+                    · exact hNodesOk j (lt_of_le_ne hj hjeq)
             · intro J1 hJ1
               rw [hOpEq, hAEq, hBEq,
-                bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat)),
-                bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat + 1)),
-                bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat + 2))]
+                bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat)),
+                bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat + 1)),
+                bv32_setWidth64_ofNat _ (slvs1GetU32_lt_2_32 ws 8 (4 * i.toNat + 2))]
+              clear h0 h1 h2 h3 hOpEq hAEq hBEq hPEq hwsNode
               sym =>
                 fsteps
                 all_goals try (ftactic => exact hQ3)
                 · tactic =>
-                    exact hJ1 () (checkNodeWord_op0 (by omega) hPad0 hOpLe
-                      (by assumption) (by assumption) (by assumption))
+                    exact hJ1 () (checkNodeWord_op0 (Nat.lt_of_le_of_lt hCM (by decide : 65536 < 2
+                      ^ 64))
+                      hPad0 hOpLe (by assumption) (by assumption) (by assumption))
                 · tactic =>
-                    exact hJ1 () (checkNodeWord_op1 (by omega) hPad0 hOpLe
-                      (by assumption) (by assumption) (by assumption))
+                    exact hJ1 () (checkNodeWord_op1 (Nat.lt_of_le_of_lt hVM (by decide : 2048 < 2 ^
+                      64))
+                      hPad0 hOpLe (by assumption) (by assumption) (by assumption))
                 · tactic =>
                     exact hJ1 () (checkNodeWord_op6 hPad0 hOpLe
                       (by assumption) (by assumption) (by assumption))
@@ -428,10 +434,10 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
                       (by assumption) (by assumption) (by assumption)
                       (by assumption) (by assumption))
         tactic =>
-          have hiEq : i.toNat = nNodes := by rw [Nat.mod_eq_of_lt (by omega)] at hc; omega
+          have hiEq : i.toNat = nNodes := eq_of_le_not_mod64 hNM hiLe hc
           have hAllNodes : (List.finRange nNodes).all
               (fun j => slvs2CheckNodeWord ws maxOpBV.toNat nVars nConsts j.val) = true :=
-            allFin_of_forall _ fun j => hNodesOk j (by omega)
+            allFin_of_forall _ fun j => hNodesOk j (by rw [hiEq]; exact j.isLt)
           clear hc hiEq ih hiLe hNodesOk i
           -- Loop 2: validate consts[0..nConsts-1]
           floop_inv
@@ -441,46 +447,44 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
                 f64BitsIsFinite (ws.getD (8 + 2 * nNodes + j.val) 0#64) = true)
             (μ := fun (k, ()) => nConsts - k.toNat)
           · fjump
-            exact ⟨rfl, Nat.zero_le _, fun j hj => by change j.val < 0 at hj; omega⟩
+            exact ⟨rfl, Nat.zero_le _, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
           rename_i ih2 hkLe hConstsOk
           sym =>
             fsteps_nogrp
             all_goals try (ftactic => exact hQ3)
             · tactic =>
-                have hkLt : k.toNat < nConsts := by
-                  have hlt : k.toNat < slvs1GetU32 ws 0 6 % 2 ^ 64 := by assumption
-                  rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                rw [bv64_add1_toNat (x := k) (by omega)]; omega
+                have hkLt : k.toNat < nConsts := lt_of_mod64_le hCM (by assumption)
+                exact (slvsKraw_bv64_step hkLt hCM).2.1
             · tactic =>
-                have hkLt : k.toNat < nConsts := by
-                  have hlt : k.toNat < slvs1GetU32 ws 0 6 % 2 ^ 64 := by assumption
-                  rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                have hk1 := bv64_add1_toNat (x := k) (by omega)
-                have hIdx := bv64_const_idx_eq hNM (by omega : k.toNat < 65536)
+                have hkLt : k.toNat < nConsts := lt_of_mod64_le hCM (by assumption)
+                obtain ⟨hk1, _, hkLe'⟩ := slvsKraw_bv64_step hkLt hCM
+                have hIdx := bv64_const_idx_eq hNM (Nat.lt_of_lt_of_le hkLt hCM)
+                have hwsC : 8 + 2 * nNodes + k.toNat < ws.length := by c0_grind
                 have hFin : f64BitsIsFinite (ws.getD (8 + 2 * nNodes + k.toNat) 0#64) = true := by
                   have hget : ws.getD (8 + 2 * nNodes + k.toNat) 0#64 =
-                      ws[8 + 2 * nNodes + k.toNat]'(by omega) := by
-                    simp [List.getD, show 8 + 2 * nNodes + k.toNat < ws.length by omega]
+                      ws[8 + 2 * nNodes + k.toNat]'hwsC := by
+                    simp [List.getD, hwsC]
                   rw [hget]; apply f64BitsIsFinite_of_bv_lt
                   have hlt : (((ws[(64 + 16 % 2 ^ 64 * (nNodes % 2 ^ 64) +
-                      8 % 2 ^ 64 * k.toNat) % 2 ^ 64 / 8]'(by omega)) >>> 52#64) &&&
+                      8 % 2 ^ 64 * k.toNat) % 2 ^ 64 / 8]'(by rw [hIdx]; exact hwsC)) >>> 52#64) &&&
                       2047#64).toNat < 2047 := by assumption
                   have hwsEq : ws[(64 + 16 % 2 ^ 64 * (nNodes % 2 ^ 64) +
-                      8 % 2 ^ 64 * k.toNat) % 2 ^ 64 / 8]'(by omega) =
-                      ws[8 + 2 * nNodes + k.toNat]'(by omega) := by congr 1
+                      8 % 2 ^ 64 * k.toNat) % 2 ^ 64 / 8]'(by rw [hIdx]; exact hwsC) =
+                      ws[8 + 2 * nNodes + k.toNat]'hwsC := by congr 1
                   rwa [hwsEq] at hlt
-                refine ⟨rfl, by rw [hk1]; omega, fun j hj => ?_⟩
+                refine ⟨rfl, hkLe', fun j hj => ?_⟩
                 rw [hk1] at hj
                 by_cases hjeq : j.val = k.toNat
                 · rw [hjeq]; exact hFin
-                · exact hConstsOk j (by omega)
+                · exact hConstsOk j (lt_of_le_ne hj hjeq)
             tactic =>
-              have hkEq : k.toNat = nConsts := by rw [Nat.mod_eq_of_lt (by omega)] at hc; omega
+              have hkEq : k.toNat = nConsts := eq_of_le_not_mod64 hCM hkLe hc
               have hAllConsts : (List.finRange nConsts).all
                   (fun j => f64BitsIsFinite (ws.getD (8 + 2 * nNodes + j.val) 0#64)) = true :=
-                allFin_of_forall _ fun j => hConstsOk j (by omega)
+                allFin_of_forall _ fun j => hConstsOk j (by rw [hkEq]; exact j.isLt)
               clear hc hkEq ih2 hkLe hConstsOk k
               -- Loop 3: validate eq_roots[0..mEqs-1]
+              have hMM65 : mEqs ≤ 65536 := Nat.le_trans hMM (by decide)
               floop_inv
                 (inv := fun (r, ()) ml3 =>
                   ml3 = m ∧ r.toNat ≤ mEqs ∧
@@ -488,43 +492,41 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
                     slvs1GetU32 ws (8 + 2 * nNodes + nConsts) j.val < nNodes)
                 (μ := fun (r, ()) => mEqs - r.toNat)
               · fjump
-                exact ⟨rfl, Nat.zero_le _, fun j hj => by change j.val < 0 at hj; omega⟩
+                exact ⟨rfl, Nat.zero_le _, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
               rename_i ih3 hrLe hEqOk
               sym =>
                 fsteps_nogrp
                 all_goals try (ftactic => exact hQ3)
                 · tactic =>
-                    have hrLt : r.toNat < mEqs := by
-                      have hlt : r.toNat < slvs1GetU32 ws 0 4 % 2 ^ 64 := by assumption
-                      rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                    rw [bv64_add1_toNat (x := r) (by omega)]; omega
+                    have hrLt : r.toNat < mEqs := lt_of_mod64_le hMM65 (by assumption)
+                    exact (slvsKraw_bv64_step hrLt hMM65).2.1
                 · tactic =>
-                    have hrLt : r.toNat < mEqs := by
-                      have hlt : r.toNat < slvs1GetU32 ws 0 4 % 2 ^ 64 := by assumption
-                      rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                    have hr1 := bv64_add1_toNat (x := r) (by omega)
+                    rename_i _ ldR
+                    have hrLt : r.toNat < mEqs := lt_of_mod64_le hMM65 (by assumption)
+                    have hStepR := slvsKraw_bv64_step hrLt hMM65
                     have hRootLt : slvs1GetU32 ws (8 + 2 * nNodes + nConsts) r.toNat < nNodes := by
-                      rename_i ldR
-                      have hOff := bv64_eqRoot_off_eq hNM hCM (by omega : r.toNat < 2048)
+                      have hOff := bv64_eqRoot_off_eq hNM hCM (Nat.lt_of_lt_of_le hrLt hMM)
                       have hREq : ldR = BitVec.ofNat 32
                           (slvs1GetU32 ws (8 + 2 * nNodes + nConsts) r.toNat) :=
-                        u32_load_at_eq hOff (by unfold slvs1Align8 at hAlignM; omega)
+                        u32_load_at_eq hOff (by unfold slvs1Align8 at hAlignM; c0_grind)
                       have hRLt := slvs1GetU32_lt_2_32 ws (8 + 2 * nNodes + nConsts) r.toNat
                       have hlt : ¬ slvs1GetU32 ws 0 5 % 2 ^ 64 ≤ ldR.toNat % 2 ^ 64 := by assumption
                       rw [hREq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hRLt,
-                        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hlt
-                      omega
-                    refine ⟨rfl, by rw [hr1]; omega, fun j hj => ?_⟩
-                    rw [hr1] at hj
+                        Nat.mod_eq_of_lt (Nat.lt_trans hRLt (by decide)),
+                        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hNM (by decide))] at hlt
+                      exact Nat.not_le.mp hlt
+                    refine ⟨rfl, hStepR.2.2, fun j hj => ?_⟩
+                    rw [hStepR.1] at hj
                     by_cases hjeq : j.val = r.toNat
                     · rw [hjeq]; exact hRootLt
-                    · exact hEqOk j (by omega)
+                    · exact hEqOk j (lt_of_le_ne hj hjeq)
                 tactic =>
-                  have hrEq : r.toNat = mEqs := by rw [Nat.mod_eq_of_lt (by omega)] at hc; omega
+                  have hrEq : r.toNat = mEqs := eq_of_le_not_mod64 hMM65 hrLe hc
                   have hAllEq : (List.finRange mEqs).all
                       (fun j => decide (slvs1GetU32 ws
                         (8 + 2 * nNodes + nConsts) j.val < nNodes)) = true :=
-                    allFin_of_forall _ fun j => decide_eq_true (hEqOk j (by omega))
+                    allFin_of_forall _ fun j => decide_eq_true (hEqOk j (by
+                        rw [hrEq]; exact j.isLt))
                   clear hc hrEq ih3 hrLe hEqOk r
                   -- Conditional Loop 4: guard_roots
                   let wG : Nat := 8 + 2 * nNodes + nConsts + 2 * (slvs1Align8 (4 * mEqs) / 8) +
@@ -539,19 +541,14 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
                       fsteps_nogrp
                       tactic => exact hQ0 ⟨hAllNodes, hAllConsts, hAllEq, hGAll⟩
                   intro J hJ
+                  clear hAllNodes hAllConsts hAllEq hQ0
                   sym =>
                     fsteps_nogrp
                     · tactic =>
-                        have hbgT : ((flags / 2) % 2 == 1) = true := by
-                          have hne : ¬ boxGdtBV = 0 := by assumption
-                          dsimp only [boxGdtBV] at hne
-                          cases h : ((flags / 2) % 2 == 1)
-                          · simp [h] at hne
-                          · rfl
-                        have hgPos : 0 < nGuards := by
-                          have hlt : BitVec.toNat (0 : BitVec 64) <
-                              slvs1GetU32 ws 0 7 % 2 ^ 64 := by assumption
-                          rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
+                        have hbgT : ((flags / 2) % 2 == 1) = true :=
+                          bool_of_flagBV_ne (by assumption)
+                        have hng65 : nGuards ≤ 65536 := Nat.le_trans hngLe (by decide)
+                        have hgPos : 0 < nGuards := lt_of_mod64_le hng65 (by assumption)
                         have hOffG := validate_dag_offG_eq (nVars := nVars)
                           (nNodes := nNodes) (nConsts := nConsts) hMM
                         dsimp only at hOffG
@@ -560,30 +557,24 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
                           sym =>
                             fsteps_nogrp
                             · tactic =>
-                                have hroF : (flags % 2 == 1) = false := by
-                                  have h0 : resOnlyBV = 0 := by assumption
-                                  dsimp only [resOnlyBV] at h0
-                                  cases h : (flags % 2 == 1)
-                                  · rfl
-                                  · simp [h] at h0
+                                have hroF : (flags % 2 == 1) = false :=
+                                  bool_of_flagBV_eq (by assumption)
                                 have hEq : wG - nVars = 8 + 2 * nNodes + nConsts +
                                     2 * (slvs1Align8 (4 * mEqs) / 8) + nVars + mEqs +
                                     mEqs * mEqs := by
                                   dsimp only [wG]
-                                  simp only [hroF, Bool.false_eq_true, ↓reduceIte]; omega
+                                  simp only [hroF, Bool.false_eq_true, ↓reduceIte,
+                                    Nat.add_sub_cancel]
                                 rw [hEq] at hJ2
                                 dsimp only [nNodes, nConsts, mEqs, nVars] at hOffG hJ2
                                 rw [hOffG.2]; exact hJ2
                             · tactic =>
-                                have hroT : (flags % 2 == 1) = true := by
-                                  have hne : ¬ resOnlyBV = 0 := by assumption
-                                  dsimp only [resOnlyBV] at hne
-                                  cases h : (flags % 2 == 1)
-                                  · simp [h] at hne
-                                  · rfl
+                                have hroT : (flags % 2 == 1) = true :=
+                                  bool_of_flagBV_ne (by assumption)
                                 have hEq : wG - nVars = 8 + 2 * nNodes + nConsts +
                                     2 * (slvs1Align8 (4 * mEqs) / 8) + nVars + mEqs := by
-                                  dsimp only [wG]; simp only [hroT, ↓reduceIte]; omega
+                                  dsimp only [wG]
+                                  simp only [hroT, ↓reduceIte, Nat.add_zero, Nat.add_sub_cancel]
                                 rw [hEq] at hJ2
                                 dsimp only [nNodes, nConsts, mEqs, nVars] at hOffG hJ2
                                 rw [hOffG.1]; exact hJ2
@@ -596,601 +587,72 @@ public theorem slvs2_validate_dag_wp (Γ : Env) :
                               slvs1GetU32 ws wG j.val < nNodes)
                           (μ := fun (g, ()) => nGuards - g.toNat)
                         · fjump
-                          exact ⟨rfl, Nat.zero_le _, fun j hj => by change j.val < 0 at hj; omega⟩
+                          exact ⟨rfl, Nat.zero_le _, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
                         rename_i ih4 hgLe hGOk
                         sym =>
                           fsteps_nogrp
                           · tactic =>
-                              have hgLt : g.toNat < nGuards := by
-                                have hlt : g.toNat < slvs1GetU32 ws 0 7 % 2 ^ 64 := by assumption
-                                rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
+                              have hgLt : g.toNat < nGuards := lt_of_mod64_le hng65 (by assumption)
                               have hbgT' : (slvs1GetU32 ws 0 2 / 2 % 2 == 1) = true := hbgT
                               have hgPos' : 0 < slvs1GetU32 ws 0 7 := hgPos
                               have hLenG : wG + slvs1Align8 (4 * nGuards) / 8 = ws.length := by
                                 dsimp only [wG, flags, nVars, mEqs, nNodes, nConsts, nGuards]
-                                rw [ite_eq_left hbgT', ite_eq_left hgPos'] at hLenGe; omega
+                                rw [ite_eq_left hbgT', ite_eq_left hgPos'] at hLenGe; c0_grind
                               have hPG := bv64_guard_ptr_eq inPtr (wG := wG) (nVars := nVars)
-                                (by dsimp only [wG]; omega) (by omega) (by omega : g.toNat < 2048)
+                                (Nat.le_add_left nVars _)
+                                (Nat.lt_of_le_of_lt (hLenG ▸ Nat.le_add_right _ _) hwsLt)
+                                (Nat.lt_of_lt_of_le hgLt hngLe)
                               have hLG := inBuf_load_u32_at (w0 := wG) (j := g.toNat)
                                 (by have h1 : nGuards ≤ 2 * (slvs1Align8 (4 * nGuards) / 8) := by
-                                      unfold slvs1Align8; omega
-                                    omega) hm
+                                      unfold slvs1Align8; c0_grind
+                                    c0_grind) hm
                               rw [← hPG] at hLG; clear hPG hLenG hOffG
                               have hGLt := slvs1GetU32_lt_2_32 ws wG g.toNat
-                              have hg1 := bv64_add1_toNat (x := g) (by omega)
+                              have hStepG := slvsKraw_bv64_step hgLt hng65
                               generalize hgRoot : slvs1GetU32 ws wG g.toNat = gRoot at hLG hGLt
                               refine ⟨_, hLG, ?_⟩; clear hLG
                               sym =>
                                 fsteps_nogrp
-                                · tactic => exact hQ3
-                                · tactic => rw [hg1]; omega
+                                all_goals try (ftactic => exact hQ3)
+                                · tactic => exact hStepG.2.1
                                 · tactic =>
                                     have hGRLt : gRoot < nNodes := by
                                       have hlt : ¬ slvs1GetU32 ws 0 5 % 2 ^ 64 ≤
                                           (BitVec.ofNat 32 gRoot).toNat % 2 ^ 64 := by assumption
                                       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hGLt,
-                                        Nat.mod_eq_of_lt (by omega),
-                                        Nat.mod_eq_of_lt (by omega)] at hlt
-                                      omega
-                                    refine ⟨rfl, by rw [hg1]; omega, fun j hj => ?_⟩
-                                    rw [hg1] at hj
+                                        Nat.mod_eq_of_lt (Nat.lt_trans hGLt (by decide)),
+                                        Nat.mod_eq_of_lt
+                                          (Nat.lt_of_le_of_lt hNM (by decide))] at hlt
+                                      exact Nat.not_le.mp hlt
+                                    refine ⟨rfl, hStepG.2.2, fun j hj => ?_⟩
+                                    rw [hStepG.1] at hj
                                     by_cases hjeq : j.val = g.toNat
                                     · rw [hjeq, hgRoot]; exact hGRLt
-                                    · exact hGOk j (by omega)
+                                    · exact hGOk j (lt_of_le_ne hj hjeq)
                           · tactic =>
-                              have hgEq : g.toNat = nGuards := by
-                                have hge : ¬ g.toNat < slvs1GetU32 ws 0 7 % 2 ^ 64 := by assumption
-                                rw [Nat.mod_eq_of_lt (by omega)] at hge; omega
+                              have hgEq : g.toNat = nGuards :=
+                                eq_of_le_not_mod64 hng65 hgLe (by assumption)
                               exact hJ () fun _ => allFin_of_forall _ fun j =>
-                                decide_eq_true (hGOk j (by omega))
+                                decide_eq_true (hGOk j (by rw [hgEq]; exact j.isLt))
                     · tactic =>
                         refine hJ () fun _ => allFin_of_forall _ fun g => ?_
-                        have hg0 : nGuards = 0 := by
-                          have hng : ¬ BitVec.toNat (0 : BitVec 64) <
-                              slvs1GetU32 ws 0 7 % 2 ^ 64 := by assumption
-                          rw [Nat.mod_eq_of_lt (by omega)] at hng
-                          change ¬ 0 < nGuards at hng; omega
+                        have hng65 : nGuards ≤ 65536 := Nat.le_trans hngLe (by decide)
+                        have hg0 : nGuards = 0 :=
+                          eq_of_le_not_mod64 hng65 (Nat.zero_le _) (by assumption) |>.symm
                         exact False.elim (Nat.not_lt_zero g.val (hg0 ▸ g.isLt))
                     · tactic =>
-                        refine hJ () fun hbg => ?_
-                        have h0 : boxGdtBV = 0 := by assumption
-                        dsimp only [boxGdtBV] at h0; rw [ite_eq_left hbg] at h0
-                        exact absurd h0 (by decide)
+                        refine hJ () fun hbg => False.elim ?_
+                        exact Bool.false_ne_true
+                          ((bool_of_flagBV_eq (by assumption)).symm.trans hbg)
 
 #assert_std3 slvs2_validate_dag_wp
 
 /-! ## 5. `slvs2_validate_vars_wp` (`21`) -/
 
-private theorem v2f_ptr_eq (scrPtr : BitVec 64) {v : BitVec 64} :
-    scrPtr + (512 + 4 * v) + 0 * 4 =
-      (scrPtr + 512#64) + BitVec.ofNat 64 (4 * v.toNat) := by
-  rw [show (0 : BitVec 64) * 4 = 0#64 by decide, BitVec.add_zero, ← BitVec.add_assoc]
-  apply congrArg ((scrPtr + 512#64) + ·)
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, show (4 : BitVec 64).toNat = 4 from rfl]
-
-private theorem inBuf_u64_load_step {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
-    {v2f : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} {w0 : Nat} {k : BitVec 64}
-    (h1 : w0 + k.toNat < ws.length) (h2 : ws.length < 2 ^ 56)
-    (hm : (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f ⋆ R) m) :
-    loadVal m i64 (inPtr + (BitVec.ofNat 64 (8 * w0) + 8 * k) + 0 * 8) =
-      some (ws.getD (w0 + k.toNat) 0#64) := by
-  have hp : inPtr + (BitVec.ofNat 64 (8 * w0) + 8 * k) + 0 * 8 =
-      inPtr + BitVec.ofNat 64 (8 * (w0 + k.toNat)) := by
-    rw [show (0 : BitVec 64) * 8 = 0#64 by decide, BitVec.add_zero]
-    apply congrArg (inPtr + ·); apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-      show (8 : BitVec 64).toNat = 8 from rfl]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hp]
-  exact inBuf_load_u64 h1 (by fperm hm : (array64 inPtr ws ⋆ _) m)
-
-private theorem inBuf_u32_load_step {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
-    {v2f : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} {w0 : Nat} {k : BitVec 64}
-    (h1 : 2 * w0 + k.toNat < 2 * ws.length) (h2 : ws.length < 2 ^ 56)
-    (hm : (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f ⋆ R) m) :
-    loadVal m i32 (inPtr + (BitVec.ofNat 64 (8 * w0) + 4 * k) + 0 * 4) =
-      some (BitVec.ofNat 32 (slvs1GetU32 ws w0 k.toNat)) := by
-  have hp : inPtr + (BitVec.ofNat 64 (8 * w0) + 4 * k) + 0 * 4 =
-      inPtr + BitVec.ofNat 64 (8 * w0 + 4 * k.toNat) := by
-    rw [show (0 : BitVec 64) * 4 = 0#64 by decide, BitVec.add_zero]
-    apply congrArg (inPtr + ·); apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-      show (4 : BitVec 64).toNat = 4 from rfl]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  rw [hp]
-  exact inBuf_load_u32_at h1 (by fperm hm : (array64 inPtr ws ⋆ _) m)
-
-private theorem v2f_load_step {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
-    {v2f : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} {k : BitVec 64}
-    (hk : k.toNat < v2f.length)
-    (hm : (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f ⋆ R) m) :
-    loadVal m i32 (scrPtr + (512 + 4 * k) + 0 * 4) = some (v2f.getD k.toNat 0#32) := by
-  rw [v2f_ptr_eq scrPtr (v := k)]
-  have hld := loadVal_array (t := i32) (by decide) hk
-    (by fperm hm : (array (t := i32) (scrPtr + 512#64) v2f ⋆ _) m)
-  simpa [List.getD, hk, Ty.bytes, Ty.size, i32] using hld
-
-private theorem v2f_store_step {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
-    {v2f : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} {i : Nat} (hi : i < v2f.length)
-    (val : BitVec 32) (hm : (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f ⋆ R) m) :
-    storeOk m i32 ((scrPtr + 512#64) + BitVec.ofNat 64 (4 * i)) ∧
-    (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) (v2f.set i val) ⋆ R)
-      (storeMem m i32 ((scrPtr + 512#64) + BitVec.ofNat 64 (4 * i)) val) := by
-  have hm1 : (array (t := i32) (scrPtr + 512#64) v2f ⋆ (array64 inPtr ws ⋆ R)) m := by fperm hm
-  obtain ⟨hok, hm'⟩ := store_array (t := i32) val (by decide) hi hm1
-  exact ⟨hok, by fperm hm'⟩
-
-private theorem validate_vars_wordBounds {ws : List (BitVec 64)}
-    (hhdr : slvs2CheckHeader ws = true) :
-    let flags := slvs1GetU32 ws 0 2
-    let nVars := slvs1GetU32 ws 0 3
-    let mEqs := slvs1GetU32 ws 0 4
-    let nNodes := slvs1GetU32 ws 0 5
-    let nConsts := slvs1GetU32 ws 0 6
-    let resOnly := flags % 2 == 1
-    let boxGdt := (flags / 2) % 2 == 1
-    let mU32 := slvs1Align8 (4 * mEqs) / 8
-    let wFree := 8 + 2 * nNodes + nConsts + mU32
-    let wXStar := wFree + mU32
-    let wBRad := wXStar + nVars
-    let wRMat := wBRad + mEqs
-    let wXRad := wRMat + (if resOnly then 0 else mEqs * mEqs)
-    mEqs ≤ 2 * mU32 ∧ wXStar + nVars ≤ ws.length ∧ wBRad + mEqs ≤ ws.length ∧
-      (resOnly = false → wRMat + mEqs * mEqs ≤ ws.length) ∧
-      (boxGdt = true → wXRad + nVars ≤ ws.length) := by
-  have hLenGe := checkHeader_wordLen hhdr; dsimp only at hLenGe
-  refine ⟨by unfold slvs1Align8; omega, by omega, by omega, fun hro => ?_, fun hbg => ?_⟩
-  · simp only [hro, Bool.false_eq_true, ↓reduceIte] at hLenGe; omega
-  · simp only [hbg, ↓reduceIte] at hLenGe; omega
-
 public theorem slvs2_validate_vars_wp (Γ : Env) :
     ∀ xs m Q X, slvs2ValidateVarsSpec xs m Q X →
-      Func.wp Γ slvs2_validate_vars.body xs m Q X := by
-  dsimp [slvs2_validate_vars]
-  rintro ⟨inPtr, scrPtr, ⟨⟩⟩ m Q X ⟨ws, v2fWs, R, hm, hhdr, hv2fL, hQ⟩
-  have hQ3 : ∀ (v2f' : List (BitVec 32)) (m' : Mem 64),
-      v2f'.length = v2fWs.length →
-      (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f' ⋆ R) m' →
-      Q (3#64, ()) m' :=
-    fun v2f' m' hl hm' => hQ 3#64 v2f' m' (by decide) (by decide) hl hm'
-      (fun h => absurd h (by decide))
-  obtain ⟨hFl, ⟨hV1, hVM⟩, ⟨hM1, hMM, hMV⟩, ⟨hN1, hNM⟩, hCM, ⟨hG1, hG0⟩,
-    _, _, hwsLt⟩ := checkHeader_bounds hhdr
-  let flags := slvs1GetU32 ws 0 2
-  let nVars := slvs1GetU32 ws 0 3
-  let mEqs := slvs1GetU32 ws 0 4
-  let nNodes := slvs1GetU32 ws 0 5
-  let nConsts := slvs1GetU32 ws 0 6
-  let resOnly := flags % 2 == 1
-  let boxGdt := (flags / 2) % 2 == 1
-  let mU32 := slvs1Align8 (4 * mEqs) / 8
-  let wFree := 8 + 2 * nNodes + nConsts + mU32
-  let wXStar := wFree + mU32
-  let wBRad := wXStar + nVars
-  let wRMat := wBRad + mEqs
-  let wXRad := wRMat + (if resOnly then 0 else mEqs * mEqs)
-  let resOnlyBV : BitVec 64 := if resOnly then 1#64 else 0#64
-  let boxGdtBV : BitVec 64 := if boxGdt then 1#64 else 0#64
-  let dXRadBV : BitVec 64 := if resOnly then 0#64 else BitVec.ofNat 64 (8 * (mEqs * mEqs))
-  have hv2fGe : nVars ≤ v2fWs.length := by
-    rw [hv2fL]; unfold slvs2Align8; dsimp only [nVars]; change slvs2GetU32 ws 0 3 ≤ _; omega
-  have hwsGe8 : 8 ≤ ws.length := by
-    have h := (validate_vars_wordBounds hhdr).2.1; omega
-  unfold Func.wp slvs2_validate_vars_body
-  sym =>
-    fsteps_nogrp
-    tactic =>
-      rename_i ld2 ld3 ld4 ld5 ld6
-      dsimp only [ld2, ld3, ld4, ld5, ld6]
-      simp only [ofInt_take4_toBytes8, ofInt_drop4_toBytes8,
-        show (8 : Nat) / 8 = 1 by decide, show (16 : Nat) / 8 = 2 by decide,
-        show (24 : Nat) / 8 = 3 by decide,
-        slvs1GetU32_of_getElem_even (ws := ws) (k := 1) (by omega),
-        slvs1GetU32_of_getElem_odd (ws := ws) (k := 1) (by omega),
-        slvs1GetU32_of_getElem_even (ws := ws) (k := 2) (by omega),
-        slvs1GetU32_of_getElem_odd (ws := ws) (k := 2) (by omega),
-        slvs1GetU32_of_getElem_even (ws := ws) (k := 3) (by omega),
-        show 2 * 1 = 2 from rfl, show 2 * 1 + 1 = 3 from rfl,
-        show 2 * 2 = 4 from rfl, show 2 * 2 + 1 = 5 from rfl, show 2 * 3 = 6 from rfl]
-      clear ld2 ld3 ld4 ld5 ld6
-      rw [bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 2),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 3),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 4),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 5),
-        bv32_zext64_ofNat (slvs1GetU32_lt_2_32 ws 0 6)]
-      apply wp_join1_pure resOnlyBV; rotate_left
-      · intro J hJ; clear hQ hQ3 hm hv2fL hv2fGe
-        sym =>
-          fsteps_nogrp
-          · tactic => change J (1#64, ()) m; rwa [flags_resOnly_one hFl (by assumption)]
-          · tactic => change J (0#64, ()) m; rwa [flags_resOnly_zero hFl (by assumption)]
-      intro _
-      sym =>
-        fsteps_nogrp
-        tactic =>
-      apply wp_join1_pure boxGdtBV; rotate_left
-      · intro J hJ; clear hQ hQ3 hm hv2fL hv2fGe
-        sym =>
-          fsteps_nogrp
-          · tactic => change J (1#64, ()) m; rwa [flags_boxGdt_one hFl (by assumption)]
-          · tactic => change J (0#64, ()) m; rwa [flags_boxGdt_zero hFl (by assumption)]
-      intro _
-      sym =>
-        fsteps_nogrp
-        tactic =>
-      apply wp_join1_pure dXRadBV; rotate_left
-      · intro Jd hJd; clear hQ hQ3 hm hv2fL hv2fGe
-        sym =>
-          fsteps_nogrp
-          · tactic =>
-              have hroF : resOnly = false := ite_bv_eq_zero (by assumption)
-              have hEq : (8#64 * BitVec.ofNat 64 mEqs) * BitVec.ofNat 64 mEqs = dXRadBV := by
-                dsimp only [dXRadBV]; simp [hroF, bv64_mul8_mm]
-              change Jd ((8#64 * BitVec.ofNat 64 mEqs) * BitVec.ofNat 64 mEqs, ()) m; rwa [hEq]
-          · tactic =>
-              have hroT : resOnly = true := ite_bv_ne_zero (by assumption)
-              have hEq : (0#64 : BitVec 64) = dXRadBV := by dsimp only [dXRadBV]; simp [hroT]
-              change Jd (0#64, ()) m; rwa [hEq]
-      intro _
-      sym =>
-        fsteps_nogrp
-        tactic =>
-      have hOffs := bv64_vars_offs nNodes nConsts mU32 nVars mEqs resOnly
-      have hAlEq := bv64_vars_al_eq hMM
-      dsimp only [mU32, wFree, wXStar, wBRad, wRMat, wXRad, dXRadBV, resOnly,
-        flags, nVars, mEqs, nNodes, nConsts] at hOffs hAlEq
-      rw [hAlEq, hOffs.1, hOffs.2.1, hOffs.2.2.1, hOffs.2.2.2.1, hOffs.2.2.2.2]
-      clear hOffs hAlEq
-      -- Loop 1: init v2f[0..nVars-1] := 0xFFFFFFFF & check x_star[v] finite
-      floop_inv
-        (inv := fun (v, ()) ml1 =>
-          ∃ v2f1 : List (BitVec 32),
-            v2f1.length = v2fWs.length ∧
-            (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f1 ⋆ R) ml1 ∧
-            v.toNat ≤ nVars ∧
-            (∀ j : Nat, j < v.toNat → v2f1.getD j 0#32 = 0xFFFFFFFF#32) ∧
-            (∀ j : Fin nVars, j.val < v.toNat →
-              f64BitsIsFinite (ws.getD (wXStar + j.val) 0#64) = true))
-        (μ := fun (v, ()) => nVars - v.toNat)
-      · fjump
-        exact ⟨v2fWs, rfl, hm, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _),
-          fun j hj => by change j.val < 0 at hj; omega⟩
-      rename_i ml1 ih1 v2f1 hv1L hm1 hvLe hvFixed hvXOk
-      sym =>
-        fsteps_nogrp
-        · tactic =>
-            have hvLt : v.toNat < nVars := by rw [Nat.mod_eq_of_lt (by omega)] at hc; exact hc
-            have hSt := v2f_store_step (by omega : v.toNat < v2f1.length) 0xFFFFFFFF#32 hm1
-            let v2f1' := v2f1.set v.toNat 0xFFFFFFFF#32
-            let ml1' := storeMem ml1 i32
-              ((scrPtr + 512#64) + BitVec.ofNat 64 (4 * v.toNat)) 0xFFFFFFFF#32
-            have hv1'L : v2f1'.length = v2fWs.length := by simp [v2f1', hv1L]
-            have hm1' : (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f1' ⋆ R) ml1' :=
-              hSt.2
-            apply wp_join0_mem (m' := ml1'); rotate_left
-            · intro Jw hJw
-              sym =>
-                fsteps_nogrp
-                tactic =>
-                  have hPtrV := v2f_ptr_eq scrPtr (v := v)
-                  refine ⟨by rw [hPtrV]; exact hSt.1, ?_⟩
-                  dsimp only [Arg.val]; rw [hPtrV]
-                  sym => fsteps_nogrp
-            intro _
-            sym =>
-              fsteps_nogrp
-              tactic =>
-                have hXSBd := (validate_vars_wordBounds hhdr).2.1
-                have hLdX := inBuf_u64_load_step (w0 := wXStar) (k := v)
-                  (by dsimp only [wXStar, wFree, mU32, nNodes, nConsts, mEqs, nVars] at hXSBd ⊢
-                      omega) hwsLt hm1'
-                generalize hxb : ws.getD (wXStar + v.toNat) 0#64 = xb at hLdX
-                refine ⟨_, hLdX, ?_⟩; clear hLdX
-                have hv1 := bv64_add1_toNat (x := v) (by omega)
-                sym =>
-                  fsteps_nogrp
-                  · tactic => rw [hv1]; omega
-                  · tactic =>
-                      have hFinX : f64BitsIsFinite (ws.getD (wXStar + v.toNat) 0#64) = true := by
-                        rw [hxb]; exact f64BitsIsFinite_of_bv_lt (by assumption)
-                      exact ⟨v2f1', hv1'L, hm1',
-                        validate_vars_loop1_step hvLt (by omega) hv1 hFinX hvFixed hvXOk⟩
-                  · tactic => exact hQ3 v2f1' ml1' hv1'L hm1'
-        · tactic =>
-            have hvEq : v.toNat = nVars := by rw [Nat.mod_eq_of_lt (by omega)] at hc; omega
-            have hAllXStar : (List.finRange nVars).all
-                (fun j => f64BitsIsFinite (ws.getD (wXStar + j.val) 0#64)) = true :=
-              allFin_of_forall _ fun j => hvXOk j (by omega)
-            have hvAllFixed : ∀ j : Nat, j < nVars → v2f1.getD j 0#32 = 0xFFFFFFFF#32 :=
-              fun j hj => hvFixed j (by omega)
-            clear hc hvEq ih1 hvLe hvFixed hvXOk v
-            -- Loop 2: validate free_idx distinctness, write v2f, check box_rad
-            floop_inv
-              (inv := fun (c, ()) ml2 =>
-                ∃ v2f2 : List (BitVec 32),
-                  v2f2.length = v2fWs.length ∧
-                  (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f2 ⋆ R) ml2 ∧
-                  c.toNat ≤ mEqs ∧
-                  (∀ j : Fin mEqs, j.val < c.toNat → slvs1GetU32 ws wFree j.val < nVars) ∧
-                  (∀ j1 j2 : Fin mEqs, j1.val < c.toNat → j2.val < c.toNat →
-                    slvs1GetU32 ws wFree j1.val = slvs1GetU32 ws wFree j2.val → j1 = j2) ∧
-                  (∀ j : Fin mEqs, j.val < c.toNat →
-                    (if resOnly then slvs1F64IsNonneg (ws.getD (wBRad + j.val) 0#64)
-                     else slvs1F64IsPos (ws.getD (wBRad + j.val) 0#64)) = true) ∧
-                  (∀ k : Nat, k < nVars →
-                    (∀ j : Fin mEqs, j.val < c.toNat → slvs1GetU32 ws wFree j.val ≠ k) →
-                      v2f2.getD k 0#32 = 0xFFFFFFFF#32) ∧
-                  (∀ j : Fin mEqs, j.val < c.toNat →
-                    v2f2.getD (slvs1GetU32 ws wFree j.val) 0#32 = BitVec.ofNat 32 j.val))
-              (μ := fun (c, ()) => mEqs - c.toNat)
-            · fjump
-              exact ⟨v2f1, hv1L, hm1, Nat.zero_le _,
-                fun j hj => by change j.val < 0 at hj; omega,
-                fun j1 _ hj => by change j1.val < 0 at hj; omega,
-                fun j hj => by change j.val < 0 at hj; omega,
-                fun k hk _ => hvAllFixed k hk,
-                fun j hj => by change j.val < 0 at hj; omega⟩
-            rename_i ml2 ih2 v2f2 hv2L hm2 hcLe hFLt hFInj hBRadOk hFix2 hFree2
-            clear hm hm1 hv1L hvAllFixed v2f1 ml1
-            sym =>
-              fsteps_nogrp
-              · tactic =>
-                  have hcLt' : c.toNat < mEqs := by rw [Nat.mod_eq_of_lt (by omega)] at hc; exact hc
-                  have hLdF := inBuf_u32_load_step (w0 := wFree) (k := c)
-                    (by obtain ⟨hm2U, hXSBd, _⟩ := validate_vars_wordBounds hhdr
-                        dsimp only [wFree, mU32, nNodes, nConsts, mEqs, nVars] at hm2U hXSBd ⊢
-                        omega) hwsLt hm2
-                  have hIdx32 := slvs1GetU32_lt_2_32 ws wFree c.toNat
-                  generalize hIdxEq : slvs1GetU32 ws wFree c.toNat = idx at hLdF hIdx32
-                  refine ⟨_, hLdF, ?_⟩; clear hLdF
-                  sym =>
-                    fsteps_nogrp
-                    · tactic => exact hQ3 v2f2 ml2 hv2L hm2
-                    · tactic => exact hQ3 v2f2 ml2 hv2L hm2
-                    · tactic =>
-                        obtain ⟨hIdxLt, hFresh⟩ := validate_vars_loop2_pre (nVars := nVars)
-                          (by omega) hIdx32 (by assumption) (by omega) (fun _ => by assumption)
-                          hFree2 hMM
-                        let v2f2' := v2f2.set idx (BitVec.setWidth 32 c)
-                        have hv2'L : v2f2'.length = v2fWs.length := by simp [v2f2', hv2L]
-                        apply wp_join_state0 (α := Unit) (Inv := fun _ ml2' =>
-                          (array64 inPtr ws ⋆ array (t := i32) (scrPtr + 512#64) v2f2' ⋆ R) ml2')
-                        rotate_left
-                        · intro Jw hJw
-                          sym =>
-                            fsteps_nogrp
-                            tactic =>
-                              rename_i pk pk_h _ hm2'Raw
-                              apply hJw ()
-                              have hTN : (BitVec.ofNat 32 idx).toNat = idx := by
-                                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hIdx32]
-                              rw [pk_h, hTN] at hm2'Raw
-                              dsimp only [v2f2']; fperm hm2'Raw
-                        intro _ _ ml2' hm2'
-                        clear hm2
-                        sym =>
-                          fsteps_nogrp
-                          tactic =>
-                            have hLdB := inBuf_u64_load_step (w0 := wBRad) (k := c)
-                              (by have hBR := (validate_vars_wordBounds hhdr).2.2.1
-                                  dsimp only [wBRad, wXStar, wFree, mU32, nNodes, nConsts, mEqs,
-                                    nVars] at hBR ⊢; omega)
-                              hwsLt hm2'
-                            generalize hrbEq : ws.getD (wBRad + c.toNat) 0#64 = rb at hLdB
-                            refine ⟨_, hLdB, ?_⟩; clear hLdB
-                            apply wp_join_state_pure (α := Unit) (proj := fun _ => ())
-                              (Inv := fun _ =>
-                                (if resOnly then slvs1F64IsNonneg rb
-                                 else slvs1F64IsPos rb) = true); rotate_left
-                            · intro Jb hJb
-                              have hQ3' : Q (3#64, ()) ml2' := hQ3 v2f2' ml2' hv2'L hm2'
-                              clear hQ hQ3 hm2' hv2'L ih2 hFLt hFInj hBRadOk
-                                hFix2 hFree2 hFresh hAllXStar hrbEq hIdxEq
-                              sym =>
-                                fsteps
-                                all_goals try (ftactic => exact hQ3')
-                                · tactic =>
-                                    have hroF : resOnly = false := ite_bv_eq_zero (by assumption)
-                                    apply hJb (); simp only [hroF, Bool.false_eq_true, ↓reduceIte]
-                                    exact slvs1F64IsPos_of_bv
-                                      (by assumption) (by assumption) (by assumption)
-                                · tactic =>
-                                    have hroT : resOnly = true := ite_bv_ne_zero (by assumption)
-                                    apply hJb (); simp only [hroT, ↓reduceIte]
-                                    exact slvs1F64IsNonneg_of_bv (by assumption)
-                                      (Or.inl (by assumption))
-                                · tactic =>
-                                    have hroT : resOnly = true := ite_bv_ne_zero (by assumption)
-                                    apply hJb (); simp only [hroT, ↓reduceIte]
-                                    exact slvs1F64IsNonneg_of_bv (by assumption)
-                                      (Or.inr (by assumption))
-                            intro _ _ hRbOk
-                            rw [← hrbEq] at hRbOk
-                            have hc1 := bv64_add1_toNat (x := c) (by omega)
-                            sym =>
-                              fsteps_nogrp
-                              · tactic => rw [hc1]; omega
-                              · tactic =>
-                                  have hStep := validate_vars_loop2_step hcLt' hc1
-                                    (hIdxEq ▸ hIdxLt) (by rw [hIdxEq]; omega) (hIdxEq ▸ hFresh)
-                                    hRbOk hFLt hFInj hBRadOk hFix2 hFree2
-                                  dsimp only [v2f2'] at hv2'L hm2'
-                                  rw [← hIdxEq] at hv2'L hm2'
-                                  exact ⟨_, hv2'L, hm2', hStep⟩
-              · tactic =>
-                  have hcEq : c.toNat = mEqs := by rw [Nat.mod_eq_of_lt (by omega)] at hc; omega
-                  obtain ⟨hFreeAllLt, hAllFree, hAllDist, hAllBRad, hV2fFixed, hV2fFree⟩ :=
-                    validate_vars_loop2_finish hcEq hFLt hFInj hBRadOk hFix2 hFree2
-                  clear hc hcEq ih2 hcLe hFLt hFInj hBRadOk hFix2 hFree2 c
-                  -- Conditional Loop 3: if (res_only == 0) validate R_mat[0..m^2-1]
-                  apply wp_join_state_pure (α := Unit) (proj := fun _ => ())
-                    (Inv := fun _ => resOnly = false →
-                      (List.finRange (mEqs * mEqs)).all
-                        (fun p => f64BitsIsFinite (ws.getD (wRMat + p.val) 0#64)) = true)
-                  rotate_left
-                  · intro J3 hJ3
-                    clear hQ hAllXStar hFreeAllLt hAllFree hAllDist hAllBRad hV2fFixed hV2fFree
-                    sym =>
-                      fsteps_nogrp
-                      · tactic =>
-                          have hroF : resOnly = false := ite_bv_eq_zero (by assumption)
-                          have hmmLt : mEqs * mEqs ≤ 2048 * 2048 := Nat.mul_le_mul hMM hMM
-                          have hModMM : mEqs % 2 ^ 64 * (mEqs % 2 ^ 64) % 2 ^ 64 = mEqs * mEqs := by
-                            simp only [Nat.mod_eq_of_lt (by omega : mEqs < 2 ^ 64),
-                              Nat.mod_eq_of_lt (by omega : mEqs * mEqs < 2 ^ 64)]
-                          floop_inv
-                            (inv := fun (p, ()) ml3 =>
-                              ml3 = ml2 ∧ p.toNat ≤ mEqs * mEqs ∧
-                              ∀ j : Fin (mEqs * mEqs), j.val < p.toNat →
-                                f64BitsIsFinite (ws.getD (wRMat + j.val) 0#64) = true)
-                            (μ := fun (p, ()) => mEqs * mEqs - p.toNat)
-                          · fjump
-                            exact ⟨rfl, Nat.zero_le _,
-                              fun j hj => by change j.val < 0 at hj; omega⟩
-                          rename_i ih3 hpLe hRMatOk
-                          sym =>
-                            fsteps_nogrp
-                            · tactic =>
-                                have hpLt : p.toNat < mEqs * mEqs := by
-                                  rw [hModMM] at hc; exact hc
-                                have hLdR := inBuf_u64_load_step (w0 := wRMat) (k := p)
-                                  (by have hRM := (validate_vars_wordBounds hhdr).2.2.2.1 hroF
-                                      dsimp only [wRMat, wBRad, wXStar, wFree, mU32, nNodes,
-                                        nConsts, mEqs, nVars] at hRM hpLt ⊢
-                                      omega) hwsLt hm2
-                                generalize hrvEq : ws.getD (wRMat + p.toNat) 0#64 = rv at hLdR
-                                refine ⟨_, hLdR, ?_⟩; clear hLdR
-                                have hp1 := bv64_add1_toNat (x := p) (by omega)
-                                sym =>
-                                  fsteps_nogrp
-                                  · tactic => rw [hp1]; omega
-                                  · tactic =>
-                                      have hFinR : f64BitsIsFinite
-                                          (ws.getD (wRMat + p.toNat) 0#64) = true := by
-                                        rw [hrvEq]; exact f64BitsIsFinite_of_bv_lt (by assumption)
-                                      refine ⟨rfl, by rw [hp1]; omega, fun j hj => ?_⟩
-                                      rw [hp1] at hj
-                                      by_cases hjeq : j.val = p.toNat
-                                      · rw [hjeq]; exact hFinR
-                                      · exact hRMatOk j (by omega)
-                                  · tactic => exact hQ3 v2f2 ml2 hv2L hm2
-                            · tactic =>
-                                have hpEq : p.toNat = mEqs * mEqs := by
-                                  rw [hModMM] at hc; omega
-                                exact hJ3 () fun _ =>
-                                  allFin_of_forall _ fun j => hRMatOk j (by omega)
-                      · tactic =>
-                          refine hJ3 () fun hroF => ?_
-                          have hne : ¬ resOnlyBV = 0 := by assumption
-                          dsimp only [resOnlyBV] at hne; simp [hroF] at hne
-                  intro _ _ hAllRMat
-                  have hBaseVecs := validate_vars_baseVecs_of_parts hAllXStar hAllBRad hAllRMat
-                  -- Conditional Loop 4: if (box_gdt != 0) validate x_rad[0..nVars-1]
-                  apply wp_join_state_pure (α := Unit) (proj := fun _ => ())
-                    (Inv := fun _ => boxGdt = true →
-                      (List.finRange nVars).all
-                        (fun k => slvs1F64IsNonneg (ws.getD (wXRad + k.val) 0#64)) = true ∧
-                      (List.finRange mEqs).all
-                        (fun c => slvs1F64IsZero
-                          (ws.getD (wXRad + slvs1GetU32 ws wFree c.val) 0#64)) = true); rotate_left
-                  · intro J4 hJ4
-                    clear hQ hAllXStar hAllFree hAllDist hAllBRad hAllRMat hBaseVecs hV2fFixed
-                    sym =>
-                      fsteps_nogrp
-                      · tactic =>
-                          have hbgT : boxGdt = true := ite_bv_ne_zero (by assumption)
-                          floop_inv
-                            (inv := fun (k, ()) ml4 =>
-                              ml4 = ml2 ∧ k.toNat ≤ nVars ∧
-                              ∀ j : Fin nVars, j.val < k.toNat →
-                                slvs1F64IsNonneg (ws.getD (wXRad + j.val) 0#64) = true ∧
-                                (v2f2.getD j.val 0#32 ≠ 0xFFFFFFFF#32 →
-                                  slvs1F64IsZero (ws.getD (wXRad + j.val) 0#64) = true))
-                            (μ := fun (k, ()) => nVars - k.toNat)
-                          · fjump
-                            exact ⟨rfl, Nat.zero_le _,
-                              fun j hj => by change j.val < 0 at hj; omega⟩
-                          rename_i ih4 hkLe hXRadOk
-                          sym =>
-                            fsteps_nogrp
-                            · tactic =>
-                                have hkLt : k.toNat < nVars := by
-                                  rw [Nat.mod_eq_of_lt (by omega)] at hc; exact hc
-                                have hLdXR := inBuf_u64_load_step (w0 := wXRad) (k := k)
-                                  (by have hXR := (validate_vars_wordBounds hhdr).2.2.2.2 hbgT
-                                      dsimp only [wXRad, wRMat, wBRad, wXStar, wFree, mU32, resOnly,
-                                        flags, nVars, mEqs, nNodes, nConsts] at hXR ⊢; omega)
-                                  hwsLt hm2
-                                generalize hxrEq : ws.getD (wXRad + k.toNat) 0#64 = xr at hLdXR
-                                refine ⟨_, hLdXR, ?_⟩; clear hLdXR
-                                apply wp_join_state_pure (α := Bool) (proj := fun b => (b, ()))
-                                  (Inv := fun b => b = true → slvs1F64IsNonneg xr = true)
-                                rotate_left
-                                · intro Jnn hJnn
-                                  clear hQ3 hm2 hv2L hv2fL hv2fGe ih4 hXRadOk hFreeAllLt hV2fFree
-                                    hxrEq
-                                  sym =>
-                                    fsteps
-                                    · tactic =>
-                                        exact fun _ => slvs1F64IsNonneg_of_bv
-                                          (by assumption) (Or.inl (by assumption))
-                                    · tactic =>
-                                        exact fun _ => slvs1F64IsNonneg_of_bv
-                                          (by assumption) (Or.inr (by assumption))
-                                    · tactic => exact fun h => absurd h (by decide)
-                                    · tactic => exact fun h => absurd h (by decide)
-                                intro _ b hNN
-                                sym =>
-                                  fsteps_nogrp
-                                  · tactic =>
-                                      have hXrNN : slvs1F64IsNonneg xr = true :=
-                                        hNN (by assumption)
-                                      refine ⟨_, v2f_load_step (by omega) hm2, ?_⟩
-                                      apply wp_join_state_pure (α := Unit) (proj := fun _ => ())
-                                        (Inv := fun _ =>
-                                          v2f2.getD k.toNat 0#32 ≠ 0xFFFFFFFF#32 →
-                                            slvs1F64IsZero xr = true)
-                                      rotate_left
-                                      · intro Jz hJz
-                                        have hQ3' : Q (3#64, ()) ml2 := hQ3 v2f2 ml2 hv2L hm2
-                                        clear hQ3 hm2 ih4 hXRadOk hFreeAllLt hV2fFree hxrEq hXrNN
-                                        sym =>
-                                          fsteps
-                                          all_goals try (ftactic => exact hQ3')
-                                          · tactic =>
-                                              exact hJz () fun _ =>
-                                                slvs1F64IsZero_of_bv (by assumption)
-                                          · tactic =>
-                                              exact hJz () fun hne => absurd (by assumption) hne
-                                      intro _ _ hXrZ
-                                      rw [← hxrEq] at hXrNN hXrZ
-                                      have hk1 := bv64_add1_toNat (x := k) (by omega)
-                                      sym =>
-                                        fsteps_nogrp
-                                        · tactic => rw [hk1]; omega
-                                        · tactic =>
-                                            refine ⟨rfl, by rw [hk1]; omega, fun j hj => ?_⟩
-                                            rw [hk1] at hj
-                                            by_cases hjeq : j.val = k.toNat
-                                            · rw [hjeq]; exact ⟨hXrNN, hXrZ⟩
-                                            · exact hXRadOk j (by omega)
-                                  · tactic => exact hQ3 v2f2 ml2 hv2L hm2
-                            · tactic =>
-                                have hkEq : k.toNat = nVars := by
-                                  rw [Nat.mod_eq_of_lt (by omega)] at hc; omega
-                                exact hJ4 () fun _ => validate_vars_gdt_of_forall hMM hFreeAllLt
-                                  hV2fFree (fun j => hXRadOk j (by omega))
-                      · tactic =>
-                          refine hJ4 () fun hbg => ?_
-                          have h0 : boxGdtBV = 0 := by assumption
-                          dsimp only [boxGdtBV] at h0; rw [ite_eq_left hbg] at h0
-                          exact absurd h0 (by decide)
-                  intro _ _ hGdt
-                  exact hQ 0#64 v2f2 ml2 (by decide) (by decide) hv2L hm2 fun _ =>
-                    ⟨hAllFree, hAllDist, hBaseVecs, hGdt, hV2fFixed, hV2fFree⟩
+      Func.wp Γ slvs2_validate_vars.body xs m Q X :=
+  slvsKraw_validate_vars_v2_wp Γ
 
 #assert_std3 slvs2_validate_vars_wp
 

@@ -144,30 +144,29 @@ public theorem rn_dot_step {n k : Nat} {x y : RVec n} {M : Rat}
   have ⟨hpNN, hpNO⟩ := fmul_nearestOrOverflow haF hbF
   have hpEq : p = f64Mul aW bW := floatResultRel_eq_pack_of_res_not_nan hpRel hpNN
   have hpF : f64IsFinite p = true := by
-    rw [hpEq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hpNO ?_
-    rw [haV, hbV]
-    exact pow2Z_le_lt_maxFinP (Rat.le_trans htermLeM hM650) (by omega)
+    rw [hpEq]; refine f64IsFinite_of_nearestOrOverflow_lt hpNO ?_
+    rw [haV, hbV]; exact pow2Z_le_lt_maxFinP (Rat.le_trans htermLeM hM650) (by decide)
   have hpMix : MixedRnErr u64 eta64 (x ⟨k, hk⟩ * y ⟨k, hk⟩) (f64ValRat p) := by
     rw [hpEq, ← haV, ← hbV]; exact fmul_mixedRnErr haF hbF (hpEq ▸ hpF)
   unfold MixedRnErr at hpMix
-  have hkLe : k ≤ 2 ^ 21 := by unfold bwenMaxDim at hnM; omega
+  have hkLeM : k ≤ bwenMaxDim := Nat.le_trans (Nat.le_of_lt hk) hnM
+  have hkLe : k ≤ 2 ^ 21 := Nat.le_trans hkLeM (by decide)
   have hpowLe2 : ratPow (1 + u64) k ≤ 2 := ratPow_one_add_u64_le_two hkLe
   have hpowGe1 : 1 ≤ ratPow (1 + u64) k := ratPow_one_add_u64_ge_one k
-  have hk20 : (k : Rat) ≤ pow2Z 20 := maxDim_le_pow2Z20 (by omega)
+  have hk20 : (k : Rat) ≤ pow2Z 20 := maxDim_le_pow2Z20 hkLeM
   have hkEta : ((k : Rat) * ratPow (1 + u64) k + 1) * eta64 ≤ pow2Z (-1050) := by
     have h1 : (k : Rat) * ratPow (1 + u64) k ≤ 2 * pow2Z 20 := by
       have := rat_mul_le_mul Rat.natCast_nonneg (by grind : 0 ≤ ratPow (1 + u64) k) hk20 hpowLe2
       grind
     have h2 : (k : Rat) * ratPow (1 + u64) k + 1 ≤ pow2Z 22 := by
       have h21 : 2 * pow2Z 20 = pow2Z 21 := by rw [← pow2Z_add_one]; rfl
-      have h1le : (1 : Rat) ≤ pow2Z 21 := pow2Z_zero ▸ pow2Z_le_of_le (by omega)
+      have h1le : (1 : Rat) ≤ pow2Z 21 := pow2Z_zero ▸ pow2Z_le_of_le (by decide)
       have h22 : pow2Z 22 = 2 * pow2Z 21 := by rw [← pow2Z_add_one]; rfl
       grind
     have hnn : 0 ≤ (k : Rat) * ratPow (1 + u64) k + 1 := by
       have := Rat.mul_nonneg (Rat.natCast_nonneg (a := k)) (by grind : 0 ≤ ratPow (1 + u64) k)
       grind
-    exact pow2Z_mul_le hnn (Rat.le_of_lt eta64_pos) h2 eta64_le_pow2Z (c := -1050) (by omega)
+    exact pow2Z_mul_le hnn (Rat.le_of_lt eta64_pos) h2 eta64_le_pow2Z (c := -1050) (by decide)
   by_cases hk0 : k = 0
   · subst hk0
     have hsVal0 : f64ValRat s = 0 := hs0 rfl
@@ -181,12 +180,10 @@ public theorem rn_dot_step {n k : Nat} {x y : RVec n} {M : Rat}
           h1u (Rat.le_trans htermLeM hM650)
         have h651 : pow2Z 651 = 2 * pow2Z 650 := by rw [← pow2Z_add_one]; rfl
         grind
-      have hpAbsB : (f64ValRat p).abs ≤ (1 + u64) * (x ⟨0, hk⟩ * y ⟨0, hk⟩).abs + eta64 := by
-        grind
-      exact pow2Z_le_lt_maxFinP
-        (Rat.le_trans hpAbsB
-          (pow2Z_sum_le h1 eta64_le_pow2Z (k := 651) (c := 652) (by omega) (by omega) (by omega)))
-        (by omega)
+      have hpAbsB : (f64ValRat p).abs ≤ (1 + u64) * (x ⟨0, hk⟩ * y ⟨0, hk⟩).abs + eta64 := by grind
+      exact pow2Z_le_lt_maxFinP (Rat.le_trans hpAbsB
+        (pow2Z_sum_le h1 eta64_le_pow2Z (k := 651) (c := 652) (by decide) (by decide) (by decide)))
+        (by decide)
     have ⟨hs'F, hs'V⟩ := rn_fadd_eq_rhs_of_val_zero hsF hsVal0 hpF hpAbsLt hsRel
     have hS0z : S0 = 0 := by
       dsimp only [S0]; unfold rangeSum
@@ -198,12 +195,11 @@ public theorem rn_dot_step {n k : Nat} {x y : RVec n} {M : Rat}
     · change (f64ValRat s' - S1).abs ≤ (ratPow (1 + u64) 1 - 1) * A1 +
         ((1 : Nat) : Rat) * ratPow (1 + u64) 1 * eta64
       rw [hs'V, hSstep, hS0z, hAstep, hA0z, ratPow_succ, ratPow_zero]
-      have h1 : ((1 : Nat) : Rat) = 1 := rfl
       have hmul := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos)
-      rw [h1]; grind
+      rw [show ((1 : Nat) : Rat) = 1 from rfl]; grind
     · rw [hs'V]; exact rn_fmul_nonneg haF hbF (by rw [haV, hbV]; exact hxy) hpF hpRel
-  · have hkGe1 : 1 ≤ k := by omega
-    have huLe : u64 ≤ ratPow (1 + u64) k - 1 := ratPow_one_add_u64_sub_one_ge_u64 hkGe1
+  · have huLe : u64 ≤ ratPow (1 + u64) k - 1 :=
+      ratPow_one_add_u64_sub_one_ge_u64 (Nat.pos_of_ne_zero hk0)
     have hmidErr : (f64ValRat s + f64ValRat p - S1).abs ≤
         (ratPow (1 + u64) k - 1) * A1 + ((k : Rat) * ratPow (1 + u64) k + 1) * eta64 := by
       have htri := rat_abs_add_le (f64ValRat s - S0) (f64ValRat p - x ⟨k, hk⟩ * y ⟨k, hk⟩)
@@ -220,16 +216,14 @@ public theorem rn_dot_step {n k : Nat} {x y : RVec n} {M : Rat}
     have ⟨hs'NN, hs'NO⟩ := fadd_nearestOrOverflow hsF hpF
     have hs'Eq : s' = f64Add s p := floatResultRel_eq_pack_of_res_not_nan hsRel hs'NN
     have hs'F : f64IsFinite s' = true := by
-      rw [hs'Eq]
-      refine f64IsFinite_of_nearestOrOverflow_lt hs'NO ?_
+      rw [hs'Eq]; refine f64IsFinite_of_nearestOrOverflow_lt hs'NO ?_
       have h1 : ratPow (1 + u64) k * A1 ≤ pow2Z 651 := by
         have := rat_mul_le_mul (by grind) hA1nn hpowLe2 (Rat.le_trans hA1Le hM650)
         have h651 : pow2Z 651 = 2 * pow2Z 650 := by rw [← pow2Z_add_one]; rfl
         grind
-      exact pow2Z_le_lt_maxFinP
-        (Rat.le_trans hmidAbs (pow2Z_sum_le h1 hkEta (k := 651) (c := 652)
-          (by omega) (by omega) (by omega)))
-        (by omega)
+      exact pow2Z_le_lt_maxFinP (Rat.le_trans hmidAbs
+        (pow2Z_sum_le h1 hkEta (k := 651) (c := 652) (by decide) (by decide) (by decide)))
+        (by decide)
     have haddRel : (f64ValRat s' - (f64ValRat s + f64ValRat p)).abs ≤
         u64 * (f64ValRat s + f64ValRat p).abs := by
       rw [hs'Eq]; exact fadd_exact_subnormal_relErr hsF hpF (hs'Eq ▸ hs'F)
@@ -264,7 +258,7 @@ public theorem rn_dot_finish {n : Nat} {x y : RVec n} {s : BitVec 64} (hnM : n �
   have hfullA : rangeSum 0 n (fun i => (x i * y i).abs) = finSum (fun i => (x i * y i).abs) := by
     unfold rangeSum; exact finSum_congr fun i => by simp [i.isLt]
   rw [hfullS, hfullA] at hErr
-  have hn21 : n ≤ 2 ^ 21 := by unfold bwenMaxDim at hnM; omega
+  have hn21 : n ≤ 2 ^ 21 := Nat.le_trans hnM (by decide)
   have h1 := ratPow_one_add_u64_sub_one_le hn21
   have h2 := ratPow_one_add_u64_le_two hn21
   have hAnn : 0 ≤ finSum (fun i => (x i * y i).abs) := finSum_nonneg fun i => rat_abs_nonneg _
@@ -311,18 +305,18 @@ public theorem rn_refresh_step {p j : Nat} {yi Mr : Rat} {xRow β : RVec p}
   have ⟨hpNN, hpNO⟩ := fmul_nearestOrOverflow hxF hbF
   have hpEq : prod = f64Mul xW bW := floatResultRel_eq_pack_of_res_not_nan hpRel hpNN
   have hpF : f64IsFinite prod = true := by
-    rw [hpEq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hpNO ?_
-    rw [hxV, hbV]; exact pow2Z_le_lt_maxFinP (Rat.le_trans htermLe hMr421) (by omega)
+    rw [hpEq]; refine f64IsFinite_of_nearestOrOverflow_lt hpNO ?_
+    rw [hxV, hbV]; exact pow2Z_le_lt_maxFinP (Rat.le_trans htermLe hMr421) (by decide)
   have hpMix : MixedRnErr u64 eta64 (xRow ⟨j, hj⟩ * β ⟨j, hj⟩) (f64ValRat prod) := by
     rw [hpEq, ← hxV, ← hbV]; exact fmul_mixedRnErr hxF hbF (hpEq ▸ hpF)
   unfold MixedRnErr at hpMix
-  have hj1Le : j + 1 ≤ 2 ^ 21 := by unfold l0VsolvMaxP at hpM; omega
+  have hj1Le : j + 1 ≤ 2 ^ 21 := Nat.le_trans hj (Nat.le_trans hpM (by decide))
   have hpow1Le2 : ratPow (1 + u64) (j + 1) ≤ 2 := ratPow_one_add_u64_le_two hj1Le
-  have hpowLe2 : ratPow (1 + u64) j ≤ 2 := ratPow_one_add_u64_le_two (by omega)
+  have hpowLe2 : ratPow (1 + u64) j ≤ 2 :=
+    ratPow_one_add_u64_le_two (Nat.le_trans (Nat.le_succ j) hj1Le)
   have hpowGe1 : 1 ≤ ratPow (1 + u64) j := ratPow_one_add_u64_ge_one j
   have huLe : u64 ≤ ratPow (1 + u64) (j + 1) - 1 :=
-    ratPow_one_add_u64_sub_one_ge_u64 (by omega)
+    ratPow_one_add_u64_sub_one_ge_u64 (Nat.le_add_left 1 j)
   have hmidErr : (f64ValRat s - f64ValRat prod - (yi - S1)).abs ≤
       (ratPow (1 + u64) (j + 1) - 1) * A1 + ((j : Rat) * ratPow (1 + u64) j + 1) * eta64 := by
     have htri := rat_abs_add_le (f64ValRat s - (yi - S0))
@@ -342,33 +336,31 @@ public theorem rn_refresh_step {p j : Nat} {yi Mr : Rat} {xRow β : RVec p}
       have hS1a := rangeSum_abs_le (j + 1) (fun k => xRow k * β k)
       dsimp only [S1, A1] at ht2 hS1a ⊢; grind
     grind
-  have hj12 : (j : Rat) ≤ pow2Z 12 := maxP_le_pow2Z12 (by omega)
+  have hj12 : (j : Rat) ≤ pow2Z 12 := maxP_le_pow2Z12 (Nat.le_trans (Nat.le_of_lt hj) hpM)
   have hjEta : ((j : Rat) * ratPow (1 + u64) j + 1) * eta64 ≤ pow2Z (-1060) := by
     have h1 : (j : Rat) * ratPow (1 + u64) j ≤ 2 * pow2Z 12 := by
       have := rat_mul_le_mul Rat.natCast_nonneg (by grind) hj12 hpowLe2; grind
     have h2 : (j : Rat) * ratPow (1 + u64) j + 1 ≤ pow2Z 14 := by
       have h13 : 2 * pow2Z 12 = pow2Z 13 := by rw [← pow2Z_add_one]; rfl
-      have h1le : (1 : Rat) ≤ pow2Z 13 := pow2Z_zero ▸ pow2Z_le_of_le (by omega)
+      have h1le : (1 : Rat) ≤ pow2Z 13 := pow2Z_zero ▸ pow2Z_le_of_le (by decide)
       have h14 : pow2Z 14 = 2 * pow2Z 13 := by rw [← pow2Z_add_one]; rfl
       grind
     have hnn : 0 ≤ (j : Rat) * ratPow (1 + u64) j + 1 := by
       have := Rat.mul_nonneg (Rat.natCast_nonneg (a := j)) (by grind : 0 ≤ ratPow (1 + u64) j)
       grind
-    exact pow2Z_mul_le hnn (Rat.le_of_lt eta64_pos) h2 eta64_le_pow2Z (c := -1060) (by omega)
+    exact pow2Z_mul_le hnn (Rat.le_of_lt eta64_pos) h2 eta64_le_pow2Z (c := -1060) (by decide)
   have ⟨hs'NN, hs'NO⟩ := fsub_nearestOrOverflow hsF hpF
   have hs'Eq : s' = f64Sub s prod := floatResultRel_eq_pack_of_res_not_nan hsRel hs'NN
   have hs'F : f64IsFinite s' = true := by
-    rw [hs'Eq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hs'NO ?_
+    rw [hs'Eq]; refine f64IsFinite_of_nearestOrOverflow_lt hs'NO ?_
     have h1 : ratPow (1 + u64) (j + 1) * A1 ≤ pow2Z 422 := by
       have := rat_mul_le_mul (by have := ratPow_one_add_u64_ge_one (j + 1); grind) hA1nn
         hpow1Le2 (Rat.le_trans hA1Le hMr421)
       have h422 : pow2Z 422 = 2 * pow2Z 421 := by rw [← pow2Z_add_one]; rfl
       grind
-    exact pow2Z_le_lt_maxFinP
-      (Rat.le_trans hmidAbs (pow2Z_sum_le h1 hjEta (k := 422) (c := 423)
-        (by omega) (by omega) (by omega)))
-      (by omega)
+    exact pow2Z_le_lt_maxFinP (Rat.le_trans hmidAbs
+      (pow2Z_sum_le h1 hjEta (k := 422) (c := 423) (by decide) (by decide) (by decide)))
+      (by decide)
   have hsubRel : (f64ValRat s' - (f64ValRat s - f64ValRat prod)).abs ≤
       u64 * (f64ValRat s - f64ValRat prod).abs := by
     rw [hs'Eq]; exact fsub_exact_subnormal_relErr hsF hpF (hs'Eq ▸ hs'F)
@@ -386,8 +378,7 @@ public theorem rn_refresh_step {p j : Nat} {yi Mr : Rat} {xRow β : RVec p}
   have hetaStep := Rat.mul_le_mul_of_nonneg_right
     (Rat.mul_le_mul_of_nonneg_left h1le (by have := u64_pos; grind : 0 ≤ 1 + u64))
     (Rat.le_of_lt eta64_pos)
-  have hrp1 : ratPow (1 + u64) (j + 2) = (1 + u64) * ratPow (1 + u64) (j + 1) := by
-    rw [show j + 2 = (j + 1) + 1 by omega, ratPow_succ]
+  have hrp1 : ratPow (1 + u64) (j + 2) = (1 + u64) * ratPow (1 + u64) (j + 1) := ratPow_succ _ _
   have hrp2 : ratPow (1 + u64) (j + 1) = (1 + u64) * ratPow (1 + u64) j := ratPow_succ _ _
   have hmulA : (ratPow (1 + u64) (j + 1) - 1) * A1 + u64 * (ratPow (1 + u64) (j + 1) * A1) =
       (ratPow (1 + u64) (j + 2) - 1) * A1 := by rw [hrp1]; grind
@@ -423,10 +414,8 @@ public theorem rn_refresh_skip {p j : Nat} {yi : Rat} {xRow β : RVec p}
     have := finSum_nonneg (fun k : Fin p => show 0 ≤ (if 0 ≤ k.val ∧ k.val < j then
       (xRow k * β k).abs else 0) by split; exact rat_abs_nonneg _; exact Rat.le_refl)
     grind
-  have hp1 := ratPow_mono_of_ge_one (by have := u64_pos; grind : 1 ≤ 1 + u64)
-    (show j + 1 ≤ j + 2 by omega)
-  have hp2 := ratPow_mono_of_ge_one (by have := u64_pos; grind : 1 ≤ 1 + u64)
-    (show j ≤ j + 1 by omega)
+  have hp1 := ratPow_mono_of_ge_one (by have := u64_pos; grind : 1 ≤ 1 + u64) (Nat.le_succ (j + 1))
+  have hp2 := ratPow_mono_of_ge_one (by have := u64_pos; grind : 1 ≤ 1 + u64) (Nat.le_succ j)
   have hm1 := Rat.mul_le_mul_of_nonneg_right (by grind : ratPow (1 + u64) (j + 1) - 1 ≤
     ratPow (1 + u64) (j + 2) - 1) hAnn
   have hm2 := Rat.mul_le_mul_of_nonneg_right
@@ -459,13 +448,13 @@ public theorem rn_refresh_finish {n p : Nat} {B : BwenProblem n p} (R : BwenBoxR
         (R.boxFeas_abs_le hβBox k)
     unfold BwenBoxRegime.M_r; have := R.hy i; grind
   have hp1 := R.hDims.2.2.1
-  have hp21 : p + 1 ≤ 2 ^ 21 := by unfold l0VsolvMaxP at hpM; omega
+  have hp21 : p + 1 ≤ 2 ^ 21 := Nat.le_trans (Nat.add_le_add_right hpM 1) (by decide)
   have hpowSub := ratPow_one_add_u64_sub_one_le hp21
-  have hpowLe2 := ratPow_one_add_u64_le_two (show p ≤ 2 ^ 21 by omega)
+  have hpowLe2 := ratPow_one_add_u64_le_two (Nat.le_trans (Nat.le_succ p) hp21)
   have h2p1 : 2 * ((p + 1 : Nat) : Rat) * u64 ≤ 4 * (p : Rat) * u64 := by
     have h1 : ((p + 1 : Nat) : Rat) ≤ 2 * (p : Rat) := by
-      have : p + 1 ≤ 2 * p := by omega
-      have hcast := Rat.natCast_le_natCast.mpr this
+      have hp2 : p + 1 ≤ 2 * p := by rw [Nat.two_mul]; exact Nat.add_le_add_left hp1 p
+      have hcast := Rat.natCast_le_natCast.mpr hp2
       rw [Rat.natCast_mul] at hcast; exact hcast
     have := Rat.mul_le_mul_of_nonneg_right h1 (Rat.le_of_lt u64_pos); grind
   have hpowGe1 := ratPow_one_add_u64_ge_one (p + 1)
@@ -514,7 +503,7 @@ public theorem l0LeafDriftBound_le_max {n p : Nat} {B : BwenProblem n p} (R : Bw
   refine Rat.le_trans hmono ?_
   unfold l0LeafDriftBound l0LeafDeltaR0 l0LeafDeltaRMax
   have hpow2 : ratPow (1 + u64) p ≤ 2 :=
-    ratPow_one_add_u64_le_two (by unfold l0VsolvMaxP at hpM; omega)
+    ratPow_one_add_u64_le_two (Nat.le_trans hpM (by decide))
   have htermNN : 0 ≤ 4 * (p : Rat) * u64 * R.M_r + 4 * (p : Rat) * eta64 +
       (p : Rat) * (8 * u64 * R.M_r + 2 * eta64) := by
     have h1 := Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := p)) (Rat.le_of_lt u64_pos))
@@ -563,6 +552,37 @@ private theorem ratSoftAsym_abs_le {lp ln x : Rat} (hlp : 0 ≤ lp) (hln : 0 ≤
     · simp only [h1, h2, ↓reduceIte, rat_abs_eq]; split <;> split <;> grind
     · simp only [h1, h2, ↓reduceIte, rat_abs_eq]; split <;> split <;> grind
 
+private theorem rat_abs_div_of_pos {z c : Rat} (hc : 0 < c) : (z / c).abs = z.abs / c := by
+  have hcA : c.abs = c := by rw [rat_abs_eq]; simp [Rat.le_of_lt hc]
+  have hm := rat_abs_mul (z / c) c
+  rw [hcA, show z / c * c = z by have := Rat.ne_of_gt hc; grind] at hm
+  have := Rat.ne_of_gt hc; grind
+
+private theorem rn_soft_div_err {numW curvW xuncW : BitVec 64} {sC : Rat}
+    (hnumF : f64IsFinite numW = true) (hcurvF : f64IsFinite curvW = true)
+    (hcurvPos : 0 < f64ValRat curvW) (hxuncF : f64IsFinite xuncW = true)
+    (hqEq : xuncW = f64Div numW curvW)
+    (hnumErr : (f64ValRat numW - sC).abs ≤ u64 * sC.abs) :
+    (f64ValRat xuncW - sC / f64ValRat curvW).abs ≤
+      (2 + u64) * u64 * sC.abs / f64ValRat curvW + eta64 := by
+  have hcNe : f64ValRat curvW ≠ 0 := Rat.ne_of_gt hcurvPos
+  have hdivMix := fdiv_mixedRnErr hnumF hcurvF hcNe (hqEq ▸ hxuncF)
+  unfold MixedRnErr at hdivMix; rw [← hqEq, rat_abs_div_of_pos hcurvPos] at hdivMix
+  have hnumAbs : (f64ValRat numW).abs ≤ (1 + u64) * sC.abs := by
+    have ht := rat_abs_add_le (f64ValRat numW - sC) sC
+    rw [show f64ValRat numW - sC + sC = f64ValRat numW by grind] at ht; grind
+  have hd1 := Rat.mul_le_mul_of_nonneg_left
+    (rat_div_le_div_of_nonneg_right hnumAbs hcurvPos) (Rat.le_of_lt u64_pos)
+  have hd2 := rat_div_le_div_of_nonneg_right hnumErr hcurvPos
+  have htri := rat_abs_add_le (f64ValRat xuncW - f64ValRat numW / f64ValRat curvW)
+    (f64ValRat numW / f64ValRat curvW - sC / f64ValRat curvW)
+  rw [show f64ValRat xuncW - f64ValRat numW / f64ValRat curvW +
+      (f64ValRat numW / f64ValRat curvW - sC / f64ValRat curvW) =
+      f64ValRat xuncW - sC / f64ValRat curvW by grind,
+    show f64ValRat numW / f64ValRat curvW - sC / f64ValRat curvW =
+      (f64ValRat numW - sC) / f64ValRat curvW by grind, rat_abs_div_of_pos hcurvPos] at htri
+  grind
+
 /-- Scalar proximal rounding error bound for leaf CCD (`xunc` from soft-threshold + div, then
 clamped to `[lo, hi]`). -/
 public theorem leaf_scalar_prox_err
@@ -593,136 +613,46 @@ public theorem leaf_scalar_prox_err
   refine ⟨hbnewEq ▸ ratClamp_mem hbox, ?_⟩
   rw [hbnewEq]
   have hcl := ratClamp_nonexpansive (x := f64ValRat xuncW) (y := sEx / dEx) hbox
-  have haAbs : (f64ValRat curvW).abs = f64ValRat curvW := by
-    rw [rat_abs_eq]; simp [Rat.le_of_lt hcurvPos]
+  have hcNe : f64ValRat curvW ≠ 0 := Rat.ne_of_gt hcurvPos
   have hxDiv : (f64ValRat xuncW - sC / f64ValRat curvW).abs ≤
       (2 + u64) * u64 * sC.abs / f64ValRat curvW + eta64 := by
     by_cases h1 : f64ValRat lpW < f64ValRat gW
     · have ⟨hnumF, hqEq⟩ := hxuncSpec.1 h1
       have hsCEq : sC = f64ValRat gW - f64ValRat lpW := by unfold sC ratSoftAsym; simp [h1]
-      have hnumErr := fsub_exact_subnormal_relErr hgF hlpF hnumF
-      rw [← hsCEq] at hnumErr
-      have hdivMix := fdiv_mixedRnErr hnumF hcurvF (by grind) (hqEq ▸ hxuncF)
-      unfold MixedRnErr at hdivMix
-      rw [← hqEq] at hdivMix
-      have hnumAbs : (f64ValRat (f64Sub gW lpW)).abs ≤ (1 + u64) * sC.abs := by
-        have ht := rat_abs_add_le (f64ValRat (f64Sub gW lpW) - sC) sC
-        rw [show f64ValRat (f64Sub gW lpW) - sC + sC = f64ValRat (f64Sub gW lpW) by grind] at ht
-        grind
-      have hdivAbs : (f64ValRat (f64Sub gW lpW) / f64ValRat curvW).abs =
-          (f64ValRat (f64Sub gW lpW)).abs / f64ValRat curvW := by
-        have hm := rat_abs_mul (f64ValRat (f64Sub gW lpW) / f64ValRat curvW) (f64ValRat curvW)
-        rw [haAbs, show f64ValRat (f64Sub gW lpW) / f64ValRat curvW * f64ValRat curvW =
-          f64ValRat (f64Sub gW lpW) by grind] at hm
-        have : f64ValRat curvW ≠ 0 := by grind
-        grind
-      have hdiffAbs : (f64ValRat (f64Sub gW lpW) / f64ValRat curvW - sC / f64ValRat curvW).abs =
-          (f64ValRat (f64Sub gW lpW) - sC).abs / f64ValRat curvW := by
-        rw [show f64ValRat (f64Sub gW lpW) / f64ValRat curvW - sC / f64ValRat curvW =
-          (f64ValRat (f64Sub gW lpW) - sC) / f64ValRat curvW by grind]
-        have hm := rat_abs_mul ((f64ValRat (f64Sub gW lpW) - sC) / f64ValRat curvW)
-          (f64ValRat curvW)
-        rw [haAbs, show (f64ValRat (f64Sub gW lpW) - sC) / f64ValRat curvW * f64ValRat curvW =
-          f64ValRat (f64Sub gW lpW) - sC by grind] at hm
-        have : f64ValRat curvW ≠ 0 := by grind
-        grind
-      have hd1 := Rat.mul_le_mul_of_nonneg_left
-        (rat_div_le_div_of_nonneg_right hnumAbs hcurvPos) (Rat.le_of_lt u64_pos)
-      have hd2 := rat_div_le_div_of_nonneg_right hnumErr hcurvPos
-      have htri := rat_abs_add_le (f64ValRat xuncW - f64ValRat (f64Sub gW lpW) / f64ValRat curvW)
-        (f64ValRat (f64Sub gW lpW) / f64ValRat curvW - sC / f64ValRat curvW)
-      rw [show f64ValRat xuncW - f64ValRat (f64Sub gW lpW) / f64ValRat curvW +
-        (f64ValRat (f64Sub gW lpW) / f64ValRat curvW - sC / f64ValRat curvW) =
-        f64ValRat xuncW - sC / f64ValRat curvW by grind] at htri
-      rw [hdivAbs] at hdivMix; rw [hdiffAbs] at htri
-      have : f64ValRat curvW ≠ 0 := by grind
-      grind
+      exact rn_soft_div_err hnumF hcurvF hcurvPos hxuncF hqEq
+        (hsCEq ▸ fsub_exact_subnormal_relErr hgF hlpF hnumF)
     · by_cases h2 : f64ValRat gW < -f64ValRat lnW
       · have ⟨hnumF, hqEq⟩ := hxuncSpec.2.1 h1 h2
         have hsCEq : sC = f64ValRat gW + f64ValRat lnW := by unfold sC ratSoftAsym; simp [h1, h2]
-        have hnumErr := fadd_exact_subnormal_relErr hgF hlnF hnumF
-        rw [← hsCEq] at hnumErr
-        have hdivMix := fdiv_mixedRnErr hnumF hcurvF (by grind) (hqEq ▸ hxuncF)
-        unfold MixedRnErr at hdivMix
-        rw [← hqEq] at hdivMix
-        have hnumAbs : (f64ValRat (f64Add gW lnW)).abs ≤ (1 + u64) * sC.abs := by
-          have ht := rat_abs_add_le (f64ValRat (f64Add gW lnW) - sC) sC
-          rw [show f64ValRat (f64Add gW lnW) - sC + sC = f64ValRat (f64Add gW lnW) by grind] at ht
-          grind
-        have hdivAbs : (f64ValRat (f64Add gW lnW) / f64ValRat curvW).abs =
-            (f64ValRat (f64Add gW lnW)).abs / f64ValRat curvW := by
-          have hm := rat_abs_mul (f64ValRat (f64Add gW lnW) / f64ValRat curvW) (f64ValRat curvW)
-          rw [haAbs, show f64ValRat (f64Add gW lnW) / f64ValRat curvW * f64ValRat curvW =
-            f64ValRat (f64Add gW lnW) by grind] at hm
-          have : f64ValRat curvW ≠ 0 := by grind
-          grind
-        have hdiffAbs : (f64ValRat (f64Add gW lnW) / f64ValRat curvW - sC / f64ValRat curvW).abs =
-            (f64ValRat (f64Add gW lnW) - sC).abs / f64ValRat curvW := by
-          rw [show f64ValRat (f64Add gW lnW) / f64ValRat curvW - sC / f64ValRat curvW =
-            (f64ValRat (f64Add gW lnW) - sC) / f64ValRat curvW by grind]
-          have hm := rat_abs_mul ((f64ValRat (f64Add gW lnW) - sC) / f64ValRat curvW)
-            (f64ValRat curvW)
-          rw [haAbs, show (f64ValRat (f64Add gW lnW) - sC) / f64ValRat curvW * f64ValRat curvW =
-            f64ValRat (f64Add gW lnW) - sC by grind] at hm
-          have : f64ValRat curvW ≠ 0 := by grind
-          grind
-        have hd1 := Rat.mul_le_mul_of_nonneg_left
-          (rat_div_le_div_of_nonneg_right hnumAbs hcurvPos) (Rat.le_of_lt u64_pos)
-        have hd2 := rat_div_le_div_of_nonneg_right hnumErr hcurvPos
-        have htri := rat_abs_add_le (f64ValRat xuncW - f64ValRat (f64Add gW lnW) / f64ValRat curvW)
-          (f64ValRat (f64Add gW lnW) / f64ValRat curvW - sC / f64ValRat curvW)
-        rw [show f64ValRat xuncW - f64ValRat (f64Add gW lnW) / f64ValRat curvW +
-          (f64ValRat (f64Add gW lnW) / f64ValRat curvW - sC / f64ValRat curvW) =
-          f64ValRat xuncW - sC / f64ValRat curvW by grind] at htri
-        rw [hdivAbs] at hdivMix; rw [hdiffAbs] at htri
-        have : f64ValRat curvW ≠ 0 := by grind
-        grind
+        exact rn_soft_div_err hnumF hcurvF hcurvPos hxuncF hqEq
+          (hsCEq ▸ fadd_exact_subnormal_relErr hgF hlnF hnumF)
       · have hx0 := hxuncSpec.2.2 h1 h2
         have hs0 : sC = 0 := by unfold sC ratSoftAsym; simp [h1, h2]
         rw [hx0, hs0, show (0 : Rat) / f64ValRat curvW = 0 by grind,
-          show (0 : Rat) - 0 = 0 by grind, show (0 : Rat).abs = 0 by decide]
-        have hne : f64ValRat curvW ≠ 0 := by grind
-        have h0 : (2 + u64) * u64 * (0 : Rat) / f64ValRat curvW = 0 := by grind
-        rw [h0]; have := eta64_pos; grind
+          show (0 : Rat) - 0 = 0 by grind, show (0 : Rat).abs = 0 by decide,
+          show (2 + u64) * u64 * (0 : Rat) / f64ValRat curvW = 0 by grind]
+        have := eta64_pos; grind
   have hlip := ratSoftAsym_lipschitz (lp := f64ValRat lpW) (ln := f64ValRat lnW)
     (x := f64ValRat gW) (y := gEx) (by grind)
   have hdiv3 : (sC / f64ValRat curvW - sEx / f64ValRat curvW).abs ≤ δc / f64ValRat curvW := by
-    rw [show sC / f64ValRat curvW - sEx / f64ValRat curvW = (sC - sEx) / f64ValRat curvW by grind]
-    have h1 : ((sC - sEx) / f64ValRat curvW).abs = (sC - sEx).abs / f64ValRat curvW := by
-      have hm := rat_abs_mul ((sC - sEx) / f64ValRat curvW) (f64ValRat curvW)
-      rw [haAbs, show (sC - sEx) / f64ValRat curvW * f64ValRat curvW = sC - sEx by grind] at hm
-      have : f64ValRat curvW ≠ 0 := by grind
-      grind
-    rw [h1]; exact rat_div_le_div_of_nonneg_right (Rat.le_trans hlip hδc) hcurvPos
+    rw [show sC / f64ValRat curvW - sEx / f64ValRat curvW = (sC - sEx) / f64ValRat curvW by grind,
+      rat_abs_div_of_pos hcurvPos]
+    exact rat_div_le_div_of_nonneg_right (Rat.le_trans hlip hδc) hcurvPos
   have hdiv4 : (sEx / f64ValRat curvW - sEx / dEx).abs ≤
       sEx.abs * δa / (f64ValRat curvW * dEx) := by
     have hpp := rat_mul_pos hcurvPos hdPos
-    have heq : sEx / f64ValRat curvW - sEx / dEx =
-        (sEx * (dEx - f64ValRat curvW)) / (f64ValRat curvW * dEx) := by
-      have : f64ValRat curvW ≠ 0 := by grind
-      have : dEx ≠ 0 := by grind
-      grind
-    rw [heq]
-    have h1 : ((sEx * (dEx - f64ValRat curvW)) / (f64ValRat curvW * dEx)).abs =
-        (sEx.abs * (f64ValRat curvW - dEx).abs) / (f64ValRat curvW * dEx) := by
-      have hpa : (f64ValRat curvW * dEx).abs = f64ValRat curvW * dEx := by
-        rw [rat_abs_eq]; simp [Rat.le_of_lt hpp]
-      have hm := rat_abs_mul ((sEx * (dEx - f64ValRat curvW)) / (f64ValRat curvW * dEx))
-        (f64ValRat curvW * dEx)
-      rw [hpa, show (sEx * (dEx - f64ValRat curvW)) / (f64ValRat curvW * dEx) *
-          (f64ValRat curvW * dEx) = sEx * (dEx - f64ValRat curvW) by grind, rat_abs_mul,
-        show (dEx - f64ValRat curvW).abs = (f64ValRat curvW - dEx).abs by
-          rw [show dEx - f64ValRat curvW = -(f64ValRat curvW - dEx) by grind, rat_abs_neg]] at hm
-      have : f64ValRat curvW * dEx ≠ 0 := by grind
-      grind
-    rw [h1]
+    have hdNe : dEx ≠ 0 := Rat.ne_of_gt hdPos
+    rw [show sEx / f64ValRat curvW - sEx / dEx =
+        (sEx * (dEx - f64ValRat curvW)) / (f64ValRat curvW * dEx) by grind,
+      rat_abs_div_of_pos hpp, rat_abs_mul,
+      show (dEx - f64ValRat curvW).abs = (f64ValRat curvW - dEx).abs by
+        rw [show dEx - f64ValRat curvW = -(f64ValRat curvW - dEx) by grind, rat_abs_neg]]
     exact rat_div_le_div_of_nonneg_right
       (Rat.mul_le_mul_of_nonneg_left hδa (rat_abs_nonneg _)) hpp
   have htri1 := rat_abs_add_le (f64ValRat xuncW - sC / f64ValRat curvW)
     (sC / f64ValRat curvW - sEx / dEx)
   have htri2 := rat_abs_add_le (sC / f64ValRat curvW - sEx / f64ValRat curvW)
     (sEx / f64ValRat curvW - sEx / dEx)
-  have : f64ValRat curvW ≠ 0 := by grind
   grind
 
 private theorem leaf_ccd_prox_err_of_curv_lo {n p : Nat} {B : BwenProblem n p}
@@ -859,13 +789,11 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
   have ⟨hcurvNN, hcurvNO⟩ := fadd_nearestOrOverflow hx2F hrhoF
   have hcurvEq : curvW = f64Add x2W rhoW := floatResultRel_eq_pack_of_res_not_nan hcurvRel hcurvNN
   have hcurvF : f64IsFinite curvW = true := by
-    rw [hcurvEq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hcurvNO ?_
+    rw [hcurvEq]; refine f64IsFinite_of_nearestOrOverflow_lt hcurvNO ?_
     rw [rat_abs_eq, ite_eq_left hcurvSumNN]
-    exact pow2Z_le_lt_maxFinP
-      (Rat.le_trans hcurvSumLe (pow2Z_sum_le hcmax421 hδcol389 (k := 421) (c := 422)
-        (by omega) (by omega) (by omega)))
-      (by omega)
+    exact pow2Z_le_lt_maxFinP (Rat.le_trans hcurvSumLe
+      (pow2Z_sum_le hcmax421 hδcol389 (k := 421) (c := 422) (by decide) (by decide) (by decide)))
+      (by decide)
   have hcurvRelErr := fadd_exact_subnormal_relErr hx2F hrhoF (hcurvEq ▸ hcurvF)
   rw [← hcurvEq, rat_abs_eq (f64ValRat x2W + f64ValRat rhoW), ite_eq_left hcurvSumNN] at hcurvRelErr
   have hcurvLo : R.cMin / 4 ≤ f64ValRat curvW := by
@@ -941,15 +869,14 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
   have ⟨hx2bNN, hx2bNO⟩ := fmul_nearestOrOverflow hx2F hboldF
   have hx2bEq : x2bW = f64Mul x2W boldW := floatResultRel_eq_pack_of_res_not_nan hx2bRel hx2bNN
   have hx2bF : f64IsFinite x2bW = true := by
-    rw [hx2bEq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hx2bNO ?_
+    rw [hx2bEq]; refine f64IsFinite_of_nearestOrOverflow_lt hx2bNO ?_
     have h1 := pow2Z_sum_le hnMX2_420 hδcol389 (k := 420) (c := 421)
-      (by omega) (by omega) (by omega)
+      (by decide) (by decide) (by decide)
     have hnn : 0 ≤ (n : Rat) * ratSq R.M_X + R.δ_col := by
       have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (ratSq_nonneg R.M_X)
       have := R.δ_col_nonneg; grind
-    have h2 := pow2Z_mul_le hnn R.hMβ h1 R.hNoOverflow.2.2.1 (c := 621) (by omega)
-    exact pow2Z_le_lt_maxFinP (Rat.le_trans hx2bProdAbs h2) (by omega)
+    have h2 := pow2Z_mul_le hnn R.hMβ h1 R.hNoOverflow.2.2.1 (c := 621) (by decide)
+    exact pow2Z_le_lt_maxFinP (Rat.le_trans hx2bProdAbs h2) (by decide)
   have hx2bMix := fmul_mixedRnErr hx2F hboldF (hx2bEq ▸ hx2bF)
   unfold MixedRnErr at hx2bMix; rw [← hx2bEq] at hx2bMix
   have hx2bDiagErr : (f64ValRat x2bW - B.colSq j * β j).abs ≤ R.δ_diag := by
@@ -999,12 +926,10 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
   have ⟨hgNN, hgNO⟩ := fadd_nearestOrOverflow hxrF hx2bF
   have hgEq : gW = f64Add xrW x2bW := floatResultRel_eq_pack_of_res_not_nan hgRel hgNN
   have hgF : f64IsFinite gW = true := by
-    rw [hgEq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hgNO ?_
-    exact pow2Z_le_lt_maxFinP
-      (Rat.le_trans hgSumAbs (pow2Z_sum_le hMg634 hBds.2.2.2.2.2.2.2.2.1 (k := 634) (c := 635)
-        (by omega) (by omega) (by omega)))
-      (by omega)
+    rw [hgEq]; refine f64IsFinite_of_nearestOrOverflow_lt hgNO ?_
+    exact pow2Z_le_lt_maxFinP (Rat.le_trans hgSumAbs (pow2Z_sum_le hMg634
+      hBds.2.2.2.2.2.2.2.2.1 (k := 634) (c := 635) (by decide) (by decide) (by decide)))
+      (by decide)
   have hgRelErr := fadd_exact_subnormal_relErr hxrF hx2bF (hgEq ▸ hgF)
   rw [← hgEq] at hgRelErr
   have hgErr : (f64ValRat gW - (B.colSq j * β j + B.corr β j)).abs ≤ l0LeafDeltaC R := by
@@ -1026,35 +951,47 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
     fun xuncW bnewW diffW hBrPos hBrNeg hBrZero hbnewDef hdiffRel => ?_⟩
   have hcurv202 : pow2Z (-202) ≤ f64ValRat curvW := by
     have h2 : pow2Z (-200) = 4 * pow2Z (-202) := by
-      rw [show (-200 : Int) = (-201) + 1 by omega, pow2Z_add_one,
-          show (-201 : Int) = (-202) + 1 by omega, pow2Z_add_one]; grind
+      rw [show (-200 : Int) = (-201) + 1 from rfl, pow2Z_add_one,
+          show (-201 : Int) = (-202) + 1 from rfl, pow2Z_add_one]; grind
     grind
-  have hdivFinOf : ∀ (numW : BitVec 64), f64IsFinite numW = true →
-      (f64ValRat numW).abs ≤ pow2Z 636 →
-      f64IsFinite (f64Div numW curvW) = true := fun numW hnumF hnumAbs => by
-    have ⟨_, hdNO⟩ := fdiv_nearestOrOverflow hnumF hcurvF (by grind)
-    refine f64IsFinite_of_nearestOrOverflow_lt hdNO ?_
-    have hqAbs : (f64ValRat numW / f64ValRat curvW).abs =
-        (f64ValRat numW).abs / f64ValRat curvW := by
-      have haA : (f64ValRat curvW).abs = f64ValRat curvW := by
-        rw [rat_abs_eq]; simp [Rat.le_of_lt hcurvPos]
-      have hm := rat_abs_mul (f64ValRat numW / f64ValRat curvW) (f64ValRat curvW)
-      rw [haA, show f64ValRat numW / f64ValRat curvW * f64ValRat curvW = f64ValRat numW
-        by grind] at hm
-      have : f64ValRat curvW ≠ 0 := by grind
-      grind
-    rw [hqAbs]
-    have hinv := rat_one_div_le_one_div (pow2Z_pos (-202)) hcurv202
-    have hmul := rat_mul_le_mul (rat_abs_nonneg _)
-      (rat_div_nonneg (by decide) hcurvPos) hnumAbs hinv
-    have hdivEq : (f64ValRat numW).abs * (1 / f64ValRat curvW) =
-        (f64ValRat numW).abs / f64ValRat curvW := by grind
-    have hpowEq : pow2Z 636 * (1 / pow2Z (-202)) = pow2Z 838 := by
-      have hp := pow2Z_add 838 (-202)
-      have hne : pow2Z (-202) ≠ 0 := by have := pow2Z_pos (-202); grind
-      grind
-    rw [hdivEq, hpowEq] at hmul
-    exact pow2Z_le_lt_maxFinP hmul (by omega)
+  have hdivBranch : ∀ (numW numPack : BitVec 64) (numEx : Rat),
+      numW = numPack →
+      (numEx.abs < f64ValRat ivMaxFinP → f64IsFinite numPack = true) →
+      numEx.abs ≤ R.M_g + l0LeafDeltaC R →
+      (f64IsFinite numPack = true → (f64ValRat numPack - numEx).abs ≤ u64 * numEx.abs) →
+      floatResultRel .d (UnpackedFloat.div .binary64
+        (unpackFloat .d numW) (unpackFloat .d curvW)) xuncW →
+      f64IsFinite xuncW = true ∧ f64IsFinite numPack = true ∧ xuncW = f64Div numPack curvW :=
+    fun numW numPack numEx hnumEq hnumFinOf hnumExAbs hRelErrFn hdivRel => by
+      have hnumF : f64IsFinite numPack = true :=
+        hnumFinOf (pow2Z_le_lt_maxFinP (Rat.le_trans hnumExAbs hMgdc635) (by decide))
+      have hnumRelErr := hRelErrFn hnumF
+      have hnumAbs636 : (f64ValRat numPack).abs ≤ pow2Z 636 := by
+        have ht := rat_abs_add_le (f64ValRat numPack - numEx) numEx
+        rw [show f64ValRat numPack - numEx + numEx = f64ValRat numPack by grind] at ht
+        have h1u : 1 + u64 ≤ 2 := by have := u64_le_half; grind
+        have := rat_mul_le_mul (by have := u64_pos; grind : 0 ≤ 1 + u64) (rat_abs_nonneg _)
+          h1u (Rat.le_trans hnumExAbs hMgdc635)
+        have h636 : pow2Z 636 = 2 * pow2Z 635 := by rw [← pow2Z_add_one]; rfl
+        grind
+      have ⟨hdNN, hdNO⟩ := fdiv_nearestOrOverflow hnumF hcurvF (Rat.ne_of_gt hcurvPos)
+      rw [hnumEq] at hdivRel
+      have hxEq : xuncW = f64Div numPack curvW :=
+        floatResultRel_eq_pack_of_res_not_nan hdivRel hdNN
+      have hxF : f64IsFinite xuncW = true := by
+        rw [hxEq]; refine f64IsFinite_of_nearestOrOverflow_lt hdNO ?_
+        rw [rat_abs_div_of_pos hcurvPos]
+        have hinv := rat_one_div_le_one_div (pow2Z_pos (-202)) hcurv202
+        have hmul := rat_mul_le_mul (rat_abs_nonneg _)
+          (rat_div_nonneg (by decide) hcurvPos) hnumAbs636 hinv
+        have hpowEq : pow2Z 636 * (1 / pow2Z (-202)) = pow2Z 838 := by
+          have hp := pow2Z_add 838 (-202)
+          have hne : pow2Z (-202) ≠ 0 := Rat.ne_of_gt (pow2Z_pos (-202))
+          grind
+        rw [show (f64ValRat numPack).abs * (1 / f64ValRat curvW) =
+          (f64ValRat numPack).abs / f64ValRat curvW by grind, hpowEq] at hmul
+        exact pow2Z_le_lt_maxFinP hmul (by decide)
+      exact ⟨hxF, hnumF, hxEq⟩
   have hxuncRes : f64IsFinite xuncW = true ∧
       (f64ValRat lpW < f64ValRat gW →
         f64IsFinite (f64Sub gW lpW) = true ∧ xuncW = f64Div (f64Sub gW lpW) curvW) ∧
@@ -1065,62 +1002,27 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
     by_cases h1 : f64ValRat lpW < f64ValRat gW
     · obtain ⟨numW, hnumRel, hdivRel⟩ := hBrPos h1
       have ⟨hnumNN, hnumNO⟩ := fsub_nearestOrOverflow hgF hlpF
-      have hnumEq : numW = f64Sub gW lpW := floatResultRel_eq_pack_of_res_not_nan hnumRel hnumNN
       have hlpNN : 0 ≤ f64ValRat lpW := hlpV ▸ (R.hlamNN j).1
       have hnumExAbs : (f64ValRat gW - f64ValRat lpW).abs ≤ R.M_g + l0LeafDeltaC R := by
-        rw [rat_abs_eq (f64ValRat gW - f64ValRat lpW), ite_eq_left (by grind)]
-        rw [rat_abs_le_iff] at hgAbsLe; grind
-      have hnumF : f64IsFinite (f64Sub gW lpW) = true :=
-        f64IsFinite_of_nearestOrOverflow_lt hnumNO
-          (pow2Z_le_lt_maxFinP (Rat.le_trans hnumExAbs hMgdc635) (by omega))
-      have hnumRelErr := fsub_exact_subnormal_relErr hgF hlpF hnumF
-      have hnumAbs636 : (f64ValRat (f64Sub gW lpW)).abs ≤ pow2Z 636 := by
-        have ht := rat_abs_add_le (f64ValRat (f64Sub gW lpW) - (f64ValRat gW - f64ValRat lpW))
-          (f64ValRat gW - f64ValRat lpW)
-        rw [show f64ValRat (f64Sub gW lpW) - (f64ValRat gW - f64ValRat lpW) +
-          (f64ValRat gW - f64ValRat lpW) = f64ValRat (f64Sub gW lpW) by grind] at ht
-        have h1u : 1 + u64 ≤ 2 := by have := u64_le_half; grind
-        have := rat_mul_le_mul (by have := u64_pos; grind : 0 ≤ 1 + u64) (rat_abs_nonneg _)
-          h1u (Rat.le_trans hnumExAbs hMgdc635)
-        have h636 : pow2Z 636 = 2 * pow2Z 635 := by rw [← pow2Z_add_one]; rfl
-        grind
-      have ⟨hdNN, _⟩ := fdiv_nearestOrOverflow hnumF hcurvF (by grind)
-      rw [hnumEq] at hdivRel
-      have hxEq : xuncW = f64Div (f64Sub gW lpW) curvW :=
-        floatResultRel_eq_pack_of_res_not_nan hdivRel hdNN
-      have hxF : f64IsFinite xuncW = true := hxEq ▸ hdivFinOf _ hnumF hnumAbs636
+        rw [rat_abs_eq, ite_eq_left (by grind)]; rw [rat_abs_le_iff] at hgAbsLe; grind
+      have ⟨hxF, hnumF, hxEq⟩ := hdivBranch numW (f64Sub gW lpW) _
+        (floatResultRel_eq_pack_of_res_not_nan hnumRel hnumNN)
+        (f64IsFinite_of_nearestOrOverflow_lt hnumNO) hnumExAbs
+        (fsub_exact_subnormal_relErr hgF hlpF) hdivRel
       exact ⟨hxF, fun _ => ⟨hnumF, hxEq⟩, fun h => absurd h1 h, fun h => absurd h1 h⟩
     · by_cases h2 : f64ValRat gW < -f64ValRat lnW
       · obtain ⟨numW, hnumRel, hdivRel⟩ := hBrNeg h1 h2
         have ⟨hnumNN, hnumNO⟩ := fadd_nearestOrOverflow hgF hlnF
-        have hnumEq : numW = f64Add gW lnW := floatResultRel_eq_pack_of_res_not_nan hnumRel hnumNN
         have hlnNN : 0 ≤ f64ValRat lnW := hlnV ▸ (R.hlamNN j).2
         have hnumExAbs : (f64ValRat gW + f64ValRat lnW).abs ≤ R.M_g + l0LeafDeltaC R := by
-          rw [rat_abs_eq (f64ValRat gW + f64ValRat lnW),
-            ite_eq_right (by grind : ¬(0 ≤ f64ValRat gW + f64ValRat lnW))]
+          rw [rat_abs_eq, ite_eq_right (by grind : ¬(0 ≤ f64ValRat gW + f64ValRat lnW))]
           rw [rat_abs_le_iff] at hgAbsLe; grind
-        have hnumF : f64IsFinite (f64Add gW lnW) = true :=
-          f64IsFinite_of_nearestOrOverflow_lt hnumNO
-            (pow2Z_le_lt_maxFinP (Rat.le_trans hnumExAbs hMgdc635) (by omega))
-        have hnumRelErr := fadd_exact_subnormal_relErr hgF hlnF hnumF
-        have hnumAbs636 : (f64ValRat (f64Add gW lnW)).abs ≤ pow2Z 636 := by
-          have ht := rat_abs_add_le (f64ValRat (f64Add gW lnW) - (f64ValRat gW + f64ValRat lnW))
-            (f64ValRat gW + f64ValRat lnW)
-          rw [show f64ValRat (f64Add gW lnW) - (f64ValRat gW + f64ValRat lnW) +
-            (f64ValRat gW + f64ValRat lnW) = f64ValRat (f64Add gW lnW) by grind] at ht
-          have h1u : 1 + u64 ≤ 2 := by have := u64_le_half; grind
-          have := rat_mul_le_mul (by have := u64_pos; grind : 0 ≤ 1 + u64) (rat_abs_nonneg _)
-            h1u (Rat.le_trans hnumExAbs hMgdc635)
-          have h636 : pow2Z 636 = 2 * pow2Z 635 := by rw [← pow2Z_add_one]; rfl
-          grind
-        have ⟨hdNN, _⟩ := fdiv_nearestOrOverflow hnumF hcurvF (by grind)
-        rw [hnumEq] at hdivRel
-        have hxEq : xuncW = f64Div (f64Add gW lnW) curvW :=
-          floatResultRel_eq_pack_of_res_not_nan hdivRel hdNN
-        have hxF : f64IsFinite xuncW = true := hxEq ▸ hdivFinOf _ hnumF hnumAbs636
+        have ⟨hxF, hnumF, hxEq⟩ := hdivBranch numW (f64Add gW lnW) _
+          (floatResultRel_eq_pack_of_res_not_nan hnumRel hnumNN)
+          (f64IsFinite_of_nearestOrOverflow_lt hnumNO) hnumExAbs
+          (fadd_exact_subnormal_relErr hgF hlnF) hdivRel
         exact ⟨hxF, fun h => absurd h h1, fun _ _ => ⟨hnumF, hxEq⟩, fun _ h => absurd h2 h⟩
-      · have hx0 := hBrZero h1 h2
-        rw [hx0]
+      · rw [hBrZero h1 h2]
         exact ⟨f64IsFinite_zero, fun h => absurd h h1, fun _ h => absurd h h2,
           fun _ _ => f64ValRat_zero⟩
   have hxuncF := hxuncRes.1
@@ -1172,13 +1074,12 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
     have h2 := (rat_abs_le_iff.mp (R.hbox j).2).2
     exact rat_abs_le_iff.mpr ⟨Rat.le_trans h1 hbnewBox.1, Rat.le_trans hbnewBox.2 h2⟩
   have hdiffF : f64IsFinite diffW = true := by
-    rw [hdiffEq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hdNO ?_
+    rw [hdiffEq]; refine f64IsFinite_of_nearestOrOverflow_lt hdNO ?_
     have ht := rat_abs_add_le (f64ValRat bnewW) (-f64ValRat boldW)
     rw [rat_abs_neg, hboldV, show f64ValRat bnewW + -β j = f64ValRat bnewW - β j by grind] at ht
     have h201 : 2 * R.M_β ≤ pow2Z 201 := by
-      have h := R.hNoOverflow.2.2.1; rw [show (201 : Int) = 200 + 1 by omega, pow2Z_add_one]; grind
-    exact pow2Z_le_lt_maxFinP (Rat.le_trans (by rw [hboldV]; grind) h201) (by omega)
+      have h := R.hNoOverflow.2.2.1; rw [show (201 : Int) = 200 + 1 from rfl, pow2Z_add_one]; grind
+    exact pow2Z_le_lt_maxFinP (Rat.le_trans (by rw [hboldV]; grind) h201) (by decide)
   have hdiffZero := fsub_eq_zero_iff_valRat_eq hbnewF hboldF (hdiffEq ▸ hdiffF)
   rw [← hdiffEq, hboldV] at hdiffZero
   exact ⟨hxuncF, hbnewF, hbnewBox.1, hbnewBox.2, hbnewErrCMin, hbnewErr, hdiffF, hdiffZero⟩
@@ -1231,15 +1132,14 @@ public theorem leaf_ccd_res_update_step {n p : Nat} {B : BwenProblem n p} (R : B
   have ⟨hpNN, hpNO⟩ := fmul_nearestOrOverflow hdiffF hxF
   have hpEq : prodW = f64Mul diffW xW := floatResultRel_eq_pack_of_res_not_nan hpRel hpNN
   have hpF : f64IsFinite prodW = true := by
-    rw [hpEq]
-    refine f64IsFinite_of_nearestOrOverflow_lt hpNO ?_
+    rw [hpEq]; refine f64IsFinite_of_nearestOrOverflow_lt hpNO ?_
     have h4Mb : 3 * R.M_β ≤ pow2Z 202 := by
-      have h1 := pow2Z_two_mul_le R.hNoOverflow.2.2.1 (c := 201) (by omega)
-      have h2 := pow2Z_two_mul_le h1 (c := 202) (by omega); have := R.hMβ; grind
+      have h1 := pow2Z_two_mul_le R.hNoOverflow.2.2.1 (c := 201) (by decide)
+      have h2 := pow2Z_two_mul_le h1 (c := 202) (by decide); have := R.hMβ; grind
     have h402 := pow2Z_mul_le (by have := R.hMβ; grind : 0 ≤ 3 * R.M_β) R.hMX
-      h4Mb R.hNoOverflow.1 (c := 402) (by omega)
-    have h402' : 3 * R.M_X * R.M_β ≤ pow2Z 402 := by grind
-    exact pow2Z_le_lt_maxFinP (Rat.le_trans hprodExAbs h402') (by omega)
+      h4Mb R.hNoOverflow.1 (c := 402) (by decide)
+    exact pow2Z_le_lt_maxFinP (Rat.le_trans hprodExAbs (by grind : 3 * R.M_X * R.M_β ≤ pow2Z 402))
+      (by decide)
   have hpMix := fmul_mixedRnErr hdiffF hxF (hpEq ▸ hpF)
   unfold MixedRnErr at hpMix; rw [← hpEq] at hpMix
   have hresId := B.res_setCoord β j (f64ValRat bnewW) i
@@ -1292,11 +1192,9 @@ public theorem leaf_ccd_res_update_step {n p : Nat} {B : BwenProblem n p} (R : B
       have hδrmNN : 0 ≤ l0LeafDeltaRMax R :=
         Rat.le_trans (Rat.le_trans (rat_abs_nonneg _) hrDrift) hδLe
       unfold l0LeafMrHat; have := R.M_r_nonneg; grind
-    have h415 := pow2Z_two_mul_le hMrHat414 (c := 415) (by omega)
-    exact pow2Z_le_lt_maxFinP
-      (Rat.le_trans hmidAbs (pow2Z_sum_le (Rat.le_trans hMr2 h415) eta64_le_pow2Z
-        (k := 415) (c := 416) (by omega) (by omega) (by omega)))
-      (by omega)
+    have h415 := pow2Z_two_mul_le hMrHat414 (c := 415) (by decide)
+    exact pow2Z_le_lt_maxFinP (Rat.le_trans hmidAbs (pow2Z_sum_le (Rat.le_trans hMr2 h415)
+      eta64_le_pow2Z (k := 415) (c := 416) (by decide) (by decide) (by decide))) (by decide)
   have hrSubRel := fsub_exact_subnormal_relErr hrF hpF (hrNewEq ▸ hrNewF)
   rw [← hrNewEq] at hrSubRel
   refine ⟨hpF, hrNewF, ?_⟩
@@ -1391,7 +1289,7 @@ public theorem leaf_setCoord_of_getD_update {p : Nat} (betaWs : List (BitVec 64)
       setCoord (fun k : Fin p => f64ValRat (betaWs.getD k.val 0#64)) j (f64ValRat newB) := by
   funext k; unfold setCoord
   by_cases hkj : k = j
-  · subst hkj; rw [ite_eq_left rfl, getD_set_self betaWs k.val newB 0#64 (by omega)]
+  · subst hkj; rw [ite_eq_left rfl, getD_set_self betaWs k.val newB 0#64 (hlen.symm ▸ k.isLt)]
   · have hne : k.val ≠ j.val := fun hv => hkj (Fin.ext hv)
     rw [ite_eq_right hkj, getD_set_ne betaWs j.val k.val newB 0#64 hne]
 
@@ -1455,11 +1353,11 @@ public theorem leaf_ccd_cycle_contraction {n p : Nat} {B : BwenProblem n p} (R :
     leaf_approxCycle_boxFeas steps hβ0 (fun st hst _ => hstepBox st hst)
   refine ⟨hfinalBox, fun γ hγ => ?_⟩
   let before : Fin p → RVec p := fun j => approxCycle (steps.take j.val) β0
+  have hjLtLen : ∀ j : Fin p, j.val < steps.length := fun j => hlen.symm ▸ j.isLt
   have hsplit_j : ∀ j : Fin p,
-      steps = steps.take j.val ++ steps[j.val]'(by omega) :: steps.drop (j.val + 1) ∧
-      (steps[j.val]'(by omega)).coord = j := by
-    intro j
-    have hj : j.val < steps.length := by omega
+      steps = steps.take j.val ++ steps[j.val]'(hjLtLen j) :: steps.drop (j.val + 1) ∧
+      (steps[j.val]'(hjLtLen j)).coord = j := fun j => by
+    have hj := hjLtLen j
     refine ⟨by rw [← List.drop_eq_getElem_cons hj, List.take_append_drop], ?_⟩
     have hmap := congrArg (fun l => l[j.val]?) hcoords
     rw [List.getElem?_map, List.getElem?_eq_getElem hj, Option.map_some,
@@ -1467,23 +1365,22 @@ public theorem leaf_ccd_cycle_contraction {n p : Nat} {B : BwenProblem n p} (R :
     exact Option.some.inj hmap
   have hbefore : ∀ j : Fin p, ∃ pre suf st, steps = pre ++ st :: suf ∧ st.coord = j ∧
       before j = approxCycle pre β0 := fun j =>
-    ⟨steps.take j.val, steps.drop (j.val + 1), steps[j.val]'(by omega),
+    ⟨steps.take j.val, steps.drop (j.val + 1), steps[j.val]'(hjLtLen j),
       (hsplit_j j).1, (hsplit_j j).2, rfl⟩
   have hcover : ∀ j : Fin p, ∃ pre suf st, steps = pre ++ st :: suf ∧ st.coord = j := fun j =>
     let ⟨pre, suf, st, hs, hc, _⟩ := hbefore j; ⟨pre, suf, st, hs, hc⟩
   let w : RVec p := fun j => B.coordTarget (before j) j
   have hwBox : B.BoxFeas w := fun j => B.coordTarget_boxFeas (before j) j
   have hepsNN := l0LeafEpsCoord_nonneg R hρPos
-  have hfinal_sub_w : ∀ j : Fin p, (β' j - w j).abs ≤ l0LeafEpsCoord R := by
-    intro j
+  have hfinal_sub_w : ∀ j : Fin p, (β' j - w j).abs ≤ l0LeafEpsCoord R := fun j => by
     have ⟨hsp, hcj⟩ := hsplit_j j
     let pre := steps.take j.val
-    let st := steps[j.val]'(by omega)
+    let st := steps[j.val]'(hjLtLen j)
     let suf := steps.drop (j.val + 1)
     have htail_nodup : ((st :: suf).map ApproxStep.coord).Nodup := by
       rw [hsp, List.map_append] at hnodup; exact (List.nodup_append.mp hnodup).2.1
     simp only [List.map_cons, List.nodup_cons] at htail_nodup
-    have hstAcc : st.accepted = true := hacc st (List.getElem_mem (by omega))
+    have hstAcc : st.accepted = true := hacc st (List.getElem_mem (hjLtLen j))
     have hβ'j : β' j = st.value := by
       dsimp only [β']; rw [hsp, approxCycle_append]
       change approxCycle suf (applyApproxStep (before j) st) j = st.value

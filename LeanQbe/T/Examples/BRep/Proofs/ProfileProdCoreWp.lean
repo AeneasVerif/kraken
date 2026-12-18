@@ -21,6 +21,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Core WP Proofs for Phase 6 Wave P6-2 Profile Producer
@@ -39,6 +40,8 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.ProfileProd
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_add_stride bv64_eq_ofNat_bv bv64_eq_ofNat_nat
+  bv64_zero_sub_ofInt_b3 bv_sub_toNat)
 /-! ## 1. Reusable Load/Store, BitVec, & Separation-Logic Slot/Array Helpers -/
 public theorem wp_load64_pp {Γ : Env} {rs : List Ty} {Q : Cont rs}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
@@ -104,12 +107,6 @@ public theorem bv64_ushr1_pp {a : Nat} (ha : a < 2 ^ 64) :
   rw [show BitVec.ofNat 64 a >>> (1 : BitVec 64) = BitVec.ofNat 64 a >>> (1 : Nat) from rfl,
     BitVec.toNat_ushiftRight, bv64_ofNat_toNat_pp ha, bv64_ofNat_toNat_pp (by omega)]
   exact Nat.shiftRight_eq_div_pow a 1
-private theorem bv64_eq_nat_pp {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64)
-    (h : BitVec.ofNat 64 a = BitVec.ofNat 64 b) : a = b := by
-  have h1 := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat_pp ha, bv64_ofNat_toNat_pp hb] at h1
-private theorem bv64_eq_bv_nat_pp {a : Nat} {x : BitVec 64} (ha : a < 2 ^ 64)
-    (h : BitVec.ofNat 64 a = x) : a = x.toNat := by
-  have h1 := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat_pp ha] at h1
 public theorem bv64_add1_toNat_pp {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
     (x + (1 : BitVec 64)).toNat = x.toNat + 1 := by
   rw [BitVec.toNat_add, show ((1 : BitVec 64)).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
@@ -176,9 +173,6 @@ public theorem bv64_ofInt_sub_pp (a b : Int) :
     BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
   apply BitVec.eq_of_toInt_eq; rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt,
     BitVec.toInt_ofInt]; simp only [Int.bmod_def]; omega
-private theorem bv64_zero_sub_ofInt_pp (a : Int) :
-    0#64 - BitVec.ofInt 64 a = BitVec.ofInt 64 (-a) := by
-  change BitVec.ofInt 64 0 - BitVec.ofInt 64 a = _; rw [bv64_ofInt_sub_pp]; simp
 private theorem bv64_shift_le_iff_pp {v : Int} (hv : profProdInI64Range v)
     {B : Nat} (hB : B < 2 ^ 60) :
     ((BitVec.ofInt 64 v).toNat + B) % 2 ^ 64 ≤ 2 * B ↔ (-(B : Int) ≤ v ∧ v ≤ (B : Int)) := by
@@ -380,9 +374,6 @@ public theorem counts_store_raw {p : BitVec 64} (w0 w1 w2 w3 w4 w5 w6 w7 : BitVe
   exact ⟨o0, o1, o2, o3, o4, o5, o6, o7, sep_iff.mpr ⟨mA, mB, hu', hdj',
     ⟨hIn.1, hIn.2.1, hIn.2.2.1, hIn.2.2.2.1, hIn.2.2.2.2.1, hIn.2.2.2.2.2.1,
      hIn.2.2.2.2.2.2.1, hIn.2.2.2.2.2.2.2, hA'⟩, hB'⟩⟩
-private theorem array_step_shift_pp (p : BitVec 64) (s n : Nat) :
-    p + BitVec.ofNat 64 s + BitVec.ofNat 64 (s * n) = p + BitVec.ofNat 64 (s * (n + 1)) := by
-  rw [BitVec.add_assoc]; congr 1; rw [bv64_add_eq_ofNat_pp, Nat.mul_succ, Nat.add_comm]
 private theorem arr_append_gen {α : Type} (F : BitVec 64 → α → Mem 64 → Prop) (s : Nat)
     (G : BitVec 64 → List α → Mem 64 → Prop) (h0 : ∀ p, G p [] = emp)
     (h1 : ∀ p x xs, G p (x :: xs) = (F p x ⋆ G (p + BitVec.ofNat 64 s) xs))
@@ -393,7 +384,7 @@ private theorem arr_append_gen {α : Type} (F : BitVec 64 → α → Mem 64 → 
       BitVec.add_zero, emp_sep]
   | cons x xs ih =>
     funext m; simp only [List.cons_append, h1, List.length_cons]
-    rw [ih (p := p + BitVec.ofNat 64 s), array_step_shift_pp]
+    rw [ih (p := p + BitVec.ofNat 64 s), bv64_add_stride]
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 private theorem slots_split_gen (F : BitVec 64 → Mem 64 → Prop) (s : Nat)
     (G : BitVec 64 → Nat → Mem 64 → Prop) (h0 : ∀ p, G p 0 = emp)
@@ -404,7 +395,7 @@ private theorem slots_split_gen (F : BitVec 64 → Mem 64 → Prop) (s : Nat)
   | zero => funext m; simp only [Nat.zero_add, h0, Nat.mul_zero, BitVec.add_zero, emp_sep]
   | succ a ih =>
     funext m; rw [Nat.succ_add]; simp only [h1]
-    rw [ih (p := p + BitVec.ofNat 64 s), array_step_shift_pp]
+    rw [ih (p := p + BitVec.ofNat 64 s), bv64_add_stride]
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 public theorem profVert3ArrayAt_append {p : BitVec 64} (xs ys : List ProfVert3Model) :
     ProfVert3ArrayAt p (xs ++ ys) =
@@ -557,7 +548,7 @@ public theorem brep_prof_check_seg_2d_wp (Γ : Env) :
               · ftactic =>
                   have hx0nn := (bv64_ofInt_slt_false_iff_pp hx0r h0r).mp (by assumption)
                   have hx1nn := (bv64_ofInt_slt_false_iff_pp hx1r h0r).mp (by assumption)
-                  have hk0 : s.kind = 0 := bv64_eq_nat_pp hk64 (by decide) (by assumption)
+                  have hk0 : s.kind = 0 := bv64_eq_ofNat_nat hk64 (by decide) (by assumption)
                   exact ⟨rfl, fun _ => ⟨hx0nn, hx1nn, fun hn => absurd hk0 hn⟩⟩
               · ftactic =>
                   have hne1 : isRevBv.toNat ≠ 1 := fun h =>
@@ -614,7 +605,7 @@ public theorem brep_prof_check_seg_2d_wp (Γ : Env) :
                     (by rw [← hR0Eq, ← hR1Eq]; assumption)
                   exact ⟨rfl, fun _ => ⟨hpos, heq⟩⟩
               · ftactic =>
-                  have hk0 : s.kind = 0 := bv64_eq_nat_pp hk64 (by decide) (by assumption)
+                  have hk0 : s.kind = 0 := bv64_eq_ofNat_nat hk64 (by decide) (by assumption)
                   exact ⟨rfl, fun hn => absurd hk0 hn⟩
           rintro _J2 ⟨⟩ m2 ⟨rfl, hArcOk⟩
           sym =>
@@ -653,7 +644,7 @@ public theorem brep_prof_check_revolve_params_wp (Γ : Env) :
       · intro J hJ; sym =>
           fsteps
           · ftactic =>
-              have hf0 : rev.full360 = 0 := bv64_eq_nat_pp hf64 (by decide) (by assumption)
+              have hf0 : rev.full360 = 0 := bv64_eq_ofNat_nat hf64 (by decide) (by assumption)
               sym =>
                 ftactic => apply wp_load64_pp lq
                 fsteps_nogrp; ftactic => apply wp_load64_pp ltn
@@ -682,7 +673,7 @@ public theorem brep_prof_check_revolve_params_wp (Γ : Env) :
                 · ftactic =>
                     have ⟨hqb, htb⟩ := (bv64_or_eq_zero_iff_pp
                       (BitVec.ofNat 64 rev.qQuads) (BitVec.ofInt 64 rev.tNum)).mp (by assumption)
-                    have hq0 := bv64_eq_nat_pp hq64 (by decide) hqb
+                    have hq0 := bv64_eq_ofNat_nat hq64 (by decide) hqb
                     have htn0 := (bv64_ofInt_eq_zero_iff_pp htnr).mp htb
                     exact fail6_iff_pp fun h => by have := (h.2 hf0).2.2.2.2.2; omega
                 · ftactic =>
@@ -859,18 +850,18 @@ public theorem brep_prof_revolve_station_xy_wp (Γ : Env) :
                         fsteps
                         · ftactic =>
                             have hq0 : rev.qQuads = 0 :=
-                              bv64_eq_nat_pp hq64 (by decide) (by assumption)
+                              bv64_eq_ofNat_nat hq64 (by decide) (by assumption)
                             exact ⟨rfl, by unfold profRevEndTrig; simp only [hq0]; exact hcnEq,
                                         by unfold profRevEndTrig; simp only [hq0]; exact hsnEq⟩
                         · ftactic =>
                             have hq1 : rev.qQuads = 1 :=
-                              bv64_eq_nat_pp hq64 (by decide) (by assumption)
+                              bv64_eq_ofNat_nat hq64 (by decide) (by assumption)
                             exact ⟨rfl, by unfold profRevEndTrig; simp only [hq1]
                                            rw [hsnEq, bv64_neg_ofInt_pp],
                                         by unfold profRevEndTrig; simp only [hq1]; exact hcnEq⟩
                         · ftactic =>
                             have hq2 : rev.qQuads = 2 :=
-                              bv64_eq_nat_pp hq64 (by decide) (by assumption)
+                              bv64_eq_ofNat_nat hq64 (by decide) (by assumption)
                             exact ⟨rfl, by unfold profRevEndTrig; simp only [hq2]
                                            rw [hcnEq, bv64_neg_ofInt_pp],
                                         by unfold profRevEndTrig; simp only [hq2]
@@ -895,7 +886,7 @@ public theorem brep_prof_revolve_station_xy_wp (Γ : Env) :
           · intro J hJ; sym =>
               fsteps
               · ftactic =>
-                  have hf1 : rev.full360 = 1 := bv64_eq_nat_pp hf64 (by decide) (by assumption)
+                  have hf1 : rev.full360 = 1 := bv64_eq_ofNat_nat hf64 (by decide) (by assumption)
                   exact ⟨rfl, ⟨fun _ => Or.inl hf1, fun _ => rfl⟩⟩
               · ftactic => exact ⟨rfl, ⟨fun _ => Or.inr (by omega), fun _ => rfl⟩⟩
               · ftactic =>
@@ -1015,7 +1006,7 @@ public theorem brep_prof_revolve_classify_seg_wp (Γ : Env) :
     · ftactic => have hAct0 := hAct0Of (by assumption); intro _; omega
     · ftactic =>
         have hEmit := hEmitOfAct (by assumption)
-        have hk0 : s.kind = 0 := bv64_eq_nat_pp hk64 (by decide) (by assumption)
+        have hk0 : s.kind = 0 := bv64_eq_ofNat_nat hk64 (by decide) (by assumption)
         have hyEq := (bv64_ofInt_eq_iff_pp hy0r hy1r).mp (by assumption)
         apply wp_join_group (ts := [i64]) (P := fun (nzBv, ()) m1 => m = m1 ∧
           nzBv = BitVec.ofInt 64 (if s.x1 < s.x0 then 1 else -1))
@@ -1039,7 +1030,7 @@ public theorem brep_prof_revolve_classify_seg_wp (Γ : Env) :
         fstep_store8 s0 s1 s2 s3 s4 s5 s6 s7 => sym => fsteps_nogrp; ftactic => exact hfin
     · ftactic =>
         have hEmit := hEmitOfAct (by assumption)
-        have hk0 : s.kind = 0 := bv64_eq_nat_pp hk64 (by decide) (by assumption)
+        have hk0 : s.kind = 0 := bv64_eq_ofNat_nat hk64 (by decide) (by assumption)
         have hyNe : s.y0 ≠ s.y1 := fun h =>
           (by assumption : BitVec.ofInt 64 s.y0 ≠ BitVec.ofInt 64 s.y1)
             ((bv64_ofInt_eq_iff_pp hy0r hy1r).mpr h)
@@ -1065,7 +1056,7 @@ public theorem brep_prof_revolve_classify_seg_wp (Γ : Env) :
         fstep_store8 s0 s1 s2 s3 s4 s5 s6 s7 => sym => fsteps_nogrp; ftactic => exact hfin
     · ftactic =>
         have hEmit := hEmitOfAct (by assumption)
-        have hk0 : s.kind = 0 := bv64_eq_nat_pp hk64 (by decide) (by assumption)
+        have hk0 : s.kind = 0 := bv64_eq_ofNat_nat hk64 (by decide) (by assumption)
         have hyNe : s.y0 ≠ s.y1 := fun h =>
           (by assumption : BitVec.ofInt 64 s.y0 ≠ BitVec.ofInt 64 s.y1)
             ((bv64_ofInt_eq_iff_pp hy0r hy1r).mpr h)
@@ -1103,7 +1094,7 @@ public theorem brep_prof_revolve_classify_seg_wp (Γ : Env) :
           dsimp only [wp, Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits, lift2]
           constructor
           · intro hc; apply hJ
-            have hk1 : s.kind = 1 := bv64_eq_nat_pp hk64 (by decide) (of_decide_eq_true hc)
+            have hk1 : s.kind = 1 := bv64_eq_ofNat_nat hk64 (by decide) (of_decide_eq_true hc)
             exact ⟨rfl, by simp [hk1]⟩
           · intro hc; apply hJ
             have hkNe1 : s.kind ≠ 1 := fun h => of_decide_eq_false hc (by simp [h])
@@ -1152,9 +1143,6 @@ public theorem brep_prof_revolve_classify_seg_wp (Γ : Env) :
 public theorem bv64_add_toNat_pp {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
     (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-private theorem bv64_sub_toNat_pp {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat := by
-  rw [BitVec.toNat_sub]; have ha := a.isLt; have hb := b.isLt; omega
 private theorem profLoopsPartition_append :
     ∀ (xs : List ProfLoopModel) (c0 c1 : Nat) (lp : ProfLoopModel),
       profLoopsPartition xs c0 c1 → lp.segStart = c1 →
@@ -1395,7 +1383,7 @@ public theorem brep_prof_check_loop_2d_wp (Γ : Env)
             have hStLe : lp.segStart ≤ segs.length := by omega
             have hSubN : (BitVec.ofNat 64 segs.length - BitVec.ofNat 64 lp.segStart).toNat =
                 segs.length - lp.segStart := by
-              rw [bv64_sub_toNat_pp (by omega), hLenN, hstN]
+              rw [bv_sub_toNat (by omega), hLenN, hstN]
             exact fail6_iff_pp fun h => by have := h.2.2.2.2.2.1; omega
         ftactic =>
           have hHoleLe : lp.isHole ≤ 1 := by omega
@@ -1403,7 +1391,7 @@ public theorem brep_prof_check_loop_2d_wp (Γ : Env)
           have hStLe : lp.segStart ≤ segs.length := by omega
           have hSubN : (BitVec.ofNat 64 segs.length - BitVec.ofNat 64 lp.segStart).toNat =
               segs.length - lp.segStart := by
-            rw [bv64_sub_toNat_pp (by omega), hLenN, hstN]
+            rw [bv_sub_toNat (by omega), hLenN, hstN]
           have hCntLe : lp.segCount ≤ segs.length - lp.segStart := by omega
           floop_inv
             (inv := fun (hasArcBv, hasPosRBv, area2Bv, jBv, ()) ml =>
@@ -1659,7 +1647,7 @@ public theorem brep_prof_check_loop_2d_wp (Γ : Env)
                       · rw [hb] at hArcEq; simp at hArcEq
                         exact absurd (hArcEq.symm.trans hz) (by decide)
                     have hH0Of : BitVec.ofNat 64 lp.isHole = 0#64 → lp.isHole = 0 :=
-                      bv64_eq_nat_pp hhole64 (by decide)
+                      bv64_eq_ofNat_nat hhole64 (by decide)
                     have hH1Of : BitVec.ofNat 64 lp.isHole ≠ 0#64 → lp.isHole = 1 :=
                       fun hne => by have : lp.isHole ≠ 0 := fun h => hne (by simp [h]); omega
                     sym =>
@@ -1726,7 +1714,7 @@ public theorem brep_prof_check_profile_2d_wp (Γ : Env)
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            have h0 : loops.length = 0 := bv64_eq_nat_pp (by omega) (by decide) (by assumption)
+            have h0 : loops.length = 0 := bv64_eq_ofNat_nat (by omega) (by decide) (by assumption)
             exact fail6_iff_pp fun h => by have := h.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic => exact fail6_iff_pp fun h => by have := h.2.2.1; omega
@@ -1777,7 +1765,7 @@ public theorem brep_prof_check_profile_2d_wp (Γ : Env)
                             segs.length lBv.toNat hlLt h.2.2.2.2.2.1) hPartPre)
                     ftactic =>
                       have hStEq : curLp.segStart = curBv.toNat :=
-                        bv64_eq_bv_nat_pp hst64 (by assumption)
+                        bv64_eq_ofNat_bv hst64 (by assumption)
                       apply wp_join_group (ts := []) (P := fun () m1 => m = m1 ∧
                         (lBv.toNat = 0 → curLp.isHole = 0) ∧ (0 < lBv.toNat → curLp.isHole = 1))
                       rotate_left
@@ -1792,7 +1780,7 @@ public theorem brep_prof_check_profile_2d_wp (Γ : Env)
                               exact fail6_iff_pp fun h => hne ((h.2.2.2.2.2.2 lBv.toNat hlLt).1 hl0)
                           · ftactic =>
                               have hh0 : curLp.isHole = 0 :=
-                                bv64_eq_nat_pp hhole64 (by decide) (by assumption)
+                                bv64_eq_ofNat_nat hhole64 (by decide) (by assumption)
                               have hl0 : lBv.toNat = 0 :=
                                 congrArg BitVec.toNat (by assumption : lBv = 0#64)
                               exact ⟨rfl, fun _ => hh0, fun hpos => by omega⟩
@@ -1812,7 +1800,7 @@ public theorem brep_prof_check_profile_2d_wp (Γ : Env)
                                   (by assumption : lBv ≠ 0#64) (BitVec.eq_of_toNat_eq h)
                                 omega
                               have hh1 : curLp.isHole = 1 :=
-                                bv64_eq_nat_pp hhole64 (by decide) (by assumption)
+                                bv64_eq_ofNat_nat hhole64 (by decide) (by assumption)
                               exact ⟨rfl, fun h0 => by omega, fun _ => hh1⟩
                       rintro _Jh ⟨⟩ m1 ⟨rfl, hHole0, hHole1⟩
                       apply wp_call_of_spec; apply hCheckLoop
@@ -1856,7 +1844,7 @@ public theorem brep_prof_check_profile_2d_wp (Γ : Env)
                   have hlEnd : lBv.toNat = loops.length := by omega
                   rw [hlEnd, List.take_length] at hPartPre
                   have hEq : curBv.toNat = segs.length :=
-                    (bv64_eq_bv_nat_pp (by omega) (by assumption : curBv = _).symm).symm
+                    (bv64_eq_ofNat_bv (by omega) (by assumption : curBv = _).symm).symm
                   rw [hEq] at hPartPre
                   exact ⟨fun _ => ⟨hRevLe, hNLPos, hNLLe, hNSGe2, hNSLe, hPartPre,
                     fun k hk => hPreOk k hk (by omega)⟩, fun _ => rfl⟩
@@ -2020,7 +2008,7 @@ public theorem brep_prof_check_shell_watertight_wp (Γ : Env) :
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
     · ftactic =>
-        have h0 : hes.length = 0 := bv64_eq_nat_pp (by omega) (by decide) (by assumption)
+        have h0 : hes.length = 0 := bv64_eq_ofNat_nat (by omega) (by decide) (by assumption)
         exact fail6_iff_pp fun h => by have := h.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic => exact fail6_iff_pp fun h => by have := h.2.1; omega
@@ -2096,7 +2084,8 @@ public theorem brep_prof_check_shell_watertight_wp (Γ : Env) :
                     exact fail6_iff_pp fun h => by have := (h.2.2.2.2.2 iBv.toNat hiLt).2.1; omega
                 · ftactic => exact Or.inr rfl
                 · ftactic => exact fail6_iff_pp fun h =>
-                    (h.2.2.2.2.2 iBv.toNat hiLt).2.2.1 (bv64_eq_nat_pp hv064 hv164 (by assumption))
+                    (h.2.2.2.2.2 iBv.toNat hiLt).2.2.1 (bv64_eq_ofNat_nat hv064 hv164
+                      (by assumption))
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     exact fail6_iff_pp fun h => by
@@ -2109,7 +2098,7 @@ public theorem brep_prof_check_shell_watertight_wp (Γ : Env) :
                 · ftactic =>
                     exact fail6_iff_pp fun h =>
                       (h.2.2.2.2.2 iBv.toNat hiLt).2.2.2.2.2.1
-                        (bv64_eq_bv_nat_pp htw64 (by assumption))
+                        (bv64_eq_ofNat_bv htw64 (by assumption))
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     exact fail6_iff_pp fun h => by
@@ -2118,7 +2107,7 @@ public theorem brep_prof_check_shell_watertight_wp (Γ : Env) :
                 · ftactic =>
                     exact fail6_iff_pp fun h =>
                       (h.2.2.2.2.2 iBv.toNat hiLt).2.2.2.2.2.2.2.1
-                        (bv64_eq_bv_nat_pp hnx64 (by assumption))
+                        (bv64_eq_ofNat_bv hnx64 (by assumption))
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     exact fail6_iff_pp fun h => by
@@ -2127,7 +2116,7 @@ public theorem brep_prof_check_shell_watertight_wp (Γ : Env) :
                 · ftactic =>
                     exact fail6_iff_pp fun h =>
                       (h.2.2.2.2.2 iBv.toNat hiLt).2.2.2.2.2.2.2.2.2.1
-                        (bv64_eq_bv_nat_pp hpv64 (by assumption))
+                        (bv64_eq_ofNat_bv hpv64 (by assumption))
                 ftactic =>
                   have hv0Lt : e.v0 < nVertsBv.toNat := by dsimp only [e]; omega
                   have hv1Lt : e.v1 < nVertsBv.toNat := by dsimp only [e]; omega
@@ -2228,13 +2217,13 @@ public theorem brep_prof_check_shell_watertight_wp (Γ : Env) :
                         by_cases hjeq : j = iBv.toNat
                         · subst hjeq; rw [htwD, hnxD, hpvD]
                           exact ⟨hv0Lt, hv1Lt, hvNe, hfaLt, htwLt, htwNe, hnxLt, hnxNe, hpvLt,
-                            hpvNe, bv64_eq_bv_nat_pp htwTw (by assumption),
-                            bv64_eq_nat_pp htwV0 hv164 (by assumption),
-                            bv64_eq_nat_pp htwV1 hv064 (by assumption),
-                            bv64_eq_bv_nat_pp hnxPv (by assumption),
-                            bv64_eq_bv_nat_pp hpvNx (by assumption),
-                            bv64_eq_nat_pp hnxV0 hv164 (by assumption),
-                            bv64_eq_nat_pp hnxFa hfa64 (by assumption)⟩
+                            hpvNe, bv64_eq_ofNat_bv htwTw (by assumption),
+                            bv64_eq_ofNat_nat htwV0 hv164 (by assumption),
+                            bv64_eq_ofNat_nat htwV1 hv064 (by assumption),
+                            bv64_eq_ofNat_bv hnxPv (by assumption),
+                            bv64_eq_ofNat_bv hpvNx (by assumption),
+                            bv64_eq_ofNat_nat hnxV0 hv164 (by assumption),
+                            bv64_eq_ofNat_nat hnxFa hfa64 (by assumption)⟩
                         · exact hPreOk.val j hj (by omega)
           · ftactic => exact Or.inl rfl
           · ftactic =>

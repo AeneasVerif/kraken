@@ -18,6 +18,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeSound
 
 /-!
 # General Algebraic Barrier Theory Over `CReal` (`BRep/Query/Proofs/BarrierTheory.lean`)
@@ -50,6 +51,7 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeKit (cRealPow_add)
 
 /-! ## 1. `FmpzPoly` Evaluation Helpers & Parametric Polynomials (`ParamPoly`) -/
 
@@ -133,12 +135,6 @@ private theorem evalZPolyReal_eq_flint_loc (p : FmpzPoly) (x : CReal) :
     simp only [Query.Ref.evalZPolyReal, Flint.Proofs.evalZPolyReal, evalRealPoly,
       List.map_cons] at ih ⊢
     rw [ih]
-
-private theorem cRealPow_add (x : CReal) (m n : Nat) :
-    cRealPow x (m + n) = cRealPow x m * cRealPow x n := by
-  induction m with
-  | zero => simp [cRealPow, CReal.one_mul]
-  | succ k ih => rw [Nat.succ_add, cRealPow, cRealPow, ih, CReal.mul_assoc]
 
 public theorem queryEvalZPolyReal_add (a b : FmpzPoly) (x : CReal) :
     Query.Ref.evalZPolyReal (zPolyAdd a b) x =
@@ -386,7 +382,7 @@ def paramDisc (P : ParamPoly) : FmpzPoly :=
 
 end
 
-private theorem cRealSum_congr {f g : Nat → CReal} {n : Nat}
+public theorem cRealSum_congr {f g : Nat → CReal} {n : Nat}
     (h : ∀ k, k < n → f k = g k) : cRealSum f n = cRealSum g n := by
   induction n with
   | zero => rfl
@@ -394,18 +390,18 @@ private theorem cRealSum_congr {f g : Nat → CReal} {n : Nat}
     simp only [cRealSum]
     rw [ih (fun k hk => h k (by omega)), h m (Nat.lt_succ_self m)]
 
-private theorem cRealSum_zero (n : Nat) : cRealSum (fun _ => (0 : CReal)) n = (0 : CReal) := by
+public theorem cRealSum_zero (n : Nat) : cRealSum (fun _ => (0 : CReal)) n = (0 : CReal) := by
   induction n with
   | zero => rfl
   | succ m ih => simp [cRealSum, ih, CReal.add_zero]
 
-private theorem cRealSum_add (f g : Nat → CReal) (n : Nat) :
+public theorem cRealSum_add (f g : Nat → CReal) (n : Nat) :
     cRealSum (fun k => f k + g k) n = cRealSum f n + cRealSum g n := by
   induction n with
   | zero => simp [cRealSum, CReal.add_zero]
   | succ m ih => simp only [cRealSum, ih]; grind
 
-private theorem cRealSum_scale (c : CReal) (f : Nat → CReal) (n : Nat) :
+public theorem cRealSum_scale (c : CReal) (f : Nat → CReal) (n : Nat) :
     cRealSum (fun k => c * f k) n = c * cRealSum f n := by
   induction n with
   | zero => simp [cRealSum, CReal.mul_zero]
@@ -424,7 +420,7 @@ private theorem cRealSum_split (f : Nat → CReal) (a b : Nat) :
   | succ k ih =>
     rw [Nat.add_succ, cRealSum, cRealSum, ih]; grind
 
-private theorem cRealSum_comm (f : Nat → Nat → CReal) (m n : Nat) :
+public theorem cRealSum_comm (f : Nat → Nat → CReal) (m n : Nat) :
     cRealSum (fun i => cRealSum (fun j => f i j) n) m =
       cRealSum (fun j => cRealSum (fun i => f i j) m) n := by
   induction m with
@@ -925,7 +921,7 @@ private theorem polyMapRangeAux_length {α : Type} (f : Nat → α) (s k : Nat) 
   | zero => rfl
   | succ j ih => simp [polyMapRangeAux, ih]
 
-private theorem polyMapRangeAux_getD {α : Type} (f : Nat → α) (s k idx : Nat) (d : α)
+public theorem polyMapRangeAux_getD {α : Type} (f : Nat → α) (s k idx : Nat) (d : α)
     (h : idx < k) : (polyMapRangeAux f s k).getD idx d = f (s + idx) := by
   induction k generalizing s idx with
   | zero => omega

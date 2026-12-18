@@ -187,23 +187,6 @@ theorem gb_store_hdr5_pair {p1 p2 a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 : BitVec 64} {nv
       hnv (fperm% hm5)
   exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, D1, D2, fperm% hm10⟩
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
-    (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
-    (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-/-- **Layer 2A Proof-Carrying Ideal-Membership Checker WP Soundness (`<= std3`):**
-`gb_check_ideal_mem` satisfies `gbCheckIdealMemSpec`: returning `1` unconditionally certifies
-`IdealMemCert.Valid Gs F ⟨d, Qs⟩`. -/
 theorem gb_check_ideal_mem_wp (Γ : Env)
     (hCmp : Γ.Has "bi_cmp" biCmpSpec)
     (hAlloc : Γ.Has "fmpz_mpoly_arena_alloc" fmpzPolyArenaAllocSpec)

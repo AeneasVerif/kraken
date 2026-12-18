@@ -30,7 +30,7 @@ public theorem kissat_extend_wp (Γ : Env)
     (hUnperm : Γ.Has "kissat_unpermute_model" unpermuteModelSpec) :
     ∀ xs m Q X, extendSpec xs m Q X → Func.wp Γ kissat_extend_body xs m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vals, fl, ext, R, hok, hm, hQ⟩
-  unfold Func.wp kissat_extend_body
+  dsimp only [Func.wp, kissat_extend_body]
   sym =>
     fsteps
     fcall hStack

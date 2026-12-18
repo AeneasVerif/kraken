@@ -18,12 +18,10 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # Arch-Free Full Multi-Level BVH & Arbitrary `n_c > 0` `TopoName` Native Bridges & Witnesses
@@ -51,15 +49,12 @@ direct host-free dual-arch `stepB` / `ByteSteps` machine-code lifting in
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.BRep.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.C0Grind
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
@@ -69,13 +64,17 @@ open LeanQbe.T.Examples.BRep.Src.TopoName
 open LeanQbe.T.Examples.BRep.Src.CertStage1
 open LeanQbe.T.Examples.BRep.Src.PureGprFull
 open LeanQbe.T.Examples.BRep.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Arch-Free `brepPureGprFullUnit.nativeSpec` Full Pointer-Graph Bridges -/
 
 private theorem brepPureGprFullSpecs_nodup_f :
     (brepPureGprFullSpecs.map SpecEntry.name).Nodup := by
-  decide
+  have h1 : brepPureGprFullSpecs.map SpecEntry.name = brepPureGprFullMod.fns.map Fn.name := by
+    have hs := congrArg (List.map Prod.fst) brepPureGprFullSpecs_sigs
+    simpa [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using hs
+  rw [h1]
+  exact (List.nodup_append.mp brepPureGprFullMod_ok.nodup).1
 
 private theorem brepPureGprFullEnv_has_f {e : SpecEntry}
     (hmem : e ∈ brepPureGprFullSpecs) (hnoex : e.noExit = false) :
@@ -182,9 +181,9 @@ theorem brepCheckBvhCoverTree_full_nativeSpec
         brepCheckBvhCoverTreeSpec, false⟩)
       (by simp [brepPureGprFullSpecs, brepCertStage1Specs, brepCertCheckV2Specs]) rfl
   have hItToNat : (BitVec.ofNat 64 items.length).toNat = items.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hIt56 (by decide))]
   have hStToNat : (BitVec.ofNat 64 steps.length).toNat = steps.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hSt56 (by decide))]
   refine ⟨brep_check_bvh_cover_tree.body, brepCheckBvhCoverTree_mem_mod, ?_⟩
   exact brepPureGprFull_fn_wp brepCheckBvhCoverTree_mem_mod
     (hHas (viewPtr, itemsPtr, BitVec.ofNat 64 items.length,
@@ -273,11 +272,53 @@ private theorem wp_load64_f {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} 
     (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
 
+private theorem lt_pow64_of_56_f {n : Nat} (h : n < 2 ^ 56) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem lt_pow64_of_58_f {n : Nat} (h : n < 2 ^ 58) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem lt_pow64_of_32_f {n : Nat} (h : n < 2 ^ 32) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem bv64_ofNat_toNat_f {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
 private theorem bv32_zext64_toNat_f (n : Nat) (hn : n < 2 ^ 32) :
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
   have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
     simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
+  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (lt_pow64_of_32_f hn)]
+
+private theorem bv64_mul_const_f (base k : BitVec 64) (c : Nat) :
+    base + k * BitVec.ofNat 64 c = base + BitVec.ofNat 64 (c * k.toNat) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mul_comm, Nat.mod_mul_mod]
+
+private theorem bv64_add1_toNat_f {k : BitVec 64} {n : Nat}
+    (hk : k.toNat < n) (hn : n < 2 ^ 64) : (k + 1#64).toNat = k.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hk hn)]
+
+private theorem nat_sub_step_f {k : BitVec 64} {n : Nat}
+    (hk : k.toNat < n) (hn : n < 2 ^ 64) : n - (k + 1#64).toNat < n - k.toNat := by
+  rw [bv64_add1_toNat_f hk hn]
+  exact Nat.sub_lt_sub_left hk (Nat.lt_succ_self _)
+
+private theorem nat_le_succ_of_lt_f {k : BitVec 64} {n : Nat}
+    (hk : k.toNat < n) (hn : n < 2 ^ 64) : (k + 1#64).toNat ≤ n := by
+  rw [bv64_add1_toNat_f hk hn]; exact hk
+
+private theorem nat_eq_zero_or_one_f {x : Nat} (h : x ≤ 1) : x = 0 ∨ x = 1 := by
+  cases x with
+  | zero => exact Or.inl rfl
+  | succ x' =>
+    cases x' with
+    | zero => exact Or.inr rfl
+    | succ x'' => exact absurd (Nat.le_of_succ_le_succ h) (Nat.not_succ_le_zero x'')
+
+private theorem nat_not_add_lt_f {k c : Nat} (h : k + c < c) : False :=
+  Nat.not_lt_of_ge (Nat.le_add_left c k) h
 
 private theorem sepArrayAt_split_f {α : Type} (stride : Nat)
     (elemAt : BitVec 64 → α → Mem 64 → Prop)
@@ -322,8 +363,8 @@ private theorem bvhCoverStepArrayAt_loads_f {p : BitVec 64} {ss : List BvhCoverS
     loadVal m i32 (q + 12#64) = some (BitVec.ofNat 32 s.child0) ∧
     loadVal m i32 (q + 16#64) = some (BitVec.ofNat 32 s.child1) := by
   dsimp only
-  have hptr : p + k * (32 : BitVec 64) = p + BitVec.ofNat 64 (32 * k.toNat) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  have hptr : p + k * (32 : BitVec 64) = p + BitVec.ofNat 64 (32 * k.toNat) :=
+    bv64_mul_const_f p k 32
   rw [hptr]
   let q := p + BitVec.ofNat 64 (32 * k.toNat)
   have hsp := sepArrayAt_split_f 32 BvhCoverStepAt BvhCoverStepArrayAt
@@ -355,8 +396,8 @@ private theorem disjointItemArrayAt_loads_f {p : BitVec 64} {its : List Disjoint
     loadVal m i32 q = some (BitVec.ofNat 32 it.nodeA) ∧
     loadVal m i32 (q + 4#64) = some (BitVec.ofNat 32 it.nodeB) := by
   dsimp only
-  have hptr : p + k * (40 : BitVec 64) = p + BitVec.ofNat 64 (40 * k.toNat) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  have hptr : p + k * (40 : BitVec 64) = p + BitVec.ofNat 64 (40 * k.toNat) :=
+    bv64_mul_const_f p k 40
   rw [hptr]
   let q := p + BitVec.ofNat 64 (40 * k.toNat)
   have hsp := sepArrayAt_split_f 40 DisjointItemAt DisjointItemArrayAt
@@ -388,8 +429,8 @@ private theorem bvhNodeArrayAt_loads_f {p : BitVec 64} {surfs : List (Pt3 → CR
     loadVal m i32 (q + 52#64) = some (BitVec.ofNat 32 n.rightOrCnt) ∧
     loadVal m i32 (q + 56#64) = some n.flags := by
   dsimp only
-  have hptr : p + k * (64 : BitVec 64) = p + BitVec.ofNat 64 (64 * k.toNat) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  have hptr : p + k * (64 : BitVec 64) = p + BitVec.ofNat 64 (64 * k.toNat) :=
+    bv64_mul_const_f p k 64
   rw [hptr]
   let q := p + BitVec.ofNat 64 (64 * k.toNat)
   have hsp := sepArrayAt_split_f 64
@@ -423,8 +464,8 @@ private theorem faceMapArrayAt_loads_f {p : BitVec 64} {es : List FaceMapEntryMo
     loadVal m i32 (q + 16#64) = some (BitVec.ofNat 32 e.outFace) ∧
     loadVal m i32 (q + 20#64) = some (BitVec.ofNat 32 e.flipOrient) := by
   dsimp only
-  have hptr : p + k * (32 : BitVec 64) = p + BitVec.ofNat 64 (32 * k.toNat) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  have hptr : p + k * (32 : BitVec 64) = p + BitVec.ofNat 64 (32 * k.toNat) :=
+    bv64_mul_const_f p k 32
   rw [hptr]
   let q := p + BitVec.ofNat 64 (32 * k.toNat)
   have hsp := sepArrayAt_split_f 32 FaceMapEntryAt FaceMapArrayAt
@@ -495,15 +536,12 @@ private theorem wp_bvh_load_internal_ok {Γ : Env} {Q : Post [i64]} {X : XPost} 
           .load i32 (.var r3.1) fun ld3 =>
           .let_ { sig := [i32], code := OpCode.zext 32 64, args := (.var ld3, ()) } fun pr =>
           k pl pr)) m := by
-  sym =>
-    fsteps_nogrp
-    ftactic => refine wp_load32_f hFl ?_
-    fsteps_nogrp
-    ftactic => refine wp_load32_f hL ?_
-    fsteps_nogrp
-    ftactic => refine wp_load32_f hR ?_
-    fsteps_nogrp
-    tactic => exact hk
+  fsteps_straight; refine wp_load32_f hFl ?_
+  fsteps_straight
+  fguard_split hNe, _ => exact absurd hInt hNe
+  fsteps_straight; refine wp_load32_f hL ?_
+  fsteps_straight; refine wp_load32_f hR ?_
+  fsteps_straight; exact hk
 
 private theorem wp_check_u32_zext_eq_ok {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {base idx expected : BitVec 64} {stride off : Nat} {v : BitVec 32}
@@ -523,26 +561,28 @@ private theorem wp_check_u32_zext_eq_ok {Γ : Env} {Q : Post [i64]} {X : XPost} 
        .let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
                args := (.var vz.1, .var expected, ()) } fun cmp =>
        .jnz (.var cmp.1) (.ret (.imm 6, ())) k) m := by
-  sym =>
-    fsteps_nogrp
-    ftactic => refine wp_load32_f hLd ?_
-    fsteps_nogrp
-    tactic => exact hk
+  fsteps_straight; refine wp_load32_f hLd ?_
+  fsteps_straight
+  fguard_split hNe, _ => exact absurd hEq hNe
+  fsteps_straight; exact hk
 
 private theorem bv64_zext32_not_ge_of_lt {x bound : Nat} (hx : x < 2 ^ 32) (hb : bound < 2 ^ 56)
     (hlt : x < bound) : ¬ (bound % 2 ^ 64 ≤ x % 2 ^ 32 % 2 ^ 64) := by
-  rw [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  rw [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (lt_pow64_of_32_f hx),
+    Nat.mod_eq_of_lt (lt_pow64_of_56_f hb)]
+  exact Nat.not_le_of_gt hlt
 
 private theorem bv64_zext32_not_ge_raw {x bound : Nat} (hx : x < 2 ^ 32) (hlt : x < bound) :
     ¬ (bound ≤ x % 2 ^ 32 % 2 ^ 64) := by
-  rw [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (by omega)]; omega
+  rw [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (lt_pow64_of_32_f hx)]
+  exact Nat.not_le_of_gt hlt
 
 private theorem bv64_ofNat_ne0_of_pos {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 56) :
     BitVec.ofNat 64 n ≠ 0#64 := by
   intro heq
   have h1 := congrArg BitVec.toNat heq
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
-  change n = 0 at h1; omega
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (lt_pow64_of_56_f hlt)] at h1
+  exact Nat.ne_of_gt hpos h1
 
 /-- **Completeness WP for `brep_check_bvh_cover_tree`:**
 Any valid bottom-up multi-level BVH cover-tree certificate (`FullBvhCoverStepsValid`, including
@@ -579,155 +619,203 @@ public theorem brep_check_bvh_cover_tree_ok_wp (Γ : Env)
     have h0 := sep_iff.mpr ⟨mV, mRest, hd, hu, hV, hmRest⟩; fperm h0
   rcases hmUnp with ⟨pa, pb, sa, sb, hA56, hB56, hmRaw⟩
   clear hm
-  have hItLen : (BitVec.ofNat 64 items.length).toNat = items.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hStLen : (BitVec.ofNat 64 steps.length).toNat = steps.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp brep_check_bvh_cover_tree_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      let BaseV : Mem 64 → Prop :=
-        cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-        cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-        cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-        cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-        SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆ R
-      have hmSteps : (BvhCoverStepArrayAt stepsPtr steps ⋆
-          (BaseV ⋆ BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
-           DisjointItemArrayAt itemsPtr items)) m := by dsimp [BaseV]; fperm hmRaw
-      have hmItems : (DisjointItemArrayAt itemsPtr items ⋆
-          (BaseV ⋆ BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
-           BvhCoverStepArrayAt stepsPtr steps)) m := by dsimp [BaseV]; fperm hmRaw
-      have hmNodesA : (BvhNodeArrayAt pa surfsA nodesA ⋆
-          (BaseV ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆ DisjointItemArrayAt itemsPtr items ⋆
-           BvhCoverStepArrayAt stepsPtr steps)) m := by dsimp [BaseV]; fperm hmRaw
-      have hmNodesB : (BvhNodeArrayAt pb surfsB nodesB ⋆
-          (BaseV ⋆ BvhNodeArrayAt pa surfsA nodesA ⋆ DisjointItemArrayAt itemsPtr items ⋆
-           BvhCoverStepArrayAt stepsPtr steps)) m := by dsimp [BaseV]; fperm hmRaw
-      floop_inv
-        (inv := fun (k, ()) ml => ml = m ∧ k.toNat ≤ steps.length)
-        (μ := fun (k, ()) => steps.length - k.toNat)
-      · fjump; exact ⟨rfl, Nat.zero_le _⟩
-      · rename_i ih hkLe
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hkLt : k.toNat < steps.length := hStLen ▸ (by assumption)
-              rcases bvhCoverStepArrayAt_loads_f hmSteps k hkLt with
-                ⟨hNa32, hNb32, hC032, hC132, hLdKind, hLdNa, hLdNb, hLdC0, hLdC1⟩
-              rcases hStepsOk k.toNat hkLt with ⟨hna, hnb, hKindCases⟩
-              let st := steps[k.toNat]'hkLt
-              have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              refine wp_load32_f hLdKind ?_
-            fsteps_nogrp
-            ftactic => refine wp_load32_f hLdNa ?_
-            fsteps_nogrp
-            ftactic => refine wp_load32_f hLdNb ?_
-            fsteps_nogrp
-            fsteps
-            · -- BREP_COVER_LEAF (kind == 0)
-              ftactic =>
-                rcases hKindCases with ⟨_, hIdxLt, hEqA, hEqB⟩ | ⟨h1, _⟩ | ⟨h2, _⟩
-                · let idxBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
-                  have hIdxToNat : idxBv.toNat = st.child0 := bv32_zext64_toNat_f _ hC032
-                  rcases disjointItemArrayAt_loads_f hmItems idxBv (hIdxToNat.symm ▸ hIdxLt) with
-                    ⟨_, _, hLdItA, hLdItB⟩
-                  refine wp_load32_f hLdC0 ?_
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => refine wp_load32_f hLdItA ?_
-                    fsteps_nogrp
-                    ftactic => refine wp_load32_f hLdItB ?_
-                    fsteps_nogrp
-                    · tactic => change steps.length - (k + 1#64).toNat < _; omega
-                    · tactic => exact ⟨rfl, by change (k + 1#64).toNat ≤ _; omega⟩
-                · exact absurd (by assumption : st.kind = 0#32) (by rw [h1]; decide)
-                · exact absurd (by assumption : st.kind = 0#32) (by rw [h2]; decide)
-            · -- SPLIT_A (1) or SPLIT_B (2)
-              ftactic =>
-                rcases hKindCases with ⟨h0, _⟩ |
-                    ⟨h1, hC0Lt, hC1Lt, ha', hc0', hc1', hIntA, hS0A, hS0B, hS1A, hS1B⟩ |
-                    ⟨h2, hC0Lt, hC1Lt, hb', hc0', hc1', hIntB, hS0A, hS0B, hS1A, hS1B⟩
-                · exact absurd h0 (by assumption)
-                · let c0Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
-                  let c1Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child1)
-                  let naBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeA)
-                  have hC0ToNat : c0Bv.toNat = st.child0 := bv32_zext64_toNat_f _ hC032
-                  have hC1ToNat : c1Bv.toNat = st.child1 := bv32_zext64_toNat_f _ hC132
-                  have hNaToNat : naBv.toNat = st.nodeA := bv32_zext64_toNat_f _ hNa32
-                  rcases bvhCoverStepArrayAt_loads_f hmSteps c0Bv (hC0ToNat.symm ▸ hc0') with
-                    ⟨_, _, _, _, _, hLdS0A, hLdS0B, _, _⟩
-                  rcases bvhCoverStepArrayAt_loads_f hmSteps c1Bv (hC1ToNat.symm ▸ hc1') with
-                    ⟨_, _, _, _, _, hLdS1A, hLdS1B, _, _⟩
-                  rcases bvhNodeArrayAt_loads_f hmNodesA naBv (hNaToNat.symm ▸ ha') with
-                    ⟨_, _, hLdLA, hLdRA, hLdFlA⟩
-                  refine wp_load32_f hLdC0 ?_
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => refine wp_load32_f hLdC1 ?_
-                    fsteps_nogrp
-                    fsteps
-                    ftactic =>
-                      refine wp_bvh_load_internal_ok hLdFlA hLdLA hLdRA
-                        (by simp [hNaToNat, st, hIntA])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS0A
-                          (by simp [hC0ToNat, hNaToNat, st, hS0A])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS0B
-                          (by simp [hC0ToNat, st, hS0B])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS1A
-                          (by simp [hC1ToNat, hNaToNat, st, hS1A])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS1B
-                          (by simp [hC1ToNat, st, hS1B]) ?_))))
-                    fsteps_nogrp
-                    · tactic => change steps.length - (k + 1#64).toNat < _; omega
-                    · tactic => exact ⟨rfl, by change (k + 1#64).toNat ≤ _; omega⟩
-                · let c0Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
-                  let c1Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child1)
-                  let nbBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeB)
-                  have hC0ToNat : c0Bv.toNat = st.child0 := bv32_zext64_toNat_f _ hC032
-                  have hC1ToNat : c1Bv.toNat = st.child1 := bv32_zext64_toNat_f _ hC132
-                  have hNbToNat : nbBv.toNat = st.nodeB := bv32_zext64_toNat_f _ hNb32
-                  rcases bvhCoverStepArrayAt_loads_f hmSteps c0Bv (hC0ToNat.symm ▸ hc0') with
-                    ⟨_, _, _, _, _, hLdS0A, hLdS0B, _, _⟩
-                  rcases bvhCoverStepArrayAt_loads_f hmSteps c1Bv (hC1ToNat.symm ▸ hc1') with
-                    ⟨_, _, _, _, _, hLdS1A, hLdS1B, _, _⟩
-                  rcases bvhNodeArrayAt_loads_f hmNodesB nbBv (hNbToNat.symm ▸ hb') with
-                    ⟨_, _, hLdLB, hLdRB, hLdFlB⟩
-                  refine wp_load32_f hLdC0 ?_
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => refine wp_load32_f hLdC1 ?_
-                    fsteps_nogrp
-                    fsteps
-                    ftactic =>
-                      refine wp_bvh_load_internal_ok hLdFlB hLdLB hLdRB
-                        (by simp [hNbToNat, st, hIntB])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS0A
-                          (by simp [hC0ToNat, st, hS0A])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS0B
-                          (by simp [hC0ToNat, hNbToNat, st, hS0B])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS1A
-                          (by simp [hC1ToNat, st, hS1A])
-                        (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS1B
-                          (by simp [hC1ToNat, hNbToNat, st, hS1B]) ?_))))
-                    fsteps_nogrp
-                    · tactic => change steps.length - (k + 1#64).toNat < _; omega
-                    · tactic => exact ⟨rfl, by change (k + 1#64).toNat ≤ _; omega⟩
-          · ftactic =>
-              have hLastToNat : (BitVec.ofNat 64 steps.length - 1#64).toNat = steps.length - 1 := by
-                rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hStLen]; change 1 ≤ _; omega),
-                  hStLen]; rfl
-              rcases bvhCoverStepArrayAt_loads_f hmSteps (BitVec.ofNat 64 steps.length - 1#64)
-                  (hLastToNat.symm ▸ hLastLt) with
-                ⟨_, _, _, _, _, hLdLastA, hLdLastB, _, _⟩
-              refine wp_load32_f hLdLastA ?_
-            fsteps_nogrp
-            ftactic => refine wp_load32_f hLdLastB ?_
-            fsteps_nogrp
-            tactic => exact ⟨rfl, rfl⟩
+  have hItLen : (BitVec.ofNat 64 items.length).toNat = items.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_56_f hIt56)
+  have hStLen : (BitVec.ofNat 64 steps.length).toNat = steps.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_56_f hSt56)
+  have hALen : (BitVec.ofNat 64 nodesA.length).toNat = nodesA.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_56_f hA56)
+  have hBLen : (BitVec.ofNat 64 nodesB.length).toNat = nodesB.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_56_f hB56)
+  have hLdPa : loadVal m i64 viewPtr = some pa :=
+    loadVal_cell64 (fperm% hmRaw : (cell64 viewPtr pa ⋆ _) m)
+  have hLdPb : loadVal m i64 (viewPtr + 8#64) = some pb :=
+    loadVal_cell64 (fperm% hmRaw : (cell64 (viewPtr + 8#64) pb ⋆ _) m)
+  have hLdNa : loadVal m i64 (viewPtr + 32#64) = some (BitVec.ofNat 64 nodesA.length) :=
+    loadVal_cell64 (fperm% hmRaw :
+      (cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆ _) m)
+  have hLdNb : loadVal m i64 (viewPtr + 40#64) = some (BitVec.ofNat 64 nodesB.length) :=
+    loadVal_cell64 (fperm% hmRaw :
+      (cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆ _) m)
+  let BaseV : Mem 64 → Prop :=
+    cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
+    cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
+    cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
+    cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
+    SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆ R
+  have hmSteps : (BvhCoverStepArrayAt stepsPtr steps ⋆
+      (BaseV ⋆ BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
+       DisjointItemArrayAt itemsPtr items)) m := by dsimp [BaseV]; exact fperm% hmRaw
+  have hmItems : (DisjointItemArrayAt itemsPtr items ⋆
+      (BaseV ⋆ BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
+       BvhCoverStepArrayAt stepsPtr steps)) m := by dsimp [BaseV]; exact fperm% hmRaw
+  have hmNodesA : (BvhNodeArrayAt pa surfsA nodesA ⋆
+      (BaseV ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆ DisjointItemArrayAt itemsPtr items ⋆
+       BvhCoverStepArrayAt stepsPtr steps)) m := by dsimp [BaseV]; exact fperm% hmRaw
+  have hmNodesB : (BvhNodeArrayAt pb surfsB nodesB ⋆
+      (BaseV ⋆ BvhNodeArrayAt pa surfsA nodesA ⋆ DisjointItemArrayAt itemsPtr items ⋆
+       BvhCoverStepArrayAt stepsPtr steps)) m := by dsimp [BaseV]; exact fperm% hmRaw
+  unfold Func.wp brep_check_bvh_cover_tree_body; dsimp only
+  fsteps_straight
+  fguard_split hSt0, _ => exact absurd hSt0 (bv64_ofNat_ne0_of_pos hStPos hSt56)
+  fsteps_straight; refine wp_load64_f hLdNa ?_
+  fsteps_straight
+  fguard_split hA0, _ => exact absurd hA0 (bv64_ofNat_ne0_of_pos hAPos hA56)
+  fsteps_straight; refine wp_load64_f hLdNb ?_
+  fsteps_straight
+  fguard_split hB0, _ => exact absurd hB0 (bv64_ofNat_ne0_of_pos hBPos hB56)
+  fsteps_straight; refine wp_load64_f hLdPa ?_
+  fsteps_straight; refine wp_load64_f hLdPb ?_
+  fsteps_straight; refine wp_load64_f hLdNa ?_
+  fsteps_straight; refine wp_load64_f hLdNb ?_
+  fsteps_straight
+  floop_inv
+    (inv := fun (k, ()) ml => ml = m ∧ k.toNat ≤ steps.length)
+    (μ := fun (k, ()) => steps.length - k.toNat)
+  · fjump; exact ⟨rfl, Nat.zero_le _⟩
+  · rename_i ih hkLe
+    fguard => hkLtBv hkGeBv
+    · have hkLt : k.toNat < steps.length := by rwa [hStLen] at hkLtBv
+      rcases bvhCoverStepArrayAt_loads_f hmSteps k hkLt with
+        ⟨hNa32, hNb32, hC032, hC132, hLdKind, hLdNaS, hLdNbS, hLdC0, hLdC1⟩
+      rcases hStepsOk k.toNat hkLt with ⟨hna, hnb, hKindCases⟩
+      let st := steps[k.toNat]'hkLt
+      fsteps_straight; refine wp_load32_f hLdKind ?_
+      fsteps_straight; refine wp_load32_f hLdNaS ?_
+      fsteps_straight; refine wp_load32_f hLdNbS ?_
+      fsteps_straight
+      fguard_split hNaGe, _ =>
+        rw [bv32_zext64_toNat_f _ hNa32, hALen] at hNaGe
+        exact False.elim (Nat.not_le_of_gt hna hNaGe)
+      fguard_split hNbGe, _ =>
+        rw [bv32_zext64_toNat_f _ hNb32, hBLen] at hNbGe
+        exact False.elim (Nat.not_le_of_gt hnb hNbGe)
+      fsteps_straight
+      apply wp_join_group (ts := []) (P := fun _ ml => m = ml)
+      · rintro _J0 ⟨⟩ ml rfl
+        dsimp only [Blocks.get]; fsteps_straight
+        exact ih (k + 1#64, ()) m (nat_sub_step_f hkLt (lt_pow64_of_56_f hSt56))
+          ⟨rfl, nat_le_succ_of_lt_f hkLt (lt_pow64_of_56_f hSt56)⟩
+      · intro J0 hJ0
+        fguard => hk0 hkNe0
+        · -- BREP_COVER_LEAF (kind == 0)
+          rcases hKindCases with ⟨_, hIdxLt, hEqA, hEqB⟩ | ⟨h1, _⟩ | ⟨h2, _⟩
+          · let idxBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
+            have hIdxToNat : idxBv.toNat = st.child0 := bv32_zext64_toNat_f _ hC032
+            rcases disjointItemArrayAt_loads_f hmItems idxBv (hIdxToNat.symm ▸ hIdxLt) with
+              ⟨_, _, hLdItA, hLdItB⟩
+            fsteps_straight; refine wp_load32_f hLdC0 ?_
+            fsteps_straight
+            fguard_split hIdxGe, _ =>
+              rw [bv32_zext64_toNat_f _ hC032, hItLen] at hIdxGe
+              exact False.elim (Nat.not_le_of_gt hIdxLt hIdxGe)
+            fsteps_straight; refine wp_load32_f hLdItA ?_
+            fsteps_straight
+            fguard_split hItANe, _ =>
+              exact False.elim (hItANe (by simp [hIdxToNat, st, hEqA]))
+            fsteps_straight; refine wp_load32_f hLdItB ?_
+            fsteps_straight
+            fguard_split hItBNe, _ =>
+              exact False.elim (hItBNe (by simp [hIdxToNat, st, hEqB]))
+            fsteps_straight; exact hJ0 () m rfl
+          · exact absurd hk0 (by rw [h1]; decide)
+          · exact absurd hk0 (by rw [h2]; decide)
+        · -- SPLIT_A (1) or SPLIT_B (2)
+          rcases hKindCases with ⟨h0, _⟩ |
+              ⟨h1, hC0Lt, hC1Lt, ha', hc0', hc1', hIntA, hS0A, hS0B, hS1A, hS1B⟩ |
+              ⟨h2, hC0Lt, hC1Lt, hb', hc0', hc1', hIntB, hS0A, hS0B, hS1A, hS1B⟩
+          · exact absurd h0 hkNe0
+          · let c0Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
+            let c1Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child1)
+            let naBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeA)
+            have hC0ToNat : c0Bv.toNat = st.child0 := bv32_zext64_toNat_f _ hC032
+            have hC1ToNat : c1Bv.toNat = st.child1 := bv32_zext64_toNat_f _ hC132
+            have hNaToNat : naBv.toNat = st.nodeA := bv32_zext64_toNat_f _ hNa32
+            rcases bvhCoverStepArrayAt_loads_f hmSteps c0Bv (hC0ToNat.symm ▸ hc0') with
+              ⟨_, _, _, _, _, hLdS0A, hLdS0B, _, _⟩
+            rcases bvhCoverStepArrayAt_loads_f hmSteps c1Bv (hC1ToNat.symm ▸ hc1') with
+              ⟨_, _, _, _, _, hLdS1A, hLdS1B, _, _⟩
+            rcases bvhNodeArrayAt_loads_f hmNodesA naBv (hNaToNat.symm ▸ ha') with
+              ⟨_, _, hLdLA, hLdRA, hLdFlA⟩
+            fsteps_straight; refine wp_load32_f hLdC0 ?_
+            fsteps_straight; refine wp_load32_f hLdC1 ?_
+            fsteps_straight
+            fguard_split hC0Ge, _ =>
+              rw [bv32_zext64_toNat_f _ hC032] at hC0Ge
+              exact False.elim (Nat.not_le_of_gt hC0Lt hC0Ge)
+            fguard_split hC1Ge, _ =>
+              rw [bv32_zext64_toNat_f _ hC132] at hC1Ge
+              exact False.elim (Nat.not_le_of_gt hC1Lt hC1Ge)
+            fsteps_straight
+            apply wp_join_group (ts := []) (P := fun _ ml => m = ml)
+            · rintro _J1 ⟨⟩ ml rfl
+              dsimp only [Blocks.get]; fsteps_straight; exact hJ0 () m rfl
+            · intro J1 hJ1
+              fguard
+              refine wp_bvh_load_internal_ok hLdFlA hLdLA hLdRA
+                (by simp [hNaToNat, st, hIntA])
+                (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS0A
+                  (by simp [hC0ToNat, hNaToNat, st, hS0A])
+                (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS0B
+                  (by simp [hC0ToNat, st, hS0B])
+                (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS1A
+                  (by simp [hC1ToNat, hNaToNat, st, hS1A])
+                (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS1B
+                  (by simp [hC1ToNat, st, hS1B])
+                  (by fsteps_straight; exact hJ1 () m rfl)))))
+          · let c0Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
+            let c1Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child1)
+            let nbBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeB)
+            have hC0ToNat : c0Bv.toNat = st.child0 := bv32_zext64_toNat_f _ hC032
+            have hC1ToNat : c1Bv.toNat = st.child1 := bv32_zext64_toNat_f _ hC132
+            have hNbToNat : nbBv.toNat = st.nodeB := bv32_zext64_toNat_f _ hNb32
+            rcases bvhCoverStepArrayAt_loads_f hmSteps c0Bv (hC0ToNat.symm ▸ hc0') with
+              ⟨_, _, _, _, _, hLdS0A, hLdS0B, _, _⟩
+            rcases bvhCoverStepArrayAt_loads_f hmSteps c1Bv (hC1ToNat.symm ▸ hc1') with
+              ⟨_, _, _, _, _, hLdS1A, hLdS1B, _, _⟩
+            rcases bvhNodeArrayAt_loads_f hmNodesB nbBv (hNbToNat.symm ▸ hb') with
+              ⟨_, _, hLdLB, hLdRB, hLdFlB⟩
+            fsteps_straight; refine wp_load32_f hLdC0 ?_
+            fsteps_straight; refine wp_load32_f hLdC1 ?_
+            fsteps_straight
+            fguard_split hC0Ge, _ =>
+              rw [bv32_zext64_toNat_f _ hC032] at hC0Ge
+              exact False.elim (Nat.not_le_of_gt hC0Lt hC0Ge)
+            fguard_split hC1Ge, _ =>
+              rw [bv32_zext64_toNat_f _ hC132] at hC1Ge
+              exact False.elim (Nat.not_le_of_gt hC1Lt hC1Ge)
+            fsteps_straight
+            apply wp_join_group (ts := []) (P := fun _ ml => m = ml)
+            · rintro _J1 ⟨⟩ ml rfl
+              dsimp only [Blocks.get]; fsteps_straight; exact hJ0 () m rfl
+            · intro J1 hJ1
+              fguard => hkEq1 _
+              · exact absurd hkEq1 (by rw [h2]; decide)
+              · fsteps_straight
+                fguard
+                refine wp_bvh_load_internal_ok hLdFlB hLdLB hLdRB
+                  (by simp [hNbToNat, st, hIntB])
+                  (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS0A
+                    (by simp [hC0ToNat, st, hS0A])
+                  (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS0B
+                    (by simp [hC0ToNat, hNbToNat, st, hS0B])
+                  (wp_check_u32_zext_eq_ok (stride := 32) (off := 4) hLdS1A
+                    (by simp [hC1ToNat, st, hS1A])
+                  (wp_check_u32_zext_eq_ok (stride := 32) (off := 8) hLdS1B
+                    (by simp [hC1ToNat, hNbToNat, st, hS1B])
+                    (by fsteps_straight; exact hJ1 () m rfl)))))
+    · have hLastToNat : (BitVec.ofNat 64 steps.length - 1#64).toNat = steps.length - 1 := by
+        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hStLen]; exact hStPos)), hStLen]; rfl
+      rcases bvhCoverStepArrayAt_loads_f hmSteps (BitVec.ofNat 64 steps.length - 1#64)
+          (hLastToNat.symm ▸ hLastLt) with
+        ⟨_, _, _, _, _, hLdLastA, hLdLastB, _, _⟩
+      fsteps_straight; refine wp_load32_f hLdLastA ?_
+      fsteps_straight
+      fguard_split hLastANe, _ => exact False.elim (hLastANe (by simp [hLastToNat, hLastA0]))
+      fsteps_straight; refine wp_load32_f hLdLastB ?_
+      fsteps_straight
+      fguard_split hLastBNe, _ => exact False.elim (hLastBNe (by simp [hLastToNat, hLastB0]))
+      fsteps_straight; exact ⟨rfl, rfl⟩
 
 /-- **Completeness `nativeSpec` for `brep_check_bvh_cover_tree` (`rc = 1#64`).** -/
 public theorem brepCheckBvhCoverTree_ok_nativeSpec
@@ -757,8 +845,8 @@ private theorem bv64_mul32_f (base i : BitVec 64) :
 private theorem bv64_xor_bit_f (p f : Nat) (hp : p ≤ 1) (hf : f ≤ 1) :
     BitVec.zeroExtend 64 (BitVec.ofNat 32 (if f = 0 then p else 1 - p)) =
       BitVec.zeroExtend 64 (BitVec.ofNat 32 p) ^^^ BitVec.zeroExtend 64 (BitVec.ofNat 32 f) := by
-  rcases (by omega : p = 0 ∨ p = 1) with rfl | rfl <;>
-    rcases (by omega : f = 0 ∨ f = 1) with rfl | rfl <;> decide
+  rcases nat_eq_zero_or_one_f hp with rfl | rfl <;>
+    rcases nat_eq_zero_or_one_f hf with rfl | rfl <;> decide
 
 private theorem filter_take_succ_len_f {α : Type} (p : α → Bool) (xs : List α)
     (i : Nat) (hi : i < xs.length) :
@@ -773,7 +861,7 @@ private theorem filter_take_len_le_f {α : Type} (p : α → Bool) (xs : List α
 
 private theorem zext32_not_gt_const_f {a c : Nat} (ha : a < 2 ^ 32) (hle : a ≤ c) :
     ¬ c < (BitVec.zeroExtend 64 (BitVec.ofNat 32 a)).toNat := by
-  rw [bv32_zext64_toNat_f _ ha]; omega
+  rw [bv32_zext64_toNat_f _ ha]; exact Nat.not_lt_of_ge hle
 
 private theorem zext32_eq_of_eq_f {a b : Nat} (h : a = b) :
     BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b) := by
@@ -796,7 +884,7 @@ private theorem zext32_eq_const_iff_f {a c : Nat} (ha : a < 2 ^ 32) (hc : c < 2 
   · intro h; have h1 := congrArg BitVec.toNat h
     rwa [bv32_zext64_toNat_f _ ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc] at h1
   · intro h; subst h; apply BitVec.eq_of_toNat_eq
-    rw [bv32_zext64_toNat_f _ ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [bv32_zext64_toNat_f _ ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (lt_pow64_of_32_f ha)]
 
 private noncomputable abbrev eLd64OffF {rs : List Ty} (p off : BitVec 64)
     (k : BitVec 64 → Expr Val Cont rs) : Expr Val Cont rs :=
@@ -894,19 +982,24 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
   rcases hView with ⟨pa, pb, pc, lv0, lv1, lv2, lv3, lv4, lv5,
     ⟨hLenA, hArrA⟩, ⟨hLenB, hArrB⟩, ⟨hLenC, hArrC⟩⟩
   rcases hCert with ⟨hFmapPos, hFeat32, hCov, hEntries, hUniq⟩
-  have hLenF64 : (BitVec.ofNat 64 fmap.length).toNat = fmap.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hLenA64 : (BitVec.ofNat 64 namesA.length).toNat = namesA.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hLenB64 : (BitVec.ofNat 64 namesB.length).toNat = namesB.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hLenC64 : (BitVec.ofNat 64 namesC.length).toNat = namesC.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp brep_toponame_check_lineage_body
-  fguard
+  have hLenF64 : (BitVec.ofNat 64 fmap.length).toNat = fmap.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_58_f hLenF)
+  have hLenA64 : (BitVec.ofNat 64 namesA.length).toNat = namesA.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_58_f hLenA)
+  have hLenB64 : (BitVec.ofNat 64 namesB.length).toNat = namesB.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_58_f hLenB)
+  have hLenC64 : (BitVec.ofNat 64 namesC.length).toNat = namesC.length :=
+    bv64_ofNat_toNat_f (lt_pow64_of_58_f hLenC)
+  unfold Func.wp brep_toponame_check_lineage_body; dsimp only
+  fguard_split hFmap0, _ =>
+    have h1 := congrArg BitVec.toNat hFmap0
+    rw [hLenF64] at h1
+    exact False.elim (Nat.ne_of_gt hFmapPos h1)
   fguard_split hFeatGe, _ =>
     change (4294967296 : BitVec 64).toNat ≤ featId.toNat at hFeatGe
-    have hc : (4294967296 : BitVec 64).toNat = 2 ^ 32 := rfl; omega
+    have hc : (4294967296 : BitVec 64).toNat = 2 ^ 32 := rfl
+    rw [hc] at hFeatGe
+    exact False.elim (Nat.not_le_of_gt hFeat32 hFeatGe)
   apply wp_load6_view_f lv0 lv1 lv2 lv3 lv4 lv5
   fsteps_straight
   floop_inv
@@ -919,12 +1012,10 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
     fguard => hiLtBv hiGeBv
     · have hiLt : i.toNat < fmap.length := by rwa [hLenF64] at hiLtBv
       have hOutLeI : outCnt.toNat ≤ i.toNat := hOutEq ▸ filter_take_len_le_f _ fmap i.toNat
-      have hi1Nat : (i + 1#64).toNat = i.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
-      have hOut1Nat : (outCnt + 1#64).toNat = outCnt.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
+      have hi1Nat : (i + 1#64).toNat = i.toNat + 1 :=
+        bv64_add1_toNat_f hiLt (lt_pow64_of_58_f hLenF)
+      have hOut1Nat : (outCnt + 1#64).toNat = outCnt.toNat + 1 :=
+        bv64_add1_toNat_f (Nat.lt_of_le_of_lt hOutLeI hiLt) (lt_pow64_of_58_f hLenF)
       let e := fmap[i.toNat]'hiLt
       rcases hEntries i.toNat hiLt with ⟨hKpLe1, hShLe1, hKpInfo⟩
       rcases faceMapArrayAt_loads_f hFmap i hiLt with
@@ -939,8 +1030,8 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
       · rintro _J0 ⟨outNxt, ⟨⟩⟩ ml ⟨rfl, hOutN⟩
         dsimp only [Blocks.get]; fsteps_straight
         exact ih (outNxt, i + 1#64, ()) m
-          (by change fmap.length - (i + 1#64).toNat < _; omega)
-          ⟨rfl, by change (i + 1#64).toNat ≤ _; omega, by
+          (nat_sub_step_f hiLt (lt_pow64_of_58_f hLenF))
+          ⟨rfl, nat_le_succ_of_lt_f hiLt (lt_pow64_of_58_f hLenF), by
             change outNxt.toNat = ((fmap.take (i + 1#64).toNat).filter fun e => e.kept == 1).length
             rw [hi1Nat, filter_take_succ_len_f _ fmap i.toNat hiLt, ← hOutEq]; exact hOutN⟩
       · intro J0 hJ0
@@ -954,7 +1045,9 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
           fsteps_straight; apply wp_load32_f lFl
           fguard_split hFlGt, _ => exact absurd hFlGt (zext32_not_gt_const_f hFl32 hFlLe1)
           fguard_split hOutNe, _ => exact absurd (zext32_eq_bv64_f hOut32 hOutEqC) hOutNe
-          fguard_split hOutGe, _ => rw [bv32_zext64_toNat_f _ hOut32, hLenC64] at hOutGe; omega
+          fguard_split hOutGe, _ =>
+            rw [bv32_zext64_toNat_f _ hOut32, hLenC64] at hOutGe
+            exact False.elim (Nat.not_le_of_gt hOutLt hOutGe)
           fsteps_straight
           apply wp_join_group (ts := [i64])
             (P := fun (parPtr, ()) ml =>
@@ -976,7 +1069,8 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
             fguard_split hpOriGt, _ => exact absurd hpOriGt (zext32_not_gt_const_f hp5 hpOriLe1)
             fsteps_straight; apply wp_load32_f lc6
             fguard_split hKindNe0, _ =>
-              exact absurd ((zext32_eq_const_iff_f (by omega) (by decide)).mpr hKind0) hKindNe0
+              exact absurd ((zext32_eq_const_iff_f (hKind0.symm ▸ (by decide : 0 < 2 ^ 32))
+                (by decide)).mpr hKind0) hKindNe0
             fsteps_straight; apply wp_load32_f lp6
             fguard_split hKindNeP, _ => exact absurd (zext32_eq_of_eq_f hEqKind) hKindNeP
             apply wp_check_u32_eq_zero_ok lc0 lp0 hEqCreator
@@ -999,9 +1093,6 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
               · rename_i ihJ hjLe
                 fguard => hjLt hjGe
                 · have hjLtF : j.toNat < fmap.length := Nat.lt_trans hjLt hiLt
-                  have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
                   rcases faceMapArrayAt_loads_f hFmap j hjLtF with
                     ⟨hjSh32, hjOf32, hjKp32, hjOut32, _, ljSh, ljOf, ljKp, ljOut, _⟩
                   let ej := fmap[j.toNat]'hjLtF
@@ -1009,8 +1100,9 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
                   apply wp_join_group (ts := []) (P := fun _ ml => m = ml)
                   · rintro _J3 ⟨⟩ ml rfl
                     dsimp only [Blocks.get]; fsteps_straight
-                    exact ihJ (j + 1#64, ()) m (by change i.toNat - (j + 1#64).toNat < _; omega)
-                      ⟨rfl, by change (j + 1#64).toNat ≤ _; omega⟩
+                    exact ihJ (j + 1#64, ()) m
+                      (nat_sub_step_f hjLt (Nat.lt_trans hiLt (lt_pow64_of_58_f hLenF)))
+                      ⟨rfl, nat_le_succ_of_lt_f hjLt (Nat.lt_trans hiLt (lt_pow64_of_58_f hLenF))⟩
                   · intro J3 hJ3
                     fsteps_straight; apply wp_load32_f ljKp
                     fguard => hjKp1Bv _
@@ -1038,7 +1130,7 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
                             _, _, _, _, ljRk, _, _, _⟩
                           fsteps_straight; apply wp_load32_f ljRk
                           fguard_split hjRkEq, _ =>
-                            have hRkNe := hUniq j.toNat i.toNat hjLtF hiLt (by omega)
+                            have hRkNe := hUniq j.toNat i.toNat hjLtF hiLt (Nat.ne_of_lt hjLt)
                               hjKp1 hKp1 hjSh hjOf hOutJ hOutLt
                             exact absurd hjRkEq (bv32_ofNat_ne_f hjRk32 hc4 hRkNe)
                           fsteps_straight; exact hJ3 () m rfl
@@ -1061,7 +1153,8 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
             · have hSh0 : e.originShell = 0 := (zext32_eq_const_iff_f hSh32 (by decide)).mp hSh0Bv
               rcases hSrc with ⟨_, hA, hLinA⟩ | ⟨hSh1, _, _⟩
               · fguard_split hOfGeA, _ =>
-                  rw [bv32_zext64_toNat_f _ hOf32, hLenA64] at hOfGeA; omega
+                  rw [bv32_zext64_toNat_f _ hOf32, hLenA64] at hOfGeA
+                  exact False.elim (Nat.not_le_of_gt hA hOfGeA)
                 fsteps_straight
                 refine hJ1 _ m ⟨rfl, namesA[e.originFace]'hA, ?_, hLinA⟩
                 rw [bv64_mul32_f, bv32_zext64_toNat_f _ hOf32]; exact hArrA e.originFace hA
@@ -1071,15 +1164,17 @@ public theorem brep_toponame_check_lineage_ok_wp (Γ : Env)
               rcases hSrc with ⟨hSh0, _, _⟩ | ⟨_, hB, hLinB⟩
               · exact absurd hSh0 hShNe0
               · fguard_split hOfGeB, _ =>
-                  rw [bv32_zext64_toNat_f _ hOf32, hLenB64] at hOfGeB; omega
+                  rw [bv32_zext64_toNat_f _ hOf32, hLenB64] at hOfGeB
+                  exact False.elim (Nat.not_le_of_gt hB hOfGeB)
                 fsteps_straight
                 refine hJ1 _ m ⟨rfl, namesB[e.originFace]'hB, ?_, hLinB⟩
                 rw [bv64_mul32_f, bv32_zext64_toNat_f _ hOf32]; exact hArrB e.originFace hB
         · have hKp0 : e.kept = 0 := by
             have hne1 : e.kept ≠ 1 := fun h1 =>
               hKpNe1Bv ((zext32_eq_const_iff_f hKp32 (by decide)).mpr h1)
-            have hle : e.kept ≤ 1 := hKpLe1
-            omega
+            rcases nat_eq_zero_or_one_f hKpLe1 with h0 | h1
+            · exact h0
+            · exact absurd h1 hne1
           fsteps_straight; exact hJ0 (outCnt, ()) m ⟨rfl, by simp [hKp0]⟩
     · have hEnd : i.toNat = fmap.length := Nat.le_antisymm hiLe (by rwa [hLenF64] at hiGeBv)
       fguard_split hOutNeC, _ =>
@@ -1419,7 +1514,8 @@ theorem witBvhNodesA_wf : BvhTreeCoverWf witBvhNodesA := by
       box_split_x witKey0 witKey1 witKey2 witKey0 witKey1 witKey0 witKey1 pt hpt⟩
   | 1 => simp [witBvhNodesA] at hInt
   | 2 => simp [witBvhNodesA] at hInt
-  | k + 3 => simp [witBvhNodesA] at hk; omega
+  | k + 3 => simp only [witBvhNodesA, List.length_cons, List.length_nil] at hk
+             exact absurd hk nat_not_add_lt_f
 
 /-- Non-vacuity witness: `witBvhNodesB` is a valid depth-2 BVH tree (`BvhTreeCoverWf`). -/
 theorem witBvhNodesB_wf : BvhTreeCoverWf witBvhNodesB := by
@@ -1430,7 +1526,8 @@ theorem witBvhNodesB_wf : BvhTreeCoverWf witBvhNodesB := by
       box_split_x witKey3 witKey4 witKey5 witKey0 witKey1 witKey0 witKey1 pt hpt⟩
   | 1 => simp [witBvhNodesB] at hInt
   | 2 => simp [witBvhNodesB] at hInt
-  | k + 3 => simp [witBvhNodesB] at hk; omega
+  | k + 3 => simp only [witBvhNodesB, List.length_cons, List.length_nil] at hk
+             exact absurd hk nat_not_add_lt_f
 
 /-- Non-vacuity witness: all 4 leaf pairs in `witBvhItems` are strictly `SetDisjoint3` in `ℝ³`. -/
 theorem witBvhItems_disjoint :
@@ -1487,7 +1584,8 @@ theorem witBvhSteps_valid :
       Or.inr (Or.inl ⟨rfl, by simp [witBvhSteps], by simp [witBvhSteps],
         by simp [witBvhNodesA, witBvhSteps], by simp [witBvhSteps], by simp [witBvhSteps],
         by simp [witBvhNodesA, witBvhSteps], rfl, rfl, rfl, rfl⟩)⟩
-  | k + 7 => simp [witBvhSteps] at hk; omega
+  | k + 7 => simp only [witBvhSteps, List.length_cons, List.length_nil] at hk
+             exact absurd hk nat_not_add_lt_f
 
 /-- Exact byte size (`816` B) of the self-contained depth-2 multi-level BVH witness payload. -/
 theorem witBvhPayload_length (base : BitVec 64) : (witBvhPayload base).length = 816 := by
@@ -1501,98 +1599,91 @@ theorem witBvhPayload_heap (base : BitVec 64) :
      DisjointItemArrayAt (base + 432#64) witBvhItems ⋆
      BvhCoverStepArrayAt (base + 592#64) witBvhSteps)
       ((witBvhPayload base).At base) := by
-  have h1 : ∀ m, Eq ((witBvhPayload base).At base) m →
-      ((cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 240#64) ⋆
-        cell64 (base + 16#64) (base + 432#64) ⋆ cell64 (base + 24#64) (base + 432#64) ⋆
-        cell64 (base + 32#64) 3#64 ⋆ cell64 (base + 40#64) 3#64) ⋆
-       BvhNodeArrayAt (base + 48#64) [] witBvhNodesA ⋆
-       BvhNodeArrayAt (base + 240#64) [] witBvhNodesB ⋆
-       DisjointItemArrayAt (base + 432#64) witBvhItems ⋆
-       BvhCoverStepArrayAt (base + 592#64) witBvhSteps) m := by
-    intro m hm
-    unfold witBvhPayload at hm
-    simp only [witBvhItems, witBvhSteps, List.flatMap_cons, List.flatMap_nil,
-      List.append_nil, List.append_assoc] at hm
-    repeat rw [eq_append_At _ _ _ (by
-      simp [encU64_len, encBvhNodeRaw_len, encDisjointItem_len, encBvhCoverStep_len])] at hm
-    simp only [encU64_len, encBvhNodeRaw_len, encDisjointItem_len, encBvhCoverStep_len,
-      encU64_At, BitVec.add_assoc, BitVec.reduceAdd] at hm
-    have hNodesA : ∀ m1,
-        (Eq ((encBvhNodeRaw witBoxA0 1 2 0#32).At (base + 48#64)) ⋆
-         (Eq ((encBvhNodeRaw witBoxA1 0 0 1#32).At (base + 112#64)) ⋆
-          Eq ((encBvhNodeRaw witBoxA2 0 0 1#32).At (base + 176#64)))) m1 →
-        BvhNodeArrayAt (base + 48#64) [] witBvhNodesA m1 := fun m1 h => by
-      simp only [witBvhNodesA, BvhNodeArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
-      exact sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
-        (sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
-          (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))) m1 h
-    have hNodesB : ∀ m1,
-        (Eq ((encBvhNodeRaw witBoxB0 1 2 0#32).At (base + 240#64)) ⋆
-         (Eq ((encBvhNodeRaw witBoxB1 0 0 1#32).At (base + 304#64)) ⋆
-          Eq ((encBvhNodeRaw witBoxB2 0 0 1#32).At (base + 368#64)))) m1 →
-        BvhNodeArrayAt (base + 240#64) [] witBvhNodesB m1 := fun m1 h => by
-      simp only [witBvhNodesB, BvhNodeArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
-      exact sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
-        (sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
-          (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))) m1 h
-    have hItems : ∀ m1,
-        (Eq ((encDisjointItem ⟨1, 1, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 432#64)) ⋆
-         (Eq ((encDisjointItem ⟨1, 2, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 472#64)) ⋆
-          (Eq ((encDisjointItem ⟨2, 1, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 512#64)) ⋆
-           Eq ((encDisjointItem ⟨2, 2, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 552#64))))) m1 →
-        DisjointItemArrayAt (base + 432#64) witBvhItems m1 := fun m1 h => by
-      simp only [witBvhItems, DisjointItemArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
-      exact sep_both (encDisjointItem_At _ _ (by decide) (by decide))
+  let bView := encU64 (base + 48#64) ++ encU64 (base + 240#64) ++
+    encU64 (base + 432#64) ++ encU64 (base + 432#64) ++ encU64 3#64 ++ encU64 3#64
+  let bA := encBvhNodeRaw witBoxA0 1 2 0#32 ++
+    encBvhNodeRaw witBoxA1 0 0 1#32 ++ encBvhNodeRaw witBoxA2 0 0 1#32
+  let bB := encBvhNodeRaw witBoxB0 1 2 0#32 ++
+    encBvhNodeRaw witBoxB1 0 0 1#32 ++ encBvhNodeRaw witBoxB2 0 0 1#32
+  let bIt := witBvhItems.flatMap encDisjointItem
+  let bSt := witBvhSteps.flatMap encBvhCoverStep
+  have hlV : bView.length = 48 := by simp [bView, encU64_len]
+  have hlA : bA.length = 192 := by simp [bA, encBvhNodeRaw_len]
+  have hlB : bB.length = 192 := by simp [bB, encBvhNodeRaw_len]
+  have hlIt : bIt.length = 160 := by simp [bIt, witBvhItems, encDisjointItem_len]
+  have hlSt : bSt.length = 224 := by simp [bSt, witBvhSteps, encBvhCoverStep_len]
+  have hm0 : Eq ((bView ++ bA ++ bB ++ bIt ++ bSt).At base) ((witBvhPayload base).At base) := rfl
+  rw [eq_append_At _ _ _ (by simp [hlV, hlA, hlB, hlIt, hlSt]),
+    eq_append_At _ _ _ (by simp [hlV, hlA, hlB, hlIt]),
+    eq_append_At _ _ _ (by simp [hlV, hlA, hlB]),
+    eq_append_At _ _ _ (by simp [hlV, hlA])] at hm0
+  simp only [List.length_append, hlV, hlA, hlB, hlIt] at hm0
+  have hViewCells : ∀ m1, Eq (bView.At base) m1 →
+      (cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 240#64) ⋆
+       cell64 (base + 16#64) (base + 432#64) ⋆ cell64 (base + 24#64) (base + 432#64) ⋆
+       cell64 (base + 32#64) 3#64 ⋆ cell64 (base + 40#64) 3#64) m1 := by
+    intro m1 hm1
+    dsimp only [bView] at hm1
+    simp only [List.append_assoc] at hm1
+    repeat rw [eq_append_At _ _ _ (by simp [encU64_len])] at hm1
+    simp only [encU64_len, encU64_At, BitVec.add_assoc, BitVec.reduceAdd] at hm1
+    exact fperm% hm1
+  have hNodesA : ∀ m1, Eq (bA.At (base + 48#64)) m1 →
+      BvhNodeArrayAt (base + 48#64) [] witBvhNodesA m1 := by
+    intro m1 hm1
+    dsimp only [bA] at hm1
+    simp only [List.append_assoc] at hm1
+    repeat rw [eq_append_At _ _ _ (by simp [encBvhNodeRaw_len])] at hm1
+    simp only [encBvhNodeRaw_len, BitVec.add_assoc, BitVec.reduceAdd] at hm1
+    simp only [witBvhNodesA, BvhNodeArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
+    exact sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
+      (sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
+        (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))) m1 hm1
+  have hNodesB : ∀ m1, Eq (bB.At (base + 240#64)) m1 →
+      BvhNodeArrayAt (base + 240#64) [] witBvhNodesB m1 := by
+    intro m1 hm1
+    dsimp only [bB] at hm1
+    simp only [List.append_assoc] at hm1
+    repeat rw [eq_append_At _ _ _ (by simp [encBvhNodeRaw_len])] at hm1
+    simp only [encBvhNodeRaw_len, BitVec.add_assoc, BitVec.reduceAdd] at hm1
+    simp only [witBvhNodesB, BvhNodeArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
+    exact sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
+      (sep_both (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))
+        (encBvhNodeRaw_At _ _ _ _ _ (by decide) (by decide))) m1 hm1
+  have hItems : ∀ m1, Eq (bIt.At (base + 432#64)) m1 →
+      DisjointItemArrayAt (base + 432#64) witBvhItems m1 := by
+    intro m1 hm1
+    dsimp only [bIt] at hm1
+    simp only [witBvhItems, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hm1
+    repeat rw [eq_append_At _ _ _ (by simp [encDisjointItem_len])] at hm1
+    simp only [encDisjointItem_len, BitVec.add_assoc, BitVec.reduceAdd] at hm1
+    simp only [witBvhItems, DisjointItemArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
+    exact sep_both (encDisjointItem_At _ _ (by decide) (by decide))
+      (sep_both (encDisjointItem_At _ _ (by decide) (by decide))
         (sep_both (encDisjointItem_At _ _ (by decide) (by decide))
-          (sep_both (encDisjointItem_At _ _ (by decide) (by decide))
-            (encDisjointItem_At _ _ (by decide) (by decide)))) m1 h
-    have hSteps : ∀ m1,
-        (Eq ((encBvhCoverStep ⟨0#32, 1, 1, 0, 0, 0#32, 0#64⟩).At (base + 592#64)) ⋆
-         (Eq ((encBvhCoverStep ⟨0#32, 1, 2, 1, 0, 0#32, 0#64⟩).At (base + 624#64)) ⋆
-          (Eq ((encBvhCoverStep ⟨2#32, 1, 0, 0, 1, 0#32, 0#64⟩).At (base + 656#64)) ⋆
-           (Eq ((encBvhCoverStep ⟨0#32, 2, 1, 2, 0, 0#32, 0#64⟩).At (base + 688#64)) ⋆
-            (Eq ((encBvhCoverStep ⟨0#32, 2, 2, 3, 0, 0#32, 0#64⟩).At (base + 720#64)) ⋆
-             (Eq ((encBvhCoverStep ⟨2#32, 2, 0, 3, 4, 0#32, 0#64⟩).At (base + 752#64)) ⋆
-              Eq ((encBvhCoverStep ⟨1#32, 0, 0, 2, 5, 0#32, 0#64⟩).At (base + 784#64)))))))) m1 →
-        BvhCoverStepArrayAt (base + 592#64) witBvhSteps m1 := fun m1 h => by
-      simp only [witBvhSteps, BvhCoverStepArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
-      exact sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
+          (encDisjointItem_At _ _ (by decide) (by decide)))) m1 hm1
+  have hSteps : ∀ m1, Eq (bSt.At (base + 592#64)) m1 →
+      BvhCoverStepArrayAt (base + 592#64) witBvhSteps m1 := by
+    intro m1 hm1
+    dsimp only [bSt] at hm1
+    simp only [witBvhSteps, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hm1
+    repeat rw [eq_append_At _ _ _ (by simp [encBvhCoverStep_len])] at hm1
+    simp only [encBvhCoverStep_len, BitVec.add_assoc, BitVec.reduceAdd] at hm1
+    simp only [witBvhSteps, BvhCoverStepArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
+    exact sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
+      (sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
         (sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
           (sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
             (sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
               (sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
-                (sep_both (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))
-                  (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))))))) m1 h
-    have hRe : ((cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 240#64) ⋆
-        cell64 (base + 16#64) (base + 432#64) ⋆ cell64 (base + 24#64) (base + 432#64) ⋆
-        cell64 (base + 32#64) 3#64 ⋆ cell64 (base + 40#64) 3#64) ⋆
-       ((Eq ((encBvhNodeRaw witBoxA0 1 2 0#32).At (base + 48#64)) ⋆
-         (Eq ((encBvhNodeRaw witBoxA1 0 0 1#32).At (base + 112#64)) ⋆
-          Eq ((encBvhNodeRaw witBoxA2 0 0 1#32).At (base + 176#64)))) ⋆
-        ((Eq ((encBvhNodeRaw witBoxB0 1 2 0#32).At (base + 240#64)) ⋆
-          (Eq ((encBvhNodeRaw witBoxB1 0 0 1#32).At (base + 304#64)) ⋆
-           Eq ((encBvhNodeRaw witBoxB2 0 0 1#32).At (base + 368#64)))) ⋆
-         ((Eq ((encDisjointItem ⟨1, 1, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 432#64)) ⋆
-           (Eq ((encDisjointItem ⟨1, 2, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 472#64)) ⋆
-            (Eq ((encDisjointItem ⟨2, 1, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 512#64)) ⋆
-             Eq ((encDisjointItem ⟨2, 2, 1#32, 0#32, 0#64, 0#64, 0#64⟩).At (base + 552#64))))) ⋆
-          (Eq ((encBvhCoverStep ⟨0#32, 1, 1, 0, 0, 0#32, 0#64⟩).At (base + 592#64)) ⋆
-           (Eq ((encBvhCoverStep ⟨0#32, 1, 2, 1, 0, 0#32, 0#64⟩).At (base + 624#64)) ⋆
-            (Eq ((encBvhCoverStep ⟨2#32, 1, 0, 0, 1, 0#32, 0#64⟩).At (base + 656#64)) ⋆
-             (Eq ((encBvhCoverStep ⟨0#32, 2, 1, 2, 0, 0#32, 0#64⟩).At (base + 688#64)) ⋆
-              (Eq ((encBvhCoverStep ⟨0#32, 2, 2, 3, 0, 0#32, 0#64⟩).At (base + 720#64)) ⋆
-               (Eq ((encBvhCoverStep ⟨2#32, 2, 0, 3, 4, 0#32, 0#64⟩).At (base + 752#64)) ⋆
-                Eq ((encBvhCoverStep ⟨1#32, 0, 0, 2, 5, 0#32, 0#64⟩).At
-                  (base + 784#64)))))))))))) m := by
-      fperm hm
-    have h4 := sep_mono_r (sep_both hNodesA (sep_both hNodesB (sep_both hItems hSteps))) hRe
-    fperm h4
-  have h2 := h1 _ rfl
+                (encBvhCoverStep_At _ _ (by decide) (by decide) (by decide) (by decide))))))) m1 hm1
+  have h2 :=
+    sep_both (sep_both (sep_both (sep_both hViewCells hNodesA) hNodesB) hItems) hSteps _ hm0
   have hView : ∀ m1,
-      ((cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 240#64) ⋆
-        cell64 (base + 16#64) (base + 432#64) ⋆ cell64 (base + 24#64) (base + 432#64) ⋆
-        cell64 (base + 32#64) 3#64 ⋆ cell64 (base + 40#64) 3#64) ⋆
-       BvhNodeArrayAt (base + 48#64) [] witBvhNodesA ⋆
+      (((cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 240#64) ⋆
+         cell64 (base + 16#64) (base + 432#64) ⋆ cell64 (base + 24#64) (base + 432#64) ⋆
+         cell64 (base + 32#64) 3#64 ⋆ cell64 (base + 40#64) 3#64) ⋆
+        BvhNodeArrayAt (base + 48#64) [] witBvhNodesA) ⋆
        BvhNodeArrayAt (base + 240#64) [] witBvhNodesB) m1 →
       BvhPairViewAt base witBvhNodesA witBvhNodesB [] [] m1 := fun m1 hm1 => by
     refine ⟨base + 48#64, base + 240#64, base + 432#64, base + 432#64,
@@ -1601,17 +1692,8 @@ theorem witBvhPayload_heap (base : BitVec 64) :
     have hLenB : witBvhNodesB.length = 3 := rfl
     rw [hLenA, hLenB]
     simp only [SurfProxyArrayAt, sep_emp]
-    fperm hm1
-  have h3 : (((cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 240#64) ⋆
-        cell64 (base + 16#64) (base + 432#64) ⋆ cell64 (base + 24#64) (base + 432#64) ⋆
-        cell64 (base + 32#64) 3#64 ⋆ cell64 (base + 40#64) 3#64) ⋆
-       BvhNodeArrayAt (base + 48#64) [] witBvhNodesA ⋆
-       BvhNodeArrayAt (base + 240#64) [] witBvhNodesB) ⋆
-      (DisjointItemArrayAt (base + 432#64) witBvhItems ⋆
-       BvhCoverStepArrayAt (base + 592#64) witBvhSteps)) ((witBvhPayload base).At base) := by
-    fperm h2
-  have hRes := sep_mono hView h3
-  fperm hRes
+    exact fperm% hm1
+  exact sep_mono (fun _ h => sep_mono hView h) h2
 
 /-- Non-vacuity `nativeSpec` execution witness: running `brep_check_bvh_cover_tree` on the
 depth-2 `3 + 3`-node multi-level BVH payload provably returns `BREP_OK (1#64)`! -/
@@ -1652,7 +1734,8 @@ theorem witLineage_certOk :
           Or.inr ⟨rfl, by simp [witLinFmap, witLinNamesB], ?_⟩⟩⟩
       exact ⟨by simp [witLinFmap, witLinNamesB], by simp [witLinFmap],
         rfl, rfl, rfl, Or.inl rfl, rfl, rfl, rfl, rfl⟩
-    | i + 4 => simp [witLinFmap] at hi; omega
+    | i + 4 => simp only [witLinFmap, List.length_cons, List.length_nil] at hi
+               exact absurd hi nat_not_add_lt_f
   · intro hOutJ hOutI
     match j, i with
     | 0, 0 | 1, 1 | 2, 2 | 3, 3 => exact absurd rfl hne
@@ -1661,8 +1744,10 @@ theorem witLineage_certOk :
     | 0, 2 => simp [witLinFmap, witLinNamesC]
     | 2, 0 => simp [witLinFmap, witLinNamesC]
     | 0, 3 | 3, 0 | 2, 3 | 3, 2 => simp [witLinFmap] at hsh
-    | j + 4, _ => simp [witLinFmap] at hj; omega
-    | _, i + 4 => simp [witLinFmap] at hi; omega
+    | j + 4, _ => simp only [witLinFmap, List.length_cons, List.length_nil] at hj
+                  exact absurd hj nat_not_add_lt_f
+    | _, i + 4 => simp only [witLinFmap, List.length_cons, List.length_nil] at hi
+                  exact absurd hi nat_not_add_lt_f
 
 /-- Exact byte size (`368` B) of the self-contained `n_c = 3` Boolean lineage witness payload. -/
 theorem witLineagePayload_length (base : BitVec 64) : (witLineagePayload base).length = 368 := by
@@ -1678,24 +1763,93 @@ theorem witLineagePayload_heap (base : BitVec 64) :
     ∃ R : Mem 64 → Prop,
       (FaceMapArrayAt (base + 240#64) witLinFmap ⋆ R) ((witLineagePayload base).At base) := by
   let m := (witLineagePayload base).At base
-  have hm : Eq ((witLineagePayload base).At base) m := rfl
-  unfold witLineagePayload at hm
-  simp only [witLinNamesA, witLinNamesB, witLinNamesC, witLinFmap,
-    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc] at hm
-  repeat rw [eq_append_At _ _ _ (by simp [encU64_len, encTopoName_len, encFaceMapEntry_len])] at hm
-  simp only [encU64_len, encTopoName_len, encFaceMapEntry_len, encU64_At,
-    BitVec.add_assoc, BitVec.reduceAdd] at hm
+  let bView := encU64 (base + 48#64) ++ encU64 (base + 112#64) ++
+    encU64 (base + 144#64) ++ encU64 2#64 ++ encU64 1#64 ++ encU64 3#64
+  let bA := witLinNamesA.flatMap encTopoName
+  let bB := witLinNamesB.flatMap encTopoName
+  let bC := witLinNamesC.flatMap encTopoName
+  let bFm := witLinFmap.flatMap encFaceMapEntry
+  have hlV : bView.length = 48 := by simp [bView, encU64_len]
+  have hlA : bA.length = 64 := by simp [bA, witLinNamesA, encTopoName_len]
+  have hlB : bB.length = 32 := by simp [bB, witLinNamesB, encTopoName_len]
+  have hlC : bC.length = 96 := by simp [bC, witLinNamesC, encTopoName_len]
+  have hlFm : bFm.length = 128 := by simp [bFm, witLinFmap, encFaceMapEntry_len]
+  have hm0 : Eq ((bView ++ bA ++ bB ++ bC ++ bFm).At base) m := rfl
+  rw [eq_append_At _ _ _ (by simp [hlV, hlA, hlB, hlC, hlFm]),
+    eq_append_At _ _ _ (by simp [hlV, hlA, hlB, hlC]),
+    eq_append_At _ _ _ (by simp [hlV, hlA, hlB]),
+    eq_append_At _ _ _ (by simp [hlV, hlA])] at hm0
+  simp only [List.length_append, hlV, hlA, hlB, hlC] at hm0
+  have hViewSplit : Eq (bView.At base) =
+      (cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 112#64) ⋆
+       cell64 (base + 16#64) (base + 144#64) ⋆ cell64 (base + 24#64) 2#64 ⋆
+       cell64 (base + 32#64) 1#64 ⋆ cell64 (base + 40#64) 3#64) := by
+    funext m1; dsimp only [bView]; simp only [List.append_assoc]
+    repeat rw [eq_append_At _ _ _ (by simp [encU64_len])]
+    simp only [encU64_len, encU64_At, BitVec.add_assoc, BitVec.reduceAdd]
+    exact propext ⟨fun h => fperm% h, fun h => fperm% h⟩
+  have hASplit : Eq (bA.At (base + 48#64)) =
+      (Eq ((encTopoName ⟨⟨0, 1, 1, 1, 0, 0, 0⟩, 0⟩).At (base + 48#64)) ⋆
+       Eq ((encTopoName ⟨⟨0, 1, 1, 2, 1, 0, 1⟩, 1⟩).At (base + 80#64))) := by
+    dsimp only [bA]
+    simp only [witLinNamesA, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    rw [eq_append_At _ _ _ (by simp [encTopoName_len])]
+    simp only [encTopoName_len, BitVec.add_assoc, BitVec.reduceAdd]
+  have hBSplit : Eq (bB.At (base + 112#64)) =
+      Eq ((encTopoName ⟨⟨0, 2, 2, 1, 0, 0, 0⟩, 0⟩).At (base + 112#64)) := by
+    dsimp only [bB]; simp only [witLinNamesB, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  have hCSplit : Eq (bC.At (base + 144#64)) =
+      (Eq ((encTopoName ⟨⟨0, 1, 7, 1, 0, 0, 0⟩, 0⟩).At (base + 144#64)) ⋆
+       Eq ((encTopoName ⟨⟨0, 1, 7, 1, 0, 1, 0⟩, 1⟩).At (base + 176#64)) ⋆
+       Eq ((encTopoName ⟨⟨0, 2, 2, 1, 0, 0, 1⟩, 2⟩).At (base + 208#64))) := by
+    funext m1; dsimp only [bC]
+    simp only [witLinNamesC, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    repeat rw [eq_append_At _ _ _ (by simp [encTopoName_len])]
+    simp only [encTopoName_len, BitVec.add_assoc, BitVec.reduceAdd]
+    exact propext ⟨fun h => fperm% h, fun h => fperm% h⟩
+  have hmView : (cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 112#64) ⋆
+      cell64 (base + 16#64) (base + 144#64) ⋆ cell64 (base + 24#64) 2#64 ⋆
+      cell64 (base + 32#64) 1#64 ⋆ cell64 (base + 40#64) 3#64 ⋆
+      (Eq (bA.At (base + 48#64)) ⋆ Eq (bB.At (base + 112#64)) ⋆
+       Eq (bC.At (base + 144#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := by
+    have hV : (Eq (bView.At base) ⋆ (Eq (bA.At (base + 48#64)) ⋆ Eq (bB.At (base + 112#64)) ⋆
+        Eq (bC.At (base + 144#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := fperm% hm0
+    rw [hViewSplit] at hV; exact fperm% hV
+  have hmA : (Eq ((encTopoName ⟨⟨0, 1, 1, 1, 0, 0, 0⟩, 0⟩).At (base + 48#64)) ⋆
+      Eq ((encTopoName ⟨⟨0, 1, 1, 2, 1, 0, 1⟩, 1⟩).At (base + 80#64)) ⋆
+      (Eq (bView.At base) ⋆ Eq (bB.At (base + 112#64)) ⋆
+       Eq (bC.At (base + 144#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := by
+    have hA : (Eq (bA.At (base + 48#64)) ⋆ (Eq (bView.At base) ⋆ Eq (bB.At (base + 112#64)) ⋆
+        Eq (bC.At (base + 144#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := fperm% hm0
+    rw [hASplit] at hA; exact fperm% hA
+  have hmB : (Eq ((encTopoName ⟨⟨0, 2, 2, 1, 0, 0, 0⟩, 0⟩).At (base + 112#64)) ⋆
+      (Eq (bView.At base) ⋆ Eq (bA.At (base + 48#64)) ⋆
+       Eq (bC.At (base + 144#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := by
+    have hB : (Eq (bB.At (base + 112#64)) ⋆ (Eq (bView.At base) ⋆ Eq (bA.At (base + 48#64)) ⋆
+        Eq (bC.At (base + 144#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := fperm% hm0
+    rwa [hBSplit] at hB
+  have hmC : (Eq ((encTopoName ⟨⟨0, 1, 7, 1, 0, 0, 0⟩, 0⟩).At (base + 144#64)) ⋆
+      Eq ((encTopoName ⟨⟨0, 1, 7, 1, 0, 1, 0⟩, 1⟩).At (base + 176#64)) ⋆
+      Eq ((encTopoName ⟨⟨0, 2, 2, 1, 0, 0, 1⟩, 2⟩).At (base + 208#64)) ⋆
+      (Eq (bView.At base) ⋆ Eq (bA.At (base + 48#64)) ⋆
+       Eq (bB.At (base + 112#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := by
+    have hC : (Eq (bC.At (base + 144#64)) ⋆ (Eq (bView.At base) ⋆ Eq (bA.At (base + 48#64)) ⋆
+        Eq (bB.At (base + 112#64)) ⋆ Eq (bFm.At (base + 240#64)))) m := fperm% hm0
+    rw [hCSplit] at hC; exact fperm% hC
   have hView : TopoLineageViewAt base witLinNamesA witLinNamesB witLinNamesC m := by
     refine ⟨base + 48#64, base + 112#64, base + 144#64,
-      loadVal_cell (by decide) (by framecalc using hm),
-      loadVal_cell (by decide) (by framecalc using hm),
-      loadVal_cell (by decide) (by framecalc using hm),
+      loadVal_cell (by decide) (fperm% hmView : (cell64 base (base + 48#64) ⋆ _) m),
+      loadVal_cell (by decide) (fperm% hmView : (cell64 (base + 8#64) (base + 112#64) ⋆ _) m),
+      loadVal_cell (by decide) (fperm% hmView : (cell64 (base + 16#64) (base + 144#64) ⋆ _) m),
       by simpa [witLinNamesA] using
-        loadVal_cell (t := i64) (v := 2#64) (by decide) (by framecalc using hm),
+        loadVal_cell (t := i64) (v := 2#64) (by decide)
+          (fperm% hmView : (cell64 (base + 24#64) 2#64 ⋆ _) m),
       by simpa [witLinNamesB] using
-        loadVal_cell (t := i64) (v := 1#64) (by decide) (by framecalc using hm),
+        loadVal_cell (t := i64) (v := 1#64) (by decide)
+          (fperm% hmView : (cell64 (base + 32#64) 1#64 ⋆ _) m),
       by simpa [witLinNamesC] using
-        loadVal_cell (t := i64) (v := 3#64) (by decide) (by framecalc using hm),
+        loadVal_cell (t := i64) (v := 3#64) (by decide)
+          (fperm% hmView : (cell64 (base + 40#64) 3#64 ⋆ _) m),
       ⟨by decide, fun i hi => ?_⟩,
       ⟨by decide, fun i hi => ?_⟩,
       ⟨by decide, fun i hi => ?_⟩⟩
@@ -1704,43 +1858,53 @@ theorem witLineagePayload_heap (base : BitVec 64) :
         simpa [witLinNamesA, BitVec.add_zero] using
           encTopoName_At (base + 48#64) ⟨⟨0, 1, 1, 1, 0, 0, 0⟩, 0⟩
             (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide) (by decide) (by decide) (by framecalc using hm)
+            (by decide) (by decide) (by decide) (by decide)
+            (fperm% hmA : (Eq ((encTopoName _).At (base + 48#64)) ⋆ _) m)
       | 1 =>
         simpa [witLinNamesA, BitVec.add_assoc, BitVec.reduceAdd] using
           encTopoName_At (base + 80#64) ⟨⟨0, 1, 1, 2, 1, 0, 1⟩, 1⟩
             (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide) (by decide) (by decide) (by framecalc using hm)
-      | i + 2 => simp [witLinNamesA] at hi; omega
+            (by decide) (by decide) (by decide) (by decide)
+            (fperm% hmA : (Eq ((encTopoName _).At (base + 80#64)) ⋆ _) m)
+      | i + 2 =>
+        simp only [witLinNamesA, List.length_cons, List.length_nil] at hi
+        exact absurd hi nat_not_add_lt_f
     · match i with
       | 0 =>
         simpa [witLinNamesB, BitVec.add_zero] using
           encTopoName_At (base + 112#64) ⟨⟨0, 2, 2, 1, 0, 0, 0⟩, 0⟩
             (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide) (by decide) (by decide) (by framecalc using hm)
+            (by decide) (by decide) (by decide) (by decide) hmB
       | i + 1 => simp [witLinNamesB] at hi
     · match i with
       | 0 =>
         simpa [witLinNamesC, BitVec.add_zero] using
           encTopoName_At (base + 144#64) ⟨⟨0, 1, 7, 1, 0, 0, 0⟩, 0⟩
             (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide) (by decide) (by decide) (by framecalc using hm)
+            (by decide) (by decide) (by decide) (by decide)
+            (fperm% hmC : (Eq ((encTopoName _).At (base + 144#64)) ⋆ _) m)
       | 1 =>
         simpa [witLinNamesC, BitVec.add_assoc, BitVec.reduceAdd] using
           encTopoName_At (base + 176#64) ⟨⟨0, 1, 7, 1, 0, 1, 0⟩, 1⟩
             (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide) (by decide) (by decide) (by framecalc using hm)
+            (by decide) (by decide) (by decide) (by decide)
+            (fperm% hmC : (Eq ((encTopoName _).At (base + 176#64)) ⋆ _) m)
       | 2 =>
         simpa [witLinNamesC, BitVec.add_assoc, BitVec.reduceAdd] using
           encTopoName_At (base + 208#64) ⟨⟨0, 2, 2, 1, 0, 0, 1⟩, 2⟩
             (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide) (by decide) (by decide) (by framecalc using hm)
-      | i + 3 => simp [witLinNamesC] at hi; omega
-  have hFm : ∀ m1,
-      (Eq ((encFaceMapEntry ⟨0, 0, 0, 1, 0, 0, 1, 1⟩).At (base + 240#64)) ⋆
-       (Eq ((encFaceMapEntry ⟨0, 1, 1, 0, 0, 0, 1, 1⟩).At (base + 272#64)) ⋆
-        (Eq ((encFaceMapEntry ⟨0, 0, 0, 1, 1, 0, 1, 1⟩).At (base + 304#64)) ⋆
-         Eq ((encFaceMapEntry ⟨1, 0, 1, 1, 2, 1, 1, 1⟩).At (base + 336#64))))) m1 →
-      FaceMapArrayAt (base + 240#64) witLinFmap m1 := fun m1 h => by
+            (by decide) (by decide) (by decide) (by decide)
+            (fperm% hmC : (Eq ((encTopoName _).At (base + 208#64)) ⋆ _) m)
+      | i + 3 =>
+        simp only [witLinNamesC, List.length_cons, List.length_nil] at hi
+        exact absurd hi nat_not_add_lt_f
+  have hFm : ∀ m1, Eq (bFm.At (base + 240#64)) m1 →
+      FaceMapArrayAt (base + 240#64) witLinFmap m1 := by
+    intro m1 hm1
+    dsimp only [bFm] at hm1
+    simp only [witLinFmap, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hm1
+    repeat rw [eq_append_At _ _ _ (by simp [encFaceMapEntry_len])] at hm1
+    simp only [encFaceMapEntry_len, BitVec.add_assoc, BitVec.reduceAdd] at hm1
     simp only [witLinFmap, FaceMapArrayAt, sep_emp, BitVec.add_assoc, BitVec.reduceAdd]
     exact sep_both (encFaceMapEntry_At _ _ (by decide) (by decide) (by decide) (by decide)
         (by decide) (by decide) (by decide) (by decide))
@@ -1749,21 +1913,9 @@ theorem witLineagePayload_heap (base : BitVec 64) :
         (sep_both (encFaceMapEntry_At _ _ (by decide) (by decide) (by decide) (by decide)
             (by decide) (by decide) (by decide) (by decide))
           (encFaceMapEntry_At _ _ (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide) (by decide) (by decide)))) m1 h
-  have hRe : ((Eq ((encFaceMapEntry ⟨0, 0, 0, 1, 0, 0, 1, 1⟩).At (base + 240#64)) ⋆
-      (Eq ((encFaceMapEntry ⟨0, 1, 1, 0, 0, 0, 1, 1⟩).At (base + 272#64)) ⋆
-       (Eq ((encFaceMapEntry ⟨0, 0, 0, 1, 1, 0, 1, 1⟩).At (base + 304#64)) ⋆
-        Eq ((encFaceMapEntry ⟨1, 0, 1, 1, 2, 1, 1, 1⟩).At (base + 336#64))))) ⋆
-      (cell64 base (base + 48#64) ⋆ cell64 (base + 8#64) (base + 112#64) ⋆
-       cell64 (base + 16#64) (base + 144#64) ⋆ cell64 (base + 24#64) 2#64 ⋆
-       cell64 (base + 32#64) 1#64 ⋆ cell64 (base + 40#64) 3#64 ⋆
-       Eq ((encTopoName ⟨⟨0, 1, 1, 1, 0, 0, 0⟩, 0⟩).At (base + 48#64)) ⋆
-       Eq ((encTopoName ⟨⟨0, 1, 1, 2, 1, 0, 1⟩, 1⟩).At (base + 80#64)) ⋆
-       Eq ((encTopoName ⟨⟨0, 2, 2, 1, 0, 0, 0⟩, 0⟩).At (base + 112#64)) ⋆
-       Eq ((encTopoName ⟨⟨0, 1, 7, 1, 0, 0, 0⟩, 0⟩).At (base + 144#64)) ⋆
-       Eq ((encTopoName ⟨⟨0, 1, 7, 1, 0, 1, 0⟩, 1⟩).At (base + 176#64)) ⋆
-       Eq ((encTopoName ⟨⟨0, 2, 2, 1, 0, 0, 1⟩, 2⟩).At (base + 208#64)))) m := by
-    fperm hm
+            (by decide) (by decide) (by decide) (by decide)))) m1 hm1
+  have hRe : (Eq (bFm.At (base + 240#64)) ⋆ (Eq (bView.At base) ⋆ Eq (bA.At (base + 48#64)) ⋆
+      Eq (bB.At (base + 112#64)) ⋆ Eq (bC.At (base + 144#64)))) m := fperm% hm0
   exact ⟨hView, _, sep_mono hFm hRe⟩
 
 /-- Non-vacuity `nativeSpec` execution witness: running `brep_toponame_check_lineage` on the

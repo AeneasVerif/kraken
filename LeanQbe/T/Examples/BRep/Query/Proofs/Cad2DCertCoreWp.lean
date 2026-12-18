@@ -22,6 +22,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Core WP Proofs for Phase 3d 2D CAD Certifier
@@ -56,35 +57,149 @@ open LeanQbe.T.Examples.BRep.Query.Ref
 open LeanQbe.T.Examples.BRep.Query.Src.Cad2DCert
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_and1_eq_zero_iff bv64_ofNat_eq_ofInt_qc
+  bv_ofNat_toNat_lt ite_false_c2 ite_true_c2 slt_false_toInt)
+open LeanQbe.T.Examples.BRep.Query.Proofs (mul_bound_prod)
 
-/-! ## 1. Private BitVec & Bounds Helpers -/
+namespace Cad2DCertKit
 
-private theorem ite_true_c2 {c : Prop} [Decidable c] {α : Type} {a b : α} (h : c) :
-    (if c then a else b) = a := by
-  split
-  · rfl
-  · contradiction
+open LeanQbe.T LeanQbe.T.FC FC.Head
+open LeanQbe.T.Examples.BRep.Query.Ref LeanQbe.T.Examples.BRep.Query.Spec
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit
+open scoped LeanQbe.T.FC
 
-private theorem ite_false_c2 {c : Prop} [Decidable c] {α : Type} {a b : α} (h : ¬ c) :
-    (if c then a else b) = b := by
-  split
-  · contradiction
-  · rfl
-
-private theorem bv64_ofNat_toNat_c2 {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv64_add1_toNat_c2 {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
+public theorem barArr_at_bv_ce {p : BitVec 64} {bs : List Cad2DBarrierModel} {m : Mem 64}
+    (hArr : Cad2DBarrierArrayAt p bs m) (k : BitVec 64) (hk : k.toNat < bs.length) :
+    Cad2DBarrierAt (p + k * (32 : BitVec 64)) (bs[k.toNat]'hk) m := by
+  rw [bv64_mul32_bz]; exact hArr.2 k.toNat hk
+public theorem bv64_add1_toNat_c2 {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
     (x + (1 : BitVec 64)).toNat = x.toNat + 1 := by
   rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem cad2dInI64Range_of_bounds {v : Int}
+public theorem bv64_mul64_cf (base i : BitVec 64) :
+    base + i * (64 : BitVec 64) = base + BitVec.ofNat 64 (64 * i.toNat) := by
+  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+public theorem bv64_mul_ofInt_c2 (a b : BitVec 64) :
+    a * b = BitVec.ofInt 64 (a.toInt * b.toInt) := by
+  conv => lhs; rw [← BitVec.ofInt_toInt (x := a), ← BitVec.ofInt_toInt (x := b)]
+  exact (BitVec.ofInt_mul (n := 64) (x := a.toInt) (y := b.toInt)).symm
+public theorem bv64_neg_ofInt_c2 (v : Int) :
+    -(BitVec.ofInt 64 v) = BitVec.ofInt 64 (-v) := by
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_neg, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
+  simp only [Int.bmod_def]; omega
+public theorem bv64_ofInt_toInt_c2 {v : Int} (hv : cad2dInI64Range v) :
+    (BitVec.ofInt 64 v).toInt = v := by
+  rw [BitVec.toInt_ofInt, Int.bmod_def]
+  unfold cad2dInI64Range at hv; omega
+public theorem bv64_pack_hi_cf (n s : Nat) (hn : n < 2 ^ 32) (hs : s < 2 ^ 32) :
+    (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) >>> 32#64).toNat = s := by
+  have hShift : (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) >>> 32#64) =
+      (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) >>> 32) := rfl
+  rw [hShift]
+  have h1 : (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) >>> 32) =
+      BitVec.ofNat 64 s := by
+    apply BitVec.eq_of_getLsbD_eq; intro k
+    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+      BitVec.getLsbD_ofNat]
+    by_cases hk : k < 32
+    · have hnt : n.testBit (32 + k) = false :=
+        Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
+      have hsub : 32 + k - 32 = k := by omega
+      simp [show 32 + k < 64 by omega, show 32 ≤ 32 + k by omega, hsub, hnt,
+        show k < 64 by omega]
+    · have hst : s.testBit k = false :=
+        Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le hs (Nat.pow_le_pow_right (by decide) (by omega)))
+      by_cases hk64 : 32 + k < 64
+      · have hsub : 32 + k - 32 = k := by omega
+        have hnt : n.testBit (32 + k) = false :=
+          Nat.testBit_lt_two_pow
+            (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
+        simp [hk64, hsub, hst, hnt]
+      · simp [hk64, hst]
+  rw [h1, bv_ofNat_toNat_lt (by omega)]
+public theorem bv64_pack_lo_cf (n s : Nat) (hn : n < 2 ^ 32) (_hs : s < 2 ^ 32) :
+    (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) &&&
+      0xFFFFFFFF#64).toNat = n := by
+  have h1 : (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) &&&
+      0xFFFFFFFF#64) = BitVec.ofNat 64 n := by
+    apply BitVec.eq_of_getLsbD_eq; intro k
+    have hMask : (0xFFFFFFFF#64 : BitVec 64).getLsbD k = decide (k < 32) := by
+      have hEq : (0xFFFFFFFF#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 32 - 1) := by decide
+      rw [hEq, BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
+      by_cases hk : k < 32
+      · simp [hk, show k < 64 by omega]
+      · simp [hk]
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+      BitVec.getLsbD_ofNat, hMask]
+    by_cases hk : k < 32
+    · simp [hk, show k < 64 by omega]
+    · have hnt : n.testBit k = false :=
+        Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [hk, hnt]
+  rw [h1, bv_ofNat_toNat_lt (by omega)]
+public theorem bv64_sle_false_c2 {a b : BitVec 64} (h : a.sle b = false) :
+    b.toInt < a.toInt := by
+  have hle := BitVec.sle_iff_toInt_le (x := a) (y := b)
+  rw [h] at hle
+  have hnot : ¬ (a.toInt ≤ b.toInt) := fun hc => by cases hle.mpr hc
+  omega
+public theorem bv64_sle_true_c2 {a b : BitVec 64} (h : a.sle b = true) :
+    a.toInt ≤ b.toInt :=
+  BitVec.sle_iff_toInt_le.mp h
+public theorem cad2dInI64Range_of_bounds {v : Int}
     (hlo : -9223372036854775808 ≤ v) (hhi : v < 9223372036854775808) :
     cad2dInI64Range v := by
   unfold cad2dInI64Range
   have h63 : (2 ^ 63 : Int) = 9223372036854775808 := by decide
   rw [h63]; exact ⟨hlo, hhi⟩
+public theorem termArr_slice_ce {p : BitVec 64} {pool : List Cad2DTermModel} {m : Mem 64}
+    (hArr : Cad2DTermArrayAt p pool m) {off len : Nat}
+    (hOff : off ≤ pool.length) (hLen : len ≤ pool.length - off) :
+    Cad2DTermArrayAt (p + BitVec.ofNat 64 off * (32 : BitVec 64))
+      (cad2dSliceTerms pool off len) m ∧
+    (cad2dSliceTerms pool off len).length = len := by
+  have hSlen : (cad2dSliceTerms pool off len).length = len := by
+    unfold cad2dSliceTerms; rw [List.length_take, List.length_drop]; omega
+  refine ⟨⟨by have := hArr.1; omega, fun i hi => ?_⟩, hSlen⟩
+  have hIdx : off + i < pool.length := by omega
+  have hGet : (cad2dSliceTerms pool off len)[i]'hi = pool[off + i]'hIdx := by
+    simp only [cad2dSliceTerms, List.getElem_take, List.getElem_drop]
+  rw [hGet]
+  have hAddr : p + BitVec.ofNat 64 off * (32 : BitVec 64) + BitVec.ofNat 64 (32 * i) =
+      p + BitVec.ofNat 64 (32 * (off + i)) := by
+    rw [BitVec.add_assoc]; congr 1
+    apply BitVec.eq_of_toNat_eq
+    have hP := hArr.1
+    rw [BitVec.toNat_add, BitVec.toNat_mul,
+      bv_ofNat_toNat_lt (by omega), show (32 : BitVec 64).toNat = 32 from rfl,
+      bv_ofNat_toNat_lt (by omega), bv_ofNat_toNat_lt (by omega),
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [hAddr]; exact hArr.2 (off + i) hIdx
+public theorem bv64_ofInt_eq_iff_ce {a b : Int}
+    (ha : cad2dInI64Range a) (hb : cad2dInI64Range b) :
+    BitVec.ofInt 64 a = BitVec.ofInt 64 b ↔ a = b := by
+  constructor
+  · intro h
+    have hi := congrArg BitVec.toInt h
+    rwa [bv64_ofInt_toInt_c2 ha, bv64_ofInt_toInt_c2 hb] at hi
+  · intro h; subst h; rfl
+public theorem evalRaw_in_i64_cf (terms : List Cad2DTermModel) (s : Nat)
+    (xLo xHi yLo yHi : Int) :
+    cad2dInI64Range (cad2dEvalBivIvRaw terms s xLo xHi yLo yHi) := by
+  rcases evalBivIvRaw_cases terms s xLo xHi yLo yHi with h | h | h <;> rw [h] <;>
+    exact cad2dInI64Range_of_bounds (by decide) (by decide)
+
+end Cad2DCertKit
+
+open LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertKit (bv64_add1_toNat_c2 bv64_mul_ofInt_c2
+  bv64_neg_ofInt_c2 bv64_ofInt_toInt_c2 bv64_sle_false_c2 bv64_sle_true_c2
+  cad2dInI64Range_of_bounds)
+
+/-! ## 1. Private BitVec & Bounds Helpers -/
 
 private theorem nat_in_i64_c2 {n : Nat} (hn : n < 9223372036854775808) :
     cad2dInI64Range (n : Int) :=
@@ -97,35 +212,6 @@ private theorem neg_nat_in_i64_c2 {n : Nat} (hn : n ≤ 9223372036854775808) :
   have hnn : (0 : Int) ≤ (n : Int) := Int.natCast_nonneg n
   exact cad2dInI64Range_of_bounds (by omega) (by omega)
 
-private theorem bv64_ofInt_toInt_c2 {v : Int} (hv : cad2dInI64Range v) :
-    (BitVec.ofInt 64 v).toInt = v := by
-  rw [BitVec.toInt_ofInt, Int.bmod_def]
-  unfold cad2dInI64Range at hv; omega
-
-private theorem bv64_slt_false_c2 {a b : BitVec 64} (h : a.slt b = false) :
-    b.toInt ≤ a.toInt := by
-  have hlt := BitVec.slt_iff_toInt_lt (x := a) (y := b)
-  rw [h] at hlt
-  have hnot : ¬ (a.toInt < b.toInt) := fun hc => by cases hlt.mpr hc
-  omega
-
-private theorem bv64_sle_true_c2 {a b : BitVec 64} (h : a.sle b = true) :
-    a.toInt ≤ b.toInt :=
-  BitVec.sle_iff_toInt_le.mp h
-
-private theorem bv64_sle_false_c2 {a b : BitVec 64} (h : a.sle b = false) :
-    b.toInt < a.toInt := by
-  have hle := BitVec.sle_iff_toInt_le (x := a) (y := b)
-  rw [h] at hle
-  have hnot : ¬ (a.toInt ≤ b.toInt) := fun hc => by cases hle.mpr hc
-  omega
-
-private theorem bv64_neg_ofInt_c2 (v : Int) :
-    -(BitVec.ofInt 64 v) = BitVec.ofInt 64 (-v) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_neg, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
-
 private theorem bv64_neg_toInt_c2 {x : BitVec 64} (hx : -2 ^ 63 < x.toInt) :
     (-x).toInt = -x.toInt := by
   conv => lhs; rw [← BitVec.ofInt_toInt (x := x), bv64_neg_ofInt_c2]
@@ -134,11 +220,6 @@ private theorem bv64_neg_toInt_c2 {x : BitVec 64} (hx : -2 ^ 63 < x.toInt) :
   have hn63 : (-2 ^ 63 : Int) = -9223372036854775808 := by decide
   rw [hn63] at hx; rw [h63] at hlt
   exact bv64_ofInt_toInt_c2 (cad2dInI64Range_of_bounds (v := -x.toInt) (by omega) (by omega))
-
-private theorem bv64_mul_ofInt_c2 (a b : BitVec 64) :
-    a * b = BitVec.ofInt 64 (a.toInt * b.toInt) := by
-  conv => lhs; rw [← BitVec.ofInt_toInt (x := a), ← BitVec.ofInt_toInt (x := b)]
-  exact (BitVec.ofInt_mul (n := 64) (x := a.toInt) (y := b.toInt)).symm
 
 private theorem bv64_mul_toInt_c2 {a b : BitVec 64}
     (hb : -cad2dMaxProd ≤ a.toInt * b.toInt ∧ a.toInt * b.toInt ≤ cad2dMaxProd) :
@@ -166,18 +247,11 @@ private theorem bv64_shl1_toNat_c2 {s : BitVec 64} (hs : s.toNat ≤ 16) :
   rw [show (1 : BitVec 64).toNat = 1 from rfl, Nat.shiftLeft_eq, Nat.one_mul,
     Nat.mod_eq_of_lt (by omega)]
 
-private theorem bv64_ofNat_eq_ofInt_c2 (n : Nat) :
-    BitVec.ofNat 64 n = BitVec.ofInt 64 (n : Int) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofInt]
-  have h1 : ((n : Int) % (2 ^ 64 : Int)).toNat = n % 2 ^ 64 := by omega
-  exact h1.symm
-
 private theorem bv64_shl1_eq_ofInt_c2 {s : BitVec 64} (hs : s.toNat ≤ 16) :
     ((1 : BitVec 64) <<< (s.toNat % 64)) = BitVec.ofInt 64 ((2 ^ s.toNat : Nat) : Int) := by
-  rw [← bv64_ofNat_eq_ofInt_c2]
+  rw [← bv64_ofNat_eq_ofInt_qc]
   apply BitVec.eq_of_toNat_eq
-  rw [bv64_shl1_toNat_c2 hs, bv64_ofNat_toNat_c2]
+  rw [bv64_shl1_toNat_c2 hs, bv_ofNat_toNat_lt]
   have hpow : 2 ^ s.toNat ≤ 2 ^ 16 := Nat.pow_le_pow_right (by decide) hs
   have h16 : (2 ^ 16 : Nat) = 65536 := by decide
   omega
@@ -185,20 +259,6 @@ private theorem bv64_shl1_eq_ofInt_c2 {s : BitVec 64} (hs : s.toNat ≤ 16) :
 private theorem bv64_ushr_toNat_c2 {u s : BitVec 64} (hs : s.toNat < 64) :
     (u >>> (s.toNat % 64)).toNat = u.toNat / 2 ^ s.toNat := by
   rw [Nat.mod_eq_of_lt hs, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem bv64_and1_eq_zero_iff_c2 (x : BitVec 64) :
-    (x &&& 1#64) = 0#64 ↔ x.toNat % 2 = 0 := by
-  constructor
-  · intro h
-    have hn := congrArg BitVec.toNat h
-    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.and_one_is_mod] at hn
-    exact hn
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.and_one_is_mod]
-    exact h
 
 private theorem cad2dDivFloor2s_in_i64 (p : Int) (s : Nat) :
     cad2dInI64Range (cad2dDivFloor2s p s) := by
@@ -339,11 +399,11 @@ public theorem bq_cad2d_div_floor_2s_wp (Γ : Env) :
         have hS0 : shiftBv.toNat = 0 := by rw [(by assumption : shiftBv = 0#64)]; rfl
         have hSlt : shiftBv.toNat ≤ cad2dMaxShift := by omega
         have hPlo : -cad2dMaxProd ≤ pBv.toInt := by
-          have h := bv64_slt_false_c2 (a := pBv) (b := -(1152921504606846976 : BitVec 64))
+          have h := slt_false_toInt (a := pBv) (b := -(1152921504606846976 : BitVec 64))
             (by assumption)
           rw [hNegP] at h; omega
         have hPhi : pBv.toInt ≤ cad2dMaxProd := by
-          have h := bv64_slt_false_c2 (a := (1152921504606846976 : BitVec 64)) (b := pBv)
+          have h := slt_false_toInt (a := (1152921504606846976 : BitVec 64)) (b := pBv)
             (by assumption)
           rw [hPosP] at h; omega
         have hG : ¬ (shiftBv.toNat > cad2dMaxShift || pBv.toInt < -cad2dMaxProd ||
@@ -358,11 +418,11 @@ public theorem bq_cad2d_div_floor_2s_wp (Γ : Env) :
           (by assumption : shiftBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change shiftBv.toNat = 0; exact h0))
         have hPlo : -cad2dMaxProd ≤ pBv.toInt := by
-          have h := bv64_slt_false_c2 (a := pBv) (b := -(1152921504606846976 : BitVec 64))
+          have h := slt_false_toInt (a := pBv) (b := -(1152921504606846976 : BitVec 64))
             (by assumption)
           rw [hNegP] at h; omega
         have hPhi : pBv.toInt ≤ cad2dMaxProd := by
-          have h := bv64_slt_false_c2 (a := (1152921504606846976 : BitVec 64)) (b := pBv)
+          have h := slt_false_toInt (a := (1152921504606846976 : BitVec 64)) (b := pBv)
             (by assumption)
           rw [hPosP] at h; omega
         have hPnn : 0 ≤ pBv.toInt := by
@@ -375,10 +435,10 @@ public theorem bq_cad2d_div_floor_2s_wp (Γ : Env) :
         have hEq : pBv >>> (shiftBv.toNat % 64) =
           BitVec.ofInt 64 (cad2dDivFloor2s pBv.toInt shiftBv.toNat) := by
           unfold cad2dDivFloor2s
-          rw [ite_false_c2 hG, ite_false_c2 hbeq, ite_true_c2 hPnn, ← bv64_ofNat_eq_ofInt_c2]
+          rw [ite_false_c2 hG, ite_false_c2 hbeq, ite_true_c2 hPnn, ← bv64_ofNat_eq_ofInt_qc]
           apply BitVec.eq_of_toNat_eq
           rw [bv64_ushr_toNat_c2 (by unfold cad2dMaxShift at hSlt; omega),
-            bv64_toNat_of_nonneg_c2 hPnn, bv64_ofNat_toNat_c2]
+            bv64_toNat_of_nonneg_c2 hPnn, bv_ofNat_toNat_lt]
           have h1 : pBv.toInt.toNat / 2 ^ shiftBv.toNat ≤ pBv.toInt.toNat := Nat.div_le_self _ _
           unfold cad2dMaxProd at hPhi; omega
         rw [hEq]; exact hQ
@@ -388,11 +448,11 @@ public theorem bq_cad2d_div_floor_2s_wp (Γ : Env) :
           (by assumption : shiftBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change shiftBv.toNat = 0; exact h0))
         have hPlo : -cad2dMaxProd ≤ pBv.toInt := by
-          have h := bv64_slt_false_c2 (a := pBv) (b := -(1152921504606846976 : BitVec 64))
+          have h := slt_false_toInt (a := pBv) (b := -(1152921504606846976 : BitVec 64))
             (by assumption)
           rw [hNegP] at h; omega
         have hPhi : pBv.toInt ≤ cad2dMaxProd := by
-          have h := bv64_slt_false_c2 (a := (1152921504606846976 : BitVec 64)) (b := pBv)
+          have h := slt_false_toInt (a := (1152921504606846976 : BitVec 64)) (b := pBv)
             (by assumption)
           rw [hPosP] at h; omega
         have hPneg : pBv.toInt < 0 := by
@@ -408,7 +468,7 @@ public theorem bq_cad2d_div_floor_2s_wp (Γ : Env) :
             BitVec.ofInt 64 (cad2dDivFloor2s pBv.toInt shiftBv.toNat) := by
           unfold cad2dDivFloor2s
           rw [ite_false_c2 hG, ite_false_c2 hbeq, ite_false_c2 hNotNn, ← bv64_neg_ofInt_c2,
-            ← bv64_ofNat_eq_ofInt_c2]
+            ← bv64_ofNat_eq_ofInt_qc]
           congr 1; apply BitVec.eq_of_toNat_eq
           have hpowPos : 0 < 2 ^ shiftBv.toNat := Nat.pow_pos (by decide)
           have hpowLe : 2 ^ shiftBv.toNat ≤ 2 ^ 16 := Nat.pow_le_pow_right (by decide) hSlt
@@ -425,7 +485,7 @@ public theorem bq_cad2d_div_floor_2s_wp (Γ : Env) :
             rw [BitVec.toNat_add, hMag, hMask, Nat.mod_eq_of_lt]
             unfold cad2dMaxProd at hPlo; omega
           rw [bv64_ushr_toNat_c2 (by unfold cad2dMaxShift at hSlt; omega), hSum,
-            bv64_ofNat_toNat_c2]
+            bv_ofNat_toNat_lt]
           have h1 : ((-pBv.toInt).toNat + (2 ^ shiftBv.toNat - 1)) / 2 ^ shiftBv.toNat ≤
               (-pBv.toInt).toNat + (2 ^ shiftBv.toNat - 1) := Nat.div_le_self _ _
           unfold cad2dMaxProd at hPlo; omega
@@ -467,11 +527,11 @@ public theorem bq_cad2d_div_ceil_2s_wp (Γ : Env) :
     · ftactic =>
         have hS0 : shiftBv.toNat = 0 := by rw [(by assumption : shiftBv = 0#64)]; rfl
         have hPlo : -cad2dMaxProd ≤ pBv.toInt := by
-          have h := bv64_slt_false_c2 (a := pBv) (b := -(1152921504606846976 : BitVec 64))
+          have h := slt_false_toInt (a := pBv) (b := -(1152921504606846976 : BitVec 64))
             (by assumption)
           rw [hNegP] at h; omega
         have hPhi : pBv.toInt ≤ cad2dMaxProd := by
-          have h := bv64_slt_false_c2 (a := (1152921504606846976 : BitVec 64)) (b := pBv)
+          have h := slt_false_toInt (a := (1152921504606846976 : BitVec 64)) (b := pBv)
             (by assumption)
           rw [hPosP] at h; omega
         have hG : ¬ (shiftBv.toNat > cad2dMaxShift || pBv.toInt < -cad2dMaxProd ||
@@ -486,11 +546,11 @@ public theorem bq_cad2d_div_ceil_2s_wp (Γ : Env) :
           (by assumption : shiftBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change shiftBv.toNat = 0; exact h0))
         have hPlo : -cad2dMaxProd ≤ pBv.toInt := by
-          have h := bv64_slt_false_c2 (a := pBv) (b := -(1152921504606846976 : BitVec 64))
+          have h := slt_false_toInt (a := pBv) (b := -(1152921504606846976 : BitVec 64))
             (by assumption)
           rw [hNegP] at h; omega
         have hPhi : pBv.toInt ≤ cad2dMaxProd := by
-          have h := bv64_slt_false_c2 (a := (1152921504606846976 : BitVec 64)) (b := pBv)
+          have h := slt_false_toInt (a := (1152921504606846976 : BitVec 64)) (b := pBv)
             (by assumption)
           rw [hPosP] at h; omega
         have hPnn : 0 ≤ pBv.toInt := by
@@ -504,7 +564,7 @@ public theorem bq_cad2d_div_ceil_2s_wp (Γ : Env) :
             (shiftBv.toNat % 64) =
             BitVec.ofInt 64 (cad2dDivCeil2s pBv.toInt shiftBv.toNat) := by
           unfold cad2dDivCeil2s
-          rw [ite_false_c2 hG, ite_false_c2 hbeq, ite_true_c2 hPnn, ← bv64_ofNat_eq_ofInt_c2]
+          rw [ite_false_c2 hG, ite_false_c2 hbeq, ite_true_c2 hPnn, ← bv64_ofNat_eq_ofInt_qc]
           apply BitVec.eq_of_toNat_eq
           have hpowPos : 0 < 2 ^ shiftBv.toNat := Nat.pow_pos (by decide)
           have hpowLe : 2 ^ shiftBv.toNat ≤ 2 ^ 16 := Nat.pow_le_pow_right (by decide) hSlt
@@ -519,7 +579,7 @@ public theorem bq_cad2d_div_ceil_2s_wp (Γ : Env) :
             rw [BitVec.toNat_add, bv64_toNat_of_nonneg_c2 hPnn, hMask, Nat.mod_eq_of_lt]
             unfold cad2dMaxProd at hPhi; omega
           rw [bv64_ushr_toNat_c2 (by unfold cad2dMaxShift at hSlt; omega), hSum,
-            bv64_ofNat_toNat_c2]
+            bv_ofNat_toNat_lt]
           have h1 : (pBv.toInt.toNat + (2 ^ shiftBv.toNat - 1)) / 2 ^ shiftBv.toNat ≤
               pBv.toInt.toNat + (2 ^ shiftBv.toNat - 1) := Nat.div_le_self _ _
           unfold cad2dMaxProd at hPhi; omega
@@ -530,11 +590,11 @@ public theorem bq_cad2d_div_ceil_2s_wp (Γ : Env) :
           (by assumption : shiftBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change shiftBv.toNat = 0; exact h0))
         have hPlo : -cad2dMaxProd ≤ pBv.toInt := by
-          have h := bv64_slt_false_c2 (a := pBv) (b := -(1152921504606846976 : BitVec 64))
+          have h := slt_false_toInt (a := pBv) (b := -(1152921504606846976 : BitVec 64))
             (by assumption)
           rw [hNegP] at h; omega
         have hPhi : pBv.toInt ≤ cad2dMaxProd := by
-          have h := bv64_slt_false_c2 (a := (1152921504606846976 : BitVec 64)) (b := pBv)
+          have h := slt_false_toInt (a := (1152921504606846976 : BitVec 64)) (b := pBv)
             (by assumption)
           rw [hPosP] at h; omega
         have hPneg : pBv.toInt < 0 := by
@@ -549,11 +609,11 @@ public theorem bq_cad2d_div_ceil_2s_wp (Γ : Env) :
             BitVec.ofInt 64 (cad2dDivCeil2s pBv.toInt shiftBv.toNat) := by
           unfold cad2dDivCeil2s
           rw [ite_false_c2 hG, ite_false_c2 hbeq, ite_false_c2 hNotNn, ← bv64_neg_ofInt_c2,
-            ← bv64_ofNat_eq_ofInt_c2]
+            ← bv64_ofNat_eq_ofInt_qc]
           congr 1; apply BitVec.eq_of_toNat_eq
           have hMin : -2 ^ 63 < pBv.toInt := by unfold cad2dMaxProd at hPlo; omega
           rw [bv64_ushr_toNat_c2 (by unfold cad2dMaxShift at hSlt; omega),
-            bv64_neg_toNat_of_neg_c2 hPneg hMin, bv64_ofNat_toNat_c2]
+            bv64_neg_toNat_of_neg_c2 hPneg hMin, bv_ofNat_toNat_lt]
           have h1 : (-pBv.toInt).toNat / 2 ^ shiftBv.toNat ≤ (-pBv.toInt).toNat :=
             Nat.div_le_self _ _
           unfold cad2dMaxProd at hPlo; omega
@@ -563,17 +623,6 @@ public theorem bq_cad2d_div_ceil_2s_wp (Γ : Env) :
 #assert_std3 bq_cad2d_div_ceil_2s_wp
 
 /-! ## 3. `bq_cad2d_pow_nonneg_lo_wp` (`3`) & `bq_cad2d_pow_nonneg_hi_wp` (`4`) -/
-
-private theorem mul_le_maxProd_c2 {a b : Int}
-    (ha0 : -cad2dMaxIv ≤ a) (ha1 : a ≤ cad2dMaxIv)
-    (hb0 : -cad2dMaxIv ≤ b) (hb1 : b ≤ cad2dMaxIv) :
-    -cad2dMaxProd ≤ a * b ∧ a * b ≤ cad2dMaxProd := by
-  have hA : a.natAbs ≤ cad2dMaxIv.toNat := by unfold cad2dMaxIv at *; omega
-  have hB : b.natAbs ≤ cad2dMaxIv.toNat := by unfold cad2dMaxIv at *; omega
-  have hM : (a * b).natAbs ≤ cad2dMaxIv.toNat * cad2dMaxIv.toNat := by
-    rw [Int.natAbs_mul]; exact Nat.mul_le_mul hA hB
-  have hC : cad2dMaxIv.toNat * cad2dMaxIv.toNat = cad2dMaxProd.toNat := by decide
-  unfold cad2dMaxProd at hC ⊢; omega
 
 public theorem bq_cad2d_pow_nonneg_lo_wp (Γ : Env)
     (hFl : Γ.Has "bq_cad2d_div_floor_2s" bqCad2dDivFloor2sSpec) :
@@ -616,10 +665,10 @@ public theorem bq_cad2d_pow_nonneg_lo_wp (Γ : Env)
         unfold cad2dPowNonnegLo at hQ; rw [ite_true_c2 hG, ← hErr] at hQ; exact hQ
     ftactic =>
       have ha0 : 0 ≤ aBv.toInt := by
-        have h := bv64_slt_false_c2 (a := aBv) (b := 0) (by assumption)
+        have h := slt_false_toInt (a := aBv) (b := 0) (by assumption)
         rw [h0I] at h; omega
       have haMax : aBv.toInt ≤ cad2dMaxIv := by
-        have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := aBv) (by assumption)
+        have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := aBv) (by assumption)
         rw [hMaxIv] at h; omega
       have heLe : expBv.toNat ≤ cad2dMaxDeg := by omega
       have hsLe : shiftBv.toNat ≤ cad2dMaxShift := by omega
@@ -654,7 +703,7 @@ public theorem bq_cad2d_pow_nonneg_lo_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               have hiLt : i.toNat < expBv.toNat := by omega
-              have hProdB := mul_le_maxProd_c2 (a := acc.toInt) (b := aBv.toInt)
+              have hProdB := mul_bound_prod (a := acc.toInt) (b := aBv.toInt)
                 (by unfold cad2dMaxIv at *; omega) hAccMax
                 (by unfold cad2dMaxIv at *; omega) haMax
               have hProdToInt : (acc * aBv).toInt = acc.toInt * aBv.toInt := by
@@ -697,11 +746,11 @@ public theorem bq_cad2d_pow_nonneg_lo_wp (Γ : Env)
                     rw [hi1]; omega
                 · ftactic =>
                     have hNxt0 : 0 ≤ nxt := by
-                      have h := bv64_slt_false_c2 (a := BitVec.ofInt 64 nxt) (b := 0)
+                      have h := slt_false_toInt (a := BitVec.ofInt 64 nxt) (b := 0)
                         (by assumption)
                       rw [hNxtToInt, h0I] at h; omega
                     have hNxtMax : nxt ≤ cad2dMaxIv := by
-                      have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64))
+                      have h := slt_false_toInt (a := (1073741824 : BitVec 64))
                         (b := BitVec.ofInt 64 nxt) (by assumption)
                       rw [hNxtToInt, hMaxIv] at h; omega
                     have hNotBad : ¬ (nxt < 0 || nxt > cad2dMaxIv) = true := by
@@ -757,10 +806,10 @@ public theorem bq_cad2d_pow_nonneg_hi_wp (Γ : Env)
         unfold cad2dPowNonnegHi at hQ; rw [ite_true_c2 hG, ← hErr] at hQ; exact hQ
     ftactic =>
       have ha0 : 0 ≤ aBv.toInt := by
-        have h := bv64_slt_false_c2 (a := aBv) (b := 0) (by assumption)
+        have h := slt_false_toInt (a := aBv) (b := 0) (by assumption)
         rw [h0I] at h; omega
       have haMax : aBv.toInt ≤ cad2dMaxIv := by
-        have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := aBv) (by assumption)
+        have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := aBv) (by assumption)
         rw [hMaxIv] at h; omega
       have heLe : expBv.toNat ≤ cad2dMaxDeg := by omega
       have hsLe : shiftBv.toNat ≤ cad2dMaxShift := by omega
@@ -795,7 +844,7 @@ public theorem bq_cad2d_pow_nonneg_hi_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               have hiLt : i.toNat < expBv.toNat := by omega
-              have hProdB := mul_le_maxProd_c2 (a := acc.toInt) (b := aBv.toInt)
+              have hProdB := mul_bound_prod (a := acc.toInt) (b := aBv.toInt)
                 (by unfold cad2dMaxIv at *; omega) hAccMax
                 (by unfold cad2dMaxIv at *; omega) haMax
               have hProdToInt : (acc * aBv).toInt = acc.toInt * aBv.toInt := by
@@ -838,11 +887,11 @@ public theorem bq_cad2d_pow_nonneg_hi_wp (Γ : Env)
                     rw [hi1]; omega
                 · ftactic =>
                     have hNxt0 : 0 ≤ nxt := by
-                      have h := bv64_slt_false_c2 (a := BitVec.ofInt 64 nxt) (b := 0)
+                      have h := slt_false_toInt (a := BitVec.ofInt 64 nxt) (b := 0)
                         (by assumption)
                       rw [hNxtToInt, h0I] at h; omega
                     have hNxtMax : nxt ≤ cad2dMaxIv := by
-                      have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64))
+                      have h := slt_false_toInt (a := (1073741824 : BitVec 64))
                         (b := BitVec.ofInt 64 nxt) (by assumption)
                       rw [hNxtToInt, hMaxIv] at h; omega
                     have hNotBad : ¬ (nxt < 0 || nxt > cad2dMaxIv) = true := by
@@ -911,12 +960,12 @@ public theorem bq_cad2d_pow_lo_wp (Γ : Env)
         unfold cad2dPowLo at hQ; rw [ite_true_c2 hG, ← hErr] at hQ; exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have he0 : expBv.toNat = 0 := by rw [(by assumption : expBv = 0#64)]; rfl
         have hsLe : shiftBv.toNat ≤ cad2dMaxShift := by omega
@@ -929,17 +978,17 @@ public theorem bq_cad2d_pow_lo_wp (Γ : Env)
         rw [ite_true_c2 hbeq, ← bv64_shl1_eq_ofInt_c2 hsLe] at hQ; exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
-        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff_c2 expBv).mp (by assumption)
+        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff expBv).mp (by assumption)
         have hLo0 : 0 ≤ loBv.toInt := by
           have h := bv64_sle_true_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -957,17 +1006,17 @@ public theorem bq_cad2d_pow_lo_wp (Γ : Env)
         exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
-        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff_c2 expBv).mp (by assumption)
+        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff expBv).mp (by assumption)
         have hLoNeg : ¬ (0 ≤ loBv.toInt) := by
           have h := bv64_sle_false_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -991,17 +1040,17 @@ public theorem bq_cad2d_pow_lo_wp (Γ : Env)
         exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
-        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff_c2 expBv).mp (by assumption)
+        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff expBv).mp (by assumption)
         have hLoNeg : ¬ (0 ≤ loBv.toInt) := by
           have h := bv64_sle_false_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -1020,18 +1069,18 @@ public theorem bq_cad2d_pow_lo_wp (Γ : Env)
         exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
         have hOdd : expBv.toNat % 2 ≠ 0 := fun h0 =>
-          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff_c2 expBv).mpr h0)
+          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff expBv).mpr h0)
         have hLo0 : 0 ≤ loBv.toInt := by
           have h := bv64_sle_true_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -1049,18 +1098,18 @@ public theorem bq_cad2d_pow_lo_wp (Γ : Env)
         exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
         have hOdd : expBv.toNat % 2 ≠ 0 := fun h0 =>
-          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff_c2 expBv).mpr h0)
+          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff expBv).mpr h0)
         have hLoNeg : ¬ (0 ≤ loBv.toInt) := by
           have h := bv64_sle_false_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -1100,10 +1149,10 @@ public theorem bq_cad2d_pow_lo_wp (Γ : Env)
               dsimp only at hQ; rw [ite_true_c2 hBad, ← hErr] at hQ; exact hQ
           · ftactic =>
               have hHm0 : 0 ≤ hm := by
-                have h := bv64_slt_false_c2 (a := BitVec.ofInt 64 hm) (b := 0) (by assumption)
+                have h := slt_false_toInt (a := BitVec.ofInt 64 hm) (b := 0) (by assumption)
                 rw [hHmToInt, h0I] at h; omega
               have hHmMax : hm ≤ cad2dMaxIv := by
-                have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64))
+                have h := slt_false_toInt (a := (1073741824 : BitVec 64))
                   (b := BitVec.ofInt 64 hm) (by assumption)
                 rw [hHmToInt, hPosIv] at h; omega
               have hNotBad : ¬ (hm < 0 || hm > cad2dMaxIv) = true := by
@@ -1163,12 +1212,12 @@ public theorem bq_cad2d_pow_hi_wp (Γ : Env)
         unfold cad2dPowHi at hQ; rw [ite_true_c2 hG, ← hErr] at hQ; exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have he0 : expBv.toNat = 0 := by rw [(by assumption : expBv = 0#64)]; rfl
         have hsLe : shiftBv.toNat ≤ cad2dMaxShift := by omega
@@ -1181,17 +1230,17 @@ public theorem bq_cad2d_pow_hi_wp (Γ : Env)
         rw [ite_true_c2 hbeq, ← bv64_shl1_eq_ofInt_c2 hsLe] at hQ; exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
-        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff_c2 expBv).mp (by assumption)
+        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff expBv).mp (by assumption)
         have hLo0 : 0 ≤ loBv.toInt := by
           have h := bv64_sle_true_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -1209,17 +1258,17 @@ public theorem bq_cad2d_pow_hi_wp (Γ : Env)
         exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
-        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff_c2 expBv).mp (by assumption)
+        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff expBv).mp (by assumption)
         have hLoNeg : ¬ (0 ≤ loBv.toInt) := by
           have h := bv64_sle_false_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -1243,17 +1292,17 @@ public theorem bq_cad2d_pow_hi_wp (Γ : Env)
         exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
-        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff_c2 expBv).mp (by assumption)
+        have hEv : expBv.toNat % 2 = 0 := (bv64_and1_eq_zero_iff expBv).mp (by assumption)
         have hLoNeg : ¬ (0 ≤ loBv.toInt) := by
           have h := bv64_sle_false_c2 (a := 0) (b := loBv) (by assumption)
           rw [h0I] at h; omega
@@ -1290,23 +1339,23 @@ public theorem bq_cad2d_pow_hi_wp (Γ : Env)
                 exact ⟨rfl, by rw [ite_true_c2 hgt]⟩
             · ftactic =>
                 have hle : ¬ (hiBv.toInt > -loBv.toInt) := by
-                  have h := bv64_slt_false_c2 (a := -loBv) (b := hiBv) (by assumption)
+                  have h := slt_false_toInt (a := -loBv) (b := hiBv) (by assumption)
                   rw [hNegLo] at h; omega
                 exact ⟨rfl, by rw [ite_false_c2 hle, hNegLo]⟩
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
         have hOdd : expBv.toNat % 2 ≠ 0 := fun h0 =>
-          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff_c2 expBv).mpr h0)
+          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff expBv).mpr h0)
         have hHi0 : 0 ≤ hiBv.toInt := by
           have h := bv64_sle_true_c2 (a := 0) (b := hiBv) (by assumption)
           rw [h0I] at h; omega
@@ -1324,18 +1373,18 @@ public theorem bq_cad2d_pow_hi_wp (Γ : Env)
         exact hQ
     · ftactic =>
         have hLoHi : loBv.toInt ≤ hiBv.toInt :=
-          bv64_slt_false_c2 (a := hiBv) (b := loBv) (by assumption)
+          slt_false_toInt (a := hiBv) (b := loBv) (by assumption)
         have hLoB : -cad2dMaxIv ≤ loBv.toInt := by
-          have h := bv64_slt_false_c2 (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+          have h := slt_false_toInt (a := loBv) (b := -(1073741824 : BitVec 64)) (by assumption)
           rw [hNegIv] at h; omega
         have hHiB : hiBv.toInt ≤ cad2dMaxIv := by
-          have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
+          have h := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := hiBv) (by assumption)
           rw [hPosIv] at h; omega
         have heNe : expBv.toNat ≠ 0 := fun h0 =>
           (by assumption : expBv ≠ 0#64)
             (BitVec.eq_of_toNat_eq (by change expBv.toNat = 0; exact h0))
         have hOdd : expBv.toNat % 2 ≠ 0 := fun h0 =>
-          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff_c2 expBv).mpr h0)
+          (by assumption : (expBv &&& 1#64) ≠ 0#64) ((bv64_and1_eq_zero_iff expBv).mpr h0)
         have hHiNeg : ¬ (0 ≤ hiBv.toInt) := by
           have h := bv64_sle_false_c2 (a := 0) (b := hiBv) (by assumption)
           rw [h0I] at h; omega
@@ -1375,10 +1424,10 @@ public theorem bq_cad2d_pow_hi_wp (Γ : Env)
               dsimp only at hQ; rw [ite_true_c2 hBad, ← hErr] at hQ; exact hQ
           · ftactic =>
               have hLm0 : 0 ≤ lm := by
-                have h := bv64_slt_false_c2 (a := BitVec.ofInt 64 lm) (b := 0) (by assumption)
+                have h := slt_false_toInt (a := BitVec.ofInt 64 lm) (b := 0) (by assumption)
                 rw [hLmToInt, h0I] at h; omega
               have hLmMax : lm ≤ cad2dMaxIv := by
-                have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64))
+                have h := slt_false_toInt (a := (1073741824 : BitVec 64))
                   (b := BitVec.ofInt 64 lm) (by assumption)
                 rw [hLmToInt, hPosIv] at h; omega
               have hNotBad : ¬ (lm < 0 || lm > cad2dMaxIv) = true := by
@@ -1471,25 +1520,25 @@ public theorem bq_cad2d_iv_mul_lo_wp (Γ : Env)
       have hAB : aloBv.toInt ≤ ahiBv.toInt ∧ bloBv.toInt ≤ bhiBv.toInt ∧
           -cad2dMaxIv ≤ aloBv.toInt ∧ ahiBv.toInt ≤ cad2dMaxIv ∧
           -cad2dMaxIv ≤ bloBv.toInt ∧ bhiBv.toInt ≤ cad2dMaxIv := by
-        have h1 := bv64_slt_false_c2 (a := ahiBv) (b := aloBv) (by assumption)
-        have h2 := bv64_slt_false_c2 (a := bhiBv) (b := bloBv) (by assumption)
-        have h3 := bv64_slt_false_c2 (a := aloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
-        have h4 := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := ahiBv) (by assumption)
-        have h5 := bv64_slt_false_c2 (a := bloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
-        have h6 := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := bhiBv) (by assumption)
+        have h1 := slt_false_toInt (a := ahiBv) (b := aloBv) (by assumption)
+        have h2 := slt_false_toInt (a := bhiBv) (b := bloBv) (by assumption)
+        have h3 := slt_false_toInt (a := aloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+        have h4 := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := ahiBv) (by assumption)
+        have h5 := slt_false_toInt (a := bloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+        have h6 := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := bhiBv) (by assumption)
         rw [hNegIv] at h3 h5; rw [hPosIv] at h4 h6; omega
       have hNotG : ¬ (aloBv.toInt > ahiBv.toInt || bloBv.toInt > bhiBv.toInt ||
           shiftBv.toNat > cad2dMaxShift ||
           aloBv.toInt < -cad2dMaxIv || ahiBv.toInt > cad2dMaxIv ||
           bloBv.toInt < -cad2dMaxIv || bhiBv.toInt > cad2dMaxIv) = true := by
         simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
-      have hp0 := mul_le_maxProd_c2 (a := aloBv.toInt) (b := bloBv.toInt)
+      have hp0 := mul_bound_prod (a := aloBv.toInt) (b := bloBv.toInt)
         hAB.2.2.1 (by omega) hAB.2.2.2.2.1 (by omega)
-      have hp1 := mul_le_maxProd_c2 (a := aloBv.toInt) (b := bhiBv.toInt)
+      have hp1 := mul_bound_prod (a := aloBv.toInt) (b := bhiBv.toInt)
         hAB.2.2.1 (by omega) (by omega) hAB.2.2.2.2.2
-      have hp2 := mul_le_maxProd_c2 (a := ahiBv.toInt) (b := bloBv.toInt)
+      have hp2 := mul_bound_prod (a := ahiBv.toInt) (b := bloBv.toInt)
         (by omega) hAB.2.2.2.1 hAB.2.2.2.2.1 (by omega)
-      have hp3 := mul_le_maxProd_c2 (a := ahiBv.toInt) (b := bhiBv.toInt)
+      have hp3 := mul_bound_prod (a := ahiBv.toInt) (b := bhiBv.toInt)
         (by omega) hAB.2.2.2.1 (by omega) hAB.2.2.2.2.2
       have ht0 : (aloBv * bloBv).toInt = aloBv.toInt * bloBv.toInt := by
         exact bv64_mul_toInt_c2 (by omega)
@@ -1537,11 +1586,11 @@ public theorem bq_cad2d_iv_mul_lo_wp (Γ : Env)
                   rw [ite_true_c2 hBad, ← hErr] at hQ; exact hQ
               · ftactic =>
                   have hRlo : -cad2dMaxIv ≤ r := by
-                    have h := bv64_slt_false_c2 (a := BitVec.ofInt 64 r)
+                    have h := slt_false_toInt (a := BitVec.ofInt 64 r)
                       (b := -(1073741824 : BitVec 64)) (by assumption)
                     rw [hRToInt, hNegIv] at h; omega
                   have hRhi : r ≤ cad2dMaxIv := by
-                    have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64))
+                    have h := slt_false_toInt (a := (1073741824 : BitVec 64))
                       (b := BitVec.ofInt 64 r) (by assumption)
                     rw [hRToInt, hPosIv] at h; omega
                   have hNotBad : ¬ (r < -cad2dMaxIv || r > cad2dMaxIv) = true := by
@@ -1559,7 +1608,7 @@ public theorem bq_cad2d_iv_mul_lo_wp (Γ : Env)
                   exact ⟨rfl, by rw [ht3]; dsimp [mn3]; rw [ite_true_c2 hlt]⟩
               · ftactic =>
                   have hge : ¬ (p3 < mn2) := by
-                    have h := bv64_slt_false_c2 (a := ahiBv * bhiBv) (b := m2) (by assumption)
+                    have h := slt_false_toInt (a := ahiBv * bhiBv) (b := m2) (by assumption)
                     rw [ht3, hm2] at h; omega
                   exact ⟨rfl, by rw [hm2]; dsimp [mn3]; rw [ite_false_c2 hge]⟩
         · intro J2 hJ2
@@ -1573,7 +1622,7 @@ public theorem bq_cad2d_iv_mul_lo_wp (Γ : Env)
                 exact ⟨rfl, by rw [ht2]; dsimp [mn2]; rw [ite_true_c2 hlt]⟩
             · ftactic =>
                 have hge : ¬ (p2 < mn1) := by
-                  have h := bv64_slt_false_c2 (a := ahiBv * bloBv) (b := m1) (by assumption)
+                  have h := slt_false_toInt (a := ahiBv * bloBv) (b := m1) (by assumption)
                   rw [ht2, hm1] at h; omega
                 exact ⟨rfl, by rw [hm1]; dsimp [mn2]; rw [ite_false_c2 hge]⟩
       · intro J1 hJ1
@@ -1587,7 +1636,7 @@ public theorem bq_cad2d_iv_mul_lo_wp (Γ : Env)
               exact ⟨rfl, by rw [ht1]; dsimp [mn1]; rw [ite_true_c2 hlt]⟩
           · ftactic =>
               have hge : ¬ (p1 < p0) := by
-                have h := bv64_slt_false_c2 (a := aloBv * bhiBv) (b := aloBv * bloBv)
+                have h := slt_false_toInt (a := aloBv * bhiBv) (b := aloBv * bloBv)
                   (by assumption)
                 rw [ht1, ht0] at h; omega
               exact ⟨rfl, by rw [ht0]; dsimp [mn1]; rw [ite_false_c2 hge]⟩
@@ -1669,25 +1718,25 @@ public theorem bq_cad2d_iv_mul_hi_wp (Γ : Env)
       have hAB : aloBv.toInt ≤ ahiBv.toInt ∧ bloBv.toInt ≤ bhiBv.toInt ∧
           -cad2dMaxIv ≤ aloBv.toInt ∧ ahiBv.toInt ≤ cad2dMaxIv ∧
           -cad2dMaxIv ≤ bloBv.toInt ∧ bhiBv.toInt ≤ cad2dMaxIv := by
-        have h1 := bv64_slt_false_c2 (a := ahiBv) (b := aloBv) (by assumption)
-        have h2 := bv64_slt_false_c2 (a := bhiBv) (b := bloBv) (by assumption)
-        have h3 := bv64_slt_false_c2 (a := aloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
-        have h4 := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := ahiBv) (by assumption)
-        have h5 := bv64_slt_false_c2 (a := bloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
-        have h6 := bv64_slt_false_c2 (a := (1073741824 : BitVec 64)) (b := bhiBv) (by assumption)
+        have h1 := slt_false_toInt (a := ahiBv) (b := aloBv) (by assumption)
+        have h2 := slt_false_toInt (a := bhiBv) (b := bloBv) (by assumption)
+        have h3 := slt_false_toInt (a := aloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+        have h4 := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := ahiBv) (by assumption)
+        have h5 := slt_false_toInt (a := bloBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+        have h6 := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := bhiBv) (by assumption)
         rw [hNegIv] at h3 h5; rw [hPosIv] at h4 h6; omega
       have hNotG : ¬ (aloBv.toInt > ahiBv.toInt || bloBv.toInt > bhiBv.toInt ||
           shiftBv.toNat > cad2dMaxShift ||
           aloBv.toInt < -cad2dMaxIv || ahiBv.toInt > cad2dMaxIv ||
           bloBv.toInt < -cad2dMaxIv || bhiBv.toInt > cad2dMaxIv) = true := by
         simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
-      have hp0 := mul_le_maxProd_c2 (a := aloBv.toInt) (b := bloBv.toInt)
+      have hp0 := mul_bound_prod (a := aloBv.toInt) (b := bloBv.toInt)
         hAB.2.2.1 (by omega) hAB.2.2.2.2.1 (by omega)
-      have hp1 := mul_le_maxProd_c2 (a := aloBv.toInt) (b := bhiBv.toInt)
+      have hp1 := mul_bound_prod (a := aloBv.toInt) (b := bhiBv.toInt)
         hAB.2.2.1 (by omega) (by omega) hAB.2.2.2.2.2
-      have hp2 := mul_le_maxProd_c2 (a := ahiBv.toInt) (b := bloBv.toInt)
+      have hp2 := mul_bound_prod (a := ahiBv.toInt) (b := bloBv.toInt)
         (by omega) hAB.2.2.2.1 hAB.2.2.2.2.1 (by omega)
-      have hp3 := mul_le_maxProd_c2 (a := ahiBv.toInt) (b := bhiBv.toInt)
+      have hp3 := mul_bound_prod (a := ahiBv.toInt) (b := bhiBv.toInt)
         (by omega) hAB.2.2.2.1 (by omega) hAB.2.2.2.2.2
       have ht0 : (aloBv * bloBv).toInt = aloBv.toInt * bloBv.toInt := by
         exact bv64_mul_toInt_c2 (by omega)
@@ -1735,11 +1784,11 @@ public theorem bq_cad2d_iv_mul_hi_wp (Γ : Env)
                   rw [ite_true_c2 hBad, ← hErr] at hQ; exact hQ
               · ftactic =>
                   have hRlo : -cad2dMaxIv ≤ r := by
-                    have h := bv64_slt_false_c2 (a := BitVec.ofInt 64 r)
+                    have h := slt_false_toInt (a := BitVec.ofInt 64 r)
                       (b := -(1073741824 : BitVec 64)) (by assumption)
                     rw [hRToInt, hNegIv] at h; omega
                   have hRhi : r ≤ cad2dMaxIv := by
-                    have h := bv64_slt_false_c2 (a := (1073741824 : BitVec 64))
+                    have h := slt_false_toInt (a := (1073741824 : BitVec 64))
                       (b := BitVec.ofInt 64 r) (by assumption)
                     rw [hRToInt, hPosIv] at h; omega
                   have hNotBad : ¬ (r < -cad2dMaxIv || r > cad2dMaxIv) = true := by
@@ -1757,7 +1806,7 @@ public theorem bq_cad2d_iv_mul_hi_wp (Γ : Env)
                   exact ⟨rfl, by rw [ht3]; dsimp [mx3]; rw [ite_true_c2 hgt]⟩
               · ftactic =>
                   have hle : ¬ (p3 > mx2) := by
-                    have h := bv64_slt_false_c2 (a := m2) (b := ahiBv * bhiBv) (by assumption)
+                    have h := slt_false_toInt (a := m2) (b := ahiBv * bhiBv) (by assumption)
                     rw [ht3, hm2] at h; omega
                   exact ⟨rfl, by rw [hm2]; dsimp [mx3]; rw [ite_false_c2 hle]⟩
         · intro J2 hJ2
@@ -1771,7 +1820,7 @@ public theorem bq_cad2d_iv_mul_hi_wp (Γ : Env)
                 exact ⟨rfl, by rw [ht2]; dsimp [mx2]; rw [ite_true_c2 hgt]⟩
             · ftactic =>
                 have hle : ¬ (p2 > mx1) := by
-                  have h := bv64_slt_false_c2 (a := m1) (b := ahiBv * bloBv) (by assumption)
+                  have h := slt_false_toInt (a := m1) (b := ahiBv * bloBv) (by assumption)
                   rw [ht2, hm1] at h; omega
                 exact ⟨rfl, by rw [hm1]; dsimp [mx2]; rw [ite_false_c2 hle]⟩
       · intro J1 hJ1
@@ -1785,7 +1834,7 @@ public theorem bq_cad2d_iv_mul_hi_wp (Γ : Env)
               exact ⟨rfl, by rw [ht1]; dsimp [mx1]; rw [ite_true_c2 hgt]⟩
           · ftactic =>
               have hle : ¬ (p1 > p0) := by
-                have h := bv64_slt_false_c2 (a := aloBv * bloBv) (b := aloBv * bhiBv)
+                have h := slt_false_toInt (a := aloBv * bloBv) (b := aloBv * bhiBv)
                   (by assumption)
                 rw [ht1, ht0] at h; omega
               exact ⟨rfl, by rw [ht0]; dsimp [mx1]; rw [ite_false_c2 hle]⟩

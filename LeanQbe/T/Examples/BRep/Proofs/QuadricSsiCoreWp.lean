@@ -14,14 +14,12 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc V2.10 Core WP Proofs for Phase 5b 3D Quadric/Torus SSI Certifier
@@ -47,13 +45,13 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.C0Grind
+open LeanQbe.T.FC.Index64
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.QuadricSsiCert
 open LeanQbe.T.Examples.BRep.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC
 
-/-! ## 1. Private Load, BitVec, & Array-Accessor Helpers -/
+/-! ## 1. Private Load, BitVec, & Loop Micro-Helpers -/
 
 private theorem wp_load32_qs {Γ : Env} {rs : List Ty} {Q : Cont rs}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
@@ -67,54 +65,91 @@ private theorem wp_load64_qs {Γ : Env} {rs : List Ty} {Q : Cont rs}
     (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
 
+private theorem mod32_64_eq {n : Nat} (hn : n < 2 ^ 32) : n % 2 ^ 32 % 2 ^ 64 = n := by
+  rw [Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
+
 private theorem bv32_zext64_toNat_qs (n : Nat) (hn : n < 2 ^ 32) :
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat, mod32_64_eq hn]
 
-private theorem bv64_ofNat_toNat_qs {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+private theorem lt_of_mod32_gt {n b : Nat} (hn : n < 2 ^ 32)
+    (hc : b < n % 2 ^ 32 % 2 ^ 64) : b < n := by rwa [mod32_64_eq hn] at hc
 
-private theorem bv64_add1_toNat_qs {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
+private theorem le_of_not_mod32_gt {n b : Nat} (hn : n < 2 ^ 32)
+    (hc : ¬ b < n % 2 ^ 32 % 2 ^ 64) : n ≤ b := by
+  rw [mod32_64_eq hn] at hc; exact Nat.le_of_not_lt hc
+
+private theorem lt_of_mod32_lt {n b : Nat} (hn : n < 2 ^ 32)
+    (hc : n % 2 ^ 32 % 2 ^ 64 < b) : n < b := by rwa [mod32_64_eq hn] at hc
+
+private theorem le_of_not_mod32_lt {n b : Nat} (hn : n < 2 ^ 32)
+    (hc : ¬ n % 2 ^ 32 % 2 ^ 64 < b) : b ≤ n := by
+  rw [mod32_64_eq hn] at hc; exact Nat.le_of_not_lt hc
+
+private theorem le_of_mod32_ge {n b : Nat} (hn : n < 2 ^ 32)
+    (hc : b ≤ n % 2 ^ 32 % 2 ^ 64) : b ≤ n := by rwa [mod32_64_eq hn] at hc
+
+private theorem lt_of_not_mod32_ge {n b : Nat} (hn : n < 2 ^ 32)
+    (hc : ¬ b ≤ n % 2 ^ 32 % 2 ^ 64) : n < b := by
+  rw [mod32_64_eq hn] at hc; exact Nat.lt_of_not_le hc
+
+private theorem lt_of_mod64_gt {n b : Nat} (hn : n < 2 ^ 64) (hc : b < n % 2 ^ 64) : b < n := by
+  rwa [Nat.mod_eq_of_lt hn] at hc
+
+private theorem le_of_not_mod64_gt {n b : Nat} (hn : n < 2 ^ 64)
+    (hc : ¬ b < n % 2 ^ 64) : n ≤ b := by
+  rw [Nat.mod_eq_of_lt hn] at hc; exact Nat.le_of_not_lt hc
+
+private theorem lt_of_mod64_lt {n b : Nat} (hn : n < 2 ^ 64) (hc : n % 2 ^ 64 < b) : n < b := by
+  rwa [Nat.mod_eq_of_lt hn] at hc
+
+private theorem le_of_not_mod64_lt {n b : Nat} (hn : n < 2 ^ 64)
+    (hc : ¬ n % 2 ^ 64 < b) : b ≤ n := by
+  rw [Nat.mod_eq_of_lt hn] at hc; exact Nat.le_of_not_lt hc
+
+private theorem ofNat64_inj {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64)
+    (h : BitVec.ofNat 64 a = BitVec.ofNat 64 b) : a = b := by
+  have hn := congrArg BitVec.toNat h
+  rwa [bv64_ofNat_toNat_of_lt ha, bv64_ofNat_toNat_of_lt hb] at hn
+
+private theorem eq_zero_of_bv_eq0 {x : BitVec 64} {n : Nat} (hN : x.toNat = n)
+    (hc : x = (0 : BitVec 64)) : n = 0 := by rw [← hN, hc]; rfl
+
+private theorem pos_of_bv_ne0 {x : BitVec 64} {n : Nat} (hN : x.toNat = n)
+    (hc : x ≠ (0 : BitVec 64)) : 1 ≤ n :=
+  Nat.pos_of_ne_zero fun h0 => hc (BitVec.eq_of_toNat_eq (hN.trans h0))
+
+private theorem raw_sub64_eq {a b : BitVec 64} (hle : a.toNat ≤ b.toNat) :
+    (2 ^ 64 - a.toNat + b.toNat) % 2 ^ 64 = b.toNat - a.toNat :=
+  (BitVec.toNat_sub b a).symm.trans (bv64_sub_toNat hle)
 
 private theorem bv64_mul32_qs (base i : BitVec 64) :
     base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (32 : BitVec 64).toNat = 32 from rfl, BitVec.toNat_ofNat, Nat.mul_comm]
 
 private theorem bv64_mul64_qs (base i : BitVec 64) :
     base + i * (64 : BitVec 64) = base + BitVec.ofNat 64 (64 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (64 : BitVec 64).toNat = 64 from rfl, BitVec.toNat_ofNat, Nat.mul_comm]
+
+private theorem qssiZeroInI64 : qssiInI64Range 0 := ⟨by decide, by decide⟩
 
 private theorem bv64_ofInt_toInt_qs {v : Int} (hv : qssiInI64Range v) :
-    (BitVec.ofInt 64 v).toInt = v := by
-  rw [BitVec.toInt_ofInt, Int.bmod_def]
-  unfold qssiInI64Range at hv; omega
-
-private theorem bv64_ofInt_toNat_int_qs {v : Int} (hv : qssiInI64Range v) :
-    ((BitVec.ofInt 64 v).toNat : Int) = if 0 ≤ v then v else v + 2 ^ 64 := by
-  have h1 := bv64_ofInt_toInt_qs hv
-  rw [BitVec.toInt_eq_toNat_cond] at h1
-  have hlt := (BitVec.ofInt 64 v).isLt
-  unfold qssiInI64Range at hv
-  split at h1 <;> split <;> omega
+    (BitVec.ofInt 64 v).toInt = v :=
+  BitVec.toInt_ofInt_eq_self (by decide) hv.1 hv.2
 
 private theorem bv64_ofInt_eq_iff_qs {a b : Int}
     (ha : qssiInI64Range a) (hb : qssiInI64Range b) :
-    BitVec.ofInt 64 a = BitVec.ofInt 64 b ↔ a = b := by
-  constructor
-  · intro h
+    BitVec.ofInt 64 a = BitVec.ofInt 64 b ↔ a = b :=
+  ⟨fun h => by
     have hi := congrArg BitVec.toInt h
-    rw [bv64_ofInt_toInt_qs ha, bv64_ofInt_toInt_qs hb] at hi; exact hi
-  · intro h; subst h; rfl
+    rwa [bv64_ofInt_toInt_qs ha, bv64_ofInt_toInt_qs hb] at hi,
+   fun h => h ▸ rfl⟩
 
 private theorem bv64_ofInt_eq_zero_iff_qs {v : Int} (hv : qssiInI64Range v) :
-    BitVec.ofInt 64 v = 0#64 ↔ v = 0 := by
-  have hz : (0#64 : BitVec 64) = BitVec.ofInt 64 0 := rfl
-  rw [hz]; exact bv64_ofInt_eq_iff_qs hv (by unfold qssiInI64Range; omega)
+    BitVec.ofInt 64 v = 0#64 ↔ v = 0 :=
+  bv64_ofInt_eq_iff_qs hv qssiZeroInI64
 
 private theorem bv64_ofInt_slt_true_iff_qs {a b : Int}
     (ha : qssiInI64Range a) (hb : qssiInI64Range b) :
@@ -124,12 +159,7 @@ private theorem bv64_ofInt_slt_true_iff_qs {a b : Int}
 private theorem bv64_ofInt_slt_false_iff_qs {a b : Int}
     (ha : qssiInI64Range a) (hb : qssiInI64Range b) :
     (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b) = false ↔ b ≤ a := by
-  have h := bv64_ofInt_slt_true_iff_qs ha hb
-  cases hcmp : (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b)
-  · simp only [hcmp, Bool.false_eq_true, false_iff] at h
-    exact ⟨fun _ => by omega, fun _ => rfl⟩
-  · simp only [hcmp, true_iff] at h
-    exact ⟨fun hf => (by cases hf), fun hle => by omega⟩
+  rw [← Bool.not_eq_true, bv64_ofInt_slt_true_iff_qs ha hb, Int.not_lt]
 
 private theorem bv64_ofInt_sle_true_iff_qs {a b : Int}
     (ha : qssiInI64Range a) (hb : qssiInI64Range b) :
@@ -139,94 +169,85 @@ private theorem bv64_ofInt_sle_true_iff_qs {a b : Int}
 private theorem bv64_ofInt_sle_false_iff_qs {a b : Int}
     (ha : qssiInI64Range a) (hb : qssiInI64Range b) :
     (BitVec.ofInt 64 a).sle (BitVec.ofInt 64 b) = false ↔ b < a := by
-  have h := bv64_ofInt_sle_true_iff_qs ha hb
-  cases hcmp : (BitVec.ofInt 64 a).sle (BitVec.ofInt 64 b)
-  · simp only [hcmp, Bool.false_eq_true, false_iff] at h
-    exact ⟨fun _ => by omega, fun _ => rfl⟩
-  · simp only [hcmp, true_iff] at h
-    exact ⟨fun hf => (by cases hf), fun hlt => by omega⟩
+  rw [← Bool.not_eq_true, bv64_ofInt_sle_true_iff_qs ha hb, Int.not_le]
 
 private theorem bv64_ofInt_mul_qs (a b : Int) :
     BitVec.ofInt 64 a * BitVec.ofInt 64 b = BitVec.ofInt 64 (a * b) :=
-  (BitVec.ofInt_mul (n := 64) (x := a) (y := b)).symm
+  (BitVec.ofInt_mul a b).symm
 
 private theorem bv64_ofInt_sub_qs (a b : Int) :
     BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
+  rw [Int.sub_eq_add_neg, BitVec.ofInt_add, BitVec.ofInt_neg, BitVec.sub_eq_add_neg]
 
-private theorem bv64_shift_le_iff_qs {v : Int} (hv : qssiInI64Range v)
-    {B : Nat} (hB : B < 2 ^ 60) :
-    ((BitVec.ofInt 64 v).toNat + B) % 2 ^ 64 ≤ 2 * B ↔
-      (-(B : Int) ≤ v ∧ v ≤ (B : Int)) := by
-  have h := bv64_ofInt_toNat_int_qs hv
-  unfold qssiInI64Range at hv
-  split at h
-  · have hnat : (BitVec.ofInt 64 v).toNat = v.toNat := by omega
-    have hlt : (BitVec.ofInt 64 v).toNat + B < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt hlt]; omega
-  · have hsum : (BitVec.ofInt 64 v).toNat + B =
-        if (-(B : Int) ≤ v) then (v + (B : Int)).toNat + 2 ^ 64
-        else (v + (B : Int) + 2 ^ 64).toNat := by
-      split <;> omega
-    rw [hsum]
-    split
-    · rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]; omega
-    · rw [Nat.mod_eq_of_lt (by omega)]; omega
+private theorem bv64_shift_1m_iff_qs {v : Int} (hv : qssiInI64Range v) :
+    ((BitVec.ofInt 64 v).toNat + BitVec.toNat (1048576 : BitVec 64)) % 2 ^ 64 ≤
+      BitVec.toNat (2097152 : BitVec 64) ↔ qssiCoordBounded v := by
+  rw [← BitVec.toNat_add, show BitVec.toNat (2097152 : BitVec 64) = 2097152 from rfl]
+  let b : BitVec 64 := 1048576
+  let x : BitVec 64 := BitVec.ofInt 64 v + b
+  have hbEq : b = BitVec.ofInt 64 1048576 := rfl
+  unfold qssiCoordBounded
+  dsimp only [qssiMaxCoord, qssiMaxCoordNat]
+  constructor
+  · intro hle
+    have hx : x = BitVec.ofInt 64 (x.toNat : Int) := by
+      rw [BitVec.ofInt_natCast, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    have hvBv : BitVec.ofInt 64 v = BitVec.ofInt 64 ((x.toNat : Int) - 1048576) := by
+      rw [← bv64_ofInt_sub_qs, ← hx, ← hbEq]
+      exact (BitVec.add_sub_cancel (BitVec.ofInt 64 v) b).symm
+    have hlo : (-1048576 : Int) ≤ (x.toNat : Int) - 1048576 :=
+      Int.sub_le_sub_right (Int.natCast_nonneg x.toNat) 1048576
+    have hhi : (x.toNat : Int) - 1048576 ≤ 1048576 :=
+      Int.sub_le_sub_right (Int.ofNat_le.mpr hle) 1048576
+    have hvEq : v = (x.toNat : Int) - 1048576 :=
+      (bv64_ofInt_eq_iff_qs hv
+        ⟨Int.le_trans (by decide) hlo, Int.lt_of_le_of_lt hhi (by decide)⟩).mp hvBv
+    exact hvEq ▸ ⟨hlo, hhi⟩
+  · rintro ⟨hlo, hhi⟩
+    have hw0 : (0 : Int) ≤ v + 1048576 := by
+      have := Int.add_le_add_right hlo 1048576; simpa using this
+    have hwhi : v + 1048576 ≤ (2097152 : Nat) := Int.add_le_add_right hhi 1048576
+    have hwEq : ((v + 1048576).toNat : Int) = v + 1048576 := Int.toNat_of_nonneg hw0
+    have hxEq : x = BitVec.ofNat 64 (v + 1048576).toNat := by
+      dsimp only [x]; rw [hbEq, ← BitVec.ofInt_add, ← hwEq, BitVec.ofInt_natCast]; rfl
+    have hleNat : (v + 1048576).toNat ≤ 2097152 := Int.ofNat_le.mp (hwEq.symm ▸ hwhi)
+    change x.toNat ≤ 2097152
+    rw [hxEq, bv64_ofNat_toNat_of_lt (Nat.lt_of_le_of_lt hleNat (by decide))]
+    exact hleNat
 
 private theorem bv64_shift_not_gt_1m_qs {v : Int} (hv : qssiInI64Range v)
     (h : ¬ BitVec.toNat (2097152 : BitVec 64) <
       ((BitVec.ofInt 64 v).toNat + BitVec.toNat (1048576 : BitVec 64)) % 2 ^ 64) :
-    qssiCoordBounded v := by
-  have h1 : BitVec.toNat (1048576 : BitVec 64) = 1048576 := rfl
-  have h2 : BitVec.toNat (2097152 : BitVec 64) = 2097152 := rfl
-  rw [h1, h2] at h
-  exact (bv64_shift_le_iff_qs hv (B := 1048576) (by omega)).mp (by omega)
+    qssiCoordBounded v :=
+  (bv64_shift_1m_iff_qs hv).mp (Nat.le_of_not_lt h)
 
 private theorem bv64_shift_gt_1m_qs {v : Int} (hv : qssiInI64Range v)
     (h : BitVec.toNat (2097152 : BitVec 64) <
       ((BitVec.ofInt 64 v).toNat + BitVec.toNat (1048576 : BitVec 64)) % 2 ^ 64) :
-    ¬ qssiCoordBounded v := by
-  have h1 : BitVec.toNat (1048576 : BitVec 64) = 1048576 := rfl
-  have h2 : BitVec.toNat (2097152 : BitVec 64) = 2097152 := rfl
-  rw [h1, h2] at h
-  intro hb
-  have hle := (bv64_shift_le_iff_qs hv (B := 1048576) (by omega)).mpr hb
-  omega
+    ¬ qssiCoordBounded v :=
+  fun hb => Nat.not_le_of_lt h ((bv64_shift_1m_iff_qs hv).mpr hb)
 
 private theorem zext32_eq_iff_qs {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
     BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b) ↔
-      a = b := by
-  constructor
-  · intro h
+      a = b :=
+  ⟨fun h => by
     have hn := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_qs a ha, bv32_zext64_toNat_qs b hb] at hn; exact hn
-  · intro h; subst h; rfl
+    rwa [bv32_zext64_toNat_qs a ha, bv32_zext64_toNat_qs b hb] at hn,
+   fun h => h ▸ rfl⟩
 
 private theorem zext32_eq_bv_iff_qs {a : Nat} {b : BitVec 64} (ha : a < 2 ^ 32) :
-    BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = b ↔ a = b.toNat := by
-  constructor
-  · intro h
-    have hn := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_qs a ha] at hn; exact hn
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    rw [bv32_zext64_toNat_qs a ha]; exact h
+    BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = b ↔ a = b.toNat :=
+  ⟨fun h => by have hn := congrArg BitVec.toNat h; rwa [bv32_zext64_toNat_qs a ha] at hn,
+   fun h => BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat_qs a ha]; exact h)⟩
 
 private theorem bv64_or_eq_zero_iff_qs (x y : BitVec 64) :
     (x ||| y) = 0#64 ↔ x = 0#64 ∧ y = 0#64 := by
   constructor
   · intro h
-    constructor
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
+    refine ⟨BitVec.eq_of_getElem_eq fun k hk => ?_, BitVec.eq_of_getElem_eq fun k hk => ?_⟩ <;>
+    · have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
       simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.1
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.2
+      first | exact h1.1 | exact h1.2
   · rintro ⟨rfl, rfl⟩; rfl
 
 private theorem bv64_and1_eq_zero_iff_qs (x : BitVec 64) :
@@ -234,14 +255,12 @@ private theorem bv64_and1_eq_zero_iff_qs (x : BitVec 64) :
   constructor
   · intro h
     have hn := congrArg BitVec.toNat h
-    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    rwa [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
       show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.and_one_is_mod] at hn
-    exact hn
   · intro h
     apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    rwa [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl,
       show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.and_one_is_mod]
-    exact h
 
 private theorem fail0_iff_qs {P : Prop} (hNot : ¬ P) :
     (0#64 : BitVec 64) = 1#64 ↔ P :=
@@ -250,6 +269,49 @@ private theorem fail0_iff_qs {P : Prop} (hNot : ¬ P) :
 private theorem fail6_iff_qs {P : Prop} (hNot : ¬ P) :
     (6#64 : BitVec 64) = 1#64 ↔ P :=
   ⟨fun h => absurd h (by decide), fun hp => False.elim (hNot hp)⟩
+
+private theorem fail6_lt_le {P : Prop} {a b : Nat} (hlt : a < b) (hle : P → b ≤ a) :
+    (6#64 : BitVec 64) = 1#64 ↔ P :=
+  fail6_iff_qs fun hp => Nat.not_le_of_lt hlt (hle hp)
+
+private theorem fail6_le_lt {P : Prop} {a b : Nat} (hle : b ≤ a) (hlt : P → a < b) :
+    (6#64 : BitVec 64) = 1#64 ↔ P :=
+  fail6_iff_qs fun hp => Nat.not_le_of_lt (hlt hp) hle
+
+private theorem fail6_of_bv_eq0 {P : Prop} {x : BitVec 64} {n : Nat}
+    (hN : x.toNat = n) (hc : x = (0 : BitVec 64)) (hPos : P → 1 ≤ n) :
+    (6#64 : BitVec 64) = 1#64 ↔ P :=
+  fail6_iff_qs fun hp => Nat.not_le_of_lt (by rw [eq_zero_of_bv_eq0 hN hc]; decide) (hPos hp)
+
+private theorem fail6_int_le_lt {P : Prop} {a b : Int} (hle : b ≤ a) (hlt : P → a < b) :
+    (6#64 : BitVec 64) = 1#64 ↔ P :=
+  fail6_iff_qs fun hp => Int.not_le.mpr (hlt hp) hle
+
+private theorem loop_step_toNat {i : BitVec 64} {n : Nat}
+    (hiLt : i.toNat < n) (hn : n < 2 ^ 64) : (i + 1#64).toNat = i.toNat + 1 :=
+  bv64_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hiLt) hn)
+
+private theorem loop_mu_dec {i : BitVec 64} {n : Nat}
+    (hiLt : i.toNat < n) (hn : n < 2 ^ 64) : n - (i + 1#64).toNat < n - i.toNat := by
+  rw [loop_step_toNat hiLt hn]; exact Nat.sub_lt_sub_left hiLt (Nat.lt_succ_self _)
+
+private theorem loop_step_le {i : BitVec 64} {n : Nat}
+    (hiLt : i.toNat < n) (hn : n < 2 ^ 64) : (i + 1#64).toNat ≤ n := by
+  rw [loop_step_toNat hiLt hn]; exact Nat.succ_le_of_lt hiLt
+
+private theorem loop_inv_ext {n : Nat} {P : (k : Nat) → k < n → Prop}
+    {i : BitVec 64} (hiLt : i.toNat < n) (hn : n < 2 ^ 64)
+    (hPrev : ∀ (k : Nat) (hk : k < n), k < i.toNat → P k hk) (hCur : P i.toNat hiLt) :
+    ∀ (k : Nat) (hk : k < n), k < (i + 1#64).toNat → P k hk := by
+  intro k hk hkl
+  rw [loop_step_toNat hiLt hn] at hkl
+  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hkl) with hlt | rfl
+  · exact hPrev k hk hlt
+  · exact hCur
+
+private theorem loop_exit_eq {i : BitVec 64} {n : Nat}
+    (hiLe : i.toNat ≤ n) (hNotLt : ¬ i.toNat < n) : i.toNat = n :=
+  Nat.le_antisymm hiLe (Nat.le_of_not_lt hNotLt)
 
 private theorem surfArr_at_bv {p : BitVec 64} {xs : List QssiSurfModel} {m : Mem 64}
     (hArr : QssiSurfArrayAt p xs m) (k : BitVec 64) (hk : k.toNat < xs.length) :
@@ -274,6 +336,9 @@ private theorem sectorArr_at_idx {p : BitVec 64} {xs : List QssiSectorModel} {m 
 
 /-! ## 2. `brep_qssi_sector_jet_lt_wp` (`1`) -/
 
+private theorem qssiHalfPlane_lt64 (tx ty : Int) : qssiHalfPlane tx ty < 2 ^ 64 := by
+  unfold qssiHalfPlane; split <;> decide
+
 private theorem qssiHalfPlane_eq_zero_iff (tx ty : Int) :
     qssiHalfPlane tx ty = 0 ↔ (0 < ty ∨ (ty = 0 ∧ 0 < tx)) := by
   unfold qssiHalfPlane; split <;> simp [*]
@@ -282,24 +347,33 @@ private theorem qssiHalfPlane_eq_one_iff (tx ty : Int) :
     qssiHalfPlane tx ty = 1 ↔ ¬ (0 < ty ∨ (ty = 0 ∧ 0 < tx)) := by
   unfold qssiHalfPlane; split <;> simp [*]
 
+private theorem halfPlane_one_of_le_le {tx ty : Int} (hy : ty ≤ 0) (hx : tx ≤ 0) :
+    qssiHalfPlane tx ty = 1 :=
+  (qssiHalfPlane_eq_one_iff tx ty).mpr fun h =>
+    h.elim (Int.not_lt.mpr hy) fun ⟨_, htx⟩ => Int.not_lt.mpr hx htx
+
+private theorem halfPlane_one_of_le_ne {tx ty : Int} (hy : ty ≤ 0) (hne : ty ≠ 0) :
+    qssiHalfPlane tx ty = 1 :=
+  (qssiHalfPlane_eq_one_iff tx ty).mpr fun h =>
+    h.elim (Int.not_lt.mpr hy) fun ⟨hty0, _⟩ => hne hty0
+
 public theorem brep_qssi_sector_jet_lt_wp (Γ : Env) :
     ∀ xs m Q X, brepQssiSectorJetLtSpec xs m Q X →
       Func.wp Γ brep_qssi_sector_jet_lt.body xs m Q X := by
-  dsimp [brep_qssi_sector_jet_lt]
+  dsimp only [brep_qssi_sector_jet_lt]
   rintro ⟨aPtr, bPtr, ⟨⟩⟩ m Q X ⟨a, b, hA, hB, haBnd, hbBnd, hQ⟩
   rcases hA with ⟨_, _, _, _, _, haxR, hayR, hakR, _, _, _, _, _, _, _, _, lax, lay, lak, _, _⟩
   rcases hB with ⟨_, _, _, _, _, hbxR, hbyR, hbkR, _, _, _, _, _, _, _, _, lbx, lby, lbk, _, _⟩
-  have h0R : qssiInI64Range 0 := by unfold qssiInI64Range; omega
-  have hCrBnd := qssiSectorJetLt_cross_in_i64 haBnd hbBnd
-  have hCrR : qssiInI64Range (a.tx * b.ty - a.ty * b.tx) := by
-    unfold qssiInI64Range; omega
-  have hHaLt : qssiHalfPlane a.tx a.ty < 2 := by unfold qssiHalfPlane; split <;> omega
-  have hHbLt : qssiHalfPlane b.tx b.ty < 2 := by unfold qssiHalfPlane; split <;> omega
+  have h0R := qssiZeroInI64
+  have hCrR : qssiInI64Range (a.tx * b.ty - a.ty * b.tx) :=
+    qssiSectorJetLt_cross_in_i64 haBnd hbBnd
+  have hHa64 := qssiHalfPlane_lt64 a.tx a.ty
+  have hHb64 := qssiHalfPlane_lt64 b.tx b.ty
   have hCrEq : BitVec.ofInt 64 a.tx * BitVec.ofInt 64 b.ty -
       BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx =
       BitVec.ofInt 64 (a.tx * b.ty - a.ty * b.tx) := by
     rw [bv64_ofInt_mul_qs, bv64_ofInt_mul_qs, bv64_ofInt_sub_qs]
-  unfold Func.wp brep_qssi_sector_jet_lt_body
+  dsimp only [Func.wp, brep_qssi_sector_jet_lt_body]
   sym => fsteps_nogrp; ftactic =>
   apply wp_load64_qs lax; sym => fsteps_nogrp; ftactic =>
   apply wp_load64_qs lay; sym => fsteps_nogrp; ftactic =>
@@ -324,146 +398,112 @@ public theorem brep_qssi_sector_jet_lt_wp (Γ : Env) :
                 fsteps_nogrp
                 · ftactic => exact Or.inl rfl
                 · ftactic =>
-                    rename_i hneBv
                     have hlt : qssiHalfPlane a.tx a.ty < qssiHalfPlane b.tx b.ty := by
-                      have h1 := bv64_ofNat_toNat_qs (n := qssiHalfPlane a.tx a.ty) (by omega)
-                      have h2 := bv64_ofNat_toNat_qs (n := qssiHalfPlane b.tx b.ty) (by omega)
-                      rw [BitVec.toNat_ofNat] at h1 h2; omega
-                    have hne : qssiHalfPlane a.tx a.ty ≠ qssiHalfPlane b.tx b.ty := by omega
+                      rwa [Nat.mod_eq_of_lt hHa64, Nat.mod_eq_of_lt hHb64] at hc
+                    have hne := Nat.ne_of_lt hlt
                     exact ⟨fun _ => by unfold qssiSectorJetLt; simp [hne, hlt], fun _ => rfl⟩
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     rename_i hneBv
                     have hge : qssiHalfPlane b.tx b.ty ≤ qssiHalfPlane a.tx a.ty := by
-                      have h1 := bv64_ofNat_toNat_qs (n := qssiHalfPlane a.tx a.ty) (by omega)
-                      have h2 := bv64_ofNat_toNat_qs (n := qssiHalfPlane b.tx b.ty) (by omega)
-                      rw [BitVec.toNat_ofNat] at h1 h2; omega
+                      rw [Nat.mod_eq_of_lt hHa64, Nat.mod_eq_of_lt hHb64] at hc
+                      exact Nat.le_of_not_lt hc
                     have hne : qssiHalfPlane a.tx a.ty ≠ qssiHalfPlane b.tx b.ty := fun hEq =>
-                      hneBv (by rw [hEq])
+                      hneBv (hEq ▸ rfl)
                     exact fail0_iff_qs fun h => by
-                      unfold qssiSectorJetLt at h; simp [hne] at h; omega
+                      unfold qssiSectorJetLt at h; simp [hne] at h
+                      exact Nat.not_le_of_lt h hge
                 · ftactic => exact Or.inl rfl
                 · ftactic =>
-                    have hEqH : qssiHalfPlane a.tx a.ty = qssiHalfPlane b.tx b.ty := by
-                      have hn := congrArg BitVec.toNat
-                        (by assumption : BitVec.ofNat 64 (qssiHalfPlane a.tx a.ty) =
-                          BitVec.ofNat 64 (qssiHalfPlane b.tx b.ty))
-                      rw [bv64_ofNat_toNat_qs (by omega), bv64_ofNat_toNat_qs (by omega)] at hn
-                      exact hn
+                    have hEqH := ofNat64_inj hHa64 hHb64 (by assumption)
                     have hslt : (0#64 : BitVec 64).slt
                         (BitVec.ofInt 64 a.tx * BitVec.ofInt 64 b.ty -
-                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx) = true := by assumption
+                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx) = true := hc
                     rw [hCrEq] at hslt
                     have hpos := (bv64_ofInt_slt_true_iff_qs h0R hCrR).mp hslt
-                    have hnz : a.tx * b.ty - a.ty * b.tx ≠ 0 := by omega
-                    exact ⟨fun _ => by unfold qssiSectorJetLt; simp [hEqH, hnz]; omega,
-                      fun _ => rfl⟩
+                    have hnz : a.tx * b.ty - a.ty * b.tx ≠ 0 := Int.ne_of_gt hpos
+                    exact ⟨fun _ => by
+                      unfold qssiSectorJetLt; simp only [hEqH, ne_eq, not_true_eq_false, ↓reduceIte,
+                        hnz, not_false_eq_true]
+                      exact hpos, fun _ => rfl⟩
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    have hEqH : qssiHalfPlane a.tx a.ty = qssiHalfPlane b.tx b.ty := by
-                      have hn := congrArg BitVec.toNat
-                        (by assumption : BitVec.ofNat 64 (qssiHalfPlane a.tx a.ty) =
-                          BitVec.ofNat 64 (qssiHalfPlane b.tx b.ty))
-                      rw [bv64_ofNat_toNat_qs (by omega), bv64_ofNat_toNat_qs (by omega)] at hn
-                      exact hn
+                    have hEqH := ofNat64_inj hHa64 hHb64 (by assumption)
                     have hslt : (BitVec.ofInt 64 a.tx * BitVec.ofInt 64 b.ty -
-                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx).slt 0#64 = true := by
-                      assumption
+                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx).slt 0#64 = true := hc
                     rw [hCrEq] at hslt
                     have hneg := (bv64_ofInt_slt_true_iff_qs hCrR h0R).mp hslt
-                    have hnz : a.tx * b.ty - a.ty * b.tx ≠ 0 := by omega
+                    have hnz : a.tx * b.ty - a.ty * b.tx ≠ 0 := Int.ne_of_lt hneg
                     exact fail0_iff_qs fun h => by
-                      unfold qssiSectorJetLt at h; simp [hEqH, hnz] at h; omega
+                      unfold qssiSectorJetLt at h; simp [hEqH, hnz] at h
+                      exact Int.not_le.mpr hneg (Int.le_of_lt (Int.sub_pos_of_lt h))
                 · ftactic => exact Or.inl rfl
                 · ftactic =>
-                    have hEqH : qssiHalfPlane a.tx a.ty = qssiHalfPlane b.tx b.ty := by
-                      have hn := congrArg BitVec.toNat
-                        (by assumption : BitVec.ofNat 64 (qssiHalfPlane a.tx a.ty) =
-                          BitVec.ofNat 64 (qssiHalfPlane b.tx b.ty))
-                      rw [bv64_ofNat_toNat_qs (by omega), bv64_ofNat_toNat_qs (by omega)] at hn
-                      exact hn
-                    have h1 : (0#64 : BitVec 64).slt
-                        (BitVec.ofInt 64 a.tx * BitVec.ofInt 64 b.ty -
-                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx) = false := by assumption
-                    have h2 : (BitVec.ofInt 64 a.tx * BitVec.ofInt 64 b.ty -
-                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx).slt 0#64 = false := by
-                      assumption
+                    rename_i hEqBv h1 h2
+                    have hEqH := ofNat64_inj hHa64 hHb64 hEqBv
                     rw [hCrEq] at h1 h2
-                    have hle := (bv64_ofInt_slt_false_iff_qs h0R hCrR).mp h1
-                    have hge := (bv64_ofInt_slt_false_iff_qs hCrR h0R).mp h2
-                    have hCr0 : a.tx * b.ty - a.ty * b.tx = 0 := by omega
-                    have hkLt := (bv64_ofInt_slt_true_iff_qs hakR hbkR).mp (by assumption)
+                    have hCr0 := Int.le_antisymm
+                      ((bv64_ofInt_slt_false_iff_qs hCrR h0R).mp h2)
+                      ((bv64_ofInt_slt_false_iff_qs h0R hCrR).mp h1)
+                    have hkLt := (bv64_ofInt_slt_true_iff_qs hakR hbkR).mp hc
                     exact ⟨fun _ => by unfold qssiSectorJetLt; simp [hEqH, hCr0, hkLt],
                       fun _ => rfl⟩
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    have hEqH : qssiHalfPlane a.tx a.ty = qssiHalfPlane b.tx b.ty := by
-                      have hn := congrArg BitVec.toNat
-                        (by assumption : BitVec.ofNat 64 (qssiHalfPlane a.tx a.ty) =
-                          BitVec.ofNat 64 (qssiHalfPlane b.tx b.ty))
-                      rw [bv64_ofNat_toNat_qs (by omega), bv64_ofNat_toNat_qs (by omega)] at hn
-                      exact hn
-                    have h1 : (0#64 : BitVec 64).slt
-                        (BitVec.ofInt 64 a.tx * BitVec.ofInt 64 b.ty -
-                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx) = false := by assumption
-                    have h2 : (BitVec.ofInt 64 a.tx * BitVec.ofInt 64 b.ty -
-                          BitVec.ofInt 64 a.ty * BitVec.ofInt 64 b.tx).slt 0#64 = false := by
-                      assumption
+                    rename_i hEqBv h1 h2
+                    have hEqH := ofNat64_inj hHa64 hHb64 hEqBv
                     rw [hCrEq] at h1 h2
-                    have hle := (bv64_ofInt_slt_false_iff_qs h0R hCrR).mp h1
-                    have hge := (bv64_ofInt_slt_false_iff_qs hCrR h0R).mp h2
-                    have hCr0 : a.tx * b.ty - a.ty * b.tx = 0 := by omega
-                    have hkGe := (bv64_ofInt_slt_false_iff_qs hakR hbkR).mp (by assumption)
+                    have hCr0 := Int.le_antisymm
+                      ((bv64_ofInt_slt_false_iff_qs hCrR h0R).mp h2)
+                      ((bv64_ofInt_slt_false_iff_qs h0R hCrR).mp h1)
+                    have hkGe := (bv64_ofInt_slt_false_iff_qs hakR hbkR).mp hc
                     exact fail0_iff_qs fun h => by
-                      unfold qssiSectorJetLt at h; simp [hEqH, hCr0] at h; omega
+                      unfold qssiSectorJetLt at h; simp [hEqH, hCr0] at h
+                      exact Int.not_le.mpr h hkGe
             · intro J1 hJ1
               sym =>
                 fsteps
                 · ftactic =>
-                    have hbyPos := (bv64_ofInt_slt_true_iff_qs h0R hbyR).mp (by assumption)
-                    have hb0 := (qssiHalfPlane_eq_zero_iff b.tx b.ty).mpr (Or.inl hbyPos)
-                    exact ⟨rfl, by rw [hb0]; rfl⟩
+                    have hbyPos := (bv64_ofInt_slt_true_iff_qs h0R hbyR).mp hc
+                    exact ⟨rfl, by rw [(qssiHalfPlane_eq_zero_iff _ _).mpr (Or.inl hbyPos)]; rfl⟩
                 · ftactic =>
-                    have hby0 := (bv64_ofInt_eq_zero_iff_qs hbyR).mp (by assumption)
-                    have hbxPos := (bv64_ofInt_slt_true_iff_qs h0R hbxR).mp (by assumption)
+                    rename_i hby0Bv
+                    have hby0 := (bv64_ofInt_eq_zero_iff_qs hbyR).mp hby0Bv
+                    have hbxPos := (bv64_ofInt_slt_true_iff_qs h0R hbxR).mp hc
                     have hb0 := (qssiHalfPlane_eq_zero_iff b.tx b.ty).mpr (Or.inr ⟨hby0, hbxPos⟩)
                     exact ⟨rfl, by rw [hb0]; rfl⟩
                 · ftactic =>
-                    have hbyLe := (bv64_ofInt_slt_false_iff_qs h0R hbyR).mp (by assumption)
-                    have hbxLe := (bv64_ofInt_slt_false_iff_qs h0R hbxR).mp (by assumption)
-                    have hb1 := (qssiHalfPlane_eq_one_iff b.tx b.ty).mpr (by omega)
-                    exact ⟨rfl, by rw [hb1]; rfl⟩
+                    rename_i hbyLeBv _
+                    have hbyLe := (bv64_ofInt_slt_false_iff_qs h0R hbyR).mp hbyLeBv
+                    have hbxLe := (bv64_ofInt_slt_false_iff_qs h0R hbxR).mp hc
+                    exact ⟨rfl, by rw [halfPlane_one_of_le_le hbyLe hbxLe]; rfl⟩
                 · ftactic =>
-                    have hbyLe := (bv64_ofInt_slt_false_iff_qs h0R hbyR).mp (by assumption)
-                    have hbyNe : b.ty ≠ 0 := fun h =>
-                      (by assumption : BitVec.ofInt 64 b.ty ≠ 0#64)
-                        ((bv64_ofInt_eq_zero_iff_qs hbyR).mpr h)
-                    have hb1 := (qssiHalfPlane_eq_one_iff b.tx b.ty).mpr (by omega)
-                    exact ⟨rfl, by rw [hb1]; rfl⟩
+                    rename_i hbyLeBv
+                    have hbyLe := (bv64_ofInt_slt_false_iff_qs h0R hbyR).mp hbyLeBv
+                    have hbyNe : b.ty ≠ 0 := fun h => hc ((bv64_ofInt_eq_zero_iff_qs hbyR).mpr h)
+                    exact ⟨rfl, by rw [halfPlane_one_of_le_ne hbyLe hbyNe]; rfl⟩
       · intro J0 hJ0
         sym =>
           fsteps
           · ftactic =>
-              have hayPos := (bv64_ofInt_slt_true_iff_qs h0R hayR).mp (by assumption)
-              have ha0 := (qssiHalfPlane_eq_zero_iff a.tx a.ty).mpr (Or.inl hayPos)
-              exact ⟨rfl, by rw [ha0]; rfl⟩
+              have hayPos := (bv64_ofInt_slt_true_iff_qs h0R hayR).mp hc
+              exact ⟨rfl, by rw [(qssiHalfPlane_eq_zero_iff _ _).mpr (Or.inl hayPos)]; rfl⟩
           · ftactic =>
-              have hay0 := (bv64_ofInt_eq_zero_iff_qs hayR).mp (by assumption)
-              have haxPos := (bv64_ofInt_slt_true_iff_qs h0R haxR).mp (by assumption)
+              rename_i hay0Bv
+              have hay0 := (bv64_ofInt_eq_zero_iff_qs hayR).mp hay0Bv
+              have haxPos := (bv64_ofInt_slt_true_iff_qs h0R haxR).mp hc
               have ha0 := (qssiHalfPlane_eq_zero_iff a.tx a.ty).mpr (Or.inr ⟨hay0, haxPos⟩)
               exact ⟨rfl, by rw [ha0]; rfl⟩
           · ftactic =>
-              have hayLe := (bv64_ofInt_slt_false_iff_qs h0R hayR).mp (by assumption)
-              have haxLe := (bv64_ofInt_slt_false_iff_qs h0R haxR).mp (by assumption)
-              have ha1 := (qssiHalfPlane_eq_one_iff a.tx a.ty).mpr (by omega)
-              exact ⟨rfl, by rw [ha1]; rfl⟩
+              rename_i hayLeBv _
+              have hayLe := (bv64_ofInt_slt_false_iff_qs h0R hayR).mp hayLeBv
+              have haxLe := (bv64_ofInt_slt_false_iff_qs h0R haxR).mp hc
+              exact ⟨rfl, by rw [halfPlane_one_of_le_le hayLe haxLe]; rfl⟩
           · ftactic =>
-              have hayLe := (bv64_ofInt_slt_false_iff_qs h0R hayR).mp (by assumption)
-              have hayNe : a.ty ≠ 0 := fun h =>
-                (by assumption : BitVec.ofInt 64 a.ty ≠ 0#64)
-                  ((bv64_ofInt_eq_zero_iff_qs hayR).mpr h)
-              have ha1 := (qssiHalfPlane_eq_one_iff a.tx a.ty).mpr (by omega)
-              exact ⟨rfl, by rw [ha1]; rfl⟩
+              rename_i hayLeBv
+              have hayLe := (bv64_ofInt_slt_false_iff_qs h0R hayR).mp hayLeBv
+              have hayNe : a.ty ≠ 0 := fun h => hc ((bv64_ofInt_eq_zero_iff_qs hayR).mpr h)
+              exact ⟨rfl, by rw [halfPlane_one_of_le_ne hayLe hayNe]; rfl⟩
 
 #assert_std3 brep_qssi_sector_jet_lt_wp
 
@@ -472,28 +512,21 @@ public theorem brep_qssi_sector_jet_lt_wp (Γ : Env) :
 public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
     ∀ xs m Q X, brepQssiCheckSurfacesSpec xs m Q X →
       Func.wp Γ brep_qssi_check_surfaces.body xs m Q X := by
-  dsimp [brep_qssi_check_surfaces]
+  dsimp only [brep_qssi_check_surfaces]
   rintro ⟨surfsPtr, nSurfsBv, ⟨⟩⟩ m Q X ⟨surfs, hArrS, hNS, hQ⟩
-  have hLenS := hArrS.1
-  have h0R : qssiInI64Range 0 := by unfold qssiInI64Range; omega
-  have h0N : (0 : BitVec 64).toNat = 0 := rfl
-  have h1N : (1 : BitVec 64).toNat = 1 := rfl
-  have h2N : (2 : BitVec 64).toNat = 2 := rfl
-  have h4N : (4 : BitVec 64).toNat = 4 := rfl
-  have hMaxN : (4096 : BitVec 64).toNat = 4096 := rfl
-  have hMaxCN : (1048576 : BitVec 64).toNat = 1048576 := rfl
-  unfold Func.wp brep_qssi_check_surfaces_body
+  have hLenS : surfs.length < 2 ^ 64 := hNS ▸ nSurfsBv.isLt
+  have h0R := qssiZeroInI64
+  dsimp only [Func.wp, brep_qssi_check_surfaces_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_qs fun hOk => by have := hOk.1; omega
+    · ftactic => exact fail6_lt_le (hNS ▸ hc) fun hOk => hOk.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.1; unfold qssiMaxSurfs at this; omega
+    · ftactic => exact fail6_lt_le (hNS ▸ hc) fun hOk => hOk.2.1
     ftactic =>
-      have hGe2 : 2 ≤ surfs.length := by omega
-      have hLeM : surfs.length ≤ qssiMaxSurfs := by unfold qssiMaxSurfs; omega
+      rename_i hcGe2
+      have hGe2 : 2 ≤ surfs.length := hNS ▸ Nat.le_of_not_lt hcGe2
+      have hLeM : surfs.length ≤ qssiMaxSurfs := hNS ▸ Nat.le_of_not_lt hc
       floop_inv
         (inv := fun (i, ()) ml =>
           ml = m ∧ i.toNat ≤ surfs.length ∧
@@ -501,13 +534,12 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
             QssiSurfEntryOk k (surfs[k]'hk))
         (μ := fun (i, ()) => surfs.length - i.toNat)
       · fjump
-        exact ⟨rfl, by omega, fun _ _ hk => by omega⟩
+        exact ⟨rfl, Nat.zero_le _, fun _ _ hk => absurd hk (Nat.not_lt_zero _)⟩
       · rename_i ih hiLe hPrev
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hiLt : i.toNat < surfs.length := by omega
-              have hi1Nat := bv64_add1_toNat_qs (x := i) (by omega)
+              have hiLt : i.toNat < surfs.length := hNS ▸ hc
               have hS := surfArr_at_bv hArrS i hiLt
               let s := surfs[i.toNat]'hiLt
               have hSid32 := hS.1; have hKind32 := hS.2.1; have hSol32 := hS.2.2.1
@@ -526,24 +558,21 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have hne : s.surfId ≠ i.toNat := fun h =>
-                      (by assumption : BitVec.zeroExtend 64 (BitVec.ofNat 32 s.surfId) ≠ i)
-                        ((zext32_eq_bv_iff_qs hSid32).mpr h)
+                      hc ((zext32_eq_bv_iff_qs hSid32).mpr h)
                     exact fail6_iff_qs fun hOk => hne (hOk.2.2 i.toNat hiLt).1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2 i.toNat hiLt).2.1
-                      unfold qssiSurfTorus at this; omega
+                    exact fail6_lt_le (lt_of_mod32_gt hKind32 hc) fun hOk =>
+                      (hOk.2.2 i.toNat hiLt).2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2 i.toNat hiLt).2.2.1; omega
+                    exact fail6_lt_le (lt_of_mod32_gt hSol32 hc) fun hOk =>
+                      (hOk.2.2 i.toNat hiLt).2.2.1
                 ftactic =>
                   rename_i hSidBv hKleBv
                   have hSidEq : s.surfId = i.toNat := (zext32_eq_bv_iff_qs hSid32).mp hSidBv
-                  have hKindLe : s.kind ≤ qssiSurfTorus := by
-                    unfold qssiSurfTorus; dsimp only [s] at *; omega
-                  have hSolLe : s.solidId ≤ 1 := by dsimp only [s] at *; omega
+                  have hKindLe : s.kind ≤ qssiSurfTorus := le_of_not_mod32_gt hKind32 hKleBv
+                  have hSolLe : s.solidId ≤ 1 := le_of_not_mod32_gt hSol32 hc
                   apply wp_join_group (ts := [])
                     (P := fun _ ml => m = ml ∧ (s.flags = qssiSurfActiveFlag ∨ s.flags = 3#32))
                   · rintro _JFl ⟨⟩ ml ⟨rfl, hFlOk⟩
@@ -563,40 +592,32 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                       fsteps_nogrp
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hAxR hc
-                          exact fail6_iff_qs fun hOk => hnb (hOk.2.2 i.toNat hiLt).2.2.2.2.1
-                      · ftactic => exact Or.inr rfl
-                      · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hAyR hc
-                          exact fail6_iff_qs fun hOk => hnb (hOk.2.2 i.toNat hiLt).2.2.2.2.2.1
-                      · ftactic => exact Or.inr rfl
-                      · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hAzR hc
-                          exact fail6_iff_qs fun hOk => hnb (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.1
-                      · ftactic => exact Or.inr rfl
-                      · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hP1R hc
-                          exact fail6_iff_qs fun hOk => hnb (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.1
-                      · ftactic => exact Or.inr rfl
-                      · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hP2R hc
                           exact fail6_iff_qs fun hOk =>
-                            hnb (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.1
+                            bv64_shift_gt_1m_qs hAxR hc (hOk.2.2 i.toNat hiLt).2.2.2.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have h0 : s.denom = 0 := by
-                            have hn := congrArg BitVec.toNat hc
-                            rwa [bv64_ofNat_toNat_qs hDen64] at hn
-                          exact fail6_iff_qs fun hOk => by
-                            have := (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.1
-                            dsimp only [s] at h0; omega
+                          exact fail6_iff_qs fun hOk =>
+                            bv64_shift_gt_1m_qs hAyR hc (hOk.2.2 i.toNat hiLt).2.2.2.2.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have h1 := bv64_ofNat_toNat_qs hDen64
-                          rw [BitVec.toNat_ofNat] at h1
-                          exact fail6_iff_qs fun hOk => by
-                            have := (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.1
-                            unfold qssiMaxCoordNat at this; dsimp only [s] at *; omega
+                          exact fail6_iff_qs fun hOk =>
+                            bv64_shift_gt_1m_qs hAzR hc (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.1
+                      · ftactic => exact Or.inr rfl
+                      · ftactic =>
+                          exact fail6_iff_qs fun hOk =>
+                            bv64_shift_gt_1m_qs hP1R hc (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.1
+                      · ftactic => exact Or.inr rfl
+                      · ftactic =>
+                          exact fail6_iff_qs fun hOk =>
+                            bv64_shift_gt_1m_qs hP2R hc (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.1
+                      · ftactic => exact Or.inr rfl
+                      · ftactic =>
+                          exact fail6_of_bv_eq0 (bv64_ofNat_toNat_of_lt hDen64) hc fun hOk =>
+                            (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.1
+                      · ftactic => exact Or.inr rfl
+                      · ftactic =>
+                          exact fail6_lt_le (lt_of_mod64_gt hDen64 hc) fun hOk =>
+                            (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.1
                       ftactic =>
                         rename_i hAxHc hAyHc hAzHc hP1Hc hP2Hc hDenNe0
                         have hAxB := bv64_shift_not_gt_1m_qs hAxR hAxHc
@@ -604,15 +625,9 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                         have hAzB := bv64_shift_not_gt_1m_qs hAzR hAzHc
                         have hP1B := bv64_shift_not_gt_1m_qs hP1R hP1Hc
                         have hP2B := bv64_shift_not_gt_1m_qs hP2R hP2Hc
-                        have hDenGe : 1 ≤ s.denom := Classical.byContradiction fun h0 =>
-                          hDenNe0 (BitVec.eq_of_toNat_eq (by
-                            change (BitVec.ofNat 64 surfs[i.toNat].denom).toNat =
-                              (0 : BitVec 64).toNat
-                            rw [bv64_ofNat_toNat_qs hDen64, h0N]; dsimp only [s] at h0; omega))
-                        have hDenLe : s.denom ≤ qssiMaxCoordNat := by
-                          have h1 := bv64_ofNat_toNat_qs hDen64
-                          rw [BitVec.toNat_ofNat] at h1
-                          unfold qssiMaxCoordNat; dsimp only [s] at *; omega
+                        have hDenGe : 1 ≤ s.denom :=
+                          pos_of_bv_ne0 (bv64_ofNat_toNat_of_lt hDen64) hDenNe0
+                        have hDenLe : s.denom ≤ qssiMaxCoordNat := le_of_not_mod64_gt hDen64 hc
                         apply wp_join_group (ts := [])
                           (P := fun _ ml => m = ml ∧
                             (s.kind ≠ qssiSurfSphere → (s.ax ≠ 0 ∨ s.ay ≠ 0 ∨ s.az ≠ 0)))
@@ -632,42 +647,30 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                               · rintro _J4 ⟨⟩ ml ⟨rfl, hTorusOk⟩
                                 sym =>
                                   fsteps_nogrp
+                                  · ftactic => exact loop_mu_dec hiLt hLenS
                                   · ftactic =>
-                                      change surfs.length - (i + 1#64).toNat <
-                                        surfs.length - i.toNat; omega
-                                  · ftactic =>
-                                      refine ⟨rfl, by change (i + 1#64).toNat ≤ surfs.length; omega,
-                                        fun k hk hkl => ?_⟩
-                                      have hkl' : k < (i + 1#64).toNat := hkl
-                                      by_cases hkeq : k = i.toNat
-                                      · subst hkeq
-                                        exact ⟨hSidEq, hKindLe, hSolLe, hFlOk,
-                                          hAxB, hAyB, hAzB, hP1B, hP2B, hDenGe, hDenLe,
-                                          hAxisOk, hCylSphOk, hConeOk, hTorusOk⟩
-                                      · exact hPrev k hk (by omega)
+                                      exact ⟨rfl, loop_step_le hiLt hLenS,
+                                        loop_inv_ext hiLt hLenS hPrev
+                                          ⟨hSidEq, hKindLe, hSolLe, hFlOk,
+                                           hAxB, hAyB, hAzB, hP1B, hP2B, hDenGe, hDenLe,
+                                           hAxisOk, hCylSphOk, hConeOk, hTorusOk⟩⟩
                               · intro J4 hJ4
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic => exact Or.inr rfl
                                   · ftactic =>
                                       rename_i hk4Bv
-                                      have hk4 : s.kind = qssiSurfTorus :=
-                                        (zext32_eq_bv_iff_qs hKind32 (b := 4#64)).mp hk4Bv
+                                      have hk4 := (zext32_eq_bv_iff_qs hKind32 (b := 4#64)).mp hk4Bv
                                       have hle := (bv64_ofInt_sle_true_iff_qs hP2R h0R).mp hc
-                                      exact fail6_iff_qs fun hOk => by
-                                        have :=
-                                          (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.2 hk4
-                                        omega
+                                      exact fail6_int_le_lt hle fun hOk =>
+                                        ((hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.2 hk4).1
                                   · ftactic => exact Or.inr rfl
                                   · ftactic =>
                                       rename_i hk4Bv _
-                                      have hk4 : s.kind = qssiSurfTorus :=
-                                        (zext32_eq_bv_iff_qs hKind32 (b := 4#64)).mp hk4Bv
+                                      have hk4 := (zext32_eq_bv_iff_qs hKind32 (b := 4#64)).mp hk4Bv
                                       have hle := (bv64_ofInt_sle_true_iff_qs hP1R hP2R).mp hc
-                                      exact fail6_iff_qs fun hOk => by
-                                        have :=
-                                          (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.2 hk4
-                                        omega
+                                      exact fail6_int_le_lt hle fun hOk =>
+                                        ((hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.2 hk4).2
                                   · ftactic =>
                                       rename_i hp2Gt
                                       have hp2 := (bv64_ofInt_sle_false_iff_qs hP2R h0R).mp hp2Gt
@@ -683,21 +686,17 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                                 · ftactic => exact Or.inr rfl
                                 · ftactic =>
                                     rename_i hk2Bv
-                                    have hk2 : s.kind = qssiSurfCone :=
-                                      (zext32_eq_bv_iff_qs hKind32 (b := 2#64)).mp hk2Bv
+                                    have hk2 := (zext32_eq_bv_iff_qs hKind32 (b := 2#64)).mp hk2Bv
                                     have hle := (bv64_ofInt_sle_true_iff_qs hP1R h0R).mp hc
-                                    exact fail6_iff_qs fun hOk => by
-                                      have := (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.1 hk2
-                                      omega
+                                    exact fail6_int_le_lt hle fun hOk =>
+                                      ((hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.1 hk2).1
                                 · ftactic => exact Or.inr rfl
                                 · ftactic =>
                                     rename_i hk2Bv _
-                                    have hk2 : s.kind = qssiSurfCone :=
-                                      (zext32_eq_bv_iff_qs hKind32 (b := 2#64)).mp hk2Bv
+                                    have hk2 := (zext32_eq_bv_iff_qs hKind32 (b := 2#64)).mp hk2Bv
                                     have hle := (bv64_ofInt_sle_true_iff_qs hP2R h0R).mp hc
-                                    exact fail6_iff_qs fun hOk => by
-                                      have := (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.1 hk2
-                                      omega
+                                    exact fail6_int_le_lt hle fun hOk =>
+                                      ((hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2.1 hk2).2
                                 · ftactic =>
                                     rename_i hp1Gt
                                     have hp1 := (bv64_ofInt_sle_false_iff_qs hP1R h0R).mp hp1Gt
@@ -713,29 +712,23 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                               · ftactic => exact Or.inr rfl
                               · ftactic =>
                                   rename_i hk1Bv
-                                  have hk1 : s.kind = qssiSurfCylinder :=
-                                    (zext32_eq_bv_iff_qs hKind32 (b := 1#64)).mp hk1Bv
+                                  have hk1 := (zext32_eq_bv_iff_qs hKind32 (b := 1#64)).mp hk1Bv
                                   have hle := (bv64_ofInt_sle_true_iff_qs hP1R h0R).mp hc
-                                  exact fail6_iff_qs fun hOk => by
-                                    have := (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.1
-                                      (Or.inl hk1)
-                                    omega
+                                  exact fail6_int_le_lt hle fun hOk =>
+                                    (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.1 (Or.inl hk1)
                               · ftactic =>
-                                  have hp1 := (bv64_ofInt_sle_false_iff_qs hP1R h0R).mp hc
-                                  exact ⟨rfl, fun _ => hp1⟩
+                                  exact ⟨rfl, fun _ =>
+                                    (bv64_ofInt_sle_false_iff_qs hP1R h0R).mp hc⟩
                               · ftactic => exact Or.inr rfl
                               · ftactic =>
                                   rename_i hk3Bv
-                                  have hk3 : s.kind = qssiSurfSphere :=
-                                    (zext32_eq_bv_iff_qs hKind32 (b := 3#64)).mp hk3Bv
+                                  have hk3 := (zext32_eq_bv_iff_qs hKind32 (b := 3#64)).mp hk3Bv
                                   have hle := (bv64_ofInt_sle_true_iff_qs hP1R h0R).mp hc
-                                  exact fail6_iff_qs fun hOk => by
-                                    have := (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.1
-                                      (Or.inr hk3)
-                                    omega
+                                  exact fail6_int_le_lt hle fun hOk =>
+                                    (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.1 (Or.inr hk3)
                               · ftactic =>
-                                  have hp1 := (bv64_ofInt_sle_false_iff_qs hP1R h0R).mp hc
-                                  exact ⟨rfl, fun _ => hp1⟩
+                                  exact ⟨rfl, fun _ =>
+                                    (bv64_ofInt_sle_false_iff_qs hP1R h0R).mp hc⟩
                               · ftactic =>
                                   rename_i hne1Bv
                                   have hne1 : s.kind ≠ qssiSurfCylinder := fun h =>
@@ -756,8 +749,11 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                                 have hay0 := (bv64_ofInt_eq_zero_iff_qs hAyR).mp hay0Bv
                                 have haz0 := (bv64_ofInt_eq_zero_iff_qs hAzR).mp hc
                                 exact fail6_iff_qs fun hOk => by
-                                  have hnz := (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.1 hne3
-                                  rcases hnz with h | h | h <;> omega
+                                  rcases (hOk.2.2 i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.1 hne3 with
+                                    h | h | h
+                                  · exact h hax0
+                                  · exact h hay0
+                                  · exact h haz0
                             · ftactic =>
                                 have hne : s.az ≠ 0 := fun h =>
                                   hc ((bv64_ofInt_eq_zero_iff_qs hAzR).mpr h)
@@ -780,16 +776,14 @@ public theorem brep_qssi_check_surfaces_wp (Γ : Env) :
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           rename_i hne1
-                          exact fail6_iff_qs fun hOk => by
-                            rcases (hOk.2.2 i.toNat hiLt).2.2.2.1 with h1 | h3
-                            · exact hne1 h1
-                            · exact hc h3
+                          exact fail6_iff_qs fun hOk =>
+                            (hOk.2.2 i.toNat hiLt).2.2.2.1.elim hne1 hc
                       · ftactic => exact ⟨rfl, Or.inr hc⟩
                       · ftactic => exact ⟨rfl, Or.inl hc⟩
           · ftactic => exact Or.inl rfl
           · ftactic =>
-              have hiEq : i.toNat = surfs.length := by omega
-              exact ⟨fun _ => ⟨hGe2, hLeM, fun k hk => hPrev k hk (by omega)⟩, fun _ => rfl⟩
+              have hiEq := loop_exit_eq hiLe (hNS ▸ hc)
+              exact ⟨fun _ => ⟨hGe2, hLeM, fun k hk => hPrev k hk (hiEq.symm ▸ hk)⟩, fun _ => rfl⟩
 
 #assert_std3 brep_qssi_check_surfaces_wp
 
@@ -800,55 +794,49 @@ private theorem qssiIncidentDegPrefix_le (branches : List QssiBranchModel) (vId 
   induction n with
   | zero => exact Nat.le_refl 0
   | succ m ih =>
+    rw [Nat.mul_succ]
     unfold qssiIncidentDegPrefix
     cases branches[m]? with
-    | none => dsimp only; omega
+    | none => exact Nat.le_trans ih (Nat.le_add_right _ 2)
     | some b =>
       dsimp only
-      by_cases h0 : b.v0 = vId <;> by_cases h1 : b.v1 = vId <;> simp [h0, h1] <;> omega
+      have h0 : (if b.v0 = vId then 1 else 0) ≤ 1 := by split <;> decide
+      have h1 : (if b.v1 = vId then 1 else 0) ≤ 1 := by split <;> decide
+      exact (Nat.add_le_add (Nat.add_le_add ih h0) h1 : _ ≤ (2 * m + 1) + 1)
 
 public theorem brep_qssi_check_vert_deg_wp (Γ : Env) :
     ∀ xs m Q X, brepQssiCheckVertDegSpec xs m Q X →
       Func.wp Γ brep_qssi_check_vert_deg.body xs m Q X := by
-  dsimp [brep_qssi_check_vert_deg]
+  dsimp only [brep_qssi_check_vert_deg]
   rintro ⟨brPtr, nBrBv, vIdBv, expDegBv, ⟨⟩⟩ m Q X ⟨branches, hArrB, hNB, hQ⟩
-  have hLenB := hArrB.1
-  have h0N : (0 : BitVec 64).toNat = 0 := rfl
-  have h1N : (1 : BitVec 64).toNat = 1 := rfl
-  have h2N : (2 : BitVec 64).toNat = 2 := rfl
-  have hMaxN : (4096 : BitVec 64).toNat = 4096 := rfl
-  unfold Func.wp brep_qssi_check_vert_deg_body
+  have hLenB : branches.length < 2 ^ 64 := hNB ▸ nBrBv.isLt
+  dsimp only [Func.wp, brep_qssi_check_vert_deg_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        have h0 : branches.length = 0 := by
-          have hn := congrArg BitVec.toNat (by assumption : nBrBv = (0 : BitVec 64))
-          rw [hNB, h0N] at hn; exact hn
-        exact fail6_iff_qs fun hOk => by have := hOk.1; omega
+    · ftactic => exact fail6_of_bv_eq0 hNB hc fun hOk => hOk.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.1; unfold qssiMaxBranches at this; omega
+    · ftactic => exact fail6_lt_le (hNB ▸ hc) fun hOk => hOk.2.1
     ftactic =>
-      have hBPos : 1 ≤ branches.length := Classical.byContradiction fun h0 =>
-        (by assumption : nBrBv ≠ (0 : BitVec 64))
-          (BitVec.eq_of_toNat_eq (by rw [hNB, h0N]; omega))
-      have hBLe : branches.length ≤ qssiMaxBranches := by unfold qssiMaxBranches; omega
+      rename_i hBne0
+      have hBPos : 1 ≤ branches.length := pos_of_bv_ne0 hNB hBne0
+      have hBLe : branches.length ≤ qssiMaxBranches := hNB ▸ Nat.le_of_not_lt hc
       floop_inv
         (inv := fun (cnt, b, ()) ml =>
           ml = m ∧ b.toNat ≤ branches.length ∧
           cnt.toNat = qssiIncidentDegPrefix branches vIdBv.toNat b.toNat)
         (μ := fun (_, b, ()) => branches.length - b.toNat)
       · fjump
-        exact ⟨rfl, by omega, rfl⟩
+        exact ⟨rfl, Nat.zero_le _, rfl⟩
       · rename_i ih hbLe hCntEq
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hbLt : b.toNat < branches.length := by omega
-              have hb1Nat := bv64_add1_toNat_qs (x := b) (by omega)
-              have hCntLe := qssiIncidentDegPrefix_le branches vIdBv.toNat b.toNat
+              have hbLt : b.toNat < branches.length := hNB ▸ hc
+              have hCntBound : cnt.toNat ≤ 8192 := by
+                rw [hCntEq]
+                exact Nat.le_trans (qssiIncidentDegPrefix_le branches vIdBv.toNat b.toNat)
+                  (Nat.mul_le_mul_left 2 (Nat.le_trans hbLe hBLe))
               have hB := branchArr_at_bv hArrB b hbLt
               let br := branches[b.toNat]'hbLt
               have hv032 := hB.2.2.2.1; have hv132 := hB.2.2.2.2.1
@@ -873,79 +861,79 @@ public theorem brep_qssi_check_vert_deg_wp (Γ : Env) :
                           dsimp only [Blocks.get]
                           sym =>
                             fsteps_nogrp
+                            · ftactic => exact loop_mu_dec hbLt hLenB
                             · ftactic =>
-                                change branches.length - (b + 1#64).toNat <
-                                  branches.length - b.toNat; omega
-                            · ftactic =>
-                                refine ⟨rfl, by change (b + 1#64).toNat ≤ branches.length; omega,
-                                  ?_⟩
+                                refine ⟨rfl, loop_step_le hbLt hLenB, ?_⟩
                                 change cnt2.toNat =
                                   qssiIncidentDegPrefix branches vIdBv.toNat (b + 1#64).toNat
-                                rw [hb1Nat]
-                                unfold qssiIncidentDegPrefix
-                                rw [List.getElem?_eq_getElem hbLt]
+                                rw [loop_step_toNat hbLt hLenB, qssiIncidentDegPrefix,
+                                  List.getElem?_eq_getElem hbLt]
                                 dsimp only [br] at hCnt1 hCnt2 ⊢
-                                omega
+                                rw [hCnt2, hCnt1, hCntEq]
                         · intro J1 hJ1
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
                                 have hv1Eq : br.v1 = vIdBv.toNat :=
-                                  (zext32_eq_bv_iff_qs hv132).mp (by assumption)
-                                have hadd := bv64_add1_toNat_qs (x := cnt1) (by
-                                  split at hCnt1 <;> omega)
-                                exact ⟨rfl, by simp [hv1Eq, hadd]⟩
+                                  (zext32_eq_bv_iff_qs hv132).mp hc
+                                have h0Le : (if br.v0 = vIdBv.toNat then 1 else 0) ≤ 1 := by
+                                  split <;> decide
+                                have hCnt1Lt : cnt1.toNat + 1 < 2 ^ 64 := by
+                                  rw [hCnt1]
+                                  exact Nat.lt_of_le_of_lt
+                                    (Nat.add_le_add_right (Nat.add_le_add hCntBound h0Le) 1)
+                                    (by decide)
+                                exact ⟨rfl, by simp [hv1Eq, bv64_add1_toNat hCnt1Lt]⟩
                             · ftactic =>
                                 have hv1Ne : br.v1 ≠ vIdBv.toNat := fun h =>
-                                  (by assumption :
-                                      BitVec.zeroExtend 64 (BitVec.ofNat 32 br.v1) ≠ vIdBv)
-                                    ((zext32_eq_bv_iff_qs hv132).mpr h)
+                                  hc ((zext32_eq_bv_iff_qs hv132).mpr h)
                                 exact ⟨rfl, by simp [hv1Ne]⟩
                   · intro J0 hJ0
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hv0Eq : br.v0 = vIdBv.toNat :=
-                            (zext32_eq_bv_iff_qs hv032).mp (by assumption)
-                          have hadd := bv64_add1_toNat_qs (x := cnt) (by omega)
-                          exact ⟨rfl, by simp [hv0Eq, hadd]⟩
+                          have hv0Eq : br.v0 = vIdBv.toNat := (zext32_eq_bv_iff_qs hv032).mp hc
+                          have hCntLt : cnt.toNat + 1 < 2 ^ 64 :=
+                            Nat.lt_of_le_of_lt (Nat.add_le_add_right hCntBound 1) (by decide)
+                          exact ⟨rfl, by simp [hv0Eq, bv64_add1_toNat hCntLt]⟩
                       · ftactic =>
                           have hv0Ne : br.v0 ≠ vIdBv.toNat := fun h =>
-                            (by assumption :
-                                BitVec.zeroExtend 64 (BitVec.ofNat 32 br.v0) ≠ vIdBv)
-                              ((zext32_eq_bv_iff_qs hv032).mpr h)
+                            hc ((zext32_eq_bv_iff_qs hv032).mpr h)
                           exact ⟨rfl, by simp [hv0Ne]⟩
           · ftactic => exact Or.inr rfl
           · ftactic =>
-              have hbEq : b.toNat = branches.length := by omega
+              rename_i hNotLt
+              have hbEq := loop_exit_eq hbLe (hNB ▸ hNotLt)
               have hCntFull : cnt.toNat = qssiIncidentDeg branches vIdBv.toNat := by
                 unfold qssiIncidentDeg; rwa [← hbEq]
               have hne : cnt.toNat ≠ expDegBv.toNat := fun h => hc (BitVec.eq_of_toNat_eq h)
-              exact fail6_iff_qs fun hOk => hne (by rw [hCntFull]; exact hOk.2.2.1)
+              exact fail6_iff_qs fun hOk => hne (hCntFull.trans hOk.2.2.1)
           · ftactic => exact Or.inr rfl
           · ftactic =>
-              have hbEq : b.toNat = branches.length := by omega
+              rename_i hNotLt _
+              have hbEq := loop_exit_eq hbLe (hNB ▸ hNotLt)
               have hCntFull : cnt.toNat = qssiIncidentDeg branches vIdBv.toNat := by
                 unfold qssiIncidentDeg; rwa [← hbEq]
-              exact fail6_iff_qs fun hOk => by have := hOk.2.2.2.1; omega
+              exact fail6_lt_le (hCntFull ▸ hc) fun hOk => hOk.2.2.2.1
           · ftactic => exact Or.inr rfl
           · ftactic =>
-              have hbEq : b.toNat = branches.length := by omega
+              rename_i hNotLt _ _
+              have hbEq := loop_exit_eq hbLe (hNB ▸ hNotLt)
               have hCntFull : cnt.toNat = qssiIncidentDeg branches vIdBv.toNat := by
                 unfold qssiIncidentDeg; rwa [← hbEq]
-              have hodd : cnt.toNat % 2 ≠ 0 := fun h =>
-                hc ((bv64_and1_eq_zero_iff_qs cnt).mpr h)
-              exact fail6_iff_qs fun hOk => hodd (by rw [hCntFull]; exact hOk.2.2.2.2)
+              have hodd : cnt.toNat % 2 ≠ 0 := fun h => hc ((bv64_and1_eq_zero_iff_qs cnt).mpr h)
+              exact fail6_iff_qs fun hOk => hodd (hCntFull ▸ hOk.2.2.2.2)
           · ftactic => exact Or.inl rfl
           · ftactic =>
-              rename_i hEqBv _
-              have hbEq : b.toNat = branches.length := by omega
+              rename_i hNotLt hEqBv hNotLt2
+              have hbEq := loop_exit_eq hbLe (hNB ▸ hNotLt)
               have hCntFull : cnt.toNat = qssiIncidentDeg branches vIdBv.toNat := by
                 unfold qssiIncidentDeg; rwa [← hbEq]
               have hEqE : cnt.toNat = expDegBv.toNat := congrArg BitVec.toNat hEqBv
+              have hGe2 : 2 ≤ cnt.toNat := Nat.le_of_not_lt hNotLt2
               have hEv := (bv64_and1_eq_zero_iff_qs cnt).mp hc
-              exact ⟨fun _ => ⟨hBPos, hBLe, by rw [← hCntFull]; exact hEqE,
-                by rw [← hCntFull]; omega, by rw [← hCntFull]; exact hEv⟩, fun _ => rfl⟩
+              exact ⟨fun _ => ⟨hBPos, hBLe, hCntFull ▸ hEqE, hCntFull ▸ hGe2, hCntFull ▸ hEv⟩,
+                fun _ => rfl⟩
 
 #assert_std3 brep_qssi_check_vert_deg_wp
 
@@ -955,53 +943,32 @@ public theorem brep_qssi_check_verts_wp (Γ : Env)
     (hDeg : Γ.Has "brep_qssi_check_vert_deg" brepQssiCheckVertDegSpec) :
     ∀ xs m Q X, brepQssiCheckVertsSpec xs m Q X →
       Func.wp Γ brep_qssi_check_verts.body xs m Q X := by
-  dsimp [brep_qssi_check_verts]
+  dsimp only [brep_qssi_check_verts]
   rintro ⟨vPtr, nVBv, brPtr, nBrBv, nSBv, ⟨⟩⟩ m Q X ⟨verts, branches, hArrV, hArrB, hNV, hNB, hQ⟩
-  have hLenV := hArrV.1
-  have hLenB := hArrB.1
-  have h0N : (0 : BitVec 64).toNat = 0 := rfl
-  have h1N : (1 : BitVec 64).toNat = 1 := rfl
-  have h2N : (2 : BitVec 64).toNat = 2 := rfl
-  have h3N : (3 : BitVec 64).toNat = 3 := rfl
-  have h16N : (16 : BitVec 64).toNat = 16 := rfl
-  have hMaxN : (4096 : BitVec 64).toNat = 4096 := rfl
-  unfold Func.wp brep_qssi_check_verts_body
+  have hLenV : verts.length < 2 ^ 64 := hNV ▸ nVBv.isLt
+  dsimp only [Func.wp, brep_qssi_check_verts_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        have h0 : verts.length = 0 := by
-          have hn := congrArg BitVec.toNat hc; rw [hNV, h0N] at hn; exact hn
-        exact fail6_iff_qs fun hOk => by have := hOk.1; omega
+    · ftactic => exact fail6_of_bv_eq0 hNV hc fun hOk => hOk.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.1; unfold qssiMaxVerts at this; omega
+    · ftactic => exact fail6_lt_le (hNV ▸ hc) fun hOk => hOk.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        have h0 : branches.length = 0 := by
-          have hn := congrArg BitVec.toNat hc; rw [hNB, h0N] at hn; exact hn
-        exact fail6_iff_qs fun hOk => by have := hOk.2.2.1; omega
+    · ftactic => exact fail6_of_bv_eq0 hNB hc fun hOk => hOk.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.2.2.1; unfold qssiMaxBranches at this; omega
+    · ftactic => exact fail6_lt_le (hNB ▸ hc) fun hOk => hOk.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_qs fun hOk => by have := hOk.2.2.2.2.1; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.2.2.2.2.1; unfold qssiMaxSurfs at this; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.2.1
     ftactic =>
-      rename_i hVne0 _ hBne0 _ _
-      have hVPos : 1 ≤ verts.length := Classical.byContradiction fun h0 =>
-        hVne0 (BitVec.eq_of_toNat_eq (by rw [hNV, h0N]; omega))
-      have hVLe : verts.length ≤ qssiMaxVerts := by unfold qssiMaxVerts; omega
-      have hBPos : 1 ≤ branches.length := Classical.byContradiction fun h0 =>
-        hBne0 (BitVec.eq_of_toNat_eq (by rw [hNB, h0N]; omega))
-      have hBLe : branches.length ≤ qssiMaxBranches := by unfold qssiMaxBranches; omega
-      have hSGe2 : 2 ≤ nSBv.toNat := by omega
-      have hSLe : nSBv.toNat ≤ qssiMaxSurfs := by unfold qssiMaxSurfs; omega
+      rename_i hVne0 hVLeB hBne0 hBLeB hSGe2B
+      have hVPos : 1 ≤ verts.length := pos_of_bv_ne0 hNV hVne0
+      have hVLe : verts.length ≤ qssiMaxVerts := hNV ▸ Nat.le_of_not_lt hVLeB
+      have hBPos : 1 ≤ branches.length := pos_of_bv_ne0 hNB hBne0
+      have hBLe : branches.length ≤ qssiMaxBranches := hNB ▸ Nat.le_of_not_lt hBLeB
+      have hSGe2 : 2 ≤ nSBv.toNat := Nat.le_of_not_lt hSGe2B
+      have hSLe : nSBv.toNat ≤ qssiMaxSurfs := Nat.le_of_not_lt hc
       floop_inv
         (inv := fun (v, ()) ml =>
           ml = m ∧ v.toNat ≤ verts.length ∧
@@ -1014,13 +981,12 @@ public theorem brep_qssi_check_verts_wp (Γ : Env)
             QssiVertDegOk branches k vt.expectedDeg)
         (μ := fun (v, ()) => verts.length - v.toNat)
       · fjump
-        exact ⟨rfl, by omega, fun _ _ hk => by omega⟩
+        exact ⟨rfl, Nat.zero_le _, fun _ _ hk => absurd hk (Nat.not_lt_zero _)⟩
       · rename_i ih hvLe hPrev
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hvLt : v.toNat < verts.length := by omega
-              have hv1Nat := bv64_add1_toNat_qs (x := v) (by omega)
+              have hvLt : v.toNat < verts.length := hNV ▸ hc
               have hV := vertArr_at_bv hArrV v hvLt
               let vt := verts[v.toNat]'hvLt
               have hVid32 := hV.1; have hEd32 := hV.2.1; have hCk32 := hV.2.2.1
@@ -1047,8 +1013,8 @@ public theorem brep_qssi_check_verts_wp (Γ : Env)
                     exact fail6_iff_qs fun hOk => hne (hOk.2.2.2.2.2.2 v.toNat hvLt).1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2 v.toNat hvLt).2.1; omega
+                    exact fail6_lt_le (lt_of_mod32_lt hEd32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2 v.toNat hvLt).2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have hodd : vt.expectedDeg % 2 ≠ 0 := fun h =>
@@ -1057,19 +1023,19 @@ public theorem brep_qssi_check_verts_wp (Γ : Env)
                     exact fail6_iff_qs fun hOk => hodd (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.1; omega
+                    exact fail6_lt_le (lt_of_mod32_gt hCk32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     exact fail6_iff_qs fun hOk => hc (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.1; omega
+                    exact fail6_le_lt (le_of_mod32_ge hSa32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.1; omega
+                    exact fail6_le_lt (le_of_mod32_ge hSb32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have heq : vt.surfA = vt.surfB := (zext32_eq_iff_qs hSa32 hSb32).mp hc
@@ -1077,33 +1043,27 @@ public theorem brep_qssi_check_verts_wp (Γ : Env)
                       (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.2.1 heq
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    have h0 : vt.algDeg = 0 := (zext32_eq_bv_iff_qs hAd32 (b := 0#64)).mp hc
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.2.2.1
-                      dsimp only [vt] at h0; omega
+                    exact fail6_of_bv_eq0 (bv32_zext64_toNat_qs _ hAd32) hc fun hOk =>
+                      (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.2.2.2.1
-                      unfold qssiMaxAlgDeg at this; omega
+                    exact fail6_lt_le (lt_of_mod32_gt hAd32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.2.2.2.1
                 ftactic =>
                   rename_i hVidEqB hEdGeB hEdEvB hCkLeB hFlEqB hSaLtB hSbLtB hSabNeB hAdNe0B
                   have hVidEq : vt.vertId = v.toNat := (zext32_eq_bv_iff_qs hVid32).mp hVidEqB
-                  have hEdGe : 2 ≤ vt.expectedDeg := by dsimp only [vt] at *; omega
+                  have hEdGe : 2 ≤ vt.expectedDeg := le_of_not_mod32_lt hEd32 hEdGeB
                   have hEdEv : vt.expectedDeg % 2 = 0 := by
                     have h1 := (bv64_and1_eq_zero_iff_qs _).mp hEdEvB
                     rwa [bv32_zext64_toNat_qs vt.expectedDeg hEd32] at h1
-                  have hCkLe : vt.critKind ≤ 3 := by dsimp only [vt] at *; omega
-                  have hSaLt : vt.surfA < nSBv.toNat := by dsimp only [vt] at *; omega
-                  have hSbLt : vt.surfB < nSBv.toNat := by dsimp only [vt] at *; omega
+                  have hCkLe : vt.critKind ≤ 3 := le_of_not_mod32_gt hCk32 hCkLeB
+                  have hSaLt : vt.surfA < nSBv.toNat := lt_of_not_mod32_ge hSa32 hSaLtB
+                  have hSbLt : vt.surfB < nSBv.toNat := lt_of_not_mod32_ge hSb32 hSbLtB
                   have hSabNe : vt.surfA ≠ vt.surfB := fun h =>
                     hSabNeB ((zext32_eq_iff_qs hSa32 hSb32).mpr h)
-                  have hAdGe : 1 ≤ vt.algDeg := Classical.byContradiction fun h0 =>
-                    hAdNe0B ((zext32_eq_bv_iff_qs hAd32 (b := 0#64)).mpr (by
-                      change vt.algDeg = (0 : BitVec 64).toNat; rw [h0N]
-                      dsimp only [vt] at *; omega))
-                  have hAdLe : vt.algDeg ≤ qssiMaxAlgDeg := by
-                    unfold qssiMaxAlgDeg; dsimp only [vt] at *; omega
+                  have hAdGe : 1 ≤ vt.algDeg :=
+                    pos_of_bv_ne0 (bv32_zext64_toNat_qs _ hAd32) hAdNe0B
+                  have hAdLe : vt.algDeg ≤ qssiMaxAlgDeg := le_of_not_mod32_gt hAd32 hc
                   apply wp_call_of_spec; apply hDeg
                   dsimp only [vals, Arg.val, brepQssiCheckVertDegSpec]
                   refine ⟨branches, hArrB, hNB, ?_⟩
@@ -1117,23 +1077,17 @@ public theorem brep_qssi_check_verts_wp (Γ : Env)
                           hc (hiff.mpr h)
                         exact fail6_iff_qs fun hOk =>
                           hNotDeg (hOk.2.2.2.2.2.2 v.toNat hvLt).2.2.2.2.2.2.2.2.2.2
+                    · ftactic => exact loop_mu_dec hvLt hLenV
                     · ftactic =>
-                        change verts.length - (v + 1#64).toNat < verts.length - v.toNat; omega
-                    · ftactic =>
-                        have hDegOk : QssiVertDegOk branches v.toNat vt.expectedDeg := hiff.mp hc
-                        refine ⟨rfl, by change (v + 1#64).toNat ≤ verts.length; omega,
-                          fun k hk hkl => ?_⟩
-                        have hkl' : k < (v + 1#64).toNat := hkl
-                        by_cases hkeq : k = v.toNat
-                        · subst hkeq
-                          exact ⟨hVidEq, hEdGe, hEdEv, hCkLe, hFlEqB, hSaLt, hSbLt, hSabNe,
-                            hAdGe, hAdLe, hDegOk⟩
-                        · exact hPrev k hk (by omega)
+                        exact ⟨rfl, loop_step_le hvLt hLenV,
+                          loop_inv_ext hvLt hLenV hPrev
+                            ⟨hVidEq, hEdGe, hEdEv, hCkLe, hFlEqB, hSaLt, hSbLt, hSabNe,
+                             hAdGe, hAdLe, hiff.mp hc⟩⟩
           · ftactic => exact Or.inl rfl
           · ftactic =>
-              have hvEq : v.toNat = verts.length := by omega
+              have hvEq := loop_exit_eq hvLe (hNV ▸ hc)
               exact ⟨fun _ => ⟨hVPos, hVLe, hBPos, hBLe, hSGe2, hSLe,
-                fun k hk => hPrev k hk (by omega)⟩, fun _ => rfl⟩
+                fun k hk => hPrev k hk (hvEq.symm ▸ hk)⟩, fun _ => rfl⟩
 
 #assert_std3 brep_qssi_check_verts_wp
 
@@ -1149,60 +1103,39 @@ public theorem brep_qssi_check_branches_wp (Γ : Env)
     (hVerts : Γ.Has "brep_qssi_check_verts" brepQssiCheckVertsSpec) :
     ∀ xs m Q X, brepQssiCheckBranchesSpec xs m Q X →
       Func.wp Γ brep_qssi_check_branches.body xs m Q X := by
-  dsimp [brep_qssi_check_branches]
+  dsimp only [brep_qssi_check_branches]
   rintro ⟨vPtr, nVBv, brPtr, nBrBv, nSBv, nSecBv, ⟨⟩⟩ m Q X
     ⟨verts, branches, hArrV, hArrB, hNV, hNB, hQ⟩
-  have hLenV := hArrV.1
-  have hLenB := hArrB.1
-  have h0N : (0 : BitVec 64).toNat = 0 := rfl
-  have h2N : (2 : BitVec 64).toNat = 2 := rfl
-  have hMaxN : (4096 : BitVec 64).toNat = 4096 := rfl
-  have hMaxSecN : (16384 : BitVec 64).toNat = 16384 := rfl
-  unfold Func.wp brep_qssi_check_branches_body
+  have hLenB : branches.length < 2 ^ 64 := hNB ▸ nBrBv.isLt
+  dsimp only [Func.wp, brep_qssi_check_branches_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        have h0 : verts.length = 0 := by
-          have hn := congrArg BitVec.toNat hc; rw [hNV, h0N] at hn; exact hn
-        exact fail6_iff_qs fun hOk => by have := hOk.1; omega
+    · ftactic => exact fail6_of_bv_eq0 hNV hc fun hOk => hOk.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.1; unfold qssiMaxVerts at this; omega
+    · ftactic => exact fail6_lt_le (hNV ▸ hc) fun hOk => hOk.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        have h0 : branches.length = 0 := by
-          have hn := congrArg BitVec.toNat hc; rw [hNB, h0N] at hn; exact hn
-        exact fail6_iff_qs fun hOk => by have := hOk.2.2.1; omega
+    · ftactic => exact fail6_of_bv_eq0 hNB hc fun hOk => hOk.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.2.2.1; unfold qssiMaxBranches at this; omega
+    · ftactic => exact fail6_lt_le (hNB ▸ hc) fun hOk => hOk.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_qs fun hOk => by have := hOk.2.2.2.2.1; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.2.2.2.2.1; unfold qssiMaxSurfs at this; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_qs fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.2.2.2.2.2.2.1; unfold qssiMaxSectors at this; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.2.2.2.1
     ftactic =>
-      rename_i hVne0 _ hBne0 _ _ _ _
-      have hVPos : 1 ≤ verts.length := Classical.byContradiction fun h0 =>
-        hVne0 (BitVec.eq_of_toNat_eq (by rw [hNV, h0N]; omega))
-      have hVLe : verts.length ≤ qssiMaxVerts := by unfold qssiMaxVerts; omega
-      have hBPos : 1 ≤ branches.length := Classical.byContradiction fun h0 =>
-        hBne0 (BitVec.eq_of_toNat_eq (by rw [hNB, h0N]; omega))
-      have hBLe : branches.length ≤ qssiMaxBranches := by unfold qssiMaxBranches; omega
-      have hSGe2 : 2 ≤ nSBv.toNat := by omega
-      have hSLe : nSBv.toNat ≤ qssiMaxSurfs := by unfold qssiMaxSurfs; omega
-      have hSecGe2 : 2 ≤ nSecBv.toNat := by omega
-      have hSecLe : nSecBv.toNat ≤ qssiMaxSectors := by unfold qssiMaxSectors; omega
+      rename_i hVne0 hVLeB hBne0 hBLeB hSGe2B hSLeB hSecGe2B
+      have hVPos : 1 ≤ verts.length := pos_of_bv_ne0 hNV hVne0
+      have hVLe : verts.length ≤ qssiMaxVerts := hNV ▸ Nat.le_of_not_lt hVLeB
+      have hBPos : 1 ≤ branches.length := pos_of_bv_ne0 hNB hBne0
+      have hBLe : branches.length ≤ qssiMaxBranches := hNB ▸ Nat.le_of_not_lt hBLeB
+      have hSGe2 : 2 ≤ nSBv.toNat := Nat.le_of_not_lt hSGe2B
+      have hSLe : nSBv.toNat ≤ qssiMaxSurfs := Nat.le_of_not_lt hSLeB
+      have hSecGe2 : 2 ≤ nSecBv.toNat := Nat.le_of_not_lt hSecGe2B
+      have hSecLe : nSecBv.toNat ≤ qssiMaxSectors := Nat.le_of_not_lt hc
       floop_inv
         (inv := fun (curSec, b, ()) ml =>
           ml = m ∧ b.toNat ≤ branches.length ∧
@@ -1219,13 +1152,13 @@ public theorem brep_qssi_check_branches_wp (Γ : Env)
             2 ≤ br.sectorDeg ∧ br.sectorFirst + br.sectorDeg ≤ nSecBv.toNat)
         (μ := fun (_, b, ()) => branches.length - b.toNat)
       · fjump
-        exact ⟨rfl, by omega, rfl, by omega, fun _ _ hk => by omega⟩
+        exact ⟨rfl, Nat.zero_le _, rfl, Nat.zero_le _,
+          fun _ _ hk => absurd hk (Nat.not_lt_zero _)⟩
       · rename_i ih hbLe hCurEq hCurLe hPrev
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hbLt : b.toNat < branches.length := by omega
-              have hb1Nat := bv64_add1_toNat_qs (x := b) (by omega)
+              have hbLt : b.toNat < branches.length := hNB ▸ hc
               have hB := branchArr_at_bv hArrB b hbLt
               let br := branches[b.toNat]'hbLt
               have hBid32 := hB.1; have hSa32 := hB.2.1; have hSb32 := hB.2.2.1
@@ -1265,12 +1198,12 @@ public theorem brep_qssi_check_branches_wp (Γ : Env)
                     exact fail6_iff_qs fun hOk => hne (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.1; omega
+                    exact fail6_le_lt (le_of_mod32_ge hSa32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.1; omega
+                    exact fail6_le_lt (le_of_mod32_ge hSb32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have heq := (zext32_eq_iff_qs hSa32 hSb32).mp hc
@@ -1278,12 +1211,12 @@ public theorem brep_qssi_check_branches_wp (Γ : Env)
                       (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.1 heq
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.1; omega
+                    exact fail6_le_lt (hNV ▸ le_of_mod32_ge hV032 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.1; omega
+                    exact fail6_le_lt (hNV ▸ le_of_mod32_ge hV132 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have h0 := (zext32_eq_bv_iff_qs hUa32 (b := 0#64)).mp hc
@@ -1297,12 +1230,12 @@ public theorem brep_qssi_check_branches_wp (Γ : Env)
                 ftactic =>
                   rename_i hBidEqB hSaLtB hSbLtB hSabNeB hV0LtB hV1LtB hUaNe0B
                   have hBidEq : br.branchId = b.toNat := (zext32_eq_bv_iff_qs hBid32).mp hBidEqB
-                  have hSaLt : br.surfA < nSBv.toNat := by dsimp only [br] at *; omega
-                  have hSbLt : br.surfB < nSBv.toNat := by dsimp only [br] at *; omega
+                  have hSaLt : br.surfA < nSBv.toNat := lt_of_not_mod32_ge hSa32 hSaLtB
+                  have hSbLt : br.surfB < nSBv.toNat := lt_of_not_mod32_ge hSb32 hSbLtB
                   have hSabNe : br.surfA ≠ br.surfB := fun h =>
                     hSabNeB ((zext32_eq_iff_qs hSa32 hSb32).mpr h)
-                  have hV0Lt : br.v0 < verts.length := by dsimp only [br] at *; omega
-                  have hV1Lt : br.v1 < verts.length := by dsimp only [br] at *; omega
+                  have hV0Lt : br.v0 < verts.length := hNV ▸ lt_of_not_mod32_ge hV032 hV0LtB
+                  have hV1Lt : br.v1 < verts.length := hNV ▸ lt_of_not_mod32_ge hV132 hV1LtB
                   have hUaNz : br.uvCurveA ≠ 0 := fun h =>
                     hUaNe0B ((zext32_eq_bv_iff_qs hUa32 (b := 0#64)).mpr h)
                   have hUbNz : br.uvCurveB ≠ 0 := fun h =>
@@ -1316,49 +1249,43 @@ public theorem brep_qssi_check_branches_wp (Γ : Env)
                       fsteps_nogrp
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hTloR hc
                           exact fail6_iff_qs fun hOk =>
-                            hnb (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.1
+                            bv64_shift_gt_1m_qs hTloR hc
+                              (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hThiR hc
                           exact fail6_iff_qs fun hOk =>
-                            hnb (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.1
+                            bv64_shift_gt_1m_qs hThiR hc
+                              (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hge := (bv64_ofInt_sle_true_iff_qs hThiR hTloR).mp hc
-                          exact fail6_iff_qs fun hOk => by
-                            have := (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.1
-                            dsimp only [br] at *; omega
+                          exact fail6_int_le_lt hge fun hOk =>
+                            (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hne : br.sectorFirst ≠ curSec.toNat := fun h =>
-                            hc (BitVec.eq_of_toNat_eq (by rw [bv64_ofNat_toNat_qs hSf64]; exact h))
-                          exact fail6_iff_qs fun hOk => by
-                            have := (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.2.1
-                            rw [← hCurEq] at this; exact hne this
+                            hc (BitVec.eq_of_toNat_eq
+                              (by rw [bv64_ofNat_toNat_of_lt hSf64]; exact h))
+                          exact fail6_iff_qs fun hOk =>
+                            have h1 :=
+                              (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.2.1
+                            hne (h1.trans hCurEq.symm)
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have h1 := bv64_ofNat_toNat_qs hSd64
-                          rw [BitVec.toNat_ofNat] at h1
-                          exact fail6_iff_qs fun hOk => by
-                            have := (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.2.2.1
-                            dsimp only [br] at *; omega
+                          exact fail6_lt_le (lt_of_mod64_lt hSd64 hc) fun hOk =>
+                            (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.2.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have hsub : (nSecBv - curSec).toNat = nSecBv.toNat - curSec.toNat :=
-                            BitVec.toNat_sub_of_le (BitVec.le_def.mpr hCurLe)
-                          have h1 := bv64_ofNat_toNat_qs hSd64
-                          rw [BitVec.toNat_ofNat] at h1
-                          exact fail6_iff_qs fun hOk => by
+                          have hlt := raw_sub64_eq hCurLe ▸ lt_of_mod64_gt hSd64 hc
+                          exact fail6_lt_le hlt fun hOk => by
                             have hs1 :=
                               (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.2.1
                             have hs2 :=
                               (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.2.2.2.2.2.2
-                            dsimp only [br] at *; omega
-                      · ftactic =>
-                          change branches.length - (b + 1#64).toNat <
-                            branches.length - b.toNat; omega
+                            rw [← hCurEq] at hs1; rw [hs1] at hs2
+                            exact Nat.le_sub_of_add_le' hs2
+                      · ftactic => exact loop_mu_dec hbLt hLenB
                       · ftactic =>
                           rename_i hTloHc hThiHc hTltHc hSfEqB hSdGeB
                           have hTloB := bv64_shift_not_gt_1m_qs hTloR hTloHc
@@ -1366,66 +1293,57 @@ public theorem brep_qssi_check_branches_wp (Γ : Env)
                           have hTlt := (bv64_ofInt_sle_false_iff_qs hThiR hTloR).mp hTltHc
                           have hSfEq : br.sectorFirst = curSec.toNat := by
                             have hn := congrArg BitVec.toNat hSfEqB
-                            rwa [bv64_ofNat_toNat_qs hSf64] at hn
-                          have hSdGe : 2 ≤ br.sectorDeg := by
-                            have h1 := bv64_ofNat_toNat_qs hSd64
-                            rw [BitVec.toNat_ofNat] at h1; dsimp only [br] at *; omega
-                          have hsub : (nSecBv - curSec).toNat = nSecBv.toNat - curSec.toNat :=
-                            BitVec.toNat_sub_of_le (BitVec.le_def.mpr hCurLe)
-                          have hSdLe : br.sectorDeg ≤ nSecBv.toNat - curSec.toNat := by
-                            have h1 := bv64_ofNat_toNat_qs hSd64
-                            rw [BitVec.toNat_ofNat] at h1; dsimp only [br] at *; omega
+                            rwa [bv64_ofNat_toNat_of_lt hSf64] at hn
+                          have hSdGe : 2 ≤ br.sectorDeg := le_of_not_mod64_lt hSd64 hSdGeB
+                          have hSdLe : br.sectorDeg ≤ nSecBv.toNat - curSec.toNat :=
+                            raw_sub64_eq hCurLe ▸ le_of_not_mod64_gt hSd64 hc
+                          have hAddLe : curSec.toNat + br.sectorDeg ≤ nSecBv.toNat :=
+                            Nat.add_le_of_le_sub' hCurLe hSdLe
                           have hCurAdd : (curSec + BitVec.ofNat 64 br.sectorDeg).toNat =
                               curSec.toNat + br.sectorDeg := by
-                            rw [BitVec.toNat_add, bv64_ofNat_toNat_qs hSd64,
-                              Nat.mod_eq_of_lt (by omega)]
-                          refine ⟨rfl, by change (b + 1#64).toNat ≤ branches.length; omega,
-                            ?_, ?_, fun k hk hkl => ?_⟩
-                          · change (curSec + BitVec.ofNat 64 br.sectorDeg).toNat =
-                              qssiSectorPrefixSum branches (b + 1#64).toNat
-                            rw [hCurAdd, hb1Nat, qssiSectorPrefixSum_step branches b.toNat hbLt,
-                              ← hCurEq]
-                          · change (curSec + BitVec.ofNat 64 br.sectorDeg).toNat ≤ nSecBv.toNat
-                            dsimp only [br] at *; omega
-                          · have hkl' : k < (b + 1#64).toNat := hkl
-                            by_cases hkeq : k = b.toNat
-                            · subst hkeq
-                              exact ⟨hBidEq, hSaLt, hSbLt, hSabNe, hV0Lt, hV1Lt, hUaNz, hUbNz,
-                                hFlOk, hTloB, hThiB, hTlt, by rw [hSfEq, hCurEq], hSdGe,
-                                by dsimp only [br] at *; omega⟩
-                            · exact hPrev k hk (by omega)
+                            rw [bv64_add_toNat
+                              (by rw [bv64_ofNat_toNat_of_lt hSd64]
+                                  exact Nat.lt_of_le_of_lt hAddLe nSecBv.isLt),
+                              bv64_ofNat_toNat_of_lt hSd64]
+                          refine ⟨rfl, loop_step_le hbLt hLenB, ?_, hCurAdd ▸ hAddLe,
+                            loop_inv_ext hbLt hLenB hPrev
+                              ⟨hBidEq, hSaLt, hSbLt, hSabNe, hV0Lt, hV1Lt, hUaNz, hUbNz,
+                               hFlOk, hTloB, hThiB, hTlt, hSfEq.trans hCurEq, hSdGe,
+                               hSfEq ▸ hAddLe⟩⟩
+                          change (curSec + BitVec.ofNat 64 br.sectorDeg).toNat =
+                            qssiSectorPrefixSum branches (b + 1#64).toNat
+                          rw [hCurAdd, loop_step_toNat hbLt hLenB,
+                            qssiSectorPrefixSum_step branches b.toNat hbLt, ← hCurEq]
                   · intro JFl hJFl
                     sym =>
                       fsteps_nogrp
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           rename_i hne7
-                          exact fail6_iff_qs fun hOk => by
-                            rcases (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.1 with
-                              h7 | h15
-                            · exact hne7 h7
-                            · exact hc h15
+                          exact fail6_iff_qs fun hOk =>
+                            (hOk.2.2.2.2.2.2.2.2.1 b.toNat hbLt).2.2.2.2.2.2.2.2.1.elim hne7 hc
                       · ftactic => exact ⟨rfl, Or.inr hc⟩
                       · ftactic => exact ⟨rfl, Or.inl hc⟩
           · ftactic => exact Or.inr rfl
           · ftactic =>
-              have hbEq : b.toNat = branches.length := by omega
+              rename_i hNotLt
+              have hbEq := loop_exit_eq hbLe (hNB ▸ hNotLt)
               have hne : curSec.toNat ≠ nSecBv.toNat := fun h => hc (BitVec.eq_of_toNat_eq h)
               exact fail6_iff_qs fun hOk => by
                 have hTot := hOk.2.2.2.2.2.2.2.2.2.1
                 rw [← hbEq, ← hCurEq] at hTot; exact hne hTot
           · ftactic =>
-              have hbEq : b.toNat = branches.length := by omega
+              rename_i hNotLt
+              have hbEq := loop_exit_eq hbLe (hNB ▸ hNotLt)
               have hTotEq : qssiSectorPrefixSum branches branches.length = nSecBv.toNat := by
-                have hn := congrArg BitVec.toNat hc
-                rw [← hbEq, ← hCurEq]; exact hn
+                rw [← hbEq, ← hCurEq]; exact congrArg BitVec.toNat hc
               apply wp_call_of_spec; apply hVerts
               dsimp only [vals, Arg.val, brepQssiCheckVertsSpec]
               refine ⟨verts, branches, hArrV, hArrB, hNV, hNB, ?_⟩
               intro rc hrc hiff
               exact hQ rc hrc ⟨fun h1 =>
                 ⟨hVPos, hVLe, hBPos, hBLe, hSGe2, hSLe, hSecGe2, hSecLe,
-                 fun k hk => hPrev k hk (by omega), hTotEq, hiff.mp h1⟩,
+                 fun k hk => hPrev k hk (hbEq.symm ▸ hk), hTotEq, hiff.mp h1⟩,
                 fun hOk => hiff.mpr hOk.2.2.2.2.2.2.2.2.2.2⟩
 
 #assert_std3 brep_qssi_check_branches_wp
@@ -1445,45 +1363,32 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
     (hJet : Γ.Has "brep_qssi_sector_jet_lt" brepQssiSectorJetLtSpec) :
     ∀ xs m Q X, brepQssiCheckOneBranchSectorsSpec xs m Q X →
       Func.wp Γ brep_qssi_check_one_branch_sectors.body xs m Q X := by
-  dsimp [brep_qssi_check_one_branch_sectors]
+  dsimp only [brep_qssi_check_one_branch_sectors]
   rintro ⟨secPtr, sfBv, sdBv, bidBv, nCBv, nFBv, ⟨⟩⟩ m Q X
     ⟨sectors, hArrSec, hSecMaxLen, hRangeLe, hQ⟩
-  have hLenSec := hArrSec.1
-  have h0N : (0 : BitVec 64).toNat = 0 := rfl
-  have h1N : (1 : BitVec 64).toNat = 1 := rfl
-  have h2N : (2 : BitVec 64).toNat = 2 := rfl
-  have hMaxSecN : (16384 : BitVec 64).toNat = 16384 := rfl
-  have hMaxCN : (4096 : BitVec 64).toNat = 4096 := rfl
-  have hMaxFN : (16384 : BitVec 64).toNat = 16384 := rfl
-  unfold Func.wp brep_qssi_check_one_branch_sectors_body
+  have hLenSec : sectors.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt hSecMaxLen (by decide)
+  dsimp only [Func.wp, brep_qssi_check_one_branch_sectors_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_qs fun hOk => by have := hOk.1; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.1
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_qs fun hOk => by have := hOk.2.2.2.2.1; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.2.2.2.2.1; unfold qssiMaxCells at this; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        have h0 : nFBv.toNat = 0 := by
-          have hn := congrArg BitVec.toNat hc; rwa [h0N] at hn
-        exact fail6_iff_qs fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
+    · ftactic => exact fail6_of_bv_eq0 rfl hc fun hOk => hOk.2.2.2.2.2.2.1
     · ftactic => exact Or.inr rfl
-    · ftactic =>
-        exact fail6_iff_qs fun hOk => by
-          have := hOk.2.2.2.2.2.2.2.1; unfold qssiMaxFaces at this; omega
+    · ftactic => exact fail6_lt_le hc fun hOk => hOk.2.2.2.2.2.2.2.1
     ftactic =>
-      rename_i _ _ _ hFne0
-      have hSdGe2 : 2 ≤ sdBv.toNat := by omega
-      have hSdLe : sdBv.toNat ≤ qssiMaxSectors := by unfold qssiMaxSectors; omega
-      have hCGe2 : 2 ≤ nCBv.toNat := by omega
-      have hCLe : nCBv.toNat ≤ qssiMaxCells := by unfold qssiMaxCells; omega
-      have hFPos : 1 ≤ nFBv.toNat := Classical.byContradiction fun h0 =>
-        hFne0 (BitVec.eq_of_toNat_eq (by rw [h0N]; omega))
-      have hFLe : nFBv.toNat ≤ qssiMaxFaces := by unfold qssiMaxFaces; omega
+      rename_i hSdGe2B hSdLeB _ hCGe2B hCLeB hFne0
+      have hSdGe2 : 2 ≤ sdBv.toNat := Nat.le_of_not_lt hSdGe2B
+      have hSdLe : sdBv.toNat ≤ qssiMaxSectors := Nat.le_of_not_lt hSdLeB
+      have hCGe2 : 2 ≤ nCBv.toNat := Nat.le_of_not_lt hCGe2B
+      have hCLe : nCBv.toNat ≤ qssiMaxCells := Nat.le_of_not_lt hCLeB
+      have hFPos : 1 ≤ nFBv.toNat := pos_of_bv_ne0 rfl hFne0
+      have hFLe : nFBv.toNat ≤ qssiMaxFaces := Nat.le_of_not_lt hc
       floop_inv
         (inv := fun (k, ()) ml =>
           ml = m ∧ k.toNat ≤ sdBv.toNat ∧
@@ -1496,16 +1401,17 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
               (sectors[sfBv.toNat + j + 1]'hidx2)))
         (μ := fun (k, ()) => sdBv.toNat - k.toNat)
       · fjump
-        exact ⟨rfl, by omega, fun _ _ _ hj => by omega, fun _ _ _ _ hj => by omega⟩
+        exact ⟨rfl, Nat.zero_le _, fun _ _ _ hj => absurd hj (Nat.not_lt_zero _),
+          fun _ _ _ _ hj => absurd hj (Nat.not_lt_zero _)⟩
       · rename_i ih hkLe hPrevS hPrevStep
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hkLt : k.toNat < sdBv.toNat := by omega
-              have hk1Nat := bv64_add1_toNat_qs (x := k) (by omega)
-              have hIdxNat : (sfBv + k).toNat = sfBv.toNat + k.toNat := by
-                rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-              have hIdxLt : sfBv.toNat + k.toNat < sectors.length := by omega
+              have hkLt : k.toNat < sdBv.toNat := hc
+              have hIdxLt : sfBv.toNat + k.toNat < sectors.length :=
+                Nat.lt_of_lt_of_le (Nat.add_lt_add_left hkLt _) hRangeLe
+              have hIdxNat : (sfBv + k).toNat = sfBv.toNat + k.toNat :=
+                bv64_add_toNat (Nat.lt_trans hIdxLt hLenSec)
               have hS := sectorArr_at_idx hArrSec (sfBv + k) hIdxNat hIdxLt
               let s := sectors[sfBv.toNat + k.toNat]'hIdxLt
               have hBid32 := hS.1; have hFid32 := hS.2.1; have hCw32 := hS.2.2.1
@@ -1539,16 +1445,16 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
                       hne (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.1; omega
+                    exact fail6_le_lt (le_of_mod32_ge hFid32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.1; omega
+                    exact fail6_le_lt (le_of_mod32_ge hCw32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.1; omega
+                    exact fail6_le_lt (le_of_mod32_ge hCcw32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.1
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have heq := (zext32_eq_iff_qs hCw32 hCcw32).mp hc
@@ -1556,17 +1462,17 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
                       (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.1 heq
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_qs fun hOk => by
-                      have := (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.1; omega
+                    exact fail6_lt_le (lt_of_mod32_gt hOri32 hc) fun hOk =>
+                      (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.1
                 ftactic =>
                   rename_i hBidEqB hFidLtB hCwLtB hCcwLtB hCwNeB
                   have hBidEq : s.branchId = bidBv.toNat := (zext32_eq_bv_iff_qs hBid32).mp hBidEqB
-                  have hFidLt : s.faceId < nFBv.toNat := by dsimp only [s]; omega
-                  have hCwLt : s.cellCw < nCBv.toNat := by dsimp only [s]; omega
-                  have hCcwLt : s.cellCcw < nCBv.toNat := by dsimp only [s]; omega
+                  have hFidLt : s.faceId < nFBv.toNat := lt_of_not_mod32_ge hFid32 hFidLtB
+                  have hCwLt : s.cellCw < nCBv.toNat := lt_of_not_mod32_ge hCw32 hCwLtB
+                  have hCcwLt : s.cellCcw < nCBv.toNat := lt_of_not_mod32_ge hCcw32 hCcwLtB
                   have hCwNe : s.cellCw ≠ s.cellCcw := fun h =>
                     hCwNeB ((zext32_eq_iff_qs hCw32 hCcw32).mpr h)
-                  have hOriLe : s.orientBit ≤ 1 := by dsimp only [s]; omega
+                  have hOriLe : s.orientBit ≤ 1 := le_of_not_mod32_gt hOri32 hc
                   clear hBid32 hFid32 hCcw32 hOri32 hBidEqB hFidLtB hCwLtB hCcwLtB hCwNeB
                   apply wp_join_group (ts := [])
                     (P := fun _ ml => m = ml ∧
@@ -1577,28 +1483,29 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
                       fsteps_nogrp
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hTxR hc
                           exact fail6_iff_qs fun hOk =>
-                            hnb (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.1
+                            bv64_shift_gt_1m_qs hTxR hc
+                              (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hTyR hc
                           exact fail6_iff_qs fun hOk =>
-                            hnb (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.2.1
+                            bv64_shift_gt_1m_qs hTyR hc
+                              (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
-                          have hnb := bv64_shift_gt_1m_qs hKpR hc
                           exact fail6_iff_qs fun hOk =>
-                            hnb (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.2.2.1
+                            bv64_shift_gt_1m_qs hKpR hc
+                              (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.2.2.1
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have ⟨hx0Bv, hy0Bv⟩ := (bv64_or_eq_zero_iff_qs _ _).mp hc
                           have hx0 := (bv64_ofInt_eq_zero_iff_qs hTxR).mp hx0Bv
                           have hy0 := (bv64_ofInt_eq_zero_iff_qs hTyR).mp hy0Bv
                           exact fail6_iff_qs fun hOk => by
-                            have hnz :=
-                              (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.2.2.2
-                            rcases hnz with h | h <;> omega
+                            rcases (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.2.1.2.2.2
+                              with h | h
+                            · exact h hx0
+                            · exact h hy0
                       ftactic =>
                         rename_i hTxHc hTyHc hKpHc
                         have hTxB := bv64_shift_not_gt_1m_qs hTxR hTxHc
@@ -1618,55 +1525,55 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
                           hBidEq hFidLt hCwLt hCcwLt hCwNe hOriLe hFlOk
                         apply wp_join_group (ts := [])
                           (P := fun _ ml => m = ml ∧
-                            ∀ (_ : 0 < k.toNat)
-                              (hidxP : sfBv.toNat + (k.toNat - 1) < sectors.length),
-                              QssiSecPairOk (sectors[sfBv.toNat + (k.toNat - 1)]'hidxP) s)
+                            ∀ (j : Nat), j + 1 = k.toNat →
+                              ∀ (hidxP : sfBv.toNat + j < sectors.length),
+                                QssiSecPairOk (sectors[sfBv.toNat + j]'hidxP) s)
                         · rintro _JStep ⟨⟩ ml ⟨rfl, hStepOk⟩
                           sym =>
                             fsteps_nogrp
+                            · ftactic => exact loop_mu_dec hkLt sdBv.isLt
                             · ftactic =>
-                                change sdBv.toNat - (k + 1#64).toNat <
-                                  sdBv.toNat - k.toNat; omega
-                            · ftactic =>
-                                refine ⟨rfl, by change (k + 1#64).toNat ≤ sdBv.toNat; omega,
+                                refine ⟨rfl, loop_step_le hkLt sdBv.isLt,
                                   fun j hj hidxj hjl => ?_,
                                   fun j hjn hidx1 hidx2 hjl => ?_⟩
-                                · have hjl' : j < (k + 1#64).toNat := hjl
-                                  by_cases hjeq : j = k.toNat
-                                  · subst hjeq; exact hEntryOk
-                                  · exact hPrevS j hj hidxj (by omega)
-                                · have hjl' : j + 1 < (k + 1#64).toNat := hjl
-                                  by_cases hjeq : j + 1 = k.toNat
-                                  · have hjEq : j = k.toNat - 1 := by omega
-                                    have hres := hStepOk (by omega) (by omega)
-                                    have h1 : sectors[sfBv.toNat + j]'hidx1 =
-                                        sectors[sfBv.toNat + (k.toNat - 1)]'(by omega) := by
-                                      simp [hjEq]
-                                    have h2 : sectors[sfBv.toNat + j + 1]'hidx2 = s := by
-                                      have : sfBv.toNat + j + 1 = sfBv.toNat + k.toNat := by omega
-                                      simp [s, this]
-                                    rw [h1, h2]; exact hres
-                                  · exact hPrevStep j hjn hidx1 hidx2 (by omega)
+                                · have hjl' : j < k.toNat + 1 :=
+                                    loop_step_toNat hkLt sdBv.isLt ▸ hjl
+                                  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hjl') with hlt | rfl
+                                  · exact hPrevS j hj hidxj hlt
+                                  · exact hEntryOk
+                                · have hjl' : j + 1 < k.toNat + 1 :=
+                                    loop_step_toNat hkLt sdBv.isLt ▸ hjl
+                                  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hjl') with hlt | hjeq
+                                  · exact hPrevStep j hjn hidx1 hidx2 hlt
+                                  · have h2 : sectors[sfBv.toNat + j + 1]'hidx2 = s := by
+                                      have hEq : sfBv.toNat + j + 1 = sfBv.toNat + k.toNat := by
+                                        rw [Nat.add_assoc, hjeq]
+                                      simp [s, hEq]
+                                    rw [h2]; exact hStepOk j hjeq hidx1
                         · intro JStep hJStep
                           clear hEntryOk
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have hkPos : 0 < k.toNat := by omega
-                                have h1p : (1#64 : BitVec 64).toNat = 1 := rfl
-                                have hPrvNat : (sfBv + k - 1#64).toNat =
-                                    sfBv.toNat + (k.toNat - 1) := by
-                                  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-                                    (by rw [hIdxNat, h1p]; omega)), hIdxNat, h1p]
-                                  omega
-                                have hPrvLt : sfBv.toNat + (k.toNat - 1) < sectors.length := by
-                                  omega
+                                have hkPos : 1 ≤ k.toNat := hc
+                                let j := k.toNat - 1
+                                have hj1 : j + 1 = k.toNat := Nat.sub_add_cancel hkPos
+                                have hjLtK : j < k.toNat := hj1 ▸ Nat.lt_succ_self j
+                                have hjLtSd : j < sdBv.toNat := Nat.lt_trans hjLtK hkLt
+                                have hEqIdx : sfBv.toNat + j + 1 = sfBv.toNat + k.toNat := by
+                                  rw [Nat.add_assoc, hj1]
+                                have hPrvNat : (sfBv + k - 1#64).toNat = sfBv.toNat + j := by
+                                  have hLe1 : (1#64 : BitVec 64).toNat ≤ (sfBv + k).toNat := by
+                                    rw [hIdxNat]; exact Nat.le_trans hkPos (Nat.le_add_left ..)
+                                  rw [bv64_sub_toNat hLe1, hIdxNat]
+                                  exact Nat.add_sub_assoc hkPos sfBv.toNat
+                                have hPrvLt : sfBv.toNat + j < sectors.length :=
+                                  Nat.lt_trans (Nat.add_lt_add_left hjLtK _) hIdxLt
                                 have hSp := sectorArr_at_idx hArrSec (sfBv + k - 1#64)
                                   hPrvNat hPrvLt
-                                let sp := sectors[sfBv.toNat + (k.toNat - 1)]'hPrvLt
+                                let sp := sectors[sfBv.toNat + j]'hPrvLt
                                 have hSpCcw32 := hSp.2.2.2.1
-                                have hSpJet :=
-                                  (hPrevS (k.toNat - 1) (by omega) hPrvLt (by omega)).2.2.2.2.2.2.2
+                                have hSpJet := (hPrevS j hjLtSd hPrvLt hjLtK).2.2.2.2.2.2.2
                                 apply wp_call_of_spec; apply hJet
                                 dsimp only [vals, Arg.val, brepQssiSectorJetLtSpec]
                                 refine ⟨sp, s, hSp, hS, hSpJet, hJetOk, ?_⟩
@@ -1679,14 +1586,11 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
                                       have hNotLt : ¬ qssiSectorJetLt sp s := fun h =>
                                         hc (hiff.mpr h)
                                       exact fail6_iff_qs fun hOk => by
-                                        have h1 := ((hOk.2.2.2.2.2.2.2.2.1 (k.toNat - 1)
-                                          (by omega) hPrvLt).2.2.2.2.2.2.2.2
-                                          (by omega) (by omega)).1
-                                        have hEqIdx :
-                                            sfBv.toNat + (k.toNat - 1) + 1 =
-                                              sfBv.toNat + k.toNat := by omega
+                                        have h1 := ((hOk.2.2.2.2.2.2.2.2.1 j hjLtSd
+                                          hPrvLt).2.2.2.2.2.2.2.2 (hj1.symm ▸ hkLt)
+                                          (hEqIdx.symm ▸ hIdxLt)).1
                                         have hS2 :
-                                            sectors[sfBv.toNat + (k.toNat - 1) + 1]'(by omega) =
+                                            sectors[sfBv.toNat + j + 1]'(hEqIdx.symm ▸ hIdxLt) =
                                               s := by simp [s, hEqIdx]
                                         rw [hS2] at h1; exact hNotLt h1
                                   ftactic =>
@@ -1700,45 +1604,49 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
                                           have hne : sp.cellCcw ≠ s.cellCw := fun h =>
                                             hc ((zext32_eq_iff_qs hSpCcw32 hCw32).mpr h)
                                           exact fail6_iff_qs fun hOk => by
-                                            have h1 := ((hOk.2.2.2.2.2.2.2.2.1 (k.toNat - 1)
-                                              (by omega) hPrvLt).2.2.2.2.2.2.2.2
-                                              (by omega) (by omega)).2
-                                            have hEqIdx :
-                                                sfBv.toNat + (k.toNat - 1) + 1 =
-                                                  sfBv.toNat + k.toNat := by omega
+                                            have h1 := ((hOk.2.2.2.2.2.2.2.2.1 j hjLtSd
+                                              hPrvLt).2.2.2.2.2.2.2.2 (hj1.symm ▸ hkLt)
+                                              (hEqIdx.symm ▸ hIdxLt)).2
                                             have hS2 :
-                                                sectors[sfBv.toNat + (k.toNat - 1) + 1]'(by omega) =
+                                                sectors[sfBv.toNat + j + 1]'(hEqIdx.symm ▸ hIdxLt) =
                                                   s := by simp [s, hEqIdx]
                                             rw [hS2] at h1; exact hne h1
                                       · ftactic =>
                                           have hCcwEq : sp.cellCcw = s.cellCw :=
                                             (zext32_eq_iff_qs hSpCcw32 hCw32).mp hc
-                                          exact ⟨rfl, fun _ _ => ⟨hJetLt, hCcwEq⟩⟩
+                                          refine ⟨rfl, fun j' hj' hidxP => ?_⟩
+                                          have hjEq : j' = j := Nat.succ.inj (hj'.trans hj1.symm)
+                                          subst hjEq; exact ⟨hJetLt, hCcwEq⟩
                             · ftactic =>
-                                exact ⟨rfl, fun hkPos _ => by omega⟩
+                                have hk0 := Nat.eq_zero_of_le_zero (Nat.le_of_not_lt hc)
+                                exact ⟨rfl, fun j hjeq =>
+                                  absurd (hjeq.trans hk0) (Nat.succ_ne_zero j)⟩
                   · intro JFl hJFl
                     sym =>
                       fsteps_nogrp
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           rename_i hne1
-                          exact fail6_iff_qs fun hOk => by
-                            rcases (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.1 with
-                              h1 | h3
-                            · exact hne1 h1
-                            · exact hc h3
+                          exact fail6_iff_qs fun hOk =>
+                            (hOk.2.2.2.2.2.2.2.2.1 k.toNat hkLt hIdxLt).2.2.2.2.2.2.1.elim hne1 hc
                       · ftactic => exact ⟨rfl, Or.inr hc⟩
                       · ftactic => exact ⟨rfl, Or.inl hc⟩
           · ftactic =>
-              have hkEq : k.toNat = sdBv.toNat := by omega
+              have hkEq := loop_exit_eq hkLe hc
+              have hSdPos : 1 ≤ sdBv.toNat := Nat.le_trans (by decide) hSdGe2
+              have hAddNat : (sfBv + sdBv).toNat = sfBv.toNat + sdBv.toNat :=
+                bv64_add_toNat (Nat.lt_of_le_of_lt hRangeLe hLenSec)
               have hLastNat : (sfBv + sdBv - 1#64).toNat = sfBv.toNat + sdBv.toNat - 1 := by
-                have h1p : (1#64 : BitVec 64).toNat = 1 := rfl
-                have hadd : (sfBv + sdBv).toNat = sfBv.toNat + sdBv.toNat := by
-                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hadd, h1p]; omega)),
-                  hadd, h1p]
-              have hLastLt : sfBv.toNat + sdBv.toNat - 1 < sectors.length := by omega
-              have hFirstLt : sfBv.toNat < sectors.length := by omega
+                rw [bv64_sub_toNat
+                  (by rw [hAddNat]; exact Nat.le_trans hSdPos (Nat.le_add_left ..)),
+                  hAddNat]; rfl
+              have hLastLt : sfBv.toNat + sdBv.toNat - 1 < sectors.length :=
+                Nat.lt_of_lt_of_le
+                  (Nat.sub_lt (Nat.lt_of_lt_of_le (by decide)
+                    (Nat.le_trans hSdGe2 (Nat.le_add_left ..))) (by decide))
+                  hRangeLe
+              have hFirstLt : sfBv.toNat < sectors.length :=
+                Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right hSdPos) hRangeLe
               have hSL := sectorArr_at_idx hArrSec (sfBv + sdBv - 1#64) hLastNat hLastLt
               have hSF := sectorArr_at_idx hArrSec sfBv rfl hFirstLt
               have hLCcw32 := hSL.2.2.2.1
@@ -1762,10 +1670,10 @@ public theorem brep_qssi_check_one_branch_sectors_wp (Γ : Env)
                     exact ⟨fun _ => ⟨hSdGe2, hSdLe, hRangeLe, hSecMaxLen, hCGe2, hCLe,
                       hFPos, hFLe,
                       fun j hj hidx =>
-                        let h1 := hPrevS j hj hidx (by omega)
+                        let h1 := hPrevS j hj hidx (hkEq.symm ▸ hj)
                         ⟨h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1,
                          h1.2.2.2.2.2.2.1, h1.2.2.2.2.2.2.2,
-                         fun hjn hidx2 => hPrevStep j hjn hidx hidx2 (by omega)⟩,
+                         fun hjn hidx2 => hPrevStep j hjn hidx hidx2 (hkEq.symm ▸ hjn)⟩,
                       fun _ _ => hWrapEq⟩, fun _ => rfl⟩
 
 #assert_std3 brep_qssi_check_one_branch_sectors_wp

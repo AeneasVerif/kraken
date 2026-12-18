@@ -12,11 +12,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.MasterSoundness
 import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
-import LeanQbe.T.Examples.Flint.Proofs.RealGrind
 import Init.Data.Rat.Lemmas
-import Init.Grind.Ordered.Rat
-import Init.Grind
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -47,6 +43,200 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit
+  (at_mul_lt_of_pos_left at_mul_lt_of_pos_right ball_coord_diff_ab bsp_inv_one unit_interp_cb)
+
+/-! ## 0. Pure-Kernel `CReal` / `Rat` Micro-Kit -/
+
+private local instance : Std.Associative (α := CReal) (· + ·) := ⟨CReal.add_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add_comm⟩
+private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
+
+private theorem c_two_eq : (2 : CReal) = 1 + 1 := by
+  change CReal.ofRat (2 : Rat) = CReal.ofRat 1 + CReal.ofRat 1
+  rw [← CReal.ofRat_add]
+  exact congrArg CReal.ofRat (by
+    change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat)
+    rw [← Rat.natCast_add])
+
+private theorem c_two_pos : (0 : CReal) < 2 :=
+  cReal_ofRat_lt_iff.mpr (by decide)
+
+private theorem c_lt_le {a b c : CReal} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  ⟨CReal.le_trans h1.1 h2, fun heq => h1.2 (CReal.le_antisymm h1.1 (heq ▸ h2))⟩
+
+private theorem c_le_lt {a b c : CReal} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  ⟨CReal.le_trans h1 h2.1, fun heq => h2.2 (CReal.le_antisymm h2.1 (heq ▸ h1))⟩
+
+private theorem c_lt_tr {a b c : CReal} (h1 : a < b) (h2 : b < c) : a < c :=
+  c_lt_le h1 h2.1
+
+private theorem c_not_le_of_lt {a b : CReal} (h : a < b) : ¬ (b ≤ a) :=
+  fun hba => h.2 (CReal.le_antisymm h.1 hba)
+
+private theorem c_lt_of_not_le {a b : CReal} (h : ¬ (b ≤ a)) : a < b :=
+  (CReal.le_total a b).elim (fun hab => ⟨hab, fun heq => h (heq ▸ CReal.le_refl _)⟩)
+    (fun hba => absurd hba h)
+
+private theorem c_add_lt_r {a b : CReal} (c : CReal) (h : a < b) : a + c < b + c :=
+  ⟨CReal.add_le_add_right c h.1, fun heq => h.2 (by
+    have h1 := congrArg (· + -c) heq
+    rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
+      CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h1)⟩
+
+private theorem c_add_lt_l {a b : CReal} (c : CReal) (h : a < b) : c + a < c + b := by
+  rw [CReal.add_comm c a, CReal.add_comm c b]; exact c_add_lt_r c h
+
+private theorem c_sub_pos {a b : CReal} (h : a < b) : (0 : CReal) < b - a := by
+  have h1 := c_add_lt_r (-a) h
+  rwa [CReal.add_neg_cancel, ← CReal.sub_eq_add_neg] at h1
+
+private theorem c_lt_of_sub_pos {a b : CReal} (h : (0 : CReal) < b - a) : a < b := by
+  have h1 := c_add_lt_r a h
+  rwa [CReal.zero_add, CReal.sub_eq_add_neg, CReal.add_assoc, CReal.neg_add_cancel,
+    CReal.add_zero] at h1
+
+private theorem c_add_le_lt {a b c d : CReal} (h1 : a ≤ b) (h2 : c < d) : a + c < b + d :=
+  c_le_lt (CReal.add_le_add_right c h1) (c_add_lt_l b h2)
+
+private theorem c_half_add_half (a : CReal) : a / (2 : CReal) + a / (2 : CReal) = a := by
+  calc a / (2 : CReal) + a / (2 : CReal)
+      = a / (2 : CReal) * (1 + 1) := by rw [CReal.mul_add, CReal.mul_one]
+    _ = a / (2 : CReal) * (2 : CReal) := by rw [← c_two_eq]
+    _ = a := by
+        rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm _ (2 : CReal),
+          CReal.mul_inv_cancel c_two_pos.2.symm, CReal.mul_one]
+
+private theorem c_half_lt {r : CReal} (hr : (0 : CReal) < r) : r / (2 : CReal) < r := by
+  have h := c_add_lt_l (r / (2 : CReal)) (cReal_half_pos hr)
+  rwa [CReal.add_zero, c_half_add_half] at h
+
+private theorem c_mid_bounds {a b : CReal} (hab : a < b) :
+    a < (a + b) / (2 : CReal) ∧ (a + b) / (2 : CReal) < b := by
+  have hdiv : (a + b) / (2 : CReal) = a / (2 : CReal) + b / (2 : CReal) := by
+    rw [CReal.div_eq_mul_inv, CReal.add_mul, ← CReal.div_eq_mul_inv, ← CReal.div_eq_mul_inv]
+  have hlt : a / (2 : CReal) < b / (2 : CReal) := by
+    have h2i : (0 : CReal) < (2 : CReal)⁻¹ := CRealBridgeKit.at_inv_pos c_two_pos
+    rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
+    exact at_mul_lt_of_pos_right hab h2i
+  rw [hdiv]
+  refine ⟨?_, ?_⟩
+  · have h := c_add_lt_l (a / (2 : CReal)) hlt; rwa [c_half_add_half] at h
+  · have h := c_add_lt_r (b / (2 : CReal)) hlt; rwa [c_half_add_half] at h
+
+private theorem c_neg_mul_neg (a b : CReal) : (-a) * (-b) = a * b := by
+  rw [CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]
+
+private theorem c_sub_add_cancel (a b : CReal) : a - b + b = a := by
+  rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.neg_add_cancel, CReal.add_zero]
+
+private theorem c_add_sub_cancel (a b : CReal) : a + b - b = a := by
+  rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero]
+
+private theorem c_sub_sub_cancel (a b : CReal) : a - (a - b) = b := by
+  rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg,
+    ← CReal.add_assoc, CReal.add_neg_cancel, CReal.zero_add]
+
+private theorem c_sub_add_left (a b : CReal) : a - (a + b) = -b := by
+  rw [CReal.sub_eq_add_neg, CReal.neg_add, ← CReal.add_assoc, CReal.add_neg_cancel, CReal.zero_add]
+
+private theorem c_lerp_const (t a : CReal) : (1 - t) * a + t * a = a := by
+  rw [← CReal.add_mul, c_sub_add_cancel, CReal.one_mul]
+
+private theorem c_bilerp_u (u v a b : CReal) :
+    ((1 - u) * (1 - v)) * a + ((1 - u) * v) * a + (u * (1 - v)) * b + (u * v) * b =
+      a + u * (b - a) := by
+  have h1 : ((1 - u) * (1 - v)) * a + ((1 - u) * v) * a = (1 - u) * a := by
+    calc ((1 - u) * (1 - v)) * a + ((1 - u) * v) * a
+        = (1 - u) * ((1 - v) * a + v * a) := by simp only [CReal.mul_add]; ac_rfl
+      _ = (1 - u) * a := by rw [c_lerp_const]
+  have h2 : (u * (1 - v)) * b + (u * v) * b = u * b := by
+    calc (u * (1 - v)) * b + (u * v) * b
+        = u * ((1 - v) * b + v * b) := by simp only [CReal.mul_add]; ac_rfl
+      _ = u * b := by rw [c_lerp_const]
+  rw [h1, CReal.add_assoc, h2, CReal.sub_mul, CReal.one_mul, CReal.mul_sub,
+    CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]
+  ac_rfl
+
+private theorem c_bilerp_v (u v a b : CReal) :
+    ((1 - u) * (1 - v)) * a + ((1 - u) * v) * b + (u * (1 - v)) * a + (u * v) * b =
+      a + v * (b - a) := by
+  calc ((1 - u) * (1 - v)) * a + ((1 - u) * v) * b + (u * (1 - v)) * a + (u * v) * b
+      = ((1 - v) * (1 - u)) * a + ((1 - v) * u) * a + (v * (1 - u)) * b + (v * u) * b := by
+          ac_rfl
+    _ = a + v * (b - a) := c_bilerp_u v u a b
+
+private theorem c_bilerp_const (u v a : CReal) :
+    ((1 - u) * (1 - v)) * a + ((1 - u) * v) * a + (u * (1 - v)) * a + (u * v) * a = a := by
+  rw [c_bilerp_u, CReal.sub_self, CReal.mul_zero, CReal.add_zero]
+
+private theorem r_min_le_left (a b : Rat) : min a b ≤ a := by
+  show (if a ≤ b then a else b) ≤ a
+  split
+  · exact Rat.le_refl
+  · next h => exact Rat.le_of_lt (Rat.not_le.mp h)
+
+private theorem r_min_le_right (a b : Rat) : min a b ≤ b := by
+  show (if a ≤ b then a else b) ≤ b
+  split
+  · next h => exact h
+  · exact Rat.le_refl
+
+private theorem r_lt_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun hca => Rat.not_le.mpr h1 (Rat.le_trans h2 hca)
+
+private theorem r_le_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun hca => Rat.not_le.mpr h2 (Rat.le_trans hca h1)
+
+private theorem r_lt_tr {a b c : Rat} (h1 : a < b) (h2 : b < c) : a < c :=
+  r_lt_le h1 (Rat.le_of_lt h2)
+
+private theorem r_lt_add_one (a : Rat) : a < a + 1 := by
+  have h := (Rat.add_lt_add_left (c := a)).mpr (by decide : (0 : Rat) < 1)
+  rwa [Rat.add_zero] at h
+
+private theorem r_sub_one_lt (a : Rat) : a - 1 < a := by
+  have h := (Rat.add_lt_add_right (c := -1)).mpr (r_lt_add_one (a - 1))
+  have h1 : a - 1 + 1 = a := by
+    rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_comm (-1) 1, Rat.add_neg_cancel, Rat.add_zero]
+  rw [h1] at h
+  exact r_lt_add_one (a - 1) |> fun h2 => by rwa [h1] at h2
+
+private theorem r_mid_bounds {a b : Rat} (hab : a < b) :
+    a < (a + b) / 2 ∧ (a + b) / 2 < b := by
+  have h1 : (0 : Rat) < (2 : Rat)⁻¹ := Rat.inv_pos.mpr (by decide)
+  have h2 : (2 : Rat) * (2 : Rat)⁻¹ = 1 := Rat.mul_inv_cancel 2 (by decide)
+  have hhalf : ∀ x : Rat, x * (2 : Rat)⁻¹ + x * (2 : Rat)⁻¹ = x := fun x => by
+    have h2e : (1 : Rat) + 1 = 2 := by
+      change ((1 : Nat) : Rat) + ((1 : Nat) : Rat) = ((2 : Nat) : Rat); rw [← Rat.natCast_add]
+    calc x * (2 : Rat)⁻¹ + x * (2 : Rat)⁻¹
+        = x * ((1 + 1) * (2 : Rat)⁻¹) := by rw [Rat.add_mul, Rat.one_mul, Rat.mul_add]
+      _ = x * (2 * (2 : Rat)⁻¹) := by rw [h2e]
+      _ = x := by rw [h2, Rat.mul_one]
+  have hlt : a * (2 : Rat)⁻¹ < b * (2 : Rat)⁻¹ := Rat.mul_lt_mul_of_pos_right hab h1
+  rw [Rat.div_def, Rat.add_mul]
+  refine ⟨?_, ?_⟩
+  · have h := (Rat.add_lt_add_left (c := a * (2 : Rat)⁻¹)).mpr hlt; rwa [hhalf] at h
+  · have h := (Rat.add_lt_add_right (c := b * (2 : Rat)⁻¹)).mpr hlt; rwa [hhalf] at h
+
+private theorem stratum_gt_const {c p : Rat} {x : CReal}
+    (hx : CReal.ofRat c < x) (hp : c < p) :
+    (CReal.ofRat c ≤ x ↔ c ≤ p) ∧
+    (x ≤ CReal.ofRat c ↔ p ≤ c) ∧
+    (x = CReal.ofRat c ↔ p = c) :=
+  ⟨⟨fun _ => Rat.le_of_lt hp, fun _ => hx.1⟩,
+   ⟨fun h => absurd h (c_not_le_of_lt hx), fun h => absurd h (Rat.not_le.mpr hp)⟩,
+   ⟨fun h => absurd h.symm hx.2, fun h => absurd h.symm (Rat.ne_of_lt hp)⟩⟩
+
+private theorem stratum_lt_const {c p : Rat} {x : CReal}
+    (hx : x < CReal.ofRat c) (hp : p < c) :
+    (CReal.ofRat c ≤ x ↔ c ≤ p) ∧
+    (x ≤ CReal.ofRat c ↔ p ≤ c) ∧
+    (x = CReal.ofRat c ↔ p = c) :=
+  ⟨⟨fun h => absurd h (c_not_le_of_lt hx), fun h => absurd h (Rat.not_le.mpr hp)⟩,
+   ⟨fun _ => Rat.le_of_lt hp, fun _ => hx.1⟩,
+   ⟨fun h => absurd h hx.2, fun h => absurd h (Rat.ne_of_lt hp)⟩⟩
 
 /-! ## 1. `Box3Rat` Topology: Closed, Open Interior, Regular-Closed, 6-Face Boundary -/
 
@@ -100,38 +290,30 @@ open LeanQbe.T.Examples.BRep.Spec
 public theorem boxStrictWf_to_wf {b : Box3Rat} (hb : boxStrictWf b) : b.Wf :=
   ⟨Rat.le_of_lt hb.1, Rat.le_of_lt hb.2.1, Rat.le_of_lt hb.2.2⟩
 
-private theorem cReal_sq_lt_imp_bounds {dx r : CReal} (hr : (0 : CReal) < r)
-    (hsq : dx * dx < r * r) : -r < dx ∧ dx < r := by
+private theorem c_diff_bounds {a b r : CReal} (h : -r < a - b ∧ a - b < r) :
+    a - r < b ∧ b < a + r := by
   constructor
-  · apply Classical.byContradiction
-    intro h
-    have hle : r ≤ -dx := by grind
-    have hmul : r * r ≤ (-dx) * (-dx) :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr.1 hle))
-    have heq : (-dx) * (-dx) = dx * dx := by grind
-    rw [heq] at hmul; grind
-  · apply Classical.byContradiction
-    intro h
-    have hle : r ≤ dx := by grind
-    have hmul : r * r ≤ dx * dx :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr.1 hle))
-    grind
+  · have h1 := c_add_lt_r b h.2
+    rw [c_sub_add_cancel] at h1
+    have h2 := c_add_lt_r (-r) h1
+    rw [CReal.add_comm r b, CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
+      ← CReal.sub_eq_add_neg] at h2
+    exact h2
+  · have h1 := c_add_lt_r b h.1
+    rw [c_sub_add_cancel] at h1
+    have h2 := c_add_lt_l r h1
+    rwa [← CReal.add_assoc, CReal.add_neg_cancel, CReal.zero_add, CReal.add_comm r a] at h2
 
 private theorem ball_coord_bounds {p q : Pt3} {r : CReal} (hr : (0 : CReal) < r)
     (hb : Ball p r q) :
     p.1 - r < q.1 ∧ q.1 < p.1 + r ∧
     p.2.1 - r < q.2.1 ∧ q.2.1 < p.2.1 + r ∧
     p.2.2 - r < q.2.2 ∧ q.2.2 < p.2.2 + r := by
-  unfold Ball distSq at hb
-  have hx0 := CReal.sq_nonneg (p.1 - q.1)
-  have hy0 := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have hz0 := CReal.sq_nonneg (p.2.2 - q.2.2)
-  have hx := cReal_sq_lt_imp_bounds hr (by grind : (p.1 - q.1) * (p.1 - q.1) < r * r)
-  have hy := cReal_sq_lt_imp_bounds hr (by grind : (p.2.1 - q.2.1) * (p.2.1 - q.2.1) < r * r)
-  have hz := cReal_sq_lt_imp_bounds hr (by grind : (p.2.2 - q.2.2) * (p.2.2 - q.2.2) < r * r)
-  grind
+  have ⟨hx, hy, hz⟩ := ball_coord_diff_ab hr hb
+  have ⟨hx1, hx2⟩ := c_diff_bounds hx
+  have ⟨hy1, hy2⟩ := c_diff_bounds hy
+  have ⟨hz1, hz2⟩ := c_diff_bounds hz
+  exact ⟨hx1, hx2, hy1, hy2, hz1, hz2⟩
 
 private theorem exists_min2_pos_br {x y : CReal} (hx : (0 : CReal) < x) (hy : (0 : CReal) < y) :
     ∃ m : CReal, (0 : CReal) < m ∧ m ≤ x ∧ m ≤ y := by
@@ -160,45 +342,91 @@ private theorem exists_min6_pos {a1 a2 a3 a4 a5 a6 : CReal}
 private theorem half_sq_lt_sq {r : CReal} (hr : (0 : CReal) < r) :
     (r / (2 : CReal)) * (r / (2 : CReal)) < r * r := by
   have hr2 : (0 : CReal) < r / (2 : CReal) := cReal_half_pos hr
-  have hlt : r / (2 : CReal) < r := by grind
-  have h1 := CReal.mul_lt_mul_of_pos_right hlt hr2
-  have h2 := CReal.mul_lt_mul_of_pos_left hlt hr
-  grind
+  have hlt : r / (2 : CReal) < r := c_half_lt hr
+  exact c_lt_tr (at_mul_lt_of_pos_right hlt hr2) (at_mul_lt_of_pos_left hlt hr)
+
+private theorem ball_shift_xm {p : Pt3} {r d : CReal} (hsq : d * d < r * r) :
+    Ball p r (p.1 - d, p.2.1, p.2.2) := by
+  dsimp only [Ball, distSq]
+  rwa [c_sub_sub_cancel, CReal.sub_self, CReal.sub_self, CReal.mul_zero,
+    CReal.add_zero, CReal.add_zero]
+
+private theorem ball_shift_xp {p : Pt3} {r d : CReal} (hsq : d * d < r * r) :
+    Ball p r (p.1 + d, p.2.1, p.2.2) := by
+  dsimp only [Ball, distSq]
+  rwa [c_sub_add_left, c_neg_mul_neg, CReal.sub_self, CReal.sub_self, CReal.mul_zero,
+    CReal.add_zero, CReal.add_zero]
+
+private theorem ball_shift_ym {p : Pt3} {r d : CReal} (hsq : d * d < r * r) :
+    Ball p r (p.1, p.2.1 - d, p.2.2) := by
+  dsimp only [Ball, distSq]
+  rwa [c_sub_sub_cancel, CReal.sub_self, CReal.sub_self, CReal.mul_zero,
+    CReal.zero_add, CReal.add_zero]
+
+private theorem ball_shift_yp {p : Pt3} {r d : CReal} (hsq : d * d < r * r) :
+    Ball p r (p.1, p.2.1 + d, p.2.2) := by
+  dsimp only [Ball, distSq]
+  rwa [c_sub_add_left, c_neg_mul_neg, CReal.sub_self, CReal.sub_self, CReal.mul_zero,
+    CReal.zero_add, CReal.add_zero]
+
+private theorem ball_shift_zm {p : Pt3} {r d : CReal} (hsq : d * d < r * r) :
+    Ball p r (p.1, p.2.1, p.2.2 - d) := by
+  dsimp only [Ball, distSq]
+  rwa [c_sub_sub_cancel, CReal.sub_self, CReal.sub_self, CReal.mul_zero,
+    CReal.zero_add, CReal.zero_add]
+
+private theorem ball_shift_zp {p : Pt3} {r d : CReal} (hsq : d * d < r * r) :
+    Ball p r (p.1, p.2.1, p.2.2 + d) := by
+  dsimp only [Ball, distSq]
+  rwa [c_sub_add_left, c_neg_mul_neg, CReal.sub_self, CReal.sub_self, CReal.mul_zero,
+    CReal.zero_add, CReal.zero_add]
 
 public theorem boxSet3_isClosed3 (b : Box3Rat) : IsClosed3 (BoxSet3 b) := by
   intro p hcl
   unfold BoxSet3 InBox3
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · apply Classical.byContradiction; intro h
-    have hr : (0 : CReal) < CReal.ofRat b.xmin - p.1 := by grind
+    have hr : (0 : CReal) < CReal.ofRat b.xmin - p.1 := c_sub_pos (c_lt_of_not_le h)
     obtain ⟨q, hq, hqb⟩ := hcl _ hr
     have hb := ball_coord_bounds hr hq
-    unfold BoxSet3 InBox3 at hqb; grind
+    have hq1 : q.1 < CReal.ofRat b.xmin := by
+      have := hb.2.1; rwa [CReal.sub_eq_add_neg, CReal.add_comm _ (-p.1),
+        ← CReal.add_assoc, CReal.add_neg_cancel, CReal.zero_add] at this
+    exact c_not_le_of_lt hq1 hqb.1
   · apply Classical.byContradiction; intro h
-    have hr : (0 : CReal) < p.1 - CReal.ofRat b.xmax := by grind
+    have hr : (0 : CReal) < p.1 - CReal.ofRat b.xmax := c_sub_pos (c_lt_of_not_le h)
     obtain ⟨q, hq, hqb⟩ := hcl _ hr
     have hb := ball_coord_bounds hr hq
-    unfold BoxSet3 InBox3 at hqb; grind
+    have hq1 : CReal.ofRat b.xmax < q.1 := by have := hb.1; rwa [c_sub_sub_cancel] at this
+    exact c_not_le_of_lt hq1 hqb.2.1
   · apply Classical.byContradiction; intro h
-    have hr : (0 : CReal) < CReal.ofRat b.ymin - p.2.1 := by grind
+    have hr : (0 : CReal) < CReal.ofRat b.ymin - p.2.1 := c_sub_pos (c_lt_of_not_le h)
     obtain ⟨q, hq, hqb⟩ := hcl _ hr
     have hb := ball_coord_bounds hr hq
-    unfold BoxSet3 InBox3 at hqb; grind
+    have hq1 : q.2.1 < CReal.ofRat b.ymin := by
+      have := hb.2.2.2.1; rwa [CReal.sub_eq_add_neg, CReal.add_comm _ (-p.2.1),
+        ← CReal.add_assoc, CReal.add_neg_cancel, CReal.zero_add] at this
+    exact c_not_le_of_lt hq1 hqb.2.2.1
   · apply Classical.byContradiction; intro h
-    have hr : (0 : CReal) < p.2.1 - CReal.ofRat b.ymax := by grind
+    have hr : (0 : CReal) < p.2.1 - CReal.ofRat b.ymax := c_sub_pos (c_lt_of_not_le h)
     obtain ⟨q, hq, hqb⟩ := hcl _ hr
     have hb := ball_coord_bounds hr hq
-    unfold BoxSet3 InBox3 at hqb; grind
+    have hq1 : CReal.ofRat b.ymax < q.2.1 := by have := hb.2.2.1; rwa [c_sub_sub_cancel] at this
+    exact c_not_le_of_lt hq1 hqb.2.2.2.1
   · apply Classical.byContradiction; intro h
-    have hr : (0 : CReal) < CReal.ofRat b.zmin - p.2.2 := by grind
+    have hr : (0 : CReal) < CReal.ofRat b.zmin - p.2.2 := c_sub_pos (c_lt_of_not_le h)
     obtain ⟨q, hq, hqb⟩ := hcl _ hr
     have hb := ball_coord_bounds hr hq
-    unfold BoxSet3 InBox3 at hqb; grind
+    have hq1 : q.2.2 < CReal.ofRat b.zmin := by
+      have := hb.2.2.2.2.2; rwa [CReal.sub_eq_add_neg, CReal.add_comm _ (-p.2.2),
+        ← CReal.add_assoc, CReal.add_neg_cancel, CReal.zero_add] at this
+    exact c_not_le_of_lt hq1 hqb.2.2.2.2.1
   · apply Classical.byContradiction; intro h
-    have hr : (0 : CReal) < p.2.2 - CReal.ofRat b.zmax := by grind
+    have hr : (0 : CReal) < p.2.2 - CReal.ofRat b.zmax := c_sub_pos (c_lt_of_not_le h)
     obtain ⟨q, hq, hqb⟩ := hcl _ hr
     have hb := ball_coord_bounds hr hq
-    unfold BoxSet3 InBox3 at hqb; grind
+    have hq1 : CReal.ofRat b.zmax < q.2.2 := by have := hb.2.2.2.2.1; rwa [c_sub_sub_cancel] at this
+    exact c_not_le_of_lt hq1 hqb.2.2.2.2.2
 
 public theorem interior_boxSet3_eq_open (b : Box3Rat) :
     SetEq3 (Interior (BoxSet3 b)) (fun p => InBox3Open p b) := by
@@ -207,47 +435,54 @@ public theorem interior_boxSet3_eq_open (b : Box3Rat) :
   · rintro ⟨r, hr, hball⟩
     have hr2 : (0 : CReal) < r / (2 : CReal) := cReal_half_pos hr
     have hsq : (r / (2 : CReal)) * (r / (2 : CReal)) < r * r := half_sq_lt_sq hr
-    have hxm : BoxSet3 b (p.1 - r / (2 : CReal), p.2.1, p.2.2) := by
-      apply hball; unfold Ball distSq; simp only; grind
-    have hxp : BoxSet3 b (p.1 + r / (2 : CReal), p.2.1, p.2.2) := by
-      apply hball; unfold Ball distSq; simp only; grind
-    have hym : BoxSet3 b (p.1, p.2.1 - r / (2 : CReal), p.2.2) := by
-      apply hball; unfold Ball distSq; simp only; grind
-    have hyp : BoxSet3 b (p.1, p.2.1 + r / (2 : CReal), p.2.2) := by
-      apply hball; unfold Ball distSq; simp only; grind
-    have hzm : BoxSet3 b (p.1, p.2.1, p.2.2 - r / (2 : CReal)) := by
-      apply hball; unfold Ball distSq; simp only; grind
-    have hzp : BoxSet3 b (p.1, p.2.1, p.2.2 + r / (2 : CReal)) := by
-      apply hball; unfold Ball distSq; simp only; grind
+    have hxm : BoxSet3 b (p.1 - r / (2 : CReal), p.2.1, p.2.2) := hball _ (ball_shift_xm hsq)
+    have hxp : BoxSet3 b (p.1 + r / (2 : CReal), p.2.1, p.2.2) := hball _ (ball_shift_xp hsq)
+    have hym : BoxSet3 b (p.1, p.2.1 - r / (2 : CReal), p.2.2) := hball _ (ball_shift_ym hsq)
+    have hyp : BoxSet3 b (p.1, p.2.1 + r / (2 : CReal), p.2.2) := hball _ (ball_shift_yp hsq)
+    have hzm : BoxSet3 b (p.1, p.2.1, p.2.2 - r / (2 : CReal)) := hball _ (ball_shift_zm hsq)
+    have hzp : BoxSet3 b (p.1, p.2.1, p.2.2 + r / (2 : CReal)) := hball _ (ball_shift_zp hsq)
+    have hlt_sub : ∀ {a x : CReal}, a ≤ x - r / (2 : CReal) → a < x := fun {a x} h => by
+      have h1 := c_add_lt_l (x - r / (2 : CReal)) hr2
+      rw [CReal.add_zero, c_sub_add_cancel] at h1; exact c_le_lt h h1
+    have hlt_add : ∀ {x a : CReal}, x + r / (2 : CReal) ≤ a → x < a := fun {x a} h => by
+      have h1 := c_add_lt_l x hr2; rw [CReal.add_zero] at h1; exact c_lt_le h1 h
     unfold BoxSet3 InBox3 at hxm hxp hym hyp hzm hzp
     unfold InBox3Open
-    exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
+    exact ⟨hlt_sub hxm.1, hlt_add hxp.2.1, hlt_sub hym.2.2.1, hlt_add hyp.2.2.2.1,
+      hlt_sub hzm.2.2.2.2.1, hlt_add hzp.2.2.2.2.2⟩
   · intro ho
     unfold InBox3Open at ho
     obtain ⟨r, hr, h1, h2, h3, h4, h5, h6⟩ := exists_min6_pos
-      (by grind : (0 : CReal) < p.1 - CReal.ofRat b.xmin)
-      (by grind : (0 : CReal) < CReal.ofRat b.xmax - p.1)
-      (by grind : (0 : CReal) < p.2.1 - CReal.ofRat b.ymin)
-      (by grind : (0 : CReal) < CReal.ofRat b.ymax - p.2.1)
-      (by grind : (0 : CReal) < p.2.2 - CReal.ofRat b.zmin)
-      (by grind : (0 : CReal) < CReal.ofRat b.zmax - p.2.2)
+      (c_sub_pos ho.1) (c_sub_pos ho.2.1) (c_sub_pos ho.2.2.1)
+      (c_sub_pos ho.2.2.2.1) (c_sub_pos ho.2.2.2.2.1) (c_sub_pos ho.2.2.2.2.2)
     refine ⟨r, hr, fun q hq => ?_⟩
     have hb := ball_coord_bounds hr hq
+    have hlo : ∀ {a x y : CReal}, r ≤ x - a → x - r < y → a ≤ y := fun {a x y} hle hlt => by
+      have h1 := CReal.add_le_add_left x (CReal.neg_le_neg hle)
+      rw [← CReal.sub_eq_add_neg, ← CReal.sub_eq_add_neg, c_sub_sub_cancel] at h1
+      exact CReal.le_trans h1 hlt.1
+    have hhi : ∀ {a x y : CReal}, r ≤ a - x → y < x + r → y ≤ a := fun {a x y} hle hlt => by
+      have h1 := CReal.add_le_add_left x hle
+      rw [CReal.sub_eq_add_neg, CReal.add_comm a, ← CReal.add_assoc,
+        CReal.add_neg_cancel, CReal.zero_add] at h1
+      exact CReal.le_trans hlt.1 h1
     unfold BoxSet3 InBox3
-    exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
+    exact ⟨hlo h1 hb.1, hhi h2 hb.2.1, hlo h3 hb.2.2.1, hhi h4 hb.2.2.2.1,
+      hlo h5 hb.2.2.2.2.1, hhi h6 hb.2.2.2.2.2⟩
 
 private theorem convex_open_1d {lo hi x c t : CReal}
     (hlo : lo ≤ x) (hhi : x ≤ hi) (hcl : lo < c) (hch : c < hi)
     (ht0 : (0 : CReal) < t) (ht1 : t < 1) :
     lo < (1 - t) * x + t * c ∧ (1 - t) * x + t * c < hi := by
-  have h1t : (0 : CReal) < 1 - t := by grind
+  have h1t : (0 : CReal) < 1 - t := c_sub_pos ht1
   have h1 : (1 - t) * lo ≤ (1 - t) * x := CReal.mul_le_mul_of_nonneg_left hlo h1t.1
-  have h2 : t * lo < t * c := CReal.mul_lt_mul_of_pos_left hcl ht0
+  have h2 : t * lo < t * c := at_mul_lt_of_pos_left hcl ht0
   have h3 : (1 - t) * x ≤ (1 - t) * hi := CReal.mul_le_mul_of_nonneg_left hhi h1t.1
-  have h4 : t * c < t * hi := CReal.mul_lt_mul_of_pos_left hch ht0
-  have hloEq : (1 - t) * lo + t * lo = lo := by grind
-  have hhiEq : (1 - t) * hi + t * hi = hi := by grind
-  exact ⟨by grind, by grind⟩
+  have h4 : t * c < t * hi := at_mul_lt_of_pos_left hch ht0
+  have hloEq : (1 - t) * lo + t * lo = lo := c_lerp_const t lo
+  have hhiEq : (1 - t) * hi + t * hi = hi := c_lerp_const t hi
+  exact ⟨by have h := c_add_le_lt h1 h2; rwa [hloEq] at h,
+         by have h := c_add_le_lt h3 h4; rwa [hhiEq] at h⟩
 
 public theorem boxSet3_isRegularClosed {b : Box3Rat} (hb : boxStrictWf b) :
     IsRegularClosed (BoxSet3 b) := by
@@ -258,12 +493,13 @@ public theorem boxSet3_isRegularClosed {b : Box3Rat} (hb : boxStrictWf b) :
     let cy : CReal := (CReal.ofRat b.ymin + CReal.ofRat b.ymax) / (2 : CReal)
     let cz : CReal := (CReal.ofRat b.zmin + CReal.ofRat b.zmax) / (2 : CReal)
     let c : Pt3 := (cx, cy, cz)
-    have hxb : CReal.ofRat b.xmin < CReal.ofRat b.xmax := (CReal.ofRat_lt_iff _ _).mpr hb.1
-    have hyb : CReal.ofRat b.ymin < CReal.ofRat b.ymax := (CReal.ofRat_lt_iff _ _).mpr hb.2.1
-    have hzb : CReal.ofRat b.zmin < CReal.ofRat b.zmax := (CReal.ofRat_lt_iff _ _).mpr hb.2.2
-    have hcOpen : InBox3Open c b := by
-      unfold InBox3Open; dsimp only [c, cx, cy, cz]
-      exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
+    have hxb : CReal.ofRat b.xmin < CReal.ofRat b.xmax := cReal_ofRat_lt_iff.mpr hb.1
+    have hyb : CReal.ofRat b.ymin < CReal.ofRat b.ymax := cReal_ofRat_lt_iff.mpr hb.2.1
+    have hzb : CReal.ofRat b.zmin < CReal.ofRat b.zmax := cReal_ofRat_lt_iff.mpr hb.2.2
+    have hxM := c_mid_bounds hxb
+    have hyM := c_mid_bounds hyb
+    have hzM := c_mid_bounds hzb
+    have hcOpen : InBox3Open c b := ⟨hxM.1, hxM.2, hyM.1, hyM.2, hzM.1, hzM.2⟩
     by_cases hpc : distSq p c = 0
     · have heq : p = c := cReal_distSq_eq_zero_iff.mp hpc
       refine ⟨c, by rw [heq]; exact cReal_ball_self hr, (interior_boxSet3_eq_open b c).mpr hcOpen⟩
@@ -271,11 +507,11 @@ public theorem boxSet3_isRegularClosed {b : Box3Rat} (hb : boxStrictWf b) :
       let D := distSq p c
       let t1 : CReal := (1 : CReal) / (2 : CReal)
       let t2 : CReal := (r * r) / ((2 : CReal) * D)
-      have ht1 : (0 : CReal) < t1 := cReal_half_pos CReal.zero_lt_one
-      have h2D : (0 : CReal) < (2 : CReal) * D := cReal_mul_pos (by grind) hDpos
+      have ht1 : (0 : CReal) < t1 := cReal_half_pos cReal_zero_lt_one
+      have h2D : (0 : CReal) < (2 : CReal) * D := cReal_mul_pos c_two_pos hDpos
       have ht2 : (0 : CReal) < t2 := cReal_div_pos (cReal_mul_pos hr hr) h2D
       obtain ⟨t, htpos, htle1, htle2⟩ := exists_min2_pos_br ht1 ht2
-      have htlt1 : t < 1 := by dsimp only [t1] at htle1; grind
+      have htlt1 : t < 1 := c_le_lt htle1 (c_half_lt cReal_zero_lt_one)
       let q : Pt3 := ((1 - t) * p.1 + t * cx, (1 - t) * p.2.1 + t * cy, (1 - t) * p.2.2 + t * cz)
       have hqOpen : InBox3Open q b := by
         unfold BoxSet3 InBox3 at hp
@@ -287,11 +523,17 @@ public theorem boxSet3_isRegularClosed {b : Box3Rat} (hb : boxStrictWf b) :
           htpos htlt1
         exact ⟨hx.1, hx.2, hy.1, hy.2, hz.1, hz.2⟩
       have hdist : distSq p q = (t * t) * D := by
-        dsimp only [D, q, c]; unfold distSq; simp only
-        have hdx : p.1 - ((1 - t) * p.1 + t * cx) = t * (p.1 - cx) := by grind
-        have hdy : p.2.1 - ((1 - t) * p.2.1 + t * cy) = t * (p.2.1 - cy) := by grind
-        have hdz : p.2.2 - ((1 - t) * p.2.2 + t * cz) = t * (p.2.2 - cz) := by grind
-        rw [hdx, hdy, hdz]; grind
+        dsimp only [D, q, c, distSq]
+        have hstep : ∀ a b : CReal, a - ((1 - t) * a + t * b) = t * (a - b) := fun a b => by
+          rw [CReal.sub_mul, CReal.one_mul, CReal.mul_sub]
+          simp only [CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg]
+          calc a + (-a + t * a + -(t * b))
+              = (a + -a) + (t * a + -(t * b)) := by ac_rfl
+            _ = t * a + -(t * b) := by rw [CReal.add_neg_cancel, CReal.zero_add]
+        rw [hstep p.1 cx, hstep p.2.1 cy, hstep p.2.2 cz]
+        simp only [CReal.mul_add]
+        have hsq : ∀ z : CReal, t * z * (t * z) = (t * t) * (z * z) := fun z => by ac_rfl
+        rw [hsq, hsq, hsq]
       have htSqLe : t * t ≤ t := by
         have := CReal.mul_le_mul_of_nonneg_left htlt1.1 htpos.1
         rwa [CReal.mul_one] at this
@@ -303,7 +545,7 @@ public theorem boxSet3_isRegularClosed {b : Box3Rat} (hb : boxStrictWf b) :
         have ht2D : t2 * D = (r * r) / (2 : CReal) := by
           dsimp only [t2]
           have h2Dne : (2 : CReal) * D ≠ 0 := h2D.2.symm
-          have h2ne : (2 : CReal) ≠ 0 := by grind
+          have h2ne : (2 : CReal) ≠ 0 := c_two_pos.2.symm
           have hmul : ((2 : CReal) * D) * ((r * r) / ((2 : CReal) * D) * D -
               (r * r) / (2 : CReal)) = 0 := by
             have hcan1 : (r * r) / ((2 : CReal) * D) * ((2 : CReal) * D) = r * r := by
@@ -315,16 +557,16 @@ public theorem boxSet3_isRegularClosed {b : Box3Rat} (hb : boxStrictWf b) :
             calc
               ((2 : CReal) * D) * ((r * r) / ((2 : CReal) * D) * D - (r * r) / (2 : CReal))
                   = ((r * r) / ((2 : CReal) * D) * ((2 : CReal) * D)) * D -
-                      ((r * r) / (2 : CReal) * (2 : CReal)) * D := by grind
+                      ((r * r) / (2 : CReal) * (2 : CReal)) * D := by
+                      rw [CReal.mul_sub]; congr 1 <;> ac_rfl
               _ = (r * r) * D - (r * r) * D := by rw [hcan1, hcan2]
-              _ = 0 := by grind
+              _ = 0 := CReal.sub_self _
           rcases CReal.mul_eq_zero_iff.mp hmul with h0 | h0
           · exact absurd h0 h2Dne
           · exact CReal.sub_eq_zero_iff.mp h0
-        have hr2lt : (r * r) / (2 : CReal) < r * r := by
-          have hrr : (0 : CReal) < r * r := cReal_mul_pos hr hr; grind
+        have hr2lt : (r * r) / (2 : CReal) < r * r := c_half_lt (cReal_mul_pos hr hr)
         rw [ht2D] at h2
-        grind
+        exact c_le_lt (CReal.le_trans h1 h2) hr2lt
       exact ⟨q, hqBall, (interior_boxSet3_eq_open b q).mpr hqOpen⟩
   · intro hp
     apply boxSet3_isClosed3 b p
@@ -360,32 +602,30 @@ public theorem boundary_boxSet3_eq_faces (b : Box3Rat) :
     refine ⟨fun r hr => ⟨p, cReal_ball_self hr, hin⟩, fun r hr => ?_⟩
     have hr2 : (0 : CReal) < r / (2 : CReal) := cReal_half_pos hr
     have hsq : (r / (2 : CReal)) * (r / (2 : CReal)) < r * r := half_sq_lt_sq hr
+    have hsub_lt : ∀ x : CReal, x - r / (2 : CReal) < x := fun x => by
+      have h := c_add_lt_l (x - r / (2 : CReal)) hr2; rwa [CReal.add_zero, c_sub_add_cancel] at h
+    have hadd_gt : ∀ x : CReal, x < x + r / (2 : CReal) := fun x => by
+      have h := c_add_lt_l x hr2; rwa [CReal.add_zero] at h
     rcases hface with hx0 | hx1 | hy0 | hy1 | hz0 | hz1
-    · refine ⟨(p.1 - r / (2 : CReal), p.2.1, p.2.2), ?_, ?_⟩
-      · unfold Ball distSq; simp only; grind
-      · intro hq; unfold BoxSet3 InBox3 at hq; grind
-    · refine ⟨(p.1 + r / (2 : CReal), p.2.1, p.2.2), ?_, ?_⟩
-      · unfold Ball distSq; simp only; grind
-      · intro hq; unfold BoxSet3 InBox3 at hq; grind
-    · refine ⟨(p.1, p.2.1 - r / (2 : CReal), p.2.2), ?_, ?_⟩
-      · unfold Ball distSq; simp only; grind
-      · intro hq; unfold BoxSet3 InBox3 at hq; grind
-    · refine ⟨(p.1, p.2.1 + r / (2 : CReal), p.2.2), ?_, ?_⟩
-      · unfold Ball distSq; simp only; grind
-      · intro hq; unfold BoxSet3 InBox3 at hq; grind
-    · refine ⟨(p.1, p.2.1, p.2.2 - r / (2 : CReal)), ?_, ?_⟩
-      · unfold Ball distSq; simp only; grind
-      · intro hq; unfold BoxSet3 InBox3 at hq; grind
-    · refine ⟨(p.1, p.2.1, p.2.2 + r / (2 : CReal)), ?_, ?_⟩
-      · unfold Ball distSq; simp only; grind
-      · intro hq; unfold BoxSet3 InBox3 at hq; grind
+    · exact ⟨(p.1 - r / (2 : CReal), p.2.1, p.2.2), ball_shift_xm hsq,
+        fun hq => c_not_le_of_lt (hx0 ▸ hsub_lt p.1) hq.1⟩
+    · exact ⟨(p.1 + r / (2 : CReal), p.2.1, p.2.2), ball_shift_xp hsq,
+        fun hq => c_not_le_of_lt (hx1 ▸ hadd_gt p.1) hq.2.1⟩
+    · exact ⟨(p.1, p.2.1 - r / (2 : CReal), p.2.2), ball_shift_ym hsq,
+        fun hq => c_not_le_of_lt (hy0 ▸ hsub_lt p.2.1) hq.2.2.1⟩
+    · exact ⟨(p.1, p.2.1 + r / (2 : CReal), p.2.2), ball_shift_yp hsq,
+        fun hq => c_not_le_of_lt (hy1 ▸ hadd_gt p.2.1) hq.2.2.2.1⟩
+    · exact ⟨(p.1, p.2.1, p.2.2 - r / (2 : CReal)), ball_shift_zm hsq,
+        fun hq => c_not_le_of_lt (hz0 ▸ hsub_lt p.2.2) hq.2.2.2.2.1⟩
+    · exact ⟨(p.1, p.2.1, p.2.2 + r / (2 : CReal)), ball_shift_zp hsq,
+        fun hq => c_not_le_of_lt (hz1 ▸ hadd_gt p.2.2) hq.2.2.2.2.2⟩
 
 public theorem isRegularClosed_empty : IsRegularClosed (fun _ => False) := by
   intro p
   constructor
   · intro h; exact False.elim h
   · intro hcl
-    obtain ⟨q, _, ⟨δ, hδ, hsub⟩⟩ := hcl 1 CReal.zero_lt_one
+    obtain ⟨q, _, ⟨δ, hδ, hsub⟩⟩ := hcl 1 cReal_zero_lt_one
     exact hsub q (cReal_ball_self hδ)
 
 public theorem isRegularClosed_union {S T : Set3}
@@ -438,12 +678,12 @@ public theorem isRegularClosed_boxUnionSet3 {bs : List Box3Rat}
 private theorem bernstein_1_0 (t : CReal) : bernstein 1 0 t = (1 : CReal) - t := by
   unfold bernstein binomNat cPow
   change CReal.ofRat ((1 : Int) : Rat) * 1 * ((1 - t) * 1) = _
-  rw [Rat.intCast_one]; grind
+  rw [Rat.intCast_one, CReal.ofRat_one, CReal.one_mul, CReal.one_mul, CReal.mul_one]
 
 private theorem bernstein_1_1 (t : CReal) : bernstein 1 1 t = t := by
   unfold bernstein binomNat cPow
   change CReal.ofRat ((1 : Int) : Rat) * (t * 1) * 1 = _
-  rw [Rat.intCast_one]; grind
+  rw [Rat.intCast_one, CReal.ofRat_one, CReal.one_mul, CReal.mul_one, CReal.mul_one]
 
 private theorem rectPatch_eval (p00 p10 p01 p11 : Pt3) (u v : CReal) :
     (rectPatch p00 p10 p01 p11).eval u v =
@@ -457,34 +697,13 @@ private theorem rectPatch_eval (p00 p10 p01 p11 : Pt3) (u v : CReal) :
     RatBezierPatch.evalNumY, RatBezierPatch.evalNumZ, sumUpTo, rectPatch,
     Nat.zero_add, bernstein_1_0, bernstein_1_1]
   have hden :
-      ((1 - u) * (1 - v) * 1 + (1 - u) * v * 1) + (u * (1 - v) * 1 + u * v * 1) = 1 := by grind
+      ((1 - u) * (1 - v) * 1 + (1 - u) * v * 1) + (u * (1 - v) * 1 + u * v * 1) = 1 := by
+    rw [← CReal.add_assoc]; exact c_bilerp_const u v 1
   rw [hden]
   have hdiv1 : ∀ z : CReal, z / (1 : CReal) = z := fun z => by
-    rw [CReal.div_eq_mul_inv]
-    have h1 : (1 : CReal) * (1 : CReal)⁻¹ = 1 := CReal.mul_inv_cancel (by grind)
-    grind
+    rw [CReal.div_eq_mul_inv, bsp_inv_one, CReal.mul_one]
   rw [hdiv1, hdiv1, hdiv1]
-  exact Prod.ext (by grind) (Prod.ext (by grind) (by grind))
-
-private theorem unit_interp_iff {lo hi x : CReal} (hlt : lo < hi) :
-    (∃ t : CReal, (0 : CReal) ≤ t ∧ t ≤ 1 ∧ lo + t * (hi - lo) = x) ↔ (lo ≤ x ∧ x ≤ hi) := by
-  have hd : (0 : CReal) < hi - lo := by grind
-  constructor
-  · rintro ⟨t, ht0, ht1, rfl⟩
-    have h1 : (0 : CReal) ≤ t * (hi - lo) := CReal.mul_nonneg ht0 hd.1
-    have h2 : t * (hi - lo) ≤ 1 * (hi - lo) := CReal.mul_le_mul_of_nonneg_right ht1 hd.1
-    grind
-  · rintro ⟨hlo, hhi⟩
-    let t := (x - lo) / (hi - lo)
-    have h0 : (0 : CReal) ≤ t := by
-      dsimp only [t]; rw [cReal_le_div_iff hd]; grind
-    have h1 : t ≤ 1 := by
-      dsimp only [t]; rw [cReal_div_le_iff hd]; grind
-    have heq : t * (hi - lo) = x - lo := by
-      dsimp only [t]
-      rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm _ (hi - lo),
-        CReal.mul_inv_cancel hd.2.symm, CReal.mul_one]
-    exact ⟨t, h0, h1, by grind⟩
+  refine Prod.ext ?_ (Prod.ext ?_ ?_) <;> (simp only [CReal.mul_one]; ac_rfl)
 
 @[expose] public def mkPlaneFace (p00 p10 p01 p11 : Pt3) (impl : Pt3 → CReal) (nrm : Pt3) :
     TrimmedFaceRef :=
@@ -628,18 +847,21 @@ private theorem faceZ_pointSet_iff {x0 x1 y0 y1 z0 : CReal}
   constructor
   · rintro ⟨u, v, hu0, hu1, hv0, hv1, hev⟩
     have hxEq : x0 + u * (x1 - x0) = p.1 := by
-      have := congrArg Prod.fst hev; grind
+      have h := congrArg Prod.fst hev; rwa [c_bilerp_u] at h
     have hyEq : y0 + v * (y1 - y0) = p.2.1 := by
-      have := congrArg (fun q : Pt3 => q.2.1) hev; grind
+      have h := congrArg (fun q : Pt3 => q.2.1) hev; rwa [c_bilerp_v] at h
     have hzEq : p.2.2 = z0 := by
-      have := congrArg (fun q : Pt3 => q.2.2) hev; grind
-    have hxb := (unit_interp_iff hx).mp ⟨u, hu0, hu1, hxEq⟩
-    have hyb := (unit_interp_iff hy).mp ⟨v, hv0, hv1, hyEq⟩
+      have h := congrArg (fun q : Pt3 => q.2.2) hev; rw [c_bilerp_const] at h; exact h.symm
+    have hxb := (unit_interp_cb hx).mpr ⟨u, hu0, hu1, hxEq.symm⟩
+    have hyb := (unit_interp_cb hy).mpr ⟨v, hv0, hv1, hyEq.symm⟩
     exact ⟨hxb.1, hxb.2, hyb.1, hyb.2, hzEq⟩
   · rintro ⟨hx0, hx1, hy0, hy1, hz0⟩
-    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_iff hx).mpr ⟨hx0, hx1⟩
-    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_iff hy).mpr ⟨hy0, hy1⟩
-    refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩ <;> grind
+    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_cb hx).mp ⟨hx0, hx1⟩
+    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hy).mp ⟨hy0, hy1⟩
+    refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩
+    · rw [c_bilerp_u]; exact huEq.symm
+    · rw [c_bilerp_v]; exact hvEq.symm
+    · rw [c_bilerp_const]; exact hz0.symm
 
 private theorem faceY_pointSet_iff {x0 x1 y0 z0 z1 : CReal}
     (hx : x0 < x1) (hz : z0 < z1) (impl : Pt3 → CReal) (nrm p : Pt3) :
@@ -650,18 +872,22 @@ private theorem faceY_pointSet_iff {x0 x1 y0 z0 z1 : CReal}
   constructor
   · rintro ⟨u, v, hu0, hu1, hv0, hv1, hev⟩
     have hxEq : x0 + u * (x1 - x0) = p.1 := by
-      have := congrArg Prod.fst hev; grind
+      have h := congrArg Prod.fst hev; dsimp only at h; rwa [c_bilerp_u] at h
     have hyEq : p.2.1 = y0 := by
-      have := congrArg (fun q : Pt3 => q.2.1) hev; grind
+      have h := congrArg (fun q : Pt3 => q.2.1) hev; dsimp only at h
+      rw [c_bilerp_const] at h; exact h.symm
     have hzEq : z0 + v * (z1 - z0) = p.2.2 := by
-      have := congrArg (fun q : Pt3 => q.2.2) hev; grind
-    have hxb := (unit_interp_iff hx).mp ⟨u, hu0, hu1, hxEq⟩
-    have hzb := (unit_interp_iff hz).mp ⟨v, hv0, hv1, hzEq⟩
+      have h := congrArg (fun q : Pt3 => q.2.2) hev; dsimp only at h; rwa [c_bilerp_v] at h
+    have hxb := (unit_interp_cb hx).mpr ⟨u, hu0, hu1, hxEq.symm⟩
+    have hzb := (unit_interp_cb hz).mpr ⟨v, hv0, hv1, hzEq.symm⟩
     exact ⟨hxb.1, hxb.2, hyEq, hzb.1, hzb.2⟩
   · rintro ⟨hx0, hx1, hy0, hz0, hz1⟩
-    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_iff hx).mpr ⟨hx0, hx1⟩
-    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_iff hz).mpr ⟨hz0, hz1⟩
-    refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩ <;> grind
+    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_cb hx).mp ⟨hx0, hx1⟩
+    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hz).mp ⟨hz0, hz1⟩
+    refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩
+    · dsimp only; rw [c_bilerp_u]; exact huEq.symm
+    · dsimp only; rw [c_bilerp_const]; exact hy0.symm
+    · dsimp only; rw [c_bilerp_v]; exact hvEq.symm
 
 private theorem faceX_pointSet_iff {x0 y0 y1 z0 z1 : CReal}
     (hy : y0 < y1) (hz : z0 < z1) (impl : Pt3 → CReal) (nrm p : Pt3) :
@@ -672,24 +898,27 @@ private theorem faceX_pointSet_iff {x0 y0 y1 z0 z1 : CReal}
   constructor
   · rintro ⟨u, v, hu0, hu1, hv0, hv1, hev⟩
     have hxEq : p.1 = x0 := by
-      have := congrArg Prod.fst hev; grind
+      have h := congrArg Prod.fst hev; dsimp only at h; rw [c_bilerp_const] at h; exact h.symm
     have hyEq : y0 + u * (y1 - y0) = p.2.1 := by
-      have := congrArg (fun q : Pt3 => q.2.1) hev; grind
+      have h := congrArg (fun q : Pt3 => q.2.1) hev; dsimp only at h; rwa [c_bilerp_u] at h
     have hzEq : z0 + v * (z1 - z0) = p.2.2 := by
-      have := congrArg (fun q : Pt3 => q.2.2) hev; grind
-    have hyb := (unit_interp_iff hy).mp ⟨u, hu0, hu1, hyEq⟩
-    have hzb := (unit_interp_iff hz).mp ⟨v, hv0, hv1, hzEq⟩
+      have h := congrArg (fun q : Pt3 => q.2.2) hev; dsimp only at h; rwa [c_bilerp_v] at h
+    have hyb := (unit_interp_cb hy).mpr ⟨u, hu0, hu1, hyEq.symm⟩
+    have hzb := (unit_interp_cb hz).mpr ⟨v, hv0, hv1, hzEq.symm⟩
     exact ⟨hxEq, hyb.1, hyb.2, hzb.1, hzb.2⟩
   · rintro ⟨hx0, hy0, hy1, hz0, hz1⟩
-    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_iff hy).mpr ⟨hy0, hy1⟩
-    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_iff hz).mpr ⟨hz0, hz1⟩
-    refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩ <;> grind
+    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_cb hy).mp ⟨hy0, hy1⟩
+    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hz).mp ⟨hz0, hz1⟩
+    refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩
+    · dsimp only; rw [c_bilerp_const]; exact hx0.symm
+    · dsimp only; rw [c_bilerp_u]; exact huEq.symm
+    · dsimp only; rw [c_bilerp_v]; exact hvEq.symm
 
 public theorem boxBRepRef_geomBoundary_eq {b : Box3Rat} (hb : boxStrictWf b) :
     SetEq3 (GeomBoundary (boxBRepRef b)) (Boundary (BoxSet3 b)) := by
-  have hx : CReal.ofRat b.xmin < CReal.ofRat b.xmax := (CReal.ofRat_lt_iff _ _).mpr hb.1
-  have hy : CReal.ofRat b.ymin < CReal.ofRat b.ymax := (CReal.ofRat_lt_iff _ _).mpr hb.2.1
-  have hz : CReal.ofRat b.zmin < CReal.ofRat b.zmax := (CReal.ofRat_lt_iff _ _).mpr hb.2.2
+  have hx : CReal.ofRat b.xmin < CReal.ofRat b.xmax := cReal_ofRat_lt_iff.mpr hb.1
+  have hy : CReal.ofRat b.ymin < CReal.ofRat b.ymax := cReal_ofRat_lt_iff.mpr hb.2.1
+  have hz : CReal.ofRat b.zmin < CReal.ofRat b.zmax := cReal_ofRat_lt_iff.mpr hb.2.2
   apply setEq3_trans _ (setEq3_symm (boundary_boxSet3_eq_faces b))
   intro p
   simp only [GeomBoundary, boxBRepRef, boxSheet, boxFaces, exists_eq_left,
@@ -699,12 +928,15 @@ public theorem boxBRepRef_geomBoundary_eq {b : Box3Rat} (hb : boxStrictWf b) :
   constructor
   · rintro (⟨h1, h2, h3, h4, h5⟩ | ⟨h1, h2, h3, h4, h5⟩ | ⟨h1, h2, h3, h4, h5⟩ |
             ⟨h1, h2, h3, h4, h5⟩ | ⟨h1, h2, h3, h4, h5⟩ | ⟨h1, h2, h3, h4, h5⟩)
-    · exact ⟨⟨h1, h2, h3, h4, by grind, by grind⟩, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h5))))⟩
-    · exact ⟨⟨h1, h2, h3, h4, by grind, by grind⟩, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h5))))⟩
-    · exact ⟨⟨h1, h2, by grind, by grind, h4, h5⟩, Or.inr (Or.inr (Or.inl h3))⟩
-    · exact ⟨⟨h1, h2, by grind, by grind, h4, h5⟩, Or.inr (Or.inr (Or.inr (Or.inl h3)))⟩
-    · exact ⟨⟨by grind, by grind, h2, h3, h4, h5⟩, Or.inl h1⟩
-    · exact ⟨⟨by grind, by grind, h2, h3, h4, h5⟩, Or.inr (Or.inl h1)⟩
+    · exact ⟨⟨h1, h2, h3, h4, h5 ▸ CReal.le_refl _, h5 ▸ hz.1⟩,
+        Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h5))))⟩
+    · exact ⟨⟨h1, h2, h3, h4, h5 ▸ hz.1, h5 ▸ CReal.le_refl _⟩,
+        Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h5))))⟩
+    · exact ⟨⟨h1, h2, h3 ▸ CReal.le_refl _, h3 ▸ hy.1, h4, h5⟩, Or.inr (Or.inr (Or.inl h3))⟩
+    · exact ⟨⟨h1, h2, h3 ▸ hy.1, h3 ▸ CReal.le_refl _, h4, h5⟩,
+        Or.inr (Or.inr (Or.inr (Or.inl h3)))⟩
+    · exact ⟨⟨h1 ▸ CReal.le_refl _, h1 ▸ hx.1, h2, h3, h4, h5⟩, Or.inl h1⟩
+    · exact ⟨⟨h1 ▸ hx.1, h1 ▸ CReal.le_refl _, h2, h3, h4, h5⟩, Or.inr (Or.inl h1)⟩
   · rintro ⟨⟨h1, h2, h3, h4, h5, h6⟩, hx0 | hx1 | hy0 | hy1 | hz0 | hz1⟩
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨hx0, h3, h4, h5, h6⟩))))
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨hx1, h3, h4, h5, h6⟩))))
@@ -719,32 +951,49 @@ public theorem boxBRepRef_ctrlInBox {b : Box3Rat} (hb : b.Wf) :
   have hx : CReal.ofRat b.xmin ≤ CReal.ofRat b.xmax := (CReal.ofRat_le_iff _ _).mpr hb.1
   have hy : CReal.ofRat b.ymin ≤ CReal.ofRat b.ymax := (CReal.ofRat_le_iff _ _).mpr hb.2.1
   have hz : CReal.ofRat b.zmin ≤ CReal.ofRat b.zmax := (CReal.ofRat_le_iff _ _).mpr hb.2.2
+  have hrx0 := CReal.le_refl (CReal.ofRat b.xmin)
+  have hrx1 := CReal.le_refl (CReal.ofRat b.xmax)
+  have hry0 := CReal.le_refl (CReal.ofRat b.ymin)
+  have hry1 := CReal.le_refl (CReal.ofRat b.ymax)
+  have hrz0 := CReal.le_refl (CReal.ofRat b.zmin)
+  have hrz1 := CReal.le_refl (CReal.ofRat b.zmax)
+  have hmk : ∀ p00 p10 p01 p11 : Pt3, ∀ impl nrm,
+      InBox3 p00 b → InBox3 p10 b → InBox3 p01 b → InBox3 p11 b →
+      (mkPlaneFace p00 p10 p01 p11 impl nrm).patch.PosWeights ∧
+      (mkPlaneFace p00 p10 p01 p11 impl nrm).patch.CtrlInBox b :=
+    fun p00 p10 p01 p11 _ _ h00 h10 h01 h11 =>
+      ⟨fun _ _ _ _ => cReal_zero_lt_one, fun i j hi _ => by
+        cases i with
+        | zero =>
+          cases j with
+          | zero => exact h00
+          | succ _ => exact h01
+        | succ i' =>
+          cases i' with
+          | zero =>
+            cases j with
+            | zero => exact h10
+            | succ _ => exact h11
+          | succ _ =>
+            simp only [mkPlaneFace, rectPatch] at hi
+            exact absurd (Nat.le_of_succ_le_succ hi) (Nat.not_succ_le_zero _)⟩
   intro s hs f hf
   simp only [boxBRepRef, List.mem_singleton] at hs
   rw [hs] at hf
   simp only [boxSheet, boxFaces, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;>
-    refine ⟨fun _ _ _ _ => CReal.zero_lt_one, fun i j hi hj => ?_⟩ <;>
-    (cases i with
-     | zero =>
-       cases j with
-       | zero =>
-         simp only [mkPlaneFace, rectPatch, InBox3]
-         exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
-       | succ j' =>
-         simp only [mkPlaneFace, rectPatch, InBox3]
-         exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
-     | succ i' =>
-       cases i' with
-       | zero =>
-         cases j with
-         | zero =>
-           simp only [mkPlaneFace, rectPatch, InBox3]
-           exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
-         | succ j' =>
-           simp only [mkPlaneFace, rectPatch, InBox3]
-           exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
-       | succ _ => simp only [mkPlaneFace, rectPatch] at hi; omega)
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact hmk _ _ _ _ _ _ ⟨hrx0, hx, hry0, hy, hrz0, hz⟩ ⟨hx, hrx1, hry0, hy, hrz0, hz⟩
+      ⟨hrx0, hx, hy, hry1, hrz0, hz⟩ ⟨hx, hrx1, hy, hry1, hrz0, hz⟩
+  · exact hmk _ _ _ _ _ _ ⟨hrx0, hx, hry0, hy, hz, hrz1⟩ ⟨hx, hrx1, hry0, hy, hz, hrz1⟩
+      ⟨hrx0, hx, hy, hry1, hz, hrz1⟩ ⟨hx, hrx1, hy, hry1, hz, hrz1⟩
+  · exact hmk _ _ _ _ _ _ ⟨hrx0, hx, hry0, hy, hrz0, hz⟩ ⟨hx, hrx1, hry0, hy, hrz0, hz⟩
+      ⟨hrx0, hx, hry0, hy, hz, hrz1⟩ ⟨hx, hrx1, hry0, hy, hz, hrz1⟩
+  · exact hmk _ _ _ _ _ _ ⟨hrx0, hx, hy, hry1, hrz0, hz⟩ ⟨hx, hrx1, hy, hry1, hrz0, hz⟩
+      ⟨hrx0, hx, hy, hry1, hz, hrz1⟩ ⟨hx, hrx1, hy, hry1, hz, hrz1⟩
+  · exact hmk _ _ _ _ _ _ ⟨hrx0, hx, hry0, hy, hrz0, hz⟩ ⟨hrx0, hx, hy, hry1, hrz0, hz⟩
+      ⟨hrx0, hx, hry0, hy, hz, hrz1⟩ ⟨hrx0, hx, hy, hry1, hz, hrz1⟩
+  · exact hmk _ _ _ _ _ _ ⟨hx, hrx1, hry0, hy, hrz0, hz⟩ ⟨hx, hrx1, hy, hry1, hrz0, hz⟩
+      ⟨hx, hrx1, hry0, hy, hz, hrz1⟩ ⟨hx, hrx1, hy, hry1, hz, hrz1⟩
 
 public theorem boxBRepRef_geomBoundary_sub_box {b : Box3Rat} (hb : b.Wf) :
     ∀ p : Pt3, GeomBoundary (boxBRepRef b) p → InBox3 p b := by
@@ -800,7 +1049,8 @@ public theorem sortedCuts_insertCut (c : Rat) {xs : List Rat} (hs : SortedCuts x
     · split
       · exact hs
       · rename_i hnotlt hne
-        have hgt : x < c := by grind
+        have hgt : x < c := Rat.not_le.mp fun hcx =>
+          hne (Rat.le_antisymm hcx (Rat.not_lt.mp hnotlt))
         cases rest with
         | nil => exact ⟨hgt, trivial⟩
         | cons z zs =>
@@ -811,7 +1061,7 @@ public theorem sortedCuts_insertCut (c : Rat) {xs : List Rat} (hs : SortedCuts x
             exact ⟨hgt, ih'⟩
           · by_cases hcez : c = z
             · subst hcez
-              have hnlt : ¬ c < c := by grind
+              have hnlt : ¬ c < c := Rat.not_lt.mpr Rat.le_refl
               simp only [hnlt, ↓reduceIte] at ih' ⊢
               exact ⟨hs.1, ih'⟩
             · simp only [hcz, hcez, ↓reduceIte] at ih' ⊢
@@ -837,9 +1087,7 @@ private theorem sortedCuts_head_lt {a : Rat} {xs : List Rat}
     simp only [List.mem_cons] at hc
     rcases hc with rfl | hmem
     · exact hs.1
-    · have h1 := hs.1
-      have h2 := ih hs.2 hmem
-      grind
+    · exact r_lt_tr hs.1 (ih hs.2 hmem)
 
 /-- Exact 1D sign-invariant stratum induced by sorted rational hyperplanes. -/
 public inductive Stratum1D where
@@ -915,19 +1163,17 @@ private theorem strataFromHead_ge {a : Rat} {rest : List Rat} (hs : SortedCuts (
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
       rw [hx]; exact ⟨CReal.le_refl _, Rat.le_refl⟩
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
-      exact ⟨hx.1, by grind⟩
+      exact ⟨hx.1, Rat.le_of_lt (r_lt_add_one a)⟩
   | cons b zs ih =>
     simp only [strataFromHead, List.mem_cons] at hsm
     rcases hsm with rfl | rfl | hmem
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
       rw [hx]; exact ⟨CReal.le_refl _, Rat.le_refl⟩
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
-      have hab : a < b := hs.1
-      exact ⟨hx.1.1, by grind⟩
+      exact ⟨hx.1.1, Rat.le_of_lt (r_mid_bounds hs.1).1⟩
     · have hrec := ih hs.2 hmem
-      have hab : a < b := hs.1
-      have habR : CReal.ofRat a ≤ CReal.ofRat b := (CReal.ofRat_le_iff _ _).mpr (Rat.le_of_lt hab)
-      exact ⟨CReal.le_trans habR hrec.1, by grind⟩
+      have habR : CReal.ofRat a ≤ CReal.ofRat b := (CReal.ofRat_le_iff _ _).mpr (Rat.le_of_lt hs.1)
+      exact ⟨CReal.le_trans habR hrec.1, Rat.le_trans (Rat.le_of_lt hs.1) hrec.2⟩
 
 private theorem strataFromHead_const {a : Rat} {rest : List Rat} (hs : SortedCuts (a :: rest))
     {s : Stratum1D} (hsm : s ∈ strataFromHead a rest) {c : Rat} (hc : c = a ∨ c ∈ rest)
@@ -944,26 +1190,16 @@ private theorem strataFromHead_const {a : Rat} {rest : List Rat} (hs : SortedCut
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
       rw [hx]; exact ⟨by simp, by simp, by simp⟩
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
-      refine ⟨⟨fun _ => by grind, fun _ => hx.1⟩,
-        ⟨fun h => absurd (CReal.le_trans hx.1 h) (fun _ => hx.2 (CReal.le_antisymm hx.1 h)),
-         fun h => by grind⟩,
-        ⟨fun h => absurd h.symm hx.2, fun h => by grind⟩⟩
+      exact stratum_gt_const hx (r_lt_add_one c)
   | cons b zs ih =>
     simp only [strataFromHead, List.mem_cons] at hsm
     rcases hsm with rfl | rfl | hmem
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
       rw [hx]
       exact ⟨CReal.ofRat_le_iff c a, CReal.ofRat_le_iff a c,
-        ⟨fun h => by
-           have h1 : CReal.ofRat a ≤ CReal.ofRat c := by rw [h]; exact CReal.le_refl _
-           have h2 : CReal.ofRat c ≤ CReal.ofRat a := by rw [h]; exact CReal.le_refl _
-           have hr1 := (CReal.ofRat_le_iff _ _).mp h1
-           have hr2 := (CReal.ofRat_le_iff _ _).mp h2
-           grind,
-         fun h => by rw [h]⟩⟩
+        ⟨fun h => CReal.ofRat_inj.mp h, fun h => by rw [h]⟩⟩
     · simp only [Stratum1D.Mem, Stratum1D.probe] at hx ⊢
-      have hab : a < b := hs.1
-      have hmid : a < (a + b) / 2 ∧ (a + b) / 2 < b := by grind
+      have hmid := r_mid_bounds hs.1
       have hcases : c ≤ a ∨ b ≤ c := by
         rcases hc with rfl | hcb
         · exact Or.inl Rat.le_refl
@@ -973,24 +1209,14 @@ private theorem strataFromHead_const {a : Rat} {rest : List Rat} (hs : SortedCut
           · exact Or.inr (Rat.le_of_lt (sortedCuts_head_lt hs.2 hcz))
       rcases hcases with hleA | hgeB
       · have hca : CReal.ofRat c ≤ CReal.ofRat a := (CReal.ofRat_le_iff _ _).mpr hleA
-        have hltX : CReal.ofRat c < x := by grind
-        exact ⟨⟨fun _ => by grind, fun _ => hltX.1⟩,
-          ⟨fun h => by grind, fun h => by grind⟩,
-          ⟨fun h => by grind, fun h => by grind⟩⟩
+        exact stratum_gt_const (c_le_lt hca hx.1) (r_le_lt hleA hmid.1)
       · have hbc : CReal.ofRat b ≤ CReal.ofRat c := (CReal.ofRat_le_iff _ _).mpr hgeB
-        have hltC : x < CReal.ofRat c := by grind
-        exact ⟨⟨fun h => by grind, fun h => by grind⟩,
-          ⟨fun _ => by grind, fun _ => hltC.1⟩,
-          ⟨fun h => by grind, fun h => by grind⟩⟩
+        exact stratum_lt_const (c_lt_le hx.2 hbc) (r_lt_le hmid.2 hgeB)
     · rcases hc with hca | hcb
       · subst hca
-        have hab : c < b := hs.1
         obtain ⟨hbx, hbp⟩ := strataFromHead_ge hs.2 hmem hx
-        have habR : CReal.ofRat c < CReal.ofRat b := (CReal.ofRat_lt_iff _ _).mpr hab
-        have hltX : CReal.ofRat c < x := by grind
-        exact ⟨⟨fun _ => by grind, fun _ => hltX.1⟩,
-          ⟨fun h => by grind, fun h => by grind⟩,
-          ⟨fun h => by grind, fun h => by grind⟩⟩
+        have habR : CReal.ofRat c < CReal.ofRat b := cReal_ofRat_lt_iff.mpr hs.1
+        exact stratum_gt_const (c_lt_le habR hbx) (r_lt_le hs.1 hbp)
       · simp only [List.mem_cons] at hcb
         exact ih hs.2 hmem hcb
 
@@ -1011,10 +1237,7 @@ public theorem strataOfSorted_const {xs : List Rat} (hs : SortedCuts xs)
         · exact Rat.le_refl
         · exact Rat.le_of_lt (sortedCuts_head_lt hs hr)
       have hacR : CReal.ofRat a ≤ CReal.ofRat c := (CReal.ofRat_le_iff _ _).mpr hac
-      have hltC : x < CReal.ofRat c := by grind
-      exact ⟨⟨fun h => by grind, fun h => by grind⟩,
-        ⟨fun _ => by grind, fun _ => hltC.1⟩,
-        ⟨fun h => by grind, fun h => by grind⟩⟩
+      exact stratum_lt_const (c_lt_le hx hacR) (r_lt_le (r_sub_one_lt a) hac)
     · exact strataFromHead_const hs hmem hc hx
 
 public structure Stratum3D where
@@ -1317,10 +1540,14 @@ public theorem boxGridOffCells_nonempty (bA bB : Box3Rat) (boxesC : List Box3Rat
   have hB := boxGrid_box_const bA bB boxesC hcell (b := bB) (by simp) hmem
   have hnotA : ¬ BoxSet3 bA p := by
     intro h; unfold BoxSet3 InBox3 at h; dsimp only [p, px] at h
-    have := (CReal.ofRat_le_iff _ _).mp h.1; grind
+    have hle := (CReal.ofRat_le_iff _ _).mp h.1
+    have hlt := r_lt_le (r_sub_one_lt (min bA.xmin bB.xmin)) (r_min_le_left bA.xmin bB.xmin)
+    exact Rat.not_le.mpr hlt hle
   have hnotB : ¬ BoxSet3 bB p := by
     intro h; unfold BoxSet3 InBox3 at h; dsimp only [p, px] at h
-    have := (CReal.ofRat_le_iff _ _).mp h.1; grind
+    have hle := (CReal.ofRat_le_iff _ _).mp h.1
+    have hlt := r_lt_le (r_sub_one_lt (min bA.xmin bB.xmin)) (r_min_le_right bA.xmin bB.xmin)
+    exact Rat.not_le.mpr hlt hle
   have hnfA : boxOnFaceRat bA cell.probe = false := by
     apply Bool.eq_false_iff.mpr; intro ht; exact hnotA (hA.2.mpr ht).1
   have hnfB : boxOnFaceRat bB cell.probe = false := by

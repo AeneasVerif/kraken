@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldEval
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldEvalExtBody
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -55,16 +56,6 @@ open LeanQbe.T.Examples.Flint.Src.CaField
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
 
 public section
 
@@ -267,7 +258,6 @@ private theorem release_160 {L : CaCtxLayout} {ctx : BitVec 64} {st' : PoolState
     (fun _ h => region_merge (a := num) (n1 := 80) (n2 := 80) (by omega) h)
     (fperm% hm : ((region num 80 ⋆ region (num + 80#64) 80) ⋆ _) m)
   exact caCtxFullAt_release_region har hCap rfl (by rw [← hNum]; fperm m1)
-
 
 private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
@@ -691,7 +681,6 @@ private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
         (fperm% hmFin)
     exact (hQ 0#64 st1 (.indet, .indet) _ (Or.inl rfl) hStep1).2 rfl (fperm% hRR)
 
-
 private theorem ca_eval_ca_from_cached_wp_mpolyQ (Γ : Env)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
     (hAcbDiv : Γ.Has "acb_div" CaDeps.acbDivSpec)
@@ -919,8 +908,6 @@ private theorem ca_eval_ca_from_cached_wp_mpolyQ (Γ : Env)
   · fguard; fsteps_straight
     exact hErr () m3 ⟨st1, hStep1, fperm% hm3⟩
 
-
-
 theorem ca_eval_ca_from_cached_wp (Γ : Env)
     (hAcbIndet : Γ.Has "acb_indeterminate" CaDeps.acbIndetSpec)
     (hAcbSetFmpq : Γ.Has "acb_set_fmpq" CaDeps.acbSetFmpqCtxSpec)
@@ -1013,7 +1000,6 @@ theorem ca_eval_ca_from_cached_wp (Γ : Env)
       hst har hxwf hm hCaR0 hQ
 
 #assert_std3 ca_eval_ca_from_cached_wp
-
 
 /-! ## 29. `ca_eval_acb_wp` (Fn 29) -/
 

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarAuxMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarCore
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarFactor
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.QqbarQuadBody
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
@@ -51,15 +52,11 @@ open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem quad_bv64_ofNat_toNat {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem quad_bv64_mul8 {i : BitVec 64} (h : i.toNat < 2 ^ 60) :
     i * (8 : BitVec 64) = BitVec.ofNat 64 (8 * i.toNat) := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_mul, show (8 : BitVec 64).toNat = 8 from rfl,
-    quad_bv64_ofNat_toNat (by omega), Nat.mod_eq_of_lt (by omega)]
+    fk_ofNat64 (by omega), Nat.mod_eq_of_lt (by omega)]
   exact Nat.mul_comm _ _
 
 private theorem quad_bv64_add2 {i : BitVec 64} (h : i.toNat + 2 < 2 ^ 64) :
@@ -69,12 +66,11 @@ private theorem quad_bv64_add2 {i : BitVec 64} (h : i.toNat + 2 < 2 ^ 64) :
 private theorem quad_even_qlen_bv {n : Nat} (hn : n < 2 ^ 60) :
     (BitVec.ofNat 64 n + (1 : BitVec 64)) >>> (1 : Nat) = BitVec.ofNat 64 ((n + 1) / 2) := by
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_add, quad_bv64_ofNat_toNat (by omega),
-    quad_bv64_ofNat_toNat (by omega), show (1 : BitVec 64).toNat = 1 from rfl,
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_add, fk_ofNat64 (by omega),
+    fk_ofNat64 (by omega), show (1 : BitVec 64).toNat = 1 from rfl,
     Nat.mod_eq_of_lt (by omega), Nat.shiftRight_eq_div_pow]
 
 public section
-
 
 /-! ## 1. Shared Verified-Factor & Quadratic-Scratch Helpers -/
 
@@ -90,7 +86,6 @@ theorem q_quad_verified_iso {P Fac Cof : FmpzPoly} {vz : AcbVal} {z0 : CComplex}
 theorem q_quad_zPolyIsNormal_of_last :
     ∀ (Q : FmpzPoly) (hne : Q ≠ []), Q.getLast hne ≠ 0 → zPolyIsNormal Q :=
   quad_zPolyIsNormal_of_last_body
-
 
 /-! ## 2. Fn 45: `qqbar_try_even_quad_factor` -/
 
@@ -117,14 +112,14 @@ theorem qqbar_try_even_quad_factor_wp (Γ : Env)
       (ArenaState.Extends.refl ar) (ArenaState.Conserves.refl ar dP)).1 rfl hPne hroot hcon huniq hm
   fsteps_straight; refine ⟨BitVec.ofNat 64 P.length, hldLen, ?_⟩
   fguard_ok hRet1Unch => hge5
-  have hPlen5 : 5 ≤ P.length := by rwa [quad_bv64_ofNat_toNat (by omega)] at hge5
+  have hPlen5 : 5 ≤ P.length := by rwa [fk_ofNat64 (by omega)] at hge5
   fsteps_straight; refine ⟨BitVec.ofNat 64 P.length, hldLen, ?_⟩
   fguard_ok hRet1Unch => heven
   have hPeven : (P.length - 1) % 2 = 0 := by
     have h1Le : (1#64 : BitVec 64) ≤ BitVec.ofNat 64 P.length := by
       rw [BitVec.le_def]; exact Nat.le_trans (show 1 ≤ 5 by decide) hge5
     have h0 := congrArg BitVec.toNat heven
-    rw [BitVec.toNat_and, BitVec.toNat_sub_of_le h1Le, quad_bv64_ofNat_toNat (by omega),
+    rw [BitVec.toNat_and, BitVec.toNat_sub_of_le h1Le, fk_ofNat64 (by omega),
       show (1#64 : BitVec 64).toNat = 1 from rfl, show (0#64 : BitVec 64).toNat = 0 from rfl,
       Nat.and_one_is_mod] at h0
     exact h0
@@ -134,7 +129,7 @@ theorem qqbar_try_even_quad_factor_wp (Γ : Env)
   · rintro ⟨rfl, hiLe⟩
     fsteps_straight; refine ⟨BitVec.ofNat 64 P.length, hldLen, ?_⟩
     fguard_split hilt hige
-    · have hiNat : i.toNat < P.length := by rwa [quad_bv64_ofNat_toNat (by omega)] at hilt
+    · have hiNat : i.toNat < P.length := by rwa [fk_ofNat64 (by omega)] at hilt
       have hi8 := quad_bv64_mul8 (i := i) (by omega)
       fsteps_straight; refine ⟨cPtr, hldC, ?_⟩
       fsteps_straight
@@ -163,7 +158,7 @@ theorem qqbar_try_even_quad_factor_wp (Γ : Env)
       fsteps_straight
       refine wp_call_spec hAllocZp ?_; dsimp only [vals, Arg.val]
       refine ⟨ar.clearRetired, _, hwfAr0,
-        by rw [hqlenBv, quad_bv64_ofNat_toNat (by omega)]; omega,
+        by rw [hqlenBv, fk_ofNat64 (by omega)]; omega,
         fperm% hu, fun qpPtr ar1 m1 hwfAr1 hExtAr1 hqpRes => ?_⟩
       dsimp only
       let FailJoin :=
@@ -197,7 +192,7 @@ theorem qqbar_try_even_quad_factor_wp (Γ : Env)
       · have hqSz :
           (if (BitVec.ofNat 64 qlen).toNat = 0 then 1 else (BitVec.ofNat 64 qlen).toNat) =
             qlen := by
-          rw [quad_bv64_ofNat_toNat (by omega)]; split <;> omega
+          rw [fk_ofNat64 (by omega)]; split <;> omega
         rw [hqlenBv, hqSz] at har1Eq hwsQLen hm1
         refine wp_call_spec hAllocZp ?_; dsimp only [vals, Arg.val]
         refine ⟨ar1, _, hwfAr1, by decide, fperm% hm1,
@@ -247,7 +242,7 @@ theorem qqbar_try_even_quad_factor_wp (Γ : Env)
             hqlenBv
           fguard_split hilt hige
           · have hiNat : i.toNat < qlen := by
-              rw [hqlenBv1, quad_bv64_ofNat_toNat (by omega)] at hilt; exact hilt
+              rw [hqlenBv1, fk_ofNat64 (by omega)] at hilt; exact hilt
             obtain ⟨cPtrL, elem, hdenElem, hldQ, hldCL, hpiLoad, hokS, hi8, mS⟩ :=
               quad_even_copy_load_args (P := P) (qlen := qlen) (i := i) (mL := mL)
                 (by dsimp only [qlen]; omega) hiNat (by omega) hwsLLen (fperm% hmL)
@@ -261,7 +256,7 @@ theorem qqbar_try_even_quad_factor_wp (Γ : Env)
             exact hBack (i + 1#64) _ (by rw [hpk.1]; omega)
               ⟨_, _, hpk.2.1, hpk.2.2.1, by omega, hpk.2.2.2.1, hpk.2.2.2.2, fperm% mS⟩
           · have hiEq : i.toNat = qlen := by
-              rw [hqlenBv1, quad_bv64_ofNat_toNat (by omega)] at hige; omega
+              rw [hqlenBv1, fk_ofNat64 (by omega)] at hige; omega
             have hvalsLenQ : valsL.length = qlen := by omega
             have hdenLQ : BigIntListDenotes st (wsL.take qlen) valsL := by simpa [hiEq] using hdenL
             have hvalsEqQ : ∀ k, k < qlen → valsL.getD k 0 = P.getD (2 * k) 0 := by
@@ -470,7 +465,6 @@ theorem qqbar_try_even_quad_factor_wp (Γ : Env)
   · fsteps_straight
     exact hJ 1#64 m ⟨rfl, by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega⟩
 
-
 /-! ## 3. Fn 46: `qqbar_try_complex_quad_factor` -/
 
 private theorem quad_complex_commit_join_wp {Γ : Env}
@@ -616,7 +610,7 @@ theorem qqbar_try_complex_quad_factor_wp (Γ : Env)
   fsteps_straight; refine ⟨arbPtr, loadVal_cell64 (fperm% hu), ?_⟩
   fsteps_straight; refine ⟨BitVec.ofNat 64 P.length, hldLen, ?_⟩
   fguard_ok hRet1Unch => hge4
-  have hPlen4 : 4 ≤ P.length := by rwa [quad_bv64_ofNat_toNat (by omega)] at hge4
+  have hPlen4 : 4 ≤ P.length := by rwa [fk_ofNat64 (by omega)] at hge4
   have hzu := q_acbAt_unpack (fperm% hu)
   fsteps_straight
   refine wp_call_spec hArbCon0 ?_; dsimp only [vals, Arg.val]

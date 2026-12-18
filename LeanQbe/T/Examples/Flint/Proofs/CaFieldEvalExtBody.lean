@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldEval
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -53,27 +54,9 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_ld32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Val i32 → Expr Val Cont rs}
-    (h : loadVal m i32 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i32 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_ret_store_off {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {p off v : BitVec 64} {rv : Arg Val i64}
-    (h : storeOk m i64 (p + off)) (hk : Q (rv.val, ()) (storeMem m i64 (p + off) v)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
-      .store (t := i64) (Arg.var v) (Arg.var p1.1) (.ret (rv, ()))) m := by
-  fsteps_straight; exact ⟨h, by fsteps_straight; exact hk⟩
-
 public section
 
 /-! ## Shared Helpers for `FmpzMpoly`, `CaExtEntry`, & `CaCtxFullAt` Evaluation -/
-
 
 private theorem evalMonomialCAux_append (v : Nat → CComplex) :
     ∀ (idx : Nat) (xs ys : List Nat),
@@ -638,8 +621,6 @@ theorem acbSlot_ne_acbAt_ext {st : PoolState} {p q : BitVec 64} {v : AcbVal}
     (by rw [inter_eq, mem_inter_iff]; exact
       ⟨hmemA, by simp only [union_eq, mem_union_iff]; exact Or.inl hmemAcb⟩)
 
-
-
 private theorem ca_eval_mpoly_split_360 {L : CaCtxLayout}
   {ctx acc term vp gball scale res pPtr : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {P : FmpzMpoly}
@@ -1151,7 +1132,6 @@ private theorem ca_eval_mpoly_coeff_info {stl : PoolState} {cPtrL iv : BitVec 64
   refine ⟨by rw [← hbv]; exact hldCoeffL iv.toNat (by omega), ?_⟩
   have h := bigIntListDenotes_getElem' hDenL iv.toNat (by omega) (by simp; exact hivLt)
   simpa using h
-
 
 /-! ## 26. `ca_eval_mpoly_from_cached_wp` (Fn 26) -/
 

@@ -57,28 +57,6 @@ open LeanQbe.T.Examples.Flint.Src.FmpzPoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_ret_store_off {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {p off v : BitVec 64} {rv : Arg Val i64}
-    (h : storeOk m i64 (p + off)) (hk : Q (rv.val, ()) (storeMem m i64 (p + off) v)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
-      .store (t := i64) (Arg.var v) (Arg.var p1.1) (.ret (rv, ()))) m := by
-  fsteps_straight; exact ⟨h, by fsteps_straight; exact hk⟩
-
 private theorem wd_zPoly_to_slot {st : PoolState} {p : BitVec 64} {P : FmpzPoly} {cap : Nat}
     {d : BitVec 64 → Prop} {m : Mem 64}
     (h : WithDom (FmpzPolyAtCap st p P cap) d m) :
@@ -184,7 +162,6 @@ private theorem gcd_mod_fast_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact wp_ret_store_off hstTop (hFail stS _ hwfS hExtUVS
           (by unfold FmpzPolyBinCapFail; fperm hmRel))
   · fsteps_straight; exact hPrs stUV mUV hwfUV (PoolState.Extends.refl stUV) hmUV
-
 
 private theorem gcd_zero_branch_ptrs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
@@ -360,7 +337,6 @@ private theorem gcd_zero_branch_ptrs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               by_cases hrb : res = b
               · subst hrb; simp only [hba, ↓reduceIte] at hctx1 ⊢; fperm hctx1
               · simp only [hra, hrb, habNe, ↓reduceIte] at hctx1 ⊢; fperm hctx1)
-
 
 private theorem gcd_prs_loop_ptrs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSet : Γ.Has "fmpz_poly_set" fmpzPolySetCapSpec)

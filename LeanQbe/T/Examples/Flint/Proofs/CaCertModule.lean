@@ -15,6 +15,7 @@ public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.AttestBridge
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -64,13 +65,6 @@ open LeanQbe.T.Examples.Flint.Src.CaCert
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-private theorem wp_st {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
-    (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
 private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a b : BitVec 64} {t f : Expr Val Cont rs}
     (ht : a = b → wp Γ Q X t m) (hf : a ≠ b → wp Γ Q X f m) :

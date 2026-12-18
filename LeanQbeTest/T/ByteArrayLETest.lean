@@ -138,27 +138,27 @@ private def checkCowAliasing : Bool :=
 
 /-- info: 'ByteArray.ugetUInt32LE' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ByteArray.ugetUInt32LE
-/-- info: 'ByteArray.usetUInt32LE' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'ByteArray.usetUInt32LE' depends on axioms: [propext] -/
 #guard_msgs in #print axioms ByteArray.usetUInt32LE
 /-- info: 'ByteArray.ugetUInt64LE' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ByteArray.ugetUInt64LE
-/-- info: 'ByteArray.usetUInt64LE' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'ByteArray.usetUInt64LE' depends on axioms: [propext] -/
 #guard_msgs in #print axioms ByteArray.usetUInt64LE
 
 /--
-info: 'ByteArray.size_usetUInt32LE' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ByteArray.size_usetUInt32LE' depends on axioms: [propext]
 -/
 #guard_msgs in #print axioms ByteArray.size_usetUInt32LE
 /--
-info: 'ByteArray.size_usetUInt64LE' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ByteArray.size_usetUInt64LE' depends on axioms: [propext]
 -/
 #guard_msgs in #print axioms ByteArray.size_usetUInt64LE
 /--
-info: 'ByteArray.getElem_usetUInt32LE' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ByteArray.getElem_usetUInt32LE' depends on axioms: [propext]
 -/
 #guard_msgs in #print axioms ByteArray.getElem_usetUInt32LE
 /--
-info: 'ByteArray.getElem_usetUInt64LE' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ByteArray.getElem_usetUInt64LE' depends on axioms: [propext]
 -/
 #guard_msgs in #print axioms ByteArray.getElem_usetUInt64LE
 

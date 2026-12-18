@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -45,86 +44,122 @@ open LeanQbe.T
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 
-/-! ### Private `Lean.Grind` Ordered-Ring Instances for `[ArchimedeanField R]` -/
+/-! ### 0. Pure-Kernel `Rat` / `Int` / `[ArchimedeanField R]` Micro-Kit -/
 
-private def powRV {R : Type u} [ArchimedeanField R] (a : R) : Nat → R
-  | 0 => ofRat 1
-  | n + 1 => powRV a n * a
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· + ·) := ⟨add_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· + ·) := ⟨add_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· * ·) := ⟨mul_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· * ·) := ⟨mul_comm⟩
+private local instance : Std.Associative (α := Int) (· + ·) := ⟨Int.add_assoc⟩
+private local instance : Std.Commutative (α := Int) (· + ·) := ⟨Int.add_comm⟩
 
-private theorem archOfNatV_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
-    @OfNat.ofNat R n
-      (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
-      ofRat (n : Rat) := by
-  cases n with
-  | zero => exact ofRat_zero.symm
-  | succ _ => rfl
+private theorem rn_add (a b c : Nat) (h : a + b = c) :
+    @OfNat.ofNat Rat a (@Rat.instOfNat a) + @OfNat.ofNat Rat b (@Rat.instOfNat b) =
+      @OfNat.ofNat Rat c (@Rat.instOfNat c) := by
+  change ((a : Nat) : Rat) + ((b : Nat) : Rat) = ((c : Nat) : Rat)
+  rw [← Rat.natCast_add, h]
+private theorem rn_mul (a b c : Nat) (h : a * b = c) :
+    @OfNat.ofNat Rat a (@Rat.instOfNat a) * @OfNat.ofNat Rat b (@Rat.instOfNat b) =
+      @OfNat.ofNat Rat c (@Rat.instOfNat c) := by
+  change ((a : Nat) : Rat) * ((b : Nat) : Rat) = ((c : Nat) : Rat)
+  rw [← Rat.natCast_mul, h]
+private theorem r_tr {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) : a ≤ c := Rat.le_trans h1 h2
+private theorem r_lt_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h1 (r_tr h2 h)
+private theorem r_le_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (r_tr h h1)
+private theorem r_al {a b c : Rat} (h : a ≤ b) : c + a ≤ c + b := Rat.add_le_add_left.mpr h
+private theorem r_ar {a b c : Rat} (h : a ≤ b) : a + c ≤ b + c := Rat.add_le_add_right.mpr h
+private theorem r_add_lt_l {a b c : Rat} (h : a < b) : c + a < c + b :=
+  Rat.not_le.mp fun hle => Rat.not_le.mpr h (Rat.add_le_add_left.mp hle)
+private theorem r_add_lt_r {a b c : Rat} (h : a < b) : a + c < b + c :=
+  Rat.not_le.mp fun hle => Rat.not_le.mpr h (Rat.add_le_add_right.mp hle)
+private theorem r_sub_nn {a b : Rat} (h : b ≤ a) : 0 ≤ a - b := by
+  have h1 := r_ar (c := -b) h; rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
+private theorem r_sub_le_of_le_add {a b c : Rat} (h : a ≤ c + b) : a - b ≤ c := by
+  have h1 := r_ar (c := -b) h
+  rwa [Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero, ← Rat.sub_eq_add_neg] at h1
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+private theorem r_half_mul_two : (1 / 2 : Rat) * 2 = 1 := by
+  rw [Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel 2 (by decide)]
+private theorem r_two_mul (a : Rat) : (2 : Rat) * a = a + a := by
+  rw [← rn_add 1 1 2 rfl, Rat.add_mul, Rat.one_mul]
+private theorem r_sq_one_sub (f : Rat) : (1 - f) * (1 - f) = 1 - 2 * f + f * f := by
+  rw [r_sub_mul, r_mul_sub, r_mul_sub, Rat.one_mul, Rat.one_mul, Rat.mul_one]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+  rw [show 1 + -f + (-f + f * f) = 1 + (-f + -f) + f * f by ac_rfl,
+    ← Rat.neg_add, ← r_two_mul f]
+private theorem r_cube_one_sub (f : Rat) :
+    (1 - f) * (1 - f) * (1 - f) = 1 - 3 * f + 3 * f * f - f * f * f := by
+  rw [r_sq_one_sub, r_mul_sub, Rat.mul_one, Rat.add_mul, r_sub_mul, Rat.one_mul]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+  rw [show 1 + -(2 * f) + f * f + (-f + 2 * f * f + -(f * f * f)) =
+      1 + (-(2 * f) + -f) + (f * f + 2 * f * f) + -(f * f * f) by ac_rfl,
+    ← Rat.neg_add, show 2 * f + f = (2 + 1) * f by rw [Rat.add_mul, Rat.one_mul],
+    rn_add 2 1 3 rfl, show f * f + 2 * f * f = (1 + 2) * (f * f) by
+      rw [Rat.add_mul, Rat.one_mul, Rat.mul_assoc], rn_add 1 2 3 rfl]
+  simp only [Rat.mul_assoc]
 
-private instance (priority := low) instGrindCommRingV {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.CommRing R where
-  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
-  natCast := ⟨fun n => ofRat (n : Rat)⟩
-  intCast := ⟨fun z => ofRat (z : Rat)⟩
-  npow := ⟨powRV⟩
-  nsmul := ⟨fun n a => ofRat (n : Rat) * a⟩
-  zsmul := ⟨fun z a => ofRat (z : Rat) * a⟩
-  add_assoc := add_assoc; add_comm := add_comm; add_zero := add_zero
-  neg_add_cancel := neg_add_cancel; sub_eq_add_neg := sub_eq_add_neg
-  mul_assoc := mul_assoc; mul_comm := mul_comm; mul_one := mul_one; one_mul := one_mul
-  left_distrib := left_distrib; right_distrib := right_distrib
-  zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
-  ofNat_succ n := by
-    change ofRat ((n + 1 : Nat) : Rat) =
-      @OfNat.ofNat R n
-        (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
-        + ofRat ((1 : Nat) : Rat)
-    rw [archOfNatV_eq n, Rat.natCast_add, ofRat_add]
-  ofNat_eq_natCast n := archOfNatV_eq n
-  intCast_neg i := by
-    change ofRat ((-i : Int) : Rat) = -ofRat (i : Rat); rw [Rat.intCast_neg, ofRat_neg]
-  neg_zsmul i a := by
-    change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
-    rw [Rat.intCast_neg, ofRat_neg, neg_mul]
-  intCast_ofNat n := by
-    rw [archOfNatV_eq n]
-    change ofRat ((n : Int) : Rat) = ofRat (n : Rat)
-    rw [Rat.intCast_natCast]
-
-private instance (priority := low) instStdLinearOrderV {R : Type u} [ArchimedeanField R] :
-    Std.IsLinearOrder R where
-  le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
-  le_total := le_total
-
-private instance (priority := low) instStdLawfulLTV {R : Type u} [ArchimedeanField R] :
-    Std.LawfulOrderLT R where
-  lt_iff _ _ := lt_iff_le_not_le
-
-private instance (priority := low) instGrindOrderedAddV {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedAdd R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-
-private instance (priority := low) instGrindOrderedRingV {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedRing R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-  zero_lt_one := zero_lt_one
-  mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
-  mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
-
-@[local grind =] private theorem ofRat_zero_grV {R : Type u} [ArchimedeanField R] :
-    ofRat (R := R) 0 = (0 : R) := ofRat_zero
-@[local grind =] private theorem ofRat_one_mul_grV {R : Type u} [ArchimedeanField R] (x : R) :
-    ofRat (R := R) 1 * x = x := one_mul x
-@[local grind =] private theorem mul_ofRat_one_grV {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 1 = x := mul_one x
-@[local grind =] private theorem ofRat_two_mul_grV {R : Type u} [ArchimedeanField R] (x : R) :
+private theorem ar_neg_neg {R : Type u} [ArchimedeanField R] (a : R) : -(-a) = a :=
+  add_left_cancel (c := -a) (by rw [add_neg_cancel, neg_add_cancel])
+private theorem ar_neg_add {R : Type u} [ArchimedeanField R] (a b : R) : -(a + b) = -a + -b :=
+  add_left_cancel (c := a + b) (by
+    rw [add_neg_cancel, show a + b + (-a + -b) = (a + -a) + (b + -b) by ac_rfl,
+      add_neg_cancel, add_neg_cancel, add_zero])
+private theorem ar_neg_le_neg {R : Type u} [ArchimedeanField R] {a b : R} (h : a ≤ b) :
+    -b ≤ -a := by
+  have h1 := add_le_add_left h (-a + -b)
+  rw [show -a + -b + a = -b + (a + -a) by ac_rfl,
+    show -a + -b + b = -a + (b + -b) by ac_rfl,
+    add_neg_cancel, add_neg_cancel, add_zero, add_zero] at h1
+  exact h1
+private theorem ar_add_le {R : Type u} [ArchimedeanField R] {a b c d : R}
+    (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  le_trans (add_le_add_right h1 c) (add_le_add_left h2 b)
+private theorem ar_sub_le {R : Type u} [ArchimedeanField R] {a b c d : R}
+    (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [sub_eq_add_neg, sub_eq_add_neg]; exact ar_add_le h1 (ar_neg_le_neg h2)
+private theorem ar_mul_sub {R : Type u} [ArchimedeanField R] (a b c : R) :
+    a * (b - c) = a * b - a * c := by
+  rw [sub_eq_add_neg, left_distrib, mul_neg, ← sub_eq_add_neg]
+private theorem ar_sub_mul {R : Type u} [ArchimedeanField R] (a b c : R) :
+    (a - b) * c = a * c - b * c := by
+  rw [sub_eq_add_neg, right_distrib, neg_mul, ← sub_eq_add_neg]
+private theorem ar_ofRat_two_mul {R : Type u} [ArchimedeanField R] (x : R) :
     ofRat (R := R) 2 * x = x + x := by
   have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
-    rw [← ofRat_add]; exact congrArg ofRat (by grind)
+    rw [← ofRat_add]; exact congrArg ofRat (rn_add 1 1 2 rfl).symm
   rw [h2, right_distrib, one_mul]
-@[local grind =] private theorem mul_ofRat_two_grV {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 2 = x + x := by rw [mul_comm, ofRat_two_mul_grV]
-@[local grind =] private theorem ofRat_half_two_grV {R : Type u} [ArchimedeanField R] :
+private theorem ar_ofRat_half_two {R : Type u} [ArchimedeanField R] :
     ofRat (R := R) (1 / 2) * ofRat 2 = ofRat 1 := by
-  rw [← ofRat_mul]; exact congrArg ofRat (by grind)
+  rw [← ofRat_mul]; exact congrArg ofRat r_half_mul_two
+private theorem ar_transfer_2delta {R : Type u} [ArchimedeanField R]
+    {f1 f2 g1 g2 p1 p2 tol δ : R}
+    (hopt : (f1 + p1) - (f2 + p2) ≤ tol)
+    (he1 : -δ ≤ f1 - g1 ∧ f1 - g1 ≤ δ)
+    (he2 : -δ ≤ f2 - g2 ∧ f2 - g2 ≤ δ) :
+    (g1 + p1) - (g2 + p2) ≤ tol + ofRat 2 * δ := by
+  have h1 : g1 - f1 ≤ δ := by
+    have h := ar_neg_le_neg he1.1
+    rwa [ar_neg_neg, sub_eq_add_neg, ar_neg_add, ar_neg_neg, add_comm, ← sub_eq_add_neg] at h
+  have hre : (g1 + p1) - (g2 + p2) = ((f1 + p1) - (f2 + p2)) + ((g1 - f1) + (f2 - g2)) := by
+    simp only [sub_eq_add_neg, ar_neg_add]
+    rw [show f1 + p1 + (-f2 + -p2) + (g1 + -f1 + (f2 + -g2)) =
+      g1 + p1 + (-g2 + -p2) + (f1 + -f1) + (-f2 + f2) by ac_rfl,
+      add_neg_cancel, neg_add_cancel, add_zero, add_zero]
+  rw [hre, ar_ofRat_two_mul]
+  exact ar_add_le hopt (ar_add_le h1 he2.2)
 
 /-! ## 1. `SHF1` Wire Constants & Shift Modes -/
 
@@ -159,30 +194,35 @@ public inductive ShiftMode
 
 public theorem ratFloor_bounds (q : Rat) :
     (ratFloor q : Rat) ≤ q ∧ q < (ratFloor q : Rat) + 1 := by
-  have hdp : (0 : Int) < (q.den : Int) := by have := q.den_pos; omega
+  have hdp : (0 : Int) < (q.den : Int) := Int.ofNat_lt.mpr q.den_pos
   have hdiv : (q.den : Int) * (q.num / (q.den : Int)) + q.num % (q.den : Int) = q.num :=
     Int.mul_ediv_add_emod q.num (q.den : Int)
-  have hmod0 : 0 ≤ q.num % (q.den : Int) := Int.emod_nonneg q.num (by omega)
+  have hmod0 : 0 ≤ q.num % (q.den : Int) := Int.emod_nonneg q.num (Int.ne_of_gt hdp)
   have hmodLt : q.num % (q.den : Int) < (q.den : Int) := Int.emod_lt_of_pos q.num hdp
   have hloI : ratFloor q * (q.den : Int) ≤ q.num := by
-    dsimp only [ratFloor]; grind
+    dsimp only [ratFloor]
+    have h := Int.le_add_of_nonneg_right (a := (q.den : Int) * (q.num / (q.den : Int))) hmod0
+    rwa [hdiv, Int.mul_comm] at h
   have hhiI : q.num < (ratFloor q + 1) * (q.den : Int) := by
-    dsimp only [ratFloor]; grind
+    dsimp only [ratFloor]
+    rw [Int.add_mul, Int.one_mul, Int.mul_comm (q.num / (q.den : Int))]
+    conv => lhs; rw [← hdiv]
+    exact Int.add_lt_add_left hmodLt _
   constructor
   · rw [Rat.le_iff]
-    change (ratFloor q : Int) * (q.den : Int) ≤ q.num * (1 : Nat)
-    omega
+    change (ratFloor q : Int) * (q.den : Int) ≤ q.num * ((1 : Nat) : Int)
+    rwa [show ((1 : Nat) : Int) = 1 from rfl, Int.mul_one]
   · have hadd : ((ratFloor q : Rat) + 1) = ((ratFloor q + 1 : Int) : Rat) := by
       rw [Rat.intCast_add, Rat.intCast_one]
     rw [hadd, Rat.lt_iff]
-    change q.num * (1 : Nat) < (ratFloor q + 1) * (q.den : Int)
-    omega
+    change q.num * ((1 : Nat) : Int) < (ratFloor q + 1) * (q.den : Int)
+    rwa [show ((1 : Nat) : Int) = 1 from rfl, Int.mul_one]
 
 public theorem ratFloor_unique {q : Rat} {k : Int}
     (hlo : (k : Rat) ≤ q) (hhi : q < (k : Rat) + 1) : ratFloor q = k := by
   obtain ⟨h1, h2⟩ := ratFloor_bounds q
-  have hlt1 : (ratFloor q : Rat) < (k : Rat) + 1 := by grind
-  have hlt2 : (k : Rat) < (ratFloor q : Rat) + 1 := by grind
+  have hlt1 : (ratFloor q : Rat) < (k : Rat) + 1 := r_le_lt h1 hhi
+  have hlt2 : (k : Rat) < (ratFloor q : Rat) + 1 := r_le_lt hlo h2
   have hi1 : ratFloor q < k + 1 := by
     have : ((ratFloor q : Int) : Rat) < ((k + 1 : Int) : Rat) := by
       rwa [Rat.intCast_add, Rat.intCast_one]
@@ -191,10 +231,11 @@ public theorem ratFloor_unique {q : Rat} {k : Int}
     have : ((k : Int) : Rat) < ((ratFloor q + 1 : Int) : Rat) := by
       rwa [Rat.intCast_add, Rat.intCast_one]
     exact (Rat.intCast_lt_intCast).mp this
-  omega
+  exact Int.le_antisymm (Int.le_of_lt_add_one hi1) (Int.le_of_lt_add_one hi2)
 
 public theorem ratFloor_zero : ratFloor 0 = 0 :=
-  ratFloor_unique (by grind) (by grind)
+  ratFloor_unique Rat.le_refl (by
+    rw [show ((0 : Int) : Rat) = 0 from rfl, Rat.zero_add]; decide)
 
 /-- Exact 4-tap stencil weights for `mode` at fractional offset `f ∈ [0, 1)`. -/
 @[expose] public def shfWeights (mode : ShiftMode) (f : Rat) : Fin 4 → Rat
@@ -216,43 +257,195 @@ public theorem ratFloor_zero : ratFloor 0 = 0 :=
       | .catmullLinExtrap => (1 / 2) * (-f * f + f * f * f)
 
 public theorem shfWeights_zero (mode : ShiftMode) :
-    shfWeights mode 0 ⟨0, by omega⟩ = 0 ∧
-    shfWeights mode 0 ⟨1, by omega⟩ = 1 ∧
-    shfWeights mode 0 ⟨2, by omega⟩ = 0 ∧
-    shfWeights mode 0 ⟨3, by omega⟩ = 0 := by
-  cases mode <;> refine ⟨?_, ?_, ?_, ?_⟩ <;> dsimp only [shfWeights] <;> grind
+    shfWeights mode 0 ⟨0, by decide⟩ = 0 ∧
+    shfWeights mode 0 ⟨1, by decide⟩ = 1 ∧
+    shfWeights mode 0 ⟨2, by decide⟩ = 0 ∧
+    shfWeights mode 0 ⟨3, by decide⟩ = 0 := by
+  cases mode
+  · refine ⟨rfl, ?_, rfl, rfl⟩
+    dsimp only [shfWeights]; rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+  · refine ⟨?_, ?_, ?_, ?_⟩ <;> dsimp only [shfWeights]
+    · simp only [Rat.neg_zero, Rat.mul_zero, Rat.add_zero, Rat.sub_self]
+    · simp only [Rat.mul_zero, Rat.add_zero, Rat.sub_eq_add_neg, Rat.neg_zero, r_half_mul_two]
+    · simp only [Rat.mul_zero, Rat.add_zero, Rat.sub_self]
+    · simp only [Rat.neg_zero, Rat.add_zero, Rat.mul_zero]
 
 public theorem shfWeights_sum_one (mode : ShiftMode) (f : Rat) :
-    shfWeights mode f ⟨0, by omega⟩ + shfWeights mode f ⟨1, by omega⟩ +
-      shfWeights mode f ⟨2, by omega⟩ + shfWeights mode f ⟨3, by omega⟩ = 1 := by
-  cases mode <;> dsimp only [shfWeights] <;> grind
+    shfWeights mode f ⟨0, by decide⟩ + shfWeights mode f ⟨1, by decide⟩ +
+      shfWeights mode f ⟨2, by decide⟩ + shfWeights mode f ⟨3, by decide⟩ = 1 := by
+  cases mode
+  · dsimp only [shfWeights]
+    rw [Rat.zero_add, Rat.add_zero, Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel,
+      Rat.add_zero]
+  · dsimp only [shfWeights]
+    rw [← Rat.mul_add, ← Rat.mul_add, ← Rat.mul_add]
+    have hnum : (-f + 2 * f * f - f * f * f) + (2 - 5 * f * f + 3 * f * f * f) +
+        (f + 4 * f * f - 3 * f * f * f) + (-f * f + f * f * f) = 2 := by
+      simp only [Rat.sub_eq_add_neg, Rat.neg_mul]
+      have h24 : 2 * f * f + 4 * f * f = 6 * f * f := by
+        rw [show 2 * f * f + 4 * f * f = (2 + 4) * (f * f) by rw [Rat.add_mul]; ac_rfl,
+          rn_add 2 4 6 rfl, Rat.mul_assoc]
+      have h51 : -(5 * f * f) + -(f * f) = -(6 * f * f) := by
+        rw [← Rat.neg_add, show 5 * f * f + f * f = (5 + 1) * (f * f) by
+          rw [Rat.add_mul, Rat.one_mul, Rat.mul_assoc], rn_add 5 1 6 rfl, Rat.mul_assoc]
+      rw [show -f + 2 * f * f + -(f * f * f) + (2 + -(5 * f * f) + 3 * f * f * f) +
+            (f + 4 * f * f + -(3 * f * f * f)) + (-(f * f) + f * f * f) =
+          2 + (-f + f) + ((2 * f * f + 4 * f * f) + (-(5 * f * f) + -(f * f))) +
+            (-(f * f * f) + f * f * f) + (3 * f * f * f + -(3 * f * f * f)) by ac_rfl,
+        h24, h51, Rat.neg_add_cancel, Rat.add_neg_cancel, Rat.add_neg_cancel, Rat.neg_add_cancel,
+        Rat.add_zero, Rat.add_zero, Rat.add_zero, Rat.add_zero]
+    rw [hnum, r_half_mul_two]
 
 public theorem shfWeights_first_moment (mode : ShiftMode) (f : Rat) :
-    (-1 : Rat) * shfWeights mode f ⟨0, by omega⟩ +
-      0 * shfWeights mode f ⟨1, by omega⟩ +
-      1 * shfWeights mode f ⟨2, by omega⟩ +
-      2 * shfWeights mode f ⟨3, by omega⟩ = f := by
-  cases mode <;> dsimp only [shfWeights] <;> grind
+    (-1 : Rat) * shfWeights mode f ⟨0, by decide⟩ +
+      0 * shfWeights mode f ⟨1, by decide⟩ +
+      1 * shfWeights mode f ⟨2, by decide⟩ +
+      2 * shfWeights mode f ⟨3, by decide⟩ = f := by
+  cases mode
+  · dsimp only [shfWeights]; simp only [Rat.mul_zero, Rat.zero_mul, Rat.one_mul, Rat.zero_add,
+      Rat.add_zero]
+  · dsimp only [shfWeights]
+    rw [Rat.zero_mul, Rat.add_zero, Rat.one_mul,
+      show (-1 : Rat) * ((1 / 2) * (-f + 2 * f * f - f * f * f)) =
+        (1 / 2) * -(-f + 2 * f * f - f * f * f) by
+        rw [Rat.neg_mul, Rat.one_mul, Rat.mul_neg],
+      show (2 : Rat) * ((1 / 2) * (-f * f + f * f * f)) =
+        (1 / 2) * (2 * (-f * f + f * f * f)) by ac_rfl,
+      ← Rat.mul_add, ← Rat.mul_add]
+    have hnum : -(-f + 2 * f * f - f * f * f) + (f + 4 * f * f - 3 * f * f * f) +
+        2 * (-f * f + f * f * f) = 2 * f := by
+      rw [Rat.mul_add]
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.neg_mul, Rat.mul_neg]
+      have h22 : -(2 * f * f) + -(2 * (f * f)) = -(4 * f * f) := by
+        rw [← Rat.neg_add, show 2 * f * f + 2 * (f * f) = (2 + 2) * (f * f) by
+          rw [Rat.add_mul]; ac_rfl, rn_add 2 2 4 rfl, Rat.mul_assoc]
+      have h12 : f * f * f + 2 * (f * f * f) = 3 * f * f * f := by
+        rw [show f * f * f + 2 * (f * f * f) = (1 + 2) * (f * f * f) by
+          rw [Rat.add_mul, Rat.one_mul], rn_add 1 2 3 rfl]
+        simp only [Rat.mul_assoc]
+      rw [show f + -(2 * f * f) + f * f * f + (f + 4 * f * f + -(3 * f * f * f)) +
+            (-(2 * (f * f)) + 2 * (f * f * f)) =
+          (f + f) + (4 * f * f + (-(2 * f * f) + -(2 * (f * f)))) +
+            ((f * f * f + 2 * (f * f * f)) + -(3 * f * f * f)) by ac_rfl,
+        h22, h12, Rat.add_neg_cancel, Rat.add_neg_cancel, Rat.add_zero, Rat.add_zero, ← r_two_mul]
+    rw [hnum, ← Rat.mul_assoc, r_half_mul_two, Rat.one_mul]
 
 /-- Exact palindromic symmetry of BOTH linear and Catmull-Rom 4-tap weights:
 `w_t(1 - f) = w_{3 - t}(f)`. -/
 public theorem shfWeights_palindromic (mode : ShiftMode) (f : Rat) (t : Fin 4) :
-    shfWeights mode (1 - f) t = shfWeights mode f ⟨3 - t.val, by omega⟩ := by
-  cases mode <;>
-    (match t with
-     | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ => dsimp only [shfWeights]; grind)
+    shfWeights mode (1 - f) t =
+      shfWeights mode f ⟨3 - t.val, Nat.lt_succ_of_le (Nat.sub_le 3 t.val)⟩ := by
+  have h1m : 1 - (1 - f) = f := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+    rw [show 1 + (-1 + f) = (1 + -1) + f by ac_rfl, Rat.add_neg_cancel, Rat.zero_add]
+  cases mode
+  · match t with
+    | ⟨0, _⟩ | ⟨3, _⟩ => rfl
+    | ⟨1, _⟩ => dsimp only [shfWeights]; exact h1m
+    | ⟨2, _⟩ => rfl
+  · match t with
+    | ⟨0, _⟩ =>
+      dsimp only [shfWeights]; congr 1
+      rw [Rat.mul_assoc 2, r_cube_one_sub, r_sq_one_sub, Rat.mul_add, r_mul_sub, Rat.mul_one,
+        ← Rat.mul_assoc 2, show (2 : Rat) * 2 = 4 from (Rat.natCast_mul 2 2).symm]
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.neg_mul]
+      have h1 : (-1 : Rat) + 2 + -1 = 0 := by
+        rw [show (2 : Rat) = 1 + 1 from Rat.natCast_add 1 1,
+          show (-1 : Rat) + (1 + 1) + -1 = (-1 + 1) + (1 + -1) by ac_rfl,
+          Rat.neg_add_cancel, Rat.add_neg_cancel, Rat.add_zero]
+      have h2 : f + -(4 * f) + 3 * f = 0 := by
+        rw [show f + -(4 * f) + 3 * f = (1 + 3) * f + -(4 * f) by
+          rw [Rat.add_mul, Rat.one_mul]; ac_rfl,
+          show (1 : Rat) + 3 = 4 from (Rat.natCast_add 1 3).symm, Rat.add_neg_cancel]
+      have h3 : 2 * (f * f) + -(3 * f * f) = -(f * f) := by
+        rw [show 3 * f * f = 2 * (f * f) + f * f by
+          rw [show (3 : Rat) = 2 + 1 from Rat.natCast_add 2 1, Rat.add_mul, Rat.one_mul,
+            Rat.add_mul, Rat.mul_assoc],
+          Rat.neg_add, ← Rat.add_assoc, Rat.add_neg_cancel, Rat.zero_add]
+      rw [show -1 + f + (2 + -(4 * f) + 2 * (f * f)) + (-1 + 3 * f + -(3 * f * f) + f * f * f) =
+          ((-1 : Rat) + 2 + -1) + (f + -(4 * f) + 3 * f) + (2 * (f * f) + -(3 * f * f)) +
+            f * f * f by ac_rfl,
+        h1, h2, h3, Rat.zero_add, Rat.zero_add]
+    | ⟨1, _⟩ =>
+      dsimp only [shfWeights]; congr 1
+      rw [Rat.mul_assoc 5, Rat.mul_assoc 3, Rat.mul_assoc 3, r_cube_one_sub, r_sq_one_sub,
+        Rat.mul_add, r_mul_sub, Rat.mul_one, ← Rat.mul_assoc 5,
+        show (5 : Rat) * 2 = 10 from (Rat.natCast_mul 5 2).symm,
+        r_mul_sub, Rat.mul_add, r_mul_sub, Rat.mul_one, ← Rat.mul_assoc 3,
+        show (3 : Rat) * 3 = 9 from (Rat.natCast_mul 3 3).symm, ← Rat.mul_assoc 3 (3 * f),
+        ← Rat.mul_assoc 3 3, show (3 : Rat) * 3 = 9 from (Rat.natCast_mul 3 3).symm]
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+      have h0 : (2 : Rat) + -5 + 3 = 0 := by
+        rw [show (2 : Rat) + -5 + 3 = (2 + 3) + -5 by ac_rfl,
+          show (2 : Rat) + 3 = 5 from (Rat.natCast_add 2 3).symm, Rat.add_neg_cancel]
+      have h1 : 10 * f + -(9 * f) = f := by
+        rw [show (10 : Rat) = 9 + 1 from Rat.natCast_add 9 1, Rat.add_mul, Rat.one_mul,
+          show 9 * f + f + -(9 * f) = f + (9 * f + -(9 * f)) by ac_rfl,
+          Rat.add_neg_cancel, Rat.add_zero]
+      have h2 : -(5 * (f * f)) + 9 * f * f = 4 * f * f := by
+        rw [show (9 : Rat) = 5 + 4 from Rat.natCast_add 5 4, Rat.add_mul, Rat.add_mul,
+          Rat.mul_assoc 5,
+          show -(5 * (f * f)) + (5 * (f * f) + 4 * f * f) =
+            (-(5 * (f * f)) + 5 * (f * f)) + 4 * f * f by ac_rfl,
+          Rat.neg_add_cancel, Rat.zero_add]
+      rw [show 2 + (-5 + 10 * f + -(5 * (f * f))) +
+            (3 + -(9 * f) + 9 * f * f + -(3 * (f * f * f))) =
+          ((2 : Rat) + -5 + 3) + (10 * f + -(9 * f)) + (-(5 * (f * f)) + 9 * f * f) +
+            -(3 * f * f * f) by ac_rfl,
+        h0, h1, h2, Rat.zero_add]
+    | ⟨2, _⟩ =>
+      dsimp only [shfWeights]; congr 1
+      rw [Rat.mul_assoc 4, Rat.mul_assoc 3, Rat.mul_assoc 3, r_cube_one_sub, r_sq_one_sub,
+        Rat.mul_add, r_mul_sub, Rat.mul_one, ← Rat.mul_assoc 4,
+        show (4 : Rat) * 2 = 8 from (Rat.natCast_mul 4 2).symm,
+        r_mul_sub, Rat.mul_add, r_mul_sub, Rat.mul_one, ← Rat.mul_assoc 3,
+        show (3 : Rat) * 3 = 9 from (Rat.natCast_mul 3 3).symm, ← Rat.mul_assoc 3 (3 * f),
+        ← Rat.mul_assoc 3 3, show (3 : Rat) * 3 = 9 from (Rat.natCast_mul 3 3).symm]
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+      have h0 : (1 : Rat) + 4 + -3 = 2 := by
+        rw [show (1 : Rat) + 4 = 5 from (Rat.natCast_add 1 4).symm,
+          show (5 : Rat) = 2 + 3 from Rat.natCast_add 2 3, Rat.add_assoc, Rat.add_neg_cancel,
+          Rat.add_zero]
+      have h1 : -f + -(8 * f) + 9 * f = 0 := by
+        rw [← Rat.neg_add, show f + 8 * f = (1 + 8) * f by rw [Rat.add_mul, Rat.one_mul],
+          show (1 : Rat) + 8 = 9 from (Rat.natCast_add 1 8).symm, Rat.neg_add_cancel]
+      have h2 : 4 * (f * f) + -(9 * f * f) = -(5 * f * f) := by
+        rw [show (9 : Rat) = 4 + 5 from Rat.natCast_add 4 5, Rat.add_mul, Rat.add_mul,
+          Rat.mul_assoc 4, Rat.neg_add, ← Rat.add_assoc, Rat.add_neg_cancel, Rat.zero_add]
+      rw [show 1 + -f + (4 + -(8 * f) + 4 * (f * f)) +
+            (-3 + 9 * f + -(9 * f * f) + 3 * (f * f * f)) =
+          ((1 : Rat) + 4 + -3) + (-f + -(8 * f) + 9 * f) + (4 * (f * f) + -(9 * f * f)) +
+            3 * f * f * f by ac_rfl,
+        h0, h1, h2, Rat.add_zero]
+    | ⟨3, _⟩ =>
+      dsimp only [shfWeights]; congr 1
+      rw [Rat.neg_mul, r_cube_one_sub, r_sq_one_sub]
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+      have h1 : 2 * f + -(3 * f) = -f := by
+        rw [show (3 : Rat) = 2 + 1 from Rat.natCast_add 2 1, Rat.add_mul, Rat.one_mul,
+          Rat.neg_add, ← Rat.add_assoc, Rat.add_neg_cancel, Rat.zero_add]
+      have h2 : -(f * f) + 3 * f * f = 2 * f * f := by
+        rw [show (3 : Rat) = 1 + 2 from Rat.natCast_add 1 2, Rat.add_mul, Rat.one_mul,
+          Rat.add_mul, Rat.mul_assoc 2,
+          show -(f * f) + (f * f + 2 * (f * f)) = (-(f * f) + f * f) + 2 * (f * f) by ac_rfl,
+          Rat.neg_add_cancel, Rat.zero_add, ← Rat.mul_assoc]
+      rw [show -1 + 2 * f + -(f * f) + (1 + -(3 * f) + 3 * f * f + -(f * f * f)) =
+          ((-1 : Rat) + 1) + (2 * f + -(3 * f)) + (-(f * f) + 3 * f * f) + -(f * f * f) by ac_rfl,
+        Rat.neg_add_cancel, Rat.zero_add, h1, h2]
 
 public theorem shfWeights_linear_nonneg {f : Rat} (h0 : 0 ≤ f) (h1 : f ≤ 1) (t : Fin 4) :
     0 ≤ shfWeights .linearClamp f t := by
   match t with
-  | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ => dsimp only [shfWeights]; grind
+  | ⟨0, _⟩ | ⟨3, _⟩ => exact Rat.le_refl
+  | ⟨1, _⟩ => exact r_sub_nn h1
+  | ⟨2, _⟩ => exact h0
 
 /-- Clamped out-of-bounds lookup on `y : Fin n → R` (`n ≥ 1`). -/
 @[expose] public def evalClampR {n : Nat} {R : Type u} [ArchimedeanField R]
     (hn : 0 < n) (y : Fin n → R) (idx : Int) : R :=
   if idx < 0 then y ⟨0, hn⟩
   else if hlt : idx.toNat < n then y ⟨idx.toNat, hlt⟩
-  else y ⟨n - 1, by omega⟩
+  else y ⟨n - 1, Nat.sub_lt hn (by decide)⟩
 
 /-- Linearly extrapolated out-of-bounds lookup on `y : Fin n → R` (`n ≥ 2`). -/
 @[expose] public def evalLinExtrapR {n : Nat} {R : Type u} [ArchimedeanField R]
@@ -260,11 +453,14 @@ public theorem shfWeights_linear_nonneg {f : Rat} (h0 : 0 ≤ f) (h1 : f ≤ 1) 
   if hge : 0 ≤ idx then
     if hlt : idx.toNat < n then y ⟨idx.toNat, hlt⟩
     else
-      y ⟨n - 1, by omega⟩ +
+      y ⟨n - 1, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩ +
         ofRat ((idx - ((n - 1 : Nat) : Int)) : Rat) *
-          (y ⟨n - 1, by omega⟩ - y ⟨n - 2, by omega⟩)
+          (y ⟨n - 1, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩ -
+           y ⟨n - 2, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩)
   else
-    y ⟨0, by omega⟩ + ofRat (idx : Rat) * (y ⟨1, by omega⟩ - y ⟨0, by omega⟩)
+    y ⟨0, Nat.lt_of_lt_of_le (by decide) hn⟩ +
+      ofRat (idx : Rat) *
+        (y ⟨1, Nat.lt_of_lt_of_le (by decide) hn⟩ - y ⟨0, Nat.lt_of_lt_of_le (by decide) hn⟩)
 
 /-- Mode-dispatched boundary evaluation (`evalClampR` for `.linearClamp`,
 `evalLinExtrapR` for `.catmullLinExtrap` when `n ≥ 2`). -/
@@ -283,10 +479,10 @@ public theorem shfWeights_linear_nonneg {f : Rat} (h0 : 0 ≤ f) (h1 : f ≤ 1) 
   let f : Rat := δ - (k : Rat)
   let w := shfWeights mode f
   fun i =>
-    ofRat (w ⟨0, by omega⟩) * evalTapR mode y i ((i.val : Int) + k - 1) +
-    ofRat (w ⟨1, by omega⟩) * evalTapR mode y i ((i.val : Int) + k) +
-    ofRat (w ⟨2, by omega⟩) * evalTapR mode y i ((i.val : Int) + k + 1) +
-    ofRat (w ⟨3, by omega⟩) * evalTapR mode y i ((i.val : Int) + k + 2)
+    ofRat (w ⟨0, by decide⟩) * evalTapR mode y i ((i.val : Int) + k - 1) +
+    ofRat (w ⟨1, by decide⟩) * evalTapR mode y i ((i.val : Int) + k) +
+    ofRat (w ⟨2, by decide⟩) * evalTapR mode y i ((i.val : Int) + k + 1) +
+    ofRat (w ⟨3, by decide⟩) * evalTapR mode y i ((i.val : Int) + k + 2)
 
 /-- Exact rational 1D shift operator `T_δ` matching `bwen_varpro_shift_apply.h` verbatim. -/
 @[expose] public def shiftOpVec (mode : ShiftMode) (n : Nat) (δ : Rat) (y : RVec n) : RVec n :=
@@ -333,7 +529,7 @@ private theorem evalTapR_in_bounds {n : Nat} {R : Type u} [ArchimedeanField R]
   cases mode with
   | linearClamp =>
     unfold evalTapR evalClampR
-    have hnot : ¬((i.val : Int) < 0) := by omega
+    have hnot : ¬((i.val : Int) < 0) := Int.not_lt.mpr hge
     simp only [hnot, ↓reduceIte, hlt, ↓reduceDIte]
     rfl
   | catmullLinExtrap =>
@@ -352,11 +548,12 @@ public theorem shiftOpR_zero_id {R : Type u} [ArchimedeanField R]
   funext i
   unfold shiftOpVecR
   rw [ratFloor_zero]
-  have hf : (0 : Rat) - ((0 : Int) : Rat) = 0 := by grind
+  have hf : (0 : Rat) - ((0 : Int) : Rat) = 0 := by
+    rw [show ((0 : Int) : Rat) = 0 from rfl, Rat.sub_self]
   rw [hf]
   obtain ⟨hw0, hw1, hw2, hw3⟩ := shfWeights_zero mode
   rw [hw0, hw1, hw2, hw3, Int.add_zero, evalTapR_in_bounds mode y i]
-  grind
+  simp only [ofRat_zero, zero_mul, zero_add, one_mul, add_zero]
 
 /-- **Zero-Shift Exact Identity (`ℚ`, `<= std3`):** `shiftOpVec mode n 0 y = y`. -/
 public theorem shiftOp_zero_id (mode : ShiftMode) (n : Nat) (y : RVec n) :
@@ -378,23 +575,41 @@ private theorem evalLinExtrapR_affine {n : Nat} {R : Type u} [ArchimedeanField R
       rw [hcast]
     · simp only [hlt, ↓reduceDIte]
       have h1 : ((n - 1 : Nat) : Rat) - ((n - 2 : Nat) : Rat) = 1 := by
-        have : (n - 1 : Nat) = (n - 2 : Nat) + 1 := by omega
-        rw [this, Rat.natCast_add]; grind
+        have hstep : (n - 1 : Nat) = (n - 2 : Nat) + 1 := by
+          have h2 : n = (n - 2) + 2 := (Nat.sub_add_cancel hn).symm
+          conv => lhs; rw [h2]
+          rfl
+        rw [hstep, Rat.natCast_add, show ((1 : Nat) : Rat) = 1 from rfl,
+          Rat.sub_eq_add_neg, Rat.add_comm _ 1, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero]
       have hdiff : (c0 + c1 * ofRat ((n - 1 : Nat) : Rat)) -
           (c0 + c1 * ofRat ((n - 2 : Nat) : Rat)) = c1 := by
         have hsub : ofRat (R := R) ((n - 1 : Nat) : Rat) - ofRat ((n - 2 : Nat) : Rat) =
             ofRat 1 := by
           rw [← ofRat_sub, h1]
-        have : c1 * ofRat ((n - 1 : Nat) : Rat) - c1 * ofRat ((n - 2 : Nat) : Rat) =
-            c1 * (ofRat ((n - 1 : Nat) : Rat) - ofRat ((n - 2 : Nat) : Rat)) := by grind
-        grind
-      rw [hdiff, Rat.intCast_natCast, ofRat_sub]
-      grind
+        have hre : (c0 + c1 * ofRat ((n - 1 : Nat) : Rat)) -
+            (c0 + c1 * ofRat ((n - 2 : Nat) : Rat)) =
+            c1 * (ofRat ((n - 1 : Nat) : Rat) - ofRat ((n - 2 : Nat) : Rat)) := by
+          rw [ar_mul_sub]; simp only [sub_eq_add_neg, ar_neg_add]
+          rw [show c0 + c1 * ofRat ((n - 1 : Nat) : Rat) +
+                (-c0 + -(c1 * ofRat ((n - 2 : Nat) : Rat))) =
+              c1 * ofRat ((n - 1 : Nat) : Rat) + -(c1 * ofRat ((n - 2 : Nat) : Rat)) +
+                (c0 + -c0) by ac_rfl,
+            add_neg_cancel, add_zero]
+        rw [hre, hsub, mul_one]
+      rw [hdiff, Rat.intCast_natCast, ofRat_sub, ar_sub_mul,
+        mul_comm _ c1, mul_comm _ c1, add_assoc]
+      congr 1
+      rw [sub_eq_add_neg, show c1 * ofRat ((n - 1 : Nat) : Rat) +
+          (c1 * ofRat (idx : Rat) + -(c1 * ofRat ((n - 1 : Nat) : Rat))) =
+        c1 * ofRat (idx : Rat) +
+          (c1 * ofRat ((n - 1 : Nat) : Rat) + -(c1 * ofRat ((n - 1 : Nat) : Rat))) by ac_rfl,
+        add_neg_cancel, add_zero]
   · simp only [hge, ↓reduceDIte]
     have h0 : ((0 : Nat) : Rat) = 0 := rfl
     have h1 : ((1 : Nat) : Rat) = 1 := rfl
-    rw [h0, h1]
-    grind
+    rw [h0, h1, ofRat_zero, mul_zero, add_zero, mul_one,
+      sub_eq_add_neg, show c0 + c1 + -c0 = c1 + (c0 + -c0) by ac_rfl,
+      add_neg_cancel, add_zero, mul_comm]
 
 /-- **Exact Affine Baseline Reproduction (`<= std3`, `[ArchimedeanField R]`):**
 Catmull-Rom with linear boundary extrapolation shifts ANY affine baseline `c0 + c1 * i`
@@ -413,21 +628,21 @@ public theorem catmullRom_reproduces_affineR {n : Nat} {R : Type u} [Archimedean
     unfold evalTapR
     rw [dite_eq_left hn]
     exact evalLinExtrapR_affine hn c0 c1 idx
-  change ofRat (w ⟨0, by omega⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k - 1) +
-    ofRat (w ⟨1, by omega⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k) +
-    ofRat (w ⟨2, by omega⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k + 1) +
-    ofRat (w ⟨3, by omega⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k + 2) =
+  change ofRat (w ⟨0, by decide⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k - 1) +
+    ofRat (w ⟨1, by decide⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k) +
+    ofRat (w ⟨2, by decide⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k + 1) +
+    ofRat (w ⟨3, by decide⟩) * evalTapR .catmullLinExtrap _ i ((i.val : Int) + k + 2) =
     c0 + c1 * (ofRat (i.val : Rat) + ofRat δ)
   rw [het, het, het, het]
-  have hsum : ofRat (R := R) (w ⟨0, by omega⟩) + ofRat (w ⟨1, by omega⟩) +
-      ofRat (w ⟨2, by omega⟩) + ofRat (w ⟨3, by omega⟩) = ofRat 1 := by
+  have hsum : ofRat (R := R) (w ⟨0, by decide⟩) + ofRat (w ⟨1, by decide⟩) +
+      ofRat (w ⟨2, by decide⟩) + ofRat (w ⟨3, by decide⟩) = ofRat 1 := by
     rw [← ofRat_add, ← ofRat_add, ← ofRat_add]
     exact congrArg ofRat (shfWeights_sum_one .catmullLinExtrap f)
-  have hmom : (-ofRat (R := R) 1) * ofRat (w ⟨0, by omega⟩) +
-      ofRat (w ⟨2, by omega⟩) + ofRat 2 * ofRat (w ⟨3, by omega⟩) = ofRat f := by
+  have hmom : (-ofRat (R := R) 1) * ofRat (w ⟨0, by decide⟩) +
+      ofRat (w ⟨2, by decide⟩) + ofRat 2 * ofRat (w ⟨3, by decide⟩) = ofRat f := by
     have h1 := congrArg (ofRat (R := R)) (shfWeights_first_moment .catmullLinExtrap f)
-    simp only [ofRat_add, ofRat_mul, ofRat_neg, ofRat_zero] at h1
-    grind
+    simp only [ofRat_add, ofRat_mul, ofRat_neg, zero_mul, add_zero, one_mul] at h1
+    exact h1
   have hc0 : (((i.val : Int) + k - 1 : Int) : Rat) = (i.val : Rat) + (k : Rat) - 1 := by
     rw [Rat.intCast_sub, Rat.intCast_add, Rat.intCast_natCast, Rat.intCast_one]
   have hc1 : (((i.val : Int) + k : Int) : Rat) = (i.val : Rat) + (k : Rat) := by
@@ -437,22 +652,42 @@ public theorem catmullRom_reproduces_affineR {n : Nat} {R : Type u} [Archimedean
   have hc3 : (((i.val : Int) + k + 2 : Int) : Rat) = (i.val : Rat) + (k : Rat) + 2 := by
     rw [Rat.intCast_add, Rat.intCast_add, Rat.intCast_natCast]; rfl
   have hfδ : ofRat (R := R) (k : Rat) + ofRat f = ofRat δ := by
-    rw [← ofRat_add]; exact congrArg ofRat (by dsimp only [f]; grind)
+    rw [← ofRat_add]
+    exact congrArg ofRat (by
+      dsimp only [f]; rw [Rat.sub_eq_add_neg, Rat.add_comm δ, ← Rat.add_assoc,
+        Rat.add_neg_cancel, Rat.zero_add])
   rw [hc0, hc1, hc2, hc3]
   simp only [ofRat_add, ofRat_sub]
+  let base : R := c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat))
   have hlin :
-      ofRat (w ⟨0, by omega⟩) * (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) - ofRat 1)) +
-      ofRat (w ⟨1, by omega⟩) * (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat))) +
-      ofRat (w ⟨2, by omega⟩) * (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) + ofRat 1)) +
-      ofRat (w ⟨3, by omega⟩) * (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) + ofRat 2)) =
-      (ofRat (w ⟨0, by omega⟩) + ofRat (w ⟨1, by omega⟩) +
-        ofRat (w ⟨2, by omega⟩) + ofRat (w ⟨3, by omega⟩)) *
-          (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat))) +
-      c1 * ((-ofRat 1) * ofRat (w ⟨0, by omega⟩) + ofRat (w ⟨2, by omega⟩) +
-        ofRat 2 * ofRat (w ⟨3, by omega⟩)) := by
-    grind
+      ofRat (w ⟨0, by decide⟩) * (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) - ofRat 1)) +
+      ofRat (w ⟨1, by decide⟩) * base +
+      ofRat (w ⟨2, by decide⟩) * (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) + ofRat 1)) +
+      ofRat (w ⟨3, by decide⟩) * (c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) + ofRat 2)) =
+      (ofRat (w ⟨0, by decide⟩) + ofRat (w ⟨1, by decide⟩) +
+        ofRat (w ⟨2, by decide⟩) + ofRat (w ⟨3, by decide⟩)) * base +
+      c1 * ((-ofRat 1) * ofRat (w ⟨0, by decide⟩) + ofRat (w ⟨2, by decide⟩) +
+        ofRat 2 * ofRat (w ⟨3, by decide⟩)) := by
+    have h0 : c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) - ofRat 1) = base + -c1 := by
+      dsimp only [base]; rw [ar_mul_sub, mul_one, sub_eq_add_neg, add_assoc]
+    have h2 : c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) + ofRat 1) = base + c1 := by
+      dsimp only [base]; rw [left_distrib, mul_one, add_assoc]
+    have h3 : c0 + c1 * (ofRat (i.val : Rat) + ofRat (k : Rat) + ofRat 2) =
+        base + c1 * ofRat 2 := by
+      dsimp only [base]; rw [left_distrib, add_assoc]
+    have hgen : ∀ (w0 w1 w2 w3 b : R),
+        w0 * (b + -c1) + w1 * b + w2 * (b + c1) + w3 * (b + c1 * ofRat 2) =
+        (w0 + w1 + w2 + w3) * b + c1 * ((-ofRat 1) * w0 + w2 + ofRat 2 * w3) := by
+      intro w0 w1 w2 w3 b
+      rw [left_distrib, left_distrib, left_distrib, mul_neg,
+        right_distrib, right_distrib, right_distrib, left_distrib, left_distrib,
+        neg_mul, one_mul, mul_neg]
+      ac_rfl
+    rw [h0, h2, h3]
+    exact hgen _ _ _ _ base
   rw [hlin, hsum, hmom, one_mul]
-  grind
+  dsimp only [base]
+  rw [add_assoc, ← left_distrib, add_assoc, hfδ]
 
 /-- **Linear-Mode Nonnegativity & `ℓ_∞` Contraction (`<= std3`, `[ArchimedeanField R]`):**
 Clamped linear shifting is an exact convex combination on every row, preserving `[0, B]`. -/
@@ -472,23 +707,23 @@ public theorem linearShift_preserves_nonneg_and_linfR {n : Nat} {R : Type u} [Ar
   let k : Int := ratFloor δ
   let f : Rat := δ - (k : Rat)
   obtain ⟨hlo, hhi⟩ := ratFloor_bounds δ
-  have hf0 : 0 ≤ f := by dsimp only [f, k]; grind
-  have hf1 : f ≤ 1 := by dsimp only [f, k]; grind
-  have h1mf0 : (0 : R) ≤ ofRat (1 - f) := ofRat_nonneg (by grind)
+  have hf0 : 0 ≤ f := r_sub_nn hlo
+  have hf1 : f ≤ 1 := r_sub_le_of_le_add (by rw [Rat.add_comm]; exact Rat.le_of_lt hhi)
+  have h1mf0 : (0 : R) ≤ ofRat (1 - f) := ofRat_nonneg (r_sub_nn hf1)
   have hf0R : (0 : R) ≤ ofRat f := ofRat_nonneg hf0
   obtain ⟨hy1_0, hy1_B⟩ := hclamp ((i.val : Int) + k)
   obtain ⟨hy2_0, hy2_B⟩ := hclamp ((i.val : Int) + k + 1)
-  have hsimpl : ofRat (R := R) (shfWeights .linearClamp f ⟨0, by omega⟩) *
+  have hsimpl : ofRat (R := R) (shfWeights .linearClamp f ⟨0, by decide⟩) *
         evalTapR .linearClamp y i ((i.val : Int) + k - 1) +
-      ofRat (shfWeights .linearClamp f ⟨1, by omega⟩) *
+      ofRat (shfWeights .linearClamp f ⟨1, by decide⟩) *
         evalTapR .linearClamp y i ((i.val : Int) + k) +
-      ofRat (shfWeights .linearClamp f ⟨2, by omega⟩) *
+      ofRat (shfWeights .linearClamp f ⟨2, by decide⟩) *
         evalTapR .linearClamp y i ((i.val : Int) + k + 1) +
-      ofRat (shfWeights .linearClamp f ⟨3, by omega⟩) *
+      ofRat (shfWeights .linearClamp f ⟨3, by decide⟩) *
         evalTapR .linearClamp y i ((i.val : Int) + k + 2) =
       ofRat (1 - f) * evalTapR .linearClamp y i ((i.val : Int) + k) +
       ofRat f * evalTapR .linearClamp y i ((i.val : Int) + k + 1) := by
-    dsimp only [shfWeights]; grind
+    dsimp only [shfWeights]; simp only [ofRat_zero, zero_mul, zero_add, add_zero]
   change 0 ≤ _ ∧ _ ≤ B
   rw [hsimpl]
   have hm1 : 0 ≤ ofRat (1 - f) * evalTapR .linearClamp y i ((i.val : Int) + k) :=
@@ -501,11 +736,12 @@ public theorem linearShift_preserves_nonneg_and_linfR {n : Nat} {R : Type u} [Ar
     mul_le_mul_of_nonneg_left hy2_B hf0R
   have hsumB : ofRat (R := R) (1 - f) * B + ofRat f * B = B := by
     rw [← right_distrib, ← ofRat_add]
-    have : (1 - f : Rat) + f = 1 := by grind
-    rw [this, one_mul]
+    have h1f : (1 - f : Rat) + f = 1 := by
+      rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+    rw [h1f, one_mul]
   constructor
-  · grind
-  · have hle := le_trans (add_le_add_right hu1 _) (add_le_add_left hu2 _)
+  · have h := ar_add_le hm1 hm2; rwa [zero_add] at h
+  · have hle := ar_add_le hu1 hu2
     rwa [hsumB] at hle
 
 /-- **Palindromic Sign-Mirroring Equivalence (`<= std3`):**
@@ -518,76 +754,105 @@ public theorem shiftOpVec_eq_mirrored (mode : ShiftMode) (n : Nat) (s : Rat) (y 
     (ha : (if neg then -s else s) = (m : Rat) + f)
     (hf0 : 0 ≤ f) (hf1 : f < 1) :
     shiftOpVec mode n s y i =
-      shfWeights mode f ⟨0, by omega⟩ *
+      shfWeights mode f ⟨0, by decide⟩ *
         evalTapR mode y i
           (if neg then (i.val : Int) - (m : Int) + 1 else (i.val : Int) + (m : Int) - 1) +
-      shfWeights mode f ⟨1, by omega⟩ *
+      shfWeights mode f ⟨1, by decide⟩ *
         evalTapR mode y i
           (if neg then (i.val : Int) - (m : Int) else (i.val : Int) + (m : Int)) +
-      shfWeights mode f ⟨2, by omega⟩ *
+      shfWeights mode f ⟨2, by decide⟩ *
         evalTapR mode y i
           (if neg then (i.val : Int) - (m : Int) - 1 else (i.val : Int) + (m : Int) + 1) +
-      shfWeights mode f ⟨3, by omega⟩ *
+      shfWeights mode f ⟨3, by decide⟩ *
         evalTapR mode y i
           (if neg then (i.val : Int) - (m : Int) - 2 else (i.val : Int) + (m : Int) + 2) := by
+  have _ := hneg
   unfold shiftOpVec shiftOpVecR
   cases neg with
   | false =>
     have hs : s = (m : Rat) + f := by simpa using ha
     have hk : ratFloor s = (m : Int) := by
       apply ratFloor_unique
-      · rw [Rat.intCast_natCast, hs]; grind
-      · rw [Rat.intCast_natCast, hs]; grind
+      · rw [Rat.intCast_natCast, hs]
+        have h := r_al (c := (m : Rat)) hf0; rwa [Rat.add_zero] at h
+      · rw [Rat.intCast_natCast, hs]; exact r_add_lt_l hf1
     rw [hk]
-    have hfeq : s - ((m : Int) : Rat) = f := by rw [Rat.intCast_natCast, hs]; grind
+    have hfeq : s - ((m : Int) : Rat) = f := by
+      rw [Rat.intCast_natCast, hs, Rat.sub_eq_add_neg,
+        show (m : Rat) + f + -(m : Rat) = f + ((m : Rat) + -(m : Rat)) by ac_rfl,
+        Rat.add_neg_cancel, Rat.add_zero]
     rw [hfeq]; rfl
   | true =>
     have hs : s = -((m : Rat) + f) := by
       have h1 : -s = (m : Rat) + f := by simpa using ha
-      grind
+      have h2 := congrArg Neg.neg h1; rwa [Rat.neg_neg] at h2
     by_cases hfzero : f = 0
     · subst hfzero
+      have hs' : s = -(m : Rat) := by rw [hs, Rat.add_zero]
       have hk : ratFloor s = -(m : Int) := by
         apply ratFloor_unique
-        · rw [Rat.intCast_neg, Rat.intCast_natCast, hs]; grind
-        · rw [Rat.intCast_neg, Rat.intCast_natCast, hs]; grind
+        · rw [Rat.intCast_neg, Rat.intCast_natCast, hs']; exact Rat.le_refl
+        · rw [Rat.intCast_neg, Rat.intCast_natCast, hs']
+          have h := r_add_lt_l (c := -(m : Rat)) (by decide : (0 : Rat) < 1)
+          rwa [Rat.add_zero] at h
       rw [hk]
       have hfeq : s - ((-(m : Int) : Int) : Rat) = 0 := by
-        rw [Rat.intCast_neg, Rat.intCast_natCast, hs]; grind
+        rw [Rat.intCast_neg, Rat.intCast_natCast, hs', Rat.sub_self]
       rw [hfeq]
       obtain ⟨hw0, hw1, hw2, hw3⟩ := shfWeights_zero mode
       rw [hw0, hw1, hw2, hw3]
-      have hidx : (i.val : Int) + -(m : Int) = (i.val : Int) - (m : Int) := by omega
-      rw [hidx]; grind
-    · have hfpos : 0 < f := by grind
+      have hidx : (i.val : Int) + -(m : Int) = (i.val : Int) - (m : Int) :=
+        Int.sub_eq_add_neg.symm
+      rw [hidx]
+      change (0 : Rat) * _ + 1 * evalTapR mode y i ((i.val : Int) - (m : Int)) +
+          0 * _ + 0 * _ =
+        0 * _ + 1 * evalTapR mode y i ((i.val : Int) - (m : Int)) + 0 * _ + 0 * _
+      simp only [Rat.zero_mul, Rat.zero_add, Rat.add_zero]
+    · have hfpos : 0 < f := Rat.lt_of_le_of_ne hf0 (Ne.symm hfzero)
       have hk : ratFloor s = -((m : Int) + 1) := by
         apply ratFloor_unique
-        · rw [Rat.intCast_neg, Rat.intCast_add, Rat.intCast_natCast, Rat.intCast_one, hs]; grind
-        · rw [Rat.intCast_neg, Rat.intCast_add, Rat.intCast_natCast, Rat.intCast_one, hs]; grind
+        · rw [Rat.intCast_neg, Rat.intCast_add, Rat.intCast_natCast, Rat.intCast_one, hs]
+          exact Rat.neg_le_neg (r_al (Rat.le_of_lt hf1))
+        · rw [Rat.intCast_neg, Rat.intCast_add, Rat.intCast_natCast, Rat.intCast_one, hs,
+            Rat.neg_add, Rat.neg_add, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+          have hnegf : -f < 0 := by
+            have h := r_add_lt_r (c := -f) hfpos
+            rwa [Rat.zero_add, Rat.add_neg_cancel] at h
+          have h := r_add_lt_l (c := -(m : Rat)) hnegf
+          rwa [Rat.add_zero] at h
       rw [hk]
       have hfeq : s - ((-((m : Int) + 1) : Int) : Rat) = 1 - f := by
-        rw [Rat.intCast_neg, Rat.intCast_add, Rat.intCast_natCast, Rat.intCast_one, hs]; grind
+        rw [Rat.intCast_neg, Rat.intCast_add, Rat.intCast_natCast, Rat.intCast_one, hs]
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+        rw [show -(m : Rat) + -f + ((m : Rat) + 1) =
+          1 + -f + (-(m : Rat) + (m : Rat)) by ac_rfl, Rat.neg_add_cancel, Rat.add_zero]
       rw [hfeq]
-      have hp0 := shfWeights_palindromic mode f ⟨0, by omega⟩
-      have hp1 := shfWeights_palindromic mode f ⟨1, by omega⟩
-      have hp2 := shfWeights_palindromic mode f ⟨2, by omega⟩
-      have hp3 := shfWeights_palindromic mode f ⟨3, by omega⟩
+      have hp0 := shfWeights_palindromic mode f ⟨0, by decide⟩
+      have hp1 := shfWeights_palindromic mode f ⟨1, by decide⟩
+      have hp2 := shfWeights_palindromic mode f ⟨2, by decide⟩
+      have hp3 := shfWeights_palindromic mode f ⟨3, by decide⟩
       dsimp only at hp0 hp1 hp2 hp3
       rw [hp0, hp1, hp2, hp3]
-      have hi0 : (i.val : Int) + -((m : Int) + 1) - 1 = (i.val : Int) - (m : Int) - 2 := by omega
-      have hi1 : (i.val : Int) + -((m : Int) + 1) = (i.val : Int) - (m : Int) - 1 := by omega
-      have hi2 : (i.val : Int) - (m : Int) - 1 + 1 = (i.val : Int) - (m : Int) := by omega
-      have hi3 : (i.val : Int) - (m : Int) - 1 + 2 = (i.val : Int) - (m : Int) + 1 := by omega
+      have hi0 : (i.val : Int) + -((m : Int) + 1) - 1 = (i.val : Int) - (m : Int) - 2 := by
+        simp only [Int.sub_eq_add_neg, Int.neg_add]
+        rw [show (i.val : Int) + (-(m : Int) + -1) + -1 =
+          (i.val : Int) + -(m : Int) + (-1 + -1) by ac_rfl]; rfl
+      have hi1 : (i.val : Int) + -((m : Int) + 1) = (i.val : Int) - (m : Int) - 1 := by
+        simp only [Int.sub_eq_add_neg, Int.neg_add]; ac_rfl
+      have hi2 : (i.val : Int) - (m : Int) - 1 + 1 = (i.val : Int) - (m : Int) := by
+        rw [Int.sub_eq_add_neg, Int.add_assoc, Int.add_left_neg, Int.add_zero]
+      have hi3 : (i.val : Int) - (m : Int) - 1 + 2 = (i.val : Int) - (m : Int) + 1 := by
+        rw [Int.sub_eq_add_neg, Int.add_assoc, show (-1 : Int) + 2 = 1 by decide]
       rw [hi0, hi1, hi2, hi3]
-      change shfWeights mode f ⟨3, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 2) +
-          shfWeights mode f ⟨2, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 1) +
-          shfWeights mode f ⟨1, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int)) +
-          shfWeights mode f ⟨0, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) + 1) =
-        shfWeights mode f ⟨0, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) + 1) +
-          shfWeights mode f ⟨1, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int)) +
-          shfWeights mode f ⟨2, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 1) +
-          shfWeights mode f ⟨3, by omega⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 2)
-      grind
+      change shfWeights mode f ⟨3, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 2) +
+          shfWeights mode f ⟨2, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 1) +
+          shfWeights mode f ⟨1, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int)) +
+          shfWeights mode f ⟨0, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) + 1) =
+        shfWeights mode f ⟨0, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) + 1) +
+          shfWeights mode f ⟨1, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int)) +
+          shfWeights mode f ⟨2, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 1) +
+          shfWeights mode f ⟨3, by decide⟩ * evalTapR mode y i ((i.val : Int) - (m : Int) - 2)
+      ac_rfl
 
 /-! ## 3. `SameRegAndBox`, Perturbation Bound, & Shifted-Spectrum Objectives -/
 
@@ -596,11 +861,11 @@ block structure (differing only in their data `(X, y)` vs `(X̃, ỹ)`). -/
 public structure SameRegAndBox (P Ptilde : UnifiedProb) : Prop where
   hp : Ptilde.p = P.p
   hng : Ptilde.ng = P.ng
-  hlamPos : ∀ j : Fin P.p, Ptilde.lamPos ⟨j.val, by omega⟩ = P.lamPos j
-  hlamNeg : ∀ j : Fin P.p, Ptilde.lamNeg ⟨j.val, by omega⟩ = P.lamNeg j
-  hrho : ∀ j : Fin P.p, Ptilde.rho ⟨j.val, by omega⟩ = P.rho j
-  hlo : ∀ j : Fin P.p, Ptilde.lo ⟨j.val, by omega⟩ = P.lo j
-  hhi : ∀ j : Fin P.p, Ptilde.hi ⟨j.val, by omega⟩ = P.hi j
+  hlamPos : ∀ j : Fin P.p, Ptilde.lamPos ⟨j.val, hp.symm ▸ j.isLt⟩ = P.lamPos j
+  hlamNeg : ∀ j : Fin P.p, Ptilde.lamNeg ⟨j.val, hp.symm ▸ j.isLt⟩ = P.lamNeg j
+  hrho : ∀ j : Fin P.p, Ptilde.rho ⟨j.val, hp.symm ▸ j.isLt⟩ = P.rho j
+  hlo : ∀ j : Fin P.p, Ptilde.lo ⟨j.val, hp.symm ▸ j.isLt⟩ = P.lo j
+  hhi : ∀ j : Fin P.p, Ptilde.hi ⟨j.val, hp.symm ▸ j.isLt⟩ = P.hi j
   hgPtr : ∀ k : Fin (P.effNg + 1),
     Ptilde.gPtr ⟨k.val, by dsimp only [UnifiedProb.effNg]; rw [hng]; exact k.isLt⟩ = P.gPtr k
   hgKind : ∀ g : Fin P.effNg,
@@ -638,17 +903,22 @@ public theorem half_normSqR_perturb_bound {n : Nat} {R : Type u} [ArchimedeanFie
   have hdecomp : normSqR u - normSqR v = ofRat 2 * dotR d v + normSqR d := by
     unfold normSqR dotR sqR d
     rw [← finSumR_sub, ← finSumR_mul_left, ← finSumR_add]
-    exact finSumR_congr fun i => by grind
+    refine finSumR_congr fun i => ?_
+    rw [ar_ofRat_two_mul, ar_sub_mul, ar_sub_mul, ar_mul_sub, ar_mul_sub]
+    simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]
+    rw [show u i * v i + -(v i * v i) + (u i * v i + -(v i * v i)) +
+          (u i * u i + -(u i * v i) + (-(v i * u i) + v i * v i)) =
+        u i * u i + -(v i * v i) + (u i * v i + -(u i * v i)) +
+          (u i * v i + -(u i * v i)) + (-(v i * v i) + v i * v i) by ac_rfl,
+      add_neg_cancel, neg_add_cancel, add_zero, add_zero, add_zero]
   have hhalf : ofRat (1 / 2) * normSqR u - ofRat (1 / 2) * normSqR v =
       dotR d v + ofRat (1 / 2) * normSqR d := by
-    have h1 : ofRat (1 / 2) * normSqR u - ofRat (1 / 2) * normSqR v =
-        ofRat (1 / 2) * (normSqR u - normSqR v) := by grind
-    rw [h1, hdecomp, left_distrib, ← mul_assoc, ofRat_half_two_grV, one_mul]
+    rw [← ar_mul_sub, hdecomp, left_distrib, ← mul_assoc, ar_ofRat_half_two, one_mul]
   have hprod : normSqR d * normSqR v ≤ sqR (δ * B) := by
     have h1 : normSqR d * normSqR v ≤ sqR δ * sqR B :=
       le_trans (mul_le_mul_of_nonneg_right hdiff (normSqR_nonneg v))
         (mul_le_mul_of_nonneg_left hv (sqR_nonneg δ))
-    have h2 : sqR δ * sqR B = sqR (δ * B) := by unfold sqR; grind
+    have h2 : sqR δ * sqR B = sqR (δ * B) := by unfold sqR; ac_rfl
     exact h2 ▸ h1
   have hdot_le : absR (dotR d v) ≤ δ * B :=
     absR_le_of_sqR_le (mul_nonneg hδ hB) (le_trans (cauchy_schwarz_sqR d v) hprod)
@@ -658,7 +928,7 @@ public theorem half_normSqR_perturb_bound {n : Nat} {R : Type u} [ArchimedeanFie
     absR_of_nonneg (mul_nonneg (le_of_lt ofRat_half_pos) (normSqR_nonneg d))
   have hd_le : ofRat (R := R) (1 / 2) * normSqR d ≤ ofRat (1 / 2) * sqR δ :=
     mul_le_mul_of_nonneg_left hdiff (le_of_lt ofRat_half_pos)
-  rw [hhalf]; exact le_trans htri (by rw [hd_abs]; grind)
+  rw [hhalf]; exact le_trans htri (by rw [hd_abs]; exact ar_add_le hdot_le hd_le)
 
 /-- Exact shifted-spectrum residual `T_{-δ} y - X β` over `[ArchimedeanField R]`. -/
 @[expose] public def varProShiftedResR {R : Type u} [ArchimedeanField R]
@@ -695,43 +965,42 @@ public theorem varProShiftedL0ObjR_zero {R : Type u} [ArchimedeanField R]
     varProShiftedL0ObjR P lam0 mode 0 β = varProUnshiftedL0ObjR P lam0 β := by
   unfold varProShiftedL0ObjR varProUnshiftedL0ObjR varProShiftedResR UnifiedProb.resR
     UnifiedProb.matVecR
-  have hz : (-0 : Rat) = 0 := by grind
-  rw [hz, shiftOp_zero_id]
+  rw [Rat.neg_zero, shiftOp_zero_id]
 
 private theorem finSumR_castV {a b : Nat} {R : Type u} [ArchimedeanField R]
     (h : a = b) (f : Fin b → R) :
-    finSumR (fun i : Fin a => f ⟨i.val, by omega⟩) = finSumR f := by
+    finSumR (fun i : Fin a => f ⟨i.val, h ▸ i.isLt⟩) = finSumR f := by
   subst h; rfl
 
 private theorem rangeSumR_castV {a b : Nat} {R : Type u} [ArchimedeanField R]
     (h : a = b) (g0 g1 : Nat) (f : Fin b → R) :
-    rangeSumR g0 g1 (fun i : Fin a => f ⟨i.val, by omega⟩) = rangeSumR g0 g1 f := by
+    rangeSumR g0 g1 (fun i : Fin a => f ⟨i.val, h ▸ i.isLt⟩) = rangeSumR g0 g1 f := by
   subst h; rfl
 
 public theorem sameRegAndBox_boxFeasR {R : Type u} [ArchimedeanField R]
     {P Ptilde : UnifiedProb} (h : SameRegAndBox P Ptilde) (β : Fin P.p → R) :
-    Ptilde.BoxFeasR (fun j => β ⟨j.val, by have := h.hp; omega⟩) ↔ P.BoxFeasR β := by
+    Ptilde.BoxFeasR (fun j => β ⟨j.val, h.hp ▸ j.isLt⟩) ↔ P.BoxFeasR β := by
   unfold UnifiedProb.BoxFeasR
   constructor
   · intro hb j
-    have h1 := hb ⟨j.val, by have := h.hp; omega⟩
+    have h1 := hb ⟨j.val, h.hp.symm ▸ j.isLt⟩
     rw [h.hlo j, h.hhi j] at h1; exact h1
   · intro hb j
-    have hj : j.val < P.p := by have := h.hp; omega
+    have hj : j.val < P.p := h.hp ▸ j.isLt
     have h1 := hb ⟨j.val, hj⟩
     rw [h.hlo ⟨j.val, hj⟩, h.hhi ⟨j.val, hj⟩]; exact h1
 
 public theorem sameRegAndBox_normBoundsR {R : Type u} [ArchimedeanField R]
     {P Ptilde : UnifiedProb} (h : SameRegAndBox P Ptilde)
     (β : Fin P.p → R) (s : Fin P.effNg → R) :
-    Ptilde.NormBoundsR (fun j => β ⟨j.val, by have := h.hp; omega⟩)
+    Ptilde.NormBoundsR (fun j => β ⟨j.val, h.hp ▸ j.isLt⟩)
       (fun g => s ⟨g.val, by dsimp only [UnifiedProb.effNg] at g ⊢; rw [← h.hng]; exact g.isLt⟩) ↔
       P.NormBoundsR β s := by
   have heff : Ptilde.effNg = P.effNg := by dsimp only [UnifiedProb.effNg]; rw [h.hng]
   unfold UnifiedProb.NormBoundsR UnifiedProb.g0 UnifiedProb.g1
   constructor
   · intro hn g
-    have hg' : g.val < Ptilde.effNg := by omega
+    have hg' : g.val < Ptilde.effNg := heff.symm ▸ g.isLt
     have h1 := hn ⟨g.val, hg'⟩
     have hp0 : Ptilde.gPtr (Fin.castSucc ⟨g.val, hg'⟩) = P.gPtr g.castSucc := h.hgPtr g.castSucc
     have hp1 : Ptilde.gPtr (Fin.succ ⟨g.val, hg'⟩) = P.gPtr g.succ := h.hgPtr g.succ
@@ -739,7 +1008,7 @@ public theorem sameRegAndBox_normBoundsR {R : Type u} [ArchimedeanField R]
     rw [hp0, hp1, rangeSumR_castV h.hp (f := fun j => sqR (β j))] at h1
     exact h1
   · intro hn g
-    have hg' : g.val < P.effNg := by omega
+    have hg' : g.val < P.effNg := heff ▸ g.isLt
     have h1 := hn ⟨g.val, hg'⟩
     have hp0 : Ptilde.gPtr g.castSucc = P.gPtr (Fin.castSucc ⟨g.val, hg'⟩) :=
       h.hgPtr (Fin.castSucc ⟨g.val, hg'⟩)
@@ -753,13 +1022,13 @@ public theorem sameRegAndBox_pen_eq {R : Type u} [ArchimedeanField R]
     {P Ptilde : UnifiedProb} (h : SameRegAndBox P Ptilde)
     (β : Fin P.p → R) (s : Fin P.effNg → R) :
     finSumR (fun g : Fin Ptilde.effNg =>
-      Ptilde.blockPenR g (fun j => β ⟨j.val, by have := h.hp; omega⟩)
+      Ptilde.blockPenR g (fun j => β ⟨j.val, h.hp ▸ j.isLt⟩)
         (s ⟨g.val, by dsimp only [UnifiedProb.effNg] at g ⊢; rw [← h.hng]; exact g.isLt⟩)) =
       finSumR (fun g : Fin P.effNg => P.blockPenR g β (s g)) := by
   have heff : Ptilde.effNg = P.effNg := by dsimp only [UnifiedProb.effNg]; rw [h.hng]
   rw [← finSumR_castV heff (fun g : Fin P.effNg => P.blockPenR g β (s g))]
   refine finSumR_congr fun g => ?_
-  have hg' : g.val < P.effNg := by omega
+  have hg' : g.val < P.effNg := heff ▸ g.isLt
   let gP : Fin P.effNg := ⟨g.val, hg'⟩
   unfold UnifiedProb.blockPenR UnifiedProb.g0 UnifiedProb.g1 UnifiedProb.penCoordR
   have hp0 : Ptilde.gPtr g.castSucc = P.gPtr gP.castSucc := h.hgPtr gP.castSucc
@@ -769,9 +1038,9 @@ public theorem sameRegAndBox_pen_eq {R : Type u} [ArchimedeanField R]
   rw [hp0, hp1, hk, hw]
   have hbase : rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ)
       (fun j : Fin Ptilde.p =>
-        ofRat (Ptilde.lamPos j) * posPartR (β ⟨j.val, by have := h.hp; omega⟩) +
-        ofRat (Ptilde.lamNeg j) * negPartR (β ⟨j.val, by have := h.hp; omega⟩) +
-        ofRat (Ptilde.rho j / 2) * sqR (β ⟨j.val, by have := h.hp; omega⟩)) =
+        ofRat (Ptilde.lamPos j) * posPartR (β ⟨j.val, h.hp ▸ j.isLt⟩) +
+        ofRat (Ptilde.lamNeg j) * negPartR (β ⟨j.val, h.hp ▸ j.isLt⟩) +
+        ofRat (Ptilde.rho j / 2) * sqR (β ⟨j.val, h.hp ▸ j.isLt⟩)) =
       rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ)
       (fun j : Fin P.p =>
         ofRat (P.lamPos j) * posPartR (β j) +
@@ -779,10 +1048,10 @@ public theorem sameRegAndBox_pen_eq {R : Type u} [ArchimedeanField R]
         ofRat (P.rho j / 2) * sqR (β j)) := by
     rw [← rangeSumR_castV h.hp]
     refine rangeSumR_congr fun j _ _ => ?_
-    have hj' : j.val < P.p := by have := h.hp; omega
+    have hj' : j.val < P.p := h.hp ▸ j.isLt
     rw [h.hlamPos ⟨j.val, hj'⟩, h.hlamNeg ⟨j.val, hj'⟩, h.hrho ⟨j.val, hj'⟩]
   have habs : rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ)
-      (fun j : Fin Ptilde.p => absR (β ⟨j.val, by have := h.hp; omega⟩)) =
+      (fun j : Fin Ptilde.p => absR (β ⟨j.val, h.hp ▸ j.isLt⟩)) =
       rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ) (fun j : Fin P.p => absR (β j)) :=
     rangeSumR_castV h.hp _ _ (fun j : Fin P.p => absR (β j))
   rw [hbase, habs]
@@ -794,36 +1063,46 @@ is **independent of `β`**, yielding
 public theorem varpro_shift_fit_err_boundR {R : Type u} [ArchimedeanField R]
     (P Psh : UnifiedProb) (mode : ShiftMode) (δ : Rat)
     (hN : Psh.n = P.n) (hP : Psh.p = P.p)
-    (hX : ∀ (i : Fin P.n) (j : Fin P.p), Psh.X ⟨i.val, by omega⟩ ⟨j.val, by omega⟩ = P.X i j)
+    (hX : ∀ (i : Fin P.n) (j : Fin P.p),
+      Psh.X ⟨i.val, hN.symm ▸ i.isLt⟩ ⟨j.val, hP.symm ▸ j.isLt⟩ = P.X i j)
     {εY : R} {Rr : R} (hεY : 0 ≤ εY) (hRr : 0 ≤ Rr)
-    (hErrY : ofRat (R := R) (normSq (vecSub (fun i : Fin P.n => Psh.y ⟨i.val, by omega⟩)
+    (hErrY : ofRat (R := R) (normSq (vecSub (fun i : Fin P.n => Psh.y ⟨i.val, hN.symm ▸ i.isLt⟩)
       (shiftOpVec mode P.n (-δ) P.y))) ≤ sqR εY)
     (β : Fin P.p → R)
     (hNormR : normSqR (varProShiftedResR P mode δ β) ≤ sqR Rr) :
-    absR (ofRat (1 / 2) * normSqR (Psh.resR (fun j => β ⟨j.val, by omega⟩)) -
+    absR (ofRat (1 / 2) * normSqR (Psh.resR (fun j => β ⟨j.val, hP ▸ j.isLt⟩)) -
         ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ β)) ≤
       εY * Rr + ofRat (1 / 2) * sqR εY := by
-  let u : Fin P.n → R := fun i => Psh.resR (fun j => β ⟨j.val, by omega⟩) ⟨i.val, by omega⟩
-  have huEq : normSqR (Psh.resR (fun j => β ⟨j.val, by omega⟩)) = normSqR u := by
+  let u : Fin P.n → R := fun i =>
+    Psh.resR (fun j => β ⟨j.val, hP ▸ j.isLt⟩) ⟨i.val, hN.symm ▸ i.isLt⟩
+  have huEq : normSqR (Psh.resR (fun j => β ⟨j.val, hP ▸ j.isLt⟩)) = normSqR u := by
     unfold normSqR u
-    exact finSumR_castV hN (fun i : Fin P.n => sqR (Psh.resR (fun j => β ⟨j.val, by omega⟩)
-      ⟨i.val, by omega⟩))
+    exact finSumR_castV hN (fun i : Fin P.n => sqR (Psh.resR (fun j => β ⟨j.val, hP ▸ j.isLt⟩)
+      ⟨i.val, hN.symm ▸ i.isLt⟩))
   rw [huEq]
   have hdiffEq : ∀ i : Fin P.n,
       u i - varProShiftedResR P mode δ β i =
-        ofRat (Psh.y ⟨i.val, by omega⟩ - shiftOpVec mode P.n (-δ) P.y i) := fun i => by
+        ofRat (Psh.y ⟨i.val, hN.symm ▸ i.isLt⟩ - shiftOpVec mode P.n (-δ) P.y i) := fun i => by
     unfold u varProShiftedResR UnifiedProb.resR UnifiedProb.matVecR
     have hXsum : finSumR (fun j : Fin Psh.p =>
-          ofRat (Psh.X ⟨i.val, by omega⟩ j) * β ⟨j.val, by omega⟩) =
+          ofRat (Psh.X ⟨i.val, hN.symm ▸ i.isLt⟩ j) * β ⟨j.val, hP ▸ j.isLt⟩) =
         finSumR (fun j : Fin P.p => ofRat (P.X i j) * β j) := by
       rw [← finSumR_castV hP]
       refine finSumR_congr fun j => ?_
-      have hj : j.val < P.p := by omega
+      have hj : j.val < P.p := hP ▸ j.isLt
       rw [hX i ⟨j.val, hj⟩]
-    rw [hXsum, ofRat_sub]; grind
+    rw [hXsum, ofRat_sub]
+    simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]
+    rw [show ofRat (R := R) (Psh.y ⟨i.val, hN.symm ▸ i.isLt⟩) +
+          -(finSumR fun j => ofRat (P.X i j) * β j) +
+          (-ofRat (shiftOpVec mode P.n (-δ) P.y i) + finSumR fun j => ofRat (P.X i j) * β j) =
+        ofRat (Psh.y ⟨i.val, hN.symm ▸ i.isLt⟩) + -ofRat (shiftOpVec mode P.n (-δ) P.y i) +
+          (-(finSumR fun j => ofRat (P.X i j) * β j) +
+            finSumR fun j => ofRat (P.X i j) * β j) by ac_rfl,
+      neg_add_cancel, add_zero]
   have hdiffSq : normSqR (fun i => u i - varProShiftedResR P mode δ β i) ≤ sqR εY := by
     have hEq : normSqR (fun i => u i - varProShiftedResR P mode δ β i) =
-        ofRat (normSq (vecSub (fun i : Fin P.n => Psh.y ⟨i.val, by omega⟩)
+        ofRat (normSq (vecSub (fun i : Fin P.n => Psh.y ⟨i.val, hN.symm ▸ i.isLt⟩)
           (shiftOpVec mode P.n (-δ) P.y))) := by
       unfold normSqR normSq vecSub sqR ratSq
       rw [ofRat_finSum]
@@ -839,12 +1118,12 @@ public theorem varpro_shift_convex_transferR {R : Type u} [ArchimedeanField R]
     {βHat : Fin P.p → R} {sHat : Fin P.effNg → R} {tol δHalf : R}
     (hopt : ∀ (β' : Fin Psh.p → R) (s' : Fin Psh.effNg → R),
       Psh.BoxFeasR β' → Psh.NormBoundsR β' s' →
-      Psh.objR (fun j => βHat ⟨j.val, by have := hsame.hp; omega⟩)
+      Psh.objR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)
         (fun g => sHat ⟨g.val, by
           dsimp only [UnifiedProb.effNg] at g ⊢; rw [← hsame.hng]; exact g.isLt⟩) -
         Psh.objR β' s' ≤ tol)
     (hfitErr : ∀ β : Fin P.p → R, P.BoxFeasR β →
-      absR (ofRat (1 / 2) * normSqR (Psh.resR (fun j => β ⟨j.val, by have := hsame.hp; omega⟩)) -
+      absR (ofRat (1 / 2) * normSqR (Psh.resR (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩)) -
         ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ β)) ≤ δHalf)
     (hβHat : P.BoxFeasR βHat) :
     ∀ (β' : Fin P.p → R) (s' : Fin P.effNg → R),
@@ -852,17 +1131,15 @@ public theorem varpro_shift_convex_transferR {R : Type u} [ArchimedeanField R]
       varProShiftedConvexObjR P mode δ βHat sHat -
         varProShiftedConvexObjR P mode δ β' s' ≤ tol + ofRat 2 * δHalf := by
   intro β' s' hβ' hs'
-  have h1 := hopt (fun j => β' ⟨j.val, by have := hsame.hp; omega⟩)
+  have h1 := hopt (fun j => β' ⟨j.val, hsame.hp ▸ j.isLt⟩)
     (fun g => s' ⟨g.val, by
       dsimp only [UnifiedProb.effNg] at g ⊢; rw [← hsame.hng]; exact g.isLt⟩)
     ((sameRegAndBox_boxFeasR hsame β').mpr hβ')
     ((sameRegAndBox_normBoundsR hsame β' s').mpr hs')
   unfold UnifiedProb.objR at h1
   rw [sameRegAndBox_pen_eq hsame βHat sHat, sameRegAndBox_pen_eq hsame β' s'] at h1
-  have he1 := absR_le_iff.mp (hfitErr βHat hβHat)
-  have he2 := absR_le_iff.mp (hfitErr β' hβ')
-  unfold varProShiftedConvexObjR
-  grind
+  exact ar_transfer_2delta h1 (absR_le_iff.mp (hfitErr βHat hβHat))
+    (absR_le_iff.mp (hfitErr β' hβ'))
 
 /-- **Tier-0 Top-`M` `L0` Rashomon Perturbation Transfer (`<= std3`, `[ArchimedeanField R]`):**
 Lifts any Top-`M` `tol`-optimality certificate on `P_shifted` to `(tol + 2 * δHalf)`-Top-`M`
@@ -876,18 +1153,18 @@ public theorem varpro_shift_l0_topm_transferR {R : Type u} [ArchimedeanField R]
     (hDom : ∀ β : Fin P.p → R, Feas β →
       (∀ a : Nat, a < poolLen → ¬ suppEqR β (poolBeta a)) →
       poolLen = poolM ∧ 0 < poolM ∧
-        varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-          (fun j => poolBeta (poolM - 1) ⟨j.val, by have := hsame.hp; omega⟩) -
-        varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-          (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤ tol)
+        varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+          (fun j => poolBeta (poolM - 1) ⟨j.val, hsame.hp ▸ j.isLt⟩) -
+        varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+          (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩) ≤ tol)
     (hPerSupp : ∀ a : Nat, a < poolLen → ∀ β : Fin P.p → R, Feas β →
       suppEqR β (poolBeta a) →
-      varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-        (fun j => poolBeta a ⟨j.val, by have := hsame.hp; omega⟩) -
-      varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-        (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤ tol)
+      varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+        (fun j => poolBeta a ⟨j.val, hsame.hp ▸ j.isLt⟩) -
+      varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+        (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩) ≤ tol)
     (hfitErr : ∀ β : Fin P.p → R, Feas β →
-      absR (ofRat (1 / 2) * normSqR (Psh.resR (fun j => β ⟨j.val, by have := hsame.hp; omega⟩)) -
+      absR (ofRat (1 / 2) * normSqR (Psh.resR (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩)) -
         ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ β)) ≤ δHalf) :
     (∀ β : Fin P.p → R, Feas β →
       (∀ a : Nat, a < poolLen → ¬ suppEqR β (poolBeta a)) →
@@ -900,15 +1177,15 @@ public theorem varpro_shift_l0_topm_transferR {R : Type u} [ArchimedeanField R]
         varProShiftedL0ObjR P lam0 mode δ β ≤ tol + ofRat 2 * δHalf) := by
   have hPenEq : ∀ β : Fin P.p → R,
       finSumR (fun j : Fin Psh.p =>
-        (open Classical in if β ⟨j.val, by have := hsame.hp; omega⟩ = 0 then (0 : R)
-          else ofRat (lam0 ⟨j.val, by have := hsame.hp; omega⟩)) +
-        Psh.penCoordR j (β ⟨j.val, by have := hsame.hp; omega⟩)) =
+        (open Classical in if β ⟨j.val, hsame.hp ▸ j.isLt⟩ = 0 then (0 : R)
+          else ofRat (lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)) +
+        Psh.penCoordR j (β ⟨j.val, hsame.hp ▸ j.isLt⟩)) =
       finSumR (fun j : Fin P.p =>
         (open Classical in if β j = 0 then (0 : R) else ofRat (lam0 j)) +
         P.penCoordR j (β j)) := fun β => by
     rw [← finSumR_castV hsame.hp]
     refine finSumR_congr fun j => ?_
-    have hj' : j.val < P.p := by have := hsame.hp; omega
+    have hj' : j.val < P.p := hsame.hp ▸ j.isLt
     unfold UnifiedProb.penCoordR
     rw [hsame.hlamPos ⟨j.val, hj'⟩, hsame.hlamNeg ⟨j.val, hj'⟩, hsame.hrho ⟨j.val, hj'⟩]
   constructor
@@ -917,16 +1194,15 @@ public theorem varpro_shift_l0_topm_transferR {R : Type u} [ArchimedeanField R]
     refine ⟨hpm, hpos, ?_⟩
     unfold varProUnshiftedL0ObjR at hle
     rw [hPenEq (poolBeta (poolM - 1)), hPenEq β] at hle
-    have he1 := absR_le_iff.mp (hfitErr (poolBeta (poolM - 1)) (hpoolFeas _ (by omega)))
-    have he2 := absR_le_iff.mp (hfitErr β hβ)
-    unfold varProShiftedL0ObjR; grind
+    have hlt : poolM - 1 < poolLen := hpm.symm ▸ Nat.sub_lt hpos (by decide)
+    exact ar_transfer_2delta hle (absR_le_iff.mp (hfitErr (poolBeta (poolM - 1)) (hpoolFeas _ hlt)))
+      (absR_le_iff.mp (hfitErr β hβ))
   · intro a ha β hβ hsupp
     have hle := hPerSupp a ha β hβ hsupp
     unfold varProUnshiftedL0ObjR at hle
     rw [hPenEq (poolBeta a), hPenEq β] at hle
-    have he1 := absR_le_iff.mp (hfitErr (poolBeta a) (hpoolFeas a ha))
-    have he2 := absR_le_iff.mp (hfitErr β hβ)
-    unfold varProShiftedL0ObjR; grind
+    exact ar_transfer_2delta hle (absR_le_iff.mp (hfitErr (poolBeta a) (hpoolFeas a ha)))
+      (absR_le_iff.mp (hfitErr β hβ))
 
 /-- **Certified Strict Improvement over `δ = 0` (`<= std3`, `[ArchimedeanField R]`):**
 Whenever a certified shifted solution `βHat` satisfies `P_shifted.obj(βHat) ≤ pool_pHi_0`, the
@@ -939,10 +1215,10 @@ public theorem varpro_shift_strict_improvement_R {R : Type u} [ArchimedeanField 
     (hsame : SameRegAndBox P Psh)
     (Feas : (Fin P.p → R) → Prop) (βHat : Fin P.p → R)
     {poolPHi0 : Rat} {δHalf P_lo0 : R}
-    (hUb : varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-        (fun j => βHat ⟨j.val, by have := hsame.hp; omega⟩) ≤ ofRat poolPHi0)
+    (hUb : varProUnshiftedL0ObjR Psh (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+        (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩) ≤ ofRat poolPHi0)
     (hFitErr : absR (ofRat (1 / 2) *
-          normSqR (Psh.resR (fun j => βHat ⟨j.val, by have := hsame.hp; omega⟩)) -
+          normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)) -
         ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ βHat)) ≤ δHalf)
     (hUnshLb : ∀ β : Fin P.p → R, Feas β → P_lo0 ≤ varProUnshiftedL0ObjR P lam0 β)
     (hStrict : ofRat poolPHi0 + δHalf < P_lo0) :
@@ -950,22 +1226,53 @@ public theorem varpro_shift_strict_improvement_R {R : Type u} [ArchimedeanField 
       varProShiftedL0ObjR P lam0 mode δ βHat < varProUnshiftedL0ObjR P lam0 β := by
   have hPenEq :
       finSumR (fun j : Fin Psh.p =>
-        (open Classical in if βHat ⟨j.val, by have := hsame.hp; omega⟩ = 0 then (0 : R)
-          else ofRat (lam0 ⟨j.val, by have := hsame.hp; omega⟩)) +
-        Psh.penCoordR j (βHat ⟨j.val, by have := hsame.hp; omega⟩)) =
+        (open Classical in if βHat ⟨j.val, hsame.hp ▸ j.isLt⟩ = 0 then (0 : R)
+          else ofRat (lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)) +
+        Psh.penCoordR j (βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)) =
       finSumR (fun j : Fin P.p =>
         (open Classical in if βHat j = 0 then (0 : R) else ofRat (lam0 j)) +
         P.penCoordR j (βHat j)) := by
     rw [← finSumR_castV hsame.hp]
     refine finSumR_congr fun j => ?_
-    have hj' : j.val < P.p := by have := hsame.hp; omega
+    have hj' : j.val < P.p := hsame.hp ▸ j.isLt
     unfold UnifiedProb.penCoordR
     rw [hsame.hlamPos ⟨j.val, hj'⟩, hsame.hlamNeg ⟨j.val, hj'⟩, hsame.hrho ⟨j.val, hj'⟩]
   unfold varProUnshiftedL0ObjR at hUb
   rw [hPenEq] at hUb
   have he := absR_le_iff.mp hFitErr
   have hShLe : varProShiftedL0ObjR P lam0 mode δ βHat ≤ ofRat poolPHi0 + δHalf := by
-    unfold varProShiftedL0ObjR; grind
+    unfold varProShiftedL0ObjR
+    have hdiff : ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ βHat) -
+        ofRat (1 / 2) * normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)) ≤ δHalf := by
+      have h := ar_neg_le_neg he.1
+      rwa [ar_neg_neg, sub_eq_add_neg, ar_neg_add, ar_neg_neg, add_comm, ← sub_eq_add_neg] at h
+    have hcomb := ar_add_le hUb hdiff
+    have hre : ofRat (1 / 2) * normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)) +
+        finSumR (fun j : Fin P.p =>
+          (open Classical in if βHat j = 0 then (0 : R) else ofRat (lam0 j)) +
+            P.penCoordR j (βHat j)) +
+        (ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ βHat) -
+          ofRat (1 / 2) * normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩))) =
+        ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ βHat) +
+        finSumR (fun j : Fin P.p =>
+          (open Classical in if βHat j = 0 then (0 : R) else ofRat (lam0 j)) +
+            P.penCoordR j (βHat j)) := by
+      rw [sub_eq_add_neg,
+        show ofRat (1 / 2) * normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)) +
+            finSumR (fun j : Fin P.p =>
+              (open Classical in if βHat j = 0 then (0 : R) else ofRat (lam0 j)) +
+                P.penCoordR j (βHat j)) +
+            (ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ βHat) +
+              -(ofRat (1 / 2) * normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)))) =
+          ofRat (1 / 2) * normSqR (varProShiftedResR P mode δ βHat) +
+            finSumR (fun j : Fin P.p =>
+              (open Classical in if βHat j = 0 then (0 : R) else ofRat (lam0 j)) +
+                P.penCoordR j (βHat j)) +
+            (ofRat (1 / 2) * normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)) +
+              -(ofRat (1 / 2) *
+                normSqR (Psh.resR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)))) by ac_rfl,
+        add_neg_cancel, add_zero]
+    rwa [hre] at hcomb
   intro β hβ
   have hLb := hUnshLb β hβ
   have hlt1 : varProShiftedL0ObjR P lam0 mode δ βHat < P_lo0 := by

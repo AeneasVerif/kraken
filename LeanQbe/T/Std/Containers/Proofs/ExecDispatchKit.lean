@@ -615,7 +615,7 @@ public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : 
   obtain ⟨hdr0, tv0, initSlots, hhdr0, hInitLen, hm_init⟩ :=
     exec_slot64_carve (workPtr := workPtr) hFit hTmp hData (Rrest := Rtail)
       (by fperm hm_pre)
-  unfold Func.wp
+  change wp Γ Q X _ m
   dsimp only [slot64ExecDriverExpr]
   refine wp_containerExecPreamble _ (by rw [bv64_toNat_of_lt61 hCap61]; exact hMin) ?_
   rw [wp_op_add64, wp_op_add64, wp_op_add64]
@@ -712,7 +712,7 @@ public theorem wp_containerFi6 (minCap : Nat) (h16Min : 16 ≤ minCap) (execFn :
   subst hBody
   rintro ⟨p1, l1, p2, l2, po, outlen, ⟨⟩⟩ m Q X
     ⟨hMin, hl2, h16, _, opsBytes, workRem, outTail, R, hl1, hopsLt, hwRem, _, hm, hQ⟩
-  unfold Func.wp
+  change wp Γ Q X _ m
   dsimp only [containerFi6Expr, storeWord64, addrWord64]
   sym =>
     fsteps

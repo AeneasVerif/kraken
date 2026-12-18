@@ -24,6 +24,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Pure RUR Algebra, D5 Splitting, & `RurCert` Bridge (`BRep/Query/Proofs/RurCheckMath.lean`)
@@ -50,6 +51,7 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (creal_mul_eq_zero_left creal_mul_eq_zero_right)
 
 /-! ## 1. Rational Comparison, `fmpq_poly` Rational Evaluation, & IVT Sign Algebra -/
 
@@ -186,18 +188,6 @@ public theorem rur_mkNorm_evalQPoly (cs : FmpzPoly) (den : Nat) (hden : 0 < den)
 
 /-! ## 2. D5 Dynamic-Splitting & Sign Evaluation Algebra Over `RurFieldModel` -/
 
-private theorem rur_creal_mul_eq_zero_left {a b : CReal} (hm : a * b = 0) (hb : b ≠ 0) :
-    a = 0 := by
-  have h1 := congrArg (· * b⁻¹) hm
-  rw [CReal.mul_assoc, CReal.mul_inv_cancel hb, CReal.mul_one] at h1
-  have h0 : (0 : CReal) * b⁻¹ = 0 := by grind
-  exact h1.trans h0
-
-private theorem rur_creal_mul_eq_zero_right {a b : CReal} (hm : a * b = 0) (ha : a ≠ 0) :
-    b = 0 := by
-  rw [CReal.mul_comm] at hm
-  exact rur_creal_mul_eq_zero_left hm ha
-
 public theorem rur_rem_eval_eq {F : RurFieldModel} {A Qp Rp : FmpqPoly}
     (hF : RurFieldAlgebraWf F) (hdiv : qPolyDivremSpec Qp Rp A F.minPoly) :
     qPolyIsNormal Rp ∧ evalRatPolyCReal Rp F.theta = evalRatPolyCReal A F.theta := by
@@ -277,7 +267,7 @@ public theorem rur_gcd_full_eval_zero {F : RurFieldModel} {G A : FmpqPoly}
           · have hgt : (0 : Rat) < c := by grind
             have h1 : (0 : CReal) < CReal.ofRat c := (CReal.ofRat_lt_iff 0 c).mpr hgt
             rw [h0] at h1; grind
-        exact rur_creal_mul_eq_zero_right hev.symm hcR
+        exact creal_mul_eq_zero_right hev.symm hcR
   exact rur_eval_zero_of_dvd hgcd.2.2.1 hG0
 
 public theorem rur_d5_cofactor_exact {M G Qp Rp : FmpqPoly}
@@ -332,8 +322,8 @@ public theorem rur_d5_factor_split_eval {F : RurFieldModel} {G Qp : FmpqPoly}
   have hm : evalNumFieldElem Fr Qp * evalNumFieldElem Fr G = (0 : CReal) := by
     rw [← evalNumFieldElem_mul, hEq]
     exact hF.2.2.2.2
-  exact ⟨fun hGne => rur_creal_mul_eq_zero_left hm hGne,
-         fun hQne => rur_creal_mul_eq_zero_right hm hQne⟩
+  exact ⟨fun hGne => creal_mul_eq_zero_left hm hGne,
+         fun hQne => creal_mul_eq_zero_right hm hQne⟩
 
 public theorem rur_sgn_of_pos_num {F : RurFieldModel} {cs : FmpzPoly} {den : Nat}
     (hden : 0 < den) (hpos : (0 : CReal) < (evalZPolyC cs (F.theta, (0 : CReal))).1) :

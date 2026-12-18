@@ -13,6 +13,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs & Watertight Mesh Theorems for Stage 2b `ShellExport`
@@ -36,6 +37,8 @@ open LeanQbe.T
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.ShellExport
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_zext64_toNat_m bv64_mul16_eq_prof bv64_mul_eq
+  bv_add1_toNat bv_ofNat_toNat_lt nat_pos_of_bv64_ne_v2 wp_load32_m wp_load64_bz zext32_ne_nat_se)
 
 /-! ## 1. Pure Topological Corollary: Zero Naked Edges (`<= std3`) -/
 
@@ -59,18 +62,6 @@ public theorem triMeshWatertight_zero_naked_edges {nVerts : Nat}
 #assert_std3 triMeshWatertight_zero_naked_edges
 
 /-! ## 2. Private Load, Loop, Join & BitVec Helpers -/
-
-private theorem wp_load32_se {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem wp_load64_se {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem wp_loop_i64_pure {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {bodies : Tup Cont [[i64]] → Blocks Val Cont rs [[i64]]}
@@ -130,25 +121,6 @@ private theorem wp_jnz_ne64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
     wp Γ Q X (.jnz (.var (a != b)) e1 e2) m :=
   ⟨fun h => ht (bne_iff_ne.mp h), fun h => hf (bne_eq_false_iff_eq.mp h)⟩
 
-private theorem bv64_ofNat_toNat_se (n : Nat) (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv32_zext64_toNat_se (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  rw [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
-
-private theorem bv64_mul_eq (base i : BitVec 64) (c : Nat) :
-    base + i * BitVec.ofNat 64 c = base + BitVec.ofNat 64 (c * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mul_comm,
-    Nat.mod_mul_mod]
-
-private theorem bv64_mul16_eq (base i : BitVec 64) :
-    base + i * (16 : BitVec 64) = base + BitVec.ofNat 64 (16 * i.toNat) :=
-  bv64_mul_eq base i 16
-
 private theorem bv64_mul4_eq (base i : BitVec 64) :
     base + i * (4 : BitVec 64) = base + BitVec.ofNat 64 (4 * i.toNat) :=
   bv64_mul_eq base i 4
@@ -157,29 +129,21 @@ private theorem bv64_mul48_eq (base i : BitVec 64) :
     base + i * (48 : BitVec 64) = base + BitVec.ofNat 64 (48 * i.toNat) :=
   bv64_mul_eq base i 48
 
-private theorem bv64_add1_toNat_se (i : BitVec 64) {n : Nat}
-    (hi : i.toNat < n) (hn : n < 2 ^ 64) : (i + 1#64).toNat = i.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hi hn)]
-
 private theorem nat_sub_step_se {n : Nat} {i : BitVec 64}
     (hi : i.toNat < n) (hn : n < 2 ^ 64) : n - (i + 1#64).toNat < n - i.toNat := by
-  rw [bv64_add1_toNat_se i hi hn]
+  rw [bv_add1_toNat (Nat.lt_of_le_of_lt hi hn)]
   exact Nat.sub_lt_sub_left hi (Nat.lt_succ_self _)
 
 private theorem nat_le_succ_of_lt_se {n : Nat} {i : BitVec 64}
     (hi : i.toNat < n) (hn : n < 2 ^ 64) : (i + 1#64).toNat ≤ n := by
-  rw [bv64_add1_toNat_se i hi hn]; exact hi
-
-private theorem nat_pos_of_bv64_ne0 {n : Nat} (h : BitVec.ofNat 64 n ≠ 0#64) : 0 < n :=
-  Nat.pos_of_ne_zero fun h0 => h (by subst h0; rfl)
+  rw [bv_add1_toNat (Nat.lt_of_le_of_lt hi hn)]; exact hi
 
 private theorem prev_extend_se {P : Nat → Prop} {i : BitVec 64} {n : Nat}
     (hi : i.toNat < n) (hn : n < 2 ^ 64)
     (hPrev : ∀ k < i.toNat, P k) (hCur : P i.toNat) :
     ∀ k < (i + 1#64).toNat, P k := by
   intro k hk
-  rw [bv64_add1_toNat_se i hi hn] at hk
+  rw [bv_add1_toNat (Nat.lt_of_le_of_lt hi hn)] at hk
   rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt | rfl
   · exact hPrev k hlt
   · exact hCur
@@ -189,7 +153,7 @@ private theorem prev_extend_off_se {P : Nat → Prop} {base : Nat} {k : BitVec 6
     (hPrev : ∀ e < base + k.toNat, P e) (hCur : P (base + k.toNat)) :
     ∀ e < base + (k + 1#64).toNat, P e := by
   intro e he
-  rw [bv64_add1_toNat_se k hk hb, ← Nat.add_assoc] at he
+  rw [bv_add1_toNat (Nat.lt_of_le_of_lt hk hb), ← Nat.add_assoc] at he
   rcases Nat.lt_succ_iff_lt_or_eq.mp he with hlt | rfl
   · exact hPrev e hlt
   · exact hCur
@@ -197,12 +161,7 @@ private theorem prev_extend_off_se {P : Nat → Prop} {base : Nat} {k : BitVec 6
 private theorem zext32_eq_nat_se {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 64)
     (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.ofNat 64 b) : a = b := by
   have h1 := congrArg BitVec.toNat h
-  rw [bv32_zext64_toNat_se a ha, bv64_ofNat_toNat_se b hb] at h1; exact h1
-
-private theorem zext32_ne_nat_se {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 64)
-    (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) ≠ BitVec.ofNat 64 b) : a ≠ b :=
-  fun heq => h (BitVec.eq_of_toNat_eq (by
-    rw [bv32_zext64_toNat_se a ha, bv64_ofNat_toNat_se b hb, heq]))
+  rw [bv32_zext64_toNat_m a ha, bv_ofNat_toNat_lt hb] at h1; exact h1
 
 private theorem zext32_ne_to_nat_se {a b : Nat}
     (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) ≠
@@ -232,12 +191,12 @@ private theorem bv64_mul3_add_bv_toNat_se (t k : BitVec 64) (ht : t.toNat < 2 ^ 
 
 private theorem bv64_mul3_add_toNat_se (t : BitVec 64) (c : Nat) (ht : t.toNat < 2 ^ 61)
     (hc : c < 3) : (t * 3#64 + BitVec.ofNat 64 c).toNat = 3 * t.toNat + c := by
-  have hc64 : (BitVec.ofNat 64 c).toNat = c := bv64_ofNat_toNat_se c (Nat.lt_trans hc (by decide))
+  have hc64 : (BitVec.ofNat 64 c).toNat = c := bv_ofNat_toNat_lt (Nat.lt_trans hc (by decide))
   rw [bv64_mul3_add_bv_toNat_se t (BitVec.ofNat 64 c) ht (hc64.symm ▸ hc), hc64]
 
 private theorem mul3_succ_eq_se (t : BitVec 64) {n : Nat}
     (ht : t.toNat < n) (hn : n < 2 ^ 64) : 3 * (t + 1#64).toNat = 3 * t.toNat + 3 := by
-  rw [bv64_add1_toNat_se t ht hn, Nat.mul_succ]
+  rw [bv_add1_toNat (Nat.lt_of_le_of_lt ht hn), Nat.mul_succ]
 
 private theorem mul3_add_lt_se {t n k : Nat} (ht : t < n) (hk : k < 3) :
     3 * t + k < 3 * n :=
@@ -341,11 +300,11 @@ public theorem brep_check_export_loops_wp (Γ : Env) :
   rintro ⟨loopsPtr, nBv, ⟨⟩⟩ m Q X ⟨loops, rfl, ⟨hLen, hArr⟩, hQ⟩
   have hLen64Lt : loops.length < 2 ^ 64 := Nat.lt_trans hLen (by decide)
   have hLen64 : (BitVec.ofNat 64 loops.length).toNat = loops.length :=
-    bv64_ofNat_toNat_se loops.length hLen64Lt
+    bv_ofNat_toNat_lt hLen64Lt
   have hFail : Q (6#64, ()) m := hQ 6#64 (Or.inr rfl) (fun h => absurd h (by decide))
   unfold Func.wp brep_check_export_loops_body
   fguard_ok hFail => hNe0
-  have hLoopsPos : 0 < loops.length := nat_pos_of_bv64_ne0 hNe0
+  have hLoopsPos : 0 < loops.length := nat_pos_of_bv64_ne_v2 hNe0
   refine wp_loop_i64_pure loops.length
     (fun i => i.toNat ≤ loops.length ∧
       ∀ k, k < i.toNat → ∀ hk : k < loops.length, exportLoopValid (loops[k]'hk))
@@ -355,15 +314,15 @@ public theorem brep_check_export_loops_wp (Γ : Env) :
     refine wp_jnz_ult64 (fun hiLtBv => ?_) (fun hiGeBv => ?_)
     · have hiLt : i.toNat < loops.length := hLen64 ▸ hiLtBv
       have hLp := hArr i.toNat hiLt
-      rw [← bv64_mul16_eq] at hLp
+      rw [← bv64_mul16_eq_prof] at hLp
       rcases hLp with ⟨hSk, hNs, hIo, _, lSk, lNs, lIo, _⟩
-      fsteps_straight; apply wp_load32_se lSk
-      fsteps_straight; apply wp_load32_se lNs
-      fsteps_straight; apply wp_load32_se lIo
+      fsteps_straight; apply wp_load32_m lSk
+      fsteps_straight; apply wp_load32_m lNs
+      fsteps_straight; apply wp_load32_m lIo
       fguard_ok hFail => hIoLeBv
       fguard_ok hFail => hSkNe0Bv
       have hIoLe1 : (loops[i.toNat]'hiLt).isOuter ≤ 1 := by
-        rwa [bv32_zext64_toNat_se _ hIo] at hIoLeBv
+        rwa [bv32_zext64_toNat_m _ hIo] at hIoLeBv
       have hSkNe0 : (loops[i.toNat]'hiLt).surfKind ≠ 0 :=
         zext32_ne_nat_se hSk (by decide) hSkNe0Bv
       fsteps_straight
@@ -379,14 +338,14 @@ public theorem brep_check_export_loops_wp (Γ : Env) :
           have hSk1 : (loops[i.toNat]'hiLt).surfKind = 1 :=
             zext32_eq_nat_se hSk (by decide) hSk1Bv
           have hNs3 : 3 ≤ (loops[i.toNat]'hiLt).nSegs := by
-            rwa [bv32_zext64_toNat_se _ hNs] at hNsGe3Bv
+            rwa [bv32_zext64_toNat_m _ hNs] at hNsGe3Bv
           fsteps_straight
           exact hJ0 ⟨hIoLe1, hSkNe0, ite_eq_left hSk1 ▸ hNs3⟩
         · fguard_ok hFail => hNsGe2Bv
           have hSkNe1 : (loops[i.toNat]'hiLt).surfKind ≠ 1 :=
             zext32_ne_nat_se hSk (by decide) hSkNe1Bv
           have hNs2 : 2 ≤ (loops[i.toNat]'hiLt).nSegs := by
-            rwa [bv32_zext64_toNat_se _ hNs] at hNsGe2Bv
+            rwa [bv32_zext64_toNat_m _ hNs] at hNsGe2Bv
           fsteps_straight
           exact hJ0 ⟨hIoLe1, hSkNe0, ite_eq_right hSkNe1 ▸ hNs2⟩
     · fsteps_straight
@@ -485,21 +444,21 @@ private theorem tri_sel_eq1 {tr : TriIdxModel} {k : Nat} (hv0 : tr.v0 < 2 ^ 32)
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v1)).toNat = triHeSrc tr k ∧
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v2)).toNat = triHeDst tr k ∧
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v0)).toNat = triHeOther tr k :=
-  hk ▸ ⟨bv32_zext64_toNat_se _ hv1, bv32_zext64_toNat_se _ hv2, bv32_zext64_toNat_se _ hv0⟩
+  hk ▸ ⟨bv32_zext64_toNat_m _ hv1, bv32_zext64_toNat_m _ hv2, bv32_zext64_toNat_m _ hv0⟩
 
 private theorem tri_sel_eq2 {tr : TriIdxModel} {k : Nat} (hv0 : tr.v0 < 2 ^ 32)
     (hv1 : tr.v1 < 2 ^ 32) (hv2 : tr.v2 < 2 ^ 32) (hk : k = 2) :
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v2)).toNat = triHeSrc tr k ∧
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v0)).toNat = triHeDst tr k ∧
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v1)).toNat = triHeOther tr k :=
-  hk ▸ ⟨bv32_zext64_toNat_se _ hv2, bv32_zext64_toNat_se _ hv0, bv32_zext64_toNat_se _ hv1⟩
+  hk ▸ ⟨bv32_zext64_toNat_m _ hv2, bv32_zext64_toNat_m _ hv0, bv32_zext64_toNat_m _ hv1⟩
 
 private theorem tri_sel_eq0 {tr : TriIdxModel} {k : Nat} (hv0 : tr.v0 < 2 ^ 32)
     (hv1 : tr.v1 < 2 ^ 32) (hv2 : tr.v2 < 2 ^ 32) (hk : k = 0) :
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v0)).toNat = triHeSrc tr k ∧
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v1)).toNat = triHeDst tr k ∧
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 tr.v2)).toNat = triHeOther tr k :=
-  hk ▸ ⟨bv32_zext64_toNat_se _ hv0, bv32_zext64_toNat_se _ hv1, bv32_zext64_toNat_se _ hv2⟩
+  hk ▸ ⟨bv32_zext64_toNat_m _ hv0, bv32_zext64_toNat_m _ hv1, bv32_zext64_toNat_m _ hv2⟩
 
 private theorem edge_chk_eq {n u v src dst : Nat} {idxBv eBv : BitVec 64}
     (hIdx : idxBv.toNat = n) (hEq : idxBv = eBv) :
@@ -510,13 +469,13 @@ private theorem edge_chk_ne1 {n u v src dst eNat : Nat} {srcBv : BitVec 64}
     (hu : u < 2 ^ 32) (hSrc : srcBv.toNat = src)
     (hNe : BitVec.zeroExtend 64 (BitVec.ofNat 32 u) ≠ srcBv) :
     n ≠ eNat → ¬ (u = src ∧ v = dst) :=
-  fun _ ⟨hU, _⟩ => hNe (BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat_se _ hu, hSrc, hU]))
+  fun _ ⟨hU, _⟩ => hNe (BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat_m _ hu, hSrc, hU]))
 
 private theorem edge_chk_ne2 {n u v src dst eNat : Nat} {dstBv : BitVec 64}
     (hv : v < 2 ^ 32) (hDst : dstBv.toNat = dst)
     (hNe : BitVec.zeroExtend 64 (BitVec.ofNat 32 v) ≠ dstBv) :
     n ≠ eNat → ¬ (u = src ∧ v = dst) :=
-  fun _ ⟨_, hV⟩ => hNe (BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat_se _ hv, hDst, hV]))
+  fun _ ⟨_, hV⟩ => hNe (BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat_m _ hv, hDst, hV]))
 
 private theorem twin_rem3_toNat {twBv : BitVec 64} {twVal : Nat} (hBv : twBv.toNat = twVal)
     (hLt : twVal < 2 ^ 32) :
@@ -546,13 +505,13 @@ public theorem brep_check_mesh_watertight_wp (Γ : Env) :
     ⟨tris, twins, rfl, hTwLen, ⟨hTriLen, hTriArr⟩, ⟨_hTwLen58, hTwArr⟩, hQ⟩
   have hTri64 : tris.length < 2 ^ 64 := Nat.lt_trans hTriLen (by decide)
   have hTriLen64 : (BitVec.ofNat 64 tris.length).toNat = tris.length :=
-    bv64_ofNat_toNat_se tris.length hTri64
+    bv_ofNat_toNat_lt hTri64
   have hFail : Q (6#64, ()) m := hQ 6#64 (Or.inr rfl) (fun h => absurd h (by decide))
   unfold Func.wp brep_check_mesh_watertight_body
   fguard_ok hFail => hTrisNe0
   fguard_ok hFail => hTrisMaxBv
   fguard_ok hFail => hVertsGe3
-  have hTrisPos : 0 < tris.length := nat_pos_of_bv64_ne0 hTrisNe0
+  have hTrisPos : 0 < tris.length := nat_pos_of_bv64_ne_v2 hTrisNe0
   have hTrisMax : tris.length ≤ 0x15555555 := hTriLen64 ▸ hTrisMaxBv
   have hNheNat : (BitVec.ofNat 64 tris.length * 3#64).toNat = 3 * tris.length := by
     have h62 : (BitVec.ofNat 64 tris.length).toNat < 2 ^ 62 :=
@@ -569,17 +528,17 @@ public theorem brep_check_mesh_watertight_wp (Γ : Env) :
     refine wp_jnz_ult64 (fun htLtBv => ?_) (fun htGeBv => ?_)
     · have htLt : t.toNat < tris.length := hTriLen64 ▸ htLtBv
       have hTr := hTriArr t.toNat htLt
-      rw [← bv64_mul16_eq] at hTr
+      rw [← bv64_mul16_eq_prof] at hTr
       rcases hTr with ⟨hv0, hv1, hv2, lv0, lv1, lv2⟩
-      fsteps_straight; apply wp_load32_se lv0
-      fsteps_straight; apply wp_load32_se lv1
-      fsteps_straight; apply wp_load32_se lv2
+      fsteps_straight; apply wp_load32_m lv0
+      fsteps_straight; apply wp_load32_m lv1
+      fsteps_straight; apply wp_load32_m lv2
       fguard_ok hFail => hv0Lt; fguard_ok hFail => hv1Lt; fguard_ok hFail => hv2Lt
       fguard_ok hFail => h01; fguard_ok hFail => h12; fguard_ok hFail => h20
       fsteps_straight
       have hCur : TriVertsOk nVertsBv.toNat (tris[t.toNat]'htLt) :=
-        ⟨bv32_zext64_toNat_se _ hv0 ▸ hv0Lt, bv32_zext64_toNat_se _ hv1 ▸ hv1Lt,
-         bv32_zext64_toNat_se _ hv2 ▸ hv2Lt,
+        ⟨bv32_zext64_toNat_m _ hv0 ▸ hv0Lt, bv32_zext64_toNat_m _ hv1 ▸ hv1Lt,
+         bv32_zext64_toNat_m _ hv2 ▸ hv2Lt,
          zext32_ne_to_nat_se h01, zext32_ne_to_nat_se h12, zext32_ne_to_nat_se h20⟩
       exact ih1 (t + 1#64) (nat_sub_step_se htLt hTri64)
         ⟨nat_le_succ_of_lt_se htLt hTri64, prev_extend_se htLt hTri64 hTrisOk1 (fun _ => hCur)⟩
@@ -601,11 +560,11 @@ public theorem brep_check_mesh_watertight_wp (Γ : Env) :
         · have ht2Lt : t2.toNat < tris.length := hTriLen64 ▸ ht2LtBv
           have ht2_61 : t2.toNat < 2 ^ 61 := Nat.lt_trans ht2Lt (Nat.lt_trans hTriLen (by decide))
           have hTr := hTriArr t2.toNat ht2Lt
-          rw [← bv64_mul16_eq] at hTr
+          rw [← bv64_mul16_eq_prof] at hTr
           rcases hTr with ⟨hv0, hv1, hv2, lv0, lv1, lv2⟩
-          fsteps_straight; apply wp_load32_se lv0
-          fsteps_straight; apply wp_load32_se lv1
-          fsteps_straight; apply wp_load32_se lv2
+          fsteps_straight; apply wp_load32_m lv0
+          fsteps_straight; apply wp_load32_m lv1
+          fsteps_straight; apply wp_load32_m lv2
           fsteps_straight
           refine wp_loop_i64_pure 3
             (fun k => k.toNat ≤ 3 ∧ ∀ e, e < 3 * t2.toNat + k.toNat → MeshEdgeOk tris twins e)
@@ -630,23 +589,23 @@ public theorem brep_check_mesh_watertight_wp (Γ : Env) :
                 have hTwE := hTwArr eBv.toNat (hTwLen ▸ heLt)
                 rw [← bv64_mul4_eq] at hTwE
                 rcases hTwE with ⟨hTwE32, lTwE⟩
-                fsteps_straight; apply wp_load32_se lTwE
+                fsteps_straight; apply wp_load32_m lTwE
                 fguard_ok hFail => hTwLtBv
                 fguard_ok hFail => hTwNeBv
                 let twVal : Nat := twins[eBv.toNat]'(hTwLen ▸ heLt)
                 let twBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 twVal)
-                have hTwBvNat : twBv.toNat = twVal := bv32_zext64_toNat_se _ hTwE32
+                have hTwBvNat : twBv.toNat = twVal := bv32_zext64_toNat_m _ hTwE32
                 have hTwLt : twVal < 3 * tris.length := hTwBvNat ▸ hNheNat ▸ hTwLtBv
                 have hTwNe : twVal ≠ eBv.toNat := hTwBvNat ▸ bv64_ne_toNat_se hTwNeBv
                 have hTwTw := hTwArr twVal (hTwLen ▸ hTwLt)
                 have lTwTw : loadVal m i32 (twinsPtr + twBv * (4 : BitVec 64)) =
                     some (BitVec.ofNat 32 (twins[twVal]'(hTwLen ▸ hTwLt))) := by
                   rw [bv64_mul4_eq, hTwBvNat]; exact hTwTw.2
-                fsteps_straight; apply wp_load32_se lTwTw
+                fsteps_straight; apply wp_load32_m lTwTw
                 fguard_ok hFail => hTwInvBv
                 have hTwInv : twins[twVal]'(hTwLen ▸ hTwLt) = eBv.toNat := by
                   have h1 := congrArg BitVec.toNat hTwInvBv
-                  rwa [bv32_zext64_toNat_se _ hTwTw.1] at h1
+                  rwa [bv32_zext64_toNat_m _ hTwTw.1] at h1
                 fguard_ok hFail => hTwTNeBv
                 let twTBv : BitVec 64 := twBv / (3 : BitVec 64)
                 obtain ⟨hTwTNat, hTwKNat⟩ := twin_rem3_toNat hTwBvNat hTwE32
@@ -655,12 +614,12 @@ public theorem brep_check_mesh_watertight_wp (Γ : Env) :
                 have hTwTr := hTriArr (twVal / 3) hTwTLt
                 have hTwTrPtr : trisPtr + twTBv * (16 : BitVec 64) =
                     trisPtr + BitVec.ofNat 64 (16 * (twVal / 3)) := by
-                  rw [bv64_mul16_eq, show twTBv.toNat = twVal / 3 from hTwTNat]
+                  rw [bv64_mul16_eq_prof, show twTBv.toNat = twVal / 3 from hTwTNat]
                 rw [← hTwTrPtr] at hTwTr
                 rcases hTwTr with ⟨htv0, htv1, htv2, ltv0, ltv1, ltv2⟩
-                fsteps_straight; apply wp_load32_se ltv0
-                fsteps_straight; apply wp_load32_se ltv1
-                fsteps_straight; apply wp_load32_se ltv2
+                fsteps_straight; apply wp_load32_m ltv0
+                fsteps_straight; apply wp_load32_m ltv1
+                fsteps_straight; apply wp_load32_m ltv2
                 fsteps_straight
                 -- Join 2: select `(tw_src, tw_dst, tw_other)` for `tw_k ∈ {0, 1, 2}`
                 refine wp_join_pure3
@@ -704,11 +663,11 @@ public theorem brep_check_mesh_watertight_wp (Γ : Env) :
                       have hJb1 := bv64_mul3_add_toNat_se jt 1 hjt61 (by decide)
                       have hJb2 := bv64_mul3_add_toNat_se jt 2 hjt61 (by decide)
                       have hJTr := hTriArr jt.toNat hjtLt
-                      rw [← bv64_mul16_eq] at hJTr
+                      rw [← bv64_mul16_eq_prof] at hJTr
                       rcases hJTr with ⟨hjv0, hjv1, hjv2, ljv0, ljv1, ljv2⟩
-                      fsteps_straight; apply wp_load32_se ljv0
-                      fsteps_straight; apply wp_load32_se ljv1
-                      fsteps_straight; apply wp_load32_se ljv2
+                      fsteps_straight; apply wp_load32_m ljv0
+                      fsteps_straight; apply wp_load32_m ljv1
+                      fsteps_straight; apply wp_load32_m ljv2
                       fsteps_straight
                       let trJ := tris[jt.toNat]'hjtLt
                       let curTr := tris[t2.toNat]'ht2Lt
@@ -729,7 +688,7 @@ public theorem brep_check_mesh_watertight_wp (Γ : Env) :
                           · dsimp only [Blocks.get_here]; fsteps_straight
                             exact ihJt (jt + 1#64) (nat_sub_step_se hjtLt hTri64)
                               ⟨nat_le_succ_of_lt_se hjtLt hTri64, by
-                                rw [bv64_add1_toNat_se jt hjtLt hTri64]
+                                rw [bv_add1_toNat (Nat.lt_of_le_of_lt hjtLt hTri64)]
                                 exact mesh_edge_uniq_step hjtLt hUniqCur hChk0 hChk1 hChk2⟩
                           · fsteps_straight
                             refine wp_jnz_ne64 (fun _ => ?_)
@@ -848,11 +807,11 @@ public theorem brep_check_uv_tris_jacobian_wp (Γ : Env)
   rintro ⟨uvPtr, nBv, wantBv, ⟨⟩⟩ m Q X ⟨uvTris, rfl, ⟨hLen, hArr⟩, hQ⟩
   have hLen64Lt : uvTris.length < 2 ^ 64 := Nat.lt_trans hLen (by decide)
   have hLen64 : (BitVec.ofNat 64 uvTris.length).toNat = uvTris.length :=
-    bv64_ofNat_toNat_se uvTris.length hLen64Lt
+    bv_ofNat_toNat_lt hLen64Lt
   have hFail : Q (6#64, ()) m := hQ 6#64 (Or.inr rfl) (fun h => absurd h (by decide))
   unfold Func.wp brep_check_uv_tris_jacobian_body
   fguard_ok hFail => hNe0
-  have hTrisPos : 0 < uvTris.length := nat_pos_of_bv64_ne0 hNe0
+  have hTrisPos : 0 < uvTris.length := nat_pos_of_bv64_ne_v2 hNe0
   fsteps_straight
   refine wp_join_pure0 (wantBv = 1#64 ∨ wantBv = BitVec.ofInt 64 (-1))
     (fun _ hWantBits => ?_) (fun Jw hJw => ?_)
@@ -873,12 +832,12 @@ public theorem brep_check_uv_tris_jacobian_wp (Γ : Env)
         rcases hUt with ⟨hu0L, hu0H, hv0L, hv0H, hu1L, hu1H, hv1L, hv1H,
           hu2L, hu2H, hv2L, hv2H, lu0, lv0, lu1, lv1, lu2, lv2⟩
         let ut := uvTris[i.toNat]'hiLt
-        fsteps_straight; apply wp_load64_se lu0
-        fsteps_straight; apply wp_load64_se lv0
-        fsteps_straight; apply wp_load64_se lu1
-        fsteps_straight; apply wp_load64_se lv1
-        fsteps_straight; apply wp_load64_se lu2
-        fsteps_straight; apply wp_load64_se lv2
+        fsteps_straight; apply wp_load64_bz lu0
+        fsteps_straight; apply wp_load64_bz lv0
+        fsteps_straight; apply wp_load64_bz lu1
+        fsteps_straight; apply wp_load64_bz lv1
+        fsteps_straight; apply wp_load64_bz lu2
+        fsteps_straight; apply wp_load64_bz lv2
         fguard_ok hFail => hcU0; fguard_ok hFail => hcV0
         fguard_ok hFail => hcU1; fguard_ok hFail => hcV1
         fguard_ok hFail => hcU2; fguard_ok hFail => hcV2

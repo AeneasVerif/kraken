@@ -50,15 +50,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.StepVerify
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
-
-private theorem bv64_add1_p1 {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by c0_grind
-
-private theorem bv64_maxLen_lt_p1 : stepVMaxLen + 1024 < 2 ^ 64 := by
-  unfold stepVMaxLen; omega
-
-private theorem bv64_maxSlots_lt_p1 : stepVMaxSlots + 1024 < 2 ^ 64 := by
-  unfold stepVMaxSlots; omega
+open LeanQbe.T.Examples.BRep.Proofs.StepVerifyKit (bv64_add1_c bv64_maxLen_lt_c bv64_maxSlots_lt_f)
 
 private theorem bv64_setWidth32_eq_ofNat {x : BitVec 64} (h : x.toNat < 2 ^ 32) :
     BitVec.setWidth 32 x = BitVec.ofNat 32 x.toNat := by
@@ -454,7 +446,7 @@ private theorem pass1_bst_gt_of_chunk {raw : List UInt8} {p p1 idEn q1 q2 bSt : 
       P2 ∧ q1.toNat + 1 ≤ raw.length ∧ P3)
     (hGeB : q2.toNat ≤ bSt.toNat) (hbStLt : bSt.toNat < raw.length) :
     p.toNat < bSt.toNat := by
-  have hLt64 := bv64_maxLen_lt_p1
+  have hLt64 := bv64_maxLen_lt_c
   rcases hq2 with rfl | ⟨hq1Ne, rfl, _, hLen2, _⟩
   · have : stepVErr.toNat = 2 ^ 64 - 1 := by decide
     omega
@@ -874,8 +866,8 @@ public theorem brep_stepv_pass1_index_wp (Γ : Env)
   rintro ⟨descPtr, posBv, ⟨⟩⟩ m Q X
     ⟨bufPtr, slotsPtr, raw, ms, flags, errCode, ws, R, hPosLe, hMs2, hm, hQ⟩
   have ⟨hMax, hMsMax, hWsLen, _, _⟩ := stepv_state_props hm
-  have hLt64 := bv64_maxLen_lt_p1
-  have hMsLt64 := bv64_maxSlots_lt_p1
+  have hLt64 := bv64_maxLen_lt_c
+  have hMsLt64 := bv64_maxSlots_lt_f
   have hLenEq : (BitVec.ofNat 64 raw.length).toNat = raw.length := bv64_ofNat_toNat_sv (by omega)
   have hMsEq : (BitVec.ofNat 64 ms).toNat = ms := bv64_ofNat_toNat_sv (by omega)
   unfold Func.wp brep_stepv_pass1_index_body
@@ -905,10 +897,10 @@ public theorem brep_stepv_pass1_index_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-            have hi1 := bv64_add1_p1 (x := i) (by omega)
+            have hi1 := bv64_add1_c (x := i) (by omega)
             change ms - (i + 1).toNat < ms - i.toNat; omega
           · ftactic =>
-            have hi1 := bv64_add1_p1 (x := i) (by omega)
+            have hi1 := bv64_add1_c (x := i) (by omega)
             have hz := stepv_zero_slot_pres hWs0Len hiLt hZero
             exact ⟨by omega, ⟨_, hm3, fun j hj => hz.2 j (by omega)⟩⟩
       · ftactic =>
@@ -966,7 +958,7 @@ public theorem brep_stepv_pass1_index_wp (Γ : Env)
                           · ftactic =>
                             exact ⟨by omega, Or.inr rfl, ⟨ws1, hm1, hInv1⟩⟩
                       · ftactic =>
-                        have hp11 := bv64_add1_p1 (x := p1) (by omega)
+                        have hp11 := bv64_add1_c (x := p1) (by omega)
                         apply wp_call_stepv_u64_end (posBv := p1 + 1) hU64End hLenEq hBufR1
                         intro idEn hidEn
                         sym =>
@@ -1070,7 +1062,7 @@ public theorem brep_stepv_pass1_index_wp (Γ : Env)
                                                     (fun h => by cases h) hmE)
                                                 intro pSemi hApd' hSdr' hAbsr' wsC mC
                                                   hGeS hpSLt hmC hInvC
-                                                have hPS1 := bv64_add1_p1
+                                                have hPS1 := bv64_add1_c
                                                   (x := pSemi) (by omega)
                                                 sym =>
                                                   fsteps_nogrp

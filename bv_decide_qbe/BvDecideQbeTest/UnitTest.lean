@@ -281,33 +281,32 @@ private def resolveAuxName (env : Environment) (base : Name) : Name :=
   if env.contains base then base else mkPrivateName env base
 
 private def checkTheoremAxiomsList (thmName : Name) (axs : Array Name)
-    (expectAttestObs : Bool) : CoreM Unit := do
+    (expectAttest : Bool) : CoreM Unit := do
+  let vk ← isVerifiedKernelModeCore
   let env ← getEnv
   for ax in axs do
     if !stdAxioms.contains ax then
+      if vk || !expectAttest then
+        throwError "expected 0 minted axioms (<= std3) in {thmName}, found {ax}"
       let s := ax.toString
       assertTrue s!"{thmName}: forbidden legacy _leanqbe.bv_solve.ax ({ax})"
         (!s.contains "_leanqbe.bv_solve.ax")
-      let some axInfo := env.find? ax
-        | throwError "missing axiom {ax} in {thmName}"
-      if expectAttestObs then
-        if s.contains "_native_obs" then
-          assertTrue s!"{ax}: valid LeanQbeAttest _native_obs axiom type shape"
-            (axInfo.isAxiom && isValidAttestNativeObsType axInfo.type)
-        else if s.contains "_interp_obs" then
-          assertTrue s!"{ax}: valid LeanQbeAttest _interp_obs axiom type shape"
-            (axInfo.isAxiom && isValidAttestInterpObsType axInfo.type)
-        else
-          throwError "unexpected non-LeanQbeAttest axiom {ax} in {thmName}"
+      let some axInfo := env.find? ax | throwError "missing axiom {ax} in {thmName}"
+      if s.contains "_native_obs" then
+        assertTrue s!"{ax}: valid LeanQbeAttest _native_obs axiom type shape"
+          (axInfo.isAxiom && isValidAttestNativeObsType axInfo.type)
+      else if s.contains "_interp_obs" then
+        assertTrue s!"{ax}: valid LeanQbeAttest _interp_obs axiom type shape"
+          (axInfo.isAxiom && isValidAttestInterpObsType axInfo.type)
       else
-        throwError "unexpected axiom {ax} in {thmName}"
-  if expectAttestObs then
+        throwError "unexpected non-LeanQbeAttest axiom {ax} in {thmName}"
+  if !vk && expectAttest then
     assertTrue s!"{thmName}: expected LeanQbeAttest observation axiom in {axs.toList}"
       (axs.any fun nm =>
         let s := nm.toString
         s.contains "_native_obs" || s.contains "_interp_obs")
   let exprDefName := resolveAuxName env (thmName ++ `_expr_def_1)
-  if expectAttestObs then
+  if expectAttest then
     let some defInfo := env.find? exprDefName
       | throwError "missing _expr_def {exprDefName} for {thmName}"
     assertTrue s!"{exprDefName}: must be defnInfo" (defInfo matches .defnInfo _)
@@ -702,14 +701,16 @@ private def runAllCore : CoreM Unit := do
         mkForallFVars #[x, y] (← mkEq lhs rhs)
     let cfgNoPre : Lean.Elab.Tactic.BVDecide.BVDecideConfig :=
       { embeddedConstraintSubst := false, andFlattening := false }
+    let vk ← LeanQbe.Attest.isVerifiedKernelMode
     let axBeforeUnsat := countBvSolveAxioms (← getEnv)
     let attBeforeUnsat := countAttestObsAxioms (← getEnv)
     let resUnsat ← runMetaGoal propUnsat cfgNoPre
     let axAfterUnsat := countBvSolveAxioms (← getEnv)
     let attAfterUnsat := countAttestObsAxioms (← getEnv)
     assertTrue "UNSAT commits 0 _leanqbe.bv_solve.ax" (axAfterUnsat == axBeforeUnsat)
-    assertTrue "UNSAT commits exactly 1 LeanQbeAttest observation axiom"
-      (attAfterUnsat == attBeforeUnsat + 1)
+    let wantAtt := if vk then attBeforeUnsat else attBeforeUnsat + 1
+    assertTrue s!"UNSAT attest obs count (vk={vk}, expected {wantAtt}, got {attAfterUnsat})"
+      (attAfterUnsat == wantAtt)
     match resUnsat with
     | .ok (.ok cres) =>
       match cres.proveResult? with
@@ -773,8 +774,9 @@ private def runAllCore : CoreM Unit := do
     | .ok (.ok cres) =>
       assertTrue "UF UNSAT emits 0 _leanqbe.bv_solve.ax"
         (countBvSolveAxioms (← getEnv) == axBeforeUfUnsat)
-      assertTrue "UF UNSAT emits exactly 1 attest obs axiom (single-solve)"
-        (countAttestObsAxioms (← getEnv) == attBeforeUfUnsat + 1)
+      let wantUfAtt := if vk then attBeforeUfUnsat else attBeforeUfUnsat + 1
+      assertTrue s!"UF UNSAT attest obs count (vk={vk})"
+        (countAttestObsAxioms (← getEnv) == wantUfAtt)
       assertTrue "UF UNSAT has proveResult?" cres.proveResult?.isSome
     | .ok (.error _) => throwError "unexpected counterexample on UF UNSAT goal"
     | .error err => throwError "unexpected error on UF UNSAT goal: {err}"

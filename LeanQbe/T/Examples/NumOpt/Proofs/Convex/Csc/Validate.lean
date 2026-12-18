@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0

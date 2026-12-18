@@ -503,6 +503,7 @@ public import LeanQbe.T.Native.Qbe3Wp
 public import LeanQbe.T.Native.Qbe3WpByteSemCommon
 public import LeanQbe.T.Native.Qbe3WpDetFloatMod
 public import LeanQbe.T.Native.Qbe3WpDetFloatRange
+public import LeanQbe.T.Native.Qbe3WpElab
 public import LeanQbe.T.Native.Qbe3WpFloatDet
 public import LeanQbe.T.Native.Qbe3WpWrap
 public import LeanQbe.T.Native.QbePhoasJitBridge

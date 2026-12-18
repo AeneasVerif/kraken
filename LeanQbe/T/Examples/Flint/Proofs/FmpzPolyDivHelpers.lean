@@ -1209,10 +1209,6 @@ theorem poly_copy_a_to_w_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro J1 hJ1; fsteps_straight
     exact hJ1 0#64 m1 ⟨wInit, Nat.zero_le _, hwInitLen, by simp [BigIntListDenotes], hm1⟩
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
 theorem poly_trim_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {src initLen : BitVec 64} {st : PoolState} {ws : List (BitVec 64)} {zs : List Int}
     {R : Mem 64 → Prop} {m : Mem 64} {onDone : Tup Val [i64] → Expr Val Cont [i64]}

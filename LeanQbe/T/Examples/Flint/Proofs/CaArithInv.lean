@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaArith
 public import LeanQbe.T.Examples.Flint.Proofs.CaArithOps
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
 import LeanQbe.T.Examples.Flint.Proofs.RealGrind
 import LeanQbe.T.Logic.Bytes
@@ -57,21 +58,6 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
 private def caMulJoinedInv (L : CaCtxLayout) (ctx res fslot lx ly out : BitVec 64)
     (st : PoolState) (ar : ArenaState) (cs cs1 : CaCtxState)
     (xv yv : CaElemRef) (fi : Nat) (R : Mem 64 → Prop)
@@ -92,7 +78,6 @@ private def caMulJoinedInv (L : CaCtxLayout) (ctx res fslot lx ly out : BitVec 6
     (ok = 0#64 →
       (CaCtxFullAt L ctx st' ar' cs1 ⋆ cell64 fslot (BitVec.ofNat 64 fi) ⋆
         CaFullSlot lx ⋆ CaFullSlot ly ⋆ CaFullSlot out ⋆ CaFullSlot res ⋆ R) ml)
-
 
 private theorem caMulJoinedInv_of_nf {L : CaCtxLayout} {ctx res fslot lx ly out : BitVec 64}
     {st st1 st2 : PoolState} {ar ar5 ar6 : ArenaState} {cs cs1 : CaCtxState}
@@ -218,7 +203,6 @@ private theorem caMulJoinedInv_of_mq_oom {L : CaCtxLayout} {ctx res fslot lx ly 
   ⟨Or.inl rfl, st2, ar6, .rat 0, CaStep.trans hStep15 ⟨hPoly.1, hPoly.2.1, hPoly.2.2.1, hPoly.2.2.2,
     CaCtxState.Extends.refl cs1, id, id⟩, fun h => absurd h (by decide),
     fun _ => ca_binop_mq_oom_core hPoly hMonoP hReP hm⟩
-
 
 private theorem ca_mul_zero_den {cs : CaCtxState} {xv yv : CaElemRef}
     (hz0 : xv = .rat 0 ∨ yv = .rat 0) (hnsY : ∀ t, yv ≠ .special t) :

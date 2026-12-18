@@ -50,40 +50,12 @@ open LeanQbe.T.Examples.Flint.Src.FmpqPoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem qp_lt64_58 {n : Nat} (h : n < 2 ^ 58) : n < 2 ^ 64 := Nat.lt_trans h (by decide)
-private theorem qp_mul8_le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide : 0 < 8)) (by decide))
 private theorem qp_mul8_lt64 {n : Nat} (h : n ≤ 0x0FFFFFFF) : 8 * n < 2 ^ 64 :=
   Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 8 h) (by decide)
-private theorem qp_ofNat_lt64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-private theorem qp_ofNat_58 {n cap : Nat} (h1 : n ≤ cap) (h2 : cap < 2 ^ 58) :
-    (BitVec.ofNat 64 n).toNat = n := qp_ofNat_lt64 (Nat.lt_of_le_of_lt h1 (qp_lt64_58 h2))
 private theorem qp_bv64_add1 {x : BitVec 64} {n cap : Nat} (hx : x.toNat < n)
     (h1 : n ≤ cap) (h2 : cap < 2 ^ 58) : (x + 1#64).toNat = x.toNat + 1 := by
   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx (Nat.lt_of_le_of_lt h1 (qp_lt64_58 h2)))]
-private theorem qp_bv64_sub1 {x : BitVec 64} (h : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1#64 : BitVec 64).toNat ≤ x.toNat from h))]
-  rfl
-private theorem qp_sub_dec {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx (Nat.lt_of_le_of_lt h1 (fk_lt64_58 h2)))]
 private theorem qp_align8_lt64 {n : Nat} (h : n + 7 < 2 ^ 64) : align8 n < 2 ^ 64 := by
   unfold align8; exact Nat.lt_of_le_of_lt (Nat.div_mul_le_self (n + 7) 8) h
 private theorem qp_align8_mul8 {n : Nat} (hpos : 0 < n) :
@@ -91,15 +63,6 @@ private theorem qp_align8_mul8 {n : Nat} (hpos : 0 < n) :
   have hne : 8 * n ≠ 0 := Nat.mul_ne_zero (by decide) (Nat.ne_of_gt hpos)
   rw [ite_eq_right_iff.mpr (fun h => absurd h hne), Nat.mul_add_div (by decide),
     show 7 / 8 = 0 by decide, Nat.add_zero, Nat.mul_comm]
-private theorem qp_mod2_one {n : Nat} (h : n % 2 ≠ 0) : n % 2 = 1 := by
-  have hlt := Nat.mod_lt n (by decide : 0 < 2)
-  cases h0 : n % 2 with
-  | zero => exact absurd h0 h
-  | succ k => cases k with
-    | zero => rfl
-    | succ k' =>
-      rw [h0] at hlt
-      exact absurd hlt (Nat.not_lt.mpr (Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le _))))
 private theorem qp_int_toNat_eq_of_pos {z : Int} (h : 0 < z) : (z.toNat : Int) = z := by
   cases z with
   | ofNat _ => rfl
@@ -115,16 +78,11 @@ private theorem qp_int_pos_of_ne_not_lt {z : Int} (hne : z ≠ 0) (hnl : ¬ z < 
   | negSucc n => exact absurd (Int.negSucc_lt_zero n) hnl
 private theorem qp_nat_cast_ne_zero {n : Nat} (h : 0 < n) : (n : Int) ≠ 0 :=
   fun h0 => Nat.ne_of_gt h (Int.ofNat.inj h0)
-private theorem qp_lt_of_le_ne {k i : Nat} (h1 : k < i + 1) (h2 : k ≠ i) : k < i :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
 private theorem qp_le_of_sub1_le_ne {a i : Nat} (hpos : 0 < a) (h1 : a - 1 ≤ i) (hne : i ≠ a - 1) :
     a ≤ i := by
   have hlt : a - 1 + 1 ≤ i := Nat.lt_of_le_of_ne h1 (Ne.symm hne)
   rwa [Nat.sub_add_cancel hpos] at hlt
 private theorem qp_sub1_le {a b : Nat} (h : a ≤ b) : a - 1 ≤ b := Nat.le_trans (Nat.sub_le a 1) h
-private theorem qp_sub1_lt_of_le {a b : Nat} (h1 : 0 < a) (h2 : a ≤ b) : a - 1 < b :=
-  Nat.lt_of_lt_of_le (Nat.sub_lt h1 Nat.zero_lt_one) h2
-
 public section
 
 /-! ## 1. Reusable `array64`, `FlintPolyCtxPtrs`, & `FmpqPoly` Exact-Domain Helpers -/
@@ -214,7 +172,7 @@ theorem qp_bufCells_memDom {p cPtr hd v2 v3 : BitVec 64} {ws : List (BitVec 64)}
       cell64 (p + 24#64) v3) ⋆ array64 cPtr ws) m := fperm% hm
   have h2 : (MemDom (inRange p 32) ⋆ MemDom (inRange cPtr (8 * ws.length))) m :=
     qp_sep_mono2 (fun _ h => qp_hdr_memDom h)
-      (fun _ h => region_to_memDom (qp_mul8_le64 hlt) (array64_to_region (qp_mul8_le64 hlt) h)) h1
+      (fun _ h => region_to_memDom (fk_mul8_le64 hlt) (array64_to_region (fk_mul8_le64 hlt) h)) h1
   exact memDom_sep_merge h2
 
 theorem qp_memDom_iff_of_both {D1 D2 : BitVec 64 → Prop} {m : Mem 64}
@@ -639,8 +597,8 @@ theorem fmpq_poly_arena_alloc_wp (Γ : Env) :
   have ⟨htop, hcap, hmod, hpos, hfit⟩ := hwf
   have hcap64 : ar.cap < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left ar.cap ar.bufPtr.toNat) hfit
   have htop64 : ar.top < 2 ^ 64 := Nat.lt_of_le_of_lt htop hcap64
-  have htopNat : (BitVec.ofNat 64 ar.top).toNat = ar.top := qp_ofNat_lt64 htop64
-  have hcapNat : (BitVec.ofNat 64 ar.cap).toNat = ar.cap := qp_ofNat_lt64 hcap64
+  have htopNat : (BitVec.ofNat 64 ar.top).toNat = ar.top := fk_ofNat64 htop64
+  have hcapNat : (BitVec.ofNat 64 ar.cap).toNat = ar.cap := fk_ofNat64 hcap64
   have hldBuf : loadVal m i64 arena = some ar.bufPtr :=
     loadVal_cell64 (by unfold FlintArenaAt at hm; fperm hm)
   have hldTop : loadVal m i64 (arena + 8#64) = some (BitVec.ofNat 64 ar.top) :=
@@ -711,8 +669,8 @@ theorem fmpq_poly_fit_length_wp (Γ : Env)
   rintro ⟨arena, p, len, ⟨⟩⟩ m Q X ⟨ar, n, hd, ws, dOld, R, hwf, hm, hQ⟩
   obtain ⟨cPtr, hnle, hlt, hdOld, hflat⟩ := fmpqPolyBufAt_withDom_unpack (fperm% hm :
     (WithDom (FmpqPolyBufAt p n hd ws) dOld ⋆ (FlintArenaAt arena ar ⋆ R)) m)
-  have hwsNat : (BitVec.ofNat 64 ws.length).toNat = ws.length := qp_ofNat_58 (Nat.le_refl _) hlt
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := qp_ofNat_58 hnle hlt
+  have hwsNat : (BitVec.ofNat 64 ws.length).toNat = ws.length := fk_ofNat_le58 (Nat.le_refl _) hlt
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := fk_ofNat_le58 hnle hlt
   have hldAlloc : loadVal m i64 (p + 24#64) = some (BitVec.ofNat 64 ws.length) :=
     loadVal_cell64 (fperm% hflat)
   dsimp only [Func.wp, fmpq_poly_fit_length, fmpq_poly_fit_length_body]
@@ -778,7 +736,7 @@ theorem fmpq_poly_fit_length_wp (Γ : Env)
             have hi1 : (i + 1#64).toNat = i.toNat + 1 := qp_bv64_add1 hilt hnle hlt
             fsteps_straight; refine wp_ld hldP ?_; fsteps_straight; refine wp_ld hldCi ?_
             fsteps_straight; refine wp_st hstOk ?_; fsteps_straight
-            refine hBack (i + 1#64) _ (by rw [hi1]; exact qp_sub_dec hilt)
+            refine hBack (i + 1#64) _ (by rw [hi1]; exact fk_sub_dec' hilt)
               ⟨wsL.set i.toNat (ws[i.toNat]'hiWs),
               by rw [hi1]; exact hilt, by simp [hwsLLen], ?_, fperm% hml1⟩
             rw [hi1, List.take_succ_eq_append_getElem (by rw [List.length_set]; exact hiWsL),
@@ -793,7 +751,7 @@ theorem fmpq_poly_fit_length_wp (Γ : Env)
                 (cell64 (p + 24#64) (BitVec.ofNat 64 ws.length) ⋆ _) (storeMem ml i64 p nbuf))
             have hlenBv : len = BitVec.ofNat 64 wsL.length := BitVec.eq_of_toNat_eq
               (by rw [BitVec.toNat_ofNat, hwsLLen, Nat.mod_eq_of_lt (BitVec.isLt _)])
-            have hAbs := arena_absorb_array64 (qp_mul8_le64 hlt)
+            have hAbs := arena_absorb_array64 (fk_mul8_le64 hlt)
               (fperm% hml2 : (FlintArenaAt arena (ar.bump (8 * len.toNat)) ⋆ array64 cPtr' ws ⋆ _)
                 (storeMem (storeMem ml i64 p nbuf) i64 (p + 24#64) len))
             let ar' := (ar.bump (8 * len.toNat)).retire (inRange cPtr' (8 * ws.length))
@@ -904,7 +862,7 @@ theorem fmpq_poly_pow_bi_wp (Γ : Env)
           rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
         have hsq : zbl * zbl = zbl ^ 2 := by simp [Int.pow_succ]
         fbranch hodd heven
-        · have hmod1 : e.toNat % 2 = 1 := qp_mod2_one fun h0 =>
+        · have hmod1 : e.toNat % 2 = 1 := fk_mod2_one fun h0 =>
             hodd (BitVec.eq_of_toNat_eq (by change (e &&& 1#64).toNat = 0; rw [hbit]; exact h0))
           refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
           refine ⟨stl, zacc, zbl, R, hwfL, hdacc, hdbL, hml, ?_⟩
@@ -1002,8 +960,8 @@ theorem fmpq_poly_normalise_wp (Γ : Env) :
         rw [← hsplit]; rw [hlenBv] at hm1 ⊢; fperm hm1
     · fbranch hgt h0
       · have hpos : 0 < len.toNat := by simp at hgt; exact hgt
-        have hidx : (len - 1#64).toNat = len.toNat - 1 := qp_bv64_sub1 hpos
-        have hsubCs : len.toNat - 1 < cs.length := qp_sub1_lt_of_le hpos hle
+        have hidx : (len - 1#64).toNat = len.toNat - 1 := fk_sub1_pos hpos
+        have hsubCs : len.toNat - 1 < cs.length := fk_sub1_lt_le hpos hle
         have hsubHs : len.toNat - 1 < hs.length := hlen.symm ▸ hsubCs
         have hltArr : (len - 1#64).toNat < (hs ++ tail).length :=
           hidx.symm ▸ List.length_append ▸ Nat.lt_of_lt_of_le hsubHs (Nat.le_add_right _ _)
@@ -1036,7 +994,7 @@ theorem fmpq_poly_normalise_wp (Γ : Env) :
         fsteps_straight; exact hJ () ml ⟨rfl, zPolyNormalise_eq_take hle hzeros (Or.inl hlen0)⟩
   · fsteps_straight
     have hcsToNat : (BitVec.ofNat 64 cs.length).toNat = cs.length :=
-      qp_ofNat_58 (hlen ▸ hal ▸ Nat.le_add_right hs.length tail.length) hlt
+      fk_ofNat_le58 (hlen ▸ hal ▸ Nat.le_add_right hs.length tail.length) hlt
     exact hJ (BitVec.ofNat 64 cs.length) m
       ⟨rfl, by rw [hcsToNat]; exact Nat.le_refl _,
         fun i h1 h2 => absurd h2 (Nat.not_lt.mpr (hcsToNat ▸ h1))⟩
@@ -1140,7 +1098,7 @@ theorem fmpq_poly_canonicalise_cap_wp (Γ : Env)
   · have hcs0LeAl : cs0.length ≤ alloc := hlen0 ▸ hal0 ▸ Nat.le_add_right hs0.length tail0.length
     have hcs0Nil : cs0 = [] := List.eq_nil_of_length_eq_zero (by
       have := bv64_eq_zero_toNat hlenZero
-      rwa [qp_ofNat_58 hcs0LeAl hlt0] at this)
+      rwa [fk_ofNat_le58 hcs0LeAl hlt0] at this)
     obtain ⟨hok, hm2⟩ := store_cell64 3#64 (fperm% hflat1 : (cell64 (p + 8#64) hd0 ⋆ _) m1)
     fsteps_straight; refine wp_st_imm hok ?_; fsteps_straight
     have hPnil : P = qPolyOfZPoly [] 1 := by rw [hP0, hcs0Nil]; rfl
@@ -1155,7 +1113,7 @@ theorem fmpq_poly_canonicalise_cap_wp (Γ : Env)
   -- cs0 ≠ []
   have hcs0LeAl : cs0.length ≤ alloc := hlen0 ▸ hal0 ▸ Nat.le_add_right hs0.length tail0.length
   have hcs0Ne : cs0 ≠ [] := fun h => hlenNz (by rw [h]; rfl)
-  have hcs0Nat : (BitVec.ofNat 64 cs0.length).toNat = cs0.length := qp_ofNat_58 hcs0LeAl hlt0
+  have hcs0Nat : (BitVec.ofNat 64 cs0.length).toNat = cs0.length := fk_ofNat_le58 hcs0LeAl hlt0
   -- Join point after optional sign flip (now den > 0)
   refine wp_join_state0 (α := Unit) (fun _ m2 =>
     ∃ (st2 : PoolState) (cs1 : FmpzPoly) (den1 : Nat) (hd1 : BitVec 64) (hs1 : List (BitVec 64)),
@@ -1171,7 +1129,7 @@ theorem fmpq_poly_canonicalise_cap_wp (Γ : Env)
   · rcases hm2 with ⟨st2, cs1, den1, hd1, hs1, hwf2, hExt2, hdp1, hn1, hne1, hcs1Len, hP1,
       hlen1, hal1, hden1, hdd1, hflat2⟩
     have hcs1LeAl : cs1.length ≤ alloc := hlen1 ▸ hal1 ▸ Nat.le_add_right hs1.length tail0.length
-    have hcs1Nat : (BitVec.ofNat 64 cs1.length).toNat = cs1.length := qp_ofNat_58 hcs1LeAl hlt0
+    have hcs1Nat : (BitVec.ofNat 64 cs1.length).toNat = cs1.length := fk_ofNat_le58 hcs1LeAl hlt0
     have hldDen1 : loadVal m2 i64 (p + 8#64) = some hd1 := loadVal_cell64 (fperm% hflat2)
     fsteps_straight; refine wp_ld hldDen1 ?_; fsteps_straight
     fbranch hdenOne hdenNeOne
@@ -1226,7 +1184,7 @@ theorem fmpq_poly_canonicalise_cap_wp (Γ : Env)
              cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ array64 cPtr (hs1 ++ tail0) ⋆ R) mNext)
         · rintro ⟨stN, gN, hwfN, hExtN, hgNPos, hgNEq, hdgN, hmN⟩
           fsteps_straight
-          exact hBack gNext (i + 1#64) mNext (by rw [hi1]; exact qp_sub_dec hilt)
+          exact hBack gNext (i + 1#64) mNext (by rw [hi1]; exact fk_sub_dec' hilt)
             ⟨stN, gN, hwfN, hExtN, by rw [hi1]; exact hilt, hgNPos,
               by rw [hi1]; exact hgNEq, hdgN, hmN⟩
         · fbranch hciNz hciZero
@@ -1344,7 +1302,7 @@ theorem fmpq_poly_canonicalise_cap_wp (Γ : Env)
                 (fun _ _ mN hmN => by
                   rcases hmN with ⟨stN, hsN, hwfN, hExtN, hhsNLen, hdenN, hdropN, hmN'⟩
                   fsteps_straight
-                  exact hBack (j + 1#64) mN (by rw [hj1]; exact qp_sub_dec hjlt)
+                  exact hBack (j + 1#64) mN (by rw [hj1]; exact fk_sub_dec' hjlt)
                     ⟨stN, hsN, hwfN, hExtN, by rw [hj1]; exact hjlt, hhsNLen,
                      by rw [hj1]; exact hdenN, by rw [hj1]; exact hdropN, hmN'⟩)
                 (fun J2 hJ2 => ?_)
@@ -1490,7 +1448,7 @@ theorem fmpq_poly_canonicalise_cap_wp (Γ : Env)
                 (hlen0'.trans hhsILen.symm) hdenI hdropI (by simpa [csNeg] using hciNegDen)
               fsteps_straight; refine wp_ld hldP3 ?_; fsteps_straight; refine wp_st hstC ?_
               fsteps_straight
-              exact hBack (i + 1#64) _ (by rw [hi1]; exact qp_sub_dec hilt)
+              exact hBack (i + 1#64) _ (by rw [hi1]; exact fk_sub_dec' hilt)
                 ⟨st3, hsI.set i.toNat ciH, hwf3, hExt23,
                 by rw [hi1]; exact hilt, by simp [hhsILen], by rw [hi1]; exact hdenN,
                 by rw [hi1]; exact hdropN, fperm% hm4⟩
@@ -1675,7 +1633,8 @@ theorem fmpq_poly_is_zero_wp (Γ : Env) :
   have hldLen : loadVal m i64 (p + 16#64) = some (BitVec.ofNat 64 cs.length) :=
     loadVal_cell64 (fperm% hflat)
   have hcsNat : (BitVec.ofNat 64 cs.length).toNat = cs.length :=
-    qp_ofNat_58 (Nat.le_trans (Nat.le_of_eq hlen.symm) (Nat.le_add_right hs.length tail.length)) hlt
+    fk_ofNat_le58
+      (Nat.le_trans (Nat.le_of_eq hlen.symm) (Nat.le_add_right hs.length tail.length)) hlt
   dsimp only [Func.wp, fmpq_poly_is_zero, fmpq_poly_is_zero_body]
   fjoin_vars (inv := fun v m0 => m0 = m ∧ v = if P = [] then 1#64 else 0#64)
   · rintro ⟨rfl, rfl⟩; fsteps_straight; exact hQ
@@ -1719,8 +1678,8 @@ theorem fmpq_poly_equal_wp (Γ : Env)
     Nat.le_trans (Nat.le_of_eq hlenA.symm) (Nat.le_add_right hsA.length tailA.length)
   have hcsBLe : csB.length ≤ hsB.length + tailB.length :=
     Nat.le_trans (Nat.le_of_eq hlenB.symm) (Nat.le_add_right hsB.length tailB.length)
-  have hlenANat : (BitVec.ofNat 64 csA.length).toNat = csA.length := qp_ofNat_58 hcsALe hltA
-  have hlenBNat : (BitVec.ofNat 64 csB.length).toNat = csB.length := qp_ofNat_58 hcsBLe hltB
+  have hlenANat : (BitVec.ofNat 64 csA.length).toNat = csA.length := fk_ofNat_le58 hcsALe hltA
+  have hlenBNat : (BitVec.ofNat 64 csB.length).toNat = csB.length := fk_ofNat_le58 hcsBLe hltB
   dsimp only [Func.wp, fmpq_poly_equal, fmpq_poly_equal_body]
   fsteps_straight; refine wp_ld hldLenA ?_; fsteps_straight; refine wp_ld hldLenB ?_
   fsteps_straight
@@ -1797,11 +1756,11 @@ theorem fmpq_poly_equal_wp (Γ : Env)
           int_eq_of_cmpInt64_eq_zero hciEq
         have hi1 : (i + 1#64).toNat = i.toNat + 1 := qp_bv64_add1 hilt hcsALe hltA
         fsteps_straight
-        refine hBack (i + 1#64) mi (by rw [hi1]; exact qp_sub_dec hilt)
+        refine hBack (i + 1#64) mi (by rw [hi1]; exact fk_sub_dec' hilt)
           ⟨rfl, by rw [hi1]; exact hilt, fun k hk => ?_⟩
         by_cases hki : k = i.toNat
         · subst hki; rw [list_getD_lt hilt, list_getD_lt hiB]; exact heqC
-        · exact hpref k (qp_lt_of_le_ne (hi1 ▸ hk) hki)
+        · exact hpref k (fk_lt_succ_ne (hi1 ▸ hk) hki)
     · rw [hlenANat] at hige
       have hiEq : i.toNat = csA.length := Nat.le_antisymm hile hige
       have hcsEq : csA = csB := by
@@ -1836,7 +1795,7 @@ theorem fmpq_poly_set_wp (Γ : Env)
     loadVal_cell64 (fperm% hflatA)
   have hcsALe : csA.length ≤ allocA :=
     Nat.le_trans (Nat.le_of_eq hlenA.symm) (halA ▸ Nat.le_add_right hsA.length tailA.length)
-  have hcsANat : (BitVec.ofNat 64 csA.length).toNat = csA.length := qp_ofNat_58 hcsALe hltA
+  have hcsANat : (BitVec.ofNat 64 csA.length).toNat = csA.length := fk_ofNat_le58 hcsALe hltA
   fsteps_straight; refine wp_ld hldLenA ?_; fsteps_straight
   fbranch hlen0 hlenNz
   · have hA0 : A = qPolyZero := by
@@ -1909,7 +1868,7 @@ theorem fmpq_poly_set_wp (Γ : Env)
           fsteps_straight; refine wp_ld hldPRes ?_; fsteps_straight; refine wp_ld hldPA ?_
           fsteps_straight; refine wp_ld hldAi ?_; fsteps_straight; refine wp_st hstI ?_
           fsteps_straight
-          refine hBack (i + 1#64) _ (by rw [hi1]; exact qp_sub_dec hilt)
+          refine hBack (i + 1#64) _ (by rw [hi1]; exact fk_sub_dec' hilt)
             ⟨wsI.set i.toNat ((hsA' ++ tailA')[i.toNat]'hltA'),
             by rw [hi1]; exact hilt, by simp [hwsILen], ?_, fperm% hmi1⟩
           rw [hi1, List.take_succ_eq_append_getElem (by rw [List.length_set]; exact hiWsI),
@@ -1997,7 +1956,7 @@ private theorem qp_unary_csA_nat {st : PoolState} {res a cRes0 hd0 : BitVec 64} 
       exact hlenEq ▸ Nat.lt_of_le_of_lt
         (Nat.le_trans (Nat.le_of_eq hlen'.symm) (hal' ▸ Nat.le_add_right hs'.length tail'.length))
         hlt'
-  exact qp_ofNat_lt64 (qp_lt64_58 hltA)
+  exact fk_ofNat64 (fk_lt64_58 hltA)
 
 /-- `fmpq_poly_neg(ctx, res, a) -> {0, 1}`: aliasing-safe `res = -A`. -/
 theorem fmpq_poly_neg_wp (Γ : Env)
@@ -2120,7 +2079,7 @@ theorem fmpq_poly_neg_wp (Γ : Env)
                   (storeMem m2 i64 (cRes1 + i * 8#64) ciH))
             fsteps_straight; refine wp_ld hldPRes ?_; fsteps_straight; refine wp_st hstI ?_
             fsteps_straight
-            refine hBack (i + 1#64) _ (by rw [hi1]; exact qp_sub_dec hilt)
+            refine hBack (i + 1#64) _ (by rw [hi1]; exact fk_sub_dec' hilt)
               ⟨st2, wsI.set i.toNat ciH, hwf2, hExt02,
               by rw [hi1]; exact hilt, by simp [hwsILen], ?_, ?_, fperm% hrest⟩
             · rw [hi1, List.take_succ_eq_append_getElem (by rw [List.length_set]; exact hiWsI),
@@ -2265,7 +2224,7 @@ theorem fmpq_poly_make_monic_wp (Γ : Env)
         cases csR with | nil => exact absurd rfl hcsRNe | cons _ _ => simp
       have hcsRLe : csR.length ≤ alloc1 :=
         Nat.le_trans (Nat.le_of_eq hlenR.symm) (halR ▸ Nat.le_add_right hsR.length tailR.length)
-      have hcsRNat : (BitVec.ofNat 64 csR.length).toNat = csR.length := qp_ofNat_58 hcsRLe hltR
+      have hcsRNat : (BitVec.ofNat 64 csR.length).toNat = csR.length := fk_ofNat_le58 hcsRLe hltR
       have hidxNat : (BitVec.ofNat 64 csR.length - 1#64).toNat = csR.length - 1 := by
         rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hcsRNat]; exact hcsRPos), hcsRNat]; rfl
       have hsubCsR : csR.length - 1 < csR.length := Nat.sub_lt hcsRPos Nat.zero_lt_one

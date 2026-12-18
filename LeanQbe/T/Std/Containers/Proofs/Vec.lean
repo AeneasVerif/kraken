@@ -276,7 +276,6 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
     fperm hm_reg
   obtain ⟨v0, hm_v⟩ := C0Vec.of_region_frame hm_reg2
   clear hm_reg hm_reg2 h24
-  unfold Func.wp c0_vec_init_body
   by_cases h0 : initCap = 0#64
   · subst h0
     sym =>
@@ -367,7 +366,6 @@ theorem c0_vec_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
     c0VecFreeSpec xs m Q X → Func.wp Γ c0_vec_free.body xs m Q X := by
   dsimp [c0_vec_free]
   rintro ⟨h, v, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_vec_free_body
   by_cases hb : buf = 0#64
   · rcases hwf.1 with ⟨_, _, hrest⟩
     rw [ite_eq_left hb] at hrest
@@ -442,7 +440,6 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
   dsimp [c0_vec_reserve]
   rintro ⟨h, v, needCap, ⟨⟩⟩ m Q X
     ⟨poolBase, poolCap, live, buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_vec_reserve_body
   have hmem := hwf.1
   have hcap_le_max : cap ≤ vecMaxCap := hmem.2.1
   have hlen_le_cap : xs.length ≤ cap := hmem.1
@@ -753,7 +750,6 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
     c0VecPushSpec xs m Q X → Func.wp Γ c0_vec_push.body xs m Q X := by
   dsimp [c0_vec_push]
   rintro ⟨h, v, val, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_vec_push_body
   have hmem := hwf.1
   obtain ⟨hlen_le_cap, hcap_le_max, hlen_264, hlen_bv⟩ := vec_memWf_len_facts hmem
   have hcap_264 : cap < 2 ^ 64 := by unfold vecMaxCap at hcap_le_max; omega
@@ -891,7 +887,6 @@ theorem c0_vec_pop_wp (Γ : Env) :
     c0VecPopSpec xs m Q X → Func.wp Γ c0_vec_pop.body xs m Q X := by
   dsimp [c0_vec_pop]
   rintro ⟨v, ⟨⟩⟩ m Q X ⟨buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_vec_pop_body
   obtain ⟨hlen_le, hcap_le, h264, hlen_bv⟩ := vec_memWf_len_facts hwf
   have hcap_264 : cap < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
   by_cases hne : xs = []
@@ -951,7 +946,6 @@ theorem c0_vec_get_wp (Γ : Env) :
     c0VecGetSpec xs m Q X → Func.wp Γ c0_vec_get.body xs m Q X := by
   dsimp [c0_vec_get]
   rintro ⟨v, idx, ⟨⟩⟩ m Q X ⟨buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_vec_get_body
   obtain ⟨hlen_le, hcap_le, h264, hlen_bv⟩ := vec_memWf_len_facts hwf
   by_cases hlt : idx.toNat < xs.length
   · obtain ⟨hb, hmul_eq, hm⟩ := vec_idx_split hwf hlt hm
@@ -977,7 +971,6 @@ theorem c0_vec_set_wp (Γ : Env) :
     c0VecSetSpec xs m Q X → Func.wp Γ c0_vec_set.body xs m Q X := by
   dsimp [c0_vec_set]
   rintro ⟨v, idx, val, ⟨⟩⟩ m Q X ⟨buf, cap, bufCap, xs, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_vec_set_body
   obtain ⟨hlen_le, hcap_le, h264, hlen_bv⟩ := vec_memWf_len_facts hwf
   by_cases hlt : idx.toNat < xs.length
   · obtain ⟨hb, hmul_eq, hm⟩ := vec_idx_split hwf hlt hm

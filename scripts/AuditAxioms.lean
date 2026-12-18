@@ -168,7 +168,7 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
           errs.push s!"forged IR decl on @[implemented_by] {c} (from {root})" else errs
         let isGenCtor := isGenuineCtorIdxImpl env c impName ci
         let impOk := isTrustedInitImplementedBy initMods env c impName ci || isGenCtor ||
-          isAllowedNonCtorImpl initMods env isPriv c impName ci
+          isAllowedNonCtorImpl trustedStd initMods env isPriv c impName ci
         if impOk then
           let checkImp := isGenCtor && !isTrustedStdlibMod trustedStd env impName
           let irRoots' := if checkImp then irRoots.push impName else irRoots

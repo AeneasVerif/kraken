@@ -22,7 +22,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
@@ -74,12 +73,12 @@ private theorem sin_term_step (u : Rat) (j : Nat) (hj : 1 ≤ j) :
   rw [← CReal.ofRat_mul, ← CReal.ofRat_inv, ← CReal.ofRat_mul]
   congr 1
   have hpow : u ^ (2 * j - 1) * (u * u) = u ^ (2 * j + 1) := by
-    rw [show 2 * j + 1 = (2 * j - 1) + 1 + 1 by omega, Rat.pow_succ, Rat.pow_succ]; grind
+    rw [show 2 * j + 1 = (2 * j - 1) + 1 + 1 by c0_grind, Rat.pow_succ, Rat.pow_succ]; grind
   have hfact : natFact (2 * j + 1) = natFact (2 * j - 1) * ((2 * j) * (2 * j + 1)) := by
-    obtain ⟨k, rfl⟩ : ∃ k, j = k + 1 := ⟨j - 1, by omega⟩
-    rw [show 2 * (k + 1) + 1 = (2 * k + 1) + 1 + 1 by omega,
-      show 2 * (k + 1) - 1 = 2 * k + 1 by omega,
-      show 2 * (k + 1) = 2 * k + 2 by omega]
+    obtain ⟨k, rfl⟩ : ∃ k, j = k + 1 := ⟨j - 1, by c0_grind⟩
+    rw [show 2 * (k + 1) + 1 = (2 * k + 1) + 1 + 1 by c0_grind,
+      show 2 * (k + 1) - 1 = 2 * k + 1 by c0_grind,
+      show 2 * (k + 1) = 2 * k + 2 by c0_grind]
     change ((2 * k + 1) + 2) * (((2 * k + 1) + 1) * natFact (2 * k + 1)) = _
     grind
   have hfactR : (natFact (2 * j + 1) : Rat) =
@@ -94,12 +93,12 @@ private theorem cos_term_step (u : Rat) (j : Nat) (hj : 1 ≤ j) :
   rw [← CReal.ofRat_mul, ← CReal.ofRat_inv, ← CReal.ofRat_mul]
   congr 1
   have hpow : u ^ (2 * (j - 1)) * (u * u) = u ^ (2 * j) := by
-    rw [show 2 * j = 2 * (j - 1) + 1 + 1 by omega, Rat.pow_succ, Rat.pow_succ]; grind
+    rw [show 2 * j = 2 * (j - 1) + 1 + 1 by c0_grind, Rat.pow_succ, Rat.pow_succ]; grind
   have hfact : natFact (2 * j) = natFact (2 * (j - 1)) * ((2 * j - 1) * (2 * j)) := by
-    obtain ⟨k, rfl⟩ : ∃ k, j = k + 1 := ⟨j - 1, by omega⟩
-    rw [show 2 * (k + 1) - 1 = 2 * k + 1 by omega,
-      show 2 * (k + 1 - 1) = 2 * k by omega,
-      show 2 * (k + 1) = 2 * k + 1 + 1 by omega]
+    obtain ⟨k, rfl⟩ : ∃ k, j = k + 1 := ⟨j - 1, by c0_grind⟩
+    rw [show 2 * (k + 1) - 1 = 2 * k + 1 by c0_grind,
+      show 2 * (k + 1 - 1) = 2 * k by c0_grind,
+      show 2 * (k + 1) = 2 * k + 1 + 1 by c0_grind]
     change (2 * k + 2) * ((2 * k + 1) * natFact (2 * k)) = _
     grind
   have hfactR : (natFact (2 * j) : Rat) =
@@ -133,7 +132,7 @@ private theorem rtSinSum_succ_even (u : Rat) (j : Nat) (hev : j % 2 = 0) :
   change rtSinSum u j + u ^ (2 * j + 1) / (natFact (2 * j + 1) : Rat) =
     rtSinSum u j + (if j % 2 = 1 then (-1 : Rat) else 1) * u ^ (2 * j + 1) /
       (natFact (2 * j + 1) : Rat)
-  have hne : ¬ j % 2 = 1 := by omega
+  have hne : ¬ j % 2 = 1 := by c0_grind
   simp only [hne, ↓reduceIte]; grind
 
 private theorem rtCosSum_succ_odd (u : Rat) (j : Nat) (hodd : j % 2 = 1) :
@@ -150,7 +149,7 @@ private theorem rtCosSum_succ_even (u : Rat) (j : Nat) (hev : j % 2 = 0) :
   rw [← CReal.ofRat_add]; congr 1
   change rtCosSum u j + u ^ (2 * j) / (natFact (2 * j) : Rat) =
     rtCosSum u j + (if j % 2 = 1 then (-1 : Rat) else 1) * u ^ (2 * j) / (natFact (2 * j) : Rat)
-  have hne : ¬ j % 2 = 1 := by omega
+  have hne : ¬ j % 2 = 1 := by c0_grind
   simp only [hne, ↓reduceIte]; grind
 
 private theorem fb64_arr3_unfold (p : BitVec 64) (w0 w1 w2 : Fb64Word) :
@@ -217,7 +216,7 @@ theorem slvs2_ball_sin_cos_reduce_wp (Γ : Env)
   dsimp [slvs2_ball_sin_cos_reduce]
   rintro ⟨rOutPtr, xmPtr, k, workPtr, ⟨⟩⟩ m Q X ⟨wxm, wks, R, hWfXm, hLen, hMem, hQ⟩
   rcases wks with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨_, _⟩⟩⟩⟩ <;> simp at hLen
-  unfold Func.wp slvs2_ball_sin_cos_reduce_body
+  dsimp only [Func.wp, slvs2_ball_sin_cos_reduce_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -367,7 +366,7 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
     ⟨wu, wu2, uq, wks, R, hWfU, hWfU2, huLt1, huEnc, hu2Enc, hLen, hMem, hQ⟩
   rcases wks with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨_, _⟩⟩⟩⟩ <;> simp at hLen
   rw [fb64_arr3_unfold] at hMem
-  unfold Func.wp slvs2_ball_sin_taylor_body
+  dsimp only [Func.wp, slvs2_ball_sin_taylor_body]
   obtain ⟨hld0, hok0, hld1, hok1, hld2, hok2, hm1⟩ := fb64Slot_copy (by fperm hMem :
     (Fb64Slot resPtr ⋆ Fb64WordAt uPtr wu ⋆ _) m)
   let m1 := storeMem (storeMem (storeMem m i64 resPtr wu.mid_m)
@@ -412,27 +411,28 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
             have h : j < (10 : BitVec 64) := by assumption
             rw [BitVec.lt_def] at h
             have h10 : (10 : BitVec 64).toNat = 10 := rfl
-            omega
+            c0_grind
           have hDenInt : (((2 : BitVec 64) * j) * ((2 : BitVec 64) * j + 1)).toInt =
               Int.ofNat ((2 * j.toNat) * (2 * j.toNat + 1)) := by
             have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
             have h2j : ((2 : BitVec 64) * j).toNat = 2 * j.toNat := by
               rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+                Nat.mod_eq_of_lt (by c0_grind)]
             have h2j1 : ((2 : BitVec 64) * j + 1).toNat = 2 * j.toNat + 1 := by
               rw [BitVec.toNat_add, h2j, show (1 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+                Nat.mod_eq_of_lt (by c0_grind)]
             have hle : (2 * j.toNat) * (2 * j.toNat + 1) ≤ 18 * 19 :=
-              Nat.mul_le_mul (by omega) (by omega)
+              Nat.mul_le_mul (by c0_grind) (by c0_grind)
             have hN : (((2 : BitVec 64) * j) * ((2 : BitVec 64) * j + 1)).toNat =
                 (2 * j.toNat) * (2 * j.toNat + 1) := by
-              rw [BitVec.toNat_mul, h2j, h2j1, Nat.mod_eq_of_lt (by omega)]
+              rw [BitVec.toNat_mul, h2j, h2j1, Nat.mod_eq_of_lt (by c0_grind)]
             rw [BitVec.toInt_eq_toNat_cond, hN]
-            simp only [show 2 * ((2 * j.toNat) * (2 * j.toNat + 1)) < 2 ^ 64 by omega,
+            simp only [show 2 * ((2 * j.toNat) * (2 * j.toNat + 1)) < 2 ^ 64 by c0_grind,
               ↓reduceIte, Int.ofNat_eq_natCast]
           have hDenPos : (CReal.ofRat (((2 * j.toNat) * (2 * j.toNat + 1) : Nat) : Rat)) ≠ 0 := by
             have h : (0 : CReal) < CReal.ofRat (((2 * j.toNat) * (2 * j.toNat + 1) : Nat) : Rat) :=
-              (CReal.ofRat_lt_iff 0 _).mpr (Rat.natCast_pos.mpr (Nat.mul_pos (by omega) (by omega)))
+              (CReal.ofRat_lt_iff 0 _).mpr
+                (Rat.natCast_pos.mpr (Nat.mul_pos (by c0_grind) (by c0_grind)))
             exact h.2.symm
           apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
@@ -459,7 +459,7 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
             exact hT'Enc _ _ (hPEnc _ _ hTEnc hu2Enc) hInvEnc
           have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
             rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
+              Nat.mod_eq_of_lt (by c0_grind)]
           dsimp only
           refine wp_join_state0 (α := Fb64Word)
             (Inv := fun wRes' mRes' =>
@@ -468,10 +468,10 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
                 Fb64WordAt workPtr wt' ⋆ Fb64WordAt (workPtr + 16#64) wi ⋆
                 Fb64WordAt (workPtr + 32#64) wp ⋆ R) mRes')
             (fun _ wRes' mRes' ⟨hwfR', hNextSum, hmRes'⟩ =>
-              ih (j + 1#64, ()) mRes' (by rw [hj1]; omega)
-                ⟨by rw [hj1]; omega, by rw [hj1]; omega, wRes', wt', wi, wp, hwfR', hwfT',
+              ih (j + 1#64, ()) mRes' (by rw [hj1]; c0_grind)
+                ⟨by rw [hj1]; c0_grind, by rw [hj1]; c0_grind, wRes', wt', wi, wp, hwfR', hwfT',
                   by rw [hj1]; exact hNextSum,
-                  by rw [hj1, show 2 * (j.toNat + 1) - 1 = 2 * j.toNat + 1 by omega]
+                  by rw [hj1, show 2 * (j.toNat + 1) - 1 = 2 * j.toNat + 1 by c0_grind]
                      exact hNextTerm,
                   hmRes'⟩)
             (fun Jm hJm => ?_)
@@ -500,7 +500,7 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
             have hnot : ¬ j < (10 : BitVec 64) := by assumption
             rw [BitVec.lt_def] at hnot
             have h10 : (10 : BitVec 64).toNat = 10 := rfl
-            omega
+            c0_grind
           rw [hj10] at hREnc hTEnc
           apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
@@ -565,7 +565,7 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
     ⟨wu2, uq, wks, R, hWfU2, huLt1, hu2Enc, hLen, hMem, hQ⟩
   rcases wks with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨_, _⟩⟩⟩⟩ <;> simp at hLen
   rw [fb64_arr3_unfold] at hMem
-  unfold Func.wp slvs2_ball_cos_taylor_body
+  dsimp only [Func.wp, slvs2_ball_cos_taylor_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -609,31 +609,31 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                     have h : j < (10 : BitVec 64) := by assumption
                     rw [BitVec.lt_def] at h
                     have h10 : (10 : BitVec 64).toNat = 10 := rfl
-                    omega
+                    c0_grind
                   have hDenInt : (((2 : BitVec 64) * j - 1) * ((2 : BitVec 64) * j)).toInt =
                       Int.ofNat ((2 * j.toNat - 1) * (2 * j.toNat)) := by
                     have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                     have h2j : ((2 : BitVec 64) * j).toNat = 2 * j.toNat := by
                       rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
+                        Nat.mod_eq_of_lt (by c0_grind)]
                     have h2j1 : ((2 : BitVec 64) * j - 1).toNat = 2 * j.toNat - 1 := by
                       rw [BitVec.toNat_sub, h2j, show (1 : BitVec 64).toNat = 1 from rfl]
-                      have : 2 ^ 64 - 1 + 2 * j.toNat = 2 ^ 64 + (2 * j.toNat - 1) := by omega
-                      rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+                      have : 2 ^ 64 - 1 + 2 * j.toNat = 2 ^ 64 + (2 * j.toNat - 1) := by c0_grind
+                      rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by c0_grind)]
                     have hle : (2 * j.toNat - 1) * (2 * j.toNat) ≤ 17 * 18 :=
-                      Nat.mul_le_mul (by omega) (by omega)
+                      Nat.mul_le_mul (by c0_grind) (by c0_grind)
                     have hN : (((2 : BitVec 64) * j - 1) * ((2 : BitVec 64) * j)).toNat =
                         (2 * j.toNat - 1) * (2 * j.toNat) := by
-                      rw [BitVec.toNat_mul, h2j1, h2j, Nat.mod_eq_of_lt (by omega)]
+                      rw [BitVec.toNat_mul, h2j1, h2j, Nat.mod_eq_of_lt (by c0_grind)]
                     rw [BitVec.toInt_eq_toNat_cond, hN]
-                    simp only [show 2 * ((2 * j.toNat - 1) * (2 * j.toNat)) < 2 ^ 64 by omega,
+                    simp only [show 2 * ((2 * j.toNat - 1) * (2 * j.toNat)) < 2 ^ 64 by c0_grind,
                       ↓reduceIte, Int.ofNat_eq_natCast]
                   have hDenPos :
                       (CReal.ofRat (((2 * j.toNat - 1) * (2 * j.toNat) : Nat) : Rat)) ≠ 0 := by
                     have h : (0 : CReal) <
                         CReal.ofRat (((2 * j.toNat - 1) * (2 * j.toNat) : Nat) : Rat) :=
                       (CReal.ofRat_lt_iff 0 _).mpr
-                        (Rat.natCast_pos.mpr (Nat.mul_pos (by omega) (by omega)))
+                        (Rat.natCast_pos.mpr (Nat.mul_pos (by c0_grind) (by c0_grind)))
                     exact h.2.symm
                   apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                   refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
@@ -670,7 +670,7 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                                 exact hT'Enc _ _ (hPEnc _ _ hTEnc hu2Enc) hInvEnc
                               have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
                                 rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
+                                  Nat.mod_eq_of_lt (by c0_grind)]
                               dsimp only
                               refine wp_join_state0 (α := Fb64Word)
                                 (Inv := fun wRes' mRes' =>
@@ -680,10 +680,11 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                                     Fb64WordAt workPtr wt' ⋆ Fb64WordAt (workPtr + 16#64) wi ⋆
                                     Fb64WordAt (workPtr + 32#64) wp ⋆ R) mRes')
                                 (fun _ wRes' mRes' ⟨hwfR', hNextSum, hmRes'⟩ =>
-                                  ih (j + 1#64, ()) mRes' (by rw [hj1]; omega)
-                                    ⟨by rw [hj1]; omega, by rw [hj1]; omega, wRes', wt', wi, wp,
+                                  ih (j + 1#64, ()) mRes' (by rw [hj1]; c0_grind)
+                                    ⟨by rw [hj1]; c0_grind, by
+                                        rw [hj1]; c0_grind, wRes', wt', wi, wp,
                                       hwfR', hwfT', by rw [hj1]; exact hNextSum,
-                                      by rw [hj1, show j.toNat + 1 - 1 = j.toNat by omega]
+                                      by rw [hj1, show j.toNat + 1 - 1 = j.toNat by c0_grind]
                                          exact hNextTerm,
                                       hmRes'⟩)
                                 (fun Jm hJm => ?_)
@@ -716,7 +717,7 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                     have hnot : ¬ j < (10 : BitVec 64) := by assumption
                     rw [BitVec.lt_def] at hnot
                     have h10 : (10 : BitVec 64).toNat = 10 := rfl
-                    omega
+                    c0_grind
                   rw [hj10] at hREnc hTEnc
                   apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                   refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
@@ -819,7 +820,7 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hUnit _ _ _ _ ⟨_, by fperm hm1, fun wc m2 hwfC _ hC hm2 => ?_⟩
     exact hQ ws wc wks' m2 hwfS hwfC hL0 (fun x _ => ⟨hS x, hC x⟩) (by fperm hm2)
-  unfold Func.wp slvs2_ball_sin_cos_core_body
+  dsimp only [Func.wp, slvs2_ball_sin_cos_core_body]
   sym => fsteps_nogrp; ftactic =>
   refine ⟨_, hRX0.2.1, ?_⟩
   sym =>
@@ -1169,7 +1170,7 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                                       fun h => h1 (BitVec.eq_of_toNat_eq h)
                                     have hn2 : (k &&& 3#64).toNat ≠ 2 :=
                                       fun h => h2 (BitVec.eq_of_toNat_eq h)
-                                    omega
+                                    rw [← hq4Mod]; c0_grind
                                   apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_9]
                                   refine hNeg _ _ _ _ ⟨wCX, _,
                                     fb64WordAt_reads (by fperm hm16) hwfCX,
@@ -1204,19 +1205,19 @@ theorem slvs2_ball_sin_cos_wp (Γ : Env)
       Func.wp Γ slvs2_ball_sin_cos.body xs m Q X := by
   dsimp [slvs2_ball_sin_cos]
   rintro ⟨sPtr, cPtr, xPtr, wPtr, ⟨⟩⟩ m Q X ⟨wx, wks, R, hWfX, hLen, hMem, hQ⟩
-  have h13 : 13 + 2 ≤ wks.length := by omega
+  have h13 : 13 + 2 ≤ wks.length := by c0_grind
   obtain ⟨hPreL, hMidL, hSufL, hSplit⟩ := slvs2Fb64ArrayAt_slice (k := 13) (len := 2) h13
     (by fperm hMem : (Slvs2Fb64ArrayAt wPtr wks ⋆ _) m)
   rcases hMidEq : (wks.drop 13).take 2 with _ | ⟨w13, _ | ⟨w14, _ | ⟨_, _⟩⟩⟩ <;>
     simp [hMidEq] at hMidL
   rw [hMidEq] at hSplit
-  have hSufNil : wks.drop (13 + 2) = [] := List.eq_nil_of_length_eq_zero (by omega)
+  have hSufNil : wks.drop (13 + 2) = [] := List.eq_nil_of_length_eq_zero (by c0_grind)
   rw [hSufNil] at hSplit
   simp only [Slvs2Fb64ArrayAt] at hSplit
   have h208 : wPtr + BitVec.ofNat 64 (16 * 13) = wPtr + 208#64 := rfl
   have h224 : wPtr + 208#64 + 16#64 = wPtr + 224#64 := by rw [BitVec.add_assoc]; rfl
   rw [h208, h224] at hSplit
-  unfold Func.wp slvs2_ball_sin_cos_body
+  dsimp only [Func.wp, slvs2_ball_sin_cos_body]
   have hCorePre : (Fb64Slot (wPtr + 208#64) ⋆ Fb64Slot (wPtr + 224#64) ⋆ Fb64WordAt xPtr wx ⋆
       Slvs2Fb64ArrayAt wPtr (wks.take 13) ⋆
       ((if sPtr = 0#64 then emp else Fb64Slot sPtr) ⋆

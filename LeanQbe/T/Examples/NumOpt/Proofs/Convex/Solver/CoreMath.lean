@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverHelpers
+public import Init.Data.Rat.Lemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper

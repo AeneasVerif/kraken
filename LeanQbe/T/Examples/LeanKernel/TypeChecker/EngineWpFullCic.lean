@@ -188,8 +188,8 @@ theorem TcEnvMeta.of_type_uniq {env : SpecVEnv} {lkenv : LkEnv}
 
 /-- Exact finite call-depth budget `kBudget M fl rk md` for `lkTcFullRecEnv Γext`:
 - `fl`: `tc->fuel` upper bound (`fl.toNat ≤ fl`),
-- `rk`: exact verified DAG rank (`0` for the `4` `ScopedRecDepth` `fuelCut` entries; `1..11` for
-  all remaining `98` functions in topological order),
+- `rk`: exact verified DAG rank (`0` for the `3` `ScopedRecDepth` `fuelCut` entries; `1..11` for
+  all remaining `99` functions in topological order),
 - `md`: leading `.mdata` depth (`md ≤ M`). -/
 @[expose] def kBudget (M fl rk md : Nat) : Nat :=
   fl * (13 * (M + 2)) + rk * (M + 2) + md + 1

@@ -925,7 +925,6 @@ private theorem has_cbbCleanup_root {Γ : Env} (h : Γ.Has "CBB_cleanup" cbbClea
 public theorem cbb_get_base_wp (Γ : Env) :
     ∀ a m Q X, cbbGetBaseSpec a m Q X → Func.wp Γ cbb_get_base_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hm, hQ⟩
-  unfold Func.wp cbb_get_base_body
   cases isChild
   · simp only [cbbNode, Bool.false_eq_true, ↓reduceIte, cbbRootHdr] at hm
     obtain ⟨hbp, hm1⟩ := sep_pure_l.mp hm; subst hbp; sym => fsteps
@@ -934,7 +933,6 @@ public theorem cbb_get_base_wp (Γ : Env) :
 public theorem cbb_on_error_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbOnErrorSpec a m Q X → Func.wp Γ cbb_on_error_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
-  unfold Func.wp cbb_on_error_body
   by_cases hnull : basePtr = 0#64
   · rw [ite_eq_left hnull] at hbody; rcases hbody with ⟨hm, hQ⟩
     sym =>
@@ -963,7 +961,6 @@ private theorem region8_to_cell64_sep {a : BitVec 64} {R : Mem 64 → Prop} {m :
 public theorem CBB_zero_wp (Γ : Env) :
     ∀ a m Q X, cbbZeroSpec a m Q X → Func.wp Γ CBB_zero_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
-  unfold Func.wp CBB_zero_body
   let split8 (a : BitVec 64) (n : Nat) (h : 8 + n ≤ 2 ^ 64) :=
     region_split_eq (a := a) (n1 := 8) (n2 := n) rfl h
   rw [split8 cbbPtr 40 (by decide), split8 (cbbPtr + 8#64) 32 (by decide),
@@ -994,7 +991,6 @@ public theorem CBB_zero_wp (Γ : Env) :
 public theorem CBB_init_fixed_wp (Γ : Env) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
     ∀ a m Q X, cbbInitFixedSpec a m Q X → Func.wp Γ CBB_init_fixed_body a m Q X := by
   rintro ⟨cbbPtr, bufPtr, cap, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
-  unfold Func.wp CBB_init_fixed_body
   sym =>
     fsteps; fcall hZero
     ftactic =>
@@ -1010,7 +1006,6 @@ public theorem CBB_init_fixed_wp (Γ : Env) (hZero : Γ.Has "CBB_zero" cbbZeroSp
 public theorem CBB_cleanup_wp (Γ : Env) :
     ∀ a m Q X, cbbCleanupSpec a m Q X → Func.wp Γ CBB_cleanup_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
-  unfold Func.wp CBB_cleanup_body
   cases isChild
   · simp only [Bool.false_eq_true, ↓reduceIte] at hbody
     rcases hbody with ⟨base, hm, hQ⟩
@@ -1073,7 +1068,6 @@ public theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetB
     (hOnErr : Γ.Has "cbb_on_error" cbbOnErrorSpec) :
     ∀ a m Q X, cbbFlushSpec a m Q X → Func.wp Γ CBB_flush_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, basePtr, offset, pendLen, origChain, R, hbody⟩
-  unfold Func.wp CBB_flush_body
   by_cases hnull : basePtr = 0#64
   · rw [ite_eq_left hnull] at hbody; rcases hbody with ⟨hm, hQ⟩
     sym => fsteps; fcall hGetBase; fsteps
@@ -1511,7 +1505,6 @@ private theorem cbb_discard_loop_wp (Γ : Env) (chBasePtr : BitVec 64)
 public theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbDiscardChildSpec a m Q X → Func.wp Γ CBB_discard_child_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, basePtr, offset, pendLen, chBasePtr, chain, R, hbody⟩
-  unfold Func.wp CBB_discard_child_body
   cases chain with
   | nil =>
     rcases hbody with ⟨hm, hQ⟩
@@ -1583,7 +1576,6 @@ public theorem CBB_finish_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpe
     ∀ a m Q X, cbbFinishSpec a m Q X → Func.wp Γ CBB_finish_body a m Q X := by
   rintro ⟨cbbPtr, outDataPtr, outLenPtr, ⟨⟩⟩ m Q X
     ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
-  unfold Func.wp CBB_finish_body
   cases isChild
   · simp only [Bool.false_eq_true, ↓reduceIte] at hbody
     rcases hbody with ⟨chain, base, bufBs, d0, l0, hnc, hne16, herr0, hbufL, hm, hmatch⟩
@@ -1648,7 +1640,6 @@ public theorem CBB_finish_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpe
 public theorem CBB_data_wp (Γ : Env) :
     ∀ a m Q X, cbbDataSpec a m Q X → Func.wp Γ CBB_data_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
-  unfold Func.wp CBB_data_body
   cases isChild
   · simp only [Bool.false_eq_true, ↓reduceIte] at hbody
     rcases hbody with ⟨base, hm, hQ⟩
@@ -1696,7 +1687,6 @@ public theorem CBB_data_wp (Γ : Env) :
 public theorem CBB_len_wp (Γ : Env) :
     ∀ a m Q X, cbbLenSpec a m Q X → Func.wp Γ CBB_len_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
-  unfold Func.wp CBB_len_body
   cases isChild
   · simp only [Bool.false_eq_true, ↓reduceIte] at hbody
     rcases hbody with ⟨base, hm, hQ⟩
@@ -1743,7 +1733,6 @@ public theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSp
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbReserveSpec a m Q X → Func.wp Γ CBB_reserve_body a m Q X := by
   rintro ⟨cbbPtr, outDataPtr, len, ⟨⟩⟩ m Q X ⟨out0, hpre⟩
-  unfold Func.wp CBB_reserve_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   by_cases hok : base.len.toNat + len.toNat ≤ base.cap.toNat
@@ -1767,7 +1756,6 @@ public theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSp
 public theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbDidWriteSpec a m Q X → Func.wp Γ CBB_did_write_body a m Q X := by
   rintro ⟨cbbPtr, len, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
-  unfold Func.wp CBB_did_write_body
   by_cases hnull : basePtr = 0#64
   · rw [ite_eq_left hnull] at hbody; rcases hbody with ⟨hm, hQ⟩
     sym => fsteps; fcall hGetBase; fsteps
@@ -1817,7 +1805,6 @@ public theorem CBB_add_space_wp (Γ : Env) (hRes : Γ.Has "CBB_reserve" cbbReser
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddSpaceSpec a m Q X → Func.wp Γ CBB_add_space_body a m Q X := by
   rintro ⟨cbbPtr, outDataPtr, len, ⟨⟩⟩ m Q X ⟨out0, hpre⟩
-  unfold Func.wp CBB_add_space_body
   rcases hpre with ⟨isChild, basePtr, offset, pendLen, chain, R, hbody⟩
   refine wp_call_has hRes ?_
   dsimp only [vals, Arg.val]
@@ -1848,7 +1835,6 @@ public theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlush
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddBytesSpec a m Q X → Func.wp Γ CBB_add_bytes_body a m Q X := by
   rintro ⟨cbbPtr, dataPtr, len, ⟨⟩⟩ m Q X ⟨dataBs, hdataL, hpre⟩
-  unfold Func.wp CBB_add_bytes_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   have hfitBuf : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
@@ -1928,7 +1914,6 @@ public theorem CBB_add_u8_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpe
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU8Spec a m Q X → Func.wp Γ CBB_add_u8_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u8_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
@@ -1955,7 +1940,6 @@ public theorem CBB_add_u16_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSp
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU16Spec a m Q X → Func.wp Γ CBB_add_u16_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u16_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
@@ -1989,7 +1973,6 @@ public theorem CBB_add_u24_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSp
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU24Spec a m Q X → Func.wp Γ CBB_add_u24_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u24_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
@@ -2032,7 +2015,6 @@ public theorem CBB_add_u32_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSp
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU32Spec a m Q X → Func.wp Γ CBB_add_u32_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u32_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
@@ -2067,7 +2049,6 @@ public theorem CBB_add_u64_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSp
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU64Spec a m Q X → Func.wp Γ CBB_add_u64_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u64_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
@@ -2108,7 +2089,6 @@ public theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
     ∀ a m Q X, cbbAddLenPrefixedSpec a m Q X → Func.wp Γ cbb_add_length_prefixed_body a m Q X := by
   rintro ⟨cbbPtr, outPtr, lenLen, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp cbb_add_length_prefixed_body
   refine wp_cbb_flush_guard hFlush hpre fun isChild basePtr offset pendLen chain base bufBs1 R m1
       hne herr0 hbufL hm1 hpost => ?_
   have hfitBuf : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
@@ -2227,21 +2207,21 @@ public theorem CBB_add_u8_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU8LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u8_length_prefixed_body a m Q X := by
-  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u8_length_prefixed_body
+  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre
   sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
 public theorem CBB_add_u16_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU16LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u16_length_prefixed_body a m Q X := by
-  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u16_length_prefixed_body
+  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre
   sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
 public theorem CBB_add_u24_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU24LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u24_length_prefixed_body a m Q X := by
-  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u24_length_prefixed_body
+  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre
   sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
 

@@ -114,8 +114,13 @@ private theorem outDag_nd_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv c
     5 * x < s.outNd.length ∧ 5 * x + 1 < s.outNd.length ∧
     5 * x + 2 < s.outNd.length ∧ 5 * x + 3 < s.outNd.length := by
   have hle := Nat.lt_of_lt_of_le hx hInv.nnLe
+  have h5 : 5 * x + 5 ≤ 5 * cfg.ndCap := by
+    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 5 (Nat.succ_le_of_lt hle)
   rw [hInv.outNdLen]
-  exact ⟨by omega, by omega, by omega, by omega⟩
+  exact ⟨Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) h5,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h5,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h5,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h5⟩
 
 private theorem ret_finish_bv_t {Γ : Env} {cfg : RwCfg} {s s0 : RwState} {w idx : BitVec 32}
     {eNode eT : BVExpr w.toNat} {k0 k1 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -725,7 +730,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
     ∀ xs m Q X, rwOptShiftUnSpec xs m Q X → Func.wp Γ rw_opt_shift_un_body xs m Q X := by
   rintro ⟨stPtr, op, w, a, b, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea, eT, R, rfl, hCfg, hInv, hm, hop, ha, hga, hwf, hdec, hQ⟩
-  unfold Func.wp rw_opt_shift_un_body
+  dsimp only [Func.wp, rw_opt_shift_un_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBvTargetCtx cfg s w eT R Q := ⟨hCfg, hInv, hQ⟩
@@ -1426,7 +1431,7 @@ private theorem slice_replicate_one_ret {cfg : RwCfg} {s : RwState}
     ⟨ha0, ea, hga, fun env => by
       rw [← hevrep env]
       have h1 : (BVExpr.replicate b0.toNat ea hmul).eval env =
-          (BVExpr.replicate 1 ea (by omega)).eval env := by
+          (BVExpr.replicate 1 ea (Nat.mul_one _).symm).eval env := by
         generalize hmul = hm1
         generalize b0.toNat = n at hm1 hb0_1 ⊢
         subst hb0_1; rfl
@@ -1792,7 +1797,7 @@ public theorem rw_opt_slice_wp (Γ : Env)
     ∀ xs m Q X, rwOptSliceSpec xs m Q X → Func.wp Γ rw_opt_slice_body xs m Q X := by
   rintro ⟨stPtr, op, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, eT, R, rfl, hCfg, hInv, hm, hop, hwf, hdec, hQ⟩
-  unfold Func.wp rw_opt_slice_body
+  dsimp only [Func.wp, rw_opt_slice_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
   have hBox : OptBvTargetCtx cfg s w eT R Q := ⟨hCfg, hInv, hQ⟩
   have hMeta : NodeArgsOk cfg.inBs s.nc s.nn s.outNd op.toNat w.toNat a0.toNat b0.toNat 0 ∧

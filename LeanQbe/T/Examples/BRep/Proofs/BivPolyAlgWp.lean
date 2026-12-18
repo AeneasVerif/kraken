@@ -30,6 +30,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs — Collins–Brown Subresultant PRS & `12/12` `SegCert`
@@ -62,6 +63,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.BivPoly
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (wp_load64_sr)
 
 /-! ## 4. `brep_biv_subresultant_res_t_wp` (`11`) -/
 
@@ -338,11 +340,6 @@ private theorem wp_subres_alloc24_ext {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         (Arg.var v, Arg.imm 24, ()) k) m :=
   wp_arena_alloc_ctx24 hAlloc hArWf hm fun p ar' m' hWf hStep hm' =>
     hCont p ar' m' hWf (ArenaState.Extends.trans hExt0 hStep) hm'
-
-private theorem wp_load64_sr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 public theorem brep_biv_subresultant_res_t_wp (Γ : Env)
     (hZero : Γ.Has "fmpz_poly_zero" fmpzPolyZeroSpec)

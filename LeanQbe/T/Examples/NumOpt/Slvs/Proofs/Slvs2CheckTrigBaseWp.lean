@@ -19,7 +19,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
 
@@ -60,8 +59,22 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (f64_one_bits wp_join1_pure)
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers.Kit (fb64_exp_le_2p40)
 
 /-! ## 1. Auxiliary `BitVec` & `Join` Helpers -/
+
+private theorem wp_let_eq {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
+    (op : Op Val ts) (k : Tup Val ts → Expr Val Cont rs) (m : Mem 64) :
+    wp Γ Q X (.let_ op k) m = op.wp (fun r => wp Γ Q X (k r) m) := rfl
+
+private theorem wp_load_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (t : Ty) (a : Arg Val i64) (k : Val t → Expr Val Cont rs) (m : Mem 64) :
+    wp Γ Q X (.load t a k) m = (∃ v, loadVal m t a.val = some v ∧ wp Γ Q X (k v) m) := rfl
+
+private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (c : Arg Val .bool) (t e : Expr Val Cont rs) (m : Mem 64) :
+    wp Γ Q X (.jnz c t e) m = ((c.val = true → wp Γ Q X t m) ∧ (c.val = false → wp Γ Q X e m)) :=
+  rfl
 
 private theorem bv64_neg_abs_toInt (m : BitVec 64) :
     let neg : BitVec 64 := if m.toInt < 0 then 1#64 else 0#64
@@ -79,14 +92,14 @@ private theorem bv64_neg_abs_toInt (m : BitVec 64) :
     rw [ite_eq_left h1ne, ite_eq_left h1ne]
     have hsub : (0#64 - m).toNat = 2 ^ 64 - m.toNat := by
       rw [BitVec.toNat_sub, BitVec.toNat_ofNat]
-      split at hmI <;> omega
+      split at hmI <;> grind only
     rw [hsub, hmI]; rw [hmI] at hlt0
-    split at hlt0 <;> split <;> simp only [Int.ofNat_eq_natCast] <;> omega
+    split at hlt0 <;> split <;> simp only [Int.ofNat_eq_natCast] <;> grind only
   · have hge0 : ¬ m.toInt < 0 := h
     have h0ne : ¬ ((0#64 : BitVec 64) ≠ 0#64) := fun hf => hf rfl
     simp only [h, h0ne, ↓reduceIte]
     rw [hmI]; rw [hmI] at hge0
-    split at hge0 <;> split <;> simp only [Int.ofNat_eq_natCast] <;> omega
+    split at hge0 <;> split <;> simp only [Int.ofNat_eq_natCast] <;> grind only
 
 private theorem bv64_abs_toNat_eq (m : BitVec 64) :
     (if m.toInt < 0 then 0#64 - m else m).toNat = m.toInt.natAbs := by
@@ -98,10 +111,10 @@ private theorem bv64_abs_toNat_eq (m : BitVec 64) :
   · simp only [h, ↓reduceIte]
     have hsub : (0#64 - m).toNat = 2 ^ 64 - m.toNat := by
       rw [BitVec.toNat_sub, BitVec.toNat_ofNat]
-      split at hmI <;> omega
-    rw [hsub, hmI]; split at hmI <;> omega
+      split at hmI <;> grind only
+    rw [hsub, hmI]; split at hmI <;> grind only
   · simp only [h, ↓reduceIte]
-    rw [hmI]; split at hmI <;> omega
+    rw [hmI]; split at hmI <;> grind only
 
 private theorem fb64_wf_exp_bound {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ fb64IndetRad) :
     Int.ofNat (w.exp.signExtend 64).toInt.natAbs ≤ 2 ^ 40 ∧
@@ -109,19 +122,11 @@ private theorem fb64_wf_exp_bound {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m �
     w.mid_m.toInt.natAbs < 2 ^ 60 ∧
     w.rad_m.toNat < 2 ^ 30 := by
   have hF := hwf.resolve_left hfin
-  have hse : (w.exp.signExtend 64).toInt = w.exp.toInt := BitVec.toInt_signExtend_of_le (by decide)
-  have hm : w.mid_m.toInt.natAbs < 2 ^ 60 := by
-    have h := hF.1; unfold fb64MaxMid at h
-    have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
-    rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-  have hr : w.rad_m.toNat < 2 ^ 30 := by
-    have h := hF.2.1; unfold fb64MaxRad at h; omega
-  have he : w.exp.toInt.natAbs ≤ 2 ^ 29 := by
-    have h := hF.2.2; unfold fb64MaxExp at h
-    have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-    rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-  refine ⟨?_, hse, hm, hr⟩
-  rw [hse]; simp only [Int.ofNat_eq_natCast]; omega
+  obtain ⟨hExp, hse⟩ := fb64_exp_le_2p40 hwf hfin
+  have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
+  have hm := hF.1; unfold fb64MaxMid at hm; rw [h1] at hm; simp only [Int.ofNat_eq_natCast] at hm
+  have hr := hF.2.1; unfold fb64MaxRad at hr
+  exact ⟨hExp, hse, by grind only, by grind only⟩
 
 /-! ## 2. WPs for Functions `18`–`25` -/
 
@@ -135,7 +140,7 @@ theorem slvs2_ball_err_from_abs_wp (Γ : Env)
       Func.wp Γ slvs2_ball_err_from_abs.body xs m Q X := by
   dsimp [slvs2_ball_err_from_abs]
   rintro ⟨errPtr, aPtr, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, hldR, hldE, hWfA⟩, hMem, hQ⟩
-  unfold Func.wp slvs2_ball_err_from_abs_body
+  dsimp only [Func.wp, slvs2_ball_err_from_abs_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -167,7 +172,7 @@ theorem slvs2_ball_err_from_abs_wp (Γ : Env)
                         have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                         have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide
                         have h230 : (2 ^ 30 : Nat) = 1073741824 := by decide
-                        rw [BitVec.toNat_add, hamN, hrN, Nat.mod_eq_of_lt (by omega)]
+                        rw [BitVec.toNat_add, hamN, hrN, Nat.mod_eq_of_lt (by grind only)]
                       sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -220,7 +225,7 @@ theorem slvs2_ball_pack_signed_wp (Γ : Env)
       Func.wp Γ slvs2_ball_pack_signed.body xs m Q X := by
   dsimp [slvs2_ball_pack_signed]
   rintro ⟨resPtr, mVal, rad, exp, ⟨⟩⟩ m Q X ⟨R, hExpBd, hMem, hQ⟩
-  unfold Func.wp slvs2_ball_pack_signed_body
+  dsimp only [Func.wp, slvs2_ball_pack_signed_body]
   let negBV : BitVec 64 := if mVal.toInt < 0 then 1#64 else 0#64
   let amBV : BitVec 64 := if negBV ≠ 0#64 then 0#64 - mVal else mVal
   have hsEq : (if negBV ≠ 0#64 then -(Int.ofNat amBV.toNat) else Int.ofNat amBV.toNat) =
@@ -274,28 +279,26 @@ theorem slvs2_ball_from_i64_wp (Γ : Env)
       Func.wp Γ slvs2_ball_from_i64.body xs m Q X := by
   dsimp [slvs2_ball_from_i64]
   rintro ⟨resPtr, k, ⟨⟩⟩ m Q X ⟨R, hMem, hQ⟩
-  unfold Func.wp slvs2_ball_from_i64_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]
-      refine hPackS _ _ _ _ ⟨R, by decide, hMem, fun w m' hwf hEnc hm' => ?_⟩
-      have hzN : (0 : BitVec 64).toNat = 0 := rfl
-      have hzI : (0 : BitVec 64).toInt = 0 := rfl
-      have h0z : Int.ofNat 0 = 0 := rfl
-      have h0 : dyadicVal (k.toInt - Int.ofNat (0 : BitVec 64).toNat) (0 : BitVec 64).toInt =
-          (k.toInt : Rat) := by
-        rw [dyadicVal_eq_zpow, hzN, hzI, h0z, Int.sub_zero]; grind
-      have h1 : dyadicVal (k.toInt + Int.ofNat (0 : BitVec 64).toNat) (0 : BitVec 64).toInt =
-          (k.toInt : Rat) := by
-        rw [dyadicVal_eq_zpow, hzN, hzI, h0z, Int.add_zero]; grind
-      have hEnc' := hEnc (CReal.ofRat (k.toInt : Rat))
-      change CReal.ofRat (dyadicVal (k.toInt - Int.ofNat (0 : BitVec 64).toNat)
-          (0 : BitVec 64).toInt) ≤ _ →
-        _ ≤ CReal.ofRat (dyadicVal (k.toInt + Int.ofNat (0 : BitVec 64).toNat)
-          (0 : BitVec 64).toInt) → _ at hEnc'
-      rw [h0, h1] at hEnc'
-      exact hQ w m' hwf (hEnc' (CReal.le_refl _) (CReal.le_refl _)) hm'
+  dsimp only [Func.wp, slvs2_ball_from_i64_body, wp_let_eq, Op.wp, OpCode.wp, lift2, lift1,
+    vals, Arg.val]
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]
+  refine hPackS _ _ _ _ ⟨R, by decide, hMem, fun w m' hwf hEnc hm' => ?_⟩
+  have hzN : (0 : BitVec 64).toNat = 0 := rfl
+  have hzI : (0 : BitVec 64).toInt = 0 := rfl
+  have h0z : Int.ofNat 0 = 0 := rfl
+  have h0 : dyadicVal (k.toInt - Int.ofNat (0 : BitVec 64).toNat) (0 : BitVec 64).toInt =
+      (k.toInt : Rat) := by
+    rw [dyadicVal_eq_zpow, hzN, hzI, h0z, Int.sub_zero]; grind
+  have h1 : dyadicVal (k.toInt + Int.ofNat (0 : BitVec 64).toNat) (0 : BitVec 64).toInt =
+      (k.toInt : Rat) := by
+    rw [dyadicVal_eq_zpow, hzN, hzI, h0z, Int.add_zero]; grind
+  have hEnc' := hEnc (CReal.ofRat (k.toInt : Rat))
+  change CReal.ofRat (dyadicVal (k.toInt - Int.ofNat (0 : BitVec 64).toNat)
+      (0 : BitVec 64).toInt) ≤ _ →
+    _ ≤ CReal.ofRat (dyadicVal (k.toInt + Int.ofNat (0 : BitVec 64).toNat)
+      (0 : BitVec 64).toInt) → _ at hEnc'
+  rw [h0, h1] at hEnc'
+  exact hQ w m' hwf (hEnc' (CReal.le_refl _) (CReal.le_refl _)) hm'
 
 /-- WP for `slvs2_ball_unit_interval` (fn 21). -/
 theorem slvs2_ball_unit_interval_wp (Γ : Env)
@@ -304,15 +307,14 @@ theorem slvs2_ball_unit_interval_wp (Γ : Env)
       Func.wp Γ slvs2_ball_unit_interval.body xs m Q X := by
   dsimp [slvs2_ball_unit_interval]
   rintro ⟨resPtr, ⟨⟩⟩ m Q X ⟨R, hMem, hQ⟩
-  unfold Func.wp slvs2_ball_unit_interval_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]
-      refine hPack _ _ _ _ ⟨R, by decide, hMem, fun w m' hwf hEnc hm' => ?_⟩
-      simp only [BitVec.toInt_zero] at hEnc
-      have hsc := slvs2_ball_unit_interval_encloses hEnc
-      exact hQ w m' hwf hsc.1 hsc.2 hm'
+  dsimp only [Func.wp, slvs2_ball_unit_interval_body, wp_let_eq, Op.wp, OpCode.wp, lift2, lift1,
+    vals, Arg.val]
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]
+  refine hPack _ _ _ _ ⟨R, by decide, hMem, fun w m' hwf hEnc hm' => ?_⟩
+  have h0I : (BitVec.signExtend 64 (0 : BitVec 32)).toInt = 0 := rfl
+  rw [h0I] at hEnc
+  have hsc := slvs2_ball_unit_interval_encloses hEnc
+  exact hQ w m' hwf hsc.1 hsc.2 hm'
 
 /-- WP for `slvs2_ball_mid_lt_pow2` (fn 22). -/
 theorem slvs2_ball_mid_lt_pow2_wp (Γ : Env) :
@@ -320,7 +322,7 @@ theorem slvs2_ball_mid_lt_pow2_wp (Γ : Env) :
       Func.wp Γ slvs2_ball_mid_lt_pow2.body xs m Q X := by
   dsimp [slvs2_ball_mid_lt_pow2]
   rintro ⟨aPtr, lim, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, _, hldE, _⟩, _, hQ⟩
-  unfold Func.wp slvs2_ball_mid_lt_pow2_body
+  dsimp only [Func.wp, slvs2_ball_mid_lt_pow2_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -343,7 +345,7 @@ theorem slvs2_ball_mid_lt_pow2_wp (Γ : Env) :
             have hamEq : amBV = BitVec.ofNat 64 wa.mid_m.toInt.natAbs := by
               apply BitVec.eq_of_toNat_eq
               rw [hamN, BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
-              have := wa.mid_m.isLt; rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+              have := wa.mid_m.isLt; rw [BitVec.toInt_eq_toNat_cond]; split <;> grind only
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -372,7 +374,7 @@ theorem slvs2_ball_mid_lt_pow2_wp (Γ : Env) :
                               simp only [show amBV ≠ 0 from hne, ↓reduceIte]
                               have hpos : amBV.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
                               have hlg := (Nat.log2_lt hpos).mpr amBV.isLt
-                              omega
+                              grind only
                             have h63s : (63#64 - amBV.clz).toInt =
                                 Int.ofNat (63 - amBV.clz.toNat) := by
                               rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_sub]
@@ -381,33 +383,33 @@ theorem slvs2_ball_mid_lt_pow2_wp (Γ : Env) :
                               have hsub : (2 ^ 64 - amBV.clz.toNat + 63) % 2 ^ 64 =
                                   63 - amBV.clz.toNat := by
                                 have : 2 ^ 64 - amBV.clz.toNat + 63 =
-                                    2 ^ 64 + (63 - amBV.clz.toNat) := by omega
-                                rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+                                    2 ^ 64 + (63 - amBV.clz.toNat) := by grind only
+                                rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by grind only)]
                               rw [hsub]
-                              have hlt263 : 2 * (63 - amBV.clz.toNat) < 2 ^ 64 := by omega
+                              have hlt263 : 2 * (63 - amBV.clz.toNat) < 2 ^ 64 := by grind only
                               simp only [hlt263, ↓reduceIte, Int.ofNat_eq_natCast]
                             have hexpSmall : wa.exp.toInt.natAbs ≤ 2 ^ 31 := by
                               have := wa.exp.isLt
-                              rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+                              rw [BitVec.toInt_eq_toNat_cond]; split <;> grind only
                             have haddInt : ((63#64 - amBV.clz) + wa.exp.signExtend 64).toInt =
                                 Int.ofNat (63 - amBV.clz.toNat) + wa.exp.toInt := by
                               have hlo : -(2 ^ 63 : Int) ≤
                                   (63#64 - amBV.clz).toInt + (wa.exp.signExtend 64).toInt := by
-                                rw [h63s, hse]; simp only [Int.ofNat_eq_natCast]; omega
+                                rw [h63s, hse]; simp only [Int.ofNat_eq_natCast]; grind only
                               have hhi : (63#64 - amBV.clz).toInt + (wa.exp.signExtend 64).toInt <
                                   2 ^ 63 := by
-                                rw [h63s, hse]; simp only [Int.ofNat_eq_natCast]; omega
+                                rw [h63s, hse]; simp only [Int.ofNat_eq_natCast]; grind only
                               rw [BitVec.toInt_add, h63s, hse]
                               have hmod : (Int.ofNat (63 - amBV.clz.toNat) + wa.exp.toInt).bmod
                                   (2 ^ 64) = Int.ofNat (63 - amBV.clz.toNat) + wa.exp.toInt := by
                                 rw [Int.bmod_eq_of_le] <;>
-                                  simp only [Int.ofNat_eq_natCast] <;> omega
+                                  simp only [Int.ofNat_eq_natCast] <;> grind only
                               exact hmod
                             rw [haddInt, BitVec.toInt_zero] at hltBV
                             rw [hamEq] at hltBV
                             have hmLt64 : wa.mid_m.toInt.natAbs < 2 ^ 64 := by
                               have := wa.mid_m.isLt
-                              rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+                              rw [BitVec.toInt_eq_toNat_cond]; split <;> grind only
                             exact slvs2_ball_mid_lt_one_of_clz hmNe hmLt64 hltBV
                         · tactic => exact Or.inl rfl
                         · tactic => intro _ h01; exact absurd h01 (by decide)
@@ -431,20 +433,10 @@ theorem slvs2_ball_rad_lt_pow2_wp (Γ : Env) :
       Func.wp Γ slvs2_ball_rad_lt_pow2.body xs m Q X := by
   dsimp [slvs2_ball_rad_lt_pow2]
   rintro ⟨aPtr, lim, ⟨⟩⟩ m Q X ⟨wa, R, ⟨_, hldR, hldE, _⟩, _, hQ⟩
-  unfold Func.wp slvs2_ball_rad_lt_pow2_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine ⟨_, hldR, ?_⟩
-      sym =>
-        fsteps_nogrp
-        · tactic => exact Or.inr rfl
-        · ftactic =>
-            refine ⟨_, hldE, ?_⟩
-            sym =>
-              fsteps
-              · tactic => exact Or.inr rfl
-              · tactic => exact Or.inl rfl
+  dsimp only [Func.wp, slvs2_ball_rad_lt_pow2_body, wp, Closed, Op.wp, OpCode.wp, lift2, lift1,
+    liftCmp, CmpOp.evalBits, vals, Arg.val]
+  refine ⟨_, hldR, fun _ => hQ _ (Or.inr rfl), fun _ => ⟨_, hldE, fun Js hJs =>
+    ⟨fun _ => hJs.1 _ m (hQ _ (Or.inr rfl)), fun _ => hJs.1 _ m (hQ _ (Or.inl rfl))⟩⟩⟩
 
 /-- WP for `slvs2_ball_mid_floor_i64` (fn 24). -/
 theorem slvs2_ball_mid_floor_i64_wp (Γ : Env) :
@@ -452,7 +444,7 @@ theorem slvs2_ball_mid_floor_i64_wp (Γ : Env) :
       Func.wp Γ slvs2_ball_mid_floor_i64.body xs m Q X := by
   dsimp [slvs2_ball_mid_floor_i64]
   rintro ⟨aPtr, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, _, hldE, _⟩, _, hQ⟩
-  unfold Func.wp slvs2_ball_mid_floor_i64_body
+  dsimp only [Func.wp, slvs2_ball_mid_floor_i64_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -477,96 +469,91 @@ theorem slvs2_ball_abs_lt_one_wp (Γ : Env)
   rintro ⟨aPtr, workPtr, ⟨⟩⟩ m Q X ⟨wa, wks, R, hWfA, hLen, hMem, hQ⟩
   rcases wks with _ | ⟨w0, _ | ⟨w1, _ | ⟨_, _⟩⟩⟩ <;> simp at hLen
   have hReadsA0 : Fb64Reads m aPtr wa := fb64WordAt_reads (by fperm hMem) hWfA
-  unfold Func.wp slvs2_ball_abs_lt_one_body
+  dsimp only [Func.wp, slvs2_ball_abs_lt_one_body, wp_let_eq, wp_load_eq, wp_jnz_eq, Op.wp,
+    OpCode.wp, lift2, lift1, liftCmp, CmpOp.evalBits, vals, Arg.val]
+  refine ⟨_, hReadsA0.2.1,
+    fun _ => hQ 0#64 [w0, w1] m (Or.inl rfl) rfl hMem (fun h => absurd h (by decide)),
+    fun hNotInd => ?_⟩
+  have hfin : wa.rad_m ≠ fb64IndetRad := of_decide_eq_false hNotInd
+  have hM0 : (Fb64Slot workPtr ⋆
+      (Fb64WordAt aPtr wa ⋆ Fb64WordAt (workPtr + 16#64) w1 ⋆ R)) m := by
+    have hMem' := hMem
+    simp only [Slvs2Fb64ArrayAt] at hMem'
+    exact fb64WordAt_to_slot (by fperm hMem')
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]
+  refine hFromF64 _ _ _ _ ⟨_, hM0, fun w0' m1 hwf0 hF0 _ hm1 => ?_⟩
+  have hOneEnc : w0'.Encloses 1 := by
+    have h := hF0 f64_one_bits.1
+    have hf1 : f64BitsToRat 0x3FF0000000000000#64 = 1 := f64_one_bits.2
+    change w0'.Encloses (CReal.ofRat (f64BitsToRat 0x3FF0000000000000#64)) at h
+    rwa [hf1, CReal.ofRat_one] at h
+  have hR0_1 : Fb64Reads m1 workPtr w0' := fb64WordAt_reads hm1 hwf0
+  have hRA_1 : Fb64Reads m1 aPtr wa := fb64WordAt_reads (by fperm hm1) hWfA
+  have hSlot1_1 : (Fb64Slot (workPtr + 16#64) ⋆
+      (Fb64WordAt workPtr w0' ⋆ Fb64WordAt aPtr wa ⋆ R)) m1 :=
+    fb64WordAt_to_slot (by fperm hm1)
+  have h16eq : (1 : BitVec 64) * 16 = 16#64 := rfl
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine ⟨_, hReadsA0.2.1, ?_⟩
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]
+      rw [h16eq]
+      refine hSub _ _ _ _ ⟨w0', wa, _, hR0_1, hRA_1, hSlot1_1,
+        fun w1' m2 hwf1 hSubEnc hm2 => ?_⟩
+      have hR1_2 : Fb64Reads m2 (workPtr + 16#64) w1' := fb64WordAt_reads hm2 hwf1
       sym =>
         fsteps_nogrp
-        · tactic =>
-            exact hQ 0#64 [w0, w1] m (Or.inl rfl) rfl hMem (fun h => absurd h (by decide))
-        · ftactic =>
-            have hfin : wa.rad_m ≠ fb64IndetRad := hc
-            have hM0 : (Fb64Slot workPtr ⋆
-                (Fb64WordAt aPtr wa ⋆ Fb64WordAt (workPtr + 16#64) w1 ⋆ R)) m := by
-              have hMem' := hMem
-              simp only [Slvs2Fb64ArrayAt] at hMem'
-              exact fb64WordAt_to_slot (by fperm hMem')
-            apply wp_call_of_spec; dsimp only [vals, Arg.val]
-            refine hFromF64 _ _ _ _ ⟨_, hM0, fun w0' m1 hwf0 hF0 _ hm1 => ?_⟩
-            have hOneEnc : w0'.Encloses 1 := by
-              have h := hF0 f64_one_bits.1
-              have hf1 : f64BitsToRat 0x3FF0000000000000#64 = 1 := f64_one_bits.2
-              change w0'.Encloses (CReal.ofRat (f64BitsToRat 0x3FF0000000000000#64)) at h
-              rwa [hf1, CReal.ofRat_one] at h
-            have hR0_1 : Fb64Reads m1 workPtr w0' := fb64WordAt_reads hm1 hwf0
-            have hRA_1 : Fb64Reads m1 aPtr wa := fb64WordAt_reads (by fperm hm1) hWfA
-            have hSlot1_1 : (Fb64Slot (workPtr + 16#64) ⋆
-                (Fb64WordAt workPtr w0' ⋆ Fb64WordAt aPtr wa ⋆ R)) m1 :=
-              fb64WordAt_to_slot (by fperm hm1)
-            have h16eq : (1 : BitVec 64) * 16 = 16#64 := rfl
-            sym =>
-              fsteps_nogrp
-              ftactic =>
+        ftactic =>
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]
+          rw [h16eq]
+          refine hSgn _ _ _ _ ⟨w1', _, hR1_2, hm2, fun s1 _ hPos1 _ => ?_⟩
+          have hArr2 : (Fb64WordAt aPtr wa ⋆
+              Slvs2Fb64ArrayAt workPtr [w0', w1'] ⋆ R) m2 := by
+            simp only [Slvs2Fb64ArrayAt]; fperm hm2
+          sym =>
+            fsteps_nogrp
+            · tactic =>
+                exact hQ 0#64 [w0', w1'] m2 (Or.inl rfl) rfl hArr2
+                  (fun h => absurd h (by decide))
+            · ftactic =>
+                have hs1Eq : s1 = 1#64 := hc
+                have hSubPos : ∀ x : CReal, wa.Encloses x → (0 : CReal) < 1 - x :=
+                  fun x hx => hPos1 hs1Eq (1 - x) (hSubEnc 1 x hOneEnc hx)
+                have hR0_2 : Fb64Reads m2 workPtr w0' :=
+                  fb64WordAt_reads (by fperm hm2) hwf0
+                have hRA_2 : Fb64Reads m2 aPtr wa :=
+                  fb64WordAt_reads (by fperm hm2) hWfA
+                have hSlot1_2 : (Fb64Slot (workPtr + 16#64) ⋆
+                    (Fb64WordAt workPtr w0' ⋆ Fb64WordAt aPtr wa ⋆ R)) m2 :=
+                  fb64WordAt_to_slot (by fperm hm2)
                 apply wp_call_of_spec; dsimp only [vals, Arg.val]
                 rw [h16eq]
-                refine hSub _ _ _ _ ⟨w0', wa, _, hR0_1, hRA_1, hSlot1_1,
-                  fun w1' m2 hwf1 hSubEnc hm2 => ?_⟩
-                have hR1_2 : Fb64Reads m2 (workPtr + 16#64) w1' := fb64WordAt_reads hm2 hwf1
+                refine hAdd _ _ _ _ ⟨w0', wa, _, hR0_2, hRA_2, hSlot1_2,
+                  fun w1'' m3 hwf1'' hAddEnc hm3 => ?_⟩
+                have hR1_3 : Fb64Reads m3 (workPtr + 16#64) w1'' :=
+                  fb64WordAt_reads hm3 hwf1''
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     apply wp_call_of_spec; dsimp only [vals, Arg.val]
                     rw [h16eq]
-                    refine hSgn _ _ _ _ ⟨w1', _, hR1_2, hm2, fun s1 _ hPos1 _ => ?_⟩
-                    have hArr2 : (Fb64WordAt aPtr wa ⋆
-                        Slvs2Fb64ArrayAt workPtr [w0', w1'] ⋆ R) m2 := by
-                      simp only [Slvs2Fb64ArrayAt]; fperm hm2
+                    refine hSgn _ _ _ _ ⟨w1'', _, hR1_3, hm3, fun s2 _ hPos2 _ => ?_⟩
+                    have hArr3 : (Fb64WordAt aPtr wa ⋆
+                        Slvs2Fb64ArrayAt workPtr [w0', w1''] ⋆ R) m3 := by
+                      simp only [Slvs2Fb64ArrayAt]; fperm hm3
                     sym =>
                       fsteps_nogrp
                       · tactic =>
-                          exact hQ 0#64 [w0', w1'] m2 (Or.inl rfl) rfl hArr2
+                          exact hQ 0#64 [w0', w1''] m3 (Or.inl rfl) rfl hArr3
                             (fun h => absurd h (by decide))
-                      · ftactic =>
-                          have hs1Eq : s1 = 1#64 := hc
-                          have hSubPos : ∀ x : CReal, wa.Encloses x → (0 : CReal) < 1 - x :=
-                            fun x hx => hPos1 hs1Eq (1 - x) (hSubEnc 1 x hOneEnc hx)
-                          have hR0_2 : Fb64Reads m2 workPtr w0' :=
-                            fb64WordAt_reads (by fperm hm2) hwf0
-                          have hRA_2 : Fb64Reads m2 aPtr wa :=
-                            fb64WordAt_reads (by fperm hm2) hWfA
-                          have hSlot1_2 : (Fb64Slot (workPtr + 16#64) ⋆
-                              (Fb64WordAt workPtr w0' ⋆ Fb64WordAt aPtr wa ⋆ R)) m2 :=
-                            fb64WordAt_to_slot (by fperm hm2)
-                          apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                          rw [h16eq]
-                          refine hAdd _ _ _ _ ⟨w0', wa, _, hR0_2, hRA_2, hSlot1_2,
-                            fun w1'' m3 hwf1'' hAddEnc hm3 => ?_⟩
-                          have hR1_3 : Fb64Reads m3 (workPtr + 16#64) w1'' :=
-                            fb64WordAt_reads hm3 hwf1''
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                              rw [h16eq]
-                              refine hSgn _ _ _ _ ⟨w1'', _, hR1_3, hm3, fun s2 _ hPos2 _ => ?_⟩
-                              have hArr3 : (Fb64WordAt aPtr wa ⋆
-                                  Slvs2Fb64ArrayAt workPtr [w0', w1''] ⋆ R) m3 := by
-                                simp only [Slvs2Fb64ArrayAt]; fperm hm3
-                              sym =>
-                                fsteps_nogrp
-                                · tactic =>
-                                    exact hQ 0#64 [w0', w1''] m3 (Or.inl rfl) rfl hArr3
-                                      (fun h => absurd h (by decide))
-                                · tactic =>
-                                    have hs2Eq : s2 = 1#64 := hc
-                                    have hAddPos : ∀ x : CReal, wa.Encloses x →
-                                        (0 : CReal) < 1 + x :=
-                                      fun x hx => hPos2 hs2Eq (1 + x) (hAddEnc 1 x hOneEnc hx)
-                                    have hS := slvs2_ball_abs_lt_one_sound hSubPos hAddPos
-                                    exact hQ 1#64 [w0', w1''] m3 (Or.inr rfl) rfl hArr3
-                                      (fun _ => ⟨hfin, hS.1, hS.2.1, hS.2.2⟩)
+                      · tactic =>
+                          have hs2Eq : s2 = 1#64 := hc
+                          have hAddPos : ∀ x : CReal, wa.Encloses x →
+                              (0 : CReal) < 1 + x :=
+                            fun x hx => hPos2 hs2Eq (1 + x) (hAddEnc 1 x hOneEnc hx)
+                          have hS := slvs2_ball_abs_lt_one_sound hSubPos hAddPos
+                          exact hQ 1#64 [w0', w1''] m3 (Or.inr rfl) rfl hArr3
+                            (fun _ => ⟨hfin, hS.1, hS.2.1, hS.2.2⟩)
 
 end
 

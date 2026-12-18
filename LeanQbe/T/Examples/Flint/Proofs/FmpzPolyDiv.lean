@@ -55,20 +55,6 @@ public section
 
 /-! ## 1. `fmpz_poly_pseudo_rem` (`20`) -/
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {va : Arg Val i64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p va.val)) :
-    wp Γ Q X (.store (t := i64) va (Arg.var p) k) m := ⟨hok, hk⟩
-
-private theorem dv_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-private theorem dv_8le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
 private theorem dv_8lt64 {n : Nat} (h : n < 2 ^ 58) : 8 * n < 2 ^ 64 :=
   Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)
 
@@ -105,7 +91,8 @@ theorem fmpz_poly_pseudo_rem_cap_wp (Γ : Env)
   have hBLt58 : B.length < 2 ^ 58 := Nat.lt_of_le_of_lt hBle0 hltB0
   have hALt64 : A.length < 2 ^ 64 := Nat.lt_trans hALt58 (by decide)
   have hBLt64 : B.length < 2 ^ 64 := Nat.lt_trans hBLt58 (by decide)
-  have hA8Le := dv_8le64 hALt58; have hANat := dv_ofNat64 hALt64; have hBNat := dv_ofNat64 hBLt64
+  have hA8Le := fk_mul8_le64 hALt58; have hANat := fk_ofNat64 hALt64
+  have hBNat := fk_ofNat64 hBLt64
   dsimp only [Func.wp, fmpz_poly_pseudo_rem, fmpz_poly_pseudo_rem_body]
   fsteps_straight; refine wp_ld hldLB0 ?_; fbranch hB0 hBnz
   · fsteps_straight; exact (hQ 0#64 st ar alloc dRes m (Or.inl rfl) hwf (PoolState.Extends.refl st)
@@ -273,7 +260,7 @@ theorem fmpz_poly_pseudo_rem_cap_wp (Γ : Env)
                     · rintro _ t1 m5 ⟨st5, hwf5, hExt5, hExt45, ht1Res, hm5⟩
                       dsimp only [Blocks.get_here]; fbranch ht10 ht1Nz
                       · obtain ⟨hstF, hQF⟩ := hRelFail st5 wWs4 m5 hwf5 hExt5 hwLen4 hm5
-                        fsteps_straight; refine wp_st hstF ?_; dsimp only [Arg.val]
+                        fsteps_straight; refine wp_st_arg hstF ?_; dsimp only [Arg.val]
                         fsteps_straight; exact hQF
                       · have ht1Den : BigInt.Denotes st5 t1 (wZs2.getD i.toNat 0 * zPolyLead B) :=
                           ht1Res.elim (fun h0 => absurd h0 ht1Nz) id
@@ -300,7 +287,7 @@ theorem fmpz_poly_pseudo_rem_cap_wp (Γ : Env)
                         · rintro _ t2 m6 ⟨st6, hwf6, hExt6, hExt56, ht2Res, hm6⟩
                           dsimp only [Blocks.get_here]; fbranch ht20 ht2Nz
                           · obtain ⟨hstF, hQF⟩ := hRelFail st6 wWs4 m6 hwf6 hExt6 hwLen4 hm6
-                            fsteps_straight; refine wp_st hstF ?_; dsimp only [Arg.val]
+                            fsteps_straight; refine wp_st_arg hstF ?_; dsimp only [Arg.val]
                             fsteps_straight; exact hQF
                           · have ht2Den := ht2Res.elim (fun h0 => absurd h0 ht2Nz) id
                             fsteps_straight; refine wp_call_spec hSubOom ?_
@@ -316,7 +303,7 @@ theorem fmpz_poly_pseudo_rem_cap_wp (Γ : Env)
                             fbranch hd0 hdNz
                             · obtain ⟨hstF, hQF⟩ :=
                                 hRelFail st7 wWs4 m7 hwf7 hExt07 hwLen4 (fperm% hm7)
-                              fsteps_straight; refine wp_st hstF ?_; dsimp only [Arg.val]
+                              fsteps_straight; refine wp_st_arg hstF ?_; dsimp only [Arg.val]
                               fsteps_straight; exact hQF
                             · have hdiffDen := hdRes7.elim (fun h0 => absurd h0 hdNz) id
                               obtain ⟨hstOk, hm8⟩ :=
@@ -324,7 +311,7 @@ theorem fmpz_poly_pseudo_rem_cap_wp (Γ : Env)
                               have hExt47 := PoolState.Extends.trans hExt45
                                 (PoolState.Extends.trans hExt56 hExt67)
                               have hi1LeC1 := Nat.le_sub_one_of_lt hilt4
-                              fsteps_straight; refine wp_st hstOk ?_; dsimp only [Arg.val]
+                              fsteps_straight; refine wp_st_arg hstOk ?_; dsimp only [Arg.val]
                               fsteps_straight
                               exact hBack4 (i + 1#64) _
                                 (hi1Nat ▸ Nat.sub_lt_sub_left
@@ -378,7 +365,7 @@ theorem fmpz_poly_pseudo_rem_cap_wp (Γ : Env)
                     have hst1 := bv64_add1_nat (x := steps) (n := A.length)
                       (Nat.lt_of_le_of_lt hstLe
                         (Nat.sub_lt (Nat.lt_of_lt_of_le hcurPos hcurHi) hcurPos)) hALt64
-                    fsteps_straight; refine wp_st hstZ ?_; dsimp only [Arg.val]; fsteps_straight
+                    fsteps_straight; refine wp_st_arg hstZ ?_; dsimp only [Arg.val]; fsteps_straight
                     exact hJc i (steps + 1#64) _ ⟨st4, wWs4.set (cur.toNat - 1) 1#64,
                       wZs4.set (cur.toNat - 1) 0, Q3, hwf4, hExt4,
                       nat_sub_pred_eq hcurPos hcurHi ▸ hst1.symm ▸ Nat.add_le_add_right hstLe 1,
@@ -485,7 +472,7 @@ theorem fmpz_poly_pseudo_rem_cap_wp (Γ : Env)
                   fsep_apply [hPfMono hExt23] at hm3
                   fbranch hm0 hmNz
                   · obtain ⟨hstF, hQF⟩ := hRelFail st3 wWs2 m3 hwf3 hExt03 hwLen2 (fperm% hm3)
-                    fsteps_straight; refine wp_st hstF ?_; dsimp only [Arg.val]
+                    fsteps_straight; refine wp_st_arg hstF ?_; dsimp only [Arg.val]
                     fsteps_straight; exact hQF
                   · have hmDen : BigInt.Denotes st3 mult
                         (polyIntPow (zPolyLead B) (totN - steps.toNat)) := by
@@ -590,7 +577,8 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
   have hBLt58 : B.length < 2 ^ 58 := Nat.lt_of_le_of_lt hBle0 hltB0
   have hALt64 : A.length < 2 ^ 64 := Nat.lt_trans hALt58 (by decide)
   have hBLt64 : B.length < 2 ^ 64 := Nat.lt_trans hBLt58 (by decide)
-  have hA8Le := dv_8le64 hALt58; have hANat := dv_ofNat64 hALt64; have hBNat := dv_ofNat64 hBLt64
+  have hA8Le := fk_mul8_le64 hALt58; have hANat := fk_ofNat64 hALt64
+  have hBNat := fk_ofNat64 hBLt64
   have hFail0 : Q (0#64, ()) m := (hQ 0#64 st ar alloc dRes m (Or.inl rfl) hwf
     (PoolState.Extends.refl st) harWf (ArenaState.Extends.refl ar)
     (ArenaState.Conserves.refl ar dRes) (fun _ => ⟨rfl, rfl, rfl⟩)).2 rfl (binCap_fail_m hm)
@@ -604,7 +592,7 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
         (by have := congrArg BitVec.toNat hA0; rwa [hANat] at this)
       fsep_apply [fmpzPolyBinCapPre_to_res] at hm
       obtain ⟨hst, hm1⟩ := store_zero_poly_withDom (st := st) (fperm% hm)
-      fsteps_straight; refine wp_st hst ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hst ?_; dsimp only [Arg.val]; fsteps_straight
       exact (hQ 1#64 st ar alloc dRes _ (Or.inr rfl) hwf (PoolState.Extends.refl st) harWf
         (ArenaState.Extends.refl ar) (ArenaState.Conserves.refl ar dRes)
         (fun _ => ⟨rfl, rfl, rfl⟩)).1 rfl [] hBne (by rw [hAeq]; rfl)
@@ -618,7 +606,7 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
           dsimp only [lenQN]; rw [nat_sub_pred_eq hBpos hgeAB]; exact Nat.sub_le _ _
         have hlenQLt58 : lenQN < 2 ^ 58 := Nat.lt_of_le_of_lt hlenQLeA hALt58
         have hlenQLt64 : lenQN < 2 ^ 64 := Nat.lt_trans hlenQLt58 (by decide)
-        have hlenQ8Le := dv_8le64 hlenQLt58; have hlenQNat := dv_ofNat64 hlenQLt64
+        have hlenQ8Le := fk_mul8_le64 hlenQLt58; have hlenQNat := fk_ofNat64 hlenQLt64
         have hlenQBv : BitVec.ofNat 64 A.length - BitVec.ofNat 64 B.length + 1#64 =
             BitVec.ofNat 64 lenQN := by
           apply BitVec.eq_of_toNat_eq
@@ -687,7 +675,7 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
           fsep_apply [memDom_merge (D1 := fun k => dW k ∨ dQ k) (D2 := dRem)] at hm3
           obtain ⟨hstTop, m4⟩ := arena_release_frame (ar0 := ar) (arF := ar3)
             (dDead := fun k => (dW k ∨ dQ k) ∨ dRem k) hwf3 hbuf3 hcap3 htop3 hcov3 (fperm% hm3)
-          fsteps_straight; refine wp_st hstTop ?_; dsimp only [Arg.val]; fsteps_straight
+          fsteps_straight; refine wp_st_arg hstTop ?_; dsimp only [Arg.val]; fsteps_straight
           exact (hQ 0#64 st ar alloc dRes _ (Or.inl rfl) hwf
             (PoolState.Extends.refl st) harWf (ArenaState.Extends.refl ar)
             (ArenaState.Conserves.refl ar dRes) (fun _ => ⟨rfl, rfl, rfl⟩)).2 rfl
@@ -839,7 +827,8 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
                           hnormB hBne hk1LtQ hgeAB hzLen4 hzLen4 hqzLen4
                           (by rwa [hk1AddB]) (by rw [hcZero, Int.zero_mul])
                           (by rwa [hk1Plus1]) (fun t _ => by simp)
-                        fsteps_straight; refine wp_st hstQ ?_; dsimp only [Arg.val]; fsteps_straight
+                        fsteps_straight; refine wp_st_arg hstQ ?_
+                        dsimp only [Arg.val]; fsteps_straight
                         exact hJk1 _ ⟨st4, wWs4, qWs4.set (k.toNat - 1) 1#64, wZs4,
                           qZs4.set (k.toNat - 1) 0, rV, hwf4, hExt4, hwLen4, hzLen4,
                           by rw [List.length_set, hqLen4], by rw [List.length_set, hqzLen4], hdenW4,
@@ -859,7 +848,7 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
                         · intro _ _; dsimp only [Blocks.get_here]
                           obtain ⟨hstF, hQF⟩ :=
                             hRelFail st5 wWs4 qWs4 rh m5 hwf5 hExt05 hwLen4 hqLen4 (fperm% hm5)
-                          fsteps_straight; refine wp_st hstF ?_; dsimp only [Arg.val]
+                          fsteps_straight; refine wp_st_arg hstF ?_; dsimp only [Arg.val]
                           fsteps_straight; exact hQF
                         · intro Jbd hJbd; fbranch hqv0 hqvNe
                           · fsteps_straight; exact hJbd trivial
@@ -877,7 +866,7 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
                                 (v := qv) hk1LtQW (fperm% hm5)
                               let qWs5 := qWs4.set (k.toNat - 1) qv
                               let qZs5 := qZs4.set (k.toNat - 1) qvZ
-                              fsteps_straight; refine wp_st hstQ ?_; dsimp only [Arg.val]
+                              fsteps_straight; refine wp_st_arg hstQ ?_; dsimp only [Arg.val]
                               fsteps_straight
                               refine divexact_inner_j_wp hMulOom hSubOom
                                 (R := cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
@@ -928,7 +917,7 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
                         fbranch hnzW hzW
                         · obtain ⟨hstF, hQF⟩ :=
                             hRelFail st4 wWs4 qWs4 rV m4 hwf4 hExt4 hwLen4 hqLen4 (fperm% hm4)
-                          fsteps_straight; refine wp_st hstF ?_; dsimp only [Arg.val]
+                          fsteps_straight; refine wp_st_arg hstF ?_; dsimp only [Arg.val]
                           fsteps_straight; exact hQF
                         · have hzI := (BigInt.Denotes.eq_one_iff hdWi).mp hzW
                           have hiLeB1 : i.toNat + 1 ≤ B.length - 1 := Nat.le_sub_one_of_lt hilt5

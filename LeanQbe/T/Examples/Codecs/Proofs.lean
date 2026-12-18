@@ -185,21 +185,19 @@ private theorem lz4_roundtrip_seq
       fun outLen dst' wb' m₁ hdst' hwb' houtLe henc hm₁ => ?_⟩
   have hdec : lz4Decode (dst'.take outLen.toNat) = some (src.take srcLen.toNat) :=
     lz4Decode_of_encodes henc
-  have houtFit : outLen.toNat ≤ dst'.length := by omega
+  have houtFit : outLen.toNat ≤ dst'.length :=
+    hdst' ▸ Nat.le_trans houtLe (Nat.le_trans hdstCap hdstLe)
   refine hD _ m₁ _ X
-    ⟨dst', rec, (bytes srcPtr src ⋆ bytes workPtr wb' ⋆ R), houtFit, by omega, hrecLe, hrecFit,
-      by fperm hm₁, fun decLen rec' m₂ hrec' hpost hm₂ => ?_⟩
+    ⟨dst', rec, (bytes srcPtr src ⋆ bytes workPtr wb' ⋆ R), houtFit, hdst' ▸ hdstFit, hrecLe,
+      hrecFit, fperm% hm₁, fun decLen rec' m₂ hrec' hpost hm₂ => ?_⟩
   rw [hdec] at hpost
   dsimp only at hpost
   have hsliceLen : (src.take srcLen.toNat).length = srcLen.toNat := List.length_take_of_le hsrcLe
-  rw [ite_eq_left ⟨by rw [hsliceLen]; exact hrecCap, hrecCapNe⟩] at hpost
-  rw [hsliceLen] at hpost
+  rw [ite_eq_left ⟨by rw [hsliceLen]; exact hrecCap, hrecCapNe⟩, hsliceLen] at hpost
   rcases hpost with ⟨hdecEq, htake⟩
-  have hdecSrc : decLen = srcLen := by
-    rw [hdecEq]
-    exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt srcLen.isLt])
-  exact hQ decLen outLen dst' wb' rec' m₂ hdst' hwb' hrec' houtLe hdecSrc htake
-    (by fperm hm₂)
+  have hdecSrc : decLen = srcLen := hdecEq ▸
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt srcLen.isLt])
+  exact hQ decLen outLen dst' wb' rec' m₂ hdst' hwb' hrec' houtLe hdecSrc htake (fperm% hm₂)
 
 /-- End-to-end sequential `lz4RoundtripProg` WP soundness under `codecsEnv` (`≤ std3`). -/
 theorem lz4Roundtrip_wp :
@@ -208,18 +206,17 @@ theorem lz4Roundtrip_wp :
   rintro ⟨srcPtr, srcLen, dstPtr, dstCap, workPtr, workLen, recPtr, recCap, ⟨⟩⟩ mem Q X
     ⟨src, dst, wb, rec, R, hsrcMax, hsrcLe, hsrcFit, hdstCap, hdstLe, hdstFit,
       hworkLe, hworkFit, hrecCap, hrecCapNe, hrecLe, hrecFit, hm, hQ⟩
-  unfold Func.wp lz4RoundtripProg
-  simp only [wp, vals]
-  refine ⟨fun (outLen, ()) m₁ =>
+  exact ⟨fun (outLen, ()) m₁ =>
       codecsEnv "lz4_decompress_block" [i64, i64, i64, i64] [i64]
         (dstPtr, outLen, recPtr, recCap, ()) m₁
         (fun (decLen, ()) m₂ => Q (decLen, outLen, ()) m₂) X,
-    X, ?_, fun _ _ h₁ => ⟨_, X, h₁, fun _ _ h => h, fun _ _ _ _ hx => hx⟩,
+    X,
+    lz4_roundtrip_seq codecsEnv_has_lz4Compress codecsEnv_has_lz4Decompress
+      srcPtr srcLen dstPtr dstCap workPtr workLen recPtr recCap src dst wb rec R mem Q X
+      hsrcMax hsrcLe hsrcFit hdstCap hdstLe hdstFit hworkLe hworkFit hrecCap hrecCapNe hrecLe
+      hrecFit hm hQ,
+    fun _ _ h₁ => ⟨_, X, h₁, fun _ _ h => h, fun _ _ _ _ hx => hx⟩,
     fun _ _ _ _ hx => hx⟩
-  exact lz4_roundtrip_seq codecsEnv_has_lz4Compress codecsEnv_has_lz4Decompress
-    srcPtr srcLen dstPtr dstCap workPtr workLen recPtr recCap src dst wb rec R mem Q X
-    hsrcMax hsrcLe hsrcFit hdstCap hdstLe hdstFit hworkLe hworkFit hrecCap hrecCapNe hrecLe
-    hrecFit hm hQ
 
 /-- Direct end-to-end sequential round-trip linking actual C0 `lz4_compress_block_body` and
     `lz4_decompress_block_body` under `codecsEnv` (`≤ std3`). -/

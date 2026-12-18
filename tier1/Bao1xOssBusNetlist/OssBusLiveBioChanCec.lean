@@ -31,7 +31,6 @@ via all 5 verified x86-64 JIT images (`NativeHmacHkdf`, `NativeWordAig`, `Native
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -56,7 +55,6 @@ end
 
 public section
 
-set_option maxHeartbeats 700000 in
 run_meta do
   let baseE := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit 24) (mkRawNatLit 0x124000)
   let stInvE ← withLocalDeclD `q (mkApp (mkConst ``QType.interp) (mkConst ``BioChanState.qtype))

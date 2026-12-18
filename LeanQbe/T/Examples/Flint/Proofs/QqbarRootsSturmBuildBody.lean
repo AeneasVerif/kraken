@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Flint.Src.QqbarRoots
 public import LeanQbe.T.Examples.Flint.Spec.QqbarRootsFull
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsHeap
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyMath
 import LeanQbe.T.Examples.Flint.Proofs.FmpqPolyMath
 import LeanQbe.T.Logic.Bytes
@@ -53,21 +54,6 @@ open LeanQbe.T.Examples.Flint.Src.QqbarRoots
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
 
 private theorem sb_zArr_wd_mono {st st' : PoolState} {p : BitVec 64} {S : List FmpzPoly}
     {d : BitVec 64 → Prop} (hExt : st.Extends st') {m : Mem 64}
@@ -1165,7 +1151,6 @@ theorem sb_sturm_step_inv
         have he2 : S[k + 1]'(by omega) = S[cnt.toNat - 1]'hlastLt := by congr 1; omega
         rw [he1, he2]; exact ⟨Qp, cRat, hcRatPos, hRelNew⟩,
     fperm% hArrNew⟩
-
 
 /-! ## Factored Loop-Body Phases for `qqbar_sturm_build` -/
 

@@ -1757,7 +1757,7 @@ public theorem cbs_cbb_roundtrip_entry_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     cbsRoundtripEntrySpec a m Q X → Func.wp Γ cbs_cbb_roundtrip_entry_body a m Q X := by
   rintro ⟨scrPtr, labelPtr, labelLen, ctxPtr, ctxLen, ⟨⟩⟩ m Q X
     ⟨scrBs, labelBs, ctxBs, R, hscrL, hscrNW, hlabL, hctxL, hm, hpost⟩
-  unfold Func.wp; rw [roundtripEntry_eq]; unfold roundtripEntrySlice
+  change wp Γ Q X _ m; rw [roundtripEntry_eq]; unfold roundtripEntrySlice
   by_cases hbounds : labelBs.length ≤ 249 ∧ ctxBs.length ≤ 255
   · rw [ite_eq_left hbounds] at hpost
     obtain ⟨hlab249, hctx255⟩ := hbounds

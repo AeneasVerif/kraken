@@ -72,8 +72,11 @@ private theorem outDag_nd_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv c
     {x : Nat} (hx : x < s.nn) :
     5 * x + 3 < s.outNd.length ∧ 5 * x + 2 < s.outNd.length := by
   have hle := Nat.lt_of_lt_of_le hx hInv.nnLe
+  have h5 : 5 * x + 5 ≤ 5 * cfg.ndCap := by
+    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 5 hle
   rw [hInv.outNdLen]
-  exact ⟨by omega, by omega⟩
+  exact ⟨Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 3 < 5) _) h5,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 2 < 5) _) h5⟩
 
 private theorem opt_add_not_pair {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     {w : Nat} {a b : BitVec 32} {ea eb : BVExpr w} (ha : a.toNat < s.nn)
@@ -138,8 +141,9 @@ private theorem opt_add_double_neg {cfg : RwCfg} {s : RwState} (hInv : OutDagInv
 private theorem dvd_two_pow_testBit_false {k j n : Nat} (hk : 2 ^ k ∣ n) (hj : j < k) :
     n.testBit j = false := by
   obtain ⟨q, rfl⟩ := hk
-  have hp : 2 ^ k = 2 ^ j * 2 ^ (k - j) := by rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
-  have hs : k - j = (k - j - 1) + 1 := by omega
+  have hp : 2 ^ k = 2 ^ j * 2 ^ (k - j) := by
+    rw [← Nat.pow_add, Nat.add_sub_cancel' (Nat.le_of_lt hj)]
+  have hs : k - j = (k - j - 1) + 1 := (Nat.sub_add_cancel (Nat.sub_pos_of_lt hj)).symm
   rw [hp, Nat.mul_assoc, Nat.testBit, Nat.shiftRight_eq_div_pow,
     Nat.mul_div_cancel_left _ (Nat.two_pow_pos j), hs, Nat.pow_succ, Nat.mul_comm _ 2,
     Nat.mul_assoc]
@@ -151,8 +155,8 @@ private theorem ctz64_lt_known0 {w : Nat} (hw : w ≤ 64) {k0 k1 : BitVec 64} {v
   let x := ~~~k0 &&& mask64 w
   have hbit0 : ∀ j < min (ctz64 x) w, v.getLsbD j = false := by
     intro j hj
-    have hjw : j < w := by omega
-    have hj64 : j < 64 := by omega
+    have hjw : j < w := Nat.lt_of_lt_of_le hj (Nat.min_le_right _ _)
+    have hj64 : j < 64 := Nat.lt_of_lt_of_le hjw hw
     have hxj : x.getLsbD j = false := by
       by_cases hx0 : x = 0#64
       · simp [hx0]
@@ -160,7 +164,8 @@ private theorem ctz64_lt_known0 {w : Nat} (hw : w ≤ 64) {k0 k1 : BitVec 64} {v
         have hsp := ctz64Aux_spec 64 x 0 x.isLt hx0
         have hmod : x.toNat % 2 ^ ctz64 x = 0 := by simpa [hctz] using hsp.2.1
         rw [← BitVec.testBit_toNat]
-        exact dvd_two_pow_testBit_false (Nat.dvd_of_mod_eq_zero hmod) (by omega)
+        exact dvd_two_pow_testBit_false (Nat.dvd_of_mod_eq_zero hmod)
+          (Nat.lt_of_lt_of_le hj (Nat.min_le_left _ _))
     have hk0j : k0.getLsbD j = true := by
       simp only [x, BitVec.getLsbD_and, BitVec.getLsbD_not, mask64_getLsbD, hjw, hj64,
         and_self, decide_true, Bool.and_true, Bool.true_and] at hxj
@@ -171,6 +176,13 @@ private theorem ctz64_lt_known0 {w : Nat} (hw : w ≤ 64) {k0 k1 : BitVec 64} {v
   by_cases hi : i < min (ctz64 x) w
   · simp [BitVec.testBit_toNat, hbit0 i hi]
   · simp [x, hi]
+
+private theorem min_add_le_add_min (a b w : Nat) : min (a + b) w ≤ min a w + min b w := by
+  rcases Nat.le_total a w with ha | ha
+  · rcases Nat.le_total b w with hb | hb
+    · rw [Nat.min_eq_left ha, Nat.min_eq_left hb]; exact Nat.min_le_left _ _
+    · rw [Nat.min_eq_right hb]; exact Nat.le_trans (Nat.min_le_right _ _) (Nat.le_add_left _ _)
+  · rw [Nat.min_eq_right ha]; exact Nat.le_trans (Nat.min_le_right _ _) (Nat.le_add_right _ _)
 
 private theorem kb_mul_tz {w : Nat} (hw : w ≤ 64) {k0a k1a k0b k1b : BitVec 64}
     {va vb : BitVec w} (ha : KnownBitsSound w k0a k1a va) (hb : KnownBitsSound w k0b k1b vb) :
@@ -187,8 +199,8 @@ private theorem kb_mul_tz {w : Nat} (hw : w ≤ 64) {k0a k1a k0b k1b : BitVec 64
   have hmul_dvd : 2 ^ tz ∣ (va * vb).toNat := by
     rw [BitVec.toNat_mul]
     have hpow_le :
-        tz ≤ min (ctz64 (~~~k0a &&& mask64 w)) w + min (ctz64 (~~~k0b &&& mask64 w)) w := by
-      have : tz = min (ctz64 (~~~k0a &&& mask64 w) + ctz64 (~~~k0b &&& mask64 w)) w := rfl; omega
+        tz ≤ min (ctz64 (~~~k0a &&& mask64 w)) w + min (ctz64 (~~~k0b &&& mask64 w)) w :=
+      min_add_le_add_min _ _ _
     have hprod : 2 ^ (min (ctz64 (~~~k0a &&& mask64 w)) w + min (ctz64 (~~~k0b &&& mask64 w)) w) ∣
         va.toNat * vb.toNat := by rw [Nat.pow_add]; exact Nat.mul_dvd_mul hda hdb
     exact (Nat.dvd_mod_iff (Nat.pow_dvd_pow 2 (Nat.min_le_right _ _))).mpr
@@ -1103,7 +1115,7 @@ public theorem rw_opt_add_wp (Γ : Env)
     ∀ xs m Q X, rwOptAddSpec xs m Q X → Func.wp Γ rw_opt_add_body xs m Q X := by
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
-  unfold Func.wp rw_opt_add_body
+  dsimp only [Func.wp, rw_opt_add_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· + ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
@@ -1296,7 +1308,7 @@ public theorem rw_opt_mul_wp (Γ : Env)
     ∀ xs m Q X, rwOptMulSpec xs m Q X → Func.wp Γ rw_opt_mul_body xs m Q X := by
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
-  unfold Func.wp rw_opt_mul_body
+  dsimp only [Func.wp, rw_opt_mul_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· * ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
@@ -1528,7 +1540,7 @@ public theorem rw_opt_divmod_wp (Γ : Env)
     ∀ xs m Q X, rwOptDivmodSpec xs m Q X → Func.wp Γ rw_opt_divmod_body xs m Q X := by
   rintro ⟨stPtr, op, w, a, b, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea, eb, R, rfl, hCfg, hInv, hm, hop, ha, hb, hga, hgb, hQ⟩
-  unfold Func.wp rw_opt_divmod_body
+  dsimp only [Func.wp, rw_opt_divmod_body]
   let evalOp : ∀ {n : Nat}, BitVec n → BitVec n → BitVec n :=
     if op.toNat = opUdiv then (· / ·) else (· % ·)
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe

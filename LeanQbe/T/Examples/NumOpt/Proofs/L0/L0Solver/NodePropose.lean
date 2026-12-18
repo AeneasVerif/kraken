@@ -42,10 +42,13 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_add1_of_lt bv64_addr_col_row
   bv64_addr_i8 bv64_addr_idx bv64_addr_zero bv64_mul8_eq list_lt nat_sub_succ_lt wp_ld_f64
   wp_ld_i64_eq wp_ld_i8 wp_st_f64)
+
+private theorem lt13 {xs : List (BitVec 64)} {i : Nat} (hl : xs.length = 13)
+    (hi : Nat.ble (i + 1) 13 = true) : i < xs.length := hl ▸ Nat.le_of_ble_eq_true hi
 
 private def PropExpMem (probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr : BitVec 64)
     (ps : BwenProbStruct) (pb : ProbBufs) (lam0Ws : List (BitVec 64))
@@ -72,7 +75,7 @@ private theorem prop_mem_equiv (probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr 
                 array (t := i32) ps.pGroupKind pb.gKindWs ⋆
                 array64 ps.pGroupW pb.gWws) ⋆ R, fun bW tW rW m0 => ?_⟩
   unfold ProbMem BwenProbMem BwenProbStruct.toWords PropExpMem
-  constructor <;> exact fun h => sep_cast h (by ac_rfl)
+  constructor <;> exact fun h => fperm% h
 private theorem bv32_add1_lt24 {sw : BitVec 32} (h : sw.toNat < 24) :
     (sw + 1#32).toNat = sw.toNat + 1 := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -109,134 +112,130 @@ private theorem prop_cd_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hRhoLen : pb.rhoWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hLoLen : pb.loWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hHiLen : pb.hiWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1; clear hVal hL0Val
-  unfold propCdSub
+  dsimp only [propCdSub]
   refine wp_loop_inv (ts := [i64, i64, i32])
     (fun (_, _, sw, ()) m3 => sw.toNat ≤ 24 ∧ ∃ (bS rS : List (BitVec 64)),
       bS.length = P.p ∧ rS.length = P.n ∧
       PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
         ps pb lam0Ws assignBs bS thetaWs rS Rng m3)
     (fun (_, _, sw, ()) _ => 24 - sw.toNat)
-    (fun Jt hJt => ?_) (fun Jt (_, _, sw, ()) m3 hinv3 ih3 => ?_)
-  · fsteps_straight
-    exact hJt (jInit, iInit, 0#32, ()) m2 ⟨Nat.zero_le _, bW, rW, hbLen, hrLen, hm2⟩
-  · rcases hinv3 with ⟨hswLe, bS, rS, hbSL, hrSL, hm3⟩; fsteps_straight; fguard => hswLt _
-    · refine wp_loop_inv (ts := [i64, i64])
-        (fun (j, _, ()) m4 => j.toNat ≤ P.p ∧ ∃ (bJ rJ : List (BitVec 64)),
-          bJ.length = P.p ∧ rJ.length = P.n ∧
+    (fun Jt hJt => by
+      fsteps_straight
+      exact hJt (jInit, iInit, 0#32, ()) m2 ⟨Nat.zero_le _, bW, rW, hbLen, hrLen, hm2⟩)
+    (fun Jt (_, _, sw, ()) m3 ⟨hswLe, bS, rS, hbSL, hrSL, hm3⟩ ih3 => ?_)
+  fsteps_straight; fguard => hswLt _
+  · refine wp_loop_inv (ts := [i64, i64])
+      (fun (j, _, ()) m4 => j.toNat ≤ P.p ∧ ∃ (bJ rJ : List (BitVec 64)),
+        bJ.length = P.p ∧ rJ.length = P.n ∧
+        PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
+          ps pb lam0Ws assignBs bJ thetaWs rJ Rng m4)
+      (fun (j, _, ()) _ => P.p - j.toNat)
+      (fun Jt hJt => by
+        fsteps_straight; exact hJt (0#64, _, ()) m3 ⟨Nat.zero_le _, bS, rS, hbSL, hrSL, hm3⟩)
+      (fun Jt (j, _, ()) m4 ⟨hjLe4, bJ, rJ, hbJL, hrJL, hm4⟩ ih4 => ?_)
+    fsteps_straight; fguard => hjLtBv _
+    · have hjLt4 : j.toNat < P.p := hPp ▸ hjLtBv
+      have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt4 hPpMax (by decide)
+      have hm4U := hm4; unfold PropExpMem at hm4U; fsteps_straight
+      refine wp_ld_i8 assignPtr assignBs j.toNat (fperm% hm4U)
+        (bv64_addr_i8 _ _) (Nat.lt_of_lt_of_le hjLt4 hassLe) ?_
+      fsteps_straight; c0_hstep; fsteps_straight
+      have hJloop : ∀ (iVal : BitVec 64) (bU rU : List (BitVec 64)) (mU : Mem 64),
+          bU.length = P.p → rU.length = P.n →
           PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
-            ps pb lam0Ws assignBs bJ thetaWs rJ Rng m4)
-        (fun (j, _, ()) _ => P.p - j.toNat)
-        (fun Jt hJt => ?_) (fun Jt (j, _, ()) m4 hinv4 ih4 => ?_)
-      · fsteps_straight; exact hJt (0#64, _, ()) m3 ⟨Nat.zero_le _, bS, rS, hbSL, hrSL, hm3⟩
-      · rcases hinv4 with ⟨hjLe4, bJ, rJ, hbJL, hrJL, hm4⟩; fsteps_straight; fguard => hjLtBv _
-        · have hjLt4 : j.toNat < P.p := hPp ▸ hjLtBv
-          have hj1 : (j + 1#64).toNat = j.toNat + 1 :=
-            bv64_add1_of_lt hjLt4 hPpMax (by decide)
-          have hm4U := hm4; unfold PropExpMem at hm4U; fsteps_straight
-          refine wp_ld_i8 assignPtr assignBs j.toNat (fperm% hm4U)
-            (bv64_addr_i8 _ _) (Nat.lt_of_lt_of_le hjLt4 hassLe) ?_
+            ps pb lam0Ws assignBs bU thetaWs rU Rng mU → J (iVal, ()) mU :=
+        fun iVal bU rU mU hbU hrU hmU => hJ (iVal, ()) mU <| Kit.wp_blocks_get_here <| by
+          fsteps_straight
+          exact ih4 (j + 1#64, iVal, ()) mU
+            (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt4)
+            ⟨by rw [hj1]; exact hjLt4, bU, rU, hbU, hrU, hmU⟩
+      clear hJ; fguard => _ _
+      · fsteps_straight
+        refine wp_ld_i64_eq probPtr _ 3 ps.pX (fperm% hm4U) rfl (lt13 rfl rfl) rfl ?_
+        fsteps_straight
+        refine wp_loop_inv_same (ts := [i64, f64, f64]) (fun (i, _, _, ()) => i.toNat ≤ P.n)
+          (fun (i, _, _, ()) => P.n - i.toNat)
+          (fun Jt hJt => by fsteps_straight; exact hJt (0#64, 0#64, 0#64, ()) (Nat.zero_le _))
+          (fun Jt (i, x2, xr, ()) hiLe5 ih5 => ?_)
+        fsteps_straight; fguard => hiLtBv _
+        · have hiLt : i.toNat < P.n := hPn ▸ hiLtBv
+          have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_of_lt hiLt hPnMax (by decide)
+          fsteps_straight
+          refine wp_ld_f64 ps.pX pb.xWs (j.toNat * P.n + i.toNat) (fperm% hm4U)
+            (bv64_addr_col_row ps.pX j ps.n i hPn)
+            (list_lt (P.n * P.p) hXLen (col_row_lt hjLt4 hiLt)) ?_
+          fsteps_straight; refine wp_ld_f64 rPtr rJ i.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+            (list_lt P.n hrJL hiLt) ?_
+          fsteps_straight; exact ih5 (i + 1#64, _, _, ())
+            (by dsimp only; rw [hi1]; exact nat_sub_succ_lt hiLt)
+            (by dsimp only; rw [hi1]; exact hiLt)
+        · fsteps_straight
+          refine wp_ld_i64_eq probPtr _ 7 ps.pRho (fperm% hm4U) rfl (lt13 rfl rfl) rfl ?_
+          fsteps_straight
+          refine wp_ld_f64 ps.pRho pb.rhoWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+            (list_lt P.p hRhoLen hjLt4) ?_
           fsteps_straight; c0_hstep; fsteps_straight
-          have hJloop : ∀ (iVal : BitVec 64) (bU rU : List (BitVec 64)) (mU : Mem 64),
+          have hJcurv : ∀ (iVal : BitVec 64) (bU rU : List (BitVec 64)) (mU : Mem 64),
               bU.length = P.p → rU.length = P.n →
               PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
-                ps pb lam0Ws assignBs bU thetaWs rU Rng mU → J (iVal, ()) mU := by
-            intro iVal bU rU mU hbU hrU hmU
-            apply hJ (iVal, ()) mU; apply wp_blocks_get_here; fsteps_straight
-            refine ih4 (j + 1#64, iVal, ()) mU
-              (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt4)
-              ⟨by rw [hj1]; exact hjLt4, bU, rU, hbU, hrU, hmU⟩
+                ps pb lam0Ws assignBs bU thetaWs rU Rng mU → J (iVal, ()) mU :=
+            fun iVal bU rU mU hbU hrU hmU => hJ (iVal, ()) mU <| Kit.wp_blocks_get_here <| by
+              fsteps_straight; exact hJloop iVal bU rU mU hbU hrU hmU
           clear hJ; fguard => _ _
-          · fsteps_straight
-            refine wp_ld_i64_eq probPtr _ 3 ps.pX (fperm% hm4U) rfl (list_lt 13 rfl (by decide))
-              rfl ?_
-            fsteps_straight
-            refine wp_loop_inv_same (ts := [i64, f64, f64]) (fun (i, _, _, ()) => i.toNat ≤ P.n)
-              (fun (i, _, _, ()) => P.n - i.toNat)
-              (fun Jt hJt => ?_) (fun Jt (i, x2, xr, ()) hiLe5 ih5 => ?_)
-            · fsteps_straight; exact hJt (0#64, 0#64, 0#64, ()) (Nat.zero_le _)
-            · fsteps_straight; fguard => hiLtBv _
-              · have hiLt : i.toNat < P.n := hPn ▸ hiLtBv
-                have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
-                  bv64_add1_of_lt hiLt hPnMax (by decide)
-                fsteps_straight
-                refine wp_ld_f64 ps.pX pb.xWs (j.toNat * P.n + i.toNat) (fperm% hm4U)
-                  (bv64_addr_col_row ps.pX j ps.n i hPn)
-                  (list_lt (P.n * P.p) hXLen (col_row_lt hjLt4 hiLt)) ?_
-                fsteps_straight; refine wp_ld_f64 rPtr rJ i.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                  (list_lt P.n hrJL hiLt) ?_
-                fsteps_straight; exact ih5 (i + 1#64, _, _, ())
-                  (by dsimp only; rw [hi1]; exact nat_sub_succ_lt hiLt)
-                  (by dsimp only; rw [hi1]; exact hiLt)
-              · fsteps_straight
-                refine wp_ld_i64_eq probPtr _ 7 ps.pRho (fperm% hm4U) rfl
-                  (list_lt 13 rfl (by decide)) rfl ?_
-                fsteps_straight
-                refine wp_ld_f64 ps.pRho pb.rhoWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                  (list_lt P.p hRhoLen hjLt4) ?_
-                fsteps_straight; c0_hstep; fsteps_straight
-                have hJcurv : ∀ (iVal : BitVec 64) (bU rU : List (BitVec 64)) (mU : Mem 64),
-                    bU.length = P.p → rU.length = P.n →
-                    PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
-                      ps pb lam0Ws assignBs bU thetaWs rU Rng mU → J (iVal, ()) mU := by
-                  intro iVal bU rU mU hbU hrU hmU
-                  apply hJ (iVal, ()) mU; apply wp_blocks_get_here; fsteps_straight
-                  exact hJloop iVal bU rU mU hbU hrU hmU
-                clear hJ; fguard => _ _
-                · fsteps_straight; fguard => _ _
-                  · fsteps_straight
-                    refine wp_ld_f64 betaPtr bJ j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                      (list_lt P.p hbJL hjLt4) ?_
-                    fsteps_straight; refine wp_ld_i64_eq probPtr _ 5 ps.pLamPos (fperm% hm4U) rfl
-                      (list_lt 13 rfl (by decide)) rfl ?_
-                    fsteps_straight
-                    refine wp_ld_f64 ps.pLamPos pb.lpWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                      (list_lt P.p hLpLen hjLt4) ?_
-                    fsteps_straight; refine wp_ld_i64_eq probPtr _ 6 ps.pLamNeg (fperm% hm4U) rfl
-                      (list_lt 13 rfl (by decide)) rfl ?_
-                    fsteps_straight
-                    refine wp_ld_f64 ps.pLamNeg pb.lnWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                      (list_lt P.p hLnLen hjLt4) ?_
-                    fsteps_straight; c0_hstep; fsteps_straight
-                    have hJxunc : ∀ xunc : BitVec 64, J (xunc, ()) m4 := fun xunc => by
-                      apply hJ (xunc, ()) m4; apply wp_blocks_get_here; fsteps_straight
-                      c0_hstep; fsteps_straight
-                      have hJlo : ∀ z0 : BitVec 64, J (z0, ()) m4 := fun z0 => by
-                        apply hJ (z0, ()) m4; apply wp_blocks_get_here; fsteps_straight
-                        c0_hstep; fsteps_straight
-                        have hJz1 : ∀ z1 : BitVec 64, J (z1, ()) m4 := fun z1 => by
-                          apply hJ (z1, ()) m4; apply wp_blocks_get_here; fsteps_straight
-                          c0_hstep; fsteps_straight
-                          have hJbnew : ∀ bnew : BitVec 64, J (bnew, ()) m4 := fun bnew => by
-                            apply hJ (bnew, ()) m4; apply wp_blocks_get_here; fsteps_straight
-                            c0_hstep; fsteps_straight
-                            have hJupd : ∀ (iVal : BitVec 64) (bU rU : List (BitVec 64))
-                                (mU : Mem 64), bU.length = P.p → rU.length = P.n →
-                                PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
-                                  ps pb lam0Ws assignBs bU thetaWs rU Rng mU →
-                                J (iVal, ()) mU := by
-                              intro iVal bU rU mU hbU hrU hmU
-                              apply hJ (iVal, ()) mU; apply wp_blocks_get_here; fsteps_straight
-                              exact hJcurv iVal bU rU mU hbU hrU hmU
-                            clear hJ; fguard => _ _
-                            · fsteps_straight; fguard => _ _
-                              · fsteps_straight
-                                refine wp_st_f64 betaPtr bJ j.toNat (fperm% hm4U)
-                                  (bv64_addr_idx _ _) (list_lt P.p hbJL hjLt4) fun m4' hm4' => ?_
-                                have hm4'P : PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr
-                                    rPtr ps pb lam0Ws assignBs (bJ.set j.toNat bnew) thetaWs rJ
-                                    Rng m4' := by
-                                  unfold PropExpMem; exact fperm% hm4'
-                                fsteps_straight; refine wp_loop_inv (ts := [i64])
-                                  (fun (iR, ()) mR => iR.toNat ≤ P.n ∧ ∃ rU : List (BitVec 64),
-                                    rU.length = P.n ∧
-                                    PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
-                                      ps pb lam0Ws assignBs (bJ.set j.toNat bnew) thetaWs rU
-                                      Rng mR)
-                                  (fun (iR, ()) _ => P.n - iR.toNat)
-                                  (fun JtR hJtR => ?_) (fun JtR (iR, ()) mR hinvR ihR => ?_)
+          · fsteps_straight; fguard => _ _
+            · fsteps_straight
+              refine wp_ld_f64 betaPtr bJ j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+                (list_lt P.p hbJL hjLt4) ?_
+              fsteps_straight
+              refine wp_ld_i64_eq probPtr _ 5 ps.pLamPos (fperm% hm4U) rfl (lt13 rfl rfl) rfl ?_
+              fsteps_straight
+              refine wp_ld_f64 ps.pLamPos pb.lpWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+                (list_lt P.p hLpLen hjLt4) ?_
+              fsteps_straight
+              refine wp_ld_i64_eq probPtr _ 6 ps.pLamNeg (fperm% hm4U) rfl (lt13 rfl rfl) rfl ?_
+              fsteps_straight
+              refine wp_ld_f64 ps.pLamNeg pb.lnWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+                (list_lt P.p hLnLen hjLt4) ?_
+              fsteps_straight; c0_hstep; fsteps_straight
+              have hJxunc : ∀ xunc : BitVec 64, J (xunc, ()) m4 := fun xunc =>
+                hJ (xunc, ()) m4 <| Kit.wp_blocks_get_here <| by
+                  fsteps_straight; c0_hstep; fsteps_straight
+                  have hJlo : ∀ z0 : BitVec 64, J (z0, ()) m4 := fun z0 =>
+                    hJ (z0, ()) m4 <| Kit.wp_blocks_get_here <| by
+                      fsteps_straight; c0_hstep; fsteps_straight
+                      have hJz1 : ∀ z1 : BitVec 64, J (z1, ()) m4 := fun z1 =>
+                        hJ (z1, ()) m4 <| Kit.wp_blocks_get_here <| by
+                          fsteps_straight; c0_hstep; fsteps_straight
+                          have hJbnew : ∀ bnew : BitVec 64, J (bnew, ()) m4 := fun bnew =>
+                            hJ (bnew, ()) m4 <| Kit.wp_blocks_get_here <| by
+                              fsteps_straight; c0_hstep; fsteps_straight
+                              have hJupd : ∀ (iVal : BitVec 64) (bU rU : List (BitVec 64))
+                                  (mU : Mem 64), bU.length = P.p → rU.length = P.n →
+                                  PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
+                                    ps pb lam0Ws assignBs bU thetaWs rU Rng mU →
+                                  J (iVal, ()) mU :=
+                                fun iVal bU rU mU hbU hrU hmU =>
+                                  hJ (iVal, ()) mU <| Kit.wp_blocks_get_here <| by
+                                    fsteps_straight; exact hJcurv iVal bU rU mU hbU hrU hmU
+                              clear hJ; fguard => _ _
+                              · fsteps_straight; fguard => _ _
                                 · fsteps_straight
-                                  exact hJtR (0#64, ()) m4' ⟨Nat.zero_le _, rJ, hrJL, hm4'P⟩
-                                · rcases hinvR with ⟨hiRL, rU, hrUL, hmR⟩
+                                  refine wp_st_f64 betaPtr bJ j.toNat (fperm% hm4U)
+                                    (bv64_addr_idx _ _) (list_lt P.p hbJL hjLt4) fun m4' hm4' => ?_
+                                  have hm4'P : PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr
+                                      rPtr ps pb lam0Ws assignBs (bJ.set j.toNat bnew) thetaWs rJ
+                                      Rng m4' := by unfold PropExpMem; exact fperm% hm4'
+                                  fsteps_straight; refine wp_loop_inv (ts := [i64])
+                                    (fun (iR, ()) mR => iR.toNat ≤ P.n ∧ ∃ rU : List (BitVec 64),
+                                      rU.length = P.n ∧
+                                      PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
+                                        ps pb lam0Ws assignBs (bJ.set j.toNat bnew) thetaWs rU
+                                        Rng mR)
+                                    (fun (iR, ()) _ => P.n - iR.toNat)
+                                    (fun JtR hJtR => by
+                                      fsteps_straight
+                                      exact hJtR (0#64, ()) m4' ⟨Nat.zero_le _, rJ, hrJL, hm4'P⟩)
+                                    (fun JtR (iR, ()) mR ⟨hiRL, rU, hrUL, hmR⟩ ihR => ?_)
                                   fsteps_straight; fguard => hiRLtBv _
                                   · have hiRLt : iR.toNat < P.n := hPn ▸ hiRLtBv
                                     have hiR1 : (iR + 1#64).toNat = iR.toNat + 1 :=
@@ -259,94 +258,85 @@ private theorem prop_cd_wp {Γ : Env} {Q : Post []} {X : XPost}
                                         by unfold PropExpMem; exact fperm% hmR'⟩
                                   · exact hJupd _ (bJ.set j.toNat bnew) rU mR
                                       (by rw [List.length_set]; exact hbJL) hrUL hmR
+                                · exact hJupd _ bJ rJ m4 hbJL hrJL hm4
                               · exact hJupd _ bJ rJ m4 hbJL hrJL hm4
-                            · exact hJupd _ bJ rJ m4 hbJL hrJL hm4
                           clear hJ; fguard => _ _
                           · fsteps_straight; fguard => _ _
                             · c0_hstep; fsteps_straight
-                              have hJpen : ∀ pen1 : BitVec 64, J (pen1, ()) m4 := fun pen1 => by
-                                apply hJ (pen1, ()) m4; apply wp_blocks_get_here; fsteps_straight
-                                refine wp_ld_f64 lam0Ptr lam0Ws j.toNat (fperm% hm4U)
-                                  (bv64_addr_idx _ _) (list_lt P.p hlamLen hjLt4) ?_
-                                fsteps_straight; c0_hstep; fsteps_straight
-                                have hJo : ∀ v : BitVec 64, J (v, ()) m4 := fun v => by
-                                  apply hJ (v, ()) m4; apply wp_blocks_get_here; fsteps_straight
-                                  exact hJbnew v
-                                clear hJ; fguard => _ _
-                                · fsteps_straight; exact hJo _
-                                · fsteps_straight; exact hJo _
-                              clear hJ; fguard => _ _
-                              · fsteps_straight; exact hJpen _
-                              · fsteps_straight; exact hJpen _
+                              have hJpen : ∀ pen1 : BitVec 64, J (pen1, ()) m4 := fun pen1 =>
+                                hJ (pen1, ()) m4 <| Kit.wp_blocks_get_here <| by
+                                  fsteps_straight
+                                  refine wp_ld_f64 lam0Ptr lam0Ws j.toNat (fperm% hm4U)
+                                    (bv64_addr_idx _ _) (list_lt P.p hlamLen hjLt4) ?_
+                                  fsteps_straight; c0_hstep; fsteps_straight
+                                  have hJo : ∀ v : BitVec 64, J (v, ()) m4 := fun v =>
+                                    hJ (v, ()) m4 <| Kit.wp_blocks_get_here <| by
+                                      fsteps_straight; exact hJbnew v
+                                  clear hJ; fguard => _ _ <;> (fsteps_straight; exact hJo _)
+                              clear hJ; fguard => _ _ <;> (fsteps_straight; exact hJpen _)
                             · fsteps_straight; exact hJbnew _
                           · fsteps_straight; exact hJbnew _
-                        clear hJ
-                        refine wp_ld_i64_eq probPtr _ 9 ps.pHi (fperm% hm4U) rfl
-                          (list_lt 13 rfl (by decide)) rfl ?_
+                      clear hJ
+                      refine wp_ld_i64_eq probPtr _ 9 ps.pHi (fperm% hm4U) rfl (lt13 rfl rfl) rfl ?_
+                      fsteps_straight
+                      refine wp_ld_f64 ps.pHi pb.hiWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+                        (list_lt P.p hHiLen hjLt4) ?_
+                      fsteps_straight; fguard => _ _
+                      · fsteps_straight
+                        refine wp_ld_i64_eq probPtr _ 9 ps.pHi (fperm% hm4U) rfl (lt13 rfl rfl)
+                          rfl ?_
                         fsteps_straight
                         refine wp_ld_f64 ps.pHi pb.hiWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
                           (list_lt P.p hHiLen hjLt4) ?_
-                        fsteps_straight; fguard => _ _
-                        · fsteps_straight
-                          refine wp_ld_i64_eq probPtr _ 9 ps.pHi (fperm% hm4U) rfl
-                            (list_lt 13 rfl (by decide)) rfl ?_
-                          fsteps_straight
-                          refine wp_ld_f64 ps.pHi pb.hiWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                            (list_lt P.p hHiLen hjLt4) ?_
-                          fsteps_straight; exact hJz1 _
-                        · fsteps_straight; exact hJz1 _
-                      clear hJ
-                      refine wp_ld_i64_eq probPtr _ 8 ps.pLo (fperm% hm4U) rfl
-                        (list_lt 13 rfl (by decide)) rfl ?_
-                      fsteps_straight
-                      refine wp_ld_f64 ps.pLo pb.loWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                        (list_lt P.p hLoLen hjLt4) ?_
-                      fsteps_straight; fguard => _ _
-                      · fsteps_straight
-                        refine wp_ld_i64_eq probPtr _ 8 ps.pLo (fperm% hm4U) rfl
-                          (list_lt 13 rfl (by decide)) rfl ?_
-                        fsteps_straight
-                        refine wp_ld_f64 ps.pLo pb.loWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
-                          (list_lt P.p hLoLen hjLt4) ?_
-                        fsteps_straight; exact hJlo _
-                      · fsteps_straight; exact hJlo _
-                    clear hJ; fguard => _ _
-                    · fsteps_straight; exact hJxunc _
-                    · c0_hstep; fsteps_straight
-                      have hJx2 : ∀ v : BitVec 64, J (v, ()) m4 := fun v => by
-                        apply hJ (v, ()) m4; apply wp_blocks_get_here; fsteps_straight
-                        exact hJxunc v
-                      clear hJ; fguard => _ _
-                      · fsteps_straight; exact hJx2 _
-                      · fsteps_straight; exact hJx2 _
-                  · exact hJcurv _ bJ rJ m4 hbJL hrJL hm4
-                · exact hJcurv _ bJ rJ m4 hbJL hrJL hm4
-          · exact hJloop _ bJ rJ m4 hbJL hrJL hm4
-        · fsteps_straight; have hsw1 : (sw + 1#32).toNat = sw.toNat + 1 := bv32_add1_lt24 hswLt
-          exact ih3 (_, _, sw + 1#32, ()) m4
-            (by dsimp only; rw [hsw1]; exact nat_sub_succ_lt hswLt)
-            ⟨by rw [hsw1]; exact hswLt, bJ, rJ, hbJL, hrJL, hm4⟩
-    · refine wp_loop_inv (ts := [i64])
-        (fun (i, ()) m5 => i.toNat ≤ P.n ∧ ∃ tW : List (BitVec 64), tW.length = P.n ∧
-          PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
-            ps pb lam0Ws assignBs bS tW rS Rng m5)
-        (fun (i, ()) _ => P.n - i.toNat)
-        (fun Jt hJt => ?_) (fun Jt (i, ()) m5 hinv5 ih5 => ?_)
-      · fsteps_straight; exact hJt (0#64, ()) m3 ⟨Nat.zero_le _, thetaWs, hthetaLen, hm3⟩
-      · rcases hinv5 with ⟨hiLe5, tW, htWL, hm5⟩; fsteps_straight; fguard => hiLtBv _
-        · have hiLt : i.toNat < P.n := hPn ▸ hiLtBv
-          have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
-            bv64_add1_of_lt hiLt hPnMax (by decide)
-          have hm5U := hm5; unfold PropExpMem at hm5U; fsteps_straight
-          refine wp_ld_f64 rPtr rS i.toNat (fperm% hm5U) (bv64_addr_idx _ _)
-            (list_lt P.n hrSL hiLt) ?_
-          fsteps_straight; refine wp_st_f64 thetaPtr tW i.toNat (fperm% hm5U) (bv64_addr_idx _ _)
-            (list_lt P.n htWL hiLt) fun m5' hm5' => ?_
-          fsteps_straight
-          exact ih5 (i + 1#64, ()) m5' (by dsimp only; rw [hi1]; exact nat_sub_succ_lt hiLt)
-            ⟨by rw [hi1]; exact hiLt, tW.set i.toNat (rS[i.toNat]'(list_lt P.n hrSL hiLt)),
-              by rw [List.length_set]; exact htWL, by unfold PropExpMem; exact fperm% hm5'⟩
-        · fsteps_straight; exact hQ bS tW rS m5 hbSL htWL hrSL hm5
+                        fsteps_straight; exact hJz1 _
+                      · fsteps_straight; exact hJz1 _
+                  clear hJ
+                  refine wp_ld_i64_eq probPtr _ 8 ps.pLo (fperm% hm4U) rfl (lt13 rfl rfl) rfl ?_
+                  fsteps_straight
+                  refine wp_ld_f64 ps.pLo pb.loWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+                    (list_lt P.p hLoLen hjLt4) ?_
+                  fsteps_straight; fguard => _ _
+                  · fsteps_straight
+                    refine wp_ld_i64_eq probPtr _ 8 ps.pLo (fperm% hm4U) rfl (lt13 rfl rfl) rfl ?_
+                    fsteps_straight
+                    refine wp_ld_f64 ps.pLo pb.loWs j.toNat (fperm% hm4U) (bv64_addr_idx _ _)
+                      (list_lt P.p hLoLen hjLt4) ?_
+                    fsteps_straight; exact hJlo _
+                  · fsteps_straight; exact hJlo _
+              clear hJ; fguard => _ _
+              · fsteps_straight; exact hJxunc _
+              · c0_hstep; fsteps_straight
+                have hJx2 : ∀ v : BitVec 64, J (v, ()) m4 := fun v =>
+                  hJ (v, ()) m4 <| Kit.wp_blocks_get_here <| by fsteps_straight; exact hJxunc v
+                clear hJ; fguard => _ _ <;> (fsteps_straight; exact hJx2 _)
+            · exact hJcurv _ bJ rJ m4 hbJL hrJL hm4
+          · exact hJcurv _ bJ rJ m4 hbJL hrJL hm4
+      · exact hJloop _ bJ rJ m4 hbJL hrJL hm4
+    · fsteps_straight; have hsw1 : (sw + 1#32).toNat = sw.toNat + 1 := bv32_add1_lt24 hswLt
+      exact ih3 (_, _, sw + 1#32, ()) m4
+        (by dsimp only; rw [hsw1]; exact nat_sub_succ_lt hswLt)
+        ⟨by rw [hsw1]; exact hswLt, bJ, rJ, hbJL, hrJL, hm4⟩
+  · refine wp_loop_inv (ts := [i64])
+      (fun (i, ()) m5 => i.toNat ≤ P.n ∧ ∃ tW : List (BitVec 64), tW.length = P.n ∧
+        PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
+          ps pb lam0Ws assignBs bS tW rS Rng m5)
+      (fun (i, ()) _ => P.n - i.toNat)
+      (fun Jt hJt => by
+        fsteps_straight; exact hJt (0#64, ()) m3 ⟨Nat.zero_le _, thetaWs, hthetaLen, hm3⟩)
+      (fun Jt (i, ()) m5 ⟨hiLe5, tW, htWL, hm5⟩ ih5 => ?_)
+    fsteps_straight; fguard => hiLtBv _
+    · have hiLt : i.toNat < P.n := hPn ▸ hiLtBv
+      have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_of_lt hiLt hPnMax (by decide)
+      have hm5U := hm5; unfold PropExpMem at hm5U; fsteps_straight
+      refine wp_ld_f64 rPtr rS i.toNat (fperm% hm5U) (bv64_addr_idx _ _)
+        (list_lt P.n hrSL hiLt) ?_
+      fsteps_straight; refine wp_st_f64 thetaPtr tW i.toNat (fperm% hm5U) (bv64_addr_idx _ _)
+        (list_lt P.n htWL hiLt) fun m5' hm5' => ?_
+      fsteps_straight
+      exact ih5 (i + 1#64, ()) m5' (by dsimp only; rw [hi1]; exact nat_sub_succ_lt hiLt)
+        ⟨by rw [hi1]; exact hiLt, tW.set i.toNat (rS[i.toNat]'(list_lt P.n hrSL hiLt)),
+          by rw [List.length_set]; exact htWL, by unfold PropExpMem; exact fperm% hm5'⟩
+    · fsteps_straight; exact hQ bS tW rS m5 hbSL htWL hrSL hm5
 
 public theorem bwen_l0_vsolv_node_propose_wp (Γ : Env) :
     ∀ xs m Q X, bwenL0VsolvNodeProposeSpec xs m Q X →
@@ -354,7 +344,7 @@ public theorem bwen_l0_vsolv_node_propose_wp (Γ : Env) :
   rintro ⟨probPtr, lam0Ptr, assignPtr, betaPtr, thetaPtr, rPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, lam0, lam0Ws, betaWs, thetaWs, rWs, assignBs, R, hm, hVal, hL0Val,
       hlamLen, hassLen, _, hbetaLen, hthetaLen, hrLen, hQ⟩
-  unfold Func.wp bwen_l0_vsolv_node_propose_body; have hPn : ps.n.toNat = P.n := hVal.1
+  dsimp only [Func.wp, bwen_l0_vsolv_node_propose_body]; have hPn : ps.n.toNat = P.n := hVal.1
   have hPp : ps.p.toNat = P.p := hVal.2.1; have hPnMax : P.n ≤ bwenMaxDim := P.hn.2
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
   have hYLen : pb.yWs.length = P.n := hVal.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -362,51 +352,50 @@ public theorem bwen_l0_vsolv_node_propose_wp (Γ : Env) :
     prop_mem_equiv probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr ps pb lam0Ws assignBs R
   have hm0 := (hEq betaWs thetaWs rWs mem).mp hm; have hm0U := hm0; unfold PropExpMem at hm0U
   fsteps_straight; refine wp_ld_i64_eq probPtr _ 0 ps.n (fperm% hm0U) (bv64_addr_zero _)
-    (list_lt 13 rfl (by decide)) rfl ?_
-  fsteps_straight
-  refine wp_ld_i64_eq probPtr _ 1 ps.p (fperm% hm0U) rfl (list_lt 13 rfl (by decide)) rfl ?_
+    (lt13 rfl rfl) rfl ?_
+  fsteps_straight; refine wp_ld_i64_eq probPtr _ 1 ps.p (fperm% hm0U) rfl (lt13 rfl rfl) rfl ?_
   fsteps_straight; refine wp_loop_inv (ts := [i64])
     (fun (j, ()) m1 => j.toNat ≤ P.p ∧ ∃ bW : List (BitVec 64), bW.length = P.p ∧
       PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
         ps pb lam0Ws assignBs bW thetaWs rWs Rng m1)
     (fun (j, ()) _ => P.p - j.toNat)
-    (fun Jt hJt => ?_) (fun Jt (j, ()) m1 hinv1 ih1 => ?_)
-  · fsteps_straight; exact hJt (0#64, ()) mem ⟨Nat.zero_le _, betaWs, hbetaLen, hm0⟩
-  · rcases hinv1 with ⟨hjLe, bW, hbLen, hm1⟩; fsteps_straight; fguard => hjLtBv _
-    · have hjLt : j.toNat < P.p := hPp ▸ hjLtBv
-      have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt hPpMax (by decide)
-      have hm1U := hm1; unfold PropExpMem at hm1U; fsteps_straight
-      refine wp_st_f64 betaPtr bW j.toNat (fperm% hm1U) (bv64_addr_idx _ _)
-        (list_lt P.p hbLen hjLt) fun m1' hm1' => ?_
+    (fun Jt hJt => by
+      fsteps_straight; exact hJt (0#64, ()) mem ⟨Nat.zero_le _, betaWs, hbetaLen, hm0⟩)
+    (fun Jt (j, ()) m1 ⟨hjLe, bW, hbLen, hm1⟩ ih1 => ?_)
+  fsteps_straight; fguard => hjLtBv _
+  · have hjLt : j.toNat < P.p := hPp ▸ hjLtBv
+    have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt hPpMax (by decide)
+    have hm1U := hm1; unfold PropExpMem at hm1U; fsteps_straight
+    refine wp_st_f64 betaPtr bW j.toNat (fperm% hm1U) (bv64_addr_idx _ _)
+      (list_lt P.p hbLen hjLt) fun m1' hm1' => ?_
+    fsteps_straight
+    exact ih1 (j + 1#64, ()) m1' (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt)
+      ⟨by rw [hj1]; exact hjLt, bW.set j.toNat 0#64, by rw [List.length_set]; exact hbLen,
+        by unfold PropExpMem; exact fperm% hm1'⟩
+  · fsteps_straight
+    refine wp_loop_inv (ts := [i64])
+      (fun (i, ()) m2 => i.toNat ≤ P.n ∧ ∃ rW : List (BitVec 64), rW.length = P.n ∧
+        PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
+          ps pb lam0Ws assignBs bW thetaWs rW Rng m2)
+      (fun (i, ()) _ => P.n - i.toNat)
+      (fun Jt hJt => by fsteps_straight; exact hJt (0#64, ()) m1 ⟨Nat.zero_le _, rWs, hrLen, hm1⟩)
+      (fun Jt (i, ()) m2 ⟨hiLe, rW, hrL, hm2⟩ ih2 => ?_)
+    fsteps_straight; fguard => hiLtBv _
+    · have hiLt : i.toNat < P.n := hPn ▸ hiLtBv
+      have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_of_lt hiLt hPnMax (by decide)
+      have hm2U := hm2; unfold PropExpMem at hm2U; fsteps_straight
+      refine wp_ld_i64_eq probPtr _ 4 ps.pY (fperm% hm2U) rfl (lt13 rfl rfl) rfl ?_
+      fsteps_straight; refine wp_ld_f64 ps.pY pb.yWs i.toNat (fperm% hm2U) (bv64_addr_idx _ _)
+        (list_lt P.n hYLen hiLt) ?_
+      fsteps_straight; refine wp_st_f64 rPtr rW i.toNat (fperm% hm2U) (bv64_addr_idx _ _)
+        (list_lt P.n hrL hiLt) fun m2' hm2' => ?_
       fsteps_straight
-      exact ih1 (j + 1#64, ()) m1' (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt)
-        ⟨by rw [hj1]; exact hjLt, bW.set j.toNat 0#64, by rw [List.length_set]; exact hbLen,
-          by unfold PropExpMem; exact fperm% hm1'⟩
-    · fsteps_straight
-      refine wp_loop_inv (ts := [i64])
-        (fun (i, ()) m2 => i.toNat ≤ P.n ∧ ∃ rW : List (BitVec 64), rW.length = P.n ∧
-          PropExpMem probPtr lam0Ptr assignPtr betaPtr thetaPtr rPtr
-            ps pb lam0Ws assignBs bW thetaWs rW Rng m2)
-        (fun (i, ()) _ => P.n - i.toNat)
-        (fun Jt hJt => ?_) (fun Jt (i, ()) m2 hinv2 ih2 => ?_)
-      · fsteps_straight; exact hJt (0#64, ()) m1 ⟨Nat.zero_le _, rWs, hrLen, hm1⟩
-      · rcases hinv2 with ⟨hiLe, rW, hrL, hm2⟩; fsteps_straight; fguard => hiLtBv _
-        · have hiLt : i.toNat < P.n := hPn ▸ hiLtBv
-          have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_of_lt hiLt hPnMax (by decide)
-          have hm2U := hm2; unfold PropExpMem at hm2U; fsteps_straight
-          refine wp_ld_i64_eq probPtr _ 4 ps.pY (fperm% hm2U) rfl
-            (list_lt 13 rfl (by decide)) rfl ?_
-          fsteps_straight; refine wp_ld_f64 ps.pY pb.yWs i.toNat (fperm% hm2U) (bv64_addr_idx _ _)
-            (list_lt P.n hYLen hiLt) ?_
-          fsteps_straight; refine wp_st_f64 rPtr rW i.toNat (fperm% hm2U) (bv64_addr_idx _ _)
-            (list_lt P.n hrL hiLt) fun m2' hm2' => ?_
-          fsteps_straight
-          exact ih2 (i + 1#64, ()) m2' (by dsimp only; rw [hi1]; exact nat_sub_succ_lt hiLt)
-            ⟨by rw [hi1]; exact hiLt, rW.set i.toNat (pb.yWs[i.toNat]'(list_lt P.n hYLen hiLt)),
-              by rw [List.length_set]; exact hrL, by unfold PropExpMem; exact fperm% hm2'⟩
-        · exact prop_cd_wp hVal hL0Val rfl rfl hlamLen hassLen hbLen hthetaLen hrL hm2
-            fun b' t' r' m' hb' ht' hr' hm' =>
-              hQ b' t' r' m' hb' ht' hr' ((hEq b' t' r' m').mpr hm')
+      exact ih2 (i + 1#64, ()) m2' (by dsimp only; rw [hi1]; exact nat_sub_succ_lt hiLt)
+        ⟨by rw [hi1]; exact hiLt, rW.set i.toNat (pb.yWs[i.toNat]'(list_lt P.n hYLen hiLt)),
+          by rw [List.length_set]; exact hrL, by unfold PropExpMem; exact fperm% hm2'⟩
+    · exact prop_cd_wp hVal hL0Val rfl rfl hlamLen hassLen hbLen hthetaLen hrL hm2
+        fun b' t' r' m' hb' ht' hr' hm' =>
+          hQ b' t' r' m' hb' ht' hr' ((hEq b' t' r' m').mpr hm')
 
 #assert_std3 bwen_l0_vsolv_node_propose_wp
 

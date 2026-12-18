@@ -16,12 +16,7 @@ meta import LeanQbe.T.Examples.Cec.ShardCover
 meta import LeanQbe.T.Examples.Cec.Seq.AigerEncode
 meta import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 meta import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
-/-!
-# Tier-1 JIT-Attested CEC Meta Combinators & Tactics (`JitCecCore`)
-Thin Tier-1 `LeanQbe.Attest.runExec` / `runExecBatch` meta combinators and tactics (`jit_cecfd_*`)
-over the pure `<= std3` Tier-0 theorem core `LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore`
-(in `LeanQbe/T/Examples/Quartz/Bao1x/Netlist/CecCore.lean`).
--/
+/-! Tier-1 `JitCecCore`: `runExec`/`runExecBatch` & `jit_cecfd_*` over Tier-0 `CecCore`. -/
 set_option autoImplicit false
 namespace JitCecCore
 open Lean Lean.Meta Lean.Elab Lean.Elab.Tactic LeanQbe.T.Native LeanQbe.T.Examples.Bitblast.Ref
@@ -45,7 +40,6 @@ export CecCore (encodeFdPairPackSized encodeFdPairPackAigerSized encodeFdPairPac
   idPermRMap_matches miterEquiv_of_combStepMiter_evalComb AttestedCombShardPack
   attestedCombShardPack_of_cecFdPost quartzSeq_bvTraceEquiv_elabNetlist_of_trim_cover)
 end
-/-! ## 5. Reusable `runExec` / `runExecBatch` Meta Combinators & Tactics -/
 meta section
 /-- Kind of attested execution observation axiom minted by `LeanQbe.Attest`. -/
 public inductive AttestObsKind where | native | interp deriving Repr, BEq, DecidableEq
@@ -219,16 +213,18 @@ private def checkObsTypeShape (axEnv : Environment) (kind : AttestObsKind) (ax :
       let imgNames := extractInterpImgNames lhsArgs[0]!
       unless imgNames.any allowed.contains do
         .error s!"disallowed interp image {imgNames} in _interp_obs {ax} (want: {allowed})"
-private def collectInitMods (env : Environment) : Std.HashSet Name := Id.run do
-  let mut (s, q) : Std.HashSet Name × Array Name :=
-    ({}, if (env.getModuleIdx? `Init).isSome then #[`Init] else #[])
-  while !q.isEmpty do
-    let m := q.back!; q := q.pop
-    unless s.contains m do
-      s := s.insert m
-      if let some d := (env.getModuleIdx? m).bind (env.header.moduleData[·]?) then
-        for imp in d.imports do if !s.contains imp.module then q := q.push imp.module
-  return s
+private def collectInitMods (e : Environment) (fb : Std.HashSet Name := {}) : Std.HashSet Name :=
+  if (e.getModuleIdx? `Init).isNone then
+    e.header.moduleNames.foldl (init := {}) fun s m => if fb.contains m then s.insert m else s
+  else Id.run do
+    let mut (s, q) : Std.HashSet Name × Array Name := ({}, #[`Init])
+    while !q.isEmpty do
+      let m := q.back!; q := q.pop
+      if !s.contains m then
+        s := s.insert m
+        if let some d := (e.getModuleIdx? m).bind (e.header.moduleData[·]?) then
+          for imp in d.imports do if !s.contains imp.module then q := q.push imp.module
+    return s
 private def collectStdMods (env : Environment) : IO (Std.HashSet Name) := do
   let (sp, pfx) ← try
     let sr ← Lean.findSysroot
@@ -240,7 +236,8 @@ private def collectStdMods (env : Environment) : IO (Std.HashSet Name) := do
   let some p := pfx | return {}
   env.header.moduleNames.foldlM (init := ({} : Std.HashSet Name)) fun s m => do
     let t := m.toString
-    if !s.contains m && (t.startsWith "Std.Data." || t.startsWith "Std.Internal.List.") then
+    if !s.contains m && (t.startsWith "Std.Data." || t.startsWith "Std.Internal.List." ||
+        m == `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic) then
       if let some f ← sp.findWithExt "olean" m then
         if ← (try (·.toString.startsWith p) <$> IO.FS.realPath f catch _ => pure false) then
           return s.insert m
@@ -256,13 +253,21 @@ private def isTrustedOpaqueEnv (initMods : Std.HashSet Name) (env : Environment)
       alsoWF (env.contains (c ++ `_unsafe_rec)) (Lean.isExtern env c) c
 private def peelNLams : Nat → Lean.Expr → Option Lean.Expr
   | 0, e => some e | k + 1, .lam _ _ b _ => peelNLams k b | _, _ => none
-private def isGenuineCasesOn (env : Environment) (casesOnNm : Name) : Bool :=
+private def isSpecialOverride3 (sm : Std.HashSet Name) (e : Environment) (c imp : Name)
+    (lp : List Name) (ty : Lean.Expr) :=
+  sm.contains `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic &&
+    LeanQbe.T.Native.Std3Guard.classifySpecialImpl (fun _ => false) (obsModName? e) c imp == 3 &&
+    !Lean.isExtern e imp && (Lean.Compiler.getImplementedBy? e imp).isNone &&
+    match e.find? imp with | some (.defnInfo v) => v.levelParams == lp && v.type == ty | _ => false
+private def isGenuineCasesOn (env : Environment) (casesOnNm : Name)
+    (sm : Std.HashSet Name := {}) : Bool :=
   match casesOnNm with
   | .str ind "casesOn" => match env.find? ind, env.find? casesOnNm with
     | some (.inductInfo iv), some (.defnInfo cov) =>
       Lean.isCasesOnRecursor env casesOnNm && env.getModuleIdxFor? casesOnNm ==
         env.getModuleIdxFor? ind && !iv.isUnsafe && cov.safety == .safe &&
-        !Lean.isExtern env casesOnNm && (Lean.Compiler.getImplementedBy? env casesOnNm).isNone &&
+        !Lean.isExtern env casesOnNm && (Lean.Compiler.getImplementedBy? env casesOnNm).all
+          (isSpecialOverride3 sm env casesOnNm · cov.levelParams cov.type) &&
       match Lean.mkCasesOnImp env.checked.get ind with
       | .ok (.defnDecl want) =>
         cov.levelParams == want.levelParams && cov.type == want.type && cov.value == want.value
@@ -312,16 +317,22 @@ where
           (!isOpEnv env cur curCi || isTrustedOpaqueEnv initMods env false cur curCi) &&
           match Lean.Compiler.getImplementedBy? env cur with
           | some nxt => go k nxt (seen.insert cur) | none => true
-private def isAllowedImplBy (initMods : Std.HashSet Name) (env : Environment) (c imp : Name)
-    (ci : ConstantInfo) : Bool :=
+private def isAllowedImplBy (initMods stdMods : Std.HashSet Name) (env : Environment)
+    (c imp : Name) (ci : ConstantInfo) : Bool :=
   isTrustedInitImpl initMods env c imp ci || isTrustedCtorIdxImpl env c imp ci ||
   (!ci.isUnsafe && !isOpEnv env c ci && !Lean.isExtern env c && !Lean.isExtern env imp &&
     (Lean.Compiler.getImplementedBy? env imp).isNone &&
     match LeanQbe.T.Native.Std3Guard.classifySpecialImpl initMods.contains
         (obsModName? env) c imp, env.find? imp with
     | 1, _ => true | 2, some impCi => isTrustedOpaqueEnv initMods env true imp impCi
-    | 3, some (.defnInfo v) => v.levelParams == ci.levelParams && v.type == ci.type
+    | 3, some (.defnInfo v) => stdMods.contains `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic &&
+        v.levelParams == ci.levelParams && v.type == ci.type
     | _, _ => false)
+private def allowImplHost (im sm : Std.HashSet Name) (e : Environment) : Name → Name
+  | h@(.str b "_impl") | h@(.str b "_override") =>
+    if Compiler.getImplementedBy? e b == some h && (e.find? b).any (isAllowedImplBy im sm e b h)
+    then b else h
+  | h => h
 private def hasUnboundLevelParam (allowed : List Name) (e : Lean.Expr) : Bool :=
   e.hasLevelParam && (Lean.collectLevelParams {} e).params.any (!allowed.contains ·)
 private def isValidUnsafeRecHeader (env : Environment) (c : Name) (ci : ConstantInfo) :
@@ -471,7 +482,7 @@ private def getPrivEnvFor (qEnv : Environment) (slotsRef : IO.Ref (Array PrivEnv
     | .error err => set (sp, gen, slots); return .error err
     | .ok env =>
       let (initMods, stdMods, csimpMap) :=
-        (collectInitMods env, ← collectStdMods env, collectModCSimp env)
+        (collectInitMods env (collectInitMods qEnv), ← collectStdMods env, collectModCSimp env)
       let slot : PrivEnvSlot := ⟨gen + 1, useTransPriv, rootArr, env, initMods, stdMods, csimpMap,
         collectForeignAttrsIn initMods env, hasForeignCSimpIn initMods env csimpMap,
         hasForeignUnsafeRecIn initMods env⟩
@@ -567,7 +578,6 @@ private def saveObsAuditState (qEnv : Environment) (qInitMods : Std.HashSet Name
   let sv c v := saveObsCache c qEnv true v
   sv obsPureCache st.pureSet; sv obsKernelOkCache st.kernelOk
   sv obsUrOkCache st.urOk; sv obsIrOkCache st.irOk
-/-! ### P0-1: Kernel Re-Verification & Inductive Replay (`debug.skipKernelTC` Defense) -/
 private def hasNonInitCycle (decls : Std.HashMap Name ConstantInfo) : Option Name := Id.run do
   let mut color : Std.HashMap Name UInt8 := {}
   for (r, _) in decls do
@@ -670,7 +680,6 @@ private def checkNonInitKernelDecls (label : String) (env : Environment)
   runPar2 todo checkOne
   if !indSeeds.isEmpty then
     if let .error err ← replayInductivesK env indSeeds then throwError "{label}: {err}"
-/-! ### P1-1: Semantic Structural & Well-Founded `_unsafe_rec` Verification -/
 private def hydrateMatcherExt (env : Environment) : IO Environment := do
   let ext := Lean.Meta.Match.Extension.extension; let ee := ext.toEnvExtension
   let s := ee.getState (asyncMode := .sync) env
@@ -714,9 +723,9 @@ private def verifyProofInEnv (initMods : Std.HashSet Name) (env : Environment)
     try checkNonInitKernelDecls "verifyProofInEnv" env kDecls indSeeds catch _ => return false
   return match Kernel.check env {} prf with
     | .ok kt => (Kernel.isDefEq env {} kt ty).toOption == some true | .error _ => false
-private partial def checkStructDecrease (env : Environment) (recPos : Std.HashMap Name Nat)
-    (origs smaller : Std.HashSet FVarId) (smallCtors : Array (Name × Array Lean.Expr))
-    (fuel : Nat) (e : Lean.Expr) : MetaM Bool := do
+private partial def checkStructDecrease (env : Environment) (sm : Std.HashSet Name)
+    (recPos : Std.HashMap Name Nat) (origs smaller : Std.HashSet FVarId)
+    (smallCtors : Array (Name × Array Lean.Expr)) (fuel : Nat) (e : Lean.Expr) : MetaM Bool := do
   if fuel == 0 then return false
   let mut e := e.consumeMData
   while e.isHeadBetaTarget do e := e.headBeta.consumeMData
@@ -747,7 +756,7 @@ private partial def checkStructDecrease (env : Environment) (recPos : Std.HashMa
   let rwSC (sc : Array (Name × Array Lean.Expr)) (fromE toE : Lean.Expr) :=
     let f := fromE.consumeMData
     sc.map fun (cn, xs) => (cn, xs.map fun x => if x.consumeMData == f then toE else x)
-  let go := checkStructDecrease env recPos
+  let go := checkStructDecrease env sm recPos
   let checkAlt (alt : Lean.Expr) (nFields nBinders : Nat) (matched : Bool) (cSmall? : Option Name)
       (idxSmall : Array Nat) (extraArgs : Array Lean.Expr)
       (scBase : Array (Name × Array Lean.Expr)) : MetaM Bool :=
@@ -844,7 +853,7 @@ private partial def checkStructDecrease (env : Environment) (recPos : Std.HashMa
       let isNoConf := n.getString! == "noConfusion" && match env.find? n.getPrefix with
         | some (.inductInfo _) | some (.ctorInfo _) => true | _ => false
       if (← Meta.isMatcher n) || (← Meta.isMatcherLike n) || Lean.isSparseCasesOn env n ||
-          isGenuineCasesOn env n || isNoConf then
+          isGenuineCasesOn env n sm || isNoConf then
         if let some (.defnInfo mdv) := env.find? n then
           return ← go origs smaller smallCtors (fuel - 1)
             (mkAppN (mdv.value.instantiateLevelParams mdv.levelParams us) args)
@@ -1269,7 +1278,7 @@ private def proveStructEqByCases (initMods : Std.HashSet Name) (kOk : Name → B
     unless ← solveStructEqGoal 96 mvar.mvarId! pref do return false
     verifyProofInEnv initMods (← getEnv) kOk
       (← Meta.mkLambdaFVars xs (← instantiateMVars mvar)) (← Meta.mkForallFVars xs eqTy)
-private def verifyUnsafeRecOne (initMods : Std.HashSet Name) (env' : Environment)
+private def verifyUnsafeRecOne (initMods stdMods : Std.HashSet Name) (env' : Environment)
     (kOk : Name → Bool) (c : Name) (dv uv : DefinitionVal) : CoreM Bool := do
   let uSubst := uv.value.replace fun
     | .const n us => (Lean.Compiler.isUnsafeRecName? n).bind fun b =>
@@ -1290,7 +1299,7 @@ private def verifyUnsafeRecOne (initMods : Std.HashSet Name) (env' : Environment
       let structOk ← Meta.lambdaTelescope uv.value fun xs body =>
         if h : si.recArgPos < xs.size then
           let oS : Std.HashSet FVarId := ({} : Std.HashSet FVarId).insert xs[si.recArgPos].fvarId!
-          checkStructDecrease env' recPos oS {} #[] 2048 body else pure false
+          checkStructDecrease env' stdMods recPos oS {} #[] 2048 body else pure false
       if !structOk then return false
       let cConst := mkConst c (dv.levelParams.map Level.param)
       let checkEqThm (curEnv : Environment) (eqNm : Name) : MetaM Bool := do
@@ -1306,7 +1315,6 @@ private def verifyUnsafeRecOne (initMods : Std.HashSet Name) (env' : Environment
       try match ← Meta.getUnfoldEqnFor? (nonRec := false) c with
         | some eqNm => checkEqThm (← getEnv) eqNm | none => return false
       catch _ => return false
-/-! ### P1-3: Full LCNF/IR Recompilation & Stored Cache Verification (`@[local csimp]` Defense) -/
 private def irOwnerOf (env : Environment) : Name → Name
   | n@(.str p _) | n@(.num p _) => if (env.find? n).isSome then n else irOwnerOf env p | n => n
 private def irAfterLastAt (n : Name) : Option Name :=
@@ -1715,7 +1723,7 @@ private partial def sumValLe : SumVal → SumVal → Bool
           else { d with value := .extern { entries := [] }, inlineAttr? := none }
     ee.setState (asyncMode := .sync) (log := .unlogged) dst { sDst with importedEntries := es }
   return maskExt Lean.Compiler.LCNF.baseExt (maskExt Lean.Compiler.LCNF.monoExt ce)
-private def mkCleanIR (env : Environment) (initMods audited : Std.HashSet Name)
+private def mkCleanIR (env : Environment) (initMods stdMods audited : Std.HashSet Name)
     (isLocal : Bool) : IO (Environment × SumMap) := do
   let mut ce := env
   let hydAllow : Array Name := #[`Lean.classExtension, `Lean.structureExt, `Lean.externAttr,
@@ -1739,12 +1747,16 @@ private def mkCleanIR (env : Environment) (initMods audited : Std.HashSet Name)
         else if isSC then cur.importedEntries.map fun _ => #[] else cur.importedEntries
       ce := xee.setState (asyncMode := .sync) (log := .unlogged) ce
         ⟨imp, ← x.addImportedFn imp { env := ce, opts := {} }⟩
+  let isBvOvr : Name → Bool
+    | o@(.str b "_override") => Lean.Compiler.getImplementedBy? env b == some o &&
+        (env.find? b).any fun ci => isSpecialOverride3 stdMods env b o ci.levelParams ci.type
+    | _ => false
   let okOwner (mIdx? : Option ModuleIdx) (useSig : Bool) (nm : Name) : Option Name :=
     if !(if useSig then (IR.findEnvDecl env nm).isSome
         else (IR.findEnvDecl env nm matches some (.fdecl ..))) then none
     else (irOwnerInMod env mIdx? nm).bind fun own =>
-      if audited.contains own && (useSig || !(env.find? own matches some (.opaqueInfo _))) then
-        some own else none
+      if (audited.contains own || isBvOvr own) &&
+          (useSig || !(env.find? own matches some (.opaqueInfo _))) then some own else none
   let filtMap {α : Type} [Inhabited α] (ext : PersistentEnvExtension α α (PHashMap Name α))
       (nmOf : α → Name) (useSig : Bool) (acc : Environment) : Environment :=
     let ee := ext.toEnvExtension; let s := ee.getState (asyncMode := .sync) acc
@@ -1779,14 +1791,14 @@ private def mkCleanIR (env : Environment) (initMods audited : Std.HashSet Name)
       (closedTermCacheExt.setState ce {}) ([], {})) {}).setExporting false, sumByOwn)
 private def verifyIRRecompileBatch (label : String) (qEnv : Environment)
     (prevIrOk : Std.HashSet (Name × Name)) (prevCallIrOk : Std.HashSet (Nat × Name))
-    (irChecks : Array (Nat × Environment × Std.HashSet Name × Name × DefinitionVal × Option Name)) :
-    CoreM Unit := do
+    (irChecks : Array (Nat × Environment × Std.HashSet Name × Std.HashSet Name × Name ×
+      DefinitionVal × Option Name)) : CoreM Unit := do
   if irChecks.isEmpty then return
-  let mut bySlot :
-      Std.HashMap Nat (Environment × Std.HashSet Name × Array (Name × DefinitionVal)) := {}
-  for (sid, env, initM, c, dv, _) in irChecks do
-    let cur := bySlot[sid]?.getD (env, initM, #[])
-    bySlot := bySlot.insert sid (cur.1, cur.2.1, cur.2.2.push (c, dv))
+  let mut bySlot : Std.HashMap Nat
+      (Environment × Std.HashSet Name × Std.HashSet Name × Array (Name × DefinitionVal)) := {}
+  for (sid, env, initM, stdM, c, dv, _) in irChecks do
+    let cur := bySlot[sid]?.getD (env, initM, stdM, #[])
+    bySlot := bySlot.insert sid (cur.1, cur.2.1, cur.2.2.1, cur.2.2.2.push (c, dv))
   let stripMap {α : Type} [Inhabited α] (ext : PersistentEnvExtension α α (PHashMap Name α))
       (nmOf : α → Name) (e : Environment) (mIdx? : Option ModuleIdx) (pred : Name → Bool) :=
     let ee := ext.toEnvExtension; let s := ee.getState (asyncMode := .sync) e
@@ -1811,12 +1823,13 @@ private def verifyIRRecompileBatch (label : String) (qEnv : Environment)
   let (sigE, monoE, baseE0) :=
     (Lean.Compiler.LCNF.impureSigExt, Lean.Compiler.LCNF.monoExt, Lean.Compiler.LCNF.baseExt)
   let sumExt := Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt
-  let allAudited : Std.HashSet (Name × Name) := bySlot.fold (init := prevIrOk) fun s _ (e, im, t) =>
-    t.foldl (init := s) fun acc (c, dv) =>
-      let ins (a : Std.HashSet (Name × Name)) (x : Name) :=
-        match obsModName? e x with | some m => a.insert (m, x) | none => a
-      dv.all.foldl (init := ins acc c) fun a x => if (irRecompDef e im x).isSome then ins a x else a
-  for (sid, (env, initM, todo)) in bySlot do
+  let allAudited : Std.HashSet (Name × Name) := bySlot.fold (init := prevIrOk) fun s _ x =>
+    x.2.2.2.foldl (init := s) fun acc (c, dv) =>
+      let ins (a : Std.HashSet (Name × Name)) (y : Name) :=
+        match obsModName? x.1 y with | some m => a.insert (m, y) | none => a
+      dv.all.foldl (init := ins acc c) fun a y =>
+        if (irRecompDef x.1 x.2.1 y).isSome then ins a y else a
+  for (sid, (env, initM, stdM, todo)) in bySlot do
     let isLoc := sid == 0; let mut audited : Std.HashSet Name := {}
     for (c, dv) in todo do
       audited := audited.insert c
@@ -1838,7 +1851,7 @@ private def verifyIRRecompileBatch (label : String) (qEnv : Environment)
         chkA (ext.toEnvExtension.getState (asyncMode := .sync) env).importedEntries (·.name)
       chkA (sigE.toEnvExtension.getState (asyncMode := .sync) env).importedEntries (·.name)
       chkA (sumExt.toEnvExtension.getState (asyncMode := .sync) env).importedEntries (·.1)
-    let (ce, sumByOwn) ← mkCleanIR env initM audited isLoc
+    let (ce, sumByOwn) ← mkCleanIR env initM stdM audited isLoc
     let ceMaskRef ← IO.mkRef (none : Option Environment)
     let getCeMask : IO Environment := do
       if let some e ← ceMaskRef.get then return e
@@ -1981,8 +1994,8 @@ private def checkPurityClosureIn (qEnv : Environment) (qInitMods qStdMods : Std.
   let mut kernelBySlot : Std.HashMap Nat (Array (Name × ConstantInfo × Bool)) := {}
   let mut indBySlot : Std.HashMap Nat (Array Name) := {}; let mut stk : Array (Nat × Name) := roots
   let mut urChecks : Array (Nat × Name × DefinitionVal × DefinitionVal × Option Name) := #[]
-  let mut irChecks :
-      Array (Nat × Environment × Std.HashSet Name × Name × DefinitionVal × Option Name) := #[]
+  let mut irChecks : Array (Nat × Environment × Std.HashSet Name × Std.HashSet Name × Name ×
+      DefinitionVal × Option Name) := #[]
   let qForeignAttrs := collectForeignAttrsIn qInitMods qEnv
   let impOvr : Std.HashSet Name := Id.run do
     let addI (s : Std.HashSet Name) (n : Name) :=
@@ -2056,7 +2069,7 @@ private def checkPurityClosureIn (qEnv : Environment) (qInitMods qStdMods : Std.
         if curSlot > 0 && Lean.isExtern qEnv c && !Lean.isExtern curEnv c then
           throwError "{label}: local @[extern] override on imported {c} in transitive closure"
         if let some imp := Lean.Compiler.getImplementedBy? curEnv c then
-          unless isAllowedImplBy curInitMods curEnv c imp ci do
+          unless isAllowedImplBy curInitMods curStdMods curEnv c imp ci do
             throwError "{label}: @[implemented_by {imp}] override on {c} in transitive closure"
         if curSlot > 0 then if let some qImp := Lean.Compiler.getImplementedBy? qEnv c then
           if Lean.Compiler.getImplementedBy? curEnv c != some qImp then
@@ -2139,8 +2152,8 @@ private def checkPurityClosureIn (qEnv : Environment) (qInitMods qStdMods : Std.
           if let some dv := irRecompDef curEnv curInitMods c then
             unless st.callIrOk.contains (curSlot, c) ||
                 (nodeClean && mod?.any (fun m => st.irOk.contains (m, c))) do
-              irChecks := irChecks.push
-                (curSlot, curEnv, curInitMods, c, dv, if nodeClean then mod? else none)
+              irChecks := irChecks.push (curSlot, curEnv, curInitMods, curStdMods, c, dv,
+                if nodeClean then mod? else none)
               let allC := if dv.all.contains c then dv.all else c :: dv.all
               let mI? := curEnv.getModuleIdxFor? c
               for a in collectLcnfClosure curEnv curInitMods allC
@@ -2152,13 +2165,13 @@ private def checkPurityClosureIn (qEnv : Environment) (qInitMods qStdMods : Std.
                     for n in collectLcnfConsts cd #[] do
                       if !isInitMod curInitMods curEnv n then
                         let inE := (curEnv.find? n).isSome
-                        let host := if inE then n else irOwnerOf curEnv ((irAfterLastAt n).getD n)
+                        let h0 := if inE then n else irOwnerOf curEnv ((irAfterLastAt n).getD n)
                         let okH := inE || (irAfterLastAt n).isNone ||
                           ((irRecompDef curEnv curInitMods (irOwnerOf curEnv n)).isSome &&
-                            curEnv.getModuleIdxFor? host == mI?)
-                        if okH && (curEnv.find? host).isSome &&
-                            !isInitMod curInitMods curEnv host &&
-                            !visited.contains (curSlot, host) then stk := stk.push (curSlot, host)
+                            curEnv.getModuleIdxFor? h0 == mI?)
+                        let host := allowImplHost curInitMods curStdMods curEnv h0
+                        if okH && (curEnv.find? host).isSome && !isInitMod curInitMods curEnv host
+                          && !visited.contains (curSlot, host) then stk := stk.push (curSlot, host)
           if let some imp := Lean.Compiler.getImplementedBy? curEnv c then
             if isTrustedCtorIdxImpl curEnv c imp ci then
               if hasForgedLcnfExt curEnv curInitMods imp then
@@ -2166,8 +2179,8 @@ private def checkPurityClosureIn (qEnv : Environment) (qInitMods qStdMods : Std.
               if let some idv := irRecompDef curEnv curInitMods imp then
                 unless st.callIrOk.contains (curSlot, imp) ||
                     (nodeClean && mod?.any (fun m => st.irOk.contains (m, imp))) do
-                  irChecks := irChecks.push
-                    (curSlot, curEnv, curInitMods, imp, idv, if nodeClean then mod? else none)
+                  irChecks := irChecks.push (curSlot, curEnv, curInitMods, curStdMods, imp, idv,
+                    if nodeClean then mod? else none)
         if nodeClean then if let some m := mod? then checkedImported := checkedImported.push (m, c)
         let skP := LeanQbe.T.Native.Std3Guard.isPartialPanicSiteName curInitMods.contains
           (obsModName? curEnv) c curStdMods.contains
@@ -2202,19 +2215,21 @@ private def checkPurityClosureIn (qEnv : Environment) (qInitMods qStdMods : Std.
         st := { st with kernelOk := st.kernelOk.insert (m, c) }
   kernelBySlot := {}; indBySlot := {}
   if !urChecks.isEmpty then
-    let mut hydBySlot : Std.HashMap Nat (Environment × Std.HashSet Name × Bool) := {}
+    let mut hydBySlot :
+        Std.HashMap Nat (Environment × Std.HashSet Name × Std.HashSet Name × Bool) := {}
     for (sid, _, _, _, _) in urChecks do if hydBySlot[sid]?.isNone then
-      let (rawE, initM, cln) ← if sid == 0 then pure (qEnv, qInitMods, !st.sawUnclean)
+      let (rawE, im, sm, cln) ← if sid == 0 then pure (qEnv, qInitMods, qStdMods, !st.sawUnclean)
         else let some s ← findSlotById slotsRef sid | throwError "{label}: missing slot {sid}"
              let cln := !(s.hasForeignCSimp || s.hasForeignUnsafeRec || !s.foreignAttrs.isEmpty)
-             pure (s.env, s.initMods, cln)
-      hydBySlot := hydBySlot.insert sid (← hydrateMatcherExt rawE, initM, cln)
+             pure (s.env, s.initMods, s.stdMods, cln)
+      hydBySlot := hydBySlot.insert sid (← hydrateMatcherExt rawE, im, sm, cln)
     let ctx := { (← readThe Core.Context) with maxHeartbeats := 0 }
     runPar2 urChecks fun (sid, c, cv, urv, _) => do
-      let (uEnv, uInit, uCln) := hydBySlot[sid]?.getD (qEnv, qInitMods, false)
+      let (uEnv, uInit, uStd, uCln) := hydBySlot[sid]?.getD (qEnv, qInitMods, qStdMods, false)
       let kOk (d : Name) := st.callKOk.contains (sid, d) ||
         (uCln && (obsModName? uEnv d).any fun m => st.kernelOk.contains (m, d))
-      match ← ((verifyUnsafeRecOne uInit uEnv kOk c cv urv).toIO ctx { env := uEnv }).toBaseIO with
+      match ← ((verifyUnsafeRecOne uInit uStd uEnv kOk c cv urv).toIO ctx
+          { env := uEnv }).toBaseIO with
       | .ok (true, _) => return none
       | .ok (false, _) =>
         return some s!"{label}: shadowing _unsafe_rec mismatch for {c} in transitive closure"
@@ -2222,10 +2237,9 @@ private def checkPurityClosureIn (qEnv : Environment) (qInitMods qStdMods : Std.
     for (sid, c, _, _, mod?) in urChecks do
       st := { st with callUrOk := st.callUrOk.insert (sid, c) }
       if let some m := mod? then st := { st with urOk := st.urOk.insert (m, c) }
-  urChecks := #[]
   if !irChecks.isEmpty then
     verifyIRRecompileBatch label qEnv st.irOk st.callIrOk irChecks
-    for (sid, _, _, c, _, mod?) in irChecks do
+    for (sid, _, _, _, c, _, mod?) in irChecks do
       st := { st with callIrOk := st.callIrOk.insert (sid, c) }
       if let some m := mod? then st := { st with irOk := st.irOk.insert (m, c) }
   if allowedObs?.isNone && !st.sawUnclean then
@@ -2276,30 +2290,26 @@ private def validateAttestObsAxiomCore (ax : Name) (allowInterp : Bool)
 public def validateAttestObsAxiom (ax : Name) (allowInterp : Bool := false)
     (allowedImgs : Option (List Name) := none) : MetaM AttestObsKind :=
   Core.withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := 0 }) do
-    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``True
-    let qEnv := (← getEnv).setExporting false
+    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``True; let qEnv := (← getEnv).setExporting false
     let (qInitMods, qStdMods) := (collectInitMods qEnv, ← collectStdMods qEnv)
     let qCSimp := collectAllCSimpFrom qEnv; let slotsRef ← IO.mkRef (#[] : Array PrivEnvSlot)
     let (useCache, st0) ← loadObsAuditState qEnv qInitMods qCSimp
     let (k, st') ← validateAttestObsAxiomCore ax allowInterp allowedImgs
       qEnv qInitMods qStdMods qCSimp slotsRef st0
     saveObsAuditState qEnv qInitMods qCSimp useCache st'; return k
-/-- Reusable Tier-1 compile-time theorem auditor enforcing kernel re-check + replay, semantic
-`_unsafe_rec`, `mkCasesOnImp`, full LCNF/IR recompilation, purity, pinned obs, and count bounds. -/
+/-- Tier-1 compile-time auditor: kernel replay, `_unsafe_rec`, LCNF/IR, purity & pinned obs. -/
 public def auditStd3PlusAttestObs (thms : List Name) (minObs : Nat := 1)
     (maxObs : Option Nat := none) (allowedImgs : Option (List Name) := none)
     (allowInterp : Option Bool := none) : MetaM Unit :=
   Core.withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := 0 }) do
-    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``True
-    let imgs ← LeanQbe.Attest.loadedImages; let allowInt := allowInterp.getD (imgs == 0)
-    let qEnv := (← getEnv).setExporting false
+    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``True; let imgs ← LeanQbe.Attest.loadedImages
+    let (allowInt, qEnv) := (allowInterp.getD (imgs == 0), (← getEnv).setExporting false)
     let (qInitMods, qStdMods) := (collectInitMods qEnv, ← collectStdMods qEnv)
     let qCSimp := collectAllCSimpFrom qEnv; let slotsRef ← IO.mkRef (#[] : Array PrivEnvSlot)
     let (useCache, st0) ← loadObsAuditState qEnv qInitMods qCSimp
     let mut (verifiedObs, st) : Std.HashMap Name AttestObsKind × ObsAuditState := ({}, st0)
     for thm in thms do
-      let some _ := qEnv.checked.get.find? thm
-        | throwError "auditStd3PlusAttestObs: missing theorem {thm}"
+      let some _ := qEnv.checked.get.find? thm | throwError "auditStd3PlusAttestObs: missing {thm}"
       let topNonStd3 ← collectNonStd3WithPriv qEnv slotsRef s!"auditStd3PlusAttestObs ({thm})" thm
       unless topNonStd3.size ≥ minObs do
         throwError "auditStd3PlusAttestObs: {thm} need ≥{minObs} obs (imgs={imgs}), {topNonStd3}"
@@ -2308,19 +2318,17 @@ public def auditStd3PlusAttestObs (thms : List Name) (minObs : Nat := 1)
       let mut okObs : Std.HashSet Name := {}
       for ax in topNonStd3 do
         if verifiedObs[ax]?.isNone then
-          let (kind, st') ← validateAttestObsAxiomCore ax allowInt allowedImgs
+          let (k, s') ← validateAttestObsAxiomCore ax allowInt allowedImgs
             qEnv qInitMods qStdMods qCSimp slotsRef st
-          st := st'; verifiedObs := verifiedObs.insert ax kind
+          st := s'; verifiedObs := verifiedObs.insert ax k
         okObs := okObs.insert ax
       st ← checkPurityClosureIn qEnv qInitMods qStdMods qCSimp slotsRef
         s!"auditStd3PlusAttestObs ({thm})" #[(0, thm)] (some okObs) st
     saveObsAuditState qEnv qInitMods qCSimp useCache st
-/-- Audit theorem names: strictly `<= std3` + `[minObs, maxObs]` genuine pinned obs axioms. -/
 public def auditStd3PlusNativeObs (thms : List Name) (minObs : Nat := 1)
     (maxObs : Option Nat := none) (allowedImgs : Option (List Name) := none) : MetaM Unit :=
   auditStd3PlusAttestObs thms minObs maxObs allowedImgs none
 end
-/-! ## 6. Tactic Surface (`jit_cecfd_*`) -/
 public section
 syntax "jit_cecfd_comb" ppSpace term:max ppSpace term:max
   ppSpace term:max ppSpace term:max (ppSpace term:max)? : tactic
@@ -2336,17 +2344,17 @@ syntax "jit_cecfd_nonequiv" ppSpace term:max ppSpace term:max ppSpace term:max p
   ppSpace term:max ppSpace term:max ppSpace term:max ppSpace term:max (ppSpace term:max)? : tactic
 end
 private meta abbrev LE := Lean.Expr
-private meta def mkChunkAigers (g c : LE) : LE × LE :=
-  (mkApp2 (mkConst ``chunkLeftAiger) g c, mkApp2 (mkConst ``chunkRightAiger) g c)
+private meta def mC := mkConst
+private meta def mkChunkAigers (g c : LE) :=
+  (mkApp2 (mC ``chunkLeftAiger) g c, mkApp2 (mC ``chunkRightAiger) g c)
 private meta def mkPow2 (n : Nat) := mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit n]
 private meta def mkAigerLenLt (a p : LE) :=
-  mkNatLtDecide (mkApp (mkConst ``SizedBytes.len) (mkApp (mkConst ``encodeAigerSeqSized) a)) p
+  mkNatLtDecide (mkApp (mC ``SizedBytes.len) (mkApp (mC ``encodeAigerSeqSized) a)) p
 private meta def mkAigMLe (g : LE) : MetaM LE := do
-  let sz ← mkAppM ``Array.size #[mkApp (mkConst ``Aig.nodes) g]
-  mkNatLeDecide (← mkAdd (mkApp (mkConst ``Aig.A) g) sz) (mkConst ``aigerMaxM)
+  let sz ← mkAppM ``Array.size #[mkApp (mC ``Aig.nodes) g]
+  mkNatLeDecide (← mkAdd (mkApp (mC ``Aig.A) g) sz) (mC ``aigerMaxM)
 private meta def mkChunkBoundPrf (g c : LE) :=
-  mkApp3 (mkConst ``checkChunkBounds_sound) g c
-    (mkBoolTrueRefl (mkApp2 (mkConst ``checkChunkBounds) g c))
+  mkApp3 (mC ``checkChunkBounds_sound) g c (mkBoolTrueRefl (mkApp2 (mC ``checkChunkBounds) g c))
 private meta def mkDefEqSb (s p : LE) := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) s p
 private meta def mkPackComb (a b : LE) := mkApp2 (mkConst ``encodeFdPairPackCombAigerSized) a b
 private meta def mkPackSeq (a b r : LE) := mkApp3 (mkConst ``encodeFdPairPackAigerSized) a b r
@@ -2354,11 +2362,11 @@ private meta def mkListTy (e : LE) := mkApp (mkConst ``List [.zero]) e
 private meta def elabTy (stx : Syntax) (ty? : Option LE := none) := Elab.Term.elabTerm stx ty?
 private meta def mkSeqOLt (a p : LE) := mkNatLtDecide (mkApp (mkConst ``AigerSeq.O) a) p
 private meta def mkListLenLt (e p : LE) := do mkNatLtDecide (← mkAppM ``List.length #[e]) p
-private meta def mkChunkProof (gE cE sb0 sb1 oE hWf hM p32 p64 lE rE pE hPost : Lean.Expr) :
-    MetaM Lean.Expr := do
-  let (hO, h0, h1) := (← mkListLenLt cE p32, ← mkAigerLenLt lE p64, ← mkAigerLenLt rE p64)
-  pure <| mkAppN (mkConst ``miterEquiv_of_chunkCecFdPost)
-    #[gE, cE, sb0, sb1, oE, hWf, hM, hO, mkChunkBoundPrf gE cE, h0, h1, mkDefEqSb sb0 pE, hPost]
+private meta def mkSeqB4 (g0 g1 p32 p64 : LE) : MetaM (LE × LE × LE × LE) := do
+  pure (← mkSeqOLt g0 p32, ← mkSeqOLt g1 p32, ← mkAigerLenLt g0 p64, ← mkAigerLenLt g1 p64)
+private meta def mkChunkProof (g c s0 s1 o w m p32 p64 l r p h : LE) : MetaM LE := do
+  pure <| mkAppN (mC ``miterEquiv_of_chunkCecFdPost) #[g, c, s0, s1, o, w, m, ← mkListLenLt c p32,
+    mkChunkBoundPrf g c, ← mkAigerLenLt l p64, ← mkAigerLenLt r p64, mkDefEqSb s0 p, h]
 elab_rules : tactic
   | `(tactic| jit_cecfd_comb $g0S $g1S $hWf0S $hWf1S $[$wS?]?) => withMainContext do
     let aT := some (mkConst ``AigerSeq)
@@ -2367,11 +2375,9 @@ elab_rules : tactic
     let (_, hPost) ← runExecCecFdSingle workCap (← evalSizedBytesK packSbE) ByteArray.empty 20
     let (sb0, sb1, outsE) ← destructCecFdPost hPost; let (p32, p64) := (← mkPow2 32, ← mkPow2 64)
     let hL0 := mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkConst ``Nat) (mkNatLit 0)
-    let (hO0, hO1, h0, h1) :=
-      (← mkSeqOLt g0E p32, ← mkSeqOLt g1E p32, ← mkAigerLenLt g0E p64, ← mkAigerLenLt g1E p64)
-    let full := mkAppN (mkConst ``evalComb_eq_of_aigerCecFdPost)
-      #[g0E, g1E, sb0, sb1, outsE, hWf0, hWf1, hL0, hL0, hO0, hO1, h0, h1,
-        mkDefEqSb sb0 packSbE, hPost]
+    let (hO0, hO1, h0, h1) ← mkSeqB4 g0E g1E p32 p64
+    let full := mkAppN (mkConst ``evalComb_eq_of_aigerCecFdPost) #[g0E, g1E, sb0, sb1, outsE,
+      hWf0, hWf1, hL0, hL0, hO0, hO1, h0, h1, mkDefEqSb sb0 packSbE, hPost]
     (← getMainGoal).assign (← mkAppM ``And.right #[← mkAppM ``And.right #[full]])
   | `(tactic| jit_cecfd_seq $g0S $g1S $rmS $hWf0S $hWf1S $hRmS $[$wS?]?) => withMainContext do
     let aT := some (mkConst ``AigerSeq); let (g0E, g1E) := (← elabTy g0S aT, ← elabTy g1S aT)
@@ -2380,13 +2386,11 @@ elab_rules : tactic
       (← elabTy hRmS, ← parseOptWorkCap wS? cecFdWorkCapKitten, mkPackSeq g0E g1E rmE)
     let (_, hPost) ← runExecCecFdSingle workCap (← evalSizedBytesK packSbE) ByteArray.empty 20
     let (sb0, sb1, outsE) ← destructCecFdPost hPost; let (p32, p64) := (← mkPow2 32, ← mkPow2 64)
-    let (hO0, hO1, h0, h1) :=
-      (← mkSeqOLt g0E p32, ← mkSeqOLt g1E p32, ← mkAigerLenLt g0E p64, ← mkAigerLenLt g1E p64)
-    let (hNP, h2) := (← mkListLenLt (mkApp (mkConst ``RMap.piConsts) rmE) p32,
-      ← mkListLenLt (mkApp (mkConst ``encodeRMapFull) rmE) p64)
-    let fdRes := mkAppN (mkConst ``seqTraceEquiv_of_aigerCecFdPost)
-      #[g0E, g1E, rmE, sb0, sb1, outsE, hWf0, hWf1, hRm, hO0, hO1, hNP, h0, h1, h2,
-        mkDefEqSb sb0 packSbE, hPost]
+    let (hO0, hO1, h0, h1) ← mkSeqB4 g0E g1E p32 p64
+    let hNP ← mkListLenLt (mkApp (mkConst ``RMap.piConsts) rmE) p32
+    let h2 ← mkListLenLt (mkApp (mkConst ``encodeRMapFull) rmE) p64
+    let fdRes := mkAppN (mkConst ``seqTraceEquiv_of_aigerCecFdPost) #[g0E, g1E, rmE, sb0, sb1,
+      outsE, hWf0, hWf1, hRm, hO0, hO1, hNP, h0, h1, h2, mkDefEqSb sb0 packSbE, hPost]
     let (target, exIn) := (← instantiateMVars (← getMainTarget),
       ← mkAppM ``And.right #[← mkAppM ``And.right #[fdRes]])
     let hInTy ← mkEq (mkApp (mkConst ``AigerSeq.I) g1E) (mkApp (mkConst ``AigerSeq.I) g0E)
@@ -2399,8 +2403,7 @@ elab_rules : tactic
         mkLambdaFVars #[hInF, hexF] (← mkAppM ``Exists.elim #[hexF, inner])
     (← getMainGoal).assign (← mkAppM ``Exists.elim #[exIn, body])
   | `(tactic| jit_cecfd_shard $gS $chunkS $hWfS $[$wS?]?) => withMainContext do
-    let gE ← elabTy gS (some (mkConst ``Aig))
-    let pairTy ← mkAppM ``Prod #[mkConst ``UInt32, mkConst ``UInt32]
+    let (gE, pairTy) := (← elabTy gS (some (mC ``Aig)), ← mkAppM ``Prod #[mC ``UInt32, mC ``UInt32])
     let (cE, hWf) := (← elabTy chunkS (some (mkListTy pairTy)), ← elabTy hWfS)
     let (workCap, (lE, rE)) := (← parseOptWorkCap wS? cecFdWorkCapKitten, mkChunkAigers gE cE)
     let pE := mkPackComb lE rE
@@ -2409,8 +2412,8 @@ elab_rules : tactic
     let (p32, p64, hM) := (← mkPow2 32, ← mkPow2 64, ← mkAigMLe gE)
     (← getMainGoal).assign (← mkChunkProof gE cE sb0 sb1 oE hWf hM p32 p64 lE rE pE hPost)
   | `(tactic| jit_cecfd_shards $gS $outsS $chunksS $hWfS $[$wS?]?) => withMainContext do
-    let gE ← elabTy gS (some (mkConst ``Aig))
-    let lpT := mkListTy (← mkAppM ``Prod #[mkConst ``UInt32, mkConst ``UInt32])
+    let (gE, lpT) := (← elabTy gS (some (mkConst ``Aig)),
+      mkListTy (← mkAppM ``Prod #[mkConst ``UInt32, mkConst ``UInt32]))
     let (outsE, chunksE) := (← elabTy outsS (some lpT), ← elabTy chunksS (some (mkListTy lpT)))
     let (hWf, workCap) := (← elabTy hWfS, ← parseOptWorkCap wS? cecFdWorkCapKitten)
     let chunkExprs ← unpackListExpr chunksE; let nC := chunkExprs.size
@@ -2420,18 +2423,17 @@ elab_rules : tactic
       let (lE, rE) := mkChunkAigers gE cE; let pE := mkPackComb lE rE
       packExprs := packExprs.push (lE, rE, pE)
       batchBytes := batchBytes.push (← evalSizedBytesK pE, ByteArray.empty)
-    let results ← runExecBatchCecFd workCap batchBytes (Array.replicate chunkExprs.size 20)
-    let (p32, p64, hM) := (← mkPow2 32, ← mkPow2 64, ← mkAigMLe gE)
-    let mut shPrfs : Array Lean.Expr := Array.mkEmpty chunkExprs.size
-    for i in [0:chunkExprs.size] do
-      let (cE, (lE, rE, pE), (_, hPost)) := (chunkExprs[i]!, packExprs[i]!, results[i]!)
-      let (sb0, sb1, oE) ← destructCecFdPost hPost
-      shPrfs := shPrfs.push (← mkChunkProof gE cE sb0 sb1 oE hWf hM p32 p64 lE rE pE hPost)
-    let hAllShards ← Tier1.PostKit.buildListForallMem lpT chunkExprs shPrfs
-      (fun xF => pure (mkApp (mkConst ``MiterEquiv) (mkApp2 (mkConst ``CecMiter.mk) gE xF))) chunksE
+    let results ← runExecBatchCecFd workCap batchBytes (Array.replicate nC 20)
+    let (p32, p64, hM) := (← mkPow2 32, ← mkPow2 64, ← mkAigMLe gE); let mut shPrfs := #[]
+    for i in [0:nC] do
+      let (cE, (lE, rE, pE), (_, hP)) := (chunkExprs[i]!, packExprs[i]!, results[i]!)
+      let (sb0, sb1, oE) ← destructCecFdPost hP
+      shPrfs := shPrfs.push (← mkChunkProof gE cE sb0 sb1 oE hWf hM p32 p64 lE rE pE hP)
+    let hAll ← Tier1.PostKit.buildListForallMem lpT chunkExprs shPrfs (fun xF =>
+      pure (mkApp (mkConst ``MiterEquiv) (mkApp2 (mkConst ``CecMiter.mk) gE xF))) chunksE
     let hCov := mkBoolTrueRefl (mkApp2 (mkConst ``checkChunksCover) outsE chunksE)
     (← getMainGoal).assign <| mkAppN (mkConst ``miterEquiv_of_chunks_checked)
-      #[gE, outsE, chunksE, hCov, hAllShards]
+      #[gE, outsE, chunksE, hCov, hAll]
   | `(tactic| jit_cecfd_nonequiv $g0S $g1S $rmS $hintsS $hWf0S $hWf1S $hRmS $hProbS $[$wS?]?) =>
       withMainContext do
     let aT := some (mkConst ``AigerSeq); let (g0E, g1E) := (← elabTy g0S aT, ← elabTy g1S aT)
@@ -2442,17 +2444,16 @@ elab_rules : tactic
       | throwError "jit_cecfd_nonequiv: expected buildStepMiterProb equality"
     let_expr Option.some _ pE := rhs.consumeMData | throwError "jit_cecfd_nonequiv: expected some p"
     let (workCap, packSbE) := (← parseOptWorkCap wS? cecFdWorkCapKitten, mkPackSeq g0E g1E rmE)
-    let (packBA, hintsBA) :=
-      (← evalSizedBytesK packSbE, ← evalSizedBytesK (mkApp (mkConst ``SizedBytes.ofList) hintsE))
+    let packBA ← evalSizedBytesK packSbE
+    let hintsBA ← evalSizedBytesK (mkApp (mkConst ``SizedBytes.ofList) hintsE)
     let (_, hPost) ← runExecCecFdSingle workCap packBA hintsBA 10
     let (sb0, sb1, outsE) ← destructCecFdPost hPost; let (p32, p64) := (← mkPow2 32, ← mkPow2 64)
-    let (hO0, hO1, h0, h1) :=
-      (← mkSeqOLt g0E p32, ← mkSeqOLt g1E p32, ← mkAigerLenLt g0E p64, ← mkAigerLenLt g1E p64)
-    let (hNP, h2) := (← mkListLenLt (mkApp (mkConst ``RMap.piConsts) rmE) p32,
-      ← mkListLenLt (mkApp (mkConst ``encodeRMapFull) rmE) p64)
-    (← getMainGoal).assign <| mkAppN (mkConst ``miterNonEquiv_of_aigerCecFdPost)
-      #[g0E, g1E, rmE, pE, sb0, sb1, outsE, hWf0, hWf1, hRm, hProb, hO0, hO1, hNP, h0, h1, h2,
-        mkDefEqSb sb0 packSbE, hPost]
+    let (hO0, hO1, h0, h1) ← mkSeqB4 g0E g1E p32 p64
+    let hNP ← mkListLenLt (mkApp (mkConst ``RMap.piConsts) rmE) p32
+    let h2 ← mkListLenLt (mkApp (mkConst ``encodeRMapFull) rmE) p64
+    (← getMainGoal).assign <| mkAppN (mkConst ``miterNonEquiv_of_aigerCecFdPost) #[g0E, g1E, rmE,
+      pE, sb0, sb1, outsE, hWf0, hWf1, hRm, hProb, hO0, hO1, hNP, h0, h1, h2,
+      mkDefEqSb sb0 packSbE, hPost]
   | `(tactic| jit_cecfd_trim_shards $pS $shardsS $hOrigWfS $[$wS?]?) => withMainContext do
     let (pE, natListTy) := (← elabTy pS (some (mkConst ``CecProb)), mkListTy (mkConst ``Nat))
     let shardElemTy ← mkAppM ``Prod #[mkConst ``CecProb, ← mkAppM ``Prod #[natListTy, natListTy]]
@@ -2460,7 +2461,7 @@ elab_rules : tactic
     let (hOrigWf, workCap) := (← elabTy hOrigWfS, ← parseOptWorkCap wS? cecFdWorkCapKitten)
     let shardExprs ← unpackListExpr shardsE; let nSh := shardExprs.size
     if nSh == 0 then throwError "jit_cecfd_trim_shards: empty shard list"
-    let mut (subInfo, batchBytes) := (Array.mkEmpty nSh, Array.mkEmpty nSh)
+    let mut (subInfo, batchBytes) := (#[], #[])
     for sE in shardExprs do
       let sp ← mkAppM ``Prod.fst #[sE]
       let (gS, oS) := (mkApp (mkConst ``CecProb.orig) sp, mkApp (mkConst ``CecProb.outs) sp)
@@ -2468,31 +2469,29 @@ elab_rules : tactic
       subInfo := subInfo.push (gS, oS, lE, rE, packE)
       batchBytes := batchBytes.push (← evalSizedBytesK packE, ByteArray.empty)
     let results ← runExecBatchCecFd workCap batchBytes (Array.replicate nSh 20)
-    let (p32, p64) := (← mkPow2 32, ← mkPow2 64)
-    let mut (shardPrfs, trimPrfs) := (Array.mkEmpty nSh, Array.mkEmpty nSh)
+    let (p32, p64) := (← mkPow2 32, ← mkPow2 64); let mut (shP, trP) := (#[], #[])
     let (pOrigE, pOutsE) := (mkApp (mkConst ``CecProb.orig) pE, mkApp (mkConst ``CecProb.outs) pE)
     let mkTrimChk (sE : LE) : MetaM LE := do
-      let (subProbE, sndE) := (← mkAppM ``Prod.fst #[sE], ← mkAppM ``Prod.snd #[sE])
-      return mkAppN (mkConst ``checkTrimWitness)
-        #[pOrigE, pOutsE, subProbE, ← mkAppM ``Prod.fst #[sndE], ← mkAppM ``Prod.snd #[sndE]]
+      let (subE, sndE) := (← mkAppM ``Prod.fst #[sE], ← mkAppM ``Prod.snd #[sE])
+      pure <| mkAppN (mkConst ``checkTrimWitness)
+        #[pOrigE, pOutsE, subE, ← mkAppM ``Prod.fst #[sndE], ← mkAppM ``Prod.snd #[sndE]]
     for i in [0:nSh] do
-      let (sE, (gS, oS, lE, rE, packE), (_, hPost)) := (shardExprs[i]!, subInfo[i]!, results[i]!)
-      let (sb0, sb1, oE) ← destructCecFdPost hPost; let hM ← mkAigMLe gS
-      let hSubWf := mkApp2 (mkConst ``aigWf_of_checkAigWf) gS
+      let (sE, (gS, oS, lE, rE, pK), (_, hP)) := (shardExprs[i]!, subInfo[i]!, results[i]!)
+      let (sb0, sb1, oE) ← destructCecFdPost hP; let hM ← mkAigMLe gS
+      let hW := mkApp2 (mkConst ``aigWf_of_checkAigWf) gS
         (mkBoolTrueRefl (mkApp (mkConst ``checkAigWf) gS))
-      shardPrfs := shardPrfs.push
-        (← mkChunkProof gS oS sb0 sb1 oE hSubWf hM p32 p64 lE rE packE hPost)
-      trimPrfs := trimPrfs.push (mkBoolTrueRefl (← mkTrimChk sE))
-    let hTrimAll ← Tier1.PostKit.buildListForallMem shardElemTy shardExprs trimPrfs
+      shP := shP.push (← mkChunkProof gS oS sb0 sb1 oE hW hM p32 p64 lE rE pK hP)
+      trP := trP.push (mkBoolTrueRefl (← mkTrimChk sE))
+    let hTrimAll ← Tier1.PostKit.buildListForallMem shardElemTy shardExprs trP
       (fun sF => do mkEq (← mkTrimChk sF) (mkConst ``Bool.true)) shardsE
     let mkM := mkConst ``CecProb.toMiter; let mE := mkApp mkM pE
-    let hMiterAll ← Tier1.PostKit.buildListForallMem shardElemTy shardExprs shardPrfs (fun sF => do
+    let hAll ← Tier1.PostKit.buildListForallMem shardElemTy shardExprs shP (fun sF => do
       pure (mkApp (mkConst ``MiterEquiv) (mkApp mkM (← mkAppM ``Prod.fst #[sF])))) shardsE
-    let outIdxsLam ← withLocalDeclD `s shardElemTy fun sF => do
+    let outLam ← withLocalDeclD `s shardElemTy fun sF => do
       mkLambdaFVars #[sF] (← mkAppM ``Prod.snd #[← mkAppM ``Prod.snd #[sF]])
     let hCov := mkBoolTrueRefl <| mkApp2 (mkConst ``checkMaskCover)
       (← mkAppM ``List.length #[mkApp (mkConst ``CecMiter.outs) mE])
-      (← mkAppM ``List.map #[outIdxsLam, shardsE])
+      (← mkAppM ``List.map #[outLam, shardsE])
     (← getMainGoal).assign <| mkAppN (mkConst ``MiterEquiv.of_trim_cover)
-      #[mE, hOrigWf, shardsE, hCov, hTrimAll, hMiterAll]
+      #[mE, hOrigWf, shardsE, hCov, hTrimAll, hAll]
 end JitCecCore

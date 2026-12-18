@@ -148,6 +148,7 @@ def closeMod25519Goal (procName : Name) (aE bE wantE : Expr) : MetaM Expr := do
 
 open LeanQbe.T.Native.Std3Guard in
 def auditLimbsDemo (posThms rejThms : List Name) : MetaM Unit := do
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
   let isNatObs (n : Name) : Bool :=
     (n.toString.splitOn "_native_obs").length > 1 &&
     (n.toString.splitOn "_native_obs_unpinned").length == 1
@@ -169,7 +170,10 @@ def auditLimbsDemo (posThms rejThms : List Name) : MetaM Unit := do
     throwError "inconsistent mechanisms across 3 entries: {repr mMech}, {repr aMech}, {repr sMech}"
   let imgsAfter ← LeanQbe.Attest.loadedImages
   let expectNat := mMech matches .native _
-  if expectNat then
+  if vk then
+    unless imgsAfter == 0 && imgsBefore == 0 do
+      throwError "expected 0 loadedImages for {repr mMech}, got {imgsBefore} -> {imgsAfter}"
+  else if expectNat then
     unless imgsAfter == imgsBefore && imgsBefore == 1 do
       throwError "expected shared 1-image mmap across 3 entries: {imgsBefore} -> {imgsAfter}"
   else
@@ -178,15 +182,21 @@ def auditLimbsDemo (posThms rejThms : List Name) : MetaM Unit := do
 
   for thm in posThms do
     let axs ← collectAxioms thm
-    if expectNat then
-      unless axs.any isNatObs && !axs.any isIntObs do
-        throwError "{thm}: expected _native_obs axiom, got {axs}"
-    else if mMech == .interp then
-      unless axs.any isIntObs && !axs.any isNatObs do
-        throwError "{thm}: expected _interp_obs axiom, got {axs}"
-    for ax in axs do
-      unless isObs ax || allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do throwError "{thm}: unexpected axiom {ax}"
+    else
+      if expectNat then
+        unless axs.any isNatObs && !axs.any isIntObs do
+          throwError "{thm}: expected _native_obs axiom, got {axs}"
+      else if mMech == .interp then
+        unless axs.any isIntObs && !axs.any isNatObs do
+          throwError "{thm}: expected _interp_obs axiom, got {axs}"
+      for ax in axs do
+        unless isObs ax || allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
   for thm in rejThms do
     let axs ← collectAxioms thm
     for ax in axs do

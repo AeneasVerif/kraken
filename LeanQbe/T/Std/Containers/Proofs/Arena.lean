@@ -106,7 +106,6 @@ theorem c0_arena_init_wp (Γ : Env) :
   rw [h16] at hm_reg
   obtain ⟨a0, hm_bytes⟩ := C0Arena.of_region_frame hm_reg
   clear hm_reg h16
-  unfold Func.wp c0_arena_init_body
   sym =>
     fsteps
     all_goals ftactic =>
@@ -159,7 +158,6 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
     c0ArenaAllocSpec xs m Q X → Func.wp Γ c0_arena_alloc.body xs m Q X := by
   dsimp [c0_arena_alloc]
   rintro ⟨h, a, sz, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, chunks, dcap, R, hawf, hm, hQ⟩
-  unfold Func.wp c0_arena_alloc_body
   by_cases hmax : arenaMaxAlloc < sz.toNat
   · sym =>
       fsteps
@@ -465,7 +463,6 @@ theorem c0_arena_mark_wp (Γ : Env) :
     c0ArenaMarkSpec xs m Q X → Func.wp Γ c0_arena_mark.body xs m Q X := by
   dsimp [c0_arena_mark]
   rintro ⟨a, ⟨⟩⟩ m Q X ⟨chunks, dcap, live, R, hawf, hm, hQ⟩
-  unfold Func.wp c0_arena_mark_body
   rcases chunks with _ | ⟨c, rest⟩
   · dsimp only [Arena.At, chunksOwnMem, chunkHeadPtr] at hm
     rw [sep_emp] at hm
@@ -550,7 +547,6 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
     c0ArenaResetSpec xs m Q X → Func.wp Γ c0_arena_reset.body xs m Q X := by
   dsimp [c0_arena_reset]
   rintro ⟨h, a, mc, mu, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, chunks, dcap, R, hawf, hmark, hm, hQ⟩
-  unfold Func.wp c0_arena_reset_body
   let popped := takeUntilMark mc chunks
   let tail := dropUntilMark mc chunks
   obtain ⟨hsplit, htail_hd, hpop_ne, htail_hd_wf, hafter_eq⟩ := mark_split_facts hawf.2 hmark
@@ -857,7 +853,6 @@ theorem c0_arena_free_wp (Γ : Env) (hReset : Γ.Has "c0_arena_reset" c0ArenaRes
     c0ArenaFreeSpec xs m Q X → Func.wp Γ c0_arena_free.body xs m Q X := by
   dsimp [c0_arena_free]
   rintro ⟨h, a, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, chunks, dcap, R, hawf, hm, hQ⟩
-  unfold Func.wp c0_arena_free_body
   sym =>
     fsteps
     ftactic =>
