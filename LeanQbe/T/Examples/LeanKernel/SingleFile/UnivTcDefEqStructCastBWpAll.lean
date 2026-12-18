@@ -615,9 +615,8 @@ structure TcLowerDefEqStructCastBPartH (Frame : Type) (InBound : Nat → Prop) (
       (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))) →
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')) →
     (∀ {H' S' Fr' Δ' k1 x x' A m' Q'}, k1 ≤ k → invH H' Fr' Δ' lps k1 m' →
       LiveFootprint H' S' → S' x → denVOfHC InBound bud env oc lkenv lps v H' Δ' x x' →
       HasTypeCastB InBound bud env oc lps.length v Δ'.toVCtx x' A →
@@ -666,9 +665,8 @@ structure TcLowerDefEqStructCastBPartH (Frame : Type) (InBound : Nat → Prop) (
       (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))) →
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')) →
     (∀ ok res err H' m', BorrowStepH S H0 H' → invH H' Fr Δ lps k m' →
       (ok = true → res = true → False) → Q (ok, res, err, ()) m') →
     ∃ n1 : Nat, leanTcUnitPiLoop Γc rt tc st pool t sh sn Q n1 ind0 m
@@ -1333,7 +1331,7 @@ For ANY polymorphic `(Frame : Type)` with lawful lens `fops : TcFrameOps Frame` 
 live heap `H1 := (LkHeapMap.empty.insert 0x2000#64 oSort).insert 0x2040#64 oLctx` + concrete
 finite `Mem 64` `mLive` holding all 7 real TC/State/Lctx/Err cells (`tc + 8#64 ↦ pLctx`,
 `envP = 1#64 ≠ 0#64`) plus `oSort.atPtr pSort ⋆ oLctx.atPtr pLctx`, proving ALL 8 real heap/memory/
-frame/lctx invariants (including our `[P0-1]` fixed `inv_lctx_ext_of_push` on non-empty `H1`!)
+frame/lctx invariants (`inv_lctx_head_det` on non-empty `H1`, ZERO `inv_lctx_ext_of_push`!)
 with `nvWireEnv`! -/
 theorem nv_tcDefEqStructCastBLowerH_structural_wiring
     {Frame : Type} (fops : TcFrameOps Frame) (fr0 : Frame)
@@ -1411,214 +1409,6 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
     fun H Fr Δ lps _ m =>
       H = H1 ∧ (fops.getTc Fr).allocs = AllocMap.empty ∧
       Δ = .empty ∧ lps = [] ∧ (CoreLive ⋆ (fops.getTc Fr).mem) m
-  have hscSort : ∀ c ∈ oSort.pay.children, c = 0#64 ∨ isTaggedScalar c = true := fun c hc => by
-    simp only [oSort, LkObjPayload.children, List.mem_singleton] at hc
-    subst hc; exact Or.inr (by decide)
-  have hLctxExt : ∀ {H_outer H_save H' S_outer S_save Fr Δ Δ' lps k' fids doms sh cur R' m'}
-      (rest : List (BitVec 64)),
-      LiveFootprint H_outer S_outer → LiveFootprint H_save S_save →
-      S_save sh → (∀ p, S_outer p → S_save p) → LkHeapLeOn S_save H_save H' →
-      FreshOwnedBagH H_outer H' S_outer (sh :: rest) →
-      (∀ y ∈ rest, ∃ eE, LiveExprIn H' y eE) →
-      VLCtxPushFVars Δ fids doms Δ' → invH H' Fr Δ' lps k' m' →
-      (cell64 (tc + 8#64) cur ⋆ R') m' →
-      (∀ Hx S1 k1 m1, LiveFootprint H_save S1 → S1 sh → LkHeapLeOn S1 H_save Hx →
-        invH Hx Fr Δ lps k1 m1 →
-        ∃ cur1 oldN1 R1, (cell64 (tc + 8#64) cur1 ⋆ cell64 (tc + 16#64) oldN1 ⋆ R1) m1 ∧
-          LkLctxScopeExtH Hx S1 sh cur1) →
-      LkLctxScopeExtH H' S_save sh cur ∧
-      LkLctxScopeExtH H' (HeapReach H' (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)) sh cur := by
-    intro H_outer H_save H' S_outer S_save Fr Δ Δ' lps k' fids doms sh cur R' m' rest
-      hfpOuter hfpSave hSsh hSubSave hleSave _ hrestE hpush hm' hcells hrest1
-    obtain ⟨hH', ha', hΔ', hlps', hmC'⟩ := hm'
-    subst hH'
-    have hΔeq : Δ = .empty := by
-      cases hpush with | nil => exact hΔ' | snoc _ _ => exact nomatch hΔ'
-    have hinv0 : invH H1 Fr Δ lps k' m' := ⟨rfl, ha', hΔeq, hlps', hmC'⟩
-    obtain ⟨cur1, oldN1, R1, hcells1, hExtSave⟩ := hrest1 H1 S_save k' m' hfpSave hSsh hleSave hinv0
-    have hcur1 : cur1 = pLctx :=
-      cell64_unique_all (by fperm hcells1) (by dsimp only [CoreLive] at hmC'; fperm hmC')
-    have hcurEq : cur = pLctx :=
-      cell64_unique_all hcells (by dsimp only [CoreLive] at hmC'; fperm hmC')
-    subst hcur1; subst hcurEq
-    refine ⟨hExtSave, ?_⟩
-    let S_drop := HeapReach H1 (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)
-    by_cases hEq : pLctx = sh
-    · rw [hEq]; exact lkLctxScopeExtH_refl H1 S_drop sh
-    have hfpSave1 := liveFootprint_mono_on hfpSave hleSave
-    have hDropSplit : ∀ q, S_drop q → S_save q ∨ q = pSort ∨ q = 1#64 := by
-      intro q hq; induction hq with
-      | root h =>
-        rcases h with hO | ⟨_, hy, rfl⟩
-        · exact Or.inl (hSubSave _ hO)
-        · obtain ⟨_, hd⟩ := hrestE _ hy; exact Or.inr (Or.inl (hExprIsSort hd))
-      | @step x y _ hch ih =>
-        rcases ih with hS | rfl | rfl
-        · exact Or.inl (hfpSave1.1 x y hS hch)
-        · rcases hch with ⟨_, _, _, ⟨_, _, h1⟩, hm⟩ | ⟨_, ⟨_, _, h1⟩, _⟩
-          · rcases h1 with ⟨o, ho, _, _, hpay⟩ | ⟨_, hp, _⟩
-            · rw [hH1Sort] at ho; cases ho; cases hpay
-              simp only [List.mem_singleton] at hm; exact Or.inr (Or.inr hm)
-            · exact nomatch hp
-          · rcases h1 with ⟨o, _, ho, _, hpay⟩ | ⟨_, hp, _⟩
-            · rw [hH1Sort] at ho; cases ho; cases hpay
-            · exact nomatch hp
-        · rcases hch with ⟨_, _, _, ⟨_, hns, _⟩, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩ <;>
-            exact absurd hns (by decide)
-    have hnotDropLctx : ¬ S_drop pLctx := fun hD => by
-      rcases hDropSplit pLctx hD with hSv | h1 | h2
-      · exact hEq (hExtSave.1.elim id fun hn => False.elim (hn hSv))
-      · exact absurd h1 (by decide)
-      · exact absurd h2 (by decide)
-    have hfpDrop : LiveFootprint H1 S_drop :=
-      liveFootprint_reach hnd1 fun p hp =>
-        hp.elim (fun hO => hfpSave1.2 p (hSubSave p hO)) fun ⟨y, hy, hpy⟩ =>
-          let ⟨_, hd⟩ := hrestE y hy; hpy ▸ liveExprIn_liveObjAtH hd
-    have hDropDom : ∀ q, S_drop q → q = 0#64 ∨ isTaggedScalar q = true ∨ q = pSort := fun q hq => by
-      rcases hfpDrop.2 q hq with rfl | hsc | ⟨o, ho⟩
-      · exact Or.inl rfl
-      · exact Or.inr (Or.inl hsc)
-      · rcases hH1Cases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩
-        · exact False.elim (hnotDropLctx hq)
-        · exact Or.inr (Or.inr rfl)
-    refine ⟨Or.inr hnotDropLctx, fun S0 hs hS0 hhs hSafe H0 hwf0 hnd0 hext0 => ?_⟩
-    obtain ⟨oL0, hoL0, _, _, _, _⟩ := hext0.1 pLctx oLctx trivial hH1Lctx
-    have hgtL0 : lkRcGt 1 oL0.hdr.rc := hext0.2 pLctx oLctx oL0 1 hH1Lctx hoL0 (Or.inr rfl)
-    refine ⟨Or.inr (Or.inr (Or.inl ⟨oL0, hoL0, hgtL0⟩)), fun H2 _ _ hst2 => ?_⟩
-    obtain ⟨oS0, hoS0, hpayS0, _, _, _⟩ := hext0.1 pSort oSort trivial hH1Sort
-    have hrcS0 : lkRcGt 0 oS0.hdr.rc :=
-      hext0.2 pSort oSort oS0 0 hH1Sort hoS0 (Or.inl ⟨by decide, by decide⟩)
-    have hH2Sort : H2 pSort = some oS0 := (hst2.2.2.2.1 oL0 hoL0 hgtL0).1 pSort oS0 (by decide) hoS0
-    have hshLive : sh = 0#64 ∨ isTaggedScalar sh = true ∨ sh = pSort := by
-      rcases hfpSave1.2 sh hSsh with rfl | hsc | ⟨o, ho⟩
-      · exact Or.inl rfl
-      · exact Or.inr (Or.inl hsc)
-      · rcases hH1Cases ho with ⟨rfl, _⟩ | ⟨rfl, _⟩
-        · exact False.elim (hEq rfl)
-        · exact Or.inr (Or.inr rfl)
-    rcases hshLive with hsh0 | hshSc | rfl
-    · have hSafeTail : LkHandlesSafe H1 S0 hs := by
-        have h1 := hSafe H1 hwf1 hnd1 (LkHeapExt.refl H1)
-        exact h1.2 H1 hwf1 hnd1 ⟨LkHeapLeOn.refl _ H1,
-          (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
-          fun _ _ ha _ => ha, (fun _ ho _ => absurd hsh0 (hwf1 _ _ ho).1),
-          fun _ _ ha _ => ha⟩
-      by_cases hmem : pSort ∈ hs
-      · have hsplitMem : ∀ (l : List (BitVec 64)), pSort ∈ l →
-            ∃ a b, l = a ++ pSort :: b ∧ pSort ∉ a := by
-          intro l; induction l with
-          | nil => intro h; cases h
-          | cons x xs ih =>
-            intro h; by_cases hx : x = pSort
-            · subst hx; exact ⟨[], xs, rfl, fun hc => by cases hc⟩
-            · rcases List.mem_cons.mp h with rfl | h'
-              · exact absurd rfl hx
-              · obtain ⟨a, b, rfl, hna⟩ := ih h'
-                exact ⟨x :: a, b, rfl, fun hm =>
-                  (List.mem_cons.mp hm).elim (fun h1 => hx h1.symm) hna⟩
-        obtain ⟨as, bs, rfl, hna⟩ := hsplitMem hs hmem
-        have hasSc : ∀ x ∈ as, x = 0#64 ∨ isTaggedScalar x = true := fun x hx =>
-          (hDropDom x (hhs x (List.mem_append_left _ hx))).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hna (hEq' ▸ hx))
-        have hTailAfterAs : ∀ (l : List (BitVec 64)),
-            (∀ x ∈ l, x = 0#64 ∨ isTaggedScalar x = true) →
-            LkHandlesSafe H1 S0 (l ++ pSort :: bs) → LkHandlesSafe H1 S0 (pSort :: bs) := by
-          intro l; induction l with
-          | nil => intro _ h; exact h
-          | cons x xs ih =>
-            intro hl hL
-            have hxSc := hl x List.mem_cons_self
-            have hstep := (hL H1 hwf1 hnd1 (LkHeapExt.refl H1)).2 H1 hwf1 hnd1
-              ⟨LkHeapLeOn.refl _ H1, (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
-               fun _ _ ha _ => ha, (fun _ ho _ => by
-                 obtain ⟨h0, hns⟩ := hwf1 _ _ ho
-                 rcases hxSc with rfl | hsc
-                 · exact absurd rfl h0
-                 · rw [hsc] at hns; cases hns),
-               fun _ _ ha _ => ha⟩
-            exact ih (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
-        have hdropP := (hTailAfterAs as hasSc hSafeTail H1 hwf1 hnd1 (LkHeapExt.refl H1)).1
-        have hnotS0P : ¬ S0 pSort := fun hP =>
-          not_decDropSafe_unique_in_S (by decide) (by decide) hH1Sort rfl
-            (TwoZoneReach.root (Or.inl hP)) rfl hdropP
-        have hnotBsP : pSort ∉ bs := fun hP =>
-          not_decDropSafe_unique_in_S (by decide) (by decide) hH1Sort rfl
-            (TwoZoneReach.root (Or.inr ⟨pSort, hP, rfl⟩)) rfl hdropP
-        exact lkHandlesSafe_of_one_leaf (by decide) (by decide) hH2Sort hrcS0
-          (fun c hc => hscSort c (hpayS0 ▸ hc))
-          (fun p hp => (hDropDom p (hS0 p hp)).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hnotS0P (hEq' ▸ hp)))
-          hasSc (fun x hx => (hDropDom x (hhs x (List.mem_append_right _
-            (List.mem_cons_of_mem _ hx)))).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hnotBsP (hEq' ▸ hx)))
-      · exact lkHandlesSafe_of_all_scalars hs fun x hx =>
-          (hDropDom x (hhs x hx)).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hmem (hEq' ▸ hx))
-    · have hSafeTail : LkHandlesSafe H1 S0 hs := by
-        have h1 := hSafe H1 hwf1 hnd1 (LkHeapExt.refl H1)
-        exact h1.2 H1 hwf1 hnd1 ⟨LkHeapLeOn.refl _ H1,
-          (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
-          fun _ _ ha _ => ha, (fun _ ho _ => by
-            obtain ⟨_, hns⟩ := hwf1 _ _ ho; rw [hshSc] at hns; cases hns),
-          fun _ _ ha _ => ha⟩
-      by_cases hmem : pSort ∈ hs
-      · have hsplitMem : ∀ (l : List (BitVec 64)), pSort ∈ l →
-            ∃ a b, l = a ++ pSort :: b ∧ pSort ∉ a := by
-          intro l; induction l with
-          | nil => intro h; cases h
-          | cons x xs ih =>
-            intro h; by_cases hx : x = pSort
-            · subst hx; exact ⟨[], xs, rfl, fun hc => by cases hc⟩
-            · rcases List.mem_cons.mp h with rfl | h'
-              · exact absurd rfl hx
-              · obtain ⟨a, b, rfl, hna⟩ := ih h'
-                exact ⟨x :: a, b, rfl, fun hm =>
-                  (List.mem_cons.mp hm).elim (fun h1 => hx h1.symm) hna⟩
-        obtain ⟨as, bs, rfl, hna⟩ := hsplitMem hs hmem
-        have hasSc : ∀ x ∈ as, x = 0#64 ∨ isTaggedScalar x = true := fun x hx =>
-          (hDropDom x (hhs x (List.mem_append_left _ hx))).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hna (hEq' ▸ hx))
-        have hTailAfterAs : ∀ (l : List (BitVec 64)),
-            (∀ x ∈ l, x = 0#64 ∨ isTaggedScalar x = true) →
-            LkHandlesSafe H1 S0 (l ++ pSort :: bs) → LkHandlesSafe H1 S0 (pSort :: bs) := by
-          intro l; induction l with
-          | nil => intro _ h; exact h
-          | cons x xs ih =>
-            intro hl hL
-            have hxSc := hl x List.mem_cons_self
-            have hstep := (hL H1 hwf1 hnd1 (LkHeapExt.refl H1)).2 H1 hwf1 hnd1
-              ⟨LkHeapLeOn.refl _ H1, (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
-               fun _ _ ha _ => ha, (fun _ ho _ => by
-                 obtain ⟨h0, hns⟩ := hwf1 _ _ ho
-                 rcases hxSc with rfl | hsc
-                 · exact absurd rfl h0
-                 · rw [hsc] at hns; cases hns),
-               fun _ _ ha _ => ha⟩
-            exact ih (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
-        have hdropP := (hTailAfterAs as hasSc hSafeTail H1 hwf1 hnd1 (LkHeapExt.refl H1)).1
-        have hnotS0P : ¬ S0 pSort := fun hP =>
-          not_decDropSafe_unique_in_S (by decide) (by decide) hH1Sort rfl
-            (TwoZoneReach.root (Or.inl hP)) rfl hdropP
-        have hnotBsP : pSort ∉ bs := fun hP =>
-          not_decDropSafe_unique_in_S (by decide) (by decide) hH1Sort rfl
-            (TwoZoneReach.root (Or.inr ⟨pSort, hP, rfl⟩)) rfl hdropP
-        exact lkHandlesSafe_of_one_leaf (by decide) (by decide) hH2Sort hrcS0
-          (fun c hc => hscSort c (hpayS0 ▸ hc))
-          (fun p hp => (hDropDom p (hS0 p hp)).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hnotS0P (hEq' ▸ hp)))
-          hasSc (fun x hx => (hDropDom x (hhs x (List.mem_append_right _
-            (List.mem_cons_of_mem _ hx)))).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hnotBsP (hEq' ▸ hx)))
-      · exact lkHandlesSafe_of_all_scalars hs fun x hx =>
-          (hDropDom x (hhs x hx)).elim Or.inl
-            fun h => h.elim Or.inr fun hEq' => False.elim (hmem (hEq' ▸ hx))
-    · have hdropP := (hSafe H1 hwf1 hnd1 (LkHeapExt.refl H1)).1
-      have hnotHsP : pSort ∉ hs := fun hP =>
-        not_decDropSafe_unique_in_S (by decide) (by decide) hH1Sort rfl
-          (TwoZoneReach.root (Or.inr ⟨pSort, hP, rfl⟩)) rfl hdropP
-      exact lkHandlesSafe_of_all_scalars hs fun x hx =>
-        (hDropDom x (hhs x hx)).elim Or.inl
-          fun h => h.elim Or.inr fun hEq' => False.elim (hnotHsP (hEq' ▸ hx))
   refine ⟨tc, rt, st, pool, envP, pSort, H1, invH, mLive, by decide, by decide, ?_,
     ⟨rfl, ha0, rfl, rfl, by rw [hm0, sep_emp]; exact hmLiveC⟩, hLiveSort,
     liveFootprint_reach hnd1 fun _ h => h ▸ liveExprIn_liveObjAtH hLiveSort⟩
@@ -1643,10 +1433,14 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
           exact ⟨pLctx, 0#64, _, by fperm hm', lkLctxScopeExtH_refl H' S' pLctx,
             fun m'' hm'' => ⟨hH', ha', hΔ', hlps', by dsimp only [CoreLive]; fperm hm''⟩⟩
         · dsimp only [CoreLive] at hm'
-          exact ⟨pLctx, 0#64, _, by fperm hm', fun _ m'' hm'' =>
+          exact ⟨pLctx, 0#64, _, by fperm hm', fun m'' hm'' =>
             ⟨hH', ha', hΔ, hlps', by dsimp only [CoreLive]; fperm hm''⟩⟩
-    , inv_lctx_ext_of_push := fun {_ _ _ _ _ _ _ _ _ k' _ _ _ _ _ _} rest =>
-        hLctxExt (k' := k') rest
+    , inv_lctx_head_det := fun ⟨_, _, _, _, hm1⟩ ⟨_, _, _, _, hm2⟩ _ _ _ hc1 hc2 => by
+        have h1 : _ = pLctx :=
+          cell64_unique_all hc1 (by dsimp only [CoreLive] at hm1; fperm hm1)
+        have h2 : _ = pLctx :=
+          cell64_unique_all hc2 (by dsimp only [CoreLive] at hm2; fperm hm2)
+        exact h2.trans h1.symm
     , inc_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
     , dec_scalar_ok := fun _ _ _ _ _ _ _ _ _ => trivial
     , dec_drop_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
@@ -1670,7 +1464,7 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
     , u64VecFillFwd_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
     , u64VecFree_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
     , objVecFree_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
-    , mkCdeclFresh_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+    , mkCdeclFresh_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
     , inst1_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
     , instRev_objVec_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
     , instRev_u64Vec_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial

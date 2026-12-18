@@ -191,9 +191,8 @@ structure TcLowerCicInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
       (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')
   -- Heap- & liveness-guarded Runtime/Core/State externs
   inc_ok : ∀ H S Fr Δ lps k o m (Q : Post []), invH H Fr Δ lps k m →
     LiveFootprint H S → LkLiveObjAtH H o →

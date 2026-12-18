@@ -151,23 +151,16 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
       (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))
-  inv_lctx_ext_of_push : ∀ {H_outer H_save H' S_outer S_save Fr Δ Δ' lps k' fids doms sh cur R' m'}
-      (rest : List (BitVec 64)),
-    LiveFootprint H_outer S_outer → LiveFootprint H_save S_save →
-    S_save sh → (∀ p, S_outer p → S_save p) → LkHeapLeOn S_save H_save H' →
-    FreshOwnedBagH H_outer H' S_outer (sh :: rest) →
-    (∀ y ∈ rest, ∃ eE, LiveExprIn H' y eE) →
-    VLCtxPushFVars Δ fids doms Δ' → invH H' Fr Δ' lps k' m' →
-    (cell64 (tc + 8#64) cur ⋆ R') m' →
-    (∀ H1 S1 k1 m1, LiveFootprint H_save S1 → S1 sh → LkHeapLeOn S1 H_save H1 →
-      invH H1 Fr Δ lps k1 m1 →
-      ∃ cur1 oldN1 R1, (cell64 (tc + 8#64) cur1 ⋆ cell64 (tc + 16#64) oldN1 ⋆ R1) m1 ∧
-        LkLctxScopeExtH H1 S1 sh cur1) →
-    LkLctxScopeExtH H' S_save sh cur ∧
-    LkLctxScopeExtH H' (HeapReach H' (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)) sh cur
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')
+  /-- Same-`Δ` lctx head determinism across `LkHeapLeOn`: if `invH` holds at `(H1, Fr1, Δ)` with
+  `tc + 8 ↦ h1` and at `(H2, Fr2, Δ)` with `tc + 8 ↦ h2` where `S h1` and `LkHeapLeOn S H1 H2`,
+  then `h2 = h1` (replaces `inv_lctx_ext_of_push`; discharged directly from `LctxUnique`, `0`
+  `→ False`!). -/
+  inv_lctx_head_det : ∀ {H1 H2 S Fr1 Fr2 Δ lps k1 k2 h1 h2 R1 R2 m1 m2},
+    invH H1 Fr1 Δ lps k1 m1 → invH H2 Fr2 Δ lps k2 m2 →
+    LiveFootprint H1 S → S h1 → LkHeapLeOn S H1 H2 →
+    (cell64 (tc + 8#64) h1 ⋆ R1) m1 → (cell64 (tc + 8#64) h2 ⋆ R2) m2 → h2 = h1
   /-- Candid `SF-D3`/`SF-E0` RC-layer note: compiled multi-object instantiation of `inc_ok` and
   `dec_drop_ok` requires `SF-D3`'s generalized `LkDecStep` (for `rc ≥ 3`) and `R`-indexed
   `invH` / internal-root protection (inherited verbatim from `SF-C2`'s `TcLowerCicInvH`). -/
@@ -317,15 +310,20 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
     invH H Fr Δ lps k m →
     (∀ H' m', ConsumingStepListH S H H' xs 0#64 → invH H' FrBase Δ lps k m' → Q () m') →
     Γext "lk_tc_obj_vec_free" t3 [] (rt, data, sz, ()) m Q (fun _ _ _ _ => False)
-  mkCdeclFresh_ok : ∀ H S Fr Δ lps k bn nmN bd bi dE d' u m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveNameIn H bn nmN → LiveExprIn H bd dE → lkExprLC dE →
+  mkCdeclFresh_ok : ∀ H S Fr Δ lps k cur bn nmN bd bi dE d' u m (Q : Post t1),
+    invH H Fr Δ lps k m → (∃ Rcur, (cell64 (tc + 8#64) cur ⋆ Rcur) m) →
+    LiveFootprint H S → S cur → LiveNameIn H bn nmN → LiveExprIn H bd dE → lkExprLC dE →
     TrExprS env lkenv lps Δ dE d' → InBound (u.eval v) →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx d' (.sort u) →
     (∀ fv H' m', BorrowStepH S H H' →
       ((fv = 0#64 ∧ invH H' Fr Δ lps k m') ∨
-       (fv ≠ 0#64 ∧ FreshOwnedH H H' S fv ∧ ∃ fid, vLCtxFreshFVar Δ fid ∧
-         LiveExprIn H' fv (.fvar fid) ∧
-         invH H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
+       (fv ≠ 0#64 ∧ FreshOwnedH H H' S fv ∧
+         ∃ cur' R' fid, (cell64 (tc + 8#64) cur' ⋆ R') m' ∧ LkLiveObjAtH H' cur' ∧
+           HeapReach H' (fun p => p = cur') cur ∧
+           (cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur') ∧
+           LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur' ∧
+           vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
+           invH H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
     Γext "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
       (rt, tc + 8#64, st + 24#64, bn, bd, bi, ()) m Q (fun _ _ _ _ => False)
   inst1_ok : ∀ H S Fr Δ lps k e a eE aE m (Q : Post t1), invH H Fr Δ lps k m →
@@ -500,23 +498,16 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
       (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))
-  inv_lctx_ext_of_push : ∀ {H_outer H_save H' S_outer S_save Fr Δ Δ' lps k' fids doms sh cur R' m'}
-      (rest : List (BitVec 64)),
-    LiveFootprint H_outer S_outer → LiveFootprint H_save S_save →
-    S_save sh → (∀ p, S_outer p → S_save p) → LkHeapLeOn S_save H_save H' →
-    FreshOwnedBagH H_outer H' S_outer (sh :: rest) →
-    (∀ y ∈ rest, ∃ eE, LiveExprIn H' y eE) →
-    VLCtxPushFVars Δ fids doms Δ' → invH H' Fr Δ' lps k' m' →
-    (cell64 (tc + 8#64) cur ⋆ R') m' →
-    (∀ H1 S1 k1 m1, LiveFootprint H_save S1 → S1 sh → LkHeapLeOn S1 H_save H1 →
-      invH H1 Fr Δ lps k1 m1 →
-      ∃ cur1 oldN1 R1, (cell64 (tc + 8#64) cur1 ⋆ cell64 (tc + 16#64) oldN1 ⋆ R1) m1 ∧
-        LkLctxScopeExtH H1 S1 sh cur1) →
-    LkLctxScopeExtH H' S_save sh cur ∧
-    LkLctxScopeExtH H' (HeapReach H' (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)) sh cur
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')
+  /-- Same-`Δ` lctx head determinism across `LkHeapLeOn`: if `invH` holds at `(H1, Fr1, Δ)` with
+  `tc + 8 ↦ h1` and at `(H2, Fr2, Δ)` with `tc + 8 ↦ h2` where `S h1` and `LkHeapLeOn S H1 H2`,
+  then `h2 = h1` (replaces `inv_lctx_ext_of_push`; discharged directly from `LctxUnique`, `0`
+  `→ False`!). -/
+  inv_lctx_head_det : ∀ {H1 H2 S Fr1 Fr2 Δ lps k1 k2 h1 h2 R1 R2 m1 m2},
+    invH H1 Fr1 Δ lps k1 m1 → invH H2 Fr2 Δ lps k2 m2 →
+    LiveFootprint H1 S → S h1 → LkHeapLeOn S H1 H2 →
+    (cell64 (tc + 8#64) h1 ⋆ R1) m1 → (cell64 (tc + 8#64) h2 ⋆ R2) m2 → h2 = h1
   /-- Candid `SF-D3`/`SF-E0` RC-layer note: compiled multi-object instantiation of `inc_ok` and
   `dec_drop_ok` requires `SF-D3`'s generalized `LkDecStep` (for `rc ≥ 3`) and `R`-indexed
   `invH` / internal-root protection (inherited verbatim from `SF-C2`'s `TcLowerCicInvH`). -/
@@ -597,15 +588,20 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
         (∀ f a, fnE ≠ .app f a) ∧ n.toNat = args.length ∧ 8 * args.length < 2 ^ 64) →
       Q (n, ()) m') →
     Γext "lk_expr_get_app_num_args" t1 t1 (e, ()) m Q (fun _ _ _ _ => False)
-  mkCdeclFresh_ok : ∀ H S Fr Δ lps k bn nmN bd bi dE d' u m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveNameIn H bn nmN → LiveExprIn H bd dE → lkExprLC dE →
+  mkCdeclFresh_ok : ∀ H S Fr Δ lps k cur bn nmN bd bi dE d' u m (Q : Post t1),
+    invH H Fr Δ lps k m → (∃ Rcur, (cell64 (tc + 8#64) cur ⋆ Rcur) m) →
+    LiveFootprint H S → S cur → LiveNameIn H bn nmN → LiveExprIn H bd dE → lkExprLC dE →
     TrExprS env lkenv lps Δ dE d' → InBound (u.eval v) →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx d' (.sort u) →
     (∀ fv H' m', BorrowStepH S H H' →
       ((fv = 0#64 ∧ invH H' Fr Δ lps k m') ∨
-       (fv ≠ 0#64 ∧ FreshOwnedH H H' S fv ∧ ∃ fid, vLCtxFreshFVar Δ fid ∧
-         LiveExprIn H' fv (.fvar fid) ∧
-         invH H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
+       (fv ≠ 0#64 ∧ FreshOwnedH H H' S fv ∧
+         ∃ cur' R' fid, (cell64 (tc + 8#64) cur' ⋆ R') m' ∧ LkLiveObjAtH H' cur' ∧
+           HeapReach H' (fun p => p = cur') cur ∧
+           (cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur') ∧
+           LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur' ∧
+           vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
+           invH H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
     Γext "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
       (rt, tc + 8#64, st + 24#64, bn, bd, bi, ()) m Q (fun _ _ _ _ => False)
   inst1_ok : ∀ H S Fr Δ lps k e a eE aE m (Q : Post t1), invH H Fr Δ lps k m →
@@ -801,7 +797,7 @@ theorem mkTcDefEqStructCastBLowerH_of_concreteHeapCore {Frame : Type} {InBound b
   inv_ptrs := hex.inv_ptrs
   inv_err := hex.inv_err
   inv_lctx_save := hex.inv_lctx_save
-  inv_lctx_ext_of_push := hex.inv_lctx_ext_of_push
+  inv_lctx_head_det := hex.inv_lctx_head_det
   inc_ok := hex.inc_ok
   dec_scalar_ok := hex.dec_scalar_ok
   dec_drop_ok := hex.dec_drop_ok

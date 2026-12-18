@@ -1856,9 +1856,8 @@ private theorem sfb_cic_inv_lctx_save_ok {InBound bud env oc lkenv v okV}
         SfAssemblyInvH cfg Ψ H' Fr Δ' lps k' m' →
         ∃ cur oldN R',
           (cell64 (cfg.base.tc + 8#64) cur ⋆ cell64 (cfg.base.tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (cfg.base.tc + 8#64) sh ⋆ cell64 (cfg.base.tc + 16#64) sn ⋆ R') m'' →
-              SfAssemblyInvH cfg Ψ H' Fr Δ lps k' m'')) := by
+          ∀ m'', (cell64 (cfg.base.tc + 8#64) sh ⋆ cell64 (cfg.base.tc + 16#64) sn ⋆ R') m'' →
+            SfAssemblyInvH cfg Ψ H' Fr Δ lps k' m'') := by
   rcases hm with ⟨fvSt, R, hu, hw, hp⟩
   rcases hu with ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, _, _, _, _, _, _, _, _, _, _, _, _, hndV,
     hch, _, _, _, _, hmem⟩
@@ -1939,7 +1938,7 @@ private theorem sfb_cic_inv_lctx_save_ok {InBound bud env oc lkenv v okV}
     refine ⟨dyn'.head, dyn'.numIdx, Rsave',
       by unfold lkTypeCheckerMem lkLocalCtxMem at hmem'; rw [h16] at hmem'
          dsimp only [Rsave']; fperm hmem',
-      fun _ m'' hm'' =>
+      fun m'' hm'' =>
       ⟨fvSt', R', ⟨{ dyn' with head := dyn.head, numIdx := dyn.numIdx }, cs', R_pin', ngPfx',
         ngIdx', pfxNm', a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, afl, hLc' Δ dyn.head hchSh, hndV,
         hchSh, hLc', hLu', hlp', hng',

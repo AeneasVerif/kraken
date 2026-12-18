@@ -1059,9 +1059,8 @@ theorem nv_sf2a1_pinned_inv_lctx_save (cfg : LkUnivTcCfg)
         (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
           invH H' Fr Δ' lps k' m' →
           ∃ cur oldN R', (cell64 (cfg.tc + 8#64) cur ⋆ cell64 (cfg.tc + 16#64) oldN ⋆ R') m' ∧
-            (LkLctxScopeExtH H' S' sh cur →
-              ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
-                invH H' Fr Δ lps k' m'')) := by
+            ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
+              invH H' Fr Δ lps k' m'') := by
   have hcellDet : ∀ {a v1 v2 : BitVec 64} {R1 R2 : Mem 64 → Prop} {m : Mem 64},
       (cell64 a v1 ⋆ R1) m → (cell64 a v2 ⋆ R2) m → v1 = v2 := by
     intro a v1 v2 R1 R2 m h1 h2
@@ -1094,7 +1093,7 @@ theorem nv_sf2a1_pinned_inv_lctx_save (cfg : LkUnivTcCfg)
       ⟨hrest' m'' hm'', hshPin ▸ ⟨cell64 (cfg.tc + 16#64) sn ⋆ R', fperm% hm''⟩⟩⟩
   · intro H' S' Δ' k' m' hfp hSsh hle ⟨hmZ', _⟩
     obtain ⟨cur, oldN, R', hcells', hrest'⟩ := hrest H' S' Δ' k' m' hmZ' hle hfp.1 hSsh
-    refine ⟨cur, oldN, R', hcells', fun _ m'' hm'' =>
+    refine ⟨cur, oldN, R', hcells', fun m'' hm'' =>
       ⟨hrest' m'' hm'', hshPin ▸ ⟨cell64 (cfg.tc + 16#64) sn ⋆ R', fperm% hm''⟩⟩⟩
 
 /-- **Non-Vacuity Check 2 (`nv_accepts_sf2a1_lkUnivTcZoneInv`):**
@@ -1511,7 +1510,7 @@ private theorem nv_invGen_cic {Frame : Type} (projF : Frame → Mem 64 → Prop)
     · intro H' S' Δ' k' m' _ _ _
         ⟨hH', sh', sn', er', lp', rd', mrd', fl', err', hk', hsh', hlp', hfl', hm'⟩
       unfold nvCellsP at hm'
-      refine ⟨sh', sn', _, fperm% hm', fun _ m'' hm'' =>
+      refine ⟨sh', sn', _, fperm% hm', fun m'' hm'' =>
         ⟨hH', sh, sn, er', lp', rd', mrd', fl', err', hk', hsh, hlp', hfl', ?_⟩⟩
       unfold nvCellsP; exact fperm% hm''
   inc_ok := by intros; exact trivial

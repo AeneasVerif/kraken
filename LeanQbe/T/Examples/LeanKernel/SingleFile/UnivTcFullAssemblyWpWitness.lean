@@ -57,21 +57,12 @@ finite-`Mem 64` non-vacuity witness for the Wave-E unified TypeChecker assembly 
      `lk_expr_eqv`, `lk_expr_pset_contains` (failure cache `st + 184#64`), `lk_tc_u64_vec_alloc` +
      `lk_tc_u64_vec_free`, AND real compiled `lk_dec` via `sfAssembly_dec_drop_owned_ok` dropping
      the caller root on `pSort` (`rc = 3#32 → 2#32`, preserving `LkDecStep` + `SfAssemblyInvH`!)!
-3. **Genuine `SfAssemblyInvH` + Wave-E Boundary Non-Vacuity & Upstream `SF-D5a` Obstruction**:
-   - `sfAsmWit_assembly_boundaries_inhabited` (`0` hyps!): directly inhabits `SfAssemblyInvH` (with
-     live `lkNameGenMem`), `SfAssemblyCicRcBoundary`, `SfAssemblyWhnfAlgExt`,
-     `SfAssemblyInferAlgExt`, `TcLowerCicInvH` (`38/54` compiled C0!),
-     `TcLowerDeepWhnfCastBPartH` (`42/58` compiled C0!), AND `TcInferCastBLowerExt` (`30/44`
-     compiled C0!) ALL jointly on the exact same `m0` + `sfAssemblyExtEnv`!
-   - `obstruct_sfD5a_invLctxExtOfPush_vacuous_on_sfAssemblyInvH` (`0` hyps!): candidly proves that
-     upstream `SF-D5a`'s `TcDefEqStructCastBLowerH.inv_lctx_ext_of_push` (missing a
-     `LkLctxScopeExtH` freshness witness from `mkCdeclFresh_ok`) is uninhabitable on ANY invariant
-     admitting a non-empty 1-entry `VLCtx`.
-4. **`102`-Fn Closed Structural-Wiring Non-Vacuity Witness (`sfAsmWit_full102_sort0_propPi`)**:
-   - Exercises the closed `102`-fn `Env.ofModuleRec lkTcFullRecMod` `lkTcFullH_check_sound` and
-     `LkTcCallbackBridgeH` structural wiring on `m0` using abstract `witTopAlgEnv`, `witPsi`, and
-     `sfAsmWitInv` (explicitly structural-wiring non-vacuity for the `102`-fn engine, NOT `438`-fn
-     compiled execution).
+3. **Wave-E Boundary, Full Bundle & `102`-Fn Non-Vacuity Witnesses**:
+   - See `SingleFile/UnivTcFullAssemblyWpWitness2` for `sfAsmWit_assembly_boundaries_inhabited`
+     (`0` hyps!, jointly inhabiting ALL `5/5` Wave-E algebraic boundaries including
+     `SfAssemblyStructAlgExt` & `SfAssemblyDeltaAlgExt` + ALL compiled lower layers on `m0`),
+     `sfAsmWit_waveEBundle_inhabited` (FULL `SfAssemblyWaveEBundle` + `15/15 TcLowerDefEqInvH` +
+     `sfUnified_lkTcFullWithLive_sound` on `m0`), and `sfAsmWit_full102_sort0_propPi`.
 -/
 
 set_option autoImplicit false
@@ -101,6 +92,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
+open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaSound
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
@@ -1038,19 +1030,66 @@ private theorem sfAsmWit_5obj_twoZone :
 
 public section
 
-/-- **Genuine `0`-Hypothesis `5`-Object `c0MultiHeapMod` Non-Empty Live Heap (`Sort 0` +
-`Prop → Prop`!)**:
-Constructs a real finite `Mem 64` via the verified `c0MultiHeapMod` allocator holding `pStr = "u"`,
-`pNm = .str .anonymous "u"`, `pLp = [u]`, `pSort = .sort .zero` (`rc = 3#32`), and
-`pPropPi = Prop → Prop` (`rc = 1#32`), and proves ALL unified invariants simultaneously:
-- `SfUnifiedTcInvAt` (Live Mode-V `SfUnifiedHooksMem`, `Sort 0..8`),
-- `SfAssemblyHeapWf H` & `SfAssemblyInvH`,
-- `denVOfHC` + `HasTypeCastB` for BOTH `Sort 0 : Sort 1` AND `Prop → Prop : Sort 1`,
-- `0`-assumption `trExprCastBS_noLetProj_equiv` on BOTH `.sort .zero` AND `Prop → Prop`! -/
-theorem sfAsmWit_nonempty_5obj_inv :
-    ∃ (budC : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-      (pNm pLp pSort pPropPi : BitVec 64) (H : LkHeapMap) (m0 : Mem 64),
-      let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
+/-- Zero-assumption concrete `(VBudget.top, oc := False)` `SfUnifiedCicMeta` witness on
+`(VEnv.empty, lkEnvEmpty)` for any `InBoundWf` (shared across ALL Wave-E meta structures!). -/
+theorem sfAsmWit_empty_cicMeta_top (InBound : Nat → Prop) (hIB : InBoundWf InBound) :
+    SfUnifiedCicMeta InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) lkEnvEmpty := by
+  have hwf : WFStd3CastB InBound VBudget.top VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) :=
+    .empty rfl fun _ _ h => h
+  have hpi : DefEqsPiInvCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) :=
+    fun _ _ h => False.elim h
+  have happ : DefEqsAppInvCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) :=
+    fun _ _ h => False.elim h
+  have hconst : DefEqsConstInvB VBudget.top VEnv.empty := fun _ _ h => False.elim h
+  have hsort : DefEqsSortInvCastB InBound VBudget.top VEnv.empty := fun _ _ h => False.elim h
+  have hcast : TcCastMeta InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) lkEnvEmpty :=
+    ⟨hIB, tcEnvMetaCastB_of_wfStd3CastB_exact hwf hpi happ hconst,
+      fun h => False.elim h, fun h => isDefEqCastB_sort_inv hsort h⟩
+  have htrEmpty : TrEnv' lkEnvEmpty VEnv.empty :=
+    { env_wf := VEnv.WFStd3.toWF .empty
+      consts_tr := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h
+      quot_tr := fun h => by simp [lkEnvEmpty] at h
+      defns_tr := fun _ _ h _ => by simp [LkEnv.findDefn?, LkEnv.find?, lkEnvEmpty] at h }
+  have hNoConst : ∀ {U v Γ c ls T},
+      HasTypeCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) U v Γ (.const c ls) T →
+      False := fun h => by
+    obtain ⟨_, hvc, _⟩ := isDefEqCastB_const_inv hconst h
+    simp [VEnv.empty] at hvc
+  have hNoAppNatSucc : ∀ {U v Γ a A},
+      HasTypeCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) U v Γ
+        (.app vNatSucc a) A → False := fun h => by
+    obtain ⟨_, _, hfT, _⟩ := isDefEqCastB_app_inv hwf.closed happ (fun hc => False.elim hc) h
+    exact hNoConst hfT
+  have hNoLitNat : ∀ {U v Γ n A},
+      HasTypeCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) U v Γ
+        (trNatLit n) A → False := by
+    intro U v Γ n A h
+    cases n with
+    | zero => exact hNoConst h
+    | succ k => exact hNoAppNatSucc h
+  exact
+    { castMeta := hcast
+      trEnv := htrEmpty
+      defEqs_const_inv := hconst
+      safe_defns := fun _ _ h => by simp [LkEnv.findDefn?, LkEnv.find?, lkEnvEmpty] at h
+      nat_const_of_lit := fun h => False.elim (hNoLitNat h)
+      nat_const_of_succ := fun h => False.elim (hNoAppNatSucc h)
+      nat_lit_ty := fun h => absurd rfl h
+      str_lit_ty := fun h => absurd rfl h
+      nat_type := fun h => absurd rfl h
+      str_type := fun h => absurd rfl h
+      nat_succ_ty := fun h => absurd rfl h
+      nat_succ_arg_ty := fun h => False.elim (hNoAppNatSucc h)
+      bool_true_no_us := fun h => False.elim (hNoConst h)
+      delta_defn_castB := fun h => by simp [LkEnv.find?, lkEnvEmpty] at h }
+
+/-- Concrete `(VBudget.top, oc := False)` version of `sfAsmWit_nonempty_5obj_inv` so every
+Wave-E meta structure and boundary in `UnivTcFullAssemblyWpWitness2` shares ONE exact
+`(VBudget.top, fun _ _ _ _ _ _ => False, H, m0)`! -/
+theorem sfAsmWit_nonempty_5obj_inv_top :
+    ∃ (pNm pLp pSort pPropPi : BitVec 64) (H : LkHeapMap) (m0 : Mem 64),
+      let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
+      let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty (fun _ => 0)
           (fun _ => True) :=
         { base :=
             { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
@@ -1058,7 +1097,7 @@ theorem sfAsmWit_nonempty_5obj_inv :
               rtNe := by decide, tc8Ne := by decide }
           R_env := rcUnit pLp
           envPNe := by decide }
-      SfUnifiedCicMeta (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty ∧
+      SfUnifiedCicMeta (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty ∧
       LiveNameIn H pNm (.str .anonymous [117]) ∧
       LiveLpsIn H pLp [.str .anonymous [117]] ∧
       LiveExprIn H pSort (.sort .zero) ∧
@@ -1070,17 +1109,20 @@ theorem sfAsmWit_nonempty_5obj_inv :
         (rcAdd1 (rcUnit pPropPi) pSort, AllocMap.empty, emp) .empty [] 100 m0 ∧
       SfAssemblyInvH cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0 ∧
       (∃ eo, H pSort = some eo ∧ eo.hdr.rc = 3#32) ∧
-      denVOfHC (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
+      denVOfHC (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
         pSort (.sort .zero) ∧
-      HasTypeCastB (fun k => k ≤ 8) budC VEnv.empty oc 0 (fun _ => 0) []
+      HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc 0 (fun _ => 0) []
         (.sort .zero) (.sort (.succ .zero)) ∧
-      denVOfHC (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
+      denVOfHC (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
         pPropPi (.forallE (.sort .zero) (.sort .zero)) ∧
-      HasTypeCastB (fun k => k ≤ 8) budC VEnv.empty oc 0 (fun _ => 0) []
+      HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc 0 (fun _ => 0) []
         (.forallE (.sort .zero) (.sort .zero)) (.sort (.succ .zero)) ∧
-      TrExprCastB (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0) .empty
+      TrExprCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] (fun _ => 0) .empty
         sfAsmPropPiExpr (.forallE (.sort .zero) (.sort .zero)) := by
-  obtain ⟨budC, oc, hMeta⟩ := sfUnifiedCicMeta_empty
+  let budC : VBudget := VBudget.top
+  let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
+  have hMeta : SfUnifiedCicMeta (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty :=
+    sfAsmWit_empty_cicMeta_top (fun k => k ≤ 8) inBoundWf_le8
   obtain ⟨pStr, pNm, pLp, pSort, pPi, H, m0, hS0, hSns, hN0, hNns, hNS, hL0, hLns, hLS, hLN,
     hE0, hEns, hES, hEN, hEL, hP0, hPns, hPS, hPN, hPL, hPE, hH_pPi, hH_pSort, hH_pLp, hH_pNm,
     hH_pStr, hH_cases, hwfH, hTwoZone⟩ := sfAsmWit_5obj_twoZone
@@ -1412,13 +1454,54 @@ theorem sfAsmWit_nonempty_5obj_inv :
     (env := VEnv.empty) (oc := oc) (lkenv := lkEnvEmpty) (lps := []) (v := fun _ => 0)
     (Δ := .empty) (eE := sfAsmPropPiExpr) (e' := .forallE (.sort .zero) (.sort .zero))
     (by simp [sfAsmPropPiExpr, lkExprNoLetProj])
-  exact ⟨budC, oc, pNm, pLp, pSort, pPi, H, m0, hMeta, hLiveNm, hLiveLp, hLiveSort, hLivePi,
+  exact ⟨pNm, pLp, pSort, pPi, H, m0, hMeta, hLiveNm, hLiveLp, hLiveSort, hLivePi,
     hAsmWf, hBody, hInvU, hInvA, ⟨wit5Sort0Obj, hH_pSort, rfl⟩,
     ⟨.sort .zero, hLiveSort, rfl, ⟨fun _ _ _ _ => .sort, trivial⟩, .sort rfl⟩,
     hSortTy,
     ⟨sfAsmPropPiExpr, hLivePi, rfl, hEqvPi.2, hTrPiS⟩,
     hPiTy,
     hEqvPi.1.mpr hTrPiS⟩
+
+/-- **Genuine `0`-Hypothesis `5`-Object `c0MultiHeapMod` Non-Empty Live Heap (`Sort 0` +
+`Prop → Prop`!)**:
+Constructs a real finite `Mem 64` via the verified `c0MultiHeapMod` allocator holding `pStr = "u"`,
+`pNm = .str .anonymous "u"`, `pLp = [u]`, `pSort = .sort .zero` (`rc = 3#32`), and
+`pPropPi = Prop → Prop` (`rc = 1#32`), and proves ALL unified invariants simultaneously! -/
+theorem sfAsmWit_nonempty_5obj_inv :
+    ∃ (budC : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+      (pNm pLp pSort pPropPi : BitVec 64) (H : LkHeapMap) (m0 : Mem 64),
+      let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
+          (fun _ => True) :=
+        { base :=
+            { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
+              envVer := 0#64, defSafety := 0#32, hooks := sfuWitHooks, natMax := 1024#64, M := 16
+              rtNe := by decide, tc8Ne := by decide }
+          R_env := rcUnit pLp
+          envPNe := by decide }
+      SfUnifiedCicMeta (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty ∧
+      LiveNameIn H pNm (.str .anonymous [117]) ∧
+      LiveLpsIn H pLp [.str .anonymous [117]] ∧
+      LiveExprIn H pSort (.sort .zero) ∧
+      LiveExprIn H pPropPi sfAsmPropPiExpr ∧
+      SfAssemblyHeapWf H ∧
+      SfUnifiedTcBodyAt cfg sfMissCodeSpecEnv SfFVarStore.empty H
+        (rcAdd1 (rcUnit pPropPi) pSort) AllocMap.empty emp .empty [] 100 m0 ∧
+      SfUnifiedTcInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty H
+        (rcAdd1 (rcUnit pPropPi) pSort, AllocMap.empty, emp) .empty [] 100 m0 ∧
+      SfAssemblyInvH cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0 ∧
+      (∃ eo, H pSort = some eo ∧ eo.hdr.rc = 3#32) ∧
+      denVOfHC (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
+        pSort (.sort .zero) ∧
+      HasTypeCastB (fun k => k ≤ 8) budC VEnv.empty oc 0 (fun _ => 0) []
+        (.sort .zero) (.sort (.succ .zero)) ∧
+      denVOfHC (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
+        pPropPi (.forallE (.sort .zero) (.sort .zero)) ∧
+      HasTypeCastB (fun k => k ≤ 8) budC VEnv.empty oc 0 (fun _ => 0) []
+        (.forallE (.sort .zero) (.sort .zero)) (.sort (.succ .zero)) ∧
+      TrExprCastB (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0) .empty
+        sfAsmPropPiExpr (.forallE (.sort .zero) (.sort .zero)) :=
+  let ⟨pNm, pLp, pSort, pPi, H, m0, h⟩ := sfAsmWit_nonempty_5obj_inv_top
+  ⟨VBudget.top, fun _ _ _ _ _ _ => False, pNm, pLp, pSort, pPi, H, m0, h⟩
 
 /-! ## 2. Real `804 + 336`-Fn Zero-Mock Compiled Execution (`Sort 0` + `Prop → Prop`, `0` Hyps!) -/
 
@@ -1643,759 +1726,12 @@ theorem sfAsmWit_compiled804_execution_sort0_propPi :
 
 end
 
-/-! ## 3. Genuine `SfAssemblyInvH` + Wave-E Boundary Non-Vacuity & Upstream `SF-D5a` Obstruction -/
-
-private def witTopAlgEnv : Env := fun _ _ _ _ _ _ _ => True
-
-public section
-
-/-- **Genuine `0`-Hypothesis `SfAssemblyInvH` + Wave-E Boundary Non-Vacuity Witness
-(`sfAsmWit_assembly_boundaries_inhabited`)**:
-Directly on our REAL `5`-object `c0MultiHeapMod` memory `m0` (with live
-`lkNameGenMem (sfuWitSt + 24#64) pNm 0#64`!) and zero-shadowing
-`sfAssemblyExtEnv sfMissCodeSpecEnv witTopAlgEnv`, jointly inhabits:
-- `SfAssemblyInvH cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0`,
-- `SfAssemblyCicRcBoundary cfg sfMissCodeSpecEnv witTopAlgEnv`,
-- `SfAssemblyWhnfAlgExt cfg sfMissCodeSpecEnv witTopAlgEnv`,
-- `SfAssemblyInferAlgExt cfg sfMissCodeSpecEnv witTopAlgEnv`,
-- `TcLowerCicInvH` (`38/54` compiled C0 via `sfAssembly_tcLowerCicInvH_of_compiled`!),
-- `TcLowerDeepWhnfCastBPartH` (`42/58` compiled C0 via `sfAssembly_tcLowerDeepWhnfPart_of_compiled`)
-- `TcInferCastBLowerExt` (`30/44` compiled C0 via `sfAssembly_inferLowerExt_of_compiled`!)! -/
-theorem sfAsmWit_assembly_boundaries_inhabited :
-    ∃ (budC : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-      (pLp : BitVec 64) (H : LkHeapMap) (m0 : Mem 64) (Γalg : Env),
-      let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
-          (fun _ => True) :=
-        { base :=
-            { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
-              envVer := 0#64, defSafety := 0#32, hooks := sfuWitHooks, natMax := 1024#64, M := 16
-              rtNe := by decide, tc8Ne := by decide }
-          R_env := rcUnit pLp
-          envPNe := by decide }
-      SfAssemblyInvH cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0 ∧
-      SfAssemblyCicRcBoundary cfg sfMissCodeSpecEnv Γalg ∧
-      SfAssemblyWhnfAlgExt cfg sfMissCodeSpecEnv Γalg ∧
-      SfAssemblyInferAlgExt cfg sfMissCodeSpecEnv Γalg ∧
-      TcLowerCicInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
-        (fun _ => True) sfuWitRt 0#64 sfuWitSt sfuWitTc (SfAssemblyInvH cfg sfMissCodeSpecEnv) 16
-        (sfAssemblyExtEnv sfMissCodeSpecEnv Γalg) ∧
-      TcLowerDeepWhnfCastBPartH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-        (fun _ => 0) (fun _ => True) sfuWitRt 0#64 sfuWitSt sfuWitTc
-        (SfAssemblyInvH cfg sfMissCodeSpecEnv)
-        (sfAssemblyExtEnv sfMissCodeSpecEnv Γalg) ∧
-      Nonempty (TcInferCastBLowerExt SfFrame4a (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-        (fun _ => 0) sfuWitRt 0#64 sfuWitSt sfuWitTc (SfAssemblyInvH4a cfg sfMissCodeSpecEnv)
-        (sfAssemblyExtEnv sfMissCodeSpecEnv Γalg)) := by
-  obtain ⟨budC, oc, _, pLp, _, _, H, m0, hMeta, _, _, _, _, _, _, _, hInvA, _, _, _,
-    _, _, _⟩ := sfAsmWit_nonempty_5obj_inv
-  let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
-      (fun _ => True) :=
-    { base :=
-        { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
-          envVer := 0#64, defSafety := 0#32, hooks := sfuWitHooks, natMax := 1024#64, M := 16
-          rtNe := by decide, tc8Ne := by decide }
-      R_env := rcUnit pLp
-      envPNe := by decide }
-  have hrc : SfAssemblyCicRcBoundary cfg sfMissCodeSpecEnv witTopAlgEnv :=
-    ⟨by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial⟩
-  have haW : SfAssemblyWhnfAlgExt cfg sfMissCodeSpecEnv witTopAlgEnv :=
-    ⟨by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial⟩
-  have haI : SfAssemblyInferAlgExt cfg sfMissCodeSpecEnv witTopAlgEnv :=
-    ⟨by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial, by intros; exact Or.inr trivial,
-     by intros; exact Or.inr trivial⟩
-  have hcic := sfAssembly_tcLowerCicInvH_of_compiled cfg sfMissCodeSpecEnv witTopAlgEnv hMeta hrc
-  have hwhnf := sfAssembly_tcLowerDeepWhnfPart_of_compiled cfg sfMissCodeSpecEnv witTopAlgEnv
-    hMeta.castMeta (whnfRecCicRulesCastB_empty hMeta.castMeta) hcic haW
-  have hinf := sfAssembly_inferLowerExt_of_compiled cfg sfMissCodeSpecEnv witTopAlgEnv hcic haI
-  exact ⟨budC, oc, pLp, H, m0, witTopAlgEnv, hInvA, hrc, haW, haI, hcic, hwhnf, ⟨hinf⟩⟩
-
-/-- **Candid Formal Obstruction (`obstruct_sfD5a_invLctxExtOfPush_vacuous_on_sfAssemblyInvH`,
-`0` Hyps!):**
-Proves that upstream `SF-D5a`'s `TcDefEqStructCastBLowerH.inv_lctx_ext_of_push` (inherited by
-`SfAssemblyStructAlgExt.inv_lctx_ext_of_push`) is **provably `→ False`** on ANY invariant (in
-particular `SfAssemblyInvH`) that admits even one state `(H, Fr, Δ', lps, k, m)` for a 1-entry
-pushed context `Δ' = VLCtx.empty.pushLam (some fid) d'` with non-scalar chain head `cur`
-(`H cur = some obj`), for EVERY `Γalg` (even `Γalg := True`!)!
-Exact upstream `SF-D5a` fix: return `LkLctxScopeExtH H H' S head head'` from `mkCdeclFresh_ok`
-(matching `SF-D4a`'s `LctxPushOwnedC`), eliminating `inv_lctx_ext_of_push` completely. -/
-theorem obstruct_sfD5a_invLctxExtOfPush_vacuous_on_sfAssemblyInvH {InBound bud env oc lkenv v okV}
-    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ Γalg}
-    {H Fr lps k m fid d' cur R'}
-    (hm : SfAssemblyInvH cfg Ψ H Fr (VLCtx.empty.pushLam (some fid) d') lps k m)
-    (hcur : (cell64 (cfg.base.tc + 8#64) cur ⋆ R') m)
-    (hHcur : ∃ obj, H cur = some obj) :
-    ¬ SfAssemblyStructAlgExt cfg Ψ Γalg := by
-  intro haS
-  have hwf := sfAssemblyInvH_to_heapWf hm
-  have hnd := sfAssemblyInvH_to_noDangling hm
-  let S_out : BitVec 64 → Prop := fun p => p = 1#64
-  let S_save : BitVec 64 → Prop := fun p => LkLiveObjAtH H p
-  have hfpOut : LiveFootprint H S_out :=
-    ⟨fun p q hp hedge => by
-      subst hp
-      rcases hedge with ⟨_, _, _, hc, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩
-      · exact absurd hc.2.1 (by decide)
-      · exact absurd hns (by decide),
-     fun p hp => hp ▸ Or.inr (Or.inl (by decide))⟩
-  have hfpSave : LiveFootprint H S_save :=
-    ⟨fun q c hq hc =>
-      (liveFootprint_reach hnd (fun _ h => h)).2 c (TwoZoneReach.step (TwoZoneReach.root hq) hc),
-     fun _ h => h⟩
-  have hbag : FreshOwnedBagH H H S_out [1#64] :=
-    ⟨LkHeapLeOn.refl S_out H,
-     fun pre mid hsub S0 hs1 hs2 _ _ hhs _ => by
-       have hAll1 : ∀ (l : List (BitVec 64)) {H0 : LkHeapMap},
-           (∀ x ∈ l, x = 1#64) → LkHandlesSafe H0 S0 l := by
-         intro l; induction l with
-         | nil => intro _ _; trivial
-         | cons x xs ih =>
-           intro H0 hl _ _ _ _
-           have hx1 : x = 1#64 := hl x List.mem_cons_self
-           exact ⟨hx1 ▸ Or.inr (Or.inl (by decide)),
-             fun _ _ _ _ => ih (fun y hy => hl y (List.mem_cons_of_mem x hy))⟩
-       refine hAll1 (pre ++ hs1 ++ mid ++ hs2) fun x hx => ?_
-       have hpm : ∀ y ∈ pre ++ mid, y = 1#64 := fun y hy =>
-         List.mem_singleton.mp (List.count_pos_iff.mp
-           (Nat.lt_of_lt_of_le (List.count_pos_iff.mpr hy) (hsub y)))
-       simp only [List.mem_append] at hx
-       rcases hx with ((h1 | h2) | h3) | h4
-       · exact hpm x (List.mem_append_left _ h1)
-       · exact hhs x (List.mem_append_left _ h2)
-       · exact hpm x (List.mem_append_right _ h3)
-       · exact hhs x (List.mem_append_right _ h4)⟩
-  have hpush : VLCtxPushFVars .empty [fid] [d'] (VLCtx.empty.pushLam (some fid) d') :=
-    .snoc .nil (fun _ h => by cases h)
-  have hrest1 : ∀ H1 S1 k1 m1, LiveFootprint H S1 → S1 1#64 → LkHeapLeOn S1 H H1 →
-      SfAssemblyInvH cfg Ψ H1 Fr .empty lps k1 m1 →
-      ∃ cur1 oldN1 R1,
-        (cell64 (cfg.base.tc + 8#64) cur1 ⋆ cell64 (cfg.base.tc + 16#64) oldN1 ⋆ R1) m1 ∧
-        LkLctxScopeExtH H1 S1 1#64 cur1 := fun H1 S1 k1 m1 _ _ _ ⟨_, _, hu1, _, _⟩ => by
-    rcases hu1 with ⟨dyn1, cs1, _, ngPfx1, ngIdx1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hch1,
-      _, _, _, _, hmem1⟩
-    have hhd1 : dyn1.head = 1#64 := hch1
-    have h16 : cfg.base.tc + 8#64 + 8#64 = cfg.base.tc + 16#64 := by rw [BitVec.add_assoc]; rfl
-    unfold lkTypeCheckerMem lkLocalCtxMem at hmem1; rw [h16, hhd1] at hmem1
-    let R1 : Mem 64 → Prop :=
-      LkTwoZoneExtInv cfg.base.rt H1 LkPersistMap.empty (allocMapUnion cs1.bufLive Fr.tcFr.allocs) ⋆
-      cell64 cfg.base.tc cfg.base.st ⋆ cell64 (cfg.base.tc + 8#64 + 16#64) cfg.base.pool ⋆
-      cell (t := i32) (cfg.base.tc + 32#64) cfg.base.defSafety ⋆
-      cell (t := i32) (cfg.base.tc + 36#64) dyn1.er ⋆ cell64 (cfg.base.tc + 40#64) dyn1.lpP ⋆
-      cell64 (cfg.base.tc + 48#64) dyn1.recD ⋆ cell64 (cfg.base.tc + 56#64) dyn1.maxRecD ⋆
-      cell64 (cfg.base.tc + 64#64) dyn1.fl ⋆
-      lkKernelDiagMem (cfg.base.tc + 72#64) dyn1.err dyn1.pad dyn1.d1 dyn1.d2 dyn1.dn ⋆
-      cell64 (cfg.base.tc + 104#64) cfg.base.hooks ⋆ cell64 (cfg.base.tc + 112#64) cfg.base.natMax ⋆
-      cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
-      lkNameGenMem (cfg.base.st + 24#64) ngPfx1 ngIdx1 ⋆ cs1.mem cfg.base.st ⋆
-      cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
-      lkEnvLiveMemVerCov H1 cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
-      SfUnifiedHooksMem cfg Ψ ⋆ Fr.tcFr.mem
-    exact ⟨1#64, dyn1.numIdx, R1, by dsimp only [R1]; fperm hmem1, lkLctxScopeExtH_refl H1 S1 1#64⟩
-  have hExt := (haS.inv_lctx_ext_of_push [] hfpOut hfpSave (Or.inr (Or.inl (by decide)))
-    (fun _ h => h ▸ Or.inr (Or.inl (by decide))) (LkHeapLeOn.refl S_save H) hbag
-    (fun _ h => by cases h) hpush hm hcur hrest1).1
-  obtain ⟨obj, hobj⟩ := hHcur
-  rcases hExt.1 with rfl | hns
-  · exact absurd (hwf 1#64 obj hobj).2 (by decide)
-  · exact hns (Or.inr (Or.inr ⟨obj, hobj⟩))
-
-end
-
-/-! ## 4. `102`-Fn Closed Structural-Wiring Non-Vacuity Witness (`0` Hyps!) -/
-
-private def witCbAddrs : LkTcCallbackAddrs :=
-  { checkFn := 0x91000#64, ensureSortFn := 0x92000#64, isPropFn := 0x93000#64
-    isDefEqFn := 0x94000#64, addIndFn := 0x95000#64, tcCtx := 0x96000#64
-    indWhnfFn := 0x97000#64, indInferFn := 0x98000#64, indCheckFn := 0x99000#64
-    indEnsSortFn := 0x9A000#64, indEnsTypeFn := 0x9B000#64, indIsDefEqFn := 0x9C000#64
-    indTcCtx := 0x9D000#64 }
-
-private def witHeapDen (pSort pPropPi : BitVec 64) (m0 : Mem 64) :
-    Env.InductiveCicBridge.LkHeapDen where
-  denName := fun _ _ _ => False
-  denLps := fun m p lps => m = m0 ∧ p = 1#64 ∧ lps = []
-  denExpr := fun m p e => m = m0 ∧
-    ((p = pSort ∧ e = .sort .zero) ∨ (p = pPropPi ∧ e = sfAsmPropPiExpr))
-  denVExpr := fun m p v => m = m0 ∧
-    ((p = pSort ∧ v = .sort .zero) ∨ (p = pPropPi ∧ v = .forallE (.sort .zero) (.sort .zero)))
-  denLctx := fun m p Δ => m = m0 ∧ p = 1#64 ∧ Δ = .empty
-  denEnv := fun m p le => m = m0 ∧ p = sfuWitEnvP ∧ le = lkEnvEmpty
-
-private def witPsi (m0 : Mem 64) : CodeSpecEnv :=
-  fun addr as rs _ m Q _ =>
-    m = m0 ∧
-    ((addr = witCbAddrs.checkFn ∧ as = [i64, i64, i32, i64, i64, i64] ∧ rs = [i64] ∧
-        ∃ r0 : Tup Val rs, (∀ h : rs = [i64], (h ▸ r0).1 = 0#64) ∧ Q r0 m0) ∨
-     (addr = witCbAddrs.ensureSortFn ∧ as = [i64, i64, i32, i64, i64, i64] ∧ rs = [i64] ∧
-        ∃ r0 : Tup Val rs, (∀ h : rs = [i64], (h ▸ r0).1 = 0#64) ∧ Q r0 m0) ∨
-     (addr = witCbAddrs.isPropFn ∧ as = [i64, i64, i32, i64, i64] ∧ rs = [i32] ∧
-        ∃ r0 : Tup Val rs, (∀ h : rs = [i32], (h ▸ r0).1 = 0#32) ∧ Q r0 m0) ∨
-     (addr = witCbAddrs.isDefEqFn ∧ as = [i64, i64, i32, i64, i64, i64] ∧ rs = [i32] ∧
-        ∃ r0 : Tup Val rs, (∀ h : rs = [i32], (h ▸ r0).1 = 0#32) ∧ Q r0 m0))
-
-private theorem witPsi_mono (m0 : Mem 64) : CodeSpecMono (witPsi m0) := by
-  intro addr as rs xs m Q1 Q2 ⟨hm, h⟩ hQ
-  refine ⟨hm, ?_⟩
-  rcases h with ⟨h1, h2, h3, r0, hr0, hq⟩ | ⟨h1, h2, h3, r0, hr0, hq⟩ |
-    ⟨h1, h2, h3, r0, hr0, hq⟩ | ⟨h1, h2, h3, r0, hr0, hq⟩
-  · exact Or.inl ⟨h1, h2, h3, r0, hr0, hQ _ _ hq⟩
-  · exact Or.inr (Or.inl ⟨h1, h2, h3, r0, hr0, hQ _ _ hq⟩)
-  · exact Or.inr (Or.inr (Or.inl ⟨h1, h2, h3, r0, hr0, hQ _ _ hq⟩))
-  · exact Or.inr (Or.inr (Or.inr ⟨h1, h2, h3, r0, hr0, hQ _ _ hq⟩))
-
-private def sfAsmWitInv {budC : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-    (H5 : LkHeapMap) (pLp : BitVec 64)
-    (_v : Nat → Nat) (H : LkHeapMap) (Fr : SfAssemblyFrame) (_Δ : VLCtx) (_lps : List LkName)
-    (k : Nat) (m : Mem 64) : Prop :=
-  let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
-      (fun _ => True) :=
-    { base :=
-        { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
-          envVer := 0#64, defSafety := 0#32, hooks := sfuWitHooks, natMax := 1024#64, M := 16
-          rtNe := by decide, tc8Ne := by decide }
-      R_env := rcUnit pLp
-      envPNe := by decide }
-  H = H5 ∧
-  ∃ (dyn : SfTcDyn) (cs : SfTcCaches),
-    dyn.head = 1#64 ∧ dyn.fl.toNat ≤ k ∧ LkLiveObjAtH H dyn.lpP ∧
-    (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty (allocMapUnion cs.bufLive Fr.tcFr.allocs) ⋆
-     lkTypeCheckerMem sfuWitTc sfuWitSt dyn.head dyn.numIdx 0#64 0#32
-       dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-       sfuWitHooks 1024#64 ⋆
-     cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
-     cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ region (sfuWitSt + 24#64) 16 ⋆
-     cs.mem sfuWitSt ⋆
-     cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
-     lkEnvLiveMemVerCov H (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty ⋆
-     SfUnifiedHooksMem cfg sfMissCodeSpecEnv ⋆ Fr.tcFr.mem) m
-
-private theorem wit_cCall_top_direct {Γc : Env} (hext : ExtSub witTopAlgEnv Γc)
-    {nm : Sym} {as bs : List Ty} {xs : Tup Val as} {k : Post bs} {m : Mem 64}
-    (hEx : (lkTcFullRecExterns.any fun e =>
-      e.name == nm && Ty.listBeq e.as as && Ty.listBeq e.rs bs) = true) :
-    cCall Γc nm as bs xs k m := by
-  have hmem : Extern.mk nm as bs ∈ lkTcFullRecMod.externs := by
-    obtain ⟨e, he, heq⟩ := List.any_eq_true.mp hEx
-    simp only [Bool.and_eq_true, beq_iff_eq, Ty.listBeq_iff_eq] at heq
-    rcases e with ⟨nm', as', rs'⟩; rcases heq with ⟨⟨rfl, rfl⟩, rfl⟩; exact he
-  exact ⟨fun _ _ => False, hext ⟨nm, as, bs⟩ hmem xs m _ (fun _ _ _ _ => False) trivial,
-    fun _ _ h => False.elim h⟩
-
-private theorem sfAsmWitInv_tcLowerCic {budC : VBudget}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {pLp : BitVec 64} {H5 : LkHeapMap}
-    {v : Nat → Nat} {okV : List LkName → Prop}
-    (hwf5 : LkHeapWf H5) (hnd5 : LkHeapNoDanglingH H5) (htc5 : LkHeapTcWf 16 H5) :
-    TcLowerCicInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty v okV
-      sfuWitRt 0#64 sfuWitSt sfuWitTc (sfAsmWitInv (budC := budC) (oc := oc) H5 pLp v) 16
-      witTopAlgEnv := by
-  have hLpsLive : ∀ {H : LkHeapMap} {lp : BitVec 64} {lps : List LkName},
-      LiveLpsIn H lp lps → LkLiveObjAtH H lp := by
-    intro H lp lps hlp; cases lps with
-    | nil =>
-      dsimp only [LiveLpsIn, LkListRealizes] at hlp; subst hlp
-      exact Or.inr (Or.inl (by decide))
-    | cons _ _ =>
-      rcases hlp with ⟨_, _, ⟨_, _, ⟨o, ho, _⟩ | ⟨_, hp, _⟩⟩, _⟩
-      · exact Or.inr (Or.inr ⟨o, ho⟩)
-      · cases hp
-  refine
-    { inv_mono := fun hle ⟨hEq, dyn, cs, hhd, hfl, hlp, hm⟩ =>
-        ⟨hEq, dyn, cs, hhd, Nat.le_trans hfl hle, hlp, hm⟩
-      inv_wf := fun ⟨hEq, _⟩ => hEq ▸ hwf5
-      inv_noDangling := fun ⟨hEq, _⟩ => hEq ▸ hnd5
-      inv_mdata_le := fun ⟨hEq, _⟩ he => (htc5.2.2 _ _ (hEq ▸ he)).1
-      inv_ptrs := fun _ _ _ _ _ _ ⟨_, dyn, _, _, _, _, hmem⟩ => by
-        unfold lkTypeCheckerMem at hmem
-        exact ⟨⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩,
-          ⟨sfuWitEnvP, _, by fperm hmem, by decide⟩⟩
-      inv_err := fun _ _ _ _ _ _ ⟨_, dyn, _, _, _, _, hmem⟩ => by
-        unfold lkTypeCheckerMem lkKernelDiagMem at hmem; exact ⟨dyn.err, _, by fperm hmem⟩
-      inv_hooks := fun _ _ _ _ _ _ ⟨_, dyn, _, _, _, _, hmem⟩ => by
-        unfold lkTypeCheckerMem at hmem; exact ⟨sfuWitHooks, _, by fperm hmem⟩
-      inv_eager := fun _ _ _ _ _ _ ⟨hEq, dyn, cs, hhd, hfl, hlp, hmem⟩ => by
-        unfold lkTypeCheckerMem at hmem
-        exact ⟨dyn.er, _, by fperm hmem, fun er' m' hm' =>
-          ⟨hEq, { dyn with er := er' }, cs, hhd, hfl, hlp, by unfold lkTypeCheckerMem; fperm hm'⟩⟩
-      inv_lparams := fun _ _ _ _ _ lp _ _ ⟨hEq, dyn, cs, hhd, hfl, hlp, hmem⟩ hlpNew _ => by
-        unfold lkTypeCheckerMem at hmem
-        refine ⟨dyn.lpP, _, by fperm hmem, hlp,
-          fun m1 hm1 => ⟨hEq, { dyn with lpP := lp }, cs, hhd, hfl, hLpsLive hlpNew,
-            by unfold lkTypeCheckerMem; fperm hm1⟩,
-          fun H' S' k' m2 _ _ _ ⟨hEq', dyn', cs', hhd', hfl', _, hm2⟩ => by
-            unfold lkTypeCheckerMem at hm2
-            exact ⟨dyn'.lpP, _, by fperm hm2, fun m3 hm3 =>
-              ⟨hEq', { dyn' with lpP := dyn.lpP }, cs', hhd', hfl', hEq' ▸ hEq ▸ hlp,
-                by unfold lkTypeCheckerMem; fperm hm3⟩⟩⟩
-      inv_fuel := fun _ _ _ _ _ _ ⟨hEq, dyn, cs, hhd, hfl, hlp, hmem⟩ => by
-        unfold lkTypeCheckerMem at hmem
-        refine ⟨dyn.fl, _, by fperm hmem, hfl, fun hnz m' hm' => ?_⟩
-        have hpos : 0 < dyn.fl.toNat := Nat.pos_of_ne_zero fun h0 => hnz (BitVec.eq_of_toNat_eq h0)
-        have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-        have hsub : (dyn.fl - 1#64).toNat = dyn.fl.toNat - 1 := by
-          rw [BitVec.toNat_sub_of_le (by simp only [BitVec.le_def, h1]; omega), h1]
-        exact ⟨hEq, { dyn with fl := dyn.fl - 1#64 }, cs, hhd, by dsimp only; omega, hlp,
-          by unfold lkTypeCheckerMem; fperm hm'⟩
-      inv_rec := fun _ _ _ _ _ _ ⟨hEq, dyn, cs, hhd, hfl, hlp, hmem⟩ => by
-        unfold lkTypeCheckerMem at hmem
-        refine ⟨dyn.recD, dyn.maxRecD, dyn.fl, _, by fperm hmem, hfl, fun _ hnz m1 hm1 => ?_⟩
-        have hpos : 0 < dyn.fl.toNat := Nat.pos_of_ne_zero fun h0 => hnz (BitVec.eq_of_toNat_eq h0)
-        have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-        have hsub : (dyn.fl - 1#64).toNat = dyn.fl.toNat - 1 := by
-          rw [BitVec.toNat_sub_of_le (by simp only [BitVec.le_def, h1]; omega), h1]
-        exact ⟨hEq, { dyn with recD := dyn.recD + 1#64, fl := dyn.fl - 1#64 }, cs, hhd,
-          by dsimp only; omega, hlp, by unfold lkTypeCheckerMem; fperm hm1⟩
-      inv_rec_exit := fun _ _ _ _ _ _ ⟨hEq, dyn, cs, hhd, hfl, hlp, hmem⟩ => by
-        unfold lkTypeCheckerMem at hmem
-        exact ⟨dyn.recD, _, by fperm hmem, fun m' hm' =>
-          ⟨hEq, { dyn with recD := dyn.recD - 1#64 }, cs, hhd, hfl, hlp,
-            by unfold lkTypeCheckerMem; fperm hm'⟩⟩
-      inv_lctx_save := fun _ _ _ _ _ _ ⟨hEq, dyn, cs, hhd, hfl, hlp, hmem⟩ => by
-        unfold lkTypeCheckerMem lkLocalCtxMem at hmem
-        have e16 : sfuWitTc + 8#64 + 8#64 = sfuWitTc + 16#64 := by decide
-        rw [e16] at hmem
-        refine ⟨dyn.head, dyn.numIdx, _, by fperm hmem, hhd ▸ Or.inr (Or.inl (by decide)),
-          fun H' S' k' m' _ _ _ ⟨hEq', dyn', cs', hhd', hfl', hlp', hm'⟩ => by
-            unfold lkTypeCheckerMem lkLocalCtxMem at hm'; rw [e16] at hm'
-            exact ⟨dyn'.head, dyn'.numIdx, _, by fperm hm',
-              by rw [hhd, hhd']; exact lkLctxScopeExtH_refl H' S' 1#64,
-              fun m'' hm'' => ⟨hEq', { dyn' with head := dyn.head, numIdx := dyn.numIdx }, cs',
-                hhd, hfl', hlp', by unfold lkTypeCheckerMem lkLocalCtxMem; rw [e16]; fperm hm''⟩⟩,
-          fun H' S' _ k' m' _ _ _ ⟨hEq', dyn', cs', hhd', hfl', hlp', hm'⟩ => by
-            unfold lkTypeCheckerMem lkLocalCtxMem at hm'; rw [e16] at hm'
-            exact ⟨dyn'.head, dyn'.numIdx, _, by fperm hm',
-              fun _ m'' hm'' => ⟨hEq', { dyn' with head := dyn.head, numIdx := dyn.numIdx }, cs',
-                hhd, hfl', hlp', by unfold lkTypeCheckerMem lkLocalCtxMem; rw [e16]; fperm hm''⟩⟩⟩
-      inc_ok := by intros; exact trivial
-      dec_scalar_ok := by intros; exact trivial
-      dec_drop_ok := by intros; exact trivial
-      setErr_ok := by intros; exact trivial
-      syncEnv_ok := by intros; exact trivial
-      hasLooseBvars_ok := by intros; exact trivial
-      hasFvar_ok := by intros; exact trivial
-      mapInsert_ok := by intros; exact trivial
-      psetInsert_ok := by intros; exact trivial
-      isLetFvar_ok := by intros; exact trivial
-      isEagerReduce_ok := by intros; exact trivial
-      isQuotInit_ok := by intros; exact trivial
-      toProjIdx_ok := by intros; exact trivial
-      natSizeInBytes_ok := by intros; exact trivial
-      checkNatSize_ok := by intros; exact trivial
-      isStrOfList_ok := by intros; exact trivial
-      getAppFn_ok := by intros; exact trivial
-      tag_ok := by intros; exact trivial
-      tag_lit_ok := by intros; exact trivial
-      ctorGet_ok := by intros; exact trivial
-      ctorGet_litNat_ok := by intros; exact trivial
-      normZero_ok := by intros; exact trivial
-      levelEquiv_ok := by intros; exact trivial
-      checkLevel_ok := by intros; exact trivial
-      levelMkSucc_ok := by intros; exact trivial
-      exprMkSort_ok := by intros; exact trivial
-      exprEqv_ok := by intros; exact trivial
-      litEq_ok := by intros; exact trivial
-      litType_ok := by intros; exact trivial
-      lctxFindDeclFvar_ok := by intros; exact trivial
-      lctxWhnfFvar_ok := by intros; exact trivial
-      mapFind_whnf_sound := by intros; exact trivial
-      mapFind_infer_sound := by intros; exact trivial
-      mapFind_infer_sort_sound := by intros; exact trivial
-      psetContains_defEq_sound := by intros; exact trivial
-      unfoldDef_sound := by intros; exact trivial
-      accel_sound := by intros; exact trivial
-      isBoolTrue_sound := by intros; exact trivial
-      isNatZero_sound := by intros; exact trivial
-      isNatSucc_sound := by intros; exact trivial
-      strLitToCtor_sound := by intros; exact trivial }
-
-private theorem sfAsmWitInv_tcLowerDeep {budC : VBudget}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {pLp : BitVec 64} {H5 : LkHeapMap}
-    {v : Nat → Nat} {okV : List LkName → Prop} :
-    TcLowerDeepInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty v okV
-      sfuWitRt 0#64 sfuWitSt sfuWitTc (sfAsmWitInv (budC := budC) (oc := oc) H5 pLp v)
-      witTopAlgEnv := by
-  have hst : ∀ {H Fr Δ lps k m}, sfAsmWitInv (budC := budC) (oc := oc) H5 pLp v H Fr Δ lps k m →
-      (∃ R1, (cell64 sfuWitTc sfuWitSt ⋆ R1) m) ∧
-      (∃ R2, (cell64 (sfuWitSt + 8#64) 0#64 ⋆ R2) m) := fun ⟨_, _, _, _, _, _, hm⟩ => by
-    unfold lkTypeCheckerMem at hm; exact ⟨⟨_, by fperm hm⟩, ⟨_, by fperm hm⟩⟩
-  have hlctx : ∀ {H Fr Δ lps k m}, sfAsmWitInv (budC := budC) (oc := oc) H5 pLp v H Fr Δ lps k m →
-      ∃ sh sn, (∃ R1, (cell64 sfuWitTc sfuWitSt ⋆ R1) m) ∧
-        (∃ R2, (cell64 (sfuWitTc + 8#64) sh ⋆ R2) m) ∧
-        (∃ R3, (cell64 (sfuWitTc + 16#64) sn ⋆ R3) m) := fun ⟨_, dyn, _, _, _, _, hm⟩ => by
-    unfold lkTypeCheckerMem lkLocalCtxMem at hm
-    have e16 : sfuWitTc + 8#64 + 8#64 = sfuWitTc + 16#64 := by decide
-    rw [e16] at hm
-    exact ⟨dyn.head, dyn.numIdx, ⟨_, by fperm hm⟩, ⟨_, by fperm hm⟩, ⟨_, by fperm hm⟩⟩
-  refine
-    { infer_const_realizes := fun hext => by
-        intros; obtain ⟨⟨R1, h1⟩, ⟨R2, h2⟩⟩ := hst (by assumption)
-        exact ⟨sfuWitSt, R1, h1, 0#64, R2, h2, wit_cCall_top_direct hext (by decide)⟩
-      infer_lambda_realizes := fun hext => by
-        intros; obtain ⟨sh, sn, ⟨R1, h1⟩, ⟨R2, h2⟩, ⟨R3, h3⟩⟩ := hlctx (by assumption)
-        exact ⟨sfuWitSt, R1, h1, sh, R2, h2, sn, R3, h3, wit_cCall_top_direct hext (by decide)⟩
-      infer_pi_realizes := fun hext => by
-        intros; obtain ⟨sh, sn, ⟨R1, h1⟩, ⟨R2, h2⟩, ⟨R3, h3⟩⟩ := hlctx (by assumption)
-        exact ⟨sfuWitSt, R1, h1, sh, R2, h2, sn, R3, h3, wit_cCall_top_direct hext (by decide)⟩
-      infer_app_io_realizes := fun hext => by
-        intros; simp only [leanTcInferAppSpec, Bool.true_eq_false, ↓reduceIte, collectAppArgsSpec]
-        exact wit_cCall_top_direct hext (by decide)
-      infer_let_realizes := fun hext => by
-        intros; obtain ⟨sh, sn, ⟨R1, h1⟩, ⟨R2, h2⟩, ⟨R3, h3⟩⟩ := hlctx (by assumption)
-        exact ⟨sfuWitSt, R1, h1, sh, R2, h2, sn, R3, h3, wit_cCall_top_direct hext (by decide)⟩
-      infer_proj_realizes := fun hext => by
-        intros; obtain ⟨⟨R1, h1⟩, ⟨R2, h2⟩⟩ := hst (by assumption)
-        exact ⟨sfuWitSt, R1, h1, 0#64, R2, h2, wit_cCall_top_direct hext (by decide)⟩
-      inst1_app_sound := by intros; exact trivial
-      inst1_let_sound := by intros; exact trivial
-      reduce_proj_core_realizes := fun hext => by
-        intros; dsimp only [leanTcReduceProjCoreSpec]; exact wit_cCall_top_direct hext (by decide)
-      reduce_bin_nat_op_realizes := fun hext => by
-        intros; dsimp only [leanTcReduceBinNatOpSpec]; exact wit_cCall_top_direct hext (by decide)
-      reduce_pow_realizes := fun hext => by
-        intros; dsimp only [leanTcReducePowSpec]; exact wit_cCall_top_direct hext (by decide)
-      reduce_shiftLeft_realizes := fun hext => by
-        intros; dsimp only [leanTcReduceShiftLeftSpec]; exact wit_cCall_top_direct hext (by decide)
-      reduce_bin_nat_pred_realizes := fun hext => by
-        intros; dsimp only [leanTcReduceBinNatPredSpec]; exact wit_cCall_top_direct hext (by decide)
-      reduce_nat_realizes := fun hext => by
-        intros; dsimp only [leanTcReduceNatSpec]; exact wit_cCall_top_direct hext (by decide)
-      whnf_core_app_realizes := fun hext => by
-        intros; dsimp only [leanTcWhnfCoreApp, whnfCollectAppRevArgs]
-        exact wit_cCall_top_direct hext (by decide)
-      quot_rec_realizes := fun hext => by
-        intros; dsimp only [leanTcQuotReduceRecSpec]; exact wit_cCall_top_direct hext (by decide)
-      mk_nullary_cnstr_realizes := fun hext => by
-        intros; dsimp only [leanTcMkNullaryCnstrSpec, collectAppArgsSpec]
-        exact wit_cCall_top_direct hext (by decide)
-      expand_eta_struct_realizes := fun hext => by
-        intros; dsimp only [leanTcExpandEtaStructSpec, collectAppArgsSpec]
-        exact wit_cCall_top_direct hext (by decide)
-      to_cnstr_when_K_realizes := fun _ => by
-        intro H _ _ _ _ _ iv np; intros
-        have hK : IsKTargetInEnv VEnv.empty lkEnvEmpty H iv np := by assumption
-        obtain ⟨ivVal, _, _, _, hf, _, _, _, _⟩ := hK
-        simp [LkEnv.find?, lkEnvEmpty] at hf
-      to_cnstr_when_structure_realizes := fun hext => by
-        intros; dsimp only [leanTcToCnstrWhenStructureSpec]
-        exact wit_cCall_top_direct hext (by decide)
-      induct_rec_realizes := fun hext => by
-        intros; dsimp only [leanTcInductiveReduceRecSpec]
-        exact wit_cCall_top_direct hext (by decide) }
-
-private theorem sfAsmWitInv_tcLowerDefEq {budC : VBudget}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {pLp : BitVec 64} {H5 : LkHeapMap}
-    {v : Nat → Nat} {okV : List LkName → Prop} :
-    TcLowerDefEqInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty v okV
-      sfuWitRt 0#64 sfuWitSt sfuWitTc (sfAsmWitInv (budC := budC) (oc := oc) H5 pLp v)
-      witTopAlgEnv := by
-  have hst : ∀ {H Fr Δ lps k m}, sfAsmWitInv (budC := budC) (oc := oc) H5 pLp v H Fr Δ lps k m →
-      (∃ R1, (cell64 sfuWitTc sfuWitSt ⋆ R1) m) ∧
-      (∃ R2, (cell64 (sfuWitSt + 8#64) 0#64 ⋆ R2) m) := fun ⟨_, _, _, _, _, _, hm⟩ => by
-    unfold lkTypeCheckerMem at hm; exact ⟨⟨_, by fperm hm⟩, ⟨_, by fperm hm⟩⟩
-  have hlctx : ∀ {H Fr Δ lps k m}, sfAsmWitInv (budC := budC) (oc := oc) H5 pLp v H Fr Δ lps k m →
-      ∃ sh sn R1 R4, (cell64 sfuWitTc sfuWitSt ⋆ R1) m ∧
-        (cell64 (sfuWitTc + 8#64) sh ⋆ cell64 (sfuWitTc + 16#64) sn ⋆ R4) m :=
-    fun ⟨_, dyn, _, _, _, _, hm⟩ => by
-      unfold lkTypeCheckerMem lkLocalCtxMem at hm
-      have e16 : sfuWitTc + 8#64 + 8#64 = sfuWitTc + 16#64 := by decide
-      rw [e16] at hm; exact ⟨dyn.head, dyn.numIdx, _, _, by fperm hm, by fperm hm⟩
-  refine
-    { getAppNumArgs_sort_ok := by intros; exact trivial
-      is_unit_like_loop_realizes := fun hext => by
-        intros
-        exact ⟨1, by dsimp only [leanTcUnitPiLoop]; exact wit_cCall_top_direct hext (by decide)⟩
-      is_unit_like_sort_loop_realizes := fun hext => by
-        intros
-        exact ⟨1, by dsimp only [leanTcUnitPiLoop]; exact wit_cCall_top_direct hext (by decide)⟩
-      is_def_eq_binding_realizes := fun hext => by
-        intros; obtain ⟨sh, sn, R1, R4, h1, h4⟩ := hlctx (by assumption)
-        exact ⟨sfuWitSt, R1, h1, sh, sn, R4, h4, wit_cCall_top_direct hext (by decide)⟩
-      is_def_eq_app_realizes := fun hext => by
-        intros; dsimp only [leanTcIsDefEqAppSpec]; exact wit_cCall_top_direct hext (by decide)
-      is_def_eq_args_realizes := fun hext => by
-        intros
-        exact ⟨1, by dsimp only [leanTcDefEqArgsLoop]; exact wit_cCall_top_direct hext (by decide)⟩
-      eta_expand_iota_realizes := fun hext => by
-        intros; obtain ⟨⟨R1, h1⟩, _⟩ := hst (by assumption)
-        exact ⟨sfuWitSt, R1, h1,
-          by dsimp only [collectAppArgsSpec]; exact wit_cCall_top_direct hext (by decide)⟩
-      eta_expand_iota_sort_realizes := fun hext => by
-        intros; obtain ⟨⟨R1, h1⟩, _⟩ := hst (by assumption)
-        exact ⟨sfuWitSt, R1, h1,
-          by dsimp only [collectAppArgsSpec]; exact wit_cCall_top_direct hext (by decide)⟩
-      try_eta_exp_realizes := fun hext => by
-        intros; dsimp only [leanTcTryEtaExpansionCoreSpec]
-        exact wit_cCall_top_direct hext (by decide)
-      try_eta_struct_realizes := fun hext => by
-        intros; dsimp only [leanTcTryEtaStructCoreSpec]; exact wit_cCall_top_direct hext (by decide)
-      lazy_delta_step_realizes := fun hext => by
-        intros; obtain ⟨⟨R1, h1⟩, ⟨R2, h2⟩⟩ := hst (by assumption)
-        exact ⟨sfuWitSt, R1, h1, 0#64, R2, h2, wit_cCall_top_direct hext (by decide)⟩
-      lazy_delta_proj_realizes := fun hext => by
-        intros; dsimp only [leanTcLazyDeltaProjReductionSpec]
-        exact wit_cCall_top_direct hext (by decide)
-      const_after_delta_ok := fun hext => by intros; exact wit_cCall_top_direct hext (by decide)
-      fvar_after_delta_ok := fun hext => by intros; exact wit_cCall_top_direct hext (by decide)
-      proj_match_after_delta_ok := fun hext => by
-        intros; exact wit_cCall_top_direct hext (by decide) }
-
-public section
-
-/-- **Zero-Hypothesis `102`-Fn Closed Structural-Wiring Non-Vacuity Witness**
-(`sfAsmWit_full102_sort0_propPi`):
-Explicitly exercises the `102`-fn closed `Env.ofModuleRec lkTcFullRecMod` `lkTcFullH_check_sound`
-and `LkTcCallbackBridgeH` structural wiring on the concrete `5`-object `c0MultiHeapMod` memory `m0`
-(`pSort = Sort 0`, `pPropPi = Prop → Prop`) using abstract `witTopAlgEnv`, `witPsi`, and
-`sfAsmWitInv` (structural-wiring non-vacuity for the `102`-fn cyclic engine — NOT `438`-fn
-compiled execution; real zero-mock `804 + 336`-fn compiled execution is proved in
-`sfAsmWit_compiled804_execution_sort0_propPi`, and direct `SfAssemblyInvH` + Wave-E boundary
-inhabitation is proved in `sfAsmWit_assembly_boundaries_inhabited`)! -/
-theorem sfAsmWit_full102_sort0_propPi (ro : RoState) :
-    ∃ (budC : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-      (pSort pPropPi : BitVec 64) (H : LkHeapMap) (S : BitVec 64 → Prop) (m0 : Mem 64)
-      (invH : (Nat → Nat) → LkHeapMap → SfAssemblyFrame → VLCtx → List LkName → Nat →
-        Mem 64 → Prop)
-      (Γext : Env) (Ψ : CodeSpecEnv) (den : Env.InductiveCicBridge.LkHeapDen)
-      (addrs : LkTcCallbackAddrs),
-      let okVal : List Nat → Prop := fun us => ∀ u ∈ us, u ≤ 6
-      let okV : (Nat → Nat) → List LkName → Prop :=
-        fun v lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0
-      (∀ v, invH v H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0) ∧
-      LiveFootprint H S ∧ S pSort ∧ S pPropPi ∧
-      LiveExprIn H pSort (.sort .zero) ∧ LiveExprIn H pPropPi sfAsmPropPiExpr ∧
-      (∃ Q, Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
-        (addrs.tcCtx, sfuWitEnvP, 1#32, pPropPi, 1#64, 0x7000#64, ()) m0 Q
-        (fun _ _ _ _ => False)) ∧
-      TcCastMeta (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty ∧
-      (∀ v, TcLowerCicInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-        v (okV v) sfuWitRt 0#64 sfuWitSt sfuWitTc (invH v) 16 Γext) ∧
-      (∀ v, TcLowerDeepInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-        v (okV v) sfuWitRt 0#64 sfuWitSt sfuWitTc (invH v) Γext) ∧
-      (∀ v, TcLowerDefEqInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-        v (okV v) sfuWitRt 0#64 sfuWitSt sfuWitTc (invH v) Γext) ∧
-      LkTcCallbackBridgeH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc okVal ro Ψ Γext
-        den addrs lkEnvEmpty sfuWitEnvP sfuWitTc invH ∧
-      Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
-        lk_tc_check.body (sfuWitTc, pSort, 1#64, ()) m0
-        (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
-          invH (fun _ => 0) H' ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m' ∧
-          (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-            TcInferPostCastB (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0)
-              H' .empty (.sort .zero) r))
-        (fun _ _ _ _ => False) ∧
-      Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
-        lk_tc_check.body (sfuWitTc, pPropPi, 1#64, ()) m0
-        (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
-          invH (fun _ => 0) H' ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m' ∧
-          (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-            TcInferPostCastB (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty [] (fun _ => 0)
-              H' .empty sfAsmPropPiExpr r))
-        (fun _ _ _ _ => False) := by
-  obtain ⟨budC, oc, pNm, pLp, pSort, pPropPi, H, m0, hMeta, _, _, hLiveSort, hLivePi,
-    _, _, hInvU, _, _, _, _, _, _, _⟩ := sfAsmWit_nonempty_5obj_inv
-  rcases hInvU with ⟨_, dyn, cs, _, _, hwfH, hndH, htcH, _, _, _, _, _, _, hfl, _, _, hch, hlp, _,
-    hmem⟩
-  have hhd : dyn.head = 1#64 := hch
-  have hlpLive : LkLiveObjAtH H dyn.lpP := by
-    dsimp only [LiveLpsIn, LkListRealizes] at hlp; rw [hlp]; exact Or.inr (Or.inl (by decide))
-  let invH := sfAsmWitInv (budC := budC) (oc := oc) H pLp
-  have hInv0 : ∀ v lps, invH v H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty lps 100 m0 :=
-    fun _ _ => ⟨rfl, dyn, cs, hhd, hfl, hlpLive, hmem⟩
-  let S : BitVec 64 → Prop := HeapReach H (fun p => p = pSort ∨ p = pPropPi)
-  have hfp : LiveFootprint H S := liveFootprint_reach hndH fun p hp =>
-    hp.elim (· ▸ liveExprIn_liveObjAtH hLiveSort) (· ▸ liveExprIn_liveObjAtH hLivePi)
-  have hSsort : S pSort := TwoZoneReach.root (Or.inl rfl)
-  have hSpi : S pPropPi := TwoZoneReach.root (Or.inr rfl)
-  let okVal : List Nat → Prop := fun us => ∀ u ∈ us, u ≤ 6
-  let okV : (Nat → Nat) → List LkName → Prop :=
-    fun v lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0
-  have hcic : ∀ v, TcLowerCicInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-      v (okV v) sfuWitRt 0#64 sfuWitSt sfuWitTc (invH v) 16 witTopAlgEnv := fun _ =>
-    sfAsmWitInv_tcLowerCic hwfH hndH htcH
-  have hdeep : ∀ v, TcLowerDeepInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-      v (okV v) sfuWitRt 0#64 sfuWitSt sfuWitTc (invH v) witTopAlgEnv := fun _ =>
-    sfAsmWitInv_tcLowerDeep
-  have hdefeq : ∀ v, TcLowerDefEqInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
-      v (okV v) sfuWitRt 0#64 sfuWitSt sfuWitTc (invH v) witTopAlgEnv := fun _ =>
-    sfAsmWitInv_tcLowerDefEq
-  have hCohSort : ∀ lps v, TrExprCohSub (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty lps v .empty
-      (.sort .zero) := fun _ _ => ⟨fun _ _ h1 h2 => by cases h1; cases h2; exact .sort, trivial⟩
-  have hCohPi : ∀ lps v, TrExprCohSub (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty lps v .empty
-      sfAsmPropPiExpr := fun lps v =>
-    (trExprCastBS_noLetProj_equiv (InBound := fun k => k ≤ 8) (bud := budC) (env := VEnv.empty)
-      (oc := oc) (lkenv := lkEnvEmpty) (lps := lps) (v := v) (Δ := .empty)
-      (eE := sfAsmPropPiExpr) (e' := .forallE (.sort .zero) (.sort .zero))
-      (by simp [sfAsmPropPiExpr, lkExprNoLetProj])).2
-  have hbr : LkTcCallbackBridgeH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc okVal ro
-      (witPsi m0) witTopAlgEnv (witHeapDen pSort pPropPi m0) witCbAddrs lkEnvEmpty sfuWitEnvP
-      sfuWitTc invH := by
-    refine
-      { codeSpec_mono := witPsi_mono m0
-        uses_declared := ⟨(fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-        okVal_nonempty := fun lps =>
-          ⟨List.replicate lps.length 0, List.length_replicate, fun u hu => by
-            rw [(List.mem_replicate.mp hu).2]; omega⟩
-        invH_expr_det := fun ⟨h1, _⟩ ⟨h2, _⟩ hd1 hd2 => by
-          subst h1; subst h2; exact liveExprIn_func hwfH hd1 hd2
-        check_cb := fun hEnv _ hLps hExpr hPsi => ?_
-        ensureSort_cb := fun hEnv _ hSort hTy hPsi => ?_
-        isProp_cb := fun hEnv hTy hPsi => ?_
-        isDefEq_cb := fun hEnv _ hT hS hPsi => ?_ }
-    · obtain ⟨rfl, rfl, rfl⟩ := hLps; obtain ⟨_, hEx⟩ := hExpr
-      rcases hEx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, fun _ _ _ => hInv0 _ [], hfp, hSsort,
-          hLiveSort, rfl, fun _ _ _ => hCohSort [] _, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩ | ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨hc, _⟩⟩
-        · have hz : r0 = 0#64 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inl ⟨h1, h2, h3, (0#64, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, fun _ _ _ => hInv0 _ [], hfp, hSpi,
-          hLivePi, rfl, fun _ _ _ => hCohPi [] _, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩ | ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨hc, _⟩⟩
-        · have hz : r0 = 0#64 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inl ⟨h1, h2, h3, (0#64, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-    · obtain ⟨rfl, hExS⟩ := hSort; obtain ⟨_, hExT⟩ := hTy
-      have hSty : S _ := hExT.elim (fun h => h.1 ▸ hSsort) (fun h => h.1 ▸ hSpi)
-      rcases hExS with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, .sort .zero, fun _ _ _ => hInv0 _ _, hfp,
-          hSsort, Or.inr hSty, hLiveSort, rfl, .sort rfl, fun _ _ _ => hCohSort _ _, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩ | ⟨hc, _⟩ | ⟨hc, _⟩⟩
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#64 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inl ⟨h1, h2, h3, (0#64, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩)⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, sfAsmPropPiExpr, fun _ _ _ => hInv0 _ _,
-          hfp, hSpi, Or.inr hSty, hLivePi, rfl, .forallE (.sort rfl) (.sort rfl),
-          fun _ _ _ => hCohPi _ _, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩ | ⟨hc, _⟩ | ⟨hc, _⟩⟩
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#64 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inl ⟨h1, h2, h3, (0#64, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩)⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-    · obtain ⟨rfl, hEx⟩ := hTy
-      rcases hEx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, fun _ _ _ => hInv0 _ _, hfp, hSsort,
-          hLiveSort, fun _ _ _ => hCohSort _ _, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩ | ⟨hc, _⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#32 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inr (Or.inl ⟨h1, h2, h3, (0#32, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩))⟩
-        · simp [witCbAddrs] at hc
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, fun _ _ _ => hInv0 _ _, hfp, hSpi,
-          hLivePi, fun _ _ _ => hCohPi _ _, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩ | ⟨hc, _⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#32 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inr (Or.inl ⟨h1, h2, h3, (0#32, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩))⟩
-        · simp [witCbAddrs] at hc
-    · obtain ⟨rfl, hEx1⟩ := hT; obtain ⟨_, hEx2⟩ := hS
-      rcases hEx1 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases hEx2 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, .sort .zero, .sort .zero,
-          fun _ _ _ => hInv0 _ _, hfp, hSsort, hSsort, hLiveSort, hLiveSort, rfl, rfl, .sort rfl,
-          .sort rfl, fun _ _ _ => ⟨hCohSort _ _, hCohSort _ _⟩, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#32 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inr (Or.inr ⟨h1, h2, h3, (0#32, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩))⟩
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, .sort .zero, sfAsmPropPiExpr,
-          fun _ _ _ => hInv0 _ _, hfp, hSsort, hSpi, hLiveSort, hLivePi, rfl, rfl, .sort rfl,
-          .forallE (.sort rfl) (.sort rfl), fun _ _ _ => ⟨hCohSort _ _, hCohPi _ _⟩, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#32 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inr (Or.inr ⟨h1, h2, h3, (0#32, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩))⟩
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, sfAsmPropPiExpr, .sort .zero,
-          fun _ _ _ => hInv0 _ _, hfp, hSpi, hSsort, hLivePi, hLiveSort, rfl, rfl,
-          .forallE (.sort rfl) (.sort rfl), .sort rfl, fun _ _ _ => ⟨hCohPi _ _, hCohSort _ _⟩,
-          fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#32 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inr (Or.inr ⟨h1, h2, h3, (0#32, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩))⟩
-      · refine ⟨H, S, ⟨⟨AllocMap.empty, emp⟩, none⟩, 100, sfAsmPropPiExpr, sfAsmPropPiExpr,
-          fun _ _ _ => hInv0 _ _, hfp, hSpi, hSpi, hLivePi, hLivePi, rfl, rfl,
-          .forallE (.sort rfl) (.sort rfl), .forallE (.sort rfl) (.sort rfl),
-          fun _ _ _ => ⟨hCohPi _ _, hCohPi _ _⟩, fun _ _ => ?_⟩
-        rcases hPsi with ⟨_, ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩⟩
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · simp [witCbAddrs] at hc
-        · have hz : r0 = 0#32 := hr0 rfl; subst hz
-          exact ⟨rfl, Or.inr (Or.inr (Or.inr ⟨h1, h2, h3, (0#32, ()), fun _ => rfl, hq,
-            fun _ h => (h rfl).elim⟩))⟩
-  have hLvlSort :
-      LkExprLevelsBound (fun k => k ≤ 8) budC VEnv.empty [] (fun _ => 0) (.sort .zero) :=
-    fun u' hu => by cases hu; decide
-  have hLvlPi :
-      LkExprLevelsBound (fun k => k ≤ 8) budC VEnv.empty [] (fun _ => 0) sfAsmPropPiExpr :=
-    ⟨fun u' hu => by cases hu; decide, fun u' hu => by cases hu; decide⟩
-  have hok0 : okV (fun _ => 0) [] :=
-    ⟨[], rfl, (fun _ h => by cases h), funext fun i => by cases i <;> rfl⟩
-  exact ⟨budC, oc, pSort, pPropPi, H, S, m0, invH, witTopAlgEnv, witPsi m0,
-    witHeapDen pSort pPropPi m0, witCbAddrs, fun v => hInv0 v [], hfp, hSsort, hSpi, hLiveSort,
-    hLivePi,
-    ⟨fun _ _ => True, rfl, Or.inl ⟨rfl, rfl, rfl, (0#64, ()), fun _ => rfl, trivial⟩⟩,
-    hMeta.castMeta, hcic, hdeep, hdefeq, hbr,
-    lkTcFullH_check_sound hMeta.castMeta (hcic (fun _ => 0)) (hdeep (fun _ => 0))
-      (hdefeq (fun _ => 0)) hok0 (hInv0 (fun _ => 0) []) hfp hSsort hLiveSort rfl rfl
-      hLvlSort,
-    lkTcFullH_check_sound hMeta.castMeta (hcic (fun _ => 0)) (hdeep (fun _ => 0))
-      (hdefeq (fun _ => 0)) hok0 (hInv0 (fun _ => 0) []) hfp hSpi hLivePi rfl rfl
-      hLvlPi⟩
-
-end
-
-/-! ## 5. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
+/-! ## 3. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
 #assert_std3 sfAsmPropPiExpr
+#assert_std3 sfAsmWit_empty_cicMeta_top
+#assert_std3 sfAsmWit_nonempty_5obj_inv_top
 #assert_std3 sfAsmWit_nonempty_5obj_inv
 #assert_std3 sfAsmWit_compiled804_execution_sort0_propPi
-#assert_std3 sfAsmWit_assembly_boundaries_inhabited
-#assert_std3 obstruct_sfD5a_invLctxExtOfPush_vacuous_on_sfAssemblyInvH
-#assert_std3 sfAsmWit_full102_sort0_propPi
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpWitness

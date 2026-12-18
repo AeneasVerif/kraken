@@ -923,7 +923,7 @@ theorem tcLowerCicInvH_of_sf2a1_sf2a2
         cur, oldN, lpP', lp', rd', mrd', fl', d1', d2', dn', hk0', nm', ds', er', err', dp',
         _, hfl', _, hlp', hsep'⟩
       unfold lkTcFieldsMem at hsep'
-      exact ⟨cur, oldN, _, by fperm hsep', fun _ m'' hm'' =>
+      exact ⟨cur, oldN, _, by fperm hsep', fun m'' hm'' =>
         ⟨h1', h2', h3', h4', h5', h6', h7', h8',
           sh, sn, lpP', lp', rd', mrd', fl', d1', d2', dn', hk0', nm', ds', er', err', dp',
           hsh, hfl', liveVLCtxChainIn_mono_on hle hfp.1 hSsh hch, hlp',

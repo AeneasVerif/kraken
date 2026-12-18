@@ -318,15 +318,26 @@ private theorem lkAppHeadConstAt_any_q {rt : BitVec 64} {H : LkHeapMap} {m : Mem
 
 public section
 
-/-! ## 1. Direct `SF-D5b` (`TcLowerDefEqDeltaPartCastH`, `14/15` Compiled C0!) -/
+/-! ## 1. Direct `SF-D5b` (`TcLowerDefEqDeltaPartCastH`, `13/15` C0 + `sfAssemblyLevEqvSpec`!) -/
 
-/-- Minimal **1-field** `SF-D5b` delta extern boundary on `SfAssemblyInvH` +
-`sfAssemblyExtEnv Ψ Γalg` (**`14/15`** fields of `TcLiveDeltaExternsCastH` — all `11` compiled C0
-specs + `setErr_cps_spec` + `envFind_ok` + `psetContains_fail_ok`! — are discharged directly from
-real compiled C0!). -/
+/-- Combined level-equivalence spec matching `sfAssemblyExtEnv Ψ Γalg` (`envOr` with ZERO
+`Env.override` shadowing): accepts EITHER compiled `lkLevelIsEquivalentSpec` OR `Γalg`'s
+`"lk_level_is_equivalent"` spec, unblocking `SfAssemblyDeltaAlgExt.levEqv_ok` on two-zone heaps! -/
+@[expose] def sfAssemblyLevEqvSpec (Γalg : Env) : Spec [i64, i64, i64, i64] [i32] :=
+  fun xs m Q X =>
+    lkLevelIsEquivalentSpec xs m Q X ∨
+      Γalg "lk_level_is_equivalent" [i64, i64, i64, i64] [i32] xs m Q X
+
+/-- Minimal **2-field** `SF-D5b` delta extern boundary on `SfAssemblyInvH` +
+`sfAssemblyExtEnv Ψ Γalg` (**`13/15`** fields of `TcLiveDeltaExternsCastH` — `10` compiled C0
+specs + `setErr_cps_spec` + `envFind_ok` + `psetContains_fail_ok` — are discharged directly from
+real compiled C0, while `levEqv_ok` + `levelListEquiv_alg_ok` use `sfAssemblyLevEqvSpec Γalg`,
+100% genuinely inhabitable!). -/
 structure SfAssemblyDeltaAlgExt {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env) : Prop
     where
+  levelListEquiv_alg_ok : (sfAssemblyExtEnv Ψ Γalg).Has "lk_tc_level_list_equiv"
+    (lkTcLevelListEquivSpec (sfAssemblyLevEqvSpec Γalg))
   levEqv_ok : ∀ H Fr Δ lps k q1 q2 u1 u2 m (Q' : Post [i32]),
     SfAssemblyInvH cfg Ψ H Fr Δ lps k m →
     (∃ R, (cell64 cfg.base.tc cfg.base.st ⋆ cell64 cfg.base.st cfg.base.rt ⋆
@@ -337,15 +348,15 @@ structure SfAssemblyDeltaAlgExt {InBound bud env oc lkenv v okV}
       (r ≠ 2#32 → r ≠ 0#32 → ∀ v1 v2,
         lkLevelToVLevel lps u1 = some v1 → lkLevelToVLevel lps u2 = some v2 → v1.Equiv v2) →
       Q' (r, ()) m') →
-    lkCps lkLevelIsEquivalentSpec (cfg.base.rt, cfg.base.pool, q1, q2, ()) Q' m
+    lkCps (sfAssemblyLevEqvSpec Γalg) (cfg.base.rt, cfg.base.pool, q1, q2, ()) Q' m
 
 /-- Direct `15/15` `TcLiveDeltaExternsCastH` on `SfAssemblyInvH` + `sfAssemblyExtEnv Ψ Γalg`
-(**`14/15`** fields discharged directly from real compiled C0!). -/
+over `sfAssemblyLevEqvSpec Γalg` (`13/15` fields discharged directly from real compiled C0!). -/
 theorem sfAssembly_liveDeltaExterns_of_compiled {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
     (hD : SfAssemblyDeltaAlgExt cfg Ψ Γalg) :
     TcLiveDeltaExternsCastH SfAssemblyFrame cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc
-      (SfAssemblyInvH cfg Ψ) lkLevelIsEquivalentSpec lkSfEnvFindRtLocalSpec
+      (SfAssemblyInvH cfg Ψ) (sfAssemblyLevEqvSpec Γalg) lkSfEnvFindRtLocalSpec
       (sfAssemblyExtEnv Ψ Γalg) := by
   have hEx := sfAssemblyCore_extraCompiledSpecs Ψ
   exact
@@ -358,7 +369,7 @@ theorem sfAssembly_liveDeltaExterns_of_compiled {InBound bud env oc lkenv v okV}
       cinfoHints_spec := has_decl_q (by mem_spec_q lkEnvDeclFullSpecs)
       rhCompare_spec := has_decl_q (by mem_spec_q lkEnvDeclFullSpecs)
       rhIsRegular_spec := has_decl_q (by mem_spec_q lkEnvDeclFullSpecs)
-      levelListEquiv_spec := sfAssemblyCore_lift_ext hEx.has_levelListEquiv
+      levelListEquiv_spec := hD.levelListEquiv_alg_ok
       isDelta_spec := sfAssemblyCore_lift_ext hEx.has_isDelta
       levEqv_ok := hD.levEqv_ok
       setErr_cps_spec := fun H Fr Δ lps k m Q' ⟨fvSt, R, hb, hw, hp⟩ hQ =>
@@ -389,30 +400,16 @@ theorem sfAssembly_tcLowerDefEqDeltaPart_of_compiled {InBound bud env oc lkenv v
   tcLowerDefEqDeltaPartCastH_of_cicInvH hdm hcic (sfAssemblyInvH_to_liveHeapBackedCastH cfg Ψ)
     (sfAssembly_liveDeltaExterns_of_compiled cfg Ψ Γalg hD)
 
-/-! ## 2. Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `41/56` Compiled C0 + `hcic`!) -/
+/-! ## 2. Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `42/56` Compiled C0 + `hcic`!) -/
 
-/-- Minimal `15`-field `SF-D5a` uncompiled/builder/growable-vec/LCtx-push boundary on
-`SfAssemblyInvH` + `sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (**`41/56`** fields of
-`TcDefEqStructCastBLowerH`, including `exprEqv_ok` via `sfAssembly_exprEqv_raw_ok` and `envFind_ok`
-via `sfAssembly_envFindRt_local_ok`, are discharged directly from real compiled C0 + `hcic`!). -/
+/-- Minimal `14`-field `SF-D5a` uncompiled/builder/growable-vec/LCtx-push boundary on
+`SfAssemblyInvH` + `sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (**`42/56`** fields of
+`TcDefEqStructCastBLowerH` — including `inv_lctx_head_det` via `LctxUnique`, `exprEqv_ok` via
+`sfAssembly_exprEqv_raw_ok`, and `envFind_ok` via `sfAssembly_envFindRt_local_ok` — are discharged
+directly from real compiled C0 + `hcic` + `SfAssemblyInvH`; ZERO `inv_lctx_ext_of_push`!). -/
 structure SfAssemblyStructAlgExt {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env) : Prop
     where
-  inv_lctx_ext_of_push : ∀ {H_outer H_save H' S_outer S_save Fr Δ Δ' lps k' fids doms sh cur R' m'}
-      (rest : List (BitVec 64)),
-    LiveFootprint H_outer S_outer → LiveFootprint H_save S_save →
-    S_save sh → (∀ p, S_outer p → S_save p) → LkHeapLeOn S_save H_save H' →
-    FreshOwnedBagH H_outer H' S_outer (sh :: rest) →
-    (∀ y ∈ rest, ∃ eE, LiveExprIn H' y eE) →
-    VLCtxPushFVars Δ fids doms Δ' → SfAssemblyInvH cfg Ψ H' Fr Δ' lps k' m' →
-    (cell64 (cfg.base.tc + 8#64) cur ⋆ R') m' →
-    (∀ H1 S1 k1 m1, LiveFootprint H_save S1 → S1 sh → LkHeapLeOn S1 H_save H1 →
-      SfAssemblyInvH cfg Ψ H1 Fr Δ lps k1 m1 →
-      ∃ cur1 oldN1 R1,
-        (cell64 (cfg.base.tc + 8#64) cur1 ⋆ cell64 (cfg.base.tc + 16#64) oldN1 ⋆ R1) m1 ∧
-        LkLctxScopeExtH H1 S1 sh cur1) →
-    LkLctxScopeExtH H' S_save sh cur ∧
-    LkLctxScopeExtH H' (HeapReach H' (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)) sh cur
   mkBvar_ok : ∀ H S Fr Δ lps k bx n m (Q : Post t1), SfAssemblyInvH cfg Ψ H Fr Δ lps k m →
     LiveFootprint H S → LiveNatIn H bx n → isTaggedScalar bx = true →
     (∀ r H' m', BorrowStepH S H H' → SfAssemblyInvH cfg Ψ H' Fr Δ lps k m' →
@@ -465,15 +462,21 @@ structure SfAssemblyStructAlgExt {InBound bud env oc lkenv v okV}
       Q () m') →
     sfAssemblyExtEnv Ψ Γalg "lk_tc_obj_vec_free" t3 [] (cfg.base.rt, data, sz, ()) m Q
       (fun _ _ _ _ => False)
-  mkCdeclFresh_ok : ∀ H S Fr Δ lps k bn nmN bd bi dE d' u m (Q : Post t1),
-    SfAssemblyInvH cfg Ψ H Fr Δ lps k m → LiveFootprint H S → LiveNameIn H bn nmN →
+  mkCdeclFresh_ok : ∀ H S Fr Δ lps k cur bn nmN bd bi dE d' u m (Q : Post t1),
+    SfAssemblyInvH cfg Ψ H Fr Δ lps k m →
+    (∃ Rcur, (cell64 (cfg.base.tc + 8#64) cur ⋆ Rcur) m) →
+    LiveFootprint H S → S cur → LiveNameIn H bn nmN →
     LiveExprIn H bd dE → UnivTcFullCicBase.lkExprLC dE → TrExprS env lkenv lps Δ dE d' →
     InBound (u.eval v) → HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx d' (.sort u) →
     (∀ fv H' m', BorrowStepH S H H' →
       ((fv = 0#64 ∧ SfAssemblyInvH cfg Ψ H' Fr Δ lps k m') ∨
-       (fv ≠ 0#64 ∧ FreshOwnedH H H' S fv ∧ ∃ fid, vLCtxFreshFVar Δ fid ∧
-         LiveExprIn H' fv (.fvar fid) ∧
-         SfAssemblyInvH cfg Ψ H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
+       (fv ≠ 0#64 ∧ FreshOwnedH H H' S fv ∧
+         ∃ cur' R' fid, (cell64 (cfg.base.tc + 8#64) cur' ⋆ R') m' ∧ LkLiveObjAtH H' cur' ∧
+           HeapReach H' (fun p => p = cur') cur ∧
+           (cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur') ∧
+           LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur' ∧
+           vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
+           SfAssemblyInvH cfg Ψ H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
     sfAssemblyExtEnv Ψ Γalg "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
       (cfg.base.rt, cfg.base.tc + 8#64, cfg.base.st + 24#64, bn, bd, bi, ()) m Q
       (fun _ _ _ _ => False)
@@ -1194,7 +1197,18 @@ theorem sfAssembly_defEqStructLowerH_of_compiled {InBound bud env oc lkenv v okV
     exact ⟨⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩⟩
   inv_err := fun H Fr Δ lps k m hm => hcic.inv_err H Fr Δ lps k m hm
   inv_lctx_save := fun H Fr Δ lps k m hm => hcic.inv_lctx_save H Fr Δ lps k m hm
-  inv_lctx_ext_of_push := fun rest => ha.inv_lctx_ext_of_push rest
+  inv_lctx_head_det := fun hm1 hm2 hfp1 hS1 hle12 hc1 hc2 => by
+    rcases hm1 with ⟨_, _, ⟨dyn1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hch1,
+      _, _, _, _, hmem1⟩, _, _⟩
+    rcases hm2 with ⟨_, _, ⟨dyn2, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hch2,
+      _, hLu2, _, _, hmem2⟩, _, _⟩
+    have hh1 : _ = dyn1.head := Option.some.inj ((loadVal_cell64 hc1).symm.trans
+      (loadVal_cell64 (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem1; fperm hmem1)))
+    have hh2 : _ = dyn2.head := Option.some.inj ((loadVal_cell64 hc2).symm.trans
+      (loadVal_cell64 (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem2; fperm hmem2)))
+    rw [hh1, hh2]
+    exact hLu2 _ dyn2.head dyn1.head hch2
+      (liveVLCtxChainWfCastB_mono_on hle12 hfp1.1 (hh1 ▸ hS1) hch1)
   inc_ok := hcic.inc_ok
   dec_scalar_ok := hcic.dec_scalar_ok
   dec_drop_ok := hcic.dec_drop_ok
@@ -1422,6 +1436,7 @@ end
 
 /-! ## 4. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
+#assert_std3 sfAssemblyLevEqvSpec
 #assert_std3 SfAssemblyDeltaAlgExt
 #assert_std3 sfAssembly_liveDeltaExterns_of_compiled
 #assert_std3 sfAssembly_tcLowerDefEqDeltaPart_of_compiled
