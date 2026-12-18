@@ -52,3 +52,9 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-relative `ADR`,
 `ADRP`; the logical immediates `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i`. `imprecise`: empty.
 `excluded`: empty.
+
+Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):
+an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which
+GNU as and clang rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and
+`ADRP` operands that are defined absolute symbols rather than literals are accepted by GNU as but
+encoded here by value, as for every other constant.
