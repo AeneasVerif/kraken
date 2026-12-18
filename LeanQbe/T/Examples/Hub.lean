@@ -1462,6 +1462,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp8
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp9
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileModeVWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
