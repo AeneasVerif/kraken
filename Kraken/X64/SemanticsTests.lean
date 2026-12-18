@@ -266,10 +266,16 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   | .require_read_access .. => true
   | _ => false
 
-/-! A carry-less product drops the carries: `(x + 1) ^ 2 = x ^ 2 + 1`, and `x ^ 63 * x ^ 63 = x ^ 126`. -/
+/-! A carry-less product over GF(2) drops the carries: `(x + 1) ^ 2 = x ^ 2 + 1`,
+`x ^ 63 * x ^ 63 = x ^ 126`, and polynomials have a unique canonical representation with no
+trailing zeros. -/
 
-#guard BitVec.clmul 0b11#64 0b11#64 == 0b101#128 &&
-  BitVec.clmul (1#64 <<< 63) (1#64 <<< 63) == 1#128 <<< 126
+#guard Poly2.toBitVec 128 (Poly2.mul (Poly2.ofBitVec 0b11#64) (Poly2.ofBitVec 0b11#64)) == 0b101#128 &&
+  Poly2.toBitVec 128 (Poly2.mul (Poly2.ofBitVec (1#64 <<< 63)) (Poly2.ofBitVec (1#64 <<< 63))) ==
+    1#128 <<< 126 &&
+  Poly2.ofBitVec 0#64 == Poly2.ofArray #[] &&
+  Poly2.ofBitVec 0b101#64 == Poly2.ofBitVec 0b101#128 &&
+  Poly2.mul (Poly2.ofBitVec 0#64) (Poly2.ofBitVec 0b11#64) == Poly2.ofBitVec 0#64
 
 /-! In each 16-byte block, bit 0 of the immediate picks the quadword of the first factor, and bit 4 that of
 the second. -/
