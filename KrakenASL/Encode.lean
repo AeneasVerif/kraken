@@ -203,6 +203,34 @@ def logImmEnc (w : RegWidth) (cls : Cls) (opc : BitVec 2) (rd rn : BitVec 5) (c 
   | some (n, immr, imms) => [⟨cls, logImmWord (sfBit w) opc n immr imms rn rd⟩]
   | none => []
 
+/-! ## Logical (shifted register) -/
+
+/-- `AND`, `BIC`, `ORR`, `ORN`, `EOR`, `EON`, `ANDS`, `BICS` (shifted register):
+`sf opc 01010 shift N Rm imm6 Rn Rd`. -/
+def logShiftWord (sf : BitVec 1) (opc shift : BitVec 2) (n : BitVec 1) (rm : BitVec 5) (imm6 : BitVec 6)
+    (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ opc ++ 0b01010#5 ++ shift ++ n ++ rm ++ imm6 ++ rn ++ rd
+
+/-- The `shift` field of a shifted-register operand (`LSL` is 0, `ROR` is 3). -/
+def _root_.ShiftType.field : _root_.ShiftType → BitVec 2
+  | .LSL => 0
+  | .LSR => 1
+  | .ASR => 2
+  | .ROR => 3
+
+/-- A shift amount fits a shifted-register operand at width `w`, as assemblers require (`#0` to
+`#31` at 32 bits, `#0` to `#63` at 64 bits). -/
+def shiftFits (w : RegWidth) (a : Int64) : Bool := decide (0 ≤ a.toInt ∧ a.toInt < w.bits)
+
+/-- The encoding of a logical (shifted register) instruction of class `cls`, opcode `opc` and
+operand-inversion bit `n`, if the shift amount fits. Every register operand is a register or `XZR`. -/
+def logShiftEnc {w : RegWidth} (cls : Cls) (opc : BitVec 2) (n : BitVec 1) (dst src1 : RegOrZr w)
+    (src2 : ShiftRegExpr w) : List Enc :=
+  if shiftFits w src2.amount then
+    [⟨cls, logShiftWord (sfBit w) opc src2.shift.field n (zrField src2.reg) (BitVec.ofInt 6 src2.amount.toInt)
+      (zrField src1) (zrField dst)⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -218,6 +246,8 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | ⟨_, .ADR _ _⟩ | ⟨_, .ADRP _ _⟩ => true
   | ⟨_, .AND_i _ _ _⟩ | ⟨_, .ORR_i _ _ _⟩ | ⟨_, .EOR_i _ _ _⟩ | ⟨_, .ANDS_i _ _ _⟩ => true
+  | ⟨_, .AND_s _ _ _⟩ | ⟨_, .BIC_s _ _ _⟩ | ⟨_, .ORR_s _ _ _⟩ | ⟨_, .ORN_s _ _ _⟩ => true
+  | ⟨_, .EOR_s _ _ _⟩ | ⟨_, .EON_s _ _ _⟩ | ⟨_, .ANDS_s _ _ _⟩ | ⟨_, .BICS_s _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -235,6 +265,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .ADRP _ t⟩ => adrpFits (adrpOffset val t)
   | ⟨w, .AND_i _ _ c⟩ | ⟨w, .ORR_i _ _ c⟩ | ⟨w, .EOR_i _ _ c⟩ | ⟨w, .ANDS_i _ _ c⟩ =>
     (logImmFields w (val c)).isSome
+  | ⟨w, .AND_s _ _ src2⟩ | ⟨w, .BIC_s _ _ src2⟩ | ⟨w, .ORR_s _ _ src2⟩ | ⟨w, .ORN_s _ _ src2⟩
+  | ⟨w, .EOR_s _ _ src2⟩ | ⟨w, .EON_s _ _ src2⟩ | ⟨w, .ANDS_s _ _ src2⟩ | ⟨w, .BICS_s _ _ src2⟩ =>
+    shiftFits w src2.amount
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -330,6 +363,14 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .ORR_i dst src c⟩ => logImmEnc w .instr_orr_log_imm 1 (regField dst) (zrField src) (val c)
   | ⟨w, .EOR_i dst src c⟩ => logImmEnc w .instr_eor_log_imm 2 (regField dst) (zrField src) (val c)
   | ⟨w, .ANDS_i dst src c⟩ => logImmEnc w .instr_ands_log_imm 3 (zrField dst) (zrField src) (val c)
+  | ⟨_, .AND_s dst src1 src2⟩ => logShiftEnc .instr_and_log_shift 0 0 dst src1 src2
+  | ⟨_, .BIC_s dst src1 src2⟩ => logShiftEnc .instr_bic_log_shift 0 1 dst src1 src2
+  | ⟨_, .ORR_s dst src1 src2⟩ => logShiftEnc .instr_orr_log_shift 1 0 dst src1 src2
+  | ⟨_, .ORN_s dst src1 src2⟩ => logShiftEnc .instr_orn_log_shift 1 1 dst src1 src2
+  | ⟨_, .EOR_s dst src1 src2⟩ => logShiftEnc .instr_eor_log_shift 2 0 dst src1 src2
+  | ⟨_, .EON_s dst src1 src2⟩ => logShiftEnc .instr_eon 2 1 dst src1 src2
+  | ⟨_, .ANDS_s dst src1 src2⟩ => logShiftEnc .instr_ands_log_shift 3 0 dst src1 src2
+  | ⟨_, .BICS_s dst src1 src2⟩ => logShiftEnc .instr_bics 3 1 dst src1 src2
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -341,6 +382,8 @@ def encoderClasses : List String :=
     "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
     "instr_adr", "instr_adrp",
     "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm",
-    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm"]
+    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm",
+    "instr_and_log_shift", "instr_bic_log_shift", "instr_orr_log_shift", "instr_orn_log_shift",
+    "instr_eor_log_shift", "instr_eon", "instr_ands_log_shift", "instr_bics"]
 
 end KrakenASL
