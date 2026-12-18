@@ -60,7 +60,7 @@ open Runtime.LeanObj Runtime.MpzBridge Runtime.Spec Runtime.ProofsLeanObj Runtim
 open Core.Name Core.Spec Core.Abstract
 open Env.Spec Env.ProofsEnv Env.ProofsUpstreamBase Env.WhnfCore Env.C0pp1Prelude
 open Env.Std3CleanCacheC0 Env.Std3CleanCacheWp Env.DeclCicBridge
-open LeanKernel.Spec Spec.Model Spec.Consistency Spec.CallSafeAdequacy
+open LeanKernel.Spec Spec.Model Spec.Consistency Spec.CallSafeAdequacy Spec.TcEnvMetaCastCore
 open TypeChecker.AccelHook TypeChecker.State TypeChecker.Spec TypeChecker.Proofs
 open TypeChecker.EngineWpState TypeChecker.LocalCtxProofs
 open Accel.Hook.EnvPinned Accel.Hook.Spec Accel.Hook.Cert
@@ -72,7 +72,8 @@ open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeHelpersWp2 UnivDecodeHelpersWp
 open UnivDecodeHelpersWp7 UnivDecodeHelpersWp9 UnivDecodeBridgeWpBase UnivDecodeBridgeWpOps
 open UnivDecodeBridgeWpSpecs UnivDecodeBridgeWp UnivAddDeclIndWpBase UnivAddDeclIndWp
 open UnivAddDeclCoreWpBase NativeBinCb NativeBinWpCore NativeBinWp
-open UnivArenaDriverWpBase UnivArenaDriverWpPlain
+open UnivSingleFileDeclLoop UnivTcFullCicBase UnivTcFullCicCastEnv
+open UnivArenaDriverWpBase UnivArenaDriverWpExt UnivArenaDriverWpPlain
 open UnivHeapDen hiding LkHeapDen
 open scoped LeanQbe.T.FC
 
@@ -89,7 +90,8 @@ open scoped LeanQbe.T.FC
 public section
 
 attribute [local irreducible] sfCanonΓL1 sfCanonΓ1b sfCanonΓ2 sfCanonΓ3aPre sfCanonΓ3a
-  sfCanonΓ3bPre sfCanonΓ sfCanonΓplain
+  sfCanonΓ3bPre sfCanonΓ sfCanonΓplain sfNativeBinPlainΓ sfCanonΓ1bWithNb sfCanonΓ2WithNb
+  sfCanonΓ3aPreWithNb sfCanonΓ3aWithNb sfCanonΓ3bPreWithNb sfCanonΓWithNb
 private theorem list_sublist_of_filter_eq_m {α : Type _} (p : α → Bool) {xs ys : List α}
     (h : ys.filter p = xs) : List.Sublist xs ys := h ▸ List.filter_sublist
 private theorem lkNameMod_sub_core_m : List.Sublist lkNameMod.fns lkCoreFullMod.fns := by
@@ -418,7 +420,8 @@ theorem sf3b_has_check_file_mode_v_gen {L1Mod L2PlainMod L2Mod : Module}
       "lk_sf_check_file_mode_v"
       (lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec S_stInit S_stDest
         lkCpp0AccelHooksInitSpec
-        (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroySpec
+        (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+          lkEnvDestroyExtSpec
           (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec S_stInit S_stDest
             S_decl))) := by
   have hxb : EnvXFree (sfCanonΓ3bPre L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) := by
@@ -427,7 +430,7 @@ theorem sf3b_has_check_file_mode_v_gen {L1Mod L2PlainMod L2Mod : Module}
     hStIM hStIXf hStI hStDM hStDXf hStD hDcM hDecl
     (rest := [lk_sf_check_decls_native, lk_sf_check_file_native]) (by decide)
   have hFileM := lkSfCheckFileFromEmptySpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-    sfEnvInitSpec_mono_d2 lkEnvDestroySpec_mono_d2
+    sfEnvInitSpec_mono_d2 lkEnvDestroyExtSpec_mono
     (lkSfCheckDeclsHooksSpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
       hStIM hStDM hDcM)
   have hStIMem : lk_tc_state_init ∈ lkSfTcEngineSccMod.fns :=
@@ -451,54 +454,15 @@ theorem sf3b_has_check_file_mode_v_gen {L1Mod L2PlainMod L2Mod : Module}
         (by decide) (by decide) (by decide) (by decide))
       (by simpa [sf3bPreModeV, List.append_assoc] using hFile) xs m Q _ hs) (fun _ _ _ _ _ h => h)
 
-/-! ## 2. Unified `lkSfFullMod` + `lkSfNativeBinMod` (`16` fns) & `SF-4a` Wiring -/
-/-- Unified `CodeSpecEnv` combining `sf3bAdCode` (Pass-2 SingleFile indirect callbacks) with
-`SF-4a`'s parametric `lkSfNativeBinsCodeSpec ro bins` for ANY `bins : List VerifiedNativeBin`! -/
-@[expose] def sfFullWithNativeBinCodeSpec (L1Mod L2PlainMod L2Mod : Module)
-    (semL2Plain semL2 : Env → Env) (modeV : Bool) (ro : RoState)
-    (bins : List VerifiedNativeBin) : CodeSpecEnv :=
-  sfUnionCodeSpec (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
-    (lkSfNativeBinsCodeSpec ro bins)
-/-- Unified compiled semantic environment folding all `16` functions of `lkSfNativeBinMod`
-(`NativeBinCb.lean`) directly over `sfCanonΓ` (`lkSfFullMod` / SWAR `lkSfFullSwarMod`)! -/
-@[expose] def sfFullWithNativeBinΓ (L1Mod L2PlainMod L2Mod : Module)
-    (semL2Plain semL2 : Env → Env) (modeV : Bool) (ro : RoState)
-    (bins : List VerifiedNativeBin) : Env :=
-  foldFnEnv ro (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
-    (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) lkSfNativeBinMod.fns
-attribute [local irreducible] sfFullWithNativeBinCodeSpec sfFullWithNativeBinΓ
-@[expose] def nbPreZero : List Fn :=
-  [lk_sf_nb_ro_str_eq_slice, lk_sf_nb_find_seg_start, lk_sf_nb_ro_name_eq_dotted,
-   lk_sf_nb_table_find]
-@[expose] def nbPreAllocWork : List Fn :=
-  nbPreZero ++ [lk_sf_nb_zero_bytes, lk_sf_nb_extract_args, lk_sf_nb_recognize_trigger,
-    lk_sf_nb_mk_app_borrowed_nat, lk_sf_nb_mk_u64_expr, lk_sf_nb_mk_expected_type,
-    lk_sf_nb_check_proof, lk_sf_nb_alloc_copy_buf]
-@[expose] def nbPreRunBin : List Fn := nbPreAllocWork ++ [lk_sf_nb_alloc_zero_work]
-@[expose] def nbPreCbGates : List Fn := nbPreRunBin ++ [lk_sf_nb_run_bin]
-@[expose] def nbPreNativeBinCb : List Fn := nbPreCbGates ++ [lk_sf_nb_cb_gates]
-private theorem nbMod_eq_preCb :
-    lkSfNativeBinMod.fns = nbPreNativeBinCb ++ lk_sf_native_bin_cb :: [] := rfl
-/-- Lift ANY `sfCanonΓ` capability untouched into `sfFullWithNativeBinΓ` when `g ∉ pre`. -/
-theorem sfFullWithNativeBinΓ_of_canon {L1Mod L2PlainMod L2Mod : Module}
-    {semL2Plain semL2 : Env → Env} (modeV : Bool) (ro : RoState)
-    (bins : List VerifiedNativeBin) {pre : List Fn} {g : Sym} {a b : List Ty} {S : Spec a b}
-    (hC : (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro).Has g S)
-    (hnin : g ∉ pre.map Fn.name) :
-    (foldFnEnv ro
-      (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
-      (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) pre).Has g S := by
-  intro xs m Q X hs; rw [foldFnEnv_eq_of_not_mem hnin]
-  have hxb : EnvXFree (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) := by
-    unfold sfCanonΓ; exact foldFnEnv_xFree _ _ _ _
-  exact hxb g a b xs m Q X _ (hC xs m Q X hs)
-/-- Lift `SF-4a`'s `lk_sf_native_bin_cb_wp` directly into unified `sfFullWithNativeBinΓ` wired to
-REAL `lk_sf_verify_env_pinned`, REAL `c0_mheap_{malloc,free}`, REAL `lk_sf_nb_zero_bytes`,
-REAL `lk_sf_nb_alloc_zero_work`, REAL `lk_sf_nb_run_bin` (with `lkSfNativeBinsCodeSpec ro bins`),
-and REAL `lk_sf_nb_cb_gates`! -/
-theorem sfFullWithNativeBinΓ_has_native_bin_cb {L1Mod L2PlainMod L2Mod : Module}
+/-! ## 2. `[P1-1]` `SF-4a` `lk_sf_native_bin_cb` Lifter inside Pass-1 `sfNativeBinPlainΓ` -/
+
+/-- **`[P1-1]` Lift `SF-4a`'s `lk_sf_native_bin_cb_wp` directly into Pass-1 `sfNativeBinPlainΓ`:**
+wired to REAL `lk_sf_verify_env_pinned`, REAL `c0_mheap_{malloc,free}`, REAL `lk_sf_nb_zero_bytes`,
+REAL `lk_sf_nb_alloc_zero_work`, REAL `lk_sf_nb_run_bin` (`lkSfNativeBinsCodeSpec ro bins`), and
+REAL `lk_sf_nb_cb_gates`! -/
+theorem sfNativeBinPlainΓ_has_native_bin_cb {L1Mod L2PlainMod L2Mod : Module}
     {semL2Plain semL2 : Env → Env}
-    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (modeV : Bool) (ro : RoState)
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
     (bins : List VerifiedNativeBin)
     (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
@@ -507,51 +471,44 @@ theorem sfFullWithNativeBinΓ_has_native_bin_cb {L1Mod L2PlainMod L2Mod : Module
     {S_allocCp : Spec [i64, i64, i64] [i64]} {S_mkU64 : Spec [i64, i64, i64] [i64]}
     (hRcM : SpecMono S_recog) (hStM : SpecMono S_std3) (hCpM : SpecMono S_chkPrf)
     (hAcM : SpecMono S_allocCp) (hU6M : SpecMono S_mkU64)
-    (hRecog : (foldFnEnv ro
-      (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
-      (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) nbPreNativeBinCb).Has
+    (hRecog : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro bins)
+      (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreNativeBinCb).Has
       "lk_sf_nb_recognize_trigger" S_recog)
-    (hStd3 : (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro).Has
-      "lk_sf_check_expr_std3" S_std3)
-    (hChkPrf : (foldFnEnv ro
-      (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
-      (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) nbPreCbGates).Has
+    (hStd3 : (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro).Has "lk_sf_check_expr_std3" S_std3)
+    (hChkPrf : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro bins)
+      (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
       "lk_sf_nb_check_proof" S_chkPrf)
-    (hAllocCp : (foldFnEnv ro
-      (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
-      (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) nbPreRunBin).Has
+    (hAllocCp : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro bins)
+      (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreRunBin).Has
       "lk_sf_nb_alloc_copy_buf" S_allocCp)
-    (hMkU64 : (foldFnEnv ro
-      (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
-      (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) nbPreRunBin).Has
+    (hMkU64 : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro bins)
+      (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreRunBin).Has
       "lk_sf_nb_mk_u64_expr" S_mkU64) :
-    (sfFullWithNativeBinΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins).Has
+    (sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro bins).Has
       "lk_sf_native_bin_cb"
       (lkSfNativeBinCbSpec S_recog
         (lkSfNbCbGatesSpec S_std3 lkSfVerifyEnvPinnedRealSpec S_chkPrf
-          (lkSfNbRunBinSpec ro
-            (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
+          (lkSfNbRunBinSpec ro (lkSfNativeBinsCodeSpec ro bins)
             S_allocCp (lkSfNbAllocZeroWorkSpec c0MheapMallocSpec lkSfNbZeroBytesSpec)
             c0MheapFreeSpec S_mkU64))) := by
-  let Γc := sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro
-  let Ψ := sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins
+  let Γp := sfCanonΓplain L1Mod L2PlainMod semL2Plain ro
+  let Ψ := lkSfNativeBinsCodeSpec ro bins
   let S_aw := lkSfNbAllocZeroWorkSpec c0MheapMallocSpec lkSfNbZeroBytesSpec
   let S_rb := lkSfNbRunBinSpec ro Ψ S_allocCp S_aw c0MheapFreeSpec S_mkU64
-  have hxb : EnvXFree Γc := by dsimp only [Γc]; unfold sfCanonΓ; exact foldFnEnv_xFree _ _ _ _
-  have hZero : (foldFnEnv ro Ψ Γc nbPreAllocWork).Has
+  have hxb : EnvXFree Γp := by dsimp only [Γp]; unfold sfCanonΓplain; exact foldFnEnv_xFree _ _ _ _
+  have hZero : (foldFnEnv ro Ψ Γp nbPreAllocWork).Has
       "lk_sf_nb_zero_bytes" lkSfNbZeroBytesSpec := by
-    change (foldFnEnv ro Ψ Γc (nbPreZero ++ lk_sf_nb_zero_bytes ::
+    change (foldFnEnv ro Ψ Γp (nbPreZero ++ lk_sf_nb_zero_bytes ::
       [lk_sf_nb_extract_args, lk_sf_nb_recognize_trigger, lk_sf_nb_mk_app_borrowed_nat,
        lk_sf_nb_mk_u64_expr, lk_sf_nb_mk_expected_type, lk_sf_nb_check_proof,
        lk_sf_nb_alloc_copy_buf])).Has _ _
     exact foldFnEnv_has_of_wpRoInd_split hxb (by decide)
       (fun xs m Q hs => lk_sf_nb_zero_bytes_wp ro _ _ xs m Q _ hs) (fun _ _ _ _ _ h => h)
-  have hAllocWork : (foldFnEnv ro Ψ Γc nbPreRunBin).Has "lk_sf_nb_alloc_zero_work" S_aw :=
+  have hAllocWork : (foldFnEnv ro Ψ Γp nbPreRunBin).Has "lk_sf_nb_alloc_zero_work" S_aw :=
     foldFnEnv_has_of_wpRoInd_split (pre := nbPreAllocWork) (post := []) hxb (by decide)
       (fun xs m Q hs => lk_sf_nb_alloc_zero_work_wp ro _ _ c0MheapMallocSpec_mono_d2
-        lkSfNbZeroBytesSpec_mono (sfFullWithNativeBinΓ_of_canon modeV ro bins
-          (sfCanonΓ_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_mheap_malloc ro hndRt)
-            (by decide) (by decide) (by decide) (by decide)) (by decide))
+        lkSfNbZeroBytesSpec_mono (sfNativeBinPlainΓ_of_plain ro bins
+          (sfCanonΓplain_of_L1 deps ro hL1Le (sfCanonΓL1_has_mheap_malloc ro hndRt)) (by decide))
         hZero xs m Q _ hs) (fun _ _ _ _ _ h => h)
   have hAwM : SpecMono S_aw := by
     rintro ⟨rt, wcap, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [S_aw, lkSfNbAllocZeroWorkSpec, lkCps] at h ⊢
@@ -559,12 +516,11 @@ theorem sfFullWithNativeBinΓ_has_native_bin_cb {L1Mod L2PlainMod L2Mod : Module
     by_cases hr : raw = 0#64; · rw [ite_eq_left hr] at h1 ⊢; exact hi _ _ h1
     · rw [ite_eq_right hr] at h1 ⊢
       exact lkSfNbZeroBytesSpec_mono _ _ _ _ _ _ h1 fun () m2 => hi _ m2
-  have hRunBin : (foldFnEnv ro Ψ Γc nbPreCbGates).Has "lk_sf_nb_run_bin" S_rb :=
+  have hRunBin : (foldFnEnv ro Ψ Γp nbPreCbGates).Has "lk_sf_nb_run_bin" S_rb :=
     foldFnEnv_has_of_wpRoInd_split (pre := nbPreRunBin) (post := []) hxb (by decide)
       (fun xs m Q hs => lk_sf_nb_run_bin_wp ro _ _ hAcM hAwM c0MheapFreeSpec_mono_d2 hU6M
-        hAllocCp hAllocWork (sfFullWithNativeBinΓ_of_canon modeV ro bins
-          (sfCanonΓ_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_mheap_free ro hndRt)
-            (by decide) (by decide) (by decide) (by decide)) (by decide))
+        hAllocCp hAllocWork (sfNativeBinPlainΓ_of_plain ro bins
+          (sfCanonΓplain_of_L1 deps ro hL1Le (sfCanonΓL1_has_mheap_free ro hndRt)) (by decide))
         hMkU64 xs m Q _ hs) (fun _ _ _ _ _ h => h)
   have hRbM : SpecMono S_rb := by
     rintro ⟨rt, wctx, nctx, ⟨⟩⟩ m Q1 Q2 _ _ ⟨trBuf, tbl, idx, b0N, b0L, b1L, wcap, R0, hm0, hAc0⟩ hi
@@ -591,39 +547,25 @@ theorem sfFullWithNativeBinΓ_has_native_bin_cb {L1Mod L2PlainMod L2Mod : Module
         c0MheapFreeSpec_mono_d2 _ _ _ _ _ _ h4 fun () m5 => hOomM 15#32 m5
     rw [ite_eq_right hw] at h3 ⊢; rcases h3 with ⟨fnPtr, Rf, hfnRo, hPsi⟩
     refine ⟨fnPtr, Rf, hfnRo, ?_⟩
-    have hPsiM : ∀ {P1 P2 : Post [i64]}, (∀ r m', P1 r m' → P2 r m') →
-        Ψ fnPtr qbe3Sig [i64] (b0R, b0L, b1R, b1L, wR, wcap, ()) m3 P1 (fun _ _ _ _ => False) →
-        Ψ fnPtr qbe3Sig [i64] (b0R, b0L, b1R, b1L, wR, wcap, ()) m3 P2 (fun _ _ _ _ => False) := by
-      intro P1 P2 imp hP; dsimp only [Ψ] at hP ⊢; unfold sfFullWithNativeBinCodeSpec at hP ⊢
-      rcases hP with hL | ⟨bin, hmem, ha, hb, haddr, hnb⟩
-      · dsimp only [sf3bAdCode, sfAdCodeSpec, sfUnionCodeSpec, sfFnsCodeSpec,
-          sfSingletonCodeSpec, sfModeVCodeSpec] at hL
-        rcases hL with ⟨f, hf, ha, _, _⟩ | ⟨_, hb, _⟩ | ⟨_, hb, _⟩ | ⟨ha, _, _⟩
-        · have hne : lkSfAdCbSrc_fns.all (fun g => decide (g.as ≠ qbe3Sig)) = true := by decide
-          exact absurd ha.symm (of_decide_eq_true (List.all_eq_true.mp hne f hf))
-        · cases hb
-        · cases hb
-        · cases ha
-      · refine Or.inr ⟨bin, hmem, ha, hb, haddr, ?_⟩; dsimp only at hnb ⊢
-        rcases hnb with ⟨b0, b1, wc, hwp, R, e0, e1, e2, p0, p1, p2, al2, fit, wl, nw, hm, hQ⟩
-        exact ⟨b0, b1, wc, hwp, R, e0, e1, e2, p0, p1, p2, al2, fit, wl, nw, hm,
-          fun m' hm' => imp _ _ (hQ m' hm')⟩
-    refine hPsiM (fun ⟨rc, ⟨⟩⟩ _ h4 =>
-      c0MheapFreeSpec_mono_d2 _ _ _ _ _ _ h4 fun () _ h5 =>
+    rcases hPsi with ⟨bin, hmem, ha, hb, haddr, hnb⟩
+    refine ⟨bin, hmem, ha, hb, haddr, ?_⟩; dsimp only at hnb ⊢
+    rcases hnb with ⟨b0, b1, wc, hwp, R, e0, e1, e2, p0, p1, p2, al2, fit, wl, nw, hm, hQ⟩
+    refine ⟨b0, b1, wc, hwp, R, e0, e1, e2, p0, p1, p2, al2, fit, wl, nw, hm, fun m' hm' => ?_⟩
+    exact c0MheapFreeSpec_mono_d2 _ _ _ _ _ _ (hQ m' hm') fun () _ h5 =>
       c0MheapFreeSpec_mono_d2 _ _ _ _ _ _ h5 fun () _ h6 =>
       c0MheapFreeSpec_mono_d2 _ _ _ _ _ _ h6 fun () _ ⟨u64H, Ru, hmu, hU6c⟩ =>
         ⟨u64H, Ru, hmu, hU6M _ _ _ _ _ _ hU6c fun ⟨outE, ⟨⟩⟩ m8 h8 => by
           dsimp only at h8 ⊢; by_cases ho0 : outE = 0#64
           · rw [ite_eq_left ho0] at h8 ⊢; exact hOomM 15#32 m8 h8
-          · rw [ite_eq_right ho0] at h8 ⊢; exact hi _ _ h8⟩) hPsi
-  have hCbGates : (foldFnEnv ro Ψ Γc nbPreNativeBinCb).Has "lk_sf_nb_cb_gates"
+          · rw [ite_eq_right ho0] at h8 ⊢; exact hi _ _ h8⟩
+  have hCbGates : (foldFnEnv ro Ψ Γp nbPreNativeBinCb).Has "lk_sf_nb_cb_gates"
       (lkSfNbCbGatesSpec S_std3 lkSfVerifyEnvPinnedRealSpec S_chkPrf S_rb) :=
     foldFnEnv_has_of_wpRoInd_split (pre := nbPreCbGates) (post := []) hxb (by decide)
       (fun xs m Q hs => lk_sf_nb_cb_gates_wp ro _ _ hStM lkSfVerifyEnvPinnedRealSpec_mono hCpM hRbM
-        (sfFullWithNativeBinΓ_of_canon modeV ro bins hStd3 (by decide))
-        (sfFullWithNativeBinΓ_of_canon modeV ro bins
-          (sfCanonΓ_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_verify_env_pinned ro hndRt)
-            (by decide) (by decide) (by decide) (by decide)) (by decide))
+        (sfNativeBinPlainΓ_of_plain ro bins hStd3 (by decide))
+        (sfNativeBinPlainΓ_of_plain ro bins
+          (sfCanonΓplain_of_L1 deps ro hL1Le (sfCanonΓL1_has_verify_env_pinned ro hndRt))
+          (by decide))
         hChkPrf hRunBin xs m Q _ hs) (fun _ _ _ _ _ h => h)
   have hGtM : SpecMono (lkSfNbCbGatesSpec S_std3 lkSfVerifyEnvPinnedRealSpec S_chkPrf S_rb) := by
     rintro ⟨rt, wctx, nctx, ⟨⟩⟩ m Q1 Q2 _ _ ⟨env, trBuf, proofE, R0, hm0, hStd⟩ hi
@@ -638,349 +580,13 @@ theorem sfFullWithNativeBinΓ_has_native_bin_cb {L1Mod L2PlainMod L2Mod : Module
     refine hCpM _ _ _ _ _ _ h2 fun ⟨co, ⟨⟩⟩ m3 h3 => ?_; dsimp only at h3 ⊢
     by_cases hco : co = 0#32; · rw [ite_eq_left hco] at h3 ⊢; exact hi _ _ h3
     rw [ite_eq_right hco] at h3 ⊢; exact hRbM _ _ _ _ _ _ h3 hi
-  unfold sfFullWithNativeBinΓ; rw [nbMod_eq_preCb]
+  have hNbEq : lkSfNativeBinMod.fns = nbPreNativeBinCb ++ lk_sf_native_bin_cb :: [] := rfl
+  unfold sfNativeBinPlainΓ; rw [hNbEq]
   exact foldFnEnv_has_of_wpRoInd_split hxb (by decide)
     (fun xs m Q hs => lk_sf_native_bin_cb_wp ro _ _ hRcM hGtM hRecog hCbGates xs m Q _ hs)
     (fun _ _ _ _ _ h => h)
-/-- Direct `SF-4a` soundness & `whnf`-conservativity bridge for any registered `bin ∈ bins`
-dispatched inside `sfFullWithNativeBinΓ`: composes `lk_sf_native_bin_cb_sound_bounded8` +
-`lk_sf_native_bin_whnf_conservative_bounded8` with `0` extra hypotheses beyond `std3`! -/
-theorem sfFullWithNativeBin_whnf_conservative_bounded8
-    {ns : Qbe3KernelNames} {C : NativeBinSyntaxCodec} {bins : List VerifiedNativeBin}
-    {lkenv : LkEnv} {bud : VBudget} {env : Spec.VEnv}
-    (hwf : WFStd3B (fun k => k ≤ 8) bud env)
-    (hpin : LkEnvPinnedForNativeBins ns C bins (lkTrSpecGateB8 bud env lkenv) lkenv)
-    (hfaith : VEnvFaithfulNativeBins.{10} (fun k => k ≤ 8) ns C bins bud env)
-    (hFalse : env.constants stdFalseName = some ⟨0, .sort .zero⟩)
-    {bin : VerifiedNativeBin} (hbin : bin ∈ bins)
-    {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
-    (hgate : lkQbe3ProofGateB8 bud env lkenv true h
-      (lkMkNbExpectedSingletonType ns C bin b0 b1 workCap))
-    (hrc_exec : ∀ hwpSem : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap),
-      rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem)
-    (hhWf : ∀ h', TrExprS env lkenv [] .empty h h' → h'.WF 0 0) :
-    ∃ (hwpSem : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h' : VExpr),
-      rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem ∧
-      LkDefEqRel lkenv (lkMkEvalNativeBinRcApp C bin b0 b1 workCap h) (C.lkUInt64 rc) ∧
-      (¬ ∃ t, HasTypeB (fun k => k ≤ 8)
-        (budWithQbe3Rules bud (fun df => df = nativeBinWhnfRule C bin b0 b1 workCap h' rc))
-        (env.addDefEqs (fun df => df = nativeBinWhnfRule C bin b0 b1 workCap h' rc))
-        0 (fun _ => 0) [] t (.const stdFalseName [])) := by
-  obtain ⟨hwpSem, h', hrcEq, _, _, hdefLk, hValid⟩ :=
-    lk_sf_native_bin_cb_sound_bounded8 hwf hpin hfaith hbin hgate hrc_exec hhWf
-  have ⟨_, _, hCons⟩ := lk_sf_native_bin_whnf_conservative_bounded8 hwf hValid hFalse
-  exact ⟨hwpSem, h', hrcEq, hdefLk, hCons⟩
 
-/-! ## 2b. Conjunctive `SF-C1` DecodeBridge Embedding -/
-/-- X-free pointwise conjunction of two `Spec`s. -/
-@[expose] def specConj {as bs : List Ty} (S₁ S₂ : Spec as bs) : Spec as bs :=
-  fun xs m Q _ =>
-    ∃ Q₁ Q₂, S₁ xs m Q₁ (fun _ _ _ _ => False) ∧ S₂ xs m Q₂ (fun _ _ _ _ => False) ∧
-      ∀ r m', Q₁ r m' → Q₂ r m' → Q r m'
-theorem specConj_mono {as bs : List Ty} {S₁ S₂ : Spec as bs} : SpecMono (specConj S₁ S₂) :=
-  fun _ _ _ _ _ _ ⟨Q₁, Q₂, h₁, h₂, hQ⟩ hi => ⟨Q₁, Q₂, h₁, h₂, fun r m' a b => hi r m' (hQ r m' a b)⟩
-private def EnvConj (Γ : Env) : Prop :=
-  ∀ f as bs xs m Q₁ Q₂ X₁ X₂, Γ f as bs xs m Q₁ X₁ → Γ f as bs xs m Q₂ X₂ →
-    Γ f as bs xs m (fun r m' => Q₁ r m' ∧ Q₂ r m') (fun g cs ys m' => X₁ g cs ys m' ∧ X₂ g cs ys m')
-private def ProdPlainD (D : Ctx Cont (ContG (Unit × Unit))) : Prop :=
-  ∀ q ∈ D, ∀ xs m, q.2.2 xs m ((), ()) → q.2.1 xs m
-private def tupToProdG : {sig : List (List Ty)} → Tup Cont sig → Tup (ContG (Unit × Unit)) sig
-  | [], () => ()
-  | _ :: _, (j, js) => (fun xs m _ => j xs m, tupToProdG js)
-private theorem tupToProdG_get : {sig : List (List Ty)} → (Js : Tup Cont sig) →
-    {ts : List Ty} → (i : Member ts sig) → (tupToProdG Js).get i = fun xs m _ => Js.get i xs m
-  | _ :: _, (_, _), _, .here => rfl
-  | _ :: _, (_, js), _, .there i => tupToProdG_get js i
-private theorem prodPlainD_zip_toProdG : {sig : List (List Ty)} → (Js : Tup Cont sig) →
-    ProdPlainD (Tup.zip Js (tupToProdG Js))
-  | [], () => fun _ h => nomatch h
-  | _ :: _, (_, js) => fun q hq =>
-    (List.mem_cons.mp hq).elim (fun h _ _ hp => h ▸ hp) (prodPlainD_zip_toProdG js q)
-private theorem prodPlainD_append {D₁ D₂ : Ctx Cont (ContG (Unit × Unit))}
-    (h₁ : ProdPlainD D₁) (h₂ : ProdPlainD D₂) : ProdPlainD (D₁ ++ D₂) := fun q hq =>
-  (List.mem_append.mp hq).elim (h₁ q) (h₂ q)
-private theorem wp_of_wpGen_prod_plain_aux {Γ₁ Γ₂ Γ : Env}
-    (hΓ : ∀ f as bs xs m Q₁ Q₂ X₁ X₂, Γ₁ f as bs xs m Q₁ X₁ → Γ₂ f as bs xs m Q₂ X₂ →
-      Γ f as bs xs m (fun r m' => Q₁ r m' ∧ Q₂ r m')
-        (fun g cs ys m' => X₁ g cs ys m' ∧ X₂ g cs ys m')) :
-    ∀ {rs : List Ty} {G : Ctx Val Val} {D : Ctx Cont (ContG (Unit × Unit))}
-      {e₁ : Expr Val Cont rs} {e₂ : Expr Val (ContG (Unit × Unit)) rs},
-      Wf G D e₁ e₂ → ∀ {Q : Post rs} {X : XPost}, DiagV G → ProdPlainD D → ∀ m,
-        wpGen (ObsSem.plain.prod ObsSem.plain) ((WpEnvG.ofEnv Γ₁).Prod (WpEnvG.ofEnv Γ₂))
-          (fun r m' _ => Q r m') (fun g cs ys m' _ => X g cs ys m') e₂ m ((), ()) →
-        wp Γ Q X e₁ m := by
-  intro rs G D e₁ e₂ hwf
-  induction hwf using Wf.induct with
-  | let_ hop _ ih =>
-    intro Q X hG hD m h; cases hop with | mk code hargs =>
-    simp only [wp, wpGen, Op.wp, ObsSem.prod, ObsSem.plain] at h ⊢; rw [trel_vals hG hargs]
-    exact OpCode.wp_mono code _ (fun r hr => ih r r (hG.append r) hD m hr) h
-  | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ | hlt =>
-    intro _ _ _ _ _ h; simp only [wpGen, ObsSem.prod, ObsSem.plain] at h; exact h.1.elim
-  | load _ ha _ ih =>
-    intro Q X hG hD m h; simp only [wp, wpGen, ObsSem.prod, ObsSem.plain] at h ⊢
-    rcases h with ⟨v, hld, hk⟩; rw [argRel_val hG ha]; exact ⟨v, hld, ih v v (hG.cons v) hD m hk⟩
-  | store hv ha _ ih =>
-    intro Q X hG hD m h; simp only [wp, wpGen, ObsSem.prod, ObsSem.plain] at h ⊢
-    rw [argRel_val hG hv, argRel_val hG ha]; exact ⟨h.1, ih hG hD _ h.2⟩
-  | call _ hargs _ ih =>
-    intro Q X hG hD m h
-    simp only [wp, wpGen, ObsSem.prod, ObsSem.plain, WpEnvG.Prod, SpecG.Prod,
-      WpEnvG.ofEnv, Spec.toG] at h ⊢
-    rcases h with ⟨P, E, ⟨P₁, P₂, E₁, E₂, h₁, h₂, hP, hE⟩, hk, hx⟩; rw [trel_vals hG hargs]
-    exact ⟨fun r m' => P₁.toPlain r m' ∧ P₂.toPlain r m',
-      fun g cs ys m' => E₁.toPlain g cs ys m' ∧ E₂.toPlain g cs ys m', hΓ _ _ _ _ _ _ _ _ _ h₁ h₂,
-      fun r m' ⟨a, b⟩ => ih r r (hG.append r) hD m' (hk r m' ((), ()) (hP r m' () () a b)),
-      fun g cs ys m' ⟨a, b⟩ => hx g cs ys m' ((), ()) (hE g cs ys m' () () a b)⟩
-  | callTable _ hidx hargs _ ih =>
-    intro Q X hG hD m h
-    simp only [wp, wpGen, ObsSem.prod, ObsSem.plain, WpEnvG.Prod, SpecG.Prod,
-      WpEnvG.ofEnv, Spec.toG] at h ⊢
-    rcases h with ⟨f, hlu, P, E, ⟨P₁, P₂, E₁, E₂, h₁, h₂, hP, hE⟩, hk, hx⟩
-    rw [argRel_val hG hidx, trel_vals hG hargs]
-    exact ⟨f, hlu, fun r m' => P₁.toPlain r m' ∧ P₂.toPlain r m',
-      fun g cs ys m' => E₁.toPlain g cs ys m' ∧ E₂.toPlain g cs ys m', hΓ _ _ _ _ _ _ _ _ _ h₁ h₂,
-      fun r m' ⟨a, b⟩ => ih r r (hG.append r) hD m' (hk r m' ((), ()) (hP r m' () () a b)),
-      fun g cs ys m' ⟨a, b⟩ => hx g cs ys m' ((), ()) (hE g cs ys m' () () a b)⟩
-  | @stackalloc _ _ size _ ts _ body₂ _ k₂ _ _ ihb ihk =>
-    intro Q X hG hD m ⟨hok, h⟩; refine ⟨hok, fun p bs hal hlen m_all hsep done₁ hdone₁ => ?_⟩
-    have hdone₂ : ∀ res m_out (w : Unit × Unit),
-        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
-          wpGen (ObsSem.plain.prod ObsSem.plain) ((WpEnvG.ofEnv Γ₁).Prod (WpEnvG.ofEnv Γ₂))
-            (fun r m' _ => Q r m') (fun g cs ys m' _ => X g cs ys m') (k₂ res) m' w) →
-        done₁ res m_out := fun res m_out ⟨(), ()⟩ ⟨m', hm', hkr⟩ =>
-      hdone₁ res m_out ⟨m', hm', ihk res res (hG.append res) hD m' hkr⟩
-    have hRelD : ProdPlainD [⟨ts, done₁, fun xs m _ => done₁ xs m⟩] := fun q hq _ _ h => by
-      rcases List.mem_singleton.mp hq with rfl; exact h
-    exact ihb p p done₁ (fun xs m _ => done₁ xs m)
-      (Q := fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
-      (X := fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
-      (hG.cons (t := i64) p) hRelD m_all
-      (h p bs hal hlen m_all hsep (fun xs m _ => done₁ xs m) hdone₂)
-  | jnz hc _ _ iht ihe =>
-    intro Q X hG hD m h; simp only [wp, wpGen, ObsSem.prod, ObsSem.plain] at h ⊢
-    rw [argRel_val hG hc]; exact ⟨fun ht => iht hG hD m (h.1 ht), fun hf => ihe hG hD m (h.2 hf)⟩
-  | jump hj hargs =>
-    intro Q X hG hD m h; simp only [wp, wpGen, ObsSem.prod, ObsSem.plain] at h ⊢
-    rw [trel_vals hG hargs]; exact hD _ hj _ m h
-  | ret hvs | exit _ hargs =>
-    intro Q X hG _ m h; simp only [wp, wpGen, ObsSem.prod, ObsSem.plain] at h ⊢
-    first | rwa [trel_vals hG hvs] | rwa [trel_vals hG hargs]
-  | group _ _ ihb ihk =>
-    intro Q X hG hD m h Js₁ hcl1; simp only [wpGen] at h
-    have hD' : ProdPlainD (Tup.zip Js₁ (tupToProdG Js₁) ++ _) :=
-      prodPlainD_append (prodPlainD_zip_toProdG Js₁) hD
-    refine ihk Js₁ (tupToProdG Js₁) hG hD' m (h (tupToProdG Js₁) ?_)
-    rw [closedG_iff]; rw [closed_iff] at hcl1; intro ts i xs m' ⟨(), ()⟩ hw2; rw [tupToProdG_get]
-    exact hcl1 i xs m' (ihb Js₁ (tupToProdG Js₁) i xs xs (hG.append xs) hD' m' hw2)
-/-- Per-function conjunction theorem for `Func.wp` (`0` extra hypotheses, `<= std3`)! -/
-theorem func_wp_conj_of_env {Γ₁ Γ₂ Γ : Env}
-    (hΓ : ∀ f as bs xs m Q₁ Q₂ X₁ X₂, Γ₁ f as bs xs m Q₁ X₁ → Γ₂ f as bs xs m Q₂ X₂ →
-      Γ f as bs xs m (fun r m' => Q₁ r m' ∧ Q₂ r m')
-        (fun g cs ys m' => X₁ g cs ys m' ∧ X₂ g cs ys m'))
-    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
-    {args : Tup Val as} {m : Mem 64} {Q₁ Q₂ : Post rs} {X₁ X₂ : XPost}
-    (h₁ : f.wp Γ₁ args m Q₁ X₁) (h₂ : f.wp Γ₂ args m Q₂ X₂) :
-    f.wp Γ args m (fun r m' => Q₁ r m' ∧ Q₂ r m')
-      (fun g cs ys m' => X₁ g cs ys m' ∧ X₂ g cs ys m') :=
-  wp_of_wpGen_prod_plain_aux hΓ (hf Val Val Cont (ContG (Unit × Unit)) args args) (diag_zip args)
-    (fun _ h => nomatch h) m
-    (Func.wpGen_conj_prod ObsSem.plain_mono ObsSem.plain_mono hf
-      ((Func.wp_iff_wpGen hf).mp h₁) ((Func.wp_iff_wpGen hf).mp h₂))
-private def foldWpEnv : List Fn → Env
-  | [] => fun _ _ _ _ _ _ _ => False
-  | f :: fs =>
-    let Γ := foldWpEnv fs
-    fun g a b xs m Q X =>
-      if g = f.name then ∃ (ha : a = f.as) (hb : b = f.rs), f.body.wp Γ (ha ▸ xs) m (hb ▸ Q) X
-      else Γ g a b xs m Q X
-private theorem foldWpEnv_conj : ∀ (fns : List Fn), (∀ f ∈ fns, f.Wf) → EnvConj (foldWpEnv fns)
-  | [], _ => fun _ _ _ _ _ _ _ _ _ h => False.elim h
-  | f :: fs, hwf => by
-    have hIH := foldWpEnv_conj fs fun g hg => hwf g (List.mem_cons_of_mem _ hg)
-    intro g a b xs m Q₁ Q₂ X₁ X₂ h₁ h₂; dsimp only [foldWpEnv] at h₁ h₂ ⊢
-    by_cases he : g = f.name
-    · rw [ite_eq_left he] at h₁ h₂ ⊢
-      rcases h₁ with ⟨rfl, rfl, h1⟩; rcases h₂ with ⟨_, _, h2⟩
-      exact ⟨rfl, rfl, func_wp_conj_of_env hIH (hwf f (List.mem_cons_self ..)) h1 h2⟩
-    · rw [ite_eq_right he] at h₁ h₂ ⊢; exact hIH g a b xs m Q₁ Q₂ X₁ X₂ h₁ h₂
-private theorem foldWpEnv_of_not_mem : ∀ {fns : List Fn} {g : Sym} {a b : List Ty},
-    g ∉ fns.map Fn.name → ∀ xs m Q X, foldWpEnv fns g a b xs m Q X → False
-  | [], _, _, _, _, _, _, _, _, h => h
-  | f :: fs, g, a, b, hnin, xs, m, Q, X, h => by
-    have hne : g ≠ f.name := fun heq => hnin (by simp [heq])
-    dsimp only [foldWpEnv] at h; rw [ite_eq_right hne] at h
-    exact foldWpEnv_of_not_mem (fun hm => hnin (List.mem_cons_of_mem _ hm)) xs m Q X h
-private theorem foldWpEnv_le_step {f : Fn} {fs : List Fn} (hnin : f.name ∉ fs.map Fn.name) :
-    Env.le (foldWpEnv fs) (foldWpEnv (f :: fs)) := fun g _ _ xs m Q X h => by
-  have hne : g ≠ f.name := fun heq => foldWpEnv_of_not_mem hnin xs m Q X (heq ▸ h)
-  dsimp only [foldWpEnv]; rw [ite_eq_right hne]; exact h
-private theorem foldWpEnv_le_append : ∀ (p q : List Fn), ((p ++ q).map Fn.name).Nodup →
-    Env.le (foldWpEnv q) (foldWpEnv (p ++ q))
-  | [], _, _ => fun _ _ _ _ _ _ _ h => h
-  | _ :: xs, q, hnd =>
-    let ⟨hx, hxs⟩ := List.nodup_cons.mp hnd
-    fun g a b args m Q X h =>
-      foldWpEnv_le_step hx g a b args m Q X (foldWpEnv_le_append xs q hxs g a b args m Q X h)
-private theorem nodup_reverse_m {α : Type _} : ∀ {xs : List α}, xs.Nodup → xs.reverse.Nodup
-  | [], _ => List.nodup_nil
-  | _ :: _, h => by
-    rw [List.reverse_cons]
-    refine List.nodup_append.mpr ⟨nodup_reverse_m (List.nodup_cons.mp h).2, by simp, ?_⟩
-    intro a ha b hb heq; rcases List.mem_singleton.mp hb with rfl; subst heq
-    exact (List.nodup_cons.mp h).1 (List.mem_reverse.mp ha)
-private theorem foldWpEnv_mono : ∀ {fns : List Fn} {g a b xs m Q Q' X},
-    (∀ r m', Q r m' → Q' r m') → foldWpEnv fns g a b xs m Q X → foldWpEnv fns g a b xs m Q' X
-  | [], _, _, _, _, _, _, _, _, _, h => h
-  | f :: _, g, _, _, _, m, _, _, _, hQ, h => by
-    dsimp only [foldWpEnv] at h ⊢; by_cases he : g = f.name
-    · rw [ite_eq_left he] at h ⊢; rcases h with ⟨rfl, rfl, hwp⟩
-      exact ⟨rfl, rfl, wp_mono hQ (fun _ _ _ _ hx => hx) _ m hwp⟩
-    · rw [ite_eq_right he] at h ⊢; exact foldWpEnv_mono hQ h
-private theorem foldWpEnv_moduleOk_rev {Γ : Env} {M : LeanQbe.T.Module}
-    (hOk : ModuleOk Γ M) (hExt : M.externs = []) :
-    ModuleOk (foldWpEnv M.fns.reverse) M where
-  nodup := hOk.nodup
-  fnsOk := by
-    intro pre f post hsp
-    have ⟨hwf, hCk, _⟩ := hOk.fnsOk pre f post hsp
-    refine ⟨hwf, hCk, fun xs m Q X h => ?_⟩
-    have hndM : (M.fns.map Fn.name).Nodup := by
-      have h0 := hOk.nodup; unfold LeanQbe.T.Module.namesNodup LeanQbe.T.Module.names at h0
-      simpa [hExt, List.append_nil] using h0
-    have hNdRev : (M.fns.reverse.map Fn.name).Nodup := by
-      rw [List.map_reverse]; exact nodup_reverse_m hndM
-    have hspRev : M.fns.reverse = post.reverse ++ f :: pre.reverse := by
-      rw [hsp, List.reverse_append, List.reverse_cons, List.append_assoc]; rfl
-    have hSub : ∀ (fns p q : List Fn), (fns.map Fn.name).Nodup → fns = p ++ f :: q →
-        foldWpEnv fns f.name f.as f.rs xs m Q X → f.body.wp (foldWpEnv q) xs m Q X := by
-      intro fns p; induction p generalizing fns with
-      | nil =>
-        intro q _ heq h0; subst heq; dsimp only [List.nil_append, foldWpEnv] at h0
-        rw [ite_eq_left rfl] at h0; rcases h0 with ⟨_, _, hwp⟩; exact hwp
-      | cons hd tl ih =>
-        intro q hndF heq h0; subst heq; have ⟨hnin, hnd'⟩ := List.nodup_cons.mp hndF
-        have hne : f.name ≠ hd.name := fun h1 =>
-          hnin (by rw [← h1]; exact List.mem_map_of_mem (by simp))
-        dsimp only [List.cons_append, foldWpEnv] at h0; rw [ite_eq_right hne] at h0
-        exact ih (tl ++ f :: q) q hnd' rfl h0
-    have hwpPost := hSub M.fns.reverse post.reverse pre.reverse hNdRev hspRev h
-    have hle : Env.le (foldWpEnv pre.reverse) (foldWpEnv M.fns.reverse) := by
-      have hEq2 : (post.reverse ++ [f]) ++ pre.reverse = M.fns.reverse := by
-        simp [hspRev, List.append_assoc]
-      rw [← hEq2]
-      exact foldWpEnv_le_append (post.reverse ++ [f]) pre.reverse (hEq2 ▸ hNdRev)
-    exact wp_conseq hle (fun _ _ hq => hq) (fun _ _ _ _ hx => hx) _ m hwpPost
-private theorem moduleOk_into_foldWpEnv_rev {Γ : Env} {M : LeanQbe.T.Module}
-    (hOk : ModuleOk Γ M) (hExt : M.externs = []) (hEx : M.exits = []) :
-    ∀ f ∈ M.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X →
-      foldWpEnv M.fns.reverse f.name f.as f.rs xs m Q X := by
-  have hndM : (M.fns.map Fn.name).Nodup := by
-    have h0 := hOk.nodup; unfold LeanQbe.T.Module.namesNodup LeanQbe.T.Module.names at h0
-    simpa [hExt, List.append_nil] using h0
-  have hAux : ∀ (rev post : List Fn), M.fns = rev.reverse ++ post →
-      ∀ f ∈ rev, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X →
-        foldWpEnv rev f.name f.as f.rs xs m Q X := by
-    intro rev; induction rev with
-    | nil => intro _ _ _ hf; cases hf
-    | cons a tl ih =>
-      intro post heq f hfRev xs m Q X hg
-      have hspFns : M.fns = tl.reverse ++ a :: post := by
-        simpa [List.reverse_cons, List.append_assoc] using heq
-      have h1 : ((a :: tl).reverse.map Fn.name).Nodup :=
-        (List.nodup_append.mp (by rw [← List.map_append, ← heq]; exact hndM)).1
-      have hndRev : ((a :: tl).map Fn.name).Nodup := by
-        simpa [List.map_reverse] using nodup_reverse_m h1
-      have ⟨hninA, _⟩ := List.nodup_cons.mp hndRev
-      rcases List.mem_cons.mp hfRev with heqF | hfTl
-      · subst f
-        have ⟨hwfA, hCk0, hfnA⟩ := hOk.fnsOk tl.reverse a post hspFns
-        have hCk : a.callsOk (tl.reverse.map Fn.sig) [] := by
-          simpa [hExt, hEx, List.append_nil] using hCk0
-        have hAgree : ∀ g ca cb, (g, ca, cb) ∈ tl.reverse.map Fn.sig →
-            ∀ ys m' P' E', Γ g ca cb ys m' P' E' → foldWpEnv tl g ca cb ys m' P' E' := by
-          intro g ca cb hmem ys m' P' E' hcall
-          obtain ⟨c, hcRev, hs⟩ := List.mem_map.mp hmem
-          dsimp only [Fn.sig] at hs
-          have h1 : c.name = g := congrArg Prod.fst hs
-          have h2 : c.as = ca := congrArg (fun x => x.2.1) hs
-          have h3 : c.rs = cb := congrArg (fun x => x.2.2) hs
-          subst h1; subst h2; subst h3
-          exact ih (a :: post) hspFns c (List.mem_reverse.mp hcRev) ys m' P' E' hcall
-        dsimp only [foldWpEnv]; rw [ite_eq_left rfl]
-        exact ⟨rfl, rfl, wp_env_agree_of_callsOk
-          (hwfA Val (fun _ => Unit) Cont (fun _ => Unit) _ (Tup.units _))
-          hCk hAgree _ (hfnA xs m Q X hg)⟩
-      · exact foldWpEnv_le_step hninA _ _ _ _ _ _ _ (ih (a :: post) hspFns f hfTl xs m Q X hg)
-  intro f hfM xs m Q X hg
-  exact hAux M.fns.reverse [] (by simp) f (List.mem_reverse.mpr hfM) xs m Q X hg
-
-private theorem lkDecodeBridge_conj_aux :
-    ModuleOk (foldWpEnv lkDecodeBridgeMod.fns.reverse) lkDecodeBridgeMod ∧
-    EnvConj (foldWpEnv lkDecodeBridgeMod.fns.reverse) ∧
-    (∀ f ∈ lkDecodeBridgeMod.fns, ∀ xs m Q X, lkDecodeBridgeEnv f.name f.as f.rs xs m Q X →
-      foldWpEnv lkDecodeBridgeMod.fns.reverse f.name f.as f.rs xs m Q X) :=
-  ⟨foldWpEnv_moduleOk_rev lkDecodeBridgeMod_moduleOk rfl,
-   foldWpEnv_conj lkDecodeBridgeMod.fns.reverse fun g hg =>
-     let ⟨pre, post, hsp⟩ := List.append_of_mem (List.mem_reverse.mp hg)
-     (lkDecodeBridgeMod_moduleOk.fnsOk pre g post hsp).1,
-   moduleOk_into_foldWpEnv_rev lkDecodeBridgeMod_moduleOk rfl rfl⟩
-
-/-- **Conjunctive Layer-1 Embedding (`sfCanonΓL1_embeds_decodeBridge_conj`):**
-embeds ANY pair of `lkDecodeBridgeEnv` derivations for ANY live `f ∈ lkDecodeBridgeMod.fns` into a
-SINGLE conjoined derivation in `sfCanonΓL1 lkSfRtLiveMod ro`, with ZERO extra hypotheses! -/
-theorem sfCanonΓL1_embeds_decodeBridge_conj (ro : RoState)
-    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
-    ∀ f ∈ lkDecodeBridgeMod.fns, sfIsLiveName f.name = true →
-      ∀ xs m Q₁ Q₂ E₁ E₂ E',
-        lkDecodeBridgeEnv f.name f.as f.rs xs m Q₁ E₁ →
-        lkDecodeBridgeEnv f.name f.as f.rs xs m Q₂ E₂ →
-        sfCanonΓL1 lkSfRtLiveMod ro f.name f.as f.rs xs m
-          (fun r m' => Q₁ r m' ∧ Q₂ r m') E' := fun f hfDb hLive xs m Q₁ Q₂ E₁ E₂ E' h1 h2 =>
-  sfCanonΓL1_embeds_decodeBridge_of_moduleOk lkDecodeBridge_conj_aux.1 ro hnd f hfDb hLive xs m _ _
-    E' (lkDecodeBridge_conj_aux.2.1 f.name f.as f.rs xs m Q₁ Q₂ E₁ E₂
-      (lkDecodeBridge_conj_aux.2.2 f hfDb xs m Q₁ E₁ h1)
-      (lkDecodeBridge_conj_aux.2.2 f hfDb xs m Q₂ E₂ h2))
-
-private theorem lkDecodeBridgeExtraFns_len_m : lkDecodeBridgeExtraFns.length = 141 := by
-  t_kernel_rfl
-private theorem lkDecodeBridgeExtraSpecs_len_m : lkDecodeBridgeExtraSpecs.length = 141 := by
-  t_kernel_rfl
-
-private theorem sfCanonΓL1_has_db_extra_conj (ro : RoState)
-    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) (k : Nat) (hk0 : k < 141) (f : Fn)
-    (hf : lkDecodeBridgeExtraFns[k]'(lkDecodeBridgeExtraFns_len_m.symm ▸ hk0) = f)
-    (hlive : sfIsLiveName f.name = true) {S : Spec f.as f.rs}
-    (hspec : lkDecodeBridgeExtraSpecs[k]'(lkDecodeBridgeExtraSpecs_len_m.symm ▸ hk0) =
-      ⟨f.name, f.as, f.rs, S, false⟩) :
-    (sfCanonΓL1 lkSfRtLiveMod ro).Has f.name (specConj S S) := by
-  rintro xs m Q X ⟨Q₁, Q₂, h1, h2, hQ⟩
-  have hSat := Env.Sat.has_of_noExit_false lkDecodeBridgeEnv_sat
-    (List.mem_append_right _ (hspec ▸ List.getElem_mem (lkDecodeBridgeExtraSpecs_len_m.symm ▸ hk0)))
-    rfl
-  have hfDb : f ∈ lkDecodeBridgeMod.fns :=
-    List.mem_append_right _ (hf ▸ List.getElem_mem (lkDecodeBridgeExtraFns_len_m.symm ▸ hk0))
-  exact sfCanonΓL1_embeds_decodeBridge_of_moduleOk lkDecodeBridge_conj_aux.1 ro hnd f hfDb hlive
-    xs m Q _ X (foldWpEnv_mono (fun r m' ⟨a, b⟩ => hQ r m' a b)
-      (lkDecodeBridge_conj_aux.2.1 f.name f.as f.rs xs m Q₁ Q₂ _ _
-        (lkDecodeBridge_conj_aux.2.2 f hfDb xs m Q₁ _ (hSat xs m Q₁ _ h1))
-        (lkDecodeBridge_conj_aux.2.2 f hfDb xs m Q₂ _ (hSat xs m Q₂ _ h2))))
-
-theorem sfCanonΓL1_has_decode_file_conj (ro : RoState)
-    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
-    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_sf_decode_file"
-      (specConj (univDecodeFileSpec lkDecodeModel) (univDecodeFileSpec lkDecodeModel)) :=
-  sfCanonΓL1_has_db_extra_conj ro hnd 136 (by decide) lk_sf_decode_file rfl (by t_kernel_rfl) rfl
-
-theorem sfCanonΓL1_has_decode_mode_v_blob_conj (ro : RoState)
-    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
-    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_sf_decode_mode_v_blob"
-      (specConj (univDecodeModeVBlobSpec lkDecodeModel)
-        (univDecodeModeVBlobSpec lkDecodeModel)) :=
-  sfCanonΓL1_has_db_extra_conj ro hnd 140 (by decide) lk_sf_decode_mode_v_blob rfl
-    (by t_kernel_rfl) rfl
-
-/-! ## 3. Top-Level Mode-V Arena Driver Soundness & `lkSfArenaAbiModeV` `hbodySpec` Bridge -/
+/-! ## 3. Mode-V Drivers, `CastB`, `mvPtr = 0` Fallback & `sfCanonΓWithNb` (`[P0-1, P0-2, P1-1]`) -/
 
 /-- Convert `(lkSfHookCfgMem (blk+216) ... ⋆ lkSfWpTriggerMem (blk+248) ... ⋆
 lkSfModeVCtxMem (blk+296) ...)` to `region (blk + 216#64) 184`. -/
@@ -1049,42 +655,42 @@ theorem lkAccelHooksMem_to_region48 {p cb cbCtx hits misses rejected : BitVec 64
   exact sf_region_merge (a := p) (n₁ := 24) (n₂ := 24) (by decide)
     (by fperm (sf_region_merge (a := p) (n₁ := 20) (n₂ := 4) (by decide) (by fperm hm1)))
 
-/-- **Full-Freeing CPS Soundness for `lkSfCheckFileModeVSpec` (ANY `SpecMono S_stDest`!):**
-composes `sfMHeapFrameOk_real`, `lkTcStateInitSpec_pres`, `lkCpp0AccelHooksInitSpec`, and
-`lkSfCheckFileFromEmptySpec_sound_bounded_ext`! -/
-theorem lkSfCheckFileModeVSpec_sound_bounded_ext {CanonAxOk : LkAxiomVal → Prop} {ro : RoState}
-    {S_stDest : Spec [i64] []}
+private theorem lkSfCheckFileModeVSpec_core {ro : RoState} {S_stDest : Spec [i64] []}
     {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]}
-    {rt declsPtr mv outHits : BitVec 64}
-    {bs : List UInt8} {ds : List LkDecl} {ptrs : List (BitVec 64)}
-    {H0 : LkHeapMap} {F0 : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
-    (hDec : sfDecodeFilePure bs = some ds)
-    (hPol : SfStreamPolicyOn CanonAxOk {} Spec.VEnv.empty ds)
+    {rt declsPtr mv outHits : BitVec 64} {ds : List LkDecl} {ptrs : List (BitVec 64)}
+    {H0 : LkHeapMap} {F0 : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]} {PRes : Prop}
     (hStDM : SpecMono S_stDest) (hOutM : SpecMono S_declOut)
-    (hStep : ∀ (blk envRaw stRaw : BitVec 64),
-      SfLoopStepSoundB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
-        (SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)]) S_declIn S_declOut
-        rt 0#64 stRaw envRaw declsPtr (blk + 400#64))
-    (hLive0 : SfDeclsLiveIn ptrs ds H0)
+    (hFileSound : ∀ (blk : BitVec 64) (F4 : Mem 64 → Prop) (m4 : Mem 64) (Kf : Post [i32]),
+      (LkLiveHeapInvCore rt H0 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F4) m4 →
+      lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+          S_declIn)
+        (rt, 0#64, declsPtr, BitVec.ofNat 64 ds.length, blk + 400#64, ()) m4 Kf
+        (fun _ _ _ _ => False) →
+      lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+          S_declOut)
+        (rt, 0#64, declsPtr, BitVec.ofNat 64 ds.length, blk + 400#64, ()) m4
+        (fun (rc, ()) m' => Kf (rc, ()) m' ∧ (rc = 0#32 → PRes)) (fun _ _ _ _ => False))
     (hArr0 : (LkLiveHeapInvCore rt H0 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F0) m0)
-    (hPre : lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec S_stDest
-      lkCpp0AccelHooksInitSpec
-      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroySpec
-        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec S_stDest
+    (hPre : lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
+      S_stDest lkCpp0AccelHooksInitSpec
+      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+        lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
           S_declIn))
       (rt, declsPtr, BitVec.ofNat 64 ds.length, mv, outHits, ()) m0 Q (fun _ _ _ _ => False)) :
-    lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec S_stDest
+    lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
       lkCpp0AccelHooksInitSpec
-      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroySpec
-        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec S_stDest
+      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+        lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
           S_declOut))
       (rt, declsPtr, BitVec.ofNat 64 ds.length, mv, outHits, ()) m0
-      (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → SfStreamSoundB8 ds))
-      (fun _ _ _ _ => False) := by
+      (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → PRes)) (fun _ _ _ _ => False) := by
   have hMh := sfMHeapFrameOk_real rt
   have hErr : ∀ (e : BitVec 32) (m' : Mem 64), e ≠ 0#32 → Q (e, ()) m' →
-      Q (e, ()) m' ∧ (e = 0#32 → SfStreamSoundB8 ds) :=
-    fun _ _ hne hq => ⟨hq, fun h => absurd h hne⟩
+      Q (e, ()) m' ∧ (e = 0#32 → PRes) := fun _ _ hne hq => ⟨hq, fun h => absurd h hne⟩
   dsimp only [lkSfCheckFileModeVSpec, lkCps] at hPre ⊢
   by_cases h0 : rt = 0#64 ∨ mv = 0#64
   · rw [ite_eq_left h0] at hPre ⊢; exact hErr 13#32 m0 (by decide) hPre
@@ -1102,8 +708,8 @@ theorem lkSfCheckFileModeVSpec_sound_bounded_ext {CanonAxOk : LkAxiomVal → Pro
     have s1 := sf_region_split (a := blk) (n₁ := 216) (n₂ := 232) (by decide) (by fperm hm1a)
     have s2 := sf_region_split (a := blk + 216#64) (n₁ := 184) (n₂ := 48) (by decide) (by fperm s1)
     simp only [BitVec.add_assoc] at s2; fperm s2
-  refine lkTcStateInitSpec_mono _ _ _ _ _ _
-    (lkTcStateInitSpec_pres (kept := []) hm1sp (fun _ h => by cases h) h1)
+  refine lkTcStateInitExtSpec_mono _ _ _ _ _ _
+    (lkTcStateInitExtSpec_pres (kept := []) hm1sp (fun _ h => by cases h) h1)
     fun ⟨ok, ⟨⟩⟩ m2 ⟨h2, hOk2⟩ => ?_; dsimp only at h2 ⊢
   by_cases hok : ok = 0#32
   · rw [ite_eq_left hok] at h2 ⊢
@@ -1197,17 +803,16 @@ theorem lkSfCheckFileModeVSpec_sound_bounded_ext {CanonAxOk : LkAxiomVal → Pro
         sfTcStateInitMem blk rt 0#64 0#64 ⋆ sfScratchPad 448#64 blk ⋆ F0 ⋆ mid3) ⋆
         region (blk + 400#64) 48) m3) hm3HkEq hm4
     fperm hRep
-  have hFileOut := lkSfCheckFileFromEmptySpec_sound_bounded_ext hDec hPol hStDM hOutM (hStep blk)
-    hLive0 hm4Core (hk4 m4 hm4Rhk)
+  have hFileOut := hFileSound blk _ m4 _ hm4Core (hk4 m4 hm4Rhk)
   refine lkSfCheckFileFromEmptySpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-    sfEnvInitSpec_mono_d2 lkEnvDestroySpec_mono_d2
+    sfEnvInitSpec_mono_d2 lkEnvDestroyExtSpec_mono
     (lkSfCheckDeclsHooksSpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-      lkTcStateInitSpec_mono hStDM hOutM) _ _ _ _ _ _ hFileOut fun ⟨rc, ⟨⟩⟩ m5 ⟨h5, hRes5⟩ => ?_
+      lkTcStateInitExtSpec_mono hStDM hOutM) _ _ _ _ _ _ hFileOut fun ⟨rc, ⟨⟩⟩ m5 ⟨h5, hRes5⟩ => ?_
   have hDone : ∀ m6, lkCps S_stDest (blk, ()) (fun () m7 =>
       lkCps c0MheapFreeSpec (rt, blk, ()) (fun () m8 => Q (rc, ()) m8) m7) m6 →
       lkCps S_stDest (blk, ()) (fun () m7 =>
-      lkCps c0MheapFreeSpec (rt, blk, ()) (fun () m8 =>
-        Q (rc, ()) m8 ∧ (rc = 0#32 → SfStreamSoundB8 ds)) m7) m6 := fun _ hm6 =>
+      lkCps c0MheapFreeSpec (rt, blk, ()) (fun () m8 => Q (rc, ()) m8 ∧ (rc = 0#32 → PRes)) m7)
+        m6 := fun _ hm6 =>
     hStDM _ _ _ _ _ _ hm6 fun () _ hm7 =>
       c0MheapFreeSpec_mono_d2 _ _ _ _ _ _ hm7 fun () m8 hq8 => ⟨hq8, hRes5⟩
   by_cases ho : outHits = 0#64
@@ -1215,20 +820,97 @@ theorem lkSfCheckFileModeVSpec_sound_bounded_ext {CanonAxOk : LkAxiomVal → Pro
   · rw [ite_eq_right ho] at h5 ⊢; rcases h5 with ⟨hits, oldOut, Rh, hm5, hk6⟩
     exact ⟨hits, oldOut, Rh, hm5, fun m6 hm6 => hDone m6 (hk6 m6 hm6)⟩
 
-/-- Shorthand for Mode-V `lkSfCheckArenaNativeSpec` parameterized by `(ro, S_stDest, S_declIn)`. -/
+/-- **Full-Freeing CPS Soundness for `lkSfCheckFileModeVSpec`** over unconditional
+`lkTcStateInitExtSpec` + `lkEnvDestroyExtSpec` + ANY `SpecMono S_stDest` (`[P0-1, P0-2]`)! -/
+theorem lkSfCheckFileModeVSpec_sound_bounded_ext {CanonAxOk : LkAxiomVal → Prop} {ro : RoState}
+    {S_stDest : Spec [i64] []}
+    {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+    {rt declsPtr mv outHits : BitVec 64}
+    {bs : List UInt8} {ds : List LkDecl} {ptrs : List (BitVec 64)}
+    {H0 : LkHeapMap} {F0 : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
+    (hDec : sfDecodeFilePure bs = some ds)
+    (hPol : SfStreamPolicyOn CanonAxOk {} Spec.VEnv.empty ds)
+    (hStDM : SpecMono S_stDest) (hOutM : SpecMono S_declOut)
+    (hStep : ∀ (blk envRaw stRaw : BitVec 64),
+      SfLoopStepSoundB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
+        (SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)]) S_declIn S_declOut
+        rt 0#64 stRaw envRaw declsPtr (blk + 400#64))
+    (hLive0 : SfDeclsLiveIn ptrs ds H0)
+    (hArr0 : (LkLiveHeapInvCore rt H0 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F0) m0)
+    (hPre : lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
+      S_stDest lkCpp0AccelHooksInitSpec
+      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+        lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+          S_declIn))
+      (rt, declsPtr, BitVec.ofNat 64 ds.length, mv, outHits, ()) m0 Q (fun _ _ _ _ => False)) :
+    lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+      lkCpp0AccelHooksInitSpec
+      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+        lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+          S_declOut))
+      (rt, declsPtr, BitVec.ofNat 64 ds.length, mv, outHits, ()) m0
+      (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → SfStreamSoundB8 ds))
+      (fun _ _ _ _ => False) :=
+  lkSfCheckFileModeVSpec_core hStDM hOutM
+    (fun blk _ _ _ hm4 h4 => lkSfCheckFileFromEmptySpec_sound_bounded_ext hDec hPol hStDM hOutM
+      (hStep blk) hLive0 hm4 h4) hArr0 hPre
+
+/-- **`[P1-3]` 19-Rule `CastB` Full-Freeing CPS Soundness for `lkSfCheckFileModeVSpec`** over
+`lkTcStateInitExtSpec` + `lkEnvDestroyExtSpec` + `SfLoopStepSoundCastB`! -/
+theorem lkSfCheckFileModeVSpec_castB_sound_bounded_ext {CanonAxOk : LkAxiomVal → Prop}
+    {ro : RoState} {S_stDest : Spec [i64] []}
+    {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+    {rt declsPtr mv outHits : BitVec 64}
+    {bs : List UInt8} {ds : List LkDecl} {ptrs : List (BitVec 64)}
+    {H0 : LkHeapMap} {F0 : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
+    (hDec : sfDecodeFilePure bs = some ds)
+    (hPolAll : ∀ d ∈ ds, ∀ env1 lkenv1, SfDeclPolicyOn CanonAxOk env1 lkenv1 d)
+    (hStDM : SpecMono S_stDest) (hOutM : SpecMono S_declOut)
+    (hStep : ∀ (blk envRaw stRaw : BitVec 64),
+      SfLoopStepSoundCastB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
+        (SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)]) S_declIn S_declOut
+        rt 0#64 stRaw envRaw declsPtr (blk + 400#64))
+    (hLive0 : SfDeclsLiveIn ptrs ds H0)
+    (hArr0 : (LkLiveHeapInvCore rt H0 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F0) m0)
+    (hPre : lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
+      S_stDest lkCpp0AccelHooksInitSpec
+      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+        lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+          S_declIn))
+      (rt, declsPtr, BitVec.ofNat 64 ds.length, mv, outHits, ()) m0 Q (fun _ _ _ _ => False)) :
+    lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+      lkCpp0AccelHooksInitSpec
+      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+        lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+          S_declOut))
+      (rt, declsPtr, BitVec.ofNat 64 ds.length, mv, outHits, ()) m0
+      (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → SfStreamSoundCastB8))
+      (fun _ _ _ _ => False) :=
+  lkSfCheckFileModeVSpec_core hStDM hOutM
+    (fun blk _ _ _ hm4 h4 => lkSfCheckFileFromEmptySpec_castB_sound_bounded_ext hDec hPolAll
+      hStDM hOutM (hStep blk) hLive0 hm4 h4) hArr0 hPre
+
+/-- Unconditional Mode-V `lkSfCheckArenaNativeSpec` over `lkEnvDestroyExtSpec` +
+`lkTcStateInitExtSpec` (`[P0-1, P0-2]`, ZERO legacy `LkTwoZoneInv`!). -/
 abbrev lkSfModeVArenaSpec (ro : RoState) (S_stDest : Spec [i64] [])
     (S_declIn : Spec [i64, i64, i64, i64, i32, i64] [i32]) :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   lkSfCheckArenaNativeSpec lkRtInitSpec lkRtAddRegionSpec
     (lkSfRunArenaDecodedSpec c0MheapMallocSpec c0MheapFreeSpec
       (univDecodeFileSpec lkDecodeModel) (univDecodeModeVBlobSpec lkDecodeModel)
-      (lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec S_stDest
+      (lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
         lkCpp0AccelHooksInitSpec
-        (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroySpec
-          (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec S_stDest
+        (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+          lkEnvDestroyExtSpec
+          (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
             S_declIn)))
-      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroySpec
-        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec S_stDest
+      (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+        lkEnvDestroyExtSpec
+        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
           S_declIn))
       (univFreeModeVSpecSpec lkDecodeModel) (univFreeObjArraySpec lkDecodeModel))
     lkRtDestroySpec
@@ -1254,6 +936,35 @@ private theorem bagOfNzList_pos_of_mem_m {p : BitVec 64} {ps : List (BitVec 64)}
 private theorem sep_tighten_r_m {A B : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B) m) :
     ∃ mR, (A ⋆ Eq mR) m ∧ B mR :=
   let ⟨mA, mB, hu, hd, hA, hB⟩ := sep_iff.mp h; ⟨mB, sep_iff.mpr ⟨mA, mB, hu, hd, hA, rfl⟩, hB⟩
+
+/-- On `mvPtr = 0#64`, the Mode-V branch of `lkSfModeVArenaSpec` is dead, yielding
+`lkSfPlainArenaSpec` directly (`[P1-3]` `mvPtr = 0#64` fallback!). -/
+private theorem lkSfModeVArenaSpec_to_plain_of_mvZero {ro : RoState}
+    {S_stDest : Spec [i64] []} {S_declIn : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+    {slabPtr slabLen filePtr fileLen outHits : BitVec 64} {m : Mem 64} {Q : Post [i64]}
+    (h : lkSfModeVArenaSpec ro S_stDest S_declIn
+      (slabPtr, slabLen, filePtr, fileLen, 0#64, outHits, ()) m Q (fun _ _ _ _ => False)) :
+    lkSfPlainArenaSpec S_stDest S_declIn
+      (slabPtr, slabLen, filePtr, fileLen, 0#64, outHits, ()) m Q (fun _ _ _ _ => False) := by
+  dsimp only [lkSfModeVArenaSpec, lkSfPlainArenaSpec, lkSfCheckArenaNativeSpec, lkCps] at h ⊢
+  refine sfWriteOptU64_mono_m (fun m1 h1 => ?_) h
+  by_cases hsp : slabPtr = 0#64 ∨ slabLen.ult 4096#64 = true
+  · rw [ite_eq_left hsp] at h1 ⊢; exact h1
+  rw [ite_eq_right hsp] at h1 ⊢
+  refine lkRtInitSpec_mono_d2 _ _ _ _ _ _ h1 fun () _ h2 =>
+    lkRtAddRegionSpec_mono_d2 _ _ _ _ _ _ h2 fun ⟨ok, ⟨⟩⟩ _ h3 => ?_
+  dsimp only at h3 ⊢; by_cases hok : ok = 0#64; · rw [ite_eq_left hok] at h3 ⊢; exact h3
+  rw [ite_eq_right hok] at h3 ⊢; unfold lkSfRunArenaDecodedSpec at h3 ⊢; dsimp only [lkCps] at h3 ⊢
+  refine c0MheapMallocSpec_mono_d2 _ _ _ _ _ _ h3 fun ⟨ab, ⟨⟩⟩ _ h4 => ?_; dsimp only at h4 ⊢
+  by_cases hab : ab = 0#64; · rw [ite_eq_left hab] at h4 ⊢; exact h4
+  rw [ite_eq_right hab] at h4 ⊢
+  rcases h4 with ⟨d0, d1, m0v, m1v, m2v, m3v, m4v, m5v, m6v, m7v, m8v, m9v, Rab, hm4, hk5⟩
+  refine ⟨d0, d1, m0v, m1v, m2v, m3v, m4v, m5v, m6v, m7v, m8v, m9v, Rab, hm4, fun m5 hm5 =>
+    univDecodeFileSpec_mono lkDecodeModel _ _ _ _ _ _ (hk5 m5 hm5) fun ⟨drc, ⟨⟩⟩ _ h6 => by
+      dsimp only at h6 ⊢; by_cases hdrc : drc ≠ 0#32
+      · rw [ite_eq_left hdrc] at h6 ⊢; exact h6
+      · rw [ite_eq_right hdrc, ite_eq_right (by decide : ¬ ((0#64 : BitVec 64) ≠ 0#64))] at h6 ⊢
+        exact h6⟩
 
 private theorem lkSfRunArenaDecodedSpec_mono_conj_m
     {S_mv S_plain : Spec [i64, i64, i64, i64, i64] [i32]}
@@ -1312,59 +1023,66 @@ variable {CanonAxOk : LkAxiomVal → Prop} {L1Mod L2PlainMod L2Mod : Module}
   (hfl : minFloor ≤ maxB) (hsc : stepCost ≤ maxB)
 include deps api hL2Sub hL1Le hndRt hfl hsc
 
-section ModeVCommon
-variable {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]}
-  (hOutM : SpecMono S_declOut)
-  (hDeclOut : (sf3bEnvAt L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro sf3bPreDeclsHooks).Has
-    "lk_sf_check_decl_hooks" S_declOut)
-  {slabPtr slabLen filePtr mvPtr outHits : BitVec 64} {bs mvBs : List UInt8}
-  {F_init : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i64]}
-  (hMvNe : mvPtr ≠ 0#64) (hBsFit : bs.length < 2 ^ 64)
-  (hMv8 : 8 ≤ mvBs.length) (hMvFit : mvBs.length < 2 ^ 64)
-  (hMvTl : ∀ tl rest, univDecU64 mvBs = some (tl, rest) → 32 ≤ tl → tl ≤ 16777216 →
-    tl ≤ mvBs.length)
-  (hBufs0 : (bytes filePtr bs ⋆ bytes mvPtr mvBs ⋆ region slabPtr slabLen.toNat ⋆
-    (if outHits = 0#64 then emp else fun m => ∃ old : BitVec 64, cell64 outHits old m) ⋆
-    F_init) m0)
-  (hStreamPol : ∀ ds, sfDecodeFilePure bs = some ds →
-    SfStreamPolicyOn CanonAxOk {} Spec.VEnv.empty ds)
-  (hStep : ∀ (blk envRaw stRaw declsPtr : BitVec 64),
-    SfLoopStepSoundB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
-      (SfScratchOwned (sfScratchOwn slabPtr) [(216#64, stRaw)]) S_declIn S_declOut
-      slabPtr 0#64 stRaw envRaw declsPtr (blk + 400#64))
-include hOutM hDeclOut hMvNe hBsFit hMv8 hMvFit hMvTl hBufs0 hStreamPol hStep
-
-/-- **Top-Level Zero-Bridge Mode-V Arena Driver WP (`lk_sf_check_arena_native_modeV_driver_wp`)**:
-executes compiled `lk_sf_check_arena_native.body` directly in `sfCanonΓ` (`lkSfFullMod` AND SWAR
-`lkSfFullSwarMod`) with `mvPtr ≠ 0#64`, composing `SF-C1`'s conjunctive `lk_sf_decode_file` &
-`lk_sf_decode_mode_v_blob`, real `lk_sf_check_file_mode_v` (`lk_cpp0_accel_hooks_init` +
-`lk_sf_check_file_from_empty`), and ANY `SpecMono S_stDest`, delivering BOTH `SfBytesSoundB8 bs`
-AND `∃ mvM, univDecodeModeVBlobPure mvBs = some mvM` with ZERO `hRun`/`hFileHeap`/`hTcSt`/
-`hRtInitFile`/`hAddRegFile`/`hMalAbPres`/`hDecC`! -/
-theorem lk_sf_check_arena_native_modeV_driver_wp
+private theorem lk_sf_check_arena_native_modeV_core
     {S_stDest : Spec [i64] []} (hStDM : SpecMono S_stDest) (hStDXf : S_stDest.XFree)
     (hStD : (semAt (sfCanonΓ1b L1Mod L2PlainMod semL2Plain modeV ro) maxB).Has
       "lk_tc_state_destroy" S_stDest)
+    {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+    (hOutM : SpecMono S_declOut)
+    (hDeclOut : (sf3bEnvAt L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro sf3bPreDeclsHooks).Has
+      "lk_sf_check_decl_hooks" S_declOut)
+    {slabPtr slabLen filePtr mvPtr outHits : BitVec 64} {bs mvBs : List UInt8}
+    {F_init : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i64]} {PRes : List LkDecl → Prop}
+    (hMvNe : mvPtr ≠ 0#64) (hBsFit : bs.length < 2 ^ 64)
+    (hMv8 : 8 ≤ mvBs.length) (hMvFit : mvBs.length < 2 ^ 64)
+    (hMvTl : ∀ tl rest, univDecU64 mvBs = some (tl, rest) → 32 ≤ tl → tl ≤ 16777216 →
+      tl ≤ mvBs.length)
+    (hBufs0 : (bytes filePtr bs ⋆ bytes mvPtr mvBs ⋆ region slabPtr slabLen.toNat ⋆
+      (if outHits = 0#64 then emp else fun m => ∃ old : BitVec 64, cell64 outHits old m) ⋆
+      F_init) m0)
+    (hMvSound : ∀ (ds : List LkDecl) (declsPtr mvA : BitVec 64) (ptrs : List (BitVec 64))
+      (H6 : LkHeapMap) (F6 : Mem 64 → Prop) (mD : Mem 64) (Km : Post [i32]),
+      sfDecodeFilePure bs = some ds → SfDeclsLiveIn ptrs ds H6 →
+      (LkLiveHeapInvCore slabPtr H6 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F6) mD →
+      lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+        lkCpp0AccelHooksInitSpec
+        (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+          lkEnvDestroyExtSpec
+          (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+            S_declIn))
+        (slabPtr, declsPtr, BitVec.ofNat 64 ds.length, mvA, outHits, ()) mD Km
+        (fun _ _ _ _ => False) →
+      lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+        lkCpp0AccelHooksInitSpec
+        (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
+          lkEnvDestroyExtSpec
+          (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
+            S_declOut))
+        (slabPtr, declsPtr, BitVec.ofNat 64 ds.length, mvA, outHits, ()) mD
+        (fun (rc, ()) m' => Km (rc, ()) m' ∧ (rc = 0#32 → PRes ds)) (fun _ _ _ _ => False))
     (hPre : lkSfModeVArenaSpec ro S_stDest S_declIn
       (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0 Q
       (fun _ _ _ _ => False)) :
     Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
-      (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
       lk_sf_check_arena_native.body
       (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0
       (fun (rc64, ()) m' => Q (rc64, ()) m' ∧
-        (rc64 = 0#64 → SfBytesSoundB8 bs ∧ ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
+        (rc64 = 0#64 → (∃ ds, sfDecodeFilePure bs = some ds ∧ PRes ds) ∧
+          ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
       (fun _ _ _ _ => False) := by
+  refine wpRoInd_sf3bAdCode_to_sfAdCodeSpec deps modeV ro ?_
   let S_file := lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
-    lkEnvDestroySpec (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec
-      S_stDest S_declOut)
-  let S_mv := lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitSpec
+    lkEnvDestroyExtSpec (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec
+      lkTcStateInitExtSpec S_stDest S_declOut)
+  let S_mv := lkSfCheckFileModeVSpec ro c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
     S_stDest lkCpp0AccelHooksInitSpec S_file
   have hFileOutM : SpecMono S_file := lkSfCheckFileFromEmptySpec_mono c0MheapMallocSpec_mono_d2
-    c0MheapFreeSpec_mono_d2 sfEnvInitSpec_mono_d2 lkEnvDestroySpec_mono_d2
+    c0MheapFreeSpec_mono_d2 sfEnvInitSpec_mono_d2 lkEnvDestroyExtSpec_mono
     (lkSfCheckDeclsHooksSpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-      lkTcStateInitSpec_mono hStDM hOutM)
-  have hMvOutM : SpecMono S_mv := lkSfCheckFileModeVSpec_mono ro lkTcStateInitSpec_mono hStDM
+      lkTcStateInitExtSpec_mono hStDM hOutM)
+  have hMvOutM : SpecMono S_mv := lkSfCheckFileModeVSpec_mono ro lkTcStateInitExtSpec_mono hStDM
     hFileOutM
   have hRunConjM := lkSfRunArenaDecodedSpec_mono_conj_m hMvOutM hFileOutM
   have hRunConj : (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro).Has
@@ -1376,14 +1094,14 @@ theorem lk_sf_check_arena_native_modeV_driver_wp
         (univFreeObjArraySpec lkDecodeModel)) := by
     have hxb : EnvXFree (sfCanonΓ3bPre L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) := by
       unfold sfCanonΓ3bPre; exact foldFnEnv_xFree _ _ _ _
-    have hStI := sfL2_has_tc_state_init_real api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt
+    have hStI := sfL2_has_tc_state_init_ext api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt
       hfl hsc (Nat.le_refl _)
     have hFile := sf3b_has_check_file_from_empty_gen deps api hL2Sub modeV ro hL1Le hndRt
-      lkTcStateInitSpec_mono (fun _ _ _ _ _ h => h) hStI hStDM hStDXf hStD hOutM hDeclOut
+      lkTcStateInitExtSpec_mono (fun _ _ _ _ _ h => h) hStI hStDM hStDXf hStD hOutM hDeclOut
       (rest := [lk_sf_check_decls_native, lk_sf_check_file_native, lk_sf_check_file_mode_v])
       (by decide)
     have hModeV := sf3b_has_check_file_mode_v_gen deps api hL2Sub modeV ro hL1Le hndRt
-      lkTcStateInitSpec_mono (fun _ _ _ _ _ h => h) hStI hStDM hStDXf hStD hOutM hDeclOut
+      lkTcStateInitExtSpec_mono (fun _ _ _ _ _ h => h) hStI hStDM hStDXf hStD hOutM hDeclOut
     have pL1 : ∀ {g : Sym} {a b : List Ty} {S : Spec a b}, (sfCanonΓL1 lkSfRtLiveMod ro).Has g S →
         g ∉ lkSfIndHelperSrc_fns.map Fn.name → g ∉ sf3aPostFns.map Fn.name →
         g ∉ lkSfAdCbSrc_fns.map Fn.name → g ∉ sf3bPreRunArena.map Fn.name →
@@ -1454,7 +1172,8 @@ theorem lk_sf_check_arena_native_modeV_driver_wp
         (∃ leaked Rl, (cell64 (slabPtr + 1576#64) leaked ⋆ Rl) m4 ∧
           lkCps lkRtDestroySpec (slabPtr, ()) (fun () m5 =>
             Q (if rc64 = 0#64 ∧ leaked ≠ 0#64 then 13#64 else rc64, ()) m5) m4) ∧
-        (rc64 = 0#64 → SfBytesSoundB8 bs ∧ ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
+        (rc64 = 0#64 → (∃ ds, sfDecodeFilePure bs = some ds ∧ PRes ds) ∧
+          ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
       (fun _ _ _ _ => False) := by
     obtain ⟨regs2, live2, Rf2, hmG3, hlv2⟩ := hOk3 hok; subst hlv2
     dsimp only [lkSfRunArenaDecodedSpec, lkCps] at h3 ⊢
@@ -1600,8 +1319,8 @@ theorem lk_sf_check_arena_native_modeV_driver_wp
       have hnEq : nDecls = BitVec.ofNat 64 ds.length :=
         Env.ProofsUpstreamBase.upCell64_det ⟨_, by fperm hmD⟩ ⟨_, by fperm hm6⟩
       subst hdeclsEq; subst hnEq
-      have hModeVOut := lkSfCheckFileModeVSpec_sound_bounded_ext hPure (hStreamPol ds hPure)
-        hStDM hOutM (fun blk eR sR => hStep blk eR sR decls) hLive6 (by fperm hm6) hMvD
+      have hModeVOut := hMvSound ds decls (ab + 16#64) dPtrs H6 _ mD _ hPure hLive6
+        (by fperm hm6) hMvD
       refine hMvOutM _ _ _ _ _ _ hModeVOut fun ⟨rc, ⟨⟩⟩ mE ⟨hE, hResE⟩ => ?_
       refine univFreeModeVSpecSpec_mono lkDecodeModel _ _ _ _ _ _ hE
         fun () _ ⟨d5, n5, Rd5, hmF, hF⟩ =>
@@ -1617,14 +1336,67 @@ theorem lk_sf_check_arena_native_modeV_driver_wp
   · rw [ite_eq_left hlk] at hrc0; exact absurd hrc0 (by decide)
   · rw [ite_eq_right hlk] at hrc0; exact hRes4 hrc0
 
-/-- Full-freeing specialization of `lk_sf_check_arena_native_modeV_driver_wp` with
-`S_stDest := lkTcStateDestroyExtSpec` (backed by `lkDecExtCoreSpec` / `lk_dec_ext_uncond_wp`)! -/
+section ModeVCommon
+variable {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+  (hOutM : SpecMono S_declOut)
+  (hDeclOut : (sf3bEnvAt L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro sf3bPreDeclsHooks).Has
+    "lk_sf_check_decl_hooks" S_declOut)
+  {slabPtr slabLen filePtr mvPtr outHits : BitVec 64} {bs mvBs : List UInt8}
+  {F_init : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i64]}
+  (hMvNe : mvPtr ≠ 0#64) (hBsFit : bs.length < 2 ^ 64)
+  (hMv8 : 8 ≤ mvBs.length) (hMvFit : mvBs.length < 2 ^ 64)
+  (hMvTl : ∀ tl rest, univDecU64 mvBs = some (tl, rest) → 32 ≤ tl → tl ≤ 16777216 →
+    tl ≤ mvBs.length)
+  (hBufs0 : (bytes filePtr bs ⋆ bytes mvPtr mvBs ⋆ region slabPtr slabLen.toNat ⋆
+    (if outHits = 0#64 then emp else fun m => ∃ old : BitVec 64, cell64 outHits old m) ⋆
+    F_init) m0)
+include hOutM hDeclOut hMvNe hBsFit hMv8 hMvFit hMvTl hBufs0
+
+/-- **Top-Level Zero-Bridge Mode-V Arena Driver WP (`[P0-1, P0-2, P1-3]`):**
+executes `lk_sf_check_arena_native.body` directly in `sfCanonΓ` with `Ψ := sfAdCodeSpec Γplain Γ`,
+`lkTcStateInitExtSpec`, and `lkEnvDestroyExtSpec`! -/
+theorem lk_sf_check_arena_native_modeV_driver_wp
+    (hStreamPol : ∀ ds, sfDecodeFilePure bs = some ds →
+      SfStreamPolicyOn CanonAxOk {} Spec.VEnv.empty ds)
+    (hStep : ∀ (blk envRaw stRaw declsPtr : BitVec 64),
+      SfLoopStepSoundB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
+        (SfScratchOwned (sfScratchOwn slabPtr) [(216#64, stRaw)]) S_declIn S_declOut
+        slabPtr 0#64 stRaw envRaw declsPtr (blk + 400#64))
+    {S_stDest : Spec [i64] []} (hStDM : SpecMono S_stDest) (hStDXf : S_stDest.XFree)
+    (hStD : (semAt (sfCanonΓ1b L1Mod L2PlainMod semL2Plain modeV ro) maxB).Has
+      "lk_tc_state_destroy" S_stDest)
+    (hPre : lkSfModeVArenaSpec ro S_stDest S_declIn
+      (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0 Q
+      (fun _ _ _ _ => False)) :
+    Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
+      lk_sf_check_arena_native.body
+      (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0
+      (fun (rc64, ()) m' => Q (rc64, ()) m' ∧
+        (rc64 = 0#64 → SfBytesSoundB8 bs ∧ ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
+      (fun _ _ _ _ => False) :=
+  lk_sf_check_arena_native_modeV_core deps api hL2Sub modeV ro hL1Le hndRt hfl hsc
+    hStDM hStDXf hStD hOutM hDeclOut hMvNe hBsFit hMv8 hMvFit hMvTl hBufs0
+    (fun ds declsPtr _ _ _ _ _ _ hPure hLive hArr hMv =>
+      lkSfCheckFileModeVSpec_sound_bounded_ext hPure (hStreamPol ds hPure) hStDM hOutM
+        (fun blk eR sR => hStep blk eR sR declsPtr) hLive hArr hMv) hPre
+
+/-- Full-freeing `lkTcStateDestroyExtSpec` specialization of
+`lk_sf_check_arena_native_modeV_driver_wp`! -/
 theorem lk_sf_check_arena_native_modeV_driver_ext_wp
+    (hStreamPol : ∀ ds, sfDecodeFilePure bs = some ds →
+      SfStreamPolicyOn CanonAxOk {} Spec.VEnv.empty ds)
+    (hStep : ∀ (blk envRaw stRaw declsPtr : BitVec 64),
+      SfLoopStepSoundB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
+        (SfScratchOwned (sfScratchOwn slabPtr) [(216#64, stRaw)]) S_declIn S_declOut
+        slabPtr 0#64 stRaw envRaw declsPtr (blk + 400#64))
     (hPre : lkSfModeVArenaSpec ro lkTcStateDestroyExtSpec S_declIn
       (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0 Q
       (fun _ _ _ _ => False)) :
     Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
-      (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
       lk_sf_check_arena_native.body
       (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0
       (fun (rc64, ()) m' => Q (rc64, ()) m' ∧
@@ -1636,47 +1408,65 @@ theorem lk_sf_check_arena_native_modeV_driver_ext_wp
     (sfL2_has_tc_state_destroy_ext api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt
       hfl hsc (Nat.le_refl _)) hPre
 
-/-- **Unified `lkSfFullMod` + `lkSfNativeBinMod` Mode-V Driver WP**:
-lifts `lk_sf_check_arena_native_modeV_driver_wp` directly into `sfFullWithNativeBinΓ` (the exact
-unified environment containing BOTH `lk_sf_check_arena_native` AND `lk_sf_native_bin_cb`)! -/
-theorem lk_sf_check_arena_native_modeV_unified_wp (bins : List VerifiedNativeBin)
+/-- **`[P1-3]` Top-Level 19-Rule `CastB` Mode-V Arena Driver WP**:
+consumes `SfLoopStepSoundCastB` directly in `sfCanonΓ` with `Ψ := sfAdCodeSpec Γplain Γ`,
+`lkTcStateInitExtSpec`, and `lkEnvDestroyExtSpec`, delivering `SfBytesSoundCastB8 bs`! -/
+theorem lk_sf_check_arena_native_modeV_driver_castB_wp
+    (hStreamPol : sfDriverStreamPolicyOk CanonAxOk bs)
+    (hStep : ∀ (blk envRaw stRaw declsPtr : BitVec 64),
+      SfLoopStepSoundCastB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
+        (SfScratchOwned (sfScratchOwn slabPtr) [(216#64, stRaw)]) S_declIn S_declOut
+        slabPtr 0#64 stRaw envRaw declsPtr (blk + 400#64))
     {S_stDest : Spec [i64] []} (hStDM : SpecMono S_stDest) (hStDXf : S_stDest.XFree)
     (hStD : (semAt (sfCanonΓ1b L1Mod L2PlainMod semL2Plain modeV ro) maxB).Has
       "lk_tc_state_destroy" S_stDest)
     (hPre : lkSfModeVArenaSpec ro S_stDest S_declIn
       (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0 Q
       (fun _ _ _ _ => False)) :
-    Func.wpRoInd ro (sfFullWithNativeBinΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
-      (sfFullWithNativeBinCodeSpec L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro bins)
+    Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
       lk_sf_check_arena_native.body
       (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0
       (fun (rc64, ()) m' => Q (rc64, ()) m' ∧
-        (rc64 = 0#64 → SfBytesSoundB8 bs ∧ ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
-      (fun _ _ _ _ => False) := by
-  have hDrv := lk_sf_check_arena_native_modeV_driver_wp deps api hL2Sub modeV ro hL1Le hndRt hfl
-    hsc hOutM hDeclOut hMvNe hBsFit hMv8 hMvFit hMvTl hBufs0 hStreamPol hStep
-    hStDM hStDXf hStD hPre
-  have hAllowed : lk_sf_check_arena_native.callsOk
-      ([lk_rt_init, lk_rt_add_region, lk_sf_run_arena_decoded, lk_rt_destroy].map Fn.sig) [] :=
-    Fn.callsOk_of_checkCallsOk (by t_kernel_rfl)
-  refine func_wpRoInd_callsOk_conseq (fn := lk_sf_check_arena_native) lk_sf_check_arena_native_wf
-    hAllowed (fun g a b hmem xs m P E hΓ => ?_)
-    (fun _ _ _ _ _ _ _ _ h => by unfold sfFullWithNativeBinCodeSpec; exact Or.inl h) hDrv
-  have hnin : g ∉ lkSfNativeBinMod.fns.map Fn.name := by
-    simp only [List.map, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with h | h | h | h <;> (have hg : g = _ := congrArg Prod.fst h; rw [hg]; decide)
-  unfold sfFullWithNativeBinΓ; rw [foldFnEnv_eq_of_not_mem hnin]
-  have hxb : EnvXFree (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) := by
-    unfold sfCanonΓ; exact foldFnEnv_xFree _ _ _ _
-  exact hxb g a b xs m P E _ hΓ
+        (rc64 = 0#64 → SfBytesSoundCastB8 bs ∧ ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
+      (fun _ _ _ _ => False) :=
+  lk_sf_check_arena_native_modeV_core deps api hL2Sub modeV ro hL1Le hndRt hfl hsc
+    hStDM hStDXf hStD hOutM hDeclOut hMvNe hBsFit hMv8 hMvFit hMvTl hBufs0
+    (fun ds declsPtr _ _ _ _ _ _ hPure hLive hArr hMv =>
+      lkSfCheckFileModeVSpec_castB_sound_bounded_ext hPure (hStreamPol ds hPure) hStDM hOutM
+        (fun blk eR sR => hStep blk eR sR declsPtr) hLive hArr hMv) hPre
+
+/-- Full-freeing `lkTcStateDestroyExtSpec` specialization of
+`lk_sf_check_arena_native_modeV_driver_castB_wp` (`[P0-1, P0-2, P1-3]`)! -/
+theorem lk_sf_check_arena_native_modeV_driver_ext_castB_wp
+    (hStreamPol : sfDriverStreamPolicyOk CanonAxOk bs)
+    (hStep : ∀ (blk envRaw stRaw declsPtr : BitVec 64),
+      SfLoopStepSoundCastB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
+        (SfScratchOwned (sfScratchOwn slabPtr) [(216#64, stRaw)]) S_declIn S_declOut
+        slabPtr 0#64 stRaw envRaw declsPtr (blk + 400#64))
+    (hPre : lkSfModeVArenaSpec ro lkTcStateDestroyExtSpec S_declIn
+      (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0 Q
+      (fun _ _ _ _ => False)) :
+    Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
+      lk_sf_check_arena_native.body
+      (slabPtr, slabLen, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHits, ()) m0
+      (fun (rc64, ()) m' => Q (rc64, ()) m' ∧
+        (rc64 = 0#64 → SfBytesSoundCastB8 bs ∧ ∃ mvM, univDecodeModeVBlobPure mvBs = some mvM))
+      (fun _ _ _ _ => False) :=
+  lk_sf_check_arena_native_modeV_driver_castB_wp deps api hL2Sub modeV ro hL1Le hndRt hfl hsc
+    hOutM hDeclOut hMvNe hBsFit hMv8 hMvFit hMvTl hBufs0 hStreamPol hStep
+    lkTcStateDestroyExtSpec_mono (fun _ _ _ _ _ h => h)
+    (sfL2_has_tc_state_destroy_ext api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt
+      hfl hsc (Nat.le_refl _)) hPre
 
 end ModeVCommon
 
-/-- **`lkSfArenaAbiModeV` `hbodySpec` Bridge (Eliminating `hFileBuf0` in Mode-V!):**
-unpacks `arenaMem inBufs ⋆ arenaMem scrBufs` directly from `lkSfArenaAbiModeV slabLen`
-(`inBufs = [(filePtr, ins[0]!), (mvPtr, ins[1]!)]`, `scrBufs = [(slabPtr, zero), (hitsPtr, 8B)]`),
-executes `lk_sf_check_arena_native_modeV_driver_wp`, and delivers `ArenaReadsOuts.singleton`,
-`LkSingleFileNativePostStd3`, `SfBytesSoundB8 ins[0]!`, and `univDecodeModeVBlobPure ins[1]!`. -/
+/-- **`[P1-3]` `lkSfArenaAbiModeV` `hbodySpec` Bridge (8-Bounded, with `mvPtr = 0` Fallback!):**
+handles BOTH `mvPtr ≠ 0#64` (Mode-V) AND `mvPtr = 0#64` (Plain fallback) with ZERO `hMvNe`
+precondition, directly in `sfCanonΓ` with `Ψ := sfAdCodeSpec Γplain Γ`! -/
 theorem lk_sf_check_arena_native_modeV_hbody_bridge
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64)
     {S_stDest : Spec [i64] []} (hStDM : SpecMono S_stDest) (hStDXf : S_stDest.XFree)
@@ -1689,23 +1479,25 @@ theorem lk_sf_check_arena_native_modeV_hbody_bridge
     {ins : NativeInputs} {inBufs scrBufs : List (BitVec 64 × List UInt8)} {m0 : Mem 64}
     (hsz : ins.size = 2) (hin : ArenaMatchesInputs inBufs ins)
     (hscr : ArenaMatchesScratch scrBufs (lkSfArenaAbiModeV slabLen).scratch)
-    (hnwi : ArenaNoWrap inBufs) (hMvNe : (inBufs[1]!).1 ≠ 0#64)
-    (hMv8 : 8 ≤ ins[1]!.length)
-    (hMvTl : ∀ tl rest, univDecU64 ins[1]! = some (tl, rest) → 32 ≤ tl → tl ≤ 16777216 →
-      tl ≤ ins[1]!.length)
+    (hnwi : ArenaNoWrap inBufs)
+    (hMv8 : (inBufs[1]!).1 ≠ 0#64 → 8 ≤ ins[1]!.length)
+    (hMvTl : (inBufs[1]!).1 ≠ 0#64 →
+      ∀ tl rest, univDecU64 ins[1]! = some (tl, rest) → 32 ≤ tl → tl ≤ 16777216 →
+        tl ≤ ins[1]!.length)
     (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m0)
     (hStreamPol : ∀ ds, sfDecodeFilePure ins[0]! = some ds →
       SfStreamPolicyOn CanonAxOk {} Spec.VEnv.empty ds)
-    (hStep : ∀ (slabPtr blk envRaw stRaw declsPtr : BitVec 64),
+    (hStep : ∀ (slabPtr hooks envRaw stRaw declsPtr : BitVec 64),
       SfLoopStepSoundB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
         (SfScratchOwned (sfScratchOwn slabPtr) [(216#64, stRaw)]) S_declIn S_declOut
-        slabPtr 0#64 stRaw envRaw declsPtr (blk + 400#64))
+        slabPtr 0#64 stRaw envRaw declsPtr hooks)
     (hPre : lkSfModeVArenaSpec ro S_stDest S_declIn
       (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV slabLen).args.toList) m0
       (fun _ m' => ∃ (hits : BitVec 64) (Rh : Mem 64 → Prop),
         (cell64 (scrBufs[1]!).1 hits ⋆ Rh) m') (fun _ _ _ _ => False)) :
     Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
-      (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
       lk_sf_check_arena_native.body
       (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV slabLen).args.toList) m0
       (fun rets m' =>
@@ -1714,7 +1506,7 @@ theorem lk_sf_check_arena_native_modeV_hbody_bridge
           LkSingleFileNativePostStd3 (fun xs => (sfDecodeFilePure xs[0]!).getD []) ins
             ⟨rets.1, outs⟩ ∧
           (rets.1 = 0#64 → SfBytesSoundB8 ins[0]! ∧
-            ∃ mvM, univDecodeModeVBlobPure ins[1]! = some mvM))
+            ((inBufs[1]!).1 ≠ 0#64 → ∃ mvM, univDecodeModeVBlobPure ins[1]! = some mvM)))
       (fun _ _ _ _ => False) := by
   rcases hin with ⟨hli, hgi⟩; rcases hscr with ⟨hls, hgs⟩
   have hli2 : inBufs.length = 2 := hli.trans hsz
@@ -1764,91 +1556,245 @@ theorem lk_sf_check_arena_native_modeV_hbody_bridge
         (P' := fun m => ∃ old : BitVec 64, cell64 hitsPtr old m) (fun _ hc => ⟨0#64, hc⟩)
         (by fperm hReg : (cell64 hitsPtr 0#64 ⋆ (bytes filePtr ins[0]! ⋆ bytes mvPtr ins[1]! ⋆
           region slabPtr slabLen ⋆ emp)) m0))
-  have hDrv := lk_sf_check_arena_native_modeV_driver_wp deps api hL2Sub modeV ro hL1Le hndRt hfl
-    hsc hOutM hDeclOut (by simpa using hMvNe) hBsFit hMv8 hMvFit hMvTl hBufs0 hStreamPol
-    (hStep slabPtr) hStDM hStDXf hStD hPre
-  refine wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
-    (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ m0 hDrv
-  rintro ⟨rc64, ⟨⟩⟩ m' ⟨⟨hits, Rh, hmHits⟩, hRes⟩
-  have hmHits' : (Eq ((Int.toBytes 8 hits.toInt).At hitsPtr) ⋆ Rh) m' := hmHits
-  have hld : m'.loadBytes hitsPtr 8 = some (Int.toBytes 8 hits.toInt) := by
-    have h0 := loadBytes_sep_At (a := hitsPtr) (bs := Int.toBytes 8 hits.toInt)
-      (by rw [Int.toBytes_length]; decide) hmHits'
-    rwa [Int.toBytes_length] at h0
-  refine ⟨#[Int.toBytes 8 hits.toInt],
-    ArenaReadsOuts.singleton (j := 1) (len := 8) (bs := Int.toBytes 8 hits.toInt)
-      (by simpa using hld),
-    lkSingleFileNativePostStd3_of_seq fun hrc0 => ?_, hRes⟩
-  obtain ⟨⟨ds, hPure, _, lkenv', env', _, _, _, _, hSeq', _⟩, _⟩ := hRes hrc0
-  exact ⟨lkenv', env', by simpa [hPure] using hSeq'⟩
+  have hMkPost : ∀ (rc64 : BitVec 64) (m' : Mem 64),
+      (∃ hits Rh, (cell64 hitsPtr hits ⋆ Rh) m') →
+      (rc64 = 0#64 → SfBytesSoundB8 ins[0]! ∧
+        (mvPtr ≠ 0#64 → ∃ mvM, univDecodeModeVBlobPure ins[1]! = some mvM)) →
+      ∃ outs : Array (List UInt8),
+        ArenaReadsOuts m' [(slabPtr, List.replicate slabLen 0), (hitsPtr, List.replicate 8 0)]
+          (lkSfArenaAbiModeV slabLen).outs outs ∧
+        LkSingleFileNativePostStd3 (fun xs => (sfDecodeFilePure xs[0]!).getD []) ins
+          ⟨rc64, outs⟩ ∧
+        (rc64 = 0#64 → SfBytesSoundB8 ins[0]! ∧
+          (([(filePtr, ins[0]!), (mvPtr, ins[1]!)][1]!).1 ≠ 0#64 →
+            ∃ mvM, univDecodeModeVBlobPure ins[1]! = some mvM)) := by
+    intro rc64 m' ⟨hits, Rh, hmHits⟩ hRes
+    have hmHits' : (Eq ((Int.toBytes 8 hits.toInt).At hitsPtr) ⋆ Rh) m' := hmHits
+    have hld : m'.loadBytes hitsPtr 8 = some (Int.toBytes 8 hits.toInt) := by
+      have h0 := loadBytes_sep_At (a := hitsPtr) (bs := Int.toBytes 8 hits.toInt)
+        (by rw [Int.toBytes_length]; decide) hmHits'
+      rwa [Int.toBytes_length] at h0
+    refine ⟨#[Int.toBytes 8 hits.toInt],
+      ArenaReadsOuts.singleton (j := 1) (len := 8) (bs := Int.toBytes 8 hits.toInt)
+        (by simpa using hld),
+      lkSingleFileNativePostStd3_of_seq fun hrc0 => ?_, by simpa using hRes⟩
+    obtain ⟨⟨ds, hPure, _, lkenv', env', _, _, _, _, hSeq', _⟩, _⟩ := hRes hrc0
+    exact ⟨lkenv', env', by simpa [hPure] using hSeq'⟩
+  by_cases hmv0 : mvPtr = 0#64
+  · subst hmv0
+    have hFileBuf0 : (bytes filePtr ins[0]! ⋆ region slabPtr (BitVec.ofNat 64 slabLen).toNat ⋆
+        (if hitsPtr = 0#64 then emp else fun m => ∃ old : BitVec 64, cell64 hitsPtr old m) ⋆
+        (bytes 0#64 ins[1]! ⋆
+          if hitsPtr = 0#64 then cell64 hitsPtr 0#64 else emp)) m0 := by fperm hBufs0
+    have hDrv := lk_sf_check_arena_native_plain_driver_wp deps api hL2Sub modeV ro hL1Le hndRt hfl
+      hsc hStDM hStDXf hStD hOutM hDeclOut hBsFit hFileBuf0 hStreamPol
+      (fun eR sR dp => hStep slabPtr 0#64 eR sR dp) (lkSfModeVArenaSpec_to_plain_of_mvZero hPre)
+    exact wpRoInd_mono (fun ⟨rc64, ⟨⟩⟩ m' ⟨hH, hR⟩ =>
+      hMkPost rc64 m' hH fun h0 => ⟨hR h0, fun hne => absurd rfl hne⟩)
+      (fun _ _ _ _ h => h) _ m0 hDrv
+  · have hDrv := lk_sf_check_arena_native_modeV_driver_wp deps api hL2Sub modeV ro hL1Le hndRt hfl
+      hsc hOutM hDeclOut hmv0 hBsFit (hMv8 (by simpa using hmv0)) hMvFit
+      (hMvTl (by simpa using hmv0)) hBufs0 hStreamPol (fun blk eR sR dp => hStep slabPtr
+        (blk + 400#64) eR sR dp) hStDM hStDXf hStD hPre
+    exact wpRoInd_mono (fun ⟨rc64, ⟨⟩⟩ m' ⟨hH, hR⟩ =>
+      hMkPost rc64 m' hH fun h0 => let ⟨a, b⟩ := hR h0; ⟨a, fun _ => b⟩)
+      (fun _ _ _ _ h => h) _ m0 hDrv
+
+/-- **`[P1-3]` Master 19-Rule `CastB` `lkSfArenaAbiModeV` `hbodySpec` Bridge (ZERO Bridge!):**
+handles BOTH `mvPtr ≠ 0#64` (Mode-V) AND `mvPtr = 0#64` (Plain fallback), AND BOTH policy-abiding &
+policy-violating streams, delivering the EXACT `sfDriverNativePostCastB CanonAxOk` (definitionally
+identical to `UnivSingleFileTopWp.sfUnivNativePostCastB CanonAxOk`) directly in `sfCanonΓ` with
+`Ψ := sfAdCodeSpec Γplain Γ` (liftable into `sfCanonΓWithNb` via `wpRoInd_sfCanonΓ_to_withNb`)! -/
+theorem lk_sf_check_arena_native_modeV_hbody_castB_bridge
+    {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64)
+    {S_stDest : Spec [i64] []} (hStDM : SpecMono S_stDest) (hStDXf : S_stDest.XFree)
+    (hStD : (semAt (sfCanonΓ1b L1Mod L2PlainMod semL2Plain modeV ro) maxB).Has
+      "lk_tc_state_destroy" S_stDest)
+    {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+    (hOutM : SpecMono S_declOut)
+    (hDeclOut : (sf3bEnvAt L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro sf3bPreDeclsHooks).Has
+      "lk_sf_check_decl_hooks" S_declOut)
+    {ins : NativeInputs} {inBufs scrBufs : List (BitVec 64 × List UInt8)} {m0 : Mem 64}
+    (hsz : ins.size = 2) (hin : ArenaMatchesInputs inBufs ins)
+    (hscr : ArenaMatchesScratch scrBufs (lkSfArenaAbiModeV slabLen).scratch)
+    (hnwi : ArenaNoWrap inBufs)
+    (hMv8 : (inBufs[1]!).1 ≠ 0#64 → 8 ≤ ins[1]!.length)
+    (hMvTl : (inBufs[1]!).1 ≠ 0#64 →
+      ∀ tl rest, univDecU64 ins[1]! = some (tl, rest) → 32 ≤ tl → tl ≤ 16777216 →
+        tl ≤ ins[1]!.length)
+    (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m0)
+    (hStep : ∀ (slabPtr hooks envRaw stRaw declsPtr : BitVec 64),
+      SfLoopStepSoundCastB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 stRaw)
+        (SfScratchOwned (sfScratchOwn slabPtr) [(216#64, stRaw)]) S_declIn S_declOut
+        slabPtr 0#64 stRaw envRaw declsPtr hooks)
+    (hPrePol : sfDriverStreamPolicyOk CanonAxOk ins[0]! →
+      lkSfModeVArenaSpec ro S_stDest S_declIn
+        (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV slabLen).args.toList) m0
+        (fun _ m' => ∃ (hits : BitVec 64) (Rh : Mem 64 → Prop),
+          (cell64 (scrBufs[1]!).1 hits ⋆ Rh) m') (fun _ _ _ _ => False))
+    (hPreNoPol : ¬ sfDriverStreamPolicyOk CanonAxOk ins[0]! →
+      lkSfModeVArenaSpec ro S_stDest S_declOut
+        (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV slabLen).args.toList) m0
+        (fun _ m' => ∃ (hits : BitVec 64) (Rh : Mem 64 → Prop),
+          (cell64 (scrBufs[1]!).1 hits ⋆ Rh) m') (fun _ _ _ _ => False)) :
+    Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
+      lk_sf_check_arena_native.body
+      (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV slabLen).args.toList) m0
+      (fun rets m' =>
+        ∃ outs : NativeOutputs,
+          ArenaReadsOuts m' scrBufs (lkSfArenaAbiModeV slabLen).outs outs ∧
+          sfDriverNativePostCastB CanonAxOk ins ⟨rets.1, outs⟩)
+      (fun _ _ _ _ => False) := by
+  rcases hin with ⟨hli, hgi⟩; rcases hscr with ⟨hls, hgs⟩
+  have hli2 : inBufs.length = 2 := hli.trans hsz
+  rcases inBufs with _ | ⟨⟨filePtr, fb⟩, _ | ⟨⟨mvPtr, mb⟩, _ | _⟩⟩ <;> try (cases hli2)
+  rcases scrBufs with _ | ⟨⟨slabPtr, sb⟩, _ | ⟨⟨hitsPtr, hb⟩, _ | _⟩⟩ <;> try (cases hls)
+  have hfb : fb = ins[0]! := by rw [getElem!_pos ins 0 (by omega)]; exact hgi 0 (by omega)
+  have hmb : mb = ins[1]! := by rw [getElem!_pos ins 1 (by omega)]; exact hgi 1 (by omega)
+  have hsb : sb = List.replicate slabLen 0 := by
+    simpa [lkSfArenaAbiModeV, NativeAbi.ofArgs] using
+      hgs 0 (by simp [lkSfArenaAbiModeV, NativeAbi.ofArgs])
+  have hhb : hb = List.replicate 8 0 := by
+    simpa [lkSfArenaAbiModeV, NativeAbi.ofArgs] using
+      hgs 1 (by simp [lkSfArenaAbiModeV, NativeAbi.ofArgs])
+  subst hfb; subst hmb; subst hsb; subst hhb
+  have hget0 : ins[0]? = some ins[0]! := by
+    rw [Array.getElem?_eq_getElem (by omega), getElem!_pos ins 0 (by omega)]
+  have hBsFit : ins[0]!.length < 2 ^ 64 := by
+    have h := hnwi (filePtr, ins[0]!) (by simp); dsimp only at h; omega
+  have hMvFit : ins[1]!.length < 2 ^ 64 := by
+    have h := hnwi (mvPtr, ins[1]!) (by simp); dsimp only at h; omega
+  have hArgs : nativeArgs [(filePtr, ins[0]!), (mvPtr, ins[1]!)]
+      [(slabPtr, List.replicate slabLen 0), (hitsPtr, List.replicate 8 0)]
+      (lkSfArenaAbiModeV slabLen).args.toList =
+      (slabPtr, BitVec.ofNat 64 slabLen, filePtr, BitVec.ofNat 64 ins[0]!.length,
+        mvPtr, hitsPtr, ()) := by
+    simp [nativeArgs, evalNativeArg, lkSfArenaAbiModeV, NativeAbi.ofArgs, List.length_replicate]
+    rfl
+  rw [hArgs] at hPrePol hPreNoPol ⊢
+  have hMkOut : ∀ (m' : Mem 64), (∃ hits Rh, (cell64 hitsPtr hits ⋆ Rh) m') →
+      ∃ outs : NativeOutputs,
+        ArenaReadsOuts m' [(slabPtr, List.replicate slabLen 0), (hitsPtr, List.replicate 8 0)]
+          (lkSfArenaAbiModeV slabLen).outs outs := by
+    intro m' ⟨hits, Rh, hmHits⟩
+    have hmHits' : (Eq ((Int.toBytes 8 hits.toInt).At hitsPtr) ⋆ Rh) m' := hmHits
+    have hld : m'.loadBytes hitsPtr 8 = some (Int.toBytes 8 hits.toInt) := by
+      have h0 := loadBytes_sep_At (a := hitsPtr) (bs := Int.toBytes 8 hits.toInt)
+        (by rw [Int.toBytes_length]; decide) hmHits'
+      rwa [Int.toBytes_length] at h0
+    exact ⟨#[Int.toBytes 8 hits.toInt],
+      ArenaReadsOuts.singleton (j := 1) (len := 8) (bs := Int.toBytes 8 hits.toInt)
+        (by simpa using hld)⟩
+  by_cases hPol : sfDriverStreamPolicyOk CanonAxOk ins[0]!
+  · have hCell0 : Eq ((List.replicate 8 (0 : UInt8)).At hitsPtr) = cell64 hitsPtr 0#64 := by
+      change Eq ((List.replicate 8 (0 : UInt8)).At hitsPtr) =
+        Eq ((Int.toBytes 8 (0#64 : BitVec 64).toInt).At hitsPtr)
+      rw [show List.replicate 8 (0 : UInt8) = Int.toBytes 8 (0#64 : BitVec 64).toInt by decide]
+    have hBufs0 : (bytes filePtr ins[0]! ⋆ bytes mvPtr ins[1]! ⋆
+        region slabPtr (BitVec.ofNat 64 slabLen).toNat ⋆
+        (if hitsPtr = 0#64 then emp else fun m => ∃ old : BitVec 64, cell64 hitsPtr old m) ⋆
+        (if hitsPtr = 0#64 then cell64 hitsPtr 0#64 else emp)) m0 := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hSlabFit]; dsimp only [arenaMem] at hm
+      rw [sep_emp, sep_emp, hCell0] at hm
+      rcases sep_iff.mp hm with ⟨mA, mB, hu1, hd1, hmA, hmB⟩
+      rcases sep_iff.mp hmB with ⟨mB1, mB2, hu2, hd2, hmB1, hmB2⟩
+      have hReg : ((bytes filePtr ins[0]! ⋆ bytes mvPtr ins[1]!) ⋆
+          (region slabPtr slabLen ⋆ cell64 hitsPtr 0#64)) m0 :=
+        sep_iff.mpr ⟨mA, mB, hu1, hd1, hmA, sep_iff.mpr ⟨mB1, mB2, hu2, hd2,
+          ⟨List.replicate slabLen 0, List.length_replicate, hmB1.symm⟩, hmB2⟩⟩
+      by_cases hh : hitsPtr = 0#64
+      · rw [ite_eq_left hh, ite_eq_left hh]; fperm hReg
+      · rw [ite_eq_right hh, ite_eq_right hh]
+        fperm (sep_mono (P := cell64 hitsPtr 0#64)
+          (P' := fun m => ∃ old : BitVec 64, cell64 hitsPtr old m) (fun _ hc => ⟨0#64, hc⟩)
+          (by fperm hReg : (cell64 hitsPtr 0#64 ⋆ (bytes filePtr ins[0]! ⋆ bytes mvPtr ins[1]! ⋆
+            region slabPtr slabLen ⋆ emp)) m0))
+    by_cases hmv0 : mvPtr = 0#64
+    · subst hmv0
+      have hFileBuf0 : (bytes filePtr ins[0]! ⋆ region slabPtr (BitVec.ofNat 64 slabLen).toNat ⋆
+          (if hitsPtr = 0#64 then emp else fun m => ∃ old : BitVec 64, cell64 hitsPtr old m) ⋆
+          (bytes 0#64 ins[1]! ⋆
+            if hitsPtr = 0#64 then cell64 hitsPtr 0#64 else emp)) m0 := by fperm hBufs0
+      have hDrv := lk_sf_check_arena_native_plain_driver_castB_wp deps api hL2Sub modeV ro hL1Le
+        hndRt hfl hsc hStDM hStDXf hStD hOutM hDeclOut hBsFit hFileBuf0 hPol
+        (fun eR sR dp => hStep slabPtr 0#64 eR sR dp)
+        (lkSfModeVArenaSpec_to_plain_of_mvZero (hPrePol hPol))
+      refine wpRoInd_mono ?_ (fun _ _ _ _ h => h) _ m0 hDrv
+      rintro ⟨rc64, ⟨⟩⟩ m' ⟨hH, hRes⟩
+      obtain ⟨outs, hRO⟩ := hMkOut m' hH
+      refine ⟨outs, hRO, ?_⟩; unfold sfDriverNativePostCastB; rw [hget0]
+      intro _ hrc0
+      obtain ⟨ds, hPure, budSub', bud', oc', lkenv', env', h1, h2, h3, h4, h5⟩ := hRes hrc0
+      exact ⟨ds, budSub', bud', oc', lkenv', env', hPure, h1, h2, h3, h4, h5⟩
+    · have hDrv := lk_sf_check_arena_native_modeV_driver_castB_wp deps api hL2Sub modeV ro hL1Le
+        hndRt hfl hsc hOutM hDeclOut hmv0 hBsFit (hMv8 (by simpa using hmv0)) hMvFit
+        (hMvTl (by simpa using hmv0)) hBufs0 hPol (fun blk eR sR dp => hStep slabPtr (blk + 400#64)
+          eR sR dp) hStDM hStDXf hStD (hPrePol hPol)
+      refine wpRoInd_mono ?_ (fun _ _ _ _ h => h) _ m0 hDrv
+      rintro ⟨rc64, ⟨⟩⟩ m' ⟨hH, hRes⟩
+      obtain ⟨outs, hRO⟩ := hMkOut m' hH
+      refine ⟨outs, hRO, ?_⟩; unfold sfDriverNativePostCastB; rw [hget0]
+      intro _ hrc0
+      obtain ⟨⟨ds, hPure, budSub', bud', oc', lkenv', env', h1, h2, h3, h4, h5⟩, _⟩ := hRes hrc0
+      exact ⟨ds, budSub', bud', oc', lkenv', env', hPure, h1, h2, h3, h4, h5⟩
+  · refine wpRoInd_sf3bAdCode_to_sfAdCodeSpec deps modeV ro ?_
+    have hFileM := lkSfCheckFileFromEmptySpec_mono c0MheapMallocSpec_mono_d2
+      c0MheapFreeSpec_mono_d2 sfEnvInitSpec_mono_d2 lkEnvDestroyExtSpec_mono
+      (lkSfCheckDeclsHooksSpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
+        lkTcStateInitExtSpec_mono hStDM hOutM)
+    have hMvM := lkSfCheckFileModeVSpec_mono ro lkTcStateInitExtSpec_mono hStDM hFileM
+    have hStI := sfL2_has_tc_state_init_ext api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt
+      hfl hsc (Nat.le_refl _)
+    have hModeV := sf3b_has_check_file_mode_v_gen deps api hL2Sub modeV ro hL1Le hndRt
+      lkTcStateInitExtSpec_mono (fun _ _ _ _ _ h => h) hStI hStDM hStDXf hStD hOutM hDeclOut
+    have hRun := sfCanonΓ_has_run_arena_decoded_gen deps api hL2Sub modeV ro hL1Le hndRt
+      lkTcStateInitExtSpec_mono (fun _ _ _ _ _ h => h) hStI hStDM hStDXf hStD hOutM hDeclOut
+      hMvM hModeV
+    have hWp := lk_sf_check_arena_native_wp ro _
+      (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      lkRtInitSpec_mono_d2 lkRtAddRegionSpec_mono_d2
+      (lkSfRunArenaDecodedSpec_mono_p hMvM hFileM) lkRtDestroySpec_mono_d2
+      (sfCanonΓ_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_rt_init ro hndRt)
+        (by decide) (by decide) (by decide) (by decide))
+      (sfCanonΓ_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_rt_add_region ro hndRt)
+        (by decide) (by decide) (by decide) (by decide))
+      hRun
+      (sfCanonΓ_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_rt_destroy ro hndRt)
+        (by decide) (by decide) (by decide) (by decide)) _ m0 _ _ (hPreNoPol hPol)
+    refine wpRoInd_mono ?_ (fun _ _ _ _ h => h) _ m0 hWp
+    rintro ⟨rc64, ⟨⟩⟩ m' hH
+    obtain ⟨outs, hRO⟩ := hMkOut m' hH
+    refine ⟨outs, hRO, ?_⟩; unfold sfDriverNativePostCastB; rw [hget0]
+    exact fun hp _ => absurd hp hPol
 
 end ModeVDrivers
 
+/-- **`[P1-1]` Lift ANY Pass-2 `sfCanonΓ ... true ro` derivation into `sfCanonΓWithNb`:**
+lifts `Func.wpRoInd` from `sfCanonΓ ... true ro` (with `sfAdCodeSpec Γplain Γ`) into
+`sfCanonΓWithNb ... bins ro` (with `sfAdCodeSpec Γplain ΓWithNb`, where Pass-2 `L1b` dispatches
+BOTH `lk_sf_mode_v_cb` AND `lk_sf_native_bin_cb`)! -/
+theorem wpRoInd_sfCanonΓ_to_withNb {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
+    (bins : List VerifiedNativeBin) {as rs : List Ty}
+    {e : Func as rs} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 true) ro) e xs m Q X) :
+    Func.wpRoInd ro (sfCanonΓWithNb L1Mod L2PlainMod L2Mod semL2Plain semL2 bins ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓWithNb L1Mod L2PlainMod L2Mod semL2Plain semL2 bins) ro) e xs m Q X := by
+  have hle := sfCanonΓ_le_withNb deps bins ro
+  refine wpRoInd_conseq (RoState.CodeExtends.refl ro) hle (fun _ _ _ _ _ _ _ hc => ?_)
+    (fun _ _ hq => hq) (fun _ _ _ _ hx => hx) _ m h
+  rcases hc with ⟨cb, hcb, ha, hb, hca, hG⟩ | ⟨ha, hb, hca, hG⟩ | ⟨ha, hb, hca, hG⟩ | hMv
+  · exact Or.inl ⟨cb, hcb, ha, hb, hca, hle _ _ _ _ _ _ _ hG⟩
+  · exact Or.inr (Or.inl ⟨ha, hb, hca, hle _ _ _ _ _ _ _ hG⟩)
+  · exact Or.inr (Or.inr (Or.inl ⟨ha, hb, hca, hle _ _ _ _ _ _ _ hG⟩))
+  · exact Or.inr (Or.inr (Or.inr hMv))
 
-
-/-! ## 4. Genuine Positive Concrete Finite-`Mem 64` Mode-V Non-Vacuity Witness -/
-
-/-- Concrete valid 77-byte `LKMV` Mode-V blob (`1` name/level/expr, `1` `quotInfo` pin entry). -/
-@[expose] def nvValidLkmvBlob : List UInt8 :=
-  [ 77, 0, 0, 0, 0, 0, 0, 0, 0x4C, 0x4B, 0x4D, 0x56
-  , 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0
-  , 0, 0, 3, 0, 0, 0, 0
-  , 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
-  , 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
-  , 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
-theorem nvValidLkmvBlob_decode :
-    ∃ mvM : UnivModeVBlob, univDecodeModeVBlobPure nvValidLkmvBlob = some mvM :=
-  ⟨{ rslWpName := none, evalWpName := none, resOkHead := none, prodMkHead := none,
-     csWithinHead := none, csHead := none,
-     pins := [{ name := .anonymous,
-                expected := .quotInfo ⟨⟨.anonymous, [], .sort .zero⟩, .type⟩, pinKind := 5 }] },
-   rfl⟩
-/-- Concrete finite `Mem 64` for Mode-V: slab at `0x100000`, `outHits` at `0x140000`, `bs` + `mvBs`.
--/
-@[expose] def nvModeVArenaMem (bs mvBs : List UInt8) : Mem 64 :=
-  (List.replicate sfSlabLen 0 ++ List.replicate 8 0 ++ bs ++ mvBs).At 0x100000#64
-theorem nvModeVArenaMem_split {bs mvBs : List UInt8}
-    (hfit : sfSlabLen + 8 + bs.length + mvBs.length ≤ 2 ^ 64) :
-    (region 0x100000#64 sfSlabLen ⋆ cell64 0x140000#64 0#64 ⋆
-      bytes 0x140008#64 bs ⋆ bytes (0x140008#64 + BitVec.ofNat 64 bs.length) mvBs)
-      (nvModeVArenaMem bs mvBs) := by
-  have h1 := Mem.At_append_sep (List.replicate sfSlabLen (0 : UInt8) ++ List.replicate 8 0 ++ bs)
-    mvBs 0x100000#64 (by simp only [List.length_append, List.length_replicate]; omega)
-  have h2 := Mem.At_append_sep (List.replicate sfSlabLen (0 : UInt8) ++ List.replicate 8 0)
-    bs 0x100000#64 (by simp only [List.length_append, List.length_replicate]; omega)
-  have h3 := Mem.At_append_sep (List.replicate sfSlabLen (0 : UInt8)) (List.replicate 8 0)
-    0x100000#64 (by simp only [List.length_replicate]; omega)
-  simp only [List.length_append, List.length_replicate] at h1 h2 h3
-  have ha1 : (0x100000#64 : BitVec 64) + BitVec.ofNat 64 sfSlabLen = 0x140000#64 := by decide
-  have ha2 : (0x100000#64 : BitVec 64) + BitVec.ofNat 64 (sfSlabLen + 8) = 0x140008#64 := by decide
-  have ha3 : (0x100000#64 : BitVec 64) + BitVec.ofNat 64 (sfSlabLen + 8 + bs.length) =
-      0x140008#64 + BitVec.ofNat 64 bs.length := by rw [BitVec.ofNat_add, ← BitVec.add_assoc, ha2]
-  rw [ha1] at h3; rw [ha2] at h2; rw [ha3] at h1
-  have hCell0 : Eq ((List.replicate 8 (0 : UInt8)).At 0x140000#64) = cell64 0x140000#64 0#64 := by
-    change Eq ((List.replicate 8 (0 : UInt8)).At 0x140000#64) =
-      Eq ((Int.toBytes 8 (0#64 : BitVec 64).toInt).At 0x140000#64)
-    rw [show List.replicate 8 (0 : UInt8) = Int.toBytes 8 (0#64 : BitVec 64).toInt by decide]
-  have h0 : (((Eq ((List.replicate sfSlabLen (0 : UInt8)).At 0x100000#64) ⋆
-      cell64 0x140000#64 0#64) ⋆ bytes 0x140008#64 bs) ⋆
-      bytes (0x140008#64 + BitVec.ofNat 64 bs.length) mvBs) (nvModeVArenaMem bs mvBs) := by
-    unfold nvModeVArenaMem bytes; rw [← hCell0, ← h3, ← h2, ← h1]
-  fperm (sep_mono (P' := region 0x100000#64 sfSlabLen)
-    (fun _ hr => ⟨List.replicate sfSlabLen 0, List.length_replicate, hr.symm⟩)
-    (by fperm h0 : (Eq ((List.replicate sfSlabLen (0 : UInt8)).At 0x100000#64) ⋆
-      (cell64 0x140000#64 0#64 ⋆ bytes 0x140008#64 bs ⋆
-        bytes (0x140008#64 + BitVec.ofNat 64 bs.length) mvBs)) (nvModeVArenaMem bs mvBs)))
-
-private theorem lkTcStateMem_to_region216_m {st rt pool env pfx nxt : BitVec 64}
-    {m0e m0c m0l m1e m1c m1l m2e m2c m2l m3e m3c m3l m4e m4c m4l
-     s0e s0c s0l s1e s1c s1l ev : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (lkTcStateMem st rt pool env pfx nxt m0e m0c m0l m1e m1c m1l m2e m2c m2l
-      m3e m3c m3l m4e m4c m4l s0e s0c s0l s1e s1c s1l ev ⋆ R) m) :
-    (region st 216 ⋆ R) m := by
-  have h27 : (array64 st [rt, pool, env, pfx, nxt, m0e, m0c, m0l, m1e, m1c, m1l, m2e, m2c, m2l,
-      m3e, m3c, m3l, m4e, m4c, m4l, s0e, s0c, s0l, s1e, s1c, s1l, ev] ⋆ R) m := by
-    unfold lkTcStateMem lkNameGenMem lkExprMapMem lkExprPsetMem at hm
-    simp only [array64, BitVec.add_assoc] at hm ⊢; framecalc using hm
-  exact sf_array64_to_region (by simp) h27
+/-! ## 4. `[P1-2]` Direct Mode-V Driver Concrete Finite-`Mem 64` Non-Vacuity Witnesses -/
 
 private theorem sep_cell64_self_false_m {a v1 v2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell64 a v1 ⋆ cell64 a v2 ⋆ R) m) : False := by
@@ -1940,37 +1886,17 @@ private theorem lkDecodeInv_rt_destroy_keep_m {slabPtr hitsPtr : BitVec 64} {st 
       (cell64 hitsPtr 0#64 ⋆ (MultiHeapInv slabPtr _ _ ⋆ lkRtMetaMem slabPtr _ ⋆
        lkHeapObjsMem st.1 w.addrs ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆ R)) m5)⟩⟩
 
-/-- **Genuine Positive Concrete Finite-`Mem 64` Mode-V Non-Vacuity Witness:**
-steps compiled `lk_sf_check_arena_native.body` directly in `sfCanonΓ` (`lkSfFullMod` AND SWAR
-`lkSfFullSwarMod`) on `nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob` with `trusted_mv_ptr ≠ 0`,
-`out_hits_ptr ≠ 0`, executing `lk_rt_init`, `lk_rt_add_region`, `c0_mheap_malloc(88)`, `SF-C1`'s
-`univDecodeFileSpec` + `univDecodeModeVBlobSpec`, `lk_sf_check_file_mode_v` (`448` B `blk`,
-`lk_tc_state_init`, `lk_cpp0_accel_hooks_init`, `lk_sf_check_file_from_empty`, `*outHits = 0`,
-`lk_tc_state_destroy`), `univFreeModeVSpecSpec`, `univFreeObjArraySpec`, and `lk_rt_destroy`! -/
-theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
-    {semL2Plain semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
-    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)
-    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
-      stepCost minFloor maxB semAt)
-    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2Mod.fns) (modeV : Bool) (ro : RoState)
-    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
-    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
-    (hfl : minFloor ≤ maxB) (hsc : stepCost ≤ maxB) {pCb pExec : BitVec 64}
+/-- Concrete `lkSfModeVArenaSpec ro lkTcStateDestroyExtSpec (fun _ _ _ _ => False)` precondition
+witness on `nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob` (discharging `lkTcStateInitExtSpec`,
+`lkEnvDestroyExtSpec`, and `lkTcStateDestroyExtSpec` directly!). -/
+theorem nv_modeV_arena_ext_pre (ro : RoState) {pCb pExec : BitVec 64}
     (hCb : ro.codeAddr "lk_sf_mode_v_cb" = some pCb)
     (hEx : ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec) :
-    let m0 := nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob
-    (region 0x100000#64 sfSlabLen ⋆ cell64 0x140000#64 0#64 ⋆
-      bytes 0x140008#64 nvEmptyLksfBytes ⋆ bytes 0x14001C#64 nvValidLkmvBlob) m0 ∧
-    Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
-      (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
-      lk_sf_check_arena_native.body
+    lkSfModeVArenaSpec ro lkTcStateDestroyExtSpec (fun _ _ _ _ => False)
       (0x100000#64, BitVec.ofNat 64 sfSlabLen, 0x140008#64,
-        BitVec.ofNat 64 nvEmptyLksfBytes.length, 0x14001C#64, 0x140000#64, ()) m0
-      (fun (rc64, ()) m' =>
-        (∃ Rh, (cell64 0x140000#64 0#64 ⋆ Rh) m') ∧
-        (rc64 = 0#64 → SfBytesSoundB8 nvEmptyLksfBytes ∧
-          ∃ mvM, univDecodeModeVBlobPure nvValidLkmvBlob = some mvM))
-      (fun _ _ _ _ => False) := by
+        BitVec.ofNat 64 nvEmptyLksfBytes.length, 0x14001C#64, 0x140000#64, ())
+      (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob)
+      (fun _ m' => ∃ Rh, (cell64 0x140000#64 0#64 ⋆ Rh) m') (fun _ _ _ _ => False) := by
   let slabPtr : BitVec 64 := 0x100000#64; let hitsPtr : BitVec 64 := 0x140000#64
   let filePtr : BitVec 64 := 0x140008#64; let mvPtr : BitVec 64 := 0x14001C#64
   let m0 := nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob
@@ -1979,57 +1905,7 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
     have h := nvModeVArenaMem_split (bs := nvEmptyLksfBytes) (mvBs := nvValidLkmvBlob) (by decide)
     rwa [show (0x140008#64 : BitVec 64) + BitVec.ofNat 64 nvEmptyLksfBytes.length = mvPtr by
       decide] at h
-  let S_declBot : Spec [i64, i64, i64, i64, i32, i64] [i32] := fun _ _ _ _ => False
-  have hDeclBotM : SpecMono S_declBot := fun _ _ _ _ _ _ h _ => False.elim h
-  have hFileM := lkSfCheckFileFromEmptySpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-    sfEnvInitSpec_mono_d2 lkEnvDestroySpec_mono_d2
-    (lkSfCheckDeclsHooksSpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-      lkTcStateInitDecodeSpec_mono lkTcStateDestroyDecodeSpec_mono hDeclBotM)
-  have hMvM := lkSfCheckFileModeVSpec_mono ro lkTcStateInitDecodeSpec_mono
-    lkTcStateDestroyDecodeSpec_mono hFileM
-  have hStI := sfL2_has_tc_state_init_decode api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt
-    hfl hsc (Nat.le_refl _)
-  have hStD := sfL2_has_tc_state_destroy_decode api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt
-    hfl hsc (Nat.le_refl _)
-  have hModeV := sf3b_has_check_file_mode_v_gen deps api hL2Sub modeV ro hL1Le hndRt
-    lkTcStateInitDecodeSpec_mono (fun _ _ _ _ _ h => h) hStI
-    lkTcStateDestroyDecodeSpec_mono (fun _ _ _ _ _ h => h) hStD hDeclBotM
-    (fun _ _ _ _ h => False.elim h)
-  have hRun := sfCanonΓ_has_run_arena_decoded_gen deps api hL2Sub modeV ro hL1Le hndRt
-    lkTcStateInitDecodeSpec_mono (fun _ _ _ _ _ h => h) hStI
-    lkTcStateDestroyDecodeSpec_mono (fun _ _ _ _ _ h => h) hStD
-    hDeclBotM (fun _ _ _ _ h => False.elim h) hMvM hModeV
-  let Qpost : BitVec 64 → Mem 64 → Prop := fun rc m' =>
-    (∃ Rh, (cell64 hitsPtr 0#64 ⋆ Rh) m') ∧
-    (rc = 0#64 → SfBytesSoundB8 nvEmptyLksfBytes ∧
-      ∃ mvM, univDecodeModeVBlobPure nvValidLkmvBlob = some mvM)
-  have hSound : SfBytesSoundB8 nvEmptyLksfBytes ∧
-      ∃ mvM, univDecodeModeVBlobPure nvValidLkmvBlob = some mvM :=
-    ⟨⟨[], nvEmptyLksfBytes_decode, VBudget.empty, {}, Spec.VEnv.empty, .empty, .empty,
-      trEnvStd3_empty, envFreshAligned_empty, .nil, fun h => by simp [Spec.VEnv.empty] at h⟩,
-     nvValidLkmvBlob_decode⟩
-  have pC : ∀ {g : Sym} {a b : List Ty} {S : Spec a b}, (sfCanonΓL1 lkSfRtLiveMod ro).Has g S →
-      g ∉ lkSfIndHelperSrc_fns.map Fn.name → g ∉ sf3aPostFns.map Fn.name →
-      g ∉ lkSfAdCbSrc_fns.map Fn.name → g ∉ sf3bPostFns.map Fn.name →
-      (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro).Has g S :=
-    fun h h1 h2 h3 h4 => sfCanonΓ_of_L1 deps modeV ro hL1Le h h1 h2 h3 h4
-  refine ⟨hm0, lk_sf_check_arena_native_wp ro _ _
-    lkRtInitSpec_mono_d2 lkRtAddRegionSpec_mono_d2 (lkSfRunArenaDecodedSpec_mono_p hMvM hFileM)
-    lkRtDestroySpec_mono_d2
-    (pC (sfCanonΓL1_has_rt_init ro hndRt) (by decide) (by decide) (by decide) (by decide))
-    (pC (sfCanonΓL1_has_rt_add_region ro hndRt) (by decide) (by decide) (by decide) (by decide))
-    hRun
-    (pC (sfCanonΓL1_has_rt_destroy ro hndRt) (by decide) (by decide) (by decide) (by decide))
-    _ m0 _ _ ?_⟩
-  have hAfterRun : ∀ (rc : BitVec 64) (st : DecodeSt) (roots : Bag) (R : Mem 64 → Prop)
-      (mR : Mem 64), (lkDecodeModel.inv slabPtr st roots ⋆ cell64 hitsPtr 0#64 ⋆ R) mR →
-      ∃ leaked Rl, (cell64 (slabPtr + 1576#64) leaked ⋆ Rl) mR ∧
-        lkCps lkRtDestroySpec (slabPtr, ()) (fun () m5 =>
-          Qpost (if rc = 0#64 ∧ leaked ≠ 0#64 then 13#64 else rc) m5) mR := fun _ _ _ _ _ hmR =>
-    let ⟨leaked, Rl, hmL, hDest⟩ := lkDecodeInv_rt_destroy_keep_m hmR
-    ⟨leaked, Rl, hmL,
-      lkRtDestroySpec_mono_d2 _ _ _ _ _ _ hDest fun () _ hh => ⟨hh, fun _ => hSound⟩⟩
-  dsimp only [lkSfCheckArenaNativeSpec, sfWriteOptU64, lkCps]
+  dsimp only [lkSfModeVArenaSpec, lkSfCheckArenaNativeSpec, sfWriteOptU64, lkCps]
   rw [ite_eq_right (by decide : ¬ hitsPtr = 0#64)]
   refine ⟨0#64, region slabPtr sfSlabLen ⋆ bytes filePtr nvEmptyLksfBytes ⋆
     bytes mvPtr nvValidLkmvBlob, by fperm hm0, fun m0b hm0b => ?_⟩
@@ -2049,11 +1925,11 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
   rcases hres with ⟨rfl, _, hm2⟩ | ⟨rfl, _, _, _, _, _, hm2⟩
   · refine ⟨[], AllocMap.empty, rm0, region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆ Rbufs, ?_⟩
     rw [ite_eq_left rfl]
-    exact ⟨by rw [hSubLen] at hm2; fperm hm2, fun m' hm' =>
-      ⟨⟨_, (by dsimp only [Rbufs] at hm'; fperm hm' : (cell64 hitsPtr 0#64 ⋆
-        (MultiHeapInv slabPtr [] AllocMap.empty ⋆ lkRtMetaMem slabPtr rm0 ⋆
-         region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆
-         bytes filePtr nvEmptyLksfBytes ⋆ bytes mvPtr nvValidLkmvBlob)) m')⟩, fun _ => hSound⟩⟩
+    exact ⟨by rw [hSubLen] at hm2; fperm hm2, fun m' hm' => ⟨_, (by
+      dsimp only [Rbufs] at hm'
+      fperm hm' : (cell64 hitsPtr 0#64 ⋆ (MultiHeapInv slabPtr [] AllocMap.empty ⋆
+        lkRtMetaMem slabPtr rm0 ⋆ region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆
+        bytes filePtr nvEmptyLksfBytes ⋆ bytes mvPtr nvValidLkmvBlob)) m')⟩⟩
   · simp only [show (1#64 : BitVec 64) ≠ 0#64 by decide, ↓reduceIte]
     dsimp only [lkSfRunArenaDecodedSpec, lkCps]
     refine ⟨_, AllocMap.empty, _, by fperm hm2, fun ab m3 hmal => ?_⟩
@@ -2066,10 +1942,11 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
            live := AllocMap.empty }],
         AllocMap.empty, rm0, Rbufs, ?_⟩
       rw [ite_eq_left rfl]
-      exact ⟨by simp only [List.nil_append] at hm3; fperm hm3, fun m' hm' =>
-        ⟨⟨_, (by dsimp only [Rbufs] at hm'; fperm hm' : (cell64 hitsPtr 0#64 ⋆
-          (MultiHeapInv slabPtr _ AllocMap.empty ⋆ lkRtMetaMem slabPtr rm0 ⋆
-           bytes filePtr nvEmptyLksfBytes ⋆ bytes mvPtr nvValidLkmvBlob)) m')⟩, fun _ => hSound⟩⟩
+      exact ⟨by simp only [List.nil_append] at hm3; fperm hm3, fun m' hm' => ⟨_, (by
+        dsimp only [Rbufs] at hm'
+        fperm hm' : (cell64 hitsPtr 0#64 ⋆ (MultiHeapInv slabPtr _
+          AllocMap.empty ⋆ lkRtMetaMem slabPtr rm0 ⋆ bytes filePtr nvEmptyLksfBytes ⋆
+          bytes mvPtr nvValidLkmvBlob)) m')⟩⟩
     · rw [ite_eq_right habNe]
       have hge88' : 88 ≤ abCap := hge88
       have hSpAb := sf_region_split (a := ab) (n₁ := 88) (n₂ := abCap - 88) (by omega) (m := m3)
@@ -2093,21 +1970,21 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
       let zeroMv := lkSfModeVSpecMem (ab + 16#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#32 0#32
       let mvZero := FullWpDecode.sfModeVSpecMem (ab + 16#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64
         0#64 0#32 0#32
-      have hFreeAb : ∀ (rc : BitVec 64) (stX : DecodeSt) (rtsX : Bag) (mX : Mem 64),
+      have hFreeAb : ∀ (stX : DecodeSt) (rtsX : Bag) (mX : Mem 64),
           lkDecodeModel.rawLive stX ab 88 abCap →
           (lkDecodeModel.inv slabPtr stX rtsX ⋆ cell64 ab 0#64 ⋆ cell64 (ab + 8#64) 0#64 ⋆ zeroMv ⋆
            lkDecodeModel.rawSlack ab 88 abCap ⋆ Rbufs) mX →
           lkCps c0MheapFreeSpec (slabPtr, ab, ()) (fun () mF =>
             ∃ leaked Rl, (cell64 (slabPtr + 1576#64) leaked ⋆ Rl) mF ∧
               lkCps lkRtDestroySpec (slabPtr, ()) (fun () mG =>
-                Qpost (if rc = 0#64 ∧ leaked ≠ 0#64 then 13#64 else rc) mG) mF) mX := by
-        intro rc stX rtsX mX habX hmX
+                ∃ Rh, (cell64 hitsPtr 0#64 ⋆ Rh) mG) mF) mX := by
+        intro stX rtsX mX habX hmX
         have hreg := sep_mono (P' := region ab 88) (fun _ h => lkSfArenaBuf_to_region88 h)
           (by fperm hmX : ((cell64 ab 0#64 ⋆ cell64 (ab + 8#64) 0#64 ⋆ zeroMv) ⋆
             (lkDecodeModel.inv slabPtr stX rtsX ⋆ lkDecodeModel.rawSlack ab 88 abCap ⋆ Rbufs)) mX)
         exact lkDecodeInv_mheap_free ⟨stX, rtsX, 88, abCap, Rbufs, habX, by fperm hreg,
-          fun stF mF _ hmF => hAfterRun rc stF rtsX
-            (bytes filePtr nvEmptyLksfBytes ⋆ bytes mvPtr nvValidLkmvBlob) mF
+          fun stF mF _ hmF => lkDecodeInv_rt_destroy_keep_m (st := stF) (roots := rtsX)
+            (R := bytes filePtr nvEmptyLksfBytes ⋆ bytes mvPtr nvValidLkmvBlob)
             (by dsimp only [Rbufs] at hmF; fperm hmF)⟩
       have hInv4 : (lkDecodeModel.inv slabPtr st0 bagEmpty ⋆ bytes filePtr nvEmptyLksfBytes ⋆
           cell64 ab 0#64 ⋆ cell64 (ab + 8#64) 0#64 ⋆ (mvZero ⋆ cell64 hitsPtr 0#64 ⋆
@@ -2125,7 +2002,7 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
         st0, bagEmpty, 0#64, 0#64, _, by decide, rfl, hInv4, fun rcE stE exE m5 hrcNe hpE hm5 => ?_,
         fun st5 ex5 declsPtr dPtrs tokD declsM m5 hp5 hdec5 hdLen _ _ hm5 => ?_⟩
       · dsimp only; rw [ite_eq_left hrcNe]
-        exact hFreeAb _ stE (bagAdd exE bagEmpty) m5 (hpE.2 ab 88 abCap habLive0) (by
+        exact hFreeAb stE (bagAdd exE bagEmpty) m5 (hpE.2 ab 88 abCap habLive0) (by
           dsimp only [Rbufs, zeroMv, mvZero] at hm5 ⊢; unfold FullWpDecode.sfModeVSpecMem at hm5
           unfold lkSfModeVSpecMem; fperm hm5)
       · dsimp only
@@ -2171,7 +2048,7 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
               dsimp only [rBufTail] at hm6; framecalc using hm6,
             fun stF exF mF _ hstEq hmF => by
               rw [hstEq rfl] at hmF
-              exact hFreeAb _ stE _ mF (hpE.2 ab 88 abCap hab5) (by
+              exact hFreeAb stE _ mF (hpE.2 ab 88 abCap hab5) (by
                 dsimp only [Rbufs, zeroMv]; unfold FullWpDecode.sfModeVSpecMem at hmF
                 unfold lkSfModeVSpecMem; fperm hmF)⟩
         · dsimp only; refine ⟨0#64, 0#64, _, by dsimp only [rBufTail] at hm6; fperm hm6, ?_⟩
@@ -2186,7 +2063,7 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
             lkDecodeModel.rawSlack pins (np.toNat * 32) tokP ⋆ bytes mvPtr nvValidLkmvBlob ⋆
             rBufTail
           have hab6 : lkDecodeModel.rawLive st6 ab 88 abCap := hp6.2 ab 88 abCap hab5
-          have hAfterMv : ∀ (rc : BitVec 32) (stM : DecodeSt) (exM : Bag) (mM : Mem 64),
+          have hAfterMv : ∀ (stM : DecodeSt) (exM : Bag) (mM : Mem 64),
               lkDecodeModel.PreservesRoots st6 stM rts6 →
               (lkDecodeModel.inv slabPtr stM (bagAdd exM rts6) ⋆ R_mv6) mM →
               lkCps (univFreeModeVSpecSpec lkDecodeModel) (slabPtr, ab + 16#64, ()) (fun () mF =>
@@ -2195,9 +2072,8 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
                     lkCps c0MheapFreeSpec (slabPtr, ab, ()) (fun () mH =>
                       ∃ leaked Rl, (cell64 (slabPtr + 1576#64) leaked ⋆ Rl) mH ∧
                         lkCps lkRtDestroySpec (slabPtr, ()) (fun () mI =>
-                          Qpost (if rc.setWidth 64 = 0#64 ∧ leaked ≠ 0#64 then 13#64
-                                 else rc.setWidth 64) mI) mH) mG) mF) mM := by
-            intro rc stM exM mM hpM hmM; dsimp only [lkCps, univFreeModeVSpecSpec]
+                          ∃ Rh, (cell64 hitsPtr 0#64 ⋆ Rh) mI) mH) mG) mF) mM := by
+            intro stM exM mM hpM hmM; dsimp only [lkCps, univFreeModeVSpecSpec]
             rw [ite_eq_right (not_or.mpr ⟨by decide, habOffNe 16 (by decide) (by decide)⟩)]
             have hPinsNeAb : ab ≠ pins := by
               intro heq; subst heq; cases hpes : pes with
@@ -2227,7 +2103,7 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
                 dsimp only [rBufTail] at hmD; framecalc using hmD,
               fun stE exE mE _ hstEq hmE => by
                 rw [hstEq rfl] at hmE
-                exact hFreeAb _ stD _ mE (hpD.2 ab 88 abCap hPinsNeAb (hpM.2 ab 88 abCap hab6)) (by
+                exact hFreeAb stD _ mE (hpD.2 ab 88 abCap hPinsNeAb (hpM.2 ab 88 abCap hab6)) (by
                   dsimp only [Rbufs, zeroMv]; unfold FullWpDecode.sfModeVSpecMem at hmE
                   unfold lkSfModeVSpecMem; fperm hmE)⟩
           dsimp only [lkSfCheckFileModeVSpec, lkCps]
@@ -2237,108 +2113,222 @@ theorem nv_modeV_arena_driver_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
           refine lkDecodeInv_mheap_malloc ⟨by decide, st6, rts6, R_mv6, by fperm hm6,
             fun stO mO hpO hmO => by
               dsimp only; rw [ite_eq_left rfl]
-              exact hAfterMv 15#32 stO bagEmpty mO hpO (by rw [bagAdd_empty_left]; exact hmO),
+              exact hAfterMv stO bagEmpty mO hpO (by rw [bagAdd_empty_left]; exact hmO),
             fun blk st7 tokB m7 hblkNe hp7 hBlkLive hBlkFresh hm7 => ?_⟩
           dsimp only; rw [ite_eq_right hblkNe]
           rw [show (448#64 : BitVec 64).toNat = 448 from rfl] at hBlkLive hm7
-          have hm7sp : (region blk 216 ⋆ region (blk + 216#64) 184 ⋆ region (blk + 400#64) 48 ⋆
-              lkDecodeModel.inv slabPtr st7 rts6 ⋆ lkDecodeModel.rawSlack blk 448 tokB ⋆
-              R_mv6) m7 := by
+          have hm7sp : (lkDecodeModel.inv slabPtr st7 rts6 ⋆ region blk 216 ⋆
+              (region (blk + 216#64) 184 ⋆ region (blk + 400#64) 48 ⋆
+               lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6)) m7 := by
             have s1 := sf_region_split (a := blk) (n₁ := 216) (n₂ := 232) (by decide) (by fperm hm7)
             have s2 := sf_region_split (a := blk + 216#64) (n₁ := 184) (n₂ := 48) (by decide)
               (by fperm s1)
             simp only [BitVec.add_assoc] at s2; fperm s2
-          refine ⟨0#64, region (blk + 216#64) 184 ⋆ region (blk + 400#64) 48 ⋆
-            lkDecodeModel.inv slabPtr st7 rts6 ⋆ lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6,
-            by simp only [↓reduceIte]; exact ⟨trivial, by fperm hm7sp⟩, fun m8 hm8 => ?_⟩
-          simp only [↓reduceIte] at hm8
-          refine ⟨st7, rts6, _, by unfold lkTcStateInitPreNgen at hm8; fperm hm8,
-            fun stO exO m9 hpO hm9 => ?_, fun nm st8 ex8 m9 _ hp8 hm9 => ?_⟩
-          · dsimp only; simp only [↓reduceIte]
-            have hm9Reg : (lkDecodeModel.inv slabPtr stO (bagAdd exO rts6) ⋆ region blk 448 ⋆
-                lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6) m9 := by
-              have h216 := lkTcStateMem_to_region216_m (st := blk) (m := m9) (R :=
-                region (blk + 216#64) 184 ⋆ region (blk + 400#64) 48 ⋆
-                lkDecodeModel.inv slabPtr stO (bagAdd exO rts6) ⋆
-                lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6) (by unfold lkTcStateMem; fperm hm9)
-              have h400 := sf_region_merge (a := blk) (n₁ := 216) (n₂ := 184) (by decide)
-                (by fperm h216)
-              fperm (sf_region_merge (a := blk) (n₁ := 400) (n₂ := 48) (by decide) (by fperm h400))
-            exact lkDecodeInv_mheap_free ⟨stO, bagAdd exO rts6, 448, tokB, R_mv6,
-              hpO.2 blk 448 tokB hBlkLive, hm9Reg, fun stF mF hpF hmF =>
-                hAfterMv 15#32 stF exO mF (lkDecode_preservesRoots_malloc_free hp7 hBlkFresh hpO
-                  (hpF.mono fun _ hq => bagAdd_pos_right hq)) hmF⟩
-          · dsimp only; simp only [show (1#32 : BitVec 32) ≠ 0#32 by decide, ↓reduceIte]
-            obtain ⟨c0, c1, c2, c3, t0, t1, t2, t3, t4, t5, t6,
-              u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, hm9Mid⟩ :=
-              region184_to_modeVBlkMid_m (blk := blk) (m := m9) (by fperm hm9)
-            refine ⟨rsl, ev, roH, pm, cw, cs, pins, np, 1#32, 0#32, pCb, pExec,
-              c0, c1, c2, c3, t0, t1, t2, t3, t4, t5, t6,
-              u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, _, hCb, hEx,
-              by dsimp only [R_mv6, rBufTail] at hm9Mid
-                 unfold FullWpDecode.sfModeVSpecMem at hm9Mid
-                 unfold lkSfModeVSpecMem; fperm hm9Mid, fun m10 hm10 => ?_⟩
-            refine ⟨_, by fperm hm10, fun m11 hm11 => ?_⟩
-            refine lkSfCheckFileEmpty_decode_witness (by decide)
-              (st0 := st8) (roots := bagAdd (bagSingle nm) (bagAdd ex8 rts6))
-              (by fperm hm11) fun rc st9 ex9 m12 hp9 hm12 => ?_
-            rw [ite_eq_right (by decide : ¬ hitsPtr = 0#64)]
-            let tcZ := lkTcStateMem blk slabPtr 0#64 0#64 nm 0#64 0#64 0#64 0#64 0#64 0#64 0#64
-              0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
-            let rts9 := bagAdd ex9 (bagAdd (bagSingle nm) (bagAdd ex8 rts6))
-            let Rrest13 := cell64 (blk + 400#64) pCb ⋆
-              cell64 (blk + 400#64 + 8#64) (blk + 296#64) ⋆
-              cell (t := i32) (blk + 400#64 + 16#64) 0#32 ⋆
-              cell (t := i32) (blk + 400#64 + 20#64) 1#32 ⋆
-              cell64 (blk + 400#64 + 32#64) 0#64 ⋆ cell64 (blk + 400#64 + 40#64) 0#64 ⋆
-              lkDecodeModel.rawSlack blk 448 tokB ⋆
-              lkSfModeVSpecMem (ab + 16#64) rsl ev roH pm cw cs pins np 1#32 0#32 ⋆
-              lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
-              lkSfWpTriggerMem (blk + 248#64) 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
-              lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
-                roH pm cw cs pExec 0#64 0#64 0#64 0#64 0#64 ⋆
-              univPinArrayMem pins pes ⋆ lkDecodeModel.rawSlack pins (np.toNat * 32) tokP ⋆
-              bytes mvPtr nvValidLkmvBlob ⋆ bytes filePtr nvEmptyLksfBytes ⋆
-              cell64 ab 0#64 ⋆ cell64 (ab + 8#64) 0#64 ⋆ lkDecodeModel.rawSlack ab 88 abCap
-            have hm12' : (cell64 (blk + 424#64) 0#64 ⋆ cell64 hitsPtr 0#64 ⋆
-                (lkDecodeModel.inv slabPtr st9 rts9 ⋆ tcZ ⋆ Rrest13)) m12 := by
-              unfold lkAccelHooksMem at hm12; dsimp only [tcZ, rts9, Rrest13]; unfold lkTcStateMem
-              rw [← show (blk + 400#64) + 24#64 = blk + 424#64 by rw [BitVec.add_assoc]; rfl]
-              fperm hm12
-            refine ⟨0#64, 0#64, _, hm12', fun m13 hm13 => ?_⟩
-            have hm13Ng : (lkDecodeModel.inv slabPtr st9
-                (bagAdd (bagSingle nm) (bagAdd ex9 (bagAdd ex8 rts6))) ⋆ tcZ ⋆
-                (cell64 (blk + 424#64) 0#64 ⋆ cell64 hitsPtr 0#64 ⋆ Rrest13)) m13 := by
-              rw [show rts9 = bagAdd (bagSingle nm) (bagAdd ex9 (bagAdd ex8 rts6)) by
-                funext q; dsimp only [rts9, bagAdd]; omega] at hm13; fperm hm13
-            refine lkTcStateDestroyDecode_emptyCaches (st0 := st9)
-              (roots := bagAdd ex9 (bagAdd ex8 rts6)) hm13Ng fun st10 ex10 m14 hp10 hm14 => ?_
-            have hm14Reg : (lkDecodeModel.inv slabPtr st10
-                (bagAdd ex10 (bagAdd ex9 (bagAdd ex8 rts6))) ⋆ region blk 448 ⋆
-                lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6) m14 := by
-              dsimp only [Rrest13] at hm14
-              have h184 := lkSfModeVBlockMid_to_region184 (blk := blk) (m := m14) (by fperm hm14)
-              have h48 := lkAccelHooksMem_to_region48 (p := blk + 400#64) (m := m14) (by
-                unfold lkAccelHooksMem
-                rw [show (blk + 400#64) + 24#64 = blk + 424#64 by rw [BitVec.add_assoc]; rfl]
-                fperm h184)
-              have h448m := sf_region_merge (a := blk) (n₁ := 400) (n₂ := 48) (by decide)
-                (by fperm (sf_region_merge (a := blk) (n₁ := 216) (n₂ := 184) (by decide)
-                  (by fperm h48)))
-              dsimp only [R_mv6, rBufTail]; unfold FullWpDecode.sfModeVSpecMem
-              unfold lkSfModeVSpecMem at h448m; fperm h448m
-            exact lkDecodeInv_mheap_free ⟨st10, bagAdd ex10 (bagAdd ex9 (bagAdd ex8 rts6)),
-              448, tokB, R_mv6,
-              hp10.2 blk 448 tokB (hp9.2 blk 448 tokB (hp8.2 blk 448 tokB hBlkLive)), hm14Reg,
-              fun stF mF hpF hmF => by
-                have hpS := lkDecode_preservesRoots_malloc_free hp7 hBlkFresh
-                  (hp8.trans ((hp9.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)).trans
-                    (hp10.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq))))
-                  (hpF.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right (bagAdd_pos_right hq)))
-                rw [show bagAdd ex10 (bagAdd ex9 (bagAdd ex8 rts6)) =
-                    bagAdd (bagAdd ex10 (bagAdd ex9 ex8)) rts6 by
-                  funext q; dsimp only [bagAdd]; omega] at hmF
-                exact hAfterMv rc stF (bagAdd ex10 (bagAdd ex9 ex8)) mF hpS hmF⟩
+          refine lkTcStateInitExt_decode_witness (st0 := st7) (roots := rts6)
+            (F := region (blk + 216#64) 184 ⋆ region (blk + 400#64) 48 ⋆
+              lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6) (Or.inl rfl) hm7sp
+            (fun stO exO m8 hpO hm8 => by
+              dsimp only; rw [ite_eq_left rfl]
+              have h448 : (lkDecodeModel.inv slabPtr stO (bagAdd exO rts6) ⋆ region blk 448 ⋆
+                  lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6) m8 := by
+                have h400 := sf_region_merge (a := blk) (n₁ := 216) (n₂ := 184) (by decide)
+                  (by fperm hm8)
+                fperm (sf_region_merge (a := blk) (n₁ := 400) (n₂ := 48) (by decide)
+                  (by fperm h400))
+              exact lkDecodeInv_mheap_free ⟨stO, bagAdd exO rts6, 448, tokB, R_mv6,
+                hpO.2 blk 448 tokB hBlkLive, h448, fun stF mF hpF hmF =>
+                  hAfterMv stF exO mF (lkDecode_preservesRoots_malloc_free_e hp7 hBlkFresh hpO
+                    (hpF.mono fun _ hq => bagAdd_pos_right hq)) hmF⟩)
+            (fun nm st8 ver m8 hp8 hm8 => by
+              dsimp only; rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+              obtain ⟨c0, c1, c2, c3, t0, t1, t2, t3, t4, t5, t6,
+                u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, hm8Mid⟩ :=
+                region184_to_modeVBlkMid_m (blk := blk) (m := m8) (by fperm hm8)
+              refine ⟨rsl, ev, roH, pm, cw, cs, pins, np, 1#32, 0#32, pCb, pExec,
+                c0, c1, c2, c3, t0, t1, t2, t3, t4, t5, t6,
+                u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, _, hCb, hEx,
+                by dsimp only [R_mv6, rBufTail] at hm8Mid
+                   unfold FullWpDecode.sfModeVSpecMem at hm8Mid
+                   unfold lkSfModeVSpecMem; fperm hm8Mid, fun m9 hm9 => ?_⟩
+              refine ⟨_, by fperm hm9, fun m10 hm10 => ?_⟩
+              refine lkSfCheckFileEmptyExt_decode_witness (by decide)
+                (st0 := st8) (roots := bagAdd (bagSingle nm) rts6)
+                (by fperm hm10) fun rc st9 ex9 m11 hp9 hm11 => ?_
+              rw [ite_eq_right (by decide : ¬ hitsPtr = 0#64)]
+              let tcZ := lkTcStateMem blk slabPtr 0#64 0#64 nm 0#64 0#64 0#64 0#64 0#64 0#64 0#64
+                0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
+                (lkTcEnvVerTag 0#64 ver)
+              let rts9 := bagAdd ex9 (bagAdd (bagSingle nm) rts6)
+              let Rrest13 := cell64 (blk + 400#64) pCb ⋆
+                cell64 (blk + 400#64 + 8#64) (blk + 296#64) ⋆
+                cell (t := i32) (blk + 400#64 + 16#64) 0#32 ⋆
+                cell (t := i32) (blk + 400#64 + 20#64) 1#32 ⋆
+                cell64 (blk + 400#64 + 32#64) 0#64 ⋆ cell64 (blk + 400#64 + 40#64) 0#64 ⋆
+                lkDecodeModel.rawSlack blk 448 tokB ⋆
+                lkSfModeVSpecMem (ab + 16#64) rsl ev roH pm cw cs pins np 1#32 0#32 ⋆
+                lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+                lkSfWpTriggerMem (blk + 248#64) 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
+                lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+                  roH pm cw cs pExec 0#64 0#64 0#64 0#64 0#64 ⋆
+                univPinArrayMem pins pes ⋆ lkDecodeModel.rawSlack pins (np.toNat * 32) tokP ⋆
+                bytes mvPtr nvValidLkmvBlob ⋆ bytes filePtr nvEmptyLksfBytes ⋆
+                cell64 ab 0#64 ⋆ cell64 (ab + 8#64) 0#64 ⋆ lkDecodeModel.rawSlack ab 88 abCap
+              have hm11' : (cell64 (blk + 424#64) 0#64 ⋆ cell64 hitsPtr 0#64 ⋆
+                  (lkDecodeModel.inv slabPtr st9 rts9 ⋆ tcZ ⋆ Rrest13)) m11 := by
+                unfold lkAccelHooksMem at hm11; dsimp only [tcZ, rts9, Rrest13]
+                rw [← show (blk + 400#64) + 24#64 = blk + 424#64 by rw [BitVec.add_assoc]; rfl]
+                fperm hm11
+              refine ⟨0#64, 0#64, _, hm11', fun m12 hm12 => ?_⟩
+              have hm12Ng : (lkDecodeModel.inv slabPtr st9
+                  (bagAdd (bagSingle nm) (bagAdd ex9 rts6)) ⋆ tcZ ⋆
+                  (cell64 (blk + 424#64) 0#64 ⋆ cell64 hitsPtr 0#64 ⋆ Rrest13)) m12 := by
+                rw [show rts9 = bagAdd (bagSingle nm) (bagAdd ex9 rts6) by
+                  funext q; dsimp only [rts9, bagAdd]; omega] at hm12; fperm hm12
+              refine lkTcStateDestroyExt_decode_emptyCaches (st0 := st9)
+                (roots := bagAdd ex9 rts6) hm12Ng fun st10 ex10 m13 hp10 hm13 => ?_
+              have hm13Reg : (lkDecodeModel.inv slabPtr st10 (bagAdd ex10 (bagAdd ex9 rts6)) ⋆
+                  region blk 448 ⋆ lkDecodeModel.rawSlack blk 448 tokB ⋆ R_mv6) m13 := by
+                dsimp only [Rrest13] at hm13
+                have h184 := lkSfModeVBlockMid_to_region184 (blk := blk) (m := m13) (by fperm hm13)
+                have h48 := lkAccelHooksMem_to_region48 (p := blk + 400#64) (m := m13) (by
+                  unfold lkAccelHooksMem
+                  rw [show (blk + 400#64) + 24#64 = blk + 424#64 by rw [BitVec.add_assoc]; rfl]
+                  fperm h184)
+                have h448m := sf_region_merge (a := blk) (n₁ := 400) (n₂ := 48) (by decide)
+                  (by fperm (sf_region_merge (a := blk) (n₁ := 216) (n₂ := 184) (by decide)
+                    (by fperm h48)))
+                dsimp only [R_mv6, rBufTail]; unfold FullWpDecode.sfModeVSpecMem
+                unfold lkSfModeVSpecMem at h448m; fperm h448m
+              exact lkDecodeInv_mheap_free ⟨st10, bagAdd ex10 (bagAdd ex9 rts6), 448, tokB, R_mv6,
+                hp10.2 blk 448 tokB (hp9.2 blk 448 tokB (hp8.2 blk 448 tokB hBlkLive)), hm13Reg,
+                fun stF mF hpF hmF => by
+                  have hpS := lkDecode_preservesRoots_malloc_free_e hp7 hBlkFresh
+                    (hp8.trans ((hp9.mono fun _ hq => bagAdd_pos_right hq).trans
+                      (hp10.mono fun _ hq => bagAdd_pos_right hq)))
+                    (hpF.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq))
+                  rw [show bagAdd ex10 (bagAdd ex9 rts6) = bagAdd (bagAdd ex10 ex9) rts6 by
+                    funext q; dsimp only [bagAdd]; omega] at hmF
+                  exact hAfterMv stF (bagAdd ex10 ex9) mF hpS hmF⟩)
+
+/-- **`[P1-2]` Direct Mode-V Driver Concrete Finite-`Mem 64` Non-Vacuity Witness:**
+DIRECTLY instantiates **`lk_sf_check_arena_native_modeV_driver_ext_wp`** on
+`nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob`! -/
+theorem nv_modeV_driver_ext_direct_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
+    {semL2Plain semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)
+    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2Mod.fns) (modeV : Bool) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    (hfl : minFloor ≤ maxB) (hsc : stepCost ≤ maxB) {pCb pExec : BitVec 64}
+    (hCb : ro.codeAddr "lk_sf_mode_v_cb" = some pCb)
+    (hEx : ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec) :
+    let m0 := nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob
+    (region 0x100000#64 sfSlabLen ⋆ cell64 0x140000#64 0#64 ⋆
+      bytes 0x140008#64 nvEmptyLksfBytes ⋆ bytes 0x14001C#64 nvValidLkmvBlob) m0 ∧
+    Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
+      lk_sf_check_arena_native.body
+      (0x100000#64, BitVec.ofNat 64 sfSlabLen, 0x140008#64,
+        BitVec.ofNat 64 nvEmptyLksfBytes.length, 0x14001C#64, 0x140000#64, ()) m0
+      (fun (rc64, ()) m' =>
+        (∃ Rh, (cell64 0x140000#64 0#64 ⋆ Rh) m') ∧
+        (rc64 = 0#64 → SfBytesSoundB8 nvEmptyLksfBytes ∧
+          ∃ mvM, univDecodeModeVBlobPure nvValidLkmvBlob = some mvM))
+      (fun _ _ _ _ => False) := by
+  have hm0 : (region 0x100000#64 sfSlabLen ⋆ cell64 0x140000#64 0#64 ⋆
+      bytes 0x140008#64 nvEmptyLksfBytes ⋆ bytes 0x14001C#64 nvValidLkmvBlob)
+      (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob) := by
+    have h := nvModeVArenaMem_split (bs := nvEmptyLksfBytes) (mvBs := nvValidLkmvBlob) (by decide)
+    rwa [show (0x140008#64 : BitVec 64) + BitVec.ofNat 64 nvEmptyLksfBytes.length = 0x14001C#64 by
+      decide] at h
+  have hBufs0 : (bytes 0x140008#64 nvEmptyLksfBytes ⋆ bytes 0x14001C#64 nvValidLkmvBlob ⋆
+      region 0x100000#64 (BitVec.ofNat 64 sfSlabLen).toNat ⋆
+      (if (0x140000#64 : BitVec 64) = 0#64 then emp
+       else fun m => ∃ old : BitVec 64, cell64 0x140000#64 old m) ⋆ emp)
+      (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob) := by
+    rw [show (BitVec.ofNat 64 sfSlabLen).toNat = sfSlabLen by decide,
+      ite_eq_right (by decide), sep_emp]
+    have t := sep_mono (P := cell64 0x140000#64 0#64)
+      (P' := fun m => ∃ old : BitVec 64, cell64 0x140000#64 old m) (fun _ hc => ⟨0#64, hc⟩)
+      (by fperm hm0 : (cell64 0x140000#64 0#64 ⋆ (bytes 0x140008#64 nvEmptyLksfBytes ⋆
+        bytes 0x14001C#64 nvValidLkmvBlob ⋆ region 0x100000#64 sfSlabLen))
+        (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob))
+    fperm t
+  have hMvTl0 : ∀ tl rest, univDecU64 nvValidLkmvBlob = some (tl, rest) →
+      32 ≤ tl → tl ≤ 16777216 → tl ≤ nvValidLkmvBlob.length := by
+    intro tl rest h; simp only [nvValidLkmvBlob, univDecU64] at h
+    rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, _⟩; decide
+  refine ⟨hm0, lk_sf_check_arena_native_modeV_driver_ext_wp
+    (CanonAxOk := fun _ => True) deps api hL2Sub modeV ro hL1Le hndRt hfl hsc
+    (S_declIn := fun _ _ _ _ => False) (S_declOut := fun _ _ _ _ => False)
+    (fun _ _ _ _ _ _ h _ => False.elim h) (fun _ _ _ _ h => False.elim h)
+    (by decide) (by decide) (by decide) (by decide) hMvTl0 (F_init := emp) hBufs0
+    (fun ds hd => by rw [nvEmptyLksfBytes_decode] at hd; cases hd; exact trivial)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => False.elim h)
+    (nv_modeV_arena_ext_pre ro hCb hEx)⟩
+
+/-- **`[P1-2, P1-3]` Direct 19-Rule `CastB` Mode-V Driver Concrete Finite-`Mem 64` Witness:**
+DIRECTLY instantiates **`lk_sf_check_arena_native_modeV_driver_ext_castB_wp`** on
+`nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob`! -/
+theorem nv_modeV_driver_ext_castB_direct_concrete_mem {L1Mod L2PlainMod L2Mod : Module}
+    {semL2Plain semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)
+    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2Mod.fns) (modeV : Bool) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    (hfl : minFloor ≤ maxB) (hsc : stepCost ≤ maxB) {pCb pExec : BitVec 64}
+    (hCb : ro.codeAddr "lk_sf_mode_v_cb" = some pCb)
+    (hEx : ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec) :
+    let m0 := nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob
+    (region 0x100000#64 sfSlabLen ⋆ cell64 0x140000#64 0#64 ⋆
+      bytes 0x140008#64 nvEmptyLksfBytes ⋆ bytes 0x14001C#64 nvValidLkmvBlob) m0 ∧
+    Func.wpRoInd ro (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓ L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV) ro)
+      lk_sf_check_arena_native.body
+      (0x100000#64, BitVec.ofNat 64 sfSlabLen, 0x140008#64,
+        BitVec.ofNat 64 nvEmptyLksfBytes.length, 0x14001C#64, 0x140000#64, ()) m0
+      (fun (rc64, ()) m' =>
+        (∃ Rh, (cell64 0x140000#64 0#64 ⋆ Rh) m') ∧
+        (rc64 = 0#64 → SfBytesSoundCastB8 nvEmptyLksfBytes ∧
+          ∃ mvM, univDecodeModeVBlobPure nvValidLkmvBlob = some mvM))
+      (fun _ _ _ _ => False) := by
+  have hm0 : (region 0x100000#64 sfSlabLen ⋆ cell64 0x140000#64 0#64 ⋆
+      bytes 0x140008#64 nvEmptyLksfBytes ⋆ bytes 0x14001C#64 nvValidLkmvBlob)
+      (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob) := by
+    have h := nvModeVArenaMem_split (bs := nvEmptyLksfBytes) (mvBs := nvValidLkmvBlob) (by decide)
+    rwa [show (0x140008#64 : BitVec 64) + BitVec.ofNat 64 nvEmptyLksfBytes.length = 0x14001C#64 by
+      decide] at h
+  have hBufs0 : (bytes 0x140008#64 nvEmptyLksfBytes ⋆ bytes 0x14001C#64 nvValidLkmvBlob ⋆
+      region 0x100000#64 (BitVec.ofNat 64 sfSlabLen).toNat ⋆
+      (if (0x140000#64 : BitVec 64) = 0#64 then emp
+       else fun m => ∃ old : BitVec 64, cell64 0x140000#64 old m) ⋆ emp)
+      (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob) := by
+    rw [show (BitVec.ofNat 64 sfSlabLen).toNat = sfSlabLen by decide,
+      ite_eq_right (by decide), sep_emp]
+    have t := sep_mono (P := cell64 0x140000#64 0#64)
+      (P' := fun m => ∃ old : BitVec 64, cell64 0x140000#64 old m) (fun _ hc => ⟨0#64, hc⟩)
+      (by fperm hm0 : (cell64 0x140000#64 0#64 ⋆ (bytes 0x140008#64 nvEmptyLksfBytes ⋆
+        bytes 0x14001C#64 nvValidLkmvBlob ⋆ region 0x100000#64 sfSlabLen))
+        (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob))
+    fperm t
+  have hMvTl0 : ∀ tl rest, univDecU64 nvValidLkmvBlob = some (tl, rest) →
+      32 ≤ tl → tl ≤ 16777216 → tl ≤ nvValidLkmvBlob.length := by
+    intro tl rest h; simp only [nvValidLkmvBlob, univDecU64] at h
+    rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, _⟩; decide
+  refine ⟨hm0, lk_sf_check_arena_native_modeV_driver_ext_castB_wp
+    (CanonAxOk := fun _ => True) deps api hL2Sub modeV ro hL1Le hndRt hfl hsc
+    (S_declIn := fun _ _ _ _ => False) (S_declOut := fun _ _ _ _ => False)
+    (fun _ _ _ _ _ _ h _ => False.elim h) (fun _ _ _ _ h => False.elim h)
+    (by decide) (by decide) (by decide) (by decide) hMvTl0 (F_init := emp) hBufs0
+    (fun ds hd d hmem => by rw [nvEmptyLksfBytes_decode] at hd; cases hd; cases hmem)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => False.elim h)
+    (nv_modeV_arena_ext_pre ro hCb hEx)⟩
 
 end
 
@@ -2360,34 +2350,21 @@ end
 #assert_std3 sf3b_prefix_of_1b
 #assert_std3 lkSfCheckFileModeVSpec_mono
 #assert_std3 sf3b_has_check_file_mode_v_gen
-#assert_std3 sfFullWithNativeBinCodeSpec
-#assert_std3 sfFullWithNativeBinΓ
-#assert_std3 nbPreZero
-#assert_std3 nbPreAllocWork
-#assert_std3 nbPreRunBin
-#assert_std3 nbPreCbGates
-#assert_std3 nbPreNativeBinCb
-#assert_std3 sfFullWithNativeBinΓ_of_canon
-#assert_std3 sfFullWithNativeBinΓ_has_native_bin_cb
-#assert_std3 sfFullWithNativeBin_whnf_conservative_bounded8
-#assert_std3 specConj
-#assert_std3 specConj_mono
-#assert_std3 func_wp_conj_of_env
-#assert_std3 sfCanonΓL1_embeds_decodeBridge_conj
-#assert_std3 sfCanonΓL1_has_decode_file_conj
-#assert_std3 sfCanonΓL1_has_decode_mode_v_blob_conj
+#assert_std3 sfNativeBinPlainΓ_has_native_bin_cb
 #assert_std3 lkSfModeVBlockMid_to_region184
 #assert_std3 lkAccelHooksMem_to_region48
 #assert_std3 lkSfCheckFileModeVSpec_sound_bounded_ext
+#assert_std3 lkSfCheckFileModeVSpec_castB_sound_bounded_ext
 #assert_std3 lkSfModeVArenaSpec
 #assert_std3 lk_sf_check_arena_native_modeV_driver_wp
 #assert_std3 lk_sf_check_arena_native_modeV_driver_ext_wp
-#assert_std3 lk_sf_check_arena_native_modeV_unified_wp
+#assert_std3 lk_sf_check_arena_native_modeV_driver_castB_wp
+#assert_std3 lk_sf_check_arena_native_modeV_driver_ext_castB_wp
+#assert_std3 wpRoInd_sfCanonΓ_to_withNb
 #assert_std3 lk_sf_check_arena_native_modeV_hbody_bridge
-#assert_std3 nvValidLkmvBlob
-#assert_std3 nvValidLkmvBlob_decode
-#assert_std3 nvModeVArenaMem
-#assert_std3 nvModeVArenaMem_split
-#assert_std3 nv_modeV_arena_driver_concrete_mem
+#assert_std3 lk_sf_check_arena_native_modeV_hbody_castB_bridge
+#assert_std3 nv_modeV_arena_ext_pre
+#assert_std3 nv_modeV_driver_ext_direct_concrete_mem
+#assert_std3 nv_modeV_driver_ext_castB_direct_concrete_mem
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
