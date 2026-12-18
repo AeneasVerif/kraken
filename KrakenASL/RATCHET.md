@@ -44,6 +44,10 @@ handled by an errata override in the spec model, recorded in `TRUST.md` with evi
 processors. QEMU evidence alone never justifies an override (plan decision 11.4); a disagreement
 seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 
+Hardware column, for every class in scope (`translate/hw-diff.py`, `translate/README.md`): under
+QEMU, all 75 classes, seeds 1-3 x 750 tests (10 per class), conditional branches both taken and not, `ADRP` on
+and off its own page: no disagreement. On a real processor: not yet run.
+
 ## Current state
 
 `inScope` (75 instruction classes; every operand form listed is proved sound and complete):

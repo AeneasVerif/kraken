@@ -47,7 +47,7 @@ instruction family.
 | `translate/difftest.py` | the translated spec against Arm's reference interpreter (`aslref`), per class and through `step` | yes |
 | `translate/check-encodings.py` | the encoder against GNU as and clang, on Kraken's printed text | yes |
 | `lake exe kraken_asl_diff` | Kraken against the translated spec on random instructions (a quick check that needs no proof) | yes |
-| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU | QEMU only; branches not yet |
+| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 75 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU only (seeds 1-3, every class); not yet run on a processor |
 
 ## Running it
 
@@ -56,4 +56,4 @@ instruction family.
     lake exe kraken_asl_diff 1 3000
     python3 KrakenASL/translate/check-encodings.py --seed 1
     opam exec -- python3 KrakenASL/translate/difftest.py --seed 1 --per-class 5 --step
-    python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 200
+    python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 300 --min-per-class 4

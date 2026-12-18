@@ -105,4 +105,7 @@ jobs:
         run: |
           for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done
       - name: Kraken and the spec against QEMU (recorded only; plan decision 11.4)
-        run: python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 200
+        run: |
+          for seed in 1 2 3; do
+            python3 KrakenASL/translate/hw-diff.py --qemu --seed "$seed" --count 300 --min-per-class 4
+          done

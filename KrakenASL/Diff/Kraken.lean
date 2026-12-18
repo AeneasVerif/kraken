@@ -20,9 +20,10 @@ Verdicts, as in KrakenSDM:
 - `INCOMPLETE`: the spec determines a component Kraken does not, or Kraken faults where the spec
   completes. An error unless the instruction is listed in `imprecise` (`RATCHET.md`).
 
-`lake exe kraken_asl_diff hw SEED COUNT` prints the same tests as JSON lines (word, address,
-initial state, and both sides' outcomes) for `translate/hw-diff.py`, which runs each word on an
-AArch64 processor or under QEMU and compares.
+`lake exe kraken_asl_diff hw SEED COUNT` prints tests as JSON lines (class, word, address, branch
+target, initial state, and both sides' outcomes) for `translate/hw-diff.py`, which runs each word on
+an AArch64 processor or under QEMU and compares. They cycle through the classes and keep every
+address in a window the harness can map (`rndHwTest`).
 
 `lake exe kraken_asl_diff asm SEED COUNT` prints random instructions as Kraken's printer writes
 them, each with its address and the encoder's word, for `translate/check-encodings.py`, which
@@ -123,10 +124,15 @@ def rndAdrTarget (pc : Int64) : R ConstExpr := do
 
 /-- An `ADRP` target: a literal page offset (`adrp x0, #off`, a multiple of 4096, one in 16 not), an
 address (`pc + off`, any alignment), or the page of one (`:pg_hi21:`), within reach of the 21-bit
-page-offset field; one in 16 possibly out of range. -/
+page-offset field; one in 16 possibly out of range. One in 4 is in the instruction's page or a
+neighbour, where an address near the page boundary tells the page arithmetic from plain
+`pc + off`. -/
 def rndAdrpTarget (pc : Int64) : R ConstExpr := do
   let pages : Int := ((← rnd (2 ^ 21)) : Int) - 2 ^ 20
   let pages := if (← rnd 16) == 0 then pages * 4 else pages
+  let near ← rnd 4
+  let nearPage ← rnd 3
+  let pages := if near == 0 then (nearPage : Int) - 1 else pages
   let lit := pages * 4096 + (if (← rnd 16) == 0 then 2048 else 0)
   let addr : Int := pages * 4096 + ((← rnd 4096) : Int) - 2048
   match ← rnd 3 with
@@ -193,13 +199,13 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
     else (st, mid)
   return ⟨r, Int64.ofInt amt, st⟩
 
-/-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Branches only when
-`branches` (the hardware harness cannot yet place a branch target); likewise the PC-relative
-`ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
-def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
+/-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Each case `k` is one class of
+`encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
+def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
   let k ← rnd 75
-  match if branches || (11 ≤ k ∧ k < 18) || 20 ≤ k then k else 0 with
+  let k := cls?.getD k
+  match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
   | 58 => return ⟨w, .ADDS_e (← rndRegOrZr w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
   | 59 => return ⟨w, .SUB_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -406,12 +412,82 @@ structure Test where
   pc : Int64
   e : Enc
 
-def rndTest (branches : Bool) : R (Option Test) := do
+def rndTest : R (Option Test) := do
   let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
-  let i ← rndInstr pc branches
+  let i ← rndInstr pc
   let s ← rndState
   let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
   return (encode i (·.interp! p)).head?.map fun e => ⟨i, s, pc, e⟩
+
+/-! ## Tests for the hardware harness
+
+`translate/hw-diff.py` runs each test's word at the test's address in a Linux process and places a
+trapping landing pad at the address after it and at a branch's target. The tests keep every
+address it maps in `[hwLow, hwHigh)`, clear of the harness's own code and data (from `0x20000000`,
+where it is linked) and of the data memory (`memBase`): the word is within 64 KiB above
+`hwCodeBase`, a direct branch reaches at most 128 MiB either way, and a register-indirect branch's
+register holds a landing address in the same window. -/
+
+def hwCodeBase : Nat := 0x10000000
+def hwLow : Nat := 0x08000000
+def hwHigh : Nat := 0x18010000
+
+/-- The target of a direct branch (`B`, `BL`, `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`) at `pc`,
+read from its word. -/
+def directTarget (e : Enc) (pc : Int64) : Option Int64 :=
+  let w := e.word.toNat
+  let sx (v bits : Nat) : Int := if v ≥ 2 ^ (bits - 1) then (v : Int) - 2 ^ bits else v
+  let at_ (v bits : Nat) := some (pc + Int64.ofInt (4 * sx (v % 2 ^ bits) bits))
+  match e.cls.name with
+  | "instr_b_uncond" | "instr_bl" => at_ w 26
+  | "instr_b_cond" | "instr_cbz" | "instr_cbnz" => at_ (w / 2 ^ 5) 19
+  | "instr_tbz" | "instr_tbnz" => at_ (w / 2 ^ 5) 14
+  | _ => none
+
+/-- The target register of a register-indirect branch (`BR`, `BLR`, `RET`), read from its word;
+31 is `XZR`. -/
+def indirectReg (e : Enc) : Option Nat :=
+  if e.cls.name ∈ ["instr_br", "instr_blr", "instr_ret"] then some (e.word.toNat / 2 ^ 5 % 32)
+  else none
+
+/-- A test of the class of case `k` of `rndInstr` for the hardware harness. The address is usually
+any word in the 64 KiB above `hwCodeBase`, one in 8 the first word of a page and one in 8 the last,
+so that `ADRP`'s page arithmetic and branches across a page boundary are exercised. A
+register-indirect branch's register is set to a landing address, near the word one time in 2. None
+when there is no encoding, when the target would land on the harness's words before the test's
+(`pc - 12` to `pc`: a literal, a load, the word itself) or a branch goes through `XZR` (to address
+0, which Linux does not map). -/
+def rndHwTest (k : Nat) : R (Option Test) := do
+  let kind ← rnd 8
+  let page ← rnd 16
+  let word ← rnd 16384
+  let off := match kind with
+    | 0 => 4096 * page
+    | 1 => 4096 * page + 4092
+    | _ => 4 * word
+  let pc := Int64.ofNat (hwCodeBase + off)
+  let i ← rndInstr pc k
+  let s ← rndState
+  let near ← rndBool
+  let nearOff : Int := 4 * (((← rnd 2048) : Int) - 1024)
+  let far ← rnd (2 ^ 26)
+  let land : Int64 := if near then pc + Int64.ofInt nearOff else Int64.ofNat (hwLow + 4 * far)
+  let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
+  let bad (t : Int64) : Bool := decide (pc.toInt - 12 ≤ t.toInt ∧ t.toInt ≤ pc.toInt)
+  let some e := (encode i (·.interp! p)).head? | return none
+  if (directTarget e pc).any bad then return none
+  match indirectReg e with
+  | some 31 => return none
+  | some n =>
+    if bad land then return none
+    return some ⟨i, { s with regs := s.regs.setXReg (xregs[n]?.getD .X0) land.toBitVec }, pc, e⟩
+  | none => return some ⟨i, s, pc, e⟩
+
+/-- Where a branch test's branch goes if taken (the harness's second landing pad): the direct
+target, or the target register's initial value. -/
+def hwTarget (t : Test) : Option Int64 :=
+  (directTarget t.e t.pc).orElse fun _ =>
+    (indirectReg t.e).map fun n => Int64.ofBitVec (t.s.regs.getXReg (xregs[n]?.getD .X0)).toBitVec
 
 def jsonStr (s : String) : String := "\"" ++ s ++ "\""
 
@@ -439,7 +515,7 @@ public def main (args : List String) : IO UInt32 := do
     for _ in [0:count] do
       let (v, g') := (do
         let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
-        let i ← rndInstr pc true
+        let i ← rndInstr pc
         return (pc, i)).run g
       g := g'
       let (pc, i) := v
@@ -458,8 +534,12 @@ public def main (args : List String) : IO UInt32 := do
   let mut n := 0
   let mut bad := 0
   let mut counts : Std.HashMap String Nat := {}
+  if hw then
+    IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    let (t?, g') := (rndTest (!hw)).run g
+    -- The hardware tests cycle through the 75 cases of `rndInstr`, one class each, so that every
+    -- class runs; a case retries until it has an encoding.
+    let (t?, g') := (if hw then rndHwTest (n % 75) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1
@@ -470,7 +550,9 @@ public def main (args : List String) : IO UInt32 := do
     let s0 := runSpec t.e σ false
     let s1 := runSpec t.e σ true
     if hw then
-      IO.println ("{" ++ s!"\"word\":{t.e.word.toNat},\"pc\":{t.pc.toBitVec.toNat}," ++
+      IO.println ("{" ++ s!"\"cls\":{jsonStr t.e.cls.name}," ++
+        s!"\"word\":{t.e.word.toNat},\"pc\":{t.pc.toBitVec.toNat}," ++
+        s!"\"target\":{(hwTarget t).elim "null" (toString ·.toBitVec.toNat)}," ++
         s!"\"init\":{jsonComps (.ok (krakenComps ⟨t.s, t.pc⟩))}," ++
         s!"\"kraken\":[{jsonComps k0},{jsonComps k1}],\"spec\":[{jsonComps s0},{jsonComps s1}]" ++ "}")
       continue
