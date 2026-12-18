@@ -1471,9 +1471,14 @@ theorem TcLowerDefEqDeltaPartCastH.patch_tcLowerDefEqInvH_top {Frame : Type}
     fvar_after_delta_ok := hd.fvar_after_delta_ok
     proj_match_after_delta_ok := hd.proj_match_after_delta_ok }
 
-/-- Patch ALL `5/5` second-half fields of `UnivTcFullCicCic3.TcLowerDefEqInvH` for ANY bounded
-`InBound` (including `Sort 0..8`) whenever live `.sort` nodes in `invH` satisfy
-`InBound (u'.eval v + 1)` (e.g. `Sort 0..7` from `LkExprLevelsBound` inputs `Sort 0..6`!). -/
+/-- Patch ALL `5/5` second-half fields of `UnivTcFullCicCic3.TcLowerDefEqInvH` for a bounded
+`InBound` when the invariant guarantees every live `.sort` node in `invH` satisfies
+`InBound (u'.eval v + 1)`.
+Note: `hSortB` holds ONLY on invariants whose live heap never contains top-boundary `Sort 8`
+(since checking `Sort 6` can allocate `Sort 7`/`Sort 8` via `is_prop`/`try_eta_expansion`);
+general `Sort 0..8` callers should use `lazy_delta_step_realizes_with_sortCastH` together with
+`rank4_lazyDeltaStep_castB_direct` / `rank5_lazyDeltaProj_castB_direct` (which do NOT depend on
+`TcLowerDefEqInvH`!). -/
 theorem TcLowerDefEqDeltaPartCastH.patch_tcLowerDefEqInvH_sortBound {Frame : Type}
     {InBound bud env oc lkenv v okV rt pool st tc invH Γext}
     (hd : TcLowerDefEqDeltaPartCastH Frame InBound bud env oc lkenv v okV rt tc invH Γext)
@@ -1516,16 +1521,19 @@ theorem rank3_tryUnfoldProjApp_sortH {Frame : Type} {InBound bud env oc lkenv v 
   exact hd.try_unfold_proj_app_sort_realizes (extSub_stepPrev Γext _) hm hdE hQ
 
 /-- **Direct Closed `lkTcFullRecEnv` Rank-4 Proof of `lean__tc_lazy_delta_reduction_step`**
-for ALL `InBound` (including `Sort 0..8` with untyped top-boundary `Sort 8`!), automatically
-discharging `hUnfProjSort` via `rank3_tryUnfoldProjApp_sortH`! -/
-theorem rank4_lazyDeltaStep_castB_direct {Frame : Type} {InBound bud env oc lkenv v okV rt pool st
-    tc invH M Γext fl}
-    (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
-    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+for ALL `InBound` (including `Sort 0..8` with untyped top-boundary `Sort 8`!), taking ONLY
+closed Rank-3 `lean__tc_quick_is_def_eq` and Rank-2 `lean__tc_is_def_eq_args` callees (ZERO
+`TcLowerDefEqInvH` dependency — immune to `lazy_delta_step_realizes_sort_top_obstruction`!) and
+automatically discharging `hUnfProjSort` via `rank3_tryUnfoldProjApp_sortH`! -/
+theorem rank4_lazyDeltaStep_castB_direct {Frame : Type} {InBound bud env oc lkenv v okV rt tc invH
+    M Γext fl}
     (hd : TcLowerDefEqDeltaPartCastH Frame InBound bud env oc lkenv v okV rt tc invH Γext)
     (hfull : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl)
     {H S Fr k Δ lps a b aE bE a' b' A m Q} (hk : k ≤ fl) (hv : okV lps)
+    (hQuickRank3 : TcCalleeQuickDefEqH Frame InBound bud env oc lkenv rt tc invH
+      (lkTcFullRecEnv Γext (kBudget M k 3 0)) k Δ lps v)
+    (hArgsRank2 : TcCalleeDefEqArgsH Frame InBound bud env oc lkenv rt tc invH
+      (lkTcFullRecEnv Γext (kBudget M k 2 0)) k Δ lps v)
     (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S)
     (hdaE : LiveExprIn H a aE) (hdbE : LiveExprIn H b bE)
     (hlcA : lkExprLC aE) (hlcB : lkExprLC bE)
@@ -1556,15 +1564,14 @@ theorem rank4_lazyDeltaStep_castB_direct {Frame : Type} {InBound bud env oc lken
     hlcB hcohA hcohB htrA htrB hpair hab hba
     (fun hm' hfp' hSx' hSy' hdx' hdy' hlcX' hlcY' hcohX' hcohY' htrX' htrY' hp' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemQ
-        (rank3_quickIsDefEqH hmE hs hdE hfull hk hv hm' hfp' hSx' hSy' hdx' hdy' hlcX' hlcY'
-          hcohX' hcohY' htrX' htrY' hp' hQ'))
+        (hQuickRank3 hm' hfp' hSx' hSy' hdx' hdy' hlcX' hlcY' hcohX' hcohY' htrX' htrY' hp' hQ'))
     (fun hm' hfp' hS' hd' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemW
         (hfull.lkWhnfCore_ok hk hv hm' hfp' hS' hd' hT' hQ'))
     (fun hm' hfp' hSx' hSy' hsame hdx' hdy' hlcX' hlcY' hcohX' hcohY' htrX' htrY' hp' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemA
-        (rank2_isDefEqArgsH hdE hfull hk hv hm' hfp' hSx' hSy' hsame hdx' hdy' hlcX' hlcY'
-          hcohX' hcohY' htrX' htrY' hp' hQ'))
+        (hArgsRank2 hm' hfp' hSx' hSy' hsame hdx' hdy' hlcX' hlcY' hcohX' hcohY' htrX' htrY'
+          hp' hQ'))
     (fun hm' hfp' hS' hd' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemU
         (hfull.tryUnfoldProjApp_ok hk hv hm' hfp' hS' hd' hT' hQ'))
@@ -1573,17 +1580,22 @@ theorem rank4_lazyDeltaStep_castB_direct {Frame : Type} {InBound bud env oc lken
         (rank3_tryUnfoldProjApp_sortH hd hm' hd' hQ')) hQ
 
 /-- **Direct Closed `lkTcFullRecEnv` Rank-5 Proof of `lean__tc_lazy_delta_proj_reduction`**
-backed directly by `TcLowerDefEqDeltaPartCastH` + `rank4_lazyDeltaStep_castB_direct`! -/
+backed directly by `TcLowerDefEqDeltaPartCastH` + `rank4_lazyDeltaStep_castB_direct` (ZERO
+`TcLowerDefEqInvH` dependency — valid for ALL `InBound` including `Sort 0..8`!). -/
 theorem rank5_lazyDeltaProj_castB_direct {Frame : Type} {InBound bud env oc lkenv v okV rt pool st
     tc invH M Γext fl}
     (hmE : TcCastMeta InBound bud env oc lkenv)
     (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
     (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
     (hd : TcLowerDefEqDeltaPartCastH Frame InBound bud env oc lkenv v okV rt tc invH Γext)
     (hfull : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl)
     {H S Fr k Δ lps te se sn idx snN idxN teE seE tN' sN' A Ts m Q}
-    (hk : k ≤ fl) (hv : okV lps) (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S)
+    (hk : k ≤ fl) (hv : okV lps)
+    (hQuickRank3 : ∀ {k'}, k' ≤ k → TcCalleeQuickDefEqH Frame InBound bud env oc lkenv rt tc invH
+      (lkTcFullRecEnv Γext (kBudget M k' 3 0)) k' Δ lps v)
+    (hArgsRank2 : ∀ {k'}, k' ≤ k → TcCalleeDefEqArgsH Frame InBound bud env oc lkenv rt tc invH
+      (lkTcFullRecEnv Γext (kBudget M k' 2 0)) k' Δ lps v)
+    (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S)
     (hSte : S te) (hSse : S se) (hSsn : S sn) (hSidx : S idx)
     (hdte : LiveExprIn H te teE) (hdse : LiveExprIn H se seE)
     (hlcTe : lkExprLC teE) (hlcSe : lkExprLC seE)
@@ -1623,9 +1635,10 @@ theorem rank5_lazyDeltaProj_castB_direct {Frame : Type} {InBound bud env oc lken
     hdte hdse hlcTe hlcSe hcohTe hcohSe hsn hidx htrT htrS htT hsT
     (fun hk' hm' hfp' hda' hdb' hlcA' hlcB' hcohA' hcohB' htrA' htrB' haT hbT hab hba hQ' =>
       lkTcFullStepPrev_fn (hltS hk') hmemS
-        (rank4_lazyDeltaStep_castB_direct hmE hs hdE hd hfull (Nat.le_trans hk' hk) hv hm' hfp'
-          hda' hdb' hlcA' hlcB' hcohA' hcohB' htrA' htrB' (tcDefEqPairCastB_of_typed haT hbT)
-          hab hba fun a1 b1 st err H1 m'' hc hm'' hlb1 hstep =>
+        (rank4_lazyDeltaStep_castB_direct hd hfull (Nat.le_trans hk' hk) hv
+          (hQuickRank3 hk') (hArgsRank2 hk') hm' hfp' hda' hdb' hlcA' hlcB' hcohA' hcohB'
+          htrA' htrB' (tcDefEqPairCastB_of_typed haT hbT) hab hba
+          fun a1 b1 st err H1 m'' hc hm'' hlb1 hstep =>
             hQ' a1 b1 st err H1 m'' hc hm'' hlb1 fun herr0 =>
               let ⟨heq2, hcont⟩ := hstep herr0
               ⟨heq2, fun hne2 =>
@@ -1644,6 +1657,76 @@ theorem rank5_lazyDeltaProj_castB_direct {Frame : Type} {InBound bud env oc lken
       lkTcFullStepPrev_fn (hltD hk') hmemD
         (hfull.cut.isDefEqCore_ok (Nat.le_trans hk' hk) hv hm' hfp' hSa' hSb' hda' hdb' hlcA'
           hlcB' hcohA' hcohB' htrA' htrB' hp' hQ')) hQ
+
+/-- Thin `InBound := fun _ => True` corollary discharging `hQuickRank3`/`hArgsRank2` directly from
+`TcLowerDefEqInvH` via `rank3_quickIsDefEqH` & `rank2_isDefEqArgsH`. -/
+theorem rank4_lazyDeltaStep_castB_of_defEqInvH_top {Frame : Type} {bud env oc lkenv v okV rt pool
+    st tc invH M Γext fl}
+    (hmE : TcCastMeta (fun _ => True) bud env oc lkenv)
+    (hs : TcLowerCicInvH Frame (fun _ => True) bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdE : TcLowerDefEqInvH Frame (fun _ => True) bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hd : TcLowerDefEqDeltaPartCastH Frame (fun _ => True) bud env oc lkenv v okV rt tc invH Γext)
+    (hfull : TcFullCicAtH Frame (fun _ => True) bud env oc lkenv v okV rt tc invH M Γext fl)
+    {H S Fr k Δ lps a b aE bE a' b' A m Q} (hk : k ≤ fl) (hv : okV lps)
+    (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S)
+    (hdaE : LiveExprIn H a aE) (hdbE : LiveExprIn H b bE)
+    (hlcA : lkExprLC aE) (hlcB : lkExprLC bE)
+    (hcohA : TrExprCohSub (fun _ => True) bud env oc lkenv lps v Δ aE)
+    (hcohB : TrExprCohSub (fun _ => True) bud env oc lkenv lps v Δ bE)
+    (htrA : TrExprS env lkenv lps Δ aE a') (htrB : TrExprS env lkenv lps Δ bE b')
+    (hpair : TcDefEqPairCastB (fun _ => True) bud env oc lps v Δ aE bE a' b' A)
+    (hab : LkHandlesSafe H S [a, b]) (hba : LkHandlesSafe H S [b, a])
+    (hQ : TcDeltaStepPostH Frame (fun _ => True) bud env oc lkenv invH H S Fr k Δ lps v a b aE bE
+      a' b' A Q) :
+    lkTcFullRecEnv Γext (kBudget M k 4 0) "lean__tc_lazy_delta_reduction_step" t4 tDeltaRes
+      (rt, tc, a, b, ()) m Q (fun _ _ _ _ => False) :=
+  rank4_lazyDeltaStep_castB_direct hd hfull hk hv
+    (fun hm' hfp' hSx' hSy' hdx' hdy' hlcX' hlcY' hcohX' hcohY' htrX' htrY' hp' hQ' =>
+      rank3_quickIsDefEqH hmE hs hdE hfull hk hv hm' hfp' hSx' hSy' hdx' hdy' hlcX' hlcY'
+        hcohX' hcohY' htrX' htrY' hp' hQ')
+    (fun hm' hfp' hSx' hSy' hsame hdx' hdy' hlcX' hlcY' hcohX' hcohY' htrX' htrY' hp' hQ' =>
+      rank2_isDefEqArgsH hdE hfull hk hv hm' hfp' hSx' hSy' hsame hdx' hdy' hlcX' hlcY'
+        hcohX' hcohY' htrX' htrY' hp' hQ')
+    hm hfp hdaE hdbE hlcA hlcB hcohA hcohB htrA htrB hpair hab hba hQ
+
+/-- Thin `InBound := fun _ => True` corollary discharging `hQuickRank3`/`hArgsRank2` directly from
+`TcLowerDefEqInvH` via `rank3_quickIsDefEqH` & `rank2_isDefEqArgsH`. -/
+theorem rank5_lazyDeltaProj_castB_of_defEqInvH_top {Frame : Type} {bud env oc lkenv v okV rt pool
+    st tc invH M Γext fl}
+    (hmE : TcCastMeta (fun _ => True) bud env oc lkenv)
+    (hs : TcLowerCicInvH Frame (fun _ => True) bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame (fun _ => True) bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame (fun _ => True) bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hd : TcLowerDefEqDeltaPartCastH Frame (fun _ => True) bud env oc lkenv v okV rt tc invH Γext)
+    (hfull : TcFullCicAtH Frame (fun _ => True) bud env oc lkenv v okV rt tc invH M Γext fl)
+    {H S Fr k Δ lps te se sn idx snN idxN teE seE tN' sN' A Ts m Q}
+    (hk : k ≤ fl) (hv : okV lps) (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S)
+    (hSte : S te) (hSse : S se) (hSsn : S sn) (hSidx : S idx)
+    (hdte : LiveExprIn H te teE) (hdse : LiveExprIn H se seE)
+    (hlcTe : lkExprLC teE) (hlcSe : lkExprLC seE)
+    (hcohTe : TrExprCohSub (fun _ => True) bud env oc lkenv lps v Δ teE)
+    (hcohSe : TrExprCohSub (fun _ => True) bud env oc lkenv lps v Δ seE)
+    (hsn : LiveNameIn H sn snN) (hidx : LiveNatIn H idx idxN)
+    (htrT : TrExprS env lkenv lps Δ (.proj snN idxN teE) tN')
+    (htrS : TrExprS env lkenv lps Δ (.proj snN idxN seE) sN')
+    (htT : HasTypeCastB (fun _ => True) bud env oc lps.length v Δ.toVCtx tN' A)
+    (hsT : HasTypeCastB (fun _ => True) bud env oc lps.length v Δ.toVCtx sN' Ts)
+    (hQ : ∀ ok eq err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
+      (ok = true → eq = true →
+        IsDefEqCastB (fun _ => True) bud env oc lps.length v Δ.toVCtx tN' sN' A) →
+      Q (ok, eq, err, ()) m') :
+    lkTcFullRecEnv Γext (kBudget M k 5 0) "lean__tc_lazy_delta_proj_reduction" t6 tExpB
+      (rt, tc, te, se, sn, idx, ()) m Q (fun _ _ _ _ => False) :=
+  rank5_lazyDeltaProj_castB_direct hmE hs hdI hd hfull hk hv
+    (fun {_} hk' {_ _ _ _ _ _ _ _ _ _ _ _} hm' hfp' hSx' hSy' hdx' hdy' hlcX' hlcY'
+        hcohX' hcohY' htrX' htrY' hp' hQ' =>
+      rank3_quickIsDefEqH hmE hs hdE hfull (Nat.le_trans hk' hk) hv hm' hfp' hSx' hSy' hdx' hdy'
+        hlcX' hlcY' hcohX' hcohY' htrX' htrY' hp' hQ')
+    (fun {_} hk' {_ _ _ _ _ _ _ _ _ _ _ _} hm' hfp' hSx' hSy' hsame hdx' hdy' hlcX' hlcY'
+        hcohX' hcohY' htrX' htrY' hp' hQ' =>
+      rank2_isDefEqArgsH hdE hfull (Nat.le_trans hk' hk) hv hm' hfp' hSx' hSy' hsame hdx' hdy'
+        hlcX' hlcY' hcohX' hcohY' htrX' htrY' hp' hQ')
+    hm hfp hSte hSse hSsn hSidx hdte hdse hlcTe hlcSe hcohTe hcohSe hsn hidx htrT htrS htT hsT hQ
 
 /-- **Candid `0`-`sorry` Obstruction Theorem (`lazy_delta_step_realizes_sort_top_obstruction`)**:
 proves that `UnivTcFullCicCic3.TcLowerDefEqInvH.lazy_delta_step_realizes` (at bounded
@@ -2120,6 +2203,8 @@ end
 #assert_std3 rank3_tryUnfoldProjApp_sortH
 #assert_std3 rank4_lazyDeltaStep_castB_direct
 #assert_std3 rank5_lazyDeltaProj_castB_direct
+#assert_std3 rank4_lazyDeltaStep_castB_of_defEqInvH_top
+#assert_std3 rank5_lazyDeltaProj_castB_of_defEqInvH_top
 #assert_std3 lazy_delta_step_realizes_sort_top_obstruction
 #assert_std3 nv_fresh_alloc_consumingStep2H_sanity
 #assert_std3 nv_deltaCastB_joint_inhabited_sort8
