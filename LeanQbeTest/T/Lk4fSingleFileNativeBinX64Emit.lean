@@ -17,10 +17,10 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.InlinePlan
 import LeanQbe.T.Spill
 import LeanQbe.T.Native.CertBridge
-import LeanQbe.T.Native.Qbe3Wp
+public import LeanQbe.T.Native.Qbe3Wp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Amd64.Native.AbiClean
-import LeanQbe.T.Amd64.Native.RealizeRo
+public import LeanQbe.T.Amd64.Native.RealizeRo
 import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 import LeanQbe.T.Amd64.Examples.NativeCec.Check0
 import LeanQbe.T.Amd64.Examples.NativeBvSolve.Chunks
@@ -33,8 +33,8 @@ import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData
 import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
-import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
-import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
 import LeanQbeTest.T.Lk3cFullKernelAssemble
 import LeanQbeTest.T.Lk4fSingleFileCommon
 import LeanQbeTest.T.Lk4fSingleFileRoSpec
@@ -44,7 +44,7 @@ import LeanQbeTest.T.Lk4fSingleFileX64TcPlan
 import LeanQbeTest.T.Lk4fSingleFileX64TcFlat
 import LeanQbeTest.T.Lk4fSingleFileX64AdPlan
 import LeanQbeTest.T.Lk4fSingleFileX64AdCert
-import LeanQbeTest.T.Lk4fSingleFileX64Emit
+public import LeanQbeTest.T.Lk4fSingleFileX64Emit
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.AsmV2.ImageCheckElabCore
@@ -77,9 +77,9 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # Closed x86-64 Static Link: `SingleFile` (`899` fns) + `lk_sf_native_bin_cb` (`16` fns) +
 `bvSolveNativeCert.code` (`483` fns) = `1398` fns in ONE `RoCodeImage`
 
-Strictly X64-isolated leaf emitter/verifier (`checkEnvNoArm`, `0` `public import`, `<= std3`,
-`0` `sorry`, `0` `maxHeartbeats`, **ZERO edits to `SingleFile/Kernel.lean` or
-`Lk4fSingleFileX64Emit.lean`**):
+Strictly X64-isolated emitter/verifier (`checkEnvNoArm`, minimal `public` exports for
+`Lk4fSingleFileUnivKissatX64SoundTest`, `<= std3`, `0` `sorry`, `0` `maxHeartbeats`, **ZERO edits
+to `SingleFile/Kernel.lean` or `Lk4fSingleFileX64Emit.lean`**):
 1. **Parametric `.data.rel.ro` Instantiation (`bins = [bvSolveVerifiedBin]`):**
    Registers `bvSolveBufUnit` (`"bv_solve_bytes_buf"`, `483` fns, `maxBound = 2048 B`,
    `opsDet = true`, `externs = []`, `exits = []`) via `mkNativeBinRodataDefs` (`40` B/entry,
@@ -166,7 +166,7 @@ private theorem bvSolveBufFn_mem_unit : bvSolveBufFn ∈ bvSolveBufUnit.mod.fns 
 
 /-- Verified `bv_solve_bytes_buf` descriptor (`483` fns, `maxBound = 2048 B`, `opsDet = true`,
 `externs = []`, `exits = []`, `rc`-only `outs = #[]`). -/
-private def bvSolveVerifiedBin : VerifiedNativeBin where
+public def bvSolveVerifiedBin : VerifiedNativeBin where
   triggerName := "LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf"
   unit := bvSolveBufUnit
   fn := "bv_solve_bytes_buf"
@@ -186,14 +186,14 @@ private def bvSolveTableEntry : NativeBinTableEntry :=
 private def bvSolveTableRoDefs : List RodataDef :=
   mkNativeBinRodataDefs "lk_sf_native_bin_table" [bvSolveTableEntry]
 
-private def lkSfNbModWithBvSolve : Module :=
+public def lkSfNbModWithBvSolve : Module :=
   lkSfNativeBinModWithRodata "lk_sf_native_bin_table" [bvSolveTableEntry]
 
 /-- Concrete non-vacuity witness: on empty inputs `(ByteArray.empty, ByteArray.empty, 0)` (the
 exact counterexample that refutes fixed-contract `Qbe3WpAll`),
 `NativeBinAlignedSlabIndep bvSolveVerifiedBin ByteArray.empty ByteArray.empty 0 0` is inhabited
 unconditionally! -/
-theorem bvSolve_alignedSlabIndep_empty :
+public theorem bvSolve_alignedSlabIndep_empty :
     NativeBinAlignedSlabIndep bvSolveVerifiedBin
       ByteArray.empty ByteArray.empty 0 (0 : UInt64) := by
   refine ⟨by unfold qbe3MaxBytes; decide, bvSolveBufUnit.env, bvSolveBufFn.body,
@@ -253,7 +253,7 @@ private def lkSfNbX64BoundOf (nm : Sym) : Nat :=
   else if (lkSfTcEngine_fns.map Fn.name).contains nm then 7168
   else 7424
 
-private def lkSfNbX64Ext0 : List (SigEntry × Nat) :=
+public def lkSfNbX64Ext0 : List (SigEntry × Nat) :=
   by_elab
     return Lean.toExpr (mkSfExtBoundsBy x64LegalTarget lkSfNativeBinExterns lkSfNbX64BoundOf)
 
@@ -756,8 +756,11 @@ theorem lkSfNbAllX64Code_noBareRel : noBareRelLabelProg lkSfNbAllX64Code = true 
 
 /-- Complete `33`-symbol export table (`31` `lkSfRoExports` + `"lk_sf_native_bin_cb"` +
 `"bv_solve_bytes_buf"`). -/
-private def lkSfNbRoExports : List Sym :=
+public def lkSfNbRoExports : List Sym :=
   lkSfRoExports ++ ["lk_sf_native_bin_cb", "bv_solve_bytes_buf"]
+
+public theorem lkSfArenaEntrySym_mem_lkSfNbRoExports :
+    "lk_sf_check_arena_native" ∈ lkSfNbRoExports := by decide
 
 theorem lkSfNbRoExports_nodup : lkSfNbRoExports.Nodup :=
   listNodup_nodup (by t_kernel_rfl : listNodup lkSfNbRoExports = true)
@@ -771,7 +774,7 @@ private def checkCodeOffsetsPos (img : RoCodeImage) (syms : List Sym) : Bool :=
 
 /-- Complete closed `RoCodeImage` build witness for the `1398`-fn statically-linked image with
 relocated `.data.rel.ro` dispatch table (`bvSolveTableRoDefs`). -/
-private def lkSfNbX64Built (img : RoCodeImage) : Prop :=
+public def lkSfNbX64Built (img : RoCodeImage) : Prop :=
   assembleX64RoCodeImage {} lkSfNbRoExports lkSfNbAllX64Code bvSolveTableRoDefs = .ok img ∧
   img.toCodeImage.checkValid lkSfNbRoExports = .ok img.toCodeImage ∧
   img.nxValid lkSfNbRoExports = true ∧
@@ -915,7 +918,7 @@ private theorem ro_codeAddr_ne_zero_of_checkCodeOffsetsPos
 
 /-- Non-null code-address witness for ALL `13` SingleFile callbacks PLUS `"lk_sf_native_bin_cb"`
 AND `"bv_solve_bytes_buf"` in `ro`. -/
-def LkSfNbCodeAddrsNonNull (ro : RoState) : Prop :=
+public def LkSfNbCodeAddrsNonNull (ro : RoState) : Prop :=
   LkSfCodeAddrsNonNull ro ∧
   (∃ p, ro.codeAddr "lk_sf_native_bin_cb" = some p ∧ p ≠ 0#64) ∧
   (∃ p, ro.codeAddr "bv_solve_bytes_buf" = some p ∧ p ≠ 0#64)
@@ -1287,7 +1290,7 @@ theorem bvSolve_fnSpecRo_of_infix
 
 /-- Combined Mode-V + parametric `NativeBinCb` Layer-1b indirect-call `CodeSpecEnv` supporting
 BOTH `lk_sf_mode_v_cb` AND `lk_sf_native_bin_cb` simultaneously (`0` extra assumptions!). -/
-private def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) : CodeSpecEnv :=
+public def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) : CodeSpecEnv :=
   fun p as bs xs m Q X =>
     lkSfModeVCodeSpec Γplain ro p as bs xs m Q X ∨
     (ro.codeAddr "lk_sf_native_bin_cb" = some p ∧
@@ -1612,7 +1615,7 @@ Pass-2 SingleFile stages (including Layer-2 `lkSfTcX64SccCert` across NON-EMPTY 
 constructively (`0` extra `CodeSpecOk` assumptions!) while threading `LkSfNbCodeAddrsNonNull ro`
 (all 13 SingleFile callbacks + `"lk_sf_native_bin_cb"` + `"bv_solve_bytes_buf"`) and
 `RoConformsAt lkSfNbModWithBvSolve ro` directly into BOTH `hwpNb` and `hbodySpec`! -/
-theorem lkSfNativeBinX64_spec_byteSemRoRel
+public theorem lkSfNativeBinX64_spec_byteSemRoRel
     (img : RoCodeImage) (hbuilt : lkSfNbX64Built img)
     (Γplain Γnb Γ : RoState → Env)
     (hwp : LkSf5StageWpHypWithAddrs lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule
@@ -2103,11 +2106,13 @@ theorem lkSfNativeBinX64Emit_std3_bundle : True := by
   let _ := @bvSolvePlusCecCert_bound_le
   let _ := @sfNbBvSolveCec_1437_namesNodup
   let _ := @multi1481_namesNodup
+  let _ := @lkSfArenaEntrySym_mem_lkSfNbRoExports
   let _ := @bvSolvePlusCec_append_arisca_recipe
   trivial
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
   [ ``lkSfNativeBinX64Emit_std3_bundle
+  , ``lkSfArenaEntrySym_mem_lkSfNbRoExports
   , ``bvSolve_alignedSlabIndep_empty
   , ``bvSolve_qbe3WpSingleton_empty
   , ``lkSfNbX64Cert_bound_le_8192
