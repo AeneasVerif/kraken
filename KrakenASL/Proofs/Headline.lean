@@ -231,8 +231,9 @@ theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false) (hp : imp
 /-! ## The hypotheses can be met -/
 
 /-- A spec state related to Kraken's `s` at `pc`, with every feature off except AArch64 at EL0 and
-EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux), and every other state at
-`aslref`'s initial value. -/
+EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux), an atomicity granule of 16 bytes,
+no fault for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`), and every other state
+at `aslref`'s initial value. -/
 def witness (s : MachineData) (pc : Int64) : St :=
   { St.init with
     «_R» := fun i => if h : 0 ≤ i ∧ i < 31 then
@@ -245,6 +246,11 @@ def witness (s : MachineData) (pc : Int64) : St :=
     oracle_IsFeatureImplemented := fun f => match f with
       | .FEAT_AA64 | .FEAT_AA64EL0 | .FEAT_AA64EL1 => true
       | _ => false,
+    oracle_ImpDefInt := fun x =>
+      if x = "Aligned quantity for atomic access" then 16 else St.init.oracle_ImpDefInt x,
+    oracle_ConstrainUnpredictable := fun u => match u with
+      | .Unpredictable_DEVPAGE2 => .Constraint_NONE
+      | u => St.init.oracle_ConstrainUnpredictable u,
     mem := s.dmem }
 where
   xregOfNat (n : Nat) (_ : n < 31) : XReg :=
@@ -281,7 +287,7 @@ theorem witness_noGcs (s : MachineData) (pc : Int64) : NoGcs (witness s pc) := b
 theorem witness_noAlignCheck (s : MachineData) (pc : Int64) : NoAlignCheck (witness s pc) := by
   intro σ' h
   simp only [St.fixed, witness, Prod.mk.injEq] at h
-  obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩⟩ := h
+  obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
   have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
   have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
   simp [AlignmentEnforced, TranslationRegime, CurrentSecurityState, SecurityStateAtEL, ELUsingAArch32,
@@ -289,6 +295,29 @@ theorem witness_noAlignCheck (s : MachineData) (pc : Int64) : NoAlignCheck (witn
     HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_rec, SCTLR_EL1]
   rw [hs1]; rfl
+
+/-- The witness's data is little-endian: EL0's regime is EL1's, and `SCTLR_EL1.E0E` is clear. -/
+theorem witness_littleEndian (s : MachineData) (pc : Int64) : LittleEndian (witness s pc) := by
+  intro σ' h
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨hel, hnrw, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
+  have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
+  have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
+  have hnrw' : σ'.PSTATE.nRW = ⟨1, 0⟩ := hnrw
+  have hn : σ'.PSTATE.nRW.v.toNat = 0 := by rw [hnrw']; rfl
+  simp [BigEndian, hn, UsingAArch32, HaveAArch32, HaveAArch64, SCTLR_ELx, «S1TranslationRegime-1»,
+    S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32, ELUsingAArch32_rec, ELStateUsingAArch32_rec,
+    ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL, IsFeatureImplemented,
+    SecureOnlyImplementation, Asl.recFuel, Asl.assert, Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, hnrw',
+    ELIsInHost, ELIsInHost_rec]
+  rw [hs1]; simp [bits64]
+
+/-- The witness has no checked pointer arithmetic: FEAT_CPA2 is not implemented. -/
+theorem witness_noPointerCheck (s : MachineData) (pc : Int64) : NoPointerCheck (witness s pc) := by
+  intro σ' h
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨-, -, -, -, hf, -⟩ := h
+  simp [EffectiveCPTA, IsFeatureImplemented, hf]; rfl
 
 /-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
 theorem witness_stack (s : MachineData) (pc : Int64) : StackAlignChecked (witness s pc) := by
@@ -301,8 +330,9 @@ theorem witness_stack (s : MachineData) (pc : Int64) : StackAlignChecked (witnes
 theorem witness_ok : Satisfiable := by
   intro s p hp
   refine ⟨witness s p.lower, ⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged s _,
-    witness_noGcs s _, witness_noAlignCheck s _, rfl, rfl⟩, ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩,
-    .inr (witness_stack s _)⟩
+    witness_noGcs s _, witness_noAlignCheck s _, witness_littleEndian s _, witness_noPointerCheck s _,
+    rfl, rfl, ⟨by simp [witness], by simp [witness]⟩, .inr rfl⟩,
+    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack s _)⟩
   intro r; cases r <;> rfl
 
 end KrakenASL

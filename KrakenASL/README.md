@@ -19,7 +19,10 @@ For every instruction in scope, and every machine-code encoding of it:
   provided the stack is 16-byte aligned or the OS checks that it is (`StackOK`).
 
 Both assume the OS does not make misaligned data accesses fault (Linux's choice). The
-"Alignment" section of [`Statement.lean`](Statement.lean) explains both assumptions.
+"Alignment" section of [`Statement.lean`](Statement.lean) explains both assumptions. The other
+assumptions about the environment (little-endian data, no checked pointer arithmetic, two
+implementation choices the spec constrains only by an assertion, ...) are tabulated in
+"The environment, clause by clause" there.
 
 In scope are 75 instruction classes: the integer data-processing instructions and the branches.
 [`RATCHET.md`](RATCHET.md) has the table. Loads and stores are not in scope yet. No instruction is

@@ -47,6 +47,45 @@ clause of `Inv` or a limit of `step`.
   effects; Kraken's flat memory has neither. The theorems cover a process whose data memory is
   Normal memory, as a user process's ordinary memory is.
 
+- **GAP-11 Endianness.** `Inv.littleEndian` (`LittleEndian`): the spec's `BigEndian` is false for
+  ordinary loads and stores at EL0, i.e. the `E0E` bit of the system control register of EL0's
+  translation regime is clear. Kraken's memory is little-endian; on a big-endian system it would be
+  unsound for every load and store wider than a byte. Linux 7.4-rc4 leaves `E0E` clear
+  (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM (its big-endian kernel support was
+  removed for 7.4, commit 134b0fbc5c24, but that concerns the kernel, not `E0E`).
+- **GAP-12 Checked pointer arithmetic.** `Inv.noPointerCheck` (`NoPointerCheck`): the spec's
+  `EffectiveCPTA` is 0 at EL0. With FEAT_CPA2 enabled, an address computation that changes an
+  address's top byte gives a poisoned address (and writeback puts it in the base register), where
+  Kraken gives base plus offset. With it off, the implementation's choice whether to check an
+  address the spec increments byte by byte (`Unpredictable_CPACHECK`) has no effect, so the theorems
+  quantify over it. Linux 7.4-rc4 never writes `SCTLR2_EL1`/`SCTLR2_EL2` for the host (only under
+  `arch/arm64/kvm/`). Without VHE, `el2_setup.h` also leaves `HCRX_EL2.SCTLR2En` clear. With VHE
+  (EL0 in the EL2&0 regime) the spec needs only `SCR_EL3.SCTLR2En` to apply `SCTLR2_EL2.CPTA0`, so
+  on such a host the assumption rests on firmware or reset leaving `SCTLR2_EL2` zero: not checked.
+- **GAP-13 Memory checks the `AArch64_MemSingle` replacement drops.** The replacement
+  (`translate/asl/replacements.asl`) accesses Kraken's flat memory directly; an unmapped address
+  faults, nothing else does. Dropped, and not excluded by any clause of `Inv`:
+  - **Permissions.** Kraken cannot represent read-only memory, so it proves that a store to a
+    read-only page succeeds, where the processor faults. Programs that rely on a write fault are
+    not covered.
+  - **MTE tag checks.** Linux enables them per process (`prctl`; `arch/arm64/kernel/mte.c`). They
+    are NOT excluded by `Inv`: the spec checks tags when top-byte-ignore or `TCR_ELx.MTX` applies,
+    and `Untagged` (GAP-2) rules out only top-byte-ignore; with FEAT_MTE_NO_ADDRESS_TAGS and `MTX`
+    set, addresses are untagged in our sense and tag checks are live. Kraken would be unsound for
+    such a process. Linux does not set `MTX`.
+  - **Watchpoints.** A debugger's watchpoint would make the access fault; not modelled.
+
+  Excluded by `Inv`: translation regimes and address tagging (GAP-2), alignment faults (GAP-9; the
+  caller `Mem`, which checks alignment, is kept), the memory type (GAP-10), profiling (GAP-3).
+
+**Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
+the processor to obey the spec where the model would let it not. `Inv.scaGranule` (`ScaGranuleOK`):
+the implementation-defined single-copy-atomicity granule ("Aligned quantity for atomic access",
+read on every load and store with FEAT_LSE2) is 16 to 64 bytes; 16 is the spec's own assertion, and
+64 works around a defect in Arm's spec (`ASL_FINDINGS.md`, finding 1). `Inv.devpage2`
+(`Devpage2OK`): the answer for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`) is a
+fault or none, as the spec asserts; with Normal memory (GAP-10) it has no effect.
+
 **Stack alignment (completeness only).** `kraken_complete` assumes `StackOK`: SP is 16-byte aligned,
 or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does). Kraken faults on every load
 or store through a misaligned SP. Soundness holds without the assumption (and requires that fault,
@@ -54,9 +93,10 @@ since on a system with `SA0` set a Kraken that carried on would be unsound). Whe
 and `SA0` is clear, Kraken rejects what the processor runs: incomplete, not wrong. QEMU user mode
 does not check SP alignment, so only real hardware can test Kraken's fault.
 
-`Untagged`, `NoGcs` and `NoAlignCheck` are required of every state with the same configuration (`St.fixed`: the
-features, `PSTATE.EL`/`nRW`/`IL`/`SS`, and the control registers those functions read), so they
-constrain only the configuration, which no instruction in scope changes.
+`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian` and `NoPointerCheck` are required of every state
+with the same configuration (`St.fixed`: the features, `PSTATE.EL`/`nRW`/`IL`/`SS`, the control
+registers those functions read, and the implementation choices `ScaGranuleOK` and `Devpage2OK`
+constrain), so they constrain only the configuration, which no instruction in scope changes.
 
 Every other feature and implementation-defined choice is unconstrained: the theorems quantify over
 the spec state's `oracle_*` fields.

@@ -62,6 +62,25 @@ and the headline theorems are
     theorem decode_unique : DecodeUnique      -- the encoding decodes to no other instruction
     theorem witness_ok : Satisfiable          -- the hypotheses can be met
 
+## The environment, clause by clause
+
+`Inv` (below) has three kinds of clause: (A) the kind of program, (B) how the OS configured the
+processor, (C) the processor's implementation choices take values the spec allows. `GAPS.md` has more on
+each.
+
+| Clause | Kind | What it says | Evidence a real system meets it |
+|---|---|---|---|
+| `el0`, `aarch64`, `aa64` | A | a user process in AArch64 state | what Kraken models |
+| `legal`, `noStep` | A | not in an illegal state, not single-stepped (GAP-6) | a process not under a debugger |
+| `untagged` | B | an address's top byte is part of it (GAP-2) | none: Linux enables top-byte-ignore for EL0 (GAP-2) |
+| `noGcs` | B | no shadow stack (GAP-8) | Linux 7.4-rc4 enables it per thread, only on request (`prctl`; `gcs_set_el0_mode`) |
+| `noAlignCheck` | B | misaligned accesses do not fault (GAP-9) | Linux 7.4-rc4 leaves `SCTLR_EL1.A` clear (`INIT_SCTLR_EL1_MMU_ON`) |
+| `littleEndian` | B | user data is little-endian (GAP-11) | Linux 7.4-rc4 leaves `SCTLR_EL1.E0E` clear (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM |
+| `noPointerCheck` | B | checked pointer arithmetic (FEAT_CPA2) is off, so an address is base plus offset (GAP-12) | Linux 7.4-rc4 never writes `SCTLR2_EL1`/`EL2` for the host; on a VHE host this also relies on firmware or reset values (GAP-12) |
+| `noSpe`, `noBrbe` | B | no profiling or branch records (GAP-3) | none: an assumption (real processors implement both; decision 13.3-B would weaken it to "not enabled") |
+| `scaGranule` | C | the atomicity granule is 16 to 64 bytes (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 works around a defect in the spec (`ASL_FINDINGS.md`, finding 1) |
+| `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
+
 ## What is and is not claimed
 
 - **Scope.** The theorems quantify over the encodings of `i` (`encode`, `Encode.lean`), so they say
@@ -117,23 +136,37 @@ def bits64 (v : BitVec 64) : Asl.Bits := ⟨64, v⟩
 
 /-! ## The environment a Kraken program runs in
 
-`Inv σ` is what holds of the processor throughout: a user process (EL0) in AArch64 state. Each
-clause is an environment assumption. None of them is about the program, and no user-mode
-instruction in scope changes them. The features and implementation-defined choices are otherwise
-unconstrained.
+`Inv σ` is what holds of the processor throughout. Each clause is an environment assumption. None
+of them is about the program, and no user-mode instruction in scope changes them. The features and
+implementation-defined choices are otherwise unconstrained. The clauses are of three kinds (the
+table in "The environment, clause by clause" at the top of this file lists them):
 
-Two clauses are stated with the spec's own functions, as what they compute depends on the
+- **(A) The kind of program:** a user process (EL0) in AArch64 state.
+- **(B) How the OS configured the processor:** choices a user process cannot change. Each cites
+  the setting Linux 7.4-rc4 makes as evidence that real systems meet it; the statement does not assume
+  Linux.
+- **(C) The processor's implementation choices take values the spec allows:** the translated spec
+  leaves each implementation choice free (an `oracle_*` field of the state); these clauses restrict
+  two of them to the values Arm's spec asserts, or, where the spec itself is defective, to the values
+  it can run with.
+
+Several clauses are stated with the spec's own functions, as what they compute depends on the
 configuration in ways (the translation regime of EL0, the extensions implemented) that a list of
 register bits would have to restate. Each is required of every state with the same configuration
 (`St.fixed`, below), so it is about the configuration, not the rest of the state. -/
 
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide
-`Untagged`, `NoGcs`, `NoAlignCheck` and `StackAlignChecked`. -/
+`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck` and `StackAlignChecked`
+(`EDSCR` for whether the processor is halted in debug state); the implementation choices are those
+`ScaGranuleOK` and `Devpage2OK` constrain. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
   (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented,
     (σ._SCR, σ._SCR_EL3, σ._HCR_EL2, σ._HCRX_EL2), (σ._TCR_EL1, σ._TCR_EL2, σ._TCR_EL3),
-    σ._GCSCRE0_EL1, (σ._SCTLR_EL1, σ._SCTLR_EL2))
+    σ._GCSCRE0_EL1, (σ._SCTLR_EL1, σ._SCTLR_EL2),
+    (σ._SCTLR2_EL1, σ._SCTLR2_EL2, σ._EDSCR, σ.oracle_ImpDefInt, σ.oracle_ConstrainUnpredictable))
+
+/-! ### (B) How the OS configured the processor -/
 
 /-- Addresses are untagged at EL0: the spec takes bit 63 as an address's top bit (`AddrTop`, which
 gives 55 under top-byte-ignore and 31 for AArch32), for every 64-bit address, instruction or data,
@@ -155,7 +188,56 @@ aligned to its size faults. Linux leaves `A` clear for user processes. -/
 def NoAlignCheck (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → AlignmentEnforced.run σ' = .ok (false, σ')
 
+/-- **Assumption: data is little-endian.** The spec's `BigEndian` is false for ordinary loads and
+stores at EL0 (the `E0E` bit of the system control register of EL0's translation regime is clear),
+in every state with `σ`'s configuration. Kraken's memory is little-endian, so on a big-endian system
+it would be unsound for every load and store wider than a byte. This is about the endianness of
+user data (`E0E`), not of the kernel. Linux 7.4-rc4 leaves `E0E` clear (`INIT_SCTLR_EL1_MMU_ON` in
+`arch/arm64/include/asm/sysreg.h`) and sets it nowhere outside KVM; its big-endian kernel support was
+removed for 7.4 (commit 134b0fbc5c24). -/
+def LittleEndian (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → (BigEndian .AccessType_GPR).run σ' = .ok (false, σ')
+
+/-- **Assumption: checked pointer arithmetic is off at EL0.** The spec's `EffectiveCPTA` for EL0 is
+0, in every state with `σ`'s configuration. With it on (FEAT_CPA2), an address computation that
+changes an address's top byte replaces the result by a deliberately invalid ("poisoned") address,
+which faults if used, rather than base plus offset (and a load or store with writeback writes it to
+the base register); Kraken's address is always base plus offset. With it off, the implementation's
+choice whether to make the same check when the spec splits a misaligned access into bytes
+(`AddressIncrement`, `Unpredictable_CPACHECK`) makes no difference, so that choice needs no
+assumption. Evidence: Linux 7.4-rc4 never writes `SCTLR2_EL1` or `SCTLR2_EL2` for the host (only
+under `arch/arm64/kvm/`). On a host without VHE, EL0's `SCTLR2` controls also need
+`HCRX_EL2.SCTLR2En`, which `el2_setup.h` does not set. On a VHE host they need only
+`SCR_EL3.SCTLR2En`, so there the evidence is that firmware or reset leaves `SCTLR2_EL2` zero, which
+is not checked here (GAP-12). -/
+def NoPointerCheck (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → (EffectiveCPTA ⟨2, 0⟩).run σ' = .ok (⟨1, 0⟩, σ')
+
+/-! ### (C) The processor's implementation choices take values the spec allows -/
+
+/-- **The implementation's single-copy-atomicity granule is 16 to 64 bytes.** The spec's
+implementation-defined "Aligned quantity for atomic access", read on every load and store by a
+processor with FEAT_LSE2. At least 16 is the spec's own assertion. At most 64 **works around a defect
+in Arm's spec** (`ASL_FINDINGS.md`, finding 1): `AllInAlignedQuantity` converts this byte count to
+`AddressSize`, which is `integer{3..64}`, a dynamic error above 64, although the spec's assertion
+allows up to 4096. Without the bound every load and store would be a model failure on such a
+processor. Not read without FEAT_LSE2. -/
+def ScaGranuleOK (σ : St) : Prop :=
+  16 ≤ σ.oracle_ImpDefInt "Aligned quantity for atomic access" ∧
+    σ.oracle_ImpDefInt "Aligned quantity for atomic access" ≤ 64
+
+/-- **The implementation's answer for a misaligned access split into bytes is one the spec
+allows.** The spec asks the implementation (`ConstrainUnpredictable`, `Unpredictable_DEVPAGE2`)
+whether such an access may fault if it is to Device memory, on every misaligned access it splits
+into bytes, and asserts that the answer is a fault or none: a processor obeys the architecture. The
+answer is irrelevant to Kraken: all of Kraken's memory is Normal memory (`GAPS.md`, GAP-10), for
+which the replacement of the spec's memory access ignores it. -/
+def Devpage2OK (σ : St) : Prop :=
+  σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_FAULT ∨
+    σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_NONE
+
 structure Inv (σ : St) : Prop where
+  -- (A) The kind of program.
   /-- User mode: EL0. -/
   el0 : σ.PSTATE.EL = ⟨2, 0⟩
   /-- AArch64 state. -/
@@ -164,17 +246,6 @@ structure Inv (σ : St) : Prop where
   aa64 : σ.oracle_IsFeatureImplemented .FEAT_AA64 = true ∧
     σ.oracle_IsFeatureImplemented .FEAT_AA64EL0 = true ∧
     σ.oracle_IsFeatureImplemented .FEAT_AA64EL1 = true
-  /-- The Statistical Profiling Extension and Branch Record Buffer Extension are not implemented:
-  their effects (profiling records, branch records) are outside Kraken's state (`GAPS.md`). -/
-  noSpe : σ.oracle_IsFeatureImplemented .FEAT_SPE = false
-  noBrbe : σ.oracle_IsFeatureImplemented .FEAT_BRBE = false
-  /-- Addresses are untagged (`Untagged`, `GAPS.md`, GAP-2). -/
-  untagged : Untagged σ
-  /-- No shadow stack: its memory and faults are outside Kraken's state (`NoGcs`, `GAPS.md`). -/
-  noGcs : NoGcs σ
-  /-- Misaligned data accesses do not fault (`NoAlignCheck`, `GAPS.md`, GAP-9). Needed for
-  soundness of every load and store. -/
-  noAlignCheck : NoAlignCheck σ
   /-- The processor is not in an illegal state (`PSTATE.IL`). The step glue does not make the
   illegal-state check the architecture makes before each instruction, so it is assumed away
   (`GAPS.md`, GAP-6). -/
@@ -182,6 +253,29 @@ structure Inv (σ : St) : Prop where
   /-- Software step is not active (`PSTATE.SS`). The step glue does not model the software-step
   state machine, so it is assumed away (`GAPS.md`, GAP-6). -/
   noStep : σ.PSTATE.SS = ⟨1, 0⟩
+  -- (B) How the OS configured the processor.
+  /-- Addresses are untagged (`Untagged`, `GAPS.md`, GAP-2). -/
+  untagged : Untagged σ
+  /-- No shadow stack: its memory and faults are outside Kraken's state (`NoGcs`, `GAPS.md`). -/
+  noGcs : NoGcs σ
+  /-- Misaligned data accesses do not fault (`NoAlignCheck`, `GAPS.md`, GAP-9). Needed for
+  soundness of every load and store. -/
+  noAlignCheck : NoAlignCheck σ
+  /-- Data is little-endian (`LittleEndian`, `GAPS.md`, GAP-11). Needed for soundness of every load
+  and store wider than a byte. -/
+  littleEndian : LittleEndian σ
+  /-- An address is base plus offset (`NoPointerCheck`, `GAPS.md`, GAP-12). -/
+  noPointerCheck : NoPointerCheck σ
+  /-- The Statistical Profiling Extension and Branch Record Buffer Extension are not implemented:
+  their effects (profiling records, branch records) are outside Kraken's state (`GAPS.md`). -/
+  noSpe : σ.oracle_IsFeatureImplemented .FEAT_SPE = false
+  noBrbe : σ.oracle_IsFeatureImplemented .FEAT_BRBE = false
+  -- (C) The processor's implementation choices take values the spec allows.
+  /-- The atomicity granule is 16 to 64 bytes (`ScaGranuleOK`; a defect in Arm's spec,
+  `ASL_FINDINGS.md`, finding 1). -/
+  scaGranule : ScaGranuleOK σ
+  /-- The answer for a misaligned access split into bytes is allowed (`Devpage2OK`). -/
+  devpage2 : Devpage2OK σ
 
 /-! ## Related states
 

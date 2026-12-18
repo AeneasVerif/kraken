@@ -48,8 +48,10 @@ end;
 // external aborts, then accesses physical memory. Kraken has no translation
 // (virtual = physical, `Rel`): an address Kraken does not map takes a
 // level 3 translation fault, as an unmapped page would, through the spec's
-// own abort path. The checks dropped are excluded by `Inv` (GAPS.md).
-// Alignment is checked by the caller, `Mem`, which is kept.
+// own abort path. Of the checks dropped, some are excluded by `Inv`
+// (translation, tagging, memory type); permissions, MTE tag checks and
+// watchpoints are not (GAPS.md, GAP-13). Alignment is checked by the
+// caller, `Mem`, which is kept.
 accessor AArch64_MemSingle{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64),
                                                                     accdesc : AccessDescriptor,
                                                                     aligned : boolean
