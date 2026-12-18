@@ -1412,7 +1412,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWp
