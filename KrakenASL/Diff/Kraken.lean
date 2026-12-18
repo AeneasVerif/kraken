@@ -143,14 +143,31 @@ def rndShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
     | 2 => (w.bits : Int) - 1
     | _ => (ok : Int)
   return ⟨reg, Int64.ofInt amount, shift⟩
+def extTypes : Array _root_.ExtendType := #[.UXTB, .UXTH, .UXTW, .UXTX, .SXTB, .SXTH, .SXTW, .SXTX]
+def extAmounts : Array ExtendAmount := #[.E0, .E1, .E2, .E3, .E4]
+
+/-- An extended-register operand at width `w`. The register's width is usually the one assemblers
+require (`extRegFits`); one in 8 is random, which the encoder must reject unless it fits. -/
+def rndExtReg (w : RegWidth) : R ExtRegExpr := do
+  let t := extTypes[← rnd 8]?.getD .UXTB
+  let a := extAmounts[← rnd 5]?.getD .E0
+  let fit : RegWidth := if w = .W64 ∧ (t = .UXTX ∨ t = .SXTX) then .W64 else .W32
+  let odd := (← rnd 8) == 0
+  let any := if ← rndBool then RegWidth.W64 else .W32
+  let rw : RegWidth := if odd then any else fit
+  return ⟨⟨rw, ← rndRegOrZr rw⟩, ⟨t, a⟩⟩
 
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Branches only when
 `branches` (the hardware harness cannot yet place a branch target); likewise the PC-relative
 `ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 57
+  let k ← rnd 61
   match if branches || (11 ≤ k ∧ k < 18) || 20 ≤ k then k else 0 with
+  | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
+  | 58 => return ⟨w, .ADDS_e (← rndRegOrZr w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
+  | 59 => return ⟨w, .SUB_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
+  | 60 => return ⟨w, .SUBS_e (← rndRegOrZr w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
   | 11 | 12 | 13 =>
     -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
     let bad := (← rnd 16) == 0

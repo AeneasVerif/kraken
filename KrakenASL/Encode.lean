@@ -109,6 +109,38 @@ def tbWord (b5 op : BitVec 1) (b40 : BitVec 5) (imm14 : BitVec 14) (rt : BitVec 
 def brRegWord (opc : BitVec 2) (rn : BitVec 5) : BitVec 32 :=
   0b110101100#9 ++ opc ++ 0b11111#5 ++ 0#6 ++ rn ++ 0#5
 
+/-! ## Add and subtract (extended register) -/
+
+/-- `ADD`, `ADDS`, `SUB`, `SUBS` (extended register): `sf op S 01011 00 1 Rm option imm3 Rn Rd`. -/
+def addSubExtWord (sf op s : BitVec 1) (rm : BitVec 5) (option imm3 : BitVec 3) (rn rd : BitVec 5) :
+    BitVec 32 :=
+  sf ++ op ++ s ++ 0b01011001#8 ++ rm ++ option ++ imm3 ++ rn ++ rd
+
+/-- The `option` field of an extension (`UXTB` is 0, `SXTX` is 7). -/
+def _root_.ExtendType.option : _root_.ExtendType → BitVec 3
+  | .UXTB => 0 | .UXTH => 1 | .UXTW => 2 | .UXTX => 3
+  | .SXTB => 4 | .SXTH => 5 | .SXTW => 6 | .SXTX => 7
+
+/-- The `imm3` field of an extension's left shift (`#0` to `#4`). -/
+def _root_.ExtendAmount.imm3 : ExtendAmount → BitVec 3
+  | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3 | .E4 => 4
+
+/-- The extended register's width is the one assemblers require: at 32 bits a `W` register; at 64
+bits an `X` register for `UXTX` and `SXTX` (and their `LSL` alias), and a `W` register for the other
+extensions. (`clang` rejects every other combination; the encoding does not depend on it.) -/
+def extRegFits (w : RegWidth) (er : ExtRegExpr) : Bool :=
+  match w with
+  | .W32 => decide (er.reg.w = .W32)
+  | .W64 => decide ((er.reg.w = .W64) ↔ (er.ext.type = .UXTX ∨ er.ext.type = .SXTX))
+
+/-- The encoding of an add/subtract (extended register) of class `cls`, opcode `op` and flag bit `s`,
+with destination field `rd` and first source field `rn`. -/
+def addSubExtEnc (w : RegWidth) (cls : Cls) (op s : BitVec 1) (rd rn : BitVec 5) (er : ExtRegExpr) :
+    List Enc :=
+  if extRegFits w er then
+    [⟨cls, addSubExtWord (sfBit w) op s (zrField er.reg.reg) er.ext.type.option er.ext.amount.imm3 rn rd⟩]
+  else []
+
 /-! ## Move wide -/
 
 /-- `MOVN`, `MOVZ`, `MOVK`: `sf opc 100101 hw imm16 Rd` (`opc` 00, 10, 11). -/
@@ -281,6 +313,8 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   match i with
   | ⟨_, .ADD_e _ _ (.imm _)⟩ | ⟨_, .ADDS_e _ _ (.imm _)⟩ => true
   | ⟨_, .SUB_e _ _ (.imm _)⟩ | ⟨_, .SUBS_e _ _ (.imm _)⟩ => true
+  | ⟨_, .ADD_e _ _ (.ext _)⟩ | ⟨_, .ADDS_e _ _ (.ext _)⟩ => true
+  | ⟨_, .SUB_e _ _ (.ext _)⟩ | ⟨_, .SUBS_e _ _ (.ext _)⟩ => true
   | ⟨_, .B _⟩ | ⟨_, .BL _⟩ | ⟨_, .B_cond _ _⟩ | ⟨_, .CBZ _ _⟩ | ⟨_, .CBNZ _ _⟩ => true
   | ⟨_, .TBZ _ _ _⟩ | ⟨_, .TBNZ _ _ _⟩ => true
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
@@ -303,6 +337,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨_, .ADD_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .ADDS_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .SUB_e _ _ (.imm ⟨c, _⟩)⟩
   | ⟨_, .SUBS_e _ _ (.imm ⟨c, _⟩)⟩ => decide (0 ≤ (val c).toInt ∧ (val c).toInt < 4096)
+  | ⟨w, .ADD_e _ _ (.ext er)⟩ | ⟨w, .ADDS_e _ _ (.ext er)⟩ | ⟨w, .SUB_e _ _ (.ext er)⟩
+  | ⟨w, .SUBS_e _ _ (.ext er)⟩ => extRegFits w er
   | ⟨_, .B t⟩ | ⟨_, .BL t⟩ => offsetFits 26 (branchOffset val t)
   | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩ => offsetFits 19 (branchOffset val t)
   | ⟨w, .TBZ _ bit t⟩ | ⟨w, .TBNZ _ bit t⟩ => decide (bit < w.bits) && offsetFits 14 (branchOffset val t)
@@ -354,6 +390,10 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       [⟨.instr_subs_addsub_imm,
         addSubImmWord (sfBit w) 1 1 (ImmShift.bit sh) (BitVec.ofInt 12 v) (regField src1) (zrField dst)⟩]
     else []
+  | ⟨w, .ADD_e dst src1 (.ext er)⟩ => addSubExtEnc w .instr_add_addsub_ext 0 0 (regField dst) (regField src1) er
+  | ⟨w, .ADDS_e dst src1 (.ext er)⟩ => addSubExtEnc w .instr_adds_addsub_ext 0 1 (zrField dst) (regField src1) er
+  | ⟨w, .SUB_e dst src1 (.ext er)⟩ => addSubExtEnc w .instr_sub_addsub_ext 1 0 (regField dst) (regField src1) er
+  | ⟨w, .SUBS_e dst src1 (.ext er)⟩ => addSubExtEnc w .instr_subs_addsub_ext 1 1 (zrField dst) (regField src1) er
   | ⟨_, .B t⟩ =>
     let off := branchOffset val t
     if offsetFits 26 off then [⟨.instr_b_uncond, bImmWord 0 (offsetField 26 off)⟩] else []
@@ -492,6 +532,7 @@ def encoderClasses : List String :=
     "instr_smaddl", "instr_smsubl", "instr_umaddl", "instr_umsubl", "instr_udiv", "instr_sdiv",
     "instr_and_log_shift", "instr_bic_log_shift", "instr_orr_log_shift", "instr_orn_log_shift",
     "instr_eor_log_shift", "instr_eon", "instr_ands_log_shift", "instr_bics", "instr_sbfm",
-    "instr_bfm", "instr_ubfm", "instr_extr"]
+    "instr_bfm", "instr_ubfm", "instr_extr", "instr_add_addsub_ext", "instr_adds_addsub_ext",
+    "instr_sub_addsub_ext", "instr_subs_addsub_ext"]
 
 end KrakenASL

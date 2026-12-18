@@ -1,6 +1,7 @@
 module
 
 public import KrakenASL.Proofs.AddImm
+public import KrakenASL.Proofs.AddSubExt
 public import KrakenASL.Proofs.AddSubImm
 public import KrakenASL.Proofs.Adr
 public import KrakenASL.Proofs.Bitfield
@@ -39,22 +40,30 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
     rename_i src2 _ _
     cases src2 with
     | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
-    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+    | ext _ =>
+      simp only [encode, Instr.inScope, Instr.isEncodable, addSubExtEnc, Bool.true_and]
+      split <;> simp_all
   case ADDS_e =>
     rename_i src2 _ _
     cases src2 with
     | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
-    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+    | ext _ =>
+      simp only [encode, Instr.inScope, Instr.isEncodable, addSubExtEnc, Bool.true_and]
+      split <;> simp_all
   case SUB_e =>
     rename_i src2 _ _
     cases src2 with
     | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
-    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+    | ext _ =>
+      simp only [encode, Instr.inScope, Instr.isEncodable, addSubExtEnc, Bool.true_and]
+      split <;> simp_all
   case SUBS_e =>
     rename_i src2 _ _
     cases src2 with
     | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
-    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+    | ext _ =>
+      simp only [encode, Instr.inScope, Instr.isEncodable, addSubExtEnc, Bool.true_and]
+      split <;> simp_all
   case AND_i | ORR_i | EOR_i | ANDS_i =>
     simp only [encode, Instr.inScope, Instr.isEncodable, logImmEnc, Bool.true_and]
     split <;> simp_all
@@ -90,22 +99,22 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
       rename_i src2 dst src1
       cases src2 with
       | imm ie => exact Proofs.AddImm.add_imm_matches _ dst src1 ie.imm ie.shift
-      | ext _ => exact absurd hs (by simp [Instr.inScope])
+      | ext er => exact Proofs.AddSubExt.add_ext_matches _ dst src1 er
     case ADDS_e =>
       rename_i src2 dst src1
       cases src2 with
       | imm ie => exact Proofs.AddSubImm.adds_imm_matches _ dst src1 ie.imm ie.shift
-      | ext _ => exact absurd hs (by simp [Instr.inScope])
+      | ext er => exact Proofs.AddSubExt.adds_ext_matches _ dst src1 er
     case SUB_e =>
       rename_i src2 dst src1
       cases src2 with
       | imm ie => exact Proofs.AddSubImm.sub_imm_matches _ dst src1 ie.imm ie.shift
-      | ext _ => exact absurd hs (by simp [Instr.inScope])
+      | ext er => exact Proofs.AddSubExt.sub_ext_matches _ dst src1 er
     case SUBS_e =>
       rename_i src2 dst src1
       cases src2 with
       | imm ie => exact Proofs.AddSubImm.subs_imm_matches _ dst src1 ie.imm ie.shift
-      | ext _ => exact absurd hs (by simp [Instr.inScope])
+      | ext er => exact Proofs.AddSubExt.subs_ext_matches _ dst src1 er
     case B => exact Proofs.Branch.b_matches _
     case BL => exact Proofs.Branch.bl_matches' _
     case B_cond => exact Proofs.Branch.b_cond_matches _ _
