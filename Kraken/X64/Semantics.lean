@@ -942,11 +942,11 @@ match i with
   | .punpckl n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.unpack n.bits (high := false) b a) p next))
+      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := false) b a) p next))
   | .punpckh n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.unpack n.bits (high := true) b a) p next))
+      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := true) b a) p next))
   | .pshufd dst src imm =>
     src.interp s p (checkAlign := true) (fun a s =>
       s.setAvxLegacy dst (a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) p next)
@@ -1007,13 +1007,13 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
     dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 n.bits idx a b) p next)))
+      s.setAvx dst (BitVec.permute2 n.toLaneWidth idx a b) p next)))
   -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
   | .vinserti64x4 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
-      s.setAvx dst (BitVec.ofLanes _ 256 fun i => if i == half then b else a.lane 256 i) p next))
+      s.setAvx dst (BitVec.ofLanes .W512 .W256 fun ⟨i, _⟩ => if i == half then b else a.lane 256 i) p next))
   | .vpsll n dst src count =>
     count.interp s p (fun c s =>
     src.interp s p (fun a s =>
@@ -1041,11 +1041,11 @@ match i with
   | .vpunpckl n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.unpack n.bits (high := false) a b) p next))
+      s.setAvx dst (BitVec.unpack n.toLaneWidth (high := false) a b) p next))
   | .vpunpckh n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.unpack n.bits (high := true) a b) p next))
+      s.setAvx dst (BitVec.unpack n.toLaneWidth (high := true) a b) p next))
   | .vperm2i128 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
