@@ -158,7 +158,7 @@ structure TcLowerCicInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
     ∃ er R, (cell (t := i32) (tc + 36#64) er ⋆ R) m ∧
       ∀ v m', (cell (t := i32) (tc + 36#64) v ⋆ R) m' → invH H Fr Δ lps k m'
   inv_lparams : ∀ H Fr Δ lpsOld lpsNew lp k m, invH H Fr Δ lpsOld k m →
-    LiveLpsIn H lp lpsNew → (Δ = .empty ∨ lpsNew = lpsOld) →
+    LiveLpsIn H lp lpsNew → lpsNew = lpsOld →
     ∃ prevLp R, (cell64 (tc + 40#64) prevLp ⋆ R) m ∧ LkLiveObjAtH H prevLp ∧
       (∀ m1, (cell64 (tc + 40#64) lp ⋆ R) m1 → invH H Fr Δ lpsNew k m1) ∧
       (∀ H' S' k' m2, LiveFootprint H S' → S' prevLp → LkHeapLeOn S' H H' →
@@ -191,9 +191,8 @@ structure TcLowerCicInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
       (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')
   -- Heap- & liveness-guarded Runtime/Core/State externs
   inc_ok : ∀ H S Fr Δ lps k o m (Q : Post []), invH H Fr Δ lps k m →
     LiveFootprint H S → LkLiveObjAtH H o →
@@ -844,7 +843,7 @@ structure TcFullCicAtH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget) (
       (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
   check_ok : ∀ {H S Fr k Δ lpsOld lps e lp eE m Q}, k ≤ fl → okV lps →
     invH H Fr Δ lpsOld k m → LiveFootprint H S → S e → LiveExprIn H e eE →
-    LiveLpsIn H lp lps → (Δ = .empty ∨ lps = lpsOld) →
+    LiveLpsIn H lp lps → lps = lpsOld →
     LkExprLevelsBound InBound bud env lps v eE →
     (∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lpsOld k m' →
       (ok = true → FreshOwnedH H H' S r ∧
@@ -898,7 +897,7 @@ structure TcFullCicAtH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget) (
       (tc, e, ()) m Q (fun _ _ _ _ => False)
   lkCheck_ok : ∀ {H S Fr k Δ lpsOld lps e lp eE m Q}, k ≤ fl → okV lps →
     invH H Fr Δ lpsOld k m → LiveFootprint H S → S e → LiveExprIn H e eE →
-    LiveLpsIn H lp lps → (Δ = .empty ∨ lps = lpsOld) →
+    LiveLpsIn H lp lps → lps = lpsOld →
     LkExprLevelsBound InBound bud env lps v eE →
     (∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lpsOld k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧
@@ -1469,7 +1468,7 @@ theorem rank1_checkH {Frame : Type} {InBound bud env oc lkenv v okV rt pool st t
     {H S Fr k Δ lpsOld lps e lp eE m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lpsOld k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps)
-    (hcase : Δ = .empty ∨ lps = lpsOld) (hLvlB : LkExprLevelsBound InBound bud env lps v eE)
+    (hcase : lps = lpsOld) (hLvlB : LkExprLevelsBound InBound bud env lps v eE)
     (hQ : ∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lpsOld k m' →
       (ok = true → FreshOwnedH H H' S r ∧
         TcInferPostCastB InBound bud env oc lkenv lps v H' Δ eE r) →
