@@ -46,9 +46,11 @@ namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaTotalSafetyWpBase
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Rep LeanQbe.T.Native
 open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-open Runtime.LeanObj Runtime.Spec Runtime.ProofsLeanObj
-open Core.Spec Core.ExprMap
-open Env.Spec Env.ProofsEnv
+open Runtime.LeanObj Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsLeanObjDec
+open Runtime.ProofsTwoZoneExt
+open Core.Spec Core.ExprMap Core.ProofsTwoZone Core.ProofsNameLevel Core.ProofsNameLevelCtors
+open Env.Spec Env.ProofsEnv Env.ProofsDeclCtors
+open UnivHeapDen hiding LkHeapDen
 open TypeChecker.LocalCtx TypeChecker.LocalCtxProofs TypeChecker.State TypeChecker.EngineWpState
 open Decode Kernel Wp Wp2 ByteSemBridge ConcreteWitnesses
 open FullWpBadHdr FullWpL1Check FullWpPlain KissatWitness
@@ -1660,6 +1662,256 @@ theorem lkTcStateDestroyExt_decode_any {rt stPtr pool envPtr : BitVec 64}
     (by unfold lkTcStateMem; dsimp only [M0, M1, M2, M3, M4, S0, S1] at hm10; fperm hm10)
   exact hQ st8 (bagAdd ex8 exB) m10 hPr08 (by fperm hreg)
 
+private theorem lkKernelFresh_strObj_atPtr_b {s : BitVec 64} {cap1 : Nat} (h46 : 46 ≤ cap1)
+    (hfit : cap1 ≤ 2 ^ 64) :
+    let sObj : LkHeapObj :=
+      { hdr := lkStrHdr, cap := cap1, pay := .string 14 14 13 lkKernelFreshBytes }
+    sObj.pay.Wf sObj.hdr sObj.cap ∧ LkObjCsSzWf sObj ∧
+    sObj.atPtr s =
+      (LeanObjHdr.bytesRep.atPtr s lkStrHdr ⋆
+       cell64 (s + 8#64) 14#64 ⋆ cell64 (s + 16#64) 14#64 ⋆ cell64 (s + 24#64) 13#64 ⋆
+       bytes (s + 32#64) lkKernelFreshBytes ⋆ region (s + 46#64) (cap1 - 46)) := by
+  intro sObj
+  have hlen : lkKernelFreshBytes.length = 14 := rfl
+  refine ⟨⟨by simp [sObj, lkStrHdr, lkTagString], by decide, by decide, hlen, by omega, hfit⟩,
+    (fun _ _ hc => by cases hc), ?_⟩
+  dsimp only [sObj, LkHeapObj.atPtr, LkObjPayload.atPtr]; simp only [hlen]
+  change (LeanObjHdr.bytesRep.atPtr s lkStrHdr ⋆
+      (cell64 (s + 8#64) 14#64 ⋆ cell64 (s + 16#64) 14#64 ⋆ cell64 (s + 24#64) 13#64 ⋆
+       bytes (s + 32#64) lkKernelFreshBytes ⋆ region (s + 46#64) (cap1 - 46))) = _
+  ac_rfl
+
+private theorem lkNameMkStr_ctorObj_atPtr_b {p pre s hash : BitVec 64} {cap2 : Nat}
+    (h32 : 32 ≤ cap2) (hfit : cap2 ≤ 2 ^ 64) :
+    let nmObj : LkHeapObj :=
+      { hdr := lkMkCtorHdr 1 2 8, cap := cap2, pay := .ctor [pre, s] (scalarToBytes i64 hash) }
+    nmObj.pay.Wf nmObj.hdr nmObj.cap ∧ LkObjCsSzWf nmObj ∧
+    nmObj.atPtr p =
+      (LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 1 2 8) ⋆
+       cell64 (p + 8#64) pre ⋆ cell64 (p + 16#64) s ⋆
+       cell64 (p + 24#64) hash ⋆ region (p + 32#64) (cap2 - 32)) := by
+  intro nmObj
+  have hscLen : (scalarToBytes i64 hash).length = 8 := scalarToBytes_length i64 hash
+  have hwf : nmObj.pay.Wf nmObj.hdr nmObj.cap :=
+    ⟨by simp [nmObj, lkMkCtorHdr, lkMaxCtorTag], by simp [nmObj, lkMkCtorHdr],
+     by simp [lkMaxCtorNumObjs], by simp [hscLen]; omega, hfit⟩
+  have hcs : LkObjCsSzWf nmObj :=
+    lkObjCsSzWf_mkCtor (tag := 1) (objs := [pre, s]) (sc := scalarToBytes i64 hash) (cap := cap2)
+      (by unfold lkCtorAlignedSize lkAlign8 lkCtorRawSize; simp [hscLen])
+      (by unfold lkCtorAlignedSize lkAlign8 lkCtorRawSize; simp [hscLen]; omega)
+  refine ⟨hwf, hcs, ?_⟩
+  dsimp only [nmObj, LkHeapObj.atPtr, LkObjPayload.atPtr]
+  rw [array64_cons, array64_cons, array64_nil, sep_emp, hscLen]
+  simp only [List.length_cons, List.length_nil]
+  have ha16 : p + 8#64 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
+  have hcell24 : bytes (p + BitVec.ofNat 64 (8 + (0 + 1 + 1) * 8)) (scalarToBytes i64 hash) =
+      cell64 (p + 24#64) hash := rfl
+  rw [ha16, hcell24]
+  change (LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 1 2 8) ⋆
+      ((cell64 (p + 8#64) pre ⋆ cell64 (p + 16#64) s) ⋆
+       cell64 (p + 24#64) hash ⋆ region (p + 32#64) (cap2 - 32))) = _
+  ac_rfl
+
+/-- Canonical `_kernel_fresh` prefix name allocated by `lk_ngen_init_kernel_fresh`. -/
+@[expose] def lkKernelFreshName : LkName :=
+  .str .anonymous (lkKernelFreshBytes.take 13)
+
+/-- Enriched `lkTcStateInitExtSpec` witness over `lkDecodeModel.inv`:
+exposes BOTH exact `lkTcEnvVerTag envPtr ver0` (matching the live `envPtr + 40#64 ↦ ver0` cell)
+AND `lkDecodeModel.denName st2 nm lkKernelFreshName` (guaranteeing `nm ≠ 0#64` and real
+`_kernel_fresh` `LkName` realization at loop entry for `TcInv` / `MvTcInv`)! -/
+theorem lkTcStateInitExt_decode_witness_rich {rt stRaw pool envPtr ver0 : BitVec 64}
+    {st0 : DecodeSt} {roots : Bag} {F : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
+    (hEnv : (envPtr = 0#64 ∧ ver0 = 0#64) ∨ ∃ F', F = (cell64 (envPtr + 40#64) ver0 ⋆ F'))
+    (hm0 : (lkDecodeModel.inv rt st0 roots ⋆ region stRaw 216 ⋆ F) m0)
+    (hOom : ∀ (st' : DecodeSt) (extra : Bag) (m1 : Mem 64),
+      lkDecodeModel.PreservesRoots st0 st' roots →
+      (lkDecodeModel.inv rt st' (bagAdd extra roots) ⋆ region stRaw 216 ⋆ F) m1 → Q (0#32, ()) m1)
+    (hOk : ∀ (nm : BitVec 64) (st2 : DecodeSt) (m1 : Mem 64),
+      lkDecodeModel.PreservesRoots st0 st2 roots →
+      lkDecodeModel.denName st2 nm lkKernelFreshName →
+      (lkDecodeModel.inv rt st2 (bagAdd (bagSingle nm) roots) ⋆
+       lkTcStateMem stRaw rt pool envPtr nm 0#64
+         0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
+         0#64 0#64 0#64 0#64 0#64 0#64 (lkTcEnvVerTag envPtr ver0) ⋆ F) m1 →
+      Q (1#32, ()) m1) :
+    lkTcStateInitExtSpec (stRaw, rt, pool, envPtr, ()) m0 Q (fun _ _ _ _ => False) := by
+  have hStrMemAt : ∀ {s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64},
+      (cell64 (s + 8#64) 14#64 ⋆ bytes (s + 32#64) lkKernelFreshBytes ⋆ R) m →
+      lkStringMemAt s (lkKernelFreshBytes.take 13) m := fun {s R m} hm => by
+    have hsp : bytes (s + 32#64) lkKernelFreshBytes =
+        (bytes (s + 32#64) (lkKernelFreshBytes.take 13) ⋆
+         bytes (s + 32#64 + BitVec.ofNat 64 (lkKernelFreshBytes.take 13).length) [0]) := by
+      have hlen : lkKernelFreshBytes = lkKernelFreshBytes.take 13 ++ [0] := by decide
+      rw [hlen]; unfold bytes; exact Mem.At_append_sep _ _ _ (by decide)
+    rw [hsp] at hm
+    refine ⟨by decide,
+      bytes (s + 32#64 + BitVec.ofNat 64 (lkKernelFreshBytes.take 13).length) [0] ⋆ R, ?_⟩
+    rw [show BitVec.ofNat 64 ((lkKernelFreshBytes.take 13).length + 1) = 14#64 by decide]; fperm hm
+  have hAfterPre : ∀ (m1 : Mem 64),
+      (lkDecodeModel.inv rt st0 roots ⋆
+       lkTcStateInitPreNgen stRaw rt pool envPtr (lkTcEnvVerTag envPtr ver0) ⋆ F) m1 →
+      lkCps lkNgenInitKernelFreshExtSpec (rt, stRaw + 24#64, ()) (fun (ok, ()) m2 =>
+        Q (if ok = 0#32 then 0#32 else 1#32, ()) m2) m1 := by
+    intro m1 hm1
+    let stNoNg : Mem 64 → Prop :=
+      cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆ cell64 (stRaw + 16#64) envPtr ⋆
+      lkExprMapMem (stRaw + 40#64) 0#64 0#64 0#64 ⋆ lkExprMapMem (stRaw + 64#64) 0#64 0#64 0#64 ⋆
+      lkExprMapMem (stRaw + 88#64) 0#64 0#64 0#64 ⋆ lkExprMapMem (stRaw + 112#64) 0#64 0#64 0#64 ⋆
+      lkExprMapMem (stRaw + 136#64) 0#64 0#64 0#64 ⋆ lkExprPsetMem (stRaw + 160#64) 0#64 0#64 0#64 ⋆
+      lkExprPsetMem (stRaw + 184#64) 0#64 0#64 0#64 ⋆
+      cell64 (stRaw + 208#64) (lkTcEnvVerTag envPtr ver0)
+    have hPreEq : lkTcStateInitPreNgen stRaw rt pool envPtr (lkTcEnvVerTag envPtr ver0) =
+        (region (stRaw + 24#64) 16 ⋆ stNoNg) := by
+      funext x; apply propext; unfold lkTcStateInitPreNgen; dsimp only [stNoNg]
+      constructor <;> intro hx <;> fperm hx
+    rw [hPreEq] at hm1
+    obtain ⟨mI, mR, huI, hdI, ⟨w0, hrl0, hnd0, hrc0, hwmem0⟩, hmR⟩ := sep_iff.mp (by fperm hm1 :
+      (lkDecodeModel.inv rt st0 roots ⋆ (region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F)) m1)
+    let Rw0 := lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆
+      lkHeapObjsMem st0.1 w0.addrs ⋆ lkHeapObjsMem LkHeapMap.empty []
+    have hm1Flat : (MultiHeapInv rt w0.regs w0.live ⋆ lkRtMetaMem rt w0.rm ⋆
+        region (stRaw + 24#64) 16 ⋆ (Rw0 ⋆ stNoNg ⋆ F)) m1 := by
+      have t := sep_iff.mpr ⟨mI, mR, huI, hdI, hwmem0, hmR⟩
+      unfold LkDecodeZoneData.mem at t; dsimp only [Rw0]; fperm t
+    refine ⟨w0.regs, w0.live, w0.rm, Rw0 ⋆ stNoNg ⋆ F, hm1Flat,
+      fun mOom _ hmOom => ?_, fun s m2 hs => ?_⟩
+    · simp only [↓reduceIte]
+      have hInvOom : (lkDecodeModel.inv rt st0 (bagAdd bagEmpty roots) ⋆
+          (lkNameGenMem (stRaw + 24#64) 1#64 0#64 ⋆ stNoNg ⋆ F)) mOom := by
+        rw [bagAdd_empty_left]
+        have t : (w0.mem ⋆ (lkNameGenMem (stRaw + 24#64) 1#64 0#64 ⋆ stNoNg ⋆ F)) mOom := by
+          unfold LkDecodeZoneData.mem; dsimp only [Rw0] at hmOom; fperm hmOom
+        exact sep_mono (fun _ hw => ⟨w0, hrl0, hnd0, hrc0, hw⟩) t
+      have hRegOom := lkTcStateMem_emptyCaches_to_region216_b (st := stRaw) (m := mOom)
+        (R := lkDecodeModel.inv rt st0 (bagAdd bagEmpty roots) ⋆ F)
+        (by unfold lkTcStateMem; dsimp only [stNoNg] at hInvOom; fperm hInvOom)
+      exact hOom st0 bagEmpty mOom ⟨fun _ _ _ h => h, fun _ _ _ h => h⟩ (by fperm hRegOom)
+    · rcases hs with ⟨regs1, cap1, _, hsNe, hsAl, hsNs, h46, hcap1, hlvNoneS, hm2⟩
+      have hcap1Fit : cap1 ≤ 2 ^ 64 := by rw [hcap1]; decide
+      obtain ⟨hSWf, hSCs, hSAtEq⟩ := lkKernelFresh_strObj_atPtr_b (s := s) h46 hcap1Fit
+      let sObj : LkHeapObj :=
+        { hdr := lkStrHdr, cap := cap1, pay := .string 14 14 13 lkKernelFreshBytes }
+      have hSMem : lkStringMemAt s (lkKernelFreshBytes.take 13) m2 := hStrMemAt (by fperm hm2)
+      have hBagNil : bagAdd (bagOfPtrList []) roots = roots := by
+        funext q; simp [bagOfPtrList, bagAdd, bagEmpty]
+      have hIns1 := lkDecodeInv_insert_fresh (consumed := []) (rest := roots)
+        (eo := sObj) (extraLive := AllocMap.insert w0.live s cap1) (liveMpz' := w0.rm.liveMpzLimbs)
+        w0 (by rw [hBagNil]; exact hrl0) hnd0 (by rw [hBagNil]; exact hrc0)
+        hsNe hsNs hsAl rfl hSWf hSCs (fun _ _ _ _ _ h => by cases h) hlvNoneS
+        (fun _ _ _ => rfl) (fun _ h => by cases h) (Or.inl ⟨rfl, rfl⟩)
+        (by dsimp only [Rw0] at hm2; rw [hSAtEq]; fperm hm2)
+      obtain ⟨_, hLe01, hm2Inv⟩ := hIns1
+      let st1 : DecodeSt := (st0.1.insert s sObj, st0.2)
+      have hp01 : lkDecodeModel.PreservesRoots st0 st1 roots :=
+        ⟨fun _ _ _ hd => lkDecodeDenNz_mono hLe01 hd, fun _ _ _ hl => hl⟩
+      obtain ⟨mI1, mR1, huI1, hdI1, ⟨w1, hrl1, hnd1, hrc1, hwmem1⟩, hmR1⟩ := sep_iff.mp hm2Inv
+      let Rw1 := lkDelStackMem w1.rm [] w1.dsRest w1.dsCapBytes ⋆
+        lkHeapObjsMem st1.1 w1.addrs ⋆ lkHeapObjsMem LkHeapMap.empty []
+      have hm2Flat : (MultiHeapInv rt w1.regs w1.live ⋆ lkRtMetaMem rt w1.rm ⋆
+          (Rw1 ⋆ region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F)) m2 := by
+        have t := sep_iff.mpr ⟨mI1, mR1, huI1, hdI1, hwmem1, hmR1⟩
+        unfold LkDecodeZoneData.mem at t; dsimp only [Rw1]; fperm t
+      refine ⟨1723#64, lkKernelFreshBytes.take 13, w1.regs, w1.live, w1.rm,
+        Rw1 ⋆ region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F,
+        by simp [lkNameHashAt, isTaggedScalar], hSMem, hm2Flat,
+        fun mOom _ hmOom => ?_, fun nm m3 hnm => ?_⟩
+      · have hmOomInv : (lkDecodeModel.inv rt st1 (bagAdd (bagSingle s) roots) ⋆
+            (region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F)) mOom := by
+          have t : (w1.mem ⋆ (region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F)) mOom := by
+            unfold LkDecodeZoneData.mem; dsimp only [Rw1] at hmOom; fperm hmOom
+          exact sep_mono (fun _ hw => ⟨w1, hrl1, hnd1, hrc1, hw⟩) t
+        obtain ⟨st1a, hp1a, _, hm1a⟩ := lkDecodeModel.scalar_intro rt st1
+          (bagAdd (bagSingle s) roots) 1#64 (.name .anonymous)
+          (region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F) mOom .nameAnon hmOomInv
+        refine Or.inr ⟨st1a, bagAdd (bagSingle s) roots, region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F,
+          hm1a, fun _ st2a ex2a m2a hp2a hm2a => ?_⟩
+        have hBagSw : bagAdd ex2a (bagAdd (bagSingle s) roots) =
+            bagAdd (bagSingle s) (bagAdd ex2a roots) := by
+          funext q; dsimp only [bagAdd]; omega
+        rw [hBagSw] at hm2a
+        refine Or.inr ⟨st2a, bagAdd ex2a roots, region (stRaw + 24#64) 16 ⋆ stNoNg ⋆ F,
+          hm2a, fun _ st3a ex3a m3a hp3a hm3a => ?_⟩
+        refine ⟨lkDecodeModel.inv rt st3a (bagAdd ex3a (bagAdd ex2a roots)) ⋆ stNoNg ⋆ F,
+          by fperm hm3a, ?_⟩
+        rw [ite_eq_left rfl]; intro m4a hm4a; simp only [↓reduceIte]
+        have hReg4 := lkTcStateMem_emptyCaches_to_region216_b (st := stRaw) (m := m4a)
+          (R := lkDecodeModel.inv rt st3a (bagAdd (bagAdd ex3a ex2a) roots) ⋆ F)
+          (by rw [bagAdd_assoc]; unfold lkTcStateMem; dsimp only [stNoNg] at hm4a; fperm hm4a)
+        have hp1a' : lkDecodeModel.PreservesRoots st1 st1a roots :=
+          ⟨fun q v hq hd => hp1a.1 q v (bagAdd_pos_right hq) hd, hp1a.2⟩
+        have hpAll : lkDecodeModel.PreservesRoots st0 st3a roots :=
+          hp01.trans (hp1a'.trans
+            ((hp2a.mono fun _ hq => bagAdd_pos_right hq).trans
+              (hp3a.mono fun _ hq => bagAdd_pos_right hq)))
+        exact hOom st3a (bagAdd ex3a ex2a) m4a hpAll (by fperm hReg4)
+      · rcases hnm with ⟨regs2, cap2, _, hnmNe, hnmAl, hnmNs, h32, hcap2, hlvNoneNm, hm3⟩
+        have hcap2Fit : cap2 ≤ 2 ^ 64 := by rw [hcap2]; decide
+        let hashV := lkMixHash 1723#64 (lkHashStrBytes (lkKernelFreshBytes.take 13) 11#64)
+        obtain ⟨hNWf, hNCs, hNAtEq⟩ := lkNameMkStr_ctorObj_atPtr_b
+          (p := nm) (pre := 1#64) (s := s) (hash := hashV) h32 hcap2Fit
+        let nmObj : LkHeapObj :=
+          { hdr := lkMkCtorHdr 1 2 8, cap := cap2
+          , pay := .ctor [1#64, s] (scalarToBytes i64 hashV) }
+        have hBagS : bagAdd (bagOfPtrList [s]) roots = bagAdd (bagSingle s) roots := by
+          funext q; simp [bagOfPtrList, bagAdd, bagEmpty]
+        have hIns2 := lkDecodeInv_insert_fresh (consumed := [s]) (rest := roots)
+          (eo := nmObj) (extraLive := AllocMap.insert w1.live nm cap2)
+          (liveMpz' := w1.rm.liveMpzLimbs)
+          w1 (by rw [hBagS]; exact hrl1) hnd1 (by rw [hBagS]; exact hrc1)
+          hnmNe hnmNs hnmAl rfl hNWf hNCs (fun _ _ _ _ _ h => by cases h) hlvNoneNm
+          (fun q _ hns => by
+            have hq1 : q ≠ 1#64 := fun h => by rw [h] at hns; cases hns
+            simp [nmObj, LkObjPayload.children, countPtr]; exact hq1.symm)
+          (fun c hc => by
+            simp only [nmObj, LkObjPayload.children, List.mem_cons, List.not_mem_nil,
+              or_false] at hc
+            rcases hc with rfl | rfl
+            · exact Or.inr (Or.inl (by decide))
+            · exact Or.inr (Or.inr ⟨sObj, lkHeapMap_insert_self _ _ _⟩))
+          (Or.inl ⟨rfl, rfl⟩)
+          (by dsimp only [Rw1] at hm3; rw [hNAtEq]; fperm hm3)
+        obtain ⟨_, hLe12, hm3Inv⟩ := hIns2
+        let st2 : DecodeSt := (st1.1.insert nm nmObj, st0.2)
+        have hp02 : lkDecodeModel.PreservesRoots st0 st2 roots :=
+          hp01.trans ⟨fun _ _ _ hd => lkDecodeDenNz_mono hLe12 hd, fun _ _ _ hl => hl⟩
+        have hNmDen : lkDecodeModel.denName st2 nm lkKernelFreshName := by
+          obtain ⟨sObj', hSt2S, hPay, hTag, _, _⟩ :=
+            hLe12 s sObj trivial (lkHeapMap_insert_self _ _ _)
+          have hSt2Nm : st2.1 nm = some nmObj := lkHeapMap_insert_self _ _ _
+          have hStr : LkStringRealizes st2.1 LkPersistMap.empty s (lkKernelFreshBytes.take 13) :=
+            ⟨hsNe, hsNs, by decide,
+              Or.inl ⟨sObj', 14, 14, 13, hSt2S, by rw [hTag]; simp [sObj, lkStrHdr, lkTagString],
+                by rw [hPay]; dsimp only [sObj]; congr 1, by decide⟩⟩
+          have hCtor : LkTwoZoneCtor st2.1 LkPersistMap.empty nm 1 [1#64, s]
+              (scalarToBytes i64 lkKernelFreshName.hash) :=
+            ⟨hnmNe, hnmNs,
+              Or.inl ⟨nmObj, hSt2Nm, by simp [nmObj, lkMkCtorHdr],
+                by simp [nmObj, lkMkCtorHdr], rfl⟩⟩
+          exact ⟨hnmNe, ⟨1#64, s, hCtor, rfl, hStr⟩⟩
+        refine ⟨lkDecodeModel.inv rt st2 (bagAdd (bagSingle nm) roots) ⋆ stNoNg ⋆ F,
+          by change (lkDecodeModel.inv rt st2 (bagAdd (bagSingle nm) roots) ⋆ _) m3 at hm3Inv
+             fperm hm3Inv, ?_⟩
+        rw [ite_eq_right hnmNe]; intro m4 hm4
+        simp only [show (1#32 : BitVec 32) ≠ 0#32 by decide, ↓reduceIte]
+        exact hOk nm st2 m4 hp02 hNmDen
+          (by unfold lkTcStateMem; dsimp only [stNoNg] at hm4; fperm hm4)
+  rcases hEnv with ⟨rfl, rfl⟩ | ⟨F', rfl⟩
+  · refine ⟨0#64, lkDecodeModel.inv rt st0 roots ⋆ F,
+      by simp only [↓reduceIte]; exact ⟨trivial, by fperm hm0⟩, fun m1 hm1 => ?_⟩
+    simp only [↓reduceIte] at hm1
+    exact hAfterPre m1 (by rw [lkTcEnvVerTag, ite_eq_left rfl]; fperm hm1)
+  · by_cases he : envPtr = 0#64
+    · subst he
+      refine ⟨0#64, lkDecodeModel.inv rt st0 roots ⋆ cell64 (0#64 + 40#64) ver0 ⋆ F',
+        by simp only [↓reduceIte]; exact ⟨trivial, by fperm hm0⟩, fun m1 hm1 => ?_⟩
+      simp only [↓reduceIte] at hm1
+      exact hAfterPre m1 (by rw [lkTcEnvVerTag, ite_eq_left rfl]; fperm hm1)
+    · refine ⟨ver0, lkDecodeModel.inv rt st0 roots ⋆ F',
+        by rw [ite_eq_right he]; fperm hm0, fun m1 hm1 => ?_⟩
+      rw [ite_eq_right he] at hm1
+      exact hAfterPre m1 (by fperm hm1)
+
 end
 
 /-! ## 5. Direct `#assert_std3` Hygiene Guards (100% Direct Public Coverage) -/
@@ -1726,5 +1978,7 @@ end
 #assert_std3 LkDecodeTcStateData.header
 #assert_std3 LkDecodeTcStateData.mem_base
 #assert_std3 lkTcStateDestroyExt_decode_any
+#assert_std3 lkKernelFreshName
+#assert_std3 lkTcStateInitExt_decode_witness_rich
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaTotalSafetyWpBase

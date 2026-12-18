@@ -50,7 +50,7 @@ open Accel.Hook.DispatchWp
 open Decode Kernel Wp Wp2
 open FullWpBadHdr FullWpL1Check FullWpL1Env2 FullWpDecode
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeHelpersWp2 UnivDecodeHelpersWp6
-open UnivDecodeHelpersWp7 UnivDecodeHelpersWp9
+open UnivDecodeHelpersWp7 UnivDecodeHelpersWp8 UnivDecodeHelpersWp9
 open UnivDecodeBridgeWpBase UnivDecodeBridgeWpOps UnivDecodeBridgeWp
 open UnivAddDeclIndWp
 open UnivArenaDriverWpBase UnivArenaDriverWpExt UnivArenaDriverWpPlain UnivArenaDriverWpModeV
@@ -238,21 +238,60 @@ private theorem lkDecodeTcStateData_preserve_on_mem {d : LkDecodeTcStateData}
   have h6 := hSet (by fperm h5 : (d.s1.mem stA (stPtr + 184#64) ⋆ _) m)
   fperm h6
 
+private theorem univPinArrayMem_mem_base_lp {pins : BitVec 64} {pes : List PinEntryTuple}
+    {m : Mem 64} (hpos : 1 ≤ pes.length) (hP : univPinArrayMem pins pes m) :
+    pins ∈ m := by
+  cases hpes : pes with
+  | nil => rw [hpes] at hpos; simp at hpos
+  | cons e0 rest =>
+    rw [hpes] at hP; unfold univPinArrayMem univPinEntryMem at hP
+    exact sep_mem_of_left hP fun _ h0 =>
+      sep_mem_of_left h0 fun _ h1 =>
+        sep_mem_of_left h1 fun _ h2 =>
+          sep_mem_of_left h2 fun _ h3 =>
+            sep_mem_of_left h3 fun _ hc => region_mem_base (by decide) (cell_to_region (b := 8) hc)
+
 public section
 
 /-! ## 1. Per-Declaration Total-Safety Obligation & Plain/Mode-V Hook Invariants -/
 
+/-- Root bag of all non-null Mode-V header & pin-entry heap objects (`rsl, ev, roH, pm, cw, cs`
+plus every `(name, expected)` pin entry pair). -/
+@[expose] def sfModeVRootsBag (rsl ev roH pm cw cs : BitVec 64)
+    (pes : List PinEntryTuple) : Bag :=
+  bagAdd (bagOfOpt rsl) (bagAdd (bagOfOpt ev) (bagAdd (bagOfOpt roH)
+    (bagAdd (bagOfOpt pm) (bagAdd (bagOfOpt cw) (bagAdd (bagOfOpt cs)
+      (bagOfPins (pes.map fun e => (e.1, e.2.1))))))))
+
+/-- Root-bag membership of all Mode-V header & pin-entry heap pointers inside `roots`. -/
+@[expose] def SfModeVRootsIn (rsl ev roH pm cw cs : BitVec 64)
+    (pes : List PinEntryTuple) (roots : Bag) : Prop :=
+  ∀ q, 0 < sfModeVRootsBag rsl ev roH pm cw cs pes q → 0 < roots q
+
+theorem modeVBlobDen_preserve_of_den {stA stB : DecodeSt}
+    {rsl ev roH pm cw cs : BitVec 64} {pes : List PinEntryTuple} {mvM : UnivModeVBlob}
+    {roots : Bag} (h : ModeVBlobDen lkDecodeModel stA rsl ev roH pm cw cs pes mvM)
+    (hden : ∀ q v, 0 < roots q → lkDecodeModel.den stA q v → lkDecodeModel.den stB q v)
+    (hsub : SfModeVRootsIn rsl ev roH pm cw cs pes roots) :
+    ModeVBlobDen lkDecodeModel stB rsl ev roH pm cw cs pes mvM :=
+  ModeVBlobDen.preserve (M := lkDecodeModel) (st' := (stB.1, stA.2)) h
+    ⟨hden, fun _ _ _ hl => hl⟩ hsub
+
 /-- **Universal Per-Declaration Total-Safety Obligation (`SfDeclStepTotalSafe`)**:
 the single per-declaration obligation parameterizing universal arena total safety:
-for any supported declaration `d` satisfying `DeclPre d` rooted in `restRoots`, one call to
+parameterized by loop-carried well-formedness invariants `EnvInv` and `TcInv` plus required
+outer heap roots `needRoots` (`bagEmpty` for Plain, `sfModeVRootsBag ...` for Mode-V)!
+For any supported declaration `d` satisfying `DeclPre d` rooted in `restRoots`, one call to
 `S_decl(rt, 0#64, stRaw, declPtr, 1#32, hooks)` terminates safely for BOTH `rc = 0#32` and
-`rc ≠ 0#32` (error/OOM), updating `envData`, `tcData`, and `HookInv` while preserving
-`lkDecodeModel.inv` (hence `LkLiveHeapInvCore` & `sfScratchOwn`), all outer roots `restRoots`,
-outer frame `F_frame`, and every outer raw allocation (`envRaw`, `stRaw`, `KeepRawHook`, and
-every block owned by `F_frame`)! -/
+`rc ≠ 0#32` (error/OOM), updating `envData`, `tcData`, and `HookInv` while preserving `EnvInv`,
+`TcInv`, `lkDecodeModel.inv`, all outer roots `restRoots`, outer frame `F_frame`, and every
+outer raw allocation (`envRaw`, `stRaw`, `KeepRawHook`, and every block owned by `F_frame`)! -/
 @[expose] def SfDeclStepTotalSafe
     (S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32])
     (DeclPre : LkDecl → Prop)
+    (EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop)
+    (TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop)
+    (needRoots : Bag)
     (rt hooks : BitVec 64)
     (HookInv : DecodeSt → Bag → Mem 64 → Prop)
     (KeepRawHook : BitVec 64 → Prop) : Prop :=
@@ -262,6 +301,8 @@ every block owned by `F_frame`)! -/
     (F_frame : Mem 64 → Prop) (m : Mem 64),
     rt ≠ 0#64 → envRaw ≠ 0#64 → stRaw ≠ 0#64 →
     SfSupportedDecl d → DeclPre d →
+    EnvInv st envRaw envData → TcInv st stRaw envRaw tcData →
+    (∀ q, 0 < needRoots q → 0 < restRoots q) →
     lkDecodeModel.denDecl st declPtr d → 0 < restRoots declPtr →
     (lkDecodeModel.inv rt st
         (bagAdd envData.bag (bagAdd tcData.bag (bagAdd hBag restRoots))) ⋆
@@ -272,6 +313,7 @@ every block owned by `F_frame`)! -/
         (envData' : LkDecodeEnvData) (tcData' : LkDecodeTcStateData),
         LkDecodePreservesOn st st' restRoots
           (fun q => q = envRaw ∨ q = stRaw ∨ KeepRawHook q ∨ ∀ mF, F_frame mF → q ∈ mF) ∧
+        EnvInv st' envRaw envData' ∧ TcInv st' stRaw envRaw tcData' ∧
         (lkDecodeModel.inv rt st'
             (bagAdd ex' (bagAdd envData'.bag (bagAdd tcData'.bag (bagAdd hBag' restRoots)))) ⋆
           envData'.mem st' envRaw ⋆ tcData'.mem st' stRaw rt 0#64 envRaw ⋆
@@ -279,47 +321,62 @@ every block owned by `F_frame`)! -/
 
 theorem SfDeclStepTotalSafe.mono_pre
     {S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32]} {P1 P2 : LkDecl → Prop}
-    {rt hooks : BitVec 64} {HookInv : DecodeSt → Bag → Mem 64 → Prop}
-    {KeepRawHook : BitVec 64 → Prop}
+    {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
+    {TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {needRoots : Bag} {rt hooks : BitVec 64}
+    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
     (hImp : ∀ d, P1 d → P2 d)
-    (h : SfDeclStepTotalSafe S_decl P2 rt hooks HookInv KeepRawHook) :
-    SfDeclStepTotalSafe S_decl P1 rt hooks HookInv KeepRawHook :=
+    (h : SfDeclStepTotalSafe S_decl P2 EnvInv TcInv needRoots rt hooks HookInv KeepRawHook) :
+    SfDeclStepTotalSafe S_decl P1 EnvInv TcInv needRoots rt hooks HookInv KeepRawHook :=
   fun envRaw stRaw declPtr d st restRoots hBag envData tcData F_frame m h1 h2 h3 h4 h5 =>
     h envRaw stRaw declPtr d st restRoots hBag envData tcData F_frame m h1 h2 h3 h4 (hImp d h5)
 
-/-- Frame-locality preservation condition for an abstract `HookInv` across outer raw frees. -/
-@[expose] def SfHookInvRawLocal (HookInv : DecodeSt → Bag → Mem 64 → Prop) : Prop :=
+/-- Frame-locality preservation condition for an abstract `HookInv` across outer root-preserving
+allocations and outer raw frees (preserving both `den` on `hb + restRoots` and `rawLive` on
+`mH`). -/
+@[expose] def SfHookInvLocal (restRoots : Bag)
+    (HookInv : DecodeSt → Bag → Mem 64 → Prop) : Prop :=
   ∀ {stA stB : DecodeSt} {hb : Bag} {mH : Mem 64},
     HookInv stA hb mH →
-    (∀ q sz tk, q ∈ mH → lkDecodeModel.rawLive stA q sz tk → lkDecodeModel.rawLive stB q sz tk) →
+    LkDecodePreservesOn stA stB (bagAdd hb restRoots) (fun q => q ∈ mH) →
     HookInv stB hb mH
+
+/-- Locality preservation condition for the Mode-V embedded `LkTcState` invariant `MvTcInv` across
+outer root-preserving allocations/frees that preserve `d.bag` and raw allocations in `mTc`. -/
+@[expose] def SfMvTcInvLocal (rt blk : BitVec 64)
+    (MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop) : Prop :=
+  ∀ {stA stB : DecodeSt} {mvEnv : BitVec 64} {d : LkDecodeTcStateData} {mTc : Mem 64},
+    d.mem stA blk rt 0#64 mvEnv mTc →
+    MvTcInv stA blk mvEnv d →
+    LkDecodePreservesOn stA stB d.bag (fun q => q ∈ mTc) →
+    MvTcInv stB blk mvEnv d
 
 /-- Plain-mode (`hooks = 0#64`) trivial hook-block invariant. -/
 @[expose] def sfPlainHookInv : DecodeSt → Bag → Mem 64 → Prop :=
   fun _ hb m => hb = bagEmpty ∧ emp m
 
-theorem sfPlainHookInv_rawLocal : SfHookInvRawLocal sfPlainHookInv :=
+theorem sfPlainHookInv_local (restRoots : Bag) : SfHookInvLocal restRoots sfPlainHookInv :=
   fun h _ => h
 
-/-- Mutable mid+tail (`232` B at `blk + 216 .. blk + 448`) of the `448`-byte Mode-V hook block:
-holds `LkSfHookCfg`, `LkSfWpTrigger`, `LkSfModeVCtx`, and `LkAccelHooks` with arbitrary `hits`,
-`misses`, `rejected`, `inHook`, `wpMode`, and scratch fields! -/
+/-- Quiescent mutable mid+tail (`232` B at `blk + 216 .. blk + 448`) of the `448`-byte Mode-V
+hook block: holds `LkSfHookCfg`, `LkSfWpTrigger`, `LkSfModeVCtx`, and quiescent `LkAccelHooks`
+(`inHook = 0#32`, `wpMode = 1#32`) with arbitrary `hits`, `misses`, `rejected`, and scratch! -/
 @[expose] def lkDecodeModeVBlkMidMem (blk rsl ev roH pm cw cs pins np pCb pExec hits : BitVec 64) :
     Mem 64 → Prop :=
   fun m =>
     ∃ (t0 t1 : BitVec 32) (t2 t3 t4 t5 t6 u8 u9 u10 u11 u12 : BitVec 64)
-      (inHook wpMode : BitVec 32) (misses rejected : BitVec 64),
+      (misses rejected : BitVec 64),
       (lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
        lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
        lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
          roH pm cw cs pExec u8 u9 u10 u11 u12 ⋆
-       lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) inHook wpMode hits misses rejected) m
+       lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 hits misses rejected) m
 
 theorem lkDecodeModeVBlkMidMem_to_region232 {blk rsl ev roH pm cw cs pins np pCb pExec hits :
     BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits ⋆ R) m) :
     (region (blk + 216#64) 232 ⋆ R) m := by
-  obtain ⟨m1, m2, hu, hd, ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, inH, wpM, ms, rj,
+  obtain ⟨m1, m2, hu, hd, ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, ms, rj,
     hmid⟩, hR⟩ := sep_iff.mp hm
   have hm0 := sep_iff.mpr ⟨m1, m2, hu, hd, hmid, hR⟩
   have h184 := lkSfModeVBlockMid_to_region184 (blk := blk) (m := m) (by fperm hm0)
@@ -328,29 +385,66 @@ theorem lkDecodeModeVBlkMidMem_to_region232 {blk rsl ev roH pm cw cs pins np pCb
     (by simp only [BitVec.add_assoc]; fperm h48)
   fperm h232
 
-/-- Mode-V (`hooks = blk + 400#64`) hook-block invariant over `blk` (`448` B): owns the embedded
-mutable `LkTcState` (`mvTc` at `blk + 0..216`) + `lkDecodeModeVBlkMidMem` (`blk + 216..448`). -/
-@[expose] def lkDecodeModeVBlkInv (rt blk rsl ev roH pm cw cs pins np pCb pExec : BitVec 64)
+/-- Mode-V (`hooks = blk + 400#64`) hook-block invariant over `blk` (`448` B) + `pins[0..np-1]`:
+owns the embedded mutable `LkTcState` (`mvTc` at `blk + 0..216` with existential `mvEnv : BitVec
+64` synced by `lk_sf_sync_ctx_env` and well-formedness predicate `MvTcInv`), quiescent
+`lkDecodeModeVBlkMidMem` (`inHook = 0#32 ∧ wpMode = 1#32`), and read-only `univPinArrayMem pins
+pes` backed by `ModeVBlobDen`! -/
+@[expose] def lkDecodeModeVBlkInv
+    (MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop)
+    (rt blk rsl ev roH pm cw cs pins np pCb pExec : BitVec 64)
+    (pes : List PinEntryTuple) (mvM : UnivModeVBlob)
     (st : DecodeSt) (hBag : Bag) (m : Mem 64) : Prop :=
-  ∃ (mvTc : LkDecodeTcStateData) (hits : BitVec 64),
+  1 ≤ np.toNat ∧ np.toNat ≤ 256 ∧ pins ≠ 0#64 ∧ pes.length = np.toNat ∧
+  ModeVBlobDen lkDecodeModel st rsl ev roH pm cw cs pes mvM ∧
+  ∃ (mvTc : LkDecodeTcStateData) (mvEnv hits : BitVec 64),
     hBag = mvTc.bag ∧
-    (mvTc.mem st blk rt 0#64 0#64 ⋆
-     lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits) m
+    MvTcInv st blk mvEnv mvTc ∧
+    (mvTc.mem st blk rt 0#64 mvEnv ⋆
+     lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits ⋆
+     univPinArrayMem pins pes) m
 
-theorem lkDecodeModeVBlkInv_rawLocal (rt blk rsl ev roH pm cw cs pins np pCb pExec : BitVec 64) :
-    SfHookInvRawLocal (lkDecodeModeVBlkInv rt blk rsl ev roH pm cw cs pins np pCb pExec) := by
-  intro stA stB hb mH ⟨mvTc, hits, hEq, hmH⟩ hraw
-  obtain ⟨m1, m2, hu, hd, hTc, hMid⟩ := sep_iff.mp hmH
+theorem lkDecodeModeVBlkInv_local
+    {MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {rt blk rsl ev roH pm cw cs pins np pCb pExec : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {restRoots : Bag}
+    (hMvLoc : SfMvTcInvLocal rt blk MvTcInv)
+    (hMvRoots : SfModeVRootsIn rsl ev roH pm cw cs pes restRoots) :
+    SfHookInvLocal restRoots
+      (lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec pes mvM) := by
+  intro stA stB hb mH ⟨h1, h2, h3, h4, hDen, mvTc, mvEnv, hits, hEq, hMvInv, hmH⟩ hp
+  subst hEq
+  obtain ⟨m1, m2, hu, hd, hTc, hRest⟩ := sep_iff.mp (by fperm hmH :
+    (mvTc.mem stA blk rt 0#64 mvEnv ⋆
+      (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits ⋆
+       univPinArrayMem pins pes)) mH)
+  have hSubM : ∀ q, q ∈ m1 → q ∈ mH := fun q hq => by
+    rw [← hu, union_eq, mem_union_iff]; exact Or.inl hq
   have hTc' := lkDecodeTcStateData_preserve_on_mem hTc fun q sz tk hq1 hl =>
-    hraw q sz tk (by rw [← hu, union_eq, mem_union_iff]; exact Or.inl hq1) hl
-  exact ⟨mvTc, hits, hEq, sep_iff.mpr ⟨m1, m2, hu, hd, hTc', hMid⟩⟩
+    hp.2 q sz tk (hSubM q hq1) hl
+  have hMvInv' : MvTcInv stB blk mvEnv mvTc :=
+    hMvLoc hTc hMvInv (hp.mono (fun _ hq => bagAdd_pos_left hq) hSubM)
+  have hDen' : ModeVBlobDen lkDecodeModel stB rsl ev roH pm cw cs pes mvM :=
+    modeVBlobDen_preserve_of_den hDen
+      (fun q v hq hd' => hp.1 q v (bagAdd_pos_right hq) hd') hMvRoots
+  refine ⟨h1, h2, h3, h4, hDen', mvTc, mvEnv, hits, rfl, hMvInv', ?_⟩
+  have t := sep_iff.mpr ⟨m1, m2, hu, hd, hTc', hRest⟩
+  fperm t
 
-theorem lkDecodeModeVBlkInv_mem_base {rt blk rsl ev roH pm cw cs pins np pCb pExec : BitVec 64}
-    {st : DecodeSt} {hb : Bag} {mH : Mem 64}
-    (h : lkDecodeModeVBlkInv rt blk rsl ev roH pm cw cs pins np pCb pExec st hb mH) :
-    blk ∈ mH := by
-  rcases h with ⟨mvTc, _, _, hm⟩
-  exact sep_mem_of_left hm fun _ htc => mvTc.mem_base htc
+theorem lkDecodeModeVBlkInv_mem_base
+    {MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {rt blk rsl ev roH pm cw cs pins np pCb pExec : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob}
+    {st : DecodeSt} {hb : Bag} {mH : Mem 64} {q : BitVec 64}
+    (h : lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec pes mvM st hb mH)
+    (hq : q = blk ∨ q = pins) :
+    q ∈ mH := by
+  rcases h with ⟨hnp1, _, _, hpesLen, _, mvTc, _, _, _, _, hm⟩
+  rcases hq with rfl | rfl
+  · exact sep_mem_of_left (by fperm hm : (mvTc.mem st q rt 0#64 _ ⋆ _) mH)
+      fun _ htc => mvTc.mem_base htc
+  · exact sep_mem_of_left (by fperm hm : (univPinArrayMem q pes ⋆ _) mH)
+      fun _ hp => univPinArrayMem_mem_base_lp (by omega) hp
 
 /-! ## 2. General Inductive Declaration-Loop Total Safety (`lkSfDeclLoopSpec`) -/
 
@@ -362,11 +456,14 @@ then the ENTIRE `ds.length`-iteration `lkSfDeclLoopSpec` terminates safely (on E
 `envData'`, `tcData'`, `HookInv`, `F_frame`, `restRoots`, and outer raw allocations! -/
 theorem lkSfDeclLoopSpec_univ_total_safe
     {S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32]} {DeclPre : LkDecl → Prop}
-    {rt envRaw stRaw declsPtr hooks : BitVec 64}
+    {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
+    {TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {needRoots : Bag} {rt envRaw stRaw declsPtr hooks : BitVec 64}
     {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
     (hDeclM : SpecMono S_decl)
     (hrtNe : rt ≠ 0#64) (henvNe : envRaw ≠ 0#64) (hstNe : stRaw ≠ 0#64)
-    (hStep : SfDeclStepTotalSafe S_decl DeclPre rt hooks HookInv KeepRawHook)
+    (hStep : SfDeclStepTotalSafe S_decl DeclPre EnvInv TcInv needRoots rt hooks
+      HookInv KeepRawHook)
     {fullPtrs : List (BitVec 64)} (hfit8 : fullPtrs.length * 8 < 2 ^ 64) :
     ∀ (idx : Nat) (remPtrs : List (BitVec 64)) (remDs : List LkDecl)
       (st0 : DecodeSt) (loopEx restRoots hBag : Bag)
@@ -375,6 +472,8 @@ theorem lkSfDeclLoopSpec_univ_total_safe
       remPtrs = fullPtrs.drop idx → idx ≤ fullPtrs.length →
       (hlen : remPtrs.length = remDs.length) →
       (∀ d ∈ remDs, SfSupportedDecl d ∧ DeclPre d) →
+      EnvInv st0 envRaw envData → TcInv st0 stRaw envRaw tcData →
+      (∀ q, 0 < needRoots q → 0 < restRoots q) →
       (∀ (j : Nat) (hj : j < remDs.length),
         lkDecodeModel.denDecl st0 (remPtrs[j]'(hlen ▸ hj)) (remDs[j]'hj) ∧
         0 < restRoots (remPtrs[j]'(hlen ▸ hj))) →
@@ -396,7 +495,7 @@ theorem lkSfDeclLoopSpec_univ_total_safe
   intro idx remPtrs
   induction remPtrs generalizing idx with
   | nil =>
-    intro remDs st0 loopEx restRoots hBag envData tcData F_rest m K _ _ _ _ _ hm hK
+    intro remDs st0 loopEx restRoots hBag envData tcData F_rest m K _ _ _ _ _ _ _ _ hm hK
     dsimp only [lkSfDeclLoopSpec]
     have hbagEq : bagAdd envData.bag (bagAdd tcData.bag (bagAdd hBag (bagAdd loopEx restRoots))) =
         bagAdd loopEx (bagAdd envData.bag (bagAdd tcData.bag (bagAdd hBag restRoots))) := by
@@ -404,7 +503,8 @@ theorem lkSfDeclLoopSpec_univ_total_safe
     rw [hbagEq] at hm
     exact hK 0#32 st0 loopEx hBag envData tcData m (LkDecodePreservesOn.refl _ _ _) hm
   | cons p ps ih =>
-    intro remDs st0 loopEx restRoots hBag envData tcData F_rest m K hdrop hle hlen hAll hDen hm hK
+    intro remDs st0 loopEx restRoots hBag envData tcData F_rest m K
+      hdrop hle hlen hAll hEnv0 hTc0 hNeed hDen hm hK
     cases remDs with
     | nil => simp at hlen
     | cons d ds =>
@@ -425,9 +525,10 @@ theorem lkSfDeclLoopSpec_univ_total_safe
       dsimp only [List.getElem_cons_zero] at hDenD hRootD
       have hStepPre := hStep envRaw stRaw p d st0 (bagAdd loopEx restRoots) hBag
         envData tcData (array64 declsPtr fullPtrs ⋆ F_rest) m hrtNe henvNe hstNe
-        hSupD hPreD hDenD (bagAdd_pos_right hRootD) (by fperm hm)
+        hSupD hPreD hEnv0 hTc0 (fun q hq => bagAdd_pos_right (hNeed q hq))
+        hDenD (bagAdd_pos_right hRootD) (by fperm hm)
       refine ⟨⟨_, hcell⟩, lkCps_mono hDeclM hStepPre fun ⟨rc, ⟨⟩⟩ m1 h1 => ?_⟩
-      rcases h1 with ⟨st1, ex1, hBag1, envData1, tcData1, hp1, hm1⟩
+      rcases h1 with ⟨st1, ex1, hBag1, envData1, tcData1, hp1, hEnv1, hTc1, hm1⟩
       have hp1R : LkDecodePreservesOn st0 st1 restRoots
           (fun q => q = envRaw ∨ q = stRaw ∨ KeepRawHook q ∨
             ∀ mA, (array64 declsPtr fullPtrs ⋆ F_rest) mA → q ∈ mA) :=
@@ -451,7 +552,7 @@ theorem lkSfDeclLoopSpec_univ_total_safe
         rw [hbag1b] at hm1
         exact ih (idx + 1) ds st1 (bagAdd ex1 loopEx) restRoots hBag1 envData1 tcData1 F_rest m1 K
           hpsEq (by omega) (by simpa using hlen)
-          (fun x hx => hAll x (List.mem_cons_of_mem _ hx))
+          (fun x hx => hAll x (List.mem_cons_of_mem _ hx)) hEnv1 hTc1 hNeed
           (fun j hj => by
             have ⟨hdj, hrj⟩ := hDen (j + 1) (Nat.succ_lt_succ hj)
             exact ⟨hp1R.1 _ _ hrj hdj, hrj⟩)
@@ -466,15 +567,23 @@ handles `c0_mheap_malloc(216)` OOM, `lkTcStateInitExtSpec` OOM, arbitrary-length
 `lkSfDeclLoopSpec`, `lkTcStateDestroyExt_decode_any`, and `c0_mheap_free(stRaw)`! -/
 theorem lkSfCheckDeclsHooksSpec_univ_total_safe
     {S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32]} {DeclPre : LkDecl → Prop}
-    {rt envRaw declsPtr hooks : BitVec 64}
+    {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
+    {TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {needRoots : Bag} {rt envRaw declsPtr hooks : BitVec 64}
     {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
-    (hDeclM : SpecMono S_decl) (hHookLoc : SfHookInvRawLocal HookInv)
-    (hHookMem : ∀ st hb mH q, HookInv st hb mH → KeepRawHook q → q ∈ mH)
-    (hrtNe : rt ≠ 0#64) (henvNe : envRaw ≠ 0#64)
-    (hStep : SfDeclStepTotalSafe S_decl DeclPre rt hooks HookInv KeepRawHook)
     {dPtrs : List (BitVec 64)} {ds : List LkDecl} {tokD : Option Nat}
     {st0 : DecodeSt} {restRoots hBag : Bag} {envData : LkDecodeEnvData}
     {F_outer : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
+    (hDeclM : SpecMono S_decl) (hHookLoc : SfHookInvLocal restRoots HookInv)
+    (hHookMem : ∀ st hb mH q, HookInv st hb mH → KeepRawHook q → q ∈ mH)
+    (hrtNe : rt ≠ 0#64) (henvNe : envRaw ≠ 0#64)
+    (hEnvPres : ∀ st, lkDecodeModel.PreservesRoots st0 st envData.bag → EnvInv st envRaw envData)
+    (hTcInit : ∀ (st : DecodeSt) (stRaw nm : BitVec 64), stRaw ≠ 0#64 → EnvInv st envRaw envData →
+      lkDecodeModel.denName st nm lkKernelFreshName →
+      TcInv st stRaw envRaw (LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw envData.ver)))
+    (hNeed : ∀ q, 0 < needRoots q → 0 < restRoots q)
+    (hStep : SfDeclStepTotalSafe S_decl DeclPre EnvInv TcInv needRoots rt hooks
+      HookInv KeepRawHook)
     (hdLen : dPtrs.length = ds.length) (hmax : ds.length ≤ 65536)
     (hAll : ∀ d ∈ ds, SfSupportedDecl d ∧ DeclPre d)
     (hDen : ∀ (i : Nat) (hi : i < ds.length),
@@ -559,7 +668,8 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
     fun stO mO hpO hmO => by
       dsimp only; rw [ite_eq_left rfl]
       obtain ⟨mH, hmO1, hH0⟩ := sep_tighten_l_lp (by fperm hmO : (HookInv st0 hBag ⋆ _) mO)
-      have hH' := hHookLoc hH0 fun q sz tk _ hl => hpO.2 q sz tk hl
+      have hH' := hHookLoc hH0 (LkDecodePreservesOn.of_preservesRoots
+        (hpO.mono fun _ hq => bagAdd_pos_right hq))
       have hmOE := envData.preserve (fun sz tk _ hl => hpO.2 _ sz tk hl)
         (by fperm hmO1 : (envData.mem st0 envRaw ⋆ _) mO)
       have hmO2 : (lkDecodeModel.inv rt stO (bagAdd bagEmpty (bagAdd envData.bag (bagAdd hBag
@@ -578,7 +688,8 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
   have h1Env := envData.preserve (fun sz tk _ hl => hp1.2 _ sz tk hl)
     (by fperm hm1 : (envData.mem st0 envRaw ⋆ _) m1)
   obtain ⟨mH1, h1H, hH1⟩ := sep_tighten_l_lp (by fperm h1Env : (HookInv st0 hBag ⋆ _) m1)
-  have hH1' := hHookLoc hH1 fun q sz tk _ hl => hp1.2 q sz tk hl
+  have hH1' := hHookLoc hH1 (LkDecodePreservesOn.of_preservesRoots
+    (hp1.mono fun _ hq => bagAdd_pos_right hq))
   have hm1' : (lkDecodeModel.inv rt st1 (bagAdd envData.bag (bagAdd hBag restRoots)) ⋆
       region stRaw 216 ⋆ (envData.mem st1 envRaw ⋆ HookInv st1 hBag ⋆
         lkDecodeModel.rawSlack stRaw 216 tokS ⋆ array64 declsPtr dPtrs ⋆ Popt ⋆ F_outer)) m1 := by
@@ -639,7 +750,9 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
       hStLiveT, by fperm hmTH, fun stF mF hpF hmF => ?_⟩
     have hmFE := envDataT.preserve (fun sz tk hes hl => hpF.2 _ sz tk (hStNeEnv hes) hl)
       (by fperm hmF : (envDataT.mem stT envRaw ⋆ _) mF)
-    have hHT' := hHookLoc hHT fun q sz tk hqm hl => hpF.2 q sz tk (hStNeH q hqm) hl
+    have hHT' := hHookLoc hHT
+      ⟨fun q v hq hd => hpF.1 q v (bagAdd_pos_right (bagAdd_pos_right hq)) hd,
+       fun q sz tk hqm hl => hpF.2 q sz tk (hStNeH q hqm) hl⟩
     have hmF' : (lkDecodeModel.inv rt stF
           (bagAdd exT (bagAdd envDataT.bag (bagAdd hBagT restRoots))) ⋆
         envDataT.mem stF envRaw ⋆ HookInv stF hBagT ⋆
@@ -666,12 +779,13 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
       exact hpF.2 q sz tk hneSt (hpT.2 q sz tk hk' (hp1.2 q sz tk hl))
     exact hRetOpt rc stF exT hBagT envDataT mF hpAll hmF'
   -- Initialize `LkTcState` at `stRaw`
-  refine lkTcStateInitExt_decode_witness (st0 := st1)
-    (roots := bagAdd envData.bag (bagAdd hBag restRoots)) (Or.inr ⟨envData.ver, _, hEnvVer⟩) hm1'
+  refine lkTcStateInitExt_decode_witness_rich (st0 := st1) (ver0 := envData.ver)
+    (roots := bagAdd envData.bag (bagAdd hBag restRoots)) (Or.inr ⟨_, hEnvVer⟩) hm1'
     (fun stO exO mO hpO hmO => by
       dsimp only; rw [ite_eq_left rfl]
       obtain ⟨mHO, hmOH, hHO⟩ := sep_tighten_l_lp (by fperm hmO : (HookInv st1 hBag ⋆ _) mO)
-      have hHO' := hHookLoc hHO fun q sz tk _ hl => hpO.2 q sz tk hl
+      have hHO' := hHookLoc hHO (LkDecodePreservesOn.of_preservesRoots
+        (hpO.mono fun _ hq => bagAdd_pos_right hq))
       have hmOE := envData.preserve (fun sz tk _ hl => hpO.2 _ sz tk hl)
         (by fperm hmOH : (envData.mem st1 envRaw ⋆ _) mO)
       have hmO2 : (lkDecodeModel.inv rt stO
@@ -685,10 +799,10 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
       exact hFreeSt 15#32 stO exO hBag envData mO
         (LkDecodePreservesOn.of_preservesRoots
           (hpO.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq))) hmO2)
-    (fun nm st2 ver m2 hp2 hm2 => by
+    (fun nm st2 m2 hp2 hNmDen hm2 => by
       dsimp only; rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
       refine ⟨dPtrs, hdLen.trans hdsToNat.symm, by rw [hdsToNat]; omega, ?_⟩
-      let tc0 := LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw ver)
+      let tc0 := LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw envData.ver)
       have hTc0Bag : bagAdd (bagSingle nm) (bagAdd envData.bag (bagAdd hBag restRoots)) =
           bagAdd envData.bag (bagAdd tc0.bag (bagAdd hBag (bagAdd bagEmpty restRoots))) := by
         rw [LkDecodeTcStateData.init_bag, bagAdd_empty_left]
@@ -696,10 +810,11 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
       rw [hTc0Bag] at hm2
       have hm2Tc := sep_mono (P := lkTcStateMem stRaw rt 0#64 envRaw nm 0#64
           0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
-          0#64 0#64 0#64 0#64 0#64 0#64 (lkTcEnvVerTag envRaw ver))
+          0#64 0#64 0#64 0#64 0#64 0#64 (lkTcEnvVerTag envRaw envData.ver))
         (fun _ h => LkDecodeTcStateData.init_mem st2 h) (by fperm hm2)
       obtain ⟨mH2, hm2H, hH2⟩ := sep_tighten_l_lp (by fperm hm2Tc : (HookInv st1 hBag ⋆ _) m2)
-      have hH2' := hHookLoc hH2 fun q sz tk _ hl => hp2.2 q sz tk hl
+      have hH2' := hHookLoc hH2 (LkDecodePreservesOn.of_preservesRoots
+        (hp2.mono fun _ hq => bagAdd_pos_right hq))
       have hm2E := envData.preserve (fun sz tk _ hl => hp2.2 _ sz tk hl)
         (by fperm hm2H : (envData.mem st1 envRaw ⋆ _) m2)
       have hmLoop0 : (lkDecodeModel.inv rt st2
@@ -713,11 +828,15 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
       have hp02 : lkDecodeModel.PreservesRoots st0 st2 restRoots :=
         (hp1.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)).trans
           (hp2.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq))
+      have hEnv2 : EnvInv st2 envRaw envData :=
+        hEnvPres st2 ((hp1.mono fun _ hq => bagAdd_pos_left hq).trans
+          (hp2.mono fun _ hq => bagAdd_pos_left hq))
+      have hTc2 : TcInv st2 stRaw envRaw tc0 := hTcInit st2 stRaw nm hstNe hEnv2 hNmDen
       -- Run the general inductive declaration loop!
       refine lkSfDeclLoopSpec_univ_total_safe hDeclM hrtNe henvNe hstNe hStep hfit8
         0 dPtrs ds st2 bagEmpty restRoots hBag envData tc0
         (lkDecodeModel.rawSlack stRaw 216 tokS ⋆ Popt ⋆ F_outer) m2 _
-        (by simp) (Nat.zero_le _) hdLen hAll
+        (by simp) (Nat.zero_le _) hdLen hAll hEnv2 hTc2 hNeed
         (fun j hj => let ⟨hdj, hrj⟩ := hDen j hj; ⟨hp02.1 _ _ hrj hdj, hrj⟩)
         hmLoop0 fun rc st3 ex3 hBag3 envData3 tcData3 m3 hp3 hm3 => ?_
       -- Destroy arbitrary mutated `tcData3` at `stRaw`!
@@ -753,12 +872,14 @@ theorem lkSfCheckDeclsHooksSpec_univ_total_safe
       have hm4E := envData3.preserve (fun sz tk hes hl =>
           hp4.2 envData3.es sz tk (Or.inr (hEnv3In hes)) hl)
         (by dsimp only [Ftc] at hm4; fperm hm4 : (envData3.mem st3 envRaw ⋆ _) m4)
-      have hH3' := hHookLoc hH3 fun q sz tk hqm hl =>
-        hp4.2 q sz tk (Or.inr fun mX hmX =>
-          sep_mem_of_left (by dsimp only [Ftc] at hmX; fperm hmX :
-            (Eq mH3 ⋆ (envData3.mem st3 envRaw ⋆ lkDecodeModel.rawSlack stRaw 216 tokS ⋆
-              array64 declsPtr dPtrs ⋆ Popt ⋆ F_outer)) mX)
-            fun _ heq => heq ▸ hqm) hl
+      have hH3' := hHookLoc hH3
+        ⟨fun q v hq hd => hp4.1 q v (bagAdd_pos_right (bagAdd_pos_right hq)) hd,
+         fun q sz tk hqm hl =>
+           hp4.2 q sz tk (Or.inr fun mX hmX =>
+             sep_mem_of_left (by dsimp only [Ftc] at hmX; fperm hmX :
+               (Eq mH3 ⋆ (envData3.mem st3 envRaw ⋆ lkDecodeModel.rawSlack stRaw 216 tokS ⋆
+                 array64 declsPtr dPtrs ⋆ Popt ⋆ F_outer)) mX)
+               fun _ heq => heq ▸ hqm) hl⟩
       have hm4' : (lkDecodeModel.inv rt st4 (bagAdd (bagAdd ex4 ex3)
             (bagAdd envData3.bag (bagAdd hBag3 restRoots))) ⋆
           region stRaw 216 ⋆ lkDecodeModel.rawSlack stRaw 216 tokS ⋆
@@ -846,15 +967,24 @@ allocates `envRaw` (handling OOM), initializes empty `LkEnv`, runs
 `lkEnvDestroyExt_decode_any`, and frees `envRaw`! -/
 theorem lkSfCheckFileFromEmptySpec_univ_total_safe
     {S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32]} {DeclPre : LkDecl → Prop}
-    {rt declsPtr hooks : BitVec 64}
+    {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
+    {TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {needRoots : Bag} {rt declsPtr hooks : BitVec 64}
     {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
-    (hDeclM : SpecMono S_decl) (hHookLoc : SfHookInvRawLocal HookInv)
-    (hHookMem : ∀ st hb mH q, HookInv st hb mH → KeepRawHook q → q ∈ mH)
-    (hrtNe : rt ≠ 0#64)
-    (hStep : SfDeclStepTotalSafe S_decl DeclPre rt hooks HookInv KeepRawHook)
     {dPtrs : List (BitVec 64)} {ds : List LkDecl} {tokD : Option Nat}
     {st0 : DecodeSt} {restRoots hBag : Bag}
     {F_outer : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
+    (hDeclM : SpecMono S_decl) (hHookLoc : SfHookInvLocal restRoots HookInv)
+    (hHookMem : ∀ st hb mH q, HookInv st hb mH → KeepRawHook q → q ∈ mH)
+    (hrtNe : rt ≠ 0#64)
+    (hEnvInit : ∀ st envRaw, envRaw ≠ 0#64 → EnvInv st envRaw LkDecodeEnvData.empty)
+    (hTcInit : ∀ (st : DecodeSt) (stRaw envRaw nm : BitVec 64),
+      stRaw ≠ 0#64 → envRaw ≠ 0#64 →
+      lkDecodeModel.denName st nm lkKernelFreshName →
+      TcInv st stRaw envRaw (LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw 0#64)))
+    (hNeed : ∀ q, 0 < needRoots q → 0 < restRoots q)
+    (hStep : SfDeclStepTotalSafe S_decl DeclPre EnvInv TcInv needRoots rt hooks
+      HookInv KeepRawHook)
     (hdLen : dPtrs.length = ds.length) (hmax : ds.length ≤ 65536)
     (hAll : ∀ d ∈ ds, SfSupportedDecl d ∧ DeclPre d)
     (hDen : ∀ (i : Nat) (hi : i < ds.length),
@@ -882,7 +1012,7 @@ theorem lkSfCheckFileFromEmptySpec_univ_total_safe
     fun stO mO hpO hmO => by
       dsimp only; rw [ite_eq_left rfl]
       obtain ⟨mHO, hmOH, hHO⟩ := sep_tighten_l_lp (by fperm hmO : (HookInv st0 hBag ⋆ _) mO)
-      have hHO' := hHookLoc hHO fun q sz tk _ hl => hpO.2 q sz tk hl
+      have hHO' := hHookLoc hHO (LkDecodePreservesOn.of_preservesRoots hpO)
       have hmOOpt := optRawArray64_preserve (fun t hl => hpO.2 _ _ t hl)
         (by fperm hmOH : (optRawArray64 lkDecodeModel st0 declsPtr dPtrs tokD ⋆ _) mO)
       have hmO2 : (lkDecodeModel.inv rt stO (bagAdd bagEmpty (bagAdd hBag restRoots)) ⋆
@@ -903,7 +1033,7 @@ theorem lkSfCheckFileFromEmptySpec_univ_total_safe
     (P := lkEnvFullMem envRaw 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64)
     (fun _ h => LkDecodeEnvData.empty_mem st1 h) hm2
   obtain ⟨mH1, hm2H, hH1⟩ := sep_tighten_l_lp (by fperm hm2Env : (HookInv st0 hBag ⋆ _) m2)
-  have hH1' := hHookLoc hH1 fun q sz tk _ hl => hp1.2 q sz tk hl
+  have hH1' := hHookLoc hH1 (LkDecodePreservesOn.of_preservesRoots hp1)
   have hm2Opt := optRawArray64_preserve (fun t hl => hp1.2 _ _ t hl)
     (by fperm hm2H : (optRawArray64 lkDecodeModel st0 declsPtr dPtrs tokD ⋆ _) m2)
   have hm2' : (lkDecodeModel.inv rt st1 (bagAdd LkDecodeEnvData.empty.bag (bagAdd hBag restRoots))
@@ -915,8 +1045,12 @@ theorem lkSfCheckFileFromEmptySpec_univ_total_safe
     have t := sep_mono (P := Eq mH1) (P' := HookInv st1 hBag) (fun _ h => h ▸ hH1')
       (by fperm hm2Opt)
     fperm t
-  refine lkSfCheckDeclsHooksSpec_univ_total_safe (HookInv := HookInv) (KeepRawHook := KeepRawHook)
-    hDeclM hHookLoc hHookMem hrtNe henvNe hStep hdLen hmax hAll
+  refine lkSfCheckDeclsHooksSpec_univ_total_safe (EnvInv := EnvInv) (TcInv := TcInv)
+    (needRoots := needRoots) (HookInv := HookInv) (KeepRawHook := KeepRawHook)
+    hDeclM hHookLoc hHookMem hrtNe henvNe
+    (fun st _ => hEnvInit st envRaw henvNe)
+    (fun st stRaw nm hstNe _ hNmDen => hTcInit st stRaw envRaw nm hstNe henvNe hNmDen)
+    hNeed hStep hdLen hmax hAll
     (fun i hi => let ⟨hdi, hri⟩ := hDen i hi; ⟨hp1.1 _ _ (bagAdd_pos_right hri) hdi, hri⟩)
     hm2' fun rc st2 ex2 hBag2 envData2 m3 hp2 hm3 => ?_
   -- Destroy arbitrary mutated `envData2` at `envRaw`, then free `envRaw`!
@@ -944,12 +1078,14 @@ theorem lkSfCheckFileFromEmptySpec_univ_total_safe
     (F := Fenv) (by dsimp only [Fenv]; fperm hm3H) fun st3 ex3 m4 hp3 hm4 => ?_
   have hEnvLive3 : lkDecodeModel.rawLive st3 envRaw 64 tokE :=
     hp3.2 envRaw 64 tokE (Or.inl rfl) (hp2.2 envRaw 64 tokE (Or.inl rfl) hEnvLive)
-  have hH2' := hHookLoc hH2 fun q sz tk hqm hl =>
-    hp3.2 q sz tk (Or.inr fun mX hmX =>
-      sep_mem_of_left (by dsimp only [Fenv] at hmX; fperm hmX :
-        (Eq mH2 ⋆ (optRawArray64 lkDecodeModel st2 declsPtr dPtrs tokD ⋆
-          lkDecodeModel.rawSlack envRaw 64 tokE ⋆ F_outer)) mX)
-        fun _ heq => heq ▸ hqm) hl
+  have hH2' := hHookLoc hH2
+    ⟨fun q v hq hd => hp3.1 q v (bagAdd_pos_right hq) hd,
+     fun q sz tk hqm hl =>
+       hp3.2 q sz tk (Or.inr fun mX hmX =>
+         sep_mem_of_left (by dsimp only [Fenv] at hmX; fperm hmX :
+           (Eq mH2 ⋆ (optRawArray64 lkDecodeModel st2 declsPtr dPtrs tokD ⋆
+             lkDecodeModel.rawSlack envRaw 64 tokE ⋆ F_outer)) mX)
+           fun _ heq => heq ▸ hqm) hl⟩
   have hm4Opt := optRawArray64_preserve
     (fun t hl => hp3.2 declsPtr (dPtrs.length * 8) t (Or.inr (hDeclInFenv hl.2.1)) hl)
     (by dsimp only [Fenv] at hm4; fperm hm4 :
@@ -982,7 +1118,9 @@ theorem lkSfCheckFileFromEmptySpec_univ_total_safe
   refine lkDecodeInv_mheap_free ⟨st3, bagAdd (bagAdd ex3 ex2) (bagAdd hBag2 restRoots), 64, tokE,
     Eq mH2 ⋆ optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆ F_outer, hEnvLive3,
     by rw [← bagAdd_assoc] at hm4Opt; fperm hm4Opt, fun st4 m5 hp4 hm5 => ?_⟩
-  have hH2'' := hHookLoc hH2' fun q sz tk hqm hl => hp4.2 q sz tk (hEnvNeH q hqm) hl
+  have hH2'' := hHookLoc hH2'
+    ⟨fun q v hq hd => hp4.1 q v (bagAdd_pos_right hq) hd,
+     fun q sz tk hqm hl => hp4.2 q sz tk (hEnvNeH q hqm) hl⟩
   have hm5Opt := optRawArray64_preserve
     (fun t hl => hp4.2 declsPtr (dPtrs.length * 8) t (hEnvNeDecl hl.2.1) hl)
     (by fperm hm5 : (optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆ _) m5)
@@ -1021,23 +1159,42 @@ theorem lkSfCheckFileFromEmptySpec_univ_total_safe
   exact hQ rc st4 (bagAdd ex3 ex2) hBag2 m5 hpAll hm5'
 
 /-- **Universal `lkSfCheckFileModeVSpec` Total Safety**:
-allocates `blk` (`448` B, handling OOM), initializes Mode-V `LkTcState` at `blk` (handling OOM),
-populates `LkSfHookCfg`/`LkSfWpTrigger`/`LkSfModeVCtx`, calls `lk_cpp0_accel_hooks_init`, runs
-`lkSfCheckFileFromEmptySpec_univ_total_safe`, stores final `hits` to `outHits` (handling BOTH
-`outHits = 0#64` and `outHits ≠ 0#64`), destroys arbitrary final Mode-V `LkTcState` at `blk`,
-and frees `blk`! -/
+allocates `blk` (`448` B, handling OOM), initializes Mode-V `LkTcState` at `blk` (handling OOM,
+exposing `_kernel_fresh` denotation for `MvTcInv`), populates `LkSfHookCfg`/`LkSfWpTrigger`/
+`LkSfModeVCtx`, calls `lk_cpp0_accel_hooks_init`, runs `lkSfCheckFileFromEmptySpec_univ_total_safe`
+with `univPinArrayMem pins pes` + `ModeVBlobDen` + `SfModeVRootsIn` + existential `mvEnv` inside
+Mode-V `HookInv`, stores final `hits` to `outHits`, destroys arbitrary final Mode-V `LkTcState`
+at `blk` (for arbitrary `mvEnv`), and frees `blk` while preserving `pins` and `F_outer`! -/
 theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
     {S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32]} {DeclPre : LkDecl → Prop}
+    {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
+    {TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
     {rt declsPtr mvPtr outHits pCb pExec rsl ev roH pm cw cs pins np : BitVec 64}
-    {padMv : BitVec 32}
+    {padMv : BitVec 32} {pes : List PinEntryTuple} {mvM : UnivModeVBlob}
+    {dPtrs : List (BitVec 64)} {ds : List LkDecl} {tokD : Option Nat}
+    {st0 : DecodeSt} {restRoots : Bag} {F_outer : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
     (hDeclM : SpecMono S_decl) (hrtNe : rt ≠ 0#64) (hmvNe : mvPtr ≠ 0#64)
     (hCb : ro.codeAddr "lk_sf_mode_v_cb" = some pCb)
     (hEx : ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec)
+    (hEnvInit : ∀ st envRaw, envRaw ≠ 0#64 → EnvInv st envRaw LkDecodeEnvData.empty)
+    (hTcInit : ∀ (st : DecodeSt) (stRaw envRaw nm : BitVec 64),
+      stRaw ≠ 0#64 → envRaw ≠ 0#64 →
+      lkDecodeModel.denName st nm lkKernelFreshName →
+      TcInv st stRaw envRaw (LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw 0#64)))
+    (hMvTcInit : ∀ (st : DecodeSt) (blk nm : BitVec 64),
+      blk ≠ 0#64 → lkDecodeModel.denName st nm lkKernelFreshName →
+      MvTcInv st blk 0#64 (LkDecodeTcStateData.init nm 0#64))
+    (hMvTcLoc : ∀ blk : BitVec 64, blk ≠ 0#64 → SfMvTcInvLocal rt blk MvTcInv)
+    (hnp1 : 1 ≤ np.toNat) (hnpLe : np.toNat ≤ 256) (hpinsNe : pins ≠ 0#64)
+    (hpesLen : pes.length = np.toNat)
+    (hMvDen : ModeVBlobDen lkDecodeModel st0 rsl ev roH pm cw cs pes mvM)
+    (hMvRoots : SfModeVRootsIn rsl ev roH pm cw cs pes restRoots)
     (hStep : ∀ blk : BitVec 64, blk ≠ 0#64 →
-      SfDeclStepTotalSafe S_decl DeclPre rt (blk + 400#64)
-        (lkDecodeModeVBlkInv rt blk rsl ev roH pm cw cs pins np pCb pExec) (fun q => q = blk))
-    {dPtrs : List (BitVec 64)} {ds : List LkDecl} {tokD : Option Nat}
-    {st0 : DecodeSt} {restRoots : Bag} {F_outer : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
+      SfDeclStepTotalSafe S_decl DeclPre EnvInv TcInv (sfModeVRootsBag rsl ev roH pm cw cs pes)
+        rt (blk + 400#64)
+        (lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec pes mvM)
+        (fun q => q = blk ∨ q = pins))
     (hdLen : dPtrs.length = ds.length) (hmax : ds.length ≤ 65536)
     (hAll : ∀ d ∈ ds, SfSupportedDecl d ∧ DeclPre d)
     (hDen : ∀ (i : Nat) (hi : i < ds.length),
@@ -1045,13 +1202,15 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
       0 < restRoots (dPtrs[i]'(hdLen ▸ hi)))
     (hm0 : (lkDecodeModel.inv rt st0 restRoots ⋆
       FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+      univPinArrayMem pins pes ⋆
       optRawArray64 lkDecodeModel st0 declsPtr dPtrs tokD ⋆
       (if outHits = 0#64 then emp else cell64 outHits 0#64) ⋆ F_outer) m0)
     (hQ : ∀ (rc : BitVec 32) (hits : BitVec 64) (stF : DecodeSt) (exF : Bag) (mF : Mem 64),
       LkDecodePreservesOn st0 stF restRoots
-        (fun q => (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) →
+        (fun q => q = pins ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) →
       (lkDecodeModel.inv rt stF (bagAdd exF restRoots) ⋆
         FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+        univPinArrayMem pins pes ⋆
         optRawArray64 lkDecodeModel stF declsPtr dPtrs tokD ⋆
         (if outHits = 0#64 then emp else cell64 outHits hits) ⋆ F_outer) mF →
       Q (rc, ()) mF) :
@@ -1068,6 +1227,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
   refine ⟨1#32, _, by unfold FullWpDecode.sfModeVSpecMem at hm0; fperm hm0, ?_⟩
   rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
   let Rmv := FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+    univPinArrayMem pins pes ⋆
     optRawArray64 lkDecodeModel st0 declsPtr dPtrs tokD ⋆
     (if outHits = 0#64 then emp else cell64 outHits 0#64) ⋆ F_outer
   refine lkDecodeInv_mheap_malloc ⟨by decide, st0, restRoots, Rmv, by dsimp only [Rmv]; fperm hm0,
@@ -1088,6 +1248,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
       (region (blk + 216#64) 184 ⋆ region (blk + 400#64) 48 ⋆
        lkDecodeModel.rawSlack blk 448 tokB ⋆
        FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+       univPinArrayMem pins pes ⋆
        optRawArray64 lkDecodeModel st1 declsPtr dPtrs tokD ⋆
        (if outHits = 0#64 then emp else cell64 outHits 0#64) ⋆ F_outer)) m1 := by
     have s1 := sf_region_split (a := blk) (n₁ := 216) (n₂ := 232) (by decide)
@@ -1098,10 +1259,12 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
   have hFreeBlk : ∀ (rc32 : BitVec 32) (hits0 : BitVec 64)
       (stT : DecodeSt) (exT : Bag) (mT : Mem 64),
       LkDecodePreservesOn st1 stT restRoots
-        (fun q => q = blk ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) →
+        (fun q => q = blk ∨ q = pins ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨
+          ∀ mO, F_outer mO → q ∈ mO) →
       (lkDecodeModel.inv rt stT (bagAdd exT restRoots) ⋆ region blk 448 ⋆
         lkDecodeModel.rawSlack blk 448 tokB ⋆
         FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+        univPinArrayMem pins pes ⋆
         optRawArray64 lkDecodeModel stT declsPtr dPtrs tokD ⋆
         (if outHits = 0#64 then emp else cell64 outHits hits0) ⋆ F_outer) mT →
       lkCps c0MheapFreeSpec (rt, blk, ()) (fun () mF => Q (rc32, ()) mF) mT := by
@@ -1113,6 +1276,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
           (lkDecodeModel.inv rt stT (bagAdd exT restRoots) ⋆
            lkDecodeModel.rawSlack blk 448 tokB ⋆
            FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+           univPinArrayMem pins pes ⋆
            (if outHits = 0#64 then emp else cell64 outHits hits0) ⋆ F_outer))) mT :=
         by fperm hmT
       exact sep_disjoint_mem_ne hsep (fun _ hr => region_mem_base (by decide) hr)
@@ -1128,6 +1292,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
               exact sep_mem_of_left hOpt.2.2 fun _ ha => array64_mem_base (by omega) ha)
     refine lkDecodeInv_mheap_free ⟨stT, bagAdd exT restRoots, 448, tokB,
       FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+      univPinArrayMem pins pes ⋆
       optRawArray64 lkDecodeModel stT declsPtr dPtrs tokD ⋆
       (if outHits = 0#64 then emp else cell64 outHits hits0) ⋆ F_outer,
       hBlkLiveT, by fperm hmT, fun stF mF hpF hmF => ?_⟩
@@ -1135,13 +1300,14 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
       (fun t hl => hpF.2 declsPtr (dPtrs.length * 8) t (hBlkNeDecl hl.2.1) hl)
       (by fperm hmF : (optRawArray64 lkDecodeModel stT declsPtr dPtrs tokD ⋆ _) mF)
     have hpAll : LkDecodePreservesOn st0 stF restRoots
-        (fun q => (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) :=
+        (fun q => q = pins ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) :=
       ⟨fun q v hq hd => hpF.1 q v (bagAdd_pos_right hq) (hpT.1 q v hq (hp1.1 q v hq hd)),
        fun q sz tk hk hl => hpF.2 q sz tk (hBlkFresh q sz tk hl)
          (hpT.2 q sz tk (Or.inr hk) (hp1.2 q sz tk hl))⟩
     exact hQ rc32 hits0 stF exT mF hpAll (by fperm hmFOpt)
   -- Initialize Mode-V `LkTcState` at `blk`
-  refine lkTcStateInitExt_decode_witness (st0 := st1) (roots := restRoots) (Or.inl rfl) hm1sp
+  refine lkTcStateInitExt_decode_witness_rich (st0 := st1) (ver0 := 0#64) (roots := restRoots)
+    (Or.inl ⟨rfl, rfl⟩) hm1sp
     (fun stO exO mO hpO hmO => by
       dsimp only; rw [ite_eq_left rfl]
       have hmOOpt := optRawArray64_preserve (fun t hl => hpO.2 _ _ t hl)
@@ -1150,7 +1316,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
       have h448 := sf_region_merge (a := blk) (n₁ := 400) (n₂ := 48) (by decide) (by fperm h400)
       exact hFreeBlk 15#32 0#64 stO exO mO
         (LkDecodePreservesOn.of_preservesRoots hpO) (by fperm h448))
-    (fun nm st2 ver m2 hp2 hm2 => by
+    (fun nm st2 m2 hp2 hNmDen hm2 => by
       dsimp only; rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
       obtain ⟨c0, c1, c2, c3, t0, t1, t2, t3, t4, t5, t6,
         u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, hm2Mid⟩ :=
@@ -1161,16 +1327,21 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
         by unfold FullWpDecode.sfModeVSpecMem at hm2Mid; unfold lkSfModeVSpecMem; fperm hm2Mid,
         fun m3 hm3 => ?_⟩
       refine ⟨_, by fperm hm3, fun m4 hm4 => ?_⟩
-      let mvTc0 := LkDecodeTcStateData.init nm (lkTcEnvVerTag 0#64 ver)
-      have hTc0Bag : bagSingle nm = mvTc0.bag := (LkDecodeTcStateData.init_bag nm _).symm
+      let mvTc0 := LkDecodeTcStateData.init nm 0#64
+      have hTc0Bag : bagSingle nm = mvTc0.bag := (LkDecodeTcStateData.init_bag nm 0#64).symm
       have hm4Opt := optRawArray64_preserve (fun t hl => hp2.2 _ _ t hl)
         (by fperm hm4 : (optRawArray64 lkDecodeModel st1 declsPtr dPtrs tokD ⋆ _) m4)
       have hm4Tc := sep_mono (P := lkTcStateMem blk rt 0#64 0#64 nm 0#64
           0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
-          0#64 0#64 0#64 0#64 0#64 0#64 (lkTcEnvVerTag 0#64 ver))
+          0#64 0#64 0#64 0#64 0#64 0#64 (lkTcEnvVerTag 0#64 0#64))
         (fun _ h => LkDecodeTcStateData.init_mem st2 h) (by fperm hm4Opt)
+      have hp02 : lkDecodeModel.PreservesRoots st0 st2 restRoots := hp1.trans hp2
+      have hMvDen2 : ModeVBlobDen lkDecodeModel st2 rsl ev roH pm cw cs pes mvM :=
+        modeVBlobDen_preserve_of_den hMvDen hp02.1 hMvRoots
+      have hMvInv0 : MvTcInv st2 blk 0#64 mvTc0 := hMvTcInit st2 blk nm hblkNe hNmDen
       have hm4Blk : (lkDecodeModel.inv rt st2 (bagAdd mvTc0.bag restRoots) ⋆
-          lkDecodeModeVBlkInv rt blk rsl ev roH pm cw cs pins np pCb pExec st2 mvTc0.bag ⋆
+          lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec pes mvM
+            st2 mvTc0.bag ⋆
           optRawArray64 lkDecodeModel st2 declsPtr dPtrs tokD ⋆
           (lkDecodeModel.rawSlack blk 448 tokB ⋆
            FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
@@ -1181,37 +1352,52 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
              lkSfWpTriggerMem (blk + 248#64) 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
              lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
                roH pm cw cs pExec 0#64 0#64 0#64 0#64 0#64 ⋆
-             lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 0#64 0#64 0#64)) ⋆
+             lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 0#64 0#64 0#64) ⋆
+            univPinArrayMem pins pes) ⋆
             (lkDecodeModel.inv rt st2 (bagAdd mvTc0.bag restRoots) ⋆
              optRawArray64 lkDecodeModel st2 declsPtr dPtrs tokD ⋆
              lkDecodeModel.rawSlack blk 448 tokB ⋆
              FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
              (if outHits = 0#64 then emp else cell64 outHits 0#64) ⋆ F_outer))
             m4 := by
-          unfold FullWpDecode.sfModeVSpecMem; unfold lkSfModeVSpecMem at hm4Tc; fperm hm4Tc
+          unfold FullWpDecode.sfModeVSpecMem; unfold lkSfModeVSpecMem at hm4Tc
+          rw [show lkTcEnvVerTag 0#64 0#64 = 0#64 from rfl] at hm4Tc; fperm hm4Tc
         have hBlk := sep_mono
-          (P' := lkDecodeModeVBlkInv rt blk rsl ev roH pm cw cs pins np pCb pExec st2 mvTc0.bag)
-          (fun _ hx => ⟨mvTc0, 0#64, rfl,
-            sep_mono_r (fun _ hmid => ⟨0#32, 0#32, 0#64, 0#64, 0#64, 0#64, 0#64,
-              0#64, 0#64, 0#64, 0#64, 0#64, 0#32, 1#32, 0#64, 0#64, hmid⟩) hx⟩) hMid
+          (P' := lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec pes mvM
+            st2 mvTc0.bag)
+          (fun _ hx => ⟨hnp1, hnpLe, hpinsNe, hpesLen, hMvDen2, mvTc0, 0#64, 0#64, rfl, hMvInv0, by
+            have h1 := sep_mono (P' := lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb
+                pExec 0#64)
+              (fun _ hmid => ⟨0#32, 0#32, 0#64, 0#64, 0#64, 0#64, 0#64,
+                0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, hmid⟩)
+              (by fperm hx : ((lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+                lkSfWpTriggerMem (blk + 248#64) 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
+                lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+                  roH pm cw cs pExec 0#64 0#64 0#64 0#64 0#64 ⋆
+                lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 0#64 0#64 0#64) ⋆
+                (mvTc0.mem st2 blk rt 0#64 0#64 ⋆ univPinArrayMem pins pes)) _)
+            fperm h1⟩) hMid
         fperm hBlk
-      have hp02 : lkDecodeModel.PreservesRoots st0 st2 restRoots := hp1.trans hp2
       -- Run `lkSfCheckFileFromEmptySpec_univ_total_safe` with Mode-V `HookInv`!
       refine lkSfCheckFileFromEmptySpec_univ_total_safe
-        (HookInv := lkDecodeModeVBlkInv rt blk rsl ev roH pm cw cs pins np pCb pExec)
-        (KeepRawHook := fun q => q = blk) hDeclM
-        (lkDecodeModeVBlkInv_rawLocal rt blk rsl ev roH pm cw cs pins np pCb pExec)
-        (fun stX hbX mH q hH hq => hq ▸ lkDecodeModeVBlkInv_mem_base hH)
-        hrtNe (hStep blk hblkNe) hdLen hmax hAll
+        (EnvInv := EnvInv) (TcInv := TcInv) (needRoots := sfModeVRootsBag rsl ev roH pm cw cs pes)
+        (HookInv := lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec
+          pes mvM)
+        (KeepRawHook := fun q => q = blk ∨ q = pins) hDeclM
+        (lkDecodeModeVBlkInv_local (hMvTcLoc blk hblkNe) hMvRoots)
+        (fun stX hbX mH q hH hq => lkDecodeModeVBlkInv_mem_base hH hq)
+        hrtNe hEnvInit hTcInit hMvRoots (hStep blk hblkNe) hdLen hmax hAll
         (fun i hi => let ⟨hdi, hri⟩ := hDen i hi; ⟨hp02.1 _ _ hri hdi, hri⟩)
         hm4Blk fun rc st3 ex3 hBag3 m5 hp3 hm5 => ?_
       -- Unpack Mode-V hook block & optionally store `hits` to `outHits`, then destroy `blk`!
-      obtain ⟨mH3, hm5H, ⟨mvTc3, hits3, rfl, hBlk3⟩⟩ :=
+      obtain ⟨mH3, hm5H, ⟨_, _, _, _, _, mvTc3, mvEnv3, hits3, rfl, _, hBlk3⟩⟩ :=
         sep_tighten_l_lp (by fperm hm5 :
-          (lkDecodeModeVBlkInv rt blk rsl ev roH pm cw cs pins np pCb pExec st3 hBag3 ⋆ _) m5)
+          (lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec pes mvM
+            st3 hBag3 ⋆ _) m5)
       have hm5U : (lkDecodeModel.inv rt st3 (bagAdd mvTc3.bag (bagAdd ex3 restRoots)) ⋆
-          mvTc3.mem st3 blk rt 0#64 0#64 ⋆
+          mvTc3.mem st3 blk rt 0#64 mvEnv3 ⋆
           lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆
+          univPinArrayMem pins pes ⋆
           optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆
           lkDecodeModel.rawSlack blk 448 tokB ⋆
           FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
@@ -1223,8 +1409,9 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
         fperm t
       have hDestroyBlk : ∀ (hitsOut : BitVec 64) (m6 : Mem 64),
           (lkDecodeModel.inv rt st3 (bagAdd mvTc3.bag (bagAdd ex3 restRoots)) ⋆
-            mvTc3.mem st3 blk rt 0#64 0#64 ⋆
+            mvTc3.mem st3 blk rt 0#64 mvEnv3 ⋆
             lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆
+            univPinArrayMem pins pes ⋆
             optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆
             lkDecodeModel.rawSlack blk 448 tokB ⋆
             FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
@@ -1233,6 +1420,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
             lkCps c0MheapFreeSpec (rt, blk, ()) (fun () m8 => Q (rc, ()) m8) m7) m6 := by
         intro hitsOut m6 hm6
         let Fblk := lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆
+          univPinArrayMem pins pes ⋆
           optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆
           lkDecodeModel.rawSlack blk 448 tokB ⋆
           FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
@@ -1241,6 +1429,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
           sep_mem_of_left (by dsimp only [Fblk] at hmX; fperm hmX :
             (optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆
               (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆
+               univPinArrayMem pins pes ⋆
                lkDecodeModel.rawSlack blk 448 tokB ⋆
                FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
                (if outHits = 0#64 then emp else cell64 outHits hitsOut) ⋆ F_outer)) mX)
@@ -1254,6 +1443,15 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
               | some _ =>
                 rw [htk] at hOpt
                 exact sep_mem_of_left hOpt.2.2 fun _ ha => array64_mem_base (by omega) ha
+        have hPinsInFblk : ∀ mX, Fblk mX → pins ∈ mX := fun mX hmX =>
+          sep_mem_of_left (by dsimp only [Fblk] at hmX; fperm hmX :
+            (univPinArrayMem pins pes ⋆
+              (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆
+               optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆
+               lkDecodeModel.rawSlack blk 448 tokB ⋆
+               FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
+               (if outHits = 0#64 then emp else cell64 outHits hitsOut) ⋆ F_outer)) mX)
+            fun _ hP => univPinArrayMem_mem_base_lp (by omega) hP
         refine lkTcStateDestroyExt_decode_any (st0 := st3) (rest := bagAdd ex3 restRoots)
           (F := Fblk) (by dsimp only [Fblk]; fperm hm6) fun st4 ex4 m7 hp4 hm7 => ?_
         have hm7Reg232 := lkDecodeModeVBlkMidMem_to_region232 (m := m7)
@@ -1265,15 +1463,19 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
           (by fperm hm7Reg448 : (optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆ _) m7)
         rw [← bagAdd_assoc] at hm7Opt
         have hp14 : LkDecodePreservesOn st1 st4 restRoots
-            (fun q => q = blk ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) := by
+            (fun q => q = blk ∨ q = pins ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨
+              ∀ mO, F_outer mO → q ∈ mO) := by
           have hp12' : LkDecodePreservesOn st1 st2 restRoots
-              (fun q => q = blk ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) :=
+              (fun q => q = blk ∨ q = pins ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨
+                ∀ mO, F_outer mO → q ∈ mO) :=
             LkDecodePreservesOn.of_preservesRoots hp2
           have hp23' : LkDecodePreservesOn st2 st3 restRoots
-              (fun q => q = blk ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) :=
+              (fun q => q = blk ∨ q = pins ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨
+                ∀ mO, F_outer mO → q ∈ mO) :=
             hp3.mono (fun _ h => h) fun q hq => by
-              rcases hq with rfl | hD | hO
-              · exact Or.inl rfl
+              rcases hq with rfl | rfl | hD | hO
+              · exact Or.inl (Or.inl rfl)
+              · exact Or.inl (Or.inr rfl)
               · exact Or.inr (Or.inl hD)
               · exact Or.inr (Or.inr fun mX hmO =>
                   sep_mem_of_left (by fperm hmO :
@@ -1281,15 +1483,18 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
                       FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
                       if outHits = 0#64 then emp else cell64 outHits 0#64)) mX) hO)
           have hp34' : LkDecodePreservesOn st3 st4 restRoots
-              (fun q => q = blk ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨ ∀ mO, F_outer mO → q ∈ mO) :=
+              (fun q => q = blk ∨ q = pins ∨ (declsPtr ≠ 0#64 ∧ q = declsPtr) ∨
+                ∀ mO, F_outer mO → q ∈ mO) :=
             hp4.mono (fun _ hq => bagAdd_pos_right hq) fun q hq => by
-              rcases hq with rfl | ⟨hdpNe, rfl⟩ | hO
+              rcases hq with rfl | rfl | ⟨hdpNe, rfl⟩ | hO
               · exact Or.inl rfl
+              · exact Or.inr hPinsInFblk
               · exact Or.inr (hDeclInFblk hdpNe)
               · exact Or.inr fun mX hmX =>
                   sep_mem_of_left (by dsimp only [Fblk] at hmX; fperm hmX :
                     (F_outer ⋆
                       (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆
+                       univPinArrayMem pins pes ⋆
                        optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆
                        lkDecodeModel.rawSlack blk 448 tokB ⋆
                        FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
@@ -1300,7 +1505,7 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
       · rw [ite_eq_left hoh]; exact hDestroyBlk 0#64 m5 hm5U
       · rw [ite_eq_right hoh]
         rw [ite_eq_right hoh] at hm5U
-        obtain ⟨mMid, hm5M, ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, inH, wpM, ms, rj,
+        obtain ⟨mMid, hm5M, ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, ms, rj,
           hmid⟩⟩ := sep_tighten_l_lp (by fperm hm5U :
           (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆ _) m5)
         have hm5C := sep_mono (P := Eq mMid) (fun _ h => h ▸ hmid) hm5M
@@ -1310,20 +1515,21 @@ theorem lkSfCheckFileModeVSpec_univ_total_safe {ro : RoState}
         refine hDestroyBlk hits3 m6 ?_
         have hmid6 : (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits3 ⋆
             (lkDecodeModel.inv rt st3 (bagAdd mvTc3.bag (bagAdd ex3 restRoots)) ⋆
-             mvTc3.mem st3 blk rt 0#64 0#64 ⋆
+             mvTc3.mem st3 blk rt 0#64 mvEnv3 ⋆
+             univPinArrayMem pins pes ⋆
              optRawArray64 lkDecodeModel st3 declsPtr dPtrs tokD ⋆
              lkDecodeModel.rawSlack blk 448 tokB ⋆
              FullWpDecode.sfModeVSpecMem mvPtr rsl ev roH pm cw cs pins np 1#32 padMv ⋆
              cell64 outHits hits3 ⋆ F_outer)) m6 :=
-          sep_mono (fun _ hx => ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, inH, wpM,
+          sep_mono (fun _ hx => ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12,
             ms, rj, by unfold lkAccelHooksMem; rw [h424]; fperm hx⟩)
             (by fperm hm6 : ((lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
               lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
               lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
                 roH pm cw cs pExec u8 u9 u10 u11 u12 ⋆
               cell64 (blk + 400#64) pCb ⋆ cell64 (blk + 400#64 + 8#64) (blk + 296#64) ⋆
-              cell (t := i32) (blk + 400#64 + 16#64) inH ⋆
-              cell (t := i32) (blk + 400#64 + 20#64) wpM ⋆
+              cell (t := i32) (blk + 400#64 + 16#64) 0#32 ⋆
+              cell (t := i32) (blk + 400#64 + 20#64) 1#32 ⋆
               cell64 (blk + 424#64) hits3 ⋆ cell64 (blk + 400#64 + 32#64) ms ⋆
               cell64 (blk + 400#64 + 40#64) rj) ⋆ _) m6)
         rw [ite_eq_right hoh]; fperm hmid6)
@@ -1332,15 +1538,19 @@ end
 
 /-! ## 4. Direct `#assert_std3` Hygiene Guards (100% Direct Public Coverage) -/
 
+#assert_std3 sfModeVRootsBag
+#assert_std3 SfModeVRootsIn
+#assert_std3 modeVBlobDen_preserve_of_den
 #assert_std3 SfDeclStepTotalSafe
 #assert_std3 SfDeclStepTotalSafe.mono_pre
-#assert_std3 SfHookInvRawLocal
+#assert_std3 SfHookInvLocal
+#assert_std3 SfMvTcInvLocal
 #assert_std3 sfPlainHookInv
-#assert_std3 sfPlainHookInv_rawLocal
+#assert_std3 sfPlainHookInv_local
 #assert_std3 lkDecodeModeVBlkMidMem
 #assert_std3 lkDecodeModeVBlkMidMem_to_region232
 #assert_std3 lkDecodeModeVBlkInv
-#assert_std3 lkDecodeModeVBlkInv_rawLocal
+#assert_std3 lkDecodeModeVBlkInv_local
 #assert_std3 lkDecodeModeVBlkInv_mem_base
 #assert_std3 lkSfDeclLoopSpec_univ_total_safe
 #assert_std3 lkSfCheckDeclsHooksSpec_univ_total_safe
