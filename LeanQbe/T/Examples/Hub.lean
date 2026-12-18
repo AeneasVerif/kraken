@@ -1457,6 +1457,14 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpLet
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpPi
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpRc
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpDecOom
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInst
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpNv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpRec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpRec2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
