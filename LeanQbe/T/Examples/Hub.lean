@@ -1481,6 +1481,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaCastBWpBa
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpCore

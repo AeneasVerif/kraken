@@ -149,8 +149,8 @@ theorem isDefEqCastB_mono_env {InBound : Nat → Prop} {bud bud' : VBudget} {env
   | defeq_cast _ _ ih1 ih2 => exact .defeq_cast ih1 ih2
   | ctx_conv hB _ _ ihA ihe => exact .ctx_conv hB ihA ihe
   | lam_congr_dom hB _ _ ihA ihL => exact .lam_congr_dom hB ihA ihL
-  | proj_coherence_prop _ _ _ _ ih1 ih2 ih3 ih4 =>
-    exact .proj_coherence_prop ih1 ih2 ih3 ih4
+  | proj_coherence_prop hlt hf1 hf2 hmin1 hmin2 _ _ _ _ _ ihe1 ihT1 ihT2 ihp1 ihp2 =>
+    exact .proj_coherence_prop hlt hf1 hf2 hmin1 hmin2 ihe1 ihT1 ihT2 ihp1 ihp2
   | proj_coherence_sort h1c hI hls1 hokI1 hRec hrls1 hokR1 hrls2 hokR2 hp1 hi1 hp2 hi2
       hf1 hir1 hf2 hir2 hmin1 hmin2 _ hBu1 hB1 hB2 _ _ _ _ _ _ _
       ihe1 iheTy1 ihHd1 ihMin1 ihHd2 ihMin2 ihp1 ihp2 =>
@@ -215,8 +215,20 @@ theorem isDefEqCastB_instL {InBound : Nat → Prop} {bud : VBudget} {env : VEnv}
   | lam_congr_dom hB _ _ ihA ihL =>
     simp only [VExpr.instL] at ihL ⊢
     exact .lam_congr_dom (by rwa [vLevel_eval_inst]) ihA ihL
-  | proj_coherence_prop _ _ _ _ ih1 ih2 ih3 ih4 =>
-    exact .proj_coherence_prop ih1 ih2 ih3 ih4
+  | @proj_coherence_prop _ I nf curIdx recLs1 recLs2 ps1 ps2 idxs1 idxs2 fT1 iT1 fT2 iT2
+      m1 m2 min1 min2 e1' e2' eTy1 pTy1 pTy2 hlt hf1 hf2 hmin1 hmin2 _ _ _ _ _
+      ihe1 ihT1 ihT2 ihp1 ihp2 =>
+    have hmi : ∀ (fT iT : List VExpr) (min : VExpr),
+        min = VExpr.lams (fT ++ iT) (.bvar (iT.length + (nf - 1 - curIdx))) →
+        min.instL ls = VExpr.lams (fT.map (·.instL ls) ++ iT.map (·.instL ls))
+          (.bvar ((iT.map (·.instL ls)).length + (nf - 1 - curIdx))) := by
+      intro fT iT min hm
+      rw [hm, lams_instL_tc, List.map_append]; simp [VExpr.instL]
+    rw [VExpr.instL_apps] at ihp1 ihp2
+    rw [VExpr.instL_apps, VExpr.instL_apps]
+    simp only [VExpr.instL, List.map_append, List.map_cons, List.map_nil] at ihp1 ihp2 ⊢
+    exact .proj_coherence_prop hlt (by simp [hf1]) (by simp [hf2])
+      (hmi fT1 iT1 min1 hmin1) (hmi fT2 iT2 min2 hmin2) ihe1 ihT1 ihT2 ihp1 ihp2
   | @proj_coherence_sort _ I np ni nf nrecs curIdx ls1 recLs1 recLs2
       ps1 ps2 idxs1 idxs2 m1 m2 min1 min2 _ _ _ _ fT1 iT1 fT2 iT2
       e1' e2' eTy1 uTy1 u1 u2 ici rci h1c hI hls1 hokI1 hRec
@@ -396,7 +408,9 @@ theorem isDefEqCastB_pi_inv_both {InBound : Nat → Prop} {bud : VBudget} {env :
     · obtain ⟨uA, uB, h1, h2, hA', hB'⟩ := ihe.2 A B hc
       exact ⟨uA, uB, h1, h2, .ctx_conv hBu hA hA', .ctx_conv (pre := A :: pre) hBu hA hB'⟩
   | lam_congr_dom _ _ _ _ _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
-  | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    exact ⟨fun _ _ hc => False.elim (apps_ne_forallE (by simp) hc),
+           fun _ _ hc => False.elim (apps_ne_forallE (by simp) hc)⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       _ _ _ _ =>
     exact ⟨fun _ _ hc => False.elim (apps_ne_forallE (by simp) hc),
@@ -493,7 +507,7 @@ theorem isDefEqCastB_app_inv_both {InBound : Nat → Prop} {bud : VBudget} {env 
     · obtain ⟨A, B, hf, ha⟩ := ihe.2 f a hc
       exact ⟨A, B, .ctx_conv hBu hA hf, .ctx_conv hBu hA ha⟩
   | lam_congr_dom _ _ _ _ _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
-  | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ ihp1 ihp2 => exact ⟨ihp1.1, ihp2.1⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       _ _ ihp1 ihp2 => exact ⟨ihp1.1, ihp2.1⟩
   | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -563,7 +577,9 @@ theorem isDefEqCastB_const_inv_both {InBound : Nat → Prop} {bud : VBudget} {en
   | defeq_cast _ _ ih1 _ => exact ih1
   | ctx_conv _ _ _ _ ihe => exact ihe
   | lam_congr_dom _ _ _ _ _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
-  | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    exact ⟨fun _ _ hc => False.elim (apps_ne_const (by simp) hc),
+           fun _ _ hc => False.elim (apps_ne_const (by simp) hc)⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       _ _ _ _ =>
     exact ⟨fun _ _ hc => False.elim (apps_ne_const (by simp) hc),
@@ -1302,19 +1318,189 @@ theorem proj_coherence_of_hasType {InBound : Nat → Prop} {bud : VBudget}
     hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hmin1 hmin2
     he12 hBu1 hBs heTy1 hTyEq hHd1 hMin1 hHd2 hMin2 hproj1 hproj2
 
+/-- Bounded `λ`-inversion invariant on `env.defeqs` (domain AND body typing). -/
+@[expose] def DefEqsLamInvCastB (InBound : Nat → Prop) (bud : VBudget) (env : VEnv)
+    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) : Prop :=
+  ∀ df us, env.defeqs df → us.length = df.uvars → bud.okDefEq df us →
+    let v := fun i => us.getD i 0
+    (∀ A b, df.lhs = .lam A b →
+      ∃ uA B, InBound (uA.eval v) ∧
+        HasTypeCastB InBound bud env oc df.uvars v [] A (.sort uA) ∧
+        HasTypeCastB InBound bud env oc df.uvars v [A] b B) ∧
+    (∀ A b, df.rhs = .lam A b →
+      ∃ uA B, InBound (uA.eval v) ∧
+        HasTypeCastB InBound bud env oc df.uvars v [] A (.sort uA) ∧
+        HasTypeCastB InBound bud env oc df.uvars v [A] b B)
+
+/-- Bounded both-endpoint `λ`-inversion across ALL 19 rules of `IsDefEqCastB` (`0` Church-Rosser,
+unconditionally closed on tightened `I.mkRec`-restricted `proj_coherence_prop`!). -/
+theorem isDefEqCastB_lam_inv_both {InBound : Nat → Prop} {bud : VBudget} {env : VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    (hcl : env.Closed) (hdf : DefEqsLamInvCastB InBound bud env oc)
+    (hcur : ∀ {I np ni nf nrecs curIdx}, oc I np ni nf nrecs curIdx → curIdx < nf)
+    {U : Nat} {v : Nat → Nat} {Γ : List VExpr} {e1 e2 T : VExpr}
+    (h : IsDefEqCastB InBound bud env oc U v Γ e1 e2 T) :
+    (∀ A b, e1 = .lam A b →
+      ∃ uA B, InBound (uA.eval v) ∧
+        HasTypeCastB InBound bud env oc U v Γ A (.sort uA) ∧
+        HasTypeCastB InBound bud env oc U v (A :: Γ) b B) ∧
+    (∀ A b, e2 = .lam A b →
+      ∃ uA B, InBound (uA.eval v) ∧
+        HasTypeCastB InBound bud env oc U v Γ A (.sort uA) ∧
+        HasTypeCastB InBound bud env oc U v (A :: Γ) b B) := by
+  induction h with
+  | bvar _ | sortDF _ _ _ _ | constDF _ _ _ _ _ _ _ | appDF _ _ | forallEDF _ _ _ _ =>
+    exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
+  | symm _ ih => exact ⟨ih.2, ih.1⟩
+  | trans _ _ ih1 ih2 => exact ⟨ih1.1, ih2.2⟩
+  | @lamDF _ A1 A2 b1 b2 B u hBu hA hb _ _ =>
+    refine ⟨fun _ _ hc => ?_, fun _ _ hc => ?_⟩
+    · injection hc with hAeq hbeq; subst hAeq; subst hbeq
+      exact ⟨u, B, hBu, .trans hA (.symm hA), .trans hb (.symm hb)⟩
+    · injection hc with hAeq hbeq; subst hAeq; subst hbeq
+      exact ⟨u, B, hBu, .trans (.symm hA) hA, .ctx_conv (pre := []) hBu hA (.trans (.symm hb) hb)⟩
+  | defeq _ _ _ _ ihe => exact ihe
+  | @beta Γ0 Adom b a _ _ _ _ _ ha _ ihb iha =>
+    refine ⟨(fun _ _ hc => nomatch hc), fun A' b' hc => ?_⟩
+    cases b with
+    | bvar j =>
+      cases j with
+      | zero =>
+        simp only [VExpr.inst, Nat.lt_irrefl, ↓reduceIte, VExpr.liftN_zero] at hc
+        exact iha.1 A' b' hc
+      | succ _ =>
+        simp only [VExpr.inst, Nat.not_lt_zero, ↓reduceIte, Nat.succ_ne_zero] at hc; cases hc
+    | sort _ | const _ _ | app _ _ | forallE _ _ => cases hc
+    | lam A0 b0 =>
+      simp only [VExpr.inst] at hc
+      injection hc with hAeq hbeq; subst hAeq; subst hbeq
+      obtain ⟨uA, B0, hBuA, hA0, hb0⟩ := ihb.1 A0 b0 rfl
+      refine ⟨uA, B0.inst a 1, hBuA, ?_, ?_⟩
+      · simpa [HasTypeCastB, VExpr.inst] using hA0.subst0 hcl hcur ha
+      · exact hb0.subst hcl hcur (.succ (.zero ha))
+  | @eta Γ0 f A B u hBu hf hA ihf _ =>
+    refine ⟨fun _ _ hc => ?_, ihf.1⟩
+    injection hc with hAeq hbeq; subst hAeq; subst hbeq
+    have hfW : HasTypeCastB InBound bud env oc U v (A :: Γ0)
+        (f.liftN 1 0) (.forallE (A.liftN 1 0) (B.liftN 1 1)) := by
+      simpa [HasTypeCastB, VExpr.liftN] using hf.liftN hcl hcur (CtxLift.zero (Δ := [A]) rfl)
+    exact ⟨u, _, hBu, hA, .appDF hfW (.bvar .zero)⟩
+  | proofIrrel _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | @extra Γ0 df ls hdfMem hlen hwfL hok =>
+    have hclD := hcl.2 df hdfMem
+    have hinv := hdf df (ls.map (VLevel.eval v)) hdfMem (by simp [hlen]) hok
+    refine ⟨fun A b hc => ?_, fun A b hc => ?_⟩
+    · cases hl : df.lhs with
+      | lam A0 b0 =>
+        rw [hl] at hc; simp only [VExpr.instL] at hc
+        injection hc with hAeq hbeq; subst hAeq; subst hbeq
+        obtain ⟨uA, B0, hBuA, hA0, hb0⟩ := hinv.1 A0 b0 hl
+        have hA1 := (isDefEqCastB_instL hwfL hA0).liftN hcl hcur (CtxLift.zero (Δ := Γ0) rfl)
+        have hb1 := (isDefEqCastB_instL hwfL hb0).liftN hcl hcur
+          (.succ (CtxLift.zero (Δ := Γ0) rfl))
+        have hclA : (A0.instL ls).ClosedN 0 := VExpr.closedN_instL (hl ▸ hclD.1.2).1
+        have hclb : (b0.instL ls).ClosedN 1 := VExpr.closedN_instL (hl ▸ hclD.1.2).2
+        simp only [List.map_nil, List.append_nil, VExpr.instL, VExpr.liftN,
+          VExpr.liftN_closed hclA, VExpr.liftN_closed hclb] at hA1 hb1
+        exact ⟨uA.inst ls, (B0.instL ls).liftN Γ0.length 1, by rwa [vLevel_eval_inst], hA1, hb1⟩
+      | bvar _ | sort _ | const _ _ | app _ _ | forallE _ _ => rw [hl] at hc; cases hc
+    · cases hr : df.rhs with
+      | lam A0 b0 =>
+        rw [hr] at hc; simp only [VExpr.instL] at hc
+        injection hc with hAeq hbeq; subst hAeq; subst hbeq
+        obtain ⟨uA, B0, hBuA, hA0, hb0⟩ := hinv.2 A0 b0 hr
+        have hA1 := (isDefEqCastB_instL hwfL hA0).liftN hcl hcur (CtxLift.zero (Δ := Γ0) rfl)
+        have hb1 := (isDefEqCastB_instL hwfL hb0).liftN hcl hcur
+          (.succ (CtxLift.zero (Δ := Γ0) rfl))
+        have hclA : (A0.instL ls).ClosedN 0 := VExpr.closedN_instL (hr ▸ hclD.2.1.2).1
+        have hclb : (b0.instL ls).ClosedN 1 := VExpr.closedN_instL (hr ▸ hclD.2.1.2).2
+        simp only [List.map_nil, List.append_nil, VExpr.instL, VExpr.liftN,
+          VExpr.liftN_closed hclA, VExpr.liftN_closed hclb] at hA1 hb1
+        exact ⟨uA.inst ls, (B0.instL ls).liftN Γ0.length 1, by rwa [vLevel_eval_inst], hA1, hb1⟩
+      | bvar _ | sort _ | const _ _ | app _ _ | forallE _ _ => rw [hr] at hc; cases hc
+  | defeq_cast _ _ ih1 _ => exact ih1
+  | @ctx_conv pre _ _ _ _ _ _ _ hBu hA _ _ ihe =>
+    refine ⟨fun A b hc => ?_, fun A b hc => ?_⟩
+    · obtain ⟨uA, B, h1, hA', hb'⟩ := ihe.1 A b hc
+      exact ⟨uA, B, h1, .ctx_conv hBu hA hA', .ctx_conv (pre := A :: pre) hBu hA hb'⟩
+    · obtain ⟨uA, B, h1, hA', hb'⟩ := ihe.2 A b hc
+      exact ⟨uA, B, h1, .ctx_conv hBu hA hA', .ctx_conv (pre := A :: pre) hBu hA hb'⟩
+  | @lam_congr_dom _ A1 A2 b _ u hBu hA _ _ ihL =>
+    refine ⟨ihL.1, fun _ _ hc => ?_⟩
+    injection hc with hAeq hbeq; subst hAeq; subst hbeq
+    obtain ⟨_, B, _, _, hb1⟩ := ihL.1 A1 b rfl
+    exact ⟨u, B, hBu, .trans (.symm hA) hA, .ctx_conv (pre := []) hBu hA hb1⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    exact ⟨fun _ _ hc => False.elim (apps_ne_lam (by simp) hc),
+           fun _ _ hc => False.elim (apps_ne_lam (by simp) hc)⟩
+  | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      _ _ _ _ =>
+    exact ⟨fun _ _ hc => False.elim (apps_ne_lam (by simp) hc),
+           fun _ _ hc => False.elim (apps_ne_lam (by simp) hc)⟩
+  | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      _ _ _ _ =>
+    exact ⟨fun _ _ hc => False.elim (apps_ne_lam (by simp) hc),
+           fun _ _ hc => False.elim (apps_ne_lam (by simp) hc)⟩
+
+/-- Bounded `λ`-inversion on `HasTypeCastB` across ALL 19 rules of `IsDefEqCastB`. -/
+theorem isDefEqCastB_lam_inv {InBound : Nat → Prop} {bud : VBudget} {env : VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    (hcl : env.Closed) (hdf : DefEqsLamInvCastB InBound bud env oc)
+    (hcur : ∀ {I np ni nf nrecs curIdx}, oc I np ni nf nrecs curIdx → curIdx < nf)
+    {U : Nat} {v : Nat → Nat} {Γ : List VExpr} {A b T : VExpr}
+    (h : HasTypeCastB InBound bud env oc U v Γ (.lam A b) T) :
+    ∃ uA B, InBound (uA.eval v) ∧
+      HasTypeCastB InBound bud env oc U v Γ A (.sort uA) ∧
+      HasTypeCastB InBound bud env oc U v (A :: Γ) b B :=
+  (isDefEqCastB_lam_inv_both hcl hdf hcur h).1 A b rfl
+
+/-- `Π`-domain equality across two `Π`-types of the same expression `f` under 19-rule
+`HasTypeCastB` (matching `SF-D4a`'s `TcInferCastBMeta.pi_dom_eq`, now unblocked by tightening
+`IsDefEqCastB.proj_coherence_prop` to `I.mkRec` projections!). -/
+@[expose] def PiDomEqCastB (InBound : Nat → Prop) (bud : VBudget) (env : VEnv)
+    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (v : Nat → Nat) : Prop :=
+  ∀ {U : Nat} {Γ : List VExpr} {f A1 B1 A2 B2 : VExpr},
+    HasTypeCastB InBound bud env oc U v Γ f (.forallE A1 B1) →
+    HasTypeCastB InBound bud env oc U v Γ f (.forallE A2 B2) →
+    ∃ uA, InBound (uA.eval v) ∧ IsDefEqCastB InBound bud env oc U v Γ A1 A2 (.sort uA)
+
+/-- Single-step β-reduction derived directly from `isDefEqCastB_app_inv` + `isDefEqCastB_lam_inv` +
+`PiDomEqCastB` (requiring **0** strong `lam_inv` / **0** `type_uniq`!). -/
+theorem isDefEqCastB_beta_one_of_lam_pi_dom {InBound : Nat → Prop} {bud : VBudget} {env : VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat}
+    (hcl : env.Closed) (happ : DefEqsAppInvCastB InBound bud env oc)
+    (hlam : DefEqsLamInvCastB InBound bud env oc)
+    (hcur : ∀ {I np ni nf nrecs curIdx}, oc I np ni nf nrecs curIdx → curIdx < nf)
+    (hpiDom : PiDomEqCastB InBound bud env oc v)
+    {U : Nat} {Γ : List VExpr} {D body a A : VExpr}
+    (hT : HasTypeCastB InBound bud env oc U v Γ (.app (.lam D body) a) A) :
+    IsDefEqCastB InBound bud env oc U v Γ (.app (.lam D body) a) (body.inst a 0) A := by
+  obtain ⟨B, C, hlamBC, haB⟩ := isDefEqCastB_app_inv hcl happ hcur hT
+  obtain ⟨u, BodyT, hBu, hD, hbody⟩ := isDefEqCastB_lam_inv hcl hlam hcur hlamBC
+  have hlamDB : HasTypeCastB InBound bud env oc U v Γ (.lam D body) (.forallE D BodyT) :=
+    .lamDF hBu hD hbody
+  obtain ⟨uDB, hBuDB, hDB⟩ := hpiDom hlamDB hlamBC
+  have haD : HasTypeCastB InBound bud env oc U v Γ a D := .defeq hBuDB (.symm hDB) haB
+  exact .defeq_cast (.beta hBu hD hbody haD) hT
+
 #assert_std3 addInduct_prefix_defeqs
 #assert_std3 isDefEqCastB_mono_env
 #assert_std3 isDefEqCastB_instL
 #assert_std3 DefEqsPiInvCastB
 #assert_std3 DefEqsAppInvCastB
 #assert_std3 DefEqsConstInvB
+#assert_std3 DefEqsLamInvCastB
 #assert_std3 isDefEqCastB_pi_inv_both
 #assert_std3 isDefEqCastB_app_inv_both
 #assert_std3 isDefEqCastB_const_inv_both
+#assert_std3 isDefEqCastB_lam_inv_both
 #assert_std3 isDefEqCastB_pi_inv
 #assert_std3 isDefEqCastB_pi_inv_cod
 #assert_std3 isDefEqCastB_app_inv
 #assert_std3 isDefEqCastB_const_inv
+#assert_std3 isDefEqCastB_lam_inv
+#assert_std3 PiDomEqCastB
+#assert_std3 isDefEqCastB_beta_one_of_lam_pi_dom
 #assert_std3 isDefEqCastB_apps_head_inv
 #assert_std3 isDefEqCastB_apps_prefix_inv
 #assert_std3 wfStd3BOneCtor_to_cum

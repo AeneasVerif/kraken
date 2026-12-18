@@ -616,10 +616,20 @@ theorem trProjFields_extract {env : VEnv} {U : Nat} {Γ : List VExpr}
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
     (U : Nat) (v : Nat → Nat) (Γ1 Γ2 : List VExpr)
     (sname : LkName) (idx : Nat) (e1' e2' eTy1 projE1 projE2 projTy1 projTy2 : VExpr) : Prop :=
-  (HasTypeCastB InBound bud env oc U v Γ1 projTy1 (.sort .zero) ∧
-   HasTypeCastB InBound bud env oc U v Γ2 projTy2 (.sort .zero) ∧
-   HasTypeCastB InBound bud env oc U v Γ1 projE1 projTy1 ∧
-   HasTypeCastB InBound bud env oc U v Γ2 projE2 projTy2) ∨
+  (∃ (nf : Nat) (recLs1 recLs2 : List VLevel)
+      (ps1 ps2 idxs1 idxs2 fieldTys1 ihTys1 fieldTys2 ihTys2 : List VExpr)
+      (m1 m2 min1 min2 : VExpr),
+    let I := lkNameToVName sname
+    idx < nf ∧ fieldTys1.length = nf ∧ fieldTys2.length = nf ∧
+    min1 = VExpr.lams (fieldTys1 ++ ihTys1) (.bvar (ihTys1.length + (nf - 1 - idx))) ∧
+    min2 = VExpr.lams (fieldTys2 ++ ihTys2) (.bvar (ihTys2.length + (nf - 1 - idx))) ∧
+    projE1 = VExpr.apps (.const I.mkRec recLs1) (ps1 ++ [m1, min1] ++ idxs1 ++ [e1']) ∧
+    projE2 = VExpr.apps (.const I.mkRec recLs2) (ps2 ++ [m2, min2] ++ idxs2 ++ [e2']) ∧
+    HasTypeCastB InBound bud env oc U v Γ1 e1' eTy1 ∧
+    HasTypeCastB InBound bud env oc U v Γ1 projTy1 (.sort .zero) ∧
+    HasTypeCastB InBound bud env oc U v Γ2 projTy2 (.sort .zero) ∧
+    HasTypeCastB InBound bud env oc U v Γ1 projE1 projTy1 ∧
+    HasTypeCastB InBound bud env oc U v Γ2 projE2 projTy2) ∨
   (∃ (np ni nf nrecs : Nat) (ls1 recLs1 recLs2 : List VLevel)
       (ps1 ps2 idxs1 idxs2 fieldTys1 ihTys1 fieldTys2 ihTys2 : List VExpr)
       (m1 m2 min1 min2 : VExpr) (uTy1 : VLevel),
@@ -649,19 +659,28 @@ theorem trProjCoh_of_trProj_prop {env : VEnv} {lkenv : LkEnv}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
     {U : Nat} {Γ1 Γ2 : List VExpr} {sname : LkName} {idx : Nat}
     {e1' e2' eTy1 eTy2 projE1 projE2 projTy1 projTy2 : VExpr}
+    (heTy1 : env.HasType U Γ1 e1' eTy1)
     (hp1 : TrProj env lkenv U Γ1 sname idx e1' eTy1 projE1 projTy1)
     (hp2 : TrProj env lkenv U Γ2 sname idx e2' eTy2 projE2 projTy2)
     (hPT1 : HasTypeCast env oc U Γ1 projTy1 (.sort .zero))
     (hPT2 : HasTypeCast env oc U Γ2 projTy2 (.sort .zero)) :
     TrProjCohB (fun _ => True) VBudget.top env oc U (fun _ => 0) Γ1 Γ2
       sname idx e1' e2' eTy1 projE1 projE2 projTy1 projTy2 := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hFields1⟩ := hp1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hFields2⟩ := hp2
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hT1⟩ :=
-    trProjFields_extract hFields1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hT2⟩ :=
-    trProjFields_extract hFields2
-  exact Or.inl ⟨hPT1, hPT2, isDefEq_to_cast hT1, isDefEq_to_cast hT2⟩
+  obtain ⟨iv1, c1, cv1, _, _, ps1, idxs1, _, _,
+    hFind1, hCtors1, hCFind1, _, _, _, _, _, _, _, _, _, _, hFields1⟩ := hp1
+  obtain ⟨iv2, c2, cv2, _, _, ps2, idxs2, _, _,
+    hFind2, hCtors2, hCFind2, _, _, _, _, _, _, _, _, _, _, hFields2⟩ := hp2
+  rw [hFind1] at hFind2; injection hFind2 with hInfo; injection hInfo with hivEq; subst hivEq
+  rw [hCtors1] at hCtors2; injection hCtors2 with hcEq; subst hcEq
+  rw [hCFind1] at hCFind2; injection hCFind2 with hCInfo; injection hCInfo with hcvEq; subst hcvEq
+  obtain ⟨_, _, _, _, recLs1, m1, min1, _, _, fT1, iT1,
+    _, _, _, _, _, _, _, hlt1, hf1, _, hmin1, hpe1, hT1⟩ := trProjFields_extract hFields1
+  obtain ⟨_, _, _, _, recLs2, m2, min2, _, _, fT2, iT2,
+    _, _, _, _, _, _, _, _, hf2, _, hmin2, hpe2, hT2⟩ := trProjFields_extract hFields2
+  simp only [Nat.zero_add] at hlt1 hmin1 hmin2
+  exact Or.inl ⟨cv1.numFields, recLs1, recLs2, ps1, ps2, idxs1, idxs2, fT1, iT1, fT2, iT2,
+    m1, m2, min1, min2, hlt1, hf1, hf2, hmin1, hmin2, hpe1, hpe2, isDefEq_to_cast heTy1,
+    hPT1, hPT2, isDefEq_to_cast hT1, isDefEq_to_cast hT2⟩
 
 /-- Construct unbounded `TrProjCohB` directly from `TrProj` for any non-recursive 1-ctor
 structure projecting a `Sort`-valued field (`0` `projTy1 ≡ projTy2`, `0` partial-app typing). -/
@@ -937,13 +956,16 @@ theorem trExprS_castB_coherent {InBound : Nat → Prop} {bud : VBudget} {env : V
     cases h2 with | proj he2 _ hproj2 =>
       have hcc := hΔ.toCtxConv
       rcases hpc _ _ _ _ _ _ he1 he2 hproj1 hproj2 with
-        ⟨hPT1, hPT2, hp1, hp2⟩ |
+        ⟨nf, recLs1, recLs2, ps1, ps2, idxs1, idxs2, fT1, iT1, fT2, iT2, m1, m2, min1, min2,
+          hlt, hf1, hf2, hmin1, hmin2, hpe1, hpe2, heTy1, hPT1, hPT2, hp1, hp2⟩ |
         ⟨np, ni, nf, nrecs, ls1, recLs1, recLs2, ps1, ps2, idxs1, idxs2, fT1, iT1, fT2, iT2,
           m1, m2, min1, min2, uTy1, h1c, hps1, hidxs1, hps2, hidxs2, hf1, hir1, hf2, hir2,
           hmin1, hmin2, hpe1, hpe2, heTy1, hBu1, hEqTy1, hp1, hp2, hSortOrEq⟩
-      · exact .defeq_cast
-          (.proj_coherence_prop hPT1 (isDefEqCastB_ctxConv hcc.symm hPT2) hp1
-            (isDefEqCastB_ctxConv hcc.symm hp2)) ht
+      · have he12 := ihE _ _ _ _ _ _ he1 he2 hproj1 hproj2 hΔ he1 he2 heTy1
+        subst hpe1; subst hpe2
+        exact .defeq_cast
+          (.proj_coherence_prop hlt hf1 hf2 hmin1 hmin2 he12 hPT1
+            (isDefEqCastB_ctxConv hcc.symm hPT2) hp1 (isDefEqCastB_ctxConv hcc.symm hp2)) ht
       · have he12 := ihE _ _ _ _ _ _ he1 he2 hproj1 hproj2 hΔ he1 he2 heTy1
         have hp2' := isDefEqCastB_ctxConv hcc.symm hp2
         rcases hSortOrEq with ⟨u1, u2, hB1, hB2, rfl, rfl⟩ | ⟨s, hBs, hTyEq⟩
@@ -1111,12 +1133,22 @@ structure TcEnvMetaCastB (InBound : Nat → Prop) (bud : VBudget) (env : VEnv)
     HasTypeCastB InBound bud env oc lps.length v Δ1.toVCtx e1 T →
     IsDefEqCastB InBound bud env oc lps.length v Δ1.toVCtx e1 e2 T
   tr_proj_prop : ∀ {U : Nat} {v : Nat → Nat} {Γ : List VExpr}
-      {projE1 projE2 projTy1 projTy2 : VExpr},
+      {I : VName} {nf curIdx : Nat} {recLs1 recLs2 : List VLevel}
+      {ps1 ps2 idxs1 idxs2 fT1 iT1 fT2 iT2 : List VExpr}
+      {m1 m2 min1 min2 e1' e2' eTy1 projTy1 projTy2 : VExpr},
+    curIdx < nf → fT1.length = nf → fT2.length = nf →
+    min1 = VExpr.lams (fT1 ++ iT1) (.bvar (iT1.length + (nf - 1 - curIdx))) →
+    min2 = VExpr.lams (fT2 ++ iT2) (.bvar (iT2.length + (nf - 1 - curIdx))) →
+    IsDefEqCastB InBound bud env oc U v Γ e1' e2' eTy1 →
     HasTypeCastB InBound bud env oc U v Γ projTy1 (.sort .zero) →
     HasTypeCastB InBound bud env oc U v Γ projTy2 (.sort .zero) →
-    HasTypeCastB InBound bud env oc U v Γ projE1 projTy1 →
-    HasTypeCastB InBound bud env oc U v Γ projE2 projTy2 →
-    IsDefEqCastB InBound bud env oc U v Γ projE1 projE2 projTy1
+    HasTypeCastB InBound bud env oc U v Γ
+      (VExpr.apps (.const I.mkRec recLs1) (ps1 ++ [m1, min1] ++ idxs1 ++ [e1'])) projTy1 →
+    HasTypeCastB InBound bud env oc U v Γ
+      (VExpr.apps (.const I.mkRec recLs2) (ps2 ++ [m2, min2] ++ idxs2 ++ [e2'])) projTy2 →
+    IsDefEqCastB InBound bud env oc U v Γ
+      (VExpr.apps (.const I.mkRec recLs1) (ps1 ++ [m1, min1] ++ idxs1 ++ [e1']))
+      (VExpr.apps (.const I.mkRec recLs2) (ps2 ++ [m2, min2] ++ idxs2 ++ [e2'])) projTy1
   tr_proj_sort : ∀ {U : Nat} {v : Nat → Nat} {Γ : List VExpr}
       {I : VName} {np ni nf nrecs curIdx : Nat} {ls1 recLs1 recLs2 : List VLevel}
       {ps1 ps2 idxs1 idxs2 : List VExpr} {m1 m2 min1 min2 : VExpr}
@@ -1180,7 +1212,8 @@ theorem tcEnvMetaCastB_of_wfStd3BOneCtor {InBound : Nat → Prop} {bud : VBudget
     rw [← trExprS_eq_of_noProj hnp h1 h2]; exact ht
   tr_defeq := fun _ hΔ h1 h2 hcoh ht =>
     trExprS_castB_coherent hwf.closed hpi happ hconst hwf.curIdx_lt hΔ h1 h2 hcoh ht
-  tr_proj_prop := fun ht1 ht2 he1 he2 => .proj_coherence_prop ht1 ht2 he1 he2
+  tr_proj_prop := fun hlt hf1 hf2 hm1 hm2 he12 ht1 ht2 he1 he2 =>
+    .proj_coherence_prop hlt hf1 hf2 hm1 hm2 he12 ht1 ht2 he1 he2
   tr_proj_sort := fun h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 hBu1 hB1 hB2 heTy h1 h2 =>
     proj_coherence_sort_of_hasType hwf.closed happ hconst hwf.curIdx_lt
       h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 hBu1 hB1 hB2 heTy h1 h2
@@ -1247,12 +1280,23 @@ structure TcEnvMetaCast (env : VEnv)
     TrExprSCohB (fun _ => True) VBudget.top env oc lkenv lps (fun _ => 0) Δ1 Δ2 e e1 e2 →
     HasTypeCast env oc lps.length Δ1.toVCtx e1 T →
     IsDefEqCast env oc lps.length Δ1.toVCtx e1 e2 T
-  tr_proj_prop : ∀ {lps : List LkName} {Δ : VLCtx} {projE1 projE2 projTy1 projTy2 : VExpr},
+  tr_proj_prop : ∀ {lps : List LkName} {Δ : VLCtx}
+      {I : VName} {nf curIdx : Nat} {recLs1 recLs2 : List VLevel}
+      {ps1 ps2 idxs1 idxs2 fT1 iT1 fT2 iT2 : List VExpr}
+      {m1 m2 min1 min2 e1' e2' eTy1 projTy1 projTy2 : VExpr},
+    curIdx < nf → fT1.length = nf → fT2.length = nf →
+    min1 = VExpr.lams (fT1 ++ iT1) (.bvar (iT1.length + (nf - 1 - curIdx))) →
+    min2 = VExpr.lams (fT2 ++ iT2) (.bvar (iT2.length + (nf - 1 - curIdx))) →
+    IsDefEqCast env oc lps.length Δ.toVCtx e1' e2' eTy1 →
     HasTypeCast env oc lps.length Δ.toVCtx projTy1 (.sort .zero) →
     HasTypeCast env oc lps.length Δ.toVCtx projTy2 (.sort .zero) →
-    HasTypeCast env oc lps.length Δ.toVCtx projE1 projTy1 →
-    HasTypeCast env oc lps.length Δ.toVCtx projE2 projTy2 →
-    IsDefEqCast env oc lps.length Δ.toVCtx projE1 projE2 projTy1
+    HasTypeCast env oc lps.length Δ.toVCtx
+      (VExpr.apps (.const I.mkRec recLs1) (ps1 ++ [m1, min1] ++ idxs1 ++ [e1'])) projTy1 →
+    HasTypeCast env oc lps.length Δ.toVCtx
+      (VExpr.apps (.const I.mkRec recLs2) (ps2 ++ [m2, min2] ++ idxs2 ++ [e2'])) projTy2 →
+    IsDefEqCast env oc lps.length Δ.toVCtx
+      (VExpr.apps (.const I.mkRec recLs1) (ps1 ++ [m1, min1] ++ idxs1 ++ [e1']))
+      (VExpr.apps (.const I.mkRec recLs2) (ps2 ++ [m2, min2] ++ idxs2 ++ [e2'])) projTy1
   tr_proj_sort : ∀ {lps : List LkName} {Δ : VLCtx}
       {I : VName} {np ni nf nrecs curIdx : Nat} {ls1 recLs1 recLs2 : List VLevel}
       {ps1 ps2 idxs1 idxs2 : List VExpr} {m1 m2 min1 min2 : VExpr}
@@ -1308,7 +1352,8 @@ theorem TcEnvMetaCast.of_tcEnvMetaCastB_top {env : VEnv}
   app_inv := fun h => hb.app_inv h
   tr_defeq_noProj := fun hd hnp h1 h2 ht => hb.tr_defeq_noProj hd hnp h1 h2 ht
   tr_defeq := fun hd hΔ h1 h2 hcoh ht => hb.tr_defeq hd hΔ h1 h2 hcoh ht
-  tr_proj_prop := fun ht1 ht2 he1 he2 => hb.tr_proj_prop ht1 ht2 he1 he2
+  tr_proj_prop := fun hlt hf1 hf2 hm1 hm2 he12 ht1 ht2 he1 he2 =>
+    hb.tr_proj_prop hlt hf1 hf2 hm1 hm2 he12 ht1 ht2 he1 he2
   tr_proj_sort := fun h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 heTy h1 h2 =>
     hb.tr_proj_sort h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 trivial trivial trivial
       heTy h1 h2

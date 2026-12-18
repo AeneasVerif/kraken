@@ -460,7 +460,7 @@ theorem isDefEqCastB_lift_closed0 {InBound bud env oc lkenv}
       | defeq_cast _ _ ih1 _ => exact ih1
       | ctx_conv _ _ _ _ ihe => exact ihe
       | lam_congr_dom _ _ _ ihA ihL => exact ⟨ihL.1, ⟨ihA.2, ihL.1.2⟩⟩
-      | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+      | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
       | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
           _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
       | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -1958,64 +1958,9 @@ theorem wcRecWhnfMajorH {Frame InBound bud env oc lkenv v okV rt pool st tc invH
     exact wcAdoptTcResH hext hl hfp hbr1 hm1 (fun hr0 => (hr hr0).1) herr
       fun hr0 => let ⟨hfr, r', hden, hdeq⟩ := hr hr0; hok raw r' H1 m1 hfr hm1 hden hdeq
 
-/-- Framed `.sort` fast-path callee contract for `lk_tc_infer` (mirrors `rank2_lkInfer_sort_ltH`
-in `UnivTcFullCicCore2.lean` so `to_cnstr_when_{K,structure}` handle `Sort 7` under `Sort 0..8`
-with ZERO `hSortBound`!). -/
-@[expose] def TcCalleeLkInferSortH (Frame : Type) (lps : List LkName) (tc : BitVec 64)
-    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (Γc : Env) (k : Nat) (Δ : VLCtx) : Prop :=
-  ∀ {H0 S0 Fr0 x xE uE u' m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
-    LiveExprIn H0 x xE → lkStripMData xE = .sort uE → lkLevelToVLevel lps uE = some u' →
-    (∀ r H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
-      (r ≠ 0#64 → FreshOwnedH H0 H1 S0 r ∧ LiveExprIn H1 r (.sort (.succ uE))) →
-      Q' (r, ()) m'') →
-    Γc "lk_tc_infer" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)
-
-/-- Framed `.sort` fast-path callee contract for `lk_tc_whnf` (mirrors `whnf_sort_ok`). -/
-@[expose] def TcCalleeLkWhnfSortH (Frame : Type) (lps : List LkName) (tc : BitVec 64)
-    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (Γc : Env) (k : Nat) (Δ : VLCtx) : Prop :=
-  ∀ {H0 S0 Fr0 x uE m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
-    LiveExprIn H0 x (.sort uE) →
-    (∀ r H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
-      (r ≠ 0#64 → FreshOwnedH H0 H1 S0 r ∧ LiveExprIn H1 r (.sort uE)) →
-      Q' (r, ()) m'') →
-    Γc "lk_tc_whnf" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)
-
-/-- Framed `.sort` fast-path callee contract for `lk_tc_whnf_core`. -/
-@[expose] def TcCalleeLkWhnfCoreSortH (Frame : Type) (lps : List LkName) (tc : BitVec 64)
-    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (Γc : Env) (k : Nat) (Δ : VLCtx) : Prop :=
-  ∀ {H0 S0 Fr0 x uE cr' cp' m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
-    LiveExprIn H0 x (.sort uE) →
-    (∀ r H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
-      (r ≠ 0#64 → FreshOwnedH H0 H1 S0 r ∧ LiveExprIn H1 r (.sort uE)) →
-      Q' (r, ()) m'') →
-    Γc "lk_tc_whnf_core" t2ii t1 (tc, x, cr', cp', ()) m' Q' (fun _ _ _ _ => False)
-
-/-- Framed cyclic callee contract for `lk_tc_is_def_eq` matching `EngineWpRecursor.recIsDefEqExt`'s
-exact tristate convention (`0#32 = false`, `2#32 = err`, any other code = `true`). -/
-@[expose] def TcCalleeLkIsDefEqTriH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
-    (env : SpecVEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
-    (tc : BitVec 64)
-    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (Γc : Env) (k : Nat) (lps : List LkName) (v : Nat → Nat) : Prop :=
-  ∀ {H0 S0 Fr0 Δ' t s tE sE t' s' T m' Q'}, invH H0 Fr0 Δ' lps k m' →
-    LiveFootprint H0 S0 → S0 t → S0 s → LiveExprIn H0 t tE → LiveExprIn H0 s sE →
-    lkExprLC tE → lkExprLC sE →
-    TrExprCohSub InBound bud env oc lkenv lps v Δ' tE →
-    TrExprCohSub InBound bud env oc lkenv lps v Δ' sE →
-    TrExprS env lkenv lps Δ' tE t' → TrExprS env lkenv lps Δ' sE s' →
-    TcDefEqPairCastB InBound bud env oc lps v Δ' tE sE t' s' T →
-    (∀ res H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ' lps k m'' →
-      (res ≠ 2#32 → res ≠ 0#32 →
-        IsDefEqCastB InBound bud env oc lps.length v Δ'.toVCtx t' s' T) →
-      Q' (res, ()) m'') →
-    Γc "lk_tc_is_def_eq" t3 [i32] (tc, t, s, ()) m' Q' (fun _ _ _ _ => False)
-
 /-- Tristate return-domain witness for `lk_tc_is_def_eq` (always satisfied by `cWrapExpB`, which
 only ever returns `0#32`, `1#32`, or `2#32`, bridging `TcCalleeLkIsDefEqH` to
-`TcCalleeLkIsDefEqTriH` for `EngineWpRecursor.recIsDefEqExt`). -/
+`UnivTcFullCicCic2.TcCalleeLkIsDefEqTriH` for `EngineWpRecursor.recIsDefEqExt`). -/
 @[expose] def LkIsDefEqRet012H (tc : BitVec 64) (Γc : Env) : Prop :=
   ∀ {t s m Q X},
     Γc "lk_tc_is_def_eq" t3 [i32] (tc, t, s, ()) m
@@ -2305,10 +2250,6 @@ end
 #assert_std3 wcRecIsPropExtH
 #assert_std3 wcRecInferExtH
 #assert_std3 wcRecWhnfMajorH
-#assert_std3 TcCalleeLkInferSortH
-#assert_std3 TcCalleeLkWhnfSortH
-#assert_std3 TcCalleeLkWhnfCoreSortH
-#assert_std3 TcCalleeLkIsDefEqTriH
 #assert_std3 LkIsDefEqRet012H
 #assert_std3 tcCalleeLkIsDefEqTriH_of_ret012
 #assert_std3 lkStripMData_mkAppSpine_const_ne_sort

@@ -218,11 +218,17 @@ theorem proj_congr_of_trProjCohB {InBound : Nat → Prop} {bud : VBudget} {env :
     (hTeSe : IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx te' se' teTyB)
     (htT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx tN' A) :
     IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx tN' sN' A := by
-  rcases hcoh with ⟨hPT1, hPT2, hp1, hp2⟩ |
+  rcases hcoh with
+    ⟨nf, recLs1, recLs2, ps1, ps2, idxs1, idxs2, fT1, iT1, fT2, iT2, m1, m2, min1, min2,
+      hlt, hf1, hf2, hmin1, hmin2, hpe1, hpe2, heTy1, hPT1, hPT2, hp1, hp2⟩ |
     ⟨np, ni, nf, nrecs, ls1, recLs1, recLs2, ps1, ps2, idxs1, idxs2, fT1, iT1, fT2, iT2,
       m1, m2, min1, min2, uTy1, h1c, hps1, hidxs1, hps2, hidxs2, hf1, hir1, hf2, hir2,
       hmin1, hmin2, hpe1, hpe2, heTy1, hBu1, hEqTy1, hp1, hp2, hSortOrEq⟩
-  · exact hmE.metaCast.defeq_cast (hmE.metaCast.tr_proj_prop hPT1 hPT2 hp1 hp2) htT
+  · have he12 : IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx te' se' teTy :=
+      hmE.metaCast.defeq_cast hTeSe heTy1
+    subst hpe1; subst hpe2
+    exact hmE.metaCast.defeq_cast
+      (hmE.metaCast.tr_proj_prop hlt hf1 hf2 hmin1 hmin2 he12 hPT1 hPT2 hp1 hp2) htT
   · have he12 : IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx te' se' teTy :=
       hmE.metaCast.defeq_cast hTeSe heTy1
     subst hpe1; subst hpe2
@@ -237,14 +243,31 @@ theorem proj_congr_of_trProjCohB {InBound : Nat → Prop} {bud : VBudget} {env :
 /-- Discharge `proj_congr` directly from `TcCastMeta` for any `Prop`-typed projection pair. -/
 theorem proj_congr_of_prop {InBound : Nat → Prop} {bud : VBudget} {env : SpecVEnv}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
-    {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx} {tN' sN' A Ts : VExpr}
+    {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx}
+    {snN : LkName} {idxN : Nat} {te' se' teTy seTy teTyB tN' sN' tProjTy sProjTy A Ts : VExpr}
     (hmE : TcCastMeta InBound bud env oc lkenv)
+    (htrPT : TrProj env lkenv lps.length Δ.toVCtx snN idxN te' teTy tN' tProjTy)
+    (htrPS : TrProj env lkenv lps.length Δ.toVCtx snN idxN se' seTy sN' sProjTy)
+    (hTeSe : IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx te' se' teTyB)
     (hAP : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx A (.sort .zero))
     (hTsP : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx Ts (.sort .zero))
     (htT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx tN' A)
     (hsT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx sN' Ts) :
-    IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx tN' sN' A :=
-  hmE.metaCast.tr_proj_prop hAP hTsP htT hsT
+    IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx tN' sN' A := by
+  obtain ⟨iv1, c1, cv1, _, _, ps1, idxs1, _, _,
+    hFind1, hCtors1, hCFind1, _, _, _, _, _, _, _, _, _, _, hFields1⟩ := htrPT
+  obtain ⟨iv2, c2, cv2, _, _, ps2, idxs2, _, _,
+    hFind2, hCtors2, hCFind2, _, _, _, _, _, _, _, _, _, _, hFields2⟩ := htrPS
+  rw [hFind1] at hFind2; injection hFind2 with hInfo; injection hInfo with hivEq; subst hivEq
+  rw [hCtors1] at hCtors2; injection hCtors2 with hcEq; subst hcEq
+  rw [hCFind1] at hCFind2; injection hCFind2 with hCInfo; injection hCInfo with hcvEq; subst hcvEq
+  obtain ⟨_, _, _, _, recLs1, m1, min1, _, _, fT1, iT1,
+    _, _, _, _, _, _, _, hlt1, hf1, _, hmin1, hpe1, _⟩ := trProjFields_extract hFields1
+  obtain ⟨_, _, _, _, recLs2, m2, min2, _, _, fT2, iT2,
+    _, _, _, _, _, _, _, _, hf2, _, hmin2, hpe2, _⟩ := trProjFields_extract hFields2
+  simp only [Nat.zero_add] at hlt1 hmin1 hmin2
+  subst hpe1; subst hpe2
+  exact hmE.metaCast.tr_proj_prop hlt1 hf1 hf2 hmin1 hmin2 hTeSe hAP hTsP htT hsT
 
 /-- Unconditional `proj_congr` discharge when `lkenv` has no 1-constructor inductive. -/
 theorem proj_congr_of_noStruct {InBound : Nat → Prop} {bud : VBudget} {env : SpecVEnv}
@@ -1047,16 +1070,6 @@ theorem tcLowerCicDeltaCastOpsH_of_cicInvH
       Q' (ok, hv, r, err, ()) m'') →
     Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q' (fun _ _ _ _ => False)
 
-/-- Framed `.sort` fast-path callee contract for `lean__tc_try_unfold_proj_app`. -/
-@[expose] def TcCalleeUnfoldProjSortH (Frame : Type) (rt tc : BitVec 64)
-    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
-  ∀ {H0 S0 Fr0 x uE m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
-    LiveExprIn H0 x (.sort uE) →
-    (∀ ok hv r err H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
-      (ok = true → hv = true → False) → Q' (ok, hv, r, err, ()) m'') →
-    Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q' (fun _ _ _ _ => False)
-
 /-- Postcondition shape for `lean__tc_lazy_delta_reduction_step` matching `TcLowerDefEqInvH`. -/
 @[expose] def TcDeltaStepPostH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
     (env : SpecVEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
@@ -1698,7 +1711,6 @@ end
 #assert_std3 TcCalleeQuickDefEqH
 #assert_std3 TcCalleeDefEqArgsH
 #assert_std3 TcCalleeUnfoldProjH
-#assert_std3 TcCalleeUnfoldProjSortH
 #assert_std3 TcDeltaStepPostH
 #assert_std3 TcCalleeLazyDeltaStepH
 #assert_std3 TcCalleeReduceProjCoreH
