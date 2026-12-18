@@ -106,7 +106,10 @@ let stub (d : decl) =
         try Str.search_forward (Str.regexp "[ \t\n]begin[ \t\n]") t 0
         with Not_found -> failwith ("no body in " ^ t)
       in
-      String.sub t 0 (i + 1) ^ "begin\n    unreachable;\nend;"
+      (* A cut [impdef] function is no longer one: the lowering would make
+         it an oracle rather than a model failure. *)
+      let sg = Str.global_replace (Str.regexp "\\bimpdef ") "" (String.sub t 0 (i + 1)) in
+      sg ^ "begin\n    unreachable;\nend;"
   | _ ->
       failwith
         ("cannot cut " ^ ASTUtils.identifier_of_decl d

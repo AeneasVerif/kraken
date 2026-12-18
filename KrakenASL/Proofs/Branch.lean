@@ -519,7 +519,7 @@ theorem matches_bc (imm19 : BitVec 19) (cond : BitVec 4) :
 theorem condHolds_bits (cc : CondCode) (n z c v : Bool) (σ : St) (hn : σ.PSTATE.N = bit n) (hz : σ.PSTATE.Z = bit z)
     (hc : σ.PSTATE.C = bit c) (hv : σ.PSTATE.V = bit v) :
     (ConditionHolds ⟨4, BitVec.ofNat 4 cc.num⟩).run σ = .ok (cc.interp ⟨n, z, c, v⟩, σ) := by
-  obtain ⟨B1, B2, B3, B4, B5, P, B6⟩ := σ
+  obtain ⟨B1, B2, B3, B4, B5, B5', P, B6⟩ := σ
   obtain ⟨N, Z, C, V⟩ := P
   simp only at hn hz hc hv
   subst hn hz hc hv
@@ -529,11 +529,59 @@ theorem condHolds_run (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s,
     (ConditionHolds ⟨4, BitVec.ofNat 4 cc.num⟩).run σ = .ok (cc.interp s.status, σ) := by
   exact condHolds_bits cc _ _ _ _ σ hrel.n hrel.z hrel.c hrel.v
 
+/-- `PC64` read and passed on. -/
+theorem pc64_bind_run (σ : St) (F : Bits → M Unit) :
+    (do let x ← PC64; F x : M Unit).run σ = (F σ._PC).run σ := rfl
+
+/-- The shared tail of a conditional branch, not taken. Proved by rewriting rather than `simp`: the
+kernel would otherwise unfold `BranchNotTaken` and `BranchTo` to check the result. -/
+theorem condTail_false (σ : St) (h : Inv σ) (off : BitVec 64) :
+    (if false = true then do
+        let __do_lift ← PC64
+        BranchTo 64 (__do_lift.add ⟨64, off⟩) BranchType.BranchType_DIR true
+      else BranchNotTaken BranchType.BranchType_DIR true : M Unit).run σ =
+      arbIf (!false && σ.oracle_IsFeatureImplemented .FEAT_SPE)
+        (.ok ((), if false then takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + off) else σ)) := by
+  have e := branchNotTaken_run σ h BranchType.BranchType_DIR true
+  rw [ite_cond_eq_false _ _ (by decide), Bool.not_false, Bool.true_and]
+  rw [ite_cond_eq_false (α := St) _ _ (by decide)]
+  exact e
+
+/-- The shared tail of a conditional branch, taken (by rewriting, as for `condTail_false`). -/
+theorem condTail_true (σ : St) (h : Inv σ) (hpcw : σ._PC.w = 64) (off : BitVec 64) :
+    (if true = true then do
+        let __do_lift ← PC64
+        BranchTo 64 (__do_lift.add ⟨64, off⟩) BranchType.BranchType_DIR true
+      else BranchNotTaken BranchType.BranchType_DIR true : M Unit).run σ =
+      arbIf (!true && σ.oracle_IsFeatureImplemented .FEAT_SPE)
+        (.ok ((), if true then takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + off) else σ)) := by
+  have ht : (σ._PC.add ⟨64, off⟩) = ⟨64, σ._PC.v.setWidth 64 + off⟩ := by
+    generalize σ._PC = pc at hpcw ⊢
+    obtain ⟨pw, pv⟩ := pc
+    simp only at hpcw; subst hpcw
+    simp [Bits.add, Bits.like]
+  rw [if_pos rfl, if_pos (α := St) rfl, Bool.not_true, Bool.false_and, arbIf_false,
+    pc64_bind_run (F := fun x => BranchTo 64 (x.add ⟨64, off⟩) BranchType.BranchType_DIR true)]
+  rw [ht]
+  exact branchTo_run σ h _ rfl _ _
+
+/-- The shared tail of a conditional branch: branch when `b`, else fall through. -/
+theorem condTail_run (σ : St) (h : Inv σ) (hpcw : σ._PC.w = 64) (b : Bool) (off : BitVec 64) :
+    (if b = true then do
+        let __do_lift ← PC64
+        BranchTo 64 (__do_lift.add ⟨64, off⟩) BranchType.BranchType_DIR true
+      else BranchNotTaken BranchType.BranchType_DIR true : M Unit).run σ =
+      arbIf (!b && σ.oracle_IsFeatureImplemented .FEAT_SPE)
+        (.ok ((), if b then takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + off) else σ)) := by
+  cases b
+  · exact condTail_false σ h off
+  · exact condTail_true σ h hpcw off
+
 theorem bc_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
     (imm19 : BitVec 19) (cc : CondCode) :
     (instr_b_cond ⟨32, bCondWord imm19 (BitVec.ofNat 4 cc.num)⟩).run σ =
-      .ok ((), if cc.interp s.status then
-        takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + (imm19 ++ 0#2).signExtend 64) else σ) := by
+      arbIf (!cc.interp s.status && σ.oracle_IsFeatureImplemented .FEAT_SPE) (.ok ((), if cc.interp s.status then
+        takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + (imm19 ++ 0#2).signExtend 64) else σ)) := by
   obtain ⟨f1, f2, f3⟩ := fld_bc imm19 (BitVec.ofNat 4 cc.num)
   obtain ⟨hpcv, hpcw⟩ := pc_v s pc σ hrel
   unfold instr_b_cond
@@ -544,36 +592,28 @@ theorem bc_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
   rw [show ({ w := 19, v := imm19 } : Bits).concat (Bits.lit 2 0) = ⟨21, imm19 ++ 0#2⟩ from rfl, SE21]
   simp only [Outcome.ok_bind']
   rw [condHolds_run σ s pc hrel cc]
-  simp only [Outcome.ok_bind', ite_run]
-  cases cc.interp s.status
-  · simp only [Bool.false_eq_true, ite_false]
-    exact branchNotTaken_run σ h _ _
-  · simp only [ite_true, bind_run, pc64_run, Outcome.ok_bind']
-    have ht : (σ._PC.add ⟨64, BitVec.signExtend 64 (imm19 ++ 0#2)⟩) =
-        ⟨64, σ._PC.v.setWidth 64 + (imm19 ++ 0#2).signExtend 64⟩ := by
-      generalize σ._PC = pc at hpcw ⊢
-      obtain ⟨pw, pv⟩ := pc
-      simp only at hpcw; subst hpcw
-      simp [Bits.add, Bits.like]
-    rw [ht]
-    exact branchTo_taken σ h _ _ _
+  simp only [Outcome.ok_bind']
+  exact condTail_run σ h hpcw _ _
 
 /-- Soundness and completeness of a conditional branch, from the spec's and Kraken's outcomes:
 both take the branch, to the same target, exactly when `b` holds of Kraken's state. -/
 theorem cond_matches [Kraken.Labels] {w} (op : Operation w) (b : MachineData → Bool) (t : ConstExpr)
     (p : Std.Rco Int64) (e : Enc) (bt : BranchType) (k : Nat) (hk : 2 ≤ k) (hk2 : k + 2 ≤ 64)
     (hf : offsetFits k (branchOffset (·.interp! p) t) = true)
-    (harm : ∀ s σ, Setting s p σ → Arm.run e σ = .ok ((), if b s then takenPost σ bt
+    (harm : ∀ s σ, Setting s p σ → ∃ c, Arm.run e σ = arbIf c (.ok ((), if b s then takenPost σ bt
         (σ._PC.v.setWidth 64 + (offsetField k (branchOffset (·.interp! p) t) ++ 0#2).signExtend 64)
-        else fallPost σ))
+        else fallPost σ)))
     (hkr : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, op⟩ s p).All post ↔
         post ⟨s, if b s then t.evalBranchTarget p else p.upper⟩) :
     SoundFor ⟨w, op⟩ e p ∧ CompleteFor ⟨w, op⟩ e p := by
-  have key : ∀ s σ, Setting s p σ →
-      Arm.run e σ = .ok ((), if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec else fallPost σ) := by
+  have key : ∀ s σ, Setting s p σ → ∃ c,
+      Arm.run e σ = arbIf c (.ok ((), if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec
+        else fallPost σ)) := by
     intro s σ hs
     obtain ⟨hpcv, -⟩ := pc_v s _ σ hs.rel
-    rw [harm s σ hs, hpcv, off_field k hk hk2 _ hf, ← Int64.toBitVec_add, ← target_eq t p hs.len]
+    obtain ⟨c, hc⟩ := harm s σ hs
+    refine ⟨c, ?_⟩
+    rw [hc, hpcv, off_field k hk hk2 _ hf, ← Int64.toBitVec_add, ← target_eq t p hs.len]
   have post_ok : ∀ s σ, Setting s p σ →
       Inv (if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec else fallPost σ) ∧
       (if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec else fallPost σ).fixed = σ.fixed ∧
@@ -585,19 +625,22 @@ theorem cond_matches [Kraken.Labels] {w} (op : Operation w) (b : MachineData →
     · exact taken_ok s _ σ hs.inv hs.rel bt _
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
   · rw [hkr] at hk
-    rw [key s σ hs]
+    obtain ⟨c, hc⟩ := key s σ hs
+    rw [hc, arbIf_All]
     obtain ⟨hi, hfx, hr⟩ := post_ok s σ hs
     exact ⟨hi, hfx, _, hr, hk⟩
-  · rw [key s σ hs.toSetting] at ha
+  · obtain ⟨c, hc⟩ := key s σ hs.toSetting
+    rw [hc, arbIf_All] at ha
     rw [hkr]
     exact ha _ (post_ok s σ hs.toSetting).2.2
 
-theorem arm_run_cond (e : Enc) (σ : St) (b : Bool) (bt : BranchType) (t : BitVec 64)
+theorem arm_run_cond (e : Enc) (σ : St) (c b : Bool) (bt : BranchType) (t : BitVec 64)
     (hm : e.cls.encodings.any (·.matches e.word) = true)
-    (h : (e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false } =
-      .ok ((), if b then takenPost { σ with krakenBranched := false } bt t else { σ with krakenBranched := false })) :
-    Arm.run e σ = .ok ((), if b then takenPost σ bt t else fallPost σ) := by
-  rw [arm_run_of e σ _ hm h]
+    (h : (e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false } = arbIf c
+      (.ok ((), if b then takenPost { σ with krakenBranched := false } bt t else { σ with krakenBranched := false }))) :
+    ∃ c, Arm.run e σ = arbIf c (.ok ((), if b then takenPost σ bt t else fallPost σ)) := by
+  refine ⟨c, ?_⟩
+  rw [arm_run_of' e σ _ c hm h]
   cases b <;> rfl
 
 theorem rel_kb (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) :
@@ -619,7 +662,7 @@ theorem bc_matches [Kraken.Labels] (cc : CondCode) (t : ConstExpr) (p : Std.Rco 
   obtain ⟨hf, rfl⟩ := encode_bc cc t p e he
   refine cond_matches _ (fun s => cc.interp s.status) t p _ .BranchType_DIR 19 (by decide) (by decide) hf ?_ ?_
   · intro s σ hs
-    exact arm_run_cond _ σ _ _ _ (matches_bc _ _)
+    exact arm_run_cond _ σ _ _ _ _ (matches_bc _ _)
       (by
         have hr := rel_kb s _ σ hs.rel
         simp only [Cls.run]
@@ -674,29 +717,13 @@ theorem X_w_run {w : RegWidth} (σ : St) (s : MachineData) (pc : Int64) (hrel : 
   rw [X_zr_run σ (zrField r) w.bits (by cases w <;> decide) hz]
   simp only [Int.toNat_natCast, xval_w s pc σ hrel r]
 
-/-- The shared tail of a compare-or-test branch: branch when `b`, else fall through. -/
-theorem condTail_run (σ : St) (h : Inv σ) (hpcw : σ._PC.w = 64) (b : Bool) (off : BitVec 64) :
-    (if b = true then do
-        let __do_lift ← PC64
-        BranchTo 64 (__do_lift.add ⟨64, off⟩) BranchType.BranchType_DIR true
-      else BranchNotTaken BranchType.BranchType_DIR true : M Unit).run σ =
-      .ok ((), if b then takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + off) else σ) := by
-  have ht : (σ._PC.add ⟨64, off⟩) = ⟨64, σ._PC.v.setWidth 64 + off⟩ := by
-    generalize σ._PC = pc at hpcw ⊢
-    obtain ⟨pw, pv⟩ := pc
-    simp only at hpcw; subst hpcw
-    simp [Bits.add, Bits.like]
-  cases b
-  · exact branchNotTaken_run σ h _ _
-  · simp only [ite_true, bind_run, pc64_run, Outcome.ok_bind', ht]
-    exact branchTo_taken σ h _ _ _
-
 theorem cb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
     (imm19 : BitVec 19) (r : RegOrZr w) (op : BitVec 1) (cls : Cls)
     (hc : cls = .instr_cbz ∧ op = 0 ∨ cls = .instr_cbnz ∧ op = 1) :
     (cls.run ⟨32, cbWord (sfBit w) op imm19 (zrField r)⟩).run σ =
-      .ok ((), if (op == 1) != (s.regs.getRegOrZr r == 0) then
-        takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + (imm19 ++ 0#2).signExtend 64) else σ) := by
+      arbIf (!((op == 1) != (s.regs.getRegOrZr r == 0)) && σ.oracle_IsFeatureImplemented .FEAT_SPE)
+        (.ok ((), if (op == 1) != (s.regs.getRegOrZr r == 0) then
+        takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + (imm19 ++ 0#2).signExtend 64) else σ)) := by
   obtain ⟨f1, f2, f3, f4⟩ := fld_cb (sfBit w) op imm19 (zrField r)
   obtain ⟨hpcv, hpcw⟩ := pc_v s pc σ hrel
   have hz := zr_R _ (rel_R s pc σ hrel) r
@@ -753,7 +780,7 @@ theorem cb_matches_of [Kraken.Labels] {w : RegWidth} (r : RegOrZr w) (t : ConstE
   refine cond_matches _ (fun s => (op == 1) != (s.regs.getRegOrZr r == 0)) t p _ .BranchType_DIR 19
     (by decide) (by decide) hf ?_ hk
   intro s σ hs
-  exact arm_run_cond _ σ _ _ _ (matches_cb _ _ _ _ _ hc)
+  exact arm_run_cond _ σ _ _ _ _ (matches_cb _ _ _ _ _ hc)
     (by
       have hr := rel_kb s _ σ hs.rel
       exact cb_cls { σ with krakenBranched := false } (hs.inv.of_fixed rfl) s _ hr _ r op cls hc)
@@ -813,8 +840,9 @@ theorem tb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
     (imm14 : BitVec 14) (r : RegOrZr w) (bit : Nat) (hb : bit < w.bits) (op : BitVec 1) (cls : Cls)
     (hc : cls = .instr_tbz ∧ op = 0 ∨ cls = .instr_tbnz ∧ op = 1) :
     (cls.run ⟨32, tbWord (BitVec.ofNat 1 (bit / 32)) op (BitVec.ofNat 5 bit) imm14 (zrField r)⟩).run σ =
-      .ok ((), if (op == 1) == (s.regs.getRegOrZr r).getLsbD bit then
-        takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + (imm14 ++ 0#2).signExtend 64) else σ) := by
+      arbIf (!((op == 1) == (s.regs.getRegOrZr r).getLsbD bit) && σ.oracle_IsFeatureImplemented .FEAT_SPE)
+        (.ok ((), if (op == 1) == (s.regs.getRegOrZr r).getLsbD bit then
+        takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + (imm14 ++ 0#2).signExtend 64) else σ)) := by
   have hb64 : bit < 64 := by cases w <;> simp_all [RegWidth.bits, MemWidth.bits] <;> omega
   obtain ⟨hb5, hbp⟩ := tb_fields bit hb64
   obtain ⟨f1, f2, f3, f4, f5⟩ := fld_tb (BitVec.ofNat 1 (bit / 32)) op (BitVec.ofNat 5 bit) imm14 (zrField r)
@@ -880,7 +908,7 @@ theorem tb_matches_of [Kraken.Labels] {w : RegWidth} (r : RegOrZr w) (bit : Nat)
   refine cond_matches _ (fun s => (op == 1) == (s.regs.getRegOrZr r).getLsbD bit) t p _ .BranchType_DIR 14
     (by decide) (by decide) hf ?_ hk
   intro s σ hs
-  exact arm_run_cond _ σ _ _ _ (matches_tb _ _ _ _ _ _ hc)
+  exact arm_run_cond _ σ _ _ _ _ (matches_tb _ _ _ _ _ _ hc)
     (by
       have hr := rel_kb s _ σ hs.rel
       exact tb_cls { σ with krakenBranched := false } (hs.inv.of_fixed rfl) s _ hr _ r bit hb op cls hc)

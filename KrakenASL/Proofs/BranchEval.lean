@@ -62,41 +62,93 @@ theorem branchAddr_run (σ : St) (h : Inv σ) (a : Bits) (ha : a.w = 64) :
   erw [hu]
   rfl
 
+/-- `SPEBranch` with statistical profiling not enabled (`Inv.noSpe`): a taken branch only clears
+the record that the previous branch's address is valid. -/
+theorem speBranch_run (σ : St) (h : Inv σ) (N : Int) (t : Bits) (bt : BranchType) (c taken : Bool) :
+    (SPEBranch N t bt c taken).run σ =
+      .ok ((), if taken then { σ with SPESamplePreviousBranchAddressValid := false } else σ) := by
+  have hs := h.noSpe σ rfl
+  cases taken <;> cases hp : σ.oracle_IsFeatureImplemented .FEAT_SPE_PBT <;>
+    simp [SPEBranch, «SPEBranch-1», ImpDefBool, IsFeatureImplemented, hs, hp]
+
+/-- `BRBEBranch` with branch records not enabled (`Inv.noBrbe`) does nothing. -/
+theorem brbeBranch_run (σ : St) (h : Inv σ) (bt : BranchType) (c : Bool) (t : Bits) :
+    (BRBEBranch bt c t).run σ = .ok ((), σ) := by
+  have hb : (BranchRecordAllowed ⟨2, 0#2⟩).run σ = .ok (false, σ) := h.noBrbe σ rfl
+  simp [BRBEBranch, h.el0, hb]
+
 theorem branchTo_run (σ : St) (h : Inv σ) (t : Bits) (ht : t.w = 64) (bt : BranchType) (c : Bool) :
     (BranchTo 64 t bt c).run σ =
-      .ok ((), { σ with Branchtypetaken := bt, «_PC» := t, krakenBranched := true }) := by
+      .ok ((), { σ with
+        Branchtypetaken := bt, «_PC» := t, krakenBranched := true,
+        SPESamplePreviousBranchAddressValid :=
+          σ.SPESamplePreviousBranchAddressValid && !σ.oracle_IsFeatureImplemented .FEAT_SPE }) := by
   obtain ⟨tw, tv⟩ := t
   simp only at ht; subst ht
   generalize hσ' : { σ with Branchtypetaken := bt } = σ'
   have h' : Inv σ' := hσ' ▸ h.of_fixed rfl
-  have hgoal : { σ with Branchtypetaken := bt, «_PC» := ⟨64, tv⟩, krakenBranched := true } =
-      { σ' with «_PC» := ⟨64, tv⟩, krakenBranched := true } := by rw [← hσ']
+  have hgoal : { σ with
+        Branchtypetaken := bt, «_PC» := ⟨64, tv⟩, krakenBranched := true,
+        SPESamplePreviousBranchAddressValid :=
+          σ.SPESamplePreviousBranchAddressValid && !σ.oracle_IsFeatureImplemented .FEAT_SPE } =
+      { σ' with
+        «_PC» := ⟨64, tv⟩, krakenBranched := true,
+        SPESamplePreviousBranchAddressValid :=
+          σ'.SPESamplePreviousBranchAddressValid && !σ'.oracle_IsFeatureImplemented .FEAT_SPE } := by
+    rw [← hσ']
   rw [hgoal]
   have hs : ((⟨64, tv⟩ : Bits).slice 0 64 : M Bits) = pure ⟨64, tv⟩ := by
     simp [Bits.slice_eq]
   have hm : (modifyThe St (fun s => { s with Branchtypetaken := bt }) : M Unit).run σ = .ok ((), σ') := by
     rw [← hσ']; rfl
   simp only [BranchTo, Hint_Branch, bind_run, hm, pure_run, Outcome.ok_bind', ite_run,
-    getThe_run, hs, usingAArch32_run _ h', IsFeatureImplemented, h'.noBrbe, h'.noSpe]
+    getThe_run, hs, usingAArch32_run _ h']
   simp only [Asl.assert, beq_self_eq_true, Bool.not_false, Bool.and_self, if_true, pure_run,
     Outcome.ok_bind', bind_run, getThe_run]
   rw [branchAddr_run _ h' ⟨64, tv⟩ rfl]
-  simp [h'.noBrbe, h'.noSpe]
+  cases hf : σ'.oracle_IsFeatureImplemented .FEAT_SPE <;>
+    simp [IsFeatureImplemented, hf, brbeBranch_run _ h', speBranch_run _ h']
+
+/-- `o`, or, when `c`, `o` after an `ARBITRARY` 64-bit value it does not depend on: a branch not
+taken on a processor with FEAT_SPE passes an arbitrary target to `SPEBranch`, which ignores it. -/
+def arbIf {ε α} (c : Bool) (o : Outcome ε α) : Outcome ε α :=
+  if c then .chooseBits 64 (fun _ => o) else o
+
+@[simp] theorem arbIf_false {ε α} (o : Outcome ε α) : arbIf false o = o := rfl
+
+theorem arbIf_bind {ε α β} (c : Bool) (o : Outcome ε α) (f : α → Outcome ε β) :
+    (arbIf c o).bind f = arbIf c (o.bind f) := by
+  cases c <;> rfl
+
+theorem arbIf_All {ε α} (c : Bool) (o : Outcome ε α) (P : α → Prop) (Q : ε → Prop) :
+    (arbIf c o).All P Q ↔ o.All P Q := by
+  cases c <;> simp [arbIf, Outcome.All]
 
 /-- `step` in terms of the class's function: run from the state with `krakenBranched` cleared. -/
-theorem arm_run_of (e : Enc) (σ σ1 : St) (hm : e.cls.encodings.any (·.matches e.word) = true)
-    (h : (e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false } = .ok ((), σ1)) :
-    Arm.run e σ = .ok ((), if σ1.krakenBranched then σ1
-      else { σ1 with «_PC» := σ1._PC.add (Bits.lit 64 4) }) := by
+theorem arm_run_of' (e : Enc) (σ σ1 : St) (c : Bool) (hm : e.cls.encodings.any (·.matches e.word) = true)
+    (h : (e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false } = arbIf c (.ok ((), σ1))) :
+    Arm.run e σ = arbIf c (.ok ((), if σ1.krakenBranched then σ1
+      else { σ1 with «_PC» := σ1._PC.add (Bits.lit 64 4) })) := by
   simp only [Arm.run, step, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
     Bool.not_true, Bool.false_eq_true, if_false]
   erw [h]
+  rw [arbIf_bind]
   simp only [Outcome.ok_bind', if_true]
   by_cases hb : σ1.krakenBranched <;> simp [hb]
 
-/-- The state after a taken branch to `t`. -/
+theorem arm_run_of (e : Enc) (σ σ1 : St) (hm : e.cls.encodings.any (·.matches e.word) = true)
+    (h : (e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false } = .ok ((), σ1)) :
+    Arm.run e σ = .ok ((), if σ1.krakenBranched then σ1
+      else { σ1 with «_PC» := σ1._PC.add (Bits.lit 64 4) }) :=
+  arm_run_of' e σ σ1 false hm h
+
+/-- The state after a taken branch to `t` (with FEAT_SPE, `SPEBranch` clears the record that the
+previous branch's address is valid). -/
 def takenPost (σ : St) (bt : BranchType) (t : BitVec 64) : St :=
-  { σ with Branchtypetaken := bt, «_PC» := ⟨64, t⟩, krakenBranched := true }
+  { σ with
+    Branchtypetaken := bt, «_PC» := ⟨64, t⟩, krakenBranched := true,
+    SPESamplePreviousBranchAddressValid :=
+      σ.SPESamplePreviousBranchAddressValid && !σ.oracle_IsFeatureImplemented .FEAT_SPE }
 
 theorem SE28 (s : St) (x : BitVec 28) : («SignExtend-1» 64 28 ⟨28, x⟩).run s = .ok (⟨64, x.signExtend 64⟩, s) :=
   SE_run s 28 (by decide) x
@@ -150,8 +202,12 @@ theorem target_eq [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (hlen : p.
     exact int64_rel _ _
 
 theorem branchNotTaken_run (σ : St) (h : Inv σ) (bt : BranchType) (c : Bool) :
-    (BranchNotTaken bt c).run σ = .ok ((), σ) := by
-  simp [BranchNotTaken, IsFeatureImplemented, h.noSpe]
+    (BranchNotTaken bt c).run σ = arbIf (σ.oracle_IsFeatureImplemented .FEAT_SPE) (.ok ((), σ)) := by
+  cases hf : σ.oracle_IsFeatureImplemented .FEAT_SPE
+  · simp [BranchNotTaken, IsFeatureImplemented, hf]
+  · simp [BranchNotTaken, IsFeatureImplemented, hf, arbIf, Asl.arbBits]
+    change Outcome.bind (Outcome.chooseBits 64 _) _ = _
+    simp [Outcome.bind, speBranch_run σ h]
 
 /-- The spec's value of register field `n` (31 reads zero), at width `w`. -/
 def xval (σ : St) (n : Nat) (w : Nat) : BitVec w :=

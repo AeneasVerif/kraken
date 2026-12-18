@@ -54,6 +54,12 @@ type S1PORType of POR_EL1_Type;
 // Number of performance-monitor event counters (the PMU allows 0 to 31).
 config NUM_PMU_COUNTERS : integer{0..31} = 31;
 
+// The event number `BRBEBranch` passes to `PMUEvent`, which the release
+// uses but does not declare. Left unconstrained: `PMUEvent` is cut
+// (translate/cuts.txt), and is not reached while branch records are not
+// enabled (Inv.noBrbe), so no theorem depends on the value.
+config PMU_EVENT_BRB_FILTRATE : bits(16) = Zeros{16};
+
 
 // Activity-monitor auxiliary counters implemented, as a bit mask (bit i set
 // when counter i of group 1 exists; at most 16 counters).

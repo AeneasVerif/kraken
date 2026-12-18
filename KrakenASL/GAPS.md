@@ -11,8 +11,16 @@ clause of `Inv` or a limit of `step`.
   configuration (EL0 under a VHE host kernel uses `TCR_EL2`; AArch32 at EL3 or EL1 changes it
   again). Linux enables top-byte-ignore for EL0; the statement does not assume Linux, so programs
   that rely on tagged pointers are not covered.
-- **GAP-3 Profiling and branch records.** `Inv.noSpe`, `Inv.noBrbe`: SPE and BRBE are not implemented.
-  Their effects (records written to memory or system registers) are outside Kraken's state.
+- **GAP-3 Profiling and branch records.** `Inv.noSpe` (`NoSpe`), `Inv.noBrbe` (`NoBrbe`): SPE and
+  BRBE may be implemented, but are not enabled at EL0: the spec's `StatisticalProfilingEnabled` and
+  `BranchRecordAllowed` for EL0 are false. Their effects (records written to memory or system
+  registers) are outside Kraken's state. With them not enabled, a taken branch only clears the
+  spec's `SPESamplePreviousBranchAddressValid`, and a branch not taken on a processor with SPE
+  passes an `ARBITRARY` address to `SPEBranch`, which ignores it; neither is related by `Rel` or in
+  `St.fixed`. The deeper record-writing code stays cut (`translate/cuts.txt`), so the proofs show it
+  is not reached. Evidence: Linux 7.4-rc4 enables them for EL0 only while perf profiles the process
+  (`PMSCR_EL1.E0SPE` in `arm_spe_event_to_pmscr`, `drivers/perf/arm_spe_pmu.c`; `BRBCR_ELx.E0BRE` in
+  `branch_type_to_brbcr`, `drivers/perf/arm_brbe.c`). A process being profiled is not covered.
 - **GAP-4 Exception level.** `Inv.el0`, `Inv.aarch64`: a user process in AArch64 state. At EL0 the
   stack pointer is `SP_EL0`, which `Rel` relates to Kraken's `SP`.
 - **GAP-5 Interrupts and asynchronous exceptions.** One instruction runs to completion; asynchronous

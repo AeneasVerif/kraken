@@ -40,11 +40,12 @@ MEM = 256  # bytes in the memory window
 # Features every test's processor has (AArch64 at EL0 and EL1), and features each test adds with
 # probability 1/2, so that both the feature's code and its absence are exercised.
 BASE_FEATURES = ["FEAT_AA64EL0", "FEAT_AA64EL1"]
-# Statistical profiling and the branch record buffer are left out: their code is cut
-# (`cuts.txt`), so with them every branch is a model failure on both sides.
+# Statistical profiling and the branch record buffer are included: their entry points
+# (`SPEBranch`, `BRBEBranch`) are in the slice; only the record-writing code is cut, which a
+# test reaches only if its random registers happen to enable profiling or records at EL0.
 OPTIONAL_FEATURES = ["FEAT_AA64EL2", "FEAT_AA64EL3", "FEAT_BTI", "FEAT_GCS", "FEAT_MTE",
                      "FEAT_MTE2", "FEAT_LSE2", "FEAT_PAuth", "FEAT_SVE", "FEAT_SME", "FEAT_CPA",
-                     "FEAT_LS64", "FEAT_RAS", "FEAT_MPAM"]
+                     "FEAT_LS64", "FEAT_RAS", "FEAT_MPAM", "FEAT_SPE", "FEAT_BRBE"]
 
 # Implementation-defined values (`ImpDefInt("...")` and so on), chosen per test among the values
 # the spec allows (its assertions, or the Arm ARM where they are silent); keys not listed answer

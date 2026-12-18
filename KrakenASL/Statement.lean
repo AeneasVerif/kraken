@@ -77,7 +77,7 @@ each.
 | `noAlignCheck` | B | misaligned accesses do not fault (GAP-9) | Linux 7.4-rc4 leaves `SCTLR_EL1.A` clear (`INIT_SCTLR_EL1_MMU_ON`) |
 | `littleEndian` | B | user data is little-endian (GAP-11) | Linux 7.4-rc4 leaves `SCTLR_EL1.E0E` clear (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM |
 | `noPointerCheck` | B | checked pointer arithmetic (FEAT_CPA2) is off, so an address is base plus offset (GAP-12) | Linux 7.4-rc4 never writes `SCTLR2_EL1`/`EL2` for the host; on a VHE host this also relies on firmware or reset values (GAP-12) |
-| `noSpe`, `noBrbe` | B | no profiling or branch records (GAP-3) | none: an assumption (real processors implement both; decision 13.3-B would weaken it to "not enabled") |
+| `noSpe`, `noBrbe` | B | profiling and branch records are not enabled at EL0 (GAP-3) | Linux 7.4-rc4 enables them for EL0 only while perf profiles the process (`arm_spe_event_to_pmscr`, `branch_type_to_brbcr`) |
 | `scaGranule` | C | the atomicity granule is 16 to 64 bytes (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 works around a defect in the spec (`ASL_FINDINGS.md`, finding 1) |
 | `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
 
@@ -157,13 +157,16 @@ register bits would have to restate. Each is required of every state with the sa
 
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide
-`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck` and `StackAlignChecked`
-(`EDSCR` for whether the processor is halted in debug state); the implementation choices are those
+`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoSpe`, `NoBrbe` and
+`StackAlignChecked` (`EDSCR` for whether the processor is halted in debug state; the profiling and
+branch-record controls for `NoSpe` and `NoBrbe`); the implementation choices are those
 `ScaGranuleOK` and `Devpage2OK` constrain. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
   (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented,
     (σ._SCR, σ._SCR_EL3, σ._HCR_EL2, σ._HCRX_EL2), (σ._TCR_EL1, σ._TCR_EL2, σ._TCR_EL3),
     σ._GCSCRE0_EL1, (σ._SCTLR_EL1, σ._SCTLR_EL2),
+    (σ._MDCR_EL2, σ._MDCR_EL3, σ._PMBLIMITR_EL1, (σ._PMBSR_EL1, σ._PMBSR_EL2, σ._PMBSR_EL3),
+      (σ._PMSCR_EL1, σ._PMSCR_EL2), (σ._BRBCR_EL1, σ._BRBCR_EL2, σ._BRBFCR_EL1)),
     (σ._SCTLR2_EL1, σ._SCTLR2_EL2, σ._EDSCR, σ.oracle_ImpDefInt, σ.oracle_ConstrainUnpredictable))
 
 /-! ### (B) How the OS configured the processor -/
@@ -212,6 +215,27 @@ under `arch/arm64/kvm/`). On a host without VHE, EL0's `SCTLR2` controls also ne
 is not checked here (GAP-12). -/
 def NoPointerCheck (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → (EffectiveCPTA ⟨2, 0⟩).run σ' = .ok (⟨1, 0⟩, σ')
+
+/-- **Assumption: statistical profiling is not enabled at EL0.** The spec's
+`StatisticalProfilingEnabled` (for the current exception level, EL0) is false, in every state with
+`σ`'s configuration. The Statistical Profiling Extension may be implemented; with profiling enabled
+a branch would record its target in a profiling sample, which is outside Kraken's state. With it
+not enabled a taken branch only clears the spec's record that the previous branch's address is
+valid (`SPESamplePreviousBranchAddressValid`, which `Rel` does not relate). Evidence: Linux 7.4-rc4
+sets `PMSCR_EL1.E0SPE` only for a perf event that profiles user code
+(`drivers/perf/arm_spe_pmu.c`, `arm_spe_event_to_pmscr`), so a process not being profiled meets
+it (GAP-3). -/
+def NoSpe (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → StatisticalProfilingEnabled.run σ' = .ok (false, σ')
+
+/-- **Assumption: branch records are not enabled at EL0.** The spec's `BranchRecordAllowed` for EL0
+is false, in every state with `σ`'s configuration. The Branch Record Buffer Extension may be
+implemented; with records enabled a branch would be recorded in the buffer, which is outside
+Kraken's state. With them not enabled a branch does nothing more. Evidence: Linux 7.4-rc4 sets
+`BRBCR_ELx.E0BRE` only for a perf event that samples user branches (`drivers/perf/arm_brbe.c`,
+`branch_type_to_brbcr`), so a process not being profiled meets it (GAP-3). -/
+def NoBrbe (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → (BranchRecordAllowed ⟨2, 0⟩).run σ' = .ok (false, σ')
 
 /-! ### (C) The processor's implementation choices take values the spec allows -/
 
@@ -266,10 +290,10 @@ structure Inv (σ : St) : Prop where
   littleEndian : LittleEndian σ
   /-- An address is base plus offset (`NoPointerCheck`, `GAPS.md`, GAP-12). -/
   noPointerCheck : NoPointerCheck σ
-  /-- The Statistical Profiling Extension and Branch Record Buffer Extension are not implemented:
-  their effects (profiling records, branch records) are outside Kraken's state (`GAPS.md`). -/
-  noSpe : σ.oracle_IsFeatureImplemented .FEAT_SPE = false
-  noBrbe : σ.oracle_IsFeatureImplemented .FEAT_BRBE = false
+  /-- Statistical profiling and branch records are not enabled at EL0: their effects (profiling
+  records, branch records) are outside Kraken's state (`NoSpe`, `NoBrbe`, `GAPS.md`, GAP-3). -/
+  noSpe : NoSpe σ
+  noBrbe : NoBrbe σ
   -- (C) The processor's implementation choices take values the spec allows.
   /-- The atomicity granule is 16 to 64 bytes (`ScaGranuleOK`; a defect in Arm's spec,
   `ASL_FINDINGS.md`, finding 1). -/
