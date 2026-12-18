@@ -939,6 +939,14 @@ match i with
     count.interp s p (checkAlign := true) (fun c s =>
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
+  | .pslldq dst imm =>
+    let c := ((imm.interp! p).toBitVec.take 8).toNat
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (if c < 16 then a <<< (c * 8) else 0) p next)
+  | .psrldq dst imm =>
+    let c := ((imm.interp! p).toBitVec.take 8).toNat
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (if c < 16 then a >>> (c * 8) else 0) p next)
   | .punpckl n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>

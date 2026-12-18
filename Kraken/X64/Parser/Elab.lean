@@ -924,6 +924,16 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[toExpr n, dst, src, imm]
+  | `(x64_instr| pslldq $imm:x64_imm, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W128) do
+      let imm ← elabImm imm
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth (mkConst ``AvxOperation.pslldq) #[dst, imm]
+  | `(x64_instr| psrldq $imm:x64_imm, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W128) do
+      let imm ← elabImm imm
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth (mkConst ``AvxOperation.psrldq) #[dst, imm]
   | `(x64_instr| $op:x64_sse_shift_op $count:x64_avx_shift_count, $dst:x64_avx_operand) =>
     let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do
