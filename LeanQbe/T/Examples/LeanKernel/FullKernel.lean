@@ -1890,11 +1890,17 @@ reduction in the kernel). -/
   exts.map fun e => ((e.name, lt.legalSig e.as, lt.legalSig e.rs), boundOf e.name)
 
 /-- Exact 8-byte-aligned C/C++ ABI header (`lk_full_kernel_abi.h`) matching LeanQbe-emitted
-ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototypes). -/
+ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototypes).
+In `lk_fk_add_decl_lim`/`lk_fk_add_decl`, `check` bits `[19:0]` carry `do_check != 0`, and
+bits `[29:20]` carry bit-packed `ScopedNatDepth` `cap_k10` (`0 -> default 24,576` for
+`<= 8 MiB` stacks; `1..1023 -> cap_k10 * 1024`). -/
 @[expose] def lkFullKernelAbiH : String :=
   "#ifndef LK_FULL_KERNEL_ABI_H\n" ++
   "#define LK_FULL_KERNEL_ABI_H\n" ++
   "#include <stdint.h>\n" ++
+  "/* ABI note: in lk_fk_add_decl_lim / lk_fk_add_decl, `check` bits [19:0] carry\n" ++
+  " * `do_check != 0`, and bits [29:20] carry bit-packed ScopedNatDepth `cap_k10`\n" ++
+  " * (0 -> default 24,576 for <= 8 MiB stacks; 1..1023 -> cap_k10 * 1024). */\n" ++
   "#ifdef __cplusplus\nextern \"C\" {\n#endif\n" ++
   "typedef struct { uint64_t opaque[200]; } LkFkRuntimeBuf;\n" ++
   "typedef struct { uint64_t opaque[8]; }   LkFkEnvBuf;\n" ++
