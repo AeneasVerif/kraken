@@ -119,6 +119,9 @@ def BitVec.toBitVec32x4 (x : BitVec 128) : Lanes .W32 .W128 := x.toLanes .W32
 /-- The xmm register's value with the given four dwords, from the lowest up. -/
 def BitVec.ofBitVec32x4 (l : Lanes .W32 .W128) : BitVec 128 := l.toBitVec
 
+/-- The two qwords of an xmm register's value, the low one first. -/
+def BitVec.toBitVec64x2 (x : BitVec 128) : Lanes .W64 .W128 := x.toLanes .W64
+
 /-- The two 128-bit halves of a ymm register's value, the low one first. -/
 def BitVec.toBitVec128x2 (x : BitVec 256) : Lanes .W128 .W256 := x.toLanes .W128
 
@@ -226,8 +229,11 @@ def BitVec.permute2Halves (a b : BitVec 256) (imm : BitVec 8) : BitVec 256 :=
       | 0 => a0 | 1 => a1 | 2 => b0 | _ => b1
   .ofBitVec128x2 (pick (imm.extractLsb' 0 4), pick (imm.extractLsb' 4 4))
 
-/-- The carry-less product of `a` and `b`, their product as polynomials over GF(2): bit `k` is the
-XOR, over every `i` up to `k`, of bit `i` of `a` and bit `k - i` of `b`. -/
+/-- The carry-less product of `a` and `b`, their product as polynomials over GF(2).
+
+Viewing `a` as `A = ∑ᵢ aᵢ xⁱ` and `b` as `B = ∑ᵢ bᵢ xⁱ` (with `aᵢ = bᵢ = 0` for `i ≥ w`),
+the coefficient of `xᵏ` (bit `k`) in `A · B` is
+`(a₀ ∧ bₖ) ⊕ (a₁ ∧ bₖ₋₁) ⊕ … ⊕ (aₖ ∧ b₀)`. -/
 def BitVec.clmul {w : Nat} (a b : BitVec w) : BitVec (2 * w) :=
   BitVec.ofLanes (2 * w) 1 fun k =>
     .ofBool ((List.range (k + 1)).foldl (fun acc i => acc ^^ (a.getLsbD i && b.getLsbD (k - i))) false)
@@ -236,7 +242,11 @@ def BitVec.clmul {w : Nat} (a b : BitVec w) : BitVec (2 * w) :=
 
 Bit 0 of `imm` picks the high quadword of `a` over its low one, and bit 4 does so for `b`. -/
 def BitVec.clmulQwords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
-  let qwordOfA := if imm.getLsbD 0 then 1 else 0
-  let qwordOfB := if imm.getLsbD 4 then 1 else 0
+  let pickA (a : BitVec 128) :=
+    let (lo, hi) := a.toBitVec64x2
+    if imm.getLsbD 0 then hi else lo
+  let pickB (b : BitVec 128) :=
+    let (lo, hi) := b.toBitVec64x2
+    if imm.getLsbD 4 then hi else lo
   BitVec.ofLanes w 128 fun block =>
-    BitVec.clmul ((a.lane 128 block).lane 64 qwordOfA) ((b.lane 128 block).lane 64 qwordOfB)
+    BitVec.clmul (pickA (a.lane 128 block)) (pickB (b.lane 128 block))
