@@ -173,14 +173,18 @@ structure TcLowerDefEqInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudge
     invH H2 Fr Δ lps k m → denVOfHC InBound bud env oc lkenv lps v H2 Δ ind0 ind' →
     InBound (w.eval v) →
     IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx ty' ind' (.sort w) →
-    (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
-      invH H' Fr Δ' lps k' m' →
-      ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-        (cur = sh ∨ ¬ S' cur) ∧
-        ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-          invH H' Fr Δ lps k' m'' ∧
-          ∀ S0 hs, (∀ p, S0 p → S' p) → (∀ x ∈ hs, S' x) →
-            LkHandlesSafe H' S0 (sh :: hs) → LkHandlesSafe H' S0 (cur :: hs)) →
+    ((∀ H' S' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
+        invH H' Fr Δ lps k' m' →
+        ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+          LkLctxScopeExtH H' S' sh cur ∧
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'') ∧
+      (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
+        invH H' Fr Δ' lps k' m' →
+        ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+          (LkLctxScopeExtH H' S' sh cur →
+            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+              invH H' Fr Δ lps k' m''))) →
     (∀ {H' S' Fr' Δ' k1 x x' A m' Q'}, k1 ≤ k → invH H' Fr' Δ' lps k1 m' →
       LiveFootprint H' S' → S' x → denVOfHC InBound bud env oc lkenv lps v H' Δ' x x' →
       HasTypeCastB InBound bud env oc lps.length v Δ'.toVCtx x' A →
@@ -217,14 +221,18 @@ structure TcLowerDefEqInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudge
     ∀ {H0 H1 H2 S Fr k Δ lps t sh sn ind0 uE m} {Q : Post tExpB},
     LiveFootprint H0 S → S sh → FreshOwnedH H0 H1 S sh → FreshOwnedH H1 H2 S ind0 →
     invH H2 Fr Δ lps k m → LiveExprIn H2 ind0 (.sort uE) →
-    (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
-      invH H' Fr Δ' lps k' m' →
-      ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-        (cur = sh ∨ ¬ S' cur) ∧
-        ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-          invH H' Fr Δ lps k' m'' ∧
-          ∀ S0 hs, (∀ p, S0 p → S' p) → (∀ x ∈ hs, S' x) →
-            LkHandlesSafe H' S0 (sh :: hs) → LkHandlesSafe H' S0 (cur :: hs)) →
+    ((∀ H' S' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
+        invH H' Fr Δ lps k' m' →
+        ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+          LkLctxScopeExtH H' S' sh cur ∧
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'') ∧
+      (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
+        invH H' Fr Δ' lps k' m' →
+        ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+          (LkLctxScopeExtH H' S' sh cur →
+            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+              invH H' Fr Δ lps k' m''))) →
     (∀ ok res err H' m', BorrowStepH S H0 H' → invH H' Fr Δ lps k m' →
       (ok = true → res = true → False) → Q (ok, res, err, ()) m') →
     ∃ n1 : Nat, leanTcUnitPiLoop Γc rt tc st pool t sh sn Q n1 ind0 m
@@ -759,9 +767,10 @@ theorem rank7_isUnitLikeH
       have hfrSh' := freshOwnedH_comp_borrow hfp0 (fun _ h => h) hsh0 (hs.inv_wf hm')
         (hs.inv_noDangling hm') hfrSh hbr'
       dsimp only [mScopedLctxExit]
-      obtain ⟨cur, oldN, R', hmr', _, hrest'⟩ := hrestL H' S0' Δ k m' hfp0 hsh0 hfrSh'.1.1 hm'
+      obtain ⟨cur, oldN, R', hmr', hExt, hrest'⟩ := hrestL.1 H' S0' k m' hfp0 hsh0 hfrSh'.1.1 hm'
       refine ⟨cur, oldN, R', hmr', fun m4 hm4 => ?_⟩
-      obtain ⟨hm4', hswap⟩ := hrest' m4 hm4
+      have hm4' := hrest' m4 hm4
+      have hswap := hExt.2
       have hfp' := liveFootprint_mono_on hfp0 hfrSh'.1.1
       have hSafeCur : LkHandlesSafe H' S0' [cur] :=
         hswap S0' [] (fun _ h => h) (fun _ h => nomatch h)
@@ -851,9 +860,10 @@ theorem rank7_isUnitLike_sortH
       have hfrSh' := freshOwnedH_comp_borrow hfp0 (fun _ h => h) hsh0 (hs.inv_wf hm')
         (hs.inv_noDangling hm') hfrSh hbr'
       dsimp only [mScopedLctxExit]
-      obtain ⟨cur, oldN, R', hmr', _, hrest'⟩ := hrestL H' S0' Δ k m' hfp0 hsh0 hfrSh'.1.1 hm'
+      obtain ⟨cur, oldN, R', hmr', hExt, hrest'⟩ := hrestL.1 H' S0' k m' hfp0 hsh0 hfrSh'.1.1 hm'
       refine ⟨cur, oldN, R', hmr', fun m4 hm4 => ?_⟩
-      obtain ⟨hm4', hswap⟩ := hrest' m4 hm4
+      have hm4' := hrest' m4 hm4
+      have hswap := hExt.2
       have hfp' := liveFootprint_mono_on hfp0 hfrSh'.1.1
       have hSafeCur : LkHandlesSafe H' S0' [cur] :=
         hswap S0' [] (fun _ h => h) (fun _ h => nomatch h)

@@ -944,36 +944,46 @@ so `.mdata md (.sort u)` inherits the same `InBound (u' + 2)` condition as `.sor
   | .mdata _ ch => lkStripMData ch
   | e => e
 
-/-- Syntactic universe-level bound for checked expressions under `InBound`: every `.sort uE`
-occurring in `eE` whose universe translates under `lps` satisfies `InBound (u'.eval v + 2)`
-(allowing `Sort 0..6` inside `Sort 0..8`, and vacuously `True` when `InBound := fun _ => True`!).
-This faithfully separates syntactic universe ceiling checking from real C0 `lk_tc_check_level`
-(which checks DAG + no-mvar + params ∈ `lparams`, NOT numeric `u'.eval v + 2 ≤ 8`). -/
-@[expose] def LkExprLevelsBound (InBound : Nat → Prop) (lps : List LkName) (v : Nat → Nat) :
-    LkExpr → Prop
+/-- Syntactic universe-level bound for checked expressions under `(InBound, bud, env)`:
+- Every `.sort uE` occurring in `eE` whose universe translates under `lps` satisfies
+  `InBound (u'.eval v + 2)` (`Sort 0..6` inside `Sort 0..8`).
+- Every `.const nm us` occurring in `eE` whose universe list translates under `lps` and which is
+  declared in `env` satisfies `bud.okConst (lkNameToVName nm) (us'.map (VLevel.eval v))`.
+Vacuously `True` when `InBound := fun _ => True` and `bud := VBudget.top` (`lkExprLevelsBound_top`).
+This faithfully separates syntactic universe ceiling & budget checking from real C0
+`lk_tc_check_level` (which checks DAG + no-mvar + params ∈ `lparams`, NOT numeric ceilings). -/
+@[expose] def LkExprLevelsBound (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
+    (lps : List LkName) (v : Nat → Nat) : LkExpr → Prop
   | .sort uE => ∀ u', lkLevelToVLevel lps uE = some u' → InBound (u'.eval v + 2)
-  | .app f a => LkExprLevelsBound InBound lps v f ∧ LkExprLevelsBound InBound lps v a
-  | .lam _ d b _ => LkExprLevelsBound InBound lps v d ∧ LkExprLevelsBound InBound lps v b
-  | .forallE _ d b _ => LkExprLevelsBound InBound lps v d ∧ LkExprLevelsBound InBound lps v b
+  | .const nm us => ∀ us', lkLevelsToVLevels lps us = some us' →
+      env.constants (lkNameToVName nm) ≠ none →
+      bud.okConst (lkNameToVName nm) (us'.map (VLevel.eval v))
+  | .app f a => LkExprLevelsBound InBound bud env lps v f ∧
+      LkExprLevelsBound InBound bud env lps v a
+  | .lam _ d b _ => LkExprLevelsBound InBound bud env lps v d ∧
+      LkExprLevelsBound InBound bud env lps v b
+  | .forallE _ d b _ => LkExprLevelsBound InBound bud env lps v d ∧
+      LkExprLevelsBound InBound bud env lps v b
   | .letE _ t val b _ =>
-    LkExprLevelsBound InBound lps v t ∧ LkExprLevelsBound InBound lps v val ∧
-      LkExprLevelsBound InBound lps v b
-  | .mdata _ ch => LkExprLevelsBound InBound lps v ch
-  | .proj _ _ e => LkExprLevelsBound InBound lps v e
-  | .bvar _ | .fvar _ | .mvar _ | .const _ _ | .lit _ => True
+    LkExprLevelsBound InBound bud env lps v t ∧ LkExprLevelsBound InBound bud env lps v val ∧
+      LkExprLevelsBound InBound bud env lps v b
+  | .mdata _ ch => LkExprLevelsBound InBound bud env lps v ch
+  | .proj _ _ e => LkExprLevelsBound InBound bud env lps v e
+  | .bvar _ | .fvar _ | .mvar _ | .lit _ => True
 
-theorem lkExprLevelsBound_top {lps : List LkName} {v : Nat → Nat} :
-    ∀ eE : LkExpr, LkExprLevelsBound (fun _ => True) lps v eE
+theorem lkExprLevelsBound_top {env : SpecVEnv} {lps : List LkName} {v : Nat → Nat} :
+    ∀ eE : LkExpr, LkExprLevelsBound (fun _ => True) VBudget.top env lps v eE
   | .sort _ => fun _ _ => trivial
+  | .const _ _ => fun _ _ _ => trivial
   | .app f a => ⟨lkExprLevelsBound_top f, lkExprLevelsBound_top a⟩
   | .lam _ d b _ | .forallE _ d b _ => ⟨lkExprLevelsBound_top d, lkExprLevelsBound_top b⟩
   | .letE _ t val b _ =>
     ⟨lkExprLevelsBound_top t, lkExprLevelsBound_top val, lkExprLevelsBound_top b⟩
   | .mdata _ ch | .proj _ _ ch => lkExprLevelsBound_top ch
-  | .bvar _ | .fvar _ | .mvar _ | .const _ _ | .lit _ => trivial
+  | .bvar _ | .fvar _ | .mvar _ | .lit _ => trivial
 
-theorem lkExprLevelsBound_stripMData {InBound lps v} {eE : LkExpr} {uE u'}
-    (hB : LkExprLevelsBound InBound lps v eE)
+theorem lkExprLevelsBound_stripMData {InBound bud env lps v} {eE : LkExpr} {uE u'}
+    (hB : LkExprLevelsBound InBound bud env lps v eE)
     (hst : lkStripMData eE = .sort uE) (huL : lkLevelToVLevel lps uE = some u') :
     InBound (u'.eval v + 2) := by
   induction eE with
@@ -985,15 +995,16 @@ theorem lkExprLevelsBound_stripMData {InBound lps v} {eE : LkExpr} {uE u'}
 /-- Honest bidirectional typing precondition for `lean__tc_infer_type_core(e, io)` under 19-rule
 `IsDefEqCastB`:
 - When `io = false` (`lk_tc_check`): **ZERO** typing assumption on untrusted `eE`, gated ONLY by
-  the syntactic universe ceiling `LkExprLevelsBound InBound lps v eE` (`Sort 0..6` inside
-  `Sort 0..8`, vacuous for `InBound := fun _ => True`).
+  the syntactic universe ceiling & const-budget `LkExprLevelsBound InBound bud env lps v eE`
+  (`Sort 0..6` inside `Sort 0..8` and `bud.okConst`, vacuous at `InBound := fun _ => True`,
+  `bud := VBudget.top`).
 - When `io = true` (`lk_tc_infer`): assumes `eE` is already well-typed (`HasTypeCastB`), and if
   `lkStripMData eE = .sort uE` that `Sort (u'+1) : Sort (u'+2)` lies in `InBound` (`Sort 0..6`
   inside `Sort 0..8`, vacuous for non-`.sort` expressions and for `InBound := fun _ => True`). -/
 @[expose] def TcInferPreCastB (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (lps : List LkName) (v : Nat → Nat) (Δ : VLCtx) (io : Bool) (eE : LkExpr) : Prop :=
-  (io = false → LkExprLevelsBound InBound lps v eE) ∧
+  (io = false → LkExprLevelsBound InBound bud env lps v eE) ∧
   (io = true →
     (∃ e' T, TrExprS env lkenv lps Δ eE e' ∧
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' T) ∧
@@ -1142,6 +1153,34 @@ theorem isEtaStructInEnv_mono_on {env lkenv S H H' iv}
     (h : IsEtaStructInEnv env lkenv H iv) : IsEtaStructInEnv env lkenv H' iv := by
   obtain ⟨ivVal, decl, df, hr, hf, hdefs, heta⟩ := h
   exact ⟨ivVal, decl, df, inductiveVal_realizes_mono_on hm hcl hS hr, hf, hdefs, heta⟩
+
+/-- `iv` realizes a live `LkInductiveVal` registered in `lkenv` (matching `SF-2b2`
+`to_cnstr_when_structure_realizes` — validates `iv` as a live inductive value without
+assuming `IsEtaStructInEnv` / `hasEta`). -/
+@[expose] def IsIndValInEnv (lkenv : LkEnv) (H : LkHeapMap) (iv : BitVec 64) : Prop :=
+  ∃ ivVal : LkInductiveVal,
+    ivVal.Realizes H LkPersistMap.empty iv ∧
+    lkenv.find? ivVal.toConstantVal.name = some (.inductInfo ivVal)
+
+theorem isIndValInEnv_mono_on {lkenv S H H' iv}
+    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hS : S iv)
+    (h : IsIndValInEnv lkenv H iv) : IsIndValInEnv lkenv H' iv := by
+  obtain ⟨ivVal, hr, hf⟩ := h
+  exact ⟨ivVal, inductiveVal_realizes_mono_on hm hcl hS hr, hf⟩
+
+/-- `cur` is a valid saved-scope extension of `sh` over footprint `S'` in `H'`:
+either `cur = sh` (unchanged scope on same-`Δ` borrow calls) or `cur` is a fresh cons-chain
+extension (`¬ S' cur`, e.g. `rc = 1` cons nodes pushed onto `sh` inside `is_unit_like_loop`) whose
+drop transfers handle-drop safety from `sh :: hs` to `cur :: hs` for any `S0 ⊆ S'` and `hs ⊆ S'`. -/
+@[expose] def LkLctxScopeExtH (H' : LkHeapMap) (S' : BitVec 64 → Prop)
+    (sh cur : BitVec 64) : Prop :=
+  (cur = sh ∨ ¬ S' cur) ∧
+  ∀ S0 hs, (∀ p, S0 p → S' p) → (∀ x ∈ hs, S' x) →
+    LkHandlesSafe H' S0 (sh :: hs) → LkHandlesSafe H' S0 (cur :: hs)
+
+theorem lkLctxScopeExtH_refl (H' : LkHeapMap) (S' : BitVec 64 → Prop) (sh : BitVec 64) :
+    LkLctxScopeExtH H' S' sh sh :=
+  ⟨Or.inl rfl, fun _ _ _ _ h => h⟩
 
 /-- `e` is a live expression in `H` whose application head is constant `nm`. -/
 @[expose] def HeadIsConstH (H : LkHeapMap) (e : BitVec 64) (nm : LkName) : Prop :=
@@ -2233,6 +2272,10 @@ theorem wfStd3CastB_consistent_bounded {budSub bud : VBudget} {env : Spec.VEnv}
 #assert_std3 isKTargetInEnv_mono_on
 #assert_std3 IsEtaStructInEnv
 #assert_std3 isEtaStructInEnv_mono_on
+#assert_std3 IsIndValInEnv
+#assert_std3 isIndValInEnv_mono_on
+#assert_std3 LkLctxScopeExtH
+#assert_std3 lkLctxScopeExtH_refl
 #assert_std3 HeadIsConstH
 #assert_std3 HeadIsIndValH
 #assert_std3 headIsIndValH_mono_on

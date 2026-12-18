@@ -248,7 +248,7 @@ theorem lkTcFullH_check_sound {Frame : Type} {InBound bud env oc lkenv v okV rt 
     {H S Fr k Δ lpsOld lps e lp eE m X} (hv : okV lps)
     (hm : invH H Fr Δ lpsOld k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps) (hΔ : Δ = .empty ∨ lps = lpsOld)
-    (hLvlB : LkExprLevelsBound InBound lps v eE) :
+    (hLvlB : LkExprLevelsBound InBound bud env lps v eE) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_check.body (tc, e, lp, ()) m
       (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lpsOld k m' ∧
@@ -541,7 +541,7 @@ theorem lkTcFullWithLiveH_check_sound {Frame : Type} {ro : RoState} {Ψ : CodeSp
     {H S Fr k Δ lpsOld lps e lp eE m X} (hv : okV lps)
     (hm : invH H Fr Δ lpsOld k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps) (hΔ : Δ = .empty ∨ lps = lpsOld)
-    (hLvlB : LkExprLevelsBound InBound lps v eE) :
+    (hLvlB : LkExprLevelsBound InBound bud env lps v eE) :
     Func.wpRoInd ro (lkTcFullWithLiveEnv Ψ Γrem) Ψ lk_tc_check.body (tc, e, lp, ()) m
       (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lpsOld k m' ∧
         (r ≠ 0#64 → FreshOwnedH H H' S r ∧
@@ -933,7 +933,7 @@ structure LkTcFullCicCertH : Prop where
     TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext →
     ∀ {H S Fr k Δ lpsOld lps e lp eE m X}, okV lps → invH H Fr Δ lpsOld k m →
       LiveFootprint H S → S e → LiveExprIn H e eE → LiveLpsIn H lp lps →
-      (Δ = .empty ∨ lps = lpsOld) → LkExprLevelsBound InBound lps v eE →
+      (Δ = .empty ∨ lps = lpsOld) → LkExprLevelsBound InBound bud env lps v eE →
       Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
         lk_tc_check.body (tc, e, lp, ()) m
         (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lpsOld k m' ∧
@@ -1017,6 +1017,75 @@ theorem nv_tcCastMeta_of_wfStd3B {bud : VBudget} {env : Spec.VEnv} {lkenv : LkEn
 @[expose] def sf2a1FramedInvH (cfg : LkUnivTcCfg) :
     LkHeapMap → (Mem 64 → Prop) → VLCtx → List LkName → Nat → Mem 64 → Prop :=
   fun H Fr Δ lps k m => lkUnivTcZoneInv { cfg with F := cfg.F ⋆ Fr } H Δ lps k m
+
+/-- `lctx.head`-pinned `SF-2a1` invariant using polymorphic `Frame := BitVec 64 × (Mem 64 → Prop)`:
+pins `cell64 (cfg.tc + 8#64) Fr.1` across same-`Fr` borrow steps while supporting EVERY `Δ`
+(including `[d1]` and `.empty` simultaneously) and discharging `TcLowerCicInvH.inv_lctx_save`! -/
+@[expose] def sf2a1PinnedInvH (cfg : LkUnivTcCfg) :
+    LkHeapMap → (BitVec 64 × (Mem 64 → Prop)) → VLCtx → List LkName → Nat → Mem 64 → Prop :=
+  fun H Fr Δ lps k m =>
+    lkUnivTcZoneInv { cfg with F := cfg.F ⋆ Fr.2 } H Δ lps k m ∧
+    ∃ R, (cell64 (cfg.tc + 8#64) Fr.1 ⋆ R) m
+
+/-- **Non-Vacuity Check 2b (`nv_sf2a1_pinned_inv_lctx_save`):**
+Constructively proves BOTH conjuncts of `TcLowerCicInvH.inv_lctx_save` hold unconditionally on
+REAL `SF-2a1` `lkUnivTcZoneInv` (`sf2a1PinnedInvH`, inhabited at all `Δ` including `[d1]` and
+`.empty`) with ZERO double-free and ZERO `Δ'` contradiction! -/
+theorem nv_sf2a1_pinned_inv_lctx_save (cfg : LkUnivTcCfg)
+    (hTrDefEq : ∀ {lps Δ e e1 e2 T}, cfg.env.CtxWF lps.length Δ.toVCtx →
+      TrExprS cfg.env cfg.lkenv lps Δ e e1 → TrExprS cfg.env cfg.lkenv lps Δ e e2 →
+      cfg.env.HasType lps.length Δ.toVCtx e1 T → cfg.env.IsDefEq lps.length Δ.toVCtx e1 e2 T)
+    (hLit : EnvLitTypesOk cfg.env) :
+    let invH := sf2a1PinnedInvH cfg
+    ∀ H Fr Δ lps k m, invH H Fr Δ lps k m →
+      ∃ sh sn R, (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R) m ∧
+        LkLiveObjAtH H sh ∧
+        (∀ H' S' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
+          invH H' Fr Δ lps k' m' →
+          ∃ cur oldN R', (cell64 (cfg.tc + 8#64) cur ⋆ cell64 (cfg.tc + 16#64) oldN ⋆ R') m' ∧
+            LkLctxScopeExtH H' S' sh cur ∧
+            ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
+              invH H' Fr Δ lps k' m'') ∧
+        (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
+          invH H' Fr Δ' lps k' m' →
+          ∃ cur oldN R', (cell64 (cfg.tc + 8#64) cur ⋆ cell64 (cfg.tc + 16#64) oldN ⋆ R') m' ∧
+            (LkLctxScopeExtH H' S' sh cur →
+              ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
+                invH H' Fr Δ lps k' m'')) := by
+  have hcellDet : ∀ {a v1 v2 : BitVec 64} {R1 R2 : Mem 64 → Prop} {m : Mem 64},
+      (cell64 a v1 ⋆ R1) m → (cell64 a v2 ⋆ R2) m → v1 = v2 := by
+    intro a v1 v2 R1 R2 m h1 h2
+    have hl1 := loadVal_cell64 h1; have hl2 := loadVal_cell64 h2
+    rw [hl1] at hl2; cases hl2; rfl
+  dsimp only
+  intro H Fr Δ lps k m ⟨hmZ, hPin⟩
+  have hpart := lkUnivTcCicRuntimePart_compiled { cfg with F := cfg.F ⋆ Fr.2 } hTrDefEq hLit
+  obtain ⟨sh, sn, R, hcells, hrest⟩ := hpart.inv_lctx_save H Δ lps k m hmZ
+  have hshPin : sh = Fr.1 := by
+    obtain ⟨Rp, hp⟩ := hPin
+    exact hcellDet (fperm% hcells : (cell64 (cfg.tc + 8#64) sh ⋆ _) m) hp
+  have hshLive : LkLiveObjAtH H sh := by
+    rcases hmZ with ⟨_, _, _, _, sh0, sn0, lctxPool, lp, rd, maxRd, fl, d1, d2, dn, hk, nm,
+      ds, er, err, dp, _, hchain, _, hsep⟩
+    have hshEq : sh = sh0 := by
+      unfold lkTcFieldsMem at hsep
+      exact hcellDet (fperm% hcells : (cell64 (cfg.tc + 8#64) sh ⋆ _) m)
+        (fperm% hsep : (cell64 (cfg.tc + 8#64) sh0 ⋆ _) m)
+    rw [hshEq]; exact liveVLCtxChainIn_liveObjAt hchain
+  refine ⟨sh, sn, R, hcells, hshLive, ?_, ?_⟩
+  · intro H' S' k' m' hfp hSsh hle ⟨hmZ', hPin'⟩
+    obtain ⟨cur, oldN, R', hcells', hrest'⟩ := hrest H' S' Δ k' m' hmZ' hle hfp.1 hSsh
+    have hcurEq : cur = sh := by
+      obtain ⟨Rp', hp'⟩ := hPin'
+      have h1 : cur = Fr.1 :=
+        hcellDet (fperm% hcells' : (cell64 (cfg.tc + 8#64) cur ⋆ _) m') hp'
+      exact h1.trans hshPin.symm
+    refine ⟨cur, oldN, R', hcells', hcurEq ▸ lkLctxScopeExtH_refl H' S' sh, fun m'' hm'' =>
+      ⟨hrest' m'' hm'', hshPin ▸ ⟨cell64 (cfg.tc + 16#64) sn ⋆ R', fperm% hm''⟩⟩⟩
+  · intro H' S' Δ' k' m' hfp hSsh hle ⟨hmZ', _⟩
+    obtain ⟨cur, oldN, R', hcells', hrest'⟩ := hrest H' S' Δ' k' m' hmZ' hle hfp.1 hSsh
+    refine ⟨cur, oldN, R', hcells', fun _ m'' hm'' =>
+      ⟨hrest' m'' hm'', hshPin ▸ ⟨cell64 (cfg.tc + 16#64) sn ⋆ R', fperm% hm''⟩⟩⟩
 
 /-- **Non-Vacuity Check 2 (`nv_accepts_sf2a1_lkUnivTcZoneInv`):**
 Proves `TcLowerCicInvH`'s structural invariants and compiled `Runtime`/`Core` externs directly
@@ -1421,14 +1490,20 @@ private theorem nv_invGen_cic {Frame : Type} (projF : Frame → Mem 64 → Prop)
   inv_lctx_save := fun _ _ _ _ _ _
       ⟨hH, sh, sn, er, lp, rd, mrd, fl, err, hk0, hsh, hlp, hfl, hm⟩ => by
     unfold nvCellsP at hm
-    refine ⟨sh, sn, _, fperm% hm, by rw [hsh]; exact Or.inr (Or.inl (by decide)),
-      fun H' _ _ _ _ _ _ _ ⟨hH', sh', sn', er', lp', rd', mrd', fl', err', hk', hsh', hlp', hfl',
-          hm'⟩ => ?_⟩
-    unfold nvCellsP at hm'
-    have hcur : sh' = sh := hsh'.trans hsh.symm
-    refine ⟨sh', sn', _, fperm% hm', Or.inl hcur, fun m'' hm'' => ⟨?_, fun _ _ _ _ h => hcur ▸ h⟩⟩
-    refine ⟨hH', sh, sn, er', lp', rd', mrd', fl', err', hk', hsh, hlp', hfl', ?_⟩
-    unfold nvCellsP; exact fperm% hm''
+    refine ⟨sh, sn, _, fperm% hm, by rw [hsh]; exact Or.inr (Or.inl (by decide)), ?_, ?_⟩
+    · intro H' S' k' m' _ _ _
+        ⟨hH', sh', sn', er', lp', rd', mrd', fl', err', hk', hsh', hlp', hfl', hm'⟩
+      unfold nvCellsP at hm'
+      have hcur : sh' = sh := hsh'.trans hsh.symm
+      refine ⟨sh', sn', _, fperm% hm', hcur ▸ lkLctxScopeExtH_refl H' S' sh, fun m'' hm'' =>
+        ⟨hH', sh, sn, er', lp', rd', mrd', fl', err', hk', hsh, hlp', hfl', ?_⟩⟩
+      unfold nvCellsP; exact fperm% hm''
+    · intro H' S' Δ' k' m' _ _ _
+        ⟨hH', sh', sn', er', lp', rd', mrd', fl', err', hk', hsh', hlp', hfl', hm'⟩
+      unfold nvCellsP at hm'
+      refine ⟨sh', sn', _, fperm% hm', fun _ m'' hm'' =>
+        ⟨hH', sh, sn, er', lp', rd', mrd', fl', err', hk', hsh, hlp', hfl', ?_⟩⟩
+      unfold nvCellsP; exact fperm% hm''
   inc_ok := by intros; exact trivial
   dec_scalar_ok := by intros; exact trivial
   dec_drop_ok := by intros; exact trivial
@@ -1800,7 +1875,8 @@ theorem nv_full_bundle_joint_inhabited (ro : RoState) :
   have hInv0 : ∀ v, invH v nvHsort emp .empty [] 0 m0 := fun _ =>
     ⟨rfl, 1#64, 0#64, 0#32, 1#64, 0#64, 0#64, 0#64, 0#32, 0#64, rfl,
       Or.inr (Or.inl (by decide)), Nat.le_refl 0, hm0⟩
-  have hLvlB0 : LkExprLevelsBound (fun k => k ≤ 8) [] (fun _ => 0) (.sort .zero) := by
+  have hLvlB0 : LkExprLevelsBound (fun k => k ≤ 8) budC Spec.VEnv.empty [] (fun _ => 0)
+      (.sort .zero) := by
     intro u' hu; cases hu; decide
   refine ⟨budC, nvRt, nvPool, nvSt, nvTc, nvEnvP, nvSortPtr, nvHsort, nvSsort, m0, invH, nvTopEnv,
     nvPsi m0, nvDen m0, nvAddrs, hInv0, nvHsort_fp, Or.inl rfl, nvHsort_sort,
@@ -1874,6 +1950,8 @@ end
 #assert_std3 nv_tcCastMeta_empty
 #assert_std3 nv_tcCastMeta_of_wfStd3B
 #assert_std3 sf2a1FramedInvH
+#assert_std3 sf2a1PinnedInvH
+#assert_std3 nv_sf2a1_pinned_inv_lctx_save
 #assert_std3 nv_accepts_sf2a1_lkUnivTcZoneInv
 #assert_std3 nv_accepts_sf2d_tcLowerDefEqDeltaPartH
 #assert_std3 nv_declSeq_castB_empty_consistent

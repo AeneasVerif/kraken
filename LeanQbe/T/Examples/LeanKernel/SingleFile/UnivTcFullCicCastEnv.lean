@@ -1134,24 +1134,29 @@ theorem trEnvCastB_addInduct_pres {InBound : Nat → Prop} {budSub bud : VBudget
           · rcases hnew with ⟨_, _, hc⟩ | ⟨_, _, _, _, _, hc⟩ | ⟨_, _, hc⟩ <;> cases hc
         | _ => simp at hfd
 
-/-- Explicit syntactic universe-level bound precondition for a declaration's checked expressions
-under a bounded level predicate `InBound` (vacuous for `InBound := fun _ => True`). -/
-@[expose] def LkDeclLevelsBound (InBound : Nat → Prop) (okVal : List Nat → Prop) : LkDecl → Prop
+/-- Explicit syntactic universe-level & const-budget bound precondition for a declaration's checked
+expressions under `(InBound, bud, env)` (vacuous at `InBound := fun _ => True`,
+`bud := VBudget.top`). -/
+@[expose] def LkDeclLevelsBound (InBound : Nat → Prop) (bud : VBudget) (env : Spec.VEnv)
+    (okVal : List Nat → Prop) : LkDecl → Prop
   | .axDecl av => ∀ us, us.length = av.toConstantVal.levelParams.length → okVal us →
-      LkExprLevelsBound InBound av.toConstantVal.levelParams
+      LkExprLevelsBound InBound bud env av.toConstantVal.levelParams
         (fun i => us.getD i 0) av.toConstantVal.type
   | .defnDecl dv => ∀ us, us.length = dv.toConstantVal.levelParams.length → okVal us →
-      LkExprLevelsBound InBound dv.toConstantVal.levelParams
+      LkExprLevelsBound InBound bud env dv.toConstantVal.levelParams
         (fun i => us.getD i 0) dv.toConstantVal.type ∧
-      LkExprLevelsBound InBound dv.toConstantVal.levelParams (fun i => us.getD i 0) dv.value
+      LkExprLevelsBound InBound bud env dv.toConstantVal.levelParams
+        (fun i => us.getD i 0) dv.value
   | .thmDecl tv => ∀ us, us.length = tv.toConstantVal.levelParams.length → okVal us →
-      LkExprLevelsBound InBound tv.toConstantVal.levelParams
+      LkExprLevelsBound InBound bud env tv.toConstantVal.levelParams
         (fun i => us.getD i 0) tv.toConstantVal.type ∧
-      LkExprLevelsBound InBound tv.toConstantVal.levelParams (fun i => us.getD i 0) tv.value
+      LkExprLevelsBound InBound bud env tv.toConstantVal.levelParams
+        (fun i => us.getD i 0) tv.value
   | .opaqueDecl ov => ∀ us, us.length = ov.toConstantVal.levelParams.length → okVal us →
-      LkExprLevelsBound InBound ov.toConstantVal.levelParams
+      LkExprLevelsBound InBound bud env ov.toConstantVal.levelParams
         (fun i => us.getD i 0) ov.toConstantVal.type ∧
-      LkExprLevelsBound InBound ov.toConstantVal.levelParams (fun i => us.getD i 0) ov.value
+      LkExprLevelsBound InBound bud env ov.toConstantVal.levelParams
+        (fun i => us.getD i 0) ov.value
   | .quotDecl | .mutualDefnDecl _ | .inductDecl _ _ _ _ => True
 
 /-- **19-Rule Bounded `TcSoundOpsBCast` Callback Soundness Contract (`LkAddDeclTcOps`)**:
@@ -1168,7 +1173,7 @@ structure TcSoundOpsBCast (InBound : Nat → Prop) (bud : VBudget) (env : Spec.V
       den.denEnv m envPtr lkenv → den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
       lps.Nodup → lkCheckNoMVarNoFVarPure eE = 0 → lkCheckNoLooseBVarsPure eE = true →
       (∀ us, us.length = lps.length → okVal us →
-        LkExprLevelsBound InBound lps (fun i => us.getD i 0) eE) →
+        LkExprLevelsBound InBound bud env lps (fun i => us.getD i 0) eE) →
       Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
         (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
       Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
@@ -1275,7 +1280,7 @@ theorem lkLeanCheckConstantValSpec_castB_sound
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs Ψ lkenv envPtr)
     (hfh : CValHeapFaithful den addrs S_st rt pool envPtr cvalPtr opsPtr env lkenv cv)
     (hLvlB : ∀ us, us.length = cv.levelParams.length → okVal us →
-      LkExprLevelsBound (fun k => k ≤ 8) cv.levelParams (fun i => us.getD i 0) cv.type)
+      LkExprLevelsBound (fun k => k ≤ 8) bud env cv.levelParams (fun i => us.getD i 0) cv.type)
     {m : Mem 64} {Q : Post [.bool, i32]}
     (hEnv : den.denEnv m envPtr lkenv)
     (hSpec : lkLeanCheckConstantValSpec Ψ S_st
@@ -1447,7 +1452,7 @@ theorem lkLeanCheckValHasTypeSpec_castB_sound
       HasTypeCastB (fun k => k ≤ 8) bud env oc cv.levelParams.length
         (fun i => us.getD i 0) [] ty' (.sort u))
     (hValLvlB : ∀ us, us.length = cv.levelParams.length → okVal us →
-      LkExprLevelsBound (fun k => k ≤ 8) cv.levelParams (fun i => us.getD i 0) valE)
+      LkExprLevelsBound (fun k => k ≤ 8) bud env cv.levelParams (fun i => us.getD i 0) valE)
     {m : Mem 64} {Q : Post [.bool, i32]}
     (hEnv : den.denEnv m envPtr lkenv) (hVal : den.denExpr m valPtr valE)
     (hSpec : lkLeanCheckValHasTypeSpec Ψ S_st
@@ -1664,7 +1669,7 @@ structure AddDeclStepFaithfulCastB (budSub bud : VBudget)
     (env : Spec.VEnv) (lkenv : LkEnv) (rt pool envPtr declPtr opsPtr : BitVec 64)
     (decl : LkDecl) (m : Mem 64) : Prop where
   tc_sound_cast : ∃ okVal,
-    LkDeclLevelsBound (fun k => k ≤ 8) okVal decl ∧
+    LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
     TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr
   payload_cast : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr
     declPtr opsPtr decl m
@@ -1785,7 +1790,7 @@ private theorem addDecl_ax_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.axDecl av))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
-    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.axDecl av))
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal (.axDecl av))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.axDecl av) m) (hDen : den.denEnv m envPtr lkenv)
     (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
@@ -1872,7 +1877,7 @@ private theorem addDecl_defn_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.defnDecl dv))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
-    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.defnDecl dv))
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal (.defnDecl dv))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.defnDecl dv) m)
     (hDen : den.denEnv m envPtr lkenv)
@@ -1936,7 +1941,7 @@ private theorem addDecl_thm_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.thmDecl tv))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
-    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.thmDecl tv))
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal (.thmDecl tv))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.thmDecl tv) m)
     (hDen : den.denEnv m envPtr lkenv)
@@ -2045,7 +2050,7 @@ private theorem addDecl_opaque_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.opaqueDecl ov))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
-    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.opaqueDecl ov))
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal (.opaqueDecl ov))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.opaqueDecl ov) m)
     (hDen : den.denEnv m envPtr lkenv)

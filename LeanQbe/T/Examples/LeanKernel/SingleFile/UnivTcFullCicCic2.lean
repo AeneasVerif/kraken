@@ -649,7 +649,7 @@ structure TcLowerDeepInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget
     leanTcToCnstrWhenKSpec Γc (rt, tc, iv, np, e, flags, ()) m Q (fun _ _ _ _ => False)
   to_cnstr_when_structure_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
     ∀ {H S Fr k Δ lps iv e flags e' A m Q}, okV lps → invH H Fr Δ lps k m →
-    LiveFootprint H S → S iv → S e →
+    LiveFootprint H S → S iv → S e → IsIndValInEnv lkenv H iv →
     denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A →
     (∀ {H0 S0 Fr0 iv' eTy x eTy' x' T m' Q'}, invH H0 Fr0 Δ lps k m' →
@@ -696,7 +696,7 @@ structure TcLowerDeepInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget
       Γc "lean__tc_to_cnstr_when_K" recT5i tExpE (rt, tc, iv, np, x, flags, ()) m' Q'
         (fun _ _ _ _ => False)) →
     (∀ {H0 S0 Fr0 iv x flags x' T m' Q'}, invH H0 Fr0 Δ lps k m' →
-      LiveFootprint H0 S0 → S0 iv → S0 x →
+      LiveFootprint H0 S0 → S0 iv → S0 x → IsIndValInEnv lkenv H0 iv →
       denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
       (∀ ok r err H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
@@ -1689,6 +1689,7 @@ theorem rank4_toCnstrWhenStructureH
     (hfull : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl)
     {H S Fr k Δ lps iv e flags e' A m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSiv : S iv) (hSe : S e)
+    (hIv : IsIndValInEnv lkenv H iv)
     (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e')
     (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A)
     (hQ : ∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
@@ -1712,7 +1713,7 @@ theorem rank4_toCnstrWhenStructureH
   rw [show kBudget M k 4 0 = (kBudget M k 4 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_recRem_intro (fn := lean__tc_to_cnstr_when_structure) hmem ?_
   dsimp only [lkTcRecursorRemStepEnv]
-  exact hdI.to_cnstr_when_structure_realizes (extSub_stepPrev Γext _) hv hm hfp hSiv hSe hd heT
+  exact hdI.to_cnstr_when_structure_realizes (extSub_stepPrev Γext _) hv hm hfp hSiv hSe hIv hd heT
     (fun hm' hfp' hSiv' hSty' hSx' hEta' hHd' hdTy' hdE' hTy' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemE
         (rank1_expandEtaStructH hdI hk hv hm' hfp' hSiv' hSty' hSx' hEta' hHd'
@@ -1776,9 +1777,9 @@ theorem rank7_inductRecH
     (fun hm' hfp' hSiv' hSx' hK' hd' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemK
         (rank4_toCnstrWhenKH hdI hfull hk hv hm' hfp' hSiv' hSx' hK' hd' hT' hQ'))
-    (fun hm' hfp' hSiv' hSx' hd' hT' hQ' =>
+    (fun hm' hfp' hSiv' hSx' hIv' hd' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemS
-        (rank4_toCnstrWhenStructureH hdI hfull hk hv hm' hfp' hSiv' hSx' hd' hT' hQ')) hQ
+        (rank4_toCnstrWhenStructureH hdI hfull hk hv hm' hfp' hSiv' hSx' hIv' hd' hT' hQ')) hQ
 
 theorem rank8_lkInductiveReduceRecH
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}

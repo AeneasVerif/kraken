@@ -1697,7 +1697,7 @@ theorem rank2_lkCheckH {Frame : Type} {InBound bud env oc lkenv v okV rt pool st
     {H S Fr k Δ lpsOld lps e lp eE m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lpsOld k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps) (hΔ : Δ = .empty ∨ lps = lpsOld)
-    (hLvlB : LkExprLevelsBound InBound lps v eE)
+    (hLvlB : LkExprLevelsBound InBound bud env lps v eE)
     (hQ : ∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lpsOld k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧
         TcInferPostCastB InBound bud env oc lkenv lps v H' Δ eE r) →
