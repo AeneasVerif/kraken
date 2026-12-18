@@ -149,7 +149,7 @@ private theorem reach_to_closed_s {H : LkHeapMap} {S : BitVec 64 → Prop} {r q 
 
 private theorem tryEtaStruct_post_castB {Frame InBound bud env oc lkenv v tc rt st pool envP invH
     fops Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc)
@@ -348,7 +348,7 @@ private theorem tryEtaStruct_post_castB {Frame InBound bud env oc lkenv v tc rt 
       have hbag2 := freshOwnedBagH_push_fresh hS1Sx hOwnSx hbagX hfrInd
       have hfpSx2 := liveFootprint_mono_on hfpSx hbrX2.1
       ecallU hext hl.box_ok H2 Fr1 ΔC lps k (i - nparams) mF1 _ hmF1 (by omega)
-        fun bx mF2 hmF2 hbx => ?_
+        fun bx mF2 hmF2 hbx hbxSc => ?_
       have hot2 := liveExprIn_mono_on hbrX2.1 hfpSx.1
         (TwoZoneReach.root (Or.inr ⟨ownT, List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩)) hotX
       ecallU hext hl.inc_ok H2 Sx Fr1 ΔC lps k ownT mF2 _ hmF2 hfpSx2 (liveExprIn_liveObjAtH hot2)
@@ -366,8 +366,24 @@ private theorem tryEtaStruct_post_castB {Frame InBound bud env oc lkenv v tc rt 
         liveNatIn_small_transport (by omega) hbx
       have hot3 := liveExprIn_mono_on hbr23.1 hfpSx2.1
         (TwoZoneReach.root (Or.inr ⟨ownT, List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩)) hot2
+      have hSafeProj : LkHandlesSafe H3 Sx [indNm, ownT] := by
+        have hEqSx3 : ∀ p, Sx p ↔ HeapReach H3
+            (fun q => S1 q ∨ ∃ y ∈ sh :: [ownS, ownT, sTyC, rawTt], q = y) p := fun p =>
+          (heapReach_eq_of_leOn hfpSx hbrX3.1 (fun _ => Iff.rfl) p).trans
+            (heapReach_save_cons_eq hfpSave (LkHeapLeOn.trans hleX
+              (LkHeapLeOn.anti hSaveSx hbrX3.1)) p)
+        exact freshOwnedBagH_to_handlesSafe (consumed := [indNm, ownT])
+          (rest := [ownS, ownT, sh, sTyC, rawTt]) (rest' := sh :: [ownS, ownT, sTyC, rawTt])
+          hfp1 (hl.inv_noDangling hmF3)
+          (fun x => by simp [List.count_cons]; omega)
+          (fun y hy => hfpSx3.2 y (by
+            rcases List.mem_cons.mp hy with hyEq | hy1
+            · rw [hyEq]; exact hSaveSx sh hSshSave
+            · exact TwoZoneReach.root (Or.inr ⟨y, hy1, rfl⟩)))
+          hEqSx3 hbag3'
       ecallU hext hl.mkProj_ok H3 Sx Fr1 ΔC lps k indNm bx ownT cvV.induct (i - nparams).toNat
-        ownTE mF3 _ hmF3 hfpSx3 hindNm3 hbx3 hot3 fun prRaw H4 mF4 hcons4 hmF4 hpr => ?_
+        ownTE mF3 _ hmF3 hfpSx3 hindNm3 hbx3 hbxSc hot3 hSafeProj
+        fun prRaw H4 mF4 hcons4 hmF4 hpr => ?_
       have ⟨hbag4Drop, hbag4Ok⟩ := freshOwnedBagH_consuming hS1Sx hOwnSx hbag3' hcons4
       have hleX4 : LkHeapLeOn Sx Hx H4 := LkHeapLeOn.trans hbrX3.1 hcons4.1
       have hfpSx4 := liveFootprint_mono_on hfpSx hleX4
@@ -614,8 +630,17 @@ private theorem tryEtaStruct_piBase_castB {Frame InBound bud env oc lkenv v tc r
       · rcases List.mem_cons.mp h3 with hyEq | h4
         · rw [hyEq]; exact hSaveSc sh hSshSave
         · exact TwoZoneReach.root (Or.inr ⟨y, List.mem_append_right _ h4, rfl⟩)
+  have hSafeT : LkHandlesSafe Hc Sc [t] :=
+    freshOwnedBagH_to_handlesSafe (consumed := [t]) (rest := ptrs ++ [s, sh, sTy, rawTt])
+      (rest' := sh :: (ptrs ++ [sTy, rawTt])) hfp1 (hl.inv_noDangling hm1')
+      (fun x => by simp [List.count_append, List.count_cons]; omega)
+      (fun y hy => hfpSc.2 y (by
+        rcases List.mem_cons.mp hy with hyEq | hy1
+        · rw [hyEq]; exact hSaveSc sh hSshSave
+        · exact TwoZoneReach.root (Or.inr ⟨y, hy1, rfl⟩)))
+      (heapReach_save_cons_eq hfpSave hleSave) hbagT
   ecallU hext hl.mkAppSlice_ok Hc Sc Fr FrC ΔC lps k t tE fd fc fs ptrs (fids.map LkExpr.fvar)
-    m1' _ hof hm1' hfpSc hdTC hfs hlenM hdenM fun ntRaw H2 m2' hcons2 hm2' hnt => ?_
+    m1' _ hof hm1' hfpSc hdTC hfs hlenM hdenM hSafeT fun ntRaw H2 m2' hcons2 hm2' hnt => ?_
   have ⟨hbag2Drop, hbag2Ok⟩ := freshOwnedBagH_consuming hS1Sc hOwnScT hbagT hcons2
   have hfpSc2 := liveFootprint_mono_on hfpSc hcons2.1
   refine fAdoptExprCastB hext hl hm2' hfpSc2
@@ -623,20 +648,46 @@ private theorem tryEtaStruct_piBase_castB {Frame InBound bud env oc lkenv v tc r
       have hleC3 := LkHeapLeOn.trans hcons2.1 hbr23.1
       have hfpSc3 := liveFootprint_mono_on hfpSc hleC3
       have hbag3 := freshOwnedBagH_comp_borrow hS1Sc hOwnScT hbag2Drop hbr23
-      ecallU hext hl.objVecFree_ok H3 Sc Fr FrC ΔC lps k fd fc fs ptrs mE _ hof hfs hfpSc3
+      have hleSave3 := LkHeapLeOn.trans hleSave (LkHeapLeOn.anti hSaveSc hleC3)
+      have hfpSave3 := liveFootprint_mono_on hfpSave hleSave3
+      have hdST3 := liveExprIn_mono_on hleC3 hfpSc.1 (TwoZoneReach.root
+        (Or.inr ⟨sTy, List.mem_append_right _ List.mem_cons_self, rfl⟩)) hdST
+      have hdRawTt3 := liveExprIn_mono_on hleC3 hfpSc.1 (TwoZoneReach.root
+        (Or.inr ⟨rawTt, List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self),
+          rfl⟩)) hdRawTt
+      let Sfree1 := HeapReach H3 (fun p => Ssave p ∨ ∃ y ∈ [sTy, rawTt], p = y)
+      have hfpFree1 : LiveFootprint H3 Sfree1 :=
+        liveFootprint_reach (hl.inv_noDangling hmE) fun p hp =>
+          hp.elim (hfpSave3.2 p) fun ⟨y, hy, hpy⟩ => by
+            rw [hpy]; rcases List.mem_cons.mp hy with h | h1
+            · rw [h]; exact liveExprIn_liveObjAtH hdST3
+            · rw [List.mem_singleton.mp h1]; exact liveExprIn_liveObjAtH hdRawTt3
+      have hSafePtrs1 : LkHandlesSafe H3 Sfree1 ptrs :=
+        freshOwnedBagH_to_handlesSafe (consumed := ptrs) (rest := [s, sh, sTy, rawTt])
+          (rest' := [sh, sTy, rawTt]) hfp1 (hl.inv_noDangling hmE)
+          (fun x => by simp [List.count_cons])
+          (fun y hy => hfpFree1.2 y (by
+            rcases List.mem_cons.mp hy with rfl | hy1
+            · exact TwoZoneReach.root (Or.inl hSshSave)
+            · exact TwoZoneReach.root (Or.inr ⟨y, hy1, rfl⟩)))
+          (heapReach_save_cons_eq hfpSave hleSave3) hbag3
+      ecallU hext hl.objVecFree_ok H3 Sfree1 Fr FrC ΔC lps k fd fc fs ptrs mE _ hof hfs hfpFree1
         (fun j hj => hfpSc3.2 _
           (TwoZoneReach.root (Or.inr ⟨_, List.mem_append_left _ (List.getElem_mem hj), rfl⟩)))
-        hmE fun H4 mE1 hcons4 hmE1 => ?_
-      have hbag4 := (freshOwnedBagH_consuming hS1Sc
-        (fun y hy => hOwnScT y (List.mem_append_right _ hy)) hbag3 hcons4).1
-      have hleC4 := LkHeapLeOn.trans hleC3 hcons4.1
+        hSafePtrs1 hmE fun H4 mE1 hcons4 hmE1 => ?_
+      have hbag4 := (freshOwnedBagH_consuming
+        (fun p hp => TwoZoneReach.root (Or.inl (hS1Save p hp)))
+        (fun y hy => by
+          rcases List.mem_cons.mp hy with h | h1
+          · rw [h]; exact TwoZoneReach.root (Or.inl (hS1Save s hS1s))
+          · rcases List.mem_cons.mp h1 with h | h2
+            · rw [h]; exact TwoZoneReach.root (Or.inl hSshSave)
+            · exact TwoZoneReach.root (Or.inr ⟨y, h2, rfl⟩)) hbag3 hcons4).1
       exact hClean H4 sTy 1#64 s ΔC sTyE true false (false, false, ec, ()) mE1 hpush
-        (LkHeapLeOn.trans hleSave (LkHeapLeOn.anti hSaveSc hleC4))
-        (liveExprIn_mono_on hleC4 hfpSc.1 (TwoZoneReach.root
-          (Or.inr ⟨sTy, List.mem_append_right _ List.mem_cons_self, rfl⟩)) hdST)
-        (liveExprIn_mono_on hleC4 hfpSc.1 (TwoZoneReach.root
-          (Or.inr ⟨rawTt,
-            List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self), rfl⟩)) hdRawTt)
+        (LkHeapLeOn.trans hleSave3 (LkHeapLeOn.anti (fun _ h => TwoZoneReach.root (Or.inl h))
+          hcons4.1))
+        (liveExprIn_of_reach_mem hcons4.1 List.mem_cons_self hdST3)
+        (liveExprIn_of_reach_mem hcons4.1 (List.mem_cons_of_mem _ List.mem_cons_self) hdRawTt3)
         (fun h => by cases h) (fun _ => rfl)
         (fun _ => ⟨sE, liveExprIn_mono_on hbag4.1 hfp1.1 hS1s hdS1⟩) (fun h => by cases h)
         hbag4 hmE1 fun hc => by cases hc)
@@ -673,8 +724,38 @@ private theorem tryEtaStruct_piBase_castB {Frame InBound bud env oc lkenv v tc r
     liveExprIn_mono_on hcons2.1 hfpSc.1
       (TwoZoneReach.root (Or.inr ⟨_, List.mem_append_left _ (List.getElem_mem hj), rfl⟩))
       (hdenM j hj)
+  have hSafeS : LkHandlesSafe H2 S2 [s] := by
+    have hEqSc2 : ∀ p, Sc p ↔ HeapReach H2 (fun q => S1 q ∨ ∃ y ∈ sh :: (ptrs ++ [sTy, rawTt]),
+        q = y) p := fun p =>
+      (heapReach_eq_of_leOn hfpSc hcons2.1 (fun _ => Iff.rfl) p).trans
+        (heapReach_save_cons_eq hfpSave (LkHeapLeOn.trans hleSave
+          (LkHeapLeOn.anti hSaveSc hcons2.1)) p)
+    have hEqS2 : ∀ p, S2 p ↔ HeapReach H2
+        (fun q => S1 q ∨ ∃ y ∈ ntRaw :: sh :: (ptrs ++ [sTy, rawTt]), q = y) p := fun p => by
+      refine (heapReach_union_eq (H := H2) (B := fun q => q = ntRaw) hEqSc2 p).trans ?_
+      have hR : (fun q => (S1 q ∨ ∃ y ∈ sh :: (ptrs ++ [sTy, rawTt]), q = y) ∨ q = ntRaw) =
+          (fun q => S1 q ∨ ∃ y ∈ ntRaw :: sh :: (ptrs ++ [sTy, rawTt]), q = y) :=
+        funext fun q => propext
+          ⟨fun h => h.elim (fun h1 => h1.elim Or.inl fun ⟨y, hy, hq⟩ =>
+              Or.inr ⟨y, List.mem_cons_of_mem _ hy, hq⟩)
+            fun hq => Or.inr ⟨ntRaw, List.mem_cons_self, hq⟩,
+           fun h => h.elim (fun hS => Or.inl (Or.inl hS)) fun ⟨y, hy, hq⟩ =>
+             (List.mem_cons.mp hy).elim (fun h1 => Or.inr (hq.trans h1))
+               fun h2 => Or.inl (Or.inr ⟨y, h2, hq⟩)⟩
+      rw [hR]
+    exact freshOwnedBagH_to_handlesSafe (consumed := [s])
+      (rest := ptrs ++ [ntRaw, sh, sTy, rawTt]) (rest' := ntRaw :: sh :: (ptrs ++ [sTy, rawTt]))
+      hfp1 (hl.inv_noDangling hm3')
+      (fun x => by simp [List.count_append, List.count_cons]; omega)
+      (fun y hy => hfpS2.2 y (by
+        rcases List.mem_cons.mp hy with rfl | hy1
+        · exact TwoZoneReach.root (Or.inr rfl)
+        · rcases List.mem_cons.mp hy1 with hyEq | hy2
+          · rw [hyEq]; exact hScS2 sh (hSaveSc sh hSshSave)
+          · exact hScS2 y (TwoZoneReach.root (Or.inr ⟨y, hy2, rfl⟩))))
+      hEqS2 hbagS
   ecallU hext hl.mkAppSlice_ok H2 S2 Fr FrC ΔC lps k s sE fd fc fs ptrs (fids.map LkExpr.fvar)
-    m3' _ hof hm3' hfpS2 hdS2 hfs hlenM hdenM2 fun nsRaw H3 m4' hcons3 hm4' hns => ?_
+    m3' _ hof hm3' hfpS2 hdS2 hfs hlenM hdenM2 hSafeS fun nsRaw H3 m4' hcons3 hm4' hns => ?_
   have ⟨hbag3Drop, hbag3Ok⟩ := freshOwnedBagH_consuming hS1S2 hOwnS2 hbagS hcons3
   have hfpS3 := liveFootprint_mono_on hfpS2 hcons3.1
   have hleC3 : LkHeapLeOn Sc Hc H3 := LkHeapLeOn.trans hcons2.1 (LkHeapLeOn.anti hScS2 hcons3.1)
@@ -683,63 +764,124 @@ private theorem tryEtaStruct_piBase_castB {Frame InBound bud env oc lkenv v tc r
       have hbr24 := LkHeapLeOn.trans hcons3.1 hbr34.1
       have hfpS4 := liveFootprint_mono_on hfpS2 hbr24
       have hbag4 := freshOwnedBagH_comp_borrow hS1S2 hOwnS2 hbag3Drop hbr34
-      ecallU hext hl.objVecFree_ok H4 S2 Fr FrC ΔC lps k fd fc fs ptrs mE _ hof hfs hfpS4
+      have hleC4 := LkHeapLeOn.trans hcons2.1 (LkHeapLeOn.anti hScS2 hbr24)
+      have hleSave4 := LkHeapLeOn.trans hleSave (LkHeapLeOn.anti hSaveSc hleC4)
+      have hfpSave4 := liveFootprint_mono_on hfpSave hleSave4
+      have hdenNt4 := liveExprIn_mono_on hbr24 hfpS2.1 (TwoZoneReach.root (Or.inr rfl)) hdenNt
+      have hdST4 := liveExprIn_mono_on hleC4 hfpSc.1 (TwoZoneReach.root
+        (Or.inr ⟨sTy, List.mem_append_right _ List.mem_cons_self, rfl⟩)) hdST
+      have hdRawTt4 := liveExprIn_mono_on hleC4 hfpSc.1 (TwoZoneReach.root
+        (Or.inr ⟨rawTt, List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self),
+          rfl⟩)) hdRawTt
+      let Sfree2 := HeapReach H4 (fun p => Ssave p ∨ ∃ y ∈ [ntRaw, sTy, rawTt], p = y)
+      have hfpFree2 : LiveFootprint H4 Sfree2 :=
+        liveFootprint_reach (hl.inv_noDangling hmE) fun p hp =>
+          hp.elim (hfpSave4.2 p) fun ⟨y, hy, hpy⟩ => by
+            rw [hpy]; rcases List.mem_cons.mp hy with h | h1
+            · rw [h]; exact liveExprIn_liveObjAtH hdenNt4
+            · rcases List.mem_cons.mp h1 with h | h2
+              · rw [h]; exact liveExprIn_liveObjAtH hdST4
+              · rw [List.mem_singleton.mp h2]; exact liveExprIn_liveObjAtH hdRawTt4
+      have hSafePtrs2 : LkHandlesSafe H4 Sfree2 ptrs :=
+        freshOwnedBagH_to_handlesSafe (consumed := ptrs) (rest := [ntRaw, sh, sTy, rawTt])
+          (rest' := [sh, ntRaw, sTy, rawTt]) hfp1 (hl.inv_noDangling hmE)
+          (fun x => by simp [List.count_cons]; omega)
+          (fun y hy => hfpFree2.2 y (by
+            rcases List.mem_cons.mp hy with rfl | hy1
+            · exact TwoZoneReach.root (Or.inl hSshSave)
+            · exact TwoZoneReach.root (Or.inr ⟨y, hy1, rfl⟩)))
+          (heapReach_save_cons_eq hfpSave hleSave4) hbag4
+      ecallU hext hl.objVecFree_ok H4 Sfree2 Fr FrC ΔC lps k fd fc fs ptrs mE _ hof hfs hfpFree2
         (fun j hj => hfpS4.2 _ (hOwnS2 _ (List.mem_append_left _ (List.getElem_mem hj))))
-        hmE fun H5 mE1 hcons5 hmE1 => ?_
-      have hbag5 := (freshOwnedBagH_consuming hS1S2
-        (fun y hy => hOwnS2 y (List.mem_append_right _ hy)) hbag4 hcons5).1
-      have hle25 := LkHeapLeOn.trans hbr24 hcons5.1
-      have hleC5 := LkHeapLeOn.trans hcons2.1 (LkHeapLeOn.anti hScS2 hle25)
+        hSafePtrs2 hmE fun H5 mE1 hcons5 hmE1 => ?_
+      have hbag5 := (freshOwnedBagH_consuming
+        (fun p hp => TwoZoneReach.root (Or.inl (hS1Save p hp)))
+        (fun y hy => by
+          rcases List.mem_cons.mp hy with h | h1
+          · rw [h]; exact TwoZoneReach.root (Or.inr ⟨ntRaw, List.mem_cons_self, rfl⟩)
+          · rcases List.mem_cons.mp h1 with h | h2
+            · rw [h]; exact TwoZoneReach.root (Or.inl hSshSave)
+            · exact TwoZoneReach.root (Or.inr ⟨y, List.mem_cons_of_mem _ h2, rfl⟩))
+        hbag4 hcons5).1
       exact hClean H5 sTy ntRaw 1#64 ΔC sTyE false true (false, false, ec, ()) mE1 hpush
-        (LkHeapLeOn.trans hleSave (LkHeapLeOn.anti hSaveSc hleC5))
-        (liveExprIn_mono_on hleC5 hfpSc.1 (TwoZoneReach.root
-          (Or.inr ⟨sTy, List.mem_append_right _ List.mem_cons_self, rfl⟩)) hdST)
-        (liveExprIn_mono_on hleC5 hfpSc.1 (TwoZoneReach.root
-          (Or.inr ⟨rawTt,
-            List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self), rfl⟩)) hdRawTt)
+        (LkHeapLeOn.trans hleSave4 (LkHeapLeOn.anti (fun _ h => TwoZoneReach.root (Or.inl h))
+          hcons5.1))
+        (liveExprIn_of_reach_mem hcons5.1 (List.mem_cons_of_mem _ List.mem_cons_self) hdST4)
+        (liveExprIn_of_reach_mem hcons5.1
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) hdRawTt4)
         (fun _ => rfl) (fun h => by cases h) (fun h => by cases h)
-        (fun _ => ⟨_, liveExprIn_mono_on hle25 hfpS2.1 (TwoZoneReach.root (Or.inr rfl)) hdenNt⟩)
+        (fun _ => ⟨_, liveExprIn_of_reach_mem hcons5.1 List.mem_cons_self hdenNt4⟩)
         hbag5 hmE1 fun hc => by cases hc)
     fun hns0 => ?_
   have hdenNs := hns hns0; have hbag3 := hbag3Ok hns0
   ecallU hext hl.dec_scalar_ok H3 FrC ΔC lps k m4' _ hm4' fun _ m5' hm5' => ?_
-  let S3 := HeapReach H3 (fun p => S2 p ∨ p = nsRaw)
-  have hfpS3' : LiveFootprint H3 S3 :=
+  have hleSave3 := LkHeapLeOn.trans hleSave (LkHeapLeOn.anti hSaveSc hleC3)
+  have hfpSave3 := liveFootprint_mono_on hfpSave hleSave3
+  have hdenNt3 := liveExprIn_mono_on hcons3.1 hfpS2.1 (TwoZoneReach.root (Or.inr rfl)) hdenNt
+  have hdST3 := liveExprIn_mono_on hleC3 hfpSc.1 (TwoZoneReach.root
+    (Or.inr ⟨sTy, List.mem_append_right _ List.mem_cons_self, rfl⟩)) hdST
+  have hdRawTt3 := liveExprIn_mono_on hleC3 hfpSc.1 (TwoZoneReach.root
+    (Or.inr ⟨rawTt, List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self),
+      rfl⟩)) hdRawTt
+  let Sfree3 := HeapReach H3 (fun p => Ssave p ∨ ∃ y ∈ [nsRaw, ntRaw, sTy, rawTt], p = y)
+  have hfpFree3 : LiveFootprint H3 Sfree3 :=
     liveFootprint_reach (hl.inv_noDangling hm5') fun p hp =>
-      hp.elim (hfpS3.2 p) (· ▸ liveExprIn_liveObjAtH hdenNs)
-  have hS2S3 : ∀ p, S2 p → S3 p := fun _ hp => TwoZoneReach.root (Or.inl hp)
+      hp.elim (hfpSave3.2 p) fun ⟨y, hy, hpy⟩ => by
+        rw [hpy]; rcases List.mem_cons.mp hy with h | h1
+        · rw [h]; exact liveExprIn_liveObjAtH hdenNs
+        · rcases List.mem_cons.mp h1 with h | h2
+          · rw [h]; exact liveExprIn_liveObjAtH hdenNt3
+          · rcases List.mem_cons.mp h2 with h | h3
+            · rw [h]; exact liveExprIn_liveObjAtH hdST3
+            · rw [List.mem_singleton.mp h3]; exact liveExprIn_liveObjAtH hdRawTt3
   have hbag3P : FreshOwnedBagH H1 H3 S1 (ptrs ++ [nsRaw, ntRaw, sh, sTy, rawTt]) :=
     freshOwnedBagH_perm (by
       simpa [List.append_assoc] using
         (List.perm_middle (l₁ := ptrs) (a := nsRaw) (l₂ := [ntRaw, sh, sTy, rawTt])).symm) hbag3
-  ecallU hext hl.objVecFree_ok H3 S3 Fr FrC ΔC lps k fd fc fs ptrs m5' _ hof hfs hfpS3'
-    (fun j hj => hfpS3'.2 _ (hS2S3 _ (hOwnS2 _ (List.mem_append_left _ (List.getElem_mem hj)))))
-    hm5' fun H4 m6' hcons4 hm6' => ?_
-  have hbag4 := (freshOwnedBagH_consuming (fun p hp => hS2S3 p (hS1S2 p hp))
+  have hSafePtrs3 : LkHandlesSafe H3 Sfree3 ptrs :=
+    freshOwnedBagH_to_handlesSafe (consumed := ptrs) (rest := [nsRaw, ntRaw, sh, sTy, rawTt])
+      (rest' := [sh, nsRaw, ntRaw, sTy, rawTt]) hfp1 (hl.inv_noDangling hm5')
+      (fun x => by simp [List.count_cons]; omega)
+      (fun y hy => hfpFree3.2 y (by
+        rcases List.mem_cons.mp hy with rfl | hy1
+        · exact TwoZoneReach.root (Or.inl hSshSave)
+        · exact TwoZoneReach.root (Or.inr ⟨y, hy1, rfl⟩)))
+      (heapReach_save_cons_eq hfpSave hleSave3) hbag3P
+  ecallU hext hl.objVecFree_ok H3 Sfree3 Fr FrC ΔC lps k fd fc fs ptrs m5' _ hof hfs hfpFree3
+    (fun j hj => hfpS3.2 _ (hOwnS2 _ (List.mem_append_left _ (List.getElem_mem hj))))
+    hSafePtrs3 hm5' fun H4 m6' hcons4 hm6' => ?_
+  have hbag4 := (freshOwnedBagH_consuming
+    (fun p hp => TwoZoneReach.root (Or.inl (hS1Save p hp)))
     (fun y hy => by
       rcases List.mem_cons.mp hy with hyEq | hy1
-      · rw [hyEq]; exact TwoZoneReach.root (Or.inr rfl)
-      · exact hS2S3 y (hOwnS2 y (List.mem_append_right _ hy1))) hbag3P hcons4).1
-  have hle24 : LkHeapLeOn S2 H2 H4 := LkHeapLeOn.trans hcons3.1 (LkHeapLeOn.anti hS2S3 hcons4.1)
-  have hleC4 : LkHeapLeOn Sc Hc H4 := LkHeapLeOn.trans hcons2.1 (LkHeapLeOn.anti hScS2 hle24)
+      · rw [hyEq]; exact TwoZoneReach.root (Or.inr ⟨nsRaw, List.mem_cons_self, rfl⟩)
+      · rcases List.mem_cons.mp hy1 with hyEq | hy2
+        · rw [hyEq]; exact TwoZoneReach.root
+            (Or.inr ⟨ntRaw, List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩)
+        · rcases List.mem_cons.mp hy2 with hyEq | hy3
+          · rw [hyEq]; exact TwoZoneReach.root (Or.inl hSshSave)
+          · exact TwoZoneReach.root
+              (Or.inr ⟨y, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hy3), rfl⟩))
+    hbag3P hcons4).1
   have hnsApp : (fids.map LkExpr.fvar).foldl .app sE =
       (sArgs ++ fids.map LkExpr.fvar).foldl .app (.const ctorNmN ls) := by
     rw [hsEq, List.foldl_append]
   exact hPost H4 sTy ntRaw nsRaw ΔC sTyE _ _ (sArgs ++ fids.map LkExpr.fvar) _ _ sTy' m6' hpush
-    (LkHeapLeOn.trans hleSave (LkHeapLeOn.anti hSaveSc hleC4)) hbag4 hm6'
-    (liveExprIn_mono_on hleC4 hfpSc.1 (TwoZoneReach.root
-      (Or.inr ⟨sTy, List.mem_append_right _ List.mem_cons_self, rfl⟩)) hdST)
-    (liveExprIn_mono_on hleC4 hfpSc.1 (TwoZoneReach.root
-      (Or.inr ⟨rawTt,
-            List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self), rfl⟩)) hdRawTt)
-    (liveExprIn_mono_on hle24 hfpS2.1 (TwoZoneReach.root (Or.inr rfl)) hdenNt)
+    (LkHeapLeOn.trans hleSave3 (LkHeapLeOn.anti (fun _ h => TwoZoneReach.root (Or.inl h)) hcons4.1))
+    hbag4 hm6'
+    (liveExprIn_of_reach_mem hcons4.1
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) hdST3)
+    (liveExprIn_of_reach_mem hcons4.1
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+      hdRawTt3)
+    (liveExprIn_of_reach_mem hcons4.1 (List.mem_cons_of_mem _ List.mem_cons_self) hdenNt3)
     (lkExprLC_foldl_fvars_c hlcT fids) htrTC
-    (liveExprIn_mono_on hcons4.1 hfpS3'.1 (TwoZoneReach.root (Or.inr rfl)) hdenNs)
+    (liveExprIn_of_reach_mem hcons4.1 List.mem_cons_self hdenNs)
     (lkExprLC_foldl_fvars_c hlcS fids) htrSC hnsApp (by simp; omega) hTT hST kBack
 
 private theorem tryEtaStruct_piStep_castB {Frame InBound bud env oc lkenv v tc rt st pool envP invH
     fops Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc)
@@ -878,8 +1020,17 @@ private theorem tryEtaStruct_piStep_castB {Frame InBound bud env oc lkenv v tc r
             rw [hpy]; rcases List.mem_cons.mp hy with h | h1
             · rw [h]; exact liveExprIn_liveObjAtH hstX
             · rw [List.mem_singleton.mp h1]; exact liveExprIn_liveObjAtH hrtX
+      have hSafeXs : LkHandlesSafe Hx Sx xs :=
+        freshOwnedBagH_to_handlesSafe (consumed := xs) (rest := [t, s, sh, sTy, rawTt])
+          (rest' := [sh, sTy, rawTt]) hfp1 (hl.inv_noDangling hmX)
+          (fun x => by simp [List.count_cons]; omega)
+          (fun y hy => hfpSx.2 y (by
+            rcases List.mem_cons.mp hy with rfl | hy1
+            · exact TwoZoneReach.root (Or.inl hSshSave)
+            · exact TwoZoneReach.root (Or.inr ⟨y, hy1, rfl⟩)))
+          (heapReach_save_cons_eq hfpSave hleX) hbagX
       ecallU hext hl.objVecFree_ok Hx Sx Fr FrX ΔX lps k dX cX sX xs mX _ hofX hsX hfpSx
-        (fun j hj => hxsL _ (List.getElem_mem hj)) hmX fun H2 mE1 hcons2 hmE1 => ?_
+        (fun j hj => hxsL _ (List.getElem_mem hj)) hSafeXs hmX fun H2 mE1 hcons2 hmE1 => ?_
       have hbag2 :=
         (freshOwnedBagH_consuming (fun p hp => TwoZoneReach.root (Or.inl (hS1Save p hp)))
         (fun y hy => by
@@ -1129,7 +1280,7 @@ private theorem tryEtaStruct_piStep_castB {Frame InBound bud env oc lkenv v tc r
 
 private theorem tryEtaStruct_afterRawTt_castB {Frame InBound bud env oc lkenv v tc rt st pool envP
     invH fops Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc)
@@ -1512,7 +1663,7 @@ private theorem tryEtaStruct_afterRawTt_castB {Frame InBound bud env oc lkenv v 
 
 private theorem tryEtaStruct_core_aux_castB {Frame InBound bud env oc lkenv v tc rt st pool envP
     invH fops Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc) (henv0 : envP ≠ 0#64)
@@ -1685,7 +1836,7 @@ public section
 strictly under-applied `hasEta = true` structure constructors! -/
 theorem tryEtaStruct_castB_realizes {Frame InBound bud env oc lkenv v tc rt st pool envP invH
     fops Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc) (henv0 : envP ≠ 0#64)
@@ -1738,7 +1889,7 @@ theorem tryEtaStruct_castB_realizes {Frame InBound bud env oc lkenv v tc rt st p
 `lkPiArity` strengthening!) whenever `s` is saturated! -/
 theorem tryEtaStruct_castB_verbatim_saturated {Frame InBound bud env oc lkenv v tc rt st pool envP
     invH fops Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc) (henv0 : envP ≠ 0#64)
@@ -1780,7 +1931,7 @@ theorem tryEtaStruct_castB_verbatim_saturated {Frame InBound bud env oc lkenv v 
 `lkPiArity` strengthening, ALL constructors!) on any `lkenv` without `hasEta = true` inductives! -/
 theorem tryEtaStruct_castB_verbatim_noEta {Frame InBound bud env oc lkenv v tc rt st pool envP
     invH fops Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc) (henv0 : envP ≠ 0#64)

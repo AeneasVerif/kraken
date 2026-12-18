@@ -609,7 +609,7 @@ private theorem unitAfterPi_castB {Frame InBound bud env oc lkenv v tc rt st poo
           (fun y hy => hScSct y (hOwnSc y hy)) hbag3 hbr34) hmE fun hc => by cases hc
   rw [ite_eq_right hci0]
   obtain ⟨cvalC, hfindC, hsdC⟩ := hcFound hci0
-  obtain ⟨cvV, rfl, hcvInd, hparamLen, hstrip⟩ :=
+  obtain ⟨cvV, rfl, hcvInd, hparamLen, hredCty, hlpsLt, hlsLt, hstrip⟩ :=
     hm.ctor_field_tele hivV hEta hctEq hfindC (hindApp ▸ htrI) hBwC hIT
   ecallU1 hext hl.cinfoType_ok H3 Fr1 ΔC lps k ctorCi (.ctorInfo cvV) m11 _ hm11 hsdC
     fun cTy0 m12 hm12 hdCTy0 => ?_
@@ -619,9 +619,10 @@ private theorem unitAfterPi_castB {Frame InBound bud env oc lkenv v tc rt st poo
   ecallU1 hext hl.ctorGet_ok H3 Fr1 ΔC lps k hd (.const indNmN ls) 1#32 m13 _ hm13 hdHd3
     (Or.inr rfl) fun hLvls m14 hm14 _ _ _ _ _ _ _ _ _ _ hls => ?_
   have hfpSc3 := liveFootprint_mono_on hfpSc hbrC3.1
+  obtain ⟨hlsDen, hlsDb⟩ := hls rfl _ _ rfl
   ecallU1 hext hl.instLparams_ok H3 Sc Fr1 ΔC lps k cTy0 cvV.toConstantVal.type cLps
-    cvV.toConstantVal.levelParams hLvls ls m14 _ hm14 hfpSc3 hdCTy0 hdCLps (hls rfl _ _ rfl)
-    fun ctRaw H4 m15 hbr34 hm15 hct => ?_
+    cvV.toConstantVal.levelParams hLvls ls m14 _ hm14 hfpSc3 hdCTy0 hredCty hdCLps hlsDen hlsDb
+    hlpsLt hlsLt fun ctRaw H4 m15 hbr34 hm15 hct => ?_
   have hbrC4 := borrowStepH_trans hbrC3 hbr34
   have hfpSc4 := liveFootprint_mono_on hfpSc hbrC4.1
   refine fAdoptExprCastB hext hl hm15 hfpSc4

@@ -269,6 +269,26 @@ theorem lkLctxScopeExtH_anti {H : LkHeapMap} {S1 S2 : BitVec 64 → Prop} {sh cu
   ⟨h.1.imp_right fun hn h1 => hn (hsub _ h1),
    fun S0 hs hS0 hhs => h.2 S0 hs (fun p hp => hsub p (hS0 p hp)) (fun x hx => hsub x (hhs x hx))⟩
 
+/-- Rewrite `HeapReach Hcur (Ssave ∪ ys)` (where `Ssave = HeapReach Hsave (S ∪ {sh})`) into
+`HeapReach Hcur (S ∪ (sh :: ys))` across `LkHeapLeOn Ssave Hsave Hcur`. -/
+theorem heapReach_save_cons_eq {Hsave Hcur : LkHeapMap} {S : BitVec 64 → Prop} {sh : BitVec 64}
+    {ys : List (BitVec 64)}
+    (hfpSave : LiveFootprint Hsave (HeapReach Hsave (fun p => S p ∨ p = sh)))
+    (hleSave : LkHeapLeOn (HeapReach Hsave (fun p => S p ∨ p = sh)) Hsave Hcur) :
+    ∀ p, HeapReach Hcur (fun q => HeapReach Hsave (fun r => S r ∨ r = sh) q ∨ ∃ y ∈ ys, q = y) p ↔
+      HeapReach Hcur (fun q => S q ∨ ∃ y ∈ sh :: ys, q = y) p := by
+  have h1 := heapReach_eq_of_leOn hfpSave hleSave (fun _ => Iff.rfl)
+  intro p
+  refine (heapReach_union_eq (H := Hcur) (B := fun q => ∃ y ∈ ys, q = y) h1 p).trans ?_
+  have hRoot : (fun q => (S q ∨ q = sh) ∨ ∃ y ∈ ys, q = y) =
+      (fun q => S q ∨ ∃ y ∈ sh :: ys, q = y) := funext fun q => propext
+    ⟨fun h => h.elim (fun h1 => h1.elim Or.inl fun hq => Or.inr ⟨sh, List.mem_cons_self, hq⟩)
+       fun ⟨y, hy, hq⟩ => Or.inr ⟨y, List.mem_cons_of_mem _ hy, hq⟩,
+     fun h => h.elim (fun hS => Or.inl (Or.inl hS)) fun ⟨y, hy, hq⟩ =>
+       (List.mem_cons.mp hy).elim (fun h1 => Or.inl (Or.inr (hq.trans h1)))
+         fun h2 => Or.inr ⟨y, h2, hq⟩⟩
+  rw [hRoot]
+
 /-- Drop the head handle `x` from `FreshOwnedBagH H0 H S (x :: rest)` via `dec_drop_ok`,
 returning both `FreshOwnedBagH H0 H' S rest` and footprint preservation `LkHeapLeOn S' H H'`
 covering `S` and every handle in `rest`! -/
@@ -338,27 +358,15 @@ theorem fScopedLctxExitBagCastB {Frame InBound bud env oc lkenv v tc rt st pool 
         LkLctxScopeExtH H1 S1 sh cur1 := fun H1 S1 k1 m1 h1 h2 h3 h4 =>
     let ⟨c1, o1, R1, hc1, hx1, _⟩ := hrest1 H1 S1 k1 m1 h1 h2 h3 h4
     ⟨c1, o1, R1, hc1, hx1⟩
-  have hExtSave : LkLctxScopeExtH H S_save sh cur :=
-    hl.inv_lctx_ext_of_push hfpSave hSsh hleSave hfpSaveC (fun _ h => h) (fun _ h => Or.inl h)
-      hpush hm hcells1 hrest1Base
+  obtain ⟨hExtSave, hExtDrop⟩ :=
+    hl.inv_lctx_ext_of_push rest hfpOuter hfpSave hSsh hSubSave hleSave hbag hrestE hpush hm
+      hcells1 hrest1Base
   let S_drop := HeapReach H (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)
-  let S_ext := HeapReach H (fun p => S_save p ∨ ∃ y ∈ rest, p = y)
   have hfpOuterC := liveFootprint_mono_on hfpOuter hbag.1
   have hfpDrop : LiveFootprint H S_drop :=
     liveFootprint_reach (hl.inv_noDangling hm) fun p hp =>
       hp.elim (hfpOuterC.2 p) fun ⟨y, hy, hpy⟩ =>
         let ⟨_, hden⟩ := hrestE y hy; hpy ▸ liveExprIn_liveObjAtH hden
-  have hfpExt : LiveFootprint H S_ext :=
-    liveFootprint_reach (hl.inv_noDangling hm) fun p hp =>
-      hp.elim (hfpSaveC.2 p) fun ⟨y, hy, hpy⟩ =>
-        let ⟨_, hden⟩ := hrestE y hy; hpy ▸ liveExprIn_liveObjAtH hden
-  have hExtFull : LkLctxScopeExtH H S_ext sh cur :=
-    hl.inv_lctx_ext_of_push hfpSave hSsh hleSave hfpExt
-      (fun _ h => TwoZoneReach.root (Or.inl h))
-      (fun _ hp => heapReach_or_exprs_split hfpSaveC.1 hrestE hp) hpush hm hcells1 hrest1Base
-  have hExtDrop : LkLctxScopeExtH H S_drop sh cur :=
-    lkLctxScopeExtH_anti (fun _ hp => heapReach_mono_root (fun q hq =>
-      hq.elim (fun h => Or.inl (hSubSave q h)) Or.inr) hp) hExtFull
   refine ⟨cur, oldN, R', hcells, fun m1 hm1 => ?_⟩
   have hm1' := hrestore hExtSave m1 hm1
   have hdropCur : LkDecDropSafe H S_drop cur :=
@@ -509,7 +517,7 @@ theorem isUnitLikeSortLoop_castB_realizes {Frame InBound bud env oc lkenv v tc r
 symmetric `TcDefEqPairCastB`, `const_inv` + `app_inv`)! -/
 theorem isDefEqArgs_castB_realizes {Frame InBound bud env oc lkenv v tc rt st pool envP invH fops
     Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc)
@@ -641,7 +649,7 @@ theorem isDefEqArgs_castB_realizes {Frame InBound bud env oc lkenv v tc rt st po
 real `u64VecFrameF` scratch vectors, `BorrowStepH`, symmetric `TcDefEqPairCastB`)! -/
 theorem isDefEqApp_castB_realizes {Frame InBound bud env oc lkenv v tc rt st pool envP invH fops
     Γext Γc}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v)
     (hl : TcDefEqStructCastBLowerH Frame InBound bud env oc lkenv v tc rt st pool envP invH
       fops Γext)
     (hext : ExtSub Γext Γc)
@@ -1740,7 +1748,9 @@ theorem isDefEqBinding_castB_realizes {Frame InBound bud env oc lkenv v tc rt st
     dsimp only [leanTcBindClean]
     have hfpC := liveFootprint_mono_on hfp0 hbag.1
     ecallC hext hl.objVecFree_ok Hc S0' Fr FrC ΔC lps k data cap sz ptrs m' _ hof hsz hfpC
-      (fun j hj => hlp _ (List.getElem_mem hj)) hm' fun H2 m1' hcons hm1' => ?_
+      (fun j hj => hlp _ (List.getElem_mem hj))
+      (freshOwnedBagH_to_handlesSafe_self hfp0 (hl.inv_noDangling hm') hbag)
+      hm' fun H2 m1' hcons hm1' => ?_
     have hbag2 := (freshOwnedBagH_consuming (fun _ h => h)
       (fun x hx => by rw [List.mem_singleton.mp hx]; exact hSsh) hbag hcons).1
     exact fScopedLctxExitBagCastB hext hl hfp0 hfp0 hSsh (fun _ h => h) hbag2.1 hpush hbag2
@@ -1961,6 +1971,7 @@ end
 #assert_std3 twoZoneEdge_mono_on_c
 #assert_std3 heapLeOn_reach_or_step
 #assert_std3 lkLctxScopeExtH_anti
+#assert_std3 heapReach_save_cons_eq
 #assert_std3 fDecBagHeadCastB
 #assert_std3 fScopedLctxExitBagCastB
 #assert_std3 getAppNumArgs_sort_castB_ok

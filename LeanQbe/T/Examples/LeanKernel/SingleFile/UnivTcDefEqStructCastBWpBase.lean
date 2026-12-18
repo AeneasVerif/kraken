@@ -62,6 +62,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgInstantiate3
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
@@ -793,6 +794,171 @@ theorem freshOwnedBagH_consuming {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 �
         · exact hSsub x (hhs x (List.mem_append_right _ h5))) hSafeC).2 hr0
       simpa [List.append_assoc] using hnext
 
+/-- Exact `HeapReach` invariance across `LkHeapLeOn S H1 H2` when `S` is a live footprint in `H1`
+coinciding with `HeapReach H1 A`. -/
+theorem heapReach_eq_of_leOn {H1 H2 : LkHeapMap} {S A : BitVec 64 → Prop}
+    (hfp1 : LiveFootprint H1 S) (hle : LkHeapLeOn S H1 H2)
+    (hEq : ∀ p, S p ↔ HeapReach H1 A p) :
+    ∀ p, S p ↔ HeapReach H2 A p := by
+  have hEdge12 : ∀ {x y}, S x →
+      TwoZoneEdge H1 LkPersistMap.empty x y → TwoZoneEdge H2 LkPersistMap.empty x y := by
+    intro x y hSx hch
+    rcases hch with ⟨t, objs, sc, ⟨hx0, hxns, h1⟩, hmem⟩ | ⟨elems, ⟨hx0, hxns, h1⟩, hmem⟩
+    · rcases h1 with ⟨o1, ho1, htag, hoth, hpay⟩ | ⟨_, hp, _⟩
+      · obtain ⟨o2, ho2, hpay2, htag2, hoth2, _⟩ := hle x o1 hSx ho1
+        exact Or.inl ⟨t, objs, sc, ⟨hx0, hxns, Or.inl ⟨o2, ho2, htag2 ▸ htag,
+          hoth2 ▸ hoth, hpay2.trans hpay⟩⟩, hmem⟩
+      · exact nomatch hp
+    · rcases h1 with ⟨o1, cap, ho1, htag, hpay⟩ | ⟨_, hp, _⟩
+      · obtain ⟨o2, ho2, hpay2, htag2, _, _⟩ := hle x o1 hSx ho1
+        exact Or.inr ⟨elems, ⟨hx0, hxns, Or.inl ⟨o2, cap, ho2, htag2 ▸ htag,
+          hpay2.trans hpay⟩⟩, hmem⟩
+      · exact nomatch hp
+  have hEdge21 : ∀ {x y}, S x →
+      TwoZoneEdge H2 LkPersistMap.empty x y → TwoZoneEdge H1 LkPersistMap.empty x y := by
+    intro x y hSx hch
+    rcases hch with ⟨t, objs, sc, ⟨hx0, hxns, h2⟩, hmem⟩ | ⟨elems, ⟨hx0, hxns, h2⟩, hmem⟩
+    · rcases hfp1.2 x hSx with rfl | hs | ⟨o1, ho1⟩
+      · exact absurd rfl hx0
+      · rw [hs] at hxns; cases hxns
+      · obtain ⟨o2, ho2, hpay2, htag2, hoth2, _⟩ := hle x o1 hSx ho1
+        rcases h2 with ⟨o2', ho2', htag, hoth, hpay⟩ | ⟨_, hp, _⟩
+        · rw [ho2] at ho2'; cases ho2'
+          exact Or.inl ⟨t, objs, sc, ⟨hx0, hxns, Or.inl ⟨o1, ho1, htag2.symm ▸ htag,
+            hoth2.symm ▸ hoth, hpay2.symm.trans hpay⟩⟩, hmem⟩
+        · exact nomatch hp
+    · rcases hfp1.2 x hSx with rfl | hs | ⟨o1, ho1⟩
+      · exact absurd rfl hx0
+      · rw [hs] at hxns; cases hxns
+      · obtain ⟨o2, ho2, hpay2, htag2, _, _⟩ := hle x o1 hSx ho1
+        rcases h2 with ⟨o2', cap, ho2', htag, hpay⟩ | ⟨_, hp, _⟩
+        · rw [ho2] at ho2'; cases ho2'
+          exact Or.inr ⟨elems, ⟨hx0, hxns, Or.inl ⟨o1, cap, ho1, htag2.symm ▸ htag,
+            hpay2.symm.trans hpay⟩⟩, hmem⟩
+        · exact nomatch hp
+  intro p; constructor
+  · intro hSp
+    have hr1 : HeapReach H1 A p := (hEq p).mp hSp
+    clear hSp
+    induction hr1 with
+    | root ha => exact TwoZoneReach.root ha
+    | @step x y hr1x hch ih =>
+      exact TwoZoneReach.step ih (hEdge12 ((hEq x).mpr hr1x) hch)
+  · intro hr2
+    induction hr2 with
+    | root ha => exact (hEq _).mpr (TwoZoneReach.root ha)
+    | @step x y _ hch ih => exact hfp1.1 x y ih (hEdge21 ih hch)
+
+/-- Idempotence of `HeapReach` under root union
+(`HeapReach H (HeapReach H A ∪ B) = HeapReach H (A ∪ B)`). -/
+theorem heapReach_union_eq {H : LkHeapMap} {R1 A B : BitVec 64 → Prop}
+    (hEq : ∀ p, R1 p ↔ HeapReach H A p) :
+    ∀ p, HeapReach H (fun q => R1 q ∨ B q) p ↔ HeapReach H (fun q => A q ∨ B q) p := by
+  intro p; constructor
+  · intro hr; induction hr with
+    | root h =>
+      rcases h with hR | hB
+      · have hrA : HeapReach H A _ := (hEq _).mp hR
+        clear hR
+        induction hrA with
+        | root ha => exact TwoZoneReach.root (Or.inl ha)
+        | step _ hch ih => exact TwoZoneReach.step ih hch
+      · exact TwoZoneReach.root (Or.inr hB)
+    | step _ hch ih => exact TwoZoneReach.step ih hch
+  · intro hr; induction hr with
+    | root h =>
+      rcases h with hA | hB
+      · exact TwoZoneReach.root (Or.inl ((hEq _).mpr (TwoZoneReach.root hA)))
+      · exact TwoZoneReach.root (Or.inr hB)
+    | step _ hch ih => exact TwoZoneReach.step ih hch
+
+/-- Split `LkHandlesSafe H S (xs ++ ys)` into handle-safety of `xs` against the extended surviving
+footprint `HeapReach H (S ∪ ys)`! -/
+theorem lkHandlesSafe_split_append {H : LkHeapMap} {S : BitVec 64 → Prop}
+    {xs ys : List (BitVec 64)}
+    (hnd : LkHeapNoDanglingH H) (hfpS : LiveFootprint H S)
+    (hys : ∀ y ∈ ys, LkLiveObjAtH H y)
+    (h : LkHandlesSafe H S (xs ++ ys)) :
+    LkHandlesSafe H (HeapReach H (fun p => S p ∨ ∃ y ∈ ys, p = y)) xs := by
+  induction xs generalizing H with
+  | nil => trivial
+  | cons o rest ih =>
+    let R := HeapReach H (fun p => S p ∨ ∃ y ∈ ys, p = y)
+    have hfpR : LiveFootprint H R :=
+      liveFootprint_reach hnd fun p hp =>
+        hp.elim (hfpS.2 p) fun ⟨y, hy, hpy⟩ => hpy ▸ hys y hy
+    intro H0 hwf0 hnd0 hext0
+    have hle0 : LkHeapLeOn R H H0 := LkHeapLeOn.anti (fun _ _ => trivial) hext0.1
+    have hReq0 := heapReach_eq_of_leOn hfpR hle0 (fun _ => Iff.rfl)
+    have hSetEq : HeapReach H0 (fun p => R p ∨ ∃ x ∈ rest, p = x) =
+        HeapReach H0 (fun p => S p ∨ ∃ x ∈ rest ++ ys, p = x) := funext fun p => propext (by
+      have h1 := heapReach_union_eq (H := H0) (B := fun q => ∃ x ∈ rest, q = x) hReq0 p
+      refine h1.trans ⟨fun hr => ?_, fun hr => ?_⟩
+      · clear h1; induction hr with
+        | root h =>
+          rcases h with (hS | ⟨_, hy, rfl⟩) | ⟨_, hx, rfl⟩
+          · exact TwoZoneReach.root (Or.inl hS)
+          · exact TwoZoneReach.root (Or.inr ⟨_, List.mem_append_right _ hy, rfl⟩)
+          · exact TwoZoneReach.root (Or.inr ⟨_, List.mem_append_left _ hx, rfl⟩)
+        | step _ hch ih' => exact TwoZoneReach.step ih' hch
+      · clear h1; induction hr with
+        | root h =>
+          rcases h with hS | ⟨_, hx, rfl⟩
+          · exact TwoZoneReach.root (Or.inl (Or.inl hS))
+          · rcases List.mem_append.mp hx with h1 | h2
+            · exact TwoZoneReach.root (Or.inr ⟨_, h1, rfl⟩)
+            · exact TwoZoneReach.root (Or.inl (Or.inr ⟨_, h2, rfl⟩))
+        | step _ hch ih' => exact TwoZoneReach.step ih' hch)
+    obtain ⟨hdrop, hnext⟩ := h H0 hwf0 hnd0 hext0
+    refine ⟨hSetEq ▸ hdrop, fun H' hwf' hnd' hst => ?_⟩
+    have hSafe' := hnext H' hwf' hnd' (hSetEq ▸ hst)
+    have hleR0' : LkHeapLeOn R H0 H' :=
+      LkHeapLeOn.anti (fun _ hp => TwoZoneReach.root (Or.inl hp)) hst.1
+    have hleR' : LkHeapLeOn R H H' := LkHeapLeOn.trans hle0 hleR0'
+    have hReq' := heapReach_eq_of_leOn hfpR hleR' (fun _ => Iff.rfl)
+    have hfpR' := liveFootprint_mono_on hfpR hleR'
+    have hfpS' := liveFootprint_mono_on hfpS
+      (LkHeapLeOn.anti (fun _ hp => TwoZoneReach.root (Or.inl hp)) hleR')
+    have hys' : ∀ y ∈ ys, LkLiveObjAtH H' y :=
+      fun y hy => hfpR'.2 y (TwoZoneReach.root (Or.inr ⟨y, hy, rfl⟩))
+    have hEq' : R = HeapReach H' (fun p => S p ∨ ∃ y ∈ ys, p = y) :=
+      funext fun p => propext (hReq' p)
+    change LkHandlesSafe H' R rest; rw [hEq']; exact ih hnd' hfpS' hys' hSafe'
+
+/-- Derive `LkHandlesSafe Hcur S' consumed` directly from
+`FreshOwnedBagH H0 Hcur S (consumed ++ rest)` whenever `S'` coincides with
+`HeapReach Hcur (S ∪ rest')` for a live sub-bag `rest' ⊆ rest`! -/
+theorem freshOwnedBagH_to_handlesSafe {H0 Hcur : LkHeapMap} {S S' : BitVec 64 → Prop}
+    {consumed rest rest' : List (BitVec 64)}
+    (hfp0 : LiveFootprint H0 S) (hnd : LkHeapNoDanglingH Hcur)
+    (hsub : ListBagSub rest' rest)
+    (hrestLive : ∀ y ∈ rest', LkLiveObjAtH Hcur y)
+    (hS'eq : ∀ p, S' p ↔ HeapReach Hcur (fun q => S q ∨ ∃ y ∈ rest', q = y) p)
+    (hbag : FreshOwnedBagH H0 Hcur S (consumed ++ rest)) :
+    LkHandlesSafe Hcur S' consumed := by
+  have hsubC : ListBagSub (consumed ++ rest') (consumed ++ rest) := fun x => by
+    have hx := hsub x; simp only [List.count_append]; omega
+  have hSafeAll : LkHandlesSafe Hcur S (consumed ++ rest') := by
+    simpa using hbag.2 consumed rest' hsubC S [] [] hfp0 (fun _ h => h) (fun _ h => by cases h)
+      trivial
+  have hSafeR := lkHandlesSafe_split_append hnd (liveFootprint_mono_on hfp0 hbag.1) hrestLive
+    hSafeAll
+  exact (show S' = _ from funext fun p => propext (hS'eq p)) ▸ hSafeR
+
+/-- Derive `LkHandlesSafe Hcur S consumed` directly from
+`FreshOwnedBagH H0 Hcur S (consumed ++ rest)`. -/
+theorem freshOwnedBagH_to_handlesSafe_self {H0 Hcur : LkHeapMap} {S : BitVec 64 → Prop}
+    {consumed rest : List (BitVec 64)}
+    (hfp0 : LiveFootprint H0 S) (hnd : LkHeapNoDanglingH Hcur)
+    (hbag : FreshOwnedBagH H0 Hcur S (consumed ++ rest)) :
+    LkHandlesSafe Hcur S consumed :=
+  freshOwnedBagH_to_handlesSafe (rest' := []) hfp0 hnd (fun _ => Nat.zero_le _)
+    (fun _ h => by cases h) (fun p => ⟨fun h => TwoZoneReach.root (Or.inl h), fun hr => by
+      have hfpC := liveFootprint_mono_on hfp0 hbag.1
+      induction hr with
+      | root h => exact h.elim id fun ⟨_, hm, _⟩ => by cases hm
+      | step _ hch ih => exact hfpC.1 _ _ ih hch⟩) hbag
+
 /-- **Direct `LkRcAcc` → `LkDecDropSafe` Soundness Bridge (`lkRcAcc_drop_to_decDropSafe`):**
 Connects `UnivTcWhnfDeepWpBase.LkRcAcc` + `lkRcAcc_drop_oom_safe` directly into `SF-C2`'s
 `LkDecDropSafe H (HeapReach H (rcSupp R)) o` (ZERO extra `delCap` preconditions, covering
@@ -1164,13 +1330,93 @@ theorem trExprCohSub_of_all_coh {InBound bud env oc lkenv lps v Δ}
     ⟨hall _, trExprCohSub_of_all_coh hall t, trExprCohSub_of_all_coh hall val⟩
   | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => ⟨hall _, trivial⟩
 
-/-- **Wave-D 19-Rule `IsDefEqCastB` Structural Metatheory Bundle (`TcDefEqStructCastBMeta`):**
-Extends `SF-C2`'s `TcCastMeta` (`TcEnvMetaCastB` + `InBoundWf` + `curIdx_lt` + `sort_inv`) with
-bounded `const_inv` (discharged by `isDefEqCastB_const_inv`), `lam_inv` (discharged by
-`isDefEqCastB_lam_inv`), `tr_expr_coh` (unconditional on `.proj`-free & `{}`!), `tr_ctxConv_head`,
-`strengthen_lc`, `pi_spine_bound`, and 19-rule inductive structure-`η`/unit-like metatheory!
-ZERO `CtxWF` premises anywhere! -/
-structure TcDefEqStructCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
+/-- Syntactic `.letE`-free predicate on `LkExpr` (used to discharge
+`trExprS_ctxConv_head_empty_noLet` unconditionally on `(VEnv.empty, {})` without triggering
+`SF-E0`'s `proj_coherence_prop` / `TrExprS.letE` interaction!). -/
+@[expose] def lkExprNoLet : LkExpr → Prop
+  | .letE _ _ _ _ _ => False
+  | .app f a => lkExprNoLet f ∧ lkExprNoLet a
+  | .lam _ d b _ => lkExprNoLet d ∧ lkExprNoLet b
+  | .forallE _ d b _ => lkExprNoLet d ∧ lkExprNoLet b
+  | .mdata _ e => lkExprNoLet e
+  | .proj _ _ e => lkExprNoLet e
+  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => True
+
+private theorem trExprS_pushLam_ty_indep_empty_noLet {lps : List LkName} :
+    ∀ {e : LkExpr} {Δ1 Δ2 : VLCtx} {e' : VExpr},
+      lkExprNoLet e →
+      (∀ i, Δ1.lookupBVar i = Δ2.lookupBVar i) →
+      (∀ id, Δ1.lookupFVar id = Δ2.lookupFVar id) →
+      TrExprS VEnv.empty ({} : LkEnv) lps Δ1 e e' →
+      TrExprS VEnv.empty ({} : LkEnv) lps Δ2 e e' := by
+  intro e; induction e with
+  | bvar i => intro Δ1 Δ2 e' _ hbv _ h; cases h with | bvar hl => exact .bvar (hbv i ▸ hl)
+  | fvar id => intro Δ1 Δ2 e' _ _ hfv h; cases h with | fvar hl => exact .fvar (hfv id ▸ hl)
+  | mvar _ => intro _ _ _ _ _ _ h; cases h
+  | sort _ => intro _ _ _ _ _ _ h; cases h with | sort hl => exact .sort hl
+  | const _ _ => intro _ _ _ _ _ _ h; cases h with | const hl => exact .const hl
+  | lit _ => intro _ _ _ _ _ _ h; cases h with | lit => exact .lit
+  | app f a ihf iha =>
+    intro Δ1 Δ2 e' ⟨hf, ha⟩ hbv hfv h
+    cases h with | app h1 h2 => exact .app (ihf hf hbv hfv h1) (iha ha hbv hfv h2)
+  | lam nm ty b bi iht ihb =>
+    intro Δ1 Δ2 e' ⟨ht, hb⟩ hbv hfv h
+    cases h with
+    | lam h1 h2 =>
+      refine .lam (iht ht hbv hfv h1) (ihb hb ?_ ?_ h2)
+      · intro i; cases i with
+        | zero => rfl
+        | succ k =>
+          simp only [VLCtx.lookupBVar, VLCtx.pushLam, vLCtxLookupBVar]
+          exact congrArg (Option.map _) (hbv k)
+      · intro id
+        simp only [VLCtx.lookupFVar, VLCtx.pushLam, vLCtxLookupFVar]
+        exact congrArg (Option.map _) (hfv id)
+  | forallE nm ty b bi iht ihb =>
+    intro Δ1 Δ2 e' ⟨ht, hb⟩ hbv hfv h
+    cases h with
+    | forallE h1 h2 =>
+      refine .forallE (iht ht hbv hfv h1) (ihb hb ?_ ?_ h2)
+      · intro i; cases i with
+        | zero => rfl
+        | succ k =>
+          simp only [VLCtx.lookupBVar, VLCtx.pushLam, vLCtxLookupBVar]
+          exact congrArg (Option.map _) (hbv k)
+      · intro id
+        simp only [VLCtx.lookupFVar, VLCtx.pushLam, vLCtxLookupFVar]
+        exact congrArg (Option.map _) (hfv id)
+  | mdata _ e ih =>
+    intro Δ1 Δ2 e' he hbv hfv h
+    cases h with | mdata h1 => exact .mdata (ih he hbv hfv h1)
+  | letE _ _ _ _ _ => intro _ _ _ h; exact False.elim h
+  | proj _ _ _ => intro _ _ _ _ _ _ h; exact False.elim (trExprS_noProj_of_empty h)
+
+/-- **Zero-Hypothesis `.letE`-Free Context Conversion on `(VEnv.empty, {})`:**
+For any `.letE`-free `e`, `TrExprS VEnv.empty {} lps (Δ.pushLam (some fid) A1) e e'` transports
+unconditionally across any 19-rule `IsDefEqCastB ... A1 A2 (.sort u)` without `SF-E0`'s
+`proj_coherence_prop` / `TrExprS.letE` obstruction! -/
+theorem trExprS_ctxConv_head_empty_noLet {InBound : Nat → Prop} {bud : VBudget}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat}
+    {lps : List LkName} {Δ : VLCtx} {fid : LkName} {A1 A2 : VExpr} {u : VLevel}
+    {e : LkExpr} {e' T : VExpr}
+    (hnoLet : lkExprNoLet e) (hBu : InBound (u.eval v))
+    (hdom : IsDefEqCastB InBound bud VEnv.empty oc lps.length v Δ.toVCtx A1 A2 (.sort u))
+    (htr : TrExprS VEnv.empty ({} : LkEnv) lps (Δ.pushLam (some fid) A1) e e')
+    (hT : HasTypeCastB InBound bud VEnv.empty oc lps.length v (A1 :: Δ.toVCtx) e' T) :
+    ∃ e2', TrExprS VEnv.empty ({} : LkEnv) lps (Δ.pushLam (some fid) A2) e e2' ∧
+      IsDefEqCastB InBound bud VEnv.empty oc lps.length v (A2 :: Δ.toVCtx) e' e2' T := by
+  have htr2 : TrExprS VEnv.empty ({} : LkEnv) lps (Δ.pushLam (some fid) A2) e e' :=
+    trExprS_pushLam_ty_indep_empty_noLet hnoLet
+      (fun i => by cases i <;> rfl)
+      (fun id => by simp only [VLCtx.lookupFVar, VLCtx.pushLam, vLCtxLookupFVar]) htr
+  exact ⟨e', htr2, isDefEqCastB_ctxConv (.consConv (.refl _) hBu hdom) hT⟩
+
+/-- **Wave-D 19-Rule `IsDefEqCastB` Core Structural Metatheory (`TcDefEqStructCastBMetaCore`):**
+Extends `SF-C2`'s `TcCastMeta` with bounded `const_inv`, `lam_inv`, `tr_expr_coh`, and 19-rule
+inductive structure-`η`/unit-like metatheory (including `[P1-2]` `lkExprLevelsReduced` and
+`< 2^64` level-list bounds on `ctor_field_tele`). Unconditionally inhabited on `(VEnv.empty, {})`
+with ZERO abstract hypotheses (`tcDefEqStructCastBMetaCore_empty`)! -/
+structure TcDefEqStructCastBMetaCore (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (v : Nat → Nat) : Prop extends TcCastMeta InBound bud env oc lkenv where
   const_inv : ∀ {U Γ c ls T},
@@ -1185,23 +1431,6 @@ structure TcDefEqStructCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env :
   tr_expr_coh : ∀ {lps Δ e e1 e2},
     TrExprS env lkenv lps Δ e e1 → TrExprS env lkenv lps Δ e e2 →
     TrExprSCohB InBound bud env oc lkenv lps v Δ Δ e e1 e2
-  tr_ctxConv_head : ∀ {lps : List LkName} {Δ : VLCtx} {fid A1 A2 u e e' T},
-    InBound (u.eval v) →
-    IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx A1 A2 (.sort u) →
-    TrExprS env lkenv lps (Δ.pushLam (some fid) A1) e e' →
-    HasTypeCastB InBound bud env oc lps.length v (A1 :: Δ.toVCtx) e' T →
-    ∃ e2', TrExprS env lkenv lps (Δ.pushLam (some fid) A2) e e2' ∧
-      IsDefEqCastB InBound bud env oc lps.length v (A2 :: Δ.toVCtx) e' e2' T
-  strengthen_lc : ∀ {lps : List LkName} {Δ : VLCtx} {A e e' T},
-    lkExprLC e →
-    TrExprS env lkenv lps (Δ.pushLam none A) e e' →
-    HasTypeCastB InBound bud env oc lps.length v (A :: Δ.toVCtx) e' T →
-    ∃ e0' T0, TrExprS env lkenv lps Δ e e0' ∧
-      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e0' T0 ∧
-      IsDefEqCastB InBound bud env oc lps.length v (A :: Δ.toVCtx) e' (e0'.liftN 1 0) T
-  pi_spine_bound : ∀ {U Γ T w},
-    InBound (w.eval v) → HasTypeCastB InBound bud env oc U v Γ T (.sort w) →
-    ∃ d : Nat, PiSpineBoundCastB InBound bud env oc U v d Γ T
   struct_eta_defeq : ∀ {lps : List LkName} {Δ : VLCtx} {indNm ctorNm cv ls}
       {params fields : List LkExpr} {ownT ownS ownT' ownS' sTy'},
     lkenv.find? ctorNm = some (.ctorInfo cv) → cv.induct = indNm →
@@ -1259,6 +1488,8 @@ structure TcDefEqStructCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env :
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx ind' (.sort w) →
     ∃ cv : LkConstructorVal, cval = .ctorInfo cv ∧ cv.induct = indNm ∧
       params.length = cv.numParams ∧
+      lkExprLevelsReduced cv.toConstantVal.type ∧
+      cv.toConstantVal.levelParams.length < 2 ^ 64 ∧ ls.length < 2 ^ 64 ∧
       ∀ (bodyE : LkExpr),
         stripPiN params.length
           (cv.toConstantVal.type.instantiateLParamsPure cv.toConstantVal.levelParams ls) =
@@ -1280,13 +1511,43 @@ structure TcDefEqStructCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env :
             IsDefEqCastB InBound bud env oc lps.length v (A :: Δf.toVCtx) B nxt (.sort wN) →
             R (Δf.pushLam (some fid) A) nxt (indF'.liftN 1 0))
 
-theorem TcDefEqStructCastBMeta.cohSub {InBound bud env oc lkenv v}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v) {lps Δ} (e : LkExpr) :
+/-- **Wave-D Full 19-Rule `IsDefEqCastB` Structural Metatheory Bundle (`TcDefEqStructCastBMeta`):**
+Extends `TcDefEqStructCastBMetaCore` with the three binding/spine metatheory laws
+(`tr_ctxConv_head`, `strengthen_lc`, `pi_spine_bound`) used ONLY by `isDefEqBinding_castB_realizes`
+and `isUnitLikeLoop_castB_realizes`.
+**Candid `SF-E0` note:** Under the current unconstrained `IsDefEqCastB.proj_coherence_prop`,
+`tr_ctxConv_head` (for `.letE` expressions, whose `TrExprS.letE` uses unbounded `VEnv.HasType`) and
+`strengthen_lc` share `SF-D4b`'s Obstruction-6 root cause; `.letE`-free
+`trExprS_ctxConv_head_empty_noLet` holds unconditionally today, and full `.letE` discharge awaits
+`SF-E0`'s `proj_coherence_prop` tightening! -/
+structure TcDefEqStructCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
+    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
+    (v : Nat → Nat) : Prop extends TcDefEqStructCastBMetaCore InBound bud env oc lkenv v where
+  tr_ctxConv_head : ∀ {lps : List LkName} {Δ : VLCtx} {fid A1 A2 u e e' T},
+    InBound (u.eval v) →
+    IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx A1 A2 (.sort u) →
+    TrExprS env lkenv lps (Δ.pushLam (some fid) A1) e e' →
+    HasTypeCastB InBound bud env oc lps.length v (A1 :: Δ.toVCtx) e' T →
+    ∃ e2', TrExprS env lkenv lps (Δ.pushLam (some fid) A2) e e2' ∧
+      IsDefEqCastB InBound bud env oc lps.length v (A2 :: Δ.toVCtx) e' e2' T
+  strengthen_lc : ∀ {lps : List LkName} {Δ : VLCtx} {A e e' T},
+    lkExprLC e →
+    TrExprS env lkenv lps (Δ.pushLam none A) e e' →
+    HasTypeCastB InBound bud env oc lps.length v (A :: Δ.toVCtx) e' T →
+    ∃ e0' T0, TrExprS env lkenv lps Δ e e0' ∧
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e0' T0 ∧
+      IsDefEqCastB InBound bud env oc lps.length v (A :: Δ.toVCtx) e' (e0'.liftN 1 0) T
+  pi_spine_bound : ∀ {U Γ T w},
+    InBound (w.eval v) → HasTypeCastB InBound bud env oc U v Γ T (.sort w) →
+    ∃ d : Nat, PiSpineBoundCastB InBound bud env oc U v d Γ T
+
+theorem TcDefEqStructCastBMetaCore.cohSub {InBound bud env oc lkenv v}
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v) {lps Δ} (e : LkExpr) :
     TrExprCohSub InBound bud env oc lkenv lps v Δ e :=
   trExprCohSub_of_all_coh (fun _ _ _ h1 h2 => hm.tr_expr_coh h1 h2) e
 
-theorem TcDefEqStructCastBMeta.tr_defeq_same {InBound bud env oc lkenv v}
-    (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v) {lps Δ e e1 e2 T}
+theorem TcDefEqStructCastBMetaCore.tr_defeq_same {InBound bud env oc lkenv v}
+    (hm : TcDefEqStructCastBMetaCore InBound bud env oc lkenv v) {lps Δ e e1 e2 T}
     (h1 : TrExprS env lkenv lps Δ e e1) (h2 : TrExprS env lkenv lps Δ e e2)
     (hT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e1 T) :
     IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e1 e2 T :=
@@ -1327,6 +1588,11 @@ end
 #assert_std3 freshOwnedBagH_lctx_drop_safe
 #assert_std3 ConsumingStepListH
 #assert_std3 freshOwnedBagH_consuming
+#assert_std3 heapReach_eq_of_leOn
+#assert_std3 heapReach_union_eq
+#assert_std3 lkHandlesSafe_split_append
+#assert_std3 freshOwnedBagH_to_handlesSafe
+#assert_std3 freshOwnedBagH_to_handlesSafe_self
 #assert_std3 lkRcAcc_drop_to_decDropSafe
 #assert_std3 DefEqsLamInvCastB
 #assert_std3 vExpr_app_bvar0_hasTypeCastB
@@ -1343,8 +1609,11 @@ end
 #assert_std3 trExprS_stripMData_sort
 #assert_std3 trExprS_noProj_of_empty
 #assert_std3 trExprCohSub_of_all_coh
+#assert_std3 lkExprNoLet
+#assert_std3 trExprS_ctxConv_head_empty_noLet
+#assert_std3 TcDefEqStructCastBMetaCore
 #assert_std3 TcDefEqStructCastBMeta
-#assert_std3 TcDefEqStructCastBMeta.cohSub
-#assert_std3 TcDefEqStructCastBMeta.tr_defeq_same
+#assert_std3 TcDefEqStructCastBMetaCore.cohSub
+#assert_std3 TcDefEqStructCastBMetaCore.tr_defeq_same
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructCastBWpBase

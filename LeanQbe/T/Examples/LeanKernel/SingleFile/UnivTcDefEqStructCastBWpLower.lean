@@ -45,6 +45,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgInstantiate3
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
@@ -153,17 +154,23 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
           (LkLctxScopeExtH H' S' sh cur →
             ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
               invH H' Fr Δ lps k' m''))
-  inv_lctx_ext_of_push : ∀ {H0 H' S0 S' Fr Δ Δ' lps k' fids doms sh cur R' m'},
-    LiveFootprint H0 S0 → S0 sh → LkHeapLeOn S0 H0 H' →
-    LiveFootprint H' S' → (∀ p, S0 p → S' p) →
-    (∀ p, S' p → S0 p ∨ ∃ r eE, LiveExprIn H' r eE ∧ HeapReach H' (fun q => q = r) p) →
+  inv_lctx_ext_of_push : ∀ {H_outer H_save H' S_outer S_save Fr Δ Δ' lps k' fids doms sh cur R' m'}
+      (rest : List (BitVec 64)),
+    LiveFootprint H_outer S_outer → LiveFootprint H_save S_save →
+    S_save sh → (∀ p, S_outer p → S_save p) → LkHeapLeOn S_save H_save H' →
+    FreshOwnedBagH H_outer H' S_outer (sh :: rest) →
+    (∀ y ∈ rest, ∃ eE, LiveExprIn H' y eE) →
     VLCtxPushFVars Δ fids doms Δ' → invH H' Fr Δ' lps k' m' →
     (cell64 (tc + 8#64) cur ⋆ R') m' →
-    (∀ H1 S1 k1 m1, LiveFootprint H0 S1 → S1 sh → LkHeapLeOn S1 H0 H1 →
+    (∀ H1 S1 k1 m1, LiveFootprint H_save S1 → S1 sh → LkHeapLeOn S1 H_save H1 →
       invH H1 Fr Δ lps k1 m1 →
       ∃ cur1 oldN1 R1, (cell64 (tc + 8#64) cur1 ⋆ cell64 (tc + 16#64) oldN1 ⋆ R1) m1 ∧
         LkLctxScopeExtH H1 S1 sh cur1) →
-    LkLctxScopeExtH H' S' sh cur
+    LkLctxScopeExtH H' S_save sh cur ∧
+    LkLctxScopeExtH H' (HeapReach H' (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)) sh cur
+  /-- Candid `SF-D3`/`SF-E0` RC-layer note: compiled multi-object instantiation of `inc_ok` and
+  `dec_drop_ok` requires `SF-D3`'s generalized `LkDecStep` (for `rc ≥ 3`) and `R`-indexed
+  `invH` / internal-root protection (inherited verbatim from `SF-C2`'s `TcLowerCicInvH`). -/
   inc_ok : ∀ H S Fr Δ lps k o m (Q : Post []), invH H Fr Δ lps k m →
     LiveFootprint H S → LkLiveObjAtH H o →
     (∀ H' m', BorrowStepH S H H' → FreshOwnedH H H' S o → invH H' Fr Δ lps k m' → Q () m') →
@@ -171,6 +178,8 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
   dec_scalar_ok : ∀ H Fr Δ lps k m (Q : Post [i32]), invH H Fr Δ lps k m →
     (∀ r m', invH H Fr Δ lps k m' → Q r m') →
     Γext "lk_dec" t2 [i32] (rt, 1#64, ()) m Q (fun _ _ _ _ => False)
+  /-- See candid `SF-D3`/`SF-E0` RC-layer note on `inc_ok` (`LkDecStep` + internal-root
+  protection inherited from `TcLowerCicInvH`). -/
   dec_drop_ok : ∀ H S Fr Δ lps k o m (Q : Post [i32]), invH H Fr Δ lps k m →
     LiveFootprint H S → LkDecDropSafe H S o →
     (∀ r H' m', LkDecStep S o H H' → invH H' Fr Δ lps k m' → Q r m') →
@@ -196,7 +205,8 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
       (idx = 1#32 → ∀ nm d b bi, eE = .forallE nm d b bi → LiveExprIn H v d) →
       (idx = 2#32 → ∀ nm d b bi, eE = .forallE nm d b bi → LiveExprIn H v b) →
       (idx = 0#32 → ∀ nm us, eE = .const nm us → LiveNameIn H v nm) →
-      (idx = 1#32 → ∀ nm us, eE = .const nm us → LiveLevelListIn H v us) →
+      (idx = 1#32 → ∀ nm us, eE = .const nm us →
+        LiveLevelListIn H v us ∧ ∀ u ∈ us, u.DepthBounded) →
       Q (v, ()) m') →
     Γext "lk_ctor_get" [i64, i32] t1 (o, idx, ()) m Q (fun _ _ _ _ => False)
   binderInfo_ok : ∀ H Fr Δ lps k e eE m (Q : Post [i32]), invH H Fr Δ lps k m →
@@ -215,27 +225,29 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
       (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true) → Q (r, ()) m') →
     Γext "lk_expr_eqv" t4 [i32] (rt, pool, a, b, ()) m Q (fun _ _ _ _ => False)
   box_ok : ∀ H Fr Δ lps k n m (Q : Post t1), invH H Fr Δ lps k m → n.toNat < 2 ^ 63 →
-    (∀ bx m', invH H Fr Δ lps k m' → LiveNatIn H bx n.toNat → Q (bx, ()) m') →
+    (∀ bx m', invH H Fr Δ lps k m' → LiveNatIn H bx n.toNat → isTaggedScalar bx = true →
+      Q (bx, ()) m') →
     Γext "lk_box" t1 t1 (n, ()) m Q (fun _ _ _ _ => False)
   mkBvar_ok : ∀ H S Fr Δ lps k bx n m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveNatIn H bx n →
+    LiveFootprint H S → LiveNatIn H bx n → isTaggedScalar bx = true →
     (∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧ LiveExprIn H' r (.bvar n)) → Q (r, ()) m') →
     Γext "lk_expr_mk_bvar" t2 t1 (rt, bx, ()) m Q (fun _ _ _ _ => False)
   mkApp_ok : ∀ H S Fr Δ lps k f a fE aE m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveExprIn H f fE → LiveExprIn H a aE →
+    LiveFootprint H S → LiveExprIn H f fE → LiveExprIn H a aE → LkHandlesSafe H S [f, a] →
     (∀ r H' m', ConsumingStepListH S H H' [f, a] r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_app" t3 t1 (rt, f, a, ()) m Q (fun _ _ _ _ => False)
   mkLam_ok : ∀ H S Fr Δ lps k bn bd body bi nm dE bE biE m (Q : Post t1), invH H Fr Δ lps k m →
     LiveFootprint H S → LiveNameIn H bn nm → LiveExprIn H bd dE → LiveExprIn H body bE →
-    bi = biE.toU8.setWidth 32 →
+    bi = biE.toU8.setWidth 32 → LkHandlesSafe H S [bn, bd, body] →
     (∀ r H' m', ConsumingStepListH S H H' [bn, bd, body] r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.lam nm dE bE biE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_lam" [i64, i64, i64, i64, i32] t1 (rt, bn, bd, body, bi, ()) m Q
       (fun _ _ _ _ => False)
   mkProj_ok : ∀ H S Fr Δ lps k sn bx e snN idx eE m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveNameIn H sn snN → LiveNatIn H bx idx → LiveExprIn H e eE →
+    LiveFootprint H S → LiveNameIn H sn snN → LiveNatIn H bx idx → isTaggedScalar bx = true →
+    LiveExprIn H e eE → LkHandlesSafe H S [sn, e] →
     (∀ r H' m', ConsumingStepListH S H H' [sn, e] r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.proj snN idx eE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_proj" t4 t1 (rt, sn, bx, e, ()) m Q (fun _ _ _ _ => False)
@@ -301,6 +313,7 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
     objVecFrameF fops FrBase data cap xs Fr → sz.toNat = xs.length →
     LiveFootprint H S →
     (∀ (j : Nat) (hj : j < xs.length), LkLiveObjAtH H xs[j]) →
+    LkHandlesSafe H S xs →
     invH H Fr Δ lps k m →
     (∀ H' m', ConsumingStepListH S H H' xs 0#64 → invH H' FrBase Δ lps k m' → Q () m') →
     Γext "lk_tc_obj_vec_free" t3 [] (rt, data, sz, ()) m Q (fun _ _ _ _ => False)
@@ -347,6 +360,7 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
     LiveFootprint H S → LiveExprIn H fn fnE → sz.toNat = ptrs.length →
     ∀ (hlen : ptrs.length = argEs.length),
     (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (argEs[i]'(by omega))) →
+    LkHandlesSafe H S [fn] →
     (∀ r H' m', ConsumingStepListH S H H' [fn] r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (argEs.foldl .app fnE)) → Q (r, ()) m') →
     Γext "lk_tc_mk_app_slice" t5 t1 (rt, fn, data, 0#64, sz, ()) m Q (fun _ _ _ _ => False)
@@ -356,7 +370,8 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
     LiveFootprint H S → num.toNat = ptrs.length → ∀ (hlen : ptrs.length = fids.length),
     (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (.fvar (fids[i]'(by omega)))) →
     VLCtxPushFVars Δ fids doms Δn →
-    LiveExprIn H r rE → lkExprLC rE → TrExprS env lkenv lps Δn rE r' →
+    LiveExprIn H r rE → lkExprLC rE →
+    TrExprCohSub InBound bud env oc lkenv lps v Δn rE → TrExprS env lkenv lps Δn rE r' →
     (∀ lam H' m', BorrowStepH S H H' → invH H' Fr Δn lps k m' →
       (lam ≠ 0#64 → FreshOwnedH H H' S lam ∧
         denVOfHC InBound bud env oc lkenv lps v H' Δ lam (VExpr.lams doms r')) → Q (lam, ()) m') →
@@ -364,7 +379,9 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
       (rt, tc + 8#64, num, fvars, r, 0#32, ()) m Q (fun _ _ _ _ => False)
   lctxValidateFvars_ok : ∀ H FrBase Fr Δ lps k num fvars cap (ptrs : List (BitVec 64)) m
       (Q : Post [i32]),
-    objVecFrameF fops FrBase fvars cap ptrs Fr → num.toNat = ptrs.length → invH H Fr Δ lps k m →
+    objVecFrameF fops FrBase fvars cap ptrs Fr → num.toNat = ptrs.length →
+    (∀ (i : Nat) (hi : i < ptrs.length), ∃ fid, LiveExprIn H ptrs[i] (.fvar fid)) →
+    invH H Fr Δ lps k m →
     (∀ ok m', invH H Fr Δ lps k m' → Q (ok, ()) m') →
     Γext "lk_lctx_validate_fvars" t3 [i32] (tc + 8#64, num, fvars, ()) m Q (fun _ _ _ _ => False)
   envFind_ok : ∀ H S Fr Δ lps k nm nmN m (Q : Post t1), invH H Fr Δ lps k m →
@@ -442,7 +459,9 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
     Γext "lk_rec_val_get_major_induct" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
   instLparams_ok : ∀ H S Fr Δ lps k cTy0 cTyE cLps lpsN hLvls ls m (Q : Post t1),
     invH H Fr Δ lps k m → LiveFootprint H S →
-    LiveExprIn H cTy0 cTyE → LiveLpsIn H cLps lpsN → LiveLevelListIn H hLvls ls →
+    LiveExprIn H cTy0 cTyE → lkExprLevelsReduced cTyE →
+    LiveLpsIn H cLps lpsN → LiveLevelListIn H hLvls ls →
+    (∀ u ∈ ls, u.DepthBounded) → lpsN.length < 2 ^ 64 → ls.length < 2 ^ 64 →
     (∀ ct H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (ct ≠ 0#64 → FreshOwnedH H H' S ct ∧
         LiveExprIn H' ct (cTyE.instantiateLParamsPure lpsN ls)) → Q (ct, ()) m') →
@@ -484,17 +503,23 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
           (LkLctxScopeExtH H' S' sh cur →
             ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
               invH H' Fr Δ lps k' m''))
-  inv_lctx_ext_of_push : ∀ {H0 H' S0 S' Fr Δ Δ' lps k' fids doms sh cur R' m'},
-    LiveFootprint H0 S0 → S0 sh → LkHeapLeOn S0 H0 H' →
-    LiveFootprint H' S' → (∀ p, S0 p → S' p) →
-    (∀ p, S' p → S0 p ∨ ∃ r eE, LiveExprIn H' r eE ∧ HeapReach H' (fun q => q = r) p) →
+  inv_lctx_ext_of_push : ∀ {H_outer H_save H' S_outer S_save Fr Δ Δ' lps k' fids doms sh cur R' m'}
+      (rest : List (BitVec 64)),
+    LiveFootprint H_outer S_outer → LiveFootprint H_save S_save →
+    S_save sh → (∀ p, S_outer p → S_save p) → LkHeapLeOn S_save H_save H' →
+    FreshOwnedBagH H_outer H' S_outer (sh :: rest) →
+    (∀ y ∈ rest, ∃ eE, LiveExprIn H' y eE) →
     VLCtxPushFVars Δ fids doms Δ' → invH H' Fr Δ' lps k' m' →
     (cell64 (tc + 8#64) cur ⋆ R') m' →
-    (∀ H1 S1 k1 m1, LiveFootprint H0 S1 → S1 sh → LkHeapLeOn S1 H0 H1 →
+    (∀ H1 S1 k1 m1, LiveFootprint H_save S1 → S1 sh → LkHeapLeOn S1 H_save H1 →
       invH H1 Fr Δ lps k1 m1 →
       ∃ cur1 oldN1 R1, (cell64 (tc + 8#64) cur1 ⋆ cell64 (tc + 16#64) oldN1 ⋆ R1) m1 ∧
         LkLctxScopeExtH H1 S1 sh cur1) →
-    LkLctxScopeExtH H' S' sh cur
+    LkLctxScopeExtH H' S_save sh cur ∧
+    LkLctxScopeExtH H' (HeapReach H' (fun p => S_outer p ∨ ∃ y ∈ rest, p = y)) sh cur
+  /-- Candid `SF-D3`/`SF-E0` RC-layer note: compiled multi-object instantiation of `inc_ok` and
+  `dec_drop_ok` requires `SF-D3`'s generalized `LkDecStep` (for `rc ≥ 3`) and `R`-indexed
+  `invH` / internal-root protection (inherited verbatim from `SF-C2`'s `TcLowerCicInvH`). -/
   inc_ok : ∀ H S Fr Δ lps k o m (Q : Post []), invH H Fr Δ lps k m →
     LiveFootprint H S → LkLiveObjAtH H o →
     (∀ H' m', BorrowStepH S H H' → FreshOwnedH H H' S o → invH H' Fr Δ lps k m' → Q () m') →
@@ -502,6 +527,8 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
   dec_scalar_ok : ∀ H Fr Δ lps k m (Q : Post [i32]), invH H Fr Δ lps k m →
     (∀ r m', invH H Fr Δ lps k m' → Q r m') →
     Γext "lk_dec" t2 [i32] (rt, 1#64, ()) m Q (fun _ _ _ _ => False)
+  /-- See candid `SF-D3`/`SF-E0` RC-layer note on `inc_ok` (`LkDecStep` + internal-root
+  protection inherited from `TcLowerCicInvH`). -/
   dec_drop_ok : ∀ H S Fr Δ lps k o m (Q : Post [i32]), invH H Fr Δ lps k m →
     LiveFootprint H S → LkDecDropSafe H S o →
     (∀ r H' m', LkDecStep S o H H' → invH H' Fr Δ lps k m' → Q r m') →
@@ -527,27 +554,29 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
       (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true) → Q (r, ()) m') →
     Γext "lk_expr_eqv" t4 [i32] (rt, pool, a, b, ()) m Q (fun _ _ _ _ => False)
   box_ok : ∀ H Fr Δ lps k n m (Q : Post t1), invH H Fr Δ lps k m → n.toNat < 2 ^ 63 →
-    (∀ bx m', invH H Fr Δ lps k m' → LiveNatIn H bx n.toNat → Q (bx, ()) m') →
+    (∀ bx m', invH H Fr Δ lps k m' → LiveNatIn H bx n.toNat → isTaggedScalar bx = true →
+      Q (bx, ()) m') →
     Γext "lk_box" t1 t1 (n, ()) m Q (fun _ _ _ _ => False)
   mkBvar_ok : ∀ H S Fr Δ lps k bx n m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveNatIn H bx n →
+    LiveFootprint H S → LiveNatIn H bx n → isTaggedScalar bx = true →
     (∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧ LiveExprIn H' r (.bvar n)) → Q (r, ()) m') →
     Γext "lk_expr_mk_bvar" t2 t1 (rt, bx, ()) m Q (fun _ _ _ _ => False)
   mkApp_ok : ∀ H S Fr Δ lps k f a fE aE m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveExprIn H f fE → LiveExprIn H a aE →
+    LiveFootprint H S → LiveExprIn H f fE → LiveExprIn H a aE → LkHandlesSafe H S [f, a] →
     (∀ r H' m', ConsumingStepListH S H H' [f, a] r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_app" t3 t1 (rt, f, a, ()) m Q (fun _ _ _ _ => False)
   mkLam_ok : ∀ H S Fr Δ lps k bn bd body bi nm dE bE biE m (Q : Post t1), invH H Fr Δ lps k m →
     LiveFootprint H S → LiveNameIn H bn nm → LiveExprIn H bd dE → LiveExprIn H body bE →
-    bi = biE.toU8.setWidth 32 →
+    bi = biE.toU8.setWidth 32 → LkHandlesSafe H S [bn, bd, body] →
     (∀ r H' m', ConsumingStepListH S H H' [bn, bd, body] r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.lam nm dE bE biE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_lam" [i64, i64, i64, i64, i32] t1 (rt, bn, bd, body, bi, ()) m Q
       (fun _ _ _ _ => False)
   mkProj_ok : ∀ H S Fr Δ lps k sn bx e snN idx eE m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveFootprint H S → LiveNameIn H sn snN → LiveNatIn H bx idx → LiveExprIn H e eE →
+    LiveFootprint H S → LiveNameIn H sn snN → LiveNatIn H bx idx → isTaggedScalar bx = true →
+    LiveExprIn H e eE → LkHandlesSafe H S [sn, e] →
     (∀ r H' m', ConsumingStepListH S H H' [sn, e] r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.proj snN idx eE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_proj" t4 t1 (rt, sn, bx, e, ()) m Q (fun _ _ _ _ => False)
@@ -611,7 +640,8 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
     LiveFootprint H S → num.toNat = ptrs.length → ∀ (hlen : ptrs.length = fids.length),
     (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (.fvar (fids[i]'(by omega)))) →
     VLCtxPushFVars Δ fids doms Δn →
-    LiveExprIn H r rE → lkExprLC rE → TrExprS env lkenv lps Δn rE r' →
+    LiveExprIn H r rE → lkExprLC rE →
+    TrExprCohSub InBound bud env oc lkenv lps v Δn rE → TrExprS env lkenv lps Δn rE r' →
     (∀ lam H' m', BorrowStepH S H H' → invH H' Fr Δn lps k m' →
       (lam ≠ 0#64 → FreshOwnedH H H' S lam ∧
         denVOfHC InBound bud env oc lkenv lps v H' Δ lam (VExpr.lams doms r')) → Q (lam, ()) m') →
@@ -619,7 +649,9 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
       (rt, tc + 8#64, num, fvars, r, 0#32, ()) m Q (fun _ _ _ _ => False)
   lctxValidateFvars_ok : ∀ H FrBase Fr Δ lps k num fvars cap (ptrs : List (BitVec 64)) m
       (Q : Post [i32]),
-    objVecFrameF fops FrBase fvars cap ptrs Fr → num.toNat = ptrs.length → invH H Fr Δ lps k m →
+    objVecFrameF fops FrBase fvars cap ptrs Fr → num.toNat = ptrs.length →
+    (∀ (i : Nat) (hi : i < ptrs.length), ∃ fid, LiveExprIn H ptrs[i] (.fvar fid)) →
+    invH H Fr Δ lps k m →
     (∀ ok m', invH H Fr Δ lps k m' → Q (ok, ()) m') →
     Γext "lk_lctx_validate_fvars" t3 [i32] (tc + 8#64, num, fvars, ()) m Q (fun _ _ _ _ => False)
   envFind_ok : ∀ H S Fr Δ lps k nm nmN m (Q : Post t1), invH H Fr Δ lps k m →
@@ -697,7 +729,9 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
     Γext "lk_rec_val_get_major_induct" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
   instLparams_ok : ∀ H S Fr Δ lps k cTy0 cTyE cLps lpsN hLvls ls m (Q : Post t1),
     invH H Fr Δ lps k m → LiveFootprint H S →
-    LiveExprIn H cTy0 cTyE → LiveLpsIn H cLps lpsN → LiveLevelListIn H hLvls ls →
+    LiveExprIn H cTy0 cTyE → lkExprLevelsReduced cTyE →
+    LiveLpsIn H cLps lpsN → LiveLevelListIn H hLvls ls →
+    (∀ u ∈ ls, u.DepthBounded) → lpsN.length < 2 ^ 64 → ls.length < 2 ^ 64 →
     (∀ ct H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (ct ≠ 0#64 → FreshOwnedH H H' S ct ∧
         LiveExprIn H' ct (cTyE.instantiateLParamsPure lpsN ls)) → Q (ct, ()) m') →
@@ -737,6 +771,7 @@ theorem mkTcDefEqStructCastBLowerH_of_concreteHeapCore {Frame : Type} {InBound b
       objVecFrameF fops FrBase data cap xs Fr → sz.toNat = xs.length →
       LkHeapWf H → LiveFootprint H S →
       (∀ (j : Nat) (hj : j < xs.length), LkLiveObjAtH H xs[j]) →
+      LkHandlesSafe H S xs →
       (LkLiveHeapInvCoreFramed rt H (fops.getTc Fr).allocs ⋆ ((fops.getTc Fr).mem ⋆ Core)) m →
       (∀ H' m', LkHeapWf H' → ConsumingStepListH S H H' xs 0#64 →
         (LkLiveHeapInvCoreFramed rt H' (fops.getTc FrBase).allocs ⋆
@@ -748,6 +783,7 @@ theorem mkTcDefEqStructCastBLowerH_of_concreteHeapCore {Frame : Type} {InBound b
       ∀ (hlen : ptrs.length = argEs.length), LkHeapWf H → LiveFootprint H S →
       LiveExprIn H fn fnE →
       (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (argEs[i]'(by omega))) →
+      LkHandlesSafe H S [fn] →
       (LkLiveHeapInvCoreFramed rt H (fops.getTc Fr).allocs ⋆ ((fops.getTc Fr).mem ⋆ Core)) m →
       (∀ r H' m', LkHeapWf H' → ConsumingStepListH S H H' [fn] r →
         (r ≠ 0#64 → LiveExprIn H' r (argEs.foldl .app fnE)) →
@@ -776,7 +812,10 @@ theorem mkTcDefEqStructCastBLowerH_of_concreteHeapCore {Frame : Type} {InBound b
   ctorGet_ok := fun _ _ _ _ _ _ _ _ _ _ hm ho hval hQ => by
     obtain ⟨_, Core, hMem, _⟩ := hInvHeap hm
     exact hGetC0 _ _ _ _ (framed_lkCtorGetSpec_of_liveExpr hMem ho hval
-      fun v hcl h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 => hQ v _ hm hcl h0 h1 h2 h3 h4 h5 h6 h7 h8 h9)
+      fun v hcl h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
+        hQ v _ hm hcl h0 h1 h2 h3 h4 h5 h6 h7 h8 fun hidx nm us heq =>
+          ⟨h9 hidx nm us heq, by
+            rw [heq] at ho; rcases ho with ⟨_, _, _, _, _, hdb⟩; exact hdb⟩)
   binderInfo_ok := hex.binderInfo_ok
   hasLooseBvars_ok := hex.hasLooseBvars_ok
   exprEqv_ok := hex.exprEqv_ok
@@ -828,9 +867,10 @@ theorem mkTcDefEqStructCastBLowerH_of_concreteHeapCore {Frame : Type} {InBound b
     have hRe' := hRe (fops.getTc FrBase) H m' hwf hm'
     rw [huf.2, fops.set_set, fops.set_get] at hRe'
     exact hQ m' hRe'
-  objVecFree_ok := fun H S FrBase Fr _ _ _ _ _ _ xs _ _ hof hsz hfp hLive hm hQ => by
+  objVecFree_ok := fun H S FrBase Fr _ _ _ _ _ _ xs _ _ hof hsz hfp hLive hSafe hm hQ => by
     obtain ⟨hwf, Core, hMem, hRe⟩ := hInvHeap hm
-    refine hFreeObjC0 _ _ _ _ (hObjVecDec hof hsz hwf hfp hLive hMem fun H' m' hwf' hc hm' => ?_)
+    refine hFreeObjC0 _ _ _ _
+      (hObjVecDec hof hsz hwf hfp hLive hSafe hMem fun H' m' hwf' hc hm' => ?_)
     have hRe' := hRe (fops.getTc FrBase) H' m' hwf' hm'
     rw [hof.2, fops.set_set, fops.set_get] at hRe'
     exact hQ H' m' hc hRe'
@@ -839,9 +879,9 @@ theorem mkTcDefEqStructCastBLowerH_of_concreteHeapCore {Frame : Type} {InBound b
   instRev_objVec_ok := hex.instRev_objVec_ok
   instRev_u64Vec_ok := hex.instRev_u64Vec_ok
   mkAppSlice_ok := fun H S FrBase Fr _ _ _ fn fnE _ _ _ ptrs argEs _ _ hof hm hfp hfn hsz hlen
-      hargs hQ => by
+      hargs hSafe hQ => by
     obtain ⟨hwf, Core, hMem, hRe⟩ := hInvHeap hm
-    refine hMkAppSliceC0 _ _ _ _ (hMkAppSlice hof hsz hlen hwf hfp hfn hargs hMem
+    refine hMkAppSliceC0 _ _ _ _ (hMkAppSlice hof hsz hlen hwf hfp hfn hargs hSafe hMem
       fun r H' m' hwf' hc hr hm' => ?_)
     have hRe' := hRe (fops.getTc Fr) H' m' hwf' hm'
     rw [fops.set_get] at hRe'
