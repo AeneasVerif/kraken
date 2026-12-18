@@ -147,12 +147,30 @@ def tools():
     return herd, build / "herdtools7/asllib/aslref.exe", build / "ocaml/slicer.exe", build / "ocaml/lower.exe"
 
 
+def sort_instructions(path):
+    """Sort the bundled instructions, one chunk per XML file, by text.
+
+    The bundler writes them in thread completion order, so without this the
+    slice, and so Generated/, would differ from run to run."""
+    header = "// " + "=" * 77 + "\n"
+    text = path.read_text()
+    first = text.index(header)
+    chunks = re.split(r"(?m)^(?=// =+\n// .* -- A64\n// =+\n)", text[first:])
+    chunks = [c for c in chunks if c]
+    if not all(c.startswith(header) for c in chunks):
+        sys.exit(f"prepare.py: unexpected chunk layout in {path}")
+    path.write_text(text[:first] + "".join(sorted(chunks)))
+
+
 def bundle(herd, isa, sysreg, features):
     """Bundle the XML into ASL files; return them in dependency-neutral order."""
     out = CACHE / "bundled"
     out.mkdir(exist_ok=True)
     pseudo = herd / "herd/libdir/asl-pseudocode"
-    bundler = [sys.executable, str(pseudo / "bundler.py"), "-q"]
+    # One job: with several, the bundler writes register files in completion
+    # order. (Instructions are put in order below: --make-funs is unordered
+    # even with one job.)
+    bundler = [sys.executable, str(pseudo / "bundler.py"), "-q", "-j", "1"]
     shared, instrs = out / "shared_pseudocode.asl", out / "instructions.asl"
     regs, feats = out / "registers.asl", out / "features.asl"
     # The bundler treats a missing output path as a directory to create.
@@ -162,6 +180,7 @@ def bundle(herd, isa, sysreg, features):
         f.write_text("")
     run(*bundler, "--make-shared-pseudocode", "-o", shared, isa / "shared_pseudocode.xml")
     run(*bundler, "--make-funs", "-o", instrs, isa)
+    sort_instructions(instrs)
     reg_opts = [x for kv in BUNDLER_REG_OPTIONS.items() for x in kv]
     run(*bundler, "--make-regs", "-o", regs, *reg_opts, "--use-array-variables", sysreg)
     run(sys.executable, pseudo / "build_features.py", "-o", feats,
