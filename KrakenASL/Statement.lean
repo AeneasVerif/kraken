@@ -6,28 +6,74 @@ public import Kraken.AArch64.OmniSemantics
 /-!
 # What `KrakenASL` proves
 
-This file is the whole statement. The headline, proved in `Proofs/Headline.lean`, is
+Kraken gives each AArch64 instruction a meaning (`Instr.interp`). Arm publishes the architecture's
+meaning as machine-readable pseudocode (ASL). `KrakenASL` translates Arm's ASL to Lean and proves
+that the two agree, instruction by instruction. This file is the statement; it is meant to be read
+by a person. Proofs are in `Proofs/`.
+
+## The theorems, spelled out
+
+`Proofs/Headline.lean` proves these two, in which every hypothesis is visible:
+
+    theorem kraken_sound (i : Instr) (hx : i.excluded = false)
+        (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)       -- `i` occupies 4 bytes at `p`
+        (e : Enc) (he : e ∈ encode i (·.interp! p))              -- `e` is `i`'s machine code there
+        (s : MachineData) (σ : St)                               -- Kraken's state; the spec's state
+        (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)               -- environment; the states agree
+        (post : MachineState → Prop)
+        (hk : (Kraken.run i s p).All post) :                     -- Kraken proves `post` of `i`
+        (Arm.run e σ).All                                        -- then every behaviour of the spec
+          (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧          --   keeps the environment, and
+            ∃ st', Rel st' σ' ∧ post st')                        --   agrees with a state in `post`;
+          (fun _ => False)                                       --   none is a fault
+
+    theorem kraken_complete (i : Instr) (hx : i.excluded = false) (hp : imprecise i = false)
+        ... the same setting ...
+        (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
+        (Kraken.run i s p).All post
+
+Soundness: whatever Kraken lets you prove about one execution of `i` is true of every behaviour
+Arm's spec allows for `i`'s machine code, on every processor the spec describes (every set of
+features and every implementation-defined choice: these are fields of the spec's state, `oracle_*`,
+and `σ` is arbitrary) in the environment `Inv`. In particular the spec does not fault where Kraken
+proved something. Completeness is the converse: Kraken leaves nothing undetermined, and reports no
+fault, where the spec determines the outcome.
+
+`X.All post` reads "every outcome of `X` is a normal one satisfying `post`": for Kraken
+(`Effects.All`) a fault or an unimplemented case satisfies nothing; for the spec (`Asl.Outcome.All`)
+the second argument is what an ASL exception must satisfy (`False`: there is none), and a failure
+of the model itself (a failed assertion, a function cut from the model) satisfies nothing.
+
+## How the pieces are named
+
+The two theorems above unfold these definitions, which the rest of the file gives in order:
+
+- `Inv`: the environment (a user process in AArch64 state, and the assumptions of `GAPS.md`).
+- `Rel`: Kraken's state is the registers, flags, PC and memory of the spec's state.
+- `SoundFor`, `CompleteFor`: the two statements for one encoding; `SoundWrtASL`, `CompleteWrtASL`:
+  for every encoding and placement; `MatchesASL i`: both (completeness unless `imprecise i`).
+
+and the headline theorems are
 
     theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i
-    theorem decode_unique : DecodeUnique
-    theorem witness_ok : Satisfiable
+    theorem scope_encoded : ScopeEncoded      -- what is in scope has an encoding: not vacuous
+    theorem decode_unique : DecodeUnique      -- the encoding decodes to no other instruction
+    theorem witness_ok : Satisfiable          -- the hypotheses can be met
 
-`MatchesASL i` holds vacuously outside the encoder's scope, so read `Instr.inScope` (`Encode.lean`)
-and the short list `Instr.excluded` below to know what is claimed.
+## What is and is not claimed
 
-Everything it mentions is defined here, in terms of Kraken's
-semantics (`Instr.interp`, `Kraken.Effects.All`), the generated model of Arm's spec (`Arm.run`, over
-`Cls.run`, translated from Arm's ASL), Arm's encodings (`Cls.encodings`, `Encoding.all`, from Arm's
-XML) and the encoder (`encode`). It is meant to be read by a person; proofs live elsewhere.
-
-`SoundWrtASL i` says: whatever Kraken proves about one execution of `i` holds of every behaviour
-Arm's spec allows for `i`, started from a related state, on every processor the spec describes
-(every set of features, every implementation-defined choice: these are fields of the spec's state,
-`oracle_*`, that the theorems quantify over) in the environment `Inv`. The spec may not fault where
-Kraken proved something, and every value Kraken determines the spec determines the same way.
-
-Read it with `TRUST.md` (what is hand-written rather than translated) and `GAPS.md` (assumptions
-that stand in for things Kraken does not model yet).
+- **Scope.** The theorems quantify over the encodings of `i` (`encode`, `Encode.lean`), so they say
+  nothing about an instruction the encoder does not encode. `Instr.inScope` lists the shapes it
+  does (`RATCHET.md` has the table); `scope_encoded` proves that every one of them, with constants
+  that fit, has an encoding. `Instr.excluded` and `imprecise`, below, list exceptions: both are
+  empty.
+- **The encoder is trusted** to give the machine code an assembler gives for the instruction as
+  Kraken writes it. The proofs force each word to behave as Kraken says, and CI compares the words
+  with GNU as and clang (`translate/check-encodings.py`); `TRUST.md` lists what else is trusted.
+- **One instruction.** `Arm.run` is given the instruction; it does not fetch it from memory
+  (`GAPS.md`, GAP-1). The conclusion re-establishes `Inv` and `Rel`, so steps compose, but no
+  theorem here is about a whole program.
+- **The environment** `Inv` leaves out configurations Kraken does not model (`GAPS.md`).
 -/
 
 @[expose] public section
@@ -201,8 +247,14 @@ vacuously. To know what is claimed, read `Instr.inScope` (`Encode.lean`). -/
 def MatchesASL (i : Instr) : Prop :=
   SoundWrtASL i ∧ (¬ Imprecise i → CompleteWrtASL i)
 
-/-- The theorems about `i` are not vacuous where `i` is encodable: for every Kraken state and every
-4-byte placement there is a spec state meeting every hypothesis of `SoundFor` and `CompleteFor`.
+/-- The encoder covers its scope: `i` has an encoding exactly when it is in scope (`Instr.inScope`)
+and its constants fit their fields (`Instr.isEncodable`). So `MatchesASL i` is not vacuous for such
+an `i`. Proved in `Proofs/Headline.lean` (`scope_encoded`). -/
+def ScopeEncoded : Prop :=
+  ∀ (i : Instr) (val : ConstExpr → Int64), encode i val ≠ [] ↔ (i.inScope && i.isEncodable val) = true
+
+/-- The hypotheses about states can be met: for every Kraken state and every 4-byte placement there
+is a spec state meeting every hypothesis of `SoundFor` and `CompleteFor`.
 Proved in `Proofs/Headline.lean` (`witness_ok`). -/
 def Satisfiable : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, Setting s p σ

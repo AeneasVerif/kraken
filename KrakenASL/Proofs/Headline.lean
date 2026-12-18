@@ -189,6 +189,43 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case SUBS_s => exact Proofs.AddSubShift.subs_shift_matches _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
+/-- What is in scope has an encoding, and nothing else does. -/
+theorem scope_encoded : ScopeEncoded := encode_ne_nil_iff
+
+/-! ## The headline, spelled out
+
+`kraken_matches_asl` with its definitions unfolded, so that each hypothesis can be read in place.
+`Statement.lean` explains them. -/
+
+/-- Soundness. Take an instruction `i` that is not excluded, its machine code `e` at the 4-byte
+placement `p`, Kraken's state `s` and a spec state `σ` that agrees with it (`Rel`) in the assumed
+environment (`Inv`). If Kraken proves `post` of every outcome of `i`, then every behaviour Arm's
+spec allows for `e` from `σ` ends without a fault, in a state that agrees with a Kraken state
+satisfying `post`. The environment and configuration are kept, so the next instruction can be
+treated the same way. -/
+theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
+    (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
+    (e : Enc) (he : e ∈ encode i (·.interp! p))
+    (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
+    (post : MachineState → Prop) (hk : (Kraken.run i s p).All post) :
+    (Arm.run e σ).All
+      (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+      (fun _ => False) :=
+  (kraken_matches_asl i hx).1 _ p e he s σ post ⟨hinv, hrel, hlen⟩ hk
+
+/-- Completeness, the converse. In the same setting, for an instruction not listed as imprecise: if
+the spec neither faults nor fails, and `post` holds of every Kraken state that agrees with one of
+its outcomes, then Kraken proves `post`. So Kraken leaves nothing undetermined, and reports no
+fault, where the spec determines the outcome. -/
+theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false) (hp : imprecise i = false)
+    (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
+    (e : Enc) (he : e ∈ encode i (·.interp! p))
+    (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
+    (post : MachineState → Prop)
+    (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
+    (Kraken.run i s p).All post :=
+  (kraken_matches_asl i hx).2 (by simp [Imprecise, hp]) _ p e he s σ post ⟨hinv, hrel, hlen⟩ hs
+
 /-! ## The hypotheses can be met -/
 
 /-- A spec state related to Kraken's `s` at `pc`, with every feature off except AArch64 at EL0 and

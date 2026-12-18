@@ -82,11 +82,14 @@ jobs:
           build-args: "KrakenASL kraken_asl_run kraken_asl_diff"
       - name: Headline axioms
         run: |
-          printf 'import KrakenASL.Proofs.Headline\n#print axioms KrakenASL.kraken_matches_asl\n#print axioms KrakenASL.decode_unique\n#print axioms KrakenASL.witness_ok\n' > /tmp/axioms.lean
+          printf 'import KrakenASL.Proofs.Headline\n' > /tmp/axioms.lean
+          for t in kraken_matches_asl kraken_sound kraken_complete scope_encoded decode_unique witness_ok; do
+            printf '#print axioms KrakenASL.%s\n' "$t" >> /tmp/axioms.lean
+          done
           lake env lean /tmp/axioms.lean | tee /tmp/axioms.txt
-          # Exactly three results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
-          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 3
-          test "$(wc -l < /tmp/axioms.txt)" = 3
+          # Exactly six results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 6
+          test "$(wc -l < /tmp/axioms.txt)" = 6
       # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
       - name: Translation against aslref (class functions, then through the step glue)
         run: |
@@ -94,6 +97,10 @@ jobs:
             opam exec -- python3 KrakenASL/translate/difftest.py --seed "$seed" --per-class 5
             opam exec -- python3 KrakenASL/translate/difftest.py --seed "$seed" --per-class 5 --step
           done
+      # The encoder is trusted: compare its words with real assemblers, on Kraken's own printed text.
+      - name: Encoder against GNU as and clang
+        run: |
+          for seed in 1 2 3; do python3 KrakenASL/translate/check-encodings.py --seed "$seed" --count 4000; done
       - name: Kraken against the spec
         run: |
           for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done
