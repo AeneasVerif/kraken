@@ -40,6 +40,45 @@ theorem addImm_encodings_ok : Encoding.all.all (fun enc =>
       enc.name ∈ (Cls.encodings .instr_add_addsub_imm).map (·.name)) = true := by
   decide +kernel
 
+theorem addsImm_fixed (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 5) :
+    addSubImmWord sf 0 1 sh imm12 rn rd &&& 0x7f800000#32 = 0x31000000#32 := by
+  ext i hi
+  simp only [addSubImmWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_adds_addsub_imm_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f800000#32 &&& (enc.value ^^^ 0x31000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_adds_addsub_imm).map (·.name)) = true := by
+  decide +kernel
+
+theorem subImm_fixed (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 5) :
+    addSubImmWord sf 1 0 sh imm12 rn rd &&& 0x7f800000#32 = 0x51000000#32 := by
+  ext i hi
+  simp only [addSubImmWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_sub_addsub_imm_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f800000#32 &&& (enc.value ^^^ 0x51000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_sub_addsub_imm).map (·.name)) = true := by
+  decide +kernel
+
+theorem subsImm_fixed (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 5) :
+    addSubImmWord sf 1 1 sh imm12 rn rd &&& 0x7f800000#32 = 0x71000000#32 := by
+  ext i hi
+  simp only [addSubImmWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_subs_addsub_imm_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f800000#32 &&& (enc.value ^^^ 0x71000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_subs_addsub_imm).map (·.name)) = true := by
+  decide +kernel
+
 theorem bUncond_fixed (imm26 : BitVec 26) :
     bImmWord 0 imm26 &&& 0xfc000000#32 = 0x14000000#32 := by
   ext i hi
@@ -196,6 +235,21 @@ theorem decode_unique : DecodeUnique := by
   · simp only at he
     split at he
     · simp only [List.mem_singleton] at he; subst he
+      exact unique_of (addsImm_fixed ..) instr_adds_addsub_imm_encodings_ok enc henc hm
+    · simp at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he
+      exact unique_of (subImm_fixed ..) instr_sub_addsub_imm_encodings_ok enc henc hm
+    · simp at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he
+      exact unique_of (subsImm_fixed ..) instr_subs_addsub_imm_encodings_ok enc henc hm
+    · simp at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he
       exact unique_of (bUncond_fixed ..) instr_b_uncond_encodings_ok enc henc hm
     · simp at he
   · simp only at he
@@ -242,6 +296,18 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   intro i val e he
   unfold encode at he
   split at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+    · simp at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+    · simp at he
+  · simp only at he
+    split at he
+    · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+    · simp at he
   · simp only at he
     split at he
     · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]

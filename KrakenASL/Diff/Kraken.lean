@@ -89,8 +89,10 @@ def rndTarget (bits : Nat) (pc : Int64) : R ConstExpr := do
 `branches` (the hardware harness cannot yet place a branch target). -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 11
-  match if branches then k else 0 with
+  let k ← rnd 14
+  let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
+  let sh := if ← rndBool then ImmShift.S12 else .S0
+  match if branches || 11 ≤ k then k else 0 with
   | 1 => return ⟨.W64, .B (← rndTarget 26 pc)⟩
   | 2 => return ⟨.W64, .BL (← rndTarget 26 pc)⟩
   | 3 => return ⟨.W64, .B_cond (condCodes[← rnd 16]?.getD .AL) (← rndTarget 19 pc)⟩
@@ -101,10 +103,10 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 8 => return ⟨.W64, .BR (← rndRegOrZr .W64)⟩
   | 9 => return ⟨.W64, .BLR (← rndRegOrZr .W64)⟩
   | 10 => return ⟨.W64, .RET (← rndRegOrZr .W64)⟩
-  | _ =>
-    let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
-    let sh := if ← rndBool then ImmShift.S12 else .S0
-    return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
+  | 11 => return ⟨w, .ADDS_e (← rndRegOrZr w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
+  | 12 => return ⟨w, .SUB_e (← rndRegOrSp w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
+  | 13 => return ⟨w, .SUBS_e (← rndRegOrZr w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
+  | _ => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
 
 /-! ## Running both sides -/
 

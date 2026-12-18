@@ -1,6 +1,7 @@
 module
 
 public import KrakenASL.Proofs.AddImm
+public import KrakenASL.Proofs.AddSubImm
 public import KrakenASL.Proofs.Branch
 public import KrakenASL.Proofs.Decode
 
@@ -26,6 +27,21 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
   obtain ⟨w, op⟩ := i
   cases op
   case ADD_e =>
+    rename_i src2 _ _
+    cases src2 with
+    | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
+    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+  case ADDS_e =>
+    rename_i src2 _ _
+    cases src2 with
+    | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
+    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+  case SUB_e =>
+    rename_i src2 _ _
+    cases src2 with
+    | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
+    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+  case SUBS_e =>
     rename_i src2 _ _
     cases src2 with
     | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
@@ -56,6 +72,21 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
       rename_i src2 dst src1
       cases src2 with
       | imm ie => exact Proofs.AddImm.add_imm_matches _ dst src1 ie.imm ie.shift
+      | ext _ => exact absurd hs (by simp [Instr.inScope])
+    case ADDS_e =>
+      rename_i src2 dst src1
+      cases src2 with
+      | imm ie => exact Proofs.AddSubImm.adds_imm_matches _ dst src1 ie.imm ie.shift
+      | ext _ => exact absurd hs (by simp [Instr.inScope])
+    case SUB_e =>
+      rename_i src2 dst src1
+      cases src2 with
+      | imm ie => exact Proofs.AddSubImm.sub_imm_matches _ dst src1 ie.imm ie.shift
+      | ext _ => exact absurd hs (by simp [Instr.inScope])
+    case SUBS_e =>
+      rename_i src2 dst src1
+      cases src2 with
+      | imm ie => exact Proofs.AddSubImm.subs_imm_matches _ dst src1 ie.imm ie.shift
       | ext _ => exact absurd hs (by simp [Instr.inScope])
     case B => exact Proofs.Branch.b_matches _
     case BL => exact Proofs.Branch.bl_matches' _
