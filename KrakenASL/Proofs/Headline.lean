@@ -2,6 +2,7 @@ module
 
 public import KrakenASL.Proofs.AddImm
 public import KrakenASL.Proofs.Branch
+public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 
 /-!
@@ -67,6 +68,10 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case BR => exact Proofs.Branch.br_matches _
     case BLR => exact Proofs.Branch.blr_matches _
     case RET => exact Proofs.Branch.ret_matches _
+    case CSEL => exact Proofs.CondSel.csel_matches _ _ _ _
+    case CSINC => exact Proofs.CondSel.csinc_matches _ _ _ _
+    case CSINV => exact Proofs.CondSel.csinv_matches _ _ _ _
+    case CSNEG => exact Proofs.CondSel.csneg_matches _ _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/
