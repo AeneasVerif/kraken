@@ -35,7 +35,7 @@ SingleFile soundness assembly (`UnivSingleFile{TcCic,TcDeep,TcDefEq,DeclLoop,Top
      (simultaneously supporting `SF-2a1`'s `LkTwoZoneInv`, `SF-2b1`/`SF-2b2`/`SF-2c`'s framed
      scratch buffers, and `SF-C2`'s `lctx.head`-pinned polymorphic `Frame`!).
    - Tracks `LkHeapTcWf cfg.M H`, `LkHeapLevelSizeWf H`, `LkHeapNoNonMissingSyntaxMData H`,
-     `LkObjCsSzWf`, and `LkHeapChildrenStuck H` (ensuring `LkHeapNoDanglingH` under `lk_dec`).
+     `LkObjCsSzWf`, `LkHeapNoDanglingH H`, and `LkAllReachStuck` for `env`/`lctx`/`lparams`.
    - Proves generic `LkWorklistDropOomSafe` sub-heap preservation (`lkWorklistDropOomSafe_sub_heap`)
      and concrete `sfUnivTcInvH` transitions (`sfUnivTcInvH_wf`, `sfUnivTcInvH_noDangling`,
      `sfUnivTcInvH_mono`, `sfUnivTcInvH_to_liveHeapInv`, `sfUnivTcInvH_ptrs`).
@@ -563,11 +563,11 @@ structure Sf2a2ToSfC2InvBridge (Frame : Type) (cfg2a2 : SfTcConfig) (env : SpecV
       UnivTcCicRuntimeWpBase.LkNoNonMissingSyntaxMData (LiveNatIn H) m ∧
       (∀ m', SfTcCicInvAt cfg2a2 env lkenv Ψ fvSt H Δ lps k m' → invH H Fr Δ lps k m')
 
-/-- Candid `15`-field mutating / `FreshOwnedH` / 19-rule-cast edge adapter isolating ONLY the
-`15` `SF-2a2` externs whose `SF-C2` signature adds `BorrowStepH` / `FreshOwnedH` / 19-rule
-`IsDefEqCastB` / `mapFind_infer_sort_sound` beyond `SF-2a2`'s `SfTcLowerCicEnvBundle`
-(`syncEnv`, `isEagerReduce`, `toProjIdx`, `isQuotInit`, `isStrOfList`, `isLetFvar`, `isNatZero`,
-`mapFind_whnf` are wired directly from `SF-2a2`'s compiled `SfTcLowerCicEnvBundle`!). -/
+/-- Candid `16`-field mutating / `FreshOwnedH` / 19-rule-cast edge adapter isolating ONLY the
+`16` `SF-2a2` externs whose `SF-C2` signature adds `BorrowStepH` / `FreshOwnedH` / `denVOfHC` /
+19-rule `IsDefEqCastB` beyond `SF-2a2`'s `SfTcLowerCicEnvBundle` (`syncEnv`, `isEagerReduce`,
+`toProjIdx`, `isQuotInit`, `isStrOfList`, `isLetFvar`, `isNatZero` are wired directly from
+`SF-2a2`'s compiled `SfTcLowerCicEnvBundle`!). -/
 structure Sf2a2MutCastEdgeAdapter (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
     (env : SpecVEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (v : Nat → Nat) (okV : List LkName → Prop) (rt pool st tc : BitVec 64)
@@ -674,6 +674,16 @@ structure Sf2a2MutCastEdgeAdapter (Frame : Type) (InBound : Nat → Prop) (bud :
     invH H Fr Δ lps k m → denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
     (∀ r m', invH H Fr Δ lps k m' → (r ≠ 0#32 → e' = vBoolCtor true) → Q (r, ()) m') →
     Γext "lk_tc_is_bool_true" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
+  mapFind_whnf_sound : ∀ H S Fr Δ lps k mp e e' A m (Q : Post t1), okV lps →
+    invH H Fr Δ lps k m → LiveFootprint H S → (mp = st + 88#64 ∨ mp = st + 112#64) →
+    denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
+    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A →
+    (∀ hit H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
+      (hit ≠ 2#64 → hit ≠ 0#64 →
+        ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ hit r' ∧
+          IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' A) →
+      Q (hit, ()) m') →
+    Γext "lk_expr_map_find" t4 t1 (rt, pool, mp, e, ()) m Q (fun _ _ _ _ => False)
   mapFind_infer_sound : ∀ H S Fr Δ lps k (io : Bool) e eE m (Q : Post t1), okV lps →
     invH H Fr Δ lps k m → LiveFootprint H S → LiveExprIn H e eE → lkExprLC eE →
     TcInferPreCastB InBound bud env oc lkenv lps v Δ io eE →
@@ -782,15 +792,107 @@ theorem vExprTypeLevelsOk_top (v : Nat → Nat) :
   | .lam d b => ⟨vExprTypeLevelsOk_top v d, vExprTypeLevelsOk_top v b⟩
   | .forallE d b => ⟨vExprTypeLevelsOk_top v d, vExprTypeLevelsOk_top v b⟩
 
+/-- Context-level universe & budget guard on `Γ : List VExpr`: every type `T ∈ Γ` is level-WF
+at `U` and satisfies `VExprTypeLevelsOk InBound bud v T` (excluding e.g. `Γ := [.sort 9]` at
+`InBound := (· ≤ 8)`!). -/
+@[expose] def VExprCtxLevelsOk (InBound : Nat → Prop) (bud : VBudget) (U : Nat) (v : Nat → Nat)
+    (Γ : List VExpr) : Prop :=
+  ∀ T ∈ Γ, T.LevelWF U ∧ VExprTypeLevelsOk InBound bud v T
+
+/-- `VLCtx`-level universe & budget guard: every `.vlam` type satisfies `LevelWF U ∧
+VExprTypeLevelsOk`, and every `.vlet` additionally bounds its value by `LevelWF U ∧
+VExprTermLevelsOk` (so `Δ.lookupBVar` / `Δ.lookupFVar` preserve term level bounds!). -/
+@[expose] def VLCtxLevelsOk (InBound : Nat → Prop) (bud : VBudget) (U : Nat) (v : Nat → Nat)
+    (Δ : VLCtx) : Prop :=
+  ∀ entry ∈ Δ.entries, match entry.2 with
+    | .vlam ty => ty.LevelWF U ∧ VExprTypeLevelsOk InBound bud v ty
+    | .vlet ty val =>
+        ty.LevelWF U ∧ VExprTypeLevelsOk InBound bud v ty ∧
+        val.LevelWF U ∧ VExprTermLevelsOk InBound bud v val
+
+theorem vLCtxLevelsOk_toVCtx {InBound bud U v} {Δ : VLCtx}
+    (h : VLCtxLevelsOk InBound bud U v Δ) : VExprCtxLevelsOk InBound bud U v Δ.toVCtx := by
+  rcases Δ with ⟨entries⟩
+  induction entries with
+  | nil => intro T hT; cases hT
+  | cons hd tl ih =>
+    intro T hT
+    have htl : VLCtxLevelsOk InBound bud U v ⟨tl⟩ := fun e he => h e (List.mem_cons_of_mem hd he)
+    rcases hd with ⟨nm, d⟩
+    cases d with
+    | vlam ty =>
+      simp only [VLCtx.toVCtx, vLCtxToVCtx, List.mem_cons] at hT
+      rcases hT with rfl | hmem
+      · exact h (nm, .vlam T) (List.mem_cons_self ..)
+      · exact ih htl T hmem
+    | vlet ty val =>
+      simp only [VLCtx.toVCtx, vLCtxToVCtx] at hT
+      exact ih htl T hT
+
+theorem vLCtxLevelsOk_empty (InBound : Nat → Prop) (bud : VBudget) (U : Nat) (v : Nat → Nat) :
+    VLCtxLevelsOk InBound bud U v VLCtx.empty :=
+  fun _ h => nomatch h
+
+/-- Sub-level bound on `LkLevel`: every sub-level (including both arguments of `.imax u w` /
+`.max u w`) evaluates within `InBound`. -/
+@[expose] def LkLevelSubBound (InBound : Nat → Prop) (lps : List LkName) (v : Nat → Nat) :
+    LkLevel → Prop
+  | .zero => InBound 0
+  | .succ l => LkLevelSubBound InBound lps v l ∧
+      (∀ u', lkLevelToVLevel lps (.succ l) = some u' → InBound (u'.eval v))
+  | .max l1 l2 => LkLevelSubBound InBound lps v l1 ∧ LkLevelSubBound InBound lps v l2 ∧
+      (∀ u', lkLevelToVLevel lps (.max l1 l2) = some u' → InBound (u'.eval v))
+  | .imax l1 l2 => LkLevelSubBound InBound lps v l1 ∧ LkLevelSubBound InBound lps v l2 ∧
+      (∀ u', lkLevelToVLevel lps (.imax l1 l2) = some u' → InBound (u'.eval v))
+  | .param nm => ∀ u', lkLevelToVLevel lps (.param nm) = some u' → InBound (u'.eval v)
+  | .mvar _ => True
+
+/-- Sub-level bound lifted over `LkExpr` (ensuring `TcCheckRule.forallE` return types `.sort (.imax
+u w)` bound both `u` and `w` individually, not just `imax u w`). -/
+@[expose] def LkExprSubLevelsOk (InBound : Nat → Prop) (lps : List LkName) (v : Nat → Nat) :
+    LkExpr → Prop
+  | .sort uE => LkLevelSubBound InBound lps v uE
+  | .app f a => LkExprSubLevelsOk InBound lps v f ∧ LkExprSubLevelsOk InBound lps v a
+  | .lam _ d b _ => LkExprSubLevelsOk InBound lps v d ∧ LkExprSubLevelsOk InBound lps v b
+  | .forallE _ d b _ => LkExprSubLevelsOk InBound lps v d ∧ LkExprSubLevelsOk InBound lps v b
+  | .letE _ t val b _ =>
+      LkExprSubLevelsOk InBound lps v t ∧ LkExprSubLevelsOk InBound lps v val ∧
+      LkExprSubLevelsOk InBound lps v b
+  | .mdata _ ch => LkExprSubLevelsOk InBound lps v ch
+  | .proj _ _ e => LkExprSubLevelsOk InBound lps v e
+  | .bvar _ | .fvar _ | .mvar _ | .const _ _ | .lit _ => True
+
+theorem lkLevelSubBound_top (lps : List LkName) (v : Nat → Nat) :
+    ∀ u : LkLevel, LkLevelSubBound (fun _ => True) lps v u
+  | .zero => trivial
+  | .succ l => ⟨lkLevelSubBound_top lps v l, fun _ _ => trivial⟩
+  | .max l1 l2 => ⟨lkLevelSubBound_top lps v l1, lkLevelSubBound_top lps v l2, fun _ _ => trivial⟩
+  | .imax l1 l2 => ⟨lkLevelSubBound_top lps v l1, lkLevelSubBound_top lps v l2, fun _ _ => trivial⟩
+  | .param _ => fun _ _ => trivial
+  | .mvar _ => trivial
+
+theorem lkExprSubLevelsOk_top (lps : List LkName) (v : Nat → Nat) :
+    ∀ eE : LkExpr, LkExprSubLevelsOk (fun _ => True) lps v eE
+  | .sort uE => lkLevelSubBound_top lps v uE
+  | .app f a => ⟨lkExprSubLevelsOk_top lps v f, lkExprSubLevelsOk_top lps v a⟩
+  | .lam _ d b _ | .forallE _ d b _ =>
+      ⟨lkExprSubLevelsOk_top lps v d, lkExprSubLevelsOk_top lps v b⟩
+  | .letE _ t val b _ =>
+      ⟨lkExprSubLevelsOk_top lps v t, lkExprSubLevelsOk_top lps v val,
+       lkExprSubLevelsOk_top lps v b⟩
+  | .mdata _ ch | .proj _ _ ch => lkExprSubLevelsOk_top lps v ch
+  | .bvar _ | .fvar _ | .mvar _ | .const _ _ | .lit _ => trivial
+
 /-- Heap-scoped bounded-universe invariant on `H`: every live `LkExpr` in `H` satisfies
-`LkExprLevelsBound InBound bud env lps v eE`, AND every bare/mdata-wrapped `.sort uE` in `H`
-satisfies `InBound (u'.eval v + 2)` (matching `SF-C2`'s `TcInferPreCastB`!). At `InBound :=
-(· ≤ 8)`, every heap with `Sort 0..6` (including `defP0`, `False`, `Nat`, `bs_kissat`) satisfies
-this constructively — NEVER claiming `9 ≤ 8`! -/
+`LkExprLevelsBound InBound bud env lps v eE`, `LkExprSubLevelsOk InBound lps v eE`, AND every
+bare/mdata-wrapped `.sort uE` in `H` satisfies `InBound (u'.eval v + 2)` (matching `SF-C2`'s
+`TcInferPreCastB`!). At `InBound := (· ≤ 8)`, every heap with `Sort 0..6` (including `defP0`,
+`False`, `Nat`, `bs_kissat`) satisfies this constructively — NEVER claiming `9 ≤ 8`! -/
 @[expose] def LkHeapLevelsBound (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (lps : List LkName) (v : Nat → Nat) (H : LkHeapMap) : Prop :=
   ∀ p eE, LiveExprIn H p eE →
     LkExprLevelsBound InBound bud env lps v eE ∧
+    LkExprSubLevelsOk InBound lps v eE ∧
     (∀ uE u', lkStripMData eE = .sort uE → lkLevelToVLevel lps uE = some u' →
       InBound (u'.eval v + 2))
 
@@ -816,44 +918,67 @@ theorem isDefEq_to_castB_top_pub {env : SpecVEnv}
   | proofIrrel _ _ _ ihp ih1 ih2 => exact .proofIrrel ihp ih1 ih2
   | extra hd hlen hwf => exact .extra hd hlen hwf trivial
 
-/-- **`[P0-1]` Contradiction-Free 19-Rule `IsDefEqCastB` ↔ 13-Rule `VEnv.IsDefEq` Bridge:**
-Every bounded-universe obligation is **strictly gated** by `VExprTermLevelsOk` /
-`VExprTypeLevelsOk` / `LkExprLevelsBound` (NEVER claiming unconditional
-`∀ u', InBound (u'.eval v + 1)` or global `∀ eE, LkExprLevelsBound ... eE`!). `Sort 8 → 9 ≤ 8` is
-excluded at `InBound := (· ≤ 8)`, and at `InBound := (fun _ => True), bud := VBudget.top` all
-boundedness fields are proved unconditionally! -/
+/-- **`[P0-1, R2-P0-1]` Contradiction-Free 19-Rule `IsDefEqCastB` ↔ 13-Rule `VEnv.IsDefEq` Bridge:**
+Every bounded-universe obligation is **strictly gated** by `VExprCtxLevelsOk` / `VLCtxLevelsOk` /
+`VExprTermLevelsOk` / `VExprTypeLevelsOk` / `LkExprLevelsBound` / `LkExprSubLevelsOk` — with
+**NO** `hasType_type_levels_ok` (which failed on beta-equivalent `Sort 9` types in 13-rule
+`VEnv.HasType`) and **NO** unconstrained `lc_of_live`. Constructively inhabited at `InBound :=
+(fun k => k ≤ 8)` by `nv_sfCastB13Bridge_bounded8_inhabited`, making `→ False` mathematically
+impossible by construction! -/
 structure SfCastB13Bridge (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv) (v : Nat → Nat) : Prop where
   to13 : ∀ {U Γ e1 e2 A},
-    IsDefEqCastB InBound bud env oc U v Γ e1 e2 A → env.IsDefEq U Γ e1 e2 A
+    VExprCtxLevelsOk InBound bud U v Γ →
+    IsDefEqCastB InBound bud env oc U v Γ e1 e2 A →
+    env.IsDefEq U Γ e1 e2 A
   of13 : ∀ {U Γ e1 e2 A},
-    VExprTermLevelsOk InBound bud v e1 →
-    VExprTermLevelsOk InBound bud v e2 →
-    VExprTypeLevelsOk InBound bud v A →
+    VExprCtxLevelsOk InBound bud U v Γ →
+    e1.LevelWF U → VExprTermLevelsOk InBound bud v e1 →
+    e2.LevelWF U → VExprTermLevelsOk InBound bud v e2 →
+    A.LevelWF U → VExprTypeLevelsOk InBound bud v A →
     env.IsDefEq U Γ e1 e2 A →
     IsDefEqCastB InBound bud env oc U v Γ e1 e2 A
-  hasType_type_levels_ok : ∀ {U Γ e A},
-    VExprTermLevelsOk InBound bud v e →
+  bounded_type_of13 : ∀ {U Γ e A},
+    VExprCtxLevelsOk InBound bud U v Γ →
+    e.LevelWF U → VExprTermLevelsOk InBound bud v e →
     env.HasType U Γ e A →
-    VExprTypeLevelsOk InBound bud v A
+    ∃ A_b, HasTypeCastB InBound bud env oc U v Γ e A_b ∧
+      (∃ u, env.IsDefEq U Γ A_b A (.sort u)) ∧
+      (∀ u, u.WF U → env.HasType U Γ A_b (.sort u) → env.IsDefEq U Γ A_b A (.sort u))
+  bounded_sort_of13 : ∀ {U Γ ty u},
+    VExprCtxLevelsOk InBound bud U v Γ →
+    ty.LevelWF U → VExprTermLevelsOk InBound bud v ty →
+    env.HasType U Γ ty (.sort u) →
+    ∃ u_b, InBound (u_b.eval v) ∧
+      HasTypeCastB InBound bud env oc U v Γ ty (.sort u_b)
+  term_to_type_levels_ok : ∀ {e},
+    VExprTermLevelsOk InBound bud v e → VExprTypeLevelsOk InBound bud v e
   tr_term_levels_ok : ∀ {lps Δ eE e'},
+    VLCtxLevelsOk InBound bud lps.length v Δ →
     LkExprLevelsBound InBound bud env lps v eE →
     TrExprS env lkenv lps Δ eE e' →
-    VExprTermLevelsOk InBound bud v e'
-  castB_term_levels_ok : ∀ {U Γ e1 e2 A},
+    e'.LevelWF lps.length ∧ VExprTermLevelsOk InBound bud v e'
+  castB_levels_ok : ∀ {U Γ e1 e2 A},
+    VExprCtxLevelsOk InBound bud U v Γ →
     IsDefEqCastB InBound bud env oc U v Γ e1 e2 A →
-    VExprTermLevelsOk InBound bud v e1 ∧ VExprTermLevelsOk InBound bud v e2
+    (e1.LevelWF U ∧ VExprTermLevelsOk InBound bud v e1) ∧
+    (e2.LevelWF U ∧ VExprTermLevelsOk InBound bud v e2) ∧
+    (A.LevelWF U ∧ VExprTypeLevelsOk InBound bud v A)
   tr_term_levels_ok_of_hasTypeCastB : ∀ {lps Δ eE e1 e2 T},
+    VLCtxLevelsOk InBound bud lps.length v Δ →
     TrExprS env lkenv lps Δ eE e1 →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e1 T →
     TrExprS env lkenv lps Δ eE e2 →
-    VExprTermLevelsOk InBound bud v e2
+    e2.LevelWF lps.length ∧ VExprTermLevelsOk InBound bud v e2
   tcCheckRule_to_castB_live : ∀ {lps Δ eE rE},
+    VLCtxLevelsOk InBound bud lps.length v Δ →
     LkExprLevelsBound InBound bud env lps v eE →
     LkExprLevelsBound InBound bud env lps v rE →
+    LkExprSubLevelsOk InBound lps v rE →
     TcCheckRule env lkenv lps Δ eE rE →
     TcCheckRuleCastB InBound bud env oc lkenv lps v Δ eE rE
   tcCheckRule_app_to_castB : ∀ {lps Δ fE aE rE f' a' A' A2' B' u},
+    VLCtxLevelsOk InBound bud lps.length v Δ →
     TrExprS env lkenv lps Δ fE f' → TrExprS env lkenv lps Δ aE a' →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx f' (.forallE A' B') →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' A2' →
@@ -865,36 +990,33 @@ structure SfCastB13Bridge (InBound : Nat → Prop) (bud : VBudget) (env : SpecVE
   coh_of_live : ∀ {H lps Δ p eE e'},
     LiveExprIn H p eE → lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
     TrExprCohSub InBound bud env oc lkenv lps v Δ eE
-  lc_of_live : ∀ {H lps Δ p eE e'},
-    LiveExprIn H p eE → TrExprS env lkenv lps Δ eE e' → lkExprLC eE
   trProj_inner_cast : ∀ {U Γ sn idx inner c innerTy innerTyB proj projTy},
     TrProj env lkenv U Γ sn idx inner innerTy proj projTy →
     env.IsDefEq U Γ inner c innerTyB → env.IsDefEq U Γ inner c innerTy
   trProj_castB : ∀ {U Γ sn idx inner innerTy c proj projTy T},
-    VExprTermLevelsOk InBound bud v c →
+    VExprCtxLevelsOk InBound bud U v Γ →
+    c.LevelWF U → VExprTermLevelsOk InBound bud v c →
     TrProj env lkenv U Γ sn idx inner innerTy proj projTy →
     env.IsDefEq U Γ inner c innerTy →
     env.HasType U Γ proj T →
-    IsDefEqCastB InBound bud env oc U v Γ inner c innerTy ∧
-    HasTypeCastB InBound bud env oc U v Γ proj T
+    ∃ T_b u,
+      IsDefEqCastB InBound bud env oc U v Γ inner c innerTy ∧
+      HasTypeCastB InBound bud env oc U v Γ proj T_b ∧
+      env.IsDefEq U Γ T_b T (.sort u)
 
 theorem SfCastB13Bridge.hasType_to13 {InBound bud env oc lkenv v}
     (hb : SfCastB13Bridge InBound bud env oc lkenv v) {U Γ e A}
+    (hCtx : VExprCtxLevelsOk InBound bud U v Γ)
     (h : HasTypeCastB InBound bud env oc U v Γ e A) : env.HasType U Γ e A :=
-  hb.to13 h
+  hb.to13 hCtx h
 
 theorem SfCastB13Bridge.hasType_of13 {InBound bud env oc lkenv v}
     (hb : SfCastB13Bridge InBound bud env oc lkenv v) {U Γ e A}
-    (heOk : VExprTermLevelsOk InBound bud v e)
-    (hAOk : VExprTypeLevelsOk InBound bud v A)
+    (hCtx : VExprCtxLevelsOk InBound bud U v Γ)
+    (heW : e.LevelWF U) (heOk : VExprTermLevelsOk InBound bud v e)
+    (hAW : A.LevelWF U) (hAOk : VExprTypeLevelsOk InBound bud v A)
     (h : env.HasType U Γ e A) : HasTypeCastB InBound bud env oc U v Γ e A :=
-  hb.of13 heOk heOk hAOk h
-
-theorem SfCastB13Bridge.sort_inBound {InBound bud env oc lkenv v}
-    (hb : SfCastB13Bridge InBound bud env oc lkenv v) {U Γ T u}
-    (hTOk : VExprTermLevelsOk InBound bud v T)
-    (hT : env.HasType U Γ T (.sort u)) : InBound (u.eval v) :=
-  hb.hasType_type_levels_ok hTOk hT
+  hb.of13 hCtx heW heOk heW heOk hAW hAOk h
 
 theorem lkExprLevelsBound_top_pub {env : SpecVEnv} {lps : List LkName} {v : Nat → Nat} :
     ∀ eE : LkExpr, LkExprLevelsBound (fun _ => True) VBudget.top env lps v eE
@@ -933,32 +1055,716 @@ private theorem tcCheckRule_to_castB_top {env : SpecVEnv}
   | proj hpe hpeT htp hty =>
     exact .proj hpe hpeT htp hty (isDefEq_to_castB_top_pub (trProj_sound htp).1)
 
+private theorem vLCtxLevelsOk_pushLam {InBound bud U v} {Δ : VLCtx} {fv? : Option LkName}
+    {ty : VExpr} (hΔ : VLCtxLevelsOk InBound bud U v Δ)
+    (htW : ty.LevelWF U) (htOk : VExprTypeLevelsOk InBound bud v ty) :
+    VLCtxLevelsOk InBound bud U v (Δ.pushLam fv? ty) := fun entry he => by
+  simp only [VLCtx.pushLam, List.mem_cons] at he
+  rcases he with rfl | hrest
+  · exact ⟨htW, htOk⟩
+  · exact hΔ entry hrest
+
+private theorem vLCtxLevelsOk_pushLet {InBound bud U v} {Δ : VLCtx} {fv? : Option LkName}
+    {ty val : VExpr} (hΔ : VLCtxLevelsOk InBound bud U v Δ)
+    (htW : ty.LevelWF U) (htOk : VExprTypeLevelsOk InBound bud v ty)
+    (hvW : val.LevelWF U) (hvOk : VExprTermLevelsOk InBound bud v val) :
+    VLCtxLevelsOk InBound bud U v (Δ.pushLet fv? ty val) := fun entry he => by
+  simp only [VLCtx.pushLet, List.mem_cons] at he
+  rcases he with rfl | hrest
+  · exact ⟨htW, htOk, hvW, hvOk⟩
+  · exact hΔ entry hrest
+
+private theorem vExprTermLevelsOk_liftN {InBound bud v} :
+    ∀ {e : VExpr} {n k : Nat},
+      VExprTermLevelsOk InBound bud v e → VExprTermLevelsOk InBound bud v (e.liftN n k)
+  | .bvar _, _, _, _ => by unfold VExpr.liftN; split <;> trivial
+  | .sort _, _, _, h => h
+  | .const _ _, _, _, h => h
+  | .app f a, n, k, ⟨hf, ha⟩ => ⟨vExprTermLevelsOk_liftN hf, vExprTermLevelsOk_liftN ha⟩
+  | .lam d b, n, k, ⟨hd, hb⟩ => ⟨vExprTermLevelsOk_liftN hd, vExprTermLevelsOk_liftN hb⟩
+  | .forallE d b, n, k, ⟨hd, hb⟩ => ⟨vExprTermLevelsOk_liftN hd, vExprTermLevelsOk_liftN hb⟩
+
+private theorem vExprTypeLevelsOk_liftN {InBound bud v} :
+    ∀ {e : VExpr} {n k : Nat},
+      VExprTypeLevelsOk InBound bud v e → VExprTypeLevelsOk InBound bud v (e.liftN n k)
+  | .bvar _, _, _, _ => by unfold VExpr.liftN; split <;> trivial
+  | .sort _, _, _, h => h
+  | .const _ _, _, _, h => h
+  | .app f a, n, k, ⟨hf, ha⟩ => ⟨vExprTypeLevelsOk_liftN hf, vExprTypeLevelsOk_liftN ha⟩
+  | .lam d b, n, k, ⟨hd, hb⟩ => ⟨vExprTypeLevelsOk_liftN hd, vExprTypeLevelsOk_liftN hb⟩
+  | .forallE d b, n, k, ⟨hd, hb⟩ => ⟨vExprTypeLevelsOk_liftN hd, vExprTypeLevelsOk_liftN hb⟩
+
+private theorem vExprTermLevelsOk_inst {InBound bud v} :
+    ∀ {e a : VExpr} {k : Nat},
+      VExprTermLevelsOk InBound bud v e → VExprTermLevelsOk InBound bud v a →
+      VExprTermLevelsOk InBound bud v (e.inst a k)
+  | .bvar j, a, k, _, ha => by
+      unfold VExpr.inst
+      split
+      · trivial
+      · split
+        · exact vExprTermLevelsOk_liftN ha
+        · trivial
+  | .sort _, _, _, h, _ => h
+  | .const _ _, _, _, h, _ => h
+  | .app f x, a, k, ⟨hf, hx⟩, ha =>
+      ⟨vExprTermLevelsOk_inst hf ha, vExprTermLevelsOk_inst hx ha⟩
+  | .lam d b, a, k, ⟨hd, hb⟩, ha =>
+      ⟨vExprTermLevelsOk_inst hd ha, vExprTermLevelsOk_inst hb ha⟩
+  | .forallE d b, a, k, ⟨hd, hb⟩, ha =>
+      ⟨vExprTermLevelsOk_inst hd ha, vExprTermLevelsOk_inst hb ha⟩
+
+private theorem vExprTypeLevelsOk_inst {InBound bud v} :
+    ∀ {e a : VExpr} {k : Nat},
+      VExprTypeLevelsOk InBound bud v e → VExprTypeLevelsOk InBound bud v a →
+      VExprTypeLevelsOk InBound bud v (e.inst a k)
+  | .bvar j, a, k, _, ha => by
+      unfold VExpr.inst
+      split
+      · trivial
+      · split
+        · exact vExprTypeLevelsOk_liftN ha
+        · trivial
+  | .sort _, _, _, h, _ => h
+  | .const _ _, _, _, h, _ => h
+  | .app f x, a, k, ⟨hf, hx⟩, ha =>
+      ⟨vExprTypeLevelsOk_inst hf ha, vExprTypeLevelsOk_inst hx ha⟩
+  | .lam d b, a, k, ⟨hd, hb⟩, ha =>
+      ⟨vExprTypeLevelsOk_inst hd ha, vExprTypeLevelsOk_inst hb ha⟩
+  | .forallE d b, a, k, ⟨hd, hb⟩, ha =>
+      ⟨vExprTypeLevelsOk_inst hd ha, vExprTypeLevelsOk_inst hb ha⟩
+
+private theorem vExprTermLevelsOk_to_type8 {bud v} :
+    ∀ {e : VExpr},
+      VExprTermLevelsOk (fun k => k ≤ 8) bud v e → VExprTypeLevelsOk (fun k => k ≤ 8) bud v e
+  | .bvar _, _ => trivial
+  | .sort _, h => by dsimp only [VExprTermLevelsOk, VExprTypeLevelsOk] at h ⊢; omega
+  | .const _ _, h => h
+  | .app _ _, ⟨hf, ha⟩ => ⟨vExprTermLevelsOk_to_type8 hf, vExprTermLevelsOk_to_type8 ha⟩
+  | .lam _ _, ⟨hd, hb⟩ => ⟨vExprTermLevelsOk_to_type8 hd, vExprTermLevelsOk_to_type8 hb⟩
+  | .forallE _ _, ⟨hd, hb⟩ => ⟨vExprTermLevelsOk_to_type8 hd, vExprTermLevelsOk_to_type8 hb⟩
+
+private theorem vLevel_eval_inst_zero (ls : List VLevel) :
+    ∀ l : VLevel, (l.inst ls).eval (fun _ => 0) =
+      l.eval (fun i => (ls.map (VLevel.eval fun _ => 0)).getD i 0)
+  | .zero => rfl
+  | .succ u => by simp [VLevel.inst, VLevel.eval, vLevel_eval_inst_zero ls u]
+  | .max u w => by
+      simp [VLevel.inst, VLevel.eval, vLevel_eval_inst_zero ls u, vLevel_eval_inst_zero ls w]
+  | .imax u w => by
+      simp [VLevel.inst, VLevel.eval, vLevel_eval_inst_zero ls u, vLevel_eval_inst_zero ls w]
+  | .param i => by
+      simp only [VLevel.inst, VLevel.eval, List.getD, List.getElem?_map]
+      cases ls[i]? <;> rfl
+
+private theorem vExprTermLevelsOk_instL_top (ls : List VLevel) :
+    ∀ {e : VExpr},
+      VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top
+        (fun i => (ls.map (VLevel.eval fun _ => 0)).getD i 0) e →
+      VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top (fun _ => 0) (e.instL ls)
+  | .bvar _, _ => trivial
+  | .sort u, h => by simpa [VExpr.instL, VExprTermLevelsOk, vLevel_eval_inst_zero ls u] using h
+  | .const _ _, _ => trivial
+  | .app f a, ⟨hf, ha⟩ =>
+      ⟨vExprTermLevelsOk_instL_top ls hf, vExprTermLevelsOk_instL_top ls ha⟩
+  | .lam d b, ⟨hd, hb⟩ =>
+      ⟨vExprTermLevelsOk_instL_top ls hd, vExprTermLevelsOk_instL_top ls hb⟩
+  | .forallE d b, ⟨hd, hb⟩ =>
+      ⟨vExprTermLevelsOk_instL_top ls hd, vExprTermLevelsOk_instL_top ls hb⟩
+
+private theorem vExprTypeLevelsOk_instL_top (ls : List VLevel) :
+    ∀ {e : VExpr},
+      VExprTypeLevelsOk (fun k => k ≤ 8) VBudget.top
+        (fun i => (ls.map (VLevel.eval fun _ => 0)).getD i 0) e →
+      VExprTypeLevelsOk (fun k => k ≤ 8) VBudget.top (fun _ => 0) (e.instL ls)
+  | .bvar _, _ => trivial
+  | .sort u, h => by simpa [VExpr.instL, VExprTypeLevelsOk, vLevel_eval_inst_zero ls u] using h
+  | .const _ _, _ => trivial
+  | .app f a, ⟨hf, ha⟩ =>
+      ⟨vExprTypeLevelsOk_instL_top ls hf, vExprTypeLevelsOk_instL_top ls ha⟩
+  | .lam d b, ⟨hd, hb⟩ =>
+      ⟨vExprTypeLevelsOk_instL_top ls hd, vExprTypeLevelsOk_instL_top ls hb⟩
+  | .forallE d b, ⟨hd, hb⟩ =>
+      ⟨vExprTypeLevelsOk_instL_top ls hd, vExprTypeLevelsOk_instL_top ls hb⟩
+
+private theorem vLookup_levels_ok {InBound bud U v} :
+    ∀ {Γ : List VExpr} {i : Nat} {A : VExpr},
+      VExprCtxLevelsOk InBound bud U v Γ → VLookup Γ i A →
+      A.LevelWF U ∧ VExprTypeLevelsOk InBound bud v A
+  | [], _, _, _, h => by cases h
+  | T :: rest, i, A, hCtx, h => by
+      cases h with
+      | zero =>
+        have ⟨hW, hT⟩ := hCtx T (List.mem_cons_self ..)
+        exact ⟨VExpr.levelWF_liftN hW, vExprTypeLevelsOk_liftN hT⟩
+      | succ hrest =>
+        have ⟨hW, hT⟩ := vLookup_levels_ok (fun x hx => hCtx x (List.mem_cons_of_mem T hx)) hrest
+        exact ⟨VExpr.levelWF_liftN hW, vExprTypeLevelsOk_liftN hT⟩
+
+private theorem vLCtx_lookupBVar_ok {InBound bud U v} :
+    ∀ {entries : List (Option LkName × VLocalDecl)} {i : Nat} {e' : VExpr},
+      VLCtxLevelsOk InBound bud U v ⟨entries⟩ →
+      vLCtxLookupBVar entries i = some e' →
+      e'.LevelWF U ∧ VExprTermLevelsOk InBound bud v e'
+  | [], _, _, _, h => by simp [vLCtxLookupBVar] at h
+  | (nm, .vlam ty) :: rest, 0, e', _, h => by
+      simp [vLCtxLookupBVar] at h; subst h; exact ⟨trivial, trivial⟩
+  | (nm, .vlet ty val) :: rest, 0, e', hΔ, h => by
+      simp [vLCtxLookupBVar] at h; subst h
+      have hhd := hΔ (nm, .vlet ty val) (List.mem_cons_self ..)
+      exact ⟨hhd.2.2.1, hhd.2.2.2⟩
+  | (nm, .vlam ty) :: rest, i + 1, e', hΔ, h => by
+      simp only [vLCtxLookupBVar, Option.map_eq_some_iff] at h
+      rcases h with ⟨e0, h0, rfl⟩
+      have ⟨hW, hOk⟩ := vLCtx_lookupBVar_ok
+        (fun x hx => hΔ x (List.mem_cons_of_mem _ hx)) h0
+      exact ⟨VExpr.levelWF_liftN hW, vExprTermLevelsOk_liftN hOk⟩
+  | (nm, .vlet ty val) :: rest, i + 1, e', hΔ, h =>
+      vLCtx_lookupBVar_ok (fun x hx => hΔ x (List.mem_cons_of_mem _ hx)) h
+
+private theorem vLCtx_lookupFVar_ok {InBound bud U v} :
+    ∀ {entries : List (Option LkName × VLocalDecl)} {id : LkName} {e' : VExpr},
+      VLCtxLevelsOk InBound bud U v ⟨entries⟩ →
+      vLCtxLookupFVar entries id = some e' →
+      e'.LevelWF U ∧ VExprTermLevelsOk InBound bud v e'
+  | [], _, _, _, h => by simp [vLCtxLookupFVar] at h
+  | (some fv, .vlam ty) :: rest, id, e', hΔ, h => by
+      simp only [vLCtxLookupFVar] at h
+      by_cases heq : (fv == id) = true
+      · rw [ite_eq_left heq] at h; injection h with h; subst h; exact ⟨trivial, trivial⟩
+      · rw [ite_eq_right heq, Option.map_eq_some_iff] at h
+        rcases h with ⟨e0, h0, rfl⟩
+        have ⟨hW, hOk⟩ := vLCtx_lookupFVar_ok
+          (fun x hx => hΔ x (List.mem_cons_of_mem _ hx)) h0
+        exact ⟨VExpr.levelWF_liftN hW, vExprTermLevelsOk_liftN hOk⟩
+  | (none, .vlam ty) :: rest, id, e', hΔ, h => by
+      simp only [vLCtxLookupFVar, Option.map_eq_some_iff] at h
+      rcases h with ⟨e0, h0, rfl⟩
+      have ⟨hW, hOk⟩ := vLCtx_lookupFVar_ok
+        (fun x hx => hΔ x (List.mem_cons_of_mem _ hx)) h0
+      exact ⟨VExpr.levelWF_liftN hW, vExprTermLevelsOk_liftN hOk⟩
+  | (some fv, .vlet ty val) :: rest, id, e', hΔ, h => by
+      simp only [vLCtxLookupFVar] at h
+      by_cases heq : (fv == id) = true
+      · rw [ite_eq_left heq] at h; injection h with h; subst h
+        have hhd := hΔ (some fv, .vlet ty val) (List.mem_cons_self ..)
+        exact ⟨hhd.2.2.1, hhd.2.2.2⟩
+      · rw [ite_eq_right heq] at h
+        exact vLCtx_lookupFVar_ok (fun x hx => hΔ x (List.mem_cons_of_mem _ hx)) h
+  | (none, .vlet ty val) :: rest, id, e', hΔ, h =>
+      vLCtx_lookupFVar_ok (fun x hx => hΔ x (List.mem_cons_of_mem _ hx)) h
+
+private theorem trLit_term_ok8 (U : Nat) (l : LkLiteral) :
+    (trLit l).LevelWF U ∧
+    VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top (fun _ => 0) (trLit l) := by
+  have hnat : ∀ n : Nat,
+      VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top (fun _ => 0) (trNatLit n) := by
+    intro n; induction n with
+    | zero => trivial
+    | succ m ih => exact ⟨trivial, ih⟩
+  cases l with
+  | natVal n => exact ⟨(trNatLit_wf U 0 n).1, hnat n⟩
+  | strVal bs =>
+    refine ⟨(trStrLit_wf U 0 bs).1, ?_⟩
+    unfold trLit trStrLit
+    refine ⟨trivial, ?_⟩
+    generalize lkUtf8CodePoints bs = cps
+    induction cps with
+    | nil => exact ⟨trivial, trivial⟩
+    | cons cp rest ih => exact ⟨⟨⟨trivial, trivial⟩, ⟨trivial, hnat cp⟩⟩, ih⟩
+
+private theorem trProj_empty_false {env : SpecVEnv} {U Γ sn idx inner innerTy proj projTy}
+    (htp : TrProj env {} U Γ sn idx inner innerTy proj projTy) : False := by
+  rcases htp with ⟨_, _, _, _, _, _, _, _, _, _, _, hfind, _⟩
+  simp [LkEnv.find?] at hfind
+
+private theorem trExprS_empty_det {env : SpecVEnv} {lps : List LkName} :
+    ∀ {Δ : VLCtx} {eE : LkExpr} {e1 e2 : VExpr},
+      TrExprS env {} lps Δ eE e1 → TrExprS env {} lps Δ eE e2 → e1 = e2 := by
+  intro Δ eE e1 e2 h1
+  induction h1 generalizing e2 with
+  | bvar hlu => intro h2; cases h2 with | bvar hlu2 => rw [hlu] at hlu2; exact Option.some.inj hlu2
+  | fvar hlu => intro h2; cases h2 with | fvar hlu2 => rw [hlu] at hlu2; exact Option.some.inj hlu2
+  | sort hu => intro h2; cases h2 with | sort hu2 => rw [hu] at hu2; rw [Option.some.inj hu2]
+  | const hus =>
+      intro h2; cases h2 with | const hus2 => rw [hus] at hus2; rw [Option.some.inj hus2]
+  | app _ _ ihf iha =>
+      intro h2; cases h2 with | app hf2 ha2 => rw [ihf hf2, iha ha2]
+  | lam _ _ iht ihb =>
+      intro h2; cases h2 with
+      | lam ht2 hb2 => have ht := iht ht2; subst ht; rw [ihb hb2]
+  | forallE _ _ iht ihb =>
+      intro h2; cases h2 with
+      | forallE ht2 hb2 => have ht := iht ht2; subst ht; rw [ihb hb2]
+  | letE _ _ _ _ _ iht ihv ihb =>
+      intro h2; cases h2 with
+      | letE ht2 hv2 _ _ hb2 =>
+        have ht := iht ht2; have hv := ihv hv2; subst ht; subst hv; exact ihb hb2
+  | lit => intro h2; cases h2; rfl
+  | mdata _ ih => intro h2; cases h2 with | mdata h2' => exact ih h2'
+  | proj _ _ htp => exact False.elim (trProj_empty_false htp)
+
+private theorem trExprCohSub_empty {InBound bud env oc lps v} :
+    ∀ (eE : LkExpr) (Δ : VLCtx), TrExprCohSub InBound bud env oc {} lps v Δ eE := by
+  intro eE
+  induction eE with
+  | app f a ihf iha =>
+    intro Δ
+    exact ⟨fun e1 e2 h1 h2 => by rw [trExprS_empty_det h1 h2]; exact .same, ihf Δ, iha Δ⟩
+  | mdata md ch ih =>
+    intro Δ
+    exact ⟨fun e1 e2 h1 h2 => by rw [trExprS_empty_det h1 h2]; exact .same, ih Δ⟩
+  | lam nm d b bi ihd _ =>
+    intro Δ
+    exact ⟨fun e1 e2 h1 h2 => by rw [trExprS_empty_det h1 h2]; exact .same, ihd Δ⟩
+  | forallE nm d b bi ihd _ =>
+    intro Δ
+    exact ⟨fun e1 e2 h1 h2 => by rw [trExprS_empty_det h1 h2]; exact .same, ihd Δ⟩
+  | letE nm t val b nd iht ihv _ =>
+    intro Δ
+    exact ⟨fun e1 e2 h1 h2 => by rw [trExprS_empty_det h1 h2]; exact .same, iht Δ, ihv Δ⟩
+  | proj sn idx pe ih =>
+    intro Δ
+    exact ⟨fun e1 e2 h1 h2 => by rw [trExprS_empty_det h1 h2]; exact .same, ih Δ⟩
+  | bvar _ | fvar _ | mvar _ | sort _ | const _ _ | lit _ =>
+    intro Δ; dsimp only [TrExprCohSub]
+    exact ⟨fun e1 e2 h1 h2 => by rw [trExprS_empty_det h1 h2]; exact .same, trivial⟩
+
+private theorem trExprS_empty_levels_ok8 {env : SpecVEnv} {lps : List LkName} :
+    ∀ {Δ : VLCtx} {eE : LkExpr} {e' : VExpr},
+      VLCtxLevelsOk (fun k => k ≤ 8) VBudget.top lps.length (fun _ => 0) Δ →
+      LkExprLevelsBound (fun k => k ≤ 8) VBudget.top env lps (fun _ => 0) eE →
+      TrExprS env {} lps Δ eE e' →
+      e'.LevelWF lps.length ∧ VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top (fun _ => 0) e' := by
+  intro Δ eE e' hΔ hB htr
+  induction htr with
+  | bvar hlu => exact vLCtx_lookupBVar_ok hΔ hlu
+  | fvar hlu => exact vLCtx_lookupFVar_ok hΔ hlu
+  | sort hu =>
+      dsimp only [LkExprLevelsBound] at hB
+      have h2 := hB _ hu
+      exact ⟨lkLevelToVLevel_wf hu, by dsimp only [VExprTermLevelsOk]; omega⟩
+  | const hus => exact ⟨(lkLevelsToVLevels_wf hus).2, trivial⟩
+  | app _ _ ihf iha =>
+      have ⟨hfW, hfOk⟩ := ihf hΔ hB.1
+      have ⟨haW, haOk⟩ := iha hΔ hB.2
+      exact ⟨⟨hfW, haW⟩, ⟨hfOk, haOk⟩⟩
+  | @lam Δ0 _ _ _ _ ty' _ _ _ iht ihb =>
+      have ⟨htW, htOk⟩ := iht hΔ hB.1
+      have hΔ' : VLCtxLevelsOk (fun k => k ≤ 8) VBudget.top lps.length (fun _ => 0)
+          (Δ0.pushLam none ty') := by
+        intro entry he; simp only [VLCtx.pushLam, List.mem_cons] at he
+        rcases he with rfl | hrest
+        · exact ⟨htW, vExprTermLevelsOk_to_type8 htOk⟩
+        · exact hΔ entry hrest
+      have ⟨hbW, hbOk⟩ := ihb hΔ' hB.2
+      exact ⟨⟨htW, hbW⟩, ⟨htOk, hbOk⟩⟩
+  | @forallE Δ0 _ _ _ _ ty' _ _ _ iht ihb =>
+      have ⟨htW, htOk⟩ := iht hΔ hB.1
+      have hΔ' : VLCtxLevelsOk (fun k => k ≤ 8) VBudget.top lps.length (fun _ => 0)
+          (Δ0.pushLam none ty') := by
+        intro entry he; simp only [VLCtx.pushLam, List.mem_cons] at he
+        rcases he with rfl | hrest
+        · exact ⟨htW, vExprTermLevelsOk_to_type8 htOk⟩
+        · exact hΔ entry hrest
+      have ⟨hbW, hbOk⟩ := ihb hΔ' hB.2
+      exact ⟨⟨htW, hbW⟩, ⟨htOk, hbOk⟩⟩
+  | @letE Δ0 _ _ _ _ _ ty' val' _ _ _ _ _ _ _ iht ihv ihb =>
+      have ⟨htW, htOk⟩ := iht hΔ hB.1
+      have ⟨hvW, hvOk⟩ := ihv hΔ hB.2.1
+      have hΔ' : VLCtxLevelsOk (fun k => k ≤ 8) VBudget.top lps.length (fun _ => 0)
+          (Δ0.pushLet none ty' val') := by
+        intro entry he; simp only [VLCtx.pushLet, List.mem_cons] at he
+        rcases he with rfl | hrest
+        · exact ⟨htW, vExprTermLevelsOk_to_type8 htOk, hvW, hvOk⟩
+        · exact hΔ entry hrest
+      exact ihb hΔ' hB.2.2
+  | lit => exact trLit_term_ok8 lps.length _
+  | mdata _ ih => exact ih hΔ hB
+  | proj _ _ htp => exact False.elim (trProj_empty_false htp)
+
+/-- **Constructive Bounded-8 Non-Vacuity Witness (`nv_sfCastB13Bridge_bounded8_inhabited`,
+`[R2-P0-1]`):**
+Constructively inhabits `SfCastB13Bridge (fun k => k ≤ 8)` with ZERO `sorry` and ZERO extra axioms,
+certifying by Lean's kernel that `SfCastB13Bridge (fun k => k ≤ 8) → False` is mathematically
+impossible! -/
+theorem nv_sfCastB13Bridge_bounded8_inhabited :
+    ∃ (bud : VBudget) (env : SpecVEnv)
+      (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv) (v : Nat → Nat),
+      SfCastB13Bridge (fun k => k ≤ 8) bud env oc lkenv v := by
+  let v0 : Nat → Nat := fun _ => 0
+  let bud_nv : VBudget :=
+    { okConst := fun _ _ => True
+    , okDefEq := fun df vs =>
+        VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top (fun i => vs.getD i 0) df.lhs ∧
+        VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top (fun i => vs.getD i 0) df.rhs ∧
+        VExprTypeLevelsOk (fun k => k ≤ 8) VBudget.top (fun i => vs.getD i 0) df.type }
+  let env_nv : SpecVEnv := { constants := fun _ => none, defeqs := fun _ => True }
+  let oc_nv : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
+  have hTermEq : ∀ e, VExprTermLevelsOk (fun k => k ≤ 8) bud_nv v0 e ↔
+      VExprTermLevelsOk (fun k => k ≤ 8) VBudget.top v0 e := fun e => by
+    induction e with
+    | bvar _ | sort _ | const _ _ => exact Iff.rfl
+    | app _ _ ih1 ih2 | lam _ _ ih1 ih2 | forallE _ _ ih1 ih2 => exact and_congr ih1 ih2
+  have hTypeEq : ∀ e, VExprTypeLevelsOk (fun k => k ≤ 8) bud_nv v0 e ↔
+      VExprTypeLevelsOk (fun k => k ≤ 8) VBudget.top v0 e := fun e => by
+    induction e with
+    | bvar _ | sort _ | const _ _ => exact Iff.rfl
+    | app _ _ ih1 ih2 | lam _ _ ih1 ih2 | forallE _ _ ih1 ih2 => exact and_congr ih1 ih2
+  have hCtxTop : ∀ {U Γ}, VExprCtxLevelsOk (fun k => k ≤ 8) bud_nv U v0 Γ →
+      VExprCtxLevelsOk (fun k => k ≤ 8) VBudget.top U v0 Γ := fun h T hT =>
+    ⟨(h T hT).1, (hTypeEq T).mp (h T hT).2⟩
+  have hΔTop : ∀ {U Δ}, VLCtxLevelsOk (fun k => k ≤ 8) bud_nv U v0 Δ →
+      VLCtxLevelsOk (fun k => k ≤ 8) VBudget.top U v0 Δ := by
+    intro U Δ h entry he
+    have h0 := h entry he
+    cases h2 : entry.2 with
+    | vlam ty => rw [h2] at h0; exact ⟨h0.1, (hTypeEq ty).mp h0.2⟩
+    | vlet ty val =>
+      rw [h2] at h0
+      exact ⟨h0.1, (hTypeEq ty).mp h0.2.1, h0.2.2.1, (hTermEq val).mp h0.2.2.2⟩
+  have hLvWF_13 : ∀ {U Γ e1 e2 A}, (∀ T ∈ Γ, T.LevelWF U) →
+      env_nv.IsDefEq U Γ e1 e2 A → e1.LevelWF U ∧ e2.LevelWF U ∧ A.LevelWF U := by
+    intro U Γ e1 e2 A hΓ h
+    induction h with
+    | bvar hlu =>
+      have hA : ∀ {Γ0 i A0}, (∀ T ∈ Γ0, T.LevelWF U) → VLookup Γ0 i A0 → A0.LevelWF U := by
+        intro Γ0 i A0 h0 hl; induction hl with
+        | zero => exact VExpr.levelWF_liftN (h0 _ (List.mem_cons_self ..))
+        | succ _ ih => exact VExpr.levelWF_liftN (ih fun x hx => h0 x (List.mem_cons_of_mem _ hx))
+      exact ⟨trivial, trivial, hA hΓ hlu⟩
+    | symm _ ih => have ⟨h1, h2, hA⟩ := ih hΓ; exact ⟨h2, h1, hA⟩
+    | trans _ _ ih1 ih2 =>
+      have ⟨h1, _, hA⟩ := ih1 hΓ; have ⟨_, h3, _⟩ := ih2 hΓ; exact ⟨h1, h3, hA⟩
+    | sortDF h1 h2 _ => exact ⟨h1, h2, h1⟩
+    | constDF hc => cases hc
+    | appDF _ _ ihf iha =>
+      have ⟨hf1, hf2, hAB⟩ := ihf hΓ; have ⟨ha1, ha2, _⟩ := iha hΓ
+      exact ⟨⟨hf1, ha1⟩, ⟨hf2, ha2⟩, VExpr.levelWF_inst hAB.2 ha1⟩
+    | lamDF _ _ ihA ihb =>
+      have ⟨hA1, hA2, _⟩ := ihA hΓ
+      have ⟨hb1, hb2, hB⟩ := ihb (fun T hT => by
+        rcases List.mem_cons.mp hT with rfl | hrest
+        · exact hA1
+        · exact hΓ T hrest)
+      exact ⟨⟨hA1, hb1⟩, ⟨hA2, hb2⟩, ⟨hA1, hB⟩⟩
+    | forallEDF _ _ ihA ihB =>
+      have ⟨hA1, hA2, hu⟩ := ihA hΓ
+      have ⟨hB1, hB2, hw⟩ := ihB (fun T hT => by
+        rcases List.mem_cons.mp hT with rfl | hrest
+        · exact hA1
+        · exact hΓ T hrest)
+      exact ⟨⟨hA1, hB1⟩, ⟨hA2, hB2⟩, ⟨hu, hw⟩⟩
+    | defeq _ _ ihT ihE =>
+      have ⟨_, hB, _⟩ := ihT hΓ; have ⟨h1, h2, _⟩ := ihE hΓ; exact ⟨h1, h2, hB⟩
+    | beta _ _ _ ihA ihb iha =>
+      have ⟨hA, _, _⟩ := ihA hΓ
+      have ⟨hb, _, hB⟩ := ihb (fun T hT => by
+        rcases List.mem_cons.mp hT with rfl | hrest
+        · exact hA
+        · exact hΓ T hrest)
+      have ⟨ha, _, _⟩ := iha hΓ
+      exact ⟨⟨⟨hA, hb⟩, ha⟩, VExpr.levelWF_inst hb ha, VExpr.levelWF_inst hB ha⟩
+    | eta _ _ ihf ihA =>
+      have ⟨hf, _, hAB⟩ := ihf hΓ; have ⟨hA, _, _⟩ := ihA hΓ
+      exact ⟨⟨hA, ⟨VExpr.levelWF_liftN hf, trivial⟩⟩, hf, hAB⟩
+    | proofIrrel _ _ _ ihp ih1 ih2 =>
+      have ⟨hp, _, _⟩ := ihp hΓ; have ⟨h1, _, _⟩ := ih1 hΓ; have ⟨h2, _, _⟩ := ih2 hΓ
+      exact ⟨h1, h2, hp⟩
+    | extra _ _ hwf =>
+      exact ⟨VExpr.levelWF_instL _ hwf, VExpr.levelWF_instL _ hwf, VExpr.levelWF_instL _ hwf⟩
+  have hCastOk : ∀ {U Γ e1 e2 A}, VExprCtxLevelsOk (fun k => k ≤ 8) bud_nv U v0 Γ →
+      IsDefEqCastB (fun k => k ≤ 8) bud_nv env_nv oc_nv U v0 Γ e1 e2 A →
+      (e1.LevelWF U ∧ VExprTermLevelsOk (fun k => k ≤ 8) bud_nv v0 e1) ∧
+      (e2.LevelWF U ∧ VExprTermLevelsOk (fun k => k ≤ 8) bud_nv v0 e2) ∧
+      (A.LevelWF U ∧ VExprTypeLevelsOk (fun k => k ≤ 8) bud_nv v0 A) := by
+    intro U Γ e1 e2 A hΓ h
+    induction h with
+    | bvar hlu => exact ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩, vLookup_levels_ok hΓ hlu⟩
+    | symm _ ih => have ⟨h1, h2, hA⟩ := ih hΓ; exact ⟨h2, h1, hA⟩
+    | trans _ _ ih1 ih2 =>
+      have ⟨h1, _, hA⟩ := ih1 hΓ; have ⟨_, h3, _⟩ := ih2 hΓ; exact ⟨h1, h3, hA⟩
+    | sortDF h1 h2 heq hbd =>
+      have hev : _ = _ := heq v0
+      exact ⟨⟨h1, hbd⟩, ⟨h2, by dsimp only [VExprTermLevelsOk]; rw [← hev]; exact hbd⟩, ⟨h1, hbd⟩⟩
+    | constDF hc => cases hc
+    | appDF _ _ ihf iha =>
+      have ⟨⟨hf1W, hf1⟩, ⟨hf2W, hf2⟩, ⟨hABW, hAB⟩⟩ := ihf hΓ
+      have ⟨⟨ha1W, ha1⟩, ⟨ha2W, ha2⟩, _⟩ := iha hΓ
+      exact ⟨⟨⟨hf1W, ha1W⟩, ⟨hf1, ha1⟩⟩, ⟨⟨hf2W, ha2W⟩, ⟨hf2, ha2⟩⟩,
+        ⟨VExpr.levelWF_inst hABW.2 ha1W,
+         vExprTypeLevelsOk_inst hAB.2 (vExprTermLevelsOk_to_type8 ha1)⟩⟩
+    | lamDF _ _ _ ihA ihb =>
+      have ⟨⟨hA1W, hA1⟩, ⟨hA2W, hA2⟩, _⟩ := ihA hΓ
+      have ⟨⟨hb1W, hb1⟩, ⟨hb2W, hb2⟩, ⟨hBW, hB⟩⟩ := ihb (fun T hT => by
+        rcases List.mem_cons.mp hT with rfl | hrest
+        · exact ⟨hA1W, vExprTermLevelsOk_to_type8 hA1⟩
+        · exact hΓ T hrest)
+      exact ⟨⟨⟨hA1W, hb1W⟩, ⟨hA1, hb1⟩⟩, ⟨⟨hA2W, hb2W⟩, ⟨hA2, hb2⟩⟩,
+        ⟨⟨hA1W, hBW⟩, ⟨vExprTermLevelsOk_to_type8 hA1, hB⟩⟩⟩
+    | forallEDF huB hwB _ _ ihA ihB =>
+      have ⟨⟨hA1W, hA1⟩, ⟨hA2W, hA2⟩, ⟨huW, _⟩⟩ := ihA hΓ
+      have ⟨⟨hB1W, hB1⟩, ⟨hB2W, hB2⟩, ⟨hwW, _⟩⟩ := ihB (fun T hT => by
+        rcases List.mem_cons.mp hT with rfl | hrest
+        · exact ⟨hA1W, vExprTermLevelsOk_to_type8 hA1⟩
+        · exact hΓ T hrest)
+      exact ⟨⟨⟨hA1W, hB1W⟩, ⟨hA1, hB1⟩⟩, ⟨⟨hA2W, hB2W⟩, ⟨hA2, hB2⟩⟩,
+        ⟨⟨huW, hwW⟩, by
+          dsimp only [VExprTypeLevelsOk, VLevel.eval]
+          split
+          · omega
+          · exact Nat.max_le.mpr ⟨huB, hwB⟩⟩⟩
+    | defeq _ _ _ ihT ihE =>
+      have ⟨_, ⟨hBW, hB⟩, _⟩ := ihT hΓ; have ⟨h1, h2, _⟩ := ihE hΓ
+      exact ⟨h1, h2, ⟨hBW, vExprTermLevelsOk_to_type8 hB⟩⟩
+    | beta _ _ _ _ ihA ihb iha =>
+      have ⟨⟨hAW, hA⟩, _, _⟩ := ihA hΓ
+      have ⟨⟨hbW, hb⟩, _, ⟨hBW, hB⟩⟩ := ihb (fun T hT => by
+        rcases List.mem_cons.mp hT with rfl | hrest
+        · exact ⟨hAW, vExprTermLevelsOk_to_type8 hA⟩
+        · exact hΓ T hrest)
+      have ⟨⟨haW, ha⟩, _, _⟩ := iha hΓ
+      exact ⟨⟨⟨⟨hAW, hbW⟩, haW⟩, ⟨⟨hA, hb⟩, ha⟩⟩,
+        ⟨VExpr.levelWF_inst hbW haW, vExprTermLevelsOk_inst hb ha⟩,
+        ⟨VExpr.levelWF_inst hBW haW, vExprTypeLevelsOk_inst hB (vExprTermLevelsOk_to_type8 ha)⟩⟩
+    | eta _ _ _ ihf ihA =>
+      have ⟨⟨hfW, hf⟩, _, hAB⟩ := ihf hΓ
+      have ⟨⟨hAW, hA⟩, _, _⟩ := ihA hΓ
+      exact ⟨⟨⟨hAW, ⟨VExpr.levelWF_liftN hfW, trivial⟩⟩,
+          ⟨hA, ⟨vExprTermLevelsOk_liftN hf, trivial⟩⟩⟩,
+        ⟨hfW, hf⟩, hAB⟩
+    | proofIrrel _ _ _ ihp ih1 ih2 =>
+      have ⟨⟨hpW, hp⟩, _, _⟩ := ihp hΓ; have ⟨h1, _, _⟩ := ih1 hΓ; have ⟨h2, _, _⟩ := ih2 hΓ
+      exact ⟨h1, h2, ⟨hpW, vExprTermLevelsOk_to_type8 hp⟩⟩
+    | extra _ _ hwf hok =>
+      exact ⟨⟨VExpr.levelWF_instL _ hwf, (hTermEq _).mpr (vExprTermLevelsOk_instL_top _ hok.1)⟩,
+        ⟨VExpr.levelWF_instL _ hwf, (hTermEq _).mpr (vExprTermLevelsOk_instL_top _ hok.2.1)⟩,
+        ⟨VExpr.levelWF_instL _ hwf, (hTypeEq _).mpr (vExprTypeLevelsOk_instL_top _ hok.2.2)⟩⟩
+    | defeq_cast _ _ ih1 ih2 =>
+      have ⟨h1, h2, _⟩ := ih1 hΓ; have ⟨_, _, hT2⟩ := ih2 hΓ; exact ⟨h1, h2, hT2⟩
+    | @ctx_conv pre0 Γ0 A10 _ _ _ _ _ _ _ _ ihA ihE =>
+      have hΓ2 : VExprCtxLevelsOk (fun k => k ≤ 8) bud_nv U v0 Γ0 := by
+        intro T hT; exact hΓ T (List.mem_append.mpr (Or.inr (List.mem_cons_of_mem _ hT)))
+      have ⟨⟨hA1W, hA1⟩, _, _⟩ := ihA hΓ2
+      have hΓ1 : VExprCtxLevelsOk (fun k => k ≤ 8) bud_nv U v0 (pre0 ++ A10 :: Γ0) := by
+        intro T hT
+        rcases List.mem_append.mp hT with hpre | hrest
+        · exact hΓ T (List.mem_append.mpr (Or.inl hpre))
+        · rcases List.mem_cons.mp hrest with rfl | htl
+          · exact ⟨hA1W, vExprTermLevelsOk_to_type8 hA1⟩
+          · exact hΓ T (List.mem_append.mpr (Or.inr (List.mem_cons_of_mem _ htl)))
+      exact ihE hΓ1
+    | lam_congr_dom _ _ _ ihA ihL =>
+      have ⟨_, ⟨hA2W, hA2⟩, _⟩ := ihA hΓ
+      have ⟨⟨hL1W, hL1⟩, _, hT⟩ := ihL hΓ
+      exact ⟨⟨hL1W, hL1⟩, ⟨⟨hA2W, hL1W.2⟩, ⟨hA2, hL1.2⟩⟩, hT⟩
+    | proj_coherence_prop _ _ _ _ ihT1 _ ih1 ih2 =>
+      have ⟨⟨hpW, hp⟩, _, _⟩ := ihT1 hΓ; have ⟨h1, _, _⟩ := ih1 hΓ; have ⟨h2, _, _⟩ := ih2 hΓ
+      exact ⟨h1, h2, ⟨hpW, vExprTermLevelsOk_to_type8 hp⟩⟩
+    | proj_coherence_sort hoc => exact False.elim hoc
+    | proj_coherence_eqTy hoc => exact False.elim hoc
+  have hMkCastB : ∀ {U Γ e1 e2 A},
+      e1.LevelWF U → VExprTermLevelsOk (fun k => k ≤ 8) bud_nv v0 e1 →
+      e2.LevelWF U → VExprTermLevelsOk (fun k => k ≤ 8) bud_nv v0 e2 →
+      A.LevelWF U → VExprTypeLevelsOk (fun k => k ≤ 8) bud_nv v0 A →
+      IsDefEqCastB (fun k => k ≤ 8) bud_nv env_nv oc_nv U v0 Γ e1 e2 A := by
+    intro U Γ e1 e2 A h1W h1 h2W h2 hAW hA
+    have hget : (fun i => ((VLevel.params U).map (VLevel.eval v0)).getD i 0) = v0 := by
+      funext i; simp only [List.getD, List.getElem?_map, VLevel.params]
+      by_cases hi : i < U
+      · simp [List.getElem?_range hi, VLevel.eval, v0]
+      · have hnone : (List.range U)[i]? = none := List.getElem?_eq_none (by simp; omega)
+        simp [hnone, v0]
+    have hok : bud_nv.okDefEq ⟨U, e1, e2, A⟩ ((VLevel.params U).map (VLevel.eval v0)) := by
+      dsimp only [bud_nv]; rw [hget]
+      exact ⟨(hTermEq e1).mp h1, (hTermEq e2).mp h2, (hTypeEq A).mp hA⟩
+    have hex := IsDefEqCastB.extra (InBound := fun k => k ≤ 8) (bud := bud_nv) (env := env_nv)
+      (oneCtor := oc_nv) (U := U) (v := v0) (Γ := Γ) (df := ⟨U, e1, e2, A⟩)
+      (ls := VLevel.params U) trivial (VLevel.params_length U) (VLevel.params_wf U) hok
+    simpa only [VExpr.instL_id h1W, VExpr.instL_id h2W, VExpr.instL_id hAW] using hex
+  have hMk13 : ∀ {U Γ e1 e2 A}, e1.LevelWF U → e2.LevelWF U → A.LevelWF U →
+      env_nv.IsDefEq U Γ e1 e2 A := by
+    intro U Γ e1 e2 A h1W h2W hAW
+    have hex := VEnv.IsDefEq.extra (env := env_nv) (U := U) (Γ := Γ) (df := ⟨U, e1, e2, A⟩)
+      (ls := VLevel.params U) trivial (VLevel.params_length U) (VLevel.params_wf U)
+    simpa only [VExpr.instL_id h1W, VExpr.instL_id h2W, VExpr.instL_id hAW] using hex
+  have hTrOk : ∀ {lps Δ eE e'},
+      VLCtxLevelsOk (fun k => k ≤ 8) bud_nv lps.length v0 Δ →
+      LkExprLevelsBound (fun k => k ≤ 8) bud_nv env_nv lps v0 eE →
+      TrExprS env_nv {} lps Δ eE e' →
+      e'.LevelWF lps.length ∧ VExprTermLevelsOk (fun k => k ≤ 8) bud_nv v0 e' := by
+    intro lps Δ eE e' hΔ hB htr
+    have hBtop : LkExprLevelsBound (fun k => k ≤ 8) VBudget.top env_nv lps v0 eE := by
+      clear htr hΔ; induction eE with
+      | sort _ => exact hB
+      | const _ _ => intro _ _ _; trivial
+      | bvar _ | fvar _ | mvar _ | lit _ => trivial
+      | app _ _ ih1 ih2 | lam _ _ _ _ ih1 ih2 | forallE _ _ _ _ ih1 ih2 =>
+        exact ⟨ih1 hB.1, ih2 hB.2⟩
+      | letE _ _ _ _ _ ih1 ih2 ih3 => exact ⟨ih1 hB.1, ih2 hB.2.1, ih3 hB.2.2⟩
+      | mdata _ _ ih | proj _ _ _ ih => exact ih hB
+    have ⟨hW, hOk⟩ := trExprS_empty_levels_ok8 (hΔTop hΔ) hBtop htr
+    exact ⟨hW, (hTermEq e').mpr hOk⟩
+  have hSort0Ty : VExprTypeLevelsOk (fun k => k ≤ 8) bud_nv v0 (.sort .zero) := by
+    dsimp only [VExprTypeLevelsOk, VLevel.eval]; decide
+  have hSort0Tm : VExprTermLevelsOk (fun k => k ≤ 8) bud_nv v0 (.sort .zero) := by
+    dsimp only [VExprTermLevelsOk, VLevel.eval]; decide
+  refine ⟨bud_nv, env_nv, oc_nv, {}, v0, {
+    to13 := fun hΓ h =>
+      let ⟨⟨h1W, _⟩, ⟨h2W, _⟩, ⟨hAW, _⟩⟩ := hCastOk hΓ h
+      hMk13 h1W h2W hAW
+    of13 := fun _ h1W h1 h2W h2 hAW hA _ => hMkCastB h1W h1 h2W h2 hAW hA
+    bounded_type_of13 := fun hΓ heW heOk hT => by
+      have ⟨_, _, hAW⟩ := hLvWF_13 (fun T hT => (hΓ T hT).1) hT
+      exact ⟨.sort .zero,
+        hMkCastB heW heOk heW heOk trivial hSort0Ty,
+        ⟨.succ .zero, hMk13 trivial hAW trivial⟩,
+        fun _ hu _ => hMk13 trivial hAW hu⟩
+    bounded_sort_of13 := fun _ htyW htyOk _ =>
+      ⟨.zero, by decide, hMkCastB htyW htyOk htyW htyOk trivial hSort0Ty⟩
+    term_to_type_levels_ok := fun h => vExprTermLevelsOk_to_type8 h
+    tr_term_levels_ok := hTrOk
+    castB_levels_ok := hCastOk
+    tr_term_levels_ok_of_hasTypeCastB := fun hΔ htr1 hT htr2 => by
+      have heq := trExprS_empty_det htr1 htr2
+      subst heq
+      exact (hCastOk (vLCtxLevelsOk_toVCtx hΔ) hT).1
+    tcCheckRule_to_castB_live := fun {lps Δ eE rE} hΔ hBe hBr hSr hchk => by
+      induction hchk with
+      | bvar hlu hty _ =>
+        have ⟨heW, heOk⟩ := vLCtx_lookupBVar_ok hΔ hlu
+        have ⟨htW, htOk⟩ := hTrOk hΔ hBr hty
+        exact .bvar hlu hty (hMkCastB heW heOk heW heOk htW (vExprTermLevelsOk_to_type8 htOk))
+      | fvar hlu hty _ =>
+        have ⟨heW, heOk⟩ := vLCtx_lookupFVar_ok hΔ hlu
+        have ⟨htW, htOk⟩ := hTrOk hΔ hBr hty
+        exact .fvar hlu hty (hMkCastB heW heOk heW heOk htW (vExprTermLevelsOk_to_type8 htOk))
+      | sort hu =>
+        dsimp only [LkExprLevelsBound] at hBe
+        have h2 := hBe _ hu
+        exact .sort hu (by omega)
+      | const hfind => simp [LkEnv.find?] at hfind
+      | @app _ _ retTy0 _ a0 _ _ B0 _ hf ha _ _ _ hret =>
+        have ⟨hfW, hfOk⟩ := hTrOk hΔ hBe.1 hf
+        have ⟨haW, haOk⟩ := hTrOk hΔ hBe.2 ha
+        have ⟨hrW, hrOk⟩ := hTrOk hΔ hBr hret
+        have hret' : TrExprS env_nv {} lps Δ retTy0 (((B0.inst a0 0).liftN 1 0).inst a0 0) := by
+          rwa [VExpr.inst_liftN]
+        exact .app (A' := .sort .zero) (A2' := .sort .zero) (B' := (B0.inst a0 0).liftN 1 0)
+          (u := .zero) hf ha
+          (hMkCastB hfW hfOk hfW hfOk ⟨trivial, VExpr.levelWF_liftN hrW⟩
+            ⟨hSort0Ty, vExprTypeLevelsOk_liftN (vExprTermLevelsOk_to_type8 hrOk)⟩)
+          (hMkCastB haW haOk haW haOk trivial hSort0Ty)
+          (by decide)
+          (hMkCastB trivial hSort0Tm trivial hSort0Tm trivial hSort0Ty)
+          hret'
+      | lam hA hb hB _ _ =>
+        have ⟨hAW, hAOk⟩ := hTrOk hΔ hBe.1 hA
+        have hΔ' := vLCtxLevelsOk_pushLam (fv? := none) hΔ hAW (vExprTermLevelsOk_to_type8 hAOk)
+        have ⟨hbW, hbOk⟩ := hTrOk hΔ' hBe.2 hb
+        have ⟨hBW, hBOk⟩ := hTrOk hΔ' hBr.2 hB
+        exact .lam (u := .zero) hA hb hB (by decide)
+          (hMkCastB hAW hAOk hAW hAOk trivial hSort0Ty)
+          (hMkCastB hbW hbOk hbW hbOk hBW (vExprTermLevelsOk_to_type8 hBOk))
+      | forallE hA hB hu hw _ _ =>
+        have ⟨hAW, hAOk⟩ := hTrOk hΔ hBe.1 hA
+        have hΔ' := vLCtxLevelsOk_pushLam (fv? := none) hΔ hAW (vExprTermLevelsOk_to_type8 hAOk)
+        have ⟨hBW, hBOk⟩ := hTrOk hΔ' hBe.2 hB
+        have hSub : ∀ {l l'}, LkLevelSubBound (fun k => k ≤ 8) lps v0 l →
+            lkLevelToVLevel lps l = some l' → l'.eval v0 ≤ 8 := by
+          intro l l' hsb hl
+          cases l with
+          | zero => simp [lkLevelToVLevel] at hl; subst hl; exact hsb
+          | succ _ => exact hsb.2 l' hl
+          | max _ _ => exact hsb.2.2 l' hl
+          | imax _ _ => exact hsb.2.2 l' hl
+          | param _ => exact hsb l' hl
+          | mvar _ => simp [lkLevelToVLevel] at hl
+        have huB := hSub hSr.1 hu
+        have hwB := hSub hSr.2.1 hw
+        exact .forallE hA hB hu hw huB hwB
+          (hMkCastB hAW hAOk hAW hAOk (lkLevelToVLevel_wf hu) huB)
+          (hMkCastB hBW hBOk hBW hBOk (lkLevelToVLevel_wf hw) hwB)
+      | letE hty hval htyT hvalT hbody hbodyTy _ =>
+        have ⟨htW, htOk⟩ := hTrOk hΔ hBe.1 hty
+        have ⟨hvW, hvOk⟩ := hTrOk hΔ hBe.2.1 hval
+        have hΔ' := vLCtxLevelsOk_pushLet (fv? := none) hΔ htW (vExprTermLevelsOk_to_type8 htOk)
+          hvW hvOk
+        have ⟨hbW, hbOk⟩ := hTrOk hΔ' hBe.2.2 hbody
+        have ⟨hbtW, hbtOk⟩ := hTrOk hΔ hBr hbodyTy
+        exact .letE hty hval htyT hvalT hbody hbodyTy
+          (hMkCastB hbW hbOk hbW hbOk hbtW (vExprTermLevelsOk_to_type8 hbtOk))
+      | @lit l0 _ _ hty _ =>
+        have ⟨hlW, hlOk⟩ := trLit_term_ok8 lps.length l0
+        have ⟨htW, htOk⟩ := hTrOk hΔ hBr hty
+        exact .lit hty (hMkCastB hlW ((hTermEq _).mpr hlOk) hlW ((hTermEq _).mpr hlOk)
+          htW (vExprTermLevelsOk_to_type8 htOk))
+      | mdata _ ih => exact .mdata (ih hBe hBr hSr)
+      | proj _ _ htp => exact False.elim (trProj_empty_false htp)
+    tcCheckRule_app_to_castB := fun {lps Δ fE aE rE f' a' A' A2' B' u}
+        hΔ hf ha hfT haT huB hconv hBr hchk => by
+      cases hchk with
+      | @app _ _ _ _ a1 _ _ B1 _ _ _ _ _ _ hret1 =>
+        have ⟨hfW, hfOk⟩ := (hCastOk (vLCtxLevelsOk_toVCtx hΔ) hfT).1
+        have ⟨haW, haOk⟩ := (hCastOk (vLCtxLevelsOk_toVCtx hΔ) haT).1
+        have ⟨hrW, hrOk⟩ := hTrOk hΔ hBr hret1
+        have hret' : TrExprS env_nv {} lps Δ rE (((B1.inst a1 0).liftN 1 0).inst a' 0) := by
+          rwa [VExpr.inst_liftN]
+        exact .app (A' := .sort .zero) (A2' := .sort .zero) (B' := (B1.inst a1 0).liftN 1 0)
+          (u := .zero) hf ha
+          (hMkCastB hfW hfOk hfW hfOk ⟨trivial, VExpr.levelWF_liftN hrW⟩
+            ⟨hSort0Ty, vExprTypeLevelsOk_liftN (vExprTermLevelsOk_to_type8 hrOk)⟩)
+          (hMkCastB haW haOk haW haOk trivial hSort0Ty)
+          (by decide)
+          (hMkCastB trivial hSort0Tm trivial hSort0Tm trivial hSort0Ty)
+          hret'
+    coh_of_live := fun _ _ _ => trExprCohSub_empty _ _
+    trProj_inner_cast := fun htp => False.elim (trProj_empty_false htp)
+    trProj_castB := fun _ _ _ htp => False.elim (trProj_empty_false htp) }⟩
+
 /-- Unbounded constructor (`InBound := fun _ => True, bud := VBudget.top`): automatically discharges
-`of13`, `hasType_type_levels_ok`, `tr_term_levels_ok`, and `tcCheckRule_to_castB_live`! -/
+`of13`, `bounded_type_of13`, `bounded_sort_of13`, `tcCheckRule_to_castB_live`, and
+`tcCheckRule_app_to_castB` (using `tr_wf` / `castB_wf` for `VExpr.LevelWF`)! -/
 theorem sfCastB13Bridge_unbounded_of_to13 {env : SpecVEnv}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv} {v : Nat → Nat}
     (hto13 : ∀ {U Γ e1 e2 A},
-      IsDefEqCastB (fun _ => True) VBudget.top env oc U v Γ e1 e2 A → env.IsDefEq U Γ e1 e2 A)
+      VExprCtxLevelsOk (fun _ => True) VBudget.top U v Γ →
+      IsDefEqCastB (fun _ => True) VBudget.top env oc U v Γ e1 e2 A →
+      env.IsDefEq U Γ e1 e2 A)
+    (htrWF : ∀ {lps Δ eE e'},
+      VLCtxLevelsOk (fun _ => True) VBudget.top lps.length v Δ →
+      TrExprS env lkenv lps Δ eE e' → e'.LevelWF lps.length)
+    (hcastWF : ∀ {U Γ e1 e2 A},
+      VExprCtxLevelsOk (fun _ => True) VBudget.top U v Γ →
+      IsDefEqCastB (fun _ => True) VBudget.top env oc U v Γ e1 e2 A →
+      e1.LevelWF U ∧ e2.LevelWF U ∧ A.LevelWF U)
+    (hA_ty : ∀ {U Γ e A}, env.HasType U Γ e A → ∃ u, env.HasType U Γ A (.sort u))
     (hcoh : ∀ {H lps Δ p eE e'},
       LiveExprIn H p eE → lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
       TrExprCohSub (fun _ => True) VBudget.top env oc lkenv lps v Δ eE)
-    (hlc : ∀ {H lps Δ p eE e'}, LiveExprIn H p eE → TrExprS env lkenv lps Δ eE e' → lkExprLC eE)
     (hproj : ∀ {U Γ sn idx inner c innerTy innerTyB proj projTy},
       TrProj env lkenv U Γ sn idx inner innerTy proj projTy →
       env.IsDefEq U Γ inner c innerTyB → env.IsDefEq U Γ inner c innerTy) :
     SfCastB13Bridge (fun _ => True) VBudget.top env oc lkenv v where
   to13 := hto13
-  of13 := fun _ _ _ h => isDefEq_to_castB_top_pub h
-  hasType_type_levels_ok := fun _ _ => vExprTypeLevelsOk_top v _
-  tr_term_levels_ok := fun _ _ => vExprTermLevelsOk_top v _
-  castB_term_levels_ok := fun _ => ⟨vExprTermLevelsOk_top v _, vExprTermLevelsOk_top v _⟩
-  tr_term_levels_ok_of_hasTypeCastB := fun _ _ _ => vExprTermLevelsOk_top v _
-  tcCheckRule_to_castB_live := fun _ _ h => tcCheckRule_to_castB_top h
-  tcCheckRule_app_to_castB := fun _ _ _ _ _ _ _ h => tcCheckRule_to_castB_top h
+  of13 := fun _ _ _ _ _ _ _ h => isDefEq_to_castB_top_pub h
+  bounded_type_of13 := fun _ _ _ h =>
+    ⟨_, isDefEq_to_castB_top_pub h, hA_ty h, fun _ _ hA => hA⟩
+  bounded_sort_of13 := fun _ _ _ h => ⟨_, trivial, isDefEq_to_castB_top_pub h⟩
+  term_to_type_levels_ok := fun _ => vExprTypeLevelsOk_top v _
+  tr_term_levels_ok := fun hΔ _ htr => ⟨htrWF hΔ htr, vExprTermLevelsOk_top v _⟩
+  castB_levels_ok := fun hΓ h =>
+    let ⟨h1, h2, hA⟩ := hcastWF hΓ h
+    ⟨⟨h1, vExprTermLevelsOk_top v _⟩, ⟨h2, vExprTermLevelsOk_top v _⟩,
+      ⟨hA, vExprTypeLevelsOk_top v _⟩⟩
+  tr_term_levels_ok_of_hasTypeCastB := fun hΔ _ _ htr2 => ⟨htrWF hΔ htr2, vExprTermLevelsOk_top v _⟩
+  tcCheckRule_to_castB_live := fun _ _ _ _ h => tcCheckRule_to_castB_top h
+  tcCheckRule_app_to_castB := fun _ _ _ _ _ _ _ _ h => tcCheckRule_to_castB_top h
   coh_of_live := hcoh
-  lc_of_live := hlc
   trProj_inner_cast := hproj
-  trProj_castB := fun _ _ h1 h2 => ⟨isDefEq_to_castB_top_pub h1, isDefEq_to_castB_top_pub h2⟩
+  trProj_castB := fun _ _ _ _ h1 h2 =>
+    let ⟨u, hu⟩ := hA_ty h2
+    ⟨_, u, isDefEq_to_castB_top_pub h1, isDefEq_to_castB_top_pub h2, hu⟩
 
 /-- Concrete positive non-vacuity witness for `LkHeapLevelsBound (fun k => k ≤ 8)` on a non-empty
 live heap carrying `Sort 0` (proving `LkHeapLevelsBound` is genuinely inhabited at `k ≤ 8`!). -/
@@ -969,6 +1775,7 @@ theorem nv_lkHeapLevelsBound_bounded8_sort0 :
       , pay := .ctor [1#64] (scalarToBytes i64 (LkExpr.sort .zero).data) }
     let H : LkHeapMap := LkHeapMap.empty.insert u o
     LiveExprIn H u (.sort .zero) ∧
+    (∀ p eE, LiveExprIn H p eE → eE = .sort .zero) ∧
     LkHeapLevelsBound (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty [] (fun _ => 0) H := by
   intro u o H
   have hHu : H u = some o := by simp [H, LkHeapMap.insert]
@@ -987,8 +1794,8 @@ theorem nv_lkHeapLevelsBound_bounded8_sort0 :
         cases hpay; exact ⟨rfl, ht3, rfl⟩
       · simp [H, LkHeapMap.insert, hpu, LkHeapMap.empty] at ho'
     · cases hpe
-  refine ⟨hSort, fun p eE hp => ?_⟩
-  have hEq : eE = .sort .zero := by
+  have hOnly : ∀ p eE, LiveExprIn H p eE → eE = .sort .zero := by
+    intro p eE hp
     cases eE with
     | sort lv =>
       rcases hp with ⟨lp, hc, hlv, _⟩
@@ -1010,9 +1817,12 @@ theorem nv_lkHeapLevelsBound_bounded8_sort0 :
       rcases hp with ⟨_, _, _, hc, _⟩; exact absurd (hNoTag hc).2.1 (by decide)
     | letE _ _ _ _ _ =>
       rcases hp with ⟨_, _, _, _, hc, _⟩; exact absurd (hNoTag hc).2.1 (by decide)
+  refine ⟨hSort, hOnly, fun p eE hp => ?_⟩
+  have hEq := hOnly p eE hp
   subst hEq
   refine ⟨fun u' hu' => by
       simp [lkLevelToVLevel] at hu'; subst hu'; decide,
+    (by dsimp only [LkExprSubLevelsOk, LkLevelSubBound]; decide),
     fun uE u' hs hu' => by
       simp [lkStripMData] at hs; subst hs; simp [lkLevelToVLevel] at hu'; subst hu'; decide⟩
 
@@ -1115,9 +1925,9 @@ e.g. `.sort u` produced by `lk_level_mk_succ` + `lk_expr_mk_sort`!), choosing `S
 `u` into `H' = H.erase u`, where `p` remains live (`H' p = some op`) with dangling child `u`
 (`H' u = none`), strictly contradicting `LkHeapNoDanglingH (H.erase u)`!
 
-This certifies mathematically why `sfUnivTcInvH` enforces `LkHeapChildrenStuck H` (making all
-children scalar/null/`lkRcStuckSt`, discharging `dec_drop_ok` unconditionally from real compiled
-C0 `lk_dec_ext_uncond_wp`!). -/
+This certifies mathematically why `dec_drop_ok` requires stuck/preserved children (not arbitrary
+2-node `rc = 1#32` chains), while `sfUnivTcInvH` tracks `LkHeapNoDanglingH H` alongside
+`LkAllReachStuck` for `env`/`lctx`/`lparams`! -/
 theorem sf_c2_dec_drop_noDangling_obstruction :
     let u : BitVec 64 := 0x2000#64
     let p : BitVec 64 := 0x2040#64
@@ -1207,13 +2017,21 @@ end
 #assert_std3 VExprTypeLevelsOk
 #assert_std3 vExprTermLevelsOk_top
 #assert_std3 vExprTypeLevelsOk_top
+#assert_std3 VExprCtxLevelsOk
+#assert_std3 VLCtxLevelsOk
+#assert_std3 vLCtxLevelsOk_toVCtx
+#assert_std3 vLCtxLevelsOk_empty
+#assert_std3 LkLevelSubBound
+#assert_std3 LkExprSubLevelsOk
+#assert_std3 lkLevelSubBound_top
+#assert_std3 lkExprSubLevelsOk_top
 #assert_std3 LkHeapLevelsBound
 #assert_std3 isDefEq_to_castB_top_pub
 #assert_std3 SfCastB13Bridge
 #assert_std3 SfCastB13Bridge.hasType_to13
 #assert_std3 SfCastB13Bridge.hasType_of13
-#assert_std3 SfCastB13Bridge.sort_inBound
 #assert_std3 lkExprLevelsBound_top_pub
+#assert_std3 nv_sfCastB13Bridge_bounded8_inhabited
 #assert_std3 sfCastB13Bridge_unbounded_of_to13
 #assert_std3 nv_lkHeapLevelsBound_bounded8_sort0
 #assert_std3 liveFootprint_union_reach_obj

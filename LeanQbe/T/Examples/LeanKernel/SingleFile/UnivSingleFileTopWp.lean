@@ -1570,7 +1570,7 @@ structure SfUnivTcAllWavesBundle
     (whnfCfgOf v).rt = rt ∧ (whnfCfgOf v).pool = pool ∧ (whnfCfgOf v).st = st ∧
     (whnfCfgOf v).tc = tc
   hHeapB : ∀ v H Fr Δ lps k m, sfUnivTcInvH (cfgOf v) H Fr Δ lps k m →
-    LkHeapLevelsBound InBound bud env lps v H
+    VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud env lps v H
   hMeta2c : ∀ H, LkHeapWf H → UnivTcDefEqStructWpBase.TcDefEqMeta env lkenv (LiveExprIn H)
   hmE : TcCastMeta InBound bud env oc lkenv
   hCore : SfUnivCompiledCoreSpecs (lkTcFullLiveExtEnv Ψ Γrem)
@@ -1645,8 +1645,6 @@ theorem sfUniv_tcSoundOpsBCast_of_bundle
       B.hCore B.hEqvFr
       (henv.symm ▸ hlkenv.symm ▸ B.h2a2 v)
       (henv.symm ▸ hlkenv.symm ▸ B.hInv2a2 v)
-      (henv.symm ▸ hlkenv.symm ▸ B.hb13 v)
-      (fun H Fr Δ lps k m hm => henv.symm ▸ B.hHeapB v H Fr Δ lps k m hm)
       (henv.symm ▸ hlkenv.symm ▸ hrt.symm ▸ hpool.symm ▸ B.hRcBr v)
       (henv.symm ▸ hlkenv.symm ▸ hrt.symm ▸ hpool.symm ▸ hst.symm ▸ htc.symm ▸ B.hMut2a2 v)
     simpa only [henv, hlkenv, hrt, hpool, hst, htc, hM] using hc
@@ -1670,10 +1668,36 @@ theorem sfUniv_tcSoundOpsBCast_of_bundle
         sfUnivTcInvH_getAppNumArgs_sort_ok B.hCore.rtCore.exprGetAppNumArgs_has hm hle hQ)
       (B.hb13 v) (B.hb2c v) (B.hb2d v) (B.h2c v) (B.h2d v) (B.hDefEqEdges v)
 
-/-- **Direct End-to-End Wave-B/C → Loop-Step Assembly (`sfUniv_stepSound_of_allWaves`, `[P0-6]`):**
-Directly chains `sfUniv_tcSoundOpsBCast_of_bundle` + REAL `SF-3a` + `SF-3b`
-`sfAddDeclStepProviderCastB_of_sf3a_sf3b` + `sfLoopStepSoundCastB_of_checkDeclHooks` into the
-exact `SfLoopStepSoundCastB` consumed by `SfUnivArenaRuntimeBridge` AND
+/-- Existential Wave-B/C (`SF-2a1 + 2a2 + 2b1 + 2b2 + 2cH + 2d → SF-C2`) bundle witness at a
+concrete declaration step `(bud, env, oc, lkenv, okVal, ro, Ψ, den, addrs, envPtr, rt, pool)` for
+bounded-universe `InBound := (fun k => k ≤ 8)` (`[R2-P0-2]`). -/
+@[expose] def SfUnivTcAllWavesAt (bud : VBudget) (env : SpecVEnv)
+    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
+    (okVal : List Nat → Prop) (ro : RoState) (Ψ : CodeSpecEnv)
+    (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (envPtr rt pool : BitVec 64) : Prop :=
+  ∃ (Γrem : Env) (st tc : BitVec 64) (M : Nat)
+    (cfgOf : (Nat → Nat) → SfUnivTcCfg)
+    (cfg2a2Of : (Nat → Nat) → SfTcConfig)
+    (whnfCfgOf : (Nat → Nat) → UnivTcWhnfDeepWpBase.WhnfRecCfg)
+    (invH_2b1 : (Nat → Nat) → LkHeapMap → AllocMap → BitVec 64 → VLCtx → List LkName → Nat →
+      Mem 64 → Prop)
+    (invBase_2b1 : (Nat → Nat) → LkHeapMap → BitVec 64 → Prop)
+    (den_2b1 : UnivTcInferCoreWpDefs.TcHeapDen)
+    (invH_2b2 : (Nat → Nat) → LkHeapMap → (BitVec 64 → Nat) → AllocMap →
+      VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (invH_2c : (Nat → Nat) → LkHeapMap → UnivTcDefEqStructWpBase.TcFrame → VLCtx →
+      List LkName → Nat → Mem 64 → Prop)
+    (invH_2d : (Nat → Nat) → LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop),
+    SfUnivTcAllWavesBundle M cfgOf cfg2a2Of whnfCfgOf invH_2b1 invBase_2b1 den_2b1 invH_2b2
+      invH_2c invH_2d (InBound := fun k => k ≤ 8) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (okVal := okVal) (ro := ro) (Ψ := Ψ) (Γrem := Γrem) (den := den)
+      (addrs := addrs) (envPtr := envPtr) (rt := rt) (pool := pool) (st := st) (tc := tc)
+
+/-- **Direct End-to-End Wave-B/C → Loop-Step Assembly (`sfUniv_stepSound_of_allWaves`,
+`[P0-6, R2-P0-2]`):**
+Directly invokes **`sfUniv_tcSoundOpsBCast_of_bundle`** (assembling `SF-2a1 + 2a2 + 2b1 + 2b2 +
+2cH + 2d → SF-C2`) + REAL `SF-3a` + `SF-3b` `sfAddDeclStepProviderCastB_of_sf3a_sf3b` +
+`sfLoopStepSoundCastB_of_checkDeclHooks` into the exact `SfLoopStepSoundCastB` consumed by
 `SfUnivModeVArenaRuntimeBridge` (ZERO Wave-B/C bypass!). -/
 theorem sfUniv_stepSound_of_allWaves {CanonAxOk : LkAxiomVal → Prop}
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
@@ -1720,16 +1744,16 @@ theorem sfUniv_stepSound_of_allWaves {CanonAxOk : LkAxiomVal → Prop}
           EnvFreshAligned lkenv env →
           ((∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU) →
             ∃ okVal, LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
-              TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal
+              SfUnivTcAllWavesAt bud env oc lkenv okVal ro (Ψ ro)
                 (sfOpsLkHeapDenFramedWf rt addrs opsRaw H0 Roots ExtFrame
                   (SfScratchOwned ScratchOwn kept0) env lkenv (lkDeclLevelParams decl)
                   (lkDeclPinOn decl))
-                addrs (Ψ ro) lkenv envPtr) ∧
+                addrs envPtr rt pool) ∧
           (∀ lpsI np tys isU, decl = .inductDecl lpsI np tys isU →
             let denInd := sfOpsLkHeapDenFramed (lkConcreteHeapDen rt) addrs opsRaw H0 Roots
               ExtFrame (SfScratchOwned ScratchOwn kept0) env lkenv lpsI
             (∃ okVal, LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
-              TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal denInd addrs (Ψ ro) lkenv envPtr) ∧
+              SfUnivTcAllWavesAt bud env oc lkenv okVal ro (Ψ ro) denInd addrs envPtr rt pool) ∧
             LkIndHeapFaithful rt Ψ ro addrs S_mal S_free S_stInit S_stDest S_addInd
               ScratchPad ScratchOwn StInitMem pool envPtr declPtr opsRaw ∧
             ∀ (stRaw' ctxRaw' opsRaw' pW pI pC pS pT pD : BitVec 64),
@@ -1748,7 +1772,21 @@ theorem sfUniv_stepSound_of_allWaves {CanonAxOk : LkAxiomVal → Prop}
       (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullBodySpec Γext Ψ ro))
       rt pool st envPtr declsPtr hooks :=
   sfLoopStepSoundCastB_of_checkDeclHooks hΨm hcs hMh hTcSt fun d _ =>
-    sfAddDeclStepProviderCastB_of_sf3a_sf3b hΨm hExt3a hKmF hEnvWf3a hTcAndInd d
+    sfAddDeclStepProviderCastB_of_sf3a_sf3b hΨm hExt3a hKmF hEnvWf3a
+      (fun decl pChk pES pIP pDE pAI ctxRaw hRoM =>
+        let ⟨addrs, h0, h1, h2, h3, h4, h5, hAll⟩ :=
+          hTcAndInd decl pChk pES pIP pDE pAI ctxRaw hRoM
+        ⟨addrs, h0, h1, h2, h3, h4, h5, fun budSub bud oc lkenv env H0 opsRaw declPtr Roots
+            ExtFrame kept0 hWf hTr hAl =>
+          let ⟨hNonInd, hInd⟩ := hAll budSub bud oc lkenv env H0 opsRaw declPtr Roots
+            ExtFrame kept0 hWf hTr hAl
+          ⟨fun hne =>
+            let ⟨okVal, hBnd, _, _, _, _, _, _, _, _, _, _, _, _, _, hBund⟩ := hNonInd hne
+            ⟨okVal, hBnd, sfUniv_tcSoundOpsBCast_of_bundle hBund⟩,
+          fun lpsI np tys isU hEq =>
+            let ⟨⟨okVal, hBnd, _, _, _, _, _, _, _, _, _, _, _, _, _, hBund⟩, hIH, hAI⟩ :=
+              hInd lpsI np tys isU hEq
+            ⟨⟨okVal, hBnd, sfUniv_tcSoundOpsBCast_of_bundle hBund⟩, hIH, hAI⟩⟩⟩) d
 
 /-! ## 3. Universal Arch-Free Arena Domain, 19-Rule `NativePost`, & `hbodySpec` Bridge -/
 
@@ -1816,7 +1854,7 @@ packages the compiled 5-stage runtime environment wiring (`lk_rt_init`, `lk_rt_a
 `lk_rt_destroy`, `lk_sf_run_arena_decoded` wired to `SF-C1`'s `univDecodeFileSpec lkDecodeModel`
 with **ZERO** decoder assumptions!, `SfCheckFileEmptyHeapOk`, `SfTcStateFrameOk`, and
 `SfLoopStepSoundCastB` constructed via `sfLoopStepSoundCastB_of_checkDeclHooks` +
-`sfAddDeclStepProviderCastB_of_tc_induct_and_plug` + `sfUniv_tcSoundOpsBCast_of_bundle`!)
+`sfAddDeclStepProviderCastB_of_sf3a_sf3b` + `sfUniv_tcSoundOpsBCast_of_bundle`!)
 at `(ro, Γ, Ψ)` for every conforming plain-mode arena call `(slabPtr, sfSlabLen, filePtr, bs)`. -/
 structure SfUnivArenaRuntimeBridge (CanonAxOk : LkAxiomVal → Prop)
     (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) : Type 1 where
@@ -2234,6 +2272,7 @@ end
 #assert_std3 bs_kissat_mv_kissat_arena_fits
 #assert_std3 SfUnivTcAllWavesBundle
 #assert_std3 sfUniv_tcSoundOpsBCast_of_bundle
+#assert_std3 SfUnivTcAllWavesAt
 #assert_std3 sfUniv_stepSound_of_allWaves
 #assert_std3 sfUnivPlainArenaDom
 #assert_std3 sfUnivPlainArenaDom_of_len

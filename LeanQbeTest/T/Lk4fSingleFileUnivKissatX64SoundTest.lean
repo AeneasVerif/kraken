@@ -34,8 +34,10 @@ Strictly X64-isolated leaf theorem suite (`checkEnvNoArm`, `0` `public import`, 
    (`Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Built img` + `lkSfNativeBinX64_spec_byteSemRoRel`,
    `899` SingleFile + `16` `lk_sf_native_bin_cb` + `483` `bv_solve_bytes_buf`, `≤ 32,768 B` stack)
    under REAL `Amd64.Native.byteSemRoRel` in **Mode-V (`lkSfArenaAbiModeV sfSlabLen`)**, wired
-   directly through `UnivSingleFileModeVWp.sfUnivModeV_hbodySpec_of_bridge` (consuming `SF-C1`'s
-   `lk_sf_decode_file_contract` + REAL `SF-3a` + `SF-3b` + `SF-C2` + `SF-2a1..2d`!):
+   directly through `UnivSingleFileModeVWp.sfUnivModeV_hbodySpec_of_allWaves` (invoking
+   `sfUnivModeVArenaRuntimeBridge_of_allWaves` → `sfUniv_stepSound_of_allWaves` →
+   `sfUniv_tcSoundOpsBCast_of_bundle` + `SF-C1`'s `lk_sf_decode_file_contract` + REAL `SF-3a` +
+   `SF-3b` + `SF-C2` + `SF-2a1..2d`, ZERO Wave-B/C bypass!):
    - Universal **`∀ bs mv : List UInt8`** Mode-V soundness on `sfUnivModeVArenaDom`:
      `obs.rc = 0#64` implies exact pure decoding `sfDecodeFilePure bs = some ds`, 19-rule
      `WFStd3CastB (fun k => k ≤ 8)`, `TrEnvCastB`, `EnvFreshAligned`, `VEnv.empty.LE env'`, and
@@ -262,8 +264,10 @@ private theorem uks_returns_defP0_rc0 (img : RoCodeImage) (hbuilt : lkSfX64Built
 Directly targets the REAL **`1,398`-fn Kissat x86-64 `RoCodeImage`**
 (`Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Built img`, statically linking `899` SingleFile +
 `16` `lk_sf_native_bin_cb` + `483` `bv_solve_bytes_buf`) in **Mode-V
-(`lkSfArenaAbiModeV sfSlabLen`)**, wired directly through `SF-C1` + `SF-3a` + `SF-3b` + `SF-C2`
-+ `SF-2a1..2d` (`sfUnivModeV_hbodySpec_of_bridge`!):
+(`lkSfArenaAbiModeV sfSlabLen`)**, wired directly through `sfUnivModeV_hbodySpec_of_allWaves` →
+`sfUnivModeVArenaRuntimeBridge_of_allWaves` → `sfUniv_stepSound_of_allWaves` →
+`sfUniv_tcSoundOpsBCast_of_bundle` (`SF-2a1..2d` + `SF-3a` + `SF-3b` + `SF-C1` + `SF-C2`, ZERO
+Wave-B/C bypass!):
 1. **Universal `∀ bs mv : List UInt8` Mode-V `byteSemRoRel` Soundness** on `sfUnivModeVArenaDom`:
    for EVERY `(bs, mv)` within arena bounds where `bs` satisfies `sfUnivStreamPolicyOk
    LkAxiomIsCanonStd3 bs`, `img.Returns ... #[bs, mv] obs` with `obs.rc = 0#64` implies exact pure
@@ -297,9 +301,9 @@ theorem kraken_x64_leankernel_kissat_sound
         Lk4fSingleFileNativeBinX64Emit.bvSolveVerifiedBin.fn b0 b1 (zeroByteArray workCap) →
       ∃ rc : UInt64, NativeBinAlignedSlabIndep Lk4fSingleFileNativeBinX64Emit.bvSolveVerifiedBin
         b0 b1 workCap rc)
-    (hBridge : ∀ ro, RoConformsAt Lk4fSingleFileNativeBinX64Emit.lkSfNbModWithBvSolve ro →
+    (hDriver : ∀ ro, RoConformsAt Lk4fSingleFileNativeBinX64Emit.lkSfNbModWithBvSolve ro →
       Lk4fSingleFileNativeBinX64Emit.LkSfNbCodeAddrsNonNull ro →
-      SfUnivModeVArenaRuntimeBridge LkAxiomIsCanonStd3 ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro)) :
+      SfUnivModeVAllWavesDriver LkAxiomIsCanonStd3 ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro)) :
     -- 1. Universal Mode-V `∀ bs mv` real x86-64 `1,398`-fn `byteSemRoRel` spec & corollary:
     img.Spec Amd64.Native.byteSemRoRel sfUnivModeVArenaDom lkSfArenaEntrySym
       (lkSfArenaAbiModeV sfSlabLen) (sfUnivNativePostCastB LkAxiomIsCanonStd3) ∧
@@ -353,7 +357,7 @@ theorem kraken_x64_leankernel_kissat_sound
       lk_sf_check_arena_native.body uks_entry_mem_adLayer_modeV
       uks_modeV_scratchWellFormed sfUnivModeVArenaDom_implies_arenaDom
       fun ro hc hA ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj =>
-        sfUnivModeV_hbodySpec_of_bridge ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro) (hBridge ro hc hA)
+        sfUnivModeV_hbodySpec_of_allWaves ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro) (hDriver ro hc hA)
           ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj
   have hCor : ∀ (bs mv : List UInt8) (obs : NativeObs),
       bs.length + mv.length + sfSlabLen + 8 ≤ maxNativeArenaBytes →
@@ -413,9 +417,9 @@ theorem kraken_x64_leankernel_multibin_sound
       ∀ xs m Q X, Γnb ro p.1.1 p.1.2.1 p.1.2.2 xs m Q X →
         Γplain ro p.1.1 p.1.2.1 p.1.2.2 xs m Q X)
     (hpoly : Lk4fSingleFileMultiBinX64Emit.Multi6AlignedSlabIndepHyp)
-    (hBridge : ∀ ro, RoConformsAt lkSfNbModWithMulti6 ro →
+    (hDriver : ∀ ro, RoConformsAt lkSfNbModWithMulti6 ro →
       Lk4fSingleFileMultiBinX64Emit.LkSfMultiCodeAddrsNonNull ro →
-      SfUnivModeVArenaRuntimeBridge LkAxiomIsCanonStd3 ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro)) :
+      SfUnivModeVAllWavesDriver LkAxiomIsCanonStd3 ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro)) :
     img.Spec Amd64.Native.byteSemRoRel sfUnivModeVArenaDom lkSfArenaEntrySym
       (lkSfArenaAbiModeV sfSlabLen) (sfUnivNativePostCastB LkAxiomIsCanonStd3) ∧
     (∀ obs : NativeObs,
@@ -450,7 +454,7 @@ theorem kraken_x64_leankernel_multibin_sound
       lk_sf_check_arena_native.body uks_entry_mem_adLayer_modeV
       uks_modeV_scratchWellFormed sfUnivModeVArenaDom_implies_arenaDom
       fun ro hc hA ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj =>
-        sfUnivModeV_hbodySpec_of_bridge ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro) (hBridge ro hc hA)
+        sfUnivModeV_hbodySpec_of_allWaves ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro) (hDriver ro hc hA)
           ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj
   exact ⟨hSpec, fun obs hpol hret hrc0 =>
       RoCodeImage.post_of_returns hSpec sfUnivModeVArenaDom_bs_mv_kissat hret hpol hrc0,
@@ -511,6 +515,7 @@ theorem kraken_x64_leankernel_plain_uncond_and_nonvacuity
       SfTcLowerCicEnvBundle cfg2a2 LeanQbe.T.Examples.LeanKernel.Spec.VEnv.empty {}
         sfMissCodeSpecEnv (sfLowerCompiledEnv sfMissCodeSpecEnv) ∧
       AddDeclCoreExtCompat sfRealC0AddDeclCoreExtEnv ∧
+      (∃ bud env oc lkenv v, SfCastB13Bridge (fun k => k ≤ 8) bud env oc lkenv v) ∧
       (∃ Γnv, Nonempty (SfUnivArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γnv sfMissCodeSpecEnv)) ∧
       (∃ Γnv, Nonempty
         (SfUnivModeVArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γnv sfMissCodeSpecEnv))) := by
@@ -552,6 +557,7 @@ theorem kraken_x64_leankernel_plain_uncond_and_nonvacuity
       sfDecodeFilePure_bs_kissat_sat_forged.1, kissatSatExpr_not_unsat,
       ⟨dsS, hdecS, hlenS, hanyS, sf_kissat_sorryAx_rejected_by_canonStd3⟩⟩,
     ⟨Lk4fSingleFileNativeBinX64Emit.bvSolve_alignedSlabIndep_empty, hRtC, hEnvC, h3aW,
+      nv_sfCastB13Bridge_bounded8_inhabited,
       nv_sfUnivArenaRuntimeBridge_inhabited ro sfMissCodeSpecEnv,
       nv_sfUnivModeVArenaRuntimeBridge_inhabited ro sfMissCodeSpecEnv⟩⟩
 

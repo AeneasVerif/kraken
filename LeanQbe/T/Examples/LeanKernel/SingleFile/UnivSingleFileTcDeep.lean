@@ -207,63 +207,83 @@ theorem sf_2b2_concreteInvH_freshOwned_obstruction :
 
 theorem tcInferPreCastB_to_13 {InBound bud env oc lkenv v}
     (hb : SfCastB13Bridge InBound bud env oc lkenv v)
-    {lps Δ io eE} (h : TcInferPreCastB InBound bud env oc lkenv lps v Δ io eE) :
+    {lps Δ io eE}
+    (hΔ : VLCtxLevelsOk InBound bud lps.length v Δ)
+    (h : TcInferPreCastB InBound bud env oc lkenv lps v Δ io eE) :
     TcInferPre env lkenv lps Δ io eE := fun hio =>
   let ⟨⟨e', T, htr, hT⟩, _⟩ := h.2 hio
-  ⟨e', T, htr, hb.to13 hT⟩
+  ⟨e', T, htr, hb.to13 (vLCtxLevelsOk_toVCtx hΔ) hT⟩
 
 theorem tcInferPostClosed_to_castB {InBound bud env oc lkenv v}
     (hb : SfCastB13Bridge InBound bud env oc lkenv v)
     {lps H Δ eE r}
+    (hΔ : VLCtxLevelsOk InBound bud lps.length v Δ)
     (hBe : LkExprLevelsBound InBound bud env lps v eE)
     (hHeapB : LkHeapLevelsBound InBound bud env lps v H)
     (h : UnivTcInferCoreWpDefs.TcInferPostClosed env lkenv lps (LiveExprIn H) Δ eE r) :
     TcInferPostCastB InBound bud env oc lkenv lps v H Δ eE r := by
   obtain ⟨rE, e', ty', u, hdr, hbvr, hchk, htrE, htrR, hT, hU⟩ := h
-  have hBr := (hHeapB r rE hdr).1
-  have heOk := hb.tr_term_levels_ok hBe htrE
-  have hrOk := hb.tr_term_levels_ok hBr htrR
-  have hTOk := hb.hasType_type_levels_ok heOk hT
-  have hUOk := hb.hasType_type_levels_ok hrOk hU
-  exact ⟨rE, e', ty', u, hdr, hbvr, hb.coh_of_live hdr hbvr htrR,
-    hb.tcCheckRule_to_castB_live hBe hBr hchk, htrE, htrR,
-    hb.hasType_of13 heOk hTOk hT, hUOk, hb.hasType_of13 hrOk hUOk hU⟩
+  have hCtx := vLCtxLevelsOk_toVCtx hΔ
+  have ⟨hBr, hSr, _⟩ := hHeapB r rE hdr
+  have ⟨heW, heOk⟩ := hb.tr_term_levels_ok hΔ hBe htrE
+  have ⟨hrW, hrOk⟩ := hb.tr_term_levels_ok hΔ hBr htrR
+  obtain ⟨u_b, hu_b, hU_b⟩ := hb.bounded_sort_of13 hCtx hrW hrOk hU
+  exact ⟨rE, e', ty', u_b, hdr, hbvr, hb.coh_of_live hdr hbvr htrR,
+    hb.tcCheckRule_to_castB_live hΔ hBe hBr hSr hchk, htrE, htrR,
+    hb.hasType_of13 hCtx heW heOk hrW (hb.term_to_type_levels_ok hrOk) hT, hu_b, hU_b⟩
 
 theorem tcCheckRuleCastB_to_13 {InBound bud env oc lkenv v}
     (hb : SfCastB13Bridge InBound bud env oc lkenv v)
-    {lps Δ e ty} (h : TcCheckRuleCastB InBound bud env oc lkenv lps v Δ e ty) :
+    {lps Δ e ty} (hΔ : VLCtxLevelsOk InBound bud lps.length v Δ)
+    (h : TcCheckRuleCastB InBound bud env oc lkenv lps v Δ e ty) :
     TcCheckRule env lkenv lps Δ e ty := by
+  have hCtx := vLCtxLevelsOk_toVCtx hΔ
   induction h with
-  | bvar hlu hty hT => exact .bvar hlu hty (hb.hasType_to13 hT)
-  | fvar hlu hty hT => exact .fvar hlu hty (hb.hasType_to13 hT)
+  | bvar hlu hty hT => exact .bvar hlu hty (hb.hasType_to13 hCtx hT)
+  | fvar hlu hty hT => exact .fvar hlu hty (hb.hasType_to13 hCtx hT)
   | sort hu _ => exact .sort hu
   | const hfind hvc hus hlen _ hty => exact .const hfind hvc hus hlen hty
   | app hf ha hfT haT _ hconv hret =>
-    exact .app hf ha (hb.hasType_to13 hfT) (hb.hasType_to13 haT) (hb.to13 hconv) hret
-  | lam hA hb' hB _ hAT hbT => exact .lam hA hb' hB (hb.hasType_to13 hAT) (hb.hasType_to13 hbT)
+    exact .app hf ha (hb.hasType_to13 hCtx hfT) (hb.hasType_to13 hCtx haT)
+      (hb.to13 hCtx hconv) hret
+  | lam hA hb' hB _ hAT hbT =>
+    have ⟨⟨hAW, hAOk⟩, _, _⟩ := hb.castB_levels_ok hCtx hAT
+    have hCtx' : VExprCtxLevelsOk InBound bud lps.length v (_ :: Δ.toVCtx) := fun T hT => by
+      rcases List.mem_cons.mp hT with rfl | hrest
+      · exact ⟨hAW, hb.term_to_type_levels_ok hAOk⟩
+      · exact hCtx T hrest
+    exact .lam hA hb' hB (hb.hasType_to13 hCtx hAT) (hb.hasType_to13 hCtx' hbT)
   | forallE hA hB hu hw _ _ hAT hBT =>
-    exact .forallE hA hB hu hw (hb.hasType_to13 hAT) (hb.hasType_to13 hBT)
+    have ⟨⟨hAW, hAOk⟩, _, _⟩ := hb.castB_levels_ok hCtx hAT
+    have hCtx' : VExprCtxLevelsOk InBound bud lps.length v (_ :: Δ.toVCtx) := fun T hT => by
+      rcases List.mem_cons.mp hT with rfl | hrest
+      · exact ⟨hAW, hb.term_to_type_levels_ok hAOk⟩
+      · exact hCtx T hrest
+    exact .forallE hA hB hu hw (hb.hasType_to13 hCtx hAT) (hb.hasType_to13 hCtx' hBT)
   | letE hty hval htyT hvalT hbody hbodyTy hbodyT =>
-    exact .letE hty hval htyT hvalT hbody hbodyTy (hb.hasType_to13 hbodyT)
-  | lit hty hT => exact .lit hty (hb.hasType_to13 hT)
+    exact .letE hty hval htyT hvalT hbody hbodyTy (hb.hasType_to13 hCtx hbodyT)
+  | lit hty hT => exact .lit hty (hb.hasType_to13 hCtx hT)
   | mdata _ ih => exact .mdata ih
   | proj hpe hpeT htp hty _ => exact .proj hpe hpeT htp hty
 
 theorem tcInferPostCastB_to_closed {InBound bud env oc lkenv v}
     (hb : SfCastB13Bridge InBound bud env oc lkenv v)
     {lps H Δ eE r}
+    (hΔ : VLCtxLevelsOk InBound bud lps.length v Δ)
     (h : TcInferPostCastB InBound bud env oc lkenv lps v H Δ eE r) :
     UnivTcInferCoreWpDefs.TcInferPostClosed env lkenv lps (LiveExprIn H) Δ eE r := by
+  have hCtx := vLCtxLevelsOk_toVCtx hΔ
   obtain ⟨rE, e', ty', u, hdr, hbvr, _, hchk, htrE, htrR, hT, _, hU⟩ := h
-  exact ⟨rE, e', ty', u, hdr, hbvr, tcCheckRuleCastB_to_13 hb hchk, htrE, htrR,
-    hb.hasType_to13 hT, hb.hasType_to13 hU⟩
+  exact ⟨rE, e', ty', u, hdr, hbvr, tcCheckRuleCastB_to_13 hb hΔ hchk, htrE, htrR,
+    hb.hasType_to13 hCtx hT, hb.hasType_to13 hCtx hU⟩
 
 theorem tcInferPostCastB_to_postH {InBound bud env oc lkenv v}
     (hb : SfCastB13Bridge InBound bud env oc lkenv v)
     {lps H Δ eE r}
+    (hΔ : VLCtxLevelsOk InBound bud lps.length v Δ)
     (h : TcInferPostCastB InBound bud env oc lkenv lps v H Δ eE r) :
     UnivTcWhnfDeepWpBase.TcInferPostH env lkenv lps H Δ eE r :=
-  UnivTcInferCoreWpDefs.tcInferPostClosed_to_post (tcInferPostCastB_to_closed hb h)
+  UnivTcInferCoreWpDefs.tcInferPostClosed_to_post (tcInferPostCastB_to_closed hb hΔ h)
 
 /-- **`[P0-2]` Contradiction-Free `SF-2b1` ↔ `SF-C2` Invariant Bridge (`Sf2b1ToSfC2Bridge`):**
 ZERO over-quantified `s_of_live_2b1`! Footprints are enlarged cleanly on demand via
@@ -347,6 +367,9 @@ structure Sf2b2ToSfC2Bridge (Frame : Type) (cfg : UnivTcWhnfDeepWpBase.WhnfRecCf
   headConst_to_2b2 : ∀ {H ty iv indV},
     LkHeapWf H → HeadIsIndValH H ty iv → UnivTcWhnfDeepWpBase.LiveInductValIn H iv indV →
     UnivTcWhnfDeepWpBase.HeadIsConstH H ty indV.toConstantVal.name
+  lc_reach : ∀ {H R A Δ lps k F m x xE},
+    LkExtFramed A F → (invH_2b2 H R A Δ lps k ⋆ F) m →
+    UnivTcWhnfDeepWpBase.RcReach cfg H R x → LiveExprIn H x xE → lkExprLC xE
 
 /-- Exact 5-field signature-edge-gap bundle isolating:
 - `4` `SF-2b1` binder/app fields (`infer_{lambda,pi,app_io,let}`) where `SF-2b1`'s
@@ -450,7 +473,7 @@ end
 private theorem mkInfer1_aux {Frame InBound bud env oc lkenv v rt tc invH_C2 invH_2b1 invBase den}
     (hNoDang : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m → LkHeapNoDanglingH H)
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud env lps v H)
     (hb13 : SfCastB13Bridge InBound bud env oc lkenv v)
     (hb1 : Sf2b1ToSfC2Bridge Frame invH_C2 invH_2b1 invBase den)
     {Γc k lps}
@@ -459,13 +482,15 @@ private theorem mkInfer1_aux {Frame InBound bud env oc lkenv v rt tc invH_C2 inv
   intro H0 ext0 head0 Δ' e' io' eE' m' Q' S0 F' hlf0 hm0 hde' hbvr' hpre' hQ'
   obtain ⟨Fr0, hmC0, hfpC0, hback, hfrBack⟩ := hb1.from_2b1 hm0 hlf0
   have hdeLive : LiveExprIn H0 e' eE' := (hb1.den_expr_eq H0 e' eE').mp hde'
-  have ⟨hBe, hSort2⟩ := hHeapB hmC0 e' eE' hdeLive
+  have ⟨hΔ0, hHB0⟩ := hHeapB hmC0
+  have hCtx0 := vLCtxLevelsOk_toVCtx hΔ0
+  have ⟨hBe, _, hSort2⟩ := hHB0 e' eE' hdeLive
   have hpreC : TcInferPreCastB InBound bud env oc lkenv lps v Δ' io' eE' := by
     refine ⟨fun _ => hBe, fun hio => ?_⟩
     obtain ⟨eV, T, htr, hT⟩ := hpre' hio
-    have heOk := hb13.tr_term_levels_ok hBe htr
-    exact ⟨⟨eV, T, htr, hb13.hasType_of13 heOk (hb13.hasType_type_levels_ok heOk hT) hT⟩,
-      fun uE u' hst hu' => hSort2 uE u' hst hu'⟩
+    have ⟨heW, heOk⟩ := hb13.tr_term_levels_ok hΔ0 hBe htr
+    obtain ⟨T_b, hTb, _, _⟩ := hb13.bounded_type_of13 hCtx0 heW heOk hT
+    exact ⟨⟨eV, T_b, htr, hTb⟩, fun uE u' hst hu' => hSort2 uE u' hst hu'⟩
   obtain ⟨hfp1, hS1e, hsub⟩ :=
     liveFootprint_union_reach_obj (hNoDang hmC0) hfpC0
       (UnivTcCicRuntimeWpCore.liveExprIn_liveObjAt hdeLive)
@@ -476,13 +501,13 @@ private theorem mkInfer1_aux {Frame InBound bud env oc lkenv v rt tc invH_C2 inv
         let ⟨hfr, hpost⟩ := hres hok
         ⟨hfrBack hm1 (freshOwnedH_anti hsub hfr), by
           obtain ⟨rE, ev, tyv, u, hdr, hbvr, hchk, htrE, htrR, hT, hU⟩ :=
-            tcInferPostCastB_to_closed hb13 hpost
+            tcInferPostCastB_to_closed hb13 hΔ0 hpost
           exact ⟨rE, ev, tyv, u, (hb1.den_expr_eq H1 r rE).mpr hdr, hbvr, hchk, htrE, htrR,
             hT, hU⟩⟩
 
 private theorem mkWhnf2_aux {Frame InBound bud cfg oc v invH_C2 invH_2b2}
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     {Γc k Δ lps}
@@ -490,18 +515,21 @@ private theorem mkWhnf2_aux {Frame InBound bud cfg oc v invH_C2 invH_2b2}
     UnivTcWhnfDeepWpBase.WhnfFnOkH cfg invH_2b2 Γc k Δ lps := by
   intro H1 R1 A1 x xE x' T F1 m' Q' hFr1 hm1 hdx hRx htr hT hQ'
   obtain ⟨Fr1, hmC1, hfp1, hback, hfrBack⟩ := hb2.from_2b2 hFr1 hm1
-  have hlc := hb13.lc_of_live hdx htr
-  have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htr
-  exact hC hmC1 hfp1 hRx hdx hlc (hb13.coh_of_live hdx hlc htr) htr
-    (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT) hT)
+  have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+  have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+  have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+  have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htr
+  obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT
+  exact hC hmC1 hfp1 hRx hdx hlc (hb13.coh_of_live hdx hlc htr) htr hTb
     fun ok r err H2 m'' hbr2 hm2 hres =>
       hQ' ok r err H2 m'' (hback hbr2 hm2).1 (fun _ => (hback hbr2 hm2).2) fun hok =>
         let ⟨hfr, r', hden', hdeq'⟩ := hres hok
-        ⟨(hfrBack hfr hm2).2, r', denVOfHC_to_denVOfH hden', hb13.to13 hdeq'⟩
+        ⟨(hfrBack hfr hm2).2, r', denVOfHC_to_denVOfH hden',
+          .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
 
 private theorem mkLkWhnf2_aux {Frame InBound bud cfg oc v invH_C2 invH_2b2}
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     {Γc k Δ lps}
@@ -509,18 +537,21 @@ private theorem mkLkWhnf2_aux {Frame InBound bud cfg oc v invH_C2 invH_2b2}
     UnivTcWhnfDeepWpBase.LkWhnfOkH cfg invH_2b2 Γc k Δ lps := by
   intro H1 R1 A1 x x' T F1 m' Q' hFr1 hm1 ⟨xE, hdx, htr⟩ hRx hT hQ'
   obtain ⟨Fr1, hmC1, hfp1, hback, hfrBack⟩ := hb2.from_2b2 hFr1 hm1
-  have hlc := hb13.lc_of_live hdx htr
-  have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htr
-  exact hC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr, htr⟩
-    (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT) hT)
+  have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+  have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+  have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+  have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htr
+  obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT
+  exact hC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr, htr⟩ hTb
     fun r H2 m'' hbr2 hm2 hres =>
       hQ' r H2 m'' (hback hbr2 hm2).1 (fun _ => (hback hbr2 hm2).2) fun hr0 =>
         let ⟨hfr, r', hden', hdeq'⟩ := hres hr0
-        ⟨(hfrBack hfr hm2).2, r', denVOfHC_to_denVOfH hden', hb13.to13 hdeq'⟩
+        ⟨(hfrBack hfr hm2).2, r', denVOfHC_to_denVOfH hden',
+          .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
 
 private theorem mkLkWhnfCore2_aux {Frame InBound bud cfg oc v invH_C2 invH_2b2}
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     {Γc k Δ lps}
@@ -528,14 +559,17 @@ private theorem mkLkWhnfCore2_aux {Frame InBound bud cfg oc v invH_C2 invH_2b2}
     UnivTcWhnfDeepWpBase.LkWhnfCoreOkH cfg invH_2b2 Γc k Δ lps := by
   intro H1 R1 A1 x x' T cr' cp' F1 m' Q' hFr1 hm1 ⟨xE, hdx, htr⟩ hRx hT hQ'
   obtain ⟨Fr1, hmC1, hfp1, hback, hfrBack⟩ := hb2.from_2b2 hFr1 hm1
-  have hlc := hb13.lc_of_live hdx htr
-  have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htr
-  exact hC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr, htr⟩
-    (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT) hT)
+  have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+  have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+  have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+  have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htr
+  obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT
+  exact hC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr, htr⟩ hTb
     fun r H2 m'' hbr2 hm2 hres =>
       hQ' r H2 m'' (hback hbr2 hm2).1 (fun _ => (hback hbr2 hm2).2) fun hr0 =>
         let ⟨hfr, r', hden', hdeq'⟩ := hres hr0
-        ⟨(hfrBack hfr hm2).2, r', denVOfHC_to_denVOfH hden', hb13.to13 hdeq'⟩
+        ⟨(hfrBack hfr hm2).2, r', denVOfHC_to_denVOfH hden',
+          .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
 
 private theorem mkLkInfer2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBudget}
     {cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg}
@@ -544,7 +578,7 @@ private theorem mkLkInfer2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VB
     {invH_2b2 : LkHeapMap → (BitVec 64 → Nat) → AllocMap →
       VLCtx → List LkName → Nat → Mem 64 → Prop}
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     {Γc k Δ lps}
@@ -553,17 +587,19 @@ private theorem mkLkInfer2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VB
   intro H1 R1 A1 x xE F1 m' Q' hFr1 hm1 hdx hRx hpre hQ'
   obtain ⟨Fr1, hmC1, hfp1, hback, hfrBack⟩ := hb2.from_2b2 hFr1 hm1
   obtain ⟨xV, T, htr, hT⟩ := hpre rfl
-  have hlc := hb13.lc_of_live hdx htr
-  have ⟨hBx, hSort2⟩ := hHeapB hmC1 x xE hdx
-  have hxOk := hb13.tr_term_levels_ok hBx htr
+  have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+  have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+  have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+  have ⟨hBx, _, hSort2⟩ := hHB1 x xE hdx
+  have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 hBx htr
+  obtain ⟨T_b, hTb, _, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT
   have hpreC : TcInferPreCastB InBound bud cfg.env oc cfg.lkenv lps v Δ true xE :=
     ⟨(fun hc => by cases hc), fun _ =>
-      ⟨⟨xV, T, htr, hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT) hT⟩,
-        fun uE u' hst hu' => hSort2 uE u' hst hu'⟩⟩
+      ⟨⟨xV, T_b, htr, hTb⟩, fun uE u' hst hu' => hSort2 uE u' hst hu'⟩⟩
   exact hC hmC1 hfp1 hRx hdx hlc hpreC fun r H2 m'' hbr2 hm2 hres =>
     hQ' r H2 m'' (hback hbr2 hm2).1 (fun _ => (hback hbr2 hm2).2) fun hr0 =>
       let ⟨hfr, hpost⟩ := hres hr0
-      ⟨(hfrBack hfr hm2).2, tcInferPostCastB_to_postH hb13 hpost⟩
+      ⟨(hfrBack hfr hm2).2, tcInferPostCastB_to_postH hb13 hΔ1 hpost⟩
 
 private theorem wrapOpt2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBudget}
     {cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg}
@@ -572,9 +608,11 @@ private theorem wrapOpt2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBud
     {invH_2b2 : LkHeapMap → (BitVec 64 → Nat) → AllocMap →
       VLCtx → List LkName → Nat → Mem 64 → Prop}
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
+    (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     {H S Fr Δ lps k e' A R A0 F Q}
+    (hFr : LkExtFramed A0 F)
     (hHeapB : ∀ {H' m'}, invH_C2 H' Fr Δ lps k m' →
-      LkHeapLevelsBound InBound bud cfg.env lps v H')
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H')
     (heT : HasTypeCastB InBound bud cfg.env oc lps.length v Δ.toVCtx e' A)
     (hB : ∀ {H' m'}, LkHeapLeOn (UnivTcWhnfDeepWpBase.RcReach cfg H R) H H' →
       (invH_2b2 H' R A0 Δ lps k ⋆ F) m' → BorrowStepH S H H' ∧ invH_C2 H' Fr Δ lps k m')
@@ -601,13 +639,19 @@ private theorem wrapOpt2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBud
     | true =>
       obtain ⟨hm', r', ⟨rE, hdr, htrR⟩, hdeq⟩ := hyes rfl rfl
       obtain ⟨hbr', hfr', hmC'⟩ := hF hle (UnivTcCicRuntimeWpCore.liveExprIn_liveObjAt hdr) hm'
-      have hlcR := hb13.lc_of_live hdr htrR
-      have heOk := (hb13.castB_term_levels_ok heT).1
-      have hrOk := hb13.tr_term_levels_ok (hHeapB hmC' r rE hdr).1 htrR
-      have hAOk := hb13.hasType_type_levels_ok heOk (hb13.hasType_to13 heT)
+      have hRr : UnivTcWhnfDeepWpBase.RcReach cfg H' (UnivTcWhnfDeepWpBase.rcAdd1 R r) r :=
+        TwoZoneReach.root (by
+          dsimp only [UnivTcWhnfDeepWpBase.rcSupp, UnivTcWhnfDeepWpBase.rcFull,
+            UnivTcWhnfDeepWpBase.rcAdd1]
+          rw [ite_eq_left rfl]; omega)
+      have hlcR := hb2.lc_reach hFr hm' hRr hdr
+      have ⟨hΔ', hHB'⟩ := hHeapB hmC'
+      have hCtx' := vLCtxLevelsOk_toVCtx hΔ'
+      have ⟨⟨heW, heOk⟩, _, ⟨hAW, hAOk⟩⟩ := hb13.castB_levels_ok hCtx' heT
+      have ⟨hrW, hrOk⟩ := hb13.tr_term_levels_ok hΔ' (hHB' r rE hdr).1 htrR
       exact hQ true true r err H' m' hbr' hmC' fun _ _ =>
         ⟨hfr', r', ⟨rE, hdr, hlcR, hb13.coh_of_live hdr hlcR htrR, htrR⟩,
-          hb13.of13 heOk hrOk hAOk hdeq⟩
+          hb13.of13 hCtx' heW heOk hrW hrOk hAW hAOk hdeq⟩
 
 private theorem wrapExp2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBudget}
     {cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg}
@@ -616,9 +660,11 @@ private theorem wrapExp2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBud
     {invH_2b2 : LkHeapMap → (BitVec 64 → Nat) → AllocMap →
       VLCtx → List LkName → Nat → Mem 64 → Prop}
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
+    (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     {H S Fr Δ lps k e' A R A0 F Q}
+    (hFr : LkExtFramed A0 F)
     (hHeapB : ∀ {H' m'}, invH_C2 H' Fr Δ lps k m' →
-      LkHeapLevelsBound InBound bud cfg.env lps v H')
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H')
     (heT : HasTypeCastB InBound bud cfg.env oc lps.length v Δ.toVCtx e' A)
     (hB : ∀ {H' m'}, LkHeapLeOn (UnivTcWhnfDeepWpBase.RcReach cfg H R) H H' →
       (invH_2b2 H' R A0 Δ lps k ⋆ F) m' → BorrowStepH S H H' ∧ invH_C2 H' Fr Δ lps k m')
@@ -640,13 +686,19 @@ private theorem wrapExp2_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBud
   | true =>
     obtain ⟨hm', r', ⟨rE, hdr, htrR⟩, hdeq⟩ := hyes rfl
     obtain ⟨hbr', hfr', hmC'⟩ := hF hle (UnivTcCicRuntimeWpCore.liveExprIn_liveObjAt hdr) hm'
-    have hlcR := hb13.lc_of_live hdr htrR
-    have heOk := (hb13.castB_term_levels_ok heT).1
-    have hrOk := hb13.tr_term_levels_ok (hHeapB hmC' r rE hdr).1 htrR
-    have hAOk := hb13.hasType_type_levels_ok heOk (hb13.hasType_to13 heT)
+    have hRr : UnivTcWhnfDeepWpBase.RcReach cfg H' (UnivTcWhnfDeepWpBase.rcAdd1 R r) r :=
+      TwoZoneReach.root (by
+        dsimp only [UnivTcWhnfDeepWpBase.rcSupp, UnivTcWhnfDeepWpBase.rcFull,
+          UnivTcWhnfDeepWpBase.rcAdd1]
+        rw [ite_eq_left rfl]; omega)
+    have hlcR := hb2.lc_reach hFr hm' hRr hdr
+    have ⟨hΔ', hHB'⟩ := hHeapB hmC'
+    have hCtx' := vLCtxLevelsOk_toVCtx hΔ'
+    have ⟨⟨heW, heOk⟩, _, ⟨hAW, hAOk⟩⟩ := hb13.castB_levels_ok hCtx' heT
+    have ⟨hrW, hrOk⟩ := hb13.tr_term_levels_ok hΔ' (hHB' r rE hdr).1 htrR
     exact hQ true r err H' m' hbr' hmC' fun _ =>
       ⟨hfr', r', ⟨rE, hdr, hlcR, hb13.coh_of_live hdr hlcR htrR, htrR⟩,
-        hb13.of13 heOk hrOk hAOk hdeq⟩
+        hb13.of13 hCtx' heW heOk hrW hrOk hAW hAOk hdeq⟩
 
 private theorem deep_reduce_nat_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBudget}
     {cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg}
@@ -656,7 +708,7 @@ private theorem deep_reduce_nat_aux {Frame : Type} {InBound : Nat → Prop} {bud
       VLCtx → List LkName → Nat → Mem 64 → Prop}
     {Γext Γc : Env}
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     (h2b2 : UnivTcWhnfDeepWp.TcLowerDeepWhnfRecPartH cfg invH_2b2 Γext)
@@ -728,49 +780,62 @@ private theorem deep_reduce_nat_aux {Frame : Type} {InBound : Nat → Prop} {bud
       Q (ok, hv, r, err, ()) m') :
     leanTcReduceNatSpec Γc (cfg.rt, cfg.tc, e, ()) m Q (fun _ _ _ _ => False) := by
   obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
+  have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
   refine h2b2.reduce_nat_realizes hext hFr hm2 (denVOfHC_to_denVOfH hden)
-    (hSR _ (Or.inl hSe)) (hb13.hasType_to13 hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf) ?_ ?_ ?_ ?_
-    (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+    (hSR _ (Or.inl hSe)) (hb13.hasType_to13 hCtx hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf) ?_ ?_ ?_ ?_
+    (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   · intro H1 R1 A1 op x cs fnm a1E a2E x' T F1 m' Q' hFr1 hm1 hdx hRx hmOp htr hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htr
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x _ hdx).1 htr
-    exact hBin hmC1 hfp1 hRx hmOp hdx hlc (hb13.coh_of_live hdx hlc htr) htr
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x _ hdx).1 htr
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
+    exact hBin hmC1 hfp1 hRx hmOp hdx hlc (hb13.coh_of_live hdx hlc htr) htr hTb
       fun ok hv r err H2 m'' hbr2 hm2' hres =>
         hQ' ok hv r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2)
           fun hok hhv => let ⟨hfr, r', hd', hdeq'⟩ := hres hok hhv
-            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+              .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
   · intro H1 R1 A1 x fnm a1E a2E x' T F1 m' Q' hFr1 hm1 hdx hRx hfn htr hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htr
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x _ hdx).1 htr
-    exact hPow hmC1 hfp1 hRx hfn hdx hlc (hb13.coh_of_live hdx hlc htr) htr
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x _ hdx).1 htr
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
+    exact hPow hmC1 hfp1 hRx hfn hdx hlc (hb13.coh_of_live hdx hlc htr) htr hTb
       fun ok hv r err H2 m'' hbr2 hm2' hres =>
         hQ' ok hv r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2)
           fun hok hhv => let ⟨hfr, r', hd', hdeq'⟩ := hres hok hhv
-            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+              .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
   · intro H1 R1 A1 x fnm a1E a2E x' T F1 m' Q' hFr1 hm1 hdx hRx hfn htr hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htr
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x _ hdx).1 htr
-    exact hShl hmC1 hfp1 hRx hfn hdx hlc (hb13.coh_of_live hdx hlc htr) htr
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x _ hdx).1 htr
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
+    exact hShl hmC1 hfp1 hRx hfn hdx hlc (hb13.coh_of_live hdx hlc htr) htr hTb
       fun ok hv r err H2 m'' hbr2 hm2' hres =>
         hQ' ok hv r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2)
           fun hok hhv => let ⟨hfr, r', hd', hdeq'⟩ := hres hok hhv
-            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+              .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
   · intro H1 R1 A1 op x fnm a1E a2E x' T F1 m' Q' hFr1 hm1 hdx hRx hmPr htr hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htr
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x _ hdx).1 htr
-    exact hPred hmC1 hfp1 hRx hmPr hdx hlc (hb13.coh_of_live hdx hlc htr) htr
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x _ hdx).1 htr
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
+    exact hPred hmC1 hfp1 hRx hmPr hdx hlc (hb13.coh_of_live hdx hlc htr) htr hTb
       fun ok hv r err H2 m'' hbr2 hm2' hres =>
         hQ' ok hv r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2)
           fun hok hhv => let ⟨hfr, r', hd', hdeq'⟩ := hres hok hhv
-            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+              .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
 
 private theorem deep_whnf_core_app_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBudget}
     {cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg}
@@ -780,7 +845,7 @@ private theorem deep_whnf_core_app_aux {Frame : Type} {InBound : Nat → Prop} {
       VLCtx → List LkName → Nat → Mem 64 → Prop}
     {Γext Γc : Env}
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     (h2b2 : UnivTcWhnfDeepWp.TcLowerDeepWhnfRecPartH cfg invH_2b2 Γext)
@@ -826,38 +891,49 @@ private theorem deep_whnf_core_app_aux {Frame : Type} {InBound : Nat → Prop} {
       Q (ok, r, err, ()) m') :
     leanTcWhnfCoreApp Γc cfg.rt cfg.tc cfg.st cfg.pool e cr cp cache Q m := by
   obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
+  have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
   refine h2b2.whnf_core_app_realizes hext hFr hm2 hde (hSR _ (Or.inl hSe)) htr
-    (hb13.hasType_to13 hT) ?_ ?_ ?_ (wrapExp2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+    (hb13.hasType_to13 hCtx hT) ?_ ?_ ?_
+    (wrapExp2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   · intro H1 R1 A1 x x' T cr' cp' F1 m' Q' hFr1 hm1 ⟨xE, hdx, htr1⟩ hRx hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htr1
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htr1
-    exact hWC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr1, htr1⟩
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htr1
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
+    exact hWC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr1, htr1⟩ hTb
       fun ok r err H2 m'' hbr2 hm2' hres =>
         hQ' ok r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2)
           fun hok => let ⟨hfr, r', hd', hdeq'⟩ := hres hok
-            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+              .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
   · intro H1 R1 A1 x x' T cr' cp' ca' F1 m' Q' hFr1 hm1 ⟨xE, hdx, htr1⟩ hRx hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htr1
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htr1
-    exact hWCC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr1, htr1⟩
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htr1
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
+    exact hWCC hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr1, htr1⟩ hTb
       fun ok r err H2 m'' hbr2 hm2' hres =>
         hQ' ok r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2)
           fun hok => let ⟨hfr, r', hd', hdeq'⟩ := hres hok
-            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+            ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+              .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
   · intro H1 R1 A1 x x' T cr' cp' F1 m' Q' hFr1 hm1 ⟨xE, hdx, htr1⟩ hRx hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htr1
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htr1
-    exact hRec hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr1, htr1⟩
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htr1
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
+    exact hRec hmC1 hfp1 hRx ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htr1, htr1⟩ hTb
       fun r H2 m'' hbr2 hm2' hres =>
         hQ' r H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2) fun hr0 =>
           let ⟨hfr, r', hd', hdeq'⟩ := hres hr0
-          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+            .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
 
 private theorem deep_induct_rec_aux {Frame : Type} {InBound : Nat → Prop} {bud : VBudget}
     {cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg}
@@ -867,7 +943,7 @@ private theorem deep_induct_rec_aux {Frame : Type} {InBound : Nat → Prop} {bud
       VLCtx → List LkName → Nat → Mem 64 → Prop}
     {Γext Γc : Env}
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
     (h2b2 : UnivTcWhnfDeepWp.TcLowerDeepWhnfRecPartH cfg invH_2b2 Γext)
@@ -910,46 +986,55 @@ private theorem deep_induct_rec_aux {Frame : Type} {InBound : Nat → Prop} {bud
       Q (ok, hv, r, err, ()) m') :
     leanTcInductiveReduceRecSpec Γc (cfg.rt, cfg.tc, e, cr, cp, ()) m Q (fun _ _ _ _ => False) := by
   obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
+  have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
   refine h2b2.induct_rec_realizes hext hFr hm2 (denVOfHC_to_denVOfH hden) (hSR _ (Or.inl hSe))
-    (hb13.hasType_to13 hT) (mkLkInfer2_aux hHeapB hb13 hb2 hInf) ?_
+    (hb13.hasType_to13 hCtx hT) (mkLkInfer2_aux hHeapB hb13 hb2 hInf) ?_
     (mkLkWhnf2_aux hHeapB hb13 hb2 hWhnf) (mkLkWhnfCore2_aux hHeapB hb13 hb2 hWCore) ?_ ?_
-    (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+    (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   · intro H1 R1 A1 x xE F1 m' Q' hFr1 hm1 hdx hRx hpre hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, _⟩ := hb2.from_2b2 hFr1 hm1
     obtain ⟨xv, T, htr, hT1⟩ := hpre rfl
-    have hlc := hb13.lc_of_live hdx htr
-    have ⟨hBx, hSort2⟩ := hHeapB hmC1 x xE hdx
-    have hxOk := hb13.tr_term_levels_ok hBx htr
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hBx, _, hSort2⟩ := hHB1 x xE hdx
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 hBx htr
+    obtain ⟨T_b, hTb, _, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
     have hpreC : TcInferPreCastB InBound bud cfg.env oc cfg.lkenv lps v Δ true xE :=
       ⟨(fun hc => by cases hc), fun _ =>
-        ⟨⟨xv, T, htr, hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1⟩,
-          fun uE u' hst hu' => hSort2 uE u' hst hu'⟩⟩
+        ⟨⟨xv, T_b, htr, hTb⟩, fun uE u' hst hu' => hSort2 uE u' hst hu'⟩⟩
     exact hIsProp hmC1 hfp1 hRx hdx hlc (Or.inl hpreC) fun res H2 m'' hbr2 hm2' _ =>
       hQ' res H2 m'' (hback1 hbr2 hm2').1 (hback1 hbr2 hm2').2
   · intro H1 R1 A1 iv np x flags indV x' T F1 m' Q' hFr1 hm1 hiv hRiv hK' hnp
       ⟨xE, hdx, htrx⟩ hRx hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htrx
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htrx
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htrx
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
     exact hToK hmC1 hfp1 hRiv hRx (hb2.kTarget_of_2b2 hiv hK' hnp)
-      ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htrx, htrx⟩
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+      ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htrx, htrx⟩ hTb
       fun ok r err H2 m'' hbr2 hm2' hres =>
         hQ' ok r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2) fun hok =>
           let ⟨hfr, r', hd', hdeq'⟩ := hres hok
-          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+            .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
   · intro H1 R1 A1 iv x flags indV x' T F1 m' Q' hFr1 hm1 hiv hRiv hfind
       ⟨xE, hdx, htrx⟩ hRx hT1 hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlc := hb13.lc_of_live hdx htrx
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htrx
+    have hlc := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htrx
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hT1
     exact hToStr hmC1 hfp1 hRiv hRx ⟨indV, hiv, hfind⟩
-      ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htrx, htrx⟩
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hT1) hT1)
+      ⟨xE, hdx, hlc, hb13.coh_of_live hdx hlc htrx, htrx⟩ hTb
       fun ok r err H2 m'' hbr2 hm2' hres =>
         hQ' ok r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2) fun hok =>
           let ⟨hfr, r', hd', hdeq'⟩ := hres hok
-          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+            .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
 
 public section
 
@@ -977,7 +1062,7 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
     (hWfC2 : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m → LkHeapWf H)
     (hNoDang : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m → LkHeapNoDanglingH H)
     (hHeapB : ∀ {H Fr Δ lps k m}, invH_C2 H Fr Δ lps k m →
-      LkHeapLevelsBound InBound bud cfg.env lps v H)
+      VLCtxLevelsOk InBound bud lps.length v Δ ∧ LkHeapLevelsBound InBound bud cfg.env lps v H)
     (hb13 : SfCastB13Bridge InBound bud cfg.env oc cfg.lkenv v)
     (hb1 : Sf2b1ToSfC2Bridge Frame invH_C2 invH_2b1 invBase den)
     (hb2 : Sf2b2ToSfC2Bridge Frame cfg invH_C2 invH_2b2)
@@ -990,14 +1075,15 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
       invH_C2 Γext where
   infer_const_realizes := by
     intro Γc hext H S Fr k Δ lps e nm ls io m Q _ hm hfp _ hde hpre hQ
-    have hBe := (hHeapB hm e _ hde).1
+    have ⟨hΔ, hHB⟩ := hHeapB hm
+    have hBe := (hHB e _ hde).1
     obtain ⟨ext, head, F, hm1, hlf1, hback, hfrBack⟩ := hb1.to_2b1 hm hfp
     exact h2b1.infer_const_realizes hext hlf1 hm1 ((hb1.den_expr_eq _ _ _).mpr hde)
-      (tcInferPreCastB_to_13 hb13 hpre) fun ok r err H' m' hbr1 hm' hres =>
+      (tcInferPreCastB_to_13 hb13 hΔ hpre) fun ok r err H' m' hbr1 hm' hres =>
         let ⟨hbrC, hmC⟩ := hback hbr1 hm'
         hQ ok r err H' m' hbrC hmC fun hok =>
           let ⟨hfr1, hpost1⟩ := hres hok
-          ⟨hfrBack hm' hfr1, tcInferPostClosed_to_castB hb13 hBe (hHeapB hmC) (by
+          ⟨hfrBack hm' hfr1, tcInferPostClosed_to_castB hb13 (hHeapB hmC).1 hBe (hHeapB hmC).2 (by
             obtain ⟨rE, ev, tyv, u, hdr, hbvr, hchk, htrE, htrR, hT, hU⟩ := hpost1
             exact ⟨rE, ev, tyv, u, (hb1.den_expr_eq H' r rE).mp hdr, hbvr, hchk, htrE, htrR,
               hT, hU⟩)⟩
@@ -1007,14 +1093,15 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
   infer_let_realizes := hEdges.infer_let_realizes
   infer_proj_realizes := by
     intro Γc hext H S Fr k Δ lps e io sn idx pe m Q _ hm hfp _ hde hlc hpre hInf hWhnf hQ
-    have hBe := (hHeapB hm e _ hde).1
+    have ⟨hΔ, hHB⟩ := hHeapB hm
+    have hBe := (hHB e _ hde).1
     obtain ⟨ext, head, F, hm1, hlf1, hback, hfrBack⟩ := hb1.to_2b1 hm hfp
     refine h2b1.infer_proj_realizes hext hlf1 hm1 ((hb1.den_expr_eq _ _ _).mpr hde) hlc
-      (tcInferPreCastB_to_13 hb13 hpre) ?_ ?_ fun ok r err H' m' hbr1 hm' hres =>
+      (tcInferPreCastB_to_13 hb13 hΔ hpre) ?_ ?_ fun ok r err H' m' hbr1 hm' hres =>
         let ⟨hbrC, hmC⟩ := hback hbr1 hm'
         hQ ok r err H' m' hbrC hmC fun hok =>
           let ⟨hfr1, hpost1⟩ := hres hok
-          ⟨hfrBack hm' hfr1, tcInferPostClosed_to_castB hb13 hBe (hHeapB hmC) (by
+          ⟨hfrBack hm' hfr1, tcInferPostClosed_to_castB hb13 (hHeapB hmC).1 hBe (hHeapB hmC).2 (by
             obtain ⟨rE, ev, tyv, u, hdr, hbvr, hchk, htrE, htrR, hT, hU⟩ := hpost1
             exact ⟨rE, ev, tyv, u, (hb1.den_expr_eq H' r rE).mp hdr, hbvr, hchk, htrE, htrR,
               hT, hU⟩)⟩
@@ -1023,92 +1110,108 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
     · intro H0 ext0 head0 e' v' A m' Q' S0 F' hlf0 hm0 ⟨eE, hde', hbvr', htr'⟩ hT' hQ'
       obtain ⟨Fr0, hmC0, hfpC0, hback0, hfrBack0⟩ := hb1.from_2b1 hm0 hlf0
       have hdeL := (hb1.den_expr_eq H0 e' eE).mp hde'
-      have heOk := hb13.tr_term_levels_ok (hHeapB hmC0 e' eE hdeL).1 htr'
+      have ⟨hΔ0, hHB0⟩ := hHeapB hmC0
+      have hCtx0 := vLCtxLevelsOk_toVCtx hΔ0
+      have ⟨heW, heOk⟩ := hb13.tr_term_levels_ok hΔ0 (hHB0 e' eE hdeL).1 htr'
+      obtain ⟨A_b, hAb, ⟨uA, hconvA⟩, _⟩ := hb13.bounded_type_of13 hCtx0 heW heOk hT'
       obtain ⟨hfp1, hS1e, hsub⟩ :=
         liveFootprint_union_reach_obj (hNoDang hmC0) hfpC0
           (UnivTcCicRuntimeWpCore.liveExprIn_liveObjAt hdeL)
       exact hWhnf hmC0 hfp1 hS1e
-        ⟨eE, hdeL, hbvr', hb13.coh_of_live hdeL hbvr' htr', htr'⟩
-        (hb13.hasType_of13 heOk (hb13.hasType_type_levels_ok heOk hT') hT')
+        ⟨eE, hdeL, hbvr', hb13.coh_of_live hdeL hbvr' htr', htr'⟩ hAb
         fun r H1 m'' hbr1 hm1 hres =>
           let ⟨hbr1', hm1'⟩ := hback0 (borrowStepH_anti hsub hbr1) hm1
           hQ' r H1 m'' hbr1' hm1' fun hr0 =>
             let ⟨hfr, r', ⟨rE, hdr, hlc', _, htrR⟩, hdeq'⟩ := hres hr0
             ⟨hfrBack0 hm1 (freshOwnedH_anti hsub hfr), r',
-              ⟨rE, (hb1.den_expr_eq H1 r rE).mpr hdr, hlc', htrR⟩, hb13.to13 hdeq'⟩
+              ⟨rE, (hb1.den_expr_eq H1 r rE).mpr hdr, hlc', htrR⟩,
+              .defeq hconvA (hb13.to13 hCtx0 hdeq')⟩
   inst1_app_sound := fun H S Fr Δ lps k fb arg nm domE bodyE bi fE aE f' a' A' A2' B' u m Q
       _ hm hfp hfb harg hlcPi hlcA hpi hf' ha' hfT haT hBu hconv hQ => by
+    have hΔ := (hHeapB hm).1
+    have hCtx := vLCtxLevelsOk_toVCtx hΔ
     obtain ⟨ext, head, F, hm1, hlf1, hback, hfrBack⟩ := hb1.to_2b1 hm hfp
     exact h2b1.inst1_app_sound H ext head Δ lps k fb arg nm domE bodyE bi fE aE f' a' A' A2'
       B' u m S Q F hlf1 hm1 ((hb1.den_expr_eq _ _ _).mpr hfb) ((hb1.den_expr_eq _ _ _).mpr harg)
-      hlcPi hlcA hpi hf' ha' (hb13.hasType_to13 hfT) (hb13.hasType_to13 haT) (hb13.to13 hconv)
-      fun res H' m' hbr1 hm' hres =>
+      hlcPi hlcA hpi hf' ha' (hb13.hasType_to13 hCtx hfT) (hb13.hasType_to13 hCtx haT)
+      (hb13.to13 hCtx hconv) fun res H' m' hbr1 hm' hres =>
         let ⟨hbrC, hmC⟩ := hback hbr1 hm'
         hQ res H' m' hbrC hmC fun hr0 => by
           obtain ⟨hfr1, rE, ev, tyv, u', hdr, hbvr, hchk, htrE, htrR, hT, hU⟩ := hres hr0
           have hdrL := (hb1.den_expr_eq H' res rE).mp hdr
-          have hBr := (hHeapB hmC res rE hdrL).1
+          have ⟨hΔ', hHB'⟩ := hHeapB hmC
+          have hCtx' := vLCtxLevelsOk_toVCtx hΔ'
+          have hBr := (hHB' res rE hdrL).1
           have happT : HasTypeCastB InBound bud cfg.env oc lps.length v Δ.toVCtx
               (.app f' a') (B'.inst a' 0) := .appDF hfT (.defeq hBu hconv haT)
-          have heOk := hb13.tr_term_levels_ok_of_hasTypeCastB (.app hf' ha') happT htrE
-          have hrOk := hb13.tr_term_levels_ok hBr htrR
-          have hTOk := hb13.hasType_type_levels_ok heOk hT
-          have hUOk := hb13.hasType_type_levels_ok hrOk hU
-          exact ⟨hfrBack hm' hfr1, rE, ev, tyv, u', hdrL, hbvr,
+          have ⟨heW, heOk⟩ := hb13.tr_term_levels_ok_of_hasTypeCastB hΔ' (.app hf' ha') happT htrE
+          have ⟨hrW, hrOk⟩ := hb13.tr_term_levels_ok hΔ' hBr htrR
+          obtain ⟨u_b, hu_b, hU_b⟩ := hb13.bounded_sort_of13 hCtx' hrW hrOk hU
+          exact ⟨hfrBack hm' hfr1, rE, ev, tyv, u_b, hdrL, hbvr,
             hb13.coh_of_live hdrL hbvr htrR,
-            hb13.tcCheckRule_app_to_castB hf' ha' hfT haT hBu hconv hBr hchk,
-            htrE, htrR, hb13.hasType_of13 heOk hTOk hT, hUOk, hb13.hasType_of13 hrOk hUOk hU⟩
+            hb13.tcCheckRule_app_to_castB hΔ' hf' ha' hfT haT hBu hconv hBr hchk,
+            htrE, htrR,
+            hb13.hasType_of13 hCtx' heW heOk hrW (hb13.term_to_type_levels_ok hrOk) hT,
+            hu_b, hU_b⟩
   inst1_let_sound := fun H S Fr Δ lps k lb lv nm ty val body nd e' A m Q _ hm hfp hlb hlv hlc
       hlet heT hQ => by
+    have hΔ := (hHeapB hm).1
+    have hCtx := vLCtxLevelsOk_toVCtx hΔ
     obtain ⟨ext, head, F, hm1, hlf1, hback, hfrBack⟩ := hb1.to_2b1 hm hfp
     exact h2b1.inst1_let_sound H ext head Δ lps k lb lv nm ty val body nd e' A m S Q F
       hlf1 hm1 ((hb1.den_expr_eq _ _ _).mpr hlb) ((hb1.den_expr_eq _ _ _).mpr hlv) hlc hlet
-      (hb13.hasType_to13 heT) fun res H' m' hbr1 hm' hres =>
+      (hb13.hasType_to13 hCtx heT) fun res H' m' hbr1 hm' hres =>
         let ⟨hbrC, hmC⟩ := hback hbr1 hm'
         hQ res H' m' hbrC hmC fun hr0 =>
           let ⟨hfr1, r', ⟨rE, hdr, hbvr, htrR⟩, hdeq⟩ := hres hr0
           have hdrL := (hb1.den_expr_eq H' res rE).mp hdr
-          have heOk := (hb13.castB_term_levels_ok heT).1
-          have hrOk := hb13.tr_term_levels_ok (hHeapB hmC res rE hdrL).1 htrR
-          have hAOk := hb13.hasType_type_levels_ok heOk (hb13.hasType_to13 heT)
+          have ⟨hΔ', hHB'⟩ := hHeapB hmC
+          have hCtx' := vLCtxLevelsOk_toVCtx hΔ'
+          have ⟨⟨heW, heOk⟩, _, ⟨hAW, hAOk⟩⟩ := hb13.castB_levels_ok hCtx' heT
+          have ⟨hrW, hrOk⟩ := hb13.tr_term_levels_ok hΔ' (hHB' res rE hdrL).1 htrR
           ⟨hfrBack hm' hfr1, r', ⟨rE, hdrL, hbvr, hb13.coh_of_live hdrL hbvr htrR, htrR⟩,
-            hb13.of13 heOk hrOk hAOk hdeq⟩
+            hb13.of13 hCtx' heW heOk hrW hrOk hAW hAOk hdeq⟩
   reduce_proj_core_realizes := by
     intro Γc hext H S Fr k Δ lps c sn idx snN idxN inner' innerTy innerTyB c' proj' projTy A m Q
       _ hm hfp hSc hdenC hsn hidx hdeqIn htrP hprojT hWhnf hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ :=
       hb2.to_2b2 hm hfp (UnivTcCicRuntimeWpCore.liveNameIn_liveObjAt hsn)
     exact h2b2.reduce_proj_core_realizes hext hFr hm2 (denVOfHC_to_denVOfH hdenC)
       (hSR _ (Or.inl hSc)) hsn (hSR _ (Or.inr rfl)) hidx
-      (hb13.trProj_inner_cast htrP (hb13.to13 hdeqIn)) htrP
-      (hb13.hasType_to13 hprojT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
-      (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hprojT hB hF hQ)
+      (hb13.trProj_inner_cast htrP (hb13.to13 hCtx hdeqIn)) htrP
+      (hb13.hasType_to13 hCtx hprojT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
+      (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hprojT hB hF hQ)
   reduce_bin_nat_op_realizes := by
     intro Γc hext H S Fr k Δ lps op e cs fnm a1E a2E e' A m Q _ hm hfp hSe hmOp hde _ _ htr hT
       hWhnf hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     exact h2b2.reduce_bin_nat_op_realizes hext hFr hm2 hde (hSR _ (Or.inl hSe)) hmOp htr
-      (hb13.hasType_to13 hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
-      (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+      (hb13.hasType_to13 hCtx hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
+      (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   reduce_pow_realizes := by
     intro Γc hext H S Fr k Δ lps e fnm a1E a2E e' A m Q _ hm hfp hSe hfn hde _ _ htr hT hWhnf hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     exact h2b2.reduce_pow_realizes hext hFr hm2 hde (hSR _ (Or.inl hSe)) hfn htr
-      (hb13.hasType_to13 hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
-      (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+      (hb13.hasType_to13 hCtx hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
+      (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   reduce_shiftLeft_realizes := by
     intro Γc hext H S Fr k Δ lps e fnm a1E a2E e' A m Q _ hm hfp hSe hfn hde _ _ htr hT hWhnf hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     exact h2b2.reduce_shiftLeft_realizes hext hFr hm2 hde (hSR _ (Or.inl hSe)) hfn htr
-      (hb13.hasType_to13 hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
-      (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+      (hb13.hasType_to13 hCtx hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
+      (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   reduce_bin_nat_pred_realizes := by
     intro Γc hext H S Fr k Δ lps op e fnm a1E a2E e' A m Q _ hm hfp hSe hmPr hde _ _ htr hT
       hWhnf hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     exact h2b2.reduce_bin_nat_pred_realizes hext hFr hm2 hde (hSR _ (Or.inl hSe)) hmPr htr
-      (hb13.hasType_to13 hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
-      (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+      (hb13.hasType_to13 hCtx hT) (mkWhnf2_aux hHeapB hb13 hb2 hWhnf)
+      (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   reduce_nat_realizes := by
     intro Γc hext H S Fr k Δ lps e e' A m Q _ hm hfp hSe hden hT hWhnf hBin hPow hShl hPred hQ
     exact deep_reduce_nat_aux hHeapB hb13 hb2 h2b2 hext hm hfp hSe hden hT hWhnf hBin hPow hShl
@@ -1119,17 +1222,19 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
     exact deep_whnf_core_app_aux hHeapB hb13 hb2 h2b2 hext hm hfp hSe hde htr hT hWC hWCC hRec hQ
   quot_rec_realizes := by
     intro Γc hext H S Fr k Δ lps e e' A m Q _ hm hfp hSe hden hT hqi hWhnf hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     exact h2b2.quot_rec_realizes hext hFr hm2 (denVOfHC_to_denVOfH hden) (hSR _ (Or.inl hSe))
-      (hb13.hasType_to13 hT) hqi (mkLkWhnf2_aux hHeapB hb13 hb2 hWhnf)
-      (wrapOpt2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+      (hb13.hasType_to13 hCtx hT) hqi (mkLkWhnf2_aux hHeapB hb13 hb2 hWhnf)
+      (wrapOpt2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
   mk_nullary_cnstr_realizes := by
     intro Γc hext H S Fr k Δ lps iv ty np ty' w m Q _ hm hfp hSiv hSty hK hHead hdenTy _ hTyT hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     obtain ⟨indV, hiv, hK2, hnp⟩ := hb2.kTarget_to_2b2 hK
     have hHead2 := hb2.headConst_to_2b2 (hWfC2 hm) hHead hiv
     refine h2b2.mk_nullary_cnstr_realizes hext hFr hm2 hiv (hSR _ (Or.inl hSiv)) hK2 hnp hHead2
-      (denVOfHC_to_denVOfH hdenTy) (hSR _ (Or.inl hSty)) (hb13.hasType_to13 hTyT)
+      (denVOfHC_to_denVOfH hdenTy) (hSR _ (Or.inl hSty)) (hb13.hasType_to13 hCtx hTyT)
       fun ok hv nc err H' m' hle hno hyes => ?_
     cases ok with
     | false =>
@@ -1143,52 +1248,69 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
       | true =>
         obtain ⟨hm', ncE, nc', T, hdnc, htrnc, hncT, hKeq⟩ := hyes rfl rfl
         obtain ⟨hbr', hfr', hmC'⟩ := hF hle (UnivTcCicRuntimeWpCore.liveExprIn_liveObjAt hdnc) hm'
-        have hlcNc := hb13.lc_of_live hdnc htrnc
-        have hncOk := hb13.tr_term_levels_ok (hHeapB hmC' nc ncE hdnc).1 htrnc
-        have hTOk := hb13.hasType_type_levels_ok hncOk hncT
+        have hRnc : UnivTcWhnfDeepWpBase.RcReach cfg H' (UnivTcWhnfDeepWpBase.rcAdd1 R nc) nc :=
+          TwoZoneReach.root (by
+            dsimp only [UnivTcWhnfDeepWpBase.rcSupp, UnivTcWhnfDeepWpBase.rcFull,
+              UnivTcWhnfDeepWpBase.rcAdd1]
+            rw [ite_eq_left rfl]; omega)
+        have hlcNc := hb2.lc_reach hFr hm' hRnc hdnc
+        have ⟨hΔ', hHB'⟩ := hHeapB hmC'
+        have hCtx' := vLCtxLevelsOk_toVCtx hΔ'
+        have ⟨hncW, hncOk⟩ := hb13.tr_term_levels_ok hΔ' (hHB' nc ncE hdnc).1 htrnc
+        obtain ⟨T_b, hncTb, _, hconvAll⟩ := hb13.bounded_type_of13 hCtx' hncW hncOk hncT
         exact hQ true true nc err H' m' hbr' hmC' fun _ _ =>
-          ⟨hfr', ncE, nc', T, hdnc, hlcNc, hb13.coh_of_live hdnc hlcNc htrnc, htrnc,
-            hb13.hasType_of13 hncOk hTOk hncT, fun e' w' heT _ htyEq =>
-              have heOk := (hb13.castB_term_levels_ok heT).1
-              have htyOk := hb13.hasType_type_levels_ok heOk (hb13.hasType_to13 heT)
-              hb13.of13 heOk hncOk htyOk
-                (hKeq e' w' (hb13.hasType_to13 heT) (hb13.to13 htyEq))⟩
+          ⟨hfr', ncE, nc', T_b, hdnc, hlcNc, hb13.coh_of_live hdnc hlcNc htrnc, htrnc,
+            hncTb, fun e' w' heT _ htyEq =>
+              have ⟨⟨heW, heOk⟩, _, ⟨htyW, htyOk⟩⟩ := hb13.castB_levels_ok hCtx' heT
+              have ⟨_, _, ⟨hwW, _⟩⟩ := hb13.castB_levels_ok hCtx' htyEq
+              have htyEq13 := hb13.to13 hCtx' htyEq
+              have hTbW : cfg.env.HasType lps.length Δ.toVCtx T_b (.sort w') :=
+                .trans (.symm htyEq13) htyEq13
+              hb13.of13 hCtx' heW heOk hncW hncOk htyW htyOk
+                (hKeq e' w' (hb13.hasType_to13 hCtx' heT)
+                  (.trans htyEq13 (hconvAll w' hwW hTbW)))⟩
   expand_eta_struct_realizes := by
     intro Γc hext H S Fr k Δ lps iv eType e eTy' e' A m Q _ hm hfp hSiv hSty hSe hEta hHead
       hdenTy hdenE heTy heA hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     obtain ⟨indV, hiv, hEta2⟩ := hb2.etaStruct_to_2b2 hEta
     have hHead2 := hb2.headConst_to_2b2 (hWfC2 hm) hHead hiv
     exact h2b2.expand_eta_struct_realizes hext hFr hm2 hiv (hSR _ (Or.inl hSiv)) hEta2 hHead2
       (denVOfHC_to_denVOfH hdenTy) (hSR _ (Or.inl hSty)) (denVOfHC_to_denVOfH hdenE)
-      (hSR _ (Or.inl hSe)) (hb13.hasType_to13 heTy) (hb13.hasType_to13 heA)
-      (wrapExp2_aux hb13 (fun hm' => hHeapB hm') heA hB hF hQ)
+      (hSR _ (Or.inl hSe)) (hb13.hasType_to13 hCtx heTy) (hb13.hasType_to13 hCtx heA)
+      (wrapExp2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') heA hB hF hQ)
   to_cnstr_when_K_realizes := hEdges.to_cnstr_when_K_realizes
   to_cnstr_when_structure_realizes := by
     intro Γc hext H S Fr k Δ lps iv e flags e' A m Q _ hm hfp hSiv hSe ⟨indV, hiv, hfind⟩ hden hT
       hEtaC hInf hWhnf hWCore hQ
+    have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     refine h2b2.to_cnstr_when_structure_realizes hext hFr hm2 hiv (hSR _ (Or.inl hSiv)) hfind
-      (denVOfHC_to_denVOfH hden) (hSR _ (Or.inl hSe)) (hb13.hasType_to13 hT) ?_
+      (denVOfHC_to_denVOfH hden) (hSR _ (Or.inl hSe)) (hb13.hasType_to13 hCtx hT) ?_
       (mkLkInfer2_aux hHeapB hb13 hb2 hInf) (mkLkWhnf2_aux hHeapB hb13 hb2 hWhnf)
       (mkLkWhnfCore2_aux hHeapB hb13 hb2 hWCore)
-      (wrapExp2_aux hb13 (fun hm' => hHeapB hm') hT hB hF hQ)
+      (wrapExp2_aux hb13 hb2 hFr (fun hm' => hHeapB hm') hT hB hF hQ)
     intro H1 R1 A1 iv' eTy x indV' eTy' x' T F1 m' Q' hFr1 hm1 hiv' hRiv' hEta' hHead'
       ⟨eTyE, hdTy, htrTy⟩ hRTy ⟨xE, hdx, htrx⟩ hRx hxTy hxT hQ'
     obtain ⟨Fr1, hmC1, hfp1, hback1, hfrBack1⟩ := hb2.from_2b2 hFr1 hm1
-    have hlcTy := hb13.lc_of_live hdTy htrTy
-    have hlcX := hb13.lc_of_live hdx htrx
-    have hxOk := hb13.tr_term_levels_ok (hHeapB hmC1 x xE hdx).1 htrx
+    have hlcTy := hb2.lc_reach hFr1 hm1 hRTy hdTy
+    have hlcX := hb2.lc_reach hFr1 hm1 hRx hdx
+    have ⟨hΔ1, hHB1⟩ := hHeapB hmC1
+    have hCtx1 := vLCtxLevelsOk_toVCtx hΔ1
+    have ⟨heTyW, heTyOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 eTy eTyE hdTy).1 htrTy
+    have ⟨hxW, hxOk⟩ := hb13.tr_term_levels_ok hΔ1 (hHB1 x xE hdx).1 htrx
+    obtain ⟨T_b, hTb, ⟨uT, hconvT⟩, _⟩ := hb13.bounded_type_of13 hCtx1 hxW hxOk hxT
     exact hEtaC hmC1 hfp1 hRiv' hRTy hRx (hb2.etaStruct_of_2b2 hiv' hEta')
       (hb2.headInd_of_2b2 hiv' hHead')
       ⟨eTyE, hdTy, hlcTy, hb13.coh_of_live hdTy hlcTy htrTy, htrTy⟩
       ⟨xE, hdx, hlcX, hb13.coh_of_live hdx hlcX htrx, htrx⟩
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hxTy) hxTy)
-      (hb13.hasType_of13 hxOk (hb13.hasType_type_levels_ok hxOk hxT) hxT)
+      (hb13.hasType_of13 hCtx1 hxW hxOk heTyW (hb13.term_to_type_levels_ok heTyOk) hxTy) hTb
       fun ok r err H2 m'' hbr2 hm2' hres =>
         hQ' ok r err H2 m'' (hback1 hbr2 hm2').1 (fun _ => (hback1 hbr2 hm2').2) fun hok =>
           let ⟨hfr, r', hd', hdeq'⟩ := hres hok
-          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd', hb13.to13 hdeq'⟩
+          ⟨(hfrBack1 hfr hm2').2, r', denVOfHC_to_denVOfH hd',
+            .defeq hconvT (hb13.to13 hCtx1 hdeq')⟩
   induct_rec_realizes := by
     intro Γc hext H S Fr k Δ lps e cr cp e' A m Q _ hm hfp hSe hden hT hInf hIsProp hWhnf hWCore
       hToK hToStr hQ
@@ -1577,7 +1699,7 @@ theorem nv_sf2b1_sf2b2_and_tcLowerDeepInvH_inhabited (ro : RoState) :
         simp [bsSort, LeanObjHdr.bytesRep.toBytes_length, bytes64_length, scalarToBytes,
           Int.toBytes_length]; decide) (bytes_to_region (show bytes u bsSort mSort from rfl))
     rw [hEmpty] at hmem; simp at hmem
-  obtain ⟨hSortL, hBound8⟩ := nv_lkHeapLevelsBound_bounded8_sort0
+  obtain ⟨hSortL, hOnlySort, hBound8⟩ := nv_lkHeapLevelsBound_bounded8_sort0
   let R_env : BitVec 64 → Nat :=
     fun p => if p = u ∨ p = 0#64 ∨ isTaggedScalar p = true then 1 else 0
   let cfg2 : UnivTcWhnfDeepWpBase.WhnfRecCfg :=
@@ -1753,7 +1875,10 @@ theorem nv_sf2b1_sf2b2_and_tcLowerDeepInvH_inhabited (ro : RoState) :
             have := lkTwoZoneCtor_det htz.1 hcv2 hcv1; exact List.cons.inj this.2.1 |>.1
           subst hnpEq
           exact lkName_realizes_det htz hnm2 hnm1
-        exact ⟨us, args, hNameEq ▸ hde⟩ }
+        exact ⟨us, args, hNameEq ▸ hde⟩
+      lc_reach := fun _ hmF _ hx => by
+        obtain ⟨_, _, _, _, ⟨_, rfl, _, _, _, _⟩, _⟩ := sep_iff.mp hmF
+        rw [hOnlySort _ _ hx]; rfl }
   obtain ⟨budC, rt, pool, st, tc, _, sortPtr, H0, S0, m0, invAll, Γext, _, _, _,
     hInv0, hfp0, hS0, hSort0, _, _, _, hDeep, _, _, _, _⟩ :=
     nv_full_bundle_joint_inhabited ro

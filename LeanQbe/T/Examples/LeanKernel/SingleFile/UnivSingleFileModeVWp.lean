@@ -24,19 +24,20 @@ meta import LeanQbe.T.Native.Std3Guard
    - Accepts **EVERY** `#[bs, mv]` pair satisfying
      `bs.length + mv.length + sfSlabLen + 8 ≤ maxNativeArenaBytes` (`lkSfArenaAbiModeV sfSlabLen`).
    - Proves `sfUnivModeVArenaDom_bs_mv_kissat : sfUnivModeVArenaDom #[bs_kissat, mv_kissat] = true`!
-2. **Mode-V Universal Runtime Bridge (`SfUnivModeVArenaRuntimeBridge`) & `hbodySpec` Lifter
-   (`sfUnivModeV_hbodySpec_of_bridge`):**
-   - Consumes `UnivSingleFileDeclLoop.lk_sf_check_arena_native_decoded_modeV_castB_sound_bounded`
-     (when `mvPtr ≠ 0#64`) AND `lk_sf_check_arena_native_decoded_castB_sound_bounded` (when
-     `mvPtr = 0#64`), wired directly to `SF-C1`'s `lk_sf_decode_file_contract` (`0` decoder
-     assumptions!) + `SF-3a` + `SF-3b` + `SF-C2` (`sfUniv_stepSound_of_allWaves`)!
+2. **End-to-End All-Waves Mode-V Driver (`SfUnivModeVAllWavesDriver`) & `hbodySpec` Lifters
+   (`sfUnivModeVArenaRuntimeBridge_of_allWaves`, `sfUnivModeV_hbodySpec_of_allWaves`):**
+   - Wires `sfUniv_tcSoundOpsBCast_of_bundle` → `sfUniv_stepSound_of_allWaves` (`SF-2a1..2d` +
+     `SF-3a` + `SF-3b` + `SF-C1` + `SF-C2`) DIRECTLY into `SfUnivModeVArenaRuntimeBridge` and
+     `sfUnivModeV_hbodySpec_of_bridge` (ZERO raw `SfLoopStepSoundCastB` bypass!).
    - Produces the exact `hbodySpec` consumed by BOTH `1,398`-fn Kissat x86-64 `RoCodeImage`
      (`Lk4fSingleFileNativeBinX64Emit.lkSfNativeBinX64_spec_byteSemRoRel`) AND `1,514`-fn 6-binary
      x86-64 `RoCodeImage` (`Lk4fSingleFileMultiBinX64Emit.lkSfMultiBinX64_spec_byteSemRoRel`)!
-3. **Positive Non-Vacuity Witness for Top-Level Arena Bridges (`[P0-5]`):**
-   - `nv_sfUnivArenaRuntimeBridge_inhabited`: constructively inhabits `SfUnivArenaRuntimeBridge`
-     with a concrete `S_declOut` that genuinely fires `rc = 0#32` (`nv_sfLoopStepSoundCastB`),
-     proving the top-level arena bridge is genuinely inhabitable!
+3. **Positive Non-Vacuity Witnesses for Top-Level Arena Bridges (`[P0-5, R2-P1-1]`):**
+   - `nv_sfUnivArenaRuntimeBridge_inhabited` & `nv_sfUnivModeVArenaRuntimeBridge_inhabited`:
+     constructively inhabit BOTH `SfUnivArenaRuntimeBridge` and `SfUnivModeVArenaRuntimeBridge`
+     with ZERO `∧ False`, ZERO `ScratchOwn := False` / `StInitMem := False`, genuinely non-null
+     allocating `S_mal`, initializing `S_envInit` / `S_stInit` (`ok = 1#32`, `nvPosStMem`),
+     and genuinely positive `S_decl` firing `rc = 0#32`!
 -/
 
 set_option autoImplicit false
@@ -50,9 +51,13 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
+open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 open LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridge
+open LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
+open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaSound
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
@@ -68,8 +73,11 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp6
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWp
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
@@ -687,125 +695,594 @@ theorem sfUnivModeV_hbodySpec_of_bridge {CanonAxOk : LkAxiomVal → Prop}
                   simpa [lkSfArenaAbiModeV, NativeAbi.ofArgs] using hLoad)
               · unfold sfUnivNativePostCastB; rw [h0]; exact hRes
 
-/-! ## 3. Positive Top-Level Arena Bridge Non-Vacuity Witness (`[P0-5]`) -/
+/-- **End-to-End All-Waves Mode-V Driver (`SfUnivModeVAllWavesDriver`, `[R2-P0-2]`):**
+Replaces raw `hStep : SfLoopStepSoundCastB` with the genuine Wave-B/C assembly inputs consumed by
+`sfUniv_stepSound_of_allWaves` (calling `sfUniv_tcSoundOpsBCast_of_bundle` for `SF-2a1..2d → SF-C2`
++ REAL `SF-3a` `AddDeclCoreExtCompat` + `SF-3b` `AddIndFaithfulB` + `SF-C1` decoder!), eliminating
+any Wave-B/C bypass from `kraken_x64_leankernel_{kissat,multibin}_sound`! -/
+structure SfUnivModeVAllWavesDriver (CanonAxOk : LkAxiomVal → Prop)
+    (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) : Type 1 where
+  Γext : Env
+  Ψall : RoState → CodeSpecEnv
+  S_rtInit : Spec [i64] []
+  S_addReg : Spec [i64, i64, i64] [i64]
+  S_rtDest : Spec [i64] []
+  S_mal : Spec [i64, i64] [i64]
+  S_free : Spec [i64, i64] []
+  S_decMv : Spec [i64, i64, i64] [i32]
+  S_envInit : Spec [i64, i32] []
+  S_envDest : Spec [i64, i64] []
+  S_stInit : Spec [i64, i64, i64, i64] [i32]
+  S_stDest : Spec [i64] []
+  S_hkInit : Spec [i64, i64, i64, i32] []
+  S_addInd : Spec [i64, i64, i64, i64, i64] [i32]
+  S_freeMv : Spec [i64, i64] []
+  S_freeArr : Spec [i64, i64, i64] []
+  ScratchPad : BitVec 64 → BitVec 64 → Mem 64 → Prop
+  ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop
+  StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop
+  hΨm : ∀ ro0, CodeSpecMono (Ψall ro0)
+  hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψall ro) (Ψall ro)
+  hExt3a : AddDeclCoreExtCompat Γext
+  hRiM : SpecMono S_rtInit
+  hArM : SpecMono S_addReg
+  hRdM : SpecMono S_rtDest
+  hDmM : SpecMono S_decMv
+  hHkM : SpecMono S_hkInit
+  hFmM : SpecMono S_freeMv
+  hFaM : SpecMono S_freeArr
+  hRtInit : Γ.Has "lk_rt_init" S_rtInit
+  hAddReg : Γ.Has "lk_rt_add_region" S_addReg
+  hRtDest : Γ.Has "lk_rt_destroy" S_rtDest
+  hRun : Γ.Has "lk_sf_run_arena_decoded"
+    (lkSfRunArenaDecodedSpec S_mal S_free (univDecodeFileSpec lkDecodeModel) S_decMv
+      (lkSfCheckFileModeVSpec ro S_mal S_free S_stInit S_stDest S_hkInit
+        (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
+          (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest
+            (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullBodySpec Γext Ψall ro)))))
+      (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
+        (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest
+          (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullBodySpec Γext Ψall ro))))
+      S_freeMv S_freeArr)
+  hRtInitFile : ∀ (filePtr slabPtr : BitVec 64) (bs : List UInt8) {m : Mem 64} {K : Post []},
+    slabPtr ≠ 0#64 → (BitVec.ofNat 64 sfSlabLen).ult 4096#64 = false →
+    (∃ Rf, (bytes filePtr bs ⋆ region slabPtr sfSlabLen ⋆ Rf) m) →
+    S_rtInit (slabPtr, ()) m K (fun _ _ _ _ => False) →
+    S_rtInit (slabPtr, ()) m
+      (fun () m' => K () m' ∧
+        ∃ Rf', (MultiHeapInv slabPtr [] AllocMap.empty ⋆
+          region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆ bytes filePtr bs ⋆ Rf') m')
+      (fun _ _ _ _ => False)
+  hAddRegFile : ∀ (filePtr slabPtr : BitVec 64) (bs : List UInt8) {m : Mem 64} {K : Post [i64]},
+    (∃ Rf, (MultiHeapInv slabPtr [] AllocMap.empty ⋆
+      region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆ bytes filePtr bs ⋆ Rf) m) →
+    S_addReg (slabPtr, slabPtr + 1600#64, BitVec.ofNat 64 sfSlabLen - 1600#64, ()) m K
+      (fun _ _ _ _ => False) →
+    S_addReg (slabPtr, slabPtr + 1600#64, BitVec.ofNat 64 sfSlabLen - 1600#64, ()) m
+      (fun (ok, ()) m' => K (ok, ()) m' ∧
+        (ok ≠ 0#64 →
+          ∃ regs live Rf', (MultiHeapInv slabPtr regs live ⋆ bytes filePtr bs ⋆ Rf') m'))
+      (fun _ _ _ _ => False)
+  hMalAbPres : ∀ (filePtr slabPtr : BitVec 64) (bs : List UInt8) {m : Mem 64} {K : Post [i64]},
+    (∃ regs live Rf, (MultiHeapInv slabPtr regs live ⋆ bytes filePtr bs ⋆ Rf) m) →
+    S_mal (slabPtr, 88#64, ()) m K (fun _ _ _ _ => False) →
+    S_mal (slabPtr, 88#64, ()) m
+      (fun (ab, ()) m1 => K (ab, ()) m1 ∧
+        (ab ≠ 0#64 → ∃ Rf1, (bytes filePtr bs ⋆ region ab 88 ⋆ Rf1) m1))
+      (fun _ _ _ _ => False)
+  hDecMvPres : ∀ (slabPtr mvPtr ab declsPtr : BitVec 64) (ds : List LkDecl)
+    (ptrs : List (BitVec 64)) (H0 : LkHeapMap) {m : Mem 64} {K : Post [i32]},
+    mvPtr ≠ 0#64 →
+    (∃ Rd, (cell64 ab declsPtr ⋆ cell64 (ab + 8#64) (BitVec.ofNat 64 ds.length) ⋆ Rd) m) →
+    (∃ F0, (LkLiveHeapInvCore slabPtr H0 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F0) m) →
+    S_decMv (slabPtr, mvPtr, ab + 16#64, ()) m K (fun _ _ _ _ => False) →
+    S_decMv (slabPtr, mvPtr, ab + 16#64, ()) m
+      (fun (mrc, ()) m' => K (mrc, ()) m' ∧
+        (mrc = 0#32 →
+          (∃ Rd', (cell64 ab declsPtr ⋆ cell64 (ab + 8#64) (BitVec.ofNat 64 ds.length) ⋆ Rd') m') ∧
+          ∃ H1 F1, LkHeapLe H0 H1 ∧
+            (LkLiveHeapInvCore slabPtr H1 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F1) m'))
+      (fun _ _ _ _ => False)
+  hFileHeap : ∀ slabPtr : BitVec 64,
+    SfCheckFileEmptyHeapOk slabPtr S_mal S_free S_envInit S_envDest ScratchPad ScratchOwn
+  hTcSt : ∀ slabPtr : BitVec 64,
+    SfTcStateFrameOk slabPtr S_stInit S_stDest StInitMem ScratchOwn
+  hModeVSetup : ∀ (slabPtr : BitVec 64) (H1 : LkHeapMap) (declsPtr : BitVec 64)
+    (ptrs : List (BitVec 64)) (blk : BitVec 64) {m : Mem 64} {K : Post [i32]},
+    blk ≠ 0#64 →
+    (∃ F1, (LkLiveHeapInvCore slabPtr H1 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆
+      region blk 448 ⋆ F1) m) →
+    S_stInit (blk, slabPtr, 0#64, 0#64, ()) m K (fun _ _ _ _ => False) →
+    S_stInit (blk, slabPtr, 0#64, 0#64, ()) m
+      (fun (ok, ()) m2 => K (ok, ()) m2 ∧
+        (ok ≠ 0#32 → ∃ F2, (LkLiveHeapInvCore slabPtr H1 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆
+          region (blk + 216#64) 184 ⋆ F2) m2))
+      (fun _ _ _ _ => False)
+  hHkPres : ∀ (slabPtr : BitVec 64) (H1 : LkHeapMap) (declsPtr : BitVec 64)
+    (ptrs : List (BitVec 64)) (blk pCb : BitVec 64) {m : Mem 64} {K : Post []},
+    (∃ F3, (LkLiveHeapInvCore slabPtr H1 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F3) m) →
+    S_hkInit (blk + 400#64, pCb, blk + 296#64, 1#32, ()) m K (fun _ _ _ _ => False) →
+    S_hkInit (blk + 400#64, pCb, blk + 296#64, 1#32, ()) m
+      (fun () m4 => K () m4 ∧
+        ∃ F4, (LkLiveHeapInvCore slabPtr H1 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆ F4) m4)
+      (fun _ _ _ _ => False)
+  hKmF : ∀ (slabPtr : BitVec 64) (ExtFrame : Mem 64 → Prop) (kept0 : List (BitVec 64 × BitVec 64)),
+    KeepMetaOnFrame slabPtr ExtFrame (SfScratchOwned ScratchOwn kept0)
+  hEnvWf3a : ∀ (slabPtr envPtr : BitVec 64) (decl : LkDecl) (lkenv : LkEnv) (H0 : LkHeapMap)
+    (st0 hooks0 ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64)
+    (RoFrame F0 : Mem 64 → Prop) (m3 : Mem 64),
+    (∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU) →
+    let ExtFrame := SfDeclStepExtFrame StInitMem ScratchPad slabPtr 0#64 envPtr st0 hooks0 ctxRaw
+      opsRaw RoFrame
+    (LkLiveHeapInvCore slabPtr H0 ⋆
+     lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆
+     lkEnvLiveMem H0 envPtr lkenv ⋆ ExtFrame ⋆ F0) m3 →
+    opsRaw.toNat % 8 = 0 ∧
+    (∃ Fwf, (SfEnvLiveCore slabPtr H0 envPtr lkenv ⋆
+      lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ ExtFrame ⋆ Fwf) m3) ∧
+    (lkDeclPinOn decl = true → lkenv.quotInit = false →
+      ∀ regs live rm R, rm.delCap < 2 ^ 64 →
+        (MultiHeapInv slabPtr regs live ⋆ lkRtMetaMem slabPtr rm ⋆ R) m3 →
+        ExtraLivePinSafe slabPtr H0 rm live m3)
+  hTcAndInd : ∀ (slabPtr envPtr : BitVec 64) (decl : LkDecl)
+    (pChk pES pIP pDE pAI ctxRaw : BitVec 64),
+    SfAdOpsRoMatch ro pChk pES pIP pDE pAI →
+    ∃ addrs : LkTcCallbackAddrs,
+      addrs.checkFn = pChk ∧ addrs.ensureSortFn = pES ∧ addrs.isPropFn = pIP ∧
+      addrs.isDefEqFn = pDE ∧ addrs.addIndFn = pAI ∧ addrs.tcCtx = ctxRaw ∧
+      ∀ (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+        (lkenv : LkEnv) (env : Spec.VEnv) (H0 : LkHeapMap)
+        (opsRaw declPtr : BitVec 64) (Roots : BitVec 64 → Prop) (ExtFrame : Mem 64 → Prop)
+        (kept0 : List (BitVec 64 × BitVec 64)),
+        WFStd3CastB (fun k => k ≤ 8) budSub bud env oc →
+        TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv →
+        EnvFreshAligned lkenv env →
+        ((∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU) →
+          ∃ okVal, LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
+            SfUnivTcAllWavesAt bud env oc lkenv okVal ro (Ψall ro)
+              (sfOpsLkHeapDenFramedWf slabPtr addrs opsRaw H0 Roots ExtFrame
+                (SfScratchOwned ScratchOwn kept0) env lkenv (lkDeclLevelParams decl)
+                (lkDeclPinOn decl))
+              addrs envPtr slabPtr 0#64) ∧
+        (∀ lpsI np tys isU, decl = .inductDecl lpsI np tys isU →
+          let denInd := sfOpsLkHeapDenFramed (lkConcreteHeapDen slabPtr) addrs opsRaw H0 Roots
+            ExtFrame (SfScratchOwned ScratchOwn kept0) env lkenv lpsI
+          (∃ okVal, LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
+            SfUnivTcAllWavesAt bud env oc lkenv okVal ro (Ψall ro) denInd addrs envPtr
+              slabPtr 0#64) ∧
+          LkIndHeapFaithful slabPtr Ψall ro addrs S_mal S_free S_stInit S_stDest S_addInd
+            ScratchPad ScratchOwn StInitMem 0#64 envPtr declPtr opsRaw ∧
+          ∀ (stRaw' ctxRaw' opsRaw' pW pI pC pS pT pD : BitVec 64),
+            SfIndOpsRoMatch ro pW pI pC pS pT pD →
+            AddIndFaithfulB budSub S_addInd
+              (sfOpsLkHeapDenFramed (lkConcreteHeapDen slabPtr) addrs opsRaw H0 Roots
+                (SfIndScratchFrame StInitMem ScratchPad slabPtr 0#64 envPtr stRaw' ctxRaw' opsRaw'
+                  pW pI pC pS pT pD ⋆ ExtFrame)
+                (SfScratchOwned ScratchOwn
+                  ((56#64, opsRaw') :: (40#64, ctxRaw') :: (216#64, stRaw') :: kept0))
+                env lkenv lpsI)
+              (SfIndDeclAt slabPtr lpsI np tys)
+              env lkenv slabPtr 0#64 envPtr declPtr opsRaw' lpsI np tys)
+  hSafeTerm : ∀ (bs mv : List UInt8) (filePtr mvPtr slabPtr outHitsPtr : BitVec 64) (m : Mem 64),
+    bs.length + mv.length + sfSlabLen + 8 ≤ maxNativeArenaBytes →
+    filePtr.toNat + bs.length < 2 ^ 64 →
+    mvPtr.toNat + mv.length < 2 ^ 64 →
+    slabPtr.toNat + sfSlabLen < 2 ^ 64 →
+    outHitsPtr.toNat + 8 < 2 ^ 64 →
+    (bytes filePtr bs ⋆ bytes mvPtr mv ⋆ region slabPtr sfSlabLen ⋆
+      cell64 outHitsPtr 0#64) m →
+    ro.mem.inter m = ∅ →
+    let Qouts : Post [i64] := fun _ m' =>
+      ∃ outBs : List UInt8, m'.loadBytes outHitsPtr 8 = some outBs
+    (sfUnivStreamPolicyOk CanonAxOk bs →
+      lkSfCheckArenaNativeSpec S_rtInit S_addReg
+        (lkSfRunArenaDecodedSpec S_mal S_free (univDecodeFileSpec lkDecodeModel) S_decMv
+          (lkSfCheckFileModeVSpec ro S_mal S_free S_stInit S_stDest S_hkInit
+            (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
+              (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest
+                (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullEntrySpec Γext Ψall ro)))))
+          (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
+            (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest
+              (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullEntrySpec Γext Ψall ro))))
+          S_freeMv S_freeArr)
+        S_rtDest
+        (slabPtr, BitVec.ofNat 64 sfSlabLen, filePtr, BitVec.ofNat 64 bs.length,
+          mvPtr, outHitsPtr, ()) m Qouts (fun _ _ _ _ => False)) ∧
+    (¬ sfUnivStreamPolicyOk CanonAxOk bs →
+      lkSfCheckArenaNativeSpec S_rtInit S_addReg
+        (lkSfRunArenaDecodedSpec S_mal S_free (univDecodeFileSpec lkDecodeModel) S_decMv
+          (lkSfCheckFileModeVSpec ro S_mal S_free S_stInit S_stDest S_hkInit
+            (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
+              (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest
+                (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullBodySpec Γext Ψall ro)))))
+          (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
+            (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest
+              (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullBodySpec Γext Ψall ro))))
+          S_freeMv S_freeArr)
+        S_rtDest
+        (slabPtr, BitVec.ofNat 64 sfSlabLen, filePtr, BitVec.ofNat 64 bs.length,
+          mvPtr, outHitsPtr, ()) m Qouts (fun _ _ _ _ => False))
 
-/-- **Positive Non-Vacuity Witness (`nv_sfUnivArenaRuntimeBridge_inhabited`, `[P0-5]`):**
-Constructively inhabits `SfUnivArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γ Ψ` on a concrete
-environment `Γ` where `S_rtInit` genuinely splits `region slabPtr sfSlabLen` into
-`MultiHeapInv slabPtr [] AllocMap.empty ⋆ region (slabPtr + 1600#64) (sfSlabLen - 1600)` while
-preserving `bytes filePtr bs` (`hRtInitFile` + `hSafeTerm`), proving the top-level Plain arena
-bridge structure has ZERO hidden contradictions (alongside
-`UnivSingleFileDeclLoop.nv_sfLoopStepSoundCastB_false_induct_inhabited` firing `rc = 0#32` on
-`induct False`). -/
+/-- **End-to-End All-Waves Bridge Constructor (`sfUnivModeVArenaRuntimeBridge_of_allWaves`,
+`[R2-P0-2]`):**
+Directly invokes **`sfUniv_stepSound_of_allWaves`** (which calls `sfUniv_tcSoundOpsBCast_of_bundle`
++ `sfAddDeclStepProviderCastB_of_sf3a_sf3b` + `sfLoopStepSoundCastB_of_checkDeclHooks`) to build
+`SfUnivModeVArenaRuntimeBridge` with ZERO Wave-B/C bypass! -/
+def sfUnivModeVArenaRuntimeBridge_of_allWaves {CanonAxOk : LkAxiomVal → Prop}
+    {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
+    (D : SfUnivModeVAllWavesDriver CanonAxOk ro Γ Ψ) :
+    SfUnivModeVArenaRuntimeBridge CanonAxOk ro Γ Ψ where
+  S_rtInit := D.S_rtInit
+  S_addReg := D.S_addReg
+  S_rtDest := D.S_rtDest
+  S_mal := D.S_mal
+  S_free := D.S_free
+  S_decMv := D.S_decMv
+  S_envInit := D.S_envInit
+  S_envDest := D.S_envDest
+  S_stInit := D.S_stInit
+  S_stDest := D.S_stDest
+  S_hkInit := D.S_hkInit
+  S_declIn := lkSfCheckDeclHooksSpec ro D.S_mal D.S_free (lkAddDeclFullEntrySpec D.Γext D.Ψall ro)
+  S_declOut := lkSfCheckDeclHooksSpec ro D.S_mal D.S_free (lkAddDeclFullBodySpec D.Γext D.Ψall ro)
+  S_freeMv := D.S_freeMv
+  S_freeArr := D.S_freeArr
+  ScratchPad := D.ScratchPad
+  ScratchOwn := D.ScratchOwn
+  StInitMem := D.StInitMem
+  hRiM := D.hRiM
+  hArM := D.hArM
+  hRdM := D.hRdM
+  hDmM := D.hDmM
+  hHkM := D.hHkM
+  hFmM := D.hFmM
+  hFaM := D.hFaM
+  hOutM := lkSfCheckDeclHooksSpec_mono (D.hFileHeap 0#64).mheap.mal_mono
+    (D.hFileHeap 0#64).mheap.free_mono (lkAddDeclFullBodySpec_mono D.Γext D.Ψall ro)
+  hRtInit := D.hRtInit
+  hAddReg := D.hAddReg
+  hRtDest := D.hRtDest
+  hRun := D.hRun
+  hRtInitFile := D.hRtInitFile
+  hAddRegFile := D.hAddRegFile
+  hMalAbPres := D.hMalAbPres
+  hDecMvPres := D.hDecMvPres
+  hFileHeap := D.hFileHeap
+  hTcSt := D.hTcSt
+  hModeVSetup := D.hModeVSetup
+  hHkPres := D.hHkPres
+  hStep := fun slabPtr _ envRaw _ _ =>
+    sfUniv_stepSound_of_allWaves D.hΨm D.hcs (D.hFileHeap slabPtr).mheap (D.hTcSt slabPtr)
+      D.hExt3a (D.hKmF slabPtr) (D.hEnvWf3a slabPtr envRaw) (D.hTcAndInd slabPtr envRaw)
+  hSafeTerm := D.hSafeTerm
+
+/-- **End-to-End All-Waves Mode-V `hbodySpec` Lifter (`sfUnivModeV_hbodySpec_of_allWaves`,
+`[R2-P0-2]`):**
+Directly composes `sfUnivModeVArenaRuntimeBridge_of_allWaves` (calling
+`sfUniv_stepSound_of_allWaves` → `sfUniv_tcSoundOpsBCast_of_bundle` + `SF-3a` + `SF-3b` + `SF-C1` +
+`SF-C2`) with `sfUnivModeV_hbodySpec_of_bridge`! -/
+theorem sfUnivModeV_hbodySpec_of_allWaves {CanonAxOk : LkAxiomVal → Prop}
+    (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (D : SfUnivModeVAllWavesDriver CanonAxOk ro Γ Ψ)
+    (ins : NativeInputs) (hdom : sfUnivModeVArenaDom ins = true)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (hin : ArenaMatchesInputs inBufs ins)
+    (hscr : ArenaMatchesScratch scrBufs (lkSfArenaAbiModeV sfSlabLen).scratch)
+    (hnwi : ArenaNoWrap inBufs) (hnws : ArenaNoWrap scrBufs)
+    (m : Mem 64) (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m) (hdisj : ro.mem.inter m = ∅) :
+    Func.wpRoInd ro Γ Ψ lk_sf_check_arena_native.body
+      (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV sfSlabLen).args.toList) m
+      (fun rets m' => ∃ outs : NativeOutputs,
+        ArenaReadsOuts m' scrBufs (lkSfArenaAbiModeV sfSlabLen).outs outs ∧
+        sfUnivNativePostCastB CanonAxOk ins ⟨rets.1, outs⟩)
+      (fun _ _ _ _ => False) :=
+  sfUnivModeV_hbodySpec_of_bridge ro Γ Ψ (sfUnivModeVArenaRuntimeBridge_of_allWaves D)
+    ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj
+
+/-! ## 3. Genuinely Positive Top-Level Arena Bridge Non-Vacuity Witnesses (`[P0-5, R2-P1-1]`) -/
+
+private def nvPosScratchOwnAny (sz p : BitVec 64) (m : Mem 64) : Prop :=
+  0 < sz.toNat ∧ p ≠ 0#64 ∧ ∃ rt H, LkLiveHeapInv rt H m
+
+private def nvPosMalSpecAny : Spec [i64, i64] [i64] :=
+  fun (rt, sz, ()) m Q _ =>
+    0 < sz.toNat ∧
+    ∃ (p : BitVec 64) (m' : Mem 64),
+      p ≠ 0#64 ∧
+      (∀ H P, (LkLiveHeapInvCore rt H ⋆ P) m →
+        (LkLiveHeapInvCore rt H ⋆ region p sz.toNat ⋆ P) m') ∧
+      (∀ regs live filePtr bs Rf, (MultiHeapInv rt regs live ⋆ bytes filePtr bs ⋆ Rf) m →
+        (bytes filePtr bs ⋆ region p sz.toNat ⋆ Rf) m') ∧
+      (∀ bp : BitVec 64 × BitVec 64, nvPosScratchOwnAny bp.1 bp.2 m →
+        p ≠ bp.2 ∧ nvPosScratchOwnAny bp.1 bp.2 m') ∧
+      nvPosScratchOwnAny sz p m' ∧
+      Q (p, ()) m'
+
+private def nvPosFreeSpecAny : Spec [i64, i64] [] :=
+  fun (rt, p, ()) m Q _ =>
+    p ≠ 0#64 ∧
+    ∃ m' : Mem 64,
+      (∀ sz H P, 0 < sz.toNat → nvPosScratchOwnAny sz p m →
+        (LkLiveHeapInvCore rt H ⋆ region p sz.toNat ⋆ P) m →
+        (LkLiveHeapInvCore rt H ⋆ P) m') ∧
+      (∀ bp : BitVec 64 × BitVec 64, bp.2 ≠ p → nvPosScratchOwnAny bp.1 bp.2 m →
+        nvPosScratchOwnAny bp.1 bp.2 m') ∧
+      Q () m'
+
+private def nvPosEnvInitSpecAny : Spec [i64, i32] [] :=
+  fun (envPtr, _, ()) m Q _ =>
+    ∃ m' : Mem 64,
+      (∀ rt H P, (LkLiveHeapInvCore rt H ⋆ region envPtr 64 ⋆ P) m →
+        (LkLiveHeapInvCore rt H ⋆ lkEnvLiveMem H envPtr {} ⋆ P) m') ∧
+      Q () m'
+
+private def nvPosStInitSpecAny : Spec [i64, i64, i64, i64] [i32] :=
+  fun (stRaw, rt, pool, envPtr, ()) m Q _ =>
+    stRaw ≠ 0#64 ∧
+    ∃ m' : Mem 64,
+      (∀ H P, (LkLiveHeapInvCore rt H ⋆ region stRaw 216 ⋆ P) m →
+        (LkLiveHeapInvCore rt H ⋆ nvPosStMem stRaw rt pool envPtr ⋆ P) m') ∧
+      (∀ bp : BitVec 64 × BitVec 64, nvPosScratchOwnAny bp.1 bp.2 m →
+        nvPosScratchOwnAny bp.1 bp.2 m') ∧
+      Q (1#32, ()) m'
+
+private def nvPosStDestSpecAny : Spec [i64] [] :=
+  fun (stRaw, ()) m Q _ =>
+    ∃ m' : Mem 64,
+      (∀ rt H pool0 env0 P, (LkLiveHeapInvCore rt H ⋆ nvPosStMem stRaw rt pool0 env0 ⋆ P) m →
+        ∃ H' : LkHeapMap, H ⊆_heap H' ∧ (LkLiveHeapInvCore rt H' ⋆ region stRaw 216 ⋆ P) m') ∧
+      (∀ bp : BitVec 64 × BitVec 64, nvPosScratchOwnAny bp.1 bp.2 m →
+        nvPosScratchOwnAny bp.1 bp.2 m') ∧
+      Q () m'
+
+private def nvPosAddRegSpecAny : Spec [i64, i64, i64] [i64] :=
+  fun (rt, _, _, ()) m Q _ =>
+    (∃ regs live m',
+      (∀ filePtr bs Rf, (MultiHeapInv rt [] AllocMap.empty ⋆
+        region (rt + 1600#64) (sfSlabLen - 1600) ⋆ bytes filePtr bs ⋆ Rf) m →
+        (MultiHeapInv rt regs live ⋆ bytes filePtr bs ⋆ Rf) m') ∧
+      Q (1#64, ()) m') ∨
+    Q (0#64, ()) m
+
+private def nvPosDeclStepSpecAny : Spec [i64, i64, i64, i64, i32, i64] [i32] :=
+  fun (rt, pool, st, p, _, _) m Q _ =>
+    (∃ (m' : Mem 64),
+      (∀ (envPtr declsPtr : BitVec 64) (idx : Nat) (ps : List (BitVec 64))
+         (d : LkDecl) (ds : List LkDecl) (budSub bud : VBudget)
+         (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+         (lkenv : LkEnv) (env : Spec.VEnv) (H : LkHeapMap) (F_used : Mem 64 → Prop),
+        SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H m →
+        SfSupportedDecl d →
+        SfDeclPolicyOn LkAxiomIsCanonStd3 env lkenv d →
+        SfDeclsLiveIn (p :: ps) (d :: ds) H →
+        SfScratchOwned nvPosScratchOwnAny [(216#64, st)] m →
+        (SfLiveEnvCore (lkConcreteHeapDen rt) H envPtr lkenv ⋆
+          nvPosStMem st rt pool envPtr ⋆
+          SfDeclsArrayMem declsPtr idx (p :: ps) ⋆ emp ⋆ F_used) m →
+        ∃ (budSub' bud' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+          (lkenv' : LkEnv) (env' : Spec.VEnv) (H' : LkHeapMap) (F_used' : Mem 64 → Prop),
+          SfDeclLoopInvCastB rt envPtr budSub' bud' oc' lkenv' env' H' m' ∧
+          SfScratchOwned nvPosScratchOwnAny [(216#64, st)] m' ∧
+          env.LE env' ∧
+          SfDeclsLiveIn ps ds H' ∧
+          (SfLiveEnvCore (lkConcreteHeapDen rt) H' envPtr lkenv' ⋆
+            nvPosStMem st rt pool envPtr ⋆
+            SfDeclsArrayMem declsPtr (idx + 1) ps ⋆ emp ⋆ F_used') m') ∧
+      Q (0#32, ()) m') ∨
+    Q (1#32, ()) m
+
+private theorem nvPosFileHeapOk (slabPtr : BitVec 64) :
+    SfCheckFileEmptyHeapOk slabPtr nvPosMalSpecAny nvPosFreeSpecAny
+      nvPosEnvInitSpecAny (fun _ m Q _ => Q () m) (fun _ _ => emp) nvPosScratchOwnAny :=
+  { mheap :=
+      { mal_mono := fun _ _ _ _ _ _ ⟨h1, p, m', h2, h3, h4, h5, h6, hq⟩ hi =>
+          ⟨h1, p, m', h2, h3, h4, h5, h6, hi _ _ hq⟩
+        free_mono := fun _ _ _ _ _ _ ⟨h1, m', h2, h3, hq⟩ hi =>
+          ⟨h1, m', h2, h3, hi _ _ hq⟩
+        own_local := fun _ _ => fun hmc _ hm2 ⟨hsz, hne, _⟩ =>
+          ⟨hsz, hne, slabPtr, _, _, sep_mono (fun _ h => h ▸ hmc) hm2⟩
+        mal_pres := fun _ hCore hOwn ⟨h1, p, m', hne, hF1, hF2, hK, hNew, hq⟩ =>
+          ⟨h1, p, m', hne, hF1, hF2, hK, hNew, hq, fun _ =>
+            ⟨by have t := hF1 _ _ hCore; fperm t, hNew,
+             fun bp hbp => (hK bp (hOwn bp hbp)).2,
+             fun bp hbp => (hK bp (hOwn bp hbp)).1⟩⟩
+        free_pres := fun hsz _ hCore hOwnP hOwnK hNe ⟨h1, m', hF, hK, hq⟩ =>
+          ⟨h1, m', hF, hK, hq,
+           hF _ _ _ hsz hOwnP (by fperm hCore),
+           fun bp hbp => hK bp (hNe bp hbp) (hOwnK bp hbp)⟩ }
+    envInit_mono := fun _ _ _ _ _ _ ⟨m', h1, hq⟩ hi => ⟨m', h1, hi _ _ hq⟩
+    envDest_mono := fun _ _ _ _ _ _ h f => f _ _ h
+    envInit_empty := fun _ hCore ⟨m', hF, hq⟩ => ⟨m', hF, hq, hF _ _ _ hCore⟩ }
+
+private theorem nvPosTcStOk (slabPtr : BitVec 64) :
+    SfTcStateFrameOk slabPtr nvPosStInitSpecAny nvPosStDestSpecAny nvPosStMem nvPosScratchOwnAny :=
+  { stInit_mono := fun _ _ _ _ _ _ ⟨h1, m', h2, h3, hq⟩ hi => ⟨h1, m', h2, h3, hi _ _ hq⟩
+    stDest_mono := fun _ _ _ _ _ _ ⟨m', h1, h2, hq⟩ hi => ⟨m', h1, h2, hi _ _ hq⟩
+    stInit_header := fun h => ⟨region (_ + 24#64) 192, h⟩
+    stInit_pres := fun _ hCore hOwn ⟨h1, m', hF, hK, hq⟩ =>
+      ⟨h1, m', hF, hK, hq, fun _ => ⟨hF _ _ hCore, fun bp hbp => hK bp (hOwn bp hbp)⟩⟩
+    stDest_pres := fun hCore hOwn ⟨m', hF, hK, hq⟩ =>
+      ⟨m', hF, hK, hq,
+       let ⟨H', hLe', hm'⟩ := hF _ _ _ _ _ hCore
+       ⟨H', hLe', hm', fun bp hbp => hK bp (hOwn bp hbp)⟩⟩ }
+
+private theorem nvPosStepOk (slabPtr envRaw stRaw declsPtr hooks : BitVec 64) :
+    SfLoopStepSoundCastB LkAxiomIsCanonStd3 nvPosStMem (emp : Mem 64 → Prop)
+      (SfScratchOwned nvPosScratchOwnAny [(216#64, stRaw)])
+      nvPosDeclStepSpecAny nvPosDeclStepSpecAny slabPtr 0#64 stRaw envRaw declsPtr hooks := by
+  intro idx p ps d ds budSub bud oc lkenv env H F_used m Q hInv hSup hPol hLive hKeep hMem hPre
+  rcases hPre with ⟨m', hStep0, hq0⟩ | hq1
+  · refine Or.inl ⟨m', hStep0, hq0, fun _ => ?_⟩
+    exact hStep0 envRaw declsPtr idx ps d ds budSub bud oc lkenv env H F_used
+      hInv hSup hPol hLive hKeep hMem
+  · exact Or.inr ⟨hq1, fun h0 => absurd h0 (by decide)⟩
+
+private theorem nvPosRtInitFile (filePtr slabPtr : BitVec 64) (bs : List UInt8)
+    {m : Mem 64} {K : Post []}
+    (hFile : ∃ Rf, (bytes filePtr bs ⋆ region slabPtr sfSlabLen ⋆ Rf) m)
+    (hS : ∃ mR : Mem 64, (region slabPtr sfSlabLen ⋆ Eq mR) m ∧
+      ∀ m', (MultiHeapInv slabPtr [] AllocMap.empty ⋆
+        region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆ Eq mR) m' → K () m') :
+    ∃ mR : Mem 64, (region slabPtr sfSlabLen ⋆ Eq mR) m ∧
+      ∀ m', (MultiHeapInv slabPtr [] AllocMap.empty ⋆
+        region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆ Eq mR) m' →
+        K () m' ∧ ∃ Rf', (MultiHeapInv slabPtr [] AllocMap.empty ⋆
+          region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆ bytes filePtr bs ⋆ Rf') m' := by
+  obtain ⟨mR0, hm0, hk0⟩ := hS
+  obtain ⟨Rf, hRf⟩ := hFile
+  obtain ⟨mS1, mR1, hu1, hd1, hS1, hR1⟩ := sep_iff.mp (by fperm hRf :
+    (region slabPtr sfSlabLen ⋆ (bytes filePtr bs ⋆ Rf)) _)
+  obtain ⟨mS0, mR0', hu0, hd0, hS0, hR0'⟩ := sep_iff.mp hm0
+  subst hR0'
+  have hmEq : mR0 = mR1 := by
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    by_cases hk : ∃ i : Nat, i < sfSlabLen ∧ k = slabPtr + BitVec.ofNat 64 i
+    · have h0in : k ∈ mS0 := (region_mem_iff hS0 k).mpr hk
+      have h1in : k ∈ mS1 := (region_mem_iff hS1 k).mpr hk
+      have h0n : k ∉ mR0 := fun hm =>
+        (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd0 k)
+          (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨h0in, hm⟩)
+      have h1n : k ∉ mR1 := fun hm =>
+        (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd1 k)
+          (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨h1in, hm⟩)
+      rw [Std.ExtHashMap.getElem?_eq_none h0n, Std.ExtHashMap.getElem?_eq_none h1n]
+    · have h0n : k ∉ mS0 := fun hm => hk ((region_mem_iff hS0 k).mp hm)
+      have h1n : k ∉ mS1 := fun hm => hk ((region_mem_iff hS1 k).mp hm)
+      have huEq := congrArg (fun x : Mem 64 => x[k]?) (hu0.trans hu1.symm)
+      simp only [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
+        Std.ExtHashMap.getElem?_eq_none h0n, Std.ExtHashMap.getElem?_eq_none h1n] at huEq
+      simpa using huEq
+  subst hmEq
+  refine ⟨mR0, hm0, fun m' hm' => ⟨hk0 m' hm', Rf, ?_⟩⟩
+  have h1 : ((MultiHeapInv slabPtr [] AllocMap.empty ⋆
+      region (slabPtr + 1600#64) (sfSlabLen - 1600)) ⋆ Eq mR0) m' := by fperm hm'
+  have h2 := sep_mono_r (fun _ h => h ▸ hR1) h1
+  fperm h2
+
+private theorem nvPosAddRegFile (filePtr slabPtr : BitVec 64) (bs : List UInt8)
+    {m : Mem 64} {K : Post [i64]}
+    (hFile : ∃ Rf, (MultiHeapInv slabPtr [] AllocMap.empty ⋆
+      region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆ bytes filePtr bs ⋆ Rf) m)
+    (hS : nvPosAddRegSpecAny (slabPtr, slabPtr + 1600#64, BitVec.ofNat 64 sfSlabLen - 1600#64, ())
+      m K (fun _ _ _ _ => False)) :
+    nvPosAddRegSpecAny (slabPtr, slabPtr + 1600#64, BitVec.ofNat 64 sfSlabLen - 1600#64, ()) m
+      (fun (ok, ()) m' => K (ok, ()) m' ∧
+        (ok ≠ 0#64 →
+          ∃ regs live Rf', (MultiHeapInv slabPtr regs live ⋆ bytes filePtr bs ⋆ Rf') m'))
+      (fun _ _ _ _ => False) := by
+  rcases hS with ⟨regs, live, m', hF, hq⟩ | hq
+  · obtain ⟨Rf, hRf⟩ := hFile
+    exact Or.inl ⟨regs, live, m', hF, hq, fun _ => ⟨regs, live, Rf, hF filePtr bs Rf hRf⟩⟩
+  · exact Or.inr ⟨hq, fun hne => absurd rfl hne⟩
+
+private theorem nvPosMalAbPres (filePtr slabPtr : BitVec 64) (bs : List UInt8)
+    {m : Mem 64} {K : Post [i64]}
+    (hFile : ∃ regs live Rf, (MultiHeapInv slabPtr regs live ⋆ bytes filePtr bs ⋆ Rf) m)
+    (hS : nvPosMalSpecAny (slabPtr, 88#64, ()) m K (fun _ _ _ _ => False)) :
+    nvPosMalSpecAny (slabPtr, 88#64, ()) m
+      (fun (ab, ()) m1 => K (ab, ()) m1 ∧
+        (ab ≠ 0#64 → ∃ Rf1, (bytes filePtr bs ⋆ region ab 88 ⋆ Rf1) m1))
+      (fun _ _ _ _ => False) := by
+  obtain ⟨h1, p, m', hne, hF1, hF2, hK, hNew, hq⟩ := hS
+  obtain ⟨regs, live, Rf, hRf⟩ := hFile
+  exact ⟨h1, p, m', hne, hF1, hF2, hK, hNew, hq, fun _ => ⟨Rf, hF2 regs live filePtr bs Rf hRf⟩⟩
+
+private theorem nvPosModeVSetup (slabPtr : BitVec 64) (H1 : LkHeapMap) (declsPtr : BitVec 64)
+    (ptrs : List (BitVec 64)) (blk : BitVec 64) {m : Mem 64} {K : Post [i32]}
+    (hF1 : ∃ F1, (LkLiveHeapInvCore slabPtr H1 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆
+      region blk 448 ⋆ F1) m)
+    (hS : nvPosStInitSpecAny (blk, slabPtr, 0#64, 0#64, ()) m K (fun _ _ _ _ => False)) :
+    nvPosStInitSpecAny (blk, slabPtr, 0#64, 0#64, ()) m
+      (fun (ok, ()) m2 => K (ok, ()) m2 ∧
+        (ok ≠ 0#32 → ∃ F2, (LkLiveHeapInvCore slabPtr H1 ⋆ SfDeclsArrayMem declsPtr 0 ptrs ⋆
+          region (blk + 216#64) 184 ⋆ F2) m2))
+      (fun _ _ _ _ => False) := by
+  obtain ⟨h1, m', hF, hK, hq⟩ := hS
+  obtain ⟨F1, hmF⟩ := hF1
+  have hsp1 : region blk 448 = (region blk 216 ⋆ region (blk + 216#64) 232) :=
+    region_split (a := blk) (n1 := 216) (n2 := 232) (by decide)
+  have hsp2 : region (blk + 216#64) 232 =
+      (region (blk + 216#64) 184 ⋆ region ((blk + 216#64) + 184#64) 48) :=
+    region_split (a := blk + 216#64) (n1 := 184) (n2 := 48) (by decide)
+  rw [hsp1, hsp2] at hmF
+  have hmCore : (LkLiveHeapInvCore slabPtr H1 ⋆ region blk 216 ⋆
+      (SfDeclsArrayMem declsPtr 0 ptrs ⋆ region (blk + 216#64) 184 ⋆
+        region ((blk + 216#64) + 184#64) 48 ⋆ F1)) m := by fperm hmF
+  have hm' := hF H1 _ hmCore
+  exact ⟨h1, m', hF, hK, hq, fun _ =>
+    ⟨nvPosStMem blk slabPtr 0#64 0#64 ⋆ region ((blk + 216#64) + 184#64) 48 ⋆ F1, by fperm hm'⟩⟩
+
+/-- **Genuinely Positive Non-Vacuity Witness (`nv_sfUnivArenaRuntimeBridge_inhabited`,
+`[P0-5, R2-P1-1]`):**
+Constructively inhabits `SfUnivArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γ Ψ` with ZERO `∧ False`,
+ZERO `ScratchOwn := False` / `StInitMem := False`, genuinely non-null allocating `S_mal`, genuinely
+initializing `S_envInit` / `S_stInit` (`ok = 1#32` with inhabited 216-byte `nvPosStMem`), positive
+`ok = 1#64` + terminating `ok = 0#64` `S_addReg`, and positive `S_decl` genuinely firing
+`rc = 0#32`! -/
 theorem nv_sfUnivArenaRuntimeBridge_inhabited (ro : RoState) (Ψ : CodeSpecEnv) :
     ∃ (Γ : Env), Nonempty (SfUnivArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γ Ψ) := by
   let S_rtInit : Spec [i64] [] := fun (rt, ()) m Q _ =>
     ∃ mR : Mem 64, (region rt sfSlabLen ⋆ Eq mR) m ∧
       ∀ m', (MultiHeapInv rt [] AllocMap.empty ⋆
         region (rt + 1600#64) (sfSlabLen - 1600) ⋆ Eq mR) m' → Q () m'
-  let S_addReg : Spec [i64, i64, i64] [i64] := fun _ m Q _ => Q (0#64, ()) m
   let S_rtDest : Spec [i64] [] := fun _ m Q _ => Q () m
-  let S_mal : Spec [i64, i64] [i64] := fun _ m Q _ => Q (0#64, ()) m
-  let S_free : Spec [i64, i64] [] := fun _ m Q _ => Q () m
-  let S_decMv : Spec [i64, i64, i64] [i32] := fun _ m Q _ => Q (13#32, ()) m
-  let S_modeV : Spec [i64, i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (13#32, ()) m
-  let S_envInit : Spec [i64, i32] [] := fun _ m Q _ => Q () m ∧ False
+  let S_decMv : Spec [i64, i64, i64] [i32] := fun _ m Q _ => Q (0#32, ()) m
+  let S_modeV : Spec [i64, i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (0#32, ()) m
   let S_envDest : Spec [i64, i64] [] := fun _ m Q _ => Q () m
-  let S_stInit : Spec [i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (0#32, ()) m
-  let S_stDest : Spec [i64] [] := fun _ m Q _ => Q () m
-  let S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32] := fun _ m Q _ => Q (13#32, ()) m
   let S_freeMv : Spec [i64, i64] [] := fun _ m Q _ => Q () m
   let S_freeArr : Spec [i64, i64, i64] [] := fun _ m Q _ => Q () m
   let Γ : Env := fun _ _ _ _ _ _ _ => True
   refine ⟨Γ, ⟨{
     S_rtInit := S_rtInit
-    S_addReg := S_addReg
+    S_addReg := nvPosAddRegSpecAny
     S_rtDest := S_rtDest
-    S_mal := S_mal
-    S_free := S_free
+    S_mal := nvPosMalSpecAny
+    S_free := nvPosFreeSpecAny
     S_decMv := S_decMv
     S_modeV := S_modeV
-    S_envInit := S_envInit
+    S_envInit := nvPosEnvInitSpecAny
     S_envDest := S_envDest
-    S_stInit := S_stInit
-    S_stDest := S_stDest
-    S_declIn := S_decl
-    S_declOut := S_decl
+    S_stInit := nvPosStInitSpecAny
+    S_stDest := nvPosStDestSpecAny
+    S_declIn := nvPosDeclStepSpecAny
+    S_declOut := nvPosDeclStepSpecAny
     S_freeMv := S_freeMv
     S_freeArr := S_freeArr
-    ScratchPad := fun _ _ m => m = ∅
-    ScratchOwn := fun _ _ _ => False
-    StInitMem := fun _ _ _ _ _ => False
+    ScratchPad := fun _ _ => emp
+    ScratchOwn := nvPosScratchOwnAny
+    StInitMem := nvPosStMem
     hRiM := fun _ _ _ _ _ _ ⟨Rf, hm, hk⟩ f => ⟨Rf, hm, fun m' hm' => f _ m' (hk m' hm')⟩
-    hArM := fun _ _ _ _ _ _ h f => f _ _ h
+    hArM := fun _ _ _ _ _ _ h f =>
+      h.elim (fun ⟨r, l, m', hF, hq⟩ => Or.inl ⟨r, l, m', hF, f _ _ hq⟩)
+      (fun hq => Or.inr (f _ _ hq))
     hRdM := fun _ _ _ _ _ _ h f => f _ _ h
     hDmM := fun _ _ _ _ _ _ h f => f _ _ h
     hMvM := fun _ _ _ _ _ _ h f => f _ _ h
     hFmM := fun _ _ _ _ _ _ h f => f _ _ h
     hFaM := fun _ _ _ _ _ _ h f => f _ _ h
-    hOutM := fun _ _ _ _ _ _ h f => f _ _ h
+    hOutM := fun _ _ _ _ _ _ h f => h.elim (fun ⟨m', hS, hq⟩ => Or.inl ⟨m', hS, f _ _ hq⟩)
+      (fun hq => Or.inr (f _ _ hq))
     hRtInit := fun _ _ _ _ _ => trivial
     hAddReg := fun _ _ _ _ _ => trivial
     hRtDest := fun _ _ _ _ _ => trivial
     hRun := fun _ _ _ _ _ => trivial
-    hRtInitFile := fun filePtr slabPtr bs _ _ _ _ hFile ⟨mR0, hm0, hk0⟩ => by
-      obtain ⟨Rf, hRf⟩ := hFile
-      obtain ⟨mS1, mR1, hu1, hd1, hS1, hR1⟩ := sep_iff.mp (by fperm hRf :
-        (region slabPtr sfSlabLen ⋆ (bytes filePtr bs ⋆ Rf)) _)
-      obtain ⟨mS0, mR0', hu0, hd0, hS0, hR0'⟩ := sep_iff.mp hm0
-      subst hR0'
-      have hmEq : mR0 = mR1 := by
-        apply Std.ExtHashMap.ext_getElem?; intro k
-        by_cases hk : ∃ i : Nat, i < sfSlabLen ∧ k = slabPtr + BitVec.ofNat 64 i
-        · have h0in : k ∈ mS0 := (region_mem_iff hS0 k).mpr hk
-          have h1in : k ∈ mS1 := (region_mem_iff hS1 k).mpr hk
-          have h0n : k ∉ mR0 := fun hm =>
-            (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd0 k)
-              (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨h0in, hm⟩)
-          have h1n : k ∉ mR1 := fun hm =>
-            (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd1 k)
-              (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨h1in, hm⟩)
-          rw [Std.ExtHashMap.getElem?_eq_none h0n, Std.ExtHashMap.getElem?_eq_none h1n]
-        · have h0n : k ∉ mS0 := fun hm => hk ((region_mem_iff hS0 k).mp hm)
-          have h1n : k ∉ mS1 := fun hm => hk ((region_mem_iff hS1 k).mp hm)
-          have huEq := congrArg (fun x : Mem 64 => x[k]?) (hu0.trans hu1.symm)
-          simp only [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
-            Std.ExtHashMap.getElem?_eq_none h0n, Std.ExtHashMap.getElem?_eq_none h1n] at huEq
-          simpa using huEq
-      subst hmEq
-      refine ⟨mR0, hm0, fun m' hm' => ⟨hk0 m' hm', Rf, ?_⟩⟩
-      have h1 : ((MultiHeapInv slabPtr [] AllocMap.empty ⋆
-          region (slabPtr + 1600#64) (sfSlabLen - 1600)) ⋆ Eq mR0) m' := by fperm hm'
-      have h2 := sep_mono_r (fun _ h => h ▸ hR1) h1
-      fperm h2
-    hAddRegFile := fun _ _ _ _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-    hMalAbPres := fun _ _ _ _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-    hFileHeap := fun _ =>
-      { mheap :=
-          { mal_mono := fun _ _ _ _ _ _ h f => f _ _ h
-            free_mono := fun _ _ _ _ _ _ h f => f _ _ h
-            own_local := fun _ _ => fun _ _ _ hOwn => False.elim hOwn
-            mal_pres := fun _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-            free_pres := fun _ _ _ hOwn _ _ _ => False.elim hOwn }
-        envInit_mono := fun _ _ _ _ _ _ ⟨_, hf⟩ _ => False.elim hf
-        envDest_mono := fun _ _ _ _ _ _ h f => f _ _ h
-        envInit_empty := fun _ _ ⟨_, hf⟩ => False.elim hf }
-    hTcSt := fun _ =>
-      { stInit_mono := fun _ _ _ _ _ _ h f => f _ _ h
-        stDest_mono := fun _ _ _ _ _ _ h f => f _ _ h
-        stInit_header := fun h => False.elim h
-        stInit_pres := fun _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-        stDest_pres := fun hm _ _ => by
-          obtain ⟨_, _, _, _, h1, _⟩ :=
-            sep_iff.mp (by fperm hm : ((fun _ : Mem 64 => False) ⋆ _) _)
-          exact False.elim h1 }
-    hStep := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hPre =>
-      ⟨hPre, fun h0 => absurd h0 (by decide)⟩
+    hRtInitFile := fun filePtr slabPtr bs {_ _} _ _ hFile hS =>
+      nvPosRtInitFile filePtr slabPtr bs hFile hS
+    hAddRegFile := fun filePtr slabPtr bs {_ _} hFile hS =>
+      nvPosAddRegFile filePtr slabPtr bs hFile hS
+    hMalAbPres := fun filePtr slabPtr bs {_ _} hFile hS =>
+      nvPosMalAbPres filePtr slabPtr bs hFile hS
+    hFileHeap := nvPosFileHeapOk
+    hTcSt := nvPosTcStOk
+    hStep := fun slabPtr envRaw stRaw declsPtr => nvPosStepOk slabPtr envRaw stRaw declsPtr 0#64
     hSafeTerm := fun bs filePtr slabPtr m _ _ _ hm _ => by
-      have hMk : lkSfCheckArenaNativeSpec S_rtInit S_addReg
-          (lkSfRunArenaDecodedSpec S_mal S_free (univDecodeFileSpec lkDecodeModel) S_decMv S_modeV
-            (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
-              (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest S_decl))
+      have hMk : lkSfCheckArenaNativeSpec S_rtInit nvPosAddRegSpecAny
+          (lkSfRunArenaDecodedSpec nvPosMalSpecAny nvPosFreeSpecAny
+            (univDecodeFileSpec lkDecodeModel) S_decMv S_modeV
+            (lkSfCheckFileFromEmptySpec nvPosMalSpecAny nvPosFreeSpecAny
+              nvPosEnvInitSpecAny S_envDest
+              (lkSfCheckDeclsHooksSpec nvPosMalSpecAny nvPosFreeSpecAny
+                nvPosStInitSpecAny nvPosStDestSpecAny nvPosDeclStepSpecAny))
             S_freeMv S_freeArr)
           S_rtDest
           (slabPtr, BitVec.ofNat 64 sfSlabLen, filePtr, BitVec.ofNat 64 bs.length, 0#64, 0#64, ()) m
@@ -817,7 +1294,7 @@ theorem nv_sfUnivArenaRuntimeBridge_inhabited (ro : RoState) (Ψ : CodeSpecEnv) 
         · rw [ite_eq_right hsp]
           obtain ⟨mS, mB, hu, hd, hS, _⟩ := sep_iff.mp (by fperm hm :
             (region slabPtr sfSlabLen ⋆ bytes filePtr bs) m)
-          exact ⟨mB, sep_iff.mpr ⟨mS, mB, hu, hd, hS, rfl⟩, fun _ _ => trivial⟩
+          exact ⟨mB, sep_iff.mpr ⟨mS, mB, hu, hd, hS, rfl⟩, fun _ _ => Or.inr trivial⟩
       exact ⟨fun _ => hMk, fun _ => hMk⟩ }⟩⟩
 
 private theorem cell64_sep_loadBytes {a v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -827,119 +1304,75 @@ private theorem cell64_sep_loadBytes {a v : BitVec 64} {R : Mem 64 → Prop} {m 
   rw [← hlen]
   exact loadBytes_sep_At (by omega) hm
 
-/-- **Positive Mode-V Non-Vacuity Witness
-(`nv_sfUnivModeVArenaRuntimeBridge_inhabited`, `[P0-5]`):**
-Constructively inhabits `SfUnivModeVArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γ Ψ` on a concrete
-environment `Γ` where `sfWriteOptU64` writes `0#64` to `outHitsPtr`, `S_rtInit` genuinely splits
-`region slabPtr sfSlabLen`, and the postcondition genuinely loads the 8 written bytes from `m'`
-via `loadBytes_sep_At`, proving the Mode-V arena bridge has ZERO hidden contradictions! -/
+/-- **Genuinely Positive Mode-V Non-Vacuity Witness
+(`nv_sfUnivModeVArenaRuntimeBridge_inhabited`, `[P0-5, R2-P1-1]`):**
+Constructively inhabits `SfUnivModeVArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γ Ψ` with ZERO
+`∧ False`, ZERO `ScratchOwn := False` / `StInitMem := False`, genuinely non-null allocating
+`S_mal`, genuinely initializing `S_envInit` / `S_stInit` (`ok = 1#32`, `nvPosStMem`, splitting
+`region blk 448` via `region_split`), genuinely `mrc = 0#32` `S_decMv`, positive `S_decl` firing
+`rc = 0#32`, and real `sfWriteOptU64` + `loadBytes_sep_At` output loading! -/
 theorem nv_sfUnivModeVArenaRuntimeBridge_inhabited (ro : RoState) (Ψ : CodeSpecEnv) :
     ∃ (Γ : Env), Nonempty (SfUnivModeVArenaRuntimeBridge LkAxiomIsCanonStd3 ro Γ Ψ) := by
   let S_rtInit : Spec [i64] [] := fun (rt, ()) m Q _ =>
     ∃ mR : Mem 64, (region rt sfSlabLen ⋆ Eq mR) m ∧
       ∀ m', (MultiHeapInv rt [] AllocMap.empty ⋆
         region (rt + 1600#64) (sfSlabLen - 1600) ⋆ Eq mR) m' → Q () m'
-  let S_addReg : Spec [i64, i64, i64] [i64] := fun _ m Q _ => Q (0#64, ()) m
   let S_rtDest : Spec [i64] [] := fun _ m Q _ => Q () m
-  let S_mal : Spec [i64, i64] [i64] := fun _ m Q _ => Q (0#64, ()) m
-  let S_free : Spec [i64, i64] [] := fun _ m Q _ => Q () m
-  let S_decMv : Spec [i64, i64, i64] [i32] := fun _ m Q _ => Q (13#32, ()) m
-  let S_envInit : Spec [i64, i32] [] := fun _ m Q _ => Q () m ∧ False
+  let S_decMv : Spec [i64, i64, i64] [i32] := fun _ m Q _ => Q (0#32, ()) m
   let S_envDest : Spec [i64, i64] [] := fun _ m Q _ => Q () m
-  let S_stInit : Spec [i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (0#32, ()) m
-  let S_stDest : Spec [i64] [] := fun _ m Q _ => Q () m
   let S_hkInit : Spec [i64, i64, i64, i32] [] := fun _ m Q _ => Q () m
-  let S_decl : Spec [i64, i64, i64, i64, i32, i64] [i32] := fun _ m Q _ => Q (13#32, ()) m
   let S_freeMv : Spec [i64, i64] [] := fun _ m Q _ => Q () m
   let S_freeArr : Spec [i64, i64, i64] [] := fun _ m Q _ => Q () m
   let Γ : Env := fun _ _ _ _ _ _ _ => True
   refine ⟨Γ, ⟨{
     S_rtInit := S_rtInit
-    S_addReg := S_addReg
+    S_addReg := nvPosAddRegSpecAny
     S_rtDest := S_rtDest
-    S_mal := S_mal
-    S_free := S_free
+    S_mal := nvPosMalSpecAny
+    S_free := nvPosFreeSpecAny
     S_decMv := S_decMv
-    S_envInit := S_envInit
+    S_envInit := nvPosEnvInitSpecAny
     S_envDest := S_envDest
-    S_stInit := S_stInit
-    S_stDest := S_stDest
+    S_stInit := nvPosStInitSpecAny
+    S_stDest := nvPosStDestSpecAny
     S_hkInit := S_hkInit
-    S_declIn := S_decl
-    S_declOut := S_decl
+    S_declIn := nvPosDeclStepSpecAny
+    S_declOut := nvPosDeclStepSpecAny
     S_freeMv := S_freeMv
     S_freeArr := S_freeArr
-    ScratchPad := fun _ _ m => m = ∅
-    ScratchOwn := fun _ _ _ => False
-    StInitMem := fun _ _ _ _ _ => False
+    ScratchPad := fun _ _ => emp
+    ScratchOwn := nvPosScratchOwnAny
+    StInitMem := nvPosStMem
     hRiM := fun _ _ _ _ _ _ ⟨Rf, hm, hk⟩ f => ⟨Rf, hm, fun m' hm' => f _ m' (hk m' hm')⟩
-    hArM := fun _ _ _ _ _ _ h f => f _ _ h
+    hArM := fun _ _ _ _ _ _ h f =>
+      h.elim (fun ⟨r, l, m', hF, hq⟩ => Or.inl ⟨r, l, m', hF, f _ _ hq⟩)
+      (fun hq => Or.inr (f _ _ hq))
     hRdM := fun _ _ _ _ _ _ h f => f _ _ h
     hDmM := fun _ _ _ _ _ _ h f => f _ _ h
     hHkM := fun _ _ _ _ _ _ h f => f _ _ h
     hFmM := fun _ _ _ _ _ _ h f => f _ _ h
     hFaM := fun _ _ _ _ _ _ h f => f _ _ h
-    hOutM := fun _ _ _ _ _ _ h f => f _ _ h
+    hOutM := fun _ _ _ _ _ _ h f => h.elim (fun ⟨m', hS, hq⟩ => Or.inl ⟨m', hS, f _ _ hq⟩)
+      (fun hq => Or.inr (f _ _ hq))
     hRtInit := fun _ _ _ _ _ => trivial
     hAddReg := fun _ _ _ _ _ => trivial
     hRtDest := fun _ _ _ _ _ => trivial
     hRun := fun _ _ _ _ _ => trivial
-    hRtInitFile := fun filePtr slabPtr bs _ _ _ _ hFile ⟨mR0, hm0, hk0⟩ => by
-      obtain ⟨Rf, hRf⟩ := hFile
-      obtain ⟨mS1, mR1, hu1, hd1, hS1, hR1⟩ := sep_iff.mp (by fperm hRf :
-        (region slabPtr sfSlabLen ⋆ (bytes filePtr bs ⋆ Rf)) _)
-      obtain ⟨mS0, mR0', hu0, hd0, hS0, hR0'⟩ := sep_iff.mp hm0
-      subst hR0'
-      have hmEq : mR0 = mR1 := by
-        apply Std.ExtHashMap.ext_getElem?; intro k
-        by_cases hk : ∃ i : Nat, i < sfSlabLen ∧ k = slabPtr + BitVec.ofNat 64 i
-        · have h0in : k ∈ mS0 := (region_mem_iff hS0 k).mpr hk
-          have h1in : k ∈ mS1 := (region_mem_iff hS1 k).mpr hk
-          have h0n : k ∉ mR0 := fun hm =>
-            (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd0 k)
-              (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨h0in, hm⟩)
-          have h1n : k ∉ mR1 := fun hm =>
-            (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd1 k)
-              (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨h1in, hm⟩)
-          rw [Std.ExtHashMap.getElem?_eq_none h0n, Std.ExtHashMap.getElem?_eq_none h1n]
-        · have h0n : k ∉ mS0 := fun hm => hk ((region_mem_iff hS0 k).mp hm)
-          have h1n : k ∉ mS1 := fun hm => hk ((region_mem_iff hS1 k).mp hm)
-          have huEq := congrArg (fun x : Mem 64 => x[k]?) (hu0.trans hu1.symm)
-          simp only [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
-            Std.ExtHashMap.getElem?_eq_none h0n, Std.ExtHashMap.getElem?_eq_none h1n] at huEq
-          simpa using huEq
-      subst hmEq
-      refine ⟨mR0, hm0, fun m' hm' => ⟨hk0 m' hm', Rf, ?_⟩⟩
-      have h1 : ((MultiHeapInv slabPtr [] AllocMap.empty ⋆
-          region (slabPtr + 1600#64) (sfSlabLen - 1600)) ⋆ Eq mR0) m' := by fperm hm'
-      have h2 := sep_mono_r (fun _ h => h ▸ hR1) h1
-      fperm h2
-    hAddRegFile := fun _ _ _ _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-    hMalAbPres := fun _ _ _ _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-    hDecMvPres := fun _ _ _ _ _ _ _ _ _ _ _ _ h => ⟨h, fun h0 => absurd h0 (by decide)⟩
-    hFileHeap := fun _ =>
-      { mheap :=
-          { mal_mono := fun _ _ _ _ _ _ h f => f _ _ h
-            free_mono := fun _ _ _ _ _ _ h f => f _ _ h
-            own_local := fun _ _ => fun _ _ _ hOwn => False.elim hOwn
-            mal_pres := fun _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-            free_pres := fun _ _ _ hOwn _ _ _ => False.elim hOwn }
-        envInit_mono := fun _ _ _ _ _ _ ⟨_, hf⟩ _ => False.elim hf
-        envDest_mono := fun _ _ _ _ _ _ h f => f _ _ h
-        envInit_empty := fun _ _ ⟨_, hf⟩ => False.elim hf }
-    hTcSt := fun _ =>
-      { stInit_mono := fun _ _ _ _ _ _ h f => f _ _ h
-        stDest_mono := fun _ _ _ _ _ _ h f => f _ _ h
-        stInit_header := fun h => False.elim h
-        stInit_pres := fun _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
-        stDest_pres := fun hm _ _ => by
-          obtain ⟨_, _, _, _, h1, _⟩ :=
-            sep_iff.mp (by fperm hm : ((fun _ : Mem 64 => False) ⋆ _) _)
-          exact False.elim h1 }
-    hModeVSetup := fun _ _ _ _ _ _ _ _ _ h => ⟨h, fun hne => absurd rfl hne⟩
+    hRtInitFile := fun filePtr slabPtr bs {_ _} _ _ hFile hS =>
+      nvPosRtInitFile filePtr slabPtr bs hFile hS
+    hAddRegFile := fun filePtr slabPtr bs {_ _} hFile hS =>
+      nvPosAddRegFile filePtr slabPtr bs hFile hS
+    hMalAbPres := fun filePtr slabPtr bs {_ _} hFile hS =>
+      nvPosMalAbPres filePtr slabPtr bs hFile hS
+    hDecMvPres := fun _ _ _ _ _ _ H0 _ _ _ hRd hF0 h =>
+      ⟨h, fun _ => ⟨hRd, H0, let ⟨F0, hm0⟩ := hF0; ⟨F0, LkHeapLe.refl H0, hm0⟩⟩⟩
+    hFileHeap := nvPosFileHeapOk
+    hTcSt := nvPosTcStOk
+    hModeVSetup := fun slabPtr H1 declsPtr ptrs blk _ _ _ hF1 hS =>
+      nvPosModeVSetup slabPtr H1 declsPtr ptrs blk hF1 hS
     hHkPres := fun _ _ _ _ _ _ _ _ hF h => ⟨h, hF⟩
-    hStep := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hPre =>
-      ⟨hPre, fun h0 => absurd h0 (by decide)⟩
+    hStep := fun slabPtr hooks envRaw stRaw declsPtr =>
+      nvPosStepOk slabPtr envRaw stRaw declsPtr hooks
     hSafeTerm := fun bs mv filePtr mvPtr slabPtr outHitsPtr m _ _ _ _ _ hm _ => by
       have hCont : ∀ (m0 : Mem 64),
           (bytes filePtr bs ⋆ bytes mvPtr mv ⋆ region slabPtr sfSlabLen ⋆
@@ -947,17 +1380,24 @@ theorem nv_sfUnivModeVArenaRuntimeBridge_inhabited (ro : RoState) (Ψ : CodeSpec
           (if slabPtr = 0#64 ∨ (BitVec.ofNat 64 sfSlabLen).ult 4096#64 = true then
             ∃ outBs : List UInt8, m0.loadBytes outHitsPtr 8 = some outBs
           else lkCps S_rtInit (slabPtr, ()) (fun () m1 =>
-            lkCps S_addReg (slabPtr, slabPtr + 1600#64, BitVec.ofNat 64 sfSlabLen - 1600#64, ())
+            lkCps nvPosAddRegSpecAny
+              (slabPtr, slabPtr + 1600#64, BitVec.ofNat 64 sfSlabLen - 1600#64, ())
               (fun (ok, ()) m2 =>
                 if ok = 0#64 then lkCps S_rtDest (slabPtr, ())
                   (fun () m3 => ∃ outBs : List UInt8, m3.loadBytes outHitsPtr 8 = some outBs) m2
                 else lkCps
-                  (lkSfRunArenaDecodedSpec S_mal S_free (univDecodeFileSpec lkDecodeModel) S_decMv
-                    (lkSfCheckFileModeVSpec ro S_mal S_free S_stInit S_stDest S_hkInit
-                      (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
-                        (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest S_decl)))
-                    (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
-                      (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest S_decl))
+                  (lkSfRunArenaDecodedSpec nvPosMalSpecAny nvPosFreeSpecAny
+                    (univDecodeFileSpec lkDecodeModel) S_decMv
+                    (lkSfCheckFileModeVSpec ro nvPosMalSpecAny nvPosFreeSpecAny
+                      nvPosStInitSpecAny nvPosStDestSpecAny S_hkInit
+                      (lkSfCheckFileFromEmptySpec nvPosMalSpecAny nvPosFreeSpecAny
+                        nvPosEnvInitSpecAny S_envDest
+                        (lkSfCheckDeclsHooksSpec nvPosMalSpecAny nvPosFreeSpecAny
+                          nvPosStInitSpecAny nvPosStDestSpecAny nvPosDeclStepSpecAny)))
+                    (lkSfCheckFileFromEmptySpec nvPosMalSpecAny nvPosFreeSpecAny
+                      nvPosEnvInitSpecAny S_envDest
+                      (lkSfCheckDeclsHooksSpec nvPosMalSpecAny nvPosFreeSpecAny
+                        nvPosStInitSpecAny nvPosStDestSpecAny nvPosDeclStepSpecAny))
                     S_freeMv S_freeArr)
                   (slabPtr, filePtr, BitVec.ofNat 64 bs.length, mvPtr, outHitsPtr, ())
                   (fun (rc, ()) m3 => ∃ (leaked : BitVec 64) (Rl : Mem 64 → Prop),
@@ -971,11 +1411,11 @@ theorem nv_sfUnivModeVArenaRuntimeBridge_inhabited (ro : RoState) (Ψ : CodeSpec
           exact cell64_sep_loadBytes (by fperm hm0 : (cell64 outHitsPtr 0#64 ⋆
             (bytes filePtr bs ⋆ bytes mvPtr mv ⋆ region slabPtr sfSlabLen)) m0)
         · rw [ite_eq_right hsp]
-          dsimp only [lkCps, S_rtInit, S_addReg, S_rtDest]
+          dsimp only [lkCps, S_rtInit, nvPosAddRegSpecAny, S_rtDest]
           obtain ⟨mS, mR, hu, hd, hS, hR⟩ := sep_iff.mp (by fperm hm0 :
             (region slabPtr sfSlabLen ⋆
               (cell64 outHitsPtr 0#64 ⋆ bytes filePtr bs ⋆ bytes mvPtr mv)) m0)
-          refine ⟨mR, sep_iff.mpr ⟨mS, mR, hu, hd, hS, rfl⟩, fun m' hm' => ?_⟩
+          refine ⟨mR, sep_iff.mpr ⟨mS, mR, hu, hd, hS, rfl⟩, fun m' hm' => Or.inr ?_⟩
           rw [ite_eq_left rfl]
           have h1 : ((MultiHeapInv slabPtr [] AllocMap.empty ⋆
               region (slabPtr + 1600#64) (sfSlabLen - 1600)) ⋆ Eq mR) m' := by fperm hm'
@@ -984,13 +1424,19 @@ theorem nv_sfUnivModeVArenaRuntimeBridge_inhabited (ro : RoState) (Ψ : CodeSpec
             (MultiHeapInv slabPtr [] AllocMap.empty ⋆
               region (slabPtr + 1600#64) (sfSlabLen - 1600) ⋆
               bytes filePtr bs ⋆ bytes mvPtr mv)) m')
-      have hMk : lkSfCheckArenaNativeSpec S_rtInit S_addReg
-          (lkSfRunArenaDecodedSpec S_mal S_free (univDecodeFileSpec lkDecodeModel) S_decMv
-            (lkSfCheckFileModeVSpec ro S_mal S_free S_stInit S_stDest S_hkInit
-              (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
-                (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest S_decl)))
-            (lkSfCheckFileFromEmptySpec S_mal S_free S_envInit S_envDest
-              (lkSfCheckDeclsHooksSpec S_mal S_free S_stInit S_stDest S_decl))
+      have hMk : lkSfCheckArenaNativeSpec S_rtInit nvPosAddRegSpecAny
+          (lkSfRunArenaDecodedSpec nvPosMalSpecAny nvPosFreeSpecAny
+            (univDecodeFileSpec lkDecodeModel) S_decMv
+            (lkSfCheckFileModeVSpec ro nvPosMalSpecAny nvPosFreeSpecAny
+              nvPosStInitSpecAny nvPosStDestSpecAny S_hkInit
+              (lkSfCheckFileFromEmptySpec nvPosMalSpecAny nvPosFreeSpecAny
+                nvPosEnvInitSpecAny S_envDest
+                (lkSfCheckDeclsHooksSpec nvPosMalSpecAny nvPosFreeSpecAny
+                  nvPosStInitSpecAny nvPosStDestSpecAny nvPosDeclStepSpecAny)))
+            (lkSfCheckFileFromEmptySpec nvPosMalSpecAny nvPosFreeSpecAny
+              nvPosEnvInitSpecAny S_envDest
+              (lkSfCheckDeclsHooksSpec nvPosMalSpecAny nvPosFreeSpecAny
+                nvPosStInitSpecAny nvPosStDestSpecAny nvPosDeclStepSpecAny))
             S_freeMv S_freeArr)
           S_rtDest
           (slabPtr, BitVec.ofNat 64 sfSlabLen, filePtr, BitVec.ofNat 64 bs.length,
@@ -1015,6 +1461,9 @@ end
 #assert_std3 sfUnivModeVArenaDom_bs_mv_kissat
 #assert_std3 SfUnivModeVArenaRuntimeBridge
 #assert_std3 sfUnivModeV_hbodySpec_of_bridge
+#assert_std3 SfUnivModeVAllWavesDriver
+#assert_std3 sfUnivModeVArenaRuntimeBridge_of_allWaves
+#assert_std3 sfUnivModeV_hbodySpec_of_allWaves
 #assert_std3 nv_sfUnivArenaRuntimeBridge_inhabited
 #assert_std3 nv_sfUnivModeVArenaRuntimeBridge_inhabited
 
