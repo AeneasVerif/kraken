@@ -104,6 +104,23 @@ def tbWord (b5 op : BitVec 1) (b40 : BitVec 5) (imm14 : BitVec 14) (rt : BitVec 
 def brRegWord (opc : BitVec 2) (rn : BitVec 5) : BitVec 32 :=
   0b110101100#9 ++ opc ++ 0b11111#5 ++ 0#6 ++ rn ++ 0#5
 
+/-! ## Move wide -/
+
+/-- `MOVN`, `MOVZ`, `MOVK`: `sf opc 100101 hw imm16 Rd` (`opc` 00, 10, 11). -/
+def movWideWord (sf : BitVec 1) (opc : BitVec 2) (hw : BitVec 2) (imm16 : BitVec 16) (rd : BitVec 5) :
+    BitVec 32 :=
+  sf ++ opc ++ 0b100101#6 ++ hw ++ imm16 ++ rd
+
+/-- The `hw` field of a move-wide shift: the shift in units of 16 bits. -/
+def _root_.MovShift.hw {w} : MovShift w → BitVec 2
+  | .LSL0 => 0
+  | .LSL16 => 1
+  | .LSL32 => 2
+  | .LSL48 => 3
+
+/-- A move-wide immediate fits its 16-bit field, as assemblers require (`#0` to `#65535`). -/
+def imm16Fits (v : Int64) : Bool := decide (0 ≤ v.toInt ∧ v.toInt < 65536)
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -114,6 +131,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .B _⟩ | ⟨_, .BL _⟩ | ⟨_, .B_cond _ _⟩ | ⟨_, .CBZ _ _⟩ | ⟨_, .CBNZ _ _⟩ => true
   | ⟨_, .TBZ _ _ _⟩ | ⟨_, .TBNZ _ _ _⟩ => true
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
+  | ⟨_, .MOVZ _ _ _⟩ | ⟨_, .MOVN _ _ _⟩ | ⟨_, .MOVK _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -124,6 +142,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩ => offsetFits 19 (branchOffset val t)
   | ⟨w, .TBZ _ bit t⟩ | ⟨w, .TBNZ _ bit t⟩ => decide (bit < w.bits) && offsetFits 14 (branchOffset val t)
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
+  | ⟨_, .MOVZ _ c _⟩ | ⟨_, .MOVN _ c _⟩ | ⟨_, .MOVK _ c _⟩ => imm16Fits (val c)
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -169,6 +188,18 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨_, .BR r⟩ => [⟨.instr_br, brRegWord 0 (zrField r)⟩]
   | ⟨_, .BLR r⟩ => [⟨.instr_blr, brRegWord 1 (zrField r)⟩]
   | ⟨_, .RET r⟩ => [⟨.instr_ret, brRegWord 2 (zrField r)⟩]
+  | ⟨w, .MOVZ r c sh⟩ =>
+    if imm16Fits (val c) then
+      [⟨.instr_movz, movWideWord (sfBit w) 2 sh.hw (BitVec.ofInt 16 (val c).toInt) (zrField r)⟩]
+    else []
+  | ⟨w, .MOVN r c sh⟩ =>
+    if imm16Fits (val c) then
+      [⟨.instr_movn, movWideWord (sfBit w) 0 sh.hw (BitVec.ofInt 16 (val c).toInt) (zrField r)⟩]
+    else []
+  | ⟨w, .MOVK r c sh⟩ =>
+    if imm16Fits (val c) then
+      [⟨.instr_movk, movWideWord (sfBit w) 3 sh.hw (BitVec.ofInt 16 (val c).toInt) (zrField r)⟩]
+    else []
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -176,6 +207,7 @@ entries); `Proofs/Decode.lean` checks this list against `encode` (`encode_classe
 `translate/prepare.py` checks it against `roots.txt`. -/
 def encoderClasses : List String :=
   ["instr_add_addsub_imm", "instr_b_uncond", "instr_bl", "instr_b_cond", "instr_cbz", "instr_cbnz",
-    "instr_tbz", "instr_tbnz", "instr_br", "instr_blr", "instr_ret"]
+    "instr_tbz", "instr_tbnz", "instr_br", "instr_blr", "instr_ret", "instr_movz", "instr_movn",
+    "instr_movk"]
 
 end KrakenASL
