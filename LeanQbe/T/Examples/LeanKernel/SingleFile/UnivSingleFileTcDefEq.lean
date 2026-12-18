@@ -285,9 +285,8 @@ structure SfDefEqWaveBEdgeGaps (Frame : Type) (InBound : Nat → Prop) (bud : VB
       (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))) →
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')) →
     (∀ {H' S' Fr' Δ' k1 x x' A m' Q'}, k1 ≤ k → invH H' Fr' Δ' lps k1 m' →
       LiveFootprint H' S' → S' x → denVOfHC InBound bud env oc lkenv lps v H' Δ' x x' →
       HasTypeCastB InBound bud env oc lps.length v Δ'.toVCtx x' A →
@@ -333,9 +332,8 @@ structure SfDefEqWaveBEdgeGaps (Frame : Type) (InBound : Nat → Prop) (bud : VB
       (∀ H' S' Δ' k' m', LiveFootprint H0 S' → S' sh → LkHeapLeOn S' H0 H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))) →
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')) →
     (∀ ok res err H' m', BorrowStepH S H0 H' → invH H' Fr Δ lps k m' →
       (ok = true → res = true → False) → Q (ok, res, err, ()) m') →
     ∃ n1 : Nat, leanTcUnitPiLoop Γc rt tc st pool t sh sn Q n1 ind0 m
@@ -388,6 +386,12 @@ structure SfDefEqWaveBEdgeGaps (Frame : Type) (InBound : Nat → Prop) (bud : VB
           IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' A) →
       Q (ok, hv, r, err, ()) m') →
     leanTcEtaExpandIotaReduceRecSpec Γc (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
+  eta_expand_iota_sort_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
+    ∀ {H S Fr k Δ lps e uE m Q}, invH H Fr Δ lps k m → LiveFootprint H S →
+    LiveExprIn H e (.sort uE) →
+    (∀ ok hv r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
+      (ok = true → hv = true → False) → Q (ok, hv, r, err, ()) m') →
+    leanTcEtaExpandIotaReduceRecSpec Γc (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
   try_eta_exp_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
     ∀ {H S Fr k Δ lps t s tE sE t' s' A m Q}, okV lps → invH H Fr Δ lps k m →
     LiveFootprint H S → S t → S s → LiveExprIn H t tE → LiveExprIn H s sE →
@@ -419,6 +423,7 @@ structure SfDefEqWaveBEdgeGaps (Frame : Type) (InBound : Nat → Prop) (bud : VB
         Q' (ok, hv, r, err, ()) m'') →
       Γc "lean__tc_eta_expand_iota_reduce_recursor" t3 tExpOE (rt, tc, x, ()) m' Q'
         (fun _ _ _ _ => False)) →
+    TcCalleeEtaExpandIotaSortH Frame rt tc invH Γc k Δ lps →
     (∀ ok eq err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (ok = true → eq = true → IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') →
@@ -639,6 +644,7 @@ theorem tcLowerDefEqInvH_of_sf2a1_sf2c_sf2d
       exact False.elim (foldl_app_const_ne_sort args1 (.const nm ls1) (fun _ h => by cases h)
         hEq.symm)
   eta_expand_iota_realizes := hEdges.eta_expand_iota_realizes
+  eta_expand_iota_sort_realizes := hEdges.eta_expand_iota_sort_realizes
   try_eta_exp_realizes := hEdges.try_eta_exp_realizes
   try_eta_struct_realizes := hEdges.try_eta_struct_realizes
   lazy_delta_step_realizes := hEdges.lazy_delta_step_realizes
@@ -918,6 +924,7 @@ theorem nv_sf2c_sf2d_and_tcLowerDefEqInvH_inhabited (ro : RoState) :
       is_unit_like_sort_loop_realizes := hd.is_unit_like_sort_loop_realizes
       is_def_eq_binding_realizes := hd.is_def_eq_binding_realizes
       eta_expand_iota_realizes := hd.eta_expand_iota_realizes
+      eta_expand_iota_sort_realizes := hd.eta_expand_iota_sort_realizes
       try_eta_exp_realizes := hd.try_eta_exp_realizes
       try_eta_struct_realizes := hd.try_eta_struct_realizes
       lazy_delta_step_realizes := hd.lazy_delta_step_realizes
