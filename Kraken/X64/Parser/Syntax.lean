@@ -378,6 +378,8 @@ syntax_affixed (suffixes := avx_ps) "sub" : x64_avx_op
 syntax &"movdqu" : x64_avx_op
 /-- Move aligned packed integer values (SSE2). -/
 syntax &"movdqa" : x64_avx_op
+/-- Compare packed 32-bit integers for equality (SSE2). -/
+syntax &"pcmpeqd" : x64_avx_op
 /-- Packed shuffle bytes (SSSE3). -/
 syntax &"pshufb" : x64_avx_op
 /-- Bitwise AND (SSE2). -/
@@ -453,6 +455,10 @@ syntax &"vpandn" : x64_avx3_op
 syntax &"vpor" : x64_avx3_op
 /-- Bitwise XOR. -/
 syntax &"vpxor" : x64_avx3_op
+/-- Compare packed 32-bit integers for equality (AVX/AVX2). -/
+syntax &"vpcmpeqd" : x64_avx3_op
+/-- Permute packed 32-bit integers across lanes using index vector `src1` (AVX2/AVX-512). -/
+syntax &"vpermd" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)
@@ -464,6 +470,13 @@ syntax &"vshufps" : x64_avx3_imm_op
 syntax &"vinserti64x4" : x64_avx3_imm_op
 /-- Permute the 128-bit halves of two 256-bit sources. -/
 syntax &"vperm2i128" : x64_avx3_imm_op
+
+/-- Legacy SSE2 32/64-bit transfer mnemonics (`movd`, `movq`). -/
+declare_syntax_cat x64_mov_gp_op (behavior := both)
+/-- Move doubleword between XMM and 32-bit GPR/memory (preserving upper YMM/ZMM bits). -/
+syntax &"movd" : x64_mov_gp_op
+/-- Move quadword between XMM and 64-bit GPR/memory (preserving upper YMM/ZMM bits). -/
+syntax &"movq" : x64_mov_gp_op
 
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
@@ -604,6 +617,8 @@ syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_a
 syntax withPosition(x64_sse_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
+syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
