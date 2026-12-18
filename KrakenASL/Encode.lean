@@ -159,6 +159,50 @@ def adrpOffset (val : ConstExpr → Int64) : ConstExpr → Int64
 def adrpFits (off : Int64) : Bool :=
   decide (off.toInt % 4096 = 0 ∧ -(2 ^ 32 : Int) ≤ off.toInt ∧ off.toInt < 2 ^ 32)
 
+/-! ## Logical (immediate) -/
+
+/-- `AND`, `ORR`, `EOR`, `ANDS` (immediate): `sf opc 100100 N immr imms Rn Rd`. -/
+def logImmWord (sf : BitVec 1) (opc : BitVec 2) (n : BitVec 1) (immr imms : BitVec 6) (rn rd : BitVec 5) :
+    BitVec 32 :=
+  sf ++ opc ++ 0b100100#6 ++ n ++ immr ++ imms ++ rn ++ rd
+
+/-- The value at width `M` (32 or 64) that the fields `N`, `immr`, `imms` of a logical immediate
+stand for, or none if they are reserved. The element size is `e = 2 ^ len`, where `len` is the
+position of the highest set bit of `N` followed by the complement of `imms`; it must be at least 1,
+with `e ≤ M`. The element is `s + 1` ones, where `s` is the low `len` bits of `imms` and must not
+be `e - 1`, rotated right by the low `len` bits of `immr`. The value is the element repeated
+`M / e` times. -/
+def bitmaskImm (M : Nat) (n : BitVec 1) (immr imms : BitVec 6) : Option (BitVec M) :=
+  let len := Nat.log2 (n ++ ~~~imms).toNat
+  let e := 2 ^ len
+  let s := imms.toNat % e
+  let r := immr.toNat % e
+  if 1 ≤ len ∧ e ≤ M ∧ s + 1 < e then
+    some ((((BitVec.allOnes (s + 1)).setWidth e).rotateRight r).replicate (M / e) |>.setWidth M)
+  else none
+
+/-- The fields `(N, immr, imms)` encoding `v` as a logical immediate at width `M`, if it is one:
+the first found trying `N`, then `imms`, then `immr` in increasing order, so `immr` is the smallest
+(below the element size, as assemblers emit it). -/
+def bitmaskFields (M : Nat) (v : BitVec M) : Option (BitVec 1 × BitVec 6 × BitVec 6) :=
+  let cands := (List.range 2).flatMap fun n => (List.range 64).flatMap fun s => (List.range 64).map fun r =>
+    (BitVec.ofNat 1 n, BitVec.ofNat 6 r, BitVec.ofNat 6 s)
+  cands.find? fun (n, immr, imms) => bitmaskImm M n immr imms == some v
+
+/-- The fields of a logical immediate `c` at width `w`. Kraken takes the low `w` bits of `c`
+(`BitVec.ofInt`); assemblers accept a 32-bit immediate only if its upper 32 bits are all zeros or
+all ones. -/
+def logImmFields (w : RegWidth) (c : Int64) : Option (BitVec 1 × BitVec 6 × BitVec 6) :=
+  if w = .W64 ∨ (-2 ^ 32 ≤ c.toInt ∧ c.toInt < 2 ^ 32) then bitmaskFields w.bits (BitVec.ofInt w.bits c.toInt)
+  else none
+
+/-- The encoding of a logical (immediate) instruction of class `cls` and opcode `opc`, if `c` is a
+logical immediate at width `w`. -/
+def logImmEnc (w : RegWidth) (cls : Cls) (opc : BitVec 2) (rd rn : BitVec 5) (c : Int64) : List Enc :=
+  match logImmFields w c with
+  | some (n, immr, imms) => [⟨cls, logImmWord (sfBit w) opc n immr imms rn rd⟩]
+  | none => []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -173,6 +217,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .MOVZ _ _ _⟩ | ⟨_, .MOVN _ _ _⟩ | ⟨_, .MOVK _ _ _⟩ => true
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | ⟨_, .ADR _ _⟩ | ⟨_, .ADRP _ _⟩ => true
+  | ⟨_, .AND_i _ _ _⟩ | ⟨_, .ORR_i _ _ _⟩ | ⟨_, .EOR_i _ _ _⟩ | ⟨_, .ANDS_i _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -188,6 +233,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | ⟨_, .ADR _ t⟩ => adrFits (branchOffset val t)
   | ⟨_, .ADRP _ t⟩ => adrpFits (adrpOffset val t)
+  | ⟨w, .AND_i _ _ c⟩ | ⟨w, .ORR_i _ _ c⟩ | ⟨w, .EOR_i _ _ c⟩ | ⟨w, .ANDS_i _ _ c⟩ =>
+    (logImmFields w (val c)).isSome
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -279,6 +326,10 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
     if adrpFits off then
       [⟨.instr_adrp, adrWord 1 (BitVec.ofInt 21 (off.toInt / 4096)) (zrField r)⟩]
     else []
+  | ⟨w, .AND_i dst src c⟩ => logImmEnc w .instr_and_log_imm 0 (regField dst) (zrField src) (val c)
+  | ⟨w, .ORR_i dst src c⟩ => logImmEnc w .instr_orr_log_imm 1 (regField dst) (zrField src) (val c)
+  | ⟨w, .EOR_i dst src c⟩ => logImmEnc w .instr_eor_log_imm 2 (regField dst) (zrField src) (val c)
+  | ⟨w, .ANDS_i dst src c⟩ => logImmEnc w .instr_ands_log_imm 3 (zrField dst) (zrField src) (val c)
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -289,6 +340,7 @@ def encoderClasses : List String :=
     "instr_tbz", "instr_tbnz", "instr_br", "instr_blr", "instr_ret", "instr_movz", "instr_movn",
     "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
     "instr_adr", "instr_adrp",
-    "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm"]
+    "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm",
+    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm"]
 
 end KrakenASL

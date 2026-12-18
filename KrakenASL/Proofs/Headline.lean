@@ -6,6 +6,7 @@ public import KrakenASL.Proofs.Adr
 public import KrakenASL.Proofs.Branch
 public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
+public import KrakenASL.Proofs.Logic
 public import KrakenASL.Proofs.MovWide
 
 /-!
@@ -49,6 +50,9 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
     cases src2 with
     | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
     | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+  case AND_i | ORR_i | EOR_i | ANDS_i =>
+    simp only [encode, Instr.inScope, Instr.isEncodable, logImmEnc, Bool.true_and]
+    split <;> simp_all
   all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
   all_goals (try split) <;> simp_all
 
@@ -110,6 +114,10 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case CSNEG => exact Proofs.CondSel.csneg_matches _ _ _ _
     case ADR => exact Proofs.Adr.adr_matches _ _
     case ADRP => exact Proofs.Adr.adrp_matches _ _
+    case AND_i => exact Proofs.Logic.and_imm_matches _ _ _
+    case ORR_i => exact Proofs.Logic.orr_imm_matches _ _ _
+    case EOR_i => exact Proofs.Logic.eor_imm_matches _ _ _
+    case ANDS_i => exact Proofs.Logic.ands_imm_matches _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/
