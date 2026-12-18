@@ -77,6 +77,7 @@ each.
 | `noAlignCheck` | B | misaligned accesses do not fault (GAP-9) | Linux 7.4-rc4 leaves `SCTLR_EL1.A` clear (`INIT_SCTLR_EL1_MMU_ON`) |
 | `littleEndian` | B | user data is little-endian (GAP-11) | Linux 7.4-rc4 leaves `SCTLR_EL1.E0E` clear (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM |
 | `noPointerCheck` | B | checked pointer arithmetic (FEAT_CPA2) is off, so an address is base plus offset (GAP-12) | Linux 7.4-rc4 never writes `SCTLR2_EL1`/`EL2` for the host; on a VHE host this also relies on firmware or reset values (GAP-12) |
+| `noTagCheck` | B | MTE tag-check faults have no effect (GAP-13) | Linux 7.4-rc4 leaves `SCTLR_EL1.TCF0` zero unless the process opts in (`prctl`, `mte.c`) |
 | `noSpe`, `noBrbe` | B | no profiling or branch records (GAP-3) | none: an assumption (real processors implement both; decision 13.3-B would weaken it to "not enabled") |
 | `scaGranule` | C | the atomicity granule is 16 to 64 bytes (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 works around a defect in the spec (`ASL_FINDINGS.md`, finding 1) |
 | `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
@@ -157,7 +158,8 @@ register bits would have to restate. Each is required of every state with the sa
 
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide
-`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck` and `StackAlignChecked`
+`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults` and
+`StackAlignChecked`
 (`EDSCR` for whether the processor is halted in debug state); the implementation choices are those
 `ScaGranuleOK` and `Devpage2OK` constrain. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
@@ -213,6 +215,18 @@ is not checked here (GAP-12). -/
 def NoPointerCheck (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → (EffectiveCPTA ⟨2, 0⟩).run σ' = .ok (⟨1, 0⟩, σ')
 
+/-- **Assumption: MTE tag-check faults have no effect at EL0.** The spec's `AArch64_EffectiveTCF`
+for EL0 is `TCFType_Ignore`, for reads and for writes, in every state with `σ`'s configuration.
+Kraken never faults on a tag mismatch, so it would be unsound for a process with synchronous,
+asynchronous or asymmetric tag checking. The replacement of the spec's memory access enforces this
+(`KrakenTagCheck` in `translate/asl/replacements.asl`: a possibly tag-checked access while tag-check
+faults have an effect is a model failure), and no more is assumed about MTE. Evidence: Linux 7.4-rc4
+enables MTE for EL0 (`SCTLR_EL1.ATA0`, `cpufeature.c`) but leaves `TCF0` zero unless the process
+opts in with `prctl` (`mte.c`). -/
+def NoTagCheckFaults (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → ∀ read : Bool,
+    (AArch64_EffectiveTCF ⟨2, 0⟩ read).run σ' = .ok (.TCFType_Ignore, σ')
+
 /-! ### (C) The processor's implementation choices take values the spec allows -/
 
 /-- **The implementation's single-copy-atomicity granule is 16 to 64 bytes.** The spec's
@@ -266,6 +280,9 @@ structure Inv (σ : St) : Prop where
   littleEndian : LittleEndian σ
   /-- An address is base plus offset (`NoPointerCheck`, `GAPS.md`, GAP-12). -/
   noPointerCheck : NoPointerCheck σ
+  /-- MTE tag-check faults have no effect at EL0 (`NoTagCheckFaults`, `GAPS.md`, GAP-13). Needed
+  for soundness of every load and store. -/
+  noTagCheck : NoTagCheckFaults σ
   /-- The Statistical Profiling Extension and Branch Record Buffer Extension are not implemented:
   their effects (profiling records, branch records) are outside Kraken's state (`GAPS.md`). -/
   noSpe : σ.oracle_IsFeatureImplemented .FEAT_SPE = false

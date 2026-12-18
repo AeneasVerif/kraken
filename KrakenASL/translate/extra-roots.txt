@@ -1,0 +1,3 @@
+# Spec functions our replacements (asl/replacements.asl) call that no
+# instruction class reaches otherwise: slice roots, but not classes.
+AArch64_EffectiveTCF   # KrakenTagCheck: whether tag-check faults have an effect

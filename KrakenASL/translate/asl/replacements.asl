@@ -49,22 +49,39 @@ end;
 // (virtual = physical, `Rel`): an address Kraken does not map takes a
 // level 3 translation fault, as an unmapped page would, through the spec's
 // own abort path. Of the checks dropped, some are excluded by `Inv`
-// (translation, tagging, memory type); permissions, MTE tag checks and
-// watchpoints are not (GAPS.md, GAP-13). Alignment is checked by the
-// caller, `Mem`, which is kept.
+// (translation, tagging, memory type); permissions and watchpoints are not
+// (GAPS.md, GAP-13). MTE tag checks are excluded by `Inv` too, enforced by
+// `KrakenTagCheck` below. Alignment is checked by the caller, `Mem`, which
+// is kept.
 accessor AArch64_MemSingle{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64),
                                                                     accdesc : AccessDescriptor,
                                                                     aligned : boolean
                                                                    ) <=> value : bits(size)
 begin
     getter
+        KrakenTagCheck(accdesc, TRUE);
         KrakenMemCheck(address, size DIV 8, accdesc);
         return KrakenMemRead{size}(address);
     end;
 
     setter
+        KrakenTagCheck(accdesc, FALSE);
         KrakenMemCheck(address, size DIV 8, accdesc);
         KrakenMemWrite{size}(address, value);
+    end;
+end;
+
+// Stands in for the spec's MTE tag check, which the replacement above
+// drops: an access the spec might tag check, while tag-check faults have
+// an effect, is a model failure, so every theorem must show it is not
+// reached. Deliberately broader than the spec: it ignores which accesses
+// are actually tag checked (whether MTE is enabled, PSTATE.TCO, top-byte
+// and TCMA settings, the memory's tag type), so it can only make the
+// theorems claim less.
+func KrakenTagCheck(accdesc : AccessDescriptor, read : boolean)
+begin
+    if accdesc.tagchecked && AArch64_EffectiveTCF(accdesc.el, read) != TCFType_Ignore then
+        unreachable;
     end;
 end;
 

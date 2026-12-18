@@ -319,6 +319,19 @@ theorem witness_noPointerCheck (s : MachineData) (pc : Int64) : NoPointerCheck (
   obtain ⟨-, -, -, -, hf, -⟩ := h
   simp [EffectiveCPTA, IsFeatureImplemented, hf]; rfl
 
+/-- The witness has no tag-check faults: EL0's regime is EL1's, and `SCTLR_EL1.TCF0` is zero. -/
+theorem witness_noTagCheck (s : MachineData) (pc : Int64) : NoTagCheckFaults (witness s pc) := by
+  intro σ' h read
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
+  have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
+  have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
+  simp [AArch64_EffectiveTCF, TranslationRegime, CurrentSecurityState, SecurityStateAtEL, ELUsingAArch32,
+    ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
+    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
+    Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_rec, SCTLR_EL1, Asl.Bits.slice]
+  rw [hs1]; rfl
+
 /-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
 theorem witness_stack (s : MachineData) (pc : Int64) : StackAlignChecked (witness s pc) := by
   refine ⟨bits64 0x10, ?_, by decide⟩
@@ -331,7 +344,7 @@ theorem witness_ok : Satisfiable := by
   intro s p hp
   refine ⟨witness s p.lower, ⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged s _,
     witness_noGcs s _, witness_noAlignCheck s _, witness_littleEndian s _, witness_noPointerCheck s _,
-    rfl, rfl, ⟨by simp [witness], by simp [witness]⟩, .inr rfl⟩,
+    witness_noTagCheck s _, rfl, rfl, ⟨by simp [witness], by simp [witness]⟩, .inr rfl⟩,
     ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack s _)⟩
   intro r; cases r <;> rfl
 

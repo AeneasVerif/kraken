@@ -8,3 +8,4 @@ AArch64_TakeExceptionInDebugState  # external debug
 AArch32_Abort                      # AArch32 state
 AArch32_Undefined                  # AArch32 state
 AArch32_TakeUndefInstrException    # AArch32 state
+ConstrainUnpredictableBits         # reserved TCF value in AArch64_EffectiveTCF (Inv excludes it)

@@ -10,7 +10,8 @@ translated from Arm's files. Everything else is either generated from Arm's file
   everything they reach), sliced and lowered to Lean by `translate/`. Checked by `aslref`'s
   type-checker before lowering, and against `aslref` by the differential test
   (`translate/difftest.py`). The translator (`translate/ocaml/lower.ml`) is trusted to preserve the
-  meaning of what it lowers.
+  meaning of what it lowers. An implementation-defined function with width parameters (only
+  `ConstrainUnpredictableBits`, which is cut) is lowered as an ordinary function, not an oracle.
 - `Generated/Encodings.lean`: each class's encodings and every A64 encoding (`Encoding.all`), read
   from Arm's instruction XML by `translate/encodings.py`.
 
@@ -20,11 +21,12 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | --- | --- | --- |
 | `Asl/Runtime.lean` | ASL's values and operations | follows the ASL reference and `aslref`; differential test |
 | `Asl/Env.lean` | the spec's monad; Kraken's memory in place of the spec's | differential test |
-| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory, fetch) | reviewed; differential test |
+| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory, fetch); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less | reviewed; differential test |
+| `translate/extra-roots.txt` | spec functions the replacements call (slice roots that are not classes) | a missing one fails `aslref`'s type-check |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
 | `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
 | `Encode.lean` | the encoder (`encode`), its scope (`Instr.inScope`) and which constants fit (`Instr.isEncodable`): Kraken's instruction to Arm's class and 32-bit word | the proofs force each word to behave as Kraken says the instruction does; `decode_unique` checks the word against every encoding in Arm's XML; `scope_encoded` ties `encode` to the scope; CI compares the words with GNU as and clang on Kraken's own printed text, for every class (`translate/check-encodings.py`, below) |
-| `Statement.lean` | `Inv` (with `Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `Rel`, `SoundFor`, `StackOK`, `CompleteFor`, `MatchesASL`, `imprecise`, `Instr.excluded`, `ScopeEncoded`, `DecodeUnique`, `Satisfiable` | the statement; reviewed |
+| `Statement.lean` | `Inv` (with `Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `Rel`, `SoundFor`, `StackOK`, `CompleteFor`, `MatchesASL`, `imprecise`, `Instr.excluded`, `ScopeEncoded`, `DecodeUnique`, `Satisfiable` | the statement; reviewed |
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
 instruction: the class is the encoder's; the word is checked against the class's encodings (a

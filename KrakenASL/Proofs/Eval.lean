@@ -140,7 +140,8 @@ theorem _root_.KrakenASL.Inv.of_fixed {σ σ' : St} (h : Inv σ) (hf : σ'.fixed
   exact ⟨hel ▸ h.el0, hnrw ▸ h.aarch64, hfeat ▸ h.aa64, hil ▸ h.legal, hss ▸ h.noStep,
     fun σ'' h'' => h.untagged σ'' (h''.trans hf), fun σ'' h'' => h.noGcs σ'' (h''.trans hf),
     fun σ'' h'' => h.noAlignCheck σ'' (h''.trans hf), fun σ'' h'' => h.littleEndian σ'' (h''.trans hf),
-    fun σ'' h'' => h.noPointerCheck σ'' (h''.trans hf), hfeat ▸ h.noSpe, hfeat ▸ h.noBrbe,
+    fun σ'' h'' => h.noPointerCheck σ'' (h''.trans hf), fun σ'' h'' => h.noTagCheck σ'' (h''.trans hf),
+    hfeat ▸ h.noSpe, hfeat ▸ h.noBrbe,
     by unfold ScaGranuleOK; rw [hidi]; exact h.scaGranule,
     by unfold Devpage2OK; rw [hcu]; exact h.devpage2⟩
 

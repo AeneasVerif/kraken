@@ -45,15 +45,18 @@ value as the alignment. `AllInAlignedQuantity` converts its alignment to `Addres
 `integer{3..64}`. Everywhere else in the shared pseudocode `AddressSize` is a size in **bits**:
 input-address sizes, granule bits, table-index bit positions. The SCA-granule size is in **bytes**.
 
-**Consequence.** For any granule of 128 bytes or more, which the spec's own assertion allows, the
-conversion is a dynamic error. That is a failure of the specification, not an architectural outcome.
+**Consequence.** For every granule above 64 bytes, which the spec's own assertion allows, the
+conversion is a dynamic error, on every access, aligned or not. That is a failure of the
+specification, not an architectural outcome.
 
 **Reach.** The generic `Mem` accessor calls `AllInSCAGranule` on every access by a processor with
 FEAT_LSE2. FEAT_LSE2 is mandatory from Armv8.4, so this covers every general-purpose load and store
 on such processors. `AArch64_CheckAlignmentFault` also calls it, for exclusive and atomic accesses.
 
 **Evidence.**
-- `aslref` reports the type-conversion error on `ldr` with the granule at 1024 and FEAT_LSE2 on.
+- `aslref`, `ldr` with FEAT_LSE2 on: the type-conversion error at granules of 65, 128, 1024 and
+  4096, including on an address aligned to the 128-byte granule; no error at 16, 32 or 64; no error
+  with FEAT_LSE2 off.
 - The Lean translation fails at the same point.
 - In the differential test, every load and store class failed this way at granules of 128 to 4096,
   on both sides.

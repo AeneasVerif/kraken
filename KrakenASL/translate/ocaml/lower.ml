@@ -22,7 +22,9 @@
      and ARBITRARY.
    - An `impdef` function returning a value reads an oracle, a field of St:
      a function of its arguments, fixed for the run and quantified over by the
-     theorems. `IsFeatureImplemented` is one.
+     theorems. `IsFeatureImplemented` is one. One with width parameters has
+     no oracle (its result type varies); it must be cut, and is lowered as an
+     ordinary function with its cut body.
 
    Usage: lower -o OUT.lean FILES... *)
 
@@ -161,7 +163,7 @@ let build_env (ast : t) =
   let oracles =
     SMap.fold
       (fun n (f : func) acc ->
-        if f.override = Some Impdef && f.return_type <> None
+        if f.override = Some Impdef && f.return_type <> None && f.parameters = []
            && f.qualifier <> Some Noreturn && not (SMap.mem n lean_prims)
         then SSet.add n acc
         else acc)

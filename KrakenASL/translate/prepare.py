@@ -10,7 +10,8 @@ script produces is committed: everything lands in `KrakenASL/.cache/` and
 2. Clone herdtools7 at the pinned commit (BSD-3-Clause `asllib`) and build
    `aslref` and our tools (`ocaml/`: the slicer and the lowering) with dune.
 3. Bundle the XML into ASL with herdtools7's `bundler.py`.
-4. Slice: keep what the roots reach (`roots.txt`), leave out what we replace
+4. Slice: keep what the roots reach (`roots.txt`, and `extra-roots.txt` for
+   what our replacements call), leave out what we replace
    (`replaced.txt`, defined in `asl/replacements.asl`), stub what we cut
    (`cuts.txt`).
 5. Type-check the slice strictly with `aslref`.
@@ -222,7 +223,9 @@ def main():
     out = CACHE / "out"
     out.mkdir(exist_ok=True)
     asl = HERE / "asl"
-    run(slicer, "-o", out / "slice.asl", "--roots", HERE / "roots.txt",
+    roots = out / "slice-roots.txt"
+    roots.write_text((HERE / "roots.txt").read_text() + (HERE / "extra-roots.txt").read_text())
+    run(slicer, "-o", out / "slice.asl", "--roots", roots,
         "--replaced", HERE / "replaced.txt", "--cuts", HERE / "cuts.txt",
         "--report", out / "slice-report.txt", *files, asl / "interface.asl")
     run(aslref, "--no-exec", "--version-eac1", out / "slice.asl", asl / "replacements.asl")
