@@ -56,3 +56,46 @@ jobs:
       - name: Install AArch64 cross-assembler and QEMU
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
       - run: python3 Kraken/AArch64/Test/fuzz_aarch64.py --batches 10 --batch-size 100 --seed 1
+
+  krakenasl:
+    name: KrakenASL (Arm's ASL; proofs and differential tests)
+    runs-on: ubuntu-latest
+    # Fail a step on any failing command, including inside a pipeline.
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.4.1
+      - name: OCaml dependencies of herdtools7's asllib (pinned in KrakenASL/translate/prepare.py)
+        run: opam install -y dune menhir zarith
+      - name: Install AArch64 cross-assembler and QEMU
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      # Fetches Arm's release (SHA-256 checked) and herdtools7 at the pinned commit into
+      # KrakenASL/.cache/, which is not committed; generates KrakenASL/Generated/.
+      - name: Translate Arm's ASL
+        run: opam exec -- python3 KrakenASL/translate/prepare.py
+      - uses: leanprover/lean-action@v1
+        with:
+          build-args: "KrakenASL kraken_asl_run kraken_asl_diff"
+      - name: Headline axioms
+        run: |
+          printf 'import KrakenASL.Proofs.Headline\n#print axioms KrakenASL.kraken_matches_asl\n#print axioms KrakenASL.decode_unique\n#print axioms KrakenASL.witness_ok\n' > /tmp/axioms.lean
+          lake env lean /tmp/axioms.lean | tee /tmp/axioms.txt
+          # Exactly three results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 3
+          test "$(wc -l < /tmp/axioms.txt)" = 3
+      # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
+      - name: Translation against aslref (class functions, then through the step glue)
+        run: |
+          for seed in 1 2 3; do
+            opam exec -- python3 KrakenASL/translate/difftest.py --seed "$seed" --per-class 5
+            opam exec -- python3 KrakenASL/translate/difftest.py --seed "$seed" --per-class 5 --step
+          done
+      - name: Kraken against the spec
+        run: |
+          for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done
+      - name: Kraken and the spec against QEMU (recorded only; plan decision 11.4)
+        run: python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 200
