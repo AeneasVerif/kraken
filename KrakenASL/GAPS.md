@@ -28,8 +28,11 @@ clause of `Inv` or a limit of `step`.
   GAP-1) the next instruction must be a landing pad or it raises a Branch Target exception. The
   spec reaches this check only through fetch and the top-level loop, which `step` does not run, so
   the model executes an instruction that hardware would fault on. Kraken does not model BTI either.
-  Programs whose correctness depends on BTI faults are not covered; this matters for branches and
-  will be revisited when they are proved.
+  Programs whose correctness depends on BTI faults are not covered. With the branches proved: the
+  indirect branches write `BTypeNext` (and every branch `Branchtypetaken`), which `Rel` does not
+  relate and `St.fixed` does not include, so the theorems neither depend on nor constrain them. A
+  Kraken program running on a BTI-enabled, guarded page whose indirect branch targets lack a
+  landing pad faults on hardware where the theorems say it runs.
 - **GAP-8 Guarded Control Stack.** `Inv.noGcs` (`NoGcs`): the shadow stack is not enabled at EL0
   (`GCSPCREnabled`). With it enabled, `BL` and `BLR` push the return address to shadow-stack memory
   and `RET` checks it (faulting on a mismatch); Kraken models neither the memory nor the fault.

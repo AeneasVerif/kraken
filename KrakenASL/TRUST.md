@@ -23,7 +23,7 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory, fetch) | reviewed; differential test |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
 | `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
-| `Encode.lean` | the encoder; `Instr.inScope`, `Instr.isEncodable` | `decode_unique` checks it against the XML; `encode_ne_nil_iff` ties it to the scope |
+| `Encode.lean` | the encoder; `Instr.inScope`, `Instr.isEncodable`; for branches, `branchOffset` (a literal target is an offset, any other an address, as in Kraken's `evalBranchTarget` and assembler syntax) | `decode_unique` checks it against the XML; `encode_ne_nil_iff` ties it to the scope; the words were compared with GNU as and clang (13 cases) |
 | `Statement.lean` | `Inv` (with `Untagged`, `NoGcs`, `St.fixed`), `Rel`, `SoundFor`, `CompleteFor`, `MatchesASL`, `imprecise`, `Instr.excluded`, `Satisfiable` | the statement; reviewed |
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one

@@ -1,6 +1,7 @@
 module
 
 public import KrakenASL.Proofs.AddImm
+public import KrakenASL.Proofs.Branch
 public import KrakenASL.Proofs.Decode
 
 /-!
@@ -22,11 +23,15 @@ open Spec
 /-- The encoder produces an encoding exactly when the instruction is in scope and its constants fit. -/
 theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
     encode i val ≠ [] ↔ (i.inScope && i.isEncodable val) = true := by
-  unfold encode Instr.inScope Instr.isEncodable
-  split
-  · simp only
-    split <;> simp_all
-  · split <;> simp_all
+  obtain ⟨w, op⟩ := i
+  cases op
+  case ADD_e =>
+    rename_i src2 _ _
+    cases src2 with
+    | imm ie => simp only [encode, Instr.inScope, Instr.isEncodable]; split <;> simp_all
+    | ext _ => simp [encode, Instr.inScope, Instr.isEncodable]
+  all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
+  all_goals (try split) <;> simp_all
 
 theorem encode_eq_nil_of_not_inScope (i : Instr) (h : i.inScope = false) (val : ConstExpr → Int64) :
     encode i val = [] := by
@@ -46,12 +51,23 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
   cases hs : i.inScope
   · exact matches_of_not_inScope i hs
   · obtain ⟨w, op⟩ := i
-    unfold Instr.inScope at hs
-    split at hs
-    · rename_i dst src1 ie heq
-      rw [heq]
-      exact Proofs.AddImm.add_imm_matches _ dst src1 ie.imm ie.shift
-    · exact absurd hs (by simp)
+    cases op
+    case ADD_e =>
+      rename_i src2 dst src1
+      cases src2 with
+      | imm ie => exact Proofs.AddImm.add_imm_matches _ dst src1 ie.imm ie.shift
+      | ext _ => exact absurd hs (by simp [Instr.inScope])
+    case B => exact Proofs.Branch.b_matches _
+    case BL => exact Proofs.Branch.bl_matches' _
+    case B_cond => exact Proofs.Branch.b_cond_matches _ _
+    case CBZ => exact Proofs.Branch.cbz_matches' _ _
+    case CBNZ => exact Proofs.Branch.cbnz_matches' _ _
+    case TBZ => exact Proofs.Branch.tbz_matches' _ _ _
+    case TBNZ => exact Proofs.Branch.tbnz_matches' _ _ _
+    case BR => exact Proofs.Branch.br_matches _
+    case BLR => exact Proofs.Branch.blr_matches _
+    case RET => exact Proofs.Branch.ret_matches _
+    all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/
 

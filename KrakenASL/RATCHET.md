@@ -46,4 +46,5 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 
 ## Current state
 
-`inScope`: `ADD_e` with an immediate operand. `imprecise`: empty. `excluded`: empty.
+`inScope`: `ADD_e` with an immediate operand; the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
+`TBZ`, `TBNZ`, `BR`, `BLR`, `RET`. `imprecise`: empty. `excluded`: empty.

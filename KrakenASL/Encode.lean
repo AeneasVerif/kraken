@@ -57,6 +57,53 @@ def ImmShift.bit : ImmShift → BitVec 1
   | .S0 => 0
   | .S12 => 1
 
+/-! ## Branches -/
+
+/-- A register-or-`XZR` operand's register field: `XZR` is 31. -/
+def zrField {w} : RegOrZr w → BitVec 5
+  | .low (.reg r) _ => BitVec.ofNat 5 r.num
+  | .low .XZR _ => 31
+
+/-- A condition's number in an instruction word (`EQ` is 0, `NV` is 15). -/
+def _root_.CondCode.num : CondCode → Nat
+  | .EQ => 0 | .NE => 1 | .CS => 2 | .CC => 3 | .MI => 4 | .PL => 5 | .VS => 6 | .VC => 7
+  | .HI => 8 | .LS => 9 | .GE => 10 | .LT => 11 | .GT => 12 | .LE => 13 | .AL => 14 | .NV => 15
+
+/-- The offset of a branch target from the branch, as Kraken computes the target
+(`ConstExpr.evalBranchTarget`): a literal is the offset itself, as an assembler reads `b #8`; any
+other target is an address, from which the address of the branch (`.` minus 4, in a 4-byte
+instruction) is subtracted. -/
+def branchOffset (val : ConstExpr → Int64) : ConstExpr → Int64
+  | .int64 imm => imm
+  | t => val (.sub t (.sub .after_current_instruction (.int64 4)))
+
+/-- An offset fits a branch's `bits`-bit word-offset field: a multiple of 4 within
+`±2 ^ (bits + 1)` bytes. -/
+def offsetFits (bits : Nat) (off : Int64) : Bool :=
+  decide (off.toInt % 4 = 0 ∧ -(2 ^ (bits + 1) : Int) ≤ off.toInt ∧ off.toInt < 2 ^ (bits + 1))
+
+/-- The word-offset field of a branch. -/
+def offsetField (bits : Nat) (off : Int64) : BitVec bits := BitVec.ofInt bits (off.toInt / 4)
+
+/-- `B`, `BL`: `op 00101 imm26`. -/
+def bImmWord (op : BitVec 1) (imm26 : BitVec 26) : BitVec 32 := op ++ 0b00101#5 ++ imm26
+
+/-- `B.cond`: `0101010 0 imm19 0 cond`. -/
+def bCondWord (imm19 : BitVec 19) (cond : BitVec 4) : BitVec 32 :=
+  0b01010100#8 ++ imm19 ++ 0#1 ++ cond
+
+/-- `CBZ`, `CBNZ`: `sf 011010 op imm19 Rt`. -/
+def cbWord (sf op : BitVec 1) (imm19 : BitVec 19) (rt : BitVec 5) : BitVec 32 :=
+  sf ++ 0b011010#6 ++ op ++ imm19 ++ rt
+
+/-- `TBZ`, `TBNZ`: `b5 011011 op b40 imm14 Rt`. -/
+def tbWord (b5 op : BitVec 1) (b40 : BitVec 5) (imm14 : BitVec 14) (rt : BitVec 5) : BitVec 32 :=
+  b5 ++ 0b011011#6 ++ op ++ b40 ++ imm14 ++ rt
+
+/-- `BR`, `BLR`, `RET`: `1101011 0 0 opc 11111 000000 Rn 00000`. -/
+def brRegWord (opc : BitVec 2) (rn : BitVec 5) : BitVec 32 :=
+  0b110101100#9 ++ opc ++ 0b11111#5 ++ 0#6 ++ rn ++ 0#5
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -64,12 +111,19 @@ their constants. Read this to know what the headline covers; everything else hol
 def _root_.Instr.inScope (i : Instr) : Bool :=
   match i with
   | ⟨_, .ADD_e _ _ (.imm _)⟩ => true
+  | ⟨_, .B _⟩ | ⟨_, .BL _⟩ | ⟨_, .B_cond _ _⟩ | ⟨_, .CBZ _ _⟩ | ⟨_, .CBNZ _ _⟩ => true
+  | ⟨_, .TBZ _ _ _⟩ | ⟨_, .TBNZ _ _ _⟩ => true
+  | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
 def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨_, .ADD_e _ _ (.imm ⟨c, _⟩)⟩ => decide (0 ≤ (val c).toInt ∧ (val c).toInt < 4096)
+  | ⟨_, .B t⟩ | ⟨_, .BL t⟩ => offsetFits 26 (branchOffset val t)
+  | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩ => offsetFits 19 (branchOffset val t)
+  | ⟨w, .TBZ _ bit t⟩ | ⟨w, .TBNZ _ bit t⟩ => decide (bit < w.bits) && offsetFits 14 (branchOffset val t)
+  | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -81,11 +135,47 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       [⟨.instr_add_addsub_imm,
         addImmWord (sfBit w) (ImmShift.bit sh) (BitVec.ofInt 12 v) (regField src1) (regField dst)⟩]
     else []
+  | ⟨_, .B t⟩ =>
+    let off := branchOffset val t
+    if offsetFits 26 off then [⟨.instr_b_uncond, bImmWord 0 (offsetField 26 off)⟩] else []
+  | ⟨_, .BL t⟩ =>
+    let off := branchOffset val t
+    if offsetFits 26 off then [⟨.instr_bl, bImmWord 1 (offsetField 26 off)⟩] else []
+  | ⟨_, .B_cond cc t⟩ =>
+    let off := branchOffset val t
+    if offsetFits 19 off then
+      [⟨.instr_b_cond, bCondWord (offsetField 19 off) (BitVec.ofNat 4 cc.num)⟩]
+    else []
+  | ⟨w, .CBZ r t⟩ =>
+    let off := branchOffset val t
+    if offsetFits 19 off then [⟨.instr_cbz, cbWord (sfBit w) 0 (offsetField 19 off) (zrField r)⟩]
+    else []
+  | ⟨w, .CBNZ r t⟩ =>
+    let off := branchOffset val t
+    if offsetFits 19 off then [⟨.instr_cbnz, cbWord (sfBit w) 1 (offsetField 19 off) (zrField r)⟩]
+    else []
+  | ⟨w, .TBZ r bit t⟩ =>
+    let off := branchOffset val t
+    if bit < w.bits ∧ offsetFits 14 off = true then
+      [⟨.instr_tbz, tbWord (BitVec.ofNat 1 (bit / 32)) 0 (BitVec.ofNat 5 bit) (offsetField 14 off)
+        (zrField r)⟩]
+    else []
+  | ⟨w, .TBNZ r bit t⟩ =>
+    let off := branchOffset val t
+    if bit < w.bits ∧ offsetFits 14 off = true then
+      [⟨.instr_tbnz, tbWord (BitVec.ofNat 1 (bit / 32)) 1 (BitVec.ofNat 5 bit) (offsetField 14 off)
+        (zrField r)⟩]
+    else []
+  | ⟨_, .BR r⟩ => [⟨.instr_br, brRegWord 0 (zrField r)⟩]
+  | ⟨_, .BLR r⟩ => [⟨.instr_blr, brRegWord 1 (zrField r)⟩]
+  | ⟨_, .RET r⟩ => [⟨.instr_ret, brRegWord 2 (zrField r)⟩]
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
 entries); `Proofs/Decode.lean` checks this list against `encode` (`encode_classes`), and
 `translate/prepare.py` checks it against `roots.txt`. -/
-def encoderClasses : List String := ["instr_add_addsub_imm"]
+def encoderClasses : List String :=
+  ["instr_add_addsub_imm", "instr_b_uncond", "instr_bl", "instr_b_cond", "instr_cbz", "instr_cbnz",
+    "instr_tbz", "instr_tbnz", "instr_br", "instr_blr", "instr_ret"]
 
 end KrakenASL

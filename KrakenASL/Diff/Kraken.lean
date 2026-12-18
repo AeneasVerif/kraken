@@ -68,12 +68,43 @@ def rndRegOrSp (w : RegWidth) : R (RegOrSp w) := do
   let k ← rnd 32
   return if h : k < 31 then .low (.reg xregs[k]) w else .low .SP w
 
-/-- A random instruction in scope. Grows with `Instr.inScope`. -/
-def rndInstr : R Instr := do
+def rndRegOrZr (w : RegWidth) : R (RegOrZr w) := do
+  let k ← rnd 32
+  return if h : k < 31 then .low (.reg xregs[k]) w else .low .XZR w
+
+def condCodes : Array CondCode :=
+  #[.EQ, .NE, .CS, .CC, .MI, .PL, .VS, .VC, .HI, .LS, .GE, .LT, .GT, .LE, .AL, .NV]
+
+/-- A branch target within reach of a `bits`-bit word-offset field: a literal offset (`b #off`),
+or an address (`pc + off`, standing for a label), so both forms of `evalBranchTarget` are tested.
+One in 16 is misaligned and possibly out of range, which the encoder must reject. -/
+def rndTarget (bits : Nat) (pc : Int64) : R ConstExpr := do
+  let reach : Int := 2 ^ (bits + 1)
+  let off : Int := 4 * ((← rnd (2 ^ bits)) : Int) - reach
+  let off := if (← rnd 16) == 0 then off * 2 + 1 else off
+  let off64 := Int64.ofInt off
+  return if ← rndBool then .int64 off64 else .add (.int64 pc) (.int64 off64)
+
+/-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Branches only when
+`branches` (the hardware harness cannot yet place a branch target). -/
+def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
-  let sh := if ← rndBool then ImmShift.S12 else .S0
-  return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
+  let k ← rnd 11
+  match if branches then k else 0 with
+  | 1 => return ⟨.W64, .B (← rndTarget 26 pc)⟩
+  | 2 => return ⟨.W64, .BL (← rndTarget 26 pc)⟩
+  | 3 => return ⟨.W64, .B_cond (condCodes[← rnd 16]?.getD .AL) (← rndTarget 19 pc)⟩
+  | 4 => return ⟨w, .CBZ (← rndRegOrZr w) (← rndTarget 19 pc)⟩
+  | 5 => return ⟨w, .CBNZ (← rndRegOrZr w) (← rndTarget 19 pc)⟩
+  | 6 => return ⟨w, .TBZ (← rndRegOrZr w) (← rnd 64) (← rndTarget 14 pc)⟩
+  | 7 => return ⟨w, .TBNZ (← rndRegOrZr w) (← rnd 64) (← rndTarget 14 pc)⟩
+  | 8 => return ⟨.W64, .BR (← rndRegOrZr .W64)⟩
+  | 9 => return ⟨.W64, .BLR (← rndRegOrZr .W64)⟩
+  | 10 => return ⟨.W64, .RET (← rndRegOrZr .W64)⟩
+  | _ =>
+    let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
+    let sh := if ← rndBool then ImmShift.S12 else .S0
+    return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
 
 /-! ## Running both sides -/
 
@@ -153,10 +184,10 @@ structure Test where
   pc : Int64
   e : Enc
 
-def rndTest : R (Option Test) := do
-  let i ← rndInstr
-  let s ← rndState
+def rndTest (branches : Bool) : R (Option Test) := do
   let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
+  let i ← rndInstr pc branches
+  let s ← rndState
   let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
   return (encode i (·.interp! p)).head?.map fun e => ⟨i, s, pc, e⟩
 
@@ -182,7 +213,7 @@ public def main (args : List String) : IO UInt32 := do
   let mut bad := 0
   let mut counts : Std.HashMap String Nat := {}
   while n < count do
-    let (t?, g') := rndTest.run g
+    let (t?, g') := (rndTest (!hw)).run g
     g := g'
     let some t := t? | continue
     n := n + 1
