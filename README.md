@@ -14,7 +14,10 @@ we continue to scale up.
 
 Kraken is a joint project between the Lean FRO, Google, and INRIA.
 
-Pull requests are disabled by default -- if you'd like to help out, read [CONTRIBUTING.md].
+## Contributing
+
+If you'd like to help out, read [CONTRIBUTING.md](CONTRIBUTING.md) -- note that
+pull requests are disabled by default.
 
 ## Why Kraken
 
