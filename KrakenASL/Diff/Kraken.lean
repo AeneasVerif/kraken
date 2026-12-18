@@ -133,7 +133,7 @@ def rndLogImm (w : RegWidth) : R ConstExpr := do
 `ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 35
+  let k ← rnd 45
   match if branches || (11 ≤ k ∧ k < 18) || 20 ≤ k then k else 0 with
   | 11 | 12 | 13 =>
     -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
@@ -185,6 +185,16 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
       | 32 => ⟨w, .CCMP_imm n imm nzcv cc⟩
       | 33 => ⟨w, .CCMN_reg n m nzcv cc⟩
       | _ => ⟨w, .CCMN_imm n imm nzcv cc⟩
+  | 35 => return ⟨w, .MADD (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 36 => return ⟨w, .MSUB (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 37 => return ⟨.W64, .SMULH (← rndRegOrZr .W64) (← rndRegOrZr .W64) (← rndRegOrZr .W64)⟩
+  | 38 => return ⟨.W64, .UMULH (← rndRegOrZr .W64) (← rndRegOrZr .W64) (← rndRegOrZr .W64)⟩
+  | 39 => return ⟨.W64, .SMADDL (← rndRegOrZr .W64) (← rndRegOrZr .W32) (← rndRegOrZr .W32) (← rndRegOrZr .W64)⟩
+  | 40 => return ⟨.W64, .UMADDL (← rndRegOrZr .W64) (← rndRegOrZr .W32) (← rndRegOrZr .W32) (← rndRegOrZr .W64)⟩
+  | 41 => return ⟨.W64, .SMSUBL (← rndRegOrZr .W64) (← rndRegOrZr .W32) (← rndRegOrZr .W32) (← rndRegOrZr .W64)⟩
+  | 42 => return ⟨.W64, .UMSUBL (← rndRegOrZr .W64) (← rndRegOrZr .W32) (← rndRegOrZr .W32) (← rndRegOrZr .W64)⟩
+  | 43 => return ⟨w, .UDIV (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 44 => return ⟨w, .SDIV (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0

@@ -507,6 +507,138 @@ theorem unique_of {w k c : BitVec 32} {cls : Cls} (hw : w &&& k = c)
     exact absurd hm (by decide)
   · exact h
 
+/-! ### Multiply and divide -/
+
+theorem madd_fixed (sf : BitVec 1) (rm ra rn rd : BitVec 5) :
+    dp3Word sf 0 rm 0 ra rn rd &&& 0x7fe08000#32 = 0x1b000000#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_madd_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe08000#32 &&& (enc.value ^^^ 0x1b000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_madd).map (·.name)) = true := by
+  decide +kernel
+
+theorem msub_fixed (sf : BitVec 1) (rm ra rn rd : BitVec 5) :
+    dp3Word sf 0 rm 1 ra rn rd &&& 0x7fe08000#32 = 0x1b008000#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_msub_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe08000#32 &&& (enc.value ^^^ 0x1b008000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_msub).map (·.name)) = true := by
+  decide +kernel
+
+theorem smulh_fixed (rm rn rd : BitVec 5) :
+    dp3Word 1 2 rm 0 31 rn rd &&& 0xffe0fc00#32 = 0x9b407c00#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_smulh_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe0fc00#32 &&& (enc.value ^^^ 0x9b407c00#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_smulh).map (·.name)) = true := by
+  decide +kernel
+
+theorem umulh_fixed (rm rn rd : BitVec 5) :
+    dp3Word 1 6 rm 0 31 rn rd &&& 0xffe0fc00#32 = 0x9bc07c00#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_umulh_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe0fc00#32 &&& (enc.value ^^^ 0x9bc07c00#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_umulh).map (·.name)) = true := by
+  decide +kernel
+
+theorem smaddl_fixed (rm ra rn rd : BitVec 5) :
+    dp3Word 1 1 rm 0 ra rn rd &&& 0xffe08000#32 = 0x9b200000#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_smaddl_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe08000#32 &&& (enc.value ^^^ 0x9b200000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_smaddl).map (·.name)) = true := by
+  decide +kernel
+
+theorem smsubl_fixed (rm ra rn rd : BitVec 5) :
+    dp3Word 1 1 rm 1 ra rn rd &&& 0xffe08000#32 = 0x9b208000#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_smsubl_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe08000#32 &&& (enc.value ^^^ 0x9b208000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_smsubl).map (·.name)) = true := by
+  decide +kernel
+
+theorem umaddl_fixed (rm ra rn rd : BitVec 5) :
+    dp3Word 1 5 rm 0 ra rn rd &&& 0xffe08000#32 = 0x9ba00000#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_umaddl_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe08000#32 &&& (enc.value ^^^ 0x9ba00000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_umaddl).map (·.name)) = true := by
+  decide +kernel
+
+theorem umsubl_fixed (rm ra rn rd : BitVec 5) :
+    dp3Word 1 5 rm 1 ra rn rd &&& 0xffe08000#32 = 0x9ba08000#32 := by
+  ext i hi
+  simp only [dp3Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_umsubl_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe08000#32 &&& (enc.value ^^^ 0x9ba08000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_umsubl).map (·.name)) = true := by
+  decide +kernel
+
+theorem udiv_fixed (sf : BitVec 1) (rm rn rd : BitVec 5) :
+    dp2Word sf rm 2 rn rd &&& 0x7fe0fc00#32 = 0x1ac00800#32 := by
+  ext i hi
+  simp only [dp2Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_udiv_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe0fc00#32 &&& (enc.value ^^^ 0x1ac00800#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_udiv).map (·.name)) = true := by
+  decide +kernel
+
+theorem sdiv_fixed (sf : BitVec 1) (rm rn rd : BitVec 5) :
+    dp2Word sf rm 3 rn rd &&& 0x7fe0fc00#32 = 0x1ac00c00#32 := by
+  ext i hi
+  simp only [dp2Word, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_sdiv_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7fe0fc00#32 &&& (enc.value ^^^ 0x1ac00c00#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_sdiv).map (·.name)) = true := by
+  decide +kernel
+
 theorem decode_unique : DecodeUnique := by
   intro i val e he enc henc hm
   unfold encode at he
@@ -634,6 +766,26 @@ theorem decode_unique : DecodeUnique := by
     · simp only [List.mem_singleton] at he; subst he
       exact unique_of (ccmnImm_fixed ..) instr_ccmn_imm_encodings_ok enc henc hm
     · simp at he
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (madd_fixed ..) instr_madd_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (msub_fixed ..) instr_msub_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (smulh_fixed ..) instr_smulh_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (umulh_fixed ..) instr_umulh_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (smaddl_fixed ..) instr_smaddl_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (smsubl_fixed ..) instr_smsubl_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (umaddl_fixed ..) instr_umaddl_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (umsubl_fixed ..) instr_umsubl_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (udiv_fixed ..) instr_udiv_encodings_ok enc henc hm
+  · simp only [List.mem_singleton] at he; subst he
+    exact unique_of (sdiv_fixed ..) instr_sdiv_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -730,6 +882,16 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · split at he
     · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
     · simp at he
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL

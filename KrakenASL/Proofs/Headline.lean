@@ -10,6 +10,7 @@ public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 public import KrakenASL.Proofs.Logic
 public import KrakenASL.Proofs.MovWide
+public import KrakenASL.Proofs.MulDiv
 
 /-!
 # The headline
@@ -128,6 +129,16 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case CCMP_imm => exact Proofs.CondCmp.ccmp_imm_matches _ _ _ _
     case CCMN_reg => exact Proofs.CondCmp.ccmn_reg_matches _ _ _ _
     case CCMN_imm => exact Proofs.CondCmp.ccmn_imm_matches _ _ _ _
+    case MADD => exact Proofs.MulDiv.madd_matches _ _ _ _
+    case MSUB => exact Proofs.MulDiv.msub_matches _ _ _ _
+    case SMULH => exact Proofs.MulDiv.smulh_matches _ _ _
+    case UMULH => exact Proofs.MulDiv.umulh_matches _ _ _
+    case SMADDL => exact Proofs.MulDiv.smaddl_matches _ _ _ _
+    case UMADDL => exact Proofs.MulDiv.umaddl_matches _ _ _ _
+    case SMSUBL => exact Proofs.MulDiv.smsubl_matches _ _ _ _
+    case UMSUBL => exact Proofs.MulDiv.umsubl_matches _ _ _ _
+    case UDIV => exact Proofs.MulDiv.udiv_matches _ _ _
+    case SDIV => exact Proofs.MulDiv.sdiv_matches _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/
