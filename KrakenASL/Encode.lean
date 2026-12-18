@@ -132,6 +132,18 @@ def imm16Fits (v : Int64) : Bool := decide (0 ≤ v.toInt ∧ v.toInt < 65536)
 def csWord (sf op o2 : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn rd : BitVec 5) : BitVec 32 :=
   sf ++ op ++ 0b011010100#9 ++ rm ++ cond ++ 0#1 ++ o2 ++ rn ++ rd
 
+/-! ## Add/subtract with carry, conditional compare -/
+
+/-- `ADC`, `ADCS`, `SBC`, `SBCS`: `sf op S 11010000 Rm 000000 Rn Rd`. -/
+def carryWord (sf op s : BitVec 1) (rm rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ op ++ s ++ 0b11010000#8 ++ rm ++ 0#6 ++ rn ++ rd
+
+/-- `CCMN`, `CCMP` (register and immediate): `sf op 1 11010010 Rm/imm5 cond i 0 Rn 0 nzcv`, where
+`i` is 1 for the immediate forms. -/
+def ccWord (sf op i : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn : BitVec 5) (nzcv : BitVec 4) :
+    BitVec 32 :=
+  sf ++ op ++ 0b111010010#9 ++ rm ++ cond ++ i ++ 0#1 ++ rn ++ 0#1 ++ nzcv
+
 /-! ## PC-relative addresses -/
 
 /-- `ADR`, `ADRP`: `op immlo 10000 immhi Rd`, where `imm21 = immhi:immlo`. -/
@@ -218,6 +230,8 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | ⟨_, .ADR _ _⟩ | ⟨_, .ADRP _ _⟩ => true
   | ⟨_, .AND_i _ _ _⟩ | ⟨_, .ORR_i _ _ _⟩ | ⟨_, .EOR_i _ _ _⟩ | ⟨_, .ANDS_i _ _ _⟩ => true
+  | ⟨_, .ADC _ _ _⟩ | ⟨_, .ADCS _ _ _⟩ | ⟨_, .SBC _ _ _⟩ | ⟨_, .SBCS _ _ _⟩ => true
+  | ⟨_, .CCMP_reg _ _ _ _⟩ | ⟨_, .CCMP_imm _ _ _ _⟩ | ⟨_, .CCMN_reg _ _ _ _⟩ | ⟨_, .CCMN_imm _ _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -235,6 +249,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .ADRP _ t⟩ => adrpFits (adrpOffset val t)
   | ⟨w, .AND_i _ _ c⟩ | ⟨w, .ORR_i _ _ c⟩ | ⟨w, .EOR_i _ _ c⟩ | ⟨w, .ANDS_i _ _ c⟩ =>
     (logImmFields w (val c)).isSome
+  | ⟨_, .ADC _ _ _⟩ | ⟨_, .ADCS _ _ _⟩ | ⟨_, .SBC _ _ _⟩ | ⟨_, .SBCS _ _ _⟩ => true
+  | ⟨_, .CCMP_reg _ _ nzcv _⟩ | ⟨_, .CCMN_reg _ _ nzcv _⟩ => decide (nzcv < 16)
+  | ⟨_, .CCMP_imm _ imm nzcv _⟩ | ⟨_, .CCMN_imm _ imm nzcv _⟩ => decide (imm < 32 ∧ nzcv < 16)
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -330,6 +347,30 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .ORR_i dst src c⟩ => logImmEnc w .instr_orr_log_imm 1 (regField dst) (zrField src) (val c)
   | ⟨w, .EOR_i dst src c⟩ => logImmEnc w .instr_eor_log_imm 2 (regField dst) (zrField src) (val c)
   | ⟨w, .ANDS_i dst src c⟩ => logImmEnc w .instr_ands_log_imm 3 (zrField dst) (zrField src) (val c)
+  | ⟨w, .ADC d n m⟩ => [⟨.instr_adc, carryWord (sfBit w) 0 0 (zrField m) (zrField n) (zrField d)⟩]
+  | ⟨w, .ADCS d n m⟩ => [⟨.instr_adcs, carryWord (sfBit w) 0 1 (zrField m) (zrField n) (zrField d)⟩]
+  | ⟨w, .SBC d n m⟩ => [⟨.instr_sbc, carryWord (sfBit w) 1 0 (zrField m) (zrField n) (zrField d)⟩]
+  | ⟨w, .SBCS d n m⟩ => [⟨.instr_sbcs, carryWord (sfBit w) 1 1 (zrField m) (zrField n) (zrField d)⟩]
+  | ⟨w, .CCMP_reg n m nzcv cc⟩ =>
+    if nzcv < 16 then
+      [⟨.instr_ccmp_reg,
+        ccWord (sfBit w) 1 0 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (BitVec.ofNat 4 nzcv)⟩]
+    else []
+  | ⟨w, .CCMP_imm n imm nzcv cc⟩ =>
+    if imm < 32 ∧ nzcv < 16 then
+      [⟨.instr_ccmp_imm,
+        ccWord (sfBit w) 1 1 (BitVec.ofNat 5 imm) (BitVec.ofNat 4 cc.num) (zrField n) (BitVec.ofNat 4 nzcv)⟩]
+    else []
+  | ⟨w, .CCMN_reg n m nzcv cc⟩ =>
+    if nzcv < 16 then
+      [⟨.instr_ccmn_reg,
+        ccWord (sfBit w) 0 0 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (BitVec.ofNat 4 nzcv)⟩]
+    else []
+  | ⟨w, .CCMN_imm n imm nzcv cc⟩ =>
+    if imm < 32 ∧ nzcv < 16 then
+      [⟨.instr_ccmn_imm,
+        ccWord (sfBit w) 0 1 (BitVec.ofNat 5 imm) (BitVec.ofNat 4 cc.num) (zrField n) (BitVec.ofNat 4 nzcv)⟩]
+    else []
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -341,6 +382,8 @@ def encoderClasses : List String :=
     "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
     "instr_adr", "instr_adrp",
     "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm",
-    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm"]
+    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm",
+    "instr_adc", "instr_adcs", "instr_sbc", "instr_sbcs",
+    "instr_ccmp_reg", "instr_ccmp_imm", "instr_ccmn_reg", "instr_ccmn_imm"]
 
 end KrakenASL

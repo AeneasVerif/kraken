@@ -133,7 +133,7 @@ def rndLogImm (w : RegWidth) : R ConstExpr := do
 `ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 27
+  let k ← rnd 35
   match if branches || (11 ≤ k ∧ k < 18) || 20 ≤ k then k else 0 with
   | 11 | 12 | 13 =>
     -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
@@ -168,6 +168,23 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 24 => return ⟨w, .ORR_i (← rndRegOrSp w) (← rndRegOrZr w) (← rndLogImm w)⟩
   | 25 => return ⟨w, .EOR_i (← rndRegOrSp w) (← rndRegOrZr w) (← rndLogImm w)⟩
   | 26 => return ⟨w, .ANDS_i (← rndRegOrZr w) (← rndRegOrZr w) (← rndLogImm w)⟩
+  | 27 => return ⟨w, .ADC (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 28 => return ⟨w, .ADCS (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 29 => return ⟨w, .SBC (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 30 => return ⟨w, .SBCS (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 31 | 32 | 33 | 34 =>
+    -- Conditional compare; an immediate of 32 or 33, or an `nzcv` of 16, is out of range, which the
+    -- encoder must reject.
+    let n ← rndRegOrZr w
+    let m ← rndRegOrZr w
+    let imm ← rnd 34
+    let nzcv ← rnd 17
+    let cc := condCodes[← rnd 16]?.getD .AL
+    return match k with
+      | 31 => ⟨w, .CCMP_reg n m nzcv cc⟩
+      | 32 => ⟨w, .CCMP_imm n imm nzcv cc⟩
+      | 33 => ⟨w, .CCMN_reg n m nzcv cc⟩
+      | _ => ⟨w, .CCMN_imm n imm nzcv cc⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0

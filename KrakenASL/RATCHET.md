@@ -50,7 +50,9 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 (immediate), `ADDS`/`SUBS` with `XZR` as the destination); the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
 `TBZ`, `TBNZ`, `BR`, `BLR`, `RET`; the move-wide immediates `MOVZ`, `MOVN`, `MOVK` (both widths,
 every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-relative `ADR`,
-`ADRP`; the logical immediates `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i`. `imprecise`: empty.
+`ADRP`; the logical immediates `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i`; add/subtract with carry
+`ADC`, `ADCS`, `SBC`, `SBCS` (so `NGC`, `NGCS`); the conditional compares `CCMP_reg`, `CCMP_imm`,
+`CCMN_reg`, `CCMN_imm` (immediate 0 to 31, `nzcv` 0 to 15). `imprecise`: empty.
 `excluded`: empty.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):

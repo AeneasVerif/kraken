@@ -4,6 +4,8 @@ public import KrakenASL.Proofs.AddImm
 public import KrakenASL.Proofs.AddSubImm
 public import KrakenASL.Proofs.Adr
 public import KrakenASL.Proofs.Branch
+public import KrakenASL.Proofs.Carry
+public import KrakenASL.Proofs.CondCmp
 public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 public import KrakenASL.Proofs.Logic
@@ -118,6 +120,14 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case ORR_i => exact Proofs.Logic.orr_imm_matches _ _ _
     case EOR_i => exact Proofs.Logic.eor_imm_matches _ _ _
     case ANDS_i => exact Proofs.Logic.ands_imm_matches _ _ _
+    case ADC => exact Proofs.Carry.adc_matches _ _ _
+    case ADCS => exact Proofs.Carry.adcs_matches _ _ _
+    case SBC => exact Proofs.Carry.sbc_matches _ _ _
+    case SBCS => exact Proofs.Carry.sbcs_matches _ _ _
+    case CCMP_reg => exact Proofs.CondCmp.ccmp_reg_matches _ _ _ _
+    case CCMP_imm => exact Proofs.CondCmp.ccmp_imm_matches _ _ _ _
+    case CCMN_reg => exact Proofs.CondCmp.ccmn_reg_matches _ _ _ _
+    case CCMN_imm => exact Proofs.CondCmp.ccmn_imm_matches _ _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/
