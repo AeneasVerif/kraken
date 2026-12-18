@@ -59,6 +59,6 @@ an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a ne
 GNU as and clang rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and
 `ADRP` operands that are defined absolute symbols rather than literals are accepted by GNU as but
 encoded here by value, as for every other constant. Kraken's extended-register operand carries its
-register's width, which the spec does not read; the encoder accepts only the width assemblers
-require (`extRegFits`: `W` at 32 bits, and at 64 bits `X` exactly for `UXTX`/`SXTX`), so
-`add x0, x1, x2, uxtb` and the like have no encoding.
+register's width, which the spec does not read; the encoder accepts only the width clang requires
+(`extRegFits`: `W` at 32 bits, and at 64 bits `X` exactly for `UXTX`/`SXTX`), so forms GNU as also
+accepts, such as `add x0, x1, x2, uxtb`, have no encoding.
