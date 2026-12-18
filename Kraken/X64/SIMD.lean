@@ -253,7 +253,8 @@ def BitVec.clmul {w : Nat} (a b : BitVec w) : BitVec (2 * w) :=
 
 /-- Within each 16-byte block, the carry-less product of a quadword of `a` and a quadword of `b`.
 
-Bit 0 of `imm` picks the high quadword of `a` over its low one, and bit 4 does so for `b`. -/
+Bits 0 and 4 from the immediate determine which 64-bit quadword we pick from a and b,
+respectively. -/
 def BitVec.clmulQwords {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec 8) : BitVec w.bits :=
   let pickA (a : BitVec 128) :=
     let (lo, hi) := a.toBitVec64x2

@@ -75,14 +75,15 @@ def gcmGmultClmulCore : Program := ⸨prog|
 /-! ### Bitvector / SIMD helper lemmas -/
 
 private theorem clmulQwords_128 (a b : BitVec 128) (imm : BitVec 8) :
-    a.clmulQwords b imm =
+    BitVec.clmulQwords (w := .W128) a b imm =
       BitVec.clmul
         (if imm.getLsbD 0 then a.extractLsb' 64 64 else a.extractLsb' 0 64)
         (if imm.getLsbD 4 then b.extractLsb' 64 64 else b.extractLsb' 0 64) := by
   ext k hk
+  dsimp only [AvxWidth.bits] at hk
   rw [← BitVec.getLsbD_eq_getElem, ← BitVec.getLsbD_eq_getElem]
-  simp only [BitVec.clmulQwords, getLsbD_ofLanes (w := 128) (c := 128) (by omega) (by decide),
-    hk, ↓reduceIte, show k / 128 = 0 by omega, show k % 128 = k by omega, BitVec.lane,
+  simp only [BitVec.clmulQwords, getLsbD_ofLanes, AvxWidth.bits, LaneWidth.bits, hk, ↓reduceDIte,
+    show k / 128 = 0 by omega, show k % 128 = k by omega, BitVec.lane,
     BitVec.toBitVec64x2, BitVec.toLanes, Lanes.ofFn, Tuple.ofFn]
   have ha : a.extractLsb' 0 128 = a := by
     ext i hi; rw [← BitVec.getLsbD_eq_getElem, ← BitVec.getLsbD_eq_getElem]; simp [hi]
@@ -91,12 +92,12 @@ private theorem clmulQwords_128 (a b : BitVec 128) (imm : BitVec 8) :
   simp [ha, hb]
 
 private theorem shuffleDwords_78_extract0 (a : BitVec 128) :
-    (a.shuffleDwords 78#8).extractLsb' 0 64 = a.extractLsb' 64 64 := by
+    (BitVec.shuffleDwords (w := .W128) a 78#8).extractLsb' 0 64 = a.extractLsb' 64 64 := by
   ext k hk
   rw [← BitVec.getLsbD_eq_getElem, ← BitVec.getLsbD_eq_getElem]
   simp only [BitVec.getLsbD_extractLsb', hk, decide_true, Bool.true_and, Nat.zero_add,
-    BitVec.shuffleDwords, getLsbD_ofLanes (w := 128) (c := 32) (by omega) (by decide),
-    show k < 128 by omega, ↓reduceIte, BitVec.lane]
+    BitVec.shuffleDwords, getLsbD_ofLanes, AvxWidth.bits, LaneWidth.bits,
+    show k < 128 by omega, ↓reduceDIte, BitVec.lane]
   have hdiv : k / 32 = 0 ∨ k / 32 = 1 := by omega
   rcases hdiv with h | h <;> simp [h, show k % 32 < 32 by omega] <;> congr 1 <;> omega
 
@@ -117,16 +118,20 @@ private theorem mapLanes_W64_128 (f : BitVec 64 → BitVec 64) (a : BitVec 128)
   ext k hk
   dsimp only [AvxWidth.bits] at hk
   rw [← BitVec.getLsbD_eq_getElem, ← BitVec.getLsbD_eq_getElem]
-  simp only [BitVec.mapLanes, BitVec.toLanes, Lanes.map, Lanes.toBitVec, Lanes.ofFn, Lanes.get,
-    Tuple.ofFn, Tuple.get, Fin.foldl_succ, Fin.foldl_zero, Fin.val_zero, Fin.val_succ,
-    LaneWidth.bits, AvxWidth.bits, Nat.mul_zero, BitVec.shiftLeft_zero, BitVec.getLsbD_or,
-    BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_append, hk, decide_true,
-    Bool.true_and]
+  simp only [BitVec.mapLanes, BitVec.toLanes, Lanes.map, Lanes.toBitVec, getLsbD_ofLanes,
+    AvxWidth.bits, LaneWidth.bits, hk, ↓reduceDIte, BitVec.getLsbD_append]
   by_cases h64 : k < 64
-  · simp [h64]
-  · have hlt : k - 64 < 128 := by omega
-    have htuple : ∀ (x y : BitVec 64), Tuple.get (n := 2) (x, y) 1 = y := fun _ _ => rfl
-    simp [h64, hlt, htuple, BitVec.getLsbD_of_ge (f (a.extractLsb' 0 64)) k (by omega)]
+  · have hdiv : k / 64 = 0 := by omega
+    have hmod : k % 64 = k := by omega
+    simp [h64, hdiv, hmod, Lanes.get, Lanes.ofFn, Tuple.ofFn, Tuple.get]
+  · have hdiv : k / 64 = 1 := by omega
+    have hmod : k % 64 = k - 64 := by omega
+    have hget : ∀ (x y : BitVec 64) (p : k / 64 < 2), Tuple.get (n := 2) (x, y) ⟨k / 64, p⟩ = y := by
+      intro x y p
+      have : (⟨k / 64, p⟩ : Fin 2) = 1 := Fin.ext hdiv
+      rw [this]; rfl
+    have hget1 : ∀ (x y : BitVec 64), Tuple.get (n := 2) (x, y) 1 = y := fun _ _ => rfl
+    simp [h64, hmod, Lanes.get, Lanes.ofFn, Tuple.ofFn, hget, hget1]
 
 private theorem shiftLeft_64_128 (a : BitVec 128) :
     a <<< 64 = a.extractLsb' 0 64 ++ 0#64 := by
@@ -455,7 +460,7 @@ theorem gcmGmultClmulCore_correct [WellFormedLayout gcmGmultClmulCore] (h_block 
     set a := bswap128 x_block
     set lo := BitVec.clmul (a.extractLsb' 0 64) (h_tbl.extractLsb' 0 64)
     set hi := BitVec.clmul (a.extractLsb' 64 64) (h_tbl.extractLsb' 64 64)
-    set mid := BitVec.clmul ((a.shuffleDwords 78#8 ^^^ a).extractLsb' 0 64)
+    set mid := BitVec.clmul ((BitVec.shuffleDwords (w := .W128) a 78#8 ^^^ a).extractLsb' 0 64)
       (salt.extractLsb' 0 64) ^^^ lo ^^^ hi
     set L := lo ^^^ (mid <<< 64)
     set H := hi ^^^ (mid >>> 64)

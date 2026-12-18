@@ -96,101 +96,75 @@ theorem toPoly_split128 (a : BitVec 128) :
   conv_lhs => rw [← hsplit]
   exact toPoly_append _ _
 
-/-! ### Bridge from PR #393's `BitVec.clmul` (`foldl`) to `Polynomial (ZMod 2)` -/
+/-! ### Bridge from PR #393's `BitVec.clmul` and `BitVec.ofLanes` to `Polynomial (ZMod 2)` -/
 
-private theorem getLsbD_foldl_or {w c : Nat} (f : Nat → BitVec c) (l : List Nat) (acc : BitVec w)
-    (k : Nat) :
-    (l.foldl (fun acc i => acc ||| ((f i).setWidth w <<< (c * i))) acc).getLsbD k =
-      (acc.getLsbD k || l.any (fun i =>
-        decide (k < w) && decide (c * i ≤ k) && decide (k - c * i < c) &&
-          (f i).getLsbD (k - c * i))) := by
-  induction l generalizing acc with
-  | nil => simp
-  | cons a t ih =>
-    simp only [List.foldl_cons, ih, List.any_cons, BitVec.getLsbD_or,
-      BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
-    cases hk : decide (k < w) <;> cases hle : decide (c * a ≤ k) <;>
-      cases hlt : decide (k - c * a < c) <;> simp_all
-    have h1 : ¬ (k < c * a) := by omega
-    have h2 : k - c * a < w := by omega
-    simp [h1, h2, Bool.or_assoc]
-
-theorem getLsbD_ofLanes {w c : Nat} (hc : 0 < c) (hdvd : c ∣ w) (f : Nat → BitVec c) (k : Nat) :
-    (BitVec.ofLanes w c f).getLsbD k =
-      if k < w then (f (k / c)).getLsbD (k % c) else false := by
-  unfold BitVec.ofLanes
-  rw [getLsbD_foldl_or]
-  simp only [BitVec.getLsbD_zero, Bool.false_or]
+theorem getLsbD_ofLanes {simdW : AvxWidth} {laneW : LaneWidth}
+    (h : laneW.bits ≤ simdW.bits)
+    (f : Fin (simdW.bits / laneW.bits) → BitVec laneW.bits) (k : Nat) :
+    (BitVec.ofLanes simdW laneW f h).getLsbD k =
+      if hk : k < simdW.bits then
+        (f ⟨k / laneW.bits, by
+          have hc : 0 < laneW.bits := by cases laneW <;> decide
+          have hm := LaneWidth.bits_mul_div laneW simdW h
+          exact (Nat.div_lt_iff_lt_mul hc).mpr (by rw [Nat.mul_comm, hm]; exact hk)⟩).getLsbD
+          (k % laneW.bits)
+      else false := by
+  have hm := LaneWidth.bits_mul_div laneW simdW h
+  have hc : 0 < laneW.bits := by cases laneW <;> decide
+  simp only [BitVec.ofLanes, BitVec.getLsbD_cast, BitVec.getLsbD_flattenList,
+    List.length_reverse, List.length_map, List.length_finRange, hm]
   split
   · rename_i hk
-    have hdiv : k / c < w / c := by
-      obtain ⟨q, rfl⟩ := hdvd
-      rw [Nat.mul_div_cancel_left _ hc]
-      exact Nat.div_lt_of_lt_mul (by omega)
-    rw [Bool.eq_iff_iff]
-    simp only [List.any_eq_true, List.mem_range, Bool.and_eq_true, decide_eq_true_eq]
-    constructor
-    · rintro ⟨i, _, ⟨⟨_, hle⟩, hlt⟩, hbit⟩
-      have hi : i = k / c := by
-        have hlt' : k < c * (i + 1) := by rw [Nat.mul_succ]; omega
-        have h1 : i ≤ k / c := (Nat.le_div_iff_mul_le hc).mpr (by rw [Nat.mul_comm]; exact hle)
-        have h2 : k / c < i + 1 := Nat.div_lt_of_lt_mul (by exact hlt')
-        omega
-      subst hi
-      have hsub : k - c * (k / c) = k % c := by
-        have := Nat.div_add_mod k c
-        omega
-      rwa [hsub] at hbit
-    · intro hbit
-      refine ⟨k / c, hdiv, ⟨⟨hk, Nat.mul_div_le k c⟩, ?_⟩, ?_⟩
-      · have := Nat.div_add_mod k c
-        have := Nat.mod_lt k hc
-        omega
-      · have := Nat.div_add_mod k c
-        have hsub : k - c * (k / c) = k % c := by omega
-        rwa [hsub]
+    have hdiv : k / laneW.bits < simdW.bits / laneW.bits :=
+      (Nat.div_lt_iff_lt_mul hc).mpr (by rw [Nat.mul_comm, hm]; exact hk)
+    have hidx : simdW.bits / laneW.bits - 1 - k / laneW.bits < simdW.bits / laneW.bits := by
+      generalize simdW.bits / laneW.bits = q at hdiv ⊢
+      generalize k / laneW.bits = d at hdiv ⊢
+      omega
+    have hback : simdW.bits / laneW.bits - 1 - (simdW.bits / laneW.bits - 1 - k / laneW.bits) =
+        k / laneW.bits := by
+      generalize simdW.bits / laneW.bits = q at hdiv ⊢
+      generalize k / laneW.bits = d at hdiv ⊢
+      omega
+    simp [hk, hidx, hback]
   · rename_i hk
     simp [hk]
 
-theorem getLsbD_clmul {w : Nat} (a b : BitVec w) (k : Nat) :
-    (BitVec.clmul a b).getLsbD k =
-      if k < 2 * w then
-        (List.range (k + 1)).foldl (fun acc i => acc ^^ (a.getLsbD i && b.getLsbD (k - i))) false
-      else false := by
-  unfold BitVec.clmul
-  rw [getLsbD_ofLanes (by omega) (Nat.one_dvd _)]
-  split
-  · simp [Nat.div_one, Nat.mod_one]
-  · rfl
-
-private theorem foldl_xor_toZMod2 (f : Nat → Bool) (n : Nat) :
-    (if (List.range n).foldl (fun acc i => acc ^^ f i) false then (1 : ZMod 2) else 0) =
-      ∑ i ∈ Finset.range n, if f i then (1 : ZMod 2) else 0 := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
-      Finset.sum_range_succ, ← ih]
-    cases (List.range n).foldl (fun acc i => acc ^^ f i) false <;> cases f n <;> decide
+private theorem toPoly_setWidth_shiftLeft {w : Nat} (a : BitVec w) {i : Nat} (hi : i < w) :
+    toPoly (a.setWidth (2 * w) <<< i) = toPoly a * X ^ i := by
+  ext k
+  rw [coeff_toPoly, coeff_mul_X_pow', BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
+  by_cases hik : i ≤ k
+  · simp only [hik, ↓reduceIte, coeff_toPoly]
+    by_cases hkw : k < 2 * w
+    · by_cases hsub : k - i < w
+      · simp [hkw, show ¬ (k < i) by omega, show k - i < 2 * w by omega]
+      · simp [hkw, show ¬ (k < i) by omega, BitVec.getLsbD_of_ge a (k - i) (by omega)]
+    · simp [hkw, BitVec.getLsbD_of_ge a (k - i) (by omega)]
+  · simp [hik, show k < i by omega]
 
 theorem toPoly_clmul {w : Nat} (a b : BitVec w) :
     toPoly (BitVec.clmul a b) = toPoly a * toPoly b := by
-  ext k
-  rw [coeff_toPoly, getLsbD_clmul, coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk]
-  by_cases hk : k < 2 * w
-  · rw [if_pos hk, foldl_xor_toZMod2]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    simp only [coeff_toPoly]
-    cases a.getLsbD i <;> cases b.getLsbD (k - i) <;> decide
-  · rw [if_neg hk]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    symm
-    refine Finset.sum_eq_zero fun i hi => ?_
-    have hi' := Finset.mem_range.mp hi
-    by_cases h1 : i < w
-    · have h2 : w ≤ k - i := by omega
-      rw [coeff_toPoly_of_ge b h2, mul_zero]
-    · rw [coeff_toPoly_of_ge a (by omega), zero_mul]
+  have hfold : ∀ n ≤ w,
+      toPoly ((List.range n).foldl
+        (fun acc i => if b.getLsbD i then acc ^^^ (a.setWidth (2 * w) <<< i) else acc)
+        0#(2 * w)) =
+      ∑ i ∈ Finset.range n, if b.getLsbD i then toPoly a * X ^ i else 0 := by
+    intro n hn
+    induction n with
+    | zero => simp [toPoly_zero]
+    | succ n ih =>
+      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
+        Finset.sum_range_succ, ← ih (by omega)]
+      split
+      · rw [toPoly_xor, toPoly_setWidth_shiftLeft a (by omega)]
+      · rw [add_zero]
+  unfold BitVec.clmul
+  rw [hfold w (le_refl w)]
+  conv_rhs => arg 2; unfold toPoly
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  split <;> simp
 
 /-! ### NIST SP 800-38D GHASH Specification -/
 
@@ -220,7 +194,7 @@ def bswapMask : BitVec 128 :=
   0x000102030405060708090a0b0c0d0e0f#128
 
 def bswap128 (b : BitVec 128) : BitVec 128 :=
-  b.shuffleBytes bswapMask
+  BitVec.shuffleBytes (w := .W128) b bswapMask
 
 theorem coeff_ghashPoly (b : BitVec 128) (k : Nat) :
     (ghashPoly b).coeff k = if k < 128 ∧ ghashBit b k then 1 else 0 := by
@@ -261,7 +235,8 @@ theorem coeff_polyRev (d : Nat) (p : Polynomial (ZMod 2)) (k : Nat) :
 theorem getLsbD_bswap128 (b : BitVec 128) (k : Nat) (hk : k < 128) :
     (bswap128 b).getLsbD k = ghashBit b (127 - k) := by
   unfold bswap128 BitVec.shuffleBytes
-  rw [getLsbD_ofLanes (w := 128) (c := 8) (by omega) (by decide), if_pos hk]
+  rw [getLsbD_ofLanes]
+  simp only [AvxWidth.bits, LaneWidth.bits, hk, ↓reduceDIte]
   have hj : k / 8 < 16 := by omega
   have hlane_all : ∀ j ∈ List.range 16, bswapMask.lane 8 j = BitVec.ofNat 8 (15 - j) := by decide
   have hlane : bswapMask.lane 8 (k / 8) = BitVec.ofNat 8 (15 - k / 8) :=
@@ -269,7 +244,6 @@ theorem getLsbD_bswap128 (b : BitVec 128) (k : Nat) (hk : k < 128) :
   have hmsb_all : ∀ j ∈ List.range 16, (BitVec.ofNat 8 (15 - j)).msb = false := by decide
   have hmsb : (BitVec.ofNat 8 (15 - k / 8)).msb = false :=
     hmsb_all (k / 8) (List.mem_range.mpr hj)
-  dsimp only
   rw [hlane, hmsb]
   simp only [Bool.false_eq_true, ↓reduceIte, BitVec.lane, BitVec.getLsbD_extractLsb',
     Nat.mod_lt k (by omega : 0 < 8), decide_true, Bool.true_and, BitVec.toNat_ofNat]
