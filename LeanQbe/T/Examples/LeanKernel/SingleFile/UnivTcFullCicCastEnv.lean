@@ -207,7 +207,7 @@ theorem isDefEqCastB_sort_inv_both {InBound : Nat → Prop} {bud : VBudget} {env
   | defeq_cast _ _ ih1 _ => exact ih1
   | ctx_conv _ _ _ _ ihe => exact ihe
   | lam_congr_dom _ _ _ _ _ => exact ⟨(fun _ hc => nomatch hc), (fun _ hc => nomatch hc)⟩
-  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
     exact ⟨fun _ hc => False.elim (apps_ne_sort_ce (by simp) hc),
            fun _ hc => False.elim (apps_ne_sort_ce (by simp) hc)⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -742,8 +742,9 @@ theorem tcEnvMetaCastB_of_wfStd3CastB_exact {InBound : Nat → Prop} {budSub bud
     rw [← trExprS_eq_of_noProj hnp h1 h2]; exact ht
   tr_defeq := fun _ hΔ h1 h2 hcoh ht =>
     trExprS_castB_coherent hwf.closed hpi happ hconst hwf.curIdx_lt hΔ h1 h2 hcoh ht
-  tr_proj_prop := fun hlt hf1 hf2 hm1 hm2 he12 ht1 ht2 he1 he2 =>
-    .proj_coherence_prop hlt hf1 hf2 hm1 hm2 he12 ht1 ht2 he1 he2
+  tr_proj_prop := fun h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 hBu1 heTy ht1 ht2 h1 h2 =>
+    .proj_coherence_prop h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 hBu1 heTy ht1 ht2
+      h1 h2
   tr_proj_sort := fun h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 hBu1 hB1 hB2 heTy h1 h2 =>
     proj_coherence_sort_of_hasType hwf.closed happ hconst hwf.curIdx_lt
       h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hm1 hm2 he12 hBu1 hB1 hB2 heTy h1 h2

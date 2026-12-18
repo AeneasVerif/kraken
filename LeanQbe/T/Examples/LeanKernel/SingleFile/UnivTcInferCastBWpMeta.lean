@@ -247,9 +247,9 @@ theorem TcInferPostCastB19.mono_on {InBound bud env oc lkenv lps v S H H' Δ eE 
 - `pi_dom_eq`: `dom`-scoped minimal `Infer`-only Pi domain congruence linking BOTH the live
   function term `fE` (`TrExprCastB ... fE f`) and the live Pi-type template `piE`
   (`piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi`, translating to `.forallE A1 B1`)
-  directly to `(Δ, f, A1, B1)` (see `tcInferCastB_global_pi_dom_eq_obstruction` proving why global
-  unscoped `pi_dom_eq` over 19-rule `HasTypeCastB` is uninhabitable due to
-  `proj_coherence_prop`). -/
+  directly to `(Δ, f, A1, B1)` (with `SF-E0`'s exact-arity `I.mkRec` tightening on
+  `proj_coherence_prop`, the old `.lam`-based global obstruction is closed, while keeping
+  `pi_dom_eq` cleanly `dom`-scoped avoids needing global `type_uniq`). -/
 structure TcInferCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (dom : VLCtx → LkExpr → Prop) : Prop
@@ -326,103 +326,27 @@ theorem tcInferCastBMeta_of_wfStd3CastB {InBound : Nat → Prop} {budSub bud : V
       lam_inv := hlam
       pi_dom_eq := hpd }⟩
 
-/-- **Candid Obstruction Theorem (`tcInferCastB_global_pi_dom_eq_obstruction`)**:
-In 19-rule `IsDefEqCastB`, `proj_coherence_prop` identifies proofs across distinct propositions
-(`P1 := ∀ P : Prop, P → P : Prop` vs `P2 := Type 0 → P1 : Prop`), so `f := λ (_ : Type 0) P x => x`
-simultaneously inhabits both `P1` and `P2` in the empty context `[]`. Thus any global (unscoped)
-`pi_dom_eq` over 19-rule `HasTypeCastB` derives `[] ⊢ Prop ≡ Type 0 : Sort uA`, contradicting
-`IsDefEqCastB.sound` on `boundedHierarchy8` (`Sort 0..8`)! This mathematically proves why
-`TcInferCastBMeta.pi_dom_eq` MUST be scoped (until a future wave tightens `proj_coherence_prop`). -/
-theorem tcInferCastB_global_pi_dom_eq_obstruction
-    {budSub bud : VBudget} {env : SpecVEnv}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-    (hwf : WFStd3CastB (fun k => k ≤ 8) budSub bud env oc)
-    (hpiDom : ∀ {U v Γ f A1 A2 B1 B2},
-      HasTypeCastB (fun k => k ≤ 8) bud env oc U v Γ f (.forallE A1 B1) →
-      HasTypeCastB (fun k => k ≤ 8) bud env oc U v Γ f (.forallE A2 B2) →
-      ∃ uA, uA.eval v ≤ 8 ∧
-        IsDefEqCastB (fun k => k ≤ 8) bud env oc U v Γ A1 A2 (.sort uA)) :
-    False := by
-  let v0 : Nat → Nat := fun _ => 0
-  have hS0 : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [] (.sort .zero) (.sort (.succ .zero)) :=
-    .sortDF trivial trivial (VLevel.equiv_refl _) (by decide)
-  have hS1 : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 []
-      (.sort (.succ .zero)) (.sort (.succ (.succ .zero))) :=
-    .sortDF trivial trivial (VLevel.equiv_refl _) (by decide)
-  have hP1 : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 []
-      (.forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1))) (.sort .zero) := by
-    have hP0 :
-        HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [.sort .zero] (.bvar 0) (.sort .zero) :=
-      .bvar .zero
-    have hP0' : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0
-        [.bvar 0, .sort .zero] (.bvar 1) (.sort .zero) := .bvar (.succ .zero)
-    have hArr : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [.sort .zero]
-        (.forallE (.bvar 0) (.bvar 1)) (.sort .zero) :=
-      HasTypeCastB.sort_equiv (.forallEDF (by decide) (by decide) hP0 hP0')
-        ⟨trivial, trivial⟩ trivial (fun _ => rfl) (by decide)
-    exact HasTypeCastB.sort_equiv (.forallEDF (by decide) (by decide) hS0 hArr)
-      ⟨trivial, trivial⟩ trivial (fun _ => rfl) (by decide)
-  have hP1W : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [.sort (.succ .zero)]
-      (.forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1))) (.sort .zero) :=
-    isDefEqCastB_append_tail (Γtail := [.sort (.succ .zero)]) hP1
-  have hP2 : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 []
-      (.forallE (.sort (.succ .zero)) (.forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1))))
-      (.sort .zero) :=
-    HasTypeCastB.sort_equiv (.forallEDF (by decide) (by decide) hS1 hP1W)
-      ⟨trivial, trivial⟩ trivial (fun _ => rfl) (by decide)
-  let g : VExpr := .lam (.sort .zero) (.lam (.bvar 0) (.bvar 0))
-  have hg : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [] g
-      (.forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1))) :=
-    .lamDF (by decide) hS0 (.lamDF (by decide) (.bvar .zero) (.bvar .zero))
-  have hgW : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [.sort (.succ .zero)] g
-      (.forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1))) :=
-    isDefEqCastB_append_tail (Γtail := [.sort (.succ .zero)]) hg
-  let f : VExpr := .lam (.sort (.succ .zero)) g
-  have hf2 : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [] f
-      (.forallE (.sort (.succ .zero)) (.forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1)))) :=
-    .lamDF (by decide) hS1 hgW
-  have hf1 : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 v0 [] f
-      (.forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1))) :=
-    IsDefEqCastB.refl_r (.proj_coherence_prop hP1 hP2 hg hf2)
-  obtain ⟨uA, hBuA, hEq01⟩ := hpiDom hf1 hf2
-  obtain ⟨hcl, huses, _, M, hM, _, _, hDef, h1c⟩ :=
-    wfStd3CastB_model_exists_cast boundedHierarchy8 hwf
-  have hS := hEq01.sound hcl huses hM hDef h1c (fun _ hm => False.elim (List.not_mem_nil hm)) .nil
-  have hEqSem := hS.2.2.1
-  rw [evalExpr_sort_inBound boundedHierarchy8 M v0 [] uA hBuA,
-    boundedHierarchy8.sEq_USetoid] at hEqSem
-  have h01 : boundedHierarchy8.USetoid 0 (by decide) = boundedHierarchy8.USetoid 1 (by decide) := by
-    have h := hEqSem.2
-    rw [evalExpr_sort_inBound boundedHierarchy8 M v0 [] .zero (by decide),
-      evalExpr_sort_inBound boundedHierarchy8 M v0 [] (.succ .zero) (by decide)] at h
-    exact h
-  have hMem1 : boundedHierarchy8.mem (boundedHierarchy8.USetoid 0 (by decide))
-      (boundedHierarchy8.car (boundedHierarchy8.USetoid 1 (by decide))) := by
-    have hS0s := hS0.sound hcl huses hM hDef h1c (fun _ hm => False.elim (List.not_mem_nil hm)) .nil
-    have h0 := hS0s.2.2.1
-    rw [evalExpr_sort_inBound boundedHierarchy8 M v0 [] (.succ .zero) (by decide),
-      evalExpr_sort_inBound boundedHierarchy8 M v0 [] .zero (by decide),
-      boundedHierarchy8.sEq_USetoid] at h0
-    exact h0.1
-  rw [← h01, boundedHierarchy8.mem_USetoid_zero, boundedHierarchy8.mem_propSet] at hMem1
-  have hFmem : boundedHierarchy8.mem boundedHierarchy8.propFalse
-      (boundedHierarchy8.car (boundedHierarchy8.USetoid 0 (by decide))) := by
-    rw [boundedHierarchy8.mem_USetoid_zero, boundedHierarchy8.mem_propSet]; exact Or.inl rfl
-  have hTmem : boundedHierarchy8.mem boundedHierarchy8.propTrue
-      (boundedHierarchy8.car (boundedHierarchy8.USetoid 0 (by decide))) := by
-    rw [boundedHierarchy8.mem_USetoid_zero, boundedHierarchy8.mem_propSet]; exact Or.inr rfl
-  rcases hMem1 with hEqF | hEqT
-  · rw [hEqF, SemHierarchy.propFalse, SemHierarchy.sDisc, boundedHierarchy8.car_mkSetoid] at hFmem
-    exact boundedHierarchy8.not_mem_empty _ hFmem
-  · rw [hEqT, SemHierarchy.propTrue, SemHierarchy.sDisc, boundedHierarchy8.car_mkSetoid,
-      boundedHierarchy8.mem_singleton] at hFmem hTmem
-    have hFT : boundedHierarchy8.propFalse = boundedHierarchy8.propTrue := hFmem.trans hTmem.symm
-    have hEm : boundedHierarchy8.mem boundedHierarchy8.empty
-        (boundedHierarchy8.car boundedHierarchy8.propTrue) := by
-      rw [SemHierarchy.propTrue, SemHierarchy.sDisc, boundedHierarchy8.car_mkSetoid,
-        boundedHierarchy8.mem_singleton]
-    rw [← hFT, SemHierarchy.propFalse, SemHierarchy.sDisc, boundedHierarchy8.car_mkSetoid] at hEm
-    exact boundedHierarchy8.not_mem_empty _ hEm
+/-- **Wave-E Positive Closure (`tcInferCastB_beta_one_of_lam_pi_dom`)**:
+Replacing the former `tcInferCastB_global_pi_dom_eq_obstruction` after `SF-E0` tightened
+`IsDefEqCastB.proj_coherence_prop` to exact-arity `oneCtor` `I.mkRec` projections:
+`isDefEqCastB_lam_inv` holds unconditionally across all 19 rules of `IsDefEqCastB` (for any
+`DefEqsLamInvCastB`), and pairing it with `PiDomEqCastB` yields single-step `β`-reduction
+directly from `WFStd3CastB` (**0** strong `lam_inv`, **0** `type_uniq`)! -/
+theorem tcInferCastB_beta_one_of_lam_pi_dom {InBound : Nat → Prop} {budSub bud : VBudget}
+    {env : SpecVEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat}
+    (hwf : WFStd3CastB InBound budSub bud env oc) :
+    ∃ budSubC budC : VBudget,
+      (∀ c us, bud.okConst c us → budC.okConst c us) ∧
+      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
+      (∀ df us, budSub.okDefEq df us → budSubC.okDefEq df us) ∧
+      WFStd3CastB InBound budSubC budC env oc ∧
+      (DefEqsLamInvCastB InBound budC env oc → PiDomEqCastB InBound budC env oc v →
+        ∀ {U : Nat} {Γ : List VExpr} {D body a A : VExpr},
+          HasTypeCastB InBound budC env oc U v Γ (.app (.lam D body) a) A →
+          IsDefEqCastB InBound budC env oc U v Γ (.app (.lam D body) a) (body.inst a 0) A) := by
+  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, _, hApp, _, _⟩ := wfStd3CastB_to_cum hwf
+  exact ⟨budSubC, budC, hC, hD, hDs, hwfC, fun hLam hPiDom _ _ _ _ _ _ hT =>
+    isDefEqCastB_beta_one_of_lam_pi_dom hwfC.closed hApp hLam hwfC.curIdx_lt hPiDom hT⟩
 
 end
 
@@ -868,7 +792,7 @@ end
 #assert_std3 TcInferPostCastB19.mono_on
 #assert_std3 TcInferCastBMeta
 #assert_std3 tcInferCastBMeta_of_wfStd3CastB
-#assert_std3 tcInferCastB_global_pi_dom_eq_obstruction
+#assert_std3 tcInferCastB_beta_one_of_lam_pi_dom
 #assert_std3 trExprCastB_of_levelEquiv_ctx
 #assert_std3 trExprCastB_of_levelEquiv
 #assert_std3 TcEnvProjCastBMeta

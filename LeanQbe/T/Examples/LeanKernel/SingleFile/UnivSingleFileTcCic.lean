@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicSound
 import LeanQbe.T.Logic.FrameCalc
@@ -35,12 +36,14 @@ plus `SF-2b2`'s unconditional OOM-safe `lkDecExtUncondSpec` (`lk_dec_ext_uncond_
    - ALL `7` `lkExprLC`-free same-heap `SF-2a2` externs (`syncEnv_ok`, `isEagerReduce_ok`,
      `toProjIdx_ok`, `isQuotInit_ok`, `isStrOfList_ok`, `isLetFvar_ok`, `isNatZero_sound`)
      wired DIRECTLY from REAL merged `SF-2a2`'s `SfTcLowerCicEnvBundle`!
-2. **Candid Formal Obstruction (`sf_c2_inc_freshOwned_rc2_obstruction`):**
-   - Proves that on a live `rc = 1#32` object `o`, `LkDecStep`'s `lkRcGt 2 → lkRcGt 1` clause does
-     not constrain a decrement from `rc = 2#32`, so `FreshOwnedH H (H.incAtN o 1) S o` is provably
-     unprovable for arbitrary `rc = 1#32` objects (certifying the exact 6-field boundary of
-     `SfC3CoreRcAllocBridge` and the `16`-field mutating / `FreshOwnedH` / `denVOfHC` / 19-rule-cast
-     boundary of `Sf2a2MutCastEdgeAdapter`!).
+2. **Wave-E Positive Closure (`sf_c2_inc_freshOwned_rc2_closed`):**
+   - Replacing the former `sf_c2_inc_freshOwned_rc2_obstruction` under `SF-E0`'s strengthened
+     exact single-decrement / sticky-preserving `LkDecStep`: on a live `rc = 1#32` unreferenced
+     leaf `o`, `H.incAtN o 1` now satisfies `FreshOwnedH H (H.incAtN o 1) S o` directly via
+     `freshOwnedH_of_incAtN_rc`! (`SfC3CoreRcAllocBridge` still isolates the `6` RC-mutating /
+     allocating core externs across `sf_c2_dec_drop_noDangling_obstruction` & `SF-2a1`'s
+     `lkBaseWorld_allocating_twoZone_obstruction`, and `Sf2a2MutCastEdgeAdapter` isolates the
+     `16`-field mutating / `denVOfHC` / 19-rule-cast boundary.)
 3. **Master `TcLowerCicInvH` Assembly (`tcLowerCicInvH_of_sf2a1_sf2a2`) & Compiled Bridges:**
    - Assembles full `TcLowerCicInvH SfUnivTcFrame InBound bud cfg.env oc cfg.lkenv v okV ...
      (sfUnivTcInvH cfg)` from `SF-2a1` + `SF-2a2` + `SF-2b2`!
@@ -93,6 +96,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicSound
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -335,16 +339,12 @@ theorem spec_le_specFramed {as bs : List Ty} (S : Spec as bs) : S.Le (specFramed
   exact ⟨emp, m, m2, Q, hu, hd, hm2, hS,
     fun _ _ _ hQ hm' => by rw [sep_emp] at hm'; subst hm'; exact hQ⟩
 
-/-- **Candid Formal Obstruction #2 (`sf_c2_inc_freshOwned_rc2_obstruction`)**:
-On a concrete live `rc = 1#32` object `o`, incrementing to `H1 := H.incAtN o 1` (`rc = 2#32`) does
-**NOT** satisfy `FreshOwnedH H H1 S o` for `hs1 = [o], hs2 = []`: `LkDecStep`'s non-last-ref clause
-only requires `lkRcGt 2 objA.hdr.rc → lkRcGt 1 objA'.hdr.rc` (leaving `objA'.hdr.rc` unconstrained
-when `rc = 2#32`, so an adversarial `LkDecStep` setting `rc := 0#32` destroys `LkDecDropSafe` on
-the remaining handle `o`)!
-Together with `sf_c2_dec_drop_noDangling_obstruction` and `SF-2a1`'s
-`lkBaseWorld_allocating_twoZone_obstruction`, this certifies the exact 6-field boundary of
-`SfC3CoreRcAllocBridge`. -/
-theorem sf_c2_inc_freshOwned_rc2_obstruction :
+/-- **Wave-E Positive Closure (`sf_c2_inc_freshOwned_rc2_closed`)**:
+Replacing the former `sf_c2_inc_freshOwned_rc2_obstruction` under `SF-E0`'s strengthened exact
+single-decrement / sticky-preserving `UnivTcDefEqDeltaWpBase.LkDecStep`: on a live `rc = 1#32`
+unreferenced leaf `o`, `H.incAtN o 1` now satisfies `FreshOwnedH H (H.incAtN o 1) S o` directly
+via `freshOwnedH_of_incAtN_rc`! -/
+theorem sf_c2_inc_freshOwned_rc2_closed :
     let o : BitVec 64 := 0x2000#64
     let obj1 : LkHeapObj :=
       { hdr := lkMkCtorHdr 0 1 8, cap := 24, pay := .ctor [1#64] (List.replicate 8 0) }
@@ -353,7 +353,7 @@ theorem sf_c2_inc_freshOwned_rc2_obstruction :
     let S0 : BitVec 64 → Prop := fun q => q = 1#64
     LiveFootprint H S0 ∧
     LkHandlesSafe H S0 [o] ∧
-    ¬ FreshOwnedH H (H.incAtN o 1) S o := by
+    FreshOwnedH H (H.incAtN o 1) S o := by
   intro o obj1 H S S0
   have hHo : H o = some obj1 := by simp [H, LkHeapMap.insert]
   have hS0fp : LiveFootprint H S0 := by
@@ -361,6 +361,29 @@ theorem sf_c2_inc_freshOwned_rc2_obstruction :
     subst hq
     rcases hc with ⟨_, _, _, ⟨_, hns, _⟩, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩ <;>
       exact absurd hns (by decide)
+  have hSfp : LiveFootprint H S := by
+    refine ⟨fun q c hq hc => ?_, fun q hq => ?_⟩
+    · rcases hq with rfl | rfl
+      · rcases hc with ⟨_, _, _, ⟨_, _, ⟨op, hop, _, _, hpay⟩ | ⟨_, hpe, _⟩⟩, hmem⟩ |
+          ⟨_, ⟨_, _, ⟨op, _, hop, _, hpay⟩ | ⟨_, _, _, hpe, _⟩⟩, _⟩
+        · rw [hHo] at hop; cases hop; cases hpay; simp at hmem; exact Or.inr hmem
+        · exact nomatch hpe
+        · rw [hHo] at hop; cases hop; cases hpay
+        · exact nomatch hpe
+      · rcases hc with ⟨_, _, _, ⟨_, hns, _⟩, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩ <;>
+          exact absurd hns (by decide)
+    · rcases hq with rfl | rfl
+      · exact Or.inr (Or.inr ⟨obj1, hHo⟩)
+      · exact Or.inr (Or.inl (by decide))
+  have hwf : LkHeapWf H := fun p op hp => by
+    by_cases hpo : p = o
+    · subst p; exact ⟨by decide, by decide⟩
+    · simp [H, LkHeapMap.insert, LkHeapMap.empty, hpo] at hp
+  have hnd : LkHeapNoDanglingH H := fun q op hq c hc => by
+    by_cases hqo : q = o
+    · subst q; simp only [H, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
+      simp [obj1, LkObjPayload.children] at hc; subst hc; exact Or.inr (Or.inl (by decide))
+    · simp [H, LkHeapMap.insert, LkHeapMap.empty, hqo] at hq
   have hSafe1 : LkHandlesSafe H S0 [o] := by
     intro H0 _ _ hext0
     obtain ⟨o0, hH0o, hpay0, _, _, _⟩ := hext0.1 o obj1 trivial hHo
@@ -384,73 +407,20 @@ theorem sf_c2_inc_freshOwned_rc2_obstruction :
       · have hne1 : o0.hdr.rc.toNat ≠ 1 := fun h => h1 (BitVec.eq_of_toNat_eq h)
         exact Or.inr (Or.inr (Or.inl ⟨o0, hH0o, Or.inl ⟨by omega, hub⟩⟩))
     · exact Or.inr (Or.inr (Or.inl ⟨o0, hH0o, Or.inr hsk⟩))
-  refine ⟨hS0fp, hSafe1, fun hfr => ?_⟩
-  have hSafe2 : LkHandlesSafe (H.incAtN o 1) S0 [o, o] :=
-    hfr.2.2 S0 [o] [] hS0fp (fun _ hp => Or.inr hp)
-      (fun x hx => by simp at hx; subst hx; exact Or.inl rfl) hSafe1
-  let H1 := H.incAtN o 1
-  let obj2 : LkHeapObj := { obj1 with hdr := lkIncRcN obj1.hdr 1 }
-  have hH1o : H1 o = some obj2 := by
-    simp only [H1, LkHeapMap.incAtN, hHo, LkHeapMap.insert, ↓reduceIte]; rfl
-  have hrc2 : obj2.hdr.rc = 2#32 := by decide
-  have hwf1 : LkHeapWf H1 := fun p op hp => by
-    simp only [H1, LkHeapMap.incAtN, hHo, LkHeapMap.insert] at hp
-    by_cases hpo : p = o
-    · subst hpo; exact ⟨by decide, by decide⟩
-    · simp [hpo, H, LkHeapMap.insert, LkHeapMap.empty] at hp
-  have hnd1 : LkHeapNoDanglingH H1 := fun q op hq c hc => by
-    simp only [H1, LkHeapMap.incAtN, hHo, LkHeapMap.insert] at hq
-    by_cases hqo : q = o
-    · subst hqo; simp only [↓reduceIte, Option.some.injEq] at hq; subst hq
-      simp [obj1, LkObjPayload.children] at hc; subst hc; exact Or.inr (Or.inl (by decide))
-    · simp [hqo, H, LkHeapMap.insert, LkHeapMap.empty] at hq
-  let obj0 : LkHeapObj := { obj2 with hdr := { obj2.hdr with rc := 0#32 } }
-  let H2 : LkHeapMap := H1.insert o obj0
-  have hwf2 : LkHeapWf H2 := fun p op hp => by
-    by_cases hpo : p = o
-    · subst hpo; exact ⟨by decide, by decide⟩
-    · simp only [H2, LkHeapMap.insert, hpo, ↓reduceIte] at hp; exact hwf1 p op hp
-  have hnd2 : LkHeapNoDanglingH H2 := fun q op hq c hc => by
-    by_cases hqo : q = o
-    · subst hqo; simp only [H2, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
-      simp [obj0, obj2, obj1, LkObjPayload.children] at hc; subst hc
-      exact Or.inr (Or.inl (by decide))
-    · simp only [H2, LkHeapMap.insert, hqo, ↓reduceIte] at hq
-      exact lkLiveObjAtH_mono_on (S := fun _ => True) (lkHeapLe_of_rcUpdate hH1o).to_on trivial
-        (hnd1 q op hq c hc)
-  have hst : LkDecStep (HeapReach H1 (fun p => S0 p ∨ ∃ x ∈ [o], p = x)) o H1 H2 := by
-    refine ⟨(lkHeapLe_of_rcUpdate hH1o).to_on, fun p oa ob ha hb => ?_,
-      fun p op hp hnr => ?_, fun objA hA _ => ?_⟩
-    · by_cases hpo : p = o
-      · subst hpo; rw [hH1o] at ha; cases ha
-        simp only [H2, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hb; subst hb; rfl
-      · simp only [H2, LkHeapMap.insert, hpo, ↓reduceIte] at hb; rw [ha] at hb; cases hb; rfl
-    · have hne : p ≠ o := fun h => hnr (h ▸ TwoZoneReach.root rfl)
-      simp [H2, LkHeapMap.insert, hne, hp]
-    · rw [hH1o] at hA; cases hA
-      refine ⟨fun p op hne hp => by simp [H2, LkHeapMap.insert, hne, hp],
-        obj0, by simp [H2, LkHeapMap.insert], fun hgt2 => ?_⟩
-      rw [hrc2] at hgt2
-      rcases hgt2 with ⟨hlt, _⟩ | hsk
-      · exact absurd hlt (by decide)
-      · exact absurd hsk (by decide)
-  have hSafe3 := (hSafe2 H1 hwf1 hnd1 (LkHeapExt.refl H1)).2 H2 hwf2 hnd2 hst
-  have hDrop := (hSafe3 H2 hwf2 hnd2 (LkHeapExt.refl H2)).1
-  have hH2o : H2 o = some obj0 := by simp [H2, LkHeapMap.insert]
-  rcases hDrop with h0 | hsc | ⟨op, hop, hgt1⟩ | ⟨ep, _, hep, hlast, _⟩
-  · exact absurd h0 (by decide)
-  · exact absurd hsc (by decide)
-  · rw [hH2o] at hop; cases hop
-    rcases hgt1 with ⟨hlt, _⟩ | hsk
-    · exact absurd hlt (by decide)
-    · exact absurd hsk (by decide)
-  · rw [hH2o] at hep; cases hep; exact absurd hlast (by decide)
+  refine ⟨hS0fp, hSafe1, freshOwnedH_of_incAtN_rc hwf hnd hSfp hHo
+    (Or.inl ⟨by decide, by decide⟩)
+    (fun c hc => by simp [obj1, LkObjPayload.children] at hc; subst hc; exact Or.inr (by decide))
+    (fun p op hp hm => by
+      by_cases hpo : p = o
+      · subst p; simp only [H, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp; subst hp
+        simp [obj1, LkObjPayload.children] at hm; exact absurd hm (by decide)
+      · simp [H, LkHeapMap.insert, LkHeapMap.empty, hpo] at hp)⟩
 
 /-- **6-Field RC-Mutating & Allocating Core Ownership Bridge (`SfC3CoreRcAllocBridge`)**:
-Isolates ONLY the 6 Runtime/Core externs whose `TcLowerCicInvH` postconditions cross the three
-machine-checked obstructions (`sf_c2_dec_drop_noDangling_obstruction`,
-`sf_c2_inc_freshOwned_rc2_obstruction`, and `SF-2a1`'s
-`lkBaseWorld_allocating_twoZone_obstruction`):
+Isolates ONLY the 6 Runtime/Core externs whose `TcLowerCicInvH` postconditions cross the two
+remaining ownership/allocation boundaries (`sf_c2_dec_drop_noDangling_obstruction` and `SF-2a1`'s
+`lkBaseWorld_allocating_twoZone_obstruction`; `inc_ok` is now unblocked on `LkDecStep` by
+`sf_c2_inc_freshOwned_rc2_closed`):
 `inc_ok`, `dec_drop_ok`, `levelEquiv_ok`, `levelMkSucc_ok`, `exprMkSort_ok`, and `litType_ok`.
 ALL `13` structural `inv_*` fields and ALL `13` other `Runtime`/`Core` externs are discharged
 directly from `SfUnivCompiledCoreSpecs`! -/
@@ -1022,7 +992,7 @@ theorem tcLowerCicInvH_of_sf2a1_sf2a2
   getAppFn_ok := fun _ _ _ _ _ _ eE m Q hm he hQ => by
     apply hCore.rtCore.getAppFn_has; dsimp only [lkExprGetAppFnSpec]
     obtain ⟨hd, hsp, hhd⟩ := lkLiveHeapInv_to_appSpineMem (sfUnivTcInvH_to_liveHeapInv hm) he
-    exact ⟨hd, lkExprAppNumArgs eE, hsp, hQ hd m hm ⟨_, hhd⟩⟩
+    exact ⟨hd, lkExprAppNumArgs eE, hsp, hQ hd m hm ⟨_, hhd, fun _ hEq => by subst hEq; rfl⟩⟩
   tag_ok := fun _ _ _ _ _ _ _ _ _ hm he hQ => sfUnivTcInvH_tag_ok hCore.rtCore.tag_has hm he hQ
   tag_lit_ok := fun _ _ _ _ _ _ _ _ _ hm hl hQ =>
     sfUnivTcInvH_tag_lit_ok hCore.rtCore.tag_has hm hl hQ
@@ -1185,7 +1155,7 @@ end
 
 #assert_std3 specFramed
 #assert_std3 spec_le_specFramed
-#assert_std3 sf_c2_inc_freshOwned_rc2_obstruction
+#assert_std3 sf_c2_inc_freshOwned_rc2_closed
 #assert_std3 SfC3CoreRcAllocBridge
 #assert_std3 sfUnivTcInvH_dec_nonfree_ok
 #assert_std3 sfUnivTcInvH_dec_scalar_ok

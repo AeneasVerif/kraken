@@ -631,7 +631,7 @@ theorem isDefEqCastB_levelWF {InBound : Nat → Prop} {bud : VBudget} {env : Spe
   | defeq_cast _ _ ih1 _ => exact ih1
   | ctx_conv _ _ _ _ ihe => exact ihe
   | lam_congr_dom _ _ _ ihA ihL => exact ⟨ihL.1, ⟨ihA.2, ihL.1.2⟩⟩
-  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       _ _ ihp1 ihp2 => exact ⟨ihp1.1, ihp2.1⟩
   | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _

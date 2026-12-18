@@ -1558,9 +1558,7 @@ theorem nv_sfCastB13Bridge_bounded8_inhabited :
       have ⟨_, ⟨hA2W, hA2⟩, _⟩ := ihA hΓ
       have ⟨⟨hL1W, hL1⟩, _, hT⟩ := ihL hΓ
       exact ⟨⟨hL1W, hL1⟩, ⟨⟨hA2W, hL1W.2⟩, ⟨hA2, hL1.2⟩⟩, hT⟩
-    | proj_coherence_prop _ _ _ _ ihT1 _ ih1 ih2 =>
-      have ⟨⟨hpW, hp⟩, _, _⟩ := ihT1 hΓ; have ⟨h1, _, _⟩ := ih1 hΓ; have ⟨h2, _, _⟩ := ih2 hΓ
-      exact ⟨h1, h2, ⟨hpW, vExprTermLevelsOk_to_type8 hp⟩⟩
+    | proj_coherence_prop hoc => exact False.elim hoc
     | proj_coherence_sort hoc => exact False.elim hoc
     | proj_coherence_eqTy hoc => exact False.elim hoc
   have hMkCastB : ∀ {U Γ e1 e2 A},

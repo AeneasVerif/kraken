@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCastBWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc
 import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
@@ -19,12 +20,11 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`,
 `<= std3`, 100% direct `#assert_std3`) Wave-D Worker `SF-D4a` module providing:
-1. **`freshOwnedH_existing_heap_obj_obstruction`**: formal candid obstruction proving that under
-   read-only `UnivTcDefEqDeltaWpBase.LkDecStep` (which checks `lkRcGt 2 → lkRcGt 1` without
-   preserving `lkRcStuckSt` or `rc - 1`), NO existing stuck heap object `o` can satisfy
-   `LkHeapExt H H' ∧ ∀ S, LiveFootprint H S → FreshOwnedH H H' S o` (because `LkHandlesSafe H S
-   [o, o]` holds via `lkHandlesSafe_of_inc2`, whereas `LkHandlesSafe H' S [o, o, o]` fails after
-   two valid `LkDecStep` transitions `lkRcStuckSt → 2#32 → 1#32`!).
+1. **`freshOwnedH_existing_heap_obj_closed`**: Wave-E positive closure replacing the former
+   `freshOwnedH_existing_heap_obj_obstruction` under `SF-E0`'s strengthened exact single-decrement /
+   sticky-preserving `UnivTcDefEqDeltaWpBase.LkDecStep`: ANY live object `o` with a sticky-saturated
+   reachable subgraph (`StuckSubgraphH H o`) satisfies `LkHeapExt H (H.incAtN o 1) ∧ ∀ S,
+   FreshOwnedH H (H.incAtN o 1) S o` directly via `freshOwnedH_of_incAtN_stuck`!
 2. **`nv_tcLowerDeepInferCastB_concrete`**: unconditional (`0`-hypothesis!) positive concrete
    non-vacuity witness jointly inhabiting:
    - Real 19-rule `Sort 0..8`
@@ -45,12 +45,12 @@ Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` 
      `rc = 1#32` via `lk_dec`, `lk_inc` on scalar `1#64`, non-OOM `lk_level_mk_imax`,
      `lk_box`/`lk_tc_to_proj_idx`, and the full `u64Vec` alloc → write → non-null grow
      (`capB = 16 → 32`) → read-back → free cycle!
-   - **Candid Witness Disclosure (`SF-D3`-blocked non-scalar `lk_inc`)**: because read-only
-     `UnivTcDefEqDeltaWpBase.LkDecStep` blocks `FreshOwnedH` on any existing stuck heap object
-     (proved formally in `freshOwnedH_existing_heap_obj_obstruction`), `nvGammaExt "lk_inc"`
-     positively executes `(h2 ▸ Q) () m` on all scalars (`o = 0#64 ∨ isTaggedScalar o = true`,
-     including `1#64 = head`) and uses `else True` ONLY on non-scalar heap pointers (matching
-     `UnivTcFullCicSound.lean:1514`); every other extern executes concretely with ZERO `True`.
+   - **Witness Disclosure (non-scalar `lk_inc`)**: `nvGammaExt "lk_inc"` positively executes
+     `(h2 ▸ Q) () m` on all scalars (`o = 0#64 ∨ isTaggedScalar o = true`, including `1#64 = head`)
+     and uses `else True` on non-scalar heap pointers (matching `UnivTcFullCicSound.lean:1514`;
+     with `SF-E0`'s strengthened `LkDecStep`, `freshOwnedH_existing_heap_obj_closed` now also proves
+     `FreshOwnedH` unconditionally for stuck subgraphs); every other extern executes concretely with
+     ZERO `True`.
 -/
 
 set_option autoImplicit false
@@ -78,6 +78,7 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpInfer
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpBase
@@ -98,142 +99,20 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCastBWp
   if !arch.isEmpty then
     throwError "SingleFile.UnivTcInferCastBWpWitness leaked arch imports: {arch.toList}"
 
-/-! ## 1. Candid Obstruction: `UnivTcDefEqDeltaWpBase.LkDecStep` & Existing Heap Objects -/
-
-private theorem lkHeapWf_rcUpd {H : LkHeapMap} {o : BitVec 64} {obj : LkHeapObj} {rc : BitVec 32}
-    (hwf : LkHeapWf H) (ho : H o = some obj) :
-    LkHeapWf (H.insert o { obj with hdr := { obj.hdr with rc := rc } }) := fun p op hp => by
-  by_cases hpo : p = o
-  · subst hpo; exact hwf p obj ho
-  · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp; exact hwf p op hp
-
-private theorem lkHeapNoDanglingH_rcUpd {H : LkHeapMap} {o : BitVec 64} {obj : LkHeapObj}
-    {rc : BitVec 32} (hnd : LkHeapNoDanglingH H) (ho : H o = some obj) :
-    LkHeapNoDanglingH (H.insert o { obj with hdr := { obj.hdr with rc := rc } }) :=
-  fun p op hp q hmem => by
-  have hle : LkHeapLe H (H.insert o { obj with hdr := { obj.hdr with rc := rc } }) :=
-    lkHeapLe_of_rcUpdate ho
-  by_cases hpo : p = o
-  · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte] at hp; cases hp
-    exact lkLiveObjAtH_mono_on (S := fun _ => True) hle.to_on trivial (hnd p obj ho q hmem)
-  · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp
-    exact lkLiveObjAtH_mono_on (S := fun _ => True) hle.to_on trivial (hnd p op hp q hmem)
-
-private theorem lkDecStep_rcUpd {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec 64}
-    {obj : LkHeapObj} {rc : BitVec 32} (ho : H o = some obj)
-    (hgt2 : lkRcGt 2 obj.hdr.rc → lkRcGt 1 rc) :
-    LkDecStep S o H (H.insert o { obj with hdr := { obj.hdr with rc := rc } }) := by
-  refine ⟨(lkHeapLe_of_rcUpdate ho).to_on, fun p o0 o' hp hp' => ?_,
-    fun p op hp hnr => ?_, fun objA hA _ => ?_⟩
-  · by_cases hpo : p = o
-    · subst hpo; rw [ho] at hp; cases hp; simp only [LkHeapMap.insert, ↓reduceIte] at hp'
-      cases hp'; rfl
-    · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp'; rw [hp] at hp'; cases hp'; rfl
-  · have hne : p ≠ o := fun heq => hnr (heq ▸ TwoZoneReach.root rfl)
-    simp [LkHeapMap.insert, hne, hp]
-  · rw [ho] at hA; cases hA
-    exact ⟨fun p op hne hp => by simp [LkHeapMap.insert, hne, hp],
-      { obj with hdr := { obj.hdr with rc := rc } }, by simp [LkHeapMap.insert], hgt2⟩
-
-private theorem lkWorklistDropOomSafe_last_free {H : LkHeapMap} {S : BitVec 64 → Prop}
-    {o : BitVec 64} {eo : LkHeapObj} (ho : H o = some eo) (hS : S o) :
-    ∀ steps p_cur o_cur H_h Q H_q, H_h o = none →
-      ¬ LkWorklistDropOomSafe LkPersistMap.empty
-          (fun H' => LkDecStep S o H H') steps p_cur o_cur H_h Q H_q := by
-  have haux : ∀ cs H_h Q H_q (P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop),
-      (∀ H1 Q1 Hq1, P H1 Q1 Hq1 → H1 o = none → False) →
-      LkDecChildrenOomPost LkPersistMap.empty H_h Q H_q cs P → H_h o = none → False := by
-    intro cs; induction cs with
-    | nil => intro _ _ _ _ hP h hnone; exact hP _ _ _ h hnone
-    | cons c rest ih =>
-      intro H_h Q H_q P hP h hnone
-      dsimp only [LkDecChildrenOomPost, LkDecChildOomPost, LkPersistMap.empty] at h
-      split at h
-      · exact ih H_h Q H_q P hP h hnone
-      · cases hc : H_h c with
-        | none => rw [hc] at h; exact False.elim h
-        | some eo =>
-          rw [hc] at h; dsimp only at h
-          have hoc : o ≠ c := fun hEq => by subst hEq; rw [hnone] at hc; cases hc
-          split at h
-          · exact ih _ _ _ P hP h.1 (by simp [LkHeapMap.erase, hoc, hnone])
-          · exact ih _ _ _ P hP h (by
-              simp [LkHeapMap.decSharedAt, hc, LkHeapMap.insert, hoc, hnone])
-  intro steps; induction steps with
-  | zero =>
-    intro p_cur o_cur H_h Q H_q hnone h
-    exact haux _ H_h Q H_q _ (fun H1 _ _ ⟨_, _, hst⟩ h1n => by
-      obtain ⟨o', ho', _⟩ := hst.1 o eo hS ho; rw [h1n] at ho'; cases ho') h hnone
-  | succ k ih =>
-    intro p_cur o_cur H_h Q H_q hnone h
-    exact haux _ H_h Q H_q _ (fun H1 _ _ h1 h1n => by
-      rcases h1 with ⟨_, _, hst⟩ | ⟨_, _, _, _, _, hnext⟩
-      · obtain ⟨o', ho', _⟩ := hst.1 o eo hS ho; rw [h1n] at ho'; cases ho'
-      · exact ih _ _ _ _ _ h1n hnext) h hnone
+/-! ## 1. Wave-E Closure: Strengthened `LkDecStep` & Stuck Heap Objects -/
 
 public section
 
-/-- **Candid Obstruction Theorem (`freshOwnedH_existing_heap_obj_obstruction`)**:
-Under read-only `UnivTcDefEqDeltaWpBase.LkDecStep` (which checks `lkRcGt 2 → lkRcGt 1` without
-preserving `lkRcStuckSt` or `rc - 1`), NO existing stuck heap object `o` (`H o = some obj`,
-`obj.hdr.rc = lkRcStuckSt`) in a well-formed heap `H` can satisfy
-`LkHeapExt H H' ∧ ∀ S, LiveFootprint H S → FreshOwnedH H H' S o`:
-`lkHandlesSafe_of_inc2` yields `LkHandlesSafe H S [o, o]`, so `FreshOwnedH` forces
-`LkHandlesSafe H' S [o, o, o]`, which is refuted by two valid `LkDecStep` transitions
-`lkRcStuckSt → 2#32 → 1#32` leaving `o ∈ S` at `rc = 1#32`! -/
-theorem freshOwnedH_existing_heap_obj_obstruction {H H' : LkHeapMap} {o : BitVec 64}
-    {obj : LkHeapObj} (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H)
-    (hwf' : LkHeapWf H') (hnd' : LkHeapNoDanglingH H')
-    (ho : H o = some obj) (hst : obj.hdr.rc = lkRcStuckSt)
-    (hext : LkHeapExt H H')
-    (hfr : ∀ S, LiveFootprint H S → FreshOwnedH H H' S o) : False := by
-  let S := HeapReach H (fun p => p = o)
-  have hfp : LiveFootprint H S :=
-    liveFootprint_reach hnd fun p hp => hp ▸ Or.inr (Or.inr ⟨obj, ho⟩)
-  have hSafe2 : LkHandlesSafe H S [o, o] :=
-    lkHandlesSafe_of_inc2 ⟨obj, ho, Or.inr hst⟩ ⟨obj, ho, Or.inr hst⟩
-      (fun _ => ⟨obj, ho, Or.inr hst⟩)
-  have hSafe3 : LkHandlesSafe H' S [o, o, o] :=
-    (hfr S hfp).2.2 S [] [o, o] hfp (fun _ h => h)
-      (fun x hx => by
-        simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hx
-        rcases hx with rfl | rfl <;> exact TwoZoneReach.root rfl) hSafe2
-  obtain ⟨obj', ho', _⟩ := hext.1 o obj trivial ho
-  let H1 := H'.insert o { obj' with hdr := { obj'.hdr with rc := 2#32 } }
-  have hwf1 : LkHeapWf H1 := lkHeapWf_rcUpd hwf' ho'
-  have hnd1 : LkHeapNoDanglingH H1 := lkHeapNoDanglingH_rcUpd hnd' ho'
-  have hst1 : LkDecStep (HeapReach H' (fun p => S p ∨ ∃ x ∈ [o, o], p = x)) o H' H1 :=
-    lkDecStep_rcUpd ho' fun _ => Or.inl ⟨by decide, by decide⟩
-  have hSafe2' : LkHandlesSafe H1 S [o, o] :=
-    (hSafe3 H' hwf' hnd' (LkHeapExt.refl H')).2 H1 hwf1 hnd1 hst1
-  let obj1 : LkHeapObj := { obj' with hdr := { obj'.hdr with rc := 2#32 } }
-  have ho1 : H1 o = some obj1 := by simp [H1, LkHeapMap.insert, obj1]
-  let H2 := H1.insert o { obj1 with hdr := { obj1.hdr with rc := 1#32 } }
-  have hwf2 : LkHeapWf H2 := lkHeapWf_rcUpd hwf1 ho1
-  have hnd2 : LkHeapNoDanglingH H2 := lkHeapNoDanglingH_rcUpd hnd1 ho1
-  have hst2 : LkDecStep (HeapReach H1 (fun p => S p ∨ ∃ x ∈ [o], p = x)) o H1 H2 :=
-    lkDecStep_rcUpd ho1 fun hgt2 => by
-      rcases hgt2 with ⟨h2, _⟩ | hs
-      · simp [obj1] at h2
-      · simp [obj1, lkRcStuckSt] at hs
-  have hSafe1' : LkHandlesSafe H2 S [o] :=
-    (hSafe2' H1 hwf1 hnd1 (LkHeapExt.refl H1)).2 H2 hwf2 hnd2 hst2
-  have hDrop : LkDecDropSafe H2 (HeapReach H2 (fun p => S p ∨ ∃ x ∈ [], p = x)) o :=
-    (hSafe1' H2 hwf2 hnd2 (LkHeapExt.refl H2)).1
-  have ho2 : H2 o = some { obj1 with hdr := { obj1.hdr with rc := 1#32 } } := by
-    simp [H2, LkHeapMap.insert]
-  have ⟨ho0, hons⟩ := hwf o obj ho
-  rcases hDrop with rfl | hsc | ⟨op, hop, hgt⟩ | ⟨eo, steps, hop, _, hwork⟩
-  · exact ho0 rfl
-  · rw [hons] at hsc; cases hsc
-  · rw [ho2] at hop; cases hop
-    rcases hgt with ⟨h1, _⟩ | hs
-    · simp at h1
-    · simp [lkRcStuckSt] at hs
-  · rw [ho2] at hop; cases hop
-    exact lkWorklistDropOomSafe_last_free ho2
-      (TwoZoneReach.root (Or.inl (TwoZoneReach.root rfl : S o))) steps o _ (H2.erase o) []
-      LkHeapMap.empty (by simp [LkHeapMap.erase]) hwork
+/-- **Wave-E Positive Closure (`freshOwnedH_existing_heap_obj_closed`)**:
+Replacing the former `freshOwnedH_existing_heap_obj_obstruction` under `SF-E0`'s strengthened
+exact single-decrement / sticky-preserving `UnivTcDefEqDeltaWpBase.LkDecStep`: ANY object `o`
+whose reachable subgraph is sticky-saturated (`StuckSubgraphH H o`, including any stuck leaf or
+stuck AST) unconditionally satisfies `LkHeapExt H (H.incAtN o 1)` and
+`∀ S, FreshOwnedH H (H.incAtN o 1) S o` directly via `freshOwnedH_of_incAtN_stuck`! -/
+theorem freshOwnedH_existing_heap_obj_closed {H : LkHeapMap} {o : BitVec 64}
+    (hstuck : StuckSubgraphH H o) :
+    LkHeapExt H (H.incAtN o 1) ∧ ∀ S, FreshOwnedH H (H.incAtN o 1) S o :=
+  ⟨lkHeapExt_of_incAtN H o, fun _ => freshOwnedH_of_incAtN_stuck hstuck⟩
 
 end
 
@@ -358,8 +237,8 @@ private theorem isDefEqCastB_lam_inv_both_noDefEq {InBound : Nat → Prop} {bud 
     cases hc
     obtain ⟨_, B, _, _, hbT⟩ := ihL.1 A1 b rfl
     exact ⟨u, B, hBu, IsDefEqCastB.refl_r hA, .ctx_conv (pre := []) hBu hA hbT⟩
-  | proj_coherence_prop _ _ _ _ _ _ ih3 ih4 => exact ⟨ih3.1, ih4.1⟩
-  | proj_coherence_sort h1c | proj_coherence_eqTy h1c => exact False.elim h1c
+  | proj_coherence_prop h1c | proj_coherence_sort h1c | proj_coherence_eqTy h1c =>
+    exact False.elim h1c
 
 private theorem trExprCastB_uniq_emptyEnv {InBound bud env oc lps v} :
     ∀ {Δ : VLCtx} {e : LkExpr} {e1 e2 : VExpr},
@@ -1612,15 +1491,18 @@ private theorem nv_free_common {H extBase head Δ lps k data sz cap capB ptrs m}
 
 private theorem nv_lkDecStep_of_noop {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec 64}
     (ho : H o = none) : LkDecStep S o H H :=
-  ⟨LkHeapLeOn.refl S H, fun _ _ _ hp hp' => by rw [hp] at hp'; cases hp'; rfl,
-   fun _ _ hp _ => hp, fun _ h => by rw [ho] at h; cases h⟩
+  ⟨LkHeapLeOn.refl S H, (fun _ _ _ hp hp' => by rw [hp] at hp'; cases hp'; rfl),
+   fun _ _ hp _ => hp, (fun _ h _ => by rw [ho] at h; cases h), fun _ _ hp _ => hp⟩
 
 private theorem nv_lkDecStep_of_stuck {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec 64}
     {obj : LkHeapObj} (ho : H o = some obj) (hst : obj.hdr.rc = lkRcStuckSt) :
     LkDecStep S o H H :=
   ⟨LkHeapLeOn.refl S H, fun _ _ _ hp hp' => by rw [hp] at hp'; cases hp'; rfl,
    fun _ _ hp _ => hp, fun objA hA _ => by
-     rw [ho] at hA; cases hA; exact ⟨fun _ _ _ hp => hp, obj, ho, fun _ => Or.inr hst⟩⟩
+     rw [ho] at hA; cases hA
+     exact ⟨fun _ _ _ hp => hp, obj, ho, by
+       unfold lkDecRc1; rw [hst, ite_eq_right (by decide), ite_eq_right (by decide)]⟩,
+   fun _ _ hp _ => hp⟩
 
 private theorem nv_freshOwnedH_of_scalar {H : LkHeapMap} {S : BitVec 64 → Prop} {r : BitVec 64}
     (hsc : r = 0#64 ∨ isTaggedScalar r = true) : FreshOwnedH H H S r :=
@@ -2212,10 +2094,10 @@ AND positively executes:
 1. Literal `lkCtorGetSpec` via `Γext "lk_ctor_get"` on `0x3000#64` (`.const`, fields 0 and 1) and
    `0x3100#64` (live `.forallE` `Prop → Prop`, field 1 → `0x3180#64` `.sort .zero`), plus
    `lk_obj_tag` returning `7#32` on `0x3100#64`;
-2. Real `lk_inc` on scalar `1#64` (`head`) returning `FreshOwnedH` (note: non-scalar heap-pointer
-   `lk_inc` in `nvGammaExt` uses `else True` solely due to the `SF-D3`-blocked read-only
-   `LkDecStep` obstruction proved in `freshOwnedH_existing_heap_obj_obstruction`; all other
-   externs execute concretely with ZERO `True`);
+2. Real `lk_inc` on scalar `1#64` (`head`) returning `FreshOwnedH` (non-scalar heap-pointer
+   `lk_inc` in `nvGammaExt` uses `else True` matching `UnivTcFullCicSound.lean:1514`, while
+   `freshOwnedH_existing_heap_obj_closed` now also closes stuck-subgraph `FreshOwnedH` under
+   `SF-E0`'s strengthened `LkDecStep`; all other externs execute concretely with ZERO `True`);
 3. Real `H.erase` leaf free via `Γext "lk_dec"` on `rc = 1#32` `0x3300#64` (`H1 ↦ H1.erase 0x3300`);
 4. Non-OOM `lk_level_mk_imax` (`1#64`, literal `LiveLevelIn`) and `lk_box`/`lk_tc_to_proj_idx`;
 5. Full `u64Vec` lifecycle: fresh alloc (`0x4000#64`, `cap = 1, capB = 16`) → write `[0x3000#64]` →
@@ -2467,7 +2349,7 @@ end
 
 /-! ## `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
-#assert_std3 freshOwnedH_existing_heap_obj_obstruction
+#assert_std3 freshOwnedH_existing_heap_obj_closed
 #assert_std3 nv_tcLowerDeepInferCastB_concrete
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCastBWpWitness

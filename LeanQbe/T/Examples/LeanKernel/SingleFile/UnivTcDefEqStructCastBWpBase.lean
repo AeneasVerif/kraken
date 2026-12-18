@@ -40,10 +40,9 @@ lifting ALL `8/8` structural/binding/app/args/unit-like/eta `DefEq` WPs directly
      (`LkLctxScopeExtH`) cleanly back to `BorrowStepH` / `FreshOwnedH`!
    - `lkRcAcc_drop_to_decDropSafe`: directly connects `UnivTcWhnfDeepWpBase.LkRcAcc` +
      `lkRcAcc_drop_oom_safe` into `LkDecDropSafe`!
-2. **19-Rule `IsDefEqCastB` Structural Metatheory (`DefEqsLamInvCastB`, `isDefEqCastB_lam_inv`,
-   `TcDefEqStructCastBMeta`)**:
-   - Proves both-endpoint `λ`-inversion (`isDefEqCastB_lam_inv_both`, `isDefEqCastB_lam_inv`)
-     directly across all 19 rules of `IsDefEqCastB` (zero Church-Rosser, zero `CtxWF`!),
+2. **19-Rule `IsDefEqCastB` Structural Metatheory (`TcDefEqStructCastBMeta`)**:
+   - Reuses `TcEnvMetaCastInv`'s both-endpoint `λ`-inversion (`DefEqsLamInvCastB`,
+     `isDefEqCastB_lam_inv_both`, `isDefEqCastB_lam_inv`) across all 19 rules of `IsDefEqCastB`,
    - Lifts `IsUnitLikeCastB.of_forall_eq`, `PiSpineBoundCastB`, `WhnfPiExposedCastB`,
      `UnitFieldTeleCastB`, `vExpr_app_bvar0_hasTypeCastB`, `vExpr_eta_step_castB`,
      `vExpr_eta_symm_step_castB`, `apps_hasTypeCastB_inv`, `trExprCohSub_foldl_app`,
@@ -111,25 +110,6 @@ private theorem heapReach_idem_sub_cb {H : LkHeapMap} {S0 S : BitVec 64 → Prop
 private theorem lkDecStep_anti_cb {S1 S2 : BitVec 64 → Prop} {o : BitVec 64} {H H' : LkHeapMap}
     (hsub : ∀ p, S1 p → S2 p) (h : LkDecStep S2 o H H') : LkDecStep S1 o H H' :=
   ⟨LkHeapLeOn.anti hsub h.1, h.2⟩
-
-private theorem vLevel_eval_inst_cb (v : Nat → Nat) (ls : List VLevel) :
-    ∀ l : VLevel, (l.inst ls).eval v = l.eval (fun i => (ls.map (VLevel.eval v)).getD i 0)
-  | .zero => rfl
-  | .succ l => by simp [VLevel.inst, VLevel.eval, vLevel_eval_inst_cb v ls l]
-  | .max a b | .imax a b => by
-    simp [VLevel.inst, VLevel.eval, vLevel_eval_inst_cb v ls a, vLevel_eval_inst_cb v ls b]
-  | .param i => by
-    simp only [VLevel.inst, VLevel.eval, List.getD, List.getElem?_map]
-    cases ls[i]? <;> rfl
-
-private theorem apps_ne_lam_cb {f : VExpr} {as : List VExpr} (hne : as ≠ []) {A b : VExpr} :
-    VExpr.apps f as ≠ .lam A b := by
-  induction as generalizing f with
-  | nil => exact False.elim (hne rfl)
-  | cons _ rs ih =>
-    cases rs with
-    | nil => simp [VExpr.apps]
-    | cons _ _ => exact ih (by simp)
 
 private theorem inst_bvar0_liftN1_cb (e : VExpr) (k : Nat) :
     (e.liftN 1 (k + 1)).inst (.bvar 0) k = e := by
@@ -344,6 +324,74 @@ private theorem lkWorklistDropOomSafe_untouched {H0 : LkHeapMap} {o : BitVec 64}
           Or.inr ⟨Q1', nxt, onxt, hQeq, hHqNxt,
             lkWorklistDropOomSafe_untouched hwf0 hpayWf hPost k hnxtR (hHq1 nxt onxt hHqNxt)
               hsub1 hQ1' hHq1' hHp1 hrec⟩)) h
+
+private theorem lkDecChildOomPost_stuck {H0 H_heap Hq : LkHeapMap} {Q : List (BitVec 64)}
+    {c : BitVec 64} {P1 P2 : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop}
+    (hst : ∀ p obj, H0 p = some obj → obj.hdr.rc = lkRcStuckSt → H_heap p = some obj)
+    (himp : ∀ H' Q' Hq',
+      (∀ p obj, H0 p = some obj → obj.hdr.rc = lkRcStuckSt → H' p = some obj) →
+      P1 H' Q' Hq' → P2 H' Q' Hq')
+    (h : LkDecChildOomPost H_heap Hq LkPersistMap.empty Q c P1) :
+    LkDecChildOomPost H_heap Hq LkPersistMap.empty Q c P2 := by
+  unfold LkDecChildOomPost at h ⊢
+  by_cases hsc : c = 0#64 ∨ isTaggedScalar c = true
+  · rw [ite_eq_left hsc] at h ⊢; exact himp _ _ _ hst h
+  · rw [ite_eq_right hsc] at h ⊢; dsimp only [LkPersistMap.empty] at h ⊢
+    cases hmap : H_heap c with
+    | none => rw [hmap] at h; exact False.elim h
+    | some eo =>
+      rw [hmap] at h; dsimp only at h ⊢
+      by_cases hlast : lkRcIsLastRef eo.hdr.rc = true
+      · rw [ite_eq_left hlast] at h ⊢
+        have hne : ∀ p obj, H0 p = some obj → obj.hdr.rc = lkRcStuckSt → p ≠ c := by
+          intro p obj hp hsk heq; subst heq
+          have h1 := hst p obj hp hsk; rw [hmap] at h1; cases h1
+          rw [hsk] at hlast; exact absurd hlast (by decide)
+        exact ⟨himp _ _ _ (fun p obj hp hsk => by
+            simp [LkHeapMap.erase, hne p obj hp hsk, hst p obj hp hsk]) h.1,
+          himp _ _ _ (fun p obj hp hsk => by
+            simp [LkHeapMap.insert, hne p obj hp hsk, hst p obj hp hsk]) h.2⟩
+      · rw [ite_eq_right hlast] at h ⊢
+        refine himp _ _ _ (fun p obj hp hsk => ?_) h
+        unfold LkHeapMap.decSharedAt; rw [hmap]
+        by_cases hpc : p = c
+        · subst p
+          have h1 := hst c obj hp hsk; rw [hmap] at h1; cases h1
+          have hnoop : lkDecRc1 eo.hdr = eo.hdr := by
+            unfold lkDecRc1; rw [hsk, ite_eq_right (by decide), ite_eq_right (by decide)]
+          simp [LkHeapMap.insert, hnoop]
+        · simp [LkHeapMap.insert, hpc, hst p obj hp hsk]
+
+private theorem lkDecChildrenOomPost_stuck {H0 : LkHeapMap} :
+    ∀ (cs : List (BitVec 64)) {H_heap Hq : LkHeapMap} {Q : List (BitVec 64)}
+      {P1 P2 : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop},
+      (∀ p obj, H0 p = some obj → obj.hdr.rc = lkRcStuckSt → H_heap p = some obj) →
+      (∀ H' Q' Hq',
+        (∀ p obj, H0 p = some obj → obj.hdr.rc = lkRcStuckSt → H' p = some obj) →
+        P1 H' Q' Hq' → P2 H' Q' Hq') →
+      LkDecChildrenOomPost LkPersistMap.empty H_heap Q Hq cs P1 →
+      LkDecChildrenOomPost LkPersistMap.empty H_heap Q Hq cs P2
+  | [], _, _, _, _, _, hst, himp, h => himp _ _ _ hst h
+  | _ :: cs, _, _, _, _, _, hst, himp, h =>
+    lkDecChildOomPost_stuck hst
+      (fun _ _ _ hst1 h1 => lkDecChildrenOomPost_stuck cs hst1 himp h1) h
+
+private theorem lkWorklistDropOomSafe_stuck {H0 : LkHeapMap} {Post1 Post2 : LkHeapMap → Prop}
+    (hPost : ∀ H',
+      (∀ p obj, H0 p = some obj → obj.hdr.rc = lkRcStuckSt → H' p = some obj) →
+      Post1 H' → Post2 H') :
+    ∀ (steps : Nat) {cur : BitVec 64} {o_cur : LkHeapObj}
+      {H_heap Hq : LkHeapMap} {Q : List (BitVec 64)},
+      (∀ p obj, H0 p = some obj → obj.hdr.rc = lkRcStuckSt → H_heap p = some obj) →
+      LkWorklistDropOomSafe LkPersistMap.empty Post1 steps cur o_cur H_heap Q Hq →
+      LkWorklistDropOomSafe LkPersistMap.empty Post2 steps cur o_cur H_heap Q Hq
+  | 0, _, _, _, _, _, hst, h =>
+    lkDecChildrenOomPost_stuck _ hst (fun _ _ _ hst1 ⟨h1, h2, hp⟩ => ⟨h1, h2, hPost _ hst1 hp⟩) h
+  | k + 1, _, _, _, _, _, hst, h =>
+    lkDecChildrenOomPost_stuck _ hst (fun _ _ _ hst1 h1 => h1.elim
+      (fun ⟨hQnil, hHqnil, hp⟩ => Or.inl ⟨hQnil, hHqnil, hPost _ hst1 hp⟩)
+      (fun ⟨Q1', nxt, onxt, hQeq, hHqNxt, hrec⟩ =>
+        Or.inr ⟨Q1', nxt, onxt, hQeq, hHqNxt, lkWorklistDropOomSafe_stuck hPost k hst1 hrec⟩)) h
 
 public section
 
@@ -977,25 +1025,39 @@ theorem lkRcAcc_drop_to_decDropSafe {H : LkHeapMap} {addrs : List (BitVec 64)}
   · by_cases hlast : lkRcIsLastRef eo.hdr.rc = true
     · have hdrop := lkRcAcc_drop_oom_safe hwf hnd hacc ho hlast
       have hpost : ∀ H',
-          (∀ p obj, H p = some obj → ¬ HeapReach H (fun q => q = o) p → H' p = some obj) →
+          (∀ p obj, H p = some obj → obj.hdr.rc = lkRcStuckSt → H' p = some obj) →
+          (∀ p obj, H p = some obj → ¬ HeapReach H (fun q => q = o) p → H' p = some obj) ∧
           LkRcDropPost H R H' → LkDecStep (HeapReach H (rcSupp R)) o H H' := by
-        intro H' hunt ⟨_, _, _, hsub, hle⟩
-        refine ⟨hle, fun p o0 o' hp hp' => ?_, hunt, fun objA hA hgt1 => ?_⟩
+        intro H' hstuck ⟨hunt, _, _, _, hsub, hle⟩
+        refine ⟨hle, fun p o0 o' hp hp' => ?_, hunt, fun objA hA hgt1 => ?_, hstuck⟩
         · obtain ⟨o1, h1, hpay1, _⟩ := hsub p o' hp'
           rw [hp] at h1; cases h1; exact hpay1
         · rw [ho] at hA; cases hA
           have hnl := lkRcGt_not_lastRef (Nat.le_refl 1) hgt1
           rw [hlast] at hnl; cases hnl
-      refine Or.inr (Or.inr (Or.inr ⟨eo, (addrs.erase o).length, ho, hlast,
-        lkWorklistDropOomSafe_untouched hwf hpayWf hpost (addrs.erase o).length
-          (TwoZoneReach.root rfl) ⟨eo, ho, rfl⟩ (fun p obj hp hnr => ?_)
-          (fun _ h => nomatch h) (fun _ _ h => by simp [LkHeapMap.empty] at h)
-          (fun p op hp => ?_) hdrop⟩))
-      · have hne : p ≠ o := fun heq => hnr (heq ▸ TwoZoneReach.root rfl)
+      have hdropU :=
+        lkWorklistDropOomSafe_untouched
+          (Post2 := fun H' =>
+            (∀ p obj, H p = some obj → ¬ HeapReach H (fun q => q = o) p → H' p = some obj) ∧
+            LkRcDropPost H R H')
+          hwf hpayWf (fun _ hunt hp => ⟨hunt, hp⟩)
+          (addrs.erase o).length (TwoZoneReach.root rfl) ⟨eo, ho, rfl⟩
+          (fun p obj hp hnr => by
+            have hne : p ≠ o := fun heq => hnr (heq ▸ TwoZoneReach.root rfl)
+            simp [LkHeapMap.erase, hne, hp])
+          (fun _ (h : _ ∈ ([] : List (BitVec 64))) => nomatch h)
+          (fun _ _ h => by simp [LkHeapMap.empty] at h)
+          (fun p op hp => by
+            by_cases hpo : p = o
+            · subst p; simp [LkHeapMap.erase] at hp
+            · simp only [LkHeapMap.erase, hpo, ↓reduceIte] at hp; exact ⟨op, hp, rfl⟩) hdrop
+      have hst0 : ∀ p obj, H p = some obj → obj.hdr.rc = lkRcStuckSt →
+          (H.erase o) p = some obj := fun p obj hp hsk => by
+        have hne : p ≠ o := fun heq => by
+          subst heq; rw [ho] at hp; cases hp; rw [hsk] at hlast; exact absurd hlast (by decide)
         simp [LkHeapMap.erase, hne, hp]
-      · by_cases hpo : p = o
-        · subst hpo; simp [LkHeapMap.erase] at hp
-        · simp only [LkHeapMap.erase, hpo, ↓reduceIte] at hp; exact ⟨op, hp, rfl⟩
+      exact Or.inr (Or.inr (Or.inr ⟨eo, (addrs.erase o).length, ho, hlast,
+        lkWorklistDropOomSafe_stuck hpost (addrs.erase o).length hst0 hdropU⟩))
     · rcases hacc.2.2 o eo ho with hsk | ⟨hb, hpos, hub⟩
       · exact Or.inr (Or.inr (Or.inl ⟨eo, ho, Or.inr hsk⟩))
       · have hne1 : eo.hdr.rc ≠ 1#32 := fun h1 => by
@@ -1006,21 +1068,7 @@ theorem lkRcAcc_drop_to_decDropSafe {H : LkHeapMap} {addrs : List (BitVec 64)}
           omega
         exact Or.inr (Or.inr (Or.inl ⟨eo, ho, Or.inl ⟨hgt1, hub⟩⟩))
 
-/-! ## 2. 19-Rule `IsDefEqCastB` Metatheory (`DefEqsLamInvCastB`, `TcDefEqStructCastBMeta`) -/
-
-/-- Bounded `λ`-inversion invariant on `env.defeqs`. -/
-@[expose] def DefEqsLamInvCastB (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
-    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) : Prop :=
-  ∀ df us, env.defeqs df → us.length = df.uvars → bud.okDefEq df us →
-    let v := fun i => us.getD i 0
-    (∀ A b, df.lhs = .lam A b →
-      ∃ u B, InBound (u.eval v) ∧
-        HasTypeCastB InBound bud env oc df.uvars v [] A (.sort u) ∧
-        HasTypeCastB InBound bud env oc df.uvars v [A] b B) ∧
-    (∀ A b, df.rhs = .lam A b →
-      ∃ u B, InBound (u.eval v) ∧
-        HasTypeCastB InBound bud env oc df.uvars v [] A (.sort u) ∧
-        HasTypeCastB InBound bud env oc df.uvars v [A] b B)
+/-! ## 2. 19-Rule `IsDefEqCastB` Metatheory (`TcDefEqStructCastBMeta`) -/
 
 theorem vExpr_app_bvar0_hasTypeCastB {InBound : Nat → Prop} {bud : VBudget} {env : SpecVEnv}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {U : Nat} {v : Nat → Nat}
@@ -1033,120 +1081,6 @@ theorem vExpr_app_bvar0_hasTypeCastB {InBound : Nat → Prop} {bud : VBudget} {e
   have happ := IsDefEqCastB.appDF hew (.bvar .zero)
   simp only [List.length_singleton, List.singleton_append] at happ
   rwa [inst_bvar0_liftN1_cb] at happ
-
-/-- Bounded both-endpoint `λ`-inversion across ALL 19 rules of `IsDefEqCastB` (`0` Church-Rosser,
-`0` `CtxWF`!). -/
-theorem isDefEqCastB_lam_inv_both {InBound : Nat → Prop} {bud : VBudget} {env : SpecVEnv}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-    (hcl : env.Closed) (hdf : DefEqsLamInvCastB InBound bud env oc)
-    (hcur : ∀ {I np ni nf nrecs curIdx}, oc I np ni nf nrecs curIdx → curIdx < nf)
-    {U : Nat} {v : Nat → Nat} {Γ : List VExpr} {e1 e2 T : VExpr}
-    (h : IsDefEqCastB InBound bud env oc U v Γ e1 e2 T) :
-    (∀ A b, e1 = .lam A b →
-      ∃ u B, InBound (u.eval v) ∧
-        HasTypeCastB InBound bud env oc U v Γ A (.sort u) ∧
-        HasTypeCastB InBound bud env oc U v (A :: Γ) b B) ∧
-    (∀ A b, e2 = .lam A b →
-      ∃ u B, InBound (u.eval v) ∧
-        HasTypeCastB InBound bud env oc U v Γ A (.sort u) ∧
-        HasTypeCastB InBound bud env oc U v (A :: Γ) b B) := by
-  induction h with
-  | bvar _ | sortDF _ _ _ _ | constDF _ _ _ _ _ _ _ | appDF _ _ _ _ | forallEDF _ _ _ _ _ _ =>
-    exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
-  | symm _ ih => exact ⟨ih.2, ih.1⟩
-  | trans _ _ ih1 ih2 => exact ⟨ih1.1, ih2.2⟩
-  | defeq _ _ _ _ ihe | defeq_cast _ _ ihe _ => exact ihe
-  | proofIrrel _ _ _ _ ih1 ih2 | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
-  | lamDF hBu hA hb _ _ =>
-    refine ⟨fun _ _ hc => ?_, fun _ _ hc => ?_⟩
-    · injection hc with h1 h2; subst h1; subst h2
-      exact ⟨_, _, hBu, IsDefEqCastB.refl_l hA, IsDefEqCastB.refl_l hb⟩
-    · injection hc with h1 h2; subst h1; subst h2
-      exact ⟨_, _, hBu, IsDefEqCastB.refl_r hA,
-        .ctx_conv (pre := []) hBu hA (IsDefEqCastB.refl_r hb)⟩
-  | @beta Γ0 _ b a _ _ _ _ _ ha _ ihb iha =>
-    refine ⟨(fun _ _ hc => nomatch hc), fun A b' hc => ?_⟩
-    cases b with
-    | bvar j =>
-      cases j with
-      | zero =>
-        simp only [VExpr.inst, Nat.lt_irrefl, ↓reduceIte, VExpr.liftN_zero] at hc
-        exact iha.1 A b' hc
-      | succ _ =>
-        simp only [VExpr.inst, Nat.not_lt_zero, ↓reduceIte, Nat.succ_ne_zero] at hc; cases hc
-    | sort _ | const _ _ | app _ _ | forallE _ _ => cases hc
-    | lam A0 b0 =>
-      simp only [VExpr.inst] at hc
-      injection hc with h1 h2; subst h1; subst h2
-      obtain ⟨u, B, hBu, hA0, hb0⟩ := ihb.1 A0 b0 rfl
-      exact ⟨u, B.inst a 1, hBu, hA0.subst0 hcl hcur ha, hb0.subst hcl hcur (.succ (.zero ha))⟩
-  | eta hBu hf hA ihf _ =>
-    refine ⟨fun A' b' hc => ?_, ihf.1⟩
-    injection hc with h1 h2; subst h1; subst h2
-    exact ⟨_, _, hBu, hA, vExpr_app_bvar0_hasTypeCastB hcl hcur hf⟩
-  | @extra Γ0 df ls hdfMem hlen hwfL hok =>
-    have hclD := hcl.2 df hdfMem
-    have hinv := hdf df (ls.map (VLevel.eval v)) hdfMem (by simp [hlen]) hok
-    refine ⟨fun A b hc => ?_, fun A b hc => ?_⟩
-    · cases hl : df.lhs with
-      | lam A0 b0 =>
-        rw [hl] at hc; simp only [VExpr.instL] at hc
-        injection hc with h1 h2; subst h1; subst h2
-        obtain ⟨u, B, hBu, hA0, hb0⟩ := hinv.1 A0 b0 hl
-        have hA1 := (isDefEqCastB_instL hwfL hA0).liftN hcl hcur (CtxLift.zero (Δ := Γ0) rfl)
-        have hb1 := (isDefEqCastB_instL hwfL hb0).liftN hcl hcur
-          (.succ (CtxLift.zero (Δ := Γ0) rfl))
-        have hclA : (A0.instL ls).ClosedN 0 := VExpr.closedN_instL (hl ▸ hclD.1.2).1
-        have hclb : (b0.instL ls).ClosedN 1 := VExpr.closedN_instL (hl ▸ hclD.1.2).2
-        simp only [List.map_nil, List.append_nil, VExpr.instL, VExpr.liftN,
-          VExpr.liftN_closed hclA, VExpr.liftN_closed hclb] at hA1 hb1
-        exact ⟨u.inst ls, _, by rwa [vLevel_eval_inst_cb], hA1, hb1⟩
-      | bvar _ | sort _ | const _ _ | app _ _ | forallE _ _ => rw [hl] at hc; cases hc
-    · cases hr : df.rhs with
-      | lam A0 b0 =>
-        rw [hr] at hc; simp only [VExpr.instL] at hc
-        injection hc with h1 h2; subst h1; subst h2
-        obtain ⟨u, B, hBu, hA0, hb0⟩ := hinv.2 A0 b0 hr
-        have hA1 := (isDefEqCastB_instL hwfL hA0).liftN hcl hcur (CtxLift.zero (Δ := Γ0) rfl)
-        have hb1 := (isDefEqCastB_instL hwfL hb0).liftN hcl hcur
-          (.succ (CtxLift.zero (Δ := Γ0) rfl))
-        have hclA : (A0.instL ls).ClosedN 0 := VExpr.closedN_instL (hr ▸ hclD.2.1.2).1
-        have hclb : (b0.instL ls).ClosedN 1 := VExpr.closedN_instL (hr ▸ hclD.2.1.2).2
-        simp only [List.map_nil, List.append_nil, VExpr.instL, VExpr.liftN,
-          VExpr.liftN_closed hclA, VExpr.liftN_closed hclb] at hA1 hb1
-        exact ⟨u.inst ls, _, by rwa [vLevel_eval_inst_cb], hA1, hb1⟩
-      | bvar _ | sort _ | const _ _ | app _ _ | forallE _ _ => rw [hr] at hc; cases hc
-  | @ctx_conv pre _ _ _ _ _ _ _ hBu hA _ _ ihe =>
-    refine ⟨fun A b hc => ?_, fun A b hc => ?_⟩
-    · obtain ⟨u, B, hu, hA', hb'⟩ := ihe.1 A b hc
-      exact ⟨u, B, hu, .ctx_conv hBu hA hA', .ctx_conv (pre := A :: pre) hBu hA hb'⟩
-    · obtain ⟨u, B, hu, hA', hb'⟩ := ihe.2 A b hc
-      exact ⟨u, B, hu, .ctx_conv hBu hA hA', .ctx_conv (pre := A :: pre) hBu hA hb'⟩
-  | lam_congr_dom hBu hA _ _ ihL =>
-    refine ⟨ihL.1, fun A' b' hc => ?_⟩
-    injection hc with h1 h2; subst h1; subst h2
-    obtain ⟨_, B, _, _, hb⟩ := ihL.1 _ _ rfl
-    exact ⟨_, B, hBu, IsDefEqCastB.refl_r hA, .ctx_conv (pre := []) hBu hA hb⟩
-  | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      _ _ _ _ =>
-    exact ⟨fun _ _ hc => False.elim (apps_ne_lam_cb (by simp) hc),
-           fun _ _ hc => False.elim (apps_ne_lam_cb (by simp) hc)⟩
-  | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      _ _ _ _ =>
-    exact ⟨fun _ _ hc => False.elim (apps_ne_lam_cb (by simp) hc),
-           fun _ _ hc => False.elim (apps_ne_lam_cb (by simp) hc)⟩
-
-/-- Bounded `λ`-inversion on `HasTypeCastB`. -/
-theorem isDefEqCastB_lam_inv {InBound : Nat → Prop} {bud : VBudget} {env : SpecVEnv}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-    (hcl : env.Closed) (hdf : DefEqsLamInvCastB InBound bud env oc)
-    (hcur : ∀ {I np ni nf nrecs curIdx}, oc I np ni nf nrecs curIdx → curIdx < nf)
-    {U : Nat} {v : Nat → Nat} {Γ : List VExpr} {A b T : VExpr}
-    (h : HasTypeCastB InBound bud env oc U v Γ (.lam A b) T) :
-    ∃ u B, InBound (u.eval v) ∧
-      HasTypeCastB InBound bud env oc U v Γ A (.sort u) ∧
-      HasTypeCastB InBound bud env oc U v (A :: Γ) b B :=
-  (isDefEqCastB_lam_inv_both hcl hdf hcur h).1 A b rfl
 
 /-- Pure 19-rule `IsUnitLikeCastB` introduction from pairwise definitional equality. -/
 theorem IsUnitLikeCastB.of_forall_eq {InBound : Nat → Prop} {bud : VBudget} {env : SpecVEnv}
@@ -1331,8 +1265,8 @@ theorem trExprCohSub_of_all_coh {InBound bud env oc lkenv lps v Δ}
   | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => ⟨hall _, trivial⟩
 
 /-- Syntactic `.letE`-free predicate on `LkExpr` (used to discharge
-`trExprS_ctxConv_head_empty_noLet` unconditionally on `(VEnv.empty, {})` without triggering
-`SF-E0`'s `proj_coherence_prop` / `TrExprS.letE` interaction!). -/
+`trExprS_ctxConv_head_empty_noLet` unconditionally on `(VEnv.empty, {})` without `TrExprS.letE`'s
+unbounded `VEnv.HasType` side condition!). -/
 @[expose] def lkExprNoLet : LkExpr → Prop
   | .letE _ _ _ _ _ => False
   | .app f a => lkExprNoLet f ∧ lkExprNoLet a
@@ -1393,8 +1327,7 @@ private theorem trExprS_pushLam_ty_indep_empty_noLet {lps : List LkName} :
 
 /-- **Zero-Hypothesis `.letE`-Free Context Conversion on `(VEnv.empty, {})`:**
 For any `.letE`-free `e`, `TrExprS VEnv.empty {} lps (Δ.pushLam (some fid) A1) e e'` transports
-unconditionally across any 19-rule `IsDefEqCastB ... A1 A2 (.sort u)` without `SF-E0`'s
-`proj_coherence_prop` / `TrExprS.letE` obstruction! -/
+unconditionally across any 19-rule `IsDefEqCastB ... A1 A2 (.sort u)`! -/
 theorem trExprS_ctxConv_head_empty_noLet {InBound : Nat → Prop} {bud : VBudget}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat}
     {lps : List LkName} {Δ : VLCtx} {fid : LkName} {A1 A2 : VExpr} {u : VLevel}
@@ -1514,12 +1447,9 @@ structure TcDefEqStructCastBMetaCore (InBound : Nat → Prop) (bud : VBudget) (e
 /-- **Wave-D Full 19-Rule `IsDefEqCastB` Structural Metatheory Bundle (`TcDefEqStructCastBMeta`):**
 Extends `TcDefEqStructCastBMetaCore` with the three binding/spine metatheory laws
 (`tr_ctxConv_head`, `strengthen_lc`, `pi_spine_bound`) used ONLY by `isDefEqBinding_castB_realizes`
-and `isUnitLikeLoop_castB_realizes`.
-**Candid `SF-E0` note:** Under the current unconstrained `IsDefEqCastB.proj_coherence_prop`,
-`tr_ctxConv_head` (for `.letE` expressions, whose `TrExprS.letE` uses unbounded `VEnv.HasType`) and
-`strengthen_lc` share `SF-D4b`'s Obstruction-6 root cause; `.letE`-free
-`trExprS_ctxConv_head_empty_noLet` holds unconditionally today, and full `.letE` discharge awaits
-`SF-E0`'s `proj_coherence_prop` tightening! -/
+and `isUnitLikeLoop_castB_realizes` (with `SF-E0`'s exact-arity `I.mkRec` tightening on
+`proj_coherence_prop`, the former `proj_coherence_prop` blocker is closed; `.letE`-free
+`trExprS_ctxConv_head_empty_noLet` holds unconditionally on `(VEnv.empty, {})`). -/
 structure TcDefEqStructCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (v : Nat → Nat) : Prop extends TcDefEqStructCastBMetaCore InBound bud env oc lkenv v where
@@ -1594,10 +1524,7 @@ end
 #assert_std3 freshOwnedBagH_to_handlesSafe
 #assert_std3 freshOwnedBagH_to_handlesSafe_self
 #assert_std3 lkRcAcc_drop_to_decDropSafe
-#assert_std3 DefEqsLamInvCastB
 #assert_std3 vExpr_app_bvar0_hasTypeCastB
-#assert_std3 isDefEqCastB_lam_inv_both
-#assert_std3 isDefEqCastB_lam_inv
 #assert_std3 IsUnitLikeCastB.of_forall_eq
 #assert_std3 PiSpineBoundCastB
 #assert_std3 WhnfPiExposedCastB

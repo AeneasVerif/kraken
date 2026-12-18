@@ -487,6 +487,7 @@ structure SfDefEqWaveBEdgeGaps (Frame : Type) (InBound : Nat → Prop) (bud : VB
             IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx x' r' T) →
         Q' (ok, hv, r, err, ()) m'') →
       Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
+    TcCalleeUnfoldProjSortH Frame rt tc invH Γc k Δ lps →
     (∀ a1 b1 st err H' m', ConsumingStep2H S H H' a b a1 b1 err → invH H' Fr Δ lps k m' →
       LkLiveObjAtH H' b1 →
       (err = 0#32 →

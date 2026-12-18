@@ -1263,6 +1263,7 @@ structure TcLowerDeepWhnfRecPartH (cfg : WhnfRecCfg)
       ((ok = false ∨ hv = false) → (invH H' R A Δ lps k ⋆ F) m') →
       (ok = true → hv = true → (invH H' (rcAdd1 R nc) A Δ lps k ⋆ F) m' ∧
         ∃ ncE nc' T, LiveExprIn H' nc ncE ∧ TrExprS cfg.env cfg.lkenv lps Δ ncE nc' ∧
+          ((∃ cn us, ncE = .const cn us) ∨ ∃ f' a', ncE = .app f' a') ∧
           cfg.env.HasType lps.length Δ.toVCtx nc' T ∧
           (∀ e' w', cfg.env.HasType lps.length Δ.toVCtx e' ty' →
             cfg.env.IsDefEq lps.length Δ.toVCtx ty' T (.sort w') →

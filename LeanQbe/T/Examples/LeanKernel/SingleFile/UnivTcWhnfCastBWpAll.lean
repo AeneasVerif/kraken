@@ -599,9 +599,9 @@ structure ConcreteCastBFrame where
 Note: because `SF-C2`'s `invH` signature is not indexed by caller footprint `S`, this wrapper
 existentially hides `R_loc` (`lparams`, `lctx.head`, `whnf_cache`) and `cfg.R_env`; all `38/40`
 non-RC-dropping compiled C0 specs discharge unconditionally, while RC-dropping / consuming ops
-additionally require `SF-D3`'s `R`-indexed `invH` (`R_loc ∪ cfg.R_env ⊆ S`, proved necessary in
-`obstruct_internalRoot_drop_emptyS`) AND `SF-D3`'s generalized `LkDecStep` (proved necessary in
-`obstruct_freshOwnedH_inc_rc3` & `obstruct_concreteRcBridge_unsat`). -/
+additionally require `SF-D3`'s `R`-indexed `invH` (`R_loc ∪ cfg.R_env ⊆ S`, proved necessary
+independently of `LkDecStep` in `obstruct_internalRoot_drop_emptyS`; `LkDecStep` itself is now
+generalized in `SF-E0`, closing the former `rc ≥ 3` / stuck-object `FreshOwnedH` obstructions). -/
 @[expose] def TcConcreteCastInvH (cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg)
     (H : LkHeapMap) (Fr : ConcreteCastBFrame) (Δ : VLCtx) (lps : List LkName)
     (k : Nat) (m : Mem 64) : Prop :=
@@ -761,11 +761,10 @@ private theorem tcConcreteCastInvH_setErr_ext {cfg H S Fr Δ lps k c e1 e2 nm m 
     · rw [ite_eq_right he10]; exact hStepE2 (LkHeapExt.refl H) hinv1
 
 /-- The 2 RC-ownership externs (`lk_inc` returning `FreshOwnedH`, `lk_dec` dropping `LkDecDropSafe`
-via `LkDecStep`) cleanly isolated for `SF-D3`'s TWO concrete-instantiation upgrades:
-(1) generalized `LkDecStep` (`∀ n, lkRcGt (n+1) → lkRcGt n`, proved necessary by
-`obstruct_freshOwnedH_inc_rc3` & `obstruct_concreteRcBridge_unsat : ¬ TcConcreteRcBridge ...`), and
-(2) `R`-indexed `invH` / internal-root footprint protection (`R_loc ∪ cfg.R_env ⊆ S`, proved
-necessary independently of `LkDecStep` by `obstruct_internalRoot_drop_emptyS`)!
+via `LkDecStep`) cleanly isolated for `SF-D3`'s concrete-instantiation `R`-indexed `invH` /
+internal-root footprint protection (`R_loc ∪ cfg.R_env ⊆ S`, proved necessary independently of
+`LkDecStep` by `obstruct_internalRoot_drop_emptyS`; `LkDecStep` itself is already generalized in
+`SF-E0` via `freshOwnedH_inc_rc3_closed` & `freshOwnedH_stuck_leaf_closed`)!
 Meanwhile all `38/40` other real compiled C0 specs from `LkWhnfRecCompiledSpecs` discharge
 unconditionally in `whnfCastBLowerExtH_of_compiled`. -/
 structure TcConcreteRcBridge (cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg) (Γext : Env) : Prop where
