@@ -1434,6 +1434,15 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic3
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicClose
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCore2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicFuel
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicSound
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
