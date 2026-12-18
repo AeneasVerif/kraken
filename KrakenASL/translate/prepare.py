@@ -181,7 +181,7 @@ def check_roots():
     """Every class the encoder emits (`encoderClasses` in `Encode.lean`, which `Proofs/Decode.lean`
     checks against `encode`) must be a root, or the generated `Cls` would lack it."""
     src = (KRAKEN_ASL / "Encode.lean").read_text()
-    m = re.search(r"def encoderClasses : List String := \[(.*?)\]", src, re.S)
+    m = re.search(r"def encoderClasses : List String :=\s*\[(.*?)\]", src, re.S)
     if not m:
         sys.exit("prepare.py: cannot find encoderClasses in Encode.lean")
     emitted = set(re.findall(r'"([^"]+)"', m.group(1)))
