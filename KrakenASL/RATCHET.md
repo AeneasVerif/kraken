@@ -46,25 +46,28 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 
 ## Current state
 
-`inScope`: `ADD_e`, `ADDS_e`, `SUB_e`, `SUBS_e` with an immediate operand (so `CMN` and `CMP`
-(immediate), `ADDS`/`SUBS` with `XZR` as the destination) or an extended register (every extension,
-shift `#0` to `#4`, both widths; `CMN`/`CMP` (extended register) too); the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
-`TBZ`, `TBNZ`, `BR`, `BLR`, `RET`; the move-wide immediates `MOVZ`, `MOVN`, `MOVK` (both widths,
-every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-relative `ADR`,
-`ADRP`; the logical immediates `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i`; add/subtract with carry `ADC`,
-`ADCS`, `SBC`, `SBCS` (so `NGC`, `NGCS`); the conditional compares `CCMP_reg`, `CCMP_imm`,
-`CCMN_reg`, `CCMN_imm` (immediate 0 to 31, `nzcv` 0 to 15); the multiplies `MADD`, `MSUB` (both
-widths), `SMULH`, `UMULH`, `SMADDL`, `SMSUBL`, `UMADDL`, `UMSUBL` (so `MUL`, `MNEG`, `SMULL`,
-`UMULL`, `SMNEGL`, `UMNEGL`) and the divides `UDIV`, `SDIV` (both widths); the logical (shifted
-register) `AND_s`, `BIC_s`, `ORR_s`, `ORN_s`, `EOR_s`, `EON_s`, `ANDS_s`, `BICS_s` (both widths,
-every shift type incl. `ROR`, every amount below the width; so `MOV`, `MVN`, `TST` (register)); the
-bitfield moves `SBFM`, `BFM`, `UBFM` and `EXTR` (so `ASR`/`LSL`/`LSR`/`ROR` immediate,
-`SXT*`/`UXT*`, `SBFX`, `BFI`, `UBFX` ...); the shifts by a register `LSLV`, `LSRV`, `ASRV`, `RORV`
-and the bit and byte operations `CLZ`, `CLS`, `RBIT`, `REV16`, `REV32`, `REV` (both widths where
-Kraken has them); add/subtract (shifted register) `ADD_s`, `ADDS_s`, `SUB_s`, `SUBS_s` (`LSL`,
-`LSR`, `ASR` by less than the width; so `CMP`, `CMN`, `NEG`, `NEGS` (shifted register)).
-`imprecise`: empty.
-`excluded`: empty.
+`inScope` (75 instruction classes; every operand form listed is proved sound and complete):
+
+| Family | Kraken operations | Notes |
+|---|---|---|
+| Add/subtract, immediate | `ADD_e`, `ADDS_e`, `SUB_e`, `SUBS_e` with `.imm` | `#0`-`#4095`, optional `LSL #12`; `CMN`/`CMP` |
+| Add/subtract, extended register | `ADD_e`, `ADDS_e`, `SUB_e`, `SUBS_e` with `.ext` | every extension, shift `#0`-`#4`; `SP` where the types allow |
+| Add/subtract, shifted register | `ADD_s`, `ADDS_s`, `SUB_s`, `SUBS_s` | `LSL`/`LSR`/`ASR` below the width; `CMP`, `CMN`, `NEG`, `NEGS` |
+| Add/subtract with carry | `ADC`, `ADCS`, `SBC`, `SBCS` | `NGC`, `NGCS` |
+| Conditional compare | `CCMP_reg`, `CCMP_imm`, `CCMN_reg`, `CCMN_imm` | immediate 0-31, `nzcv` 0-15 |
+| Conditional select | `CSEL`, `CSINC`, `CSINV`, `CSNEG` | `CSET`, `CSETM`, `CINC`, `CINV`, `CNEG` |
+| Logical, immediate | `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i` | every logical immediate; `MOV` (bitmask), `TST` |
+| Logical, shifted register | `AND_s`, `BIC_s`, `ORR_s`, `ORN_s`, `EOR_s`, `EON_s`, `ANDS_s`, `BICS_s` | all four shift types; `MOV`, `MVN`, `TST` |
+| Move wide | `MOVZ`, `MOVN`, `MOVK` | every shift |
+| Bitfield and extract | `SBFM`, `BFM`, `UBFM`, `EXTR` | `ASR`/`LSL`/`LSR`/`ROR` immediate, `SXT*`/`UXT*`, `SBFX`, `BFI`, `BFXIL`, `UBFX`, ... |
+| Shifts by register | `LSLV`, `LSRV`, `ASRV`, `RORV` | amount modulo the width |
+| Bit and byte operations | `CLZ`, `CLS`, `RBIT`, `REV16`, `REV32`, `REV` | `REV32` is 64-bit only in Kraken |
+| Multiply and divide | `MADD`, `MSUB`, `SMULH`, `UMULH`, `SMADDL`, `SMSUBL`, `UMADDL`, `UMSUBL`, `UDIV`, `SDIV` | `MUL`, `MNEG`, `SMULL`, `UMULL`, ...; division by zero gives 0 |
+| PC-relative | `ADR`, `ADRP` | |
+| Branches | `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BR`, `BLR`, `RET` | |
+
+Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: empty.
+Not yet in scope: loads and stores, `NOP`/`PRFM`, and everything Kraken has no syntax for.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):
 an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which
