@@ -71,8 +71,9 @@ Use of automated tooling to generate code or text must be disclosed fully and sp
 describe the workflow used and which parts of the change it produced (briefly if possible).
 Generated prose must be explicitly marked, so no reader has to guess whether text is human or machine.
 
-- In **GitHub text** (PR descriptions, review/issue comments),
-  wrap generated text in a `<details>` block:
+- We expect any new issue, pull request, or comment, to start with a human
+  summary (i.e., the text you can stand behind), followed by AI-generated text wrapped in
+  a `<details>` block:
 
       <details>
       <summary>generated explanation</summary>
@@ -90,4 +91,8 @@ Be especially wary of machine-generated abstractions and definition factoring.
 Prefer to check in a more pedestrian, concrete approach first,
 and introduce the abstraction only once the right interface is clear to humans.
 
-For informative context, see [Chromium AI Coding Policy](https://chromium.googlesource.com/chromium/src/+/main/agents/ai_policy.md), [Contributing to mathlib](https://leanprover-community.github.io/contribute/index.html), [Kaashoek & Zeldovich xv6-AI § 9](https://arxiv.org/abs/2609.04043)
+For informative context, see [Chromium AI Coding
+Policy](https://chromium.googlesource.com/chromium/src/+/main/agents/ai_policy.md),
+[Contributing to
+mathlib](https://leanprover-community.github.io/contribute/index.html),
+[Kaashoek & Zeldovich xv6-AI § 9](https://arxiv.org/abs/2609.04043)
