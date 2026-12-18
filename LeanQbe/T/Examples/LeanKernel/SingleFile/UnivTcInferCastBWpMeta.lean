@@ -244,13 +244,15 @@ theorem TcInferPostCastB19.mono_on {InBound bud env oc lkenv lps v S H H' Δ eE 
 - `tr_defeq_castB`: unscoped 19-rule `TrExprCastB` coherence (`rfl` on `.proj`-free expressions via
   `trExprCastB_eq_of_noProj`, and closed on `.proj` via `proj_coherence_*`)!
 - `lam_inv`: unscoped 19-rule `.lam` inversion!
-- `pi_app_type_isType`, `pi_dom_eq`: `dom`-scoped minimal `Infer`-only Pi invariants (matching
-  `SF-2b1`'s `TcInferCicMeta`; see `tcInferCastB_global_pi_dom_eq_obstruction` proving why global
+- `pi_dom_eq`: `dom`-scoped minimal `Infer`-only Pi domain congruence linking BOTH the live
+  function term `fE` (`TrExprCastB ... fE f`) and the live Pi-type template `piE`
+  (`piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi`, translating to `.forallE A1 B1`)
+  directly to `(Δ, f, A1, B1)` (see `tcInferCastB_global_pi_dom_eq_obstruction` proving why global
   unscoped `pi_dom_eq` over 19-rule `HasTypeCastB` is uninhabitable due to
   `proj_coherence_prop`). -/
 structure TcInferCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
-    (dom : LkExpr → Prop) : Prop
+    (dom : VLCtx → LkExpr → Prop) : Prop
     extends TcCastMeta InBound bud env oc lkenv where
   const_inv : ∀ {U v Γ c ls T},
     HasTypeCastB InBound bud env oc U v Γ (.const c ls) T →
@@ -266,16 +268,12 @@ structure TcInferCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env : SpecV
     ∃ uA B, InBound (uA.eval v) ∧
       HasTypeCastB InBound bud env oc U v Γ A (.sort uA) ∧
       HasTypeCastB InBound bud env oc U v (A :: Γ) b B
-  pi_app_type_isType : ∀ {lps v Δ bodyE aE f' a' A' B'},
-    dom bodyE → dom aE →
-    TrExprCastB InBound bud env oc lkenv lps v (Δ.pushLam none A') bodyE B' →
-    TrExprCastB InBound bud env oc lkenv lps v Δ aE a' →
-    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx f' (.forallE A' B') →
-    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' A' →
-    ∃ uR, InBound (uR.eval v) ∧
-      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx (B'.inst a' 0) (.sort uR)
-  pi_dom_eq : ∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx} {nm domE bodyE bi f A1 A2 B1 B2},
-    dom (.forallE nm domE bodyE bi) →
+  pi_dom_eq : ∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx}
+      {fE piE : LkExpr} {subst : List LkExpr} {nm domE bodyE bi} {f A1 A2 B1 B2},
+    dom Δ fE → dom Δ piE → (∀ a ∈ subst, dom Δ a) →
+    piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi →
+    TrExprCastB InBound bud env oc lkenv lps v Δ fE f →
+    TrExprCastB InBound bud env oc lkenv lps v Δ (.forallE nm domE bodyE bi) (.forallE A1 B1) →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx f (.forallE A1 B1) →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx f (.forallE A2 B2) →
     ∃ uA, InBound (uA.eval v) ∧
@@ -285,7 +283,8 @@ structure TcInferCastBMeta (InBound : Nat → Prop) (bud : VBudget) (env : SpecV
 via `wfStd3CastB_to_cum` + `tcEnvMetaCastB_of_wfStd3CastB_exact` + `isDefEqCastB_const_inv`! -/
 theorem tcInferCastBMeta_of_wfStd3CastB {InBound : Nat → Prop} {budSub bud : VBudget}
     {env : SpecVEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
-    {dom : LkExpr → Prop} (hIB : InBoundWf InBound) (hwf : WFStd3CastB InBound budSub bud env oc)
+    {dom : VLCtx → LkExpr → Prop} (hIB : InBoundWf InBound)
+    (hwf : WFStd3CastB InBound budSub bud env oc)
     (hExtra : ∀ budC : VBudget, WFStd3CastB InBound budSub budC env oc ∨
         (∃ budSubC, WFStd3CastB InBound budSubC budC env oc) →
       (∀ {lps v Δ e e1 e2 T},
@@ -298,16 +297,13 @@ theorem tcInferCastBMeta_of_wfStd3CastB {InBound : Nat → Prop} {budSub bud : V
         ∃ uA B, InBound (uA.eval v) ∧
           HasTypeCastB InBound budC env oc U v Γ A (.sort uA) ∧
           HasTypeCastB InBound budC env oc U v (A :: Γ) b B) ∧
-      (∀ {lps v Δ bodyE aE f' a' A' B'},
-        dom bodyE → dom aE →
-        TrExprCastB InBound budC env oc lkenv lps v (Δ.pushLam none A') bodyE B' →
-        TrExprCastB InBound budC env oc lkenv lps v Δ aE a' →
-        HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f' (.forallE A' B') →
-        HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx a' A' →
-        ∃ uR, InBound (uR.eval v) ∧
-          HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx (B'.inst a' 0) (.sort uR)) ∧
-      (∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx} {nm domE bodyE bi f A1 A2 B1 B2},
-        dom (.forallE nm domE bodyE bi) →
+      (∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx}
+          {fE piE : LkExpr} {subst : List LkExpr} {nm domE bodyE bi} {f A1 A2 B1 B2},
+        dom Δ fE → dom Δ piE → (∀ a ∈ subst, dom Δ a) →
+        piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi →
+        TrExprCastB InBound budC env oc lkenv lps v Δ fE f →
+        TrExprCastB InBound budC env oc lkenv lps v Δ
+          (.forallE nm domE bodyE bi) (.forallE A1 B1) →
         HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A1 B1) →
         HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A2 B2) →
         ∃ uA, InBound (uA.eval v) ∧
@@ -319,7 +315,7 @@ theorem tcInferCastBMeta_of_wfStd3CastB {InBound : Nat → Prop} {budSub bud : V
       WFStd3CastB InBound budSubC budC env oc ∧
       TcInferCastBMeta InBound budC env oc lkenv dom := by
   obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, hpi, happ, hconst, hsort⟩ := wfStd3CastB_to_cum hwf
-  obtain ⟨htrd, hlam, hpa, hpd⟩ := hExtra budC (Or.inr ⟨budSubC, hwfC⟩)
+  obtain ⟨htrd, hlam, hpd⟩ := hExtra budC (Or.inr ⟨budSubC, hwfC⟩)
   exact ⟨budSubC, budC, hC, hD, hDs, hwfC,
     { inBound_wf := hIB
       metaCast := tcEnvMetaCastB_of_wfStd3CastB_exact hwfC hpi happ hconst
@@ -328,7 +324,6 @@ theorem tcInferCastBMeta_of_wfStd3CastB {InBound : Nat → Prop} {budSub bud : V
       const_inv := fun h => isDefEqCastB_const_inv hconst h
       tr_defeq_castB := htrd
       lam_inv := hlam
-      pi_app_type_isType := hpa
       pi_dom_eq := hpd }⟩
 
 /-- **Candid Obstruction Theorem (`tcInferCastB_global_pi_dom_eq_obstruction`)**:

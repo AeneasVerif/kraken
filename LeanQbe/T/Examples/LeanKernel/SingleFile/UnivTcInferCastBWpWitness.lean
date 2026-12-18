@@ -30,17 +30,27 @@ Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` 
    - Real 19-rule `Sort 0..8`
      `WFStd3CastB (fun k => k ≤ 8) budSubC budC nvEnv (fun _ _ _ _ _ _ => False)`
      on a non-empty `SpecVEnv` declaring `nvConstNm : Prop` via `AddDeclCastB.thm`;
-   - `TcInferCastBMeta` built via `tcInferCastBMeta_of_wfStd3CastB` with unscoped `TcCastMeta`,
-     unscoped `const_inv`, unscoped `tr_defeq_castB`, and unscoped `lam_inv`;
+   - `TcInferCastBMeta` with unscoped `TcCastMeta`, unscoped `const_inv`, unscoped
+     `tr_defeq_castB`, unscoped `lam_inv`, ZERO `pi_app_type_isType`, and **non-vacuous**
+     `dom`-linked `pi_dom_eq` on a heap containing a live `.forallE` (`Prop → Prop : Type 0`
+     at `0x3100#64`, discharged semantically via `IsDefEqCastB.sound` + `sPi_ne_USetoid`,
+     NOT by `cases hE`!);
    - `TcEnvProjCastBMeta` and polymorphic-`Frame` `TcInferCastBLowerExt` (`NvFrame` carrying
      `(ext, head, P)`) over literal `LiveExprIn`/`LiveNameIn`/`LiveLevelIn`/`LiveNatIn` (ZERO
-     `toLevelEquivHeapDen` wrapper!) and `SF-C2`-aligned
-     `LiveFootprint`/`BorrowStepH`/`FreshOwnedH`;
+     `toLevelEquivHeapDen` wrapper!) and `SF-C2`-aligned `LiveFootprint`/`BorrowStepH`/
+     `FreshOwnedH`/`LkDecDropSafe`;
    - ALL `8/8` fields of `TcLowerDeepInferCastB` via `tcLowerDeepInferCastB_of_lower`, plus
-     concrete positive executions of literal `lkCtorGetSpec`, real `H.erase` leaf free on
+     concrete positive executions of literal `lkCtorGetSpec` (on both `0x3000#64` `.const` and
+     `0x3100#64` `.forallE`), `lk_obj_tag` (`7#32` on `.forallE`), real `H.erase` leaf free on
      `rc = 1#32` via `lk_dec`, `lk_inc` on scalar `1#64`, non-OOM `lk_level_mk_imax`,
      `lk_box`/`lk_tc_to_proj_idx`, and the full `u64Vec` alloc → write → non-null grow
      (`capB = 16 → 32`) → read-back → free cycle!
+   - **Candid Witness Disclosure (`SF-D3`-blocked non-scalar `lk_inc`)**: because read-only
+     `UnivTcDefEqDeltaWpBase.LkDecStep` blocks `FreshOwnedH` on any existing stuck heap object
+     (proved formally in `freshOwnedH_existing_heap_obj_obstruction`), `nvGammaExt "lk_inc"`
+     positively executes `(h2 ▸ Q) () m` on all scalars (`o = 0#64 ∨ isTaggedScalar o = true`,
+     including `1#64 = head`) and uses `else True` ONLY on non-scalar heap pointers (matching
+     `UnivTcFullCicSound.lean:1514`); every other extern executes concretely with ZERO `True`.
 -/
 
 set_option autoImplicit false
@@ -58,6 +68,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
+open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
@@ -234,6 +245,8 @@ private abbrev nvPool : BitVec 64 := 0x1200#64
 private abbrev nvEnvP : BitVec 64 := 0x1300#64
 private abbrev nvRt : BitVec 64 := 0x2000#64
 private abbrev nvConstP : BitVec 64 := 0x3000#64
+private abbrev nvPiP : BitVec 64 := 0x3100#64
+private abbrev nvSort0P : BitVec 64 := 0x3180#64
 private abbrev nvNameP : BitVec 64 := 0x3200#64
 private abbrev nvTempP : BitVec 64 := 0x3300#64
 private abbrev nvTempMeta : BitVec 64 := 0x3fe0#64
@@ -374,20 +387,27 @@ private theorem trExprCastB_uniq_emptyEnv {InBound bud env oc lps v} :
 
 /-! ## 3. Concrete Heap Objects (`nvH0`, `nvH1`) & Literal `Live*In` Inversions -/
 
+private def nvSort0E : LkExpr := .sort .zero
+private def nvPiE : LkExpr := .forallE .anonymous (.sort .zero) (.sort .zero) .default
+
 private def nvObjName : LkHeapObj :=
   { hdr := { lkMkCtorHdr 2 2 8 with rc := lkRcStuckSt }, cap := 32,
     pay := .ctor [1#64, (99#64 <<< 1#64) ||| 1#64] (scalarToBytes i64 nvConstNm.hash) }
-
 private def nvObjConst : LkHeapObj :=
   { hdr := { lkMkCtorHdr 4 2 8 with rc := lkRcStuckSt }, cap := 32,
     pay := .ctor [nvNameP, 1#64] (scalarToBytes i64 (LkExpr.const nvConstNm []).data) }
-
+private def nvObjSort0 : LkHeapObj :=
+  { hdr := { lkMkCtorHdr 3 1 8 with rc := lkRcStuckSt }, cap := 24,
+    pay := .ctor [1#64] (scalarToBytes i64 nvSort0E.data) }
+private def nvObjPi : LkHeapObj :=
+  { hdr := { lkMkCtorHdr 7 3 9 with rc := lkRcStuckSt }, cap := 48,
+    pay := .ctor [1#64, nvSort0P, nvSort0P]
+      (scalarToBytes i64 nvPiE.data ++ [LkBinderInfo.default.toU8.toNat.toUInt8]) }
 private def nvObjTemp : LkHeapObj :=
   { hdr := lkMkCtorHdr 200 0 0, cap := 16, pay := .ctor [] [] }
-
 private def nvH0 : LkHeapMap :=
-  (LkHeapMap.empty.insert nvNameP nvObjName).insert nvConstP nvObjConst
-
+  (((LkHeapMap.empty.insert nvNameP nvObjName).insert nvSort0P nvObjSort0).insert
+    nvPiP nvObjPi).insert nvConstP nvObjConst
 private def nvH1 : LkHeapMap := nvH0.insert nvTempP nvObjTemp
 
 private theorem nvH1_erase_temp : nvH1.erase nvTempP = nvH0 := by
@@ -395,60 +415,75 @@ private theorem nvH1_erase_temp : nvH1.erase nvTempP = nvH0 := by
   by_cases hq : q = nvTempP
   · subst hq
     simp [nvH0, LkHeapMap.insert, LkHeapMap.empty, show nvTempP ≠ nvConstP by decide,
+      show nvTempP ≠ nvPiP by decide, show nvTempP ≠ nvSort0P by decide,
       show nvTempP ≠ nvNameP by decide]
   · simp [hq]
 
 private theorem nvH0_const : nvH0 nvConstP = some nvObjConst := by simp [nvH0, LkHeapMap.insert]
+private theorem nvH0_pi : nvH0 nvPiP = some nvObjPi := by
+  simp [nvH0, LkHeapMap.insert, show nvPiP ≠ nvConstP by decide]
+private theorem nvH0_sort0 : nvH0 nvSort0P = some nvObjSort0 := by
+  simp [nvH0, LkHeapMap.insert, show nvSort0P ≠ nvConstP by decide, show nvSort0P ≠ nvPiP by decide]
 private theorem nvH0_name : nvH0 nvNameP = some nvObjName := by
-  simp [nvH0, LkHeapMap.insert, show nvNameP ≠ nvConstP by decide]
+  simp [nvH0, LkHeapMap.insert, show nvNameP ≠ nvConstP by decide,
+    show nvNameP ≠ nvPiP by decide, show nvNameP ≠ nvSort0P by decide]
 private theorem nvH0_temp : nvH0 nvTempP = none := by
   simp [nvH0, LkHeapMap.insert, LkHeapMap.empty, show nvTempP ≠ nvConstP by decide,
+    show nvTempP ≠ nvPiP by decide, show nvTempP ≠ nvSort0P by decide,
     show nvTempP ≠ nvNameP by decide]
 private theorem nvH1_temp : nvH1 nvTempP = some nvObjTemp := by simp [nvH1, LkHeapMap.insert]
-
+private theorem nvH_of0 {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
+    (h : H = nvH0 ∨ H = nvH1) (hne : p ≠ nvTempP) (h0 : nvH0 p = some o) : H p = some o :=
+  h.elim (· ▸ h0) (· ▸ by simp [nvH1, LkHeapMap.insert, hne, h0])
 private theorem nvH_const {H : LkHeapMap} (h : H = nvH0 ∨ H = nvH1) :
-    H nvConstP = some nvObjConst := by
-  rcases h with rfl | rfl
-  · exact nvH0_const
-  · simp [nvH1, LkHeapMap.insert, show nvConstP ≠ nvTempP by decide, nvH0_const]
-
+    H nvConstP = some nvObjConst := nvH_of0 h (by decide) nvH0_const
+private theorem nvH_pi {H : LkHeapMap} (h : H = nvH0 ∨ H = nvH1) :
+    H nvPiP = some nvObjPi := nvH_of0 h (by decide) nvH0_pi
+private theorem nvH_sort0 {H : LkHeapMap} (h : H = nvH0 ∨ H = nvH1) :
+    H nvSort0P = some nvObjSort0 := nvH_of0 h (by decide) nvH0_sort0
 private theorem nvH_name {H : LkHeapMap} (h : H = nvH0 ∨ H = nvH1) :
-    H nvNameP = some nvObjName := by
-  rcases h with rfl | rfl
-  · exact nvH0_name
-  · simp [nvH1, LkHeapMap.insert, show nvNameP ≠ nvTempP by decide, nvH0_name]
+    H nvNameP = some nvObjName := nvH_of0 h (by decide) nvH0_name
 
 private theorem nvH_cases {H : LkHeapMap} (h : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {obj : LkHeapObj} (hp : H p = some obj) :
-    (p = nvConstP ∧ obj = nvObjConst) ∨ (p = nvNameP ∧ obj = nvObjName) ∨
+    (p = nvConstP ∧ obj = nvObjConst) ∨ (p = nvPiP ∧ obj = nvObjPi) ∨
+    (p = nvSort0P ∧ obj = nvObjSort0) ∨ (p = nvNameP ∧ obj = nvObjName) ∨
     (p = nvTempP ∧ H = nvH1 ∧ obj = nvObjTemp) := by
   have h0 : ∀ {q o}, nvH0 q = some o →
-      (q = nvConstP ∧ o = nvObjConst) ∨ (q = nvNameP ∧ o = nvObjName) := fun {q o} hq => by
+      (q = nvConstP ∧ o = nvObjConst) ∨ (q = nvPiP ∧ o = nvObjPi) ∨
+      (q = nvSort0P ∧ o = nvObjSort0) ∨ (q = nvNameP ∧ o = nvObjName) ∨
+      (q = nvTempP ∧ H = nvH1 ∧ o = nvObjTemp) := fun {q o} hq => by
     simp only [nvH0, LkHeapMap.insert, LkHeapMap.empty] at hq
-    by_cases h1 : q = nvConstP
-    · rw [ite_eq_left h1] at hq; cases hq; exact Or.inl ⟨h1, rfl⟩
-    · rw [ite_eq_right h1] at hq
-      by_cases h2 : q = nvNameP
-      · rw [ite_eq_left h2] at hq; cases hq; exact Or.inr ⟨h2, rfl⟩
-      · rw [ite_eq_right h2] at hq; cases hq
+    split at hq; · cases hq; exact Or.inl ⟨‹_›, rfl⟩
+    split at hq; · cases hq; exact Or.inr (Or.inl ⟨‹_›, rfl⟩)
+    split at hq; · cases hq; exact Or.inr (Or.inr (Or.inl ⟨‹_›, rfl⟩))
+    split at hq; · cases hq; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨‹_›, rfl⟩)))
+    cases hq
   rcases h with rfl | rfl
-  · exact (h0 hp).elim Or.inl (Or.inr ∘ Or.inl)
+  · exact h0 hp
   · simp only [nvH1, LkHeapMap.insert] at hp
-    by_cases ht : p = nvTempP
-    · rw [ite_eq_left ht] at hp; cases hp; exact Or.inr (Or.inr ⟨ht, rfl, rfl⟩)
-    · rw [ite_eq_right ht] at hp; exact (h0 hp).elim Or.inl (Or.inr ∘ Or.inl)
+    split at hp; · cases hp; exact Or.inr (Or.inr (Or.inr (Or.inr ⟨‹_›, rfl, rfl⟩)))
+    exact h0 hp
 
 private theorem nvH_wf {H : LkHeapMap} (h : H = nvH0 ∨ H = nvH1) :
     LkHeapWf H ∧ LkHeapNoDanglingH H := by
   refine ⟨fun p obj hp => ?_, fun p obj hp q hmem => ?_⟩
-  · rcases nvH_cases h hp with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, _, rfl⟩ <;>
+  · rcases nvH_cases h hp with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, _, rfl⟩ <;>
       exact ⟨by decide, by decide⟩
-  · rcases nvH_cases h hp with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, _, rfl⟩
+  · rcases nvH_cases h hp with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, _, rfl⟩
     · simp only [nvObjConst, LkObjPayload.children, List.mem_cons, List.not_mem_nil,
         or_false] at hmem
       rcases hmem with rfl | rfl
       · exact Or.inr (Or.inr ⟨nvObjName, nvH_name h⟩)
       · exact Or.inr (Or.inl (by decide))
+    · simp only [nvObjPi, LkObjPayload.children, List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl | rfl
+      · exact Or.inr (Or.inl (by decide))
+      · exact Or.inr (Or.inr ⟨nvObjSort0, nvH_sort0 h⟩)
+      · exact Or.inr (Or.inr ⟨nvObjSort0, nvH_sort0 h⟩)
+    · simp only [nvObjSort0, LkObjPayload.children, List.mem_cons, List.not_mem_nil,
+        or_false] at hmem
+      subst hmem; exact Or.inr (Or.inl (by decide))
     · simp only [nvObjName, LkObjPayload.children, List.mem_cons, List.not_mem_nil,
         or_false] at hmem
       rcases hmem with rfl | rfl <;> exact Or.inr (Or.inl (by decide))
@@ -459,17 +494,24 @@ private theorem nv_ctor_cases {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     (hc : LkTwoZoneCtor H LkPersistMap.empty p tag objs sc) :
     (p = nvConstP ∧ tag = 4 ∧ objs = [nvNameP, 1#64] ∧
       sc = scalarToBytes i64 (LkExpr.const nvConstNm []).data) ∨
+    (p = nvPiP ∧ tag = 7 ∧ objs = [1#64, nvSort0P, nvSort0P] ∧
+      sc = scalarToBytes i64 nvPiE.data ++ [LkBinderInfo.default.toU8.toNat.toUInt8]) ∨
+    (p = nvSort0P ∧ tag = 3 ∧ objs = [1#64] ∧ sc = scalarToBytes i64 nvSort0E.data) ∨
     (p = nvNameP ∧ tag = 2 ∧ objs = [1#64, (99#64 <<< 1#64) ||| 1#64] ∧
       sc = scalarToBytes i64 nvConstNm.hash) ∨
     (p = nvTempP ∧ tag = 200 ∧ objs = [] ∧ sc = []) := by
   rcases hc with ⟨_, _, ⟨o, ho, htag, _, hpay⟩ | ⟨_, hp, _⟩⟩
-  · rcases nvH_cases hH ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, _, rfl⟩
+  · rcases nvH_cases hH ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, _, rfl⟩
     · simp only [nvObjConst, lkMkCtorHdr, LkObjPayload.ctor.injEq] at htag hpay
       exact Or.inl ⟨rfl, htag.symm, hpay.1.symm, hpay.2.symm⟩
-    · simp only [nvObjName, lkMkCtorHdr, LkObjPayload.ctor.injEq] at htag hpay
+    · simp only [nvObjPi, lkMkCtorHdr, LkObjPayload.ctor.injEq] at htag hpay
       exact Or.inr (Or.inl ⟨rfl, htag.symm, hpay.1.symm, hpay.2.symm⟩)
+    · simp only [nvObjSort0, lkMkCtorHdr, LkObjPayload.ctor.injEq] at htag hpay
+      exact Or.inr (Or.inr (Or.inl ⟨rfl, htag.symm, hpay.1.symm, hpay.2.symm⟩))
+    · simp only [nvObjName, lkMkCtorHdr, LkObjPayload.ctor.injEq] at htag hpay
+      exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, htag.symm, hpay.1.symm, hpay.2.symm⟩)))
     · simp only [nvObjTemp, lkMkCtorHdr, LkObjPayload.ctor.injEq] at htag hpay
-      exact Or.inr (Or.inr ⟨rfl, htag.symm, hpay.1.symm, hpay.2.symm⟩)
+      exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, htag.symm, hpay.1.symm, hpay.2.symm⟩)))
   · cases hp
 
 private theorem nv_liveNatIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
@@ -477,7 +519,8 @@ private theorem nv_liveNatIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     n ≤ lkMaxSmallNat ∧ p = lkBox (BitVec.ofNat 64 n) := by
   rcases hn with (h1 | ⟨_, _, _, _, _, _, _, ho, _, hpay, _⟩) | ⟨_, _, _, _, hp, _⟩
   · exact h1
-  · rcases nvH_cases hH ho with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> cases hpay
+  · rcases nvH_cases hH ho with
+      ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> cases hpay
   · cases hp
 
 private theorem nv_box_and_one (x : BitVec 64) : (((x <<< 1#64) ||| 1#64) &&& 1#64) = 1#64 := by
@@ -509,26 +552,32 @@ private theorem nv_box_unbox (x : BitVec 64) (hx : x.toNat < 2 ^ 63) :
   change ((x <<< 1#64 ||| 1#64) >>> 1).toNat = x.toNat
   rw [BitVec.toNat_ushiftRight, hor, Nat.shiftRight_eq_div_pow, Nat.pow_one]; omega
 
-private theorem nv_lkBox_and_one (x : BitVec 64) : (lkBox x &&& 1#64) = 1#64 :=
-  nv_box_and_one x
-
+private theorem nv_lkBox_and_one (x : BitVec 64) : (lkBox x &&& 1#64) = 1#64 := nv_box_and_one x
 private theorem nv_lkBox_isTaggedScalar (x : BitVec 64) : isTaggedScalar (lkBox x) = true :=
   nv_box_isTaggedScalar x
-
 private theorem nv_lkBox_unbox (x : BitVec 64) (hx : x.toNat < 2 ^ 63) :
     (lkBox x >>> 1#64) = x := nv_box_unbox x hx
-
 private theorem nv_liveNameIn_intro {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1) :
     LiveNameIn H nvNameP nvConstNm :=
   ⟨1#64, (99#64 <<< 1#64) ||| 1#64,
    ⟨by decide, by decide, Or.inl ⟨nvObjName, nvH_name hH, rfl, rfl, rfl⟩⟩,
    rfl, Or.inl (Or.inl ⟨by decide, by decide⟩)⟩
-
+private theorem nv_levelZero_db : LkLevel.zero.DepthBounded := by
+  unfold LkLevel.DepthBounded LkLevel.structDepth lkLevelMaxDepth; decide
 private theorem nv_liveExprIn_intro {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1) :
     LiveExprIn H nvConstP (.const nvConstNm []) :=
   ⟨nvNameP, 1#64,
    ⟨by decide, by decide, Or.inl ⟨nvObjConst, nvH_const hH, rfl, rfl, rfl⟩⟩,
    nv_liveNameIn_intro hH, rfl, fun _ h => by cases h⟩
+private theorem nv_liveExprIn_sort0_intro {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1) :
+    LiveExprIn H nvSort0P nvSort0E :=
+  ⟨1#64, ⟨by decide, by decide, Or.inl ⟨nvObjSort0, nvH_sort0 hH, rfl, rfl, rfl⟩⟩,
+   rfl, nv_levelZero_db⟩
+private theorem nv_liveExprIn_pi_intro {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1) :
+    LiveExprIn H nvPiP nvPiE :=
+  ⟨1#64, nvSort0P, nvSort0P,
+   ⟨by decide, by decide, Or.inl ⟨nvObjPi, nvH_pi hH, rfl, rfl, rfl⟩⟩,
+   rfl, nv_liveExprIn_sort0_intro hH, nv_liveExprIn_sort0_intro hH⟩
 
 private theorem nv_liveNameIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {nm : LkName} (h : LiveNameIn H p nm) :
@@ -537,12 +586,14 @@ private theorem nv_liveNameIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
   | anonymous => exact Or.inl ⟨h, rfl⟩
   | str _ _ =>
     obtain ⟨_, _, hc, _, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
   | num pre n =>
     obtain ⟨pp, np, hc, hpre, hnat⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨rfl, _, hobjs, _⟩ | ⟨_, ht, _⟩
-    · cases ht
-    · simp only [List.cons.injEq, and_true] at hobjs; rcases hobjs with ⟨rfl, rfl⟩
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨rfl, _, hobjs, _⟩ | ⟨_, ht, _⟩
+    all_goals first | cases ht | (
+      simp only [List.cons.injEq, and_true] at hobjs; rcases hobjs with ⟨rfl, rfl⟩
       have hpreAnon : pre = .anonymous := by
         cases pre with
         | anonymous => rfl
@@ -556,30 +607,29 @@ private theorem nv_liveNameIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
         rw [show (((99#64 <<< 1#64) ||| 1#64) >>> 1#64).toNat = 99 by decide,
           nv_lkBox_unbox (BitVec.ofNat 64 n) (by rw [htoN]; exact hlt), htoN] at h1
         exact h1.symm
-      subst hpreAnon; subst hn99; exact Or.inr ⟨rfl, rfl⟩
-    · cases ht
+      subst hpreAnon; subst hn99; exact Or.inr ⟨rfl, rfl⟩)
 
 private theorem nv_liveLevelIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {u : LkLevel} (h : LiveLevelIn H p u) : p = 1#64 ∧ u = .zero := by
   cases u with
   | zero => exact ⟨h, rfl⟩
-  | succ _ =>
-    obtain ⟨_, hc, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
   | max _ u2 =>
     obtain ⟨_, vp, hc, _, hu2⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨rfl, _, hobjs, _⟩ | ⟨_, ht, _⟩
-    · cases ht
-    · simp only [List.cons.injEq, and_true] at hobjs; rcases hobjs with ⟨rfl, rfl⟩
-      exact absurd (nv_liveLevelIn_inv hH hu2).1 (by decide)
-    · cases ht
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨rfl, _, hobjs, _⟩ | ⟨_, ht, _⟩
+    all_goals first | cases ht | (
+      simp only [List.cons.injEq, and_true] at hobjs; rcases hobjs with ⟨rfl, rfl⟩
+      exact absurd (nv_liveLevelIn_inv hH hu2).1 (by decide))
+  | succ _ | param _ | mvar _ =>
+    obtain ⟨_, hc, _⟩ := h
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ |
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ <;> simp at ht hobjs
   | imax _ _ =>
     obtain ⟨_, _, hc, _, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
-  | param _ | mvar _ =>
-    obtain ⟨_, hc, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ <;>
-      simp at ht hobjs
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ |
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ <;> simp at ht hobjs
 
 private theorem nv_liveLevelsIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {us : List LkLevel} (h : LiveLevelsIn H p us) : p = 1#64 ∧ us = [] := by
@@ -587,7 +637,8 @@ private theorem nv_liveLevelsIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
   | nil => exact ⟨h, rfl⟩
   | cons _ _ =>
     obtain ⟨_, _, hc, _, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
 
 private theorem nv_liveLpsIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {xs : List LkName} (h : LiveLpsIn H p xs) : p = 1#64 ∧ xs = [] := by
@@ -595,58 +646,99 @@ private theorem nv_liveLpsIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
   | nil => exact ⟨h, rfl⟩
   | cons _ _ =>
     obtain ⟨_, _, hc, _, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
 
 private theorem nv_liveCInfoIn_false {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {ci : LkConstInfo} (h : LiveCInfoIn H p ci) : False := by
   cases ci <;> (
     obtain ⟨_, hc, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;>
-      cases hobjs)
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, hobjs, hsc⟩ | ⟨_, ht, hobjs, hsc⟩ | ⟨_, ht, hobjs, hsc⟩ |
+      ⟨_, ht, hobjs, hsc⟩ | ⟨_, ht, hobjs, hsc⟩ <;>
+      first | (simp at ht hobjs; done) |
+        (have hlen := congrArg List.length hsc; simp [scalarToBytes_length] at hlen))
 
 private theorem nv_liveIndVal_false {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {iv : LkInductiveVal} (h : iv.Realizes H LkPersistMap.empty p) : False := by
   obtain ⟨_, _, _, _, _, _, _, hc, _⟩ := h
-  rcases nv_ctor_cases hH hc with ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;>
-    simp at hobjs
+  rcases nv_ctor_cases hH hc with
+    ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ |
+    ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;> simp at hobjs
 
 private theorem nv_liveDefnVal_false {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {dv : LkDefinitionVal} (h : dv.Realizes H LkPersistMap.empty p) : False := by
   obtain ⟨_, _, _, _, hc, _⟩ := h
-  rcases nv_ctor_cases hH hc with ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;>
-    simp at hobjs
+  rcases nv_ctor_cases hH hc with
+    ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ |
+    ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;> simp at hobjs
 
 private theorem nv_liveExprIn_inv {H : LkHeapMap} (hH : H = nvH0 ∨ H = nvH1)
     {p : BitVec 64} {e : LkExpr} (h : LiveExprIn H p e) :
-    p = nvConstP ∧ e = .const nvConstNm [] := by
+    (p = nvConstP ∧ e = .const nvConstNm []) ∨
+    (p = nvSort0P ∧ e = nvSort0E) ∨ (p = nvPiP ∧ e = nvPiE) := by
   cases e with
-  | bvar _ | fvar _ | mvar _ | sort _ | lit _ =>
+  | bvar _ | fvar _ | mvar _ | lit _ =>
     obtain ⟨_, hc, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;>
-      cases hobjs
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ |
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ <;> simp at ht hobjs
+  | sort u =>
+    obtain ⟨up, hc, hu, _⟩ := h
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨rfl, _, hobjs, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩
+    all_goals first | cases ht | (
+      simp only [List.cons.injEq, and_true] at hobjs; subst hobjs
+      have ⟨_, hu0⟩ := nv_liveLevelIn_inv hH hu; subst hu0; exact Or.inr (Or.inl ⟨rfl, rfl⟩))
   | const nm us =>
     obtain ⟨np, usp, hc, hnm, hus, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨rfl, _, hobjs, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩
-    · simp only [List.cons.injEq, and_true] at hobjs; rcases hobjs with ⟨rfl, rfl⟩
-      have hnmEq : nm = nvConstNm := by
-        rcases nv_liveNameIn_inv hH hnm with ⟨h1, _⟩ | ⟨_, h2⟩
-        · exact absurd h1 (by decide)
-        · exact h2
+    rcases nv_ctor_cases hH hc with
+      ⟨rfl, _, hobjs, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩
+    all_goals first | cases ht | (
+      simp only [List.cons.injEq, and_true] at hobjs; rcases hobjs with ⟨rfl, rfl⟩
+      have hnmEq : nm = nvConstNm := (nv_liveNameIn_inv hH hnm).elim
+        (fun h1 => absurd h1.1 (by decide)) (fun h2 => h2.2)
       have husEq : us = [] := (nv_liveLevelsIn_inv hH hus).2
-      subst hnmEq; subst husEq; exact ⟨rfl, rfl⟩
-    · cases ht
-    · cases ht
+      subst hnmEq; subst husEq; exact Or.inl ⟨rfl, rfl⟩)
   | app _ _ | mdata _ _ =>
     obtain ⟨_, _, hc, _, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
-  | lam _ _ _ _ | forallE _ _ _ _ | proj _ _ _ =>
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ <;> cases ht
+  | lam _ _ _ _ | proj _ _ _ =>
     obtain ⟨_, _, _, hc, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;>
-      simp at hobjs
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ |
+      ⟨_, ht, hobjs, _⟩ | ⟨_, ht, hobjs, _⟩ <;> simp at ht hobjs
+  | forallE nm domE bodyE bi =>
+    obtain ⟨np, dp, bp, hc, hnm, hdom, hbody⟩ := h
+    rcases nv_ctor_cases hH hc with
+      ⟨_, ht, _⟩ | ⟨rfl, _, hobjs, hsc⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, ht, _⟩
+    all_goals first | cases ht | (
+      simp only [List.cons.injEq, and_true] at hobjs; rcases hobjs with ⟨rfl, rfl, rfl⟩
+      have hnmEq : nm = .anonymous := (nv_liveNameIn_inv hH hnm).elim
+        (fun h1 => h1.2) (fun h2 => absurd h2.1 (by decide))
+      have hdomEq : domE = nvSort0E := by
+        rcases nv_liveExprIn_inv hH hdom with ⟨h1, _⟩ | ⟨_, h2⟩ | ⟨h3, _⟩
+        · exact absurd h1 (by decide)
+        · exact h2
+        · exact absurd h3 (by decide)
+      have hbodyEq : bodyE = nvSort0E := by
+        rcases nv_liveExprIn_inv hH hbody with ⟨h1, _⟩ | ⟨_, h2⟩ | ⟨h3, _⟩
+        · exact absurd h1 (by decide)
+        · exact h2
+        · exact absurd h3 (by decide)
+      have hbiEq : bi = .default := by
+        have hlast := congrArg (fun xs => xs[8]?) hsc
+        rw [List.getElem?_append_right (by rw [scalarToBytes_length]; decide),
+          List.getElem?_append_right (by rw [scalarToBytes_length]; decide)] at hlast
+        simp only [scalarToBytes_length, Ty.bytes, Ty.size] at hlast
+        cases bi <;> simp [LkBinderInfo.toU8] at hlast <;> rfl
+      subst hnmEq; subst hdomEq; subst hbodyEq; subst hbiEq; exact Or.inr (Or.inr ⟨rfl, rfl⟩))
   | letE _ _ _ _ _ =>
     obtain ⟨_, _, _, _, hc, _⟩ := h
-    rcases nv_ctor_cases hH hc with ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;>
-      simp at hobjs
+    rcases nv_ctor_cases hH hc with
+      ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ |
+      ⟨_, _, hobjs, _⟩ | ⟨_, _, hobjs, _⟩ <;> simp at hobjs
 
 /-! ## 4. Polymorphic `NvFrame`, Slab Memory, & `SF-C2` RC Transitions -/
 
@@ -657,11 +749,16 @@ private structure NvFrame where
 
 private def nvByteAt (addr : BitVec 64) (b : UInt8) : Mem 64 := (∅ : Mem 64).insert addr b
 
+private def nvExprCellsMem : Mem 64 → Prop :=
+  cell64 (nvConstP + 8#64) nvNameP ⋆ (cell64 (nvConstP + 16#64) 1#64 ⋆
+  (cell64 (nvPiP + 8#64) 1#64 ⋆ (cell64 (nvPiP + 16#64) nvSort0P ⋆
+  (cell64 (nvPiP + 24#64) nvSort0P ⋆ cell64 (nvSort0P + 8#64) 1#64))))
+
 private def nvCellsMem (head : BitVec 64) : Mem 64 → Prop :=
   cell64 nvTc nvTcSt ⋆ (cell64 (nvTc + 8#64) head ⋆ (cell64 (nvTc + 16#64) 0#64 ⋆
   (cell (t := i32) (nvTc + 32#64) 0#32 ⋆ (cell (t := i32) (nvTc + 72#64) 0#32 ⋆
   (cell64 nvTcSt nvRt ⋆ (cell64 (nvTcSt + 8#64) nvPool ⋆ (cell64 (nvTcSt + 16#64) nvEnvP ⋆
-  (cell64 (nvConstP + 8#64) nvNameP ⋆ cell64 (nvConstP + 16#64) 1#64))))))))
+  nvExprCellsMem)))))))
 
 private def nvTempMem (H : LkHeapMap) (m : Mem 64) : Prop :=
   (H = nvH0 ∧ nvByteAt nvTempMeta 0 = m) ∨ (H = nvH1 ∧ nvByteAt nvTempMeta 1 = m)
@@ -686,58 +783,38 @@ private def nvInvH (H : LkHeapMap) (Fr : NvFrame) (Δ : VLCtx) (lps : List LkNam
 
 private theorem nv_h1_ne_h0 : nvH1 ≠ nvH0 := fun h => by
   have h1 := congrFun h nvTempP; rw [nvH1_temp, nvH0_temp] at h1; cases h1
-
-private theorem nv_tempMem_eq0 : nvTempMem nvH0 = Eq (nvByteAt nvTempMeta 0) := by
-  funext m; apply propext
-  exact ⟨fun h => h.elim (fun h => h.2) (fun ⟨hc, _⟩ => (nv_h1_ne_h0 hc.symm).elim),
+private theorem nv_tempMem_eq0 : nvTempMem nvH0 = Eq (nvByteAt nvTempMeta 0) :=
+  funext fun _ => propext ⟨fun h => h.elim And.right fun ⟨hc, _⟩ => (nv_h1_ne_h0 hc.symm).elim,
     fun h => Or.inl ⟨rfl, h⟩⟩
-
-private theorem nv_tempMem_eq1 : nvTempMem nvH1 = Eq (nvByteAt nvTempMeta 1) := by
-  funext m; apply propext
-  exact ⟨fun h => h.elim (fun ⟨hc, _⟩ => (nv_h1_ne_h0 hc).elim) (fun h => h.2),
+private theorem nv_tempMem_eq1 : nvTempMem nvH1 = Eq (nvByteAt nvTempMeta 1) :=
+  funext fun _ => propext ⟨fun h => h.elim (fun ⟨hc, _⟩ => (nv_h1_ne_h0 hc).elim) And.right,
     fun h => Or.inr ⟨rfl, h⟩⟩
-
 private theorem nv_ext1_ne_empty : allocMapAdd AllocMap.empty nvVec1 1#64 16 ≠ AllocMap.empty :=
   fun h => by have h1 := congrFun h nvVec1; rw [allocMapAdd_lookup_self (by decide)] at h1; cases h1
-
 private theorem nv_ext2_ne_empty : allocMapAdd AllocMap.empty nvVec2 3#64 32 ≠ AllocMap.empty :=
   fun h => by have h1 := congrFun h nvVec2; rw [allocMapAdd_lookup_self (by decide)] at h1; cases h1
-
 private theorem nv_ext2_ne_ext1 :
     allocMapAdd AllocMap.empty nvVec2 3#64 32 ≠ allocMapAdd AllocMap.empty nvVec1 1#64 16 := by
-  intro h; have h1 := congrFun h nvVec2
-  rw [allocMapAdd_lookup_self (by decide)] at h1
+  intro h; have h1 := congrFun h nvVec2; rw [allocMapAdd_lookup_self (by decide)] at h1
   simp [allocMapAdd, AllocMap.insert, AllocMap.empty, show nvVec2 ≠ nvVec1 by decide] at h1
-
 private theorem nv_slabMem_0 :
     nvSlabMem AllocMap.empty =
-      (Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)) := by
-  funext m; apply propext
-  exact ⟨fun h => by
-    rcases h with ⟨_, h⟩ | ⟨hc, _⟩ | ⟨hc, _⟩
-    · exact h
-    · exact (nv_ext1_ne_empty hc.symm).elim
-    · exact (nv_ext2_ne_empty hc.symm).elim, fun h => Or.inl ⟨rfl, h⟩⟩
-
+      (Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)) :=
+  funext fun _ => propext ⟨fun h => h.elim And.right fun h => h.elim
+    (fun ⟨hc, _⟩ => (nv_ext1_ne_empty hc.symm).elim)
+    (fun ⟨hc, _⟩ => (nv_ext2_ne_empty hc.symm).elim), fun h => Or.inl ⟨rfl, h⟩⟩
 private theorem nv_slabMem_1 :
     nvSlabMem (allocMapAdd AllocMap.empty nvVec1 1#64 16) =
-      (Eq (nvByteAt nvVecMeta 1) ⋆ region nvVec2 32) := by
-  funext m; apply propext
-  exact ⟨fun h => by
-    rcases h with ⟨hc, _⟩ | ⟨_, h⟩ | ⟨hc, _⟩
-    · exact (nv_ext1_ne_empty hc).elim
-    · exact h
-    · exact (nv_ext2_ne_ext1 hc.symm).elim, fun h => Or.inr (Or.inl ⟨rfl, h⟩)⟩
-
+      (Eq (nvByteAt nvVecMeta 1) ⋆ region nvVec2 32) :=
+  funext fun _ => propext ⟨fun h => h.elim (fun ⟨hc, _⟩ => (nv_ext1_ne_empty hc).elim) fun h =>
+    h.elim And.right fun ⟨hc, _⟩ => (nv_ext2_ne_ext1 hc.symm).elim,
+    fun h => Or.inr (Or.inl ⟨rfl, h⟩)⟩
 private theorem nv_slabMem_2 :
     nvSlabMem (allocMapAdd AllocMap.empty nvVec2 3#64 32) =
-      (Eq (nvByteAt nvVecMeta 2) ⋆ region nvVec1 16) := by
-  funext m; apply propext
-  exact ⟨fun h => by
-    rcases h with ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨_, h⟩
-    · exact (nv_ext2_ne_empty hc).elim
-    · exact (nv_ext2_ne_ext1 hc).elim
-    · exact h, fun h => Or.inr (Or.inr ⟨rfl, h⟩)⟩
+      (Eq (nvByteAt nvVecMeta 2) ⋆ region nvVec1 16) :=
+  funext fun _ => propext ⟨fun h => h.elim (fun ⟨hc, _⟩ => (nv_ext2_ne_empty hc).elim) fun h =>
+    h.elim (fun ⟨hc, _⟩ => (nv_ext2_ne_ext1 hc).elim) And.right,
+    fun h => Or.inr (Or.inr ⟨rfl, h⟩)⟩
 
 private theorem nv_bv_mul8 {x : BitVec 64} (hx : x.toNat * 8 < 2 ^ 64) :
     x * 8#64 = BitVec.ofNat 64 (x.toNat * 8) := by
@@ -1014,67 +1091,57 @@ private theorem nv_at_range {bs : List UInt8} {base : BitVec 64}
 
 private theorem nv_m1_exists :
     ∃ m1 : Mem 64, nvInvH nvH1 ⟨AllocMap.empty, 1#64, emp⟩ .empty [] 0 m1 := by
-  have c1 := nv_at_range (bs := scalarToBytes i64 nvTcSt) (base := nvTc)
-    (by rw [scalarToBytes_length]; decide)
-  have c2 := nv_at_range (bs := scalarToBytes i64 1#64) (base := nvTc + 8#64)
-    (by rw [scalarToBytes_length]; decide)
-  have c3 := nv_at_range (bs := scalarToBytes i64 0#64) (base := nvTc + 16#64)
-    (by rw [scalarToBytes_length]; decide)
-  have c4 := nv_at_range (bs := scalarToBytes i32 0#32) (base := nvTc + 32#64)
-    (by rw [scalarToBytes_length]; decide)
-  have c5 := nv_at_range (bs := scalarToBytes i32 0#32) (base := nvTc + 72#64)
-    (by rw [scalarToBytes_length]; decide)
-  have c6 := nv_at_range (bs := scalarToBytes i64 nvRt) (base := nvTcSt)
-    (by rw [scalarToBytes_length]; decide)
-  have c7 := nv_at_range (bs := scalarToBytes i64 nvPool) (base := nvTcSt + 8#64)
-    (by rw [scalarToBytes_length]; decide)
-  have c8 := nv_at_range (bs := scalarToBytes i64 nvEnvP) (base := nvTcSt + 16#64)
-    (by rw [scalarToBytes_length]; decide)
-  have c9 := nv_at_range (bs := scalarToBytes i64 nvNameP) (base := nvConstP + 8#64)
-    (by rw [scalarToBytes_length]; decide)
-  have c10 := nv_at_range (bs := scalarToBytes i64 1#64) (base := nvConstP + 16#64)
-    (by rw [scalarToBytes_length]; decide)
-  have ct : ∀ a ∈ nvByteAt nvTempMeta 1,
-      nvTempMeta.toNat ≤ a.toNat ∧ a.toNat < nvTempMeta.toNat + 1 := by
-    intro a ha; have heq : nvTempMeta = a := by simpa [nvByteAt] using ha
+  have mkC : ∀ (t : Ty) (a : BitVec 64) (v : Val t), a.toNat + t.bytes < 2 ^ 64 →
+      ∀ x ∈ (scalarToBytes t v).At a, a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + t.bytes :=
+    fun t a v h => by
+      simpa [scalarToBytes_length] using nv_at_range (bs := scalarToBytes t v) (base := a)
+        (by rw [scalarToBytes_length]; exact h)
+  have mkB : ∀ (a : BitVec 64) (b : UInt8),
+      ∀ x ∈ nvByteAt a b, a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + 1 := fun a b x hx => by
+    have heq : a = x := by simpa [nvByteAt] using hx
     subst heq; omega
-  have cm : ∀ a ∈ nvByteAt nvVecMeta 0,
-      nvVecMeta.toNat ≤ a.toNat ∧ a.toNat < nvVecMeta.toNat + 1 := by
-    intro a ha; have heq : nvVecMeta = a := by simpa [nvByteAt] using ha
-    subst heq; omega
+  have add64 : ∀ {P : Mem 64 → Prop} {lo hi : Nat} {m1 : Mem 64} (a v : BitVec 64),
+      P m1 → (∀ x ∈ m1, lo ≤ x.toNat ∧ x.toNat < hi) → lo ≤ hi → hi ≤ a.toNat →
+      a.toNat + 8 < 2 ^ 64 →
+      (P ⋆ cell64 a v) (m1 ∪ (scalarToBytes i64 v).At a) ∧
+      ∀ x ∈ (m1 ∪ (scalarToBytes i64 v).At a), lo ≤ x.toNat ∧ x.toNat < a.toNat + 8 :=
+    fun a v h1 hb1 hle1 hdisj hfit =>
+      nv_mem_disj_union h1 rfl hb1 (mkC i64 a v hfit) hle1 (Nat.le_add_right _ _) hdisj
+  have add32 : ∀ {P : Mem 64 → Prop} {lo hi : Nat} {m1 : Mem 64} (a : BitVec 64) (v : BitVec 32),
+      P m1 → (∀ x ∈ m1, lo ≤ x.toNat ∧ x.toNat < hi) → lo ≤ hi → hi ≤ a.toNat →
+      a.toNat + 4 < 2 ^ 64 →
+      (P ⋆ cell (t := i32) a v) (m1 ∪ (scalarToBytes i32 v).At a) ∧
+      ∀ x ∈ (m1 ∪ (scalarToBytes i32 v).At a), lo ≤ x.toNat ∧ x.toNat < a.toNat + 4 :=
+    fun a v h1 hb1 hle1 hdisj hfit =>
+      nv_mem_disj_union h1 rfl hb1 (mkC i32 a v hfit) hle1 (Nat.le_add_right _ _) hdisj
+  have h12 := add64 (nvTc + 8#64) 1#64 (P := cell64 nvTc nvTcSt) rfl
+    (mkC i64 nvTc nvTcSt (by decide)) (by decide) (by decide) (by decide)
+  have h13 := add64 (nvTc + 16#64) 0#64 h12.1 h12.2 (by decide) (by decide) (by decide)
+  have h14 := add32 (nvTc + 32#64) 0#32 h13.1 h13.2 (by decide) (by decide) (by decide)
+  have h15 := add32 (nvTc + 72#64) 0#32 h14.1 h14.2 (by decide) (by decide) (by decide)
+  have h16 := add64 nvTcSt nvRt h15.1 h15.2 (by decide) (by decide) (by decide)
+  have h17 := add64 (nvTcSt + 8#64) nvPool h16.1 h16.2 (by decide) (by decide) (by decide)
+  have h18 := add64 (nvTcSt + 16#64) nvEnvP h17.1 h17.2 (by decide) (by decide) (by decide)
+  have h19 := add64 (nvConstP + 8#64) nvNameP h18.1 h18.2 (by decide) (by decide) (by decide)
+  have h20 := add64 (nvConstP + 16#64) 1#64 h19.1 h19.2 (by decide) (by decide) (by decide)
+  have h21 := add64 (nvPiP + 8#64) 1#64 h20.1 h20.2 (by decide) (by decide) (by decide)
+  have h22 := add64 (nvPiP + 16#64) nvSort0P h21.1 h21.2 (by decide) (by decide) (by decide)
+  have h23 := add64 (nvPiP + 24#64) nvSort0P h22.1 h22.2 (by decide) (by decide) (by decide)
+  have h24 := add64 (nvSort0P + 8#64) 1#64 h23.1 h23.2 (by decide) (by decide) (by decide)
   have cv1 := nv_at_range (bs := List.replicate 16 0) (base := nvVec1) (by decide)
   have cv2 := nv_at_range (bs := List.replicate 32 0) (base := nvVec2) (by decide)
-  simp only [scalarToBytes_length, Ty.bytes] at c1 c2 c3 c4 c5 c6 c7 c8 c9 c10
   simp only [List.length_replicate] at cv1 cv2
-  have h12 := nv_mem_disj_union (P := cell64 nvTc nvTcSt) (Q := cell64 (nvTc + 8#64) 1#64)
-    rfl rfl c1 c2 (by decide) (by decide) (by decide)
-  have h13 := nv_mem_disj_union (Q := cell64 (nvTc + 16#64) 0#64) h12.1 rfl h12.2 c3
-    (by decide) (by decide) (by decide)
-  have h14 := nv_mem_disj_union (Q := cell (t := i32) (nvTc + 32#64) 0#32)
-    h13.1 rfl h13.2 c4 (by decide) (by decide) (by decide)
-  have h15 := nv_mem_disj_union (Q := cell (t := i32) (nvTc + 72#64) 0#32)
-    h14.1 rfl h14.2 c5 (by decide) (by decide) (by decide)
-  have h16 := nv_mem_disj_union (Q := cell64 nvTcSt nvRt) h15.1 rfl h15.2 c6
-    (by decide) (by decide) (by decide)
-  have h17 := nv_mem_disj_union (Q := cell64 (nvTcSt + 8#64) nvPool) h16.1 rfl h16.2 c7
-    (by decide) (by decide) (by decide)
-  have h18 := nv_mem_disj_union (Q := cell64 (nvTcSt + 16#64) nvEnvP) h17.1 rfl h17.2 c8
-    (by decide) (by decide) (by decide)
-  have h19 := nv_mem_disj_union (Q := cell64 (nvConstP + 8#64) nvNameP) h18.1 rfl h18.2 c9
-    (by decide) (by decide) (by decide)
-  have h20 := nv_mem_disj_union (Q := cell64 (nvConstP + 16#64) 1#64) h19.1 rfl h19.2 c10
-    (by decide) (by decide) (by decide)
   have hv12 := nv_mem_disj_union (P := region nvVec1 16) (Q := region nvVec2 32)
     ⟨List.replicate 16 0, List.length_replicate, rfl⟩
     ⟨List.replicate 32 0, List.length_replicate, rfl⟩ cv1 cv2 (by decide) (by decide) (by decide)
-  have hmv := nv_mem_disj_union (P := Eq (nvByteAt nvVecMeta 0)) rfl hv12.1 cm hv12.2
+  have hmv := nv_mem_disj_union (P := Eq (nvByteAt nvVecMeta 0)) rfl hv12.1 (mkB _ _) hv12.2
     (by decide) (by decide) (by decide)
-  have htmv := nv_mem_disj_union (P := Eq (nvByteAt nvTempMeta 1)) rfl hmv.1 ct hmv.2
+  have htmv := nv_mem_disj_union (P := Eq (nvByteAt nvTempMeta 1)) rfl hmv.1 (mkB _ _) hmv.2
     (by decide) (by decide) (by decide)
-  have hall := nv_mem_disj_union h20.1 htmv.1 h20.2 htmv.2 (by decide) (by decide) (by decide)
+  have hall := nv_mem_disj_union h24.1 htmv.1 h24.2 htmv.2 (by decide) (by decide) (by decide)
   obtain ⟨m1, h1⟩ : ∃ m1 : Mem 64, (nvCellsMem 1#64 ⋆ (Eq (nvByteAt nvTempMeta 1) ⋆
       (Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)))) m1 :=
-    ⟨_, by simpa only [nvCellsMem, sep_assoc] using hall.1⟩
+    ⟨_, by simpa only [nvCellsMem, nvExprCellsMem, sep_assoc] using hall.1⟩
   refine ⟨m1, ?_⟩
   rw [nvInvH, sep_emp]
   refine ⟨Or.inr rfl, rfl, rfl, rfl, Or.inl rfl, ?_⟩
@@ -1096,7 +1163,12 @@ private def nvGammaExt : Env := fun nm as bs xs m Q _ =>
       else (h2 ▸ Q) (0#32, ()) m
     else False else False
   | "lk_tc_set_err" => if h : bs = [] then (h ▸ Q) () m else False
-  | "lk_obj_tag" => if h : bs = [i32] then (h ▸ Q) (4#32, ()) m else False
+  | "lk_obj_tag" =>
+    if h1 : as = [i64] then if h2 : bs = [i32] then
+      let e := (h1 ▸ xs).1
+      (h2 ▸ Q) (if e = nvConstP then 4#32 else if e = nvSort0P then 3#32
+        else if e = nvPiP then 7#32 else 0#32, ()) m
+    else False else False
   | "lk_ctor_get" =>
     if h1 : as = [i64, i32] then if h2 : bs = [i64] then
       lkCtorGetSpec (h1 ▸ xs) m (h2 ▸ Q) (fun _ _ _ _ => False)
@@ -1167,9 +1239,15 @@ private def nvGammaExt : Env := fun nm as bs xs m Q _ =>
 
 /-! ## 5. Concrete Slab & RC Verification Lemmas for `nvInvH` -/
 
+private theorem nv_peel {A B X : Mem 64 → Prop} {mx : Mem 64}
+    (hm : (A ⋆ B) mx) (hk : ∀ m', B m' → ∃ R, (X ⋆ R) m') : ∃ R, (X ⋆ R) mx := by
+  obtain ⟨ma, mb, hua, hda, hA, hB⟩ := sep_iff.mp hm
+  obtain ⟨R, hXR⟩ := hk mb hB
+  exact ⟨A ⋆ R, by have t : (A ⋆ (X ⋆ R)) _ := sep_iff.mpr ⟨ma, mb, hua, hda, hA, hXR⟩
+                   rwa [sep_comm_l] at t⟩
+
 private theorem nv_inv_ptrs {H Fr Δ lps k m} (h : nvInvH H Fr Δ lps k m) :
-    (∃ R1, (cell64 nvTc nvTcSt ⋆ R1) m) ∧
-    (∃ R2, (cell64 nvTcSt nvRt ⋆ R2) m) ∧
+    (∃ R1, (cell64 nvTc nvTcSt ⋆ R1) m) ∧ (∃ R2, (cell64 nvTcSt nvRt ⋆ R2) m) ∧
     (∃ R3, (cell64 (nvTcSt + 8#64) nvPool ⋆ R3) m) ∧
     (∃ R4, (cell64 (nvTcSt + 16#64) nvEnvP ⋆ R4) m) ∧
     (∃ ds R5, (cell (t := i32) (nvTc + 32#64) ds ⋆ R5) m) ∧
@@ -1180,44 +1258,45 @@ private theorem nv_inv_ptrs {H Fr Δ lps k m} (h : nvInvH H Fr Δ lps k m) :
       sep_iff.mpr ⟨m1, m2, hu, hd, hmem, hF⟩
     simpa only [sep_assoc] using t
   unfold nvCellsMem at hmem'; simp only [sep_assoc] at hmem'
-  have peel : ∀ {A B X : Mem 64 → Prop} {mx : Mem 64},
-      (A ⋆ B) mx → (∀ m', B m' → ∃ R, (X ⋆ R) m') → ∃ R, (X ⋆ R) mx :=
-    fun {A B X mx} hm hk => by
-    obtain ⟨ma, mb, hua, hda, hA, hB⟩ := sep_iff.mp hm
-    obtain ⟨R, hXR⟩ := hk mb hB
-    exact ⟨A ⋆ R, by have t : (A ⋆ (X ⋆ R)) _ := sep_iff.mpr ⟨ma, mb, hua, hda, hA, hXR⟩
-                     rwa [sep_comm_l] at t⟩
-  exact ⟨⟨_, hmem'⟩,
-    peel hmem' fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h =>
-      peel h fun _ h => ⟨_, h⟩,
-    peel hmem' fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h =>
-      peel h fun _ h => ⟨_, h⟩,
-    peel hmem' fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h =>
-      peel h fun _ h => peel h fun _ h => ⟨_, h⟩,
-    ⟨0#32, peel hmem' fun _ h => peel h fun _ h => peel h fun _ h => ⟨_, h⟩⟩,
-    ⟨0#32, peel hmem' fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h => ⟨_, h⟩⟩⟩
+  have p5 : ∀ {X}, (∀ m', (cell64 nvTcSt nvRt ⋆ (cell64 (nvTcSt + 8#64) nvPool ⋆
+      (cell64 (nvTcSt + 16#64) nvEnvP ⋆ (nvExprCellsMem ⋆
+      (nvTempMem H ⋆ (nvSlabMem Fr.ext ⋆ Fr.P)))))) m' → ∃ R, (X ⋆ R) m') → ∃ R, (X ⋆ R) m :=
+    fun hk => nv_peel hmem' fun _ h => nv_peel h fun _ h => nv_peel h fun _ h =>
+      nv_peel h fun _ h => nv_peel h hk
+  exact ⟨⟨_, hmem'⟩, p5 fun _ h => ⟨_, h⟩, p5 fun _ h => nv_peel h fun _ h => ⟨_, h⟩,
+    p5 fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => ⟨_, h⟩,
+    ⟨0#32, nv_peel hmem' fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => ⟨_, h⟩⟩,
+    ⟨0#32, nv_peel hmem' fun _ h => nv_peel h fun _ h => nv_peel h fun _ h =>
+      nv_peel h fun _ h => ⟨_, h⟩⟩⟩
 
-private theorem nv_const_cells {H Fr Δ lps k m} (hm : nvInvH H Fr Δ lps k m) :
-    (∃ R0, (cell64 (nvConstP + 8#64) nvNameP ⋆ R0) m) ∧
-    (∃ R1, (cell64 (nvConstP + 16#64) 1#64 ⋆ R1) m) := by
+private theorem nv_expr_cells {H Fr Δ lps k m} (hm : nvInvH H Fr Δ lps k m) :
+    (∃ R, (cell64 (nvConstP + 8#64) nvNameP ⋆ R) m) ∧
+    (∃ R, (cell64 (nvConstP + 16#64) 1#64 ⋆ R) m) ∧
+    (∃ R, (cell64 (nvPiP + 8#64) 1#64 ⋆ R) m) ∧
+    (∃ R, (cell64 (nvPiP + 16#64) nvSort0P ⋆ R) m) ∧
+    (∃ R, (cell64 (nvPiP + 24#64) nvSort0P ⋆ R) m) ∧
+    (∃ R, (cell64 (nvSort0P + 8#64) 1#64 ⋆ R) m) := by
   obtain ⟨m1, m2, hu, hd, ⟨_, _, _, _, _, hmem⟩, hF⟩ := sep_iff.mp hm
   have hm' : (nvCellsMem Fr.head ⋆ (nvTempMem H ⋆ nvSlabMem Fr.ext ⋆ Fr.P)) m := by
     have t : ((nvCellsMem Fr.head ⋆ (nvTempMem H ⋆ nvSlabMem Fr.ext)) ⋆ Fr.P) m :=
       sep_iff.mpr ⟨m1, m2, hu, hd, hmem, hF⟩
     simpa only [sep_assoc] using t
-  unfold nvCellsMem at hm'; simp only [sep_assoc] at hm'
-  have peel : ∀ {A B X : Mem 64 → Prop} {mx : Mem 64},
-      (A ⋆ B) mx → (∀ m', B m' → ∃ R, (X ⋆ R) m') → ∃ R, (X ⋆ R) mx :=
-    fun {A B X mx} hm hk => by
-    obtain ⟨ma, mb, hua, hda, hA, hB⟩ := sep_iff.mp hm
-    obtain ⟨R, hXR⟩ := hk mb hB
-    exact ⟨A ⋆ R, by have t : (A ⋆ (X ⋆ R)) _ := sep_iff.mpr ⟨ma, mb, hua, hda, hA, hXR⟩
-                     rwa [sep_comm_l] at t⟩
-  exact ⟨peel hm' fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h =>
-           peel h fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h => ⟨_, h⟩,
-         peel hm' fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h =>
-           peel h fun _ h => peel h fun _ h => peel h fun _ h => peel h fun _ h =>
-           peel h fun _ h => ⟨_, h⟩⟩
+  unfold nvCellsMem nvExprCellsMem at hm'; simp only [sep_assoc] at hm'
+  have p8 : ∀ {X : Mem 64 → Prop},
+      (∀ m', (cell64 (nvConstP + 8#64) nvNameP ⋆ (cell64 (nvConstP + 16#64) 1#64 ⋆
+        (cell64 (nvPiP + 8#64) 1#64 ⋆ (cell64 (nvPiP + 16#64) nvSort0P ⋆
+        (cell64 (nvPiP + 24#64) nvSort0P ⋆ (cell64 (nvSort0P + 8#64) 1#64 ⋆
+        (nvTempMem H ⋆ (nvSlabMem Fr.ext ⋆ Fr.P)))))))) m' → ∃ R, (X ⋆ R) m') →
+      ∃ R, (X ⋆ R) m := fun hk =>
+    nv_peel hm' fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => nv_peel h fun _ h =>
+    nv_peel h fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => nv_peel h hk
+  exact ⟨p8 fun _ h => ⟨_, h⟩, p8 fun _ h => nv_peel h fun _ h => ⟨_, h⟩,
+    p8 fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => ⟨_, h⟩,
+    p8 fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => ⟨_, h⟩,
+    p8 fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => nv_peel h fun _ h =>
+      nv_peel h fun _ h => ⟨_, h⟩,
+    p8 fun _ h => nv_peel h fun _ h => nv_peel h fun _ h => nv_peel h fun _ h =>
+      nv_peel h fun _ h => nv_peel h fun _ h => ⟨_, h⟩⟩
 
 private theorem nv_inv_lctx_save {H Fr Δ lps k m} (hm : nvInvH H Fr Δ lps k m) :
     let sh := Fr.head
@@ -1239,8 +1318,7 @@ private theorem nv_inv_lctx_save {H Fr Δ lps k m} (hm : nvInvH H Fr Δ lps k m)
     let Tail : Mem 64 → Prop :=
       cell (t := i32) (nvTc + 32#64) 0#32 ⋆ (cell (t := i32) (nvTc + 72#64) 0#32 ⋆
       (cell64 nvTcSt nvRt ⋆ (cell64 (nvTcSt + 8#64) nvPool ⋆ (cell64 (nvTcSt + 16#64) nvEnvP ⋆
-      (cell64 (nvConstP + 8#64) nvNameP ⋆ (cell64 (nvConstP + 16#64) 1#64 ⋆
-      ((nvTempMem Hx ⋆ nvSlabMem Frx.ext) ⋆ Frx.P)))))))
+      (nvExprCellsMem ⋆ ((nvTempMem Hx ⋆ nvSlabMem Frx.ext) ⋆ Frx.P))))))
     have h0 : (cell64 nvTc nvTcSt ⋆ (cell64 (nvTc + 8#64) Frx.head ⋆
         (cell64 (nvTc + 16#64) 0#64 ⋆ Tail))) mx := by
       have t : ((nvCellsMem Frx.head ⋆ (nvTempMem Hx ⋆ nvSlabMem Frx.ext)) ⋆ Frx.P) mx :=
@@ -1476,95 +1554,61 @@ private theorem nv_free_common {H extBase head Δ lps k data sz cap capB ptrs m}
       sep_iff.mpr ⟨mI, mF, huI, hdI, ⟨hH, rfl, rfl, rfl, hext, hmemI⟩, hF⟩⟩
   · have hneEmp : allocMapAdd extBase data cap capB ≠ AllocMap.empty := fun heq => by
       have h1 := congrFun heq data; rw [allocMapAdd_lookup_self hc0] at h1; cases h1
+    have hparse : ∀ v c0 cb0, c0 ≠ 0#64 →
+        allocMapAdd extBase data cap capB = allocMapAdd AllocMap.empty v c0 cb0 →
+        data = v ∧ capB = cb0 ∧ extBase = AllocMap.empty := fun v c0 cb0 hc0' heq => by
+      have h1 := congrFun heq data; rw [allocMapAdd_lookup_self hc0] at h1
+      simp only [allocMapAdd, hc0', ↓reduceIte, AllocMap.insert, AllocMap.empty] at h1
+      by_cases hdv : data = v
+      · subst hdv; simp only [↓reduceIte, Option.some.injEq] at h1
+        refine ⟨rfl, h1, ?_⟩
+        have h2 := congrArg (fun a => a.erase data) heq
+        have ha1 := allocMapAdd_erase_self (ext := extBase) (data := data) (cap := cap)
+          (capB := capB) hnone
+        have ha2 := allocMapAdd_erase_self (ext := AllocMap.empty) (data := data) (cap := c0)
+          (capB := cb0) (fun _ => rfl)
+        rw [ite_eq_right hc0] at ha1; rw [ite_eq_right hc0'] at ha2; rw [ha1, ha2] at h2; exact h2
+      · simp [hdv] at h1
+    have hfin : ∀ {b0 : UInt8},
+        (Eq (nvByteAt nvVecMeta b0) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
+          (region nvVec1 16 ⋆ (region nvVec2 32 ⋆ F))))) m →
+        m[nvVecMeta]? = some b0 ∧
+        (nvInvHCore H AllocMap.empty 1#64 .empty [] k ⋆ F) (m.insert nvVecMeta 0) := fun hmS => by
+      obtain ⟨hget, hmUpd⟩ := nv_byte_get_set (b1 := 0) hmS
+      refine ⟨hget, sep_mono (fun _ h =>
+        ⟨hH, rfl, rfl, rfl, Or.inl rfl, by rw [nv_slabMem_0]; exact h⟩) ?_⟩
+      rw [sep_comm_l (Eq (nvByteAt nvVecMeta 0))] at hmUpd
+      have hA : (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
+          ((Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)) ⋆ F)))
+          (m.insert nvVecMeta 0) := by
+        refine sep_mono_r (fun _ h1 => ?_) hmUpd
+        rw [sep_comm_l (Eq (nvByteAt nvVecMeta 0))] at h1
+        refine sep_mono_r (fun _ h2 => ?_) h1
+        rw [← sep_assoc (region nvVec1 16), ← sep_assoc (Eq (nvByteAt nvVecMeta 0))] at h2; exact h2
+      simpa only [sep_assoc] using hA
     rcases hext.resolve_left hneEmp with heq1 | heq2
-    · have hdata : data = nvVec1 ∧ capB = 16 := by
-        have h1 := congrFun heq1 data; rw [allocMapAdd_lookup_self hc0] at h1
-        simp only [allocMapAdd, show (1#64 : BitVec 64) ≠ 0#64 by decide, ↓reduceIte,
-          AllocMap.insert, AllocMap.empty] at h1
-        by_cases hdV : data = nvVec1
-        · subst hdV; simp only [↓reduceIte, Option.some.injEq] at h1; exact ⟨rfl, h1⟩
-        · simp [hdV] at h1
-      rcases hdata with ⟨rfl, rfl⟩
-      have hextB : extBase = AllocMap.empty := by
-        have h1 := congrArg (fun a => a.erase nvVec1) heq1
-        have ha1 := allocMapAdd_erase_self (ext := extBase) (data := nvVec1) (cap := cap)
-          (capB := 16) hnone
-        rw [ite_eq_right hc0] at ha1
-        have ha2 := allocMapAdd_erase_self (ext := AllocMap.empty) (data := nvVec1) (cap := 1#64)
-          (capB := 16) (fun _ => rfl)
-        rw [ite_eq_right (by decide)] at ha2; rw [ha1, ha2] at h1; exact h1
-      subst hextB
+    · rcases hparse nvVec1 1#64 16 (by decide) heq1 with ⟨rfl, rfl, rfl⟩
       have hreg : region nvVec1 16 mV := nv_u64VecMem_to_region hc0 hV
       rw [heq1, nv_slabMem_1] at hmemI
-      have hmS : (Eq (nvByteAt nvVecMeta 1) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-          (region nvVec1 16 ⋆ (region nvVec2 32 ⋆ F))))) m := by
+      obtain ⟨hget1, hm1⟩ := hfin (b0 := 1) (by
         have t0 : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
             (Eq (nvByteAt nvVecMeta 1) ⋆ region nvVec2 32))) ⋆ (region nvVec1 16 ⋆ F)) m :=
           sep_iff.mpr ⟨mI, mVF, huI, hdI, hmemI, sep_iff.mpr ⟨mV, mF, huV, hdV, hreg, hF⟩⟩
         rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (region nvVec2 32),
           sep_comm_l (nvTempMem H), sep_comm_l (nvCellsMem 1#64)] at t0
-        simpa only [sep_assoc] using t0
-      obtain ⟨hget1, hmUpd⟩ := nv_byte_get_set (b1 := 0) hmS
-      refine ⟨m.insert nvVecMeta 0, by simp [hget1], ?_⟩
-      have hmFin : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-          (Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)))) ⋆ F)
-          (m.insert nvVecMeta 0) := by
-        rw [sep_comm_l (Eq (nvByteAt nvVecMeta 0))] at hmUpd
-        have hA : (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-            ((Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)) ⋆ F)))
-            (m.insert nvVecMeta 0) := by
-          refine sep_mono_r (fun _ h1 => ?_) hmUpd
-          rw [sep_comm_l (Eq (nvByteAt nvVecMeta 0))] at h1
-          refine sep_mono_r (fun _ h2 => ?_) h1
-          rw [← sep_assoc (region nvVec1 16), ← sep_assoc (Eq (nvByteAt nvVecMeta 0))] at h2
-          exact h2
-        simpa only [sep_assoc] using hA
-      exact sep_mono (fun _ h =>
-        ⟨hH, rfl, rfl, rfl, Or.inl rfl, by rw [nv_slabMem_0]; exact h⟩) hmFin
-    · have hdata : data = nvVec2 ∧ capB = 32 := by
-        have h1 := congrFun heq2 data; rw [allocMapAdd_lookup_self hc0] at h1
-        simp only [allocMapAdd, show (3#64 : BitVec 64) ≠ 0#64 by decide, ↓reduceIte,
-          AllocMap.insert, AllocMap.empty] at h1
-        by_cases hdV : data = nvVec2
-        · subst hdV; simp only [↓reduceIte, Option.some.injEq] at h1; exact ⟨rfl, h1⟩
-        · simp [hdV] at h1
-      rcases hdata with ⟨rfl, rfl⟩
-      have hextB : extBase = AllocMap.empty := by
-        have h1 := congrArg (fun a => a.erase nvVec2) heq2
-        have ha1 := allocMapAdd_erase_self (ext := extBase) (data := nvVec2) (cap := cap)
-          (capB := 32) hnone
-        rw [ite_eq_right hc0] at ha1
-        have ha2 := allocMapAdd_erase_self (ext := AllocMap.empty) (data := nvVec2) (cap := 3#64)
-          (capB := 32) (fun _ => rfl)
-        rw [ite_eq_right (by decide)] at ha2; rw [ha1, ha2] at h1; exact h1
-      subst hextB
+        simpa only [sep_assoc] using t0)
+      exact ⟨m.insert nvVecMeta 0, by simp [hget1], hm1⟩
+    · rcases hparse nvVec2 3#64 32 (by decide) heq2 with ⟨rfl, rfl, rfl⟩
       have hreg : region nvVec2 32 mV := nv_u64VecMem_to_region hc0 hV
       rw [heq2, nv_slabMem_2] at hmemI
-      have hmS : (Eq (nvByteAt nvVecMeta 2) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-          (region nvVec1 16 ⋆ (region nvVec2 32 ⋆ F))))) m := by
+      obtain ⟨hget2, hm2⟩ := hfin (b0 := 2) (by
         have t0 : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
             (Eq (nvByteAt nvVecMeta 2) ⋆ region nvVec1 16))) ⋆ (region nvVec2 32 ⋆ F)) m :=
           sep_iff.mpr ⟨mI, mVF, huI, hdI, hmemI, sep_iff.mpr ⟨mV, mF, huV, hdV, hreg, hF⟩⟩
         rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (nvTempMem H),
           sep_comm_l (nvCellsMem 1#64)] at t0
-        simpa only [sep_assoc] using t0
-      obtain ⟨hget2, hmUpd⟩ := nv_byte_get_set (b1 := 0) hmS
-      refine ⟨m.insert nvVecMeta 0, by simp [hget2], ?_⟩
-      have hmFin : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-          (Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)))) ⋆ F)
-          (m.insert nvVecMeta 0) := by
-        rw [sep_comm_l (Eq (nvByteAt nvVecMeta 0))] at hmUpd
-        have hA : (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-            ((Eq (nvByteAt nvVecMeta 0) ⋆ (region nvVec1 16 ⋆ region nvVec2 32)) ⋆ F)))
-            (m.insert nvVecMeta 0) := by
-          refine sep_mono_r (fun _ h1 => ?_) hmUpd
-          rw [sep_comm_l (Eq (nvByteAt nvVecMeta 0))] at h1
-          refine sep_mono_r (fun _ h2 => ?_) h1
-          rw [← sep_assoc (region nvVec1 16), ← sep_assoc (Eq (nvByteAt nvVecMeta 0))] at h2
-          exact h2
-        simpa only [sep_assoc] using hA
-      exact sep_mono (fun _ h =>
-        ⟨hH, rfl, rfl, rfl, Or.inl rfl, by rw [nv_slabMem_0]; exact h⟩) hmFin
+        simpa only [sep_assoc] using t0)
+      exact ⟨m.insert nvVecMeta 0, by simp [hget2], hm2⟩
 
 private theorem nv_lkDecStep_of_noop {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec 64}
     (ho : H o = none) : LkDecStep S o H H :=
@@ -1612,7 +1656,10 @@ private theorem nv_dec_step_of_dropSafe {H : LkHeapMap} {S : BitVec 64 → Prop}
   · cases ho : H o with
     | none => exact nv_lkDecStep_of_noop ho
     | some obj =>
-      rcases nvH_cases hH ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, h1, rfl⟩
+      rcases nvH_cases hH ho with
+        ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, h1, rfl⟩
+      · exact nv_lkDecStep_of_stuck ho rfl
+      · exact nv_lkDecStep_of_stuck ho rfl
       · exact nv_lkDecStep_of_stuck ho rfl
       · exact nv_lkDecStep_of_stuck ho rfl
       · exact (hnot ⟨rfl, h1⟩).elim
@@ -1646,6 +1693,16 @@ private theorem nv_handles_step_all {S : BitVec 64 → Prop} :
         · exact (hHit ⟨rfl, h1⟩).elim
         · exact h1' ⟨h1, htl⟩
       · exact h2' fun ⟨h1, htl⟩ => hnot ⟨h1, List.mem_cons_of_mem _ htl⟩
+
+private theorem nv_vecMeta_eq {H : LkHeapMap} {ext : AllocMap} {Q1 R : Mem 64 → Prop} {b : UInt8}
+    {m : Mem 64} (hm : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆ nvSlabMem ext)) ⋆ R) m)
+    (hs : nvSlabMem ext = (Eq (nvByteAt nvVecMeta b) ⋆ Q1)) : m[nvVecMeta]? = some b := by
+  rw [hs] at hm
+  have h1 : (Eq (nvByteAt nvVecMeta b) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆ (Q1 ⋆ R)))) m := by
+    rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (nvTempMem H), sep_comm_l (nvCellsMem 1#64)]
+      at hm
+    exact hm
+  exact (nv_byte_get_set (b1 := b) h1).1
 
 private theorem nv_u64VecAlloc_grow_ok :
     ∀ H (Fr : NvFrame) extBase head P Δ lps k data sz cap capB ptrs ncap m (Q : Post t1),
@@ -1688,24 +1745,10 @@ private theorem nv_u64VecAlloc_grow_ok :
     have hemp : extBase = AllocMap.empty := by
       rcases hext with rfl | heq1 | heq2
       · rfl
-      · exfalso; rw [heq1, nv_slabMem_1] at hmemI
-        have hmMeta : (Eq (nvByteAt nvVecMeta 1) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-            (region nvVec2 32 ⋆ (P ⋆ Fr.P))))) m := by
-          have t : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-              (Eq (nvByteAt nvVecMeta 1) ⋆ region nvVec2 32))) ⋆ (P ⋆ Fr.P)) m :=
-            sep_iff.mpr ⟨mI, mF, huI, hdI, hmemI, hF⟩
-          rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (nvTempMem H),
-            sep_comm_l (nvCellsMem 1#64)] at t; exact t
-        have h1 := (nv_byte_get_set (b1 := 1) hmMeta).1; rw [h1] at hget0; cases hget0
-      · exfalso; rw [heq2, nv_slabMem_2] at hmemI
-        have hmMeta : (Eq (nvByteAt nvVecMeta 2) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-            (region nvVec1 16 ⋆ (P ⋆ Fr.P))))) m := by
-          have t : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-              (Eq (nvByteAt nvVecMeta 2) ⋆ region nvVec1 16))) ⋆ (P ⋆ Fr.P)) m :=
-            sep_iff.mpr ⟨mI, mF, huI, hdI, hmemI, hF⟩
-          rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (nvTempMem H),
-            sep_comm_l (nvCellsMem 1#64)] at t; exact t
-        have h2 := (nv_byte_get_set (b1 := 2) hmMeta).1; rw [h2] at hget0; cases hget0
+      · have h1 := nv_vecMeta_eq (sep_iff.mpr ⟨mI, mF, huI, hdI, hmemI, hF⟩) (heq1 ▸ nv_slabMem_1)
+        rw [h1] at hget0; cases hget0
+      · have h2 := nv_vecMeta_eq (sep_iff.mpr ⟨mI, mF, huI, hdI, hmemI, hF⟩) (heq2 ▸ nv_slabMem_2)
+        rw [h2] at hget0; cases hget0
     subst hemp
     have hmInv : nvInvH H ⟨AllocMap.empty, 1#64, P ⋆ Fr.P⟩ .empty [] k m :=
       sep_iff.mpr ⟨mI, mF, huI, hdI, ⟨hH, rfl, rfl, rfl, Or.inl rfl, hmemI⟩, hF⟩
@@ -1734,16 +1777,9 @@ private theorem nv_u64VecAlloc_grow_ok :
         rcases hext with hemp | h1 | h2
         · exfalso; have h := congrFun hemp nvVec1; rw [allocMapAdd_lookup_self hcNe0] at h; cases h
         · exact h1
-        · exfalso; rw [h2, nv_slabMem_2] at hmemI
-          have hmMeta : (Eq (nvByteAt nvVecMeta 2) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-              (region nvVec1 16 ⋆ (u64VecMem nvVec1 sz cap capB ptrs ⋆ (P ⋆ Fr.P)))))) m := by
-            have t : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-                (Eq (nvByteAt nvVecMeta 2) ⋆ region nvVec1 16))) ⋆
-                (u64VecMem nvVec1 sz cap capB ptrs ⋆ (P ⋆ Fr.P))) m :=
-              sep_iff.mpr ⟨mI, mVF, huI, hdI, hmemI, hVF⟩
-            rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (nvTempMem H),
-              sep_comm_l (nvCellsMem 1#64)] at t; exact t
-          have h2' := (nv_byte_get_set (b1 := 2) hmMeta).1; rw [h2'] at hget1; cases hget1
+        · have h2' :=
+            nv_vecMeta_eq (sep_iff.mpr ⟨mI, mVF, huI, hdI, hmemI, hVF⟩) (h2 ▸ nv_slabMem_2)
+          rw [h2'] at hget1; cases hget1
       have hcapB16 : capB = 16 := by
         have h := congrFun heq1 nvVec1
         rw [allocMapAdd_lookup_self hcNe0, allocMapAdd_lookup_self (by decide)] at h
@@ -1823,15 +1859,28 @@ private theorem nv_objVecFree_ok :
         · exact hHit ⟨rfl, hmem⟩
       rw [ite_eq_right hnotCond, ← hm1Eq]; exact hQ H m1 hStep hm1
 
-private theorem nv_lkApps_ne_const : ∀ {hd : LkExpr} {args : List LkExpr} {nm us},
-    args ≠ [] → lkApps hd args ≠ .const nm us
-  | _, [], _, _, h => (h rfl).elim
-  | _, [_], _, _, _ => by simp [lkApps]
-  | hd, a :: _ :: _, _, _, _ => nv_lkApps_ne_const (hd := .app hd a) (by simp)
+private theorem nv_lkApps_ne_nonApp : ∀ {hd e' : LkExpr} {args : List LkExpr},
+    args ≠ [] → (∀ f a, e' ≠ .app f a) → lkApps hd args ≠ e'
+  | _, _, [], h, _ => (h rfl).elim
+  | hd, e', [a], _, hna => fun heq => hna hd a heq.symm
+  | hd, _, a :: _ :: _, _, hna => nv_lkApps_ne_nonApp (hd := .app hd a) (by simp) hna
 
 private theorem nvInvH_heap {H Fr Δ lps k m} (hm : nvInvH H Fr Δ lps k m) :
     H = nvH0 ∨ H = nvH1 :=
   let ⟨_, _, _, _, h1, _⟩ := sep_iff.mp hm; h1.1
+
+private theorem nvInvH_ctx {H Fr Δ lps k m} (hm : nvInvH H Fr Δ lps k m) : Δ = .empty :=
+  let ⟨_, _, _, _, h1, _⟩ := sep_iff.mp hm; h1.2.2.1
+
+private theorem typeCompat_sPi_USetoid_false {InBound : Nat → Prop} {H : SemHierarchy InBound}
+    {S : H.Val} {B : H.Val → H.Val} {k : Nat} {hk : InBound k}
+    (hR : H.IsRespFam S B) (hc : TypeCompat H (H.sPi S B) (H.USetoid k hk)) : False := by
+  generalize hE1 : H.sPi S B = T1 at hc
+  generalize hE2 : H.USetoid k hk = T2 at hc
+  cases hc with
+  | refl => exact sPi_ne_USetoid hR (hE1.trans hE2.symm)
+  | sort => exact sPi_ne_USetoid hR hE1
+  | sPi _ hRb _ _ _ _ _ => exact sPi_ne_USetoid hRb hE2.symm
 
 private def nv_lower_ext (bud : VBudget) :
     TcInferCastBLowerExt NvFrame (fun k => k ≤ 8) bud nvEnv (fun _ _ _ _ _ _ => False) {}
@@ -1845,8 +1894,6 @@ private def nv_lower_ext (bud : VBudget) :
     intro H Fr ext head P Δ lps k m; unfold nvInvH; dsimp only
     rw [emp_sep, sep_comm P Fr.P, ← sep_assoc]
   invH_frUpd_congr := fun hPQ hm => sep_mono_r (fun _ h => sep_mono hPQ h) hm
-  invHeap := fun H => H = nvH0 ∨ H = nvH1
-  invH_heap := fun hm => nvInvH_heap hm
   invH_wf := fun hm => by
     obtain ⟨_, _, _, _, ⟨hH, hhd, _, _, _, _⟩, _⟩ := sep_iff.mp hm
     have ⟨hwf, hnd⟩ := nvH_wf hH
@@ -1855,8 +1902,8 @@ private def nv_lower_ext (bud : VBudget) :
     obtain ⟨_, _, _, _, ⟨_, hhd, _, _, _, _⟩, _⟩ := sep_iff.mp hm
     dsimp only at hhd; exact hhd ▸ Or.inr (Or.inl (by decide))
   invH_appNumArgs_lt := fun hm hde => by
-    have ⟨_, hE⟩ := nv_liveExprIn_inv (nvInvH_heap hm) hde
-    subst hE; simp [lkExprAppNumArgs]
+    rcases nv_liveExprIn_inv (nvInvH_heap hm) hde with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+      simp [nvSort0E, nvPiE, lkExprAppNumArgs]
   invH_cinfo_levels_wf := fun hm hci =>
     False.elim (nv_liveCInfoIn_false (nvInvH_heap hm) hci)
   invH_lvls_offset_lt := fun hm hls _ hu => by
@@ -1864,13 +1911,13 @@ private def nv_lower_ext (bud : VBudget) :
     subst hus; cases hu
   inv_ptrs := fun hm => nv_inv_ptrs hm
   inv_lctx_save := fun hm => nv_inv_lctx_save hm
-  inc_ok := fun H Fr Δ lps k o m Q hm _ hQ => by
+  inc_ok := fun H S Fr Δ lps k o m Q hm _ _ hQ => by
     simp only [nvGammaExt, t1, ↓reduceDIte]
     by_cases hsc : o = 0#64 ∨ isTaggedScalar o = true
     · rw [ite_eq_left hsc]
-      exact hQ H m (LkHeapExt.refl H) (fun _ => nv_freshOwnedH_of_scalar hsc) hm
+      exact hQ H m (borrowStepH_refl S H) (nv_freshOwnedH_of_scalar hsc) hm
     · rw [ite_eq_right hsc]; trivial
-  dec_ok := fun H S Fr Δ lps k o m Q hm hDrop hQ => by
+  dec_ok := fun H S Fr Δ lps k o m Q hm _ hDrop hQ => by
     simp only [nvGammaExt, t2, ↓reduceDIte]
     have hH := nvInvH_heap hm
     have ⟨hFree, hKeep⟩ := nv_dec_step_of_dropSafe hH hDrop
@@ -1890,55 +1937,100 @@ private def nv_lower_ext (bud : VBudget) :
       rw [ite_eq_right hnotCond]; exact hQ (0#32, ()) H m (hKeep hTmp) hm
   setErr_ok := fun H _ _ _ _ _ _ _ _ m _ hm _ _ _ hQ => hQ H m (LkHeapExt.refl H) hm
   tag_ok := fun H _ _ _ _ _ _ m _ hm hde hQ => by
-    have ⟨_, hE⟩ := nv_liveExprIn_inv (nvInvH_heap hm) hde; subst hE
-    exact hQ 4#32 m hm (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
-      (fun _ => ⟨nvConstNm, [], rfl⟩) (fun _ _ _ _ h => by cases h)
-      (fun _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
+    simp only [nvGammaExt, t1, ↓reduceDIte]
+    rcases nv_liveExprIn_inv (nvInvH_heap hm) hde with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · simp only [↓reduceIte]
+      exact hQ 4#32 m hm (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
+        (fun _ => ⟨nvConstNm, [], rfl⟩) (fun _ _ _ _ h => by cases h)
+        (fun _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
+    · simp only [show nvSort0P ≠ nvConstP by decide, ↓reduceIte]
+      exact hQ 3#32 m hm (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
+        (fun h => by cases h) (fun _ _ _ _ h => by cases h)
+        (fun _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
+    · simp only [show nvPiP ≠ nvConstP by decide, show nvPiP ≠ nvSort0P by decide, ↓reduceIte]
+      exact hQ 7#32 m hm (fun h => by cases h)
+        (fun _ => ⟨.anonymous, .sort .zero, .sort .zero, .default, rfl⟩)
+        (fun h => by cases h) (fun h => by cases h) (fun _ _ _ _ h => by cases h)
+        (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ h => by cases h)
   ctorGet_ok := fun H _ _ _ _ o _ idx m _ hm hde hval hQ => by
     have hH := nvInvH_heap hm
-    have ⟨ho, hE⟩ := nv_liveExprIn_inv hH hde; subst ho; subst hE
     simp only [nvGammaExt, t1, ↓reduceDIte, lkCtorGetSpec]
-    obtain ⟨⟨R0, hR0⟩, ⟨R1, hR1⟩⟩ := nv_const_cells hm
-    have hCtor : LkTwoZoneCtor H LkPersistMap.empty nvConstP 4 [nvNameP, 1#64]
-        (scalarToBytes i64 (LkExpr.const nvConstNm []).data) :=
-      ⟨by decide, by decide, Or.inl ⟨nvObjConst, nvH_const hH, rfl, rfl, rfl⟩⟩
-    rcases hval with rfl | rfl
-    · refine ⟨nvNameP, R0, by simpa using hR0, ?_⟩
-      exact hQ nvNameP m hm
-        (fun S hcl hS => hcl nvConstP nvNameP hS (Or.inl ⟨4, [nvNameP, 1#64], _, hCtor,
-          List.mem_cons_self⟩))
-        (fun _ _ h => by cases h)
-        (fun _ _ _ heq => by injection heq with h1 _; subst h1; exact nv_liveNameIn_intro hH)
-        (fun h1 _ _ _ => by cases h1)
-        (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
-        (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
-        (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
-        (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)
-        (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)
-        (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)
-        (fun _ _ _ _ h => by cases h)
-    · refine ⟨1#64, R1, ?_, ?_⟩
-      · have ha : nvConstP + 8#64 + ((1#32 : BitVec 32).setWidth 64 <<< 3) =
-            nvConstP + 16#64 := by decide
-        rwa [ha]
-      · exact hQ 1#64 m hm
+    obtain ⟨⟨Rc0, hRc0⟩, ⟨Rc1, hRc1⟩, ⟨Rp0, hRp0⟩, ⟨Rp1, hRp1⟩, ⟨Rp2, hRp2⟩, ⟨Rs0, hRs0⟩⟩ :=
+      nv_expr_cells hm
+    rcases nv_liveExprIn_inv hH hde with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · have hCtor : LkTwoZoneCtor H LkPersistMap.empty nvConstP 4 [nvNameP, 1#64]
+          (scalarToBytes i64 (LkExpr.const nvConstNm []).data) :=
+        ⟨by decide, by decide, Or.inl ⟨nvObjConst, nvH_const hH, rfl, rfl, rfl⟩⟩
+      rcases hval with rfl | rfl
+      · refine ⟨nvNameP, Rc0, by simpa using hRc0, ?_⟩
+        refine hQ nvNameP m hm
+          (fun S hcl hS => hcl nvConstP nvNameP hS (Or.inl ⟨4, [nvNameP, 1#64], _, hCtor,
+            List.mem_cons_self⟩))
+          ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+        all_goals first
+          | (intro _ _ _ heq; injection heq with h1 _; subst h1; exact nv_liveNameIn_intro hH)
+          | (intros; contradiction)
+      · refine ⟨1#64, Rc1, by rwa [show nvConstP + 8#64 + ((1#32 : BitVec 32).setWidth 64 <<< 3) =
+            nvConstP + 16#64 by decide], ?_⟩
+        refine hQ 1#64 m hm
           (fun S hcl hS => hcl nvConstP 1#64 hS (Or.inl ⟨4, [nvNameP, 1#64], _, hCtor,
             List.mem_cons_of_mem _ List.mem_cons_self⟩))
-          (fun _ _ h => by cases h) (fun h0 _ _ _ => by cases h0)
-          (fun _ _ _ heq => by injection heq with _ h2; subst h2; rfl)
-          (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ h => by cases h)
-  binderInfo_ok := fun _ _ _ _ _ _ _ m _ hm hde h => by
-    have ⟨_, hE⟩ := nv_liveExprIn_inv (nvInvH_heap hm) hde; subst hE
-    rcases h with ⟨_, _, _, _, h⟩ | ⟨_, _, _, _, h⟩ <;> cases h
+          ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+        all_goals first
+          | (intro _ _ _ heq; injection heq with _ h2; subst h2; rfl)
+          | (intros; contradiction)
+    · have hCtor : LkTwoZoneCtor H LkPersistMap.empty nvSort0P 3 [1#64]
+          (scalarToBytes i64 nvSort0E.data) :=
+        ⟨by decide, by decide, Or.inl ⟨nvObjSort0, nvH_sort0 hH, rfl, rfl, rfl⟩⟩
+      cases hval
+      refine ⟨1#64, Rs0, by simpa using hRs0, ?_⟩
+      refine hQ 1#64 m hm
+        (fun S hcl hS => hcl nvSort0P 1#64 hS (Or.inl ⟨3, [1#64], _, hCtor, List.mem_cons_self⟩))
+        ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      all_goals first
+        | (intro _ _ heq; injection heq with h1; subst h1; rfl)
+        | (intros; contradiction)
+    · have hCtor : LkTwoZoneCtor H LkPersistMap.empty nvPiP 7 [1#64, nvSort0P, nvSort0P]
+          (scalarToBytes i64 nvPiE.data ++ [LkBinderInfo.default.toU8.toNat.toUInt8]) :=
+        ⟨by decide, by decide, Or.inl ⟨nvObjPi, nvH_pi hH, rfl, rfl, rfl⟩⟩
+      rcases hval with rfl | rfl | rfl
+      · refine ⟨1#64, Rp0, by simpa using hRp0, ?_⟩
+        refine hQ 1#64 m hm
+          (fun S hcl hS => hcl nvPiP 1#64 hS (Or.inl ⟨7, [1#64, nvSort0P, nvSort0P], _, hCtor,
+            List.mem_cons_self⟩))
+          ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+        all_goals first
+          | (intro _ _ _ _ _ heq; injection heq with h1 _ _ _; subst h1; rfl)
+          | (intros; contradiction)
+      · refine ⟨nvSort0P, Rp1, by rwa [show nvPiP + 8#64 + ((1#32 : BitVec 32).setWidth 64 <<< 3) =
+            nvPiP + 16#64 by decide], ?_⟩
+        refine hQ nvSort0P m hm
+          (fun S hcl hS => hcl nvPiP nvSort0P hS (Or.inl ⟨7, [1#64, nvSort0P, nvSort0P], _,
+            hCtor, List.mem_cons_of_mem _ List.mem_cons_self⟩))
+          ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+        all_goals first
+          | (intro _ _ _ _ _ heq; injection heq with _ h2 _ _; subst h2
+             exact nv_liveExprIn_sort0_intro hH)
+          | (intros; contradiction)
+      · refine ⟨nvSort0P, Rp2, by rwa [show nvPiP + 8#64 + ((2#32 : BitVec 32).setWidth 64 <<< 3) =
+            nvPiP + 24#64 by decide], ?_⟩
+        refine hQ nvSort0P m hm
+          (fun S hcl hS => hcl nvPiP nvSort0P hS (Or.inl ⟨7, [1#64, nvSort0P, nvSort0P], _,
+            hCtor, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩))
+          ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+        all_goals first
+          | (intro _ _ _ _ _ heq; injection heq with _ _ h3 _; subst h3
+             exact nv_liveExprIn_sort0_intro hH)
+          | (intros; contradiction)
+  binderInfo_ok := fun _ _ _ _ _ _ _ m _ hm hde h hQ => by
+    rcases nv_liveExprIn_inv (nvInvH_heap hm) hde with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · rcases h with ⟨_, _, _, _, h⟩ | ⟨_, _, _, _, h⟩ <;> cases h
+    · rcases h with ⟨_, _, _, _, h⟩ | ⟨_, _, _, _, h⟩ <;> cases h
+    · exact hQ 0#32 m hm (fun _ _ _ _ h => by cases h)
+        (fun _ _ _ _ heq => by injection heq with _ _ _ hbi; subst hbi; decide)
   hasLooseBvars_ok := fun _ _ _ _ _ _ _ m _ hm hde hQ => by
-    have ⟨_, hE⟩ := nv_liveExprIn_inv (nvInvH_heap hm) hde; subst hE
-    exact hQ 0#32 m hm fun _ => rfl
+    rcases nv_liveExprIn_inv (nvInvH_heap hm) hde with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+      exact hQ 0#32 m hm fun _ => rfl
   listLen_ok := fun _ _ _ _ _ _ m _ hm _ hQ =>
     hQ 0#64 m hm
       (fun _ h => by rw [(nv_liveLpsIn_inv (nvInvH_heap hm) h).2]; rfl)
@@ -1962,26 +2054,16 @@ private def nv_lower_ext (bud : VBudget) :
       · rw [ite_eq_right hab] at hne; exact (hne rfl).elim
   envFind_ok := fun H _ _ _ _ _ _ m _ hm _ _ hQ =>
     hQ 0#64 H m (LkHeapExt.refl H) hm fun h => (h rfl).elim
-  cinfoLparams_ok := fun _ _ _ _ _ _ _ m _ hm hci =>
-    False.elim (nv_liveCInfoIn_false (nvInvH_heap hm) hci)
-  cinfoType_ok := fun _ _ _ _ _ _ _ m _ hm hci =>
-    False.elim (nv_liveCInfoIn_false (nvInvH_heap hm) hci)
-  cinfoIsUnsafe_ok := fun _ _ _ _ _ _ _ m _ hm hci =>
-    False.elim (nv_liveCInfoIn_false (nvInvH_heap hm) hci)
-  cinfoIsDefn_ok := fun _ _ _ _ _ _ _ m _ hm hci =>
-    False.elim (nv_liveCInfoIn_false (nvInvH_heap hm) hci)
-  cinfoIsInduct_ok := fun _ _ _ _ _ _ _ m _ hm hci =>
-    False.elim (nv_liveCInfoIn_false (nvInvH_heap hm) hci)
-  cinfoVal_ok := fun _ _ _ _ _ _ _ m _ hm hci =>
-    False.elim (nv_liveCInfoIn_false (nvInvH_heap hm) hci)
-  defnValSafety_ok := fun _ _ _ _ _ _ _ m _ hm hdv =>
-    False.elim (nv_liveDefnVal_false (nvInvH_heap hm) hdv)
-  indHasProjs_ok := fun _ _ _ _ _ _ _ m _ hm hiv =>
-    False.elim (nv_liveIndVal_false (nvInvH_heap hm) hiv)
-  indNparams_ok := fun _ _ _ _ _ _ _ m _ hm hiv =>
-    False.elim (nv_liveIndVal_false (nvInvH_heap hm) hiv)
-  indCtors_ok := fun _ _ _ _ _ _ _ m _ hm hiv =>
-    False.elim (nv_liveIndVal_false (nvInvH_heap hm) hiv)
+  cinfoLparams_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveCInfoIn_false (nvInvH_heap hm) h).elim
+  cinfoType_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveCInfoIn_false (nvInvH_heap hm) h).elim
+  cinfoIsUnsafe_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveCInfoIn_false (nvInvH_heap hm) h).elim
+  cinfoIsDefn_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveCInfoIn_false (nvInvH_heap hm) h).elim
+  cinfoIsInduct_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveCInfoIn_false (nvInvH_heap hm) h).elim
+  cinfoVal_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveCInfoIn_false (nvInvH_heap hm) h).elim
+  defnValSafety_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveDefnVal_false (nvInvH_heap hm) h).elim
+  indHasProjs_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveIndVal_false (nvInvH_heap hm) h).elim
+  indNparams_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveIndVal_false (nvInvH_heap hm) h).elim
+  indCtors_ok := fun _ _ _ _ _ _ _ _ _ hm h => (nv_liveIndVal_false (nvInvH_heap hm) h).elim
   toProjIdx_ok := fun _ _ _ _ _ _ n m _ hm hn hQ => by
     obtain ⟨hle, hb⟩ := nv_liveNatIn_inv (nvInvH_heap hm) hn
     subst hb; simp only [nvGammaExt, t1, ↓reduceDIte]
@@ -2000,7 +2082,6 @@ private def nv_lower_ext (bud : VBudget) :
     simp only [nvGammaExt, t1, ↓reduceDIte]
     have hH := nvInvH_heap hm
     have ⟨hwfH, hndH⟩ := nvH_wf hH
-    have ⟨hpeEq, _⟩ := nv_liveExprIn_inv hH hpe; subst hpeEq
     obtain ⟨_, hbiEq⟩ := nv_liveNatIn_inv hH hbi; subst hbiEq
     have hbiNone : H (lkBox (BitVec.ofNat 64 idx)) = none := by
       cases h : H (lkBox (BitVec.ofNat 64 idx)) with
@@ -2008,19 +2089,24 @@ private def nv_lower_ext (bud : VBudget) :
       | some o =>
         have hns := (hwfH _ o h).2; rw [nv_lkBox_isTaggedScalar] at hns; cases hns
     have hsnStep :
-        LkDecStep (withRootsC H S [lkBox (BitVec.ofNat 64 idx), nvConstP]) snP H H := by
+        LkDecStep (withRootsC H S [lkBox (BitVec.ofNat 64 idx), peP]) snP H H := by
       rcases nv_liveNameIn_inv hH hsn with ⟨rfl, _⟩ | ⟨rfl, _⟩
       · exact nv_lkDecStep_of_noop (by
           cases h : H 1#64 with
           | none => rfl
           | some o => have hns := (hwfH _ o h).2; simp [isTaggedScalar] at hns)
       · exact nv_lkDecStep_of_stuck (nvH_name hH) rfl
+    have hpeStep : LkDecStep (withRootsC H S []) peP H H := by
+      rcases nv_liveExprIn_inv hH hpe with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
+      · exact nv_lkDecStep_of_stuck (nvH_const hH) rfl
+      · exact nv_lkDecStep_of_stuck (nvH_sort0 hH) rfl
+      · exact nv_lkDecStep_of_stuck (nvH_pi hH) rfl
     exact hQ 0#64 H m hm
       (fun _ => .cons hwfH hndH hsnStep hwfH hndH
         (.cons hwfH hndH (nv_lkDecStep_of_noop hbiNone) hwfH hndH
-          (.cons hwfH hndH (nv_lkDecStep_of_stuck (nvH_const hH) rfl) hwfH hndH .nil)))
+          (.cons hwfH hndH hpeStep hwfH hndH .nil)))
       (fun h => (h rfl).elim)
-  mkSort_ok := fun H _ _ _ _ _ u _ m _ hm hu _ hQ => by
+  mkSort_ok := fun H _ _ _ _ _ u _ m _ hm hu _ _ hQ => by
     have hH := nvInvH_heap hm
     have ⟨huEq, _⟩ := nv_liveLevelIn_inv hH hu; subst huEq
     have h1None : H 1#64 = none := by
@@ -2028,12 +2114,13 @@ private def nv_lower_ext (bud : VBudget) :
       | none => rfl
       | some o => have hns := ((nvH_wf hH).1 _ o h).2; simp [isTaggedScalar] at hns
     exact hQ 0#64 H m hm (fun _ => nv_lkDecStep_of_noop h1None) (fun h => (h rfl).elim)
-  levelMkIMax_ok := fun H _ _ _ _ _ _ _ _ _ _ _ m _ _ hm hu hv _ _ hQ => by
+  levelMkIMax_ok := fun H _ _ _ _ _ _ _ _ _ _ _ m _ _ hm hu hv _ _ _ _ hQ => by
     have hH := nvInvH_heap hm
     have ⟨_, huE⟩ := nv_liveLevelIn_inv hH hu; subst huE
     have ⟨_, hvE⟩ := nv_liveLevelIn_inv hH hv; subst hvE
     exact hQ 1#64 H m (borrowStepH_refl _ _) hm fun _ =>
-      ⟨nv_freshOwnedH_of_scalar (Or.inr (by decide)), .zero, .zero, rfl, rfl, fun _ => rfl⟩
+      ⟨nv_freshOwnedH_of_scalar (Or.inr (by decide)), .zero, .zero, rfl, nv_levelZero_db, rfl,
+       fun _ => rfl⟩
   instLParams_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ m _ _ hm _ _ _ _ _ _ _ hQ =>
     hQ 0#64 H m (borrowStepH_refl _ _) hm fun h => (h rfl).elim
   inst1_ok := fun H _ _ _ _ _ _ _ _ _ m _ _ hm _ _ hQ =>
@@ -2043,9 +2130,9 @@ private def nv_lower_ext (bud : VBudget) :
   cheapBeta_ok := fun H _ _ _ _ _ _ _ _ _ m _ _ hm _ _ _ _ _ _ hQ =>
     hQ 0#64 H m (borrowStepH_refl _ _) hm fun h => (h rfl).elim
   mkCdeclFresh_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m _ _ hm _ _ _ _ _ _ _ hQ =>
-    hQ 0#64 H m (fun _ => ⟨borrowStepH_refl _ _, hm⟩) (fun h => (h rfl).elim)
+    hQ 0#64 H m (fun _ => ⟨borrowStepH_refl _ _, hm⟩) fun h => (h rfl).elim
   mkLdeclFresh_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m _ _ hm _ _ _ _ _ _ _ _ _ hQ =>
-    hQ 0#64 H m (fun _ => ⟨borrowStepH_refl _ _, hm⟩) (fun h => (h rfl).elim)
+    hQ 0#64 H m (fun _ => ⟨borrowStepH_refl _ _, hm⟩) fun h => (h rfl).elim
   mkPiLam_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m _ _ hm _ _ _ _ _ hQ =>
     hQ 0#64 H m (borrowStepH_refl _ _) hm fun h => (h rfl).elim
   mkPiLet_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m _ _ hm _ _ _ _ _ hQ =>
@@ -2068,24 +2155,12 @@ private def nv_lower_ext (bud : VBudget) :
     · have hfalse1 : ¬ (True ∧ n = 1#64 ∧ m[nvVecMeta]? = some 0) := by
         intro ⟨_, hn1, hget0⟩
         rcases hext.resolve_left (fun hemp => hcan ⟨hn1, hemp⟩) with heq1 | heq2
-        · subst heq1; rw [nv_slabMem_1] at hmemI
-          have hmMeta : (Eq (nvByteAt nvVecMeta 1) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-              (region nvVec2 32 ⋆ (P ⋆ Fr.P))))) m := by
-            have t : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-                (Eq (nvByteAt nvVecMeta 1) ⋆ region nvVec2 32))) ⋆ (P ⋆ Fr.P)) m :=
-              sep_iff.mpr ⟨mI, mPF, huI, hdI, hmemI, hPF⟩
-            rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (nvTempMem H),
-              sep_comm_l (nvCellsMem 1#64)] at t; exact t
-          have h1 := (nv_byte_get_set (b1 := 1) hmMeta).1; rw [h1] at hget0; cases hget0
-        · subst heq2; rw [nv_slabMem_2] at hmemI
-          have hmMeta : (Eq (nvByteAt nvVecMeta 2) ⋆ (nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-              (region nvVec1 16 ⋆ (P ⋆ Fr.P))))) m := by
-            have t : ((nvCellsMem 1#64 ⋆ (nvTempMem H ⋆
-                (Eq (nvByteAt nvVecMeta 2) ⋆ region nvVec1 16))) ⋆ (P ⋆ Fr.P)) m :=
-              sep_iff.mpr ⟨mI, mPF, huI, hdI, hmemI, hPF⟩
-            rw [sep_assoc, sep_assoc, sep_assoc, sep_comm_l (nvTempMem H),
-              sep_comm_l (nvCellsMem 1#64)] at t; exact t
-          have h2 := (nv_byte_get_set (b1 := 2) hmMeta).1; rw [h2] at hget0; cases hget0
+        · have h1 := nv_vecMeta_eq (sep_iff.mpr ⟨mI, mPF, huI, hdI, hmemI, hPF⟩)
+            (heq1 ▸ nv_slabMem_1)
+          rw [h1] at hget0; cases hget0
+        · have h2 := nv_vecMeta_eq (sep_iff.mpr ⟨mI, mPF, huI, hdI, hmemI, hPF⟩)
+            (heq2 ▸ nv_slabMem_2)
+          rw [h2] at hget0; cases hget0
       have hfalse2 : ¬ (0#64 = nvVec1 ∧ n = 3#64 ∧ m[nvVecMeta]? = some 1) :=
         fun ⟨h, _⟩ => absurd h (by decide)
       rw [ite_eq_right hfalse1, ite_eq_right hfalse2]
@@ -2101,12 +2176,16 @@ private def nv_lower_ext (bud : VBudget) :
     · rw [ite_eq_right hcond] at hmEq ⊢; rw [← hmEq]; exact hQ m' hm'
   objVecFree_ok := nv_objVecFree_ok
   getAppNumArgs_ok := fun _ _ _ _ _ _ _ m _ hm hde hQ => by
-    have ⟨_, hE⟩ := nv_liveExprIn_inv (nvInvH_heap hm) hde; subst hE
-    exact hQ 0#64 m hm ⟨.const nvConstNm [], [], rfl, rfl, fun _ _ h => by cases h⟩
+    rcases nv_liveExprIn_inv (nvInvH_heap hm) hde with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact hQ 0#64 m hm ⟨.const nvConstNm [], [], rfl, rfl, fun _ _ h => by cases h⟩
+    · exact hQ 0#64 m hm ⟨nvSort0E, [], rfl, rfl, fun _ _ h => by cases h⟩
+    · exact hQ 0#64 m hm ⟨nvPiE, [], rfl, rfl, fun _ _ h => by cases h⟩
   fillFwd_ok := fun _ _ _ _ _ _ _ _ _ _ _ args _ _ _ m _ hm hde hsp hlen hn0 => by
-    have ⟨_, hE⟩ := nv_liveExprIn_inv (nvInvH_heap hm) hde; subst hE
     have hne : args ≠ [] := fun hnil => hn0 (BitVec.eq_of_toNat_eq (by rw [hlen, hnil]; rfl))
-    exact absurd hsp.symm (nv_lkApps_ne_const hne)
+    rcases nv_liveExprIn_inv (nvInvH_heap hm) hde with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact absurd hsp.symm (nv_lkApps_ne_nonApp hne fun _ _ h => by cases h)
+    · exact absurd hsp.symm (nv_lkApps_ne_nonApp hne fun _ _ h => by cases h)
+    · exact absurd hsp.symm (nv_lkApps_ne_nonApp hne fun _ _ h => by cases h)
 
 private theorem nv_env_proj_meta (bud : VBudget) :
     TcEnvProjCastBMeta (fun k => k ≤ 8) bud nvEnv (fun _ _ _ _ _ _ => False) {} where
@@ -2124,15 +2203,19 @@ public section
 Jointly inhabits:
 - Real 19-rule `Sort 0..8`
   `WFStd3CastB (fun k => k ≤ 8) budSubC budC nvEnv (fun _ _ _ _ _ _ => False)`;
-- Polymorphic-`Frame` `TcInferCastBLowerExt` (`NvFrame`), `TcInferCastBMeta` (via
-  `tcInferCastBMeta_of_wfStd3CastB`), `TcEnvProjCastBMeta`, and ALL `8/8` fields of
-  `TcLowerDeepInferCastB` (`tcLowerDeepInferCastB_of_lower`) with literal `LiveExprIn`/`LiveNameIn`/
-  `LiveLevelIn`/`LiveNatIn` (ZERO `toLevelEquivHeapDen` wrapper!);
+- Polymorphic-`Frame` `TcInferCastBLowerExt` (`NvFrame`), `TcInferCastBMeta` (with **non-vacuous**
+  `dom`-linked `pi_dom_eq` on a concrete heap containing live `Prop → Prop : Type 0` at `0x3100#64`,
+  discharged via `IsDefEqCastB.sound` + `sPi_ne_USetoid`, ZERO `cases hE`!), `TcEnvProjCastBMeta`,
+  and ALL `8/8` fields of `TcLowerDeepInferCastB` (`tcLowerDeepInferCastB_of_lower`) with literal
+  `LiveExprIn`/`LiveNameIn`/`LiveLevelIn`/`LiveNatIn` (ZERO `toLevelEquivHeapDen` wrapper!);
 AND positively executes:
-1. Literal `lkCtorGetSpec` via `Γext "lk_ctor_get"` on `(0x3000#64, 0#32)` → `0x3200#64`
-   (`LiveNameIn H1 v (.num .anonymous 99)`) and `(0x3000#64, 1#32)` → `1#64`
-   (`LiveLevelsIn H1 v []`);
-2. Real `lk_inc` on scalar `1#64` (`head`) returning `FreshOwnedH`;
+1. Literal `lkCtorGetSpec` via `Γext "lk_ctor_get"` on `0x3000#64` (`.const`, fields 0 and 1) and
+   `0x3100#64` (live `.forallE` `Prop → Prop`, field 1 → `0x3180#64` `.sort .zero`), plus
+   `lk_obj_tag` returning `7#32` on `0x3100#64`;
+2. Real `lk_inc` on scalar `1#64` (`head`) returning `FreshOwnedH` (note: non-scalar heap-pointer
+   `lk_inc` in `nvGammaExt` uses `else True` solely due to the `SF-D3`-blocked read-only
+   `LkDecStep` obstruction proved in `freshOwnedH_existing_heap_obj_obstruction`; all other
+   externs execute concretely with ZERO `True`);
 3. Real `H.erase` leaf free via `Γext "lk_dec"` on `rc = 1#32` `0x3300#64` (`H1 ↦ H1.erase 0x3300`);
 4. Non-OOM `lk_level_mk_imax` (`1#64`, literal `LiveLevelIn`) and `lk_box`/`lk_tc_to_proj_idx`;
 5. Full `u64Vec` lifecycle: fresh alloc (`0x4000#64`, `cap = 1, capB = 16`) → write `[0x3000#64]` →
@@ -2154,13 +2237,19 @@ theorem nv_tcLowerDeepInferCastB_concrete :
         invH H1 Fr0 .empty [] 0 m1 ∧
         (∃ eo, H1 0x3300#64 = some eo ∧ eo.hdr.rc = 1#32) ∧
         LiveExprIn H1 0x3000#64 (.const (.num .anonymous 99) []) ∧
+        LiveExprIn H1 0x3100#64 (.forallE .anonymous (.sort .zero) (.sort .zero) .default) ∧
         LiveLevelIn H1 1#64 .zero ∧
-        -- 1. Literal `lkCtorGetSpec` execution on fields 0 and 1
+        -- 1. Literal `lkCtorGetSpec` & `lk_obj_tag` on `.const` (`0x3000`) & `.forallE` (`0x3100`)
         (Γext "lk_ctor_get" [i64, i32] t1 (0x3000#64, 0#32, ()) m1
           (fun (v, ()) _ => v = 0x3200#64 ∧ LiveNameIn H1 v (.num .anonymous 99))
           (fun _ _ _ _ => False)) ∧
         (Γext "lk_ctor_get" [i64, i32] t1 (0x3000#64, 1#32, ()) m1
           (fun (v, ()) _ => v = 1#64 ∧ LiveLevelsIn H1 v []) (fun _ _ _ _ => False)) ∧
+        (Γext "lk_obj_tag" t1 [i32] (0x3100#64, ()) m1
+          (fun (t, ()) _ => t = 7#32) (fun _ _ _ _ => False)) ∧
+        (Γext "lk_ctor_get" [i64, i32] t1 (0x3100#64, 1#32, ()) m1
+          (fun (v, ()) _ => v = 0x3180#64 ∧ LiveExprIn H1 v (.sort .zero))
+          (fun _ _ _ _ => False)) ∧
         -- 2. Scalar `lk_inc` on `1#64`
         (Γext "lk_inc" t1 [] (1#64, ()) m1
           (fun () m1' => invH H1 Fr0 .empty [] 0 m1') (fun _ _ _ _ => False)) ∧
@@ -2199,10 +2288,12 @@ theorem nv_tcLowerDeepInferCastB_concrete :
                     (fun _ _ _ _ => False))
               (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)) := by
-  obtain ⟨budSubC, budC, hC, _, _, hwfC, _, hpi, happ, hconst, hsort⟩ :=
+  obtain ⟨budSubC, budC, _, _, _, hwfC, _, hpi, happ, hconst, hsort⟩ :=
     wfStd3CastB_to_cum nvEnv_wfStd3CastB
   let hl := nv_lower_ext budC
   have hclC : nvEnv.Closed := hwfC.closed
+  obtain ⟨hclM, husesM, _, M, hM, _, _, hDefM, h1cM⟩ :=
+    wfStd3CastB_model_exists_cast boundedHierarchy8 hwfC
   have hmI : TcInferCastBMeta (fun k => k ≤ 8) budC nvEnv (fun _ _ _ _ _ _ => False) {}
       hl.domExpr :=
     { inBound_wf := inBoundWf_le8
@@ -2212,29 +2303,67 @@ theorem nv_tcLowerDeepInferCastB_concrete :
       const_inv := fun h => isDefEqCastB_const_inv hconst h
       tr_defeq_castB := fun h1 h2 hT => by cases trExprCastB_uniq_emptyEnv h1 h2; exact hT
       lam_inv := fun h => (isDefEqCastB_lam_inv_both_noDefEq hclC nvEnv_noDefEqs h).1 _ _ rfl
-      pi_app_type_isType := fun hdomB _ htrB _ _ _ => by
-        obtain ⟨H, p, hH, hde⟩ := hdomB
-        have ⟨_, hE⟩ := nv_liveExprIn_inv hH hde; subst hE
-        cases htrB with | const hls =>
-        cases hls
-        refine ⟨.zero, by simp [VLevel.eval], ?_⟩
-        simpa [HasTypeCastB, VExpr.inst, VExpr.instL, VLevel.inst] using
-          IsDefEqCastB.constDF (InBound := fun k => k ≤ 8) (bud := budC) (env := nvEnv)
-            (oneCtor := fun _ _ _ _ _ _ => False) (c := lkNameToVName nvConstNm)
-            (ci := ⟨0, .sort .zero⟩) (ls1 := []) (ls2 := [])
-            (by simp [nvEnv, VEnv.addConstRaw]) rfl rfl (by simp) (by simp) .nil
-            (hC (lkNameToVName nvConstNm) [] trivial)
-      pi_dom_eq := fun hdomPi _ _ => by
-        obtain ⟨H, p, hH, hde⟩ := hdomPi
-        have ⟨_, hE⟩ := nv_liveExprIn_inv hH hde; cases hE }
+      pi_dom_eq := fun {lps v Δ fE piE subst nm domE bodyE bi f A1 A2 B1 B2}
+          hdomF hdomPi _ hinst htrF htrPi hf1 _ => by
+        obtain ⟨Hf, _, _, _, mf, pf, hmf, hdef⟩ := hdomF
+        obtain ⟨Hp, _, _, _, mp, pp, hmp, hdep⟩ := hdomPi
+        have hΔ : Δ = VLCtx.empty := nvInvH_ctx hmf
+        subst hΔ
+        have hPiEq : piE = nvPiE := by
+          rcases nv_liveExprIn_inv (nvInvH_heap hmp) hdep with ⟨_, h1⟩ | ⟨_, h2⟩ | ⟨_, h3⟩
+          · rw [h1] at hinst; simp [LkExpr.instantiatePure] at hinst
+          · rw [h2] at hinst; simp [nvSort0E, LkExpr.instantiatePure] at hinst
+          · exact h3
+        rw [hPiEq] at hinst
+        have hInstPi : nvPiE.instantiatePure 0 subst true = nvPiE := by
+          simp [nvPiE, LkExpr.instantiatePure]
+        rw [hInstPi] at hinst; cases hinst
+        cases htrPi with | forallE htrD htrB =>
+        cases htrD with | sort huD =>
+          cases huD
+          cases htrB with | sort huB =>
+            cases huB
+            have hSnd :=
+              hf1.sound hclM husesM hM hDefM h1cM (fun _ hm => False.elim (List.not_mem_nil hm))
+                .nil
+            have hSem := hSnd.2.2.2.1
+            have hEvalPi :
+                evalExpr boundedHierarchy8 M v [] (.forallE (.sort .zero) (.sort .zero)) =
+                boundedHierarchy8.sPi (boundedHierarchy8.USetoid 0 (by decide))
+                  (fun _ => boundedHierarchy8.USetoid 0 (by decide)) := by
+              change boundedHierarchy8.sPi (evalExpr boundedHierarchy8 M v [] (.sort .zero))
+                (fun x => evalExpr boundedHierarchy8 M v (x :: []) (.sort .zero)) = _
+              rw [evalExpr_sort_inBound boundedHierarchy8 M v [] .zero (by simp [VLevel.eval])]
+              congr 1; funext x
+              exact evalExpr_sort_inBound boundedHierarchy8 M v [x] .zero (by simp [VLevel.eval])
+            rw [hEvalPi] at hSem
+            have hResp : boundedHierarchy8.IsRespFam (boundedHierarchy8.USetoid 0 (by decide))
+                (fun _ => boundedHierarchy8.USetoid 0 (by decide)) :=
+              ⟨boundedHierarchy8.isSetoid_USetoid 0 (by decide),
+               fun _ _ => boundedHierarchy8.isSetoid_USetoid 0 (by decide), fun _ _ _ => rfl⟩
+            rcases nv_liveExprIn_inv (nvInvH_heap hmf) hdef with ⟨_, h1⟩ | ⟨_, h2⟩ | ⟨_, h3⟩
+            · rw [h1] at htrF; cases htrF with | const hls =>
+              cases hls
+              simp only [SemHasType, nvEnv, VEnv.addConstRaw, ↓reduceIte, VExpr.instL,
+                VLevel.inst] at hSem
+              rw [evalExpr_sort_inBound boundedHierarchy8 M v [] .zero
+                (by simp [VLevel.eval])] at hSem
+              exact False.elim (typeCompat_sPi_USetoid_false hResp hSem)
+            · rw [h2] at htrF; cases htrF with | sort hu =>
+              obtain ⟨k, hk, hc⟩ := hSem
+              exact False.elim (typeCompat_sPi_USetoid_false hResp hc)
+            · rw [h3] at htrF; cases htrF with | forallE _ _ =>
+              obtain ⟨k, hk, hc⟩ := hSem
+              exact False.elim (typeCompat_sPi_USetoid_false hResp hc) }
   let heP := nv_env_proj_meta budC
   let Fr0 : NvFrame := ⟨AllocMap.empty, 1#64, emp⟩
   obtain ⟨m1, hm1⟩ := nv_m1_exists
   have hH1 : nvH1 = nvH0 ∨ nvH1 = nvH1 := Or.inr rfl
   have hdConst1 : LiveExprIn nvH1 nvConstP (.const nvConstNm []) := nv_liveExprIn_intro hH1
+  have hdPi1 : LiveExprIn nvH1 nvPiP nvPiE := nv_liveExprIn_pi_intro hH1
   refine ⟨NvFrame, budSubC, budC, nvEnv, nvH1, Fr0, m1, nvInvH, nvGammaExt, hl, hwfC, hmI, heP,
-    tcLowerDeepInferCastB_of_lower hl hmI heP, hm1, ⟨nvObjTemp, nvH1_temp, rfl⟩, hdConst1, rfl,
-    ?_, ?_, ?_, ?_⟩
+    tcLowerDeepInferCastB_of_lower hl hmI heP, hm1, ⟨nvObjTemp, nvH1_temp, rfl⟩, hdConst1, hdPi1,
+    rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact hl.ctorGet_ok nvH1 Fr0 .empty [] 0 nvConstP (.const nvConstNm []) 0#32 m1 _ hm1 hdConst1
       (Or.inl rfl) fun v _ _ _ _ hnm _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
         have hdn := hnm rfl nvConstNm [] rfl
@@ -2247,6 +2376,17 @@ theorem nv_tcLowerDeepInferCastB_concrete :
       (Or.inr rfl) fun v _ _ _ _ _ hls _ _ _ _ _ _ _ _ _ _ _ _ _ =>
         have hdl := hls rfl nvConstNm [] rfl
         ⟨(nv_liveLevelsIn_inv hH1 hdl).1, hdl⟩
+  · exact hl.tag_ok nvH1 Fr0 .empty [] 0 nvPiP nvPiE m1 _ hm1 hdPi1
+      fun t _ _ _ _ _ _ _ h7 _ => h7 .anonymous (.sort .zero) (.sort .zero) .default rfl
+  · exact hl.ctorGet_ok nvH1 Fr0 .empty [] 0 nvPiP nvPiE 1#32 m1 _ hm1 hdPi1
+      (Or.inr (Or.inl rfl)) fun v _ _ _ _ _ _ _ _ _ _ hdom _ _ _ _ _ _ _ _ =>
+        have hdd := hdom rfl .anonymous (.sort .zero) (.sort .zero) .default rfl
+        have hvEq : v = nvSort0P := by
+          rcases nv_liveExprIn_inv hH1 hdd with ⟨_, h1⟩ | ⟨h2, _⟩ | ⟨_, h3⟩
+          · cases h1
+          · exact h2
+          · cases h3
+        ⟨hvEq, hdd⟩
   · simp only [nvGammaExt, t1, ↓reduceDIte]; rw [ite_eq_left (Or.inr (by decide))]; exact hm1
   · obtain ⟨hget1, hm0⟩ := nv_temp_meta_get_set (H' := nvH0) (Or.inl rfl)
       nv_tempMem_eq1 nv_tempMem_eq0 hm1

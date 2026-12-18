@@ -112,10 +112,10 @@ public section
 /-- **Pure 19-Rule Polymorphic-`Frame` `inst1_app_sound` (`SF-D4a`)**:
 discharges `lk_expr_instantiate1` for dependent application typing directly over 19-rule
 `IsDefEqCastB`, `TrExprCastB`, `TcCheckRuleCastB19`, and `SF-C2`-aligned RC ownership. -/
-theorem inst1_app_castB_of_lower {Frame InBound bud env oc lkenv v rt pool st tc invH Γext}
+theorem inst1_app_castB_of_lower {Frame InBound bud env oc lkenv dom v rt pool st tc invH Γext}
     (hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
-    (hmI : TcInferCastBMeta InBound bud env oc lkenv hl.domExpr)
-    {H S Fr Δ lps k fb arg nm domE bodyE bi fE aE f' a' A' A2' B' u m} {Q : Post t1}
+    (hmI : TcInferCastBMeta InBound bud env oc lkenv dom)
+    {H S Fr Δ lps k fb arg nm domE bodyE bi fE aE f' a' A' A2' B' uPi u m} {Q : Post t1}
     (hfp : LiveFootprint H S) (hm : invH H Fr Δ lps k m)
     (hfb : LiveExprIn H fb bodyE) (harg : LiveExprIn H arg aE)
     (hlcPi : lkExprLC (.forallE nm domE bodyE bi)) (hlcA : lkExprLC aE)
@@ -124,6 +124,8 @@ theorem inst1_app_castB_of_lower {Frame InBound bud env oc lkenv v rt pool st tc
     (hf' : TrExprCastB InBound bud env oc lkenv lps v Δ fE f')
     (ha' : TrExprCastB InBound bud env oc lkenv lps v Δ aE a')
     (hfT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx f' (.forallE A' B'))
+    (_hBuPi : InBound (uPi.eval v))
+    (hPiU : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx (.forallE A' B') (.sort uPi))
     (haT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' A2')
     (hBu : InBound (u.eval v))
     (hconv : IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx A2' A' (.sort u))
@@ -134,8 +136,11 @@ theorem inst1_app_castB_of_lower {Frame InBound bud env oc lkenv v rt pool st tc
     Γext "lk_expr_instantiate1" t3 t1 (rt, fb, arg, ()) m Q (fun _ _ _ _ => False) := by
   cases hpi with | forallE _ htrBody =>
   have haA' : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' A' := .defeq hBu hconv haT
-  obtain ⟨uR, hBuR, hBRU⟩ := hmI.pi_app_type_isType ⟨H, fb, hl.invH_heap hm, hfb⟩
-    ⟨H, arg, hl.invH_heap hm, harg⟩ htrBody ha' hfT haA'
+  obtain ⟨uA, hBuA, hAU⟩ := hmI.metaCast.pi_inv hPiU
+  obtain ⟨uR, hBuR, hBRU0⟩ := hmI.metaCast.pi_inv_cod hPiU
+  have hBRU : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx (B'.inst a' 0) (.sort uR) := by
+    have hb := IsDefEqCastB.beta hBuA hAU hBRU0 haA'
+    simpa [HasTypeCastB, VExpr.inst] using IsDefEqCastB.refl_r hb
   have hbvrBody : bodyE.structLooseBVarRange ≤ 1 := by
     have h0 : (LkExpr.forallE nm domE bodyE bi).structLooseBVarRange = 0 := hlcPi
     simp only [LkExpr.structLooseBVarRange, Nat.max_eq_zero_iff] at h0; omega
@@ -485,12 +490,64 @@ private theorem drop_take_snocC {α : Type} (xs : List α) {j i : Nat} (hji : j 
     rw [List.getElem_drop]; congr 1; omega
   rw [show i + 1 - j = (i - j) + 1 by omega, h1, h2]
 
+private theorem lkApps_snocC : ∀ (hdE : LkExpr) (xs : List LkExpr) (a : LkExpr),
+    lkApps hdE (xs ++ [a]) = .app (lkApps hdE xs) a
+  | _, [], _ => rfl
+  | hdE, x :: xs, a => lkApps_snocC (.app hdE x) xs a
+
+private theorem liveExprIn_lkApps_take {H : LkHeapMap} {S : BitVec 64 → Prop}
+    (hcl : HeapClosed H S) {hdE : LkExpr} :
+    ∀ {args : List LkExpr} {e : BitVec 64}, S e → LiveExprIn H e (lkApps hdE args) →
+      ∀ k ≤ args.length, ∃ p, S p ∧ LiveExprIn H p (lkApps hdE (args.take k)) := by
+  have hrev : ∀ (rev : List LkExpr) {e : BitVec 64},
+      S e → LiveExprIn H e (lkApps hdE rev.reverse) →
+      ∀ k ≤ rev.length, ∃ p, S p ∧ LiveExprIn H p (lkApps hdE (rev.reverse.take k)) := by
+    intro rev; induction rev with
+    | nil =>
+      intro e hSe hde k hk
+      have hk0 : k = 0 := by simp at hk; omega
+      subst hk0; exact ⟨e, hSe, hde⟩
+    | cons a tl ih =>
+      intro e hSe hde k hk
+      rw [List.reverse_cons, lkApps_snocC] at hde
+      by_cases hfull : k = tl.length + 1
+      · subst hfull
+        rw [List.reverse_cons, show tl.length + 1 = (tl.reverse ++ [a]).length by simp,
+          List.take_length, lkApps_snocC]
+        exact ⟨e, hSe, hde⟩
+      · have hkle : k ≤ tl.length := by simp at hk; omega
+        obtain ⟨pf, pa, hc, hdF, _⟩ := hde
+        have hSpf : S pf := hcl e pf hSe (Or.inl ⟨5, [pf, pa], _, hc, List.mem_cons_self⟩)
+        obtain ⟨p, hSp, hdp⟩ := ih hSpf hdF k hkle
+        rw [List.reverse_cons, List.take_append_of_le_length (by simp; omega)]
+        exact ⟨p, hSp, hdp⟩
+  intro args e hSe hde k hk
+  have := hrev args.reverse hSe (by rwa [List.reverse_reverse]) k (by simpa using hk)
+  rwa [List.reverse_reverse] at this
+
+private theorem trExprCastB_lkAppsC {InBound bud env oc lkenv lps v Δ}
+    {args : List LkExpr} {args' : List VExpr}
+    (hrel : ListRel (TrExprCastB InBound bud env oc lkenv lps v Δ) args args') :
+    ∀ {hdE : LkExpr} {hd' : VExpr},
+      TrExprCastB InBound bud env oc lkenv lps v Δ hdE hd' →
+      TrExprCastB InBound bud env oc lkenv lps v Δ (lkApps hdE args) (VExpr.apps hd' args') := by
+  induction hrel with
+  | nil => intro _ _ hhd; exact hhd
+  | cons h1 _ ih => intro _ _ hhd; exact ih (.app hhd h1)
+
+private theorem listRel_mem_exists {α β : Type} {R : α → β → Prop} :
+    ∀ {xs : List α} {ys : List β}, ListRel R xs ys → ∀ y ∈ ys, ∃ x, R x y
+  | [], [], .nil, _, hy => by cases hy
+  | x :: _, _ :: _, .cons h1 hr, y, hy =>
+    (List.mem_cons.mp hy).elim (fun h => ⟨x, h ▸ h1⟩) (listRel_mem_exists hr y)
+
 private theorem inferAppLoop_castB {Frame InBound bud env oc lkenv v rt pool st tc invH Γext Γc}
     (hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
     (hmI : TcInferCastBMeta InBound bud env oc lkenv hl.domExpr) (hext : ExtSub Γext Γc)
     {H0 Fr k Δ lps e data nargs fE aE hdE args ptrs hd' args'} {capB : Nat}
     {S0 : BitVec 64 → Prop} {Q : Post tExpE}
-    (hfp0 : LiveFootprint H0 S0) (hSe0 : S0 e) (hPtrsS0 : ∀ p ∈ ptrs, S0 p)
+    (hfp0 : LiveFootprint H0 S0) (hSe0 : S0 e) (hde0 : LiveExprIn H0 e (.app fE aE))
+    (hPtrsS0 : ∀ p ∈ ptrs, S0 p)
     (hEnsurePi : TcCalleeEnsurePi19 Frame InBound bud env oc lkenv tc invH Γc k Δ lps v)
     (hQ : ∀ ok r err H' m', BorrowStepH S0 H0 H' → invH H' Fr Δ lps k m' →
       (ok = true → FreshOwnedH H0 H' S0 r ∧
@@ -577,9 +634,22 @@ private theorem inferAppLoop_castB {Frame InBound bud env oc lkenv v rt pool st 
       · rw [ite_eq_left ht7]
         obtain ⟨nm, domE, bodyE, bi, rfl⟩ := hT7 ht7
         rw [instP_forallE] at htrTi
+        have htrTiPi := htrTi
         cases htrTi with | @forallE _ _ _ _ _ At Bt _ htrBody =>
+        obtain ⟨pF, hSpF, hdpF0⟩ :=
+          liveExprIn_lkApps_take hfp0.1 hSe0 (hsp ▸ hde0) i.toNat (by omega)
+        have hdpF := liveExprIn_mono_on hOS.1 hfp0.1 hSpF hdpF0
+        have htrPrefix : TrExprCastB InBound bud env oc lkenv lps v Δ
+            (lkApps hdE (args.take i.toNat)) (VExpr.apps hd' (args'.take i.toNat)) :=
+          trExprCastB_lkAppsC (listRel_takeC hrelT i.toNat) htrHd
+        have hsubDom : ∀ a ∈ (args.drop j.toNat).take (i.toNat - j.toNat), hl.domExpr Δ a :=
+          fun a ha => by
+            obtain ⟨pa, hpa⟩ := listRel_mem_exists hrelP a
+              (List.mem_of_mem_drop (List.mem_of_mem_take ha))
+            exact ⟨H, _, lps, k, m1, pa, hm1, hpa⟩
         obtain ⟨uDomEq, hBuDomEq, hdeqA⟩ :=
-          hmI.pi_dom_eq ⟨H, fType, hl.invH_heap hm1, hdFt⟩ happT hfAi
+          hmI.pi_dom_eq ⟨H, _, lps, k, m1, pF, hm1, hdpF⟩ ⟨H, _, lps, k, m1, fType, hm1, hdFt⟩
+            hsubDom (instP_forallE _ _ _ _ _ _ _) htrPrefix htrTiPi happT hfAi
         have haAt : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx args'[i.toNat] At :=
           .defeq hBuDomEq hdeqA.symm haAi
         obtain ⟨uAt, hBuAt, hAtU⟩ := hmI.metaCast.pi_inv hTiU
@@ -601,16 +671,19 @@ private theorem inferAppLoop_castB {Frame InBound bud env oc lkenv v rt pool st 
         have hbvrB : bodyE.structLooseBVarRange ≤ (i + 1#64).toNat - j.toNat := by
           simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hbvrFt; omega
         ecallM hext hl.ctorGet_ok H _ Δ lps k fType (.forallE nm domE bodyE bi) 2#32 m1 _ hm1 hdFt
-          (Or.inr (Or.inr rfl)) fun bP m2 hm2 _ _ _ _ _ _ _ _ _ hbP _ _ _ _ _ _ _ => ?_
+          (Or.inr (Or.inr rfl)) fun bP m2 hm2 hclB _ _ _ _ _ _ _ _ hbP _ _ _ _ _ _ _ => ?_
         have hdB : LiveExprIn H bP bodyE := hbP rfl nm domE bodyE bi rfl
-        ecallM hext hl.inc_ok H _ Δ lps k bP m2 _ hm2 (liveExprIn_liveObjAtH hdB)
-          fun H3 m3 hext3 hfrB hm3 => ?_
-        have hdB3 := liveExprIn_mono_on hext3.1.to_on (heapClosed_true H) trivial hdB
-        have hrelP3 := listRel_liveExpr_mono_on hext3.1.to_on (heapClosed_true H)
-          (fun _ _ => trivial) hrelP
+        have hfp1 : LiveFootprint H (withRootsC H S0 [fType]) := by
+          simpa using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm2).2.1 hOS
+        ecallM hext hl.inc_ok H (withRootsC H S0 [fType]) _ Δ lps k bP m2 _ hm2 hfp1
+          (liveExprIn_liveObjAtH hdB) fun H3 m3 hb3 hfrB hm3 => ?_
+        have hdB3 := liveExprIn_mono_on hb3.1 (withRootsC_closed H S0 [fType])
+          (hclB _ (withRootsC_closed H S0 [fType]) (withRootsC_mem List.mem_cons_self)) hdB
+        have hrelP3 := listRel_liveExpr_mono_on hb3.1 (withRootsC_closed H S0 [fType])
+          (fun _ hp => withRootsC_left (hPtrsS0 _ hp)) hrelP
         have hOS3 : OwnedStateC S0 H0 H3 [fType, bP] :=
           ownedStateC_push_fresh (loc1 := [fType]) (loc2 := []) hOS (fun _ => withRootsC_left)
-            (fun _ hx => withRootsC_mem hx) (hfrB (withRootsC H S0 [fType]))
+            (fun _ hx => withRootsC_mem hx) hfrB
         refine castBDecOwned hl hext hfp0 hm3 hOS3 fun H4 m4 hle4 hOS4 hm4 => ?_
         have hdB4 := liveExprIn_mono_on hle4 (withRootsC_closed H3 S0 _)
           (withRootsC_mem (List.mem_append_left _ List.mem_cons_self)) hdB3
@@ -677,8 +750,16 @@ private theorem inferAppLoop_castB {Frame InBound bud env oc lkenv v rt pool st 
           (fun _ hp => withRootsC_left (hPtrsS0 _ hp)) hrelP3
         have happPi : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx
             (VExpr.apps hd' (args'.take i.toNat)) (.forallE Ap Bp) := .defeq hBuI hdeq happT
+        obtain ⟨pF, hSpF, hdpF0⟩ :=
+          liveExprIn_lkApps_take hfp0.1 hSe0 (hsp ▸ hde0) i.toNat (by omega)
+        have hdpF4 := liveExprIn_mono_on hOS4.1 hfp0.1 hSpF hdpF0
+        have htrPrefix : TrExprCastB InBound bud env oc lkenv lps v Δ
+            (lkApps hdE (args.take i.toNat)) (VExpr.apps hd' (args'.take i.toNat)) :=
+          trExprCastB_lkAppsC (listRel_takeC hrelT i.toNat) htrHd
         obtain ⟨uDomEq, hBuDomEq, hdeqA⟩ :=
-          hmI.pi_dom_eq ⟨H4, pi, hl.invH_heap hm4, hdpi⟩ happPi hfAi
+          hmI.pi_dom_eq ⟨H4, _, lps, k, m4, pF, hm4, hdpF4⟩ ⟨H4, _, lps, k, m4, pi, hm4, hdpi⟩
+            (fun _ hc => by cases hc) (lkExpr_instantiatePure_nil _ 0 true) htrPrefix htrPi
+            happPi hfAi
         have haAp : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx args'[i.toNat] Ap :=
           .defeq hBuDomEq hdeqA.symm haAi
         obtain ⟨uAp, hBuAp, hApU⟩ := hmI.metaCast.pi_inv (IsDefEqCastB.refl_r hdeq)
@@ -709,16 +790,19 @@ private theorem inferAppLoop_castB {Frame InBound bud env oc lkenv v rt pool st 
         have hrelP5 := listRel_liveExpr_mono_on hle5 (withRootsC_closed H4 S0 _)
           (fun _ hp => withRootsC_left (hPtrsS0 _ hp)) hrelP4
         ecallM hext hl.ctorGet_ok H5 _ Δ lps k pi (.forallE nm domE bodyE bi) 2#32 m5 _ hm5 hdpi5
-          (Or.inr (Or.inr rfl)) fun bP m6 hm6 _ _ _ _ _ _ _ _ _ hbP _ _ _ _ _ _ _ => ?_
+          (Or.inr (Or.inr rfl)) fun bP m6 hm6 hclB5 _ _ _ _ _ _ _ _ hbP _ _ _ _ _ _ _ => ?_
         have hdB5 : LiveExprIn H5 bP bodyE := hbP rfl nm domE bodyE bi rfl
-        ecallM hext hl.inc_ok H5 _ Δ lps k bP m6 _ hm6 (liveExprIn_liveObjAtH hdB5)
-          fun H7 m7 hext7 hfrB hm7 => ?_
-        have hdB7 := liveExprIn_mono_on hext7.1.to_on (heapClosed_true H5) trivial hdB5
-        have hrelP7 := listRel_liveExpr_mono_on hext7.1.to_on (heapClosed_true H5)
-          (fun _ _ => trivial) hrelP5
+        have hfp5 : LiveFootprint H5 (withRootsC H5 S0 [pi]) := by
+          simpa using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm6).2.1 hOS5
+        ecallM hext hl.inc_ok H5 (withRootsC H5 S0 [pi]) _ Δ lps k bP m6 _ hm6 hfp5
+          (liveExprIn_liveObjAtH hdB5) fun H7 m7 hb7 hfrB hm7 => ?_
+        have hdB7 := liveExprIn_mono_on hb7.1 (withRootsC_closed H5 S0 [pi])
+          (hclB5 _ (withRootsC_closed H5 S0 [pi]) (withRootsC_mem List.mem_cons_self)) hdB5
+        have hrelP7 := listRel_liveExpr_mono_on hb7.1 (withRootsC_closed H5 S0 [pi])
+          (fun _ hp => withRootsC_left (hPtrsS0 _ hp)) hrelP5
         have hOS7 : OwnedStateC S0 H0 H7 [pi, bP] :=
           ownedStateC_push_fresh (loc1 := [pi]) (loc2 := []) hOS5 (fun _ => withRootsC_left)
-            (fun _ hx => withRootsC_mem hx) (hfrB (withRootsC H5 S0 [pi]))
+            (fun _ hx => withRootsC_mem hx) hfrB
         refine castBDecOwned hl hext hfp0 hm7 hOS7 fun H8 m8 hle8 hOS8 hm8 => ?_
         have hdB8 := liveExprIn_mono_on hle8 (withRootsC_closed H7 S0 _)
           (withRootsC_mem (List.mem_append_left _ List.mem_cons_self)) hdB7
@@ -881,7 +965,7 @@ theorem infer_app_io_castB_of_lower {Frame InBound bud env oc lkenv v rt pool st
         have hhd'T0 : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx hd' T0 :=
           IsDefEqCastB.refl_r hdeqHd
         exact ⟨nargs.toNat + 1,
-          inferAppLoop_castB hl hmI hext hfp0 hSe0 hPtrsS0 hEnsurePi
+          inferAppLoop_castB hl hmI hext hfp0 hSe0 hde hPtrsS0 hEnsurePi
             (fun ok r err H' m' hb' hm' hok' =>
               hQ ok r err H' m' (borrowStepH_anti (fun _ => withRootsC_left) hb') hm' fun h =>
                 let ⟨hf, hp⟩ := hok' h; ⟨freshOwnedH_anti (fun _ => withRootsC_left) hf, hp⟩)
@@ -918,7 +1002,7 @@ theorem tcLowerDeepInferCastB_of_lower
     infer_let_castB_of_lower hl hext hfp hm
   infer_proj_realizes := fun {_} hext {_ _ _ _ _ _ _ _ _ _ _ _ _} _ hm hfp _ =>
     infer_proj_castB_of_lower hl hmI heP hext hfp hm
-  inst1_app_sound := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm hfp =>
+  inst1_app_sound := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm hfp =>
     inst1_app_castB_of_lower hl hmI hfp hm
   inst1_let_sound := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm hfp =>
     inst1_let_castB_of_lower hl hmI hfp hm

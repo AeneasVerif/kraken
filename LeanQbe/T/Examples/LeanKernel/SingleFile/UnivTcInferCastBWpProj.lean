@@ -242,34 +242,60 @@ private theorem inferProjFieldsLoop_castB
         dsimp only
         by_cases hne0 : hlb ≠ 0#32
         · rw [ite_eq_left hne0]
-          ecallJ hext hl.inc_ok H2 Fr Δ lps k sname m5 _ hm5 (liveNameIn_liveObjAtH hdSn2)
-            fun H6 m6 hext6 hfrSn hm6 => ?_
+          have hfp2 : LiveFootprint H2 (withRootsC H2 S0 (wr :: tail)) := by
+            simpa using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm5).2.1 hOS2
+          ecallJ hext hl.inc_ok H2 (withRootsC H2 S0 (wr :: tail)) Fr Δ lps k sname m5 _ hm5 hfp2
+            (liveNameIn_liveObjAtH hdSn2) fun H6 m6 hb6 hfrSn hm6 => ?_
           have hOS6 : OwnedStateC S0 H0 H6 (sname :: wr :: tail) :=
             ownedStateC_push_fresh (loc1 := []) (loc2 := wr :: tail) hOS2 (fun _ => withRootsC_left)
-              (fun _ hx => withRootsC_mem hx) (hfrSn (withRootsC H2 S0 (wr :: tail)))
-          have hdPe6 := liveExprIn_mono_on hext6.1.to_on (heapClosed_true H2) trivial hdPe2
+              (fun _ hx => withRootsC_mem hx) hfrSn
+          have hde6 :=
+            liveExprIn_mono_on hb6.1 (withRootsC_closed H2 S0 _) (withRootsC_left hSe) hde2
+          have hdSn6 := liveNameIn_mono_on hb6.1 (withRootsC_closed H2 S0 _)
+            (withRootsC_left hSsn) hdSn2
+          have hdPe6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H2 S0 _)
+            (withRootsC_left hSpe) hdPe2
+          have hdWr6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H2 S0 _)
+            (withRootsC_mem List.mem_cons_self) hdWr2
+          have hdBody6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H2 S0 _) hBodyIn2 hdBody2
+          have htailL6 : ∀ x ∈ tail, LkLiveObjAtH H6 x := fun x hx =>
+            lkLiveObjAtH_mono_on hb6.1 (withRootsC_mem (List.mem_cons_of_mem _ hx)) (htailL2 x hx)
+          have hBodyIn6 : withRootsC H6 S0 (wr :: tail) bodyP :=
+            heapReach_fwd_of_leOn hb6.1 (fun _ x => x) hBodyIn2
           ecallJ hext hl.box_ok H6 Fr Δ lps k i m6 _ hm6 (by omega)
             fun biP m7 hm7 hbi hbiSc => ?_
           have hOS6b : OwnedStateC S0 H0 H6 (sname :: biP :: wr :: tail) :=
             ownedStateC_push_scalar (loc1 := [sname]) (loc2 := wr :: tail) (o := biP)
               (Or.inr hbiSc) hOS6
-          ecallJ hext hl.inc_ok H6 Fr Δ lps k pe m7 _ hm7 (liveExprIn_liveObjAtH hdPe6)
-            fun H8 m8 hext8 hfrPe hm8 => ?_
-          have hext28 : LkHeapExt H2 H8 := LkHeapExt.trans hext6 hext8
-          have hde8 := liveExprIn_mono_on hext28.1.to_on (heapClosed_true H2) trivial hde2
-          have hdSn8 := liveNameIn_mono_on hext28.1.to_on (heapClosed_true H2) trivial hdSn2
-          have hdPe8 := liveExprIn_mono_on hext28.1.to_on (heapClosed_true H2) trivial hdPe2
-          have hdWr8 := liveExprIn_mono_on hext28.1.to_on (heapClosed_true H2) trivial hdWr2
-          have hdBody8 := liveExprIn_mono_on hext28.1.to_on (heapClosed_true H2) trivial hdBody2
-          have hbi8 := liveNatIn_mono_on (S := fun _ => True) hext8.1.to_on trivial hbi
+          have hfp6b : LiveFootprint H6 (withRootsC H6 S0 (sname :: biP :: wr :: tail)) := by
+            simpa using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm7).2.1 hOS6b
+          ecallJ hext hl.inc_ok H6 (withRootsC H6 S0 (sname :: biP :: wr :: tail))
+            Fr Δ lps k pe m7 _ hm7 hfp6b (liveExprIn_liveObjAtH hdPe6) fun H8 m8 hb8 hfrPe hm8 => ?_
+          have hde8 :=
+            liveExprIn_mono_on hb8.1 (withRootsC_closed H6 S0 _) (withRootsC_left hSe) hde6
+          have hdSn8 := liveNameIn_mono_on hb8.1 (withRootsC_closed H6 S0 _)
+            (withRootsC_left hSsn) hdSn6
+          have hdPe8 := liveExprIn_mono_on hb8.1 (withRootsC_closed H6 S0 _)
+            (withRootsC_left hSpe) hdPe6
+          have hdWr8 := liveExprIn_mono_on hb8.1 (withRootsC_closed H6 S0 _)
+            (withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+            hdWr6
+          have hdBody8 := liveExprIn_mono_on hb8.1 (withRootsC_closed H6 S0 _)
+            (heapReach_monoC (fun _ hr => hr.elim Or.inl fun h =>
+              Or.inr (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hBodyIn6) hdBody6
+          have hbi8 := liveNatIn_mono_on hb8.1
+            (withRootsC_mem (List.mem_cons_of_mem _ List.mem_cons_self)) hbi
           have htailL8 : ∀ x ∈ tail, LkLiveObjAtH H8 x := fun x hx =>
-            lkLiveObjAtH_mono_on (S := fun _ => True) hext28.1.to_on trivial (htailL2 x hx)
+            lkLiveObjAtH_mono_on hb8.1 (withRootsC_mem (List.mem_cons_of_mem _
+              (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx)))) (htailL6 x hx)
           have hBodyIn8 : withRootsC H8 S0 (wr :: tail) bodyP :=
-            heapReach_fwd_of_leOn (hext28.1.to_on.anti fun _ _ => trivial) (fun _ x => x) hBodyIn2
+            heapReach_fwd_of_leOn
+              (hb8.1.anti fun _ hp => heapReach_monoC (fun _ hr => hr.elim Or.inl fun h =>
+                Or.inr (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hp)
+              (fun _ x => x) hBodyIn6
           have hOS8 : OwnedStateC S0 H0 H8 ([sname, biP, pe] ++ wr :: tail) :=
             ownedStateC_push_fresh (loc1 := [sname, biP]) (loc2 := wr :: tail) hOS6b
-              (fun _ => withRootsC_left) (fun _ hx => withRootsC_mem hx)
-              (hfrPe (withRootsC H6 S0 (sname :: biP :: wr :: tail)))
+              (fun _ => withRootsC_left) (fun _ hx => withRootsC_mem hx) hfrPe
           let S_proj := fun p => S0 p ∨ p ∈ wr :: tail
           have hSafeProj : LkHandlesSafe H8 S_proj [sname, biP, pe] := by
             simpa [S_proj] using ownedStateRetC_prefix_safe hfp0 hOS8
@@ -381,17 +407,22 @@ private theorem inferProjFieldsLoop_castB
               hm12 hde12 hdSn12 hdPe12 ⟨_, hdNxt12, hnxtBvr, htrNxt⟩ hBuB hnextU (hi1 ▸ hpref')
         · rw [ite_eq_right hne0]
           have hbvr0 : lkExprLC bodyE := hlb0 (Decidable.of_not_not hne0)
-          ecallJ hext hl.inc_ok H2 Fr Δ lps k bodyP m5 _ hm5 (liveExprIn_liveObjAtH hdBody2)
-            fun H6 m6 hext6 hfrB hm6 => ?_
-          have hde6 := liveExprIn_mono_on hext6.1.to_on (heapClosed_true H2) trivial hde2
-          have hdSn6 := liveNameIn_mono_on hext6.1.to_on (heapClosed_true H2) trivial hdSn2
-          have hdPe6 := liveExprIn_mono_on hext6.1.to_on (heapClosed_true H2) trivial hdPe2
-          have hdBody6 := liveExprIn_mono_on hext6.1.to_on (heapClosed_true H2) trivial hdBody2
+          have hfp2 : LiveFootprint H2 (withRootsC H2 S0 (wr :: tail)) := by
+            simpa using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm5).2.1 hOS2
+          ecallJ hext hl.inc_ok H2 (withRootsC H2 S0 (wr :: tail)) Fr Δ lps k bodyP m5 _ hm5 hfp2
+            (liveExprIn_liveObjAtH hdBody2) fun H6 m6 hb6 hfrB hm6 => ?_
+          have hde6 :=
+            liveExprIn_mono_on hb6.1 (withRootsC_closed H2 S0 _) (withRootsC_left hSe) hde2
+          have hdSn6 := liveNameIn_mono_on hb6.1 (withRootsC_closed H2 S0 _)
+            (withRootsC_left hSsn) hdSn2
+          have hdPe6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H2 S0 _)
+            (withRootsC_left hSpe) hdPe2
+          have hdBody6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H2 S0 _) hBodyIn2 hdBody2
           have htailL6 : ∀ x ∈ tail, LkLiveObjAtH H6 x := fun x hx =>
-            lkLiveObjAtH_mono_on (S := fun _ => True) hext6.1.to_on trivial (htailL2 x hx)
+            lkLiveObjAtH_mono_on hb6.1 (withRootsC_mem (List.mem_cons_of_mem _ hx)) (htailL2 x hx)
           have hOS6 : OwnedStateC S0 H0 H6 (wr :: bodyP :: tail) :=
             ownedStateC_push_fresh (loc1 := [wr]) (loc2 := tail) hOS2 (fun _ => withRootsC_left)
-              (fun _ hx => withRootsC_mem hx) (hfrB (withRootsC H2 S0 (wr :: tail)))
+              (fun _ hx => withRootsC_mem hx) hfrB
           refine castBDecOwned hl hext hfp0 hm6 hOS6 fun H7 m7 hle7 hOS7 hm7 => ?_
           have hde7 :=
             liveExprIn_mono_on hle7 (withRootsC_closed H6 S0 _) (withRootsC_left hSe) hde6
@@ -460,14 +491,17 @@ private theorem inferProjFieldsLoop_castB
             hcvNp, hiEq ▸ hcurLt, hcci, hlsLen, hlsWf, hpLen, by simp [hidx0], hBuTy,
             by simpa using heTyEq, hpeel, by simpa [hiEq] using hfields⟩
         ecallJ hext hl.ctorGet_ok H2 Fr Δ lps k wr (.forallE nm domE bodyE bi) 1#32 m3 _
-          hm3 hdWr2 (Or.inr (Or.inl rfl)) fun domP m4 hm4 _ _ _ _ _ _ _ _ hdp _ _ _ _ _ _ _ _ => ?_
+          hm3 hdWr2 (Or.inr (Or.inl rfl))
+          fun domP m4 hm4 hclDom _ _ _ _ _ _ _ hdp _ _ _ _ _ _ _ _ => ?_
         have hdDom2 : LiveExprIn H2 domP domE := hdp rfl nm domE bodyE bi rfl
-        ecallJ hext hl.inc_ok H2 Fr Δ lps k domP m4 _ hm4 (liveExprIn_liveObjAtH hdDom2)
-          fun H5 m5 hext5 hfrDom hm5 => ?_
-        have hdDom5 := liveExprIn_mono_on hext5.1.to_on (heapClosed_true H2) trivial hdDom2
+        have hfp2 : LiveFootprint H2 (withRootsC H2 S0 (wr :: tail)) := by
+          simpa using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm4).2.1 hOS2
+        ecallJ hext hl.inc_ok H2 (withRootsC H2 S0 (wr :: tail)) Fr Δ lps k domP m4 _ hm4 hfp2
+          (liveExprIn_liveObjAtH hdDom2) fun H5 m5 hb5 hfrDom hm5 => ?_
+        have hdDom5 := liveExprIn_mono_on hb5.1 (withRootsC_closed H2 S0 _)
+          (hclDom _ (withRootsC_closed H2 S0 _) (withRootsC_mem List.mem_cons_self)) hdDom2
         have hOS5 : OwnedStateRetC S0 H0 H5 (wr :: tail) (some domP) :=
-          ownedStateC_to_ret hOS2 (fun _ => withRootsC_left) (fun _ hx => withRootsC_mem hx)
-            (hfrDom (withRootsC H2 S0 (wr :: tail)))
+          ownedStateC_to_ret hOS2 (fun _ => withRootsC_left) (fun _ hx => withRootsC_mem hx) hfrDom
         exact hClean H5 wr (true, domP, 0#32, ()) (some domP) m5 hOS5 (fun _ => rfl) hm5
           fun H6 hle6 _ =>
             ⟨domE, projE, dom', s,

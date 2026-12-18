@@ -306,13 +306,23 @@ directly over `UnivTcDefEqDeltaWpBase.LkHandlesSafe`! -/
     LkHandlesSafe H0 Sc hs → LkHandlesSafe H Sc (loc ++ hs)) ∧
   (∀ r, ret = some r → ∀ (Sc : BitVec 64 → Prop) (hs1 hs2 : List (BitVec 64)),
     LiveFootprint H0 Sc → (∀ p, Sc p → S0 p) → (∀ x ∈ hs1 ++ hs2, S0 x) →
-    LkHandlesSafe H0 Sc (hs1 ++ hs2) → LkHandlesSafe H Sc (loc ++ hs1 ++ r :: hs2))
+    LkHandlesSafe H0 Sc (hs1 ++ hs2) → LkHandlesSafe H Sc (loc ++ hs1 ++ r :: hs2)) ∧
+  (∀ x ∈ loc ++ ret.toList, LkLiveObjAtH H x)
 
 abbrev OwnedStateC (S0 : BitVec 64 → Prop) (H0 H : LkHeapMap) (loc : List (BitVec 64)) : Prop :=
   OwnedStateRetC S0 H0 H loc none
 
+theorem lkDecDropSafe_liveObjAtH {H : LkHeapMap} {S : BitVec 64 → Prop} {o : BitVec 64}
+    (h : LkDecDropSafe H S o) : LkLiveObjAtH H o := by
+  rcases h with rfl | hsc | ⟨op, hop, _⟩ | ⟨eo, _, hop, _⟩
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hsc)
+  · exact Or.inr (Or.inr ⟨op, hop⟩)
+  · exact Or.inr (Or.inr ⟨eo, hop⟩)
+
 theorem ownedStateC_refl (S0 : BitVec 64 → Prop) (H0 : LkHeapMap) : OwnedStateC S0 H0 H0 [] :=
-  ⟨LkHeapLeOn.refl S0 H0, fun _ _ _ _ _ h => h, fun _ hc => by cases hc⟩
+  ⟨LkHeapLeOn.refl S0 H0, fun _ _ _ _ _ h => h,
+   (fun _ hc => by cases hc), (fun _ hc => by cases hc)⟩
 
 theorem ownedStateC_to_borrow {S0 H0 H} (h : OwnedStateC S0 H0 H []) : BorrowStepH S0 H0 H :=
   ⟨h.1, fun Sc hs hfp hSc hhs hSafe => h.2.1 Sc hs hfp hSc hhs hSafe⟩
@@ -323,62 +333,96 @@ theorem ownedStateRetC_heapExt {S0 H0 H H' loc ret}
   ⟨h.1.trans hext.1.to_on,
    fun Sc hs hfp hSc hhs hSafe => lkHandlesSafe_mono_ext hext (h.2.1 Sc hs hfp hSc hhs hSafe),
    fun r hr Sc hs1 hs2 hfp hSc hhs hSafe =>
-     lkHandlesSafe_mono_ext hext (h.2.2 r hr Sc hs1 hs2 hfp hSc hhs hSafe)⟩
+     lkHandlesSafe_mono_ext hext (h.2.2.1 r hr Sc hs1 hs2 hfp hSc hhs hSafe),
+   fun x hx => lkLiveObjAtH_mono_on (S := fun _ => True) hext.1.to_on trivial (h.2.2.2 x hx)⟩
 
 theorem ownedStateRetC_borrow {S0 Scur H0 H H' loc ret}
     (h : OwnedStateRetC S0 H0 H loc ret)
     (hS : ∀ p, S0 p → Scur p) (hloc : ∀ x ∈ loc, Scur x) (hret : ∀ r, ret = some r → Scur r)
     (hb : BorrowStepH Scur H H') : OwnedStateRetC S0 H0 H' loc ret := by
   refine ⟨h.1.trans (hb.1.anti hS), fun Sc hs hfp hSc hhs hSafe => ?_,
-    fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_⟩
+    fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_, fun x hx => ?_⟩
   · have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
     refine hb.2 Sc (loc ++ hs) hfpH (fun _ hp => hS _ (hSc _ hp)) (fun x hx => ?_)
       (h.2.1 Sc hs hfp hSc hhs hSafe)
     exact (List.mem_append.mp hx).elim (hloc x) (fun h2 => hS x (hhs x h2))
   · have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
     refine hb.2 Sc _ hfpH (fun _ hp => hS _ (hSc _ hp)) (fun x hx => ?_)
-      (h.2.2 r hr Sc hs1 hs2 hfp hSc hhs hSafe)
+      (h.2.2.1 r hr Sc hs1 hs2 hfp hSc hhs hSafe)
     simp only [List.mem_append, List.mem_cons] at hx
     rcases hx with (h1 | h2) | rfl | h4
     · exact hloc x h1
     · exact hS x (hhs x (List.mem_append_left _ h2))
     · exact hret _ hr
     · exact hS x (hhs x (List.mem_append_right _ h4))
+  · refine lkLiveObjAtH_mono_on hb.1 ?_ (h.2.2.2 x hx)
+    rcases List.mem_append.mp hx with h1 | h2
+    · exact hloc x h1
+    · cases ret with
+      | none => cases h2
+      | some r => rw [Option.toList_some, List.mem_singleton] at h2; subst h2; exact hret x rfl
 
 theorem ownedStateC_push_fresh {S0 Scur H0 H H' loc1 loc2 r}
     (h : OwnedStateC S0 H0 H (loc1 ++ loc2))
     (hS : ∀ p, S0 p → Scur p) (hloc : ∀ x ∈ loc1 ++ loc2, Scur x)
     (hf : FreshOwnedH H H' Scur r) : OwnedStateC S0 H0 H' (loc1 ++ r :: loc2) := by
-  refine ⟨h.1.trans (hf.1.1.anti hS), fun Sc hs hfp hSc hhs hSafe => ?_, fun _ hc => by cases hc⟩
-  have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
-  have hPrev : LkHandlesSafe H Sc (loc1 ++ (loc2 ++ hs)) := by
-    simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
-  have hAll : ∀ x ∈ loc1 ++ (loc2 ++ hs), Scur x := fun x hx => by
-    simp only [List.mem_append] at hx
-    rcases hx with h1 | h2 | h3
-    · exact hloc x (List.mem_append_left _ h1)
-    · exact hloc x (List.mem_append_right _ h2)
-    · exact hS x (hhs x h3)
-  simpa [List.append_assoc] using hf.2.2 Sc loc1 (loc2 ++ hs) hfpH (fun _ hp => hS _ (hSc _ hp))
-    hAll hPrev
+  refine ⟨h.1.trans (hf.1.1.anti hS), fun Sc hs hfp hSc hhs hSafe => ?_,
+    (fun _ hc => by cases hc), fun x hx => ?_⟩
+  · have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
+    have hPrev : LkHandlesSafe H Sc (loc1 ++ (loc2 ++ hs)) := by
+      simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
+    have hAll : ∀ x ∈ loc1 ++ (loc2 ++ hs), Scur x := fun x hx => by
+      simp only [List.mem_append] at hx
+      rcases hx with h1 | h2 | h3
+      · exact hloc x (List.mem_append_left _ h1)
+      · exact hloc x (List.mem_append_right _ h2)
+      · exact hS x (hhs x h3)
+    simpa [List.append_assoc] using hf.2.2 Sc loc1 (loc2 ++ hs) hfpH (fun _ hp => hS _ (hSc _ hp))
+      hAll hPrev
+  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons] at hx
+    rcases hx with h1 | rfl | h2
+    · exact lkLiveObjAtH_mono_on hf.1.1 (hloc x (List.mem_append_left _ h1))
+        (h.2.2.2 x (by simp [h1]))
+    · exact lkDecDropSafe_liveObjAtH hf.2.1
+    · exact lkLiveObjAtH_mono_on hf.1.1 (hloc x (List.mem_append_right _ h2))
+        (h.2.2.2 x (by simp [h2]))
 
 theorem ownedStateC_to_ret {S0 Scur H0 H H' loc r}
     (h : OwnedStateC S0 H0 H loc) (hS : ∀ p, S0 p → Scur p) (hloc : ∀ x ∈ loc, Scur x)
     (hf : FreshOwnedH H H' Scur r) : OwnedStateRetC S0 H0 H' loc (some r) := by
   have hB := ownedStateRetC_borrow h hS hloc (fun _ hc => by cases hc) hf.1
-  refine ⟨hB.1, hB.2.1, fun r' hr' Sc hs1 hs2 hfp hSc hhs hSafe => ?_⟩
-  cases hr'
-  have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
-  have hPrev : LkHandlesSafe H Sc ((loc ++ hs1) ++ hs2) := by
-    simpa [List.append_assoc] using h.2.1 Sc (hs1 ++ hs2) hfp hSc hhs hSafe
-  have hAll : ∀ x ∈ (loc ++ hs1) ++ hs2, Scur x := fun x hx => by
-    simp only [List.mem_append] at hx
-    rcases hx with (h1 | h2) | h3
-    · exact hloc x h1
-    · exact hS x (hhs x (List.mem_append_left _ h2))
-    · exact hS x (hhs x (List.mem_append_right _ h3))
-  simpa [List.append_assoc] using hf.2.2 Sc (loc ++ hs1) hs2 hfpH (fun _ hp => hS _ (hSc _ hp))
-    hAll hPrev
+  refine ⟨hB.1, hB.2.1, fun r' hr' Sc hs1 hs2 hfp hSc hhs hSafe => ?_, fun x hx => ?_⟩
+  · cases hr'
+    have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
+    have hPrev : LkHandlesSafe H Sc ((loc ++ hs1) ++ hs2) := by
+      simpa [List.append_assoc] using h.2.1 Sc (hs1 ++ hs2) hfp hSc hhs hSafe
+    have hAll : ∀ x ∈ (loc ++ hs1) ++ hs2, Scur x := fun x hx => by
+      simp only [List.mem_append] at hx
+      rcases hx with (h1 | h2) | h3
+      · exact hloc x h1
+      · exact hS x (hhs x (List.mem_append_left _ h2))
+      · exact hS x (hhs x (List.mem_append_right _ h3))
+    simpa [List.append_assoc] using hf.2.2 Sc (loc ++ hs1) hs2 hfpH (fun _ hp => hS _ (hSc _ hp))
+      hAll hPrev
+  · simp only [Option.toList_some, List.mem_append, List.mem_singleton] at hx
+    rcases hx with h1 | rfl
+    · exact hB.2.2.2 x (by simp [h1])
+    · exact lkDecDropSafe_liveObjAtH hf.2.1
+
+theorem ownedStateRetC_liveFootprint {S0 : BitVec 64 → Prop} {H0 H : LkHeapMap}
+    {loc : List (BitVec 64)} {ret : Option (BitVec 64)}
+    (hfp0 : LiveFootprint H0 S0) (hnd : LkHeapNoDanglingH H)
+    (h : OwnedStateRetC S0 H0 H loc ret) :
+    LiveFootprint H (withRootsC H S0 (loc ++ ret.toList)) :=
+  liveFootprint_withRootsC hfp0 h.1 hnd h.2.2.2
+
+theorem ownedStateRetC_tail_liveFootprint {S0 : BitVec 64 → Prop} {H0 H : LkHeapMap}
+    {o : BitVec 64} {rest : List (BitVec 64)} {ret : Option (BitVec 64)}
+    (hfp0 : LiveFootprint H0 S0) (hnd : LkHeapNoDanglingH H)
+    (h : OwnedStateRetC S0 H0 H (o :: rest) ret) :
+    LiveFootprint H (withRootsC H S0 (rest ++ ret.toList)) :=
+  liveFootprint_withRootsC hfp0 h.1 hnd fun x hx =>
+    h.2.2.2 x (by simp only [List.cons_append, List.mem_cons]; exact Or.inr hx)
 
 theorem ownedStateRetC_head_dropSafe {S0 H0 H o rest ret}
     (hfp0 : LiveFootprint H0 S0) (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H)
@@ -392,7 +436,7 @@ theorem ownedStateRetC_head_dropSafe {S0 H0 H o rest ret}
   | some r =>
     have hSafe : LkHandlesSafe H S0 (o :: (rest ++ [r])) := by
       simpa [List.append_assoc] using
-        h.2.2 r rfl S0 [] [] hfp0 (fun _ hp => hp) (fun _ hx => by cases hx) trivial
+        h.2.2.1 r rfl S0 [] [] hfp0 (fun _ hp => hp) (fun _ hx => by cases hx) trivial
     exact lkHandlesSafe_head_dropSafe hwf hnd hSafe
 
 theorem ownedStateRetC_pop_dec {S0 H0 H H' o rest ret}
@@ -402,7 +446,9 @@ theorem ownedStateRetC_pop_dec {S0 H0 H H' o rest ret}
     (hst : LkDecStep (withRootsC H S0 (rest ++ ret.toList)) o H H') :
     OwnedStateRetC S0 H0 H' rest ret := by
   refine ⟨h.1.trans (hst.1.anti fun _ hp => TwoZoneReach.root (Or.inl hp)),
-    fun Sc hs hfp hSc hhs hSafe => ?_, fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_⟩
+    fun Sc hs hfp hSc hhs hSafe => ?_, fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_,
+    fun x hx => lkLiveObjAtH_mono_on hst.1 (withRootsC_mem hx)
+      (h.2.2.2 x (by simp only [List.cons_append, List.mem_cons]; exact Or.inr hx))⟩
   · have hPrev : LkHandlesSafe H Sc (o :: (rest ++ hs)) := h.2.1 Sc hs hfp hSc hhs hSafe
     have hst' : LkDecStep (withRootsC H Sc (rest ++ hs)) o H H' :=
       lkDecStepC_anti (fun _ hp => heapReach_monoC (fun p hr => by
@@ -414,7 +460,7 @@ theorem ownedStateRetC_pop_dec {S0 H0 H H' o rest ret}
     exact lkHandlesSafe_step_tail hwf hnd hwf' hnd' hPrev hst'
   · subst hr
     have hPrev : LkHandlesSafe H Sc (o :: (rest ++ hs1 ++ r :: hs2)) := by
-      simpa [List.append_assoc] using h.2.2 r rfl Sc hs1 hs2 hfp hSc hhs hSafe
+      simpa [List.append_assoc] using h.2.2.1 r rfl Sc hs1 hs2 hfp hSc hhs hSafe
     have hst' : LkDecStep (withRootsC H Sc (rest ++ hs1 ++ r :: hs2)) o H H' :=
       lkDecStepC_anti (fun _ hp => heapReach_monoC (fun p hr => by
         rcases hr with h1 | h2
@@ -438,7 +484,7 @@ theorem ownedStateRetC_prefix_safe {S0 H0 H xs rest ret}
   | some r =>
     have hSafe : LkHandlesSafe H S0 (xs ++ (rest ++ [r])) := by
       simpa [List.append_assoc] using
-        h.2.2 r rfl S0 [] [] hfp0 (fun _ hp => hp) (fun _ hx => by cases hx) trivial
+        h.2.2.1 r rfl S0 [] [] hfp0 (fun _ hp => hp) (fun _ hx => by cases hx) trivial
     exact lkHandlesSafe_split_append hSafe
 
 theorem ownedStateRetC_pop_prefix {S0 H0 H H' xs rest ret}
@@ -446,7 +492,9 @@ theorem ownedStateRetC_pop_prefix {S0 H0 H H' xs rest ret}
     (hst : LkHandlesStepC (fun p => S0 p ∨ p ∈ rest ++ ret.toList) xs H H') :
     OwnedStateRetC S0 H0 H' rest ret := by
   refine ⟨h.1.trans ((lkHandlesStepC_leOn hst).anti fun _ hp => Or.inl hp),
-    fun Sc hs hfp hSc hhs hSafe => ?_, fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_⟩
+    fun Sc hs hfp hSc hhs hSafe => ?_, fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_,
+    fun x hx => lkLiveObjAtH_mono_on (lkHandlesStepC_leOn hst) (Or.inr hx)
+      (h.2.2.2 x (by rw [List.append_assoc]; exact List.mem_append_right xs hx))⟩
   · have hPrev : LkHandlesSafe H Sc (xs ++ (rest ++ hs)) := by
       simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
     have hst' : LkHandlesStepC (fun p => Sc p ∨ p ∈ rest ++ hs) xs H H' :=
@@ -459,7 +507,7 @@ theorem ownedStateRetC_pop_prefix {S0 H0 H H' xs rest ret}
     exact lkHandlesSafe_step_prefix hPrev hst'
   · subst hr
     have hPrev : LkHandlesSafe H Sc (xs ++ (rest ++ hs1 ++ r :: hs2)) := by
-      simpa [List.append_assoc] using h.2.2 r rfl Sc hs1 hs2 hfp hSc hhs hSafe
+      simpa [List.append_assoc] using h.2.2.1 r rfl Sc hs1 hs2 hfp hSc hhs hSafe
     have hst' : LkHandlesStepC (fun p => Sc p ∨ p ∈ rest ++ hs1 ++ r :: hs2) xs H H' :=
       lkHandlesStepC_anti (fun p hp => by
         rcases hp with h1 | h2
@@ -476,41 +524,50 @@ theorem ownedStateRetC_pop_prefix {S0 H0 H H' xs rest ret}
 @[expose] def ConsumeToOwnedC (H H' : LkHeapMap) (S : BitVec 64 → Prop)
     (consumed : List (BitVec 64)) (r : BitVec 64) : Prop :=
   LkHeapLeOn S H H' ∧
-  ∀ (Sc : BitVec 64 → Prop) (hs1 hs2 : List (BitVec 64)),
+  (∀ (Sc : BitVec 64 → Prop) (hs1 hs2 : List (BitVec 64)),
     LiveFootprint H Sc → (∀ p, Sc p → S p) → (∀ x ∈ hs1 ++ hs2, S x) →
     LkHandlesSafe H Sc (consumed ++ hs1 ++ hs2) →
-    LkHandlesSafe H' Sc (hs1 ++ hs2) ∧ LkHandlesSafe H' Sc (hs1 ++ r :: hs2)
+    LkHandlesSafe H' Sc (hs1 ++ hs2) ∧ LkHandlesSafe H' Sc (hs1 ++ r :: hs2)) ∧
+  LkLiveObjAtH H' r
 
 theorem ownedStateC_consume_to_push_at {S0 Scur H0 H H' consumed rest1 rest2 r}
     (h : OwnedStateC S0 H0 H (consumed ++ rest1 ++ rest2))
     (hS : ∀ p, S0 p → Scur p) (hrest : ∀ x ∈ rest1 ++ rest2, Scur x)
     (hc : ConsumeToOwnedC H H' Scur consumed r) : OwnedStateC S0 H0 H' (rest1 ++ r :: rest2) := by
-  refine ⟨h.1.trans (hc.1.anti hS), fun Sc hs hfp hSc hhs hSafe => ?_, fun _ heq => by cases heq⟩
-  have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
-  have hPrev : LkHandlesSafe H Sc (consumed ++ rest1 ++ (rest2 ++ hs)) := by
-    simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
-  have hAll : ∀ x ∈ rest1 ++ (rest2 ++ hs), Scur x := fun x hx => by
-    simp only [List.mem_append] at hx
-    rcases hx with h1 | h2 | h3
-    · exact hrest x (List.mem_append_left _ h1)
-    · exact hrest x (List.mem_append_right _ h2)
-    · exact hS x (hhs x h3)
-  simpa [List.append_assoc] using
-    (hc.2 Sc rest1 (rest2 ++ hs) hfpH (fun _ hp => hS _ (hSc _ hp)) hAll hPrev).2
+  refine ⟨h.1.trans (hc.1.anti hS), fun Sc hs hfp hSc hhs hSafe => ?_,
+    (fun _ heq => by cases heq), fun x hx => ?_⟩
+  · have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
+    have hPrev : LkHandlesSafe H Sc (consumed ++ rest1 ++ (rest2 ++ hs)) := by
+      simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
+    have hAll : ∀ x ∈ rest1 ++ (rest2 ++ hs), Scur x := fun x hx => by
+      simp only [List.mem_append] at hx
+      rcases hx with h1 | h2 | h3
+      · exact hrest x (List.mem_append_left _ h1)
+      · exact hrest x (List.mem_append_right _ h2)
+      · exact hS x (hhs x h3)
+    simpa [List.append_assoc] using
+      (hc.2.1 Sc rest1 (rest2 ++ hs) hfpH (fun _ hp => hS _ (hSc _ hp)) hAll hPrev).2
+  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons] at hx
+    rcases hx with h1 | rfl | h2
+    · exact lkLiveObjAtH_mono_on hc.1 (hrest x (List.mem_append_left _ h1))
+        (h.2.2.2 x (by simp [h1]))
+    · exact hc.2.2
+    · exact lkLiveObjAtH_mono_on hc.1 (hrest x (List.mem_append_right _ h2))
+        (h.2.2.2 x (by simp [h2]))
 
 theorem ownedStateC_consume_to_ret {S0 Scur H0 H H' consumed rest r}
     (h : OwnedStateC S0 H0 H (consumed ++ rest))
     (hS : ∀ p, S0 p → Scur p) (hrest : ∀ x ∈ rest, Scur x)
     (hc : ConsumeToOwnedC H H' Scur consumed r) : OwnedStateRetC S0 H0 H' rest (some r) := by
   refine ⟨h.1.trans (hc.1.anti hS), fun Sc hs hfp hSc hhs hSafe => ?_,
-    fun r' hr' Sc hs1 hs2 hfp hSc hhs hSafe => ?_⟩
+    fun r' hr' Sc hs1 hs2 hfp hSc hhs hSafe => ?_, fun x hx => ?_⟩
   · have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
     have hPrev : LkHandlesSafe H Sc (consumed ++ [] ++ (rest ++ hs)) := by
       simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
     have hAll : ∀ x ∈ ([] : List (BitVec 64)) ++ (rest ++ hs), Scur x := fun x hx => by
       simp only [List.nil_append, List.mem_append] at hx
       exact hx.elim (hrest x) (fun h2 => hS x (hhs x h2))
-    simpa using (hc.2 Sc [] (rest ++ hs) hfpH (fun _ hp => hS _ (hSc _ hp)) hAll hPrev).1
+    simpa using (hc.2.1 Sc [] (rest ++ hs) hfpH (fun _ hp => hS _ (hSc _ hp)) hAll hPrev).1
   · cases hr'
     have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
     have hPrev : LkHandlesSafe H Sc (consumed ++ (rest ++ hs1) ++ hs2) := by
@@ -522,17 +579,28 @@ theorem ownedStateC_consume_to_ret {S0 Scur H0 H H' consumed rest r}
       · exact hS x (hhs x (List.mem_append_left _ h2))
       · exact hS x (hhs x (List.mem_append_right _ h3))
     simpa [List.append_assoc] using
-      (hc.2 Sc (rest ++ hs1) hs2 hfpH (fun _ hp => hS _ (hSc _ hp)) hAll hPrev).2
+      (hc.2.1 Sc (rest ++ hs1) hs2 hfpH (fun _ hp => hS _ (hSc _ hp)) hAll hPrev).2
+  · simp only [Option.toList_some, List.mem_append, List.mem_singleton] at hx
+    rcases hx with h1 | rfl
+    · exact lkLiveObjAtH_mono_on hc.1 (hrest x h1) (h.2.2.2 x (by simp [h1]))
+    · exact hc.2.2
 
 theorem ownedStateRetC_push_scalar {S0 H0 H loc1 loc2 o ret}
     (hsc : o = 0#64 ∨ isTaggedScalar o = true)
     (h : OwnedStateRetC S0 H0 H (loc1 ++ loc2) ret) :
     OwnedStateRetC S0 H0 H (loc1 ++ o :: loc2) ret := by
-  refine ⟨h.1, fun Sc hs hfp hSc hhs hSafe => ?_, fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_⟩
+  refine ⟨h.1, fun Sc hs hfp hSc hhs hSafe => ?_,
+    fun r hr Sc hs1 hs2 hfp hSc hhs hSafe => ?_, fun x hx => ?_⟩
   · simpa [List.append_assoc] using lkHandlesSafe_insert_scalar hsc
       (by simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe)
   · simpa [List.append_assoc] using lkHandlesSafe_insert_scalar hsc
-      (by simpa [List.append_assoc] using h.2.2 r hr Sc hs1 hs2 hfp hSc hhs hSafe)
+      (by simpa [List.append_assoc] using h.2.2.1 r hr Sc hs1 hs2 hfp hSc hhs hSafe)
+  · simp only [List.mem_append, List.mem_cons] at hx
+    rcases hx with (h1 | rfl | h2) | h3
+    · exact h.2.2.2 x (by simp [h1])
+    · exact hsc.elim Or.inl (fun hs => Or.inr (Or.inl hs))
+    · exact h.2.2.2 x (by simp [h2])
+    · exact h.2.2.2 x (by simp [h3])
 
 theorem ownedStateC_push_scalar {S0 H0 H loc1 loc2 o}
     (hsc : o = 0#64 ∨ isTaggedScalar o = true) (h : OwnedStateC S0 H0 H (loc1 ++ loc2)) :
@@ -541,45 +609,57 @@ theorem ownedStateC_push_scalar {S0 H0 H loc1 loc2 o}
 theorem freshOwnedH_to_ownedStateC {S0 H0 H r} (h : FreshOwnedH H0 H S0 r) :
     OwnedStateC S0 H0 H [r] :=
   ⟨h.1.1, fun Sc hs hfp hSc hhs hSafe => h.2.2 Sc [] hs hfp hSc hhs hSafe,
-   fun _ hc => by cases hc⟩
+   (fun _ hc => by cases hc),
+   fun _ hx => by simp at hx; subst hx; exact lkDecDropSafe_liveObjAtH h.2.1⟩
 
 /-- `SF-C2`-aligned `ScopedLctxCtx` binder-push ownership (`lk_lctx_mk_{c,l}decl_fresh`). -/
 @[expose] def LctxPushOwnedC (H H' : LkHeapMap) (S : BitVec 64 → Prop)
     (head fv head' : BitVec 64) : Prop :=
   LkHeapExt H H' ∧
-  ∀ (Sc : BitVec 64 → Prop) (hs1 hs2 hs3 : List (BitVec 64)),
+  (∀ (Sc : BitVec 64 → Prop) (hs1 hs2 hs3 : List (BitVec 64)),
     LiveFootprint H Sc → (∀ p, Sc p → S p) → (∀ x ∈ hs1 ++ hs2 ++ hs3, S x) →
     LkHandlesSafe H Sc (hs1 ++ hs2 ++ head :: hs3) →
-    LkHandlesSafe H' Sc (hs1 ++ fv :: hs2 ++ head' :: hs3)
+    LkHandlesSafe H' Sc (hs1 ++ fv :: hs2 ++ head' :: hs3)) ∧
+  LkLiveObjAtH H' fv ∧ LkLiveObjAtH H' head'
 
 theorem ownedStateC_lctx_push {S0 Scur H0 H H' loc1 loc2 head fv head'}
     (h : OwnedStateC S0 H0 H (loc1 ++ loc2 ++ [head]))
     (hS : ∀ p, S0 p → Scur p) (hloc : ∀ x ∈ loc1 ++ loc2, Scur x)
     (hp : LctxPushOwnedC H H' Scur head fv head') :
     OwnedStateC S0 H0 H' (loc1 ++ fv :: loc2 ++ [head']) := by
-  refine ⟨h.1.trans hp.1.1.to_on, fun Sc hs hfp hSc hhs hSafe => ?_, fun _ hc => by cases hc⟩
-  have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
-  have hPrev : LkHandlesSafe H Sc (loc1 ++ loc2 ++ head :: hs) := by
-    simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
-  have hAll : ∀ x ∈ loc1 ++ loc2 ++ hs, Scur x := fun x hx => by
-    simp only [List.mem_append] at hx
-    rcases hx with (h1 | h2) | h3
-    · exact hloc x (List.mem_append_left _ h1)
-    · exact hloc x (List.mem_append_right _ h2)
-    · exact hS x (hhs x h3)
-  simpa [List.append_assoc] using hp.2 Sc loc1 loc2 hs hfpH (fun _ hx => hS _ (hSc _ hx))
-    hAll hPrev
+  refine ⟨h.1.trans hp.1.1.to_on, fun Sc hs hfp hSc hhs hSafe => ?_,
+    (fun _ hc => by cases hc), fun x hx => ?_⟩
+  · have hfpH := liveFootprint_mono_on hfp (h.1.anti hSc)
+    have hPrev : LkHandlesSafe H Sc (loc1 ++ loc2 ++ head :: hs) := by
+      simpa [List.append_assoc] using h.2.1 Sc hs hfp hSc hhs hSafe
+    have hAll : ∀ x ∈ loc1 ++ loc2 ++ hs, Scur x := fun x hx => by
+      simp only [List.mem_append] at hx
+      rcases hx with (h1 | h2) | h3
+      · exact hloc x (List.mem_append_left _ h1)
+      · exact hloc x (List.mem_append_right _ h2)
+      · exact hS x (hhs x h3)
+    simpa [List.append_assoc] using hp.2.1 Sc loc1 loc2 hs hfpH (fun _ hx => hS _ (hSc _ hx))
+      hAll hPrev
+  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons,
+      List.not_mem_nil, or_false] at hx
+    rcases hx with (h1 | rfl | h2) | rfl
+    · exact lkLiveObjAtH_mono_on (S := fun _ => True) hp.1.1.to_on trivial
+        (h.2.2.2 x (by simp [h1]))
+    · exact hp.2.2.1
+    · exact lkLiveObjAtH_mono_on (S := fun _ => True) hp.1.1.to_on trivial
+        (h.2.2.2 x (by simp [h2]))
+    · exact hp.2.2.2
 
 theorem ownedStateRetC_finish {S0 H0 H r}
     (hfp0 : LiveFootprint H0 S0) (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H)
     (h : OwnedStateRetC S0 H0 H [] (some r)) : FreshOwnedH H0 H S0 r := by
   have hSafeR : LkHandlesSafe H S0 [r] := by
-    simpa using h.2.2 r rfl S0 [] [] hfp0 (fun _ hp => hp) (fun _ hx => by cases hx) trivial
+    simpa using h.2.2.1 r rfl S0 [] [] hfp0 (fun _ hp => hp) (fun _ hx => by cases hx) trivial
   have hDropR : LkDecDropSafe H S0 r :=
     lkDecDropSafe_anti (fun _ hp => TwoZoneReach.root (Or.inl hp))
       (lkHandlesSafe_head_dropSafe hwf hnd hSafeR)
   exact ⟨⟨h.1, h.2.1⟩, hDropR, fun Sc hs1 hs2 hfp hSc hhs hsSafe => by
-    simpa [List.append_assoc] using h.2.2 r rfl Sc hs1 hs2 hfp hSc hhs hsSafe⟩
+    simpa [List.append_assoc] using h.2.2.1 r rfl Sc hs1 hs2 hfp hSc hhs hsSafe⟩
 
 /-! ## 5. Polymorphic-`Frame` 19-Rule `TcLowerDeepInferCastB` & `TcInferCastBLowerExt` -/
 
@@ -746,7 +826,7 @@ structure TcLowerDeepInferCastB (Frame : Type) (InBound : Nat → Prop) (bud : V
         TcInferPostCastB19 InBound bud env oc lkenv lps v H' Δ (.proj sn idx pe) r) →
       Q (ok, r, err, ()) m') →
     leanTcInferProjSpec Γc (rt, tc, e, io, ()) m Q (fun _ _ _ _ => False)
-  inst1_app_sound : ∀ H S Fr Δ lps k fb arg nm domE bodyE bi fE aE f' a' A' A2' B' u m
+  inst1_app_sound : ∀ H S Fr Δ lps k fb arg nm domE bodyE bi fE aE f' a' A' A2' B' uPi u m
     (Q : Post t1), okV lps → invH H Fr Δ lps k m → LiveFootprint H S →
     LiveExprIn H fb bodyE → LiveExprIn H arg aE →
     lkExprLC (.forallE nm domE bodyE bi) → lkExprLC aE →
@@ -754,6 +834,8 @@ structure TcLowerDeepInferCastB (Frame : Type) (InBound : Nat → Prop) (bud : V
     TrExprCastB InBound bud env oc lkenv lps v Δ fE f' →
     TrExprCastB InBound bud env oc lkenv lps v Δ aE a' →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx f' (.forallE A' B') →
+    InBound (uPi.eval v) →
+    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx (.forallE A' B') (.sort uPi) →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' A2' → InBound (u.eval v) →
     IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx A2' A' (.sort u) →
     (∀ res H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
@@ -792,8 +874,6 @@ structure TcInferCastBLowerExt (Frame : Type) (InBound : Nat → Prop) (bud : VB
   invH_frUpd_congr : ∀ {H Fr ext head P Q Δ lps k m}, (∀ m', P m' → Q m') →
     invH H (frUpd Fr ext head P) Δ lps k m → invH H (frUpd Fr ext head Q) Δ lps k m
   -- Heap / AST invariants
-  invHeap : LkHeapMap → Prop
-  invH_heap : ∀ {H Fr Δ lps k m}, invH H Fr Δ lps k m → invHeap H
   invH_wf : ∀ {H Fr Δ lps k m}, invH H Fr Δ lps k m →
     LkHeapWf H ∧ LkHeapNoDanglingH H ∧ LkLiveObjAtH H (headOf Fr)
   invH_frUpd_head_live : ∀ {H Fr ext head P Δ lps k m},
@@ -826,11 +906,12 @@ structure TcInferCastBLowerExt (Frame : Type) (InBound : Nat → Prop) (bud : VB
           ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
             invH H' (frUpd Fr ext' sh P') Δ lps k' m''
   -- Exact RC & diagnostics externs (`SF-C2`-aligned `BorrowStepH`/`FreshOwnedH`/`LkDecDropSafe`)
-  inc_ok : ∀ H Fr Δ lps k o m (Q : Post []), invH H Fr Δ lps k m → LkLiveObjAtH H o →
-    (∀ H' m', LkHeapExt H H' → (∀ S, FreshOwnedH H H' S o) → invH H' Fr Δ lps k m' → Q () m') →
+  inc_ok : ∀ H S Fr Δ lps k o m (Q : Post []), invH H Fr Δ lps k m →
+    LiveFootprint H S → LkLiveObjAtH H o →
+    (∀ H' m', BorrowStepH S H H' → FreshOwnedH H H' S o → invH H' Fr Δ lps k m' → Q () m') →
     Γext "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
   dec_ok : ∀ H S Fr Δ lps k o m (Q : Post [i32]), invH H Fr Δ lps k m →
-    LkDecDropSafe H S o →
+    LiveFootprint H S → LkDecDropSafe H S o →
     (∀ r H' m', LkDecStep S o H H' → invH H' Fr Δ lps k m' → Q r m') →
     Γext "lk_dec" t2 [i32] (rt, o, ()) m Q (fun _ _ _ _ => False)
   setErr_ok : ∀ H Fr Δ lps k c e1 e2 nm m (Q : Post []), invH H Fr Δ lps k m →
@@ -974,7 +1055,7 @@ structure TcInferCastBLowerExt (Frame : Type) (InBound : Nat → Prop) (bud : VB
         LiveExprIn H' r (.proj sn idx peE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_proj" t4 t1 (rt, snP, bi, peP, ()) m Q (fun _ _ _ _ => False)
   mkSort_ok : ∀ H S Fr Δ lps k u uE m (Q : Post t1), invH H Fr Δ lps k m →
-    LiveLevelIn H u uE → LkDecDropSafe H S u →
+    LiveLevelIn H u uE → uE.DepthBounded → LkDecDropSafe H S u →
     (∀ r H' m', invH H' Fr Δ lps k m' →
       (r = 0#64 → LkDecStep S u H H') →
       (r ≠ 0#64 → ConsumeToOwnedC H H' S [u] r ∧ LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
@@ -982,10 +1063,11 @@ structure TcInferCastBLowerExt (Frame : Type) (InBound : Nat → Prop) (bud : VB
   levelMkIMax_ok : ∀ H S Fr Δ lps k uP vP uE vE u' v' m (Q : Post t1),
     LiveFootprint H S → invH H Fr Δ lps k m →
     LiveLevelIn H uP uE → LiveLevelIn H vP vE →
+    uE.DepthBounded → vE.DepthBounded →
     lkLevelToVLevel lps uE = some u' → lkLevelToVLevel lps vE = some v' →
     (∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-        ∃ wE w', LiveLevelIn H' r wE ∧ lkLevelToVLevel lps wE = some w' ∧
+        ∃ wE w', LiveLevelIn H' r wE ∧ wE.DepthBounded ∧ lkLevelToVLevel lps wE = some w' ∧
           ∀ ρ, wE.eval ρ = (LkLevel.imax uE vE).eval ρ) → Q (r, ()) m') →
     Γext "lk_level_mk_imax" t4 t1 (rt, pool, uP, vP, ()) m Q (fun _ _ _ _ => False)
   instLParams_ok : ∀ H S Fr Δ lps k cty ps ls eE psN lvls us' m (Q : Post t1),
@@ -1178,12 +1260,12 @@ structure TcInferCastBLowerExt (Frame : Type) (InBound : Nat → Prop) (bud : VB
 
 /-! ## 6. Reusable Polymorphic-`Frame` CPS Combinators & ListRel Helpers -/
 
-/-- Heap-reachable `LkExpr` domain induced by `hl.invHeap`. -/
+/-- Context-linked heap-reachable `LkExpr` domain induced by `invH`. -/
 @[expose] def TcInferCastBLowerExt.domExpr
     {Frame InBound bud env oc lkenv v rt pool st tc invH Γext}
-    (hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
-    (eE : LkExpr) : Prop :=
-  ∃ H p, hl.invHeap H ∧ LiveExprIn H p eE
+    (_hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
+    (Δ : VLCtx) (eE : LkExpr) : Prop :=
+  ∃ H Fr lps k m p, invH H Fr Δ lps k m ∧ LiveExprIn H p eE
 
 theorem liveLevelIn_liveObjAtH {H : LkHeapMap} {p : BitVec 64} {u : LkLevel}
     (h : LiveLevelIn H p u) : LkLiveObjAtH H p := by
@@ -1335,7 +1417,8 @@ theorem castBAdoptTcRes {Frame InBound bud env oc lkenv v rt pool st tc invH Γe
     · rw [ite_eq_left hr]
       have hF := hFresh hr
       have ⟨hwf1, hnd1, _⟩ := hl.invH_wf hm
-      ecallC hext hl.dec_ok H S Fr Δ lps k raw m _ hm hF.2.1 fun _ H' m2 hst hm2 => ?_
+      ecallC hext hl.dec_ok H S Fr Δ lps k raw m _ hm (liveFootprint_mono_on hfp0 hF.1.1)
+        hF.2.1 fun _ H' m2 hst hm2 => ?_
       have ⟨hwf2, hnd2, _⟩ := hl.invH_wf hm2
       exact castB_ex_rd32 (hl.inv_ptrs hm2).2.2.2.2.2 fun e2 =>
         herr e2 H' m2 (freshOwnedH_drop_to_borrow hfp0 hwf1 hnd1 hwf2 hnd2 hF hst) hm2
@@ -1378,12 +1461,12 @@ theorem castBNameEq {Frame InBound bud env oc lkenv v rt pool st tc invH Γext �
 
 theorem castBLctxSave {Frame InBound bud env oc lkenv v rt pool st tc invH Γext Γc}
     (hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
-    (hext : ExtSub Γext Γc) {H Fr k Δ lps m} {cont : BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    (hm : invH H Fr Δ lps k m)
-    (hk : ∀ sn H1 m1, LkHeapExt H H1 → (∀ S, FreshOwnedH H H1 S (hl.headOf Fr)) →
+    (hext : ExtSub Γext Γc) {H S Fr k Δ lps m} {cont : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    (hfp : LiveFootprint H S) (hSh : S (hl.headOf Fr)) (hm : invH H Fr Δ lps k m)
+    (hk : ∀ sn H1 m1, BorrowStepH S H H1 → FreshOwnedH H H1 S (hl.headOf Fr) →
       LkLiveObjAtH H1 (hl.headOf Fr) → invH H1 Fr Δ lps k m1 →
-      (∀ H' ext' head' P' Δ' k' m' (S : BitVec 64 → Prop),
-        HeapClosed H S → S (hl.headOf Fr) → LkHeapLeOn S H H' →
+      (∀ H' ext' head' P' Δ' k' m' (S' : BitVec 64 → Prop),
+        HeapClosed H S' → S' (hl.headOf Fr) → LkHeapLeOn S' H H' →
         invH H' (hl.frUpd Fr ext' head' P') Δ' lps k' m' →
         LkLiveObjAtH H' head' ∧
         ∃ oldN R', (cell64 (tc + 8#64) head' ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
@@ -1397,9 +1480,8 @@ theorem castBLctxSave {Frame InBound bud env oc lkenv v rt pool st tc invH Γext
   have h2 : (cell64 (tc + 16#64) sn ⋆ (cell64 (tc + 8#64) (hl.headOf Fr) ⋆ R)) m := by
     rw [sep_comm (cell64 (tc + 8#64) (hl.headOf Fr)), sep_assoc, sep_comm R] at h1; exact h1
   refine ⟨hl.headOf Fr, _, h1, sn, _, h2, ?_⟩
-  ecallC hext hl.inc_ok H Fr Δ lps k (hl.headOf Fr) m _ hm hlive fun H1 m1 hext1 hfr1 hm1 =>
-    hk sn H1 m1 hext1 hfr1 (lkLiveObjAtH_mono_on (S := fun _ => True) hext1.1.to_on trivial hlive)
-      hm1 hrest
+  ecallC hext hl.inc_ok H S Fr Δ lps k (hl.headOf Fr) m _ hm hfp hlive fun H1 m1 hb1 hfr1 hm1 =>
+    hk sn H1 m1 hb1 hfr1 (lkLiveObjAtH_mono_on hb1.1 hSh hlive) hm1 hrest
 
 theorem castBDecOwned {Frame InBound bud env oc lkenv v rt pool st tc invH Γext Γc}
     (hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
@@ -1412,7 +1494,8 @@ theorem castBDecOwned {Frame InBound bud env oc lkenv v rt pool st tc invH Γext
     cDec Γc rt o cont m := by
   have ⟨hwf, hnd, _⟩ := hl.invH_wf hm
   have hDrop := ownedStateRetC_head_dropSafe hfp0 hwf hnd hOS
-  ecallC hext hl.dec_ok H (withRootsC H S0 (rest ++ ret.toList)) Fr Δ lps k o m _ hm hDrop
+  have hfpCur := ownedStateRetC_tail_liveFootprint hfp0 hnd hOS
+  ecallC hext hl.dec_ok H (withRootsC H S0 (rest ++ ret.toList)) Fr Δ lps k o m _ hm hfpCur hDrop
     fun _ H' m' hst hm' => ?_
   have ⟨hwf', hnd', _⟩ := hl.invH_wf hm'
   exact hc H' m' hst.1 (ownedStateRetC_pop_dec hwf hnd hwf' hnd' hOS hst) hm'
@@ -1456,10 +1539,12 @@ theorem castBLctxRestoreOwned {Frame InBound bud env oc lkenv v rt pool st tc in
   have ⟨hwf', hnd', _⟩ := hl.invH_wf hm
   have hDrop : LkDecDropSafe H' (withRootsC H' S0 ([] ++ ret.toList)) head' :=
     ownedStateRetC_head_dropSafe hfp0 hwf' hnd' hOS
+  have hfpCur : LiveFootprint H' (withRootsC H' S0 ([] ++ ret.toList)) :=
+    ownedStateRetC_tail_liveFootprint hfp0 hnd' hOS
   obtain ⟨_, oldN, R', hmem, hupd⟩ := hrest H' ext' head' P' Δ' k m S0 hfp0.1 hSh hOS.1 hm
   refine ⟨head', oldN, R', hmem, fun m1 hm1 => ?_⟩
   ecallC hext hl.dec_ok H' (withRootsC H' S0 ([] ++ ret.toList))
-    (hl.frUpd Fr ext' (hl.headOf Fr) P') Δ lps k head' m1 _ (hupd m1 hm1) hDrop
+    (hl.frUpd Fr ext' (hl.headOf Fr) P') Δ lps k head' m1 _ (hupd m1 hm1) hfpCur hDrop
     fun _ H'' m2 hst hm2 => ?_
   have ⟨hwf'', hnd'', _⟩ := hl.invH_wf hm2
   exact hc H'' m2 (by simpa using hst.1) (ownedStateRetC_pop_dec hwf' hnd' hwf'' hnd'' hOS hst) hm2
@@ -1468,7 +1553,8 @@ theorem castBObjVecPush {Frame InBound bud env oc lkenv v rt pool st tc invH Γe
     (hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
     (hext : ExtSub Γext Γc) {H S Fr extBase head P k Δ lps data sz cap o m} {capB : Nat}
     {ptrs : List (BitVec 64)} {onFail onOk : BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    (hnone : cap ≠ 0#64 → extBase data = none) (hDropO : LkDecDropSafe H S o)
+    (hnone : cap ≠ 0#64 → extBase data = none)
+    (hfp : LiveFootprint H S) (hDropO : LkDecDropSafe H S o)
     (hm : invH H (hl.frUpd Fr (allocMapAdd extBase data cap capB) head
       (u64VecMem data sz cap capB ptrs ⋆ P)) Δ lps k m)
     (hfail : ∀ H' m', LkDecStep S o H H' →
@@ -1516,7 +1602,7 @@ theorem castBObjVecPush {Frame InBound bud env oc lkenv v rt pool st tc invH Γe
       dsimp only
       by_cases hnc0 : nc = 0#64
       · rw [ite_eq_left hnc0]
-        ecallC hext hl.dec_ok H S _ Δ lps k o m1 _ hm1 hDropO fun _ H' m2 hst' hm2 =>
+        ecallC hext hl.dec_ok H S _ Δ lps k o m1 _ hm1 hfp hDropO fun _ H' m2 hst' hm2 =>
           hfail H' m2 hst' hm2
       · rw [ite_eq_right hnc0]
         obtain ⟨hleNc, hnc8⟩ := hnc hnc0
@@ -1526,7 +1612,7 @@ theorem castBObjVecPush {Frame InBound bud env oc lkenv v rt pool st tc invH Γe
         dsimp only
         by_cases hr0 : raw = 0#64
         · rw [ite_eq_left hr0]
-          ecallC hext hl.dec_ok H S _ Δ lps k o m2 _ (hraw0 hr0) hDropO fun _ H' m3 hst' hm3 =>
+          ecallC hext hl.dec_ok H S _ Δ lps k o m2 _ (hraw0 hr0) hfp hDropO fun _ H' m3 hst' hm3 =>
             hfail H' m3 hst' hm3
         · rw [ite_eq_right hr0]
           obtain ⟨newCapB, _, _, _, _, hrawNone, hm2'⟩ := hrawNe hr0
@@ -1731,6 +1817,9 @@ end
 #assert_std3 ownedStateRetC_borrow
 #assert_std3 ownedStateC_push_fresh
 #assert_std3 ownedStateC_to_ret
+#assert_std3 lkDecDropSafe_liveObjAtH
+#assert_std3 ownedStateRetC_liveFootprint
+#assert_std3 ownedStateRetC_tail_liveFootprint
 #assert_std3 ownedStateRetC_head_dropSafe
 #assert_std3 ownedStateRetC_pop_dec
 #assert_std3 ownedStateRetC_prefix_safe

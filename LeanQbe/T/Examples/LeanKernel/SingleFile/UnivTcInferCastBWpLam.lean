@@ -835,9 +835,11 @@ private theorem inferLambdaLoop_castB
           rw [hΔ'] at hm7'
           have ⟨hwf7, hnd7, _⟩ := hl.invH_wf hm7'
           let S_push := withRootsC H7 S0 (dRaw :: fvPtrs ++ [head'])
+          have hfpPush : LiveFootprint H7 S_push := by
+            simpa [S_push] using ownedStateRetC_tail_liveFootprint hfp0 hnd7 hOS7_fail
           have hDropFv : LkDecDropSafe H7 S_push fvRaw := by
             simpa [S_push] using ownedStateRetC_head_dropSafe hfp0 hwf7 hnd7 hOS7_fail
-          refine castBObjVecPush hl hext (S := S_push) hnoneF hDropFv hm7'
+          refine castBObjVecPush hl hext (S := S_push) hnoneF hfpPush hDropFv hm7'
             (fun H8 m8 hst8 hm8 => ?_) (fun d' c' cB' m8 hdn' hm8 => ?_)
           · have ⟨hwf8, hnd8, _⟩ := hl.invH_wf hm8
             have hOS8 := ownedStateRetC_pop_dec hwf7 hnd7 hwf8 hnd8 hOS7_fail
@@ -1071,7 +1073,7 @@ theorem infer_lambda_castB_of_lower {Frame InBound bud env oc lkenv dom v rt poo
   have hSh0 : S0 (hl.headOf Fr) := withRootsC_mem List.mem_cons_self
   have hSe0 : S0 e0 := withRootsC_mem (List.mem_cons_of_mem _ List.mem_cons_self)
   refine castB_rd64 (hl.inv_ptrs hm).1 <|
-    castBLctxSave hl hext hm fun sn H1 m1 hext1 hfr1 _ hm1 hrest => ?_
+    castBLctxSave hl hext hfp0 hSh0 hm fun sn H1 m1 hb1 hfr1 _ hm1 hrest => ?_
   have hm1' : invH H1 (hl.frUpd Fr (allocMapAdd (hl.extOf Fr) 0#64 0#64 0) (hl.headOf Fr)
       (u64VecMem 0#64 0#64 0#64 0 [] ⋆ emp))
       ⟨vLCtxOfBinders (lamBsV []) ++ Δ.entries⟩ lps k m1 := by
@@ -1082,8 +1084,8 @@ theorem infer_lambda_castB_of_lower {Frame InBound bud env oc lkenv dom v rt poo
     simpa [lamBsV, vLCtxOfBinders] using h2
   have hOS1 : OwnedStateC S0 H H1 ([] ++ [hl.headOf Fr]) :=
     ownedStateC_push_fresh (loc1 := []) (loc2 := []) (ownedStateC_refl S0 H)
-      (fun _ hp => hp) (fun _ hx => by cases hx) (hfr1 S0)
-  have hde1 := liveExprIn_mono_on hext1.1.to_on (heapClosed_true H) trivial hde
+      (fun _ hp => hp) (fun _ hx => by cases hx) hfr1
+  have hde1 := liveExprIn_mono_on hb1.1 hfp0.1 hSe0 hde
   exact ⟨lamDepth (.lam nm dom body bi) + 1,
     inferLambdaLoop_castB hl hmI hext hfp0 hSh0 hrest hInferCore hEnsureSort
       (fun ok r err H' m' hb' hm' hok =>

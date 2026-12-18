@@ -806,9 +806,11 @@ private theorem inferLetPushBinder_castB
     rw [hΔ'] at hm8'
     let loc8 := valRaw :: tyRaw :: fvPtrs ++ [head']
     have ⟨hwf8, hnd8, _⟩ := hl.invH_wf hm8'
+    have hfp8 : LiveFootprint H8 (withRootsC H8 S0 loc8) := by
+      simpa [loc8, List.append_assoc] using ownedStateRetC_tail_liveFootprint hfp0 hnd8 hOS8_fail
     have hDropFv : LkDecDropSafe H8 (withRootsC H8 S0 loc8) fvRaw := by
       simpa [loc8, List.append_assoc] using ownedStateRetC_head_dropSafe hfp0 hwf8 hnd8 hOS8_fail
-    refine castBObjVecPush hl hext (S := withRootsC H8 S0 loc8) hnoneF hDropFv hm8'
+    refine castBObjVecPush hl hext (S := withRootsC H8 S0 loc8) hnoneF hfp8 hDropFv hm8'
       (fun H9 m9 hst9 hm9 => ?_) (fun d' c' cB' m9 hdn' hm9 => ?_)
     · have ⟨hwf9, hnd9, _⟩ := hl.invH_wf hm9
       have hOS9 := ownedStateRetC_pop_dec hwf8 hnd8 hwf9 hnd9 hOS8_fail
@@ -1493,7 +1495,7 @@ theorem infer_let_castB_of_lower {Frame InBound bud env oc lkenv v rt pool st tc
   have hSh0 : S0 (hl.headOf Fr) := withRootsC_mem List.mem_cons_self
   have hSe0 : S0 e0 := withRootsC_mem (List.mem_cons_of_mem _ List.mem_cons_self)
   refine castB_rd64 (hl.inv_ptrs hm).1 <|
-    castBLctxSave hl hext hm fun sn H1 m1 hext1 hfr1 _ hm1 hrest => ?_
+    castBLctxSave hl hext hfp0 hSh0 hm fun sn H1 m1 hb1 hfr1 _ hm1 hrest => ?_
   have hm1' : invH H1 (hl.frUpd Fr (allocMapAdd (hl.extOf Fr) 0#64 0#64 0) (hl.headOf Fr)
       (u64VecMem 0#64 0#64 0#64 0 [] ⋆ emp))
       ⟨vLCtxOfBinders (letBsV []) ++ Δ.entries⟩ lps k m1 := by
@@ -1504,8 +1506,8 @@ theorem infer_let_castB_of_lower {Frame InBound bud env oc lkenv v rt pool st tc
     simpa [letBsV, vLCtxOfBinders] using h2
   have hOS1 : OwnedStateC S0 H H1 ([] ++ [hl.headOf Fr]) :=
     ownedStateC_push_fresh (loc1 := []) (loc2 := []) (ownedStateC_refl S0 H)
-      (fun _ hp => hp) (fun _ hx => by cases hx) (hfr1 S0)
-  have hde1 := liveExprIn_mono_on hext1.1.to_on (heapClosed_true H) trivial hde
+      (fun _ hp => hp) (fun _ hx => by cases hx) hfr1
+  have hde1 := liveExprIn_mono_on hb1.1 hfp0.1 hSe0 hde
   exact ⟨letDepth (.letE nm ty val body nd) + 1,
     inferLetLoop_castB hl hext hfp0 hSh0 hrest hInferCore hEnsureSort hIsDefEq
       (fun ok r err H' m' hb' hm' hok =>

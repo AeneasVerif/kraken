@@ -98,6 +98,7 @@ private inductive PiPeelC (InBound : Nat → Prop) (bud : VBudget) (env : SpecVE
       PiPeelC InBound bud env oc lkenv lps v Δ0 e0E bs (.forallE nm domE bodyE bi) →
       TrExprCastB InBound bud env oc lkenv lps v
         ⟨vLCtxAnonOfBinders (piBsV bs) ++ Δ0.entries⟩ domE A' →
+      uE.DepthBounded →
       lkLevelToVLevel lps uE = some u' →
       InBound (u'.eval v) →
       InBound (u'.eval v + 1) →
@@ -114,10 +115,10 @@ private theorem piPeelC_nil_eq {InBound bud env oc lkenv lps v Δ0 e0E eE}
 private theorem piPeelC_us_valid {InBound bud env oc lkenv lps v Δ0 e0E bs eE}
     (hp : PiPeelC InBound bud env oc lkenv lps v Δ0 e0E bs eE) :
     ∀ (j : Nat) (hj : j < (piUsE bs).length),
-      ∃ u', lkLevelToVLevel lps (piUsE bs)[j] = some u' := by
+      (piUsE bs)[j].DepthBounded ∧ ∃ u', lkLevelToVLevel lps (piUsE bs)[j] = some u' := by
   induction hp with
   | nil => intro _ hj; cases hj
-  | @snoc bs fid nm domE bodyE bi A' uE u' _ _ hlu _ _ _ ih =>
+  | @snoc bs fid nm domE bodyE bi A' uE u' _ _ hdb hlu _ _ _ ih =>
     intro j hj
     simp only [piUsE, List.map_append, List.map_singleton, List.length_append,
       List.length_singleton, List.length_map] at hj ⊢
@@ -128,7 +129,7 @@ private theorem piPeelC_us_valid {InBound bud env oc lkenv lps v Δ0 e0E bs eE}
     · have hjEq : j = bs.length := by omega
       subst hjEq
       have hget : ((bs.map fun x => x.2.2.2.2.2.1) ++ [uE])[bs.length]'(by simp) = uE := by simp
-      rw [hget]; exact ⟨u', hlu⟩
+      rw [hget]; exact ⟨hdb, u', hlu⟩
 
 private theorem piPeelC_wrap {InBound bud env oc lkenv lps v Δ0 e0E bs eE}
     (hIB : InBoundWf InBound) (hp : PiPeelC InBound bud env oc lkenv lps v Δ0 e0E bs eE) :
@@ -167,7 +168,7 @@ private theorem piPeelC_wrap {InBound bud env oc lkenv lps v Δ0 e0E bs eE}
       by simpa [piUsE, piUsV] using hlu,
       by simpa [piUsV] using hBuB, by simpa [piUsV] using hBuBS,
       by simpa [VLCtx.toVCtx, piBsV, vLCtxAnonOfBinders, piUsV] using hT, fun _ _ h => by cases h⟩
-  | @snoc bs fid nm domE bodyE bi A' uE u' hprev hdomOrig hlu hBu' hBu'S hAT ih =>
+  | @snoc bs fid nm domE bodyE bi A' uE u' hprev hdomOrig _ hlu hBu' hBu'S hAT ih =>
     intro e' uBodyE uBody' htr hluB hBuB hBuBS hT
     have hctx : vLCtxAnonOfBinders (piBsV (bs ++ [(fid, nm,
         domE.instantiatePure 0 (piFvs bs) true, bi, A', uE, u')])) ++ Δ0.entries =
@@ -218,26 +219,27 @@ private theorem inferPiImaxLoop_castB {Frame InBound bud env oc lkenv v rt pool 
     {S0 : BitVec 64 → Prop}
     {onDone : BitVec 64 → Mem 64 → Prop} {onErr : BitVec 64 → BitVec 32 → Mem 64 → Prop}
     (hfp0 : LiveFootprint H0 S0) (hUsub : ∀ u ∈ uPtrs, u ∈ tail)
-    (hvalidU : ∀ (j : Nat) (hj : j < usE.length), ∃ u', lkLevelToVLevel lps usE[j] = some u')
+    (hvalidU : ∀ (j : Nat) (hj : j < usE.length),
+      usE[j].DepthBounded ∧ ∃ u', lkLevelToVLevel lps usE[j] = some u')
     (hErr : ∀ rl ec H' m', OwnedStateC S0 H0 H' (rl :: tail) →
       invH H' (hl.frUpd Fr ext head (u64VecMem ud usz uc uCapB uPtrs ⋆ P)) Δ lps k m' →
       onErr rl ec m')
     (hDone : ∀ rLvl wE w' H' m', OwnedStateC S0 H0 H' (rLvl :: tail) →
       invH H' (hl.frUpd Fr ext head (u64VecMem ud usz uc uCapB uPtrs ⋆ P)) Δ lps k m' →
-      LiveLevelIn H' rLvl wE → lkLevelToVLevel lps wE = some w' →
+      LiveLevelIn H' rLvl wE → wE.DepthBounded → lkLevelToVLevel lps wE = some w' →
       (∀ ρ, wE.eval ρ = (usE.foldr LkLevel.imax uBodyE).eval ρ) → onDone rLvl m') :
     ∀ (n : Nat) (H : LkHeapMap) (i rLvl : BitVec 64) (wE : LkLevel) (w' : VLevel) (m : Mem 64),
       i.toNat < n → i.toNat ≤ uPtrs.length → OwnedStateC S0 H0 H (rLvl :: tail) →
       (∀ x ∈ tail, LkLiveObjAtH H x) →
       invH H (hl.frUpd Fr ext head (u64VecMem ud usz uc uCapB uPtrs ⋆ P)) Δ lps k m →
-      ListRel (LiveLevelIn H) uPtrs usE → LiveLevelIn H rLvl wE →
+      ListRel (LiveLevelIn H) uPtrs usE → LiveLevelIn H rLvl wE → wE.DepthBounded →
       lkLevelToVLevel lps wE = some w' →
       (∀ ρ, wE.eval ρ = ((usE.drop i.toNat).foldr LkLevel.imax uBodyE).eval ρ) →
       leanTcInferPiImaxLoop Γc rt tc st ud onDone onErr n i rLvl m := by
   intro n; induction n with
   | zero => intro _ _ _ _ _ _ hlt; exact absurd hlt (Nat.not_lt_zero _)
   | succ n ih =>
-    intro H i rLvl wE w' m hlt hle hOS htailL hm hrelU hdw hlw heval
+    intro H i rLvl wE w' m hlt hle hOS htailL hm hrelU hdw hwDb hlw heval
     dsimp only [leanTcInferPiImaxLoop]
     by_cases hgt : (0#64 : BitVec 64).ult i = true
     · rw [ite_eq_left hgt]
@@ -249,14 +251,14 @@ private theorem inferPiImaxLoop_castB {Frame InBound bud env oc lkenv v rt pool 
       refine castB_rd64 (hl.inv_ptrs hm).2.2.1 (castB_vec_rd64 hl hm hltU ?_)
       have hdUi : LiveLevelIn H uPtrs[(i - 1#64).toNat] usE[(i - 1#64).toNat] :=
         listRel_getElem hrelU hltU hltE
-      obtain ⟨ui', hui'⟩ := hvalidU (i - 1#64).toNat hltE
+      obtain ⟨huiDb, ui', hui'⟩ := hvalidU (i - 1#64).toNat hltE
       have hndH := (hl.invH_wf hm).2.1
       have hfpCur : LiveFootprint H (withRootsC H S0 (rLvl :: tail)) :=
         liveFootprint_withRootsC hfp0 hOS.1 hndH fun x hx =>
           (List.mem_cons.mp hx).elim (fun h => h ▸ liveLevelIn_liveObjAtH hdw) (htailL x)
       ecallP hext hl.levelMkIMax_ok H (withRootsC H S0 (rLvl :: tail)) _ Δ lps k
         uPtrs[(i - 1#64).toNat] rLvl usE[(i - 1#64).toNat] wE ui' w' m _ hfpCur hm hdUi hdw
-        hui' hlw fun nxtRaw H1 m1 hb1 hm1 hnxt => ?_
+        huiDb hwDb hui' hlw fun nxtRaw H1 m1 hb1 hm1 hnxt => ?_
       have hOS1b := ownedStateRetC_borrow hOS (fun _ => withRootsC_left)
         (fun _ hx => withRootsC_mem hx) (fun _ hc => by cases hc) hb1
       have htailL1 : ∀ x ∈ tail, LkLiveObjAtH H1 x := fun x hx =>
@@ -266,7 +268,7 @@ private theorem inferPiImaxLoop_castB {Frame InBound bud env oc lkenv v rt pool 
       refine castBAdoptExpr hl hext hm1
         (fun ec H2 m2 hext2 hm2 => hErr rLvl ec H2 m2 (ownedStateRetC_heapExt hOS1b hext2) hm2)
         fun hnxt0 => ?_
-      obtain ⟨hfNxt, wE', w'', hdw', hlw', hev'⟩ := hnxt hnxt0
+      obtain ⟨hfNxt, wE', w'', hdw', hw'Db, hlw', hev'⟩ := hnxt hnxt0
       have hOS1 : OwnedStateC S0 H0 H1 (rLvl :: nxtRaw :: tail) :=
         ownedStateC_push_fresh (loc1 := [rLvl]) (loc2 := tail) hOS (fun _ => withRootsC_left)
           (fun _ hx => withRootsC_mem hx) hfNxt
@@ -283,13 +285,13 @@ private theorem inferPiImaxLoop_castB {Frame InBound bud env oc lkenv v rt pool 
         have h1 := List.drop_eq_getElem_cons hltE
         rw [show (i - 1#64).toNat + 1 = i.toNat by omega] at h1; exact h1
       exact ih H2 (i - 1#64) nxtRaw wE' w'' m2 (by omega) (by omega) hOS2 htailL2 hm2 hrelU2
-        hdw'2 hlw' fun ρ => by
+        hdw'2 hw'Db hlw' fun ρ => by
           rw [hev' ρ, hdrop, List.foldr_cons]; simp [LkLevel.eval, heval ρ]
     · rw [ite_eq_right hgt]
       have hi0 : i.toNat = 0 := by
         have h := mt BitVec.ult_iff_toNat_lt.mpr (Bool.eq_false_iff.mp (Bool.eq_false_iff.mpr hgt))
         change ¬ (0 < i.toNat) at h; omega
-      exact hDone rLvl wE w' H m hOS hm hdw hlw (by simpa [hi0] using heval)
+      exact hDone rLvl wE w' H m hOS hm hdw hwDb hlw (by simpa [hi0] using heval)
 
 private theorem inferPiExit_castB {Frame InBound bud env oc lkenv dom v rt pool st tc invH Γext Γc}
     (hl : TcInferCastBLowerExt Frame InBound bud env oc lkenv v rt pool st tc invH Γext)
@@ -487,22 +489,31 @@ private theorem inferPiExit_castB {Frame InBound bud env oc lkenv dom v rt pool 
         (fun _ hp => withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
           (List.mem_append_left _ (List.mem_append_left _ hp))))) hrelU3
       ecallP hext hl.ctorGet_ok H4 _ Δcur lps k s (.sort uBodyE) 0#32 m4 _ hm4 hds rfl
-        fun sl m5 hm5 _ hsl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
+        fun sl m5 hm5 hclSl hsl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
       have hdSl4 : LiveLevelIn H4 sl uBodyE := hsl rfl uBodyE rfl
-      ecallP hext hl.inc_ok H4 _ Δcur lps k sl m5 _ hm5 (liveLevelIn_liveObjAtH hdSl4)
-        fun H6 m6 hext6 hfrSl hm6 => ?_
+      have hBodyDb : uBodyE.DepthBounded := by obtain ⟨_, _, _, hdb⟩ := hds; exact hdb
       let tail := s :: loc2
+      have hfp4 : LiveFootprint H4 (withRootsC H4 S0 tail) := by
+        simpa [tail] using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm5).2.1 hOS4
+      ecallP hext hl.inc_ok H4 (withRootsC H4 S0 tail) _ Δcur lps k sl m5 _ hm5 hfp4
+        (liveLevelIn_liveObjAtH hdSl4) fun H6 m6 hb6 hfrSl hm6 => ?_
       have hOS6 : OwnedStateC S0 H0 H6 (sl :: tail) :=
         ownedStateC_push_fresh (loc1 := []) (loc2 := tail) hOS4 (fun _ => withRootsC_left)
-          (fun _ hx => withRootsC_mem hx) (hfrSl (withRootsC H4 S0 tail))
-      have hds6 := liveExprIn_mono_on hext6.1.to_on (heapClosed_true H4) trivial hds
-      have hdbt6 := liveExprIn_mono_on hext6.1.to_on (heapClosed_true H4) trivial hdbt4
-      have hdB6 := liveExprIn_mono_on hext6.1.to_on (heapClosed_true H4) trivial hdB4
-      have hdSl6 := liveLevelIn_mono_on hext6.1.to_on (heapClosed_true H4) trivial hdSl4
-      have hrelF6 := listRel_liveExpr_mono_on hext6.1.to_on (heapClosed_true H4)
-        (fun _ _ => trivial) hrelF4
-      have hrelU6 := listRel_liveLevel_mono_on hext6.1.to_on (heapClosed_true H4)
-        (fun _ _ => trivial) hrelU4
+          (fun _ hx => withRootsC_mem hx) hfrSl
+      have hds6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H4 S0 tail)
+        (withRootsC_mem List.mem_cons_self) hds
+      have hdbt6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H4 S0 tail)
+        (withRootsC_mem (List.mem_cons_of_mem _ List.mem_cons_self)) hdbt4
+      have hdB6 := liveExprIn_mono_on hb6.1 (withRootsC_closed H4 S0 tail)
+        (withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))) hdB4
+      have hdSl6 := liveLevelIn_mono_on hb6.1 (withRootsC_closed H4 S0 tail)
+        (hclSl _ (withRootsC_closed H4 S0 tail) (withRootsC_mem List.mem_cons_self)) hdSl4
+      have hrelF6 := listRel_liveExpr_mono_on hb6.1 (withRootsC_closed H4 S0 tail)
+        (fun _ hp => withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+          (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _ hp)))))) hrelF4
+      have hrelU6 := listRel_liveLevel_mono_on hb6.1 (withRootsC_closed H4 S0 tail)
+        (fun _ hp => withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+          (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ hp)))))) hrelU4
       have htrOrig : TrExprCastB InBound bud env oc lkenv lps v
           ⟨vLCtxAnonOfBinders (piBsV bs) ++ Δ0.entries⟩ eE e' := by
         have habs := trExprCastB_abstract_fvars hndV hbBvr htrB
@@ -591,14 +602,14 @@ private theorem inferPiExit_castB {Frame InBound bud env oc lkenv dom v rt pool 
         (fun rl ec H' m' hOS' hm' =>
           hCleanTail rl H' m' (false, 0#64, ec, ()) none hOS' (fun hc => by cases hc) hm'
             fun _ _ hc => by cases hc)
-        (fun rLvl wE w' H7 m7 hOS7 hm7 hdw7 hlw7 heval => ?_)
+        (fun rLvl wE w' H7 m7 hOS7 hm7 hdw7 hwDb7 hlw7 heval => ?_)
         (fs.toNat + 1) H6 fs sl uBodyE uBody' m6 (Nat.lt_succ_self _) (by omega) hOS6 htailL6
-        (frUpd_swap_vecs hl hm6) hrelU6 hdSl6 hluB (fun _ => by rw [hdropEmpty]; rfl)⟩
+        (frUpd_swap_vecs hl hm6) hrelU6 hdSl6 hBodyDb hluB (fun _ => by rw [hdropEmpty]; rfl)⟩
       have ⟨hwf7, hnd7, _⟩ := hl.invH_wf hm7
       have hDropLvl : LkDecDropSafe H7 (withRootsC H7 S0 tail) rLvl := by
         simpa [tail, loc2, loc1, loc0, List.append_assoc] using
           ownedStateRetC_head_dropSafe hfp0 hwf7 hnd7 hOS7
-      ecallP hext hl.mkSort_ok H7 (withRootsC H7 S0 tail) _ Δcur lps k rLvl wE m7 _ hm7 hdw7
+      ecallP hext hl.mkSort_ok H7 (withRootsC H7 S0 tail) _ Δcur lps k rLvl wE m7 _ hm7 hdw7 hwDb7
         hDropLvl fun resRaw H8 m8 hm8 hoom8 hres8 => ?_
       dsimp only [mAdoptExpr]
       by_cases hres0 : resRaw = 0#64
@@ -729,23 +740,32 @@ private theorem inferPiAfterSort_castB {Frame InBound bud env oc lkenv v rt pool
   let Δcur : VLCtx := ⟨vLCtxOfBinders (piBsV bs) ++ Δ0.entries⟩
   let dE := domE.instantiatePure 0 (piFvs bs) true
   ecallP hext hl.ctorGet_ok H5 _ Δcur lps k s1 (.sort uE) 0#32 m5 _ hm5 hds1 rfl
-    fun uP m6 hm6 _ huP _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
+    fun uP m6 hm6 hclU huP _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
   have hdU5 : LiveLevelIn H5 uP uE := huP rfl uE rfl
-  ecallP hext hl.inc_ok H5 _ Δcur lps k uP m6 _ hm6 (liveLevelIn_liveObjAtH hdU5)
-    fun H7 m7 hext7 hfrU hm7 => ?_
-  have hde7 := liveExprIn_mono_on hext7.1.to_on (heapClosed_true H5) trivial hde5
-  have hdD7 := liveExprIn_mono_on hext7.1.to_on (heapClosed_true H5) trivial hdD5
-  have hddt7 := liveExprIn_mono_on hext7.1.to_on (heapClosed_true H5) trivial hddt5
-  have hds17 := liveExprIn_mono_on hext7.1.to_on (heapClosed_true H5) trivial hds1
-  have hdU7 := liveLevelIn_mono_on hext7.1.to_on (heapClosed_true H5) trivial hdU5
-  have hrelF7 := listRel_liveExpr_mono_on hext7.1.to_on (heapClosed_true H5)
-    (fun _ _ => trivial) hrelF5
-  have hrelU7 := listRel_liveLevel_mono_on hext7.1.to_on (heapClosed_true H5)
-    (fun _ _ => trivial) hrelU5
+  have huEDb : uE.DepthBounded := by obtain ⟨_, _, _, hdb⟩ := hds1; exact hdb
   let loc5 := s1 :: dt :: dRaw :: (uPtrs ++ fvPtrs ++ [head])
+  have hfp5 : LiveFootprint H5 (withRootsC H5 S0 loc5) := by
+    simpa [loc5] using ownedStateRetC_liveFootprint hfp0 (hl.invH_wf hm6).2.1 hOS5
+  ecallP hext hl.inc_ok H5 (withRootsC H5 S0 loc5) _ Δcur lps k uP m6 _ hm6 hfp5
+    (liveLevelIn_liveObjAtH hdU5) fun H7 m7 hb7 hfrU hm7 => ?_
+  have hde7 := liveExprIn_mono_on hb7.1 (withRootsC_closed H5 S0 loc5) (withRootsC_left hSe) hde5
+  have hdD7 := liveExprIn_mono_on hb7.1 (withRootsC_closed H5 S0 loc5)
+    (withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))) hdD5
+  have hddt7 := liveExprIn_mono_on hb7.1 (withRootsC_closed H5 S0 loc5)
+    (withRootsC_mem (List.mem_cons_of_mem _ List.mem_cons_self)) hddt5
+  have hds17 := liveExprIn_mono_on hb7.1 (withRootsC_closed H5 S0 loc5)
+    (withRootsC_mem List.mem_cons_self) hds1
+  have hdU7 := liveLevelIn_mono_on hb7.1 (withRootsC_closed H5 S0 loc5)
+    (hclU _ (withRootsC_closed H5 S0 loc5) (withRootsC_mem List.mem_cons_self)) hdU5
+  have hrelF7 := listRel_liveExpr_mono_on hb7.1 (withRootsC_closed H5 S0 loc5)
+    (fun _ hp => withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _ hp)))))) hrelF5
+  have hrelU7 := listRel_liveLevel_mono_on hb7.1 (withRootsC_closed H5 S0 loc5)
+    (fun _ hp => withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ hp)))))) hrelU5
   have hOS7_fail : OwnedStateC S0 H0 H7 (uP :: loc5) :=
     ownedStateC_push_fresh (loc1 := []) (loc2 := loc5) hOS5 (fun _ => withRootsC_left)
-      (fun _ hx => withRootsC_mem hx) (hfrU (withRootsC H5 S0 loc5))
+      (fun _ hx => withRootsC_mem hx) hfrU
   have hOS7_ok : OwnedStateC S0 H0 H7
       (s1 :: dt :: dRaw :: ((uPtrs ++ [uP]) ++ fvPtrs ++ [head])) := by
     simpa [List.append_assoc] using
@@ -765,11 +785,14 @@ private theorem inferPiAfterSort_castB {Frame InBound bud env oc lkenv v rt pool
           · exact withRootsC_mem (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
               (List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))))
           · cases hnil)
-        (hfrU (withRootsC H5 S0 loc5))
+        hfrU
   have ⟨hwf7, hnd7, _⟩ := hl.invH_wf hm7
+  have hfp7 : LiveFootprint H7 (withRootsC H7 S0 loc5) := by
+    simpa using ownedStateRetC_tail_liveFootprint hfp0 hnd7 hOS7_fail
   have hDropU : LkDecDropSafe H7 (withRootsC H7 S0 loc5) uP := by
     simpa using ownedStateRetC_head_dropSafe hfp0 hwf7 hnd7 hOS7_fail
-  refine castBObjVecPush hl hext (S := withRootsC H7 S0 loc5) hnoneU hDropU (frUpd_swap_vecs hl hm7)
+  refine castBObjVecPush hl hext (S := withRootsC H7 S0 loc5) hnoneU hfp7 hDropU
+    (frUpd_swap_vecs hl hm7)
     (fun H8 m8 hst8 hm8 => ?_) (fun ud' uc' uCapB' m8 hnu' hm8 => ?_)
   · have ⟨hwf8, hnd8, _⟩ := hl.invH_wf hm8
     have hOS8 := ownedStateRetC_pop_dec hwf7 hnd7 hwf8 hnd8 hOS7_fail (by simpa using hst8)
@@ -901,10 +924,13 @@ private theorem inferPiAfterSort_castB {Frame InBound bud env oc lkenv v rt pool
       rw [hΔ', allocMapAdd_swap hdisjFU'] at hm11'
       let loc11 := s1 :: dt :: dRaw :: ((uPtrs ++ [uP]) ++ fvPtrs ++ [head'])
       have ⟨hwf11, hnd11, _⟩ := hl.invH_wf hm11'
+      have hfp11 : LiveFootprint H11 (withRootsC H11 S0 loc11) := by
+        simpa [loc11, List.append_assoc] using
+          ownedStateRetC_tail_liveFootprint hfp0 hnd11 hOS11_fail
       have hDropFv : LkDecDropSafe H11 (withRootsC H11 S0 loc11) fvRaw := by
         simpa [loc11, List.append_assoc] using
           ownedStateRetC_head_dropSafe hfp0 hwf11 hnd11 hOS11_fail
-      refine castBObjVecPush hl hext (S := withRootsC H11 S0 loc11) hnoneF' hDropFv hm11'
+      refine castBObjVecPush hl hext (S := withRootsC H11 S0 loc11) hnoneF' hfp11 hDropFv hm11'
         (fun H12 m12 hst12 hm12 => ?_) (fun fd' fc' fCapB' m12 hnf12 hm12 => ?_)
       · rw [allocMapAdd_swap (fun h1 h2 => (hdisjFU' h2 h1).symm)] at hm12
         have ⟨hwf12, hnd12, _⟩ := hl.invH_wf hm12
@@ -1000,7 +1026,7 @@ private theorem inferPiAfterSort_castB {Frame InBound bud env oc lkenv v rt pool
             (vLCtxToVCtx (vLCtxAnonOfBinders (piBsV bs) ++ Δ0.entries)) A' (.sort u') := by
           simpa [Δcur, VLCtx.toVCtx, vLCtxToVCtx_append, vLCtxToVCtx_ofBinders] using hAU
         have hpeel' : PiPeelC InBound bud env oc lkenv lps v Δ0 e0E bs' bodyE :=
-          .snoc hpeel hdomOrig hlu hBu' hBu'S hAUa
+          .snoc hpeel hdomOrig huEDb hlu hBu' hBu'S hAUa
         have hA' : vLCtxAnonOfBinders (piBsV bs') ++ Δ0.entries =
             (none, .vlam A') :: (vLCtxAnonOfBinders (piBsV bs) ++ Δ0.entries) := by
           simp [bs', piBsV, vLCtxAnonOfBinders, List.reverse_append]
@@ -1294,7 +1320,7 @@ theorem infer_pi_castB_of_lower {Frame InBound bud env oc lkenv dom v rt pool st
   have hSh0 : S0 (hl.headOf Fr) := withRootsC_mem List.mem_cons_self
   have hSe0 : S0 e0 := withRootsC_mem (List.mem_cons_of_mem _ List.mem_cons_self)
   refine castB_rd64 (hl.inv_ptrs hm).1 <|
-    castBLctxSave hl hext hm fun sn H1 m1 hext1 hfr1 _ hm1 hrest => ?_
+    castBLctxSave hl hext hfp0 hSh0 hm fun sn H1 m1 hb1 hfr1 _ hm1 hrest => ?_
   have hm1' : invH H1 (hl.frUpd Fr
       (allocMapAdd (allocMapAdd (hl.extOf Fr) 0#64 0#64 0) 0#64 0#64 0) (hl.headOf Fr)
       (u64VecMem 0#64 0#64 0#64 0 [] ⋆ (u64VecMem 0#64 0#64 0#64 0 [] ⋆ emp)))
@@ -1309,8 +1335,8 @@ theorem infer_pi_castB_of_lower {Frame InBound bud env oc lkenv dom v rt pool st
     simpa [piBsV, vLCtxOfBinders] using h2
   have hOS1 : OwnedStateC S0 H H1 ([] ++ [] ++ [hl.headOf Fr]) :=
     ownedStateC_push_fresh (loc1 := []) (loc2 := []) (ownedStateC_refl S0 H)
-      (fun _ hp => hp) (fun _ hx => by cases hx) (hfr1 S0)
-  have hde1 := liveExprIn_mono_on hext1.1.to_on (heapClosed_true H) trivial hde
+      (fun _ hp => hp) (fun _ hx => by cases hx) hfr1
+  have hde1 := liveExprIn_mono_on hb1.1 hfp0.1 hSe0 hde
   exact ⟨piDepth (.forallE nm dom body bi) + 1,
     inferPiLoop_castB hl hmI hext hfp0 hSh0 hrest hInferCore hEnsureSort
       (fun ok r err H' m' hb' hm' hok =>
