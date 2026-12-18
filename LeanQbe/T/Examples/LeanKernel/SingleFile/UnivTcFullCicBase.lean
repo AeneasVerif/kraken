@@ -24,9 +24,11 @@ engine (`SingleFile/UnivTcFullCic{CastEnv,Cic,Cic2,Cic3,Sound}.lean`):
 
 1. **Universe Bound, Frame, & Locally-Closed AST Predicates**:
    - `InBoundWf` (satisfied by `fun k => k ≤ 8`, `fun _ => True`, and any `SemHierarchy`),
-   - `TcFrame` (`Mem 64 → Prop`),
-   - `lkExprLC` (`e.structLooseBVarRange = 0`) + closure lemmas and runtime `Expr.Data` discharge
-     via `lkCheckNoLooseBVars_data_sound (liveExprIn_bvarBounded ...)`,
+   - polymorphic `(Frame : Type)` threading (no hardcoded `Mem 64 → Prop`),
+   - `lkExprNumObjFields`, `lkExprLC` (`e.structLooseBVarRange = 0`) + closure lemmas and runtime
+     `Expr.Data` discharge via `lkCheckNoLooseBVars_data_sound (liveExprIn_bvarBounded ...)`,
+   - `LkExprLevelsBound` (syntactic universe ceiling for checked inputs: `Sort 0..6` inside
+     `Sort 0..8`, vacuous when `InBound := fun _ => True`),
    - `TrExprCohSub` (recursive `TrExprS` coherence across subexpressions, unconditionally
      discharged on all `.proj`-free expressions by `trExprCohSub_of_noProj`).
 2. **Heap-Indexed Denotations & Handle-Safety Combinators**:
@@ -143,15 +145,22 @@ theorem inBoundWf_of_semHierarchy {InBound : Nat → Prop} (H : SemHierarchy InB
     InBoundWf InBound :=
   ⟨H.inBound_zero, H.inBound_one, fun h1 h2 => H.inBound_down h1 h2⟩
 
-/-- Caller-owned separation-logic frame threaded polymorphically through every cyclic TypeChecker
-call (`ScopedU64Vec` / `ScopedObjVec` buffers, `LkAddDeclTcOps`, decoded declaration arrays, etc.).
--/
-abbrev TcFrame : Type := Mem 64 → Prop
+/-- Number of object-pointer fields of a constructor-backed `LkExpr` node (matching
+`Core/Spec.lean` `LkExpr.Realizes` layout, used to guard `lk_ctor_get` bounds). -/
+@[expose] def lkExprNumObjFields : LkExpr → Nat
+  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .lit _ => 1
+  | .const _ _ | .app _ _ | .mdata _ _ => 2
+  | .lam _ _ _ _ | .forallE _ _ _ _ | .proj _ _ _ => 3
+  | .letE _ _ _ _ _ => 4
 
 /-- Locally-closed kernel expression (`structLooseBVarRange = 0`): closes the Wave-B loose-bvar
 obstruction on `denVOfH` and matches Lean 4's `type_checker.cpp` `has_loose_bvars()` invariant. -/
 @[expose] def lkExprLC (e : LkExpr) : Prop :=
   e.structLooseBVarRange = 0
+
+theorem lkExprLC_of_checkNoLooseBVarsPure {e : LkExpr}
+    (h : Env.AddDeclProofs.lkCheckNoLooseBVarsPure e = true) : lkExprLC e :=
+  beq_iff_eq.mp h
 
 theorem lkExprLC_fvar (id : LkName) : lkExprLC (.fvar id) := rfl
 theorem lkExprLC_sort (u : LkLevel) : lkExprLC (.sort u) := rfl
@@ -881,23 +890,13 @@ theorem tcCheckRuleCastB_mvar_rejected {InBound bud env oc lkenv lps v Δ id ty}
   intro h; cases h
 
 /-- Well-typed expression OR top-boundary `Sort u` (collapses via `tcTypedOrSortCastB_top_iff` to
-plain `∃ T, HasTypeCastB` at `InBound := fun _ => True`, while allowing `Sort 8` inside
-`is_def_eq_proof_irrel` / `is_prop` under `Sort 0..8` with zero `+ 2` universe loss!). -/
+plain `∃ T, HasTypeCastB` at `InBound := fun _ => True`, while allowing `Sort 7`/`Sort 8` inside
+`is_def_eq_proof_irrel` / `is_prop` under `Sort 0..8`). -/
 @[expose] def TcTypedOrSortCastB (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
     (lps : List LkName) (v : Nat → Nat) (Δ : VLCtx) (eE : LkExpr) (e' : VExpr) : Prop :=
   (∃ T, HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' T) ∨
   (∃ uE u', eE = .sort uE ∧ e' = .sort u' ∧ lkLevelToVLevel lps uE = some u')
-
-/-- Type-in-sort witness OR syntactic `Sort u` (returned as the type-well-formedness component of
-`TcInferPostCastB` so `Sort 7 : Sort 8` works all the way up to `Sort 8`!). -/
-@[expose] def TcSortOrTypeCastB (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
-    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-    (lps : List LkName) (v : Nat → Nat) (Δ : VLCtx) (rE : LkExpr) (r' : VExpr) : Prop :=
-  (∃ u, InBound (u.eval v) ∧
-    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx r' (.sort u)) ∨
-  (∃ uE u', rE = .sort uE ∧ r' = .sort u' ∧ lkLevelToVLevel lps uE = some u' ∧
-    InBound (u'.eval v))
 
 theorem tcTypedOrSortCastB_top_iff {bud env oc lps v Δ eE e'} :
     TcTypedOrSortCastB (fun _ => True) bud env oc lps v Δ eE e' ↔
@@ -907,13 +906,6 @@ theorem tcTypedOrSortCastB_top_iff {bud env oc lps v Δ eE e'} :
     · exact h
     · exact ⟨.sort (.succ u'), HasTypeCastB.sort (lkLevelToVLevel_wf huL) trivial⟩
   · exact Or.inl
-
-theorem tcSortOrTypeCastB_to_typedOrSort {InBound bud env oc lps v Δ rE r'}
-    (h : TcSortOrTypeCastB InBound bud env oc lps v Δ rE r') :
-    TcTypedOrSortCastB InBound bud env oc lps v Δ rE r' := by
-  rcases h with ⟨u, _, hT⟩ | ⟨uE, u', hrE, hr', huL, _⟩
-  · exact Or.inl ⟨.sort u, hT⟩
-  · exact Or.inr ⟨uE, u', hrE, hr', huL⟩
 
 /-- Symmetric typing precondition for `is_def_eq`: at least one side has `HasTypeCastB ... A`
 and the other side satisfies `TcTypedOrSortCastB` (either typed or a bare `.sort uE` that may
@@ -952,21 +944,61 @@ so `.mdata md (.sort u)` inherits the same `InBound (u' + 2)` condition as `.sor
   | .mdata _ ch => lkStripMData ch
   | e => e
 
+/-- Syntactic universe-level bound for checked expressions under `InBound`: every `.sort uE`
+occurring in `eE` whose universe translates under `lps` satisfies `InBound (u'.eval v + 2)`
+(allowing `Sort 0..6` inside `Sort 0..8`, and vacuously `True` when `InBound := fun _ => True`!).
+This faithfully separates syntactic universe ceiling checking from real C0 `lk_tc_check_level`
+(which checks DAG + no-mvar + params ∈ `lparams`, NOT numeric `u'.eval v + 2 ≤ 8`). -/
+@[expose] def LkExprLevelsBound (InBound : Nat → Prop) (lps : List LkName) (v : Nat → Nat) :
+    LkExpr → Prop
+  | .sort uE => ∀ u', lkLevelToVLevel lps uE = some u' → InBound (u'.eval v + 2)
+  | .app f a => LkExprLevelsBound InBound lps v f ∧ LkExprLevelsBound InBound lps v a
+  | .lam _ d b _ => LkExprLevelsBound InBound lps v d ∧ LkExprLevelsBound InBound lps v b
+  | .forallE _ d b _ => LkExprLevelsBound InBound lps v d ∧ LkExprLevelsBound InBound lps v b
+  | .letE _ t val b _ =>
+    LkExprLevelsBound InBound lps v t ∧ LkExprLevelsBound InBound lps v val ∧
+      LkExprLevelsBound InBound lps v b
+  | .mdata _ ch => LkExprLevelsBound InBound lps v ch
+  | .proj _ _ e => LkExprLevelsBound InBound lps v e
+  | .bvar _ | .fvar _ | .mvar _ | .const _ _ | .lit _ => True
+
+theorem lkExprLevelsBound_top {lps : List LkName} {v : Nat → Nat} :
+    ∀ eE : LkExpr, LkExprLevelsBound (fun _ => True) lps v eE
+  | .sort _ => fun _ _ => trivial
+  | .app f a => ⟨lkExprLevelsBound_top f, lkExprLevelsBound_top a⟩
+  | .lam _ d b _ | .forallE _ d b _ => ⟨lkExprLevelsBound_top d, lkExprLevelsBound_top b⟩
+  | .letE _ t val b _ =>
+    ⟨lkExprLevelsBound_top t, lkExprLevelsBound_top val, lkExprLevelsBound_top b⟩
+  | .mdata _ ch | .proj _ _ ch => lkExprLevelsBound_top ch
+  | .bvar _ | .fvar _ | .mvar _ | .const _ _ | .lit _ => trivial
+
+theorem lkExprLevelsBound_stripMData {InBound lps v} {eE : LkExpr} {uE u'}
+    (hB : LkExprLevelsBound InBound lps v eE)
+    (hst : lkStripMData eE = .sort uE) (huL : lkLevelToVLevel lps uE = some u') :
+    InBound (u'.eval v + 2) := by
+  induction eE with
+  | mdata _ ch ih => exact ih hB hst
+  | sort _ => cases hst; exact hB _ huL
+  | bvar _ | fvar _ | mvar _ | const _ _ | app _ _ | lam _ _ _ _ | forallE _ _ _ _
+  | letE _ _ _ _ _ | lit _ | proj _ _ _ => cases hst
+
 /-- Honest bidirectional typing precondition for `lean__tc_infer_type_core(e, io)` under 19-rule
 `IsDefEqCastB`:
-- When `io = false` (`lk_tc_check`): **ZERO** typing assumption on untrusted `eE`!
+- When `io = false` (`lk_tc_check`): **ZERO** typing assumption on untrusted `eE`, gated ONLY by
+  the syntactic universe ceiling `LkExprLevelsBound InBound lps v eE` (`Sort 0..6` inside
+  `Sort 0..8`, vacuous for `InBound := fun _ => True`).
 - When `io = true` (`lk_tc_infer`): assumes `eE` is already well-typed (`HasTypeCastB`), and if
-  `lkStripMData eE = .sort uE` that `Sort (u'+1) : Sort (u'+2)` lies in `InBound` (vacuous for
-  non-`.sort` expressions and for `InBound := fun _ => True`, while allowing `Sort 0..6` inside
-  `Sort 0..8`!). -/
+  `lkStripMData eE = .sort uE` that `Sort (u'+1) : Sort (u'+2)` lies in `InBound` (`Sort 0..6`
+  inside `Sort 0..8`, vacuous for non-`.sort` expressions and for `InBound := fun _ => True`). -/
 @[expose] def TcInferPreCastB (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (lps : List LkName) (v : Nat → Nat) (Δ : VLCtx) (io : Bool) (eE : LkExpr) : Prop :=
-  io = true →
+  (io = false → LkExprLevelsBound InBound lps v eE) ∧
+  (io = true →
     (∃ e' T, TrExprS env lkenv lps Δ eE e' ∧
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' T) ∧
     (∀ uE u', lkStripMData eE = .sort uE → lkLevelToVLevel lps uE = some u' →
-      InBound (u'.eval v + 2))
+      InBound (u'.eval v + 2)))
 
 /-- Unified 19-rule bounded CIC typing postcondition for `infer_type_core` / `infer` / `check` in
 tracked live heap `H`, carrying `lkExprLC rE`, `TrExprCohSub`, `TcCheckRuleCastB`,
@@ -1110,6 +1142,23 @@ theorem isEtaStructInEnv_mono_on {env lkenv S H H' iv}
     (h : IsEtaStructInEnv env lkenv H iv) : IsEtaStructInEnv env lkenv H' iv := by
   obtain ⟨ivVal, decl, df, hr, hf, hdefs, heta⟩ := h
   exact ⟨ivVal, decl, df, inductiveVal_realizes_mono_on hm hcl hS hr, hf, hdefs, heta⟩
+
+/-- `e` is a live expression in `H` whose application head is constant `nm`. -/
+@[expose] def HeadIsConstH (H : LkHeapMap) (e : BitVec 64) (nm : LkName) : Prop :=
+  ∃ (us : List LkLevel) (args : List LkExpr), LiveExprIn H e (args.foldl .app (.const nm us))
+
+/-- `ty` is a live expression in `H` whose application head is the inductive name of `iv`
+(caller-discharged guard for `lean__tc_mk_nullary_cnstr` and `lean__tc_expand_eta_struct`!). -/
+@[expose] def HeadIsIndValH (H : LkHeapMap) (ty iv : BitVec 64) : Prop :=
+  ∃ ivVal : LkInductiveVal, ivVal.Realizes H LkPersistMap.empty iv ∧
+    HeadIsConstH H ty ivVal.toConstantVal.name
+
+theorem headIsIndValH_mono_on {S H H' ty iv}
+    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hSty : S ty) (hSiv : S iv)
+    (h : HeadIsIndValH H ty iv) : HeadIsIndValH H' ty iv := by
+  obtain ⟨ivVal, hiv, us, args, hde⟩ := h
+  exact ⟨ivVal, inductiveVal_realizes_mono_on hm hcl hSiv hiv,
+    us, args, liveExprIn_mono_on hm hcl hSty hde⟩
 
 /-! ## 5. 19-Rule `AddDeclCastB`, `WFStd3CastB`, Cast-Closed Models, & Consistency -/
 
@@ -2107,8 +2156,9 @@ theorem wfStd3CastB_consistent_bounded {budSub bud : VBudget} {env : Spec.VEnv}
 #assert_std3 inBoundWf_le8
 #assert_std3 inBoundWf_top
 #assert_std3 inBoundWf_of_semHierarchy
-#assert_std3 TcFrame
+#assert_std3 lkExprNumObjFields
 #assert_std3 lkExprLC
+#assert_std3 lkExprLC_of_checkNoLooseBVarsPure
 #assert_std3 lkExprLC_fvar
 #assert_std3 lkExprLC_sort
 #assert_std3 lkExprLC_const
@@ -2162,15 +2212,16 @@ theorem wfStd3CastB_consistent_bounded {budSub bud : VBudget} {env : Spec.VEnv}
 #assert_std3 TcCheckRuleCastB.sound
 #assert_std3 tcCheckRuleCastB_mvar_rejected
 #assert_std3 TcTypedOrSortCastB
-#assert_std3 TcSortOrTypeCastB
 #assert_std3 tcTypedOrSortCastB_top_iff
-#assert_std3 tcSortOrTypeCastB_to_typedOrSort
 #assert_std3 TcDefEqPairCastB
 #assert_std3 tcDefEqPairCastB_symm
 #assert_std3 tcDefEqPairCastB_of_typed
 #assert_std3 tcDefEqPairCastB_top_iff
 #assert_std3 tcDefEqPairCastB_cases
 #assert_std3 lkStripMData
+#assert_std3 LkExprLevelsBound
+#assert_std3 lkExprLevelsBound_top
+#assert_std3 lkExprLevelsBound_stripMData
 #assert_std3 TcInferPreCastB
 #assert_std3 TcInferPostCastB
 #assert_std3 TcInferPostCastB.mono_on
@@ -2182,6 +2233,9 @@ theorem wfStd3CastB_consistent_bounded {budSub bud : VBudget} {env : Spec.VEnv}
 #assert_std3 isKTargetInEnv_mono_on
 #assert_std3 IsEtaStructInEnv
 #assert_std3 isEtaStructInEnv_mono_on
+#assert_std3 HeadIsConstH
+#assert_std3 HeadIsIndValH
+#assert_std3 headIsIndValH_mono_on
 #assert_std3 AddDeclCastB
 #assert_std3 WFStd3CastB
 #assert_std3 AddDeclCastB.le

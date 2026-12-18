@@ -240,13 +240,14 @@ public section
 
 /-! ## 1. `lazyDeltaLoopH_sound_aux` & `rank6_lazyDeltaReductionH` -/
 
-private theorem lazyDeltaLoopH_sound_aux {InBound bud env oc lkenv okV rt pool st tc invH M Γext fl}
+private theorem lazyDeltaLoopH_sound_aux
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hfull : TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext fl)
-    {S Fr Δ lps v a0E b0E a0' b0' A Q} (hv : okV lps v)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hfull : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl)
+    {S Fr Δ lps a0E b0E a0' b0' A Q} (hv : okV lps)
     (hpair0 : TcDefEqPairCastB InBound bud env oc lps v Δ a0E b0E a0' b0' A)
     (kOut k : Nat) (hkOut : kOut ≤ fl) (hk : k ≤ kOut)
     (H : LkHeapMap) (hfp : LiveFootprint H S)
@@ -279,7 +280,16 @@ private theorem lazyDeltaLoopH_sound_aux {InBound bud env oc lkenv okV rt pool s
       Q (a1, b1, st, err, ()) m') :
     leanTcLazyDeltaLoop (lkTcFullStepPrev Γext (kBudget M kOut 6 0 - 1)) rt tc Q (k + 1) a b m := by
   have hpair := pair_after_step hmE hpair0 hstepA hstepB
-  have hlb : LkLiveObjAtH H b := liveExprIn_liveObjAtH hdbE
+  let S1 := HeapReach H (fun p => S p ∨ p = a ∨ p = b)
+  have hfpS1 : LiveFootprint H S1 :=
+    liveFootprint_reach (hs.inv_noDangling hm) fun p hp => by
+      rcases hp with hpS | rfl | rfl
+      · exact hfp.2 p hpS
+      · exact liveExprIn_liveObjAtH hdaE
+      · exact liveExprIn_liveObjAtH hdbE
+  have hSsub1 : ∀ p, S p → S1 p := fun _ hp => TwoZoneReach.root (Or.inl hp)
+  have haS1 : S1 a := TwoZoneReach.root (Or.inr (Or.inl rfl))
+  have hbS1 : S1 b := TwoZoneReach.root (Or.inr (Or.inr rfl))
   have hmemOff : lean__tc_is_def_eq_offset ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist4)
   have hmemNat : lk_tc_reduce_nat ∈ lkTcFullRecMod.fns :=
@@ -293,10 +303,12 @@ private theorem lazyDeltaLoopH_sound_aux {InBound bud env oc lkenv okV rt pool s
   refine ⟨flV, Rfl, hmfl, ?_⟩
   by_cases hfl0 : flV = 0#64
   · rw [ite_eq_left hfl0]
-    exact fullFailH hs hm fun ec m1 hm1 =>
+    exact fullFailH hs hm hfpS1 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun ec H1 m1 hbr1 hm1 =>
       fullDec1NH hs 4 hm1 fun m2 hm2 =>
-        hQ a b 3#32 ec H m2 (consumingStep2H_refl S H a b ec) (hs.inv_mono hk hm2) hlb fun _ =>
-          ⟨fun hc => absurd hc (by decide), fun hc => absurd hc (by decide)⟩
+        hQ a b 3#32 ec H1 m2 (consumingStep2H_of_borrow hSsub1 haS1 hbS1 hbr1)
+          (hs.inv_mono hk hm2)
+          (liveExprIn_liveObjAtH (liveExprIn_mono_on hbr1.1 hfpS1.1 hbS1 hdbE)) fun _ =>
+            ⟨fun hc => absurd hc (by decide), fun hc => absurd hc (by decide)⟩
   · rw [ite_eq_right hfl0]; intro m1 hm1
     have hflpos : 0 < flV.toNat := by
       have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
@@ -309,16 +321,6 @@ private theorem lazyDeltaLoopH_sound_aux {InBound bud env oc lkenv okV rt pool s
       have hm1' : invH H Fr Δ lps k' m1 := hs.inv_mono (by omega) (hupd hfl0 m1 hm1)
       have hbf : ∀ {rk'}, rk' ≤ 11 → kBudget M k' rk' 0 ≤ kBudget M kOut 6 0 - 1 := fun {rk'} hrk =>
         kBudget_sub1_fuel hk'lt hrk (Nat.zero_le M)
-      let S1 := HeapReach H (fun p => S p ∨ p = a ∨ p = b)
-      have hfpS1 : LiveFootprint H S1 :=
-        liveFootprint_reach (hs.inv_noDangling hm1') fun p hp => by
-          rcases hp with hpS | rfl | rfl
-          · exact hfp.2 p hpS
-          · exact liveExprIn_liveObjAtH hdaE
-          · exact liveExprIn_liveObjAtH hdbE
-      have hSsub1 : ∀ p, S p → S1 p := fun _ hp => TwoZoneReach.root (Or.inl hp)
-      have haS1 : S1 a := TwoZoneReach.root (Or.inr (Or.inl rfl))
-      have hbS1 : S1 b := TwoZoneReach.root (Or.inr (Or.inr rfl))
       have hretErr : ∀ ec H' m', BorrowStepH S1 H H' → invH H' Fr Δ lps k' m' →
           cDec1N (lkTcFullStepPrev Γext (kBudget M kOut 6 0 - 1)) rt 4
             (fun m'' => Q (a, b, 3#32, ec, ()) m'') m' := fun ec H' m' hbr' hm' =>
@@ -493,7 +495,7 @@ private theorem lazyDeltaLoopH_sound_aux {InBound bud env oc lkenv okV rt pool s
                           (heq rfl rfl),
                      fun h2 => by cases eq <;> cases h2⟩
         · refine cCall_fullRec_fn (hbf (by omega)) hmemNat
-            (rank5_lkReduceNat_sortH (S := S1) hs hdE hm3 (hbEq ▸ hdbE3)
+            (rank5_lkReduceNat_sortH (S := S1) hs hdE hm3 hfpS13 (hbEq ▸ hdbE3)
               fun svRaw H4 m4 hbr4 hm4 hfalse => ?_)
           have hbr04 := borrowStepH_trans hbr03 hbr4
           exact fullAdoptTcOptResH hs hfpS13 hbr4 hm4 (fun h0 => False.elim (hfalse h0))
@@ -559,7 +561,7 @@ private theorem lazyDeltaLoopH_sound_aux {InBound bud env oc lkenv okV rt pool s
                           (heq rfl rfl),
                      fun h2 => by cases eq <;> cases h2⟩
         · refine cCall_fullRec_fn (hbf (by omega)) hmemNat
-            (rank5_lkReduceNat_sortH (S := S1) hs hdE hm2 (haEq ▸ hdaE2)
+            (rank5_lkReduceNat_sortH (S := S1) hs hdE hm2 hfpS12 (haEq ▸ hdaE2)
               fun tvRaw H3 m3 hbr3 hm3 hfalse => ?_)
           have hbr03 := borrowStepH_trans hbr02 hbr3
           exact fullAdoptTcOptResH hs hfpS12 hbr3 hm3 (fun h0 => False.elim (hfalse h0))
@@ -602,13 +604,14 @@ private theorem lazyDeltaLoopH_sound_aux {InBound bud env oc lkenv okV rt pool s
             · rw [ite_eq_right hfb0]; exact htryNat H2 m4 hbr2 hm4
 termination_by k
 
-theorem rank6_lazyDeltaReductionH {InBound bud env oc lkenv okV rt pool st tc invH M Γext fl}
+theorem rank6_lazyDeltaReductionH
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hfull : TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext fl)
-    {H S Fr k Δ lps v a0 b0 a0E b0E a0' b0' A m Q} (hk : k ≤ fl) (hv : okV lps v)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hfull : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl)
+    {H S Fr k Δ lps a0 b0 a0E b0E a0' b0' A m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S)
     (hda : LiveExprIn H a0 a0E) (hdb : LiveExprIn H b0 b0E)
     (hlcA : lkExprLC a0E) (hlcB : lkExprLC b0E)
@@ -646,8 +649,9 @@ theorem rank6_lazyDeltaReductionH {InBound bud env oc lkenv okV rt pool st tc in
 
 /-! ## 2. `fuelCut_isDefEqCoreH` (`lean__tc_is_def_eq_core`, Rank `0`) -/
 
-private theorem defEqCoreCleanH_ok {InBound bud env oc lkenv okV rt pool st tc invH M Γext f}
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
+private theorem defEqCoreCleanH_ok
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext f}
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
     {H0 H1 H2 H3 S Fr Δ lps v tN0 sN0 tN sN errD t' s' A Q res m}
     (hfp0 : LiveFootprint H0 S)
     (hfrT0 : FreshOwnedH H0 H1 S tN0)
@@ -750,14 +754,15 @@ private abbrev fallbacksCont (Γp : Env) (rt tc tN sN : BitVec 64) (Q : Post tEx
                                     (leanTcDefEqCoreClean Γp rt tc tN sN Q) m9) m8) m7) m6) m5) m4)
           m3))) m2
 
-private theorem defEqCoreFallbacksH_ok {InBound bud env oc lkenv okV rt pool st tc invH M Γext f}
+private theorem defEqCoreFallbacksH_ok
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext f}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hpf : TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext f)
-    {H0 H1 H2 H3 S Fr Δ lps v tN0 sN0 tN sN tE sE tNE sNE t' s' tN' sN' A Q m}
-    (hv : okV lps v) (hfp0 : LiveFootprint H0 S)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hpf : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext f)
+    {H0 H1 H2 H3 S Fr Δ lps tN0 sN0 tN sN tE sE tNE sNE t' s' tN' sN' A Q m}
+    (hv : okV lps) (hfp0 : LiveFootprint H0 S)
     (hfrT0 : FreshOwnedH H0 H1 S tN0)
     (hfrS0 : FreshOwnedH H1 H2 (HeapReach H1 (fun p => S p ∨ p = tN0)) sN0)
     (hc : ConsumingStep2H S H2 H3 tN0 sN0 tN sN 0#32)
@@ -1059,14 +1064,15 @@ private theorem defEqCoreFallbacksH_ok {InBound bud env oc lkenv okV rt pool st 
     exact hstep2 tNNRaw H4 m4 hbr4 hm4 hfrTNN (.sort uE) (.sort u') hdtNNE (lkExprLC_sort _)
       (trExprCohSub_of_noProj trivial) (.sort huL) (Or.inl ⟨htEq.symm, htV⟩)
 
-private theorem defEqCoreAfterDeltaH_ok {InBound bud env oc lkenv okV rt pool st tc invH M Γext f}
+private theorem defEqCoreAfterDeltaH_ok
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext f}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hpf : TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext f)
-    {H0 H1 H2 H3 S Fr Δ lps v tN0 sN0 tN sN tE sE tNE sNE t' s' tN' sN' A Q m}
-    (hv : okV lps v) (hfp0 : LiveFootprint H0 S)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hpf : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext f)
+    {H0 H1 H2 H3 S Fr Δ lps tN0 sN0 tN sN tE sE tNE sNE t' s' tN' sN' A Q m}
+    (hv : okV lps) (hfp0 : LiveFootprint H0 S)
     (hfrT0 : FreshOwnedH H0 H1 S tN0)
     (hfrS0 : FreshOwnedH H1 H2 (HeapReach H1 (fun p => S p ∨ p = tN0)) sN0)
     (hc : ConsumingStep2H S H2 H3 tN0 sN0 tN sN 0#32)
@@ -1250,13 +1256,14 @@ private theorem defEqCoreAfterDeltaH_ok {InBound bud env oc lkenv okV rt pool st
         (htCEq ▸ hdtNE) (hsCEq ▸ hdsNE) (htCEq ▸ htrTN) (hsCEq ▸ htrSN) htTa ⟨Tb, hsTb⟩
         hclErr hchkFvar hfb (fun H4 m4 hbr4 hm4 hdeq => hclOk H4 m4 hbr4 hm4 (hcast hdeq))
 
-private theorem defEqCoreAfterBoolH_ok {InBound bud env oc lkenv okV rt pool st tc invH M Γext f}
+private theorem defEqCoreAfterBoolH_ok
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext f}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hpf : TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext f)
-    {H0 S Fr Δ lps v t s tE sE t' s' A Q m} (hv : okV lps v)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hpf : TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext f)
+    {H0 S Fr Δ lps t s tE sE t' s' A Q m} (hv : okV lps)
     (hm : invH H0 Fr Δ lps f m) (hfp : LiveFootprint H0 S) (hSt : S t) (hSs : S s)
     (hdtE : LiveExprIn H0 t tE) (hdsE : LiveExprIn H0 s sE)
     (hlcT : lkExprLC tE) (hlcS : lkExprLC sE)
@@ -1565,13 +1572,14 @@ private theorem defEqCoreAfterBoolH_ok {InBound bud env oc lkenv okV rt pool st 
   `lean__tc_quick_is_def_eq`, the `Bool.true` eager-reduce shortcut (via `lk_tc_whnf`), and
   `leanTcDefEqCoreAfterBool` (`proof_irrel` -> `whnf_core` -> `lazy_delta` -> `const`/`fvar`/`proj`
   -> `app`/`eta`/`eta_struct`/`string_lit`/`unit_like`) using `hprev f`! -/
-theorem fuelCut_isDefEqCoreH {InBound bud env oc lkenv okV rt pool st tc invH M Γext fl}
+theorem fuelCut_isDefEqCoreH
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hprev : ∀ fl' < fl, TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext fl')
-    {H S Fr k Δ lps v t s tE sE t' s' A m Q} (hk : k ≤ fl) (hv : okV lps v)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hprev : ∀ fl' < fl, TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl')
+    {H S Fr k Δ lps t s tE sE t' s' A m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSt : S t) (hSs : S s)
     (hdtE : LiveExprIn H t tE) (hdsE : LiveExprIn H s sE)
     (hlcT : lkExprLC tE) (hlcS : lkExprLC sE)
@@ -1598,23 +1606,25 @@ theorem fuelCut_isDefEqCoreH {InBound bud env oc lkenv okV rt pool st tc invH M 
   refine ⟨err0, Re0, hme0, ?_⟩; dsimp only
   by_cases herr0 : err0 ≠ 0#32
   · rw [ite_eq_left herr0]
-    exact fullErrCodeH hs hm fun ec m' hm' =>
-      hQ false false ec H m' (borrowStepH_refl_4 S H) hm' fun hc => by cases hc
+    exact fullErrCodeH hs hm hfp fun ec H' m' hbr' hm' =>
+      hQ false false ec H' m' hbr' hm' fun hc => by cases hc
   · rw [ite_eq_right herr0]
     obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec H Fr Δ lps k m hm
     refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
     by_cases hult : rd.ult maxRd = false
     · rw [ite_eq_left hult]
-      ecall4 hs.setErr_ok H Fr Δ lps k 14#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
-        fullErrCodeH hs hm1 fun ec m' hm' =>
-          hQ false false ec H m' (borrowStepH_refl_4 S H) hm' fun hc => by cases hc
+      ecall4 hs.setErr_ok H S Fr Δ lps k 14#32 0#64 0#64 0#64 m _ hm hfp
+        (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H1 m1 hbr1 hm1 =>
+        fullErrCodeH hs hm1 (liveFootprint_mono_on hfp hbr1.1) fun ec H' m' hbr' hm' =>
+          hQ false false ec H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc => by cases hc
     · rw [ite_eq_right hult]
       have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
       by_cases hfl0 : flV = 0#64
       · rw [ite_eq_left hfl0]
-        ecall4 hs.setErr_ok H Fr Δ lps k 17#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
-          fullErrCodeH hs hm1 fun ec m' hm' =>
-            hQ false false ec H m' (borrowStepH_refl_4 S H) hm' fun hc => by cases hc
+        ecall4 hs.setErr_ok H S Fr Δ lps k 17#32 0#64 0#64 0#64 m _ hm hfp
+          (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H1 m1 hbr1 hm1 =>
+          fullErrCodeH hs hm1 (liveFootprint_mono_on hfp hbr1.1) fun ec H' m' hbr' hm' =>
+            hQ false false ec H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc => by cases hc
       · rw [ite_eq_right hfl0]; intro m0 hm0
         have hflpos : 0 < flV.toNat := by
           have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
@@ -1678,7 +1688,7 @@ theorem fuelCut_isDefEqCoreH {InBound bud env oc lkenv okV rt pool st tc invH M 
                                   (leanTcDefEqCoreAfterBool
                                     (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
                                     rt tc t s Q) m5))) m4) m3 := fun m3 hm3 => by
-                ecall4 hs.isBoolTrue_sound H2 Fr Δ lps f v s s' m3 _ hv hm3
+                ecall4 hs.isBoolTrue_sound H2 Fr Δ lps f s s' m3 _ hv hm3
                   ⟨sE, hdsE2, hlcS, hcohS, htrS⟩ fun bs m4 hm4 hbs => ?_; dsimp only
                 by_cases hbs0 : bs = 0#32
                 · rw [ite_eq_left hbs0]; exact hafterBool H2 m4 hbr2 hm4
@@ -1694,7 +1704,7 @@ theorem fuelCut_isDefEqCoreH {InBound bud env oc lkenv okV rt pool st tc invH M 
                         (borrowStepH_trans hbr2 hbr') hm' fun hc => by cases hc)
                       fun hwt0 => ?_
                     obtain ⟨hfrWt, wt', hdwt, hdeqWt⟩ := hwt hwt0
-                    ecall4 hs.isBoolTrue_sound H5 Fr Δ lps f v wtRaw wt' m5 _ hv hm5 hdwt
+                    ecall4 hs.isBoolTrue_sound H5 Fr Δ lps f wtRaw wt' m5 _ hv hm5 hdwt
                       fun bwt m6 hm6 hbwt => ?_; dsimp only
                     by_cases hbwt0 : bwt ≠ 0#32
                     · rw [ite_eq_left hbwt0]
@@ -1721,7 +1731,7 @@ theorem fuelCut_isDefEqCoreH {InBound bud env oc lkenv okV rt pool st tc invH M 
                         (borrowStepH_trans hbr2 hbr') hm' fun hc => by cases hc)
                       fun hwt0 => ?_
                     obtain ⟨hfrWt, hdwt⟩ := hwt hwt0
-                    ecall4 hs.isBoolTrue_sound H5 Fr Δ lps f v wtRaw (.sort u') m5 _ hv hm5
+                    ecall4 hs.isBoolTrue_sound H5 Fr Δ lps f wtRaw (.sort u') m5 _ hv hm5
                       ⟨.sort uE, hdwt, lkExprLC_sort _, trExprCohSub_of_noProj trivial, .sort huL⟩
                       fun bwt m6 hm6 hbwt => ?_; dsimp only
                     by_cases hbwt0 : bwt ≠ 0#32
@@ -1755,16 +1765,17 @@ and exact topological DAG rank `0..11` over:
 - `hs : TcLowerCicInvH ...` (heap+frame indexed lower externs),
 - `hdI : TcLowerDeepInvH ...` & `hdE : TcLowerDefEqInvH ...` (heap+frame loop-body contracts with
   ALL Wave-B obstructions closed)! -/
-theorem lkTcFullCicH_ind {InBound bud env oc lkenv okV rt pool st tc invH M Γext}
+theorem lkTcFullCicH_ind
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hdE : TcLowerDefEqInvH InBound bud env oc lkenv okV rt pool st tc invH Γext) :
-    ∀ fl : Nat, TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext fl := by
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext) :
+    ∀ fl : Nat, TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl := by
   intro fl
   induction fl using Nat.strongRecOn with
   | ind fl ih =>
-    have hcut : TcFuelCutAtH InBound bud env oc lkenv okV rt tc invH M Γext fl :=
+    have hcut : TcFuelCutAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl :=
       { inferTypeCore_ok := fun hk hv hm hfp hSe hd hlc hpre hQ =>
           fuelCut_inferTypeCoreH hmE hs hdI ih hk hv hm hfp hSe hd hlc hpre hQ
         inferTypeCore_sort_ok := fun hk hm hfp hSe hd hst huL hQ =>

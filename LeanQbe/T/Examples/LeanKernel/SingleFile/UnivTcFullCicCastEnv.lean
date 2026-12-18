@@ -1134,6 +1134,26 @@ theorem trEnvCastB_addInduct_pres {InBound : Nat → Prop} {budSub bud : VBudget
           · rcases hnew with ⟨_, _, hc⟩ | ⟨_, _, _, _, _, hc⟩ | ⟨_, _, hc⟩ <;> cases hc
         | _ => simp at hfd
 
+/-- Explicit syntactic universe-level bound precondition for a declaration's checked expressions
+under a bounded level predicate `InBound` (vacuous for `InBound := fun _ => True`). -/
+@[expose] def LkDeclLevelsBound (InBound : Nat → Prop) (okVal : List Nat → Prop) : LkDecl → Prop
+  | .axDecl av => ∀ us, us.length = av.toConstantVal.levelParams.length → okVal us →
+      LkExprLevelsBound InBound av.toConstantVal.levelParams
+        (fun i => us.getD i 0) av.toConstantVal.type
+  | .defnDecl dv => ∀ us, us.length = dv.toConstantVal.levelParams.length → okVal us →
+      LkExprLevelsBound InBound dv.toConstantVal.levelParams
+        (fun i => us.getD i 0) dv.toConstantVal.type ∧
+      LkExprLevelsBound InBound dv.toConstantVal.levelParams (fun i => us.getD i 0) dv.value
+  | .thmDecl tv => ∀ us, us.length = tv.toConstantVal.levelParams.length → okVal us →
+      LkExprLevelsBound InBound tv.toConstantVal.levelParams
+        (fun i => us.getD i 0) tv.toConstantVal.type ∧
+      LkExprLevelsBound InBound tv.toConstantVal.levelParams (fun i => us.getD i 0) tv.value
+  | .opaqueDecl ov => ∀ us, us.length = ov.toConstantVal.levelParams.length → okVal us →
+      LkExprLevelsBound InBound ov.toConstantVal.levelParams
+        (fun i => us.getD i 0) ov.toConstantVal.type ∧
+      LkExprLevelsBound InBound ov.toConstantVal.levelParams (fun i => us.getD i 0) ov.value
+  | .quotDecl | .mutualDefnDecl _ | .inductDecl _ _ _ _ => True
+
 /-- **19-Rule Bounded `TcSoundOpsBCast` Callback Soundness Contract (`LkAddDeclTcOps`)**:
 exact 19-rule `IsDefEqCastB` counterpart of `Env/InductiveCicBridge.TcSoundOpsB` discharged
 directly by Wave-C `lkTcFullWithLiveH_*` (ZERO 13-rule `env.HasType` / `env.IsDefEq` required!). -/
@@ -1147,6 +1167,8 @@ structure TcSoundOpsBCast (InBound : Nat → Prop) (bud : VBudget) (env : Spec.V
       {Q : Post [i64]},
       den.denEnv m envPtr lkenv → den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
       lps.Nodup → lkCheckNoMVarNoFVarPure eE = 0 → lkCheckNoLooseBVarsPure eE = true →
+      (∀ us, us.length = lps.length → okVal us →
+        LkExprLevelsBound InBound lps (fun i => us.getD i 0) eE) →
       Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
         (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
       Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
@@ -1161,7 +1183,10 @@ structure TcSoundOpsBCast (InBound : Nat → Prop) (bud : VBudget) (env : Spec.V
               e'.hasConst (fun n => (env.constants n).isNone) = false ∧
               ty'.hasConst (fun n => (env.constants n).isNone) = false ∧
               (∀ us, us.length = lps.length → okVal us →
-                HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] e' ty') ∧
+                HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] e' ty' ∧
+                ∃ w, InBound (w.eval (fun i => us.getD i 0)) ∧
+                  HasTypeCastB InBound bud env oc lps.length
+                    (fun i => us.getD i 0) [] ty' (.sort w)) ∧
               den.denEnv m1 envPtr lkenv ∧
               (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
@@ -1172,7 +1197,10 @@ structure TcSoundOpsBCast (InBound : Nat → Prop) (bud : VBudget) (env : Spec.V
       den.denEnv m envPtr lkenv → den.denVExpr m sortEPtr sortE' → den.denExpr m tyPtr eE →
       TrExprS env lkenv lps .empty eE e' →
       (∀ us, us.length = lps.length → okVal us →
-        HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] e' sortE') →
+        HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] e' sortE' ∧
+        ∃ w, InBound (w.eval (fun i => us.getD i 0)) ∧
+          HasTypeCastB InBound bud env oc lps.length
+            (fun i => us.getD i 0) [] sortE' (.sort w)) →
       Ψ addrs.ensureSortFn [i64, i64, i32, i64, i64, i64] [i64]
         (addrs.tcCtx, envPtr, 1#32, sortEPtr, tyPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
       Ψ addrs.ensureSortFn [i64, i64, i32, i64, i64, i64] [i64]
@@ -1191,10 +1219,13 @@ structure TcSoundOpsBCast (InBound : Nat → Prop) (bud : VBudget) (env : Spec.V
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
   is_prop_cast :
-    ∀ {lps : List LkName} {tyE : LkExpr} {ty' : VExpr} {tyPtr errPtr : BitVec 64}
-      {m : Mem 64} {Q : Post [i32]},
+    ∀ {lps : List LkName} {tyE : LkExpr} {ty' : VExpr} {u : VLevel}
+      {tyPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]},
       den.denEnv m envPtr lkenv → den.denExpr m tyPtr tyE →
-      TrExprS env lkenv lps .empty tyE ty' →
+      lkExprLC tyE → TrExprS env lkenv lps .empty tyE ty' →
+      (∀ us, us.length = lps.length → okVal us →
+        InBound (u.eval (fun i => us.getD i 0)) ∧
+        HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] ty' (.sort u)) →
       Ψ addrs.isPropFn [i64, i64, i32, i64, i64] [i32]
         (addrs.tcCtx, envPtr, 1#32, tyPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
       Ψ addrs.isPropFn [i64, i64, i32, i64, i64] [i32]
@@ -1213,7 +1244,9 @@ structure TcSoundOpsBCast (InBound : Nat → Prop) (bud : VBudget) (env : Spec.V
       {tPtr sPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]},
       den.denEnv m envPtr lkenv → den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
       (∀ us, us.length = lps.length → okVal us →
-        HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] val' t') →
+        HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] val' t' ∧
+        ∃ w, InBound (w.eval (fun i => us.getD i 0)) ∧
+          HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] t' (.sort w)) →
       (∀ us, us.length = lps.length → okVal us →
         InBound (u.eval (fun i => us.getD i 0)) ∧
         HasTypeCastB InBound bud env oc lps.length (fun i => us.getD i 0) [] s' (.sort u)) →
@@ -1241,6 +1274,8 @@ theorem lkLeanCheckConstantValSpec_castB_sound
     {cv : LkConstantVal} (okVal : List Nat → Prop)
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs Ψ lkenv envPtr)
     (hfh : CValHeapFaithful den addrs S_st rt pool envPtr cvalPtr opsPtr env lkenv cv)
+    (hLvlB : ∀ us, us.length = cv.levelParams.length → okVal us →
+      LkExprLevelsBound (fun k => k ≤ 8) cv.levelParams (fun i => us.getD i 0) cv.type)
     {m : Mem 64} {Q : Post [.bool, i32]}
     (hEnv : den.denEnv m envPtr lkenv)
     (hSpec : lkLeanCheckConstantValSpec Ψ S_st
@@ -1253,6 +1288,7 @@ theorem lkLeanCheckConstantValSpec_castB_sound
         (ok = true →
           lkenv.find? cv.name = none ∧
           cv.levelParams.Nodup ∧
+          lkExprLC cv.type ∧
           den.denEnv m' envPtr lkenv ∧
           (∀ p e, den.denExpr m p e → den.denExpr m' p e) ∧
           ∃ (ty' : VExpr) (u : VLevel),
@@ -1266,7 +1302,7 @@ theorem lkLeanCheckConstantValSpec_castB_sound
       (fun _ _ _ _ => False) := by
   let Q' : Post [.bool, i32] := fun (ok, err, ()) m' =>
     Q (ok, err, ()) m' ∧ (ok = false → err ≠ 0#32) ∧
-    (ok = true → lkenv.find? cv.name = none ∧ cv.levelParams.Nodup ∧
+    (ok = true → lkenv.find? cv.name = none ∧ cv.levelParams.Nodup ∧ lkExprLC cv.type ∧
       den.denEnv m' envPtr lkenv ∧ (∀ p e, den.denExpr m p e → den.denExpr m' p e) ∧
       ∃ (ty' : VExpr) (u : VLevel),
         TrExprS env lkenv cv.levelParams .empty cv.type ty' ∧
@@ -1326,7 +1362,7 @@ theorem lkLeanCheckConstantValSpec_castB_sound
     obtain ⟨hmw1R, hmw1O⟩ := hFrame1 mw1 (by simpa only [sep_assoc] using hmw1)
     obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv2 hmO1 hmw1O
     have hCall1 := htc.check_cast hEnvW1 (hLpsW1 lpsP cv.levelParams hLps2)
-      (hExprW1 tyP cv.type hTy2) hnd hMvPure hLbPure
+      (hExprW1 tyP cv.type hTy2) hnd hMvPure hLbPure hLvlB
       (hk1 mw1 (by simpa only [sep_assoc] using hmw1R))
     refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
       fun ⟨raw1, ⟨⟩⟩ m3 ⟨⟨err1, R2, hm2, hbr1⟩, hS1⟩ => ?_
@@ -1387,7 +1423,7 @@ theorem lkLeanCheckConstantValSpec_castB_sound
       (hfh.dec_preserves_env hEnv5 ⟨sortE', hVExpr5Fn raw1 sortE' hDenRaw1_4⟩ h5')
       fun _ m6 ⟨hq6, hEnv6, hExpr6Fn, _, _⟩ =>
         ⟨hq6, (fun h => by cases h), fun _ =>
-          ⟨hFresh, hnd, hEnv6,
+          ⟨hFresh, hnd, lkExprLC_of_checkNoLooseBVarsPure hLbPure, hEnv6,
             fun p e hp => hExpr6Fn p e (hExpr5Fn p e (hExpr4Fn p e
               (hExprW2 p e (hExpr3Fn p e (hExprW1 p e (hExpr2Fn p e (hExpr1Fn p e hp))))))),
             ty', u', htrTy, hTyWf, hTyUses, hHasSortU⟩⟩
@@ -1410,6 +1446,8 @@ theorem lkLeanCheckValHasTypeSpec_castB_sound
       u.eval (fun i => us.getD i 0) ≤ 8 ∧
       HasTypeCastB (fun k => k ≤ 8) bud env oc cv.levelParams.length
         (fun i => us.getD i 0) [] ty' (.sort u))
+    (hValLvlB : ∀ us, us.length = cv.levelParams.length → okVal us →
+      LkExprLevelsBound (fun k => k ≤ 8) cv.levelParams (fun i => us.getD i 0) valE)
     {m : Mem 64} {Q : Post [.bool, i32]}
     (hEnv : den.denEnv m envPtr lkenv) (hVal : den.denExpr m valPtr valE)
     (hSpec : lkLeanCheckValHasTypeSpec Ψ S_st
@@ -1466,7 +1504,7 @@ theorem lkLeanCheckValHasTypeSpec_castB_sound
   obtain ⟨hmw1R, hmw1O⟩ := hFrame1 mw1 (by simpa only [sep_assoc] using hmw1)
   obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv1 hmO1 hmw1O
   have hCall1 := htc.check_cast hEnvW1 (hLpsW1 lpsP cv.levelParams hLps1)
-    (hExprW1 valPtr valE hVal1) hnd hMvPure hLbPure
+    (hExprW1 valPtr valE hVal1) hnd hMvPure hLbPure hValLvlB
     (hk1 mw1 (by simpa only [sep_assoc] using hmw1R))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
     fun ⟨raw1, ⟨⟩⟩ m2 ⟨⟨err1, R2, hm2, hbr1⟩, hS1⟩ => ?_
@@ -1520,7 +1558,7 @@ theorem lkLeanCheckValHasTypeSpec_castB_sound
       HasTypeCastB (fun k => k ≤ 8) bud env oc cv.levelParams.length (fun i => us.getD i 0) []
         val' ty' := fun us hlen hok =>
     let ⟨_, huB, hdeqB⟩ := hDeqB us hlen hok
-    .defeq huB hdeqB (hHasValTyB us hlen hok)
+    .defeq huB hdeqB (hHasValTyB us hlen hok).1
   exact lkCps_mono lkDecCoreSpec_mono
     (hfh.dec_preserves_env hEnv3 ⟨valTy', hVExpr3Fn raw1 valTy' hDenRawW2⟩ hbr2)
     fun _ m4 ⟨hq4, hEnv4, _, _, _⟩ =>
@@ -1626,6 +1664,7 @@ structure AddDeclStepFaithfulCastB (budSub bud : VBudget)
     (env : Spec.VEnv) (lkenv : LkEnv) (rt pool envPtr declPtr opsPtr : BitVec 64)
     (decl : LkDecl) (m : Mem 64) : Prop where
   tc_sound_cast : ∃ okVal,
+    LkDeclLevelsBound (fun k => k ≤ 8) okVal decl ∧
     TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr
   payload_cast : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr
     declPtr opsPtr decl m
@@ -1746,6 +1785,7 @@ private theorem addDecl_ax_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.axDecl av))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.axDecl av))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.axDecl av) m) (hDen : den.denEnv m envPtr lkenv)
     (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
@@ -1773,12 +1813,12 @@ private theorem addDecl_ax_castB {budSub bud : VBudget}
   refine ⟨cv, Rcv, hmcv, iu, Riu, hmiu, ?_⟩
   rw [hiu0 hsafeFlag, ite_eq_right (by decide : ¬ (0#8 : BitVec 8).setWidth 32 ≠ 0#32)] at hCv ⊢
   dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
-  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh hDen hCv
+  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh hLvlB hDen hCv
   refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_ce
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, _, ty', _, htrTy, _, hTyUses, _⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, _, hEnv1, _, ty', _, htrTy, _, hTyUses, _⟩ := hres1 rfl
   refine addStoreConst_ce_walk hAddF hUpdF hEnv1 hFresh hErr
     (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
   have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hFresh
@@ -1832,6 +1872,7 @@ private theorem addDecl_defn_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.defnDecl dv))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.defnDecl dv))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.defnDecl dv) m)
     (hDen : den.denEnv m envPtr lkenv)
@@ -1859,14 +1900,15 @@ private theorem addDecl_defn_castB {budSub bud : VBudget}
   rw [hsaf1 hsafeFlag, ite_eq_right (by decide : ¬ (1#8 : BitVec 8).setWidth 32 = 0#32),
       ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hCv ⊢
   dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
-  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh hDen hCv
+  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh
+    (fun us hl hok => (hLvlB us hl hok).1) hDen hCv
   refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_ce
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hTyWf, hTyUses, hHasTy⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, _, hEnv1, hExpr1Fn, ty', u, htrTy, hTyWf, hTyUses, hHasTy⟩ := hres1 rfl
   have hVal' := lkLeanCheckValHasTypeSpec_castB_sound cSpec_mono_ce okVal htc hfh hnd htrTy
-    hHasTy hEnv1 (hExpr1Fn val dv.value hVal0) h1
+    hHasTy (fun us hl hok => (hLvlB us hl hok).2) hEnv1 (hExpr1Fn val dv.value hVal0) h1
   refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_ce _ _ _ _ _ _ hVal' ?_
   rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
   cases ok2
@@ -1894,6 +1936,7 @@ private theorem addDecl_thm_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.thmDecl tv))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.thmDecl tv))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.thmDecl tv) m)
     (hDen : den.denEnv m envPtr lkenv)
@@ -1927,12 +1970,13 @@ private theorem addDecl_thm_castB {budSub bud : VBudget}
   obtain ⟨hTy0, hVal0, hfh⟩ := hfields v Rv cv Rcv ty Rty val Rval hmv hmcv hmty hmval
   refine ⟨cv, Rcv, hmcv, ty, Rty, hmty, val, Rval, hmval, ?_⟩
   dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
-  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh hDen hCv
+  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh
+    (fun us hl hok => (hLvlB us hl hok).1) hDen hCv
   refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_ce
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', _, htrTy, hTyWf, hTyUses, _⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, hLcTy, hEnv1, hExpr1Fn, ty', u, htrTy, hTyWf, hTyUses, hHasTy⟩ := hres1 rfl
   have hTy1 := hExpr1Fn ty tv.toConstantVal.type hTy0
   have hVal1 := hExpr1Fn val tv.value hVal0
   dsimp only [lkExpBoolCps, lkTcIsPropSpec, lkCps] at h1 ⊢
@@ -1945,7 +1989,7 @@ private theorem addDecl_thm_castB {budSub bud : VBudget}
     fun mwP hmwP => ?_⟩
   obtain ⟨hmwPR, hmwPO⟩ := hFrameP mwP (by simpa only [sep_assoc] using hmwP)
   obtain ⟨hEnvW, hExprW, _, _⟩ := hfh.err_zero_stable hEnv1 hmOP hmwPO
-  have hCallP := htc.is_prop_cast hEnvW (hExprW ty tv.toConstantVal.type hTy1) htrTy
+  have hCallP := htc.is_prop_cast hEnvW (hExprW ty tv.toConstantVal.type hTy1) hLcTy htrTy hHasTy
     (hkP mwP (by simpa only [sep_assoc] using hmwPR))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCallP
     fun ⟨rP, ⟨⟩⟩ m2 ⟨⟨eP, ReP, hmeP, hbrP⟩, hSP⟩ => ?_
@@ -1961,7 +2005,8 @@ private theorem addDecl_thm_castB {budSub bud : VBudget}
   simp only [ne_eq, hrP, not_false_eq_true, decide_true, Bool.true_eq_false, ↓reduceIte] at hbrP ⊢
   obtain ⟨hPropTy, hEnv2, hExpr2Fn⟩ := hSP ⟨ReP, hmeP⟩ hrP
   have hVal' := lkLeanCheckValHasTypeSpec_castB_sound (u := .zero) cSpec_mono_ce okVal htc hfh hnd
-    htrTy (fun us hl hok => ⟨Nat.zero_le 8, hPropTy us hl hok⟩) hEnv2
+    htrTy (fun us hl hok => ⟨Nat.zero_le 8, hPropTy us hl hok⟩)
+    (fun us hl hok => (hLvlB us hl hok).2) hEnv2
     (hExpr2Fn val tv.value (hExprW val tv.value hVal1)) hbrP
   refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_ce _ _ _ _ _ _ hVal' ?_
   rintro ⟨ok2, e2, ⟨⟩⟩ m3 ⟨hq2, he2, hres2⟩
@@ -2000,6 +2045,7 @@ private theorem addDecl_opaque_castB {budSub bud : VBudget}
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv (.opaqueDecl ov))
     (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal den addrs (Ψ ro) lkenv envPtr)
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) okVal (.opaqueDecl ov))
     (hpay : AddDeclPayloadCastB budSub Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
       (.opaqueDecl ov) m)
     (hDen : den.denEnv m envPtr lkenv)
@@ -2026,14 +2072,15 @@ private theorem addDecl_opaque_castB {budSub bud : VBudget}
   obtain ⟨hVal0, hfh⟩ := hfields v Rv cv Rcv val Rval hmv hmcv hmval
   refine ⟨cv, Rcv, hmcv, val, Rval, hmval, ?_⟩
   dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
-  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh hDen hCv
+  have hCv' := lkLeanCheckConstantValSpec_castB_sound cSpec_mono_ce okVal htc hfh
+    (fun us hl hok => (hLvlB us hl hok).1) hDen hCv
   refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_ce
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hTyWf, hTyUses, hHasTy⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, _, hEnv1, hExpr1Fn, ty', u, htrTy, hTyWf, hTyUses, hHasTy⟩ := hres1 rfl
   have hVal' := lkLeanCheckValHasTypeSpec_castB_sound cSpec_mono_ce okVal htc hfh hnd htrTy
-    hHasTy hEnv1 (hExpr1Fn val ov.value hVal0) h1
+    hHasTy (fun us hl hok => (hLvlB us hl hok).2) hEnv1 (hExpr1Fn val ov.value hVal0) h1
   refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_ce _ _ _ _ _ _ hVal' ?_
   rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
   cases ok2
@@ -2133,7 +2180,7 @@ theorem addDeclStep_castB_sound
             den.denEnv m' envPtr lkenv' ∧
             DeclAddOutcomeCastB budSub bud lkenv env oc decl budSub' bud' lkenv' env' oc'))
       (fun _ _ _ _ => False) := by
-  obtain ⟨okVal, htc⟩ := hstep.tc_sound_cast
+  obtain ⟨okVal, hLvlB, htc⟩ := hstep.tc_sound_cast
   obtain ⟨Q2, hDecl, hQ2⟩ := lkAddDeclIndFullEnv_unwrap_add_decl hPre
   refine lk_env_add_decl_full_wpRoInd Γext Ψ hΨm ro hcs (lkAddDeclIndFullEnv_enter_add_decl ?_)
   let Q2' : Post [.bool, i32] := fun (ok, err, ()) m' =>
@@ -2161,7 +2208,7 @@ theorem addDeclStep_castB_sound
     rcases hbr with ⟨Qb, hFold, hQb⟩; rw [lkQuotAddDeclCoreSteps_take22_17] at hFold ⊢
     obtain ⟨Q3, hAx, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_17_ni _ _) hFold
     exact ⟨Q2', envFold_bind_at (lkQuotAddDeclCoreSteps_take22_17_ni _ _)
-      (addDecl_ax_castB htr hal hpol htc hpay hDen
+      (addDecl_ax_castB htr hal hpol htc hLvlB hpay hDen
         (fun e m' he hq => hErr e m' he (hQb _ _ (hQ3 _ _ hq)))
         (fun a b c d e m' hD' ho hq => hOk a b c d e m' hD' ho (hQb _ _ (hQ3 _ _ hq)))
         hAx), fun _ _ hx => hx⟩
@@ -2174,7 +2221,7 @@ theorem addDeclStep_castB_sound
     rcases hbr with ⟨Qb, hFold, hQb⟩; rw [lkQuotAddDeclCoreSteps_take22_18] at hFold ⊢
     obtain ⟨Q3, hDf, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_18_ni _ _) hFold
     exact ⟨Q2', envFold_bind_at (lkQuotAddDeclCoreSteps_take22_18_ni _ _)
-      (addDecl_defn_castB htr hal hpol htc hpay hDen
+      (addDecl_defn_castB htr hal hpol htc hLvlB hpay hDen
         (fun e m' he hq => hErr e m' he (hQb _ _ (hQ3 _ _ hq)))
         (fun a b c d e m' hD' ho hq => hOk a b c d e m' hD' ho (hQb _ _ (hQ3 _ _ hq)))
         hDf), fun _ _ hx => hx⟩
@@ -2187,7 +2234,7 @@ theorem addDeclStep_castB_sound
     rcases hbr with ⟨Qb, hFold, hQb⟩; rw [lkQuotAddDeclCoreSteps_take22_19] at hFold ⊢
     obtain ⟨Q3, hTh, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_19_ni _ _) hFold
     exact ⟨Q2', envFold_bind_at (lkQuotAddDeclCoreSteps_take22_19_ni _ _)
-      (addDecl_thm_castB htr hal hpol htc hpay hDen
+      (addDecl_thm_castB htr hal hpol htc hLvlB hpay hDen
         (fun e m' he hq => hErr e m' he (hQb _ _ (hQ3 _ _ hq)))
         (fun a b c d e m' hD' ho hq => hOk a b c d e m' hD' ho (hQb _ _ (hQ3 _ _ hq)))
         hTh), fun _ _ hx => hx⟩
@@ -2200,7 +2247,7 @@ theorem addDeclStep_castB_sound
     rcases hbr with ⟨Qb, hFold, hQb⟩; rw [lkQuotAddDeclCoreSteps_take22_20] at hFold ⊢
     obtain ⟨Q3, hOp, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_20_ni _ _) hFold
     exact ⟨Q2', envFold_bind_at (lkQuotAddDeclCoreSteps_take22_20_ni _ _)
-      (addDecl_opaque_castB htr hal hpol htc hpay hDen
+      (addDecl_opaque_castB htr hal hpol htc hLvlB hpay hDen
         (fun e m' he hq => hErr e m' he (hQb _ _ (hQ3 _ _ hq)))
         (fun a b c d e m' hD' ho hq => hOk a b c d e m' hD' ho (hQb _ _ (hQ3 _ _ hq)))
         hOp), fun _ _ hx => hx⟩
@@ -2384,6 +2431,7 @@ end
 #assert_std3 trEnvCastB_addConst_cic
 #assert_std3 lkEnvAddQuotPure_sound_trEnvCastB
 #assert_std3 trEnvCastB_addInduct_pres
+#assert_std3 LkDeclLevelsBound
 #assert_std3 TcSoundOpsBCast
 #assert_std3 lkLeanCheckConstantValSpec_castB_sound
 #assert_std3 lkLeanCheckValHasTypeSpec_castB_sound

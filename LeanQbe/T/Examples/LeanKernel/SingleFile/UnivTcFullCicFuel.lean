@@ -115,12 +115,13 @@ public section
 - Discharges `lkExprLC eE` AT RUNTIME via `hasLooseBvars_ok` + `lkExprLC_of_live_data_zero`!
 - Uses `ConsumingStep1H` (`consumingStep1H_comp_fresh`) on `lk_level_mk_succ` + `lk_expr_mk_sort`
   for OOM-safe owned-ref stealing on the `.sort uE` arm! -/
-theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH M Γext fl}
+theorem fuelCut_inferTypeCoreH
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hprev : ∀ fl' < fl, TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext fl')
-    {H S Fr k Δ lps v e io eE m Q} (hk : k ≤ fl) (hv : okV lps v)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hprev : ∀ fl' < fl, TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl')
+    {H S Fr k Δ lps e io eE m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : LiveExprIn H e eE) (_hlc : io = true → lkExprLC eE)
     (hpre : TcInferPreCastB InBound bud env oc lkenv lps v Δ io eE)
@@ -139,8 +140,8 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
   ecall2 hs.hasLooseBvars_ok H Fr Δ lps k e eE m _ hm hd fun hlb m1 hm1 hlb0Fn => ?_; dsimp only
   by_cases hlb0 : hlb ≠ 0#32
   · rw [ite_eq_left hlb0]
-    exact fullFailH hs hm1 fun ec m' hm' =>
-      hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+    exact fullFailH hs hm1 hfp (liveExprIn_liveObjAtH hd) (Or.inl rfl) (Or.inl rfl)
+      fun ec H' m' hbr' hm' => hQ false 0#64 ec H' m' hbr' hm' fun hc => by cases hc
   · rw [ite_eq_right hlb0]
     have hlcE : lkExprLC eE := lkExprLC_of_live_data_zero hd (hlb0Fn (Classical.not_not.mp hlb0))
     dsimp only [scopedRecDepthEnter]
@@ -148,23 +149,25 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
     refine ⟨err0, Re0, hme0, ?_⟩; dsimp only
     by_cases herr0 : err0 ≠ 0#32
     · rw [ite_eq_left herr0]
-      exact fullErrCodeH hs hm1 fun ec m' hm' =>
-        hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+      exact fullErrCodeH hs hm1 hfp fun ec H' m' hbr' hm' =>
+        hQ false 0#64 ec H' m' hbr' hm' fun hc => by cases hc
     · rw [ite_eq_right herr0]
       obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec H Fr Δ lps k m1 hm1
       refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
       by_cases hult : rd.ult maxRd = false
       · rw [ite_eq_left hult]
-        ecall2 hs.setErr_ok H Fr Δ lps k 14#32 0#64 0#64 0#64 m1 _ hm1 fun m2 hm2 =>
-          fullErrCodeH hs hm2 fun ec m' hm' =>
-            hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+        ecall2 hs.setErr_ok H S Fr Δ lps k 14#32 0#64 0#64 0#64 m1 _ hm1 hfp
+          (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H2 m2 hbr2 hm2 =>
+          fullErrCodeH hs hm2 (liveFootprint_mono_on hfp hbr2.1) fun ec H' m' hbr' hm' =>
+            hQ false 0#64 ec H' m' (borrowStepH_trans hbr2 hbr') hm' fun hc => by cases hc
       · rw [ite_eq_right hult]
         have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
         by_cases hfl0 : flV = 0#64
         · rw [ite_eq_left hfl0]
-          ecall2 hs.setErr_ok H Fr Δ lps k 17#32 0#64 0#64 0#64 m1 _ hm1 fun m2 hm2 =>
-            fullErrCodeH hs hm2 fun ec m' hm' =>
-              hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+          ecall2 hs.setErr_ok H S Fr Δ lps k 17#32 0#64 0#64 0#64 m1 _ hm1 hfp
+            (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H2 m2 hbr2 hm2 =>
+            fullErrCodeH hs hm2 (liveFootprint_mono_on hfp hbr2.1) fun ec H' m' hbr' hm' =>
+              hQ false 0#64 ec H' m' (borrowStepH_trans hbr2 hbr') hm' fun hc => by cases hc
         · rw [ite_eq_right hfl0]; intro m2 hm2
           have hflpos : 0 < flV.toNat := by
             have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
@@ -209,24 +212,25 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                     hp.elim (hfp'.2 p) (· ▸ liveExprIn_liveObjAtH hdrE)
                 have hSsubR : ∀ p, S p → Sr p := fun _ hp => TwoZoneReach.root (Or.inl hp)
                 have hRIn : Sr r := TwoZoneReach.root (Or.inr rfl)
-                have hmp : (if io = true then st + 64#64 else st + 40#64) = st + 40#64 ∨
-                    (if io = true then st + 64#64 else st + 40#64) = st + 64#64 ∨
-                    (if io = true then st + 64#64 else st + 40#64) = st + 88#64 ∨
-                    (if io = true then st + 64#64 else st + 40#64) = st + 112#64 := by
-                  cases io <;> simp
                 ecall2 hs.mapInsert_ok H' Sr Fr Δ lps f _ e eE r rE m' _ hm' hfpSr
-                  (liveExprIn_mono_on hfrR.1.1 hfp.1 hSe hd) hdrE hmp
+                  (liveExprIn_mono_on hfrR.1.1 hfp.1 hSe hd) hdrE
+                  (by cases io
+                      · exact Or.inl ⟨rfl, hv, hpost⟩
+                      · exact Or.inr (Or.inl ⟨rfl, Or.inl ⟨hv, hpost⟩⟩))
                   fun (ins, ()) H5 m5 hbr5 hm5 => ?_
                 have hfrR5 := freshOwnedH_comp_borrow hfp hSsubR hRIn (hs.inv_wf hm5)
                   (hs.inv_noDangling hm5) hfrR hbr5
                 dsimp only; by_cases hi2 : ins = 2#32
                 · rw [ite_eq_left hi2]
-                  refine fullFailH hs hm5 fun ec m6 hm6 => ?_
-                  ecall2 hs.dec_drop_ok H5 S Fr Δ lps f r m6 _ hm6
-                    (liveFootprint_mono_on hfp hfrR5.1.1) hfrR5.2.1 fun _ H7 m7 hst7 hm7 =>
+                  refine fullFailH hs hm5 (liveFootprint_mono_on hfpSr hbr5.1)
+                    (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun ec H6' m6 hbr6' hm6 => ?_
+                  have hfrR6 := freshOwnedH_comp_borrow hfp hSsubR hRIn (hs.inv_wf hm6)
+                    (hs.inv_noDangling hm6) hfrR (borrowStepH_trans hbr5 hbr6')
+                  ecall2 hs.dec_drop_ok H6' S Fr Δ lps f r m6 _ hm6
+                    (liveFootprint_mono_on hfp hfrR6.1.1) hfrR6.2.1 fun _ H7 m7 hst7 hm7 =>
                       honErr ec H7 m7
                         (freshOwnedH_drop_to_borrow hfp (hs.inv_wf hm6) (hs.inv_noDangling hm6)
-                          (hs.inv_wf hm7) (hs.inv_noDangling hm7) hfrR5 hst7) hm7
+                          (hs.inv_wf hm7) (hs.inv_noDangling hm7) hfrR6 hst7) hm7
                 · rw [ite_eq_right hi2]
                   exact fullRecDepthExitH hs hm5 fun m6 hm6 =>
                     hQ true r 0#32 H5 m6 hfrR5.1 (hs.inv_mono (Nat.le_succ f) hm6) fun _ =>
@@ -256,12 +260,13 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                 obtain ⟨hfrR, hpost⟩ := hr rfl
                 ecall2 hs.dec_scalar_ok H' Fr Δ lps f m' _ hm' fun _ m4 hm4 =>
                   hafterR rT H' m4 hfrR hm4 hpost
-            ecall2 hs.mapFind_infer_sound H S Fr Δ lps f v io e eE m3 _ hv hm3 hfp hd hlcE hpre
+            ecall2 hs.mapFind_infer_sound H S Fr Δ lps f io e eE m3 _ hv hm3 hfp hd hlcE hpre
               fun hit H4 m4 hbr4 hm4 hhit => ?_; dsimp only
             have hfp4 := liveFootprint_mono_on hfp hbr4.1
             by_cases h2' : hit = 2#64
             · rw [ite_eq_left h2']
-              exact fullFailH hs hm4 fun ec m5 hm5 => honErr ec H4 m5 hbr4 hm5
+              exact fullFailH hs hm4 hfp4 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
+                fun ec H5 m5 hbr5 hm5 => honErr ec H5 m5 (borrowStepH_trans hbr4 hbr5) hm5
             · rw [ite_eq_right h2']; by_cases hh0 : hit ≠ 0#64
               · rw [ite_eq_left hh0]; have hpost4 := hhit h2' hh0
                 let Sh := HeapReach H4 (fun p => S p ∨ p = hit)
@@ -301,13 +306,15 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                 · rw [ite_eq_right ht9]; by_cases ht10 : tag = 10#32
                   · rw [ite_eq_left ht10]; obtain ⟨md, ch, rfl⟩ := h10 ht10
                     ecall2 hs.ctorGet_ok H4 Fr Δ lps f e (.mdata md ch) 1#32 m5 _ hm5 hd4
+                      (by simp [lkExprNumObjFields])
                       fun chP m6 hm6 hchS _ _ hch _ _ _ _ _ _ _ _ _ => ?_
                     have hmemIC : lean__tc_infer_type_core ∈ lkTcFullRecMod.fns :=
                       lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist2)
                     have hpreCh : TcInferPreCastB InBound bud env oc lkenv lps v Δ io ch :=
-                      fun hio =>
-                        let ⟨⟨e', T, htr, hT⟩, hS⟩ := hpre hio
-                        ⟨⟨e', T, tc_whnf_mdata_sound htr, hT⟩, hS⟩
+                      ⟨fun hio => hpre.1 hio,
+                       fun hio =>
+                         let ⟨⟨e', T, htr, hT⟩, hS⟩ := hpre.2 hio
+                         ⟨⟨e', T, tc_whnf_mdata_sound htr, hT⟩, hS⟩⟩
                     exact cCall_fullRec_fn (kBudget_sub1_fuel (Nat.lt_succ_self f) (by omega)
                         (Nat.zero_le M)) hmemIC
                       (hpf.cut.inferTypeCore_plain (Nat.le_refl f) hv hm6 hfp4 (hchS hfp4.1 hSe)
@@ -338,10 +345,13 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                               hafterT4 (ok, r, err, ()) H' m' hbr' hm' hr)
                       · rw [ite_eq_right ht1]; by_cases ht20 : tag = 2#32 ∨ tag = 0#32
                         · rw [ite_eq_left ht20]
-                          exact fullFailH hs hm5 fun ec m6 hm6 => honErrR ec H4 m6 hbr4 hm6
+                          exact fullFailH hs hm5 hfp4 (liveExprIn_liveObjAtH hd4)
+                            (Or.inl rfl) (Or.inl rfl) fun ec H6 m6 hbr6 hm6 =>
+                              honErrR ec H6 m6 (borrowStepH_trans hbr4 hbr6) hm6
                         · rw [ite_eq_right ht20]; by_cases ht3 : tag = 3#32
                           · rw [ite_eq_left ht3]; obtain ⟨uE, rfl⟩ := h3E ht3
                             ecall2 hs.ctorGet_ok H4 Fr Δ lps f e (.sort uE) 0#32 m5 _ hm5 hd4
+                              (by simp [lkExprNumObjFields])
                               fun uP m6 hm6 huS huP _ _ _ _ _ _ _ _ _ _ _ => ?_
                             have hduP : LiveLevelIn H4 uP uE := huP rfl uE rfl
                             have hSuP : S uP := huS hfp4.1 hSe
@@ -350,9 +360,10 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                             let pErrR (ec : BitVec 32) (m' : Mem 64) : Prop :=
                               cDec (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)) rt 1#64
                                 (pErr ec) m'
-                            have hmkSort : ∀ (u' : VLevel) (m7 : Mem 64),
+                            have hmkSort : ∀ (H7 : LkHeapMap), BorrowStepH S H4 H7 →
+                                ∀ (u' : VLevel) (m7 : Mem 64),
                                 lkLevelToVLevel lps uE = some u' → InBound (u'.eval v + 2) →
-                                invH H4 Fr Δ lps f m7 →
+                                invH H7 Fr Δ lps f m7 →
                                 cInc (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)) uP
                                   (cCall1 (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
                                     "lk_level_mk_succ" t2 i64 (rt, uP, ()) (fun su =>
@@ -392,32 +403,40 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                                                               (fun m'' =>
                                                                 Q (true, tOk, 0#32, ()) m'')
                                                               m8) m'))))))) m7 :=
-                              fun u' m7 huL hBu2 hm7 => by
-                                ecall2 hs.inc_ok H4 S Fr Δ lps f uP m7 _ hm7 hfp4 (hfp4.2 uP hSuP)
+                              fun H7 hbr47 u' m7 huL hBu2 hm7 => by
+                                have hbr07 := borrowStepH_trans hbr4 hbr47
+                                have hfp7 := liveFootprint_mono_on hfp4 hbr47.1
+                                have hduP7 := liveLevelIn_mono_on hbr47.1 hfp4.1 hSuP hduP
+                                ecall2 hs.inc_ok H7 S Fr Δ lps f uP m7 _ hm7 hfp7 (hfp7.2 uP hSuP)
                                   fun H8 m8 hbr8 hfrU hm8 => ?_
                                 ecall2 hs.levelMkSucc_ok H8 S Fr Δ lps f uP uE m8 _ hm8
-                                  (liveFootprint_mono_on hfp4 hbr8.1)
-                                  (liveLevelIn_mono_on hbr8.1 hfp4.1 hSuP hduP) hfrU.2.1
+                                  (liveFootprint_mono_on hfp7 hbr8.1)
+                                  (liveLevelIn_mono_on hbr8.1 hfp7.1 hSuP hduP7) hfrU.2.1
                                   fun su H9 m9 hc9 hm9 hsu => ?_
-                                have hcomp9 := consumingStep1H_comp_fresh hfp4 (hs.inv_wf hm9)
+                                have hcomp9 := consumingStep1H_comp_fresh hfp7 (hs.inv_wf hm9)
                                   (hs.inv_noDangling hm9) hfrU hc9
-                                refine fullAdoptExprH hs hm9
-                                  (fun ec m' hm' =>
-                                    honErrR ec H9 m' (borrowStepH_trans hbr4 hcomp9.1) hm')
+                                refine fullAdoptExprH hs hm9 (liveFootprint_mono_on hfp7 hcomp9.1.1)
+                                  (fun ec H' m' hbr' hm' =>
+                                    honErrR ec H' m'
+                                      (borrowStepH_trans (borrowStepH_trans hbr07 hcomp9.1) hbr')
+                                      hm')
                                   (fun hsu0 => ?_)
                                 have hfrSu := hcomp9.2 hsu0
                                 ecall2 hs.exprMkSort_ok H9 S Fr Δ lps f su (.succ uE) m9 _ hm9
-                                  (liveFootprint_mono_on hfp4 hfrSu.1.1) (hsu hsu0) hfrSu.2.1
+                                  (liveFootprint_mono_on hfp7 hfrSu.1.1) (hsu hsu0) hfrSu.2.1
                                   fun tRaw H10 m10 hc10 hm10 htRaw => ?_
-                                have hcomp10 := consumingStep1H_comp_fresh hfp4 (hs.inv_wf hm10)
+                                have hcomp10 := consumingStep1H_comp_fresh hfp7 (hs.inv_wf hm10)
                                   (hs.inv_noDangling hm10) hfrSu hc10
                                 refine fullAdoptExprH hs hm10
-                                  (fun ec m' hm' => by
-                                    ecall2 hs.dec_scalar_ok H10 Fr Δ lps f m' _ hm'
+                                  (liveFootprint_mono_on hfp7 hcomp10.1.1)
+                                  (fun ec H' m' hbr' hm' => by
+                                    ecall2 hs.dec_scalar_ok H' Fr Δ lps f m' _ hm'
                                       fun _ m11 hm11 =>
-                                      honErrR ec H10 m11 (borrowStepH_trans hbr4 hcomp10.1) hm11)
+                                      honErrR ec H' m11
+                                        (borrowStepH_trans (borrowStepH_trans hbr07 hcomp10.1) hbr')
+                                        hm11)
                                   (fun ht0 => ?_)
-                                have hfrRaw := freshOwnedH_borrow_pre hbr4 (hcomp10.2 ht0)
+                                have hfrRaw := freshOwnedH_borrow_pre hbr07 (hcomp10.2 ht0)
                                 ecall2 hs.dec_scalar_ok H10 Fr Δ lps f m10 _ hm10
                                   fun _ m11 hm11 => ?_
                                 ecall2 hs.dec_scalar_ok H10 Fr Δ lps f m11 _ hm11
@@ -434,17 +453,22 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                                     hBu2, HasTypeCastB.sort hwfU hBu2⟩
                             cases io
                             · simp only [↓reduceIte]
-                              ecall2 hs.checkLevel_ok H4 Fr Δ lps f v uP uE m6 _ hv hm6 hduP
-                                fun okL m7 hm7 hokL => ?_; dsimp only
+                              ecall2 hs.checkLevel_ok H4 S Fr Δ lps f uP uE m6 _ hm6 hfp4 hduP
+                                fun okL H7 m7 hbr7 hm7 hokL => ?_; dsimp only
                               by_cases hok0 : okL = 0#32
                               · rw [ite_eq_left hok0]
-                                exact fullErrCodeH hs hm7 fun ec m8 hm8 => honErrR ec H4 m8 hbr4 hm8
-                              · rw [ite_eq_right hok0]; obtain ⟨u', huL, hBu2⟩ := hokL hok0
-                                exact hmkSort u' m7 huL hBu2 hm7
+                                exact fullErrCodeH hs hm7 (liveFootprint_mono_on hfp4 hbr7.1)
+                                  fun ec H8 m8 hbr8 hm8 =>
+                                    honErrR ec H8 m8
+                                      (borrowStepH_trans hbr4 (borrowStepH_trans hbr7 hbr8)) hm8
+                              · rw [ite_eq_right hok0]; obtain ⟨u', huL⟩ := hokL hok0
+                                exact hmkSort H7 hbr7 u' m7 huL (hpre.1 rfl u' huL) hm7
                             · simp only [Bool.true_eq_false, ↓reduceIte]
-                              obtain ⟨⟨e', _, htrE, _⟩, hBu2Fn⟩ := hpre rfl
+                              obtain ⟨⟨e', _, htrE, _⟩, hBu2Fn⟩ := hpre.2 rfl
                               cases htrE with
-                              | sort huL => exact hmkSort _ m6 huL (hBu2Fn uE _ rfl huL) hm6
+                              | sort huL =>
+                                exact hmkSort H4 (borrowStepH_refl_2 S H4) _ m6 huL
+                                  (hBu2Fn uE _ rfl huL) hm6
                           · rw [ite_eq_right ht3]; by_cases ht4 : tag = 4#32
                             · rw [ite_eq_left ht4]; obtain ⟨nm, us, rfl⟩ := h4 ht4
                               have hmemCo : lean__tc_infer_constant ∈ lkTcFullRecMod.fns :=
@@ -496,14 +520,16 @@ theorem fuelCut_inferTypeCoreH {InBound bud env oc lkenv okV rt pool st tc invH 
                                           hd4 hlcE hpre fun ok r err H' m' hbr' hm' hr =>
                                             hafterT4 (ok, r, err, ()) H' m' hbr' hm' hr)
                                     · rw [ite_eq_right ht8]
-                                      exact fullFailH hs hm5 fun ec m6 hm6 =>
-                                        honErrR ec H4 m6 hbr4 hm6
+                                      exact fullFailH hs hm5 hfp4 (liveExprIn_liveObjAtH hd4)
+                                        (Or.inl rfl) (Or.inl rfl) fun ec H6 m6 hbr6 hm6 =>
+                                          honErrR ec H6 m6 (borrowStepH_trans hbr4 hbr6) hm6
 
 /-- Fast-path Rank-0 `lean__tc_infer_type_core` on any `eE` with `lkStripMData eE = .sort uE`
 (`io = true`, ZERO `InBound` assumption!) returning `LiveExprIn H' r (.sort (.succ uE))`. -/
-theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc invH M Γext fl}
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hprev : ∀ fl' < fl, TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext fl')
+theorem fuelCut_inferTypeCore_sortH
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hprev : ∀ fl' < fl, TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl')
     {H S Fr k Δ lps e eE uE u' m Q} (hk : k ≤ fl)
     (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : LiveExprIn H e eE) (hst : lkStripMData eE = .sort uE)
@@ -522,30 +548,32 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
   ecall2 hs.hasLooseBvars_ok H Fr Δ lps k e eE m _ hm hd fun hlb m1 hm1 _ => ?_; dsimp only
   by_cases hlb0 : hlb ≠ 0#32
   · rw [ite_eq_left hlb0]
-    exact fullFailH hs hm1 fun ec m' hm' =>
-      hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+    exact fullFailH hs hm1 hfp (liveExprIn_liveObjAtH hd) (Or.inl rfl) (Or.inl rfl)
+      fun ec H' m' hbr' hm' => hQ false 0#64 ec H' m' hbr' hm' fun hc => by cases hc
   · rw [ite_eq_right hlb0]; dsimp only [scopedRecDepthEnter]
     obtain ⟨err0, Re0, hme0⟩ := hs.inv_err H Fr Δ lps k m1 hm1
     refine ⟨err0, Re0, hme0, ?_⟩; dsimp only
     by_cases herr0 : err0 ≠ 0#32
     · rw [ite_eq_left herr0]
-      exact fullErrCodeH hs hm1 fun ec m' hm' =>
-        hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+      exact fullErrCodeH hs hm1 hfp fun ec H' m' hbr' hm' =>
+        hQ false 0#64 ec H' m' hbr' hm' fun hc => by cases hc
     · rw [ite_eq_right herr0]
       obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec H Fr Δ lps k m1 hm1
       refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
       by_cases hult : rd.ult maxRd = false
       · rw [ite_eq_left hult]
-        ecall2 hs.setErr_ok H Fr Δ lps k 14#32 0#64 0#64 0#64 m1 _ hm1 fun m2 hm2 =>
-          fullErrCodeH hs hm2 fun ec m' hm' =>
-            hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+        ecall2 hs.setErr_ok H S Fr Δ lps k 14#32 0#64 0#64 0#64 m1 _ hm1 hfp
+          (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H2 m2 hbr2 hm2 =>
+          fullErrCodeH hs hm2 (liveFootprint_mono_on hfp hbr2.1) fun ec H' m' hbr' hm' =>
+            hQ false 0#64 ec H' m' (borrowStepH_trans hbr2 hbr') hm' fun hc => by cases hc
       · rw [ite_eq_right hult]
         have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
         by_cases hfl0 : flV = 0#64
         · rw [ite_eq_left hfl0]
-          ecall2 hs.setErr_ok H Fr Δ lps k 17#32 0#64 0#64 0#64 m1 _ hm1 fun m2 hm2 =>
-            fullErrCodeH hs hm2 fun ec m' hm' =>
-              hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+          ecall2 hs.setErr_ok H S Fr Δ lps k 17#32 0#64 0#64 0#64 m1 _ hm1 hfp
+            (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H2 m2 hbr2 hm2 =>
+            fullErrCodeH hs hm2 (liveFootprint_mono_on hfp hbr2.1) fun ec H' m' hbr' hm' =>
+              hQ false 0#64 ec H' m' (borrowStepH_trans hbr2 hbr') hm' fun hc => by cases hc
         · rw [ite_eq_right hfl0]; intro m2 hm2
           have hflpos : 0 < flV.toNat := by
             have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
@@ -590,17 +618,21 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
                 have hRIn : Sr r := TwoZoneReach.root (Or.inr rfl)
                 ecall2 hs.mapInsert_ok H' Sr Fr Δ lps f (st + 64#64) e eE r (.sort (.succ uE))
                   m' _ hm' hfpSr (liveExprIn_mono_on hfrR.1.1 hfp.1 hSe hd) hdRaw
-                  (Or.inr (Or.inl rfl)) fun (ins, ()) H5 m5 hbr5 hm5 => ?_
+                  (Or.inr (Or.inl ⟨rfl, Or.inr ⟨uE, u', hst, huL, hdRaw⟩⟩))
+                  fun (ins, ()) H5 m5 hbr5 hm5 => ?_
                 have hfrR5 := freshOwnedH_comp_borrow hfp hSsubR hRIn (hs.inv_wf hm5)
                   (hs.inv_noDangling hm5) hfrR hbr5
                 dsimp only; by_cases hi2 : ins = 2#32
                 · rw [ite_eq_left hi2]
-                  refine fullFailH hs hm5 fun ec m6 hm6 => ?_
-                  ecall2 hs.dec_drop_ok H5 S Fr Δ lps f r m6 _ hm6
-                    (liveFootprint_mono_on hfp hfrR5.1.1) hfrR5.2.1 fun _ H7 m7 hst7 hm7 =>
+                  refine fullFailH hs hm5 (liveFootprint_mono_on hfpSr hbr5.1)
+                    (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun ec H6' m6 hbr6' hm6 => ?_
+                  have hfrR6 := freshOwnedH_comp_borrow hfp hSsubR hRIn (hs.inv_wf hm6)
+                    (hs.inv_noDangling hm6) hfrR (borrowStepH_trans hbr5 hbr6')
+                  ecall2 hs.dec_drop_ok H6' S Fr Δ lps f r m6 _ hm6
+                    (liveFootprint_mono_on hfp hfrR6.1.1) hfrR6.2.1 fun _ H7 m7 hst7 hm7 =>
                       honErr ec H7 m7
                         (freshOwnedH_drop_to_borrow hfp (hs.inv_wf hm6) (hs.inv_noDangling hm6)
-                          (hs.inv_wf hm7) (hs.inv_noDangling hm7) hfrR5 hst7) hm7
+                          (hs.inv_wf hm7) (hs.inv_noDangling hm7) hfrR6 hst7) hm7
                 · rw [ite_eq_right hi2]
                   exact fullRecDepthExitH hs hm5 fun m6 hm6 =>
                     hQ true r 0#32 H5 m6 hfrR5.1 (hs.inv_mono (Nat.le_succ f) hm6) fun _ =>
@@ -611,7 +643,8 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
             have hfp4 := liveFootprint_mono_on hfp hbr4.1
             by_cases h2' : hit = 2#64
             · rw [ite_eq_left h2']
-              exact fullFailH hs hm4 fun ec m5 hm5 => honErr ec H4 m5 hbr4 hm5
+              exact fullFailH hs hm4 hfp4 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
+                fun ec H5 m5 hbr5 hm5 => honErr ec H5 m5 (borrowStepH_trans hbr4 hbr5) hm5
             · rw [ite_eq_right h2']; by_cases hh0 : hit ≠ 0#64
               · rw [ite_eq_left hh0]; have hdHit := hhit h2' hh0
                 let Sh := HeapReach H4 (fun p => S p ∨ p = hit)
@@ -638,6 +671,7 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
                 by_cases ht10 : tag = 10#32
                 · rw [ite_eq_left ht10]; obtain ⟨md, ch, rfl⟩ := h10 ht10
                   ecall2 hs.ctorGet_ok H4 Fr Δ lps f e (.mdata md ch) 1#32 m5 _ hm5 hd4
+                    (by simp [lkExprNumObjFields])
                     fun chP m6 hm6 hchS _ _ hch _ _ _ _ _ _ _ _ _ => ?_
                   have hmemIC : lean__tc_infer_type_core ∈ lkTcFullRecMod.fns :=
                     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist2)
@@ -659,7 +693,9 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
                 rw [ite_eq_right ht1]
                 by_cases ht20 : tag = 2#32 ∨ tag = 0#32
                 · rw [ite_eq_left ht20]
-                  exact fullFailH hs hm5 fun ec m6 hm6 => honErrR ec H4 m6 hbr4 hm6
+                  exact fullFailH hs hm5 hfp4 (liveExprIn_liveObjAtH hd4)
+                    (Or.inl rfl) (Or.inl rfl) fun ec H6 m6 hbr6 hm6 =>
+                      honErrR ec H6 m6 (borrowStepH_trans hbr4 hbr6) hm6
                 rw [ite_eq_right ht20]
                 have ht3 : tag = 3#32 := by
                   rcases hdisj with (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -679,7 +715,7 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
                 rw [ite_eq_left ht3]; obtain ⟨u0E, rfl⟩ := h3E ht3
                 simp only [lkStripMData, LkExpr.sort.injEq] at hst; subst hst
                 ecall2 hs.ctorGet_ok H4 Fr Δ lps f e (.sort u0E) 0#32 m5 _ hm5 hd4
-                  fun uP m6 hm6 huS huP _ _ _ _ _ _ _ _ _ _ _ => ?_
+                  (by simp [lkExprNumObjFields]) fun uP m6 hm6 huS huP _ _ _ _ _ _ _ _ _ _ _ => ?_
                 have hduP : LiveLevelIn H4 uP u0E := huP rfl u0E rfl
                 have hSuP : S uP := huS hfp4.1 hSe
                 simp only [Bool.true_eq_false, ↓reduceIte]
@@ -691,8 +727,9 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
                   fun su H9 m9 hc9 hm9 hsu => ?_
                 have hcomp9 := consumingStep1H_comp_fresh hfp4 (hs.inv_wf hm9)
                   (hs.inv_noDangling hm9) hfrU hc9
-                refine fullAdoptExprH hs hm9
-                  (fun ec m' hm' => honErrR ec H9 m' (borrowStepH_trans hbr4 hcomp9.1) hm')
+                refine fullAdoptExprH hs hm9 (liveFootprint_mono_on hfp4 hcomp9.1.1)
+                  (fun ec H' m' hbr' hm' =>
+                    honErrR ec H' m' (borrowStepH_trans (borrowStepH_trans hbr4 hcomp9.1) hbr') hm')
                   (fun hsu0 => ?_)
                 have hfrSu := hcomp9.2 hsu0
                 ecall2 hs.exprMkSort_ok H9 S Fr Δ lps f su (.succ u0E) m9 _ hm9
@@ -700,10 +737,11 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
                   fun tRaw H10 m10 hc10 hm10 htRaw => ?_
                 have hcomp10 := consumingStep1H_comp_fresh hfp4 (hs.inv_wf hm10)
                   (hs.inv_noDangling hm10) hfrSu hc10
-                refine fullAdoptExprH hs hm10
-                  (fun ec m' hm' => by
-                    ecall2 hs.dec_scalar_ok H10 Fr Δ lps f m' _ hm' fun _ m11 hm11 =>
-                      honErrR ec H10 m11 (borrowStepH_trans hbr4 hcomp10.1) hm11)
+                refine fullAdoptExprH hs hm10 (liveFootprint_mono_on hfp4 hcomp10.1.1)
+                  (fun ec H' m' hbr' hm' => by
+                    ecall2 hs.dec_scalar_ok H' Fr Δ lps f m' _ hm' fun _ m11 hm11 =>
+                      honErrR ec H' m11
+                        (borrowStepH_trans (borrowStepH_trans hbr4 hcomp10.1) hbr') hm11)
                   (fun ht0 => ?_)
                 ecall2 hs.dec_scalar_ok H10 Fr Δ lps f m10 _ hm10 fun _ m11 hm11 => ?_
                 ecall2 hs.dec_scalar_ok H10 Fr Δ lps f m11 _ hm11 fun _ m12 hm12 =>
@@ -713,12 +751,13 @@ theorem fuelCut_inferTypeCore_sortH {InBound bud env oc lkenv okV rt pool st tc 
 /-- **Rank-0 `fuelCut` Step Proof #2 (`lean__tc_whnf_core_cached`, Wave-C Heap+Frame + 19-Rule):**
 executes easy tags, `mdata`, `fvar`, disjoint cache lookup (`st + 88#64`), direct `proj`, `app`,
 and linked `let` using `hprev f`, with exact `FreshOwnedH` + LIFO handle drops! -/
-theorem fuelCut_whnfCoreCachedH {InBound bud env oc lkenv okV rt pool st tc invH M Γext fl}
+theorem fuelCut_whnfCoreCachedH
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hs : TcLowerCicInvH InBound bud env oc lkenv okV rt pool st tc invH M Γext)
-    (hdI : TcLowerDeepInvH InBound bud env oc lkenv okV rt pool st tc invH Γext)
-    (hprev : ∀ fl' < fl, TcFullCicAtH InBound bud env oc lkenv okV rt tc invH M Γext fl')
-    {H S Fr k Δ lps v e cr cp cache e' A m Q} (hk : k ≤ fl) (hv : okV lps v)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hprev : ∀ fl' < fl, TcFullCicAtH Frame InBound bud env oc lkenv v okV rt tc invH M Γext fl')
+    {H S Fr k Δ lps e cr cp cache e' A m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e')
     (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A)
@@ -740,23 +779,25 @@ theorem fuelCut_whnfCoreCachedH {InBound bud env oc lkenv okV rt pool st tc invH
   refine ⟨err0, Re0, hme0, ?_⟩; dsimp only
   by_cases herr0 : err0 ≠ 0#32
   · rw [ite_eq_left herr0]
-    exact fullErrCodeH hs hm fun ec m' hm' =>
-      hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+    exact fullErrCodeH hs hm hfp fun ec H' m' hbr' hm' =>
+      hQ false 0#64 ec H' m' hbr' hm' fun hc => by cases hc
   · rw [ite_eq_right herr0]
     obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec H Fr Δ lps k m hm
     refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
     by_cases hult : rd.ult maxRd = false
     · rw [ite_eq_left hult]
-      ecall2 hs.setErr_ok H Fr Δ lps k 14#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
-        fullErrCodeH hs hm1 fun ec m' hm' =>
-          hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+      ecall2 hs.setErr_ok H S Fr Δ lps k 14#32 0#64 0#64 0#64 m _ hm hfp
+        (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H1 m1 hbr1 hm1 =>
+        fullErrCodeH hs hm1 (liveFootprint_mono_on hfp hbr1.1) fun ec H' m' hbr' hm' =>
+          hQ false 0#64 ec H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc => by cases hc
     · rw [ite_eq_right hult]
       have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
       by_cases hfl0 : flV = 0#64
       · rw [ite_eq_left hfl0]
-        ecall2 hs.setErr_ok H Fr Δ lps k 17#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
-          fullErrCodeH hs hm1 fun ec m' hm' =>
-            hQ false 0#64 ec H m' (borrowStepH_refl_2 S H) hm' fun hc => by cases hc
+        ecall2 hs.setErr_ok H S Fr Δ lps k 17#32 0#64 0#64 0#64 m _ hm hfp
+          (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H1 m1 hbr1 hm1 =>
+          fullErrCodeH hs hm1 (liveFootprint_mono_on hfp hbr1.1) fun ec H' m' hbr' hm' =>
+            hQ false 0#64 ec H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc => by cases hc
       · rw [ite_eq_right hfl0]; intro m0 hm0
         have hflpos : 0 < flV.toNat := by
           have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
@@ -794,17 +835,22 @@ theorem fuelCut_whnfCoreCachedH {InBound bud env oc lkenv okV rt pool st tc invH
               have hRIn : Sr r := TwoZoneReach.root (Or.inr rfl)
               ecall2 hs.mapInsert_ok H' Sr Fr Δ lps f (st + 88#64) e eE r hdr.choose m' _ hm' hfpSr
                 (liveExprIn_mono_on hfrR.1.1 hfp.1 hSe hdE) hdr.choose_spec.1
-                (Or.inr (Or.inr (Or.inl rfl))) fun (ins, ()) H1 m1 hbr1 hm1 => ?_
+                (Or.inr (Or.inr ⟨Or.inl rfl, hv, e', r', A,
+                  denVOfHC_mono_on hfrR.1.1 hfp.1 hSe hdV, hdr, hdeq⟩))
+                fun (ins, ()) H1 m1 hbr1 hm1 => ?_
               have hfrR1 := freshOwnedH_comp_borrow hfp hSsubR hRIn (hs.inv_wf hm1)
                 (hs.inv_noDangling hm1) hfrR hbr1
               dsimp only; by_cases hi2 : ins = 2#32
               · rw [ite_eq_left hi2]
-                refine fullFailH hs hm1 fun ec m2 hm2 => ?_
-                ecall2 hs.dec_drop_ok H1 S Fr Δ lps f r m2 _ hm2
-                  (liveFootprint_mono_on hfp hfrR1.1.1) hfrR1.2.1 fun _ H3 m3 hst3 hm3 =>
+                refine fullFailH hs hm1 (liveFootprint_mono_on hfpSr hbr1.1)
+                  (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun ec H2' m2 hbr2' hm2 => ?_
+                have hfrR2 := freshOwnedH_comp_borrow hfp hSsubR hRIn (hs.inv_wf hm2)
+                  (hs.inv_noDangling hm2) hfrR (borrowStepH_trans hbr1 hbr2')
+                ecall2 hs.dec_drop_ok H2' S Fr Δ lps f r m2 _ hm2
+                  (liveFootprint_mono_on hfp hfrR2.1.1) hfrR2.2.1 fun _ H3 m3 hst3 hm3 =>
                     honErr ec H3 m3
                       (freshOwnedH_drop_to_borrow hfp (hs.inv_wf hm2) (hs.inv_noDangling hm2)
-                        (hs.inv_wf hm3) (hs.inv_noDangling hm3) hfrR1 hst3) hm3
+                        (hs.inv_wf hm3) (hs.inv_noDangling hm3) hfrR2 hst3) hm3
               · rw [ite_eq_right hi2]
                 exact fullRecDepthExitH hs hm1 fun m2 hm2 =>
                   hQ true r 0#32 H1 m2 hfrR1.1 (hs.inv_mono (Nat.le_succ f) hm2) fun _ =>
@@ -952,14 +998,15 @@ theorem fuelCut_whnfCoreCachedH {InBound bud env oc lkenv okV rt pool st tc invH
                   have htrLet : TrExprS env lkenv lps Δ (.letE nm ty val body nd) e' :=
                     hletEq ▸ htrE
                   ecall2 hs.ctorGet_ok H2 Fr Δ lps f e (.letE nm ty val body nd) 3#32 m2 _ hm2 hdLet
-                    fun lb m3 hm3 _ _ _ _ _ _ _ _ _ hlb _ _ _ => ?_
+                    (by simp [lkExprNumObjFields]) fun lb m3 hm3 _ _ _ _ _ _ _ _ _ hlb _ _ _ => ?_
                   ecall2 hs.ctorGet_ok H2 Fr Δ lps f e (.letE nm ty val body nd) 2#32 m3 _ hm3 hdLet
-                    fun lv m4 hm4 _ _ _ _ _ _ _ _ hlv _ _ _ _ => ?_
-                  ecall2 hdI.inst1_let_sound H2 S Fr Δ lps f v lb lv nm ty val body nd e' A m4 _
+                    (by simp [lkExprNumObjFields]) fun lv m4 hm4 _ _ _ _ _ _ _ _ hlv _ _ _ _ => ?_
+                  ecall2 hdI.inst1_let_sound H2 S Fr Δ lps f lb lv nm ty val body nd e' A m4 _
                     hv hm4 hfp2 (hlb rfl nm ty val body nd rfl) (hlv rfl nm ty val body nd rfl)
                     hlcLet htrLet heT fun instRaw H5 m5 hbr5 hm5 hinst => ?_
                   have hbr05 := borrowStepH_trans hbr2 hbr5
-                  refine fullAdoptExprH hs hm5 (fun ec m' hm' => honErrR ec H5 m' hbr05 hm')
+                  refine fullAdoptExprH hs hm5 (liveFootprint_mono_on hfp hbr05.1)
+                    (fun ec H' m' hbr' hm' => honErrR ec H' m' (borrowStepH_trans hbr05 hbr') hm')
                     fun hi0 => ?_
                   obtain ⟨hfrInst0, inst', hdInst, hdeqInst⟩ := hinst hi0
                   have hfrInst := freshOwnedH_borrow_pre hbr2 hfrInst0
@@ -1028,12 +1075,13 @@ theorem fuelCut_whnfCoreCachedH {InBound bud env oc lkenv okV rt pool st tc invH
               exact hdisp H tag m1 (borrowStepH_refl_2 S H) hm1 htagLet h11' h5'
             · simp only [↓reduceIte]
               ecall2 hs.syncEnv_ok H Fr Δ lps f m1 _ hm1 fun m2 hm2 => ?_
-              ecall2 hs.mapFind_whnf_sound H S Fr Δ lps f v (st + 88#64) e e' A m2 _ hv hm2 hfp
+              ecall2 hs.mapFind_whnf_sound H S Fr Δ lps f (st + 88#64) e e' A m2 _ hv hm2 hfp
                 (Or.inl rfl) hdV heT fun hit H3 m3 hbr3 hm3 hhit => ?_; dsimp only
               have hfp3 := liveFootprint_mono_on hfp hbr3.1
               by_cases h2' : hit = 2#64
               · rw [ite_eq_left h2']
-                exact fullFailH hs hm3 fun ec m4 hm4 => honErr ec H3 m4 hbr3 hm4
+                exact fullFailH hs hm3 hfp3 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
+                  fun ec H4 m4 hbr4 hm4 => honErr ec H4 m4 (borrowStepH_trans hbr3 hbr4) hm4
               · rw [ite_eq_right h2']; by_cases hh0 : hit ≠ 0#64
                 · rw [ite_eq_left hh0]; obtain ⟨r', hdr', hdeq'⟩ := hhit h2' hh0
                   let Sh := HeapReach H3 (fun p => S p ∨ p = hit)
@@ -1067,7 +1115,7 @@ theorem fuelCut_whnfCoreCachedH {InBound bud env oc lkenv okV rt pool st tc invH
             · rw [ite_eq_left hmd]; obtain ⟨md, ch, rfl⟩ := h10 hmd
               have htrCh : TrExprS env lkenv lps Δ ch e' := tc_whnf_mdata_sound htrE
               ecall2 hs.ctorGet_ok H Fr Δ lps f e (.mdata md ch) 1#32 m1 _ hm1 hdE
-                fun chP m2 hm2 hchS _ _ hch _ _ _ _ _ _ _ _ _ => ?_
+                (by simp [lkExprNumObjFields]) fun chP m2 hm2 hchS _ _ hch _ _ _ _ _ _ _ _ _ => ?_
               refine cCall_fullRec_fn (kBudget_sub1_fuel (Nat.lt_succ_self f) (by omega)
                   (Nat.zero_le M)) hmemWCC
                 (hpf.cut.whnfCoreCached_ok (Nat.le_refl f) hv hm2 hfp (hchS hfp.1 hSe)
