@@ -266,6 +266,15 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   | .require_read_access .. => true
   | _ => false
 
+/-! Legacy `pcmpeqd` faults on unaligned memory, whereas `vpcmpeqd` does not. -/
+
+#guard match runAvx (w := .W128) (.pcmpeqd (.avx (.xmm .mm0)) at0x1008) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpcmpeqd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+  | .require_read_access .. => true
+  | _ => false
+
 section nop_and_align
 
 private def nopAlignProg : Program := ⸨prog|

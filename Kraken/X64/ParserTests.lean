@@ -1244,6 +1244,35 @@ info: ⸨prog|
 #guard_msgs in
 #check (⸨dir| addq $1, %rax ⸩ :: rest)
 
+/--
+info: ⸨prog|
+  movd %eax, %xmm0
+  movd 4(%rsp), %xmm1
+  movd %xmm1, %r8d
+  movq %rax, %xmm2
+  movq %xmm2, 24(%rsp)
+  pcmpeqd %xmm7, %xmm8
+  pcmpeqd 16(%rsp), %xmm9
+  vpcmpeqd %ymm7, %ymm8, %ymm9
+  vpcmpeqd (%rax), %xmm1, %xmm2
+  vpermd %ymm10, %ymm11, %ymm12
+  vpermd (%rsi), %ymm2, %ymm3⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  movd %eax, %xmm0
+  movd 4(%rsp), %xmm1
+  movd %xmm1, %r8d
+  movq %rax, %xmm2
+  movq %xmm2, 24(%rsp)
+  pcmpeqd %xmm7, %xmm8
+  pcmpeqd 16(%rsp), %xmm9
+  vpcmpeqd %ymm7, %ymm8, %ymm9
+  vpcmpeqd (%rax), %xmm1, %xmm2
+  vpermd %ymm10, %ymm11, %ymm12
+  vpermd (%rsi), %ymm2, %ymm3
+⸩
+
 end sse_and_vex
 
 section prefetch_instructions
