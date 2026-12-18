@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.Convex.GapSafeScreen`: Universal `[ArchimedeanField R]` Dual Sphere & Screening

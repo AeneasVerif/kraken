@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Std.Internal.Sat.CNF.Sat
-public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.AigRefLemmas
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg

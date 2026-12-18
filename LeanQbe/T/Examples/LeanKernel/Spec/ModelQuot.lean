@@ -328,7 +328,7 @@ theorem interpQuot_hasCanonicalQuot {InBound : Nat → Prop} {H : SemHierarchy I
     have hmk : (interpQuot H M).val vNameQuotMk [u] =
         H.rawLam (H.car (H.USetoid u hu)) (fun S =>
           H.rawLam (H.car (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero))
-            fun _ => H.rawLam (H.car S) fun a => a) := by
+            fun r => H.rawLam (H.car S) fun a => H.quotClass S r a) := by
       simp only [interpQuot, ConstInterp.update, h4, h5, ↓reduceIte, List.getD_cons_zero]
       exact dite_eq_left hu
     rw [hmk, H.rawApp_rawLam hS, H.rawApp_rawLam hr, H.rawApp_rawLam ha]
@@ -382,26 +382,35 @@ private theorem rawApp_eq_empty_of_rawPi_not_mem {InBound : Nat → Prop} {H : S
   obtain ⟨rfl, _⟩ := H.pair_inj hp
   exact False.elim (hnx hx')
 
-private theorem sQuot_congr_r {InBound : Nat → Prop} {H : SemHierarchy InBound}
+private theorem quotClass_congr_r {InBound : Nat → Prop} {H : SemHierarchy InBound}
     {S r1 r2 : H.Val} (hS : H.IsSetoid S)
     (hRel : H.IsRespFam S (fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero))
-    (hr12 : H.sEq (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) r1 r2) :
-    H.sQuot S r1 = H.sQuot S r2 := by
+    (hr12 : H.sEq (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) r1 r2)
+    (a : H.Val) :
+    H.quotClass S r1 a = H.quotClass S r2 a := by
   have hRinner : H.IsRespFam S (fun _ => H.USetoid 0 H.inBound_zero) :=
     ⟨hS, fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩
   obtain ⟨hr1m, hr2m, hpt1⟩ := (H.sEq_sPi hRel).mp hr12
   have hr1raw := (H.mem_car_sPi hRel).mp hr1m |>.1
   have hr2raw := (H.mem_car_sPi hRel).mp hr2m |>.1
-  have hall : ∀ a b, H.rawApp (H.rawApp r1 a) b = H.rawApp (H.rawApp r2 a) b := by
-    intro a b
-    by_cases ha : H.mem a (H.car S)
-    · have ha1 := (H.mem_car_sPi hRinner).mp ((H.mem_rawPi.mp hr1raw).2 a ha) |>.1
-      have ha2 := (H.mem_car_sPi hRinner).mp ((H.mem_rawPi.mp hr2raw).2 a ha) |>.1
-      by_cases hb : H.mem b (H.car S)
-      · exact (H.sEq_USetoid.mp (((H.sEq_sPi hRinner).mp (hpt1 a ha)).2.2 b hb)).2
-      · rw [rawApp_eq_empty_of_rawPi_not_mem ha1 hb, rawApp_eq_empty_of_rawPi_not_mem ha2 hb]
-    · rw [rawApp_eq_empty_of_rawPi_not_mem hr1raw ha, rawApp_eq_empty_of_rawPi_not_mem hr2raw ha]
-  simp only [SemHierarchy.sQuot, hall]
+  have hall : ∀ x y, H.rawApp (H.rawApp r1 x) y = H.rawApp (H.rawApp r2 x) y := by
+    intro x y
+    by_cases hx : H.mem x (H.car S)
+    · have hx1 := (H.mem_car_sPi hRinner).mp ((H.mem_rawPi.mp hr1raw).2 x hx) |>.1
+      have hx2 := (H.mem_car_sPi hRinner).mp ((H.mem_rawPi.mp hr2raw).2 x hx) |>.1
+      by_cases hy : H.mem y (H.car S)
+      · exact (H.sEq_USetoid.mp (((H.sEq_sPi hRinner).mp (hpt1 x hx)).2.2 y hy)).2
+      · rw [rawApp_eq_empty_of_rawPi_not_mem hx1 hy, rawApp_eq_empty_of_rawPi_not_mem hx2 hy]
+    · rw [rawApp_eq_empty_of_rawPi_not_mem hr1raw hx, rawApp_eq_empty_of_rawPi_not_mem hr2raw hx]
+  simp only [SemHierarchy.quotClass, hall]
+
+private theorem sQuot_congr_r {InBound : Nat → Prop} {H : SemHierarchy InBound}
+    {S r1 r2 : H.Val} (hS : H.IsSetoid S)
+    (hRel : H.IsRespFam S (fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero))
+    (hr12 : H.sEq (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) r1 r2) :
+    H.sQuot S r1 = H.sQuot S r2 := by
+  have hc : H.quotClass S r1 = H.quotClass S r2 := funext (quotClass_congr_r hS hRel hr12)
+  simp only [SemHierarchy.sQuot, hc]
 
 private theorem sQuot_respects_lift {InBound : Nat → Prop} {H : SemHierarchy InBound}
     {S r B f : H.Val} (hS : H.IsSetoid S) (hB : H.IsSetoid B)
@@ -410,12 +419,12 @@ private theorem sQuot_respects_lift {InBound : Nat → Prop} {H : SemHierarchy I
       H.rawApp (H.rawApp r a) b = H.propTrue → H.sEq B (H.rawApp f a) (H.rawApp f b))
     (hrRaw : H.mem r (H.rawPi (H.car S) fun _ => H.car (H.sPi S fun _ =>
       H.USetoid 0 H.inBound_zero))) :
-    ∀ x y, H.sEq (H.sQuot S r) x y → H.sEq B (H.rawApp f x) (H.rawApp f y) := by
+    ∀ x y, H.mem x (H.car S) →
+      H.EqvGen (fun u v => H.sEq S u v ∨ H.rawApp (H.rawApp r u) v = H.propTrue) x y →
+      H.sEq B (H.rawApp f x) (H.rawApp f y) := by
   have hRinner : H.IsRespFam S (fun _ => H.USetoid 0 H.inBound_zero) :=
     ⟨hS, fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩
-  intro x y hxy
-  rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep, H.pair_mem_prod, H.fst_pair, H.snd_pair] at hxy
-  obtain ⟨⟨hx, hy⟩, hgen⟩ := hxy
+  intro x y hx hgen
   have hfmem : ∀ z, H.mem z (H.car S) → H.sEq B (H.rawApp f z) (H.rawApp f z) :=
     fun z hz => hf z z (hS.sEq_refl hz)
   -- Track `z ∈ car S` along `EqvGen`: since `r a b = propTrue` implies `a, b ∈ car S`!
@@ -711,7 +720,7 @@ private theorem quotLift_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
         H.rawLam (H.car (H.USetoid w hw)) fun B =>
           H.rawLam (H.car (H.sPi S fun _ => B)) fun f =>
             H.rawLam (H.car (sanOf S r B f)) fun _ =>
-              H.rawLam (H.car (H.sQuot S r)) fun q => H.rawApp f q) := by
+              H.rawLam (H.car (H.sQuot S r)) fun q => H.rawApp f (H.chooseElem q)) := by
     have hne : vNameQuotLift ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
     simp only [M', interpQuot, ConstInterp.update, hne, ↓reduceIte, List.getD_cons_zero,
       List.getD_cons_succ]
@@ -728,27 +737,15 @@ private theorem quotLift_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
     ⟨H.isSetoid_of_mem_USetoid hS1, fun _ _ => H.isSetoid_of_mem_USetoid hB1, fun _ _ _ => rfl⟩
   apply H.sLam_sEq_sPi (hR4 S1 hS1 r1 hr1 B1 hB1); intro f1 f2 hf12
   have hf1 := (H.isSetoid_sPi_of_resp hRf).sEq_mem_left hf12
-  have hf2 := (H.isSetoid_sPi_of_resp hRf).sEq_mem_right hf12
   have hsanEq := hsanCongr S1 hS1 r1 r2 hr12 B1 hB1 f1 f2 hf12
   rw [← hsanEq, ← hqEq]
   apply H.sLam_sEq_sPi (hR5 S1 hS1 r1 hr1 B1 hB1 f1 hf1); intro h1 h2 hh12
-  have hsanProp := quotLift_san_isProp hCanEq hu hw hS1 (hRelResp S1 hS1) hr1 hB1 hf1
-  have h1m := (H.prop_isSetoid hsanProp.1).sEq_mem_left hh12
-  have hsanT : sanOf S1 r1 B1 f1 = H.propTrue := (H.prop_proof_irrel hsanProp.1 h1m h1m).2.2
-  have hsound := hsanProp.2.mp hsanT
   apply H.sLam_sEq_sPi (hR6 S1 hS1 r1 B1 hB1); intro q1 q2 hq12
-  have hq1m : H.mem q1 (H.car S1) := by
-    have := (H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS1) r1).sEq_mem_left hq12
-    simpa [SemHierarchy.sQuot, H.car_mkSetoid] using this
-  have hq2m : H.mem q2 (H.car S1) := by
-    have := (H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS1) r1).sEq_mem_right hq12
-    simpa [SemHierarchy.sQuot, H.car_mkSetoid] using this
-  have hstep1 : H.sEq B1 (H.rawApp f1 q1) (H.rawApp f1 q2) :=
-    sQuot_respects_lift (H.isSetoid_of_mem_USetoid hS1) (H.isSetoid_of_mem_USetoid hB1)
-      ((H.mem_car_sPi hRf).mp hf1).2 hsound ((H.mem_car_sPi (hRelResp S1 hS1)).mp hr1).1 q1 q2 hq12
-  have hstep2 : H.sEq B1 (H.rawApp f1 q2) (H.rawApp f2 q2) :=
-    ((H.sEq_sPi hRf).mp hf12).2.2 q2 hq2m
-  exact (H.isSetoid_of_mem_USetoid hB1).sEq_trans hstep1 hstep2
+  rw [SemHierarchy.sQuot, H.sEq_sDisc] at hq12
+  obtain ⟨hq1Img, rfl⟩ := hq12
+  obtain ⟨a, ha, rfl⟩ := H.mem_image.mp hq1Img
+  have hch := (H.chooseElem_quotClass (r := r1) ha).1
+  exact ((H.sEq_sPi hRf).mp hf12).2.2 (H.chooseElem (H.quotClass S1 r1 a)) hch
 
 private theorem quotLiftDefEq_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
     {M : ConstInterp H} (hCanEq : HasCanonicalEq H M)
@@ -859,7 +856,7 @@ private theorem quotLiftDefEq_ok {InBound : Nat → Prop} {H : SemHierarchy InBo
         H.rawLam (H.car (H.USetoid w hw)) fun B =>
           H.rawLam (H.car (H.sPi S fun _ => B)) fun f =>
             H.rawLam (H.car (sanOf S r B f)) fun _ =>
-              H.rawLam (H.car (H.sQuot S r)) fun q => H.rawApp f q) := by
+              H.rawLam (H.car (H.sQuot S r)) fun q => H.rawApp f (H.chooseElem q)) := by
     have hne : vNameQuotLift ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
     simp only [M', interpQuot, ConstInterp.update, hne, ↓reduceIte, List.getD_cons_zero,
       List.getD_cons_succ]
@@ -882,13 +879,23 @@ private theorem quotLiftDefEq_ok {InBound : Nat → Prop} {H : SemHierarchy InBo
     (H.rawLam (H.car (sanOf S1 r1 B1 f1)) _) (H.rawLam (H.car (sanOf S1 r2 B1 f2)) _)
   rw [← hsanEq]
   apply H.sLam_sEq_sPi (hR5 S1 hS1 r1 hr1 B1 hB1 f1 hf1); intro h1 h2 hh12
-  have h1m := (hR5 S1 hS1 r1 hr1 B1 hB1 f1 hf1).1.sEq_mem_left hh12
+  have hsanProp := quotLift_san_isProp hCanEq hu hw hS1 (hRelResp S1 hS1) hr1 hB1 hf1
+  have h1m := (H.prop_isSetoid hsanProp.1).sEq_mem_left hh12
+  have hsanT : sanOf S1 r1 B1 f1 = H.propTrue := (H.prop_proof_irrel hsanProp.1 h1m h1m).2.2
+  have hsound := hsanProp.2.mp hsanT
   apply H.sLam_sEq_sPi (hR6 S1 hS1 B1 hB1); intro a1 a2 ha12
   have ha1 := (H.isSetoid_of_mem_USetoid hS1).sEq_mem_left ha12
   rw [hCanQ.2 u hu S1 r1 a1 hS1 hr1 ha1, hliftVal, H.rawApp_rawLam hS1, H.rawApp_rawLam hr1,
     H.rawApp_rawLam hB1, H.rawApp_rawLam hf1, H.rawApp_rawLam h1m,
-    H.rawApp_rawLam (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha1)]
-  exact H.sApp_sEq (hR6 S1 hS1 B1 hB1) hf12 ha12
+    H.rawApp_rawLam (H.quotClass_mem_car_sQuot ha1)]
+  have hch := (H.chooseElem_quotClass (r := r1) ha1).2
+  have hstep1 : H.sEq B1 (H.rawApp f1 a1) (H.rawApp f1 (H.chooseElem (H.quotClass S1 r1 a1))) :=
+    sQuot_respects_lift (H.isSetoid_of_mem_USetoid hS1) (H.isSetoid_of_mem_USetoid hB1)
+      ((H.mem_car_sPi (hR6 S1 hS1 B1 hB1)).mp hf1).2 hsound
+      ((H.mem_car_sPi (hRelResp S1 hS1)).mp hr1).1 _ _ ha1 hch
+  exact (H.isSetoid_of_mem_USetoid hB1).sEq_trans
+    ((H.isSetoid_of_mem_USetoid hB1).sEq_symm hstep1)
+    (H.sApp_sEq (hR6 S1 hS1 B1 hB1) hf12 ha12)
 
 private theorem quotIndDefEq_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
     (M : ConstInterp H) {u : Nat} (hu : InBound u) :
@@ -924,24 +931,23 @@ private theorem quotIndDefEq_ok {InBound : Nat → Prop} {H : SemHierarchy InBou
       refine ⟨H.isSetoid_of_mem_USetoid hS, fun a ha => ?_, fun a1 a2 ha12 => ?_⟩
       · dsimp only
         rw [hCanQ.2 u hu S r a hS hr ha]
-        exact H.isSetoid_of_mem_USetoid ((H.mem_rawPi.mp hβraw.1).2 a
-          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha))
+        exact H.isSetoid_of_mem_USetoid
+          ((H.mem_rawPi.mp hβraw.1).2 (H.quotClass S r a) (H.quotClass_mem_car_sQuot ha))
       · dsimp only
         have h1 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_left ha12
         have h2 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_right ha12
         rw [hCanQ.2 u hu S r a1 hS hr h1, hCanQ.2 u hu S r a2 hS hr h2]
-        have hqEq : H.sEq (H.sQuot S r) a1 a2 := by
-          rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
-          exact ⟨H.pair_mem_prod.mpr ⟨h1, h2⟩,
-            by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl ha12)⟩
-        exact (H.sEq_USetoid.mp (hβraw.2 a1 a2 hqEq)).2
+        have hqEq : H.sEq (H.sQuot S r) (H.quotClass S r a1) (H.quotClass S r a2) := by
+          rw [SemHierarchy.sQuot, H.sEq_sDisc]
+          exact ⟨H.mem_image.mpr ⟨a1, h1, rfl⟩, H.quotClass_eq_of_eqvGen (.base (Or.inl ha12))⟩
+        exact (H.sEq_USetoid.mp (hβraw.2 _ _ hqEq)).2
     apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp hAllResp); intro h hh
     have hhraw := (H.mem_car_sPi hAllResp).mp hh
     apply sPi_eq_propTrue_of_all (H.isSetoid_of_mem_USetoid hS); intro a ha
     have hha := (H.mem_rawPi.mp hhraw.1).2 a ha
     rw [hCanQ.2 u hu S r a hS hr ha] at hha ⊢
-    have hβaProp := H.mem_USetoid_zero.mp ((H.mem_rawPi.mp hβraw.1).2 a
-      (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha))
+    have hβaProp := H.mem_USetoid_zero.mp
+      ((H.mem_rawPi.mp hβraw.1).2 (H.quotClass S r a) (H.quotClass_mem_car_sQuot ha))
     exact (H.prop_proof_irrel hβaProp hha hha).2.2
   have hlhsEmpty : evalExpr H M' v [] vQuotIndDefEq.lhs = H.empty := by
     have hindEmpty : M'.val vNameQuotInd [u] = H.empty := by
@@ -975,21 +981,20 @@ private theorem quotIndDefEq_ok {InBound : Nat → Prop} {H : SemHierarchy InBou
       refine ⟨H.isSetoid_of_mem_USetoid hS, fun x hx => ?_, fun x1 x2 hx12 => ?_⟩
       · dsimp only
         rw [hCanQ.2 u hu S r x hS hr hx]
-        exact H.isSetoid_of_mem_USetoid ((H.mem_rawPi.mp hβraw.1).2 x
-          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using hx))
+        exact H.isSetoid_of_mem_USetoid
+          ((H.mem_rawPi.mp hβraw.1).2 (H.quotClass S r x) (H.quotClass_mem_car_sQuot hx))
       · dsimp only
         have h1 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_left hx12
         have h2 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_right hx12
         rw [hCanQ.2 u hu S r x1 hS hr h1, hCanQ.2 u hu S r x2 hS hr h2]
-        have hqEq : H.sEq (H.sQuot S r) x1 x2 := by
-          rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
-          exact ⟨H.pair_mem_prod.mpr ⟨h1, h2⟩,
-            by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl hx12)⟩
-        exact (H.sEq_USetoid.mp (hβraw.2 x1 x2 hqEq)).2
+        have hqEq : H.sEq (H.sQuot S r) (H.quotClass S r x1) (H.quotClass S r x2) := by
+          rw [SemHierarchy.sQuot, H.sEq_sDisc]
+          exact ⟨H.mem_image.mpr ⟨x1, h1, rfl⟩, H.quotClass_eq_of_eqvGen (.base (Or.inl hx12))⟩
+        exact (H.sEq_USetoid.mp (hβraw.2 _ _ hqEq)).2
     have hha := (H.mem_rawPi.mp ((H.mem_car_sPi hAllResp).mp hh).1).2 a ha
     rw [hCanQ.2 u hu S r a hS hr ha] at hha
-    have hβaProp := H.mem_USetoid_zero.mp ((H.mem_rawPi.mp hβraw.1).2 a
-      (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha))
+    have hβaProp := H.mem_USetoid_zero.mp
+      ((H.mem_rawPi.mp hβraw.1).2 (H.quotClass S r a) (H.quotClass_mem_car_sQuot ha))
     have he := (H.prop_proof_irrel hβaProp hha hha).1
     rw [he] at hz5
     exact False.elim (H.not_mem_empty z5 hz5)
@@ -1028,27 +1033,27 @@ private theorem quotInd_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
       refine ⟨H.isSetoid_of_mem_USetoid hS, fun a ha => ?_, fun a1 a2 ha12 => ?_⟩
       · dsimp only
         rw [hCanQ.2 u hu S r a hS hr ha]
-        exact H.isSetoid_of_mem_USetoid ((H.mem_rawPi.mp hβraw.1).2 a
-          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha))
+        exact H.isSetoid_of_mem_USetoid
+          ((H.mem_rawPi.mp hβraw.1).2 (H.quotClass S r a) (H.quotClass_mem_car_sQuot ha))
       · dsimp only
         have h1 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_left ha12
         have h2 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_right ha12
         rw [hCanQ.2 u hu S r a1 hS hr h1, hCanQ.2 u hu S r a2 hS hr h2]
-        have hqEq : H.sEq (H.sQuot S r) a1 a2 := by
-          rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
-          exact ⟨H.pair_mem_prod.mpr ⟨h1, h2⟩,
-            by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl ha12)⟩
-        exact (H.sEq_USetoid.mp (hβraw.2 a1 a2 hqEq)).2
+        have hqEq : H.sEq (H.sQuot S r) (H.quotClass S r a1) (H.quotClass S r a2) := by
+          rw [SemHierarchy.sQuot, H.sEq_sDisc]
+          exact ⟨H.mem_image.mpr ⟨a1, h1, rfl⟩, H.quotClass_eq_of_eqvGen (.base (Or.inl ha12))⟩
+        exact (H.sEq_USetoid.mp (hβraw.2 _ _ hqEq)).2
     apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp hAllResp); intro h hh
     have hhraw := (H.mem_car_sPi hAllResp).mp hh
     apply sPi_eq_propTrue_of_all (H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS) r);
       intro q hq
-    have hqS : H.mem q (H.car S) := by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using hq
-    have hβqProp : H.mem (H.rawApp β q) H.propSet :=
-      H.mem_USetoid_zero.mp ((H.mem_rawPi.mp hβraw.1).2 q hq)
-    have hhq := (H.mem_rawPi.mp hhraw.1).2 q hqS
-    rw [hCanQ.2 u hu S r q hS hr hqS] at hhq
-    exact (H.prop_proof_irrel hβqProp hhq hhq).2.2
+    obtain ⟨a, ha, rfl⟩ := H.mem_car_sQuot.mp hq
+    have hβqProp : H.mem (H.rawApp β (H.quotClass S r a)) H.propSet :=
+      H.mem_USetoid_zero.mp
+        ((H.mem_rawPi.mp hβraw.1).2 (H.quotClass S r a) (H.quotClass_mem_car_sQuot ha))
+    have hha := (H.mem_rawPi.mp hhraw.1).2 a ha
+    rw [hCanQ.2 u hu S r a hS hr ha] at hha
+    exact (H.prop_proof_irrel hβqProp hha hha).2.2
   rw [htyProp]
   refine ⟨H.isSetoid_propTrue, ?_⟩
   have hindEmpty : M'.val vNameQuotInd [u] = H.empty := by
@@ -1108,7 +1113,7 @@ private theorem quotMk_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
   refine ⟨H.isSetoid_sPi_of_resp hR1, ?_⟩
   have hmk : M'.val vNameQuotMk [u] = H.rawLam (H.car (H.USetoid u hu)) (fun S =>
       H.rawLam (H.car (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero))
-        (fun _ => H.rawLam (H.car S) fun a => a)) := by
+        (fun r => H.rawLam (H.car S) fun a => H.quotClass S r a)) := by
     simp only [M', interpQuot, ConstInterp.update, h4, h5, ↓reduceIte,
       List.getD_cons_zero]
     exact dite_eq_left hu
@@ -1119,10 +1124,10 @@ private theorem quotMk_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
   apply H.sLam_sEq_sPi (hR3 S1 hS1 r1
     ((H.isSetoid_sPi_of_resp (hRelResp hS1)).sEq_mem_left hr12))
   intro a1 a2 ha12
-  rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
-  exact ⟨H.pair_mem_prod.mpr ⟨(H.isSetoid_of_mem_USetoid hS1).sEq_mem_left ha12,
-    (H.isSetoid_of_mem_USetoid hS1).sEq_mem_right ha12⟩,
-    by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl ha12)⟩
+  rw [SemHierarchy.sQuot, H.sEq_sDisc]
+  refine ⟨H.mem_image.mpr ⟨a1, (H.isSetoid_of_mem_USetoid hS1).sEq_mem_left ha12, rfl⟩, ?_⟩
+  rw [← quotClass_congr_r (H.isSetoid_of_mem_USetoid hS1) (hRelResp hS1) hr12 a2]
+  exact H.quotClass_eq_of_eqvGen (.base (Or.inl ha12))
 
 /-- Extension preservation for `VEnv.addQuot` (`Quot`, `Quot.mk`, `Quot.lift`, `Quot.ind`,
 `vQuotLiftDefEq`, `vQuotIndDefEq`) when `Eq` has canonical semantics! -/
@@ -1213,8 +1218,7 @@ theorem envModel_addQuot {InBound : Nat → Prop} {H : SemHierarchy InBound}
               obtain ⟨hS1, rfl⟩ := H.sEq_USetoid.mp hS12
               apply H.sLam_sEq_sPi (hR2 S1 hS1); intro r1 r2 hr12
               rw [H.sEq_USetoid]
-              exact ⟨H.mem_USetoid_of_le (Nat.le_max_right 1 u) (hk2 := hmax)
-                  (H.sQuot_mem_USetoid hS1),
+              exact ⟨H.sQuot_mem_USetoid_max_one hS1,
                 sQuot_congr_r (H.isSetoid_of_mem_USetoid hS1) (hRelResp hu hS1) hr12⟩
           · have hold : env.constants c = some ci := by
               simpa [VEnv.addQuot, VEnv.addDefEqList, VEnv.addConstRaw, hInd, hLift, hMk, hQ]
@@ -1257,7 +1261,7 @@ theorem sQuot_mem_USetoid_max_one {InBound : Nat → Prop} {H : SemHierarchy InB
     {u : Nat} {hu : InBound u} {hmax : InBound (Nat.max 1 u)} {S r : H.Val}
     (hS : H.mem S (H.car (H.USetoid u hu))) :
     H.mem (H.sQuot S r) (H.car (H.USetoid (Nat.max 1 u) hmax)) :=
-  H.mem_USetoid_of_le (Nat.le_max_right 1 u) (hk2 := hmax) (H.sQuot_mem_USetoid hS)
+  H.sQuot_mem_USetoid_max_one hS
 
 theorem envUsesOnlyDeclared_addQuot438 {env : VEnv} (hp : QuotPrecond env)
     (huses : EnvUsesOnlyDeclared env) : EnvUsesOnlyDeclared env.addQuot438 :=

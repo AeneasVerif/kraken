@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
@@ -45,13 +46,62 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Byte/Word Slice, Framing, & Witness Assembly Helpers -/
 
+private theorem le_pow64_of_lt60 {k : Nat} (h : k < 2 ^ 60) : k ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_trans h (by decide))
+
+private theorem bv64_add_ofNat (p : BitVec 64) (a b : Nat) :
+    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
+private theorem bv64_add_mul8 (p : BitVec 64) (a b : Nat) :
+    p + BitVec.ofNat 64 (8 * a) + BitVec.ofNat 64 (8 * b) =
+      p + BitVec.ofNat 64 (8 * (a + b)) := by
+  rw [bv64_add_ofNat, ← Nat.mul_add]
+
+private theorem bv64_mul8_pair (p a b : BitVec 64) :
+    p + BitVec.ofNat 64 (8 * (a.toNat * b.toNat)) = p + a * b * 8#64 := by
+  congr 1
+  rw [Nat.mul_comm 8, BitVec.ofNat_mul, BitVec.ofNat_mul, BitVec.ofNat_toNat, BitVec.ofNat_toNat]
+  rfl
+
+private theorem take_drop_len_le64 {α : Type} (xs : List α) (k : Nat)
+    (h : xs.length < 2 ^ 60) : (xs.take k).length + (xs.drop k).length ≤ 2 ^ 64 := by
+  rw [← List.length_append, List.take_append_drop]; exact le_pow64_of_lt60 h
+
+private theorem length_drop_take_of_le {α : Type} {xs : List α} {a b : Nat}
+    (h : a + b ≤ xs.length) : ((xs.drop a).take b).length = b := by
+  rw [List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h)]
+
+private theorem col_mul_add_le {col n p : Nat} (hcol : col < p) : col * n + n ≤ n * p := by
+  rw [← Nat.succ_mul, Nat.mul_comm n p]; exact Nat.mul_le_mul_right n hcol
+
+private theorem col_mul_add_lt {j i n p : Nat} (hj : j < p) (hi : i < n) : j * n + i < n * p :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi (j * n)) (col_mul_add_le hj)
+
+private theorem prob_ge_hdr_xy {ws : List (BitVec 64)} {n p ng : Nat}
+    (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ bwenMaxDim) (hng : ng ≤ p)
+    (hlen : ws.length * 8 = bwenProbBytesSize n p ng) :
+    8 + n * p + n ≤ ws.length := by
+  have hbase : (8 + n * p + n) * 8 ≤ 64 + n * p * 8 + n * 8 + p * 40 := by
+    rw [Nat.add_mul, Nat.add_mul]; exact Nat.le_add_right _ _
+  have hle : (8 + n * p + n) * 8 ≤ ws.length * 8 := by
+    rw [hlen, bwenProbBytesSize_eq_of_valid hn1 hnM hp1 hpM hng]; dsimp only [bwenWireHdrBytes]
+    split
+    · exact Nat.le_trans hbase (Nat.le_trans (Nat.le_add_right _ _)
+        (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+    · exact hbase
+  exact Nat.le_of_mul_le_mul_right hle (by decide)
+
 public theorem bytes_mod8_to_array64 {p : BitVec 64} {bs : List UInt8}
     (hmod : bs.length % 8 = 0) (hlt : bs.length < 2 ^ 60) :
     ∃ ws : List (BitVec 64),
       bytes64 ws = bs ∧ ws.length * 8 = bs.length ∧ array64 p ws = bytes p bs := by
-  obtain ⟨ws, hlen, hbytes⟩ := FC.exists_words64 (bs.length / 8) bs (by omega)
-  refine ⟨ws, hbytes, by omega, ?_⟩
-  rw [array64_eq_bytes p ws (by omega), hbytes]
+  have hdiv : 8 * (bs.length / 8) = bs.length := by
+    have h := Nat.div_add_mod bs.length 8; rw [hmod, Nat.add_zero] at h; exact h
+  obtain ⟨ws, hlen, hbytes⟩ := FC.exists_words64 (bs.length / 8) bs hdiv.symm
+  have hmul : ws.length * 8 = bs.length := by rw [hlen, Nat.mul_comm, hdiv]
+  refine ⟨ws, hbytes, hmul, ?_⟩
+  rw [array64_eq_bytes p ws (by rw [Nat.mul_comm, hmul]; exact le_pow64_of_lt60 hlt), hbytes]
 
 public theorem work_split_hdr_body {workPtr : BitVec 64} {wb : List UInt8} {plen : Nat}
     (hfit : 64 + plen ≤ wb.length) (hplen8 : plen % 8 = 0) (hwb60 : wb.length < 2 ^ 60) :
@@ -61,26 +111,26 @@ public theorem work_split_hdr_body {workPtr : BitVec 64} {wb : List UInt8} {plen
       bytes workPtr wb =
         (array64 workPtr hdrWs ⋆ array64 (workPtr + 64#64) outWs ⋆
           bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen))) := by
-  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (by simp; omega)
-  rw [List.take_append_drop, List.length_take_of_le (by omega)] at h1
+  have htk64 : (wb.take 64).length = 64 :=
+    List.length_take_of_le (Nat.le_trans (Nat.le_add_right 64 plen) hfit)
+  have htkP : ((wb.drop 64).take plen).length = plen := length_drop_take_of_le hfit
+  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (take_drop_len_le64 wb 64 hwb60)
+  rw [List.take_append_drop, htk64] at h1
   have h2 := eq_append_At (workPtr + 64#64) ((wb.drop 64).take plen) ((wb.drop 64).drop plen)
-    (by simp; omega)
-  rw [List.take_append_drop, List.length_take_of_le (by simp; omega), List.drop_drop] at h2
+    (take_drop_len_le64 (wb.drop 64) plen
+      (by rw [List.length_drop]; exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hwb60))
+  rw [List.take_append_drop, htkP, List.drop_drop] at h2
   obtain ⟨hdrWs, hhdrB, hhdrL, hhdrA⟩ :=
     bytes_mod8_to_array64 (p := workPtr) (bs := wb.take 64)
-      (by rw [List.length_take_of_le (by omega)]) (by rw [List.length_take_of_le (by omega)]; omega)
+      (by rw [htk64]) (by rw [htk64]; decide)
   obtain ⟨outWs, houtB, houtL, houtA⟩ :=
     bytes_mod8_to_array64 (p := workPtr + 64#64) (bs := (wb.drop 64).take plen)
-      (by rw [List.length_take_of_le (by simp; omega)]; exact hplen8)
-      (by rw [List.length_take_of_le (by simp; omega)]; omega)
-  have haddr : workPtr + 64#64 + BitVec.ofNat 64 plen = workPtr + BitVec.ofNat 64 (64 + plen) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  refine ⟨hdrWs, outWs, by rw [List.length_take_of_le (by omega)] at hhdrL; omega,
-    by rw [List.length_take_of_le (by simp; omega)] at houtL; exact houtL, hhdrB, houtB, ?_⟩
-  change bytes workPtr wb = _; dsimp only [bytes]; rw [h1, h2, haddr]
+      (by rw [htkP]; exact hplen8)
+      (by rw [htkP]; exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left plen 64) hfit) hwb60)
+  rw [htk64] at hhdrL; rw [htkP] at houtL
+  refine ⟨hdrWs, outWs, Nat.eq_of_mul_eq_mul_right (by decide : 0 < 8) hhdrL,
+    houtL, hhdrB, houtB, ?_⟩
+  change bytes workPtr wb = _; dsimp only [bytes]; rw [h1, h2, bv64_add_ofNat]
   change (bytes workPtr (wb.take 64) ⋆
     (bytes (workPtr + 64#64) ((wb.drop 64).take plen) ⋆
       bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen)))) = _
@@ -103,25 +153,27 @@ public theorem work_rejoin_hdr_body {workPtr : BitVec 64} {wb : List UInt8}
       bytes workPtr wb' := by
   intro wb'
   have hlenH : (bytes64 hdrWs').length = 64 := by rw [bytes64_length, hhdrL]
-  have hlenO : (bytes64 outWs').length = plen := by rw [bytes64_length]; omega
+  have hlenO : (bytes64 outWs').length = plen := by rw [bytes64_length, Nat.mul_comm, houtL]
   have hdropL : (wb.drop (64 + plen)).length = wb.length - (64 + plen) := List.length_drop
-  have haddr : workPtr + 64#64 + BitVec.ofNat 64 plen = workPtr + BitVec.ofNat 64 (64 + plen) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  have hplenLt : plen < 2 ^ 60 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left plen 64) hfit) hwb60
   refine ⟨by
       dsimp only [wb']
-      rw [List.length_append, List.length_append, hdropL, hlenH, hlenO]; omega,
+      rw [List.length_append, List.length_append, hdropL, hlenH, hlenO, Nat.add_sub_of_le hfit],
     by dsimp only [wb']; rw [List.append_assoc, List.take_left' hlenH],
     by dsimp only [wb']; rw [List.append_assoc, List.drop_left' hlenH, List.take_left' hlenO], ?_⟩
-  rw [array64_eq_bytes workPtr hdrWs' (by omega),
-    array64_eq_bytes (workPtr + 64#64) outWs' (by omega)]
-  have h1 := eq_append_At (workPtr + 64#64) (bytes64 outWs') (wb.drop (64 + plen))
-    (by rw [hlenO, hdropL]; omega)
-  rw [hlenO, haddr] at h1
-  have h2 := eq_append_At workPtr (bytes64 hdrWs') (bytes64 outWs' ++ wb.drop (64 + plen))
-    (by rw [List.length_append, hlenH, hlenO, hdropL]; omega)
+  rw [array64_eq_bytes workPtr hdrWs' (by rw [hhdrL]; decide),
+    array64_eq_bytes (workPtr + 64#64) outWs'
+      (by rw [Nat.mul_comm, houtL]; exact le_pow64_of_lt60 hplenLt)]
+  have h1 := eq_append_At (workPtr + 64#64) (bytes64 outWs') (wb.drop (64 + plen)) (by
+    rw [hlenO, hdropL]
+    exact le_pow64_of_lt60 (Nat.lt_of_le_of_lt
+      (Nat.le_trans (Nat.add_le_add_right (Nat.le_add_left plen 64) _)
+        (Nat.le_of_eq (Nat.add_sub_of_le hfit))) hwb60))
+  rw [hlenO, bv64_add_ofNat] at h1
+  have h2 := eq_append_At workPtr (bytes64 hdrWs') (bytes64 outWs' ++ wb.drop (64 + plen)) (by
+    rw [List.length_append, hlenH, hlenO, hdropL, ← Nat.add_assoc, Nat.add_sub_of_le hfit]
+    exact le_pow64_of_lt60 hwb60)
   rw [hlenH] at h2
   have hassoc : (bytes workPtr (bytes64 hdrWs') ⋆ bytes (workPtr + 64#64) (bytes64 outWs') ⋆
       bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen))) =
@@ -134,12 +186,14 @@ public theorem work_split_hdr_only {workPtr : BitVec 64} {wb : List UInt8}
     ∃ hdrWs : List (BitVec 64),
       hdrWs.length = 8 ∧ bytes64 hdrWs = wb.take 64 ∧
       bytes workPtr wb = (array64 workPtr hdrWs ⋆ bytes (workPtr + 64#64) (wb.drop 64)) := by
-  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (by simp; omega)
-  rw [List.take_append_drop, List.length_take_of_le (by omega)] at h1
+  have htk64 : (wb.take 64).length = 64 := List.length_take_of_le hfit
+  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (take_drop_len_le64 wb 64 hwb60)
+  rw [List.take_append_drop, htk64] at h1
   obtain ⟨hdrWs, hhdrB, hhdrL, hhdrA⟩ :=
     bytes_mod8_to_array64 (p := workPtr) (bs := wb.take 64)
-      (by rw [List.length_take_of_le (by omega)]) (by rw [List.length_take_of_le (by omega)]; omega)
-  refine ⟨hdrWs, by rw [List.length_take_of_le (by omega)] at hhdrL; omega, hhdrB, ?_⟩
+      (by rw [htk64]) (by rw [htk64]; decide)
+  rw [htk64] at hhdrL
+  refine ⟨hdrWs, Nat.eq_of_mul_eq_mul_right (by decide : 0 < 8) hhdrL, hhdrB, ?_⟩
   dsimp only [bytes]; rw [h1]; change (bytes workPtr (wb.take 64) ⋆ _) = _; rw [← hhdrA]
 
 public theorem work_rejoin_hdr_only {workPtr : BitVec 64} {wb : List UInt8}
@@ -151,9 +205,10 @@ public theorem work_rejoin_hdr_only {workPtr : BitVec 64} {wb : List UInt8}
   intro wb'
   have hlenH : (bytes64 hdrWs').length = 64 := by rw [bytes64_length, hhdrL]
   have hdropL : (wb.drop 64).length = wb.length - 64 := List.length_drop
-  refine ⟨by dsimp only [wb']; rw [List.length_append, hdropL, hlenH]; omega, ?_⟩
-  rw [array64_eq_bytes workPtr hdrWs' (by omega)]
-  have h1 := eq_append_At workPtr (bytes64 hdrWs') (wb.drop 64) (by rw [hlenH, hdropL]; omega)
+  refine ⟨by dsimp only [wb']; rw [List.length_append, hdropL, hlenH, Nat.add_sub_of_le hfit], ?_⟩
+  rw [array64_eq_bytes workPtr hdrWs' (by rw [hhdrL]; decide)]
+  have h1 := eq_append_At workPtr (bytes64 hdrWs') (wb.drop 64)
+    (by rw [hlenH, hdropL, Nat.add_sub_of_le hfit]; exact le_pow64_of_lt60 hwb60)
   rw [hlenH] at h1; exact h1.symm
 
 public theorem ret0_of_hdr_body {probPtr condPtr workPtr : BitVec 64}
@@ -172,7 +227,7 @@ public theorem ret0_of_hdr_body {probPtr condPtr workPtr : BitVec 64}
   obtain ⟨hlen, _, _, hjoin⟩ := work_rejoin_hdr_body hfit hhdrL houtL hwb60 (workPtr := workPtr)
   refine hQ 0#64 (bytes64 hdrWs' ++ bytes64 outWs' ++ wb.drop (64 + plen)) m hlen
     (Or.inl rfl) ?_ (fun h => absurd h (by decide))
-  rw [← hjoin]; exact sep_cast hm (by fperm)
+  rw [← hjoin]; exact fperm% hm
 
 public theorem array64_hdr8_split {p : BitVec 64} {ws : List (BitVec 64)} (h : ws.length = 8) :
     array64 p ws =
@@ -181,8 +236,8 @@ public theorem array64_hdr8_split {p : BitVec 64} {ws : List (BitVec 64)} (h : w
        cell64 (p + 32#64) (ws.getD 4 0#64) ⋆ cell64 (p + 40#64) (ws.getD 5 0#64) ⋆
        cell64 (p + 48#64) (ws.getD 6 0#64) ⋆ cell64 (p + 56#64) (ws.getD 7 0#64)) := by
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5,
-    _ | ⟨w6, _ | ⟨w7, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp only [List.length_nil, List.length_cons] at h <;>
-    try omega
+    _ | ⟨w6, _ | ⟨w7, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+    simp only [List.length_nil, List.length_cons, Nat.succ.injEq] at h <;> cases h
   simp only [List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
     Option.getD_some, array64_cons, array64_nil, sep_emp]
   have ha1 : p + 8 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
@@ -221,12 +276,13 @@ public theorem bv64_or_and7_zero_right {a b : BitVec 64} (h : ((a ||| b) &&& 7#6
 public theorem spc1_valid_dims_of_ne_zero {n b : Nat} {flags : BitVec 64}
     (h : spc1CondBytesSize n b flags ≠ 0) :
     1 ≤ n ∧ n ≤ bwenMaxDim ∧ b ≤ spcMaxBw ∧ b < n ∧ (flags &&& ~~~7#64) = 0#64 := by
-  unfold spc1CondBytesSize at h
+  dsimp only [spc1CondBytesSize] at h
   split at h
   · exact absurd rfl h
   · rename_i hnot
     simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, not_or] at hnot
-    exact ⟨by omega, by omega, by omega, by omega, Classical.byContradiction hnot.2⟩
+    exact ⟨Nat.pos_of_ne_zero hnot.1.1.1.1, Nat.not_lt.mp hnot.1.1.1.2, Nat.not_lt.mp hnot.1.1.2,
+      Nat.not_le.mp hnot.1.2, Classical.byContradiction hnot.2⟩
 
 public theorem spc1CondBytesSize_eq_of_valid {n b : Nat} {flags : BitVec 64}
     (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hbM : b ≤ spcMaxBw) (hbn : b < n)
@@ -235,23 +291,24 @@ public theorem spc1CondBytesSize_eq_of_valid {n b : Nat} {flags : BitVec 64}
       spc1HdrBytes + (b + 1) * n * 8 +
         (if spcHasWeights flags then n * 8 else 0) +
         (if spcHasNormalM flags then (b + 1) * n * 8 else 0) := by
-  unfold spc1CondBytesSize
+  dsimp only [spc1CondBytesSize]
   have hcond : (n == 0 || n > bwenMaxDim || b > spcMaxBw || b ≥ n ||
       (flags &&& ~~~7#64) != 0#64) = false := by
     simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq,
       decide_eq_false_iff_not]
-    exact ⟨⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩, hfl⟩
+    exact ⟨⟨⟨⟨Nat.ne_of_gt hn1, Nat.not_lt.mpr hnM⟩, Nat.not_lt.mpr hbM⟩, Nat.not_le.mpr hbn⟩, hfl⟩
   rw [ite_eq_right (by rw [hcond]; exact Bool.false_ne_true)]
 
 public theorem bwenProb_valid_dims_of_ne_zero {n p ng : Nat}
     (h : bwenProbBytesSize n p ng ≠ 0) :
     1 ≤ n ∧ n ≤ bwenMaxDim ∧ 1 ≤ p ∧ p ≤ bwenMaxDim ∧ ng ≤ p := by
-  unfold bwenProbBytesSize at h
+  dsimp only [bwenProbBytesSize] at h
   split at h
   · exact absurd rfl h
   · rename_i hnot
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hnot
-    omega
+    exact ⟨Nat.pos_of_ne_zero hnot.1.1.1.1, Nat.not_lt.mp hnot.1.1.2,
+      Nat.pos_of_ne_zero hnot.1.1.1.2, Nat.not_lt.mp hnot.1.2, Nat.not_lt.mp hnot.2⟩
 
 public theorem cond_split_sections {condPtr : BitVec 64} {cws : List (BitVec 64)}
     {n b : Nat} {flags : BitVec 64}
@@ -272,83 +329,73 @@ public theorem cond_split_sections {condPtr : BitVec 64} {cws : List (BitVec 64)
         (if spcHasWeights flags then array64 (condPtr + BitVec.ofNat 64 (8 * offW)) wws else emp) ⋆
         (if spcHasNormalM flags then
           array64 (condPtr + BitVec.ofNat 64 (8 * offM)) mws else emp)) := by
-  have hsz := spc1CondBytesSize_eq_of_valid hn1 hnM hbM hbn hfl
-  rw [hsz] at hlen; unfold spc1HdrBytes at hlen
+  rw [spc1CondBytesSize_eq_of_valid hn1 hnM hbM hbn hfl] at hlen
+  dsimp only [spc1HdrBytes] at hlen
   have hcwLen : cws.length =
       8 + (b + 1) * n + (if spcHasWeights flags then n else 0) +
         (if spcHasNormalM flags then (b + 1) * n else 0) := by
-    cases hw : spcHasWeights flags <;> cases hm : spcHasNormalM flags <;>
-      simp only [hw, hm, Bool.false_eq_true, ↓reduceIte] at hlen ⊢ <;> omega
-  have hbn_lt : (b + 1) * n ≤ 65 * 1048576 := by
-    unfold bwenMaxDim at hnM; unfold spcMaxBw at hbM; exact Nat.mul_le_mul (by omega) hnM
+    have hmul : 64 + (b + 1) * n * 8 + (if spcHasWeights flags then n * 8 else 0) +
+        (if spcHasNormalM flags then (b + 1) * n * 8 else 0) =
+      (8 + (b + 1) * n + (if spcHasWeights flags then n else 0) +
+        (if spcHasNormalM flags then (b + 1) * n else 0)) * 8 := by
+      cases spcHasWeights flags <;> cases spcHasNormalM flags <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero, Nat.add_mul]
+    exact Nat.eq_of_mul_eq_mul_right (by decide : 0 < 8) (hlen.trans hmul)
+  have h8bn : 8 + (b + 1) * n ≤ cws.length :=
+    hcwLen ▸ Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)
+  have h8 : 8 ≤ cws.length := Nat.le_trans (Nat.le_add_right 8 _) h8bn
   dsimp only
-  refine ⟨by omega, by rw [List.length_take, List.length_drop]; omega,
-    fun hw => by rw [List.length_take, List.length_drop, hcwLen, hw]; simp only [↓reduceIte]; omega,
-    fun hm => by
-      rw [List.length_take, List.length_drop, hcwLen, hm]; simp only [↓reduceIte]; omega, ?_⟩
-  have h1 := array64_split_at condPtr cws 8 (by omega)
+  refine ⟨h8, length_drop_take_of_le h8bn,
+    fun hw => length_drop_take_of_le
+      (by rw [hcwLen, hw]; simp only [↓reduceIte]; exact Nat.le_add_right _ _),
+    fun hm => length_drop_take_of_le
+      (by rw [hcwLen, hm]; simp only [↓reduceIte]; exact Nat.le_refl _), ?_⟩
+  have h1 := array64_split_at condPtr cws 8 h8
   have h2 := array64_split_at (condPtr + 64#64) (cws.drop 8) ((b + 1) * n)
-    (by rw [List.length_drop]; omega)
-  rw [List.drop_drop] at h2
-  have haddr1 : condPtr + 64#64 + BitVec.ofNat 64 (8 * ((b + 1) * n)) =
-      condPtr + BitVec.ofNat 64 (8 * (8 + (b + 1) * n)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  rw [haddr1] at h2; rw [h1, h2]
+    (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h8bn)
+  rw [List.drop_drop, bv64_add_mul8 condPtr 8 ((b + 1) * n)] at h2
+  rw [h1, h2]
   cases hw : spcHasWeights flags <;> cases hm : spcHasNormalM flags
-  · simp only [hw, hm, Bool.false_eq_true, ↓reduceIte] at hcwLen ⊢
-    have hemp : cws.drop (8 + (b + 1) * n) = [] := by rw [List.drop_eq_nil_iff]; omega
+  · simp only [hw, hm, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hcwLen ⊢
+    have hemp : cws.drop (8 + (b + 1) * n) = [] := List.drop_eq_nil_iff.mpr (Nat.le_of_eq hcwLen)
     rw [hemp, array64_nil]; fperm
   · simp only [hw, hm, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hcwLen ⊢
-    have htk : (cws.drop (8 + (b + 1) * n)).take ((b + 1) * n) = cws.drop (8 + (b + 1) * n) := by
-      rw [List.take_of_length_le]; rw [List.length_drop]; omega
+    have htk : (cws.drop (8 + (b + 1) * n)).take ((b + 1) * n) = cws.drop (8 + (b + 1) * n) :=
+      List.take_of_length_le
+        (by rw [List.length_drop, hcwLen, Nat.add_sub_cancel_left]; exact Nat.le_refl _)
     rw [htk]; fperm
-  · simp only [hw, hm, Bool.false_eq_true, ↓reduceIte] at hcwLen ⊢
-    have htk : (cws.drop (8 + (b + 1) * n)).take n = cws.drop (8 + (b + 1) * n) := by
-      rw [List.take_of_length_le]; rw [List.length_drop]; omega
+  · simp only [hw, hm, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hcwLen ⊢
+    have htk : (cws.drop (8 + (b + 1) * n)).take n = cws.drop (8 + (b + 1) * n) :=
+      List.take_of_length_le
+        (by rw [List.length_drop, hcwLen, Nat.add_sub_cancel_left]; exact Nat.le_refl _)
     rw [htk]; fperm
   · simp only [hw, hm, ↓reduceIte] at hcwLen ⊢
     have h3 := array64_split_at (condPtr + BitVec.ofNat 64 (8 * (8 + (b + 1) * n)))
-      (cws.drop (8 + (b + 1) * n)) n (by rw [List.length_drop]; omega)
-    rw [List.drop_drop] at h3
-    have haddr2 : condPtr + BitVec.ofNat 64 (8 * (8 + (b + 1) * n)) + BitVec.ofNat 64 (8 * n) =
-        condPtr + BitVec.ofNat 64 (8 * (8 + (b + 1) * n + n)) := by
-      rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-      unfold bwenMaxDim at hnM
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      (cws.drop (8 + (b + 1) * n)) n
+      (by rw [List.length_drop, hcwLen]; exact Nat.le_sub_of_add_le' (Nat.le_add_right _ _))
+    rw [List.drop_drop, bv64_add_mul8 condPtr (8 + (b + 1) * n) n] at h3
     have htkM : (cws.drop (8 + (b + 1) * n + n)).take ((b + 1) * n) =
-        cws.drop (8 + (b + 1) * n + n) := by
-      rw [List.take_of_length_le]; rw [List.length_drop]; omega
-    rw [haddr2] at h3; rw [h3, htkM]; fperm
+        cws.drop (8 + (b + 1) * n + n) :=
+      List.take_of_length_le
+        (by rw [List.length_drop, hcwLen, Nat.add_sub_cancel_left]; exact Nat.le_refl _)
+    rw [h3, htkM]; fperm
 
 private theorem array64_col_split {base : BitVec 64} {ws : List (BitVec 64)}
     {n p : Nat} {colBV nBV : BitVec 64}
-    (hlen : ws.length = n * p) (hcol : colBV.toNat < p) (hnEq : nBV.toNat = n)
-    (hnM : n ≤ bwenMaxDim) (hpM : p ≤ bwenMaxDim) :
+    (hlen : ws.length = n * p) (hcol : colBV.toNat < p) (hnEq : nBV.toNat = n) :
     array64 base ws =
       (array64 (base + colBV * nBV * 8#64) ((ws.drop (colBV.toNat * n)).take n) ⋆
         (array64 base (ws.take (colBV.toNat * n)) ⋆
           array64 (base + colBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n))
             ((ws.drop (colBV.toNat * n)).drop n))) := by
-  have hcn : colBV.toNat * n ≤ n * p := by
-    rw [Nat.mul_comm n p]; exact Nat.mul_le_mul_right n (Nat.le_of_lt hcol)
-  have hcn1 : colBV.toNat * n + n ≤ n * p := by
-    have : colBV.toNat * n + n = (colBV.toNat + 1) * n := (Nat.succ_mul _ _).symm
-    rw [this, Nat.mul_comm n p]; exact Nat.mul_le_mul_right n hcol
-  have hnp : n * p ≤ bwenMaxDim * bwenMaxDim := Nat.mul_le_mul hnM hpM
-  unfold bwenMaxDim at hnM hpM hnp
-  have haddr : base + BitVec.ofNat 64 (8 * (colBV.toNat * n)) = base + colBV * nBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  rw [array64_split_at base ws (colBV.toNat * n) (by omega),
+  have hcn1 : colBV.toNat * n + n ≤ n * p := col_mul_add_le hcol
+  have hcn : colBV.toNat * n ≤ n * p := Nat.le_trans (Nat.le_add_right _ n) hcn1
+  have haddr : base + BitVec.ofNat 64 (8 * (colBV.toNat * n)) = base + colBV * nBV * 8#64 :=
+    hnEq ▸ bv64_mul8_pair base colBV nBV
+  rw [array64_split_at base ws (colBV.toNat * n) (hlen ▸ hcn),
     array64_split_at (base + BitVec.ofNat 64 (8 * (colBV.toNat * n)))
-      (ws.drop (colBV.toNat * n)) n (by rw [List.length_drop]; omega), haddr]
+      (ws.drop (colBV.toNat * n)) n
+      (by rw [List.length_drop, hlen]; exact Nat.le_sub_of_add_le' hcn1), haddr]
   fperm
 
 private theorem col_replace_getD {ws colNew : List (BitVec 64)} {n p col : Nat}
@@ -358,24 +405,24 @@ private theorem col_replace_getD {ws colNew : List (BitVec 64)} {n p col : Nat}
     (∀ i : Fin n, ws'.getD (col * n + i.val) 0#64 = colNew.getD i.val 0#64) ∧
     (∀ (j : Nat) (i : Fin n), j < col →
       ws'.getD (j * n + i.val) 0#64 = ws.getD (j * n + i.val) 0#64) := by
-  have hcn : col * n ≤ n * p := by
-    rw [Nat.mul_comm n p]; exact Nat.mul_le_mul_right n (Nat.le_of_lt hcol)
-  have hcn1 : col * n + n ≤ n * p := by
-    have : col * n + n = (col + 1) * n := (Nat.succ_mul _ _).symm
-    rw [this, Nat.mul_comm n p]; exact Nat.mul_le_mul_right n hcol
-  have htkL : (ws.take (col * n)).length = col * n := List.length_take_of_le (by omega)
+  have hcn1 : col * n + n ≤ n * p := col_mul_add_le hcol
+  have htkL : (ws.take (col * n)).length = col * n :=
+    List.length_take_of_le (hlen ▸ Nat.le_trans (Nat.le_add_right _ n) hcn1)
   dsimp only
   refine ⟨by rw [List.length_append, List.length_append, List.length_drop, List.length_drop,
-    htkL, hnewL]; omega, fun i => ?_, fun j i hj => ?_⟩
+      htkL, hnewL, hlen, Nat.sub_sub, Nat.add_sub_of_le hcn1], fun i => ?_, fun j i hj => ?_⟩
   · rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-      List.getElem?_append_left (by rw [List.length_append, htkL, hnewL]; omega),
-      List.getElem?_append_right (by rw [htkL]; omega), htkL, Nat.add_sub_cancel_left]
+      List.getElem?_append_left
+        (by rw [List.length_append, htkL, hnewL]; exact Nat.add_lt_add_left i.isLt _),
+      List.getElem?_append_right (by rw [htkL]; exact Nat.le_add_right _ _),
+      htkL, Nat.add_sub_cancel_left]
   · have hlt : j * n + i.val < col * n := by
-      have h1 : (j + 1) * n ≤ col * n := Nat.mul_le_mul_right n hj
-      rw [Nat.succ_mul] at h1; omega
+      have h1 : j * n + n ≤ col * n := by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right n hj
+      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left i.isLt _) h1
     rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-      List.getElem?_append_left (by rw [List.length_append, htkL]; omega),
-      List.getElem?_append_left (by rw [htkL]; omega), List.getElem?_take_of_lt hlt]
+      List.getElem?_append_left
+        (by rw [List.length_append, htkL]; exact Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _)),
+      List.getElem?_append_left (by rw [htkL]; exact hlt), List.getElem?_take_of_lt hlt]
 
 public theorem prob_split_hdr_xy_tail {base : BitVec 64} {ws : List (BitVec 64)}
     {n p ng : Nat}
@@ -389,38 +436,22 @@ public theorem prob_split_hdr_xy_tail {base : BitVec 64} {ws : List (BitVec 64)}
       (array64 base (ws.take 8) ⋆ array64 (base + 64#64) xWs ⋆
         array64 (base + BitVec.ofNat 64 (8 * (8 + n * p))) yWs ⋆
         array64 (base + BitVec.ofNat 64 (8 * (8 + n * p + n))) tailWs) := by
-  have hsz := bwenProbBytesSize_eq_of_valid hn1 hnM hp1 hpM hng
-  have hnp : n * p ≤ bwenMaxDim * bwenMaxDim := Nat.mul_le_mul hnM hpM
-  unfold bwenMaxDim at hnM hpM hnp
-  have hge : 8 + n * p + n ≤ ws.length := by
-    rw [hsz] at hlen; unfold bwenWireHdrBytes at hlen; split at hlen <;> omega
+  have hge : 8 + n * p + n ≤ ws.length := prob_ge_hdr_xy hn1 hnM hp1 hpM hng hlen
+  have h8np : 8 + n * p ≤ ws.length := Nat.le_trans (Nat.le_add_right _ n) hge
+  have h8 : 8 ≤ ws.length := Nat.le_trans (Nat.le_add_right 8 _) h8np
   dsimp only
-  refine ⟨hge, by rw [List.length_take, List.length_drop]; omega,
-    by rw [List.length_take, List.length_drop]; omega, ?_⟩
-  have h1 := array64_split_at base ws 8 (by omega)
+  refine ⟨hge, length_drop_take_of_le h8np, length_drop_take_of_le hge, ?_⟩
+  have h1 := array64_split_at base ws 8 h8
   have h2 := array64_split_at (base + 64#64) (ws.drop 8) (n * p)
-    (by rw [List.length_drop]; omega)
-  rw [List.drop_drop] at h2
-  have h3 := array64_split_at (base + 64#64 + BitVec.ofNat 64 (8 * (n * p)))
-    (ws.drop (8 + n * p)) n (by rw [List.length_drop]; omega)
-  rw [List.drop_drop] at h3
-  have ha1 : base + 64#64 + BitVec.ofNat 64 (8 * (n * p)) =
-      base + BitVec.ofNat 64 (8 * (8 + n * p)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  have ha2 : base + BitVec.ofNat 64 (8 * (8 + n * p)) + BitVec.ofNat 64 (8 * n) =
-      base + BitVec.ofNat 64 (8 * (8 + n * p + n)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  rw [ha1] at h2 h3; rw [ha2] at h3; rw [h1, h2, h3]; fperm
+    (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h8np)
+  rw [List.drop_drop, bv64_add_mul8 base 8 (n * p)] at h2
+  have h3 := array64_split_at (base + BitVec.ofNat 64 (8 * (8 + n * p)))
+    (ws.drop (8 + n * p)) n (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hge)
+  rw [List.drop_drop, bv64_add_mul8 base (8 + n * p) n] at h3
+  rw [h1, h2, h3]; fperm
 
 private theorem apply_rejoin_prob {base : BitVec 64} {hdrWs xWs yWs tailWs : List (BitVec 64)}
-    {n p : Nat} (hhL : hdrWs.length = 8) (hxL : xWs.length = n * p) (hyL : yWs.length = n)
-    (hnM : n ≤ bwenMaxDim) (hpM : p ≤ bwenMaxDim) :
+    {n p : Nat} (hhL : hdrWs.length = 8) (hxL : xWs.length = n * p) (hyL : yWs.length = n) :
     let ws' := hdrWs ++ xWs ++ yWs ++ tailWs
     ws'.take 8 = hdrWs ∧ ws'.drop (8 + n * p + n) = tailWs ∧
     (∀ (i : Fin n) (j : Fin p), ws'.getD (8 + j.val * n + i.val) 0#64 =
@@ -430,27 +461,22 @@ private theorem apply_rejoin_prob {base : BitVec 64} {hdrWs xWs yWs tailWs : Lis
       array64 (base + BitVec.ofNat 64 (8 * (8 + n * p))) yWs ⋆
       array64 (base + BitVec.ofNat 64 (8 * (8 + n * p + n))) tailWs) =
       array64 base ws' := by
-  have hnp : n * p ≤ bwenMaxDim * bwenMaxDim := Nat.mul_le_mul hnM hpM
-  unfold bwenMaxDim at hnM hpM hnp
+  have hlen3 : (hdrWs ++ xWs ++ yWs).length = 8 + n * p + n := by
+    rw [List.length_append, List.length_append, hhL, hxL, hyL]
   dsimp only
-  refine ⟨?_, ?_, fun i j => ?_, fun i => ?_, ?_⟩
+  refine ⟨?_, List.drop_left' hlen3, fun i j => ?_, fun i => ?_, ?_⟩
   · rw [List.append_assoc, List.append_assoc, List.take_left' hhL]
-  · have hlen3 : (hdrWs ++ xWs ++ yWs).length = 8 + n * p + n := by
-      rw [List.length_append, List.length_append, hhL, hxL, hyL]
-    rw [List.drop_left' hlen3]
-  · have hlt : j.val * n + i.val < n * p := by
-      have h1 : (j.val + 1) * n ≤ p * n := Nat.mul_le_mul_right n j.isLt
-      rw [Nat.succ_mul, Nat.mul_comm p n] at h1; omega
+  · have hlt : j.val * n + i.val < n * p := col_mul_add_lt j.isLt i.isLt
+    have hlt2 : 8 + j.val * n + i.val < 8 + n * p := by
+      rw [Nat.add_assoc]; exact Nat.add_lt_add_left hlt 8
     rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-      List.getElem?_append_left
-        (by rw [List.length_append, List.length_append, hhL, hxL, hyL]; omega),
-      List.getElem?_append_left (by rw [List.length_append, hhL, hxL]; omega),
-      List.getElem?_append_right (by rw [hhL]; omega), hhL]
-    rw [show 8 + j.val * n + i.val - 8 = j.val * n + i.val by omega]
+      List.getElem?_append_left (hlen3 ▸ Nat.lt_of_lt_of_le hlt2 (Nat.le_add_right _ n)),
+      List.getElem?_append_left (by rw [List.length_append, hhL, hxL]; exact hlt2),
+      List.getElem?_append_right (by rw [hhL, Nat.add_assoc]; exact Nat.le_add_right 8 _),
+      hhL, Nat.add_assoc, Nat.add_sub_cancel_left]
   · rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-      List.getElem?_append_left
-        (by rw [List.length_append, List.length_append, hhL, hxL, hyL]; omega),
-      List.getElem?_append_right (by rw [List.length_append, hhL, hxL]; omega),
+      List.getElem?_append_left (hlen3 ▸ Nat.add_lt_add_left i.isLt _),
+      List.getElem?_append_right (by rw [List.length_append, hhL, hxL]; exact Nat.le_add_right _ _),
       List.length_append, hhL, hxL, Nat.add_sub_cancel_left]
   · rw [array64_append, array64_append, array64_append]
     simp only [List.length_append, hhL, hxL, hyL]
@@ -458,7 +484,7 @@ private theorem apply_rejoin_prob {base : BitVec 64} {hdrWs xWs yWs tailWs : Lis
 private theorem frobSq_eq_col_foldl {n p : Nat} (E : Mat n p) :
     frobSq E = (List.range p).foldl (fun acc c =>
       acc + if hc : c < p then normSq (fun i : Fin n => E i ⟨c, hc⟩) else 0) 0 := by
-  unfold frobSq; rw [finSum_comm]
+  dsimp only [frobSq]; rw [finSum_comm]
   refine finSum_eq_foldl_range _ _ fun j => ?_
   rw [dite_eq_left j.isLt]; rfl
 
@@ -492,13 +518,6 @@ c0_subexpr! applyErrBlock from bwen_spectral_apply_banded_bytes_body at
 private c0_subexpr! applyErr5 from applyS6Exit at
   [after_call "bwen_sc_apply_vec_banded", to_jnz 1, jnzF]
 
-private c0_subexpr! applyErr5Fin from applyS6Exit at
-  [after_call "bwen_sc_apply_vec_banded", to_jnz 1, jnzT,
-   after_call "f64_sqrt_hi", after_call "f64_sqrt_hi", to_group 1, body 0]
-
-private c0_subexpr! applyErr5Col from applyS6 at
-  [to_group 1, body 0, to_jnz 1, jnzT, after_call "bwen_sc_apply_vec_banded", to_jnz 1, jnzF]
-
 private c0_subexpr! applyRet1 from applyS6Exit at
   [after_call "bwen_sc_apply_vec_banded", to_jnz 1, jnzT,
    after_call "f64_sqrt_hi", after_call "f64_sqrt_hi", to_group 1, entry,
@@ -515,23 +534,24 @@ private theorem wp_ret1_cells {Γ : Env} {Q : Post [i64]} {X : XPost}
       (array64 workPtr [1#64, cholHiBit, axHi, ayHi, 0#64, 64#64, plen, maxRow'] ⋆ R) m' →
       Q (1#64, ()) m') :
     wp Γ Q X (applyRet1 plen workPtr cholHiBit maxRow' axHi ayHi) m := by
-  unfold applyRet1
+  dsimp only [applyRet1]
   sym =>
     fsteps
     tactic =>
       rw [← array64_hdr8_join]
-      exact sep_cast (by assumption) (by fperm)
+      fperm
 
 private theorem ret0_of_err_cells {probPtr condPtr workPtr : BitVec 64}
     {pb cb wb : List UInt8} {w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64} {outWs' : List (BitVec 64)}
     {plen : Nat} {R : Mem 64 → Prop} {Q : Post [i64]} {m : Mem 64}
     (hfit : 64 + plen ≤ wb.length) (houtL : outWs'.length * 8 = plen) (hwb60 : wb.length < 2 ^ 60)
-    (hm : (cell64 workPtr w0 ⋆ cell64 (workPtr + 8#64) w1 ⋆
-      cell64 (workPtr + 16#64) w2 ⋆ cell64 (workPtr + 24#64) w3 ⋆
-      cell64 (workPtr + 32#64) w4 ⋆ cell64 (workPtr + 40#64) w5 ⋆
-      cell64 (workPtr + 48#64) w6 ⋆ cell64 (workPtr + 56#64) w7 ⋆
-      bytes probPtr pb ⋆ bytes condPtr cb ⋆ array64 (workPtr + 64#64) outWs' ⋆
-      bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen)) ⋆ R) m)
+    (hm : (cell64 workPtr w0 ⋆ (cell64 (workPtr + 8#64) w1 ⋆
+      (cell64 (workPtr + 16#64) w2 ⋆ (cell64 (workPtr + 24#64) w3 ⋆
+      (cell64 (workPtr + 32#64) w4 ⋆ (cell64 (workPtr + 40#64) w5 ⋆
+      (cell64 (workPtr + 48#64) w6 ⋆ (cell64 (workPtr + 56#64) w7 ⋆
+      (bytes probPtr pb ⋆ (bytes condPtr cb ⋆ (array64 (workPtr + 64#64) outWs' ⋆
+      (bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen)) ⋆
+        R)))))))))))) m)
     (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
       wb'.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
       (bytes probPtr pb ⋆ bytes condPtr cb ⋆ bytes workPtr wb' ⋆ R) m' →
@@ -540,7 +560,7 @@ private theorem ret0_of_err_cells {probPtr condPtr workPtr : BitVec 64}
   have hmJ : (bytes probPtr pb ⋆ bytes condPtr cb ⋆
       array64 workPtr [w0, w1, w2, w3, w4, w5, w6, w7] ⋆ array64 (workPtr + 64#64) outWs' ⋆
       bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen)) ⋆ R) m := by
-    rw [← array64_hdr8_join]; exact sep_cast hm (by fperm)
+    rw [← array64_hdr8_join]; exact fperm% hm
   exact ret0_of_hdr_body hfit houtL hwb60 hmJ rfl hQ
 
 private theorem wp_err5_cells {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -560,53 +580,16 @@ private theorem wp_err5_cells {Γ : Env} {Q : Post [i64]} {X : XPost}
       (bytes probPtr pb ⋆ bytes condPtr cb ⋆ bytes workPtr wb' ⋆ R) m' →
       (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyErr5 workPtr wlen) m := by
-  unfold applyErr5
+  dsimp only [applyErr5]
   sym =>
     fsteps
     all_goals tactic =>
       first
       | exact absurd (by assumption : workPtr = 0#64) hworkNe
-      | (have hltW : wlen.toNat < 64 := by assumption; omega)
+      | exact Nat.not_le.mpr (by assumption : wlen.toNat < 64)
+          (hwl ▸ Nat.le_trans (Nat.le_add_right 64 _) hfit)
       | exact absurd hworkAl (by assumption)
-      | exact ret0_of_err_cells hfit houtL hwb60 (sep_cast (by assumption) (by fperm)) hQ
-
-private theorem wp_err5fin_cells {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {probPtr condPtr workPtr wlen w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64}
-    {pb cb wb : List UInt8} {outWs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hworkNe : workPtr ≠ 0#64) (hworkAl : (workPtr &&& 7#64) = 0#64)
-    (hwl : wlen.toNat = wb.length) (hfit : 64 + pb.length ≤ wb.length)
-    (houtL : outWs.length * 8 = pb.length) (hwb60 : wb.length < 2 ^ 60)
-    (hm : (cell64 workPtr w0 ⋆ cell64 (workPtr + 8#64) w1 ⋆
-      cell64 (workPtr + 16#64) w2 ⋆ cell64 (workPtr + 24#64) w3 ⋆
-      cell64 (workPtr + 32#64) w4 ⋆ cell64 (workPtr + 40#64) w5 ⋆
-      cell64 (workPtr + 48#64) w6 ⋆ cell64 (workPtr + 56#64) w7 ⋆
-      bytes probPtr pb ⋆ bytes condPtr cb ⋆ array64 (workPtr + 64#64) outWs ⋆
-      bytes (workPtr + BitVec.ofNat 64 (64 + pb.length)) (wb.drop (64 + pb.length)) ⋆ R) m)
-    (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
-      wb'.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
-      (bytes probPtr pb ⋆ bytes condPtr cb ⋆ bytes workPtr wb' ⋆ R) m' →
-      (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
-    wp Γ Q X (applyErr5Fin workPtr wlen) m :=
-  wp_err5_cells hworkNe hworkAl hwl hfit houtL hwb60 hm hQ
-
-private theorem wp_err5col_cells {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {probPtr condPtr workPtr wlen w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64}
-    {pb cb wb : List UInt8} {outWs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hworkNe : workPtr ≠ 0#64) (hworkAl : (workPtr &&& 7#64) = 0#64)
-    (hwl : wlen.toNat = wb.length) (hfit : 64 + pb.length ≤ wb.length)
-    (houtL : outWs.length * 8 = pb.length) (hwb60 : wb.length < 2 ^ 60)
-    (hm : (cell64 workPtr w0 ⋆ cell64 (workPtr + 8#64) w1 ⋆
-      cell64 (workPtr + 16#64) w2 ⋆ cell64 (workPtr + 24#64) w3 ⋆
-      cell64 (workPtr + 32#64) w4 ⋆ cell64 (workPtr + 40#64) w5 ⋆
-      cell64 (workPtr + 48#64) w6 ⋆ cell64 (workPtr + 56#64) w7 ⋆
-      bytes probPtr pb ⋆ bytes condPtr cb ⋆ array64 (workPtr + 64#64) outWs ⋆
-      bytes (workPtr + BitVec.ofNat 64 (64 + pb.length)) (wb.drop (64 + pb.length)) ⋆ R) m)
-    (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
-      wb'.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
-      (bytes probPtr pb ⋆ bytes condPtr cb ⋆ bytes workPtr wb' ⋆ R) m' →
-      (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
-    wp Γ Q X (applyErr5Col workPtr wlen) m :=
-  wp_err5_cells hworkNe hworkAl hwl hfit houtL hwb60 hm hQ
+      | exact ret0_of_err_cells hfit houtL hwb60 (by assumption) hQ
 
 /-- Reusable `< 10ms` WP proof for ANY inlined `bwen_sc_write_err(work, wlen, code); return 0`
 when `work != 0`, `64 + plen ≤ wb.length`, and `work &&& 7 = 0`! -/
@@ -626,15 +609,16 @@ public theorem wp_err_hdr_body {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyErrBlock workPtr wlen) m := by
   rw [array64_hdr8_split hhdrL] at hm
-  unfold applyErrBlock
+  dsimp only [applyErrBlock]
   sym =>
     fsteps
     all_goals tactic =>
       first
       | exact absurd (by assumption : workPtr = 0#64) hworkNe
-      | (have hltW : wlen.toNat < 64 := by assumption; omega)
+      | exact Nat.not_le.mpr (by assumption : wlen.toNat < 64)
+          (hwl ▸ Nat.le_trans (Nat.le_add_right 64 _) hfit)
       | exact absurd hworkAl (by assumption)
-      | exact ret0_of_err_cells hfit houtL hwb60 (sep_cast (by assumption) (by fperm)) hQ
+      | exact ret0_of_err_cells hfit houtL hwb60 (by assumption) hQ
 
 /-! ## 3. Pure Witness Assembly & Modular `applyS6`..`applyS1` WP Proofs -/
 
@@ -736,26 +720,24 @@ private theorem assemble_apply_witness
     let wb' := bytes64 owsF ++ bytes64 outFinal ++ wb.drop (64 + pb.length)
     BwenSpectralApplyWitness pb cb wb' := by
   intro outFinal owsF wb'
-  have hgeOut : 8 + n * p + n ≤ outWs.length := by
-    have hsz := bwenProbBytesSize_eq_of_valid hn1 hnM hp1 hpM hng
-    rw [houtWsL]; rw [hsz] at hpwsL; unfold bwenWireHdrBytes at hpwsL; split at hpwsL <;> omega
+  have hgeOut : 8 + n * p + n ≤ outWs.length :=
+    prob_ge_hdr_xy hn1 hnM hp1 hpM hng (houtWsL ▸ hpwsL)
+  have h8Out : 8 ≤ outWs.length :=
+    Nat.le_trans (Nat.le_trans (Nat.le_add_right 8 _) (Nat.le_add_right _ _)) hgeOut
+  have htk8 : (outWs.take 8).length = 8 := List.length_take_of_le h8Out
   have ⟨hOFtk, hOFdr, hOFx, hOFy, _⟩ := apply_rejoin_prob (base := 0#64)
-    (hdrWs := outWs.take 8) (tailWs := outWs.drop (8 + n * p + n))
-    (by rw [List.length_take]; omega) hxCurL hyOut'Ln hnM hpM
+    (hdrWs := outWs.take 8) (tailWs := outWs.drop (8 + n * p + n)) htk8 hxCurL hyOut'Ln
   have hOFLen : outFinal.length = pws.length := by
     dsimp only [outFinal]
     rw [List.length_append, List.length_append, List.length_append,
-      List.length_take, List.length_drop, hxCurL, hyOut'Ln]; omega
+      htk8, List.length_drop, hxCurL, hyOut'Ln, Nat.add_sub_of_le hgeOut, houtWsL]
   have hOFLen8 : outFinal.length * 8 = pb.length := by rw [hOFLen, hpwsL, hpLenEq]
   have hxInGet : ∀ (i : Fin n) (j : Fin p),
       ((pws.drop 8).take (n * p)).getD (j.val * n + i.val) 0#64 =
         pws.getD (8 + j.val * n + i.val) 0#64 := fun i j => by
-    have hlt : j.val * n + i.val < n * p := by
-      have h1 : (j.val + 1) * n ≤ p * n := Nat.mul_le_mul_right _ j.isLt
-      rw [Nat.succ_mul, Nat.mul_comm p n] at h1; omega
     rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-      List.getElem?_take_of_lt hlt, List.getElem?_drop,
-      show 8 + (j.val * n + i.val) = 8 + j.val * n + i.val by omega]
+      List.getElem?_take_of_lt (col_mul_add_lt j.isLt i.isLt), List.getElem?_drop,
+      Nat.add_assoc 8 (j.val * n) i.val]
   have hyInGet : ∀ i : Fin n,
       ((pws.drop (8 + n * p)).take n).getD i.val 0#64 = pws.getD (8 + n * p + i.val) 0#64 :=
     fun i => by
@@ -781,7 +763,9 @@ private theorem assemble_apply_witness
     work_rejoin_hdr_body hfit (hdrWs' := owsF) (outWs' := outFinal) rfl hOFLen8 hwb60
       (workPtr := 0#64)
   have hplenBv : plen = BitVec.ofNat 64 pb.length := by
-    apply BitVec.eq_of_toNat_eq; rw [hpl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    apply BitVec.eq_of_toNat_eq
+    rw [hpl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans
+      (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ 64) hfit) hwb60) (by decide))]
   have hmrNN : 0 ≤ f64ValRat maxRow' := Rat.le_trans hmaxENN hmaxRowLE
   refine ⟨pws, cws, owsF, outFinal, P, Ptilde, hN, hsame, b, cflags, capBit, tolBit, cholHiBit,
     axHi, ayHi, maxRow', lws, wws, mws, hpwsB, hcwsB, hwb'Tk.symm, hwb'DrTk.symm,
@@ -796,7 +780,7 @@ private theorem assemble_apply_witness
   · subst hPn; exact hCholOk
   · subst hPn; subst hPp
     have hXMatEq : ∀ (i : Fin P.n) (j : Fin P.p),
-        Ptilde.X ⟨i.val, by omega⟩ ⟨j.val, by have := hsame.hp; omega⟩ -
+        Ptilde.X ⟨i.val, hN.symm ▸ i.isLt⟩ ⟨j.val, hsame.hp.symm ▸ j.isLt⟩ -
           matMul (matTranspose (decodeLowerBand P.n b lws).toMat)
             (matMul (diagMat (decodeDiagWeights P.n (spcHasWeights cflags) wws)) P.X) i j =
         f64ValRat (xOutCur.getD (j.val * P.n + i.val) 0#64) -
@@ -805,7 +789,8 @@ private theorem assemble_apply_witness
             (fun r => f64ValRat (((pws.drop 8).take (P.n * P.p)).getD
               (j.val * P.n + r.val) 0#64)) i := fun i j => by
       rw [(hXEq i j).2, hOFx i j]; congr 1
-      unfold LowerBand.applyLTDiag LowerBand.applyLT matMulVec matMul matTranspose diagMat
+      dsimp only [LowerBand.applyLTDiag, LowerBand.applyLT, matMulVec, matMul, matTranspose,
+        diagMat]
       refine finSum_congr fun k => ?_; congr 1
       have h0 := finSum_ite_eq k (decodeDiagWeights P.n (spcHasWeights cflags) wws k * P.X k j)
       have hdg : finSum (fun t : Fin P.n =>
@@ -815,8 +800,8 @@ private theorem assemble_apply_witness
         by_cases hkt : t = k
         · subst hkt; rw [ite_eq_left rfl, ite_eq_left rfl]
         · have hne : k ≠ t := fun h => hkt h.symm
-          rw [ite_eq_right hne, ite_eq_right hkt]; grind
-      dsimp only; rw [hdg, (hXEq k j).1, hxInGet k j]
+          rw [ite_eq_right hne, ite_eq_right hkt]; exact Rat.zero_mul _
+      rw [hdg, (hXEq k j).1, hxInGet k j]
     refine ⟨?_, ?_, fun i j => by
       rw [hXMatEq i j]; exact Rat.le_trans (hPrev j.val j.isLt i).2.2 hmaxRowLE, ?_⟩
     · rw [frobSq_eq_col_foldl]
@@ -824,7 +809,7 @@ private theorem assemble_apply_witness
           (List.range k).foldl (fun acc j =>
             acc + if hj : j < P.p then
               normSq (fun i : Fin P.n =>
-                Ptilde.X ⟨i.val, by omega⟩ ⟨j, by have := hsame.hp; omega⟩ -
+                Ptilde.X ⟨i.val, hN.symm ▸ i.isLt⟩ ⟨j, hsame.hp.symm ▸ hj⟩ -
                 matMul (matTranspose (decodeLowerBand P.n b lws).toMat)
                   (matMul (diagMat (decodeDiagWeights P.n (spcHasWeights cflags) wws)) P.X)
                   i ⟨j, hj⟩)
@@ -842,14 +827,15 @@ private theorem assemble_apply_witness
         | zero => intro _; rfl
         | succ k' ih =>
           intro hk'
-          rw [foldl_range_add_step, foldl_range_add_step, ih (by omega)]
-          congr 1; rw [dite_eq_left (by omega : k' < P.p), dite_eq_left (by omega : k' < P.p)]
-          congr 1; funext i; exact hXMatEq i ⟨k', by omega⟩
-      unfold matSub; rw [hrec P.p (Nat.le_refl _)]
+          have hkLt : k' < P.p := Nat.lt_of_succ_le hk'
+          rw [foldl_range_add_step, foldl_range_add_step, ih (Nat.le_of_lt hkLt)]
+          congr 1; rw [dite_eq_left hkLt, dite_eq_left hkLt]
+          congr 1; funext i; exact hXMatEq i ⟨k', hkLt⟩
+      dsimp only [matSub]; rw [hrec P.p (Nat.le_refl _)]
       exact Rat.le_trans hSumLe haxSq
     · have hcastY : ∀ {n1 b1 : Nat} (hnE : n1 = P.n) (hbE : b1 = b)
           (hbp : (wPtr != 0#64) = spcHasWeights cflags),
-          normSq (vecSub (fun i : Fin P.n => Ptilde.y ⟨i.val, by omega⟩)
+          normSq (vecSub (fun i : Fin P.n => Ptilde.y ⟨i.val, hN.symm ▸ i.isLt⟩)
             ((decodeLowerBand P.n b lws).applyLTDiag
               (decodeDiagWeights P.n (spcHasWeights cflags) wws) P.y)) =
           normSq (vecSub (fun i : Fin n1 => f64ValRat (yOut'.getD i.val 0#64))
@@ -868,8 +854,8 @@ private theorem assemble_apply_witness
           (f64ValRat (yOut'.getD i.val 0#64) -
             (decodeLowerBand n1 b1 lws).applyLTDiag (decodeDiagWeights n1 (wPtr != 0#64) wws)
               (fun r => f64ValRat (((pws.drop (8 + P.n * P.p)).take P.n).getD r.val 0#64))
-              ⟨i.val, by omega⟩).abs =
-          (Ptilde.y ⟨i.val, by omega⟩ -
+              ⟨i.val, hnE.symm ▸ i.isLt⟩).abs =
+          (Ptilde.y ⟨i.val, hN.symm ▸ i.isLt⟩ -
             (decodeLowerBand P.n b lws).applyLTDiag
               (decodeDiagWeights P.n (spcHasWeights cflags) wws) P.y i).abs := by
         intro n1 b1 hnE hbE hbp; subst hnE hbE; rw [hbp]
@@ -994,6 +980,133 @@ public structure ApplyPostTail (C : ApplyCtx) (lPtr wPtr nAndB cholHiBit : BitVe
           array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat +
             if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)))
 
+private def s6StaticFrame (C : ApplyCtx) (outWs' : List (BitVec 64)) (R : Mem 64 → Prop) :
+    Mem 64 → Prop :=
+  cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆ cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
+  cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
+  cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
+  cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
+  cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
+  (array64 C.condPtr (C.cws.take 8) ⋆
+    (if spcHasNormalM C.cflags then
+      array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat +
+        if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)) ⋆
+  array64 C.probPtr (C.pws.take 8) ⋆
+  array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
+    (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
+  array64 (C.workPtr + 64#64) (outWs'.take 8) ⋆
+  array64 (C.workPtr + 64#64 + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
+    (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
+  bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length)) (C.wb.drop (64 + C.pb.length)) ⋆ R
+
+private def errRestMem (C : ApplyCtx) (outWs : List (BitVec 64)) (R : Mem 64 → Prop) :
+    Mem 64 → Prop :=
+  cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆ cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
+  cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
+  cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
+  cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
+  cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
+  bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆ array64 (C.workPtr + 64#64) outWs ⋆
+  bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length)) (C.wb.drop (64 + C.pb.length)) ⋆ R
+
+private def colExact (C : ApplyCtx) (j : Nat) : RVec C.nBV.toNat :=
+  (decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
+    (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
+    (fun r => f64ValRat (((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)).getD
+      (j * C.nBV.toNat + r.val) 0#64))
+
+private def colErrSum (C : ApplyCtx) (xOut : List (BitVec 64)) (k : Nat) : Rat :=
+  (List.range k).foldl (fun acc j =>
+    acc + if _hj : j < C.pBV.toNat then
+      normSq (vecSub
+        (fun i : Fin C.nBV.toNat => f64ValRat (xOut.getD (j * C.nBV.toNat + i.val) 0#64))
+        (colExact C j))
+    else 0) 0
+
+private theorem s6_prob_eq_bytes (C : ApplyCtx) :
+    array64 C.probPtr C.pws = bytes C.probPtr C.pb := by
+  rw [array64_eq_bytes C.probPtr C.pws (by
+    rw [Nat.mul_comm, C.hpwsL]; exact le_pow64_of_lt60 (bwenProbBytesSize_lt_2_60 _ _ _)), C.hpwsB]
+
+private theorem s6_hwLenFin {C : ApplyCtx} {lPtr wPtr nAndB cholHiBit : BitVec 64}
+    {outWs' : List (BitVec 64)} (P : ApplyPostTail C lPtr wPtr nAndB cholHiBit outWs') :
+    wPtr ≠ 0#64 → C.wws.length = C.nBV.toNat ∧
+      ∀ i : Fin C.nBV.toNat, f64IsFinite (C.wws.getD i.val 0#64) = true := fun hne => by
+  have hw : spcHasWeights C.cflags = true := by rw [← P.hwPtrIff]; exact bne_iff_ne.mpr hne
+  exact ⟨(C.hwwsEq hw).2, P.hwFin hw⟩
+
+private theorem applyVec_guard_false {lPtr srcPtr dstPtr errPtr nAndB : BitVec 64}
+    {n b : Nat} (hl : lPtr ≠ 0#64) (hs : srcPtr ≠ 0#64) (hd : dstPtr ≠ 0#64) (he : errPtr ≠ 0#64)
+    (hnEq : (nAndB &&& 0xFFFFFFFF#64).toNat = n) (hbEq : (nAndB >>> 32#64).toNat = b)
+    (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hbM : b ≤ spcMaxBw) (hbn : b < n)
+    (hbad : lPtr = 0#64 ∨ srcPtr = 0#64 ∨ dstPtr = 0#64 ∨ errPtr = 0#64 ∨
+      (nAndB &&& 0xFFFFFFFF#64).toNat = 0 ∨ bwenMaxDim < (nAndB &&& 0xFFFFFFFF#64).toNat ∨
+      spcMaxBw < (nAndB >>> 32#64).toNat ∨
+      (nAndB &&& 0xFFFFFFFF#64).toNat ≤ (nAndB >>> 32#64).toNat) : False := by
+  rcases hbad with h | h | h | h | h | h | h | h
+  · exact hl h
+  · exact hs h
+  · exact hd h
+  · exact he h
+  · exact Nat.ne_of_gt hn1 (hnEq ▸ h)
+  · exact Nat.not_le.mpr (hnEq ▸ h) hnM
+  · exact Nat.not_le.mpr (hbEq ▸ h) hbM
+  · exact Nat.not_lt.mpr (hnEq ▸ hbEq ▸ h) hbn
+
+private theorem s6_rejoin_err {C : ApplyCtx} {lPtr wPtr nAndB cholHiBit e0 e1 : BitVec 64}
+    {outWs' xOut yOut : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (P : ApplyPostTail C lPtr wPtr nAndB cholHiBit outWs')
+    (hxL : xOut.length = C.nBV.toNat * C.pBV.toNat) (hyL : yOut.length = C.nBV.toNat)
+    (hm : (cell64 (C.workPtr + 16#64) e0 ⋆ cell64 (C.workPtr + 24#64) e1 ⋆
+      array64 (C.probPtr + 64#64) ((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)) ⋆
+      array64 (C.workPtr + 64#64 + 64#64) xOut ⋆
+      array64 lPtr C.lws ⋆ (if wPtr = 0#64 then emp else array64 wPtr C.wws) ⋆
+      array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
+        ((C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
+      array64 (C.workPtr + 64#64 + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat))) yOut ⋆
+      s6StaticFrame C outWs' R) m) :
+    let outFull := outWs'.take 8 ++ xOut ++ yOut ++
+      outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)
+    outFull.length * 8 = C.pb.length ∧
+    (cell64 (C.workPtr + 16#64) e0 ⋆ cell64 (C.workPtr + 24#64) e1 ⋆
+      errRestMem C outFull R) m := by
+  have hgeO : 8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat ≤ outWs'.length :=
+    prob_ge_hdr_xy C.hn1 C.hnM C.hp1 C.hpM C.hng (P.houtWs'L ▸ C.hpwsL)
+  have htk8 : (outWs'.take 8).length = 8 := List.length_take_of_le
+    (Nat.le_trans (Nat.le_trans (Nat.le_add_right 8 _) (Nat.le_add_right _ _)) hgeO)
+  obtain ⟨_, _, _, hProbSp⟩ :=
+    prob_split_hdr_xy_tail C.hn1 C.hnM C.hp1 C.hpM C.hng C.hpwsL (base := C.probPtr)
+  have ⟨_, _, _, _, hOutAll⟩ := apply_rejoin_prob (base := C.workPtr + 64#64) htk8 hxL hyL
+    (tailWs := outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat))
+  refine ⟨by rw [List.length_append, List.length_append, List.length_append, htk8, List.length_drop,
+      hxL, hyL, Nat.add_sub_of_le hgeO, P.houtWs'L, C.hpwsL, C.hpLenEq], ?_⟩
+  dsimp only [s6StaticFrame] at hm
+  dsimp only [errRestMem]
+  rw [← s6_prob_eq_bytes C, hProbSp, P.hCondSplit, ← hOutAll]
+  exact fperm% hm
+
+private theorem wp_err5_ctx {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (C : ApplyCtx) {e0 e1 : BitVec 64} {outWs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (houtL : outWs.length * 8 = C.pb.length)
+    (hm : (cell64 (C.workPtr + 16#64) e0 ⋆ cell64 (C.workPtr + 24#64) e1 ⋆
+      errRestMem C outWs R) m)
+    (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
+      wb'.length = C.wb.length → (rc = 0#64 ∨ rc = 1#64) →
+      (bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆ bytes C.workPtr wb' ⋆ R) m' →
+      (rc = 1#64 → BwenSpectralApplyWitness C.pb C.cb wb') → Q (rc, ()) m') :
+    wp Γ Q X (applyErr5 C.workPtr C.wlen) m := by
+  dsimp only [errRestMem] at hm
+  exact wp_err5_cells C.hworkNe C.hworkAl C.hwl C.hfit houtL C.hwb60 (fperm% hm) hQ
+
+private theorem col_step_lt {col : BitVec 64} {p : Nat} (hlt : col.toNat < p)
+    (hpM : p ≤ bwenMaxDim) :
+    (col + 1).toNat = col.toNat + 1 ∧
+    p - (col + 1).toNat < p - col.toNat ∧
+    (col + 1).toNat ≤ p := by
+  have h1 : (col + 1).toNat = col.toNat + 1 :=
+    bv64_add1_toNat col (Nat.lt_of_le_of_lt (Nat.le_trans hlt hpM) (by decide))
+  exact ⟨h1, h1 ▸ Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _), h1 ▸ hlt⟩
+
 private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec)
     (hApplyVec : Γ.Has "bwen_sc_apply_vec_banded" bwenScApplyVecBandedSpec)
@@ -1006,80 +1119,36 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       f64IsFinite (((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)).getD
         (j * C.nBV.toNat + i.val) 0#64) = true ∧
       f64IsFinite (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64) = true ∧
-      (f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64) -
-        (decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
-          (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
-          (fun r => f64ValRat (((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)).getD
-            (j * C.nBV.toNat + r.val) 0#64)) i).abs ≤ f64ValRat maxE)
-    (hSumLe : (List.range C.pBV.toNat).foldl (fun acc j =>
-      acc + if _hj : j < C.pBV.toNat then
-        normSq (vecSub
-          (fun i : Fin C.nBV.toNat => f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64))
-          ((decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
-            (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
-            (fun r => f64ValRat (((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)).getD
-              (j * C.nBV.toNat + r.val) 0#64))))
-      else 0) 0 ≤ f64ValRat eSq)
+      (f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64) - colExact C j i).abs ≤
+        f64ValRat maxE)
+    (hSumLe : colErrSum C xOutCur C.pBV.toNat ≤ f64ValRat eSq)
     (hmL : (cell64 (C.workPtr + 16#64) eSq ⋆ cell64 (C.workPtr + 24#64) maxE ⋆
-      cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆ cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-      cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-      cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-      cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-      cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
       array64 (C.probPtr + 64#64) ((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)) ⋆
       array64 (C.workPtr + 64#64 + 64#64) xOutCur ⋆
       array64 lPtr C.lws ⋆ (if wPtr = 0#64 then emp else array64 wPtr C.wws) ⋆
-      (array64 C.condPtr (C.cws.take 8) ⋆
-        (if spcHasNormalM C.cflags then
-          array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat +
-            if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)) ⋆
-      array64 C.probPtr (C.pws.take 8) ⋆
       array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
         ((C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-      array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-        (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-      array64 (C.workPtr + 64#64) (outWs'.take 8) ⋆
       array64 (C.workPtr + 64#64 + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
         ((outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-      array64 (C.workPtr + 64#64 + BitVec.ofNat 64
-        (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-        (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-      bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length)) (C.wb.drop (64 + C.pb.length)) ⋆ R) mL)
+      s6StaticFrame C outWs' R) mL)
     (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
       wb'.length = C.wb.length → (rc = 0#64 ∨ rc = 1#64) →
       (bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆ bytes C.workPtr wb' ⋆ R) m' →
       (rc = 1#64 → BwenSpectralApplyWitness C.pb C.cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyS6Exit C.probPtr C.plen C.workPtr C.wlen C.nBV C.pBV lPtr wPtr nAndB cholHiBit
       (C.workPtr + 64#64) (C.workPtr + 16#64)) mL := by
-  have hpwsB_mem : array64 C.probPtr C.pws = bytes C.probPtr C.pb := by
-    rw [array64_eq_bytes C.probPtr C.pws (by
-      have := bwenProbBytesSize_lt_2_60 C.nBV.toNat C.pBV.toNat C.ngBV.toNat
-      have := C.hpwsL; omega), C.hpwsB]
-  obtain ⟨hgeP, _, hyInL, hProbSp⟩ :=
+  obtain ⟨_, _, hyInL, _⟩ :=
     prob_split_hdr_xy_tail C.hn1 C.hnM C.hp1 C.hpM C.hng C.hpwsL (base := C.probPtr)
-  obtain ⟨hgeO, _, hyOutL, _⟩ :=
-    prob_split_hdr_xy_tail C.hn1 C.hnM C.hp1 C.hpM C.hng (by rw [P.houtWs'L]; exact C.hpwsL)
+  obtain ⟨_, _, hyOutL, _⟩ :=
+    prob_split_hdr_xy_tail C.hn1 C.hnM C.hp1 C.hpM C.hng (P.houtWs'L ▸ C.hpwsL)
       (base := C.workPtr + 64#64)
-  have hnp : C.nBV.toNat * C.pBV.toNat ≤ bwenMaxDim * bwenMaxDim := Nat.mul_le_mul C.hnM C.hpM
   have hyAddrIn : C.probPtr + 64#64 + C.nBV * C.pBV * 8#64 =
       C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    have hnM := C.hnM; have hpM := C.hpM; unfold bwenMaxDim at hnM hpM hnp
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    rw [← bv64_mul8_pair, bv64_add_mul8 _ 8]
   have hyAddrOut : C.workPtr + 64#64 + 64#64 + C.nBV * C.pBV * 8#64 =
       C.workPtr + 64#64 + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    have hnM := C.hnM; have hpM := C.hpM; unfold bwenMaxDim at hnM hpM hnp
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  have hwLenFin : wPtr ≠ 0#64 → C.wws.length = C.nBV.toNat ∧
-      ∀ i : Fin C.nBV.toNat, f64IsFinite (C.wws.getD i.val 0#64) = true := fun hne => by
-    have hw : spcHasWeights C.cflags = true := by rw [← P.hwPtrIff]; exact bne_iff_ne.mpr hne
-    exact ⟨(C.hwwsEq hw).2, P.hwFin hw⟩
-  unfold applyS6Exit
+    rw [← bv64_mul8_pair, bv64_add_mul8 _ 8]
+  dsimp only [applyS6Exit]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1087,31 +1156,7 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       by_cases hnullY : lPtr = 0#64 ∨ C.workPtr + 16#64 = 0#64 ∨
           C.probPtr + 64#64 + C.nBV * C.pBV * 8#64 = 0#64 ∨
           C.workPtr + 64#64 + 64#64 + C.nBV * C.pBV * 8#64 = 0#64
-      · have ⟨_, _, _, _, hOutAll⟩ := apply_rejoin_prob (base := C.workPtr + 64#64)
-          (hdrWs := outWs'.take 8)
-          (tailWs := outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat))
-          (by rw [List.length_take]; omega) hxCurL hyOutL C.hnM C.hpM
-        have hOutAllL : (outWs'.take 8 ++ xOutCur ++
-            (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat ++
-            outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)).length * 8 =
-            C.pb.length := by
-          rw [List.length_append, List.length_append, List.length_append, List.length_take,
-            List.length_drop, hyOutL, hxCurL, C.hpLenEq, ← C.hpwsL, ← P.houtWs'L]; omega
-        have hmErr : (cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-            cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-            cell64 (C.workPtr + 16#64) 0#64 ⋆ cell64 (C.workPtr + 24#64) maxE ⋆
-            cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-            cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-            cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-            cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
-            bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆
-            array64 (C.workPtr + 64#64) (outWs'.take 8 ++ xOutCur ++
-              (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat ++
-              outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-            bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-              (C.wb.drop (64 + C.pb.length)) ⋆ R) mCur := by
-          rw [← hpwsB_mem, hProbSp, P.hCondSplit, ← hOutAll]
-          exact sep_cast hmCur (by fperm)
+      · obtain ⟨hOutAllL, hmErr⟩ := s6_rejoin_err P hxCurL hyOutL (fperm% hmCur)
         refine head_wp_call (vs := (lPtr, wPtr, C.probPtr + 64#64 + C.nBV * C.pBV * 8#64,
           C.workPtr + 64#64 + 64#64 + C.nBV * C.pBV * 8#64, nAndB, C.workPtr + 16#64, ())) rfl
           (hApplyVec _ mCur _ X ⟨fun _ => ?_, fun h1 h2 h3 h4 _ _ _ _ => by
@@ -1123,8 +1168,7 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         clear hPrev hSumLe hmL hmCur
         sym =>
           fsteps_nogrp
-          tactic =>
-            exact wp_err5_cells C.hworkNe C.hworkAl C.hwl C.hfit hOutAllL C.hwb60 hmErr hQ
+          tactic => exact wp_err5_ctx C hOutAllL hmErr hQ
       · have hlNeY : lPtr ≠ 0#64 := fun h => hnullY (Or.inl h)
         have heNeY : C.workPtr + 16#64 ≠ 0#64 := fun h => hnullY (Or.inr (Or.inl h))
         have hyInNe : C.probPtr + 64#64 + C.nBV * C.pBV * 8#64 ≠ 0#64 :=
@@ -1139,78 +1183,33 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             array64 (C.probPtr + 64#64 + C.nBV * C.pBV * 8#64)
               ((C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
             (if wPtr = 0#64 then emp else array64 wPtr C.wws) ⋆
-            (cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-             cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-             cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-             cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-             cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-             cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
-             array64 (C.probPtr + 64#64) ((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)) ⋆
-             array64 (C.workPtr + 64#64 + 64#64) xOutCur ⋆
-             (array64 C.condPtr (C.cws.take 8) ⋆
-               (if spcHasNormalM C.cflags then
-                 array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat +
-                   if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)) ⋆
-             array64 C.probPtr (C.pws.take 8) ⋆
-             array64 (C.probPtr + BitVec.ofNat 64
-               (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-               (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-             array64 (C.workPtr + 64#64) (outWs'.take 8) ⋆
-             array64 (C.workPtr + 64#64 + BitVec.ofNat 64
-               (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-               (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-             bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-               (C.wb.drop (64 + C.pb.length)) ⋆ R)) mCur := by
-          rw [ha24, hyAddrIn, hyAddrOut]; exact sep_cast hmCur (by fperm)
+            (array64 (C.probPtr + 64#64) ((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)) ⋆
+             array64 (C.workPtr + 64#64 + 64#64) xOutCur ⋆ s6StaticFrame C outWs' R)) mCur := by
+          rw [ha24, hyAddrIn, hyAddrOut]; exact fperm% hmCur
         refine head_wp_call (vs := (lPtr, wPtr, C.probPtr + 64#64 + C.nBV * C.pBV * 8#64,
           C.workPtr + 64#64 + 64#64 + C.nBV * C.pBV * 8#64, nAndB, C.workPtr + 16#64, ())) rfl
-          (hApplyVec _ mCur _ X ⟨fun hbad => by
-              rcases hbad with h | h | h | h | h | h | h | h <;>
-                first | exact absurd h hlNeY | exact absurd h hyInNe
-                      | exact absurd h hyOutNe | exact absurd h heNeY
-                      | (rw [P.hnAndBEq.1] at h; have := C.hn1; have := C.hnM; omega)
-                      | (rw [P.hnAndBEq.2] at h; have := C.hbM; omega)
-                      | (rw [P.hnAndBEq.1, P.hnAndBEq.2] at h; have := C.hbn; omega),
+          (hApplyVec _ mCur _ X ⟨fun hbad =>
+              False.elim (applyVec_guard_false hlNeY hyInNe hyOutNe heNeY
+                P.hnAndBEq.1 P.hnAndBEq.2 C.hn1 C.hnM C.hbM C.hbn hbad),
             fun _ _ _ _ _ _ _ _ =>
               ⟨C.lws, C.wws, (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat,
                (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat, 0#64, maxE, _,
                hFrameY, by rw [P.hnAndBEq.1, P.hnAndBEq.2]; exact C.hlwsL,
                by rw [P.hnAndBEq.1]; exact hyInL, by rw [P.hnAndBEq.1]; exact hyOutL,
-               by rw [P.hnAndBEq.1]; exact hwLenFin,
+               by rw [P.hnAndBEq.1]; exact s6_hwLenFin P,
                by rw [P.hnAndBEq.1, P.hnAndBEq.2]; exact P.hlFin,
                fun okY yOut' yErrSq maxRow' mY hyOut'L hmY hokY => ?_⟩⟩)
-        have hyOut'Ln : yOut'.length = C.nBV.toNat := by rw [P.hnAndBEq.1] at hyOut'L; exact hyOut'L
+        have hyOut'Ln : yOut'.length = C.nBV.toNat := P.hnAndBEq.1 ▸ hyOut'L
         let outFinal := outWs'.take 8 ++ xOutCur ++ yOut' ++
           outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)
-        have ⟨_, _, _, _, hOFmem⟩ := apply_rejoin_prob (base := C.workPtr + 64#64)
-          (hdrWs := outWs'.take 8)
-          (tailWs := outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat))
-          (by rw [List.length_take]; omega) hxCurL hyOut'Ln C.hnM C.hpM
-        have hOFLen8 : outFinal.length * 8 = C.pb.length := by
-          dsimp only [outFinal]
-          rw [List.length_append, List.length_append, List.length_append, List.length_take,
-            List.length_drop, hxCurL, hyOut'Ln, C.hpLenEq, ← C.hpwsL, ← P.houtWs'L]; omega
-        have hmYRej : (cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-            cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-            cell64 (C.workPtr + 16#64) yErrSq ⋆ cell64 (C.workPtr + 24#64) maxRow' ⋆
-            cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-            cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-            cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-            cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
-            bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆
-            array64 (C.workPtr + 64#64) outFinal ⋆
-            bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-              (C.wb.drop (64 + C.pb.length)) ⋆ R) mY := by
-          rw [ha24, hyAddrIn, hyAddrOut] at hmY
-          rw [← hpwsB_mem, hProbSp, P.hCondSplit, ← hOFmem]
-          exact sep_cast hmY (by fperm)
+        rw [ha24, hyAddrIn, hyAddrOut] at hmY
+        obtain ⟨hOFLen8, hmYRej⟩ := s6_rejoin_err P hxCurL hyOut'Ln (fperm% hmY)
         clear hmY hmL
         cases okY
         · clear hPrev hSumLe
           sym =>
             fsteps_nogrp
-            tactic =>
-              exact wp_err5_cells C.hworkNe C.hworkAl C.hwl C.hfit hOFLen8 C.hwb60 hmYRej hQ
+            tactic => exact wp_err5_ctx C hOFLen8 hmYRej hQ
         · obtain ⟨_, _, _, _, _, _, _, hmaxRowLE, hFinY, hSumY, hMaxY⟩ := hokY rfl
           sym =>
             fsteps_nogrp
@@ -1219,24 +1218,15 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             fcall hSqrtHi
             fsteps_nogrp
             fjoin (fun _ mE =>
-              (cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-               cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-               cell64 (C.workPtr + 16#64) yErrSq ⋆ cell64 (C.workPtr + 24#64) maxRow' ⋆
-               cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-               cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-               cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-               cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
-               bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆
-               array64 (C.workPtr + 64#64) outFinal ⋆
-               bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-                 (C.wb.drop (64 + C.pb.length)) ⋆ R) mE)
+              (cell64 (C.workPtr + 16#64) yErrSq ⋆ cell64 (C.workPtr + 24#64) maxRow' ⋆
+                errRestMem C outFinal R) mE)
             · tactic =>
                 rename_i mE hmE
-                exact wp_err5fin_cells C.hworkNe C.hworkAl C.hwl C.hfit hOFLen8 C.hwb60 hmE hQ
+                exact wp_err5_ctx C hOFLen8 hmE hQ
             · fsteps_nogrp
               all_goals tactic =>
                 first
-                | exact sep_cast (by assumption) (by fperm)
+                | fperm
                 | (rename_i axHi haxSpec ayHi haySpec haxM hayM hmrM
                    have haxF : f64IsFinite axHi = true := (f64IsFinite_iff_expMask axHi).mpr haxM
                    have hayF : f64IsFinite ayHi = true := (f64IsFinite_iff_expMask ayHi).mpr hayM
@@ -1244,7 +1234,8 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                      (f64IsFinite_iff_expMask maxRow').mpr hmrM
                    obtain ⟨_, _, haxNN, haxSq⟩ := haxSpec haxF
                    obtain ⟨_, _, hayNN, haySq⟩ := haySpec hayF
-                   refine wp_ret1_cells (sep_cast hmYRej (by fperm)) (fun mFin hmFin => ?_)
+                   dsimp only [errRestMem] at hmYRej
+                   refine wp_ret1_cells (fperm% hmYRej) (fun mFin hmFin => ?_)
                    let owsF : List (BitVec 64) :=
                      [1#64, cholHiBit, axHi, ayHi, 0#64, 64#64, C.plen, maxRow']
                    obtain ⟨hwb'L, _, _, hWorkRej⟩ :=
@@ -1252,8 +1243,9 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                        rfl hOFLen8 C.hwb60 (workPtr := C.workPtr)
                    refine hQ 1#64 (bytes64 owsF ++ bytes64 outFinal ++
                      C.wb.drop (64 + C.pb.length)) mFin hwb'L (Or.inr rfl) ?_ (fun _ => ?_)
-                   · rw [← hWorkRej]; exact sep_cast hmFin (by fperm)
-                   · exact assemble_apply_witness C.hpl C.hfit C.hwb60 C.hpwsB C.hcwsB C.hpwsL
+                   · rw [← hWorkRej]; exact fperm% hmFin
+                   · dsimp only [colErrSum, colExact] at hPrev hSumLe
+                     exact assemble_apply_witness C.hpl C.hfit C.hwb60 C.hpwsB C.hcwsB C.hpwsL
                        C.hpLenEq P.houtWs'L hxCurL hyOut'Ln C.hn1 C.hnM C.hp1 C.hpM C.hng C.hbM
                        C.hbn P.hnAndBEq P.hwPtrIff C.hmagP C.hverP C.hnP C.hpP C.hngP C.hflP
                        C.htotP P.htailLp P.htailLn P.htailRho P.htailBox P.htailGrp P.hhdrCopy
@@ -1266,29 +1258,19 @@ private theorem apply_s6_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 private theorem array64_col_join {base colBV nBV : BitVec 64} {ws colNew : List (BitVec 64)}
     {n p : Nat} (hlen : ws.length = n * p) (hcol : colBV.toNat < p) (hnEq : nBV.toNat = n)
-    (hnewL : colNew.length = n) (hnM : n ≤ bwenMaxDim) (hpM : p ≤ bwenMaxDim) :
+    (hnewL : colNew.length = n) :
     (array64 (base + colBV * nBV * 8#64) colNew ⋆
       array64 base (ws.take (colBV.toNat * n)) ⋆
       array64 (base + colBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n))
         ((ws.drop (colBV.toNat * n)).drop n)) =
       array64 base (ws.take (colBV.toNat * n) ++ colNew ++ (ws.drop (colBV.toNat * n)).drop n) := by
-  have hcn : colBV.toNat * n ≤ n * p := by
-    rw [Nat.mul_comm n p]; exact Nat.mul_le_mul_right n (Nat.le_of_lt hcol)
-  have hnp : n * p ≤ bwenMaxDim * bwenMaxDim := Nat.mul_le_mul hnM hpM
-  unfold bwenMaxDim at hnM hpM hnp
   have htkL : (ws.take (colBV.toNat * n)).length = colBV.toNat * n :=
-    List.length_take_of_le (by omega)
-  have haddr : base + BitVec.ofNat 64 (8 * (colBV.toNat * n)) = base + colBV * nBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    List.length_take_of_le (hlen ▸ Nat.le_trans (Nat.le_add_right _ n) (col_mul_add_le hcol))
+  have haddr : base + BitVec.ofNat 64 (8 * (colBV.toNat * n)) = base + colBV * nBV * 8#64 :=
+    hnEq ▸ bv64_mul8_pair base colBV nBV
   have haddr2 : base + BitVec.ofNat 64 (8 * (colBV.toNat * n + n)) =
       base + colBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n) := by
-    rw [← haddr, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]; omega
+    rw [← bv64_add_mul8, haddr]
   rw [array64_append, array64_append, List.length_append, htkL, hnewL, haddr, haddr2]
   fperm
 
@@ -1301,7 +1283,7 @@ private theorem foldl_range_add_congr (k : Nat) (f g : Nat → Rat) (acc : Rat)
   | succ k ih =>
     rw [List.range_succ, List.foldl_append, List.foldl_append]
     simp only [List.foldl_cons, List.foldl_nil]
-    rw [ih acc (fun j hj => h j (by omega)), h k (by omega)]
+    rw [ih acc (fun j hj => h j (Nat.lt_succ_of_lt hj)), h k (Nat.lt_succ_self k)]
 
 private theorem finSum_congr_eq {n m : Nat} (h : n = m) (f : Fin n → Rat) (g : Fin m → Rat)
     (hfg : ∀ i (hi : i < n), f ⟨i, hi⟩ = g ⟨i, h ▸ hi⟩) : finSum f = finSum g := by
@@ -1332,50 +1314,26 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 1#64 → BwenSpectralApplyWitness C.pb C.cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyS6 C.probPtr C.plen C.workPtr C.wlen C.nBV C.pBV lPtr wPtr nAndB cholHiBit
       (C.workPtr + 64#64)) m0 := by
-  have hpwsB_mem : array64 C.probPtr C.pws = bytes C.probPtr C.pb := by
-    rw [array64_eq_bytes C.probPtr C.pws (by
-      have := bwenProbBytesSize_lt_2_60 C.nBV.toNat C.pBV.toNat C.ngBV.toNat
-      have := C.hpwsL; omega), C.hpwsB]
-  obtain ⟨hgeP, hxInL, hyInL, hProbSp⟩ :=
+  obtain ⟨_, hxInL, _, hProbSp⟩ :=
     prob_split_hdr_xy_tail C.hn1 C.hnM C.hp1 C.hpM C.hng C.hpwsL (base := C.probPtr)
-  obtain ⟨hgeO, hxOut0L, hyOutL, hOutSp⟩ :=
-    prob_split_hdr_xy_tail C.hn1 C.hnM C.hp1 C.hpM C.hng (by rw [P.houtWs'L]; exact C.hpwsL)
+  obtain ⟨_, hxOut0L, hyOutL, hOutSp⟩ :=
+    prob_split_hdr_xy_tail C.hn1 C.hnM C.hp1 C.hpM C.hng (P.houtWs'L ▸ C.hpwsL)
       (base := C.workPtr + 64#64)
   have hmSplit : (cell64 (C.workPtr + 16#64) (C.hdrWs.getD 2 0#64) ⋆
       cell64 (C.workPtr + 24#64) (C.hdrWs.getD 3 0#64) ⋆
-      cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆ cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-      cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-      cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-      cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-      cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
       array64 (C.probPtr + 64#64) ((C.pws.drop 8).take (C.nBV.toNat * C.pBV.toNat)) ⋆
       array64 (C.workPtr + 64#64 + 64#64) ((outWs'.drop 8).take (C.nBV.toNat * C.pBV.toNat)) ⋆
       array64 lPtr C.lws ⋆ (if wPtr = 0#64 then emp else array64 wPtr C.wws) ⋆
-      (array64 C.condPtr (C.cws.take 8) ⋆
-        (if spcHasNormalM C.cflags then
-          array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat +
-            if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)) ⋆
-      array64 C.probPtr (C.pws.take 8) ⋆
       array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
         ((C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-      array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-        (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-      array64 (C.workPtr + 64#64) (outWs'.take 8) ⋆
       array64 (C.workPtr + 64#64 + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
         ((outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-      array64 (C.workPtr + 64#64 + BitVec.ofNat 64
-        (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-        (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-      bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-        (C.wb.drop (64 + C.pb.length)) ⋆ R) m0 := by
-    rw [array64_hdr8_split C.hhdrL, ← hpwsB_mem, hProbSp, P.hCondSplit, hOutSp] at hm0
-    exact sep_cast hm0 (by fperm)
-  have hwLenFin : wPtr ≠ 0#64 → C.wws.length = C.nBV.toNat ∧
-      ∀ i : Fin C.nBV.toNat, f64IsFinite (C.wws.getD i.val 0#64) = true := by
-    intro hw
-    have hwf : spcHasWeights C.cflags = true := by rw [← P.hwPtrIff]; simp [hw]
-    exact ⟨(C.hwwsEq hwf).2, P.hwFin hwf⟩
-  unfold applyS6
+      s6StaticFrame C outWs' R) m0 := by
+    dsimp only [s6StaticFrame]
+    rw [array64_hdr8_split C.hhdrL, ← s6_prob_eq_bytes C, hProbSp, P.hCondSplit, hOutSp] at hm0
+    exact fperm% hm0
+  clear hm0
+  dsimp only [applyS6]
   sym =>
     fsteps_nogrp
     tactic =>
@@ -1387,48 +1345,18 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (∀ (j : Nat), j < col.toNat → ∀ i : Fin C.nBV.toNat,
             f64IsFinite (xInAll.getD (j * C.nBV.toNat + i.val) 0#64) = true ∧
             f64IsFinite (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64) = true ∧
-            (f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64) -
-              (decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
-                (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
-                (fun r => f64ValRat (xInAll.getD (j * C.nBV.toNat + r.val) 0#64)) i).abs ≤
+            (f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64) - colExact C j i).abs ≤
               f64ValRat maxE) ∧
-          ((List.range col.toNat).foldl (fun acc j =>
-            acc + if _hj : j < C.pBV.toNat then
-              normSq (vecSub
-                (fun i : Fin C.nBV.toNat =>
-                  f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64))
-                ((decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
-                  (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
-                  (fun r => f64ValRat (xInAll.getD (j * C.nBV.toNat + r.val) 0#64))))
-            else 0) 0 ≤ f64ValRat eSq) ∧
+          colErrSum C xOutCur col.toNat ≤ f64ValRat eSq ∧
           (cell64 (C.workPtr + 16#64) eSq ⋆ cell64 (C.workPtr + 24#64) maxE ⋆
-            cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-            cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-            cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-            cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-            cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-            cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
             array64 (C.probPtr + 64#64) xInAll ⋆
             array64 (C.workPtr + 64#64 + 64#64) xOutCur ⋆
             array64 lPtr C.lws ⋆ (if wPtr = 0#64 then emp else array64 wPtr C.wws) ⋆
-            (array64 C.condPtr (C.cws.take 8) ⋆
-              (if spcHasNormalM C.cflags then
-                array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat +
-                  if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)) ⋆
-            array64 C.probPtr (C.pws.take 8) ⋆
             array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
               ((C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-            array64 (C.probPtr + BitVec.ofNat 64
-              (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-              (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-            array64 (C.workPtr + 64#64) (outWs'.take 8) ⋆
             array64 (C.workPtr + 64#64 + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
               ((outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-            array64 (C.workPtr + 64#64 + BitVec.ofNat 64
-              (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-              (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-            bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-              (C.wb.drop (64 + C.pb.length)) ⋆ R) mL
+            s6StaticFrame C outWs' R) mL
       refine wp_loop_inv (ts := [i64]) Inv (fun (col, ()) _ => C.pBV.toNat - col.toNat)
         (fun J hJ => by
           sym =>
@@ -1436,8 +1364,8 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             tactic =>
               refine ⟨(outWs'.drop 8).take (C.nBV.toNat * C.pBV.toNat),
                 0#64, 0#64, Nat.zero_le _, hxOut0L, by rw [f64ValRat_zero]; exact Rat.le_refl,
-                fun j hj => by simp at hj, by simp [f64ValRat_zero], ?_⟩
-              exact sep_cast (by assumption) (by fperm))
+                fun j hj => by simp at hj, by simp [colErrSum, f64ValRat_zero], ?_⟩
+              fperm)
         (fun J (col, ()) mL hInv ih => ?_)
       obtain ⟨xOutCur, eSq, maxE, hcolLe, hxCurL, hmaxENN, hPrev, hSumLe, hmL⟩ := hInv
       sym =>
@@ -1449,31 +1377,13 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             let xInCol := (xInAll.drop (col.toNat * C.nBV.toNat)).take C.nBV.toNat
             let xOutCol := (xOutCur.drop (col.toNat * C.nBV.toNat)).take C.nBV.toNat
             have hSpIn := array64_col_split (base := C.probPtr + 64#64) (colBV := col)
-              (nBV := C.nBV) (ws := xInAll) hxInL hcolLt rfl C.hnM C.hpM
+              (nBV := C.nBV) (ws := xInAll) hxInL hcolLt rfl
             have hSpOut := array64_col_split (base := C.workPtr + 64#64 + 64#64) (colBV := col)
-              (nBV := C.nBV) (ws := xOutCur) hxCurL hcolLt rfl C.hnM C.hpM
-            have hxInColL : xInCol.length = C.nBV.toNat := by
-              have h1 : (col.toNat + 1) * C.nBV.toNat ≤ C.pBV.toNat * C.nBV.toNat :=
-                Nat.mul_le_mul_right C.nBV.toNat hcolLt
-              rw [Nat.succ_mul, Nat.mul_comm C.pBV.toNat C.nBV.toNat] at h1
-              dsimp only [xInCol]; rw [List.length_take, List.length_drop, hxInL]; omega
-            have hxOutColL : xOutCol.length = C.nBV.toNat := by
-              have h1 : (col.toNat + 1) * C.nBV.toNat ≤ C.pBV.toNat * C.nBV.toNat :=
-                Nat.mul_le_mul_right C.nBV.toNat hcolLt
-              rw [Nat.succ_mul, Nat.mul_comm C.pBV.toNat C.nBV.toNat] at h1
-              dsimp only [xOutCol]; rw [List.length_take, List.length_drop, hxCurL]; omega
-            let outCurFull := outWs'.take 8 ++ xOutCur ++
-              (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat ++
-              outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)
-            have ⟨_, _, _, _, hOCFmem⟩ := apply_rejoin_prob (base := C.workPtr + 64#64)
-              (hdrWs := outWs'.take 8) (xWs := xOutCur)
-              (yWs := (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat)
-              (tailWs := outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat))
-              (by rw [List.length_take]; omega) hxCurL hyOutL C.hnM C.hpM
-            have hOCFLen8 : outCurFull.length * 8 = C.pb.length := by
-              dsimp only [outCurFull]
-              rw [List.length_append, List.length_append, List.length_append, List.length_take,
-                List.length_drop, hxCurL, hyOutL, C.hpLenEq, ← C.hpwsL, ← P.houtWs'L]; omega
+              (nBV := C.nBV) (ws := xOutCur) hxCurL hcolLt rfl
+            have hxInColL : xInCol.length = C.nBV.toNat :=
+              length_drop_take_of_le (hxInL ▸ col_mul_add_le hcolLt)
+            have hxOutColL : xOutCol.length = C.nBV.toNat :=
+              length_drop_take_of_le (hxCurL ▸ col_mul_add_le hcolLt)
             by_cases hnullC : lPtr = 0#64 ∨ C.workPtr + 16#64 = 0#64 ∨
                 C.probPtr + 64#64 + col * C.nBV * 8#64 = 0#64 ∨
                 C.workPtr + 64#64 + 64#64 + col * C.nBV * 8#64 = 0#64
@@ -1488,20 +1398,8 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               sym =>
                 fsteps_nogrp
                 tactic =>
-                  have hmErr : (cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-                      cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-                      cell64 (C.workPtr + 16#64) eSq ⋆ cell64 (C.workPtr + 24#64) maxE ⋆
-                      cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-                      cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-                      cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-                      cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
-                      bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆
-                      array64 (C.workPtr + 64#64) outCurFull ⋆
-                      bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-                        (C.wb.drop (64 + C.pb.length)) ⋆ R) mL := by
-                    rw [← hpwsB_mem, hProbSp, P.hCondSplit, ← hOCFmem]
-                    exact sep_cast hmL (by fperm)
-                  exact wp_err5col_cells C.hworkNe C.hworkAl C.hwl C.hfit hOCFLen8 C.hwb60 hmErr hQ
+                  obtain ⟨hOCFLen8, hmErr⟩ := s6_rejoin_err P hxCurL hyOutL hmL
+                  exact wp_err5_ctx C hOCFLen8 hmErr hQ
             · have hlNeC : lPtr ≠ 0#64 := fun h => hnullC (Or.inl h)
               have heNeC : C.workPtr + 16#64 ≠ 0#64 := fun h => hnullC (Or.inr (Or.inl h))
               have hxInNe : C.probPtr + 64#64 + col * C.nBV * 8#64 ≠ 0#64 :=
@@ -1515,13 +1413,7 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   array64 lPtr C.lws ⋆
                   array64 (C.probPtr + 64#64 + col * C.nBV * 8#64) xInCol ⋆
                   (if wPtr = 0#64 then emp else array64 wPtr C.wws) ⋆
-                  (cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-                   cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-                   cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-                   cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-                   cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-                   cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
-                   array64 (C.probPtr + 64#64) (xInAll.take (col.toNat * C.nBV.toNat)) ⋆
+                  (array64 (C.probPtr + 64#64) (xInAll.take (col.toNat * C.nBV.toNat)) ⋆
                    array64 (C.probPtr + 64#64 + col * C.nBV * 8#64 +
                      BitVec.ofNat 64 (8 * C.nBV.toNat))
                      ((xInAll.drop (col.toNat * C.nBV.toNat)).drop C.nBV.toNat) ⋆
@@ -1529,147 +1421,70 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                    array64 (C.workPtr + 64#64 + 64#64 + col * C.nBV * 8#64 +
                      BitVec.ofNat 64 (8 * C.nBV.toNat))
                      ((xOutCur.drop (col.toNat * C.nBV.toNat)).drop C.nBV.toNat) ⋆
-                   (array64 C.condPtr (C.cws.take 8) ⋆
-                     (if spcHasNormalM C.cflags then
-                       array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 +
-                         (C.bBV.toNat + 1) * C.nBV.toNat +
-                         if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)) ⋆
-                   array64 C.probPtr (C.pws.take 8) ⋆
                    array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
                      ((C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-                   array64 (C.probPtr + BitVec.ofNat 64
-                     (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-                     (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-                   array64 (C.workPtr + 64#64) (outWs'.take 8) ⋆
                    array64 (C.workPtr + 64#64 +
                      BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
                      ((outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-                   array64 (C.workPtr + 64#64 + BitVec.ofNat 64
-                     (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-                     (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-                   bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-                     (C.wb.drop (64 + C.pb.length)) ⋆ R)) mL := by
-                rw [hSpIn, hSpOut] at hmL; rw [ha24]; exact sep_cast hmL (by fperm)
+                   s6StaticFrame C outWs' R)) mL := by
+                rw [hSpIn, hSpOut] at hmL; rw [ha24]; exact fperm% hmL
               refine head_wp_call (vs := (lPtr, wPtr, C.probPtr + 64#64 + col * C.nBV * 8#64,
                 C.workPtr + 64#64 + 64#64 + col * C.nBV * 8#64, nAndB, C.workPtr + 16#64, ())) rfl
-                (hApplyVec _ mL _ X ⟨fun hbad => by
-                    rcases hbad with h | h | h | h | h | h | h | h <;>
-                      first | exact absurd h hlNeC | exact absurd h hxInNe
-                            | exact absurd h hxOutNe | exact absurd h heNeC
-                            | (rw [P.hnAndBEq.1] at h; have := C.hn1; have := C.hnM; omega)
-                            | (rw [P.hnAndBEq.2] at h; have := C.hbM; omega)
-                            | (rw [P.hnAndBEq.1, P.hnAndBEq.2] at h; have := C.hbn; omega),
+                (hApplyVec _ mL _ X ⟨fun hbad =>
+                    False.elim (applyVec_guard_false hlNeC hxInNe hxOutNe heNeC
+                      P.hnAndBEq.1 P.hnAndBEq.2 C.hn1 C.hnM C.hbM C.hbn hbad),
                   fun _ _ _ _ _ _ _ _ =>
                     ⟨C.lws, C.wws, xInCol, xOutCol, eSq, maxE, _,
                      hFrameC, by rw [P.hnAndBEq.1, P.hnAndBEq.2]; exact C.hlwsL,
                      by rw [P.hnAndBEq.1]; exact hxInColL, by rw [P.hnAndBEq.1]; exact hxOutColL,
-                     by rw [P.hnAndBEq.1]; exact hwLenFin,
+                     by rw [P.hnAndBEq.1]; exact s6_hwLenFin P,
                      by rw [P.hnAndBEq.1, P.hnAndBEq.2]; exact P.hlFin,
                      fun okC colNew eSq' maxE' mC hcolNewL hmC hokC => ?_⟩⟩)
-              have hcolNewLn : colNew.length = C.nBV.toNat := by
-                rw [P.hnAndBEq.1] at hcolNewL; exact hcolNewL
+              have hcolNewLn : colNew.length = C.nBV.toNat := P.hnAndBEq.1 ▸ hcolNewL
               let xOutNext := xOutCur.take (col.toNat * C.nBV.toNat) ++ colNew ++
                 (xOutCur.drop (col.toNat * C.nBV.toNat)).drop C.nBV.toNat
-              obtain ⟨hxNextL, hgetCol, hgetPrev⟩ :=
-                col_replace_getD hxCurL hcolLt hcolNewLn
+              obtain ⟨hxNextL, hgetCol, hgetPrev⟩ := col_replace_getD hxCurL hcolLt hcolNewLn
               have hJoinOut := array64_col_join (base := C.workPtr + 64#64 + 64#64)
-                (colBV := col) (nBV := C.nBV) hxCurL hcolLt rfl hcolNewLn C.hnM C.hpM
+                (colBV := col) (nBV := C.nBV) hxCurL hcolLt rfl hcolNewLn
               have hmNext : (cell64 (C.workPtr + 16#64) eSq' ⋆ cell64 (C.workPtr + 24#64) maxE' ⋆
-                  cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-                  cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-                  cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-                  cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-                  cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-                  cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
                   array64 (C.probPtr + 64#64) xInAll ⋆
                   array64 (C.workPtr + 64#64 + 64#64) xOutNext ⋆
                   array64 lPtr C.lws ⋆ (if wPtr = 0#64 then emp else array64 wPtr C.wws) ⋆
-                  (array64 C.condPtr (C.cws.take 8) ⋆
-                    (if spcHasNormalM C.cflags then
-                      array64 (C.condPtr + BitVec.ofNat 64 (8 * (8 +
-                        (C.bBV.toNat + 1) * C.nBV.toNat +
-                        if spcHasWeights C.cflags then C.nBV.toNat else 0))) C.mws else emp)) ⋆
-                  array64 C.probPtr (C.pws.take 8) ⋆
                   array64 (C.probPtr + BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
                     ((C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-                  array64 (C.probPtr + BitVec.ofNat 64
-                    (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-                    (C.pws.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-                  array64 (C.workPtr + 64#64) (outWs'.take 8) ⋆
                   array64 (C.workPtr + 64#64 +
                     BitVec.ofNat 64 (8 * (8 + C.nBV.toNat * C.pBV.toNat)))
                     ((outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat) ⋆
-                  array64 (C.workPtr + 64#64 + BitVec.ofNat 64
-                    (8 * (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)))
-                    (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)) ⋆
-                  bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-                    (C.wb.drop (64 + C.pb.length)) ⋆ R) mC := by
-                rw [ha24] at hmC
-                rw [hSpIn, ← hJoinOut]
-                exact sep_cast hmC (by fperm)
+                  s6StaticFrame C outWs' R) mC := by
+                rw [ha24] at hmC; rw [hSpIn, ← hJoinOut]; exact fperm% hmC
               clear hmC
               cases okC
               · sym =>
                   fsteps_nogrp
                   tactic =>
-                    let outErrFull := outWs'.take 8 ++ xOutNext ++
-                      (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat ++
-                      outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat)
-                    have ⟨_, _, _, _, hOEFmem⟩ := apply_rejoin_prob (base := C.workPtr + 64#64)
-                      (hdrWs := outWs'.take 8) (xWs := xOutNext)
-                      (yWs := (outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat)).take C.nBV.toNat)
-                      (tailWs := outWs'.drop (8 + C.nBV.toNat * C.pBV.toNat + C.nBV.toNat))
-                      (by rw [List.length_take]; omega) hxNextL hyOutL C.hnM C.hpM
-                    have hOEFLen8 : outErrFull.length * 8 = C.pb.length := by
-                      dsimp only [outErrFull]
-                      rw [List.length_append, List.length_append, List.length_append,
-                        List.length_take, List.length_drop, hxNextL, hyOutL, C.hpLenEq, ← C.hpwsL,
-                        ← P.houtWs'L]; omega
-                    have hmErr : (cell64 C.workPtr (C.hdrWs.getD 0 0#64) ⋆
-                        cell64 (C.workPtr + 8#64) (C.hdrWs.getD 1 0#64) ⋆
-                        cell64 (C.workPtr + 16#64) eSq' ⋆ cell64 (C.workPtr + 24#64) maxE' ⋆
-                        cell64 (C.workPtr + 32#64) (C.hdrWs.getD 4 0#64) ⋆
-                        cell64 (C.workPtr + 40#64) (C.hdrWs.getD 5 0#64) ⋆
-                        cell64 (C.workPtr + 48#64) (C.hdrWs.getD 6 0#64) ⋆
-                        cell64 (C.workPtr + 56#64) (C.hdrWs.getD 7 0#64) ⋆
-                        bytes C.probPtr C.pb ⋆ bytes C.condPtr C.cb ⋆
-                        array64 (C.workPtr + 64#64) outErrFull ⋆
-                        bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
-                          (C.wb.drop (64 + C.pb.length)) ⋆ R) mC := by
-                      rw [← hpwsB_mem, hProbSp, P.hCondSplit, ← hOEFmem]
-                      exact sep_cast hmNext (by fperm)
-                    exact wp_err5col_cells C.hworkNe C.hworkAl C.hwl C.hfit hOEFLen8 C.hwb60
-                      hmErr hQ
+                    obtain ⟨hOEFLen8, hmErr⟩ := s6_rejoin_err P hxNextL hyOutL hmNext
+                    exact wp_err5_ctx C hOEFLen8 hmErr hQ
               · obtain ⟨_, _, _, _, _, _, _, hmaxE'Ge, hFinC, hSumC, hMaxC⟩ := hokC rfl
+                obtain ⟨hcol1, hcolDec, hcolLe1⟩ := col_step_lt hcolLt C.hpM
                 sym =>
                   fsteps_nogrp
+                  · tactic => exact hcolDec
                   · tactic =>
-                      have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                      have hcol1 : (col + (1 : BitVec 64)).toNat = col.toNat + 1 := by
-                        have hpM := C.hpM; unfold bwenMaxDim at hpM
-                        rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-                      omega
-                  · tactic =>
-                      have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                      have hcol1 : (col + (1 : BitVec 64)).toNat = col.toNat + 1 := by
-                        have hpM := C.hpM; unfold bwenMaxDim at hpM
-                        rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
                       have hgetInCol : ∀ i : Fin C.nBV.toNat,
                           xInCol.getD i.val 0#64 =
-                            xInAll.getD (col.toNat * C.nBV.toNat + i.val) 0#64 := by
-                        intro i
+                            xInAll.getD (col.toNat * C.nBV.toNat + i.val) 0#64 := fun i => by
                         dsimp only [xInCol]
                         rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
                           List.getElem?_take_of_lt i.isLt, List.getElem?_drop]
                       refine ⟨xOutNext, eSq', maxE',
-                        by omega, hxNextL, Rat.le_trans hmaxENN hmaxE'Ge, ?_, ?_, hmNext⟩
+                        hcolLe1, hxNextL, Rat.le_trans hmaxENN hmaxE'Ge, ?_, ?_, hmNext⟩
                       · intro j hj i
                         rw [hcol1] at hj
                         by_cases hltj : j < col.toNat
                         · obtain ⟨h1, h2, h3⟩ := hPrev j hltj i
                           rw [hgetPrev j i hltj]
                           exact ⟨h1, h2, Rat.le_trans h3 hmaxE'Ge⟩
-                        · have hjeq : j = col.toNat := by omega
+                        · have hjeq : j = col.toNat := eq_of_lt_succ_not_lt hj hltj
                           subst hjeq
                           let hi' : Fin (nAndB &&& 0xFFFFFFFF#64).toNat :=
                             ⟨i.val, by rw [P.hnAndBEq.1]; exact i.isLt⟩
@@ -1685,38 +1500,29 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             (fun r hr => by
                               dsimp only; rw [hgetInCol ⟨r, P.hnAndBEq.1 ▸ hr⟩])
                             i.val (by rw [P.hnAndBEq.1]; exact i.isLt)
-                          dsimp only at hMaxI
+                          dsimp only at hMaxI; dsimp only [colExact]
                           rw [hvec] at hMaxI; exact hMaxI
-                      · rw [hcol1, List.range_succ, List.foldl_append]
+                      · dsimp only [colErrSum] at hSumLe ⊢
+                        rw [hcol1, List.range_succ, List.foldl_append]
                         simp only [List.foldl_cons, List.foldl_nil, dite_eq_left hcolLt]
                         have hcongr := foldl_range_add_congr col.toNat
                           (fun j => if _hj : j < C.pBV.toNat then
-                            normSq (vecSub
-                              (fun i : Fin C.nBV.toNat =>
-                                f64ValRat (xOutNext.getD (j * C.nBV.toNat + i.val) 0#64))
-                              ((decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
-                                (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
-                                (fun r => f64ValRat (xInAll.getD (j * C.nBV.toNat + r.val) 0#64))))
+                            normSq (vecSub (fun i : Fin C.nBV.toNat =>
+                              f64ValRat (xOutNext.getD (j * C.nBV.toNat + i.val) 0#64))
+                              (colExact C j))
                           else 0)
                           (fun j => if _hj : j < C.pBV.toNat then
-                            normSq (vecSub
-                              (fun i : Fin C.nBV.toNat =>
-                                f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64))
-                              ((decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
-                                (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
-                                (fun r => f64ValRat (xInAll.getD (j * C.nBV.toNat + r.val) 0#64))))
+                            normSq (vecSub (fun i : Fin C.nBV.toNat =>
+                              f64ValRat (xOutCur.getD (j * C.nBV.toNat + i.val) 0#64))
+                              (colExact C j))
                           else 0) 0 (fun j hj => by
-                            rw [dite_eq_left (by omega : j < C.pBV.toNat),
-                              dite_eq_left (by omega : j < C.pBV.toNat)]
-                            congr 1; funext i; unfold vecSub; dsimp only; rw [hgetPrev j i hj])
+                            rw [dite_eq_left (Nat.lt_trans hj hcolLt),
+                              dite_eq_left (Nat.lt_trans hj hcolLt)]
+                            congr 1; funext i; dsimp only [vecSub]; rw [hgetPrev j i hj])
                         rw [hcongr]
-                        have hnormEq : normSq (vecSub
-                            (fun i : Fin C.nBV.toNat =>
+                        have hnormEq : normSq (vecSub (fun i : Fin C.nBV.toNat =>
                               f64ValRat (xOutNext.getD (col.toNat * C.nBV.toNat + i.val) 0#64))
-                            ((decodeLowerBand C.nBV.toNat C.bBV.toNat C.lws).applyLTDiag
-                              (decodeDiagWeights C.nBV.toNat (spcHasWeights C.cflags) C.wws)
-                              (fun r => f64ValRat (xInAll.getD (col.toNat * C.nBV.toNat + r.val)
-                                0#64)))) =
+                              (colExact C col.toNat)) =
                             normSq (vecSub (fun i : Fin (nAndB &&& 0xFFFFFFFF#64).toNat =>
                               f64ValRat (colNew.getD i.val 0#64))
                               ((decodeLowerBand (nAndB &&& 0xFFFFFFFF#64).toNat
@@ -1724,9 +1530,9 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 (decodeDiagWeights (nAndB &&& 0xFFFFFFFF#64).toNat
                                   (wPtr != 0#64) C.wws)
                                 (fun r => f64ValRat (xInCol.getD r.val 0#64)))) := by
-                          unfold normSq
+                          dsimp only [normSq, colExact]
                           refine finSum_congr_eq P.hnAndBEq.1.symm _ _ fun i hi => ?_
-                          unfold vecSub; dsimp only; rw [hgetCol ⟨i, hi⟩]
+                          dsimp only [vecSub]; rw [hgetCol ⟨i, hi⟩]
                           congr 2
                           exact applyLTDiag_cast_eq C.lws C.wws
                             (fun r => f64ValRat (xInAll.getD (col.toNat * C.nBV.toNat + r.val)
@@ -1739,7 +1545,7 @@ public theorem apply_s6_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         exact Rat.le_trans (Rat.add_le_add_right.mpr hSumLe) hSumC
         · tactic =>
             have hge : ¬ col.toNat < C.pBV.toNat := by assumption
-            have hcolEq : col.toNat = C.pBV.toNat := by omega
+            have hcolEq : col.toNat = C.pBV.toNat := Nat.le_antisymm hcolLe (Nat.not_lt.mp hge)
             rw [hcolEq] at hPrev hSumLe
             exact apply_s6_exit_wp hSqrtHi hApplyVec C P hxCurL hmaxENN hPrev hSumLe hmL hQ
 

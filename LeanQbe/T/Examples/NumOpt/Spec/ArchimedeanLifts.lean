@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanGrind
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!

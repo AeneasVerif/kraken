@@ -11,7 +11,6 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.El0psMathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import Init.Grind
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
@@ -905,7 +904,9 @@ private theorem fix0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
                 rw [hplEq]; exact decodePool_pHi_eq _ _ (Nat.sub_lt hM1 (d_true rfl))
               let topNew := topR.set argBV.toNat 1#8
               have hStep := apply_fix0_step hVal hM1 htolNN hmuNN hPoolFull hPoolPhi
-                hwf0 hCb0 hEval0 hInvCur hRef j0 htop0 (by grind)
+                hwf0 hCb0 hEval0 hInvCur hRef j0 htop0
+                (Rat.not_le.mp fun h => Rat.not_le.mpr hSumLt
+                  (Rat.le_trans hThrLe (Rat.le_trans h hSumGe)))
                 (ndNew := mkTopNode P.p topNew mmBV)
                 (fun k => by
                   dsimp only [mkTopNode, topNew]
@@ -1046,7 +1047,15 @@ private theorem mp_dom0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
                     rw [hplEq]; exact decodePool_pHi_eq _ _ (Nat.sub_lt hM1 (d_true rfl))
                   let topNew := topR.set argBV.toNat 1#8
                   have hStep := apply_mp_dom0_step hVal hcd hM1 htolNN hmuNN hPoolFull
-                    hPoolPhi hwf0 hCb0 hEval0 hInvCur hRef g0 hmm0Bit j0 hrawCur (by grind)
+                    hPoolPhi hwf0 hCb0 hEval0 hInvCur hRef g0 hmm0Bit j0 hrawCur
+                    (Rat.not_le.mp fun h => Rat.not_le.mpr hAdvGt (Rat.le_trans hAdvLe (by
+                      have h1 : f64ValRat (sb0.tileMpMaxWs.getD g0.val 0#64) - f64ValRat gjHi ≤
+                          f64ValRat (sb0.tileMpMaxWs.getD g0.val 0#64) -
+                            (f64ValRat (sb0.cjWs.getD j0.val 0#64) -
+                              f64ValRat (lam0Ws.getD j0.val 0#64)) := by
+                        rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
+                        exact Rat.add_le_add_left.mpr (Rat.neg_le_neg hGjGe)
+                      exact Rat.le_trans h1 h)))
                     (ndNew := mkTopNode P.p topNew mmBV)
                     (fun k => by
                       dsimp only [mkTopNode, topNew]
@@ -1309,7 +1318,9 @@ private theorem fix1_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
                                     hu
                                 have hStep := apply_fix1_cd_step hVal hcd hM1 htolNN hmuNN
                                   hPoolFull hPoolPhi hwf0 hCb0 hEval0 hInvCur hRef j0 htop0
-                                  hNoF1All hSecNN hSecGeAll (by grind)
+                                  hNoF1All hSecNN hSecGeAll
+                                  (Rat.not_le.mp fun h => Rat.not_le.mpr hAdvGt
+                                    (Rat.le_trans hAdvLe h))
                                   (ndNew := mkTopNode P.p topJ mmBV)
                                   (fun k => by
                                     dsimp only [mkTopNode]; rw [htopJEq k, ← hcidEq]
@@ -1624,7 +1635,8 @@ private theorem mp_comp_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
               sym => fsteps_nogrp; tactic =>
                 exact ⟨rfl, Nat.zero_le _, f64IsFinite_zero, by rw [h0Val]; decide,
                   fun _ hlt => absurd hlt (Nat.not_lt_zero _),
-                  fun hpos => by rw [h0Val] at hpos; grind⟩)
+                  fun hpos => by
+                    rw [h0Val] at hpos; exact absurd hpos (Rat.not_lt.mpr Rat.le_refl)⟩)
             (fun J1 (uCnt, bestDh, jBV, ()) mJ ⟨hmJ, hjLe, hBestF, hBestNN, hNoF1, hBestWit⟩ ih1 =>
               ?_)
           subst mJ
@@ -1640,7 +1652,8 @@ private theorem mp_comp_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
                   fsteps_nogrp; ftactic =>
                     have hBestGt : f64ValRat (sb0.tileF64Ws.getD 1 0#64) < f64ValRat bestDh :=
                       (fcmpLeaf_eq_rat_gt hBestF hGapF).mp (by assumption)
-                    obtain ⟨j1, hcj1, hu1, hdj1⟩ := hBestWit (by grind)
+                    obtain ⟨j1, hcj1, hu1, hdj1⟩ := hBestWit
+                      (Rat.not_le.mp fun h => Rat.not_le.mpr hBestGt (Rat.le_trans h hGapNN))
                     have hMtagEq : BitVec.setWidth 8 (3#64 + gBV) =
                         BitVec.ofNat 8 (3 + gF.val) := bv8_setWidth8_3_add gBV hgLt
                     have hmRSh := applyLoopMem_to_noTopSh hmR
@@ -1878,9 +1891,7 @@ private theorem mp_comp_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
 
 /-! ## 4. Main WP Proof for `l0c1_apply_screen_ops` -/
 
-public section
-
-theorem l0c1_apply_screen_ops_wp (Γ : Env)
+public theorem l0c1_apply_screen_ops_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
@@ -2137,8 +2148,6 @@ theorem l0c1_apply_screen_ops_wp (Γ : Env)
                                 hInvCur hRef hmR hErrLoop hCont2)
                           · -- unknown `kind`: error
                             tactic => exact hErrLoop topR mmWs _ htopRL hmmWsL (by fperm!)
-
-end
 
 #assert_std3 l0c1_apply_screen_ops_wp
 

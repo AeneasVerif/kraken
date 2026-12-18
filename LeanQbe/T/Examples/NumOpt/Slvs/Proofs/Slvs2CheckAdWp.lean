@@ -23,7 +23,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckAdWp
@@ -60,10 +59,10 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
-open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.AdWp (ad_store_zero_eq div_hnz_of_krawIv
-  fb64Word_zero_inIv)
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.AdWp (slvsKraw_ad_column_v2_wp
+  slvsKraw_ad_jacobian_v2_wp)
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (ad_node_a_off ad_node_b_word ad_node_op_word
-  brep_fb64_sgn_pos_lo bv64_align8_4x f64_one_bits_rat fb64_copy_sep ofInt32_ofBytes_toBytes4
+  brep_fb64_sgn_pos_lo bv64_align8_4x f64_one_bits_rat ofInt32_ofBytes_toBytes4
   u32_hi_eq_at u32_lo_eq_at u32_load_at_eq wp_join0_jump)
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers.Kit (ad_node_op_le_12 ad_node_op_of_eq
   ad_node_trig_a_lt ad_node_val_ptr_eq fb64List_getD_set_ne fb64List_getD_set_self scr_focus_tmp
@@ -79,6 +78,33 @@ private theorem fb64WordAt_reads {p : BitVec 64} {w : Fb64Word} {R : Mem 64 → 
     loadVal_cell (t := i32) (by decide) (by fperm hm),
     loadVal_cell (t := i32) (by decide) (by fperm hm), hwf⟩
 
+private theorem div_hnz_of_krawIv {wb : Fb64Word}
+    (h : (0 : Rat) < (fb64ToKrawIv wb).lo ∨ (fb64ToKrawIv wb).hi < (0 : Rat)) :
+    Int.ofNat wb.rad_m.toNat < wb.mid_m.toInt ∨
+      wb.mid_m.toInt < -(Int.ofNat wb.rad_m.toNat) := by
+  unfold fb64ToKrawIv at h; dsimp only at h
+  rcases h with hpos | hneg
+  · left
+    rw [dyadicVal_eq_zpow] at hpos
+    have hp : (0 : Rat) < (2 : Rat) ^ wb.exp.toInt := Rat.zpow_pos (by decide)
+    exact Classical.byContradiction fun hle => by
+      have hmi : wb.mid_m.toInt - Int.ofNat wb.rad_m.toNat ≤ 0 := by grind
+      have hmr : ((wb.mid_m.toInt - Int.ofNat wb.rad_m.toNat : Int) : Rat) ≤ (0 : Int) :=
+        Rat.intCast_le_intCast.mpr hmi
+      have hmul := Rat.mul_le_mul_of_nonneg_right hmr (Rat.le_of_lt hp)
+      rw [show ((0 : Int) : Rat) = 0 from rfl, Rat.zero_mul] at hmul
+      grind
+  · right
+    rw [dyadicVal_eq_zpow] at hneg
+    have hp : (0 : Rat) < (2 : Rat) ^ wb.exp.toInt := Rat.zpow_pos (by decide)
+    exact Classical.byContradiction fun hge => by
+      have hmi : (0 : Int) ≤ wb.mid_m.toInt + Int.ofNat wb.rad_m.toNat := by grind
+      have hmr : ((0 : Int) : Rat) ≤ ((wb.mid_m.toInt + Int.ofNat wb.rad_m.toNat : Int) : Rat) :=
+        Rat.intCast_le_intCast.mpr hmi
+      have hmul := Rat.mul_le_mul_of_nonneg_right hmr (Rat.le_of_lt hp)
+      rw [show ((0 : Int) : Rat) = 0 from rfl, Rat.zero_mul] at hmul
+      grind
+
 private theorem adPrefixOk_set_at {P : Slvs2Problem} (hPV : P.Valid) {valWs dWs : List Fb64Word}
     {targetVar : Fin P.nVars} {i : Nat} {w : Fb64Word}
     (hi : i < P.nNodes) (hpre : Slvs2AdPrefixOk P valWs dWs targetVar i)
@@ -87,7 +113,7 @@ private theorem adPrefixOk_set_at {P : Slvs2Problem} (hPV : P.Valid) {valWs dWs 
   intro k hkLt
   by_cases heq : k.val = i
   · have hkeq : k = ⟨i, hi⟩ := Fin.ext heq; rw [hkeq]; exact hcur
-  · have hkPre : k.val < i := by omega
+  · have hkPre : k.val < i := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hkLt) heq
     have hold := hpre k hkPre
     have hnd := (hPV.hnodes k).2
     have hwk : (dWs.set i w).getD k.val slvs2Fb64IndetWord = dWs.getD k.val slvs2Fb64IndetWord :=
@@ -101,7 +127,7 @@ private theorem adPrefixOk_set_at {P : Slvs2Problem} (hPV : P.Valid) {valWs dWs 
     have hm := hold.2.2
     have hdi : ∀ j : Fin P.nNodes, j.val < k.val →
         slvs2Fb64ListToKrawIv (dWs.set i w) j = slvs2Fb64ListToKrawIv dWs j := fun j hj => by
-      unfold slvs2Fb64ListToKrawIv; rw [fb64List_getD_set_ne (by omega)]
+      unfold slvs2Fb64ListToKrawIv; rw [fb64List_getD_set_ne (Nat.ne_of_lt (Nat.lt_trans hj hkPre))]
     generalize hndK : P.nodes k = nd at hm hnd ⊢
     cases hop : nd.op <;> rw [hop] at hm hnd
     · exact hm
@@ -203,12 +229,12 @@ private theorem scr_focus_ad_trig {inPtr scrPtr : BitVec 64} {ws : List (BitVec 
   let vp := scrPtr + BitVec.ofNat 64 (slvs2OffVal P.nVars)
   let dp := scrPtr + BitVec.ofNat 64 (slvs2OffD P.nVars P.mEqs P.nNodes)
   have hSplitDI := slvs2Fb64ArrayAt_split dWs idx hiD (p := dp)
-  have hTakeL : (dWs.take idx).length = idx := List.length_take_of_le (by omega)
-  have hSplitDA := slvs2Fb64ArrayAt_split (dWs.take idx) a (by omega) (p := dp)
+  have hTakeL : (dWs.take idx).length = idx := List.length_take_of_le (Nat.le_of_lt hiD)
+  have hSplitDA := slvs2Fb64ArrayAt_split (dWs.take idx) a (hTakeL.symm ▸ haLt) (p := dp)
   have hSplitVA := slvs2Fb64ArrayAt_split valWs a haV (p := vp)
   have hgdi : dWs[idx]'hiD = dWs.getD idx slvs2Fb64IndetWord := by simp [List.getD, hiD]
-  have hgda : (dWs.take idx)[a]'(by omega) = dWs.getD a slvs2Fb64IndetWord := by
-    simp [List.getD, show a < dWs.length by omega]
+  have hgda : (dWs.take idx)[a]'(hTakeL.symm ▸ haLt) = dWs.getD a slvs2Fb64IndetWord := by
+    simp [List.getD, Nat.lt_trans haLt hiD]
   have hgva : valWs[a]'haV = valWs.getD a slvs2Fb64IndetWord := by simp [List.getD, haV]
   rw [hSplitDI, hSplitDA, hSplitVA, hgdi, hgda, hgva] at hm
   refine ⟨_, by fperm hm, fun w tmps' m' hm' => ?_⟩
@@ -235,51 +261,20 @@ private theorem scr_focus_ad_trig {inPtr scrPtr : BitVec 64} {ws : List (BitVec 
   have hSet := slvs2Fb64ArrayAt_set hiD w (by fperm hReDA)
   dsimp only [vp, dp] at hSet; fperm hSet
 
-private theorem scr_copy_d_to_j {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
-    {P : Slvs2Problem} {tmps valWs resWs dWs jWs : List Fb64Word} {v2fWs : List (BitVec 32)}
-    {R : Mem 64 → Prop} {m : Mem 64} {rt dst : Nat} (hroF : P.resOnly = false)
-    (hrt : rt < dWs.length) (hdst : dst < jWs.length)
-    (hm : (array64 inPtr ws ⋆ Slvs2ScrMem scrPtr P tmps v2fWs valWs resWs dWs jWs ⋆ R) m) :
-    let w := dWs.getD rt slvs2Fb64IndetWord
-    let sp := scrPtr + BitVec.ofNat 64 (slvs2OffD P.nVars P.mEqs P.nNodes) +
-      BitVec.ofNat 64 (16 * rt)
-    let dp := scrPtr + BitVec.ofNat 64 (slvs2OffJ P.nVars P.mEqs P.nNodes) +
-      BitVec.ofNat 64 (16 * dst)
-    let m1 := storeMem m i64 dp w.mid_m
-    let m2 := storeMem m1 i32 (dp + 8#64) w.rad_m
-    let m3 := storeMem m2 i32 (dp + 12#64) w.exp
-    loadVal m i64 sp = some w.mid_m ∧ storeOk m i64 dp ∧
-    loadVal m1 i32 (sp + 8#64) = some w.rad_m ∧ storeOk m1 i32 (dp + 8#64) ∧
-    loadVal m2 i32 (sp + 12#64) = some w.exp ∧ storeOk m2 i32 (dp + 12#64) ∧
-    (array64 inPtr ws ⋆
-      Slvs2ScrMem scrPtr P tmps v2fWs valWs resWs dWs (jWs.set dst w) ⋆ R) m3 := by
-  have hget : dWs.getD rt slvs2Fb64IndetWord = dWs[rt]'hrt := by simp [List.getD, hrt]
-  unfold Slvs2ScrMem at hm ⊢; rw [hroF] at hm ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hm ⊢
-  let dp0 := scrPtr + BitVec.ofNat 64 (slvs2OffD P.nVars P.mEqs P.nNodes)
-  let jp0 := scrPtr + BitVec.ofNat 64 (slvs2OffJ P.nVars P.mEqs P.nNodes)
-  rw [slvs2Fb64ArrayAt_split dWs rt hrt, slvs2Fb64ArrayAt_split jWs dst hdst] at hm
-  let rest : Mem 64 → Prop :=
-    Slvs2Fb64ArrayAt dp0 (dWs.take rt) ⋆
-    Slvs2Fb64ArrayAt (dp0 + BitVec.ofNat 64 (16 * (rt + 1))) (dWs.drop (rt + 1)) ⋆
-    Slvs2Fb64ArrayAt jp0 (jWs.take dst) ⋆
-    Slvs2Fb64ArrayAt (jp0 + BitVec.ofNat 64 (16 * (dst + 1))) (jWs.drop (dst + 1)) ⋆
-    array64 inPtr ws ⋆ Slvs2Fb64ArrayAt scrPtr tmps ⋆ array (t := i32) (scrPtr + 512#64) v2fWs ⋆
-    Slvs2Fb64ArrayAt (scrPtr + BitVec.ofNat 64 (slvs2OffVal P.nVars)) valWs ⋆
-    Slvs2Fb64ArrayAt (scrPtr + BitVec.ofNat 64 (slvs2OffRes P.nVars P.nNodes)) resWs ⋆ R
-  have hm1 : (Fb64WordAt (dp0 + BitVec.ofNat 64 (16 * rt)) (dWs[rt]'hrt) ⋆
-      Fb64WordAt (jp0 + BitVec.ofNat 64 (16 * dst)) (jWs[dst]'hdst) ⋆ rest) m := by
-    dsimp only [dp0, jp0, rest]; fperm hm
-  have hm2 : (Fb64WordAt (dp0 + BitVec.ofNat 64 (16 * rt)) (dWs[rt]'hrt) ⋆
-      Fb64Slot (jp0 + BitVec.ofNat 64 (16 * dst)) ⋆ rest) m := by
-    have h0 : (Fb64WordAt (jp0 + BitVec.ofNat 64 (16 * dst)) (jWs[dst]'hdst) ⋆
-        (Fb64WordAt (dp0 + BitVec.ofNat 64 (16 * rt)) (dWs[rt]'hrt) ⋆ rest)) m := by fperm hm1
-    have h1 := fb64WordAt_to_slot h0
-    fperm h1
-  obtain ⟨h0, h1, h2, h3, h4, h5, hm3⟩ := fb64_copy_sep hm2
-  rw [hget]
-  refine ⟨h0, h1, h2, h3, h4, h5, ?_⟩
-  have hjSet := slvs2Fb64ArrayAt_set hdst (dWs[rt]'hrt) (by dsimp only [rest] at hm3; fperm hm3)
-  rw [slvs2Fb64ArrayAt_split dWs rt hrt]; dsimp only [dp0, jp0] at hjSet ⊢; fperm hjSet
+private theorem fb64Word_zero_inIv :
+    CReal.inIv (0 : CReal) (fb64ToKrawIv ⟨0#64, 0#32, 0#32⟩) := by
+  unfold CReal.inIv fb64ToKrawIv
+  have hd0 : dyadicVal (0 - Int.ofNat 0) 0 = 0 := dyadicVal_zero 0
+  have hd1 : dyadicVal (0 + Int.ofNat 0) 0 = 0 := dyadicVal_zero 0
+  change CReal.ofRat (dyadicVal (0 - Int.ofNat 0) 0) ≤ 0 ∧
+    0 ≤ CReal.ofRat (dyadicVal (0 + Int.ofNat 0) 0)
+  rw [hd0, hd1]; exact ⟨CReal.le_refl 0, CReal.le_refl 0⟩
+
+private theorem ad_store_zero_eq {m : Mem 64} {p q : BitVec 64} (hpq : p = q) :
+    storeMem (storeMem (storeMem m i64 p 0#64) i32 (p + 8) (0 : BitVec 32))
+      i32 (p + 12) (0 : BitVec 32) =
+    storeMem (storeMem (storeMem m i64 q 0#64) i32 (q + 8#64) 0#32) i32 (q + 12#64) 0#32 := by
+  rw [hpq]; rfl
 
 private theorem scr_read_tmp_set2_after34 {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
     {P : Slvs2Problem} {tmps valWs resWs dWs jWs : List Fb64Word} {v2fWs : List (BitVec 32)}
@@ -302,60 +297,11 @@ private theorem ad_node_d_ptr_eq (scrPtr : BitVec 64) (nv me nn : Nat)
         (BitVec.ofNat 32 nn).setWidth 64 * 16 +
         (BitVec.ofNat 32 me).setWidth 64 * 16 =
       scrPtr + BitVec.ofNat 64 (slvs2OffD nv me nn) := by
-  rw [bv32_setWidth64_ofNat nn (by omega), bv32_setWidth64_ofNat me (by omega)]
+  have _ := hnv
+  rw [slvsKraw_zext32_64_of_le hnn,
+    slvsKraw_zext32_64_of_le (Nat.le_trans hme (by decide))]
   unfold slvs2OffD slvs2OffRes slvs2OffVal slvs2TmpBytes slvs2Align8
-  rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  have hAlB : slvs1Align8 (4 * nv) ≤ 8200 := by unfold slvs1Align8; omega
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-    show (16 : BitVec 64).toNat = 16 from rfl]
-  repeat rw [Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem ad_col_d_ptr (scrPtr : BitVec 64) {P : Slvs2Problem} (hPV : P.Valid) {rt : Nat}
-    (hrt : rt < P.nNodes) :
-    scrPtr + 512 + (4 * (BitVec.ofNat 32 P.nVars).setWidth 64 + 7 &&& ~~~7) +
-      (BitVec.ofNat 32 P.nNodes).setWidth 64 * 16 +
-      (BitVec.ofNat 32 P.mEqs).setWidth 64 * 16 +
-      (BitVec.ofNat 32 rt).setWidth 64 * 16 =
-      scrPtr + BitVec.ofNat 64 (slvs2OffD P.nVars P.mEqs P.nNodes) + BitVec.ofNat 64 (16 * rt) := by
-  have hnv := hPV.hnVars; have hme := hPV.hmEqs; have hnn := hPV.hnNodes
-  unfold slvs2MaxVars slvs2MaxEqs slvs2MaxNodes at *
-  rw [ad_node_val_ptr_eq scrPtr P.nVars (by omega),
-    ad_node_d_ptr_eq scrPtr P.nVars P.mEqs P.nNodes (by omega) (by omega) (by omega),
-    bv32_setWidth64_ofNat rt (by omega), bv64_add_ofNat_mul16]
-
-private theorem ad_col_j_ptr (scrPtr : BitVec 64) {P : Slvs2Problem} (hPV : P.Valid)
-    (row colBV : BitVec 64) :
-    scrPtr + 512 + (4 * (BitVec.ofNat 32 P.nVars).setWidth 64 + 7 &&& ~~~7) +
-      (BitVec.ofNat 32 P.nNodes).setWidth 64 * 16 +
-      (BitVec.ofNat 32 P.mEqs).setWidth 64 * 16 +
-      (BitVec.ofNat 32 P.nNodes).setWidth 64 * 16 +
-      (row * (BitVec.ofNat 32 P.mEqs).setWidth 64 + colBV) * 16 =
-      scrPtr + BitVec.ofNat 64 (slvs2OffJ P.nVars P.mEqs P.nNodes) +
-        BitVec.ofNat 64 (16 * (row.toNat * P.mEqs + colBV.toNat)) := by
-  have hnv := hPV.hnVars; have hme := hPV.hmEqs; have hnn := hPV.hnNodes
-  unfold slvs2MaxVars slvs2MaxEqs slvs2MaxNodes at *
-  rw [ad_node_val_ptr_eq scrPtr P.nVars (by omega),
-    ad_node_d_ptr_eq scrPtr P.nVars P.mEqs P.nNodes (by omega) (by omega) (by omega),
-    bv32_setWidth64_ofNat P.nNodes (by omega), bv32_setWidth64_ofNat P.mEqs (by omega)]
-  unfold slvs2OffJ
-  rw [BitVec.add_assoc scrPtr, BitVec.add_assoc scrPtr, BitVec.add_assoc scrPtr]
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem ad_col_rt_off {P : Slvs2Problem} (hPV : P.Valid) (row : BitVec 64)
-    (hrow : row.toNat < P.mEqs) :
-    (64#64 + 16#64 * (BitVec.ofNat 32 P.nNodes).setWidth 64 +
-      8#64 * (BitVec.ofNat 32 P.nConsts).setWidth 64 + 4#64 * row).toNat =
-      8 * (8 + 2 * P.nNodes + P.nConsts) + 4 * row.toNat := by
-  have hme := hPV.hmEqs; have hnn := hPV.hnNodes; have hnc := hPV.hnConsts
-  unfold slvs2MaxEqs slvs2MaxNodes slvs2MaxConsts at *
-  rw [bv32_setWidth64_ofNat P.nNodes (by omega), bv32_setWidth64_ofNat P.nConsts (by omega)]
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  have heq : 64#64 + 16#64 * BitVec.ofNat 64 P.nNodes + 8#64 * BitVec.ofNat 64 P.nConsts +
-      4#64 * row = BitVec.ofNat 64 (8 * (8 + 2 * P.nNodes + P.nConsts) + 4 * row.toNat) := by
-    apply BitVec.eq_of_toNat_eq; c0_grind
-  rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
 
 /-! ### Postcondition Assembly Helpers for All 13 Opcodes -/
 
@@ -428,8 +374,8 @@ private theorem ad_post_addsub {P : Slvs2Problem} {valWs dWs : List Fb64Word} {t
     rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
     have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
     have hbF : (⟨(P.nodes ⟨i, hi⟩).b, hb⟩ : Fin P.nNodes).val = bNat := hbEq
-    rw [haF, fb64List_getD_set_ne (by omega)] at hsu
-    rw [hbF, fb64List_getD_set_ne (by omega)] at hsv
+    rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
+    rw [hbF, fb64List_getD_set_ne (Nat.ne_of_lt hbLt)] at hsv
     exact (fb64_encloses_iff_inIv hne _).mp
       (hspec _ (fun _ => rfl) (fun h => by cases h)
         su sv (fb64_encloses_of_inIv hsu) (fb64_encloses_of_inIv hsv))
@@ -437,8 +383,8 @@ private theorem ad_post_addsub {P : Slvs2Problem} {valWs dWs : List Fb64Word} {t
     rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
     have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
     have hbF : (⟨(P.nodes ⟨i, hi⟩).b, hb⟩ : Fin P.nNodes).val = bNat := hbEq
-    rw [haF, fb64List_getD_set_ne (by omega)] at hsu
-    rw [hbF, fb64List_getD_set_ne (by omega)] at hsv
+    rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
+    rw [hbF, fb64List_getD_set_ne (Nat.ne_of_lt hbLt)] at hsv
     exact (fb64_encloses_iff_inIv hne _).mp
       (hspec _ (fun h => by cases h) (fun _ => rfl)
         su sv (fb64_encloses_of_inIv hsu) (fb64_encloses_of_inIv hsv))
@@ -464,8 +410,8 @@ private theorem ad_post_mul {P : Slvs2Problem} {valWs dWs : List Fb64Word} {tv :
   have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
   have hbF : (⟨(P.nodes ⟨i, hi⟩).b, hb⟩ : Fin P.nNodes).val = bNat := hbEq
   rw [haF] at hu; rw [hbF] at hv'
-  rw [haF, fb64List_getD_set_ne (by omega)] at hsu
-  rw [hbF, fb64List_getD_set_ne (by omega)] at hsv
+  rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
+  rw [hbF, fb64List_getD_set_ne (Nat.ne_of_lt hbLt)] at hsv
   have h1 := hmul0 su v' (fb64_encloses_of_inIv hsu) (fb64_encloses_of_inIv hv')
   have h2 := hmul1 u sv (fb64_encloses_of_inIv hu) (fb64_encloses_of_inIv hsv)
   have h3 := hadd (su * v') (u * sv) h1 h2
@@ -503,8 +449,8 @@ private theorem ad_post_div {P : Slvs2Problem} {valWs dWs : List Fb64Word} {tv :
   have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
   have hbF : (⟨(P.nodes ⟨i, hi⟩).b, hb⟩ : Fin P.nNodes).val = bNat := hbEq
   rw [haF] at hu; rw [hbF] at hv hv'
-  rw [haF, fb64List_getD_set_ne (by omega)] at hsu
-  rw [hbF, fb64List_getD_set_ne (by omega)] at hsv
+  rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
+  rw [hbF, fb64List_getD_set_ne (Nat.ne_of_lt hbLt)] at hsv
   have hvE := fb64_encloses_of_inIv hv
   have hv'E := fb64_encloses_of_inIv hv'
   have hnum := hsub2 (su * v) (u * sv)
@@ -533,7 +479,7 @@ private theorem ad_post_neg {P : Slvs2Problem} {valWs dWs : List Fb64Word} {tv :
   unfold slvs2Fb64ListToKrawIv at hsu ⊢
   rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
   have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
-  rw [haF, fb64List_getD_set_ne (by omega)] at hsu
+  rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
   exact (fb64_encloses_iff_inIv hne _).mp (hneg su (fb64_encloses_of_inIv hsu))
 
 private theorem ad_post_sqrt {P : Slvs2Problem} {valWs dWs : List Fb64Word} {tv : Fin P.nVars}
@@ -564,7 +510,7 @@ private theorem ad_post_sqrt {P : Slvs2Problem} {valWs dWs : List Fb64Word} {tv 
   have hcu' := (hValSq ha).2 u' hu'
   unfold slvs2Fb64ListToKrawIv at hcu hcu' hsu ⊢
   rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
-  rw [haF, fb64List_getD_set_ne (by omega)] at hsu
+  rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
   have hsum := hadd0 (cSqrt u') (cSqrt u) (fb64_encloses_of_inIv hcu') (fb64_encloses_of_inIv hcu)
   have hsumNe : cSqrt u' + cSqrt u ≠ 0 := fun h0 => by
     have hlt := hw0Pos _ hsum; rw [h0] at hlt
@@ -592,7 +538,7 @@ private theorem ad_post_square {P : Slvs2Problem} {valWs dWs : List Fb64Word} {t
   rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
   have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
   rw [haF] at hu hu'
-  rw [haF, fb64List_getD_set_ne (by omega)] at hsu
+  rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
   exact (fb64_encloses_iff_inIv hne _).mp
     (hmul2 (u' + u) su
       (hadd0 u' u (fb64_encloses_of_inIv hu') (fb64_encloses_of_inIv hu))
@@ -635,26 +581,52 @@ private theorem ad_post_trig {ws : List (BitVec 64)} {P : Slvs2Problem}
     unfold slvs2Fb64ListToKrawIv at hu hu' hsu ⊢
     rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
     have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
-    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (by omega)] at hsu
+    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
     exact (fb64_encloses_iff_inIv hne _).mp (hSin rfl u u' su hu hu' (fb64_encloses_of_inIv hsu))
   · rw [hOp]; intro ha u u' su hu hu' hsu
     unfold slvs2Fb64ListToKrawIv at hu hu' hsu ⊢
     rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
     have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
-    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (by omega)] at hsu
+    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
     exact (fb64_encloses_iff_inIv hne _).mp (hCos rfl u u' su hu hu' (fb64_encloses_of_inIv hsu))
   · rw [hOp]; intro ha u u' su hu hu' hsu
     unfold slvs2Fb64ListToKrawIv at hu hu' hsu ⊢
     rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
     have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
-    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (by omega)] at hsu
+    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
     exact (fb64_encloses_iff_inIv hne _).mp (hAsin rfl u u' su hu hu' (fb64_encloses_of_inIv hsu))
   · rw [hOp]; intro ha u u' su hu hu' hsu
     unfold slvs2Fb64ListToKrawIv at hu hu' hsu ⊢
     rw [fb64List_getD_set_self (by rw [hdL]; exact hi)]
     have haF : (⟨(P.nodes ⟨i, hi⟩).a, ha⟩ : Fin P.nNodes).val = aNat := haEq
-    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (by omega)] at hsu
+    rw [haF] at hu hu'; rw [haF, fb64List_getD_set_ne (Nat.ne_of_lt haLt)] at hsu
     exact (fb64_encloses_iff_inIv hne _).mp (hAcos rfl u u' su hu hu' (fb64_encloses_of_inIv hsu))
+
+private theorem zext32_lt_nodes {a i n : Nat} (hn : n ≤ 65536) (ha : a < i) (hi : i < n) :
+    (BitVec.ofNat 32 a).setWidth 64 = BitVec.ofNat 64 a :=
+  slvsKraw_zext32_64_of_le (Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.lt_trans ha hi) hn))
+
+private theorem scr_read_d_lt {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)} {P : Slvs2Problem}
+    {tmps valWs resWs dWs jWs : List Fb64Word} {v2fWs : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64} {j idx : Nat} {tv : Fin P.nVars}
+    (hroF : P.resOnly = false)
+    (hm : (array64 inPtr ws ⋆ Slvs2ScrMem scrPtr P tmps v2fWs valWs resWs dWs jWs ⋆ R) m)
+    (hdL : dWs.length = P.nNodes) (hpre : Slvs2AdPrefixOk P valWs dWs tv idx)
+    (hidx : idx < P.nNodes) (hj : j < idx) :
+    Fb64Reads m (scrPtr + BitVec.ofNat 64 (slvs2OffD P.nVars P.mEqs P.nNodes) +
+      BitVec.ofNat 64 (16 * j)) (dWs.getD j slvs2Fb64IndetWord) :=
+  scr_read_d hroF hm (j := j) (hdL ▸ Nat.lt_trans hj hidx) (hpre ⟨j, Nat.lt_trans hj hidx⟩ hj).1
+
+private theorem scr_read_val_full {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
+    {P : Slvs2Problem} {tmps valWs resWs dWs jWs : List Fb64Word} {v2fWs : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64} {j idx : Nat}
+    (hm : (array64 inPtr ws ⋆ Slvs2ScrMem scrPtr P tmps v2fWs valWs resWs dWs jWs ⋆ R) m)
+    (hvL : valWs.length = P.nNodes) (hValOk : Slvs2ValPrefixOk P true valWs P.nNodes)
+    (hidx : idx < P.nNodes) (hj : j < idx) :
+    Fb64Reads m (scrPtr + BitVec.ofNat 64 (slvs2OffVal P.nVars) + BitVec.ofNat 64 (16 * j))
+      (valWs.getD j slvs2Fb64IndetWord) :=
+  scr_read_val hm (j := j) (hvL ▸ Nat.lt_trans hj hidx)
+    (hValOk ⟨j, Nat.lt_trans hj hidx⟩ (Nat.lt_trans hj hidx)).1
 
 /-! ### Transcendental MVT Enclosure & Local Scratch Helpers for `slvs2_ad_trig_node_wp` -/
 
@@ -806,15 +778,17 @@ private theorem ad_trig_sincos_focus {diPtr vaPtr daPtr tmpPtr : BitVec 64} {wd 
   rw [show BitVec.ofNat 64 (16 * 10) = 160#64 from rfl] at hSl
   let pre := tmps.take 10
   have hPreL' : pre.length = 10 := hPreL
-  have hSp0 := slvs2Fb64ArrayAt_split pre 0 (by omega) (p := tmpPtr)
+  have hPre0 : 0 < pre.length := by rw [hPreL']; decide
+  have hSp0 := slvs2Fb64ArrayAt_split pre 0 hPre0 (p := tmpPtr)
   have hDrop1L : (pre.drop 1).length = 9 := by simp [hPreL']
-  have hSp1 := slvs2Fb64ArrayAt_split (pre.drop 1) 0 (by omega) (p := tmpPtr + 16#64)
+  have hDrop0 : 0 < (pre.drop 1).length := by rw [hDrop1L]; decide
+  have hSp1 := slvs2Fb64ArrayAt_split (pre.drop 1) 0 hDrop0 (p := tmpPtr + 16#64)
   rw [show BitVec.ofNat 64 (16 * 0) = 0#64 from rfl, BitVec.add_zero,
     show BitVec.ofNat 64 (16 * (0 + 1)) = 16#64 from rfl] at hSp0 hSp1
   rw [show (tmpPtr + 16#64 + 16#64 : BitVec 64) = tmpPtr + 32#64 from by
     rw [BitVec.add_assoc]; rfl] at hSp1
-  have hSl' : (Fb64WordAt tmpPtr (pre[0]'(by omega)) ⋆
-      Fb64WordAt (tmpPtr + 16#64) ((pre.drop 1)[0]'(by omega)) ⋆
+  have hSl' : (Fb64WordAt tmpPtr (pre[0]'hPre0) ⋆
+      Fb64WordAt (tmpPtr + 16#64) ((pre.drop 1)[0]'hDrop0) ⋆
       Fb64WordAt vaPtr wa ⋆ Slvs2Fb64ArrayAt (tmpPtr + 160#64) ((tmps.drop 10).take 13) ⋆
       (Slvs2Fb64ArrayAt tmpPtr (pre.take 0) ⋆
        Slvs2Fb64ArrayAt (tmpPtr + 16#64) ((pre.drop 1).take 0) ⋆
@@ -827,7 +801,7 @@ private theorem ad_trig_sincos_focus {diPtr vaPtr daPtr tmpPtr : BitVec 64} {wd 
          Fb64WordAt diPtr wd ⋆ Fb64WordAt vaPtr wa ⋆ Fb64WordAt daPtr wda ⋆ R)) m := by
       dsimp only [pre]; fperm hSl
     rw [hSp0, hSp1] at hSl0; fperm hSl0
-  have hS0 : (Fb64Slot tmpPtr ⋆ (Fb64WordAt (tmpPtr + 16#64) ((pre.drop 1)[0]'(by omega)) ⋆
+  have hS0 : (Fb64Slot tmpPtr ⋆ (Fb64WordAt (tmpPtr + 16#64) ((pre.drop 1)[0]'hDrop0) ⋆
       Fb64WordAt vaPtr wa ⋆ Slvs2Fb64ArrayAt (tmpPtr + 160#64) ((tmps.drop 10).take 13) ⋆
       (Slvs2Fb64ArrayAt tmpPtr (pre.take 0) ⋆
        Slvs2Fb64ArrayAt (tmpPtr + 16#64) ((pre.drop 1).take 0) ⋆
@@ -849,7 +823,7 @@ private theorem ad_trig_sincos_focus {diPtr vaPtr daPtr tmpPtr : BitVec 64} {wd 
        Fb64WordAt vaPtr wa ⋆ Slvs2Fb64ArrayAt (tmpPtr + 160#64) wks' ⋆
        Slvs2Fb64ArrayAt (tmpPtr + BitVec.ofNat 64 (16 * (10 + 13))) (tmps.drop 23) ⋆
        Fb64WordAt diPtr wd ⋆ Fb64WordAt daPtr wda ⋆ R)) m' := by
-    have h := slvs2Fb64ArrayAt_set (p := tmpPtr + 16#64) (ws := pre.drop 1) (i := 0) (by omega) w1
+    have h := slvs2Fb64ArrayAt_set (p := tmpPtr + 16#64) (ws := pre.drop 1) (i := 0) hDrop0 w1
       (by rw [show BitVec.ofNat 64 (16 * 0) = 0#64 from rfl, BitVec.add_zero,
             show BitVec.ofNat 64 (16 * (0 + 1)) = 16#64 from rfl,
             show (tmpPtr + 16#64 + 16#64 : BitVec 64) = tmpPtr + 32#64 from by
@@ -878,8 +852,9 @@ private theorem ad_trig_sincos_focus {diPtr vaPtr daPtr tmpPtr : BitVec 64} {wd 
     (by rw [show BitVec.ofNat 64 (16 * 10) = 160#64 from rfl]; fperm hRe0)
   refine ⟨by rw [hUn.1]; simp [List.length_drop, hTL, slvs2TmpBalls], ?_, ?_, by fperm hUn.2.2.2.2⟩
   · rw [hUn.2.1 0 (by decide), fb64List_getD_set_ne (by decide),
-      fb64List_getD_set_self (by omega)]
-  · rw [hUn.2.1 1 (by decide), fb64List_getD_set_self (by rw [List.length_set]; omega)]
+      fb64List_getD_set_self hPre0]
+  · rw [hUn.2.1 1 (by decide),
+      fb64List_getD_set_self (by rw [List.length_set, hPreL']; decide)]
 
 /-! ## 2. `slvs2_ad_trig_node_wp` (fn 46) -/
 
@@ -913,7 +888,7 @@ public theorem slvs2_ad_trig_node_wp (Γ : Env)
   dsimp [slvs2_ad_trig_node]
   rintro ⟨diPtr, vaPtr, daPtr, tmpPtr, opBV, ⟨⟩⟩ m Q X
     ⟨wdInit, wa, wda, tmps, R, hWfA, hWfDa, hTL, hOpC, hMem, hQ⟩
-  unfold Func.wp slvs2_ad_trig_node_body
+  dsimp only [Func.wp, slvs2_ad_trig_node_body]
   have hTW : tmpPtr + 10 * 16 = tmpPtr + 160#64 := rfl
   have hT1 : tmpPtr + 1 * 16 = tmpPtr + 16#64 := rfl
   have hT2 : tmpPtr + 2 * 16 = tmpPtr + 32#64 := rfl
@@ -1173,7 +1148,7 @@ public theorem slvs2_ad_node_wp (Γ : Env)
   rintro ⟨inPtr, scrPtr, idx, targetVarBV, ⟨⟩⟩ m Q X
     ⟨ws, P, tmps, valWs, resWs, dWs, jWs, v2fWs, R, hm, hV, hroF, hLens, hidx, htv, hValOk,
       hAdPre, hQ⟩
-  unfold Func.wp slvs2_ad_node_body
+  dsimp only [Func.wp, slvs2_ad_node_body]
   have hPV := validInput_valid hV
   have hE := slvs2_validInput_extract hV
   have hWB := slvs1_valid_word_bounds hV
@@ -1186,35 +1161,36 @@ public theorem slvs2_ad_node_wp (Γ : Env)
   have hNd := (hPV.hnodes ⟨idx.toNat, hidx⟩).2
   have hNdEq := hE.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨idx.toNat, hidx⟩
   have hOpLt := ad_node_op_le_12 hV hidx
-  have hWsLenGe : 8 + 2 * P.nNodes ≤ ws.length := by dsimp only at hWB; omega
+  have hWsLenGe : 8 + 2 * P.nNodes ≤ ws.length := by dsimp only at hWB; c0_grind
+  have hIdxMax : idx.toNat < slvs1MaxNodes := Nat.lt_of_lt_of_le hidx hnn.2
   clear hE hWB
   sym =>
     fsteps_nogrp
     ftactic =>
       rename_i ldNv ldMe ldNn ldOp ldA ldB
       rw [show ldNv = BitVec.ofNat 32 P.nVars from
-            (u32_hi_eq_at (w0 := 0) (j := 3) rfl rfl (by omega)).trans (by rw [hNvEq]),
+            (u32_hi_eq_at (w0 := 0) (j := 3) rfl rfl (by c0_grind)).trans (by rw [hNvEq]),
           show ldMe = BitVec.ofNat 32 P.mEqs from
-            (u32_lo_eq_at (w0 := 0) (j := 4) rfl rfl (by omega)).trans (by rw [hMeEq]),
+            (u32_lo_eq_at (w0 := 0) (j := 4) rfl rfl (by c0_grind)).trans (by rw [hMeEq]),
           show ldNn = BitVec.ofNat 32 P.nNodes from
-            (u32_hi_eq_at (w0 := 0) (j := 5) rfl rfl (by omega)).trans (by rw [hNnEq]),
+            (u32_hi_eq_at (w0 := 0) (j := 5) rfl rfl (by c0_grind)).trans (by rw [hNnEq]),
           show ldOp = BitVec.ofNat 32 (slvs1GetU32 ws 8 (4 * idx.toNat)) from
             u32_lo_eq_at (w0 := 8) (j := 4 * idx.toNat)
-              (ad_node_op_word (by unfold slvs1MaxNodes; omega)) (by omega)
-              (by rw [ad_node_op_word (by unfold slvs1MaxNodes; omega)]; omega),
+              (ad_node_op_word hIdxMax) (by c0_grind)
+              (by rw [ad_node_op_word hIdxMax]; c0_grind),
           show ldA = BitVec.ofNat 32 (slvs1GetU32 ws 8 (4 * idx.toNat + 1)) from
             u32_load_at_eq (w0 := 8) (j := 4 * idx.toNat + 1)
-              (ad_node_a_off (by unfold slvs1MaxNodes; omega))
-              (by rw [ad_node_a_off (by unfold slvs1MaxNodes; omega)]; omega),
+              (ad_node_a_off hIdxMax)
+              (by rw [ad_node_a_off hIdxMax]; c0_grind),
           show ldB = BitVec.ofNat 32 (slvs1GetU32 ws 8 (4 * idx.toNat + 2)) from
             u32_lo_eq_at (w0 := 8) (j := 4 * idx.toNat + 2)
-              (ad_node_b_word (by unfold slvs1MaxNodes; omega)) (by omega)
-              (by rw [ad_node_b_word (by unfold slvs1MaxNodes; omega)]; omega)]
-      clear ldNv ldMe ldNn ldOp ldA ldB hNvEq hMeEq hNnEq
+              (ad_node_b_word hIdxMax) (by c0_grind)
+              (by rw [ad_node_b_word hIdxMax]; c0_grind)]
+      clear ldNv ldMe ldNn ldOp ldA ldB hNvEq hMeEq hNnEq hIdxMax
       let valPtr := scrPtr + BitVec.ofNat 64 (slvs2OffVal P.nVars)
       let dPtr := scrPtr + BitVec.ofNat 64 (slvs2OffD P.nVars P.mEqs P.nNodes)
-      rw [ad_node_val_ptr_eq scrPtr P.nVars (by omega),
-        ad_node_d_ptr_eq scrPtr P.nVars P.mEqs P.nNodes (by omega) (by omega) (by omega)]
+      rw [ad_node_val_ptr_eq scrPtr P.nVars (Nat.le_trans hnv.2 (by decide)),
+        ad_node_d_ptr_eq scrPtr P.nVars P.mEqs P.nNodes hnv.2 hme.2.1 hnn.2]
       have hPdi := bv64_add_idx_mul16 dPtr idx
       let aNat := slvs1GetU32 ws 8 (4 * idx.toNat + 1)
       let bNat := slvs1GetU32 ws 8 (4 * idx.toNat + 2)
@@ -1265,7 +1241,10 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hop : _ = Slvs2Op.param :=
                 ad_node_op_of_eq 1 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq] at hNd; have haLtV : aNat < P.nVars := hNd.1
-              have ha64 := bv32_setWidth64_ofNat aNat (by omega)
+              have haV64 : aNat < 2 ^ 64 :=
+                Nat.lt_of_lt_of_le haLtV (Nat.le_trans hnv.2 (by decide))
+              have ha64 := slvsKraw_zext32_64_of_le
+                (Nat.le_of_lt (Nat.lt_of_lt_of_le haLtV (Nat.le_trans hnv.2 (by decide))))
               refine wp_join0_jump hJend fun Jend hJend => ?_
               sym =>
                 fsteps_nogrp
@@ -1273,7 +1252,7 @@ public theorem slvs2_ad_node_wp (Γ : Env)
                     have heqV : tvFin.val = aNat := by
                       have h1 : (BitVec.ofNat 32 aNat).setWidth 64 = targetVarBV := by assumption
                       rw [ha64] at h1; have h2 := congrArg BitVec.toNat h1
-                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h2; exact h2.symm
+                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haV64] at h2; exact h2.symm
                     obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat)
                       (by rw [hdL]; exact hidx) hm
                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [hPdi]
@@ -1285,7 +1264,7 @@ public theorem slvs2_ad_node_wp (Γ : Env)
                     have hneV : tvFin.val ≠ aNat := fun heq => by
                       have hne : (BitVec.ofNat 32 aNat).setWidth 64 ≠ targetVarBV := by assumption
                       apply hne; rw [ha64]; apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact heq.symm
+                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haV64]; exact heq.symm
                     let w0 : Fb64Word := ⟨0#64, 0#32, 0#32⟩
                     have hWf0 : w0.Wf := Or.inr ⟨by decide, by decide, by decide⟩
                     obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat)
@@ -1306,12 +1285,11 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hop : _ = Slvs2Op.add :=
                 ad_node_op_of_eq 2 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq, hbEq] at hNd
-              have hRa := scr_read_d hroF hm (by rw [hdL]; omega) (hAdPre ⟨aNat, by omega⟩ hNd.1).1
-              have hRb := scr_read_d hroF hm (by rw [hdL]; omega) (hAdPre ⟨bNat, by omega⟩ hNd.2).1
+              have hRa := scr_read_d_lt hroF hm hdL hAdPre hidx hNd.1
+              have hRb := scr_read_d_lt hroF hm hdL hAdPre hidx hNd.2
               obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat) hiD hm
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [hPdi, bv32_setWidth64_ofNat aNat (by omega),
-                bv32_setWidth64_ofNat bNat (by omega),
+              rw [hPdi, zext32_lt_nodes hnn.2 hNd.1 hidx, zext32_lt_nodes hnn.2 hNd.2 hidx,
                 bv64_add_ofNat_mul16 dPtr aNat, bv64_add_ofNat_mul16 dPtr bNat]
               refine hAdd _ m _ X ⟨_, _, Fd, hRa, hRb, hSd, fun w m1 hwf hadd hm1 =>
                 hJend (tmps, w) m1 ⟨htL, hwf, hUd w m1 hm1, fun hne =>
@@ -1325,12 +1303,11 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hop : _ = Slvs2Op.sub :=
                 ad_node_op_of_eq 3 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq, hbEq] at hNd
-              have hRa := scr_read_d hroF hm (by rw [hdL]; omega) (hAdPre ⟨aNat, by omega⟩ hNd.1).1
-              have hRb := scr_read_d hroF hm (by rw [hdL]; omega) (hAdPre ⟨bNat, by omega⟩ hNd.2).1
+              have hRa := scr_read_d_lt hroF hm hdL hAdPre hidx hNd.1
+              have hRb := scr_read_d_lt hroF hm hdL hAdPre hidx hNd.2
               obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat) hiD hm
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [hPdi, bv32_setWidth64_ofNat aNat (by omega),
-                bv32_setWidth64_ofNat bNat (by omega),
+              rw [hPdi, zext32_lt_nodes hnn.2 hNd.1 hidx, zext32_lt_nodes hnn.2 hNd.2 hidx,
                 bv64_add_ofNat_mul16 dPtr aNat, bv64_add_ofNat_mul16 dPtr bNat]
               refine hSub _ m _ X ⟨_, _, Fd, hRa, hRb, hSd, fun w m1 hwf hsub hm1 =>
                 hJend (tmps, w) m1 ⟨htL, hwf, hUd w m1 hm1, fun hne =>
@@ -1344,20 +1321,17 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hop : _ = Slvs2Op.mul :=
                 ad_node_op_of_eq 4 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq, hbEq] at hNd
-              have hRda := scr_read_d hroF hm (by rw [hdL]; omega) (hAdPre ⟨aNat, by omega⟩ hNd.1).1
-              have hRvb := scr_read_val hm (by rw [hvL]; omega)
-                (hValOk ⟨bNat, by omega⟩ (by omega)).1
+              have hRda := scr_read_d_lt hroF hm hdL hAdPre hidx hNd.1
+              have hRvb := scr_read_val_full hm hvL hValOk hidx hNd.2
               obtain ⟨F0, hS0, hU0⟩ := scr_focus_tmp (k := 0) (by rw [htL]; decide) hm
               rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hS0 hU0
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [bv32_setWidth64_ofNat aNat (by omega), bv32_setWidth64_ofNat bNat (by omega),
+              rw [zext32_lt_nodes hnn.2 hNd.1 hidx, zext32_lt_nodes hnn.2 hNd.2 hidx,
                 bv64_add_ofNat_mul16 dPtr aNat, bv64_add_ofNat_mul16 valPtr bNat]
               refine hMul _ m _ X ⟨_, _, F0, hRda, hRvb, hS0, fun w0 m1 hwf0 hmul0 hm1 => ?_⟩
               have hm1' := hU0 w0 m1 hm1
-              have hRva := scr_read_val hm1' (by rw [hvL]; omega)
-                (hValOk ⟨aNat, by omega⟩ (by omega)).1
-              have hRdb := scr_read_d hroF hm1' (by rw [hdL]; omega)
-                (hAdPre ⟨bNat, by omega⟩ hNd.2).1
+              have hRva := scr_read_val_full hm1' hvL hValOk hidx hNd.1
+              have hRdb := scr_read_d_lt hroF hm1' hdL hAdPre hidx hNd.2
               obtain ⟨F1, hS1, hU1⟩ := scr_focus_tmp (k := 1)
                 (by rw [List.length_set, htL]; decide) hm1'
               clear hm hm1 hS0 hU0; sym => fsteps_nogrp; ftactic =>
@@ -1382,27 +1356,27 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hop : _ = Slvs2Op.div :=
                 ad_node_op_of_eq 5 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq, hbEq] at hNd
-              have hvaOk := hValOk ⟨aNat, by omega⟩ (by omega)
-              have hvbOk := hValOk ⟨bNat, by omega⟩ (by omega)
+              have haN := Nat.lt_trans hNd.1 hidx
+              have hbN := Nat.lt_trans hNd.2 hidx
+              have hvbOk := hValOk ⟨bNat, hbN⟩ hbN
               have hDivNz := div_hnz_of_krawIv (by
                 have h := (hValOk ⟨idx.toNat, hidx⟩ hidx).2.2; rw [hop] at h
-                have h1 := (h (by rw [haEq]; omega) (by rw [hbEq]; omega)).1
+                have h1 := (h (haEq ▸ haN) (hbEq ▸ hbN)).1
                 unfold slvs2Fb64ListToKrawIv at h1
-                have hbF : (⟨(P.nodes ⟨idx.toNat, hidx⟩).b, by rw [hbEq]; omega⟩ : Fin P.nNodes).val
-                    = bNat := hbEq
+                have hbF : (⟨(P.nodes ⟨idx.toNat, hidx⟩).b, hbEq ▸ hbN⟩ : Fin P.nNodes).val =
+                    bNat := hbEq
                 rwa [hbF] at h1)
-              have hRda := scr_read_d hroF hm (by rw [hdL]; omega) (hAdPre ⟨aNat, by omega⟩ hNd.1).1
-              have hRvb := scr_read_val hm (by rw [hvL]; omega) hvbOk.1
+              have hRda := scr_read_d_lt hroF hm hdL hAdPre hidx hNd.1
+              have hRvb := scr_read_val_full hm hvL hValOk hidx hNd.2
               obtain ⟨F0, hS0, hU0⟩ := scr_focus_tmp (k := 0) (by rw [htL]; decide) hm
               rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hS0 hU0
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [bv32_setWidth64_ofNat aNat (by omega), bv32_setWidth64_ofNat bNat (by omega),
+              rw [zext32_lt_nodes hnn.2 hNd.1 hidx, zext32_lt_nodes hnn.2 hNd.2 hidx,
                 bv64_add_ofNat_mul16 dPtr aNat, bv64_add_ofNat_mul16 valPtr bNat]
               refine hMul _ m _ X ⟨_, _, F0, hRda, hRvb, hS0, fun w0 m1 hwf0 hmul0 hm1 => ?_⟩
               have hm1' := hU0 w0 m1 hm1
-              have hRva := scr_read_val hm1' (by rw [hvL]; omega) hvaOk.1
-              have hRdb := scr_read_d hroF hm1' (by rw [hdL]; omega)
-                (hAdPre ⟨bNat, by omega⟩ hNd.2).1
+              have hRva := scr_read_val_full hm1' hvL hValOk hidx hNd.1
+              have hRdb := scr_read_d_lt hroF hm1' hdL hAdPre hidx hNd.2
               obtain ⟨F1, hS1, hU1⟩ := scr_focus_tmp (k := 1)
                 (by rw [List.length_set, htL]; decide) hm1'
               clear hm hm1 hS0 hU0; sym => fsteps_nogrp; ftactic =>
@@ -1422,7 +1396,7 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hm3' := hU2 w2 m3 hm3
               let tmps3 := tmps2.set 2 w2
               have htL3 : tmps3.length = slvs2TmpBalls := by rw [List.length_set, htL2]
-              have hRvb3 := scr_read_val hm3' (by rw [hvL]; omega) hvbOk.1
+              have hRvb3 := scr_read_val_full hm3' hvL hValOk hidx hNd.2
               obtain ⟨F3, hS3, hU3⟩ := scr_focus_tmp (k := 3) (by rw [htL3]; decide) hm3'
               clear hm2' hm3 hS2 hU2; sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
@@ -1465,10 +1439,10 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hop : _ = Slvs2Op.neg :=
                 ad_node_op_of_eq 6 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq] at hNd
-              have hRa := scr_read_d hroF hm (by rw [hdL]; omega) (hAdPre ⟨aNat, by omega⟩ hNd.1).1
+              have hRa := scr_read_d_lt hroF hm hdL hAdPre hidx hNd.1
               obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat) hiD hm
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [hPdi, bv32_setWidth64_ofNat aNat (by omega), bv64_add_ofNat_mul16 dPtr aNat]
+              rw [hPdi, zext32_lt_nodes hnn.2 hNd.1 hidx, bv64_add_ofNat_mul16 dPtr aNat]
               refine hNeg _ m _ X ⟨_, Fd, hRa, hSd, fun w m1 hwf hneg hm1 =>
                 hJend (tmps, w) m1 ⟨htL, hwf, hUd w m1 hm1,
                   ad_post_neg hidx hdL hop haEq hNd.1 hwf hneg⟩⟩
@@ -1481,11 +1455,10 @@ public theorem slvs2_ad_node_wp (Γ : Env)
                 ad_node_op_of_eq 7 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq] at hNd
               have hviOk := hValOk ⟨idx.toNat, hidx⟩ hidx
-              have hRva := scr_read_val hm (by rw [hvL]; omega)
-                (hValOk ⟨aNat, by omega⟩ (by omega)).1
+              have hRva := scr_read_val_full hm hvL hValOk hidx hNd.1
               have hRvi := scr_read_val hm (by rw [hvL]; exact hidx) hviOk.1
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [bv32_setWidth64_ofNat aNat (by omega), bv64_add_ofNat_mul16 valPtr aNat]
+              rw [zext32_lt_nodes hnn.2 hNd.1 hidx, bv64_add_ofNat_mul16 valPtr aNat]
               refine hSgn _ m _ X ⟨_, _, hRva, hm, fun rc1 _ hsgn1 _ => ?_⟩
               sym =>
                 fsteps_nogrp
@@ -1532,8 +1505,7 @@ public theorem slvs2_ad_node_wp (Γ : Env)
                                 let tmps2 := tmps1.set 1 w1
                                 have htL2 : tmps2.length = slvs2TmpBalls := by
                                   rw [List.length_set, htL1]
-                                have hRda2 := scr_read_d hroF hm2' (by rw [hdL]; omega)
-                                  (hAdPre ⟨aNat, by omega⟩ hNd.1).1
+                                have hRda2 := scr_read_d_lt hroF hm2' hdL hAdPre hidx hNd.1
                                 have hR1 := scr_read_tmp_set_self (by rw [htL1]; decide) hwf1 hm2'
                                 obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat)
                                   (by rw [hdL]; exact hidx) hm2'
@@ -1552,20 +1524,18 @@ public theorem slvs2_ad_node_wp (Γ : Env)
               have hop : _ = Slvs2Op.square :=
                 ad_node_op_of_eq 8 hidx hNdEq hOpLt (by decide) (by assumption)
               rw [hop, haEq] at hNd
-              have hRva := scr_read_val hm (by rw [hvL]; omega)
-                (hValOk ⟨aNat, by omega⟩ (by omega)).1
+              have hRva := scr_read_val_full hm hvL hValOk hidx hNd.1
               obtain ⟨F0, hS0, hU0⟩ := scr_focus_tmp (k := 0) (by rw [htL]; decide) hm
               rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hS0 hU0
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [bv32_setWidth64_ofNat aNat (by omega), bv64_add_ofNat_mul16 valPtr aNat]
+              rw [zext32_lt_nodes hnn.2 hNd.1 hidx, bv64_add_ofNat_mul16 valPtr aNat]
               refine hAdd _ m _ X ⟨_, _, F0, hRva, hRva, hS0, fun w0 m1 hwf0 hadd0 hm1 => ?_⟩
               have hm1' := hU0 w0 m1 hm1
               let tmps1 := tmps.set 0 w0
               have htL1 : tmps1.length = slvs2TmpBalls := by rw [List.length_set, htL]
               have hR0 := scr_read_tmp_set_self (by rw [htL]; decide) hwf0 hm1'
               rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hR0
-              have hRda1 := scr_read_d hroF hm1' (by rw [hdL]; omega)
-                (hAdPre ⟨aNat, by omega⟩ hNd.1).1
+              have hRda1 := scr_read_d_lt hroF hm1' hdL hAdPre hidx hNd.1
               obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat) hiD hm1'
               clear hm hm1 hS0 hU0; sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
@@ -1579,14 +1549,15 @@ public theorem slvs2_ad_node_wp (Γ : Env)
                 (by assumption) (by assumption) (by assumption)
               have haLtI := ad_node_trig_a_lt hidx (hPV.hnodes ⟨idx.toNat, hidx⟩) hNdEq hOpLt
                 haEq hTrigC
+              have haN := Nat.lt_trans haLtI hidx
               obtain ⟨Ft, hSt, hUt⟩ := scr_focus_ad_trig hroF haLtI (by rw [hdL]; exact hidx)
-                (by rw [hvL]; omega) hm
-              have hOp64 := bv32_setWidth64_ofNat (slvs1GetU32 ws 8 (4 * idx.toNat)) (by omega)
+                (hvL ▸ haN) hm
+              have hOp64 := slvsKraw_zext32_64_of_le (Nat.le_trans hOpLt (by decide))
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [hPdi, bv32_setWidth64_ofNat aNat (by omega), bv64_add_ofNat_mul16 valPtr aNat,
+              rw [hPdi, zext32_lt_nodes hnn.2 haLtI hidx, bv64_add_ofNat_mul16 valPtr aNat,
                 bv64_add_ofNat_mul16 dPtr aNat, hOp64]
-              refine hAdTrig _ m _ X ⟨_, _, _, tmps, Ft, (hValOk ⟨aNat, by omega⟩ (by omega)).1,
-                (hAdPre ⟨aNat, by omega⟩ haLtI).1, htL,
+              refine hAdTrig _ m _ X ⟨_, _, _, tmps, Ft, (hValOk ⟨aNat, haN⟩ haN).1,
+                (hAdPre ⟨aNat, haN⟩ haLtI).1, htL,
                 by rcases hTrigC with h | h | h | h <;> rw [h] <;> simp, hSt,
                 fun rc w tmps' m1 _ htL' hm1 hOk => ?_⟩
               have hm1' := hUt w tmps' m1 hm1
@@ -1602,388 +1573,17 @@ public theorem slvs2_ad_node_wp (Γ : Env)
                         (fun h => h9 (by rw [h])) (fun h => h10 (by rw [h]))
                         (fun h => h11 (by rw [h])) (fun h => h12 (by rw [h]))⟩
 
-/-! ## 4. `slvs2_ad_column_wp` (fn 48) -/
+/-! ## 4. `slvs2_ad_column_wp` (fn 48) & `slvs2_ad_jacobian_wp` (fn 49) -/
 
 public theorem slvs2_ad_column_wp (Γ : Env)
     (hAdNode : Γ.Has "slvs2_ad_node" slvs2AdNodeSpec) :
-    ∀ xs m Q X, slvs2AdColumnSpec xs m Q X → Func.wp Γ slvs2_ad_column.body xs m Q X := by
-  dsimp [slvs2_ad_column]
-  rintro ⟨inPtr, scrPtr, colBV, ⟨⟩⟩ m Q X
-    ⟨ws, P, tmps, valWs, resWs, dWs, jWs, v2fWs, R, hm, hV, hroF, hLens, hcol, hValOk, hJacPre, hQ⟩
-  unfold Func.wp slvs2_ad_column_body
-  have hPV := validInput_valid hV
-  have hE := slvs2_validInput_extract hV
-  have hWB := slvs1_valid_word_bounds hV
-  have hnv := hPV.hnVars; have hme := hPV.hmEqs; have hnn := hPV.hnNodes; have hnc := hPV.hnConsts
-  unfold slvs2MaxVars slvs2MaxEqs slvs2MaxNodes slvs2MaxConsts at *
-  have hdL : dWs.length = P.nNodes := (hLens.2.2.2.2 hroF).1
-  have hjL : jWs.length = P.mEqs * P.mEqs := (hLens.2.2.2.2 hroF).2
-  have hmIn : (array64 inPtr ws ⋆ (Slvs2ScrMem scrPtr P tmps v2fWs valWs resWs dWs jWs ⋆ R)) m :=
-    by fperm hm
-  have hLdNv := inBuf_load_u32 (j := 3) (by omega) hmIn
-  have hLdMe := inBuf_load_u32 (j := 4) (by omega) hmIn
-  have hLdNn := inBuf_load_u32 (j := 5) (by omega) hmIn
-  have hLdNc := inBuf_load_u32 (j := 6) (by omega) hmIn
-  rw [← hE.2.2.2.1] at hLdNv; rw [← hE.2.2.2.2.1] at hLdMe
-  rw [← hE.2.2.2.2.2.1] at hLdNn; rw [← hE.2.2.2.2.2.2.1] at hLdNc
-  have hNn64 := bv32_setWidth64_ofNat P.nNodes (by omega)
-  have hNc64 := bv32_setWidth64_ofNat P.nConsts (by omega)
-  have hAlMe := bv64_align8_4x P.mEqs (by omega)
-  let wEq := 8 + 2 * P.nNodes + P.nConsts
-  let mU32 := slvs1Align8 (4 * P.mEqs) / 8
-  let wFree := wEq + mU32
-  have ha8 := slvs1Align8_div8_mul8 (4 * P.mEqs)
-  have hcolBnd : 2 * wFree + colBV.toNat < 2 * ws.length := by
-    have h4m : 4 * P.mEqs ≤ slvs1Align8 (4 * P.mEqs) := by unfold slvs1Align8; omega
-    dsimp only [wFree, wEq, mU32]; omega
-  let colFin : Fin P.mEqs := ⟨colBV.toNat, hcol⟩
-  have hTvEq : slvs1GetU32 ws wFree colBV.toNat = (P.freeIdx colFin).val :=
-    (hE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 colFin).symm
-  have hTvLt : (P.freeIdx colFin).val < P.nVars := (P.freeIdx colFin).isLt
-  have hTv64 : (BitVec.ofNat 32 (slvs1GetU32 ws wFree colBV.toNat)).setWidth 64 =
-      BitVec.ofNat 64 (P.freeIdx colFin).val := by
-    rw [hTvEq]; exact bv32_setWidth64_ofNat (P.freeIdx colFin).val (by omega)
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine ⟨_, by simpa using hLdNv, ?_⟩; sym => fsteps_nogrp; ftactic =>
-      refine ⟨_, by simpa using hLdMe, ?_⟩; sym => fsteps_nogrp; ftactic =>
-      refine ⟨_, by simpa using hLdNn, ?_⟩; sym => fsteps_nogrp; ftactic =>
-      refine ⟨_, by simpa using hLdNc, ?_⟩; sym => fsteps_nogrp; ftactic =>
-      rename_i ldTv
-      have hTvOff : (64#64 + 16#64 * (BitVec.ofNat 32 P.nNodes).setWidth 64 +
-          8#64 * (BitVec.ofNat 32 P.nConsts).setWidth 64 +
-          (4 * (BitVec.ofNat 32 P.mEqs).setWidth 64 + 7 &&& ~~~7) + 4#64 * colBV).toNat =
-          8 * wFree + 4 * colBV.toNat := by
-        have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-        have h4m : slvs1Align8 (4 * P.mEqs) ≤ 8200 := by unfold slvs1Align8; omega
-        rw [hNn64, hNc64, hAlMe, ← ha8, bv64_free_off, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega)]
-      have hldTv : ldTv = BitVec.ofNat 32 (slvs1GetU32 ws wFree colBV.toNat) :=
-        u32_load_at_eq (w0 := wFree) (j := colBV.toNat) hTvOff (by rw [hTvOff]; omega)
-      rw [hldTv]; clear ldTv hldTv hTvOff
-      floop_inv
-        (inv := fun (i, ()) ml =>
-          ∃ (tmps' dWs' : List Fb64Word),
-            i.toNat ≤ P.nNodes ∧
-            tmps'.length = slvs2TmpBalls ∧
-            dWs'.length = P.nNodes ∧
-            (array64 inPtr ws ⋆
-              Slvs2ScrMem scrPtr P tmps' v2fWs valWs resWs dWs' jWs ⋆ R) ml ∧
-            Slvs2AdPrefixOk P valWs dWs' (P.freeIdx colFin) i.toNat)
-        (μ := fun (i, ()) => P.nNodes - i.toNat)
-      · fjump
-        exact ⟨tmps, dWs, Nat.zero_le _, hLens.1, hdL, hm,
-          fun k hk => by change k.val < 0 at hk; omega⟩
-      · rename_i ih tmps' dWs' hiLe htL' hdL' hm' hAdPre'
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hiLt : i.toNat < P.nNodes := by
-                have hlt : i.toNat < P.nNodes % 2 ^ 32 % 2 ^ 64 := by assumption
-                rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-              have hLens' : Slvs2ScrLens P tmps' v2fWs valWs resWs dWs' jWs :=
-                ⟨htL', hLens.2.1, hLens.2.2.1, hLens.2.2.2.1, fun _ => ⟨hdL', hjL⟩⟩
-              have htvToN :
-                  ((BitVec.ofNat 32 (slvs1GetU32 ws wFree colBV.toNat)).setWidth 64).toNat =
-                  (P.freeIdx colFin).val := by
-                rw [hTv64, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              have htvFinEq : (⟨((BitVec.ofNat 32
-                  (slvs1GetU32 ws wFree colBV.toNat)).setWidth 64).toNat,
-                  by rw [htvToN]; exact hTvLt⟩ : Fin P.nVars) = P.freeIdx colFin :=
-                Fin.ext htvToN
-              apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              refine hAdNode _ _ _ X ⟨ws, P, tmps', valWs, resWs, dWs', jWs, v2fWs, R,
-                hm', hV, hroF, hLens', hiLt, by rw [htvToN]; exact hTvLt, hValOk,
-                by rw [htvFinEq]; exact hAdPre',
-                fun rc tmps'' dWs'' m'' hNe1 hNe2 htL'' hdL'' hm'' hOk => ?_⟩
-              sym =>
-                fsteps_nogrp
-                · tactic =>
-                    exact hQ rc tmps'' dWs'' jWs m'' hNe1 hNe2 htL'' hdL'' hjL hm''
-                      (fun h0 => absurd h0 hc)
-                · tactic =>
-                    have hi1 : (i + 1).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rw [hi1]; omega
-                · tactic =>
-                    have hrc0 : rc = 0#64 := hc
-                    have hi1 : (i + 1).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    refine ⟨tmps'', dWs'', by rw [hi1]; omega, htL'', hdL'', hm'', ?_⟩
-                    rw [hi1]
-                    have hok1 := hOk hrc0
-                    rwa [htvFinEq] at hok1
-          · ftactic =>
-              have hiEq : i.toNat = P.nNodes := by
-                have hnot : ¬(i.toNat < P.nNodes % 2 ^ 32 % 2 ^ 64) := by assumption
-                rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnot; omega
-              rw [hiEq] at hAdPre'
-              let dPtr := scrPtr + BitVec.ofNat 64 (slvs2OffD P.nVars P.mEqs P.nNodes)
-              let jPtr := scrPtr + BitVec.ofNat 64 (slvs2OffJ P.nVars P.mEqs P.nNodes)
-              floop_inv
-                (inv := fun (row, ()) ml2 =>
-                  ∃ jWs' : List Fb64Word,
-                    row.toNat ≤ P.mEqs ∧
-                    jWs'.length = P.mEqs * P.mEqs ∧
-                    (array64 inPtr ws ⋆
-                      Slvs2ScrMem scrPtr P tmps' v2fWs valWs resWs dWs' jWs' ⋆ R) ml2 ∧
-                    (∀ (r c : Fin P.mEqs), c.val < colBV.toNat →
-                      jWs'.getD (r.val * P.mEqs + c.val) slvs2Fb64IndetWord =
-                        jWs.getD (r.val * P.mEqs + c.val) slvs2Fb64IndetWord) ∧
-                    (∀ r : Fin P.mEqs, r.val < row.toNat →
-                      jWs'.getD (r.val * P.mEqs + colBV.toNat) slvs2Fb64IndetWord =
-                        dWs'.getD (P.eqRoots r).val slvs2Fb64IndetWord))
-                (μ := fun (row, ()) => P.mEqs - row.toNat)
-              · fjump
-                exact ⟨jWs, Nat.zero_le _, hjL, hm', fun _ _ _ => rfl,
-                  fun r hr => by change r.val < 0 at hr; omega⟩
-              · rename_i ih2 jWs' hrowLe hjL' hm2' hOldCols hCurCol
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      rename_i ldRt
-                      have hrowLt : row.toNat < P.mEqs := by
-                        have hlt : row.toNat < P.mEqs % 2 ^ 32 % 2 ^ 64 := by assumption
-                        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hlt
-                        exact hlt
-                      have hLdRtEq : ldRt = BitVec.ofNat 32 (slvs1GetU32 ws wEq row.toNat) := by
-                        dsimp only [ldRt]
-                        have hRtOff := ad_col_rt_off hPV row hrowLt
-                        exact u32_load_at_eq (w0 := wEq) (j := row.toNat) hRtOff
-                          (by rw [hRtOff]; omega)
-                      rw [hLdRtEq]
-                      let rootFin : Fin P.nNodes := P.eqRoots ⟨row.toNat, hrowLt⟩
-                      have hRtEq : slvs1GetU32 ws wEq row.toNat = rootFin.val :=
-                        (hE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨row.toNat, hrowLt⟩).symm
-                      have hRtLt : rootFin.val < P.nNodes := rootFin.isLt
-                      let dstNat := row.toNat * P.mEqs + colBV.toNat
-                      have hdstLt : dstNat < P.mEqs * P.mEqs := by
-                        have h1 : (row.toNat + 1) * P.mEqs ≤ P.mEqs * P.mEqs :=
-                          Nat.mul_le_mul_right _ (by omega)
-                        rw [Nat.add_mul, Nat.one_mul] at h1; dsimp only [dstNat]; omega
-                      have hPDrt : scrPtr + 512 +
-                          (4 * (BitVec.ofNat 32 P.nVars).setWidth 64 + 7 &&& ~~~7) +
-                          (BitVec.ofNat 32 P.nNodes).setWidth 64 * 16 +
-                          (BitVec.ofNat 32 P.mEqs).setWidth 64 * 16 +
-                          (BitVec.ofNat 32 (slvs1GetU32 ws wEq row.toNat)).setWidth 64 * 16 =
-                          dPtr + BitVec.ofNat 64 (16 * rootFin.val) := by
-                        rw [hRtEq]; exact ad_col_d_ptr scrPtr hPV hRtLt
-                      have hPJdst : scrPtr + 512 +
-                          (4 * (BitVec.ofNat 32 P.nVars).setWidth 64 + 7 &&& ~~~7) +
-                          (BitVec.ofNat 32 P.nNodes).setWidth 64 * 16 +
-                          (BitVec.ofNat 32 P.mEqs).setWidth 64 * 16 +
-                          (BitVec.ofNat 32 P.nNodes).setWidth 64 * 16 +
-                          (row * (BitVec.ofNat 32 P.mEqs).setWidth 64 + colBV) * 16 =
-                          jPtr + BitVec.ofNat 64 (16 * dstNat) :=
-                        ad_col_j_ptr scrPtr hPV row colBV
-                      obtain ⟨hL0, hS0c, hL1, hS1c, hL2, hS2c, hmCpy⟩ :=
-                        scr_copy_d_to_j (rt := rootFin.val) (dst := dstNat) hroF
-                          (by rw [hdL']; exact hRtLt) (by rw [hjL']; exact hdstLt) hm2'
-                      rw [← hPDrt] at hL0 hL1 hL2; rw [← hPJdst] at hS0c hS1c hS2c hL1 hL2
-                      refine ⟨_, by simpa using hL0, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                      refine ⟨by simpa using hS0c, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                      refine ⟨_, by simpa using hL1, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                      refine ⟨by simpa using hS1c, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                      refine ⟨_, by simpa using hL2, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                      refine ⟨by simpa using hS2c, ?_⟩
-                      have hrow1 : (row + 1).toNat = row.toNat + 1 := by
-                        rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                      sym =>
-                        fsteps_nogrp
-                        · tactic => rw [hrow1]; omega
-                        · tactic =>
-                            refine ⟨jWs'.set dstNat (dWs'.getD rootFin.val slvs2Fb64IndetWord),
-                              by rw [hrow1]; omega, by rw [List.length_set, hjL'],
-                              by rw [hPJdst]; exact hmCpy,
-                              fun r c hcLt => ?_, fun r hrLt => ?_⟩
-                            · have hne : r.val * P.mEqs + c.val ≠ dstNat := fun heq => by
-                                dsimp only [dstNat] at heq
-                                have hm1 := congrArg (· % P.mEqs) heq
-                                rw [Nat.mul_add_mod_self_right, Nat.mul_add_mod_self_right,
-                                  Nat.mod_eq_of_lt c.isLt, Nat.mod_eq_of_lt hcol] at hm1
-                                omega
-                              rw [fb64List_getD_set_ne hne]; exact hOldCols r c hcLt
-                            · rw [hrow1] at hrLt
-                              by_cases hre : r.val = row.toNat
-                              · have hrf : r = ⟨row.toNat, hrowLt⟩ := Fin.ext hre
-                                rw [hrf]
-                                exact fb64List_getD_set_self (by rw [hjL']; exact hdstLt)
-                              · have hne : r.val * P.mEqs + colBV.toNat ≠ dstNat := fun heq => by
-                                  dsimp only [dstNat] at heq
-                                  have hdiv := congrArg (· / P.mEqs) heq
-                                  have hmP : 0 < P.mEqs := by omega
-                                  rw [Nat.mul_comm r.val, Nat.mul_comm row.toNat,
-                                    Nat.mul_add_div hmP, Nat.mul_add_div hmP,
-                                    Nat.div_eq_of_lt hcol] at hdiv
-                                  omega
-                                rw [fb64List_getD_set_ne hne]; exact hCurCol r (by omega)
-                  · tactic =>
-                      have hrowEq : row.toNat = P.mEqs := by
-                        have hnot : ¬(row.toNat < P.mEqs % 2 ^ 32 % 2 ^ 64) := by assumption
-                        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnot; omega
-                      refine hQ 0#64 tmps' dWs' jWs' _ (by decide) (by decide)
-                        htL' hdL' hjL' hm2' (fun _ => ?_)
-                      refine ⟨fun r c hc => ?_, fun c hc => ?_⟩
-                      · by_cases hce : c.val = colBV.toNat
-                        · rw [hce, hCurCol r (by omega)]
-                          have hok := hAdPre' (P.eqRoots r) (P.eqRoots r).isLt
-                          exact ⟨hok.1, hok.2.1⟩
-                        · rw [hOldCols r c (by omega)]
-                          exact hJacPre.1 r c (by omega)
-                      · by_cases hce : c.val = colBV.toNat
-                        · have hcf : c = colFin := Fin.ext hce
-                          rw [hcf]
-                          exact ⟨dWs', hAdPre', fun r => hCurCol r (by omega)⟩
-                        · obtain ⟨dCol, hdColOk, hdColEq⟩ := hJacPre.2 c (by omega)
-                          exact ⟨dCol, hdColOk, fun r => by
-                            rw [hOldCols r c (by omega)]; exact hdColEq r⟩
-
-/-! ## 5. `slvs2_ad_jacobian_wp` (fn 49) -/
-
-private theorem jacColsOk_to_strict_and_slope {P : Slvs2Problem} (hPV : P.Valid)
-    {valWs jWs : List Fb64Word}
-    (hValOk : Slvs2ValPrefixOk P true valWs P.nNodes)
-    (hJac : Slvs2JacColsOk P valWs jWs P.mEqs) :
-    Slvs2DagStrictValIvOk P.toSlvs2Dag (slvs2BoxXIv P true) (slvs2Fb64ListToKrawIv valWs) ∧
-    ∃ slopeIv : Fin P.nNodes → Fin P.mEqs → KrawIv,
-      Slvs2DagSlopeIvOk P.toSlvs2Dag P.freeIdx (slvs2Fb64ListToKrawIv valWs) slopeIv ∧
-      ∀ row col : Fin P.mEqs,
-        slopeIv (P.eqRoots row) col =
-          fb64ToKrawIv (jWs.getD (row.val * P.mEqs + col.val) slvs2Fb64IndetWord) := by
-  have hcolEx : ∀ col : Fin P.mEqs,
-      ∃ dCol : List Fb64Word,
-        Slvs2AdPrefixOk P valWs dCol (P.freeIdx col) P.nNodes ∧
-        ∀ row : Fin P.mEqs,
-          jWs.getD (row.val * P.mEqs + col.val) slvs2Fb64IndetWord =
-            dCol.getD (P.eqRoots row).val slvs2Fb64IndetWord :=
-    fun col => hJac.2 col col.isLt
-  let dColFn : Fin P.mEqs → List Fb64Word := fun col => Classical.choose (hcolEx col)
-  have hdColSpec : ∀ col : Fin P.mEqs,
-      Slvs2AdPrefixOk P valWs (dColFn col) (P.freeIdx col) P.nNodes ∧
-      ∀ row : Fin P.mEqs,
-        jWs.getD (row.val * P.mEqs + col.val) slvs2Fb64IndetWord =
-          (dColFn col).getD (P.eqRoots row).val slvs2Fb64IndetWord :=
-    fun col => Classical.choose_spec (hcolEx col)
-  have h0Col : Fin P.mEqs := ⟨0, by have := hPV.hmEqs; omega⟩
-  have hDagVal := slvs2ValPrefixOk_full_to_dagValIvOk hValOk
-  refine ⟨fun i => ?_, fun k col => slvs2Fb64ListToKrawIv (dColFn col) k,
-    fun i col => ?_, fun row col => ?_⟩
-  · have hv := hDagVal i
-    dsimp only [Slvs2Problem.toSlvs2Dag] at hv ⊢
-    cases hop : (P.nodes i).op <;> rw [hop] at hv
-    · exact hv
-    · exact hv
-    · exact hv
-    · exact hv
-    · exact hv
-    · exact hv
-    · exact hv
-    · intro ha
-      have hslope0 := ((hdColSpec h0Col).1 i i.isLt).2.2
-      rw [hop] at hslope0
-      exact ⟨(hslope0 ha).1, (hv ha).2⟩
-    · exact hv
-    · exact hv
-    · exact hv
-    · exact hv
-    · exact hv
-  · have hslope := ((hdColSpec col).1 i i.isLt).2.2
-    dsimp only [Slvs2Problem.toSlvs2Dag]
-    cases hop : (P.nodes i).op <;> rw [hop] at hslope
-    · exact hslope
-    · exact hslope
-    · exact hslope
-    · exact hslope
-    · exact hslope
-    · exact hslope
-    · exact hslope
-    · exact fun ha => (hslope ha).2
-    · exact hslope
-    · exact hslope
-    · exact hslope
-    · exact hslope
-    · exact hslope
-  · unfold slvs2Fb64ListToKrawIv
-    rw [(hdColSpec col).2 row]
+    ∀ xs m Q X, slvs2AdColumnSpec xs m Q X → Func.wp Γ slvs2_ad_column.body xs m Q X :=
+  slvsKraw_ad_column_v2_wp Γ hAdNode
 
 public theorem slvs2_ad_jacobian_wp (Γ : Env)
     (hAdCol : Γ.Has "slvs2_ad_column" slvs2AdColumnSpec) :
-    ∀ xs m Q X, slvs2AdJacobianSpec xs m Q X → Func.wp Γ slvs2_ad_jacobian.body xs m Q X := by
-  dsimp [slvs2_ad_jacobian]
-  rintro ⟨inPtr, scrPtr, ⟨⟩⟩ m Q X
-    ⟨ws, P, tmps, valWs, resWs, dWs, jWs, v2fWs, R, hm, hV, hroF, hLens, hValOk, hQ⟩
-  unfold Func.wp slvs2_ad_jacobian_body
-  have hPV := validInput_valid hV
-  have hE := slvs2_validInput_extract hV
-  have hWB := slvs1_valid_word_bounds hV
-  have hme := hPV.hmEqs; unfold slvs2MaxEqs at hme
-  have hdL : dWs.length = P.nNodes := (hLens.2.2.2.2 hroF).1
-  have hjL : jWs.length = P.mEqs * P.mEqs := (hLens.2.2.2.2 hroF).2
-  have hmIn : (array64 inPtr ws ⋆ (Slvs2ScrMem scrPtr P tmps v2fWs valWs resWs dWs jWs ⋆ R)) m :=
-    by fperm hm
-  have hLdMe := inBuf_load_u32 (j := 4) (by omega) hmIn
-  rw [← hE.2.2.2.2.1] at hLdMe
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine ⟨_, by simpa using hLdMe, ?_⟩; sym => fsteps_nogrp; ftactic =>
-      floop_inv
-        (inv := fun (col, ()) ml =>
-          ∃ (tmps' dWs' jWs' : List Fb64Word),
-            col.toNat ≤ P.mEqs ∧
-            tmps'.length = slvs2TmpBalls ∧
-            dWs'.length = P.nNodes ∧
-            jWs'.length = P.mEqs * P.mEqs ∧
-            (array64 inPtr ws ⋆
-              Slvs2ScrMem scrPtr P tmps' v2fWs valWs resWs dWs' jWs' ⋆ R) ml ∧
-            Slvs2JacColsOk P valWs jWs' col.toNat)
-        (μ := fun (col, ()) => P.mEqs - col.toNat)
-      · fjump
-        exact ⟨tmps, dWs, jWs, Nat.zero_le _, hLens.1, hdL, hjL, hm,
-          ⟨fun _ _ hc => by change _ < 0 at hc; omega,
-           fun _ hc => by change _ < 0 at hc; omega⟩⟩
-      · rename_i ih tmps' dWs' jWs' hcolLe htL' hdL' hjL' hm' hJac'
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hcolLt : col.toNat < P.mEqs := by
-                have hlt : col.toNat < P.mEqs % 2 ^ 32 % 2 ^ 64 := by assumption
-                rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-              have hLens' : Slvs2ScrLens P tmps' v2fWs valWs resWs dWs' jWs' :=
-                ⟨htL', hLens.2.1, hLens.2.2.1, hLens.2.2.2.1, fun _ => ⟨hdL', hjL'⟩⟩
-              apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              refine hAdCol _ _ _ X ⟨ws, P, tmps', valWs, resWs, dWs', jWs', v2fWs, R,
-                hm', hV, hroF, hLens', hcolLt, hValOk, hJac',
-                fun rc tmps'' dWs'' jWs'' m'' hNe1 hNe2 htL'' hdL'' hjL'' hm'' hOk => ?_⟩
-              sym =>
-                fsteps_nogrp
-                · tactic =>
-                    exact hQ rc tmps'' dWs'' jWs'' m'' hNe1 hNe2 htL'' hdL'' hjL'' hm''
-                      (fun h0 => absurd h0 hc)
-                · tactic =>
-                    have hc1 : (col + 1).toNat = col.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rw [hc1]; omega
-                · tactic =>
-                    have hrc0 : rc = 0#64 := hc
-                    have hc1 : (col + 1).toNat = col.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    exact ⟨tmps'', dWs'', jWs'', by rw [hc1]; omega, htL'', hdL'', hjL'', hm'',
-                      by rw [hc1]; exact hOk hrc0⟩
-          · tactic =>
-              have hcolEq : col.toNat = P.mEqs := by
-                have hnot : ¬(col.toNat < P.mEqs % 2 ^ 32 % 2 ^ 64) := by assumption
-                rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnot; omega
-              rw [hcolEq] at hJac'
-              have ⟨hStrict, hSlope⟩ := jacColsOk_to_strict_and_slope hPV hValOk hJac'
-              exact hQ 0#64 tmps' dWs' jWs' _ (by decide) (by decide) htL' hdL' hjL' hm'
-                (fun _ => ⟨hJac', hStrict, hSlope⟩)
+    ∀ xs m Q X, slvs2AdJacobianSpec xs m Q X → Func.wp Γ slvs2_ad_jacobian.body xs m Q X :=
+  slvsKraw_ad_jacobian_v2_wp Γ hAdCol
 
 #assert_std3 slvs2_ad_trig_node_wp
 #assert_std3 slvs2_ad_node_wp

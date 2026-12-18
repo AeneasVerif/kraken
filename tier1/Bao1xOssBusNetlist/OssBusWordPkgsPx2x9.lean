@@ -16,7 +16,6 @@ Pure `<= std3` (`0` host images, `0` `MetaM`) `pxbar2x9Cert`
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace Bao1xOssBusNetlist.OssBusWordPkgs
 
@@ -44,14 +43,11 @@ public section
   ⟨#[fnPxSFifo, fnPxAddr9Rd, fnPxAddr9Wr, fnPxSRegRd, fnPxSRegWr,
      fnPxMRdS2, fnPxMWrS2, fnPx2x9Wr, fnPx2x9Rd, fnPx2x9Top]⟩
 
-set_option maxHeartbeats 700000 in
-private theorem fnPx2x9Wr_u32 : modWordFnWordsU32 fnPx2x9Wr = true := rfl
+private theorem fnPx2x9Wr_u32 : modWordFnWordsU32 fnPx2x9Wr = true := by decide +kernel
 
-set_option maxHeartbeats 700000 in
-private theorem fnPx2x9Rd_u32 : modWordFnWordsU32 fnPx2x9Rd = true := rfl
+private theorem fnPx2x9Rd_u32 : modWordFnWordsU32 fnPx2x9Rd = true := by decide +kernel
 
-set_option maxHeartbeats 700000 in
-private theorem fnPx2x9Top_u32 : modWordFnWordsU32 fnPx2x9Top = true := rfl
+private theorem fnPx2x9Top_u32 : modWordFnWordsU32 fnPx2x9Top = true := by decide +kernel
 
 private theorem px2x9_calleesOk :
     CalleesOk pkgPxbar2x9 9 px2x9TopCallees
@@ -106,21 +102,17 @@ def pxbar2x9Cert : OssModWordCert pkgPxbar2x9 qOssPxbar2x9Bio where
   callees := px2x9TopCallees
   hRoot := rfl
   hCallees := px2x9_calleesOk
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgPxbar2x9 (by decide) fun f hf => by
-    change f ∈ [fnPxSFifo, fnPxAddr9Rd, fnPxAddr9Wr, fnPxSRegRd, fnPxSRegWr,
-      fnPxMRdS2, fnPxMWrS2, fnPx2x9Wr, fnPx2x9Rd, fnPx2x9Top] at hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact fnPxSFifo_u32
-    · exact fnPxAddr9Rd_u32
-    · exact fnPxAddr9Wr_u32
-    · exact fnPxSRegRd_u32
-    · exact fnPxSRegWr_u32
-    · exact fnPxMRdS2_u32
-    · exact fnPxMWrS2_u32
-    · exact fnPx2x9Wr_u32
-    · exact fnPx2x9Rd_u32
-    · exact fnPx2x9Top_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgPxbar2x9 (by decide)
+    (List.forall_mem_cons.mpr ⟨fnPxSFifo_u32,
+     List.forall_mem_cons.mpr ⟨fnPxAddr9Rd_u32,
+     List.forall_mem_cons.mpr ⟨fnPxAddr9Wr_u32,
+     List.forall_mem_cons.mpr ⟨fnPxSRegRd_u32,
+     List.forall_mem_cons.mpr ⟨fnPxSRegWr_u32,
+     List.forall_mem_cons.mpr ⟨fnPxMRdS2_u32,
+     List.forall_mem_cons.mpr ⟨fnPxMWrS2_u32,
+     List.forall_mem_cons.mpr ⟨fnPx2x9Wr_u32,
+     List.forall_mem_cons.mpr ⟨fnPx2x9Rd_u32,
+     List.forall_mem_cons.mpr ⟨fnPx2x9Top_u32, List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩)
 
 #assert_std3 pxbar2x9Cert
 

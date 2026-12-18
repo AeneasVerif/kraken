@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.Tier2BlockConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.DualGapTermination
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.Convex.Tier2DualGapTermination`: Pure Tier-0 Tier-2 Dual-Gap Termination (`<= std3`)

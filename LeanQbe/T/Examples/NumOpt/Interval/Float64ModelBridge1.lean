@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64Rat
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.Float64ModelBridge1`: Bit-Level ↔ `UnpackedFloat` & Master `roundWithAccuracy`

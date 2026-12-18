@@ -17,7 +17,7 @@ public import LeanQbe.T.Examples.BoringSsl.Spec.Core
 # Canonical Specifications for BoringSSL Keccak-f[1600] & FIPS 202 (`Spec.Crypto.Fipsmodule.Keccak`)
 
 Pure `[P-Spec]` specification module (`0` theorems, `0` `meta import`, `0` `Proof.*`/`Src.Crypto.*`
-imports) for all `9` C++0 functions in `Src/Crypto/Fipsmodule/Keccak/Keccak.lean` (upstream
+imports) for all `12` C++0 functions in `Src/Crypto/Fipsmodule/Keccak/Keccak.lean` (upstream
 `crypto/fipsmodule/keccak/keccak.cc.inc`):
 1. Exact `.rodata` table layout predicate `KeccakRoMem` (`k_keccak_rc`, `k_keccak_pi_idx`,
    `k_keccak_rho_rot`).
@@ -25,7 +25,7 @@ imports) for all `9` C++0 functions in `Src/Crypto/Fipsmodule/Keccak/Keccak.lean
    `keccakSqueezeStream`) tied directly to `Ref.MlKem768.{keccakF1600, keccakSponge}`.
 3. Exact `240`-byte `BSSL_KECCAK_CTX` spatial predicates (`BsslKeccakCtxRawMem`,
    `BsslKeccakAbsorbCtxMem`, `BsslKeccakSqueezeCtxMem`).
-4. Canonical `: Spec` contracts for all `9` Keccak functions (`keccak_rotl64`,
+4. Canonical `: Spec` contracts for all `12` Keccak functions (`keccak_rotl64`,
    `bssl_keccak_f1600`, `bssl_keccak_init`, `keccak_xor_bytes`, `keccak_read_bytes`,
    `bssl_keccak_absorb`, `keccak_finalize`, `bssl_keccak_squeeze`, `bssl_keccak_oneshot`).
 -/

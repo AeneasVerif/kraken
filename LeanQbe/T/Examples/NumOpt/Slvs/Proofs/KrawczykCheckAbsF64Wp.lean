@@ -942,117 +942,120 @@ private theorem slvsAbsHiModelQbe_eq {u e : BitVec 64}
 private theorem abs_hi_post_of_eq {u : Nat} {e : Int} {a b : BitVec 64}
     (heq : a = b) (hb : AbsHiPost u e b) : AbsHiPost u e a := heq ▸ hb
 
+private theorem wp_let_eq {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
+    (op : Op Val ts) (k : Tup Val ts → Expr Val Cont rs) (m : Mem 64) :
+    wp Γ Q X (.let_ op k) m = op.wp (fun r => wp Γ Q X (k r) m) := rfl
+
+private theorem wp_load_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (t : Ty) (a : Arg Val i64) (k : Val t → Expr Val Cont rs) (m : Mem 64) :
+    wp Γ Q X (.load t a k) m = (∃ v, loadVal m t a.val = some v ∧ wp Γ Q X (k v) m) := rfl
+
+private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (c : Arg Val .bool) (t e : Expr Val Cont rs) (m : Mem 64) :
+    wp Γ Q X (.jnz c t e) m = ((c.val = true → wp Γ Q X t m) ∧ (c.val = false → wp Γ Q X e m)) :=
+  rfl
+
+private theorem wp_ret_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (vs : Tup (Arg Val) rs) (m : Mem 64) :
+    wp Γ Q X (.ret vs) m = Q (vals vs) m := rfl
+
 /-! ## 3. `slvs_ball_abs_hi_f64_bits_wp` (fn 17) -/
 
 public theorem slvs_ball_abs_hi_f64_bits_wp (Γ : Env) :
     ∀ xs m Q X, slvsBallAbsHiF64BitsSpec xs m Q X →
       Func.wp Γ slvs_ball_abs_hi_f64_bits.body xs m Q X := by
   dsimp [slvs_ball_abs_hi_f64_bits]
-  rintro ⟨aPtr, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, hldR, hldE, hWfA⟩, _, hQ⟩
-  unfold Func.wp slvs_ball_abs_hi_f64_bits_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine ⟨_, hldR, ?_⟩
+  rintro ⟨aPtr, ⟨⟩⟩ m Q X ⟨wa, R, ⟨hldM, hldR, hldE, hWfA⟩, hRm, hQ⟩
+  dsimp only [Func.wp, slvs_ball_abs_hi_f64_bits_body, wp_let_eq, wp_load_eq, wp_jnz_eq,
+    wp_ret_eq, Op.wp, OpCode.wp, lift2, lift1, liftCmp, CmpOp.evalBits, vals, Arg.val]
+  refine ⟨_, hldR, fun hInd => ?_, fun hNotInd => ?_⟩
+  · exact hQ _ (fun _ => by decide) (fun hne => absurd (of_decide_eq_true hInd) hne)
+  · have hfin : wa.rad_m ≠ fb64IndetRad := of_decide_eq_false hNotInd
+    have hwfF := hWfA.resolve_left hfin
+    have hmaxMid : wa.mid_m.toInt.natAbs < 2 ^ 60 := by
+      have h := hwfF.1; unfold fb64MaxMid at h
+      have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
+      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
+    have hmaxRad : wa.rad_m.toNat < 2 ^ 30 := by
+      have h := hwfF.2.1; unfold fb64MaxRad at h; omega
+    have hmaxExp : wa.exp.toInt.natAbs ≤ 2 ^ 29 := by
+      have h := hwfF.2.2; unfold fb64MaxExp at h
+      have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
+      rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
+    have hsext : (wa.exp.signExtend 64).toInt = wa.exp.toInt :=
+      BitVec.toInt_signExtend_of_le (by decide)
+    have hrN : (wa.rad_m.setWidth 64).toNat = wa.rad_m.toNat :=
+      bv32_setWidth64_toNat wa.rad_m
+    have habsN : (if wa.mid_m.toInt < 0 then 0#64 - wa.mid_m else wa.mid_m).toNat =
+        wa.mid_m.toInt.natAbs :=
+      slvs_bv64_abs_toNat wa.mid_m (Nat.lt_trans hmaxMid (by decide))
+    refine ⟨_, hldM, _, hldE, ?_⟩
+    let amBV := if wa.mid_m.toInt < 0 then 0#64 - wa.mid_m else wa.mid_m
+    let uBV := amBV + wa.rad_m.setWidth 64
+    have huLt61 : uBV.toNat < 2 ^ 61 := by
+      have hsum : wa.mid_m.toInt.natAbs + wa.rad_m.toNat < 2 ^ 61 :=
+        Nat.lt_trans (Nat.add_lt_add hmaxMid hmaxRad) (by decide)
+      dsimp only [uBV, amBV]
+      rwa [BitVec.toNat_add, habsN, hrN, Nat.mod_eq_of_lt (Nat.lt_trans hsum (by decide))]
+    have huN : uBV.toNat = wa.mid_m.toInt.natAbs + wa.rad_m.toNat := by
+      have hsum : wa.mid_m.toInt.natAbs + wa.rad_m.toNat < 2 ^ 64 :=
+        Nat.lt_trans (Nat.add_lt_add hmaxMid hmaxRad) (by decide)
+      dsimp only [uBV, amBV]
+      rw [BitVec.toNat_add, habsN, hrN, Nat.mod_eq_of_lt hsum]
+    have hSound : AbsHiPost (wa.mid_m.toInt.natAbs + wa.rad_m.toNat) wa.exp.toInt
+        (slvsAbsHiModelQbe uBV (wa.exp.signExtend 64)) := by
+      have h := slvsAbsHiModel_sound (u := uBV) (e := wa.exp.signExtend 64)
+        huLt61 (by rw [hsext]; exact hmaxExp)
+      rw [← slvsAbsHiModelQbe_eq huLt61 (by rw [hsext]; exact hmaxExp)] at h
+      rw [huN, hsext] at h; exact h
+    refine wp_join1_pure amBV ?_ (fun J hJ => ?_)
+    · intro _
+      have hQ' : ∀ r : BitVec 64,
+          r = slvsAbsHiModelQbe (amBV + wa.rad_m.setWidth 64) (wa.exp.signExtend 64) →
+          Q (r, ()) m :=
+        fun r hr => hQ r (fun h => absurd h hfin) (fun _ => abs_hi_post_of_eq hr hSound)
+      generalize wa.rad_m = r32 at hQ' ⊢
+      generalize wa.exp.signExtend 64 = eBV at hQ' ⊢
+      clear_value uBV amBV
+      clear uBV hSound huLt61 hmaxMid hmaxRad hmaxExp hsext hrN
+        habsN hwfF hWfA huN hQ hldM hldR hldE hfin hNotInd hRm wa R aPtr
       sym =>
-        fsteps_nogrp
-        · tactic => intro _; decide
-        · tactic => intro hne; exact absurd hc hne
-        · ftactic =>
-            have hfin : wa.rad_m ≠ fb64IndetRad := hc
-            have hwfF := hWfA.resolve_left hfin
-            have hmaxMid : wa.mid_m.toInt.natAbs < 2 ^ 60 := by
-              have h := hwfF.1; unfold fb64MaxMid at h
-              have h1 : ((1 <<< 60 : Int) - 1) = 2 ^ 60 - 1 := by decide
-              rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-            have hmaxRad : wa.rad_m.toNat < 2 ^ 30 := by
-              have h := hwfF.2.1; unfold fb64MaxRad at h; omega
-            have hmaxExp : wa.exp.toInt.natAbs ≤ 2 ^ 29 := by
-              have h := hwfF.2.2; unfold fb64MaxExp at h
-              have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-              rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-            have hsext : (wa.exp.signExtend 64).toInt = wa.exp.toInt :=
-              BitVec.toInt_signExtend_of_le (by decide)
-            have hrN : (wa.rad_m.setWidth 64).toNat = wa.rad_m.toNat :=
-              bv32_setWidth64_toNat wa.rad_m
-            have h263 : (2 ^ 63 : Nat) = 9223372036854775808 := by decide
-            have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-            have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide
-            have h261 : (2 ^ 61 : Nat) = 2305843009213693952 := by decide
-            have habsN : (if wa.mid_m.toInt < 0 then 0#64 - wa.mid_m else wa.mid_m).toNat =
-                wa.mid_m.toInt.natAbs := slvs_bv64_abs_toNat wa.mid_m (by omega)
-            refine ⟨_, hldM, ?_⟩
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine ⟨_, hldE, ?_⟩
-                let amBV := if wa.mid_m.toInt < 0 then 0#64 - wa.mid_m else wa.mid_m
-                let uBV := amBV + wa.rad_m.setWidth 64
-                have huN : uBV.toNat = wa.mid_m.toInt.natAbs + wa.rad_m.toNat := by
-                  dsimp only [uBV, amBV]
-                  rw [BitVec.toNat_add, habsN, hrN, Nat.mod_eq_of_lt (by omega)]
-                have hSound : AbsHiPost (wa.mid_m.toInt.natAbs + wa.rad_m.toNat) wa.exp.toInt
-                    (slvsAbsHiModelQbe uBV (wa.exp.signExtend 64)) := by
-                  have h := slvsAbsHiModel_sound (u := uBV) (e := wa.exp.signExtend 64)
-                    (by omega) (by rw [hsext]; exact hmaxExp)
-                  rw [← slvsAbsHiModelQbe_eq (by omega) (by rw [hsext]; exact hmaxExp)] at h
-                  rw [huN, hsext] at h; exact h
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    refine wp_join1_pure amBV ?_ (fun J hJ => ?_)
-                    · intro _
-                      sym =>
-                        fsteps
-                        all_goals tactic =>
-                          first
-                          | (intro h; exact absurd h hfin)
-                          | (intro _
-                             refine abs_hi_post_of_eq ?_ hSound
-                             clear hSound hmaxMid hmaxRad hmaxExp hsext hrN h263 h264 h260 h261
-                               habsN hwfF hWfA huN hQ hldM hldR hldE hfin
-                             have hm1074 : BitVec.ofInt 64 (-1074) = 18446744073709550542#64 := by
-                               decide
-                             have hm1022 : BitVec.ofInt 64 (-1022) = 18446744073709550594#64 := by
-                               decide
-                             unfold slvsAbsHiModelQbe
-                             try simp only [uBV] at *
-                             try simp only [hm1074] at *
-                             try simp only [hm1022] at *
-                             try simp only [beq_iff_eq] at *
-                             clear_value amBV
-                             try simp_all only
-                             try unfold slvsAbsHiNormalQbe
-                             try unfold slvsAbsHiSubnormQbe
-                             try simp only [BitVec.le_def] at *
-                             try simp only [bne_iff_ne] at *
-                             try simp only [nat_mod_2p64_mod_64] at *
-                             try simp only [nat_ushr_mod_2p64] at *
-                             try simp_all
-                             try simp only [nat_ushr_mod_2p64] at *
-                             try simp_all
-                             first
-                             | done
-                             | (intro h; exfalso; omega)
-                             | (split <;> first
-                                | (exfalso; omega)
-                                | (split <;> first | (exfalso; omega) | rfl)
-                                | rfl)
-                             | rfl)
-                    · sym =>
-                        fsteps
-                        · tactic =>
-                            have hneg : wa.mid_m.toInt < 0 :=
-                              BitVec.slt_iff_toInt_lt.mp (by assumption)
-                            have heq : 0#64 - wa.mid_m = amBV := (ite_eq_left hneg).symm
-                            simpa [heq] using hJ
-                        · tactic =>
-                            have hnn : ¬(wa.mid_m.toInt < 0) := fun h =>
-                              Bool.false_ne_true
-                                ((by assumption : wa.mid_m.slt 0#64 = false).symm.trans
-                                  (BitVec.slt_iff_toInt_lt.mpr h))
-                            have heq : wa.mid_m = amBV := (ite_eq_right hnn).symm
-                            simpa [heq] using hJ
+        fsteps
+        all_goals tactic =>
+          clear hQ' Q m
+          have hm1074 : BitVec.ofInt 64 (-1074) = 18446744073709550542#64 := by decide
+          have hm1022 : BitVec.ofInt 64 (-1022) = 18446744073709550594#64 := by decide
+          unfold slvsAbsHiModelQbe
+          try simp only [hm1074] at *
+          try simp only [hm1022] at *
+          try simp only [beq_iff_eq] at *
+          try simp_all only
+          try unfold slvsAbsHiNormalQbe
+          try unfold slvsAbsHiSubnormQbe
+          try simp only [BitVec.le_def] at *
+          try simp only [bne_iff_ne] at *
+          try simp only [nat_mod_2p64_mod_64] at *
+          try simp only [nat_ushr_mod_2p64] at *
+          try simp_all
+          try simp only [nat_ushr_mod_2p64] at *
+          try simp_all
+          first
+          | done
+          | (intro h; exfalso; omega)
+          | (split <;> first
+             | (exfalso; omega)
+             | (split <;> first | (exfalso; omega) | rfl)
+             | rfl)
+          | rfl
+    · dsimp only [wp, Op.wp, OpCode.wp, lift2, lift1, liftCmp, CmpOp.evalBits, vals, Arg.val]
+      refine ⟨fun hlt => ?_, fun hge => ?_⟩
+      · have hneg : wa.mid_m.toInt < 0 := BitVec.slt_iff_toInt_lt.mp hlt
+        have heq : (0 : BitVec 64) - wa.mid_m = amBV := (ite_eq_left hneg).symm
+        rw [heq]; exact hJ
+      · have hnn : ¬(wa.mid_m.toInt < 0) := fun h =>
+          Bool.false_ne_true (hge.symm.trans (BitVec.slt_iff_toInt_lt.mpr h))
+        have heq : wa.mid_m = amBV := (ite_eq_right hnn).symm
+        rw [heq]; exact hJ
 
 #assert_std3 slvs_ball_abs_hi_f64_bits_wp
 

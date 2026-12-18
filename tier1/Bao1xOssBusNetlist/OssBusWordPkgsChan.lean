@@ -24,7 +24,6 @@ and `BioChanDeadBitsInv`.
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace Bao1xOssBusNetlist.OssBusWordPkgs
 
@@ -57,15 +56,14 @@ public section
 @[expose] def fnAhbToApb : ModWordFn := flattenModQSeq [] qOssAhbToApb
 @[expose] def pkgAhbToApb : ModWordPkg := ⟨#[fnAhbToApb]⟩
 
-private theorem fnAhbToApb_u32 : modWordFnWordsU32 fnAhbToApb = true := rfl
+private theorem fnAhbToApb_u32 : modWordFnWordsU32 fnAhbToApb = true := by decide +kernel
 
 def ossAhbToApbCert : OssModWordCert pkgAhbToApb qOssAhbToApb where
   callees := []
   hRoot := rfl
   hCallees := trivial
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgAhbToApb (by decide) fun f hf => by
-    have : f = fnAhbToApb := by simpa [pkgAhbToApb] using hf
-    subst this; exact fnAhbToApb_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgAhbToApb (by decide)
+    (List.forall_mem_cons.mpr ⟨fnAhbToApb_u32, List.forall_mem_nil _⟩)
 
 @[expose] def fnApbMux16 : ModWordFn := flattenModQFnsOpt [] qApbMux16.body
 @[expose] def bioMuxCallees : List (Option Nat) :=
@@ -73,8 +71,8 @@ def ossAhbToApbCert : OssModWordCert pkgAhbToApb qOssAhbToApb where
 @[expose] def fnBioMux : ModWordFn := flattenModQSeq bioMuxCallees qOssAhbToApbBioMux
 @[expose] def pkgBioMux : ModWordPkg := ⟨#[fnApbMux16, fnAhbToApb, fnBioMux]⟩
 
-private theorem fnApbMux16_u32 : modWordFnWordsU32 fnApbMux16 = true := rfl
-private theorem fnBioMux_u32 : modWordFnWordsU32 fnBioMux = true := rfl
+private theorem fnApbMux16_u32 : modWordFnWordsU32 fnApbMux16 = true := by decide +kernel
+private theorem fnBioMux_u32 : modWordFnWordsU32 fnBioMux = true := by decide +kernel
 
 private theorem bioMux_calleesOk :
     CalleesOk pkgBioMux 2 bioMuxCallees (qOssAhbToApbBioMux.step QType.interp QType.interpFn) := by
@@ -90,37 +88,32 @@ def ossAhbToApbBioMuxCert : OssModWordCert pkgBioMux qOssAhbToApbBioMux where
   callees := bioMuxCallees
   hRoot := rfl
   hCallees := bioMux_calleesOk
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgBioMux (by decide) fun f hf => by
-    change f ∈ [fnApbMux16, fnAhbToApb, fnBioMux] at hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl
-    · exact fnApbMux16_u32
-    · exact fnAhbToApb_u32
-    · exact fnBioMux_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgBioMux (by decide)
+    (List.forall_mem_cons.mpr ⟨fnApbMux16_u32,
+     List.forall_mem_cons.mpr ⟨fnAhbToApb_u32,
+     List.forall_mem_cons.mpr ⟨fnBioMux_u32, List.forall_mem_nil _⟩⟩⟩)
 
 @[expose] def fnSyncB0 : ModWordFn := flattenModQSeq [] qOssAhbToAhbSyncB0
 @[expose] def pkgSyncB0 : ModWordPkg := ⟨#[fnSyncB0]⟩
-private theorem fnSyncB0_u32 : modWordFnWordsU32 fnSyncB0 = true := rfl
+private theorem fnSyncB0_u32 : modWordFnWordsU32 fnSyncB0 = true := by decide +kernel
 
 def ossAhbToAhbSyncB0Cert : OssModWordCert pkgSyncB0 qOssAhbToAhbSyncB0 where
   callees := []
   hRoot := rfl
   hCallees := trivial
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgSyncB0 (by decide) fun f hf => by
-    have : f = fnSyncB0 := by simpa [pkgSyncB0] using hf
-    subst this; exact fnSyncB0_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgSyncB0 (by decide)
+    (List.forall_mem_cons.mpr ⟨fnSyncB0_u32, List.forall_mem_nil _⟩)
 
 @[expose] def fnSyncB1 : ModWordFn := flattenModQSeq [] qOssAhbToAhbSync
 @[expose] def pkgSyncB1 : ModWordPkg := ⟨#[fnSyncB1]⟩
-private theorem fnSyncB1_u32 : modWordFnWordsU32 fnSyncB1 = true := rfl
+private theorem fnSyncB1_u32 : modWordFnWordsU32 fnSyncB1 = true := by decide +kernel
 
 def ossAhbToAhbSyncB1Cert : OssModWordCert pkgSyncB1 qOssAhbToAhbSync where
   callees := []
   hRoot := rfl
   hCallees := trivial
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgSyncB1 (by decide) fun f hf => by
-    have : f = fnSyncB1 := by simpa [pkgSyncB1] using hf
-    subst this; exact fnSyncB1_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgSyncB1 (by decide)
+    (List.forall_mem_cons.mpr ⟨fnSyncB1_u32, List.forall_mem_nil _⟩)
 
 /-! ## 2. Channel Modules (`qAxilCdc`, `qAxi2Ahb`, `qBioChannel 0x124000#24`) -/
 
@@ -131,9 +124,9 @@ def ossAhbToAhbSyncB1Cert : OssModWordCert pkgSyncB1 qOssAhbToAhbSync where
 @[expose] def fnAxilCdc : ModWordFn := flattenModQSeq cdcCallees qAxilCdc
 @[expose] def pkgAxilCdc : ModWordPkg := ⟨#[fnCdcWr, fnCdcRd, fnAxilCdc]⟩
 
-private theorem fnCdcWr_u32 : modWordFnWordsU32 fnCdcWr = true := rfl
-private theorem fnCdcRd_u32 : modWordFnWordsU32 fnCdcRd = true := rfl
-private theorem fnAxilCdc_u32 : modWordFnWordsU32 fnAxilCdc = true := rfl
+private theorem fnCdcWr_u32 : modWordFnWordsU32 fnCdcWr = true := by decide +kernel
+private theorem fnCdcRd_u32 : modWordFnWordsU32 fnCdcRd = true := by decide +kernel
+private theorem fnAxilCdc_u32 : modWordFnWordsU32 fnAxilCdc = true := by decide +kernel
 
 private theorem axilCdc_calleesOk :
     CalleesOk pkgAxilCdc 2 cdcCallees (qAxilCdc.step QType.interp QType.interpFn) := by
@@ -149,13 +142,10 @@ def axilCdcCert : OssModWordCert pkgAxilCdc qAxilCdc where
   callees := cdcCallees
   hRoot := rfl
   hCallees := axilCdc_calleesOk
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgAxilCdc (by decide) fun f hf => by
-    change f ∈ [fnCdcWr, fnCdcRd, fnAxilCdc] at hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl
-    · exact fnCdcWr_u32
-    · exact fnCdcRd_u32
-    · exact fnAxilCdc_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgAxilCdc (by decide)
+    (List.forall_mem_cons.mpr ⟨fnCdcWr_u32,
+     List.forall_mem_cons.mpr ⟨fnCdcRd_u32,
+     List.forall_mem_cons.mpr ⟨fnAxilCdc_u32, List.forall_mem_nil _⟩⟩⟩)
 
 @[expose] def fnPrgen32 : ModWordFn := flattenModQFnsOpt [] qPrgenFifo32Next.body
 @[expose] def fnPrgen38 : ModWordFn := flattenModQFnsOpt [] qPrgenFifo38Next.body
@@ -172,13 +162,13 @@ def axilCdcCert : OssModWordCert pkgAxilCdc qAxilCdc where
 @[expose] def pkgAxi2Ahb : ModWordPkg :=
   ⟨#[fnPrgen32, fnPrgen38, fnA2aCmd, fnA2aCtrl, fnA2aWr, fnA2aRd, fnAxi2Ahb]⟩
 
-private theorem fnPrgen32_u32 : modWordFnWordsU32 fnPrgen32 = true := rfl
-private theorem fnPrgen38_u32 : modWordFnWordsU32 fnPrgen38 = true := rfl
-private theorem fnA2aCmd_u32  : modWordFnWordsU32 fnA2aCmd = true := rfl
-private theorem fnA2aCtrl_u32 : modWordFnWordsU32 fnA2aCtrl = true := rfl
-private theorem fnA2aWr_u32   : modWordFnWordsU32 fnA2aWr = true := rfl
-private theorem fnA2aRd_u32   : modWordFnWordsU32 fnA2aRd = true := rfl
-private theorem fnAxi2Ahb_u32 : modWordFnWordsU32 fnAxi2Ahb = true := rfl
+private theorem fnPrgen32_u32 : modWordFnWordsU32 fnPrgen32 = true := by decide +kernel
+private theorem fnPrgen38_u32 : modWordFnWordsU32 fnPrgen38 = true := by decide +kernel
+private theorem fnA2aCmd_u32  : modWordFnWordsU32 fnA2aCmd = true := by decide +kernel
+private theorem fnA2aCtrl_u32 : modWordFnWordsU32 fnA2aCtrl = true := by decide +kernel
+private theorem fnA2aWr_u32   : modWordFnWordsU32 fnA2aWr = true := by decide +kernel
+private theorem fnA2aRd_u32   : modWordFnWordsU32 fnA2aRd = true := by decide +kernel
+private theorem fnAxi2Ahb_u32 : modWordFnWordsU32 fnAxi2Ahb = true := by decide +kernel
 
 private theorem axi2Ahb_calleesOk :
     CalleesOk pkgAxi2Ahb 6 a2aCallees (qAxi2Ahb.step QType.interp QType.interpFn) := by
@@ -218,17 +208,14 @@ def axi2AhbCert : OssModWordCert pkgAxi2Ahb qAxi2Ahb where
   callees := a2aCallees
   hRoot := rfl
   hCallees := axi2Ahb_calleesOk
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgAxi2Ahb (by decide) fun f hf => by
-    change f ∈ [fnPrgen32, fnPrgen38, fnA2aCmd, fnA2aCtrl, fnA2aWr, fnA2aRd, fnAxi2Ahb] at hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact fnPrgen32_u32
-    · exact fnPrgen38_u32
-    · exact fnA2aCmd_u32
-    · exact fnA2aCtrl_u32
-    · exact fnA2aWr_u32
-    · exact fnA2aRd_u32
-    · exact fnAxi2Ahb_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgAxi2Ahb (by decide)
+    (List.forall_mem_cons.mpr ⟨fnPrgen32_u32,
+     List.forall_mem_cons.mpr ⟨fnPrgen38_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aCmd_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aCtrl_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aWr_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aRd_u32,
+     List.forall_mem_cons.mpr ⟨fnAxi2Ahb_u32, List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩)
 
 @[expose] def fnCdcOut : ModWordFn := flattenModQFnsOpt [] qAxilCdcOut.body
 @[expose] def fnA2aOut : ModWordFn := flattenModQFnsOpt [] qAxi2AhbOut.body
@@ -245,11 +232,11 @@ def axi2AhbCert : OssModWordCert pkgAxi2Ahb qAxi2Ahb where
   ⟨#[fnPrgen32, fnPrgen38, fnA2aCmd, fnA2aCtrl, fnA2aWr, fnA2aRd, fnAxi2Ahb,
      fnCdcWr, fnCdcRd, fnBioChanCdc, fnCdcOut, fnA2aOut, fnAhb2ApbSfr, fnBioChan]⟩
 
-private theorem fnCdcOut_u32     : modWordFnWordsU32 fnCdcOut = true := rfl
-private theorem fnA2aOut_u32     : modWordFnWordsU32 fnA2aOut = true := rfl
-private theorem fnAhb2ApbSfr_u32 : modWordFnWordsU32 fnAhb2ApbSfr = true := rfl
-private theorem fnBioChanCdc_u32 : modWordFnWordsU32 fnBioChanCdc = true := rfl
-private theorem fnBioChan_u32    : modWordFnWordsU32 fnBioChan = true := rfl
+private theorem fnCdcOut_u32     : modWordFnWordsU32 fnCdcOut = true := by decide +kernel
+private theorem fnA2aOut_u32     : modWordFnWordsU32 fnA2aOut = true := by decide +kernel
+private theorem fnAhb2ApbSfr_u32 : modWordFnWordsU32 fnAhb2ApbSfr = true := by decide +kernel
+private theorem fnBioChanCdc_u32 : modWordFnWordsU32 fnBioChanCdc = true := by decide +kernel
+private theorem fnBioChan_u32    : modWordFnWordsU32 fnBioChan = true := by decide +kernel
 
 private theorem bioChan_calleesOk :
     CalleesOk pkgBioChan 13 bioChanCallees
@@ -320,26 +307,22 @@ def bioChanCert : OssModWordCert pkgBioChan (qBioChannel 0x124000#24) where
   callees := bioChanCallees
   hRoot := rfl
   hCallees := bioChan_calleesOk
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgBioChan (by decide) fun f hf => by
-    change f ∈ [fnPrgen32, fnPrgen38, fnA2aCmd, fnA2aCtrl, fnA2aWr, fnA2aRd, fnAxi2Ahb,
-      fnCdcWr, fnCdcRd, fnBioChanCdc, fnCdcOut, fnA2aOut, fnAhb2ApbSfr, fnBioChan] at hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact fnPrgen32_u32
-    · exact fnPrgen38_u32
-    · exact fnA2aCmd_u32
-    · exact fnA2aCtrl_u32
-    · exact fnA2aWr_u32
-    · exact fnA2aRd_u32
-    · exact fnAxi2Ahb_u32
-    · exact fnCdcWr_u32
-    · exact fnCdcRd_u32
-    · exact fnBioChanCdc_u32
-    · exact fnCdcOut_u32
-    · exact fnA2aOut_u32
-    · exact fnAhb2ApbSfr_u32
-    · exact fnBioChan_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgBioChan (by decide)
+    (List.forall_mem_cons.mpr ⟨fnPrgen32_u32,
+     List.forall_mem_cons.mpr ⟨fnPrgen38_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aCmd_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aCtrl_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aWr_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aRd_u32,
+     List.forall_mem_cons.mpr ⟨fnAxi2Ahb_u32,
+     List.forall_mem_cons.mpr ⟨fnCdcWr_u32,
+     List.forall_mem_cons.mpr ⟨fnCdcRd_u32,
+     List.forall_mem_cons.mpr ⟨fnBioChanCdc_u32,
+     List.forall_mem_cons.mpr ⟨fnCdcOut_u32,
+     List.forall_mem_cons.mpr ⟨fnA2aOut_u32,
+     List.forall_mem_cons.mpr ⟨fnAhb2ApbSfr_u32,
+     List.forall_mem_cons.mpr ⟨fnBioChan_u32,
+       List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩)
 
 /-! ## 3. Inductive Preservation of Projected Netlist Invariants (`<= std3`) -/
 

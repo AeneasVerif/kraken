@@ -11,6 +11,7 @@ package collatz_onefile where
   ]
 
 require leanqbe_native from "../../native"
+require leanqbe_attest from "../../attest"
 require LeanQbe from "../.."
 require tier1 from "../../tier1"
 

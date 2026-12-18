@@ -33,7 +33,6 @@ x86-64 JIT images (`NativeHmacHkdf`, `NativeWordAig`, `NativeElabAig`, `NativeVe
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -82,7 +81,6 @@ end
 
 public section
 
-set_option maxHeartbeats 700000 in
 run_meta do
   certifyBijectiveZeroGapNativeX64 liveNs "oss_pxbar_2x15_full" ossPxbar2x15FullSynthPin.fileName
     "oss_pxbar_2x15_full" false
