@@ -589,7 +589,7 @@ theorem checkSPAlignment_ok (base : RegOrSp .W64) (off : AddrOff) (s : MachineDa
 
 theorem step_stp64 {p : Program} [WellFormedLayout p]
     {k : Nat} {r1 r2 : XReg} {base : RegOrSp .W64} {off : Int64} {idx : Option Index}
-    {regs : Reg64s} {status : StatusFlags} {dmem : DataMem}
+    {regs : Reg64s} {vregs : VRegs} {status : StatusFlags} {dmem : DataMem}
     {R : DataMem → Prop} {post : MachineState → Prop}
     (addr : BitVec 64)
     (h_dir : p[k]? = some (.instr ⟨.W64, .STP r1 r2 ⟨base, .imm ⟨.int64 off, idx⟩⟩⟩))
@@ -600,9 +600,9 @@ theorem step_stp64 {p : Program} [WellFormedLayout p]
     (h_cont : ∀ dmem',
       (dmem' =⋆ PairAt (regs.getXReg r1) (regs.getXReg r2) addr ⋆ R) →
       Eventually (step1 p.toExecutable) post
-        ⟨⟨match idx with | some _ => regs.setRegOrSp base addr | none => regs, status, dmem'⟩,
+        ⟨⟨match idx with | some _ => regs.setRegOrSp base addr | none => regs, vregs, status, dmem'⟩,
           p.toExecutable.addrOf (k + 1)⟩) :
-    Eventually (step1 p.toExecutable) post ⟨⟨regs, status, dmem⟩, p.toExecutable.addrOf k⟩ := by
+    Eventually (step1 p.toExecutable) post ⟨⟨regs, vregs, status, dmem⟩, p.toExecutable.addrOf k⟩ := by
   refine step_at h_dir ?_
   rw [show (16 : Nat) = 8 + 8 from rfl, Owned.split 8 8 addr (by decide), sep_assoc] at h_mem
   obtain ⟨bs1, hl1, h_mem⟩ := Owned.elim h_mem
@@ -613,7 +613,7 @@ theorem step_stp64 {p : Program} [WellFormedLayout p]
   rw [sep_comm_l] at h2
   have hst2 := Mem.storeInt_sep (addr + 8#64) 8 bs2 _ _ ⟨h2, hl2⟩ (regs.getXReg r2).toBitVec.toInt
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
-  rw [checkSPAlignment_ok base _ ⟨regs, status, dmem⟩ _ h_align]
+  rw [checkSPAlignment_ok base _ ⟨regs, vregs, status, dmem⟩ _ h_align]
   rcases idx with _ | (_ | _)
   case some.Post => exact (h_idx rfl).elim
   all_goals
@@ -627,7 +627,7 @@ theorem step_stp64 {p : Program} [WellFormedLayout p]
 
 theorem step_ldp64 {p : Program} [WellFormedLayout p]
     {k : Nat} {r1 r2 : XReg} {base : RegOrSp .W64} {off : Int64} {idx : Option Index}
-    {regs : Reg64s} {status : StatusFlags} {dmem : DataMem}
+    {regs : Reg64s} {vregs : VRegs} {status : StatusFlags} {dmem : DataMem}
     {w1 w2 : UInt64} {R : DataMem → Prop} {post : MachineState → Prop}
     (addr : BitVec 64)
     (h_dir : p[k]? = some (.instr ⟨.W64, .LDP r1 r2 ⟨base, .imm ⟨.int64 off, idx⟩⟩⟩))
@@ -642,16 +642,16 @@ theorem step_ldp64 {p : Program} [WellFormedLayout p]
         | some _ => regs.setRegOrSp base (addr + BitVec.ofInt 64 off.toInt)
         | none => regs
       Eventually (step1 p.toExecutable) post
-        ⟨⟨(regs'.setXReg r1 w1.toBitVec).setXReg r2 w2.toBitVec, status, dmem⟩,
+        ⟨⟨(regs'.setXReg r1 w1.toBitVec).setXReg r2 w2.toBitVec, vregs, status, dmem⟩,
           p.toExecutable.addrOf (k + 1)⟩) :
-    Eventually (step1 p.toExecutable) post ⟨⟨regs, status, dmem⟩, p.toExecutable.addrOf k⟩ := by
+    Eventually (step1 p.toExecutable) post ⟨⟨regs, vregs, status, dmem⟩, p.toExecutable.addrOf k⟩ := by
   refine step_at h_dir ?_
   dsimp only [PairAt, UInt64.At] at h_mem
   rw [sep_assoc] at h_mem
   have h2 := h_mem
   rw [sep_comm_l] at h2
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
-  rw [checkSPAlignment_ok base _ ⟨regs, status, dmem⟩ _ h_align]
+  rw [checkSPAlignment_ok base _ ⟨regs, vregs, status, dmem⟩ _ h_align]
   rcases idx with _ | (_ | _)
   case some.Pre => exact (h_idx rfl).elim
   all_goals
@@ -678,7 +678,7 @@ public theorem prologue_correct [WellFormedLayout prologue]
         beeuN s'.regs = Int.ofBytes n_bs ∧ beeuX s'.regs = 1 ∧ beeuY s'.regs = 0 ∧
         (s'.dmem =⋆ StackFrame s.regs sp' ⋆
           (Eq (a_bs.At s.regs.X1.toBitVec) ⋆ Eq (n_bs.At s.regs.X2.toBitVec) ⋆ R))) := by
-  rintro ⟨r₀, status, dmem⟩ ⟨hal, hm⟩
+  rintro ⟨r₀, vregs, status, dmem⟩ ⟨hal, hm⟩
   dsimp only at hal hm ⊢
   rw [start_eq_addrOf_zero prologue]
   rw [Reserve, show BitVec.ofNat 64 112 = 112#64 from rfl] at hm
@@ -1169,7 +1169,7 @@ public theorem postLoop_correct [WellFormedLayout postLoop]
     dsimp only [Kraken.Effects.All]
     refine step_fragment 17 reductionLoop_correct rfl rfl (of_decide_eq_true rfl) (by decide)
       ⟨UInt64.eq_of_toBitVec_eq (by dsimp +zetaDelta only at hz ⊢; simpa using hz), h_n_pos⟩ ?_
-    rintro ⟨regs, status, dmem⟩ ⟨⟨hd1, hsp1, hx29_1, hn1⟩, hY1⟩
+    rintro ⟨regs, vregs, status, dmem⟩ ⟨⟨hd1, hsp1, hx29_1, hn1⟩, hY1⟩
     dsimp only [beeuN, beeuY] at hd1 hsp1 hx29_1 hn1 hY1
     have hlt : val320 regs.X8 regs.X9 regs.X10 regs.X11 regs.X12 <
         val256 regs.X0 regs.X1 regs.X2 regs.X30 := by
@@ -1230,7 +1230,7 @@ public theorem finish_correct [WellFormedLayout finish] (t : MachineData) (ra : 
       (fun s s' =>
         s'.dmem = s.dmem ∧ s'.regs.X0.toBitVec = s.regs.X0.toBitVec ∧
         s'.regs.SP.toBitVec = t.regs.SP.toBitVec ∧ AAPCS64.SavedRegs t s') := by
-  rintro ⟨regs, status, dmem⟩ ⟨h_x29, R, h_mem⟩
+  rintro ⟨regs, vregs, status, dmem⟩ ⟨h_x29, R, h_mem⟩
   dsimp only [StackFrame] at h_x29 h_mem ⊢
   rw [start_eq_addrOf_zero finish]
   generalize hsp' : t.regs.SP.toBitVec - 112#64 = sp' at h_x29 h_mem

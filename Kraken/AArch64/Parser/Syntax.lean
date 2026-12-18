@@ -34,6 +34,62 @@ syntax &"lr" : aarch64_reg
 /-- Antiquotation of a register (`RegOrZr w`, or `RegOrSp w` where register 31 is the stack pointer). -/
 syntax "❰" term "❱" : aarch64_reg
 
+declare_affixes vreg_idx
+  | "0"  | "1"  | "2"  | "3"  | "4"  | "5"  | "6"  | "7"
+  | "8"  | "9"  | "10" | "11" | "12" | "13" | "14" | "15"
+  | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "23"
+  | "24" | "25" | "26" | "27" | "28" | "29" | "30" | "31"
+
+/-- AArch64 Advanced SIMD vector register name (`v0`..`v31`). -/
+declare_syntax_cat aarch64_vreg_name (behavior := both)
+/-- 128-bit Advanced SIMD vector register. -/
+syntax_affixed (suffixes := vreg_idx) "v" : aarch64_vreg_name
+/-- Antiquotation of a vector register (`VReg`). -/
+syntax "❰" term "❱" : aarch64_vreg_name
+
+public meta section
+
+open Lean.Parser in
+private def dotWordFn (valid : Array String) (expected : String) : ParserFn := fun c s =>
+  let startPos := s.pos
+  if c.atEnd startPos || c.get startPos != '.' then
+    s.mkError expected
+  else
+    let s1 := takeWhileFn (fun ch => ch.isAlphanum || ch == '_') c (s.setPos (c.next startPos))
+    if s1.hasError then s1
+    else
+      let tok := String.Pos.Raw.extract c.inputString startPos s1.pos
+      if valid.contains tok then s1
+      else s.mkError expected
+
+open Lean.Parser in
+/-- Vector arrangement suffix token (`.8b`, `.16b`, `.4h`, `.8h`, `.2s`, `.4s`, `.1d`, `.2d`). -/
+def vecArrangeToken : Parser := {
+  fn := rawFn (dotWordFn #[".8b", ".16b", ".4h", ".8h", ".2s", ".4s", ".1d", ".2d"] "vector arrangement")
+              (trailingWs := true)
+}
+
+@[combinator_formatter vecArrangeToken]
+def vecArrangeToken.formatter : PrettyPrinter.Formatter := PrettyPrinter.Formatter.visitAtom Name.anonymous
+
+@[combinator_parenthesizer vecArrangeToken]
+def vecArrangeToken.parenthesizer : PrettyPrinter.Parenthesizer := PrettyPrinter.Parenthesizer.visitToken
+
+end
+
+/-- Vector register arrangement suffix (`.8b`, `.16b`, `.4h`, `.8h`, `.2s`, `.4s`, `.1d`, `.2d`). -/
+declare_syntax_cat aarch64_vec_arrange (behavior := both)
+syntax (name := aarch64_vec_arrange_tok) vecArrangeToken : aarch64_vec_arrange
+
+/-- Vector register with arrangement specifier (`v16.16b`, `v25.2d`). -/
+declare_syntax_cat aarch64_vreg (behavior := both)
+syntax aarch64_vreg_name noWs aarch64_vec_arrange : aarch64_vreg
+
+/-- Vector register list for `ld1`/`st1` (`{v0.2d}`, `{v0.2d, v1.2d, v2.2d, v3.2d}`, or `{v0.2d - v3.2d}`). -/
+declare_syntax_cat aarch64_vreg_list (behavior := both)
+syntax "{" sepBy1(aarch64_vreg, ", ") "}" : aarch64_vreg_list
+syntax "{" aarch64_vreg " - " aarch64_vreg "}" : aarch64_vreg_list
+
 /-- AArch64 assembly identifier other than a register name (`main`, `.LBB0_1`, `aa.1.aa.1`,
     `.L.str.1.llvm.12345`). -/
 declare_syntax_cat aarch64_ident
@@ -130,6 +186,10 @@ syntax aarch64_reg (", " aarch64_modifier)? : aarch64_src
 declare_syntax_cat aarch64_reg_or_imm
 syntax aarch64_reg : aarch64_reg_or_imm
 syntax aarch64_imm : aarch64_reg_or_imm
+
+/-- Memory addressing operand for `ld1`/`st1`: `[Xn|SP]`, `[Xn|SP], #imm`, or `[Xn|SP], Xm`. -/
+declare_syntax_cat aarch64_vec_mem (behavior := both)
+syntax withPosition("[" aarch64_reg "]" (", " lineEq aarch64_reg_or_imm)?) : aarch64_vec_mem
 
 declare_affixes cond
   | /-- Equal (`Z = 1`). -/                                                 "eq"
@@ -454,6 +514,13 @@ syntax_affixed (suffixes := cond) "b." : aarch64_bcond_op
 /-- Conditional branch (undotted alias of `b.<cond>`). -/
 syntax_affixed (suffixes := cond) "b" : aarch64_bcond_op
 
+/-- Multiple-structure SIMD load/store mnemonics (`ld1`, `st1`). -/
+declare_syntax_cat aarch64_vec_ls_op (behavior := both)
+/-- Load multiple single-element structures to one to four registers. -/
+syntax &"ld1" : aarch64_vec_ls_op
+/-- Store multiple single-element structures from one to four registers. -/
+syntax &"st1" : aarch64_vec_ls_op
+
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
@@ -492,6 +559,10 @@ syntax withPosition(&"ret" (ppSpace lineEq aarch64_reg)?) : aarch64_instr
 syntax withPosition(aarch64_cbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_tbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_imm ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_instr
+syntax withPosition(&"movi" ppSpace lineEq aarch64_vreg ", " lineEq aarch64_imm (", " lineEq aarch64_modifier)?) : aarch64_instr
+syntax withPosition(&"dup" ppSpace lineEq aarch64_vreg ", " lineEq aarch64_reg) : aarch64_instr
+syntax withPosition(&"bit" ppSpace lineEq aarch64_vreg ", " lineEq aarch64_vreg ", " lineEq aarch64_vreg) : aarch64_instr
+syntax withPosition(aarch64_vec_ls_op ppSpace lineEq aarch64_vreg_list ", " lineEq aarch64_vec_mem) : aarch64_instr
 syntax &"nop" : aarch64_instr
 syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem) : aarch64_instr
 syntax withPosition(&"dmb" ppSpace lineEq aarch64_barrier) : aarch64_instr
