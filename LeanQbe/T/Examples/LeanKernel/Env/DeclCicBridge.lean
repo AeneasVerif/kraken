@@ -258,7 +258,7 @@ call (unbounded):
         (cell64 (v + 16#64) val ⋆ Rval) m →
         (cell (t := i8) (v + 40#64) saf ⋆ Rsaf) m →
         (dv.safety = .safeDef → saf = 1#8) ∧
-        den.denExpr m val dv.value ∧
+        (∀ m', den.denEnv m' envPtr lkenv → den.denExpr m' val dv.value) ∧
         CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv dv.toConstantVal) ∧
       AddConstFaithful den rt pool envPtr declPtr lkenv (.defnInfo dv) ∧
       CleanUpdFaithful den (cSpec Γb "lk_env_update_clean_single" t4 [i32]) rt pool envPtr declPtr
@@ -270,8 +270,8 @@ call (unbounded):
         (cell64 (v + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< 3)) cv ⋆ Rcv) m →
         (cell64 (cv + 24#64) ty ⋆ Rty) m →
         (cell64 (v + 16#64) val ⋆ Rval) m →
-        den.denExpr m ty tv.toConstantVal.type ∧
-        den.denExpr m val tv.value ∧
+        (∀ m', den.denEnv m' envPtr lkenv → den.denExpr m' ty tv.toConstantVal.type) ∧
+        (∀ m', den.denEnv m' envPtr lkenv → den.denExpr m' val tv.value) ∧
         CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv tv.toConstantVal) ∧
       AddConstFaithful den rt pool envPtr declPtr lkenv (.thmInfo tv) ∧
       CleanUpdFaithful den (cSpec Γb "lk_env_update_clean_single" t4 [i32]) rt pool envPtr declPtr
@@ -282,7 +282,7 @@ call (unbounded):
         (cell64 (declPtr + 8#64) v ⋆ Rv) m →
         (cell64 (v + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< 3)) cv ⋆ Rcv) m →
         (cell64 (v + 16#64) val ⋆ Rval) m →
-        den.denExpr m val ov.value ∧
+        (∀ m', den.denEnv m' envPtr lkenv → den.denExpr m' val ov.value) ∧
         CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv ov.toConstantVal) ∧
       AddConstFaithful den rt pool envPtr declPtr lkenv (.opaqueInfo ov) ∧
       CleanUpdFaithful den (cSpec Γb "lk_env_update_clean_single" t4 [i32]) rt pool envPtr declPtr
@@ -501,7 +501,7 @@ private theorem addDecl_ax_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoStat
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, _, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, hEnv1, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
   refine addStoreConst_cic_walk hAddF hUpdF hEnv1 hFresh hErr
     (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
   have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hFresh
@@ -570,7 +570,7 @@ private theorem addDecl_ax_cic_b {allowNested : Bool} {bud : VBudget} {Γext : E
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, _, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, hEnv1, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
   refine addStoreConst_cic_walk hAddF hUpdF hEnv1 hFresh hErr
     (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
   have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hFresh
@@ -637,9 +637,9 @@ private theorem addDecl_defn_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoSt
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, hEnv1, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
   have hVal' := lkLeanCheckValHasTypeSpec_cic_sound cSpec_mono_cic htc hfh hnd htrTy hHasTy
-    hEnv1 (hExpr1Fn val dv.value hVal0) h1
+    hEnv1 (hVal0 m1 hEnv1) h1
   refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
   rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
   cases ok2
@@ -729,9 +729,9 @@ private theorem addDecl_defn_cic_b {allowNested : Bool} {bud : VBudget} {Γext :
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, hEnv1, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
   have hVal' := lkLeanCheckValHasTypeSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hnd htrTy
-    hHasTy hEnv1 (hExpr1Fn val dv.value hVal0) h1
+    hHasTy hEnv1 (hVal0 m1 hEnv1) h1
   refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
   rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
   cases ok2
@@ -825,9 +825,9 @@ private theorem addDecl_thm_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoSta
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', _, htrTy, _, hTyWf⟩ := hres1 rfl
-  have hTy1 := hExpr1Fn ty tv.toConstantVal.type hTy0
-  have hVal1 := hExpr1Fn val tv.value hVal0
+  obtain ⟨hFresh, hnd, hEnv1, ty', _, htrTy, _, hTyWf⟩ := hres1 rfl
+  have hTy1 := hTy0 m1 hEnv1
+  have hVal1 := hVal0 m1 hEnv1
   dsimp only [lkExpBoolCps, lkTcIsPropSpec, lkCps] at h1 ⊢
   rcases h1 with ⟨pFn, tcP, oeP, RP, hmP, hkP⟩
   obtain ⟨hpFns, rfl⟩ := ops_slot_fn_ctx hfh hEnv1 hmP
@@ -837,7 +837,7 @@ private theorem addDecl_thm_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoSta
   refine ⟨addrs.isPropFn, addrs.tcCtx, oeP, Eq mRP, by simpa only [sep_assoc] using hmPT,
     fun mwP hmwP => ?_⟩
   obtain ⟨hmwPR, hmwPO⟩ := hFrameP mwP (by simpa only [sep_assoc] using hmwP)
-  obtain ⟨hEnvW, hExprW, _, _⟩ := hfh.err_zero_stable hEnv1 hmOP hmwPO
+  obtain ⟨hEnvW, _, hExprW, _, _⟩ := hfh.err_zero_stable hEnv1 hmOP hmwPO
   have hCallP := htc.is_prop_sound hEnvW (hExprW ty tv.toConstantVal.type hTy1) htrTy
     (hkP mwP (by simpa only [sep_assoc] using hmwPR))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCallP
@@ -931,9 +931,9 @@ private theorem addDecl_thm_cic_b {allowNested : Bool} {bud : VBudget} {Γext : 
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', _, htrTy, _, hTyWf, hTyUses⟩ := hres1 rfl
-  have hTy1 := hExpr1Fn ty tv.toConstantVal.type hTy0
-  have hVal1 := hExpr1Fn val tv.value hVal0
+  obtain ⟨hFresh, hnd, hEnv1, ty', _, htrTy, _, hTyWf, hTyUses⟩ := hres1 rfl
+  have hTy1 := hTy0 m1 hEnv1
+  have hVal1 := hVal0 m1 hEnv1
   dsimp only [lkExpBoolCps, lkTcIsPropSpec, lkCps] at h1 ⊢
   rcases h1 with ⟨pFn, tcP, oeP, RP, hmP, hkP⟩
   obtain ⟨hpFns, rfl⟩ := ops_slot_fn_ctx hfh hEnv1 hmP
@@ -943,7 +943,7 @@ private theorem addDecl_thm_cic_b {allowNested : Bool} {bud : VBudget} {Γext : 
   refine ⟨addrs.isPropFn, addrs.tcCtx, oeP, Eq mRP, by simpa only [sep_assoc] using hmPT,
     fun mwP hmwP => ?_⟩
   obtain ⟨hmwPR, hmwPO⟩ := hFrameP mwP (by simpa only [sep_assoc] using hmwP)
-  obtain ⟨hEnvW, hExprW, _, _⟩ := hfh.err_zero_stable hEnv1 hmOP hmwPO
+  obtain ⟨hEnvW, _, hExprW, _, _⟩ := hfh.err_zero_stable hEnv1 hmOP hmwPO
   have hCallP := htc.is_prop_sound hEnvW (hExprW ty tv.toConstantVal.type hTy1) htrTy
     (hkP mwP (by simpa only [sep_assoc] using hmwPR))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCallP
@@ -1037,9 +1037,9 @@ private theorem addDecl_opaque_cic_u {allowNested : Bool} {Γext : Env} {Ψ : Ro
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, hEnv1, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
   have hVal' := lkLeanCheckValHasTypeSpec_cic_sound cSpec_mono_cic htc hfh hnd htrTy hHasTy
-    hEnv1 (hExpr1Fn val ov.value hVal0) h1
+    hEnv1 (hVal0 m1 hEnv1) h1
   refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
   rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
   cases ok2
@@ -1115,9 +1115,9 @@ private theorem addDecl_opaque_cic_b {allowNested : Bool} {bud : VBudget} {Γext
     (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
-  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
+  obtain ⟨hFresh, hnd, hEnv1, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
   have hVal' := lkLeanCheckValHasTypeSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hnd htrTy
-    hHasTy hEnv1 (hExpr1Fn val ov.value hVal0) h1
+    hHasTy hEnv1 (hVal0 m1 hEnv1) h1
   refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
   rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
   cases ok2

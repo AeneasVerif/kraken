@@ -664,8 +664,9 @@ structure LkTcCallbackBridgeH (Frame : Type) (InBound : Nat → Prop) (bud : VBu
     invH v1 H1 Fr1 .empty lps k1 m → invH v2 H2 Fr2 .empty lps k2 m →
     LiveExprIn H1 p e1 → LiveExprIn H2 p e2 → e1 = e2
   check_cb : ∀ {lps : List LkName} {eE : LkExpr} {ePtr lpsPtr errPtr : BitVec 64}
-      {m : Mem 64} {Q : Post [i64]},
-    den.denEnv m envPtr lkenv → den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
+      {m : Mem 64} {os : List (BitVec 64)} {Q : Post [i64]},
+    den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+    den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
     Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
       (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
     ∃ H S Fr k lpsOld,
@@ -687,12 +688,14 @@ structure LkTcCallbackBridgeH (Frame : Type) (InBound : Nat → Prop) (bud : VBu
               (∀ H' rE r', BorrowStepH S H H' → LiveExprIn H' raw rE →
                 TrExprS env lkenv lps .empty rE r' → den.denVExpr m1 raw r') ∧
               den.denEnv m1 envPtr lkenv ∧
+              den.denOwn m1 envPtr lkenv (raw :: os) ∧
               (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
           (fun _ _ _ _ => False)
   ensureSort_cb : ∀ {lps : List LkName} {eE : LkExpr} {sortE' : VExpr}
-      {sortEPtr tyPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i64]},
-    den.denEnv m envPtr lkenv → den.denVExpr m sortEPtr sortE' → den.denExpr m tyPtr eE →
+      {sortEPtr tyPtr errPtr : BitVec 64} {m : Mem 64} {os : List (BitVec 64)} {Q : Post [i64]},
+    den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+    den.denVExpr m sortEPtr sortE' → den.denExpr m tyPtr eE →
     Ψ addrs.ensureSortFn [i64, i64, i32, i64, i64, i64] [i64]
       (addrs.tcCtx, envPtr, 1#32, sortEPtr, tyPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
     ∃ H S Fr k sE,
@@ -715,6 +718,7 @@ structure LkTcCallbackBridgeH (Frame : Type) (InBound : Nat → Prop) (bud : VBu
               (∀ H' uE u', BorrowStepH S H H' → LiveExprIn H' raw (.sort uE) →
                 lkLevelToVLevel lps uE = some u' → den.denVExpr m1 raw (.sort u')) ∧
               den.denEnv m1 envPtr lkenv ∧
+              den.denOwn m1 envPtr lkenv (raw :: os) ∧
               (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
           (fun _ _ _ _ => False)
@@ -744,8 +748,9 @@ structure LkTcCallbackBridgeH (Frame : Type) (InBound : Nat → Prop) (bud : VBu
               (∀ p e, den.denExpr m p e → den.denExpr m1 p e)))
           (fun _ _ _ _ => False)
   isDefEq_cb : ∀ {lps : List LkName} {t' s' : VExpr}
-      {tPtr sPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-    den.denEnv m envPtr lkenv → den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
+      {tPtr sPtr errPtr : BitVec 64} {m : Mem 64} {os : List (BitVec 64)} {Q : Post [i32]},
+    den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+    den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
     Ψ addrs.isDefEqFn [i64, i64, i32, i64, i64, i64] [i32]
       (addrs.tcCtx, envPtr, 1#32, tPtr, sPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
     ∃ H S Fr k tE sE,
@@ -769,6 +774,7 @@ structure LkTcCallbackBridgeH (Frame : Type) (InBound : Nat → Prop) (bud : VBu
               (∀ us, us.length = lps.length → okVal us →
                 P (fun i => us.getD i 0) (1#32, ()) m1) ∧
               den.denEnv m1 envPtr lkenv ∧
+              den.denOwn m1 envPtr lkenv os ∧
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
           (fun _ _ _ _ => False)
 
@@ -792,9 +798,9 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
       invH) :
     TcSoundOpsBCast InBound bud env oc okVal den addrs Ψ lkenv envPtr where
   codeSpec_mono := hcb.codeSpec_mono
-  check_cast := fun {lps eE ePtr lpsPtr errPtr m Q} hEnv hLps hExpr _ _ _ hLvlB hSpec => by
+  check_cast := fun {lps eE ePtr lpsPtr errPtr m os Q} hEnv hOwn hLps hExpr _ _ _ hLvlB hSpec => by
     obtain ⟨H, S, Fr, k, lpsOld, hmAll, hfp, hSe, hdE', hdlp, hcohE, hrun⟩ :=
-      hcb.check_cb hEnv hLps hExpr hSpec
+      hcb.check_cb hEnv hOwn hLps hExpr hSpec
     refine hcb.codeSpec_mono _ _ _ _ _ _ _ (hrun (fun v (r, ()) m1 =>
       ∃ H', BorrowStepH S H H' ∧ invH v H' Fr .empty lpsOld k m1 ∧
         (r ≠ 0#64 → FreshOwnedH H H' S r ∧
@@ -804,7 +810,7 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
           (hmAll us hlen hok) hfp hSe hdE' hdlp (Or.inl rfl) (hLvlB us hlen hok)) ?_
     rintro ⟨raw, ⟨⟩⟩ m1 ⟨hQ, hOk⟩
     refine ⟨hQ, fun herr hraw => ?_⟩
-    obtain ⟨hAll, hDenR, hEnv1, hExpr1, hVExpr1⟩ := hOk herr hraw
+    obtain ⟨hAll, hDenR, hEnv1, hOwn1, hExpr1, hVExpr1⟩ := hOk herr hraw
     obtain ⟨us0, hlen0, hok0⟩ := hcb.okVal_nonempty lps
     obtain ⟨H0', hbr0', hm0', hpost0⟩ := hAll us0 hlen0 hok0
     obtain ⟨_, rE0, e', ty', u0, hdr0, _, _, _, htrE, htrR, hT0, _, hty0S⟩ := hpost0 hraw
@@ -816,7 +822,7 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
       (IsDefEqCastB.usesOnlyDeclared hcb.uses_declared (fun _ h => (List.not_mem_nil h).elim)
         hty0S).1
     refine ⟨e', ty', htrE, hDenR H0' rE0 ty' hbr0' hdr0 htrR, hwfE, hwfTy, huseE, huseTy, ?_,
-      hEnv1, hExpr1, hVExpr1⟩
+      hEnv1, hOwn1, hExpr1, hVExpr1⟩
     intro us hlen hok
     obtain ⟨H1', _, hm1', hpost1⟩ := hAll us hlen hok
     obtain ⟨_, rE1, e1', ty1', u1, hdr1, _, hcohR1, _, htrE1, htrR1, hT1, hBu1, hty1S⟩ :=
@@ -828,10 +834,10 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
     have hEqR := hmE.metaCast.tr_defeq (p := 0#64) trivial (VLCtxDefEqCastB.refl .empty) htrR1 htrR'
       (hcohR1.top ty1' ty' htrR1 htrR') hty1S
     exact ⟨.defeq hBu1 hEqR (IsDefEqCastB.refl_r hEqE), u1, hBu1, IsDefEqCastB.refl_r hEqR⟩
-  ensure_sort_cast := fun {lps eE e' sortE' sortEPtr tyPtr errPtr m Q} hEnv hSort hTy _ hHasT
-      hSpec => by
+  ensure_sort_cast := fun {lps eE e' sortE' sortEPtr tyPtr errPtr m os Q} hEnv hOwn hSort hTy _
+      hHasT hSpec => by
     obtain ⟨H, S, Fr, k, sE, hmAll, hfp, hSsp, hSty, hdSE, hlcS, htrS, hcohS, hrun⟩ :=
-      hcb.ensureSort_cb hEnv hSort hTy hSpec
+      hcb.ensureSort_cb hEnv hOwn hSort hTy hSpec
     refine hcb.codeSpec_mono _ _ _ _ _ _ _ (hrun (fun v (r, ()) m1 =>
       ∃ H', BorrowStepH S H H' ∧ invH v H' Fr .empty lps k m1 ∧
         (r ≠ 0#64 → FreshOwnedH H H' S r ∧
@@ -845,12 +851,12 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
           hBw hHas hSortW) ?_
     rintro ⟨raw, ⟨⟩⟩ m1 ⟨hQ, hOk⟩
     refine ⟨hQ, fun herr hraw => ?_⟩
-    obtain ⟨hAll, hDenS, hEnv1, hExpr1, hVExpr1⟩ := hOk herr hraw
+    obtain ⟨hAll, hDenS, hEnv1, hOwn1, hExpr1, hVExpr1⟩ := hOk herr hraw
     obtain ⟨us0, hlen0, hok0⟩ := hcb.okVal_nonempty lps
     obtain ⟨H0', hbr0', hm0', hpost0⟩ := hAll us0 hlen0 hok0
     obtain ⟨_, uE0, u', hwfU, hduE0, huL0, _, _⟩ := hpost0 hraw
     refine ⟨u', hwfU, fun us hlen hok => ?_, hDenS H0' uE0 u' hbr0' hduE0 huL0,
-      hEnv1, hExpr1, hVExpr1⟩
+      hEnv1, hOwn1, hExpr1, hVExpr1⟩
     obtain ⟨H1', _, hm1', hpost1⟩ := hAll us hlen hok
     obtain ⟨_, uE1, u1', _, hduE1, huL1, hBu1, hT1⟩ := hpost1 hraw
     have hsortEq := hcb.invH_expr_det hm1' hm0' hduE1 hduE0
@@ -887,9 +893,10 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
     have hEq := hmE.metaCast.tr_defeq (p := 0#64) trivial (VLCtxDefEqCastB.refl .empty) htrTy1 htrTy
       ((hcohAll us hlen hok).top ty1' ty' htrTy1 htrTy) hTy1
     exact IsDefEqCastB.refl_r hEq
-  is_def_eq_cast := fun {lps val' t' s' u tPtr sPtr errPtr m Q} hEnv hT hS hvalT hsSort hSpec => by
+  is_def_eq_cast := fun {lps val' t' s' u tPtr sPtr errPtr m os Q} hEnv hOwn hT hS hvalT hsSort
+      hSpec => by
     obtain ⟨H, S, Fr, k, tE, sE, hmAll, hfp, hSt, hSs, hdtE, hdsE, hlcT, hlcS, htrT, htrS, hcohAll,
-      hrun⟩ := hcb.isDefEq_cb hEnv hT hS hSpec
+      hrun⟩ := hcb.isDefEq_cb hEnv hOwn hT hS hSpec
     refine hcb.codeSpec_mono _ _ _ _ _ _ _ (hrun (fun v (res, ()) m1 =>
       ∃ H', BorrowStepH S H H' ∧ invH v H' Fr .empty lps k m1 ∧
         (res = 1#32 → IsDefEqCastB InBound bud env oc lps.length v [] t' s' (.sort u)))
@@ -901,8 +908,8 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
           (Or.inr ⟨(hsSort us hlen hok).2, Or.inl ⟨.sort w, hSortW⟩⟩)) ?_
     rintro ⟨r, ⟨⟩⟩ m1 ⟨hQ, hOk⟩
     refine ⟨hQ, fun herr hr0 => ?_⟩
-    obtain ⟨hAll, hEnv1, hVExpr1⟩ := hOk herr hr0
-    refine ⟨fun us hlen hok => ?_, hEnv1, hVExpr1⟩
+    obtain ⟨hAll, hEnv1, hOwn1, hVExpr1⟩ := hOk herr hr0
+    refine ⟨fun us hlen hok => ?_, hEnv1, hOwn1, hVExpr1⟩
     obtain ⟨_, _, _, hres⟩ := hAll us hlen hok
     exact ⟨u, (hsSort us hlen hok).1, hres rfl⟩
 
@@ -1760,10 +1767,10 @@ private theorem nv_invGen_bridge {Frame : Type} (projF : Frame → Mem 64 → Pr
           rw [(List.mem_replicate.mp hu).2]; omega⟩
       invH_expr_det := fun ⟨h1, _⟩ ⟨h2, _⟩ hd1 hd2 => by
         subst h1; subst h2; exact liveExprIn_func nvHsort_wf hd1 hd2
-      check_cb := fun hEnv hLps hExpr hPsi => ?_
-      ensureSort_cb := fun hEnv hSort hTy hPsi => ?_
+      check_cb := fun hEnv _ hLps hExpr hPsi => ?_
+      ensureSort_cb := fun hEnv _ hSort hTy hPsi => ?_
       isProp_cb := fun hEnv hTy hPsi => ?_
-      isDefEq_cb := fun hEnv hT hS hPsi => ?_ }
+      isDefEq_cb := fun hEnv _ hT hS hPsi => ?_ }
   · obtain ⟨rfl, rfl, rfl⟩ := hLps
     obtain ⟨_, rfl, rfl⟩ := hExpr
     refine ⟨nvHsort, nvSsort, Fr0, 0, [], fun _ _ _ => hmInv _ [], nvHsort_fp, Or.inl rfl,
