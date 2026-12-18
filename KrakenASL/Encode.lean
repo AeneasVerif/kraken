@@ -203,6 +203,20 @@ def logImmEnc (w : RegWidth) (cls : Cls) (opc : BitVec 2) (rd rn : BitVec 5) (c 
   | some (n, immr, imms) => [⟨cls, logImmWord (sfBit w) opc n immr imms rn rd⟩]
   | none => []
 
+/-! ## Multiply and divide -/
+
+/-- Data-processing (3 source): `sf 00 11011 op31 Rm o0 Ra Rn Rd`. `MADD` and `MSUB` are `op31 = 000`,
+`SMADDL` and `SMSUBL` `001`, `SMULH` `010`, `UMADDL` and `UMSUBL` `101`, `UMULH` `110`; `o0` picks
+the subtracting form. `SMULH` and `UMULH` have `o0 = 0` and `Ra = 11111`. -/
+def dp3Word (sf : BitVec 1) (op31 : BitVec 3) (rm : BitVec 5) (o0 : BitVec 1) (ra rn rd : BitVec 5) :
+    BitVec 32 :=
+  sf ++ 0b0011011#7 ++ op31 ++ rm ++ o0 ++ ra ++ rn ++ rd
+
+/-- Data-processing (2 source): `sf 0 0 11010110 Rm opcode Rn Rd`. `UDIV` is `opcode = 000010`, `SDIV`
+`000011`. -/
+def dp2Word (sf : BitVec 1) (rm : BitVec 5) (opcode : BitVec 6) (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ 0b0011010110#10 ++ rm ++ opcode ++ rn ++ rd
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -218,6 +232,9 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | ⟨_, .ADR _ _⟩ | ⟨_, .ADRP _ _⟩ => true
   | ⟨_, .AND_i _ _ _⟩ | ⟨_, .ORR_i _ _ _⟩ | ⟨_, .EOR_i _ _ _⟩ | ⟨_, .ANDS_i _ _ _⟩ => true
+  | ⟨_, .MADD _ _ _ _⟩ | ⟨_, .MSUB _ _ _ _⟩ | ⟨_, .SMULH _ _ _⟩ | ⟨_, .UMULH _ _ _⟩ => true
+  | ⟨_, .SMADDL _ _ _ _⟩ | ⟨_, .UMADDL _ _ _ _⟩ | ⟨_, .SMSUBL _ _ _ _⟩ | ⟨_, .UMSUBL _ _ _ _⟩ => true
+  | ⟨_, .SDIV _ _ _⟩ | ⟨_, .UDIV _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -235,6 +252,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .ADRP _ t⟩ => adrpFits (adrpOffset val t)
   | ⟨w, .AND_i _ _ c⟩ | ⟨w, .ORR_i _ _ c⟩ | ⟨w, .EOR_i _ _ c⟩ | ⟨w, .ANDS_i _ _ c⟩ =>
     (logImmFields w (val c)).isSome
+  | ⟨_, .MADD _ _ _ _⟩ | ⟨_, .MSUB _ _ _ _⟩ | ⟨_, .SMULH _ _ _⟩ | ⟨_, .UMULH _ _ _⟩ => true
+  | ⟨_, .SMADDL _ _ _ _⟩ | ⟨_, .UMADDL _ _ _ _⟩ | ⟨_, .SMSUBL _ _ _ _⟩ | ⟨_, .UMSUBL _ _ _ _⟩ => true
+  | ⟨_, .SDIV _ _ _⟩ | ⟨_, .UDIV _ _ _⟩ => true
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -330,6 +350,22 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .ORR_i dst src c⟩ => logImmEnc w .instr_orr_log_imm 1 (regField dst) (zrField src) (val c)
   | ⟨w, .EOR_i dst src c⟩ => logImmEnc w .instr_eor_log_imm 2 (regField dst) (zrField src) (val c)
   | ⟨w, .ANDS_i dst src c⟩ => logImmEnc w .instr_ands_log_imm 3 (zrField dst) (zrField src) (val c)
+  | ⟨w, .MADD d n m a⟩ =>
+    [⟨.instr_madd, dp3Word (sfBit w) 0 (zrField m) 0 (zrField a) (zrField n) (zrField d)⟩]
+  | ⟨w, .MSUB d n m a⟩ =>
+    [⟨.instr_msub, dp3Word (sfBit w) 0 (zrField m) 1 (zrField a) (zrField n) (zrField d)⟩]
+  | ⟨_, .SMULH d n m⟩ => [⟨.instr_smulh, dp3Word 1 2 (zrField m) 0 31 (zrField n) (zrField d)⟩]
+  | ⟨_, .UMULH d n m⟩ => [⟨.instr_umulh, dp3Word 1 6 (zrField m) 0 31 (zrField n) (zrField d)⟩]
+  | ⟨_, .SMADDL d n m a⟩ =>
+    [⟨.instr_smaddl, dp3Word 1 1 (zrField m) 0 (zrField a) (zrField n) (zrField d)⟩]
+  | ⟨_, .SMSUBL d n m a⟩ =>
+    [⟨.instr_smsubl, dp3Word 1 1 (zrField m) 1 (zrField a) (zrField n) (zrField d)⟩]
+  | ⟨_, .UMADDL d n m a⟩ =>
+    [⟨.instr_umaddl, dp3Word 1 5 (zrField m) 0 (zrField a) (zrField n) (zrField d)⟩]
+  | ⟨_, .UMSUBL d n m a⟩ =>
+    [⟨.instr_umsubl, dp3Word 1 5 (zrField m) 1 (zrField a) (zrField n) (zrField d)⟩]
+  | ⟨w, .UDIV d n m⟩ => [⟨.instr_udiv, dp2Word (sfBit w) (zrField m) 2 (zrField n) (zrField d)⟩]
+  | ⟨w, .SDIV d n m⟩ => [⟨.instr_sdiv, dp2Word (sfBit w) (zrField m) 3 (zrField n) (zrField d)⟩]
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -341,6 +377,8 @@ def encoderClasses : List String :=
     "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
     "instr_adr", "instr_adrp",
     "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm",
-    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm"]
+    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm",
+    "instr_madd", "instr_msub", "instr_smulh", "instr_umulh", "instr_smaddl", "instr_smsubl",
+    "instr_umaddl", "instr_umsubl", "instr_udiv", "instr_sdiv"]
 
 end KrakenASL
