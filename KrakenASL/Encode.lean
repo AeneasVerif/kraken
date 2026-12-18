@@ -203,6 +203,23 @@ def logImmEnc (w : RegWidth) (cls : Cls) (opc : BitVec 2) (rd rn : BitVec 5) (c 
   | some (n, immr, imms) => [⟨cls, logImmWord (sfBit w) opc n immr imms rn rd⟩]
   | none => []
 
+/-! ## Data processing (one and two sources) -/
+
+/-- Data-processing (2 source): `sf 0 0 11010110 Rm opcode Rn Rd`. `LSLV`, `LSRV`, `ASRV`, `RORV`
+are `opcode = 0010 op2`, with `op2` the shift type (`001000` to `001011`). -/
+def dp2Word (sf : BitVec 1) (rm : BitVec 5) (opcode : BitVec 6) (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ 0b0011010110#10 ++ rm ++ opcode ++ rn ++ rd
+
+/-- `RBIT`, `REV16`, `REV32`, `REV`, `CLZ`, `CLS`: `sf 1 0 11010110 00000 opcode Rn Rd`. -/
+def dp1Word (sf : BitVec 1) (opc : BitVec 6) (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ 0b1011010110#10 ++ 0#5 ++ opc ++ rn ++ rd
+
+/-- The opcode of `REV` (reverse the bytes of the whole register): `000010` at 32 bits, `000011` at
+64 (`000010` at 64 bits is `REV32`). -/
+def revOpc : RegWidth → BitVec 6
+  | .W32 => 0b000010
+  | .W64 => 0b000011
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -218,6 +235,9 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .CSEL _ _ _ _⟩ | ⟨_, .CSINC _ _ _ _⟩ | ⟨_, .CSINV _ _ _ _⟩ | ⟨_, .CSNEG _ _ _ _⟩ => true
   | ⟨_, .ADR _ _⟩ | ⟨_, .ADRP _ _⟩ => true
   | ⟨_, .AND_i _ _ _⟩ | ⟨_, .ORR_i _ _ _⟩ | ⟨_, .EOR_i _ _ _⟩ | ⟨_, .ANDS_i _ _ _⟩ => true
+  | ⟨_, .LSLV _ _ _⟩ | ⟨_, .LSRV _ _ _⟩ | ⟨_, .ASRV _ _ _⟩ | ⟨_, .RORV _ _ _⟩ => true
+  | ⟨_, .CLZ _ _⟩ | ⟨_, .CLS _ _⟩ | ⟨_, .RBIT _ _⟩ | ⟨_, .REV _ _⟩ | ⟨_, .REV16 _ _⟩ => true
+  | ⟨_, .REV32 _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -235,6 +255,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .ADRP _ t⟩ => adrpFits (adrpOffset val t)
   | ⟨w, .AND_i _ _ c⟩ | ⟨w, .ORR_i _ _ c⟩ | ⟨w, .EOR_i _ _ c⟩ | ⟨w, .ANDS_i _ _ c⟩ =>
     (logImmFields w (val c)).isSome
+  | ⟨_, .LSLV _ _ _⟩ | ⟨_, .LSRV _ _ _⟩ | ⟨_, .ASRV _ _ _⟩ | ⟨_, .RORV _ _ _⟩ => true
+  | ⟨_, .CLZ _ _⟩ | ⟨_, .CLS _ _⟩ | ⟨_, .RBIT _ _⟩ | ⟨_, .REV _ _⟩ | ⟨_, .REV16 _ _⟩ => true
+  | ⟨_, .REV32 _ _⟩ => true
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -330,6 +353,16 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .ORR_i dst src c⟩ => logImmEnc w .instr_orr_log_imm 1 (regField dst) (zrField src) (val c)
   | ⟨w, .EOR_i dst src c⟩ => logImmEnc w .instr_eor_log_imm 2 (regField dst) (zrField src) (val c)
   | ⟨w, .ANDS_i dst src c⟩ => logImmEnc w .instr_ands_log_imm 3 (zrField dst) (zrField src) (val c)
+  | ⟨w, .LSLV d n m⟩ => [⟨.instr_lslv, dp2Word (sfBit w) (zrField m) 8 (zrField n) (zrField d)⟩]
+  | ⟨w, .LSRV d n m⟩ => [⟨.instr_lsrv, dp2Word (sfBit w) (zrField m) 9 (zrField n) (zrField d)⟩]
+  | ⟨w, .ASRV d n m⟩ => [⟨.instr_asrv, dp2Word (sfBit w) (zrField m) 10 (zrField n) (zrField d)⟩]
+  | ⟨w, .RORV d n m⟩ => [⟨.instr_rorv, dp2Word (sfBit w) (zrField m) 11 (zrField n) (zrField d)⟩]
+  | ⟨w, .CLZ d n⟩ => [⟨.instr_clz_int, dp1Word (sfBit w) 0b000100 (zrField n) (zrField d)⟩]
+  | ⟨w, .CLS d n⟩ => [⟨.instr_cls_int, dp1Word (sfBit w) 0b000101 (zrField n) (zrField d)⟩]
+  | ⟨w, .RBIT d n⟩ => [⟨.instr_rbit_int, dp1Word (sfBit w) 0b000000 (zrField n) (zrField d)⟩]
+  | ⟨w, .REV16 d n⟩ => [⟨.instr_rev16_int, dp1Word (sfBit w) 0b000001 (zrField n) (zrField d)⟩]
+  | ⟨_, .REV32 d n⟩ => [⟨.instr_rev32_int, dp1Word 1 0b000010 (zrField n) (zrField d)⟩]
+  | ⟨w, .REV d n⟩ => [⟨.instr_rev, dp1Word (sfBit w) (revOpc w) (zrField n) (zrField d)⟩]
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -341,6 +374,8 @@ def encoderClasses : List String :=
     "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
     "instr_adr", "instr_adrp",
     "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm",
-    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm"]
+    "instr_and_log_imm", "instr_orr_log_imm", "instr_eor_log_imm", "instr_ands_log_imm",
+    "instr_lslv", "instr_lsrv", "instr_asrv", "instr_rorv", "instr_clz_int", "instr_cls_int",
+    "instr_rbit_int", "instr_rev16_int", "instr_rev32_int", "instr_rev"]
 
 end KrakenASL

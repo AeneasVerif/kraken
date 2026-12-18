@@ -38,12 +38,14 @@ def rnd (n : Nat) : R Nat := modifyGet fun g => randNat g 0 (n - 1)
 
 /-- A 64-bit value, biased towards edge cases. -/
 def rnd64 : R (BitVec 64) := do
-  match ← rnd 8 with
+  match ← rnd 9 with
   | 0 => return 0
   | 1 => return BitVec.allOnes 64
   | 2 => return BitVec.ofNat 64 (← rnd 256)
-  | 3 => return BitVec.ofNat 64 (2 ^ (← rnd 64))
-  | 4 => return -(BitVec.ofNat 64 (2 ^ (← rnd 64)))
+  -- Small values often: shift amounts around the widths (31, 32, 63, 64).
+  | 3 => return BitVec.ofNat 64 (← rnd 66)
+  | 4 => return BitVec.ofNat 64 (2 ^ (← rnd 64))
+  | 5 => return -(BitVec.ofNat 64 (2 ^ (← rnd 64)))
   | _ => return BitVec.ofNat 64 ((← rnd (2 ^ 32)) * 2 ^ 32 + (← rnd (2 ^ 32)))
 
 def rndBool : R Bool := return (← rnd 2) == 1
@@ -133,7 +135,7 @@ def rndLogImm (w : RegWidth) : R ConstExpr := do
 `ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 27
+  let k ← rnd 37
   match if branches || (11 ≤ k ∧ k < 18) || 20 ≤ k then k else 0 with
   | 11 | 12 | 13 =>
     -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
@@ -168,6 +170,16 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 24 => return ⟨w, .ORR_i (← rndRegOrSp w) (← rndRegOrZr w) (← rndLogImm w)⟩
   | 25 => return ⟨w, .EOR_i (← rndRegOrSp w) (← rndRegOrZr w) (← rndLogImm w)⟩
   | 26 => return ⟨w, .ANDS_i (← rndRegOrZr w) (← rndRegOrZr w) (← rndLogImm w)⟩
+  | 27 => return ⟨w, .LSLV (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 28 => return ⟨w, .LSRV (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 29 => return ⟨w, .ASRV (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 30 => return ⟨w, .RORV (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 31 => return ⟨w, .CLZ (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 32 => return ⟨w, .CLS (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 33 => return ⟨w, .RBIT (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 34 => return ⟨w, .REV (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 35 => return ⟨w, .REV16 (← rndRegOrZr w) (← rndRegOrZr w)⟩
+  | 36 => return ⟨.W64, .REV32 (← rndRegOrZr .W64) (← rndRegOrZr .W64)⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0

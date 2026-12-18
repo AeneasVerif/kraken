@@ -50,7 +50,9 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 (immediate), `ADDS`/`SUBS` with `XZR` as the destination); the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
 `TBZ`, `TBNZ`, `BR`, `BLR`, `RET`; the move-wide immediates `MOVZ`, `MOVN`, `MOVK` (both widths,
 every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-relative `ADR`,
-`ADRP`; the logical immediates `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i`. `imprecise`: empty.
+`ADRP`; the logical immediates `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i`; the shifts by a register `LSLV`,
+`LSRV`, `ASRV`, `RORV` and the bit and byte operations `CLZ`, `CLS`, `RBIT`, `REV16`, `REV32`, `REV`
+(both widths where Kraken has them). `imprecise`: empty.
 `excluded`: empty.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):
