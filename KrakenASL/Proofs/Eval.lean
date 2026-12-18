@@ -131,4 +131,14 @@ theorem ZE_64 (s : St) (M : Int) (x : Bits) (h : x.w = M) (hM : M = 32 ∨ M = 6
     («ZeroExtend-1» 64 M x).run s = .ok (⟨64, BitVec.ofNat 64 x.v.toNat⟩, s) :=
   ZE_run' s 64 M x h (by omega) (by omega)
 
+/-- `Inv` is about the configuration only: a state with the configuration of one satisfying it,
+satisfies it. -/
+theorem _root_.KrakenASL.Inv.of_fixed {σ σ' : St} (h : Inv σ) (hf : σ'.fixed = σ.fixed) : Inv σ' := by
+  have hf' := hf
+  simp only [St.fixed, Prod.mk.injEq] at hf'
+  obtain ⟨hel, hnrw, hil, hss, hfeat, -⟩ := hf'
+  exact ⟨hel ▸ h.el0, hnrw ▸ h.aarch64, hfeat ▸ h.aa64, hfeat ▸ h.noSpe, hfeat ▸ h.noBrbe,
+    fun σ'' h'' => h.untagged σ'' (h''.trans hf), fun σ'' h'' => h.noGcs σ'' (h''.trans hf),
+    hil ▸ h.legal, hss ▸ h.noStep⟩
+
 end KrakenASL.Proofs

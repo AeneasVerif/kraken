@@ -189,7 +189,7 @@ theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
 
 theorem inv_post (σ : St) (rd : Nat) (v : BitVec 64) (h : Inv σ) : Inv (addPost σ rd v) ∧ (addPost σ rd v).fixed = σ.fixed := by
   unfold addPost
-  split <;> exact ⟨⟨h.el0, h.aarch64, h.aa64, h.noSpe, h.noBrbe, h.untagged, h.legal, h.noStep⟩, rfl⟩
+  split <;> exact ⟨h.of_fixed rfl, rfl⟩
 
 theorem encode_add [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift) (p : Std.Rco Int64)
     (e : Enc) (he : e ∈ encode ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ (·.interp! p)) :

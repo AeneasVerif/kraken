@@ -78,12 +78,32 @@ where
     | 22 => .X22 | 23 => .X23 | 24 => .X24 | 25 => .X25 | 26 => .X26 | 27 => .X27 | 28 => .X28
     | 29 => .X29 | _ => .X30
 
+/-- The witness's addresses are untagged: with only AArch64 EL0 and EL1, EL0's translation regime
+is EL1's, and `TCR_EL1` is zero. -/
+theorem witness_untagged (s : MachineData) (pc : Int64) : Untagged (witness s pc) := by
+  intro σ' h a instr ha
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨-, -, -, -, hf, -, ⟨ht1, -, -⟩, -⟩ := h
+  obtain ⟨aw, av⟩ := a
+  simp only at ha; subst ha
+  simp [AddrTop, EffectiveTBI, S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
+    ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
+    HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.recFuel, Asl.assert,
+    Asl.Bits.eq, Asl.Bits.lit, hf, ht1, St.init]
+  rw [ht1]; split <;> simp [St.init, Asl.Bits.lit] <;> rfl
+
+/-- The witness has no shadow stack: `GCSCRE0_EL1` is zero. -/
+theorem witness_noGcs (s : MachineData) (pc : Int64) : NoGcs (witness s pc) := by
+  intro σ' h
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨-, -, -, -, -, -, -, hg⟩ := h
+  simp [GCSPCREnabled, GCSPCRSelected, GCSCRE0_EL1, hg, St.init, Asl.Bits.eq, Asl.Bits.lit]
+  intro h; rw [hg] at h; simp [St.init, Asl.Bits.lit] at h
+
 theorem witness_ok : Satisfiable := by
   intro s p hp
-  refine ⟨witness s p.lower, ⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, ⟨rfl, ?_, ?_⟩, rfl, rfl⟩,
-    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩
-  · show tbi0 (Asl.Bits.lit 64 0) = false; decide
-  · show tbi1 (Asl.Bits.lit 64 0) = false; decide
-  · intro r; cases r <;> rfl
+  refine ⟨witness s p.lower, ⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged s _,
+    witness_noGcs s _, rfl, rfl⟩, ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩
+  intro r; cases r <;> rfl
 
 end KrakenASL

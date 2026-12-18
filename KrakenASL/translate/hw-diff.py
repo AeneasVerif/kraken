@@ -33,7 +33,7 @@ the test with the first instruction executed at the target page: the word is pre
 `ldr x17, <literal>` at the test's address minus 4, with the literal just before it, so every
 register holds the test's value when the word runs.
 
-Linux runs user space with TCR_EL1.TBI0 set (top-byte-ignore); `Inv.untagged` assumes it clear.
+Linux runs user space with TCR_EL1.TBI0 set (top-byte-ignore); `Inv.untagged` assumes it off.
 The tests keep the top byte of every address zero, so the difference does not show (GAP-2).
 """
 

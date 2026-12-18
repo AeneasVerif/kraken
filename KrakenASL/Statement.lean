@@ -43,18 +43,37 @@ def bit (b : Bool) : Asl.Bits := ⟨1, if b then 1 else 0⟩
 /-- A 64-bit ASL value. -/
 def bits64 (v : BitVec 64) : Asl.Bits := ⟨64, v⟩
 
-/-- `TCR_EL1.TBI0`, top-byte-ignore for the lower half of the address space (bit 37). -/
-def tbi0 (tcr : Asl.Bits) : Bool := tcr.v.getLsbD 37
-
-/-- `TCR_EL1.TBI1`, top-byte-ignore for the upper half of the address space (bit 38). -/
-def tbi1 (tcr : Asl.Bits) : Bool := tcr.v.getLsbD 38
-
 /-! ## The environment a Kraken program runs in
 
 `Inv σ` is what holds of the processor throughout: a user process (EL0) in AArch64 state. Each
 clause is an environment assumption. None of them is about the program, and no user-mode
 instruction in scope changes them. The features and implementation-defined choices are otherwise
-unconstrained. -/
+unconstrained.
+
+Two clauses are stated with the spec's own functions, as what they compute depends on the
+configuration in ways (the translation regime of EL0, the extensions implemented) that a list of
+register bits would have to restate. Each is required of every state with the same configuration
+(`St.fixed`, below), so it is about the configuration, not the rest of the state. -/
+
+/-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
+read, so that a step keeps them. The control registers are those that the spec reads to decide
+`Untagged` and `NoGcs`. -/
+def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
+  (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented,
+    (σ._SCR, σ._SCR_EL3, σ._HCR_EL2, σ._HCRX_EL2), (σ._TCR_EL1, σ._TCR_EL2, σ._TCR_EL3),
+    σ._GCSCRE0_EL1)
+
+/-- Addresses are untagged at EL0: the spec takes bit 63 as an address's top bit (`AddrTop`, which
+gives 55 under top-byte-ignore and 31 for AArch32), for every 64-bit address, instruction or data,
+in every state with `σ`'s configuration. So an address's top byte is part of it, as in Kraken. -/
+def Untagged (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 →
+    (AddrTop a instr ⟨2, 0⟩).run σ' = .ok (63, σ')
+
+/-- The Guarded Control Stack is not enabled at EL0 (`GCSPCREnabled`), in every state with `σ`'s
+configuration: calls and returns do not push to or check a shadow stack in memory. -/
+def NoGcs (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → (GCSPCREnabled ⟨2, 0⟩).run σ' = .ok (false, σ')
 
 structure Inv (σ : St) : Prop where
   /-- User mode: EL0. -/
@@ -69,10 +88,10 @@ structure Inv (σ : St) : Prop where
   their effects (profiling records, branch records) are outside Kraken's state (`GAPS.md`). -/
   noSpe : σ.oracle_IsFeatureImplemented .FEAT_SPE = false
   noBrbe : σ.oracle_IsFeatureImplemented .FEAT_BRBE = false
-  /-- Addresses are untagged: top-byte-ignore is off for both halves of the address space
-  (`TCR_EL1.TBI0`, `TCR_EL1.TBI1`), so an address's top byte is part of it, as in Kraken
-  (`GAPS.md`). -/
-  untagged : σ._TCR_EL1.w = 64 ∧ tbi0 σ._TCR_EL1 = false ∧ tbi1 σ._TCR_EL1 = false
+  /-- Addresses are untagged (`Untagged`, `GAPS.md`, GAP-2). -/
+  untagged : Untagged σ
+  /-- No shadow stack: its memory and faults are outside Kraken's state (`NoGcs`, `GAPS.md`). -/
+  noGcs : NoGcs σ
   /-- The processor is not in an illegal state (`PSTATE.IL`). The step glue does not make the
   illegal-state check the architecture makes before each instruction, so it is assumed away
   (`GAPS.md`, GAP-6). -/
@@ -80,11 +99,6 @@ structure Inv (σ : St) : Prop where
   /-- Software step is not active (`PSTATE.SS`). The step glue does not model the software-step
   state machine, so it is assumed away (`GAPS.md`, GAP-6). -/
   noStep : σ.PSTATE.SS = ⟨1, 0⟩
-
-/-- What no instruction in scope changes: the state the clauses of `Inv` read, so that a step
-keeps them. -/
-def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
-  (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented, σ._TCR_EL1)
 
 /-! ## Related states
 

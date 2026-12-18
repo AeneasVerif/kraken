@@ -5,9 +5,12 @@ clause of `Inv` or a limit of `step`.
 
 - **GAP-1 Fetch.** `step` is given the instruction word; it does not read it from memory. Instruction
   aborts, breakpoints, PC alignment faults and self-modifying code are outside the model.
-- **GAP-2 Untagged addresses.** `Inv.untagged`: top-byte-ignore is off (`TCR_EL1.TBI0`, `TBI1`), so
-  an address's top byte is part of it, as in Kraken. Linux enables TBI for EL0; the statement does
-  not assume Linux, so programs that rely on tagged pointers are not covered.
+- **GAP-2 Untagged addresses.** `Inv.untagged` (`Untagged`): the spec's `AddrTop` gives bit 63 for
+  every EL0 address, so an address's top byte is part of it, as in Kraken. It is stated with the
+  spec's function rather than as `TCR` bits because which `TCR` applies depends on the
+  configuration (EL0 under a VHE host kernel uses `TCR_EL2`; AArch32 at EL3 or EL1 changes it
+  again). Linux enables top-byte-ignore for EL0; the statement does not assume Linux, so programs
+  that rely on tagged pointers are not covered.
 - **GAP-3 Profiling and branch records.** `Inv.noSpe`, `Inv.noBrbe`: SPE and BRBE are not implemented.
   Their effects (records written to memory or system registers) are outside Kraken's state.
 - **GAP-4 Exception level.** `Inv.el0`, `Inv.aarch64`: a user process in AArch64 state. At EL0 the
@@ -27,6 +30,13 @@ clause of `Inv` or a limit of `step`.
   the model executes an instruction that hardware would fault on. Kraken does not model BTI either.
   Programs whose correctness depends on BTI faults are not covered; this matters for branches and
   will be revisited when they are proved.
+- **GAP-8 Guarded Control Stack.** `Inv.noGcs` (`NoGcs`): the shadow stack is not enabled at EL0
+  (`GCSPCREnabled`). With it enabled, `BL` and `BLR` push the return address to shadow-stack memory
+  and `RET` checks it (faulting on a mismatch); Kraken models neither the memory nor the fault.
+
+`Untagged` and `NoGcs` are required of every state with the same configuration (`St.fixed`: the
+features, `PSTATE.EL`/`nRW`/`IL`/`SS`, and the control registers those functions read), so they
+constrain only the configuration, which no instruction in scope changes.
 
 Every other feature and implementation-defined choice is unconstrained: the theorems quantify over
 the spec state's `oracle_*` fields.
