@@ -85,12 +85,30 @@ def rndTarget (bits : Nat) (pc : Int64) : R ConstExpr := do
   let off64 := Int64.ofInt off
   return if ← rndBool then .int64 off64 else .add (.int64 pc) (.int64 off64)
 
+/-- A move-wide shift valid at width `w`. -/
+def rndMovShift : (w : RegWidth) → R (MovShift w)
+  | .W32 => return if (← rnd 2) == 0 then .LSL0 else .LSL16
+  | .W64 => return match (← rnd 4) with | 0 => .LSL0 | 1 => .LSL16 | 2 => .LSL32 | _ => .LSL48
+
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Branches only when
 `branches` (the hardware harness cannot yet place a branch target). -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 11
-  match if branches then k else 0 with
+  let k ← rnd 14
+  match if branches || k ≥ 11 then k else 0 with
+  | 11 | 12 | 13 =>
+    -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
+    let bad := (← rnd 16) == 0
+    let edge : Int := (← rnd 3) * 65536 - 1
+    let ok : Int := ← rnd 65536
+    let v := if bad then edge else ok
+    let c : ConstExpr := .int64 (Int64.ofInt v)
+    let r ← rndRegOrZr w
+    let sh ← rndMovShift w
+    return match k with
+      | 11 => ⟨w, .MOVZ r c sh⟩
+      | 12 => ⟨w, .MOVN r c sh⟩
+      | _ => ⟨w, .MOVK r c sh⟩
   | 1 => return ⟨.W64, .B (← rndTarget 26 pc)⟩
   | 2 => return ⟨.W64, .BL (← rndTarget 26 pc)⟩
   | 3 => return ⟨.W64, .B_cond (condCodes[← rnd 16]?.getD .AL) (← rndTarget 19 pc)⟩
