@@ -3,6 +3,7 @@ module
 public import KrakenASL.Proofs.AddImm
 public import KrakenASL.Proofs.AddSubExt
 public import KrakenASL.Proofs.AddSubImm
+public import KrakenASL.Proofs.AddSubShift
 public import KrakenASL.Proofs.Adr
 public import KrakenASL.Proofs.Bitfield
 public import KrakenASL.Proofs.Branch
@@ -73,6 +74,9 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
     split <;> simp_all
   case SBFM | BFM | UBFM =>
     simp only [encode, Instr.inScope, Instr.isEncodable, bfmEnc, Bool.true_and]
+    split <;> simp_all
+  case ADD_s | ADDS_s | SUB_s | SUBS_s =>
+    simp only [encode, Instr.inScope, Instr.isEncodable, addSubShiftEnc, Bool.true_and]
     split <;> simp_all
   all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
   all_goals (try split) <;> simp_all
@@ -179,6 +183,10 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case REV => exact Proofs.ShiftBits.rev_matches _ _
     case REV16 => exact Proofs.ShiftBits.rev16_matches _ _
     case REV32 => exact Proofs.ShiftBits.rev32_matches _ _
+    case ADD_s => exact Proofs.AddSubShift.add_shift_matches _ _ _
+    case ADDS_s => exact Proofs.AddSubShift.adds_shift_matches _ _ _
+    case SUB_s => exact Proofs.AddSubShift.sub_shift_matches _ _ _
+    case SUBS_s => exact Proofs.AddSubShift.subs_shift_matches _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/

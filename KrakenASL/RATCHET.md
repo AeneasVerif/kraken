@@ -61,7 +61,9 @@ every shift type incl. `ROR`, every amount below the width; so `MOV`, `MVN`, `TS
 bitfield moves `SBFM`, `BFM`, `UBFM` and `EXTR` (so `ASR`/`LSL`/`LSR`/`ROR` immediate,
 `SXT*`/`UXT*`, `SBFX`, `BFI`, `UBFX` ...); the shifts by a register `LSLV`, `LSRV`, `ASRV`, `RORV`
 and the bit and byte operations `CLZ`, `CLS`, `RBIT`, `REV16`, `REV32`, `REV` (both widths where
-Kraken has them). `imprecise`: empty.
+Kraken has them); add/subtract (shifted register) `ADD_s`, `ADDS_s`, `SUB_s`, `SUBS_s` (`LSL`,
+`LSR`, `ASR` by less than the width; so `CMP`, `CMN`, `NEG`, `NEGS` (shifted register)).
+`imprecise`: empty.
 `excluded`: empty.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):

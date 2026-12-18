@@ -866,6 +866,67 @@ theorem instr_rev_encodings_ok (w : RegWidth) : Encoding.all.all (fun enc =>
       enc.name ∈ (Cls.encodings .instr_rev).map (·.name)) = true := by
   cases w <;> decide +kernel
 
+theorem addShift_fixed (sf : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    addSubShiftWord sf 0 0 shift rm imm6 rn rd &&& 0x7f200000#32 = 0x0b000000#32 := by
+  ext i hi
+  simp only [addSubShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem addsShift_fixed (sf : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    addSubShiftWord sf 0 1 shift rm imm6 rn rd &&& 0x7f200000#32 = 0x2b000000#32 := by
+  ext i hi
+  simp only [addSubShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem subShift_fixed (sf : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    addSubShiftWord sf 1 0 shift rm imm6 rn rd &&& 0x7f200000#32 = 0x4b000000#32 := by
+  ext i hi
+  simp only [addSubShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem subsShift_fixed (sf : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    addSubShiftWord sf 1 1 shift rm imm6 rn rd &&& 0x7f200000#32 = 0x6b000000#32 := by
+  ext i hi
+  simp only [addSubShiftWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem instr_add_addsub_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x0b000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_add_addsub_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_adds_addsub_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x2b000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_adds_addsub_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_sub_addsub_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x4b000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_sub_addsub_shift).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_subs_addsub_shift_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0x7f200000#32 &&& (enc.value ^^^ 0x6b000000#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_subs_addsub_shift).map (·.name)) = true := by
+  decide +kernel
+
+/-- An add/subtract (shifted register) encoding is the class's word for some shift fields. -/
+theorem addSubShiftEnc_mem {w : RegWidth} {cls : Cls} {op s : BitVec 1} {dst src1 : RegOrZr w}
+    {src2 : ShiftRegExpr w} {e : Enc} (he : e ∈ addSubShiftEnc cls op s dst src1 src2) :
+    ∃ shift rm imm6, e = ⟨cls, addSubShiftWord (sfBit w) op s shift rm imm6 (zrField src1) (zrField dst)⟩ := by
+  unfold addSubShiftEnc at he
+  split at he
+  · exact ⟨_, _, _, List.mem_singleton.mp he⟩
+  · simp at he
+
 /-- From a class's fixed bits and its table check: every encoding in the XML matching one of its
 words is one of the class's. -/
 theorem unique_of {w k c : BitVec 32} {cls : Cls} (hw : w &&& k = c)
@@ -1213,6 +1274,14 @@ theorem decode_unique : DecodeUnique := by
     exact unique_of (rev32_fixed ..) instr_rev32_int_encodings_ok enc henc hm
   · simp only [List.mem_singleton] at he; subst he
     exact unique_of (rev_fixed ..) (instr_rev_encodings_ok _) enc henc hm
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he
+    exact unique_of (addShift_fixed ..) instr_add_addsub_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he
+    exact unique_of (addsShift_fixed ..) instr_adds_addsub_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he
+    exact unique_of (subShift_fixed ..) instr_sub_addsub_shift_encodings_ok enc henc hm
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he
+    exact unique_of (subsShift_fixed ..) instr_subs_addsub_shift_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1347,6 +1416,10 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
   · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL

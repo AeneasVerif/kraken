@@ -319,6 +319,34 @@ def revOpc : RegWidth → BitVec 6
   | .W32 => 0b000010
   | .W64 => 0b000011
 
+/-! ## Add and subtract (shifted register) -/
+
+/-- `ADD`, `ADDS`, `SUB`, `SUBS` (shifted register): `sf op S 01011 shift 0 Rm imm6 Rn Rd`. -/
+def addSubShiftWord (sf op s : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) :
+    BitVec 32 :=
+  sf ++ op ++ s ++ 0b01011#5 ++ shift ++ 0#1 ++ rm ++ imm6 ++ rn ++ rd
+
+/-- The `shift` field of an add/subtract (shifted register) operand: `LSL` 00, `LSR` 01, `ASR` 10.
+`ROR` (11) is reserved for these instructions, so it is never emitted (`addSubShiftFits`). -/
+def addSubShiftType : _root_.ShiftType → BitVec 2
+  | .LSL => 0
+  | .LSR => 1
+  | .ASR => 2
+  | .ROR => 3
+
+/-- A shifted-register operand of an add/subtract fits its fields, as assemblers require: the shift
+is `LSL`, `LSR` or `ASR` (not `ROR`), by `#0` to `#31` at 32 bits or `#0` to `#63` at 64 bits. -/
+def addSubShiftFits {w : RegWidth} (e : ShiftRegExpr w) : Bool :=
+  e.shift != .ROR && decide (0 ≤ e.amount.toInt ∧ e.amount.toInt < w.bits)
+
+/-- The encoding of an add/subtract (shifted register) of class `cls`, if its operand fits. -/
+def addSubShiftEnc {w : RegWidth} (cls : Cls) (op s : BitVec 1) (dst src1 : RegOrZr w) (src2 : ShiftRegExpr w) :
+    List Enc :=
+  if addSubShiftFits src2 then
+    [⟨cls, addSubShiftWord (sfBit w) op s (addSubShiftType src2.shift) (zrField src2.reg)
+      (BitVec.ofInt 6 src2.amount.toInt) (zrField src1) (zrField dst)⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -347,6 +375,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .LSLV _ _ _⟩ | ⟨_, .LSRV _ _ _⟩ | ⟨_, .ASRV _ _ _⟩ | ⟨_, .RORV _ _ _⟩ => true
   | ⟨_, .CLZ _ _⟩ | ⟨_, .CLS _ _⟩ | ⟨_, .RBIT _ _⟩ | ⟨_, .REV _ _⟩ | ⟨_, .REV16 _ _⟩ => true
   | ⟨_, .REV32 _ _⟩ => true
+  | ⟨_, .ADD_s _ _ _⟩ | ⟨_, .ADDS_s _ _ _⟩ | ⟨_, .SUB_s _ _ _⟩ | ⟨_, .SUBS_s _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -381,6 +410,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LSLV _ _ _⟩ | ⟨_, .LSRV _ _ _⟩ | ⟨_, .ASRV _ _ _⟩ | ⟨_, .RORV _ _ _⟩ => true
   | ⟨_, .CLZ _ _⟩ | ⟨_, .CLS _ _⟩ | ⟨_, .RBIT _ _⟩ | ⟨_, .REV _ _⟩ | ⟨_, .REV16 _ _⟩ => true
   | ⟨_, .REV32 _ _⟩ => true
+  | ⟨_, .ADD_s _ _ e⟩ | ⟨_, .ADDS_s _ _ e⟩ | ⟨_, .SUB_s _ _ e⟩ | ⟨_, .SUBS_s _ _ e⟩ => addSubShiftFits e
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -545,6 +575,10 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .REV16 d n⟩ => [⟨.instr_rev16_int, dp1Word (sfBit w) 0b000001 (zrField n) (zrField d)⟩]
   | ⟨_, .REV32 d n⟩ => [⟨.instr_rev32_int, dp1Word 1 0b000010 (zrField n) (zrField d)⟩]
   | ⟨w, .REV d n⟩ => [⟨.instr_rev, dp1Word (sfBit w) (revOpc w) (zrField n) (zrField d)⟩]
+  | ⟨_, .ADD_s dst src1 src2⟩ => addSubShiftEnc .instr_add_addsub_shift 0 0 dst src1 src2
+  | ⟨_, .ADDS_s dst src1 src2⟩ => addSubShiftEnc .instr_adds_addsub_shift 0 1 dst src1 src2
+  | ⟨_, .SUB_s dst src1 src2⟩ => addSubShiftEnc .instr_sub_addsub_shift 1 0 dst src1 src2
+  | ⟨_, .SUBS_s dst src1 src2⟩ => addSubShiftEnc .instr_subs_addsub_shift 1 1 dst src1 src2
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -565,6 +599,7 @@ def encoderClasses : List String :=
     "instr_bfm", "instr_ubfm", "instr_extr", "instr_add_addsub_ext", "instr_adds_addsub_ext",
     "instr_sub_addsub_ext", "instr_subs_addsub_ext", "instr_lslv", "instr_lsrv", "instr_asrv",
     "instr_rorv", "instr_clz_int", "instr_cls_int", "instr_rbit_int", "instr_rev16_int",
-    "instr_rev32_int", "instr_rev"]
+    "instr_rev32_int", "instr_rev", "instr_add_addsub_shift", "instr_adds_addsub_shift",
+    "instr_sub_addsub_shift", "instr_subs_addsub_shift"]
 
 end KrakenASL
