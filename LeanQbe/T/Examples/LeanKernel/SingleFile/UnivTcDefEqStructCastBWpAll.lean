@@ -1071,9 +1071,14 @@ theorem mkTcLowerDefEqInvH_firstHalf_verbatim_top_noEta
   eta_expand_iota_realizes := by
     intro Γc hext H S Fr k Δ lps e e' A m Q _ hinv
     exact etaExpandIota_castB_realizes hm.toTcDefEqStructCastBMetaCore hl hext henv0 hinv
+  eta_expand_iota_sort_realizes := by
+    intro Γc hext H S Fr k Δ lps e uE m Q hinv
+    exact etaExpandIota_sort_castB_realizes hl hext hinv
   try_eta_exp_realizes := by
-    intro Γc hext H S Fr k Δ lps t s tE sE t' s' A m Q _ hinv
-    exact tryEtaExp_castB_verbatim_top hm.toTcDefEqStructCastBMetaCore hl hext hinv
+    intro Γc hext H S Fr k Δ lps t s tE sE t' s' A m Q _ hinv hS hSt hSs hdT hdS hlcT hlcS
+      hcohT hcohS htrT htrS hpair hInf hInfS hWhnf hWhnfS hDE hEta _ hQ
+    exact tryEtaExp_castB_verbatim_top hm.toTcDefEqStructCastBMetaCore hl hext hinv hS hSt hSs
+      hdT hdS hlcT hlcS hcohT hcohS htrT htrS hpair hInf hInfS hWhnf hWhnfS hDE hEta hQ
   try_eta_struct_realizes := by
     intro Γc hext H S Fr k Δ lps t s tE sE t' s' A m Q _ hinv hS hSt hSs hdT hdS hlcT hlcS
       _ _ htrT htrS hpair
@@ -1848,9 +1853,14 @@ theorem nv_tcLowerDefEqInvH_verbatim_top_structural_wiring :
       , eta_expand_iota_realizes := by
           intro Γc hext H S Fr k Δ lps e e' A m Q _ hinv
           exact etaExpandIota_castB_realizes hm hl hext henv0 hinv
+      , eta_expand_iota_sort_realizes := by
+          intro Γc hext H S Fr k Δ lps e uE m Q hinv
+          exact etaExpandIota_sort_castB_realizes hl hext hinv
       , try_eta_exp_realizes := by
-          intro Γc hext H S Fr k Δ lps t s tE sE t' s' A m Q _ hinv
-          exact tryEtaExp_castB_verbatim_top hm hl hext hinv
+          intro Γc hext H S Fr k Δ lps t s tE sE t' s' A m Q _ hinv hS hSt hSs hdT hdS hlcT hlcS
+            hcohT hcohS htrT htrS hpair hInf hInfS hWhnf hWhnfS hDE hEta _ hQ
+          exact tryEtaExp_castB_verbatim_top hm hl hext hinv hS hSt hSs hdT hdS hlcT hlcS hcohT
+            hcohS htrT htrS hpair hInf hInfS hWhnf hWhnfS hDE hEta hQ
       , try_eta_struct_realizes := by
           intro Γc hext H S Fr k Δ lps t s tE sE t' s' A m Q _ hinv hS hSt hSs hdT hdS hlcT hlcS
             _ _ htrT htrS hpair

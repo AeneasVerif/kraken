@@ -863,10 +863,7 @@ theorem tcLowerCicInvH_of_sf2a1_sf2a2
       sh, sn, lpP, prevLp, rd, mrd, fl, d1, d2, dn, hk0, nm, ds, er, err, dp,
       hsh, hfl, hch, hprevLp, hsep⟩ hlpNew hcase => by
     unfold lkTcFieldsMem at hsep
-    have hchNew : LiveVLCtxChainIn cfg.env cfg.lkenv lpsNew H sh Δ := by
-      rcases hcase with rfl | rfl
-      · simp only [VLCtx.empty, LiveVLCtxChainIn] at hch ⊢; exact hch
-      · exact hch
+    have hchNew : LiveVLCtxChainIn cfg.env cfg.lkenv lpsNew H sh Δ := hcase ▸ hch
     refine ⟨prevLp, _, by fperm hsep, liveLpsIn_liveObjAtH_c hprevLp,
       fun m1 hm1 => ⟨h1, h2, h3, h4, h5, h6, h7, h8,
         sh, sn, lpP, lpNew, rd, mrd, fl, d1, d2, dn, hk0, nm, ds, er, err, dp,
@@ -875,10 +872,7 @@ theorem tcLowerCicInvH_of_sf2a1_sf2a2
           sh', sn', lpP', curLp, rd', mrd', fl', d1', d2', dn', hk0', nm', ds', er', err', dp',
           hsh', hfl', hch', _, hsep'⟩ => by
         unfold lkTcFieldsMem at hsep'
-        have hchOld : LiveVLCtxChainIn cfg.env cfg.lkenv lpsOld H' sh' Δ := by
-          rcases hcase with rfl | rfl
-          · simp only [VLCtx.empty, LiveVLCtxChainIn] at hch' ⊢; exact hch'
-          · exact hch'
+        have hchOld : LiveVLCtxChainIn cfg.env cfg.lkenv lpsOld H' sh' Δ := hcase ▸ hch'
         exact ⟨curLp, _, by fperm hsep', fun m3 hm3 =>
           ⟨h1', h2', h3', h4', h5', h6', h7', h8',
             sh', sn', lpP', prevLp, rd', mrd', fl', d1', d2', dn', hk0', nm', ds', er', err', dp',

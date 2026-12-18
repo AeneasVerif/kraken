@@ -37,30 +37,26 @@ directly into `SF-C2`'s `UnivTcFullCicCic3.TcLowerDefEqInvH` on ONE common `SfAs
 `sfAssemblyExtEnv Ψ Γalg` — eliminating `Sf2cStructHToSfC2Bridge`, `Sf2dToSfC2Bridge`, and
 `SfDefEqWaveBEdgeGaps`!
 
-1. **Direct Compiled-C0 `lk_env_find_rt` (`sfAssembly_envFindRt_ok`)**:
-   - Discharges `lkSfEnvFindRtLocalSpec` directly from `lkEnvLiveMemVerCov` via
-     `lkEnvLiveMem_to_sfEnvFindLocal` (`H' = H`, `m' = m`, `0` extra assumptions!), proving both
-     `lkenv.find? nm = some ci` AND `ci.name = nm`!
-2. **Direct `SF-D5b` (`TcLowerDefEqDeltaPartCastH`, `13/15` Compiled C0!)**:
-   - Discharges `13/15` fields of `TcLiveDeltaExternsCastH` directly from `sfAssemblyExtEnv Ψ Γalg`
-     (`11` compiled C0 specs + `sfu_setErr_ext_spec` + `sfAssembly_envFindRt_local_ok`), isolating
-     ONLY the `2` genuinely non-immortal/cache externs (`levEqv_ok`, `psetContains_fail_ok`) in
-     `SfAssemblyDeltaAlgExt`!
+1. **Direct `SF-D5b` (`TcLowerDefEqDeltaPartCastH`, `14/15` Compiled C0!)**:
+   - Discharges `14/15` fields of `TcLiveDeltaExternsCastH` directly from `sfAssemblyExtEnv Ψ Γalg`
+     (`11` compiled C0 specs + `sfu_setErr_ext_spec` + `sfAssembly_envFindRt_local_ok` +
+     `sfAssembly_psetContains_fail_ok`!), isolating ONLY `levEqv_ok` in `SfAssemblyDeltaAlgExt`!
    - Plugs straight into `tcLowerDefEqDeltaPartCastH_of_cicInvH` via
      `sfAssemblyInvH_to_liveHeapBackedCastH`!
-3. **Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `40/56` Compiled C0 + `hcic`!)**:
-   - Discharges `40/56` fields of `TcDefEqStructCastBLowerH` directly from real compiled C0 +
-     `hcic` + `SfAssemblyInvH` (`inv_*`, `inc`/`dec`/`setErr`/`exprEqv`/`hasLooseBvars`,
-     `tag`/`ctorGet`/`binderInfo`/`box`/`getApp*`/`vecNextCap`/`u64VecAlloc_fresh`/`u64VecFillFwd`/
-     `u64VecFree`/`envFind`/all `14` `cinfo`/`induct`/`ctor`/`listHead`/`natToU64Sat`/`recVal`
-     accessors!), isolating ONLY the `16` uncompiled/growable-vec/builder/lctx-push externs in
-     `SfAssemblyStructAlgExt`!
-4. **Master `UnivTcFullCicCic3.TcLowerDefEqInvH` Assembly**:
-   - `sfAssembly_tcLowerDefEqInvH_top_noEta_of_compiled`: **100% bit-for-bit verbatim `14/14`**
-     `TcLowerDefEqInvH` at `InBound := fun _ => True` + `hnoEta`!
-   - `sfAssembly_tcLowerDefEqInvH_noEta_of_compiled`: general `InBound` (including **`Sort 0..8`**!)
-     discharging `13/14` fields verbatim from `SF-D5a` + `SF-D5b` with ONLY `try_eta_exp_realizes`
-     isolated to match `SF-D5a`'s formal `obstruct_tryEtaExp_castB_topSort_no_hEtaSort`!
+2. **Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `41/56` Compiled C0 + `hcic`!)**:
+   - Discharges `41/56` fields of `TcDefEqStructCastBLowerH` directly from real compiled C0 +
+     `hcic` + `SfAssemblyInvH` (`inv_*`, `inc`/`dec`/`setErr`/`sfAssembly_exprEqv_raw_ok`/
+     `hasLooseBvars`, `tag`/`ctorGet`/`binderInfo`/`box`/`getApp*`/`vecNextCap`/
+     `u64VecAlloc_fresh`/`u64VecFillFwd`/`u64VecFree`/`envFind`/all `14` `cinfo`/`induct`/`ctor`/
+     `listHead`/`natToU64Sat`/`recVal` accessors!), isolating ONLY the `15` uncompiled/growable-vec/
+     builder/lctx-push externs in `SfAssemblyStructAlgExt`!
+3. **Master `15/15` `UnivTcFullCicCic3.TcLowerDefEqInvH` Assembly (`0` `hEtaExp`!)**:
+   - `sfAssembly_tcLowerDefEqInvH_noEta_of_compiled`: **100% bit-for-bit verbatim `15/15`**
+     `TcLowerDefEqInvH` at **ALL `InBound` (including `Sort 0..8`!)** + `hnoEta`, snapping
+     `SF-D5a`'s `eta_expand_iota_sort_realizes` AND `try_eta_exp_realizes` directly into `SF-C2`
+     (`0` `hEtaExp`, `0` `→ False`!)!
+   - `sfAssembly_tcLowerDefEqInvH_top_noEta_of_compiled`: specialization at
+     `InBound := fun _ => True`!
 -/
 
 set_option autoImplicit false
@@ -97,7 +93,7 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaSound
-open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs (lkLocalCtxMem)
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs (lkLocalCtxMem lkNameGenMem)
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
@@ -109,11 +105,8 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullRec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic2
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic3
-open LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWp (lkTcStateLiveCertMod)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
-  (lkSfEnvFindRtLocalSpec lkEnvLiveMem_to_sfEnvFindLocal)
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv (lkEnvLiveMemVer)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase (lkSfEnvFindRtLocalSpec)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
@@ -190,14 +183,6 @@ private theorem has_decl_q {Ψ : CodeSpecEnv} {Γalg : Env} {nm : Sym} {as bs : 
     (sfAssemblyExtEnv Ψ Γalg).Has nm S :=
   lkTcStateFullCert_lift_ext
     (q_mem_l (q_mem_l (q_mem_l (q_mem_l (q_mem_l (q_mem_l (q_mem_l (q_mem_r h))))))))
-
-private theorem not_in_liveCert_q (nm : Sym)
-    (hfalse : (lkTcStateLiveCertMod.fns.any fun f => f.name == nm) = false) :
-    nm ∉ lkTcStateLiveCertMod.fns.map Fn.name := by
-  intro hm; obtain ⟨f, hf, hfeq⟩ := List.mem_map.mp hm
-  have ht : (lkTcStateLiveCertMod.fns.any fun f => f.name == nm) = true :=
-    List.any_eq_true.mpr ⟨f, hf, beq_iff_eq.mpr hfeq⟩
-  rw [hfalse] at ht; cases ht
 
 private theorem lkNatSatValAt_of_liveNat_any_q {rt : BitVec 64} {H : LkHeapMap} {m : Mem 64}
     {p : BitVec 64} {n : Nat} (hLH : LkLiveHeapInv rt H m) (hn : LiveNatIn H p n) :
@@ -333,78 +318,12 @@ private theorem lkAppHeadConstAt_any_q {rt : BitVec 64} {H : LkHeapMap} {m : Mem
 
 public section
 
-/-! ## 1. Direct Compiled-C0 `lk_env_find_rt` (`lkSfEnvFindRtLocalSpec`, `0` Assumptions!) -/
+/-! ## 1. Direct `SF-D5b` (`TcLowerDefEqDeltaPartCastH`, `14/15` Compiled C0!) -/
 
-/-- Direct compiled-C0 `lk_env_find_rt` (`lkSfEnvFindRtLocalSpec`) on `SfAssemblyInvH`: pure
-read-only same-heap (`H' = H`, `m' = m`) lookup directly from `lkEnvLiveMemVerCov` via
-`lkEnvLiveMem_to_sfEnvFindLocal`, establishing BOTH `lkenv.find? nm = some ci` AND
-`ci.name = nm` with **ZERO** extra assumptions! -/
-theorem sfAssembly_envFindRt_local_ok {InBound bud env oc lkenv v okV}
-    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H Fr Δ lps k envP nmP nm m}
-    {Q : Post t1} {X : XPost}
-    (hm : SfAssemblyInvH cfg Ψ H Fr Δ lps k m)
-    (henvP : ∃ R4, (cell64 (cfg.base.st + 16#64) envP ⋆ R4) m)
-    (hnm : LiveNameIn H nmP nm)
-    (hQ : ∀ ci, (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H ci ciV ∧ ciV.name = nm ∧
-      lkenv.find? nm = some ciV) → Q (ci, ()) m) :
-    lkSfEnvFindRtLocalSpec (cfg.base.rt, cfg.base.pool, envP, nmP, ()) m Q X := by
-  have hLH := sfAssemblyInvH_to_liveHeapInv hm
-  have hwf := sfAssemblyInvH_to_heapWf hm
-  rcases hm with ⟨_, _, ⟨dyn, cs, _, _, _, _, htc, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _, _⟩
-  have hEnvEq : envP = cfg.base.envP := by
-    obtain ⟨R4, hR4⟩ := henvP
-    exact Option.some.inj ((loadVal_cell64 hR4).symm.trans (loadVal_cell64 (by fperm hmem)))
-  subst hEnvEq
-  let RenvRest : Mem 64 → Prop :=
-    LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty (allocMapUnion cs.bufLive Fr.tcFr.allocs) ⋆
-    lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool cfg.base.defSafety
-      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-      cfg.base.hooks cfg.base.natMax ⋆
-    cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-    cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
-    cs.mem cfg.base.st ⋆
-    cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
-    SfUnifiedHooksMem cfg Ψ ⋆ Fr.tcFr.mem
-  have hFenvVer : (lkEnvLiveMemVer H cfg.base.envP cfg.base.envVer lkenv ⋆ RenvRest) m := by
-    have h0 :
-        (lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆ RenvRest) m := by
-      dsimp only [RenvRest]; fperm hmem
-    obtain ⟨m1, m2, hu, hd, hev, hr⟩ := sep_iff.mp h0
-    exact sep_iff.mpr ⟨m1, m2, hu, hd, lkEnvLiveMemVerCov_to_ver hev, hr⟩
-  have hFenv : (lkEnvLiveMem H cfg.base.envP lkenv ⋆ RenvRest) m := by
-    obtain ⟨m1, m2, hu, hd, hev, hr⟩ := sep_iff.mp hFenvVer
-    exact sep_iff.mpr ⟨m1, m2, hu, hd, hev.1, hr⟩
-  have hEnvPow : ∀ cap Rc, (cell64 (cfg.base.envP + 8#64) cap ⋆ Rc) m → cap ≠ 0#64 →
-      (cap &&& (cap - 1#64)) = 0#64 ∧ cap.toNat < 2 ^ 59 := by
-    intro cap Rc hcap hne0
-    obtain ⟨mE, mF, huE, hdE, ⟨hE0, _, hPowE⟩, _⟩ := sep_iff.mp hFenvVer
-    obtain ⟨_, _, cE, _, _, _, _, _, _, _, _, _, _, _, _, _, hmE⟩ := hE0
-    have hcapEq : cap = cE := by
-      unfold lkEnvStructMem at hmE
-      obtain ⟨Fe1, hE1⟩ : ∃ Fe1, (cell64 (cfg.base.envP + 8#64) cE ⋆ Fe1) mE := ⟨_, by fperm hmE⟩
-      have h1 : (cell64 (cfg.base.envP + 8#64) cE ⋆ (Fe1 ⋆ Eq mF)) m := by
-        have h0 := sep_iff.mpr ⟨mE, mF, huE, hdE, hE1, rfl⟩; fperm h0
-      exact Option.some.inj ((loadVal_cell64 hcap).symm.trans (loadVal_cell64 h1))
-    subst hcapEq; exact hPowE cap _ (by unfold lkEnvStructMem at hmE; fperm hmE) hne0
-  have hKeyEq : ∀ ciV, lkenv.find? nm = some ciV → ciV.name = nm := by
-    intro ciV hfind
-    obtain ⟨mE, _, _, _, hE0, _⟩ := sep_iff.mp hFenv
-    obtain ⟨_, _, _, _, _, _, _, _, _, slots, _, _, _, _, hsnd, hcomp, _⟩ := hE0
-    obtain ⟨ent, hmemE, hst, hnmE, _, _⟩ := hcomp nm ciV hfind
-    obtain ⟨nm', ci', hnm', _, _, hciNm, hfind'⟩ := hsnd ent hmemE hst
-    have hEqNm : nm' = nm := liveNameIn_func hwf hnm' hnmE
-    rw [hEqNm, hfind] at hfind'; cases hfind'; exact hciNm.trans hEqNm
-  dsimp only [lkSfEnvFindRtLocalSpec]
-  exact lkEnvLiveMem_to_sfEnvFindLocal hLH htc.1 hnm hFenv hEnvPow fun ci hci =>
-    hQ ci fun hne =>
-      let ⟨ciV, hlive, hfind⟩ := hci hne
-      ⟨ciV, hlive, hKeyEq ciV hfind, hfind⟩
-
-/-! ## 2. Direct `SF-D5b` (`TcLowerDefEqDeltaPartCastH`, `13/15` Compiled C0!) -/
-
-/-- Minimal **2-field** `SF-D5b` delta extern boundary on `SfAssemblyInvH` +
-`sfAssemblyExtEnv Ψ Γalg` (`13/15` fields of `TcLiveDeltaExternsCastH` — all `11` compiled C0 specs
-+ `setErr_cps_spec` + `envFind_ok`! — are discharged directly from real compiled C0!). -/
+/-- Minimal **1-field** `SF-D5b` delta extern boundary on `SfAssemblyInvH` +
+`sfAssemblyExtEnv Ψ Γalg` (**`14/15`** fields of `TcLiveDeltaExternsCastH` — all `11` compiled C0
+specs + `setErr_cps_spec` + `envFind_ok` + `psetContains_fail_ok`! — are discharged directly from
+real compiled C0!). -/
 structure SfAssemblyDeltaAlgExt {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env) : Prop
     where
@@ -419,17 +338,9 @@ structure SfAssemblyDeltaAlgExt {InBound bud env oc lkenv v okV}
         lkLevelToVLevel lps u1 = some v1 → lkLevelToVLevel lps u2 = some v2 → v1.Equiv v2) →
       Q' (r, ()) m') →
     lkCps lkLevelIsEquivalentSpec (cfg.base.rt, cfg.base.pool, q1, q2, ()) Q' m
-  psetContains_fail_ok : ∀ H Fr Δ lps k a b aE bE m (Q : Post [i32]),
-    SfAssemblyInvH cfg Ψ H Fr Δ lps k m →
-    (∃ R, (cell64 cfg.base.tc cfg.base.st ⋆ cell64 cfg.base.st cfg.base.rt ⋆
-      cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆ R) m) →
-    LiveExprIn H a aE → LiveExprIn H b bE →
-    (∀ r H' m', LkHeapExt H H' → SfAssemblyInvH cfg Ψ H' Fr Δ lps k m' → Q (r, ()) m') →
-    sfAssemblyExtEnv Ψ Γalg "lk_expr_pset_contains" t5 [i32]
-      (cfg.base.rt, cfg.base.pool, cfg.base.st + 184#64, a, b, ()) m Q (fun _ _ _ _ => False)
 
 /-- Direct `15/15` `TcLiveDeltaExternsCastH` on `SfAssemblyInvH` + `sfAssemblyExtEnv Ψ Γalg`
-(`13/15` fields discharged directly from real compiled C0!). -/
+(**`14/15`** fields discharged directly from real compiled C0!). -/
 theorem sfAssembly_liveDeltaExterns_of_compiled {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
     (hD : SfAssemblyDeltaAlgExt cfg Ψ Γalg) :
@@ -437,10 +348,6 @@ theorem sfAssembly_liveDeltaExterns_of_compiled {InBound bud env oc lkenv v okV}
       (SfAssemblyInvH cfg Ψ) lkLevelIsEquivalentSpec lkSfEnvFindRtLocalSpec
       (sfAssemblyExtEnv Ψ Γalg) := by
   have hEx := sfAssemblyCore_extraCompiledSpecs Ψ
-  have hLift : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
-      (lkTcStateLiveCertMod.fns.any fun f => f.name == nm) = false →
-      (sfAssemblyCoreCompiledEnv Ψ).Has nm S → (sfAssemblyExtEnv Ψ Γalg).Has nm S :=
-    fun hN hHas => sfAssemblyCore_lift_ext (not_in_liveCert_q _ hN) hHas
   exact
     { ctorGet_spec := has_envRt_q (by mem_spec_q lkEnvRuntimeSpecs)
       tag_spec := has_envRt_q (by mem_spec_q lkEnvRuntimeSpecs)
@@ -451,8 +358,8 @@ theorem sfAssembly_liveDeltaExterns_of_compiled {InBound bud env oc lkenv v okV}
       cinfoHints_spec := has_decl_q (by mem_spec_q lkEnvDeclFullSpecs)
       rhCompare_spec := has_decl_q (by mem_spec_q lkEnvDeclFullSpecs)
       rhIsRegular_spec := has_decl_q (by mem_spec_q lkEnvDeclFullSpecs)
-      levelListEquiv_spec := hLift (by t_kernel_rfl) hEx.has_levelListEquiv
-      isDelta_spec := hLift (by t_kernel_rfl) hEx.has_isDelta
+      levelListEquiv_spec := sfAssemblyCore_lift_ext hEx.has_levelListEquiv
+      isDelta_spec := sfAssemblyCore_lift_ext hEx.has_isDelta
       levEqv_ok := hD.levEqv_ok
       setErr_cps_spec := fun H Fr Δ lps k m Q' ⟨fvSt, R, hb, hw, hp⟩ hQ =>
         sfu_setErr_ext_spec hb hw (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
@@ -463,7 +370,9 @@ theorem sfAssembly_liveDeltaExterns_of_compiled {InBound bud env oc lkenv v okV}
         exact sfAssembly_envFindRt_local_ok hm ⟨_, by fperm hR0⟩ hnm fun ci hci =>
           hQ ci H m (LkHeapExt.refl H) hm fun hne =>
             let ⟨ciV, hlive, hnmEq, _⟩ := hci hne; ⟨ciV, hlive, hnmEq⟩
-      psetContains_fail_ok := hD.psetContains_fail_ok }
+      psetContains_fail_ok := fun H Fr Δ lps k a b aE bE m Q hm _ ha hb hQ =>
+        sfAssembly_psetContains_fail_ok hm ha hb fun r m' hm' =>
+          hQ r H m' (LkHeapExt.refl H) hm' }
 
 /-- Direct **`SF-D5b`** `TcLowerDefEqDeltaPartCastH` (`5/5` second-half `DefEq` +
 `try_unfold_proj_app{,_sort}`, unconditional across `Sort 0..8`!) on `SfAssemblyInvH` +
@@ -480,11 +389,12 @@ theorem sfAssembly_tcLowerDefEqDeltaPart_of_compiled {InBound bud env oc lkenv v
   tcLowerDefEqDeltaPartCastH_of_cicInvH hdm hcic (sfAssemblyInvH_to_liveHeapBackedCastH cfg Ψ)
     (sfAssembly_liveDeltaExterns_of_compiled cfg Ψ Γalg hD)
 
-/-! ## 3. Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `40/56` Compiled C0 + `hcic`!) -/
+/-! ## 2. Direct `SF-D5a` (`TcLowerDefEqStructCastBPartH`, `41/56` Compiled C0 + `hcic`!) -/
 
-/-- Minimal `16`-field `SF-D5a` uncompiled/builder/growable-vec/LCtx-push boundary on
-`SfAssemblyInvH` + `sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (`40/56` fields of
-`TcDefEqStructCastBLowerH` are discharged directly from real compiled C0 + `hcic`!). -/
+/-- Minimal `15`-field `SF-D5a` uncompiled/builder/growable-vec/LCtx-push boundary on
+`SfAssemblyInvH` + `sfAssemblyFrameOps` + `sfAssemblyExtEnv Ψ Γalg` (**`41/56`** fields of
+`TcDefEqStructCastBLowerH`, including `exprEqv_ok` via `sfAssembly_exprEqv_raw_ok` and `envFind_ok`
+via `sfAssembly_envFindRt_local_ok`, are discharged directly from real compiled C0 + `hcic`!). -/
 structure SfAssemblyStructAlgExt {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env) : Prop
     where
@@ -637,13 +547,6 @@ structure SfAssemblyStructAlgExt {InBound bud env oc lkenv v okV}
         LiveExprIn H' ct (cTyE.instantiateLParamsPure lpsN ls)) → Q (ct, ()) m') →
     sfAssemblyExtEnv Ψ Γalg "lk_expr_instantiate_lparams" t5 t1
       (cfg.base.rt, cfg.base.pool, cTy0, cLps, hLvls, ()) m Q (fun _ _ _ _ => False)
-  exprEqv_eqv_ok : ∀ H S Fr Δ lps k a b aE bE m (Q : Post [i32]),
-    SfAssemblyInvH cfg Ψ H Fr Δ lps k m → LiveFootprint H S →
-    LiveExprIn H a aE → LiveExprIn H b bE →
-    (∀ r H' m', BorrowStepH S H H' → SfAssemblyInvH cfg Ψ H' Fr Δ lps k m' →
-      (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true) → Q (r, ()) m') →
-    sfAssemblyExtEnv Ψ Γalg "lk_expr_eqv" t4 [i32] (cfg.base.rt, cfg.base.pool, a, b, ()) m Q
-      (fun _ _ _ _ => False)
 
 end
 
@@ -908,8 +811,8 @@ private theorem sfAssembly_deq_u64VecFillFwd_ok {InBound bud env oc lkenv v okV}
   have hEqA := (UnivTcWhnfDeepWpBase.lkMkAppSpine_inj hna' hnoApp
     (heq'.symm.trans (heEq.trans (lkMkAppSpine_eq_lkApps_d fnE args).symm))).2
   have hnlt : n.toNat < 2 ^ 61 := by rw [hnLen, ← hEqA, ← hnaE]; exact hna
-  obtain ⟨fvSt, R, ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, hcs0, h7, h8, h9, hfl, h11, h12,
-    h13, h14, h15, hmem⟩, hw, hp⟩ := hm
+  obtain ⟨fvSt, R, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5, h6, hcs0, h7, h8, h9,
+    hfl, h11, h12, h13, h14, h15, h16p, h17, hmem⟩, hw, hp⟩ := hm
   dsimp only [TcFrameOps.pushAlloc, sfAssemblyFrameOps, TcFrame.pushAlloc] at h1 hmem hp
   unfold u64VecMem at hmem
   let Rest : Mem 64 → Prop :=
@@ -919,7 +822,8 @@ private theorem sfAssembly_deq_u64VecFillFwd_ok {InBound bud env oc lkenv v okV}
       dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
       cfg.base.hooks cfg.base.natMax ⋆
     cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-    cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+    cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+    lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
     cs.mem cfg.base.st ⋆
     cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
     lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
@@ -957,7 +861,8 @@ private theorem sfAssembly_deq_u64VecFillFwd_ok {InBound bud env oc lkenv v okV}
         dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
         cfg.base.hooks cfg.base.natMax ⋆
       cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+      lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
       cs.mem cfg.base.st ⋆
       cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
       lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
@@ -980,8 +885,8 @@ private theorem sfAssembly_deq_u64VecFillFwd_ok {InBound bud env oc lkenv v okV}
       have hidx : revP.reverse[i]'(by omega) = revP[argEs.length - 1 - i]'(by omega) := by
         simp only [List.getElem_reverse, hrevL]
       rw [hidx]; exact (hrevE i hi).1)
-    hcl ⟨fvSt, R, ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, hcs0, h7, h8, h9, hfl, h11, h12,
-      h13, h14, h15,
+    hcl ⟨fvSt, R, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5, h6, hcs0, h7, h8, h9,
+      hfl, h11, h12, h13, h14, h15, h16p, h17,
       by dsimp only [TcFrameOps.pushAlloc, sfAssemblyFrameOps, TcFrame.pushAlloc]; exact hmem2⟩,
       hw, fun h hh => ?_⟩
   dsimp only [TcFrameOps.pushAlloc, sfAssemblyFrameOps] at hh
@@ -1009,7 +914,8 @@ private theorem sfAssembly_deq_u64VecFree_ok {InBound bud env oc lkenv v okV}
     obtain ⟨hnone, capB, h8le, hlt64, htcEq⟩ := hvf0
     have hcapPos : 0 < capB := by
       rcases hm with
-        ⟨_, _, ⟨dyn, cs, _, hdisj, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _, _⟩
+        ⟨_, _, ⟨dyn, cs, _, ngPfx, ngIdx, _, hdisj, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          _, _, hmem⟩, _, _⟩
       have hcbNone : cs.bufLive data = none := by
         rcases hdisj data with h | h
         · exact h
@@ -1023,7 +929,8 @@ private theorem sfAssembly_deq_u64VecFree_ok {InBound bud env oc lkenv v okV}
           cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1
           dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
         cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+        lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
         cs.mem cfg.base.st ⋆
         cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
         lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
@@ -1282,7 +1189,7 @@ theorem sfAssembly_defEqStructLowerH_of_compiled {InBound bud env oc lkenv v okV
   inv_mono := fun hle hm => hcic.inv_mono hle hm
   inv_frame_sep := fun hm => sfAssemblyInvH_frame_sep hm
   inv_ptrs := fun _ _ _ _ _ _ ⟨_, _, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      hmem⟩, _, _⟩ => by
+      _, _, _, _, _, hmem⟩, _, _⟩ => by
     unfold lkTypeCheckerMem at hmem
     exact ⟨⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩⟩
   inv_err := fun H Fr Δ lps k m hm => hcic.inv_err H Fr Δ lps k m hm
@@ -1299,7 +1206,7 @@ theorem sfAssembly_defEqStructLowerH_of_compiled {InBound bud env oc lkenv v okV
     hcic.hasLooseBvars_ok H Fr Δ lps k e eE m Q hm he fun r m' hm' h0 =>
       hQ r m' hm' fun hr0 =>
         (lkExpr_data_invariant eE (liveExprIn_bvarBounded he)).1.symm.trans (h0 hr0)
-  exprEqv_ok := ha.exprEqv_eqv_ok
+  exprEqv_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ hm _ ha hb hQ => sfAssembly_exprEqv_raw_ok hm ha hb hQ
   box_ok := fun H Fr Δ lps k n m Q hm hlt hQ =>
     has_envRt_q (by mem_spec_q lkEnvRuntimeSpecs) _ _ _ _
       (tcConcreteInvH_box hlt fun bx hbx hsc => hQ bx m hm hbx hsc)
@@ -1338,10 +1245,10 @@ theorem sfAssembly_defEqStructLowerH_of_compiled {InBound bud env oc lkenv v okV
   lctxMkLambda_ok := ha.lctxMkLambda_ok
   lctxValidateFvars_ok := ha.lctxValidateFvars_ok
   envFind_ok := fun H S Fr Δ lps k nm nmN m Q hm _ hnm hQ => by
-    have hHas := (sfAssemblyCore_extraCompiledSpecs Ψ).has_envFindRt
-    apply sfAssemblyCore_lift_ext (not_in_liveCert_q _ (by t_kernel_rfl)) hHas
+    apply sfAssemblyCore_lift_ext (sfAssemblyCore_extraCompiledSpecs Ψ).has_envFindRt
     have henvP : ∃ R4, (cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ R4) m := by
-      rcases hm with ⟨_, _, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _, _⟩
+      rcases hm with ⟨_, _, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        _, hmem⟩, _, _⟩
       exact ⟨_, by fperm hmem⟩
     exact sfAssembly_envFindRt_local_ok hm henvP hnm fun ci hci =>
       hQ ci H m (borrowStepH_refl S H) hm fun hne =>
@@ -1449,35 +1356,12 @@ theorem sfAssembly_tcLowerDefEqStructPart_of_compiled {InBound bud env oc lkenv 
   mkTcLowerDefEqStructCastBPartH hm (sfAssembly_defEqStructLowerH_of_compiled cfg Ψ Γalg hcic ha)
     cfg.envPNe
 
-/-! ## 4. Master `UnivTcFullCicCic3.TcLowerDefEqInvH` Assembly (`SF-D5a` + `SF-D5b` → `SF-C2`) -/
+/-! ## 3. Master `15/15` `UnivTcFullCicCic3.TcLowerDefEqInvH` Assembly (`0` `hEtaExp`!) -/
 
-/-- **100% Bit-for-Bit Verbatim `14/14`** `UnivTcFullCicCic3.TcLowerDefEqInvH` on ONE common
-`SfAssemblyInvH` + `sfAssemblyExtEnv Ψ Γalg` at `InBound := fun _ => True` + `hnoEta`, snapping
-`SF-D5a` AND `SF-D5b` directly into `SF-C2` (ZERO `Sf2cStructHToSfC2Bridge`, ZERO
-`Sf2dToSfC2Bridge`, ZERO `SfDefEqWaveBEdgeGaps`!). -/
-theorem sfAssembly_tcLowerDefEqInvH_top_noEta_of_compiled {bud env oc lkenv v okV}
-    (cfg : SfUnifiedTcCfg (fun _ => True) bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
-    (hm : TcDefEqStructCastBMeta (fun _ => True) bud env oc lkenv v)
-    (hdm : TcDeltaCastMeta (fun _ => True) bud env oc lkenv)
-    (hcic : TcLowerCicInvH SfAssemblyFrame (fun _ => True) bud env oc lkenv v okV
-      cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ) cfg.base.M
-      (sfAssemblyExtEnv Ψ Γalg))
-    (haS : SfAssemblyStructAlgExt cfg Ψ Γalg)
-    (haD : SfAssemblyDeltaAlgExt cfg Ψ Γalg)
-    (hnoEta : ∀ nm iv, lkenv.find? nm = some (.inductInfo iv) → iv.hasEta = false) :
-    TcLowerDefEqInvH SfAssemblyFrame (fun _ => True) bud env oc lkenv v okV
-      cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
-      (sfAssemblyExtEnv Ψ Γalg) := by
-  have hd := sfAssembly_tcLowerDefEqDeltaPart_of_compiled cfg Ψ Γalg hdm hcic haD
-  exact mkTcLowerDefEqInvH_firstHalf_verbatim_top_noEta hm
-    (sfAssembly_defEqStructLowerH_of_compiled cfg Ψ Γalg hcic haS) cfg.envPNe hnoEta
-    hd.lazy_delta_step_realizes_with_sort hd.lazy_delta_proj_realizes
-    hd.const_after_delta_ok hd.fvar_after_delta_ok hd.proj_match_after_delta_ok
-
-/-- General-`InBound` (including **`Sort 0..8`**!) `UnivTcFullCicCic3.TcLowerDefEqInvH` assembly
-on ONE common `SfAssemblyInvH` + `sfAssemblyExtEnv Ψ Γalg` under `hnoEta`: discharges ALL
-**`13/14`** fields verbatim directly from `SF-D5a` + `SF-D5b`, isolating ONLY `try_eta_exp_realizes`
-to match `SF-D5a`'s formal `obstruct_tryEtaExp_castB_topSort_no_hEtaSort`! -/
+/-- **100% Bit-for-Bit Verbatim `15/15`** `UnivTcFullCicCic3.TcLowerDefEqInvH` on ONE common
+`SfAssemblyInvH` + `sfAssemblyExtEnv Ψ Γalg` at **GENERAL `InBound` (including `Sort 0..8`!)** +
+`hnoEta` (`[P0-3]`: ZERO `hEtaExp` and ZERO `→ False`, wiring `SF-D5a`'s
+`eta_expand_iota_sort_realizes` AND `try_eta_exp_realizes` verbatim into `SF-C2`!)! -/
 theorem sfAssembly_tcLowerDefEqInvH_noEta_of_compiled {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
     (hm : TcDefEqStructCastBMeta InBound bud env oc lkenv v)
@@ -1487,39 +1371,7 @@ theorem sfAssembly_tcLowerDefEqInvH_noEta_of_compiled {InBound bud env oc lkenv 
       (sfAssemblyExtEnv Ψ Γalg))
     (haS : SfAssemblyStructAlgExt cfg Ψ Γalg)
     (haD : SfAssemblyDeltaAlgExt cfg Ψ Γalg)
-    (hnoEta : ∀ nm iv, lkenv.find? nm = some (.inductInfo iv) → iv.hasEta = false)
-    (hEtaExp : ∀ {Γc : Env}, ExtSub (sfAssemblyExtEnv Ψ Γalg) Γc →
-      ∀ {H S Fr k Δ lps t s tE sE t' s' A m Q}, okV lps → SfAssemblyInvH cfg Ψ H Fr Δ lps k m →
-      LiveFootprint H S → S t → S s → LiveExprIn H t tE → LiveExprIn H s sE →
-      UnivTcFullCicBase.lkExprLC tE → UnivTcFullCicBase.lkExprLC sE →
-      TrExprCohSub InBound bud env oc lkenv lps v Δ tE →
-      TrExprCohSub InBound bud env oc lkenv lps v Δ sE →
-      TrExprS env lkenv lps Δ tE t' → TrExprS env lkenv lps Δ sE s' →
-      TcDefEqPairCastB InBound bud env oc lps v Δ tE sE t' s' A →
-      TcCalleeLkInferH SfAssemblyFrame InBound bud env oc lkenv cfg.base.tc (SfAssemblyInvH cfg Ψ)
-        Γc k Δ lps v →
-      TcCalleeLkInferSortH SfAssemblyFrame lps cfg.base.tc (SfAssemblyInvH cfg Ψ) Γc k Δ →
-      TcCalleeLkWhnfH SfAssemblyFrame InBound bud env oc lkenv cfg.base.tc (SfAssemblyInvH cfg Ψ)
-        Γc k Δ lps v →
-      TcCalleeLkWhnfSortH SfAssemblyFrame lps cfg.base.tc (SfAssemblyInvH cfg Ψ) Γc k Δ →
-      TcCalleeDefEqH SfAssemblyFrame InBound bud env oc lkenv cfg.base.rt cfg.base.tc
-        (SfAssemblyInvH cfg Ψ) Γc k lps v →
-      (∀ {H0 S0 Fr0 x x' T m' Q'}, SfAssemblyInvH cfg Ψ H0 Fr0 Δ lps k m' →
-        LiveFootprint H0 S0 → S0 x → denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
-        HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
-        (∀ ok hv r err H1 m'', BorrowStepH S0 H0 H1 → SfAssemblyInvH cfg Ψ H1 Fr0 Δ lps k m'' →
-          (ok = true → hv = true → FreshOwnedH H0 H1 S0 r ∧
-            ∃ r', denVOfHC InBound bud env oc lkenv lps v H1 Δ r r' ∧
-              IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx x' r' T) →
-          Q' (ok, hv, r, err, ()) m'') →
-        Γc "lean__tc_eta_expand_iota_reduce_recursor" t3 tExpOE
-          (cfg.base.rt, cfg.base.tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-      (∀ ok eq err H' m', BorrowStepH S H H' → SfAssemblyInvH cfg Ψ H' Fr Δ lps k m' →
-        (ok = true → eq = true →
-          IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A) →
-        Q (ok, eq, err, ()) m') →
-      leanTcTryEtaExpansionCoreSpec Γc (cfg.base.rt, cfg.base.tc, t, s, ()) m Q
-        (fun _ _ _ _ => False)) :
+    (hnoEta : ∀ nm iv, lkenv.find? nm = some (.inductInfo iv) → iv.hasEta = false) :
     TcLowerDefEqInvH SfAssemblyFrame InBound bud env oc lkenv v okV
       cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
       (sfAssemblyExtEnv Ψ Γalg) := by
@@ -1536,7 +1388,8 @@ theorem sfAssembly_tcLowerDefEqInvH_noEta_of_compiled {InBound bud env oc lkenv 
       is_def_eq_app_realizes := hp.is_def_eq_app_realizes
       is_def_eq_args_realizes := hp.is_def_eq_args_realizes
       eta_expand_iota_realizes := hp.eta_expand_iota_realizes
-      try_eta_exp_realizes := hEtaExp
+      eta_expand_iota_sort_realizes := hp.eta_expand_iota_sort_realizes
+      try_eta_exp_realizes := hp.try_eta_exp_realizes
       try_eta_struct_realizes := by
         intro Γc hext H S Fr k Δ lps t s tE sE t' s' A m Q _ hinv hS hSt hSs hdT hdS hlcT hlcS
           _ _ htrT htrS hpair
@@ -1548,18 +1401,34 @@ theorem sfAssembly_tcLowerDefEqInvH_noEta_of_compiled {InBound bud env oc lkenv 
       fvar_after_delta_ok := hd.fvar_after_delta_ok
       proj_match_after_delta_ok := hd.proj_match_after_delta_ok }
 
+/-- Unbounded (`InBound := fun _ => True`) specialization of
+`sfAssembly_tcLowerDefEqInvH_noEta_of_compiled`! -/
+theorem sfAssembly_tcLowerDefEqInvH_top_noEta_of_compiled {bud env oc lkenv v okV}
+    (cfg : SfUnifiedTcCfg (fun _ => True) bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γalg : Env)
+    (hm : TcDefEqStructCastBMeta (fun _ => True) bud env oc lkenv v)
+    (hdm : TcDeltaCastMeta (fun _ => True) bud env oc lkenv)
+    (hcic : TcLowerCicInvH SfAssemblyFrame (fun _ => True) bud env oc lkenv v okV
+      cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ) cfg.base.M
+      (sfAssemblyExtEnv Ψ Γalg))
+    (haS : SfAssemblyStructAlgExt cfg Ψ Γalg)
+    (haD : SfAssemblyDeltaAlgExt cfg Ψ Γalg)
+    (hnoEta : ∀ nm iv, lkenv.find? nm = some (.inductInfo iv) → iv.hasEta = false) :
+    TcLowerDefEqInvH SfAssemblyFrame (fun _ => True) bud env oc lkenv v okV
+      cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
+      (sfAssemblyExtEnv Ψ Γalg) :=
+  sfAssembly_tcLowerDefEqInvH_noEta_of_compiled cfg Ψ Γalg hm hdm hcic haS haD hnoEta
+
 end
 
-/-! ## 5. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
+/-! ## 4. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
-#assert_std3 sfAssembly_envFindRt_local_ok
 #assert_std3 SfAssemblyDeltaAlgExt
 #assert_std3 sfAssembly_liveDeltaExterns_of_compiled
 #assert_std3 sfAssembly_tcLowerDefEqDeltaPart_of_compiled
 #assert_std3 SfAssemblyStructAlgExt
 #assert_std3 sfAssembly_defEqStructLowerH_of_compiled
 #assert_std3 sfAssembly_tcLowerDefEqStructPart_of_compiled
-#assert_std3 sfAssembly_tcLowerDefEqInvH_top_noEta_of_compiled
 #assert_std3 sfAssembly_tcLowerDefEqInvH_noEta_of_compiled
+#assert_std3 sfAssembly_tcLowerDefEqInvH_top_noEta_of_compiled
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDefEq

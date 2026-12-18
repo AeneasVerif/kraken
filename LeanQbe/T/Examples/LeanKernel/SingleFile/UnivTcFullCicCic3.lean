@@ -165,6 +165,18 @@ public section
       (ok = true → hv = true → False) → Q' (ok, hv, r, err, ()) m'') →
     Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q' (fun _ _ _ _ => False)
 
+/-- Framed `.sort` fast-path callee contract for `lean__tc_eta_expand_iota_reduce_recursor`,
+closing `SF-D5a`'s `try_eta_exp_realizes` at `Sort 0..8` (`P0-3`, ZERO `hEtaExp`!). -/
+@[expose] def TcCalleeEtaExpandIotaSortH (Frame : Type) (rt tc : BitVec 64)
+    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
+  ∀ {H0 S0 Fr0 x uE m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
+    LiveExprIn H0 x (.sort uE) →
+    (∀ ok hv r err H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
+      (ok = true → hv = true → False) → Q' (ok, hv, r, err, ()) m'') →
+    Γc "lean__tc_eta_expand_iota_reduce_recursor" t3 tExpOE (rt, tc, x, ()) m' Q'
+      (fun _ _ _ _ => False)
+
 /-- Wave-C heap-indexed, frame-polymorphic, 19-rule `IsDefEqCastB` loop-body contract for `DefEq`
 inner loop helpers (`is_unit_like` loop, `is_def_eq_{binding,app,args}`, `eta_expand_iota`,
 `try_eta_{expansion,struct}`, `lazy_delta_{step,proj}`, post-delta `const`/`fvar`/`proj`). -/
@@ -321,6 +333,12 @@ structure TcLowerDefEqInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudge
           IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' A) →
       Q (ok, hv, r, err, ()) m') →
     leanTcEtaExpandIotaReduceRecSpec Γc (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
+  eta_expand_iota_sort_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
+    ∀ {H S Fr k Δ lps e uE m Q}, invH H Fr Δ lps k m → LiveFootprint H S →
+    LiveExprIn H e (.sort uE) →
+    (∀ ok hv r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
+      (ok = true → hv = true → False) → Q (ok, hv, r, err, ()) m') →
+    leanTcEtaExpandIotaReduceRecSpec Γc (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
   try_eta_exp_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
     ∀ {H S Fr k Δ lps t s tE sE t' s' A m Q}, okV lps → invH H Fr Δ lps k m →
     LiveFootprint H S → S t → S s → LiveExprIn H t tE → LiveExprIn H s sE →
@@ -352,6 +370,7 @@ structure TcLowerDefEqInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudge
         Q' (ok, hv, r, err, ()) m'') →
       Γc "lean__tc_eta_expand_iota_reduce_recursor" t3 tExpOE (rt, tc, x, ()) m' Q'
         (fun _ _ _ _ => False)) →
+    TcCalleeEtaExpandIotaSortH Frame rt tc invH Γc k Δ lps →
     (∀ ok eq err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (ok = true → eq = true → IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') →
@@ -1501,6 +1520,23 @@ theorem rank10_etaExpandIotaH
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemR
         (rank8_lkInductiveReduceRecH hs hdI hfull hk hv hm' hfp' hS' hd' hT' hQ')) hQ
 
+theorem rank10_etaExpandIotaSortH
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    {H S Fr k Δ lps e uE m Q} (_hk : k ≤ fl)
+    (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hd : LiveExprIn H e (.sort uE))
+    (hQ : ∀ ok hv r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
+      (ok = true → hv = true → False) → Q (ok, hv, r, err, ()) m') :
+    lkTcFullRecEnv Γext (kBudget M k 10 0) "lean__tc_eta_expand_iota_reduce_recursor" t3 tExpOE
+      (rt, tc, e, ()) m Q (fun _ _ _ _ => False) := by
+  have hmem : lean__tc_eta_expand_iota_reduce_recursor ∈ lkTcDefEqExtFns := by
+    dsimp only [lkTcDefEqExtFns]; mlist3
+  have hpos := kBudget_pos M k 10 0
+  rw [show kBudget M k 10 0 = (kBudget M k 10 0 - 1) + 1 by omega]
+  refine lkTcFullRecEnv_defEqExt_intro (fn := lean__tc_eta_expand_iota_reduce_recursor) hmem ?_
+  dsimp only [lkTcDefEqExtStepEnv, lean__tc_eta_expand_iota_reduce_recursor]
+  exact hdE.eta_expand_iota_sort_realizes (extSub_stepPrev Γext _) hm hfp hd hQ
+
 theorem rank11_tryEtaExpansionH
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
     (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
@@ -1556,7 +1592,10 @@ theorem rank11_tryEtaExpansionH
           hp' hQ'))
     (fun hm' hfp' hS' hd' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemE
-        (rank10_etaExpandIotaH hs hdI hdE hfull hk hv hm' hfp' hS' hd' hT' hQ')) hQ
+        (rank10_etaExpandIotaH hs hdI hdE hfull hk hv hm' hfp' hS' hd' hT' hQ'))
+    (fun hm' hfp' _ hd' hQ' =>
+      lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemE
+        (rank10_etaExpandIotaSortH hdE hk hm' hfp' hd' hQ')) hQ
 
 theorem rank5_tryEtaStructH
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
@@ -1742,6 +1781,7 @@ end
 -- Direct `#assert_std3` on 100% of public declarations!
 #assert_std3 TcCalleeDefEqH
 #assert_std3 TcCalleeUnfoldProjSortH
+#assert_std3 TcCalleeEtaExpandIotaSortH
 #assert_std3 TcLowerDefEqInvH
 #assert_std3 rank4_reduceNat_sortH
 #assert_std3 rank5_lkReduceNat_sortH
@@ -1755,6 +1795,7 @@ end
 #assert_std3 rank2_isDefEqArgsH
 #assert_std3 rank3_quickIsDefEqH
 #assert_std3 rank10_etaExpandIotaH
+#assert_std3 rank10_etaExpandIotaSortH
 #assert_std3 rank11_tryEtaExpansionH
 #assert_std3 rank5_tryEtaStructH
 #assert_std3 rank4_lazyDeltaStepH

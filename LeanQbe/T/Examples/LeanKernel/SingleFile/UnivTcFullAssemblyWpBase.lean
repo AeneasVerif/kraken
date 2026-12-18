@@ -37,28 +37,22 @@ zero-mock compiled environment for `SF-C2`'s `438`-fn (`102` cyclic `lkTcFullRec
        `sfAssemblyInvH_to_liveHeapBackedCastH`, `sfAssemblyInvH_frame_sep`, and
        `sfAssemblyInvH_expr_det` (`0`-assumption concrete memory determinism for
        `LkTcCallbackBridgeH`).
-2. **Closed `804`-Fn Zero-Mock Core Compiled Environment (`sfAssemblyCoreCompiledEnv Ψ`)**:
+2. **Closed `804`-Fn + `336`-Fn Zero-Shadowing Compiled Environment (`sfAssemblyCompiledEnv Ψ`)**:
    - Extends `SF-D3`'s `801`-fn `sfUnifiedCompiledEnv Ψ` (`sfLowerCompiledMod`, `0` mocks, `0`
      externs, `0` exits) with `3` additional real compiled C0 functions (`lk_tc_level_list_equiv`,
      `lk_tc_is_constructor_app`, `lk_lctx_validate_fvars`) plus `lkDecExtUncondSpec`
-     (`lk_dec_ext_uncond_wp` on `lk_dec`), discharging:
+     (`lk_dec_ext_uncond_wp` on `lk_dec`), and joins with `lkTcStateLiveCertEnv Ψ` (`336` live fns)
+     via `envOr` (**ZERO `Env.override` shadowing!**), discharging:
      - ALL `66` `SF-D3` fields (`SfUnifiedCompiledCalleeEnv`),
      - ALL **`40/40`** `SF-D4b` `LkWhnfRecCompiledSpecs`,
      - ALL **`15/15`** `SF-D5b` compiled C0 delta specs,
      - ALL **`8/8`** + `Env`/`Core` `SF-D5a` compiled C0 specs
-     directly on ONE closed `804`-fn zero-mock compiled environment
-     (`sfAssemblyCoreCompiledEnv_sound`)!
-3. **Refined Same-Heap / `LkHeapExt` Compiled Lemmas on `SfUnifiedTcInvAt`**:
-   - `sfu_setErr_ext_ok` (`LkHeapExt H H'` → `BorrowStepH S H H'`),
-   - `sfu_checkNatSize_sameHeap_ok` (`H' = H`),
-   - `sfu_checkLevel_ext_ok` (`LkHeapExt H H'` → `BorrowStepH S H H'`).
-4. **Pure 19-Rule `TrExprCastB ↔ TrExprS` & Candid Obstructions**:
-   - `tcCheckRuleCastB_forallE_simplified_sort_obstruction` (unmodified `SF-C2` `TcCheckRuleCastB`
-     rejects `.sort .zero` as the inferred type of `Prop → Prop`, justifying `SF-D4a`'s
-     `TcCheckRuleCastB19`!) and `tcCheckRuleCastB_lam_alpha_obstruction` (justifying `SF-D3`'s
-     `SfTcInferPostCastB`!).
-   - `TrExprCastBSBridge` (`0`-assumption on all `.letE`/`.proj`-free terms via
-     `trExprCastB_iff_trExprS_of_noLetProj`!).
+     directly on ONE closed zero-mock compiled environment (`sfAssemblyCoreCompiledEnv_sound` &
+     `sfAssemblyCompiledEnv_sound`)!
+3. **Refined Same-Heap / `LkHeapExt` Lemmas on `SfUnifiedTcBodyAt` (with Live `lkNameGenMem`)**:
+   - `sfu_lk_inc_pres_head` (`LkHeapExt H (H.incAtN o 1)`),
+   - `sfu_setErr_ext_spec` (`LkHeapExt H H'` → `BorrowStepH S H H'`).
+   (Candid `TrExprCastB` vs `TrExprS` obstructions live in `UnivTcFullAssemblyWpDeepWhnf`.)
 -/
 
 set_option autoImplicit false
@@ -337,19 +331,20 @@ theorem sfAssemblyHeapWf_incAtN {H : LkHeapMap} (hwf : SfAssemblyHeapWf H) (x : 
       exact ⟨ox, hx, rfl, hf.1, hf.2.1, hf.2.2⟩
     · simp only [LkHeapMap.insert, hpx, ↓reduceIte] at hp; exact ⟨o', hp, rfl, rfl, rfl, rfl⟩
 
-/-- Exact body of `SF-D3`'s `SfUnifiedTcInvAt` (`LkRcAcc` + `LkTwoZoneExtInv` + 19-rule caches +
-`lkEnvLiveMemVerCov` + `SF-4a` Mode-V hooks) decoupled from the pure side-condition
-`LkExtFramed A F`, so `SfAssemblyInvH` simultaneously satisfies:
-- exact `↔` equivalence with `SfUnifiedTcInvAt` at every framed state (including top-level
-  `AllocMap.empty` and all `u64VecMem` states), AND
-- exact `SF-D4a` `invH_frUpd_sep` (`invH (frUpd Fr ext head P) ↔ invH (frUpd Fr ext head emp) ⋆ P`)
-  and `SF-D5a` unconditional `inv_frame_sep`! -/
+/-- Unified body of `SfAssemblyInvH` (`LkRcAcc` + `LkTwoZoneExtInv` + 19-rule caches + live
+`lkNameGenMem (st + 24)` covered in `R_loc` + unique `LocalDecl` chains + `lkEnvLiveMemVerCov` +
+`SF-4a` Mode-V hooks) decoupled from the pure side-condition `LkExtFramed A F`, so `SfAssemblyInvH`
+simultaneously satisfies:
+- live `lkNameGenMem (st + 24)` (`P0-2`, ZERO unmapped `st + 24` gap!),
+- direct `inv_lparams` & `inv_lctx_save` (ALL `13/13` structural `inv_*` of `TcLowerCicInvH`!),
+- exact `SF-D4a` `invH_frUpd_sep` and `SF-D5a` unconditional `inv_frame_sep`! -/
 @[expose] def SfUnifiedTcBodyAt {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv)
     (fvSt : SfFVarStore) (H : LkHeapMap) (R : BitVec 64 → Nat) (A : AllocMap)
     (F : Mem 64 → Prop) (Δ : VLCtx) (lps : List LkName) (k : Nat) (m : Mem 64) : Prop :=
-  ∃ (dyn : SfTcDyn) (cs : SfTcCaches) (R_pin : BitVec 64 → Nat),
-    let R_loc : BitVec 64 → Nat := fun p => rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p
+  ∃ (dyn : SfTcDyn) (cs : SfTcCaches) (R_pin : BitVec 64 → Nat)
+    (ngPfx ngIdx : BitVec 64) (pfxNm : LkName),
+    let R_loc : BitVec 64 → Nat := fun p => sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p
     (∀ p, cs.bufLive p = none ∨ A p = none) ∧
     LkHeapWf H ∧ LkHeapNoDanglingH H ∧ LkHeapTcWf cfg.base.M H ∧
     UnivTcWhnfDeepWpBase.LkHeapMpzWf H ∧ LkHeapMpzBoundWf H ∧
@@ -361,50 +356,105 @@ theorem sfAssemblyHeapWf_incAtN {H : LkHeapMap} (hwf : SfAssemblyHeapWf H) (x : 
     SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt Δ ∧
     VLCtx.FVarsNodup Δ.entries ∧
     LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H dyn.head Δ.entries ∧
+    (∀ (Δ0 : VLCtx) p, LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H p Δ0.entries →
+      SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt Δ0) ∧
+    (∀ (Δ0 : VLCtx) p1 p2, LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H p1 Δ0.entries →
+      LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H p2 Δ0.entries → p1 = p2) ∧
     LiveLpsIn H dyn.lpP lps ∧
-    (dyn.lpP = 1#64 ∨ HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q)) dyn.lpP) ∧
+    LiveNameIn H ngPfx pfxNm ∧
     (LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
      lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
        cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
        dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
      cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-     cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+     cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+     lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
      cs.mem cfg.base.st ⋆
      cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
      lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
      SfUnifiedHooksMem cfg Ψ ⋆ F) m
 
-theorem sfUnifiedTcInvAt_iff_body {InBound bud env oc lkenv v okV}
-    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt H R A F Δ lps k m} :
-    SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m ↔
-      LkExtFramed A F ∧ SfUnifiedTcBodyAt cfg Ψ fvSt H R A F Δ lps k m :=
-  Iff.rfl
+theorem lkNameGenMem_to_region_a {p a b : BitVec 64} {m : Mem 64}
+    (h : lkNameGenMem p a b m) : region p 16 m := by
+  unfold lkNameGenMem at h
+  rw [show (16 : Nat) = 8 + 8 from rfl, region_split (by decide)]
+  have h1 : (region p 8 ⋆ cell64 (p + 8#64) b) m := sep_mono (fun _ => cell64_to_region) h
+  have h2 : (region (p + 8#64) 8 ⋆ region p 8) m :=
+    sep_mono (fun _ => cell64_to_region) (by fperm h1 : (cell64 (p + 8#64) b ⋆ region p 8) m)
+  fperm h2
+
+theorem sfUnifiedTcBodyAt_to_sfUnifiedInvAt_empty {InBound bud env oc lkenv v okV}
+    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt H R A F lps k m}
+    (hFr : LkExtFramed A F) (hlpCov : ∀ lp, LiveLpsIn H lp lps →
+      lp = 1#64 ∨ HeapReach H (rcSupp cfg.R_env) lp)
+    (hb : SfUnifiedTcBodyAt cfg Ψ fvSt H R A F .empty lps k m) :
+    SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) .empty lps k m := by
+  rcases hb with ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisj, hwf, hnd, htc, hmpz, hmpzB, hcs0,
+    hrc, hRlive, hcs, hfl, hcompat, hndV, hch, _, _, hlp, _, hmem⟩
+  have hhd1 : dyn.head = 1#64 := hch
+  let R_pin' : BitVec 64 → Nat := fun p => R_pin p + rcUnit ngPfx p
+  have hrc' : LkRcInv H (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin' p) +
+      rcFull cfg.R_env R p) := by
+    obtain ⟨addrs, hndA, hdomA, hacc⟩ := hrc
+    refine ⟨addrs, hndA, hdomA, fun p o hp => ?_⟩
+    have hp1 : p ≠ 1#64 := fun h => by
+      subst h; exact absurd (hwf 1#64 o hp).2 (by decide)
+    have hEq : (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin' p) + rcFull cfg.R_env R p =
+        (sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p) + rcFull cfg.R_env R p := by
+      dsimp only [R_pin']; rw [hhd1, rcUnit, ite_eq_right hp1]; omega
+    dsimp only; rw [hEq]; exact hacc p o hp
+  have hRlive' : ∀ p, rcSupp (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin' q) +
+      rcFull cfg.R_env R q) p → LkLiveObjAtH H p := fun p hp => by
+    by_cases hp1 : p = 1#64
+    · subst hp1; exact Or.inr (Or.inl (by decide))
+    · apply hRlive p; unfold rcSupp at hp ⊢; dsimp only [R_pin'] at hp ⊢
+      rw [hhd1, rcUnit, ite_eq_right hp1] at hp; omega
+  have hrlp' :
+      dyn.lpP = 1#64 ∨ HeapReach H (rcSupp (fun q => R_pin' q + cfg.R_env q)) dyn.lpP :=
+    (hlpCov dyn.lpP hlp).imp id (heapReach_mono_root (fun q hq => by
+      unfold rcSupp R_pin' at *; dsimp only at *; omega) dyn.lpP)
+  have hmem' : (LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+      lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
+        cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
+        dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
+      cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+      cs.mem cfg.base.st ⋆
+      cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+      lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+      SfUnifiedHooksMem cfg Ψ ⋆ F) m := by
+    have h1 := sep_mono (fun _ => lkNameGenMem_to_region_a)
+      (by fperm hmem : (lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆ _) m)
+    fperm h1
+  exact ⟨hFr, dyn, cs, R_pin', hdisj, hwf, hnd, htc, hmpz, hmpzB, hcs0, hrc', hRlive',
+    sfUnifiedCachesWf_mono_Rpin (fun _ => Nat.le_add_right _ _) hcs, hfl, hcompat, hndV,
+    hch, hlp, hrlp', hmem'⟩
 
 theorem SfUnifiedTcBodyAt.to_liveHeapInv
     {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F Δ lps k m}
     (h : SfUnifiedTcBodyAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H R A F Δ lps k m) :
     LkLiveHeapInv cfg.base.rt H m := by
-  rcases h with ⟨_, _, _, _, _, _, _, _, _, hcs0, _, _, _, _, _, _, _, _, _, hm⟩
+  rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hcs0, _, _, _, _, _, _, _, _, _, _, _, hm⟩
   exact lkTwoZoneExt_to_liveHeapInv (by fperm hm) hcs0
 
 theorem SfUnifiedTcBodyAt.to_heapWf {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F Δ lps k m}
     (h : SfUnifiedTcBodyAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H R A F Δ lps k m) : LkHeapWf H :=
-  let ⟨_, _, _, _, hwf, _⟩ := h; hwf
+  let ⟨_, _, _, _, _, _, _, hwf, _⟩ := h; hwf
 
 theorem SfUnifiedTcBodyAt.to_noDangling
     {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F Δ lps k m}
     (h : SfUnifiedTcBodyAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H R A F Δ lps k m) :
     LkHeapNoDanglingH H :=
-  let ⟨_, _, _, _, _, hnd, _⟩ := h; hnd
+  let ⟨_, _, _, _, _, _, _, _, hnd, _⟩ := h; hnd
 
 /-- **Unified Wave-E TypeChecker Invariant (`SfAssemblyInvH`)**:
-wraps `SfUnifiedTcBodyAt` (exact `SF-D3` `LkRcAcc` + `LkTwoZoneExtInv` + 19-rule caches +
-`lkEnvLiveMemVerCov` + `SF-4a` Mode-V hooks) together with `SfAssemblyHeapWf` and optional
-`Fr.headPin`, matching `SF-C2`, `SF-D4a`, `SF-D4b`, `SF-D5a`, and `SF-D5b` on ONE common
-invariant! -/
+wraps `SfUnifiedTcBodyAt` (exact `LkRcAcc` + `LkTwoZoneExtInv` + live `lkNameGenMem (st + 24)` +
+19-rule caches + unique `LocalDecl` chains + `lkEnvLiveMemVerCov` + `SF-4a` Mode-V hooks) together
+with `SfAssemblyHeapWf` and optional `Fr.headPin`, matching `SF-C2`, `SF-D4a`, `SF-D4b`, `SF-D5a`,
+and `SF-D5b` on ONE common invariant! -/
 @[expose] def SfAssemblyInvH {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv)
     (H : LkHeapMap) (Fr : SfAssemblyFrame) (Δ : VLCtx) (lps : List LkName)
@@ -414,31 +464,30 @@ invariant! -/
     SfAssemblyHeapWf H ∧
     (∀ h, Fr.headPin = some h → ∃ R0, (cell64 (cfg.base.tc + 8#64) h ⋆ R0) m)
 
-theorem sfAssemblyInvH_of_unified {InBound bud env oc lkenv v okV}
+theorem sfAssemblyInvH_of_body {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt H R Fr Δ lps k m}
-    (hu : SfUnifiedTcInvAt cfg Ψ fvSt H (R, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m)
+    (hb : SfUnifiedTcBodyAt cfg Ψ fvSt H R Fr.tcFr.allocs Fr.tcFr.mem Δ lps k m)
     (hw : SfAssemblyHeapWf H)
     (hp : ∀ h, Fr.headPin = some h → ∃ R0, (cell64 (cfg.base.tc + 8#64) h ⋆ R0) m) :
     SfAssemblyInvH cfg Ψ H Fr Δ lps k m :=
-  ⟨fvSt, R, hu.2, hw, hp⟩
+  ⟨fvSt, R, hb, hw, hp⟩
 
-theorem sfAssemblyInvH_to_unified {InBound bud env oc lkenv v okV}
+theorem sfAssemblyInvH_to_body {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H Fr Δ lps k m}
-    (hFr : LkExtFramed Fr.tcFr.allocs Fr.tcFr.mem)
     (hm : SfAssemblyInvH cfg Ψ H Fr Δ lps k m) :
     ∃ fvSt R,
-      SfUnifiedTcInvAt cfg Ψ fvSt H (R, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m ∧
+      SfUnifiedTcBodyAt cfg Ψ fvSt H R Fr.tcFr.allocs Fr.tcFr.mem Δ lps k m ∧
       SfAssemblyHeapWf H :=
-  let ⟨fvSt, R, hb, hw, _⟩ := hm; ⟨fvSt, R, ⟨hFr, hb⟩, hw⟩
+  let ⟨fvSt, R, hb, hw, _⟩ := hm; ⟨fvSt, R, hb, hw⟩
 
-theorem sfAssemblyInvH_emptyFrame_iff_unified {InBound bud env oc lkenv v okV}
+theorem sfAssemblyInvH_emptyFrame_iff_body {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H Δ lps k m} :
     SfAssemblyInvH cfg Ψ H ⟨⟨AllocMap.empty, emp⟩, none⟩ Δ lps k m ↔
       ∃ fvSt R,
-        SfUnifiedTcInvAt cfg Ψ fvSt H (R, AllocMap.empty, emp) Δ lps k m ∧
+        SfUnifiedTcBodyAt cfg Ψ fvSt H R AllocMap.empty emp Δ lps k m ∧
         SfAssemblyHeapWf H :=
-  ⟨fun hm => sfAssemblyInvH_to_unified (lkExtFramed_empty emp) hm,
-   fun ⟨fvSt, R, hu, hw⟩ => sfAssemblyInvH_of_unified hu hw (fun _ h => by cases h)⟩
+  ⟨sfAssemblyInvH_to_body,
+   fun ⟨fvSt, R, hb, hw⟩ => sfAssemblyInvH_of_body hb hw (fun _ h => by cases h)⟩
 
 theorem sfAssemblyInvH_to_liveHeapInv {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H Fr Δ lps k m}
@@ -469,13 +518,15 @@ theorem sfAssemblyInvH_dropHeadPin {InBound bud env oc lkenv v okV}
 theorem sfAssemblyInvH_headPin_live {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H tcFr h Δ lps k m}
     (hm : SfAssemblyInvH cfg Ψ H ⟨tcFr, some h⟩ Δ lps k m) : LkLiveObjAtH H h := by
-  obtain ⟨fvSt, R, ⟨dyn, cs, R_pin, _, _, _, _, _, _, _, _, hRlive, _, _, _, _, _, _, _, hmem⟩,
-    _, hpin⟩ := hm
+  obtain ⟨fvSt, R, ⟨dyn, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hch, _, _, _, _,
+    hmem⟩, _, hpin⟩ := hm
   obtain ⟨R0, hcell⟩ := hpin h rfl
   have heq : h = dyn.head :=
     Option.some.inj ((loadVal_cell64 hcell).symm.trans
       (loadVal_cell64 (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem; fperm hmem)))
-  rw [heq]; exact hRlive dyn.head (by simp [rcSupp, rcUnit]; omega)
+  rw [heq]
+  exact UnivTcCicRuntimeWpCore.liveVLCtxChainIn_liveObjAt
+    (liveVLCtxChainWf_to_chainIn (liveVLCtxChainWfCastB_to_chainWf hch))
 
 /-- Direct discharge of `SF-D5b`'s `TcLiveHeapBackedCastH` from `SfAssemblyInvH` (`0` extra
 assumptions!). -/
@@ -486,7 +537,8 @@ theorem sfAssemblyInvH_to_liveHeapBackedCastH {InBound bud env oc lkenv v okV}
   inv_live := fun {H Fr Δ lps k m} hm => by
     obtain ⟨fvSt, R, hu, hw, _⟩ := hm
     have hlive := hu.to_liveHeapInv
-    rcases hu with ⟨dyn, cs, R_pin, _, _, hnd, _, _, hmpzB, _, _, _, _, _, _, _, _, _, _, hmem⟩
+    rcases hu with ⟨dyn, cs, R_pin, _, _, _, _, _, hnd, _, _, hmpzB, _, _, _, _, _, _, _, _, _, _,
+      _, _, hmem⟩
     unfold lkTypeCheckerMem at hmem
     exact ⟨hlive, fun p o a s d ls c hp hpay =>
       Nat.lt_trans (hmpzB p o a s d ls c hp hpay) (by decide),
@@ -500,15 +552,16 @@ theorem sfAssemblyInvH_frame_sep {InBound bud env oc lkenv v okV}
       ∀ (F' : Mem 64 → Prop) m', (Core ⋆ F') m' →
         SfAssemblyInvH cfg Ψ H { Fr with tcFr := ⟨Fr.tcFr.allocs, F'⟩ } Δ lps k m' := by
   obtain ⟨fvSt, R, hu, hw, hpin⟩ := hm
-  rcases hu with ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12,
-    h13, h14, h15, hmem⟩
+  rcases hu with ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
+    hfl, h11, h12, h13, h14, h15, h16, h17, hmem⟩
   let Core : Mem 64 → Prop :=
     LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty (allocMapUnion cs.bufLive Fr.tcFr.allocs) ⋆
     lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
       cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
       dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
     cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-    cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+    cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+    lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
     cs.mem cfg.base.st ⋆
     cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
     lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
@@ -518,9 +571,9 @@ theorem sfAssemblyInvH_frame_sep {InBound bud env oc lkenv v okV}
     obtain ⟨R0, hR0⟩ := hpin h hh
     have hc := hmem; unfold lkTypeCheckerMem lkLocalCtxMem at hc
     exact Option.some.inj ((loadVal_cell64 hR0).symm.trans (loadVal_cell64 (by fperm hc)))
-  refine ⟨Core, hCore, fun F' m' hm' => ⟨fvSt, R, ⟨dyn, cs, R_pin, h1, h2, h3, h4,
-    h5, h6, h7, h8, h9, h10, hfl, h11, h12, h13, h14, h15, by dsimp only [Core] at hm'; fperm hm'⟩,
-    hw, fun h hh => ?_⟩⟩
+  refine ⟨Core, hCore, fun F' m' hm' => ⟨fvSt, R, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm,
+    h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12, h13, h14, h15, h16, h17,
+    by dsimp only [Core] at hm'; fperm hm'⟩, hw, fun h hh => ?_⟩⟩
   rw [hHeadEq h hh]
   dsimp only [Core] at hm'; unfold lkTypeCheckerMem lkLocalCtxMem at hm'
   exact ⟨_, by fperm hm'⟩
@@ -533,8 +586,8 @@ theorem sfAssemblyInvH_sep_P {InBound bud env oc lkenv v okV}
     SfAssemblyInvH cfg Ψ H ⟨⟨ext, P ⋆ F0⟩, head?⟩ Δ lps k m ↔
       (SfAssemblyInvH cfg Ψ H ⟨⟨ext, emp ⋆ F0⟩, head?⟩ Δ lps k ⋆ P) m := by
   constructor
-  · rintro ⟨fvSt, R, ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12,
-      h13, h14, h15, hmem⟩, hw, hp⟩
+  · rintro ⟨fvSt, R, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+      h10, hfl, h11, h12, h13, h14, h15, h16, h17, hmem⟩, hw, hp⟩
     have hHeadEq : ∀ h, head? = some h → h = dyn.head := fun h hh => by
       obtain ⟨R0, hR0⟩ := hp h hh
       exact Option.some.inj ((loadVal_cell64 hR0).symm.trans
@@ -544,17 +597,20 @@ theorem sfAssemblyInvH_sep_P {InBound bud env oc lkenv v okV}
           cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
           dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
         cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+        lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
         cs.mem cfg.base.st ⋆
         cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
         lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
         SfUnifiedHooksMem cfg Ψ ⋆ (emp ⋆ F0)) ⋆ P) m := by fperm hmem
-    refine sep_mono (fun m1 hm1 => ⟨fvSt, R, ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9,
-      h10, hfl, h11, h12, h13, h14, h15, hm1⟩, hw, fun h hh => ?_⟩) hsp
+    refine sep_mono (fun m1 hm1 => ⟨fvSt, R, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm,
+      h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12, h13, h14, h15, h16, h17, hm1⟩,
+      hw, fun h hh => ?_⟩) hsp
     rw [hHeadEq h hh]; unfold lkTypeCheckerMem lkLocalCtxMem at hm1; exact ⟨_, by fperm hm1⟩
   · intro hsp
-    obtain ⟨m1, m2, hu, hd, ⟨fvSt, R, ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
-      hfl, h11, h12, h13, h14, h15, hm1⟩, hw, hp1⟩, hP⟩ := sep_iff.mp hsp
+    obtain ⟨m1, m2, hu, hd, ⟨fvSt, R, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5,
+      h6, h7, h8, h9, h10, hfl, h11, h12, h13, h14, h15, h16, h17, hm1⟩, hw, hp1⟩, hP⟩ :=
+      sep_iff.mp hsp
     have hHeadEq : ∀ h, head? = some h → h = dyn.head := fun h hh => by
       obtain ⟨R0, hR0⟩ := hp1 h hh
       exact Option.some.inj ((loadVal_cell64 hR0).symm.trans
@@ -564,7 +620,8 @@ theorem sfAssemblyInvH_sep_P {InBound bud env oc lkenv v okV}
           cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
           dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
         cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+        lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
         cs.mem cfg.base.st ⋆
         cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
         lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
@@ -575,13 +632,14 @@ theorem sfAssemblyInvH_sep_P {InBound bud env oc lkenv v okV}
           cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
           dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
         cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+        cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+        lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
         cs.mem cfg.base.st ⋆
         cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
         lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
         SfUnifiedHooksMem cfg Ψ ⋆ (P ⋆ F0)) m := by fperm hjoin
-    refine ⟨fvSt, R, ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12,
-      h13, h14, h15, hm'⟩, hw, fun h hh => ?_⟩
+    refine ⟨fvSt, R, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+      h10, hfl, h11, h12, h13, h14, h15, h16, h17, hm'⟩, hw, fun h hh => ?_⟩
     rw [hHeadEq h hh]; unfold lkTypeCheckerMem lkLocalCtxMem at hm'; exact ⟨_, by fperm hm'⟩
 
 end
@@ -1467,10 +1525,16 @@ with `sfAssemblyExtraSpecs`! -/
 abbrev sfAssemblyCoreCompiledEnv (Ψ : CodeSpecEnv) : Env :=
   envOr (sfUnifiedCompiledEnv Ψ) (Env.ofTable sfAssemblyExtraSpecs)
 
-/-- Unified `SF-C2` external callee environment combining `336`-fn `LiveAccelWp` + `804`-fn
-`sfAssemblyCoreCompiledEnv Ψ` + optional residual algebraic externs `Γalg`. -/
+/-- Zero-shadowing union of `804`-fn `sfAssemblyCoreCompiledEnv Ψ` and `336`-fn LIVE
+`lkTcStateLiveCertEnv Ψ` (`0` mocks, `0` `Env.override` shadowing, `0` conflicting bodies across
+all `710` unique fns)! -/
+abbrev sfAssemblyCompiledEnv (Ψ : CodeSpecEnv) : Env :=
+  envOr (sfAssemblyCoreCompiledEnv Ψ) (lkTcStateLiveCertEnv Ψ)
+
+/-- Unified `SF-C2` external callee environment combining zero-shadowing `sfAssemblyCompiledEnv Ψ`
+(`804` core + `336` LIVE `LiveAccelWp`) with optional residual algebraic externs `Γalg`! -/
 abbrev sfAssemblyExtEnv (Ψ : CodeSpecEnv) (Γalg : Env) : Env :=
-  lkTcFullLiveExtEnv Ψ (envOr (sfAssemblyCoreCompiledEnv Ψ) Γalg)
+  envOr (sfAssemblyCompiledEnv Ψ) Γalg
 
 end
 
@@ -1592,29 +1656,82 @@ theorem sfAssemblyCoreCompiledEnv_sound (ro : RoState) (Ψ : CodeSpecEnv)
       envOfTable_impl_sound_a (sfAssemblyExtraSpecs_tableImplRoInd ro Ψ) nm as bs xs m Q X hEx
     exact ⟨f, sfAssemblyExtraFns_sub_mod f hf, hfn, has, hrs, hwp⟩
 
-/-- Lift any `Has` from `sfAssemblyCoreCompiledEnv Ψ` into `sfAssemblyExtEnv Ψ Γalg` whenever
-`nm` is not overridden by `lkTcStateLiveCertMod`! -/
+/-- **Closed `804`+`336`-Fn Zero-Shadowing Compiled Soundness (`sfAssemblyCompiledEnv_sound`)**:
+EVERY call accepted by `sfAssemblyCompiledEnv Ψ` (`sfAssemblyCoreCompiledEnv Ψ ∨
+lkTcStateLiveCertEnv Ψ`) is implemented by a real compiled `Fn` in `sfAssemblyCoreMod.fns ++
+lkTcStateLiveCertMod.fns` (`0` mocks, `0` externs, `0` exits, `0` `Env.override` shadowing)! -/
+theorem sfAssemblyCompiledEnv_sound (ro : RoState) (Ψ : CodeSpecEnv)
+    (hΨM : ∀ p as bs, SpecMono (Ψ p as bs)) :
+    ∀ nm as bs xs m Q X,
+      sfAssemblyCompiledEnv Ψ nm as bs xs m Q X →
+      ∃ f ∈ sfAssemblyCoreMod.fns ++ lkTcStateLiveCertMod.fns,
+        f.name = nm ∧ ∃ (has : f.as = as) (hrs : f.rs = bs),
+          Func.wpRoInd ro (sfAssemblyCompiledEnv Ψ) Ψ f.body
+            (has ▸ xs) m (fun r m' => Q (hrs ▸ r) m') X := by
+  intro nm as bs xs m Q X h
+  rcases h with hC | hL
+  · obtain ⟨f, hf, hfn, has, hrs, hwp⟩ :=
+      sfAssemblyCoreCompiledEnv_sound ro Ψ hΨM nm as bs xs m Q X hC
+    exact ⟨f, List.mem_append_left _ hf, hfn, has, hrs,
+      wpRoInd_conseq ⟨⟨fun _ _ h => h, fun _ _ h => h⟩, fun _ _ h => h⟩
+        (fun _ _ _ _ _ _ _ hg => Or.inl hg) (fun _ _ _ _ _ _ _ hp => hp)
+        (fun _ _ hq => hq) (fun _ _ _ _ hx => hx) _ m hwp⟩
+  · have hok := lkTcStateLiveCertMod_wpRoInd_ok ro Ψ
+    have hsigs := lkTcStateLiveCertSpecs_sigs Ψ
+    unfold lkTcStateLiveCertEnv Env.ofTable at hL
+    have hgo : ∀ (fns : List Fn) (specs : List SpecEntry),
+        specs.map SpecEntry.sig = fns.map Fn.sig →
+        (∀ f ∈ fns, ∀ xs m Q X, lkTcStateLiveCertEnv Ψ f.name f.as f.rs xs m Q X →
+          Func.wpRoInd ro (lkTcStateLiveCertEnv Ψ) Ψ f.body xs m Q X) →
+        (Env.ofTable specs nm as bs xs m Q X) →
+        ∃ f ∈ fns, f.name = nm ∧ ∃ (has : f.as = as) (hrs : f.rs = bs),
+          Func.wpRoInd ro (lkTcStateLiveCertEnv Ψ) Ψ f.body
+            (has ▸ xs) m (fun r m' => Q (hrs ▸ r) m') X := by
+      intro fns; induction fns with
+      | nil => intro specs hs _ ht; cases specs with
+        | nil => cases ht
+        | cons _ _ => simp at hs
+      | cons f rest ih =>
+        intro specs hs hwp ht; cases specs with
+        | nil => simp at hs
+        | cons s srest =>
+          simp only [List.map_cons, List.cons.injEq] at hs
+          rcases hs with ⟨hsig, htailS⟩
+          rcases ht with ⟨⟨rfl, rfl, rfl⟩, _⟩ | ⟨_, htailE⟩
+          · dsimp only [SpecEntry.sig, Fn.sig] at hsig
+            obtain ⟨hfn, hsig2⟩ := Prod.mk.inj hsig
+            obtain ⟨has, hrs⟩ := Prod.mk.inj hsig2
+            have hCast : ∀ {n1 n2 : Sym} {a1 a2 r1 r2 : List Ty}
+                (e1 : n1 = n2) (e2 : a1 = a2) (e3 : r1 = r2) (xs0 : Tup Val a2) (Q0 : Post r2),
+                lkTcStateLiveCertEnv Ψ n2 a2 r2 xs0 m Q0 X →
+                lkTcStateLiveCertEnv Ψ n1 a1 r1 (e2 ▸ xs0) m (fun r m' => Q0 (e3 ▸ r) m') X := by
+              rintro _ _ _ _ _ _ rfl rfl rfl _ _ h; exact h
+            exact ⟨f, List.mem_cons_self, hfn.symm, has.symm, hrs.symm,
+              hwp f List.mem_cons_self _ m _ X (hCast hfn.symm has.symm hrs.symm xs Q hL)⟩
+          · obtain ⟨f', hf', hfn', has', hrs', hwp'⟩ :=
+              ih srest htailS (fun g hg => hwp g (List.mem_cons_of_mem f hg)) htailE
+            exact ⟨f', List.mem_cons_of_mem f hf', hfn', has', hrs', hwp'⟩
+    obtain ⟨f, hf, hfn, has, hrs, hwp⟩ :=
+      hgo lkTcStateLiveCertMod.fns (lkTcStateLiveCertSpecs Ψ) hsigs (fun g hg => (hok g hg).2) hL
+    exact ⟨f, List.mem_append_right _ hf, hfn, has, hrs,
+      wpRoInd_conseq ⟨⟨fun _ _ h => h, fun _ _ h => h⟩, fun _ _ h => h⟩
+        (fun _ _ _ _ _ _ _ hg => Or.inr hg) (fun _ _ _ _ _ _ _ hp => hp)
+        (fun _ _ hq => hq) (fun _ _ _ _ hx => hx) _ m hwp⟩
+
+/-- Lift ANY `Has` from `sfAssemblyCoreCompiledEnv Ψ` unconditionally into `sfAssemblyExtEnv Ψ Γalg`
+(ZERO `Env.override` shadowing!). -/
 theorem sfAssemblyCore_lift_ext {Ψ : CodeSpecEnv} {Γalg : Env} {nm : Sym} {as bs : List Ty}
-    {S : Spec as bs} (hNot : nm ∉ lkTcStateLiveCertMod.fns.map Fn.name)
-    (h : (sfAssemblyCoreCompiledEnv Ψ).Has nm S) :
-    (sfAssemblyExtEnv Ψ Γalg).Has nm S := by
-  intro xs m Q X hs
-  unfold sfAssemblyExtEnv lkTcFullLiveExtEnv Env.override
-  rw [ite_eq_right hNot]
-  exact Or.inl (h xs m Q X hs)
+    {S : Spec as bs} (h : (sfAssemblyCoreCompiledEnv Ψ).Has nm S) :
+    (sfAssemblyExtEnv Ψ Γalg).Has nm S :=
+  fun xs m Q X hs => Or.inl (Or.inl (h xs m Q X hs))
 
-/-- Lift any `Has` from `lkTcStateLiveCertEnv Ψ` (`lkTcStateFullCertSpecs ++ liveAccel`) into
-`sfAssemblyExtEnv Ψ Γalg`! -/
+/-- Lift ANY `Has` from `lkTcStateLiveCertEnv Ψ` unconditionally into `sfAssemblyExtEnv Ψ Γalg`! -/
 theorem lkTcStateLiveCert_lift_ext {Ψ : CodeSpecEnv} {Γalg : Env} {nm : Sym} {as bs : List Ty}
-    {S : Spec as bs} (hIn : nm ∈ lkTcStateLiveCertMod.fns.map Fn.name)
-    (h : (lkTcStateLiveCertEnv Ψ).Has nm S) :
-    (sfAssemblyExtEnv Ψ Γalg).Has nm S := by
-  intro xs m Q X hs
-  unfold sfAssemblyExtEnv lkTcFullLiveExtEnv Env.override
-  rw [ite_eq_left hIn]
-  exact h xs m Q X hs
+    {S : Spec as bs} (h : (lkTcStateLiveCertEnv Ψ).Has nm S) :
+    (sfAssemblyExtEnv Ψ Γalg).Has nm S :=
+  fun xs m Q X hs => Or.inl (Or.inr (h xs m Q X hs))
 
-/-- Lift any `Has` from `lkTcStateFullCertEnv` directly into `sfAssemblyExtEnv Ψ Γalg`! -/
+/-- Lift ANY `Has` from `lkTcStateFullCertEnv` unconditionally into `sfAssemblyExtEnv Ψ Γalg`! -/
 theorem lkTcStateFullCert_lift_ext {Ψ : CodeSpecEnv} {Γalg : Env} {nm : Sym} {as bs : List Ty}
     {S : Spec as bs} (hmem : ⟨nm, as, bs, S, false⟩ ∈ lkTcStateFullCertSpecs) :
     (sfAssemblyExtEnv Ψ Γalg).Has nm S := by
@@ -1622,25 +1739,13 @@ theorem lkTcStateFullCert_lift_ext {Ψ : CodeSpecEnv} {Γalg : Env} {nm : Sym} {
     Env.Sat.ofTable_self (nodup_of_checkAcyclicTrie lkTcStateLiveCertMod_checkAcyclicTrie
       (by have h := congrArg (List.map Prod.fst) (lkTcStateLiveCertSpecs_sigs Ψ)
           simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h))
-  have hmemL : ⟨nm, as, bs, S, false⟩ ∈ lkTcStateLiveCertSpecs Ψ :=
-    List.mem_append_left _ hmem
-  have hIn : nm ∈ lkTcStateLiveCertMod.fns.map Fn.name := by
-    have hSig := congrArg (List.map Prod.fst) (lkTcStateLiveCertSpecs_sigs Ψ)
-    simp only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] at hSig
-    rw [← hSig]
-    exact List.mem_map.mpr ⟨⟨nm, as, bs, S, false⟩, hmemL, rfl⟩
-  exact lkTcStateLiveCert_lift_ext hIn (has_of_sat_mem_a hSat hmemL)
+  exact lkTcStateLiveCert_lift_ext (has_of_sat_mem_a hSat (List.mem_append_left _ hmem))
 
-/-- Lift any `Has` from residual `Γalg` into `sfAssemblyExtEnv Ψ Γalg` when not overridden by
-`lkTcStateLiveCertMod`. -/
+/-- Lift ANY `Has` from residual `Γalg` unconditionally into `sfAssemblyExtEnv Ψ Γalg`! -/
 theorem sfAssemblyAlg_lift_ext {Ψ : CodeSpecEnv} {Γalg : Env} {nm : Sym} {as bs : List Ty}
-    {S : Spec as bs} (hNot : nm ∉ lkTcStateLiveCertMod.fns.map Fn.name)
-    (h : Γalg.Has nm S) :
-    (sfAssemblyExtEnv Ψ Γalg).Has nm S := by
-  intro xs m Q X hs
-  unfold sfAssemblyExtEnv lkTcFullLiveExtEnv Env.override
-  rw [ite_eq_right hNot]
-  exact Or.inr (h xs m Q X hs)
+    {S : Spec as bs} (h : Γalg.Has nm S) :
+    (sfAssemblyExtEnv Ψ Γalg).Has nm S :=
+  fun xs m Q X hs => Or.inr (h xs m Q X hs)
 
 /-- Lift any `Has` from `sfUnifiedCompiledEnv Ψ` into `sfAssemblyCoreCompiledEnv Ψ`. -/
 theorem sfUnified_lift_core {Ψ : CodeSpecEnv} {nm : Sym} {as bs : List Ty}
@@ -1920,48 +2025,52 @@ private theorem sfb_weaken_R_a {InBound bud env oc lkenv v okV cfg Ψ fvSt H R1 
     (hm : SfUnifiedTcBodyAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H R1 A F Δ lps k m) :
     SfUnifiedTcBodyAt cfg Ψ fvSt H R2 A F Δ lps k m := by
-  rcases hm with ⟨dyn, cs, R_pin, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive,
-    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+  rcases hm with ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0,
+    hrc, hRlive, hcs, hfl, hcompat, hndV, hch, hLc, hLu, hlp, hng, hmem⟩
   let R_pin' : BitVec 64 → Nat := fun p => R_pin p + (R1 p - R2 p)
   have hsum :
-      (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin' p) + rcFull cfg.R_env R2 p) =
-      (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) + rcFull cfg.R_env R1 p) := by
+      (fun p => (sfTcCachesMapRc cs p + R_pin' p + rcUnit ngPfx p) + rcFull cfg.R_env R2 p) =
+      (fun p => (sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p) + rcFull cfg.R_env R1 p) := by
     funext p; dsimp only [R_pin', rcFull]; have := hle p; omega
-  have hrlp' :
-      dyn.lpP = 1#64 ∨ HeapReach H (rcSupp (fun q => R_pin' q + cfg.R_env q)) dyn.lpP :=
-    hrlp.imp id (heapReach_mono_root (fun q hq => by
-      unfold rcSupp R_pin' at *; dsimp only at *; omega) dyn.lpP)
-  exact ⟨dyn, cs, R_pin', hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0,
+  exact ⟨dyn, cs, R_pin', ngPfx, ngIdx, pfxNm, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0,
     hsum ▸ hrc, hsum ▸ hRlive, sfUnifiedCachesWf_mono_Rpin (fun p => Nat.le_add_right _ _) hcs,
-    hfl, hcompat, hndV, hch, hlp, hrlp', hmem⟩
+    hfl, hcompat, hndV, hch, hLc, hLu, hlp, hng, hmem⟩
 
 private theorem sfb_repack_mono_a {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt H H' R' A F Δ lps k}
-    {dyn : SfTcDyn} {cs : SfTcCaches} {R_pin : BitVec 64 → Nat} {m' : Mem 64}
+    {dyn : SfTcDyn} {cs : SfTcCaches} {R_pin : BitVec 64 → Nat}
+    {ngPfx ngIdx : BitVec 64} {pfxNm : LkName} {m' : Mem 64}
     (hdisjA : ∀ p, cs.bufLive p = none ∨ A p = none)
-    (hle : H ⊆_heap H') (hwfH' : LkHeapWf H') (hndH' : LkHeapNoDanglingH H')
+    (hle : H ⊆_heap H') (hleRev : H' ⊆_heap H)
+    (hwfH' : LkHeapWf H') (hndH' : LkHeapNoDanglingH H')
     (htc' : LkHeapTcWf cfg.base.M H') (hmpz' : UnivTcWhnfDeepWpBase.LkHeapMpzWf H')
     (hmpzB' : LkHeapMpzBoundWf H') (hcs0' : ∀ p o, H' p = some o → LkObjCsSzWf o)
     (hndH : LkHeapNoDanglingH H)
-    (hRlive : ∀ p, rcSupp (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q) +
+    (hRlive : ∀ p, rcSupp (fun q => (sfTcCachesMapRc cs q + R_pin q + rcUnit ngPfx q) +
       rcFull cfg.R_env R' q) p → LkLiveObjAtH H' p)
-    (hR0live : ∀ p, rcSupp (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q) +
+    (hR0live : ∀ p, rcSupp (fun q => (sfTcCachesMapRc cs q + R_pin q + rcUnit ngPfx q) +
       cfg.R_env q) p → LkLiveObjAtH H p)
-    (hrc' : LkRcInv H' (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) +
+    (hrc' : LkRcInv H' (fun p => (sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p) +
       rcFull cfg.R_env R' p))
     (hcs : SfUnifiedCachesWf InBound bud env oc lkenv lps v fvSt H R_pin cs)
     (hfl : dyn.fl.toNat ≤ k)
     (hcompat : SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt Δ)
     (hndV : VLCtx.FVarsNodup Δ.entries)
     (hch : LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H dyn.head Δ.entries)
+    (hLc : ∀ (Δ0 : VLCtx) p, LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H p Δ0.entries →
+      SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt Δ0)
+    (hLu : ∀ (Δ0 : VLCtx) p1 p2,
+      LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H p1 Δ0.entries →
+      LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H p2 Δ0.entries → p1 = p2)
     (hlp : LiveLpsIn H dyn.lpP lps)
-    (hrlp : dyn.lpP = 1#64 ∨ HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q)) dyn.lpP)
+    (hng : LiveNameIn H ngPfx pfxNm)
     (hm' : (LkTwoZoneExtInv cfg.base.rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
       lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool cfg.base.defSafety
         dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
         cfg.base.hooks cfg.base.natMax ⋆
       cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+      lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
       cs.mem cfg.base.st ⋆
       cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
       lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
@@ -1973,25 +2082,34 @@ private theorem sfb_repack_mono_a {InBound bud env oc lkenv v okV}
       hle.to_on hcs
   have hch' : LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H' dyn.head Δ.entries :=
     liveVLCtxChainWfCastB_mono_on hle (heapClosed_true H) trivial hch
+  have hLc' : ∀ (Δ0 : VLCtx) p,
+      LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H' p Δ0.entries →
+      SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt Δ0 := fun Δ0 p h =>
+    hLc Δ0 p (liveVLCtxChainWfCastB_mono_on hleRev (heapClosed_true H') trivial h)
+  have hLu' : ∀ (Δ0 : VLCtx) p1 p2,
+      LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H' p1 Δ0.entries →
+      LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H' p2 Δ0.entries → p1 = p2 :=
+    fun Δ0 p1 p2 h1 h2 =>
+      hLu Δ0 p1 p2 (liveVLCtxChainWfCastB_mono_on hleRev (heapClosed_true H') trivial h1)
+        (liveVLCtxChainWfCastB_mono_on hleRev (heapClosed_true H') trivial h2)
   have hlp' : LiveLpsIn H' dyn.lpP lps := liveLpsIn_mono hle hlp
-  have hrlp' :
-      dyn.lpP = 1#64 ∨ HeapReach H' (rcSupp (fun q => R_pin q + cfg.R_env q)) dyn.lpP :=
-    hrlp.imp id fun hhr => heapReach_fwd_of_leOn hle.to_on (fun _ hp => hp) hhr
+  have hng' : LiveNameIn H' ngPfx pfxNm := liveNameIn_mono hle hng
   have hmEnv : (lkEnvLiveMemVerCov H' cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
       (LkTwoZoneExtInv cfg.base.rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
        lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
          cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1
          dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
        cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-       cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+       cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+       lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
        cs.mem cfg.base.st ⋆
        cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
        SfUnifiedHooksMem cfg Ψ ⋆ F)) m' :=
     sep_mono (fun _ hx => lkEnvLiveMemVerCov_mono_on hndH
       (fun p hp => hR0live p (by unfold rcSupp at hp ⊢; dsimp only at hp ⊢; omega)) hle.to_on hx)
       (by fperm hm')
-  exact ⟨dyn, cs, R_pin, hdisjA, hwfH', hndH', htc', hmpz', hmpzB', hcs0', hrc', hRlive,
-    hcs', hfl, hcompat, hndV, hch', hlp', hrlp', by fperm hmEnv⟩
+  exact ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisjA, hwfH', hndH', htc', hmpz', hmpzB', hcs0',
+    hrc', hRlive, hcs', hfl, hcompat, hndV, hch', hLc', hLu', hlp', hng', by fperm hmEnv⟩
 
 /-- Exact `lk_inc` on `SfUnifiedTcBodyAt` preserving BOTH `LkHeapExt` AND `cell64 (tc + 8#64) h`! -/
 theorem sfu_lk_inc_pres_head {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F Δ lps k o m}
@@ -2005,26 +2123,36 @@ theorem sfu_lk_inc_pres_head {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F
         ∃ R0', (cell64 (cfg.base.tc + 8#64) h ⋆ R0') m') → Q () m') :
     lkIncSpec (o, ()) m Q X := by
   have hsh0 : ∃ sh Rl, (cell64 (cfg.base.tc + 8#64) sh ⋆ Rl) m := by
-    rcases hm with ⟨dyn, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
+    rcases hm with ⟨dyn, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
     unfold lkTypeCheckerMem lkLocalCtxMem at hmem; exact ⟨dyn.head, _, by fperm hmem⟩
   obtain ⟨sh0, Rl0, hmsh0⟩ := hsh0
   have hext := lkHeapExt_of_incAtN H o
-  rcases hm with ⟨dyn, cs, R_pin, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive,
-    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+  rcases hm with ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0,
+    hrc, hRlive, hcs, hfl, hcompat, hndV, hch, hLc, hLu, hlp, hng, hmem⟩
   have hshEq : sh0 = dyn.head :=
     Option.some.inj ((loadVal_cell64 hmsh0).symm.trans
       (loadVal_cell64 (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem; fperm hmem)))
   have hle := lkHeapLe_of_incAtN H o 1
+  have hleRev : H.incAtN o 1 ⊆_heap H := fun p op _ hp => by
+    unfold LkHeapMap.incAtN at hp; cases ho' : H o with
+    | none => rw [ho'] at hp; exact ⟨op, hp, rfl, rfl, rfl, rfl⟩
+    | some oo =>
+      rw [ho'] at hp; by_cases hpo : p = o
+      · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp; subst hp
+        obtain ⟨_, hEq, _, ht, hoth, hcs⟩ := hle p oo trivial ho'
+        simp only [LkHeapMap.incAtN, ho', LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hEq
+        subst hEq; exact ⟨oo, ho', rfl, ht.symm, hoth.symm, hcs.symm⟩
+      · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp; exact ⟨op, hp, rfl, rfl, rfl, rfl⟩
   have hsum :
-      (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) +
+      (fun p => (sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p) +
         rcFull cfg.R_env (rcAdd1 R o) p) =
-      rcAdd1 (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) +
+      rcAdd1 (fun p => (sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p) +
         rcFull cfg.R_env R p) o := by
     funext p; simp only [rcFull, rcAdd1]; omega
   have hup : ∀ q, LkLiveObjAtH H q → LkLiveObjAtH (H.incAtN o 1) q := fun q hq =>
     hq.elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oq, hoq⟩ =>
       let ⟨oq', hoq', _⟩ := hle q oq trivial hoq; Or.inr (Or.inr ⟨oq', hoq'⟩)
-  have hRlive' : ∀ p, rcSupp (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q) +
+  have hRlive' : ∀ p, rcSupp (fun q => (sfTcCachesMapRc cs q + R_pin q + rcUnit ngPfx q) +
       rcFull cfg.R_env (rcAdd1 R o) q) p → LkLiveObjAtH (H.incAtN o 1) p := fun p hp => by
     rw [hsum] at hp; unfold rcSupp rcAdd1 at hp
     by_cases hpo : p = o
@@ -2062,10 +2190,10 @@ theorem sfu_lk_inc_pres_head {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F
         exact hmpzB p oo a s d ls c ho' hp
       · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hx; exact hmpzB p x a s d ls c hx hp
   refine lkTwoZoneExt_inc_step (by fperm hmem) ho fun m' hm' => ?_
-  have hInv' := sfb_repack_mono_a hdisjA hle hwf' hnd' (lkHeapTcWf_incAtN htc o 1)
+  have hInv' := sfb_repack_mono_a hdisjA hle hleRev hwf' hnd' (lkHeapTcWf_incAtN htc o 1)
     hmpz' hmpzB' (lkObjCsSzWf_incAtN hcs0 o 1) hndH hRlive'
     (fun q hq => hRlive q (by unfold rcSupp rcFull at *; dsimp only at *; omega))
-    (hsum ▸ lkRcInv_inc hrc o) hcs hfl hcompat hndV hch hlp hrlp (by fperm hm')
+    (hsum ▸ lkRcInv_inc hrc o) hcs hfl hcompat hndV hch hLc hLu hlp hng (by fperm hm')
   refine hQ m' hext hInv' fun h ⟨R0, hh⟩ => ?_
   have hEq : h = dyn.head :=
     Option.some.inj ((loadVal_cell64 hh).symm.trans (loadVal_cell64 hmsh0)) |>.trans hshEq
@@ -2093,13 +2221,15 @@ theorem sfu_setErr_ext_spec {InBound bud env oc lkenv v okV}
           (∀ h, (∃ R0, (cell64 (cfg.base.tc + 8#64) h ⋆ R0) ma) →
             ∃ R0', (cell64 (cfg.base.tc + 8#64) h ⋆ R0') mb) := by
     intro Ha Ra ma hma
-    rcases hma with ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12,
-      h13, h14, h15, hmem⟩
+    rcases hma with ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
+      hfl, h11, h12, h13, h14, h15, h16, h17, hmem⟩
     refine ⟨dyn.err, dyn.pad, dyn.d1, dyn.d2, dyn.dn, _,
       by unfold lkTypeCheckerMem at hmem; fperm hmem,
-      fun e' d1' d2' dn' mb hmb => ⟨⟨{ dyn with err := e', d1 := d1', d2 := d2', dn := dn' },
-        cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12, h13, h14, h15,
-        by unfold lkTypeCheckerMem; fperm hmb⟩, fun h ⟨R0, hh⟩ => ?_⟩⟩
+      fun e' d1' d2' dn' mb hmb =>
+        ⟨⟨{ dyn with err := e', d1 := d1', d2 := d2', dn := dn' },
+          cs, R_pin, ngPfx, ngIdx, pfxNm, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11,
+          h12, h13, h14, h15, h16, h17, by unfold lkTypeCheckerMem; fperm hmb⟩,
+         fun h ⟨R0, hh⟩ => ?_⟩⟩
     have hEq : h = dyn.head :=
       Option.some.inj ((loadVal_cell64 hh).symm.trans
         (loadVal_cell64 (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem; fperm hmem)))
@@ -2205,120 +2335,6 @@ theorem sfu_setErr_ext_spec {InBound bud env oc lkenv v okV}
           fun h hh => hhd3 h (hhd2 h (hhd1 h hh))⟩
     · rw [ite_eq_right he10]; exact doE2 (LkHeapExt.refl H) hw hm1Inv hhd1
 
-/-- Refined `lk_tc_check_level` on `SfUnifiedTcInvAt` (any `LkExtFramed A F` state, including
-top-level `AllocMap.empty`!) returning exact `LkHeapExt H H'` + `SfAssemblyHeapWf H`! -/
-theorem sfu_checkLevel_ext_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
-    {fvSt H R A F Δ lps k u uE m} {Q : Post [i32]} (hEnv : SfLowerCalleeEnv Γ Ψ)
-    (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
-      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
-    (hw : SfAssemblyHeapWf H) (hu : LiveLevelIn H u uE)
-    (hQ : ∀ r H' m', LkHeapExt H H' → SfAssemblyHeapWf H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R, A, F) Δ lps k m' →
-      (∀ h, (∃ R0, (cell64 (cfg.base.tc + 8#64) h ⋆ R0) m) →
-        ∃ R0', (cell64 (cfg.base.tc + 8#64) h ⋆ R0') m') →
-      (r ≠ 0#32 → ∃ u', lkLevelToVLevel lps uE = some u') → Q (r, ()) m') :
-    Γ "lk_tc_check_level" [i64, i64] [i32] (cfg.base.tc, u, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hm with ⟨hFr, dyn, cs, R_pin, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive,
-    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
-  have hlpNe : dyn.lpP ≠ 0#64 := by
-    cases lps with
-    | nil => rw [hlp]; decide
-    | cons _ _ => rcases hlp with ⟨_, _, hc, _, _⟩; exact hc.1
-  let Frest : Mem 64 → Prop :=
-    (lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool cfg.base.defSafety
-      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-      cfg.base.hooks cfg.base.natMax ⋆
-     cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
-     cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
-     cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
-     lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
-     SfUnifiedHooksMem cfg Ψ) ⋆ cs.mem cfg.base.st ⋆ F
-  have hExtFr : LkExtFramed (allocMapUnion cs.bufLive A) Frest := sfu_extFramed hFr hcs
-  apply hEnv.hChkLvl
-  refine ⟨dyn.lpP, _, by unfold lkTypeCheckerMem at hmem; fperm hmem, ?_⟩
-  rw [ite_eq_right hlpNe]
-  refine ⟨cfg.base.st, cfg.base.rt, cfg.base.pool, _,
-    by unfold lkTypeCheckerMem at hmem; fperm hmem, ?_⟩
-  refine ⟨cfg.base.rtNe, H, uE, lps, allocMapUnion cs.bufLive A, Frest, htc.1, hcs0, hu, hlp,
-    hExtFr, by dsimp only [Frest]; fperm hmem, fun undef m1 h0 hne hm1 => ?_⟩
-  have hm1B : SfUnifiedTcBodyAt cfg Ψ fvSt H R A F Δ lps k m1 :=
-    ⟨dyn, cs, R_pin, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive,
-      hcs, hfl, hcompat, hndV, hch, hlp, hrlp, by dsimp only [Frest] at hm1; fperm hm1⟩
-  have hhd1 : ∀ h, (∃ R0, (cell64 (cfg.base.tc + 8#64) h ⋆ R0) m) →
-      ∃ R0', (cell64 (cfg.base.tc + 8#64) h ⋆ R0') m1 := fun h ⟨R0, hh⟩ => by
-    have hEq : h = dyn.head :=
-      Option.some.inj ((loadVal_cell64 hh).symm.trans
-        (loadVal_cell64 (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem; fperm hmem)))
-    rw [hEq]; dsimp only [Frest] at hm1; unfold lkTypeCheckerMem lkLocalCtxMem at hm1
-    exact ⟨_, by fperm hm1⟩
-  dsimp only
-  by_cases hu0 : undef = 0#64
-  · rw [ite_eq_left hu0]
-    exact hQ 1#32 H m1 (LkHeapExt.refl H) hw ⟨hFr, hm1B⟩ hhd1 fun _ =>
-      lkLevelToVLevel_of_paramsIn (h0 hu0)
-  · rw [ite_eq_right hu0]
-    have hfail : ∀ c e1 e2 nm, LkLiveObjAtH H e1 → LkLiveObjAtH H e2 → LkLiveObjAtH H nm →
-        lkCps lkTcSetErrSpec (cfg.base.tc, c, e1, e2, nm, ()) (fun () m2 => Q (0#32, ()) m2) m1 :=
-      fun c e1 e2 nm h1 h2 h3 =>
-        sfu_setErr_ext_spec (c := c) hm1B hw h1 h2 h3 fun H' m' he' hw' hm' hhd' =>
-          hQ 0#32 H' m' he' hw' ⟨hFr, hm'⟩ (fun h hh => hhd' h (hhd1 h hh)) fun h => absurd rfl h
-    rcases hne hu0 with rfl | rfl | rfl | hsc | hlive
-    · rw [ite_eq_left rfl]; exact hfail 15#32 0#64 0#64 0#64 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
-    · rw [ite_eq_right (by decide), ite_eq_left rfl]
-      exact hfail 4#32 0#64 0#64 0#64 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
-    · rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left rfl]
-      exact hfail 13#32 0#64 0#64 0#64 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
-    · have h2 : undef ≠ 2#64 := fun h => by rw [h] at hsc; cases hsc
-      have h4 : undef ≠ 4#64 := fun h => by rw [h] at hsc; cases hsc
-      have h6 : undef ≠ 6#64 := fun h => by rw [h] at hsc; cases hsc
-      rw [ite_eq_right h2, ite_eq_right h4, ite_eq_right h6]
-      exact hfail 13#32 0#64 0#64 undef (Or.inl rfl) (Or.inl rfl) (Or.inr (Or.inl hsc))
-    · by_cases h2 : undef = 2#64
-      · rw [ite_eq_left h2]; exact hfail 15#32 0#64 0#64 0#64 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
-      · rw [ite_eq_right h2]; by_cases h4 : undef = 4#64
-        · rw [ite_eq_left h4]
-          exact hfail 4#32 0#64 0#64 0#64 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
-        · rw [ite_eq_right h4]; by_cases h6 : undef = 6#64
-          · rw [ite_eq_left h6]
-            exact hfail 13#32 0#64 0#64 0#64 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
-          · rw [ite_eq_right h6]
-            exact hfail 13#32 0#64 0#64 undef (Or.inl rfl) (Or.inl rfl) hlive
-
-/-- Refined `lk_tc_check_nat_size` on `SfUnifiedTcBodyAt`: since `setErr` is called with
-`(0#64, 0#64, 0#64)`, `H` is COMPLETELY UNCHANGED (`H' = H`)! -/
-theorem sfu_checkNatSize_sameHeap_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
-    {fvSt H R A F Δ lps k nb m} {Q : Post [i32]} (hEnv : SfLowerCalleeEnv Γ Ψ)
-    (hm : SfUnifiedTcBodyAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
-      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H R A F Δ lps k m)
-    (hQ : ∀ r m', SfUnifiedTcBodyAt cfg Ψ fvSt H R A F Δ lps k m' →
-      (∀ h, (∃ R0, (cell64 (cfg.base.tc + 8#64) h ⋆ R0) m) →
-        ∃ R0', (cell64 (cfg.base.tc + 8#64) h ⋆ R0') m') → Q r m') :
-    Γ "lk_tc_check_nat_size" [i64, i64] [i32] (cfg.base.tc, nb, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hm with ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12,
-    h13, h14, h15, hmem⟩
-  have hhm : SfUnifiedTcBodyAt cfg Ψ fvSt H R A F Δ lps k m :=
-    ⟨dyn, cs, R_pin, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hfl, h11, h12,
-      h13, h14, h15, hmem⟩
-  apply hEnv.hChkNat
-  refine ⟨cfg.base.natMax, _, by unfold lkTypeCheckerMem at hmem; fperm hmem, ?_⟩
-  by_cases hlt : cfg.base.natMax.ult nb = true
-  · rw [ite_eq_left hlt]
-    dsimp only [lkCps, lkTcSetErrSpec]
-    refine ⟨dyn.err, dyn.pad, dyn.d1, dyn.d2, dyn.dn, _,
-      by unfold lkTypeCheckerMem at hmem; fperm hmem, ?_⟩
-    by_cases herr : dyn.err ≠ 0#32
-    · rw [ite_eq_left herr]; exact hQ (0#32, ()) m hhm (fun _ h => h)
-    · rw [ite_eq_right herr]; intro m1 hm1
-      rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
-      refine hQ (0#32, ()) m1 ⟨{ dyn with err := 16#32 }, cs, R_pin, h1, h2, h3, h4, h5, h6,
-        h7, h8, h9, h10, hfl, h11, h12, h13, h14, h15, by unfold lkTypeCheckerMem; fperm hm1⟩ ?_
-      intro h ⟨R0, hR0⟩
-      have heq : h = dyn.head :=
-        Option.some.inj ((loadVal_cell64 hR0).symm.trans
-          (loadVal_cell64 (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem; fperm hmem)))
-      rw [heq]; unfold lkLocalCtxMem at hm1; exact ⟨_, by fperm hm1⟩
-  · rw [ite_eq_right hlt]; exact hQ (1#32, ()) m hhm (fun _ h => h)
-
 end
 
 /-! ## 4. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
@@ -2331,14 +2347,15 @@ end
 #assert_std3 sfAssemblyHeapWf_of_sub
 #assert_std3 sfAssemblyHeapWf_incAtN
 #assert_std3 SfUnifiedTcBodyAt
-#assert_std3 sfUnifiedTcInvAt_iff_body
+#assert_std3 lkNameGenMem_to_region_a
+#assert_std3 sfUnifiedTcBodyAt_to_sfUnifiedInvAt_empty
 #assert_std3 SfUnifiedTcBodyAt.to_liveHeapInv
 #assert_std3 SfUnifiedTcBodyAt.to_heapWf
 #assert_std3 SfUnifiedTcBodyAt.to_noDangling
 #assert_std3 SfAssemblyInvH
-#assert_std3 sfAssemblyInvH_of_unified
-#assert_std3 sfAssemblyInvH_to_unified
-#assert_std3 sfAssemblyInvH_emptyFrame_iff_unified
+#assert_std3 sfAssemblyInvH_of_body
+#assert_std3 sfAssemblyInvH_to_body
+#assert_std3 sfAssemblyInvH_emptyFrame_iff_body
 #assert_std3 sfAssemblyInvH_to_liveHeapInv
 #assert_std3 sfAssemblyInvH_to_heapWf
 #assert_std3 sfAssemblyInvH_to_noDangling
@@ -2353,8 +2370,10 @@ end
 #assert_std3 sfAssemblyExtraSpecs
 #assert_std3 sfAssemblyCoreMod
 #assert_std3 sfAssemblyCoreCompiledEnv
+#assert_std3 sfAssemblyCompiledEnv
 #assert_std3 sfAssemblyExtEnv
 #assert_std3 sfAssemblyCoreCompiledEnv_sound
+#assert_std3 sfAssemblyCompiledEnv_sound
 #assert_std3 sfAssemblyCore_lift_ext
 #assert_std3 lkTcStateLiveCert_lift_ext
 #assert_std3 lkTcStateFullCert_lift_ext
@@ -2367,7 +2386,5 @@ end
 #assert_std3 sfAssemblyCore_extraCompiledSpecs
 #assert_std3 sfu_lk_inc_pres_head
 #assert_std3 sfu_setErr_ext_spec
-#assert_std3 sfu_checkLevel_ext_ok
-#assert_std3 sfu_checkNatSize_sameHeap_ok
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
