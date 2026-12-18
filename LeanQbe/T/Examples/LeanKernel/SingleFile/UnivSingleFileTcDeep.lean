@@ -24,8 +24,8 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
 `#assert_std3` on 100% of public declarations, `0` `sorry`) wiring of BOTH merged Wave-B TypeChecker
 loop tracks into `SF-C2`'s `21`-field `UnivTcFullCicCic2.TcLowerDeepInvH`:
 
-1. **Candid Formal Obstructions (`sf_trExprS_letE_proj_13rule_obstruction`,
-   `sf_to_cnstr_when_K_trival_gap`, `sf_2b2_concreteInvH_freshOwned_obstruction`):**
+1. **Obstructions & Wave-E Closure (`sf_trExprS_letE_proj_13rule_obstruction`,
+   `sf_to_cnstr_when_K_trival_gap`, `sf_2b2_concreteInvH_freshOwned_closed`):**
    - Certifies formally why `Spec/TrExpr.lean`'s frozen `TrExprS.{letE,proj}` constructors embed
      13-rule `VEnv.HasType` / `TrProj` (requiring `SfCastB13Bridge` for 13-rule Wave-B loops).
    - Certifies formally why `TypeChecker/EngineWpRecursor.recIsDefEqExt` treats any `r ≠ 0#32, 2#32`
@@ -160,14 +160,12 @@ theorem sf_to_cnstr_when_K_trival_gap (tc t s : BitVec 64) (m : Mem 64) :
       · rw [ite_eq_left h2] at h; exact False.elim h
       · rw [ite_eq_right h2] at h ⊢; exact h
 
-/-- **Candid Formal Obstruction (`sf_2b2_concreteInvH_freshOwned_obstruction`, `[P0-4]`):**
-On any live `rc = 1#32` leaf `o` inside `S`, `lk_inc` updates `H ↦ H.incAtN o 1` (`rc = 2#32`) and
-advances `LkRcAcc H addrs R → LkRcAcc (H.incAtN o 1) addrs (rcAdd1 R o)` while preserving
-`LkHeapLeOn S H (H.incAtN o 1)`, YET `FreshOwnedH H (H.incAtN o 1) S o` is **provably false**!
-Hence raw `rc = 1#32` `TcConcreteInvH` aligns natively with `LkRcAcc` / `LkWorklistDropOomSafe`
-(`sf2b2_concreteInvH_rcAcc_decOom_bridge`), while `Sf2b2ToSfC2Bridge` targets `FreshOwnedH`-
-compatible `invH_2b2` invariants! -/
-theorem sf_2b2_concreteInvH_freshOwned_obstruction :
+/-- **Wave-E Positive Closure (`sf_2b2_concreteInvH_freshOwned_closed`):**
+Replacing the former `sf_2b2_concreteInvH_freshOwned_obstruction` under `SF-E0`'s strengthened
+`UnivTcDefEqDeltaWpBase.LkDecStep`: on a concrete live `rc = 1#32` leaf `o` inside `S`, `lk_inc`
+advances `LkRcAcc`, preserves `LkHeapLeOn S`, AND satisfies `FreshOwnedH H0 (H0.incAtN o 1) S o`
+via `sf_c2_inc_freshOwned_rc2_closed`! -/
+theorem sf_2b2_concreteInvH_freshOwned_closed :
     let o : BitVec 64 := 0x2000#64
     let obj0 : LkHeapObj :=
       { hdr := lkMkCtorHdr 0 1 8
@@ -178,7 +176,7 @@ theorem sf_2b2_concreteInvH_freshOwned_obstruction :
     UnivTcWhnfDeepWpBase.LkRcAcc (H0.incAtN o 1) [o]
       (UnivTcWhnfDeepWpBase.rcAdd1 (fun p => if p = o then 1 else 0) o) ∧
     LkHeapLeOn S H0 (H0.incAtN o 1) ∧
-    ¬ FreshOwnedH H0 (H0.incAtN o 1) S o := by
+    FreshOwnedH H0 (H0.incAtN o 1) S o := by
   intro o obj0 H0 S
   have hAcc0 : UnivTcWhnfDeepWpBase.LkRcAcc H0 [o] (fun p => if p = o then 1 else 0) := by
     refine ⟨by simp, fun p => ?_, fun p op hp => ?_⟩
@@ -201,7 +199,7 @@ theorem sf_2b2_concreteInvH_freshOwned_obstruction :
       · decide
       · decide
     · simp [H0, LkHeapMap.insert, LkHeapMap.empty, o] at hop
-  exact ⟨hAcc0, hAcc1, hLe, sf_c2_inc_freshOwned_rc2_obstruction.2.2⟩
+  exact ⟨hAcc0, hAcc1, hLe, sf_c2_inc_freshOwned_rc2_closed.2.2⟩
 
 /-! ## 2. Contradiction-Free 19-Rule ↔ 13-Rule & Wave-B (`SF-2b1`, `SF-2b2`) ↔ `SF-C2` Bridges -/
 
@@ -315,9 +313,10 @@ structure Sf2b1ToSfC2Bridge (Frame : Type)
 /-- **`[P0-4]` `SF-2b2` → `SF-C2` `FreshOwnedH`-Compatible Bridge (`Sf2b2ToSfC2Bridge`):**
 Connects a `FreshOwnedH`-compatible `invH_2b2` instance of `SF-2b2`'s polymorphic
 `TcLowerDeepWhnfRecPartH` with `SF-C2`'s `invH_C2` (`Frame`).
-**Candid note (`sf_2b2_concreteInvH_freshOwned_obstruction`):** raw non-sticky `rc = 1#32`
-`TcConcreteInvH` aligns instead with exact `LkRcAcc` / `LkWorklistDropOomSafe` via
-`sf2b2_concreteInvH_rcAcc_decOom_bridge` below (ZERO `FreshOwnedH` contradiction!). -/
+**Wave-E note (`sf_2b2_concreteInvH_freshOwned_closed`):** under `SF-E0`'s strengthened
+`LkDecStep`, `lk_inc` on a live `rc = 1#32` leaf now satisfies `FreshOwnedH`, while full
+`TcConcreteInvH` RC accounting also aligns directly via `sf2b2_concreteInvH_rcAcc_decOom_bridge`
+below! -/
 structure Sf2b2ToSfC2Bridge (Frame : Type) (cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg)
     (invH_C2 : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (invH_2b2 : LkHeapMap → (BitVec 64 → Nat) → AllocMap →
@@ -447,6 +446,7 @@ structure SfDeepWaveBEdgeGaps (Frame : Type) (InBound : Nat → Prop) (bud : VBu
             LiveExprIn H1 nc ncE ∧ lkExprLC ncE ∧
             TrExprCohSub InBound bud env oc lkenv lps v Δ ncE ∧
             TrExprS env lkenv lps Δ ncE nc' ∧
+            (∀ uE, lkStripMData ncE ≠ .sort uE) ∧
             HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx nc' T ∧
             (∀ x' w', HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' ty' →
               InBound (w'.eval v) →
@@ -456,9 +456,12 @@ structure SfDeepWaveBEdgeGaps (Frame : Type) (InBound : Nat → Prop) (bud : VBu
       Γc "lean__tc_mk_nullary_cnstr" t5 tExpOE (rt, tc, iv', ty, np', ()) m' Q'
         (fun _ _ _ _ => False)) →
     TcCalleeLkInferH Frame InBound bud env oc lkenv tc invH Γc k Δ lps v →
+    TcCalleeLkInferSortH Frame lps tc invH Γc k Δ →
     TcCalleeLkWhnfH Frame InBound bud env oc lkenv tc invH Γc k Δ lps v →
+    TcCalleeLkWhnfSortH Frame lps tc invH Γc k Δ →
     TcCalleeLkWhnfCoreH Frame InBound bud env oc lkenv tc invH Γc k Δ lps v →
-    TcCalleeLkIsDefEqH Frame InBound bud env oc lkenv tc invH Γc k lps v →
+    TcCalleeLkWhnfCoreSortH Frame lps tc invH Γc k Δ →
+    TcCalleeLkIsDefEqTriH Frame InBound bud env oc lkenv tc invH Γc k lps v →
     (∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (ok = true → FreshOwnedH H H' S r ∧
         ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ r r' ∧
@@ -1246,7 +1249,9 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
         obtain ⟨hbr', hmC'⟩ := hB hle (hno (Or.inr rfl))
         exact hQ true false nc err H' m' hbr' hmC' (fun _ hc => by cases hc)
       | true =>
-        obtain ⟨hm', ncE, nc', T, hdnc, htrnc, hncT, hKeq⟩ := hyes rfl rfl
+        obtain ⟨hm', ncE, nc', T, hdnc, htrnc, hncShape, hncT, hKeq⟩ := hyes rfl rfl
+        have hneSort : ∀ uE, lkStripMData ncE ≠ .sort uE := fun uE hEq => by
+          rcases hncShape with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases hEq
         obtain ⟨hbr', hfr', hmC'⟩ := hF hle (UnivTcCicRuntimeWpCore.liveExprIn_liveObjAt hdnc) hm'
         have hRnc : UnivTcWhnfDeepWpBase.RcReach cfg H' (UnivTcWhnfDeepWpBase.rcAdd1 R nc) nc :=
           TwoZoneReach.root (by
@@ -1259,7 +1264,7 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
         have ⟨hncW, hncOk⟩ := hb13.tr_term_levels_ok hΔ' (hHB' nc ncE hdnc).1 htrnc
         obtain ⟨T_b, hncTb, _, hconvAll⟩ := hb13.bounded_type_of13 hCtx' hncW hncOk hncT
         exact hQ true true nc err H' m' hbr' hmC' fun _ _ =>
-          ⟨hfr', ncE, nc', T_b, hdnc, hlcNc, hb13.coh_of_live hdnc hlcNc htrnc, htrnc,
+          ⟨hfr', ncE, nc', T_b, hdnc, hlcNc, hb13.coh_of_live hdnc hlcNc htrnc, htrnc, hneSort,
             hncTb, fun e' w' heT _ htyEq =>
               have ⟨⟨heW, heOk⟩, _, ⟨htyW, htyOk⟩⟩ := hb13.castB_levels_ok hCtx' heT
               have ⟨_, _, ⟨hwW, _⟩⟩ := hb13.castB_levels_ok hCtx' htyEq
@@ -1283,7 +1288,7 @@ theorem tcLowerDeepInvH_of_sf2b1_sf2b2
   to_cnstr_when_K_realizes := hEdges.to_cnstr_when_K_realizes
   to_cnstr_when_structure_realizes := by
     intro Γc hext H S Fr k Δ lps iv e flags e' A m Q _ hm hfp hSiv hSe ⟨indV, hiv, hfind⟩ hden hT
-      hEtaC hInf hWhnf hWCore hQ
+      hEtaC hInf _ hWhnf _ hWCore _ hQ
     have hCtx := vLCtxLevelsOk_toVCtx (hHeapB hm).1
     obtain ⟨R, A0, F, hFr, hm2, hSR, hB, hF⟩ := hb2.to_2b2 hm hfp (Or.inl rfl)
     refine h2b2.to_cnstr_when_structure_realizes hext hFr hm2 hiv (hSR _ (Or.inl hSiv)) hfind
@@ -1900,7 +1905,7 @@ end
 
 #assert_std3 sf_trExprS_letE_proj_13rule_obstruction
 #assert_std3 sf_to_cnstr_when_K_trival_gap
-#assert_std3 sf_2b2_concreteInvH_freshOwned_obstruction
+#assert_std3 sf_2b2_concreteInvH_freshOwned_closed
 #assert_std3 tcCheckRuleCastB_to_13
 #assert_std3 tcInferPreCastB_to_13
 #assert_std3 tcInferPostClosed_to_castB

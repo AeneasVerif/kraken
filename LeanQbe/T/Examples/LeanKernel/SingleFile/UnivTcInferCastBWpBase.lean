@@ -298,7 +298,10 @@ theorem isDefEqCastB_append_tail {InBound : Nat → Prop} {bud : VBudget} {env :
     simpa [List.append_assoc] using IsDefEqCastB.ctx_conv (pre := pre) hBu ihA
       (by simpa [List.append_assoc] using ihe)
   | lam_congr_dom hB _ _ ihA ihL => exact .lam_congr_dom hB ihA ihL
-  | proj_coherence_prop _ _ _ _ ih1 ih2 ih3 ih4 => exact .proj_coherence_prop ih1 ih2 ih3 ih4
+  | proj_coherence_prop h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hmin1 hmin2 _ hBu1 _ _ _ _ _
+      ihe1 iheTy1 ihT1 ihT2 ihp1 ihp2 =>
+    exact .proj_coherence_prop h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hmin1 hmin2
+      ihe1 hBu1 iheTy1 ihT1 ihT2 ihp1 ihp2
   | proj_coherence_sort h1c hI hls1 hokI1 hRec hrls1 hokR1 hrls2 hokR2 hp1 hi1 hp2 hi2
       hf1 hir1 hf2 hir2 hmin1 hmin2 _ hBu1 hB1 hB2 _ _ _ _ _ _ _
       ihe1 iheTy1 ihHd1 ihMin1 ihHd2 ihMin2 ihp1 ihp2 =>

@@ -233,7 +233,8 @@ theorem lkTcFullH_isDefEq_sound {Frame : Type} {InBound bud env oc lkenv v okV r
         (res = 1#32 → IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A)) X :=
   sound_fn_xpostH (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCicH_ind hmE hs hdI hdE k).lkIsDefEq_ok (Nat.le_refl k) hv hm hfp hSt hSs hdtE hdsE
-      hlcT hlcS hcohT hcohS htrT htrS hpair fun _ H' _ hbr hm' h => ⟨H', hbr, hm', h⟩)
+      hlcT hlcS hcohT hcohS htrT htrS hpair fun _ H' _ hbr hm' h =>
+        ⟨H', hbr, hm', fun h1 => h (by rw [h1]; decide) (by rw [h1]; decide)⟩)
 
 /-- **Wave-C Theorem 4 (`lkTcFullH_check_sound`, UNTRUSTED `eE`!):** compiled `lk_tc_check.body`
 on ANY untrusted `eE` (ZERO typing precondition! Only syntactic `LkExprLevelsBound` for bounded
@@ -399,7 +400,8 @@ theorem lkTcFullH_isDefEqUnitLike_sound {Frame : Type} {InBound bud env oc lkenv
   refine lkTcFullRecEnv_core_intro (fn := lk_tc_is_def_eq_unit_like) hmem ?_
   dsimp only [lkTcCoreStepEnv, lkTcIsDefEqUnitLikeSpec]
   exact fullWrapExpBH hs (kBudget_sub1_rank (by omega) (Nat.zero_le M))
-    lean__tc_is_def_eq_unit_like hmemL _ rfl hm hfp (fun _ H' _ hbr hm' h => ⟨H', hbr, hm', h⟩)
+    lean__tc_is_def_eq_unit_like hmemL _ rfl hm hfp
+    (fun _ H' _ hbr hm' h => ⟨H', hbr, hm', fun h1 => h (by rw [h1]; decide) (by rw [h1]; decide)⟩)
     ((lkTcFullCicH_ind hmE hs hdI hdE k).isDefEqUnitLike_ok (Nat.le_refl k) hv hm hfp hSt hSs
       hdtE hdsE hlcT hlcS hcohT hcohS htrT htrS hpair
       fun _ _ _ H' _ hbr hm' hr => ⟨H', hbr, hm', hr⟩)
@@ -527,7 +529,8 @@ theorem lkTcFullWithLiveH_isDefEq_sound {Frame : Type} {ro : RoState} {Ψ : Code
         (res = 1#32 → IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A)) X :=
   sound_fn_withLiveH (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCicH_ind hmE hs hdI hdE k).lkIsDefEq_ok (Nat.le_refl k) hv hm hfp hSt hSs hdtE hdsE
-      hlcT hlcS hcohT hcohS htrT htrS hpair fun _ H' _ hbr hm' h => ⟨H', hbr, hm', h⟩)
+      hlcT hlcS hcohT hcohS htrT htrS hpair fun _ H' _ hbr hm' h =>
+        ⟨H', hbr, hm', fun h1 => h (by rw [h1]; decide) (by rw [h1]; decide)⟩)
 
 theorem lkTcFullWithLiveH_check_sound {Frame : Type} {ro : RoState} {Ψ : CodeSpecEnv} {Γrem : Env}
     {InBound bud env oc lkenv v okV rt pool st tc invH M}
@@ -628,7 +631,7 @@ theorem isDefEqCastB_levelWF {InBound : Nat → Prop} {bud : VBudget} {env : Spe
   | defeq_cast _ _ ih1 _ => exact ih1
   | ctx_conv _ _ _ _ ihe => exact ihe
   | lam_congr_dom _ _ _ ihA ihL => exact ⟨ihL.1, ⟨ihA.2, ihL.1.2⟩⟩
-  | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       _ _ ihp1 ihp2 => exact ⟨ihp1.1, ihp2.1⟩
   | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _

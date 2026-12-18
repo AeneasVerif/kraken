@@ -921,6 +921,7 @@ theorem mkTcLowerDefEqInvH_firstHalf_verbatim_top_noEta
           Q' (ok, hv, r, err, ()) m'') →
         Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q'
           (fun _ _ _ _ => False)) →
+      TcCalleeUnfoldProjSortH Frame rt tc invH Γc k Δ lps →
       (∀ a1 b1 st err H' m', ConsumingStep2H S H H' a b a1 b1 err → invH H' Fr Δ lps k m' →
         LkLiveObjAtH H' b1 →
         (err = 0#32 →
@@ -1482,7 +1483,7 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
     obtain ⟨oS0, hoS0, hpayS0, _, _, _⟩ := hext0.1 pSort oSort trivial hH1Sort
     have hrcS0 : lkRcGt 0 oS0.hdr.rc :=
       hext0.2 pSort oSort oS0 0 hH1Sort hoS0 (Or.inl ⟨by decide, by decide⟩)
-    have hH2Sort : H2 pSort = some oS0 := (hst2.2.2.2 oL0 hoL0 hgtL0).1 pSort oS0 (by decide) hoS0
+    have hH2Sort : H2 pSort = some oS0 := (hst2.2.2.2.1 oL0 hoL0 hgtL0).1 pSort oS0 (by decide) hoS0
     have hshLive : sh = 0#64 ∨ isTaggedScalar sh = true ∨ sh = pSort := by
       rcases hfpSave1.2 sh hSsh with rfl | hsc | ⟨o, ho⟩
       · exact Or.inl rfl
@@ -1494,9 +1495,9 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
     · have hSafeTail : LkHandlesSafe H1 S0 hs := by
         have h1 := hSafe H1 hwf1 hnd1 (LkHeapExt.refl H1)
         exact h1.2 H1 hwf1 hnd1 ⟨LkHeapLeOn.refl _ H1,
-          fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl,
-          fun _ _ ha _ => ha, fun _ ho _ => ⟨fun _ _ _ h => h, _, ho, fun _ => by
-            have ⟨h0, _⟩ := hwf1 _ _ ho; exact absurd hsh0 h0⟩⟩
+          (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
+          fun _ _ ha _ => ha, (fun _ ho _ => absurd hsh0 (hwf1 _ _ ho).1),
+          fun _ _ ha _ => ha⟩
       by_cases hmem : pSort ∈ hs
       · have hsplitMem : ∀ (l : List (BitVec 64)), pSort ∈ l →
             ∃ a b, l = a ++ pSort :: b ∧ pSort ∉ a := by
@@ -1523,12 +1524,13 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
             intro hl hL
             have hxSc := hl x List.mem_cons_self
             have hstep := (hL H1 hwf1 hnd1 (LkHeapExt.refl H1)).2 H1 hwf1 hnd1
-              ⟨LkHeapLeOn.refl _ H1, fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl,
-               fun _ _ ha _ => ha, fun _ ho _ => by
+              ⟨LkHeapLeOn.refl _ H1, (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
+               fun _ _ ha _ => ha, (fun _ ho _ => by
                  obtain ⟨h0, hns⟩ := hwf1 _ _ ho
                  rcases hxSc with rfl | hsc
                  · exact absurd rfl h0
-                 · rw [hsc] at hns; cases hns⟩
+                 · rw [hsc] at hns; cases hns),
+               fun _ _ ha _ => ha⟩
             exact ih (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
         have hdropP := (hTailAfterAs as hasSc hSafeTail H1 hwf1 hnd1 (LkHeapExt.refl H1)).1
         have hnotS0P : ¬ S0 pSort := fun hP =>
@@ -1550,9 +1552,10 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
     · have hSafeTail : LkHandlesSafe H1 S0 hs := by
         have h1 := hSafe H1 hwf1 hnd1 (LkHeapExt.refl H1)
         exact h1.2 H1 hwf1 hnd1 ⟨LkHeapLeOn.refl _ H1,
-          fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl,
-          fun _ _ ha _ => ha, fun _ ho _ => by
-            obtain ⟨_, hns⟩ := hwf1 _ _ ho; rw [hshSc] at hns; cases hns⟩
+          (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
+          fun _ _ ha _ => ha, (fun _ ho _ => by
+            obtain ⟨_, hns⟩ := hwf1 _ _ ho; rw [hshSc] at hns; cases hns),
+          fun _ _ ha _ => ha⟩
       by_cases hmem : pSort ∈ hs
       · have hsplitMem : ∀ (l : List (BitVec 64)), pSort ∈ l →
             ∃ a b, l = a ++ pSort :: b ∧ pSort ∉ a := by
@@ -1579,12 +1582,13 @@ theorem nv_tcDefEqStructCastBLowerH_structural_wiring
             intro hl hL
             have hxSc := hl x List.mem_cons_self
             have hstep := (hL H1 hwf1 hnd1 (LkHeapExt.refl H1)).2 H1 hwf1 hnd1
-              ⟨LkHeapLeOn.refl _ H1, fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl,
-               fun _ _ ha _ => ha, fun _ ho _ => by
+              ⟨LkHeapLeOn.refl _ H1, (fun _ _ _ ha hb => by rw [ha] at hb; cases hb; rfl),
+               fun _ _ ha _ => ha, (fun _ ho _ => by
                  obtain ⟨h0, hns⟩ := hwf1 _ _ ho
                  rcases hxSc with rfl | hsc
                  · exact absurd rfl h0
-                 · rw [hsc] at hns; cases hns⟩
+                 · rw [hsc] at hns; cases hns),
+               fun _ _ ha _ => ha⟩
             exact ih (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
         have hdropP := (hTailAfterAs as hasSc hSafeTail H1 hwf1 hnd1 (LkHeapExt.refl H1)).1
         have hnotS0P : ¬ S0 pSort := fun hP =>
@@ -1853,7 +1857,7 @@ theorem nv_tcLowerDefEqInvH_verbatim_top_structural_wiring :
           exact tryEtaStruct_castB_verbatim_noEta hm hl hext henv0 hnoEta hinv hS hSt hSs hdT hdS
             hlcT hlcS htrT htrS hpair
       , lazy_delta_step_realizes := fun hext => by
-          intro H S Fr k Δ lps a b aE bE a' b' A m Q _ hinv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+          intro H S Fr k Δ lps a b aE bE a' b' A m Q _ hinv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
           obtain ⟨⟨Rst, hst⟩, _, ⟨Rpool, hpool⟩, _⟩ := hl.inv_ptrs H Fr Δ lps k m hinv
           exact ⟨st, Rst, hst, pool, Rpool, hpool, cCall_ext_top hext (by decide)⟩
       , lazy_delta_proj_realizes := fun hext => by

@@ -1822,19 +1822,8 @@ theorem tcLowerCicInvH_dec_drop_unscoped_obstruction
     UnivTcDefEqDeltaWpBase.LkDecDropSafe H (fun _ => False) o ∧
     UnivTcDefEqDeltaWpBase.LkDecStep (fun _ => False) o H (H.erase o) ∧
     (∀ m', ¬ invH (H.erase o) Fr Δ lps k m') := by
-  have hStep : UnivTcDefEqDeltaWpBase.LkDecStep (fun _ => False) o H (H.erase o) := by
-    refine ⟨fun _ _ h => False.elim h, fun p o0 o' h0 h' => ?_, fun p obj h0 hnr => ?_,
-      fun objA h0 hgt => ?_⟩
-    · by_cases hp : p = o
-      · subst hp; rw [lkHeapMap_erase_self] at h'; cases h'
-      · rw [lkHeapMap_erase_ne _ hp] at h'; rw [h0] at h'; injection h' with heq; subst heq; rfl
-    · have hp : p ≠ o := fun heq => hnr (heq ▸ TwoZoneReach.root rfl)
-      rw [lkHeapMap_erase_ne _ hp]; exact h0
-    · rw [ho] at h0; injection h0 with heq; subst heq; rw [hrc1] at hgt
-      unfold UnivTcDefEqDeltaWpBase.lkRcGt at hgt
-      rcases hgt with ⟨h1, _⟩ | h2
-      · simp at h1
-      · exact absurd h2 (by decide)
+  have hStep : UnivTcDefEqDeltaWpBase.LkDecStep (fun _ => False) o H (H.erase o) :=
+    UnivTcDefEqDeltaWpBase.lkDecStep_of_free ho hrc1 (fun h => h)
   refine ⟨⟨fun _ h => False.elim h, fun _ _ h _ => False.elim h⟩, ?_, hStep, fun m' hm' => ?_⟩
   · refine Or.inr (Or.inr (Or.inr ⟨eo, 0, ho, by rw [hrc1]; decide, ?_⟩))
     unfold LkWorklistDropOomSafe; rw [hleaf]; exact ⟨rfl, rfl, hStep⟩

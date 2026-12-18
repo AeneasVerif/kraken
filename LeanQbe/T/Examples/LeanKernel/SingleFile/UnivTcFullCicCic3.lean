@@ -154,6 +154,17 @@ public section
       Q' (ok, eq, err, ()) m'') →
     Γc "lean__tc_is_def_eq" t4 tExpB (rt, tc, a, b, ()) m' Q' (fun _ _ _ _ => False)
 
+/-- Framed `.sort` fast-path callee contract for `lean__tc_try_unfold_proj_app`, closing
+`SF-D5b`'s `lazy_delta_step_realizes_sort_top_obstruction` at `Sort 0..8`! -/
+@[expose] def TcCalleeUnfoldProjSortH (Frame : Type) (rt tc : BitVec 64)
+    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
+  ∀ {H0 S0 Fr0 x uE m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
+    LiveExprIn H0 x (.sort uE) →
+    (∀ ok hv r err H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
+      (ok = true → hv = true → False) → Q' (ok, hv, r, err, ()) m'') →
+    Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q' (fun _ _ _ _ => False)
+
 /-- Wave-C heap-indexed, frame-polymorphic, 19-rule `IsDefEqCastB` loop-body contract for `DefEq`
 inner loop helpers (`is_unit_like` loop, `is_def_eq_{binding,app,args}`, `eta_expand_iota`,
 `try_eta_{expansion,struct}`, `lazy_delta_{step,proj}`, post-delta `const`/`fvar`/`proj`). -/
@@ -411,6 +422,7 @@ structure TcLowerDefEqInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudge
             IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx x' r' T) →
         Q' (ok, hv, r, err, ()) m'') →
       Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
+    TcCalleeUnfoldProjSortH Frame rt tc invH Γc k Δ lps →
     (∀ a1 b1 st err H' m', ConsumingStep2H S H H' a b a1 b1 err → invH H' Fr Δ lps k m' →
       LkLiveObjAtH H' b1 →
       (err = 0#32 →
@@ -537,123 +549,7 @@ structure TcLowerDefEqInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudge
               cGet Γc tN 0#32 (fun sn2P => cGet Γc tN 1#32 (fun ti2P =>
                 onMatch te se sn2P ti2P)))) m5))) m4))) m
 
-/-! ## 2. Bare-`.sort` Fast Paths (`whnf_core` & `reduce_nat`, ZERO `InBound`!) -/
-
-/-- Direct Rank-0 proof of `lean__tc_whnf_core_cached` on a bare `.sort uE`: hits the `heasy`
-fast path immediately without any recursive call or `HasTypeCastB` assumption! -/
-theorem rank0_whnfCoreCached_sortH
-    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext}
-    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
-    {H S Fr k Δ lps e uE cr cp cache m Q}
-    (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e)
-    (hdE : LiveExprIn H e (.sort uE))
-    (hQ : ∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
-      (ok = true → FreshOwnedH H H' S r ∧ LiveExprIn H' r (.sort uE)) →
-      Q (ok, r, err, ()) m') :
-    lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_whnf_core_cached" t3bbb tExpE
-      (rt, tc, e, cr, cp, cache, ()) m Q (fun _ _ _ _ => False) := by
-  have hmem : lean__tc_whnf_core_cached ∈ lkTcWhnfRemFns := by dsimp only [lkTcWhnfRemFns]; mlist3
-  have hpos := kBudget_pos M k 0 0
-  rw [show kBudget M k 0 0 = (kBudget M k 0 0 - 1) + 1 by omega]
-  refine lkTcFullRecEnv_whnfRem_intro (fn := lean__tc_whnf_core_cached) hmem ?_
-  dsimp only [lkTcWhnfRemStepEnv, leanTcWhnfCoreCachedSpec, scopedRecDepthEnter]
-  obtain ⟨err0, Re0, hme0⟩ := hs.inv_err H Fr Δ lps k m hm
-  refine ⟨err0, Re0, hme0, ?_⟩; dsimp only
-  by_cases herr0 : err0 ≠ 0#32
-  · rw [ite_eq_left herr0]
-    exact fullErrCodeH hs hm hfp fun ec H' m' hbr' hm' =>
-      hQ false 0#64 ec H' m' hbr' hm' fun hc => by cases hc
-  · rw [ite_eq_right herr0]
-    obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec H Fr Δ lps k m hm
-    refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
-    by_cases hult : rd.ult maxRd = false
-    · rw [ite_eq_left hult]
-      ecall3 hs.setErr_ok H S Fr Δ lps k 14#32 0#64 0#64 0#64 m _ hm hfp
-        (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H1 m1 hbr1 hm1 =>
-        fullErrCodeH hs hm1 (liveFootprint_mono_on hfp hbr1.1) fun ec H' m' hbr' hm' =>
-          hQ false 0#64 ec H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc => by cases hc
-    · rw [ite_eq_right hult]
-      have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
-      by_cases hfl0 : flV = 0#64
-      · rw [ite_eq_left hfl0]
-        ecall3 hs.setErr_ok H S Fr Δ lps k 17#32 0#64 0#64 0#64 m _ hm hfp
-          (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H1 m1 hbr1 hm1 =>
-          fullErrCodeH hs hm1 (liveFootprint_mono_on hfp hbr1.1) fun ec H' m' hbr' hm' =>
-            hQ false 0#64 ec H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc => by cases hc
-      · rw [ite_eq_right hfl0]; intro m0 hm0
-        have hflpos : 0 < flV.toNat := by
-          have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
-        cases k with
-        | zero => omega
-        | succ f =>
-          have hm0f : invH H Fr Δ lps f m0 := hs.inv_mono (by omega) (hokR hultT hfl0 m0 hm0)
-          ecall3 hs.tag_ok H Fr Δ lps f e (.sort uE) m0 _ hm0f hdE
-            fun tag m1 hm1 _ h10 _ _ _ h5 h11 _ h1 _ hvalid => ?_; dsimp only
-          have heasy : tag = 0#32 ∨ tag = 3#32 ∨ tag = 2#32 ∨ tag = 7#32 ∨ tag = 4#32 ∨
-              tag = 6#32 ∨ tag = 9#32 := by
-            rcases hvalid with h0 | ⟨_, _, _, _, _, hc⟩
-            · rcases h0 with h | h | h | h | h | h | h | h | h | h | h
-              · exact Or.inl h
-              · exact Or.inr (Or.inl h)
-              · exact Or.inr (Or.inr (Or.inl h))
-              · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
-              · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
-              · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h)))))
-              · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h)))))
-              · obtain ⟨_, _, hc⟩ := h10 h; cases hc
-              · obtain ⟨_, hc⟩ := h1 h; cases hc
-              · obtain ⟨_, _, _, hc⟩ := h11 h; cases hc
-              · obtain ⟨_, _, hc⟩ := h5 h; cases hc
-            · cases hc
-          rw [ite_eq_left heasy]
-          ecall3 hs.inc_ok H S Fr Δ lps f e m1 _ hm1 hfp (liveExprIn_liveObjAtH hdE)
-            fun H2 m2 hbr2 hfrE hm2 =>
-              fullRecDepthExitH hs hm2 fun m3 hm3 =>
-                hQ true e 0#32 H2 m3 hbr2 (hs.inv_mono (Nat.le_succ f) hm3) fun _ =>
-                  ⟨hfrE, liveExprIn_mono_on hbr2.1 hfp.1 hSe hdE⟩
-
-theorem rank1_whnfCore_sortH
-    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext}
-    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
-    {H S Fr k Δ lps e uE cr cp m Q}
-    (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e)
-    (hdE : LiveExprIn H e (.sort uE))
-    (hQ : ∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
-      (ok = true → FreshOwnedH H H' S r ∧ LiveExprIn H' r (.sort uE)) →
-      Q (ok, r, err, ()) m') :
-    lkTcFullRecEnv Γext (kBudget M k 1 0) "lean__tc_whnf_core" t3bb tExpE
-      (rt, tc, e, cr, cp, ()) m Q (fun _ _ _ _ => False) := by
-  have hmem : lean__tc_whnf_core ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlist3
-  have hmemC : lean__tc_whnf_core_cached ∈ lkTcFullRecMod.fns :=
-    lkTcFullRecMod_mem_whnfRem (by dsimp only [lkTcWhnfRemFns]; mlist3)
-  have hpos := kBudget_pos M k 1 0
-  rw [show kBudget M k 1 0 = (kBudget M k 1 0 - 1) + 1 by omega]
-  refine lkTcFullRecEnv_core_intro (fn := lean__tc_whnf_core) hmem ?_
-  dsimp only [lkTcCoreStepEnv, leanTcWhnfCoreSpec]
-  exact cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemC
-    (rank0_whnfCoreCached_sortH hs hm hfp hSe hdE hQ)
-
-theorem rank2_lkWhnfCore_sortH
-    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext}
-    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
-    {H S Fr k Δ lps e uE cr cp m Q}
-    (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e)
-    (hdE : LiveExprIn H e (.sort uE))
-    (hQ : ∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
-      (r ≠ 0#64 → FreshOwnedH H H' S r ∧ LiveExprIn H' r (.sort uE)) →
-      Q (r, ()) m') :
-    lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_whnf_core" t2ii t1
-      (tc, e, cr, cp, ()) m Q (fun _ _ _ _ => False) := by
-  have hmem : lk_tc_whnf_core ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlist3
-  have hmemL : lean__tc_whnf_core ∈ lkTcFullRecMod.fns :=
-    lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
-  have hpos := kBudget_pos M k 2 0
-  rw [show kBudget M k 2 0 = (kBudget M k 2 0 - 1) + 1 by omega]
-  refine lkTcFullRecEnv_core_intro (fn := lk_tc_whnf_core) hmem ?_
-  dsimp only [lkTcCoreStepEnv, lkTcWhnfCoreSpec]
-  exact fullWrapExpEH hs (kBudget_sub1_rank (by omega) (Nat.zero_le M)) lean__tc_whnf_core hmemL
-    _ rfl hm hfp hQ (rank1_whnfCore_sortH hs hm hfp hSe hdE fun _ _ _ H' _ hbr hm' hr =>
-      ⟨H', hbr, hm', hr⟩)
+/-! ## 2. Bare-`.sort` Fast Paths (`reduce_nat`, ZERO `InBound`!; `whnf_core` in `Core2`) -/
 
 theorem rank4_reduceNat_sortH
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext}
@@ -1766,7 +1662,10 @@ theorem rank4_lazyDeltaStepH
           hcohX' hcohY' htrX' htrY' hp' hQ'))
     (fun hm' hfp' hS' hd' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemU
-        (hfull.tryUnfoldProjApp_ok hk hv hm' hfp' hS' hd' hT' hQ')) hQ
+        (hfull.tryUnfoldProjApp_ok hk hv hm' hfp' hS' hd' hT' hQ'))
+    (fun hm' _ _ hd' hQ' =>
+      lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemU
+        (rank3_tryUnfoldProjApp_sortH hs hm' hd' hQ')) hQ
 
 theorem rank5_lazyDeltaProjH
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
@@ -1842,10 +1741,8 @@ end
 
 -- Direct `#assert_std3` on 100% of public declarations!
 #assert_std3 TcCalleeDefEqH
+#assert_std3 TcCalleeUnfoldProjSortH
 #assert_std3 TcLowerDefEqInvH
-#assert_std3 rank0_whnfCoreCached_sortH
-#assert_std3 rank1_whnfCore_sortH
-#assert_std3 rank2_lkWhnfCore_sortH
 #assert_std3 rank4_reduceNat_sortH
 #assert_std3 rank5_lkReduceNat_sortH
 #assert_std3 rank7_isUnitLikeH

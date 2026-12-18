@@ -588,8 +588,10 @@ theorem isDefEqCastB_mono_u {InBound bud env oc U1 U2 v Γ e1 e2 A}
   | defeq_cast _ _ ih1 ih2 => exact .defeq_cast ih1 ih2
   | ctx_conv hB _ _ ihA ihe => exact .ctx_conv hB ihA ihe
   | lam_congr_dom hB _ _ ihA ihL => exact .lam_congr_dom hB ihA ihL
-  | proj_coherence_prop _ _ _ _ ih1 ih2 ih3 ih4 =>
-    exact .proj_coherence_prop ih1 ih2 ih3 ih4
+  | proj_coherence_prop h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hmin1 hmin2 _ hBu1 _ _ _ _ _
+      ihe1 iheTy1 ihT1 ihT2 ihp1 ihp2 =>
+    exact .proj_coherence_prop h1c hp1 hi1 hp2 hi2 hf1 hir1 hf2 hir2 hmin1 hmin2
+      ihe1 hBu1 iheTy1 ihT1 ihT2 ihp1 ihp2
   | proj_coherence_sort h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 _
       h21 h22 h23 _ _ _ _ _ _ _ ih1 ih2 ih3 ih4 ih5 ih6 ih7 ih8 =>
     exact .proj_coherence_sort h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19
