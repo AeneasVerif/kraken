@@ -1270,9 +1270,12 @@ standard `SfTcInferPostCastB` entries AND top-boundary sort entries (`Sort 7 : S
 @[expose] def SfMapState01 (es : List LkExprMapEntryVal) : Prop :=
   ∀ e ∈ es, e.state = 0#32 ∨ e.state = 1#32
 
+@[expose] def SfPsetState01 (es : List LkExprPairEntryVal) : Prop :=
+  ∀ e ∈ es, e.state = 0#64 ∨ e.state = 1#64
+
 /-- Full well-formedness & 19-rule `(lps, fvSt)`-scoped semantic soundness of all `7` `SfTcCaches`
-tables (with `pDefEq` & `pFail` roots covered by `R_pin`, and all `5` `LkExprMap` slots counted
-exactly in `sfTcCachesMapRc cs` with `SfMapState01`). -/
+tables (with `pDefEq` & `pFail` roots covered by `R_pin` + `SfPsetState01`, and all `5` `LkExprMap`
+slots counted exactly in `sfTcCachesMapRc cs` with `SfMapState01`). -/
 @[expose] def SfUnifiedCachesWf (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (lps : List LkName) (vVal : Nat → Nat) (fvSt : SfFVarStore) (H : LkHeapMap)
@@ -1288,11 +1291,11 @@ exactly in `sfTcCachesMapRc cs` with `SfMapState01`). -/
     SfMapSemOk (SfUnifiedWhnfEntryOk InBound bud env oc lkenv lps vVal fvSt H) cs.mWhnfCore.es ∧
   cs.mUnfold.Wf ∧ SfMapState01 cs.mUnfold.es ∧
     SfMapSemOk (SfUnifiedWhnfEntryOk InBound bud env oc lkenv lps vVal fvSt H) cs.mUnfold.es ∧
-  cs.pDefEq.Wf ∧
+  cs.pDefEq.Wf ∧ SfPsetState01 cs.pDefEq.es ∧
     SfPsetSemOk (SfUnifiedDefEqEntryOk InBound bud env oc lkenv lps vVal fvSt H) cs.pDefEq.es ∧
     (∀ e ∈ cs.pDefEq.es, e.state ≠ 0#64 →
       HeapReach H (rcSupp R_pin) e.a ∧ HeapReach H (rcSupp R_pin) e.b) ∧
-  cs.pFail.Wf ∧
+  cs.pFail.Wf ∧ SfPsetState01 cs.pFail.es ∧
     SfPsetSemOk (SfFailEntryOk H) cs.pFail.es ∧
     (∀ e ∈ cs.pFail.es, e.state ≠ 0#64 →
       HeapReach H (rcSupp R_pin) e.a ∧ HeapReach H (rcSupp R_pin) e.b)
@@ -1300,7 +1303,7 @@ exactly in `sfTcCachesMapRc cs` with `SfMapState01`). -/
 theorem sfUnifiedCachesWf_extFramed {InBound bud env oc lkenv lps vVal fvSt H R_pin st}
     {cs : SfTcCaches} (hwf : SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt H R_pin cs) :
     LkExtFramed cs.bufLive (cs.mem st) := by
-  rcases hwf with ⟨w1, _, _, w2, _, _, w3, _, _, w4, _, _, w5, _, _, w6, _, _, w7, _, _⟩
+  rcases hwf with ⟨w1, _, _, w2, _, _, w3, _, _, w4, _, _, w5, _, _, w6, _, _, _, w7, _, _, _⟩
   have hM : ∀ (ms : SfMapState) (a : BitVec 64), ms.Wf → ms.entries ≠ 0#64 →
       ∀ m, ms.mem a m → ms.entries ∈ m := fun ms a hw hne _ hm => by
     unfold SfMapState.mem lkExprMapBufFoot at hm; rw [ite_eq_right hne] at hm
@@ -1376,11 +1379,11 @@ theorem sfUnifiedCachesWf_mono_on {InBound bud env oc lkenv lps vVal fvSt H H' R
       fun ⟨kE, vE, hk, hv, hlc, hp⟩ => ⟨kE, vE, liveExprIn_mono_on hle hcl hSk hk,
         liveExprIn_mono_on hle hcl hSv hv, hlc, hp⟩⟩
   rcases hcs with ⟨w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4, w5, z5, s5,
-    w6, s6, r6, w7, s7, r7⟩
+    w6, z6, s6, r6, w7, z7, s7, r7⟩
   refine ⟨w1, z1, fun e he hst => ?_, w2, z2, fun e he hst => ?_, w3, z3, fun e he hst => ?_,
     w4, z4, fun e he hst => ?_, w5, z5, fun e he hst => ?_,
-    w6, fun e he hst => ?_, fun e he hst => ?_,
-    w7, fun e he hst => ?_, fun e he hst => ?_⟩
+    w6, z6, fun e he hst => ?_, fun e he hst => ?_,
+    w7, z7, fun e he hst => ?_, fun e he hst => ?_⟩
   · obtain ⟨h1, h2⟩ := sfMapSlotRc_pos_of_mem he hst
     exact (mkM (TwoZoneReach.root (by unfold rcSupp sfTcCachesMapRc; dsimp only; omega))
       (TwoZoneReach.root (by unfold rcSupp sfTcCachesMapRc; dsimp only; omega))).1 (s1 e he hst)
@@ -1414,17 +1417,17 @@ theorem sfUnifiedCachesWf_mono_Rpin {InBound bud env oc lkenv lps vVal fvSt H R1
   have hsub := heapReach_mono_root (H := H) (R1 := rcSupp R1) (R2 := rcSupp R2)
     fun p hp => Nat.lt_of_lt_of_le hp (hle p)
   rcases hcs with ⟨w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4, w5, z5, s5,
-    w6, s6, r6, w7, s7, r7⟩
+    w6, z6, s6, r6, w7, z7, s7, r7⟩
   exact ⟨w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4, w5, z5, s5,
-    w6, s6, fun e he hst => ⟨hsub _ (r6 e he hst).1, hsub _ (r6 e he hst).2⟩,
-    w7, s7, fun e he hst => ⟨hsub _ (r7 e he hst).1, hsub _ (r7 e he hst).2⟩⟩
+    w6, z6, s6, fun e he hst => ⟨hsub _ (r6 e he hst).1, hsub _ (r6 e he hst).2⟩,
+    w7, z7, s7, fun e he hst => ⟨hsub _ (r7 e he hst).1, hsub _ (r7 e he hst).2⟩⟩
 
 theorem sfUnifiedCachesWf_storeLe {InBound bud env oc lkenv lps vVal fvSt1 fvSt2 H R_pin cs}
     (hle : SfFVarStore.Le fvSt1 fvSt2)
     (hcs : SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt1 H R_pin cs) :
     SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt2 H R_pin cs := by
   rcases hcs with ⟨w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4, w5, z5, s5,
-    w6, s6, r6, w7, s7, r7⟩
+    w6, z6, s6, r6, w7, z7, s7, r7⟩
   exact ⟨w1, z1, fun e he hst => let ⟨kE, vE, hk, hv, hp⟩ := s1 e he hst
       ⟨kE, vE, hk, hv, fun Δ hc => hp Δ (sfCtxCompatCastB_of_storeLe hle hc)⟩,
     w2, z2, fun e he hst => let ⟨kE, vE, hk, hv, hsort, hor⟩ := s2 e he hst
@@ -1436,23 +1439,104 @@ theorem sfUnifiedCachesWf_storeLe {InBound bud env oc lkenv lps vVal fvSt1 fvSt2
       ⟨kE, vE, hk, hv, hlc, fun Δ e' A hc => hp Δ e' A (sfCtxCompatCastB_of_storeLe hle hc)⟩,
     w5, z5, fun e he hst => let ⟨kE, vE, hk, hv, hlc, hp⟩ := s5 e he hst
       ⟨kE, vE, hk, hv, hlc, fun Δ e' A hc => hp Δ e' A (sfCtxCompatCastB_of_storeLe hle hc)⟩,
-    w6, fun e he hst => let ⟨aE, bE, ha, hb, hp⟩ := s6 e he hst
+    w6, z6, fun e he hst => let ⟨aE, bE, ha, hb, hp⟩ := s6 e he hst
       ⟨aE, bE, ha, hb, fun Δ a' b' A hc => hp Δ a' b' A (sfCtxCompatCastB_of_storeLe hle hc)⟩,
-    r6, w7, s7, r7⟩
+    r6, w7, z7, s7, r7⟩
 
 theorem sfUnifiedCachesWf_rekey_lps {InBound bud env oc lkenv lps1 lps2 vVal fvSt1 fvSt2 H R_pin cs}
     (hEmp : cs.semEmpty)
     (hcs : SfUnifiedCachesWf InBound bud env oc lkenv lps1 vVal fvSt1 H R_pin cs) :
     SfUnifiedCachesWf InBound bud env oc lkenv lps2 vVal fvSt2 H R_pin cs := by
   rcases hcs with ⟨w1, z1, _, w2, z2, _, w3, z3, _, w4, z4, _, w5, z5, _,
-    w6, _, r6, w7, s7, r7⟩
+    w6, z6, _, r6, w7, z7, s7, r7⟩
   rcases hEmp with ⟨e1, e2, e3, e4, e5, e6⟩
   exact ⟨w1, z1, fun e he hst => absurd (e1 e he) hst,
     w2, z2, fun e he hst => absurd (e2 e he) hst,
     w3, z3, fun e he hst => absurd (e3 e he) hst,
     w4, z4, fun e he hst => absurd (e4 e he) hst,
     w5, z5, fun e he hst => absurd (e5 e he) hst,
-    w6, fun e he hst => absurd (e6 e he) hst, r6, w7, s7, r7⟩
+    w6, z6, fun e he hst => absurd (e6 e he) hst, r6, w7, z7, s7, r7⟩
+
+/-- Memory-level emptiness predicate for the `6` `lps`-dependent TypeChecker caches at `st`:
+each cache's `len` header word (`+16` within the `24`-byte header at offsets `40, 64, 88, 112,
+136, 160`) is `0#64` (satisfied both on fresh empty caches and after `lk_tc_clear_caches`). -/
+@[expose] def SfUnifiedCachesEmptyAt (st : BitVec 64) (m : Mem 64) : Prop :=
+  (∃ R, (cell64 (st + 56#64) 0#64 ⋆ R) m) ∧
+  (∃ R, (cell64 (st + 80#64) 0#64 ⋆ R) m) ∧
+  (∃ R, (cell64 (st + 104#64) 0#64 ⋆ R) m) ∧
+  (∃ R, (cell64 (st + 128#64) 0#64 ⋆ R) m) ∧
+  (∃ R, (cell64 (st + 152#64) 0#64 ⋆ R) m) ∧
+  (∃ R, (cell64 (st + 176#64) 0#64 ⋆ R) m)
+
+theorem sfUnifiedCachesEmptyAt_to_semEmpty {InBound bud env oc lkenv lps vVal fvSt H R_pin st m}
+    {cs : SfTcCaches} {Rest : Mem 64 → Prop}
+    (hcs : SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt H R_pin cs)
+    (hmem : (cs.mem st ⋆ Rest) m)
+    (hEmp : SfUnifiedCachesEmptyAt st m) : cs.semEmpty := by
+  have mapCnt0 : ∀ es, SfMapState01 es → lkExprMapCountUsed es = 0 →
+      ∀ e ∈ es, e.state = 0#32 := by
+    intro es; induction es with
+    | nil => intro _ _ _ h; cases h
+    | cons x xs ih =>
+      intro h01 hcnt e he
+      simp only [lkExprMapCountUsed] at hcnt
+      rcases List.mem_cons.mp he with rfl | hxs
+      · rcases h01 e List.mem_cons_self with h0 | h1
+        · exact h0
+        · rw [h1] at hcnt; simp at hcnt
+      · exact ih (fun y hy => h01 y (List.mem_cons_of_mem _ hy)) (by omega) e hxs
+  have psetCnt0 : ∀ es, SfPsetState01 es → lkExprPsetCountUsed es = 0 →
+      ∀ e ∈ es, e.state = 0#64 := by
+    intro es; induction es with
+    | nil => intro _ _ _ h; cases h
+    | cons x xs ih =>
+      intro h01 hcnt e he
+      simp only [lkExprPsetCountUsed] at hcnt
+      rcases List.mem_cons.mp he with rfl | hxs
+      · rcases h01 e List.mem_cons_self with h0 | h1
+        · exact h0
+        · rw [h1] at hcnt; simp at hcnt
+      · exact ih (fun y hy => h01 y (List.mem_cons_of_mem _ hy)) (by omega) e hxs
+  have mapEmpty : ∀ (ms : SfMapState) (p : BitVec 64) (Rm : Mem 64 → Prop),
+      ms.Wf → SfMapState01 ms.es → (ms.mem p ⋆ Rm) m →
+      (∃ R0, (cell64 (p + 16#64) 0#64 ⋆ R0) m) → ∀ e ∈ ms.es, e.state = 0#32 := by
+    intro ms p Rm hw h01 hm ⟨R0, h0⟩
+    unfold SfMapState.mem lkExprMapHdrMem at hm
+    have hlen : ms.len = 0#64 :=
+      Option.some.inj ((loadVal_cell64 (by fperm hm : (cell64 (p + 16#64) ms.len ⋆ _) m)).symm.trans
+        (loadVal_cell64 h0))
+    by_cases he0 : ms.entries = 0#64
+    · rw [hw.2.2.1 he0]; intro _ h; cases h
+    · have hc := (hw.2.2.2 he0).2.2.1; rw [hlen] at hc
+      exact mapCnt0 ms.es h01 (Nat.eq_zero_of_le_zero hc)
+  have psetEmpty : ∀ (ps : SfPsetState) (p : BitVec 64) (Rm : Mem 64 → Prop),
+      ps.Wf → SfPsetState01 ps.es → (ps.mem p ⋆ Rm) m →
+      (∃ R0, (cell64 (p + 16#64) 0#64 ⋆ R0) m) → ∀ e ∈ ps.es, e.state = 0#64 := by
+    intro ps p Rm hw h01 hm ⟨R0, h0⟩
+    unfold SfPsetState.mem lkExprPsetHdrMem at hm
+    have hlen : ps.len = 0#64 :=
+      Option.some.inj ((loadVal_cell64 (by fperm hm : (cell64 (p + 16#64) ps.len ⋆ _) m)).symm.trans
+        (loadVal_cell64 h0))
+    by_cases he0 : ps.entries = 0#64
+    · rw [hw.2.2.1 he0]; intro _ h; cases h
+    · have hc := (hw.2.2.2 he0).2.2.1; rw [hlen] at hc
+      exact psetCnt0 ps.es h01 (Nat.eq_zero_of_le_zero hc)
+  rcases hcs with ⟨w1, z1, _, w2, z2, _, w3, z3, _, w4, z4, _, w5, z5, _,
+    w6, z6, _, _, _, _, _, _⟩
+  rcases hEmp with ⟨e1, e2, e3, e4, e5, e6⟩
+  unfold SfTcCaches.mem at hmem
+  have a1 : st + 40#64 + 16#64 = st + 56#64 := by rw [BitVec.add_assoc]; rfl
+  have a2 : st + 64#64 + 16#64 = st + 80#64 := by rw [BitVec.add_assoc]; rfl
+  have a3 : st + 88#64 + 16#64 = st + 104#64 := by rw [BitVec.add_assoc]; rfl
+  have a4 : st + 112#64 + 16#64 = st + 128#64 := by rw [BitVec.add_assoc]; rfl
+  have a5 : st + 136#64 + 16#64 = st + 152#64 := by rw [BitVec.add_assoc]; rfl
+  have a6 : st + 160#64 + 16#64 = st + 176#64 := by rw [BitVec.add_assoc]; rfl
+  exact ⟨mapEmpty _ _ _ w1 z1 (by fperm hmem) (a1 ▸ e1),
+    mapEmpty _ _ _ w2 z2 (by fperm hmem) (a2 ▸ e2),
+    mapEmpty _ _ _ w3 z3 (by fperm hmem) (a3 ▸ e3),
+    mapEmpty _ _ _ w4 z4 (by fperm hmem) (a4 ▸ e4),
+    mapEmpty _ _ _ w5 z5 (by fperm hmem) (a5 ▸ e5),
+    psetEmpty _ _ _ w6 z6 (by fperm hmem) (a6 ▸ e6)⟩
 
 /-! ## 4. Unified Config, `lkEnvLiveMemVerCov`, `SF-4a` Mode-V Accel, & `SfUnifiedTcInvAt` -/
 
@@ -1952,23 +2036,18 @@ theorem sfu_inv_lparams {InBound bud env oc lkenv v okV cfg Ψ fvSt H Fr Δ lpsO
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H Fr Δ lpsOld k m)
     (hlp : LiveLpsIn H lp lpsNew)
     (hlpCov : lp = 1#64 ∨ HeapReach H (rcSupp cfg.R_env) lp)
-    (hSw : lpsNew = lpsOld ∨
-      (Δ = .empty ∧
-        ∀ R_pin cs, SfUnifiedCachesWf InBound bud env oc lkenv lpsOld v fvSt H R_pin cs →
-          cs.semEmpty ∧
-          ∀ fvSt2 H2 R_pin2 cs2,
-            SfUnifiedCachesWf InBound bud env oc lkenv lpsNew v fvSt2 H2 R_pin2 cs2 →
-            cs2.semEmpty)) :
+    (hSw : lpsNew = lpsOld ∨ (Δ = .empty ∧ SfUnifiedCachesEmptyAt cfg.base.st m)) :
     ∃ prevLp R, (cell64 (cfg.base.tc + 40#64) prevLp ⋆ R) m ∧ LkLiveObjAtH H prevLp ∧
       (∀ m1, (cell64 (cfg.base.tc + 40#64) lp ⋆ R) m1 →
         SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lpsNew k m1) ∧
-      (∀ H2 fvSt2 k' m2,
-        LkHeapLeOn (sfRcReach cfg H Fr.1) H H2 →
+      (∀ H2 fvSt2 Fr2 k' m2,
+        LkHeapLeOn (HeapReach H (rcSupp cfg.R_env)) H H2 →
         (prevLp = 1#64 ∨ HeapReach H (rcSupp cfg.R_env) prevLp) →
-        SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr Δ lpsNew k' m2 →
+        (lpsNew = lpsOld ∨ SfUnifiedCachesEmptyAt cfg.base.st m2) →
+        SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr2 Δ lpsNew k' m2 →
         ∃ curLp R2, (cell64 (cfg.base.tc + 40#64) curLp ⋆ R2) m2 ∧
           ∀ m3, (cell64 (cfg.base.tc + 40#64) prevLp ⋆ R2) m3 →
-            SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr Δ lpsOld k' m3) := by
+            SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr2 Δ lpsOld k' m3) := by
   rcases hm with ⟨hFr, dyn, cs, R_pin, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive,
     hcs, hfl, hcompat, hndV, hch, hlpOld, hrlpOld, hmem⟩
   unfold lkTypeCheckerMem at hmem
@@ -1982,12 +2061,13 @@ theorem sfu_inv_lparams {InBound bud env oc lkenv v okV cfg Ψ fvSt H Fr Δ lpsO
       LiveVLCtxChainWfCastB InBound bud env oc lkenv lpsNew v H dyn.head Δ.entries := by
     rcases hSw with rfl | ⟨rfl, hEmp⟩
     · exact ⟨hcs, hcompat, hch⟩
-    · exact ⟨sfUnifiedCachesWf_rekey_lps (hEmp R_pin cs hcs).1 hcs, sfCtxCompatCastB_empty, hch⟩
+    · have hse := sfUnifiedCachesEmptyAt_to_semEmpty hcs (by fperm hmem) hEmp
+      exact ⟨sfUnifiedCachesWf_rekey_lps hse hcs, sfCtxCompatCastB_empty, hch⟩
   refine ⟨dyn.lpP, _, by fperm hmem, hlpLive, fun m1 hm1 =>
     ⟨hFr, { dyn with lpP := lp }, cs, R_pin, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc,
       hRlive, hNewOk.1, hfl, hNewOk.2.1, hndV, hNewOk.2.2, hlp, hlpReachFull,
       by unfold lkTypeCheckerMem; fperm hm1⟩,
-    fun H2 fvSt2 k' m2 hle hPrevCov hm2 => ?_⟩
+    fun H2 fvSt2 Fr2 k' m2 hleEnv hPrevCov hSw2 hm2 => ?_⟩
   rcases hm2 with ⟨hFr2, dyn2, cs2, R_pin2, hdisjA2, hwfH2, hndH2, htc2, hmpz2, hmpzB2, hcs02,
     hrc2, hRlive2, hcs2, hfl2, hcompat2, hndV2, hch2, _, _, hmem2⟩
   unfold lkTypeCheckerMem at hmem2
@@ -1995,15 +2075,14 @@ theorem sfu_inv_lparams {InBound bud env oc lkenv v okV cfg Ψ fvSt H Fr Δ lpsO
       SfUnifiedCachesWf InBound bud env oc lkenv lpsOld v fvSt2 H2 R_pin2 cs2 ∧
       SfCtxCompatCastB InBound bud env oc lkenv lpsOld v fvSt2 Δ ∧
       LiveVLCtxChainWfCastB InBound bud env oc lkenv lpsOld v H2 dyn2.head Δ.entries := by
-    rcases hSw with rfl | ⟨rfl, hEmp⟩
+    rcases hSw2 with rfl | hEmp2
     · exact ⟨hcs2, hcompat2, hch2⟩
-    · exact ⟨sfUnifiedCachesWf_rekey_lps ((hEmp R_pin cs hcs).2 fvSt2 H2 R_pin2 cs2 hcs2) hcs2,
-        sfCtxCompatCastB_empty, hch2⟩
+    · rcases hSw with rfl | ⟨rfl, _⟩
+      · exact ⟨hcs2, hcompat2, hch2⟩
+      · have hse2 := sfUnifiedCachesEmptyAt_to_semEmpty hcs2 (by fperm hmem2) hEmp2
+        exact ⟨sfUnifiedCachesWf_rekey_lps hse2 hcs2, sfCtxCompatCastB_empty, hch2⟩
   have hfpEnv : LiveFootprint H (HeapReach H (rcSupp cfg.R_env)) :=
     liveFootprint_reach hndH fun q hq => hRlive q (by unfold rcSupp rcFull at *; dsimp only; omega)
-  have hleEnv : LkHeapLeOn (HeapReach H (rcSupp cfg.R_env)) H H2 :=
-    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
-      unfold rcSupp rcFull at *; omega) hle
   have hPrevLive2 : LiveLpsIn H2 dyn.lpP lpsOld := by
     rcases hPrevCov with h1 | hhr
     · cases lpsOld with
@@ -2085,15 +2164,15 @@ theorem sfu_inv_lctx_save {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F Δ
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m) :
     ∃ sh sn Rl, (cell64 (cfg.base.tc + 8#64) sh ⋆ cell64 (cfg.base.tc + 16#64) sn ⋆ Rl) m ∧
       LkLiveObjAtH H sh ∧
-      ∀ H' fvSt' Δ' k' m',
+      ∀ H' fvSt' R' A' F' Δ' k' m',
         SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt' Δ →
-        LkHeapLeOn (sfRcReach cfg H (rcAdd1 R sh)) H H' →
-        SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R sh, A, F) Δ' lps k' m' →
+        LkHeapLeOn (HeapReach H (rcSupp (rcUnit sh))) H H' →
+        SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R' sh, A', F') Δ' lps k' m' →
         ∃ cur oldN Rl',
           (cell64 (cfg.base.tc + 8#64) cur ⋆ cell64 (cfg.base.tc + 16#64) oldN ⋆ Rl') m' ∧
           LkLiveObjAtH H' cur ∧
           ∀ m'', (cell64 (cfg.base.tc + 8#64) sh ⋆ cell64 (cfg.base.tc + 16#64) sn ⋆ Rl') m'' →
-            SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R cur, A, F) Δ lps k' m'' := by
+            SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R' cur, A', F') Δ lps k' m'' := by
   rcases hm with ⟨_, dyn, cs, R_pin, _, _, hndH, _, _, _, _, _, hRlive, _, _, _, hndV,
     hch, _, _, hmem⟩
   have ha16 : cfg.base.tc + 8#64 + 8#64 = cfg.base.tc + 16#64 := by rw [BitVec.add_assoc]; rfl
@@ -2101,7 +2180,7 @@ theorem sfu_inv_lctx_save {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F Δ
   have hshLive : LkLiveObjAtH H dyn.head :=
     liveVLCtxChainIn_liveObjAt (liveVLCtxChainWf_to_chainIn (liveVLCtxChainWfCastB_to_chainWf hch))
   refine ⟨dyn.head, dyn.numIdx, _, by fperm hmem, hshLive,
-    fun H' fvSt' Δ' k' m' hcompat' hle hm' => ?_⟩
+    fun H' fvSt' R' A' F' Δ' k' m' hcompat' hle hm' => ?_⟩
   rcases hm' with ⟨hFr', dyn', cs', R_pin', hdisjA', hwfH', hndH', htc', hmpz', hmpzB', hcs0',
     hrc', hRlive', hcs', hfl', _, _, hch', hlp', hrlp', hmem'⟩
   unfold lkTypeCheckerMem lkLocalCtxMem at hmem'; rw [ha16] at hmem'
@@ -2110,12 +2189,12 @@ theorem sfu_inv_lctx_save {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F Δ
       (liveVLCtxChainWf_to_chainIn (liveVLCtxChainWfCastB_to_chainWf hch'))
   have hsumEq :
       (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs' p + R_pin' p) +
-        rcFull cfg.R_env (rcAdd1 R dyn'.head) p) =
+        rcFull cfg.R_env (rcAdd1 R' dyn'.head) p) =
       (fun p => (rcUnit dyn'.head p + sfTcCachesMapRc cs' p + R_pin' p) +
-        rcFull cfg.R_env (rcAdd1 R dyn.head) p) := by
+        rcFull cfg.R_env (rcAdd1 R' dyn.head) p) := by
     funext p; simp only [rcUnit, rcFull, rcAdd1]; omega
-  have hshReach : sfRcReach cfg H (rcAdd1 R dyn.head) dyn.head :=
-    TwoZoneReach.root (by unfold rcSupp rcFull rcAdd1; rw [ite_eq_left rfl]; omega)
+  have hshReach : HeapReach H (rcSupp (rcUnit dyn.head)) dyn.head :=
+    TwoZoneReach.root (by unfold rcSupp rcUnit; rw [ite_eq_left rfl]; decide)
   have hchMono := liveVLCtxChainWfCastB_mono_on hle (heapClosed_reach H _) hshReach hch
   refine ⟨dyn'.head, dyn'.numIdx, _, by fperm hmem', hcurLive, fun m'' hm'' =>
     ⟨hFr', { dyn' with head := dyn.head, numIdx := dyn.numIdx }, cs', R_pin',
@@ -2175,12 +2254,15 @@ end
 #assert_std3 SfCacheSlot.unifiedEntryOk
 #assert_std3 SfPsetSlot.unifiedEntryOk
 #assert_std3 SfMapState01
+#assert_std3 SfPsetState01
 #assert_std3 SfUnifiedCachesWf
 #assert_std3 sfUnifiedCachesWf_extFramed
 #assert_std3 sfUnifiedCachesWf_mono_on
 #assert_std3 sfUnifiedCachesWf_mono_Rpin
 #assert_std3 sfUnifiedCachesWf_storeLe
 #assert_std3 sfUnifiedCachesWf_rekey_lps
+#assert_std3 SfUnifiedCachesEmptyAt
+#assert_std3 sfUnifiedCachesEmptyAt_to_semEmpty
 #assert_std3 SfUnifiedFrame
 #assert_std3 SfUnifiedTcCfg
 #assert_std3 sfRcReach

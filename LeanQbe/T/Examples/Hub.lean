@@ -1480,6 +1480,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpCache
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpExprEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpMapRc
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpNatSub
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpState

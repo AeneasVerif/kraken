@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpExprEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCtors
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBridges
 import LeanQbe.T.Logic.FrameCalc
@@ -104,6 +105,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpExprEq
 open scoped LeanQbe.T.FC
 
 local notation "t1" => ([i64] : List Ty)
@@ -1424,17 +1426,16 @@ theorem sfu_exprMkSort_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     exact hQ p (H.insert p eo) m' hle.to_on (by rw [ite_eq_right hp0]; exact hInv')
       fun _ => ⟨hle, hsortReal⟩
 
-/-- Extern 16 (`exprEqv_ok`): real compiled `lk_expr_eqv` establishes BOTH syntactic `aE.eqv bE`
-AND 19-rule `IsDefEqCastB` symmetrically (from either `HasTypeCastB a' A` OR `HasTypeCastB b' A`)!
--/
+/-- Extern 16 (`exprEqv_ok`, ZERO `hNoSyn`!): real compiled `lk_expr_eqv` (`lkExprEqvHeapSpec`)
+establishes BOTH syntactic `aE.eqv bE` AND 19-rule `IsDefEqCastB` symmetrically (from either
+`HasTypeCastB a' A` OR `HasTypeCastB b' A`)! -/
 theorem sfu_exprEqv_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     {fvSt H Fr Δ lps k a b aE bE m}
     {Q : Post [i32]} (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv)
-    (hSpec : Γ.Has "lk_expr_eqv" lkExprEqvSpec)
+    (hSpec : Γ.Has "lk_expr_eqv" lkExprEqvHeapSpec)
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H Fr Δ lps k m)
     (ha : LiveExprIn H a aE) (hb : LiveExprIn H b bE)
-    (hNoSyn : LkNoNonMissingSyntaxMData (LiveNatIn H) m)
     (hQ : ∀ r m', SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lps k m' →
       (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true ∧
         ∀ a' b' A,
@@ -1446,20 +1447,13 @@ theorem sfu_exprEqv_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
       Q (r, ()) m') :
     Γ "lk_expr_eqv" t4 [i32] (cfg.base.rt, cfg.base.pool, a, b, ()) m Q
       (fun _ _ _ _ => False) := by
-  apply hSpec; dsimp only [lkExprEqvSpec]
+  apply hSpec; dsimp only [lkExprEqvHeapSpec]
   have hwfH := hm.to_heapWf
   have htc : LkHeapTcWf cfg.base.M H := by
     rcases hm with ⟨_, _, _, _, _, _, _, htc, _⟩; exact htc
   obtain ⟨regs, live, addrs, mR, F0, hnd, hdom, hwfO, hLift, hR, hRepack⟩ := sfu_split_multiHeap hm
-  have hNC := lkHeapObjsMem_to_natPairCompat hnd hdom hwfH hwfO htc.1 hR
-  have hDetR : LkExprMemDet (LiveNatIn H) (fun _ _ => False) mR :=
-    lkExprMemDet_of_no_nonmissing_syntax hNC.2
-      (fun p md e' k s hExpr hMem => hNoSyn p md e' k s (lkExprMemAt_lift_b hLift hExpr) hMem)
-  refine ⟨LiveNatIn H, fun _ _ => False, aE, bE, regs, live, mR, hLift, hNC,
-    lkIntPairCompat_false mR, lkLevelMemDet_of_nat_det hNC.2, hDetR,
-    lkHeapObjsMem_to_exprMemAt hdom hwfO hR ha (htc.2.2 a aE ha).2,
-    lkHeapObjsMem_to_exprMemAt hdom hwfO hR hb (htc.2.2 b bE hb).2,
-    fun res regs' m' _ hm' hres => ?_⟩
+  refine ⟨cfg.base.M, H, addrs, F0, aE, bE, regs, live, mR, hnd, hdom, hwfH, hwfO, htc,
+    hLift, hR, ha, hb, fun res regs' m' _ hm' hres => ?_⟩
   refine hQ res m' (hRepack regs' m' hm') fun hne2 hne0 => ?_
   have heqv : aE.eqv bE = true := by
     rcases hres with rfl | rfl

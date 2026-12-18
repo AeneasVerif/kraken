@@ -112,7 +112,7 @@ public section
 /-- Exact-RC compiled unfold-core spec using `lkExprMapInsertRcLiveSpec lkDecExtCoreSpec`
 (backed by the exact same 801-fn `sfLowerCompiledMod` — ZERO mocks!). -/
 abbrev SfUnifiedUnfoldCoreSpec : Spec [i64, i64] [i64] :=
-  lkTcUnfoldCoreLiveSpec (lkTcIsDeltaSpec lkSfEnvFindRtLocalSpec) lkExprMapFindLiveSpec
+  lkTcUnfoldCoreLiveSpec (lkTcIsDeltaSpec lkSfEnvFindRtLocalSpec) lkExprMapFindRcLiveSpec
     lkExprInstantiateLParamsExtSpec (lkExprMapInsertRcLiveSpec lkDecExtCoreSpec) lkDecExtCoreSpec
 
 /-- Exact-RC compiled plain unfold-definition spec (`lk_tc_unfold_definition`, ZERO mocks). -/
@@ -138,6 +138,8 @@ definitions, `lkExprInstantiateLParamsFastExtSpec` runs directly and this bridge
     (valp clp usp : BitVec 64) (dvVal : LkExpr) (cvLps : List LkName) (us : List LkLevel)
     (m : Mem 64) (Q : Post [i64]),
     dvVal.structHasLevelParam = true → cvLps ≠ [] → us ≠ [] →
+    (∃ nm dv, lkenv.find? nm = some (.defnInfo dv) ∧
+      dv.value = dvVal ∧ dv.toConstantVal.levelParams = cvLps) →
     LiveExprIn H valp dvVal → LiveLpsIn H clp cvLps →
     LkListRealizes H LkPersistMap.empty (LkLevel.Realizes H LkPersistMap.empty) us usp →
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
@@ -671,9 +673,6 @@ private theorem sfu_unfoldCore_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt 
     (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv)
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
-    (hNoSyn : ∀ H' R' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R', A, F) Δ lps k m' →
-      LkNoNonMissingSyntaxMData (LiveNatIn H') m')
     (he : LiveExprIn H e eE)
     (hSmall : (∀ nm dv, lkenv.find? nm = some (.defnInfo dv) →
         dv.toConstantVal.levelParams.length < 2 ^ 64) ∧
@@ -807,8 +806,8 @@ private theorem sfu_unfoldCore_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt 
           by_cases hsc : (usp &&& 1#64) = 0#64
           · rw [ite_eq_left hsc]
             refine sfu_syncEnv_spec hm0 ?_
-            refine sfu_mapFind_spec (slot := .unfold) hm0
-              (hNoSyn H R m (LkHeapLeOn.refl _ H) hm0) heOrig fun hit m1 hm1 hhit => ?_; dsimp only
+            refine sfu_mapFind_spec (slot := .unfold) hm0 heOrig fun hit m1 hm1 hhit => ?_
+            dsimp only
             by_cases h2 : hit = 2#64
             · rw [ite_eq_left h2]
               exact sfu_setErr_spec (Q := fun () m => Q (0#64, ()) m) hm1 (Or.inl rfl)
@@ -879,8 +878,7 @@ private theorem sfu_unfoldCore_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt 
                           let ⟨r', _, hcohR, hrTr, hdef⟩ :=
                             lkUnfoldConst_isDefEqCastB hMeta hfind hlenEq htr' heT'
                           ⟨r', hcohR, hrTr, hdef⟩⟩
-                    refine sfu_mapInsert_spec (slot := .unfold) hm2
-                      (hNoSyn H2 (rcAdd1 R res) m2 hle2.to_on hm2) hEntryOk
+                    refine sfu_mapInsert_spec (slot := .unfold) hm2 hEntryOk
                       fun ins H3 m3 hle23 _ hm3 => ?_
                     have hle03 : LkHeapLeOn (sfRcReach cfg H R) H H3 :=
                       hle2.to_on.trans (hle23.anti fun p hp =>
@@ -1002,7 +1000,7 @@ private theorem sfu_unfoldCore_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt 
                   have hcvNe : cvLps ≠ [] := fun h => hFast (Or.inr (Or.inl h))
                   have husNe : us ≠ [] := fun h => hFast (Or.inr (Or.inr h))
                   exact Or.inl (hPoly fvSt H R A F Δ lps k valp clp usp dvVal cvLps us m1 _
-                    hHasLP hcvNe husNe hval hcvLps hus hm1 hAfterInst)
+                    hHasLP hcvNe husNe ⟨nm, _, hfind, rfl, rfl⟩ hval hcvLps hus hm1 hAfterInst)
           · rw [ite_eq_right hsc]
             have husNil : us = [] := by
               cases us with
@@ -1573,9 +1571,6 @@ theorem sfu_unfoldDef_sound {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     (hSfUnf : Γ.Has "lk_sf_tc_unfold_definition" (SfUnifiedUnfoldDefSpec Ψ))
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
-    (hNoSyn : ∀ H' R' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R', A, F) Δ lps k m' →
-      LkNoNonMissingSyntaxMData (LiveNatIn H') m')
     (heReach : sfRcReach cfg H R e)
     (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e')
     (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty)
@@ -1615,10 +1610,6 @@ theorem sfu_unfoldDef_sound {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     have lift01 : ∀ {H2}, LkHeapLeOn (sfRcReach cfg H1 R) H1 H2 →
         LkHeapLeOn (sfRcReach cfg H R) H H2 := fun hle12 =>
       hle01.trans (hle12.anti (heapReach_of_heapLeOn hfpRc0 hle01 fun _ hp => TwoZoneReach.root hp))
-    have hNoSyn1 : ∀ H' R' m', LkHeapLeOn (sfRcReach cfg H1 R) H1 H' →
-        SfUnifiedTcInvAt cfg Ψ fvSt H' (R', A, F) Δ lps k m' →
-        LkNoNonMissingSyntaxMData (LiveNatIn H') m' :=
-      fun H' R' m' hle' hm' => hNoSyn H' R' m' (lift01 hle') hm'
     dsimp only [SfUnifiedUnfoldDefPlainSpec, lkTcUnfoldDefinitionLiveSpec]
     refine liveExpr_objTag_ctor hinv1 he1 fun t _ _ _ _ _ => ?_; dsimp only
     by_cases ht5 : t = 5#32
@@ -1630,7 +1621,7 @@ theorem sfu_unfoldDef_sound {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
       have hargsOk := (denVOfHC_appSpine_parts revE (hspEq ▸ hlcE) (hspEq ▸ hcohE)).2.2
       refine ⟨hd1, _, hspMem1, ?_⟩
       dsimp only [lkCps]
-      refine sfu_unfoldCore_spec hMeta hm1 hNoSyn1 hhd1 ⟨hSmall, hspB.2⟩ hBvr hPoly
+      refine sfu_unfoldCore_spec hMeta hm1 hhd1 ⟨hSmall, hspB.2⟩ hBvr hPoly
         fun f H2 m2 hle12 hm2 hf => ?_
       dsimp only; by_cases hf0 : f = 0#64
       · rw [ite_eq_left hf0]; rw [ite_eq_left hf0] at hm2
@@ -1651,7 +1642,7 @@ theorem sfu_unfoldDef_sound {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
             hfLive hlcF hna1 hspEq hrevSmall hargsOk htr heT hfSem hQ⟩
     · rw [ite_eq_right ht5]
       have hsp0 := hSpineSmall eE [] (by rfl)
-      exact sfu_unfoldCore_spec hMeta hm1 hNoSyn1 he1 ⟨hSmall, hsp0.2⟩ hBvr hPoly
+      exact sfu_unfoldCore_spec hMeta hm1 he1 ⟨hSmall, hsp0.2⟩ hBvr hPoly
         fun res H2 m2 hle12 hm2 hres => hQ res H2 m2 (lift01 hle12) hm2 fun hr0 => by
           obtain ⟨rE, hrL, hlcR, hdef⟩ := hres hr0
           obtain ⟨r', hcohR, hrTr, hEq⟩ := hdef e' Aty htr heT
@@ -1671,10 +1662,6 @@ theorem sfu_unfoldDef_sound {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     have lift01 : ∀ {H2}, LkHeapLeOn (sfRcReach cfg H1 R) H1 H2 →
         LkHeapLeOn (sfRcReach cfg H R) H H2 := fun hle12 =>
       hle01.trans (hle12.anti (heapReach_of_heapLeOn hfpRc0 hle01 fun _ hp => TwoZoneReach.root hp))
-    have hNoSyn1 : ∀ H' R' m', LkHeapLeOn (sfRcReach cfg H1 R) H1 H' →
-        SfUnifiedTcInvAt cfg Ψ fvSt H' (R', A, F) Δ lps k m' →
-        LkNoNonMissingSyntaxMData (LiveNatIn H') m' :=
-      fun H' R' m' hle' hm' => hNoSyn H' R' m' (lift01 hle') hm'
     refine liveExpr_objTag_ctor hinv1 he1 fun t _ _ _ _ _ => ?_; dsimp only
     by_cases ht5 : t = 5#32
     · rw [ite_eq_left ht5]
@@ -1689,7 +1676,7 @@ theorem sfu_unfoldDef_sound {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
         exact ⟨_, by unfold lkTypeCheckerMem at hmem1; fperm hmem1⟩
       refine ⟨cfg.base.st, cfg.base.rt, R1p, hR1p, hd1, _, hspMem1, ?_⟩
       dsimp only [lkCps]
-      refine sfu_unfoldCore_spec hMeta hm1 hNoSyn1 hhd1 ⟨hSmall, hspB.2⟩ hBvr hPoly
+      refine sfu_unfoldCore_spec hMeta hm1 hhd1 ⟨hSmall, hspB.2⟩ hBvr hPoly
         fun f H2 m2 hle12 hm2 hf => ?_
       dsimp only; by_cases hf0 : f = 0#64
       · rw [ite_eq_left hf0]; rw [ite_eq_left hf0] at hm2
@@ -1705,7 +1692,7 @@ theorem sfu_unfoldDef_sound {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
           hfLive hlcF hna1 hspEq hrevSmall hargsOk htr heT hfSem hQ
     · rw [ite_eq_right ht5]
       have hsp0 := hSpineSmall eE [] (by rfl)
-      exact sfu_unfoldCore_spec hMeta hm1 hNoSyn1 he1 ⟨hSmall, hsp0.2⟩ hBvr hPoly
+      exact sfu_unfoldCore_spec hMeta hm1 he1 ⟨hSmall, hsp0.2⟩ hBvr hPoly
         fun res H2 m2 hle12 hm2 hres => hQ res H2 m2 (lift01 hle12) hm2 fun hr0 => by
           obtain ⟨rE, hrL, hlcR, hdef⟩ := hres hr0
           obtain ⟨r', hcohR, hrTr, hEq⟩ := hdef e' Aty htr heT

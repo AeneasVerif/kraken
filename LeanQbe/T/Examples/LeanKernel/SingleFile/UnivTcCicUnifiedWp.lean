@@ -34,14 +34,17 @@ completely eliminating **`SfC3CoreRcAllocBridge`**, **`SfMapEvictSafe`**, and **
 
 Exports:
 1. **`sfUnifiedCompiledEnv Ψ` & `sfUnifiedCompiledEnv_sound`**: extends `sfLowerCompiledEnv Ψ`
-   with `8` exact-RC spec rows (`lk_nat_sub`, `lk_tc_is_nat_succ`, `lk_expr_map_rehash`,
-   `lk_expr_map_insert`, `lk_tc_unfold_definition_core`, `lk_tc_unfold_definition`,
-   `lk_sf_tc_unfold_app_spine`, `lk_sf_tc_unfold_definition`) backed 100% by the **EXACT SAME
-   `801`-fn `sfLowerCompiledMod`** (`0` mocks, `0` externs, `0` exits!).
+   with `14` exact-RC / zero-`hNoSyn` spec rows (`lk_expr_eq_core`, `lk_expr_eqv`, `lk_nat_sub`,
+   `lk_tc_is_nat_succ`, `lk_expr_map_rehash`, `lk_expr_map_insert`, `lk_expr_map_find`,
+   `lk_expr_pset_contains_ordered`, `lk_expr_pset_contains`, `lk_expr_pset_insert`,
+   `lk_tc_unfold_definition_core`, `lk_tc_unfold_definition`, `lk_sf_tc_unfold_app_spine`,
+   `lk_sf_tc_unfold_definition`) backed 100% by the **EXACT SAME `801`-fn `sfLowerCompiledMod`**
+   (`0` mocks, `0` externs, `0` exits!).
 2. **`SfUnifiedTcLowerCicBundle` + `sfUnifiedTcLowerCicBundle_of_env` +
-   `sfUnifiedTcLowerCicBundle_compiled`**: discharges ALL `13` structural `inv_*` + ALL `32`
-   `TcLowerCicInvH` externs + ALL `10` companion `SF-2a1` externs (`55` fields total!) directly on
-   `sfUnifiedCompiledEnv Ψ`.
+   `sfUnifiedTcLowerCicBundle_compiled`**: discharges ALL `66` leaf fields (`32` Core: `13`
+   structural `inv_*` + `19` Runtime/Core externs; `34` State: `24` State/Env/Lit/LocalCtx/Cache/
+   AccelHook/Unfold externs + `10` companion `SF-2a1` externs) directly on `sfUnifiedCompiledEnv Ψ`
+   with **ZERO `hNoSyn`**!
 3. **`sfUnifiedTcLowerCicBundle_nativeBinCb8`**: direct `SF-4a` Live Mode-V binary-hook wiring.
 4. **`sfUnifiedTcInvAt_to_univTcZoneInv`**: explicit `SF-2a1` unification bridge.
 5. **`sfUnifiedCicMeta_empty`**: zero-assumption 19-rule `SfUnifiedCicMeta` on `LkEnv.empty` /
@@ -72,6 +75,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge2
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
+open LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 open LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 open LeanQbe.T.Examples.LeanKernel.Core.Cert
 open LeanQbe.T.Examples.LeanKernel.Core.FullCert
@@ -79,12 +83,15 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsExpr
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel5
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6Base
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalBase
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalMain
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgPset
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprHelpers
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
@@ -126,6 +133,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpExprEq
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpState
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpNatSub
@@ -149,37 +157,52 @@ public section
 /-! ## 1. Closed Zero-Mock Unified Compiled Environment (`sfUnifiedCompiledEnv Ψ`) -/
 
 /-- Unified zero-mock callee specification bundle joining `SF-2a1` (`LkRuntimeCoreSpecs`),
-`SF-2a2` (`SfLowerCalleeEnv`), `LkTwoZoneExtInv` Runtime/Core specs, and the exact-`LkRcAcc`
-`nat_sub` / `is_nat_succ` / `map_rehash` / `map_insert` / `unfold` specs. -/
+`SF-2a2` (`SfLowerCalleeEnv`), `LkTwoZoneExtInv` Runtime/Core specs, zero-`hNoSyn` `lk_expr_eqv`
++ map/pset specs, and exact-`LkRcAcc` `nat_sub` / `is_nat_succ` / `map_rehash` / `map_insert` /
+`unfold` specs. -/
 structure SfUnifiedCompiledCalleeEnv (Γ : Env) (Ψ : CodeSpecEnv) : Prop where
   hRtCore : LkRuntimeCoreSpecs Γ
   hLower : SfLowerCalleeEnv Γ Ψ
   hDecExt : Γ.Has "lk_dec" lkDecExtCoreSpec
   hLvlMkSuccExt : Γ.Has "lk_level_mk_succ" lkLevelMkSuccExtSpec
   hMkSortExt : Γ.Has "lk_expr_mk_sort" lkExprMkSortExtSpec
+  hExprEqvHeap : Γ.Has "lk_expr_eqv" lkExprEqvHeapSpec
   hNatSubRc : Γ.Has "lk_nat_sub" lkNatSubRcTwoZoneExtSpec
   hNatSuccRc : Γ.Has "lk_tc_is_nat_succ"
     (lkTcIsNatSuccLiveSpec lkNatSubRcTwoZoneExtSpec (lkLitMkExtSpec 0) lkExprMkLitExtSpec)
   hMapRehRc : Γ.Has "lk_expr_map_rehash" lkExprMapRehashRcSpec
   hMapInsRc : Γ.Has "lk_expr_map_insert" (lkExprMapInsertRcLiveSpec lkDecExtCoreSpec)
+  hMapFindRc : Γ.Has "lk_expr_map_find" lkExprMapFindRcLiveSpec
+  hPsetContRc : Γ.Has "lk_expr_pset_contains" lkExprPsetContainsRcLiveSpec
+  hPsetInsRc : Γ.Has "lk_expr_pset_insert" lkExprPsetInsertRcLiveSpec
   hUnfoldPlainRc : Γ.Has "lk_tc_unfold_definition" SfUnifiedUnfoldDefPlainSpec
   hSfUnfoldRc : Γ.Has "lk_sf_tc_unfold_definition" (SfUnifiedUnfoldDefSpec Ψ)
 
-/-- The `8` real compiled C0/C++0 functions (ALL ALREADY inside the exact same `801`-fn
-`sfLowerCompiledMod`!) given exact-`LkRcAcc` / exact-`sfMapSlotRc` WP specs. -/
+/-- The `14` real compiled C0/C++0 functions (ALL ALREADY inside the exact same `801`-fn
+`sfLowerCompiledMod`!) given zero-`hNoSyn` / exact-`LkRcAcc` / exact-`sfMapSlotRc` WP specs. -/
 @[expose] def sfUnifiedExtraFns : List Fn :=
-  [ lk_nat_sub, lk_tc_is_nat_succ, lk_expr_map_rehash, lk_expr_map_insert
-  , lk_tc_unfold_definition_core, lk_tc_unfold_definition
+  [ lk_expr_eq_core, lk_expr_eqv, lk_nat_sub, lk_tc_is_nat_succ, lk_expr_map_rehash
+  , lk_expr_map_insert, lk_expr_map_find, lk_expr_pset_contains_ordered, lk_expr_pset_contains
+  , lk_expr_pset_insert, lk_tc_unfold_definition_core, lk_tc_unfold_definition
   , lk_sf_tc_unfold_app_spine, lk_sf_tc_unfold_definition ]
 
-/-- Exact-RC specification table for the `8` functions in `sfUnifiedExtraFns`. -/
+/-- Exact-RC / zero-`hNoSyn` specification table for the `14` functions in `sfUnifiedExtraFns`. -/
 @[expose] def sfUnifiedExtraSpecs (Ψ : CodeSpecEnv) : List SpecEntry :=
-  [ ⟨"lk_nat_sub", [i64, i64, i64, i64], [i64], lkNatSubRcTwoZoneExtSpec, false⟩
+  [ ⟨"lk_expr_eq_core", [i64, i64, i64, i64, i32], [i32], lkExprEqCoreHeapSpec, false⟩
+  , ⟨"lk_expr_eqv", [i64, i64, i64, i64], [i32], lkExprEqvHeapSpec, false⟩
+  , ⟨"lk_nat_sub", [i64, i64, i64, i64], [i64], lkNatSubRcTwoZoneExtSpec, false⟩
   , ⟨"lk_tc_is_nat_succ", [i64, i64], [i64],
       lkTcIsNatSuccLiveSpec lkNatSubRcTwoZoneExtSpec (lkLitMkExtSpec 0) lkExprMkLitExtSpec, false⟩
   , ⟨"lk_expr_map_rehash", [i64, i64, i64], [i64], lkExprMapRehashRcSpec, false⟩
   , ⟨"lk_expr_map_insert", [i64, i64, i64, i64, i64], [i32],
       lkExprMapInsertRcLiveSpec lkDecExtCoreSpec, false⟩
+  , ⟨"lk_expr_map_find", [i64, i64, i64, i64], [i64], lkExprMapFindRcLiveSpec, false⟩
+  , ⟨"lk_expr_pset_contains_ordered", [i64, i64, i64, i64, i64], [i32],
+      lkExprPsetContainsOrderedRcLiveSpec, false⟩
+  , ⟨"lk_expr_pset_contains", [i64, i64, i64, i64, i64], [i32],
+      lkExprPsetContainsRcLiveSpec, false⟩
+  , ⟨"lk_expr_pset_insert", [i64, i64, i64, i64, i64], [i32],
+      lkExprPsetInsertRcLiveSpec, false⟩
   , ⟨"lk_tc_unfold_definition_core", [i64, i64], [i64], SfUnifiedUnfoldCoreSpec, false⟩
   , ⟨"lk_tc_unfold_definition", [i64, i64], [i64], SfUnifiedUnfoldDefPlainSpec, false⟩
   , ⟨"lk_sf_tc_unfold_app_spine", [i64, i64], [i64],
@@ -228,9 +251,11 @@ private theorem envOfTable_impl_sound_u {ro : RoState} {Γ : Env} {Ψ : CodeSpec
 private theorem sfUnifiedExtraSpecs_nodup (Ψ : CodeSpecEnv) :
     ((sfUnifiedExtraSpecs Ψ).map SpecEntry.name).Nodup := by
   have hEq : (sfUnifiedExtraSpecs Ψ).map SpecEntry.name =
-      [ "lk_nat_sub", "lk_tc_is_nat_succ", "lk_expr_map_rehash", "lk_expr_map_insert"
-      , "lk_tc_unfold_definition_core", "lk_tc_unfold_definition"
-      , "lk_sf_tc_unfold_app_spine", "lk_sf_tc_unfold_definition" ] := rfl
+      [ "lk_expr_eq_core", "lk_expr_eqv", "lk_nat_sub", "lk_tc_is_nat_succ", "lk_expr_map_rehash"
+      , "lk_expr_map_insert", "lk_expr_map_find", "lk_expr_pset_contains_ordered"
+      , "lk_expr_pset_contains", "lk_expr_pset_insert", "lk_tc_unfold_definition_core"
+      , "lk_tc_unfold_definition", "lk_sf_tc_unfold_app_spine", "lk_sf_tc_unfold_definition" ] :=
+    rfl
   rw [hEq]; decide
 
 private theorem sat_append_split_u {Γ : Env} {s1 s2 : List SpecEntry}
@@ -247,15 +272,15 @@ local macro "mem_spec_u" tbl:ident : tactic =>
   `(tactic| (dsimp only [$tbl:ident]
              repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
 
-private theorem lkExprMapInsertAfterLiveSpec_mono_u {SDec : Spec [i64, i64] [i32]}
+private theorem lkExprMapInsertAfterRcLiveSpec_mono_u {SDec : Spec [i64, i64] [i32]}
     (hDecM : SpecMono SDec) {rt pool p key val m Q1 Q2}
-    (h : lkExprMapInsertAfterLiveSpec SDec rt pool p key val m Q1)
+    (h : lkExprMapInsertAfterRcLiveSpec SDec rt pool p key val m Q1)
     (himp : ∀ r m', Q1 r m' → Q2 r m') :
-    lkExprMapInsertAfterLiveSpec SDec rt pool p key val m Q2 := by
-  rcases h with ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, ac, R, mObjs,
-    mR, hwf, hcap, hent, hes, hlt, hm1, hmO, hmR, hk, hSlots, hOom, hEmp, hUpd⟩
-  exact ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, ac, R, mObjs, mR,
-    hwf, hcap, hent, hes, hlt, hm1, hmO, hmR, hk, hSlots,
+    lkExprMapInsertAfterRcLiveSpec SDec rt pool p key val m Q2 := by
+  rcases h with ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, ac, R,
+    mR, hwf, hcap, hent, hes, hlt, hm1, hmR, hk, hSlots, hOom, hEmp, hUpd⟩
+  exact ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, ac, R, mR,
+    hwf, hcap, hent, hes, hlt, hm1, hmR, hk, hSlots,
     fun regs' m' hg hm' => himp _ _ (hOom regs' m' hg hm'),
     fun dst hdst regs' m2 hs hg hm2 =>
       lkCps_mono lkIncSpec_mono (hEmp dst hdst regs' m2 hs hg hm2) fun () m3 ⟨R3, hm3, hI2⟩ =>
@@ -275,15 +300,15 @@ private theorem lkExprMapInsertRcLiveSpec_mono {SDec : Spec [i64, i64] [i32]}
     refine lkCps_mono lkExprMapRehashRcSpec_mono hbr fun (ok, ()) m1 h1 => ?_; dsimp only at h1 ⊢
     by_cases hok : ok = 0#64
     · rw [ite_eq_left hok] at h1 ⊢; exact himp _ _ h1
-    · rw [ite_eq_right hok] at h1 ⊢; exact lkExprMapInsertAfterLiveSpec_mono_u hDecM h1 himp
+    · rw [ite_eq_right hok] at h1 ⊢; exact lkExprMapInsertAfterRcLiveSpec_mono_u hDecM h1 himp
   · rw [ite_eq_right hc0] at hbr ⊢
     by_cases hgr : cap.ult ((len + 1#64) * 2#64) = true
     · rw [ite_eq_left hgr] at hbr ⊢
       refine lkCps_mono lkExprMapRehashRcSpec_mono hbr fun (ok, ()) m1 h1 => ?_; dsimp only at h1 ⊢
       by_cases hok : ok = 0#64
       · rw [ite_eq_left hok] at h1 ⊢; exact himp _ _ h1
-      · rw [ite_eq_right hok] at h1 ⊢; exact lkExprMapInsertAfterLiveSpec_mono_u hDecM h1 himp
-    · rw [ite_eq_right hgr] at hbr ⊢; exact lkExprMapInsertAfterLiveSpec_mono_u hDecM hbr himp
+      · rw [ite_eq_right hok] at h1 ⊢; exact lkExprMapInsertAfterRcLiveSpec_mono_u hDecM h1 himp
+    · rw [ite_eq_right hgr] at hbr ⊢; exact lkExprMapInsertAfterRcLiveSpec_mono_u hDecM hbr himp
 
 private theorem lkSfEnvFindRtLocalSpec_mono_u : SpecMono lkSfEnvFindRtLocalSpec := by
   rintro ⟨rt, pool, envP, nm, ⟨⟩⟩ m Q1 Q2 _ _ h himp
@@ -332,7 +357,7 @@ private theorem lkTcIsDeltaSpec_mono_u {SF : Spec [i64, i64, i64, i64] [i64]} (h
           · rw [ite_eq_left hne] at h10 ⊢; exact himp _ _ h10
           · rw [ite_eq_right hne] at h10 ⊢; exact himp _ _ h10
 
-private theorem lkExprMapFindLiveSpec_mono_u : SpecMono lkExprMapFindLiveSpec := by
+private theorem lkExprMapFindRcLiveSpec_mono_u : SpecMono lkExprMapFindRcLiveSpec := by
   rintro ⟨rt, pool, p, key, ⟨⟩⟩ m Q1 Q2 _ _
     ⟨M, H, keyOf, kExpr, regs, live, rm, addrs, entries, cap, len, es, ac, R, mR,
       hwf, hm0, hmR, hk, hSlots, hQ⟩ himp
@@ -726,14 +751,14 @@ private theorem sfUnifiedExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeSpec
   have hSatCoreAll : lkUnivRtCoreEnv.Sat lkUnivRtCoreSpecsTable :=
     Env.Sat.ofTable_self lkUnivRtCoreSpecs_nodup_u
   obtain ⟨hsatFull, _⟩ := sat_append_split_u hSatCoreAll
-  obtain ⟨hF0, _⟩ := sat_append_split_u hsatFull
+  obtain ⟨hF0, hsatEm⟩ := sat_append_split_u hsatFull
   obtain ⟨hF1, _⟩ := sat_append_split_u hF0
-  obtain ⟨hF2, _⟩ := sat_append_split_u hF1
+  obtain ⟨hF2, hsatAlgB⟩ := sat_append_split_u hF1
   obtain ⟨hsatCore, hsatHm⟩ := sat_append_split_u hF2
-  obtain ⟨hC0, _⟩ := sat_append_split_u hsatCore
+  obtain ⟨hC0, hsatStrUp⟩ := sat_append_split_u hsatCore
   obtain ⟨hC1, hsatExpr⟩ := sat_append_split_u hC0
   obtain ⟨hC2, _⟩ := sat_append_split_u hC1
-  obtain ⟨hsatMh, _⟩ := sat_append_split_u hC2
+  obtain ⟨hsatMh, hsatObj⟩ := sat_append_split_u hC2
   have hSatRtAll : lkRuntimeCertEnv.Sat lkRuntimeCertSpecs :=
     Env.Sat.ofTable_self lkRuntimeCertSpecs_nodup
   obtain ⟨hR0, _⟩ := sat_append_split_u hSatRtAll
@@ -754,16 +779,45 @@ private theorem sfUnifiedExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeSpec
     Env.Sat.ofTable_self (sfLowerExtraSpecs_nodup_u Ψ)
   have hSatExU : (Env.ofTable (sfUnifiedExtraSpecs Ψ)).Sat (sfUnifiedExtraSpecs Ψ) :=
     Env.Sat.ofTable_self (sfUnifiedExtraSpecs_nodup Ψ)
-  -- Required callees for the 8 exact-RC WPs
+  -- Required callees for the 14 exact-RC / zero-hNoSyn WPs
   have hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec := hLCore (has_of_sat_mem_u hsatMh (by
+    dsimp only [multiHeapSpecs]; apply List.mem_append_right; mem_spec_u mheapSpecs))
+  have hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec := hLCore (has_of_sat_mem_u hsatMh (by
     dsimp only [multiHeapSpecs]; apply List.mem_append_right; mem_spec_u mheapSpecs))
   have hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec := hLCore (has_of_sat_mem_u hsatMh (by
     dsimp only [multiHeapSpecs]; apply List.mem_append_right; mem_spec_u mheapSpecs))
   have hHashU64 : Γ.Has "lk_hash_u64" Runtime.ProofsContainers.lkHashU64Spec :=
     hLCore (has_of_sat_mem_u hsatHm (by mem_spec_u lkCoreHashMapSpecs))
   have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec := hLCore lkUnivRtCoreEnv_specs.tag_has
+  have hExcl : Γ.Has "lk_is_exclusive" lkIsExclusiveSpec :=
+    hLCore (has_of_sat_mem_u hsatObj (by mem_spec_u lkCoreLeanObjSpecs))
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec := hLCore lkUnivRtCoreEnv_specs.ctorGet_has
   have hInc : Γ.Has "lk_inc" lkIncSpec := hLCore lkUnivRtCoreEnv_specs.inc_has
+  have hNatBeq : Γ.Has "lk_nat_beq" lkNatBeqSpec := hLCore lkUnivRtCoreEnv_specs.natBeq_has
+  have hNEq : Γ.Has "lk_name_eq" Core.ProofsCoreAlgName.lkNameEqSpec :=
+    hLCore lkUnivRtCoreEnv_specs.nameEq_has
+  have hLevEq : Γ.Has "lk_level_eq" lkLevelEqSpec := hLCore lkUnivRtCoreEnv_specs.levelEq_has
+  have hLLEq : Γ.Has "lk_level_list_eq" lkLevelListEqSpec :=
+    hLCore (has_of_sat_mem_u hsatStrUp (by mem_spec_u lkCoreStrUpdatersSpecs))
+  have hBI : Γ.Has "lk_expr_binder_info" lkExprBinderInfoSpec :=
+    hLCore lkUnivRtCoreEnv_specs.exprBinderInfo_has
+  have hND : Γ.Has "lk_expr_let_nondep" lkExprLetNondepSpec :=
+    hLCore (has_of_sat_mem_u hsatExpr (by mem_spec_u lkCoreExprReplaceSpecs))
+  have hLitEq : Γ.Has "lk_lit_eq" lkLitEqSpec := hLCore lkUnivRtCoreEnv_specs.litEq_has
+  have hMdEq : Γ.Has "lk_mdata_eq" lkMDataEqSpec :=
+    hLCore (has_of_sat_mem_u hsatAlgB (by mem_spec_u lkCoreAlgBaseSpecs))
+  have hPair : Γ.Has "lk_hash_pair" lkHashPairSpec :=
+    hLCore (has_of_sat_mem_u hsatHm (by mem_spec_u lkCoreHashMapSpecs))
+  have hPsetInit : Γ.Has "lk_pset_init" Runtime.ProofsContainers.lkPsetInitSpec :=
+    hLCore (has_of_sat_mem_u hsatHm (by mem_spec_u lkCoreHashMapSpecs))
+  have hPsetDest : Γ.Has "lk_pset_destroy" lkPsetDestroySpec :=
+    hLCore (has_of_sat_mem_u hsatHm (by mem_spec_u lkCoreHashMapSpecs))
+  have hPsetContRaw : Γ.Has "lk_pset_contains" lkPsetContainsSpec :=
+    hLCore (has_of_sat_mem_u hsatHm (by mem_spec_u lkCoreHashMapSpecs))
+  have hPsetInsStrong : Γ.Has "lk_pset_insert" lkPsetInsertStrongSpec :=
+    hLCore (has_of_sat_mem_u hsatHm (by mem_spec_u lkCoreHashMapSpecs))
+  have hPsetRehash : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashSpec :=
+    hLCore (has_of_sat_mem_u hsatEm (by mem_spec_u lkCoreAlgExprMapSpecs))
   have hEH : Γ.Has "lk_expr_hash" lkExprHashSpec :=
     hLCore (has_of_sat_mem_u hsatExpr (by mem_spec_u lkCoreExprReplaceSpecs))
   have hGetAppFn : Γ.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec :=
@@ -800,21 +854,27 @@ private theorem sfUnifiedExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeSpec
     hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
   have hInstLpExt : Γ.Has "lk_expr_instantiate_lparams" lkExprInstantiateLParamsExtSpec :=
     hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
-  have hEqvExt : Γ.Has "lk_expr_eqv" lkExprEqvExtSpec :=
-    hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
-  have hMapFind : Γ.Has "lk_expr_map_find" lkExprMapFindLiveSpec :=
-    hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
   have hIsDelta : Γ.Has "lk_tc_is_delta" (lkTcIsDeltaSpec lkSfEnvFindRtLocalSpec) :=
     hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
   have hRevApp : Γ.Has "lk_apply_rev_args" (lkApplyRevArgsLiveSpec lkExprMkAppExtSpec) :=
     hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
   have hAccel : Γ.Has "lk_tc_accel_dispatch" (lkTcAccelDispatchSpec Ψ) :=
     hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
+  have hEqCoreHeap : Γ.Has "lk_expr_eq_core" lkExprEqCoreHeapSpec :=
+    hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+  have hEqvHeap : Γ.Has "lk_expr_eqv" lkExprEqvHeapSpec :=
+    hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
   have hNatSubRc : Γ.Has "lk_nat_sub" lkNatSubRcTwoZoneExtSpec :=
     hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
   have hMapRehRc : Γ.Has "lk_expr_map_rehash" lkExprMapRehashRcSpec :=
     hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
   have hMapInsRc : Γ.Has "lk_expr_map_insert" (lkExprMapInsertRcLiveSpec lkDecExtCoreSpec) :=
+    hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+  have hMapFindRc : Γ.Has "lk_expr_map_find" lkExprMapFindRcLiveSpec :=
+    hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+  have hPsetOrdRc : Γ.Has "lk_expr_pset_contains_ordered" lkExprPsetContainsOrderedRcLiveSpec :=
+    hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+  have hPsetContRc : Γ.Has "lk_expr_pset_contains" lkExprPsetContainsRcLiveSpec :=
     hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
   have hUCoreRc : Γ.Has "lk_tc_unfold_definition_core" SfUnifiedUnfoldCoreSpec :=
     hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
@@ -831,27 +891,34 @@ private theorem sfUnifiedExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeSpec
   have hDecM : SpecMono lkDecExtCoreSpec := fun _ _ _ _ _ _ h himp => lkDecExtCoreSpec_mono h himp
   have hUCoreM : SpecMono SfUnifiedUnfoldCoreSpec :=
     lkTcUnfoldCoreLiveSpec_mono_u (lkTcIsDeltaSpec_mono_u lkSfEnvFindRtLocalSpec_mono_u)
-      lkExprMapFindLiveSpec_mono_u lkExprInstantiateLParamsExtSpec_mono_u
+      lkExprMapFindRcLiveSpec_mono_u lkExprInstantiateLParamsExtSpec_mono_u
       (lkExprMapInsertRcLiveSpec_mono hDecM) hDecM
   have hRevAppM : SpecMono (lkApplyRevArgsLiveSpec lkExprMkAppExtSpec) :=
     lkApplyRevArgsLiveSpec_mono_u (fun _ _ _ _ _ _ h himp => lkExprMkAppExtSpec_mono h himp)
   dsimp only [TableImplRoInd, sfUnifiedExtraFns, sfUnifiedExtraSpecs, SpecEntry.eff]
-  refine ⟨wpRow (lk_nat_sub_rc_wp Γ hNatBle hMalloc hBnSub hFinish),
+  refine ⟨wpRow (lk_expr_eq_core_heap_wp Γ hMalloc hRealloc hFree hTag hExcl hGet hNatBeq hNEq
+      hLevEq hLLEq hEH hBI hND hLitEq hMdEq hPsetInit hPsetDest hPsetContRaw hPsetInsStrong),
+    wpRow (lk_expr_eqv_heap_wp Γ hEqCoreHeap),
+    wpRow (lk_nat_sub_rc_wp Γ hNatBle hMalloc hBnSub hFinish),
     wpRow (lk_tc_is_nat_succ_live_wp Γ lkNatSubRcTwoZoneExtSpec lkNatSubRcTwoZoneExtSpec_mono
       (lkLitMkExtSpec 0) (fun _ _ _ _ _ _ h himp => lkLitMkExtSpec_mono h himp)
       lkExprMkLitExtSpec (fun _ _ _ _ _ _ h himp => lkExprMkLitExtSpec_mono h himp)
       hTag hGet hNatSubRc hSetErr hLitNatExt hMkLitExt hNameNatOp hInc),
     wpRow (lk_expr_map_rehash_rc_wp Γ hMalloc hHashU64 hFree),
-    wpRow (lk_expr_map_insert_rc_live_wp Γ lkDecExtCoreSpec hDecM hMapRehRc hEH hHashU64 hEqvExt
+    wpRow (lk_expr_map_insert_rc_live_wp Γ lkDecExtCoreSpec hDecM hMapRehRc hEH hHashU64 hEqvHeap
       hInc hDecExt),
+    wpRow (lk_expr_map_find_rc_live_wp Γ hEH hHashU64 hEqvHeap),
+    wpRow (lk_expr_pset_contains_ordered_rc_live_wp Γ hEH hPair hEqvHeap),
+    wpRow (lk_expr_pset_contains_rc_live_wp Γ hEH hPsetOrdRc),
+    wpRow (lk_expr_pset_insert_rc_live_wp Γ hPsetContRc hPsetRehash hEH hPair hInc),
     wpRow (lk_tc_unfold_definition_core_live_wp Γ
       (lkTcIsDeltaSpec lkSfEnvFindRtLocalSpec)
       (lkTcIsDeltaSpec_mono_u lkSfEnvFindRtLocalSpec_mono_u)
-      lkExprMapFindLiveSpec lkExprMapFindLiveSpec_mono_u
+      lkExprMapFindRcLiveSpec lkExprMapFindRcLiveSpec_mono_u
       lkExprInstantiateLParamsExtSpec lkExprInstantiateLParamsExtSpec_mono_u
       (lkExprMapInsertRcLiveSpec lkDecExtCoreSpec) (lkExprMapInsertRcLiveSpec_mono hDecM)
       lkDecExtCoreSpec hDecM
-      hTag hIsDelta hGet hSyncEnv hMapFind hSetErr hInc hCinfoVal hCinfoLps hInstLpExt
+      hTag hIsDelta hGet hSyncEnv hMapFindRc hSetErr hInc hCinfoVal hCinfoLps hInstLpExt
         hMapInsRc hDecExt),
     wpRow (lk_tc_unfold_definition_live_wp Γ SfUnifiedUnfoldCoreSpec hUCoreM lkDecExtCoreSpec hDecM
       (lkApplyRevArgsLiveSpec lkExprMkAppExtSpec) hRevAppM
@@ -876,10 +943,16 @@ private theorem sfUnifiedExtraFns_sub_mod :
     simp
   simp only [sfUnifiedExtraFns, List.mem_cons, List.not_mem_nil, or_false] at hf
   dsimp only [sfLowerCompiledMod, sfLowerExtraFns]
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · simp
+  · simp
   · simp
   · simp
   · simp [hrehash]
+  · simp
+  · simp
+  · simp
+  · simp
   · simp
   · simp
   · simp
@@ -967,18 +1040,22 @@ theorem sfUnifiedCompiledCalleeEnv_compiled (Ψ : CodeSpecEnv) :
       hDecExt := hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
       hLvlMkSuccExt := hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
       hMkSortExt := hLExLow (has_of_sat_mem_u hSatExLow (by mem_spec_u sfLowerExtraSpecs))
+      hExprEqvHeap := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
       hNatSubRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
       hNatSuccRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
       hMapRehRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
       hMapInsRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+      hMapFindRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+      hPsetContRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+      hPsetInsRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
       hUnfoldPlainRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
       hSfUnfoldRc := hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs)) }
 
-/-! ## 4. Master `55`-Field Unified Bundle (`SfUnifiedTcLowerCicBundle`) -/
+/-! ## 4. Master `66`-Field Unified Bundle (`SfUnifiedTcLowerCicBundle`) -/
 
-/-- Core sub-bundle (`28` fields): ALL `13` structural `inv_*` + ALL `15` Runtime/Core externs of
-`TcLowerCicInvH` over `SfUnifiedTcInvAt` (exact `LkRcAcc`, ZERO `SfC3CoreRcAllocBridge`, ZERO
-`LkDecDropSafe`). -/
+/-- Core sub-bundle (`32` leaf fields): ALL `13` structural `inv_*` + ALL `19` Runtime/Core externs
+of `TcLowerCicInvH` over `SfUnifiedTcInvAt` (exact `LkRcAcc`, ZERO `hNoSyn`, ZERO
+`SfC3CoreRcAllocBridge`, ZERO `LkDecDropSafe`). -/
 structure SfUnifiedTcLowerCicCoreBundle {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γ : Env) : Prop where
   -- 13 structural `inv_*` invariants
@@ -1006,23 +1083,18 @@ structure SfUnifiedTcLowerCicCoreBundle {InBound bud env oc lkenv v okV}
     SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lpsOld k m →
     LiveLpsIn H lp lpsNew →
     (lp = 1#64 ∨ HeapReach H (rcSupp cfg.R_env) lp) →
-    (lpsNew = lpsOld ∨
-      (Δ = .empty ∧
-        ∀ R_pin cs, SfUnifiedCachesWf InBound bud env oc lkenv lpsOld v fvSt H R_pin cs →
-          cs.semEmpty ∧
-          ∀ fvSt2 H2 R_pin2 cs2,
-            SfUnifiedCachesWf InBound bud env oc lkenv lpsNew v fvSt2 H2 R_pin2 cs2 →
-            cs2.semEmpty)) →
+    (lpsNew = lpsOld ∨ (Δ = .empty ∧ SfUnifiedCachesEmptyAt cfg.base.st m)) →
     ∃ prevLp R0, (cell64 (cfg.base.tc + 40#64) prevLp ⋆ R0) m ∧ LkLiveObjAtH H prevLp ∧
       (∀ m1, (cell64 (cfg.base.tc + 40#64) lp ⋆ R0) m1 →
         SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lpsNew k m1) ∧
-      (∀ H2 fvSt2 k' m2,
-        LkHeapLeOn (sfRcReach cfg H Fr.1) H H2 →
+      (∀ H2 fvSt2 Fr2 k' m2,
+        LkHeapLeOn (HeapReach H (rcSupp cfg.R_env)) H H2 →
         (prevLp = 1#64 ∨ HeapReach H (rcSupp cfg.R_env) prevLp) →
-        SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr Δ lpsNew k' m2 →
+        (lpsNew = lpsOld ∨ SfUnifiedCachesEmptyAt cfg.base.st m2) →
+        SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr2 Δ lpsNew k' m2 →
         ∃ curLp R2, (cell64 (cfg.base.tc + 40#64) curLp ⋆ R2) m2 ∧
           ∀ m3, (cell64 (cfg.base.tc + 40#64) prevLp ⋆ R2) m3 →
-            SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr Δ lpsOld k' m3)
+            SfUnifiedTcInvAt cfg Ψ fvSt2 H2 Fr2 Δ lpsOld k' m3)
   inv_fuel : ∀ {fvSt H Fr Δ lps k m}, SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lps k m →
     ∃ fl R0, (cell64 (cfg.base.tc + 64#64) fl ⋆ R0) m ∧ fl.toNat ≤ k ∧
       (fl ≠ 0#64 → ∀ m', (cell64 (cfg.base.tc + 64#64) (fl - 1#64) ⋆ R0) m' →
@@ -1043,16 +1115,16 @@ structure SfUnifiedTcLowerCicCoreBundle {InBound bud env oc lkenv v okV}
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
     ∃ sh sn Rl, (cell64 (cfg.base.tc + 8#64) sh ⋆ cell64 (cfg.base.tc + 16#64) sn ⋆ Rl) m ∧
       LkLiveObjAtH H sh ∧
-      ∀ H' fvSt' Δ' k' m',
+      ∀ H' fvSt' R' A' F' Δ' k' m',
         SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt' Δ →
-        LkHeapLeOn (sfRcReach cfg H (rcAdd1 R sh)) H H' →
-        SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R sh, A, F) Δ' lps k' m' →
+        LkHeapLeOn (HeapReach H (rcSupp (rcUnit sh))) H H' →
+        SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R' sh, A', F') Δ' lps k' m' →
         ∃ cur oldN Rl',
           (cell64 (cfg.base.tc + 8#64) cur ⋆ cell64 (cfg.base.tc + 16#64) oldN ⋆ Rl') m' ∧
           LkLiveObjAtH H' cur ∧
           ∀ m'', (cell64 (cfg.base.tc + 8#64) sh ⋆ cell64 (cfg.base.tc + 16#64) sn ⋆ Rl') m'' →
-            SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R cur, A, F) Δ lps k' m''
-  -- 15 Runtime/Core externs of `TcLowerCicInvH`
+            SfUnifiedTcInvAt cfg Ψ fvSt' H' (rcAdd1 R' cur, A', F') Δ lps k' m''
+  -- 19 Runtime/Core externs of `TcLowerCicInvH`
   inc_ok : ∀ {fvSt H R A F Δ lps k o m} {Q : Post []},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m → LkLiveObjAtH H o →
     (∀ H' m', H ⊆_heap H' →
@@ -1197,7 +1269,6 @@ structure SfUnifiedTcLowerCicCoreBundle {InBound bud env oc lkenv v okV}
   exprEqv_ok : ∀ {fvSt H Fr Δ lps k a b aE bE m} {Q : Post [i32]},
     SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lps k m →
     LiveExprIn H a aE → LiveExprIn H b bE →
-    LkNoNonMissingSyntaxMData (LiveNatIn H) m →
     (∀ r m', SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lps k m' →
       (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true ∧
         ∀ a' b' A,
@@ -1215,12 +1286,12 @@ structure SfUnifiedTcLowerCicCoreBundle {InBound bud env oc lkenv v okV}
       (r ≠ 0#32 → v1 = v2) → Q (r, ()) m') →
     Γ "lk_lit_eq" [i64, i64, i64] [i32] (cfg.base.pool, l1, l2, ()) m Q (fun _ _ _ _ => False)
 
-/-- State/Env/Cache/Unfold/Companion sub-bundle (`27` fields): ALL `17` State, Env, Lit, LocalCtx,
-HashMap, PSet, AccelHook, and Unfold externs (ZERO `SfMapEvictSafe`!) + ALL `10` companion `SF-2a1`
-Runtime/Core externs over `SfUnifiedTcInvAt`. -/
+/-- State/Env/Cache/Unfold/Companion sub-bundle (`34` leaf fields): ALL `24` State, Env, Lit,
+LocalCtx, HashMap, PSet, AccelHook, and Unfold externs (ZERO `SfMapEvictSafe`!, ZERO `hNoSyn`!) +
+ALL `10` companion `SF-2a1` Runtime/Core externs over `SfUnifiedTcInvAt`. -/
 structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γ : Env) : Prop where
-  -- 17 State / Env / Lit / LocalCtx / HashMap / PSet / AccelHook / Unfold externs
+  -- 24 State / Env / Lit / LocalCtx / HashMap / PSet / AccelHook / Unfold externs
   setErr_ok : ∀ {fvSt H R A F Δ lps k c e1 e2 nm m} {Q : Post []},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
     LkLiveObjAtH H e1 → LkLiveObjAtH H e2 → LkLiveObjAtH H nm →
@@ -1328,7 +1399,6 @@ structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
     Γ "lk_lctx_whnf_fvar" [i64, i64] [i64] (cfg.base.tc + 8#64, e, ()) m Q (fun _ _ _ _ => False)
   mapInsert_ok : ∀ {fvSt H R A F Δ lps k} {slot : SfCacheSlot} {kE vVal m} {Q : Post [i32]},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
-    LkNoNonMissingSyntaxMData (LiveNatIn H) m →
     SfCacheSlot.unifiedEntryOk InBound bud env oc lkenv lps v fvSt H slot kE vVal →
     (∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H' (R, A, F) Δ lps k m' → Q (r, ()) m') →
@@ -1336,7 +1406,6 @@ structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
       (cfg.base.rt, cfg.base.pool, slot.addr cfg.base.st, kE, vVal, ()) m Q (fun _ _ _ _ => False)
   mapFind_whnf_sound : ∀ {fvSt H R A F Δ lps k mp e e' Aty m} {Q : Post [i64]},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
-    LkNoNonMissingSyntaxMData (LiveNatIn H) m →
     (mp = cfg.base.st + 88#64 ∨ mp = cfg.base.st + 112#64) →
     denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty →
@@ -1348,7 +1417,6 @@ structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
       (cfg.base.rt, cfg.base.pool, mp, e, ()) m Q (fun _ _ _ _ => False)
   mapFind_infer_sound : ∀ {fvSt H R A F Δ lps k} {io : Bool} {e eE m} {Q : Post [i64]},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
-    LkNoNonMissingSyntaxMData (LiveNatIn H) m →
     LiveExprIn H e eE → LkExprFVarsIn Δ eE → lkExprLC eE →
     TcInferPreCastB InBound bud env oc lkenv lps v Δ io eE →
     (∀ hit m', SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m' →
@@ -1360,7 +1428,6 @@ structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
       (fun _ _ _ _ => False)
   mapFind_infer_sort_sound : ∀ {fvSt H R A F Δ lps k e eE uE m} {Q : Post [i64]},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
-    LkNoNonMissingSyntaxMData (LiveNatIn H) m →
     LiveExprIn H e eE → lkStripMData eE = .sort uE →
     (∀ hit m', SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m' →
       (hit ≠ 2#64 → hit ≠ 0#64 → LiveExprIn H hit (.sort (.succ uE))) → Q (hit, ()) m') →
@@ -1368,14 +1435,12 @@ structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
       (cfg.base.rt, cfg.base.pool, cfg.base.st + 64#64, e, ()) m Q (fun _ _ _ _ => False)
   psetInsert_ok : ∀ {fvSt H R A F Δ lps k} {slot : SfPsetSlot} {a b m} {Q : Post [i32]},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
-    LkNoNonMissingSyntaxMData (LiveNatIn H) m →
     SfPsetSlot.unifiedEntryOk InBound bud env oc lkenv lps v fvSt H slot a b →
     (∀ r H' m', H ⊆_heap H' → SfUnifiedTcInvAt cfg Ψ fvSt H' (R, A, F) Δ lps k m' → Q (r, ()) m') →
     Γ "lk_expr_pset_insert" [i64, i64, i64, i64, i64] [i32]
       (cfg.base.rt, cfg.base.pool, slot.addr cfg.base.st, a, b, ()) m Q (fun _ _ _ _ => False)
   psetContains_defEq_sound : ∀ {fvSt H R A F Δ lps k a b a' b' Aty m} {Q : Post [i32]},
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
-    LkNoNonMissingSyntaxMData (LiveNatIn H) m →
     denVOfHC InBound bud env oc lkenv lps v H Δ a a' →
     denVOfHC InBound bud env oc lkenv lps v H Δ b b' →
     (HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' Aty ∨
@@ -1396,9 +1461,6 @@ structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
     Γ "lk_tc_accel_dispatch" [i64, i64] [i64] (cfg.base.tc, e, ()) m Q (fun _ _ _ _ => False)
   unfoldDef_sound : ∀ {fvSt H R A F Δ lps k e e' Aty m} {Q : Post [i64]}, okV lps →
     SfUnifiedTcInvAt cfg Ψ fvSt H (R, A, F) Δ lps k m →
-    (∀ H' R' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R', A, F) Δ lps k m' →
-      LkNoNonMissingSyntaxMData (LiveNatIn H') m') →
     sfRcReach cfg H R e →
     (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e') →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty →
@@ -1468,16 +1530,17 @@ structure SfUnifiedTcLowerCicStateBundle {InBound bud env oc lkenv v okV}
     (∀ r m', SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lps k m' → r = lkBox n → Q (r, ()) m') →
     Γ "lk_box" [i64] [i64] (n, ()) m Q (fun _ _ _ _ => False)
 
-/-- **Wave-D Master Unified `TcLowerCicInvH` Discharge Bundle (`55` fields)**:
-unifies ALL `13` structural `inv_*` + ALL `32` `TcLowerCicInvH` externs (exact `LkRcAcc` + 19-rule
-`IsDefEqCastB`, ZERO `SfMapEvictSafe`, ZERO `SfC3CoreRcAllocBridge`, ZERO `LkDecDropSafe`!) + ALL
-`10` companion `SF-2a1` externs over the single invariant `SfUnifiedTcInvAt` and the single closed
+/-- **Wave-D Master Unified `TcLowerCicInvH` Discharge Bundle (`66` leaf fields)**:
+unifies ALL `32` Core fields (`13` structural `inv_*` + `19` Runtime/Core externs) + ALL `34` State
+fields (`24` State/Env/Lit/LocalCtx/HashMap/PSet/AccelHook/Unfold externs + `10` companion `SF-2a1`
+externs) with exact `LkRcAcc` + 19-rule `IsDefEqCastB` (ZERO `hNoSyn`!, ZERO `SfMapEvictSafe`!,
+ZERO `SfC3CoreRcAllocBridge`!, ZERO `LkDecDropSafe`!) over `SfUnifiedTcInvAt` and the closed
 `801`-fn compiled environment `Γ`! -/
 structure SfUnifiedTcLowerCicBundle {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γ : Env) : Prop
     extends SfUnifiedTcLowerCicCoreBundle cfg Ψ Γ, SfUnifiedTcLowerCicStateBundle cfg Ψ Γ
 
-/-- Assemble all `55` fields of `SfUnifiedTcLowerCicBundle` from `SfUnifiedCicMeta` and any
+/-- Assemble all `66` leaf fields of `SfUnifiedTcLowerCicBundle` from `SfUnifiedCicMeta` and any
 `SfUnifiedCompiledCalleeEnv Γ Ψ`. -/
 theorem sfUnifiedTcLowerCicBundle_of_env {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ : CodeSpecEnv} {Γ : Env}
@@ -1514,7 +1577,7 @@ theorem sfUnifiedTcLowerCicBundle_of_env {InBound bud env oc lkenv v okV}
   levelEquiv_zone_ok := sfu_levelEquiv_zone_ok hEnv.hRtCore.levelEquiv_has
   levelMkSucc_ok := sfu_levelMkSucc_ok hEnv.hLvlMkSuccExt
   exprMkSort_ok := sfu_exprMkSort_ok hEnv.hMkSortExt
-  exprEqv_ok := sfu_exprEqv_ok hMeta hEnv.hRtCore.exprEqv_has
+  exprEqv_ok := sfu_exprEqv_ok hMeta hEnv.hExprEqvHeap
   litEq_ok := sfu_litEq_ok hEnv.hRtCore.litEq_has
   setErr_ok := sfu_setErr_ok hEnv.hLower
   syncEnv_ok := sfu_syncEnv_ok hEnv.hLower
@@ -1533,14 +1596,14 @@ theorem sfUnifiedTcLowerCicBundle_of_env {InBound bud env oc lkenv v okV}
   lctxFindDeclFvar_ok := sfu_lctxFindDeclFvar_ok hMeta hEnv.hLower
   lctxWhnfFvar_ok := sfu_lctxWhnfFvar_ok hMeta hEnv.hLower
   mapInsert_ok := sfu_mapInsert_ok hEnv.hMapInsRc
-  mapFind_whnf_sound := sfu_mapFind_whnf_sound hEnv.hLower
-  mapFind_infer_sound := sfu_mapFind_infer_sound hMeta.castMeta.inBound_wf hEnv.hLower
-  mapFind_infer_sort_sound := sfu_mapFind_infer_sort_sound hEnv.hLower
-  psetInsert_ok := sfu_psetInsert_ok hEnv.hLower
-  psetContains_defEq_sound := sfu_psetContains_defEq_sound hEnv.hLower
+  mapFind_whnf_sound := sfu_mapFind_whnf_sound hEnv.hMapFindRc
+  mapFind_infer_sound := sfu_mapFind_infer_sound hMeta.castMeta.inBound_wf hEnv.hMapFindRc
+  mapFind_infer_sort_sound := sfu_mapFind_infer_sort_sound hEnv.hMapFindRc
+  psetInsert_ok := sfu_psetInsert_ok hEnv.hPsetInsRc
+  psetContains_defEq_sound := sfu_psetContains_defEq_sound hEnv.hPsetContRc
   accel_sound := fun hv hm hd heT hQ => sfu_accel_sound hv hEnv.hLower hm hd heT hQ
-  unfoldDef_sound := fun hv hm hNS heR hd heT hSm hSp hBv hP hQ =>
-    sfu_unfoldDef_sound hv hMeta hEnv.hUnfoldPlainRc hEnv.hSfUnfoldRc hm hNS heR hd heT hSm hSp
+  unfoldDef_sound := fun hv hm heR hd heT hSm hSp hBv hP hQ =>
+    sfu_unfoldDef_sound hv hMeta hEnv.hUnfoldPlainRc hEnv.hSfUnfoldRc hm heR hd heT hSm hSp
       hBv hP hQ
   nameEq_ok := sfu_nameEq_ok hEnv.hRtCore.nameEq_has
   stringEq_ok := sfu_stringEq_ok hEnv.hRtCore.stringEq_has
@@ -1554,10 +1617,9 @@ theorem sfUnifiedTcLowerCicBundle_of_env {InBound bud env oc lkenv v okV}
   box_ok := sfu_box_ok hEnv.hRtCore.box_has
 
 /-- **End-to-End Zero-Mock Compiled Master Bundle (`sfUnifiedTcLowerCicBundle_compiled`)**:
-discharges ALL `55` fields (`13` structural `inv_*` + `32` `TcLowerCicInvH` externs + `10`
-companion `SF-2a1` externs) directly on the real `801`-fn compiled environment
-`sfUnifiedCompiledEnv Ψ` (ZERO mocks, ZERO externs, ZERO `SfMapEvictSafe`, ZERO
-`SfC3CoreRcAllocBridge`)! -/
+discharges ALL `66` leaf fields (`32` Core + `34` State) directly on the real `801`-fn compiled
+environment `sfUnifiedCompiledEnv Ψ` (ZERO mocks, ZERO externs, ZERO `hNoSyn`, ZERO
+`SfMapEvictSafe`, ZERO `SfC3CoreRcAllocBridge`)! -/
 theorem sfUnifiedTcLowerCicBundle_compiled {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ : CodeSpecEnv}
     (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv) :
