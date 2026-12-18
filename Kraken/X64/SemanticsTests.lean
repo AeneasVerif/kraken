@@ -224,7 +224,7 @@ private def at0x1010 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   let a := 0x0f0e0d0c0b0a09080706050403020100#128
   let b := 0x1f1e1d1c1b1a19181716151413121110#128
   let idx := 0xff_e0_9f_80_7f_60_5f_40_3f_20_1f_10_0f_05_11_00#128
-  BitVec.permute2 8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128
+  BitVec.permute2 (w := .W128) .W8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128
 
 /-! A legacy SSE shift faults on a count in memory that is not 16-byte aligned, and the VEX form does not. -/
 
@@ -242,11 +242,11 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard
   let a := 0x0f0e0d0c0b0a09080706050403020100#128
   let b := 0x1f1e1d1c1b1a19181716151413121110#128
-  BitVec.unpack 8 (high := false) a b == 0x17_07_16_06_15_05_14_04_13_03_12_02_11_01_10_00#128
+  BitVec.unpack (w := .W128) .W8 (high := false) a b == 0x17_07_16_06_15_05_14_04_13_03_12_02_11_01_10_00#128
 #guard
   let a := 0x33333333_22222222_11111111_00000000_77777777_66666666_55555555_44444444#256
   let b := 0xbbbbbbbb_aaaaaaaa_99999999_88888888_ffffffff_eeeeeeee_dddddddd_cccccccc#256
-  BitVec.unpack 32 (high := true) a b ==
+  BitVec.unpack (w := .W256) .W32 (high := true) a b ==
     0xbbbbbbbb_33333333_aaaaaaaa_22222222_ffffffff_77777777_eeeeeeee_66666666#256
 
 /-! `vperm2i128` picks each half of its result by two bits of the immediate, and zeroes it by a third. -/
@@ -265,6 +265,29 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
   | _ => false
 #guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+  | .require_read_access .. => true
+  | _ => false
+
+/-! A carry-less product drops the carries: `(x + 1) ^ 2 = x ^ 2 + 1`, and `x ^ 63 * x ^ 63 = x ^ 126`. -/
+
+#guard BitVec.clmul 0b11#64 0b11#64 == 0b101#128 &&
+  BitVec.clmul (1#64 <<< 63) (1#64 <<< 63) == 1#128 <<< 126
+
+/-! In each 16-byte block, bit 0 of the immediate picks the quadword of the first factor, and bit 4 that of
+the second. -/
+
+#guard
+  let a := 0x0000000000000003_0000000000000002_0000000000000001_0000000000000008#256
+  let b := 0x0000000000000007_0000000000000006_0000000000000005_0000000000000004#256
+  BitVec.clmulQwords (w := .W256) a b 0x01#8 == 0x0000000000000000000000000000000a_00000000000000000000000000000004#256 &&
+  BitVec.clmulQwords (w := .W256) a b 0x10#8 == 0x0000000000000000000000000000000e_00000000000000000000000000000028#256
+
+/-! A legacy `pclmulqdq` faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
+
+#guard match runAvx (w := .W128) (.pclmulqdq (.avx (.xmm .mm0)) at0x1008 (.int64 0)) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpclmulqdq (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008 (.int64 0)) with
   | .require_read_access .. => true
   | _ => false
 
