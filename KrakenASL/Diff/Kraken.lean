@@ -149,7 +149,7 @@ def rndShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 `ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 53
+  let k ← rnd 57
   match if branches || (11 ≤ k ∧ k < 18) || 20 ≤ k then k else 0 with
   | 11 | 12 | 13 =>
     -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
@@ -219,6 +219,25 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 50 => return ⟨w, .EON_s (← rndRegOrZr w) (← rndRegOrZr w) (← rndShiftReg w)⟩
   | 51 => return ⟨w, .ANDS_s (← rndRegOrZr w) (← rndRegOrZr w) (← rndShiftReg w)⟩
   | 52 => return ⟨w, .BICS_s (← rndRegOrZr w) (← rndRegOrZr w) (← rndShiftReg w)⟩
+  | 53 | 54 | 55 =>
+    -- Bitfield moves; `immr`, `imms` usually below the width, one in 16 up to 64 (rejected at 32
+    -- bits) and one in 32 up to 128 (always rejected).
+    let fld : R Nat := do
+      match ← rnd 32 with
+      | 0 => rnd 128
+      | 1 | 2 => rnd 64
+      | _ => rnd w.bits
+    let d ← rndRegOrZr w
+    let n ← rndRegOrZr w
+    let immr ← fld
+    let imms ← fld
+    return match k with
+      | 53 => ⟨w, .SBFM d n immr imms⟩
+      | 54 => ⟨w, .BFM d n immr imms⟩
+      | _ => ⟨w, .UBFM d n immr imms⟩
+  | 56 =>
+    let lsb ← if (← rnd 16) == 0 then rnd 128 else rnd w.bits
+    return ⟨w, .EXTR (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) lsb⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0

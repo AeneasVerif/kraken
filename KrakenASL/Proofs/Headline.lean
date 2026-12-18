@@ -3,6 +3,7 @@ module
 public import KrakenASL.Proofs.AddImm
 public import KrakenASL.Proofs.AddSubImm
 public import KrakenASL.Proofs.Adr
+public import KrakenASL.Proofs.Bitfield
 public import KrakenASL.Proofs.Branch
 public import KrakenASL.Proofs.Carry
 public import KrakenASL.Proofs.CondCmp
@@ -59,6 +60,9 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
     split <;> simp_all
   case AND_s | BIC_s | ORR_s | ORN_s | EOR_s | EON_s | ANDS_s | BICS_s =>
     simp only [encode, Instr.inScope, Instr.isEncodable, logShiftEnc, Bool.true_and]
+    split <;> simp_all
+  case SBFM | BFM | UBFM =>
+    simp only [encode, Instr.inScope, Instr.isEncodable, bfmEnc, Bool.true_and]
     split <;> simp_all
   all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
   all_goals (try split) <;> simp_all
@@ -151,6 +155,10 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case EON_s => exact Proofs.LogShift.eon_s_matches _ _ _
     case ANDS_s => exact Proofs.LogShift.ands_s_matches _ _ _
     case BICS_s => exact Proofs.LogShift.bics_s_matches _ _ _
+    case SBFM => exact Proofs.Bitfield.sbfm_matches _ _ _ _
+    case BFM => exact Proofs.Bitfield.bfm_matches _ _ _ _
+    case UBFM => exact Proofs.Bitfield.ubfm_matches _ _ _ _
+    case EXTR => exact Proofs.Bitfield.extr_matches _ _ _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/

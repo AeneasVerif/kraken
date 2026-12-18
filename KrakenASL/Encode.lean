@@ -256,6 +256,23 @@ def logShiftEnc {w : RegWidth} (cls : Cls) (opc : BitVec 2) (n : BitVec 1) (dst 
       (zrField src1) (zrField dst)⟩]
   else []
 
+/-! ## Bitfield and extract -/
+
+/-- `SBFM`, `BFM`, `UBFM`: `sf opc 100110 N immr imms Rn Rd` (`opc` 00, 01, 10), with `N = sf`. -/
+def bfmWord (sf : BitVec 1) (opc : BitVec 2) (immr imms : BitVec 6) (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ opc ++ 0b100110#6 ++ sf ++ immr ++ imms ++ rn ++ rd
+
+/-- `EXTR`: `sf 00 100111 N 0 Rm imms Rn Rd`, with `N = sf`. -/
+def extrWord (sf : BitVec 1) (rm : BitVec 5) (imms : BitVec 6) (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ 0b00100111#8 ++ sf ++ 0#1 ++ rm ++ imms ++ rn ++ rd
+
+/-- The encoding of a bitfield move of class `cls` and opcode `opc`: assemblers accept `immr` and
+`imms` below the operation size. -/
+def bfmEnc (w : RegWidth) (cls : Cls) (opc : BitVec 2) (rd rn : BitVec 5) (immr imms : Nat) : List Enc :=
+  if immr < w.bits ∧ imms < w.bits then
+    [⟨cls, bfmWord (sfBit w) opc (BitVec.ofNat 6 immr) (BitVec.ofNat 6 imms) rn rd⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -278,6 +295,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .SDIV _ _ _⟩ | ⟨_, .UDIV _ _ _⟩ => true
   | ⟨_, .AND_s _ _ _⟩ | ⟨_, .BIC_s _ _ _⟩ | ⟨_, .ORR_s _ _ _⟩ | ⟨_, .ORN_s _ _ _⟩ => true
   | ⟨_, .EOR_s _ _ _⟩ | ⟨_, .EON_s _ _ _⟩ | ⟨_, .ANDS_s _ _ _⟩ | ⟨_, .BICS_s _ _ _⟩ => true
+  | ⟨_, .SBFM _ _ _ _⟩ | ⟨_, .BFM _ _ _ _⟩ | ⟨_, .UBFM _ _ _ _⟩ | ⟨_, .EXTR _ _ _ _⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -304,6 +322,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨w, .AND_s _ _ src2⟩ | ⟨w, .BIC_s _ _ src2⟩ | ⟨w, .ORR_s _ _ src2⟩ | ⟨w, .ORN_s _ _ src2⟩
   | ⟨w, .EOR_s _ _ src2⟩ | ⟨w, .EON_s _ _ src2⟩ | ⟨w, .ANDS_s _ _ src2⟩ | ⟨w, .BICS_s _ _ src2⟩ =>
     shiftFits w src2.amount
+  | ⟨w, .SBFM _ _ immr imms⟩ | ⟨w, .BFM _ _ immr imms⟩ | ⟨w, .UBFM _ _ immr imms⟩ =>
+    decide (immr < w.bits ∧ imms < w.bits)
+  | ⟨w, .EXTR _ _ _ lsb⟩ => decide (lsb < w.bits)
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -447,6 +468,13 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨_, .EON_s dst src1 src2⟩ => logShiftEnc .instr_eon 2 1 dst src1 src2
   | ⟨_, .ANDS_s dst src1 src2⟩ => logShiftEnc .instr_ands_log_shift 3 0 dst src1 src2
   | ⟨_, .BICS_s dst src1 src2⟩ => logShiftEnc .instr_bics 3 1 dst src1 src2
+  | ⟨w, .SBFM dst src immr imms⟩ => bfmEnc w .instr_sbfm 0 (zrField dst) (zrField src) immr imms
+  | ⟨w, .BFM dst src immr imms⟩ => bfmEnc w .instr_bfm 1 (zrField dst) (zrField src) immr imms
+  | ⟨w, .UBFM dst src immr imms⟩ => bfmEnc w .instr_ubfm 2 (zrField dst) (zrField src) immr imms
+  | ⟨w, .EXTR dst src1 src2 lsb⟩ =>
+    if lsb < w.bits then
+      [⟨.instr_extr, extrWord (sfBit w) (zrField src2) (BitVec.ofNat 6 lsb) (zrField src1) (zrField dst)⟩]
+    else []
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -463,6 +491,7 @@ def encoderClasses : List String :=
     "instr_ccmn_reg", "instr_ccmn_imm", "instr_madd", "instr_msub", "instr_smulh", "instr_umulh",
     "instr_smaddl", "instr_smsubl", "instr_umaddl", "instr_umsubl", "instr_udiv", "instr_sdiv",
     "instr_and_log_shift", "instr_bic_log_shift", "instr_orr_log_shift", "instr_orn_log_shift",
-    "instr_eor_log_shift", "instr_eon", "instr_ands_log_shift", "instr_bics"]
+    "instr_eor_log_shift", "instr_eon", "instr_ands_log_shift", "instr_bics", "instr_sbfm",
+    "instr_bfm", "instr_ubfm", "instr_extr"]
 
 end KrakenASL
