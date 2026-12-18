@@ -7,8 +7,8 @@ public section
 # AT&T printer
 Prints Kraken x64 syntax in the AT&T dialect accepted by `Kraken.X64.Parser.parse`.
 The intended property is `parse (toATT p) = .ok p` for every program `p` that `parse`
-can produce (see `PrintATTTests.lean`). Values outside the parser's image (e.g. `ConstExpr`
-arithmetic) are still printed, but won't round-trip.
+can produce (see `PrintATTTests.lean`). Values outside the parser's image (e.g. right-nested
+`ConstExpr` arithmetic) are still printed, but won't round-trip.
 
 Mnemonics carry a width suffix whenever the operands may not determine the width
 (immediates, memory), and are unsuffixed when a register operand always does.
@@ -25,7 +25,11 @@ private def constAux (paren : Bool) : ConstExpr → String
   | .label l => l
   | .int64 i => toString i
   | .add a b => let s := s!"{constAux true a}+{constAux true b}"; if paren then s!"({s})" else s
-  | .sub a b => let s := s!"{constAux true a}-{constAux true b}"; if paren then s!"({s})" else s
+  | .sub a b =>
+    let ra := constAux true a
+    let rb := constAux true b
+    let s := if rb.startsWith "-" then s!"{ra}- {rb}" else s!"{ra}-{rb}"
+    if paren then s!"({s})" else s
   | e => toString e
 
 def const (e : ConstExpr) : String := constAux false e
@@ -157,7 +161,10 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .addps d x => two "addps" d x
   | .movdqu d x => two "movdqu" d x
   | .movdqa d x => two "movdqa" d x
+  | .movIn n d x => s!"{sseMovName n} {rm aw x}, {avxReg d}"
+  | .movOut n d x => s!"{sseMovName n} {avxReg x}, {rm aw d}"
   | .padd n d x => two s!"padd{laneSuffix n}" d x
+  | .pcmpeqd d x => two "pcmpeqd" d x
   | .pshufb d x => two "pshufb" d x
   | .pand d x => two "pand" d x
   | .pandn d x => two "pandn" d x
@@ -181,6 +188,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vmovdqu32 d x => two "vmovdqu32" d x
   | .vmovdqa32 d x => two "vmovdqa32" d x
   | .vpadd n d a b => s!"vpadd{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpcmpeqd d a b => s!"vpcmpeqd {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpermd d a b => s!"vpermd {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpror n d x i => s!"vpror{laneSuffix n} ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
   | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"

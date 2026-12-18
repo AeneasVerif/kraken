@@ -45,7 +45,7 @@ theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vart
     (h_a_le : Int.ofBytes a_bs ≤ Int.ofBytes n_bs)
     (h_n_pos : 0 < Int.ofBytes n_bs)
     (h_n_odd : Int.ofBytes n_bs % 2 = 1) :
-    CallSpec beeu_mod_inverse_vartime (some "beeu_mod_inverse_vartime") ra
+    CallSpec beeu_mod_inverse_vartime ra
       (fun t =>
         AAPCS64.Call 112
           (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R) ra t ∧
@@ -67,18 +67,19 @@ theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vart
         else
           RetU64 s 0 ∧
           AAPCS64.Ret 112
-            (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R) ra t s) := by
+            (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R) ra t s)
+      (entry := some "beeu_mod_inverse_vartime") := by
   refine Kraken.CallSpec.with_entry ?_
   refine (show ∀ {Pre Post},
-      (∀ t, Pre t → CallSpec beeu_mod_inverse_vartime none ra (· = t) Post) →
-      CallSpec beeu_mod_inverse_vartime none ra Pre Post from fun h t ht => h t ht t rfl) ?_
+      (∀ t, Pre t → CallSpec beeu_mod_inverse_vartime ra (· = t) Post) →
+      CallSpec beeu_mod_inverse_vartime ra Pre Post from fun h t ht => h t ht t rfl) ?_
   rintro t ⟨⟨h_align, h_lr, h_mem⟩, rfl, rfl, rfl⟩
   have h_sp_align : t.regs.SP.toBitVec % 16#64 = 0#64 := by
     dsimp only [EntryAligned] at h_align; grind
-  refine CallSpec.of_slice <| CallSpec.cons_label (lbl := "beeu_mod_inverse_vartime") <|
-    CallSpec.append
-      (FragmentSpec.append
-        (FragmentSpec.append
+  refine CallSpec.of_slice_closed <| CallSpec.cons_label_closed (lbl := "beeu_mod_inverse_vartime") <|
+    CallSpec.append_closed
+      (FragmentSpec.append_closed
+        (FragmentSpec.append_closed
           (prologue_correct a_bs n_bs (Eq (out_bs.At t.regs.X0.toBitVec) ⋆ R) h_a_len h_n_len)
           (mainLoop_correct (Int.ofBytes a_bs) (Int.ofBytes n_bs)
             (Int.ofBytes_ge_zero a_bs) h_a_le h_n_pos h_n_odd)
