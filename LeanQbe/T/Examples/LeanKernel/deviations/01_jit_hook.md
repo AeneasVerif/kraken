@@ -110,13 +110,14 @@ Build completed successfully (1072 jobs).
 
 *(All reverted `.lean` files also passed `0` lines `> 100` cols, and `/tmp/lk_dev01_revert_test` was removed immediately after verification.)*
 
-### LIFO Patch-Stack Note (Post-`WT43` `89af78c8f+`)
+### LIFO Patch-Stack Note (Post-`WT43` `89af78c8f+` / `WT49-Perf` `837e77ce2+`)
 
-On commits including `[DIV-STD3-CACHE]` (`89af78c8f+`), `deviations/02_std3_clean_caching.patch` stacks atop `01_jit_hook.patch` (inserting the `lk_env_const_proof_fastpath` shortcut inside `SingleFile/Kernel.lean:lk_sf_mode_v_check_proof` and extending `lkSfRtCoreEnv_fns_wf`). Revert both deviations in LIFO order:
+On commits including `[DIV-STD3-CACHE]` (`89af78c8f+`) and `[DIV-UPSTREAM-CACHE]` (`837e77ce2+`), `deviations/02_std3_clean_caching.patch` stacks atop `01_jit_hook.patch` (inserting the `lk_env_const_proof_fastpath` shortcut inside `SingleFile/Kernel.lean:lk_sf_mode_v_check_proof` and extending `lkSfRtCoreEnv_fns_wf`), and `deviations/03_upstream_env_cache.patch` stacks atop `02_std3_clean_caching.patch` (adding `LK_ENTRY_UPSTREAM_CACHED` memoization in `Env/Environment.lean:lk_env_find_rt`). Revert all three deviations in exact LIFO order (matching `python3 scripts/check_lk_upstream_fidelity.py --verify-revert`):
 
 ```bash
+git apply -R LeanQbe/T/Examples/LeanKernel/deviations/03_upstream_env_cache.patch
 git apply -R LeanQbe/T/Examples/LeanKernel/deviations/02_std3_clean_caching.patch
 git apply -R LeanQbe/T/Examples/LeanKernel/deviations/01_jit_hook.patch
 ```
 
-Both steps apply with `0` fuzz and `0` rejects (`01_jit_hook.patch` itself is unchanged: `97,503 B`, SHA-256 `e1c895f421ad2c360d7a49251719a5c0c038773750cfde8b0900bca911d13846`); see `deviations/02_std3_clean_caching.md` for full dual-revert build logs.
+All three steps apply with `0` fuzz and `0` rejects (`01_jit_hook.patch` itself is unchanged: `97,503 B`, SHA-256 `e1c895f421ad2c360d7a49251719a5c0c038773750cfde8b0900bca911d13846`); see `deviations/02_std3_clean_caching.md` and `deviations/03_upstream_env_cache.md` for full revert details.
