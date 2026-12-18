@@ -101,6 +101,7 @@ structure LkHeapDen where
   denVExpr : Mem 64 → BitVec 64 → VExpr → Prop
   denLctx  : Mem 64 → BitVec 64 → VLCtx → Prop
   denEnv   : Mem 64 → BitVec 64 → LkEnv → Prop
+  denOwn   : Mem 64 → BitVec 64 → LkEnv → List (BitVec 64) → Prop := fun _ _ _ _ => True
 
 /-- Concrete function-pointer table of `LkAddDeclTcOps` + `LkIndTcOps` callbacks. -/
 structure LkTcCallbackAddrs where
@@ -129,8 +130,9 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
   codeSpec_mono : CodeSpecMono Ψ
   check_sound :
     ∀ {lps : List LkName} {eE : LkExpr} {ePtr lpsPtr errPtr : BitVec 64} {m : Mem 64}
-      {Q : Post [i64]},
-      den.denEnv m envPtr lkenv → den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
+      {os : List (BitVec 64)} {Q : Post [i64]},
+      den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+      den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
       lps.Nodup → lkCheckNoMVarNoFVarPure eE = 0 → lkCheckNoLooseBVarsPure eE = true →
       Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
         (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
@@ -145,13 +147,16 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
               env.HasType lps.length [] e' ty' ∧
               e'.WF lps.length 0 ∧ ty'.WF lps.length 0 ∧
               den.denEnv m1 envPtr lkenv ∧
+              den.denOwn m1 envPtr lkenv (raw :: os) ∧
               (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
   ensure_sort_sound :
     ∀ {lps : List LkName} {eE : LkExpr} {e' sortE' : VExpr}
-      {sortEPtr tyPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i64]},
-      den.denEnv m envPtr lkenv → den.denVExpr m sortEPtr sortE' → den.denExpr m tyPtr eE →
+      {sortEPtr tyPtr errPtr : BitVec 64} {m : Mem 64}
+      {os : List (BitVec 64)} {Q : Post [i64]},
+      den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+      den.denVExpr m sortEPtr sortE' → den.denExpr m tyPtr eE →
       TrExprS env lkenv lps .empty eE e' → env.HasType lps.length [] e' sortE' →
       Ψ addrs.ensureSortFn [i64, i64, i32, i64, i64, i64] [i64]
         (addrs.tcCtx, envPtr, 1#32, sortEPtr, tyPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
@@ -163,6 +168,7 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
             ∃ u', u'.WF lps.length ∧ env.HasType lps.length [] e' (.sort u') ∧
               den.denVExpr m1 raw (.sort u') ∧
               den.denEnv m1 envPtr lkenv ∧
+              den.denOwn m1 envPtr lkenv (raw :: os) ∧
               (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
@@ -183,8 +189,10 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
         (fun _ _ _ _ => False)
   is_def_eq_sound :
     ∀ {lps : List LkName} {val' t' s' : VExpr} {u : VLevel}
-      {tPtr sPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-      den.denEnv m envPtr lkenv → den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
+      {tPtr sPtr errPtr : BitVec 64} {m : Mem 64}
+      {os : List (BitVec 64)} {Q : Post [i32]},
+      den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+      den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
       env.HasType lps.length [] val' t' → env.HasType lps.length [] s' (.sort u) →
       Ψ addrs.isDefEqFn [i64, i64, i32, i64, i64, i64] [i32]
         (addrs.tcCtx, envPtr, 1#32, tPtr, sPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
@@ -194,6 +202,7 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
           Q (r, ()) m1 ∧
           ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → r ≠ 0#32 →
             env.IsDefEq lps.length [] t' s' (.sort u) ∧ den.denEnv m1 envPtr lkenv ∧
+            den.denOwn m1 envPtr lkenv os ∧
             (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
   whnf_sound :
@@ -248,8 +257,9 @@ structure TcSoundOpsB (InBound : Nat → Prop) (bud : VBudget) (okVal : List Nat
     TcSoundOps den addrs Ψ env lkenv envPtr where
   check_bounded :
     ∀ {lps : List LkName} {eE : LkExpr} {ePtr lpsPtr errPtr : BitVec 64} {m : Mem 64}
-      {Q : Post [i64]},
-      den.denEnv m envPtr lkenv → den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
+      {os : List (BitVec 64)} {Q : Post [i64]},
+      den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+      den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
       lps.Nodup → lkCheckNoMVarNoFVarPure eE = 0 → lkCheckNoLooseBVarsPure eE = true →
       Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
         (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
@@ -268,13 +278,16 @@ structure TcSoundOpsB (InBound : Nat → Prop) (bud : VBudget) (okVal : List Nat
               (∀ us, us.length = lps.length → okVal us →
                 HasTypeB InBound bud env lps.length (fun i => us.getD i 0) [] e' ty') ∧
               den.denEnv m1 envPtr lkenv ∧
+              den.denOwn m1 envPtr lkenv (raw :: os) ∧
               (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
               (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
   is_def_eq_bounded :
     ∀ {lps : List LkName} {val' t' s' : VExpr} {u : VLevel}
-      {tPtr sPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-      den.denEnv m envPtr lkenv → den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
+      {tPtr sPtr errPtr : BitVec 64} {m : Mem 64}
+      {os : List (BitVec 64)} {Q : Post [i32]},
+      den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
+      den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
       env.HasType lps.length [] val' t' → env.HasType lps.length [] s' (.sort u) →
       Ψ addrs.isDefEqFn [i64, i64, i32, i64, i64, i64] [i32]
         (addrs.tcCtx, envPtr, 1#32, tPtr, sPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
@@ -288,6 +301,7 @@ structure TcSoundOpsB (InBound : Nat → Prop) (bud : VBudget) (okVal : List Nat
               ∃ u' : VLevel, InBound (u'.eval (fun i => us.getD i 0)) ∧
                 IsDefEqB InBound bud env lps.length (fun i => us.getD i 0) [] t' s' (.sort u')) ∧
             den.denEnv m1 envPtr lkenv ∧
+            den.denOwn m1 envPtr lkenv os ∧
             (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
 
@@ -300,19 +314,19 @@ theorem TcSoundOps.toBoundedTop {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {�
     (hops : TcSoundOps den addrs Ψ env lkenv envPtr) :
     TcSoundOpsB (fun _ => True) VBudget.top okVal den addrs Ψ env lkenv envPtr :=
   { toTcSoundOps := hops
-  , check_bounded := fun hE hL hX hnd hmv hlb hCall =>
-      hops.codeSpec_mono _ _ _ _ _ _ _ (hops.check_sound hE hL hX hnd hmv hlb hCall)
+  , check_bounded := fun hE hO hL hX hnd hmv hlb hCall =>
+      hops.codeSpec_mono _ _ _ _ _ _ _ (hops.check_sound hE hO hL hX hnd hmv hlb hCall)
         fun _ _ ⟨hq, hs⟩ => ⟨hq, fun herr hraw =>
-          let ⟨e', ty', htr, hd, hty, hewf, htwf, hE1, hEx1, hVx1⟩ := hs herr hraw
+          let ⟨e', ty', htr, hd, hty, hewf, htwf, hE1, hO1, hEx1, hVx1⟩ := hs herr hraw
           let ⟨huE, _, huT⟩ := isDefEq_usesOnlyDeclared huses
             (fun _ hm => False.elim (List.not_mem_nil hm)) hty
           ⟨e', ty', htr, hd, hty, hewf, htwf, huE, huT,
-            fun _ _ _ => isDefEq_to_isDefEqB_top hty, hE1, hEx1, hVx1⟩⟩
-  , is_def_eq_bounded := fun hE hT hS hV hSU hCall =>
-      hops.codeSpec_mono _ _ _ _ _ _ _ (hops.is_def_eq_sound hE hT hS hV hSU hCall)
+            fun _ _ _ => isDefEq_to_isDefEqB_top hty, hE1, hO1, hEx1, hVx1⟩⟩
+  , is_def_eq_bounded := fun hE hO hT hS hV hSU hCall =>
+      hops.codeSpec_mono _ _ _ _ _ _ _ (hops.is_def_eq_sound hE hO hT hS hV hSU hCall)
         fun _ _ ⟨hq, hs⟩ => ⟨hq, fun herr hr =>
-          let ⟨hdeq, hE1, hVx1⟩ := hs herr hr
-          ⟨hdeq, fun _ _ _ => ⟨_, trivial, isDefEq_to_isDefEqB_top hdeq⟩, hE1, hVx1⟩⟩ }
+          let ⟨hdeq, hE1, hO1, hVx1⟩ := hs herr hr
+          ⟨hdeq, fun _ _ _ => ⟨_, trivial, isDefEq_to_isDefEqB_top hdeq⟩, hE1, hO1, hVx1⟩⟩ }
 
 /-! ## 2. Declarative `AddInduct` / `NestedInductReduction` Preservation Lemmas -/
 

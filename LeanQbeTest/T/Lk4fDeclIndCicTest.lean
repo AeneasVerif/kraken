@@ -320,6 +320,17 @@ private def nvSeqEnvFrame (len ver : BitVec 64) (m : Mem 64) : Prop :=
   `LkLocalCtx` header cells `(head = 1#64, size = 0#64)` in `m`,
 - `denEnv`: concrete `LkEnv` struct (`cap = 4`, `len`, `tombs = 0`, `ver`, `upstream = NULL`, 4
   non-tombstone slots) + `nvSeqRoStaticMem` + `ops->err_buf` cell! -/
+private def nvSeqDenVExpr (m : Mem 64) (p : BitVec 64) (v : VExpr) : Prop :=
+  (((p = 0x44E0#64 ∧ ∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 7#8⟩ ⋆ R) m) ∨
+    p = 3#64) ∧ v = nvVIdBoolTy) ∨
+  (p = 0x44C0#64 ∧ (∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 6#8⟩ ⋆ R) m) ∧
+    v = nvVIdBoolVal) ∨
+  (((p = 0x45E0#64 ∧ ∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 4#8⟩ ⋆ R) m) ∨
+    p = 5#64) ∧ v = .const vNameTrue []) ∨
+  (p = 0x45C0#64 ∧ (∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 4#8⟩ ⋆ R) m) ∧
+    v = .const vNameTrueIntro []) ∨
+  (p = 1#64 ∧ (v = .sort (.succ .zero) ∨ v = .sort .zero))
+
 private def nvSeqDen : LkHeapDen :=
   { denName := fun m p nm => UpNameAt m p nm
   , denLps := fun m p lps => lps = [] ∧ lkUpNameListAt m [] p
@@ -336,16 +347,7 @@ private def nvSeqDen : LkHeapDen :=
       (p = 0x45C0#64 ∧ e = .const nvNmTrueIntro [] ∧
         ∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 4#8⟩ ⋆
               cell64 (p + 8#64) (LkExpr.const nvNmTrueIntro []).data ⋆ R) m)
-  , denVExpr := fun m p v =>
-      (((p = 0x44E0#64 ∧ ∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 7#8⟩ ⋆ R) m) ∨
-        p = 3#64) ∧ v = nvVIdBoolTy) ∨
-      (p = 0x44C0#64 ∧ (∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 6#8⟩ ⋆ R) m) ∧
-        v = nvVIdBoolVal) ∨
-      (((p = 0x45E0#64 ∧ ∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 4#8⟩ ⋆ R) m) ∨
-        p = 5#64) ∧ v = .const vNameTrue []) ∨
-      (p = 0x45C0#64 ∧ (∃ R, (LeanObjHdr.bytesRep.atPtr p ⟨0#32, 32#16, 0#8, 4#8⟩ ⋆ R) m) ∧
-        v = .const vNameTrueIntro []) ∨
-      (p = 1#64 ∧ (v = .sort (.succ .zero) ∨ v = .sort .zero))
+  , denVExpr := nvSeqDenVExpr
   , denLctx := fun m p Δ =>
       Δ = .empty ∧ (p = 1#64 ∨ ∃ R, (cell64 p 1#64 ⋆ cell64 (p + 8#64) 0#64 ⋆ R) m)
   , denEnv := fun m envP lkenv =>
@@ -355,7 +357,8 @@ private def nvSeqDen : LkHeapDen :=
        (lkenv = nvLkEnv2 ∧ nvSeqEnvFrame 0#64 2#64 m) ∨
        (lkenv = nvLkEnv3 ∧ nvSeqEnvFrame 0#64 3#64 m) ∨
        (lkenv = nvLkEnv4 ∧ nvSeqEnvFrame 1#64 4#64 m) ∨
-       (lkenv = nvLkEnv5 ∧ nvSeqEnvFrame 2#64 5#64 m)) }
+       (lkenv = nvLkEnv5 ∧ nvSeqEnvFrame 2#64 5#64 m))
+  , denOwn := fun m _ _ os => ∀ p ∈ os, ∃ v, nvSeqDenVExpr m p v }
 
 /-- Concrete `Γext` providing `lk_expr_check_structural` returning `0#32` on our 4 well-formed
 concrete `Expr` pointers and `lk_env_update_clean_single` preserving heap memory. -/
@@ -477,9 +480,9 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
     | nil => rfl
     | cons _ _ => dsimp only [lkUpNameListAt] at h; exact absurd h.1 (by decide)
   have hChkB : ∀ {lps : List LkName} {eE : LkExpr}
-      {ePtr lpsPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i64]},
-      nvSeqDen.denEnv m 0x3000#64 lkenv → nvSeqDen.denLps m lpsPtr lps →
-      nvSeqDen.denExpr m ePtr eE →
+      {ePtr lpsPtr errPtr : BitVec 64} {m : Mem 64} {os : List (BitVec 64)} {Q : Post [i64]},
+      nvSeqDen.denEnv m 0x3000#64 lkenv → nvSeqDen.denOwn m 0x3000#64 lkenv os →
+      nvSeqDen.denLps m lpsPtr lps → nvSeqDen.denExpr m ePtr eE →
       nvSeqPsi RoState.empty 0xA000#64 [i64, i64, i32, i64, i64, i64] [i64]
         (0x8000#64, 0x3000#64, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
       nvSeqPsi RoState.empty 0xA000#64 [i64, i64, i32, i64, i64, i64] [i64]
@@ -493,10 +496,11 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
               (∀ us, us.length = lps.length → okV us →
                 HasTypeB (fun k => k ≤ 8) bud env lps.length (fun i => us.getD i 0) [] e' ty') ∧
               nvSeqDen.denEnv m1 0x3000#64 lkenv ∧
+              nvSeqDen.denOwn m1 0x3000#64 lkenv (raw :: os) ∧
               (∀ p e, nvSeqDen.denExpr m p e → nvSeqDen.denExpr m1 p e) ∧
               (∀ p v, nvSeqDen.denVExpr m p v → nvSeqDen.denVExpr m1 p v)))
         (fun _ _ _ _ => False) := by
-    intro lps eE ePtr lpsPtr errPtr m Q hEnv hLps hExpr hCall
+    intro lps eE ePtr lpsPtr errPtr m os Q hEnv hOwn hLps hExpr hCall
     rcases hCall with ⟨h0, _⟩ | ⟨_, _, _, h1, h2, h3', h4', h5', hbr⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ |
       ⟨h0, _⟩ <;> try (cases h0; done)
     dsimp only at h1 h2 h3' h4' h5' hbr; subst h4'; have rflLps := hLps.1; subst rflLps
@@ -506,9 +510,10 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
       rcases hExpr with ⟨_, rfl, _⟩ | ⟨h', _⟩ | ⟨h', _⟩ | ⟨h', _⟩ <;> try (cases h'; done)
       obtain ⟨_, htrT, _, hTyT, _, hWfT, _, hUT, _, _⟩ := nv_idBool_typing (bud := bud) htr
       have hFB := nv_find_bool_of_tr3 htr
+      have hDv : nvSeqDen.denVExpr m 1#64 (.sort (.succ .zero)) :=
+        Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inl rfl⟩)))
       refine Or.inl ⟨⟨R3, hm3⟩, Or.inl ⟨rfl, hq, fun _ _ =>
-        ⟨nvVIdBoolTy, .sort (.succ .zero), htrT,
-          Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inl rfl⟩))),
+        ⟨nvVIdBoolTy, .sort (.succ .zero), htrT, hDv,
           hTyT, hWfT, VExpr.wf_of_wfBool (by decide), hUT, rfl, fun us hl hok => by
             have hn := List.eq_nil_of_length_eq_zero hl; subst hn
             exact .defeq (by simp [VLevel.eval])
@@ -516,39 +521,48 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
                 ⟨trivial, trivial⟩ trivial (fun _ => by simp [VLevel.eval]) (by simp [VLevel.eval]))
               (.forallEDF (by simp [VLevel.eval]) (by simp [VLevel.eval])
                 (nv_htB_const hFB hok.1 []) (nv_htB_const hFB hok.1 _)),
-          hEnv, fun _ _ h => h, fun _ _ h => h⟩⟩⟩
+          hEnv, fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ ⟨_, hDv⟩) (hOwn p),
+          fun _ _ h => h, fun _ _ h => h⟩⟩⟩
     · have hLk3 := (nvDenEnv_ver_eq hEnv hm3).2.2.2.1 rfl; subst hLk3
       rcases hExpr with ⟨h', _⟩ | ⟨_, rfl, _⟩ | ⟨h', _⟩ | ⟨h', _⟩ <;> try (cases h'; done)
       obtain ⟨_, _, htrV, _, hTyV, hWfT, hWfV, hUT, hUV, hBV⟩ := nv_idBool_typing (bud := bud) htr
+      have hDv : nvSeqDen.denVExpr m 3#64 nvVIdBoolTy := Or.inl ⟨Or.inr rfl, rfl⟩
       exact Or.inl ⟨⟨R3, hm3⟩, Or.inr ⟨rfl, hq, fun _ _ =>
-        ⟨nvVIdBoolVal, nvVIdBoolTy, htrV, Or.inl ⟨Or.inr rfl, rfl⟩, hTyV, hWfV, hWfT, hUV, hUT,
-          fun us hl hok => hBV us hl hok.1, hEnv, fun _ _ h => h, fun _ _ h => h⟩⟩⟩
+        ⟨nvVIdBoolVal, nvVIdBoolTy, htrV, hDv, hTyV, hWfV, hWfT, hUV, hUT,
+          fun us hl hok => hBV us hl hok.1, hEnv,
+          fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ ⟨_, hDv⟩) (hOwn p),
+          fun _ _ h => h, fun _ _ h => h⟩⟩⟩
     · have hLk4 := (nvDenEnv_ver_eq hEnv hm4).2.2.2.2.1 rfl; subst hLk4
       rcases hExpr with ⟨h', _⟩ | ⟨h', _⟩ | ⟨_, rfl, _⟩ | ⟨h', _⟩ <;> try (cases h'; done)
       obtain ⟨_, htrT, _, hTyT, _, hWfT, _, hUT, _, _⟩ := nv_trueOk_typing (bud := bud) htr
+      have hDv : nvSeqDen.denVExpr m 1#64 (.sort .zero) :=
+        Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inr rfl⟩)))
       refine Or.inr ⟨⟨R4, hm4⟩, Or.inl ⟨rfl, hq, fun _ _ =>
-        ⟨.const vNameTrue [], .sort .zero, htrT,
-          Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inr rfl⟩))),
+        ⟨.const vNameTrue [], .sort .zero, htrT, hDv,
           hTyT, hWfT, VExpr.wf_of_wfBool (by decide), hUT, rfl, fun us hl hok => by
             have hn := List.eq_nil_of_length_eq_zero hl; subst hn
             exact nv_htB_const (nv_find_true_of_tr4 htr).1 hok.2.1 [],
-          hEnv, fun _ _ h => h, fun _ _ h => h⟩⟩⟩
+          hEnv, fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ ⟨_, hDv⟩) (hOwn p),
+          fun _ _ h => h, fun _ _ h => h⟩⟩⟩
     · have hLk4 := (nvDenEnv_ver_eq hEnv hm4).2.2.2.2.1 rfl; subst hLk4
       rcases hExpr with ⟨h', _⟩ | ⟨h', _⟩ | ⟨h', _⟩ | ⟨_, rfl, _⟩ <;> try (cases h'; done)
       obtain ⟨_, _, htrV, _, hTyV, hWfT, hWfV, hUT, hUV, hBV⟩ := nv_trueOk_typing (bud := bud) htr
+      have hDv : nvSeqDen.denVExpr m 5#64 (.const vNameTrue []) :=
+        Or.inr (Or.inr (Or.inl ⟨Or.inr rfl, rfl⟩))
       exact Or.inr ⟨⟨R4, hm4⟩, Or.inr ⟨rfl, hq, fun _ _ =>
-        ⟨.const vNameTrueIntro [], .const vNameTrue [], htrV,
-          Or.inr (Or.inr (Or.inl ⟨Or.inr rfl, rfl⟩)), hTyV, hWfV, hWfT, hUV, hUT,
-          fun us hl hok => hBV us hl hok.2.2, hEnv, fun _ _ h => h, fun _ _ h => h⟩⟩⟩
+        ⟨.const vNameTrueIntro [], .const vNameTrue [], htrV, hDv, hTyV, hWfV, hWfT, hUV, hUT,
+          fun us hl hok => hBV us hl hok.2.2, hEnv,
+          fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ ⟨_, hDv⟩) (hOwn p),
+          fun _ _ h => h, fun _ _ h => h⟩⟩⟩
   refine ⟨okV,
     { toTcSoundOps :=
         { codeSpec_mono := nvSeqPsi_mono RoState.empty
-        , check_sound := fun hE hL hX _ _ _ hC =>
-            nvSeqPsi_mono RoState.empty _ _ _ _ _ _ _ (hChkB hE hL hX hC)
+        , check_sound := fun hE hO hL hX _ _ _ hC =>
+            nvSeqPsi_mono RoState.empty _ _ _ _ _ _ _ (hChkB hE hO hL hX hC)
               fun _ _ ⟨hq, hs⟩ => ⟨hq, fun he hr =>
-                let ⟨e', ty', h1, h2, h3', h4', h5', _, _, _, h6', h7', h8'⟩ := hs he hr
-                ⟨e', ty', h1, h2, h3', h4', h5', h6', h7', h8'⟩⟩
-        , ensure_sort_sound := fun hE hS _ _ hHas hC => by
+                let ⟨e', ty', h1, h2, h3', h4', h5', _, _, _, h6', hO', h7', h8'⟩ := hs he hr
+                ⟨e', ty', h1, h2, h3', h4', h5', h6', hO', h7', h8'⟩⟩
+        , ensure_sort_sound := fun hE hO hS _ _ hHas hC => by
             rcases hC with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨_, _, _, h1, h2, h3', h4', h5', hbr, hq⟩ |
               ⟨h0, _⟩ | ⟨h0, _⟩ <;> try (cases h0; done)
             dsimp only at h1 h2 h3' h4' h5' hbr
@@ -556,11 +570,16 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
               fun _ _ => ?_⟩))
             rcases hS with ⟨⟨h', _⟩ | h', _⟩ | ⟨h', _⟩ | ⟨⟨h', _⟩ | h', _⟩ | ⟨h', _⟩ |
                 ⟨_, rfl | rfl⟩ <;> try (rw [h4'] at h'; cases h')
-            · exact ⟨.succ .zero, trivial, hHas,
-                Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inl rfl⟩))),
-                hE, fun _ _ h => h, fun _ _ h => h⟩
-            · exact ⟨.zero, trivial, hHas, Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inr rfl⟩))),
-                hE, fun _ _ h => h, fun _ _ h => h⟩
+            · have hDv : ∀ m0, nvSeqDen.denVExpr m0 1#64 (.sort (.succ .zero)) := fun _ =>
+                Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inl rfl⟩)))
+              exact ⟨.succ .zero, trivial, hHas, hDv _, hE,
+                fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ ⟨_, hDv _⟩) (hO p),
+                fun _ _ h => h, fun _ _ h => h⟩
+            · have hDv : ∀ m0, nvSeqDen.denVExpr m0 1#64 (.sort .zero) := fun _ =>
+                Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, Or.inr rfl⟩)))
+              exact ⟨.zero, trivial, hHas, hDv _, hE,
+                fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ ⟨_, hDv _⟩) (hO p),
+                fun _ _ h => h, fun _ _ h => h⟩
         , is_prop_sound := fun hE hX hTr hC => by
             rcases hC with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ |
               ⟨_, _, _, h1, h2, h3', h4', h5', ⟨R4, hm4⟩, hq⟩ | ⟨h0, _⟩ <;> try (cases h0; done)
@@ -573,7 +592,7 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
               exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl, h1, h2, h3', h4', h5',
                 ⟨R4, hm4⟩, hq, fun _ _ => ⟨nv_ht_const (nv_find_true_of_tr4 htr).1 _ [], hE,
                   fun _ _ h => h⟩⟩)))
-        , is_def_eq_sound := fun hE hT hS _ hSU hC => by
+        , is_def_eq_sound := fun hE hO hT hS _ hSU hC => by
             rcases hC with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ |
               ⟨_, _, _, h1, h2, h3', h4', hbr, hq⟩ <;> try (cases h0; done)
             dsimp only at h1 h2 h3' h4' hbr
@@ -584,20 +603,20 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
                 try cases h'
               rcases hS with ⟨_, rfl⟩ | ⟨h', _⟩ | ⟨⟨h', _⟩ | h', _⟩ | ⟨h', _⟩ | ⟨h', _⟩ <;>
                 try cases h'
-              exact ⟨hSU, hE, fun _ _ h => h⟩
+              exact ⟨hSU, hE, hO, fun _ _ h => h⟩
             · rcases hT with ⟨⟨h', _⟩ | h', _⟩ | ⟨h', _⟩ | ⟨_, rfl⟩ | ⟨h', _⟩ | ⟨h', _⟩ <;>
                 try cases h'
               rcases hS with ⟨⟨h', _⟩ | h', _⟩ | ⟨h', _⟩ | ⟨_, rfl⟩ | ⟨h', _⟩ | ⟨h', _⟩ <;>
                 try cases h'
-              exact ⟨hSU, hE, fun _ _ h => h⟩
+              exact ⟨hSU, hE, hO, fun _ _ h => h⟩
         , whnf_sound := fun _ _ _ _ hC =>
             (by rcases hC with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0)
         , ind_check_sound := fun _ _ _ _ hC =>
             (by rcases hC with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0)
         , ind_is_def_eq_sound := fun _ _ _ _ _ hC =>
             (by rcases hC with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0) }
-    , check_bounded := fun hE hL hX _ _ _ hC => hChkB hE hL hX hC
-    , is_def_eq_bounded := fun hE hT hS _ hSU hC => by
+    , check_bounded := fun hE hO hL hX _ _ _ hC => hChkB hE hO hL hX hC
+    , is_def_eq_bounded := fun hE hO hT hS _ hSU hC => by
         rcases hC with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ |
           ⟨_, _, _, h1, h2, h3', h4', hbr, hq⟩ <;> try (cases h0; done)
         dsimp only at h1 h2 h3' h4' hbr
@@ -611,13 +630,13 @@ private theorem nvSeq_tcSound_step {bud : VBudget} {env : CicEnv} {lkenv : LkEnv
           have hFB := nv_find_bool_of_tr3 htr
           exact ⟨hSU, fun _ _ hok => ⟨.imax (.succ .zero) (.succ .zero), by simp [VLevel.eval],
             .forallEDF (by simp [VLevel.eval]) (by simp [VLevel.eval])
-              (nv_htB_const hFB hok.1 []) (nv_htB_const hFB hok.1 _)⟩, hE, fun _ _ h => h⟩
+              (nv_htB_const hFB hok.1 []) (nv_htB_const hFB hok.1 _)⟩, hE, hO, fun _ _ h => h⟩
         · have hLk4 := (nvDenEnv_ver_eq hE (show (cell64 (0x3000#64 + 40#64) 4#64 ⋆ _) _ by
             framecalc using hm4)).2.2.2.2.1 rfl; subst hLk4; rw [htE] at hT; rw [hsE] at hS
           rcases hT with ⟨⟨h', _⟩ | h', _⟩ | ⟨h', _⟩ | ⟨_, rfl⟩ | ⟨h', _⟩ | ⟨h', _⟩ <;> try cases h'
           rcases hS with ⟨⟨h', _⟩ | h', _⟩ | ⟨h', _⟩ | ⟨_, rfl⟩ | ⟨h', _⟩ | ⟨h', _⟩ <;> try cases h'
           exact ⟨hSU, fun _ _ hok => ⟨.zero, by simp [VLevel.eval],
-            nv_htB_const (nv_find_true_of_tr4 htr).1 hok.2.1 []⟩, hE, fun _ _ h => h⟩ }⟩
+            nv_htB_const (nv_find_true_of_tr4 htr).1 hok.2.1 []⟩, hE, hO, fun _ _ h => h⟩ }⟩
 private def nvSeqStateMem (len ver : BitVec 64) (slots : List LkEnvSlot) : Mem 64 → Prop :=
   lkEnvFullMem 0x3000#64 0x3100#64 4#64 len 0#64 0#32 0#32 ver 0#64 0#64 ⋆
   lkEnvSlots 0x3100#64 slots ⋆ nvSeqStaticMem
@@ -1089,7 +1108,8 @@ private theorem nv_store_fwd {len ver ciPtr nmPtr dst : BitVec 64} {nm : LkName}
        rw [show lkIncRcN ⟨0#32, 16#16, 1#8, 1#8⟩ 1 = ⟨0#32, 16#16, 1#8, 1#8⟩ from rfl] at hm7)
     | (refine ⟨⟨0#32, 16#16, 1#8, 2#8⟩, _, by framecalc using hm6, fun m7 hm7 => ?_⟩
        rw [show lkIncRcN ⟨0#32, 16#16, 1#8, 2#8⟩ 1 = ⟨0#32, 16#16, 1#8, 2#8⟩ from rfl] at hm7)
-    refine ⟨by unfold nvSeqStaticMem nvSeqRoStaticMem; framecalc using hm7, fun m8 hm8 => ?_⟩
+    refine ⟨nvSeqStaticMem ⋆ R, by unfold nvSeqStaticMem nvSeqRoStaticMem; framecalc using hm7,
+      fun m8 hm8 => ?_⟩
     rw [ite_eq_right (by decide), ite_eq_left (by decide)]
     simp only [↓reduceIte]
     have hUpdMem : "lk_env_update_clean_single" ∉ lkAddDeclIndFullFns.map Fn.name := by
@@ -1651,7 +1671,10 @@ private theorem nv_cval_faithful {env : CicEnv} {lkenv : LkEnv} {cvalPtr : BitVe
         refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩ <;>
           (subst h; try rw [BitVec.add_zero] at hm) <;>
           exact cell64_val_eq hm (by framecalc using hRo)
-    , err_zero_stable := fun hEnv hm1 hm2 => nv_err_zero_stable hEnv hm1 hm2
+    , own_nil := fun _ _ h => (nomatch h)
+    , err_zero_stable := fun hEnv hm1 hm2 =>
+        let ⟨hE', hEx', hV', hL'⟩ := nv_err_zero_stable hEnv hm1 hm2
+        ⟨hE', fun _ ho p hp => let ⟨v, hv⟩ := ho p hp; ⟨v, hV' p v hv⟩, hEx', hV', hL'⟩
     , cval_fields := @fun m _ _ _ _ _ _ hEnv h0 h1 h2 => by
         obtain ⟨Ro, hRo⟩ := nv_roStatic_of_denEnv hEnv; unfold nvSeqRoStaticMem at hRo
         rcases hCase with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
@@ -1744,37 +1767,33 @@ private theorem nv_cval_faithful {env : CicEnv} {lkenv : LkEnv} {cvalPtr : BitVe
           subst rflH
           rw [show (0#8 : BitVec 8).setWidth 64 <<< 3 = 0#64 by decide, BitVec.add_zero] at hmD
           exact cell64_val_eq (m := m) (by framecalc using hmD) (by framecalc using hm1)
-    , dec_preserves_env := fun hEnv ⟨v, hv⟩ hDec => by
+    , dec_preserves_env := fun hEnv hOwn hDec => by
+        obtain ⟨v, hv⟩ := hOwn _ List.mem_cons_self
+        have hRest : nvSeqDen.denOwn _ 0x3000#64 lkenv _ :=
+          fun p hp => hOwn p (List.mem_cons_of_mem _ hp)
         rcases hv with ⟨⟨rfl, ⟨R0, hmH⟩⟩ | rfl, rfl⟩ | ⟨rfl, ⟨R0, hmH⟩, rfl⟩ |
             ⟨⟨rfl, ⟨R0, hmH⟩⟩ | rfl, rfl⟩ | ⟨rfl, ⟨R0, hmH⟩, rfl⟩ | ⟨rfl, _⟩
         · exact lkDecCoreSpec_mono _ _ _ _ _ _
             (nv_dec_persistent_elim (by decide) (by decide) rfl hmH hDec)
-            fun r m1 ⟨hq, hm1⟩ => by
-              subst hm1; exact ⟨hq, hEnv, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩
+            fun r m1 ⟨hq, hm1⟩ => by subst hm1; exact ⟨hq, hEnv, hRest⟩
         · exact Or.inr (by
             dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left (by decide)]
-            exact ⟨lkDecCoreSpec_tagged_elim (by decide) hDec, hEnv,
-              fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩)
+            exact ⟨lkDecCoreSpec_tagged_elim (by decide) hDec, hEnv, hRest⟩)
         · exact lkDecCoreSpec_mono _ _ _ _ _ _
             (nv_dec_persistent_elim (by decide) (by decide) rfl hmH hDec)
-            fun r m1 ⟨hq, hm1⟩ => by
-              subst hm1; exact ⟨hq, hEnv, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩
+            fun r m1 ⟨hq, hm1⟩ => by subst hm1; exact ⟨hq, hEnv, hRest⟩
         · exact lkDecCoreSpec_mono _ _ _ _ _ _
             (nv_dec_persistent_elim (by decide) (by decide) rfl hmH hDec)
-            fun r m1 ⟨hq, hm1⟩ => by
-              subst hm1; exact ⟨hq, hEnv, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩
+            fun r m1 ⟨hq, hm1⟩ => by subst hm1; exact ⟨hq, hEnv, hRest⟩
         · exact Or.inr (by
             dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left (by decide)]
-            exact ⟨lkDecCoreSpec_tagged_elim (by decide) hDec, hEnv,
-              fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩)
+            exact ⟨lkDecCoreSpec_tagged_elim (by decide) hDec, hEnv, hRest⟩)
         · exact lkDecCoreSpec_mono _ _ _ _ _ _
             (nv_dec_persistent_elim (by decide) (by decide) rfl hmH hDec)
-            fun r m1 ⟨hq, hm1⟩ => by
-              subst hm1; exact ⟨hq, hEnv, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩
+            fun r m1 ⟨hq, hm1⟩ => by subst hm1; exact ⟨hq, hEnv, hRest⟩
         · exact Or.inr (by
             dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left (by decide)]
-            exact ⟨lkDecCoreSpec_tagged_elim (by decide) hDec, hEnv,
-              fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩)
+            exact ⟨lkDecCoreSpec_tagged_elim (by decide) hDec, hEnv, hRest⟩)
     , ty_denV := fun _ hTy hTr => by
         rcases hCase with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
         · rcases hTy with ⟨rfl, _, R0, hm0⟩ | ⟨_, hne, _⟩ | ⟨_, hne, _⟩ | ⟨_, hne, _⟩ <;>
@@ -2010,14 +2029,15 @@ private theorem nv_addConst_faithful {lkenv lkenv' : LkEnv} {declPtr : BitVec 64
       have hInc1 : lkIncSpec (nm0, ()) m0
           (fun () m1 => lkIncSpec (declPtr, ()) m1
             (fun () m2 =>
-              (lkEnvFullMem 0x3000#64 0x3100#64 4#64 len 0#64 qi0 tl0 ver 0#64 upGen0 ⋆
-               lkEnvSlots 0x3100#64 slots ⋆ R2) m2 ∧
-              ∀ m3,
-                (lkEnvFullMem 0x3000#64 0x3100#64 4#64 (len + 1#64) 0#64 qi0 tl0 (ver + 1#64)
-                  0#64 upGen0 ⋆
-                 lkEnvSlots 0x3100#64 (slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩) ⋆
-                  R2) m3 →
-                Q (0#32, ()) m3)
+              ∃ R2' : Mem 64 → Prop,
+                (lkEnvFullMem 0x3000#64 0x3100#64 4#64 len 0#64 qi0 tl0 ver 0#64 upGen0 ⋆
+                 lkEnvSlots 0x3100#64 slots ⋆ R2') m2 ∧
+                ∀ m3,
+                  (lkEnvFullMem 0x3000#64 0x3100#64 4#64 (len + 1#64) 0#64 qi0 tl0 (ver + 1#64)
+                    0#64 upGen0 ⋆
+                   lkEnvSlots 0x3100#64 (slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩) ⋆
+                    R2') m3 →
+                  Q (0#32, ()) m3)
             (fun _ _ _ _ => False) ∧ m1 = m0)
           (fun _ _ _ _ => False) := by
         rcases hNmEq with ⟨_, rfl⟩ | ⟨_, rfl⟩
@@ -2037,13 +2057,15 @@ private theorem nv_addConst_faithful {lkenv lkenv' : LkEnv} {declPtr : BitVec 64
         · exact ⟨⟨0#32, 16#16, 1#8, 2#8⟩, _, rfl, by framecalc using hRoM0⟩
       obtain ⟨hdrD, RhD, hrcD, hRhD⟩ := hDeclH
       refine lkIncSpec_mono _ _ _ _ _ _ (nv_inc_persistent_elim hCiNe.1 hCiNe.2 hrcD hRhD hInc2Raw)
-        fun () m2 ⟨⟨_, hk2⟩, hm2Eq⟩ => ?_
+        fun () m2 ⟨⟨R2', hm2', hk2⟩, hm2Eq⟩ => ?_
       subst m2
-      refine ⟨by framecalc using hm0, fun m3 hm3 => ?_⟩
+      have hR2'mR2 : R2' mR2 := sep_sing_cancel_eq nv_envFull_slots_sing
+        (by framecalc using hm2') hm0
+      refine ⟨Eq mR2, by framecalc using hm0, fun m3 hm3 => ?_⟩
       obtain ⟨mA3, _, hu3, hd3, hA3, rfl⟩ := sep_iff.mp hm3
       have hm3R2 : (lkEnvFullMem 0x3000#64 0x3100#64 4#64 (len + 1#64) 0#64 qi0 tl0 (ver + 1#64)
           0#64 upGen0 ⋆ lkEnvSlots 0x3100#64 (slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩) ⋆
-          R2) m3 := sep_iff.mpr ⟨mA3, mR2, hu3, hd3, hA3, hR2⟩
+          R2') m3 := sep_iff.mpr ⟨mA3, mR2, hu3, hd3, hA3, hR2'mR2⟩
       refine ⟨hk2 m3 hm3R2, fun _ => ⟨lkenv', ?_, hAddPure⟩⟩
       have hNoT' : ∀ s ∈ slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩,
           (s.state &&& 3#64) ≠ 2#64 :=
@@ -2194,7 +2216,9 @@ private theorem nv_defn_payload_u {env : CicEnv} {m : Mem 64}
       have e2 : cv = 0x4480#64 := cell64_val_eq hmcv (by framecalc using hRo); subst e2
       have e3 : val = 0x44C0#64 := cell64_val_eq hmval (by framecalc using hRo); subst e3
       have e4 : saf = 1#8 := nv_cell8_eq hmsaf (by framecalc using hRo); subst e4
-      exact ⟨fun _ => rfl, Or.inr (Or.inl ⟨rfl, rfl, _, by framecalc using hRo⟩),
+      exact ⟨fun _ => rfl, fun m' hEnv' => by
+          obtain ⟨Ro', hRo'⟩ := nv_roStatic_of_denEnv hEnv'; unfold nvSeqRoStaticMem at hRo'
+          exact Or.inr (Or.inl ⟨rfl, rfl, _, by framecalc using hRo'⟩),
         nv_cval_faithful (Or.inl ⟨rfl, rfl, rfl⟩)⟩,
     nv_addConst_faithful (Or.inl ⟨rfl, rfl, rfl, rfl⟩) hAdd4, nv_cleanUpd_faithful⟩
 private theorem nv_thm_payload_u {env : CicEnv} {m : Mem 64}
@@ -2213,8 +2237,12 @@ private theorem nv_thm_payload_u {env : CicEnv} {m : Mem 64}
       have e2 : cv = 0x4580#64 := cell64_val_eq hmcv (by framecalc using hRo); subst e2
       have e3 : ty = 0x45E0#64 := cell64_val_eq hmty (by framecalc using hRo); subst e3
       have e4 : val = 0x45C0#64 := cell64_val_eq hmval (by framecalc using hRo); subst e4
-      exact ⟨Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, by framecalc using hRo⟩)),
-        Or.inr (Or.inr (Or.inr ⟨rfl, rfl, _, by framecalc using hRo⟩)),
+      exact ⟨fun m' hEnv' => by
+          obtain ⟨Ro', hRo'⟩ := nv_roStatic_of_denEnv hEnv'; unfold nvSeqRoStaticMem at hRo'
+          exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, by framecalc using hRo'⟩)),
+        fun m' hEnv' => by
+          obtain ⟨Ro', hRo'⟩ := nv_roStatic_of_denEnv hEnv'; unfold nvSeqRoStaticMem at hRo'
+          exact Or.inr (Or.inr (Or.inr ⟨rfl, rfl, _, by framecalc using hRo'⟩)),
         nv_cval_faithful (Or.inr ⟨rfl, rfl, rfl⟩)⟩,
     nv_addConst_faithful (Or.inr ⟨rfl, rfl, rfl, rfl⟩) hAdd5, nv_cleanUpd_faithful⟩
 private theorem nv_idBool_hooks :

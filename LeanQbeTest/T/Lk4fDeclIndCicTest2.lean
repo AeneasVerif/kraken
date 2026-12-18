@@ -117,15 +117,15 @@ private theorem emptyTcSoundB (bud : VBudget) (den : LkHeapDen) (env : CicEnv) (
       env lkenv 0x3000#64 :=
   { toTcSoundOps :=
       { codeSpec_mono := hΨ0m RoState.empty
-      , check_sound := fun _ _ _ _ _ _ h => False.elim h
-      , ensure_sort_sound := fun _ _ _ _ _ h => False.elim h
+      , check_sound := fun _ _ _ _ _ _ _ h => False.elim h
+      , ensure_sort_sound := fun _ _ _ _ _ _ h => False.elim h
       , is_prop_sound := fun _ _ _ h => False.elim h
-      , is_def_eq_sound := fun _ _ _ _ _ h => False.elim h
+      , is_def_eq_sound := fun _ _ _ _ _ _ h => False.elim h
       , whnf_sound := fun _ _ _ _ h => False.elim h
       , ind_check_sound := fun _ _ _ _ h => False.elim h
       , ind_is_def_eq_sound := fun _ _ _ _ _ h => False.elim h }
-  , check_bounded := fun _ _ _ _ _ _ h => False.elim h
-  , is_def_eq_bounded := fun _ _ _ _ _ h => False.elim h }
+  , check_bounded := fun _ _ _ _ _ _ _ h => False.elim h
+  , is_def_eq_bounded := fun _ _ _ _ _ _ h => False.elim h }
 
 private theorem hdr_eq_of_mem {a : BitVec 64} {h1 h2 : LeanObjHdr} {R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (hm1 : (LeanObjHdr.bytesRep.atPtr a h1 ⋆ R1) m)
@@ -834,15 +834,15 @@ private theorem nvNested_tcSoundB :
       (nvNestedPsi RoState.empty) nvEnv1 nvLkEnv1 0x3000#64 :=
   { toTcSoundOps :=
       { codeSpec_mono := nvNestedPsi_mono RoState.empty
-      , check_sound := fun _ _ _ _ _ _ h => False.elim (by cases h.1)
-      , ensure_sort_sound := fun _ _ _ _ _ h => False.elim (by cases h.1)
+      , check_sound := fun _ _ _ _ _ _ _ h => False.elim (by cases h.1)
+      , ensure_sort_sound := fun _ _ _ _ _ _ h => False.elim (by cases h.1)
       , is_prop_sound := fun _ _ _ h => False.elim (by cases h.1)
-      , is_def_eq_sound := fun _ _ _ _ _ h => False.elim (by cases h.1)
+      , is_def_eq_sound := fun _ _ _ _ _ _ h => False.elim (by cases h.1)
       , whnf_sound := fun _ _ _ _ h => False.elim (by cases h.1)
       , ind_check_sound := fun _ _ _ _ h => False.elim (by cases h.1)
       , ind_is_def_eq_sound := fun _ _ _ _ _ h => False.elim (by cases h.1) }
-  , check_bounded := fun _ _ _ _ _ _ h => False.elim (by cases h.1)
-  , is_def_eq_bounded := fun _ _ _ _ _ h => False.elim (by cases h.1) }
+  , check_bounded := fun _ _ _ _ _ _ _ h => False.elim (by cases h.1)
+  , is_def_eq_bounded := fun _ _ _ _ _ _ h => False.elim (by cases h.1) }
 
 /-- **Concrete Finite-`Mem 64` Phase 2 Nested-Inductive `rc = 0#32` Witness (Bounded `Sort 0 .. 8`,
 `0` extra hyps beyond `std3`!)**:

@@ -796,12 +796,13 @@ theorem lk_env_rehash_wp (Γ : Env)
         (fun () m1 =>
           lkIncSpec (cinfo, ()) m1
             (fun () m2 =>
-              (lkEnvFullMem env es cap len tombs' qi tl ver upEnv upGen ⋆
-                lkEnvSlots es slots ⋆ R) m2 ∧
-              ∀ m3,
-                (lkEnvFullMem env es cap (len + 1#64) tombs' qi tl (ver + 1#64) upEnv upGen ⋆
-                 lkEnvSlots es (slots.set dst.toNat ⟨name, h, cinfo, 1#64⟩) ⋆ R) m3 →
-                Q (0#32, ()) m3)
+              ∃ R2 : Mem 64 → Prop,
+                (lkEnvFullMem env es cap len tombs' qi tl ver upEnv upGen ⋆
+                  lkEnvSlots es slots ⋆ R2) m2 ∧
+                ∀ m3,
+                  (lkEnvFullMem env es cap (len + 1#64) tombs' qi tl (ver + 1#64) upEnv upGen ⋆
+                   lkEnvSlots es (slots.set dst.toNat ⟨name, h, cinfo, 1#64⟩) ⋆ R2) m3 →
+                  Q (0#32, ()) m3)
             (fun _ _ _ _ => False))
         (fun _ _ _ _ => False)
 
@@ -1066,14 +1067,16 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
               (fun () m3 =>
                 lkIncSpec (cinfo, ()) m3
                   (fun () m4 =>
-                    (lkEnvFullMem env es cap len
-                      (if dst' = ft then tombs - 1#64 else tombs) qi tl ver upEnv upGen ⋆
-                      lkEnvSlots es slots ⋆ R) m4 ∧
-                    ∀ m5,
-                      (lkEnvFullMem env es cap (len + 1#64)
-                        (if dst' = ft then tombs - 1#64 else tombs) qi tl (ver + 1#64) upEnv upGen ⋆
-                       lkEnvSlots es (slots.set dst'.toNat ⟨name, h, cinfo, 1#64⟩) ⋆ R) m5 →
-                      Q (0#32, ()) m5)
+                    ∃ R2 : Mem 64 → Prop,
+                      (lkEnvFullMem env es cap len
+                        (if dst' = ft then tombs - 1#64 else tombs) qi tl ver upEnv upGen ⋆
+                        lkEnvSlots es slots ⋆ R2) m4 ∧
+                      ∀ m5,
+                        (lkEnvFullMem env es cap (len + 1#64)
+                          (if dst' = ft then tombs - 1#64 else tombs) qi tl (ver + 1#64)
+                          upEnv upGen ⋆
+                         lkEnvSlots es (slots.set dst'.toNat ⟨name, h, cinfo, 1#64⟩) ⋆ R2) m5 →
+                        Q (0#32, ()) m5)
                   (fun _ _ _ _ => False))
               (fun _ _ _ _ => False) := by
         intro dst' _ hres m2 hm2
@@ -1101,7 +1104,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
             refine lk_inc_spec_mono' hinc1 fun m3 hinc2 => ?_
             sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-              refine lk_inc_spec_mono' hinc2 fun m4 ⟨hm4, hPost⟩ => ?_
+              refine lk_inc_spec_mono' hinc2 fun m4 ⟨R2, hm4, hPost⟩ => ?_
               have hfm32 : ft * 32#64 = BitVec.ofNat 64 (ft.toNat * 32) :=
                 bv64_mul32_eq ft (by omega)
               have hspF := lkEnvSlots_split es slots ft.toNat (by omega)
@@ -1109,7 +1112,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
                   lkEnvFullMem env es cap len (tombs - 1#64) qi tl ver upEnv upGen ⋆
                   (lkEnvSlots es (slots.take ft.toNat) ⋆
                    lkEnvSlots (es + BitVec.ofNat 64 ((ft.toNat + 1) * 32))
-                     (slots.drop (ft.toNat + 1)) ⋆ R)) m4 := by
+                     (slots.drop (ft.toNat + 1)) ⋆ R2)) m4 := by
                 simp only [↓reduceIte] at hm4; rw [hfm32]; rw [hspF] at hm4; framecalc using hm4
               unfold LkEnvSlot.atPtr lkEnvFullMem lkEnvStructMem at hm4F
               clear hm4 hmUnf
@@ -1137,7 +1140,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
               refine lk_inc_spec_mono' hinc1 fun m3 hinc2 => ?_
               sym => fsteps_nogrp; ftactic =>
                 apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                refine lk_inc_spec_mono' hinc2 fun m4 ⟨hm4, hPost⟩ => ?_
+                refine lk_inc_spec_mono' hinc2 fun m4 ⟨R2, hm4, hPost⟩ => ?_
                 have hdm32 : dst * 32#64 = BitVec.ofNat 64 (dst.toNat * 32) :=
                   bv64_mul32_eq dst (by omega)
                 have hspD := lkEnvSlots_split es slots dst.toNat (by omega)
@@ -1145,7 +1148,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
                     lkEnvFullMem env es cap len (tombs - 1#64) qi tl ver upEnv upGen ⋆
                     (lkEnvSlots es (slots.take dst.toNat) ⋆
                      lkEnvSlots (es + BitVec.ofNat 64 ((dst.toNat + 1) * 32))
-                       (slots.drop (dst.toNat + 1)) ⋆ R)) m4 := by
+                       (slots.drop (dst.toNat + 1)) ⋆ R2)) m4 := by
                   rw [ite_eq_left hrt] at hm4; rw [hdm32]; rw [hspD] at hm4; framecalc using hm4
                 unfold LkEnvSlot.atPtr lkEnvFullMem lkEnvStructMem at hm4D
                 clear hm4 hmUnf
@@ -1161,7 +1164,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
               refine lk_inc_spec_mono' hinc1 fun m3 hinc2 => ?_
               sym => fsteps_nogrp; ftactic =>
                 apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                refine lk_inc_spec_mono' hinc2 fun m4 ⟨hm4, hPost⟩ => ?_
+                refine lk_inc_spec_mono' hinc2 fun m4 ⟨R2, hm4, hPost⟩ => ?_
                 have hdm32 : dst * 32#64 = BitVec.ofNat 64 (dst.toNat * 32) :=
                   bv64_mul32_eq dst (by omega)
                 have hspD := lkEnvSlots_split es slots dst.toNat (by omega)
@@ -1169,7 +1172,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
                     lkEnvFullMem env es cap len tombs qi tl ver upEnv upGen ⋆
                     (lkEnvSlots es (slots.take dst.toNat) ⋆
                      lkEnvSlots (es + BitVec.ofNat 64 ((dst.toNat + 1) * 32))
-                       (slots.drop (dst.toNat + 1)) ⋆ R)) m4 := by
+                       (slots.drop (dst.toNat + 1)) ⋆ R2)) m4 := by
                   rw [ite_eq_right hrt] at hm4; rw [hdm32]; rw [hspD] at hm4; framecalc using hm4
                 unfold LkEnvSlot.atPtr lkEnvFullMem lkEnvStructMem at hm4D
                 clear hm4
@@ -1189,7 +1192,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
               refine lk_inc_spec_mono' hinc1 fun m3 hinc2 => ?_
               sym => fsteps_nogrp; ftactic =>
                 apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                refine lk_inc_spec_mono' hinc2 fun m4 ⟨hm4, hPost⟩ => ?_
+                refine lk_inc_spec_mono' hinc2 fun m4 ⟨R2, hm4, hPost⟩ => ?_
                 have hdm32 : dst * 32#64 = BitVec.ofNat 64 (dst.toNat * 32) :=
                   bv64_mul32_eq dst (by omega)
                 have hspD := lkEnvSlots_split es slots dst.toNat (by omega)
@@ -1197,7 +1200,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
                     lkEnvFullMem env es cap len (tombs - 1#64) qi tl ver upEnv upGen ⋆
                     (lkEnvSlots es (slots.take dst.toNat) ⋆
                      lkEnvSlots (es + BitVec.ofNat 64 ((dst.toNat + 1) * 32))
-                       (slots.drop (dst.toNat + 1)) ⋆ R)) m4 := by
+                       (slots.drop (dst.toNat + 1)) ⋆ R2)) m4 := by
                   rw [ite_eq_left hrt] at hm4; rw [hdm32]; rw [hspD] at hm4; framecalc using hm4
                 unfold LkEnvSlot.atPtr lkEnvFullMem lkEnvStructMem at hm4D
                 clear hm4 hmUnf
@@ -1213,7 +1216,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
               refine lk_inc_spec_mono' hinc1 fun m3 hinc2 => ?_
               sym => fsteps_nogrp; ftactic =>
                 apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                refine lk_inc_spec_mono' hinc2 fun m4 ⟨hm4, hPost⟩ => ?_
+                refine lk_inc_spec_mono' hinc2 fun m4 ⟨R2, hm4, hPost⟩ => ?_
                 have hdm32 : dst * 32#64 = BitVec.ofNat 64 (dst.toNat * 32) :=
                   bv64_mul32_eq dst (by omega)
                 have hspD := lkEnvSlots_split es slots dst.toNat (by omega)
@@ -1221,7 +1224,7 @@ theorem lk_env_insert_slot_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec) :
                     lkEnvFullMem env es cap len tombs qi tl ver upEnv upGen ⋆
                     (lkEnvSlots es (slots.take dst.toNat) ⋆
                      lkEnvSlots (es + BitVec.ofNat 64 ((dst.toNat + 1) * 32))
-                       (slots.drop (dst.toNat + 1)) ⋆ R)) m4 := by
+                       (slots.drop (dst.toNat + 1)) ⋆ R2)) m4 := by
                   rw [ite_eq_right hrt] at hm4; rw [hdm32]; rw [hspD] at hm4; framecalc using hm4
                 unfold LkEnvSlot.atPtr lkEnvFullMem lkEnvStructMem at hm4D
                 clear hm4
