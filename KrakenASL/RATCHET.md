@@ -46,7 +46,8 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 
 ## Current state
 
-`inScope`: `ADD_e` with an immediate operand; the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
+`inScope`: `ADD_e`, `ADDS_e`, `SUB_e`, `SUBS_e` with an immediate operand (so `CMN` and `CMP`
+(immediate), `ADDS`/`SUBS` with `XZR` as the destination); the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
 `TBZ`, `TBNZ`, `BR`, `BLR`, `RET`; the move-wide immediates `MOVZ`, `MOVN`, `MOVK` (both widths,
 every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-relative `ADR`,
 `ADRP`. `imprecise`: empty. `excluded`: empty.

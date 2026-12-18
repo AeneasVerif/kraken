@@ -116,8 +116,8 @@ def rndAdrpTarget (pc : Int64) : R ConstExpr := do
 `ADR` and `ADRP`, whose results depend on where the instruction is placed. -/
 def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 20
-  match if branches || (11 ≤ k ∧ k < 18) then k else 0 with
+  let k ← rnd 23
+  match if branches || (11 ≤ k ∧ k < 18) || 20 ≤ k then k else 0 with
   | 11 | 12 | 13 =>
     -- Move wide; one in 16 immediates is out of range, which the encoder must reject.
     let bad := (← rnd 16) == 0
@@ -147,6 +147,14 @@ def rndInstr (pc : Int64) (branches : Bool) : R Instr := do
   | 17 => return ⟨w, .CSNEG (← rndRegOrZr w) (← rndRegOrZr w) (← rndRegOrZr w) (condCodes[← rnd 16]?.getD .AL)⟩
   | 18 => return ⟨.W64, .ADR (← rndRegOrZr .W64) (← rndAdrTarget pc)⟩
   | 19 => return ⟨.W64, .ADRP (← rndRegOrZr .W64) (← rndAdrpTarget pc)⟩
+  | 20 | 21 | 22 =>
+    let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
+    let sh := if ← rndBool then ImmShift.S12 else .S0
+    let src ← rndRegOrSp w
+    match k with
+    | 20 => return ⟨w, .ADDS_e (← rndRegOrZr w) src (.imm ⟨c, sh⟩)⟩
+    | 21 => return ⟨w, .SUB_e (← rndRegOrSp w) src (.imm ⟨c, sh⟩)⟩
+    | _ => return ⟨w, .SUBS_e (← rndRegOrZr w) src (.imm ⟨c, sh⟩)⟩
   | _ =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0

@@ -52,6 +52,11 @@ def addImmWord (sf : BitVec 1) (sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitV
     BitVec 32 :=
   sf ++ 0b00100010#8 ++ sh ++ imm12 ++ rn ++ rd
 
+/-- `ADD`, `ADDS`, `SUB`, `SUBS` (immediate): `sf op S 100010 sh imm12 Rn Rd`. `addImmWord` is the case
+`op = S = 0`. -/
+def addSubImmWord (sf op s sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 5) : BitVec 32 :=
+  sf ++ op ++ s ++ 0b100010#6 ++ sh ++ imm12 ++ rn ++ rd
+
 /-- The shift bit of an immediate. -/
 def ImmShift.bit : ImmShift → BitVec 1
   | .S0 => 0
@@ -160,7 +165,8 @@ their constants. Read this to know what the headline covers; everything else hol
 `i.inScope` holds and every constant fits its field (`encode_ne_nil_iff`). -/
 def _root_.Instr.inScope (i : Instr) : Bool :=
   match i with
-  | ⟨_, .ADD_e _ _ (.imm _)⟩ => true
+  | ⟨_, .ADD_e _ _ (.imm _)⟩ | ⟨_, .ADDS_e _ _ (.imm _)⟩ => true
+  | ⟨_, .SUB_e _ _ (.imm _)⟩ | ⟨_, .SUBS_e _ _ (.imm _)⟩ => true
   | ⟨_, .B _⟩ | ⟨_, .BL _⟩ | ⟨_, .B_cond _ _⟩ | ⟨_, .CBZ _ _⟩ | ⟨_, .CBNZ _ _⟩ => true
   | ⟨_, .TBZ _ _ _⟩ | ⟨_, .TBNZ _ _ _⟩ => true
   | ⟨_, .BR _⟩ | ⟨_, .BLR _⟩ | ⟨_, .RET _⟩ => true
@@ -172,7 +178,8 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
 def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
-  | ⟨_, .ADD_e _ _ (.imm ⟨c, _⟩)⟩ => decide (0 ≤ (val c).toInt ∧ (val c).toInt < 4096)
+  | ⟨_, .ADD_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .ADDS_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .SUB_e _ _ (.imm ⟨c, _⟩)⟩
+  | ⟨_, .SUBS_e _ _ (.imm ⟨c, _⟩)⟩ => decide (0 ≤ (val c).toInt ∧ (val c).toInt < 4096)
   | ⟨_, .B t⟩ | ⟨_, .BL t⟩ => offsetFits 26 (branchOffset val t)
   | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩ => offsetFits 19 (branchOffset val t)
   | ⟨w, .TBZ _ bit t⟩ | ⟨w, .TBNZ _ bit t⟩ => decide (bit < w.bits) && offsetFits 14 (branchOffset val t)
@@ -191,6 +198,24 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
     if 0 ≤ v ∧ v < 4096 then
       [⟨.instr_add_addsub_imm,
         addImmWord (sfBit w) (ImmShift.bit sh) (BitVec.ofInt 12 v) (regField src1) (regField dst)⟩]
+    else []
+  | ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ =>
+    let v := (val c).toInt
+    if 0 ≤ v ∧ v < 4096 then
+      [⟨.instr_adds_addsub_imm,
+        addSubImmWord (sfBit w) 0 1 (ImmShift.bit sh) (BitVec.ofInt 12 v) (regField src1) (zrField dst)⟩]
+    else []
+  | ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ =>
+    let v := (val c).toInt
+    if 0 ≤ v ∧ v < 4096 then
+      [⟨.instr_sub_addsub_imm,
+        addSubImmWord (sfBit w) 1 0 (ImmShift.bit sh) (BitVec.ofInt 12 v) (regField src1) (regField dst)⟩]
+    else []
+  | ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ =>
+    let v := (val c).toInt
+    if 0 ≤ v ∧ v < 4096 then
+      [⟨.instr_subs_addsub_imm,
+        addSubImmWord (sfBit w) 1 1 (ImmShift.bit sh) (BitVec.ofInt 12 v) (regField src1) (zrField dst)⟩]
     else []
   | ⟨_, .B t⟩ =>
     let off := branchOffset val t
@@ -263,6 +288,7 @@ def encoderClasses : List String :=
   ["instr_add_addsub_imm", "instr_b_uncond", "instr_bl", "instr_b_cond", "instr_cbz", "instr_cbnz",
     "instr_tbz", "instr_tbnz", "instr_br", "instr_blr", "instr_ret", "instr_movz", "instr_movn",
     "instr_movk", "instr_csel", "instr_csinc", "instr_csinv", "instr_csneg",
-    "instr_adr", "instr_adrp"]
+    "instr_adr", "instr_adrp",
+    "instr_adds_addsub_imm", "instr_sub_addsub_imm", "instr_subs_addsub_imm"]
 
 end KrakenASL
