@@ -59,7 +59,9 @@ widths), `SMULH`, `UMULH`, `SMADDL`, `SMSUBL`, `UMADDL`, `UMSUBL` (so `MUL`, `MN
 register) `AND_s`, `BIC_s`, `ORR_s`, `ORN_s`, `EOR_s`, `EON_s`, `ANDS_s`, `BICS_s` (both widths,
 every shift type incl. `ROR`, every amount below the width; so `MOV`, `MVN`, `TST` (register)); the
 bitfield moves `SBFM`, `BFM`, `UBFM` and `EXTR` (so `ASR`/`LSL`/`LSR`/`ROR` immediate,
-`SXT*`/`UXT*`, `SBFX`, `BFI`, `UBFX` ...). `imprecise`: empty.
+`SXT*`/`UXT*`, `SBFX`, `BFI`, `UBFX` ...); the shifts by a register `LSLV`, `LSRV`, `ASRV`, `RORV`
+and the bit and byte operations `CLZ`, `CLS`, `RBIT`, `REV16`, `REV32`, `REV` (both widths where
+Kraken has them). `imprecise`: empty.
 `excluded`: empty.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):

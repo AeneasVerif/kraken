@@ -14,6 +14,7 @@ public import KrakenASL.Proofs.Logic
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
+public import KrakenASL.Proofs.ShiftBits
 
 /-!
 # The headline
@@ -168,6 +169,16 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case BFM => exact Proofs.Bitfield.bfm_matches _ _ _ _
     case UBFM => exact Proofs.Bitfield.ubfm_matches _ _ _ _
     case EXTR => exact Proofs.Bitfield.extr_matches _ _ _ _
+    case LSLV => exact Proofs.ShiftBits.lslv_matches _ _ _
+    case LSRV => exact Proofs.ShiftBits.lsrv_matches _ _ _
+    case ASRV => exact Proofs.ShiftBits.asrv_matches _ _ _
+    case RORV => exact Proofs.ShiftBits.rorv_matches _ _ _
+    case CLZ => exact Proofs.ShiftBits.clz_matches _ _
+    case CLS => exact Proofs.ShiftBits.cls_matches _ _
+    case RBIT => exact Proofs.ShiftBits.rbit_matches _ _
+    case REV => exact Proofs.ShiftBits.rev_matches _ _
+    case REV16 => exact Proofs.ShiftBits.rev16_matches _ _
+    case REV32 => exact Proofs.ShiftBits.rev32_matches _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-! ## The hypotheses can be met -/
