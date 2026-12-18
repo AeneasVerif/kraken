@@ -1015,7 +1015,7 @@ theorem reduce_nat_castB_wp
       exact hQ true false 0#64 0#32 H m (borrowStepH_refl_b S H) hm fun _ hc => by cases hc
     · rw [ite_eq_right hft]
       obtain ⟨fnm, us, rfl⟩ := h4 (Decidable.of_not_not hft)
-      refine wcGetConstLvlsH hext hl hm hdF fun lvls _ _ hlv => ?_
+      refine wcGetConstLvlsH hext hl hm hdF fun lvls _ _ _ hlv => ?_
       by_cases hlv0 : (lvls &&& 1#64) = 0#64
       · rw [ite_eq_left hlv0]
         exact hQ true false 0#64 0#32 H m (borrowStepH_refl_b S H) hm fun _ hc => by cases hc
@@ -1171,7 +1171,7 @@ theorem reduce_nat_castB_wp
         exact hQ true false 0#64 0#32 H m (borrowStepH_refl_b S H) hm fun _ hc => by cases hc
       · rw [ite_eq_right hft]
         obtain ⟨fnm, us, rfl⟩ := h4 (Decidable.of_not_not hft)
-        refine wcGetConstLvlsH hext hl hm hdF fun lvls _ _ hlv => ?_
+        refine wcGetConstLvlsH hext hl hm hdF fun lvls _ _ _ hlv => ?_
         by_cases hlv0 : (lvls &&& 1#64) = 0#64
         · rw [ite_eq_left hlv0]
           exact hQ true false 0#64 0#32 H m (borrowStepH_refl_b S H) hm fun _ hc => by cases hc
@@ -1237,6 +1237,15 @@ private theorem whnf_beta_loop_castB
       doms.length + 1 = mCnt.toNat →
       f' = VExpr.lams (doms ++ [dom']) body' →
       LiveExprIn H curF (.lam nm domE bodyE bi) →
+      bodyE.structLooseBVarRange ≤ mCnt.toNat →
+      (∀ b1 b2,
+        TrExprS env lkenv lps
+          ((doms ++ [dom']).foldl (fun acc d => acc.pushLam none d) Δ) bodyE b1 →
+        TrExprS env lkenv lps
+          ((doms ++ [dom']).foldl (fun acc d => acc.pushLam none d) Δ) bodyE b2 →
+        TrExprSCohB InBound bud env oc lkenv lps v
+          ((doms ++ [dom']).foldl (fun acc d => acc.pushLam none d) Δ)
+          ((doms ++ [dom']).foldl (fun acc d => acc.pushLam none d) Δ) bodyE b1 b2) →
       TrExprS env lkenv lps
         ((doms ++ [dom']).foldl (fun acc d => acc.pushLam none d) Δ) bodyE body' →
       invH H Fr Δ lps k m →
@@ -1244,11 +1253,18 @@ private theorem whnf_beta_loop_castB
         1 ≤ mCnt1.toNat → mCnt1.toNat ≤ sz.toNat → doms1.length = mCnt1.toNat →
         f' = VExpr.lams doms1 body1' →
         LiveExprIn H curF1 (.lam nm1 domE1 bodyE1 bi1) →
+        bodyE1.structLooseBVarRange ≤ mCnt1.toNat →
+        (∀ b1 b2,
+          TrExprS env lkenv lps (doms1.foldl (fun acc d => acc.pushLam none d) Δ) bodyE1 b1 →
+          TrExprS env lkenv lps (doms1.foldl (fun acc d => acc.pushLam none d) Δ) bodyE1 b2 →
+          TrExprSCohB InBound bud env oc lkenv lps v
+            (doms1.foldl (fun acc d => acc.pushLam none d) Δ)
+            (doms1.foldl (fun acc d => acc.pushLam none d) Δ) bodyE1 b1 b2) →
         TrExprS env lkenv lps (doms1.foldl (fun acc d => acc.pushLam none d) Δ)
           bodyE1 body1' → cont curF1 mCnt1 m) →
       leanTcWhnfBetaLoop Γc sz cont (rem + 1) curF mCnt m
   | rem, curF, mCnt, nm, domE, bodyE, bi, doms, dom', body', m,
-      hsum, hszLt, hdlen, hfEq, hdCur, htrBody, hm, hExit => by
+      hsum, hszLt, hdlen, hfEq, hdCur, hbvr, hcohBody, htrBody, hm, hExit => by
     dsimp only [leanTcWhnfBetaLoop]
     refine wcGetLamBodyH hext hl hm hdCur fun bodyP hdBody _ => ?_
     refine wcTagExprH hext hl hm hdBody fun bt _ h6 _ => ?_
@@ -1260,22 +1276,37 @@ private theorem whnf_beta_loop_castB
       | zero => omega
       | succ rem' =>
         cases htrBody with
-        | lam _hdom2 htrBody2 =>
+        | lam hdom2 htrBody2 =>
           rename_i dom2' body2'
           refine wcGetLamBodyH hext hl hm hdCur fun bodyP2 hdBody2 _ => ?_
           have hm1Eq : (mCnt + 1#64).toNat = mCnt.toNat + 1 :=
             UnivTcWhnfDeepWpBase.bv64_add_toNat mCnt 1#64 (by simp; omega)
           have hfEq2 : f' = VExpr.lams ((doms ++ [dom']) ++ [dom2']) body2' :=
             hfEq.trans (VExpr.lams_append (doms ++ [dom']) [dom2'] body2').symm
+          have hbvr2 : bodyE2.structLooseBVarRange ≤ (mCnt + 1#64).toNat := by
+            simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hbvr; omega
+          have hcoh2 : ∀ b1 b2,
+              TrExprS env lkenv lps
+                (((doms ++ [dom']) ++ [dom2']).foldl (fun acc d => acc.pushLam none d) Δ)
+                bodyE2 b1 →
+              TrExprS env lkenv lps
+                (((doms ++ [dom']) ++ [dom2']).foldl (fun acc d => acc.pushLam none d) Δ)
+                bodyE2 b2 →
+              TrExprSCohB InBound bud env oc lkenv lps v
+                (((doms ++ [dom']) ++ [dom2']).foldl (fun acc d => acc.pushLam none d) Δ)
+                (((doms ++ [dom']) ++ [dom2']).foldl (fun acc d => acc.pushLam none d) Δ)
+                bodyE2 b1 b2 := by
+            simpa only [List.foldl_append, List.foldl_cons, List.foldl_nil] using
+              trExprSCohB_lam_body hdom2 hcohBody
           have htr2 : TrExprS env lkenv lps
               (((doms ++ [dom']) ++ [dom2']).foldl (fun acc d => acc.pushLam none d) Δ)
               bodyE2 body2' := by
             simpa only [List.foldl_append, List.foldl_cons, List.foldl_nil] using htrBody2
           exact whnf_beta_loop_castB hl hext rem' (by omega) hszLt
-            (by simp [hdlen, hm1Eq]) hfEq2 hdBody2 htr2 hm hExit
+            (by simp [hdlen, hm1Eq]) hfEq2 hdBody2 hbvr2 hcoh2 htr2 hm hExit
     · rw [ite_eq_right hcond]
       exact hExit curF mCnt nm domE bodyE bi (doms ++ [dom']) body' (by omega) (by omega)
-        (by simp [hdlen]) hfEq hdCur htrBody
+        (by simp [hdlen]) hfEq hdCur hbvr hcohBody htrBody
 
 private theorem whnf_core_app_same_castB
     {Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext Γc}
@@ -1509,12 +1540,12 @@ private theorem whnf_core_app_same_castB
         exact wcVecFreeH hext hl hbuf hm10 fun m11 hm11 =>
           hStore rA rA' m11 hfrFinal hm11 hdrA5 (.trans happsEq hdeqA)
 
-/-- Field 7: 19-rule `IsDefEqCastB` deep-WP soundness for `leanTcWhnfCoreApp` matching
-`UnivTcFullCicCic2.TcLowerDeepInvH.whnf_core_app_realizes` verbatim! -/
-theorem whnf_core_app_castB_wp
+/-- Field 7 (`Sort 0..8`-unconditional, **0** `BetaOneSoundCastB`!): 19-rule `IsDefEqCastB`
+deep-WP soundness for `leanTcWhnfCoreApp` using beta-safe `TcCalleeWhnfCoreBetaSafeH` (avoiding
+the `IsDefEqCastB.proj_coherence_prop` obstruction on `BetaOneSoundCastB`). -/
+theorem whnf_core_app_castB_betaSafe_wp
     {Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext Γc}
     (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hr : WhnfRecCicRulesCastB InBound bud env oc lkenv v)
     (hl : WhnfCastBLowerExtH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
     (hext : ExtSub Γext Γc)
     {H S Fr k Δ lps e cr cp cache fE aE e' A m Q}
@@ -1523,12 +1554,7 @@ theorem whnf_core_app_castB_wp
     (hcoh : TrExprCohSub InBound bud env oc lkenv lps v Δ (.app fE aE))
     (htr : TrExprS env lkenv lps Δ (.app fE aE) e')
     (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A)
-    (hWhnfCore : ∀ {H0 S0 Fr0 x x' T cr' cp' m' Q'}, invH H0 Fr0 Δ lps k m' →
-      LiveFootprint H0 S0 → S0 x → denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
-      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
-      ExpDefEqPostH InBound bud env oc lkenv v invH H0 S0 Fr0 k Δ lps x' T Q' →
-      Γc "lean__tc_whnf_core" t3bb tExpE (rt, tc, x, cr', cp', ()) m' Q'
-        (fun _ _ _ _ => False))
+    (hWhnfCore : TcCalleeWhnfCoreBetaSafeH Frame InBound bud env oc lkenv rt tc invH Γc k Δ lps v)
     (hWhnfCoreC : ∀ {H0 S0 Fr0 x x' T cr' cp' ca' m' Q'}, invH H0 Fr0 Δ lps k m' →
       LiveFootprint H0 S0 → S0 x → denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
@@ -1620,7 +1646,7 @@ theorem whnf_core_app_castB_wp
   cases okF
   · simp only [↓reduceIte]; exact hFreeErr errF m2 hbr2 hm2
   · simp only [Bool.true_eq_false, ↓reduceIte]
-    obtain ⟨hfrF, f', ⟨fE1, hdF1, hlcF1, hcohF1, htrF1⟩, hdeqF⟩ := hokF rfl
+    obtain ⟨hfrF, f', ⟨fE1, hdF1, hlcF1, hcohF1, htrF1⟩, hdeqF, hbetaF⟩ := hokF rfl
     have happsEq : IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e'
         (VExpr.apps f' argVs) A := by
       rw [heEq]; exact isDefEqCastB_apps_head hmE (heEq ▸ heT) hdeqF
@@ -1635,14 +1661,24 @@ theorem whnf_core_app_castB_wp
     · rw [ite_eq_left hft]
       obtain ⟨nm0, domE0, bE0, bi0, rfl⟩ := h6 hft
       cases htrF1 with
-      | lam _hdom0 htrB0 =>
+      | lam hdom0 htrB0 =>
         rename_i dom0' body0'
+        have hbvr0 : bE0.structLooseBVarRange ≤ (1#64).toNat := by
+          simp only [lkExprLC, LkExpr.structLooseBVarRange, Nat.max_eq_zero_iff] at hlcF1
+          simp; omega
+        have hcohB0 : ∀ b1 b2,
+            TrExprS env lkenv lps (([dom0']).foldl (fun acc d => acc.pushLam none d) Δ) bE0 b1 →
+            TrExprS env lkenv lps (([dom0']).foldl (fun acc d => acc.pushLam none d) Δ) bE0 b2 →
+            TrExprSCohB InBound bud env oc lkenv lps v
+              (([dom0']).foldl (fun acc d => acc.pushLam none d) Δ)
+              (([dom0']).foldl (fun acc d => acc.pushLam none d) Δ) bE0 b1 b2 := by
+          simpa using trExprSCohB_lam_body hdom0 hcohF1.1
         refine ⟨sz.toNat, ?_⟩
         rw [show sz.toNat = (sz.toNat - 1) + 1 by omega]
         refine whnf_beta_loop_castB hl hext (sz.toNat - 1) (mCnt := 1#64) (doms := [])
-          (by simp; omega) hszLt rfl rfl hdF1 (by simpa using htrB0) hm2
-          fun curF1 mCnt1 nm1 domE1 bodyE1 bi1 doms1 body1' hm1Ge hm1Le hdl1 hf1Eq hdCur1
-            htrBody1 => ?_
+          (by simp; omega) hszLt rfl rfl hdF1 hbvr0 (by simpa using hcohB0) (by simpa using htrB0)
+          hm2 fun curF1 mCnt1 nm1 domE1 bodyE1 bi1 doms1 body1' hm1Ge hm1Le hdl1 hf1Eq hdCur1
+            hbvr1 hcohBody1 htrBody1 => ?_
         dsimp only [leanTcWhnfBetaCont]
         refine wcGetLamBodyH hext hl hm2 hdCur1 fun bodyP hbod _ => ?_
         have hsub : (sz - mCnt1) * 8#64 = BitVec.ofNat 64 ((argEs.length - mCnt1.toNat) * 8) := by
@@ -1658,10 +1694,10 @@ theorem whnf_core_app_castB_wp
         have hSsubF : ∀ p, S p → Sf p := fun _ hp => TwoZoneReach.root (Or.inl hp)
         have hFInSf : Sf f := TwoZoneReach.root (Or.inr rfl)
         wcall hext (hl.exprInstantiate_ok H2 Sf Fr Fr1 Δ lps k bodyP bodyE1 doms1 body1'
-          mCnt1 data revPtrs argEs argVs m2 _ hbuf hm2 hfpSf hdata0 hbod
+          mCnt1 data revPtrs argEs argVs m2 _ hbuf hm2 hfpSf hdata0 hbod hbvr1
           (hlenP.trans hlenE.symm) hlenV hdl1 (hlenE.symm ▸ hm1Le)
-          (fun i hi => ⟨hargDen2 i hi, hlcArgs i hi, hcohArgs i hi, htrArgs i hi⟩) htrBody1
-          fun instRaw H3 m3 hbr3 hm3 hinst => ?_)
+          (fun i hi => ⟨hargDen2 i hi, hlcArgs i hi, hcohArgs i hi, htrArgs i hi⟩)
+          hcohBody1 htrBody1 fun instRaw H3 m3 hbr3 hm3 hinst => ?_)
         refine wcAdoptExprH hext hl hm3 (liveFootprint_mono_on hfpSf hbr3.1)
           (fun ec H4 m4 hbr4 hm4 => by
             have hfrF4 := freshOwnedH_comp_borrow hfp hSsubF hFInSf
@@ -1715,17 +1751,8 @@ theorem whnf_core_app_castB_wp
             (VExpr.apps (VExpr.lam dom0' body0') argVs)
             (VExpr.apps (body1'.instList (argVs.take mCnt1.toNat))
               (argVs.drop mCnt1.toNat)) A := by
-          have hsplit : argVs = argVs.take mCnt1.toNat ++ argVs.drop mCnt1.toNat :=
-            (List.take_append_drop mCnt1.toNat argVs).symm
-          have hlenTake : doms1.length = (argVs.take mCnt1.toNat).length := by
-            simp [hdl1, List.length_take, hlenV, hlenE, hm1Le]
-          have hf1' : VExpr.lam dom0' body0' = VExpr.lams doms1 body1' := hf1Eq
-          have hT' : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx
-              (VExpr.apps (VExpr.lams doms1 body1')
-                (argVs.take mCnt1.toNat ++ argVs.drop mCnt1.toNat)) A := by
-            rw [← hf1', ← hsplit]; exact IsDefEqCastB.refl_r happsEq
-          have hres := isDefEqCastB_beta_many_extra hmE hr.beta_one hlenTake hT'
-          rwa [← hf1', ← hsplit] at hres
+          have hres := hbetaF doms1 body1' argVs A hf1Eq (by omega) (IsDefEqCastB.refl_r happsEq)
+          simpa only [hdl1] using hres
         have heAppEq := IsDefEqCastB.trans happsEq hbeta
         have hfpSf4 := liveFootprint_mono_on hfpSf hbr24.1
         let Sfa := HeapReach H4 (fun p => Sf p ∨ p = appRaw)
@@ -2224,7 +2251,7 @@ theorem mk_nullary_cnstr_castB_neSort_wp
       rw [hctorsEq] at hcs
       wcall hext (hl.listHead_ok H Fr1 Δ lps k ctors ctorNm [] m1 _ hbf hcs
         fun cn hcn hrcn => ?_)
-      refine wcGetConstLvlsH hext hl hbf hdD fun lvls hlvls hrlvls _ => ?_
+      refine wcGetConstLvlsH hext hl hbf hdD fun lvls hlvls hdb hrlvls _ => ?_
       have hScn : S cn := reach_in_closed hfp.1 (reach_in_closed hfp.1 hSiv hrcs) hrcn
       have hSlvls : S lvls := reach_in_closed hfp.1 (reach_in_closed hfp.1 hSty hrD) hrlvls
       wcall hext (hl.inc_ok H S Fr1 Δ lps k cn m1 _ hbf hfp
@@ -2243,7 +2270,7 @@ theorem mk_nullary_cnstr_castB_neSort_wp
       have hfp3 := liveFootprint_mono_on hfp hbr03.1
       wcall hext (hl.exprMkConst_ok H3 S Fr1 Δ lps k cn ctorNm lvls usH m3 _ hm3 hfp3
         (liveNameIn_mono_on hbr03.1 hfp.1 hScn hcn)
-        (liveLevelsIn_mono_on hbr03.1 hfp.1 hSlvls hlvls)
+        (liveLevelsIn_mono_on hbr03.1 hfp.1 hSlvls hlvls) hdb
         (handlesSafe2_of_fresh2 hfp hfrCn hfrLv) fun cRaw H4 m4 hcConst hm4 hc => ?_)
       have ⟨hbr04, hfrCC⟩ := consuming2To1H_comp_fresh2 hfp (hl.inv_wf hm4)
         (hl.inv_noDangling hm4) hfrCn hfrLv hcConst
@@ -2339,6 +2366,57 @@ theorem mk_nullary_cnstr_castB_wp
       let ⟨hfr, ncE, nc', T, hdNc, hlc, hcoh, htr, _, hT, hK⟩ := hres h1 h2
       ⟨hfr, ncE, nc', T, hdNc, hlc, hcoh, htr, hT, hK⟩
 
+/-- Field 7 verbatim corollary matching `UnivTcFullCicCic2.TcLowerDeepInvH.whnf_core_app_realizes`
+given an explicit `BetaOneSoundCastB` witness (note: see `obstruct_betaOneSoundCastB_unsat` for
+why `TcEnvMetaCastCore.IsDefEqCastB.proj_coherence_prop` makes `BetaOneSoundCastB` false on
+unpatched 19-rule `IsDefEqCastB`, while `whnf_core_app_castB_betaSafe_wp` needs `0` `hbeta`!). -/
+theorem whnf_core_app_castB_wp
+    {Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext Γc}
+    (hmE : TcCastMeta InBound bud env oc lkenv)
+    (hbeta : BetaOneSoundCastB InBound bud env oc v)
+    (hl : WhnfCastBLowerExtH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
+    (hext : ExtSub Γext Γc)
+    {H S Fr k Δ lps e cr cp cache fE aE e' A m Q}
+    (hv : okV lps) (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e)
+    (hd : LiveExprIn H e (.app fE aE)) (hlc : lkExprLC (.app fE aE))
+    (hcoh : TrExprCohSub InBound bud env oc lkenv lps v Δ (.app fE aE))
+    (htr : TrExprS env lkenv lps Δ (.app fE aE) e')
+    (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A)
+    (hWhnfCore : ∀ {H0 S0 Fr0 x x' T cr' cp' m' Q'}, invH H0 Fr0 Δ lps k m' →
+      LiveFootprint H0 S0 → S0 x → denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
+      ExpDefEqPostH InBound bud env oc lkenv v invH H0 S0 Fr0 k Δ lps x' T Q' →
+      Γc "lean__tc_whnf_core" t3bb tExpE (rt, tc, x, cr', cp', ()) m' Q'
+        (fun _ _ _ _ => False))
+    (hWhnfCoreC : ∀ {H0 S0 Fr0 x x' T cr' cp' ca' m' Q'}, invH H0 Fr0 Δ lps k m' →
+      LiveFootprint H0 S0 → S0 x → denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
+      ExpDefEqPostH InBound bud env oc lkenv v invH H0 S0 Fr0 k Δ lps x' T Q' →
+      Γc "lean__tc_whnf_core_cached" t3bbb tExpE (rt, tc, x, cr', cp', ca', ()) m' Q'
+        (fun _ _ _ _ => False))
+    (hRedRec : ∀ {H0 S0 Fr0 x x' T cr' cp' m' Q'}, invH H0 Fr0 Δ lps k m' →
+      LiveFootprint H0 S0 → S0 x → denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
+      (∀ r H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
+        (r ≠ 0#64 → FreshOwnedH H0 H1 S0 r ∧
+          ∃ r', denVOfHC InBound bud env oc lkenv lps v H1 Δ r r' ∧
+            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx x' r' T) →
+        Q' (r, ()) m'') →
+      Γc "lk_tc_reduce_recursor" t2ii t1 (tc, x, cr', cp', ()) m' Q' (fun _ _ _ _ => False))
+    (hQ : ExpDefEqPostH InBound bud env oc lkenv v invH H S Fr k Δ lps e' A Q) :
+    leanTcWhnfCoreApp Γc rt tc st pool e cr cp cache Q m :=
+  whnf_core_app_castB_betaSafe_wp hmE hl hext hv hm hfp hSe hd hlc hcoh htr heT
+    (fun hm' hfp' hS' hd' hT' hQ' => hWhnfCore hm' hfp' hS' hd' hT'
+      fun ok r err H1 m'' hbr1 hm1 hok => hQ' ok r err H1 m'' hbr1 hm1 fun h1 =>
+        let ⟨hfr, r', hdr', hdeq⟩ := hok h1
+        ⟨hfr, r', hdr', hdeq, fun doms body' argVs B hEq hle hTA => by
+          have hsp := (List.take_append_drop doms.length argVs).symm
+          have hlenT : doms.length = (argVs.take doms.length).length := by
+            simp [List.length_take, hle]
+          have hres := isDefEqCastB_beta_many_extra hmE hbeta hlenT (by rwa [← hEq, ← hsp])
+          rwa [← hEq, ← hsp] at hres⟩)
+    hWhnfCoreC hRedRec hQ
+
 end
 
 -- Direct `#assert_std3` on 100% of public declarations!
@@ -2354,6 +2432,7 @@ end
 #assert_std3 reduce_shiftLeft_castB_wp
 #assert_std3 reduce_bin_nat_pred_castB_wp
 #assert_std3 reduce_nat_castB_wp
+#assert_std3 whnf_core_app_castB_betaSafe_wp
 #assert_std3 whnf_core_app_castB_wp
 #assert_std3 quot_rec_castB_wp
 #assert_std3 mk_nullary_cnstr_castB_neSort_wp

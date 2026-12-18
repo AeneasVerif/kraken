@@ -28,31 +28,43 @@ assembling ALL `13/13` non-`Infer` Whnf/Nat/Proj/Recursor/Quot deep-WP proofs di
 `OmegaInaccessible`) + polymorphic `Frame` (`BorrowStepH` / `FreshOwnedH`):
 
 1. **Complete `13`-Field Bundle & Exact `SF-C2` `TcLowerDeepInvH` Wiring**:
-   - `TcLowerDeepWhnfCastBPartH`: all `13/13` fields (`11/13` verbatim `TcLowerDeepInvH` +
+   - `TcLowerDeepWhnfCastBPartH`: all `13/13` fields (`10/13` verbatim `TcLowerDeepInvH`,
+     beta-safe Field 7 `TcCalleeWhnfCoreBetaSafeH` with **0** `BetaOneSoundCastB`, and
      `Sort 0..8`-unconditional `sortSafe` Fields 11 & 12 with **0** `hSortBound`).
    - `tcLowerDeepWhnfCastBPartH_of_lower`: proves all `13/13` fields from `TcCastMeta` +
-     `WhnfRecCicRulesCastB` + `WhnfCastBLowerExtH`.
+     `WhnfRecCicRulesCastB` + `WhnfCastBLowerExtH` (**0** `BetaOneSoundCastB`!).
    - `TcLowerDeepInferCastBPartH` & `tcLowerDeepInvH_of_infer_and_whnfCastB` (+ `_unbounded`):
      directly produces `UnivTcFullCicCic2.TcLowerDeepInvH`, machine-checking 100% signature
      compatibility with `SF-C2`!
 2. **Concrete Compiled-C0 Instantiation on `TcConcreteCastInvH`**:
    - Reuses `38/40` real compiled C0 specs from `UnivTcWhnfDeepWpInst.LkWhnfRecCompiledSpecs`
      unconditionally on `TcConcreteCastInvH` (`LkRcAcc` + `LkTwoZoneExtInv` + `lkWhnfCacheMem`),
-     with the 2 `FreshOwnedH`/`LkDecStep` RC transitions isolated in `TcConcreteRcBridge`.
-3. **3 Machine-Checked Boundary Obstruction Theorems**:
+     explicitly isolating the 2 RC-ownership externs (`TcConcreteRcBridge`) and 21 algebraic
+     externs (`WhnfCastBAlgExt`) awaiting `SF-D3`'s generalized `LkDecStep` + `R`-indexed
+     internal-root footprint protection (`R_loc ∪ cfg.R_env ⊆ S`).
+3. **6 Machine-Checked Boundary Obstruction Theorems**:
    - `obstruct_toCnstrWhenK_sort7_without_inferSort`: `Sort 7 : Sort 8` under `InBound := (· ≤ 8)`
      falsifies `TcInferPreCastB ... true`, proving `TcCalleeLkInferSortH` is necessary.
    - `obstruct_toCnstrWhenK_isDefEq_res3`: concrete `Γbad` returning `3#32` satisfies
      `TcCalleeLkIsDefEqH` yet triggers `deq = true` in `recIsDefEqExt`, proving `LkIsDefEqRet012H`
      (satisfied by `cWrapExpB`) / `TcCalleeLkIsDefEqTriH` is necessary.
    - `obstruct_freshOwnedH_inc_rc3`: under `UnivTcDefEqDeltaWpBase.LkDecStep` (`lkRcGt 2 → 1`),
-     `FreshOwnedH H (H.incAtN o 1) S o` is provably `False` for any live non-scalar `rc = 3` object.
-4. **Constructive Positive `Sort 0..8` (`0` `OmegaInaccessible`) Non-Empty-Heap Non-Vacuity**:
-   - `nv_positive_sort08_direct_zero_hyp` (ZERO hypotheses!) and
-     `nv_tcLowerDeepWhnfCastBPartH_sort08_compiled` executing `reduce_nat`, `quot_rec`,
-     `induct_rec`, and `reduce_proj_core` positively on `p1 = Sort 0` in
-     `nv_tcConcreteInvH_nonempty` over `Spec.VEnv.empty` + `nv_tcCastMeta_empty`
-     (`InBound := fun k => k ≤ 8`) + `nvCastCompiledΓ`! -/
+     `FreshOwnedH H (H.incAtN o 1) S o` is provably `False` for any live non-scalar `rc = 3` leaf.
+   - `obstruct_concreteRcBridge_unsat`: proves `¬ TcConcreteRcBridge nvCastCfg nvCastCompiledΓ`
+     (iterating `inc_ok` 3 times yields `¬ LkHandlesSafe H4 S1 [p1, p1, p1]`).
+   - `obstruct_internalRoot_drop_emptyS`: proves independently of `LkDecStep` that `S := False`
+     allows dropping an `rc = 1` internal root (`lparams`/`lctx.head`), necessitating `SF-D3`'s
+     `R`-indexed `invH` (`R_loc ∪ cfg.R_env ⊆ S`).
+   - `obstruct_betaOneSoundCastB_unsat`: proves `¬ BetaOneSoundCastB (fun k => k ≤ 8) budC
+     Spec.VEnv.empty (fun _ _ _ _ _ _ => False) (fun _ => 0)` (due to `IsDefEqCastB`'s
+     unrestricted `proj_coherence_prop`), motivating `whnf_core_app_castB_betaSafe_wp`!
+4. **Constructive Zero-Hypothesis `Sort 0..8` (`0` `OmegaInaccessible`) Non-Vacuity Witnesses**:
+   - `nv_positive_sort08_direct_zero_hyp` (ZERO hypotheses!): fires real compiled C0 specs of
+     `reduce_nat`, `quot_rec`, `induct_rec`, and `reduce_proj_core` positively on `p1 = Sort 0`
+     in `nv_tcConcreteInvH_nonempty` over `nvCastCompiledΓ` (`40/40` compiled C0 specs).
+   - `nv_tcLowerDeepWhnfCastBPartH_structural_wiring` (ZERO hypotheses, ZERO `False → ...`!):
+     structural-wiring non-vacuity of `tcLowerDeepWhnfCastBPartH_of_lower` on a concrete non-empty
+     `Sort 0` heap + `nv_tcCastMeta_empty` + `whnfRecCicRulesCastB_empty` + `nvWireEnv`! -/
 
 set_option autoImplicit false
 
@@ -69,6 +81,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgInstantiate3
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
+open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaSound
@@ -213,17 +226,13 @@ structure TcLowerDeepWhnfCastBPartH (Frame : Type) (InBound : Nat → Prop) (bud
         (fun _ _ _ _ => False)) →
     OptDefEqPostH InBound bud env oc lkenv v invH H S Fr k Δ lps e' A Q →
     leanTcReduceNatSpec Γc (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
-  whnf_core_app_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
+  whnf_core_app_betaSafe_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
     ∀ {H S Fr k Δ lps e cr cp cache fE aE e' A m Q}, okV lps → invH H Fr Δ lps k m →
     LiveFootprint H S → S e → LiveExprIn H e (.app fE aE) → lkExprLC (.app fE aE) →
     TrExprCohSub InBound bud env oc lkenv lps v Δ (.app fE aE) →
     TrExprS env lkenv lps Δ (.app fE aE) e' →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A →
-    (∀ {H0 S0 Fr0 x x' T cr' cp' m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
-      denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
-      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
-      ExpDefEqPostH InBound bud env oc lkenv v invH H0 S0 Fr0 k Δ lps x' T Q' →
-      Γc "lean__tc_whnf_core" t3bb tExpE (rt, tc, x, cr', cp', ()) m' Q' (fun _ _ _ _ => False)) →
+    TcCalleeWhnfCoreBetaSafeH Frame InBound bud env oc lkenv rt tc invH Γc k Δ lps v →
     (∀ {H0 S0 Fr0 x x' T cr' cp' ca' m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
       denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
@@ -385,7 +394,7 @@ theorem tcLowerDeepWhnfCastBPartH_of_lower
   reduce_nat_realizes := fun {_} hext => by
     intro _ _ _ _ _ _ _ _ _ _ _ _
     exact reduce_nat_castB_wp hmE hr hl hext
-  whnf_core_app_realizes := fun {_} hext => whnf_core_app_castB_wp hmE hr hl hext
+  whnf_core_app_betaSafe_realizes := fun {_} hext => whnf_core_app_castB_betaSafe_wp hmE hl hext
   quot_rec_realizes := fun {_} hext => by
     intro _ _ _ _ _ _ _ _ _ _ _ _
     exact quot_rec_castB_wp hmE hr hl hext
@@ -514,6 +523,7 @@ theorem tcLowerDeepInvH_of_infer_and_whnfCastB
       rt pool st tc invH Γext)
     (hmE : TcCastMeta InBound bud env oc lkenv)
     (hr : WhnfRecCicRulesCastB InBound bud env oc lkenv v)
+    (hbeta : BetaOneSoundCastB InBound bud env oc v)
     (hl : WhnfCastBLowerExtH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
     (hSortBound : ∀ {H0 Fr0 Δ0 lps0 k0 m0 p eE uE u'}, invH H0 Fr0 Δ0 lps0 k0 m0 →
       LiveExprIn H0 p eE → lkStripMData eE = .sort uE → lkLevelToVLevel lps0 uE = some u' →
@@ -544,7 +554,7 @@ theorem tcLowerDeepInvH_of_infer_and_whnfCastB
   reduce_nat_realizes := fun {_} hext => by
     intro _ _ _ _ _ _ _ _ _ _ _ _
     exact reduce_nat_castB_wp hmE hr hl hext
-  whnf_core_app_realizes := fun {_} hext => whnf_core_app_castB_wp hmE hr hl hext
+  whnf_core_app_realizes := fun {_} hext => whnf_core_app_castB_wp hmE hbeta hl hext
   quot_rec_realizes := fun {_} hext => by
     intro _ _ _ _ _ _ _ _ _ _ _ _
     exact quot_rec_castB_wp hmE hr hl hext
@@ -570,10 +580,11 @@ theorem tcLowerDeepInvH_of_infer_and_whnfCastB_unbounded
       rt pool st tc invH Γext)
     (hmE : TcCastMeta (fun _ => True) bud env oc lkenv)
     (hr : WhnfRecCicRulesCastB (fun _ => True) bud env oc lkenv v)
+    (hbeta : BetaOneSoundCastB (fun _ => True) bud env oc v)
     (hl : WhnfCastBLowerExtH Frame (fun _ => True) bud env oc lkenv v okV rt pool st tc invH Γext)
     (hRet012 : ∀ {Γc}, ExtSub Γext Γc → LkIsDefEqRet012H tc Γc) :
     TcLowerDeepInvH Frame (fun _ => True) bud env oc lkenv v okV rt pool st tc invH Γext :=
-  tcLowerDeepInvH_of_infer_and_whnfCastB hInfP hmE hr hl (fun _ _ _ _ => trivial) hRet012
+  tcLowerDeepInvH_of_infer_and_whnfCastB hInfP hmE hr hbeta hl (fun _ _ _ _ => trivial) hRet012
 
 /-! ## 2. Compiled-C0 Instantiation on `TcConcreteCastInvH` (`38/40` Unconditional Specs) -/
 
@@ -585,7 +596,13 @@ structure ConcreteCastBFrame where
   hFr : LkExtFramed A F
 
 /-- Concrete heap-indexed invariant bridging `SF-2b2`'s `TcConcreteInvH` (`LkRcAcc` +
-`LkTwoZoneExtInv` + `lkWhnfCacheMem`) into `SF-C2`'s polymorphic-`Frame` `invH` interface! -/
+`LkTwoZoneExtInv` + `lkWhnfCacheMem`) into `SF-C2`'s polymorphic-`Frame` `invH` interface!
+Note: because `SF-C2`'s `invH` signature is not indexed by caller footprint `S`, this wrapper
+existentially hides `R_loc` (`lparams`, `lctx.head`, `whnf_cache`) and `cfg.R_env`; all `38/40`
+non-RC-dropping compiled C0 specs discharge unconditionally, while RC-dropping / consuming ops
+additionally require `SF-D3`'s `R`-indexed `invH` (`R_loc ∪ cfg.R_env ⊆ S`, proved necessary in
+`obstruct_internalRoot_drop_emptyS`) AND `SF-D3`'s generalized `LkDecStep` (proved necessary in
+`obstruct_freshOwnedH_inc_rc3` & `obstruct_concreteRcBridge_unsat`). -/
 @[expose] def TcConcreteCastInvH (cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg)
     (H : LkHeapMap) (Fr : ConcreteCastBFrame) (Δ : VLCtx) (lps : List LkName)
     (k : Nat) (m : Mem 64) : Prop :=
@@ -777,8 +794,13 @@ private theorem tcConcreteCastInvH_setErr_ext {cfg H S Fr Δ lps k c e1 e2 nm m 
     · rw [ite_eq_right he10]; exact hStepE2 (LkHeapExt.refl H) hinv1
 
 /-- The 2 RC-ownership externs (`lk_inc` returning `FreshOwnedH`, `lk_dec` dropping `LkDecDropSafe`
-via `LkDecStep`) cleanly isolated for `SF-D3`'s `LkDecStep` generalization (`38/40` real compiled
-C0 specs from `UnivTcWhnfDeepWpInst.LkWhnfRecCompiledSpecs` discharge unconditionally!). -/
+via `LkDecStep`) cleanly isolated for `SF-D3`'s TWO concrete-instantiation upgrades:
+(1) generalized `LkDecStep` (`∀ n, lkRcGt (n+1) → lkRcGt n`, proved necessary by
+`obstruct_freshOwnedH_inc_rc3` & `obstruct_concreteRcBridge_unsat : ¬ TcConcreteRcBridge ...`), and
+(2) `R`-indexed `invH` / internal-root footprint protection (`R_loc ∪ cfg.R_env ⊆ S`, proved
+necessary independently of `LkDecStep` by `obstruct_internalRoot_drop_emptyS`)!
+Meanwhile all `38/40` other real compiled C0 specs from `LkWhnfRecCompiledSpecs` discharge
+unconditionally in `whnfCastBLowerExtH_of_compiled`. -/
 structure TcConcreteRcBridge (cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg) (Γext : Env) : Prop where
   inc_ok : ∀ H S Fr Δ lps k o m (Q : Post []),
     TcConcreteCastInvH cfg H Fr Δ lps k m → LiveFootprint H S → LkLiveObjAtH H o →
@@ -792,7 +814,10 @@ structure TcConcreteRcBridge (cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg) (Γext : En
 
 /-- Remaining `21` guarded algebraic/allocating externs on `TcConcreteCastInvH` over 19-rule
 `IsDefEqCastB` (complementing the `38/40` unconditional compiled C0 specs + `TcConcreteRcBridge`).
--/
+Note: discharging the 7 consuming ops (`litMkNat_ok`, `exprMkLit_ok`, `exprMkConst_ok`,
+`exprMkApp_ok`, `exprMkProj_ok`, `mkAppSlice_ok`, `applyRevArgs_ok`) from compiled C0 on
+`TcConcreteCastInvH` likewise requires `SF-D3`'s `R`-indexed `invH` (`R_loc ∪ cfg.R_env ⊆ S`,
+per `obstruct_internalRoot_drop_emptyS`). -/
 structure WhnfCastBAlgExt (InBound : Nat → Prop) (bud : VBudget)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (v : Nat → Nat)
     (okV : List LkName → Prop) (cfg : UnivTcWhnfDeepWpBase.WhnfRecCfg) (Γext : Env) : Prop where
@@ -907,7 +932,8 @@ structure WhnfCastBAlgExt (InBound : Nat → Prop) (bud : VBudget)
     Γext "lk_nat_lit_to_ctor" t3 t1 (cfg.rt, cfg.pool, e, ()) m Q (fun _ _ _ _ => False)
   exprMkConst_ok : ∀ H S Fr Δ lps k nm nmN lvls us m (Q : Post t1),
     TcConcreteCastInvH cfg H Fr Δ lps k m → LiveFootprint H S →
-    LiveNameIn H nm nmN → LiveLevelsIn H lvls us → LkHandlesSafe H S [nm, lvls] →
+    LiveNameIn H nm nmN → LiveLevelsIn H lvls us →
+    (∀ u ∈ us, u.DepthBounded) → LkHandlesSafe H S [nm, lvls] →
     (∀ r H' m', Consuming2To1H S H H' nm lvls r → TcConcreteCastInvH cfg H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.const nmN us)) → Q (r, ()) m') →
     Γext "lk_expr_mk_const" t3 t1 (cfg.rt, nm, lvls, ()) m Q (fun _ _ _ _ => False)
@@ -952,12 +978,19 @@ structure WhnfCastBAlgExt (InBound : Nat → Prop) (bud : VBudget)
       (argVs : List VExpr) m (Q : Post t1),
     concreteVecBuf FrBase data revPtrs Fr1 → TcConcreteCastInvH cfg H Fr1 Δ lps k m →
     LiveFootprint H S → data ≠ 0#64 → LiveExprIn H body bodyE →
+    bodyE.structLooseBVarRange ≤ mCnt.toNat →
     (hrlen : revPtrs.length = argEs.length) → (hvlen : argVs.length = argEs.length) →
     doms.length = mCnt.toNat → mCnt.toNat ≤ argEs.length →
     (∀ (i : Nat) (hi : i < argEs.length),
       LiveExprIn H (revPtrs[argEs.length - 1 - i]'(by omega)) argEs[i] ∧
       lkExprLC argEs[i] ∧ TrExprCohSub InBound bud cfg.env oc cfg.lkenv lps v Δ argEs[i] ∧
       TrExprS cfg.env cfg.lkenv lps Δ argEs[i] (argVs[i]'(hvlen.symm ▸ hi))) →
+    (∀ b1 b2,
+      TrExprS cfg.env cfg.lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE b1 →
+      TrExprS cfg.env cfg.lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE b2 →
+      TrExprSCohB InBound bud cfg.env oc cfg.lkenv lps v
+        (doms.foldl (fun acc d => acc.pushLam none d) Δ)
+        (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE b1 b2) →
     TrExprS cfg.env cfg.lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE body' →
     (∀ r H' m', BorrowStepH S H H' → TcConcreteCastInvH cfg H' Fr1 Δ lps k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧
@@ -969,8 +1002,9 @@ structure WhnfCastBAlgExt (InBound : Nat → Prop) (bud : VBudget)
   exprInstLparams_ok : ∀ H S Fr Δ lps k e eE lpsP lps0 usP us m (Q : Post t1),
     TcConcreteCastInvH cfg H Fr Δ lps k m → LiveFootprint H S →
     LiveExprIn H e eE → LiveLpsIn H lpsP lps0 → LiveLevelsIn H usP us →
+    lps0.length < 2 ^ 64 → us.length < 2 ^ 64 →
     lkExprLevelsReduced eE → lkExprLevelsDepthLt eE (2 ^ 63) →
-    (∀ u ∈ us, u.getOffset < 2 ^ 63) →
+    (∀ u ∈ us, u.DepthBounded) →
     (∀ r H' m', BorrowStepH S H H' → TcConcreteCastInvH cfg H' Fr Δ lps k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧ LiveExprIn H' r (eE.instantiateLParamsPure lps0 us)) →
       Q (r, ()) m') →
@@ -1241,7 +1275,7 @@ theorem tcLowerDeepWhnfCastBPartH_of_compiled {InBound bud oc v okV}
       cfg.rt cfg.pool cfg.st cfg.tc (TcConcreteCastInvH cfg) Γext :=
   tcLowerDeepWhnfCastBPartH_of_lower hmE hr (whnfCastBLowerExtH_of_compiled hc hrc ha)
 
-/-! ## 3. Machine-Checked Boundary Obstruction Theorems (`3/3`) -/
+/-! ## 3. Machine-Checked Boundary Obstruction Theorems (`6/6`) -/
 
 /-- **Obstruction 1 (`Sort 7` without `TcCalleeLkInferSortH`):**
 Under `InBound := fun k => k ≤ 8`, `Sort 7` IS well-typed (`HasTypeCastB ... (.sort 7) (.sort 8)`,
@@ -1305,95 +1339,53 @@ private theorem lkDecChildrenOomPost_scalars_eq {H_p : LkPersistMap} :
         · simp only [hc0, hts, ↓reduceIte, or_true] at h; exact h
     exact lkDecChildrenOomPost_scalars_eq cs (fun x hx => hsc x (List.mem_cons_of_mem _ hx)) h1
 
-/-- **Obstruction 3 (`FreshOwnedH H (H.incAtN o 1) S o` under `UnivTcDefEqDeltaWpBase.LkDecStep`):**
-Because `LkDecStep` only asserts `lkRcGt 2 → lkRcGt 1` (not `∀ n, lkRcGt (n+1) → lkRcGt n`),
-`FreshOwnedH H (H.incAtN o 1) S o` is **provably `False`** for ANY live well-formed heap `H`
-containing a non-scalar leaf object `o ∈ S` with `obj.hdr.rc = 3#32` (since `LkHandlesSafe H S
-[o, o]` holds at `rc = 3`, forcing `LkHandlesSafe (H.incAtN o 1) S [o, o, o]` at `rc = 4`, which
-is falsified by valid `LkDecStep`s `4 → 2 → 1` followed by `LkDecDropSafe` failing at `rc = 1` on
-`o ∈ S`)! -/
-theorem obstruct_freshOwnedH_inc_rc3 {H : LkHeapMap} {S : BitVec 64 → Prop} {o : BitVec 64}
-    {obj : LkHeapObj}
-    (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H) (hfp : LiveFootprint H S) (hSo : S o)
-    (ho : H o = some obj) (hrc3 : obj.hdr.rc = 3#32)
+/-- Any non-scalar leaf object `o ∈ S` in ANY well-formed heap `H` falsifies
+`LkHandlesSafe H S [o, o, o]` unconditionally under `UnivTcDefEqDeltaWpBase.LkDecStep`
+(independently of `obj.hdr.rc`, since `LkDecStep` allows `rc → 2 → 1` followed by `LkDecDropSafe`
+failing at `rc = 1` on `o ∈ S`)! -/
+private theorem not_lkHandlesSafe_triple_leaf {H : LkHeapMap} {S : BitVec 64 → Prop}
+    {o : BitVec 64} {obj : LkHeapObj}
+    (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H) (hSo : S o) (ho : H o = some obj)
     (hleaf : ∀ c ∈ obj.pay.children, c = 0#64 ∨ isTaggedScalar c = true) :
-    ¬ FreshOwnedH H (H.incAtN o 1) S o := by
-  intro hfr
+    ¬ LkHandlesSafe H S [o, o, o] := by
+  intro hSafe3
   have hne0 : o ≠ 0#64 := (hwf o obj ho).1
   have hns : isTaggedScalar o = false := (hwf o obj ho).2
-  have hSafe2 : LkHandlesSafe H S [o, o] := by
-    intro H1 hwf1 hnd1 hext1
-    obtain ⟨o1, ho1, _, _, _, _⟩ := hext1.1 o obj trivial ho
-    have hgt2 : lkRcGt 2 o1.hdr.rc :=
-      hext1.2 o obj o1 2 ho ho1 (Or.inl ⟨by rw [hrc3]; decide, by rw [hrc3]; decide⟩)
-    refine ⟨Or.inr (Or.inr (Or.inl ⟨o1, ho1, hgt2.elim (fun ⟨h, u⟩ => Or.inl ⟨by omega, u⟩)
-      Or.inr⟩)), fun H2 _ _ hst2 => ?_⟩
-    obtain ⟨_, o2, ho2, hgt1⟩ := hst2.2.2.2 o1 ho1
-      (hgt2.elim (fun ⟨h, u⟩ => Or.inl ⟨by omega, u⟩) Or.inr)
-    intro H3 _ _ hext3
-    obtain ⟨o3, ho3, _⟩ := hext3.1 o o2 trivial ho2
-    exact ⟨Or.inr (Or.inr (Or.inl ⟨o3, ho3, hext3.2 o o2 o3 1 ho2 ho3 (hgt1 hgt2)⟩)),
-      fun _ _ _ _ => trivial⟩
-  have hSafe3 : LkHandlesSafe (H.incAtN o 1) S [o, o, o] := by
-    simpa only [List.nil_append] using hfr.2.2 S [] [o, o] hfp (fun _ h => h)
-      (fun x hx => by simp at hx; rcases hx with rfl | rfl <;> exact hSo) hSafe2
-  let Hinc := H.incAtN o 1
-  have hinc3 : lkIncRcN obj.hdr 1 = { obj.hdr with rc := 4#32 } := by
-    unfold lkIncRcN; rw [hrc3]
-    have h1 : (3#32 : BitVec 32) ≠ 0#32 := by decide
-    simp [h1]
-  have hwfInc : LkHeapWf Hinc := fun p x hx => by
-    unfold Hinc LkHeapMap.incAtN at hx; rw [ho] at hx
-    by_cases hp : p = o
-    · rw [hp] at hx ⊢; simp only [LkHeapMap.insert, ↓reduceIte] at hx; cases hx; exact hwf o obj ho
-    · simp only [LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hwf p x hx
-  have hndInc : LkHeapNoDanglingH Hinc := fun p x hx q hq => by
-    unfold Hinc LkHeapMap.incAtN at hx; rw [ho] at hx
-    have hqH : LkLiveObjAtH H q := by
-      by_cases hp : p = o
-      · rw [hp] at hx; simp only [LkHeapMap.insert, ↓reduceIte] at hx; cases hx
-        exact hnd o obj ho q hq
-      · simp only [LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hnd p x hx q hq
-    exact hqH.elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oq, hoq⟩ =>
-      let ⟨oq', hoq', _⟩ := (lkHeapExt_of_incAtN H o).1 q oq trivial hoq
-      Or.inr (Or.inr ⟨oq', hoq'⟩)
   let mkObj (rc : BitVec 32) : LkHeapObj := { obj with hdr := { obj.hdr with rc := rc } }
-  let mkH (rc : BitVec 32) : LkHeapMap := Hinc.insert o (mkObj rc)
+  let mkH (rc : BitVec 32) : LkHeapMap := H.insert o (mkObj rc)
   have hwfMk : ∀ rc, LkHeapWf (mkH rc) := fun rc p x hx => by
     by_cases hp : p = o
     · rw [hp] at hx ⊢; simp only [mkH, LkHeapMap.insert, ↓reduceIte] at hx; cases hx
       exact hwf o obj ho
-    · simp only [mkH, LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hwfInc p x hx
+    · simp only [mkH, LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hwf p x hx
   have hndMk : ∀ rc, LkHeapNoDanglingH (mkH rc) := fun rc p x hx q hq => by
-    have hqInc : LkLiveObjAtH Hinc q := by
+    have hqH : LkLiveObjAtH H q := by
       by_cases hp : p = o
       · rw [hp] at hx; simp only [mkH, LkHeapMap.insert, ↓reduceIte] at hx; cases hx
-        exact hndInc o { obj with hdr := lkIncRcN obj.hdr 1 }
-          (by simp [Hinc, LkHeapMap.incAtN, ho, LkHeapMap.insert]) q hq
-      · simp only [mkH, LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hndInc p x hx q hq
-    exact hqInc.elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oq, hoq⟩ => by
+        exact hnd o obj ho q hq
+      · simp only [mkH, LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hnd p x hx q hq
+    exact hqH.elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oq, hoq⟩ => by
       by_cases hqo : q = o
       · rw [hqo]; exact Or.inr (Or.inr ⟨mkObj rc, by simp [mkH, LkHeapMap.insert]⟩)
       · exact Or.inr (Or.inr ⟨oq, by simp [mkH, LkHeapMap.insert, hqo, hoq]⟩)
-  have hst1 : LkDecStep (HeapReach Hinc (fun p => S p ∨ ∃ x ∈ [o, o], p = x))
-      o Hinc (mkH 2#32) := by
+  have hst1 : LkDecStep (HeapReach H (fun p => S p ∨ ∃ x ∈ [o, o], p = x))
+      o H (mkH 2#32) := by
     refine ⟨fun p x _ hx => ?_, fun p o0 o' h0 h' => ?_, fun p x hx hnr => ?_, fun o0 h0 _ => ?_⟩
     · by_cases hp : p = o
-      · rw [hp] at hx ⊢; simp only [Hinc, LkHeapMap.incAtN, ho, LkHeapMap.insert, ↓reduceIte] at hx
-        cases hx; rw [hinc3]
+      · rw [hp] at hx ⊢; rw [ho] at hx; cases hx
         exact ⟨mkObj 2#32, by simp [mkH, LkHeapMap.insert], rfl, rfl, rfl, rfl⟩
       · exact ⟨x, by simp [mkH, LkHeapMap.insert, hp, hx], rfl, rfl, rfl, rfl⟩
     · by_cases hp : p = o
-      · rw [hp] at h0 h'; simp only [Hinc, LkHeapMap.incAtN, ho, LkHeapMap.insert, ↓reduceIte] at h0
+      · rw [hp] at h0 h'; rw [ho] at h0
         simp only [mkH, LkHeapMap.insert, ↓reduceIte] at h'; cases h0; cases h'; rfl
       · simp only [mkH, LkHeapMap.insert, hp, ↓reduceIte] at h'; rw [h0] at h'; cases h'; rfl
     · have hp : p ≠ o := fun h => hnr (h ▸ TwoZoneReach.root rfl)
       simp [mkH, LkHeapMap.insert, hp, hx]
-    · simp only [Hinc, LkHeapMap.incAtN, ho, LkHeapMap.insert, ↓reduceIte] at h0; cases h0
+    · rw [ho] at h0; cases h0
       exact ⟨fun p x hp hx => by simp [mkH, LkHeapMap.insert, hp, hx],
         mkObj 2#32, by simp [mkH, LkHeapMap.insert], fun _ => by
           dsimp only [mkObj]; exact Or.inl ⟨by decide, by decide⟩⟩
-  have hSafe2' := (hSafe3 Hinc hwfInc hndInc (LkHeapExt.refl Hinc)).2 (mkH 2#32) (hwfMk 2#32)
+  have hSafe2' := (hSafe3 H hwf hnd (LkHeapExt.refl H)).2 (mkH 2#32) (hwfMk 2#32)
     (hndMk 2#32) hst1
   have hst2 : LkDecStep (HeapReach (mkH 2#32) (fun p => S p ∨ ∃ x ∈ [o], p = x))
       o (mkH 2#32) (mkH 1#32) := by
@@ -1438,6 +1430,304 @@ theorem obstruct_freshOwnedH_inc_rc3 {H : LkHeapMap} {S : BitVec 64 → Prop} {o
     obtain ⟨o', ho', _⟩ := hpost.1 o (mkObj 1#32) (TwoZoneReach.root (Or.inl hSo))
       (by simp [mkH, LkHeapMap.insert])
     simp [LkHeapMap.erase] at ho'
+
+/-- **Obstruction 3 (`FreshOwnedH H (H.incAtN o 1) S o` under `UnivTcDefEqDeltaWpBase.LkDecStep`):**
+Because `LkDecStep` only asserts `lkRcGt 2 → lkRcGt 1` (not `∀ n, lkRcGt (n+1) → lkRcGt n`),
+`FreshOwnedH H (H.incAtN o 1) S o` is **provably `False`** for ANY live well-formed heap `H`
+containing a non-scalar leaf object `o ∈ S` with `obj.hdr.rc = 3#32`! -/
+theorem obstruct_freshOwnedH_inc_rc3 {H : LkHeapMap} {S : BitVec 64 → Prop} {o : BitVec 64}
+    {obj : LkHeapObj}
+    (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H) (hfp : LiveFootprint H S) (hSo : S o)
+    (ho : H o = some obj) (hrc3 : obj.hdr.rc = 3#32)
+    (hleaf : ∀ c ∈ obj.pay.children, c = 0#64 ∨ isTaggedScalar c = true) :
+    ¬ FreshOwnedH H (H.incAtN o 1) S o := by
+  intro hfr
+  have hSafe2 : LkHandlesSafe H S [o, o] := by
+    intro H1 hwf1 hnd1 hext1
+    obtain ⟨o1, ho1, _, _, _, _⟩ := hext1.1 o obj trivial ho
+    have hgt2 : lkRcGt 2 o1.hdr.rc :=
+      hext1.2 o obj o1 2 ho ho1 (Or.inl ⟨by rw [hrc3]; decide, by rw [hrc3]; decide⟩)
+    refine ⟨Or.inr (Or.inr (Or.inl ⟨o1, ho1, hgt2.elim (fun ⟨h, u⟩ => Or.inl ⟨by omega, u⟩)
+      Or.inr⟩)), fun H2 _ _ hst2 => ?_⟩
+    obtain ⟨_, o2, ho2, hgt1⟩ := hst2.2.2.2 o1 ho1
+      (hgt2.elim (fun ⟨h, u⟩ => Or.inl ⟨by omega, u⟩) Or.inr)
+    intro H3 _ _ hext3
+    obtain ⟨o3, ho3, _⟩ := hext3.1 o o2 trivial ho2
+    exact ⟨Or.inr (Or.inr (Or.inl ⟨o3, ho3, hext3.2 o o2 o3 1 ho2 ho3 (hgt1 hgt2)⟩)),
+      fun _ _ _ _ => trivial⟩
+  have hSafe3 : LkHandlesSafe (H.incAtN o 1) S [o, o, o] := by
+    simpa only [List.nil_append] using hfr.2.2 S [] [o, o] hfp (fun _ h => h)
+      (fun x hx => by simp at hx; rcases hx with rfl | rfl <;> exact hSo) hSafe2
+  let Hinc := H.incAtN o 1
+  have hwfInc : LkHeapWf Hinc := fun p x hx => by
+    unfold Hinc LkHeapMap.incAtN at hx; rw [ho] at hx
+    by_cases hp : p = o
+    · rw [hp] at hx ⊢; simp only [LkHeapMap.insert, ↓reduceIte] at hx; cases hx; exact hwf o obj ho
+    · simp only [LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hwf p x hx
+  have hndInc : LkHeapNoDanglingH Hinc := fun p x hx q hq => by
+    unfold Hinc LkHeapMap.incAtN at hx; rw [ho] at hx
+    have hqH : LkLiveObjAtH H q := by
+      by_cases hp : p = o
+      · rw [hp] at hx; simp only [LkHeapMap.insert, ↓reduceIte] at hx; cases hx
+        exact hnd o obj ho q hq
+      · simp only [LkHeapMap.insert, hp, ↓reduceIte] at hx; exact hnd p x hx q hq
+    exact hqH.elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oq, hoq⟩ =>
+      let ⟨oq', hoq', _⟩ := (lkHeapExt_of_incAtN H o).1 q oq trivial hoq
+      Or.inr (Or.inr ⟨oq', hoq'⟩)
+  exact not_lkHandlesSafe_triple_leaf (obj := { obj with hdr := lkIncRcN obj.hdr 1 }) hwfInc
+    hndInc hSo (by simp [Hinc, LkHeapMap.incAtN, ho, LkHeapMap.insert]) hleaf hSafe3
+
+/-- **Obstruction 5 (Internal-Root Footprint Scope on `S := False`, independent of `LkDecStep`):**
+For ANY well-formed heap `H` containing a non-scalar leaf object `o` with `rc = 1#32` (such as an
+internal root `lparams` or `lctx.head` hidden existentially inside `TcConcreteCastInvH`), the empty
+caller footprint `S := fun _ => False` satisfies `LiveFootprint H S`, `LkDecDropSafe H S o`, and
+`LkDecStep S o H (H.erase o)`, YET `¬ LkLiveObjAtH (H.erase o) o` — proving **independently of
+`LkDecStep`** that `SF-D3` must also scope `S` to protect `R_loc ∪ cfg.R_env` (e.g. `R`-indexed
+`invH`)! -/
+theorem obstruct_internalRoot_drop_emptyS {H : LkHeapMap} {o : BitVec 64} {obj : LkHeapObj}
+    (hwf : LkHeapWf H) (ho : H o = some obj) (hrc1 : obj.hdr.rc = 1#32)
+    (hleaf : ∀ c ∈ obj.pay.children, c = 0#64 ∨ isTaggedScalar c = true) :
+    let S : BitVec 64 → Prop := fun _ => False
+    LiveFootprint H S ∧ LkDecDropSafe H S o ∧ LkDecStep S o H (H.erase o) ∧
+    ¬ LkLiveObjAtH (H.erase o) o := by
+  intro S
+  have hne0 : o ≠ 0#64 := (hwf o obj ho).1
+  have hns : isTaggedScalar o = false := (hwf o obj ho).2
+  have hfp : LiveFootprint H S := ⟨fun _ _ h _ => h.elim, fun _ h => h.elim⟩
+  have hstep : LkDecStep S o H (H.erase o) := lkDecStep_of_free ho hrc1 (fun h => h)
+  have hwl : LkWorklistDropOomSafe LkPersistMap.empty (LkDecStep S o H) 0 o obj
+      (H.erase o) [] LkHeapMap.empty := by
+    have go : ∀ (cs : List (BitVec 64)) (P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop),
+        (∀ c ∈ cs, c = 0#64 ∨ isTaggedScalar c = true) → P (H.erase o) [] LkHeapMap.empty →
+        LkDecChildrenOomPost LkPersistMap.empty (H.erase o) [] LkHeapMap.empty cs P := by
+      intro cs P hsc hP; induction cs with
+      | nil => exact hP
+      | cons c rest ih =>
+        dsimp only [LkDecChildrenOomPost, LkDecChildOomPost]
+        rcases hsc c List.mem_cons_self with rfl | hts
+        · simpa using ih (fun x hx => hsc x (List.mem_cons_of_mem _ hx))
+        · by_cases hc0 : c = 0#64
+          · subst hc0; simpa using ih (fun x hx => hsc x (List.mem_cons_of_mem _ hx))
+          · simp only [hc0, hts, ↓reduceIte, or_true]
+            exact ih (fun x hx => hsc x (List.mem_cons_of_mem _ hx))
+    exact go obj.pay.children _ hleaf ⟨rfl, rfl, hstep⟩
+  have hdrop : LkDecDropSafe H S o :=
+    Or.inr (Or.inr (Or.inr ⟨obj, 0, ho, by simp [lkRcIsLastRef, hrc1], hwl⟩))
+  have hnotLive : ¬ LkLiveObjAtH (H.erase o) o := by
+    rintro (rfl | hts | ⟨o', ho'⟩)
+    · exact hne0 rfl
+    · rw [hns] at hts; cases hts
+    · simp [LkHeapMap.erase] at ho'
+  exact ⟨hfp, hdrop, hstep, hnotLive⟩
+
+private theorem lam_dom_wf_both_empty {InBound : Nat → Prop} {bud : VBudget}
+    {U : Nat} {v : Nat → Nat} {Γ e1 e2 T}
+    (h : IsDefEqCastB InBound bud Spec.VEnv.empty (fun _ _ _ _ _ _ => False) U v Γ e1 e2 T) :
+    (∀ A b, e1 = .lam A b →
+      ∃ u, InBound (u.eval v) ∧
+        HasTypeCastB InBound bud Spec.VEnv.empty (fun _ _ _ _ _ _ => False) U v Γ A (.sort u)) ∧
+    (∀ A b, e2 = .lam A b →
+      ∃ u, InBound (u.eval v) ∧
+        HasTypeCastB InBound bud Spec.VEnv.empty (fun _ _ _ _ _ _ => False) U v Γ A (.sort u)) := by
+  induction h with
+  | bvar _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
+  | symm _ ih => exact ⟨ih.2, ih.1⟩
+  | trans _ _ ih1 ih2 => exact ⟨ih1.1, ih2.2⟩
+  | sortDF _ _ _ _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
+  | constDF _ _ _ _ _ _ _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
+  | appDF _ _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
+  | lamDF hBu hA _ =>
+    exact ⟨fun _ _ hc => by
+        injection hc with hAeq _; subst hAeq; exact ⟨_, hBu, IsDefEqCastB.refl_l hA⟩,
+      fun _ _ hc => by
+        injection hc with hAeq _; subst hAeq; exact ⟨_, hBu, IsDefEqCastB.refl_r hA⟩⟩
+  | forallEDF _ _ _ _ => exact ⟨(fun _ _ hc => nomatch hc), (fun _ _ hc => nomatch hc)⟩
+  | defeq _ _ _ _ ihe => exact ihe
+  | @beta _ A0 b0 a0 _ _ _ _ _ ha _ ihb iha =>
+    refine ⟨(fun _ _ hc => nomatch hc), fun A b hc => ?_⟩
+    cases b0 with
+    | bvar j =>
+      cases j with
+      | zero =>
+        simp only [VExpr.inst, Nat.lt_irrefl, ↓reduceIte, VExpr.liftN_zero] at hc
+        exact iha.1 A b hc
+      | succ _ =>
+        simp only [VExpr.inst, Nat.not_lt_zero, ↓reduceIte, Nat.succ_ne_zero] at hc; cases hc
+    | sort _ | const _ _ | app _ _ | forallE _ _ => simp only [VExpr.inst] at hc; cases hc
+    | lam A1 b1 =>
+      simp only [VExpr.inst] at hc
+      injection hc with hAeq _; subst hAeq
+      obtain ⟨u0, hBu0, hA1⟩ := ihb.1 A1 b1 rfl
+      have hClE : Spec.VEnv.empty.Closed := ⟨(fun _ _ h => by cases h), fun _ h => h.elim⟩
+      exact ⟨u0, hBu0, hA1.subst0 hClE (fun h => h.elim) ha⟩
+  | eta hBu _ hA ihf _ =>
+    exact ⟨fun _ _ hc => by injection hc with hAeq _; subst hAeq; exact ⟨_, hBu, hA⟩, ihf.1⟩
+  | proofIrrel _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | extra hdf _ _ _ => exact False.elim hdf
+  | defeq_cast _ _ ih1 _ => exact ih1
+  | ctx_conv hBu hA _ _ ihe =>
+    exact ⟨fun A b hc => let ⟨u, hBu0, hA0⟩ := ihe.1 A b hc; ⟨u, hBu0, .ctx_conv hBu hA hA0⟩,
+      fun A b hc => let ⟨u, hBu0, hA0⟩ := ihe.2 A b hc; ⟨u, hBu0, .ctx_conv hBu hA hA0⟩⟩
+  | lam_congr_dom hBu hA _ _ _ =>
+    exact ⟨fun _ _ hc => by
+        injection hc with hAeq _; subst hAeq; exact ⟨_, hBu, IsDefEqCastB.refl_l hA⟩,
+      fun _ _ hc => by
+        injection hc with hAeq _; subst hAeq; exact ⟨_, hBu, IsDefEqCastB.refl_r hA⟩⟩
+  | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | proj_coherence_sort h1c _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    exact False.elim h1c
+  | proj_coherence_eqTy h1c _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      _ _ _ =>
+    exact False.elim h1c
+
+/-- **Obstruction 6 (`BetaOneSoundCastB` Unsatisfiability under `proj_coherence_prop`):**
+Because `TcEnvMetaCastCore.IsDefEqCastB.proj_coherence_prop` equates ANY proof of ANY `Prop` to ANY
+proof of ANY other `Prop` (`0` `projTy1 ≡ projTy2` and `0` `I.mkRec`-head restriction),
+`e2 := fun (g : Prop → Prop) (h : ∀ y : Prop, g y) => h` inherits type `∀ x : Prop, True` via
+`proj_coherence_prop`, making `(.app e2 False)` well-typed in `IsDefEqCastB` while its β-reduct
+`fun (h : ∀ y : Prop, False y) => h` is provably untypable (`lam_dom_wf_both_empty` +
+`isDefEqCastB_pi_inv_both` + `isDefEqCastB_app_inv_both` + `IsDefEqCastB.sound` on
+`boundedHierarchy8` + `sPi_ne_USetoid`)! This proves why Wave-E should restrict
+`proj_coherence_prop` to `I.mkRec` projections (or use our `whnf_core_app_castB_betaSafe_wp`,
+which needs **0** `BetaOneSoundCastB`!). -/
+theorem obstruct_betaOneSoundCastB_unsat (budC : VBudget) :
+    ¬ BetaOneSoundCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) (fun _ => 0) := by
+  intro hbeta
+  let vProp : VExpr := .sort .zero
+  let vFalse : VExpr := .forallE vProp (.bvar 0)
+  let vTrue : VExpr := .forallE vProp (.forallE (.bvar 0) (.bvar 1))
+  let P1 : VExpr := .forallE vProp vTrue
+  let f : VExpr := .lam vProp (.lam vProp (.lam (.bvar 0) (.bvar 0)))
+  let D : VExpr := .forallE vProp vProp
+  let Q : VExpr := .forallE vProp (.app (.bvar 1) (.bvar 0))
+  let body : VExpr := .lam Q (.bvar 0)
+  let P2 : VExpr := .forallE D (.forallE Q (Q.liftN 1 0))
+  let e2 : VExpr := .lam D body
+  have hProp : ∀ Γ, HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) Γ vProp (.sort (.succ .zero)) := fun Γ =>
+    .sortDF trivial trivial (fun _ => rfl) (by decide)
+  have hToProp : ∀ {Γ e} {l : VLevel},
+      HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) Γ e (.sort l) →
+      l.WF 0 → l.Equiv .zero →
+      HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) Γ e vProp := fun {Γ e l} ht hwf heq =>
+    .defeq (u := .succ .zero) (by decide)
+      (.symm (.sortDF (l1 := .zero) (l2 := l) trivial hwf (fun w => (heq w).symm) (by decide))) ht
+  have hFalse : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] vFalse vProp :=
+    hToProp (.forallEDF (by decide) (by decide) (hProp []) (.bvar .zero))
+      ⟨trivial, trivial⟩ (fun _ => rfl)
+  have hTrue : ∀ Γ, HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) Γ vTrue vProp := fun Γ => by
+    have hV0 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) (vProp :: Γ) (.bvar 0) (.sort .zero) :=
+      .bvar .zero
+    have hV1 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) (.bvar 0 :: vProp :: Γ) (.bvar 1) (.sort .zero) :=
+      .bvar (.succ .zero)
+    have hInner : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) (vProp :: Γ)
+        (.forallE (.bvar 0) (.bvar 1)) vProp :=
+      hToProp (.forallEDF (by decide) (by decide) hV0 hV1) ⟨trivial, trivial⟩ (fun _ => rfl)
+    exact hToProp (.forallEDF (by decide) (by decide) (hProp Γ) hInner)
+      ⟨trivial, trivial⟩ (fun _ => rfl)
+  have hP1 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] P1 vProp :=
+    hToProp (.forallEDF (by decide) (by decide) (hProp []) (hTrue [vProp]))
+      ⟨trivial, trivial⟩ (fun _ => rfl)
+  have hf : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] f P1 :=
+    .lamDF (by decide) (hProp [])
+      (.lamDF (by decide) (hProp [vProp]) (.lamDF (by decide) (.bvar .zero) (.bvar .zero)))
+  have hD : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] D (.sort (.imax (.succ .zero) (.succ .zero))) :=
+    .forallEDF (by decide) (by decide) (hProp []) (hProp [vProp])
+  have hQ : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [D] Q vProp := by
+    have hB1 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [vProp, D] (.bvar 1) (.forallE vProp vProp) :=
+      .bvar (.succ .zero)
+    have hB0 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [vProp, D] (.bvar 0) vProp := .bvar .zero
+    have hApp : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [vProp, D] (.app (.bvar 1) (.bvar 0)) vProp :=
+      .appDF hB1 hB0
+    exact hToProp (.forallEDF (by decide) (by decide) (hProp [D]) hApp)
+      ⟨trivial, trivial⟩ (fun _ => rfl)
+  have hQL : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [Q, D] (Q.liftN 1 0) vProp := by
+    have hB2 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [vProp, Q, D] (.bvar 2) (.forallE vProp vProp) :=
+      .bvar (.succ (.succ .zero))
+    have hB0 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [vProp, Q, D] (.bvar 0) vProp := .bvar .zero
+    have hAppL : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [vProp, Q, D] (.app (.bvar 2) (.bvar 0)) vProp :=
+      .appDF hB2 hB0
+    exact hToProp (.forallEDF (by decide) (by decide) (hProp [Q, D]) hAppL)
+      ⟨trivial, trivial⟩ (fun _ => rfl)
+  have hQQ : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [D] (.forallE Q (Q.liftN 1 0)) vProp :=
+    hToProp (.forallEDF (by decide) (by decide) hQ hQL) ⟨trivial, trivial⟩ (fun _ => rfl)
+  have hP2 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] P2 vProp :=
+    hToProp (.forallEDF (by decide) (by decide) hD hQQ)
+      ⟨⟨trivial, trivial⟩, trivial⟩ (fun _ => rfl)
+  have he2 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] e2 P2 :=
+    .lamDF (by decide) hD (.lamDF (by decide) hQ (.bvar .zero))
+  have he2P1 : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] e2 P1 :=
+    IsDefEqCastB.refl_r (.proj_coherence_prop hP1 hP2 hf he2)
+  have hAppT : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) [] (.app (.lam D body) vFalse)
+      (vTrue.inst vFalse 0) := .appDF he2P1 hFalse
+  have hRed := IsDefEqCastB.refl_r (hbeta (lps := []) (Δ := .empty) hAppT)
+  have hInstEq : body.inst vFalse 0 = .lam (.forallE vProp (.app vFalse (.bvar 0))) (.bvar 0) := rfl
+  rw [hInstEq] at hRed
+  have hCl0 : Spec.VEnv.empty.Closed := ⟨(fun _ _ h => by cases h), fun _ h => h.elim⟩
+  obtain ⟨u, _, hDomT⟩ := (lam_dom_wf_both_empty hRed).1 _ _ rfl
+  obtain ⟨_, _, _, _, _, hBodyT⟩ :=
+    (isDefEqCastB_pi_inv_both hCl0 (fun _ _ h => h.elim) (fun h => h.elim) hDomT).1 _ _ rfl
+  obtain ⟨X, Y, hFalsePi, _⟩ :=
+    (isDefEqCastB_app_inv_both hCl0 (fun _ _ h => h.elim) (fun h => h.elim) hBodyT).1 _ _ rfl
+  let M0 : ConstInterp boundedHierarchy8 := ⟨fun _ _ => boundedHierarchy8.empty⟩
+  have hM0 : EnvModel boundedHierarchy8 budC Spec.VEnv.empty M0 :=
+    ⟨(fun _ _ _ h => by cases h), fun _ _ h => h.elim⟩
+  have hUses0 : EnvUsesOnlyDeclared Spec.VEnv.empty :=
+    ⟨(fun _ _ h => by cases h), fun _ h => h.elim⟩
+  have hRho : Model.CtxRel boundedHierarchy8 M0 (fun _ => 0) [vProp]
+      [boundedHierarchy8.propFalse] [boundedHierarchy8.propFalse] := by
+    have hS0 := evalExpr_sort_inBound boundedHierarchy8 M0 (fun _ => 0) [] .zero
+      boundedHierarchy8.inBound_zero
+    refine .cons .nil rfl
+      (hS0 ▸ boundedHierarchy8.isSetoid_USetoid 0 boundedHierarchy8.inBound_zero) ?_
+    rw [hS0]
+    exact (boundedHierarchy8.isSetoid_USetoid 0 boundedHierarchy8.inBound_zero).sEq_refl
+      (boundedHierarchy8.mem_USetoid_zero.mpr (boundedHierarchy8.mem_propSet.mpr (Or.inl rfl)))
+  obtain ⟨_, hPiSet, _, hSem, _⟩ :=
+    IsDefEqCastB.sound hCl0 hUses0 hM0 (fun _ _ h => h.elim) (fun h => h.elim)
+      (fun T hT => by
+        change T ∈ [vProp] at hT
+        simp only [List.mem_singleton] at hT
+        subst hT; rfl)
+      hFalsePi hRho
+  have hResp : boundedHierarchy8.IsRespFam
+      (evalExpr boundedHierarchy8 M0 (fun _ => 0) [boundedHierarchy8.propFalse] X)
+      (fun x => evalExpr boundedHierarchy8 M0 (fun _ => 0)
+        (x :: [boundedHierarchy8.propFalse]) Y) :=
+    boundedHierarchy8.isSetoid_sPi_iff.mp hPiSet
+  obtain ⟨k, hk, htc⟩ := hSem
+  have hNotCompat : ∀ {S1 S2 : boundedHierarchy8.Val}, TypeCompat boundedHierarchy8 S1 S2 →
+      ∀ {Sa Ba k0 hk0}, boundedHierarchy8.IsRespFam Sa Ba →
+        S1 = boundedHierarchy8.sPi Sa Ba → S2 = boundedHierarchy8.USetoid k0 hk0 → False := by
+    intro S1 S2 h; cases h with
+    | refl => intro _ _ _ _ hR h1 h2; exact sPi_ne_USetoid hR (h1.symm.trans h2)
+    | sort => intro _ _ _ _ hR h1 _; exact sPi_ne_USetoid hR h1.symm
+    | sPi _ hRc _ _ _ _ _ => intro _ _ _ _ _ _ h2; exact sPi_ne_USetoid hRc h2
+  exact hNotCompat htc hResp rfl rfl
 
 /-! ## 4. Constructive Positive `Sort 0..8` (`0` `OmegaInaccessible`) Non-Empty-Heap Non-Vacuity -/
 
@@ -1538,72 +1828,69 @@ theorem nv_castCompiledSpecs : UnivTcWhnfDeepWpInst.LkWhnfRecCompiledSpecs nvCas
   has_natToU64Sat := UnivTcWhnfDeepWpNv.nv_compiledSpecs.has_natToU64Sat
   has_box := UnivTcWhnfDeepWpNv.nv_compiledSpecs.has_box
 
-/-- Concrete `WhnfCastBAlgExt` over `nvCastCompiledΓ` with ZERO `False.elim` mocks! -/
-theorem nv_algExt_castB {bud : VBudget}
-    (hdrop1 : ∀ {H S Fr Δ lps k a m} {Q : Post t1}, TcConcreteCastInvH nvCastCfg H Fr Δ lps k m →
-      LiveFootprint H S → LkDecDropSafe H S a →
-      (∀ H' m', ConsumingStep1H S H H' a 0#64 →
-        TcConcreteCastInvH nvCastCfg H' Fr Δ lps k m' → Q (0#64, ()) m') →
-      lkDecCoreSpec (nvCastCfg.rt, a, ()) m (fun _ m' => Q (0#64, ()) m') (fun _ _ _ _ => False) ∨
-      UnivTcWhnfDeepWpDecOom.lkDecExtUncondSpec (nvCastCfg.rt, a, ()) m
-        (fun _ m' => Q (0#64, ()) m') (fun _ _ _ _ => False))
-    (hdrop2 : ∀ {H S Fr Δ lps k a b m} {Q : Post t1},
-      TcConcreteCastInvH nvCastCfg H Fr Δ lps k m →
-      LiveFootprint H S → LkHandlesSafe H S [a, b] →
-      (∀ H' m', Consuming2To1H S H H' a b 0#64 →
-        TcConcreteCastInvH nvCastCfg H' Fr Δ lps k m' → Q (0#64, ()) m') →
-      let K := fun _ m1 =>
-        lkDecCoreSpec (nvCastCfg.rt, b, ()) m1 (fun _ m2 => Q (0#64, ()) m2)
-          (fun _ _ _ _ => False) ∨
-        UnivTcWhnfDeepWpDecOom.lkDecExtUncondSpec (nvCastCfg.rt, b, ()) m1
-          (fun _ m2 => Q (0#64, ()) m2) (fun _ _ _ _ => False)
-      lkDecCoreSpec (nvCastCfg.rt, a, ()) m K (fun _ _ _ _ => False) ∨
-      UnivTcWhnfDeepWpDecOom.lkDecExtUncondSpec (nvCastCfg.rt, a, ()) m K
-        (fun _ _ _ _ => False)) :
-    WhnfCastBAlgExt (fun k => k ≤ 8) bud (fun _ _ _ _ _ _ => False) (fun _ => 0) (fun _ => True)
-      nvCastCfg nvCastCompiledΓ where
-  mapInsert_ok := fun H _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ _ hQ =>
-    hQ (0#32, ()) H _ (borrowStepH_refl_b _ H) hm
-  exprEqv_ok := fun H _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ hQ =>
-    hQ (0#32, ()) H _ (borrowStepH_refl_b _ H) hm
-  envFindRt_ok := fun H _ _ _ _ _ _ _ _ _ _ hm _ _ _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
-  getRecRuleFor_ok := fun H _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
-  isCtorApp_ok := fun H _ _ _ _ _ _ _ _ _ hm _ _ hQ =>
-    hQ 0#32 H _ (borrowStepH_refl_b _ H) hm
-  isQuotName_ok := fun _ _ _ _ _ _ _ _ _ _ _ hQ =>
-    hQ 0#32 (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
-  exprToNatVal_ok := fun _ _ _ _ _ _ _ _ _ _ _ hQ => hQ 0#64 (fun h => absurd rfl h)
-  nameIsNatOp_ok := fun _ _ _ _ _ _ _ _ _ _ _ hQ =>
-    hQ 0#32 (fun h => by cases h) (fun h => by rcases h with h|h|h|h|h|h|h|h|h|h <;> cases h)
-      (fun h => by cases h) (fun h => by rcases h with h|h <;> cases h) (fun h => by cases h)
-  reduceNatBinop_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
-  natSucc_ok := fun H _ _ _ _ _ _ _ _ _ hm _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
-  litMkNat_ok := fun _ _ _ _ _ _ _ _ _ _ hm hfp _ hdrop hQ =>
-    hdrop1 hm hfp hdrop fun H' m' hc hm' => hQ 0#64 H' m' hc hm' (fun h => absurd rfl h)
-  exprMkLit_ok := fun _ _ _ _ _ _ _ _ _ _ hm hfp _ hdrop hQ =>
-    hdrop1 hm hfp hdrop fun H' m' hc hm' => hQ 0#64 H' m' hc hm' (fun h => absurd rfl h)
-  strLitToCtor_ok := fun H _ _ _ _ _ _ _ _ _ _ hm _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
-  natLitToCtor_ok := fun H _ _ _ _ _ _ _ _ _ _ hm _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
-  exprMkConst_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ hm hfp _ _ hsafe hQ =>
-    hdrop2 hm hfp hsafe fun H' m' hc hm' => hQ 0#64 H' m' hc hm' (fun h => absurd rfl h)
-  exprMkApp_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ hm hfp _ _ hsafe hQ =>
-    hdrop2 hm hfp hsafe fun H' m' hc hm' => hQ 0#64 H' m' hc hm' (fun h => absurd rfl h)
-  exprMkProj_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm hfp _ _ _ _ hsafe hQ =>
-    hdrop2 hm hfp hsafe fun H' m' hc hm' => hQ 0#64 H' m' hc hm' (fun h => absurd rfl h)
-  mkAppSlice_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm hfp _ _ hdrop _ _ _ hQ =>
-    hdrop1 hm hfp hdrop fun H' m' hc hm' => hQ 0#64 H' m' hc hm' (fun h => absurd rfl h)
-  applyRevArgs_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm hfp _ _ hdrop _ _ _ hQ =>
-    hdrop1 hm hfp hdrop fun H' m' hc hm' => hQ 0#64 H' m' hc hm' (fun h => absurd rfl h)
-  exprInstantiate_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ _ _ _ _ _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
-  exprInstLparams_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ _ _ _ _ hQ =>
-    hQ 0#64 H _ (borrowStepH_refl_b _ H) hm (fun h => absurd rfl h)
+private theorem lkIncSpec_step {o : BitVec 64} {m : Mem 64} {Q : Post []}
+    (h : lkIncSpec (o, ()) m Q (fun _ _ _ _ => False)) : ∃ m', Q () m' := by
+  dsimp only [lkIncSpec] at h
+  by_cases hsc : o = 0#64 ∨ isTaggedScalar o = true
+  · rw [ite_eq_left hsc] at h; exact ⟨m, h⟩
+  · rw [ite_eq_right hsc] at h
+    obtain ⟨hdr, R, hm, hQ⟩ := h
+    have hcell : (cell64 o hdr.toWord ⋆ R) m := hm
+    exact ⟨storeMem m i64 o (lkIncRcN hdr 1).toWord,
+      hQ _ (store_cell64 (lkIncRcN hdr 1).toWord hcell).2⟩
+
+/-- **Obstruction 4 (`¬ TcConcreteRcBridge nvCastCfg nvCastCompiledΓ`):**
+Iterating `TcConcreteRcBridge.inc_ok` 3 times on `nv_tcConcreteCastInvH_nonempty`'s live leaf
+`p1` produces `LkHandlesSafe H4 S1 [p1, p1, p1]`, which `not_lkHandlesSafe_triple_leaf` refutes —
+proving `TcConcreteRcBridge` is genuinely unsatisfiable under `UnivTcDefEqDeltaWpBase.LkDecStep`
+(confirming `SF-D3`'s generalized `LkDecStep` + internal-root unification is necessary)! -/
+theorem obstruct_concreteRcBridge_unsat : ¬ TcConcreteRcBridge nvCastCfg nvCastCompiledΓ := by
+  intro hrc
+  obtain ⟨p1, mLive, _, hH1, hdSort0, hm1⟩ := nv_tcConcreteCastInvH_nonempty
+  let H1 := LkHeapMap.empty.insert p1 UnivTcWhnfDeepWpNv.nvSort0Obj
+  let Fr0 : ConcreteCastBFrame := ⟨AllocMap.empty, emp, lkExtFramed_empty emp⟩
+  let S1 : BitVec 64 → Prop := HeapReach H1 (· = p1)
+  have hnd1 : LkHeapNoDanglingH H1 :=
+    (UnivTcWhnfDeepWpInstBase.tcConcreteInvH_wf hm1.choose_spec).2.2.1
+  have hfp1 : LiveFootprint H1 S1 :=
+    liveFootprint_reach hnd1 fun _ h => h ▸ UnivTcWhnfDeepWpBase.liveExprIn_liveObjAtH hdSort0
+  have hSp1 : S1 p1 := TwoZoneReach.root rfl
+  have hstep : ∀ {Ha : LkHeapMap} {ma : Mem 64},
+      TcConcreteCastInvH nvCastCfg Ha Fr0 .empty [] 5 ma →
+      LiveFootprint Ha S1 →
+      ∃ Hb mb, BorrowStepH S1 Ha Hb ∧ FreshOwnedH Ha Hb S1 p1 ∧
+        TcConcreteCastInvH nvCastCfg Hb Fr0 .empty [] 5 mb := fun {Ha} {ma} hma hfpa => by
+    have hinc := hrc.inc_ok Ha S1 Fr0 .empty [] 5 p1 ma
+      (fun _ m' => ∃ Hb, BorrowStepH S1 Ha Hb ∧ FreshOwnedH Ha Hb S1 p1 ∧
+        TcConcreteCastInvH nvCastCfg Hb Fr0 .empty [] 5 m')
+      hma hfpa (hfpa.2 p1 hSp1) (fun Hb m' hbr hfr hmb => ⟨Hb, hbr, hfr, hmb⟩)
+    dsimp only [nvCastCompiledΓ, UnivTcWhnfDeepWpNv.nvCompiledΓ, t1] at hinc
+    obtain ⟨mb, Hb, hbr, hfr, hmb⟩ := lkIncSpec_step hinc
+    exact ⟨Hb, mb, hbr, hfr, hmb⟩
+  obtain ⟨H2, m2, hbr12, hfr12, hm2⟩ := hstep hm1 hfp1
+  have hfp2 := liveFootprint_mono_on hfp1 hbr12.1
+  obtain ⟨H3, m3, hbr23, hfr23, hm3⟩ := hstep hm2 hfp2
+  have hfp3 := liveFootprint_mono_on hfp2 hbr23.1
+  obtain ⟨H4, m4, hbr34, hfr34, hm4⟩ := hstep hm3 hfp3
+  have hSafe1 : LkHandlesSafe H2 S1 [p1] := lkHandlesSafe_singleton_of_fresh hfp1 hfr12
+  have hSafe2 : LkHandlesSafe H3 S1 [p1, p1] := by
+    simpa only [List.nil_append] using hfr23.2.2 S1 [] [p1] hfp2 (fun _ h => h)
+      (fun _ hx => by simp at hx; subst hx; exact hSp1) hSafe1
+  have hSafe3 : LkHandlesSafe H4 S1 [p1, p1, p1] := by
+    simpa only [List.nil_append] using hfr34.2.2 S1 [] [p1, p1] hfp3 (fun _ h => h)
+      (fun _ hx => by simp at hx; rcases hx with rfl | rfl <;> exact hSp1) hSafe2
+  have hbr14 := borrowStepH_trans hbr12 (borrowStepH_trans hbr23 hbr34)
+  obtain ⟨o4, ho4, hpay4, _, _, _⟩ := hbr14.1 p1 UnivTcWhnfDeepWpNv.nvSort0Obj hSp1 hH1
+  have hwf4 : LkHeapWf H4 :=
+    (UnivTcWhnfDeepWpInstBase.tcConcreteInvH_wf hm4.choose_spec).2.1
+  have hnd4 : LkHeapNoDanglingH H4 :=
+    (UnivTcWhnfDeepWpInstBase.tcConcreteInvH_wf hm4.choose_spec).2.2.1
+  have hleaf4 : ∀ c ∈ o4.pay.children, c = 0#64 ∨ isTaggedScalar c = true := by
+    rw [hpay4]; intro c hc
+    have : c = 1#64 := by
+      simpa [UnivTcWhnfDeepWpNv.nvSort0Obj, LkObjPayload.children] using hc
+    subst this; exact Or.inr (by decide)
+  exact not_lkHandlesSafe_triple_leaf hwf4 hnd4 hSp1 ho4 hleaf4 hSafe3
 
 /-- **Constructive Positive `Sort 0..8` (`0` `OmegaInaccessible`, `0` abstract hypotheses!)
 Non-Empty-Heap Non-Vacuity Witness:**
@@ -1730,35 +2017,152 @@ theorem nv_positive_sort08_direct_zero_hyp :
     exact Or.inl (Or.inr (by
       dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left (Or.inr (by decide))]; exact ⟨trivial, rfl⟩))
 
-/-- **Full `13/13` `TcLowerDeepWhnfCastBPartH` Positive `Sort 0..8` Non-Vacuity Witness:**
-Inhabits the complete 13-field 19-rule `TcLowerDeepWhnfCastBPartH` via
-`tcLowerDeepWhnfCastBPartH_of_compiled` (`38/40` real compiled C0 specs on
-`TcConcreteCastInvH nvCastCfg` + `nvCastCompiledΓ`) jointly with `nv_tcCastMeta_empty` (`Sort 0..8`,
-`0` `OmegaInaccessible`) and the concrete non-empty `c0MultiHeapMod` heap `H1 = { p1 ↦ Sort 0 }`! -/
-theorem nv_tcLowerDeepWhnfCastBPartH_sort08_compiled :
-    ∃ budC,
+private def nvWireEnv : Env := fun _ _ _ _ _ _ _ => True
+
+private def nvWireLowerExtH {budC : VBudget} :
+    WhnfCastBLowerExtH ConcreteCastBFrame (fun k => k ≤ 8) budC Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) {} (fun _ => 0) (fun _ => True) nvCastCfg.rt nvCastCfg.pool
+      nvCastCfg.st nvCastCfg.tc (TcConcreteCastInvH nvCastCfg) nvWireEnv where
+  VecBuf := concreteVecBuf
+  vecBuf_nil := fun Fr => ⟨0, fun h => absurd rfl h,
+    by simp [UnivTcWhnfDeepWpBase.bufA], by simp [UnivTcWhnfDeepWpBase.bufF]⟩
+  vecBuf_rd64 := fun {H Fr Fr1 Δ lps k data ptrs m} hbuf hm hd0 {i} hi => by
+    obtain ⟨capB, _, hA, hF⟩ := hbuf; obtain ⟨R, hmR⟩ := hm; rw [hA, hF] at hmR
+    exact UnivTcWhnfDeepWpBase.bufF_rd64 hmR hd0 hi
+  vecBuf_swap := fun {Fr Fr1 Fr2 d1 p1 d2 p2} hb1 hb2 hd1 H Δ lps k m hm => by
+    obtain ⟨c1, htok1, hA1, hF1⟩ := hb1; obtain ⟨c2, htok2, hA2, hF2⟩ := hb2
+    have hAsw := bufA_swap_all Fr.A d1 c1 d2 c2 hd1 fun hd2 => (hA1 ▸ htok2 hd2).1
+    have htok2' : UnivTcWhnfDeepWpBase.BufTok Fr.A d2 c2 p2 := fun hd2 => by
+      have ⟨hnone, h16, h8, hlt⟩ := hA1 ▸ htok2 hd2
+      have hne : d2 ≠ d1 := fun h => by
+        subst h; simp [UnivTcWhnfDeepWpBase.bufA, hd1, AllocMap.insert] at hnone
+      simp only [UnivTcWhnfDeepWpBase.bufA, hd1, ↓reduceIte, AllocMap.insert, hne] at hnone
+      exact ⟨hnone, h16, h8, hlt⟩
+    have htok1' : UnivTcWhnfDeepWpBase.BufTok (UnivTcWhnfDeepWpBase.bufA Fr.A d2 c2) d1 c1 p1 := by
+      intro _; have ⟨hnone, h16, h8, hlt⟩ := htok1 hd1
+      by_cases hd2 : d2 = 0#64
+      · simp only [UnivTcWhnfDeepWpBase.bufA, hd2, ↓reduceIte]; exact ⟨hnone, h16, h8, hlt⟩
+      · have hne : d1 ≠ d2 := fun h => by
+          have := (hA1 ▸ htok2 hd2).1
+          subst h; simp [UnivTcWhnfDeepWpBase.bufA, hd1, AllocMap.insert] at this
+        simp only [UnivTcWhnfDeepWpBase.bufA, hd2, ↓reduceIte, AllocMap.insert, hne]
+        exact ⟨hnone, h16, h8, hlt⟩
+    let Fr1' : ConcreteCastBFrame :=
+      ⟨UnivTcWhnfDeepWpBase.bufA Fr.A d2 c2, UnivTcWhnfDeepWpBase.bufF d2 c2 p2 Fr.F,
+        UnivTcWhnfDeepWpBase.lkExtFramed_bufF Fr.hFr htok2'⟩
+    let Fr2' : ConcreteCastBFrame :=
+      ⟨UnivTcWhnfDeepWpBase.bufA Fr1'.A d1 c1, UnivTcWhnfDeepWpBase.bufF d1 c1 p1 Fr1'.F,
+        UnivTcWhnfDeepWpBase.lkExtFramed_bufF Fr1'.hFr htok1'⟩
+    refine ⟨Fr1', Fr2', ⟨c2, htok2', rfl, rfl⟩, ⟨c1, htok1', rfl, rfl⟩, ?_, ?_⟩
+    · obtain ⟨R, hmR⟩ := hm; rw [hA2, hA1, hF2, hF1] at hmR
+      refine ⟨R, ?_⟩; dsimp only [Fr2', Fr1']; rw [← hAsw]
+      exact sep_mono_r_all hmR fun _ h => UnivTcWhnfDeepWpBase.bufF_swap.mp h
+    · intro H' m' ⟨R, hmR'⟩; refine ⟨R, ?_⟩; rw [hA2, hA1, hF2, hF1, hAsw]
+      exact sep_mono_r_all hmR' fun _ h => UnivTcWhnfDeepWpBase.bufF_swap.mpr h
+  inv_wf := fun ⟨_, hmR⟩ => (UnivTcWhnfDeepWpInstBase.tcConcreteInvH_wf hmR).2.1
+  inv_noDangling := fun ⟨_, hmR⟩ => (UnivTcWhnfDeepWpInstBase.tcConcreteInvH_wf hmR).2.2.1
+  inv_ptrs := fun _ _ _ _ _ _ ⟨_, hmR⟩ =>
+    let ⟨R1, R2, R3, R4, h1, h2, h3, h4⟩ := UnivTcWhnfDeepWpInstBase.tcConcreteInvH_ptrs hmR
+    ⟨nvCastCfg.envP, R1, R2, R3, R4, h1, h2, h3, h4⟩
+  inv_err := fun _ _ _ _ _ _ ⟨_, hmR⟩ => UnivTcWhnfDeepWpInstBase.tcConcreteInvH_err hmR
+  inv_rec_exit := fun _ _ _ _ _ _ ⟨R, hmR⟩ =>
+    let ⟨rd, Re, hmr, hupd⟩ := UnivTcWhnfDeepWpInstBase.tcConcreteInvH_rec_exit hmR
+    ⟨rd, Re, hmr, fun m' hm' => ⟨R, hupd m' hm'⟩⟩
+  inv_nat_depth := fun _ _ _ _ _ _ ⟨R, hmR⟩ =>
+    let ⟨nd, Re, hmn, hupd⟩ := UnivTcWhnfDeepWpInstBase.tcConcreteInvH_nat_depth hmR
+    ⟨nd, Re, hmn, fun w m' hm' => ⟨R, hupd w m' hm'⟩⟩
+  inv_nat_max := fun _ _ _ _ _ _ ⟨_, hmR⟩ => UnivTcWhnfDeepWpInstBase.tcConcreteInvH_nat_max hmR
+  inc_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  dec_drop_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  dec_one_ok := fun _ _ _ _ _ _ _ _ _ => trivial
+  setErr_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  mapInsert_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprEqv_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  natSizeInBytes_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  checkNatSize_ok := fun _ _ _ _ _ _ _ _ _ _ => trivial
+  getCountArg_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  tag_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  ctorGet_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  getAppFn_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  getAppNumArgs_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  u64VecAlloc_ok := fun _ _ _ _ _ _ _ _ _ _ => trivial
+  u64VecFillFwd_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  u64VecFillRev_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  u64VecFree_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  envFindRt_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  nameEq_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  cinfoIsCtor_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  cinfoIsInduct_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  cinfoIsRec_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  cinfoVal_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  cinfoLparams_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  cvalName_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  ctorValInduct_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  ctorValNparams_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  ctorValNfields_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  inductValCtors_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  inductValHasEta_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  inductValHasLargeElim_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recValRules_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recValGetMajorInduct_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recValGetMajorIdx_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recValK_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recValNparams_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recValNmotives_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recValNminors_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recRuleNfields_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  recRuleRhs_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  getRecRuleFor_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  isCtorApp_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  isQuotName_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  listHead_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  listLength_ok := fun _ _ _ _ _ _ _ _ _ _ _ => trivial
+  natToU64Sat_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  box_ok := fun _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprToNatVal_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  nameIsNatOp_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  reduceNatBinop_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  natSucc_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  litMkNat_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprMkLit_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  strLitToCtor_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  natLitToCtor_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprMkConst_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprMkApp_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprMkProj_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  mkAppSlice_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  applyRevArgs_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprInstantiate_ok :=
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+  exprInstLparams_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial
+
+/-- **Structural-Wiring Non-Vacuity Witness (`0` abstract hypotheses, `0` `False → ...`!):**
+Matching `UnivTcFullCicSound.lean:1436`'s `nvTopEnv` structural-wiring pattern, inhabits ALL `13/13`
+fields of `TcLowerDeepWhnfCastBPartH` directly via `tcLowerDeepWhnfCastBPartH_of_lower` on the
+concrete non-empty `c0MultiHeapMod` `Sort 0` heap `H1 = { p1 ↦ nvSort0Obj }` + `TcConcreteCastInvH`
++ `nv_tcCastMeta_empty` (`InBound := fun k => k ≤ 8`, `0` `OmegaInaccessible`) +
+`whnfRecCicRulesCastB_empty` (`0` `BetaOneSoundCastB`!) + abstract `nvWireEnv`!
+(For compiled C0 spec execution with `0` abstract mocks, see `nv_positive_sort08_direct_zero_hyp`.)
+-/
+theorem nv_tcLowerDeepWhnfCastBPartH_structural_wiring :
+    ∃ (budC : VBudget) (p1 : BitVec 64) (mLive : Mem 64) (Γext : Env),
+      let H1 := LkHeapMap.empty.insert p1 UnivTcWhnfDeepWpNv.nvSort0Obj
+      let Fr0 : ConcreteCastBFrame := ⟨AllocMap.empty, emp, lkExtFramed_empty emp⟩
       TcCastMeta (fun k => k ≤ 8) budC Spec.VEnv.empty (fun _ _ _ _ _ _ => False) {} ∧
-      (BetaOneSoundCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
-          (fun _ _ _ _ _ _ => False) (fun _ => 0) →
-       TcConcreteRcBridge nvCastCfg nvCastCompiledΓ →
-       WhnfCastBAlgExt (fun k => k ≤ 8) budC (fun _ _ _ _ _ _ => False)
-         (fun _ => 0) (fun _ => True) nvCastCfg nvCastCompiledΓ →
-       ∃ (p1 : BitVec 64) (mLive : Mem 64),
-         let H1 := LkHeapMap.empty.insert p1 UnivTcWhnfDeepWpNv.nvSort0Obj
-         let Fr0 : ConcreteCastBFrame := ⟨AllocMap.empty, emp, lkExtFramed_empty emp⟩
-         TcLowerDeepWhnfCastBPartH ConcreteCastBFrame (fun k => k ≤ 8) budC Spec.VEnv.empty
-           (fun _ _ _ _ _ _ => False) {} (fun _ => 0) (fun _ => True) nvCastCfg.rt nvCastCfg.pool
-           nvCastCfg.st nvCastCfg.tc (TcConcreteCastInvH nvCastCfg) nvCastCompiledΓ ∧
-         p1 ≠ 0#64 ∧ TcConcreteCastInvH nvCastCfg H1 Fr0 .empty [] 5 mLive ∧
-         LiveFootprint H1 (HeapReach H1 (· = p1)) ∧
-         denVOfHC (fun k => k ≤ 8) budC Spec.VEnv.empty (fun _ _ _ _ _ _ => False) {} []
-           (fun _ => 0) H1 .empty p1 (.sort .zero) ∧
-         HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0
-           (fun _ => 0) [] (.sort .zero) (.sort (.succ .zero))) := by
+      WhnfRecCicRulesCastB (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) {} (fun _ => 0) ∧
+      TcLowerDeepWhnfCastBPartH ConcreteCastBFrame (fun k => k ≤ 8) budC Spec.VEnv.empty
+        (fun _ _ _ _ _ _ => False) {} (fun _ => 0) (fun _ => True) nvCastCfg.rt nvCastCfg.pool
+        nvCastCfg.st nvCastCfg.tc (TcConcreteCastInvH nvCastCfg) Γext ∧
+      p1 ≠ 0#64 ∧ TcConcreteCastInvH nvCastCfg H1 Fr0 .empty [] 5 mLive ∧
+      LiveFootprint H1 (HeapReach H1 (· = p1)) ∧
+      denVOfHC (fun k => k ≤ 8) budC Spec.VEnv.empty (fun _ _ _ _ _ _ => False) {} []
+        (fun _ => 0) H1 .empty p1 (.sort .zero) ∧
+      HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0
+        (fun _ => 0) [] (.sort .zero) (.sort (.succ .zero)) := by
   obtain ⟨budC, hmE⟩ := nv_tcCastMeta_empty
-  refine ⟨budC, hmE, fun hbeta hrc ha => ?_⟩
-  have hpart := tcLowerDeepWhnfCastBPartH_of_compiled (hmE := hmE)
-    (hr := whnfRecCicRulesCastB_empty hmE hbeta) nv_castCompiledSpecs hrc ha
+  have hr := whnfRecCicRulesCastB_empty (v := fun _ => 0) hmE
+  have hpart := tcLowerDeepWhnfCastBPartH_of_lower hmE hr (nvWireLowerExtH (budC := budC))
   obtain ⟨p1, mLive, hp1Ne, _, hdSort0, hmCast⟩ := nv_tcConcreteCastInvH_nonempty
   let H1 := LkHeapMap.empty.insert p1 UnivTcWhnfDeepWpNv.nvSort0Obj
   let S1 : BitVec 64 → Prop := HeapReach H1 (· = p1)
@@ -1772,7 +2176,7 @@ theorem nv_tcLowerDeepWhnfCastBPartH_sort08_compiled :
   have hsortT : HasTypeCastB (fun k => k ≤ 8) budC Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0
       (fun _ => 0) [] (.sort .zero) (.sort (.succ .zero)) :=
     .sortDF trivial trivial (fun _ => rfl) (by decide)
-  exact ⟨p1, mLive, hpart, hp1Ne, hmCast, hfp1, hden0, hsortT⟩
+  exact ⟨budC, p1, mLive, nvWireEnv, hmE, hr, hpart, hp1Ne, hmCast, hfp1, hden0, hsortT⟩
 
 end
 
@@ -1792,12 +2196,14 @@ end
 #assert_std3 obstruct_toCnstrWhenK_sort7_without_inferSort
 #assert_std3 obstruct_toCnstrWhenK_isDefEq_res3
 #assert_std3 obstruct_freshOwnedH_inc_rc3
+#assert_std3 obstruct_internalRoot_drop_emptyS
+#assert_std3 obstruct_betaOneSoundCastB_unsat
 #assert_std3 nvCastCfg
 #assert_std3 nv_tcConcreteCastInvH_nonempty
 #assert_std3 nvCastCompiledΓ
 #assert_std3 nv_castCompiledSpecs
-#assert_std3 nv_algExt_castB
+#assert_std3 obstruct_concreteRcBridge_unsat
 #assert_std3 nv_positive_sort08_direct_zero_hyp
-#assert_std3 nv_tcLowerDeepWhnfCastBPartH_sort08_compiled
+#assert_std3 nv_tcLowerDeepWhnfCastBPartH_structural_wiring
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpAll

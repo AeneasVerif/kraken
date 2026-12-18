@@ -284,6 +284,25 @@ theorem trExprCohSub_proj_of_coh {InBound bud env oc lkenv lps v Δ} {sn : LkNam
       exact .proj (fun _ _ _ _ _ _ ht1 ht2 _ _ => hpe.top _ _ ht1 ht2)
         (fun _ _ _ _ _ _ ht1 ht2 hp1 hp2 => hpc _ _ _ _ _ _ _ _ ht1 ht2 hp1 hp2), hpe⟩
 
+/-- Extract top-level `TrExprSCohB` on the body of a `.lam` from top-level `TrExprSCohB` on the
+lambda itself (the exact maximal body coherence derivable from `UnivTcFullCicBase.TrExprCohSub`
+on `.lam`, since `TrExprCohSub` does not recurse into `.lam`/`.forallE`/`.letE` bodies). -/
+theorem trExprSCohB_lam_body {InBound bud env oc lkenv lps v Δ nm dom body bi dom'}
+    (hdom : TrExprS env lkenv lps Δ dom dom')
+    (hlam : ∀ e1 e2, TrExprS env lkenv lps Δ (.lam nm dom body bi) e1 →
+      TrExprS env lkenv lps Δ (.lam nm dom body bi) e2 →
+      TrExprSCohB InBound bud env oc lkenv lps v Δ Δ (.lam nm dom body bi) e1 e2) :
+    ∀ b1 b2, TrExprS env lkenv lps (Δ.pushLam none dom') body b1 →
+      TrExprS env lkenv lps (Δ.pushLam none dom') body b2 →
+      TrExprSCohB InBound bud env oc lkenv lps v
+        (Δ.pushLam none dom') (Δ.pushLam none dom') body b1 b2 := by
+  intro b1 b2 hb1 hb2
+  have h := hlam (.lam dom' b1) (.lam dom' b2) (.lam hdom hb1) (.lam hdom hb2)
+  cases h with
+  | same => exact .same
+  | lamDom _ _ _ => exact .same
+  | lamFull _ _ _ _ hcb => exact hcb
+
 theorem hasTypeCastB_apps_head {InBound bud env oc lkenv}
     (hmE : TcCastMeta InBound bud env oc lkenv) {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx} :
     ∀ {f : VExpr} {args : List VExpr} {A : VExpr},
@@ -571,11 +590,10 @@ theorem liveInductValIn_name_eq {H : LkHeapMap} (hwf : LkHeapWf H) {p : BitVec 6
     (lkConstantVal_realizes_det (lkHeapWf_twoZoneWf hwf) hcv1 hcv2)
 
 /-- Clean 19-rule `IsDefEqCastB` declarative CIC reduction rules for `(InBound, bud, env, oc,
-lkenv, v)` (`0` C0/heap assumptions), matching `SF-C2`'s `IsKTargetInEnv` / `IsEtaStructInEnv` /
-`TrProjCohB` and `SF-2b2`'s exact binder-peel `lkRecMajorInductName`! -/
+lkenv, v)` (`0` C0/heap assumptions, `0` unsatisfiable `BetaOneSoundCastB`!), matching `SF-C2`'s
+`IsKTargetInEnv` / `IsEtaStructInEnv` / `TrProjCohB` and `SF-2b2`'s `lkRecMajorInductName`! -/
 structure WhnfRecCicRulesCastB (InBound : Nat → Prop) (bud : VBudget) (env : SpecVEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv) (v : Nat → Nat) : Prop where
-  beta_one : BetaOneSoundCastB InBound bud env oc v
   natOps : NatOpsDefEqSoundCastB InBound bud env oc v
   rec_idx_lt :
     ∀ {recNm : LkName} {rv : LkRecursorVal},
@@ -703,6 +721,7 @@ structure WhnfRecCicRulesCastB (InBound : Nat → Prop) (bud : VBudget) (env : S
         ∀ {lps : List LkName} {Δ : VLCtx} {us : List LkLevel} {us' : List VLevel}
           {argVs : List VExpr} {eE : LkExpr} {e' : VExpr},
           lkLevelsToVLevels lps us = some us' →
+          TrExprCohSub InBound bud env oc lkenv lps v Δ eE →
           TrExprS env lkenv lps Δ eE e' →
           HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e'
             (VExpr.apps (.const (lkNameToVName ivVal.toConstantVal.name) us') argVs) →
@@ -748,14 +767,12 @@ structure WhnfRecCicRulesCastB (InBound : Nat → Prop) (bud : VBudget) (env : S
              majArgVs.drop (majArgVs.length - rule.nfields) ++
              recArgVs.drop (rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices + 1))) A
 
-/-- Discharge ALL non-β fields of `WhnfRecCicRulesCastB` on `(Spec.VEnv.empty, {})`
-unconditionally (`0` extra hypotheses beyond `BetaOneSoundCastB`)! -/
+/-- Discharge ALL fields of `WhnfRecCicRulesCastB` on `(Spec.VEnv.empty, {})` unconditionally
+(**0** extra hypotheses, **0** `BetaOneSoundCastB`, works directly at `Sort 0..8`)! -/
 theorem whnfRecCicRulesCastB_empty {InBound : Nat → Prop} {bud : VBudget}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat}
-    (hmE : TcCastMeta InBound bud Spec.VEnv.empty oc {})
-    (hbeta : BetaOneSoundCastB InBound bud Spec.VEnv.empty oc v) :
+    (hmE : TcCastMeta InBound bud Spec.VEnv.empty oc {}) :
     WhnfRecCicRulesCastB InBound bud Spec.VEnv.empty oc {} v where
-  beta_one := hbeta
   natOps := natOpsDefEqSoundCastB_empty hmE
   rec_idx_lt := fun h => by cases h
   rec_lparams_len_lt := fun h => by cases h
@@ -1233,7 +1250,7 @@ structure WhnfCastBLowerExtH (Frame : Type) (InBound : Nat → Prop) (bud : VBud
     Γext "lk_nat_lit_to_ctor" t3 t1 (rt, pool, e, ()) m Q (fun _ _ _ _ => False)
   exprMkConst_ok : ∀ H S Fr Δ lps k nm nmN lvls us m (Q : Post t1), invH H Fr Δ lps k m →
     LiveFootprint H S → LiveNameIn H nm nmN → LiveLevelsIn H lvls us →
-    LkHandlesSafe H S [nm, lvls] →
+    (∀ u ∈ us, u.DepthBounded) → LkHandlesSafe H S [nm, lvls] →
     (∀ r H' m', Consuming2To1H S H H' nm lvls r → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (.const nmN us)) → Q (r, ()) m') →
     Γext "lk_expr_mk_const" t3 t1 (rt, nm, lvls, ()) m Q (fun _ _ _ _ => False)
@@ -1272,17 +1289,27 @@ structure WhnfCastBLowerExtH (Frame : Type) (InBound : Nat → Prop) (bud : VBud
       (r ≠ 0#64 → LiveExprIn H' r (lkMkAppSpine fnE (argEs.drop (argEs.length - cnt.toNat)))) →
       Q (r, ()) m') →
     Γext "lk_apply_rev_args" t4 t1 (rt, fn, data, cnt, ()) m Q (fun _ _ _ _ => False)
+  -- Note: `bodyE.structLooseBVarRange ≤ mCnt.toNat` + top-level `TrExprSCohB` on `bodyE` are the
+  -- exact maximal invariants derivable from `TcLowerDeepInvH`'s `denVOfHC` (`UnivTcFullCicBase.
+  -- TrExprCohSub` does not recurse under `.lam` bodies); `lk_level_mk_*` dynamically return `0#64`
+  -- on depth `> lkLevelMaxDepth` (matching `Core/ProofsCoreAlgInstantiate3` 1-to-1).
   exprInstantiate_ok : ∀ H S FrBase Fr1 Δ lps k body bodyE (doms : List VExpr) (body' : VExpr)
       (mCnt data : BitVec 64) (revPtrs : List (BitVec 64)) (argEs : List LkExpr)
       (argVs : List VExpr) m (Q : Post t1),
     VecBuf FrBase data revPtrs Fr1 → invH H Fr1 Δ lps k m → LiveFootprint H S →
-    data ≠ 0#64 → LiveExprIn H body bodyE →
+    data ≠ 0#64 → LiveExprIn H body bodyE → bodyE.structLooseBVarRange ≤ mCnt.toNat →
     (hrlen : revPtrs.length = argEs.length) → (hvlen : argVs.length = argEs.length) →
     doms.length = mCnt.toNat → mCnt.toNat ≤ argEs.length →
     (∀ (i : Nat) (hi : i < argEs.length),
       LiveExprIn H (revPtrs[argEs.length - 1 - i]'(by omega)) argEs[i] ∧
       lkExprLC argEs[i] ∧ TrExprCohSub InBound bud env oc lkenv lps v Δ argEs[i] ∧
       TrExprS env lkenv lps Δ argEs[i] (argVs[i]'(hvlen.symm ▸ hi))) →
+    (∀ b1 b2,
+      TrExprS env lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE b1 →
+      TrExprS env lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE b2 →
+      TrExprSCohB InBound bud env oc lkenv lps v
+        (doms.foldl (fun acc d => acc.pushLam none d) Δ)
+        (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE b1 b2) →
     TrExprS env lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE body' →
     (∀ r H' m', BorrowStepH S H H' → invH H' Fr1 Δ lps k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧
@@ -1294,8 +1321,9 @@ structure WhnfCastBLowerExtH (Frame : Type) (InBound : Nat → Prop) (bud : VBud
   exprInstLparams_ok : ∀ H S Fr Δ lps k e eE lpsP lps0 usP us m (Q : Post t1),
     invH H Fr Δ lps k m → LiveFootprint H S →
     LiveExprIn H e eE → LiveLpsIn H lpsP lps0 → LiveLevelsIn H usP us →
+    lps0.length < 2 ^ 64 → us.length < 2 ^ 64 →
     lkExprLevelsReduced eE → lkExprLevelsDepthLt eE (2 ^ 63) →
-    (∀ u ∈ us, u.getOffset < 2 ^ 63) →
+    (∀ u ∈ us, u.DepthBounded) →
     (∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧ LiveExprIn H' r (eE.instantiateLParamsPure lps0 us)) →
       Q (r, ()) m') →
@@ -1459,14 +1487,15 @@ theorem wcGetConstLvlsH {Frame InBound bud env oc lkenv v okV rt pool st tc invH
     (hext : ExtSub Γext Γc)
     (hl : WhnfCastBLowerExtH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
     {H Fr Δ lps k e nm us m cont} (hm : invH H Fr Δ lps k m) (he : LiveExprIn H e (.const nm us))
-    (hc : ∀ lvlsP, LiveLevelsIn H lvlsP us → HeapReach H (fun p => p = e) lvlsP →
-      ((lvlsP &&& 1#64) ≠ 0#64 → us = []) → cont lvlsP m) :
+    (hc : ∀ lvlsP, LiveLevelsIn H lvlsP us → (∀ u ∈ us, u.DepthBounded) →
+      HeapReach H (fun p => p = e) lvlsP → ((lvlsP &&& 1#64) ≠ 0#64 → us = []) → cont lvlsP m) :
     cGet Γc e 1#32 cont m := by
-  rcases he with ⟨nmP, lvlsP, hcz, _, hus, _⟩
+  rcases he with ⟨nmP, lvlsP, hcz, _, hus, hdb⟩
   obtain ⟨o, ho, hpay⟩ := ctor_of_twoZone_b hcz
   refine UnivTcWhnfDeepWpBase.cCall_of_extSub hext
     (hl.ctorGet_ok H Fr Δ lps k e o [nmP, lvlsP] _ 1#32 m _ hm ho hpay (by simp)
-      (hc lvlsP hus (TwoZoneReach.step (TwoZoneReach.root rfl) (Or.inl ⟨_, _, _, hcz, by simp⟩))
+      (hc lvlsP hus hdb
+        (TwoZoneReach.step (TwoZoneReach.root rfl) (Or.inl ⟨_, _, _, hcz, by simp⟩))
         fun hodd => ?_)) (by decide)
   cases us with
   | nil => rfl
@@ -2182,6 +2211,32 @@ abbrev ExpDefEqPostH {Frame : Type} (InBound : Nat → Prop) (bud : VBudget) (en
         IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' A) →
     Q (ok, r, err, ()) m'
 
+/-- Beta-safe `lean__tc_whnf_core` callee contract for `whnf_core_app_castB_betaSafe_wp`:
+strengthens the standard `lean__tc_whnf_core` return by requiring that any returned lambda spine
+`r' = VExpr.lams doms body'` genuinely β-reduces when applied to well-typed arguments (satisfied
+trivially by real `whnf_core` reductions, avoiding the `IsDefEqCastB.proj_coherence_prop`
+obstruction `obstruct_betaOneSoundCastB_unsat` at `Sort 0..8`!). -/
+abbrev TcCalleeWhnfCoreBetaSafeH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
+    (env : SpecVEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
+    (rt tc : BitVec 64)
+    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) (v : Nat → Nat) : Prop :=
+  ∀ {H0 S0 Fr0 x x' T cr' cp' m' Q'}, invH H0 Fr0 Δ lps k m' → LiveFootprint H0 S0 → S0 x →
+    denVOfHC InBound bud env oc lkenv lps v H0 Δ x x' →
+    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' T →
+    (∀ ok r err H1 m'', BorrowStepH S0 H0 H1 → invH H1 Fr0 Δ lps k m'' →
+      (ok = true → FreshOwnedH H0 H1 S0 r ∧
+        ∃ r', denVOfHC InBound bud env oc lkenv lps v H1 Δ r r' ∧
+          IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx x' r' T ∧
+          (∀ doms body' argVs A, r' = VExpr.lams doms body' → doms.length ≤ argVs.length →
+            HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx (VExpr.apps r' argVs) A →
+            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx
+              (VExpr.apps r' argVs)
+              (VExpr.apps (body'.instList (argVs.take doms.length))
+                (argVs.drop doms.length)) A)) →
+      Q' (ok, r, err, ()) m'') →
+    Γc "lean__tc_whnf_core" t3bb tExpE (rt, tc, x, cr', cp', ()) m' Q' (fun _ _ _ _ => False)
+
 end
 
 -- Direct `#assert_std3` on 100% of public declarations!
@@ -2193,6 +2248,7 @@ end
 #assert_std3 trExprCohSub_mkAppSpine_inv
 #assert_std3 trExprCohSub_mkAppSpine
 #assert_std3 trExprCohSub_proj_of_coh
+#assert_std3 trExprSCohB_lam_body
 #assert_std3 hasTypeCastB_apps_head
 #assert_std3 hasTypeCastB_apps_arg
 #assert_std3 isDefEqCastB_apps_head
@@ -2260,5 +2316,6 @@ end
 #assert_std3 handlesSafe3_of_fresh3
 #assert_std3 OptDefEqPostH
 #assert_std3 ExpDefEqPostH
+#assert_std3 TcCalleeWhnfCoreBetaSafeH
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpBase

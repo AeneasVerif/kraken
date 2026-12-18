@@ -535,7 +535,7 @@ theorem expand_eta_struct_castB_wp
           have hSind : S ind := reach_in_closed hfp.1 hSty hrInd
           have hdInd2 := liveExprIn_mono_on hbr2.1 hfp.1 hSind hdInd
           refine wcGetConstNmH hext hl hm2 hdInd2 fun iName hiNm hriNm => ?_
-          refine wcGetConstLvlsH hext hl hm2 hdInd2 fun lvls hlvls hrlvls _ => ?_
+          refine wcGetConstLvlsH hext hl hm2 hdInd2 fun lvls hlvls hdb hrlvls _ => ?_
           have hSiName : S iName := reach_in_closed hfp2.1 hSind hriNm
           have hSlvls : S lvls := reach_in_closed hfp2.1 hSind hrlvls
           have hcNm2 := liveNameIn_mono_on hbr2.1 hfp.1 hScNm hcNm
@@ -555,7 +555,7 @@ theorem expand_eta_struct_castB_wp
           have hfp4 := liveFootprint_mono_on hfp2 hbr24.1
           wcall hext (hl.exprMkConst_ok H4 S Fr1 Δ lps k cNmP ctorNm lvls usH m4 _ hm4 hfp4
             (liveNameIn_mono_on hbr24.1 hfp2.1 hScNm hcNm2)
-            (UnivTcDefEqDeltaWpBase.liveLevelsIn_mono_on hbr24.1 hfp2.1 hSlvls hlvls)
+            (UnivTcDefEqDeltaWpBase.liveLevelsIn_mono_on hbr24.1 hfp2.1 hSlvls hlvls) hdb
             (handlesSafe2_of_fresh2 hfp2 hfrCn hfrLv) fun cRaw H5 m5 hcConst hm5 hc => ?_)
           have ⟨hbr25, hfrCC⟩ := consuming2To1H_comp_fresh2 hfp2 (hl.inv_wf hm5)
             (hl.inv_noDangling hm5) hfrCn hfrLv hcConst
@@ -573,7 +573,7 @@ theorem expand_eta_struct_castB_wp
           | const hls =>
             rename_i us'
             obtain ⟨hnpLe, fieldVs, hlenF, htrFlds, hEtaEq⟩ :=
-              hEtaRule hls htrEE (htyVeq ▸ heTy)
+              hEtaRule hls hcohEE htrEE (htyVeq ▸ heTy)
             have hnpEq : nparams.toNat = cv.numParams := hnpSat.2 (by omega)
             let cnt : BitVec 64 := if nparams.ult sz = true then nparams else sz
             have hcntEq : cnt.toNat = cv.numParams := by
@@ -1584,7 +1584,7 @@ private theorem induct_rec_after_norm_castB
       have hnfEq : ruleNf.toNat = ruleV.nfields := hnfSat.1 hnfNe
       have hdRecFnB := liveExprIn_mono_on hfrMajB.1.1 hfp0.1 hSrecFn hdRecFn0
       have hrecCiB := liveCInfoIn_mono_on hfrMajB.1.1 hfp0.1 hSrecCi hrecCi0
-      refine wcGetConstLvlsH hext hl hbfM hdRecFnB fun recUsP hrecUsP _ _ => ?_
+      refine wcGetConstLvlsH hext hl hbfM hdRecFnB fun recUsP hrecUsP hdb _ _ => ?_
       wcall hext (hl.cinfoLparams_ok HB Fr2 Δ lps k recInfo (.recInfo rv) mC _ hbfM hrecCiB
         fun recLpsP hrecLpsP _ => ?_)
       have ⟨_, hrecHdT⟩ := hasTypeCastB_apps_head hmE (heEq ▸ heT)
@@ -1605,13 +1605,10 @@ private theorem induct_rec_after_norm_castB
         refine ⟨st, R1, h1, pool, R3, h3, ?_⟩
         wcall hext (hl.recRuleRhs_ok HB Fr2 Δ lps k rule ruleV mC _ hbfM hruleR
           fun ruleRhs hruleRhs _ => ?_)
-        have hOffsLt : ∀ u ∈ recUs, u.getOffset < 2 ^ 63 := by
-          rcases hdRecFnB with ⟨_, _, _, _, _, hdb⟩
-          exact fun u hu => UnivTcWhnfDeepWpBase.lkLevel_depthBounded_getOffset_lt (hdb u hu)
         wcall hext (hl.exprInstLparams_ok HB Smaj Fr2 Δ lps k ruleRhs ruleV.rhs recLpsP
           rv.toConstantVal.levelParams recUsP recUs mC _ hbfM hfpSmajB hruleRhs hrecLpsP hrecUsP
-          (hr.rec_rule_rhs_reduced hrecFind hruleMem)
-          (lkExpr_bVarRangeBounded_levelsDepthLt (liveExprIn_bvarBounded hruleRhs)) hOffsLt
+          hLpsLenLt hUsLenLt (hr.rec_rule_rhs_reduced hrecFind hruleMem)
+          (lkExpr_bVarRangeBounded_levelsDepthLt (liveExprIn_bvarBounded hruleRhs)) hdb
           fun rhsRaw HK mK hbrBK hmK hrhs => ?_)
         have hbrAK := borrowStepH_trans hbrAB hbrBK
         refine wcAdoptExprH hext hl hmK (liveFootprint_mono_on hfpSmaj hbrAK.1)
