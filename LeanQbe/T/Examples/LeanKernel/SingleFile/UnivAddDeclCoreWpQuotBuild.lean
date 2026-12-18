@@ -47,6 +47,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpDet
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpTable
@@ -70,14 +71,14 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotBase
 
 public section
 
-/-- Sticky heap preservation that also preserves `lkRcIsLastRef = false`. -/
+/-- Heap preservation (`H ⊆_heap H'`) that also preserves `lkRcIsLastRef = false`. -/
 @[expose] def LkHeapLeInc (H H' : LkHeapMap) : Prop :=
-  LkHeapLeSticky H H' ∧
+  (H ⊆_heap H') ∧
   ∀ p o, H p = some o → lkRcIsLastRef o.hdr.rc = false →
     ∃ o', H' p = some o' ∧ lkRcIsLastRef o'.hdr.rc = false
 
 theorem LkHeapLeInc.refl (H : LkHeapMap) : LkHeapLeInc H H :=
-  ⟨LkHeapLeSticky.refl H, fun _ o ho hnl => ⟨o, ho, hnl⟩⟩
+  ⟨LkHeapLe.refl H, fun _ o ho hnl => ⟨o, ho, hnl⟩⟩
 
 theorem LkHeapLeInc.trans {H1 H2 H3 : LkHeapMap}
     (h12 : LkHeapLeInc H1 H2) (h23 : LkHeapLeInc H2 H3) : LkHeapLeInc H1 H3 :=
@@ -87,17 +88,15 @@ theorem LkHeapLeInc.trans {H1 H2 H3 : LkHeapMap}
 
 theorem lkHeapLeInc_of_insert_fresh {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
     (hnone : H p = none) : LkHeapLeInc H (H.insert p o) := by
-  refine ⟨⟨fun q oq _ hq => ?_, fun q oq hq hst => ?_⟩, fun q oq hq hnl => ?_⟩
+  refine ⟨fun q oq _ hq => ?_, fun q oq hq hnl => ?_⟩
   · have hne : q ≠ p := fun he => by rw [he, hnone] at hq; cases hq
     exact ⟨oq, by simp [LkHeapMap.insert, hne, hq], rfl, rfl, rfl, rfl⟩
-  · have hne : q ≠ p := fun he => by rw [he, hnone] at hq; cases hq
-    exact ⟨oq, by simp [LkHeapMap.insert, hne, hq], hst⟩
   · have hne : q ≠ p := fun he => by rw [he, hnone] at hq; cases hq
     exact ⟨oq, by simp [LkHeapMap.insert, hne, hq], hnl⟩
 
 theorem lkHeapLeInc_of_inc {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
     (ho : H p = some o) (hrc : o.hdr.rc ≠ 0#32) : LkHeapLeInc H (H.incAtN p 1) := by
-  refine ⟨by unfold LkHeapMap.incAtN; rw [ho]; exact lkHeapLeSticky_of_inc ho,
+  refine ⟨by unfold LkHeapMap.incAtN; rw [ho]; exact lkHeapLe_of_inc ho,
     fun q oq hq hnl => ?_⟩
   by_cases hqp : q = p
   · subst hqp; rw [ho] at hq; injection hq with he; subst he
@@ -134,10 +133,10 @@ theorem FreshAllocLog.trans {H0 H1 H2 : LkHeapMap} {E1 E2 : BitVec 64 → BitVec
   refine ⟨h01.1.trans h12.1, fun x o h0x h2x c hc hc0 hcns => ?_⟩
   cases h1x : H1 x with
   | some o1 =>
-    obtain ⟨o2, h2x', hpay, _, _, _⟩ := h12.1.1.1 x o1 trivial h1x
+    obtain ⟨o2, h2x', hpay, _, _, _⟩ := h12.1.1 x o1 trivial h1x
     rw [h2x] at h2x'; injection h2x' with he; subst he
     rcases h01.2 x o1 h0x h1x c (hpay ▸ hc) hc0 hcns with ⟨h0c, oc, h1c⟩ | he1
-    · obtain ⟨oc2, h2c, _⟩ := h12.1.1.1 c oc trivial h1c
+    · obtain ⟨oc2, h2c, _⟩ := h12.1.1 c oc trivial h1c
       exact Or.inl ⟨h0c, oc2, h2c⟩
     · exact Or.inr (Or.inl he1)
   | none =>
@@ -146,7 +145,7 @@ theorem FreshAllocLog.trans {H0 H1 H2 : LkHeapMap} {E1 E2 : BitVec 64 → BitVec
         cases hc0' : H0 c with
         | none => rfl
         | some o0 =>
-          obtain ⟨_, h1c', _⟩ := h01.1.1.1 c o0 trivial hc0'; rw [h1c] at h1c'; cases h1c'
+          obtain ⟨_, h1c', _⟩ := h01.1.1 c o0 trivial hc0'; rw [h1c] at h1c'; cases h1c'
       exact Or.inl ⟨h0c, oc, h2c⟩
     · exact Or.inr (Or.inr ⟨h1x, he2⟩)
 
@@ -197,9 +196,10 @@ theorem freshAllocLog_to_tempDagWf {H0 H1 : LkHeapMap}
 /-- Enhanced `lkIncSpec` step on `UnivEnvAt` exposing `FreshAllocLog`, `NonLastRef` on `o`, and
 universal `EnvSlotsIn` preservation. -/
 theorem univEnvAt_inc_step_full {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr o : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr o : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {m : Mem 64} {Q : Post []}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hIn : o = 0#64 ∨ isTaggedScalar o = true ∨ ∃ eo, H o = some eo)
     (hInc : lkIncSpec (o, ()) m Q (fun _ _ _ _ => False)) :
     lkIncSpec (o, ()) m
@@ -208,7 +208,7 @@ theorem univEnvAt_inc_step_full {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
         FreshAllocLog H (H.incAtN o 1) (fun _ _ => False) ∧
         (∀ eo, H o = some eo →
           ∃ eo', (H.incAtN o 1) o = some eo' ∧ lkRcIsLastRef eo'.hdr.rc = false) ∧
-        UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.incAtN o 1) m' ∧
+        UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.incAtN o 1) m' ∧
         (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m'))
       (fun _ _ _ _ => False) := by
   have hInv := univEnvAt_to_liveHeapInv hEnv
@@ -221,7 +221,8 @@ theorem univEnvAt_inc_step_full {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
       · exact absurd rfl w.1
       · rw [w.2] at hsc; cases hsc
   have hRcOf : ∀ eo, H o = some eo → eo.hdr.rc ≠ 0#32 := fun eo heo => by
-    rcases hEnv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwf, _⟩
+    obtain ⟨_, hF0⟩ := hInv
+    obtain ⟨_, _, _, _, ⟨_, _, _, _, _, _, hwf, _⟩, _⟩ := sep_iff.mp hF0
     exact (hwf o eo heo).2.2.2.1
   have hLog : FreshAllocLog H (H.incAtN o 1) (fun _ _ => False) :=
     freshAllocLog_of_inc (hIn.elim Or.inl fun h => h.elim (Or.inr ∘ Or.inl)
@@ -321,7 +322,8 @@ private theorem allocCap_le_64 {al : Nat} (hle : al ≤ 64) : allocCap al ≤ 2 
   exact h ⟨al, by omega⟩
 
 private theorem univEnvAt_alloc_ctor {rt p : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {regs regs' : List RegionEntry} {live : AllocMap} {rm : LkRtMeta} {k : Nat}
     {tag : Nat} {objs : List (BitVec 64)} {sc : List UInt8} {cap : Nat}
     {m m' mR : Mem 64}
@@ -330,7 +332,7 @@ private theorem univEnvAt_alloc_ctor {rt p : BitVec 64} {addrs : LkTcCallbackAdd
     (hcapGe : lkCtorAlignedSize objs.length sc.length ≤ cap)
     (hcapEq : cap = allocCap (lkCtorAlignedSize objs.length sc.length))
     (hfresh : live p = none)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hm : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ Eq mR) m)
     (hm' : (MultiHeapInv rt regs' (live.insert p cap) ⋆
       lkRtMetaMem rt { rm with liveObjs := k } ⋆
@@ -345,7 +347,7 @@ private theorem univEnvAt_alloc_ctor {rt p : BitVec 64} {addrs : LkTcCallbackAdd
     FreshAllocLog H (H.insert p o)
       (fun x c => x = p ∧ c ∈ objs ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
     LkTwoZoneCtor (H.insert p o) LkPersistMap.empty p tag objs sc ∧
-    UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+    UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
     (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m') := by
   dsimp only
   let o : LkHeapObj :=
@@ -395,14 +397,15 @@ private theorem univEnvAt_alloc_ctor {rt p : BitVec 64} {addrs : LkTcCallbackAdd
     fun H_ref hRef => envSlotsIn_preserve_alloc hEnv hRef hm hmO⟩
 
 private theorem univEnvAt_alloc_string {rt s : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {regs regs' : List RegionEntry} {live : AllocMap} {rm : LkRtMeta} {k : Nat}
     {bs : List UInt8} {ulen : BitVec 64} {cap : Nat} {m m' mR : Mem 64}
     (hlen : bs.length ≤ 4)
     (hs0 : s ≠ 0#64) (hsns : isTaggedScalar s = false) (hsal : s.toNat % 16 = 0)
     (hcapGe : 32 + (bs.length + 1) ≤ cap) (hcapEq : cap = allocCap (32 + (bs.length + 1)))
     (hfresh : live s = none)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hm : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ Eq mR) m)
     (hm' : (MultiHeapInv rt regs' (live.insert s cap) ⋆
       lkRtMetaMem rt { rm with liveObjs := k } ⋆
@@ -419,7 +422,7 @@ private theorem univEnvAt_alloc_string {rt s : BitVec 64} {addrs : LkTcCallbackA
     H s = none ∧
     FreshAllocLog H (H.insert s o) (fun _ _ => False) ∧
     LiveStrIn (H.insert s o) s bs ∧
-    UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert s o) m' ∧
+    UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert s o) m' ∧
     (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m') := by
   dsimp only
   let o : LkHeapObj :=
@@ -861,9 +864,10 @@ theorem liveLpsIn_in_heap_or_scalar_q {H : LkHeapMap} {p : BitVec 64} {lps : Lis
 end
 
 private theorem univEnvAt_nameMkStr_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr pre s : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr pre s : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {preNm : LkName} {bs : List UInt8} {m : Mem 64} {Q : Post [i64]}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hPre : LiveNameIn H pre preNm) (hStr : LiveStrIn H s bs)
     (hSpec : lkNameMkStrSpec (rt, pre, s, ()) m Q (fun _ _ _ _ => False)) :
     lkNameMkStrSpec (rt, pre, s, ()) m
@@ -875,7 +879,7 @@ private theorem univEnvAt_nameMkStr_step {rt : BitVec 64} {addrs : LkTcCallbackA
           FreshAllocLog H (H.insert nm o)
             (fun x c => x = nm ∧ (c = pre ∨ c = s) ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
           LiveNameIn (H.insert nm o) nm (.str preNm bs) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert nm o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert nm o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   rcases hSpec with ⟨preH, bs0, regs, live, rm, R, hNAt, hSAt, hm, hOom, hOk⟩
@@ -935,17 +939,18 @@ private theorem univEnvAt_nameMkStr_step {rt : BitVec 64} {addrs : LkTcCallbackA
   obtain ⟨hHnone, hLog, hCtor, hEnv', hPres⟩ := hAl
   refine ⟨hQ', fun _ => ⟨_, hHnone, rfl, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
     ⟨hx, by simpa using hcm, hc0, hcns⟩,
-    ⟨pre, s, hCtor, liveNameIn_mono hLog.1.1.1 hPre, liveStrIn_mono hLog.1.1.1 hStr⟩,
+    ⟨pre, s, hCtor, liveNameIn_mono hLog.1.1 hPre, liveStrIn_mono hLog.1.1 hStr⟩,
     hEnv', hPres⟩⟩
 
 public section
 
 /-- `lkQuotMkNameSpec` step on `UnivEnvAt` for any `spec` with `blen ≤ 4`. -/
 theorem univEnvAt_quotMkName_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr pre spec : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr pre spec : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {preNm : LkName} {m : Mem 64} {Q : Post [i64]}
     (hblen : (spec >>> 48).toNat ≤ 4)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hPre : LiveNameIn H pre preNm)
     (hSpec : lkQuotMkNameSpec (rt, pre, spec, ()) m Q (fun _ _ _ _ => False)) :
     let bs := lkQuotPackedBytes (spec >>> 48).toNat (spec &&& 0xFFFFFFFF#64)
@@ -959,7 +964,7 @@ theorem univEnvAt_quotMkName_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           FreshAllocLog H H' (fun x c => x = nm ∧ c = pre ∧ isTaggedScalar pre = false) ∧
           (∀ eo, H pre = some eo → ∃ eo', H' pre = some eo' ∧ lkRcIsLastRef eo'.hdr.rc = false) ∧
           LiveNameIn H' nm (.str preNm bs) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H' m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H' m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   dsimp only [lkQuotMkNameSpec] at hSpec ⊢
@@ -1004,13 +1009,13 @@ theorem univEnvAt_quotMkName_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
     { hdr := lkMkStringHdr, cap := cap1,
       pay := .string (bs.length + 1) (bs.length + 1) ulen.toNat (bs ++ [0]) }
   let H1 := H.insert s o_s
-  have hPre1 : LiveNameIn H1 pre preNm := liveNameIn_mono hLog1.1.1.1 hPre
+  have hPre1 : LiveNameIn H1 pre preNm := liveNameIn_mono hLog1.1.1 hPre
   refine lkCps_mono lkIncSpec_mono
     (univEnvAt_inc_step_full hEnv1 (liveNameIn_in_heap_or_scalar_q hPre1) hCont) ?_
   rintro ⟨⟩ m2 ⟨hMkStr, hLog2, hNL2, hEnv2, hPres2⟩
   let H2 := H1.incAtN pre 1
-  have hPre2 : LiveNameIn H2 pre preNm := liveNameIn_mono hLog2.1.1.1 hPre1
-  have hStr2 : LiveStrIn H2 s bs := liveStrIn_mono hLog2.1.1.1 hStr1
+  have hPre2 : LiveNameIn H2 pre preNm := liveNameIn_mono hLog2.1.1 hPre1
+  have hStr2 : LiveStrIn H2 s bs := liveStrIn_mono hLog2.1.1 hStr1
   refine lkCps_mono (fun _ _ _ _ _ _ h hi => by
       rcases h with ⟨ph, bs', r', l', rm', R', h1, h2, hm_, hO, hK⟩
       exact ⟨ph, bs', r', l', rm', R', h1, h2, hm_,
@@ -1028,11 +1033,11 @@ theorem univEnvAt_quotMkName_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
     cases h0 : H nm with
     | none => rfl
     | some o0 =>
-      obtain ⟨_, h2, _⟩ := hH12.1.1.1 nm o0 trivial h0
+      obtain ⟨_, h2, _⟩ := hH12.1.1 nm o0 trivial h0
       change H2 nm = none at hH2NmNone; rw [hH2NmNone] at h2; cases h2
   have hsInH2 : ∃ o_s2, H2 s = some o_s2 ∧ o_s2.pay.children = [] := by
     have h1s : H1 s = some o_s := by simp [H1, LkHeapMap.insert]
-    obtain ⟨o2, h2s, hpay, _, _, _⟩ := hLog2.1.1.1 s o_s trivial h1s
+    obtain ⟨o2, h2s, hpay, _, _, _⟩ := hLog2.1.1 s o_s trivial h1s
     exact ⟨o2, h2s, by rw [hpay]; rfl⟩
   obtain ⟨o_s2, hH2s, hOs2Ch⟩ := hsInH2
   have hsNeNm : s ≠ nm := fun he => by
@@ -1050,7 +1055,7 @@ theorem univEnvAt_quotMkName_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
         exact Or.inl ⟨hHsNone, o_s2, by simp [H3, LkHeapMap.insert, hsNeNm, hH2s]⟩
     · simp only [H3, LkHeapMap.insert, hxnm, ↓reduceIte] at h3x
       rcases hH12.2 x o h0x h3x c hc hc0 hcns with ⟨h0c, oc, h2c⟩ | hf
-      · obtain ⟨oc3, h3c, _⟩ := hLog3.1.1.1 c oc trivial h2c
+      · obtain ⟨oc3, h3c, _⟩ := hLog3.1.1 c oc trivial h2c
         exact Or.inl ⟨h0c, oc3, h3c⟩
       · exact False.elim hf
   refine ⟨H3, s, o_s2, o_nm, hHsNone, hHnmNone, hsNeNm,
@@ -1064,10 +1069,11 @@ theorem univEnvAt_quotMkName_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
 
 /-- `lkQuotMkNameExpSpec` step on `UnivEnvAt`. -/
 theorem univEnvAt_quotMkNameExp_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr pre spec : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr pre spec : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {preNm : LkName} {m : Mem 64} {Q : Post [.bool, i64, i32]}
     (hblen : (spec >>> 48).toNat ≤ 4)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hPre : LiveNameIn H pre preNm)
     (hSpec : lkQuotMkNameExpSpec (rt, pre, spec, ()) m Q (fun _ _ _ _ => False)) :
     let bs := lkQuotPackedBytes (spec >>> 48).toNat (spec &&& 0xFFFFFFFF#64)
@@ -1081,7 +1087,7 @@ theorem univEnvAt_quotMkNameExp_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs
           FreshAllocLog H H' (fun x c => x = nm ∧ c = pre ∧ isTaggedScalar pre = false) ∧
           (∀ eo, H pre = some eo → ∃ eo', H' pre = some eo' ∧ lkRcIsLastRef eo'.hdr.rc = false) ∧
           LiveNameIn H' nm (.str preNm bs) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H' m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H' m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   dsimp only [lkQuotMkNameExpSpec] at hSpec ⊢
@@ -1107,11 +1113,12 @@ theorem univEnvAt_quotMkNameExp_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs
 
 /-- `lkListConsSpec` step on `UnivEnvAt` (polymorphic in element realization predicate `R_el`). -/
 theorem univEnvAt_listCons_step {α : Type} {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr hd tl : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr hd tl : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {R_el : LkHeapMap → α → BitVec 64 → Prop} {a : α} {as : List α}
     {m : Mem 64} {Q : Post [i64]}
     (hMonoEl : ∀ {H1 H2 x p}, H1 ⊆_heap H2 → R_el H1 x p → R_el H2 x p)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hHd : R_el H a hd) (hTl : LkListRealizes H LkPersistMap.empty (R_el H) as tl)
     (hSpec : lkListConsSpec (rt, hd, tl, ()) m Q (fun _ _ _ _ => False)) :
     lkListConsSpec (rt, hd, tl, ()) m
@@ -1122,7 +1129,7 @@ theorem univEnvAt_listCons_step {α : Type} {rt : BitVec 64} {addrs : LkTcCallba
           FreshAllocLog H (H.insert p o)
             (fun x c => x = p ∧ (c = hd ∨ c = tl) ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
           LkListRealizes (H.insert p o) LkPersistMap.empty (R_el (H.insert p o)) (a :: as) p ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   rcases hSpec with ⟨regs, live, rm, R, hm, hOom, hOk⟩
@@ -1174,16 +1181,17 @@ theorem univEnvAt_listCons_step {α : Type} {rt : BitVec 64} {addrs : LkTcCallba
       cap := cap, pay := .ctor [hd, tl] [] }
   have hTl' : LkListRealizes (H.insert p o_l) LkPersistMap.empty
       (R_el (H.insert p o_l)) as tl :=
-    lkListRealizes_mono_q hLog.1.1.1 (fun h => hMonoEl hLog.1.1.1 h) hTl
+    lkListRealizes_mono_q hLog.1.1 (fun h => hMonoEl hLog.1.1 h) hTl
   refine ⟨hQ', fun _ => ⟨o_l, hHnone, rfl, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
     ⟨hx, by simpa using hcm, hc0, hcns⟩,
-    ⟨hd, tl, hCtor, hMonoEl hLog.1.1.1 hHd, hTl'⟩, hEnv', hPres⟩⟩
+    ⟨hd, tl, hCtor, hMonoEl hLog.1.1 hHd, hTl'⟩, hEnv', hPres⟩⟩
 
 /-- `lkLevelMkParamSpec` step on `UnivEnvAt`. -/
 theorem univEnvAt_levelMkParam_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr nm : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr nm : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {nmVal : LkName} {m : Mem 64} {Q : Post [i64]}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hNm : LiveNameIn H nm nmVal)
     (hSpec : lkLevelMkParamSpec (rt, nm, ()) m Q (fun _ _ _ _ => False)) :
     lkLevelMkParamSpec (rt, nm, ()) m
@@ -1194,7 +1202,7 @@ theorem univEnvAt_levelMkParam_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           FreshAllocLog H (H.insert u o)
             (fun x c => x = u ∧ c = nm ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
           LiveLevelIn (H.insert u o) u (.param nmVal) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert u o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert u o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   rcases hSpec with ⟨nh, regs, live, rm, R, hNAt, hm, hOom, hOk⟩
@@ -1234,13 +1242,14 @@ theorem univEnvAt_levelMkParam_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
     (by rw [hL]; simpa [lkCtorAlignedSize, lkAlign8, lkCtorRawSize] using hcapEq)
     hfresh hEnv hmR hmC
   refine ⟨hQ', fun _ => ⟨_, hHnone, rfl, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
-    ⟨hx, by simpa using hcm, hc0, hcns⟩, ⟨nm, hCtor, liveNameIn_mono hLog.1.1.1 hNm⟩,
+    ⟨hx, by simpa using hcm, hc0, hcns⟩, ⟨nm, hCtor, liveNameIn_mono hLog.1.1 hNm⟩,
     hEnv', hPres⟩⟩
 
 theorem univEnvAt_levelMkOne_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {m : Mem 64} {Q : Post [i64]}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hSpec : lkLevelMkOneSpec (rt, ()) m Q (fun _ _ _ _ => False)) :
     lkLevelMkOneSpec (rt, ()) m
       (fun (u, ()) m' =>
@@ -1249,7 +1258,7 @@ theorem univEnvAt_levelMkOne_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           H u = none ∧
           FreshAllocLog H (H.insert u o) (fun _ _ => False) ∧
           LiveLevelIn (H.insert u o) u (.succ .zero) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert u o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert u o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   dsimp only [lkLevelMkOneSpec, lkLevelMkSuccSpec] at hSpec ⊢
@@ -1302,10 +1311,11 @@ theorem univEnvAt_levelMkOne_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
     ⟨1#64, hCtor, rfl⟩, hEnv', hPres⟩⟩
 
 theorem univEnvAt_levelMkMaxRaw_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr u v : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr u v : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {lu lv : LkLevel} {m : Mem 64} {Q : Post [i64]}
     (hdep : Nat.max (lkLvlDataDepth lu.data) (lkLvlDataDepth lv.data) + 1 ≤ lkLevelMaxDepth)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hU : LiveLevelIn H u lu) (hV : LiveLevelIn H v lv)
     (hSpec : lkLevelMkMaxRawSpec (rt, u, v, ()) m Q (fun _ _ _ _ => False)) :
     lkLevelMkMaxRawSpec (rt, u, v, ()) m
@@ -1316,7 +1326,7 @@ theorem univEnvAt_levelMkMaxRaw_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs
           FreshAllocLog H (H.insert p o)
             (fun x c => x = p ∧ (c = u ∨ c = v) ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
           LiveLevelIn (H.insert p o) p (.max lu lv) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   dsimp only [lkLevelMkMaxRawSpec, lkLevelMkBinSpec] at hSpec ⊢
@@ -1379,14 +1389,15 @@ theorem univEnvAt_levelMkMaxRaw_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs
     hfresh hEnv hmR hmC
   refine ⟨hQ', fun _ => ⟨_, hHnone, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
     ⟨hx, by simpa using hcm, hc0, hcns⟩,
-    ⟨u, v, hCtor, liveLevelIn_mono hLog.1.1.1 hU, liveLevelIn_mono hLog.1.1.1 hV⟩,
+    ⟨u, v, hCtor, liveLevelIn_mono hLog.1.1 hU, liveLevelIn_mono hLog.1.1 hV⟩,
     hEnv', hPres⟩⟩
 
 theorem univEnvAt_exprMkBVar_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {k : BitVec 64} {m : Mem 64} {Q : Post [i64]}
     (hk : k.toNat < lkExprMaxBvr)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hSpec : lkExprMkBVarSpec (rt, lkBox k, ()) m Q (fun _ _ _ _ => False)) :
     lkExprMkBVarSpec (rt, lkBox k, ()) m
       (fun (p, ()) m' =>
@@ -1395,7 +1406,7 @@ theorem univEnvAt_exprMkBVar_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           H p = none ∧
           FreshAllocLog H (H.insert p o) (fun _ _ => False) ∧
           LiveExprIn (H.insert p o) p (.bvar k.toNat) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   have hSc : isTaggedScalar (lkBox k) = true := by
@@ -1478,10 +1489,11 @@ theorem univEnvAt_exprMkBVar_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
       ⟨lkBox k, hCtor, hNat, hk⟩, hEnv', hPres⟩⟩
 
 theorem univEnvAt_exprMkSort_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr u : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr u : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {lv : LkLevel} {m : Mem 64} {Q : Post [i64]}
     (hdb : lv.DepthBounded)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hU : LiveLevelIn H u lv)
     (hSpec : lkExprMkSortSpec (rt, u, ()) m Q (fun _ _ _ _ => False)) :
     lkExprMkSortSpec (rt, u, ()) m
@@ -1492,7 +1504,7 @@ theorem univEnvAt_exprMkSort_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           FreshAllocLog H (H.insert p o)
             (fun x c => x = p ∧ c = u ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
           LiveExprIn (H.insert p o) p (.sort lv) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   rcases hSpec with ⟨ud, regs, live, rm, R, huAt, hm, hOom, hOk⟩
@@ -1533,14 +1545,15 @@ theorem univEnvAt_exprMkSort_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
     (by rw [hL]; simpa [lkCtorAlignedSize, lkAlign8, lkCtorRawSize] using hcapEq)
     hfresh hEnv hmR hmC
   refine ⟨hQ', fun _ => ⟨_, hHnone, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
-    ⟨hx, by simpa using hcm, hc0, hcns⟩, ⟨u, hCtor, liveLevelIn_mono hLog.1.1.1 hU, hdb⟩,
+    ⟨hx, by simpa using hcm, hc0, hcns⟩, ⟨u, hCtor, liveLevelIn_mono hLog.1.1 hU, hdb⟩,
     hEnv', hPres⟩⟩
 
 theorem univEnvAt_exprMkConst_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr nm us : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr nm us : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {nmVal : LkName} {ls : List LkLevel} {m : Mem 64} {Q : Post [i64]}
     (hdb : ∀ lv ∈ ls, lv.DepthBounded)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hNm : LiveNameIn H nm nmVal)
     (hUs : LkListRealizes H LkPersistMap.empty (LkLevel.Realizes H LkPersistMap.empty) ls us)
     (hSpec : lkExprMkConstSpec (rt, nm, us, ()) m Q (fun _ _ _ _ => False)) :
@@ -1552,7 +1565,7 @@ theorem univEnvAt_exprMkConst_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           FreshAllocLog H (H.insert p o)
             (fun x c => x = p ∧ (c = nm ∨ c = us) ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
           LiveExprIn (H.insert p o) p (.const nmVal ls) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   rcases hSpec with ⟨nh, ds, regs, live, rm, R, hNAt, hUAt, hm, hOom, hOk⟩
@@ -1614,15 +1627,16 @@ theorem univEnvAt_exprMkConst_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
   have hUs' : LkListRealizes (H.insert p o_c) LkPersistMap.empty
       (LkLevel.Realizes (H.insert p o_c) LkPersistMap.empty) ls us :=
     lkListRealizes_mono_q (R_el := fun H' u q => LkLevel.Realizes H' LkPersistMap.empty u q)
-      hLog.1.1.1 (fun h => liveLevelIn_mono hLog.1.1.1 h) hUs
+      hLog.1.1 (fun h => liveLevelIn_mono hLog.1.1 h) hUs
   refine ⟨hQ', fun _ => ⟨o_c, hHnone, rfl, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
     ⟨hx, by simpa using hcm, hc0, hcns⟩,
-    ⟨nm, us, hCtor, liveNameIn_mono hLog.1.1.1 hNm, hUs', hdb⟩, hEnv', hPres⟩⟩
+    ⟨nm, us, hCtor, liveNameIn_mono hLog.1.1 hNm, hUs', hdb⟩, hEnv', hPres⟩⟩
 
 theorem univEnvAt_exprMkApp_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr fn arg : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr fn arg : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {ef ea : LkExpr} {m : Mem 64} {Q : Post [i64]}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hFn : LiveExprIn H fn ef) (hArg : LiveExprIn H arg ea)
     (hSpec : lkExprMkAppSpec (rt, fn, arg, ()) m Q (fun _ _ _ _ => False)) :
     lkExprMkAppSpec (rt, fn, arg, ()) m
@@ -1633,7 +1647,7 @@ theorem univEnvAt_exprMkApp_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           FreshAllocLog H (H.insert p o)
             (fun x c => x = p ∧ (c = fn ∨ c = arg) ∧ c ≠ 0#64 ∧ isTaggedScalar c = false) ∧
           LiveExprIn (H.insert p o) p (.app ef ea) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   rcases hSpec with ⟨fHdr, aHdr, fData, aData, regs, live, rm, R, hfAt, haAt, hm, hOom, hOk⟩
@@ -1692,15 +1706,16 @@ theorem univEnvAt_exprMkApp_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
     hfresh hEnv hmR hmC
   refine ⟨hQ', fun _ => ⟨_, hHnone, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
     ⟨hx, by simpa using hcm, hc0, hcns⟩,
-    ⟨fn, arg, hCtor, liveExprIn_mono hLog.1.1.1 hFn, liveExprIn_mono hLog.1.1.1 hArg⟩,
+    ⟨fn, arg, hCtor, liveExprIn_mono hLog.1.1 hFn, liveExprIn_mono hLog.1.1 hArg⟩,
     hEnv', hPres⟩⟩
 
 theorem univEnvAt_exprMkForall_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr nm ty body : BitVec 64} {bi : BitVec 32} {lkenv : LkEnv} {eqQ : Bool}
+    {opsPtr envPtr nm ty body : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {bi : BitVec 32} {lkenv : LkEnv} {eqQ : Bool}
     {H : LkHeapMap} {nmVal : LkName} {et eb : LkExpr} {biVal : LkBinderInfo}
     {m : Mem 64} {Q : Post [i64]}
     (hbi : ((bi &&& 3#32).setWidth 8).toNat.toUInt8 = biVal.toU8.toNat.toUInt8)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hNm : LiveNameIn H nm nmVal) (hTy : LiveExprIn H ty et) (hBody : LiveExprIn H body eb)
     (hSpec : lkExprMkBinderSpec 7 31#32 (rt, nm, ty, body, bi, ()) m Q (fun _ _ _ _ => False)) :
     lkExprMkBinderSpec 7 31#32 (rt, nm, ty, body, bi, ()) m
@@ -1712,7 +1727,7 @@ theorem univEnvAt_exprMkForall_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
             (fun x c => x = p ∧ (c = nm ∨ c = ty ∨ c = body) ∧ c ≠ 0#64 ∧
               isTaggedScalar c = false) ∧
           LiveExprIn (H.insert p o) p (.forallE nmVal et eb biVal) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   rcases hSpec with ⟨tHdr, bHdr, td, bd, regs, live, rm, R, htAt, hbAt, hm, hOom, hOk⟩
@@ -1776,8 +1791,8 @@ theorem univEnvAt_exprMkForall_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
     hfresh hEnv hmR hmC
   refine ⟨hQ', fun _ => ⟨_, hHnone, hLog.mono fun x c ⟨hx, hcm, hc0, hcns⟩ =>
     ⟨hx, by simpa using hcm, hc0, hcns⟩,
-    ⟨nm, ty, body, hCtor, liveNameIn_mono hLog.1.1.1 hNm, liveExprIn_mono hLog.1.1.1 hTy,
-      liveExprIn_mono hLog.1.1.1 hBody⟩, hEnv', hPres⟩⟩
+    ⟨nm, ty, body, hCtor, liveNameIn_mono hLog.1.1 hNm, liveExprIn_mono hLog.1.1 hTy,
+      liveExprIn_mono hLog.1.1 hBody⟩, hEnv', hPres⟩⟩
 
 private theorem array_i8_eq_bytes (p : BitVec 64) :
     ∀ (sc : List (BitVec 8)), sc.length ≤ 16 →
@@ -1790,11 +1805,12 @@ private theorem array_i8_eq_bytes (p : BitVec 64) :
       (by simp at hle ⊢; omega)).symm
 
 theorem univEnvAt_mkCtorCore_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {tag : Nat} {objs oomDrops : List (BitVec 64)} {scBytes : List (BitVec 8)}
     {m : Mem 64} {Q : Post [i64]}
     (htag : tag ≤ lkMaxCtorTag) (hobjs : objs.length ≤ 4) (hsc : scBytes.length ≤ 9)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hSpec : lkMkCtorSpecCore rt tag objs scBytes oomDrops m Q) :
     lkMkCtorSpecCore rt tag objs scBytes oomDrops m
       (fun (p, ()) m' =>
@@ -1804,7 +1820,7 @@ theorem univEnvAt_mkCtorCore_step {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           LkHeapLeInc H (H.insert p o) ∧
           LkTwoZoneCtor (H.insert p o) LkPersistMap.empty p tag objs
             (scBytes.map fun b => b.toNat.toUInt8) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ (H.insert p o) m')) := by
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ (H.insert p o) m')) := by
   rcases hSpec with ⟨regs, live, rm, R, hm, hOom, hOk⟩
   obtain ⟨mR, hmR, hR⟩ := sep_tighten_r hm
   refine ⟨regs, live, rm, Eq mR, hmR,
@@ -1992,7 +2008,7 @@ theorem freshAllocLog_extend {H0 H1 H2 : LkHeapMap}
   · exact Or.inl hD
   · exact Or.inr he1
   · rcases hE2 x c h1x he2 with ⟨h0c, oc, h1c⟩ | he
-    · obtain ⟨oc2, h2c, _⟩ := h12.1.1.1 c oc trivial h1c; exact Or.inl ⟨h0c, oc2, h2c⟩
+    · obtain ⟨oc2, h2c, _⟩ := h12.1.1 c oc trivial h1c; exact Or.inl ⟨h0c, oc2, h2c⟩
     · exact Or.inr he
 
 theorem h0_none_of_fresh {H0 H : LkHeapMap} {p : BitVec 64}
@@ -2004,7 +2020,8 @@ theorem h0_none_of_fresh {H0 H : LkHeapMap} {p : BitVec 64}
 /-- Composable `lkQuotMkAppSpec` step with conditional pre-state `C → ...` so OOM branches skip
 cleanly without requiring `UnivEnvAt`. -/
 theorem univEnvAt_quotMkApp_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr f a : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H0 : LkHeapMap}
+    {opsPtr envPtr f a : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {lkenv : LkEnv} {eqQ : Bool} {H0 : LkHeapMap}
     {Ext : BitVec 64 → BitVec 64 → Prop} {Keep : LkHeapMap → Prop}
     {ef ea : LkExpr} {m : Mem 64} {Q : Post [i64]} {C : Prop} [Decidable C]
     (hKM : ∀ {H1 H2}, LkHeapLeInc H1 H2 → Keep H1 → Keep H2)
@@ -2012,7 +2029,7 @@ theorem univEnvAt_quotMkApp_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
       ∃ H, Keep H ∧ FreshAllocLog H0 H Ext ∧
         (H0 f = none ∧ ∃ of_, H f = some of_) ∧ (H0 a = none ∧ ∃ oa_, H a = some oa_) ∧
         LiveExprIn H f ef ∧ LiveExprIn H a ea ∧
-        UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+        UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hSpec : lkQuotMkAppSpec (rt, f, a, ()) m Q (fun _ _ _ _ => False)) :
     lkQuotMkAppSpec (rt, f, a, ()) m
       (fun (p, ()) m' =>
@@ -2021,7 +2038,7 @@ theorem univEnvAt_quotMkApp_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
         (C → p ≠ 0#64 → ∃ H',
           Keep H' ∧ FreshAllocLog H0 H' Ext ∧ (H0 p = none ∧ ∃ op, H' p = some op) ∧
           LiveExprIn H' p (.app ef ea) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H' m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H' m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   dsimp only [lkQuotMkAppSpec] at hSpec ⊢
@@ -2041,13 +2058,14 @@ theorem univEnvAt_quotMkApp_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
       obtain ⟨o, hHpNone, hLog1, hLive, hEnv', hPres⟩ := hRes hp
       have hLog' := freshAllocLog_extend hLog hLog1 fun _ c _ ⟨_, hfa, _, _⟩ =>
         hfa.elim (fun h => Or.inl (h ▸ hDf)) (fun h => Or.inl (h ▸ hDa))
-      exact ⟨H.insert p o, hKM hLog1.1 hK, hLog', ⟨h0_none_of_fresh hLog.1.1.1 hHpNone, o,
+      exact ⟨H.insert p o, hKM hLog1.1 hK, hLog', ⟨h0_none_of_fresh hLog.1.1 hHpNone, o,
         by simp [LkHeapMap.insert]⟩, hLive, hEnv', hPres⟩
     · exact lkCps_mono lkExprMkAppSpec_mono_q hSpec fun ⟨p, ⟨⟩⟩ m' hq =>
         ⟨hq, fun _ => ⟨hf, ha⟩, fun hc' _ => absurd hc' hc⟩
 
 theorem univEnvAt_quotMkForall_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr nmSpec dom body : BitVec 64} {bi : BitVec 32} {lkenv : LkEnv} {eqQ : Bool}
+    {opsPtr envPtr nmSpec dom body : BitVec 64} {ExtFrame KeepMeta : Mem 64 →
+      Prop} {bi : BitVec 32} {lkenv : LkEnv} {eqQ : Bool}
     {H0 : LkHeapMap} {Ext : BitVec 64 → BitVec 64 → Prop} {Keep : LkHeapMap → Prop}
     {et eb : LkExpr} {biVal : LkBinderInfo} {m : Mem 64} {Q : Post [i64]} {C : Prop} [Decidable C]
     (hblen : (nmSpec >>> 48).toNat ≤ 4)
@@ -2057,7 +2075,7 @@ theorem univEnvAt_quotMkForall_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
       ∃ H, Keep H ∧ FreshAllocLog H0 H Ext ∧
         (H0 dom = none ∧ ∃ od, H dom = some od) ∧ (H0 body = none ∧ ∃ ob, H body = some ob) ∧
         LiveExprIn H dom et ∧ LiveExprIn H body eb ∧
-        UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+        UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hSpec : lkQuotMkForallSpec (rt, nmSpec, dom, body, bi, ()) m Q (fun _ _ _ _ => False)) :
     let bs := lkQuotPackedBytes (nmSpec >>> 48).toNat (nmSpec &&& 0xFFFFFFFF#64)
     lkQuotMkForallSpec (rt, nmSpec, dom, body, bi, ()) m
@@ -2067,7 +2085,7 @@ theorem univEnvAt_quotMkForall_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
         (C → p ≠ 0#64 → ∃ H',
           Keep H' ∧ FreshAllocLog H0 H' Ext ∧ (H0 p = none ∧ ∃ op, H' p = some op) ∧
           LiveExprIn H' p (.forallE (.str .anonymous bs) et eb biVal) ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H' m' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H' m' ∧
           (∀ H_ref, EnvSlotsIn H_ref envPtr lkenv m → EnvSlotsIn H_ref envPtr lkenv m')))
       (fun _ _ _ _ => False) := by
   dsimp only [lkQuotMkForallSpec] at hSpec ⊢
@@ -2095,12 +2113,12 @@ theorem univEnvAt_quotMkForall_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
         have hLog01 := freshAllocLog_extend hLog hLogNm fun _ _ _ ⟨_, _, hns⟩ =>
           absurd hns (by decide)
         have hDnm : H0 nm = none ∧ ∃ o_, H1 nm = some o_ :=
-          ⟨h0_none_of_fresh hLog.1.1.1 hHnmNone, o_nm, hH1nm⟩
-        obtain ⟨od1, hod1, _⟩ := hLogNm.1.1.1 dom od trivial hHd
-        obtain ⟨ob1, hob1, _⟩ := hLogNm.1.1.1 body ob trivial hHb
+          ⟨h0_none_of_fresh hLog.1.1 hHnmNone, o_nm, hH1nm⟩
+        obtain ⟨od1, hod1, _⟩ := hLogNm.1.1 dom od trivial hHd
+        obtain ⟨ob1, hob1, _⟩ := hLogNm.1.1 body ob trivial hHb
         refine lkCps_mono lkExprMkBinderSpec_mono_q
-          (univEnvAt_exprMkForall_step hbi hEnv1 hNmLive (liveExprIn_mono hLogNm.1.1.1 hTy)
-            (liveExprIn_mono hLogNm.1.1.1 hBo) hbr) ?_
+          (univEnvAt_exprMkForall_step hbi hEnv1 hNmLive (liveExprIn_mono hLogNm.1.1 hTy)
+            (liveExprIn_mono hLogNm.1.1 hBo) hbr) ?_
         rintro ⟨p, ⟨⟩⟩ m2 ⟨hq, hRes⟩
         refine ⟨hq, fun _ => ⟨hdom, hbody⟩, fun _ hp => ?_⟩
         obtain ⟨o, hH1pNone, hLog2, hLive, hEnv2, hPres2⟩ := hRes hp
@@ -2110,7 +2128,7 @@ theorem univEnvAt_quotMkForall_cond {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
           · exact Or.inl ⟨h0d, od1, hod1⟩
           · exact Or.inl ⟨h0b, ob1, hob1⟩
         exact ⟨H1.insert p o, hKM (hLogNm.1.trans hLog2.1) hK, hLog02,
-          ⟨h0_none_of_fresh hLog01.1.1.1 hH1pNone, o, by simp [LkHeapMap.insert]⟩, hLive, hEnv2,
+          ⟨h0_none_of_fresh hLog01.1.1 hH1pNone, o, by simp [LkHeapMap.insert]⟩, hLive, hEnv2,
           fun H_ref hRef => hPres2 H_ref (hPres1 H_ref hRef)⟩
     · refine lkCps_mono lkQuotMkNameSpec_mono_q hSpec fun ⟨nm, ⟨⟩⟩ m1 h1 => ?_
       by_cases hnm0 : nm = 0#64

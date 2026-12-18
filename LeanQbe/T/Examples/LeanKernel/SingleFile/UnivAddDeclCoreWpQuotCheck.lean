@@ -36,7 +36,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotCheck
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Rep LeanQbe.T.Native
-open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
+open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
@@ -56,6 +57,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp5
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpDet
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpTable
@@ -396,9 +398,10 @@ private theorem liveInductInfo_extract_ctors {rt p vp ct : BitVec 64} {H : LkHea
 /-- Read-only `lkEnvFindRawSpec` step on `UnivEnvAt` + `EnvSlotsIn H_ref`, resolving found
 constants directly in `H_ref`! -/
 private theorem univEnvAt_findRaw_step {rt pool : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr nmPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H H_ref : LkHeapMap}
+    {opsPtr envPtr nmPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 → Prop}
+    {lkenv : LkEnv} {eqQ : Bool} {H H_ref : LkHeapMap}
     {nmVal : LkName} {m : Mem 64} {Q : Post [i64]}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hRef : EnvSlotsIn H_ref envPtr lkenv m)
     (hRefSub : H_ref ⊆_heap H)
     (hNm : LiveNameIn H nmPtr nmVal)
@@ -409,8 +412,59 @@ private theorem univEnvAt_findRaw_step {rt pool : BitVec 64} {addrs : LkTcCallba
         (r = 0#64 → lkenv.find? nmVal = none))
       (fun _ _ _ _ => False) := by
   have hInv := univEnvAt_to_liveHeapInv hEnv
-  rcases hEnv with ⟨_, _, _, _, _, _, es0, cap0, len0, tomb0, ver0, upGen0, qi0, tl0, slots0, _, _,
-    _, _, _, hne0, _, _, hsl0, hc0, hcne0, _, hpwf0, hsnd0, hcmp0, _, _, _, _, _, _, hmem0⟩
+  rcases hEnv with ⟨_, errBuf0, pad0, F0', es0, cap0, len0, tomb0, ver0, upGen0, qi0, tl0, slots0,
+    _, hsep0, _⟩
+  have h1' : (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+      (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+        addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) m := by
+    have e : (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+        lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0') =
+      (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) := by ac_rfl
+    exact e ▸ hsep0
+  obtain ⟨mS0, mRest0, huS0, hdS0, hS0', hRest0⟩ := sep_iff.mp h1'
+  rcases hS0' with ⟨regs0, live0, rm0, addrsH0, _, _, _, hne0, _, _, hsl0, hc0, hcne0, _, hpwf0,
+    hsnd0, hcmp0, _, hmS0⟩
+  have hmem0 : ((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+      LkDelStackIdleMem rm0 live0) ⋆
+      (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+       (if cap0 = 0#64 then emp
+        else lkEnvSlots es0 slots0 ⋆
+             region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+               (allocCap (cap0.toNat * 32) - cap0.toNat * 32))) ⋆
+      (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+        addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) m := by
+    have t : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+         (if cap0 = 0#64 then emp
+          else lkEnvSlots es0 slots0 ⋆
+               region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+                 (allocCap (cap0.toNat * 32) - cap0.toNat * 32)))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) m :=
+      sep_iff.mpr ⟨mS0, mRest0, huS0, hdS0, hmS0, hRest0⟩
+    have e : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+         (if cap0 = 0#64 then emp
+          else lkEnvSlots es0 slots0 ⋆
+               region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+                 (allocCap (cap0.toNat * 32) - cap0.toNat * 32)))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) =
+      ((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+         (if cap0 = 0#64 then emp
+          else lkEnvSlots es0 slots0 ⋆
+               region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+                 (allocCap (cap0.toNat * 32) - cap0.toNat * 32))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) := by ac_rfl
+    exact e ▸ t
   rcases hRef with ⟨esR, capR, lenR, tombR, verR, upGenR, qiR, tlR, slotsR, RR, hslR, hmR, hsndR,
     hcmpR⟩
   have hDetR : esR = es0 ∧ capR = cap0 ∧ lenR = len0 ∧ tombR = tomb0 ∧ qiR = qi0 ∧ tlR = tl0 ∧
@@ -503,12 +557,103 @@ private theorem univEnvAt_findRaw_step {rt pool : BitVec 64} {addrs : LkTcCallba
     | none => rfl
     | some ci => obtain ⟨ent, hent, _⟩ := hcmp0 nmVal ci hf; rw [hSlNil] at hent; cases hent
 
+private theorem liveNameIn_det_same_heap {rt : BitVec 64} {H : LkHeapMap} {m : Mem 64}
+    {p : BitVec 64} {n1 n2 : LkName} (hinv : LkLiveHeapInv rt H m)
+    (h1 : LiveNameIn H p n1) (h2 : LiveNameIn H p n2) : n1 = n2 := by
+  induction n1 generalizing p n2 with
+  | anonymous =>
+    have hp : p = 1#64 := h1; subst hp
+    cases n2 with
+    | anonymous => rfl
+    | str _ _ => rcases h2 with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; cases hns
+    | num _ _ => rcases h2 with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; cases hns
+  | str pre1 s1 ih =>
+    rcases h1 with ⟨pp1, sp1, ⟨_, _, ⟨o1, ho1, ht1, _, hp1'⟩ | ⟨_, hp, _⟩⟩, hp1, hs1⟩
+    · cases n2 with
+      | anonymous => have hp : p = 1#64 := h2; subst hp; cases (lkLiveHeapInv_wf hinv 1#64 o1 ho1).2
+      | num _ _ =>
+        rcases h2 with ⟨_, _, ⟨_, _, ⟨o2, ho2, ht2, _, _⟩ | ⟨_, hp, _⟩⟩, _, _⟩
+        · rw [ho1] at ho2; injection ho2 with heq; subst heq; omega
+        · cases hp
+      | str pre2 s2 =>
+        rcases h2 with ⟨pp2, sp2, ⟨_, _, ⟨o2, ho2, _, _, hp2'⟩ | ⟨_, hp, _⟩⟩, hp2, hs2⟩
+        · rw [ho1] at ho2; injection ho2 with heq; subst heq
+          rw [hp1'] at hp2'; injection hp2' with hobs _
+          injection hobs with epp hrest; injection hrest with esp _
+          subst epp esp; rw [ih hp1 hp2]
+          rcases hs1 with ⟨_, _, _, ⟨os1, _, _, _, hos1, _, hps1, _⟩ | ⟨_, _, _, _, hpe, _⟩⟩
+          · rcases hs2 with ⟨_, _, _, ⟨os2, _, _, _, hos2, _, hps2, _⟩ | ⟨_, _, _, _, hpe, _⟩⟩
+            · rw [hos1] at hos2; injection hos2 with heq; subst heq
+              rw [hps1] at hps2; injection hps2 with _ _ _ hseq
+              rw [List.append_cancel_right hseq]
+            · cases hpe
+          · cases hpe
+        · cases hp
+    · cases hp
+  | num pre1 k1 ih =>
+    rcases h1 with ⟨pp1, kp1, ⟨_, _, ⟨o1, ho1, ht1, _, hp1'⟩ | ⟨_, hp, _⟩⟩, hp1, hk1⟩
+    · cases n2 with
+      | anonymous => have hp : p = 1#64 := h2; subst hp; cases (lkLiveHeapInv_wf hinv 1#64 o1 ho1).2
+      | str _ _ =>
+        rcases h2 with ⟨_, _, ⟨_, _, ⟨o2, ho2, ht2, _, _⟩ | ⟨_, hp, _⟩⟩, _, _⟩
+        · rw [ho1] at ho2; injection ho2 with heq; subst heq; omega
+        · cases hp
+      | num pre2 k2 =>
+        rcases h2 with ⟨pp2, kp2, ⟨_, _, ⟨o2, ho2, _, _, hp2'⟩ | ⟨_, hp, _⟩⟩, hp2, hk2⟩
+        · rw [ho1] at ho2; injection ho2 with heq; subst heq
+          rw [hp1'] at hp2'; injection hp2' with hobs _
+          injection hobs with epp hrest; injection hrest with ekp _
+          subst epp ekp; rw [ih hp1 hp2]
+          have hUnbox : ∀ (k : Nat), k ≤ lkMaxSmallNat →
+              (lkBox (BitVec.ofNat 64 k) >>> 1).toNat = k := by
+            intro k hle
+            have hms : lkMaxSmallNat = 0x7FFFFFFFFFFFFFFF := rfl
+            have hbv : lkBox (BitVec.ofNat 64 k) >>> 1 = BitVec.ofNat 64 k := by
+              apply BitVec.eq_of_getLsbD_eq; intro i hi
+              dsimp only [lkBox]
+              simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
+              by_cases h63 : i < 63
+              · have h1 : 1 + i < 64 := by omega
+                simp [h1]
+              · have hi63 : i = 63 := by omega
+                subst hi63
+                have h63f : (BitVec.ofNat 64 k).getLsbD 63 = false := by
+                  simp only [BitVec.getLsbD_ofNat]
+                  exact Nat.testBit_lt_two_pow (by omega)
+                rw [h63f]; decide
+            rw [hbv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          have ek : k1 = k2 := by
+            rcases hk1 with (⟨hle1, hbox1⟩ | ⟨_, e1, _, _, _, l1, _, he1, _, hpe1, _, _, _, _,
+              hlv1⟩) | ⟨_, _, _, po1, hpo1, _⟩
+            · rcases hk2 with (⟨hle2, hbox2⟩ | ⟨_, e2, _, _, _, _, _, he2, _⟩) | ⟨_, _, _, _, hpo2,
+                _⟩
+              · have he := congrArg (fun x : BitVec 64 => (x >>> 1).toNat) (hbox1.symm.trans hbox2)
+                rw [hUnbox k1 hle1, hUnbox k2 hle2] at he; exact he
+              · have hns := (lkLiveHeapInv_wf hinv kp1 e2 he2).2
+                rw [hbox1] at hns; simp only [lkBox, isTaggedScalar, bne_eq_false_iff_eq] at hns
+                have h0 := congrArg (fun x : BitVec 64 => x.getLsbD 0) hns; simp at h0
+              · cases hpo2
+            · rcases hk2 with (⟨_, hbox2⟩ | ⟨_, e2, _, _, _, l2, _, he2, _, hpe2, _, _, _, _,
+                hlv2⟩) | ⟨_, _, _, _, hpo2, _⟩
+              · have hns := (lkLiveHeapInv_wf hinv kp1 e1 he1).2
+                rw [hbox2] at hns; simp only [lkBox, isTaggedScalar, bne_eq_false_iff_eq] at hns
+                have h0 := congrArg (fun x : BitVec 64 => x.getLsbD 0) hns; simp at h0
+              · rw [he1] at he2; injection he2 with heq; subst heq
+                rw [hpe1] at hpe2; injection hpe2 with _ _ _ hle _; subst hle
+                exact hlv1.symm.trans hlv2
+              · cases hpo2
+            · cases hpo1
+          rw [ek]
+        · cases hp
+    · cases hp
+
 private theorem univEnvAt_findRt_step {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool : BitVec 64} {addrs : LkTcCallbackAddrs} {opsPtr envPtr nmPtr : BitVec 64}
+    {ExtFrame KeepMeta : Mem 64 → Prop}
     {lkenv : LkEnv} {eqQ : Bool} {H H_ref : LkHeapMap} {nmVal : LkName}
     {m : Mem 64} {Q : Post [i64]}
     (hExt : AddDeclCoreExtCompat Γext)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hRef : EnvSlotsIn H_ref envPtr lkenv m) (hRefSub : H_ref ⊆_heap H)
     (hNm : LiveNameIn H nmPtr nmVal)
     (hCall : cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_find_rt" t4 t1
@@ -521,17 +666,114 @@ private theorem univEnvAt_findRt_step {Γext : Env} {Ψ : RoState → CodeSpecEn
       (fun _ _ _ _ => False) := by
   obtain ⟨Q1, hExtCall, hQ1⟩ := lkFullLayer3Base_unwrap_extern (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) hCall
-  obtain ⟨Q2, hRaw, hQ2⟩ := hExt.find_rt_sound hExtCall
-  have hStep := univEnvAt_findRaw_step (pool := pool) hEnv hRef hRefSub hNm hRaw
-  refine lkFullLayer3Base_enter_extern
-    (notin_lkAddDeclIndFullFns_of_any_false _ (by t_kernel_rfl)) (hExt.find_rt_enter ?_)
-  exact lkEnvFindRawSpec_mono (X1 := fun _ _ _ _ => False) (X2 := fun _ _ _ _ => False) hStep
-    fun r m' ⟨hq2, hm, hf1, hf0⟩ => ⟨hQ1 r m' (hQ2 r m' hq2), hm, hf1, hf0⟩
+  have hInv := univEnvAt_to_liveHeapInv hEnv
+  rcases hEnv with ⟨_, errBuf0, pad0, F0', es0, cap0, len0, tomb0, ver0, upGen0, qi0, tl0, slots0,
+    _, hsep0, _⟩
+  have h1' : (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+      (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+        addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) m := by
+    have e : (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+        lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0') =
+      (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) := by ac_rfl
+    exact e ▸ hsep0
+  obtain ⟨mS0, mRest0, huS0, hdS0, hS0', hRest0⟩ := sep_iff.mp h1'
+  rcases hS0' with ⟨regs0, live0, rm0, addrsH0, _, _, _, hne0, _, _, hsl0, hc0, hcne0, _, hpwf0,
+    hsnd0, hcmp0, _, hmS0⟩
+  have hEnvM : (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+      (if cap0 = 0#64 then emp else lkEnvSlots es0 slots0) ⋆
+      ((if cap0 = 0#64 then emp
+        else region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+               (allocCap (cap0.toNat * 32) - cap0.toNat * 32)) ⋆
+       MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+       LkDelStackIdleMem rm0 live0 ⋆
+       (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+         addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0'))) m := by
+    have t : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+         (if cap0 = 0#64 then emp
+          else lkEnvSlots es0 slots0 ⋆
+               region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+                 (allocCap (cap0.toNat * 32) - cap0.toNat * 32)))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) m :=
+      sep_iff.mpr ⟨mS0, mRest0, huS0, hdS0, hmS0, hRest0⟩
+    by_cases hc : cap0 = 0#64
+    · simp only [hc, ↓reduceIte, sep_emp] at t ⊢
+      have e : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+          LkDelStackIdleMem rm0 live0) ⋆
+          lkEnvFullMem envPtr es0 0#64 len0 tomb0 qi0 tl0 ver0 0#64 upGen0) ⋆
+          (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+            addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) =
+        (lkEnvFullMem envPtr es0 0#64 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+          (emp ⋆ MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+           LkDelStackIdleMem rm0 live0 ⋆
+           (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+             addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0'))) := by
+        simp only [emp_sep]; ac_rfl
+      exact e ▸ t
+    · simp only [hc, ↓reduceIte] at t ⊢
+      have e : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+          LkDelStackIdleMem rm0 live0) ⋆
+          (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+           (lkEnvSlots es0 slots0 ⋆
+            region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+              (allocCap (cap0.toNat * 32) - cap0.toNat * 32)))) ⋆
+          (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+            addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0')) =
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆ lkEnvSlots es0 slots0 ⋆
+          (region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+            (allocCap (cap0.toNat * 32) - cap0.toNat * 32) ⋆
+           MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH0 ⋆
+           LkDelStackIdleMem rm0 live0 ⋆
+           (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+             addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf0 pad0 ⋆ ExtFrame ⋆ F0'))) := by
+        ac_rfl
+      exact e ▸ t
+  rcases hRef with ⟨esR, capR, lenR, tombR, verR, upGenR, qiR, tlR, slotsR, RR, hslR, hmR, hsndR, _⟩
+  have hDetR : esR = es0 ∧ capR = cap0 ∧ lenR = len0 ∧ tombR = tomb0 ∧ qiR = qi0 ∧ tlR = tl0 ∧
+      verR = ver0 ∧ (0#64 : BitVec 64) = 0#64 ∧ upGenR = upGen0 := by
+    have h2 : ∃ F2, (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆ F2) m := by
+      sep_pick hEnvM
+    obtain ⟨F2, hf2⟩ := h2; exact lkEnvFullMem_det_p (by rwa [sep_assoc] at hmR) hf2
+  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, rfl⟩ := hDetR
+  have hSlEqR : slotsR = slots0 := by
+    by_cases hc : capR = 0#64
+    · have h1 := List.eq_nil_of_length_eq_zero (by rw [hslR, hc]; rfl)
+      have h2 := List.eq_nil_of_length_eq_zero (by rw [hsl0, hc]; rfl)
+      rw [h1, h2]
+    · rw [ite_eq_right hc] at hmR hEnvM
+      have hA : (lkEnvSlots esR slotsR ⋆
+          (lkEnvFullMem envPtr esR capR lenR tombR qiR tlR verR 0#64 upGenR ⋆ RR)) m :=
+        (by ac_rfl : ((lkEnvFullMem envPtr esR capR lenR tombR qiR tlR verR 0#64 upGenR ⋆
+            lkEnvSlots esR slotsR) ⋆ RR) =
+          (lkEnvSlots esR slotsR ⋆
+            (lkEnvFullMem envPtr esR capR lenR tombR qiR tlR verR 0#64 upGenR ⋆ RR))) ▸ hmR
+      have hB : ∃ F0, (lkEnvSlots esR slots0 ⋆ F0) m := by sep_pick hEnvM
+      obtain ⟨F0, hf0⟩ := hB; exact lkEnvSlots_det_p (hslR.trans hsl0.symm) hA hf0
+  subst hSlEqR
+  have hPres := hExt.find_rt_preserves hInv hNm hne0 hsl0 (fun h => (hc0 h).1)
+    (fun h => ⟨(hcne0 h).1, (hcne0 h).2.1⟩) hpwf0 hsnd0 hcmp0 hEnvM hExtCall
+  have hniF : "lk_env_find_rt" ∉ lkAddDeclIndFullFns.map Fn.name :=
+    notin_lkAddDeclIndFullFns_of_any_false "lk_env_find_rt" (by t_kernel_rfl)
+  have hEnter := lkFullLayer3Base_enter_extern (Γext := Γext) (Ψ := Ψ) (ro := ro) hniF hPres
+  rcases hEnter with ⟨Q0, h0, hq0⟩
+  refine ⟨Q0, h0, fun (r, ()) m' h => ?_⟩
+  obtain ⟨hq1, hm', hneR, heqR⟩ := hq0 (r, ()) m' h
+  refine ⟨hQ1 (r, ()) m' hq1, hm', fun hr => ?_, heqR⟩
+  obtain ⟨ent, hmem, hst, rfl, hNmEnt, _⟩ := hneR hr
+  obtain ⟨nmR, ciR, hnmR, _, hciR, _, hfR⟩ := hsndR ent hmem hst
+  have hNmEq : nmR = nmVal := liveNameIn_det_same_heap hInv (liveNameIn_mono hRefSub hnmR) hNmEnt
+  subst hNmEq; exact ⟨ciR, hciR, hfR⟩
 
 public theorem univEnvAt_quotCheckFresh_step {rt pool : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr nmPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
+    {opsPtr envPtr nmPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 → Prop}
+    {lkenv : LkEnv} {eqQ : Bool} {H : LkHeapMap}
     {nmVal : LkName} {m : Mem 64} {Q : Post [.bool, i32]}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hNm : LiveNameIn H nmPtr nmVal)
     (hSpec : lkQuotCheckFreshSpec (rt, pool, envPtr, nmPtr, ()) m Q (fun _ _ _ _ => False)) :
     lkQuotCheckFreshSpec (rt, pool, envPtr, nmPtr, ()) m
@@ -553,16 +795,66 @@ public theorem univEnvAt_quotCheckFresh_step {rt pool : BitVec 64} {addrs : LkTc
     exact ⟨hbr, fun _ => ⟨rfl, by unfold LkEnv.contains; rw [hf0 (Classical.not_not.mp hr)]; rfl⟩⟩
 
 private theorem envSlotsIn_preserve_same_live {rt : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr : BitVec 64} {lkenv : LkEnv} {eqQ : Bool} {H H_ref : LkHeapMap}
+    {opsPtr envPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 → Prop}
+    {lkenv : LkEnv} {eqQ : Bool} {H H_ref : LkHeapMap}
     {regs regs' : List RegionEntry} {live : AllocMap} {mR m m' : Mem 64}
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hRef : EnvSlotsIn H_ref envPtr lkenv m)
     (hm : (MultiHeapInv rt regs live ⋆ Eq mR) m)
     (hm' : (MultiHeapInv rt regs' live ⋆ Eq mR) m') :
     EnvSlotsIn H_ref envPtr lkenv m' := by
-  rcases hEnv with ⟨regs0, live0, rm0, addrsH, errBuf, pad, es0, cap0, len0, tomb0, ver0, upGen0,
-    qi0, tl0, slots0, entAlloc0, F, _, _, _, _, _, _, hsl0, _, _, _, _, _, _, _, _, _, _, _, _,
-    hmem0⟩
+  rcases hEnv with ⟨_, errBuf, pad, F, es0, cap0, len0, tomb0, ver0, upGen0, qi0, tl0, slots0,
+    _, hsep0, _⟩
+  have h1' : (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+      (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+        addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) m := by
+    have e : (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+        lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F) =
+      (SfEnvLiveCoreAt rt H envPtr lkenv es0 cap0 len0 tomb0 ver0 upGen0 qi0 tl0 slots0 ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) := by ac_rfl
+    exact e ▸ hsep0
+  obtain ⟨mS0, mRest0, huS0, hdS0, hS0', hRest0⟩ := sep_iff.mp h1'
+  rcases hS0' with ⟨regs0, live0, rm0, addrsH, _, _, _, _, _, _, hsl0, _, _, _, _, _, _, _, hmS0⟩
+  have hmem0 : ((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆
+      LkDelStackIdleMem rm0 live0) ⋆
+      (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+       (if cap0 = 0#64 then emp
+        else lkEnvSlots es0 slots0 ⋆
+             region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+               (allocCap (cap0.toNat * 32) - cap0.toNat * 32))) ⋆
+      (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+        addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) m := by
+    have t : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+         (if cap0 = 0#64 then emp
+          else lkEnvSlots es0 slots0 ⋆
+               region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+                 (allocCap (cap0.toNat * 32) - cap0.toNat * 32)))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) m :=
+      sep_iff.mpr ⟨mS0, mRest0, huS0, hdS0, hmS0, hRest0⟩
+    have e : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+         (if cap0 = 0#64 then emp
+          else lkEnvSlots es0 slots0 ⋆
+               region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+                 (allocCap (cap0.toNat * 32) - cap0.toNat * 32)))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) =
+      ((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
+        (lkEnvFullMem envPtr es0 cap0 len0 tomb0 qi0 tl0 ver0 0#64 upGen0 ⋆
+         (if cap0 = 0#64 then emp
+          else lkEnvSlots es0 slots0 ⋆
+               region (es0 + BitVec.ofNat 64 (cap0.toNat * 32))
+                 (allocCap (cap0.toNat * 32) - cap0.toNat * 32))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) := by ac_rfl
+    exact e ▸ t
   rcases hRef with ⟨es1, cap1, len1, tomb1, ver1, upGen1, qi1, tl1, slots1, R1, hsl1, hm1, hsnd1,
     hcmp1⟩
   have hDet : es1 = es0 ∧ cap1 = cap0 ∧ len1 = len0 ∧ tomb1 = tomb0 ∧ qi1 = qi0 ∧ tl1 = tl0 ∧
@@ -573,9 +865,9 @@ private theorem envSlotsIn_preserve_same_live {rt : BitVec 64} {addrs : LkTcCall
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, rfl⟩ := hDet
   have hSlEq : slots1 = slots0 := by
     by_cases hc : cap1 = 0#64
-    · have h1 : slots1.length = 0 := by rw [hsl1, hc]; rfl
-      have h2 : slots0.length = 0 := by rw [hsl0, hc]; rfl
-      rw [List.eq_nil_of_length_eq_zero h1, List.eq_nil_of_length_eq_zero h2]
+    · have h1 := List.eq_nil_of_length_eq_zero (by rw [hsl1, hc]; rfl)
+      have h2 := List.eq_nil_of_length_eq_zero (by rw [hsl0, hc]; rfl)
+      rw [h1, h2]
     · rw [ite_eq_right hc] at hm1 hmem0
       have hA : (lkEnvSlots es1 slots1 ⋆
           (lkEnvFullMem envPtr es1 cap1 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆ R1)) m :=
@@ -586,57 +878,61 @@ private theorem envSlotsIn_preserve_same_live {rt : BitVec 64} {addrs : LkTcCall
       have hB : ∃ F0, (lkEnvSlots es1 slots0 ⋆ F0) m := by sep_pick hmem0
       obtain ⟨F0, hf0⟩ := hB; exact lkEnvSlots_det_p (hsl1.trans hsl0.symm) hA hf0
   subst hSlEq
-  let Ptail := (lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH) ⋆
-    lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
-      addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆
+  let Ptail := (lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆ LkDelStackIdleMem rm0 live0) ⋆
     (lkEnvFullMem envPtr es1 cap1 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆
      (if cap1 = 0#64 then emp
       else lkEnvSlots es1 slots1 ⋆
-           region (es1 + BitVec.ofNat 64 (cap1.toNat * 32)) (entAlloc0 - cap1.toNat * 32))) ⋆ F
+           region (es1 + BitVec.ofNat 64 (cap1.toNat * 32))
+             (allocCap (cap1.toNat * 32) - cap1.toNat * 32))) ⋆
+    (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+      addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)
   have h1 : (MultiHeapInv rt regs0 live0 ⋆ Ptail) m := by
-    have e : ((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH) ⋆
-        lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
-          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆
+    have e : ((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆
+        LkDelStackIdleMem rm0 live0) ⋆
         (lkEnvFullMem envPtr es1 cap1 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆
          (if cap1 = 0#64 then emp
           else lkEnvSlots es1 slots1 ⋆
-               region (es1 + BitVec.ofNat 64 (cap1.toNat * 32)) (entAlloc0 - cap1.toNat * 32))) ⋆
-        F) = (MultiHeapInv rt regs0 live0 ⋆ Ptail) := by dsimp only [Ptail]; ac_rfl
+               region (es1 + BitVec.ofNat 64 (cap1.toNat * 32))
+                 (allocCap (cap1.toNat * 32) - cap1.toNat * 32))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) =
+      (MultiHeapInv rt regs0 live0 ⋆ Ptail) := by dsimp only [Ptail]; ac_rfl
     exact e ▸ hmem0
   obtain ⟨mR0, hmR0, hPR0⟩ := sep_tighten_r h1
   obtain ⟨rfl, rfl, rfl⟩ := multiHeapInv_det_split hmR0 hm
   refine envSlotsIn_of_eq_frame hm hm' ⟨es1, cap1, len1, tomb1, ver1, upGen1, qi1, tl1, slots1,
-    (lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH) ⋆
-    lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
-      addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆
+    (lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆ LkDelStackIdleMem rm0 live0) ⋆
     (if cap1 = 0#64 then emp
-     else region (es1 + BitVec.ofNat 64 (cap1.toNat * 32)) (entAlloc0 - cap1.toNat * 32)) ⋆ F,
-    hsl1, ?_, hsnd1, hcmp1⟩
+     else region (es1 + BitVec.ofNat 64 (cap1.toNat * 32))
+            (allocCap (cap1.toNat * 32) - cap1.toNat * 32)) ⋆
+    (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+      addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F), hsl1, ?_, hsnd1, hcmp1⟩
   dsimp only [Ptail] at hPR0
   by_cases hc : cap1 = 0#64
   · subst hc; simp only [↓reduceIte, sep_emp] at hPR0 ⊢
-    have e : ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH) ⋆
-        lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
-          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆
-        lkEnvFullMem envPtr es1 0#64 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆ F) =
+    have e : ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆ LkDelStackIdleMem rm0 live0) ⋆
+        lkEnvFullMem envPtr es1 0#64 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) =
       (lkEnvFullMem envPtr es1 0#64 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆
-        ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH) ⋆
-         lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
-           addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ F)) := by ac_rfl
+        ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆ LkDelStackIdleMem rm0 live0) ⋆
+         (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+           addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F))) := by ac_rfl
     exact e ▸ hPR0
   · simp only [hc, ↓reduceIte] at hPR0 ⊢
-    have e : ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH) ⋆
-        lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
-          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆
+    have e : ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆ LkDelStackIdleMem rm0 live0) ⋆
         (lkEnvFullMem envPtr es1 cap1 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆
          (lkEnvSlots es1 slots1 ⋆
-          region (es1 + BitVec.ofNat 64 (cap1.toNat * 32)) (entAlloc0 - cap1.toNat * 32))) ⋆ F) =
+          region (es1 + BitVec.ofNat 64 (cap1.toNat * 32))
+            (allocCap (cap1.toNat * 32) - cap1.toNat * 32))) ⋆
+        (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F)) =
       (lkEnvFullMem envPtr es1 cap1 len1 tomb1 qi1 tl1 ver1 0#64 upGen1 ⋆ lkEnvSlots es1 slots1 ⋆
-        ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH) ⋆
-         lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
-           addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆
-         region (es1 + BitVec.ofNat 64 (cap1.toNat * 32)) (entAlloc0 - cap1.toNat * 32) ⋆ F)) := by
-      ac_rfl
+        ((lkRtMetaMem rt rm0 ⋆ lkHeapObjsMem H addrsH ⋆ LkDelStackIdleMem rm0 live0) ⋆
+         region (es1 + BitVec.ofNat 64 (cap1.toNat * 32))
+           (allocCap (cap1.toNat * 32) - cap1.toNat * 32) ⋆
+         (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+           addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F))) := by ac_rfl
     exact e ▸ hPR0
 
 private theorem liveExprIn_noLit_of_lkExprMemAt {rt : BitVec 64} {H : LkHeapMap}
@@ -816,10 +1112,11 @@ private theorem liveExprIn_noLit_of_lkExprMemAt {rt : BitVec 64} {H : LkHeapMap}
 
 private theorem univEnvAt_exprEqv_step {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool : BitVec 64} {addrs : LkTcCallbackAddrs} {opsPtr envPtr a b : BitVec 64}
+    {ExtFrame KeepMeta : Mem 64 → Prop}
     {lkenv : LkEnv} {eqQ : Bool} {H H_ref : LkHeapMap} {e1 e2 : LkExpr}
     {m : Mem 64} {Q : Post [i32]}
     (hSimp : lkExprNoLitMDataProj e1 ∨ lkExprNoLitMDataProj e2)
-    (hEnv : UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m)
     (hRef : EnvSlotsIn H_ref envPtr lkenv m)
     (hE1 : LiveExprIn H a e1) (hE2 : LiveExprIn H b e2)
     (hCall : cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_eqv" t4 [i32]
@@ -827,7 +1124,7 @@ private theorem univEnvAt_exprEqv_step {Γext : Env} {Ψ : RoState → CodeSpecE
     cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_eqv" t4 [i32]
       (rt, pool, a, b, ()) m
       (fun (res, ()) m' => Q (res, ()) m' ∧
-        UnivEnvAt rt addrs opsPtr envPtr lkenv eqQ H m' ∧
+        UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv eqQ H m' ∧
         EnvSlotsIn H_ref envPtr lkenv m' ∧
         (res = 1#32 → e1.eqv e2 = true))
       (fun _ _ _ _ => False) := by
@@ -1025,8 +1322,222 @@ private theorem lkQuotMkExpectedEqReflTypeSpec_mono_q :
                     lkCps_mono lkExprMkSortSpec_mono_q h9 fun _ _ h10 =>
                       lkCps_mono lkQuotMkForallSpec_mono_q h10 hi
 
+
+/-- Drop temporary DAG `D` (with boundary `B`) rooted at `root` under `UnivEnvAt ... true` +
+`EnvSlotsIn H0`, handling BOTH freeing `rc = 1` (`sfEnvLiveCoreAt_drop_free_step_gen`) and
+non-last-ref (`univEnvAt_dec_nonLastRef_step`) while preserving `H0 ⊆_heap H_new` and
+`EnvSlotsIn H0`! -/
+private theorem univEnvAt_drop_temp_ref_step {rt envPtr root : BitVec 64}
+    {addrs : LkTcCallbackAddrs} {opsPtr : BitVec 64} {ExtFrame KeepMeta : Mem 64 → Prop}
+    {lkenv : LkEnv} {H0 H : LkHeapMap} {o_root : LkHeapObj} {D B : BitVec 64 → Prop}
+    {parent : BitVec 64 → BitVec 64} {m : Mem 64} {Q : Post [i32]}
+    (hRoot : H root = some o_root) (hRootD : D root)
+    (hDInH : ∀ x, D x → ∃ ox, H x = some ox) (hDag : TempDagWf H D B parent)
+    (hLe0 : H0 ⊆_heap H) (hRefDisj : ∀ x o, H0 x = some o → ¬ D x)
+    (hEnv : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H m)
+    (hRef : EnvSlotsIn H0 envPtr lkenv m)
+    (hDec : lkDecCoreSpec (rt, root, ()) m Q (fun _ _ _ _ => False)) :
+    lkDecCoreSpec (rt, root, ()) m
+      (fun r m' => Q r m' ∧ ∃ H_new : LkHeapMap,
+        (H0 ⊆_heap H_new) ∧ EnvSlotsIn H0 envPtr lkenv m' ∧
+        UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H_new m' ∧
+        (∀ x o, H x = some o → ¬ D x → ¬ B x → H_new x = some o) ∧
+        (∀ b o, B b → H b = some o →
+          H_new b = some o ∨ H_new b = some { o with hdr := lkDecRc1 o.hdr }))
+      (fun _ _ _ _ => False) := by
+  by_cases hlast : lkRcIsLastRef o_root.hdr.rc = true
+  · rcases hEnv with ⟨hKmF, errBuf, pad, F, es, cap, len, tomb, ver, upGen, qi, tl, slots,
+      hKm, hsep, hExQ⟩
+    have hCoreIn : (SfEnvLiveCoreAt rt H envPtr lkenv es cap len tomb ver upGen qi tl slots ⋆
+        (ExtFrame ⋆
+         (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+           addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ F))) m := by
+      have e : (SfEnvLiveCoreAt rt H envPtr lkenv es cap len tomb ver upGen qi tl slots ⋆
+          lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+            addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F) =
+        (SfEnvLiveCoreAt rt H envPtr lkenv es cap len tomb ver upGen qi tl slots ⋆
+          (ExtFrame ⋆
+           (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+             addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ F))) := by ac_rfl
+      exact e ▸ hsep
+    -- Equate `slots` with `hRef`'s `slotsR` so every `USED` slot is realized in `H0`!
+    have hSlotsH0 :
+        (∀ ent ∈ slots, (ent.state &&& 3#64) = 1#64 →
+          ∃ (nm : LkName) (ci : LkConstInfo),
+            LiveNameIn H0 ent.name nm ∧ ent.hash = nm.hash ∧
+            LiveCInfoIn H0 ent.cinfo ci ∧ ci.name = nm ∧ lkenv.find? nm = some ci) ∧
+        (∀ nm ci, lkenv.find? nm = some ci →
+          ∃ ent ∈ slots, (ent.state &&& 3#64) = 1#64 ∧
+            LiveNameIn H0 ent.name nm ∧ ent.hash = nm.hash ∧ LiveCInfoIn H0 ent.cinfo ci) := by
+      obtain ⟨mS, mFP, huS, hdS, hS, _⟩ := sep_iff.mp hCoreIn
+      rcases hS with ⟨regs, live, rm, addrsH, _, _, _, _, _, _, hsl, _, _, _, _, _, _, _, hmS⟩
+      have hmem0 : ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrsH ⋆
+          LkDelStackIdleMem rm live) ⋆
+          (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆
+           (if cap = 0#64 then emp
+            else lkEnvSlots es slots ⋆
+                 region (es + BitVec.ofNat 64 (cap.toNat * 32))
+                   (allocCap (cap.toNat * 32) - cap.toNat * 32))) ⋆ Eq mFP) m := by
+        have t : ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrsH ⋆
+            LkDelStackIdleMem rm live ⋆
+            (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆
+             (if cap = 0#64 then emp
+              else lkEnvSlots es slots ⋆
+                   region (es + BitVec.ofNat 64 (cap.toNat * 32))
+                     (allocCap (cap.toNat * 32) - cap.toNat * 32)))) ⋆ Eq mFP) m :=
+          sep_iff.mpr ⟨mS, mFP, huS, hdS, hmS, rfl⟩
+        have e : ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrsH ⋆
+            LkDelStackIdleMem rm live ⋆
+            (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆
+             (if cap = 0#64 then emp
+              else lkEnvSlots es slots ⋆
+                   region (es + BitVec.ofNat 64 (cap.toNat * 32))
+                     (allocCap (cap.toNat * 32) - cap.toNat * 32)))) ⋆ Eq mFP) =
+          ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkHeapObjsMem H addrsH ⋆
+            LkDelStackIdleMem rm live) ⋆
+            (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆
+             (if cap = 0#64 then emp
+              else lkEnvSlots es slots ⋆
+                   region (es + BitVec.ofNat 64 (cap.toNat * 32))
+                     (allocCap (cap.toNat * 32) - cap.toNat * 32))) ⋆ Eq mFP) := by ac_rfl
+        exact e ▸ t
+      rcases hRef with ⟨esR, capR, lenR, tombR, verR, upGenR, qiR, tlR, slotsR, RR, hslR, hmR,
+        hsndR, hcmpR⟩
+      have hDetR : esR = es ∧ capR = cap ∧ lenR = len ∧ tombR = tomb ∧ qiR = qi ∧ tlR = tl ∧
+          verR = ver ∧ (0#64 : BitVec 64) = 0#64 ∧ upGenR = upGen := by
+        have h2 : ∃ F2, (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆ F2) m := by
+          sep_pick hmem0
+        obtain ⟨F2, hf2⟩ := h2; exact lkEnvFullMem_det_p (by rwa [sep_assoc] at hmR) hf2
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, rfl⟩ := hDetR
+      have hSlEq : slotsR = slots := by
+        by_cases hc : capR = 0#64
+        · have h1 := List.eq_nil_of_length_eq_zero (by rw [hslR, hc]; rfl)
+          have h2 := List.eq_nil_of_length_eq_zero (by rw [hsl, hc]; rfl)
+          rw [h1, h2]
+        · rw [ite_eq_right hc] at hmR hmem0
+          have hA : (lkEnvSlots esR slotsR ⋆
+              (lkEnvFullMem envPtr esR capR lenR tombR qiR tlR verR 0#64 upGenR ⋆ RR)) m :=
+            (by ac_rfl : ((lkEnvFullMem envPtr esR capR lenR tombR qiR tlR verR 0#64 upGenR ⋆
+                lkEnvSlots esR slotsR) ⋆ RR) =
+              (lkEnvSlots esR slotsR ⋆
+                (lkEnvFullMem envPtr esR capR lenR tombR qiR tlR verR 0#64 upGenR ⋆ RR))) ▸ hmR
+          have hB : ∃ F0, (lkEnvSlots esR slots ⋆ F0) m := by sep_pick hmem0
+          obtain ⟨F0, hf0⟩ := hB; exact lkEnvSlots_det_p (hslR.trans hsl.symm) hA hf0
+      subst hSlEq; exact ⟨hsndR, hcmpR⟩
+    have hLe0New : ∀ H_new, TempDagPost H H_new D B → H0 ⊆_heap H_new := by
+      intro H_new hPost x ox _ hx0
+      have hnd : ¬ D x := hRefDisj x ox hx0
+      obtain ⟨oH, hoH, hpay, ht, hoth, hcs⟩ := hLe0 x ox trivial hx0
+      by_cases hB : B x
+      · rcases hPost.2.1 x hB with heq | hdec
+        · exact ⟨oH, heq.trans hoH, hpay, ht, hoth, hcs⟩
+        · have hfl : (lkDecRc1 oH.hdr).tag = oH.hdr.tag ∧
+              (lkDecRc1 oH.hdr).other = oH.hdr.other ∧
+              (lkDecRc1 oH.hdr).csSz = oH.hdr.csSz := by
+            unfold lkDecRc1; split
+            · exact ⟨rfl, rfl, rfl⟩
+            · split <;> exact ⟨rfl, rfl, rfl⟩
+          refine ⟨{ oH with hdr := lkDecRc1 oH.hdr }, ?_, hpay, hfl.1.trans ht,
+            hfl.2.1.trans hoth, hfl.2.2.trans hcs⟩
+          rw [hdec]; unfold LkHeapMap.decSharedAt; rw [hoH]; simp [LkHeapMap.insert]
+      · exact ⟨oH, (hPost.1 x hnd hB).trans hoH, hpay, ht, hoth, hcs⟩
+    have hPresSlots : ∀ H_new, TempDagPost H H_new D B →
+        (∀ ent ∈ slots, (ent.state &&& 3#64) = 1#64 →
+          ∃ (nm : LkName) (ci : LkConstInfo),
+            LiveNameIn H_new ent.name nm ∧ ent.hash = nm.hash ∧
+            LiveCInfoIn H_new ent.cinfo ci ∧ ci.name = nm ∧ lkenv.find? nm = some ci) ∧
+        (∀ nm ci, lkenv.find? nm = some ci →
+          ∃ ent ∈ slots, (ent.state &&& 3#64) = 1#64 ∧
+            LiveNameIn H_new ent.name nm ∧ ent.hash = nm.hash ∧ LiveCInfoIn H_new ent.cinfo ci) :=
+              by
+      intro H_new hPost
+      have hLeN := hLe0New H_new hPost
+      refine ⟨fun ent hmem hst => ?_, fun nm ci hf => ?_⟩
+      · obtain ⟨nm, ci, hnm, hh, hci, hcnm, hf⟩ := hSlotsH0.1 ent hmem hst
+        exact ⟨nm, ci, liveNameIn_mono hLeN hnm, hh, liveCInfoIn_mono hLeN hci, hcnm, hf⟩
+      · obtain ⟨ent, hmem, hst, hnm, hh, hci⟩ := hSlotsH0.2 nm ci hf
+        exact ⟨ent, hmem, hst, liveNameIn_mono hLeN hnm, hh, liveCInfoIn_mono hLeN hci⟩
+    have hStep := sfEnvLiveCoreAt_drop_free_step_gen hCoreIn hKmF hKm (hExQ rfl)
+      hRoot hlast hRootD hDInH hPresSlots hDag hDec
+    refine lkDecCoreSpec_mono _ _ _ _ _ _ hStep fun r m' ⟨hq, H_new, hPost, hKm', hCore', hEx'⟩ =>
+      ?_
+    have hsep' : (SfEnvLiveCoreAt rt H_new envPtr lkenv es cap len tomb ver upGen qi tl slots ⋆
+        lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+          addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F) m' := by
+      have e : (SfEnvLiveCoreAt rt H_new envPtr lkenv es cap len tomb ver upGen qi tl slots ⋆
+          (ExtFrame ⋆
+           (lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+             addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ F))) =
+        (SfEnvLiveCoreAt rt H_new envPtr lkenv es cap len tomb ver upGen qi tl slots ⋆
+          lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
+            addrs.isDefEqFn addrs.addIndFn addrs.tcCtx errBuf pad ⋆ ExtFrame ⋆ F) := by ac_rfl
+      exact e ▸ hCore'
+    have hRef' : EnvSlotsIn H0 envPtr lkenv m' := by
+      obtain ⟨mS', mFP', huS', hdS', hS', _⟩ := sep_iff.mp hCore'
+      rcases hS' with ⟨regs', live', rm', addrsH', _, _, _, _, _, _, hsl', _, _, _, _, _, _, _,
+        hmS'⟩
+      refine ⟨es, cap, len, tomb, ver, upGen, qi, tl, slots,
+        (MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆ lkHeapObjsMem H_new addrsH' ⋆
+          LkDelStackIdleMem rm' live') ⋆
+        (if cap = 0#64 then emp
+         else region (es + BitVec.ofNat 64 (cap.toNat * 32))
+                (allocCap (cap.toNat * 32) - cap.toNat * 32)) ⋆ Eq mFP', hsl', ?_,
+        hSlotsH0.1, hSlotsH0.2⟩
+      have t : ((MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆ lkHeapObjsMem H_new addrsH' ⋆
+          LkDelStackIdleMem rm' live' ⋆
+          (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆
+           (if cap = 0#64 then emp
+            else lkEnvSlots es slots ⋆
+                 region (es + BitVec.ofNat 64 (cap.toNat * 32))
+                   (allocCap (cap.toNat * 32) - cap.toNat * 32)))) ⋆ Eq mFP') m' :=
+        sep_iff.mpr ⟨mS', mFP', huS', hdS', hmS', rfl⟩
+      by_cases hc : cap = 0#64
+      · simp only [hc, ↓reduceIte, sep_emp] at t ⊢
+        have e : ((MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆ lkHeapObjsMem H_new addrsH' ⋆
+            LkDelStackIdleMem rm' live' ⋆
+            lkEnvFullMem envPtr es 0#64 len tomb qi tl ver 0#64 upGen) ⋆ Eq mFP') =
+          (lkEnvFullMem envPtr es 0#64 len tomb qi tl ver 0#64 upGen ⋆
+            ((MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆ lkHeapObjsMem H_new addrsH' ⋆
+              LkDelStackIdleMem rm' live') ⋆ Eq mFP')) := by ac_rfl
+        exact e ▸ t
+      · simp only [hc, ↓reduceIte] at t ⊢
+        have e : ((MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆ lkHeapObjsMem H_new addrsH' ⋆
+            LkDelStackIdleMem rm' live' ⋆
+            (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆
+             (lkEnvSlots es slots ⋆
+              region (es + BitVec.ofNat 64 (cap.toNat * 32))
+                (allocCap (cap.toNat * 32) - cap.toNat * 32)))) ⋆ Eq mFP') =
+          (lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆ lkEnvSlots es slots ⋆
+            ((MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆ lkHeapObjsMem H_new addrsH' ⋆
+              LkDelStackIdleMem rm' live') ⋆
+             region (es + BitVec.ofNat 64 (cap.toNat * 32))
+               (allocCap (cap.toNat * 32) - cap.toNat * 32) ⋆ Eq mFP')) := by ac_rfl
+        exact e ▸ t
+    refine ⟨hq, H_new, hLe0New H_new hPost, hRef',
+      ⟨hKmF, errBuf, pad, F, es, cap, len, tomb, ver, upGen, qi, tl, slots,
+        hKm', hsep', fun _ => hEx'⟩,
+      fun x o hx hnd hnb => (hPost.1 x hnd hnb).trans hx,
+      fun b o hb hbo => ?_⟩
+    rcases hPost.2.1 b hb with heq | hdec
+    · exact Or.inl (heq.trans hbo)
+    · right; rw [hdec]; unfold LkHeapMap.decSharedAt; rw [hbo]; simp [LkHeapMap.insert]
+  · have hnl : lkRcIsLastRef o_root.hdr.rc = false := Bool.eq_false_iff.mpr hlast
+    have hStep := univEnvAt_dec_nonLastRef_step hRoot hnl hEnv hDec
+    obtain ⟨F0, hF0⟩ := univEnvAt_to_liveHeapInv hEnv
+    have hStep2 := lkDecCoreSpec_nonLastRef_step hRoot hnl hF0 hStep
+    refine lkDecCoreSpec_mono _ _ _ _ _ _ hStep2 fun r m' ⟨⟨hq, hLeD, hEnv'⟩, _, _, _, mR, hmR,
+      hmR'⟩ => ?_
+    have hRef' : EnvSlotsIn H0 envPtr lkenv m' := envSlotsIn_preserve_hdr hRoot hEnv hRef hmR hmR'
+    refine ⟨hq, H.decSharedAt root, hLe0.trans hLeD, hRef', hEnv',
+      fun x o hx hnd _ => ?_, fun b o hb hbo => ?_⟩
+    · have hne : x ≠ root := fun heq => hnd (heq ▸ hRootD)
+      unfold LkHeapMap.decSharedAt; rw [hRoot]; simp [LkHeapMap.insert, hne, hx]
+    · have hne : b ≠ root := fun heq => hDag.disj root hRootD (heq ▸ hb)
+      left; unfold LkHeapMap.decSharedAt; rw [hRoot]; simp [LkHeapMap.insert, hne, hbo]
+
 private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool : BitVec 64} {addrs : LkTcCallbackAddrs} {opsPtr envPtr eqCtors nmEq strEq : BitVec 64}
+    {ExtFrame KeepMeta : Mem 64 → Prop}
     {lkenv : LkEnv} {H0 H3 : LkHeapMap} {iv : LkInductiveVal} {uEqNm reflNmVal : LkName}
     {o_s2 o_nm2 : LkHeapObj} {m8 : Mem 64} {Q : Post [.bool, i32]}
     (hExt : AddDeclCoreExtCompat Γext)
@@ -1034,8 +1545,8 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
     (hH0sNone : H0 strEq = none) (hH0nmNone : H0 nmEq = none)
     (hH3s : H3 strEq = some o_s2) (hOs2Ch : o_s2.pay.children = [])
     (hH3nm : H3 nmEq = some o_nm2) (hOnm2Ch : o_nm2.pay.children = [1#64, strEq])
-    (hLe03 : LkHeapLeSticky H0 H3) (hRef3 : EnvSlotsIn H0 envPtr lkenv m8)
-    (hEnv3 : UnivEnvAt rt addrs opsPtr envPtr lkenv true H3 m8)
+    (hLe03 : H0 ⊆_heap H3) (hRef3 : EnvSlotsIn H0 envPtr lkenv m8)
+    (hEnv3 : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H3 m8)
     (hNmEq3 : LiveNameIn H3 nmEq (lkStrName1 "Eq"))
     (hEqCt3 : LiveLpsIn H3 eqCtors [reflNmVal])
     (hFindEq : lkenv.find? (lkStrName1 "Eq") = some (.inductInfo iv))
@@ -1062,8 +1573,8 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
       m8) :
     let Qpost : Post [.bool, i32] := fun (ok, err, ()) m' => Q (ok, err, ()) m' ∧
       (ok = false → err ≠ 0#32) ∧
-      (ok = true → ∃ H', LkHeapLeSticky H0 H' ∧
-        UnivEnvAt rt addrs opsPtr envPtr lkenv true H' m' ∧
+      (ok = true → ∃ H', H0 ⊆_heap H' ∧
+        UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H' m' ∧
         lkQuotCheckEqTypePure lkenv = true)
     lkCps lkListHeadSpec (eqCtors, ()) (fun (reflNm, ()) =>
       lkCps (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_find_rt" t4 t1)
@@ -1089,8 +1600,8 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
   have hFalseDec : ∀ {os : List (BitVec 64)} {e : BitVec 32} {mx : Mem 64}, e ≠ 0#32 →
       lkDecList rt os (fun () m' => Q (false, e, ()) m') mx →
       lkDecList rt os (fun () m' => Q (false, e, ()) m' ∧ (false = false → e ≠ 0#32) ∧
-        (false = true → ∃ H', LkHeapLeSticky H0 H' ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv true H' m' ∧
+        (false = true → ∃ H', H0 ⊆_heap H' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H' m' ∧
           lkQuotCheckEqTypePure lkenv = true)) mx := fun he h =>
     lkDecList_mono rt _ h fun _ hq => ⟨hq, fun _ => he, fun hc => Bool.noConfusion hc⟩
   dsimp only [lkCps, lkListHeadSpec] at h11 ⊢
@@ -1099,13 +1610,13 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
   have hReflNm3 : LiveNameIn H3 reflNm reflNmVal := liveLpsIn_head_extract hInv3 hEqCt3 hmRf
   refine ⟨reflNm, Rrf, hmRf, ?_⟩
   refine lkCps_mono (cSpec_mono Γb "lk_env_find_rt" t4 t1)
-    (univEnvAt_findRt_step hExt hEnv3 hRef3 hLe03.1 hReflNm3 h12) ?_
+    (univEnvAt_findRt_step hExt hEnv3 hRef3 hLe03 hReflNm3 h12) ?_
   rintro ⟨rInfo, ⟨⟩⟩ m9 ⟨h13, rfl, hReflF, _⟩; dsimp only at h13 ⊢
   by_cases hr0 : rInfo = 0#64
   · rw [ite_eq_left hr0] at h13 ⊢; exact hFalseDec (by decide) h13
   rw [ite_eq_right hr0] at h13 ⊢
   obtain ⟨rci, hRci0, hFindRefl⟩ := hReflF hr0
-  have hRci3 : LiveCInfoIn H3 rInfo rci := liveCInfoIn_mono hLe03.1 hRci0
+  have hRci3 : LiveCInfoIn H3 rInfo rci := liveCInfoIn_mono hLe03 hRci0
   dsimp only [lkCps, lkCinfoCValFieldSpec] at h13 ⊢
   rcases h13 with ⟨vp3, cv3, rLps, R1c, R2c, R3c, hm1c, hm2c, hm3c, nRL, hChRL, h14⟩
   have hRLps3 : LiveLpsIn H3 rLps rci.toConstantVal.levelParams :=
@@ -1123,7 +1634,7 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
     have lift03 : ∀ {p tag objs sc}, LkTwoZoneCtor H0 LkPersistMap.empty p tag objs sc →
         LkTwoZoneCtor H3 LkPersistMap.empty p tag objs sc := fun hc => by
       rcases hc with ⟨a, b, ⟨o, ho, ht, ho2, hp⟩ | ⟨_, hp, _⟩⟩
-      · obtain ⟨o', ho', hp', ht', ho2', _⟩ := hLe03.1 _ o trivial ho
+      · obtain ⟨o', ho', hp', ht', ho2', _⟩ := hLe03 _ o trivial ho
         exact ⟨a, b, Or.inl ⟨o', ho', by rw [ht', ht], by rw [ho2', ho2], by rw [hp', hp]⟩⟩
       · cases hp
     have hRLps0 : LiveLpsIn H0 rLps rci.toConstantVal.levelParams := by
@@ -1171,8 +1682,8 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
     hRes16 hexpR0
   have hRef4 : EnvSlotsIn H0 envPtr lkenv m10 := hPres4 H0 hRef3
   rcases h16 with ⟨vp4, cv4, rTy, R1d, R2d, R3d, hm1d, hm2d, hm3d, h17⟩
-  have hLe04 : LkHeapLeSticky H0 H4 := hLe03.trans hLe34.1
-  have hRci4 : LiveCInfoIn H4 rInfo rci := liveCInfoIn_mono hLe04.1 hRci0
+  have hLe04 : H0 ⊆_heap H4 := hLe03.trans hLe34.1
+  have hRci4 : LiveCInfoIn H4 rInfo rci := liveCInfoIn_mono hLe04 hRci0
   have hRTy4 : LiveExprIn H4 rTy rci.toConstantVal.type :=
     liveCInfoIn_extract_type (univEnvAt_to_liveHeapInv hEnv4) hRci4 hm1d hm2d hm3d
   refine ⟨vp4, cv4, rTy, R1d, R2d, R3d, hm1d, hm2d, hm3d, ?_⟩
@@ -1191,13 +1702,13 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
   dsimp only [lkDecList] at h18 ⊢
   have hRefDisj2 : ∀ x o, H0 x = some o → ¬ (H3 x = none ∧ ∃ o', H4 x = some o') :=
     fun x o hx0 ⟨h3x, _⟩ => by
-      obtain ⟨_, h3', _⟩ := hLe03.1 x o trivial hx0; rw [h3x] at h3'; cases h3'
+      obtain ⟨_, h3', _⟩ := hLe03 x o trivial hx0; rw [h3x] at h3'; cases h3'
   refine lkCps_mono lkDecCoreSpec_mono
-    (univEnvAt_drop_temp_step hH4exp ⟨hH3expNone, o_exp2, hH4exp⟩ (fun _ h => h.2) hDag2
+    (univEnvAt_drop_temp_ref_step hH4exp ⟨hH3expNone, o_exp2, hH4exp⟩ (fun _ h => h.2) hDag2
       hLe04 hRefDisj2 hEnv4' hRef4' h18) ?_
   rintro ⟨_, ⟨⟩⟩ m12 ⟨h19, H5, hLe05, hRef5, hEnv5, hOut5, hB5⟩
-  obtain ⟨o_s4, hH4s, hPayS4, _, _, _⟩ := hLe34.1.1 strEq o_s2 trivial hH3s
-  obtain ⟨o_nm4, hH4nm, hPayNm4, _, _, _⟩ := hLe34.1.1 nmEq o_nm2 trivial hH3nm
+  obtain ⟨o_s4, hH4s, hPayS4, _, _, _⟩ := hLe34.1 strEq o_s2 trivial hH3s
+  obtain ⟨o_nm4, hH4nm, hPayNm4, _, _, _⟩ := hLe34.1 nmEq o_nm2 trivial hH3nm
   have hStrNotB2 : ¬ ((strEq = uRefl ∧ isTaggedScalar uRefl = false) ∨ strEq = nmEq) := by
     rintro (⟨heq, hns⟩ | heq)
     · obtain ⟨_, eo, heo⟩ := liveNameIn_heap_of_nonSc_q hURefl0 hns
@@ -1228,7 +1739,7 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
     · rw [hH0nmNone] at hx0; cases hx0
     · rw [hH0sNone] at hx0; cases hx0
   refine lkCps_mono lkDecCoreSpec_mono
-    (univEnvAt_drop_temp_step hH5nm (Or.inl rfl) hD3In hDag3 hLe05 hRefDisj3 hEnv5 hRef5 h19) ?_
+    (univEnvAt_drop_temp_ref_step hH5nm (Or.inl rfl) hD3In hDag3 hLe05 hRefDisj3 hEnv5 hRef5 h19) ?_
   rintro ⟨_, ⟨⟩⟩ m13 ⟨hQ13, H6, hLe06, _, hEnv6, _, _⟩
   refine ⟨hQ13, fun hc => Bool.noConfusion hc, fun _ => ⟨H6, hLe06, hEnv6, ?_⟩⟩
   unfold lkQuotCheckEqTypePure
@@ -1242,7 +1753,7 @@ private theorem checkEqType_phase2 {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
 
 private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool : BitVec 64} {addrs : LkTcCallbackAddrs}
-    {opsPtr envPtr eqInfo eqCtors uEq nmEq strEq : BitVec 64}
+    {opsPtr envPtr eqInfo eqCtors uEq nmEq strEq : BitVec 64} {ExtFrame KeepMeta : Mem 64 → Prop}
     {lkenv : LkEnv} {H0 H1 : LkHeapMap} {iv : LkInductiveVal} {uEqNm reflNmVal : LkName}
     {o_s1 o_nm1 : LkHeapObj} {m1 : Mem 64} {Q : Post [.bool, i32]}
     (hExt : AddDeclCoreExtCompat Γext)
@@ -1250,8 +1761,8 @@ private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv}
     (hH0sNone : H0 strEq = none) (hH0nmNone : H0 nmEq = none)
     (hH1s : H1 strEq = some o_s1) (hOsCh : o_s1.pay.children = [])
     (hH1nm : H1 nmEq = some o_nm1) (hOnmCh : o_nm1.pay.children = [1#64, strEq])
-    (hLe01 : LkHeapLeSticky H0 H1) (hRef1 : EnvSlotsIn H0 envPtr lkenv m1)
-    (hEnv1 : UnivEnvAt rt addrs opsPtr envPtr lkenv true H1 m1)
+    (hLe01 : H0 ⊆_heap H1) (hRef1 : EnvSlotsIn H0 envPtr lkenv m1)
+    (hEnv1 : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H1 m1)
     (hNmEq1 : LiveNameIn H1 nmEq (lkStrName1 "Eq"))
     (hCiEq0 : LiveCInfoIn H0 eqInfo (.inductInfo iv))
     (hUEq0 : LiveNameIn H0 uEq uEqNm)
@@ -1288,8 +1799,8 @@ private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv}
       m8) m7)) m6) m1) :
     let Qpost : Post [.bool, i32] := fun (ok, err, ()) m' => Q (ok, err, ()) m' ∧
       (ok = false → err ≠ 0#32) ∧
-      (ok = true → ∃ H', LkHeapLeSticky H0 H' ∧
-        UnivEnvAt rt addrs opsPtr envPtr lkenv true H' m' ∧
+      (ok = true → ∃ H', H0 ⊆_heap H' ∧
+        UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H' m' ∧
         lkQuotCheckEqTypePure lkenv = true)
     lkCps lkQuotMkExpectedEqTypeSpec (rt, uEq, ()) (fun (expEq, ()) m6 =>
       if expEq = 0#64 then lkDecList rt [nmEq] (fun () m7 => Qpost (false, 15#32, ()) m7) m6
@@ -1324,11 +1835,11 @@ private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv}
   have hFalseDec : ∀ {os : List (BitVec 64)} {e : BitVec 32} {mx : Mem 64}, e ≠ 0#32 →
       lkDecList rt os (fun () m' => Q (false, e, ()) m') mx →
       lkDecList rt os (fun () m' => Q (false, e, ()) m' ∧ (false = false → e ≠ 0#32) ∧
-        (false = true → ∃ H', LkHeapLeSticky H0 H' ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv true H' m' ∧
+        (false = true → ∃ H', H0 ⊆_heap H' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H' m' ∧
           lkQuotCheckEqTypePure lkenv = true)) mx := fun he h =>
     lkDecList_mono rt _ h fun _ hq => ⟨hq, fun _ => he, fun hc => Bool.noConfusion hc⟩
-  have hUEq1 : LiveNameIn H1 uEq uEqNm := liveNameIn_mono hLe01.1 hUEq0
+  have hUEq1 : LiveNameIn H1 uEq uEqNm := liveNameIn_mono hLe01 hUEq0
   refine lkCps_mono lkQuotMkExpectedEqTypeSpec_mono_q
     (univEnvAt_quotMkExpectedEqType_step hEnv1 hUEq1 h7) ?_
   rintro ⟨expEq, ⟨⟩⟩ m6 ⟨h8, hRes8⟩; dsimp only at h8 ⊢
@@ -1339,8 +1850,8 @@ private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv}
   have hRef2 : EnvSlotsIn H0 envPtr lkenv m6 := hPres2 H0 hRef1
   dsimp only [lkCps, lkCinfoCValFieldSpec] at h8 ⊢
   rcases h8 with ⟨vp2, cv2, eqTy, R1b, R2b, R3b, hm1b, hm2b, hm3b, h9⟩
-  have hLe02 : LkHeapLeSticky H0 H2 := hLe01.trans hLe12.1
-  have hCiEq2 : LiveCInfoIn H2 eqInfo (.inductInfo iv) := liveCInfoIn_mono hLe02.1 hCiEq0
+  have hLe02 : H0 ⊆_heap H2 := hLe01.trans hLe12.1
+  have hCiEq2 : LiveCInfoIn H2 eqInfo (.inductInfo iv) := liveCInfoIn_mono hLe02 hCiEq0
   have hEqTy2 : LiveExprIn H2 eqTy iv.toConstantVal.type :=
     liveCInfoIn_extract_type (univEnvAt_to_liveHeapInv hEnv2) hCiEq2 hm1b hm2b hm3b
   refine ⟨vp2, cv2, eqTy, R1b, R2b, R3b, hm1b, hm2b, hm3b, ?_⟩
@@ -1359,9 +1870,9 @@ private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv}
   dsimp only [lkDecList] at h10 ⊢
   have hRefDisj1 : ∀ x o, H0 x = some o → ¬ (H1 x = none ∧ ∃ o', H2 x = some o') :=
     fun x o hx0 ⟨h1x, _⟩ => by
-      obtain ⟨_, h1', _⟩ := hLe01.1 x o trivial hx0; rw [h1x] at h1'; cases h1'
+      obtain ⟨_, h1', _⟩ := hLe01 x o trivial hx0; rw [h1x] at h1'; cases h1'
   refine lkCps_mono lkDecCoreSpec_mono
-    (univEnvAt_drop_temp_step hH2exp ⟨hH1expNone, o_exp1, hH2exp⟩ (fun _ h => h.2) hDag1
+    (univEnvAt_drop_temp_ref_step hH2exp ⟨hH1expNone, o_exp1, hH2exp⟩ (fun _ h => h.2) hDag1
       hLe02 hRefDisj1 hEnv2' hRef2' h10) ?_
   rintro ⟨_, ⟨⟩⟩ m8 ⟨h11, H3, hLe03, hRef3, hEnv3, hOut3, _⟩
   have hNotB_str : ¬ (strEq = uEq ∧ isTaggedScalar uEq = false) := fun ⟨heq, hns⟩ => by
@@ -1370,14 +1881,14 @@ private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv}
   have hNotB_nm : ¬ (nmEq = uEq ∧ isTaggedScalar uEq = false) := fun ⟨heq, hns⟩ => by
     obtain ⟨_, eo, heo⟩ := liveNameIn_heap_of_nonSc_q hUEq0 hns
     rw [← heq, hH0nmNone] at heo; cases heo
-  obtain ⟨o_s2, hH2s, hPayS2, _, _, _⟩ := hLe12.1.1 strEq o_s1 trivial hH1s
-  obtain ⟨o_nm2, hH2nm, hPayNm2, _, _, _⟩ := hLe12.1.1 nmEq o_nm1 trivial hH1nm
+  obtain ⟨o_s2, hH2s, hPayS2, _, _, _⟩ := hLe12.1 strEq o_s1 trivial hH1s
+  obtain ⟨o_nm2, hH2nm, hPayNm2, _, _, _⟩ := hLe12.1 nmEq o_nm1 trivial hH1nm
   have hH3s : H3 strEq = some o_s2 :=
     hOut3 strEq o_s2 hH2s (fun ⟨h1s, _⟩ => by rw [h1s] at hH1s; cases hH1s) hNotB_str
   have hH3nm : H3 nmEq = some o_nm2 :=
     hOut3 nmEq o_nm2 hH2nm (fun ⟨h1n, _⟩ => by rw [h1n] at hH1nm; cases hH1nm) hNotB_nm
   have hNmEq3 : LiveNameIn H3 nmEq (lkStrName1 "Eq") := by
-    have h2 := liveNameIn_mono hLe12.1.1 hNmEq1
+    have h2 := liveNameIn_mono hLe12.1 hNmEq1
     rcases h2 with ⟨pp, sp, ⟨hp0, hpns, ⟨on2, hon2, htn2, hoth2, hpn2⟩ | ⟨_, hp, _⟩⟩, hpp, hsp⟩
     · rw [hH2nm] at hon2; injection hon2 with he; subst he
       have hChEq : [pp, sp] = [1#64, strEq] := by
@@ -1390,16 +1901,17 @@ private theorem checkEqType_phase1b {Γext : Env} {Ψ : RoState → CodeSpecEnv}
         exact ⟨s0, sns, slt, Or.inl ⟨o_s2, sz, ac, ul, hH3s, hts, hps, hsz⟩⟩
       · cases hp
     · cases hp
-  have hEqCt3 : LiveLpsIn H3 eqCtors [reflNmVal] := liveLpsIn_mono hLe03.1 hEqCt0
+  have hEqCt3 : LiveLpsIn H3 eqCtors [reflNmVal] := liveLpsIn_mono hLe03 hEqCt0
   exact checkEqType_phase2 hExt hnmEq0 hsNeNm hH0sNone hH0nmNone hH3s (by rw [hPayS2, hOsCh])
     hH3nm (by rw [hPayNm2, hOnmCh]) hLe03 hRef3 hEnv3 hNmEq3 hEqCt3 hFindEq hEqLpsEq hEqCtEq
     hEqv1True h11
 
 public theorem univEnvAt_leanCheckEqType_step {Γext : Env} {Ψ : RoState → CodeSpecEnv}
     {ro : RoState} {rt pool : BitVec 64} {addrs : LkTcCallbackAddrs} {opsPtr envPtr : BitVec 64}
+    {ExtFrame KeepMeta : Mem 64 → Prop}
     {lkenv : LkEnv} {H0 : LkHeapMap} {m : Mem 64} {Q : Post [.bool, i32]}
     (hExt : AddDeclCoreExtCompat Γext)
-    (hEnv0 : UnivEnvAt rt addrs opsPtr envPtr lkenv true H0 m)
+    (hEnv0 : UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H0 m)
     (hSpec : lkLeanCheckEqTypeSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_eqv" t4 [i32])
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_find_rt" t4 t1) (rt, pool, envPtr, ()) m Q
       (fun _ _ _ _ => False)) :
@@ -1407,8 +1919,8 @@ public theorem univEnvAt_leanCheckEqType_step {Γext : Env} {Ψ : RoState → Co
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_find_rt" t4 t1) (rt, pool, envPtr, ()) m
       (fun (ok, err, ()) m' => Q (ok, err, ()) m' ∧
         (ok = false → err ≠ 0#32) ∧
-        (ok = true → ∃ H', LkHeapLeSticky H0 H' ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv true H' m' ∧
+        (ok = true → ∃ H', H0 ⊆_heap H' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H' m' ∧
           lkQuotCheckEqTypePure lkenv = true))
       (fun _ _ _ _ => False) := by
   let Γb := lkFullLayer3Base Γext Ψ ro
@@ -1416,8 +1928,8 @@ public theorem univEnvAt_leanCheckEqType_step {Γext : Env} {Ψ : RoState → Co
   have hFalseDec : ∀ {os : List (BitVec 64)} {e : BitVec 32} {mx : Mem 64}, e ≠ 0#32 →
       lkDecList rt os (fun () m' => Q (false, e, ()) m') mx →
       lkDecList rt os (fun () m' => Q (false, e, ()) m' ∧ (false = false → e ≠ 0#32) ∧
-        (false = true → ∃ H', LkHeapLeSticky H0 H' ∧
-          UnivEnvAt rt addrs opsPtr envPtr lkenv true H' m' ∧
+        (false = true → ∃ H', H0 ⊆_heap H' ∧
+          UnivEnvAt rt addrs opsPtr envPtr ExtFrame KeepMeta lkenv true H' m' ∧
           lkQuotCheckEqTypePure lkenv = true)) mx := fun he h =>
     lkDecList_mono rt _ h fun _ hq => ⟨hq, fun _ => he, fun hc => Bool.noConfusion hc⟩
   unfold lkLeanCheckEqTypeSpec at hSpec ⊢; dsimp only at hSpec ⊢
@@ -1441,14 +1953,14 @@ public theorem univEnvAt_leanCheckEqType_step {Γext : Env} {Ψ : RoState → Co
     congrArg _ (packed_bytes_toUTF8 _ _ rfl)
   rw [hEqNmEq] at hNmEq1
   refine lkCps_mono (cSpec_mono Γb "lk_env_find_rt" t4 t1)
-    (univEnvAt_findRt_step hExt hEnv1 hRef1 hLog01.1.1.1 hNmEq1 h1) ?_
+    (univEnvAt_findRt_step hExt hEnv1 hRef1 hLog01.1.1 hNmEq1 h1) ?_
   rintro ⟨eqInfo, ⟨⟩⟩ m2 ⟨h2, rfl, hEqF, _⟩; dsimp only at h2 ⊢
   by_cases heq0 : eqInfo = 0#64
   · rw [ite_eq_left heq0] at h2 ⊢; exact hFalseDec (by decide) h2
   rw [ite_eq_right heq0] at h2 ⊢
   obtain ⟨ciEq, hCiEq0, hFindEq⟩ := hEqF heq0
   have hInv1 := univEnvAt_to_liveHeapInv hEnv1
-  have hCiEq1 : LiveCInfoIn H1 eqInfo ciEq := liveCInfoIn_mono hLog01.1.1.1 hCiEq0
+  have hCiEq1 : LiveCInfoIn H1 eqInfo ciEq := liveCInfoIn_mono hLog01.1.1 hCiEq0
   have hEqNs : isTaggedScalar eqInfo = false := by cases ciEq <;> exact hCiEq1.choose_spec.1.2.1
   dsimp only [lkCps, lkCinfoIsKindSpec, lkRhIsTagSpec, lkObjTagSpec] at h2 ⊢
   rw [ite_eq_right (by rw [hEqNs]; decide)] at h2 ⊢
@@ -1469,13 +1981,13 @@ public theorem univEnvAt_leanCheckEqType_step {Γext : Env} {Ψ : RoState → Co
   have hEqLps0 : LiveLpsIn H0 eqLps iv.toConstantVal.levelParams := by
     rcases hCiEq0 with ⟨v0, hc1, _, cv0, _, _, _, _, _, hc2, ⟨_, lp0, _, hc3, _, hlps0, _⟩, _⟩
     have hv : vp1 = v0 :=
-      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1.1 hc1) (idx := 0) (by simp) hm1a
+      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1 hc1) (idx := 0) (by simp) hm1a
     subst hv
     have hcv : cv1 = cv0 :=
-      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1.1 hc2) (idx := 0) (by simp) hm2a
+      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1 hc2) (idx := 0) (by simp) hm2a
     subst hcv
     have hlp : eqLps = lp0 :=
-      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1.1 hc3) (idx := 1) (by simp) hm3a
+      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1 hc3) (idx := 1) (by simp) hm3a
     exact hlp ▸ hlps0
   refine ⟨vp1, cv1, eqLps, R1a, R2a, R3a, hm1a, hm2a, hm3a, ?_⟩
   dsimp only [lkCps, lkListLengthSpec] at h4 ⊢
@@ -1498,10 +2010,10 @@ public theorem univEnvAt_leanCheckEqType_step {Γext : Env} {Ψ : RoState → Co
   have hEqCt0 : LiveLpsIn H0 eqCtors [reflNmVal] := by
     rcases hCiEq0 with ⟨v0, hc1, _, _, _, _, _, cp0, _, hc2, _, _, _, _, hct0, _⟩
     have hv : eqVal = v0 :=
-      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1.1 hc1) (idx := 0) (by simp) hmVal
+      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1 hc1) (idx := 0) (by simp) hmVal
     subst hv
     have hcp : eqCtors = cp0 :=
-      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1.1 hc2) (idx := 4) (by simp) hmCt
+      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1 hc2) (idx := 4) (by simp) hmCt
     rw [hEqCtEq] at hct0; exact hcp ▸ hct0
   dsimp only [lkCps, lkListHeadSpec] at h6 ⊢
   rcases h6 with ⟨uEq, RuEq, hmUEq, h7⟩
@@ -1509,7 +2021,7 @@ public theorem univEnvAt_leanCheckEqType_step {Γext : Env} {Ψ : RoState → Co
     rw [hEqLpsEq] at hEqLps0
     rcases hEqLps0 with ⟨hd0, _, hc0, hu0, _⟩
     have hEq : uEq = hd0 :=
-      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1.1 hc0) (idx := 0) (by simp) hmUEq
+      liveCtor_field_det hInv1 (liftTwoZoneCtor_q hLog01.1.1 hc0) (idx := 0) (by simp) hmUEq
     exact hEq ▸ hu0
   refine ⟨uEq, RuEq, hmUEq, ?_⟩
   exact checkEqType_phase1b hExt hnmEq0 hsNeNm hH0sNone hH0nmNone hH1s hOsCh hH1nm hOnmCh

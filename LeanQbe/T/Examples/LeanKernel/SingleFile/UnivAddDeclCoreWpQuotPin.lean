@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Native.Std3Guard
@@ -52,10 +52,8 @@ open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpTable
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpEnv
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotBase
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -269,6 +267,223 @@ theorem mem_in_array64_reg_p {base : BitVec 64} {xs : List (BitVec 64)}
     rw [BitVec.add_assoc, ← BitVec.ofNat_add,
       show xs.length * 8 + (i - xs.length * 8) = i by omega]
 
+/-- Every well-formed `LkHeapObj` covers all `o.cap` bytes `[p, p + o.cap)` (plus `mpzBuf` bytes).
+-/
+theorem lkHeapObj_atPtr_has_byte {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
+    (hm : o.atPtr p m) {i : Nat} (hi : i < o.cap) :
+    p + BitVec.ofNat 64 i ∈ m := by
+  dsimp only [LkHeapObj.atPtr] at hm
+  obtain ⟨mH, mP, hu, _, hH, hP⟩ := sep_iff.mp hm
+  rw [← hu, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff]
+  by_cases h8 : i < 8
+  · left; rw [hasFixedDom_cell64 p _ mH hH (p + BitVec.ofNat 64 i)]
+    exact ⟨i, h8, rfl⟩
+  right
+  cases hpay : o.pay with
+  | ctor objs sc =>
+    rw [hpay] at hP; dsimp only [LkObjPayload.atPtr] at hP
+    have hD := hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_array64 (p + 8#64) objs)
+      (hasFixedDom_bytes (p + BitVec.ofNat 64 (8 + objs.length * 8)) sc))
+      (hasFixedDom_region (p + BitVec.ofNat 64 (8 + objs.length * 8 + sc.length))
+        (o.cap - (8 + objs.length * 8 + sc.length))) mP hP (p + BitVec.ofNat 64 i)
+    rw [hD]
+    by_cases h1 : i < 8 + objs.length * 8
+    · left; left; refine ⟨(i - 8) / 8, by omega, (i - 8) % 8, Nat.mod_lt _ (by decide), ?_⟩
+      rw [BitVec.add_assoc, BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+        ← BitVec.ofNat_add, ← BitVec.ofNat_add,
+        show 8 + ((i - 8) / 8 * 8 + (i - 8) % 8) = i by omega]
+    · by_cases h2 : i < 8 + objs.length * 8 + sc.length
+      · left; right; refine ⟨i - (8 + objs.length * 8), by omega, ?_⟩
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+          show 8 + objs.length * 8 + (i - (8 + objs.length * 8)) = i by omega]
+      · right; refine ⟨i - (8 + objs.length * 8 + sc.length), by omega, ?_⟩
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+          show 8 + objs.length * 8 + sc.length + (i - (8 + objs.length * 8 + sc.length)) = i by
+            omega]
+  | closure fn ar nf pad objs =>
+    rw [hpay] at hP; dsimp only [LkObjPayload.atPtr] at hP
+    have hD := hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
+      (hasFixedDom_cell64 (p + 8#64) fn) (hasFixedDom_cell (t := i16) (p + 16#64) ar))
+      (hasFixedDom_cell (t := i16) (p + 18#64) nf)) (hasFixedDom_cell (t := i32) (p + 20#64) pad))
+      (hasFixedDom_array64 (p + 24#64) objs))
+      (hasFixedDom_region (p + BitVec.ofNat 64 (24 + objs.length * 8))
+        (o.cap - (24 + objs.length * 8))) mP hP (p + BitVec.ofNat 64 i)
+    rw [hD]; dsimp only [Ty.bytes, Ty.size]
+    by_cases h1 : i < 16
+    · left; left; left; left; left; refine ⟨i - 8, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+        ← BitVec.ofNat_add, show 8 + (i - 8) = i by omega]
+    by_cases h2 : i < 18
+    · left; left; left; left; right; refine ⟨i - 16, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+        ← BitVec.ofNat_add, show 16 + (i - 16) = i by omega]
+    by_cases h3 : i < 20
+    · left; left; left; right; refine ⟨i - 18, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (18#64 : BitVec 64) = BitVec.ofNat 64 18 from rfl,
+        ← BitVec.ofNat_add, show 18 + (i - 18) = i by omega]
+    by_cases h4 : i < 24
+    · left; left; right; refine ⟨i - 20, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (20#64 : BitVec 64) = BitVec.ofNat 64 20 from rfl,
+        ← BitVec.ofNat_add, show 20 + (i - 20) = i by omega]
+    by_cases h5 : i < 24 + objs.length * 8
+    · left; right; refine ⟨(i - 24) / 8, by omega, (i - 24) % 8, Nat.mod_lt _ (by decide), ?_⟩
+      rw [BitVec.add_assoc, BitVec.add_assoc,
+        show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl,
+        ← BitVec.ofNat_add, ← BitVec.ofNat_add,
+        show 24 + ((i - 24) / 8 * 8 + (i - 24) % 8) = i by omega]
+    · right; refine ⟨i - (24 + objs.length * 8), by omega, ?_⟩
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+        show 24 + objs.length * 8 + (i - (24 + objs.length * 8)) = i by omega]
+  | array ac elems =>
+    rw [hpay] at hP; dsimp only [LkObjPayload.atPtr] at hP
+    have hD := hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
+      (hasFixedDom_cell64 (p + 8#64) _) (hasFixedDom_cell64 (p + 16#64) _))
+      (hasFixedDom_array64 (p + 24#64) elems))
+      (hasFixedDom_region (p + BitVec.ofNat 64 (24 + elems.length * 8))
+        (o.cap - (24 + elems.length * 8))) mP hP (p + BitVec.ofNat 64 i)
+    rw [hD]
+    by_cases h1 : i < 16
+    · left; left; left; refine ⟨i - 8, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+        ← BitVec.ofNat_add, show 8 + (i - 8) = i by omega]
+    by_cases h2 : i < 24
+    · left; left; right; refine ⟨i - 16, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+        ← BitVec.ofNat_add, show 16 + (i - 16) = i by omega]
+    by_cases h3 : i < 24 + elems.length * 8
+    · left; right; refine ⟨(i - 24) / 8, by omega, (i - 24) % 8, Nat.mod_lt _ (by decide), ?_⟩
+      rw [BitVec.add_assoc, BitVec.add_assoc,
+        show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl,
+        ← BitVec.ofNat_add, ← BitVec.ofNat_add,
+        show 24 + ((i - 24) / 8 * 8 + (i - 24) % 8) = i by omega]
+    · right; refine ⟨i - (24 + elems.length * 8), by omega, ?_⟩
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+        show 24 + elems.length * 8 + (i - (24 + elems.length * 8)) = i by omega]
+  | sarray sz ac data =>
+    rw [hpay] at hP; dsimp only [LkObjPayload.atPtr] at hP
+    have hD := hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
+      (hasFixedDom_cell64 (p + 8#64) _) (hasFixedDom_cell64 (p + 16#64) _))
+      (hasFixedDom_bytes (p + 24#64) data))
+      (hasFixedDom_region (p + BitVec.ofNat 64 (24 + data.length))
+        (o.cap - (24 + data.length))) mP hP (p + BitVec.ofNat 64 i)
+    rw [hD]
+    by_cases h1 : i < 16
+    · left; left; left; refine ⟨i - 8, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+        ← BitVec.ofNat_add, show 8 + (i - 8) = i by omega]
+    by_cases h2 : i < 24
+    · left; left; right; refine ⟨i - 16, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+        ← BitVec.ofNat_add, show 16 + (i - 16) = i by omega]
+    by_cases h3 : i < 24 + data.length
+    · left; right; refine ⟨i - 24, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl,
+        ← BitVec.ofNat_add, show 24 + (i - 24) = i by omega]
+    · right; refine ⟨i - (24 + data.length), by omega, ?_⟩
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+        show 24 + data.length + (i - (24 + data.length)) = i by omega]
+  | string sz ac ulen data =>
+    rw [hpay] at hP; dsimp only [LkObjPayload.atPtr] at hP
+    have hD := hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
+      (hasFixedDom_cell64 (p + 8#64) _) (hasFixedDom_cell64 (p + 16#64) _))
+      (hasFixedDom_cell64 (p + 24#64) _)) (hasFixedDom_bytes (p + 32#64) data))
+      (hasFixedDom_region (p + BitVec.ofNat 64 (32 + data.length))
+        (o.cap - (32 + data.length))) mP hP (p + BitVec.ofNat 64 i)
+    rw [hD]
+    by_cases h1 : i < 16
+    · left; left; left; left; refine ⟨i - 8, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+        ← BitVec.ofNat_add, show 8 + (i - 8) = i by omega]
+    by_cases h2 : i < 24
+    · left; left; left; right; refine ⟨i - 16, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+        ← BitVec.ofNat_add, show 16 + (i - 16) = i by omega]
+    by_cases h3 : i < 32
+    · left; left; right; refine ⟨i - 24, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl,
+        ← BitVec.ofNat_add, show 24 + (i - 24) = i by omega]
+    by_cases h4 : i < 32 + data.length
+    · left; right; refine ⟨i - 32, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl,
+        ← BitVec.ofNat_add, show 32 + (i - 32) = i by omega]
+    · right; refine ⟨i - (32 + data.length), by omega, ?_⟩
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+        show 32 + data.length + (i - (32 + data.length)) = i by omega]
+  | mpz mpA mpS mpD limbs lcap =>
+    rw [hpay] at hP; dsimp only [LkObjPayload.atPtr] at hP
+    obtain ⟨m1, m2, hu1, _, h1, _⟩ := sep_iff.mp hP
+    rw [← hu1, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff]; left
+    have hD := hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
+      (hasFixedDom_cell (t := i32) (p + 8#64) mpA) (hasFixedDom_cell (t := i32) (p + 12#64) mpS))
+      (hasFixedDom_cell64 (p + 16#64) mpD))
+      (hasFixedDom_region (p + 24#64) (o.cap - 24)) m1 h1 (p + BitVec.ofNat 64 i)
+    rw [hD]; dsimp only [Ty.bytes, Ty.size]
+    by_cases h1' : i < 12
+    · left; left; left; refine ⟨i - 8, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+        ← BitVec.ofNat_add, show 8 + (i - 8) = i by omega]
+    by_cases h2' : i < 16
+    · left; left; right; refine ⟨i - 12, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (12#64 : BitVec 64) = BitVec.ofNat 64 12 from rfl,
+        ← BitVec.ofNat_add, show 12 + (i - 12) = i by omega]
+    by_cases h3' : i < 24
+    · left; right; refine ⟨i - 16, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+        ← BitVec.ofNat_add, show 16 + (i - 16) = i by omega]
+    · right; refine ⟨i - 24, by omega, ?_⟩
+      rw [BitVec.add_assoc, show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl,
+        ← BitVec.ofNat_add, show 24 + (i - 24) = i by omega]
+  | thunk v f | task v f | ref v | external v f | promise v =>
+    rw [hpay] at hP; dsimp only [LkObjPayload.atPtr] at hP
+    all_goals
+      first
+      | (have hD := hasFixedDom_sep (hasFixedDom_sep
+            (hasFixedDom_cell64 (p + 8#64) _) (hasFixedDom_cell64 (p + 16#64) _))
+            (hasFixedDom_region (p + 24#64) (o.cap - 24)) mP hP (p + BitVec.ofNat 64 i)
+         rw [hD]
+         by_cases h1 : i < 16
+         · left; left; refine ⟨i - 8, by omega, ?_⟩
+           rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+             ← BitVec.ofNat_add, show 8 + (i - 8) = i by omega]
+         by_cases h2 : i < 24
+         · left; right; refine ⟨i - 16, by omega, ?_⟩
+           rw [BitVec.add_assoc, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+             ← BitVec.ofNat_add, show 16 + (i - 16) = i by omega]
+         · right; refine ⟨i - 24, by omega, ?_⟩
+           rw [BitVec.add_assoc, show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl,
+             ← BitVec.ofNat_add, show 24 + (i - 24) = i by omega])
+      | (have hD := hasFixedDom_sep (hasFixedDom_cell64 (p + 8#64) _)
+            (hasFixedDom_region (p + 16#64) (o.cap - 16)) mP hP (p + BitVec.ofNat 64 i)
+         rw [hD]
+         by_cases h1 : i < 16
+         · left; refine ⟨i - 8, by omega, ?_⟩
+           rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+             ← BitVec.ofNat_add, show 8 + (i - 8) = i by omega]
+         · right; refine ⟨i - 16, by omega, ?_⟩
+           rw [BitVec.add_assoc, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+             ← BitVec.ofNat_add, show 16 + (i - 16) = i by omega])
+
+theorem lkHeapObj_atPtr_has_mpz_byte {p mpD : BitVec 64} {lcap i : Nat} {o : LkHeapObj}
+    {m : Mem 64} (hwf : o.pay.Wf o.hdr o.cap) (hmp : o.pay.mpzBuf? = some (mpD, lcap))
+    (hm : o.atPtr p m) (hi : i < lcap) : mpD + BitVec.ofNat 64 i ∈ m := by
+  cases hpay : o.pay with
+  | mpz mpA mpS d limbs lc =>
+    rw [hpay] at hmp hwf; dsimp only [LkObjPayload.mpzBuf?, LkObjPayload.Wf] at hmp hwf
+    by_cases hd0 : d = 0#64
+    · rw [ite_eq_left hd0] at hmp; cases hmp
+    · rw [ite_eq_right hd0] at hmp; injection hmp with hEq; injection hEq with h1 h2
+      subst h1; subst h2
+      dsimp only [LkHeapObj.atPtr] at hm; rw [hpay] at hm; dsimp only [LkObjPayload.atPtr] at hm
+      rw [ite_eq_right hd0] at hm
+      obtain ⟨_, mP, hu1, _, _, hP⟩ := sep_iff.mp hm
+      obtain ⟨_, mL, hu2, _, _, hL⟩ := sep_iff.mp hP
+      rw [← hu1, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff]; right
+      rw [← hu2, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff]; right
+      exact mem_in_array64_reg_p (hwf.2.2.2.2 hd0).2.2.1 hL hi
+  | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _
+  | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ =>
+    rw [hpay] at hmp; cases hmp
+
 theorem lkHeapObjsMem_has_byte_p {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
     {i : Nat} (hi : i < o.cap) :
     ∀ {addrs : List (BitVec 64)} {m : Mem 64},
@@ -282,9 +497,29 @@ theorem lkHeapObjsMem_has_byte_p {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
     · left; rw [ho] at h1; exact lkHeapObj_atPtr_has_byte h1 hi
     · right; exact lkHeapObjsMem_has_byte_p hi hmem' ho h2
 
-theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
-    (hwf : o.pay.Wf o.hdr o.cap) (hmpz : o.pay.mpzBuf? = none) (hm : o.atPtr p m) :
-    ∀ k, k ∈ m ↔ ∃ i < o.cap, k = p + BitVec.ofNat 64 i := by
+theorem lkHeapObjsMem_has_mpz_byte_p {H : LkHeapMap} {p mpD : BitVec 64} {lcap i : Nat}
+    {o : LkHeapObj} (hwf : o.pay.Wf o.hdr o.cap) (hmp : o.pay.mpzBuf? = some (mpD, lcap))
+    (hi : i < lcap) :
+    ∀ {addrs : List (BitVec 64)} {m : Mem 64},
+      p ∈ addrs → H p = some o → lkHeapObjsMem H addrs m → mpD + BitVec.ofNat 64 i ∈ m
+  | [], _, hm, _, _ => by cases hm
+  | a :: as, m, hm, ho, hmem => by
+    dsimp only [lkHeapObjsMem] at hmem
+    obtain ⟨m1, m2, hu, _, h1, h2⟩ := sep_iff.mp hmem
+    rw [← hu, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff]
+    rcases List.mem_cons.mp hm with rfl | hmem'
+    · left; rw [ho] at h1; exact lkHeapObj_atPtr_has_mpz_byte hwf hmp h1 hi
+    · right; exact lkHeapObjsMem_has_mpz_byte_p hwf hmp hi hmem' ho h2
+
+/-- Exact byte domain of any well-formed `LkHeapObj` (covering BOTH `[p, p + o.cap)` AND any
+external `.mpz` limb buffer `[mpD, mpD + lcap)`!). -/
+@[expose] def lkHeapObjDom (p : BitVec 64) (o : LkHeapObj) (k : BitVec 64) : Prop :=
+  (∃ i < o.cap, k = p + BitVec.ofNat 64 i) ∨
+  (∃ mpD lcap, o.pay.mpzBuf? = some (mpD, lcap) ∧ ∃ i < lcap, k = mpD + BitVec.ofNat 64 i)
+
+theorem lkHeapObj_dom_iff {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
+    (hwf : o.pay.Wf o.hdr o.cap) (hm : o.atPtr p m) :
+    ∀ k, k ∈ m ↔ lkHeapObjDom p o k := by
   intro k
   constructor
   · intro hk
@@ -292,14 +527,14 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
     obtain ⟨mH, mP, hu, _, hH, hP⟩ := sep_iff.mp hm
     rw [← hu, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff] at hk
     rcases hk with hkH | hkP
-    · rw [hasFixedDom_cell64 p _ mH hH k] at hkH
+    · left; rw [hasFixedDom_cell64 p _ mH hH k] at hkH
       obtain ⟨i, hi, rfl⟩ := hkH
       have h8 : 8 ≤ o.cap := by
         cases hp : o.pay <;> rw [hp] at hwf <;> dsimp only [LkObjPayload.Wf] at hwf <;> omega
       exact ⟨i, by omega, rfl⟩
     · cases hpay : o.pay with
       | ctor objs sc =>
-        rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
+        left; rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
         rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_array64 (p + 8#64) objs)
           (hasFixedDom_bytes (p + BitVec.ofNat 64 (8 + objs.length * 8)) sc))
           (hasFixedDom_region (p + BitVec.ofNat 64 (8 + objs.length * 8 + sc.length))
@@ -314,7 +549,7 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
         · refine ⟨8 + objs.length * 8 + sc.length + j, by omega, ?_⟩
           rw [BitVec.add_assoc, ← BitVec.ofNat_add]
       | closure fn ar nf pad objs =>
-        rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
+        left; rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
         rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
           (hasFixedDom_cell64 (p + 8#64) fn) (hasFixedDom_cell (t := i16) (p + 16#64) ar))
           (hasFixedDom_cell (t := i16) (p + 18#64) nf))
@@ -338,7 +573,7 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
             ← BitVec.ofNat_add, show 24 + (j * 8 + b) = 24 + j * 8 + b by omega]⟩
         · exact ⟨24 + objs.length * 8 + j, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
       | array ac elems =>
-        rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
+        left; rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
         rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
           (hasFixedDom_cell64 (p + 8#64) _) (hasFixedDom_cell64 (p + 16#64) _))
           (hasFixedDom_array64 (p + 24#64) elems))
@@ -354,7 +589,7 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
             ← BitVec.ofNat_add, show 24 + (j * 8 + b) = 24 + j * 8 + b by omega]⟩
         · exact ⟨24 + elems.length * 8 + j, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
       | sarray sz ac data =>
-        rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
+        left; rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
         rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
           (hasFixedDom_cell64 (p + 8#64) _) (hasFixedDom_cell64 (p + 16#64) _))
           (hasFixedDom_bytes (p + 24#64) data))
@@ -369,7 +604,7 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
             show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl, ← BitVec.ofNat_add]⟩
         · exact ⟨24 + data.length + j, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
       | string sz ac ulen data =>
-        rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
+        left; rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
         rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
           (hasFixedDom_cell64 (p + 8#64) _) (hasFixedDom_cell64 (p + 16#64) _))
           (hasFixedDom_cell64 (p + 24#64) _)) (hasFixedDom_bytes (p + 32#64) data))
@@ -387,28 +622,41 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
             show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl, ← BitVec.ofNat_add]⟩
         · exact ⟨32 + data.length + j, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
       | mpz mpA mpS mpD limbs lcap =>
-        rw [hpay] at hP hwf hmpz; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf,
-          LkObjPayload.mpzBuf?] at hP hwf hmpz
-        have hmp0 : mpD = 0#64 := Classical.byContradiction fun hne => by
-          rw [ite_eq_right hne] at hmpz; cases hmpz
-        rw [ite_eq_left hmp0, sep_emp] at hP
-        rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
-          (hasFixedDom_cell (t := i32) (p + 8#64) mpA)
-          (hasFixedDom_cell (t := i32) (p + 12#64) mpS))
-          (hasFixedDom_cell64 (p + 16#64) mpD))
-          (hasFixedDom_region (p + 24#64) (o.cap - 24)) mP hP k] at hkP
-        dsimp only [Ty.bytes, Ty.size] at hkP
-        rcases hkP with (((⟨j, hj, rfl⟩ | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩)
-        · exact ⟨8 + j, by omega, by rw [BitVec.add_assoc,
-            show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add]⟩
-        · exact ⟨12 + j, by omega, by rw [BitVec.add_assoc,
-            show (12#64 : BitVec 64) = BitVec.ofNat 64 12 from rfl, ← BitVec.ofNat_add]⟩
-        · exact ⟨16 + j, by omega, by rw [BitVec.add_assoc,
-            show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← BitVec.ofNat_add]⟩
-        · exact ⟨24 + j, by omega, by rw [BitVec.add_assoc,
-            show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl, ← BitVec.ofNat_add]⟩
-      | thunk _ _ | task _ _ | external _ _ =>
         rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
+        obtain ⟨m1, m2, hu1, _, h1, h2⟩ := sep_iff.mp hP
+        rw [← hu1, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff] at hkP
+        rcases hkP with hk1 | hk2
+        · left
+          rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_sep
+            (hasFixedDom_cell (t := i32) (p + 8#64) mpA)
+            (hasFixedDom_cell (t := i32) (p + 12#64) mpS))
+            (hasFixedDom_cell64 (p + 16#64) mpD))
+            (hasFixedDom_region (p + 24#64) (o.cap - 24)) m1 h1 k] at hk1
+          dsimp only [Ty.bytes, Ty.size] at hk1
+          rcases hk1 with (((⟨j, hj, rfl⟩ | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩) | ⟨j, hj, rfl⟩)
+          · exact ⟨8 + j, by omega, by rw [BitVec.add_assoc,
+              show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add]⟩
+          · exact ⟨12 + j, by omega, by rw [BitVec.add_assoc,
+              show (12#64 : BitVec 64) = BitVec.ofNat 64 12 from rfl, ← BitVec.ofNat_add]⟩
+          · exact ⟨16 + j, by omega, by rw [BitVec.add_assoc,
+              show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← BitVec.ofNat_add]⟩
+          · exact ⟨24 + j, by omega, by rw [BitVec.add_assoc,
+              show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl, ← BitVec.ofNat_add]⟩
+        · by_cases hd0 : mpD = 0#64
+          · rw [ite_eq_left hd0] at h2; rw [hasFixedDom_emp m2 h2 k] at hk2; exact False.elim hk2
+          · right
+            have hwfD := hwf.2.2.2.2 hd0
+            rw [ite_eq_right hd0] at h2
+            refine ⟨mpD, lcap,
+              by rw [hpay]; dsimp only [LkObjPayload.mpzBuf?]; rw [ite_eq_right hd0], ?_⟩
+            rw [hasFixedDom_sep (hasFixedDom_array64 mpD limbs)
+              (hasFixedDom_region (mpD + BitVec.ofNat 64 (limbs.length * 8))
+                (lcap - limbs.length * 8)) m2 h2 k] at hk2
+            rcases hk2 with ⟨j, hj, b, hb, rfl⟩ | ⟨j, hj, rfl⟩
+            · exact ⟨j * 8 + b, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
+            · exact ⟨limbs.length * 8 + j, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
+      | thunk _ _ | task _ _ | external _ _ =>
+        left; rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
         all_goals
           rw [hasFixedDom_sep (hasFixedDom_sep (hasFixedDom_cell64 (p + 8#64) _)
             (hasFixedDom_cell64 (p + 16#64) _))
@@ -421,7 +669,7 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
           · exact ⟨24 + j, by omega, by rw [BitVec.add_assoc,
               show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl, ← BitVec.ofNat_add]⟩
       | ref _ | promise _ =>
-        rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
+        left; rw [hpay] at hP hwf; dsimp only [LkObjPayload.atPtr, LkObjPayload.Wf] at hP hwf
         all_goals
           rw [hasFixedDom_sep (hasFixedDom_cell64 (p + 8#64) _)
             (hasFixedDom_region (p + 16#64) (o.cap - 16)) mP hP k] at hkP
@@ -430,7 +678,9 @@ theorem lkHeapObj_noMpz_dom_subset {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
               show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add]⟩
           · exact ⟨16 + j, by omega, by rw [BitVec.add_assoc,
               show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← BitVec.ofNat_add]⟩
-  · rintro ⟨i, hi, rfl⟩; exact lkHeapObj_atPtr_has_byte hm hi
+  · rintro (⟨i, hi, rfl⟩ | ⟨mpD, lcap, hmp, i, hi, rfl⟩)
+    · exact lkHeapObj_atPtr_has_byte hm hi
+    · exact lkHeapObj_atPtr_has_mpz_byte hwf hmp hm hi
 
 /-! ## 1. Exact-Byte Pinning (`pinBytes`, `pinPayload`, `pinObj`, `pinMap`) -/
 
@@ -1019,21 +1269,63 @@ private theorem bytes_det_p {base : BitVec 64} {xs ys : List UInt8}
 theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
     {hdr' : LeanObjHdr} {R1 R2 : Mem 64 → Prop}
     (hwf1 : o1.pay.Wf o1.hdr o1.cap) (hwf2 : o2.pay.Wf o2.hdr o2.cap)
-    (hmp1 : o1.pay.mpzBuf? = none) (hmp2 : o2.pay.mpzBuf? = none)
+    (hmpCap : ∀ mpD c1 c2, o1.pay.mpzBuf? = some (mpD, c1) →
+      o2.pay.mpzBuf? = some (mpD, c2) → c1 = c2)
     (hcap : o1.cap = o2.cap)
     (hm1 : (o1.atPtr p ⋆ R1) m) (hm2 : (o2.atPtr p ⋆ R2) m)
     (_hHdr' : hdr'.tag = o1.hdr.tag ∧ hdr'.other = o1.hdr.other ∧ hdr'.csSz = o1.hdr.csSz) :
-    o1.hdr = o2.hdr ∧ o1.pay.children = o2.pay.children ∧
+    o1.hdr = o2.hdr ∧ o1.pay.children = o2.pay.children ∧ o1.pay.mpzBuf? = o2.pay.mpzBuf? ∧
     ∀ m', { pinObj m p o1 with hdr := hdr' }.atPtr p m' → { o2 with hdr := hdr' }.atPtr p m' := by
   have hHdrEq : o1.hdr = o2.hdr := by
     dsimp only [LkHeapObj.atPtr] at hm1 hm2; rw [sep_assoc] at hm1 hm2
     exact upHdrAt_det ⟨_, hm1⟩ ⟨_, hm2⟩
+  have hTagEq : o1.hdr.tag.toNat = o2.hdr.tag.toNat := congrArg (fun x => x.tag.toNat) hHdrEq
+  have hOthEq : o1.hdr.other.toNat = o2.hdr.other.toNat := congrArg (fun x => x.other.toNat) hHdrEq
+  have hMpEq : o1.pay.mpzBuf? = o2.pay.mpzBuf? := by
+    cases hp1 : o1.pay with
+    | mpz a1 s1 d1 l1 c1 =>
+      rw [hp1] at hwf1; dsimp only [LkObjPayload.Wf] at hwf1
+      cases hp2 : o2.pay with
+      | mpz a2 s2 d2 l2 c2 =>
+        have hD : d1 = d2 := by
+          have hm1' := hm1; have hm2' := hm2
+          dsimp only [LkHeapObj.atPtr] at hm1' hm2'
+          rw [hp1] at hm1'; rw [hp2] at hm2'; dsimp only [LkObjPayload.atPtr] at hm1' hm2'
+          exact upCell64_det (by sep_pick hm1') (by sep_pick hm2')
+        subst hD
+        dsimp only [LkObjPayload.mpzBuf?]
+        by_cases hd0 : d1 = 0#64
+        · rw [ite_eq_left hd0, ite_eq_left hd0]
+        · rw [ite_eq_right hd0, ite_eq_right hd0]
+          have hcEq := hmpCap d1 c1 c2
+            (by rw [hp1]; dsimp only [LkObjPayload.mpzBuf?]; rw [ite_eq_right hd0])
+            (by rw [hp2]; dsimp only [LkObjPayload.mpzBuf?]; rw [ite_eq_right hd0])
+          rw [hcEq]
+      | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _
+      | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ =>
+        rw [hp2] at hwf2; dsimp only [LkObjPayload.Wf] at hwf2
+        simp only [lkMaxCtorTag, lkTagClosure, lkTagArray, lkTagSArray, lkTagString, lkTagMpz,
+          lkTagThunk, lkTagTask, lkTagRef, lkTagExternal, lkTagPromise] at hwf1 hwf2
+        omega
+    | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _
+    | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ =>
+      rw [hp1] at hwf1; dsimp only [LkObjPayload.Wf] at hwf1
+      cases hp2 : o2.pay with
+      | mpz _ _ _ _ _ =>
+        rw [hp2] at hwf2; dsimp only [LkObjPayload.Wf] at hwf2
+        simp only [lkMaxCtorTag, lkTagClosure, lkTagArray, lkTagSArray, lkTagString, lkTagMpz,
+          lkTagThunk, lkTagTask, lkTagRef, lkTagExternal, lkTagPromise] at hwf1 hwf2
+        omega
+      | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _
+      | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ => rfl
   obtain ⟨mR1, hm1T, _⟩ := sep_tighten_r hm1
   obtain ⟨mR2, hm2T, _⟩ := sep_tighten_r hm2
-  have hDom1 : HasFixedDom (o1.atPtr p) (fun k => ∃ i < o1.cap, k = p + BitVec.ofNat 64 i) :=
-    fun mx hmx => lkHeapObj_noMpz_dom_subset hwf1 hmp1 hmx
-  have hDom2 : HasFixedDom (o2.atPtr p) (fun k => ∃ i < o1.cap, k = p + BitVec.ofNat 64 i) :=
-    fun mx hmx => hcap ▸ lkHeapObj_noMpz_dom_subset hwf2 hmp2 hmx
+  have hDomEq : lkHeapObjDom p o1 = lkHeapObjDom p o2 := by
+    funext k; dsimp only [lkHeapObjDom]; rw [hcap, hMpEq]
+  have hDom1 : HasFixedDom (o1.atPtr p) (lkHeapObjDom p o1) :=
+    fun mx hmx => lkHeapObj_dom_iff hwf1 hmx
+  have hDom2 : HasFixedDom (o2.atPtr p) (lkHeapObjDom p o1) :=
+    fun mx hmx => hDomEq ▸ lkHeapObj_dom_iff hwf2 hmx
   have rflR : mR1 = mR2 := sep_fixedDom_cancel hDom1 hDom2 hm1T hm2T
   subst rflR
   -- Both `o1.atPtr p` and `o2.atPtr p` hold on the EXACT same submap `mObj`!
@@ -1065,8 +1357,6 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       (sep_iff.mpr ⟨mH2, mP2, huH2, hdH2, hHdrEq ▸ hH2, rfl⟩)
   subst hPayEq
   -- Now case-split on `o1.pay` vs `o2.pay` using `o1.hdr = o2.hdr`!
-  have hTagEq : o1.hdr.tag.toNat = o2.hdr.tag.toNat := congrArg (fun x => x.tag.toNat) hHdrEq
-  have hOthEq : o1.hdr.other.toNat = o2.hdr.other.toNat := congrArg (fun x => x.other.toNat) hHdrEq
   have hSameTag : ∀ {P : Prop},
       o1.hdr.tag.toNat ≤ lkMaxCtorTag → o2.hdr.tag.toNat = lkTagClosure ∨
       o2.hdr.tag.toNat = lkTagArray ∨ o2.hdr.tag.toNat = lkTagSArray ∨
@@ -1105,7 +1395,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
               bytes (p + BitVec.ofNat 64 (8 + objs2.length * 8)) sc2 ⋆
               region (p + BitVec.ofNat 64 (8 + objs2.length * 8 + sc2.length))
                 (o2.cap - (8 + objs2.length * 8 + sc2.length)) ⋆ R2))) ▸ hm2)
-      refine ⟨hHdrEq, by simp [LkObjPayload.children, hObjsEq], fun m' hm' => ?_⟩
+      refine ⟨hHdrEq, by simp [LkObjPayload.children, hObjsEq], rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢
       obtain ⟨mH', mP', hu', hd', hH', hP'⟩ := sep_iff.mp hm'
       have hSing : ∀ ma mb, (pinObj m p o1).pay.atPtr p o1.cap ma →
@@ -1125,7 +1415,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
     rw [hp1] at hwf1; dsimp only [LkObjPayload.Wf] at hwf1
     cases hp2 : o2.pay with
     | sarray sz2 ac2 d2 =>
-      refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢
       obtain ⟨mH', mP', hu', hd', hH', hP'⟩ := sep_iff.mp hm'
       have hSing : ∀ ma mb, (pinObj m p o1).pay.atPtr p o1.cap ma →
@@ -1169,7 +1459,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       obtain ⟨_, ha2⟩ : ∃ R, (array64 (p + 24#64) objs2 ⋆ R) m := by sep_pick hm2
       have hObjs : objs1 = objs2 := array64_det_p hLen ha1 ha2
       subst hFn hAr hNf hPad hObjs
-      refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | array _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
     | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ =>
@@ -1200,7 +1490,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       obtain ⟨_, ha2⟩ : ∃ R, (array64 (p + 24#64) elems2 ⋆ R) m := by sep_pick hm2
       have hElems : elems1 = elems2 := array64_det_p hLen ha1 ha2
       subst hAc hElems
-      refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | closure _ _ _ _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
     | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ =>
@@ -1233,7 +1523,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       obtain ⟨_, hd2'⟩ : ∃ R, (bytes (p + 32#64) d2 ⋆ R) m := by sep_pick hm2
       have hD : d1 = d2 := bytes_det_p (by omega) (by omega) hd1' hd2'
       subst hSz hAc hD
-      refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'
       dsimp only [pinPayload, LkObjPayload.atPtr] at hm' ⊢; rwa [← hUlenBv]
     | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | mpz _ _ _ _ _
@@ -1243,16 +1533,10 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
         lkTagThunk, lkTagTask, lkTagRef, lkTagExternal, lkTagPromise] at hwf1 hwf2
       omega
   | mpz a1 s1 d1 l1 c1 =>
-    rw [hp1] at hwf1 hmp1; dsimp only [LkObjPayload.Wf, LkObjPayload.mpzBuf?] at hwf1 hmp1
+    rw [hp1] at hwf1; dsimp only [LkObjPayload.Wf] at hwf1
     cases hp2 : o2.pay with
     | mpz a2 s2 d2 l2 c2 =>
-      rw [hp2] at hwf2 hmp2; dsimp only [LkObjPayload.Wf, LkObjPayload.mpzBuf?] at hwf2 hmp2
-      have hd1 : d1 = 0#64 :=
-        Classical.byContradiction fun hn => by rw [ite_eq_right hn] at hmp1; cases hmp1
-      have hd2 : d2 = 0#64 :=
-        Classical.byContradiction fun hn => by rw [ite_eq_right hn] at hmp2; cases hmp2
-      obtain ⟨hl1, hc1⟩ := hwf1.2.2.2.1 hd1; obtain ⟨hl2, hc2⟩ := hwf2.2.2.2.1 hd2
-      subst hd1 hd2 hl1 hl2 hc1 hc2
+      rw [hp2] at hwf2; dsimp only [LkObjPayload.Wf] at hwf2
       dsimp only [LkHeapObj.atPtr] at hm1 hm2; rw [hp1] at hm1; rw [hp2] at hm2
       dsimp only [LkObjPayload.atPtr] at hm1 hm2
       have hA : a1 = a2 := by
@@ -1265,9 +1549,26 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
         obtain ⟨_, h2'⟩ : ∃ R, (cell (t := i32) (p + 12#64) s2 ⋆ R) m := by sep_pick hm2
         exact Option.some.inj
           ((loadVal_cell (by decide) h1').symm.trans (loadVal_cell (by decide) h2'))
-      subst hA hS
-      refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
-      dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
+      have hD : d1 = d2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
+      subst hA hS hD
+      by_cases hd0 : d1 = 0#64
+      · obtain ⟨hl1, hc1⟩ := hwf1.2.2.2.1 hd0; obtain ⟨hl2, hc2⟩ := hwf2.2.2.2.1 hd0
+        subst hd0 hl1 hl2 hc1 hc2
+        refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
+        dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
+      · have hcEq : c1 = c2 := hmpCap d1 c1 c2
+          (by rw [hp1]; dsimp only [LkObjPayload.mpzBuf?]; rw [ite_eq_right hd0])
+          (by rw [hp2]; dsimp only [LkObjPayload.mpzBuf?]; rw [ite_eq_right hd0])
+        subst hcEq
+        have hlenL : l1.length = l2.length := by
+          rw [← (hwf1.2.2.2.2 hd0).1, (hwf2.2.2.2.2 hd0).1]
+        rw [ite_eq_right hd0] at hm1 hm2
+        obtain ⟨_, ha1⟩ : ∃ R, (array64 d1 l1 ⋆ R) m := by sep_pick hm1
+        obtain ⟨_, ha2⟩ : ∃ R, (array64 d1 l2 ⋆ R) m := by sep_pick hm2
+        have hL : l1 = l2 := array64_det_p hlenL ha1 ha2
+        subst hL
+        refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
+        dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _
     | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ =>
       rw [hp2] at hwf2; dsimp only [LkObjPayload.Wf] at hwf2
@@ -1282,7 +1583,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       dsimp only [LkObjPayload.atPtr] at hm1 hm2
       have hv : v1 = v2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
       have hf : f1 = f2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
-      subst hv hf; refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      subst hv hf; refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
     | task _ _ | ref _ | external _ _ | promise _ =>
@@ -1297,7 +1598,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       dsimp only [LkObjPayload.atPtr] at hm1 hm2
       have hv : v1 = v2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
       have hf : f1 = f2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
-      subst hv hf; refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      subst hv hf; refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
     | thunk _ _ | ref _ | external _ _ | promise _ =>
@@ -1311,7 +1612,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       dsimp only [LkHeapObj.atPtr] at hm1 hm2; rw [hp1] at hm1; rw [hp2] at hm2
       dsimp only [LkObjPayload.atPtr] at hm1 hm2
       have hv : v1 = v2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
-      subst hv; refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      subst hv; refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
     | thunk _ _ | task _ _ | external _ _ | promise _ =>
@@ -1326,7 +1627,7 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       dsimp only [LkObjPayload.atPtr] at hm1 hm2
       have hv : v1 = v2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
       have hf : f1 = f2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
-      subst hv hf; refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      subst hv hf; refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
     | thunk _ _ | task _ _ | ref _ | promise _ =>
@@ -1340,125 +1641,13 @@ theorem pinObj_recover_other {m : Mem 64} {p : BitVec 64} {o1 o2 : LkHeapObj}
       dsimp only [LkHeapObj.atPtr] at hm1 hm2; rw [hp1] at hm1; rw [hp2] at hm2
       dsimp only [LkObjPayload.atPtr] at hm1 hm2
       have hv : v1 = v2 := upCell64_det (by sep_pick hm1) (by sep_pick hm2)
-      subst hv; refine ⟨hHdrEq, rfl, fun m' hm' => ?_⟩
+      subst hv; refine ⟨hHdrEq, rfl, rfl, fun m' hm' => ?_⟩
       dsimp only [LkHeapObj.atPtr, pinObj] at hm' ⊢; rw [hp1, hcap] at hm'; exact hm'
     | ctor _ _ | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
     | thunk _ _ | task _ _ | ref _ | external _ _ =>
       rw [hp2] at hwf2; dsimp only [LkObjPayload.Wf] at hwf2
       simp only [lkMaxCtorTag, lkTagClosure, lkTagArray, lkTagSArray, lkTagString, lkTagMpz,
         lkTagThunk, lkTagTask, lkTagRef, lkTagExternal, lkTagPromise] at hwf1 hwf2; omega
-
-theorem hdr_tag_other_of_cell64_lt48 {p v : BitVec 64} {hdr : LeanObjHdr}
-    {R1 R2 : Mem 64 → Prop} {m : Mem 64} (hv : v.toNat < 2 ^ 48)
-    (h1 : (cell64 p v ⋆ R1) m) (h2 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R2) m) :
-    hdr.tag = 0#8 ∧ hdr.other = 0#8 := by
-  have heq : hdr.toWord = v := upCell64_det ⟨R2, h2⟩ ⟨R1, h1⟩
-  have hlt : hdr.toWord.toNat < 2 ^ 48 := heq ▸ hv
-  have hFrom : LeanObjHdr.fromWord hdr.toWord = hdr := by
-    have hfb := LeanObjHdr.fromBytes_toBytes hdr
-    dsimp only [LeanObjHdr.fromBytes, LeanObjHdr.toBytes] at hfb
-    rwa [scalarFromBytes_toBytes i64 (by decide)] at hfb
-  have ht : hdr.tag = (hdr.toWord >>> 56).setWidth 8 := congrArg LeanObjHdr.tag hFrom.symm
-  have ho : hdr.other = (hdr.toWord >>> 48).setWidth 8 := congrArg LeanObjHdr.other hFrom.symm
-  have hz56 : (hdr.toWord >>> 56).toNat = 0 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; exact Nat.div_eq_of_lt (by omega)
-  have hz48 : (hdr.toWord >>> 48).toNat = 0 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; exact Nat.div_eq_of_lt hlt
-  exact ⟨by rw [ht]; exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, hz56]; rfl),
-    by rw [ho]; exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, hz48]; rfl)⟩
-
-theorem lkHeapObj_entries_pin_recover {m : Mem 64} {es cap : BitVec 64}
-    {slots : List LkEnvSlot} {entAlloc : Nat} {o_es : LkHeapObj} {R1 R2 : Mem 64 → Prop}
-    (hcap0 : cap ≠ 0#64) (hsl : slots.length = cap.toNat) (hle : cap.toNat * 32 ≤ entAlloc)
-    (hfit : entAlloc ≤ 2 ^ 64) (hs0Lt : ∀ s0, slots[0]? = some s0 → s0.name.toNat < 2 ^ 48)
-    (hwf : o_es.pay.Wf o_es.hdr o_es.cap) (hmp : o_es.pay.mpzBuf? = none)
-    (hcapEq : o_es.cap = entAlloc)
-    (hm1 : (o_es.atPtr es ⋆ R1) m)
-    (hm2 : ((lkEnvSlots es slots ⋆
-      region (es + BitVec.ofNat 64 (cap.toNat * 32)) (entAlloc - cap.toNat * 32)) ⋆ R2) m) :
-    ∀ m', (pinObj m es o_es).atPtr es m' →
-      (lkEnvSlots es slots ⋆
-        region (es + BitVec.ofNat 64 (cap.toNat * 32)) (entAlloc - cap.toNat * 32)) m' := by
-  have hcapPos : 0 < cap.toNat := by
-    by_cases hz : cap.toNat = 0
-    · exact absurd (BitVec.eq_of_toNat_eq hz) hcap0
-    · omega
-  have h0lt : 0 < slots.length := by omega
-  cases hslCons : slots with
-  | nil => rw [hslCons] at h0lt; cases h0lt
-  | cons s0 srest =>
-    have hs0 : s0.name.toNat < 2 ^ 48 := hs0Lt s0 (by rw [hslCons]; rfl)
-    have hCell0 : ∃ R0, (cell64 es s0.name ⋆ R0) m := by
-      rw [hslCons] at hm2; dsimp only [lkEnvSlots, LkEnvSlot.atPtr] at hm2; sep_pick hm2
-    have hHdr0 : ∃ R0, (LeanObjHdr.bytesRep.atPtr es o_es.hdr ⋆ R0) m := by
-      dsimp only [LkHeapObj.atPtr] at hm1; rw [sep_assoc] at hm1; exact ⟨_, hm1⟩
-    obtain ⟨_, hc0⟩ := hCell0; obtain ⟨_, hh0⟩ := hHdr0
-    obtain ⟨htag0, hoth0⟩ := hdr_tag_other_of_cell64_lt48 hs0 hc0 hh0
-    -- Therefore `o_es.pay = .ctor [] sc`!
-    cases hpay : o_es.pay with
-    | ctor objs sc =>
-      rw [hpay] at hwf; dsimp only [LkObjPayload.Wf] at hwf
-      have hnil : objs = [] := List.eq_nil_of_length_eq_zero (by rw [← hwf.2.1, hoth0]; rfl)
-      subst hnil
-      obtain ⟨mR1, hm1T, _⟩ := sep_tighten_r hm1
-      obtain ⟨mR2, hm2T, _⟩ := sep_tighten_r hm2
-      have hDom1 :
-          HasFixedDom (o_es.atPtr es) (fun k => ∃ i < entAlloc, k = es + BitVec.ofNat 64 i) :=
-        fun mx hmx => hcapEq ▸ lkHeapObj_noMpz_dom_subset (hpay ▸ hwf) hmp hmx
-      have hDom2 : HasFixedDom (lkEnvSlots es (s0 :: srest) ⋆
-          region (es + BitVec.ofNat 64 (cap.toNat * 32)) (entAlloc - cap.toNat * 32))
-          (fun k => ∃ i < entAlloc, k = es + BitVec.ofNat 64 i) := by
-        intro mx hmx k
-        constructor
-        · intro hk
-          have hD := hasFixedDom_sep (hasFixedDom_lkEnvSlots es (s0 :: srest))
-            (hasFixedDom_region (es + BitVec.ofNat 64 (cap.toNat * 32)) (entAlloc - cap.toNat * 32))
-            mx hmx k
-          rw [hD] at hk
-          rcases hk with ⟨i, hi, hi4⟩ | ⟨j, hj, rfl⟩
-          · have hilt : i < cap.toNat := by rw [← hsl, hslCons]; exact hi
-            rcases hi4 with (((⟨b, hb, rfl⟩ | ⟨b, hb, rfl⟩) | ⟨b, hb, rfl⟩) | ⟨b, hb, rfl⟩)
-            · exact ⟨i * 32 + b, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
-            · exact ⟨i * 32 + 8 + b, by omega, by rw [BitVec.add_assoc, BitVec.add_assoc,
-                show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add,
-                ← BitVec.ofNat_add, show i * 32 + (8 + b) = i * 32 + 8 + b by omega]⟩
-            · exact ⟨i * 32 + 16 + b, by omega, by rw [BitVec.add_assoc, BitVec.add_assoc,
-                show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← BitVec.ofNat_add,
-                ← BitVec.ofNat_add, show i * 32 + (16 + b) = i * 32 + 16 + b by omega]⟩
-            · exact ⟨i * 32 + 24 + b, by omega, by rw [BitVec.add_assoc, BitVec.add_assoc,
-                show (24#64 : BitVec 64) = BitVec.ofNat 64 24 from rfl, ← BitVec.ofNat_add,
-                ← BitVec.ofNat_add, show i * 32 + (24 + b) = i * 32 + 24 + b by omega]⟩
-          · exact ⟨cap.toNat * 32 + j, by omega, by rw [BitVec.add_assoc, ← BitVec.ofNat_add]⟩
-        · rintro ⟨i, hi, rfl⟩
-          exact mem_in_lkEnvSlots_reg_p (by rw [hslCons] at hsl; rw [hsl]; exact hle)
-            (by rw [hslCons] at hsl; rw [hsl]; exact hmx) hi
-      have rflR : mR1 = mR2 := sep_fixedDom_cancel hDom1 hDom2 hm1T (hslCons ▸ hm2T)
-      subst rflR
-      obtain ⟨mE, _, huE, hdE, hEM, rfl⟩ := sep_iff.mp (hslCons ▸ hm2T)
-      have hPinT := (pinObj_atPtr_of_mem (hpay ▸ hwf) hm1T).1
-      obtain ⟨mP, _, huP, hdP, hPM, rfl⟩ := sep_iff.mp hPinT
-      have hEqM : mP = mE := by
-        have hD1 : HasFixedDom (Eq mR1) (fun k => k ∈ mR1) := fun mx hmx k => by subst hmx; rfl
-        exact sep_fixedDom_cancel hD1 hD1
-          (sep_comm (Eq mP) (Eq mR1) ▸ sep_iff.mpr ⟨mP, mR1, huP, hdP, rfl, rfl⟩)
-          (sep_comm (Eq mE) (Eq mR1) ▸ sep_iff.mpr ⟨mE, mR1, huE, hdE, rfl, rfl⟩)
-      subst hEqM
-      intro m' hm'
-      have hSing : ∀ ma mb, (pinObj m es o_es).atPtr es ma →
-          (pinObj m es o_es).atPtr es mb → ma = mb := by
-        dsimp only [pinObj, LkHeapObj.atPtr]; rw [hpay]; dsimp only [pinPayload, LkObjPayload.atPtr]
-        simp only [List.length_nil, pinBytes_length]
-        rw [show o_es.cap - (8 + 0 * 8 + (o_es.cap - (8 + 0 * 8))) = 0 by omega,
-          region_zero, sep_emp]
-        exact isSing_sep (isSing_hdr _ _) (isSing_sep (isSing_array64 _ _) (isSing_bytes _ _))
-      rw [hSing m' mP hm' hPM]; exact hEM
-    | closure _ _ _ _ _ | array _ _ | sarray _ _ _ | string _ _ _ _ | mpz _ _ _ _ _
-    | thunk _ _ | task _ _ | ref _ | external _ _ | promise _ =>
-      rw [hpay] at hwf; dsimp only [LkObjPayload.Wf] at hwf
-      rw [htag0] at hwf
-      simp only [lkTagClosure, lkTagArray, lkTagSArray, lkTagString, lkTagMpz, lkTagThunk,
-        lkTagTask, lkTagRef, lkTagExternal, lkTagPromise] at hwf
-      simp at hwf
 
 theorem lkHeapObjsMem_split_elem {H : LkHeapMap} {es : BitVec 64} {o : LkHeapObj}
     (ho : H es = some o) :
@@ -1620,8 +1809,12 @@ end
 #assert_std3 mem_in_envFull_p
 #assert_std3 mem_in_lkEnvSlots_reg_p
 #assert_std3 mem_in_array64_reg_p
+#assert_std3 lkHeapObj_atPtr_has_byte
+#assert_std3 lkHeapObj_atPtr_has_mpz_byte
 #assert_std3 lkHeapObjsMem_has_byte_p
-#assert_std3 lkHeapObj_noMpz_dom_subset
+#assert_std3 lkHeapObjsMem_has_mpz_byte_p
+#assert_std3 lkHeapObjDom
+#assert_std3 lkHeapObj_dom_iff
 #assert_std3 pinBytes
 #assert_std3 pinBytes_length
 #assert_std3 bytes_eq_pinBytes
@@ -1638,8 +1831,6 @@ end
 #assert_std3 lkHeapObjsMem_pinMap
 #assert_std3 lkHeapObjsMem_unpin
 #assert_std3 pinObj_recover_other
-#assert_std3 hdr_tag_other_of_cell64_lt48
-#assert_std3 lkHeapObj_entries_pin_recover
 #assert_std3 lkHeapObjsMem_split_elem
 #assert_std3 lkHeapObjsMem_map_obj
 #assert_std3 lkPersistMem_isSing

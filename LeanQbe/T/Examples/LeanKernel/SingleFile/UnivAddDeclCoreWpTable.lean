@@ -37,6 +37,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -50,57 +51,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
     throwError "SingleFile.UnivAddDeclCoreWpTable leaked arch imports: {arch.toList}"
 
 public section
-/-! ## 3. Linear-Probing `LkEnv` Table Invariant (`LkEnvProbeWf`, `lkEnvLiveMemWf`) -/
-
-/-- Conversion between `Env.Spec.LkEnvEntryVal` and `Env.ProofsEnv.LkEnvSlot`. -/
-@[expose] def entryToSlot (e : LkEnvEntryVal) : LkEnvSlot :=
-  ⟨e.name, e.hash, e.cinfo, e.state⟩
-
-/-- Inverse conversion between `Env.ProofsEnv.LkEnvSlot` and `Env.Spec.LkEnvEntryVal`. -/
-@[expose] def slotToEntry (s : LkEnvSlot) : LkEnvEntryVal :=
-  ⟨s.name, s.hash, s.cinfo, s.state⟩
-
-theorem slotToEntry_entryToSlot (e : LkEnvEntryVal) : slotToEntry (entryToSlot e) = e := rfl
-theorem entryToSlot_slotToEntry (s : LkEnvSlot) : entryToSlot (slotToEntry s) = s := rfl
-
-theorem lkEnvEntriesMem_eq_lkEnvSlots (base : BitVec 64) (slots : List LkEnvEntryVal) :
-    lkEnvEntriesMem base slots = lkEnvSlots base (slots.map entryToSlot) := by
-  induction slots generalizing base with
-  | nil => rfl
-  | cons e es ih =>
-    simp only [lkEnvEntriesMem, List.map_cons, lkEnvSlots, LkEnvEntryVal.atPtr, LkEnvSlot.atPtr,
-      entryToSlot]
-    rw [ih]
-
-theorem lkEnvSlots_eq_lkEnvEntriesMem (base : BitVec 64) (slots : List LkEnvSlot) :
-    lkEnvSlots base slots = lkEnvEntriesMem base (slots.map slotToEntry) := by
-  rw [lkEnvEntriesMem_eq_lkEnvSlots, List.map_map]
-  have h : entryToSlot ∘ slotToEntry = id := by funext s; rfl
-  rw [h, List.map_id]
-
-/-- Cyclic linear-probe distance from `start % cap` to `target` modulo `cap`. -/
-@[expose] def probeDist (cap start target : Nat) : Nat :=
-  (target + cap - start % cap) % cap
-
-/-- Open-addressed linear-probing completeness invariant: every `USED` slot `slots[j]` has no
-`EMPTY` (`(state &&& 3#64) = 0#64`) slot strictly before `j` on the cyclic probe path from
-`slots[j].hash.toNat % slots.length`. -/
-@[expose] def LkEnvProbeWf (slots : List LkEnvSlot) : Prop :=
-  ∀ (j : Nat) (hj : j < slots.length),
-    (slots[j].state &&& 3#64) = 1#64 →
-    let cap := slots.length
-    let start := slots[j].hash.toNat % cap
-    ∀ (d : Nat), d < probeDist cap start j →
-      ((slots[(start + d) % cap]'(Nat.mod_lt _ (Nat.lt_of_le_of_lt (Nat.zero_le j) hj))).state &&&
-        3#64) ≠ 0#64
-
-theorem lkEnvProbeWf_nil : LkEnvProbeWf [] := fun _ hj => by cases hj
-
-theorem lkEnvProbeWf_replicate_empty (n : Nat) :
-    LkEnvProbeWf (List.replicate n LkEnvSlot.empty) := by
-  intro j hj hu
-  rw [List.getElem_replicate] at hu
-  exact absurd hu (by decide)
+/-! ## 3. Linear-Probing `LkEnv` Table Invariant (`LkEnvProbeWf`, `LkEnvCleanBitDelta`) -/
 
 private theorem probeDist_zero_iff {cap s t : Nat} (hs : s < cap) (ht : t < cap) :
     probeDist cap s t = 0 ↔ s = t := by
@@ -792,108 +743,63 @@ theorem lkEnvSetEntryClean_preserves_slots_wf {slots : List LkEnvSlot} {j : Nat}
     rw [(hElem _ hidxLt).2.2.2]
     exact hpwf i hi' hiu' d hd
 
-/-- Well-formed linear-probing `LkEnv` spatial invariant extending `UnivHeapDen.lkEnvLiveMem`
-with power-of-2 capacity, `LkEnvProbeWf`, exact `lkEnvCountUsed = len`, and optional `MultiHeap`
-entry-array capacity/tail-slack accounting (required for `lk_env_rehash`). -/
-@[expose] def lkEnvLiveMemWf (H : LkHeapMap) (envPtr : BitVec 64) (lkenv : LkEnv)
-    (m : Mem 64) : Prop :=
-  envPtr ≠ 0#64 ∧
-  ∃ (entries cap len tomb ver upGen : BitVec 64) (qi tl : BitVec 32)
-    (slots : List LkEnvSlot) (entAlloc : Nat),
-    ((qi &&& 1#32) != 0#32) = lkenv.quotInit ∧ tl.toNat = lkenv.trustLevel ∧
-    slots.length = cap.toNat ∧
-    (cap = 0#64 → entries = 0#64 ∧ len = 0#64) ∧
-    (cap ≠ 0#64 → entries ≠ 0#64 ∧ (cap &&& (cap - 1#64)) = 0#64 ∧ cap.toNat < 2 ^ 59 ∧
-      cap.toNat * 32 ≤ entAlloc ∧ entAlloc ≤ 2 ^ 64) ∧
-    lkEnvCountUsed slots = len.toNat ∧
-    LkEnvProbeWf slots ∧
-    (∀ ent ∈ slots, (ent.state &&& 3#64) = 1#64 →
-      ∃ (nm : LkName) (ci : LkConstInfo),
-        LiveNameIn H ent.name nm ∧ ent.hash = nm.hash ∧
-        LiveCInfoIn H ent.cinfo ci ∧ ci.name = nm ∧ lkenv.find? nm = some ci) ∧
-    (∀ nm ci, lkenv.find? nm = some ci →
-      ∃ ent ∈ slots, (ent.state &&& 3#64) = 1#64 ∧
-        LiveNameIn H ent.name nm ∧ ent.hash = nm.hash ∧ LiveCInfoIn H ent.cinfo ci) ∧
-    (lkEnvFullMem envPtr entries cap len tomb qi tl ver 0#64 upGen ⋆
-     (if cap = 0#64 then emp
-      else lkEnvSlots entries slots ⋆
-           region (entries + BitVec.ofNat 64 (cap.toNat * 32)) (entAlloc - cap.toNat * 32))) m
-
-theorem lkEnvLiveMemWf_to_liveMem {H : LkHeapMap} {envPtr : BitVec 64} {lkenv : LkEnv}
-    {m : Mem 64} (h : lkEnvLiveMemWf H envPtr lkenv m) :
-    ∃ F, (lkEnvLiveMem H envPtr lkenv ⋆ F) m := by
-  rcases h with ⟨h0, es, cap, len, tomb, ver, upGen, qi, tl, slots, entAlloc,
-    hq, htl, hsl, hc0, hcne, _, _, hsnd, hcmp, hm⟩
-  by_cases hcz : cap = 0#64
-  · refine ⟨emp, ?_⟩; rw [sep_emp]
-    refine ⟨h0, es, cap, len, tomb, ver, upGen, qi, tl, slots.map slotToEntry,
-      hq, htl, by simp [hsl], fun hne => absurd hcz hne, ?_, ?_, ?_⟩
-    · intro ent hmem hst
-      obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hmem; exact hsnd s hs hst
-    · intro nm ci hf
-      obtain ⟨s, hs, hst, hnm, hh, hci⟩ := hcmp nm ci hf
-      exact ⟨slotToEntry s, List.mem_map_of_mem hs, hst, hnm, hh, hci⟩
-    · rw [ite_eq_left hcz] at hm ⊢; rw [sep_emp] at hm ⊢
-      dsimp only [lkEnvFullMem] at hm; exact hm
-  · refine ⟨region (es + BitVec.ofNat 64 (cap.toNat * 32)) (entAlloc - cap.toNat * 32), ?_⟩
-    rw [ite_eq_right hcz] at hm
-    have hsplit : ((lkEnvFullMem envPtr es cap len tomb qi tl ver 0#64 upGen ⋆
-        lkEnvEntriesMem es (slots.map slotToEntry)) ⋆
-        region (es + BitVec.ofNat 64 (cap.toNat * 32)) (entAlloc - cap.toNat * 32)) m := by
-      rw [← lkEnvSlots_eq_lkEnvEntriesMem, sep_assoc]
-      exact hm
-    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hsplit
-    refine sep_iff.mpr ⟨m1, m2, hu, hd, ?_, h2⟩
-    refine ⟨h0, es, cap, len, tomb, ver, upGen, qi, tl, slots.map slotToEntry,
-      hq, htl, by simp [hsl], fun hne => (hcne hne).1, ?_, ?_, ?_⟩
-    · intro ent hmem hst
-      obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hmem; exact hsnd s hs hst
-    · intro nm ci hf
-      obtain ⟨s, hs, hst, hnm, hh, hci⟩ := hcmp nm ci hf
-      exact ⟨slotToEntry s, List.mem_map_of_mem hs, hst, hnm, hh, hci⟩
-    · rw [ite_eq_right hcz]; dsimp only [lkEnvFullMem] at h1; exact h1
-
-theorem lkEnvLiveMemWf_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
-    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S)
-    {envPtr : BitVec 64} {lkenv : LkEnv} {m : Mem 64}
-    (hcovNm : ∀ p nm, LiveNameIn H p nm → lkenv.find? nm ≠ none → S p)
-    (hcovCi : ∀ p ci, LiveCInfoIn H p ci → (∃ nm, lkenv.find? nm = some ci) → S p)
-    (h : lkEnvLiveMemWf H envPtr lkenv m) : lkEnvLiveMemWf H' envPtr lkenv m := by
-  rcases h with ⟨h0, es, cap, len, tomb, ver, upGen, qi, tl, slots, entAlloc,
-    hq, htl, hsl, hc0, hcne, hcnt, hpwf, hsnd, hcmp, hmem⟩
-  refine ⟨h0, es, cap, len, tomb, ver, upGen, qi, tl, slots, entAlloc,
-    hq, htl, hsl, hc0, hcne, hcnt, hpwf, ?_, ?_, hmem⟩
-  · intro ent hent hst
-    obtain ⟨nm, ci, hnm, hh, hci, hcnm, hf⟩ := hsnd ent hent hst
-    exact ⟨nm, ci,
-      liveNameIn_mono_on hm hcl (hcovNm ent.name nm hnm (by simp [hf])) hnm, hh,
-      liveCInfoIn_mono_on hm hcl (hcovCi ent.cinfo ci hci ⟨nm, hf⟩) hci, hcnm, hf⟩
-  · intro nm ci hf
-    obtain ⟨ent, hent, hst, hnm, hh, hci⟩ := hcmp nm ci hf
-    exact ⟨ent, hent, hst,
-      liveNameIn_mono_on hm hcl (hcovNm ent.name nm hnm (by simp [hf])) hnm, hh,
-      liveCInfoIn_mono_on hm hcl (hcovCi ent.cinfo ci hci ⟨nm, hf⟩) hci⟩
-
-theorem lkEnvLiveMemWf_mono {H H' : LkHeapMap} (hm : H ⊆_heap H')
-    {envPtr : BitVec 64} {lkenv : LkEnv} {m : Mem 64}
-    (h : lkEnvLiveMemWf H envPtr lkenv m) : lkEnvLiveMemWf H' envPtr lkenv m :=
-  lkEnvLiveMemWf_mono_on hm (heapClosed_true H) (fun _ _ _ _ => trivial)
-    (fun _ _ _ _ => trivial) h
+/-- Any `LkEnvCleanBitDelta slots slots'` preserves `length`, `lkEnvCountUsed`, `LkEnvProbeWf`,
+and every slot's `(name, hash, cinfo, state &&& 3)`. -/
+theorem lkEnvCleanBitDelta_preserves_slots_wf {slots slots' : List LkEnvSlot}
+    (hpwf : LkEnvProbeWf slots) (hΔ : LkEnvCleanBitDelta slots slots') :
+    slots'.length = slots.length ∧
+    lkEnvCountUsed slots' = lkEnvCountUsed slots ∧
+    LkEnvProbeWf slots' ∧
+    (∀ i (hi : i < slots.length),
+      (slots'[i]'(hΔ.1 ▸ hi)).name = slots[i].name ∧
+      (slots'[i]'(hΔ.1 ▸ hi)).hash = slots[i].hash ∧
+      (slots'[i]'(hΔ.1 ▸ hi)).cinfo = slots[i].cinfo ∧
+      ((slots'[i]'(hΔ.1 ▸ hi)).state &&& 3#64) = (slots[i].state &&& 3#64)) := by
+  have hElem : ∀ i (hi : i < slots.length),
+      (slots'[i]'(hΔ.1 ▸ hi)).name = slots[i].name ∧
+      (slots'[i]'(hΔ.1 ▸ hi)).hash = slots[i].hash ∧
+      (slots'[i]'(hΔ.1 ▸ hi)).cinfo = slots[i].cinfo ∧
+      ((slots'[i]'(hΔ.1 ▸ hi)).state &&& 3#64) = (slots[i].state &&& 3#64) := by
+    intro i hi
+    rcases hΔ.2 i hi (hΔ.1 ▸ hi) with heq | ⟨_, heq⟩
+    · rw [heq]; exact ⟨rfl, rfl, rfl, rfl⟩
+    · rw [heq]; exact ⟨rfl, rfl, rfl, cleanBit_and3_eq _⟩
+  refine ⟨hΔ.1, ?_, ?_, hElem⟩
+  · have hEqCnt : ∀ (xs ys : List LkEnvSlot) (hl : xs.length = ys.length),
+        (∀ i (hi : i < xs.length),
+          ((xs[i]'hi).state &&& 3#64) = ((ys[i]'(hl ▸ hi)).state &&& 3#64)) →
+        lkEnvCountUsed xs = lkEnvCountUsed ys := by
+      intro xs; induction xs with
+      | nil => intro ys hl _; cases ys; rfl; simp at hl
+      | cons a as ih =>
+        intro ys hl hall; cases ys with
+        | nil => simp at hl
+        | cons b bs =>
+          have h0 : (a.state &&& 3#64) = (b.state &&& 3#64) := hall 0 (Nat.zero_lt_succ _)
+          have hr := ih bs (by simpa using hl) (fun i hi => hall (i + 1) (Nat.succ_lt_succ hi))
+          simp only [lkEnvCountUsed, List.countP_cons, h0] at hr ⊢
+          omega
+    exact hEqCnt slots' slots hΔ.1 (fun i hi => (hElem i (hΔ.1 ▸ hi)).2.2.2)
+  · unfold LkEnvProbeWf; intro i hi hiu; dsimp only; intro d hd
+    have hi' : i < slots.length := hΔ.1 ▸ hi
+    have he := hElem i hi'
+    have hiu' : (slots[i].state &&& 3#64) = 1#64 := he.2.2.2.symm.trans hiu
+    have hhash' : (slots'[i]'hi).hash = slots[i].hash := he.2.1
+    have hpos : 0 < slots.length := Nat.lt_of_le_of_lt (Nat.zero_le i) hi'
+    have hidxLt : (slots[i].hash.toNat % slots.length + d) % slots.length < slots.length :=
+      Nat.mod_lt _ hpos
+    change d < probeDist slots'.length ((slots'[i]'hi).hash.toNat % slots'.length) i at hd
+    rw [hΔ.1, hhash'] at hd
+    change ((slots'[((slots'[i]'hi).hash.toNat % slots'.length + d) % slots'.length]'(by
+      rw [hΔ.1, hhash']; exact hidxLt)).state &&& 3#64) ≠ 0#64
+    simp only [hΔ.1, hhash']
+    rw [(hElem _ hidxLt).2.2.2]
+    exact hpwf i hi' hiu' d hd
 
 end
 
 /-! ## `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
-#assert_std3 entryToSlot
-#assert_std3 slotToEntry
-#assert_std3 slotToEntry_entryToSlot
-#assert_std3 entryToSlot_slotToEntry
-#assert_std3 lkEnvEntriesMem_eq_lkEnvSlots
-#assert_std3 lkEnvSlots_eq_lkEnvEntriesMem
-#assert_std3 probeDist
-#assert_std3 LkEnvProbeWf
-#assert_std3 lkEnvProbeWf_nil
-#assert_std3 lkEnvProbeWf_replicate_empty
 #assert_std3 lkEnvFindSlot_ne_none_of_probeWf
 #assert_std3 lkEnvFindSlot_some_props
 #assert_std3 lkEnvRehashInsertOne_props
@@ -902,9 +808,6 @@ end
 #assert_std3 lkEnvFindInsertSlot_set_props
 #assert_std3 cleanBit_and3_eq
 #assert_std3 lkEnvSetEntryClean_preserves_slots_wf
-#assert_std3 lkEnvLiveMemWf
-#assert_std3 lkEnvLiveMemWf_to_liveMem
-#assert_std3 lkEnvLiveMemWf_mono_on
-#assert_std3 lkEnvLiveMemWf_mono
+#assert_std3 lkEnvCleanBitDelta_preserves_slots_wf
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpTable

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
 public import LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridgeCore
 import LeanQbe.T.Logic.MemLemmas
@@ -31,9 +32,9 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `<= std3`, `#
    - Sticky-drop RC band laws (`lkRcIsStickyDrop`), `lkDecRc1_never_zero`,
    - `lkWorklistDrop_sticky_and_rev` & `lkWorklistDropOomSafe_sticky_and_rev`: simultaneous
      reverse monotonicity (`LkHeapLeCap H' H`) and forward sticky-drop survival (`StickySurvives`).
-3. **Concrete C0-Faithful Specs for `lkAddDeclIndFullExterns` & `lkFullLayer3Base` Unwrappers:**
-   - `lkExprCheckStructuralSpec`, `lkEnvUpdateCleanSingleSpec`, `lkEnvFindRtLocalSpec`,
-   - `AddDeclCoreExtCompat`, `canonicalAddDeclCoreExt`,
+3. **Real-C0-Realizable One-Way `AddDeclCoreExtCompat` & `lkFullLayer3Base` Unwrappers:**
+   - `LkEnvCleanBitDelta`, one-way live-input preservation `AddDeclCoreExtCompat` (ZERO mock specs,
+     ZERO unmapped-pointer obligations, explicit `upEnv = 0#64` on local `LkEnv`),
    - `lkFullLayer3Base_unwrap_extern`, `lkFullLayer3Base_enter_extern`,
      `lkFullLayer3Base_unwrap_expr_eqv`, `lkFullLayer3Base_enter_expr_eqv`.
 -/
@@ -74,6 +75,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp2
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp5
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -1369,112 +1371,103 @@ theorem lkWorklistDropOomSafe_sticky_and_rev {Hp : LkPersistMap} {PostH : LkHeap
         · exact Or.inr ⟨q', nx, onx, e, hq', ih himp hr'⟩
   exact hPostMono (fun _ ⟨hp', hr', hs'⟩ => ⟨hp', hr'.trans herRev, herSurv.trans hs'⟩) h1
 
-/-! ## 3. Concrete C0-Faithful Specs for `lkAddDeclIndFullExterns` & Layer-3 Unwrappers -/
+/-! ## 3. Real-C0-Realizable One-Way `AddDeclCoreExtCompat` & Layer-3 Unwrappers -/
 
-/-- Concrete C0-faithful spec for `lk_expr_check_structural(rt, e)` (`Env/Environment.lean:1025`):
-allocates/frees only temporary `vis`/`stk` inside `MultiHeapInv rt regs live`, preserving `live`
-and the entire complement `Eq mR` via `SameRegionsGeom regs regs'`. -/
-@[expose] def lkExprCheckStructuralSpec : Spec [i64, i64] [i32] :=
-  fun (rt, _e, ()) m Q _ =>
-    ∃ (regs : List RegionEntry) (live : AllocMap) (mR : Mem 64),
-      (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
-      ∀ (rc : BitVec 32) (regs' : List RegionEntry) (m1 : Mem 64),
-        SameRegionsGeom regs regs' →
-        (MultiHeapInv rt regs' live ⋆ Eq mR) m1 →
-        Q (rc, ()) m1
+/-- Slot-wise clean-bit update delta for `lk_env_update_clean_single` (`Env/Std3CleanCacheC0.lean`):
+every slot either stays identical or is a `USED` slot (`(state &&& 3#64) = 1#64`) whose
+`LK_ENTRY_STD3_CLEAN` bit (bit 32, `0x100000000#64`) is set. -/
+@[expose] def LkEnvCleanBitDelta (slots slots' : List LkEnvSlot) : Prop :=
+  slots'.length = slots.length ∧
+  ∀ (i : Nat) (hi : i < slots.length) (hi' : i < slots'.length),
+    let s := slots[i]
+    let s' := slots'[i]
+    s' = s ∨ ((s.state &&& 3#64) = 1#64 ∧ s' = { s with state := s.state ||| 0x100000000#64 })
 
-/-- Concrete C0-faithful spec for `lk_env_update_clean_single(rt, pool, env, cinfo)`
-(`Env/Std3CleanCacheC0.lean:1139`): runs read-only/scratch `MultiHeapInv` checks (`live` & `Eq mR`
-preserved) and either returns `0#32` or tail-calls `Env.Std3CleanCacheWp.lkEnvSetEntryCleanSpec`.
--/
-@[expose] def lkEnvUpdateCleanSingleSpec : Spec [i64, i64, i64, i64] [i32] :=
-  fun (rt, pool, env, _cinfo, ()) m Q _ =>
-    ∃ (regs : List RegionEntry) (live : AllocMap) (mR : Mem 64),
-      (MultiHeapInv rt regs live ⋆ Eq mR) m ∧
-      ∀ (regs' : List RegionEntry) (m1 : Mem 64),
-        SameRegionsGeom regs regs' →
-        (MultiHeapInv rt regs' live ⋆ Eq mR) m1 →
-        Q (0#32, ()) m1 ∨
-        ∃ nm : BitVec 64,
-          lkEnvSetEntryCleanSpec (pool, env, nm, ()) m1 Q (fun _ _ _ _ => False)
+theorem lkEnvCleanBitDelta_refl (slots : List LkEnvSlot) : LkEnvCleanBitDelta slots slots :=
+  ⟨rfl, fun _ _ _ => Or.inl rfl⟩
 
-/-- Concrete C0-faithful local-env spec for `lk_env_find_rt(rt, pool, env, name)`
-(`Env/Environment.lean:622`) on strictly local `LkEnv` (`upstream_env = 0#64`): read-only linear
-probe matching `lkEnvFindRawSpec`. -/
-@[expose] def lkEnvFindRtLocalSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (_rt, pool, env, name, ()) m Q _ =>
-    lkEnvFindRawSpec (pool, env, name, ()) m Q (fun _ _ _ _ => False)
+theorem lkEnvCleanBitDelta_set_used {slots : List LkEnvSlot} {idx : Nat} (hi : idx < slots.length)
+    (hu : (slots[idx].state &&& 3#64) = 1#64) :
+    LkEnvCleanBitDelta slots
+      (slots.set idx { slots[idx] with state := slots[idx].state ||| 0x100000000#64 }) := by
+  refine ⟨List.length_set, fun i hlt hlt' => ?_⟩
+  by_cases hEq : i = idx
+  · subst hEq
+    right; exact ⟨hu, by simp [List.getElem_set_self]⟩
+  · left; simp [List.getElem_set_ne (Ne.symm hEq)]
 
-/-- Concrete `Γext` contract for the 3 externs called by non-inductive `lk_env_add_decl` inside
-`lkAddDeclIndFullMod`: `lk_expr_check_structural`, `lk_env_update_clean_single`, and
-`lk_env_find_rt`. -/
+/-- Real-C0-realizable **one-way preservation** contract (`AddDeclCoreExtCompat Γext`) for the 3
+externs called by non-inductive `lk_env_add_decl` inside `lkAddDeclIndFullMod`:
+`lk_expr_check_structural`, `lk_env_update_clean_single`, and `lk_env_find_rt`.
+- Requires valid live heap objects (`LkLiveHeapInv rt H m`, `LiveExprIn`/`LiveCInfoIn`/`LiveNameIn`)
+  and strictly local `LkEnv` (`upEnv = 0#64` in `lkEnvFullMem ... 0#64 upGen`),
+- One-way CPS postcondition strengthening (`Γext ... Q → Γext ... Q'`, NEVER `mockSpec → Γext`),
+- Directly inhabited by compiled `FullWpL1Check.sfExprCheckStructuralSortCleanSpec`,
+  `FullWpL1Clean.sfEnvUpdateCleanSingleDefnSort01Spec`, `Std3CleanCacheWp.lkEnvSetEntryCleanSpec`,
+  and local `ProofsEnv.lkEnvFindRawSpec`! -/
 structure AddDeclCoreExtCompat (Γext : Env) : Prop where
-  struct_sound :
-    ∀ {rt e : BitVec 64} {m : Mem 64} {Q : Post [i32]},
+  struct_preserves :
+    ∀ {rt e : BitVec 64} {H : LkHeapMap} {eE : LkExpr}
+      {regs : List RegionEntry} {live : AllocMap} {mR m : Mem 64} {Q : Post [i32]},
+      LkLiveHeapInv rt H m → LiveExprIn H e eE →
+      (MultiHeapInv rt regs live ⋆ Eq mR) m →
       Γext "lk_expr_check_structural" t2 [i32] (rt, e, ()) m Q (fun _ _ _ _ => False) →
-      ∃ Q', lkExprCheckStructuralSpec (rt, e, ()) m Q' (fun _ _ _ _ => False) ∧
-        ∀ r m', Q' r m' → Q r m'
-  clean_upd_sound :
-    ∀ {rt pool env ci : BitVec 64} {m : Mem 64} {Q : Post [i32]},
+      Γext "lk_expr_check_structural" t2 [i32] (rt, e, ()) m
+        (fun (rc, ()) m1 => Q (rc, ()) m1 ∧
+          (rc = 0#32 → ∃ regs' : List RegionEntry,
+            SameRegionsGeom regs regs' ∧ (MultiHeapInv rt regs' live ⋆ Eq mR) m1))
+        (fun _ _ _ _ => False)
+  clean_upd_preserves :
+    ∀ {rt pool env ci : BitVec 64} {H : LkHeapMap} {lkenv : LkEnv}
+      {regs : List RegionEntry} {live : AllocMap}
+      {es cap len tomb ver upGen : BitVec 64} {qi tl : BitVec 32}
+      {slots : List LkEnvSlot} {mR m : Mem 64} {Q : Post [i32]},
+      LkLiveHeapInv rt H m → env ≠ 0#64 → slots.length = cap.toNat →
+      (∃ ciVal, LiveCInfoIn H ci ciVal) →
+      (∀ ent ∈ slots, (ent.state &&& 3#64) = 1#64 →
+        ∃ (nm : LkName) (c : LkConstInfo),
+          LiveNameIn H ent.name nm ∧ ent.hash = nm.hash ∧
+          LiveCInfoIn H ent.cinfo c ∧ c.name = nm ∧ lkenv.find? nm = some c) →
+      (MultiHeapInv rt regs live ⋆
+       (lkEnvFullMem env es cap len tomb qi tl ver 0#64 upGen ⋆
+        (if cap = 0#64 then emp else lkEnvSlots es slots)) ⋆ Eq mR) m →
       Γext "lk_env_update_clean_single" t4 [i32] (rt, pool, env, ci, ()) m Q
         (fun _ _ _ _ => False) →
-      ∃ Q', lkEnvUpdateCleanSingleSpec (rt, pool, env, ci, ()) m Q' (fun _ _ _ _ => False) ∧
-        ∀ r m', Q' r m' → Q r m'
-  find_rt_sound :
-    ∀ {rt pool env nm : BitVec 64} {m : Mem 64} {Q : Post [i64]},
+      Γext "lk_env_update_clean_single" t4 [i32] (rt, pool, env, ci, ()) m
+        (fun r m1 => Q r m1 ∧
+          ∃ (regs' : List RegionEntry) (slots' : List LkEnvSlot),
+            SameRegionsGeom regs regs' ∧
+            LkEnvCleanBitDelta slots slots' ∧
+            (MultiHeapInv rt regs' live ⋆
+             (lkEnvFullMem env es cap len tomb qi tl ver 0#64 upGen ⋆
+              (if cap = 0#64 then emp else lkEnvSlots es slots')) ⋆ Eq mR) m1)
+        (fun _ _ _ _ => False)
+  find_rt_preserves :
+    ∀ {rt pool env nm : BitVec 64} {H : LkHeapMap} {nmVal : LkName} {lkenv : LkEnv}
+      {es cap len tomb ver upGen : BitVec 64} {qi tl : BitVec 32}
+      {slots : List LkEnvSlot} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      LkLiveHeapInv rt H m → LiveNameIn H nm nmVal →
+      env ≠ 0#64 → slots.length = cap.toNat →
+      (cap = 0#64 → es = 0#64) →
+      (cap ≠ 0#64 → es ≠ 0#64 ∧ (cap &&& (cap - 1#64)) = 0#64) →
+      LkEnvProbeWf slots →
+      (∀ ent ∈ slots, (ent.state &&& 3#64) = 1#64 →
+        ∃ (n : LkName) (c : LkConstInfo),
+          LiveNameIn H ent.name n ∧ ent.hash = n.hash ∧
+          LiveCInfoIn H ent.cinfo c ∧ c.name = n ∧ lkenv.find? n = some c) →
+      (∀ n c, lkenv.find? n = some c →
+        ∃ ent ∈ slots, (ent.state &&& 3#64) = 1#64 ∧
+          LiveNameIn H ent.name n ∧ ent.hash = n.hash ∧ LiveCInfoIn H ent.cinfo c) →
+      (lkEnvFullMem env es cap len tomb qi tl ver 0#64 upGen ⋆
+       (if cap = 0#64 then emp else lkEnvSlots es slots) ⋆ R) m →
       Γext "lk_env_find_rt" t4 t1 (rt, pool, env, nm, ()) m Q (fun _ _ _ _ => False) →
-      ∃ Q', lkEnvFindRtLocalSpec (rt, pool, env, nm, ()) m Q' (fun _ _ _ _ => False) ∧
-        ∀ r m', Q' r m' → Q r m'
-  struct_enter :
-    ∀ {rt e : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-      lkExprCheckStructuralSpec (rt, e, ()) m Q (fun _ _ _ _ => False) →
-      Γext "lk_expr_check_structural" t2 [i32] (rt, e, ()) m Q (fun _ _ _ _ => False)
-  clean_upd_enter :
-    ∀ {rt pool env ci : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-      lkEnvUpdateCleanSingleSpec (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False) →
-      Γext "lk_env_update_clean_single" t4 [i32] (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False)
-  find_rt_enter :
-    ∀ {rt pool env nm : BitVec 64} {m : Mem 64} {Q : Post [i64]},
-      lkEnvFindRtLocalSpec (rt, pool, env, nm, ()) m Q (fun _ _ _ _ => False) →
-      Γext "lk_env_find_rt" t4 t1 (rt, pool, env, nm, ()) m Q (fun _ _ _ _ => False)
-
-/-- Canonical `Γext` satisfying `AddDeclCoreExtCompat` unconditionally! -/
-@[expose] def canonicalAddDeclCoreExt : Env :=
-  fun f as bs xs m Q X =>
-    if h1 : f = "lk_expr_check_structural" ∧ as = [i64, i64] ∧ bs = [i32] then
-      lkExprCheckStructuralSpec (h1.2.1 ▸ xs) m (h1.2.2 ▸ Q) X
-    else if h2 : f = "lk_env_update_clean_single" ∧ as = [i64, i64, i64, i64] ∧ bs = [i32] then
-      lkEnvUpdateCleanSingleSpec (h2.2.1 ▸ xs) m (h2.2.2 ▸ Q) X
-    else if h3 : f = "lk_env_find_rt" ∧ as = [i64, i64, i64, i64] ∧ bs = [i64] then
-      lkEnvFindRtLocalSpec (h3.2.1 ▸ xs) m (h3.2.2 ▸ Q) X
-    else False
-
-theorem canonicalAddDeclCoreExt_compat : AddDeclCoreExtCompat canonicalAddDeclCoreExt where
-  struct_sound h := by
-    dsimp only [canonicalAddDeclCoreExt] at h; rw [dite_eq_left ⟨rfl, rfl, rfl⟩] at h
-    exact ⟨_, h, fun _ _ hx => hx⟩
-  clean_upd_sound h := by
-    dsimp only [canonicalAddDeclCoreExt] at h
-    rw [dite_eq_right (by intro hx; exact absurd hx.1 (by decide)),
-      dite_eq_left ⟨rfl, rfl, rfl⟩] at h
-    exact ⟨_, h, fun _ _ hx => hx⟩
-  find_rt_sound h := by
-    dsimp only [canonicalAddDeclCoreExt] at h
-    rw [dite_eq_right (by intro hx; exact absurd hx.1 (by decide)),
-      dite_eq_right (by intro hx; exact absurd hx.1 (by decide)),
-      dite_eq_left ⟨rfl, rfl, rfl⟩] at h
-    exact ⟨_, h, fun _ _ hx => hx⟩
-  struct_enter h := by
-    dsimp only [canonicalAddDeclCoreExt]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]; exact h
-  clean_upd_enter h := by
-    dsimp only [canonicalAddDeclCoreExt]
-    rw [dite_eq_right (by intro hx; exact absurd hx.1 (by decide)),
-      dite_eq_left ⟨rfl, rfl, rfl⟩]; exact h
-  find_rt_enter h := by
-    dsimp only [canonicalAddDeclCoreExt]
-    rw [dite_eq_right (by intro hx; exact absurd hx.1 (by decide)),
-      dite_eq_right (by intro hx; exact absurd hx.1 (by decide)),
-      dite_eq_left ⟨rfl, rfl, rfl⟩]; exact h
+      Γext "lk_env_find_rt" t4 t1 (rt, pool, env, nm, ()) m
+        (fun (r, ()) m1 => Q (r, ()) m1 ∧ m1 = m ∧
+          (r ≠ 0#64 → ∃ ent ∈ slots, (ent.state &&& 3#64) = 1#64 ∧
+            ent.cinfo = r ∧ LiveNameIn H ent.name nmVal ∧
+            ∃ ci, LiveCInfoIn H r ci ∧ lkenv.find? nmVal = some ci) ∧
+          (r = 0#64 → lkenv.find? nmVal = none))
+        (fun _ _ _ _ => False)
 
 private theorem ofTable_notin_base :
     ∀ {tbl : List SpecEntry} {f : Sym} {as bs : List Ty} {xs : Tup Val as}
@@ -1702,12 +1695,10 @@ end
 #assert_std3 StickySurvives.trans
 #assert_std3 lkWorklistDrop_sticky_and_rev
 #assert_std3 lkWorklistDropOomSafe_sticky_and_rev
-#assert_std3 lkExprCheckStructuralSpec
-#assert_std3 lkEnvUpdateCleanSingleSpec
-#assert_std3 lkEnvFindRtLocalSpec
+#assert_std3 LkEnvCleanBitDelta
+#assert_std3 lkEnvCleanBitDelta_refl
+#assert_std3 lkEnvCleanBitDelta_set_used
 #assert_std3 AddDeclCoreExtCompat
-#assert_std3 canonicalAddDeclCoreExt
-#assert_std3 canonicalAddDeclCoreExt_compat
 #assert_std3 lkFullLayer3Base_unwrap_extern
 #assert_std3 lkFullLayer3Base_enter_extern
 #assert_std3 lkFullLayer3Base_unwrap_expr_eqv

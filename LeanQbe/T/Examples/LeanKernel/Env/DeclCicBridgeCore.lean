@@ -451,12 +451,15 @@ structure CValHeapFaithful (den : LkHeapDen) (addrs : LkTcCallbackAddrs)
       (off = 24#64 → fnPtr = addrs.isDefEqFn) ∧
       (off = 32#64 → fnPtr = addrs.addIndFn) ∧
       (off = 40#64 → fnPtr = addrs.tcCtx)
+  own_nil :
+    ∀ {m : Mem 64}, den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv []
   err_zero_stable :
     ∀ {m mw mR : Mem 64} {oldE : BitVec 32},
       den.denEnv m envPtr lkenv →
       (cell (t := i32) (opsPtr + 48#64) oldE ⋆ Eq mR) m →
       (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ Eq mR) mw →
       den.denEnv mw envPtr lkenv ∧
+      (∀ os, den.denOwn m envPtr lkenv os → den.denOwn mw envPtr lkenv os) ∧
       (∀ p e, den.denExpr m p e → den.denExpr mw p e) ∧
       (∀ p v, den.denVExpr m p v → den.denVExpr mw p v) ∧
       (∀ p l, den.denLps m p l → den.denLps mw p l)
@@ -506,15 +509,13 @@ structure CValHeapFaithful (den : LkHeapDen) (addrs : LkTcCallbackAddrs)
         cell64 (eP + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ R) m →
       d = eE.data
   dec_preserves_env :
-    ∀ {o : BitVec 64} {m : Mem 64} {Q : Post [i32]},
+    ∀ {o : BitVec 64} {rest : List (BitVec 64)} {m : Mem 64} {Q : Post [i32]},
       den.denEnv m envPtr lkenv →
-      (∃ v, den.denVExpr m o v) →
+      den.denOwn m envPtr lkenv (o :: rest) →
       lkDecCoreSpec (rt, o, ()) m Q (fun _ _ _ _ => False) →
       lkDecCoreSpec (rt, o, ()) m
         (fun r m1 => Q r m1 ∧ den.denEnv m1 envPtr lkenv ∧
-          (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
-          (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v) ∧
-          (∀ p l, den.denLps m p l → den.denLps m1 p l))
+          den.denOwn m1 envPtr lkenv rest)
         (fun _ _ _ _ => False)
   ty_denV :
     ∀ {m : Mem 64} {tyP : BitVec 64} {ty' : VExpr},
@@ -814,7 +815,6 @@ theorem lkLeanCheckConstantValSpec_cic_sound
           lkenv.find? cv.name = none ∧
           cv.levelParams.Nodup ∧
           den.denEnv m' envPtr lkenv ∧
-          (∀ p e, den.denExpr m p e → den.denExpr m' p e) ∧
           ∃ (ty' : VExpr) (u : VLevel),
             TrExprS env lkenv cv.levelParams .empty cv.type ty' ∧
             env.HasType cv.levelParams.length [] ty' (.sort u) ∧
@@ -823,7 +823,7 @@ theorem lkLeanCheckConstantValSpec_cic_sound
   let Q' : Post [.bool, i32] := fun (ok, err, ()) m' =>
     Q (ok, err, ()) m' ∧ (ok = false → err ≠ 0#32) ∧
     (ok = true → lkenv.find? cv.name = none ∧ cv.levelParams.Nodup ∧
-      den.denEnv m' envPtr lkenv ∧ (∀ p e, den.denExpr m p e → den.denExpr m' p e) ∧
+      den.denEnv m' envPtr lkenv ∧
       ∃ (ty' : VExpr) (u : VLevel),
         TrExprS env lkenv cv.levelParams .empty cv.type ty' ∧
         env.HasType cv.levelParams.length [] ty' (.sort u) ∧
@@ -876,8 +876,9 @@ theorem lkLeanCheckConstantValSpec_cic_sound
     refine ⟨addrs.checkFn, addrs.tcCtx, oe1, Eq mR1, by simpa only [sep_assoc] using hm1T,
       fun mw1 hmw1 => ?_⟩
     obtain ⟨hmw1R, hmw1O⟩ := hFrame1 mw1 (by simpa only [sep_assoc] using hmw1)
-    obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv2 hmO1 hmw1O
-    have hCall1 := htc.check_sound hEnvW1 (hLpsW1 lpsP cv.levelParams hLps2)
+    obtain ⟨hEnvW1, _, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv2 hmO1 hmw1O
+    have hCall1 := htc.check_sound hEnvW1 (hfh.own_nil hEnvW1)
+      (hLpsW1 lpsP cv.levelParams hLps2)
       (hExprW1 tyP cv.type hTy2) hnd hMvPure hLbPure
       (hk1 mw1 (by simpa only [sep_assoc] using hmw1R))
     refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
@@ -897,7 +898,7 @@ theorem lkLeanCheckConstantValSpec_cic_sound
     have he10' : err1 = 0#32 := Classical.not_not.mp fun hx => hb1 (Or.inl hx)
     have hr1ne : raw1 ≠ 0#64 := fun hx => hb1 (Or.inr hx)
     subst he10'
-    obtain ⟨ty', sortE', htrTy, hDenSort, hHasSort, hTyWf, _, hEnv3, hExpr3Fn, _⟩ :=
+    obtain ⟨ty', sortE', htrTy, hDenSort, hHasSort, hTyWf, _, hEnv3, hOwn3, hExpr3Fn, _⟩ :=
       hS1 ⟨R2, hm2⟩ hr1ne
     have hTy3 := hExpr3Fn tyP cv.type (hExprW1 tyP cv.type hTy2)
     rcases hbr1 with ⟨fn2, tc2, oe2, R3, hm3, hk2⟩
@@ -908,8 +909,9 @@ theorem lkLeanCheckConstantValSpec_cic_sound
     refine ⟨addrs.ensureSortFn, addrs.tcCtx, oe2, Eq mR3, by simpa only [sep_assoc] using hm3T,
       fun mw2 hmw2 => ?_⟩
     obtain ⟨hmw2R, hmw2O⟩ := hFrame3 mw2 (by simpa only [sep_assoc] using hmw2)
-    obtain ⟨hEnvW2, hExprW2, hVExprW2, _⟩ := hfh.err_zero_stable hEnv3 hmO3 hmw2O
-    have hCall2 := htc.ensure_sort_sound hEnvW2 (hVExprW2 raw1 sortE' hDenSort)
+    obtain ⟨hEnvW2, hOwnW2, hExprW2, hVExprW2, _⟩ := hfh.err_zero_stable hEnv3 hmO3 hmw2O
+    have hCall2 := htc.ensure_sort_sound hEnvW2 (hOwnW2 [raw1] hOwn3)
+      (hVExprW2 raw1 sortE' hDenSort)
       (hExprW2 tyP cv.type hTy3) htrTy hHasSort (hk2 mw2 (by simpa only [sep_assoc] using hmw2R))
     refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall2
       fun ⟨raw2, ⟨⟩⟩ m4 ⟨⟨err2, R4, hm4, hbr2⟩, hS2⟩ => ?_
@@ -930,19 +932,15 @@ theorem lkLeanCheckConstantValSpec_cic_sound
     have he20' : err2 = 0#32 := Classical.not_not.mp fun hx => hb2 (Or.inl hx)
     have hr2ne : raw2 ≠ 0#64 := fun hx => hb2 (Or.inr hx)
     subst he20'
-    obtain ⟨u', _, hHasSortU, hDenRaw2, hEnv4, hExpr4Fn, hVExpr4Fn⟩ := hS2 ⟨R4, hm4⟩ hr2ne
-    have hDenRaw1_4 := hVExpr4Fn raw1 sortE' (hVExprW2 raw1 sortE' hDenSort)
+    obtain ⟨u', _, hHasSortU, _, hEnv4, hOwn4, _, _⟩ := hS2 ⟨R4, hm4⟩ hr2ne
     refine lkCps_mono lkDecCoreSpec_mono
-      (hfh.dec_preserves_env hEnv4 ⟨.sort u', hDenRaw2⟩ hbr2)
-      fun _ m5 ⟨h5', hEnv5, hExpr5Fn, hVExpr5Fn, _⟩ => ?_
+      (hfh.dec_preserves_env hEnv4 hOwn4 hbr2)
+      fun _ m5 ⟨h5', hEnv5, hOwn5⟩ => ?_
     exact lkCps_mono lkDecCoreSpec_mono
-      (hfh.dec_preserves_env hEnv5 ⟨sortE', hVExpr5Fn raw1 sortE' hDenRaw1_4⟩ h5')
-      fun _ m6 ⟨hq6, hEnv6, hExpr6Fn, _, _⟩ =>
+      (hfh.dec_preserves_env hEnv5 hOwn5 h5')
+      fun _ m6 ⟨hq6, hEnv6, _⟩ =>
         ⟨hq6, (fun h => by cases h), fun _ =>
-          ⟨hFresh, hnd, hEnv6,
-            fun p e hp => hExpr6Fn p e (hExpr5Fn p e (hExpr4Fn p e
-              (hExprW2 p e (hExpr3Fn p e (hExprW1 p e (hExpr2Fn p e (hExpr1Fn p e hp))))))),
-            ty', u', htrTy, hHasSortU, hTyWf⟩⟩
+          ⟨hFresh, hnd, hEnv6, ty', u', htrTy, hHasSortU, hTyWf⟩⟩
   · rw [ite_eq_right hnd, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
     exact hErr (by decide) m1 h2
 
@@ -970,7 +968,6 @@ theorem lkLeanCheckConstantValSpec_cic_sound_bounded
           lkenv.find? cv.name = none ∧
           cv.levelParams.Nodup ∧
           den.denEnv m' envPtr lkenv ∧
-          (∀ p e, den.denExpr m p e → den.denExpr m' p e) ∧
           ∃ (ty' : VExpr) (u : VLevel),
             TrExprS env lkenv cv.levelParams .empty cv.type ty' ∧
             env.HasType cv.levelParams.length [] ty' (.sort u) ∧
@@ -980,7 +977,7 @@ theorem lkLeanCheckConstantValSpec_cic_sound_bounded
   let Q' : Post [.bool, i32] := fun (ok, err, ()) m' =>
     Q (ok, err, ()) m' ∧ (ok = false → err ≠ 0#32) ∧
     (ok = true → lkenv.find? cv.name = none ∧ cv.levelParams.Nodup ∧
-      den.denEnv m' envPtr lkenv ∧ (∀ p e, den.denExpr m p e → den.denExpr m' p e) ∧
+      den.denEnv m' envPtr lkenv ∧
       ∃ (ty' : VExpr) (u : VLevel),
         TrExprS env lkenv cv.levelParams .empty cv.type ty' ∧
         env.HasType cv.levelParams.length [] ty' (.sort u) ∧
@@ -1034,8 +1031,9 @@ theorem lkLeanCheckConstantValSpec_cic_sound_bounded
     refine ⟨addrs.checkFn, addrs.tcCtx, oe1, Eq mR1, by simpa only [sep_assoc] using hm1T,
       fun mw1 hmw1 => ?_⟩
     obtain ⟨hmw1R, hmw1O⟩ := hFrame1 mw1 (by simpa only [sep_assoc] using hmw1)
-    obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv2 hmO1 hmw1O
-    have hCall1 := htc.check_bounded hEnvW1 (hLpsW1 lpsP cv.levelParams hLps2)
+    obtain ⟨hEnvW1, _, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv2 hmO1 hmw1O
+    have hCall1 := htc.check_bounded hEnvW1 (hfh.own_nil hEnvW1)
+      (hLpsW1 lpsP cv.levelParams hLps2)
       (hExprW1 tyP cv.type hTy2) hnd hMvPure hLbPure
       (hk1 mw1 (by simpa only [sep_assoc] using hmw1R))
     refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
@@ -1056,7 +1054,7 @@ theorem lkLeanCheckConstantValSpec_cic_sound_bounded
     have hr1ne : raw1 ≠ 0#64 := fun hx => hb1 (Or.inr hx)
     subst he10'
     obtain ⟨ty', sortE', htrTy, hDenSort, hHasSort, hTyWf, _, hTyUses, _, _,
-      hEnv3, hExpr3Fn, _⟩ := hS1 ⟨R2, hm2⟩ hr1ne
+      hEnv3, hOwn3, hExpr3Fn, _⟩ := hS1 ⟨R2, hm2⟩ hr1ne
     have hTy3 := hExpr3Fn tyP cv.type (hExprW1 tyP cv.type hTy2)
     rcases hbr1 with ⟨fn2, tc2, oe2, R3, hm3, hk2⟩
     obtain ⟨hfn2s, rfl⟩ := ops_slot_fn_ctx hfh hEnv3 hm3
@@ -1066,8 +1064,9 @@ theorem lkLeanCheckConstantValSpec_cic_sound_bounded
     refine ⟨addrs.ensureSortFn, addrs.tcCtx, oe2, Eq mR3, by simpa only [sep_assoc] using hm3T,
       fun mw2 hmw2 => ?_⟩
     obtain ⟨hmw2R, hmw2O⟩ := hFrame3 mw2 (by simpa only [sep_assoc] using hmw2)
-    obtain ⟨hEnvW2, hExprW2, hVExprW2, _⟩ := hfh.err_zero_stable hEnv3 hmO3 hmw2O
-    have hCall2 := htc.ensure_sort_sound hEnvW2 (hVExprW2 raw1 sortE' hDenSort)
+    obtain ⟨hEnvW2, hOwnW2, hExprW2, hVExprW2, _⟩ := hfh.err_zero_stable hEnv3 hmO3 hmw2O
+    have hCall2 := htc.ensure_sort_sound hEnvW2 (hOwnW2 [raw1] hOwn3)
+      (hVExprW2 raw1 sortE' hDenSort)
       (hExprW2 tyP cv.type hTy3) htrTy hHasSort (hk2 mw2 (by simpa only [sep_assoc] using hmw2R))
     refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall2
       fun ⟨raw2, ⟨⟩⟩ m4 ⟨⟨err2, R4, hm4, hbr2⟩, hS2⟩ => ?_
@@ -1088,19 +1087,15 @@ theorem lkLeanCheckConstantValSpec_cic_sound_bounded
     have he20' : err2 = 0#32 := Classical.not_not.mp fun hx => hb2 (Or.inl hx)
     have hr2ne : raw2 ≠ 0#64 := fun hx => hb2 (Or.inr hx)
     subst he20'
-    obtain ⟨u', _, hHasSortU, hDenRaw2, hEnv4, hExpr4Fn, hVExpr4Fn⟩ := hS2 ⟨R4, hm4⟩ hr2ne
-    have hDenRaw1_4 := hVExpr4Fn raw1 sortE' (hVExprW2 raw1 sortE' hDenSort)
+    obtain ⟨u', _, hHasSortU, _, hEnv4, hOwn4, _, _⟩ := hS2 ⟨R4, hm4⟩ hr2ne
     refine lkCps_mono lkDecCoreSpec_mono
-      (hfh.dec_preserves_env hEnv4 ⟨.sort u', hDenRaw2⟩ hbr2)
-      fun _ m5 ⟨h5', hEnv5, hExpr5Fn, hVExpr5Fn, _⟩ => ?_
+      (hfh.dec_preserves_env hEnv4 hOwn4 hbr2)
+      fun _ m5 ⟨h5', hEnv5, hOwn5⟩ => ?_
     exact lkCps_mono lkDecCoreSpec_mono
-      (hfh.dec_preserves_env hEnv5 ⟨sortE', hVExpr5Fn raw1 sortE' hDenRaw1_4⟩ h5')
-      fun _ m6 ⟨hq6, hEnv6, hExpr6Fn, _, _⟩ =>
+      (hfh.dec_preserves_env hEnv5 hOwn5 h5')
+      fun _ m6 ⟨hq6, hEnv6, _⟩ =>
         ⟨hq6, (fun h => by cases h), fun _ =>
-          ⟨hFresh, hnd, hEnv6,
-            fun p e hp => hExpr6Fn p e (hExpr5Fn p e (hExpr4Fn p e
-              (hExprW2 p e (hExpr3Fn p e (hExprW1 p e (hExpr2Fn p e (hExpr1Fn p e hp))))))),
-            ty', u', htrTy, hHasSortU, hTyWf, hTyUses⟩⟩
+          ⟨hFresh, hnd, hEnv6, ty', u', htrTy, hHasSortU, hTyWf, hTyUses⟩⟩
   · rw [ite_eq_right hnd, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
     exact hErr (by decide) m1 h2
 
@@ -1165,8 +1160,9 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound
   refine ⟨addrs.checkFn, addrs.tcCtx, oe1, Eq mR1, by simpa only [sep_assoc] using hm1T,
     fun mw1 hmw1 => ?_⟩
   obtain ⟨hmw1R, hmw1O⟩ := hFrame1 mw1 (by simpa only [sep_assoc] using hmw1)
-  obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv1 hmO1 hmw1O
-  have hCall1 := htc.check_sound hEnvW1 (hLpsW1 lpsP cv.levelParams hLps1)
+  obtain ⟨hEnvW1, _, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv1 hmO1 hmw1O
+  have hCall1 := htc.check_sound hEnvW1 (hfh.own_nil hEnvW1)
+    (hLpsW1 lpsP cv.levelParams hLps1)
     (hExprW1 valPtr valE hVal1) hnd hMvPure hLbPure
     (hk1 mw1 (by simpa only [sep_assoc] using hmw1R))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
@@ -1186,7 +1182,7 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound
   have he10' : err1 = 0#32 := Classical.not_not.mp fun hx => hb1 (Or.inl hx)
   have hr1ne : raw1 ≠ 0#64 := fun hx => hb1 (Or.inr hx)
   subst he10'
-  obtain ⟨val', valTy', htrVal, hDenValTy, hHasValTy, hValWf, _, hEnv2, hExpr2Fn, _⟩ :=
+  obtain ⟨val', valTy', htrVal, hDenValTy, hHasValTy, hValWf, _, hEnv2, hOwn2, hExpr2Fn, _⟩ :=
     hS1 ⟨R2, hm2⟩ hr1ne
   have hTy2 := hExpr2Fn tyP cv.type (hExprW1 tyP cv.type hTy1)
   have hDenTy2 : den.denVExpr m2 tyP ty' := hfh.ty_denV hEnv2 hTy2 htrTy
@@ -1199,9 +1195,10 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound
   refine ⟨addrs.isDefEqFn, addrs.tcCtx, oe2, Eq mR3, by simpa only [sep_assoc] using hm3T,
     fun mw2 hmw2 => ?_⟩
   obtain ⟨hmw2R, hmw2O⟩ := hFrame3 mw2 (by simpa only [sep_assoc] using hmw2)
-  obtain ⟨hEnvW2, _, hVExprW2, _⟩ := hfh.err_zero_stable hEnv2 hmO3 hmw2O
+  obtain ⟨hEnvW2, hOwnW2, _, hVExprW2, _⟩ := hfh.err_zero_stable hEnv2 hmO3 hmw2O
   have hDenRawW2 := hVExprW2 raw1 valTy' hDenValTy
-  have hCall2 := htc.is_def_eq_sound hEnvW2 hDenRawW2 (hVExprW2 tyP ty' hDenTy2)
+  have hCall2 := htc.is_def_eq_sound hEnvW2 (hOwnW2 [raw1] hOwn2)
+    hDenRawW2 (hVExprW2 tyP ty' hDenTy2)
     hHasValTy hTySort (hk2 mw2 (by simpa only [sep_assoc] using hmw2R))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall2
     fun ⟨r2, ⟨⟩⟩ m3 ⟨⟨err2, R4, hm4, hbr2⟩, hS2⟩ => ?_
@@ -1216,12 +1213,12 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound
     exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ m4 hq4 =>
       ⟨hq4, (fun _ => by decide), (fun h => by cases h)⟩
   simp only [ne_eq, hr2, not_false_eq_true, decide_true, Bool.true_eq_false, ↓reduceIte] at hbr2 ⊢
-  obtain ⟨hDeq, hEnv3, hVExpr3Fn⟩ := hS2 ⟨R4, hm4⟩ hr2
+  obtain ⟨hDeq, hEnv3, hOwn3, _⟩ := hS2 ⟨R4, hm4⟩ hr2
   have hHasVal : env.HasType cv.levelParams.length [] val' ty' :=
     Spec.VEnv.HasType.defeq hDeq hHasValTy
   exact lkCps_mono lkDecCoreSpec_mono
-    (hfh.dec_preserves_env hEnv3 ⟨valTy', hVExpr3Fn raw1 valTy' hDenRawW2⟩ hbr2)
-    fun _ m4 ⟨hq4, hEnv4, _, _, _⟩ =>
+    (hfh.dec_preserves_env hEnv3 hOwn3 hbr2)
+    fun _ m4 ⟨hq4, hEnv4, _⟩ =>
       ⟨hq4, (fun h => by cases h), fun _ => ⟨hEnv4, val', htrVal, hHasVal, hValWf⟩⟩
 
 /-- **Direct CPS-Walking Soundness of `lean__check_val_has_type` (Bounded `≤ 8`)**:
@@ -1295,8 +1292,9 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound_bounded
   refine ⟨addrs.checkFn, addrs.tcCtx, oe1, Eq mR1, by simpa only [sep_assoc] using hm1T,
     fun mw1 hmw1 => ?_⟩
   obtain ⟨hmw1R, hmw1O⟩ := hFrame1 mw1 (by simpa only [sep_assoc] using hmw1)
-  obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv1 hmO1 hmw1O
-  have hCall1 := htc.check_bounded hEnvW1 (hLpsW1 lpsP cv.levelParams hLps1)
+  obtain ⟨hEnvW1, _, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv1 hmO1 hmw1O
+  have hCall1 := htc.check_bounded hEnvW1 (hfh.own_nil hEnvW1)
+    (hLpsW1 lpsP cv.levelParams hLps1)
     (hExprW1 valPtr valE hVal1) hnd hMvPure hLbPure
     (hk1 mw1 (by simpa only [sep_assoc] using hmw1R))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
@@ -1317,7 +1315,7 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound_bounded
   have hr1ne : raw1 ≠ 0#64 := fun hx => hb1 (Or.inr hx)
   subst he10'
   obtain ⟨val', valTy', htrVal, hDenValTy, hHasValTy, hValWf, _, hValUses, _, hHasValTyB,
-    hEnv2, hExpr2Fn, _⟩ := hS1 ⟨R2, hm2⟩ hr1ne
+    hEnv2, hOwn2, hExpr2Fn, _⟩ := hS1 ⟨R2, hm2⟩ hr1ne
   have hTy2 := hExpr2Fn tyP cv.type (hExprW1 tyP cv.type hTy1)
   have hDenTy2 : den.denVExpr m2 tyP ty' := hfh.ty_denV hEnv2 hTy2 htrTy
   dsimp only [lkExpBoolCps, lkTcIsDefEqSpec, lkCps] at hbr1 ⊢
@@ -1329,9 +1327,10 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound_bounded
   refine ⟨addrs.isDefEqFn, addrs.tcCtx, oe2, Eq mR3, by simpa only [sep_assoc] using hm3T,
     fun mw2 hmw2 => ?_⟩
   obtain ⟨hmw2R, hmw2O⟩ := hFrame3 mw2 (by simpa only [sep_assoc] using hmw2)
-  obtain ⟨hEnvW2, _, hVExprW2, _⟩ := hfh.err_zero_stable hEnv2 hmO3 hmw2O
+  obtain ⟨hEnvW2, hOwnW2, _, hVExprW2, _⟩ := hfh.err_zero_stable hEnv2 hmO3 hmw2O
   have hDenRawW2 := hVExprW2 raw1 valTy' hDenValTy
-  have hCall2 := htc.is_def_eq_bounded hEnvW2 hDenRawW2 (hVExprW2 tyP ty' hDenTy2)
+  have hCall2 := htc.is_def_eq_bounded hEnvW2 (hOwnW2 [raw1] hOwn2)
+    hDenRawW2 (hVExprW2 tyP ty' hDenTy2)
     hHasValTy hTySort (hk2 mw2 (by simpa only [sep_assoc] using hmw2R))
   refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall2
     fun ⟨r2, ⟨⟩⟩ m3 ⟨⟨err2, R4, hm4, hbr2⟩, hS2⟩ => ?_
@@ -1346,7 +1345,7 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound_bounded
     exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ m4 hq4 =>
       ⟨hq4, (fun _ => by decide), (fun h => by cases h)⟩
   simp only [ne_eq, hr2, not_false_eq_true, decide_true, Bool.true_eq_false, ↓reduceIte] at hbr2 ⊢
-  obtain ⟨hDeq, hDeqB, hEnv3, hVExpr3Fn⟩ := hS2 ⟨R4, hm4⟩ hr2
+  obtain ⟨hDeq, hDeqB, hEnv3, hOwn3, _⟩ := hS2 ⟨R4, hm4⟩ hr2
   have hHasVal : env.HasType cv.levelParams.length [] val' ty' :=
     Spec.VEnv.HasType.defeq hDeq hHasValTy
   have hHasValB : ∀ us, us.length = cv.levelParams.length → okVal us →
@@ -1355,8 +1354,8 @@ theorem lkLeanCheckValHasTypeSpec_cic_sound_bounded
       let ⟨_, huB, hdeqB⟩ := hDeqB us hlen hok
       .defeq huB hdeqB (hHasValTyB us hlen hok)
   exact lkCps_mono lkDecCoreSpec_mono
-    (hfh.dec_preserves_env hEnv3 ⟨valTy', hVExpr3Fn raw1 valTy' hDenRawW2⟩ hbr2)
-    fun _ m4 ⟨hq4, hEnv4, _, _, _⟩ =>
+    (hfh.dec_preserves_env hEnv3 hOwn3 hbr2)
+    fun _ m4 ⟨hq4, hEnv4, _⟩ =>
       ⟨hq4, (fun h => by cases h),
         fun _ => ⟨hEnv4, val', htrVal, hHasVal, hValWf, hValUses, hHasValB⟩⟩
 

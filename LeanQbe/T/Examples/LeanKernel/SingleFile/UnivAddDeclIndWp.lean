@@ -2206,16 +2206,16 @@ theorem nv_sfAddDeclStepProviderB_induct_false (rt pool envPtr : BitVec 64) :
     intro bud lkenv env H0 opsRaw Roots ExtFrame KeepMeta ctxRaw addrs
     refine
       { codeSpec_mono := hPsiMono
-      , check_sound := fun _ _ _ _ _ _ h => by
+      , check_sound := fun _ _ _ _ _ _ _ h => by
           simp only [Ψp, nvPosTcAndIndPsi, addrs, i64, i32, true_or, ↓reduceIte] at h ⊢
           exact ⟨h, fun _ h0 => absurd rfl h0⟩
-      , ensure_sort_sound := fun _ _ _ _ _ h => by
+      , ensure_sort_sound := fun _ _ _ _ _ _ h => by
           simp only [Ψp, nvPosTcAndIndPsi, addrs, i64, i32, or_true, ↓reduceIte] at h ⊢
           exact ⟨h, fun _ h0 => absurd rfl h0⟩
       , is_prop_sound := fun _ _ _ h => by
           simp only [Ψp, nvPosTcAndIndPsi, addrs, i64, i32, ↓reduceIte] at h ⊢
           exact ⟨h, fun _ h0 => absurd rfl h0⟩
-      , is_def_eq_sound := fun _ _ _ _ _ h => by
+      , is_def_eq_sound := fun _ _ _ _ _ _ h => by
           simp only [Ψp, nvPosTcAndIndPsi, addrs, i64, i32, ↓reduceIte] at h ⊢
           exact ⟨h, fun _ h0 => absurd rfl h0⟩
       , whnf_sound := fun _ _ _ _ h => by
@@ -2227,10 +2227,10 @@ theorem nv_sfAddDeclStepProviderB_induct_false (rt pool envPtr : BitVec 64) :
       , ind_is_def_eq_sound := fun _ _ _ _ _ h => by
           simp only [Ψp, nvPosTcAndIndPsi, addrs, i64, i32, ↓reduceIte] at h ⊢
           exact ⟨h, fun h1 => by cases h1⟩
-      , check_bounded := fun _ _ _ _ _ _ h => by
+      , check_bounded := fun _ _ _ _ _ _ _ h => by
           simp only [Ψp, nvPosTcAndIndPsi, addrs, i64, i32, true_or, ↓reduceIte] at h ⊢
           exact ⟨h, fun _ h0 => absurd rfl h0⟩
-      , is_def_eq_bounded := fun _ _ _ _ _ h => by
+      , is_def_eq_bounded := fun _ _ _ _ _ _ h => by
           simp only [Ψp, nvPosTcAndIndPsi, addrs, i64, i32, ↓reduceIte] at h ⊢
           exact ⟨h, fun _ h0 => absurd rfl h0⟩ }
   refine ⟨?_, hMkTc⟩

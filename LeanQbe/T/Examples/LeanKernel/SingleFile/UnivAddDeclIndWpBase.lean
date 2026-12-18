@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
@@ -91,6 +92,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -429,11 +431,12 @@ Used uniformly by BOTH Part 1 (`addDeclPayloadB_induct_phase1`) and Part 2
     (addrs : LkTcCallbackAddrs) (opsPtr : BitVec 64)
     (H0 : LkHeapMap) (Roots : BitVec 64 → Prop) (ExtFrame KeepMeta : Mem 64 → Prop)
     (env : Spec.VEnv) (lkenv : LkEnv) (lps : List LkName) : LkHeapDen :=
-  D.toLkHeapDenWith (D.cvalHeapOf opsPtr)
-    (fun m p v => ∃ H eE, D.cvalHeapOf opsPtr m H ∧ D.denExpr H p eE ∧
-      TrExprS env lkenv lps .empty eE v)
-    (fun m p Δ => ∃ H, D.cvalHeapOf opsPtr m H ∧ D.denLctx env lkenv lps H m p Δ)
-    (sfOpsDenEnvFramed D addrs opsPtr H0 Roots ExtFrame KeepMeta)
+  { D.toLkHeapDenWith (D.cvalHeapOf opsPtr)
+      (fun m p v => ∃ H eE, D.cvalHeapOf opsPtr m H ∧ D.denExpr H p eE ∧
+        TrExprS env lkenv lps .empty eE v)
+      (fun m p Δ => ∃ H, D.cvalHeapOf opsPtr m H ∧ D.denLctx env lkenv lps H m p Δ)
+      (sfOpsDenEnvFramed D addrs opsPtr H0 Roots ExtFrame KeepMeta) with
+    denOwn := sfOpsDenOwnFor rt addrs opsPtr H0 Roots ExtFrame KeepMeta }
 
 /-- Concrete `LkHeapDen` derived from `D : LkConcreteHeapDen rt` and `sfOpsDenEnv`. -/
 @[expose] def sfOpsLkHeapDen {rt : BitVec 64} (D : LkConcreteHeapDen rt)

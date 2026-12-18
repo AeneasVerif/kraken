@@ -1424,10 +1424,14 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotBuild
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotCheck
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotDrop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotMut
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotPin
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotWl
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpTable
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWp
