@@ -439,6 +439,29 @@ def ldStRegEnc (mw : MemWidth) (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (bas
       ((memShiftS mw er.ext.amount).getD 0) (regField base) rt⟩]
   else []
 
+/-- Load or store pair, general registers: `opc 101 0 idx L imm7 Rt2 Rn Rt` (`idx` is 001 for
+post-index, 010 for signed offset, 011 for pre-index; `L` is 1 for a load). -/
+def ldStPairWord (opc : BitVec 2) (idx : BitVec 3) (l : BitVec 1) (imm7 : BitVec 7) (rt2 rn rt : BitVec 5) :
+    BitVec 32 :=
+  opc ++ 0b101#3 ++ 0#1 ++ idx ++ l ++ imm7 ++ rt2 ++ rn ++ rt
+
+/-- An offset fits the scaled signed 7-bit field of a pair of `bytes`-byte registers (the parser's
+`checkPairOffset`). -/
+def pairFits (bytes : Nat) (off : Int64) : Bool :=
+  decide (-64 * (bytes : Int) ≤ off.toInt ∧ off.toInt % bytes = 0 ∧ off.toInt < 64 * bytes)
+
+/-- The `opc` field of `LDP` and `STP` of width `w`. -/
+def pairOpc : RegWidth → BitVec 2
+  | .W32 => 0
+  | .W64 => 2
+
+/-- The encoding of a load or store pair of registers of `bytes` bytes, if its offset fits. -/
+def ldStPairEnc (bytes : Nat) (cls : Cls) (opc : BitVec 2) (idx : BitVec 3) (l : BitVec 1)
+    (rt rt2 : BitVec 5) (base : RegOrSp .W64) (off : Int64) : List Enc :=
+  if pairFits bytes off then
+    [⟨cls, ldStPairWord opc idx l (BitVec.ofInt 7 (off.toInt / bytes)) rt2 (regField base) rt⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -472,6 +495,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .LDUR _ _⟩ | ⟨_, .STUR _ _⟩ | ⟨_, .LDURB _ _⟩ | ⟨_, .STURB _ _⟩ | ⟨_, .LDURH _ _⟩ => true
   | ⟨_, .STURH _ _⟩ | ⟨_, .LDURSB _ _⟩ | ⟨_, .LDURSH _ _⟩ | ⟨_, .LDURSW _ _⟩ => true
   | ⟨_, .LDR _ (.addr ⟨_, .reg _⟩)⟩ | ⟨_, .STR _ ⟨_, .reg _⟩⟩ => true
+  | ⟨_, .LDP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .STP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .LDPSW _ _ ⟨_, .imm _⟩⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -514,6 +538,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDURH _ ⟨_, c⟩⟩ | ⟨_, .STURH _ ⟨_, c⟩⟩ | ⟨_, .LDURSB _ ⟨_, c⟩⟩ | ⟨_, .LDURSH _ ⟨_, c⟩⟩
   | ⟨_, .LDURSW _ ⟨_, c⟩⟩ => simm9Fits (val c)
   | ⟨w, .LDR _ (.addr ⟨_, .reg er⟩)⟩ | ⟨w, .STR _ ⟨_, .reg er⟩⟩ => memExtRegFits w er
+  | ⟨w, .LDP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ | ⟨w, .STP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits (w : MemWidth).bytes (val c)
+  | ⟨_, .LDPSW _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits 4 (val c)
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -707,6 +733,30 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨_, .LDURSW dst ⟨base, c⟩⟩ => ldStUrEnc .instr_ldursw 2 2 (zrField dst) base (val c)
   | ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ => ldStRegEnc w .instr_ldr_reg_gen 1 (zrField dst) base er
   | ⟨w, .STR src ⟨base, .reg er⟩⟩ => ldStRegEnc w .instr_str_reg_gen 0 (zrField src) base er
+  | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_ldp_gen_iclass_signed_offset (pairOpc w) 2 1 (zrField d1) (zrField d2)
+      base (val c)
+  | ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_stp_gen_iclass_signed_offset (pairOpc w) 2 0 (zrField s1) (zrField s2)
+      base (val c)
+  | ⟨_, .LDPSW d1 d2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
+    ldStPairEnc 4 .instr_ldpsw_iclass_signed_offset 1 2 1 (zrField d1) (zrField d2) base (val c)
+  | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, some .Pre⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_ldp_gen_iclass_pre_index (pairOpc w) 3 1 (zrField d1) (zrField d2)
+      base (val c)
+  | ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, some .Pre⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_stp_gen_iclass_pre_index (pairOpc w) 3 0 (zrField s1) (zrField s2)
+      base (val c)
+  | ⟨_, .LDPSW d1 d2 ⟨base, .imm ⟨c, some .Pre⟩⟩⟩ =>
+    ldStPairEnc 4 .instr_ldpsw_iclass_pre_index 1 3 1 (zrField d1) (zrField d2) base (val c)
+  | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_ldp_gen_iclass_post_index (pairOpc w) 1 1 (zrField d1) (zrField d2)
+      base (val c)
+  | ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_stp_gen_iclass_post_index (pairOpc w) 1 0 (zrField s1) (zrField s2)
+      base (val c)
+  | ⟨_, .LDPSW d1 d2 ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
+    ldStPairEnc 4 .instr_ldpsw_iclass_post_index 1 1 1 (zrField d1) (zrField d2) base (val c)
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -733,6 +783,11 @@ def encoderClasses : List String :=
     "instr_ldr_imm_gen_iclass_pre_index", "instr_ldr_imm_gen_iclass_post_index",
     "instr_str_imm_gen_iclass_pre_index", "instr_str_imm_gen_iclass_post_index",
     "instr_ldur_gen", "instr_stur_gen", "instr_ldurb", "instr_sturb", "instr_ldurh", "instr_sturh",
-    "instr_ldursb", "instr_ldursh", "instr_ldursw", "instr_ldr_reg_gen", "instr_str_reg_gen"]
+    "instr_ldursb", "instr_ldursh", "instr_ldursw", "instr_ldr_reg_gen", "instr_str_reg_gen",
+    "instr_ldp_gen_iclass_signed_offset", "instr_stp_gen_iclass_signed_offset",
+    "instr_ldpsw_iclass_signed_offset", "instr_ldp_gen_iclass_pre_index",
+    "instr_stp_gen_iclass_pre_index", "instr_ldpsw_iclass_pre_index",
+    "instr_ldp_gen_iclass_post_index", "instr_stp_gen_iclass_post_index",
+    "instr_ldpsw_iclass_post_index"]
 
 end KrakenASL

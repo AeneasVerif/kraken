@@ -50,7 +50,7 @@ not, `ADRP` on and off its own page: no disagreement. On a real processor: not y
 
 ## Current state
 
-`inScope` (92 instruction classes; every operand form listed is proved sound and complete):
+`inScope` (101 instruction classes; every operand form listed is proved sound and complete):
 
 | Family | Kraken operations | Notes |
 |---|---|---|
@@ -73,6 +73,7 @@ not, `ADRP` on and off its own page: no disagreement. On a real processor: not y
 | Load and store, pre- and post-indexed | `LDR`, `STR` with `.imm` and writeback (`.Pre`, `.Post`) | offsets `-256` to `255`; `SP` as base; a transfer register that is also the base is excluded (below) |
 | Load and store, unscaled | `LDUR`, `STUR`, `LDURB`, `STURB`, `LDURH`, `STURH`, `LDURSB`, `LDURSH`, `LDURSW` | byte offsets `-256` to `255`; `SP` as base (aligned SP, else a fault in both) |
 | Load and store, register offset | `LDR`, `STR` with `.reg` | `UXTW`, `SXTW` (`W` index), `LSL`/`UXTX`, `SXTX` (`X` index); shift `#0` or the access size's log2; `SP` as base |
+| Load and store pair | `LDP`, `STP`, `LDPSW` with `.imm`, signed offset, pre- and post-indexed | offsets `-64 * size` to `63 * size`, multiples of the size; `SP` as base; a writeback base that is also a transfer register, and a load pair with equal destinations, are excluded (below) |
 
 Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: branch and
 address targets not in `ConstExpr.parserForm` (below), and the loads and stores the spec leaves
@@ -81,7 +82,7 @@ register, and a load pair with two equal destinations). For each of these that t
 `unpredictable_justified` proves Kraken unsound (it completes where an allowed choice makes the spec
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
 Not yet in scope: loads and stores other than `LDR`/`STR` and the unscaled forms (byte/halfword/
-signed with a scaled or register offset, pairs, literal), `NOP`/`PRFM`, and everything Kraken has no
+signed with a scaled or register offset, literal), `NOP`/`PRFM`, and everything Kraken has no
 syntax for. Kraken's `ldr x, =imm` (`Literal.pool`) is not one instruction (the assembler places
 the constant in a pool) and stays out of scope.
 

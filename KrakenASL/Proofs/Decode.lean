@@ -1105,6 +1105,69 @@ theorem instr_str_reg_gen_encodings_ok : Encoding.all.all (fun enc =>
 
 /-! ### Multiply and divide -/
 
+/-- A load or store pair encoding is the class's word for some offset field. -/
+theorem ldStPairEnc_mem {bytes : Nat} {cls : Cls} {opc : BitVec 2} {idx : BitVec 3} {l : BitVec 1}
+    {rt rt2 : BitVec 5} {base : RegOrSp .W64} {off : Int64} {e : Enc}
+    (he : e ∈ ldStPairEnc bytes cls opc idx l rt rt2 base off) :
+    ∃ imm7, e = ⟨cls, ldStPairWord opc idx l imm7 rt2 (regField base) rt⟩ := by
+  unfold ldStPairEnc at he
+  split at he
+  · exact ⟨_, List.mem_singleton.mp he⟩
+  · simp at he
+
+/-- The bits of a load or store pair word its offset and registers do not set. -/
+theorem ldStPair_fixed (opc : BitVec 2) (idx : BitVec 3) (l : BitVec 1) (imm7 : BitVec 7)
+    (rt2 rn rt : BitVec 5) :
+    ldStPairWord opc idx l imm7 rt2 rn rt &&& 0xffc00000#32 =
+      0x28000000#32 ||| (opc.setWidth 32 <<< 30) ||| (idx.setWidth 32 <<< 23) ||| (l.setWidth 32 <<< 22) := by
+  ext i hi
+  simp only [ldStPairWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_or,
+    BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- No encoding outside `cls` matches the fixed bits of a load or store pair with these fields. -/
+def ldStPairOk (cls : Cls) (opc : BitVec 2) (idx : BitVec 3) (l : BitVec 1) : Bool :=
+  Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffc00000#32 &&&
+        (enc.value ^^^ (0x28000000#32 ||| (opc.setWidth 32 <<< 30) ||| (idx.setWidth 32 <<< 23) |||
+          (l.setWidth 32 <<< 22))) != 0 ||
+      enc.name ∈ (Cls.encodings cls).map (·.name))
+
+theorem ldp_signed_offset_encodings_ok (w : RegWidth) :
+    ldStPairOk .instr_ldp_gen_iclass_signed_offset (pairOpc w) 2 1 = true := by
+  cases w <;> decide +kernel
+
+theorem stp_signed_offset_encodings_ok (w : RegWidth) :
+    ldStPairOk .instr_stp_gen_iclass_signed_offset (pairOpc w) 2 0 = true := by
+  cases w <;> decide +kernel
+
+theorem ldpsw_signed_offset_encodings_ok : ldStPairOk .instr_ldpsw_iclass_signed_offset 1 2 1 = true := by
+  decide +kernel
+
+theorem ldp_pre_index_encodings_ok (w : RegWidth) :
+    ldStPairOk .instr_ldp_gen_iclass_pre_index (pairOpc w) 3 1 = true := by
+  cases w <;> decide +kernel
+
+theorem stp_pre_index_encodings_ok (w : RegWidth) :
+    ldStPairOk .instr_stp_gen_iclass_pre_index (pairOpc w) 3 0 = true := by
+  cases w <;> decide +kernel
+
+theorem ldpsw_pre_index_encodings_ok : ldStPairOk .instr_ldpsw_iclass_pre_index 1 3 1 = true := by
+  decide +kernel
+
+theorem ldp_post_index_encodings_ok (w : RegWidth) :
+    ldStPairOk .instr_ldp_gen_iclass_post_index (pairOpc w) 1 1 = true := by
+  cases w <;> decide +kernel
+
+theorem stp_post_index_encodings_ok (w : RegWidth) :
+    ldStPairOk .instr_stp_gen_iclass_post_index (pairOpc w) 1 0 = true := by
+  cases w <;> decide +kernel
+
+theorem ldpsw_post_index_encodings_ok : ldStPairOk .instr_ldpsw_iclass_post_index 1 1 1 = true := by
+  decide +kernel
+
 theorem madd_fixed (sf : BitVec 1) (rm ra rn rd : BitVec 5) :
     dp3Word sf 0 rm 0 ra rn rd &&& 0x7fe08000#32 = 0x1b000000#32 := by
   ext i hi
@@ -1469,6 +1532,24 @@ theorem decode_unique : DecodeUnique := by
     exact unique_of (ldStReg_fixed ..) instr_ldr_reg_gen_encodings_ok enc henc hm
   · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he
     exact unique_of (ldStReg_fixed ..) instr_str_reg_gen_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) (ldp_signed_offset_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) (stp_signed_offset_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) ldpsw_signed_offset_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) (ldp_pre_index_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) (stp_pre_index_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) ldpsw_pre_index_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) (ldp_post_index_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) (stp_post_index_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
+    exact unique_of (ldStPair_fixed ..) ldpsw_post_index_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1613,9 +1694,26 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
-  all_goals try (obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]; done)
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL
