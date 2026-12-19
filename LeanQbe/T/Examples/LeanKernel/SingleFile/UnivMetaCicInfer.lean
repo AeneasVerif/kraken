@@ -27,10 +27,11 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
      (`trExprCastB_castB_coherent`),
    - `lam_inv`: discharged from `DefEqsLamInvCastB` (`isDefEqCastB_lam_inv`); strictly obstructed
      on `addInductBudget (fun k => k ≤ 8)` (`obstruct_lam_inv_induct_sort8`),
-   - `pi_dom_eq`: global `PiDomEqCastB` and unscoped (`dom := fun _ _ => True`) `pi_dom_eq` are
-     provably **`False`** on EVERY non-total `WFStd3CastB` environment — even `VEnv.empty` at
-     `InBound := fun _ => True, VBudget.top` (`obstruct_global_piDomEqCastB_false`,
-     `obstruct_pi_dom_eq_unscoped_undeclared`, `obstruct_pi_dom_eq_unscoped_sort8`)!
+   - `pi_dom_eq`: global `PiDomEqCastB` is provably **`False`** on EVERY `env.Closed` (and every
+     env with an undeclared constant), and unscoped (`dom := fun _ _ => True`) `pi_dom_eq` is
+     provably **`False`** even on `VEnv.empty` (`obstruct_global_piDomEqCastB_false`,
+     `obstruct_global_piDomEqCastB_false_closed`, `obstruct_pi_dom_eq_unscoped_undeclared`,
+     `obstruct_pi_dom_eq_unscoped_sort8`)!
 2. **`TcEnvProjCastBMeta`** (`UnivTcInferCastBWpMeta:719`):
    - `const_proj_instL`: **100% unconditionally discharged** under `NoMultiFieldStruct lkenv`, and
      under non-collapsing `uTy.IsZero ↔ (uTy.inst us').IsZero` for general structures
@@ -543,76 +544,71 @@ theorem tcInferCastBMeta_of_wfStd3CastB_exact {InBound : Nat → Prop} {budSub b
   pi_dom_eq := hPiDom
 
 /-- Cumulative-budget `TcInferCastBMeta` builder on ANY `NoMultiFieldStruct lkenv`: unconditionally
-discharges `TcCastMeta`, `const_inv`, AND `tr_defeq_castB`, factoring out ONLY `DefEqsLamInvCastB`
-and `dom`-scoped `pi_dom_eq`! -/
+discharges `TcCastMeta`, `const_inv`, AND `tr_defeq_castB`, discharges `DefEqsLamInvCastB`
+automatically under `DefEqsConstHeaded env`, and scopes `hLam`/`hPiDom` strictly to the returned
+cumulative budget `budC` (ZERO unbounded `∀ budC` hypotheses!). -/
 theorem tcInferCastBMeta_of_wfStd3CastB_noMultiField {InBound : Nat → Prop} {budSub bud : VBudget}
     {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
     {dom : VLCtx → LkExpr → Prop}
     (hIB : InBoundWf InBound) (hwf : WFStd3CastB InBound budSub bud env oc)
-    (hnm : NoMultiFieldStruct lkenv)
-    (hLam : ∀ budC : VBudget,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      DefEqsLamInvCastB InBound budC env oc)
-    (hPiDom : ∀ budC : VBudget,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      ∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx}
-        {fE piE : LkExpr} {subst : List LkExpr} {nm domE bodyE bi} {f A1 A2 B1 B2},
-      dom Δ fE → dom Δ piE → (∀ a ∈ subst, dom Δ a) →
-      piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi →
-      TrExprCastB InBound budC env oc lkenv lps v Δ fE f →
-      TrExprCastB InBound budC env oc lkenv lps v Δ (.forallE nm domE bodyE bi) (.forallE A1 B1) →
-      HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A1 B1) →
-      HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A2 B2) →
-      ∃ uA, InBound (uA.eval v) ∧
-        IsDefEqCastB InBound budC env oc lps.length v Δ.toVCtx A1 A2 (.sort uA)) :
+    (hnm : NoMultiFieldStruct lkenv) :
     ∃ budSubC budC : VBudget,
       (∀ c us, bud.okConst c us → budC.okConst c us) ∧
       (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
       (∀ df us, budSub.okDefEq df us → budSubC.okDefEq df us) ∧
       WFStd3CastB InBound budSubC budC env oc ∧
-      TcInferCastBMeta InBound budC env oc lkenv dom := by
-  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, hPi, hApp, hConst, hSort, _⟩ :=
-    wfStd3CastB_to_cum_full hwf
-  exact ⟨budSubC, budC, hC, hD, hDs, hwfC,
+      (DefEqsConstHeaded env → DefEqsLamInvCastB InBound budC env oc) ∧
+      (DefEqsLamInvCastB InBound budC env oc →
+        (∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx}
+            {fE piE : LkExpr} {subst : List LkExpr} {nm domE bodyE bi} {f A1 A2 B1 B2},
+          dom Δ fE → dom Δ piE → (∀ a ∈ subst, dom Δ a) →
+          piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi →
+          TrExprCastB InBound budC env oc lkenv lps v Δ fE f →
+          TrExprCastB InBound budC env oc lkenv lps v Δ
+            (.forallE nm domE bodyE bi) (.forallE A1 B1) →
+          HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A1 B1) →
+          HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A2 B2) →
+          ∃ uA, InBound (uA.eval v) ∧
+            IsDefEqCastB InBound budC env oc lps.length v Δ.toVCtx A1 A2 (.sort uA)) →
+        TcInferCastBMeta InBound budC env oc lkenv dom) := by
+  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, hPi, hApp, hConst, hSort, _, hLamCH, _⟩ :=
+    wfStd3CastB_to_cum_full_lam hwf
+  exact ⟨budSubC, budC, hC, hD, hDs, hwfC, hLamCH, fun hLam hPiDom =>
     tcInferCastBMeta_of_wfStd3CastB_exact hIB hwfC hPi hApp hConst hSort
-      (hLam budC hC hD) (tr_defeq_castB_of_noMultiFieldStruct hnm) (hPiDom budC hC hD)⟩
+      hLam (tr_defeq_castB_of_noMultiFieldStruct hnm) hPiDom⟩
 
-/-- Direct 13-rule `WFStd3B` → `TcInferCastBMeta` builder on ANY `NoMultiFieldStruct lkenv`! -/
+/-- Direct 13-rule `WFStd3B` → `TcInferCastBMeta` builder on ANY `NoMultiFieldStruct lkenv`,
+pinning `oc = (fun _ _ _ _ _ _ => False)` and `DefEqsLamInvCastB` automatically under
+`DefEqsConstHeaded env` (ZERO unbounded `∀ budC oc` hypotheses!). -/
 theorem tcInferCastBMeta_of_wfStd3B_noMultiField {InBound : Nat → Prop} {bud : VBudget}
     {env : Spec.VEnv} {lkenv : LkEnv} {dom : VLCtx → LkExpr → Prop}
     (hIB : InBoundWf InBound) (hwf : WFStd3B InBound bud env)
-    (hnm : NoMultiFieldStruct lkenv)
-    (hLam : ∀ budC oc,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      DefEqsLamInvCastB InBound budC env oc)
-    (hPiDom : ∀ budC oc,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      ∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx}
-        {fE piE : LkExpr} {subst : List LkExpr} {nm domE bodyE bi} {f A1 A2 B1 B2},
-      dom Δ fE → dom Δ piE → (∀ a ∈ subst, dom Δ a) →
-      piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi →
-      TrExprCastB InBound budC env oc lkenv lps v Δ fE f →
-      TrExprCastB InBound budC env oc lkenv lps v Δ (.forallE nm domE bodyE bi) (.forallE A1 B1) →
-      HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A1 B1) →
-      HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A2 B2) →
-      ∃ uA, InBound (uA.eval v) ∧
-        IsDefEqCastB InBound budC env oc lps.length v Δ.toVCtx A1 A2 (.sort uA)) :
+    (hnm : NoMultiFieldStruct lkenv) :
     ∃ budSubC budC oc,
       (∀ c us, bud.okConst c us → budC.okConst c us) ∧
       (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
       WFStd3CastB InBound budSubC budC env oc ∧
-      TcInferCastBMeta InBound budC env oc lkenv dom := by
+      (DefEqsConstHeaded env → oc = (fun _ _ _ _ _ _ => False)) ∧
+      (DefEqsConstHeaded env → DefEqsLamInvCastB InBound budC env oc) ∧
+      (DefEqsLamInvCastB InBound budC env oc →
+        (∀ {lps : List LkName} {v : Nat → Nat} {Δ : VLCtx}
+            {fE piE : LkExpr} {subst : List LkExpr} {nm domE bodyE bi} {f A1 A2 B1 B2},
+          dom Δ fE → dom Δ piE → (∀ a ∈ subst, dom Δ a) →
+          piE.instantiatePure 0 subst true = .forallE nm domE bodyE bi →
+          TrExprCastB InBound budC env oc lkenv lps v Δ fE f →
+          TrExprCastB InBound budC env oc lkenv lps v Δ
+            (.forallE nm domE bodyE bi) (.forallE A1 B1) →
+          HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A1 B1) →
+          HasTypeCastB InBound budC env oc lps.length v Δ.toVCtx f (.forallE A2 B2) →
+          ∃ uA, InBound (uA.eval v) ∧
+            IsDefEqCastB InBound budC env oc lps.length v Δ.toVCtx A1 A2 (.sort uA)) →
+        TcInferCastBMeta InBound budC env oc lkenv dom) := by
   obtain ⟨oc, hwf1⟩ := wfStd3B_exists_oneCtor hwf
-  obtain ⟨budSubC, budC, hC, hD, _, hwfC, hm⟩ :=
-    tcInferCastBMeta_of_wfStd3CastB_noMultiField (dom := dom) hIB
-      (wfStd3BOneCtor_to_wfStd3CastB hwf1) hnm
-      (fun budC hC hD => hLam budC oc hC hD)
-      (fun budC hC hD {_ _ _ _ _ _ _ _ _ _ _ _ _ _ _} => hPiDom budC oc hC hD)
-  exact ⟨budSubC, budC, oc, hC, hD, hwfC, hm⟩
+  obtain ⟨budSubC, budC, hC, hD, _, hwfC, _, hPi, hApp, hConst, hSort, _, hLamCH, hocF⟩ :=
+    wfStd3CastB_to_cum_full_lam (wfStd3BOneCtor_to_wfStd3CastB hwf1)
+  exact ⟨budSubC, budC, oc, hC, hD, hwfC, hocF, hLamCH, fun hLam hPiDom =>
+    tcInferCastBMeta_of_wfStd3CastB_exact hIB hwfC hPi hApp hConst hSort
+      hLam (tr_defeq_castB_of_noMultiFieldStruct hnm) hPiDom⟩
 
 /-- **Unconditional `consts_tr` Discharge at `InBound := fun _ => True, VBudget.top`** from
 `TrEnv'` + `.letE`/`.proj`-free constant types! -/
@@ -763,7 +759,7 @@ theorem vBoolDecl_wfb_of_fresh {InBound : Nat → Prop} {bud : VBudget} {env : S
       subst hit; simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
       rcases hc with rfl | rfl <;> exact ⟨.nil, .nil⟩
 
-/-! ## 4. Six Zero-Hypothesis Counterexamples (`obstruct_*`) -/
+/-! ## 4. Seven Counterexamples (`obstruct_*`: 5 Zero-Hypothesis + 2 Universal) -/
 
 private def obsL8 : VLevel :=
   .succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))

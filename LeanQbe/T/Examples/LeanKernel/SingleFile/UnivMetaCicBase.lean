@@ -26,13 +26,16 @@ powering the Wave-E3 discharge of all 6 Wave-D/E CIC meta structures (`SfUnified
 `TcDeltaCastMeta`, `TcInferCastBMeta`, `TcEnvProjCastBMeta`, `TcDefEqStructCastBMetaCore`,
 `TcDefEqStructCastBMeta`):
 
-1. **Enhanced Cumulative-Budget Lifting (`wfStd3CastB_to_cum_full`, `DefnConstImpliesDefEqB`)**:
+1. **Enhanced Cumulative-Budget Lifting (`wfStd3CastB_to_cum_full_lam`, `wfStd3CastB_to_cum_full`,
+   `DefnConstImpliesDefEqB`, `DefEqsConstHeaded`)**:
    - Lifts ANY `WFStd3CastB InBound budSub bud env oc` to sound cumulative super-budgets
      `(budSubC, budC)` simultaneously satisfying `WFStd3CastB`, `EnvUsesOnlyDeclared`,
      `DefEqsPiInvCastB`, `DefEqsAppInvCastB`, `DefEqsConstInvB`, `DefEqsSortInvCastB`, AND
      `DefnConstImpliesDefEqB` (every `defn`-headed `df ∈ env.defeqs` satisfies
      `budC.okConst nm us → budC.okDefEq df us`, closing the δ-unfold budget gap unconditionally!).
-   - Also lifts `DefEqsLamInvCastB` automatically across `empty`, `ax`, `thm`, `defn` chains.
+   - Under `DefEqsConstHeaded env` (automatically satisfied by every `empty`, `ax`, `thm`, `defn`
+     chain and empty inductives), `wfStd3CastB_to_cum_full_lam` additionally discharges BOTH
+     `DefEqsLamInvCastB InBound budC env oc` AND `oc = (fun _ _ _ _ _ _ => False)` automatically!
 2. **Projection-Free `NoMultiFieldStruct`, `Std3DeclPolicy` Safe-Defn Chains, & Translation Laws**:
    - `NoMultiFieldStruct lkenv` (strictly generalizing `noStruct`: covers `{}`, `Eq`, `Quot`, `Nat`,
      `Bool`, `PUnit`, `False`, `True`, `defn`, `thm`, `ax`),
@@ -216,6 +219,38 @@ permitted for the constant `nm` (`bud.okConst nm us`) is also permitted for its 
     bud.okConst nm us →
     bud.okDefEq ⟨uv, .const nm (VLevel.params uv), val, ty⟩ us
 
+/-- Environment predicate asserting that every extra `VDefEq` rule in `env` has a constant-headed
+`lhs` (no `.induct` iota/eta/proj/unit rules and no `Quot` lift/ind rules; automatically satisfied
+by every `empty` / `ax` / `thm` / `defn` chain and empty inductives). -/
+@[expose] def DefEqsConstHeaded (env : Spec.VEnv) : Prop :=
+  ∀ df, env.defeqs df → ∃ c ls, df.lhs = .const c ls
+
+private theorem defeqs_lam_inv_lift_old_mb {InBound : Nat → Prop} {bud bud' : VBudget}
+    {env env' : Spec.VEnv} {oc oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    (hle : env.LE env')
+    (hOldC : ∀ c us, env.constants c ≠ none → bud.okConst c us → bud'.okConst c us)
+    (hOldD : ∀ df us, env.defeqs df → bud.okDefEq df us → bud'.okDefEq df us)
+    (hoc : ∀ {I np ni nf nrecs curIdx}, oc I np ni nf nrecs curIdx → oc' I np ni nf nrecs curIdx)
+    (hLam : DefEqsLamInvCastB InBound bud env oc)
+    {df : VDefEq} {us : List Nat}
+    (hdf : env.defeqs df) (hlen : us.length = df.uvars) (hok : bud.okDefEq df us) :
+    let v := fun i => us.getD i 0
+    (∀ A b, df.lhs = .lam A b →
+      ∃ uA B, InBound (uA.eval v) ∧
+        HasTypeCastB InBound bud' env' oc' df.uvars v [] A (.sort uA) ∧
+        HasTypeCastB InBound bud' env' oc' df.uvars v [A] b B) ∧
+    (∀ A b, df.rhs = .lam A b →
+      ∃ uA B, InBound (uA.eval v) ∧
+        HasTypeCastB InBound bud' env' oc' df.uvars v [] A (.sort uA) ∧
+        HasTypeCastB InBound bud' env' oc' df.uvars v [A] b B) := by
+  obtain ⟨hl1, hl2⟩ := hLam df us hdf hlen hok
+  exact ⟨fun A b h => let ⟨uA, B, hBu, hA, hb⟩ := hl1 A b h
+      ⟨uA, B, hBu, isDefEqCastB_mono_env hle hOldC hOldD hoc hA,
+        isDefEqCastB_mono_env hle hOldC hOldD hoc hb⟩,
+    fun A b h => let ⟨uA, B, hBu, hA, hb⟩ := hl2 A b h
+      ⟨uA, B, hBu, isDefEqCastB_mono_env hle hOldC hOldD hoc hA,
+        isDefEqCastB_mono_env hle hOldC hOldD hoc hb⟩⟩
+
 private theorem wfStd3CastB_to_cum_full_addConst {InBound : Nat → Prop}
     {budSub0 bud0 budSub1 bud1 budSubC budC : VBudget} {env0 : Spec.VEnv}
     {oc0 oc1 : VName → Nat → Nat → Nat → Nat → Nat → Prop} {nm : VName} {ci : VConstant}
@@ -233,7 +268,8 @@ private theorem wfStd3CastB_to_cum_full_addConst {InBound : Nat → Prop}
     (hApp0 : DefEqsAppInvCastB InBound budC env0 oc0)
     (hConst0 : DefEqsConstInvB budC env0)
     (hSort0 : DefEqsSortInvCastB InBound budC env0)
-    (hDefn0 : DefnConstImpliesDefEqB budC env0) :
+    (hDefn0 : DefnConstImpliesDefEqB budC env0)
+    (hLam0 : DefEqsConstHeaded env0 → DefEqsLamInvCastB InBound budC env0 oc0) :
     let budC' : VBudget :=
       { okConst := fun c us => if c = nm then bud1.okConst c us else budC.okConst c us
       , okDefEq := budC.okDefEq }
@@ -246,7 +282,9 @@ private theorem wfStd3CastB_to_cum_full_addConst {InBound : Nat → Prop}
     DefEqsAppInvCastB InBound budC' (env0.addConstRaw nm ci) oc1 ∧
     DefEqsConstInvB budC' (env0.addConstRaw nm ci) ∧
     DefEqsSortInvCastB InBound budC' (env0.addConstRaw nm ci) ∧
-    DefnConstImpliesDefEqB budC' (env0.addConstRaw nm ci) := by
+    DefnConstImpliesDefEqB budC' (env0.addConstRaw nm ci) ∧
+    (DefEqsConstHeaded (env0.addConstRaw nm ci) →
+      DefEqsLamInvCastB InBound budC' (env0.addConstRaw nm ci) oc1) := by
   intro budC' budSubC'
   have hle := Spec.VEnv.le_addConstRaw (ci := ci) hfresh
   have hOldC : ∀ c us, env0.constants c ≠ none → budC.okConst c us → budC'.okConst c us := by
@@ -273,7 +311,639 @@ private theorem wfStd3CastB_to_cum_full_addConst {InBound : Nat → Prop}
     fun c uv val ty us hdf hok => by
       have hne : c ≠ nm := fun heq => by
         subst heq; have hl := (huses0.2 _ hdf).1; simp [VExpr.hasConst, hfresh] at hl
-      exact hDefn0 c uv val ty us hdf (by simpa [budC', hne] using hok)⟩
+      exact hDefn0 c uv val ty us hdf (by simpa [budC', hne] using hok),
+    fun hch df us hdf hlen hok =>
+      defeqs_lam_inv_lift_old_mb hle hOldC (fun _ _ _ h => h) hocLift (hLam0 hch) hdf hlen hok⟩
+
+private theorem wfStd3CastB_to_cum_full_defn {InBound : Nat → Prop}
+    {budSub0 bud0 budSub1 bud1 budSubC budC : VBudget} {env0 : Spec.VEnv}
+    {oc0 : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    {name : VName} {uvars : Nat} {ty val : VExpr}
+    (hwf0 : WFStd3CastB InBound budSub0 bud0 env0 oc0)
+    (hwfC : WFStd3CastB InBound budSubC budC env0 oc0)
+    (huses0 : EnvUsesOnlyDeclared env0)
+    (hC0 : ∀ c us, bud0.okConst c us → budC.okConst c us)
+    (hD0 : ∀ df us, bud0.okDefEq df us → budC.okDefEq df us)
+    (hDsub0 : ∀ df us, budSub0.okDefEq df us → budSubC.okDefEq df us)
+    (hPi0 : DefEqsPiInvCastB InBound budC env0 oc0)
+    (hApp0 : DefEqsAppInvCastB InBound budC env0 oc0)
+    (hConst0 : DefEqsConstInvB budC env0)
+    (hSort0 : DefEqsSortInvCastB InBound budC env0)
+    (hDefn0 : DefnConstImpliesDefEqB budC env0)
+    (hLam0 : DefEqsConstHeaded env0 → DefEqsLamInvCastB InBound budC env0 oc0)
+    (hoc0F : DefEqsConstHeaded env0 → oc0 = (fun _ _ _ _ _ _ => False))
+    (hfresh : env0.constants name = none)
+    (hstd : RespectsStdHooks (.defn name uvars ty val))
+    (htwf : ty.WF uvars 0) (hvwf : val.WF uvars 0)
+    (htyU : ty.hasConst (fun n => (env0.constants n).isNone) = false)
+    (hvalU : val.hasConst (fun n => (env0.constants n).isNone) = false)
+    (hSubD1 : ∀ df us, budSub1.okDefEq df us → bud1.okDefEq df us)
+    (hbudC : ∀ c us, c ≠ name → bud1.okConst c us → bud0.okConst c us)
+    (hbudD : ∀ df us, df ≠ ⟨uvars, .const name (VLevel.params uvars), val, ty⟩ →
+      bud1.okDefEq df us → bud0.okDefEq df us)
+    (hbudDSub : ∀ df us, df ≠ ⟨uvars, .const name (VLevel.params uvars), val, ty⟩ →
+      budSub1.okDefEq df us → budSub0.okDefEq df us)
+    (hvalTy : ∀ us, us.length = uvars →
+      (bud1.okConst name us ∨
+        bud1.okDefEq ⟨uvars, .const name (VLevel.params uvars), val, ty⟩ us) →
+      HasTypeCastB InBound bud0 env0 oc0 uvars (fun i => us.getD i 0) [] val ty)
+    (hvalTySub : ∀ us, us.length = uvars →
+      budSub1.okDefEq ⟨uvars, .const name (VLevel.params uvars), val, ty⟩ us →
+      HasTypeB InBound budSub0 env0 uvars (fun i => us.getD i 0) [] val ty) :
+    let dfNew : VDefEq := ⟨uvars, .const name (VLevel.params uvars), val, ty⟩
+    let env1 := (env0.addConstRaw name ⟨uvars, ty⟩).addDefEq dfNew
+    let oc1 := fun I np ni nf nrecs curIdx =>
+      oc0 I np ni nf nrecs curIdx ∨
+        DeclOneCtorField (.defn name uvars ty val) I np ni nf nrecs curIdx
+    ∃ budSubC' budC' : VBudget,
+      (∀ c us, bud1.okConst c us → budC'.okConst c us) ∧
+      (∀ df us, bud1.okDefEq df us → budC'.okDefEq df us) ∧
+      (∀ df us, budSub1.okDefEq df us → budSubC'.okDefEq df us) ∧
+      WFStd3CastB InBound budSubC' budC' env1 oc1 ∧
+      EnvUsesOnlyDeclared env1 ∧
+      DefEqsPiInvCastB InBound budC' env1 oc1 ∧
+      DefEqsAppInvCastB InBound budC' env1 oc1 ∧
+      DefEqsConstInvB budC' env1 ∧
+      DefEqsSortInvCastB InBound budC' env1 ∧
+      DefnConstImpliesDefEqB budC' env1 ∧
+      (DefEqsConstHeaded env1 → DefEqsLamInvCastB InBound budC' env1 oc1) ∧
+      (DefEqsConstHeaded env1 → oc1 = (fun _ _ _ _ _ _ => False)) := by
+  intro dfNew env1 oc1
+  obtain ⟨hSubC, hSubD⟩ := hwfC.sub_le
+  have hocLift : ∀ {I np ni nf nrecs curIdx}, oc0 I np ni nf nrecs curIdx →
+      oc1 I np ni nf nrecs curIdx := fun h => Or.inl h
+  let budC' : VBudget :=
+    { okConst := fun c us =>
+        if c = name then bud1.okConst name us ∨ bud1.okDefEq dfNew us else budC.okConst c us
+    , okDefEq := fun df us =>
+        if df = dfNew then bud1.okConst name us ∨ bud1.okDefEq dfNew us else budC.okDefEq df us }
+  let budSubC' : VBudget :=
+    { okConst := budC'.okConst
+    , okDefEq := fun df us =>
+        if df = dfNew then budSub1.okDefEq dfNew us else budSubC.okDefEq df us }
+  have hle1 := Spec.VEnv.le_addConstRaw (ci := ⟨uvars, ty⟩) hfresh
+  have hle : env0.LE env1 := ⟨hle1.1, fun df hdf => Or.inl hdf⟩
+  have hOldC : ∀ c us, env0.constants c ≠ none → budC.okConst c us → budC'.okConst c us := by
+    intro c us hne hok; have hcne : c ≠ name := fun heq => hne (heq ▸ hfresh)
+    simpa [budC', hcne] using hok
+  have hDfNeOld : ∀ df, env0.defeqs df → df ≠ dfNew := fun df hdf heq => by
+    have hl := (huses0.2 df hdf).1; rw [heq] at hl
+    simp [dfNew, VExpr.hasConst, hfresh] at hl
+  have hOldD : ∀ df us, env0.defeqs df → budC.okDefEq df us → budC'.okDefEq df us :=
+    fun df us hdf hok => by simpa [budC', hDfNeOld df hdf] using hok
+  have hSubD' : ∀ df us, budSubC'.okDefEq df us → budC'.okDefEq df us := fun df us h => by
+    by_cases hd : df = dfNew
+    · subst hd; simp only [budSubC', budC', ↓reduceIte] at h ⊢; exact Or.inr (hSubD1 dfNew us h)
+    · simp only [budSubC', budC', hd, ↓reduceIte] at h ⊢; exact hSubD df us h
+  have hvalC : ∀ us, us.length = uvars →
+      (budC'.okConst name us ∨ budC'.okDefEq dfNew us) →
+      HasTypeCastB InBound budC env0 oc0 uvars (fun i => us.getD i 0) [] val ty := by
+    intro us hlen hok
+    have hok1 : bud1.okConst name us ∨ bud1.okDefEq dfNew us := by
+      rcases hok with h | h <;> simpa [budC'] using h
+    exact isDefEqCastB_mono_env (Spec.VEnv.le_refl _) (fun c vs _ ho => hC0 c vs ho)
+      (fun df vs _ ho => hD0 df vs ho) (fun x => x) (hvalTy us hlen hok1)
+  have hvalSubC : ∀ us, us.length = uvars → budSubC'.okDefEq dfNew us →
+      HasTypeB InBound budSubC env0 uvars (fun i => us.getD i 0) [] val ty := by
+    intro us hlen hok
+    have hok1 : budSub1.okDefEq dfNew us := by simpa [budSubC'] using hok
+    have hCsub0 : ∀ c vs, budSub0.okConst c vs → budSubC.okConst c vs := fun c vs h => by
+      rw [hSubC]; exact hC0 c vs (hwf0.sub_le.1 ▸ h)
+    exact (hvalTySub us hlen hok1).mono_env ⟨hCsub0, hDsub0⟩ (Spec.VEnv.le_refl _)
+  have huses1 := envUsesOnlyDeclared_addConstRaw huses0 hfresh (hasConst_le_env hle1 htyU)
+  have huses' := envUsesOnlyDeclared_addDefEq (df := dfNew) huses1
+    (by simp [dfNew, VExpr.hasConst, Spec.VEnv.addConstRaw])
+    (hasConst_le_env hle1 hvalU) (hasConst_le_env hle1 htyU)
+  have hLiftD : ∀ df us, env0.defeqs df → us.length = df.uvars → budC'.okDefEq df us → _ :=
+    fun df us hdf hlen hok => defeqs_inv_lift_old_mb hle hOldC hOldD hocLift hPi0 hApp0 hConst0
+      hSort0 hdf hlen (by simpa [budC', hDfNeOld df hdf] using hok)
+  refine ⟨budSubC', budC',
+    fun c us h => by
+      by_cases hc : c = name
+      · subst hc; simp [budC', h]
+      · simp [budC', hc, hC0 c us (hbudC c us hc h)],
+    fun df us h => by
+      by_cases hd : df = dfNew
+      · subst hd; simp [budC', h]
+      · simp [budC', hd, hD0 df us (hbudD df us hd h)],
+    fun df us h => by
+      by_cases hd : df = dfNew
+      · subst hd; simp [budSubC', h]
+      · simp [budSubC', hd, hDsub0 df us (hbudDSub df us hd h)],
+    .decl hwfC (.defn hfresh hstd htwf hvwf htyU hvalU rfl hSubD'
+      (fun c us hc h => by simpa [budC', hc] using h)
+      (fun df us hd h => by have hd' : df ≠ dfNew := hd; simpa [budC', hd'] using h)
+      (fun df us hd h => by have hd' : df ≠ dfNew := hd; simpa [budSubC', hd'] using h)
+      hvalC hvalSubC),
+    huses',
+    fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftD df us ho hlen hok).1) fun heq => by
+      subst heq; refine ⟨(fun _ _ hc => nomatch hc), fun A B hc => ?_⟩
+      obtain ⟨uA, uB, b1, b2, hA, hB⟩ := (isDefEqCastB_pi_inv_both hwfC.closed hPi0
+        hwfC.curIdx_lt (hvalC us hlen (Or.inr hok))).1 A B hc
+      exact ⟨uA, uB, b1, b2, isDefEqCastB_mono_env hle hOldC hOldD hocLift hA,
+        isDefEqCastB_mono_env hle hOldC hOldD hocLift hB⟩,
+    fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftD df us ho hlen hok).2.1) fun heq => by
+      subst heq; refine ⟨(fun _ _ hc => nomatch hc), fun f a hc => ?_⟩
+      obtain ⟨A, B, hf, ha⟩ := (isDefEqCastB_app_inv_both hwfC.closed hApp0
+        hwfC.curIdx_lt (hvalC us hlen (Or.inr hok))).1 f a hc
+      exact ⟨A, B, isDefEqCastB_mono_env hle hOldC hOldD hocLift hf,
+        isDefEqCastB_mono_env hle hOldC hOldD hocLift ha⟩,
+    fun df us hdf hlen hok =>
+      hdf.elim (fun ho => (hLiftD df us ho hlen hok).2.2.1) fun heq => by
+      subst heq; refine ⟨fun c ls hc => ?_, fun c ls hc => ?_⟩
+      · injection hc with hceq hleq; subst hceq; subst hleq
+        refine ⟨⟨uvars, ty⟩, by simp [env1, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw],
+          by simp [VLevel.params], ?_⟩
+        rw [params_map_eval_getD_mb hlen]
+        have hok1 : bud1.okConst name us ∨ bud1.okDefEq dfNew us := by
+          change (if dfNew = dfNew then bud1.okConst name us ∨ bud1.okDefEq dfNew us
+            else budC.okDefEq dfNew us) at hok
+          simpa using hok
+        simp [budC', hok1]
+      · obtain ⟨ci, hc0, hl0, ho0⟩ :=
+          (isDefEqCastB_const_inv_both hConst0 (hvalC us hlen (Or.inr hok))).1 c ls hc
+        exact ⟨ci, hle.1 _ _ hc0, hl0, hOldC _ _ (by simp [hc0]) ho0⟩,
+    fun df us hdf hlen hok =>
+      hdf.elim (fun ho => (hLiftD df us ho hlen hok).2.2.2) fun heq => by
+      subst heq; exact ⟨(fun _ hc => nomatch hc), fun u hc =>
+        (isDefEqCastB_sort_inv_both hSort0 (hvalC us hlen (Or.inr hok))).1 u hc⟩,
+    fun c uv0 val0 ty0 us hdf hok => by
+      rcases hdf with hdfOld | hEq
+      · have hne : c ≠ name := fun heq => by
+          subst heq; have hl := (huses0.2 _ hdfOld).1; simp [VExpr.hasConst, hfresh] at hl
+        have hok0 : budC.okConst c us := by simpa [budC', hne] using hok
+        have hdne : (⟨uv0, .const c (VLevel.params uv0), val0, ty0⟩ : VDefEq) ≠ dfNew :=
+          hDfNeOld _ hdfOld
+        simpa [budC', hdne] using hDefn0 c uv0 val0 ty0 us hdfOld hok0
+      · injection hEq with huv hL hV hT
+        have hceq : c = name := by injection hL
+        subst huv; subst hceq; subst hV; subst hT
+        have hok1 : bud1.okConst c us ∨ bud1.okDefEq dfNew us := by simpa [budC'] using hok
+        simpa [budC', dfNew] using hok1,
+    fun hch =>
+      have hch0 : DefEqsConstHeaded env0 := fun df hd => hch df (Or.inl hd)
+      have hLam0' := hLam0 hch0
+      fun df us hdf hlen hok => hdf.elim
+        (fun ho => defeqs_lam_inv_lift_old_mb hle hOldC hOldD hocLift hLam0' ho hlen
+          (by simpa [budC', hDfNeOld df ho] using hok))
+        fun heq => by
+          subst heq; refine ⟨(fun _ _ hc => nomatch hc), fun A b hc => ?_⟩
+          obtain ⟨uA, B, hBu, hA, hb⟩ := (isDefEqCastB_lam_inv_both hwfC.closed hLam0'
+            hwfC.curIdx_lt (hvalC us hlen (Or.inr hok))).1 A b hc
+          exact ⟨uA, B, hBu, isDefEqCastB_mono_env hle hOldC hOldD hocLift hA,
+            isDefEqCastB_mono_env hle hOldC hOldD hocLift hb⟩,
+    fun hch => by
+      have hocF := hoc0F (fun df hd => hch df (Or.inl hd))
+      funext I np ni nf nrecs curIdx; simp [oc1, hocF, DeclOneCtorField]⟩
+
+private theorem wfStd3CastB_to_cum_full_quot {InBound : Nat → Prop}
+    {budSub0 bud0 budSub1 bud1 budSubC budC : VBudget} {env0 : Spec.VEnv}
+    {oc0 : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    (hwfC : WFStd3CastB InBound budSubC budC env0 oc0)
+    (huses0 : EnvUsesOnlyDeclared env0)
+    (hC0 : ∀ c us, bud0.okConst c us → budC.okConst c us)
+    (hD0 : ∀ df us, bud0.okDefEq df us → budC.okDefEq df us)
+    (hDsub0 : ∀ df us, budSub0.okDefEq df us → budSubC.okDefEq df us)
+    (hPi0 : DefEqsPiInvCastB InBound budC env0 oc0)
+    (hApp0 : DefEqsAppInvCastB InBound budC env0 oc0)
+    (hConst0 : DefEqsConstInvB budC env0)
+    (hSort0 : DefEqsSortInvCastB InBound budC env0)
+    (hDefn0 : DefnConstImpliesDefEqB budC env0)
+    (hp : QuotPrecond env0)
+    (hSubD1 : ∀ df us, budSub1.okDefEq df us → bud1.okDefEq df us)
+    (hbudC : ∀ c us, c ≠ vNameQuot → c ≠ vNameQuotMk → c ≠ vNameQuotLift → c ≠ vNameQuotInd →
+      bud1.okConst c us → bud0.okConst c us)
+    (hbudD : ∀ df us, df ≠ vQuotLiftDefEq → df ≠ vQuotIndDefEq →
+      bud1.okDefEq df us → bud0.okDefEq df us)
+    (hbudDSub : ∀ df us, df ≠ vQuotLiftDefEq → df ≠ vQuotIndDefEq →
+      budSub1.okDefEq df us → budSub0.okDefEq df us)
+    (hbudQ : ∀ u, bud1.okConst vNameQuot [u] ∨ bud1.okConst vNameQuotMk [u] ∨
+      bud1.okConst vNameQuotInd [u] ∨ bud1.okDefEq vQuotIndDefEq [u] → InBound u)
+    (hbudL : ∀ u w, bud1.okConst vNameQuotLift [u, w] ∨ bud1.okDefEq vQuotLiftDefEq [u, w] →
+      InBound u ∧ InBound w) :
+    let oc1 := fun I np ni nf nrecs curIdx =>
+      oc0 I np ni nf nrecs curIdx ∨ DeclOneCtorField .quot I np ni nf nrecs curIdx
+    ∃ budSubC' budC' : VBudget,
+      (∀ c us, bud1.okConst c us → budC'.okConst c us) ∧
+      (∀ df us, bud1.okDefEq df us → budC'.okDefEq df us) ∧
+      (∀ df us, budSub1.okDefEq df us → budSubC'.okDefEq df us) ∧
+      WFStd3CastB InBound budSubC' budC' env0.addQuot oc1 ∧
+      EnvUsesOnlyDeclared env0.addQuot ∧
+      DefEqsPiInvCastB InBound budC' env0.addQuot oc1 ∧
+      DefEqsAppInvCastB InBound budC' env0.addQuot oc1 ∧
+      DefEqsConstInvB budC' env0.addQuot ∧
+      DefEqsSortInvCastB InBound budC' env0.addQuot ∧
+      DefnConstImpliesDefEqB budC' env0.addQuot ∧
+      (DefEqsConstHeaded env0.addQuot → DefEqsLamInvCastB InBound budC' env0.addQuot oc1) ∧
+      (DefEqsConstHeaded env0.addQuot → oc1 = (fun _ _ _ _ _ _ => False)) := by
+  intro oc1
+  obtain ⟨_, hSubD⟩ := hwfC.sub_le
+  have hocLift : ∀ {I np ni nf nrecs curIdx}, oc0 I np ni nf nrecs curIdx →
+      oc1 I np ni nf nrecs curIdx := fun h => Or.inl h
+  let isQConst (c : VName) : Bool :=
+    c == vNameQuot || c == vNameQuotMk || c == vNameQuotLift || c == vNameQuotInd
+  let isQDefEq (df : VDefEq) : Prop := df = vQuotLiftDefEq ∨ df = vQuotIndDefEq
+  let budC' : VBudget :=
+    { okConst := fun c us => if isQConst c then bud1.okConst c us else budC.okConst c us
+    , okDefEq := fun df us =>
+        @ite _ (isQDefEq df) (Classical.propDecidable _) (bud1.okDefEq df us)
+          (budC.okDefEq df us) }
+  let budSubC' : VBudget :=
+    { okConst := budC'.okConst
+    , okDefEq := fun df us =>
+        @ite _ (isQDefEq df) (Classical.propDecidable _) (budSub1.okDefEq df us)
+          (budSubC.okDefEq df us) }
+  have hle := Spec.VEnv.le_addQuot hp
+  have hOldC : ∀ c us, env0.constants c ≠ none → budC.okConst c us → budC'.okConst c us := by
+    intro c us hne hok
+    have hnq : isQConst c = false := by
+      simp only [isQConst, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+      exact ⟨⟨⟨fun h => hne (h ▸ hp.2.2.1), fun h => hne (h ▸ hp.2.2.2.1)⟩,
+        fun h => hne (h ▸ hp.2.2.2.2.1)⟩, fun h => hne (h ▸ hp.2.2.2.2.2)⟩
+    simp [budC', hnq, hok]
+  have hNotQDF : ∀ df, env0.defeqs df → ¬ isQDefEq df := fun df hdf h => by
+    have hl := (huses0.2 df hdf).1
+    rcases h with rfl | rfl
+    · simp [vQuotLiftDefEq, VExpr.lams, VExpr.apps, VExpr.hasConst, hp.2.2.2.2.1] at hl
+    · simp [vQuotIndDefEq, VExpr.lams, VExpr.apps, VExpr.hasConst, hp.2.2.2.2.2] at hl
+  have hOldD : ∀ df us, env0.defeqs df → budC.okDefEq df us → budC'.okDefEq df us :=
+    fun df us hdf hok => by simp [budC', hNotQDF df hdf, hok]
+  have hSubD' : ∀ df us, budSubC'.okDefEq df us → budC'.okDefEq df us := fun df us h => by
+    by_cases hq : isQDefEq df
+    · simp only [budSubC', budC', hq, ↓reduceIte] at h ⊢; exact hSubD1 df us h
+    · simp only [budSubC', budC', hq, ↓reduceIte] at h ⊢; exact hSubD df us h
+  have hQ1 : isQConst vNameQuot = true := by simp [isQConst]
+  have hQ2 : isQConst vNameQuotMk = true := by simp [isQConst]
+  have hQ3 : isQConst vNameQuotLift = true := by simp [isQConst]
+  have hQ4 : isQConst vNameQuotInd = true := by simp [isQConst]
+  have hLiftQ : ∀ df us, env0.defeqs df → us.length = df.uvars → budC'.okDefEq df us → _ :=
+    fun df us hdf hlen hok => defeqs_inv_lift_old_mb hle hOldC hOldD hocLift hPi0 hApp0 hConst0
+      hSort0 hdf hlen (by simpa [budC', hNotQDF df hdf] using hok)
+  have hNotCH : ¬ DefEqsConstHeaded env0.addQuot := fun hch => by
+    obtain ⟨_, _, hL⟩ := hch vQuotLiftDefEq (Or.inr (List.mem_cons_self))
+    cases hL
+  refine ⟨budSubC', budC',
+    fun c us h => by
+      by_cases hq : isQConst c = true
+      · simp [budC', hq, h]
+      · simp only [isQConst, Bool.or_eq_true, beq_iff_eq, not_or] at hq
+        have hnf : isQConst c = false := by simp [isQConst, hq.1.1.1, hq.1.1.2, hq.1.2, hq.2]
+        simp [budC', hnf, hC0 c us (hbudC c us hq.1.1.1 hq.1.1.2 hq.1.2 hq.2 h)],
+    fun df us h => by
+      by_cases hq : isQDefEq df
+      · simp [budC', hq, h]
+      · simp only [isQDefEq, not_or] at hq
+        simp [budC', show ¬ isQDefEq df from fun hx => hx.elim hq.1 hq.2,
+          hD0 df us (hbudD df us hq.1 hq.2 h)],
+    fun df us h => by
+      by_cases hq : isQDefEq df
+      · simp [budSubC', hq, h]
+      · simp only [isQDefEq, not_or] at hq
+        simp [budSubC', show ¬ isQDefEq df from fun hx => hx.elim hq.1 hq.2,
+          hDsub0 df us (hbudDSub df us hq.1 hq.2 h)],
+    .decl hwfC (.quot hp rfl hSubD'
+      (fun c us h1 h2 h3 h4 h => by
+        have hnf : isQConst c = false := by simp [isQConst, h1, h2, h3, h4]
+        simpa [budC', hnf] using h)
+      (fun df us h1 h2 h => by
+        have hnq : ¬ isQDefEq df := fun hx => hx.elim h1 h2; simpa [budC', hnq] using h)
+      (fun df us h1 h2 h => by
+        have hnq : ¬ isQDefEq df := fun hx => hx.elim h1 h2; simpa [budSubC', hnq] using h)
+      (fun u h => hbudQ u (by
+        rcases h with h | h | h | h
+        · exact Or.inl (by simpa [budC', hQ1] using h)
+        · exact Or.inr (Or.inl (by simpa [budC', hQ2] using h))
+        · exact Or.inr (Or.inr (Or.inl (by simpa [budC', hQ4] using h)))
+        · exact Or.inr (Or.inr (Or.inr (by
+            have hq : isQDefEq vQuotIndDefEq := Or.inr rfl; simpa [budC', hq] using h)))))
+      (fun u w h => hbudL u w (by
+        rcases h with h | h
+        · exact Or.inl (by simpa [budC', hQ3] using h)
+        · exact Or.inr (by
+            have hq : isQDefEq vQuotLiftDefEq := Or.inl rfl; simpa [budC', hq] using h)))),
+    envUsesOnlyDeclared_addQuot hp huses0,
+    fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftQ df us ho hlen hok).1) fun hm => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl <;> exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩,
+    fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftQ df us ho hlen hok).2.1) fun hm => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl <;> exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩,
+    fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftQ df us ho hlen hok).2.2.1) fun hm => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl <;> exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩,
+    fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftQ df us ho hlen hok).2.2.2) fun hm => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl <;> exact ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩,
+    fun c uv0 val0 ty0 us hdf hok => by
+      rcases hdf with hdfOld | hmem
+      · have hnq : isQConst c = false := by
+          have hl := (huses0.2 _ hdfOld).1
+          have hne : env0.constants c ≠ none := fun h0 => by simp [VExpr.hasConst, h0] at hl
+          simp only [isQConst, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+          exact ⟨⟨⟨fun h => hne (h ▸ hp.2.2.1), fun h => hne (h ▸ hp.2.2.2.1)⟩,
+            fun h => hne (h ▸ hp.2.2.2.2.1)⟩, fun h => hne (h ▸ hp.2.2.2.2.2)⟩
+        have hok0 : budC.okConst c us := by simpa [budC', hnq] using hok
+        exact hOldD _ us hdfOld (hDefn0 c uv0 val0 ty0 us hdfOld hok0)
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with h1 | h1 <;> (injection h1 with _ hL; cases hL),
+    fun hch => False.elim (hNotCH hch),
+    fun hch => False.elim (hNotCH hch)⟩
+
+private theorem wfStd3CastB_to_cum_full_induct {InBound : Nat → Prop}
+    {budSub0 bud0 budSubC budC : VBudget} {env0 : Spec.VEnv}
+    {oc0 : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    {decl : VInductDecl} {okInd : List Nat → Prop}
+    (hwf0 : WFStd3CastB InBound budSub0 bud0 env0 oc0)
+    (hwfC : WFStd3CastB InBound budSubC budC env0 oc0)
+    (huses0 : EnvUsesOnlyDeclared env0)
+    (hC0 : ∀ c us, bud0.okConst c us → budC.okConst c us)
+    (hD0 : ∀ df us, bud0.okDefEq df us → budC.okDefEq df us)
+    (hDsub0 : ∀ df us, budSub0.okDefEq df us → budSubC.okDefEq df us)
+    (hPi0 : DefEqsPiInvCastB InBound budC env0 oc0)
+    (hApp0 : DefEqsAppInvCastB InBound budC env0 oc0)
+    (hConst0 : DefEqsConstInvB budC env0)
+    (hSort0 : DefEqsSortInvCastB InBound budC env0)
+    (hDefn0 : DefnConstImpliesDefEqB budC env0)
+    (hLam0 : DefEqsConstHeaded env0 → DefEqsLamInvCastB InBound budC env0 oc0)
+    (hoc0F : DefEqsConstHeaded env0 → oc0 = (fun _ _ _ _ _ _ => False))
+    (hwfb : InductWFB InBound budSub0 env0 decl okInd)
+    (hstd : RespectsStdHooks (.induct decl)) :
+    let budSub1 := addInductBudget (InBound := InBound) budSub0 decl okInd
+    let bud1 := addInductBudget (InBound := InBound) bud0 decl okInd
+    let env1 := decl.addInduct env0
+    let oc1 := fun I np ni nf nrecs curIdx =>
+      oc0 I np ni nf nrecs curIdx ∨ DeclOneCtorField (.induct decl) I np ni nf nrecs curIdx
+    ∃ budSubC' budC' : VBudget,
+      (∀ c us, bud1.okConst c us → budC'.okConst c us) ∧
+      (∀ df us, bud1.okDefEq df us → budC'.okDefEq df us) ∧
+      (∀ df us, budSub1.okDefEq df us → budSubC'.okDefEq df us) ∧
+      WFStd3CastB InBound budSubC' budC' env1 oc1 ∧
+      EnvUsesOnlyDeclared env1 ∧
+      DefEqsPiInvCastB InBound budC' env1 oc1 ∧
+      DefEqsAppInvCastB InBound budC' env1 oc1 ∧
+      DefEqsConstInvB budC' env1 ∧
+      DefEqsSortInvCastB InBound budC' env1 ∧
+      DefnConstImpliesDefEqB budC' env1 ∧
+      (DefEqsConstHeaded env1 → DefEqsLamInvCastB InBound budC' env1 oc1) ∧
+      (DefEqsConstHeaded env1 → oc1 = (fun _ _ _ _ _ _ => False)) := by
+  intro budSub1 bud1 env1 oc1
+  obtain ⟨hSubC, _⟩ := hwfC.sub_le
+  have hocLift : ∀ {I np ni nf nrecs curIdx}, oc0 I np ni nf nrecs curIdx →
+      oc1 I np ni nf nrecs curIdx := fun h => Or.inl h
+  let budSubC' := addInductBudget (InBound := InBound) budSubC decl okInd
+  let budC' := addInductBudget (InBound := InBound) budC decl okInd
+  have hCsub0 : ∀ c us, budSub0.okConst c us → budSubC.okConst c us := fun c us h => by
+    rw [hSubC]; exact hC0 c us (hwf0.sub_le.1 ▸ h)
+  have hwfbC := inductWFB_mono_budget_mb hCsub0 hDsub0 hwfb
+  have hle := VInductDecl.le_addInduct hwfb.wf
+  have hOldC : ∀ c us, env0.constants c ≠ none → budC.okConst c us → budC'.okConst c us := by
+    intro c us hne hok
+    have hnotMem : c ∉ decl.allDeclaredNames := fun hmem => hne (hwfb.wf.names_fresh c hmem)
+    have h1 : ¬ (c ∈ decl.indNames ∨
+        ∃ a, a ∈ decl.types ∧ ∃ b, b ∈ a.ctors ∧ b.name = c) := fun hm =>
+      hnotMem (by
+        simp only [VInductDecl.allDeclaredNames, VInductDecl.indNames, List.mem_append,
+          List.mem_map, List.mem_flatMap] at hm ⊢
+        rcases hm with hm | hm
+        · exact Or.inl (Or.inl hm)
+        · exact Or.inl (Or.inr hm))
+    have h2 : ¬ (∃ a, a ∈ decl.types ∧ a.name.mkRec = c) := fun hm =>
+      hnotMem (by simp only [VInductDecl.allDeclaredNames, List.mem_append, List.mem_map]
+                  exact Or.inr hm)
+    simp [budC', addInductBudget, h1, h2, hok]
+  have hNotNewDF : ∀ df, env0.defeqs df →
+      ¬ (df ∈ decl.iotaDefEqs ∨ decl.kDefEq? = some df) ∧
+      ¬ (decl.structEtaDefEq? = some df ∨ df ∈ decl.projRedDefEqs ∨
+         decl.unitEqDefEq? = some df) := by
+    intro df hdf
+    have hnf := (allDefEqs_lam_headed_and_fresh huses0 hwfb.wf).2 df hdf
+    simp only [VInductDecl.allDefEqs, List.mem_append, Option.mem_toList] at hnf
+    exact ⟨fun h => hnf (Or.inl (Or.inl (Or.inl h))), fun h => by
+      rcases h with h | h | h
+      · exact hnf (Or.inl (Or.inl (Or.inr h)))
+      · exact hnf (Or.inl (Or.inr h))
+      · exact hnf (Or.inr h)⟩
+  have hOldD : ∀ df us, env0.defeqs df → budC.okDefEq df us → budC'.okDefEq df us :=
+    fun df us hdf hok => by
+      obtain ⟨h1, h2⟩ := hNotNewDF df hdf; simp [budC', addInductBudget, h1, h2, hok]
+  have hLam := (allDefEqs_lam_headed_and_fresh huses0 hwfb.wf).1
+  have hLiftI := fun (df : VDefEq) (us : List Nat) (hdf : env0.defeqs df)
+      (hlen : us.length = df.uvars) (hok : budC'.okDefEq df us) => by
+    obtain ⟨hn1, hn2⟩ := hNotNewDF df hdf
+    exact defeqs_inv_lift_old_mb hle hOldC hOldD hocLift hPi0 hApp0 hConst0 hSort0
+      hdf hlen (by simpa [budC', addInductBudget, hn1, hn2] using hok)
+  refine ⟨budSubC', budC',
+    fun c us h => by
+      dsimp only [budC', bud1, addInductBudget] at h ⊢
+      split at h
+      · next h1 => simp only [h1]; exact h
+      · next h1 =>
+        simp only [h1]; split at h
+        · next h2 => simp only [h2]; exact h
+        · next h2 => simp only [h2]; exact hC0 c us h,
+    fun df us h => by
+      simp only [budC', bud1, addInductBudget] at h ⊢
+      by_cases h1 : df ∈ decl.iotaDefEqs ∨ decl.kDefEq? = some df
+      · simpa [h1] using h
+      · by_cases h2 : decl.structEtaDefEq? = some df ∨ df ∈ decl.projRedDefEqs ∨
+            decl.unitEqDefEq? = some df
+        · simpa [h1, h2] using h
+        · simpa [h1, h2] using hD0 df us (by simpa [h1, h2] using h),
+    fun df us h => by
+      simp only [budSubC', budSub1, addInductBudget] at h ⊢
+      by_cases h1 : df ∈ decl.iotaDefEqs ∨ decl.kDefEq? = some df
+      · simpa [h1] using h
+      · by_cases h2 : decl.structEtaDefEq? = some df ∨ df ∈ decl.projRedDefEqs ∨
+            decl.unitEqDefEq? = some df
+        · simpa [h1, h2] using h
+        · simpa [h1, h2] using hDsub0 df us (by simpa [h1, h2] using h),
+    .decl hwfC (.induct hwfbC hstd), envUsesOnlyDeclared_addInduct huses0 hwfb.wf,
+    fun df us hdf hlen hok => hdf.elim
+      (fun ho => (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).1)
+      fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
+        ⟨(fun _ _ h => by rw [hL] at h; cases h), (fun _ _ h => by rw [hR] at h; cases h)⟩,
+    fun df us hdf hlen hok => hdf.elim
+      (fun ho => (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).2.1)
+      fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
+        ⟨(fun _ _ h => by rw [hL] at h; cases h), (fun _ _ h => by rw [hR] at h; cases h)⟩,
+    fun df us hdf hlen hok => hdf.elim
+      (fun ho => (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).2.2.1)
+      fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
+        ⟨(fun _ _ h => by rw [hL] at h; cases h), (fun _ _ h => by rw [hR] at h; cases h)⟩,
+    fun df us hdf hlen hok => hdf.elim
+      (fun ho => (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).2.2.2)
+      fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
+        ⟨(fun _ h => by rw [hL] at h; cases h), (fun _ h => by rw [hR] at h; cases h)⟩,
+    (fun c uv0 val0 ty0 us hdf hok => by
+      rcases hdf with hdfOld | hmem
+      · rw [addInduct_prefix_defeqs] at hdfOld
+        have hne : env0.constants c ≠ none := fun h0 => by
+          have hl := (huses0.2 _ hdfOld).1; simp [VExpr.hasConst, h0] at hl
+        have hnotMem : c ∉ decl.allDeclaredNames := fun hm => hne (hwfb.wf.names_fresh c hm)
+        have h1 : ¬ (c ∈ decl.indNames ∨
+            ∃ a, a ∈ decl.types ∧ ∃ b, b ∈ a.ctors ∧ b.name = c) := fun hm =>
+          hnotMem (by
+            simp only [VInductDecl.allDeclaredNames, VInductDecl.indNames, List.mem_append,
+              List.mem_map, List.mem_flatMap] at hm ⊢
+            rcases hm with hm | hm
+            · exact Or.inl (Or.inl hm)
+            · exact Or.inl (Or.inr hm))
+        have h2 : ¬ (∃ a, a ∈ decl.types ∧ a.name.mkRec = c) := fun hm =>
+          hnotMem (by simp only [VInductDecl.allDeclaredNames, List.mem_append, List.mem_map]
+                      exact Or.inr hm)
+        have hok0 : budC.okConst c us := by simpa [budC', addInductBudget, h1, h2] using hok
+        exact hOldD _ us hdfOld (hDefn0 c uv0 val0 ty0 us hdfOld hok0)
+      · obtain ⟨⟨_, _, hL⟩, _⟩ := hLam _ hmem; cases hL),
+    (fun hch =>
+      have hch0 : DefEqsConstHeaded env0 := fun df hd =>
+        hch df (Or.inl (by rw [addInduct_prefix_defeqs]; exact hd))
+      have hLam0' := hLam0 hch0
+      fun df us hdf hlen hok => hdf.elim
+        (fun ho => by
+          have ho0 : env0.defeqs df := by rw [addInduct_prefix_defeqs] at ho; exact ho
+          obtain ⟨hn1, hn2⟩ := hNotNewDF df ho0
+          exact defeqs_lam_inv_lift_old_mb hle hOldC hOldD hocLift hLam0' ho0 hlen
+            (by simpa [budC', addInductBudget, hn1, hn2] using hok))
+        (fun hm => by
+          obtain ⟨⟨_, _, hL⟩, _⟩ := hLam df hm
+          obtain ⟨_, _, hC⟩ := hch df (Or.inr hm); rw [hL] at hC; cases hC)),
+    fun hch => by
+      have hch0 : DefEqsConstHeaded env0 := fun df hd =>
+        hch df (Or.inl (by rw [addInduct_prefix_defeqs]; exact hd))
+      have hocF := hoc0F hch0
+      funext I np ni nf nrecs curIdx
+      simp only [oc1, hocF, false_or, eq_iff_iff, iff_false]
+      rintro ⟨it, c, hts, hct, _⟩
+      have hall : decl.allCtors = [(0, c)] := by
+        simp [VInductDecl.allCtors, VInductDecl.allCtors.go, hts, hct]
+      have hiota : decl.iotaDefEqs = [decl.mkIotaDefEq 0 0 it c] := by
+        simp [VInductDecl.iotaDefEqs, VInductDecl.iotaDefEqs.go, hall, hts]
+      have hmem : decl.mkIotaDefEq 0 0 it c ∈ decl.allDefEqs := by
+        simp [VInductDecl.allDefEqs, hiota]
+      obtain ⟨⟨_, _, hL⟩, _⟩ := hLam _ hmem
+      obtain ⟨_, _, hC⟩ := hch _ (Or.inr hmem); rw [hL] at hC; cases hC⟩
+
+/-- **Enhanced Cumulative-Budget Lifting Theorem with `DefEqsLamInvCastB` & `oc = False` on
+`DefEqsConstHeaded` (`wfStd3CastB_to_cum_full_lam`)**:
+lifts ANY `WFStd3CastB InBound budSub bud env oc` to sound cumulative super-budgets
+`(budSubC, budC)` preserving `WFStd3CastB`, `EnvUsesOnlyDeclared`, `DefEqsPiInvCastB`,
+`DefEqsAppInvCastB`, `DefEqsConstInvB`, `DefEqsSortInvCastB`, and `DefnConstImpliesDefEqB`, AND
+automatically discharging BOTH `DefEqsLamInvCastB InBound budC env oc` and
+`oc = (fun _ _ _ _ _ _ => False)` whenever `DefEqsConstHeaded env` holds! -/
+theorem wfStd3CastB_to_cum_full_lam {InBound : Nat → Prop} {budSub bud : VBudget} {env : Spec.VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    (hwf : WFStd3CastB InBound budSub bud env oc) :
+    ∃ budSubC budC : VBudget,
+      (∀ c us, bud.okConst c us → budC.okConst c us) ∧
+      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
+      (∀ df us, budSub.okDefEq df us → budSubC.okDefEq df us) ∧
+      WFStd3CastB InBound budSubC budC env oc ∧
+      EnvUsesOnlyDeclared env ∧
+      DefEqsPiInvCastB InBound budC env oc ∧
+      DefEqsAppInvCastB InBound budC env oc ∧
+      DefEqsConstInvB budC env ∧
+      DefEqsSortInvCastB InBound budC env ∧
+      DefnConstImpliesDefEqB budC env ∧
+      (DefEqsConstHeaded env → DefEqsLamInvCastB InBound budC env oc) ∧
+      (DefEqsConstHeaded env → oc = (fun _ _ _ _ _ _ => False)) := by
+  induction hwf with
+  | @empty budSub0 bud0 hC hD =>
+    exact ⟨budSub0, bud0, fun _ _ x => x, fun _ _ x => x, fun _ _ x => x, .empty hC hD,
+      envUsesOnlyDeclared_empty, fun _ _ h => False.elim h, fun _ _ h => False.elim h,
+      fun _ _ h => False.elim h, fun _ _ h => False.elim h, fun _ _ _ _ _ h => False.elim h,
+      fun _ _ _ h => False.elim h, fun _ => rfl⟩
+  | @decl budSub0 bud0 budSub1 bud1 env0 env1 d oc0 hwf0 hadd ih =>
+    obtain ⟨budSubC, budC, hC0, hD0, hDsub0, hwfC, huses0, hPi0, hApp0, hConst0, hSort0, hDefn0,
+      hLam0, hoc0F⟩ := ih
+    obtain ⟨_, hSubD⟩ := hwfC.sub_le
+    have hocLift : ∀ {I np ni nf nrecs curIdx}, oc0 I np ni nf nrecs curIdx →
+        oc0 I np ni nf nrecs curIdx ∨ DeclOneCtorField d I np ni nf nrecs curIdx :=
+      fun h => Or.inl h
+    cases hadd with
+    | axPropext hfresh hEq hIff _ _ hbudC hbudD hbudDSub =>
+      have htyU : vPropextType.hasConst (fun n => (env0.constants n).isNone) = false := by
+        simp only [vPropextType, VExpr.apps, VExpr.hasConst, List.foldl_cons, List.foldl_nil,
+          Bool.or_false, Bool.false_or]
+        cases h1 : env0.constants vNameIff with
+        | none => exact False.elim (hIff h1)
+        | some _ => cases h2 : env0.constants vNameEq with
+          | none => exact False.elim (hEq h2) | some _ => rfl
+      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1⟩ :=
+        wfStd3CastB_to_cum_full_addConst (ci := ⟨0, vPropextType⟩) huses0 hfresh hC0 hD0 hDsub0
+          hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0 hLam0
+      exact ⟨_, _, hC1, hD1, hDs1,
+        .decl hwfC (.axPropext hfresh hEq hIff rfl hSubD
+          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)),
+        envUsesOnlyDeclared_addConstRaw huses0 hfresh
+          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
+        hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1, fun hch => by
+          have hocF := hoc0F hch
+          funext I np ni nf nrecs curIdx; simp [hocF, DeclOneCtorField]⟩
+    | axQuotSound hfresh hEq hQ hQMk _ _ hbudC hbudD hbudDSub hInB =>
+      have htyU : vQuotSoundType.hasConst (fun n => (env0.constants n).isNone) = false := by
+        simp only [vQuotSoundType, vQuotRelTy, VExpr.apps, VExpr.hasConst, List.foldl_cons,
+          List.foldl_nil, Bool.or_false, Bool.false_or]
+        cases h1 : env0.constants vNameEq with
+        | none => exact False.elim (hEq h1)
+        | some _ => cases h2 : env0.constants vNameQuot with
+          | none => exact False.elim (hQ h2)
+          | some _ => cases h3 : env0.constants vNameQuotMk with
+            | none => exact False.elim (hQMk h3) | some _ => rfl
+      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1⟩ :=
+        wfStd3CastB_to_cum_full_addConst (ci := ⟨1, vQuotSoundType⟩) huses0 hfresh hC0 hD0 hDsub0
+          hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0 hLam0
+      exact ⟨_, _, hC1, hD1, hDs1,
+        .decl hwfC (.axQuotSound hfresh hEq hQ hQMk rfl hSubD
+          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)
+          (fun u h => hInB u (by simpa using h))),
+        envUsesOnlyDeclared_addConstRaw huses0 hfresh
+          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
+        hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1, fun hch => by
+          have hocF := hoc0F hch
+          funext I np ni nf nrecs curIdx; simp [hocF, DeclOneCtorField]⟩
+    | axClassicalChoice hfresh hNE _ _ hbudC hbudD hbudDSub hInB =>
+      have htyU : vClassicalChoiceType.hasConst (fun n => (env0.constants n).isNone) = false := by
+        simp only [vClassicalChoiceType, VExpr.hasConst, Bool.or_false, Bool.false_or]
+        cases h1 : env0.constants vNameNonempty with
+        | none => exact False.elim (hNE h1) | some _ => rfl
+      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1⟩ :=
+        wfStd3CastB_to_cum_full_addConst (ci := ⟨1, vClassicalChoiceType⟩) huses0 hfresh hC0 hD0
+          hDsub0 hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0 hLam0
+      exact ⟨_, _, hC1, hD1, hDs1,
+        .decl hwfC (.axClassicalChoice hfresh hNE rfl hSubD
+          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)
+          (fun u h => hInB u (by simpa using h))),
+        envUsesOnlyDeclared_addConstRaw huses0 hfresh
+          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
+        hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1, fun hch => by
+          have hocF := hoc0F hch
+          funext I np ni nf nrecs curIdx; simp [hocF, DeclOneCtorField]⟩
+    | thm hfresh hstd htwf hvwf htyU hvalU _hSubC1 _hSubD1 hbudC hbudD hbudDSub hvalTy =>
+      rename_i name uvars ty val
+      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1⟩ :=
+        wfStd3CastB_to_cum_full_addConst (ci := ⟨uvars, ty⟩) huses0 hfresh hC0 hD0 hDsub0
+          hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0 hLam0
+      exact ⟨_, _, hC1, hD1, hDs1,
+        .decl hwfC (.thm hfresh hstd htwf hvwf htyU hvalU rfl hSubD
+          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)
+          (fun us hlen h =>
+            isDefEqCastB_mono_env (Spec.VEnv.le_refl _) (fun c vs _ ho => hC0 c vs ho)
+              (fun df vs _ ho => hD0 df vs ho) (fun x => x) (hvalTy us hlen (by simpa using h)))),
+        envUsesOnlyDeclared_addConstRaw huses0 hfresh
+          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
+        hPi1, hApp1, hConst1, hSort1, hDefn1, hLam1, fun hch => by
+          have hocF := hoc0F hch
+          funext I np ni nf nrecs curIdx; simp [hocF, DeclOneCtorField]⟩
+    | defn hfresh hstd htwf hvwf htyU hvalU _ hSubD1 hbudC hbudD hbudDSub hvalTy hvalTySub =>
+      exact wfStd3CastB_to_cum_full_defn hwf0 hwfC huses0 hC0 hD0 hDsub0 hPi0 hApp0 hConst0 hSort0
+        hDefn0 hLam0 hoc0F hfresh hstd htwf hvwf htyU hvalU hSubD1 hbudC hbudD hbudDSub hvalTy
+        hvalTySub
+    | quot hp _ hSubD1 hbudC hbudD hbudDSub hbudQ hbudL =>
+      exact wfStd3CastB_to_cum_full_quot hwfC huses0 hC0 hD0 hDsub0 hPi0 hApp0 hConst0 hSort0
+        hDefn0 hp hSubD1 hbudC hbudD hbudDSub hbudQ hbudL
+    | induct hwfb hstd =>
+      exact wfStd3CastB_to_cum_full_induct hwf0 hwfC huses0 hC0 hD0 hDsub0 hPi0 hApp0 hConst0
+        hSort0 hDefn0 hLam0 hoc0F hwfb hstd
 
 /-- **Enhanced Cumulative-Budget Lifting Theorem (`wfStd3CastB_to_cum_full`)**:
 lifts ANY `WFStd3CastB InBound budSub bud env oc` to sound cumulative super-budgets
@@ -294,426 +964,9 @@ theorem wfStd3CastB_to_cum_full {InBound : Nat → Prop} {budSub bud : VBudget} 
       DefEqsConstInvB budC env ∧
       DefEqsSortInvCastB InBound budC env ∧
       DefnConstImpliesDefEqB budC env := by
-  induction hwf with
-  | @empty budSub0 bud0 hC hD =>
-    exact ⟨budSub0, bud0, fun _ _ x => x, fun _ _ x => x, fun _ _ x => x, .empty hC hD,
-      envUsesOnlyDeclared_empty, fun _ _ h => False.elim h, fun _ _ h => False.elim h,
-      fun _ _ h => False.elim h, fun _ _ h => False.elim h, fun _ _ _ _ _ h => False.elim h⟩
-  | @decl budSub0 bud0 budSub1 bud1 env0 env1 d oc0 hwf0 hadd ih =>
-    obtain ⟨budSubC, budC, hC0, hD0, hDsub0, hwfC, huses0, hPi0, hApp0, hConst0, hSort0, hDefn0⟩ :=
-      ih
-    obtain ⟨hSubC, hSubD⟩ := hwfC.sub_le
-    have hocLift : ∀ {I np ni nf nrecs curIdx}, oc0 I np ni nf nrecs curIdx →
-        oc0 I np ni nf nrecs curIdx ∨ DeclOneCtorField d I np ni nf nrecs curIdx :=
-      fun h => Or.inl h
-    cases hadd with
-    | axPropext hfresh hEq hIff _ _ hbudC hbudD hbudDSub =>
-      have htyU : vPropextType.hasConst (fun n => (env0.constants n).isNone) = false := by
-        simp only [vPropextType, VExpr.apps, VExpr.hasConst, List.foldl_cons, List.foldl_nil,
-          Bool.or_false, Bool.false_or]
-        cases h1 : env0.constants vNameIff with
-        | none => exact False.elim (hIff h1)
-        | some _ => cases h2 : env0.constants vNameEq with
-          | none => exact False.elim (hEq h2) | some _ => rfl
-      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1⟩ :=
-        wfStd3CastB_to_cum_full_addConst (ci := ⟨0, vPropextType⟩) huses0 hfresh hC0 hD0 hDsub0
-          hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0
-      exact ⟨_, _, hC1, hD1, hDs1,
-        .decl hwfC (.axPropext hfresh hEq hIff rfl hSubD
-          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)),
-        envUsesOnlyDeclared_addConstRaw huses0 hfresh
-          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
-        hPi1, hApp1, hConst1, hSort1, hDefn1⟩
-    | axQuotSound hfresh hEq hQ hQMk _ _ hbudC hbudD hbudDSub hInB =>
-      have htyU : vQuotSoundType.hasConst (fun n => (env0.constants n).isNone) = false := by
-        simp only [vQuotSoundType, vQuotRelTy, VExpr.apps, VExpr.hasConst, List.foldl_cons,
-          List.foldl_nil, Bool.or_false, Bool.false_or]
-        cases h1 : env0.constants vNameEq with
-        | none => exact False.elim (hEq h1)
-        | some _ => cases h2 : env0.constants vNameQuot with
-          | none => exact False.elim (hQ h2)
-          | some _ => cases h3 : env0.constants vNameQuotMk with
-            | none => exact False.elim (hQMk h3) | some _ => rfl
-      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1⟩ :=
-        wfStd3CastB_to_cum_full_addConst (ci := ⟨1, vQuotSoundType⟩) huses0 hfresh hC0 hD0 hDsub0
-          hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0
-      exact ⟨_, _, hC1, hD1, hDs1,
-        .decl hwfC (.axQuotSound hfresh hEq hQ hQMk rfl hSubD
-          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)
-          (fun u h => hInB u (by simpa using h))),
-        envUsesOnlyDeclared_addConstRaw huses0 hfresh
-          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
-        hPi1, hApp1, hConst1, hSort1, hDefn1⟩
-    | axClassicalChoice hfresh hNE _ _ hbudC hbudD hbudDSub hInB =>
-      have htyU : vClassicalChoiceType.hasConst (fun n => (env0.constants n).isNone) = false := by
-        simp only [vClassicalChoiceType, VExpr.hasConst, Bool.or_false, Bool.false_or]
-        cases h1 : env0.constants vNameNonempty with
-        | none => exact False.elim (hNE h1) | some _ => rfl
-      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1⟩ :=
-        wfStd3CastB_to_cum_full_addConst (ci := ⟨1, vClassicalChoiceType⟩) huses0 hfresh hC0 hD0
-          hDsub0 hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0
-      exact ⟨_, _, hC1, hD1, hDs1,
-        .decl hwfC (.axClassicalChoice hfresh hNE rfl hSubD
-          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)
-          (fun u h => hInB u (by simpa using h))),
-        envUsesOnlyDeclared_addConstRaw huses0 hfresh
-          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
-        hPi1, hApp1, hConst1, hSort1, hDefn1⟩
-    | thm hfresh hstd htwf hvwf htyU hvalU _hSubC1 _hSubD1 hbudC hbudD hbudDSub hvalTy =>
-      rename_i name uvars ty val
-      obtain ⟨hC1, hD1, hDs1, hPi1, hApp1, hConst1, hSort1, hDefn1⟩ :=
-        wfStd3CastB_to_cum_full_addConst (ci := ⟨uvars, ty⟩) huses0 hfresh hC0 hD0 hDsub0
-          hbudC hbudD hbudDSub hocLift hPi0 hApp0 hConst0 hSort0 hDefn0
-      exact ⟨_, _, hC1, hD1, hDs1,
-        .decl hwfC (.thm hfresh hstd htwf hvwf htyU hvalU rfl hSubD
-          (fun c us hc h => by simpa [hc] using h) (fun _ _ h => h) (fun _ _ h => h)
-          (fun us hlen h =>
-            isDefEqCastB_mono_env (Spec.VEnv.le_refl _) (fun c vs _ ho => hC0 c vs ho)
-              (fun df vs _ ho => hD0 df vs ho) (fun x => x) (hvalTy us hlen (by simpa using h)))),
-        envUsesOnlyDeclared_addConstRaw huses0 hfresh
-          (hasConst_le_env (Spec.VEnv.le_addConstRaw hfresh) htyU),
-        hPi1, hApp1, hConst1, hSort1, hDefn1⟩
-    | defn hfresh hstd htwf hvwf htyU hvalU _hSubC1 hSubD1 hbudC hbudD hbudDSub hvalTy hvalTySub =>
-      rename_i name uvars ty val
-      let dfNew : VDefEq := ⟨uvars, .const name (VLevel.params uvars), val, ty⟩
-      -- Key upgrade over `wfStd3CastB_to_cum`: put `okConst ∨ okDefEq` in BOTH `okConst` and
-      -- `okDefEq` for `dfNew`! Still satisfies `AddDeclCastB.defn`'s exact disjunction!
-      let budC' : VBudget :=
-        { okConst := fun c us =>
-            if c = name then bud1.okConst name us ∨ bud1.okDefEq dfNew us else budC.okConst c us
-        , okDefEq := fun df us =>
-            if df = dfNew then bud1.okConst name us ∨ bud1.okDefEq dfNew us else budC.okDefEq df us
-        }
-      let budSubC' : VBudget :=
-        { okConst := budC'.okConst
-        , okDefEq := fun df us =>
-            if df = dfNew then budSub1.okDefEq dfNew us else budSubC.okDefEq df us }
-      have hle1 := Spec.VEnv.le_addConstRaw (ci := ⟨uvars, ty⟩) hfresh
-      have hle : env0.LE ((env0.addConstRaw name ⟨uvars, ty⟩).addDefEq dfNew) :=
-        ⟨hle1.1, fun df hdf => Or.inl hdf⟩
-      have hOldC : ∀ c us, env0.constants c ≠ none → budC.okConst c us → budC'.okConst c us := by
-        intro c us hne hok; have hcne : c ≠ name := fun heq => hne (heq ▸ hfresh)
-        simpa [budC', hcne] using hok
-      have hDfNeOld : ∀ df, env0.defeqs df → df ≠ dfNew := fun df hdf heq => by
-        have hl := (huses0.2 df hdf).1; rw [heq] at hl
-        simp [dfNew, VExpr.hasConst, hfresh] at hl
-      have hOldD : ∀ df us, env0.defeqs df → budC.okDefEq df us → budC'.okDefEq df us :=
-        fun df us hdf hok => by simpa [budC', hDfNeOld df hdf] using hok
-      have hSubD' : ∀ df us, budSubC'.okDefEq df us → budC'.okDefEq df us := fun df us h => by
-        by_cases hd : df = dfNew
-        · subst hd; simp only [budSubC', budC', ↓reduceIte] at h ⊢
-          exact Or.inr (hSubD1 dfNew us h)
-        · simp only [budSubC', budC', hd, ↓reduceIte] at h ⊢; exact hSubD df us h
-      have hvalC : ∀ us, us.length = uvars →
-          (budC'.okConst name us ∨ budC'.okDefEq dfNew us) →
-          HasTypeCastB InBound budC env0 oc0 uvars (fun i => us.getD i 0) [] val ty := by
-        intro us hlen hok
-        have hok1 : bud1.okConst name us ∨ bud1.okDefEq dfNew us := by
-          rcases hok with h | h <;> simpa [budC'] using h
-        exact isDefEqCastB_mono_env (Spec.VEnv.le_refl _) (fun c vs _ ho => hC0 c vs ho)
-          (fun df vs _ ho => hD0 df vs ho) (fun x => x) (hvalTy us hlen hok1)
-      have hvalSubC : ∀ us, us.length = uvars → budSubC'.okDefEq dfNew us →
-          HasTypeB InBound budSubC env0 uvars (fun i => us.getD i 0) [] val ty := by
-        intro us hlen hok
-        have hok1 : budSub1.okDefEq dfNew us := by simpa [budSubC'] using hok
-        have hCsub0 : ∀ c vs, budSub0.okConst c vs → budSubC.okConst c vs := fun c vs h => by
-          rw [hSubC]; exact hC0 c vs (hwf0.sub_le.1 ▸ h)
-        exact (hvalTySub us hlen hok1).mono_env ⟨hCsub0, hDsub0⟩ (Spec.VEnv.le_refl _)
-      have huses1 := envUsesOnlyDeclared_addConstRaw huses0 hfresh (hasConst_le_env hle1 htyU)
-      have huses' := envUsesOnlyDeclared_addDefEq (df := dfNew) huses1
-        (by simp [dfNew, VExpr.hasConst, Spec.VEnv.addConstRaw])
-        (hasConst_le_env hle1 hvalU) (hasConst_le_env hle1 htyU)
-      have hLiftD : ∀ df us, env0.defeqs df → us.length = df.uvars → budC'.okDefEq df us → _ :=
-        fun df us hdf hlen hok => defeqs_inv_lift_old_mb hle hOldC hOldD hocLift hPi0 hApp0 hConst0
-          hSort0 hdf hlen (by simpa [budC', hDfNeOld df hdf] using hok)
-      refine ⟨budSubC', budC',
-        fun c us h => by
-          by_cases hc : c = name
-          · subst hc; simp [budC', h]
-          · simp [budC', hc, hC0 c us (hbudC c us hc h)],
-        fun df us h => by
-          by_cases hd : df = dfNew
-          · subst hd; simp [budC', h]
-          · simp [budC', hd, hD0 df us (hbudD df us hd h)],
-        fun df us h => by
-          by_cases hd : df = dfNew
-          · subst hd; simp [budSubC', h]
-          · simp [budSubC', hd, hDsub0 df us (hbudDSub df us hd h)],
-        .decl hwfC (.defn hfresh hstd htwf hvwf htyU hvalU rfl hSubD'
-          (fun c us hc h => by simpa [budC', hc] using h)
-          (fun df us hd h => by have hd' : df ≠ dfNew := hd; simpa [budC', hd'] using h)
-          (fun df us hd h => by have hd' : df ≠ dfNew := hd; simpa [budSubC', hd'] using h)
-          hvalC hvalSubC),
-        huses',
-        fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftD df us ho hlen hok).1) fun heq => by
-          subst heq; refine ⟨(fun _ _ hc => nomatch hc), fun A B hc => ?_⟩
-          obtain ⟨uA, uB, b1, b2, hA, hB⟩ := (isDefEqCastB_pi_inv_both hwfC.closed hPi0
-            hwfC.curIdx_lt (hvalC us hlen (Or.inr hok))).1 A B hc
-          exact ⟨uA, uB, b1, b2, isDefEqCastB_mono_env hle hOldC hOldD hocLift hA,
-            isDefEqCastB_mono_env hle hOldC hOldD hocLift hB⟩,
-        fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftD df us ho hlen hok).2.1) fun heq => by
-          subst heq; refine ⟨(fun _ _ hc => nomatch hc), fun f a hc => ?_⟩
-          obtain ⟨A, B, hf, ha⟩ := (isDefEqCastB_app_inv_both hwfC.closed hApp0
-            hwfC.curIdx_lt (hvalC us hlen (Or.inr hok))).1 f a hc
-          exact ⟨A, B, isDefEqCastB_mono_env hle hOldC hOldD hocLift hf,
-            isDefEqCastB_mono_env hle hOldC hOldD hocLift ha⟩,
-        fun df us hdf hlen hok =>
-          hdf.elim (fun ho => (hLiftD df us ho hlen hok).2.2.1) fun heq => by
-          subst heq; refine ⟨fun c ls hc => ?_, fun c ls hc => ?_⟩
-          · injection hc with hceq hleq; subst hceq; subst hleq
-            refine ⟨⟨uvars, ty⟩, by simp [Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw],
-              by simp [VLevel.params], ?_⟩
-            rw [params_map_eval_getD_mb hlen]
-            have hok1 : bud1.okConst name us ∨ bud1.okDefEq dfNew us := by
-              change (if dfNew = dfNew then bud1.okConst name us ∨ bud1.okDefEq dfNew us
-                else budC.okDefEq dfNew us) at hok
-              simpa using hok
-            simp [budC', hok1]
-          · obtain ⟨ci, hc0, hl0, ho0⟩ :=
-              (isDefEqCastB_const_inv_both hConst0 (hvalC us hlen (Or.inr hok))).1 c ls hc
-            exact ⟨ci, hle.1 _ _ hc0, hl0, hOldC _ _ (by simp [hc0]) ho0⟩,
-        fun df us hdf hlen hok =>
-          hdf.elim (fun ho => (hLiftD df us ho hlen hok).2.2.2) fun heq => by
-          subst heq; exact ⟨(fun _ hc => nomatch hc), fun u hc =>
-            (isDefEqCastB_sort_inv_both hSort0 (hvalC us hlen (Or.inr hok))).1 u hc⟩,
-        fun c uv0 val0 ty0 us hdf hok => by
-          rcases hdf with hdfOld | hEq
-          · have hne : c ≠ name := fun heq => by
-              subst heq; have hl := (huses0.2 _ hdfOld).1; simp [VExpr.hasConst, hfresh] at hl
-            have hok0 : budC.okConst c us := by simpa [budC', hne] using hok
-            have hdne : (⟨uv0, .const c (VLevel.params uv0), val0, ty0⟩ : VDefEq) ≠ dfNew :=
-              hDfNeOld _ hdfOld
-            simpa [budC', hdne] using hDefn0 c uv0 val0 ty0 us hdfOld hok0
-          · injection hEq with huv hL hV hT
-            have hceq : c = name := by injection hL
-            subst huv; subst hceq; subst hV; subst hT
-            have hok1 : bud1.okConst c us ∨ bud1.okDefEq dfNew us := by
-              simpa [budC'] using hok
-            simpa [budC', dfNew] using hok1⟩
-    | quot hp _ hSubD1 hbudC hbudD hbudDSub hbudQ hbudL =>
-      let isQConst (c : VName) : Bool :=
-        c == vNameQuot || c == vNameQuotMk || c == vNameQuotLift || c == vNameQuotInd
-      let isQDefEq (df : VDefEq) : Prop := df = vQuotLiftDefEq ∨ df = vQuotIndDefEq
-      let budC' : VBudget :=
-        { okConst := fun c us => if isQConst c then bud1.okConst c us else budC.okConst c us
-        , okDefEq := fun df us =>
-            @ite _ (isQDefEq df) (Classical.propDecidable _) (bud1.okDefEq df us)
-              (budC.okDefEq df us) }
-      let budSubC' : VBudget :=
-        { okConst := budC'.okConst
-        , okDefEq := fun df us =>
-            @ite _ (isQDefEq df) (Classical.propDecidable _) (budSub1.okDefEq df us)
-              (budSubC.okDefEq df us) }
-      have hle := Spec.VEnv.le_addQuot hp
-      have hOldC : ∀ c us, env0.constants c ≠ none → budC.okConst c us → budC'.okConst c us := by
-        intro c us hne hok
-        have hnq : isQConst c = false := by
-          simp only [isQConst, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
-          exact ⟨⟨⟨fun h => hne (h ▸ hp.2.2.1), fun h => hne (h ▸ hp.2.2.2.1)⟩,
-            fun h => hne (h ▸ hp.2.2.2.2.1)⟩, fun h => hne (h ▸ hp.2.2.2.2.2)⟩
-        simp [budC', hnq, hok]
-      have hNotQDF : ∀ df, env0.defeqs df → ¬ isQDefEq df := fun df hdf h => by
-        have hl := (huses0.2 df hdf).1
-        rcases h with rfl | rfl
-        · simp [vQuotLiftDefEq, VExpr.lams, VExpr.apps, VExpr.hasConst, hp.2.2.2.2.1] at hl
-        · simp [vQuotIndDefEq, VExpr.lams, VExpr.apps, VExpr.hasConst, hp.2.2.2.2.2] at hl
-      have hOldD : ∀ df us, env0.defeqs df → budC.okDefEq df us → budC'.okDefEq df us :=
-        fun df us hdf hok => by simp [budC', hNotQDF df hdf, hok]
-      have hSubD' : ∀ df us, budSubC'.okDefEq df us → budC'.okDefEq df us := fun df us h => by
-        by_cases hq : isQDefEq df
-        · simp only [budSubC', budC', hq, ↓reduceIte] at h ⊢; exact hSubD1 df us h
-        · simp only [budSubC', budC', hq, ↓reduceIte] at h ⊢; exact hSubD df us h
-      have hQ1 : isQConst vNameQuot = true := by simp [isQConst]
-      have hQ2 : isQConst vNameQuotMk = true := by simp [isQConst]
-      have hQ3 : isQConst vNameQuotLift = true := by simp [isQConst]
-      have hQ4 : isQConst vNameQuotInd = true := by simp [isQConst]
-      have hLiftQ : ∀ df us, env0.defeqs df → us.length = df.uvars → budC'.okDefEq df us → _ :=
-        fun df us hdf hlen hok => defeqs_inv_lift_old_mb hle hOldC hOldD hocLift hPi0 hApp0 hConst0
-          hSort0 hdf hlen (by simpa [budC', hNotQDF df hdf] using hok)
-      refine ⟨budSubC', budC',
-        fun c us h => by
-          by_cases hq : isQConst c = true
-          · simp [budC', hq, h]
-          · simp only [isQConst, Bool.or_eq_true, beq_iff_eq, not_or] at hq
-            have hnf : isQConst c = false := by
-              simp [isQConst, hq.1.1.1, hq.1.1.2, hq.1.2, hq.2]
-            simp [budC', hnf, hC0 c us (hbudC c us hq.1.1.1 hq.1.1.2 hq.1.2 hq.2 h)],
-        fun df us h => by
-          by_cases hq : isQDefEq df
-          · simp [budC', hq, h]
-          · simp only [isQDefEq, not_or] at hq
-            simp [budC', show ¬ isQDefEq df from fun hx => hx.elim hq.1 hq.2,
-              hD0 df us (hbudD df us hq.1 hq.2 h)],
-        fun df us h => by
-          by_cases hq : isQDefEq df
-          · simp [budSubC', hq, h]
-          · simp only [isQDefEq, not_or] at hq
-            simp [budSubC', show ¬ isQDefEq df from fun hx => hx.elim hq.1 hq.2,
-              hDsub0 df us (hbudDSub df us hq.1 hq.2 h)],
-        .decl hwfC (.quot hp rfl hSubD'
-          (fun c us h1 h2 h3 h4 h => by
-            have hnf : isQConst c = false := by simp [isQConst, h1, h2, h3, h4]
-            simpa [budC', hnf] using h)
-          (fun df us h1 h2 h => by
-            have hnq : ¬ isQDefEq df := fun hx => hx.elim h1 h2
-            simpa [budC', hnq] using h)
-          (fun df us h1 h2 h => by
-            have hnq : ¬ isQDefEq df := fun hx => hx.elim h1 h2
-            simpa [budSubC', hnq] using h)
-          (fun u h => hbudQ u (by
-            rcases h with h | h | h | h
-            · exact Or.inl (by simpa [budC', hQ1] using h)
-            · exact Or.inr (Or.inl (by simpa [budC', hQ2] using h))
-            · exact Or.inr (Or.inr (Or.inl (by simpa [budC', hQ4] using h)))
-            · exact Or.inr (Or.inr (Or.inr (by
-                have hq : isQDefEq vQuotIndDefEq := Or.inr rfl; simpa [budC', hq] using h)))))
-          (fun u w h => hbudL u w (by
-            rcases h with h | h
-            · exact Or.inl (by simpa [budC', hQ3] using h)
-            · exact Or.inr (by
-                have hq : isQDefEq vQuotLiftDefEq := Or.inl rfl; simpa [budC', hq] using h)))),
-        envUsesOnlyDeclared_addQuot hp huses0,
-        fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftQ df us ho hlen hok).1) fun hm => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-          rcases hm with rfl | rfl <;>
-            exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩,
-        fun df us hdf hlen hok => hdf.elim (fun ho => (hLiftQ df us ho hlen hok).2.1) fun hm => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-          rcases hm with rfl | rfl <;>
-            exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩,
-        fun df us hdf hlen hok =>
-          hdf.elim (fun ho => (hLiftQ df us ho hlen hok).2.2.1) fun hm => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-          rcases hm with rfl | rfl <;>
-            exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩,
-        fun df us hdf hlen hok =>
-          hdf.elim (fun ho => (hLiftQ df us ho hlen hok).2.2.2) fun hm => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-          rcases hm with rfl | rfl <;>
-            exact ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩,
-        fun c uv0 val0 ty0 us hdf hok => by
-          rcases hdf with hdfOld | hmem
-          · have hnq : isQConst c = false := by
-              have hl := (huses0.2 _ hdfOld).1
-              have hne : env0.constants c ≠ none := fun h0 => by simp [VExpr.hasConst, h0] at hl
-              simp only [isQConst, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
-              exact ⟨⟨⟨fun h => hne (h ▸ hp.2.2.1), fun h => hne (h ▸ hp.2.2.2.1)⟩,
-                fun h => hne (h ▸ hp.2.2.2.2.1)⟩, fun h => hne (h ▸ hp.2.2.2.2.2)⟩
-            have hok0 : budC.okConst c us := by simpa [budC', hnq] using hok
-            exact hOldD _ us hdfOld (hDefn0 c uv0 val0 ty0 us hdfOld hok0)
-          · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-            rcases hmem with h1 | h1 <;> (injection h1 with _ hL; cases hL)⟩
-    | induct hwfb hstd =>
-      rename_i decl okInd
-      let budSubC' := addInductBudget (InBound := InBound) budSubC decl okInd
-      let budC' := addInductBudget (InBound := InBound) budC decl okInd
-      have hCsub0 : ∀ c us, budSub0.okConst c us → budSubC.okConst c us := fun c us h => by
-        rw [hSubC]; exact hC0 c us (hwf0.sub_le.1 ▸ h)
-      have hwfbC := inductWFB_mono_budget_mb hCsub0 hDsub0 hwfb
-      have hle := VInductDecl.le_addInduct hwfb.wf
-      have hOldC : ∀ c us, env0.constants c ≠ none → budC.okConst c us → budC'.okConst c us := by
-        intro c us hne hok
-        have hnotMem : c ∉ decl.allDeclaredNames := fun hmem => hne (hwfb.wf.names_fresh c hmem)
-        have h1 : ¬ (c ∈ decl.indNames ∨
-            ∃ a, a ∈ decl.types ∧ ∃ b, b ∈ a.ctors ∧ b.name = c) := fun hm =>
-          hnotMem (by
-            simp only [VInductDecl.allDeclaredNames, VInductDecl.indNames, List.mem_append,
-              List.mem_map, List.mem_flatMap] at hm ⊢
-            rcases hm with hm | hm
-            · exact Or.inl (Or.inl hm)
-            · exact Or.inl (Or.inr hm))
-        have h2 : ¬ (∃ a, a ∈ decl.types ∧ a.name.mkRec = c) := fun hm =>
-          hnotMem (by
-            simp only [VInductDecl.allDeclaredNames, List.mem_append, List.mem_map]
-            exact Or.inr hm)
-        simp [budC', addInductBudget, h1, h2, hok]
-      have hNotNewDF : ∀ df, env0.defeqs df →
-          ¬ (df ∈ decl.iotaDefEqs ∨ decl.kDefEq? = some df) ∧
-          ¬ (decl.structEtaDefEq? = some df ∨ df ∈ decl.projRedDefEqs ∨
-             decl.unitEqDefEq? = some df) := by
-        intro df hdf
-        have hnf := (allDefEqs_lam_headed_and_fresh huses0 hwfb.wf).2 df hdf
-        simp only [VInductDecl.allDefEqs, List.mem_append, Option.mem_toList] at hnf
-        exact ⟨fun h => hnf (Or.inl (Or.inl (Or.inl h))), fun h => by
-          rcases h with h | h | h
-          · exact hnf (Or.inl (Or.inl (Or.inr h)))
-          · exact hnf (Or.inl (Or.inr h))
-          · exact hnf (Or.inr h)⟩
-      have hOldD : ∀ df us, env0.defeqs df → budC.okDefEq df us → budC'.okDefEq df us :=
-        fun df us hdf hok => by
-          obtain ⟨h1, h2⟩ := hNotNewDF df hdf; simp [budC', addInductBudget, h1, h2, hok]
-      have hLam := (allDefEqs_lam_headed_and_fresh huses0 hwfb.wf).1
-      have hLiftI := fun (df : VDefEq) (us : List Nat) (hdf : env0.defeqs df)
-          (hlen : us.length = df.uvars) (hok : budC'.okDefEq df us) => by
-        obtain ⟨hn1, hn2⟩ := hNotNewDF df hdf
-        exact defeqs_inv_lift_old_mb hle hOldC hOldD hocLift hPi0 hApp0 hConst0 hSort0
-          hdf hlen (by simpa [budC', addInductBudget, hn1, hn2] using hok)
-      refine ⟨budSubC', budC',
-        fun c us h => by
-          dsimp only [budC', addInductBudget] at h ⊢
-          split at h
-          · next h1 => simp only [h1]; exact h
-          · next h1 =>
-            simp only [h1]; split at h
-            · next h2 => simp only [h2]; exact h
-            · next h2 => simp only [h2]; exact hC0 c us h,
-        fun df us h => by
-          simp only [budC', addInductBudget] at h ⊢
-          by_cases h1 : df ∈ decl.iotaDefEqs ∨ decl.kDefEq? = some df
-          · simpa [h1] using h
-          · by_cases h2 : decl.structEtaDefEq? = some df ∨ df ∈ decl.projRedDefEqs ∨
-                decl.unitEqDefEq? = some df
-            · simpa [h1, h2] using h
-            · simpa [h1, h2] using hD0 df us (by simpa [h1, h2] using h),
-        fun df us h => by
-          simp only [budSubC', addInductBudget] at h ⊢
-          by_cases h1 : df ∈ decl.iotaDefEqs ∨ decl.kDefEq? = some df
-          · simpa [h1] using h
-          · by_cases h2 : decl.structEtaDefEq? = some df ∨ df ∈ decl.projRedDefEqs ∨
-                decl.unitEqDefEq? = some df
-            · simpa [h1, h2] using h
-            · simpa [h1, h2] using hDsub0 df us (by simpa [h1, h2] using h),
-        .decl hwfC (.induct hwfbC hstd), envUsesOnlyDeclared_addInduct huses0 hwfb.wf,
-        fun df us hdf hlen hok => hdf.elim
-          (fun ho => (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).1)
-          fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
-            ⟨(fun _ _ h => by rw [hL] at h; cases h), (fun _ _ h => by rw [hR] at h; cases h)⟩,
-        fun df us hdf hlen hok => hdf.elim
-          (fun ho => (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).2.1)
-          fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
-            ⟨(fun _ _ h => by rw [hL] at h; cases h), (fun _ _ h => by rw [hR] at h; cases h)⟩,
-        fun df us hdf hlen hok => hdf.elim
-          (fun ho =>
-            (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).2.2.1)
-          fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
-            ⟨(fun _ _ h => by rw [hL] at h; cases h), (fun _ _ h => by rw [hR] at h; cases h)⟩,
-        fun df us hdf hlen hok => hdf.elim
-          (fun ho =>
-            (hLiftI df us (by rw [addInduct_prefix_defeqs] at ho; exact ho) hlen hok).2.2.2)
-          fun hm => let ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hLam df hm
-            ⟨(fun _ h => by rw [hL] at h; cases h), (fun _ h => by rw [hR] at h; cases h)⟩,
-        fun c uv0 val0 ty0 us hdf hok => by
-          rcases hdf with hdfOld | hmem
-          · rw [addInduct_prefix_defeqs] at hdfOld
-            have hne : env0.constants c ≠ none := fun h0 => by
-              have hl := (huses0.2 _ hdfOld).1; simp [VExpr.hasConst, h0] at hl
-            have hnotMem : c ∉ decl.allDeclaredNames :=
-              fun hm => hne (hwfb.wf.names_fresh c hm)
-            have h1 : ¬ (c ∈ decl.indNames ∨
-                ∃ a, a ∈ decl.types ∧ ∃ b, b ∈ a.ctors ∧ b.name = c) := fun hm =>
-              hnotMem (by
-                simp only [VInductDecl.allDeclaredNames, VInductDecl.indNames, List.mem_append,
-                  List.mem_map, List.mem_flatMap] at hm ⊢
-                rcases hm with hm | hm
-                · exact Or.inl (Or.inl hm)
-                · exact Or.inl (Or.inr hm))
-            have h2 : ¬ (∃ a, a ∈ decl.types ∧ a.name.mkRec = c) := fun hm =>
-              hnotMem (by
-                simp only [VInductDecl.allDeclaredNames, List.mem_append, List.mem_map]
-                exact Or.inr hm)
-            have hok0 : budC.okConst c us := by simpa [budC', addInductBudget, h1, h2] using hok
-            exact hOldD _ us hdfOld (hDefn0 c uv0 val0 ty0 us hdfOld hok0)
-          · obtain ⟨⟨_, _, hL⟩, _⟩ := hLam _ hmem; cases hL⟩
+  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, hu, hPi, hApp, hConst, hSort, hDefn, _, _⟩ :=
+    wfStd3CastB_to_cum_full_lam hwf
+  exact ⟨budSubC, budC, hC, hD, hDs, hwfC, hu, hPi, hApp, hConst, hSort, hDefn⟩
 
 /-! ## 2. `NoMultiFieldStruct`, `Std3DeclPolicy` Chains, & Pure Translation Lemmas -/
 
@@ -1385,6 +1638,8 @@ end
 /-! ## 3. Direct `#assert_std3` Axiom Hygiene Guards (100% Public Coverage) -/
 
 #assert_std3 DefnConstImpliesDefEqB
+#assert_std3 DefEqsConstHeaded
+#assert_std3 wfStd3CastB_to_cum_full_lam
 #assert_std3 wfStd3CastB_to_cum_full
 #assert_std3 NoMultiFieldStruct
 #assert_std3 trProj_false_of_noMultiFieldStruct

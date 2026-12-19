@@ -408,49 +408,48 @@ theorem tcDefEqStructCastBMetaCore_of_noEta_exact {InBound : Nat → Prop} {budS
   ctor_field_tele := fun hf he => by rw [hNoEta _ _ hf] at he; cases he
 
 /-- Cumulative-budget `TcDefEqStructCastBMetaCore` builder directly from ANY `WFStd3CastB` +
-`NoMultiFieldStruct lkenv` + `hasEta = false`! -/
+`NoMultiFieldStruct lkenv` + `hasEta = false`, discharging `DefEqsLamInvCastB` automatically under
+`DefEqsConstHeaded env` (ZERO unbounded `∀ budC` hypotheses!). -/
 theorem tcDefEqStructCastBMetaCore_of_wfStd3CastB_noEta {InBound : Nat → Prop}
     {budSub bud : VBudget} {env : Spec.VEnv}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv} {v : Nat → Nat}
     (hIB : InBoundWf InBound) (hwf : WFStd3CastB InBound budSub bud env oc)
     (hnm : NoMultiFieldStruct lkenv)
-    (hNoEta : ∀ sn iv, lkenv.find? sn = some (.inductInfo iv) → iv.hasEta = false)
-    (hLam : ∀ budC : VBudget,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      DefEqsLamInvCastB InBound budC env oc) :
+    (hNoEta : ∀ sn iv, lkenv.find? sn = some (.inductInfo iv) → iv.hasEta = false) :
     ∃ budSubC budC : VBudget,
       (∀ c us, bud.okConst c us → budC.okConst c us) ∧
       (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
       (∀ df us, budSub.okDefEq df us → budSubC.okDefEq df us) ∧
       WFStd3CastB InBound budSubC budC env oc ∧
-      TcDefEqStructCastBMetaCore InBound budC env oc lkenv v := by
-  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, hPi, hApp, hConst, hSort, _⟩ :=
-    wfStd3CastB_to_cum_full hwf
-  exact ⟨budSubC, budC, hC, hD, hDs, hwfC,
-    tcDefEqStructCastBMetaCore_of_noEta_exact hIB hwfC hPi hApp hConst hSort
-      (hLam budC hC hD) hnm hNoEta⟩
+      (DefEqsConstHeaded env → DefEqsLamInvCastB InBound budC env oc) ∧
+      (DefEqsLamInvCastB InBound budC env oc →
+        TcDefEqStructCastBMetaCore InBound budC env oc lkenv v) := by
+  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, hPi, hApp, hConst, hSort, _, hLamCH, _⟩ :=
+    wfStd3CastB_to_cum_full_lam hwf
+  exact ⟨budSubC, budC, hC, hD, hDs, hwfC, hLamCH, fun hLam =>
+    tcDefEqStructCastBMetaCore_of_noEta_exact hIB hwfC hPi hApp hConst hSort hLam hnm hNoEta⟩
 
-/-- Direct 13-rule `WFStd3B` → `TcDefEqStructCastBMetaCore` builder! -/
+/-- Direct 13-rule `WFStd3B` → `TcDefEqStructCastBMetaCore` builder, pinning
+`oc = (fun _ _ _ _ _ _ => False)` and `DefEqsLamInvCastB` automatically under
+`DefEqsConstHeaded env` (ZERO unbounded `∀ budC oc` hypotheses!). -/
 theorem tcDefEqStructCastBMetaCore_of_wfStd3B_noEta {InBound : Nat → Prop} {bud : VBudget}
     {env : Spec.VEnv} {lkenv : LkEnv} {v : Nat → Nat}
     (hIB : InBoundWf InBound) (hwf : WFStd3B InBound bud env)
     (hnm : NoMultiFieldStruct lkenv)
-    (hNoEta : ∀ sn iv, lkenv.find? sn = some (.inductInfo iv) → iv.hasEta = false)
-    (hLam : ∀ budC oc,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      DefEqsLamInvCastB InBound budC env oc) :
+    (hNoEta : ∀ sn iv, lkenv.find? sn = some (.inductInfo iv) → iv.hasEta = false) :
     ∃ budSubC budC oc,
       (∀ c us, bud.okConst c us → budC.okConst c us) ∧
       (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
       WFStd3CastB InBound budSubC budC env oc ∧
-      TcDefEqStructCastBMetaCore InBound budC env oc lkenv v := by
+      (DefEqsConstHeaded env → oc = (fun _ _ _ _ _ _ => False)) ∧
+      (DefEqsConstHeaded env → DefEqsLamInvCastB InBound budC env oc) ∧
+      (DefEqsLamInvCastB InBound budC env oc →
+        TcDefEqStructCastBMetaCore InBound budC env oc lkenv v) := by
   obtain ⟨oc, hwf1⟩ := wfStd3B_exists_oneCtor hwf
-  obtain ⟨budSubC, budC, hC, hD, _, hwfC, hm⟩ :=
-    tcDefEqStructCastBMetaCore_of_wfStd3CastB_noEta hIB
-      (wfStd3BOneCtor_to_wfStd3CastB hwf1) hnm hNoEta (fun budC hC hD => hLam budC oc hC hD)
-  exact ⟨budSubC, budC, oc, hC, hD, hwfC, hm⟩
+  obtain ⟨budSubC, budC, hC, hD, _, hwfC, _, hPi, hApp, hConst, hSort, _, hLamCH, hocF⟩ :=
+    wfStd3CastB_to_cum_full_lam (wfStd3BOneCtor_to_wfStd3CastB hwf1)
+  exact ⟨budSubC, budC, oc, hC, hD, hwfC, hocF, hLamCH, fun hLam =>
+    tcDefEqStructCastBMetaCore_of_noEta_exact hIB hwfC hPi hApp hConst hSort hLam hnm hNoEta⟩
 
 /-- **Full `TcDefEqStructCastBMeta` Master Builder via `DepthModel`**:
 unconditionally discharges **`pi_spine_bound`** (zero Church-Rosser, zero `CtxWF`!) directly from

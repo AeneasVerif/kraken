@@ -1129,6 +1129,13 @@ private theorem vBoolDecl_allDefEqs_eq :
 private theorem vBoolDecl_iotaDefEqs_eq :
     vBoolDecl.iotaDefEqs = [boolIotaFalseDf, boolIotaTrueDf] := rfl
 
+@[expose] def dBoolFalseVal : H.Val := H.pair (H.natVal 0) H.empty
+
+@[expose] def dBoolTrueVal : H.Val := H.pair (H.natVal 1) H.empty
+
+@[expose] def dBoolVal : H.Val :=
+  dType H false 0 (H.insert (dBoolFalseVal H) (H.singleton (dBoolTrueVal H))) (dBoolFalseVal H)
+
 /-- Add canonical `vBoolDecl` (`Bool`, `Bool.false`, `Bool.true`, `Bool.rec` + both iota rules!)
 to ANY `DEnvModel`! -/
 theorem dEnvModel_addBool {bud : VBudget} {env : Spec.VEnv} {M : VName → List Nat → H.Val}
@@ -1138,7 +1145,10 @@ theorem dEnvModel_addBool {bud : VBudget} {env : Spec.VEnv} {M : VName → List 
     {okInd : List Nat → Prop} :
     ∃ M', DEnvModel H (addInductBudget (InBound := InBound) bud vBoolDecl okInd)
       (vBoolDecl.addInduct env) M' ∧
-      (∀ c us, (env.constants c).isNone = false → M' c us = M c us) := by
+      (∀ c us, (env.constants c).isNone = false → M' c us = M c us) ∧
+      M' vNameBool [] = dBoolVal H ∧
+      M' vNameBoolFalse [] = dBoolFalseVal H ∧
+      M' vNameBoolTrue [] = dBoolTrueVal H := by
   have hG1 := H.groth_U 1 (Nat.le_refl 1) H.inBound_one
   let bF : H.Val := H.pair (H.natVal 0) H.empty
   let bT : H.Val := H.pair (H.natVal 1) H.empty
@@ -1221,7 +1231,8 @@ theorem dEnvModel_addBool {bud : VBudget} {env : Spec.VEnv} {M : VName → List 
       dApp_dLam H (by
         rw [effCar_dType H hdtB]; exact H.mem_insert.mpr (Or.inr (H.mem_singleton.mpr rfl))),
       ite_eq_right hbFT.symm]
-  refine ⟨M', ⟨fun c ci us hc hl hok => ?_, fun df us hd hl hok => ?_⟩, hag⟩
+  refine ⟨M', ⟨fun c ci us hc hl hok => ?_, fun df us hd hl hok => ?_⟩, hag,
+    hMB [], hMF [], hMT []⟩
   · rw [vBoolDecl_constants_eq] at hc
     by_cases hR : c = vNameBool.mkRec
     · subst hR; simp only [↓reduceIte, Option.some.injEq] at hc; subst hc
@@ -1729,6 +1740,221 @@ theorem dEnvModel_addNat {bud : VBudget} {env : Spec.VEnv} {M : VName → List N
           List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ] using
           ⟨hEq, hEq.symm ▸ hMem⟩
 
+private def punitRecTyV : VExpr :=
+  .forallE (.forallE (.const vNamePUnit [.param 1]) (.sort (.param 0)))
+    (.forallE (.app (.bvar 0) (.const vNamePUnitUnit [.param 1]))
+      (.forallE (.const vNamePUnit [.param 1]) (.app (.bvar 2) (.bvar 0))))
+
+private def punitIotaDf : VDefEq :=
+  ⟨2,
+   .lam (.forallE (.const vNamePUnit [.param 1]) (.sort (.param 0)))
+     (.lam (.app (.bvar 0) (.const vNamePUnitUnit [.param 1]))
+       (.app (.app (.app (.const vNamePUnit.mkRec [.param 0, .param 1]) (.bvar 1)) (.bvar 0))
+         (.const vNamePUnitUnit [.param 1]))),
+   .lam (.forallE (.const vNamePUnit [.param 1]) (.sort (.param 0)))
+     (.lam (.app (.bvar 0) (.const vNamePUnitUnit [.param 1])) (.bvar 0)),
+   .forallE (.forallE (.const vNamePUnit [.param 1]) (.sort (.param 0)))
+     (.forallE (.app (.bvar 0) (.const vNamePUnitUnit [.param 1]))
+       (.app (.bvar 1) (.const vNamePUnitUnit [.param 1])))⟩
+
+private def punitEtaDf : VDefEq :=
+  ⟨1,
+   .lam (.const vNamePUnit [.param 0]) (.bvar 0),
+   .lam (.const vNamePUnit [.param 0]) (.const vNamePUnitUnit [.param 0]),
+   .forallE (.const vNamePUnit [.param 0]) (.const vNamePUnit [.param 0])⟩
+
+private def punitUnitDf : VDefEq :=
+  ⟨1,
+   .lam (.const vNamePUnit [.param 0]) (.lam (.const vNamePUnit [.param 0]) (.bvar 1)),
+   .lam (.const vNamePUnit [.param 0]) (.lam (.const vNamePUnit [.param 0]) (.bvar 0)),
+   .forallE (.const vNamePUnit [.param 0])
+     (.forallE (.const vNamePUnit [.param 0]) (.const vNamePUnit [.param 0]))⟩
+
+private theorem vPUnitDecl_allDefEqs_eq :
+    vPUnitDecl.allDefEqs = [punitIotaDf, punitEtaDf, punitUnitDf] := rfl
+
+private theorem vPUnitDecl_iotaDefEqs_eq :
+    vPUnitDecl.iotaDefEqs = [punitIotaDf] := rfl
+
+private theorem vPUnitDecl_structEtaDefEq_eq :
+    vPUnitDecl.structEtaDefEq? = some punitEtaDf := by
+  simp [VInductDecl.structEtaDefEq?, vPUnitDecl, VInductDecl.isNonRecStruct,
+    VInductDecl.isRec, VInductDecl.indLvls, VLevel.params, VInductDecl.numParams,
+    VExpr.apps, VExpr.bvars, VExpr.lams, VExpr.foralls, mkStructProjs, punitEtaDf]
+
+private theorem vPUnitDecl_unitEqDefEq_eq :
+    vPUnitDecl.unitEqDefEq? = some punitUnitDf := rfl
+
+/-- Add universe-polymorphic `vPUnitDecl` (`PUnit.{u}`, `PUnit.unit.{u}`, `PUnit.rec.{v, u}` +
+iota, struct-η, and unit-like equality rules!) to ANY `DEnvModel`! -/
+theorem dEnvModel_addPUnit {bud : VBudget} {env : Spec.VEnv} {M : VName → List Nat → H.Val}
+    (huses : EnvUsesOnlyDeclared env) (hM : DEnvModel H bud env M)
+    (hfP : env.constants vNamePUnit = none) (hfU : env.constants vNamePUnitUnit = none)
+    (hfR : env.constants vNamePUnit.mkRec = none)
+    {okInd : List Nat → Prop}
+    (hokIB : ∀ us, okInd us → InBound (us.getD 0 0 + 1)) :
+    ∃ M', DEnvModel H (addInductBudget (InBound := InBound) bud vPUnitDecl okInd)
+      (vPUnitDecl.addInduct env) M' ∧
+      (∀ c us, (env.constants c).isNone = false → M' c us = M c us) := by
+  let tyP : H.Val := dUnit H
+  let ptP : H.Val := dDefault H
+  have hcarP : effCar H tyP = H.singleton ptP := effCar_dType H (isDType_dUnit H)
+  have hptMem : H.mem ptP (effCar H tyP) := hcarP ▸ H.mem_singleton.mpr rfl
+  let recVal (u : Nat) : H.Val :=
+    @dite _ (InBound u) (Classical.propDecidable _)
+      (fun hu =>
+        dLam H (dPi H tyP (fun _ => dU H u hu)) fun mot =>
+          dLam H (dApp H mot ptP) fun cu =>
+            dLam H tyP fun _ => cu)
+      (fun _ => dDefault H)
+  let M' : VName → List Nat → H.Val := fun c us =>
+    if c = vNamePUnit then tyP
+    else if c = vNamePUnitUnit then ptP
+    else if c = vNamePUnit.mkRec then recVal (us.getD 0 0)
+    else M c us
+  have hnePU : vNamePUnit ≠ vNamePUnitUnit := VName.mkStr1_ne_mkStr2 "PUnit" "PUnit" "unit"
+  have hnePR : vNamePUnit ≠ vNamePUnit.mkRec := VName.mkStr1_ne_mkStr2 "PUnit" "PUnit" "rec"
+  have hneUR : vNamePUnitUnit ≠ vNamePUnit.mkRec := VName.mkStr2_ne_of_snd_ne (by decide)
+  have hag : ∀ c us, (env.constants c).isNone = false → M' c us = M c us := fun c us hc => by
+    have h1 : c ≠ vNamePUnit := fun h => by rw [h, hfP] at hc; cases hc
+    have h2 : c ≠ vNamePUnitUnit := fun h => by rw [h, hfU] at hc; cases hc
+    have h3 : c ≠ vNamePUnit.mkRec := fun h => by rw [h, hfR] at hc; cases hc
+    simp [M', h1, h2, h3]
+  have hMP : ∀ us, M' vNamePUnit us = tyP := fun _ => by simp [M']
+  have hMU : ∀ us, M' vNamePUnitUnit us = ptP := fun _ => by simp [M', hnePU.symm]
+  have hMR : ∀ us, M' vNamePUnit.mkRec us = recVal (us.getD 0 0) := fun _ => by
+    simp [M', hnePR.symm, hneUR.symm]
+  have hConsts : ∀ c, (vPUnitDecl.addInduct env).constants c =
+      if c = vNamePUnit.mkRec then some ⟨2, punitRecTyV⟩
+      else if c = vNamePUnitUnit then some ⟨1, .const vNamePUnit [.param 0]⟩
+      else if c = vNamePUnit then some ⟨1, .sort (.succ (.param 0))⟩
+      else env.constants c := fun _ => rfl
+  have hRecTyMem : ∀ (u : Nat) (hu : InBound u),
+      H.mem (recVal u)
+        (effCar H (dPi H (dPi H tyP (fun _ => dU H u hu)) fun mot =>
+          dPi H (dApp H mot ptP) fun _ =>
+            dPi H tyP fun x => dApp H mot x)) := by
+    intro u hu; simp only [recVal, dite_eq_left hu]
+    refine dLam_mem_dPi H fun mot _ => dLam_mem_dPi H fun cu hcu => dLam_mem_dPi H fun x hx => ?_
+    have hxeq : x = ptP := H.mem_singleton.mp (hcarP ▸ hx)
+    simpa [hxeq] using hcu
+  have hRecEq : ∀ (u : Nat) (hu : InBound u) (mot cu : H.Val),
+      H.mem mot (effCar H (dPi H tyP (fun _ => dU H u hu))) →
+      H.mem cu (effCar H (dApp H mot ptP)) →
+      dApp H (dApp H (dApp H (recVal u) mot) cu) ptP = cu := by
+    intro u hu mot cu hm hcu; simp only [recVal, dite_eq_left hu]
+    rw [dApp_dLam H hm, dApp_dLam H hcu, dApp_dLam H hptMem]
+  refine ⟨M', ⟨fun c ci us hc hl hok => ?_, fun df us hd hl hok => ?_⟩, hag⟩
+  · rw [hConsts] at hc
+    by_cases hR : c = vNamePUnit.mkRec
+    · subst hR; simp only [↓reduceIte, Option.some.injEq] at hc; subst hc
+      have hu : InBound (us.getD 0 0) := by
+        have hok' : (addInductBudget (InBound := InBound) bud vPUnitDecl okInd).okConst
+            vNamePUnit.mkRec us := hok
+        simp only [addInductBudget, VInductDecl.indNames, vPUnitDecl, List.map_cons, List.map_nil,
+          List.flatMap_cons, List.flatMap_nil, List.append_nil, List.contains_eq_mem,
+          List.mem_cons, List.not_mem_nil, or_false, decide_eq_true_eq,
+          hnePR.symm, hneUR.symm, ↓reduceIte, elimUnivOfRec] at hok'
+        simpa [List.getD] using hok'.2
+      rw [hMR]
+      simpa only [punitRecTyV, dEval, VLevel.eval, dSort_pos H hu, hMP, hMU,
+        List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ] using
+        hRecTyMem (us.getD 0 0) hu
+    · simp only [hR, ↓reduceIte] at hc
+      by_cases hU : c = vNamePUnitUnit
+      · subst hU; simp only [↓reduceIte, Option.some.injEq] at hc; subst hc
+        rw [hMU]; simpa only [dEval, hMP] using hptMem
+      · simp only [hU, ↓reduceIte] at hc
+        by_cases hP : c = vNamePUnit
+        · subst hP; simp only [↓reduceIte, Option.some.injEq] at hc; subst hc
+          have hokInd : okInd us := by
+            have hok' : (addInductBudget (InBound := InBound) bud vPUnitDecl okInd).okConst
+                vNamePUnit us := hok
+            simpa [addInductBudget, VInductDecl.indNames, vPUnitDecl] using hok'
+          have hu1 : InBound (us.getD 0 0 + 1) := hokIB us hokInd
+          rw [hMP, dEval_sort_pos H M' _ [] (.succ (.param 0))
+            (by simpa [VLevel.eval] using hu1)]
+          dsimp only [VLevel.eval]; rw [effCar_dU H (us.getD 0 0 + 1) hu1]
+          exact dUnit_mem_dUCar H (Nat.succ_le_succ (Nat.zero_le _)) hu1
+        · simp only [hP, ↓reduceIte] at hc
+          have hok0 : bud.okConst c us := by
+            simpa [addInductBudget, VInductDecl.indNames, vPUnitDecl, hP, hU, hR] using hok
+          rw [hag c us (by simp [hc]), dEval_hasConst_false H (huses.1 c ci hc) hag]
+          exact hM.consts_ok c ci us hc hl hok0
+  · rcases hd with hdOld | hmem
+    · rw [addInduct_prefix_defeqs] at hdOld
+      have hnotIota : df ∉ vPUnitDecl.iotaDefEqs := fun hm => by
+        rw [vPUnitDecl_iotaDefEqs_eq] at hm
+        simp only [List.mem_singleton] at hm; subst hm
+        have hu := (huses.2 punitIotaDf hdOld).1
+        simp [punitIotaDf, VExpr.hasConst, hfP, hfU, hfR] at hu
+      have hnotEta : vPUnitDecl.structEtaDefEq? ≠ some df := fun hm => by
+        rw [vPUnitDecl_structEtaDefEq_eq] at hm
+        injection hm with heq; subst heq
+        have hu := (huses.2 punitEtaDf hdOld).1
+        simp [punitEtaDf, VExpr.hasConst, hfP] at hu
+      have hnotUnit : vPUnitDecl.unitEqDefEq? ≠ some df := fun hm => by
+        rw [vPUnitDecl_unitEqDefEq_eq] at hm
+        injection hm with heq; subst heq
+        have hu := (huses.2 punitUnitDf hdOld).1
+        simp [punitUnitDf, VExpr.hasConst, hfP] at hu
+      have hKNone : vPUnitDecl.kDefEq? = none := rfl
+      have hProjNil : vPUnitDecl.projRedDefEqs = [] := rfl
+      have hok0 : bud.okDefEq df us := by
+        have hok' : (addInductBudget (InBound := InBound) bud vPUnitDecl okInd).okDefEq df us := hok
+        simp only [addInductBudget, Option.mem_toList, hKNone, hProjNil, List.not_mem_nil,
+          hnotIota, hnotEta, hnotUnit, or_self, ↓reduceIte] at hok'
+        exact hok'
+      have hu := huses.2 df hdOld
+      dsimp only; rw [dEval_hasConst_false H hu.1 hag, dEval_hasConst_false H hu.2.1 hag,
+        dEval_hasConst_false H hu.2.2 hag]
+      exact hM.defeqs_ok df us hdOld hl hok0
+    · rw [vPUnitDecl_allDefEqs_eq] at hmem
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl | rfl
+      · have hmemI : punitIotaDf ∈ vPUnitDecl.iotaDefEqs := by
+          rw [vPUnitDecl_iotaDefEqs_eq]; exact List.mem_cons_self
+        have hu : InBound (us.getD 0 0) := by
+          have hok' : (addInductBudget (InBound := InBound) bud vPUnitDecl okInd).okDefEq
+              punitIotaDf us := hok
+          dsimp only [addInductBudget] at hok'
+          rw [ite_eq_left (Or.inl hmemI)] at hok'
+          simpa [elimUnivOfRec, vPUnitDecl, List.getD] using hok'.2
+        dsimp only [punitIotaDf]
+        have hEq :
+            dLam H (dPi H tyP fun _ => dU H (us.getD 0 0) hu) (fun mot =>
+              dLam H (dApp H mot ptP) fun cu =>
+                dApp H (dApp H (dApp H (recVal (us.getD 0 0)) mot) cu) ptP) =
+            dLam H (dPi H tyP fun _ => dU H (us.getD 0 0) hu) (fun mot =>
+              dLam H (dApp H mot ptP) fun cu => cu) :=
+          dLam_congr H fun mot hm =>
+            dLam_congr H fun cu hcu => hRecEq (us.getD 0 0) hu mot cu hm hcu
+        have hMem : H.mem
+            (dLam H (dPi H tyP fun _ => dU H (us.getD 0 0) hu) fun mot =>
+              dLam H (dApp H mot ptP) fun cu => cu)
+            (effCar H (dPi H (dPi H tyP fun _ => dU H (us.getD 0 0) hu) fun mot =>
+              dPi H (dApp H mot ptP) fun _ => dApp H mot ptP)) :=
+          dLam_mem_dPi H fun _ _ => dLam_mem_dPi H fun _ hcu => hcu
+        simpa only [dEval, VLevel.eval, dSort_pos H hu, hMP, hMU, hMR, List.map_cons,
+          List.map_nil, List.getD_cons_zero, List.getD_cons_succ] using ⟨hEq, hEq.symm ▸ hMem⟩
+      · dsimp only [punitEtaDf]
+        have hEq : dLam H tyP (fun x => x) = dLam H tyP (fun _ => ptP) :=
+          dLam_congr H fun x hx => H.mem_singleton.mp (hcarP ▸ hx)
+        have hMem : H.mem (dLam H tyP fun x => x) (effCar H (dPi H tyP fun _ => tyP)) :=
+          dLam_mem_dPi H fun _ hx => hx
+        simpa only [dEval, VLevel.eval, hMP, hMU, List.map_cons, List.map_nil,
+          List.getD_cons_zero] using ⟨hEq, hMem⟩
+      · dsimp only [punitUnitDf]
+        have hEq : dLam H tyP (fun x => dLam H tyP fun _ => x) =
+            dLam H tyP (fun _ => dLam H tyP fun y => y) :=
+          dLam_congr H fun x hx => dLam_congr H fun y hy =>
+            (H.mem_singleton.mp (hcarP ▸ hx)).trans (H.mem_singleton.mp (hcarP ▸ hy)).symm
+        have hMem : H.mem (dLam H tyP fun x => dLam H tyP fun _ => x)
+            (effCar H (dPi H tyP fun _ => dPi H tyP fun _ => tyP)) :=
+          dLam_mem_dPi H fun _ hx => dLam_mem_dPi H fun _ _ => hx
+        simpa only [dEval, VLevel.eval, hMP, List.map_cons, List.map_nil,
+          List.getD_cons_zero] using ⟨hEq, hMem⟩
+
 /-- Concrete `Sort 0..8` `pi_spine_bound` specialization at `boundedHierarchy8` (`<= std3`,
 `0` extra axioms, `0` Church-Rosser, `0` `CtxWF`!). -/
 theorem pi_spine_bound_bounded8_of_dEnvModel {bud : VBudget} {env : Spec.VEnv}
@@ -1824,8 +2050,12 @@ end
 #assert_std3 dEnvModel_mono_bud
 #assert_std3 dEnvModel_addConst_fresh
 #assert_std3 dEnvModel_addDefn
+#assert_std3 dBoolFalseVal
+#assert_std3 dBoolTrueVal
+#assert_std3 dBoolVal
 #assert_std3 dEnvModel_addBool
 #assert_std3 dEnvModel_addNat
+#assert_std3 dEnvModel_addPUnit
 #assert_std3 pi_spine_bound_bounded8_of_dEnvModel
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDepth

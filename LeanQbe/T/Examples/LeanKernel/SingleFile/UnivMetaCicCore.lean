@@ -37,8 +37,10 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
    - `proj_congr`: **100% unconditionally discharged** on every `NoMultiFieldStruct` environment
      (strictly generalizing `noStruct`: covers `{}`, `Eq`, `Quot`, `Nat`, `Bool`, `PUnit`,
      `False`, `True`, `defn`, `thm`, `ax`), and from pointwise `TrProjCohB` in general!
-3. **Six `0`-Hypothesis Counterexamples (`obstruct_*`)**:
-   - `obstruct_trEnvCastB_not_trEnv'`, `obstruct_trEnvCastB_not_safe_defns`,
+3. **Seven Counterexamples (`obstruct_*`: 6 zero-hypothesis + 1 under `UnboundedUnivModel`)**:
+   - `obstruct_trEnvCastB_to_trEnv'_implies_prop_in_prop` (`0` hyps) &
+     `obstruct_trEnvCastB_not_trEnv'` (under `UnboundedUnivModel`),
+   - `obstruct_trEnvCastB_not_safe_defns`,
    - `obstruct_wfStd3CastB_nat_lit_ty`, `obstruct_wfStd3CastB_nat_const_of_succ`,
    - `obstruct_wfStd3CastB_str_lit_ty`, `obstruct_wfStd3CastB_bool_true_no_us`.
 -/
@@ -499,8 +501,10 @@ theorem sfUnifiedCicMeta_of_wfStd3CastB_exact {InBound : Nat → Prop} {budSub b
       delta_defn_castB_of_trEnvCastB hmE htrEnv hConst hLam hDefnBud hSafe hNoLP hfind hlen hus hT }
 
 /-- Cumulative-budget master builder for `SfUnifiedCicMeta` directly from ANY `WFStd3CastB` +
-`TrEnvCastB` via `wfStd3CastB_to_cum_full` (discharging `castMeta`, `defEqs_const_inv`, AND
-`DefnConstImpliesDefEqB` automatically!). -/
+`TrEnvCastB` via `wfStd3CastB_to_cum_full_lam`: discharges `castMeta`, `defEqs_const_inv`, AND
+`DefnConstImpliesDefEqB` unconditionally, discharges `DefEqsLamInvCastB` automatically under
+`DefEqsConstHeaded env`, and discharges `nat_succ_arg_ty` automatically whenever
+`env.constants vNameNatSucc = none` — with ZERO unbounded `∀ budC` hypotheses! -/
 theorem sfUnifiedCicMeta_of_wfStd3CastB {InBound : Nat → Prop} {budSub bud : VBudget}
     {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
     (hIB : InBoundWf InBound)
@@ -508,31 +512,32 @@ theorem sfUnifiedCicMeta_of_wfStd3CastB {InBound : Nat → Prop} {budSub bud : V
     (hTrEnv' : TrEnv' lkenv env)
     (hSafe : ∀ nm dv, lkenv.findDefn? nm = some dv → dv.safety = .safeDef)
     (hLit : StdLitPreludeOk bud env)
-    (hNoLP : ∀ nm dv, lkenv.find? nm = some (.defnInfo dv) → lkExprNoLetProj dv.value)
-    (hLam : ∀ budC : VBudget,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      DefEqsLamInvCastB InBound budC env oc)
-    (hSuccArg : ∀ budC : VBudget,
-      (∀ c us, bud.okConst c us → budC.okConst c us) →
-      (∀ df us, bud.okDefEq df us → budC.okDefEq df us) →
-      ∀ {U v Γ a A},
-        HasTypeCastB InBound budC env oc U v Γ (.app vNatSucc a) A →
-        HasTypeCastB InBound budC env oc U v Γ a (.const vNameNat [])) :
+    (hNoLP : ∀ nm dv, lkenv.find? nm = some (.defnInfo dv) → lkExprNoLetProj dv.value) :
     ∃ budSubC budC : VBudget,
       (∀ c us, bud.okConst c us → budC.okConst c us) ∧
       (∀ df us, bud.okDefEq df us → budC.okDefEq df us) ∧
       (∀ df us, budSub.okDefEq df us → budSubC.okDefEq df us) ∧
       WFStd3CastB InBound budSubC budC env oc ∧
-      SfUnifiedCicMeta InBound budC env oc lkenv := by
-  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, hPi, hApp, hConst, hSort, hDefnBud⟩ :=
-    wfStd3CastB_to_cum_full htrEnv.wf_cast
+      (DefEqsConstHeaded env → DefEqsLamInvCastB InBound budC env oc) ∧
+      (env.constants vNameNatSucc = none →
+        ∀ {U v Γ a A},
+          HasTypeCastB InBound budC env oc U v Γ (.app vNatSucc a) A →
+          HasTypeCastB InBound budC env oc U v Γ a (.const vNameNat [])) ∧
+      (DefEqsLamInvCastB InBound budC env oc →
+        (∀ {U v Γ a A},
+          HasTypeCastB InBound budC env oc U v Γ (.app vNatSucc a) A →
+          HasTypeCastB InBound budC env oc U v Γ a (.const vNameNat [])) →
+        SfUnifiedCicMeta InBound budC env oc lkenv) := by
+  obtain ⟨budSubC, budC, hC, hD, hDs, hwfC, _, hPi, hApp, hConst, hSort, hDefnBud, hLamCH, _⟩ :=
+    wfStd3CastB_to_cum_full_lam htrEnv.wf_cast
   have htrC : TrEnvCastB InBound budSubC budC env oc lkenv :=
     ⟨hwfC, htrEnv.consts_tr, htrEnv.quot_tr, htrEnv.defns_tr⟩
-  exact ⟨budSubC, budC, hC, hD, hDs, hwfC,
-    sfUnifiedCicMeta_of_wfStd3CastB_exact hIB htrC hPi hApp hConst hSort
-      (hLam budC hC hD) hDefnBud hTrEnv' hSafe (stdLitPreludeOk_mono hC hLit)
-      (hSuccArg budC hC hD) hNoLP⟩
+  exact ⟨budSubC, budC, hC, hD, hDs, hwfC, hLamCH,
+    fun hNoS {_ _ _ _ _} h =>
+      nat_succ_arg_ty_of_absent hwfC.closed hApp hConst hwfC.curIdx_lt hNoS h,
+    fun hLam hSuccArg =>
+      sfUnifiedCicMeta_of_wfStd3CastB_exact hIB htrC hPi hApp hConst hSort
+        hLam hDefnBud hTrEnv' hSafe (stdLitPreludeOk_mono hC hLit) hSuccArg hNoLP⟩
 
 /-- Exact-budget `TcDeltaCastMeta` (3/3 fields) on ANY `NoMultiFieldStruct lkenv`! -/
 theorem tcDeltaCastMeta_of_noMultiFieldStruct_exact {InBound : Nat → Prop} {budSub bud : VBudget}
@@ -580,7 +585,7 @@ theorem tcDeltaCastMeta_of_wfStd3B_noMultiFieldStruct {InBound : Nat → Prop} {
     (fun _ _ _ _ _ {_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _} htrPT _ _ _ _ =>
       False.elim (trProj_false_of_noMultiFieldStruct hnm htrPT))
 
-/-! ## 3. Zero-Hypothesis Counterexamples (`obstruct_*`) -/
+/-! ## 3. Seven Counterexamples (`obstruct_*`: 6 Zero-Hypothesis + 1 Under `UnboundedUnivModel`) -/
 
 private def obsFooName : LkName := .num .anonymous 701
 @[expose] def obsFalseEncV : VExpr := .forallE (.sort .zero) (.bvar 0)
