@@ -1071,6 +1071,87 @@ theorem ldursh_encodings_ok (w : RegWidth) : ldStUrOk .instr_ldursh 1 (sxOpc w) 
 
 theorem ldursw_encodings_ok : ldStUrOk .instr_ldursw 2 2 = true := by decide +kernel
 
+/-- A byte, halfword or sign-extending load or store (immediate) encoding is one of its three
+classes' words. -/
+theorem ldStImmEnc_mem {mw : MemWidth} {clsU clsPre clsPost : Cls} {opc : BitVec 2} {rt : BitVec 5}
+    {base : RegOrSp .W64} {ix : Option Index} {off : Int64} {e : Enc}
+    (he : e ∈ ldStImmEnc mw clsU clsPre clsPost opc rt base ix off) :
+    (∃ imm12, e = ⟨clsU, ldStUoffWord mw.sizeField opc imm12 (regField base) rt⟩) ∨
+    (∃ imm9, e = ⟨clsPre, ldStIdxWord mw.sizeField opc imm9 1 (regField base) rt⟩) ∨
+    (∃ imm9, e = ⟨clsPost, ldStIdxWord mw.sizeField opc imm9 0 (regField base) rt⟩) := by
+  cases ix with
+  | none => exact .inl (ldStUoffEnc_mem he)
+  | some ix =>
+    cases ix with
+    | Pre => exact .inr (.inl (ldStIdxEnc_mem he))
+    | Post => exact .inr (.inr (ldStIdxEnc_mem he))
+
+/-- The bits of a load or store (unsigned offset) word its offset and registers do not set. -/
+theorem ldStUoff_fixed' (size opc : BitVec 2) (imm12 : BitVec 12) (rn rt : BitVec 5) :
+    ldStUoffWord size opc imm12 rn rt &&& 0xffc00000#32 =
+      0x39000000#32 ||| (size.setWidth 32 <<< 30) ||| (opc.setWidth 32 <<< 22) := by
+  ext i hi
+  simp only [ldStUoffWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_or,
+    BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- The bits of a load or store (pre- or post-indexed) word its offset and registers do not set. -/
+theorem ldStIdx_fixed' (size opc : BitVec 2) (imm9 : BitVec 9) (pre : BitVec 1) (rn rt : BitVec 5) :
+    ldStIdxWord size opc imm9 pre rn rt &&& 0xffe00c00#32 =
+      0x38000400#32 ||| (size.setWidth 32 <<< 30) ||| (opc.setWidth 32 <<< 22) |||
+        (pre.setWidth 32 <<< 11) := by
+  ext i hi
+  simp only [ldStIdxWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_or,
+    BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- No encoding outside `cls` matches the fixed bits of a load or store (unsigned offset). -/
+def uoffOk (cls : Cls) (size opc : BitVec 2) : Bool :=
+  Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffc00000#32 &&&
+        (enc.value ^^^ (0x39000000#32 ||| (size.setWidth 32 <<< 30) ||| (opc.setWidth 32 <<< 22))) != 0 ||
+      enc.name ∈ (Cls.encodings cls).map (·.name))
+
+/-- No encoding outside `cls` matches the fixed bits of a load or store (pre- or post-indexed). -/
+def idxOk (cls : Cls) (size opc : BitVec 2) (pre : BitVec 1) : Bool :=
+  Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe00c00#32 &&&
+        (enc.value ^^^ (0x38000400#32 ||| (size.setWidth 32 <<< 30) ||| (opc.setWidth 32 <<< 22) |||
+          (pre.setWidth 32 <<< 11))) != 0 ||
+      enc.name ∈ (Cls.encodings cls).map (·.name))
+
+theorem ldrb_imm_ok : uoffOk .instr_ldrb_imm_iclass_unsigned_offset 0 1 = true ∧
+    idxOk .instr_ldrb_imm_iclass_pre_index 0 1 1 = true ∧
+    idxOk .instr_ldrb_imm_iclass_post_index 0 1 0 = true := by decide +kernel
+
+theorem strb_imm_ok : uoffOk .instr_strb_imm_iclass_unsigned_offset 0 0 = true ∧
+    idxOk .instr_strb_imm_iclass_pre_index 0 0 1 = true ∧
+    idxOk .instr_strb_imm_iclass_post_index 0 0 0 = true := by decide +kernel
+
+theorem ldrh_imm_ok : uoffOk .instr_ldrh_imm_iclass_unsigned_offset 1 1 = true ∧
+    idxOk .instr_ldrh_imm_iclass_pre_index 1 1 1 = true ∧
+    idxOk .instr_ldrh_imm_iclass_post_index 1 1 0 = true := by decide +kernel
+
+theorem strh_imm_ok : uoffOk .instr_strh_imm_iclass_unsigned_offset 1 0 = true ∧
+    idxOk .instr_strh_imm_iclass_pre_index 1 0 1 = true ∧
+    idxOk .instr_strh_imm_iclass_post_index 1 0 0 = true := by decide +kernel
+
+theorem ldrsb_imm_ok (w : RegWidth) : uoffOk .instr_ldrsb_imm_iclass_unsigned_offset 0 (sxOpc w) = true ∧
+    idxOk .instr_ldrsb_imm_iclass_pre_index 0 (sxOpc w) 1 = true ∧
+    idxOk .instr_ldrsb_imm_iclass_post_index 0 (sxOpc w) 0 = true := by cases w <;> decide +kernel
+
+theorem ldrsh_imm_ok (w : RegWidth) : uoffOk .instr_ldrsh_imm_iclass_unsigned_offset 1 (sxOpc w) = true ∧
+    idxOk .instr_ldrsh_imm_iclass_pre_index 1 (sxOpc w) 1 = true ∧
+    idxOk .instr_ldrsh_imm_iclass_post_index 1 (sxOpc w) 0 = true := by cases w <;> decide +kernel
+
+theorem ldrsw_imm_ok : uoffOk .instr_ldrsw_imm_iclass_unsigned_offset 2 2 = true ∧
+    idxOk .instr_ldrsw_imm_iclass_pre_index 2 2 1 = true ∧
+    idxOk .instr_ldrsw_imm_iclass_post_index 2 2 0 = true := by decide +kernel
+
 /-! ### Multiply and divide -/
 
 theorem madd_fixed (sf : BitVec 1) (rm ra rn rd : BitVec 5) :
@@ -1433,6 +1514,34 @@ theorem decode_unique : DecodeUnique := by
   · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (ldursb_encodings_ok _) enc henc hm
   · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (ldursh_encodings_ok _) enc henc hm
   · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) ldursw_encodings_ok enc henc hm
+  · rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact unique_of (ldStUoff_fixed' ..) ldrb_imm_ok.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) ldrb_imm_ok.2.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) ldrb_imm_ok.2.2 enc henc hm
+  · rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact unique_of (ldStUoff_fixed' ..) strb_imm_ok.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) strb_imm_ok.2.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) strb_imm_ok.2.2 enc henc hm
+  · rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact unique_of (ldStUoff_fixed' ..) ldrh_imm_ok.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) ldrh_imm_ok.2.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) ldrh_imm_ok.2.2 enc henc hm
+  · rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact unique_of (ldStUoff_fixed' ..) strh_imm_ok.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) strh_imm_ok.2.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) strh_imm_ok.2.2 enc henc hm
+  · rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact unique_of (ldStUoff_fixed' ..) (ldrsb_imm_ok _).1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) (ldrsb_imm_ok _).2.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) (ldrsb_imm_ok _).2.2 enc henc hm
+  · rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact unique_of (ldStUoff_fixed' ..) (ldrsh_imm_ok _).1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) (ldrsh_imm_ok _).2.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) (ldrsh_imm_ok _).2.2 enc henc hm
+  · rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact unique_of (ldStUoff_fixed' ..) ldrsw_imm_ok.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) ldrsw_imm_ok.2.1 enc henc hm
+    · exact unique_of (ldStIdx_fixed' ..) ldrsw_imm_ok.2.2 enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1578,6 +1687,8 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   all_goals try (obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]; done)
+  all_goals try (rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+    simp [encoderClasses, Cls.name] <;> done)
   · simp at he
 
 end KrakenASL

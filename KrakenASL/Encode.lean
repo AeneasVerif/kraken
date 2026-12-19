@@ -405,6 +405,20 @@ def ldStUrEnc (cls : Cls) (size opc : BitVec 2) (rt : BitVec 5) (base : RegOrSp 
   if simm9Fits off then [⟨cls, ldStUrWord size opc (BitVec.ofInt 9 off.toInt) (regField base) rt⟩]
   else []
 
+/-- The encoding of a byte, halfword or sign-extending load or store of `mw` with an immediate
+offset: unsigned offset (`clsU`), pre-index (`clsPre`) or post-index (`clsPost`). -/
+def ldStImmEnc (mw : MemWidth) (clsU clsPre clsPost : Cls) (opc : BitVec 2) (rt : BitVec 5)
+    (base : RegOrSp .W64) : Option Index → Int64 → List Enc
+  | none, off => ldStUoffEnc mw clsU opc rt base off
+  | some .Pre, off => ldStIdxEnc mw clsPre opc rt base 1 off
+  | some .Post, off => ldStIdxEnc mw clsPost opc rt base 0 off
+
+/-- An immediate offset of an access of `mw` fits: the scaled unsigned field without writeback,
+the signed 9-bit field with it. -/
+def ldStImmFits (mw : MemWidth) : Option Index → Int64 → Bool
+  | none, off => uoffFits mw.bytes off
+  | some _, off => simm9Fits off
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -437,6 +451,9 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .LDR _ (.addr ⟨_, .imm ⟨_, _⟩⟩)⟩ | ⟨_, .STR _ ⟨_, .imm ⟨_, _⟩⟩⟩ => true
   | ⟨_, .LDUR _ _⟩ | ⟨_, .STUR _ _⟩ | ⟨_, .LDURB _ _⟩ | ⟨_, .STURB _ _⟩ | ⟨_, .LDURH _ _⟩ => true
   | ⟨_, .STURH _ _⟩ | ⟨_, .LDURSB _ _⟩ | ⟨_, .LDURSH _ _⟩ | ⟨_, .LDURSW _ _⟩ => true
+  | ⟨_, .LDRB _ ⟨_, .imm _⟩⟩ | ⟨_, .STRB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRH _ ⟨_, .imm _⟩⟩ => true
+  | ⟨_, .STRH _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .imm _⟩⟩ => true
+  | ⟨_, .LDRSW _ (.addr ⟨_, .imm _⟩)⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -478,6 +495,11 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDUR _ ⟨_, c⟩⟩ | ⟨_, .STUR _ ⟨_, c⟩⟩ | ⟨_, .LDURB _ ⟨_, c⟩⟩ | ⟨_, .STURB _ ⟨_, c⟩⟩
   | ⟨_, .LDURH _ ⟨_, c⟩⟩ | ⟨_, .STURH _ ⟨_, c⟩⟩ | ⟨_, .LDURSB _ ⟨_, c⟩⟩ | ⟨_, .LDURSH _ ⟨_, c⟩⟩
   | ⟨_, .LDURSW _ ⟨_, c⟩⟩ => simm9Fits (val c)
+  | ⟨_, .LDRB _ ⟨_, .imm ⟨c, ix⟩⟩⟩ | ⟨_, .STRB _ ⟨_, .imm ⟨c, ix⟩⟩⟩ => ldStImmFits .W8 ix (val c)
+  | ⟨_, .LDRH _ ⟨_, .imm ⟨c, ix⟩⟩⟩ | ⟨_, .STRH _ ⟨_, .imm ⟨c, ix⟩⟩⟩ => ldStImmFits .W16 ix (val c)
+  | ⟨_, .LDRSB _ ⟨_, .imm ⟨c, ix⟩⟩⟩ => ldStImmFits .W8 ix (val c)
+  | ⟨_, .LDRSH _ ⟨_, .imm ⟨c, ix⟩⟩⟩ => ldStImmFits .W16 ix (val c)
+  | ⟨_, .LDRSW _ (.addr ⟨_, .imm ⟨c, ix⟩⟩)⟩ => ldStImmFits .W32 ix (val c)
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -669,6 +691,27 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .LDURSB dst ⟨base, c⟩⟩ => ldStUrEnc .instr_ldursb 0 (sxOpc w) (zrField dst) base (val c)
   | ⟨w, .LDURSH dst ⟨base, c⟩⟩ => ldStUrEnc .instr_ldursh 1 (sxOpc w) (zrField dst) base (val c)
   | ⟨_, .LDURSW dst ⟨base, c⟩⟩ => ldStUrEnc .instr_ldursw 2 2 (zrField dst) base (val c)
+  | ⟨_, .LDRB dst ⟨base, .imm ⟨c, ix⟩⟩⟩ =>
+    ldStImmEnc .W8 .instr_ldrb_imm_iclass_unsigned_offset .instr_ldrb_imm_iclass_pre_index
+      .instr_ldrb_imm_iclass_post_index 1 (zrField dst) base ix (val c)
+  | ⟨_, .STRB src ⟨base, .imm ⟨c, ix⟩⟩⟩ =>
+    ldStImmEnc .W8 .instr_strb_imm_iclass_unsigned_offset .instr_strb_imm_iclass_pre_index
+      .instr_strb_imm_iclass_post_index 0 (zrField src) base ix (val c)
+  | ⟨_, .LDRH dst ⟨base, .imm ⟨c, ix⟩⟩⟩ =>
+    ldStImmEnc .W16 .instr_ldrh_imm_iclass_unsigned_offset .instr_ldrh_imm_iclass_pre_index
+      .instr_ldrh_imm_iclass_post_index 1 (zrField dst) base ix (val c)
+  | ⟨_, .STRH src ⟨base, .imm ⟨c, ix⟩⟩⟩ =>
+    ldStImmEnc .W16 .instr_strh_imm_iclass_unsigned_offset .instr_strh_imm_iclass_pre_index
+      .instr_strh_imm_iclass_post_index 0 (zrField src) base ix (val c)
+  | ⟨w, .LDRSB dst ⟨base, .imm ⟨c, ix⟩⟩⟩ =>
+    ldStImmEnc .W8 .instr_ldrsb_imm_iclass_unsigned_offset .instr_ldrsb_imm_iclass_pre_index
+      .instr_ldrsb_imm_iclass_post_index (sxOpc w) (zrField dst) base ix (val c)
+  | ⟨w, .LDRSH dst ⟨base, .imm ⟨c, ix⟩⟩⟩ =>
+    ldStImmEnc .W16 .instr_ldrsh_imm_iclass_unsigned_offset .instr_ldrsh_imm_iclass_pre_index
+      .instr_ldrsh_imm_iclass_post_index (sxOpc w) (zrField dst) base ix (val c)
+  | ⟨_, .LDRSW dst (.addr ⟨base, .imm ⟨c, ix⟩⟩)⟩ =>
+    ldStImmEnc .W32 .instr_ldrsw_imm_iclass_unsigned_offset .instr_ldrsw_imm_iclass_pre_index
+      .instr_ldrsw_imm_iclass_post_index 2 (zrField dst) base ix (val c)
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -695,6 +738,17 @@ def encoderClasses : List String :=
     "instr_ldr_imm_gen_iclass_pre_index", "instr_ldr_imm_gen_iclass_post_index",
     "instr_str_imm_gen_iclass_pre_index", "instr_str_imm_gen_iclass_post_index",
     "instr_ldur_gen", "instr_stur_gen", "instr_ldurb", "instr_sturb", "instr_ldurh", "instr_sturh",
-    "instr_ldursb", "instr_ldursh", "instr_ldursw"]
+    "instr_ldursb", "instr_ldursh", "instr_ldursw",
+    "instr_ldrb_imm_iclass_unsigned_offset", "instr_ldrb_imm_iclass_pre_index",
+    "instr_ldrb_imm_iclass_post_index", "instr_strb_imm_iclass_unsigned_offset",
+    "instr_strb_imm_iclass_pre_index", "instr_strb_imm_iclass_post_index",
+    "instr_ldrh_imm_iclass_unsigned_offset", "instr_ldrh_imm_iclass_pre_index",
+    "instr_ldrh_imm_iclass_post_index", "instr_strh_imm_iclass_unsigned_offset",
+    "instr_strh_imm_iclass_pre_index", "instr_strh_imm_iclass_post_index",
+    "instr_ldrsb_imm_iclass_unsigned_offset", "instr_ldrsb_imm_iclass_pre_index",
+    "instr_ldrsb_imm_iclass_post_index", "instr_ldrsh_imm_iclass_unsigned_offset",
+    "instr_ldrsh_imm_iclass_pre_index", "instr_ldrsh_imm_iclass_post_index",
+    "instr_ldrsw_imm_iclass_unsigned_offset", "instr_ldrsw_imm_iclass_pre_index",
+    "instr_ldrsw_imm_iclass_post_index"]
 
 end KrakenASL

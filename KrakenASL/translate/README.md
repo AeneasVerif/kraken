@@ -85,8 +85,8 @@ NZCV, PC and memory. `ARBITRARY` takes `aslref`'s choices on both sides.
 
 ### The hardware harness
 
-`lake exe kraken_asl_diff hw SEED COUNT` cycles through the 90 classes, so `COUNT` tests give each
-class `COUNT / 90`. Each test's word runs at the address the generator chose (`ADR`/`ADRP` see that
+`lake exe kraken_asl_diff hw SEED COUNT` cycles through the 111 classes, so `COUNT` tests give each
+class `COUNT / 111`. Each test's word runs at the address the generator chose (`ADR`/`ADRP` see that
 PC; the address is often the first or last word of a page), with a trapping landing pad (`brk`) at
 the next address and at a branch's target, so the PC at the trap tells taken from fall-through and
 the registers (X30 too) are compared. Register-indirect branches get a landing address in their
