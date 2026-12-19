@@ -615,32 +615,81 @@ generalizes `LkLctxScopeExtH` from head to any position `hs1 ++ cur :: hs2`, mat
     LkHandlesSafe H' S0 (hs1 ++ cur :: hs2) →
     LkHandlesSafe H' S0 (hs1 ++ cur' :: hs2)
 
+/-- Real-C0-provable joint-bag lctx scope-extension contract (`LkLctxPushBagSafeH H' S' cur cur'
+fv`): tightens the provably-false over-wide scope
+`LkLctxScopeExtPosH H' (HeapReach H' (fun p => S' p ∨ p = fv)) cur cur'` to the exact three
+drop-safety transitions needed when `fv` (`rc = 1`) and `cur'` (`rc = 1`) share a fresh `rc = 2`
+`fidp` outside pre-call `S'`:
+1. `LkLctxScopeExtPosH H' S' cur cur'` (swapping `cur ↦ cur'` when `fv` is absent),
+2. Joint drop with `fv` before `cur'`: `l1 ++ l2 ++ cur :: l3 ↦ l1 ++ fv :: l2 ++ cur' :: l3`,
+3. Joint drop with `cur'` before `fv`: `l1 ++ cur :: l2 ++ l3 ↦ l1 ++ cur' :: l2 ++ fv :: l3`,
+all with `S0 ⊆ S'` and `l1, l2, l3 ⊆ S'`! -/
+@[expose] def LkLctxPushBagSafeH (H' : LkHeapMap) (S' : BitVec 64 → Prop)
+    (cur cur' fv : BitVec 64) : Prop :=
+  LkLctxScopeExtPosH H' S' cur cur' ∧
+  (∀ (S0 : BitVec 64 → Prop) (l1 l2 l3 : List (BitVec 64)),
+    (∀ p, S0 p → S' p) → (∀ x ∈ l1 ++ l2 ++ l3, S' x) →
+    LkHandlesSafe H' S0 (l1 ++ l2 ++ cur :: l3) →
+    LkHandlesSafe H' S0 (l1 ++ fv :: l2 ++ cur' :: l3)) ∧
+  (∀ (S0 : BitVec 64 → Prop) (l1 l2 l3 : List (BitVec 64)),
+    (∀ p, S0 p → S' p) → (∀ x ∈ l1 ++ l2 ++ l3, S' x) →
+    LkHandlesSafe H' S0 (l1 ++ cur :: l2 ++ l3) →
+    LkHandlesSafe H' S0 (l1 ++ cur' :: l2 ++ fv :: l3))
+
 theorem freshOwnedBagH_push_lctx {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 → Prop}
     {rest : List (BitVec 64)} {cur fv cur' : BitVec 64}
     (hSsub : ∀ p, S p → S' p) (hownS : ∀ x ∈ cur :: rest, S' x)
     (hbag : FreshOwnedBagH H0 Hcur S (cur :: rest))
     (hfr : FreshOwnedH Hcur Hnext S' fv)
     (hfresh : cur' = cur ∨ ¬ HeapReach Hnext (fun p => S' p ∨ p = fv) cur')
-    (hExt : LkLctxScopeExtPosH Hnext (HeapReach Hnext (fun p => S' p ∨ p = fv)) cur cur') :
+    (hExt : LkLctxPushBagSafeH Hnext S' cur cur' fv) :
     FreshOwnedBagH H0 Hnext S (fv :: cur' :: rest) := by
   have hbag1 : FreshOwnedBagH H0 Hnext S (fv :: cur :: rest) :=
     freshOwnedBagH_push_fresh hSsub hownS hbag hfr
   rcases hfresh with rfl | hNotR
   · exact hbag1
-  · let Sr := HeapReach Hnext (fun p => S' p ∨ p = fv)
-    have hSubSr : ∀ p, S' p → Sr p := fun _ hp => TwoZoneReach.root (Or.inl hp)
-    have hFvSr : Sr fv := TwoZoneReach.root (Or.inr rfl)
-    have hNeFv : cur' ≠ fv := fun h => by subst h; exact hNotR hFvSr
+  · have hSubSr : ∀ p, S' p → HeapReach Hnext (fun q => S' q ∨ q = fv) p :=
+      fun _ hp => TwoZoneReach.root (Or.inl hp)
+    have hNeFv : cur' ≠ fv := fun h => by
+      subst h; exact hNotR (TwoZoneReach.root (Or.inr rfl))
     have hNotRest : cur' ∉ rest := fun h =>
       hNotR (hSubSr cur' (hownS cur' (List.mem_cons_of_mem cur h)))
     have hCntRest : rest.count cur' = 0 := List.count_eq_zero.mpr hNotRest
     refine ⟨hbag1.1, fun pre mid hsub S0 hs1 hs2 hfp0 hS0 hhs hSafe => ?_⟩
-    have hS0r : ∀ p, S0 p → Sr p := fun p hp => hSubSr p (hSsub p (hS0 p hp))
-    have hhsR : ∀ x ∈ hs1 ++ hs2, Sr x := fun x hx => hSubSr x (hSsub x (hhs x hx))
-    have hInBagSr : ∀ x ∈ fv :: rest, Sr x := fun x hx => by
-      rcases List.mem_cons.mp hx with rfl | hr
-      · exact hFvSr
-      · exact hSubSr x (hownS x (List.mem_cons_of_mem cur hr))
+    have hfpS0 : LiveFootprint Hcur S0 :=
+      liveFootprint_mono_on hfp0 (LkHeapLeOn.anti hS0 hbag.1)
+    have hS0' : ∀ p, S0 p → S' p := fun p hp => hSsub p (hS0 p hp)
+    have hhs' : ∀ x ∈ hs1 ++ hs2, S' x := fun x hx => hSsub x (hhs x hx)
+    have hRestS' : ∀ x ∈ rest, S' x := fun x hx => hownS x (List.mem_cons_of_mem cur hx)
+    have hLift : ∀ (p' m' : List (BitVec 64)), ListBagSub (p' ++ m') (cur :: rest) →
+        LkHandlesSafe Hnext S0 (p' ++ hs1 ++ m' ++ hs2) := fun p' m' hsubC =>
+      hfr.1.2 S0 (p' ++ hs1 ++ m' ++ hs2) hfpS0 hS0' (fun x hx => by
+        simp only [List.mem_append] at hx
+        rcases hx with ((h1 | h2) | h3) | h4
+        · exact hownS x (listBagSub_mem hsubC (List.mem_append_left _ h1))
+        · exact hhs' x (List.mem_append_left _ h2)
+        · exact hownS x (listBagSub_mem hsubC (List.mem_append_right _ h3))
+        · exact hhs' x (List.mem_append_right _ h4))
+        (hbag.2 p' m' hsubC S0 hs1 hs2 hfp0 hS0 hhs hSafe)
+    have hAddCur : ∀ {xs : List (BitVec 64)}, ListBagSub xs rest →
+        ∀ {p' m' : List (BitVec 64)},
+          (∀ x, (p' ++ m').count x = xs.count x + if cur = x then 1 else 0) →
+          ListBagSub (p' ++ m') (cur :: rest) := fun {xs} hxs {p' m'} heq x => by
+      have hx := hxs x; have hc := heq x
+      by_cases hxc : x = cur
+      · subst hxc; simp only [List.count_cons, beq_self_eq_true, ↓reduceIte] at hc ⊢; omega
+      · have hne : (cur == x) = false := beq_false_of_ne (Ne.symm hxc)
+        have hne' : cur ≠ x := Ne.symm hxc
+        simp only [List.count_cons, hne, hne', Bool.false_eq_true, ↓reduceIte] at hc ⊢; omega
+    have hDropFv : ∀ {xs ys : List (BitVec 64)}, ListBagSub xs (fv :: rest) →
+        (∀ x, xs.count x = ys.count x + if fv = x then 1 else 0) →
+        ListBagSub ys rest := fun {xs ys} hxs heq x => by
+      have hx := hxs x; have hc := heq x
+      by_cases hxf : x = fv
+      · subst hxf; simp only [List.count_cons, beq_self_eq_true, ↓reduceIte] at hx hc; omega
+      · have hne : (fv == x) = false := beq_false_of_ne (Ne.symm hxf)
+        have hne' : fv ≠ x := Ne.symm hxf
+        simp only [List.count_cons, hne, hne', Bool.false_eq_true, ↓reduceIte] at hx hc; omega
     by_cases h0 : (pre ++ mid).count cur' = 0
     · have hsubO : ListBagSub (pre ++ mid) (fv :: cur :: rest) := fun x => by
         have hx := hsub x
@@ -660,89 +709,231 @@ theorem freshOwnedBagH_push_lctx {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 �
         rw [List.count_append] at h0; omega
       rcases hpos with hprePos | hmidPos
       · obtain ⟨a, b, rfl, hcnt⟩ := list_count_split_cb hprePos
-        have hNoCur' : ∀ x ∈ a ++ b ++ mid, x ≠ cur' := fun x hx hEq => by
-          rw [hEq] at hx
-          have h1 := hcnt cur'; rw [List.count_append] at hle1
-          simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at h1 hle1
-          have hpos2 : 0 < (a ++ b ++ mid).count cur' := List.count_pos_iff.mpr hx
-          simp only [List.count_append] at hpos2; omega
-        have hsubRest : ListBagSub (a ++ b ++ mid) (fv :: rest) := fun x => by
+        have hsubFv : ListBagSub ((a ++ b) ++ mid) (fv :: rest) := fun x => by
           have hx := hsub x; have hc := hcnt x
           by_cases hxc : x = cur'
-          · rw [hxc]
-            have hmem0 : (a ++ b ++ mid).count cur' = 0 :=
-              List.count_eq_zero.mpr fun hm => hNoCur' cur' hm rfl
+          · subst hxc; rw [List.count_append] at hle1
+            simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte]
+              at hc hle1 ⊢
             omega
           · have hne1 : (cur' == x) = false := beq_false_of_ne (Ne.symm hxc)
             simp only [List.count_append, List.count_cons, hne1, hxc, Bool.false_eq_true,
               ↓reduceIte] at hx hc ⊢
             omega
-        have hsubCur : ListBagSub ((a ++ cur :: b) ++ mid) (fv :: cur :: rest) := fun x => by
-          have hr := hsubRest x
-          by_cases hxc : x = cur
-          · subst hxc
-            simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at hr ⊢
-            omega
-          · have hne1 : (cur == x) = false := beq_false_of_ne (Ne.symm hxc)
-            simp only [List.count_append, List.count_cons, hne1, Bool.false_eq_true,
-              ↓reduceIte] at hr ⊢
-            omega
-        have hSafeC := hbag1.2 (a ++ cur :: b) mid hsubCur S0 hs1 hs2 hfp0 hS0 hhs hSafe
-        have hSafeC' : LkHandlesSafe Hnext S0 (a ++ cur :: (b ++ hs1 ++ mid ++ hs2)) := by
-          simpa [List.append_assoc] using hSafeC
-        have hOut := hExt S0 a (b ++ hs1 ++ mid ++ hs2) hS0r (fun x hx => by
-          simp only [List.mem_append] at hx
-          rcases hx with h1 | ((h2 | h3) | h4) | h5
-          · exact hInBagSr x (listBagSub_mem hsubRest
-              (List.mem_append_left _ (List.mem_append_left _ h1)))
-          · exact hInBagSr x (listBagSub_mem hsubRest
-              (List.mem_append_left _ (List.mem_append_right _ h2)))
-          · exact hhsR x (List.mem_append_left _ h3)
-          · exact hInBagSr x (listBagSub_mem hsubRest (List.mem_append_right _ h4))
-          · exact hhsR x (List.mem_append_right _ h5)) hSafeC'
-        simpa [List.append_assoc] using hOut
+        by_cases hleFv : ((a ++ b) ++ mid).count fv ≤ rest.count fv
+        · have hsubR : ListBagSub ((a ++ b) ++ mid) rest := fun x => by
+            have hx := hsubFv x
+            by_cases hxf : x = fv
+            · subst hxf; exact hleFv
+            · have hne : (fv == x) = false := beq_false_of_ne (Ne.symm hxf)
+              simp only [List.count_cons, hne, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hx
+              exact hx
+          have hsubC : ListBagSub ((a ++ cur :: b) ++ mid) (cur :: rest) :=
+            hAddCur hsubR fun x => by
+              simp only [List.count_append, List.count_cons]
+              by_cases hxc : cur = x <;> simp [hxc] <;> omega
+          have hSafeC : LkHandlesSafe Hnext S0 (a ++ cur :: (b ++ hs1 ++ mid ++ hs2)) := by
+            simpa [List.append_assoc] using hLift (a ++ cur :: b) mid hsubC
+          have hOut := hExt.1 S0 a (b ++ hs1 ++ mid ++ hs2) hS0' (fun x hx => by
+            simp only [List.mem_append] at hx
+            rcases hx with h1 | ((h2 | h3) | h4) | h5
+            · exact hRestS' x (listBagSub_mem hsubR
+                (List.mem_append_left _ (List.mem_append_left _ h1)))
+            · exact hRestS' x (listBagSub_mem hsubR
+                (List.mem_append_left _ (List.mem_append_right _ h2)))
+            · exact hhs' x (List.mem_append_left _ h3)
+            · exact hRestS' x (listBagSub_mem hsubR (List.mem_append_right _ h4))
+            · exact hhs' x (List.mem_append_right _ h5)) hSafeC
+          simpa [List.append_assoc] using hOut
+        · have hfvPos : 0 < a.count fv ∨ 0 < b.count fv ∨ 0 < mid.count fv := by
+            simp only [List.count_append] at hleFv; omega
+          rcases hfvPos with haPos | hbPos | hmPos
+          · obtain ⟨a1, a2, rfl, hca⟩ := list_count_split_cb haPos
+            have hsubR : ListBagSub (((a1 ++ a2) ++ b) ++ mid) rest := hDropFv hsubFv fun x => by
+              have hc := hca x; simp only [List.count_append] at hc ⊢
+              by_cases hxf : fv = x <;> simp [hxf, Ne.symm] at hc ⊢ <;> omega
+            have hsubC : ListBagSub ((a1 ++ a2 ++ cur :: b) ++ mid) (cur :: rest) :=
+              hAddCur hsubR fun x => by
+                simp only [List.count_append, List.count_cons]
+                by_cases hxc : cur = x <;> simp [hxc] <;> omega
+            have hSafeC : LkHandlesSafe Hnext S0
+                (a1 ++ a2 ++ cur :: (b ++ hs1 ++ mid ++ hs2)) := by
+              simpa [List.append_assoc] using hLift (a1 ++ a2 ++ cur :: b) mid hsubC
+            have hOut := hExt.2.1 S0 a1 a2 (b ++ hs1 ++ mid ++ hs2) hS0' (fun x hx => by
+              simp only [List.mem_append] at hx
+              rcases hx with (h1 | h2) | ((h3 | h4) | h5) | h6
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ h1))))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h2))))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_right _ h3)))
+              · exact hhs' x (List.mem_append_left _ h4)
+              · exact hRestS' x (listBagSub_mem hsubR (List.mem_append_right _ h5))
+              · exact hhs' x (List.mem_append_right _ h6)) hSafeC
+            simpa [List.append_assoc] using hOut
+          · obtain ⟨b1, b2, rfl, hcb⟩ := list_count_split_cb hbPos
+            have hsubR : ListBagSub ((a ++ (b1 ++ b2)) ++ mid) rest := hDropFv hsubFv fun x => by
+              have hc := hcb x; simp only [List.count_append] at hc ⊢
+              by_cases hxf : fv = x <;> simp [hxf, Ne.symm] at hc ⊢ <;> omega
+            have hsubC : ListBagSub ((a ++ cur :: (b1 ++ b2)) ++ mid) (cur :: rest) :=
+              hAddCur hsubR fun x => by
+                simp only [List.count_append, List.count_cons]
+                by_cases hxc : cur = x <;> simp [hxc] <;> omega
+            have hSafeC : LkHandlesSafe Hnext S0
+                (a ++ cur :: b1 ++ (b2 ++ hs1 ++ mid ++ hs2)) := by
+              simpa [List.append_assoc] using hLift (a ++ cur :: (b1 ++ b2)) mid hsubC
+            have hOut := hExt.2.2 S0 a b1 (b2 ++ hs1 ++ mid ++ hs2) hS0' (fun x hx => by
+              simp only [List.mem_append] at hx
+              rcases hx with (h1 | h2) | ((h3 | h4) | h5) | h6
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_left _ h1)))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ h2))))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ h3))))
+              · exact hhs' x (List.mem_append_left _ h4)
+              · exact hRestS' x (listBagSub_mem hsubR (List.mem_append_right _ h5))
+              · exact hhs' x (List.mem_append_right _ h6)) hSafeC
+            simpa [List.append_assoc] using hOut
+          · obtain ⟨m1, m2, rfl, hcm⟩ := list_count_split_cb hmPos
+            have hsubR : ListBagSub ((a ++ b) ++ (m1 ++ m2)) rest := hDropFv hsubFv fun x => by
+              have hc := hcm x; simp only [List.count_append] at hc ⊢
+              by_cases hxf : fv = x <;> simp [hxf, Ne.symm] at hc ⊢ <;> omega
+            have hsubC : ListBagSub ((a ++ cur :: b) ++ (m1 ++ m2)) (cur :: rest) :=
+              hAddCur hsubR fun x => by
+                simp only [List.count_append, List.count_cons]
+                by_cases hxc : cur = x <;> simp [hxc] <;> omega
+            have hSafeC : LkHandlesSafe Hnext S0
+                (a ++ cur :: (b ++ hs1 ++ m1) ++ (m2 ++ hs2)) := by
+              simpa [List.append_assoc] using hLift (a ++ cur :: b) (m1 ++ m2) hsubC
+            have hOut := hExt.2.2 S0 a (b ++ hs1 ++ m1) (m2 ++ hs2) hS0' (fun x hx => by
+              simp only [List.mem_append] at hx
+              rcases hx with (h1 | ((h2 | h3) | h4)) | (h5 | h6)
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_left _ h1)))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_right _ h2)))
+              · exact hhs' x (List.mem_append_left _ h3)
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_left _ h4)))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_right _ h5)))
+              · exact hhs' x (List.mem_append_right _ h6)) hSafeC
+            simpa [List.append_assoc] using hOut
       · obtain ⟨a, b, rfl, hcnt⟩ := list_count_split_cb hmidPos
-        have hNoCur' : ∀ x ∈ pre ++ a ++ b, x ≠ cur' := fun x hx hEq => by
-          rw [hEq] at hx
-          have h1 := hcnt cur'; rw [List.count_append] at hle1
-          simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at h1 hle1
-          have hpos2 : 0 < (pre ++ a ++ b).count cur' := List.count_pos_iff.mpr hx
-          simp only [List.count_append] at hpos2; omega
-        have hsubRest : ListBagSub (pre ++ a ++ b) (fv :: rest) := fun x => by
+        have hsubFv : ListBagSub (pre ++ (a ++ b)) (fv :: rest) := fun x => by
           have hx := hsub x; have hc := hcnt x
           by_cases hxc : x = cur'
-          · rw [hxc]
-            have hmem0 : (pre ++ a ++ b).count cur' = 0 :=
-              List.count_eq_zero.mpr fun hm => hNoCur' cur' hm rfl
+          · subst hxc; rw [List.count_append] at hle1
+            simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte]
+              at hc hle1 ⊢
             omega
           · have hne1 : (cur' == x) = false := beq_false_of_ne (Ne.symm hxc)
             simp only [List.count_append, List.count_cons, hne1, hxc, Bool.false_eq_true,
               ↓reduceIte] at hx hc ⊢
             omega
-        have hsubCur : ListBagSub (pre ++ (a ++ cur :: b)) (fv :: cur :: rest) := fun x => by
-          have hr := hsubRest x
-          by_cases hxc : x = cur
-          · subst hxc
-            simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at hr ⊢
-            omega
-          · have hne1 : (cur == x) = false := beq_false_of_ne (Ne.symm hxc)
-            simp only [List.count_append, List.count_cons, hne1, Bool.false_eq_true,
-              ↓reduceIte] at hr ⊢
-            omega
-        have hSafeC := hbag1.2 pre (a ++ cur :: b) hsubCur S0 hs1 hs2 hfp0 hS0 hhs hSafe
-        have hSafeC' : LkHandlesSafe Hnext S0 ((pre ++ hs1 ++ a) ++ cur :: (b ++ hs2)) := by
-          simpa [List.append_assoc] using hSafeC
-        have hOut := hExt S0 (pre ++ hs1 ++ a) (b ++ hs2) hS0r (fun x hx => by
-          simp only [List.mem_append] at hx
-          rcases hx with ((h1 | h2) | h3) | (h4 | h5)
-          · exact hInBagSr x (listBagSub_mem hsubRest
-              (List.mem_append_left _ (List.mem_append_left _ h1)))
-          · exact hhsR x (List.mem_append_left _ h2)
-          · exact hInBagSr x (listBagSub_mem hsubRest
-              (List.mem_append_left _ (List.mem_append_right _ h3)))
-          · exact hInBagSr x (listBagSub_mem hsubRest (List.mem_append_right _ h4))
-          · exact hhsR x (List.mem_append_right _ h5)) hSafeC'
-        simpa [List.append_assoc] using hOut
+        by_cases hleFv : (pre ++ (a ++ b)).count fv ≤ rest.count fv
+        · have hsubR : ListBagSub (pre ++ (a ++ b)) rest := fun x => by
+            have hx := hsubFv x
+            by_cases hxf : x = fv
+            · subst hxf; exact hleFv
+            · have hne : (fv == x) = false := beq_false_of_ne (Ne.symm hxf)
+              simp only [List.count_cons, hne, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hx
+              exact hx
+          have hsubC : ListBagSub (pre ++ (a ++ cur :: b)) (cur :: rest) :=
+            hAddCur hsubR fun x => by
+              simp only [List.count_append, List.count_cons]
+              by_cases hxc : cur = x <;> simp [hxc] <;> omega
+          have hSafeC : LkHandlesSafe Hnext S0 ((pre ++ hs1 ++ a) ++ cur :: (b ++ hs2)) := by
+            simpa [List.append_assoc] using hLift pre (a ++ cur :: b) hsubC
+          have hOut := hExt.1 S0 (pre ++ hs1 ++ a) (b ++ hs2) hS0' (fun x hx => by
+            simp only [List.mem_append] at hx
+            rcases hx with ((h1 | h2) | h3) | (h4 | h5)
+            · exact hRestS' x (listBagSub_mem hsubR (List.mem_append_left _ h1))
+            · exact hhs' x (List.mem_append_left _ h2)
+            · exact hRestS' x (listBagSub_mem hsubR
+                (List.mem_append_right _ (List.mem_append_left _ h3)))
+            · exact hRestS' x (listBagSub_mem hsubR
+                (List.mem_append_right _ (List.mem_append_right _ h4)))
+            · exact hhs' x (List.mem_append_right _ h5)) hSafeC
+          simpa [List.append_assoc] using hOut
+        · have hfvPos : 0 < pre.count fv ∨ 0 < a.count fv ∨ 0 < b.count fv := by
+            simp only [List.count_append] at hleFv; omega
+          rcases hfvPos with hpPos | haPos | hbPos
+          · obtain ⟨p1, p2, rfl, hcp⟩ := list_count_split_cb hpPos
+            have hsubR : ListBagSub ((p1 ++ p2) ++ (a ++ b)) rest := hDropFv hsubFv fun x => by
+              have hc := hcp x; simp only [List.count_append] at hc ⊢
+              by_cases hxf : fv = x <;> simp [hxf, Ne.symm] at hc ⊢ <;> omega
+            have hsubC : ListBagSub ((p1 ++ p2) ++ (a ++ cur :: b)) (cur :: rest) :=
+              hAddCur hsubR fun x => by
+                simp only [List.count_append, List.count_cons]
+                by_cases hxc : cur = x <;> simp [hxc] <;> omega
+            have hSafeC : LkHandlesSafe Hnext S0
+                (p1 ++ (p2 ++ hs1 ++ a) ++ cur :: (b ++ hs2)) := by
+              simpa [List.append_assoc] using hLift (p1 ++ p2) (a ++ cur :: b) hsubC
+            have hOut := hExt.2.1 S0 p1 (p2 ++ hs1 ++ a) (b ++ hs2) hS0' (fun x hx => by
+              simp only [List.mem_append] at hx
+              rcases hx with (h1 | ((h2 | h3) | h4)) | (h5 | h6)
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_left _ h1)))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_left _ (List.mem_append_right _ h2)))
+              · exact hhs' x (List.mem_append_left _ h3)
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_left _ h4)))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_right _ h5)))
+              · exact hhs' x (List.mem_append_right _ h6)) hSafeC
+            simpa [List.append_assoc] using hOut
+          · obtain ⟨a1, a2, rfl, hca⟩ := list_count_split_cb haPos
+            have hsubR : ListBagSub (pre ++ ((a1 ++ a2) ++ b)) rest := hDropFv hsubFv fun x => by
+              have hc := hca x; simp only [List.count_append] at hc ⊢
+              by_cases hxf : fv = x <;> simp [hxf, Ne.symm] at hc ⊢ <;> omega
+            have hsubC : ListBagSub (pre ++ (a1 ++ a2 ++ cur :: b)) (cur :: rest) :=
+              hAddCur hsubR fun x => by
+                simp only [List.count_append, List.count_cons]
+                by_cases hxc : cur = x <;> simp [hxc] <;> omega
+            have hSafeC : LkHandlesSafe Hnext S0
+                ((pre ++ hs1 ++ a1) ++ a2 ++ cur :: (b ++ hs2)) := by
+              simpa [List.append_assoc] using hLift pre (a1 ++ a2 ++ cur :: b) hsubC
+            have hOut := hExt.2.1 S0 (pre ++ hs1 ++ a1) a2 (b ++ hs2) hS0' (fun x hx => by
+              simp only [List.mem_append] at hx
+              rcases hx with (((h1 | h2) | h3) | h4) | (h5 | h6)
+              · exact hRestS' x (listBagSub_mem hsubR (List.mem_append_left _ h1))
+              · exact hhs' x (List.mem_append_left _ h2)
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ h3))))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ h4))))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_right _ h5)))
+              · exact hhs' x (List.mem_append_right _ h6)) hSafeC
+            simpa [List.append_assoc] using hOut
+          · obtain ⟨b1, b2, rfl, hcb⟩ := list_count_split_cb hbPos
+            have hsubR : ListBagSub (pre ++ (a ++ (b1 ++ b2))) rest := hDropFv hsubFv fun x => by
+              have hc := hcb x; simp only [List.count_append] at hc ⊢
+              by_cases hxf : fv = x <;> simp [hxf, Ne.symm] at hc ⊢ <;> omega
+            have hsubC : ListBagSub (pre ++ (a ++ cur :: (b1 ++ b2))) (cur :: rest) :=
+              hAddCur hsubR fun x => by
+                simp only [List.count_append, List.count_cons]
+                by_cases hxc : cur = x <;> simp [hxc] <;> omega
+            have hSafeC : LkHandlesSafe Hnext S0
+                ((pre ++ hs1 ++ a) ++ cur :: b1 ++ (b2 ++ hs2)) := by
+              simpa [List.append_assoc] using hLift pre (a ++ cur :: (b1 ++ b2)) hsubC
+            have hOut := hExt.2.2 S0 (pre ++ hs1 ++ a) b1 (b2 ++ hs2) hS0' (fun x hx => by
+              simp only [List.mem_append] at hx
+              rcases hx with (((h1 | h2) | h3) | h4) | (h5 | h6)
+              · exact hRestS' x (listBagSub_mem hsubR (List.mem_append_left _ h1))
+              · exact hhs' x (List.mem_append_left _ h2)
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_left _ h3)))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ h4))))
+              · exact hRestS' x (listBagSub_mem hsubR
+                  (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ h5))))
+              · exact hhs' x (List.mem_append_right _ h6)) hSafeC
+            simpa [List.append_assoc] using hOut
 
 theorem freshOwnedBagH_push_lctx_mid {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 → Prop}
     {l1 l2 : List (BitVec 64)} {cur fv cur' : BitVec 64}
@@ -750,7 +941,7 @@ theorem freshOwnedBagH_push_lctx_mid {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 
     (hbag : FreshOwnedBagH H0 Hcur S (l1 ++ cur :: l2))
     (hfr : FreshOwnedH Hcur Hnext S' fv)
     (hfresh : cur' = cur ∨ ¬ HeapReach Hnext (fun p => S' p ∨ p = fv) cur')
-    (hExt : LkLctxScopeExtPosH Hnext (HeapReach Hnext (fun p => S' p ∨ p = fv)) cur cur') :
+    (hExt : LkLctxPushBagSafeH Hnext S' cur cur' fv) :
     FreshOwnedBagH H0 Hnext S (fv :: (l1 ++ cur' :: l2)) := by
   have hp1 : (l1 ++ cur :: l2).Perm (cur :: (l1 ++ l2)) := List.perm_middle
   have hown1 : ∀ x ∈ cur :: (l1 ++ l2), S' x := fun x hx => hownS x (hp1.mem_iff.mpr hx)
@@ -1663,6 +1854,7 @@ end
 #assert_std3 freshOwnedBagH_perm
 #assert_std3 freshOwnedBagH_push_fresh
 #assert_std3 LkLctxScopeExtPosH
+#assert_std3 LkLctxPushBagSafeH
 #assert_std3 freshOwnedBagH_push_lctx
 #assert_std3 freshOwnedBagH_push_lctx_mid
 #assert_std3 freshOwnedBagH_comp_borrow

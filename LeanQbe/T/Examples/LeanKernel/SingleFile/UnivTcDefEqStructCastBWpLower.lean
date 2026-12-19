@@ -321,7 +321,7 @@ structure TcDefEqStructCastBLowerH (Frame : Type) (InBound : Nat → Prop) (bud 
          ∃ cur' R' fid, (cell64 (tc + 8#64) cur' ⋆ R') m' ∧ LkLiveObjAtH H' cur' ∧
            HeapReach H' (fun p => p = cur') cur ∧
            (cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur') ∧
-           LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur' ∧
+           LkLctxPushBagSafeH H' S cur cur' fv ∧
            vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
            invH H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
     Γext "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
@@ -599,7 +599,7 @@ structure UnivHeapTcExtraCastBExternsH (Frame : Type) (InBound : Nat → Prop) (
          ∃ cur' R' fid, (cell64 (tc + 8#64) cur' ⋆ R') m' ∧ LkLiveObjAtH H' cur' ∧
            HeapReach H' (fun p => p = cur') cur ∧
            (cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur') ∧
-           LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur' ∧
+           LkLctxPushBagSafeH H' S cur cur' fv ∧
            vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
            invH H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
     Γext "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
