@@ -33,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
+open LeanQbe.T.Examples.Kissat.Proofs
 open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
@@ -75,45 +76,137 @@ private theorem baseRecsMemInv_restore {hp : BitVec 64} {h : FullHdr} {ext : Lis
 
 /-! ## 2. Pure Byte-List, BitVec & F2 Soundness Helpers -/
 
+private theorem mul_add_le {c a b : Nat} (h : a < b) : c * a + c ≤ c * b :=
+  Nat.mul_succ c a ▸ Nat.mul_le_mul_left c h
+
+private theorem base_rec32_le {baseOff b nBase rowOkOff : Nat}
+    (hb : b < nBase) (hBnd : baseOff + 32 * nBase ≤ rowOkOff) :
+    baseOff + 32 * b + 32 ≤ rowOkOff :=
+  Nat.le_trans (Nat.add_assoc _ _ _ ▸ Nat.add_le_add_left (mul_add_le hb) baseOff) hBnd
+
+private theorem off32_le {off k sz wlen : Nat} (h32 : off + 32 ≤ wlen) (hks : k + sz ≤ 32) :
+    off + k + sz ≤ wlen :=
+  Nat.le_trans (Nat.add_assoc off k sz ▸ Nat.add_le_add_left hks off) h32
+
+private theorem xor1_le_one {x : Nat} (hx : x ≤ 1) : x ^^^ 1 ≤ 1 :=
+  match x, hx with
+  | 0, _ | 1, _ => by decide
+  | _ + 2, h => absurd (Nat.le_of_succ_le_succ h) (Nat.not_succ_le_zero _)
+
+private theorem lit_lt_two_mul {v n b : Nat} (hv : v < n) (hb : b ≤ 1) : 2 * v + b < 2 * n :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_left hb (2 * v))
+    (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (mul_add_le (c := 2) hv))
+
+private theorem bitvec_shl1_or_xor1 (v0 : BitVec 32) (rhs : UInt8)
+    (hv0 : v0.toNat < 2 ^ 31) (hrhs : rhs.toNat ≤ 1) :
+    (BitVec.setWidth 64 ((v0 <<< (1 : Nat)) ||| (BitVec.ofNat 32 rhs.toNat ^^^ 1))).toNat =
+      2 * v0.toNat + (rhs.toNat ^^^ 1) := by
+  rw [bv_sw64_nat]
+  match h : rhs.toNat, hrhs with
+  | 0, _ =>
+    have hv63 : (v0.setWidth 64).toNat < 2 ^ 63 := by
+      rw [bv_sw64_nat]; exact Nat.lt_trans hv0 (by decide)
+    have h64 := Common.bv64_shl1_or1_toNat hv63
+    rw [BitVec.toNat_or, Common.bv64_shl1_nat_toNat
+      (Nat.mul_lt_mul_of_pos_left hv63 (by decide)), bv_sw64_nat] at h64
+    rw [show (BitVec.ofNat 32 0 ^^^ 1 : BitVec 32) = 1#32 from rfl, BitVec.toNat_or,
+      Common.bv32_shl1_nat_toNat (Nat.mul_lt_mul_of_pos_left hv0 (by decide))]
+    exact h64
+  | 1, _ =>
+    rw [show (BitVec.ofNat 32 1 ^^^ 1 : BitVec 32) = 0#32 from rfl, BitVec.or_zero]
+    exact Common.bv32_shl1_nat_toNat (Nat.mul_lt_mul_of_pos_left hv0 (by decide))
+  | _ + 2, h2 => exact absurd (Nat.le_of_succ_le_succ h2) (Nat.not_succ_le_zero _)
+
+private theorem u8_eq_of_bv32 {x : UInt8} (k : BitVec 32)
+    (h : BitVec.ofNat 32 x.toNat = k) : x.toNat = k.toNat := by
+  have htn := congrArg BitVec.toNat h; rwa [bv32_ofNat_u8_toNat] at htn
+
+private theorem u8_ne_of_bv32 {x : UInt8} (k : BitVec 32)
+    (h : ¬ BitVec.ofNat 32 x.toNat = k) (heq : x.toNat = k.toNat) : False :=
+  h (BitVec.eq_of_toNat_eq (by rw [bv32_ofNat_u8_toNat]; exact heq))
+
+private theorem bv64_rec_add_c {baseOff b : BitVec 64} (kBv : BitVec 64) {k sz wlen : Nat}
+    (hrec32 : baseOff.toNat + 32 * b.toNat + 32 ≤ wlen) (hw64 : wlen < 2 ^ 64)
+    (hks : k + sz ≤ 32) (hk : kBv.toNat = k) :
+    (baseOff + b * 32 + kBv).toNat = baseOff.toNat + 32 * b.toNat + k ∧
+    baseOff.toNat + 32 * b.toNat + k + sz ≤ wlen := by
+  have hrec := bv64_rec_eq baseOff b
+    (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 32) hrec32) hw64)
+  have hle := off32_le hrec32 hks
+  refine ⟨?_, hle⟩
+  rw [bv64_add_c _ kBv k hk (by
+    rw [hrec]; exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ sz) hle) hw64), hrec]
+
+private theorem bv64_rec_var_off {baseOff b : BitVec 64} {t : BitVec 32} {wlen : Nat}
+    (hrec32 : baseOff.toNat + 32 * b.toNat + 32 ≤ wlen) (hw64 : wlen < 2 ^ 64)
+    (ht : t.toNat < 5) :
+    (baseOff + b * 32 + 12 + BitVec.setWidth 64 t * 4).toNat =
+      baseOff.toNat + 32 * b.toNat + 12 + 4 * t.toNat ∧
+    baseOff.toNat + 32 * b.toNat + 12 + 4 * t.toNat + 4 ≤ wlen := by
+  have ⟨h12, _⟩ := bv64_rec_add_c 12 (k := 12) (sz := 0) hrec32 hw64 (by decide) rfl
+  have ht4 : 4 * t.toNat + 4 ≤ 20 := mul_add_le (c := 4) ht
+  have hle : baseOff.toNat + 32 * b.toNat + 12 + 4 * t.toNat + 4 ≤ wlen :=
+    Nat.le_trans (by
+      rw [Nat.add_assoc (baseOff.toNat + 32 * b.toNat) 12,
+        Nat.add_assoc (baseOff.toNat + 32 * b.toNat) _ 4, Nat.add_assoc 12 (4 * t.toNat) 4]
+      exact Nat.add_le_add_left (Nat.add_le_add_left ht4 12) _) hrec32
+  have ht4m : (BitVec.setWidth 64 t * 4).toNat = 4 * t.toNat := by
+    change (BitVec.setWidth 64 t * 4#64).toNat = _
+    rw [Common.bv64_mul4_toNat (by
+      rw [bv_sw64_nat]; exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 4) ht4)
+        (by decide)), bv_sw64_nat]
+  refine ⟨?_, hle⟩
+  rw [bv64_add_nat _ _ (by
+    rw [h12, ht4m]; exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 4) hle) hw64),
+    h12, ht4m]
+
+private theorem set_pres_pre {wmem wmem0 : List UInt8} {rowOkOff b : Nat} {v : UInt8}
+    (hpre : ∀ i < rowOkOff, wmem[i]? = wmem0[i]?) :
+    ∀ i < rowOkOff, (wmem.set (rowOkOff + b) v)[i]? = wmem0[i]? := fun i hi => by
+  rw [List.getElem?_set_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le hi (Nat.le_add_right rowOkOff b)))]
+  exact hpre i hi
+
+private theorem set_pres_post {wmem wmem0 : List UInt8} {rowOkOff nBase memCap b : Nat}
+    {v : UInt8} (hbn : b < nBase)
+    (hpost : ∀ i, rowOkOff + nBase ≤ i → i < memCap → wmem[i]? = wmem0[i]?) :
+    ∀ i, rowOkOff + nBase ≤ i → i < memCap → (wmem.set (rowOkOff + b) v)[i]? = wmem0[i]? :=
+  fun i hi1 hi2 => by
+    rw [List.getElem?_set_ne (Nat.ne_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hbn _) hi1))]
+    exact hpost i hi1 hi2
+
+private theorem baseRecRhs_toNat (wmem : List UInt8) (baseOff b : Nat) :
+    (baseRecRhs wmem baseOff b).toNat = (rdU8 wmem (baseOff + 32 * b + 2)).toNat := by
+  dsimp only [baseRecRhs]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (rdU8 _ _).toNat_lt]
+
 private theorem base_recs_unit_sound {F0 F_cur hp h ext vs}
-    (hx : XgHdrInv F0 F_cur hp h ext vs)
-    {v0 : Nat} (hv0 : v0 < h.cur_vars.toNat)
+    (hx : XgHdrInv F0 F_cur hp h ext vs) {v0 : Nat} (hv0 : v0 < h.cur_vars.toNat)
     {rhs : BitVec 8} (hrhs : rhs.toNat ≤ 1)
-    (hslt : (vs.values[2 * v0 + (rhs.toNat ^^^ 1)]?.getD 0#8).slt 0#8 = false)
-    (hne : vs.values[2 * v0 + (rhs.toNat ^^^ 1)]?.getD 0#8 ≠ 0#8) :
+    (hval1 : vs.values[2 * v0 + (rhs.toNat ^^^ 1)]?.getD 0#8 = 1#8) :
     XorVarsSound (cnfOfClauses F_cur) [v0] (rhs == 1#8) := by
   have hWi := hx.inv.witness
   have hcl0 : h.cur_level.toNat = 0 := by rw [hx.level0]; rfl
   let l := 2 * v0 + (rhs.toNat ^^^ 1)
-  have hbit : rhs.toNat ^^^ 1 ≤ 1 := by wnf_omega
-  have hl : l < 2 * h.cur_vars.toNat := by dsimp only [l]; omega
-  have hval1 : vs.values[l]?.getD 0#8 = 1#8 := by
-    rcases hWi.vals_domain l hl with h0 | h1 | h255
-    · exact absurd h0 hne
-    · exact h1
-    · rw [h255] at hslt; simp at hslt
-  have hlvl0 : (vs.level[l / 2]?.getD 0#32).toNat = 0 := by
-    have := hWi.vals_lvl_le l hl hval1; omega
-  have hent := hWi.vals_level0_sound l hl hval1 hlvl0
+  have hl : l < 2 * h.cur_vars.toNat := lit_lt_two_mul hv0 (xor1_le_one hrhs)
+  have hlvl0 : (vs.level[l / 2]?.getD 0#32).toNat = 0 :=
+    Nat.eq_zero_of_le_zero (hcl0 ▸ hWi.vals_lvl_le l hl hval1)
   intro α hα
-  have hc := (CNF.entails_clause_def.mp hent) α hα
+  have hc := (CNF.entails_clause_def.mp (hWi.vals_level0_sound l hl hval1 hlvl0)) α hα
   rw [← clauseEvalVal_iff] at hc
-  rcases (by wnf_omega : rhs = 0#8 ∨ rhs = 1#8) with rfl | rfl <;>
-    simpa [l, clauseEvalVal, evalLitVal, litVar, litSign,
-      show (2 * v0 + 1) / 2 = v0 by omega] using hc
-
-private theorem base_rec_wf_congr {w1 w2 : List UInt8} {baseOff bound curVars b : Nat}
-    {vals : List (BitVec 8)}
-    (h : ∀ i < bound, w1[i]? = w2[i]?) (hbound : baseOff + 32 * b + 32 ≤ bound)
-    (hwf : BaseRecWf w2 baseOff curVars vals b) :
-    BaseRecWf w1 baseOff curVars vals b ∧
-      baseRecKind w1 baseOff b = baseRecKind w2 baseOff b ∧
-      baseRecK w1 baseOff b = baseRecK w2 baseOff b ∧
-      baseRecRhs w1 baseOff b = baseRecRhs w2 baseOff b ∧
-      baseRecVars w1 baseOff b = baseRecVars w2 baseOff b :=
-  have hRec : ∀ j < 32, w1[baseOff + 32 * b + j]? = w2[baseOff + 32 * b + j]? :=
-    fun _ _ => h _ (by omega)
-  ⟨baseRecWf_congr hRec hwf, baseRec_congr hRec (baseRecWf_k_le5 hwf)⟩
+  dsimp only [l, clauseEvalVal] at hc
+  rw [List.any_cons, List.any_nil, Bool.or_false] at hc
+  rw [xorEvalVars_cons, xorEvalVars_nil]
+  have h01 : rhs = 0#8 ∨ rhs = 1#8 :=
+    match hr : rhs.toNat, hrhs with
+    | 0, _ => Or.inl (BitVec.eq_of_toNat_eq hr)
+    | 1, _ => Or.inr (BitVec.eq_of_toNat_eq hr)
+    | _ + 2, h2 => absurd (Nat.le_of_succ_le_succ h2) (Nat.not_succ_le_zero _)
+  rcases h01 with rfl | rfl
+  · change evalLitVal α (2 * v0 + 1) = true at hc; dsimp only [evalLitVal, litVar, litSign] at hc
+    rw [Nat.mul_add_div (by decide) v0 1, Nat.add_zero, Nat.mul_add_mod] at hc
+    cases hαv : α v0 <;> rw [hαv] at hc <;> first | exact absurd hc (by decide) | rfl
+  · change evalLitVal α (2 * v0 + 0) = true at hc; dsimp only [evalLitVal, litVar, litSign] at hc
+    rw [Nat.add_zero, Nat.mul_div_cancel_left v0 (by decide), Nat.mul_mod_right] at hc
+    cases hαv : α v0 <;> rw [hαv] at hc <;> first | exact absurd hc (by decide) | rfl
 
 private theorem base_recs_set_checked {wmem : List UInt8} {baseOff rowOkOff nBase b : Nat}
     {F_cur : List (List Nat)} {curVars : Nat} {vals : List (BitVec 8)} {v : BitVec 8}
@@ -128,51 +221,94 @@ private theorem base_recs_set_checked {wmem : List UInt8} {baseOff rowOkOff nBas
     BaseRecsChecked (wmem.set (rowOkOff + b) (UInt8.ofBitVec v))
       baseOff rowOkOff (b + 1) F_cur curVars vals := by
   let w' := wmem.set (rowOkOff + b) (UInt8.ofBitVec v)
-  have hlt : ∀ i < rowOkOff, w'[i]? = wmem[i]? := by
-    intro i hi; simp [w', List.getElem?_set_ne (by omega : rowOkOff + b ≠ i)]
+  have hlt : ∀ i < rowOkOff, w'[i]? = wmem[i]? := set_pres_pre fun _ _ => rfl
   intro j hj
-  have hjb : baseOff + 32 * j + 32 ≤ rowOkOff := by omega
+  have hRec : ∀ k < 32, w'[baseOff + 32 * j + k]? = wmem[baseOff + 32 * j + k]? := fun _ hk =>
+    hlt _ (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _)
+      (base_rec32_le (Nat.lt_of_le_of_lt (Nat.le_of_lt_succ hj) hbn) hbnd1))
   by_cases hjeq : j < b
   · obtain ⟨hwf0, hok1, hok2⟩ := hchk j hjeq
-    obtain ⟨hwf1, hknd, _, hrhs, hvars⟩ := base_rec_wf_congr hlt hjb hwf0
+    obtain ⟨hknd, _, hrhs, hvars⟩ := baseRec_congr hRec (baseRecWf_k_le5 hwf0)
     have hrd : rdU8 w' (rowOkOff + j) = rdU8 wmem (rowOkOff + j) := by
-      simp [rdU8, w', List.getElem?_set_ne (by omega : rowOkOff + b ≠ rowOkOff + j)]
-    refine ⟨hwf1, fun h1 => ?_, fun hne => ?_⟩
-    · rw [hknd] at h1; rw [hrd, hvars, hrhs]; exact hok1 h1
-    · rw [hknd] at hne; rw [hrd]; exact hok2 hne
-  · have hjb' : j = b := by omega
+      dsimp only [rdU8, w']
+      rw [List.getElem?_set_ne (Nat.ne_of_gt (Nat.add_lt_add_left hjeq rowOkOff))]
+    exact ⟨baseRecWf_congr hRec hwf0,
+      fun h1 => by rw [hknd] at h1; rw [hrd, hvars, hrhs]; exact hok1 h1,
+      fun hne => by rw [hknd] at hne; rw [hrd]; exact hok2 hne⟩
+  · have hjb' : j = b := Nat.le_antisymm (Nat.le_of_lt_succ hj) (Nat.ge_of_not_lt hjeq)
     subst hjb'
-    obtain ⟨hwf1, hknd, _, hrhs, hvars⟩ := base_rec_wf_congr hlt hjb hwf
+    obtain ⟨hknd, _, hrhs, hvars⟩ := baseRec_congr hRec (baseRecWf_k_le5 hwf)
     have hrd : (rdU8 w' (rowOkOff + j)).toNat = v.toNat := by
-      simp [rdU8, w', hlen]
-    refine ⟨hwf1, fun h1 => ?_, fun hne => ?_⟩
-    · rw [hknd] at h1
-      obtain ⟨hv, hxs⟩ := hunit h1
-      dsimp only [w'] at hvars hrhs
-      rw [hv] at hvars hrhs
-      rw [hrd, hv, hvars, hrhs]
-      exact ⟨rfl, hxs⟩
-    · rw [hknd] at hne
-      have hv := hother hne
-      rw [hrd, hv]; rfl
+      dsimp only [rdU8, w']
+      rw [List.getElem?_set_self hlen, Option.getD_some, UInt8.toNat_ofBitVec]
+    refine ⟨baseRecWf_congr hRec hwf, fun h1 => ?_,
+      fun hne => by rw [hknd] at hne; rw [hrd, hother hne]; rfl⟩
+    rw [hknd] at h1; obtain ⟨hv, hxs⟩ := hunit h1
+    dsimp only [w'] at hvars hrhs; rw [hv] at hvars hrhs
+    rw [hrd, hv, hvars, hrhs]; exact ⟨rfl, hxs⟩
 
-private theorem bitvec_shl1_or_xor1 (v0 : BitVec 32) (rhs : UInt8)
-    (hv0 : v0.toNat < 2 ^ 31) (hrhs : rhs.toNat ≤ 1) :
-    (BitVec.setWidth 64 ((v0 <<< 1) ||| (BitVec.ofNat 32 rhs.toNat ^^^ 1))).toNat =
-      2 * v0.toNat + (rhs.toNat ^^^ 1) := by wnf_omega
+private theorem base_recs_unit_checked {F0 F_cur hp h ext vs}
+    (hx : XgHdrInv F0 F_cur hp h ext vs)
+    {wmem : List UInt8} {baseOff rowOkOff nBase b : Nat}
+    (hbn : b < nBase) (hbnd1 : baseOff + 32 * nBase ≤ rowOkOff)
+    (hro : rowOkOff + b < wmem.length)
+    (hchk : BaseRecsChecked wmem baseOff rowOkOff b F_cur h.cur_vars.toNat vs.values)
+    (hknd1 : baseRecKind wmem baseOff b = 1) (hk1 : baseRecK wmem baseOff b = 1)
+    (hrhsLe : (rdU8 wmem (baseOff + 32 * b + 2)).toNat ≤ 1)
+    (hv0 : (rdU32At wmem (baseOff + 32 * b + 12)).toNat < h.cur_vars.toNat)
+    (hlidx : 2 * (rdU32At wmem (baseOff + 32 * b + 12)).toNat +
+      ((rdU8 wmem (baseOff + 32 * b + 2)).toNat ^^^ 1) < vs.values.length)
+    (hsle : (BitVec.signExtend 32 (vs.values[2 * (rdU32At wmem (baseOff + 32 * b + 12)).toNat +
+      ((rdU8 wmem (baseOff + 32 * b + 2)).toNat ^^^ 1)]'hlidx)).sle 0#32 = false) :
+    BaseRecsChecked (wmem.set (rowOkOff + b) (UInt8.ofBitVec 1#8))
+      baseOff rowOkOff (b + 1) F_cur h.cur_vars.toNat vs.values := by
+  let v0 := rdU32At wmem (baseOff + 32 * b + 12)
+  let rhs8 := rdU8 wmem (baseOff + 32 * b + 2)
+  have hval_eq : vs.values[2 * v0.toNat + (rhs8.toNat ^^^ 1)]'hlidx = 1#8 := by
+    have hdom := hx.inv.witness.vals_domain (2 * v0.toNat + (rhs8.toNat ^^^ 1))
+      (lit_lt_two_mul hv0 (xor1_le_one hrhsLe))
+    rw [List.getElem?_eq_getElem hlidx, Option.getD_some] at hdom
+    rcases hdom with h0v | h1v | h255v
+    · rw [h0v] at hsle; exact absurd hsle (by decide)
+    · exact h1v
+    · rw [h255v] at hsle; exact absurd hsle (by decide)
+  have hget : vs.values[2 * v0.toNat + (rhs8.toBitVec.toNat ^^^ 1)]?.getD 0#8 = 1#8 := by
+    change vs.values[2 * v0.toNat + (rhs8.toNat ^^^ 1)]?.getD 0#8 = 1#8
+    rw [List.getElem?_eq_getElem hlidx, Option.getD_some, hval_eq]
+  have hrhsEq : baseRecRhs wmem baseOff b = rhs8.toBitVec :=
+    BitVec.eq_of_toNat_eq (baseRecRhs_toNat wmem baseOff b)
+  have hwf : BaseRecWf wmem baseOff h.cur_vars.toNat vs.values b := by
+    unfold BaseRecWf; dsimp only; rw [ite_eq_left hknd1, hrhsEq]
+    exact ⟨hrhsLe, hk1, hv0, by rw [hget]; decide, by rw [hget]; decide⟩
+  have hvars1 : baseRecVars wmem baseOff b = [v0.toNat] := by
+    dsimp only [baseRecVars]
+    change List.map _ (List.range (baseRecK wmem baseOff b)) = _
+    rw [hk1]; rfl
+  exact base_recs_set_checked hbn hbnd1 hro hchk hwf
+    (fun _ => ⟨rfl, by rw [hvars1, hrhsEq]; exact base_recs_unit_sound hx hv0 hrhsLe hget⟩)
+    (fun hnk => absurd hknd1 hnk)
 
-private theorem pairwise_range_snoc {f : Nat → Nat} {k : Nat}
+private theorem pairwise_range_snoc_prev {f : Nat → Nat} {k : Nat}
     (hp : List.Pairwise (· < ·) (List.map f (List.range k)))
-    (hlt : ∀ t < k, f t < f k) :
+    (hk : 0 < k) (hlt : f (k - 1) < f k) :
     List.Pairwise (· < ·) (List.map f (List.range (k + 1))) := by
   rw [List.range_succ, List.map_append, List.pairwise_append]
   refine ⟨hp, List.pairwise_singleton _ _, fun x hx y hy => ?_⟩
-  simp only [List.mem_map, List.mem_range, List.mem_singleton] at hx hy
-  rcases hx with ⟨t, ht, rfl⟩
-  rcases hy with ⟨_, rfl, rfl⟩
-  exact hlt t ht
+  rcases List.mem_map.mp hx with ⟨t, ht, rfl⟩
+  rcases List.mem_map.mp hy with ⟨_, hy', rfl⟩
+  rw [List.mem_singleton.mp hy']
+  have htk := List.mem_range.mp ht
+  by_cases htl : t = k - 1
+  · exact htl ▸ hlt
+  · have hlenm : (List.map f (List.range k)).length = k := by
+      rw [List.length_map, List.length_range]
+    have hmem := List.pairwise_iff_getElem.mp hp t (k - 1) (hlenm.symm ▸ htk)
+      (hlenm.symm ▸ Nat.sub_lt hk Nat.zero_lt_one)
+      (Nat.lt_of_le_of_ne (Nat.le_sub_one_of_lt htk) htl)
+    rw [List.getElem_map, List.getElem_map, List.getElem_range, List.getElem_range] at hmem
+    exact Nat.lt_trans hmem hlt
 
-/-! ## 3. Inner Variables-Loop Helper (`baseRecsVarsExpr` & `vg_check_base_recs_vars_wp`) -/
+/-! ## 3. Inner Variables-Loop Helper (`vg_check_base_recs_vars_wp`) -/
 
 private c0_subexpr! baseRecsVarsSub from Part1.vg_check_base_recs_body at [
   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, body 0, letSkip 1, jnzT,
@@ -186,10 +322,6 @@ private c0_subexpr_slice! baseRecsEntrySlice from Part1.vg_check_base_recs_body 
          letSkip 2, callSkip 1, letSkip 1, callSkip 1, letSkip 1, callSkip 1,
          letSkip 1, jnzF, entry, letSkip 1, jnzF, body 0, body 0, body 0]]
 
-private noncomputable abbrev baseRecsVarsExpr (memBase recAddr rowOkAddr : Val i64) (h : FullHdr)
-    (b : Val i64) (kVal : Val i32) (jDone : Cont []) : Expr Val Cont [.bool] :=
-  baseRecsVarsSub memBase rowOkAddr h.cur_vars h.values b recAddr kVal (jDone, ())
-
 private theorem vg_check_base_recs_vars_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp memBase baseOff b : BitVec 64}
@@ -197,10 +329,10 @@ private theorem vg_check_base_recs_vars_wp {Γ : Env}
     {nBase rowOkOff memCap : Nat} {wmem wmem0 : List UInt8}
     {R : Mem 64 → Prop} {ml : Mem 64} {Q : Post [.bool]} {X : XPost} {jDone : Cont []}
     {kVal : BitVec 32}
-    (hx : XgHdrInv F0 F_cur hp h ext vs)
-    (hbn : b.toNat < nBase) (hn64 : nBase < 2 ^ 64)
-    (hwlen : wmem0.length = memCap) (hwlen' : wmem.length = wmem0.length) (hwcap : memCap < 2 ^ 32)
-    (hbnd1 : baseOff.toNat + 32 * nBase ≤ rowOkOff) (hbnd2 : rowOkOff + nBase ≤ memCap)
+    (hx : XgHdrInv F0 F_cur hp h ext vs) (hbn : b.toNat < nBase)
+    (hw64 : wmem.length < 2 ^ 64) (hbnd1 : baseOff.toNat + 32 * nBase ≤ rowOkOff)
+    (hrec32 : baseOff.toNat + 32 * b.toNat + 32 ≤ wmem.length)
+    (hro_in : rowOkOff + b.toNat < wmem.length)
     (hpre : ∀ i < rowOkOff, wmem[i]? = wmem0[i]?)
     (hpostR : ∀ i, rowOkOff + nBase ≤ i → i < memCap → wmem[i]? = wmem0[i]?)
     (hchk : BaseRecsChecked wmem baseOff.toNat rowOkOff b.toNat F_cur h.cur_vars.toNat vs.values)
@@ -210,152 +342,122 @@ private theorem vg_check_base_recs_vars_wp {Γ : Env}
         baseRecK wmem baseOff.toNat b.toNat = 2) ∨
       (baseRecKind wmem baseOff.toNat b.toNat = 3 ∧
         2 ≤ baseRecK wmem baseOff.toNat b.toNat ∧ baseRecK wmem baseOff.toNat b.toNat ≤ 5))
-    (hm1 : BaseRecsMemInv hp h ext vs memBase R wmem ml)
-    (hFail : Q (false, ()) ml)
+    (hm1 : BaseRecsMemInv hp h ext vs memBase R wmem ml) (hFail : Q (false, ()) ml)
     (hjDone : ∀ wmem' ml', wmem'.length = wmem.length →
       (∀ i < rowOkOff, wmem'[i]? = wmem0[i]?) →
       (∀ i, rowOkOff + nBase ≤ i → i < memCap → wmem'[i]? = wmem0[i]?) →
       BaseRecsChecked wmem' baseOff.toNat rowOkOff (b.toNat + 1) F_cur h.cur_vars.toNat vs.values →
       BaseRecsMemInv hp h ext vs memBase R wmem' ml' → jDone () ml') :
-    wp Γ Q X (baseRecsVarsExpr memBase (baseOff + b * 32) (memBase + BitVec.ofNat 64 rowOkOff)
-      h b kVal jDone) ml := by
-  have _hn64 := hn64
+    wp Γ Q X (baseRecsVarsSub memBase (memBase + BitVec.ofNat 64 rowOkOff)
+      h.cur_vars h.values b (baseOff + b * 32) kVal (jDone, ())) ml := by
   have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hx.bounds.dense.cur_vars_le
   have hmv_lt : h.max_vars.toNat < 2 * dimacsBound := hx.bounds.dense.max_vars_lt
   have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hx.lens .values (by decide)
   let kNat := baseRecK wmem baseOff.toNat b.toNat
-  have hk5 : kNat ≤ 5 := by rcases hknd23 with ⟨_, h⟩ | ⟨_, _, h⟩ <;> omega
-  have hw64 : wmem.length < 2 ^ 64 := by omega
-  have hrec_eq : (baseOff + b * 32).toNat = baseOff.toNat + 32 * b.toNat :=
-    bv64_rec_eq baseOff b (by omega)
+  have hk5 : kNat ≤ 5 := hknd23.elim (fun h => by dsimp only [kNat]; rw [h.2]; decide) (·.2.2)
   let fVar : Nat → Nat := fun t => (rdU32At wmem (baseOff.toNat + 32 * b.toNat + 12 + 4 * t)).toNat
   let VInv : Tup Val [i32, i32] → Mem 64 → Prop := fun (prev, t, ()) mlv =>
     mlv = ml ∧ t.toNat ≤ kNat ∧
     (0 < t.toNat → prev = rdU32At wmem (baseOff.toNat + 32 * b.toNat + 12 + 4 * (t.toNat - 1))) ∧
     List.Pairwise (· < ·) (List.map fVar (List.range t.toNat)) ∧
     ∀ s < t.toNat, fVar s < h.cur_vars.toNat ∧ vs.values[2 * fVar s]?.getD 0#8 = 0#8
-  dsimp only [baseRecsVarsExpr]
   refine wp_loop_inv VInv (fun (_, t, ()) _ => kNat - t.toNat) ?_ ?_
   · intro _ hLoopV
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        exact ⟨rfl, Nat.zero_le _, fun h => absurd h (by simp), by simp, fun _ hs => by cases hs⟩
+    sym => fsteps_nogrp; ftactic =>
+      exact ⟨rfl, Nat.zero_le _, fun h => absurd h (Nat.lt_irrefl 0), List.Pairwise.nil,
+        fun _ hs => nomatch hs⟩
   · rintro _ ⟨prev, t, ⟨⟩⟩ mlv ⟨rfl, ht_le, hprev_eq, hpw, hv_ok⟩ hLoopV
     peel_blocks
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have htn : t.toNat < kNat := by omega
-          have hoff : (baseOff + b * 32 + 12 + BitVec.setWidth 64 t * 4).toNat =
-              baseOff.toNat + 32 * b.toNat + 12 + 4 * t.toNat := by wnf_omega
+          have htn : t.toNat < kNat := by
+            dsimp only [kNat]; rw [← hkVal]; exact ‹t.toNat < kVal.toNat›
+          have ⟨hoff, hoff_le⟩ := bv64_rec_var_off hrec32 hw64 (Nat.lt_of_lt_of_le htn hk5)
           refine wasm_vg_rd32 hRd32 (P := BaseRecsCarvedMem hp h ext vs)
-            (by rw [hoff]; omega) hw64 hm1 ?_
+            (hoff.symm ▸ hoff_le) hw64 hm1 ?_
           rw [hoff]
           let vj := rdU32At wmem (baseOff.toNat + 32 * b.toNat + 12 + 4 * t.toNat)
           sym =>
             fsteps_nogrp
             ftactic =>
-              have hvj_lt : vj.toNat < h.cur_vars.toNat := by
-                dsimp only [vj] at *; wnf_omega
+              have hvj_lt : vj.toNat < h.cur_vars.toNat := ‹_›
               refine wp_join0 (fun ml_j =>
                 ml_j = mlv ∧ List.Pairwise (· < ·) (List.map fVar (List.range (t.toNat + 1))) ∧
                 ∀ s < t.toNat + 1, fVar s < h.cur_vars.toNat ∧
                   (s < t.toNat → vs.values[2 * fVar s]?.getD 0#8 = 0#8)) ?_ ?_
-              · intro _ ml_j ⟨hml_j, hpw1, hv_ok1⟩
-                subst ml_j
-                peel_blocks
+              · rintro _ _ ⟨rfl, hpw1, hv_ok1⟩; peel_blocks
+                have hvj2_lt : 2 * vj.toNat < vs.values.length :=
+                  hvals_len ▸ Nat.mul_lt_mul_of_pos_left (Nat.lt_of_lt_of_le hvj_lt hcv_le)
+                    (by decide)
                 have hvj64 :
                     (BitVec.setWidth 64 vj <<< (BitVec.signExtend 64 1#32)).toNat =
-                      2 * vj.toNat := by
-                  have hdim : dimacsBound = 2 ^ 28 := rfl
-                  dsimp only [vj] at *; wnf_omega
+                      2 * vj.toNat :=
+                  (Common.bv64_shl1_toNat (by
+                    rw [bv_sw64_nat]
+                    exact Nat.lt_trans hvj2_lt (hvals_len ▸ Nat.lt_trans
+                      (Nat.mul_lt_mul_of_pos_left hmv_lt (by decide)) (by decide)))).trans
+                    (congrArg (2 * ·) (bv_sw64_nat vj))
                 have hvals_in :
                     (BitVec.setWidth 64 vj <<< (BitVec.signExtend 64 1#32)).toNat <
-                      vs.values.length := by
-                  rw [hvj64, hvals_len]; omega
-                have ht_inc : (t + 1).toNat = t.toNat + 1 := by wnf_omega
+                      vs.values.length := hvj64.symm ▸ hvj2_lt
+                have ht_inc : (t + 1).toNat = t.toNat + 1 :=
+                  Common.bv32_add1_toNat
+                    (Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_of_lt_of_le htn hk5) 1) (by decide))
                 sym =>
                   fsteps_nogrp
-                  · ftactic => omega
+                  · ftactic => rw [ht_inc]; exact Nat.sub_succ_lt_self _ _ htn
                   · ftactic =>
-                      have hse : BitVec.signExtend 32 (vs.values[2 * vj.toNat]'(by omega)) =
-                          0#32 := hc
-                      have h8 : vs.values[2 * vj.toNat]'(by omega) = 0#8 := by
-                        have hdom := hx.inv.witness.vals_domain (2 * vj.toNat) (by omega)
-                        rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hdom
-                        rcases hdom with h0v | h1v | h255v
-                        · exact h0v
-                        · rw [h1v] at hse; cases hse
-                        · rw [h255v] at hse; cases hse
                       have hv2_eq : vs.values[2 * vj.toNat]?.getD 0#8 = 0#8 := by
-                        rw [List.getElem?_eq_getElem (by omega), Option.getD_some, h8]
-                      refine ⟨rfl, by rw [ht_inc]; omega, fun _ => by rw [ht_inc]; rfl,
-                        by rw [ht_inc]; exact hpw1, fun s hs => ?_⟩
-                      rw [ht_inc] at hs
-                      rcases hv_ok1 s hs with ⟨hs_lt, hs_old⟩
+                        rw [List.getElem?_eq_getElem hvj2_lt, Option.getD_some,
+                          Common.bv8_sext32_eq0_of_eq0 hc]
+                      refine ⟨rfl, ht_inc.symm ▸ htn, fun _ => by rw [ht_inc]; rfl,
+                        ht_inc.symm ▸ hpw1, fun s hs => ?_⟩
+                      rw [ht_inc] at hs; rcases hv_ok1 s hs with ⟨hs_lt, hs_old⟩
                       refine ⟨hs_lt, ?_⟩
                       by_cases hst : s = t.toNat
-                      · subst hst; exact hv2_eq
-                      · exact hs_old (by omega)
+                      · exact hst ▸ hv2_eq
+                      · exact hs_old (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hs) hst)
               · intro JsV hJoinV
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have ht_pos : 0 < t.toNat := by wnf_omega
-                      have hlt_all : ∀ s < t.toNat, fVar s < fVar t.toNat := by
-                        intro s hs
-                        have hpv : prev.toNat < vj.toNat := by dsimp only [vj] at *; wnf_omega
-                        rw [hprev_eq ht_pos] at hpv
-                        by_cases hsl : s = t.toNat - 1
-                        · subst hsl; exact hpv
-                        · have hpwg := List.pairwise_iff_getElem.mp hpw
-                          have hmem := hpwg s (t.toNat - 1) (by simp; omega) (by simp; omega)
-                            (by omega)
-                          simp only [List.getElem_map, List.getElem_range] at hmem
-                          exact Nat.lt_trans hmem hpv
-                      exact ⟨rfl, pairwise_range_snoc hpw hlt_all, fun s hs => by
+                      have ht_pos : 0 < t.toNat := ‹_›
+                      have hpv : prev.toNat < vj.toNat := ‹_›
+                      rw [hprev_eq ht_pos] at hpv
+                      exact ⟨rfl, pairwise_range_snoc_prev hpw ht_pos hpv, fun s hs => by
                         by_cases hst : s = t.toNat
-                        · subst hst; exact ⟨hvj_lt, fun h => by omega⟩
-                        · have := hv_ok s (by omega); exact ⟨this.1, fun _ => this.2⟩⟩
+                        · subst hst; exact ⟨hvj_lt, fun h => absurd h (Nat.lt_irrefl _)⟩
+                        · have h0 := hv_ok s (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hs) hst)
+                          exact ⟨h0.1, fun _ => h0.2⟩⟩
                   · ftactic =>
-                      have ht0 : t.toNat = 0 := by wnf_omega
+                      have ht0 : t.toNat = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_not_lt ‹_›)
                       have hvj0 : fVar 0 < h.cur_vars.toNat := by
-                        simpa [fVar, ht0, vj] using hvj_lt
+                        dsimp only [fVar]; rw [← ht0]; exact hvj_lt
                       rw [ht0]
-                      refine ⟨rfl, by simp [fVar], fun s hs => ?_⟩
-                      have hs0 : s = 0 := by omega
-                      subst hs0; exact ⟨hvj0, fun h => by omega⟩
+                      exact ⟨rfl, List.pairwise_singleton _ _, fun s hs => by
+                        have hs0 := Nat.lt_one_iff.mp hs
+                        subst hs0; exact ⟨hvj0, fun h => nomatch h⟩⟩
       · ftactic =>
-          have hteq : t.toNat = kNat := by omega
-          have hro_in : rowOkOff + b.toNat < wmem.length := by omega
+          have hteq : t.toNat = kNat := Nat.le_antisymm ht_le
+            (by dsimp only [kNat]; rw [← hkVal]; exact Nat.ge_of_not_lt ‹¬ t.toNat < kVal.toNat›)
           rename_i ml' pk hpk _ hmSt
-          have hpk_eq : pk = wmem.set (rowOkOff + b.toNat) (UInt8.ofBitVec 0#8) := by
-            rw [hpk, show b.toNat + rowOkOff = rowOkOff + b.toNat from by omega,
-              take_toBytes1_drop_eq_set hro_in]
-          rw [hpk_eq] at hmSt
-          have hkndne1 : baseRecKind wmem baseOff.toNat b.toNat ≠ 1 := by
-            rcases hknd23 with ⟨h, _⟩ | ⟨h, _⟩ <;> omega
+          rw [show pk = wmem.set (rowOkOff + b.toNat) (UInt8.ofBitVec 0#8) by
+            rw [hpk, Nat.add_comm b.toNat rowOkOff, take_toBytes1_drop_eq_set hro_in]] at hmSt
+          have hkndne1 : baseRecKind wmem baseOff.toNat b.toNat ≠ 1 :=
+            hknd23.elim (fun h => h.1 ▸ (by decide)) (fun h => h.1 ▸ (by decide))
           have hwf : BaseRecWf wmem baseOff.toNat h.cur_vars.toNat vs.values b.toNat := by
-            unfold BaseRecWf; dsimp only
-            rw [ite_eq_right hkndne1]
-            refine ⟨by simpa [baseRecRhs] using hrhsLe, ?_,
-              by simpa [baseRecVars, baseRecK, kNat, fVar, hteq] using hpw, fun v hv => ?_⟩
-            · rcases hknd23 with ⟨h2, hk2⟩ | ⟨h3, hk2, hk5'⟩
-              · exact Or.inl ⟨h2, hk2⟩
-              · exact Or.inr ⟨h3, hk2, hk5'⟩
-            · simp only [baseRecVars, List.mem_map, List.mem_range] at hv
-              rcases hv with ⟨s, hs, rfl⟩
-              exact hv_ok s (by rw [hteq]; exact hs)
-          have hchk' := base_recs_set_checked hbn hbnd1 hro_in hchk hwf
-            (fun hk1 => absurd hk1 hkndne1) (fun _ => rfl)
-          exact hjDone _ ml' (by simp [List.length_set])
-            (fun i hi => by
-              rw [List.getElem?_set_ne (by omega : rowOkOff + b.toNat ≠ i)]; exact hpre i hi)
-            (fun i hi1 hi2 => by
-              rw [List.getElem?_set_ne (by omega : rowOkOff + b.toNat ≠ i)]
-              exact hpostR i hi1 hi2)
-            hchk' hmSt
+            unfold BaseRecWf; dsimp only; rw [ite_eq_right hkndne1]
+            refine ⟨(baseRecRhs_toNat wmem baseOff.toNat b.toNat).symm ▸ hrhsLe, hknd23, ?_,
+              fun v hv => ?_⟩
+            · dsimp only [baseRecVars]
+              change List.Pairwise (· < ·) (List.map fVar (List.range kNat))
+              exact hteq ▸ hpw
+            · rcases List.mem_map.mp hv with ⟨s, hs, rfl⟩
+              exact hv_ok s (hteq ▸ List.mem_range.mp hs)
+          exact hjDone _ ml' List.length_set (set_pres_pre hpre) (set_pres_post hbn hpostR)
+            (base_recs_set_checked hbn hbnd1 hro_in hchk hwf
+              (fun hk1 => absurd hk1 hkndne1) (fun _ => rfl)) hmSt
 
 /-! ## 4. WP Soundness Proof (`vg_check_base_recs_wp`) -/
 
@@ -401,39 +503,45 @@ public theorem vg_check_base_recs_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             exact ⟨wmem0, Nat.zero_le _, rfl, (fun _ _ => rfl), (fun _ _ _ => rfl),
-              (fun _ h0 => by cases h0), hm0⟩
+              (fun _ h0 => nomatch h0), hm0⟩
       · rintro _ ⟨b, ⟨⟩⟩ ml ⟨wmem, hb_le, hwlen', hpre, hpostR, hchk, hm1⟩ hLoop
+        let hFail := hPost false wmem ml hwlen' hpre hpostR Bool.noConfusion
+          (baseRecsMemInv_restore hm1)
         peel_blocks
         sym =>
           fsteps_nogrp
           · ftactic =>
               have hbn : b.toNat < nBase.toNat := ‹_›
-              have hw64 : wmem.length < 2 ^ 64 := by omega
-              have hrec_eq := bv64_rec_eq baseOff b (by omega)
+              have hw64 : wmem.length < 2 ^ 64 := hwlen' ▸ hwlen0 ▸ Nat.lt_trans hcap (by decide)
+              have hrec32 : baseOff.toNat + 32 * b.toNat + 32 ≤ wmem.length :=
+                Nat.le_trans (base_rec32_le hbn hbnd1)
+                  (hwlen'.symm ▸ hwlen0.symm ▸ Nat.le_trans (Nat.le_add_right _ _) hbnd2)
+              have hro_in : rowOkOff + b.toNat < wmem.length :=
+                hwlen'.symm ▸ hwlen0.symm ▸
+                  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hbn rowOkOff) hbnd2
+              have hrec_eq := bv64_rec_eq baseOff b
+                (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 32) hrec32) hw64)
               refine wasm_vg_rd8 hRd8 (P := BaseRecsCarvedMem hp h ext vs)
-                (by rw [hrec_eq]; omega) hw64 hm1 ?_
+                (hrec_eq.symm ▸ off32_le hrec32 (k := 0) (by decide)) hw64 hm1 ?_
               rw [hrec_eq]
               sym => fsteps_nogrp; ftactic =>
-                have hrec1 : (baseOff + b * 32 + 1).toNat = baseOff.toNat + 32 * b.toNat + 1 := by
-                  rw [bv64_add_c _ 1 1 (h := by omega), hrec_eq]
+                have ⟨hrec1, hrec1_le⟩ :=
+                  bv64_rec_add_c 1 (k := 1) (sz := 1) hrec32 hw64 (by decide) rfl
                 refine wasm_vg_rd8 hRd8 (P := BaseRecsCarvedMem hp h ext vs)
-                  (by rw [hrec1]; omega) hw64 hm1 ?_
+                  (hrec1.symm ▸ hrec1_le) hw64 hm1 ?_
                 rw [hrec1]
                 sym => fsteps_nogrp; ftactic =>
-                  have hrec2 : (baseOff + b * 32 + 2).toNat =
-                      baseOff.toNat + 32 * b.toNat + 2 := by
-                    rw [bv64_add_c _ 2 2 (h := by omega), hrec_eq]
+                  have ⟨hrec2, hrec2_le⟩ :=
+                    bv64_rec_add_c 2 (k := 2) (sz := 1) hrec32 hw64 (by decide) rfl
                   refine wasm_vg_rd8 hRd8 (P := BaseRecsCarvedMem hp h ext vs)
-                    (by rw [hrec2]; omega) hw64 hm1 ?_
+                    (hrec2.symm ▸ hrec2_le) hw64 hm1 ?_
                   rw [hrec2]
                   sym =>
                     fsteps_nogrp
+                    · ftactic => exact hFail
                     · ftactic =>
-                        exact hPost false wmem ml hwlen' hpre hpostR
-                          (fun hf => Bool.noConfusion hf) (baseRecsMemInv_restore hm1)
-                    · ftactic =>
-                        have hrhsLe : (rdU8 wmem (baseOff.toNat + 32 * b.toNat + 2)).toNat ≤ 1 := by
-                          wnf_omega
+                        have hrhsLe : (rdU8 wmem (baseOff.toNat + 32 * b.toNat + 2)).toNat ≤ 1 :=
+                          ‹_›
                         let rhs8 := rdU8 wmem (baseOff.toNat + 32 * b.toNat + 2)
                         refine wp_join0 (fun ml' =>
                           ∃ wmem', wmem'.length = wmem.length ∧
@@ -445,241 +553,121 @@ public theorem vg_check_base_recs_wp (Γ : Env)
                         · intro _ ml' ⟨wmem', hw', hpre', hpostR', hchk', hm'⟩
                           peel_blocks
                           have hb_inc : (b + 1).toNat = b.toNat + 1 :=
-                            bv64_add_c b 1 1 (h := by omega)
+                            Common.bv64_add1_toNat_lt hbn
                           sym =>
                             fsteps_nogrp
-                            · ftactic => omega
+                            · ftactic => rw [hb_inc]; exact Nat.sub_succ_lt_self _ _ hbn
                             · ftactic =>
-                                exact ⟨wmem', by rw [hb_inc]; omega, hw'.trans hwlen', hpre',
-                                  hpostR', by rw [hb_inc]; exact hchk', hm'⟩
+                                exact ⟨wmem', hb_inc.symm ▸ hbn, hw'.trans hwlen', hpre',
+                                  hpostR', hb_inc.symm ▸ hchk', hm'⟩
                         · intro _ hJoinB
                           sym =>
                             fsteps_nogrp
+                            · ftactic => exact hFail
                             · ftactic =>
-                                exact hPost false wmem ml hwlen' hpre hpostR
-                                  (fun hf => Bool.noConfusion hf) (baseRecsMemInv_restore hm1)
-                            · ftactic =>
-                                have hknd1 : baseRecKind wmem baseOff.toNat b.toNat = 1 := by
-                                  have htn := congrArg BitVec.toNat (‹BitVec.ofNat 32
-                                    (rdU8 wmem (baseOff.toNat + 32 * b.toNat)).toNat = 1#32›)
-                                  rwa [bv32_ofNat_u8_toNat] at htn
-                                have hk1 : baseRecK wmem baseOff.toNat b.toNat = 1 := by
-                                  have htn := congrArg BitVec.toNat (‹BitVec.ofNat 32
-                                    (rdU8 wmem (baseOff.toNat + 32 * b.toNat + 1)).toNat = 1#32›)
-                                  rwa [bv32_ofNat_u8_toNat] at htn
-                                have hrec12 : (baseOff + b * 32 + 12).toNat =
-                                    baseOff.toNat + 32 * b.toNat + 12 := by
-                                  rw [bv64_add_c (baseOff + b * 32) 12 12 (h := by omega), hrec_eq]
+                                have hknd1 : baseRecKind wmem baseOff.toNat b.toNat = 1 :=
+                                  u8_eq_of_bv32 1#32 ‹_›
+                                have hk1 : baseRecK wmem baseOff.toNat b.toNat = 1 :=
+                                  u8_eq_of_bv32 1#32 ‹_›
+                                have ⟨hrec12, hrec12_le⟩ :=
+                                  bv64_rec_add_c 12 (k := 12) (sz := 4) hrec32 hw64 (by decide) rfl
                                 refine wasm_vg_rd32 hRd32 (P := BaseRecsCarvedMem hp h ext vs)
-                                  (by rw [hrec12]; omega) hw64 hm1 ?_
+                                  (hrec12.symm ▸ hrec12_le) hw64 hm1 ?_
                                 rw [hrec12]
                                 let v0 := rdU32At wmem (baseOff.toNat + 32 * b.toNat + 12)
                                 sym =>
                                   fsteps_nogrp
+                                  · ftactic => exact hFail
                                   · ftactic =>
-                                      exact hPost false wmem ml hwlen' hpre hpostR
-                                        (fun hf => Bool.noConfusion hf) (baseRecsMemInv_restore hm1)
-                                  · ftactic =>
-                                      have hv0 : v0.toNat < h.cur_vars.toNat := by
-                                        dsimp only [v0] at *; wnf_omega
-                                      have hv0_31 : v0.toNat < 2 ^ 31 := by
-                                        have hdb : dimacsBound = 2 ^ 28 := rfl; omega
-                                      have hidx_eq := bitvec_shl1_or_xor1 v0 rhs8 hv0_31 hrhsLe
-                                      have hxor_le : rhs8.toNat ^^^ 1 ≤ 1 := by
-                                        dsimp only [rhs8]; wnf_omega
+                                      have hv0 : v0.toNat < h.cur_vars.toNat := ‹_›
+                                      have hv0_31 : v0.toNat < 2 ^ 31 :=
+                                        Nat.lt_of_lt_of_le hv0 (Nat.le_trans hcv_le
+                                          (Nat.le_of_lt (Nat.lt_trans hmv_lt (by decide))))
+                                      have hlidx_cv :
+                                          2 * v0.toNat + (rhs8.toNat ^^^ 1) <
+                                            2 * h.cur_vars.toNat :=
+                                        lit_lt_two_mul hv0 (xor1_le_one hrhsLe)
                                       have hlidx :
-                                          2 * v0.toNat + (rhs8.toNat ^^^ 1) < vs.values.length := by
-                                        rw [hvals_len]; omega
-                                      have hidx_eq' : (BitVec.setWidth 64
-                                          (v0 <<< (1 : Nat) |||
-                                            BitVec.ofNat 32 rhs8.toNat ^^^ 1)).toNat =
-                                          2 * v0.toNat + (rhs8.toNat ^^^ 1) := by
-                                        dsimp only [v0, rhs8] at *; wnf_omega
+                                          2 * v0.toNat + (rhs8.toNat ^^^ 1) < vs.values.length :=
+                                        hvals_len ▸ Nat.lt_of_lt_of_le hlidx_cv
+                                          (Nat.mul_le_mul_left 2 hcv_le)
                                       have hload_idx : BitVec.setWidth 64
                                           (rdU32At wmem (baseOff.toNat + 32 * b.toNat + 12) <<<
                                             (1 : Nat) |||
                                             BitVec.ofNat 32 (rdU8 wmem
                                               (baseOff.toNat + 32 * b.toNat + 2)).toNat ^^^
                                               1) =
-                                          BitVec.ofNat 64 (2 * v0.toNat + (rhs8.toNat ^^^ 1)) := by
-                                        apply BitVec.eq_of_toNat_eq
-                                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                        exact hidx_eq'
-                                      have hro_in : rowOkOff + b.toNat < wmem.length := by omega
-                                      dsimp only
-                                      rw [hload_idx]
+                                          BitVec.ofNat 64 (2 * v0.toNat + (rhs8.toNat ^^^ 1)) :=
+                                        BitVec.eq_of_toNat_eq
+                                          ((bitvec_shl1_or_xor1 v0 rhs8 hv0_31 hrhsLe).trans
+                                            (Common.bv64_ofNat_toNat (Nat.lt_trans hlidx
+                                              (hvals_len ▸ Nat.lt_trans
+                                                (Nat.mul_lt_mul_of_pos_left hmv_lt (by decide))
+                                                (by decide)))).symm)
+                                      dsimp only; rw [hload_idx]
                                       sym =>
                                         fsteps_nogrp
-                                        · ftactic =>
-                                            exact hPost false wmem ml hwlen' hpre hpostR
-                                              (fun hf => Bool.noConfusion hf)
-                                              (baseRecsMemInv_restore hm1)
+                                        · ftactic => exact hFail
                                         · ftactic =>
                                             rename_i ml' pk hpk _ hmSt
-                                            have hpk_eq : pk = wmem.set (rowOkOff + b.toNat)
-                                                (UInt8.ofBitVec 1#8) := by
-                                              rw [hpk,
-                                                show b.toNat + rowOkOff = rowOkOff + b.toNat from
-                                                  by omega,
-                                                take_toBytes1_drop_eq_set hro_in]
-                                            rw [hpk_eq] at hmSt
-                                            have hsle' : ¬ (BitVec.signExtend 32
-                                                (vs.values[2 * v0.toNat +
-                                                  (rhs8.toNat ^^^ 1)]'hlidx)).sle
-                                                    0#32 = true := by
-                                              dsimp +zetaDelta only at *; simp_all
-                                            have hval_eq : vs.values[2 * v0.toNat +
-                                                (rhs8.toNat ^^^ 1)] = 1#8 := by
-                                              have hdom := hx.inv.witness.vals_domain
-                                                (2 * v0.toNat + (rhs8.toNat ^^^ 1)) (by
-                                                  rcases (by dsimp only [rhs8]; omega :
-                                                      rhs8.toNat = 0 ∨ rhs8.toNat = 1) with
-                                                      hr | hr
-                                                  · rw [hr, show (0 ^^^ 1 : Nat) = 1 from rfl]
-                                                    omega
-                                                  · rw [hr, show (1 ^^^ 1 : Nat) = 0 from rfl]
-                                                    omega)
-                                              rw [List.getElem?_eq_getElem hlidx,
-                                                Option.getD_some] at hdom
-                                              rcases hdom with h0v | h1v | h255v
-                                              · rw [h0v] at hsle'; simp at hsle'
-                                              · exact h1v
-                                              · rw [h255v] at hsle'; simp at hsle'
-                                            have hslt :
-                                                (vs.values[2 * v0.toNat + (rhs8.toNat ^^^ 1)]?.getD
-                                                  0#8).slt 0#8 = false := by
-                                              rw [List.getElem?_eq_getElem hlidx, Option.getD_some,
-                                                hval_eq]; decide
-                                            have hne :
-                                                vs.values[2 * v0.toNat + (rhs8.toNat ^^^ 1)]?.getD
-                                                  0#8 ≠ 0#8 := by
-                                              rw [List.getElem?_eq_getElem hlidx, Option.getD_some,
-                                                hval_eq]; decide
-                                            have hxs := base_recs_unit_sound hx hv0 hrhsLe hslt hne
-                                            have hrhsEq :
-                                                baseRecRhs wmem baseOff.toNat b.toNat =
-                                                  rhs8.toBitVec :=
-                                              BitVec.eq_of_toNat_eq (by simp [baseRecRhs, rhs8])
-                                            have hwf : BaseRecWf wmem baseOff.toNat
-                                                h.cur_vars.toNat vs.values b.toNat := by
-                                              unfold BaseRecWf; dsimp only
-                                              rw [ite_eq_left hknd1, hrhsEq]
-                                              exact ⟨by simpa [rhs8] using hrhsLe, hk1, hv0,
-                                                by simpa [rhs8] using hslt,
-                                                by simpa [rhs8] using hne⟩
-                                            have hvars1 :
-                                                baseRecVars wmem baseOff.toNat b.toNat =
-                                                  [v0.toNat] := by
-                                              simp [baseRecVars, show (rdU8 wmem
-                                                (baseOff.toNat + 32 * b.toNat + 1)).toNat = 1
-                                                from hk1, v0]
-                                            have hchk' := base_recs_set_checked hbn hbnd1 hro_in
-                                              hchk hwf (fun _ => ⟨rfl, by
-                                                rw [hvars1, hrhsEq]; exact hxs⟩)
-                                              (fun hnk => absurd hknd1 hnk)
+                                            rw [show pk = wmem.set (rowOkOff + b.toNat)
+                                                (UInt8.ofBitVec 1#8) by
+                                              rw [hpk, Nat.add_comm b.toNat rowOkOff,
+                                                take_toBytes1_drop_eq_set hro_in]] at hmSt
                                             exact ⟨wmem.set (rowOkOff + b.toNat)
                                                 (UInt8.ofBitVec 1#8),
-                                              by simp [List.length_set],
-                                              (fun i hi => by
-                                                rw [List.getElem?_set_ne (by omega)]
-                                                exact hpre i hi),
-                                              (fun i hi1 hi2 => by
-                                                rw [List.getElem?_set_ne (by omega)]
-                                                exact hpostR i hi1 hi2),
-                                              hchk', hmSt⟩
+                                              List.length_set, set_pres_pre hpre,
+                                              set_pres_post hbn hpostR,
+                                              base_recs_unit_checked hx hbn hbnd1 hro_in hchk
+                                                hknd1 hk1 hrhsLe hv0 hlidx hc, hmSt⟩
                             · ftactic =>
-                                refine wp_join0 (fun ml_a => ml_a = ml ∧
+                                refine wp_join0 (fun ml_a => ml = ml_a ∧
                                     (baseRecKind wmem baseOff.toNat b.toNat = 2 ∨
                                      baseRecKind wmem baseOff.toNat b.toNat = 3)) ?_ ?_
-                                · intro _ ml_a ⟨hml_a, hk23_or⟩
-                                  subst ml_a
-                                  peel_blocks
-                                  refine wp_join0 (fun ml_b => ml_b = ml ∧
+                                · rintro _ _ ⟨rfl, hk23_or⟩; peel_blocks
+                                  refine wp_join0 (fun ml_b => ml = ml_b ∧
                                     (baseRecKind wmem baseOff.toNat b.toNat = 2 →
                                       baseRecK wmem baseOff.toNat b.toNat = 2)) ?_ ?_
-                                  · intro _ ml_b ⟨hml_b, hk2_imp⟩
-                                    subst ml_b
-                                    peel_blocks
-                                    refine wp_join0 (fun ml_c => ml_c = ml ∧
+                                  · rintro _ _ ⟨rfl, hk2_imp⟩; peel_blocks
+                                    refine wp_join0 (fun ml_c => ml = ml_c ∧
                                       (baseRecKind wmem baseOff.toNat b.toNat = 3 →
                                         2 ≤ baseRecK wmem baseOff.toNat b.toNat ∧
                                         baseRecK wmem baseOff.toNat b.toNat ≤ 5)) ?_ ?_
-                                    · intro _ ml_c ⟨hml_c, hk3_imp⟩
-                                      subst ml_c
-                                      peel_blocks
-                                      have hknd23 : (baseRecKind wmem baseOff.toNat b.toNat = 2 ∧
-                                            baseRecK wmem baseOff.toNat b.toNat = 2) ∨
-                                          (baseRecKind wmem baseOff.toNat b.toNat = 3 ∧
-                                            2 ≤ baseRecK wmem baseOff.toNat b.toNat ∧
-                                            baseRecK wmem baseOff.toNat b.toNat ≤ 5) := by
-                                        rcases hk23_or with h2 | h3
-                                        · exact Or.inl ⟨h2, hk2_imp h2⟩
-                                        · have := hk3_imp h3; exact Or.inr ⟨h3, this.1, this.2⟩
-                                      rw [hkVars.eq]
-                                      unfold baseRecsVarsK
-                                      refine vg_check_base_recs_vars_wp hRd32 hx hbn nBase.isLt
-                                        hwlen0 hwlen' hcap hbnd1 hbnd2 hpre hpostR hchk hrhsLe ?_
-                                        hknd23 hm1
-                                        (hPost false wmem ml hwlen' hpre hpostR
-                                          (fun hf => Bool.noConfusion hf)
-                                          (baseRecsMemInv_restore hm1))
-                                        (fun wmem' ml' hw' hpr' hpo' hck' hm' =>
+                                    · rintro _ _ ⟨rfl, hk3_imp⟩; peel_blocks
+                                      rw [hkVars.eq]; unfold baseRecsVarsK
+                                      refine vg_check_base_recs_vars_wp hRd32 hx hbn hw64 hbnd1
+                                        hrec32 hro_in hpre hpostR hchk hrhsLe
+                                        (bv32_ofNat_u8_toNat _)
+                                        (hk23_or.elim (fun h2 => Or.inl ⟨h2, hk2_imp h2⟩)
+                                          (fun h3 => let k := hk3_imp h3; Or.inr ⟨h3, k.1, k.2⟩))
+                                        hm1 hFail (fun wmem' ml' hw' hpr' hpo' hck' hm' =>
                                           hJoinB ml' ⟨wmem', hw', hpr', hpo', hck', hm'⟩)
-                                      dsimp only [baseRecK]; wnf_omega
                                     · intro _ hJoinK3
                                       sym =>
                                         fsteps_nogrp
+                                        · ftactic => exact hFail
+                                        · ftactic => exact hFail
+                                        · ftactic => exact ⟨rfl, fun _ => ⟨‹_›, ‹_›⟩⟩
                                         · ftactic =>
-                                            exact hPost false wmem ml hwlen' hpre hpostR
-                                              (fun hf => Bool.noConfusion hf)
-                                              (baseRecsMemInv_restore hm1)
-                                        · ftactic =>
-                                            exact hPost false wmem ml hwlen' hpre hpostR
-                                              (fun hf => Bool.noConfusion hf)
-                                              (baseRecsMemInv_restore hm1)
-                                        · ftactic =>
-                                            exact ⟨rfl, fun _ =>
-                                              ⟨by dsimp only [baseRecK]; wnf_omega,
-                                               by dsimp only [baseRecK]; wnf_omega⟩⟩
-                                        · ftactic =>
-                                            exact ⟨rfl, fun h3 => by
-                                              dsimp only [baseRecKind] at h3; wnf_omega⟩
+                                            exact ⟨rfl, fun h3 =>
+                                              absurd h3 (u8_ne_of_bv32 3#32 ‹_›)⟩
                                   · intro _ hJoinK2
                                     sym =>
                                       fsteps_nogrp
+                                      · ftactic => exact hFail
+                                      · ftactic => exact ⟨rfl, fun _ => u8_eq_of_bv32 2#32 ‹_›⟩
                                       · ftactic =>
-                                          exact hPost false wmem ml hwlen' hpre hpostR
-                                            (fun hf => Bool.noConfusion hf)
-                                            (baseRecsMemInv_restore hm1)
-                                      · ftactic =>
-                                          refine ⟨rfl, fun _ => ?_⟩
-                                          have htn := congrArg BitVec.toNat (‹BitVec.ofNat 32
-                                            (rdU8 wmem (baseOff.toNat + 32 * b.toNat + 1)).toNat =
-                                              2#32›)
-                                          rwa [bv32_ofNat_u8_toNat] at htn
-                                      · ftactic =>
-                                          exact ⟨rfl, fun h2 => by
-                                            dsimp only [baseRecKind] at h2; wnf_omega⟩
+                                          exact ⟨rfl, fun h2 => absurd h2 (u8_ne_of_bv32 2#32 ‹_›)⟩
                                 · intro _ hJoinK23
                                   sym =>
                                     fsteps_nogrp
-                                    · ftactic =>
-                                        refine ⟨rfl, Or.inl ?_⟩
-                                        have htn := congrArg BitVec.toNat (‹BitVec.ofNat 32
-                                          (rdU8 wmem (baseOff.toNat + 32 * b.toNat)).toNat = 2#32›)
-                                        rwa [bv32_ofNat_u8_toNat] at htn
-                                    · ftactic =>
-                                        refine ⟨rfl, Or.inr ?_⟩
-                                        have htn := congrArg BitVec.toNat (‹BitVec.ofNat 32
-                                          (rdU8 wmem (baseOff.toNat + 32 * b.toNat)).toNat = 3#32›)
-                                        rwa [bv32_ofNat_u8_toNat] at htn
-                                    · ftactic =>
-                                        exact hPost false wmem ml hwlen' hpre hpostR
-                                          (fun hf => Bool.noConfusion hf)
-                                          (baseRecsMemInv_restore hm1)
+                                    · ftactic => exact ⟨rfl, Or.inl (u8_eq_of_bv32 2#32 ‹_›)⟩
+                                    · ftactic => exact ⟨rfl, Or.inr (u8_eq_of_bv32 3#32 ‹_›)⟩
+                                    · ftactic => exact hFail
           · ftactic =>
-              have hbeq : b.toNat = nBase.toNat := by omega
-              exact hPost true wmem ml hwlen' hpre hpostR (by simpa [hbeq] using hchk)
+              have hbeq : b.toNat = nBase.toNat :=
+                Nat.le_antisymm hb_le (Nat.ge_of_not_lt ‹¬ b.toNat < nBase.toNat›)
+              exact hPost true wmem ml hwlen' hpre hpostR (fun _ => hbeq ▸ hchk)
                 (baseRecsMemInv_restore hm1)
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
