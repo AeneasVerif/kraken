@@ -50,7 +50,15 @@ What the harness assumes or cannot show:
 
 - Linux runs user space with TCR_EL1.TBI0 set (top-byte-ignore), which `Inv` allows; the theorems
   claim nothing for a branch to a tagged target, and Kraken faults on a tagged data address (GAP-2).
-  The tests keep the top byte of every address zero, so the difference does not show.
+  The random tests keep the top byte of every address zero. A fixed set of tagged tests
+  (`kraken_asl_diff hwtag 1 2`: `LDR X`, `STR X`, `LDR X` pre-indexed, `LDRB`, `LDP X`, `STP X`,
+  two each, the base register tagged with 0x5A; `--no-tagged` skips them) observes the difference
+  (Kraken issue #399). Each is `known #399 (tagged data)` when the processor completes as Kraken
+  does for the untagged address (the tag kept in the base register, written back or not), Kraken
+  faults, and the spec faults (a data abort) or fails (a model failure, once the statement excludes
+  tagged addresses); any other outcome is `#399 CHANGED`, which fails the run: either the processor
+  does not ignore the top byte of data addresses (GAP-2's premise is wrong) or Kraken no longer
+  faults (#399 fixed; update these tests).
 - Branch target identification (GAP-7): the binary has no BTI property note and its code pages are
   mapped without `PROT_BTI`, so nothing is guarded and the harness never sees a Branch Target
   exception. Neither model has one; this harness does not test BTI.
@@ -295,6 +303,40 @@ def check(side, det, hw):
             if k in hw and norm(v) != norm(hw[k])]
 
 
+KNOWN_TAGGED = "known #399 (tagged data)"
+CHANGED_TAGGED = "#399 CHANGED"
+
+
+def tagged_check(t, hw):
+    """For a tagged test (`hwtag`): how the outcome differs from the known divergence (Kraken issue
+    #399: the processor ignores the tag, Kraken faults), and the spec's outcome. `hw` is the
+    processor's outcome (`hw_comps`)."""
+    why = []
+    if hw is None:
+        why.append("processor faults (top-byte-ignore off for data?)")
+    else:
+        exp = determined(t["untagged"])
+        if exp is None:
+            why.append("Kraken faults on the untagged address too")
+        else:
+            r = f"x{t['tagReg']}"
+            exp[r] = hex(int(exp[r], 16) | t["tag"] << 56)
+            why += [f"{k}: hw {hw[k]} expected {v}" for k, v in exp.items()
+                    if k in hw and norm(v) != norm(hw[k])]
+    if not all("fault" in k for k in t["kraken"]):
+        why.append("Kraken does not fault (#399 fixed? update these tests)")
+    if all("fault" in s for s in t["spec"]):
+        spec = "data abort"
+    elif all("specFail" in s for s in t["spec"]):
+        spec = "model failure"
+    else:
+        spec = "other"
+        kinds = ["fault" if "fault" in s else "fails" if "specFail" in s else "completes"
+                 for s in t["spec"]]
+        why.append(f"spec neither faults nor fails in both runs: {kinds}")
+    return why, spec
+
+
 def adrp_kind(t):
     """For an `ADRP` test: whether the address is page-aligned, and whether the target's page
     differs from the instruction's."""
@@ -319,6 +361,8 @@ def main():
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--show", type=int, default=10)
     ap.add_argument("--classes", action="store_true", help="print the per-class table in full")
+    ap.add_argument("--no-tagged", dest="tagged", action="store_false",
+                    help="skip the tagged-address tests (Kraken issue #399)")
     args = ap.parse_args()
     how = ("native" if args.native or (not args.qemu and not args.ssh and platform.machine() == "aarch64")
            else args.ssh if args.ssh else "qemu")
@@ -330,20 +374,45 @@ def main():
     else:
         lines = subprocess.run(["lake", "exe", "kraken_asl_diff", "hw", str(args.seed), str(args.count)],
                                cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+        if args.tagged:
+            # The tagged tests are a fixed set: the same seed and count every run.
+            lines += subprocess.run(["lake", "exe", "kraken_asl_diff", "hwtag", "1", "2"], cwd=ROOT,
+                                    capture_output=True, text=True, check=True).stdout.splitlines()
     objs = [json.loads(l) for l in lines if l.startswith("{")]
     classes = next(o["classes"] for o in objs if "classes" in o)
-    tests = [o for o in objs if "word" in o]
+    tests = [o for o in objs if "word" in o and "tag" not in o]
+    tagged = [o for o in objs if "tag" in o] if args.tagged else []
     stats = {"agree": 0, "KRAKEN!=HW": 0, "SPEC!=HW": 0, "harness": 0}
+    if args.tagged:
+        stats |= {KNOWN_TAGGED: 0, CHANGED_TAGGED: 0}
     per = {c: collections.Counter() for c in classes}
     adrp = collections.Counter()
+    tagged_spec = collections.Counter()
     shown = 0
     with tempfile.TemporaryDirectory() as tmp:
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            exes = list(pool.map(lambda it: build(it[1], tmp, it[0], as_ld), enumerate(tests)))
+            exes = list(pool.map(lambda it: build(it[1], tmp, it[0], as_ld),
+                                 enumerate(tests + tagged)))
             if how in ("native", "qemu"):
                 outs = list(pool.map(lambda e: run_local(e, how), exes))
             else:
                 outs = run_ssh(exes, how, tmp)
+        outs, tagged_outs = outs[:len(tests)], outs[len(tests):]
+        for t, out in zip(tagged, tagged_outs):
+            res = parse(out)
+            if res is None:
+                stats["harness"] += 1
+                print(f"HARNESS tagged word=0x{t['word']:08x} pc=0x{t['pc']:x}: no dump")
+                continue
+            why, spec = tagged_check(t, hw_comps(t, res))
+            tagged_spec[spec] += 1
+            if why:
+                stats[CHANGED_TAGGED] += 1
+                r = f"x{t['tagReg']}"
+                print(f"{CHANGED_TAGGED} {t['cls']} word=0x{t['word']:08x} {r}={t['init'][r]}: "
+                      + "; ".join(why[:4]))
+            else:
+                stats[KNOWN_TAGGED] += 1
         for t, out in zip(tests, outs):
             cls = per.setdefault(t["cls"], collections.Counter())
             cls["tests"] += 1
@@ -387,10 +456,16 @@ def main():
               ", ".join(f"{c[6:]} {k['taken']}/{k['fell through']}" for c, k in sorted(br.items())))
     if adrp:
         print("adrp: " + ", ".join(f"{k} {v}" for k, v in sorted(adrp.items())))
-    print(f"[{how}] tests {len(tests)}; {stats}")
+    if tagged:
+        print(f"tagged data (#399): {len(tagged)} tests; expected: processor completes as for the "
+              f"untagged address, Kraken faults; spec: "
+              + ", ".join(f"{k} {v}" for k, v in sorted(tagged_spec.items())))
+    print(f"[{how}] tests {len(tests)}" + (f" + {len(tagged)} tagged" if tagged else "")
+          + f"; {stats}")
     if how == "qemu" and (stats["KRAKEN!=HW"] or stats["SPEC!=HW"]):
         print("QEMU disagreements are recorded only (plan decision 11.4); see ASL_FINDINGS.md.")
-    sys.exit(1 if stats["KRAKEN!=HW"] or stats["SPEC!=HW"] or stats["harness"] or short else 0)
+    sys.exit(1 if stats["KRAKEN!=HW"] or stats["SPEC!=HW"] or stats["harness"] or short
+             or stats.get(CHANGED_TAGGED) else 0)
 
 
 if __name__ == "__main__":

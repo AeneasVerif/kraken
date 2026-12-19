@@ -23,7 +23,9 @@ Verdicts, as in KrakenSDM:
 `lake exe kraken_asl_diff hw SEED COUNT` prints tests as JSON lines (class, word, address, branch
 target, initial state, and both sides' outcomes) for `translate/hw-diff.py`, which runs each word on
 an AArch64 processor or under QEMU and compares. They cycle through the classes and keep every
-address in a window the harness can map (`rndHwTest`).
+address in a window the harness can map (`rndHwTest`). `lake exe kraken_asl_diff hwtag SEED N`
+prints `N` such tests of each of a few loads and stores with the base register's top byte set to a
+tag, for the harness's check of the known difference on tagged data addresses (GAP-2).
 
 `lake exe kraken_asl_diff asm SEED COUNT` prints random instructions as Kraken's printer writes
 them, each with its address and the encoder's word, for `translate/check-encodings.py`, which
@@ -858,6 +860,54 @@ def jsonComps (r : Result) : String :=
   | .fault w => "{\"fault\":" ++ jsonStr w ++ "}"
   | .specFail w => "{\"specFail\":" ++ jsonStr (w.replace "\"" "'") ++ "}"
 
+/-- The `hw` mode's line for `t`, with both sides' outcomes, and `extra` (fields) at the end. -/
+def hwJson (t : Test) (k0 k1 s0 s1 : Result) (extra : String := "") : String :=
+  "{" ++ s!"\"cls\":{jsonStr t.e.cls.name}," ++
+    s!"\"word\":{t.e.word.toNat},\"pc\":{t.pc.toBitVec.toNat}," ++
+    s!"\"target\":{(hwTarget t).elim "null" (toString ·.toBitVec.toNat)}," ++
+    s!"\"init\":{jsonComps (.ok (krakenComps ⟨t.s, t.pc⟩))}," ++
+    s!"\"kraken\":[{jsonComps k0},{jsonComps k1}],\"spec\":[{jsonComps s0},{jsonComps s1}]" ++
+    extra ++ "}"
+
+/-! ## Tagged data addresses (`hwtag`)
+
+Linux runs user space with top-byte-ignore on (`TCR_EL1.TBI0`), so a load or store through an
+address whose top byte is a tag accesses the untagged address; Kraken faults on such an address
+(GAP-2, Kraken issue #399). `lake exe kraken_asl_diff hwtag SEED N` prints `N` hardware tests for
+each case of `hwTagCases`, as `hw` does, with the base register tagged with `hwTag` and the fields
+`tag`, `tagReg` (the base register's number) and `untagged` (Kraken's outcomes from the state with
+the base untagged). `translate/hw-diff.py` checks that the processor completes as Kraken does for
+the untagged address, the tag kept in the base register, while Kraken faults. -/
+
+/-- `LDR X`, `STR X` (unsigned offset), `LDR X` pre-indexed, `LDRB` (unsigned offset), `LDP X` and
+`STP X` (signed offset). -/
+def hwTagCases : List Nat := [75, 76, 77, 92, 124, 125]
+def hwTag : Nat := 0x5A
+
+/-- Whether a transfer register of `i` is the base `b`. -/
+def xferIsBase (b : RegOrSp .W64) : Instr → Bool
+  | ⟨_, .LDR r _⟩ => sameReg b r
+  | ⟨_, .STR r _⟩ => sameReg b r
+  | ⟨_, .LDRB r _⟩ => sameReg b r
+  | ⟨_, .LDP r1 r2 _⟩ => sameReg b r1 || sameReg b r2
+  | ⟨_, .STP r1 r2 _⟩ => sameReg b r1 || sameReg b r2
+  | _ => true
+
+/-- The base register to tag in a test of `hwTagCases`: a general register (not SP) that is no
+transfer register, so that only the base register's value shows the tag; `X` accesses only (and
+`LDRB`). -/
+def hwTagReg? (t : Test) : Option XReg :=
+  let wide := match t.i with
+    | ⟨.W64, _⟩ => true
+    | ⟨_, .LDRB _ _⟩ => true
+    | _ => false
+  match ldstImm? t.i with
+  | some (b, _) =>
+    match b.base with
+    | .reg x => if wide && !xferIsBase b t.i then some x else none
+    | _ => none
+  | none => none
+
 /-- The `asm` mode's line for `i` at `pc`: its address, Kraken's printed text, the encoder's word
 (or none) and class, and whether it is excluded. An excluded target is read differently by
 assemblers (`ASL_FINDINGS.md`, finding 16): the checker reports it apart and does not fail on it. -/
@@ -879,9 +929,37 @@ public def main (args : List String) : IO UInt32 := do
     | "hw" :: r => (true, false, r)
     | "asm" :: r => (false, true, r)
     | r => (false, false, r)
+  let (hwtag, rest) := match rest with
+    | "hwtag" :: r => (true, r)
+    | r => (false, r)
   let seed := (rest.getD 0 "1").toNat!
-  let count := (rest.getD 1 "1000").toNat!
+  let count := (rest.getD 1 (if hwtag then "2" else "1000")).toNat!
   let mut g := mkStdGen seed
+  if hwtag then
+    -- `count` tests per case, each retried until it has an encoding and a taggable base.
+    for k in hwTagCases do
+      let mut found := 0
+      let mut tries := 0
+      while found < count && tries < 10000 do
+        tries := tries + 1
+        let (t?, g') := (rndHwTest k).run g
+        g := g'
+        let some t := t? | continue
+        let some x := hwTagReg? t | continue
+        found := found + 1
+        let p : Std.Rco Int64 := ⟨t.pc, t.pc + 4⟩
+        let u0 := runKraken t.i t.s p false
+        let u1 := runKraken t.i t.s p true
+        let v := (t.s.regs.getXReg x).toBitVec ||| BitVec.ofNat 64 (hwTag * 2 ^ 56)
+        let t := { t with s := { t.s with regs := t.s.regs.setXReg x v } }
+        let σ := witness t.s t.pc
+        IO.println (hwJson t (runKraken t.i t.s p false) (runKraken t.i t.s p true)
+          (runSpec t.e σ false) (runSpec t.e σ true)
+          s!",\"tag\":{hwTag},\"tagReg\":{x.num},\"untagged\":[{jsonComps u0},{jsonComps u1}]")
+      if found < count then
+        IO.eprintln s!"hwtag: case {k}: only {found} tests"
+        return 1
+    return 0
   if asm then
     -- Each random instruction as Kraken prints it, with the encoder's word (or none). First, the
     -- encoder's classes, so the checker can tell that each was compared.
@@ -937,11 +1015,7 @@ public def main (args : List String) : IO UInt32 := do
     let s0 := runSpec t.e σ false
     let s1 := runSpec t.e σ true
     if hw then
-      IO.println ("{" ++ s!"\"cls\":{jsonStr t.e.cls.name}," ++
-        s!"\"word\":{t.e.word.toNat},\"pc\":{t.pc.toBitVec.toNat}," ++
-        s!"\"target\":{(hwTarget t).elim "null" (toString ·.toBitVec.toNat)}," ++
-        s!"\"init\":{jsonComps (.ok (krakenComps ⟨t.s, t.pc⟩))}," ++
-        s!"\"kraken\":[{jsonComps k0},{jsonComps k1}],\"spec\":[{jsonComps s0},{jsonComps s1}]" ++ "}")
+      IO.println (hwJson t k0 k1 s0 s1)
       continue
     let name := t.e.cls.name
     let (tag, msg) := match compare k0 k1 s0 s1 with

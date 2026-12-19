@@ -26,8 +26,11 @@ clause of `Inv` or a limit of `step`.
     only if `dmem` holds only untagged user-space (`Low`) addresses; that is trusted (`TRUST.md`).
     Then an access through a tagged data pointer (HWASan, MTE heap tags) finds the address outside
     `dmem` and faults, in Kraken and in the model, where the processor succeeds: Kraken is
-    imprecise there, not unsound. If `dmem` held a tagged alias of an address, Kraken would treat
-    the two as distinct bytes, which is unsound with respect to such a processor. No proof uses the
+    imprecise there, not unsound. The hardware harness observes this (`translate/hw-diff.py`,
+    category `known #399 (tagged data)`): loads and stores through a base register tagged with
+    0x5A complete under QEMU as for the untagged address, the tag kept in the register, while
+    Kraken faults; the run fails if that changes. If `dmem` held a tagged alias of an address,
+    Kraken would treat the two as distinct bytes, which is unsound with respect to such a processor. No proof uses the
     condition today; a later statement change is to make it a hypothesis that one does.
 - **GAP-3 Profiling and branch records.** `Inv.noSpe` (`NoSpe`), `Inv.noBrbe` (`NoBrbe`): SPE and
   BRBE may be implemented, but are not enabled at EL0: the spec's `StatisticalProfilingEnabled` and
