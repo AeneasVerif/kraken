@@ -155,6 +155,29 @@ leanqbe_clang_extra_flags() {
   fi
 }
 
+leanqbe_clangxx_extra_flags() {
+  local cxx_bin="${1:-clang++}"
+  command -v "$cxx_bin" >/dev/null 2>&1 || return 0
+  printf '%s\n' "-Wno-unknown-warning-option" "-Wno-gcc-install-dir-libstdcxx"
+  if printf '#include <array>\nint main(){return 0;}\n' \
+      | "$cxx_bin" -std=c++20 -x c++ - -fsyntax-only >/dev/null 2>&1; then
+    return 0
+  fi
+  local triple="" gcc_dir="" ver=""
+  for triple in x86_64-linux-gnu aarch64-linux-gnu; do
+    [ -d "/usr/lib/gcc/$triple" ] || continue
+    for gcc_dir in $(ls -d "/usr/lib/gcc/$triple"/* 2>/dev/null | sort -Vr); do
+      ver="$(basename "$gcc_dir")"
+      if [ -d "/usr/include/c++/$ver" ] && \
+          printf '#include <array>\nint main(){return 0;}\n' \
+            | "$cxx_bin" --gcc-install-dir="$gcc_dir" -std=c++20 -x c++ - -fsyntax-only >/dev/null 2>&1; then
+        printf '%s\n' "--gcc-install-dir=$gcc_dir"
+        return 0
+      fi
+    done
+  done
+}
+
 leanqbe_clang_extra_flags_array() {
   local arr_name="${1:-}"
   local clang_bin="${2:-}"

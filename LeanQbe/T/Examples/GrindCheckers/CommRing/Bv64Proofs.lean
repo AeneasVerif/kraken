@@ -14,7 +14,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 /-!
 # `GrindCheckers.CommRing.Bv64Proofs`: Profile A Polynomial Arithmetic WP Proofs
 
-Proves (`<= std3`, `0` sorry):
+Proves (`<= std3`):
 * Workspace pointer & `Bv64Extends` preservation lemmas.
 * `crp_bv64_copy_terms_wp`, `crp_bv64_scan_group_wp`, `crp_bv64_combine_wp`.
 * `crp_bv64_op_neg_wp`, `crp_bv64_op_addsub_wp`.
@@ -27,54 +27,107 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC.Ext LeanQbe.T.Examples.GrindCheckers.Common
 
-/-! ## 0. Polymorphic `sep8` Permutations & Fused Head-Only WP Steppers -/
+/-! ## 0. Linear-Size Combinators, `sep8` Permutations & Fused WP Steppers -/
 
-private theorem bv64_sep_sort_split {P M1 M2 I1 I2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ (M1 ⋆ M2) ⋆ I1 ⋆ I2 ⋆ R) m) : (P ⋆ M2 ⋆ I1 ⋆ I2 ⋆ (M1 ⋆ R)) m := by fperm h
-private theorem bv64_sep_sort_join {P M1 M2 I1 I2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ M2 ⋆ I1 ⋆ I2 ⋆ (M1 ⋆ R)) m) : (P ⋆ (M1 ⋆ M2) ⋆ I1 ⋆ I2 ⋆ R) m := by fperm h
-private theorem sep8_to_r {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) ⋆ R) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m := by fperm h
-private theorem sep8_of_r {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
-    ((A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) ⋆ R) m := by fperm h
-private theorem sep8_hdr_out {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
-    (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R)) m := by fperm h
-private theorem sep8_hdr_in {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m := by fperm h
-private theorem sep8_tmc_out {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
-    (C ⋆ D ⋆ (A ⋆ B ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R)) m := by fperm h
-private theorem sep8_tmc_in {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ D ⋆ (A ⋆ B ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m := by fperm h
-private theorem sep8_scan_out {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ G ⋆ (E ⋆ F ⋆ H ⋆ R)) m := by fperm h
-private theorem sep8_scan_in {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ G ⋆ (E ⋆ F ⋆ H ⋆ R)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m := by fperm h
-private theorem sep8_sort_out {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
-    (B ⋆ C ⋆ G ⋆ H ⋆ (A ⋆ D ⋆ E ⋆ F ⋆ R)) m := by fperm h
-private theorem sep8_sort_in {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ C ⋆ G ⋆ H ⋆ (A ⋆ D ⋆ E ⋆ F ⋆ R)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m := by fperm h
-private theorem sep8_ht_out {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
-    (A ⋆ E ⋆ F ⋆ (B ⋆ C ⋆ D ⋆ G ⋆ H ⋆ R)) m := by fperm h
-private theorem sep8_ht_in {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ E ⋆ F ⋆ (B ⋆ C ⋆ D ⋆ G ⋆ H ⋆ R)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m := by fperm h
-private theorem sep8_copy_out {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
-    (C ⋆ D ⋆ E ⋆ F ⋆ (A ⋆ B ⋆ G ⋆ H ⋆ R)) m := by fperm h
-private theorem sep8_copy_in {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ D ⋆ E ⋆ F ⋆ (A ⋆ B ⋆ G ⋆ H ⋆ R)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m := by fperm h
+private theorem and4_elim {A1 A2 A3 A4 G : Prop} (h : A1 ∧ A2 ∧ A3 ∧ A4)
+    (k : A1 → A2 → A3 → A4 → G) : G := k h.1 h.2.1 h.2.2.1 h.2.2.2
+private theorem and5_elim {A1 A2 A3 A4 A5 G : Prop} (h : A1 ∧ A2 ∧ A3 ∧ A4 ∧ A5)
+    (k : A1 → A2 → A3 → A4 → A5 → G) : G := k h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2
+private theorem and6_elim {A1 A2 A3 A4 A5 A6 G : Prop} (h : A1 ∧ A2 ∧ A3 ∧ A4 ∧ A5 ∧ A6)
+    (k : A1 → A2 → A3 → A4 → A5 → A6 → G) : G :=
+  k h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2
+private theorem and7_elim {A1 A2 A3 A4 A5 A6 A7 G : Prop} (h : A1 ∧ A2 ∧ A3 ∧ A4 ∧ A5 ∧ A6 ∧ A7)
+    (k : A1 → A2 → A3 → A4 → A5 → A6 → A7 → G) : G :=
+  k h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2.1 h.2.2.2.2.2.2
+private theorem and8_elim {A1 A2 A3 A4 A5 A6 A7 A8 G : Prop}
+    (h : A1 ∧ A2 ∧ A3 ∧ A4 ∧ A5 ∧ A6 ∧ A7 ∧ A8)
+    (k : A1 → A2 → A3 → A4 → A5 → A6 → A7 → A8 → G) : G :=
+  k h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2
+private theorem and9_elim {A1 A2 A3 A4 A5 A6 A7 A8 A9 G : Prop}
+    (h : A1 ∧ A2 ∧ A3 ∧ A4 ∧ A5 ∧ A6 ∧ A7 ∧ A8 ∧ A9)
+    (k : A1 → A2 → A3 → A4 → A5 → A6 → A7 → A8 → A9 → G) : G :=
+  k h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.1
+    h.2.2.2.2.2.2.2.2
+private theorem and11_elim {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 G : Prop}
+    (h : A1 ∧ A2 ∧ A3 ∧ A4 ∧ A5 ∧ A6 ∧ A7 ∧ A8 ∧ A9 ∧ A10 ∧ A11)
+    (k : A1 → A2 → A3 → A4 → A5 → A6 → A7 → A8 → A9 → A10 → A11 → G) : G :=
+  k h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.1
+    h.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2.2
+private theorem ex2_elim {α : Type} {C : Prop} {P : α → α → Prop}
+    (h : ∃ a b, P a b) (k : ∀ a b, P a b → C) : C := let ⟨a, b, hp⟩ := h; k a b hp
+private theorem ex3_elim {α : Type} {C : Prop} {P : α → α → α → Prop}
+    (h : ∃ a b c, P a b c) (k : ∀ a b c, P a b c → C) : C := let ⟨a, b, c, hp⟩ := h; k a b c hp
+private theorem ex9_elim {α : Type} {C : Prop}
+    {P : α → α → α → α → α → α → α → α → (Mem 64 → Prop) → Prop}
+    (h : ∃ a b c d e f g i R, P a b c d e f g i R)
+    (k : ∀ a b c d e f g i R, P a b c d e f g i R → C) : C :=
+  let ⟨a, b, c, d, e, f, g, i, R, hp⟩ := h; k a b c d e f g i R hp
+private theorem ex10_elim {α : Type} {C : Prop}
+    {P : α → α → α → α → α → α → α → α → Nat → (Mem 64 → Prop) → Prop}
+    (h : ∃ a b c d e f g i m R, P a b c d e f g i m R)
+    (k : ∀ a b c d e f g i m R, P a b c d e f g i m R → C) : C :=
+  let ⟨a, b, c, d, e, f, g, i, m, R, hp⟩ := h; k a b c d e f g i m R hp
+
+private theorem wp_ret_of {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {args : Tup (Arg Val) rs} (h : Q (vals args) m) : wp Γ Q X (.ret args) m := by
+  rw [wp_ret]; exact h
+private theorem wp_jump_of {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {J : Cont ts} {args : Tup (Arg Val) ts} (h : J (vals args) m) :
+    wp Γ Q X (.jump J args) m := by rw [wp_jump]; exact h
+
+private theorem wp_join_same_vars2 {Γ : Env} {rs : List Ty} {t1 t2 : Ty} {Q : Post rs}
+    {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2]] → Blocks Val Cont rs [[t1, t2]]}
+    {entry : Tup Cont [[t1, t2]] → Expr Val Cont rs}
+    (P : Val t1 → Val t2 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2]) (x1 : Val t1) (x2 : Val t2),
+      P x1 x2 → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, ())) m)
+    (hentry : ∀ (J : Cont [t1, t2]),
+      (∀ x1 x2, P x1 x2 → J (x1, x2, ()) m) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2]]) bodies entry) m :=
+  wp_join_same (fun xs => P xs.1 xs.2.1)
+    (fun J ⟨x1, x2, ⟨⟩⟩ hp => hbody J x1 x2 hp)
+    (fun J hJ => hentry J fun x1 x2 hp => hJ (x1, x2, ()) hp)
+
+private theorem wp_loop_same_vars2 {Γ : Env} {rs : List Ty} {t1 t2 : Ty} {Q : Post rs}
+    {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2]] → Blocks Val Cont rs [[t1, t2]]}
+    {entry : Tup Cont [[t1, t2]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Nat) (Inv : Val t1 → Val t2 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2]) (x1 : Val t1) (x2 : Val t2),
+      (∀ y1 y2, μ y1 y2 < μ x1 x2 → Inv y1 y2 → J (y1, y2, ()) m) →
+      Inv x1 x2 → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, ())) m)
+    (hentry : ∀ (J : Cont [t1, t2]),
+      (∀ x1 x2, Inv x1 x2 → J (x1, x2, ()) m) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2]]) bodies entry) m :=
+  wp_loop_inv_same (fun xs => Inv xs.1 xs.2.1) (fun xs => μ xs.1 xs.2.1)
+    (fun J hJ => hentry J fun x1 x2 hi => hJ (x1, x2, ()) hi)
+    (fun J ⟨x1, x2, ⟨⟩⟩ hi ih => hbody J x1 x2 (fun y1 y2 hlt hi' => ih (y1, y2, ()) hlt hi') hi)
+
+private theorem bv64_sep_sort_iff {P M1 M2 I1 I2 R : Mem 64 → Prop} {m : Mem 64} :
+    (P ⋆ (M1 ⋆ M2) ⋆ I1 ⋆ I2 ⋆ R) m ↔ (P ⋆ M2 ⋆ I1 ⋆ I2 ⋆ (M1 ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem sep8_r_iff {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64} :
+    ((A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) ⋆ R) m ↔ (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem sep8_hdr_iff {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m ↔ (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem sep8_tmc_iff {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m ↔ (C ⋆ D ⋆ (A ⋆ B ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem sep8_scan_iff {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m ↔ (A ⋆ B ⋆ C ⋆ D ⋆ G ⋆ (E ⋆ F ⋆ H ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem sep8_sort_iff {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m ↔ (B ⋆ C ⋆ G ⋆ H ⋆ (A ⋆ D ⋆ E ⋆ F ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem sep8_ht_iff {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m ↔ (A ⋆ E ⋆ F ⋆ (B ⋆ C ⋆ D ⋆ G ⋆ H ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem sep8_copy_iff {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m ↔ (C ⋆ D ⋆ E ⋆ F ⋆ (A ⋆ B ⋆ G ⋆ H ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 /-! ## 1. Workspace Pointer & Array Helpers -/
 
@@ -97,65 +150,42 @@ public theorem bv64_getD_set_ne (l : List (BitVec 64)) (i j : Nat) (v : BitVec 6
     (hne : i ≠ j) : (l.set i v).getD j 0#64 = l.getD j 0#64 :=
   Common.getD_set_ne l i j v 0#64 hne.symm
 
-private theorem bv64_add2_idx_lt {x y n u len i : Nat}
-    (hx : x + y + n ≤ u) (hi : i < n) (hl : len = u) : x + y + i < len :=
-  hl ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi (x + y)) hx
-
 private theorem bv64_eq_len_lt {a b u : Nat} (h : a < u) (he : b = u) : a < b := he ▸ h
-
-private theorem bv64_lt_pow58 {u k : Nat}
-    (hu : 2048 + 8 * u < 2 ^ 58) (hk : k ≤ u) : k < 2 ^ 59 :=
+private theorem bv64_lt_pow58 {u k : Nat} (hu : 2048 + 8 * u < 2 ^ 58) (hk : k ≤ u) :
+    k < 2 ^ 59 :=
   Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_trans hk (Nat.le_trans
     (Nat.le_mul_of_pos_left u (by decide)) (Nat.le_add_left _ 2048))) hu) (by decide)
-
 private theorem bv64_u_lt_pow59 {u l : Nat} (hu : 2048 + 8 * u < 2 ^ 58) (hl : l = u) :
-    l < 2 ^ 59 :=
-  hl ▸ bv64_lt_pow58 hu (Nat.le_refl _)
-
+    l < 2 ^ 59 := hl ▸ bv64_lt_pow58 hu (Nat.le_refl _)
 private theorem bv64_8u_le_2p64 {u l : Nat} (hu : 2048 + 8 * u < 2 ^ 58) (hl : l = u) :
     8 * l ≤ 2 ^ 64 :=
   hl ▸ Nat.le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_left _ 2048) hu) (by decide))
-
 private theorem bv64_2u_lt_pow59 {u l : Nat} (hu : 2048 + 8 * u < 2 ^ 58) (hl : l = 2 * u) :
     l < 2 ^ 59 :=
   hl ▸ Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_trans
     (Nat.mul_le_mul_right u (by decide : 2 ≤ 8)) (Nat.le_add_left _ 2048)) hu) (by decide)
-
 private theorem bv64_drop_lt_pow59 {u b : Nat} {xs : List (BitVec 64)}
     (hu : 2048 + 8 * u < 2 ^ 58) (hl : xs.length = u) : (xs.drop b).length < 2 ^ 59 := by
   rw [List.length_drop, hl]; exact bv64_lt_pow58 hu (Nat.sub_le _ _)
-
 private theorem bv64_le_drop_len {u b n : Nat} {xs : List (BitVec 64)}
     (hbn : b + n ≤ u) (hl : xs.length = u) : n ≤ (xs.drop b).length := by
   rw [List.length_drop, hl]; exact Nat.le_sub_of_add_le (Nat.add_comm _ _ ▸ hbn)
-
 private theorem bv64_slot_lt {off s d len : Nat}
     (ho : off ≤ 192) (hs : s ≤ 64) (hl : len = 2048) : off + (s - d) < len :=
   hl ▸ Nat.lt_of_le_of_lt (Nat.add_le_add ho (Nat.le_trans (Nat.sub_le _ _) hs)) (by decide)
-
 private theorem bv64_add_le_of_le_sub {a b u : Nat} (ha : a ≤ u) (h : b ≤ u - a) : a + b ≤ u := by
-  have h1 := Nat.add_le_add_left h a
-  rwa [Nat.add_sub_of_le ha] at h1
-
+  have h1 := Nat.add_le_add_left h a; rwa [Nat.add_sub_of_le ha] at h1
 private theorem bv64_sub_lt64 {s d : Nat} (hs : s ≤ 64) (hd : 0 < d) (hle : d ≤ s) : s - d < 64 :=
   Nat.lt_of_lt_of_le (Nat.sub_lt (Nat.lt_of_lt_of_le hd hle) hd) hs
-
-private theorem bv64_sub1_eq_sub2_succ {s : Nat} (h : 2 ≤ s) : s - 1 = s - 2 + 1 := by
-  have h1 : s - 2 + 1 + 1 = s := by
-    rw [Nat.add_assoc]; exact Nat.sub_add_cancel h
-  exact (Nat.eq_sub_of_add_eq h1).symm
-
-private theorem bv64_lt_2p64 {u k : Nat}
-    (hu : 2048 + 8 * u < 2 ^ 58) (hk : k ≤ u) : k < 2 ^ 64 :=
-  Nat.lt_trans (bv64_lt_pow58 hu hk) (by decide)
-
+private theorem bv64_sub1_eq_sub2_succ {s : Nat} (h : 2 ≤ s) : s - 1 = s - 2 + 1 :=
+  (Nat.eq_sub_of_add_eq (by rw [Nat.add_assoc]; exact Nat.sub_add_cancel h)).symm
+private theorem bv64_lt_2p64 {u k : Nat} (hu : 2048 + 8 * u < 2 ^ 58) (hk : k ≤ u) :
+    k < 2 ^ 64 := Nat.lt_trans (bv64_lt_pow58 hu hk) (by decide)
 private theorem bv64_ptr_mul_step (k u : Nat) :
     8 * (2048 + k * u + u) = 8 * (2048 + (k + 1) * u) := by
   rw [Nat.add_assoc, Nat.add_mul, Nat.one_mul]
-
 private theorem bv64_ptr_mul_kstep (k d u : Nat) :
-    8 * (2048 + k * u + d * u) = 8 * (2048 + (k + d) * u) := by
-  rw [Nat.add_assoc, Nat.add_mul]
+    8 * (2048 + k * u + d * u) = 8 * (2048 + (k + d) * u) := by rw [Nat.add_assoc, Nat.add_mul]
 
 /-- Canonical C0 pointer expressions for Profile A's 8 workspace arrays. -/
 public abbrev bv64PtrPool (work : BitVec 64) : BitVec 64 := work + 2048 * 8
@@ -174,42 +204,34 @@ public abbrev bv64PtrIx2 (work unit : BitVec 64) : BitVec 64 :=
 
 private theorem bv64PtrPool_eq (work : BitVec 64) :
     bv64PtrPool work = work + BitVec.ofNat 64 (8 * 2048) := rfl
-
 private theorem bv64PtrTmon_eq (work unit : BitVec 64) :
     bv64PtrTmon work unit = work + BitVec.ofNat 64 (8 * (2048 + 2 * unit.toNat)) := by
-  dsimp only [bv64PtrTmon]; rw [bv64PtrPool_eq]
-  exact bv64_ptr_add_k_unit work unit 2048 2
-
+  dsimp only [bv64PtrTmon]; rw [bv64PtrPool_eq]; exact bv64_ptr_add_k_unit work unit 2048 2
 private theorem bv64PtrTcoef_eq (work unit : BitVec 64) :
     bv64PtrTcoef work unit = work + BitVec.ofNat 64 (8 * (2048 + 3 * unit.toNat)) := by
   dsimp only [bv64PtrTcoef]; rw [bv64PtrTmon_eq]
   exact (bv64_ptr_add_unit work unit (2048 + 2 * unit.toNat)).trans
     (congrArg (work + BitVec.ofNat 64 ·) (bv64_ptr_mul_step 2 unit.toNat))
-
 private theorem bv64PtrTmpMon_eq (work unit : BitVec 64) :
     bv64PtrTmpMon work unit = work + BitVec.ofNat 64 (8 * (2048 + 4 * unit.toNat)) := by
   dsimp only [bv64PtrTmpMon]; rw [bv64PtrTcoef_eq]
   exact (bv64_ptr_add_unit work unit (2048 + 3 * unit.toNat)).trans
     (congrArg (work + BitVec.ofNat 64 ·) (bv64_ptr_mul_step 3 unit.toNat))
-
 private theorem bv64PtrTmpCoef_eq (work unit : BitVec 64) :
     bv64PtrTmpCoef work unit = work + BitVec.ofNat 64 (8 * (2048 + 5 * unit.toNat)) := by
   dsimp only [bv64PtrTmpCoef]; rw [bv64PtrTmpMon_eq]
   exact (bv64_ptr_add_unit work unit (2048 + 4 * unit.toNat)).trans
     (congrArg (work + BitVec.ofNat 64 ·) (bv64_ptr_mul_step 4 unit.toNat))
-
 private theorem bv64PtrIx_eq (work unit : BitVec 64) :
     bv64PtrIx work unit = work + BitVec.ofNat 64 (8 * (2048 + 6 * unit.toNat)) := by
   dsimp only [bv64PtrIx]; rw [bv64PtrTmpCoef_eq]
   exact (bv64_ptr_add_unit work unit (2048 + 5 * unit.toNat)).trans
     (congrArg (work + BitVec.ofNat 64 ·) (bv64_ptr_mul_step 5 unit.toNat))
-
 private theorem bv64PtrIx_from_tcoef (work unit : BitVec 64) :
     bv64PtrTcoef work unit + 3 * unit * 8 = bv64PtrIx work unit := by
   rw [bv64PtrTcoef_eq, bv64PtrIx_eq]
   exact (bv64_ptr_add_k_unit work unit (2048 + 3 * unit.toNat) 3).trans
     (congrArg (work + BitVec.ofNat 64 ·) (bv64_ptr_mul_kstep 3 3 unit.toNat))
-
 private theorem bv64PtrIx2_eq (work unit : BitVec 64) :
     bv64PtrIx2 work unit = work + BitVec.ofNat 64 (8 * (2048 + 7 * unit.toNat)) := by
   dsimp only [bv64PtrIx2]; rw [bv64PtrIx_eq]
@@ -224,24 +246,17 @@ public theorem bv64WorkMem_to_sep {work unit : BitVec 64}
     tmpMon.length = unit.toNat ∧ tmpCoef.length = unit.toNat ∧
     ix.length = unit.toNat ∧ ix2.length = unit.toNat ∧
     64 ≤ unit.toNat ∧ 2048 + 8 * unit.toNat < 2 ^ 58 ∧
-    (array64 work hdr ⋆
-     array64 (bv64PtrPool work) pool ⋆
-     array64 (bv64PtrTmon work unit) tmon ⋆
-     array64 (bv64PtrTcoef work unit) tcoef ⋆
-     array64 (bv64PtrTmpMon work unit) tmpMon ⋆
-     array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
-     array64 (bv64PtrIx work unit) ix ⋆
-     array64 (bv64PtrIx2 work unit) ix2 ⋆ R) m := by
+    (array64 work hdr ⋆ array64 (bv64PtrPool work) pool ⋆
+     array64 (bv64PtrTmon work unit) tmon ⋆ array64 (bv64PtrTcoef work unit) tcoef ⋆
+     array64 (bv64PtrTmpMon work unit) tmpMon ⋆ array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
+     array64 (bv64PtrIx work unit) ix ⋆ array64 (bv64PtrIx2 work unit) ix2 ⋆ R) m := by
   rcases (sep_iff.mp hm) with ⟨m1, m2, hdisj, hunion, hwm, hR⟩
-  let a1 := hwm.2; let a2 := a1.2; let a3 := a2.2; let a4 := a3.2; let a5 := a4.2
-  let a6 := a5.2; let a7 := a6.2; let a8 := a7.2; let a9 := a8.2
-  have hsep := a9.2
-  rw [← bv64PtrPool_eq work, ← bv64PtrTmon_eq work unit,
-    ← bv64PtrTcoef_eq work unit, ← bv64PtrTmpMon_eq work unit,
-    ← bv64PtrTmpCoef_eq work unit, ← bv64PtrIx_eq work unit,
+  refine and11_elim hwm fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hsep => ?_
+  rw [← bv64PtrPool_eq work, ← bv64PtrTmon_eq work unit, ← bv64PtrTcoef_eq work unit,
+    ← bv64PtrTmpMon_eq work unit, ← bv64PtrTmpCoef_eq work unit, ← bv64PtrIx_eq work unit,
     ← bv64PtrIx2_eq work unit] at hsep
-  exact ⟨hwm.1, a1.1, a2.1, a3.1, a4.1, a5.1, a6.1, a7.1, a8.1, a9.1,
-    sep8_to_r (sep_iff.mpr ⟨m1, m2, hdisj, hunion, hsep, hR⟩)⟩
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
+    sep8_r_iff.mp (sep_iff.mpr ⟨m1, m2, hdisj, hunion, hsep, hR⟩)⟩
 
 public theorem bv64WorkMem_of_sep {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -250,19 +265,14 @@ public theorem bv64WorkMem_of_sep {work unit : BitVec 64}
     (h5 : tmpMon.length = unit.toNat) (h6 : tmpCoef.length = unit.toNat)
     (h7 : ix.length = unit.toNat) (h8 : ix2.length = unit.toNat)
     (h9 : 64 ≤ unit.toNat) (h10 : 2048 + 8 * unit.toNat < 2 ^ 58)
-    (hsep : (array64 work hdr ⋆
-     array64 (bv64PtrPool work) pool ⋆
-     array64 (bv64PtrTmon work unit) tmon ⋆
-     array64 (bv64PtrTcoef work unit) tcoef ⋆
-     array64 (bv64PtrTmpMon work unit) tmpMon ⋆
-     array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
-     array64 (bv64PtrIx work unit) ix ⋆
-     array64 (bv64PtrIx2 work unit) ix2 ⋆ R) m) :
+    (hsep : (array64 work hdr ⋆ array64 (bv64PtrPool work) pool ⋆
+     array64 (bv64PtrTmon work unit) tmon ⋆ array64 (bv64PtrTcoef work unit) tcoef ⋆
+     array64 (bv64PtrTmpMon work unit) tmpMon ⋆ array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
+     array64 (bv64PtrIx work unit) ix ⋆ array64 (bv64PtrIx2 work unit) ix2 ⋆ R) m) :
     (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m := by
-  rcases (sep_iff.mp (sep8_of_r hsep)) with ⟨m1, m2, hdisj, hunion, hwm, hR⟩
-  rw [bv64PtrPool_eq work, bv64PtrTmon_eq work unit,
-    bv64PtrTcoef_eq work unit, bv64PtrTmpMon_eq work unit,
-    bv64PtrTmpCoef_eq work unit, bv64PtrIx_eq work unit,
+  rcases (sep_iff.mp (sep8_r_iff.mpr hsep)) with ⟨m1, m2, hdisj, hunion, hwm, hR⟩
+  rw [bv64PtrPool_eq work, bv64PtrTmon_eq work unit, bv64PtrTcoef_eq work unit,
+    bv64PtrTmpMon_eq work unit, bv64PtrTmpCoef_eq work unit, bv64PtrIx_eq work unit,
     bv64PtrIx2_eq work unit] at hwm
   exact sep_iff.mpr
     ⟨m1, m2, hdisj, hunion, ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hwm⟩, hR⟩
@@ -271,39 +281,29 @@ public theorem bv64WorkMem_of_sep {work unit : BitVec 64}
 
 private theorem bv64WorkMem_with_hdr {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : Prop}
-    (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
+    {P : Prop} (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
     (k : hdr.length = 2048 → pool.length = 2 * unit.toNat →
       tmon.length = unit.toNat → tcoef.length = unit.toNat → 2048 + 8 * unit.toNat < 2 ^ 58 →
       ∀ Rrest : Mem 64 → Prop, (array64 work hdr ⋆ Rrest) m →
       (∀ hdr' m', hdr'.length = 2048 → (array64 work hdr' ⋆ Rrest) m' →
-        (Bv64WorkMem work unit.toNat hdr' pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m') → P) :
-    P := by
-  let w := bv64WorkMem_to_sep hm
-  let w1 := w.2; let w2 := w1.2; let w3 := w2.2; let w4 := w3.2; let w5 := w4.2
-  let w6 := w5.2; let w7 := w6.2; let w8 := w7.2; let w9 := w8.2
-  exact k w.1 w1.1 w2.1 w3.1 w9.1 _ (sep8_hdr_out w9.2) fun _ _ hh' hm' =>
-    bv64WorkMem_of_sep hh' w1.1 w2.1 w3.1 w4.1 w5.1 w6.1 w7.1 w8.1 w9.1 (sep8_hdr_in hm')
-
+        (Bv64WorkMem work unit.toNat hdr' pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m') → P) : P :=
+  and11_elim (bv64WorkMem_to_sep hm) fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hsep =>
+    k h1 h2 h3 h4 h10 _ (sep8_hdr_iff.mp hsep) fun _ _ hh' hm' =>
+      bv64WorkMem_of_sep hh' h2 h3 h4 h5 h6 h7 h8 h9 h10 (sep8_hdr_iff.mpr hm')
 private theorem bv64WorkMem_with_tmc {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : Prop}
-    (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
+    {P : Prop} (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
     (k : ∀ Rrest : Mem 64 → Prop,
       (array64 (bv64PtrTmon work unit) tmon ⋆ array64 (bv64PtrTcoef work unit) tcoef ⋆ Rrest) m →
       (∀ tm' tc' m', tm'.length = unit.toNat → tc'.length = unit.toNat →
         (array64 (bv64PtrTmon work unit) tm' ⋆ array64 (bv64PtrTcoef work unit) tc' ⋆ Rrest) m' →
-        (Bv64WorkMem work unit.toNat hdr pool tm' tc' tmpMon tmpCoef ix ix2 ⋆ R) m') → P) : P := by
-  let w := bv64WorkMem_to_sep hm
-  let w1 := w.2; let w2 := w1.2; let w3 := w2.2; let w4 := w3.2; let w5 := w4.2
-  let w6 := w5.2; let w7 := w6.2; let w8 := w7.2; let w9 := w8.2
-  exact k _ (sep8_tmc_out w9.2) fun _ _ _ htm' htc' hm' =>
-    bv64WorkMem_of_sep w.1 w1.1 htm' htc' w4.1 w5.1 w6.1 w7.1 w8.1 w9.1 (sep8_tmc_in hm')
-
+        (Bv64WorkMem work unit.toNat hdr pool tm' tc' tmpMon tmpCoef ix ix2 ⋆ R) m') → P) : P :=
+  and11_elim (bv64WorkMem_to_sep hm) fun h1 h2 _ _ h5 h6 h7 h8 h9 h10 hsep =>
+    k _ (sep8_tmc_iff.mp hsep) fun _ _ _ htm' htc' hm' =>
+      bv64WorkMem_of_sep h1 h2 htm' htc' h5 h6 h7 h8 h9 h10 (sep8_tmc_iff.mpr hm')
 private theorem bv64WorkMem_with_scan {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : Prop}
-    (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
+    {P : Prop} (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
     (k : hdr.length = 2048 → pool.length = 2 * unit.toNat → tmon.length = unit.toNat →
       tcoef.length = unit.toNat → ix.length = unit.toNat → 2048 + 8 * unit.toNat < 2 ^ 58 →
       ∀ Rrest : Mem 64 → Prop,
@@ -315,17 +315,13 @@ private theorem bv64WorkMem_with_scan {work unit : BitVec 64}
            array64 (bv64PtrTmon work unit) tmon ⋆ array64 (bv64PtrTcoef work unit) tcoef ⋆
            array64 (bv64PtrIx work unit) ix ⋆ Rrest) m' →
           (Bv64WorkMem work unit.toNat hdr' pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m') → P) :
-    P := by
-  let w := bv64WorkMem_to_sep hm
-  let w1 := w.2; let w2 := w1.2; let w3 := w2.2; let w4 := w3.2; let w5 := w4.2
-  let w6 := w5.2; let w7 := w6.2; let w8 := w7.2; let w9 := w8.2
-  exact k w.1 w1.1 w2.1 w3.1 w6.1 w9.1 _ (sep8_scan_out w9.2) fun _ _ hh' hm' =>
-    bv64WorkMem_of_sep hh' w1.1 w2.1 w3.1 w4.1 w5.1 w6.1 w7.1 w8.1 w9.1 (sep8_scan_in hm')
-
+    P :=
+  and11_elim (bv64WorkMem_to_sep hm) fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hsep =>
+    k h1 h2 h3 h4 h7 h10 _ (sep8_scan_iff.mp hsep) fun _ _ hh' hm' =>
+      bv64WorkMem_of_sep hh' h2 h3 h4 h5 h6 h7 h8 h9 h10 (sep8_scan_iff.mpr hm')
 private theorem bv64WorkMem_with_sort {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : Prop}
-    (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
+    {P : Prop} (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
     (k : pool.length = 2 * unit.toNat → tmon.length = unit.toNat → tcoef.length = unit.toNat →
       ix.length = unit.toNat → ix2.length = unit.toNat → 2048 + 8 * unit.toNat < 2 ^ 58 →
       ∀ Rrest : Mem 64 → Prop,
@@ -335,17 +331,13 @@ private theorem bv64WorkMem_with_sort {work unit : BitVec 64}
           (array64 (bv64PtrPool work) pool ⋆ array64 (bv64PtrTmon work unit) tmon ⋆
            array64 (bv64PtrIx work unit) ix' ⋆ array64 (bv64PtrIx2 work unit) ix2' ⋆ Rrest) m' →
           (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix' ix2' ⋆ R) m') → P) :
-    P := by
-  let w := bv64WorkMem_to_sep hm
-  let w1 := w.2; let w2 := w1.2; let w3 := w2.2; let w4 := w3.2; let w5 := w4.2
-  let w6 := w5.2; let w7 := w6.2; let w8 := w7.2; let w9 := w8.2
-  exact k w1.1 w2.1 w3.1 w6.1 w7.1 w9.1 _ (sep8_sort_out w9.2) fun _ _ _ hi' hi2' hm' =>
-    bv64WorkMem_of_sep w.1 w1.1 w2.1 w3.1 w4.1 w5.1 hi' hi2' w8.1 w9.1 (sep8_sort_in hm')
-
+    P :=
+  and11_elim (bv64WorkMem_to_sep hm) fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hsep =>
+    k h2 h3 h4 h7 h8 h10 _ (sep8_sort_iff.mp hsep) fun _ _ _ hi' hi2' hm' =>
+      bv64WorkMem_of_sep h1 h2 h3 h4 h5 h6 hi' hi2' h9 h10 (sep8_sort_iff.mpr hm')
 private theorem bv64WorkMem_with_hdr_tmp {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : Prop}
-    (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
+    {P : Prop} (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
     (k : hdr.length = 2048 → tmpMon.length = unit.toNat → tmpCoef.length = unit.toNat →
       ∀ Rrest : Mem 64 → Prop,
         (array64 work hdr ⋆ array64 (bv64PtrTmpMon work unit) tmpMon ⋆
@@ -353,17 +345,13 @@ private theorem bv64WorkMem_with_hdr_tmp {work unit : BitVec 64}
         (∀ tm' tc' m', tm'.length = unit.toNat → tc'.length = unit.toNat →
           (array64 work hdr ⋆ array64 (bv64PtrTmpMon work unit) tm' ⋆
            array64 (bv64PtrTmpCoef work unit) tc' ⋆ Rrest) m' →
-          (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tm' tc' ix ix2 ⋆ R) m') → P) : P := by
-  let w := bv64WorkMem_to_sep hm
-  let w1 := w.2; let w2 := w1.2; let w3 := w2.2; let w4 := w3.2; let w5 := w4.2
-  let w6 := w5.2; let w7 := w6.2; let w8 := w7.2; let w9 := w8.2
-  exact k w.1 w4.1 w5.1 _ (sep8_ht_out w9.2) fun _ _ _ htm' htc' hm' =>
-    bv64WorkMem_of_sep w.1 w1.1 w2.1 w3.1 htm' htc' w6.1 w7.1 w8.1 w9.1 (sep8_ht_in hm')
-
+          (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tm' tc' ix ix2 ⋆ R) m') → P) : P :=
+  and11_elim (bv64WorkMem_to_sep hm) fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hsep =>
+    k h1 h5 h6 _ (sep8_ht_iff.mp hsep) fun _ _ _ htm' htc' hm' =>
+      bv64WorkMem_of_sep h1 h2 h3 h4 htm' htc' h7 h8 h9 h10 (sep8_ht_iff.mpr hm')
 private theorem bv64WorkMem_with_copy {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : Prop}
-    (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
+    {P : Prop} (hm : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆ R) m)
     (k : tmpMon.length = unit.toNat → tmpCoef.length = unit.toNat →
       ∀ Rrest : Mem 64 → Prop,
         (array64 (bv64PtrTmon work unit) tmon ⋆ array64 (bv64PtrTcoef work unit) tcoef ⋆
@@ -374,12 +362,10 @@ private theorem bv64WorkMem_with_copy {work unit : BitVec 64}
            array64 (bv64PtrTmpMon work unit) tmpMon ⋆ array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
            Rrest) m' →
           (Bv64WorkMem work unit.toNat hdr pool tmon' tcoef' tmpMon tmpCoef ix ix2 ⋆ R) m') → P) :
-    P := by
-  let w := bv64WorkMem_to_sep hm
-  let w1 := w.2; let w2 := w1.2; let w3 := w2.2; let w4 := w3.2; let w5 := w4.2
-  let w6 := w5.2; let w7 := w6.2; let w8 := w7.2; let w9 := w8.2
-  exact k w4.1 w5.1 _ (sep8_copy_out w9.2) fun _ _ _ htm' htc' hm' =>
-    bv64WorkMem_of_sep w.1 w1.1 htm' htc' w4.1 w5.1 w6.1 w7.1 w8.1 w9.1 (sep8_copy_in hm')
+    P :=
+  and11_elim (bv64WorkMem_to_sep hm) fun h1 h2 _ _ h5 h6 h7 h8 h9 h10 hsep =>
+    k h5 h6 _ (sep8_copy_iff.mp hsep) fun _ _ _ htm' htc' hm' =>
+      bv64WorkMem_of_sep h1 h2 htm' htc' h5 h6 h7 h8 h9 h10 (sep8_copy_iff.mpr hm')
 
 /-! ### Fused Opaque-Value Load / Store & Copy Steppers -/
 
@@ -540,6 +526,111 @@ private theorem wp_copy_self_add2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   wp_add2_mul_add (wp_add_mul_add (wp_load_array64 (addr_add_mul8 arr src idx hs64) hs hm
     (wp_store_array64 (addr_add2_mul8 arr dst1 dst2 idx hd64) hd hm hk)))
 
+private theorem wp_tmc_ptrs {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {work unit : BitVec 64}
+    {k : Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Expr Val Cont rs}
+    (hk : wp Γ Q X (k (bv64PtrPool work, ()) (bv64PtrTmon work unit, ())
+      (bv64PtrTcoef work unit, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.imm 2048, .imm 8, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var work, .var p1.1, ())) fun pPool =>
+      .let_ (Op.mk (.mul i64) (.imm 2, .var unit, ())) fun u2 =>
+      .let_ (Op.mk (.mul i64) (.var u2.1, .imm 8, ())) fun p2 =>
+      .let_ (Op.mk (.add i64) (.var pPool.1, .var p2.1, ())) fun pTmon =>
+      .let_ (Op.mk (.mul i64) (.var unit, .imm 8, ())) fun p3 =>
+      .let_ (Op.mk (.add i64) (.var pTmon.1, .var p3.1, ())) fun pTcoef =>
+      k pPool pTmon pTcoef) m :=
+  wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add (by dsimp only [Arg.val]; exact hk))))
+
+private theorem wp_scan_ptrs {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {work unit : BitVec 64}
+    {k : Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Expr Val Cont rs}
+    (hk : wp Γ Q X (k (bv64PtrPool work, ()) (bv64PtrTmon work unit, ())
+      (bv64PtrTcoef work unit, ()) (bv64PtrIx work unit, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.imm 2048, .imm 8, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var work, .var p1.1, ())) fun p2 =>
+      .let_ (Op.mk (.mul i64) (.imm 2, .var unit, ())) fun p3 =>
+      .let_ (Op.mk (.mul i64) (.var p3.1, .imm 8, ())) fun p4 =>
+      .let_ (Op.mk (.add i64) (.var p2.1, .var p4.1, ())) fun p5 =>
+      .let_ (Op.mk (.mul i64) (.var unit, .imm 8, ())) fun p6 =>
+      .let_ (Op.mk (.add i64) (.var p5.1, .var p6.1, ())) fun p7 =>
+      .let_ (Op.mk (.mul i64) (.imm 3, .var unit, ())) fun p8 =>
+      .let_ (Op.mk (.mul i64) (.var p8.1, .imm 8, ())) fun p9 =>
+      .let_ (Op.mk (.add i64) (.var p7.1, .var p9.1, ())) fun p10 => k p2 p5 p7 p10) m :=
+  wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add (wp_step_mul_i64 (wp_mul_add (by
+    dsimp only [Arg.val]
+    change wp Γ Q X (k (bv64PtrPool work, ()) (bv64PtrTmon work unit, ())
+      (bv64PtrTcoef work unit, ()) (bv64PtrTcoef work unit + 3 * unit * 8, ())) m
+    rw [bv64PtrIx_from_tcoef]; exact hk))))))
+
+private theorem wp_combine_ptrs {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {work unit base : BitVec 64}
+    {k : Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Tup Val [i64] →
+      Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Expr Val Cont rs}
+    (hk : wp Γ Q X (k (bv64PtrPool work, ()) (bv64PtrTmon work unit, ())
+      (bv64PtrTcoef work unit, ()) (bv64PtrTmpMon work unit, ())
+      (bv64PtrTmpCoef work unit, ()) (bv64PtrIx work unit, ())
+      (bv64PtrIx2 work unit, ()) (bv64PtrTmon work unit + base * 8, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.imm 2048, .imm 8, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var work, .var p1.1, ())) fun pPool =>
+      .let_ (Op.mk (.mul i64) (.imm 2, .var unit, ())) fun u2 =>
+      .let_ (Op.mk (.mul i64) (.var u2.1, .imm 8, ())) fun p2 =>
+      .let_ (Op.mk (.add i64) (.var pPool.1, .var p2.1, ())) fun pTmon =>
+      .let_ (Op.mk (.mul i64) (.var unit, .imm 8, ())) fun p3 =>
+      .let_ (Op.mk (.add i64) (.var pTmon.1, .var p3.1, ())) fun pTcoef =>
+      .let_ (Op.mk (.mul i64) (.var unit, .imm 8, ())) fun p4 =>
+      .let_ (Op.mk (.add i64) (.var pTcoef.1, .var p4.1, ())) fun pTmpMon =>
+      .let_ (Op.mk (.mul i64) (.var unit, .imm 8, ())) fun p5 =>
+      .let_ (Op.mk (.add i64) (.var pTmpMon.1, .var p5.1, ())) fun pTmpCoef =>
+      .let_ (Op.mk (.mul i64) (.var unit, .imm 8, ())) fun p6 =>
+      .let_ (Op.mk (.add i64) (.var pTmpCoef.1, .var p6.1, ())) fun pIx =>
+      .let_ (Op.mk (.mul i64) (.var unit, .imm 8, ())) fun p7 =>
+      .let_ (Op.mk (.add i64) (.var pIx.1, .var p7.1, ())) fun pIx2 =>
+      .let_ (Op.mk (.mul i64) (.var base, .imm 8, ())) fun p8 =>
+      .let_ (Op.mk (.add i64) (.var pTmon.1, .var p8.1, ())) fun pTmonB =>
+      k pPool pTmon pTcoef pTmpMon pTmpCoef pIx pIx2 pTmonB) m :=
+  wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add (wp_mul_add
+    (wp_mul_add (wp_mul_add (wp_mul_add (wp_mul_add (by dsimp only [Arg.val]; exact hk)))))))))
+
+private theorem wp_load_slot_sub3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base sp : Val i64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} (d : Nat)
+    (hd : d ≤ 64) (hsp1 : d ≤ sp.toNat) (hsp2 : sp.toNat ≤ 64) (hhL : xs.length = 2048)
+    (hm : (array64 base xs ⋆ R) m) {k : Val i64 → Val i64 → Val i64 → Expr Val Cont rs}
+    (hk : ∀ v1 v2 v3 : BitVec 64,
+      v1 = xs.getD (64 + (sp.toNat - d)) 0#64 → v2 = xs.getD (128 + (sp.toNat - d)) 0#64 →
+      v3 = xs.getD (192 + (sp.toNat - d)) 0#64 → wp Γ Q X (k v1 v2 v3) m) :
+    wp Γ Q X
+      (.let_ (Op.mk (.add i64) (.imm 64, .var sp, ())) fun a1 =>
+       .let_ (Op.mk (.sub i64) (.var a1.1, .imm (BitVec.ofNat 64 d), ())) fun a2 =>
+       .let_ (Op.mk (.mul i64) (.var a2.1, .imm 8, ())) fun a3 =>
+       .let_ (Op.mk (.add i64) (.var base, .var a3.1, ())) fun a4 =>
+       .load i64 (.var a4.1) fun v1 =>
+       .let_ (Op.mk (.add i64) (.imm 128, .var sp, ())) fun b1 =>
+       .let_ (Op.mk (.sub i64) (.var b1.1, .imm (BitVec.ofNat 64 d), ())) fun b2 =>
+       .let_ (Op.mk (.mul i64) (.var b2.1, .imm 8, ())) fun b3 =>
+       .let_ (Op.mk (.add i64) (.var base, .var b3.1, ())) fun b4 =>
+       .load i64 (.var b4.1) fun v2 =>
+       .let_ (Op.mk (.add i64) (.imm 192, .var sp, ())) fun c1 =>
+       .let_ (Op.mk (.sub i64) (.var c1.1, .imm (BitVec.ofNat 64 d), ())) fun c2 =>
+       .let_ (Op.mk (.mul i64) (.var c2.1, .imm 8, ())) fun c3 =>
+       .let_ (Op.mk (.add i64) (.var base, .var c3.1, ())) fun c4 =>
+       .load i64 (.var c4.1) fun v3 => k v1 v2 v3) m :=
+  wp_load_slot_sub_k 64 d hd (by decide) hsp1 hsp2 (bv64_slot_lt (by decide) hsp2 hhL) hm
+    fun v1 hv1 =>
+  wp_load_slot_sub_k 128 d (Nat.le_trans hd (by decide)) (by decide) hsp1 hsp2
+    (bv64_slot_lt (by decide) hsp2 hhL) hm fun v2 hv2 =>
+  wp_load_slot_sub_k 192 d (Nat.le_trans hd (by decide)) (by decide) hsp1 hsp2
+    (bv64_slot_lt (by decide) hsp2 hhL) hm fun v3 hv3 => hk v1 v2 v3 hv1 hv2 hv3
+
+private def CopyLoopInv (work unit : BitVec 64) (Rtc : Mem 64 → Prop)
+    (tmon tcoef srcM srcC : List (BitVec 64)) (f : BitVec 64 → BitVec 64)
+    (pref dstBase srcBase len : Nat) (i : BitVec 64) (ml : Mem 64) : Prop :=
+  ∃ (tm' tc' : List (BitVec 64)),
+    tm'.length = unit.toNat ∧ tc'.length = unit.toNat ∧
+    (array64 (bv64PtrTmon work unit) tm' ⋆ array64 (bv64PtrTcoef work unit) tc' ⋆ Rtc) ml ∧
+    i.toNat ≤ len ∧ tm'.take pref = tmon.take pref ∧ tc'.take pref = tcoef.take pref ∧
+    ∀ u < i.toNat, tm'.getD (dstBase + u) 0#64 = srcM.getD (srcBase + u) 0#64 ∧
+      tc'.getD (dstBase + u) 0#64 = f (srcC.getD (srcBase + u) 0#64)
+
 /-! ## 2. `Bv64Extends` Preservation Lemmas -/
 
 public theorem bv64Extends_refl (hdr pool tmon tcoef : List (BitVec 64)) :
@@ -550,22 +641,16 @@ public theorem bv64Extends_refl (hdr pool tmon tcoef : List (BitVec 64)) :
 public theorem bv64Extends_trans {h1 p1 m1 c1 h2 p2 m2 c2 h3 p3 m3 c3 : List (BitVec 64)}
     (e12 : Bv64Extends h1 p1 m1 c1 h2 p2 m2 c2)
     (e23 : Bv64Extends h2 p2 m2 c2 h3 p3 m3 c3) :
-    Bv64Extends h1 p1 m1 c1 h3 p3 m3 c3 := by
-  let a1 := e12.2; let a2 := a1.2; let a3 := a2.2; let a4 := a3.2
-  let a5 := a4.2; let a6 := a5.2; let a7 := a6.2
-  let b1 := e23.2; let b2 := b1.2; let b3 := b2.2; let b4 := b3.2
-  let b5 := b4.2; let b6 := b5.2; let b7 := b6.2
-  refine ⟨Nat.le_trans e12.1 e23.1, Nat.le_trans a1.1 b1.1,
-    take_prefix_trans e12.1 a2.1 b2.1, take_prefix_trans a1.1 a3.1 b3.1,
-    take_prefix_trans a1.1 a4.1 b4.1, b5.1.trans a5.1, Nat.le_trans a6.1 b6.1, ?_, ?_⟩
-  · intro h hh
-    have h12 := a7.1 h hh
-    have h23 := b7.1 h (a5.1 ▸ hh)
-    exact ⟨h23.1.trans h12.1, h23.2.trans h12.2⟩
-  · intro t ht
-    have h12 := a7.2 t ht
-    have h23 := b7.2 t (Nat.lt_of_lt_of_le ht a6.1)
-    exact ⟨h23.1.trans h12.1, h23.2.trans h12.2⟩
+    Bv64Extends h1 p1 m1 c1 h3 p3 m3 c3 :=
+  and9_elim e12 fun a0 a1 a2 a3 a4 a5 a6 a7 a8 =>
+  and9_elim e23 fun b0 b1 b2 b3 b4 b5 b6 b7 b8 =>
+    ⟨Nat.le_trans a0 b0, Nat.le_trans a1 b1,
+     take_prefix_trans a0 a2 b2, take_prefix_trans a1 a3 b3,
+     take_prefix_trans a1 a4 b4, b5.trans a5, Nat.le_trans a6 b6,
+     fun h hh =>
+       let h12 := a7 h hh; let h23 := b7 h (a5 ▸ hh); ⟨h23.1.trans h12.1, h23.2.trans h12.2⟩,
+     fun t ht => let h12 := a8 t ht; let h23 := b8 t (Nat.lt_of_lt_of_le ht a6)
+       ⟨h23.1.trans h12.1, h23.2.trans h12.2⟩⟩
 
 public theorem bv64Extends_polyDenA {unit : Nat} {hdr pool tmon tcoef hdr' pool' tmon' tcoef' :
     List (BitVec 64)}
@@ -579,27 +664,20 @@ public theorem bv64Extends_polyDenA {unit : Nat} {hdr pool tmon tcoef hdr' pool'
     (ctx : Context (BitVec 64)) :
     polyDenA ctx pool' (polySlice tmon' tcoef' base len) =
       polyDenA ctx pool (polySlice tmon tcoef base len) := by
-  have htle := hwf.2.2.2.1
-  have hmV := hwf.2.2.2.2.2.2.2.1
-  have hmle' := hwf'.2.1
-  have hm_le := hext.1
-  have hp_pref := hext.2.2.1
-  have htm_pref := hext.2.2.2.1
-  have htc_pref := hext.2.2.2.2.1
+  have htle := hwf.2.2.2.1; have hmV := hwf.2.2.2.2.2.2.2.1; have hmle' := hwf'.2.1
   have hbu : base + len ≤ unit := Nat.le_trans hb htle
   have hbtm : base + len ≤ tmon.length := le_of_le_of_eq hbu htmLen
   have hbtc : base + len ≤ tcoef.length := le_of_le_of_eq hbu htcLen
-  rw [polySlice_prefix htm_pref htc_pref hb (le_of_le_of_eq htle htmLen)
+  rw [polySlice_prefix hext.2.2.2.1 hext.2.2.2.2.1 hb (le_of_le_of_eq htle htmLen)
     (le_of_le_of_eq htle htmLen') (le_of_le_of_eq htle htcLen) (le_of_le_of_eq htle htcLen')]
   have htv : TermsMonValid pool (hdr.getD 0 0#64).toNat (polySlice tmon tcoef base len) := by
-    intro t ht
-    rcases List.mem_iff_getElem.mp ht with ⟨i, hi, rfl⟩
+    intro t ht; rcases List.mem_iff_getElem.mp ht with ⟨i, hi, rfl⟩
     have hil : i < len := (polySlice_length _ _ _ _ hbtm hbtc) ▸ hi
     have hbi_u : base + i < unit := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hil base) hbu
-    have hbi_tm : base + i < tmon.length := bv64_eq_len_lt hbi_u htmLen
-    rw [polySlice_getElem _ _ _ _ i hil hbtm hbtc, bv64_getElem_getD0 tmon hbi_tm rfl]
+    rw [polySlice_getElem _ _ _ _ i hil hbtm hbtc,
+      bv64_getElem_getD0 tmon (bv64_eq_len_lt hbi_u htmLen) rfl]
     exact hmV (base + i) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hil base) hb)
-  exact (polyDenA_prefix ctx hp_pref hm_le (le_of_le_of_eq hmle' hpLen') htv).2
+  exact (polyDenA_prefix ctx hext.2.2.1 hext.1 (le_of_le_of_eq hmle' hpLen') htv).2
 
 public theorem bv64Extends_hypDen {unit : Nat} {hdr pool tmon tcoef hdr' pool' tmon' tcoef' :
     List (BitVec 64)}
@@ -612,9 +690,9 @@ public theorem bv64Extends_hypDen {unit : Nat} {hdr pool tmon tcoef hdr' pool' t
     {h : Nat} (hh : h < (hdr.getD 3 0#64).toNat) (ctx : Context (BitVec 64)) :
     bv64HypDen ctx hdr' pool' tmon' tcoef' h = bv64HypDen ctx hdr pool tmon tcoef h := by
   have hbh := hext.2.2.2.2.2.2.2.1 h hh
-  have hbd := hwf.2.2.2.2.2.2.2.2.2.1 h hh
   unfold bv64HypDen; rw [hbh.1, hbh.2]
-  exact bv64Extends_polyDenA hwf hpLen hpLen' htmLen htmLen' htcLen htcLen' hext hwf' hbd ctx
+  exact bv64Extends_polyDenA hwf hpLen hpLen' htmLen htmLen' htcLen htcLen' hext hwf'
+    (hwf.2.2.2.2.2.2.2.2.2.1 h hh) ctx
 
 public theorem bv64Extends_stepDen {unit : Nat} {hdr pool tmon tcoef hdr' pool' tmon' tcoef' :
     List (BitVec 64)}
@@ -627,9 +705,9 @@ public theorem bv64Extends_stepDen {unit : Nat} {hdr pool tmon tcoef hdr' pool' 
     {t : Nat} (ht : t < (hdr.getD 4 0#64).toNat) (ctx : Context (BitVec 64)) :
     bv64StepDen ctx hdr' pool' tmon' tcoef' t = bv64StepDen ctx hdr pool tmon tcoef t := by
   have hbt := hext.2.2.2.2.2.2.2.2 t ht
-  have hbd := hwf.2.2.2.2.2.2.2.2.2.2 t ht
   unfold bv64StepDen; rw [hbt.1, hbt.2]
-  exact bv64Extends_polyDenA hwf hpLen hpLen' htmLen htmLen' htcLen htcLen' hext hwf' hbd ctx
+  exact bv64Extends_polyDenA hwf hpLen hpLen' htmLen htmLen' htcLen htcLen' hext hwf'
+    (hwf.2.2.2.2.2.2.2.2.2.2 t ht) ctx
 
 public theorem bv64Extends_stkDen {unit : Nat} {hdr pool tmon tcoef hdr' pool' tmon' tcoef' :
     List (BitVec 64)}
@@ -644,9 +722,9 @@ public theorem bv64Extends_stkDen {unit : Nat} {hdr pool tmon tcoef hdr' pool' t
     (hl : hdr'.getD (128 + s) 0#64 = hdr.getD (128 + s) 0#64)
     (ctx : Context (BitVec 64)) :
     bv64StkDen ctx hdr' pool' tmon' tcoef' s = bv64StkDen ctx hdr pool tmon tcoef s := by
-  have hbd := (hwf.2.2.2.2.2.2.2.2.1 s hs).1
   unfold bv64StkDen; rw [hb, hl]
-  exact bv64Extends_polyDenA hwf hpLen hpLen' htmLen htmLen' htcLen htcLen' hext hwf' hbd ctx
+  exact bv64Extends_polyDenA hwf hpLen hpLen' htmLen htmLen' htcLen htcLen' hext hwf'
+    (hwf.2.2.2.2.2.2.2.2.1 s hs).1 ctx
 
 /-! ## 3. `crp_bv64_copy_terms_wp`, `crp_bv64_scan_group_wp`, `crp_bv64_combine_wp` -/
 
@@ -745,30 +823,19 @@ public theorem crp_bv64_copy_terms_wp (Γ : Env) :
     (base : BitVec 64), (k : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨tms, tcs, tmps, tmpcs, R, hsep, htm59, _htc59, _htmp59, _htmpc59,
      hbktm, hbktc, hktmp, hktmpc, hQ⟩
-  unfold Func.wp crp_bv64_copy_terms_body; dsimp only [op1, op2]
-  refine wp_loop_inv (ts := [i64])
-    (fun s ml =>
-      ∃ (tms' tcs' : List (BitVec 64)),
-        tms'.length = tms.length ∧ tcs'.length = tcs.length ∧
-        (array64 tmon tms' ⋆ array64 tcoef tcs' ⋆ array64 tmpMon tmps ⋆ array64 tmpCoef tmpcs ⋆ R)
-          ml ∧
-        s.1.toNat ≤ k.toNat ∧
-        tms'.take base.toNat = tms.take base.toNat ∧
-        tcs'.take base.toNat = tcs.take base.toNat ∧
-        (tms'.drop base.toNat).take s.1.toNat = tmps.take s.1.toNat ∧
-        (tcs'.drop base.toNat).take s.1.toNat = tmpcs.take s.1.toNat)
-    (fun s _ => k.toNat - s.1.toNat)
-    (fun J hJ => ?_) (fun J s ml ht_inv ih => ?_)
-  · rw [wp_jump]; dsimp only [vals, Arg.val]
-    exact hJ _ mem ⟨tms, tcs, rfl, rfl, hsep, Nat.zero_le _, rfl, rfl,
-      by rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.take_zero],
-      by rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.take_zero]⟩
-  · rcases s with ⟨t, ⟨⟩⟩
-    rcases ht_inv with ⟨tms', tcs', hinv⟩
-    have htm'L := hinv.1; have htc'L := hinv.2.1; have hml := hinv.2.2.1
-    have htle := hinv.2.2.2.1; have htmpref := hinv.2.2.2.2.1; have htcpref := hinv.2.2.2.2.2.1
-    have htmcopy := hinv.2.2.2.2.2.2.1; have htccopy := hinv.2.2.2.2.2.2.2
-    clear hsep hinv; dsimp only [Blocks.get_here]
+  dsimp only [Func.wp, crp_bv64_copy_terms_body, op1, op2]
+  refine wp_loop_vars1 (fun t => k.toNat - t.toNat)
+    (fun t ml => ∃ (tms' tcs' : List (BitVec 64)),
+      tms'.length = tms.length ∧ tcs'.length = tcs.length ∧
+      (array64 tmon tms' ⋆ array64 tcoef tcs' ⋆ array64 tmpMon tmps ⋆ array64 tmpCoef tmpcs ⋆ R)
+        ml ∧ t.toNat ≤ k.toNat ∧
+      tms'.take base.toNat = tms.take base.toNat ∧ tcs'.take base.toNat = tcs.take base.toNat ∧
+      (tms'.drop base.toNat).take t.toNat = tmps.take t.toNat ∧
+      (tcs'.drop base.toNat).take t.toNat = tmpcs.take t.toNat)
+    (fun J t ml ih ht_inv => ?_) (fun J hJ => ?_)
+  · refine ex2_elim ht_inv fun tms' tcs' hinv =>
+      and8_elim hinv fun htm'L htc'L hml htle htmpref htcpref htmcopy htccopy => ?_
+    clear hsep ht_inv; dsimp only [Blocks.get_here]
     refine wp_jnz_ult (fun htlt => ?_) fun htge => ?_
     · dsimp only [Arg.val] at htlt
       have htTmp : t.toNat < tmps.length := Nat.lt_of_lt_of_le htlt hktmp
@@ -781,35 +848,33 @@ public theorem crp_bv64_copy_terms_wp (Γ : Env) :
       refine wp_copy_elem_add_var hbt64 hbtTm htTmp (sep4_1 hml) (sep4_3 hml) fun m1 hm1 => ?_
       refine wp_copy_elem_add_var hbt64 hbtTc htTmpc (sep4_2 (sep4_1_back hm1))
         (sep4_4 (sep4_1_back hm1)) fun m2 hm2 => ?_
-      refine wp_step_add_i64 ?_; rw [wp_jump]; dsimp only [vals, Arg.val] at hm2 ⊢
-      let hst := bv64_copy_terms_step htm'L htc'L htm59 hbktm hbktc htlt
-        htmpref htcpref htmcopy htccopy htTmp htTmpc
-      exact ih (t + 1, ()) m2 (bv64_dec_measure htlt)
-        ⟨_, _, hst.1, hst.2.1, sep4_2_back hm2, hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1,
-         hst.2.2.2.2.2.1, hst.2.2.2.2.2.2⟩
-    · dsimp only [Arg.val] at htge; rw [wp_ret]
+      refine wp_step_add_i64 (wp_jump_of ?_)
+      exact and7_elim (bv64_copy_terms_step htm'L htc'L htm59 hbktm hbktc htlt
+        htmpref htcpref htmcopy htccopy htTmp htTmpc) fun s1 s2 s3 s4 s5 s6 s7 =>
+        ih (t + 1) m2 (bv64_dec_measure htlt) ⟨_, _, s1, s2, sep4_2_back hm2, s3, s4, s5, s6, s7⟩
+    · dsimp only [Arg.val] at htge
       have hteq : t.toNat = k.toNat := Nat.le_antisymm htle htge
-      rw [hteq] at htmcopy htccopy
-      exact hQ tms' tcs' ml htm'L htc'L hml htmpref htcpref htmcopy htccopy
+      exact wp_ret_of (hQ tms' tcs' ml htm'L htc'L hml htmpref htcpref
+        (hteq ▸ htmcopy) (hteq ▸ htccopy))
+  · exact wp_jump_of (hJ 0#64 mem ⟨tms, tcs, rfl, rfl, hsep, Nat.zero_le _, rfl, rfl, rfl, rfl⟩)
 
 /-- `crp_bv64_scan_group` satisfies `bv64ScanGroupSpec`. -/
 public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" monCmpSpec) :
     ∀ xs m Q X, bv64ScanGroupSpec xs m Q X → Func.wp Γ crp_bv64_scan_group_body xs m Q X := by
   rintro ⟨(work : BitVec 64), (unit : BitVec 64), (base : BitVec 64), (n : BitVec 64),
     (i : BitVec 64), ⟨⟩⟩ mem Q X hSpec
-  rcases hSpec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, mtop, R, hs⟩
-  have hm := hs.1; have hbn := hs.2.2.1; have hilt := hs.2.2.2.1
-  have hixBnd := hs.2.2.2.2.1; have hmonV := hs.2.2.2.2.2.1; have hQ := hs.2.2.2.2.2.2
-  refine bv64WorkMem_with_scan hm fun hhL hpL htmL htcL hixL hu58 Rrest hsep hre => ?_
-  clear hm hs
+  refine ex10_elim hSpec fun hdr pool tmon tcoef tmpMon tmpCoef ix ix2 mtop R hs =>
+    and7_elim hs fun hm _ hbn hilt hixBnd hmonV hQ =>
+    bv64WorkMem_with_scan hm fun hhL hpL htmL htcL hixL hu58 Rrest hsep hre => ?_
+  clear hSpec
   have hnu : n.toNat ≤ unit.toNat := Nat.le_trans (Nat.le_add_left n.toNat base.toNat) hbn
   have hiu_ix : i.toNat < ix.length := hixL ▸ Nat.lt_of_lt_of_le hilt hnu
   have hn_ix : n.toNat ≤ ix.length := hixL ▸ hnu
   have huLt64 : unit.toNat < 2 ^ 64 := bv64_lt_2p64 hu58 (Nat.le_refl _)
   have hin58 : n.toNat < 2 ^ 64 := bv64_lt_2p64 hu58 hnu
-  unfold Func.wp crp_bv64_scan_group_body; dsimp only [op1, op2]
-  refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add (wp_step_mul_i64 (wp_mul_add ?_)))))
-  refine wp_load_mul_k (bv64PtrIx_from_tcoef work unit) hiu_ix (sep5_5 hsep) fun idx0 hidx0Eq => ?_
+  dsimp only [Func.wp, crp_bv64_scan_group_body, op1, op2]
+  refine wp_scan_ptrs ?_
+  refine wp_load_mul_k rfl hiu_ix (sep5_5 hsep) fun idx0 hidx0Eq => ?_
   have hidx0 : idx0.toNat < n.toNat := hidx0Eq ▸ hixBnd i.toNat hilt
   have hbi0U : base.toNat + idx0.toNat < unit.toNat :=
     Nat.lt_of_lt_of_le (Nat.add_lt_add_left hidx0 _) hbn
@@ -824,17 +889,15 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
     rw [gatherTerms_drop_cons tmon tcoef ix base.toNat n.toNat i.toNat hilt hn_ix,
       bv64_getElem_getD0 ix hiu_ix rfl]
     dsimp only [polyDenA]; rw [hm0Eq, hs0Eq, hidx0Eq]
-  fjoin_tup (fun (sj : Tup Val [i64, i64]) mlj =>
-      mlj = mem ∧ i.toNat < sj.2.1.toNat ∧ sj.2.1.toNat ≤ n.toNat ∧
-      CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat sj.2.1.toNat m0 sj.1)
-  · intro sj mlj hj; rcases sj with ⟨sum, j, ⟨⟩⟩
-    have hmlj := hj.1; subst mlj
-    let hj1 := hj.2; let hij := hj1.1; let hj2 := hj1.2; let hjn := hj2.1; let hgrp := hj2.2
-    have hh14 : 14 < hdr.length := hhL ▸ by decide
-    have hh15 : 15 < hdr.length := hhL ▸ by decide
+  refine wp_join_same_vars2
+    (fun sum j => i.toNat < j.toNat ∧ j.toNat ≤ n.toNat ∧
+      CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat j.toNat m0 sum)
+    (fun _ sum j hj => ?_) (fun Jexit hJexit => ?_)
+  · dsimp only [Blocks.get_here]
+    have hij := hj.1; have hjn := hj.2.1; have hgrp := hj.2.2
+    have hh14 : 14 < hdr.length := hhL ▸ (by decide); have hh15 : 15 < hdr.length := hhL ▸ by decide
     refine wp_store_imm_k 14 hh14 (sep5_1 hsep) fun m1 hm1 => ?_
-    refine wp_store_imm_k 15 (set_lt hh15) hm1 fun m2 hm2 => ?_
-    rw [wp_ret]; dsimp only [Arg.val] at hm2
+    refine wp_store_imm_k 15 (set_lt hh15) hm1 fun m2 hm2 => wp_ret_of ?_
     refine hQ j ((hdr.set 14 m0).set 15 sum) m2 (hre _ m2 (len_set (len_set hhL)) (sep5_1_back hm2))
       (fun u hu14 hu15 => by
         rw [bv64_getD_set_ne _ _ _ _ hu15.symm, bv64_getD_set_ne _ _ _ _ hu14.symm])
@@ -844,50 +907,41 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
         rw [bv64_getD_set_self _ _ _ (set_lt hh15),
           bv64_getD_set_ne _ _ _ _ (by decide), bv64_getD_set_self _ _ _ hh14]
         exact hgrp ctx)
-  · intro Jex hJexit
-    rcases Jex with ⟨Jexit, ⟨⟩⟩
-    refine wp_loop_inv (ts := [i64, i64])
-      (fun sj mlj =>
-        mlj = mem ∧ i.toNat < sj.2.1.toNat ∧ sj.2.1.toNat ≤ n.toNat ∧
-        CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat sj.2.1.toNat m0 sj.1)
-      (fun sj _ => n.toNat - sj.2.1.toNat)
-      (fun J2 hJ2 => ?_) (fun J2 sj mlj hj_inv ih2 => ?_)
-    · rw [wp_jump]; dsimp only [vals, Arg.val]
-      have hi1 : (i + 1).toNat = i.toNat + 1 :=
+  · refine wp_loop_same_vars2 (fun _ j => n.toNat - j.toNat)
+      (fun sum j => i.toNat < j.toNat ∧ j.toNat ≤ n.toNat ∧
+        CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat j.toNat m0 sum)
+      (fun _ sum j ih2 hj_inv => ?_) (fun _ hJ2 => ?_)
+    · dsimp only [Blocks.get_here]
+      have hij := hj_inv.1; have hjn := hj_inv.2.1; have hgrp := hj_inv.2.2
+      refine wp_jnz_ult (fun hjlt => ?_) fun _ => wp_jump_of (hJexit sum j ⟨hij, hjn, hgrp⟩)
+      dsimp only [Arg.val] at hjlt
+      have hj_ix : j.toNat < ix.length := hixL ▸ Nat.lt_of_lt_of_le hjlt hnu
+      refine wp_load_mul_k rfl hj_ix (sep5_5 hsep) fun idxj hidxEq => ?_
+      have hidxj : idxj.toNat < n.toNat := hidxEq ▸ hixBnd j.toNat hjlt
+      have hbjU : base.toNat + idxj.toNat < unit.toNat :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left hidxj _) hbn
+      have hbj64 : base.toNat + idxj.toNat < 2 ^ 64 := Nat.lt_trans hbjU huLt64
+      refine wp_load_add_k hbj64 (htmL ▸ hbjU) (sep5_3 hsep) fun mj hmjEq => ?_
+      refine call_step_vs hCmp (bv64PtrPool work, mj, m0, ())
+        ⟨pool, mtop, _, sep5_2 hsep, bv64_2u_lt_pow59 hu58 hpL, hmjEq ▸ hmonV _ hidxj, hm0V,
+          fun cmp hcmp => ?_⟩
+      dsimp only
+      refine wp_step_sext32_64 (wp_jnz_ne
+        (fun _ => wp_jump_of (hJexit sum j ⟨hij, hjn, hgrp⟩))
+        fun hcmp0 => ?_)
+      dsimp only [Arg.val] at hcmp0
+      refine wp_load_add_k hbj64 (htcL ▸ hbjU) (sep5_4 hsep) fun cj hcjEq => ?_
+      refine wp_step_add_i64 (wp_step_add_i64 (wp_jump_of ?_))
+      have hj1 : (j + 1).toNat = j.toNat + 1 :=
+        bv64_add1_toNat j (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hjlt) hin58)
+      refine ih2 (sum + cj) (j + 1) (bv64_dec_measure hjlt)
+        ⟨hj1 ▸ Nat.lt_succ_of_lt hij, hj1 ▸ Nat.succ_le_of_lt hjlt, ?_⟩
+      rw [hj1, hcjEq, hidxEq]
+      exact bv64_combine_inner_step hjlt hn_ix (hidxEq ▸ hmjEq ▸ hcmp hcmp0) hgrp
+    · have hi1 : (i + 1).toNat = i.toNat + 1 :=
         bv64_add1_toNat i (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hilt) hin58)
-      exact hJ2 _ mem ⟨rfl, hi1 ▸ Nat.lt_succ_self _, hi1 ▸ Nat.succ_le_of_lt hilt, hi1 ▸ hgrp0⟩
-    · rcases sj with ⟨sum, j, ⟨⟩⟩
-      have hmlj := hj_inv.1; subst mlj
-      let hj1 := hj_inv.2; let hij := hj1.1; let hj2 := hj1.2; let hjn := hj2.1; let hgrp := hj2.2
-      dsimp only [Blocks.get_here]
-      refine wp_jnz_ult (fun hjlt => ?_) fun _ => ?_
-      · dsimp only [Arg.val] at hjlt
-        have hj_ix : j.toNat < ix.length := hixL ▸ Nat.lt_of_lt_of_le hjlt hnu
-        refine wp_load_mul_k (bv64PtrIx_from_tcoef work unit) hj_ix (sep5_5 hsep)
-          fun idxj hidxEq => ?_
-        have hidxj : idxj.toNat < n.toNat := hidxEq ▸ hixBnd j.toNat hjlt
-        have hbjU : base.toNat + idxj.toNat < unit.toNat :=
-          Nat.lt_of_lt_of_le (Nat.add_lt_add_left hidxj _) hbn
-        have hbj64 : base.toNat + idxj.toNat < 2 ^ 64 := Nat.lt_trans hbjU huLt64
-        refine wp_load_add_k hbj64 (htmL ▸ hbjU) (sep5_3 hsep) fun mj hmjEq => ?_
-        refine call_step_vs hCmp (bv64PtrPool work, mj, m0, ())
-          ⟨pool, mtop, _, sep5_2 hsep, bv64_2u_lt_pow59 hu58 hpL, hmjEq ▸ hmonV _ hidxj, hm0V,
-            fun cmp hcmp => ?_⟩
-        dsimp only
-        refine wp_step_sext32_64 (wp_jnz_ne
-          (fun _ => by rw [wp_jump]; exact hJexit (sum, j, ()) mem ⟨rfl, hij, hjn, hgrp⟩)
-          fun hcmp0 => ?_)
-        dsimp only [Arg.val] at hcmp0
-        refine wp_load_add_k hbj64 (htcL ▸ hbjU) (sep5_4 hsep) fun cj hcjEq => ?_
-        refine wp_step_add_i64 (wp_step_add_i64 ?_)
-        rw [wp_jump]; dsimp only [vals, Arg.val]
-        have hj1 : (j + 1).toNat = j.toNat + 1 :=
-          bv64_add1_toNat j (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hjlt) hin58)
-        refine ih2 (sum + cj, j + 1, ()) mem (bv64_dec_measure hjlt)
-          ⟨rfl, hj1 ▸ Nat.lt_succ_of_lt hij, hj1 ▸ Nat.succ_le_of_lt hjlt, ?_⟩
-        rw [hj1, hcjEq, hidxEq]
-        exact bv64_combine_inner_step hjlt hn_ix (hidxEq ▸ hmjEq ▸ hcmp hcmp0) hgrp
-      · rw [wp_jump]; exact hJexit (sum, j, ()) mem ⟨rfl, hij, hjn, hgrp⟩
+      exact wp_jump_of (hJ2 sum0 (i + 1)
+        ⟨hi1 ▸ Nat.lt_succ_self _, hi1 ▸ Nat.succ_le_of_lt hilt, hi1 ▸ hgrp0⟩)
 
 /-- `crp_bv64_combine` satisfies `bv64CombineSpec`. -/
 public theorem crp_bv64_combine_wp (Γ : Env)
@@ -897,24 +951,21 @@ public theorem crp_bv64_combine_wp (Γ : Env)
     ∀ xs m Q X, bv64CombineSpec xs m Q X → Func.wp Γ crp_bv64_combine_body xs m Q X := by
   rintro ⟨(work : BitVec 64), (unit : BitVec 64), (base : BitVec 64), (n : BitVec 64), ⟨⟩⟩ mem Q X
     hSpec
-  rcases hSpec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, mtop, R, hs⟩
-  have hm := hs.1; have hmtop := hs.2.1; have hbn := hs.2.2.1
-  have hmonV := hs.2.2.2.1; have hQ := hs.2.2.2.2
-  clear hs
-  unfold Func.wp crp_bv64_combine_body; dsimp only [op1, op2]
+  refine ex10_elim hSpec fun hdr pool tmon tcoef tmpMon tmpCoef ix ix2 mtop R hs =>
+    and5_elim hs fun hm hmtop hbn hmonV hQ => ?_
+  clear hSpec
+  dsimp only [Func.wp, crp_bv64_combine_body, op1, op2]
   refine wp_jnz_eq (fun hn0B => ?_) fun _ => ?_
-  · rw [wp_ret]; dsimp only [Arg.val] at hn0B
+  · dsimp only [Arg.val] at hn0B
     have hn0 : n.toNat = 0 := congrArg BitVec.toNat hn0B
-    exact hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun _ _ _ => rfl)
+    exact wp_ret_of (hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun _ _ _ => rfl)
       (Nat.zero_le _) rfl rfl (fun _ hj => absurd hj (Nat.not_lt_zero _))
-      (fun ctx => by
-        rw [show (0#64 : BitVec 64).toNat = 0 from rfl, hn0, polySlice_zero])
+      (fun ctx => by rw [show (0#64 : BitVec 64).toNat = 0 from rfl, hn0, polySlice_zero]))
   · refine bv64WorkMem_with_sort hm fun hpL htmL htcL hixL hix2L hu58 Rsort hsepS hreS => ?_
     clear hm
     have hnu : n.toNat ≤ unit.toNat := Nat.le_trans (Nat.le_add_left n.toNat base.toNat) hbn
     have huLt64 : unit.toNat < 2 ^ 64 := bv64_lt_2p64 hu58 (Nat.le_refl _)
-    refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add (wp_mul_add
-      (wp_mul_add (wp_mul_add (wp_mul_add (wp_mul_add ?_))))))))
+    refine wp_combine_ptrs ?_
     have hspT := array64_split (bv64PtrTmon work unit) tmon base.toNat
       (htmL ▸ le_of_add_le_left hbn) (bv64_8u_le_2p64 hu58 htmL)
     have hptrT : bv64PtrTmon work unit + base * 8 =
@@ -923,7 +974,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
         array64 (bv64PtrTmon work unit + base * 8) (tmon.drop base.toNat) ⋆
         array64 (bv64PtrIx work unit) ix ⋆ array64 (bv64PtrIx2 work unit) ix2 ⋆
         (array64 (bv64PtrTmon work unit) (tmon.take base.toNat) ⋆ Rsort)) mem := by
-      rw [hptrT]; rw [hspT] at hsepS; exact bv64_sep_sort_split hsepS
+      rw [hptrT]; rw [hspT] at hsepS; exact bv64_sep_sort_iff.mp hsepS
     clear hsepS
     refine call_step_vs hSort
       (bv64PtrPool work, bv64PtrTmon work unit + base * 8,
@@ -945,7 +996,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
     have hwm1 :
         (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix' ix2' ⋆ R) mem1 := by
       refine hreS ix' ix2' mem1 hix'u hix2'u ?_
-      rw [hspT]; rw [hptrT] at hmS; exact bv64_sep_sort_join hmS
+      rw [hspT]; rw [hptrT] at hmS; exact bv64_sep_sort_iff.mpr hmS
     have hixBnd : ∀ u < n.toNat, (ix'.getD u 0#64).toNat < n.toNat :=
       perm_range_getD_lt (le_of_le_of_eq hnu hix'u) (bv64_lt_2p64 hu58 hnu) hperm
     have hinitDen : CombineOutInvA pool tmon tcoef tmpMon tmpCoef ix' base.toNat n.toNat 0 0 := by
@@ -955,24 +1006,18 @@ public theorem crp_bv64_combine_wp (Γ : Env)
         gatherTerms_range tmon tcoef base.toNat n.toNat
           (le_of_le_of_eq hbn htmL) (le_of_le_of_eq hbn htcL) (bv64_lt_2p64 hu58 hnu)]
     clear hsortM hmS hreS hspT hperm
-    refine wp_loop_inv (ts := [i64, i64])
-      (fun ki ml =>
+    refine wp_loop_vars2 (fun _ i => n.toNat - i.toNat)
+      (fun k i ml =>
         ∃ (hdr' tm' tc' : List (BitVec 64)),
           (Bv64WorkMem work unit.toNat hdr' pool tmon tcoef tm' tc' ix' ix2' ⋆ R) ml ∧
           (∀ u, u ≠ 14 → u ≠ 15 → hdr'.getD u 0#64 = hdr.getD u 0#64) ∧
-          ki.2.1.toNat ≤ n.toNat ∧ ki.1.toNat ≤ ki.2.1.toNat ∧
-          (∀ u < ki.1.toNat, MonValid pool mtop (tm'.getD u 0#64).toNat) ∧
-          CombineOutInvA pool tmon tcoef tm' tc' ix' base.toNat n.toNat ki.2.1.toNat ki.1.toNat)
-      (fun ki _ => n.toNat - ki.2.1.toNat)
-      (fun J hJ => ?_) (fun J ki ml hi_inv ih => ?_)
-    · rw [wp_jump]; dsimp only [vals, Arg.val]
-      exact hJ _ mem1 ⟨hdr, tmpMon, tmpCoef, hwm1, fun _ _ _ => rfl, Nat.zero_le _, Nat.le_refl _,
-        fun _ hu => absurd hu (Nat.not_lt_zero _), hinitDen⟩
-    · rcases ki with ⟨k, i, ⟨⟩⟩
-      rcases hi_inv with ⟨hdr', tm', tc', hinv⟩
-      have hml := hinv.1; have hhdrEq := hinv.2.1; have hile := hinv.2.2.1
-      have hki := hinv.2.2.2.1; have htmV := hinv.2.2.2.2.1; have houtDen := hinv.2.2.2.2.2
-      clear hwm1 hinitDen hinv; dsimp only [Blocks.get_here]
+          i.toNat ≤ n.toNat ∧ k.toNat ≤ i.toNat ∧
+          (∀ u < k.toNat, MonValid pool mtop (tm'.getD u 0#64).toNat) ∧
+          CombineOutInvA pool tmon tcoef tm' tc' ix' base.toNat n.toNat i.toNat k.toNat)
+      (fun J k i ml ih hi_inv => ?_) (fun J hJ => ?_)
+    · refine ex3_elim hi_inv fun hdr' tm' tc' hinv =>
+        and6_elim hinv fun hml hhdrEq hile hki htmV houtDen => ?_
+      clear hwm1 hinitDen hi_inv; dsimp only [Blocks.get_here]
       refine wp_jnz_ult (fun hilt => ?_) fun hige => ?_
       · dsimp only [Arg.val] at hilt
         refine call_step_vs hScan (work, unit, base, n, i, ())
@@ -989,11 +1034,11 @@ public theorem crp_bv64_combine_wp (Γ : Env)
         have hh15 : 15 < hdr''.length := hh2L ▸ by decide
         refine wp_load_imm_k 15 hh15 (sep3_1 hsepHT) fun sum hsumEq => ?_
         refine wp_jnz_eq (fun hsum0 => ?_) fun _ => ?_
-        · dsimp only [Arg.val] at hsum0; rw [wp_jump]; dsimp only [vals, Arg.val]
+        · dsimp only [Arg.val] at hsum0
           rw [← hsumEq, hsum0] at hgrpInv
-          exact ih (k, j, ()) mem2 (by dsimp only; exact Nat.sub_lt_sub_left hilt hij)
+          exact wp_jump_of (ih k j mem2 (Nat.sub_lt_sub_left hilt hij)
             ⟨hdr'', tm', tc', hreHT tm' tc' mem2 htm'L htc'L hsepHT, hhdrAll, hjn,
-             Nat.le_trans hki (Nat.le_of_lt hij), htmV, bv64_combine_outer_skip houtDen hgrpInv⟩
+             Nat.le_trans hki (Nat.le_of_lt hij), htmV, bv64_combine_outer_skip houtDen hgrpInv⟩)
         · have hk_ij : k.toNat < j.toNat := Nat.lt_of_le_of_lt hki hij
           have hk_u : k.toNat < unit.toNat := Nat.lt_of_lt_of_le hk_ij (Nat.le_trans hjn hnu)
           have hk_tm : k.toNat < tm'.length := htm'L ▸ hk_u
@@ -1003,10 +1048,10 @@ public theorem crp_bv64_combine_wp (Γ : Env)
             (sep3_2 hsepHT) fun m2 hm2 => ?_
           refine wp_mul_add (wp_store_array64 (addr_mul8_var (bv64PtrTmpCoef work unit) k) hk_tc
             (sep3_3 (sep3_2_back hm2)) fun m3 hm3 => ?_)
-          refine wp_step_add_i64 ?_; rw [wp_jump]; dsimp only [vals, Arg.val] at hm3 ⊢
+          refine wp_step_add_i64 (wp_jump_of ?_)
           have hk1 : (k + 1).toNat = k.toNat + 1 :=
             bv64_add1_toNat k (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hk_u) huLt64)
-          refine ih (k + 1, j, ()) m3 (by dsimp only; exact Nat.sub_lt_sub_left hilt hij)
+          refine ih (k + 1) j m3 (Nat.sub_lt_sub_left hilt hij)
             ⟨hdr'', _, _, hreHT _ _ m3 (len_set htm'L) (len_set htc'L) (sep3_3_back hm3),
              hhdrAll, hjn, hk1 ▸ Nat.succ_le_of_lt hk_ij, ?_, ?_⟩
           · intro u hu; rw [hk1] at hu
@@ -1033,16 +1078,16 @@ public theorem crp_bv64_combine_wp (Γ : Env)
            htm'L ▸ Nat.le_trans (Nat.le_add_left _ _) hbkLeU,
            htc'L ▸ Nat.le_trans (Nat.le_add_left _ _) hbkLeU,
            fun tmon' tcoef' mem3 htm1L htc1L hmF htmpref htcpref htmcopy htccopy => ?_⟩
-        dsimp only; rw [wp_ret]
+        dsimp only
         have htm1U : tmon'.length = unit.toNat := htm1L.trans htmL
         have htc1U : tcoef'.length = unit.toNat := htc1L.trans htcL
-        refine hQ k hdr' tmon' tcoef' tm' tc' ix' ix2' mem3
+        refine wp_ret_of (hQ k hdr' tmon' tcoef' tm' tc' ix' ix2' mem3
           (hreCp tmon' tcoef' mem3 htm1U htc1U hmF) hhdrEq hkn htmpref htcpref
           (fun u hu => by
             rw [getD_of_drop_take_eq htmcopy hu (idx_add_lt hbkLeU hu htm1U)
               (Nat.lt_of_lt_of_le hu (htm'L ▸ Nat.le_trans (Nat.le_add_left _ _) hbkLeU))]
             exact htmV u hu)
-          (fun ctx => ?_)
+          (fun ctx => ?_))
         have hpsEq' : polySlice tmon' tcoef' base.toNat k.toNat = polySlice tm' tc' 0 k.toNat := by
           unfold polySlice; rw [htmcopy, htccopy]; simp only [List.drop_zero]
         rw [hpsEq']
@@ -1050,6 +1095,8 @@ public theorem crp_bv64_combine_wp (Γ : Env)
         rw [hieq, List.drop_eq_nil_of_le (by rw [List.length_take]; exact Nat.min_le_left _ _)] at h
         dsimp only [gatherTerms, List.map, polyDenA] at h
         rwa [BitVec.add_zero] at h
+    · exact wp_jump_of (hJ 0#64 0#64 mem1 ⟨hdr, tmpMon, tmpCoef, hwm1, fun _ _ _ => rfl,
+        Nat.zero_le _, Nat.le_refl _, fun _ hu => absurd hu (Nat.not_lt_zero _), hinitDen⟩)
 
 /-! ## 4. Unified Copy-Loop & Header-Post Assembly (`op_neg` & `op_addsub`) -/
 
@@ -1150,31 +1197,30 @@ private theorem bv64_hdr_update_post {unit : Nat}
     ⟨by rw [hg0]; exact Nat.le_refl _, by rw [hg1, ← httEq]; exact htopFit, rfl,
       by rw [← httEq]; exact htmpref, by rw [← httEq]; exact htcpref,
       hg3, by rw [hg4]; exact Nat.le_refl _, fun h _ => hgHyp h, fun t _ => hgStp t⟩
-  have hwf' : Bv64StateWf unit hdrOut pool tm' tc' := by
-    let w1 := hwf.2; let w2 := w1.2; let w3 := w2.2; let w4 := w3.2; let w5 := w4.2
-    let w6 := w5.2; let w7 := w6.2; let w8 := w7.2; let w9 := w8.2
-    refine ⟨by rw [hg0]; exact hwf.1, by rw [hg0]; exact w1.1, w2.1,
-      by rw [hg1]; exact hnewFit, by rw [hg2]; exact Nat.le_trans hspLeOld w4.1,
-      by rw [hg3]; exact w5.1, by rw [hg4]; exact w6.1, ?_, ?_, ?_, ?_⟩
+  have hwf' : Bv64StateWf unit hdrOut pool tm' tc' :=
+    and11_elim hwf fun w0 w1 w2 _ w4 w5 w6 w7 w8 w9 w10 => by
+    refine ⟨by rw [hg0]; exact w0, by rw [hg0]; exact w1, w2,
+      by rw [hg1]; exact hnewFit, by rw [hg2]; exact Nat.le_trans hspLeOld w4,
+      by rw [hg3]; exact w5, by rw [hg4]; exact w6, ?_, ?_, ?_, ?_⟩
     · intro k hk; rw [hg0]; rw [hg1] at hk
       by_cases hkt : k < ttop.toNat
       · rw [← bv64_getElem_getD0 tm' (bv64_eq_len_lt (Nat.lt_of_lt_of_le hkt htt_u) htm'L) rfl,
           getElem_of_take_eq htmpref rfl hkt (bv64_eq_len_lt (Nat.lt_of_lt_of_le hkt htt_u) htm'L)
             (bv64_eq_len_lt (Nat.lt_of_lt_of_le hkt htt_u) htmL)]
-        exact w7.1 k (httEq ▸ hkt)
+        exact w7 k (httEq ▸ hkt)
       · exact hmonNew k (Nat.not_lt.mp hkt) hk
     · intro s hs; rw [hg2] at hs; rw [hg1]
       by_cases hlt : s < topIdx
       · obtain ⟨hs1, hs2, hs3⟩ := hgStkLt s hlt
         rw [hs1, hs2, hs3]
-        have hst := w8.1 s (Nat.lt_of_lt_of_le hs hspLeOld)
+        have hst := w8 s (Nat.lt_of_lt_of_le hs hspLeOld)
         exact ⟨Nat.le_trans (httEq ▸ hst.1) htopFit, hst.2⟩
       · have hse : s = topIdx := eq_of_lt_succ_not_lt (hspNewEq ▸ hs) hlt
         subst hse; exact htopSlot
     · intro h hh; rw [hg3] at hh; obtain ⟨h1, h2⟩ := hgHyp h
-      rw [hg1, h1, h2]; exact Nat.le_trans (httEq ▸ w9.1 h hh) htopFit
+      rw [hg1, h1, h2]; exact Nat.le_trans (httEq ▸ w9 h hh) htopFit
     · intro t ht; rw [hg4] at ht; obtain ⟨t1, t2⟩ := hgStp t
-      rw [hg1, t1, t2]; exact Nat.le_trans (httEq ▸ w9.2 t ht) htopFit
+      rw [hg1, t1, t2]; exact Nat.le_trans (httEq ▸ w10 t ht) htopFit
   have hideal' : Bv64IdealSound hdrOut pool tm' tc' := by
     intro ctx hhyps
     have hhyps0 : ∀ h < (hdr.getD 3 0#64).toNat, bv64HypDen ctx hdr pool tmon tcoef h = 0#64 :=
@@ -1267,17 +1313,16 @@ private theorem bv64_op_neg_post {unit : Nat} {hdr pool tmon tcoef tm' tc' : Lis
 public theorem crp_bv64_op_neg_wp (Γ : Env) :
     ∀ xs m Q X, bv64OpNegSpec xs m Q X → Func.wp Γ crp_bv64_op_neg_body xs m Q X := by
   rintro ⟨(work : BitVec 64), (unit : BitVec 64), ⟨⟩⟩ mem Q X hSpec
-  rcases hSpec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, R, hs⟩
-  have hm := hs.1; have hwf := hs.2.1; have hideal := hs.2.2.1; have hQ := hs.2.2.2
-  clear hs
+  refine ex9_elim hSpec fun hdr pool tmon tcoef tmpMon tmpCoef ix ix2 R hs =>
+    and4_elim hs fun hm hwf hideal hQ => ?_
+  clear hSpec
   have hfail : Q (0#64, ()) mem := hQ 0#64 hdr tmon tcoef mem hm (fun h => absurd rfl h)
   refine bv64WorkMem_with_hdr hm fun hhL hpL htmL htcL hu58 Rhdr hsepH _ => ?_
-  have hh1 : 1 < hdr.length := hhL ▸ by decide
-  have hh2 : 2 < hdr.length := hhL ▸ by decide
+  have hh1 : 1 < hdr.length := hhL ▸ (by decide); have hh2 : 2 < hdr.length := hhL ▸ by decide
   have huLt64 : unit.toNat < 2 ^ 64 := bv64_lt_2p64 hu58 (Nat.le_refl _)
-  unfold Func.wp crp_bv64_op_neg_body; dsimp only [op1, op2]
+  dsimp only [Func.wp, crp_bv64_op_neg_body, op1, op2]
   refine wp_load_imm_k 2 hh2 hsepH fun sp hspEq => ?_
-  refine wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hsp1' => ?_
+  refine wp_jnz_ult (fun _ => wp_ret_of hfail) fun hsp1' => ?_
   dsimp only [Arg.val] at hsp1'
   have hsp1 : 1 ≤ (hdr.getD 2 0#64).toNat := hspEq ▸ hsp1'
   have hspLe : sp.toNat ≤ 64 := hspEq.symm ▸ hwf.2.2.2.2.1
@@ -1287,7 +1332,7 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
   refine wp_load_slot_sub_k 128 1 (by decide) (by decide) hsp1' hspLe hhLv hsepH
     fun alen halEq => ?_
   refine wp_load_imm_k 1 hh1 hsepH fun ttop httEq => ?_
-  refine wp_step_sub_i64 (wp_jnz_ugt (fun _ => by rw [wp_ret]; exact hfail) fun hcFit => ?_)
+  refine wp_step_sub_i64 (wp_jnz_ugt (fun _ => wp_ret_of hfail) fun hcFit => ?_)
   dsimp only [Arg.val] at hcFit; clear hsepH hfail
   have hfit0 : ttop.toNat + alen.toNat ≤ unit.toNat := by
     have httLe : ttop.toNat ≤ unit.toNat := httEq.symm ▸ hwf.2.2.2.1
@@ -1298,29 +1343,14 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
     exact (hwf.2.2.2.2.2.2.2.2.1 _ (Nat.sub_lt hsp1 Nat.zero_lt_one)).1
   refine bv64WorkMem_with_tmc hm fun Rtc hsepTC hreTC => ?_
   clear hm hcFit
-  refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add ?_)))
-  refine wp_loop_inv (ts := [i64])
-    (fun s ml =>
-      ∃ (tm' tc' : List (BitVec 64)),
-        tm'.length = unit.toNat ∧ tc'.length = unit.toNat ∧
-        (array64 (bv64PtrTmon work unit) tm' ⋆ array64 (bv64PtrTcoef work unit) tc' ⋆ Rtc) ml ∧
-        s.1.toNat ≤ alen.toNat ∧
-        tm'.take ttop.toNat = tmon.take ttop.toNat ∧
-        tc'.take ttop.toNat = tcoef.take ttop.toNat ∧
-        (∀ u < s.1.toNat,
-          tm'.getD (ttop.toNat + u) 0#64 = tmon.getD (abase.toNat + u) 0#64 ∧
-          tc'.getD (ttop.toNat + u) 0#64 = 0#64 - tcoef.getD (abase.toNat + u) 0#64))
-    (fun s _ => alen.toNat - s.1.toNat)
-    (fun J hJ => ?_) (fun J s ml hi_inv ih => ?_)
-  · rw [wp_jump]; dsimp only [vals, Arg.val]
-    exact hJ _ mem ⟨tmon, tcoef, htmL, htcL, hsepTC, Nat.zero_le _, rfl, rfl,
-      fun _ hu => absurd hu (Nat.not_lt_zero _)⟩
-  · rcases s with ⟨i, ⟨⟩⟩
-    rcases hi_inv with ⟨tm', tc', hinv⟩
-    have htm'L := hinv.1; have htc'L := hinv.2.1; have hml := hinv.2.2.1
-    have hile := hinv.2.2.2.1; have htmpref := hinv.2.2.2.2.1
-    have htcpref := hinv.2.2.2.2.2.1; have hneg := hinv.2.2.2.2.2.2
-    clear hsepTC hinv; dsimp only [Blocks.get_here]
+  refine wp_tmc_ptrs ?_
+  refine wp_loop_vars1 (fun i => alen.toNat - i.toNat)
+    (CopyLoopInv work unit Rtc tmon tcoef tmon tcoef (0#64 - ·) ttop.toNat ttop.toNat
+      abase.toNat alen.toNat)
+    (fun J i ml ih hi_inv => ?_) (fun J hJ => ?_)
+  · refine ex2_elim hi_inv fun tm' tc' hinv =>
+      and7_elim hinv fun htm'L htc'L hml hile htmpref htcpref hneg => ?_
+    clear hsepTC hi_inv; dsimp only [Blocks.get_here]
     refine wp_jnz_ult (fun hilt => ?_) fun hige => ?_
     · dsimp only [Arg.val] at hilt
       have habiU : abase.toNat + i.toNat < unit.toNat :=
@@ -1334,15 +1364,14 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
         (htm'L ▸ httiU) (sep2_1 hml) fun m1 hm1 => ?_
       refine wp_neg_self_add (Nat.lt_trans habiU huLt64) (Nat.lt_trans httiU huLt64) hvc
         (htc'L ▸ httiU) (sep2_2 (sep2_1_back hm1)) fun m2 hm2 => ?_
-      refine wp_step_add_i64 ?_; rw [wp_jump]; dsimp only [vals, Arg.val] at hm2 ⊢
+      refine wp_step_add_i64 (wp_jump_of ?_)
       have hsrcC : tc'[abase.toNat + i.toNat]'hvc = tcoef.getD (abase.toNat + i.toNat) 0#64 :=
         getElem_of_take_eq htcpref rfl (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hilt _) habnd) hvc
           (idx_add_lt (Nat.le_trans habnd (le_of_add_le_left hfit0)) hilt htcL)
-      let hst := bv64_copy_step_gen (f := (0#64 - ·)) htmL htm'L htc'L hu58 hfit0 (Nat.le_refl _)
-        habnd hilt rfl htmpref htcpref hneg hva (congrArg (0#64 - ·) hsrcC)
-      exact ih (i + 1, ()) m2 (bv64_dec_measure hilt)
-        ⟨_, _, hst.1, hst.2.1, sep2_2_back hm2, hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1,
-         hst.2.2.2.2.2⟩
+      exact and6_elim (bv64_copy_step_gen (f := (0#64 - ·)) htmL htm'L htc'L hu58 hfit0
+        (Nat.le_refl _) habnd hilt rfl htmpref htcpref hneg hva (congrArg (0#64 - ·) hsrcC))
+        fun s1 s2 s3 s4 s5 s6 =>
+          ih (i + 1) m2 (bv64_dec_measure hilt) ⟨_, _, s1, s2, sep2_2_back hm2, s3, s4, s5, s6⟩
     · dsimp only [Arg.val] at hige
       have hieq : i.toNat = alen.toNat := Nat.le_antisymm hile hige
       rw [hieq] at hneg
@@ -1354,12 +1383,13 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
       refine wp_store_slot_sub_k 64 1 (by decide) (by decide) hsp1' hspLe (set_lt hhB) hm1
         fun m2 hm2 => ?_
       refine wp_store_slot_sub_k 128 1 (by decide) (by decide) hsp1' hspLe
-        (set_lt (set_lt hhLv)) hm2 fun mF hmF => ?_
-      rw [wp_ret]; dsimp only [Arg.val] at hmF
+        (set_lt (set_lt hhLv)) hm2 fun mF hmF => wp_ret_of ?_
       have hpost := bv64_op_neg_post hhL hpL htmL htm'L htcL htc'L hwf hideal hspEq hsp1
         habEq halEq httEq hfit0 hu58 htmpref htcpref hneg
       exact hQ 1#64 _ tm' tc' mF (hreHF _ mF (len_set (len_set (len_set hhL))) hmF)
         fun _ => ⟨hsp1, hpost⟩
+  · exact wp_jump_of (hJ 0#64 mem ⟨tmon, tcoef, htmL, htcL, hsepTC, Nat.zero_le _, rfl, rfl,
+      fun _ hu => absurd hu (Nat.not_lt_zero _)⟩)
 
 /-- Pure postcondition assembly for `crp_bv64_op_addsub`. -/
 private theorem bv64_op_addsub_post {unit : Nat}
@@ -1399,10 +1429,8 @@ private theorem bv64_op_addsub_post {unit : Nat}
     (hcombDen : ∀ ctx : Context (BitVec 64),
       polyDenA ctx pool (polySlice tmon' tcoef' ttop.toNat k.toNat) =
         polyDenA ctx pool (polySlice tm2 tc2 ttop.toNat (alen + blen).toNat)) :
-    let pk5 := ((((hdr'.set 1 (ttop + k)).set 2 (sp - 1)).set
-      (64 + (sp.toNat - 2)) ttop).set
-      (128 + (sp.toNat - 2)) k).set
-      (192 + (sp.toNat - 2)) (aid &&& bid)
+    let pk5 := ((((hdr'.set 1 (ttop + k)).set 2 (sp - 1)).set (64 + (sp.toNat - 2)) ttop).set
+      (128 + (sp.toNat - 2)) k).set (192 + (sp.toNat - 2)) (aid &&& bid)
     Bv64StateWf unit pk5 pool tmon' tcoef' ∧
     Bv64IdealSound pk5 pool tmon' tcoef' ∧
     Bv64Extends hdr pool tmon tcoef pk5 pool tmon' tcoef' ∧
@@ -1505,18 +1533,16 @@ private theorem bv64_op_addsub_post {unit : Nat}
 
 private theorem bv64_addsub_srcC
     {tcoef tc1 tc2 : List (BitVec 64)} {unit ttop alen bbase blen j : BitVec 64}
-    (htcL : tcoef.length = unit.toNat) (htc2L : tc2.length = unit.toNat)
+    (htcL : tcoef.length = unit.toNat)
     (hfit0 : ttop.toNat + alen.toNat + blen.toNat ≤ unit.toNat)
     (hbbnd : bbase.toNat + blen.toNat ≤ ttop.toNat) (hjlt : j.toNat < blen.toNat)
     (htcpref1 : tc1.take ttop.toNat = tcoef.take ttop.toNat)
     (htcpref2 : tc2.take (ttop.toNat + alen.toNat) = tc1.take (ttop.toNat + alen.toNat))
     (hvc : bbase.toNat + j.toNat < tc2.length) :
     tc2[bbase.toNat + j.toNat]'hvc = tcoef.getD (bbase.toNat + j.toNat) 0#64 :=
-  let _ := htc2L
-  let htt_u := le_of_add_le_left (le_of_add_le_left hfit0)
   getElem_of_take_eq (take_prefix_trans (Nat.le_add_right _ _) htcpref1 htcpref2) rfl
     (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hjlt _) hbbnd) hvc
-    (idx_add_lt (Nat.le_trans hbbnd htt_u) hjlt htcL)
+    (idx_add_lt (Nat.le_trans hbbnd (le_of_add_le_left (le_of_add_le_left hfit0))) hjlt htcL)
 
 private theorem bv64_addsub_pre_combine
     {hdr pool tmon tcoef tm1 tc1 tm2 tc2 : List (BitVec 64)}
@@ -1574,42 +1600,29 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
     (hComb : Γ.Has "crp_bv64_combine" bv64CombineSpec) :
     ∀ xs m Q X, bv64OpAddSubSpec xs m Q X → Func.wp Γ crp_bv64_op_addsub_body xs m Q X := by
   rintro ⟨(work : BitVec 64), (unit : BitVec 64), (neg_b : BitVec 64), ⟨⟩⟩ mem Q X hSpec
-  rcases hSpec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, R, hs⟩
-  have hm := hs.1; have hwf := hs.2.1; have hideal := hs.2.2.1; have hQ := hs.2.2.2
-  clear hs
+  refine ex9_elim hSpec fun hdr pool tmon tcoef tmpMon tmpCoef ix ix2 R hs =>
+    and4_elim hs fun hm hwf hideal hQ => ?_
+  clear hSpec
   have hfail : Q (0#64, ()) mem :=
     hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun h => absurd rfl h)
   refine bv64WorkMem_with_hdr hm fun hhL hpL htmL htcL hu58 Rhdr hsepH _ => ?_
-  have hh1 : 1 < hdr.length := hhL ▸ by decide
-  have hh2 : 2 < hdr.length := hhL ▸ by decide
+  have hh1 : 1 < hdr.length := hhL ▸ (by decide); have hh2 : 2 < hdr.length := hhL ▸ by decide
   have huLt64 : unit.toNat < 2 ^ 64 := bv64_lt_2p64 hu58 (Nat.le_refl _)
-  unfold Func.wp crp_bv64_op_addsub_body; dsimp only [op1, op2]
+  dsimp only [Func.wp, crp_bv64_op_addsub_body, op1, op2]
   refine wp_load_imm_k 2 hh2 hsepH fun sp hspEq => ?_
-  refine wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hsp2' => ?_
+  refine wp_jnz_ult (fun _ => wp_ret_of hfail) fun hsp2' => ?_
   dsimp only [Arg.val] at hsp2'
   have hsp2 : 2 ≤ (hdr.getD 2 0#64).toNat := hspEq ▸ hsp2'
   have hspLe : sp.toNat ≤ 64 := hspEq.symm ▸ hwf.2.2.2.2.1
   have hsp1' : 1 ≤ sp.toNat := Nat.le_trans (by decide) hsp2'
-  have hhAB : 64 + (sp.toNat - 2) < hdr.length := bv64_slot_lt (by decide) hspLe hhL
-  have hhAL : 128 + (sp.toNat - 2) < hdr.length := bv64_slot_lt (by decide) hspLe hhL
-  have hhAI : 192 + (sp.toNat - 2) < hdr.length := bv64_slot_lt (by decide) hspLe hhL
-  have hhBB : 64 + (sp.toNat - 1) < hdr.length := bv64_slot_lt (by decide) hspLe hhL
-  have hhBL : 128 + (sp.toNat - 1) < hdr.length := bv64_slot_lt (by decide) hspLe hhL
-  have hhBI : 192 + (sp.toNat - 1) < hdr.length := bv64_slot_lt (by decide) hspLe hhL
-  refine wp_load_slot_sub_k 64 2 (by decide) (by decide) hsp2' hspLe hhAB hsepH
-    fun abase habEq => ?_
-  refine wp_load_slot_sub_k 128 2 (by decide) (by decide) hsp2' hspLe hhAL hsepH
-    fun alen halEq => ?_
-  refine wp_load_slot_sub_k 192 2 (by decide) (by decide) hsp2' hspLe hhAI hsepH fun aid haiEq => ?_
-  refine wp_load_slot_sub_k 64 1 (by decide) (by decide) hsp1' hspLe hhBB hsepH
-    fun bbase hbbEq => ?_
-  refine wp_load_slot_sub_k 128 1 (by decide) (by decide) hsp1' hspLe hhBL hsepH
-    fun blen hblEq => ?_
-  refine wp_load_slot_sub_k 192 1 (by decide) (by decide) hsp1' hspLe hhBI hsepH fun bid hbiEq => ?_
+  refine wp_load_slot_sub3 2 (by decide) hsp2' hspLe hhL hsepH
+    fun abase alen aid habEq halEq haiEq => ?_
+  refine wp_load_slot_sub3 1 (by decide) hsp1' hspLe hhL hsepH
+    fun bbase blen bid hbbEq hblEq hbiEq => ?_
   refine wp_load_imm_k 1 hh1 hsepH fun ttop httEq => ?_
-  refine wp_step_sub_i64 (wp_jnz_ugt (fun _ => by rw [wp_ret]; exact hfail) fun hcFitA => ?_)
+  refine wp_step_sub_i64 (wp_jnz_ugt (fun _ => wp_ret_of hfail) fun hcFitA => ?_)
   refine wp_step_sub_i64 (wp_step_sub_i64
-    (wp_jnz_ugt (fun _ => by rw [wp_ret]; exact hfail) fun hcFitB => ?_))
+    (wp_jnz_ugt (fun _ => wp_ret_of hfail) fun hcFitB => ?_))
   dsimp only [Arg.val] at hcFitA hcFitB; clear hsepH hfail
   have hfitA : ttop.toNat + alen.toNat ≤ unit.toNat := by
     have httLe : ttop.toNat ≤ unit.toNat := httEq.symm ▸ hwf.2.2.2.1
@@ -1630,30 +1643,14 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
     exact (hwf.2.2.2.2.2.2.2.2.1 _ (Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hsp2) (by decide))).1
   refine bv64WorkMem_with_tmc hm fun Rtc hsepTC hreTC => ?_
   clear hm hcFitA hcFitB
-  refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add ?_)))
-  -- Loop 1: copy `A` into `[ttop .. ttop + alen)`
-  refine wp_loop_inv (ts := [i64])
-    (fun s ml =>
-      ∃ (tm1 tc1 : List (BitVec 64)),
-        tm1.length = unit.toNat ∧ tc1.length = unit.toNat ∧
-        (array64 (bv64PtrTmon work unit) tm1 ⋆ array64 (bv64PtrTcoef work unit) tc1 ⋆ Rtc) ml ∧
-        s.1.toNat ≤ alen.toNat ∧
-        tm1.take ttop.toNat = tmon.take ttop.toNat ∧
-        tc1.take ttop.toNat = tcoef.take ttop.toNat ∧
-        (∀ u < s.1.toNat,
-          tm1.getD (ttop.toNat + u) 0#64 = tmon.getD (abase.toNat + u) 0#64 ∧
-          tc1.getD (ttop.toNat + u) 0#64 = tcoef.getD (abase.toNat + u) 0#64))
-    (fun s _ => alen.toNat - s.1.toNat)
-    (fun J hJ => ?_) (fun J s ml hi_inv ih => ?_)
-  · rw [wp_jump]; dsimp only [vals, Arg.val]
-    exact hJ _ mem ⟨tmon, tcoef, htmL, htcL, hsepTC, Nat.zero_le _, rfl, rfl,
-      fun _ hu => absurd hu (Nat.not_lt_zero _)⟩
-  · rcases s with ⟨i, ⟨⟩⟩
-    rcases hi_inv with ⟨tm1, tc1, hinv⟩
-    have htm1L := hinv.1; have htc1L := hinv.2.1; have hml := hinv.2.2.1
-    have hile := hinv.2.2.2.1; have htmpref1 := hinv.2.2.2.2.1
-    have htcpref1 := hinv.2.2.2.2.2.1; have hcopyA := hinv.2.2.2.2.2.2
-    clear hsepTC hinv; dsimp only [Blocks.get_here]
+  refine wp_tmc_ptrs ?_
+  refine wp_loop_vars1 (fun i => alen.toNat - i.toNat)
+    (CopyLoopInv work unit Rtc tmon tcoef tmon tcoef id
+      ttop.toNat ttop.toNat abase.toNat alen.toNat)
+    (fun J i ml ih hi_inv => ?_) (fun J hJ => ?_)
+  · refine ex2_elim hi_inv fun tm1 tc1 hinv =>
+      and7_elim hinv fun htm1L htc1L hml hile htmpref1 htcpref1 hcopyA => ?_
+    clear hsepTC hi_inv; dsimp only [Blocks.get_here]
     refine wp_jnz_ult (fun hilt => ?_) fun hige => ?_
     · dsimp only [Arg.val] at hilt
       have habiU : abase.toNat + i.toNat < unit.toNat :=
@@ -1667,44 +1664,26 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
         (htm1L ▸ httiU) (sep2_1 hml) fun m1 hm1 => ?_
       refine wp_copy_self_add (Nat.lt_trans habiU huLt64) (Nat.lt_trans httiU huLt64) hvc
         (htc1L ▸ httiU) (sep2_2 (sep2_1_back hm1)) fun m2 hm2 => ?_
-      refine wp_step_add_i64 ?_; rw [wp_jump]; dsimp only [vals, Arg.val] at hm2 ⊢
+      refine wp_step_add_i64 (wp_jump_of ?_)
       have hsrcC : tc1[abase.toNat + i.toNat]'hvc = tcoef.getD (abase.toNat + i.toNat) 0#64 :=
         getElem_of_take_eq htcpref1 rfl (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hilt _) habnd) hvc
           (idx_add_lt (Nat.le_trans habnd (le_of_add_le_left hfitA)) hilt htcL)
-      let hst := bv64_copy_step_gen (f := id) htmL htm1L htc1L hu58 hfitA (Nat.le_refl _) habnd hilt
-        rfl htmpref1 htcpref1 hcopyA hvm hsrcC
-      exact ih (i + 1, ()) m2 (bv64_dec_measure hilt)
-        ⟨_, _, hst.1, hst.2.1, sep2_2_back hm2, hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1,
-         hst.2.2.2.2.2⟩
+      exact and6_elim (bv64_copy_step_gen (f := id) htmL htm1L htc1L hu58 hfitA (Nat.le_refl _)
+        habnd hilt rfl htmpref1 htcpref1 hcopyA hvm hsrcC) fun s1 s2 s3 s4 s5 s6 =>
+        ih (i + 1) m2 (bv64_dec_measure hilt) ⟨_, _, s1, s2, sep2_2_back hm2, s3, s4, s5, s6⟩
     · -- Loop 1 done -> Loop 2: copy `±B` into `[ttop + alen .. ttop + alen + blen)`
       dsimp only [Arg.val] at hige
       have hieq : i.toNat = alen.toNat := Nat.le_antisymm hile hige
       rw [hieq] at hcopyA
       clear ih hile hige hieq
       let fB : BitVec 64 → BitVec 64 := fun x => if neg_b ≠ 0#64 then 0#64 - x else x
-      refine wp_loop_inv (ts := [i64])
-        (fun s ml2 =>
-          ∃ (tm2 tc2 : List (BitVec 64)),
-            tm2.length = unit.toNat ∧ tc2.length = unit.toNat ∧
-            (array64 (bv64PtrTmon work unit) tm2 ⋆ array64 (bv64PtrTcoef work unit) tc2 ⋆ Rtc)
-              ml2 ∧
-            s.1.toNat ≤ blen.toNat ∧
-            tm2.take (ttop.toNat + alen.toNat) = tm1.take (ttop.toNat + alen.toNat) ∧
-            tc2.take (ttop.toNat + alen.toNat) = tc1.take (ttop.toNat + alen.toNat) ∧
-            (∀ u < s.1.toNat,
-              tm2.getD (ttop.toNat + alen.toNat + u) 0#64 = tmon.getD (bbase.toNat + u) 0#64 ∧
-              tc2.getD (ttop.toNat + alen.toNat + u) 0#64 = fB (tcoef.getD (bbase.toNat + u) 0#64)))
-        (fun s _ => blen.toNat - s.1.toNat)
-        (fun J2 hJ2 => ?_) (fun J2 s ml2 hj_inv ih2 => ?_)
-      · rw [wp_jump]; dsimp only [vals, Arg.val]
-        exact hJ2 _ ml ⟨tm1, tc1, htm1L, htc1L, hml, Nat.zero_le _, rfl, rfl,
-          fun _ hu => absurd hu (Nat.not_lt_zero _)⟩
-      · rcases s with ⟨j, ⟨⟩⟩
-        rcases hj_inv with ⟨tm2, tc2, hinv2⟩
-        have htm2L := hinv2.1; have htc2L := hinv2.2.1; have hml2 := hinv2.2.2.1
-        have hjle := hinv2.2.2.2.1; have htmpref2 := hinv2.2.2.2.2.1
-        have htcpref2 := hinv2.2.2.2.2.2.1; have hcopyB := hinv2.2.2.2.2.2.2
-        clear hml hinv2; dsimp only [Blocks.get_here]
+      refine wp_loop_vars1 (fun j => blen.toNat - j.toNat)
+        (CopyLoopInv work unit Rtc tm1 tc1 tmon tcoef fB (ttop.toNat + alen.toNat)
+          (ttop.toNat + alen.toNat) bbase.toNat blen.toNat)
+        (fun J2 j ml2 ih2 hj_inv => ?_) (fun J2 hJ2 => ?_)
+      · refine ex2_elim hj_inv fun tm2 tc2 hinv2 =>
+          and7_elim hinv2 fun htm2L htc2L hml2 hjle htmpref2 htcpref2 hcopyB => ?_
+        clear hml hj_inv; dsimp only [Blocks.get_here]
         refine wp_jnz_ult (fun hjlt => ?_) fun hjge => ?_
         · dsimp only [Arg.val] at hjlt
           have hbbjU : bbase.toNat + j.toNat < unit.toNat :=
@@ -1712,8 +1691,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
               (Nat.le_trans hbbnd (le_of_add_le_left hfitA))
           have hdstU : ttop.toNat + alen.toNat + j.toNat < unit.toNat :=
             Nat.lt_of_lt_of_le (Nat.add_lt_add_left hjlt _) hfit0
-          have hbbj64 : bbase.toNat + j.toNat < 2 ^ 64 := Nat.lt_trans hbbjU huLt64
-          have hdst64 : ttop.toNat + alen.toNat + j.toNat < 2 ^ 64 := Nat.lt_trans hdstU huLt64
+          have hbbj64 := Nat.lt_trans hbbjU huLt64; have hdst64 := Nat.lt_trans hdstU huLt64
           have hvm : bbase.toNat + j.toNat < tm2.length := htm2L ▸ hbbjU
           have hvc : bbase.toNat + j.toNat < tc2.length := htc2L ▸ hbbjU
           refine wp_copy_self_add2 hbbj64 hdst64 hvm (htm2L ▸ hdstU) (sep2_1 hml2)
@@ -1721,7 +1699,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
           refine wp_add_mul_add (wp_load_array64
             (addr_add_mul8 (bv64PtrTcoef work unit) bbase j hbbj64) hvc
             (sep2_2 (sep2_1_back hmS1)) ?_)
-          have hsrcC := bv64_addsub_srcC htcL htc2L hfit0 hbbnd hjlt htcpref1 htcpref2 hvc
+          have hsrcC := bv64_addsub_srcC htcL hfit0 hbbnd hjlt htcpref1 htcpref2 hvc
           have hstepOf : ∀ (cv : BitVec 64) (m2 : Mem 64),
               cv = fB (tcoef.getD (bbase.toNat + j.toNat) 0#64) →
               (array64 (bv64PtrTcoef work unit) (tc2.set (ttop.toNat + alen.toNat + j.toNat) cv) ⋆
@@ -1729,13 +1707,12 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                   (tm2.set (ttop.toNat + alen.toNat + j.toNat) (tm2[bbase.toNat + j.toNat]'hvm)) ⋆
                   Rtc)) m2 →
               wp Γ Q X (.let_ (Op.mk (.add i64) (.var j, .imm 1, ())) fun nj =>
-                .jump J2 (.var nj.1, ())) m2 := fun cv m2 hcv hm2 => by
-            refine wp_step_add_i64 ?_; rw [wp_jump]; dsimp only [vals, Arg.val]
-            let hst := bv64_copy_step_gen (f := fB) (dstBase := ttop) htmL htm2L htc2L hu58 hfit0
-              (Nat.le_add_right _ _) hbbnd hjlt htmpref1 htmpref2 htcpref2 hcopyB hvm hcv
-            exact ih2 (j + 1, ()) m2 (bv64_dec_measure hjlt)
-              ⟨_, _, hst.1, hst.2.1, sep2_2_back hm2, hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1,
-               hst.2.2.2.2.2⟩
+                .jump J2 (.var nj.1, ())) m2 := fun cv m2 hcv hm2 =>
+            wp_step_add_i64 (wp_jump_of (and6_elim
+              (bv64_copy_step_gen (f := fB) (dstBase := ttop) htmL htm2L htc2L hu58 hfit0
+                (Nat.le_add_right _ _) hbbnd hjlt htmpref1 htmpref2 htcpref2 hcopyB hvm hcv)
+              fun s1 s2 s3 s4 s5 s6 => ih2 (j + 1) m2 (bv64_dec_measure hjlt)
+                ⟨_, _, s1, s2, sep2_2_back hm2, s3, s4, s5, s6⟩))
           refine wp_jnz_ne (fun hnegNe => ?_) fun hnegEq => ?_
           · dsimp only [Arg.val] at hnegNe
             refine wp_add2_mul_add (wp_step_sub_i64 (wp_store_array64
@@ -1757,8 +1734,9 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
           rw [hjeq] at hcopyB
           have hwm2 := hreTC tm2 tc2 ml2 htm2L htc2L hml2
           clear hml2 hreTC ih2 hjle hjge hjeq
-          obtain ⟨htm2p, htc2p, hmonV2⟩ := bv64_addsub_pre_combine htm1L htm2L hu58 hwf httEq
+          have hpre := bv64_addsub_pre_combine htm1L htm2L hu58 hwf httEq
             hfit0 habnd hbbnd htmpref1 htcpref1 htmpref2 htcpref2 hcopyA hcopyB
+          have htm2p := hpre.1; have htc2p := hpre.2.1; have hmonV2 := hpre.2.2
           have habFit : ttop.toNat + (alen + blen).toNat ≤ unit.toNat := by
             rw [bv64_add_toNat alen blen (bv64_lt_2p64 hu58
               (Nat.le_trans (Nat.le_add_left _ ttop.toNat) (Nat.add_assoc _ _ _ ▸ hfit0)))]
@@ -1785,8 +1763,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
             (set_lt (set_lt (set_lt hhAL'))) hm3 fun m4 hm4 => ?_
           refine wp_add_sub_mul_add (wp_step_and_i64 (wp_store_array64
             (addr_slot_sub work 192 2 sp (by decide) (by decide) hsp2' hspLe)
-            (set_lt (set_lt (set_lt (set_lt hhAI')))) hm4 fun mF hmF => ?_))
-          rw [wp_ret]; dsimp only [Arg.val] at hmF
+            (set_lt (set_lt (set_lt (set_lt hhAI')))) hm4 fun mF hmF => wp_ret_of ?_))
           have hpost := bv64_op_addsub_post hh'L hpL htmL htm1L htm2L htm'L htcL htc1L htc2L htc'L
             hwf hideal hspEq hsp2 habEq halEq haiEq hbbEq hblEq hbiEq httEq hfit0 hu58 hhdr'Eq hkLe
             (htmpref3.trans htm2p) (htcpref3.trans htc2p) htmpref2 htcpref2 hcopyA hcopyB hmonV3
@@ -1794,5 +1771,9 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
           exact hQ 1#64 _ tmon' tcoef' tmpMon' tmpCoef' ix' ix2' mF
             (hreHC _ mF (len_set (len_set (len_set (len_set (len_set hh'L))))) hmF)
             fun _ => ⟨hsp2, hpost⟩
+      · exact wp_jump_of (hJ2 0#64 ml ⟨tm1, tc1, htm1L, htc1L, hml, Nat.zero_le _, rfl, rfl,
+          fun _ hu => absurd hu (Nat.not_lt_zero _)⟩)
+  · exact wp_jump_of (hJ 0#64 mem ⟨tmon, tcoef, htmL, htcL, hsepTC, Nat.zero_le _, rfl, rfl,
+      fun _ hu => absurd hu (Nat.not_lt_zero _)⟩)
 
 end LeanQbe.T.Examples.GrindCheckers.CommRing

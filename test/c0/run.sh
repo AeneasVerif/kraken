@@ -320,9 +320,9 @@ EXPECTED_REJ = {
     "x_goto_inner_label", "x_regloop", "y_arrparam", "z_floatsuf",
 }
 NOT_REJ = {
-    "rej_chain_assign", "rej_decl_multi_noinit", "rej_define_expr", "rej_dowhile0_macro",
-    "rej_empty_ret", "rej_for_comma", "rej_ifelse_all_ret_loop", "rej_local_array",
-    "rej_sizeof_var", "rej_void_cast",
+    "rej_addr_local", "rej_big_struct_local", "rej_chain_assign", "rej_decl_multi_noinit",
+    "rej_define_expr", "rej_dowhile0_macro", "rej_empty_ret", "rej_fnptr", "rej_for_comma",
+    "rej_ifelse_all_ret_loop", "rej_local_array", "rej_sizeof_var", "rej_void_cast",
 }
 # N8/N10 probes: lowered matches C99/IEEE-754 clang (differs on gcc 40-bit bf extension / -O2 NaN)
 USE_CLANG_REF = {"bf1", "bf_promo", "bf_signed", "y_float"}

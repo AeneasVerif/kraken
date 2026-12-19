@@ -37,15 +37,10 @@ public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
-import Init.Omega
 
 /-!
 # `Cpc.Proofs.Validate.Cert`: `ModuleOk`, `QbeUnit`, `NativeProc`s, `FastInterp`, & `#assert_std3`
@@ -68,7 +63,6 @@ Arch-free (`0` `Amd64`/`Arm64` imports, `<= std3`) verified certificate interfac
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
@@ -177,29 +171,70 @@ public theorem cpcValidateModule_ok : ModuleOk cpcValidateEnv cpcValidateMod :=
     InterpRealization cpcValidateUnit :=
   InterpRealization.ofUnit cpcValidateUnit cpcValidateMod_externs
 
-public theorem cpc_validate_prob_mem : cpc_validate_prob ∈ cpcValidateMod.fns := by
-  simp [cpcValidateMod, cpc_validate_fns]
+public theorem cpc_validate_prob_mem : cpc_validate_prob ∈ cpcValidateMod.fns :=
+  cpc_list_mem_of_getElem? (i := 32) rfl
 
-public theorem cpc_validate_cert_mem : cpc_validate_cert ∈ cpcValidateMod.fns := by
-  simp [cpcValidateMod, cpc_validate_fns]
+public theorem cpc_validate_cert_mem : cpc_validate_cert ∈ cpcValidateMod.fns :=
+  cpc_list_mem_of_getElem? (i := 34) rfl
 
-public theorem cpc_validate_dag_mem : cpc_validate_dag ∈ cpcValidateMod.fns := by
-  simp [cpcValidateMod, cpc_validate_fns]
+public theorem cpc_validate_dag_mem : cpc_validate_dag ∈ cpcValidateMod.fns :=
+  cpc_list_mem_of_getElem? (i := 41) rfl
 
 /-! ## 2. Verified `NativeProc`s for `cpc_validate_prob`, `cpc_validate_cert`, `cpc_validate_dag` -/
 
-private theorem len0_le_sum {xs : List (List UInt8)} (h : 1 ≤ xs.length) :
+private theorem len0_le_sum {xs : List (List UInt8)} (h : 0 < xs.length) :
     xs[0].length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, rest⟩
-  · simp at h
-  · simp
+  rcases xs with _ | ⟨_, _⟩
+  · cases h
+  · exact Nat.le_add_right _ _
 
-private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
+private theorem len01_le_sum {xs : List (List UInt8)} (h : 1 < xs.length) :
     xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
   rcases xs with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
-  · simp at h
-  · simp at h
-  · simp
+  · cases h
+  · cases Nat.lt_of_succ_lt_succ h
+  · change x0.length + x1.length ≤ x0.length + (x1.length + (rest.map List.length).sum)
+    rw [← Nat.add_assoc]; exact Nat.le_add_right _ _
+
+private theorem lt64_of_le40 {n : Nat} (h : n ≤ 2 ^ 40) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by decide)
+
+private theorem lt64_of_lt60 {n : Nat} (h : n < 2 ^ 60) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem guardDom_elim {abi : NativeAbi} {ins : NativeInputs}
+    (h : nativeArenaDom abi maxNativeArenaBytes ins = true) :
+    abi.wellFormed ins.size = true ∧
+    (ins.toList.map List.length).sum + abi.scratch.toList.sum ≤ 2 ^ 40 :=
+  ⟨NativeAbi.wellFormed_of_guardDom h, of_decide_eq_true (NativeAbi.extra_of_guardDom h)⟩
+
+private theorem unpack_in2 {ins : NativeInputs} {inBufs : List (BitVec 64 × List UInt8)}
+    (h1 : 1 < ins.size) (hsum : (ins.toList.map List.length).sum ≤ 2 ^ 40)
+    (hin : ArenaMatchesInputs inBufs ins) :
+    ∃ p0 b0 p1 b1 inRest,
+      inBufs = (p0, b0) :: (p1, b1) :: inRest ∧ b0 = ins[0]'(Nat.lt_trans Nat.zero_lt_one h1) ∧
+      b1 = ins[1] ∧ b0.length < 2 ^ 64 ∧ b1.length < 2 ^ 64 := by
+  rcases hin with ⟨hinLen, hinEq⟩
+  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
+  · cases hinLen ▸ h1
+  · cases Nat.lt_of_succ_lt_succ (hinLen ▸ h1)
+  · have hb0 : b0 = ins[0]'(Nat.lt_trans Nat.zero_lt_one h1) :=
+      hinEq 0 (Nat.lt_trans Nat.zero_lt_one h1)
+    have hb1 : b1 = ins[1] := hinEq 1 h1
+    have hpair := Nat.le_trans (len01_le_sum (xs := ins.toList) (Array.length_toList ▸ h1)) hsum
+    have h0le : b0.length ≤ 2 ^ 40 := hb0 ▸ Nat.le_trans (Nat.le_add_right _ _) hpair
+    have h1le : b1.length ≤ 2 ^ 40 := hb1 ▸ Nat.le_trans (Nat.le_add_left _ _) hpair
+    exact ⟨p0, b0, p1, b1, inRest, rfl, hb0, hb1, lt64_of_le40 h0le, lt64_of_le40 h1le⟩
+
+private theorem arena_2in_1scr_reg {p0 p1 p2 : BitVec 64} {b0 b1 b2 : List UInt8}
+    {inRest : List (BitVec 64 × List UInt8)} {w : Nat} {m : Mem 64}
+    (hb2 : b2.length = w)
+    (hm : (arenaMem ((p0, b0) :: (p1, b1) :: inRest) ⋆ arenaMem [(p2, b2)]) m) :
+    (bytes p0 b0 ⋆ bytes p1 b1 ⋆ region p2 w ⋆ arenaMem inRest) m := by
+  dsimp only [arenaMem] at hm; dsimp only [bytes]
+  rw [sep_emp, ← sep_assoc (Eq (b0.At p0)), sep_assoc, sep_comm (arenaMem inRest),
+    ← sep_assoc] at hm
+  exact sep_mono (fun _ => sep_mono_r fun _ h => hb2 ▸ bytes_to_region h) hm
 
 /-- 2-arg C ABI `(in0_ptr, in0_len)` for `cpc_validate_prob` (`0` scratch, `outs = #[]`). -/
 @[expose] public def cpcValidateProbAbi : NativeAbi :=
@@ -221,44 +256,34 @@ private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
 public theorem cpcValidateProb_callSpec :
     QbeCallSpec cpcValidateUnit "cpc_validate_prob"
       cpcValidateProbAbi cpcValidateProbDom cpcValidateProbPost := by
-  refine ⟨cpc_validate_prob_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [cpcValidateUnit, cpcValidateMod, cpc_validate_fns, cpc_validate_prob,
-      nativeSig, cpcValidateProbAbi, NativeAbi.ofArgs]
+  refine ⟨cpc_validate_prob_body, cpc_validate_prob_mem, rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdom' : cpcValidateProbAbi.guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + cpcValidateProbAbi.scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum ≤ 2 ^ 40 := by
-    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [cpcValidateProbAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 1 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, cpcValidateProbAbi, NativeAbi.ofArgs] at hwfAbi; omega
+  rcases guardDom_elim hdom with ⟨hwfAbi, hsum0⟩
+  have hsum : (ins.toList.map List.length).sum ≤ 2 ^ 40 :=
+    Nat.le_trans (Nat.le_add_right _ _) hsum0
+  dsimp only [NativeAbi.wellFormed, cpcValidateProbAbi, NativeAbi.ofArgs] at hwfAbi
+  have hins0 : 0 < ins.size := of_decide_eq_true
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+      ((Bool.and_eq_true _ _).mp hwfAbi).2).1).1
   rcases hin with ⟨hinLen, hinEq⟩
   rcases hscr with ⟨hscrLen, _⟩
-  have hinLen1 : 1 ≤ inBufs.length := by omega
-  have hscrLen0 : scrBufs.length = 0 := by
-    simpa [cpcValidateProbAbi, NativeAbi.ofArgs] using hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, inRest⟩
-  · simp at hinLen1
+  · cases hinLen ▸ hins0
   rcases scrBufs with _ | ⟨_, _⟩
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have h0le := len0_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
+  · have hb0 : b0 = ins[0] := hinEq 0 hins0
+    have hl0 : b0.length ≤ 2 ^ 40 :=
+      Nat.le_trans (hb0 ▸ len0_le_sum (xs := ins.toList) (Array.length_toList ▸ hins0)) hsum
     have hm' : (bytes p0 b0 ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]; fperm hm
+      dsimp only [arenaMem] at hm; dsimp only [bytes]; rwa [sep_emp] at hm
     apply cpcValidateModule_ok.wp_mem cpc_validate_prob_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_prob", [i64, i64], [i64], cpcValidateProbSpec, true⟩)
       (cpc_list_mem_of_getElem? (i := 32) rfl) specs_nodup ?_
-    refine ⟨b0, arenaMem inRest, cpc_bv64_ofNat_lt (x := b0.length) (by omega), hm',
+    refine ⟨b0, arenaMem inRest, cpc_bv64_ofNat_lt (lt64_of_le40 hl0), hm',
       fun r _ hr01 _ hok => ⟨#[], ArenaReadsOuts.empty, hr01, fun h1 => ?_⟩⟩
     rcases (hok h1).2.2 with ⟨p, rom, hsp, hpwf, hdwf, hfwf, hqf⟩
-    rw [hb0] at hsp
-    exact ⟨by omega, p, rom, hsp, hpwf, hdwf, hfwf, hqf⟩
-  · simp at hscrLen0
+    exact ⟨hins0, p, rom, hb0 ▸ hsp, hpwf, hdwf, hfwf, hqf⟩
+  · cases hscrLen
 
 @[expose] public def cpcValidateProbProc : NativeProc where
   unit := cpcValidateUnit
@@ -289,50 +314,30 @@ public theorem cpcValidateProb_callSpec :
 public theorem cpcValidateCert_callSpec :
     QbeCallSpec cpcValidateUnit "cpc_validate_cert"
       cpcValidateCertAbi cpcValidateCertDom cpcValidateCertPost := by
-  refine ⟨cpc_validate_cert_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [cpcValidateUnit, cpcValidateMod, cpc_validate_fns, cpc_validate_cert,
-      nativeSig, cpcValidateCertAbi, NativeAbi.ofArgs]
+  refine ⟨cpc_validate_cert_body, cpc_validate_cert_mem, rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdom' : cpcValidateCertAbi.guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + cpcValidateCertAbi.scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum ≤ 2 ^ 40 := by
-    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [cpcValidateCertAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, cpcValidateCertAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
+  rcases guardDom_elim hdom with ⟨hwfAbi, hsum0⟩
+  have hsum : (ins.toList.map List.length).sum ≤ 2 ^ 40 :=
+    Nat.le_trans (Nat.le_add_right _ _) hsum0
+  dsimp only [NativeAbi.wellFormed, cpcValidateCertAbi, NativeAbi.ofArgs] at hwfAbi
+  have hins1 : 1 < ins.size := of_decide_eq_true
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+      ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+        ((Bool.and_eq_true _ _).mp hwfAbi).2).1).2).2).1
+  rcases unpack_in2 hins1 hsum hin with ⟨p0, b0, p1, b1, inRest, rfl, hb0, hb1, hl0, hl1⟩
   rcases hscr with ⟨hscrLen, _⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen0 : scrBufs.length = 0 := by
-    simpa [cpcValidateCertAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
   rcases scrBufs with _ | ⟨_, _⟩
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]; fperm hm
+  · have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest) m := by
+      dsimp only [arenaMem] at hm; dsimp only [bytes]; rwa [sep_emp, ← sep_assoc] at hm
     apply cpcValidateModule_ok.wp_mem cpc_validate_cert_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_cert", [i64, i64, i64, i64], [i64], cpcValidateCertSpec, true⟩)
       (cpc_list_mem_of_getElem? (i := 34) rfl) specs_nodup ?_
-    refine ⟨b0, b1, arenaMem inRest,
-      cpc_bv64_ofNat_lt (x := b0.length) (by omega),
-      cpc_bv64_ofNat_lt (x := b1.length) (by omega), hm',
+    refine ⟨b0, b1, arenaMem inRest, cpc_bv64_ofNat_lt hl0, cpc_bv64_ofNat_lt hl1, hm',
       fun r _ hr01 _ hok => ⟨#[], ArenaReadsOuts.empty, hr01, fun h1 => ?_⟩⟩
     rcases hok h1 with ⟨p, rom, c, hsp, hdc, hpwf, hvt, hsb, hqf⟩
-    rw [hb0] at hsp; rw [hb1] at hdc
-    exact ⟨by omega, p, rom, c, hsp, hdc, hpwf, hvt, hsb, hqf⟩
-  · simp at hscrLen0
+    exact ⟨hins1, p, rom, c, hb0 ▸ hsp, hb1 ▸ hdc, hpwf, hvt, hsb, hqf⟩
+  · cases hscrLen
 
 @[expose] public def cpcValidateCertProc : NativeProc where
   unit := cpcValidateUnit
@@ -363,63 +368,43 @@ public theorem cpcValidateCert_callSpec :
 public theorem cpcValidateDag_callSpec (workLen : Nat := 65536) :
     QbeCallSpec cpcValidateUnit "cpc_validate_dag"
       (cpcValidateDagAbi workLen) (cpcValidateDagDom workLen) cpcValidateDagPost := by
-  refine ⟨cpc_validate_dag_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [cpcValidateUnit, cpcValidateMod, cpc_validate_fns, cpc_validate_dag,
-      nativeSig, cpcValidateDagAbi, NativeAbi.ofArgs]
+  refine ⟨cpc_validate_dag_body, cpc_validate_dag_mem, rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdom' : (cpcValidateDagAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (cpcValidateDagAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
+  rcases guardDom_elim hdom with ⟨hwfAbi, hsum0⟩
   have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [cpcValidateDagAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, cpcValidateDagAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
+    dsimp only [cpcValidateDagAbi, NativeAbi.ofArgs, List.toList_toArray,
+      List.sum_cons, List.sum_nil] at hsum0
+    rwa [Nat.add_zero] at hsum0
+  dsimp only [NativeAbi.wellFormed, cpcValidateDagAbi, NativeAbi.ofArgs] at hwfAbi
+  have hins1 : 1 < ins.size := of_decide_eq_true
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+      ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+        ((Bool.and_eq_true _ _).mp hwfAbi).2).1).2).2).1
+  rcases unpack_in2 hins1 (Nat.le_trans (Nat.le_add_right _ _) hsum) hin with
+    ⟨p0, b0, p1, b1, inRest, rfl, hb0, hb1, hl0, hl1⟩
   rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by
-    simpa [cpcValidateDagAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
   rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [cpcValidateDagAbi, NativeAbi.ofArgs])
-      simp [cpcValidateDagAbi, NativeAbi.ofArgs] at this
-      rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    have hmBytes : (bytes p2 b2 ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m := by
-      dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]; fperm hm
+  · cases hscrLen
+  · have hb2 : b2.length = workLen := by
+      have h := hscrEq 0 Nat.zero_lt_one
+      change b2 = List.replicate workLen 0 at h
+      rw [h, List.length_replicate]
     have hwLenEq : (BitVec.ofNat 64 b2.length).toNat = workLen := by
-      rw [hb2, cpc_bv64_ofNat_lt (by omega)]
+      rw [hb2]
+      exact cpc_bv64_ofNat_lt (lt64_of_le40 (Nat.le_trans (Nat.le_add_left workLen _) hsum))
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆
         region p2 (BitVec.ofNat 64 b2.length).toNat ⋆ arenaMem inRest) m := by
-      have hreg : ∀ m', bytes p2 b2 m' → region p2 workLen m' :=
-        fun _ h => hb2 ▸ bytes_to_region h
-      rw [hwLenEq]; sep_frame hmBytes using [hreg]
+      rw [hwLenEq]; exact arena_2in_1scr_reg hb2 hm
     apply cpcValidateModule_ok.wp_mem cpc_validate_dag_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_dag", [i64, i64, i64, i64, i64, i64], [i64],
         cpcValidateDagSpec, true⟩)
       (cpc_list_mem_of_getElem? (i := 41) rfl) specs_nodup ?_
-    refine ⟨b0, b1, arenaMem inRest,
-      cpc_bv64_ofNat_lt (x := b0.length) (by omega),
-      cpc_bv64_ofNat_lt (x := b1.length) (by omega), hmReg,
+    refine ⟨b0, b1, arenaMem inRest, cpc_bv64_ofNat_lt hl0, cpc_bv64_ofNat_lt hl1, hmReg,
       fun r _ hr01 _ hok => ⟨#[], ArenaReadsOuts.empty, hr01, fun h1 => ?_⟩⟩
     rcases hok h1 with ⟨p, rom, c, hsp, hdc, hpwf, hdwf, hfwf, hqf, _, _⟩
-    rw [hb0] at hsp; rw [hb1] at hdc
-    exact ⟨by omega, p, rom, c, hsp, hdc, hpwf, hdwf, hfwf, hqf⟩
-  · simp at hscrLen1
+    exact ⟨hins1, p, rom, c, hb0 ▸ hsp, hb1 ▸ hdc, hpwf, hdwf, hfwf, hqf⟩
+  · cases hscrLen
 
 @[expose] public def cpcValidateDagProc (workLen : Nat := 65536) : NativeProc where
   unit := cpcValidateUnit
@@ -432,17 +417,17 @@ public theorem cpcValidateDag_callSpec (workLen : Nat := 65536) :
 public theorem cpcValidateDagDom_of_len_le {workLen : Nat} {a b : List UInt8}
     (h : a.length + b.length + workLen ≤ maxNativeArenaBytes) :
     cpcValidateDagDom workLen #[a, b] = true := by
-  simp only [cpcValidateDagDom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true,
-    decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed,
-    cpcValidateDagAbi, NativeAbi.ofArgs], ?_⟩
-  simp only [cpcValidateDagAbi, NativeAbi.ofArgs, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-  omega
+  dsimp only [cpcValidateDagDom, nativeArenaDom, NativeAbi.guardDom, NativeAbi.wellFormed,
+    NativeAbi.outsWellFormed, cpcValidateDagAbi, NativeAbi.ofArgs]
+  rw [Bool.and_eq_true]
+  refine ⟨rfl, decide_eq_true ?_⟩
+  change (a.length + (b.length + 0)) + (workLen + 0) ≤ maxNativeArenaBytes
+  rw [Nat.add_zero, Nat.add_zero]
+  exact h
 
 public theorem cpcValidateDagDom_empty {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     cpcValidateDagDom workLen #[ [], [] ] = true :=
-  cpcValidateDagDom_of_len_le (by simpa using hw)
+  cpcValidateDagDom_of_len_le (by change 0 + 0 + workLen ≤ maxNativeArenaBytes; rwa [Nat.zero_add])
 
 public instance cpcValidateMod_noStackAlloc : ModuleNoStackAlloc cpcValidateMod :=
   ⟨by t_kernel_rfl⟩
@@ -500,7 +485,7 @@ public theorem cpcValidate_spec6At :
   refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
     (fun _ _ _ _ => trivial) ?_
   intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ _ _ _ hm
-  have hwLenEq : (BitVec.ofNat 64 n).toNat = n := cpc_bv64_ofNat_lt (by omega)
+  have hwLenEq : (BitVec.ofNat 64 n).toNat = n := cpc_bv64_ofNat_lt (lt64_of_lt60 h3)
   have hm' : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ region po' (BitVec.ofNat 64 n).toNat ⋆ emp) m := by
     rw [hwLenEq, sep_emp]; exact hm
   apply cpcValidateModule_ok.ofModule.wp_mem cpc_validate_dag_mem
@@ -509,8 +494,8 @@ public theorem cpcValidate_spec6At :
     (e := ⟨"cpc_validate_dag", [i64, i64, i64, i64, i64, i64], [i64],
       cpcValidateDagSpec, true⟩)
     (cpc_list_mem_of_getElem? (i := 41) rfl) specs_nodup ?_
-  refine ⟨bs1, bs2, emp, cpc_bv64_ofNat_lt (by omega), cpc_bv64_ofNat_lt (by omega), hm',
-    fun r _ hr01 _ hok => ⟨hr01, fun h1 => ?_⟩⟩
+  refine ⟨bs1, bs2, emp, cpc_bv64_ofNat_lt (lt64_of_lt60 h1), cpc_bv64_ofNat_lt (lt64_of_lt60 h2),
+    hm', fun r _ hr01 _ hok => ⟨hr01, fun h1 => ?_⟩⟩
   rcases hok h1 with ⟨p, rom, c, hsp, hdc, hpwf, hdwf, hfwf, hqf, _, _⟩
   exact ⟨p, rom, c, hsp, hdc, hpwf, hdwf, hfwf, hqf⟩
 
