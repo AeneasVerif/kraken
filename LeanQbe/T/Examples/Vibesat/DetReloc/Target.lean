@@ -10,10 +10,6 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryWasm
 public import LeanQbe.T.Examples.Vibesat.Link.Common
 public import LeanQbe.T.Examples.Vibesat.Proofs.Full
 import LeanQbe.T.Examples.Vibesat.DetReloc.Boundary
-import LeanQbe.T.Det.Frame
-import LeanQbe.T.FlatDirectLemmas
-import LeanQbe.T.MainLemmas
-import Kraken.Mem
 
 /-!
 # Target-Parametric Machine-Level Determinism for Vibesat (`Vibesat.DetReloc.Target`)
@@ -64,50 +60,44 @@ pointer slots `[2304, 3456)` and `WasmVmCtx.mem_base` `[vibesatVmBaseOff wlen, +
   w.mapIdx fun off b => if isVibesatScalarOff w.length off then b else 0
 
 theorem maskVibesatScalars_length (w : List UInt8) :
-    (maskVibesatScalars w).length = w.length := by
-  simp [maskVibesatScalars, List.length_mapIdx]
+    (maskVibesatScalars w).length = w.length :=
+  List.length_mapIdx
 
 theorem vibesatScalarBytesEq_iff_mask {w1 w2 : List UInt8} :
     vibesatScalarBytesEq w1 w2 ↔ maskVibesatScalars w1 = maskVibesatScalars w2 := by
   constructor
   · rintro ⟨hlen, hsc⟩
-    apply List.ext_getElem?; intro i
-    by_cases hi : i < w1.length
-    · rw [List.getElem?_eq_getElem (by rw [maskVibesatScalars_length]; exact hi),
-        List.getElem?_eq_getElem (by rw [maskVibesatScalars_length]; omega)]
-      simp only [maskVibesatScalars, List.getElem_mapIdx, hlen]
-      cases hc : isVibesatScalarOff w2.length i
-      · simp
-      · simp only [↓reduceIte]
-        have heq := hsc i hi (hlen ▸ hc)
-        rw [List.getElem?_eq_getElem hi, List.getElem?_eq_getElem (by omega)] at heq
-        exact heq
-    · rw [List.getElem?_eq_none (by rw [maskVibesatScalars_length]; omega),
-        List.getElem?_eq_none (by rw [maskVibesatScalars_length]; omega)]
+    refine List.ext_getElem
+      ((maskVibesatScalars_length w1).trans (hlen.trans (maskVibesatScalars_length w2).symm))
+      fun i h1 h2 => ?_
+    have hi1 : i < w1.length := maskVibesatScalars_length w1 ▸ h1
+    have hi2 : i < w2.length := hlen ▸ hi1
+    simp only [maskVibesatScalars, List.getElem_mapIdx, hlen]
+    cases hc : isVibesatScalarOff w2.length i
+    · rfl
+    · simp only [↓reduceIte]
+      have heq := hsc i hi1 (hlen ▸ hc)
+      rw [List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2, Option.some.injEq] at heq
+      exact heq
   · intro heq
     have hlen : w1.length = w2.length := by
-      have := congrArg List.length heq
-      rwa [maskVibesatScalars_length, maskVibesatScalars_length] at this
+      have h := congrArg List.length heq
+      rwa [maskVibesatScalars_length, maskVibesatScalars_length] at h
     refine ⟨hlen, fun off hoff hsc => ?_⟩
+    have hoff2 : off < w2.length := hlen ▸ hoff
     have hget := congrArg (fun xs : List UInt8 => xs[off]?) heq
-    rw [List.getElem?_eq_getElem (by rw [maskVibesatScalars_length]; exact hoff),
-      List.getElem?_eq_getElem (by rw [maskVibesatScalars_length]; omega)] at hget
+    rw [List.getElem?_eq_getElem ((maskVibesatScalars_length w1).symm ▸ hoff),
+      List.getElem?_eq_getElem ((maskVibesatScalars_length w2).symm ▸ hoff2)] at hget
     simp only [maskVibesatScalars, List.getElem_mapIdx, hsc, ← hlen, ↓reduceIte,
       Option.some.injEq] at hget
-    rw [List.getElem?_eq_getElem hoff, List.getElem?_eq_getElem (by omega), hget]
+    rw [List.getElem?_eq_getElem hoff, List.getElem?_eq_getElem hoff2, hget]
 
 theorem vibesatScalarBytesEq_mask_self (w : List UInt8) :
     vibesatScalarBytesEq w (maskVibesatScalars w) := by
-  rw [vibesatScalarBytesEq_iff_mask]
-  apply List.ext_getElem?; intro i
-  by_cases hi : i < w.length
-  · rw [List.getElem?_eq_getElem (by rw [maskVibesatScalars_length]; exact hi),
-      List.getElem?_eq_getElem
-        (by rw [maskVibesatScalars_length, maskVibesatScalars_length]; exact hi)]
-    simp only [maskVibesatScalars, List.getElem_mapIdx, List.length_mapIdx]
-    cases isVibesatScalarOff w.length i <;> simp
-  · rw [List.getElem?_eq_none (by rw [maskVibesatScalars_length]; omega),
-      List.getElem?_eq_none (by rw [maskVibesatScalars_length, maskVibesatScalars_length]; omega)]
+  refine ⟨(maskVibesatScalars_length w).symm, fun off hoff hsc => ?_⟩
+  rw [List.getElem?_eq_getElem hoff,
+    List.getElem?_eq_getElem ((maskVibesatScalars_length w).symm ▸ hoff)]
+  simp only [maskVibesatScalars, List.getElem_mapIdx, hsc, ↓reduceIte]
 
 /-! ## 2. Clean `topoModClean`, Acyclicity Transfer, & `filterGuestTbl` -/
 
@@ -115,101 +105,126 @@ theorem vibesatScalarBytesEq_mask_self (w : List UInt8) :
 @[expose] def topoModClean (topoMod : Module) : Module :=
   { fns := topoMod.fns, externs := [], exits := [] }
 
-mutual
+private theorem any_sig_mono {al₁ al₂ : List SigEntry} (hmono : ∀ s, s ∈ al₁ → s ∈ al₂)
+    {p : SigEntry → Bool} (h : al₁.any p = true) : al₂.any p = true := by
+  obtain ⟨s, hs, hp⟩ := List.any_eq_true.mp h
+  exact List.any_eq_true.mpr ⟨s, hmono s hs, hp⟩
+
 private theorem expr_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
-    (hmono : ∀ s, s ∈ al₁ → s ∈ al₂) {rs : List Ty} :
-    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
-    e.checkCallsOk al₁ exits = true → e.checkCallsOk al₂ exits = true
-  | .let_ _ k, h => expr_checkCallsOk_mono hmono (k (Tup.units _)) h
-  | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h => expr_checkCallsOk_mono hmono (k ()) h
-  | .store _ _ k, h => expr_checkCallsOk_mono hmono k h
-  | .call f (as := as) (bs := bs) _ k _, h => by
-    simp only [Expr.checkCallsOk, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at h ⊢
-    rcases h with ⟨⟨s, hs, rfl⟩, hk⟩
-    exact ⟨⟨(f, as, bs), hmono _ hs, rfl⟩, expr_checkCallsOk_mono hmono (k (Tup.units bs)) hk⟩
-  | .callTable tbl (as := as) (bs := bs) _ _ k, h => by
-    simp only [Expr.checkCallsOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
-      SigEntry.beq_iff_eq] at h ⊢
-    refine ⟨fun f hf => ?_, expr_checkCallsOk_mono hmono (k (Tup.units bs)) h.2⟩
-    rcases h.1 f hf with ⟨s, hs, rfl⟩
-    exact ⟨(f, as, bs), hmono _ hs, rfl⟩
-  | .callInd _ (bs := bs) _ k, h => expr_checkCallsOk_mono hmono (k (Tup.units bs)) h
-  | .stackalloc _ _ (ts := ts) body k, h => by
-    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
-    exact ⟨expr_checkCallsOk_mono hmono (body () ()) h.1,
-      expr_checkCallsOk_mono hmono (k (Tup.units ts)) h.2⟩
-  | .jnz _ t e, h => by
-    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
-    exact ⟨expr_checkCallsOk_mono hmono t h.1, expr_checkCallsOk_mono hmono e h.2⟩
-  | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h => h
-  | .group (sig := sig) bodies k, h => by
-    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
-    exact ⟨blocks_checkCallsOk_mono hmono (bodies (Tup.units sig)) h.1,
-      expr_checkCallsOk_mono hmono (k (Tup.units sig)) h.2⟩
+    (hmono : ∀ s, s ∈ al₁ → s ∈ al₂) {rs : List Ty}
+    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) :
+    e.checkCallsOk al₁ exits = true → e.checkCallsOk al₂ exits = true :=
+  Expr.rec
+    (motive_1 := fun e => e.checkCallsOk al₁ exits = true → e.checkCallsOk al₂ exits = true)
+    (motive_2 := fun _ bs => bs.checkCallsOk al₁ exits = true → bs.checkCallsOk al₂ exits = true)
+    (let_ := fun _ _ ih h => ih (Tup.units _) h)
+    (roAddr := fun _ _ ih h => ih () h)
+    (fnAddr := fun _ _ ih h => ih () h)
+    (load := fun _ _ _ ih h => ih () h)
+    (store := fun _ _ _ ih h => ih h)
+    (call := fun _ _ _ _ _ _ ih h =>
+      let hp := Bool.and_eq_true_iff.mp h
+      Bool.and_eq_true_iff.mpr ⟨any_sig_mono hmono hp.1, ih (Tup.units _) hp.2⟩)
+    (callTable := fun _ _ _ _ _ _ ih h =>
+      let hp := Bool.and_eq_true_iff.mp h
+      Bool.and_eq_true_iff.mpr
+        ⟨List.all_eq_true.mpr fun f hf => any_sig_mono hmono (List.all_eq_true.mp hp.1 f hf),
+         ih (Tup.units _) hp.2⟩)
+    (callInd := fun _ _ _ _ _ ih h => ih (Tup.units _) h)
+    (stackalloc := fun _ _ _ _ _ ihb ihk h =>
+      let hp := Bool.and_eq_true_iff.mp h
+      Bool.and_eq_true_iff.mpr ⟨ihb () () hp.1, ihk (Tup.units _) hp.2⟩)
+    (jnz := fun _ _ _ iht ihe h =>
+      let hp := Bool.and_eq_true_iff.mp h
+      Bool.and_eq_true_iff.mpr ⟨iht hp.1, ihe hp.2⟩)
+    (jump := fun _ _ h => h)
+    (ret := fun _ h => h)
+    (exit := fun _ _ _ h => h)
+    (hlt := fun h => h)
+    (group := fun _ _ ihb ihk h =>
+      let hp := Bool.and_eq_true_iff.mp h
+      Bool.and_eq_true_iff.mpr ⟨ihb (Tup.units _) hp.1, ihk (Tup.units _) hp.2⟩)
+    (nil := fun _ => rfl)
+    (cons := fun _ _ ihb ihbs h => by
+      dsimp only [Blocks.checkCallsOk] at h ⊢
+      let hp := Bool.and_eq_true_iff.mp h
+      exact Bool.and_eq_true_iff.mpr ⟨ihb (Tup.units _) hp.1, ihbs hp.2⟩)
+    e
 
-private theorem blocks_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
-    (hmono : ∀ s, s ∈ al₁ → s ∈ al₂) {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) →
-    bs.checkCallsOk al₁ exits = true → bs.checkCallsOk al₂ exits = true
-  | _, .nil, h => h
-  | _, .cons b bs, h => by
-    simp only [Blocks.checkCallsOk, Bool.and_eq_true] at h ⊢
-    exact ⟨expr_checkCallsOk_mono hmono (b (Tup.units _)) h.1,
-      blocks_checkCallsOk_mono hmono bs h.2⟩
-end
-
-private theorem checkFnsCallsOk_mono_left {extSigs : List SigEntry} :
-    ∀ (fns : List Fn) {al₁ al₂ : List SigEntry},
-      (∀ s, s ∈ al₁ ++ extSigs → s ∈ al₂) →
-      Module.checkFnsCallsOk [] extSigs al₁ fns = true →
-      Module.checkFnsCallsOk [] [] al₂ fns = true
-  | [], _, _, _, _ => rfl
-  | fn :: rest, al₁, al₂, hmono, h => by
+private theorem checkFnsCallsOk_mono_left {extSigs : List SigEntry}
+    (fns : List Fn) {al₁ al₂ : List SigEntry}
+    (hmono : ∀ s, s ∈ al₁ ++ extSigs → s ∈ al₂)
+    (h : Module.checkFnsCallsOk [] extSigs al₁ fns = true) :
+    Module.checkFnsCallsOk [] [] al₂ fns = true := by
+  induction fns generalizing al₁ al₂ with
+  | nil => rfl
+  | cons fn rest ih =>
     simp only [Module.checkFnsCallsOk, Bool.and_eq_true, List.append_nil] at h ⊢
-    refine ⟨expr_checkCallsOk_mono hmono _ h.1,
-      checkFnsCallsOk_mono_left rest (fun s hs => ?_) h.2⟩
+    refine ⟨expr_checkCallsOk_mono hmono _ h.1, ih (fun s hs => ?_) h.2⟩
     rcases List.mem_append.mp hs with h1 | h2
     · rcases List.mem_append.mp h1 with h1a | h1b
       · exact List.mem_append_left _ (hmono s (List.mem_append_left _ h1a))
       · exact List.mem_append_right _ h1b
     · exact List.mem_append_left _ (hmono s (List.mem_append_right _ h2))
 
-private theorem checkFnsCallsOk_append :
-    ∀ (fns₁ fns₂ : List Fn) (al : List SigEntry),
-      Module.checkFnsCallsOk [] [] al fns₁ = true →
-      Module.checkFnsCallsOk [] [] (al ++ fns₁.map Fn.sig) fns₂ = true →
-      Module.checkFnsCallsOk [] [] al (fns₁ ++ fns₂) = true
-  | [], _, _, _, h2 => by simpa using h2
-  | fn :: rest, fns₂, al, h1, h2 => by
+private theorem checkFnsCallsOk_append (fns₁ fns₂ : List Fn) (al : List SigEntry)
+    (h1 : Module.checkFnsCallsOk [] [] al fns₁ = true)
+    (h2 : Module.checkFnsCallsOk [] [] (al ++ fns₁.map Fn.sig) fns₂ = true) :
+    Module.checkFnsCallsOk [] [] al (fns₁ ++ fns₂) = true := by
+  induction fns₁ generalizing al with
+  | nil => rw [List.map_nil, List.append_nil] at h2; exact h2
+  | cons fn rest ih =>
     simp only [List.cons_append, Module.checkFnsCallsOk, Bool.and_eq_true] at h1 ⊢
-    refine ⟨h1.1, checkFnsCallsOk_append rest fns₂ (al ++ [fn.sig]) h1.2 ?_⟩
-    simpa [List.map_cons, List.append_assoc] using h2
+    refine ⟨h1.1, ih (al ++ [fn.sig]) h1.2 ?_⟩
+    rw [List.map_cons, ← List.singleton_append, ← List.append_assoc] at h2
+    exact h2
 
-private theorem checkChunksCalls_checkFnsCallsOk {T : Target} {lt : LegalTarget} :
-    ∀ (cs : List (Chunk T lt [] 0)) (seenFns : List Fn) (extSigs : List SigEntry),
-      (∀ s, s ∈ extSigs → s ∈ seenFns.map Fn.sig) →
-      (∀ c ∈ cs, ∃ cc, c = Chunk.acyc cc) →
-      checkChunksCalls [] extSigs cs = true →
-      Module.checkFnsCallsOk [] [] (seenFns.map Fn.sig) (sccChunksFns cs) = true
-  | [], _, _, _, _, _ => rfl
-  | c :: cs, seenFns, extSigs, hsub, hacyc, hchk => by
+private theorem checkChunksCalls_checkFnsCallsOk {T : Target} {lt : LegalTarget}
+    (cs : List (Chunk T lt [] 0)) (seenFns : List Fn) (extSigs : List SigEntry)
+    (hsub : ∀ s, s ∈ extSigs → s ∈ seenFns.map Fn.sig)
+    (hacyc : ∀ c ∈ cs, ∃ cc, c = Chunk.acyc cc)
+    (hchk : checkChunksCalls [] extSigs cs = true) :
+    Module.checkFnsCallsOk [] [] (seenFns.map Fn.sig) (sccChunksFns cs) = true := by
+  induction cs generalizing seenFns extSigs with
+  | nil => rfl
+  | cons c cs ih =>
     obtain ⟨cc, rfl⟩ := hacyc c List.mem_cons_self
     dsimp only [checkChunksCalls, Chunk.callsOk, sccChunksFns, Chunk.fns] at hchk ⊢
     simp only [Bool.and_eq_true, Module.checkAcyclic] at hchk
     have hfst : Module.checkFnsCallsOk [] [] (seenFns.map Fn.sig) cc.fs = true := by
-      refine checkFnsCallsOk_mono_left cc.fs (fun s hs => ?_) (by simpa using hchk.1.2)
+      refine checkFnsCallsOk_mono_left cc.fs (fun s hs => ?_) hchk.1.2
       rcases List.mem_append.mp hs with h0 | h1
-      · exact absurd h0 (List.not_mem_nil)
+      · exact absurd h0 List.not_mem_nil
       · rw [externsOfSigs_map_sig] at h1; exact hsub s h1
-    have hrest := checkChunksCalls_checkFnsCallsOk cs (seenFns ++ cc.fs)
-      (cc.fs.map Fn.sig ++ extSigs) (fun s hs => by
+    have hrest := ih (seenFns ++ cc.fs) (cc.fs.map Fn.sig ++ extSigs) (fun s hs => by
         simp only [List.map_append, List.mem_append] at hs ⊢
-        rcases hs with h1 | h2
-        · exact .inr h1
-        · exact .inl (hsub s h2))
+        exact hs.elim .inr (fun h2 => .inl (hsub s h2)))
       (fun d hd => hacyc d (List.mem_cons_of_mem _ hd)) hchk.2
     rw [List.map_append] at hrest
     exact checkFnsCallsOk_append cc.fs (sccChunksFns cs) (seenFns.map Fn.sig) hfst hrest
+
+private theorem topoMod_nodup_of_certScc {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {topoMod : Module} {maxBG : Nat}
+    (guestCert : LinkedCertScc T L lt hcl topoMod [] [] 0 maxBG []) :
+    (topoMod.fns.map Fn.name).Nodup :=
+  guestCert.fns_eq.symm ▸
+    (List.nodup_append.mp (checkLinkSccList_parts guestCert.linkCheck).2.2.2.2.1).1
+
+private theorem mem_vibesatHostInlMod_of_hostFns {nm : Sym}
+    (h : nm ∈ Full.vibesatHostFns.map Fn.name) :
+    nm ∈ vibesatHostInlMod.fns.map Fn.name := by
+  rw [vibesatHostInlMod_names_eq]; exact h
+
+private theorem vibesat_linked_nodup {topoMod : Module}
+    (hnd_g : (topoMod.fns.map Fn.name).Nodup)
+    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, nm ∉ vibesatHostInlMod.fns.map Fn.name) :
+    ((topoMod.fns ++ Full.vibesatHostFns).map Fn.name).Nodup := by
+  rw [List.map_append, List.nodup_append]
+  exact ⟨hnd_g, (List.nodup_append.mp vibesatHostModule_namesNodup).1, fun nm hmg _ hmh heq =>
+    hdisj nm hmg (mem_vibesatHostInlMod_of_hostFns (heq ▸ hmh))⟩
+
+private theorem map_sig_fst (fns : List Fn) : (fns.map Fn.sig).map Prod.fst = fns.map Fn.name := by
+  rw [List.map_map]; rfl
 
 /-- Every acyclic `LinkedCertScc` guest certificate proves `(topoModClean topoMod).checkAcyclic =
 true` cleanly with ZERO extra hypotheses. -/
@@ -218,18 +233,15 @@ theorem topoModClean_checkAcyclic_of_certScc {T : Target} {L : TargetLayout T} {
     (guestCert : LinkedCertScc T L lt hcl topoMod [] [] 0 maxBG [])
     (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc) :
     (topoModClean topoMod).checkAcyclic = true := by
-  have hp := checkLinkSccList_parts guestCert.linkCheck
-  have hnd : (topoMod.fns.map Fn.name).Nodup := by
-    have := (List.nodup_append.mp hp.2.2.2.2.1).1
-    simpa [guestCert.fns_eq] using this
+  have hnd := topoMod_nodup_of_certScc guestCert
   have hnames : (topoModClean topoMod).checkNamesNodup = true :=
-    listNodup_iff.mpr (by simpa [Module.names, topoModClean] using hnd)
+    listNodup_iff.mpr (by rw [Module.names, topoModClean, List.map_nil, List.append_nil]; exact hnd)
   have hcalls : Module.checkFnsCallsOk [] [] [] topoMod.fns = true := by
     rw [guestCert.fns_eq]
     exact checkChunksCalls_checkFnsCallsOk guestCert.chunks [] []
       (fun _ h => nomatch h) hacyc guestCert.callsCheck
-  rw [Module.checkAcyclic, hnames]
-  simpa [topoModClean] using hcalls
+  rw [Module.checkAcyclic, hnames, Bool.true_and]
+  exact hcalls
 
 /-- Restrict `guestTbl` to keys occurring in `topoMod.fns.map Fn.name`. -/
 @[expose] def filterGuestTbl (guestTbl : SigTable) (topoMod : Module) : SigTable :=
@@ -240,13 +252,13 @@ private theorem filterGuestTbl_cons_none {guestTbl : SigTable} {fn : Fn} {tl : L
     (h : guestTbl.lookup fn.name = none) :
     ((fn :: tl).filterMap fun f => (guestTbl.lookup f.name).map (f.name, ·)) =
     (tl.filterMap fun f => (guestTbl.lookup f.name).map (f.name, ·)) := by
-  simp [List.filterMap, h]
+  dsimp only [List.filterMap]; rw [h]; rfl
 
 private theorem filterGuestTbl_cons_some {guestTbl : SigTable} {fn : Fn} {tl : List Fn}
     {sg : RelocSig} (h : guestTbl.lookup fn.name = some sg) :
     ((fn :: tl).filterMap fun f => (guestTbl.lookup f.name).map (f.name, ·)) =
     (fn.name, sg) :: (tl.filterMap fun f => (guestTbl.lookup f.name).map (f.name, ·)) := by
-  simp [List.filterMap, h]
+  dsimp only [List.filterMap]; rw [h]; rfl
 
 private theorem listLookup_eq_sigTableLookup (tbl : SigTable) (f : Sym) :
     List.lookup f tbl = SigTable.lookup tbl f := by
@@ -255,8 +267,8 @@ private theorem listLookup_eq_sigTableLookup (tbl : SigTable) (f : Sym) :
   | cons hd tl =>
     dsimp only [List.lookup, SigTable.lookup]
     by_cases h : hd.1 = f
-    · simp [h]
-    · simp [beq_false_of_ne h, beq_false_of_ne (Ne.symm h)]
+    · rw [beq_iff_eq.mpr h, beq_iff_eq.mpr h.symm]; rfl
+    · rw [beq_false_of_ne h, beq_false_of_ne (Ne.symm h)]; rfl
 
 private theorem sigTableLookup_cons (k : Sym) (v : RelocSig) (rest : SigTable) (g : Sym) :
     SigTable.lookup ((k, v) :: rest) g =
@@ -270,7 +282,7 @@ private theorem mem_fst_filterMap {guestTbl : SigTable} {fns : List Fn} {g : Sym
       some sg) :
     g ∈ fns.map Fn.name := by
   induction fns with
-  | nil => simp [SigTable.lookup] at hl
+  | nil => cases hl
   | cons fn tl ih =>
     cases hlk : guestTbl.lookup fn.name with
     | none =>
@@ -280,8 +292,7 @@ private theorem mem_fst_filterMap {guestTbl : SigTable} {fns : List Fn} {g : Sym
       rw [filterGuestTbl_cons_some hlk, sigTableLookup_cons] at hl
       by_cases hnm : fn.name = g
       · exact hnm ▸ List.mem_cons_self
-      · have hbf : (fn.name == g) = false := beq_false_of_ne hnm
-        rw [hbf] at hl
+      · rw [beq_false_of_ne hnm] at hl
         exact List.mem_cons_of_mem _ (ih hl)
 
 theorem filterGuestTbl_dom (guestTbl : SigTable) (topoMod : Module) :
@@ -289,7 +300,6 @@ theorem filterGuestTbl_dom (guestTbl : SigTable) (topoMod : Module) :
       g ∈ topoMod.fns.map Fn.name := by
   intro g hg
   rcases Option.isSome_iff_exists.mp hg with ⟨sg, hsg⟩
-  dsimp only [filterGuestTbl] at hsg
   exact mem_fst_filterMap hsg
 
 private theorem filterGuestTbl_lookup_of_mem {guestTbl : SigTable} {fns : List Fn}
@@ -301,10 +311,8 @@ private theorem filterGuestTbl_lookup_of_mem {guestTbl : SigTable} {fns : List F
   | nil => nomatch hg
   | cons fn tl ih =>
     rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp hg with hhead | htail
-    · have heq : g = fn.name := hhead
-      subst heq
-      cases hlk : guestTbl.lookup fn.name with
+    rcases List.mem_cons.mp hg with rfl | htail
+    · cases hlk : guestTbl.lookup fn.name with
       | none =>
         rw [filterGuestTbl_cons_none hlk]
         cases hrest : SigTable.lookup (tl.filterMap fun f =>
@@ -312,91 +320,64 @@ private theorem filterGuestTbl_lookup_of_mem {guestTbl : SigTable} {fns : List F
         | none => rfl
         | some s => exact absurd (mem_fst_filterMap hrest) hnd.1
       | some sg =>
-        rw [filterGuestTbl_cons_some hlk, sigTableLookup_cons]
-        simp
+        rw [filterGuestTbl_cons_some hlk, sigTableLookup_cons, beq_self_eq_true]; rfl
     · cases hlk : guestTbl.lookup fn.name with
       | none => rw [filterGuestTbl_cons_none hlk]; exact ih hnd.2 htail
       | some sg =>
-        rw [filterGuestTbl_cons_some hlk, sigTableLookup_cons]
-        have hne : fn.name ≠ g := fun h => hnd.1 (h ▸ htail)
-        have hbf : (fn.name == g) = false := beq_false_of_ne hne
-        rw [hbf]
+        rw [filterGuestTbl_cons_some hlk, sigTableLookup_cons,
+          beq_false_of_ne (fun (h : fn.name = g) => hnd.1 (h ▸ htail))]
         exact ih hnd.2 htail
 
 private theorem contains_of_mem_sigEntry {allowed : List SigEntry} {f : Sym} {as bs : List Ty}
     (h : (f, as, bs) ∈ allowed) : (allowed.map Prod.fst).contains f = true :=
   List.contains_iff_mem.mpr (List.mem_map.mpr ⟨(f, as, bs), h, rfl⟩)
 
-mutual
 private theorem toTFlat_callsOnlyIn {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {G : Ctx (fun _ => Nat) (fun _ => Unit)}
     {D : Ctx (fun _ => Nat) (fun _ => Unit)}
     {e₁ : Expr (fun _ => Nat) (fun _ => Nat) rs}
     {e₂ : Expr (fun _ => Unit) (fun _ => Unit) rs}
     (hwf : Wf G D e₁ e₂) (hc : e₂.callsOk allowed exits) (nv nl : Nat) :
-    tflatCallsPred (fun f => (allowed.map Prod.fst).contains f) (toTFlat e₁ nv nl) = true := by
-  cases hwf with
-  | let_ _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    exact toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc _ nl
-  | roAddr _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    exact toTFlat_callsOnlyIn (hk nv ()) hc _ nl
-  | fnAddr _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    exact toTFlat_callsOnlyIn (hk nv ()) hc _ nl
-  | load _ _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    exact toTFlat_callsOnlyIn (hk nv ()) hc _ nl
-  | store _ _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    exact toTFlat_callsOnlyIn hk hc nv nl
-  | call f _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    simp only [Bool.and_eq_true]
-    exact ⟨contains_of_mem_sigEntry hc.1,
-      toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc.2 _ nl⟩
-  | callTable _ _ _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    simp only [Bool.and_eq_true, List.all_eq_true]
-    exact ⟨fun f hf => contains_of_mem_sigEntry (hc.1 f hf),
-      toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc.2 _ nl⟩
-  | callInd _ _ hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    exact toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc _ nl
-  | stackalloc _ _ hb hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    simp only [Bool.and_eq_true]
-    exact ⟨toTFlat_callsOnlyIn (hb nv () 0 ()) hc.1 _ _,
-      toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc.2 _ nl⟩
-  | jnz _ ht he =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    simp only [Bool.and_eq_true]
-    exact ⟨toTFlat_callsOnlyIn ht hc.1 nv nl, toTFlat_callsOnlyIn he hc.2 nv nl⟩
-  | jump _ _ | ret _ | exit _ _ | hlt => rfl
-  | group hb hk =>
-    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
-    simp only [Bool.and_eq_true]
-    exact ⟨toTBlocks_callsOnlyIn (hb (Tup.levels _ nl) (Tup.units _)) hc.1 nv _,
-      toTFlat_callsOnlyIn (hk (Tup.levels _ nl) (Tup.units _)) hc.2 nv _⟩
-
-private theorem toTBlocks_callsOnlyIn {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} {G : Ctx (fun _ => Nat) (fun _ => Unit)}
-    {D : Ctx (fun _ => Nat) (fun _ => Unit)}
-    {sig : List (List Ty)}
-    {bs₁ : Blocks (fun _ => Nat) (fun _ => Nat) rs sig}
-    {bs₂ : Blocks (fun _ => Unit) (fun _ => Unit) rs sig}
-    (hwf : WfB G D bs₁ bs₂) (hc : bs₂.callsOk allowed exits) (nv nl : Nat) :
-    tblocksCallsPred (fun f => (allowed.map Prod.fst).contains f) (toTBlocks bs₁ nv nl) =
-      true := by
-  cases hwf with
-  | nil => rfl
-  | cons hb hbs =>
-    dsimp only [toTBlocks, Blocks.callsOk, tblocksCallsPred] at hc ⊢
-    simp only [Bool.and_eq_true]
-    exact ⟨toTFlat_callsOnlyIn (hb (Tup.levels _ nv) (Tup.units _)) hc.1 _ nl,
-      toTBlocks_callsOnlyIn hbs hc.2 nv nl⟩
-end
+    tflatCallsPred (fun f => (allowed.map Prod.fst).contains f) (toTFlat e₁ nv nl) = true :=
+  Wf.rec
+    (motive_1 := fun _ _ e₁ e₂ _ =>
+      e₂.callsOk allowed exits → ∀ nv nl,
+        tflatCallsPred (fun f => (allowed.map Prod.fst).contains f) (toTFlat e₁ nv nl) = true)
+    (motive_2 := fun _ _ _ bs₁ bs₂ _ =>
+      bs₂.callsOk allowed exits → ∀ nv nl,
+        tblocksCallsPred (fun f => (allowed.map Prod.fst).contains f) (toTBlocks bs₁ nv nl) = true)
+    (let_ := fun _ _ ih hc nv nl => ih (Tup.levels _ nv) (Tup.units _) hc _ nl)
+    (roAddr := fun _ _ _ _ ih hc nv nl => ih nv () hc _ nl)
+    (fnAddr := fun _ _ _ _ ih hc nv nl => ih nv () hc _ nl)
+    (load := fun _ _ _ _ _ _ _ ih hc nv nl => ih nv () hc _ nl)
+    (store := fun _ _ _ ih hc nv nl => ih hc nv nl)
+    (call := fun _ _ _ _ _ _ _ _ _ _ ih hc nv nl =>
+      Bool.and_eq_true_iff.mpr
+        ⟨contains_of_mem_sigEntry hc.1, ih (Tup.levels _ nv) (Tup.units _) hc.2 _ nl⟩)
+    (callTable := fun _ _ _ _ _ _ _ _ _ _ _ _ ih hc nv nl =>
+      Bool.and_eq_true_iff.mpr
+        ⟨List.all_eq_true.mpr fun f hf => contains_of_mem_sigEntry (hc.1 f hf),
+         ih (Tup.levels _ nv) (Tup.units _) hc.2 _ nl⟩)
+    (callInd := fun _ _ _ ih hc nv nl => ih (Tup.levels _ nv) (Tup.units _) hc _ nl)
+    (stackalloc := fun _ _ _ _ _ _ _ _ _ ihb ihk hc nv nl =>
+      Bool.and_eq_true_iff.mpr
+        ⟨ihb nv () 0 () hc.1 _ _, ihk (Tup.levels _ nv) (Tup.units _) hc.2 _ nl⟩)
+    (jnz := fun _ _ _ iht ihe hc nv nl =>
+      Bool.and_eq_true_iff.mpr ⟨iht hc.1 nv nl, ihe hc.2 nv nl⟩)
+    (jump := fun _ _ _ _ _ => rfl)
+    (ret := fun _ _ _ _ => rfl)
+    (exit := fun _ _ _ _ _ _ _ _ => rfl)
+    (hlt := fun _ _ _ => rfl)
+    (group := fun _ _ ihb ihk hc nv nl =>
+      Bool.and_eq_true_iff.mpr
+        ⟨ihb (Tup.levels _ nl) (Tup.units _) hc.1 nv _,
+         ihk (Tup.levels _ nl) (Tup.units _) hc.2 nv _⟩)
+    (nil := fun _ _ _ => rfl)
+    (cons := fun _ _ ihb ihbs hc nv nl => by
+      dsimp only [Blocks.callsOk, toTBlocks, tblocksCallsPred] at hc ⊢
+      exact Bool.and_eq_true_iff.mpr
+        ⟨ihb (Tup.levels _ nv) (Tup.units _) hc.1 _ nl, ihbs hc.2 nv nl⟩)
+    hwf hc nv nl
 
 theorem fnsRelocChecked_filterGuestTbl {topoMod : Module} {guestTbl : SigTable}
     {guestHints : Sym → BlockHints}
@@ -406,34 +387,30 @@ theorem fnsRelocChecked_filterGuestTbl {topoMod : Module} {guestTbl : SigTable}
     fnsRelocChecked vibesatRelocCfg (filterGuestTbl guestTbl topoMod) guestHints topoMod.fns =
       true := by
   have hnd : (topoMod.fns.map Fn.name).Nodup := by
-    have := Module.namesNodup_of_checkNamesNodup (Bool.and_eq_true_iff.mp hacyc).1
-    simpa [Module.namesNodup, Module.names, topoModClean] using this
+    have h := Module.namesNodup_of_checkNamesNodup (Bool.and_eq_true_iff.mp hacyc).1
+    rw [Module.namesNodup, Module.names, topoModClean, List.map_nil, List.append_nil] at h
+    exact h
   have hchkCalls := (Bool.and_eq_true_iff.mp hacyc).2
   rw [fnsRelocChecked, List.all_eq_true]
   intro fn hfn
   have hall := List.all_eq_true.mp hGuestChk fn hfn
   dsimp only [Fn.relocCheckTbl, Fn.relocCheck, filterGuestTbl] at hall ⊢
-  have hfn_mem : fn.name ∈ topoMod.fns.map Fn.name := List.mem_map_of_mem hfn
-  rw [filterGuestTbl_lookup_of_mem hnd hfn_mem]
+  rw [filterGuestTbl_lookup_of_mem hnd (List.mem_map_of_mem hfn)]
   cases hlk : guestTbl.lookup fn.name with
   | none => rw [hlk] at hall; cases hall
   | some sig =>
     rw [hlk] at hall
     obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hfn
-    have hcalls := Module.checkFnsCallsOk_ok [] [] [] topoMod.fns pre fn post
-      (by simpa [topoModClean] using hchkCalls) hsplit
+    have hcalls := Module.checkFnsCallsOk_ok [] [] [] topoMod.fns pre fn post hchkCalls hsplit
     simp only [List.nil_append, List.append_nil] at hcalls
     have hwf_fn := hwf fn hfn (fun _ => Nat) (fun _ => Unit) (fun _ => Nat) (fun _ => Unit)
       (Tup.levels fn.as 0) (Tup.units fn.as)
     have honly := toTFlat_callsOnlyIn hwf_fn hcalls fn.as.length 0
-    have hmap_sub : (pre.map Fn.sig).map Prod.fst = pre.map Fn.name := by
-      simp [List.map_map, Function.comp_def, Fn.sig]
-    rw [hmap_sub] at honly
+    rw [map_sig_fst] at honly
     exact func_relocCheck_sigs_mono_pred
       (fun g s hg hgs => by
-        have hg_pre : g ∈ pre.map Fn.name := List.contains_iff_mem.mp hg
         have hg_all : g ∈ topoMod.fns.map Fn.name := by
-          rw [hsplit, List.map_append]; exact List.mem_append_left _ hg_pre
+          rw [hsplit, List.map_append]; exact List.mem_append_left _ (List.contains_iff_mem.mp hg)
         rw [filterGuestTbl_lookup_of_mem hnd hg_all]; exact hgs)
       honly hall
 
@@ -454,7 +431,8 @@ private theorem vibesatHostModule_ok_orRun {wm : WModule} {topoMod : Module}
   refine ⟨hwf_fn, hcalls_fn, fun xs m Q X h => ?_⟩
   rcases h with hHost | hRun
   · exact Func.spec_env_mono (fun _ _ _ _ _ _ _ hm => Or.inl hm) (hwp_fn xs m Q X hHost)
-  · have hmem_host : fn ∈ Full.vibesatHostModule.fns := hsplit ▸ by simp
+  · have hmem_host : fn ∈ Full.vibesatHostModule.fns :=
+      hsplit ▸ List.mem_append_right _ List.mem_cons_self
     have hmem_full : fn ∈ M_full.fns := List.mem_append_right _ hmem_host
     have hwp_run := runEnv_wp_of_mem hnd_full hops_full
       (fun _ _ _ _ _ _ _ hr => hr) hmem_full (hwf_full fn hmem_full) xs m Q X hRun
@@ -482,22 +460,73 @@ private theorem topoMod_fns_callsOnlyIn {topoMod : Module}
   intro gn hgn
   obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hgn
   have hcalls := Module.checkFnsCallsOk_ok [] [] [] topoMod.fns pre gn post
-    (by simpa [topoModClean] using (Bool.and_eq_true_iff.mp hacyc).2) hsplit
+    (Bool.and_eq_true_iff.mp hacyc).2 hsplit
   simp only [List.nil_append, List.append_nil] at hcalls
-  have hcalls_all : gn.callsOk ((topoModClean topoMod).fns.map Fn.sig) [] := by
-    refine Fn.callsOk_mono (fun s hs => ?_) hcalls
-    rw [show (topoModClean topoMod).fns = pre ++ gn :: post from hsplit, List.map_append]
-    exact List.mem_append_left _ hs
-  have hmap : ((topoModClean topoMod).fns.map Fn.sig).map Prod.fst =
-      (topoModClean topoMod).fns.map Fn.name := by
-    simp [List.map_map, Function.comp_def, Fn.sig]
-  rw [← hmap]
-  dsimp only [Fn.callsOk] at hcalls_all
-  dsimp only [reifyFunc]
-  have hwf_gn := hwf gn (by dsimp only [topoModClean] at hgn; exact hgn)
+  have hcalls_all : gn.callsOk ((topoModClean topoMod).fns.map Fn.sig) [] :=
+    Fn.callsOk_mono (fun s hs => by
+      rw [show (topoModClean topoMod).fns = pre ++ gn :: post from hsplit, List.map_append]
+      exact List.mem_append_left _ hs) hcalls
+  rw [← map_sig_fst]
+  have hwf_gn := hwf gn hgn
     (fun _ => Nat) (fun _ => Unit) (fun _ => Nat) (fun _ => Unit)
     (Tup.levels gn.as 0) (Tup.units gn.as)
   exact toTFlat_callsOnlyIn hwf_gn hcalls_all gn.as.length 0
+
+private theorem mem_sccChunksFns_acyc {T : Target} {lt : LegalTarget}
+    {cs : List (Chunk T lt [] 0)} (hacyc : ∀ c ∈ cs, ∃ cc, c = Chunk.acyc cc)
+    {f : Fn} (hf : f ∈ sccChunksFns cs) :
+    ∃ cc : CompiledChunk T lt [] 0, Chunk.acyc cc ∈ cs ∧ f ∈ cc.fs := by
+  induction cs with
+  | nil => nomatch hf
+  | cons c cs ih =>
+    obtain ⟨cc, rfl⟩ := hacyc c List.mem_cons_self
+    rcases List.mem_append.mp hf with hhd | htl
+    · exact ⟨cc, List.mem_cons_self, hhd⟩
+    · obtain ⟨cc', hc', hf'⟩ := ih (fun c' hc' => hacyc c' (List.mem_cons_of_mem _ hc')) htl
+      exact ⟨cc', List.mem_cons_of_mem _ hc', hf'⟩
+
+private theorem fnSpec_cast_entry {T : Target} {lt : LegalTarget}
+    {h : T.mach.Host} {cs : List (Chunk T lt [] 0)} {c : Chunk T lt [] 0}
+    {f : Fn} {nm : Sym} {as bs : List Ty}
+    (hnm : f.name = nm) (has : f.as = as) (hrs : f.rs = bs)
+    (hsp : T.FnSpec h f.name
+      (fun args m Q X => semChunks [] botEnv cs f.name f.as f.rs args m Q
+        fun g gs xs m' => X g (lt.legalSig gs) (encodeTup lt gs xs) m')
+      (c.bound f.name) 0) :
+    T.FnSpec h nm
+      (fun args m Q X => semChunks [] botEnv cs nm as bs args m Q
+        fun g gs xs m' => X g (lt.legalSig gs) (encodeTup lt gs xs) m')
+      (c.bound nm) 0 := by
+  cases f with | mk _ _ _ _ =>
+  dsimp only at hnm has hrs hsp
+  subst hnm has hrs
+  exact hsp
+
+private theorem runEnv_wasmExt_noExit {topoMod : Module}
+    (hFull : ModuleOk (vibesatFullEnv (topoModClean topoMod))
+      (vibesatLinkedMod (topoModClean topoMod)))
+    {xs m Q X}
+    (hRun : runEnv (vibesatLinkedMod topoMod) "vibesat_wasm_xorgauss"
+      [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X) :
+    runEnv (vibesatLinkedMod (topoModClean topoMod)) "vibesat_wasm_xorgauss"
+      [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q (fun _ _ _ _ => False) := by
+  rcases hRun with ⟨fnBody, fuel, res, hlook, hrun, hne, hok⟩
+  obtain ⟨gn, hgn, hgn_nm, hgn_as, hgn_rs, _⟩ := lookupFn_some hlook
+  cases gn with | mk _ _ _ _ =>
+  dsimp only at hgn_nm hgn_as hgn_rs
+  subst hgn_nm hgn_as hgn_rs
+  exact runEnv_noExit (hFull.fns_noExit rfl) hgn hFull.nodup
+    xs m Q X (fun _ _ _ _ => False) ⟨fnBody, fuel, res, hlook, hrun, hne, hok⟩
+
+private theorem tflatCallsPred_eq_body {p : Sym → Bool} {gn : Fn} {as bs : List Ty}
+    {fnBody : Func as bs} (has : gn.as = as) (hrs : gn.rs = bs)
+    (hb : has ▸ hrs ▸ gn.body = fnBody) (htf : tflatCallsPred p (reifyFunc gn.body) = true) :
+    tflatCallsPred p (reifyFunc fnBody) = true := by
+  cases gn with | mk _ _ _ _ =>
+  dsimp only at has hrs hb htf
+  subst has hrs
+  cases hb
+  exact htf
 
 private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T]
     {lt : LegalTarget} {maxBG guestBound : Nat}
@@ -528,220 +557,111 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
   have ⟨hv, hqm⟩ := decodeNormalizeAndLowerWasm_ok hdec
   have hsub' : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns := fun f hf => hqm ▸ hsub f hf
   have hp := checkLinkSccList_parts guestCert.linkCheck
-  have hnd_g : (topoMod.fns.map Fn.name).Nodup := by
-    have := (List.nodup_append.mp hp.2.2.2.2.1).1
-    simpa [guestCert.fns_eq] using this
-  have hnd : ((topoMod.fns ++ Full.vibesatHostFns).map Fn.name).Nodup := by
-    rw [List.map_append, List.nodup_append]
-    have hnd_h := vibesatHostModule_namesNodup
-    have hnd_hf : (Full.vibesatHostFns.map Fn.name).Nodup :=
-      (List.nodup_append.mp hnd_h).1
-    refine ⟨hnd_g, hnd_hf, fun nm hmg nm' hmh heq => ?_⟩
-    subst heq
-    have hmh' : nm ∈ vibesatHostInlMod.fns.map Fn.name := by
-      rw [vibesatHostInlMod_names_eq]; exact hmh
-    exact hdisj nm hmg hmh'
+  have hnd_g := topoMod_nodup_of_certScc guestCert
+  have hnd := vibesat_linked_nodup hnd_g hdisj
   have hAcycClean := topoModClean_checkAcyclic_of_certScc guestCert hacyc
   have hnd_clean : (topoModClean topoMod).namesNodup :=
     Module.namesNodup_of_checkNamesNodup (Bool.and_eq_true_iff.mp hAcycClean).1
   have hwf_clean : ∀ f ∈ (topoModClean topoMod).fns, f.Wf :=
     fun f hf => lowerModule_wf wm f (hsub' f hf)
   have hmemAll : lowerFn wm wf ∈ sccChunksFns guestCert.chunks := guestCert.fns_eq ▸ hfEntry
-  have hfind : ∀ {cs : List (Chunk T lt [] 0)} {f : Fn},
-      f ∈ sccChunksFns cs → ∃ c ∈ cs, f ∈ c.fns := by
-    intro cs f hf
-    induction cs with
-    | nil => nomatch hf
-    | cons c cs ih =>
-      dsimp only [sccChunksFns] at hf
-      rcases List.mem_append.mp hf with hhd | htl
-      · exact ⟨c, List.mem_cons_self, hhd⟩
-      · obtain ⟨c', hc', hf'⟩ := ih htl
-        exact ⟨c', List.mem_cons_of_mem _ hc', hf'⟩
-  obtain ⟨cEntry, hcEntry, hfInC⟩ := hfind hmemAll
+  obtain ⟨ccEntry, hccEntry, hfInC⟩ := mem_sccChunksFns_acyc hacyc hmemAll
   have hwfSig : (lowerFn wm wf).name = "vibesat_wasm_xorgauss" ∧
       (lowerFn wm wf).as = [i64, i64, i32, i32, i32] ∧
       (lowerFn wm wf).rs = [i32, i64, i32] := by
-    simp [lowerFn, hnm, hty, wasmAbiResults, wasmRetSig]
+    dsimp only [lowerFn]; rw [hnm, hty]; exact ⟨rfl, rfl, rfl⟩
   have hbdEq : guestCert.bound "vibesat_wasm_xorgauss" =
-      cEntry.bound "vibesat_wasm_xorgauss" := by
-    dsimp only [LinkedCertScc.bound]
-    exact sccBound_eq_chunk guestCert.chunks (guestCert.fns_eq ▸ hnd_g) cEntry hcEntry
+      (Chunk.acyc ccEntry).bound "vibesat_wasm_xorgauss" :=
+    sccBound_eq_chunk guestCert.chunks (guestCert.fns_eq ▸ hnd_g) (.acyc ccEntry) hccEntry
       (hwfSig.1 ▸ List.mem_map_of_mem hfInC)
   have hsuppAll : ∀ f ∈ sccChunksFns guestCert.chunks,
       f.earlyOpt.body.supportsSource lt = true := fun f hf => by
-    have hmemChunk : ∀ {cs : List (Chunk T lt [] 0)},
-        (∀ c ∈ cs, ∃ cc, c = Chunk.acyc cc) →
-        f ∈ sccChunksFns cs →
-        ∃ cc : CompiledChunk T lt [] 0, Chunk.acyc cc ∈ cs ∧ f ∈ cc.fs := by
-      intro cs hc hmem'
-      induction cs with
-      | nil => nomatch hmem'
-      | cons c cs ih =>
-        obtain ⟨cc, rfl⟩ := hc c List.mem_cons_self
-        dsimp only [sccChunksFns, Chunk.fns] at hmem'
-        rcases List.mem_append.mp hmem' with hhd | htl
-        · exact ⟨cc, List.mem_cons_self, hhd⟩
-        · obtain ⟨cc', hmem'', hf'⟩ :=
-            ih (fun c' hc' => hc c' (List.mem_cons_of_mem _ hc')) htl
-          exact ⟨cc', List.mem_cons_of_mem _ hmem'', hf'⟩
-    obtain ⟨cc, _, hfc⟩ := hmemChunk hacyc hf
+    obtain ⟨cc, _, hfc⟩ := mem_sccChunksFns_acyc hacyc hf
     exact cc.compiled.supportsSource f hfc
   have hlink := linkChunks_fnSpec h [] [] botEnv guestCert.chunks k_g hc_g hu
-    hp.1 guestCert.callsCheck (by simpa [guestCert.fns_eq] using hnd_g)
+    hp.1 guestCert.callsCheck
+    (by rw [← guestCert.fns_eq, List.map_nil, List.append_nil]; exact hnd_g)
     (fun f hf => hwf_clean f (guestCert.fns_eq ▸ hf)) hsuppAll
     (fun _ hm => nomatch hm) (fun _ hm => nomatch hm)
     (fun _ hm => nomatch hm) (fun _ hm => nomatch hm)
-    cEntry hcEntry (lowerFn wm wf) hfInC
+    (.acyc ccEntry) hccEntry (lowerFn wm wf) hfInC
   have hleg := legalSig_vibesatWasmExt lt h32 h64
-  have hlo : T.FnSpec h "vibesat_wasm_xorgauss"
-      (fun args m Q X =>
-        semChunks [] botEnv guestCert.chunks "vibesat_wasm_xorgauss"
-          [i64, i64, i32, i32, i32] [i32, i64, i32] args m Q
-          fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m')
-      (cEntry.bound "vibesat_wasm_xorgauss") 0 := by
-    have ha' : lt.legalSig (lowerFn wm wf).as = (lowerFn wm wf).as := by
-      rw [hwfSig.2.1]; exact hleg.1
-    have hb' : lt.legalSig (lowerFn wm wf).rs = (lowerFn wm wf).rs := by
-      rw [hwfSig.2.2]; exact hleg.2
-    have hlo0 := LinkRec.fnSpec_of_legalEnv_onlyFn ha' hb' hlink.2
-    have hΓeq : HEq
-        (fun (args : Tup Val (lowerFn wm wf).as) (m : Mem 64)
-            (Q : Post (lowerFn wm wf).rs) (X : XPost) =>
-          semChunks [] botEnv guestCert.chunks (lowerFn wm wf).name (lowerFn wm wf).as
-            (lowerFn wm wf).rs args m Q
-            fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m')
-        (fun (args : Tup Val [i64, i64, i32, i32, i32]) (m : Mem 64)
-            (Q : Post [i32, i64, i32]) (X : XPost) =>
-          semChunks [] botEnv guestCert.chunks "vibesat_wasm_xorgauss"
-            [i64, i64, i32, i32, i32] [i32, i64, i32] args m Q
-            fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m') := by
-      rcases hwfSig with ⟨h1, h2, h3⟩
-      clear hlink hlo0
-      generalize hwf1 : (lowerFn wm wf).name = nm' at *
-      generalize hwf2 : (lowerFn wm wf).as = as' at *
-      generalize hwf3 : (lowerFn wm wf).rs = rs' at *
-      subst h1 h2 h3; exact HEq.rfl
-    have hcast : T.FnSpec h "vibesat_wasm_xorgauss"
-        (fun args m Q X =>
-          semChunks [] botEnv guestCert.chunks "vibesat_wasm_xorgauss"
-            [i64, i64, i32, i32, i32] [i32, i64, i32] args m Q
-            fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m')
-        (cEntry.bound "vibesat_wasm_xorgauss") 0 := by
-      rcases hwfSig with ⟨h1, h2, h3⟩
-      clear hlink
-      generalize hwf1 : (lowerFn wm wf).name = nm' at *
-      generalize hwf2 : (lowerFn wm wf).as = as' at *
-      generalize hwf3 : (lowerFn wm wf).rs = rs' at *
-      subst h1 h2 h3
-      exact hlo0
-    exact hcast
-  have hlo_bnd := Target.FnSpec.mono_stack T hlo (hbdEq ▸ hble) hmax
-  refine Target.FnSpec.of_spec T hlo_bnd ?_
+  have hlo := fnSpec_cast_entry hwfSig.1 hwfSig.2.1 hwfSig.2.2
+    (LinkRec.fnSpec_of_legalEnv_onlyFn (hwfSig.2.1.symm ▸ hleg.1) (hwfSig.2.2.symm ▸ hleg.2)
+      hlink.2)
+  refine Target.FnSpec.of_spec T (Target.FnSpec.mono_stack T hlo (hbdEq ▸ hble) hmax) ?_
   intro xs m Q X hdisj_spec
   rcases hdisj_spec with hExt | hRun
   · have hSemLe := vibesat_wasmSandboxEnv_le_semChunks hv haux guestCert.chunks [] botEnv hacyc
       guestCert.callsCheck (fun f hf => hsub' f (guestCert.fns_eq ▸ hf))
       (fun _ _ _ _ _ _ _ _ ⟨hm, _⟩ => nomatch hm)
-    have hws := vibesat_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty hExt
-    have hsigMem : ("vibesat_wasm_xorgauss", [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
-        (sccChunksFns guestCert.chunks).map Fn.sig ++ [] := by
-      have hmemFn : lowerFn wm wf ∈ sccChunksFns guestCert.chunks := hmemAll
-      have hsigEq : (lowerFn wm wf).sig =
-          ("vibesat_wasm_xorgauss", [i64, i64, i32, i32, i32], [i32, i64, i32]) := by
-        simp only [Fn.sig, hwfSig.1, hwfSig.2.1, hwfSig.2.2]
-      exact hsigEq ▸ List.mem_append_left _ (List.mem_map_of_mem hmemFn)
+    have hsigEq : (lowerFn wm wf).sig =
+        ("vibesat_wasm_xorgauss", [i64, i64, i32, i32, i32], [i32, i64, i32]) := by
+      simp only [Fn.sig, hwfSig.1, hwfSig.2.1, hwfSig.2.2]
     exact hSemLe xs.2.1.toNat "vibesat_wasm_xorgauss" [i64, i64, i32, i32, i32] [i32, i64, i32]
-      xs m Q _ ⟨hsigMem, hws⟩
-  · rcases hRun with ⟨fnBody, fuel, res, hlook, hrun, hne, hok⟩
-    obtain ⟨gn, hgn, hgn_nm, hgn_as, hgn_rs, hgn_body⟩ := lookupFn_some hlook
-    have hFull := vibesatFullModuleOk (topoMod := topoModClean topoMod)
+      xs m Q _ ⟨hsigEq ▸ List.mem_append_left _ (List.mem_map_of_mem hmemAll),
+        vibesat_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty hExt⟩
+  · have hFull := vibesatFullModuleOk (topoMod := topoModClean topoMod)
       hv haux hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
-    have hRun0 : runEnv (vibesatLinkedMod (topoModClean topoMod)) "vibesat_wasm_xorgauss"
-        [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q (fun _ _ _ _ => False) := by
-      cases gn with | mk gn_nm gn_as gn_rs gn_body =>
-      dsimp only at hgn_nm hgn_as hgn_rs hgn_body
-      subst hgn_nm hgn_as hgn_rs
-      exact runEnv_noExit (hFull.fns_noExit rfl) hgn hFull.nodup
-        xs m Q X (fun _ _ _ _ => False) ⟨fnBody, fuel, res, hlook, hrun, hne, hok⟩
-    rcases hRun0 with ⟨fnBody', fuel', res', hlook', hrun', hne', hok'⟩
+    rcases runEnv_wasmExt_noExit hFull hRun with ⟨fnBody', fuel', res', hlook', hrun', hne', hok'⟩
     obtain ⟨gn', hgn', hgn'_nm, hgn'_as, hgn'_rs, hgn'_body⟩ := lookupFn_some hlook'
     have hgn'_clean : gn' ∈ (topoModClean topoMod).fns := by
       rcases List.mem_append.mp hgn' with hg | hh
       · exact hg
-      · exfalso
-        have hmem_h : gn'.name ∈ vibesatHostInlMod.fns.map Fn.name := by
-          rw [vibesatHostInlMod_names_eq]; exact List.mem_map_of_mem hh
-        have hmem_g : gn'.name ∈ topoMod.fns.map Fn.name := by
-          rw [hgn'_nm]
-          exact hwfSig.1 ▸ List.mem_map_of_mem hfEntry
-        exact hdisj gn'.name hmem_g hmem_h
+      · exact absurd (mem_vibesatHostInlMod_of_hostFns (List.mem_map_of_mem hh))
+          (hdisj gn'.name (hgn'_nm ▸ hwfSig.1 ▸ List.mem_map_of_mem hfEntry))
     have hcalls_clean := topoMod_fns_callsOnlyIn hAcycClean hwf_clean
     have hlook_clean : lookupFn (topoModClean topoMod) "vibesat_wasm_xorgauss"
-        [i64, i64, i32, i32, i32] [i32, i64, i32] = some fnBody' := by
-      dsimp only [vibesatLinkedMod, topoModClean] at hlook'
-      exact lookupFn_append_left_of_mem (M₁ := topoModClean topoMod) hnd hnd_clean
+        [i64, i64, i32, i32, i32] [i32, i64, i32] = some fnBody' :=
+      lookupFn_append_left_of_mem (M₁ := topoModClean topoMod) hnd hnd_clean
         (hgn'_nm ▸ List.mem_map_of_mem hgn'_clean) hlook'
-    have hrun' : interpFn (topoModClean topoMod) fuel'
+    have hrun_clean : interpFn (topoModClean topoMod) fuel'
         { name := "vibesat_wasm_xorgauss", as := [i64, i64, i32, i32, i32],
           rs := [i32, i64, i32], body := fnBody' } xs m = res' := by
       cases res' with
       | outOfFuel => exact False.elim (hne' rfl)
-      | ub => exact False.elim hok'
-      | exit _ _ _ => exact False.elim hok'
+      | ub | exit _ _ _ => exact False.elim hok'
       | ok r0 m0 =>
-        have htf_fn : tflatCallsPred (fun f => ((topoModClean topoMod).fns.map Fn.name).contains f)
-            (reifyFunc fnBody') = true := by
-          have := hcalls_clean gn' hgn'_clean
-          cases gn' with | mk gn'_nm' gn'_as' gn'_rs' gn'_body' =>
-          dsimp only at hgn'_nm hgn'_as hgn'_rs hgn'_body this
-          subst hgn'_as hgn'_rs hgn'_body
-          exact this
         exact interpFlat_submod_agree (vibesatLinkedMod_namesNodup hnd) hnd_clean
           (fun _ hf => List.mem_append_left _ hf) (fun _ hf => hf)
           (fun _ hg => List.contains_iff_mem.mp hg) hcalls_clean
           fuel' [] (pushTup xs []) (reifyFunc fnBody') m m0 r0 (fun _ hm => nomatch hm)
-          htf_fn hrun'
+          (tflatCallsPred_eq_body hgn'_as hgn'_rs hgn'_body (hcalls_clean gn' hgn'_clean)) hrun'
     have hLeClean := runEnv_le_semChunks_acyc hnd_clean hwf_clean hops_g guestCert.chunks
       guestCert.fns_eq hacyc guestCert.callsCheck
     exact hLeClean "vibesat_wasm_xorgauss" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q
       (fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m')
-      ⟨fnBody', fuel', res', hlook_clean, hrun', hne', by
+      ⟨fnBody', fuel', res', hlook_clean, hrun_clean, hne', by
         cases res' with
         | outOfFuel => exact False.elim (hne' rfl)
-        | ub => exact False.elim hok'
-        | exit _ _ _ => exact False.elim hok'
+        | ub | exit _ _ _ => exact False.elim hok'
         | ok _ _ => exact hok'⟩
 
-private theorem env_ofTable_elim_nodup_tgt :
-    ∀ {tbl : List SpecEntry} {e : SpecEntry} {as bs xs m Q X},
-      (tbl.map SpecEntry.name).Nodup → e ∈ tbl →
-      Env.ofTable tbl e.name as bs xs m Q X →
-      ∃ (ha : e.as = as) (hr : e.rs = bs),
-        e.eff (ha ▸ xs) m (hr ▸ Q) X
-  | [], _, _, _, _, _, _, _, _, he, _ => nomatch he
-  | row :: rest, e, as, bs, xs, m, Q, X, hnd, he, htab => by
+private theorem env_ofTable_mem_name {t : List SpecEntry} {nm as' bs' xs' m' Q' X'}
+    (h : Env.ofTable t nm as' bs' xs' m' Q' X') : nm ∈ t.map SpecEntry.name := by
+  induction t with
+  | nil => cases h
+  | cons _ _ ih =>
+    exact h.elim (fun ⟨⟨hnm, _, _⟩, _⟩ => hnm ▸ List.mem_cons_self)
+      (fun ⟨_, hr⟩ => List.mem_cons_of_mem _ (ih hr))
+
+private theorem env_ofTable_elim_nodup_tgt {tbl : List SpecEntry} {e : SpecEntry} {as bs xs m Q X}
+    (hnd : (tbl.map SpecEntry.name).Nodup) (he : e ∈ tbl)
+    (htab : Env.ofTable tbl e.name as bs xs m Q X) :
+    ∃ (ha : e.as = as) (hr : e.rs = bs),
+      e.eff (ha ▸ xs) m (hr ▸ Q) X := by
+  induction tbl with
+  | nil => nomatch he
+  | cons row rest ih =>
     rw [List.map_cons, List.nodup_cons] at hnd
     dsimp only [Env.ofTable, Env.ofTable._f] at htab
     rcases List.mem_cons.mp he with rfl | hrest
     · rcases htab with ⟨⟨_, rfl, rfl⟩, hcast⟩ | ⟨_, htail⟩
       · exact ⟨rfl, rfl, hcast⟩
-      · exfalso
-        have hmem_name : ∀ {t : List SpecEntry} {nm as' bs' xs' m' Q' X'},
-            Env.ofTable t nm as' bs' xs' m' Q' X' → nm ∈ t.map SpecEntry.name := by
-          intro t
-          induction t with
-          | nil => intro _ _ _ _ _ _ _ h; cases h
-          | cons r rs ih =>
-            intro nm as' bs' xs' m' Q' X' h
-            dsimp only [Env.ofTable, Env.ofTable._f] at h
-            rcases h with ⟨⟨rfl, _, _⟩, _⟩ | ⟨_, hr⟩
-            · exact List.mem_cons_self
-            · exact List.mem_cons_of_mem _ (ih hr)
-        exact hnd.1 (hmem_name htail)
+      · exact absurd (env_ofTable_mem_name htail) hnd.1
     · rcases htab with ⟨⟨hnm, _, _⟩, _⟩ | ⟨_, htail⟩
       · exact absurd (hnm ▸ List.mem_map_of_mem hrest) hnd.1
-      · exact env_ofTable_elim_nodup_tgt hnd.2 hrest htail
+      · exact ih hnd.2 hrest htail
 
 private theorem vibesat_hostCert_solve_bytes_fnSpec_orRun {T : Target} [PostPairOk T]
     {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
@@ -811,38 +731,24 @@ private theorem vibesat_hostCert_solve_bytes_fnSpec_orRun {T : Target} [PostPair
           (cast_heq (congrArg (Tup Val) has₀) (encodeTup lt [i64, i64, i32, i32, i32] xs₀))
           (encodeTup_heq_of_legalSig_eq lt hlegWasm.1 xs₀)))
     subst hargEq
-    rcases hΓ with hHost | hRun
-    · have hrow : vibesatWasmExternRow ∈ vibesatHostTable := by simp [vibesatHostTable]
-      obtain ⟨_, _, hExt⟩ := env_ofTable_elim_nodup_tgt vibesatHostTable_nodup hrow hHost
-      rcases hExt with ⟨memBase, memLen, memCap, R, hinv, hpost⟩
-      refine .inl ⟨memBase, memLen, memCap, R, hinv, fun ys m' hp => ?_⟩
+    have hret : ∀ ys m', P₀ ys m' → Q ys m' := fun ys m' hp => by
       have hretEq : cast (congrArg (Tup Val) hbs₀) (encodeTup lt [i32, i64, i32] ys) = ys :=
         eq_of_heq (HEq.trans (cast_heq (congrArg (Tup Val) hbs₀)
             (encodeTup lt [i32, i64, i32] ys))
           (encodeTup_heq_of_legalSig_eq lt hlegWasm.2 ys))
-      exact hretEq ▸ hQ₀ (encodeTup lt [i32, i64, i32] ys) m' ⟨ys, rfl, hpost ys m' hp⟩
-    · refine .inr ?_
-      rcases hRun with ⟨fnBody, fuel, res, hl, hr, hne, hok⟩
-      obtain ⟨gn, hgn_m, hnm_gn, has_gn, hrs_gn, _⟩ := lookupFn_some hl
-      have hRun0 : runEnv (vibesatLinkedMod (topoModClean topoMod)) "vibesat_wasm_xorgauss"
-          [i64, i64, i32, i32, i32] [i32, i64, i32] args m P₀ (fun _ _ _ _ => False) := by
-        cases gn with | mk gn_nm gn_as gn_rs gn_body =>
-        dsimp only at hnm_gn has_gn hrs_gn
-        subst hnm_gn has_gn hrs_gn
-        exact runEnv_noExit (hFull.fns_noExit rfl) hgn_m hFull.nodup args m P₀ E₀
-          (fun _ _ _ _ => False) ⟨fnBody, fuel, res, hl, hr, hne, hok⟩
-      rcases hRun0 with ⟨fnBody', fuel', res', hl', hr', hne', hok'⟩
-      refine ⟨fnBody', fuel', res', hl', hr', hne', ?_⟩
+      exact hretEq ▸ hQ₀ (encodeTup lt [i32, i64, i32] ys) m' ⟨ys, rfl, hp⟩
+    rcases hΓ with hHost | hRun
+    · have hrow : vibesatWasmExternRow ∈ vibesatHostTable :=
+        List.mem_append_right _ List.mem_cons_self
+      obtain ⟨_, _, hExt⟩ := env_ofTable_elim_nodup_tgt vibesatHostTable_nodup hrow hHost
+      rcases hExt with ⟨memBase, memLen, memCap, R, hinv, hpost⟩
+      exact .inl ⟨memBase, memLen, memCap, R, hinv, fun ys m' hp => hret ys m' (hpost ys m' hp)⟩
+    · rcases runEnv_wasmExt_noExit hFull hRun with ⟨fnBody', fuel', res', hl', hr', hne', hok'⟩
+      refine .inr ⟨fnBody', fuel', res', hl', hr', hne', ?_⟩
       cases res' with
       | outOfFuel => exact False.elim (hne' rfl)
-      | ub => exact False.elim hok'
-      | exit _ _ _ => exact False.elim hok'
-      | ok ys m' =>
-        have hretEq : cast (congrArg (Tup Val) hbs₀) (encodeTup lt [i32, i64, i32] ys) = ys :=
-          eq_of_heq (HEq.trans (cast_heq (congrArg (Tup Val) hbs₀)
-              (encodeTup lt [i32, i64, i32] ys))
-            (encodeTup_heq_of_legalSig_eq lt hlegWasm.2 ys))
-        exact hretEq ▸ hQ₀ (encodeTup lt [i32, i64, i32] ys) m' ⟨ys, rfl, hok'⟩
+      | ub | exit _ _ _ => exact False.elim hok'
+      | ok ys m' => exact hret ys m' hok'
   · constructor
     · intro p hp q hq _; rcases List.mem_singleton.mp hp with rfl
       rcases List.mem_singleton.mp hq with rfl; rfl
@@ -868,10 +774,56 @@ scalar output bytes `maskVibesatScalars wOut`. -/
     if res.1.1 == 10#64 then extractSolverModel workPtr wOut else [],
     maskVibesatScalars wOut)
 
-private theorem exists_valid_placement_v {inLen wlen : Nat} (hfit : inLen + wlen < 2 ^ 56) :
-    ∃ p : BitVec 64 × BitVec 64,
-      DetBuffersOk p.1 p.2 inLen wlen ∧ DisjointBytes p.1 inLen p.2 wlen :=
-  DetBuffersOk.exists_canon hfit
+private theorem loadBytes_of_sep_bytes_right {m : Mem 64} {p₁ p₂ : BitVec 64}
+    {bs₁ bs₂ : List UInt8} {n : Nat}
+    (hlen : bs₂.length = n) (hfit : p₂.toNat + n < 2 ^ 64)
+    (hm : (bytes p₁ bs₁ ⋆ bytes p₂ bs₂) m) :
+    (Mem.loadBytes m p₂ n).getD [] = bs₂ := by
+  have hload := loadBytes_sep_At
+    (Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) (hlen ▸ hfit)))
+    (by rw [sep_comm]; exact hm)
+  rw [← hlen, hload]; rfl
+
+private theorem bytes_sep_eq_union {inPtr workPtr : BitVec 64} {bs₁ bs₂ : List UInt8} {m : Mem 64}
+    (hm : (bytes inPtr bs₁ ⋆ bytes workPtr bs₂) m) :
+    m = (bs₁.At inPtr).union (bs₂.At workPtr) := by
+  obtain ⟨m1, m2, hu, _, h1, h2⟩ := sep_iff.mp hm
+  change bs₁.At inPtr = m1 at h1; change bs₂.At workPtr = m2 at h2
+  subst h1 h2; exact hu.symm
+
+private theorem sep_bytes_to_eq_union {inPtr workPtr : BitVec 64} {bs₁ bs₂ : List UInt8}
+    {P Q : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes inPtr bs₁ ⋆ bytes workPtr bs₂ ⋆ P ⋆ Q) m) :
+    (Eq ((bs₁.At inPtr).union (bs₂.At workPtr)) ⋆ P ⋆ Q) m := by
+  obtain ⟨m12e, mr, hu_r, hdj_r, hm12e, hmr⟩ := sep_iff.mp hm
+  obtain ⟨m12, me, hu_e, hdj_e, hm12, hme⟩ := sep_iff.mp hm12e
+  have h12 := bytes_sep_eq_union hm12
+  exact sep_iff.mpr ⟨m12e, mr, hu_r, hdj_r,
+    sep_iff.mpr ⟨_, me, h12 ▸ hu_e, h12 ▸ hdj_e, rfl, hme⟩, hmr⟩
+
+private theorem sep_eq_to_bytes {m m₀ : Mem 64} {P Q R : Mem 64 → Prop}
+    (hm : (Eq m₀ ⋆ Q ⋆ R) m) (h0 : P m₀) : (P ⋆ Q ⋆ R) m := by
+  rw [sep_assoc, sep_iff] at hm
+  rcases hm with ⟨_, b, hu_b, hdj_b, rfl, hb⟩
+  have h1 : (P ⋆ (Q ⋆ R)) m := sep_iff.mpr ⟨_, b, hu_b, hdj_b, h0, hb⟩
+  rw [← sep_assoc] at h1
+  exact h1
+
+private theorem vibesatHostEnv_solve_bytes_region {inPtr workPtr fuel : BitVec 64}
+    {cnfBytes workInit : List UInt8}
+    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length workInit.length)
+    (hdj : DisjointBytes inPtr cnfBytes.length workPtr workInit.length) :
+    vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
+      (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 workInit.length, fuel, ())
+      ((cnfBytes.At inPtr).union (workInit.At workPtr))
+      (fun _ m' => (bytes inPtr cnfBytes ⋆ region workPtr workInit.length) m')
+      (fun _ _ _ _ => False) := by
+  have hm_sep : Solver.solveBytesMem inPtr workPtr cnfBytes workInit.length
+      ((cnfBytes.At inPtr).union (workInit.At workPtr)) :=
+    sep_iff.mpr ⟨_, _, rfl, bytes_At_inter_empty hbuf.in_fit hbuf.work_fit hdj, rfl,
+      ⟨workInit, rfl, rfl⟩⟩
+  exact vibesat_solve_bytes_dual_intro hbuf.in_fit hbuf.work_fit (by rw [sep_emp]; exact hm_sep)
+    (fun _ _ _ _ _ _ hm' => by rw [sep_emp] at hm'; exact hm')
 
 private theorem vibesatSolveObs_reloc {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
@@ -907,17 +859,8 @@ private theorem vibesatSolveObs_reloc {wm : WModule} {topoMod : Module} {wf : WF
   obtain ⟨hr_eq, wOut₁, wOut₂, hl₁, hl₂, hm₁, hm₂, hscal_out, hmod⟩ :=
     vibesat_solve_bytes_reloc (fuel := fuel) hv haux hsub hacyc hext hexits hwf hnm hmem hty
       hfEntry hnd hops_g hg_tbl_dom hg_disj_tbl hGuestChk hbuf₁ hdj₁ hbuf₂ hdj₂ hscal
-  change res₁.1 = res₂.1 at hr_eq
-  change (bytes inPtr₁ cnfBytes ⋆ bytes workPtr₁ wOut₁) res₁.2 at hm₁
-  change (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 at hm₂
-  have hl1' : (Mem.loadBytes res₁.2 workPtr₁ wInit₁.length).getD [] = wOut₁ := by
-    have hload := loadBytes_sep_At (by rw [hl₁]; have := hbuf₁.work_fit; omega)
-      (by rw [sep_comm]; exact hm₁)
-    rw [← hl₁, hload]; rfl
-  have hl2' : (Mem.loadBytes res₂.2 workPtr₂ wInit₂.length).getD [] = wOut₂ := by
-    have hload := loadBytes_sep_At (by rw [hl₂]; have := hbuf₂.work_fit; omega)
-      (by rw [sep_comm]; exact hm₂)
-    rw [← hl₂, hload]; rfl
+  have hl1' := loadBytes_of_sep_bytes_right hl₁ hbuf₁.work_fit hm₁
+  have hl2' := loadBytes_of_sep_bytes_right hl₂ hbuf₂.work_fit hm₂
   have hmask_eq : maskVibesatScalars wOut₁ = maskVibesatScalars wOut₂ :=
     vibesatScalarBytesEq_iff_mask.mp hscal_out
   dsimp only [vibesatSolveObs]
@@ -934,10 +877,8 @@ private theorem vibesatSolveObs_reloc {wm : WModule} {topoMod : Module} {wf : WF
   have hr11 : res₁.1.1 = res₂.1.1 := congrArg Prod.fst hr_eq
   rw [hl1', hl2', ← hr11, hmask_eq]
   by_cases h10 : res₁.1.1 = 10#64
-  · have hbeq : (res₁.1.1 == 10#64) = true := beq_iff_eq.mpr h10
-    simp only [hbeq, ↓reduceIte, hmod h10]
-  · have hbeq : (res₁.1.1 == 10#64) = false := beq_false_of_ne h10
-    simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
+  · rw [beq_iff_eq.mpr h10]; simp only [↓reduceIte, hmod h10]
+  · rw [beq_false_of_ne h10]; rfl
 
 theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
@@ -970,21 +911,17 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
   have hsub' : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns := fun f hf => hqm ▸ hsub f hf
   have hwf_clean : ∀ f ∈ topoMod.fns, f.Wf := fun f hf => lowerModule_wf wm f (hsub' f hf)
   have hnd_g : (topoMod.fns.map Fn.name).Nodup := by
-    have := Module.namesNodup_of_checkNamesNodup (Bool.and_eq_true_iff.mp hacyc).1
-    simpa [Module.namesNodup, Module.names, hext] using this
+    have h := Module.namesNodup_of_checkNamesNodup (Bool.and_eq_true_iff.mp hacyc).1
+    rw [Module.namesNodup, Module.names, hext, List.map_nil, List.append_nil] at h
+    exact h
   have hAcycClean : (topoModClean topoMod).checkAcyclic = true := by
     rw [Module.checkAcyclic, Bool.and_eq_true]
-    refine ⟨listNodup_iff.mpr (by simpa [Module.names, topoModClean] using hnd_g), ?_⟩
-    simpa [topoModClean, hext, hexits] using (Bool.and_eq_true_iff.mp hacyc).2
-  have hnd : ((topoMod.fns ++ Full.vibesatHostFns).map Fn.name).Nodup := by
-    rw [List.map_append, List.nodup_append]
-    have hnd_hf : (Full.vibesatHostFns.map Fn.name).Nodup :=
-      (List.nodup_append.mp vibesatHostModule_namesNodup).1
-    refine ⟨hnd_g, hnd_hf, fun nm hmg nm' hmh heq => ?_⟩
-    subst heq
-    have hmh' : nm ∈ vibesatHostInlMod.fns.map Fn.name := by
-      rw [vibesatHostInlMod_names_eq]; exact hmh
-    exact hdisj nm hmg hmh'
+    refine ⟨listNodup_iff.mpr
+      (by rw [Module.names, topoModClean, List.map_nil, List.append_nil]; exact hnd_g), ?_⟩
+    have h2 := (Bool.and_eq_true_iff.mp hacyc).2
+    rw [hext, hexits] at h2
+    exact h2
+  have hnd := vibesat_linked_nodup hnd_g hdisj
   let guestTbl' := filterGuestTbl guestTbl topoMod
   have hGuestChk' : fnsRelocChecked vibesatRelocCfg guestTbl' guestHints topoMod.fns = true :=
     fnsRelocChecked_filterGuestTbl hAcycClean hwf_clean hGuestReloc
@@ -992,32 +929,26 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
     Module.opsDet_of_relocCheck hGuestChk'
   have hg_dom : ∀ g, (guestTbl'.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name :=
     filterGuestTbl_dom guestTbl topoMod
-  have hwfSig_nm : (lowerFn wm wf).name = "vibesat_wasm_xorgauss" := by
-    simp [lowerFn, hnm]
   have hg_disj : ∀ g, (guestTbl'.lookup g).isSome = true →
       g ∉ Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl'.lookup g = some wasmExtRelocSig) := by
-    intro g hg
-    refine ⟨fun hm => ?_, fun heq => ?_⟩
-    · have hm' : g ∈ vibesatHostInlMod.fns.map Fn.name := by
-        rw [vibesatHostInlMod_names_eq]; exact hm
-      exact hdisj g (hg_dom g hg) hm'
-    · subst heq
+      (g = "vibesat_wasm_xorgauss" → guestTbl'.lookup g = some wasmExtRelocSig) := fun g hg =>
+    ⟨fun hm => hdisj g (hg_dom g hg) (mem_vibesatHostInlMod_of_hostFns hm),
+     fun heq => by
+      subst heq
       have hmem_w : "vibesat_wasm_xorgauss" ∈ topoMod.fns.map Fn.name :=
-        hwfSig_nm ▸ List.mem_map_of_mem hfEntry
+        hnm ▸ List.mem_map_of_mem hfEntry
       dsimp only [guestTbl', filterGuestTbl]
       rw [filterGuestTbl_lookup_of_mem hnd_g hmem_w]
-      exact hGuestEntrySig
+      exact hGuestEntrySig⟩
   let In := { x : List UInt8 × List UInt8 × BitVec 64 // x.1.length + x.2.1.length < 2 ^ 56 }
   let Valid : In → BitVec 64 × BitVec 64 → Prop := fun x p =>
     DetBuffersOk p.1 p.2 x.1.1.length x.1.2.1.length ∧
     DisjointBytes p.1 x.1.1.length p.2 x.1.2.1.length
   let Obs : In → BitVec 64 × BitVec 64 → BitVec 64 × List UInt8 × List UInt8 :=
     fun x p => vibesatSolveObs topoMod x.1.1 x.1.2.1 x.1.2.2 p.1 p.2
-  have hcan : ∀ x : In, ∃ p, Valid x p := fun x => exists_valid_placement_v x.2
-  have hinv : ∀ x p₁ p₂, Valid x p₁ → Valid x p₂ → Obs x p₁ = Obs x p₂ := by
-    intro x p₁ p₂ h1 h2
-    exact vibesatSolveObs_reloc hv haux hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hcan : ∀ x : In, ∃ p, Valid x p := fun x => DetBuffersOk.exists_canon x.2
+  have hinv : ∀ x p₁ p₂, Valid x p₁ → Valid x p₂ → Obs x p₁ = Obs x p₂ := fun x p₁ p₂ h1 h2 =>
+    vibesatSolveObs_reloc hv haux hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hnd
       hops_g hg_dom hg_disj hGuestChk'
       (DetBuffersOk.toFit h1.1) h1.2 (DetBuffersOk.toFit h2.1) h2.2
       (kissatScalarBytesEq_refl _)
@@ -1029,14 +960,8 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
           by rw [maskKissatScalars_length]; exact h⟩
       else (0#64, [], [])
   refine ⟨F, fun inPtr workPtr fuel cnfBytes workInit m hbuf hm => ?_⟩
-  have hm_emp : (bytes inPtr cnfBytes ⋆ bytes workPtr workInit ⋆ emp) m := by
-    rw [sep_emp]; exact hm
-  have hdj := disjointBytes_of_bytes_sep hbuf.in_fit hbuf.work_fit hm_emp
-  have hm_eq : m = (cnfBytes.At inPtr).union (workInit.At workPtr) := by
-    obtain ⟨m1, m2, hu, _, h1, h2⟩ := sep_iff.mp hm
-    change cnfBytes.At inPtr = m1 at h1; change workInit.At workPtr = m2 at h2
-    subst h1; subst h2; exact hu.symm
-  subst hm_eq
+  have hdj := disjointBytes_of_bytes_sep hbuf.in_fit hbuf.work_fit (by rw [sep_emp]; exact hm)
+  rw [bytes_sep_eq_union hm]
   have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.total_lt
   let xMask : In := ⟨(cnfBytes, maskKissatScalars workInit, fuel),
     by rw [maskKissatScalars_length]; exact hfit⟩
@@ -1045,43 +970,26 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
       F cnfBytes workInit fuel := by
     dsimp only [F]
     simp only [hfit, ↓reduceDIte]
-    have hrel := vibesatSolveObs_reloc (fuel := fuel) hv haux hsub' hacyc hext hexits hwf hnm hmem
+    exact (vibesatSolveObs_reloc (fuel := fuel) hv haux hsub' hacyc hext hexits hwf hnm hmem
       hty hfEntry hnd hops_g hg_dom hg_disj hGuestChk'
       (DetBuffersOk.toFit hbuf) hdj (DetBuffersOk.toFit hp₀.1) hp₀.2
-      (kissatScalarBytesEq_mask_self workInit)
-    exact hrel.trans (hF0 xMask p₀ hp₀)
+      (kissatScalarBytesEq_mask_self workInit)).trans (hF0 xMask p₀ hp₀)
   let args : Tup Val [i64, i64, i64, i64, i64] :=
     (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 workInit.length, fuel, ())
   let m₀ := (cnfBytes.At inPtr).union (workInit.At workPtr)
   have hFull := vibesatFullModuleOk hv haux hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-  have hm_sep : Solver.solveBytesMem inPtr workPtr cnfBytes workInit.length m₀ := by
-    exact sep_iff.mpr ⟨_, _, rfl, bytes_At_inter_empty hbuf.in_fit hbuf.work_fit hdj, rfl,
-      ⟨workInit, rfl, rfl⟩⟩
-  have hQ : vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      args m₀ (fun _ m' => (bytes inPtr cnfBytes ⋆ region workPtr workInit.length) m')
-      (fun _ _ _ _ => False) :=
-    vibesat_solve_bytes_dual_intro hbuf.in_fit hbuf.work_fit (by rw [sep_emp]; exact hm_sep)
-      (fun _ _ _ _ _ _ hm' => by rw [sep_emp] at hm'; exact hm')
   have hQ' : vibesatFullEnv topoMod "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       args m₀ (fun _ m' => (bytes inPtr cnfBytes ⋆ region workPtr workInit.length) m')
       (fun _ _ _ _ => False) :=
-    Or.inr hQ
+    Or.inr (vibesatHostEnv_solve_bytes_region hbuf hdj)
   haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
     ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
   obtain ⟨hq, _, _⟩ := detOutcome_spec hFull rfl (fnVibesatSolveBytes_mem (topoMod := topoMod)) hQ'
-  have hrev : (region workPtr workInit.length ⋆ bytes inPtr cnfBytes)
-      (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes args m₀).2 := by
-    rw [sep_comm]; exact hq
-  obtain ⟨workOut, hwl, hm_wo⟩ := region_sep_elim hrev
+  obtain ⟨workOut, hwl, hm_wo⟩ := region_sep_elim (by rw [sep_comm]; exact hq)
   have hm_out : (bytes inPtr cnfBytes ⋆ bytes workPtr workOut)
       (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes args m₀).2 := by
     rw [sep_comm]; exact hm_wo
-  have hload : (Mem.loadBytes
-      (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes args m₀).2
-      workPtr workInit.length).getD [] = workOut := by
-    have hl := loadBytes_sep_At (by rw [hwl]; have := hbuf.work_fit; omega)
-      (by rw [sep_comm]; exact hm_out)
-    rw [← hwl, hl]; rfl
+  have hload := loadBytes_of_sep_bytes_right hwl hbuf.work_fit hm_out
   have hr1 : (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes args m₀).1.1 =
       (F cnfBytes workInit fuel).1 :=
     congrArg Prod.fst hobs
@@ -1089,18 +997,11 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
   · have h22 := congrArg (fun p : BitVec 64 × List UInt8 × List UInt8 => p.2.2) hobs
     dsimp only [vibesatSolveObs] at h22
     rw [hload] at h22
-    have hsc := vibesatScalarBytesEq_mask_self workOut
-    rwa [h22] at hsc
-  · have h10_res : (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes args m₀).1.1 =
-        10#64 :=
-      hr1.trans h10
-    have hbeq : ((detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes args m₀).1.1 ==
-        10#64) = true :=
-      beq_iff_eq.mpr h10_res
-    have h21 := congrArg (fun p : BitVec 64 × List UInt8 × List UInt8 => p.2.1) hobs
+    exact h22 ▸ vibesatScalarBytesEq_mask_self workOut
+  · have h21 := congrArg (fun p : BitVec 64 × List UInt8 × List UInt8 => p.2.1) hobs
     dsimp only [vibesatSolveObs] at h21
-    rw [hload, hbeq] at h21
-    simpa only [↓reduceIte] using h21
+    rw [hload, beq_iff_eq.mpr (hr1.trans h10)] at h21
+    exact h21
 
 /-! ## 5. Arch-Parametric Arbitrary-`Host` Machine Determinism -/
 
@@ -1170,19 +1071,7 @@ theorem vibesat_solve_bytes_det_of_cert
     Module.opsDet_of_relocCheck hGuestChk'
   have ⟨F, hF_ir⟩ := vibesat_solve_bytes_ir_det (topoMod := topoModClean topoMod)
     hdec haux hsub hAcycClean rfl rfl hwf hnm hmem hty hfEntry hdisj hGuestEntrySig hGuestReloc
-  have hp := checkLinkSccList_parts guestCert.linkCheck
-  have hnd_g : (topoMod.fns.map Fn.name).Nodup := by
-    have := (List.nodup_append.mp hp.2.2.2.2.1).1
-    simpa [guestCert.fns_eq] using this
-  have hnd : ((topoMod.fns ++ Full.vibesatHostFns).map Fn.name).Nodup := by
-    rw [List.map_append, List.nodup_append]
-    have hnd_hf : (Full.vibesatHostFns.map Fn.name).Nodup :=
-      (List.nodup_append.mp vibesatHostModule_namesNodup).1
-    refine ⟨hnd_g, hnd_hf, fun nm hmg nm' hmh heq => ?_⟩
-    subst heq
-    have hmh' : nm ∈ vibesatHostInlMod.fns.map Fn.name := by
-      rw [vibesatHostInlMod_names_eq]; exact hmh
-    exact hdisj nm hmg hmh'
+  have hnd := vibesat_linked_nodup (topoMod_nodup_of_certScc guestCert) hdisj
   have hFull := vibesatFullModuleOk (topoMod := topoModClean topoMod)
     hv haux hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
   refine ⟨F, fun h k_g k_h hc_g hc_h hu cnfBytes workInit fuel cnfPtr workPtr hbuf
@@ -1192,30 +1081,14 @@ theorem vibesat_solve_bytes_det_of_cert
   have hfnSpec := (vibesat_hostCert_solve_bytes_fnSpec_orRun hsub' hnd hops_g hFull
     hostCert h k_h hc_h hu h32 h64 hguest).2
   let m₀ := (cnfBytes.At cnfPtr).union (workInit.At workPtr)
-  have hm_eq : T.mach.mem s =⋆
-      Eq m₀ ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra
-        (hostCert.bound "vibesat_solve_bytes") ⋆ R := by
-    obtain ⟨m12e, mr, hu_r, hdj_r, hm12e, hmr⟩ := sep_iff.mp hmemPre
-    obtain ⟨m12, me, hu_e, hdj_e, hm12, hme⟩ := sep_iff.mp hm12e
-    obtain ⟨m1, m2, hu12, _, h1, h2⟩ := sep_iff.mp hm12
-    change cnfBytes.At cnfPtr = m1 at h1; change workInit.At workPtr = m2 at h2
-    subst h1; subst h2; rw [← hu12] at hu_e hdj_e
-    exact sep_iff.mpr ⟨m12e, mr, hu_r, hdj_r, sep_iff.mpr ⟨m₀, me, hu_e, hdj_e, rfl, hme⟩, hmr⟩
-  have hdj : DisjointBytes cnfPtr cnfBytes.length workPtr workInit.length :=
-    disjointBytes_of_bytes_sep hbuf.in_fit hbuf.work_fit
-      (by rw [sep_assoc] at hmemPre; exact hmemPre)
+  have hm_eq := sep_bytes_to_eq_union hmemPre
+  have hdj := disjointBytes_of_bytes_sep hbuf.in_fit hbuf.work_fit
+    (by rw [sep_assoc] at hmemPre; exact hmemPre)
   have hm₀_sep : (bytes cnfPtr cnfBytes ⋆ bytes workPtr workInit) m₀ :=
     sep_iff.mpr ⟨_, _, rfl, bytes_At_inter_empty hbuf.in_fit hbuf.work_fit hdj, rfl, rfl⟩
   let args : Tup Val [i64, i64, i64, i64, i64] :=
     (cnfPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 workInit.length, fuel, ())
-  have hm_sep : Solver.solveBytesMem cnfPtr workPtr cnfBytes workInit.length m₀ :=
-    sep_iff.mpr ⟨_, _, rfl, bytes_At_inter_empty hbuf.in_fit hbuf.work_fit hdj, rfl,
-      ⟨workInit, rfl, rfl⟩⟩
-  have hQ : vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      args m₀ (fun _ m' => (bytes cnfPtr cnfBytes ⋆ region workPtr workInit.length) m')
-      (fun _ _ _ _ => False) :=
-    vibesat_solve_bytes_dual_intro hbuf.in_fit hbuf.work_fit (by rw [sep_emp]; exact hm_sep)
-      (fun _ _ _ _ _ _ hm' => by rw [sep_emp] at hm'; exact hm')
+  have hQ := vibesatHostEnv_solve_bytes_region (fuel := fuel) hbuf hdj
   haveI : ModuleNoStackAlloc (vibesatLinkedMod (topoModClean topoMod)) :=
     ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet (topoMod := topoModClean topoMod) hops_g)
   have hev := Target.FnSpec.det_eventually hfnSpec
@@ -1234,14 +1107,8 @@ theorem vibesat_solve_bytes_det_of_cert
     hF_ir cnfPtr workPtr fuel cnfBytes workInit m₀ hbuf hm₀_sep
   refine eventually_weaken _ _ _ _ (fun st hst => ?_) hev
   rcases hst with ⟨hpc, _, hrets, hrest, hmemPost⟩
-  refine ⟨hpc, hr_ir ▸ hrets, hrest, workOut, hwl, hmod_ir, hsc_ir, ?_⟩
-  rw [sep_assoc, sep_iff] at hmemPost
-  rcases hmemPost with ⟨_, b, hu_b, hdj_b, rfl, hb⟩
-  have hm_out : ((bytes cnfPtr cnfBytes ⋆ bytes workPtr workOut) ⋆
-      (T.Exit (T.mach.getGpr s T.frame.sp) (hostCert.bound "vibesat_solve_bytes") ⋆ R))
-      (T.mach.mem (T.mach.data st)) :=
-    sep_iff.mpr ⟨_, b, hu_b, hdj_b, hm_wo, hb⟩
-  simpa only [sep_assoc] using hm_out
+  exact ⟨hpc, hr_ir ▸ hrets, hrest, workOut, hwl, hmod_ir, hsc_ir,
+    sep_eq_to_bytes hmemPost hm_wo⟩
 
 /-- Zero-initialized work buffer (`workInit := List.replicate wlen 0`) specialization ready for
 `Claims/{X64,Arm64}/Determinism.lean`. -/

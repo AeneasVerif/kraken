@@ -61,6 +61,76 @@ open LeanQbe.T.Examples.Vibesat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Proofs.Search
 open LeanQbe.T.Examples.Vibesat.Proofs.Full
 
+private theorem nat_mul_div_le_self (n d : Nat) : (n / d) * d ≤ n := by
+  rw [Nat.mul_comm]; exact Nat.mul_div_le n d
+
+private theorem mod_dvd_zero {a m n : Nat} (h : a % (m * n) = 0) : a % n = 0 :=
+  Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_mul_left n m) (Nat.dvd_of_mod_eq_zero h))
+
+private theorem div_mul_add_of_mod0 {a b d : Nat} (hd : 0 < d) (hm : a % d = 0) :
+    ((a + b) / d) * d = a + (b / d) * d := by
+  have ha : d * (a / d) = a := by
+    have h := Nat.div_add_mod a d
+    rw [hm, Nat.add_zero] at h; exact h
+  calc ((a + b) / d) * d = ((d * (a / d) + b) / d) * d := by rw [ha]
+    _ = (a / d + b / d) * d := by rw [Nat.mul_add_div hd]
+    _ = a + (b / d) * d := by rw [Nat.add_mul, Nat.mul_comm (a / d) d, ha]
+
+private theorem bv64_ofNat_toNat {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem bv64_add_ofNat_toNat {a : BitVec 64} {n : Nat} (h : a.toNat + n < 2 ^ 64) :
+    (a + BitVec.ofNat 64 n).toNat = a.toNat + n := by
+  rw [BitVec.toNat_add, bv64_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h),
+    Nat.mod_eq_of_lt h]
+
+private theorem bv64_ofNat_add_eq {a : BitVec 64} {n : Nat} (h : a.toNat + n < 2 ^ 64) :
+    BitVec.ofNat 64 (a.toNat + n) = a + BitVec.ofNat 64 n :=
+  BitVec.eq_of_toNat_eq (by rw [bv64_ofNat_toNat h, bv64_add_ofNat_toNat h])
+
+private theorem bv64_sub_toNat_of_le {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+    (a - b).toNat = a.toNat - b.toNat :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
+
+private theorem bv64_ofNat_toInt {n : Nat} (h : n < 2 ^ 63) :
+    (BitVec.ofNat 64 n).toInt = (n : Int) := by
+  have hlt : n < 2 ^ 64 := Nat.lt_trans h (by decide)
+  have h2 : 2 * n < 2 ^ 64 :=
+    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)
+  unfold BitVec.toInt
+  rw [bv64_ofNat_toNat hlt, ite_eq_left h2]
+
+private theorem bv64_ugt_sub_allOnes_of_fit {a : BitVec 64} {n : Nat}
+    (h : a.toNat + n < 2 ^ 64) :
+    (~~~(0 : BitVec 64) - a).ult (BitVec.ofNat 64 n) = false :=
+  bv64_ugt_sub_allOnes_false a _
+    (by rw [bv64_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h)]; exact h)
+
+private theorem bv64_add_ofNat_ne_zero {a : BitVec 64} {n : Nat}
+    (hpos : 0 < n) (hfit : a.toNat + n < 2 ^ 64) :
+    (a + BitVec.ofNat 64 n != 0#64) = true := by
+  rw [bne_iff_ne]; intro h0
+  have hn := congrArg BitVec.toNat h0
+  rw [bv64_add_ofNat_toNat hfit] at hn
+  exact Nat.ne_of_gt (Nat.lt_of_lt_of_le hpos (Nat.le_add_left _ _)) hn
+
+private theorem bytes_drop_split {b : BitVec 64} {xs : List UInt8} {off n : Nat}
+    (hle : off + n ≤ xs.length) (hfit : xs.length ≤ 2 ^ 64) :
+    bytes b (xs.drop off) =
+      (bytes b ((xs.drop off).take n) ⋆ bytes (b + BitVec.ofNat 64 n) (xs.drop (off + n))) := by
+  have hlen : ((xs.drop off).take n).length = n :=
+    List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hle)
+  have hcat : (xs.drop off).take n ++ xs.drop (off + n) = xs.drop off := by
+    rw [← List.drop_drop]; exact List.take_append_drop n (xs.drop off)
+  have hmem := Mem.At_append_sep ((xs.drop off).take n) (xs.drop (off + n)) b (by
+    rw [← List.length_append, hcat, List.length_drop]
+    exact Nat.le_trans (Nat.sub_le _ _) hfit)
+  calc bytes b (xs.drop off)
+      = bytes b ((xs.drop off).take n ++ xs.drop (off + n)) := by rw [hcat]
+    _ = (bytes b ((xs.drop off).take n) ⋆ bytes (b + BitVec.ofNat 64 n) (xs.drop (off + n))) := by
+        change Eq (((xs.drop off).take n ++ xs.drop (off + n)).At b) = _
+        rw [hmem, hlen]; rfl
+
 public section
 
 /-- Decidable scalar carve condition matching `vibesatWasmCarveCond` (`1048576 ≤ wlen` +
@@ -81,22 +151,34 @@ theorem vibesatCarveGeom_of_ge {wlen : Nat} (h1m : 1048576 ≤ wlen) :
   have hvm := vibesatVmBaseOff_bounds h1m
   have hwb : vibesatWasmBytes wlen ≤ max 524288 (wlen / 4) := by
     unfold vibesatWasmBytes
-    have hd : ((wlen / 4) / 65536) * 65536 ≤ wlen / 4 := by
-      have := Nat.mul_div_le (wlen / 4) 65536; omega
     exact Nat.le_trans (Nat.min_le_right _ _)
-      (Nat.max_le.mpr ⟨Nat.le_max_left _ _, Nat.le_trans hd (Nat.le_max_right _ _)⟩)
-  have h1 : 68992 + vibesatWasmBytes wlen < vibesatVmBaseOff wlen := by omega
+      (Nat.max_le.mpr ⟨Nat.le_max_left _ _,
+        Nat.le_trans (nat_mul_div_le_self (wlen / 4) 65536) (Nat.le_max_right _ _)⟩)
+  have hlt_max : 68992 + max 524288 (wlen / 4) + 63 < wlen := by
+    by_cases hm : 524288 ≤ wlen / 4
+    · rw [Nat.max_eq_right hm]
+      have hq : 262144 ≤ wlen / 4 := Nat.div_le_div_right (c := 4) h1m
+      have h3q : 69055 < 3 * (wlen / 4) :=
+        Nat.lt_of_lt_of_le (by decide : 69055 < 3 * 262144) (Nat.mul_le_mul_left 3 hq)
+      have h4q : 3 * (wlen / 4) + wlen / 4 ≤ wlen := by
+        rw [← Nat.succ_mul]; exact Nat.mul_div_le wlen 4
+      rw [Nat.add_right_comm]
+      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right h3q _) h4q
+    · rw [Nat.max_eq_left (Nat.le_of_lt (Nat.lt_of_not_ge hm))]
+      exact Nat.lt_of_lt_of_le (by decide : 68992 + 524288 + 63 < 1048576) h1m
+  have h1 : 68992 + vibesatWasmBytes wlen < vibesatVmBaseOff wlen :=
+    Nat.lt_of_lt_of_le
+      (Nat.lt_sub_of_add_lt
+        (Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add_left hwb _) _) hlt_max))
+      hvm.2.1
   have h2 : 68992 ≤ vibesatWasmMemOff wlen := by
     unfold vibesatWasmMemOff
-    have h68 : (68992 : Nat) = 4312 * 16 := by decide
-    have hd : 4312 ≤ (vibesatVmBaseOff wlen - vibesatWasmBytes wlen) / 16 :=
-      Nat.le_div_iff_mul_le (by decide) |>.mpr (by omega)
-    have hm := Nat.mul_le_mul_right 16 hd
-    omega
-  have h3 : vibesatWasmMemOff wlen + vibesatWasmBytes wlen ≤ vibesatVmBaseOff wlen := by
-    unfold vibesatWasmMemOff
-    have := Nat.mul_div_le (vibesatVmBaseOff wlen - vibesatWasmBytes wlen) 16
-    omega
+    exact Nat.mul_le_mul_right 16
+      ((Nat.le_div_iff_mul_le (by decide : 0 < 16)).mpr
+        (Nat.le_sub_of_add_le (a := 4312 * 16) (Nat.le_of_lt h1)))
+  have h3 : vibesatWasmMemOff wlen + vibesatWasmBytes wlen ≤ vibesatVmBaseOff wlen :=
+    Nat.add_le_of_le_sub (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_of_lt h1))
+      (nat_mul_div_le_self (vibesatVmBaseOff wlen - vibesatWasmBytes wlen) 16)
   exact ⟨h1, h2, h3⟩
 
 theorem vibesatCarveCondBool_true_iff {cnfBytes : List UInt8} {wlen : Nat} :
@@ -141,17 +223,17 @@ private theorem testBit_pow2_sub_one (k i : Nat) :
   induction k generalizing i with
   | zero => simp
   | succ k ih =>
-    have hp : 2 ^ k ≥ 1 := Nat.one_le_two_pow
     have hpow : 2 ^ (k + 1) - 1 = 2 * (2 ^ k - 1) + 1 := by
-      rw [Nat.pow_succ]; omega
+      calc 2 ^ (k + 1) - 1 = 2 * (2 ^ k - 1 + 1) - 1 := by
+            rw [Nat.pow_succ', Nat.sub_add_cancel Nat.one_le_two_pow]
+        _ = 2 * (2 ^ k - 1) + 1 := by rw [Nat.mul_add, Nat.mul_one]; rfl
     rw [hpow]
     cases i with
     | zero =>
-      rw [Nat.testBit_zero]
-      simp [Nat.add_mod]
+      rw [Nat.testBit_zero, Nat.add_mod, Nat.mul_mod_right]; rfl
     | succ i =>
-      rw [Nat.testBit_succ, show (2 * (2 ^ k - 1) + 1) / 2 = 2 ^ k - 1 by omega, ih i]
-      simp [Nat.succ_lt_succ_iff]
+      rw [Nat.testBit_succ, Nat.mul_add_div (by decide : 0 < 2), Nat.add_zero, ih i,
+        decide_eq_decide.mpr Nat.succ_lt_succ_iff]
 
 private theorem bv64_and_not_pow2_sub_one {k : Nat} (_hk : k ≤ 16) (x : BitVec 64) :
     x &&& ~~~(BitVec.ofNat 64 (2 ^ k - 1)) = BitVec.ofNat 64 ((x.toNat / 2 ^ k) * 2 ^ k) := by
@@ -164,9 +246,11 @@ private theorem bv64_and_not_pow2_sub_one {k : Nat} (_hk : k ≤ 16) (x : BitVec
     rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]]
   rw [Nat.testBit_shiftLeft]
   by_cases hik : i < k
-  · simp [hik, show ¬(k ≤ i) by omega]
-  · have hki : k ≤ i := by omega
-    simp [decide_eq_false hik, decide_eq_true hki, Nat.testBit_shiftRight, Nat.add_sub_of_le hki]
+  · rw [decide_eq_true hik, decide_eq_false (Nat.not_le_of_gt hik),
+      Bool.and_true, Bool.not_true, Bool.and_false, Bool.false_and, Bool.and_false]
+  · have hki : k ≤ i := Nat.le_of_not_lt hik
+    rw [decide_eq_false hik, decide_eq_true hki, Nat.testBit_shiftRight, Nat.add_sub_of_le hki,
+      Bool.and_false, Bool.not_false, Bool.and_true, Bool.true_and, Bool.true_and]
     rfl
 
 theorem carve_geom_bv64 {workPtr : BitVec 64} {wlen : Nat}
@@ -185,31 +269,24 @@ theorem carve_geom_bv64 {workPtr : BitVec 64} {wlen : Nat}
     wasmBytes = BitVec.ofNat 64 (vibesatWasmBytes wlen) ∧
     wasmMem = workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen) := by
   intro base avail vmCtx mem0 wasmBytes wasmMem
-  have hav : avail.toNat = wlen := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hba_lt : base.toNat + avail.toNat < 2 ^ 64 := by rw [hav]; exact hwfit
-  have hba_nat : (base + avail).toNat = workPtr.toNat + wlen := by
-    rw [BitVec.toNat_add, hav, Nat.mod_eq_of_lt hwfit]
+  have hw_lt : wlen < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hwfit
+  have hav : avail.toNat = wlen := bv64_ofNat_toNat hw_lt
+  have hba_nat : (base + avail).toNat = workPtr.toNat + wlen := bv64_add_ofNat_toNat hwfit
+  have h32_le : 32 ≤ wlen := Nat.le_trans (by decide : 32 ≤ 1048576) h1m
   have hsub32 : ((base + avail) - 32#64).toNat = workPtr.toNat + (wlen - 32) := by
-    have hle : (32#64 : BitVec 64) ≤ base + avail := by
-      rw [BitVec.le_def, hba_nat, show (32#64 : BitVec 64).toNat = 32 from rfl]; omega
-    rw [BitVec.toNat_sub_of_le hle, hba_nat, show (32#64 : BitVec 64).toNat = 32 from rfl]
-    omega
+    rw [bv64_sub_toNat_of_le (by rw [hba_nat]; exact Nat.le_trans h32_le (Nat.le_add_left _ _)),
+      hba_nat]
+    exact Nat.add_sub_assoc h32_le workPtr.toNat
+  have hvm_b := vibesatVmBaseOff_bounds h1m
+  have hvm_le_w : vibesatVmBaseOff wlen ≤ wlen := Nat.le_trans (Nat.le_add_right _ 32) hvm_b.2.2.1
+  have hvm_fit : workPtr.toNat + vibesatVmBaseOff wlen < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hvm_le_w _) hwfit
   have hvm_eq : vmCtx = workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen) := by
     have hm := bv64_and_not_pow2_sub_one (k := 5) (by decide) ((base + avail) - 32#64)
     rw [show (2 ^ 5 : Nat) = 32 by decide] at hm
     change vmCtx = _ at hm
-    rw [hm, hsub32]
-    have hdiv32 : (workPtr.toNat + (wlen - 32)) / 32 * 32 =
-        workPtr.toNat + vibesatVmBaseOff wlen := by
-      unfold vibesatVmBaseOff
-      have hadd : workPtr.toNat + (wlen - 32) = 32 * (workPtr.toNat / 32) + (wlen - 32) := by omega
-      rw [hadd, Nat.mul_add_div (by decide), Nat.add_mul, Nat.mul_comm _ 32]
-      omega
-    rw [hdiv32]
-    apply BitVec.eq_of_toNat_eq
-    have hvm_b := vibesatVmBaseOff_bounds h1m
-    rw [BitVec.toNat_ofNat, BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [hm, hsub32, div_mul_add_of_mod0 (by decide) (mod_dvd_zero (m := 2) (n := 32) hdiv64)]
+    exact bv64_ofNat_add_eq hvm_fit
   have hshr : (avail >>> BitVec.signExtend 64 2#32).toNat = wlen / 4 := by
     rw [show (BitVec.signExtend 64 2#32 : BitVec 64) = 2#64 from by decide,
       show avail >>> (2#64 : BitVec 64) = avail >>> (2 : Nat) from rfl,
@@ -220,66 +297,49 @@ theorem carve_geom_bv64 {workPtr : BitVec 64} {wlen : Nat}
     change mem0 = _ at hm
     rw [show (2 ^ 16 : Nat) = 65536 by decide, hshr] at hm
     exact hm
+  have hmem0_le : ((wlen / 4) / 65536) * 65536 ≤ wlen :=
+    Nat.le_trans (nat_mul_div_le_self (wlen / 4) 65536) (Nat.div_le_self wlen 4)
   have hmem0_nat : mem0.toNat = ((wlen / 4) / 65536) * 65536 := by
-    rw [hmem0_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-      have := Nat.mul_div_le (wlen / 4) 65536; omega)]
+    rw [hmem0_eq]; exact bv64_ofNat_toNat (Nat.lt_of_le_of_lt hmem0_le hw_lt)
   have hwb_eq : wasmBytes = BitVec.ofNat 64 (vibesatWasmBytes wlen) := by
-    dsimp only [wasmBytes]
-    unfold vibesatWasmBytes
+    dsimp only [wasmBytes]; unfold vibesatWasmBytes
     by_cases h1 : mem0 < 524288#64
     · have h1' : ((wlen / 4) / 65536) * 65536 < 524288 := by
-        rw [BitVec.lt_def, hmem0_nat, show (524288#64 : BitVec 64).toNat = 524288 from by decide]
-          at h1
-        exact h1
-      simp only [h1, ↓reduceIte, show min 16777216 (max 524288 (((wlen / 4) / 65536) * 65536)) =
-        524288 by omega]
+        rw [BitVec.lt_def, hmem0_nat] at h1; exact h1
+      rw [ite_eq_left h1, Nat.max_eq_left (Nat.le_of_lt h1'), Nat.min_eq_right (by decide)]
     · have h1' : 524288 ≤ ((wlen / 4) / 65536) * 65536 := by
-        rw [BitVec.lt_def, hmem0_nat, show (524288#64 : BitVec 64).toNat = 524288 from by decide]
-          at h1
-        omega
-      simp only [h1, ↓reduceIte]
+        rw [BitVec.lt_def, hmem0_nat] at h1; exact Nat.le_of_not_lt h1
+      rw [ite_eq_right h1, Nat.max_eq_right h1']
       by_cases h2 : 16777216#64 < mem0
       · have h2' : 16777216 < ((wlen / 4) / 65536) * 65536 := by
-          rw [BitVec.lt_def, hmem0_nat,
-            show (16777216#64 : BitVec 64).toNat = 16777216 from by decide] at h2
-          exact h2
-        simp only [h2, ↓reduceIte,
-          show min 16777216 (max 524288 (((wlen / 4) / 65536) * 65536)) = 16777216 by omega]
+          rw [BitVec.lt_def, hmem0_nat] at h2; exact h2
+        rw [ite_eq_left h2, Nat.min_eq_left (Nat.le_of_lt h2')]
       · have h2' : ((wlen / 4) / 65536) * 65536 ≤ 16777216 := by
-          rw [BitVec.lt_def, hmem0_nat,
-            show (16777216#64 : BitVec 64).toNat = 16777216 from by decide] at h2
-          omega
-        simp only [h2, ↓reduceIte,
-          show min 16777216 (max 524288 (((wlen / 4) / 65536) * 65536)) =
-            ((wlen / 4) / 65536) * 65536 by omega]
-        exact hmem0_eq
+          rw [BitVec.lt_def, hmem0_nat] at h2; exact Nat.le_of_not_lt h2
+        rw [ite_eq_right h2, Nat.min_eq_right h2']; exact hmem0_eq
   have hwm_eq : wasmMem = workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen) := by
     have hm := bv64_and_not_pow2_sub_one (k := 4) (by decide) (vmCtx - wasmBytes)
     change wasmMem = _ at hm
     rw [show (2 ^ 4 : Nat) = 16 by decide] at hm
-    have hvm_b := vibesatVmBaseOff_bounds h1m
     have hwb_b := vibesatWasmBytes_bounds wlen
     have hg := vibesatCarveGeom_of_ge h1m
     have hvm_nat : vmCtx.toNat = workPtr.toNat + vibesatVmBaseOff wlen := by
-      rw [hvm_eq, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
+      rw [hvm_eq]; exact bv64_add_ofNat_toNat hvm_fit
+    have hwb_le_vm : vibesatWasmBytes wlen ≤ vibesatVmBaseOff wlen :=
+      Nat.le_trans (Nat.le_add_left _ _) (Nat.le_of_lt hg.1)
     have hwb_nat : wasmBytes.toNat = vibesatWasmBytes wlen := by
-      rw [hwb_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hle : wasmBytes ≤ vmCtx := by rw [BitVec.le_def, hwb_nat, hvm_nat]; omega
+      rw [hwb_eq]; exact bv64_ofNat_toNat (Nat.lt_of_le_of_lt hwb_b.2 (by decide))
     have hsub_nat : (vmCtx - wasmBytes).toNat =
         workPtr.toNat + (vibesatVmBaseOff wlen - vibesatWasmBytes wlen) := by
-      rw [BitVec.toNat_sub_of_le hle, hvm_nat, hwb_nat]; omega
-    have hdiv16 : (workPtr.toNat + (vibesatVmBaseOff wlen - vibesatWasmBytes wlen)) / 16 * 16 =
-        workPtr.toNat + vibesatWasmMemOff wlen := by
-      unfold vibesatWasmMemOff
-      have hadd : workPtr.toNat + (vibesatVmBaseOff wlen - vibesatWasmBytes wlen) =
-          16 * (workPtr.toNat / 16) + (vibesatVmBaseOff wlen - vibesatWasmBytes wlen) := by omega
-      rw [hadd, Nat.mul_add_div (by decide), Nat.add_mul, Nat.mul_comm _ 16]
-      omega
-    rw [hm, hsub_nat, hdiv16]
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      rw [bv64_sub_toNat_of_le
+        (by rw [hwb_nat, hvm_nat]; exact Nat.le_trans hwb_le_vm (Nat.le_add_left _ _)),
+        hvm_nat, hwb_nat]
+      exact Nat.add_sub_assoc hwb_le_vm workPtr.toNat
+    have hwm_fit : workPtr.toNat + vibesatWasmMemOff wlen < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt
+        (Nat.add_le_add_left (Nat.le_trans (Nat.le_add_right _ _) hg.2.2) _) hvm_fit
+    rw [hm, hsub_nat, div_mul_add_of_mod0 (by decide) (mod_dvd_zero (m := 4) (n := 16) hdiv64)]
+    exact bv64_ofNat_add_eq hwm_fit
   exact ⟨hvm_eq, hwb_eq, hwm_eq⟩
 
 @[expose] def spliceBytes (xs : List UInt8) (off : Nat) (patch : List UInt8) : List UInt8 :=
@@ -288,33 +348,35 @@ theorem carve_geom_bv64 {workPtr : BitVec 64} {wlen : Nat}
 theorem spliceBytes_length {xs patch : List UInt8} {off : Nat}
     (hle : off + patch.length ≤ xs.length) :
     (spliceBytes xs off patch).length = xs.length := by
-  simp only [spliceBytes, List.length_append, List.length_take, List.length_drop]
-  omega
+  have ho : off ≤ xs.length := Nat.le_trans (Nat.le_add_right _ _) hle
+  simp only [spliceBytes, List.length_append, List.length_take_of_le ho, List.length_drop]
+  exact Nat.add_sub_of_le hle
 
 theorem spliceBytes_get?_lt {xs patch : List UInt8} {off i : Nat}
     (ho : off ≤ xs.length) (hi : i < off) :
     (spliceBytes xs off patch)[i]? = xs[i]? := by
   have htk : (xs.take off).length = off := List.length_take_of_le ho
   dsimp only [spliceBytes]
-  rw [List.getElem?_append_left (by rw [List.length_append, htk]; omega),
-    List.getElem?_append_left (by omega), List.getElem?_take_of_lt hi]
+  rw [List.getElem?_append_left
+    (by rw [List.length_append, htk]; exact Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)),
+    List.getElem?_append_left (by rw [htk]; exact hi), List.getElem?_take_of_lt hi]
 
 theorem spliceBytes_get?_mid {xs patch : List UInt8} {off i : Nat}
     (ho : off ≤ xs.length) (h1 : off ≤ i) (h2 : i < off + patch.length) :
     (spliceBytes xs off patch)[i]? = patch[i - off]? := by
   have htk : (xs.take off).length = off := List.length_take_of_le ho
   dsimp only [spliceBytes]
-  rw [List.getElem?_append_left (by rw [List.length_append, htk]; omega),
-    List.getElem?_append_right (by omega), htk]
+  rw [List.getElem?_append_left (by rw [List.length_append, htk]; exact h2),
+    List.getElem?_append_right (by rw [htk]; exact h1), htk]
 
 theorem spliceBytes_get?_ge {xs patch : List UInt8} {off i : Nat}
     (ho : off + patch.length ≤ xs.length) (hge : off + patch.length ≤ i) :
     (spliceBytes xs off patch)[i]? = xs[i]? := by
-  have htk : (xs.take off).length = off := List.length_take_of_le (by omega)
+  have htk : (xs.take off).length = off :=
+    List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ _) ho)
   dsimp only [spliceBytes]
-  rw [List.getElem?_append_right (by rw [List.length_append, htk]; omega),
-    List.length_append, htk, List.getElem?_drop,
-    show off + patch.length + (i - (off + patch.length)) = i by omega]
+  rw [List.getElem?_append_right (by rw [List.length_append, htk]; exact hge),
+    List.length_append, htk, List.getElem?_drop, Nat.add_sub_of_le hge]
 
 theorem bytes_append_sep_bnd {b1 : BitVec 64} {xs ys : List UInt8} {n : Nat}
     (hxs : xs.length = n) (hfit : xs.length + ys.length ≤ 2 ^ 64) :
@@ -329,13 +391,14 @@ theorem spliceBytes_sep {b : BitVec 64} {xs patch : List UInt8} {off : Nat}
       (bytes b (xs.take off) ⋆
         bytes (b + BitVec.ofNat 64 off) patch ⋆
         bytes (b + BitVec.ofNat 64 (off + patch.length)) (xs.drop (off + patch.length))) := by
-  have h1 : (xs.take off).length = off := List.length_take_of_le (by omega)
+  have h1 : (xs.take off).length = off :=
+    List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ _) hle)
   have h2 : (xs.take off ++ patch).length = off + patch.length := by
     rw [List.length_append, h1]
-  have h3 : (xs.drop (off + patch.length)).length = xs.length - (off + patch.length) :=
-    List.length_drop
+  have hxs_le : xs.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit)
   dsimp only [spliceBytes]
-  rw [bytes_append_sep_bnd h2 (by omega), bytes_append_sep_bnd h1 (by omega), sep_assoc]
+  rw [bytes_append_sep_bnd h2 (by rw [h2, List.length_drop, Nat.add_sub_of_le hle]; exact hxs_le),
+    bytes_append_sep_bnd h1 (by rw [h1]; exact Nat.le_trans hle hxs_le), sep_assoc]
 
 theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
     {cnfBytes wInit wPre : List UInt8} {ka : Nat}
@@ -370,7 +433,8 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
   intro carve wCanon m₂
   have hwfit := hbuf.work_fit
   have hw_len : wCanon.length = wInit.length := by
-    rw [show wCanon = _ from rfl, List.length_append, hwpre_l, List.length_drop]; omega
+    rw [show wCanon = _ from rfl, List.length_append, hwpre_l, List.length_drop]
+    exact Nat.add_sub_of_le hle
   have hdj_m : (cnfBytes.At inPtr).inter (wCanon.At workPtr) = ∅ :=
     bytes_At_inter_empty hbuf.in_fit (hw_len ▸ hwfit) (hw_len ▸ hdj)
   have hm_sep : (bytes inPtr cnfBytes ⋆ bytes workPtr wCanon) m₂ :=
@@ -378,14 +442,12 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
   cases hc : carve
   · simp only [Bool.false_eq_true, ↓reduceIte, WasmMemInv, sep_emp, Solver.solveBytesMem]
     exact sep_mono_r (fun _ h => ⟨wCanon, hw_len, h.symm⟩) hm_sep
-  · have hlt : ka < wInit.length := by simpa [carve] using hc
-    rcases hcarve_true hlt with ⟨hsh, hka_eq, hz_eq, hvm_eq⟩
+  · have hlt : ka < wInit.length := decide_eq_true_eq.mp hc
+    rcases hcarve_true hlt with ⟨hsh, hka_eq, _, hvm_eq⟩
     have hs := hsh.2 rfl
     have hg := vibesatCarveGeom_of_ge hs.1
     have hvm := vibesatVmBaseOff_bounds hs.1
     have hwb_b := vibesatWasmBytes_bounds wInit.length
-    have hwo_le : vibesatWasmMemOff wInit.length + vibesatWasmBytes wInit.length ≤
-        vibesatVmBaseOff wInit.length := hg.2.2
     simp only [↓reduceIte, WasmMemInv, Solver.solveBytesMem]
     refine ⟨Nat.le_refl _, ?_⟩
     let offW := vibesatWasmMemOff wInit.length
@@ -394,117 +456,65 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
     let b2 := workPtr + BitVec.ofNat 64 offW
     let b3 := b2 + BitVec.ofNat 64 wb
     let vmCtx := workPtr + BitVec.ofNat 64 offV
-    have hdrop_eq : wCanon.drop offW = wInit.drop offW := by
-      have hsub_l : wPre.length = offW := by rw [hwpre_l, hka_eq]
-      dsimp only [wCanon]
-      rw [← hsub_l, List.drop_append_of_le_length (Nat.le_refl _),
-        List.drop_of_length_le (Nat.le_refl _), List.nil_append, show wPre.length = ka from hwpre_l]
-    have hwa_len : (wCanon.take offW).length = offW :=
-      List.length_take_of_le (by rw [hw_len]; omega)
-    have hsplit_all : wCanon =
-        wCanon.take offW ++
-        (List.replicate 16384 0 ++
-         ((wInit.drop (offW + 16384)).take (wb - 16384) ++
-          ((wInit.drop (offW + wb)).take (offV - (offW + wb)) ++
-           ((wInit.drop offV).take 24 ++
-            wInit.drop (offV + 24))))) := by
-      have hd16 : (wInit.drop offW).take 16384 = List.replicate 16384 0 := by
-        rw [show offW = ka from hka_eq.symm]; exact hz_eq
-      have e4 : (wInit.drop offV).take 24 ++ wInit.drop (offV + 24) = wInit.drop offV := by
-        simpa [List.drop_drop] using List.take_append_drop 24 (wInit.drop offV)
-      have e3 : (wInit.drop (offW + wb)).take (offV - (offW + wb)) ++ wInit.drop offV =
-          wInit.drop (offW + wb) := by
-        simpa [List.drop_drop, show offW + wb + (offV - (offW + wb)) = offV by omega] using
-          List.take_append_drop (offV - (offW + wb)) (wInit.drop (offW + wb))
-      have e2 : (wInit.drop (offW + 16384)).take (wb - 16384) ++ wInit.drop (offW + wb) =
-          wInit.drop (offW + 16384) := by
-        simpa [List.drop_drop, show offW + 16384 + (wb - 16384) = offW + wb by omega] using
-          List.take_append_drop (wb - 16384) (wInit.drop (offW + 16384))
-      have e1 : List.replicate 16384 0 ++ wInit.drop (offW + 16384) = wInit.drop offW := by
-        rw [← hd16]; simpa [List.drop_drop] using List.take_append_drop 16384 (wInit.drop offW)
-      have hfull := List.take_append_drop offW wCanon
-      rw [hdrop_eq, ← e1, ← e2, ← e3, ← e4] at hfull
-      exact hfull.symm
-    have hsplit_len2 : (List.replicate 16384 (0 : UInt8)).length = 16384 := List.length_replicate
-    have hsplit_len3 : ((wInit.drop (offW + 16384)).take (wb - 16384)).length = wb - 16384 :=
-      List.length_take_of_le (by rw [List.length_drop]; omega)
-    have hsplit_len4 : ((wInit.drop (offW + wb)).take (offV - (offW + wb))).length =
-        offV - (offW + wb) :=
-      List.length_take_of_le (by rw [List.length_drop]; omega)
-    have hsplit_len5 : ((wInit.drop offV).take 24).length = 24 :=
-      List.length_take_of_le (by rw [List.length_drop]; omega)
-    rw [hsplit_all] at hm_sep
-    rw [bytes_append_sep_bnd hwa_len (by
-        simp only [List.length_append, hsplit_len2, hsplit_len3, hsplit_len4, hsplit_len5,
-          List.length_drop]; omega)] at hm_sep
-    rw [bytes_append_sep_bnd hsplit_len2 (by
-        simp only [List.length_append, hsplit_len3, hsplit_len4, hsplit_len5,
-          List.length_drop]; omega)] at hm_sep
-    rw [bytes_append_sep_bnd hsplit_len3 (by
-        simp only [List.length_append, hsplit_len4, hsplit_len5, List.length_drop]
-        omega)] at hm_sep
-    rw [bytes_append_sep_bnd hsplit_len4 (by
-        simp only [List.length_append, hsplit_len5, List.length_drop]; omega)] at hm_sep
-    rw [bytes_append_sep_bnd hsplit_len5 (by rw [List.length_drop]; omega)] at hm_sep
-    simp only [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
-      show offW + 16384 + (wb - 16384) = offW + wb by omega,
-      show offW + wb + (offV - (offW + wb)) = offV by omega] at hm_sep
+    have hwo_le : offW + wb ≤ offV := hg.2.2
+    have hoffV24_le : offV + 24 ≤ wInit.length :=
+      Nat.le_trans (Nat.add_le_add_left (by decide : 24 ≤ 32) offV) hvm.2.2.1
+    have hoffV_le : offV ≤ wInit.length := Nat.le_trans (Nat.le_add_right _ _) hoffV24_le
+    have hoffW_wb_le : offW + wb ≤ wInit.length := Nat.le_trans hwo_le hoffV_le
+    have hw_le264 : wInit.length ≤ 2 ^ 64 :=
+      Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hwfit)
+    have heq_v : offW + wb + (offV - (offW + wb)) = offV := Nat.add_sub_of_le hwo_le
+    have hwpre_offW : wPre.length = offW := hwpre_l.trans hka_eq
+    have hsplit1 : bytes workPtr wCanon = (bytes workPtr wPre ⋆ bytes b2 (wInit.drop offW)) := by
+      dsimp only [wCanon, b2, offW]
+      rw [← hka_eq]
+      exact bytes_append_sep_bnd hwpre_l (by rw [← List.length_append, hw_len]; exact hw_le264)
+    have hsplit2 : bytes b2 (wInit.drop offW) =
+        (bytes b2 ((wInit.drop offW).take wb) ⋆ bytes b3 (wInit.drop (offW + wb))) :=
+      bytes_drop_split hoffW_wb_le hw_le264
+    have hb3_gap : b3 + BitVec.ofNat 64 (offV - (offW + wb)) = vmCtx := by
+      dsimp only [b3, b2, vmCtx]
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
+        ← Nat.add_assoc, heq_v]
+    have hsplit3 : bytes b3 (wInit.drop (offW + wb)) =
+        (bytes b3 ((wInit.drop (offW + wb)).take (offV - (offW + wb))) ⋆
+         bytes vmCtx (wInit.drop offV)) := by
+      have h := bytes_drop_split (b := b3) (xs := wInit) (off := offW + wb)
+        (n := offV - (offW + wb)) (by rw [heq_v]; exact hoffV_le) hw_le264
+      rw [hb3_gap, heq_v] at h; exact h
+    have hsplit4 : bytes vmCtx (wInit.drop offV) =
+        (bytes vmCtx ((wInit.drop offV).take 24) ⋆
+          bytes (vmCtx + 24#64) (wInit.drop (offV + 24))) :=
+      bytes_drop_split hoffV24_le hw_le264
     have hvm_cells :
-        Eq (((wInit.drop offV).take 24).At vmCtx) =
+        bytes vmCtx ((wInit.drop offV).take 24) =
           (cell64 vmCtx b2 ⋆ cell64 (vmCtx + 8#64) (BitVec.ofNat 64 wb) ⋆
             cell64 (vmCtx + 16#64) (BitVec.ofNat 64 wb)) := by
+      have hwb_toInt : (BitVec.ofNat 64 wb).toInt = (wb : Int) :=
+        bv64_ofNat_toInt (Nat.lt_of_le_of_lt hwb_b.2 (by decide))
       have hvm' : (wInit.drop offV).take 24 =
           Int.toBytes 8 b2.toInt ++ Int.toBytes 8 (BitVec.ofNat 64 wb).toInt ++
           Int.toBytes 8 (BitVec.ofNat 64 wb).toInt := by
-        have hwb_toInt : (BitVec.ofNat 64 wb).toInt = (wb : Int) := by
-          unfold BitVec.toInt
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          split <;> omega
         rw [hvm_eq, hka_eq, hwb_toInt]
-      rw [hvm', Mem.At_append_sep _ _ vmCtx (by simp [Int.toBytes_length]),
-        Mem.At_append_sep _ _ vmCtx (by simp [Int.toBytes_length])]
-      simp only [List.length_append, Int.toBytes_length]
-      rw [show vmCtx + BitVec.ofNat 64 (8 + 8) = vmCtx + 16#64 from rfl]
+      change Eq (((wInit.drop offV).take 24).At vmCtx) = _
+      rw [hvm', Mem.At_append_sep _ _ vmCtx (by
+          rw [List.length_append, Int.toBytes_length, Int.toBytes_length]; decide),
+        Mem.At_append_sep _ _ vmCtx (by
+          rw [Int.toBytes_length, Int.toBytes_length]; decide),
+        List.length_append, Int.toBytes_length, Int.toBytes_length]
       rfl
-    have h2 : (bytes inPtr cnfBytes ⋆
-        (Eq ((wCanon.take offW).At workPtr) ⋆
-         Eq ((List.replicate 16384 0).At b2) ⋆
-         Eq (((wInit.drop (offW + 16384)).take (wb - 16384)).At (b2 + 16384#64)) ⋆
-         Eq (((wInit.drop (offW + wb)).take (offV - (offW + wb))).At b3) ⋆
-         Eq (((wInit.drop offV).take 24).At vmCtx) ⋆
-         Eq ((wInit.drop (offV + 24)).At (vmCtx + 24#64)))) m₂ := by
-      have hsub1 : workPtr + BitVec.ofNat 64 offW = b2 := rfl
-      have hsub2 : workPtr + BitVec.ofNat 64 (offW + 16384) = b2 + 16384#64 :=
-        (LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr offW 16384).symm
-      have hsub3 : workPtr + BitVec.ofNat 64 (offW + wb) = b3 :=
-        (LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr offW wb).symm
-      have hsub4 : workPtr + BitVec.ofNat 64 offV = vmCtx := rfl
-      have hsub5 : workPtr + BitVec.ofNat 64 (offV + 24) = vmCtx + 24#64 :=
-        (LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr offV 24).symm
-      rw [hsub1, hsub2, hsub3, hsub4, hsub5] at hm_sep; fperm! hm_sep
-    rw [hvm_cells] at h2
+    rw [hsplit1, hsplit2, hsplit3, hsplit4, hvm_cells] at hm_sep
     have hAt : ∀ {a : BitVec 64} {bs : List UInt8} {n : Nat},
-        bs.length = n → ∀ {m}, Eq (bs.At a) m → region a n m :=
+        bs.length = n → ∀ {m}, bytes a bs m → region a n m :=
       fun hl _ h => ⟨_, hl, h.symm⟩
-    fsep_apply [hAt hwa_len, hAt hsplit_len2, hAt hsplit_len3, hAt hsplit_len4,
-      hAt List.length_drop] at h2
-    have h_wb_eq : (BitVec.ofNat 64 wb).toNat = wb := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hreg_all :
-        (cell64 vmCtx b2 ⋆ cell64 (vmCtx + 8#64) (BitVec.ofNat 64 wb) ⋆
-         cell64 (vmCtx + 16#64) (BitVec.ofNat 64 wb) ⋆
-         region b2 16384 ⋆ region (b2 + 16384#64) (wb - 16384) ⋆
-         bytes inPtr cnfBytes ⋆ region workPtr offW ⋆
-         region b3 (offV - (offW + wb)) ⋆
-         region (vmCtx + 24#64) (wInit.length - (offV + 24))) m₂ := fperm!% h2
-    have hsplit_wb : region b2 wb = (region b2 16384 ⋆ region (b2 + 16384#64) (wb - 16384)) := by
-      have hr := region_split (a := b2) (n1 := 16384) (n2 := wb - 16384) (by
-        have hb2_nat : b2.toNat = workPtr.toNat + offW := by
-          dsimp only [b2]; rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-        omega)
-      rwa [show 16384 + (wb - 16384) = wb by omega] at hr
-    rw [h_wb_eq, hsplit_wb]
+    have hlen_wb : ((wInit.drop offW).take wb).length = wb :=
+      List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hoffW_wb_le)
+    have hlen_gap : ((wInit.drop (offW + wb)).take (offV - (offW + wb))).length =
+        offV - (offW + wb) :=
+      List.length_take_of_le
+        (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' (heq_v.symm ▸ hoffV_le))
+    fsep_apply [hAt hwpre_offW, hAt hlen_wb, hAt hlen_gap, hAt List.length_drop] at hm_sep
+    rw [bv64_ofNat_toNat (Nat.lt_of_le_of_lt hwb_b.2 (by decide))]
     have hfun : (fun hm =>
         (bytes inPtr cnfBytes ⋆ region workPtr offW ⋆
           (region b3 (offV - (offW + wb)) ⋆
@@ -512,7 +522,7 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
         (bytes inPtr cnfBytes ⋆ region workPtr offW ⋆
           (region b3 (offV - (offW + wb)) ⋆
            region (vmCtx + 24#64) (wInit.length - (offV + 24)))) := rfl
-    rw [hfun]; fperm! hreg_all
+    rw [hfun]; fperm! hm_sep
 
 theorem fnMem_fixedBytes_bnd {topoMod : Module} :
     Src.Internal.fns[2] ∈ (vibesatLinkedMod topoMod).fns :=
@@ -572,9 +582,7 @@ theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : 
     · exact he
     · exfalso; apply hret
       dsimp only [detOutcome]
-      split
-      · exact absurd ‹_› he
-      · rfl
+      rw [dite_eq_right he]; rfl
   obtain ⟨f_sb, r_sb, m_sb, hrun_sb⟩ := hex
   have hr_sb_eq : r_sb.1 =
       (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm argsW m).1.1 := by
@@ -587,42 +595,22 @@ theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : 
     hModOk.ofModule.wp_mem (fnVibesatSolveBytesWasm_mem (topoMod := topoMod))
       (runEnv_vibesat_call_intro hModOk.nodup (fnVibesatSolveBytesWasm_mem (topoMod := topoMod))
         hrun_sb rfl)
-  unfold Func.wp vibesat_solve_bytes_wasm_body at hwp_sb
-  have hfit_c := hbuf.in_fit; have hfit_w := hbuf.work_fit
-  have hf_ty : Ty.hasFloat i64 = false := rfl
-  have h_if : ∀ {A : Prop}, (if false then False else A) = A := fun {_} => rfl
+  dsimp only [Func.wp, vibesat_solve_bytes_wasm_body] at hwp_sb
   have hfl_b : (fuel == 0#64) = false := beq_false_of_ne hfl0
   have hcb : (inPtr == 0#64) = false := beq_false_of_ne hbuf.inNe0
   have hwb : (workPtr == 0#64) = false := beq_false_of_ne hbuf.workNe0
   have hc_ov : ((~~~(0 : BitVec 64) - inPtr).ult (BitVec.ofNat 64 cnfBytes.length)) = false :=
-    bv64_ugt_sub_allOnes_false inPtr _
-      (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hfit_c)
+    bv64_ugt_sub_allOnes_of_fit hbuf.in_fit
   have hw_ov : ((~~~(0 : BitVec 64) - workPtr).ult (BitVec.ofNat 64 ka)) = false :=
-    bv64_ugt_sub_allOnes_false workPtr _
-      (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hfit_w)
+    bv64_ugt_sub_allOnes_of_fit hbuf.work_fit
   have hpad0 : (8 - (workPtr &&& 7)) &&& 7 = 0 :=
-    bv64_mod8_0 (by have := hbuf.workAlign64; omega)
+    bv64_mod8_0 (mod_dvd_zero (m := 8) (n := 8) hbuf.workAlign64)
   have hka_lt : (BitVec.ofNat 64 ka).ult (0#64 + 3456#64) = false :=
-    bv64_ult_const_false (by omega) (by decide : 3456 < 2 ^ 64) hka
-  repeat (first
-    | rw [LeanQbe.T.op1_eq_mk] at hwp_sb | rw [LeanQbe.T.op2_eq_mk] at hwp_sb
-    | rw [LeanQbe.T.wp_let_cmp_eq] at hwp_sb | rw [LeanQbe.T.wp_let_not_eq] at hwp_sb
-    | rw [LeanQbe.T.wp_let_sub_eq] at hwp_sb | rw [LeanQbe.T.wp_let_and_eq] at hwp_sb
-    | rw [LeanQbe.T.wp_let_add_eq] at hwp_sb | rw [hf_ty, h_if] at hwp_sb | rw [cast_eq] at hwp_sb)
-  dsimp only [LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp, LeanQbe.T.vals_cons,
-    LeanQbe.T.vals_nil, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Ty.hasFloat,
-    Bool.false_eq_true, ite_false, LeanQbe.T.lift1, LeanQbe.T.lift2, LeanQbe.T.liftCmp,
-    LeanQbe.T.CmpOp.evalBits] at hwp_sb
-  have hwp_1 := hwp_sb.2 hfl_b
-  have hwp_2 := hwp_1.2 hcb
-  have hwp_3 := hwp_2.2 hwb
-  have hwp_4 := hwp_3.2 hc_ov
-  have hwp_5 := hwp_4.2 hw_ov
+    bv64_ult_const_false (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hbuf.work_fit)
+      (by decide : 3456 < 2 ^ 64) hka
   have hlt_a : ((BitVec.ofNat 64 ka).ult ((8 - (workPtr &&& 7) &&& 7) + 3456)) = false := by
     rw [hpad0, show (0 : BitVec 64) + 3456 = 3456 from rfl]; exact hka_lt
-  have hwp_6 := hwp_5.2 hlt_a
-  rw [hpad0, show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero _,
-    show BitVec.ofNat 64 ka - (0 : BitVec 64) = BitVec.ofNat 64 ka from BitVec.sub_zero _] at hwp_6
+  have hwp_6 := (((((hwp_sb.2 hfl_b).2 hcb).2 hwb).2 hc_ov).2 hw_ov).2 hlt_a
   obtain ⟨_, _, hcall_iw, hcont_iw, _⟩ := hwp_6
   rcases hcall_iw with ⟨_, fn_iw, f_iw, res_iw, hlu, hrun_iw, hne_iw, hok_iw⟩
   have hlk_iw : lookupFn (vibesatLinkedMod topoMod) "kissat_init_workspace"
@@ -630,6 +618,10 @@ theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : 
     lookupFn_of_mem hModOk.nodup fnMem_initWorkspace_bnd
   rw [hlk_iw] at hlu
   cases hlu
+  dsimp only [vals_cons, vals_nil, Arg.val, lift2, lift1] at hrun_iw
+  rw [hpad0, show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero _,
+    show BitVec.ofNat 64 ka - (0 : BitVec 64) = BitVec.ofNat 64 ka
+      from BitVec.sub_zero _] at hrun_iw
   change interpFn (vibesatLinkedMod topoMod) f_iw fnInitWorkspace _ m = res_iw at hrun_iw
   cases res_iw with
   | outOfFuel => exact absurd rfl hne_iw
@@ -650,12 +642,7 @@ theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : 
     intro hr0
     have hr0' : r_iw = (0#64, ()) := Prod.ext hr0 rfl
     subst hr0'
-    have hcont := hcont_iw (0#64, ()) m_iw hok_iw
-    dsimp only [LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp, LeanQbe.T.vals_cons,
-      LeanQbe.T.vals_nil, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Ty.hasFloat,
-      Bool.false_eq_true, ite_false, LeanQbe.T.liftCmp, LeanQbe.T.CmpOp.evalBits] at hcont
-    have h0 := hcont.1 (by simp)
-    change (0#64, ()) = r_sb at h0
+    have h0 : (0#64, ()) = r_sb := (hcont_iw (0#64, ()) m_iw hok_iw).1 rfl
     rw [← congrArg Prod.fst h0] at hr_sb_eq
     exact hret hr_sb_eq.symm
 
@@ -704,10 +691,11 @@ theorem vibesat_wasm_run_of_inv {wm : WModule} {topoMod : Module} {wf : WFunc}
   have hka_le : ka ≤ wlen := by
     cases hcarve : carve <;> simp only [ka, hcarve, Bool.false_eq_true, ↓reduceIte]
     · exact Nat.le_refl _
-    · have hs := hsh.2 hcarve; have hvm := vibesatVmBaseOff_bounds hs.1; omega
+    · have hs := hsh.2 hcarve; have hvm := vibesatVmBaseOff_bounds hs.1
+      exact Nat.le_trans hs.2.2 (Nat.le_trans (Nat.le_add_right _ 32) hvm.2.2.1)
   have hPre_ka : SolveBytesPre inPtr (BitVec.ofNat 64 cnfBytes.length) workPtr
       (BitVec.ofNat 64 ka) cnfBytes ka :=
-    ⟨rfl, rfl, hbuf.in_fit, by have := hbuf.work_fit; omega⟩
+    ⟨rfl, rfl, hbuf.in_fit, Nat.lt_of_le_of_lt (Nat.add_le_add_left hka_le _) hbuf.work_fit⟩
   have hwp : vibesatFullEnv topoMod "vibesat_solve_bytes_wasm"
       [i64, i64, i64, i64, i64, i64] [i64]
       (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, vmCtx, ()) m
@@ -726,12 +714,11 @@ theorem vibesat_wasm_run_of_inv {wm : WModule} {topoMod : Module} {wf : WFunc}
     · simp only [ka, vmCtx, hcarve, ↓reduceIte] at hm_inv hPre_ka ⊢
       have hb : (workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen) != 0#64) = true := by
         have hs := hsh.2 hcarve; have hvm := vibesatVmBaseOff_bounds hs.1
-        rw [bne_iff_ne]; intro h0
-        have hn := congrArg BitVec.toNat h0
-        have hwfit := hbuf.work_fit
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)] at hn
-        change _ = 0 at hn; omega
+        exact bv64_add_ofNat_ne_zero
+          (Nat.lt_of_lt_of_le (by decide : 0 < 3456) hvm.1)
+          (Nat.lt_of_le_of_lt
+            (Nat.add_le_add_left (Nat.le_trans (Nat.le_add_right _ 32) hvm.2.2.1) _)
+            hbuf.work_fit)
       exact ⟨cnfBytes, vibesatWasmMemOff wlen,
         workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen),
         BitVec.ofNat 64 (vibesatWasmBytes wlen), BitVec.ofNat 64 (vibesatWasmBytes wlen),
