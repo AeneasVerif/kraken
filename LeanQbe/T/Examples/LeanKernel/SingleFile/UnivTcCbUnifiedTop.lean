@@ -473,9 +473,11 @@ theorem sfMaster_real_ad_check_of_bundle {InBound bud env oc lkenv v okV ro Ψ �
 
 /-- **Zero-Algebraic + Meta1 + Meta2 `lk_sf_ad_check` Composition
 (`sfMaster_real_ad_check_of_zeroAlg`):**
-Discharges `hCheck` inside `sfMaster_real_ad_check_of_bundle` directly from `SfZeroAlgMetaInput` +
-`SfZeroAlgRemExt` via `sfCb_lk_tc_check_from_lp0_sound`, requiring only that post-`lk_tc_check`
-diagnostic slots satisfy `SfDiagDropSafe H' H'`! -/
+Discharges `lk_tc_check`'s `SfAssemblyInvLp0` soundness directly from `SfZeroAlgMetaInput` +
+`SfZeroAlgRemExt` via `sfCb_lk_tc_check_from_lp0_sound`, paired with a per-call
+post-`lk_sf_alloc_tc` diagnostic drop-safety refinement `hCheckDiag` (matching
+`SfLp0ReadOnlyTransfer`, NEVER quantifying over unconstrained `SfAssemblyInvLp0` diagnostic
+fields!)! -/
 theorem sfMaster_real_ad_check_of_zeroAlg {InBound budSub bud env lkenv v okV ro Ψ Γrem Hsem Msem}
     {rt pool st envP envVer ctx hooks mrd fuel outErr : BitVec 64}
     {le pad safety oldErr : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
@@ -495,17 +497,45 @@ theorem sfMaster_real_ad_check_of_zeroAlg {InBound budSub bud env lkenv v okV ro
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } :
           SfUnifiedTcCfg InBound bud env (fun _ _ _ _ _ _ => False) lkenv v okV) Ψ Γrem)
-    (hDiag : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64) (H' : LkHeapMap) (Fr : SfAssemblyFrame)
-        (k : Nat) (m' : Mem 64),
-      SfAssemblyInvLp0
-        ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                     tc8Ne := htc8, rtNe := hrtNe },
-           R_env, envPNe := henv } :
-          SfUnifiedTcCfg InBound bud env (fun _ _ _ _ _ _ => False) lkenv v okV)
-        Ψ H' Fr .empty lps k m' →
-      ∃ d1 d2 dn Rd,
-        (cell64 (tc + 80#64) d1 ⋆ cell64 (tc + 88#64) d2 ⋆ cell64 (tc + 96#64) dn ⋆ Rd) m' ∧
-        SfDiagDropSafe H' H' d1 d2 dn)
+    (hCheckDiag : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
+        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
+        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none)
+        (htc8 : tc + 8#64 ≠ 0#64) (k : Nat) (m2 : Mem 64),
+      let cfg : SfUnifiedTcCfg InBound bud env (fun _ _ _ _ _ _ => False) lkenv v okV :=
+        { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                    tc8Ne := htc8, rtNe := hrtNe },
+          R_env, envPNe := henv }
+      let Fr : SfAssemblyFrame :=
+        ⟨⟨A_base.insert tc cap,
+          region (tc + 120#64) (cap - 120) ⋆ cell (t := i32) outErr oldErr ⋆
+          (lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base)⟩,
+         none⟩
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
+       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
+         (if mrd = 0#64 then 4096#64 else mrd)
+         (if fuel = 0#64 then 100000000#64 else fuel)
+         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+       region (tc + 120#64) (cap - 120) ⋆
+       cell (t := i32) outErr oldErr ⋆
+       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
+       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
+      SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2 →
+      sfFullTcEnv Ψ Γrem "lk_tc_check" [i64, i64, i64] [i64] (tc, e, lp, ()) m2
+        (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+          SfAssemblyInvLp0 cfg Ψ H' Fr .empty lps k m' ∧
+          (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+            TcInferPostCastB InBound bud env (fun _ _ _ _ _ _ => False) lkenv lps v H' .empty eE r))
+        (fun _ _ _ _ => False) →
+      sfFullTcEnv Ψ Γrem "lk_tc_check" [i64, i64, i64] [i64] (tc, e, lp, ()) m2
+        (fun (r, ()) m' => ∃ H' H_cl, BorrowStepH S H H_cl ∧
+          SfAssemblyInvLp0Diag cfg Ψ H' H_cl Fr .empty lps k m' ∧
+          (r ≠ 0#64 → FreshOwnedH H H_cl S r ∧
+            TcInferPostCastB InBound bud env (fun _ _ _ _ _ _ => False)
+              lkenv lps v H_cl .empty eE r))
+        (fun _ _ _ _ => False))
     (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
         (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
         (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
@@ -570,14 +600,11 @@ theorem sfMaster_real_ad_check_of_zeroAlg {InBound budSub bud env lkenv v okV ro
     sfMasterTcCbEnv ro Ψ Γrem "lk_sf_ad_check" [i64, i64, i32, i64, i64, i64] [i64]
       (ctx, envP, safety, e, lp, outErr, ()) m Q X := by
   refine sfMaster_real_ad_check_of_bundle hctx hst henv hrtNe hout0 hFrBase hEnter ?_ hm hOomQ hQ
-  intro tc cap _ _ _ _ _ _ htc8 k m2 cfg _ _ hLp0D
+  intro tc cap htc0 htcAl h120 hfit hA0 hCs0Tc htc8 k m2 cfg _ hm2 hLp0D
   have hB := sfZeroAlg_waveEBundle_of_meta cfg Ψ Γrem I (hR tc htc8)
   have hChk := sfCb_lk_tc_check_from_lp0_sound (X := fun _ _ _ _ => False) hB hv hLp0D.1 hfp hSe hd
     hdlp hLvlB
-  exact sfAsmCallSpec_check_mono Ψ (envOr (sfAlgAllCompiledEnv Ψ) Γrem) _ _ _ _
-    (fun _ _ _ _ => False) (fun _ _ _ _ => False) hChk
-    fun (r, ()) m' ⟨H', hbr, hLp0', hr⟩ =>
-      ⟨H', H', hbr, ⟨hLp0', hDiag tc htc8 H' _ k m' hLp0'⟩, hr⟩
+  exact hCheckDiag tc cap htc0 htcAl h120 hfit hA0 hCs0Tc htc8 k m2 hm2 hLp0D hChk
 
 /-- **Master Real Compiled `SF-3b` `lk_sf_ind_is_def_eq` Soundness
 (`sfMaster_ind_is_def_eq_of_compiled`):**
@@ -1128,18 +1155,121 @@ theorem sfMaster_tcSoundOpsBCast_and_addDeclStep_bounded8
      (sfCbWrapperFns.map Fn.name).Nodup) ∧
     (∀ f ∈ sfMasterAll34TargetFns, f ∈ lkSfFullMod.fns) ∧
     (∀ v, SfZeroAlgStructExt (cfgOf v) (Ψ ro)) ∧
-    (∀ v {H S Fr k Δ lpsOld lps e lp eE m0 X0},
-      (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
-      SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lpsOld k m0 →
-      LiveFootprint H S → S e → LiveExprIn H e eE → LiveLpsIn H lp lps →
-      lps = lpsOld → LkExprLevelsBound (fun k => k ≤ 8) bud env lps v eE →
-      Func.wpRoInd ro (sfMasterTcCbEnv ro (Ψ ro) Γrem) (Ψ ro) lk_tc_check.body
-        ((cfgOf v).base.tc, e, lp, ()) m0
-        (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
-          SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lpsOld k m' ∧
-          (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-            TcInferPostCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
-              lkenv lps v H' Δ eE r)) X0) ∧
+    (∀ v,
+      let Γ := sfMasterTcCbEnv ro (Ψ ro) Γrem
+      (∀ {H S Fr k Δ lps e e' A m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        denVOfHC (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H Δ e e' →
+        HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          e' A →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_whnf.body ((cfgOf v).base.tc, e, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              ∃ r', denVOfHC (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H' Δ
+                r r' ∧ IsDefEqCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx e' r' A)) X0) ∧
+      (∀ {H S Fr k Δ lps e eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → UnivTcFullCicBase.lkExprLC eE →
+        TcInferPreCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ true
+          eE →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_infer.body ((cfgOf v).base.tc, e, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              TcInferPostCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+                lkenv lps v H' Δ eE r)) X0) ∧
+      (∀ {H S Fr k Δ lps t s tE sE t' s' A m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S t → S s →
+        LiveExprIn H t tE → LiveExprIn H s sE →
+        UnivTcFullCicBase.lkExprLC tE → UnivTcFullCicBase.lkExprLC sE →
+        TrExprCohSub (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ tE →
+        TrExprCohSub (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ sE →
+        TrExprS env lkenv lps Δ tE t' → TrExprS env lkenv lps Δ sE s' →
+        TcDefEqPairCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lps v Δ tE sE t'
+          s' A →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_is_def_eq.body ((cfgOf v).base.tc, t, s, ()) m0
+          (fun (res, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (res = 1#32 → IsDefEqCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+              lps.length v Δ.toVCtx t' s' A)) X0) ∧
+      (∀ {H S Fr k Δ lpsOld lps e lp eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lpsOld k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → LiveLpsIn H lp lps → lps = lpsOld →
+        LkExprLevelsBound (fun k => k ≤ 8) bud env lps v eE →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_check.body ((cfgOf v).base.tc, e, lp, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lpsOld k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              TcInferPostCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+                lkenv lps v H' Δ eE r)) X0) ∧
+      (∀ {H S Fr k Δ lps e s x' e' w m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        (s = 0#64 ∨ S s) →
+        denVOfHC (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H Δ e e' →
+        w.eval v ≤ 8 →
+        HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          x' e' →
+        HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          e' (.sort w) →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_ensure_sort_core.body ((cfgOf v).base.tc, e, s, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+                lkLevelToVLevel lps uE = some u' ∧ u'.eval v ≤ 8 ∧
+                HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx x' (.sort u'))) X0) ∧
+      (∀ {H S Fr k Δ lps e eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → UnivTcFullCicBase.lkExprLC eE →
+        (TcInferPreCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ true
+            eE ∨
+          ∃ uE u', lkStripMData eE = .sort uE ∧ lkLevelToVLevel lps uE = some u') →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_is_prop.body ((cfgOf v).base.tc, e, ()) m0
+          (fun (res, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (res = 1#32 →
+              (∀ uE u', lkStripMData eE = .sort uE → lkLevelToVLevel lps uE = some u' → False) ∧
+              ∃ e', TrExprS env lkenv lps Δ eE e' ∧
+                HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx e' (.sort .zero))) X0) ∧
+      (∀ {H S Fr k Δ lps e s x' e' w m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        (s = 0#64 ∨ S s) →
+        denVOfHC (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H Δ e e' →
+        w.eval v ≤ 8 →
+        HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          x' e' →
+        HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          e' (.sort w) →
+        Γ "lk_tc_ensure_sort" [i64, i64, i64] [i64] ((cfgOf v).base.tc, e, s, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+                lkLevelToVLevel lps uE = some u' ∧ u'.eval v ≤ 8 ∧
+                HasTypeCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx x' (.sort u'))) X0) ∧
+      (∀ {H S Fr k Δ lps e lp eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvLp0 (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → LiveLpsIn H lp lps →
+        LkExprLevelsBound (fun k => k ≤ 8) bud env lps v eE →
+        Γ "lk_tc_check" [i64, i64, i64] [i64] ((cfgOf v).base.tc, e, lp, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvLp0 (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              TcInferPostCastB (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False)
+                lkenv lps v H' Δ eE r)) X0)) ∧
     TcSoundOpsBCast (fun k => k ≤ 8) bud env (fun _ _ _ _ _ _ => False) okVal
       (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl pinOn)
       addrs (Ψ ro) lkenv envPtr ∧
@@ -1157,7 +1287,7 @@ theorem sfMaster_tcSoundOpsBCast_and_addDeclStep_bounded8
       (fun _ _ _ _ => False) :=
   ⟨sfMasterTcCbEnv_sound ro (Ψ ro) hΨM, sfCbWrapperFns_disjoint_fullTc,
    sfMasterAll34Targets_mem_lkSfFullMod, fun v => sfZeroAlg_structExt_of_fullEnv (cfgOf v) (Ψ ro),
-   fun v => (sfMaster_lkTcFullWithLive_sound (ro := ro) (hI v) (hR v)).2.2.2.1,
+   fun v => sfMaster_lkTcFullWithLive_sound (ro := ro) (hI v) (hR v),
    sfMaster_tcSoundOpsBCast_of_zeroAlg (hI (fun _ => 0)) hB,
    sfMaster_addDeclStep_castB_sound_of_compiled hΨm hcs (hI (fun _ => 0)) hal hpol hB hstepNoTc
      hDen hPre⟩
@@ -1168,7 +1298,8 @@ theorem sfMaster_tcSoundOpsBCast_and_addDeclStep_bounded8
 Unbounded counterpart over ANY `Hsem : SemHierarchy (fun _ => True)` (no `uElim ≤ 7` ceiling;
 requires no struct-η inductives), jointly proving `sfMasterTcCbEnv_sound` (`725` unique fns),
 `sfCbWrapperFns_disjoint_fullTc`, `34/34` `lkSfFullMod.fns`, `SfZeroAlgStructExt`
-(`LkLctxPushBagSafeH`), unbounded `lk_tc_check` in `sfMasterTcCbEnv`, literal unbounded
+(`LkLctxPushBagSafeH`), all `6 + 1` unbounded compiled TypeChecker entry points (+ null-`lparams`
+`lk_tc_check` from `SfAssemblyInvLp0`) in `sfMasterTcCbEnv`, literal unbounded
 **`TcSoundOpsBCast (fun _ => True)`** on `SF-3a`'s `sfOpsLkHeapDenFramedWf`, AND end-to-end
 unbounded **`lk_env_add_decl.body`** (`DeclAddOutcomeUnbounded`)! -/
 theorem sfMaster_tcSoundOpsBCast_and_addDeclStep_unbounded
@@ -1213,18 +1344,119 @@ theorem sfMaster_tcSoundOpsBCast_and_addDeclStep_unbounded
      (sfCbWrapperFns.map Fn.name).Nodup) ∧
     (∀ f ∈ sfMasterAll34TargetFns, f ∈ lkSfFullMod.fns) ∧
     (∀ v, SfZeroAlgStructExt (cfgOf v) (Ψ ro)) ∧
-    (∀ v {H S Fr k Δ lpsOld lps e lp eE m0 X0},
-      (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
-      SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lpsOld k m0 →
-      LiveFootprint H S → S e → LiveExprIn H e eE → LiveLpsIn H lp lps →
-      lps = lpsOld → LkExprLevelsBound (fun _ => True) bud env lps v eE →
-      Func.wpRoInd ro (sfMasterTcCbEnv ro (Ψ ro) Γrem) (Ψ ro) lk_tc_check.body
-        ((cfgOf v).base.tc, e, lp, ()) m0
-        (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
-          SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lpsOld k m' ∧
-          (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-            TcInferPostCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
-              lkenv lps v H' Δ eE r)) X0) ∧
+    (∀ v,
+      let Γ := sfMasterTcCbEnv ro (Ψ ro) Γrem
+      (∀ {H S Fr k Δ lps e e' A m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        denVOfHC (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H Δ e e' →
+        HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          e' A →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_whnf.body ((cfgOf v).base.tc, e, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              ∃ r', denVOfHC (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H' Δ
+                r r' ∧ IsDefEqCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx e' r' A)) X0) ∧
+      (∀ {H S Fr k Δ lps e eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → UnivTcFullCicBase.lkExprLC eE →
+        TcInferPreCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ true
+          eE →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_infer.body ((cfgOf v).base.tc, e, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              TcInferPostCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+                lkenv lps v H' Δ eE r)) X0) ∧
+      (∀ {H S Fr k Δ lps t s tE sE t' s' A m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S t → S s →
+        LiveExprIn H t tE → LiveExprIn H s sE →
+        UnivTcFullCicBase.lkExprLC tE → UnivTcFullCicBase.lkExprLC sE →
+        TrExprCohSub (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ tE →
+        TrExprCohSub (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ sE →
+        TrExprS env lkenv lps Δ tE t' → TrExprS env lkenv lps Δ sE s' →
+        TcDefEqPairCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lps v Δ tE sE t'
+          s' A →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_is_def_eq.body ((cfgOf v).base.tc, t, s, ()) m0
+          (fun (res, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (res = 1#32 → IsDefEqCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+              lps.length v Δ.toVCtx t' s' A)) X0) ∧
+      (∀ {H S Fr k Δ lpsOld lps e lp eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lpsOld k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → LiveLpsIn H lp lps → lps = lpsOld →
+        LkExprLevelsBound (fun _ => True) bud env lps v eE →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_check.body ((cfgOf v).base.tc, e, lp, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lpsOld k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              TcInferPostCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+                lkenv lps v H' Δ eE r)) X0) ∧
+      (∀ {H S Fr k Δ lps e s x' e' w m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        (s = 0#64 ∨ S s) →
+        denVOfHC (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H Δ e e' →
+        HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          x' e' →
+        HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          e' (.sort w) →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_ensure_sort_core.body ((cfgOf v).base.tc, e, s, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+                lkLevelToVLevel lps uE = some u' ∧
+                HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx x' (.sort u'))) X0) ∧
+      (∀ {H S Fr k Δ lps e eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → UnivTcFullCicBase.lkExprLC eE →
+        (TcInferPreCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v Δ true
+            eE ∨
+          ∃ uE u', lkStripMData eE = .sort uE ∧ lkLevelToVLevel lps uE = some u') →
+        Func.wpRoInd ro Γ (Ψ ro) lk_tc_is_prop.body ((cfgOf v).base.tc, e, ()) m0
+          (fun (res, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (res = 1#32 →
+              (∀ uE u', lkStripMData eE = .sort uE → lkLevelToVLevel lps uE = some u' → False) ∧
+              ∃ e', TrExprS env lkenv lps Δ eE e' ∧
+                HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx e' (.sort .zero))) X0) ∧
+      (∀ {H S Fr k Δ lps e s x' e' w m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvH (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        (s = 0#64 ∨ S s) →
+        denVOfHC (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lkenv lps v H Δ e e' →
+        HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          x' e' →
+        HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False) lps.length v Δ.toVCtx
+          e' (.sort w) →
+        Γ "lk_tc_ensure_sort" [i64, i64, i64] [i64] ((cfgOf v).base.tc, e, s, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvH (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+                lkLevelToVLevel lps uE = some u' ∧
+                HasTypeCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+                  lps.length v Δ.toVCtx x' (.sort u'))) X0) ∧
+      (∀ {H S Fr k Δ lps e lp eE m0 X0},
+        (∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0) →
+        SfAssemblyInvLp0 (cfgOf v) (Ψ ro) H Fr Δ lps k m0 → LiveFootprint H S → S e →
+        LiveExprIn H e eE → LiveLpsIn H lp lps →
+        LkExprLevelsBound (fun _ => True) bud env lps v eE →
+        Γ "lk_tc_check" [i64, i64, i64] [i64] ((cfgOf v).base.tc, e, lp, ()) m0
+          (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧
+            SfAssemblyInvLp0 (cfgOf v) (Ψ ro) H' Fr Δ lps k m' ∧
+            (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+              TcInferPostCastB (fun _ => True) bud env (fun _ _ _ _ _ _ => False)
+                lkenv lps v H' Δ eE r)) X0)) ∧
     TcSoundOpsBCast (fun _ => True) bud env (fun _ _ _ _ _ _ => False) okVal
       (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl pinOn)
       addrs (Ψ ro) lkenv envPtr ∧
@@ -1241,7 +1473,7 @@ theorem sfMaster_tcSoundOpsBCast_and_addDeclStep_unbounded
   let hTc := sfMaster_tcSoundOpsBCast_of_zeroAlg (hI (fun _ => 0)) hB
   ⟨sfMasterTcCbEnv_sound ro (Ψ ro) hΨM, sfCbWrapperFns_disjoint_fullTc,
    sfMasterAll34Targets_mem_lkSfFullMod, fun v => sfZeroAlg_structExt_of_fullEnv (cfgOf v) (Ψ ro),
-   fun v => (sfMaster_lkTcFullWithLive_top_sound (ro := ro) (hI v) (hR v)).2.2.2.1,
+   fun v => sfMaster_lkTcFullWithLive_top_sound (ro := ro) (hI v) (hR v),
    hTc, lk_env_add_decl_tr_cic_sound_unbounded hΨm hcs htrStd3 hhooks hal hpol
      (hstepNoTc hTc) hDen hPre⟩
 
@@ -1530,9 +1762,15 @@ structure SfMasterTcIndBridge (budSub bud : VBudget) (Γext Γrem : Env)
         (ctx, envPtr, 0#64, safety, t, s, ()) m Q X
 
 /-- **Canonical Constructor for `SfMasterTcIndBridge` (`sfMasterTcIndBridge_of_compiled`):**
-Directly snaps `sfMaster_tcSoundOpsBCast_of_zeroAlg`, `sfMaster_addDeclStep_castB_sound_of_compiled`
-and `sfMaster_ind_is_def_eq_of_compiled` into `SfMasterTcIndBridge`, ready for Stage-2 X64 capstone
-wiring! -/
+Directly snaps `sfMaster_tcSoundOpsBCast_of_zeroAlg`,
+`sfMaster_addDeclStep_castB_sound_of_compiled`, and `sfMaster_ind_is_def_eq_of_compiled` into
+`SfMasterTcIndBridge`, ready for Stage-2 X64 capstone wiring!
+
+**Candid scope (`SF-E4-TcZeroAlg-Aud` & `SF-E3-Meta2-Aud`):** because `I : SfZeroAlgMetaInput`
+carries `WhnfRecSpineMetaCastB` + `DefEqsLamInvCastB` + `hNoEtaEnv` at `Sort 0..8`, it requires
+headroom-guarded budgets (`uElim ≤ 7`, no struct-η inductives, e.g., `budMyIdOnly`/`budBoolId`/
+`budNat7`) and is provably `→ False` on `budNat8`, `budEq8`, `budQuot8Top`, and `Cert.envPrelude`.
+-/
 theorem sfMasterTcIndBridge_of_compiled
     {budSub bud : VBudget} {Γext Γcb Γrem : Env} {Ψ : RoState → CodeSpecEnv}
     (hΨm : ∀ ro, CodeSpecMono (Ψ ro))

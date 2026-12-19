@@ -54,14 +54,17 @@ finite-`Mem 64` non-vacuity certification for Wave-E5 `SF-E5-TcCbUnified`:
    - **(2) Literal `TcSoundOpsBCast` on `SF-3a`'s Real `sfOpsLkHeapDenFramedWf` (`0` `→ False`
      smuggling!):**
      Lifts `SF-E3-CbBridge`'s zero-mock `SfCompiledCbBridgeH` into **`SfMasterCbBridgeH`** on
-     `sfMasterTcCbClosedEnv sfCbWitRo Ψ` (with non-vacuous `(Γcb, Ψ)`), fires
+     `sfMasterTcCbClosedEnv sfCbWitRo Ψ` (with non-vacuous `(Γcb, Ψ)` and positive callability
+     witnesses for all 4 `Ψ sfCbWitAddrs.{checkFn,ensureSortFn,isPropFn,isDefEqFn}`), fires
      **`sfMaster_tcSoundOpsBCast_of_compiled`** producing literal **`TcSoundOpsBCast`**, AND
      instantiates Obstruction 4 (`¬ SfAssemblyCallbackBridgeH ...`)!
    - **(3) Concrete `SfZeroAlgMetaInput` Inhabitation + Candid Structural-Wiring & Sharpness
      Obstructions:**
-     - Concrete `SfZeroAlgMetaInput` inhabitation on non-empty `envMyIdOnly`/`budMyIdOnly`
-       (`Sort 0..8`, `boundedHierarchy8`) AND `VEnv.empty`/`VBudget.top` (BOTH `Sort 0..8` AND
-       unbounded `∀ Hsem : SemHierarchy (fun _ => True)`!),
+     - Concrete conditional `SfZeroAlgMetaInput` inhabitation (explicitly parameterized by the 4
+       meta residuals `PiDomTransferCastB`, `forallE`-vs-`sort` disjointness, `CastBTypeTo13`, and
+       `StrengthenLcUninh`) on non-empty `envMyIdOnly`/`budMyIdOnly` (`Sort 0..8`,
+       `boundedHierarchy8`) AND `VEnv.empty`/`VBudget.top` (BOTH `Sort 0..8` AND unbounded
+       `∀ Hsem : SemHierarchy (fun _ => True)`!),
      - Candidly labeled **abstract `Γtop` structural-wiring witness** (`SfZeroAlgRemExt` +
        `WhnfRecSpineMetaCastB`-free `21/21` `TcLowerDeepBetaSafeInvH`),
      - Candid `0`-hyp sharpness obstruction `obstruct_lamBetaSafeCastB_quot_sort8`!
@@ -1053,10 +1056,14 @@ public section
 3. **(2) Literal `TcSoundOpsBCast` on `SF-3a`'s Real `sfOpsLkHeapDenFramedWf` (`0` `→ False`
    smuggling!)**:
    Lifts zero-mock `SfCompiledCbBridgeH` into **`SfMasterCbBridgeH`** on `sfMasterTcCbClosedEnv`
-   and fires **`sfMaster_tcSoundOpsBCast_of_compiled`** producing literal **`TcSoundOpsBCast`**!
+   (retaining all 4 positive `Ψ sfCbWitAddrs.{checkFn,ensureSortFn,isPropFn,isDefEqFn}` callability
+   witnesses) and fires **`sfMaster_tcSoundOpsBCast_of_compiled`** producing literal
+   **`TcSoundOpsBCast`**!
 4. **(3) Concrete `SfZeroAlgMetaInput` Inhabitation + Candid Structural-Wiring & Sharpness
    Obstructions:**
-   - Concrete `SfZeroAlgMetaInput` on non-empty `envMyIdOnly`/`budMyIdOnly` (`Sort 0..8`) AND
+   - Concrete conditional `SfZeroAlgMetaInput` inhabitation (explicitly parameterized by the 4 meta
+     residuals `PiDomTransferCastB`, `forallE`-vs-`sort` disjointness, `CastBTypeTo13`, and
+     `StrengthenLcUninh`) on non-empty `envMyIdOnly`/`budMyIdOnly` (`Sort 0..8`) AND
      `VEnv.empty`/`VBudget.top` (BOTH `Sort 0..8` AND unbounded `∀ Hsem : SemHierarchy (fun _ =>
      True)`!),
    - Candidly labeled **abstract `Γtop` structural-wiring witness** (`SfZeroAlgRemExt` + `21/21`
@@ -1229,7 +1236,7 @@ theorem sfMaster_6layer_compiled_and_tcSoundOpsBCast_zero_hyp :
         (fun _ _ _ _ => False)) ∧
     -- (2) Literal `TcSoundOpsBCast` on `SF-3a`'s real `sfOpsLkHeapDenFramedWf` via
     -- `SfMasterCbBridgeH` + `sfMaster_tcSoundOpsBCast_of_compiled` (`0` mocks, `0` `→ False`!)
-    (∃ (pLp : BitVec 64) (H : LkHeapMap) (mB : Mem 64)
+    (∃ (pLp pSortB pPiB : BitVec 64) (H : LkHeapMap) (mB : Mem 64)
        (budC : VBudget) (Ψ : CodeSpecEnv) (Γcb : Env),
       let cfgOf : (v : Nat → Nat) →
           SfUnifiedTcCfg (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty v
@@ -1253,6 +1260,18 @@ theorem sfMaster_6layer_compiled_and_tcSoundOpsBCast_zero_hyp :
       (¬ Ψ 0xDEAD#64 [] [] () mB (fun _ _ => True) (fun _ _ _ _ => False)) ∧
       (¬ Ψ 0x90000#64 [i64, i64, i64, i64] [i64] (0#64, 0#64, 0#64, 0#64, ()) mB
         (fun _ _ => False) (fun _ _ _ _ => False)) ∧
+      (Ψ sfCbWitAddrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
+        (sfCbWitCtx, sfuWitEnvP, 1#32, pSortB, 1#64, sfCbWitErr, ()) mB
+        (fun _ _ => True) (fun _ _ _ _ => False)) ∧
+      (Ψ sfCbWitAddrs.ensureSortFn [i64, i64, i32, i64, i64, i64] [i64]
+        (sfCbWitCtx, sfuWitEnvP, 1#32, pSortB, pPiB, sfCbWitErr, ()) mB
+        (fun _ _ => True) (fun _ _ _ _ => False)) ∧
+      (Ψ sfCbWitAddrs.isPropFn [i64, i64, i32, i64, i64] [i32]
+        (sfCbWitCtx, sfuWitEnvP, 1#32, pSortB, sfCbWitErr, ()) mB
+        (fun (r, ()) _ => r = 0#32) (fun _ _ _ _ => False)) ∧
+      (Ψ sfCbWitAddrs.isDefEqFn [i64, i64, i32, i64, i64, i64] [i32]
+        (sfCbWitCtx, sfuWitEnvP, 1#32, pSortB, pSortB, sfCbWitErr, ()) mB
+        (fun _ _ => True) (fun _ _ _ _ => False)) ∧
       SfMasterCbBridgeH (fun k => k ≤ 8) budC VEnv.empty oc (fun _ => True)
         sfCbWitRo Ψ Γcb sfMasterBotRemEnv sfuWitRt 0#64 sfuWitSt sfuWitEnvP sfCbWitOps sfCbWitAddrs
         H (fun _ => True) ExtF sfCbKeepMeta lkEnvEmpty [] false ∧
@@ -1261,9 +1280,10 @@ theorem sfMaster_6layer_compiled_and_tcSoundOpsBCast_zero_hyp :
       (¬ SfAssemblyCallbackBridgeH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc
         (fun _ => True) sfCbWitRo Ψ witCbBotAlgEnv den sfCbWitAddrs lkEnvEmpty sfuWitEnvP sfuWitTc
         (fun v => SfAssemblyInvH (cfgOf v) Ψ))) ∧
-    -- (3) Concrete `SfZeroAlgMetaInput` on non-empty `envMyIdOnly`/`budMyIdOnly` (`Sort 0..8`) AND
-    -- `VEnv.empty` (unbounded `∀ Hsem : SemHierarchy (fun _ => True)`!) + candidly labeled
-    -- abstract `Γtop` structural-wiring witness + `Sort 8` `BetaSafe` sharpness obstruction!
+    -- (3) Conditional concrete `SfZeroAlgMetaInput` on non-empty `envMyIdOnly`/`budMyIdOnly`
+    -- (`Sort 0..8`) AND `VEnv.empty`/`VBudget.top` (BOTH `Sort 0..8` AND unbounded
+    -- `∀ Hsem : SemHierarchy (fun _ => True)`!) + candidly labeled abstract `Γtop`
+    -- structural-wiring witness + `Sort 8` `BetaSafe` sharpness obstruction!
     ((∃ M : VName → List Nat → boundedHierarchy8.Val,
        ∀ (v : Nat → Nat),
          PiDomTransferCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc v →
@@ -1276,6 +1296,16 @@ theorem sfMaster_6layer_compiled_and_tcSoundOpsBCast_zero_hyp :
           StrengthenLcUninh (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc lkenvMyIdOnly v →
           SfZeroAlgMetaInput (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly lkenvMyIdOnly v
             boundedHierarchy8 M)) ∧
+     (∀ (v : Nat → Nat),
+       PiDomTransferCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc v →
+       (∀ {U Γ0 e A B w},
+         HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc U v Γ0 e (.forallE A B) →
+         HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc U v Γ0 e (.sort w) → False) →
+       SfZeroAlgBetaSafeMeta (fun k => k ≤ 8) VBudget.top VBudget.top VEnv.empty oc lkEnvEmpty v ∧
+       (CastBTypeTo13 (fun k => k ≤ 8) VBudget.top VEnv.empty oc v →
+        StrengthenLcUninh (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty v →
+        SfZeroAlgMetaInput (fun k => k ≤ 8) VBudget.top VBudget.top VEnv.empty lkEnvEmpty v
+          boundedHierarchy8 (fun _ _ => dDefault boundedHierarchy8))) ∧
      (∀ (Hsem : SemHierarchy (fun _ => True)) (v : Nat → Nat),
        PiDomTransferCastB (fun _ => True) VBudget.top VEnv.empty oc v →
        (∀ {U Γ0 e A B w},
@@ -1306,8 +1336,9 @@ theorem sfMaster_6layer_compiled_and_tcSoundOpsBCast_zero_hyp :
       ¬ LamBetaSafeCastB (fun k => k ≤ 8) budQuot8Top envQuot oc (fun _ => 0))) := by
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   -- Part (2): `SfMasterCbBridgeH` + literal `sfMaster_tcSoundOpsBCast_of_compiled` (`0` mocks!)
-  obtain ⟨pLpB, _, _, HB, mB, budCB, ΨB, ΓcbB, hMonoB, hAllB, _, hConfB,
-    hNotDeadB, hNot90000B, _, _, _, _, hBridgeB, _, hObs4B⟩ :=
+  obtain ⟨pLpB, pSortB, pPiB, HB, mB, budCB, ΨB, ΓcbB, hMonoB, hAllB, _, hConfB,
+    hNotDeadB, hNot90000B, hPsiChkB, hPsiEnsB, hPsiIsPropB, hPsiIsDefEqB,
+    hBridgeB, _, hObs4B⟩ :=
     sfCbWit_bridges_and_tcSoundOpsBCast_inhabited
   have hMasterBridgeB : SfMasterCbBridgeH (fun k => k ≤ 8) budCB VEnv.empty oc (fun _ => True)
       sfCbWitRo ΨB ΓcbB sfMasterBotRemEnv sfuWitRt 0#64 sfuWitSt sfuWitEnvP sfCbWitOps sfCbWitAddrs
@@ -1326,9 +1357,9 @@ theorem sfMaster_6layer_compiled_and_tcSoundOpsBCast_zero_hyp :
     SfMasterCbBridgeH.of_compiled hBridgeB
   have hTcOpsB :=
     sfMaster_tcSoundOpsBCast_of_compiled hBridgeB.uses_declared hBridgeB.hmE hMasterBridgeB
-  -- Part (3): concrete `SfZeroAlgMetaInput` (`envMyIdOnly`/`budMyIdOnly` + unbounded `VEnv.empty`)
-  -- + candidly labeled structural-wiring witness + `Sort 8` `BetaSafe` sharpness obstruction!
-  obtain ⟨_, _, ⟨hMetaMyId, _, hMetaEmptyUnb⟩,
+  -- Part (3): concrete conditional `SfZeroAlgMetaInput` (`envMyIdOnly`/`budMyIdOnly` + `VEnv.empty`
+  -- at `Sort 0..8` & unbounded) + structural-wiring witness + `Sort 8` `BetaSafe` obstruction!
+  obtain ⟨_, _, ⟨hMetaMyId, hMetaEmpty8, hMetaEmptyUnb⟩,
     ⟨budS, ocS, _, pLpS, _, _, _, ΓtopS, _, _, hStructS, _, _, _, _, _, _, hRemS, _, hBetaSafeS,
       _, _⟩, _⟩ := sfZeroAlg_meta_c0_joint_zero_hyp
   obtain ⟨hQuotWf, hNotLamBS, _⟩ := obstruct_lamBetaSafeCastB_quot_sort8
@@ -1337,10 +1368,11 @@ theorem sfMaster_6layer_compiled_and_tcSoundOpsBCast_zero_hyp :
     sfCbWrapperFns_disjoint_fullTc, sfMasterAll34Targets_mem_lkSfFullMod,
     sfMasterAll34Targets_mem_masterMod,
     witU_all6layers_on_shared_m0,
-    ⟨pLpB, HB, mB, budCB, ΨB, ΓcbB,
+    ⟨pLpB, pSortB, pPiB, HB, mB, budCB, ΨB, ΓcbB,
       hMonoB, hAllB, hMasterBridgeB.cb_sub_master, hConfB, hNotDeadB, hNot90000B,
+      hPsiChkB, hPsiEnsB, hPsiIsPropB, hPsiIsDefEqB,
       hMasterBridgeB, hTcOpsB, hObs4B⟩,
-    ⟨hMetaMyId, hMetaEmptyUnb, ⟨budS, ocS, pLpS, ΓtopS, hStructS, hRemS, hBetaSafeS⟩,
+    ⟨hMetaMyId, hMetaEmpty8, hMetaEmptyUnb, ⟨budS, ocS, pLpS, ΓtopS, hStructS, hRemS, hBetaSafeS⟩,
       ⟨hQuotWf, hNotLamBS⟩⟩⟩
 
 end
