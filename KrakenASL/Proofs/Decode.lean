@@ -1255,6 +1255,39 @@ theorem ldrsh_reg_ok (w : RegWidth) : regNOk .instr_ldrsh_reg MemWidth.W16.sizeF
   cases w <;> decide +kernel
 theorem ldrsw_reg_ok : regNOk .instr_ldrsw_reg MemWidth.W32.sizeField 2 = true := by decide +kernel
 
+/-! ### Prefetches -/
+
+theorem prfm_imm_ok : uoffOk .instr_prfm_imm MemWidth.W64.sizeField 2 = true := by decide +kernel
+
+/-- A prefetch operation's top two `Rt` bits are never 11 (that space is `RPRFM`'s). -/
+theorem prfHi_ne (op : PrefetchOp) : (prfopField op).extractLsb' 3 2 = 0 ∨
+    (prfopField op).extractLsb' 3 2 = 1 ∨ (prfopField op).extractLsb' 3 2 = 2 := by
+  cases op <;> decide
+
+/-- The bits of a prefetch (register offset) word its fields do not set, with bit 14 and the top two
+bits of `Rt`. -/
+theorem prfmReg_fixed (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1) (rn rt : BitVec 5) :
+    ldStRegWord MemWidth.W64.sizeField 2 rm t.option sh rn rt &&& 0xffe04c18#32 =
+      0xf8a04800#32 ||| ((rt.extractLsb' 3 2).setWidth 32 <<< 3) := by
+  cases t <;>
+  · ext i hi
+    simp only [ldStRegWord, MemWidth.sizeField, MemExtendType.option, BitVec.getElem_and,
+      BitVec.getElem_append, BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth,
+      BitVec.getElem_extractLsb']
+    have : i < 32 := hi
+    rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+      first | omega | simp
+
+/-- No encoding outside `PRFM` (register offset) matches the fixed bits of its words with these top
+`Rt` bits. -/
+def prfmRegOk (hi : BitVec 2) : Bool :=
+  Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe04c18#32 &&& (enc.value ^^^ (0xf8a04800#32 ||| (hi.setWidth 32 <<< 3))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_prfm_reg).map (·.name))
+
+theorem prfm_reg_ok (op : PrefetchOp) : prfmRegOk ((prfopField op).extractLsb' 3 2) = true := by
+  rcases prfHi_ne op with h | h | h <;> rw [h] <;> decide +kernel
+
 /-- Every encoding in the XML matching a load or store (register offset) word of `cls` is one of
 `cls`'s, given its table check. -/
 theorem regN_unique {cls : Cls} {size opc : BitVec 2} (ht : regNOk cls size opc = true)
@@ -1668,7 +1701,13 @@ theorem decode_unique : DecodeUnique := by
     · obtain ⟨_, _, rfl⟩ := ldStRegNEnc_mem he; exact regN_unique (ldrsb_reg_ok _) enc henc hm
     · obtain ⟨_, _, rfl⟩ := ldStRegNEnc_mem he; exact regN_unique (ldrsh_reg_ok _) enc henc hm
     · obtain ⟨_, _, rfl⟩ := ldStRegNEnc_mem he; exact regN_unique ldrsw_reg_ok enc henc hm
-    · simp at he
+    · unfold encodePrfm at he
+      split at he
+      · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he
+        exact unique_of (ldStUoff_fixed' ..) prfm_imm_ok enc henc hm
+      · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he
+        exact unique_of (prfmReg_fixed ..) (prfm_reg_ok _) enc henc hm
+      · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
 `roots.txt`). -/
@@ -1821,6 +1860,10 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · unfold encodeRegN at he
     split at he
     all_goals try (obtain ⟨_, _, rfl⟩ := ldStRegNEnc_mem he; simp [encoderClasses, Cls.name]; done)
-    simp at he
+    unfold encodePrfm at he
+    split at he
+    · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; simp [encoderClasses, Cls.name]
+    · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; simp [encoderClasses, Cls.name]
+    · simp at he
 
 end KrakenASL

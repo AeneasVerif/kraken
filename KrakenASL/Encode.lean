@@ -495,25 +495,59 @@ def ldStRegNEnc (mw : MemWidth) (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (ba
       ((narrowShiftS mw er.ext.amount).getD 0) (regField base) rt⟩]
   else []
 
+/-- The `Rt` field of a prefetch operation: the type (`PLD` 00, `PLI` 01, `PST` 10), the target
+cache level less one, and the policy (`KEEP` 0, `STRM` 1). -/
+def prfopField : PrefetchOp → BitVec 5
+  | .pldl1keep => 0 | .pldl1strm => 1 | .pldl2keep => 2 | .pldl2strm => 3
+  | .pldl3keep => 4 | .pldl3strm => 5
+  | .plil1keep => 8 | .plil1strm => 9 | .plil2keep => 10 | .plil2strm => 11
+  | .plil3keep => 12 | .plil3strm => 13
+  | .pstl1keep => 16 | .pstl1strm => 17 | .pstl2keep => 18 | .pstl2strm => 19
+  | .pstl3keep => 20 | .pstl3strm => 21
+
+/-- The prefetches in the encoder's scope (part of `Instr.inScope`): `PRFM` with an unsigned
+offset or a register offset. -/
+def _root_.Instr.inScopePrfm (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .PRFM _ ⟨_, .imm ⟨_, none⟩⟩⟩ | ⟨_, .PRFM _ ⟨_, .reg _⟩⟩ => true
+  | _ => false
+
+/-- An assembler accepts the offset or index of a prefetch (part of `Instr.isEncodable`): as for an
+8-byte load. -/
+def _root_.Instr.isEncodablePrfm (i : Instr) (val : ConstExpr → Int64) : Bool :=
+  match i with
+  | ⟨_, .PRFM _ ⟨_, .imm ⟨c, none⟩⟩⟩ => uoffFits 8 (val c)
+  | ⟨_, .PRFM _ ⟨_, .reg er⟩⟩ => memExtRegFits .W64 er
+  | _ => false
+
+/-- The encodings of a prefetch: the words of an 8-byte load with `opc` 10 and the prefetch
+operation in `Rt`. -/
+def encodePrfm (i : Instr) (val : ConstExpr → Int64) : List Enc :=
+  match i with
+  | ⟨_, .PRFM op ⟨base, .imm ⟨c, none⟩⟩⟩ =>
+    ldStUoffEnc .W64 .instr_prfm_imm 2 (prfopField op) base (val c)
+  | ⟨_, .PRFM op ⟨base, .reg er⟩⟩ => ldStRegEnc .W64 .instr_prfm_reg 2 (prfopField op) base er
+  | _ => []
+
 /-- The byte, halfword and sign-extending loads and stores (register offset) in the encoder's
-scope (part of `Instr.inScope`). -/
+scope (part of `Instr.inScope`); otherwise the prefetches (`Instr.inScopePrfm`). -/
 def _root_.Instr.inScopeRegN (i : Instr) : Bool :=
   match i with
   | ⟨_, .LDRB _ ⟨_, .reg _⟩⟩ | ⟨_, .STRB _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRH _ ⟨_, .reg _⟩⟩ => true
   | ⟨_, .STRH _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .reg _⟩⟩ => true
   | ⟨_, .LDRSW _ (.addr ⟨_, .reg _⟩)⟩ => true
-  | _ => false
+  | i => i.inScopePrfm
 
 /-- An assembler accepts the index of a byte, halfword or sign-extending load or store (register
-offset) (part of `Instr.isEncodable`). -/
-def _root_.Instr.isEncodableRegN (i : Instr) : Bool :=
+offset) (part of `Instr.isEncodable`); otherwise as `Instr.isEncodablePrfm`. -/
+def _root_.Instr.isEncodableRegN (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨_, .LDRB _ ⟨_, .reg er⟩⟩ | ⟨_, .STRB _ ⟨_, .reg er⟩⟩ | ⟨_, .LDRSB _ ⟨_, .reg er⟩⟩ =>
     narrowRegFits .W8 er
   | ⟨_, .LDRH _ ⟨_, .reg er⟩⟩ | ⟨_, .STRH _ ⟨_, .reg er⟩⟩ | ⟨_, .LDRSH _ ⟨_, .reg er⟩⟩ =>
     narrowRegFits .W16 er
   | ⟨_, .LDRSW _ (.addr ⟨_, .reg er⟩)⟩ => narrowRegFits .W32 er
-  | _ => false
+  | i => i.isEncodablePrfm val
 
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
@@ -552,8 +586,8 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .STRH _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .imm _⟩⟩ => true
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm _⟩)⟩ => true
   | ⟨_, .LDR _ (.lit (.addr _))⟩ | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => true
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset (`.reg`), in a helper
-  -- so that case splits over this match stay small:
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset (`.reg`), and PRFM
+  -- with an unsigned or register offset, in helpers so that case splits over this match stay small:
   | i => i.inScopeRegN
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -603,12 +637,13 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm ⟨c, ix⟩⟩)⟩ => ldStImmFits .W32 ix (val c)
   | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ =>
     offsetFits 19 (branchOffset val (.label l))
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset:
-  | i => i.isEncodableRegN
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, and PRFM:
+  | i => i.isEncodableRegN val
 
-/-- The encodings of a byte, halfword or sign-extending load or store (register offset); kept out
-of `encode`'s match so that case splits on it stay small. -/
-def encodeRegN : Instr → List Enc
+/-- The encodings of a byte, halfword or sign-extending load or store (register offset), otherwise
+of a prefetch (`encodePrfm`); kept out of `encode`'s match so that case splits on it stay small. -/
+def encodeRegN (i : Instr) (val : ConstExpr → Int64) : List Enc :=
+  match i with
   | ⟨_, .LDRB dst ⟨base, .reg er⟩⟩ => ldStRegNEnc .W8 .instr_ldrb_reg 1 (zrField dst) base er
   | ⟨_, .STRB src ⟨base, .reg er⟩⟩ => ldStRegNEnc .W8 .instr_strb_reg 0 (zrField src) base er
   | ⟨_, .LDRH dst ⟨base, .reg er⟩⟩ => ldStRegNEnc .W16 .instr_ldrh_reg 1 (zrField dst) base er
@@ -619,7 +654,7 @@ def encodeRegN : Instr → List Enc
     ldStRegNEnc .W16 .instr_ldrsh_reg (sxOpc w) (zrField dst) base er
   | ⟨_, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ =>
     ldStRegNEnc .W32 .instr_ldrsw_reg 2 (zrField dst) base er
-  | _ => []
+  | i => encodePrfm i val
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
 def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
@@ -835,8 +870,8 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       .instr_ldrsw_imm_iclass_post_index 2 (zrField dst) base ix (val c)
   | ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldr_lit_gen (litOpc w) (zrField dst) val l
   | ⟨_, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldrsw_lit 2 (zrField dst) val l
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset:
-  | i => encodeRegN i
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, and PRFM:
+  | i => encodeRegN i val
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
 entries); `Proofs/Decode.lean` checks this list against `encode` (`encode_classes`), and
@@ -875,6 +910,6 @@ def encoderClasses : List String :=
     "instr_ldrsw_imm_iclass_unsigned_offset", "instr_ldrsw_imm_iclass_pre_index",
     "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit",
     "instr_ldrb_reg", "instr_strb_reg", "instr_ldrh_reg", "instr_strh_reg", "instr_ldrsb_reg",
-    "instr_ldrsh_reg", "instr_ldrsw_reg"]
+    "instr_ldrsh_reg", "instr_ldrsw_reg", "instr_prfm_imm", "instr_prfm_reg"]
 
 end KrakenASL

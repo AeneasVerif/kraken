@@ -18,6 +18,7 @@ public import KrakenASL.Proofs.LdrStrReg
 public import KrakenASL.Proofs.LdrNarrow
 public import KrakenASL.Proofs.LdrLit
 public import KrakenASL.Proofs.LdrRegN
+public import KrakenASL.Proofs.Prfm
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
@@ -109,8 +110,9 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
   case LDRSB => exact Proofs.LdrNarrow.ldrsb_encode_iff _ _ val
   case LDRSH => exact Proofs.LdrNarrow.ldrsh_encode_iff _ _ val
   case LDRSW => exact Proofs.LdrNarrow.ldrsw_encode_iff _ _ val
-  all_goals simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
-    Instr.isEncodableRegN]
+  case PRFM => exact Proofs.Prfm.prfm_encode_iff _ _ val
+  all_goals simp only [encode, encodeRegN, encodePrfm, Instr.inScope, Instr.inScopeRegN,
+    Instr.inScopePrfm, Instr.isEncodable, Instr.isEncodableRegN, Instr.isEncodablePrfm]
   all_goals (try split) <;> simp_all
 
 theorem encode_eq_nil_of_not_inScope (i : Instr) (h : i.inScope = false) (val : ConstExpr → Int64) :
@@ -237,7 +239,8 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case LDRSB => exact Proofs.LdrNarrow.ldrsb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsb_reg_matchesASL _ _ _)
     case LDRSH => exact Proofs.LdrNarrow.ldrsh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsh_reg_matchesASL _ _ _)
     case LDRSW => exact Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h (fun _ ha => ha ▸ Proofs.LdrLit.ldrsw_lit_matchesASL _ _) (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsw_reg_matchesASL _ _ _)
-    all_goals exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN])
+    case PRFM => exact Proofs.Prfm.prfm_matchesASL _ _ hs
+    all_goals exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm])
 
 /-- What is in scope has an encoding, and nothing else does. -/
 theorem scope_encoded : ScopeEncoded := encode_ne_nil_iff
@@ -627,7 +630,7 @@ theorem unpredictable_justified : UnpredictableJustified := by
   case LDRSH => exact ldrsh_justified _ _ hu hs p e he hp
   case LDRSW => exact ldrsw_justified _ _ hu hs p e he hp
   all_goals first
-    | (simp [Instr.inScope, Instr.inScopeRegN] at hs; done)
+    | (simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm] at hs; done)
     | (simp [Instr.unpredictable] at hu; done)
 
 /-- So no soundness theorem holds for them. -/

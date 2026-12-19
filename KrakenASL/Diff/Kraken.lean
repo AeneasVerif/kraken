@@ -208,7 +208,7 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 122
+  let k ← rnd 124
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -469,6 +469,33 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     | 119 => return ⟨w, .LDRSB (← rndRegOrZr w) a⟩
     | 120 => return ⟨w, .LDRSH (← rndRegOrZr w) a⟩
     | _ => return ⟨.W64, .LDRSW (← rndRegOrZr .W64) (.addr a)⟩
+  | 122 | 123 =>
+    -- Prefetch, any operation: unsigned offset (anywhere in the scaled field, or (rarely) one it
+    -- cannot hold), or register offset as for an 8-byte load. The base is any register; a prefetch
+    -- reads nothing, so the address need not be mapped, and SP is misaligned one time in 4 (normal
+    -- mode only).
+    let ops : Array PrefetchOp := #[.pldl1keep, .pldl1strm, .pldl2keep, .pldl2strm, .pldl3keep,
+      .pldl3strm, .plil1keep, .plil1strm, .plil2keep, .plil2strm, .plil3keep, .plil3strm, .pstl1keep,
+      .pstl1strm, .pstl2keep, .pstl2strm, .pstl3keep, .pstl3strm]
+    let op := ops.getD (← rnd 18) .pldl1keep
+    let base ← rndRegOrSp .W64
+    if k == 122 then
+      let kind ← rnd 8
+      let o ← rnd 4096
+      let off : Int := match kind with
+        | 0 => 0
+        | 1 => 8 * 4095
+        | 2 => 8 * (o : Int) + 1 + (o % 7 : Nat)
+        | 3 => -8
+        | _ => 8 * (o : Int)
+      return ⟨.W64, .PRFM op ⟨base, .imm ⟨.int64 (Int64.ofInt off), none⟩⟩⟩
+    else
+      let t : MemExtendType := match ← rnd 4 with
+        | 0 => .UXTW | 1 => .SXTW | 2 => .UXTX | _ => .SXTX
+      let amt : MemExtendAmount := match ← rnd 8 with
+        | 0 => .E2 | 1 | 2 | 3 => .E0 | _ => .E3
+      let rw := t.regWidth
+      return ⟨.W64, .PRFM op ⟨base, .reg ⟨⟨rw, ← rndRegOrZr rw⟩, ⟨t, amt⟩⟩⟩⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -664,6 +691,14 @@ def rndTest : R (Option Test) := do
       else (Int64.ofInt pc', setLit i (labelAt (Int64.ofInt (pc' + off))))
     | none => (pc, i)
   let s ← memFix false i (← rndState)
+  -- A prefetch reads nothing, so neither side checks SP's alignment: misalign it one time in 4.
+  let mis ← rnd 4
+  let by_ ← rnd 15
+  let s := match i with
+    | ⟨_, .PRFM _ _⟩ =>
+      if mis == 0 then { s with regs := { s.regs with SP := s.regs.SP + UInt64.ofNat (1 + by_) } }
+      else s
+    | _ => s
   let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
   return (encode i (·.interp! p)).head?.map fun e => ⟨i, s, pc, e⟩
 
@@ -801,9 +836,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 122 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 124 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 122) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 124) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

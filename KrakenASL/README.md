@@ -24,9 +24,9 @@ assumptions about the environment (little-endian data, no checked pointer arithm
 implementation choices the spec constrains only by an assertion, ...) are tabulated in
 "The environment, clause by clause" there.
 
-In scope are 122 instruction classes: the integer data-processing instructions, the branches, and
+In scope are 124 instruction classes: the integer data-processing instructions, the branches, and
 the single-register loads and stores with an immediate offset (all widths and the unscaled forms),
-the same loads and stores with a register offset, and `LDR`/`LDRSW` from a label.
+the same loads and stores with a register offset, `LDR`/`LDRSW` from a label, and `PRFM`.
 [`RATCHET.md`](RATCHET.md) has the table. No instruction is
 listed as imprecise. Excluded are branches and `ADR`/`ADRP` whose target is in a form Kraken's
 parser never produces, which assemblers read differently (finding 16), and the loads and stores
@@ -55,7 +55,7 @@ instruction family.
 | `translate/difftest.py` | the translated spec against Arm's reference interpreter (`aslref`), per class and through `step` | yes |
 | `translate/check-encodings.py` | the encoder against GNU as and clang, on Kraken's printed text | yes |
 | `lake exe kraken_asl_diff` | Kraken against the translated spec on random instructions (a quick check that needs no proof) | yes |
-| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 122 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU only (seeds 1-3, every class); not yet run on a processor |
+| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 124 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU only (seeds 1-3, every class); not yet run on a processor |
 
 ## Running it
 
