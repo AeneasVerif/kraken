@@ -208,7 +208,7 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 92
+  let k ← rnd 113
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -386,6 +386,47 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     let a : AddrExpr := ⟨base, .reg er⟩
     if k == 90 then return ⟨w, .LDR (← rndRegOrZr w) (.addr a)⟩
     else return ⟨w, .STR (← rndRegOrZr w) a⟩
+  | 92 | 93 | 94 | 95 | 96 | 97 | 98 | 99 | 100 | 101 | 102 | 103 | 104 | 105 | 106 | 107 | 108 | 109
+  | 110 | 111 | 112 =>
+    -- Byte, halfword and sign-extending, immediate offset: unsigned offset (zero, small, anywhere in
+    -- the scaled field, or one it cannot hold), pre- or post-index (anywhere in the signed 9-bit
+    -- field, or out of it). A transfer register that is also the base (not SP) of a writeback form
+    -- is excluded (`Instr.unpredictable`), so the transfer register is then the zero register.
+    -- (cases 92-112: operation `(k - 92) / 3`, addressing mode `(k - 92) % 3`)
+    let op := (k - 92) / 3
+    let bytes : Int := match op with
+      | 0 | 1 | 4 => 1
+      | 2 | 3 | 5 => 2
+      | _ => 4
+    let ix : Option Index := match (k - 92) % 3 with
+      | 0 => none
+      | 1 => some .Pre
+      | _ => some .Post
+    let kind ← rnd 4
+    let small ← rnd 32
+    let any ← rnd 4096
+    let odd ← rnd 512
+    let wide ← rnd 8
+    let r1 ← rnd 1024
+    let off : Int := match ix with
+      | none => match kind with
+        | 0 => 0
+        | 1 => bytes * small
+        | 2 => bytes * any
+        | _ => (odd : Int) - 256
+      | some _ => if wide == 0 then (r1 : Int) - 512 else (odd : Int) - 256
+    let base ← rndRegOrSp .W64
+    let a : AddrExpr := ⟨base, .imm ⟨.int64 (Int64.ofInt off), ix⟩⟩
+    let fix {w} (r : RegOrZr w) : RegOrZr w :=
+      if ix.isSome && sameReg base r then RegOrZr.low .XZR w else r
+    match op with
+    | 0 => return ⟨.W32, .LDRB (fix (← rndRegOrZr .W32)) a⟩
+    | 1 => return ⟨.W32, .STRB (fix (← rndRegOrZr .W32)) a⟩
+    | 2 => return ⟨.W32, .LDRH (fix (← rndRegOrZr .W32)) a⟩
+    | 3 => return ⟨.W32, .STRH (fix (← rndRegOrZr .W32)) a⟩
+    | 4 => return ⟨w, .LDRSB (fix (← rndRegOrZr w)) a⟩
+    | 5 => return ⟨w, .LDRSH (fix (← rndRegOrZr w)) a⟩
+    | _ => return ⟨.W64, .LDRSW (fix (← rndRegOrZr .W64)) (.addr a)⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -499,6 +540,11 @@ def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
   | ⟨_, .STURB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURH _ ⟨b, .int64 o⟩⟩ | ⟨_, .STURH _ ⟨b, .int64 o⟩⟩
   | ⟨_, .LDURSB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSH _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSW _ ⟨b, .int64 o⟩⟩ =>
     some (b, o)
+  | ⟨_, .LDRB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .STRB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
+  | ⟨_, .LDRH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .STRH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
+  | ⟨_, .LDRSB _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .LDRSH _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
+  | ⟨_, .LDRSW _ (.addr ⟨b, .imm ⟨.int64 o, ix⟩⟩)⟩ =>
+    some (b, if ix == some .Post then 0 else o)
   | _ => none
 
 /-- The base and index of a load or store with a register offset. -/
@@ -668,9 +714,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 92 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 113 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 92) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 113) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1
