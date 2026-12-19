@@ -208,7 +208,7 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 75
+  let k ← rnd 77
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -316,6 +316,22 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   | 72 => return ⟨w, .ADDS_s (← rndRegOrZr w) (← rndRegOrZr w) (← rndAddShiftReg w)⟩
   | 73 => return ⟨w, .SUB_s (← rndRegOrZr w) (← rndRegOrZr w) (← rndAddShiftReg w)⟩
   | 74 => return ⟨w, .SUBS_s (← rndRegOrZr w) (← rndRegOrZr w) (← rndAddShiftReg w)⟩
+  | 75 | 76 =>
+    -- The offset: zero, small, anywhere in the field, or one the field cannot hold (no encoding).
+    -- `memFix` points the base at the data memory.
+    let bytes := (w : MemWidth).bytes
+    let kind ← rnd 4
+    let small ← rnd 32
+    let any ← rnd 4096
+    let odd ← rnd 512
+    let off : Int := match kind with
+      | 0 => 0
+      | 1 => bytes * small
+      | 2 => bytes * any
+      | _ => (odd : Int) - 256
+    let a : AddrExpr := ⟨← rndRegOrSp .W64, .imm ⟨.int64 (Int64.ofInt off), none⟩⟩
+    if k == 75 then return ⟨w, .LDR (← rndRegOrZr w) (.addr a)⟩
+    else return ⟨w, .STR (← rndRegOrZr w) a⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -411,6 +427,33 @@ instance : Kraken.Labels := ⟨fun l =>
       fun n => Int64.ofInt (BitVec.ofNat 64 n).toInt
   else none⟩
 
+/-- The base and offset of a load or store with an immediate offset and no writeback. -/
+def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
+  | ⟨_, .LDR _ (.addr ⟨b, .imm ⟨.int64 o, none⟩⟩)⟩ => some (b, o)
+  | ⟨_, .STR _ ⟨b, .imm ⟨.int64 o, none⟩⟩⟩ => some (b, o)
+  | _ => none
+
+/-- For a load or store, sets the base register so that the address is in or next to the data
+memory: any byte from 8 before it to 8 after its end, so that accesses are unaligned, and some
+straddle an end of the memory (both models fault there). SP stays 16-byte aligned, except one time
+in 8 (both models fault: `Inv` lets the OS check stack alignment, and the witness does). For the
+hardware harness (`hw`), every access is within the data memory and SP is aligned: the harness maps
+whole pages around it, and QEMU does not check stack alignment. -/
+def memFix (hw : Bool) (i : Instr) (s : MachineData) : R MachineData := do
+  let some (base, off) := ldstImm? i | return s
+  -- (for the harness, 16 bytes clear of the start: aligning SP moves the address down by up to 15)
+  let r1 ← rnd (memSize - 24)
+  let r2 ← rnd (memSize + 16)
+  let a : Int := if hw then (memBase.toNat + 16 + r1 : Nat) else (memBase.toNat + r2 : Nat) - 8
+  let mis ← rnd 8
+  let by_ ← rnd 15
+  match base.base with
+  | .SP =>
+    let sp := BitVec.ofInt 64 (a - off.toInt) &&& ~~~0xF
+    let sp := if !hw && mis == 0 then sp + BitVec.ofNat 64 (1 + by_) else sp
+    return { s with regs := { s.regs with SP := UInt64.ofBitVec sp } }
+  | .reg x => return { s with regs := s.regs.setXReg x (BitVec.ofInt 64 (a - off.toInt)) }
+
 structure Test where
   i : Instr
   s : MachineData
@@ -420,7 +463,7 @@ structure Test where
 def rndTest : R (Option Test) := do
   let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
   let i ← rndInstr pc
-  let s ← rndState
+  let s ← memFix false i (← rndState)
   let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
   return (encode i (·.interp! p)).head?.map fun e => ⟨i, s, pc, e⟩
 
@@ -472,7 +515,7 @@ def rndHwTest (k : Nat) : R (Option Test) := do
     | _ => 4 * word
   let pc := Int64.ofNat (hwCodeBase + off)
   let i ← rndInstr pc k
-  let s ← rndState
+  let s ← memFix true i (← rndState)
   let near ← rndBool
   let nearOff : Int := 4 * (((← rnd 2048) : Int) - 1024)
   let far ← rnd (2 ^ 26)
@@ -541,9 +584,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 75 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 77 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 75) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 77) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

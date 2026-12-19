@@ -12,6 +12,7 @@ public import KrakenASL.Proofs.CondCmp
 public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 public import KrakenASL.Proofs.Logic
+public import KrakenASL.Proofs.LdrStr
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
@@ -83,6 +84,8 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
   case ADD_s | ADDS_s | SUB_s | SUBS_s =>
     simp only [encode, Instr.inScope, Instr.isEncodable, addSubShiftEnc, Bool.true_and]
     split <;> simp_all
+  case LDR => exact Proofs.LdrStr.ldr_encode_iff _ _ _ val
+  case STR => exact Proofs.LdrStr.str_encode_iff _ _ _ val
   all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
   all_goals (try split) <;> simp_all
 
@@ -192,6 +195,8 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case ADDS_s => exact Proofs.AddSubShift.adds_shift_matches _ _ _
     case SUB_s => exact Proofs.AddSubShift.sub_shift_matches _ _ _
     case SUBS_s => exact Proofs.AddSubShift.subs_shift_matches _ _ _
+    case LDR => exact Proofs.LdrStr.ldr_matchesASL _ _ _ hs
+    case STR => exact Proofs.LdrStr.str_matchesASL _ _ _ hs
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-- What is in scope has an encoding, and nothing else does. -/

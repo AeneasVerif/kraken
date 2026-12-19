@@ -941,6 +941,40 @@ theorem unique_of {w k c : BitVec 32} {cls : Cls} (hw : w &&& k = c)
     exact absurd hm (by decide)
   · exact h
 
+/-! ### Loads and stores -/
+
+/-- A load or store (unsigned offset) encoding is the class's word for some offset field. -/
+theorem ldStUoffEnc_mem {mw : MemWidth} {cls : Cls} {opc : BitVec 2} {rt : BitVec 5}
+    {base : RegOrSp .W64} {off : Int64} {e : Enc} (he : e ∈ ldStUoffEnc mw cls opc rt base off) :
+    ∃ imm12, e = ⟨cls, ldStUoffWord mw.sizeField opc imm12 (regField base) rt⟩ := by
+  unfold ldStUoffEnc at he
+  split at he
+  · exact ⟨_, List.mem_singleton.mp he⟩
+  · simp at he
+
+/-- The bits of a 32- or 64-bit load or store (unsigned offset) word its fields do not set: `opc`
+and all of `size` but its low bit. -/
+theorem ldStUoff_fixed (w : RegWidth) (opc : BitVec 2) (imm12 : BitVec 12) (rn rt : BitVec 5) :
+    ldStUoffWord (w : MemWidth).sizeField opc imm12 rn rt &&& 0xbfc00000#32 =
+      0xb9000000#32 ||| (opc.setWidth 32 <<< 22) := by
+  cases w <;>
+  · ext i hi
+    simp only [ldStUoffWord, MemWidth.sizeField, BitVec.getElem_and, BitVec.getElem_append,
+      BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+    have : i < 32 := hi
+    rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+      first | omega | simp
+
+theorem instr_ldr_imm_gen_iclass_unsigned_offset_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfc00000#32 &&& (enc.value ^^^ (0xb9000000#32 ||| ((1 : BitVec 2).setWidth 32 <<< 22))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ldr_imm_gen_iclass_unsigned_offset).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_str_imm_gen_iclass_unsigned_offset_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfc00000#32 &&& (enc.value ^^^ (0xb9000000#32 ||| ((0 : BitVec 2).setWidth 32 <<< 22))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_str_imm_gen_iclass_unsigned_offset).map (·.name)) = true := by
+  decide +kernel
+
 /-! ### Multiply and divide -/
 
 theorem madd_fixed (sf : BitVec 1) (rm ra rn rd : BitVec 5) :
@@ -1282,6 +1316,10 @@ theorem decode_unique : DecodeUnique := by
     exact unique_of (subShift_fixed ..) instr_sub_addsub_shift_encodings_ok enc henc hm
   · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he
     exact unique_of (subsShift_fixed ..) instr_subs_addsub_shift_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he
+    exact unique_of (ldStUoff_fixed ..) instr_ldr_imm_gen_iclass_unsigned_offset_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he
+    exact unique_of (ldStUoff_fixed ..) instr_str_imm_gen_iclass_unsigned_offset_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1420,6 +1458,8 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL

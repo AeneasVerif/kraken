@@ -49,7 +49,7 @@ clause of `Inv` or a limit of `step`.
   translation regime is clear. With it set, a load or store whose address is not a multiple of its
   access size faults; Kraken never faults there, so Kraken would be unsound. Linux leaves `A` clear
   for user processes (`INIT_SCTLR_EL1_MMU_ON`). Not tested: QEMU user mode and the differential test
-  run only with `A` clear. Matters once loads and stores are in scope.
+  run only with `A` clear.
 - **GAP-10 Memory type.** The replacement for `AArch64_MemSingle` treats all memory as Normal memory.
   A misaligned access to Device memory faults whatever `A` says, and Device accesses have other
   effects; Kraken's flat memory has neither. The theorems cover a process whose data memory is
