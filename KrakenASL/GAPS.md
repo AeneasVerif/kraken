@@ -30,7 +30,8 @@ clause of `Inv` or a limit of `step`.
   runs before each instruction, and `step` does not make its checks. Two are assumed away by
   `Inv`: the illegal-state check (`Inv.legal`, `PSTATE.IL = 0`) and software step (`Inv.noStep`,
   `PSTATE.SS = 0`). A debugger single-stepping the program, or an exception return that sets
-  `PSTATE.IL`, is outside the model.
+  `PSTATE.IL`, is outside the model. The two clauses are carried for honesty: since `step` skips
+  the checks, no proof consumes them; they are only re-established in the conclusion.
 - **GAP-7 Branch target identification (BTI).** Not assumed away, and not modelled. On a processor
   with BTI, after an indirect branch into a guarded page (the guarded-page flag is set by fetch,
   GAP-1) the next instruction must be a landing pad or it raises a Branch Target exception. The
@@ -72,15 +73,16 @@ clause of `Inv` or a limit of `step`.
   on such a host the assumption rests on firmware or reset leaving `SCTLR2_EL2` zero: not checked.
 - **GAP-13 Memory checks the `AArch64_MemSingle` replacement drops.** The replacement
   (`translate/asl/replacements.asl`) accesses Kraken's flat memory directly; an unmapped address
-  faults, nothing else does. Dropped, and not excluded by any clause of `Inv`:
+  faults, and the replacement raises no other fault. Dropped, and not excluded by any clause of
+  `Inv`:
   - **Permissions.** Kraken cannot represent read-only memory, so it proves that a store to a
     read-only page succeeds, where the processor faults. Programs that rely on a write fault are
     not covered.
   - **Watchpoints.** A debugger's watchpoint would make the access fault; not modelled.
 
   Excluded by `Inv`: translation regimes and address tagging (GAP-2), alignment faults (GAP-9; the
-  caller `Mem`, which checks alignment, is kept), the memory type (GAP-10), profiling (GAP-3), and
-  MTE tag-check faults (below).
+  caller `Mem`, which checks alignment, is kept), profiling (GAP-3), and MTE tag-check faults
+  (below). The memory type is not a clause of `Inv` either: it is a limit (GAP-10).
 
   **MTE tag-check faults: excluded by `Inv.noTagCheck`, enforced by the replacement's check.**
   `NoTagCheckFaults` says the `TCF0` field of EL0's system control register selects no tag-check
@@ -99,6 +101,11 @@ clause of `Inv` or a limit of `step`.
   spec's function is not defined; neither concerns Linux. With tag-check faults off the real
   processor still reads the allocation tag and could take an external abort doing so; that falls
   with the other external aborts the replacement drops.
+- **GAP-14 Other agents writing memory.** Not assumed away by `Inv`, and not modelled. Memory
+  changes only through the instruction being run: the theorems are about one step of a single
+  agent. Another thread or core, a DMA device, or the kernel writing a mapping the process shares
+  can change memory between or during instructions; Kraken has no such writes, so a program whose
+  correctness depends on them, or on how they interleave with its own accesses, is not covered.
 
 **Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
 the processor to obey the spec where the model would let it not. `Inv.scaGranule` (`ScaGranuleOK`):
@@ -121,7 +128,8 @@ Also excluded: the loads and stores Arm's spec leaves CONSTRAINED UNPREDICTABLE
 transfer register (`ldr w1, [x1], #4`), and a load pair whose two destinations are the same
 register. The spec lets the implementation choose (for a load: no writeback, an unknown base, an
 Undefined Instruction exception, or no effect; for a store: the old or an unknown value stored, the
-exception, or no effect). Kraken gives one meaning (Kraken issue: TBD), so it is unsound for them:
+exception, or no effect; for a load pair with equal destinations: an unknown value, the exception,
+or no effect). Kraken gives one meaning (Kraken issue: TBD), so it is unsound for them:
 `unpredictable_justified` (`Proofs/Headline.lean`) proves, for each such shape the encoder encodes
 (the pre- and post-indexed single-register forms of every width, and the pairs `LDP`, `STP`
 and `LDPSW`), that from a state meeting every hypothesis Kraken completes while the spec, choosing
@@ -137,8 +145,8 @@ since on a system with `SA0` set a Kraken that carried on would be unsound). Whe
 and `SA0` is clear, Kraken rejects what the processor runs: incomplete, not wrong. QEMU user mode
 does not check SP alignment, so only real hardware can test Kraken's fault.
 
-`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck` and `NoTagCheckFaults` are
-required of every state with the same configuration (`St.fixed`: the features,
+`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`
+and `NoBrbe` are required of every state with the same configuration (`St.fixed`: the features,
 `PSTATE.EL`/`nRW`/`IL`/`SS`, the control registers those functions read, and the implementation
 choices `ScaGranuleOK` and `Devpage2OK` constrain), so they constrain only the configuration, which
 no instruction in scope changes.

@@ -15,7 +15,7 @@ by a person. Proofs are in `Proofs/`.
 
 `Proofs/Headline.lean` proves these two, in which every hypothesis is visible:
 
-    theorem kraken_sound (i : Instr) (hx : i.excluded = false)
+    theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
         (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)       -- `i` occupies 4 bytes at `p`
         (e : Enc) (he : e ∈ encode i (·.interp! p))              -- `e` is `i`'s machine code there
         (s : MachineData) (σ : St)                               -- Kraken's state; the spec's state
@@ -27,16 +27,24 @@ by a person. Proofs are in `Proofs/`.
             ∃ st', Rel st' σ' ∧ post st')                        --   agrees with a state in `post`;
           (fun _ => False)                                       --   none is a fault
 
-    theorem kraken_complete (i : Instr) (hx : i.excluded = false) (hp : imprecise i = false)
+    theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false)
+        (hp : imprecise i = false)
         ... the same setting ...
         (hstack : StackOK s σ)                                   -- see "Alignment" below
         (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
         (Kraken.run i s p).All post
 
+`[Labels]` is Kraken's assignment of addresses to labels (`label?`); both theorems hold for every
+one. `(·.interp! p)` is how the encoder values the instruction's constants: Kraken's own
+`ConstExpr.interp!` at the placement `p`, under which a label is its address, a literal its value,
+and `.` the address after the instruction (`p.upper`). So `e` is the machine code of `i` placed at
+`p` in a program whose labels are those of `[Labels]`.
+
 Soundness: whatever Kraken lets you prove about one execution of `i` is true of every behaviour
 Arm's spec allows for `i`'s machine code, on every processor the spec describes (every set of
 features and every implementation-defined choice: these are fields of the spec's state, `oracle_*`,
-and `σ` is arbitrary) in the environment `Inv`. In particular the spec does not fault where Kraken
+and `σ` is arbitrary) in the environment `Inv`, with the modifications to the spec and the limits
+listed in "What is and is not claimed" below. In particular the spec does not fault where Kraken
 proved something. Completeness is the converse: Kraken leaves nothing undetermined, and reports no
 fault, where the spec determines the outcome.
 
@@ -49,7 +57,8 @@ of the model itself (a failed assertion, a function cut from the model) satisfie
 
 The two theorems above unfold these definitions, which the rest of the file gives in order:
 
-- `Inv`: the environment (a user process in AArch64 state, and the assumptions of `GAPS.md`).
+- `Inv`: the environment (a user process in AArch64 state, and those assumptions of `GAPS.md` that
+  are clauses of `Inv`; the gaps that are not are listed in "What is and is not claimed").
 - `Rel`: Kraken's state is the registers, flags, PC and memory of the spec's state.
 - `StackOK`: completeness's one extra hypothesis (see "Alignment" below).
 - `SoundFor`, `CompleteFor`: the two statements for one encoding; `SoundWrtASL`, `CompleteWrtASL`:
@@ -71,8 +80,8 @@ each.
 
 | Clause | Kind | What it says | Evidence a real system meets it |
 |---|---|---|---|
-| `el0`, `aarch64`, `aa64` | A | a user process in AArch64 state | what Kraken models |
-| `legal`, `noStep` | A | not in an illegal state, not single-stepped (GAP-6) | a process not under a debugger |
+| `el0`, `aarch64`, `aa64` | A | a user process in AArch64 state (of `aa64`, only the FEAT_AA64EL0 conjunct is used by a proof, through `UsingAArch32` (the branches and the memory accesses); FEAT_AA64 and FEAT_AA64EL1 are kept to describe the processor fully, and follow from the architecture's rule that an exception level can use AArch64 only if the next higher one does) | what Kraken models |
+| `legal`, `noStep` | A | not in an illegal state, not single-stepped (GAP-6); carried for honesty only: the step glue skips these checks, so no proof consumes the clauses, which are only re-established in the conclusion | a process not under a debugger |
 | `untagged` | B | an address's top byte is part of it (GAP-2) | none: Linux enables top-byte-ignore for EL0 (GAP-2) |
 | `noGcs` | B | no shadow stack (GAP-8) | Linux 7.4-rc4 enables it per thread, only on request (`prctl`; `gcs_set_el0_mode`) |
 | `noAlignCheck` | B | misaligned accesses do not fault (GAP-9) | Linux 7.4-rc4 leaves `SCTLR_EL1.A` clear (`INIT_SCTLR_EL1_MMU_ON`) |
@@ -88,8 +97,10 @@ each.
 - **Scope.** The theorems quantify over the encodings of `i` (`encode`, `Encode.lean`), so they say
   nothing about an instruction the encoder does not encode. `Instr.inScope` lists the shapes it
   does (`RATCHET.md` has the table); `scope_encoded` proves that every one of them, with constants
-  that fit, has an encoding. `Instr.excluded` and `imprecise`, below, list exceptions: both are
-  empty.
+  that fit, has an encoding. `Instr.excluded` and `imprecise`, below, list exceptions: `imprecise`
+  is empty; `Instr.excluded` holds the branch, `ADR` and `ADRP` targets not in a form Kraken's
+  parser produces, and the loads and stores the spec leaves CONSTRAINED UNPREDICTABLE
+  (`Instr.unpredictable`).
 - **The encoder is trusted** to give the machine code an assembler gives for the instruction as
   Kraken writes it. The proofs force each word to behave as Kraken says, and CI compares the words
   with GNU as and clang (`translate/check-encodings.py`); `TRUST.md` lists what else is trusted.
@@ -97,6 +108,25 @@ each.
   (`GAPS.md`, GAP-1). The conclusion re-establishes `Inv` and `Rel`, so steps compose, but no
   theorem here is about a whole program.
 - **The environment** `Inv` leaves out configurations Kraken does not model (`GAPS.md`).
+- **The spec is modified, and some limits are not clauses of `Inv`.** "The spec" above is Arm's
+  ASL with hand-written replacements (`translate/asl/replacements.asl`, listed in `TRUST.md`):
+  memory is Kraken's flat byte map (the replacement of `AArch64_MemSingle`: no address translation,
+  an address Kraken does not map faults, and the replacement raises no other fault); the exception
+  entry is replaced, so an
+  exception ends the run without its routing or delivery being modelled; and there is no
+  instruction fetch and no top-level loop (`Step.lean`). Some of what this leaves out is excluded
+  by `Inv`; the following is not, and limits what the theorems say about a real processor
+  (`GAPS.md`):
+  - permissions and watchpoints (GAP-13): Kraken cannot represent read-only memory, so it proves
+    that a store to a read-only page succeeds, where the processor faults;
+  - fetch (GAP-1): instruction aborts, breakpoints, PC alignment faults and self-modifying code;
+  - interrupts and asynchronous exceptions between instructions (GAP-5);
+  - branch target identification (GAP-7): on a guarded page, an indirect branch to an instruction
+    that is not a landing pad faults on hardware where the theorems say it runs;
+  - the memory type (GAP-10): all memory is Normal memory, so the theorems cover a process whose
+    data memory is Normal memory, not Device memory;
+  - other agents writing memory (GAP-14): memory changes only through the instruction being run;
+    another thread or core, DMA, or the kernel writing a shared mapping is outside the model.
 
 ## Alignment: two assumptions about how the OS configures the processor
 
@@ -289,7 +319,10 @@ structure Inv (σ : St) : Prop where
   el0 : σ.PSTATE.EL = ⟨2, 0⟩
   /-- AArch64 state. -/
   aarch64 : σ.PSTATE.nRW = ⟨1, 0⟩
-  /-- The processor implements AArch64 at EL0 and EL1. -/
+  /-- The processor implements AArch64 at EL0 and EL1. Only the FEAT_AA64EL0 conjunct is used by a
+  proof, through `UsingAArch32` (the branches and the memory accesses); FEAT_AA64 and FEAT_AA64EL1
+  are kept so that the clause describes the processor fully, and follow from the architecture's
+  rule that an exception level can use AArch64 only if the next higher one does. -/
   aa64 : σ.oracle_IsFeatureImplemented .FEAT_AA64 = true ∧
     σ.oracle_IsFeatureImplemented .FEAT_AA64EL0 = true ∧
     σ.oracle_IsFeatureImplemented .FEAT_AA64EL1 = true
@@ -298,7 +331,9 @@ structure Inv (σ : St) : Prop where
   (`GAPS.md`, GAP-6). -/
   legal : σ.PSTATE.IL = ⟨1, 0⟩
   /-- Software step is not active (`PSTATE.SS`). The step glue does not model the software-step
-  state machine, so it is assumed away (`GAPS.md`, GAP-6). -/
+  state machine, so it is assumed away (`GAPS.md`, GAP-6). This clause and `legal` are carried for
+  honesty: as the glue skips both checks, no proof consumes them; they are only re-established in
+  the conclusion. -/
   noStep : σ.PSTATE.SS = ⟨1, 0⟩
   -- (B) How the OS configured the processor.
   /-- Addresses are untagged (`Untagged`, `GAPS.md`, GAP-2). -/
@@ -341,7 +376,10 @@ structure Rel (st : MachineState) (σ : St) : Prop where
   c : σ.PSTATE.C = bit st.data.status.c
   v : σ.PSTATE.V = bit st.data.status.v
   pc : σ._PC = bits64 st.pc.toBitVec
-  /-- Kraken's data memory is the memory the process can access without a fault. -/
+  /-- Kraken's data memory is the spec's memory: the bytes Kraken maps, at their virtual addresses
+  (the replacement of `AArch64_MemSingle` reads and writes this map; an address not in it takes a
+  translation fault). It records no permissions: a mapped byte can be read and written, even where
+  the processor would fault on a write (`GAPS.md`, GAP-13). -/
   mem : σ.mem = st.data.dmem
 
 /-! ## Decoding
@@ -476,10 +514,10 @@ register. The spec lets the implementation choose among several behaviours (for 
 writeback, an unknown base value, an Undefined Instruction exception, or no effect; for a store:
 the original value stored, an unknown value stored, the exception, or no effect; for a load pair:
 an unknown value, the exception, or no effect). Kraken gives one meaning, so it is unsound for them
-(`GAPS.md`, "Excluded instructions"; Kraken issue: TBD). `unpredictable_justified` proves that for
-each of them the encoder encodes (`Instr.inScope`) Kraken completes where an allowed choice makes
-the spec raise the exception, so this list is no longer than it must be; the others are checked as
-their encodings are added. Kraken's parser rejects these shapes when the registers are concrete; a
+(`GAPS.md`, "Excluded instructions"; Kraken issue: TBD). `unpredictable_justified` proves that, for
+each of them that the encoder encodes, Kraken completes where an allowed choice makes the spec raise
+the exception, so this list is no longer than it must be; every shape listed here is in
+`Instr.inScope`. Kraken's parser rejects these shapes when the registers are concrete; a
 program with antiquoted registers, or one built as a Lean term, can contain them. -/
 def _root_.Instr.unpredictable : Instr → Bool
   | ⟨_, .LDR r (.addr a)⟩ | ⟨_, .STR r a⟩ | ⟨_, .LDRB r a⟩ | ⟨_, .STRB r a⟩ | ⟨_, .LDRSB r a⟩
@@ -493,9 +531,9 @@ def _root_.Instr.unpredictable : Instr → Bool
 /-- Instructions the encoder accepts for which no theorem is claimed, because Kraken is unsound for
 them (`Instr.unpredictable`), or because the encoder's word for them is not what an assembler makes
 of Kraken's text (the branch and address targets not in `ConstExpr.parserForm`). Each entry needs a
-comment naming its `GAPS.md` entry and the Kraken issue that would remove it, and review by a
-person. Removing an entry makes the headline stronger, and the build then fails until that
-instruction's proof exists. -/
+comment naming its `GAPS.md` entry and the Kraken issue that would remove it (for both entries
+the issue is still to be filed: "Kraken issue: TBD"), and review by a person. Removing an entry
+makes the headline stronger, and the build then fails until that instruction's proof exists. -/
 def _root_.Instr.excluded : Instr → Bool
   | ⟨_, .B t⟩ | ⟨_, .BL t⟩ | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩
   | ⟨_, .TBZ _ _ t⟩ | ⟨_, .TBNZ _ _ t⟩ | ⟨_, .ADR _ t⟩ => !t.parserForm false

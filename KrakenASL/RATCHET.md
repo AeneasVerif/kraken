@@ -34,8 +34,10 @@ visible in review.
 
 Arm's spec leaves some behaviours to a set of allowed outcomes (`ConstrainUnpredictable`, an oracle
 the theorems quantify over). Soundness must hold for every allowed outcome. Where Kraken picks one
-outcome, it is unsound and the instruction goes in `excluded`; where Kraken rejects the encoding (its
-parser refuses the writeback shapes), it is outside `inScope`.
+outcome, it is unsound and the instruction goes in `excluded`. The writeback-overlap and
+load-pair-overlap shapes are such instructions: they are in `inScope` and listed in `excluded`
+through `Instr.unpredictable`, although Kraken's parser refuses them when the registers are
+concrete (a program built as a Lean term, or with antiquoted registers, can contain them).
 
 ## Disagreement with hardware
 
@@ -87,8 +89,8 @@ register, and a load pair with two equal destinations). For each of these that t
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
 Not yet in scope: `NOP`, `PRFM` with writeback (Kraken's parser rejects it; the spec has
 no such form), and everything Kraken has no syntax for (`PRFM` from a label, `PRFUM`). Kraken's
-`ldr x, =imm` (`Literal.pool`) is not one instruction (the assembler places the constant in a pool)
-and stays out of scope.
+`ldr x, =imm` (`Literal.pool`, which `LDRSW` takes too) is not one instruction (the assembler
+places the constant in a pool) and stays out of scope, for `LDR` and `LDRSW` alike.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):
 an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which

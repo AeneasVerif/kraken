@@ -49,8 +49,8 @@ end;
 // (virtual = physical, `Rel`): an address Kraken does not map takes a
 // level 3 translation fault, as an unmapped page would, through the spec's
 // own abort path. Of the checks dropped, some are excluded by `Inv`
-// (translation, tagging, memory type); permissions and watchpoints are not
-// (GAPS.md, GAP-13). MTE tag checks are excluded by `Inv` too, enforced by
+// (translation, tagging); memory type, permissions and watchpoints are not
+// (limits: GAPS.md, GAP-10 and GAP-13). MTE tag checks are excluded by `Inv` too, enforced by
 // `KrakenTagCheck` below. Alignment is checked by the caller, `Mem`, which
 // is kept.
 accessor AArch64_MemSingle{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64),

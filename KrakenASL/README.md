@@ -14,7 +14,10 @@ For every instruction in scope, and every machine-code encoding of it:
 
 - **Soundness** (`kraken_sound`): whatever Kraken lets you prove about one execution of the
   instruction is true of every behaviour Arm's spec allows, on every processor the spec describes,
-  in a user process.
+  in a user process. "The spec" here has memory replaced by Kraken's flat byte map, and has no
+  instruction fetch: some limits (for example, Kraken proves that a store to a read-only page
+  succeeds) are not assumptions of the theorems but gaps, listed in "What is and is not claimed"
+  in [`Statement.lean`](Statement.lean) and in [`GAPS.md`](GAPS.md).
 - **Completeness** (`kraken_complete`): where the spec determines the outcome, so does Kraken,
   provided the stack is 16-byte aligned or the OS checks that it is (`StackOK`).
 

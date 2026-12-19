@@ -1,15 +1,18 @@
 # Findings from Arm's machine-readable A64 specification
 
-What KrakenASL has found while bundling, slicing, type-checking, translating and testing Arm's A-profile
-machine-readable release, and checking Kraken against it, so far (phases 0 to 4). Arm's text may not be reproduced, so this file
-names spec functions, types and values and does not quote the ASL.
+What KrakenASL has found while bundling, slicing, type-checking, translating and testing Arm's
+A-profile machine-readable release, and checking Kraken against it, so far (phases 0 to 4). Arm's
+text may not be reproduced, so this file names spec functions, types and values and does not quote
+the ASL.
 
 - Release: `ISA_A64_xml_A_profile-2026-12_na`, `SysReg_xml_A_profile-2026-12_na`,
   `AARCHMRS_A_profile-2026-12_na` (SHA-256 in `translate/prepare.py`), documented by the Arm ARM
   DDI 0487 N.a.
 - Tools: herdtools7 at commit `ec1267466` (`aslref` 1.0-EAC3, `bundler.py`).
-- "The slice" is what Kraken's 135 instruction classes reach (`translate/roots.txt`); "outside the
-  slice" findings come from type-checking the whole release and have not been investigated further.
+- "The slice" is what the 135 instruction classes of `translate/roots.txt` reach: the 133 classes
+  in the encoder's scope (`encoderClasses`, `RATCHET.md`) and `instr_nop` and `instr_prfm_lit`,
+  which are not yet in scope. "Outside the slice" findings come from type-checking the whole
+  release and have not been investigated further.
 
 Status key: **spec** = a defect or omission in Arm's release; **tool** = in herdtools7 or GNU
 binutils; **note** = not a defect, but it shapes how KrakenASL models the spec; **kraken** = about
@@ -19,14 +22,14 @@ Kraken's AArch64 syntax, printer or semantics.
 
 | # | Finding | Kind | Affects Kraken's instructions? | Our handling |
 |---|---|---|---|---|
-| 1 | The SCA-granule size the spec allows (16 to 4096 bytes) fails its own type conversion above 64 | spec | Yes: every general-purpose load and store on a processor with FEAT_LSE2 | Hypothesis: granule ≤ 64 |
+| 1 | The SCA-granule size the spec allows (16 to 4096 bytes) fails its own type conversion above 64 | spec | Yes: every general-purpose load and store on a processor with FEAT_LSE2 | `Inv.scaGranule`: granule ≤ 64 |
 | 2 | Three functions used but declared nowhere | spec | Yes | `translate/asl/interface.asl` |
 | 3 | Eight register-family types undefined | spec | Yes (`SCTLRType` decides SP alignment checks) | EL1 layout, trusted |
 | 4 | Implementation parameters used but undeclared | spec | Yes (`NUM_PMU_COUNTERS`, `AMCG1IDR_COUNTER_MASK`) | `config` values |
 | 5 | Features tested but missing from `Features.json` | spec | No | Added at bundling |
 | 6 | A register type declared twice | spec | Yes (type only) | One copy dropped |
 | 7 | Register fields the bundled types lack | spec or tool | No | None needed (outside the slice) |
-| 8 | Allowed CONSTRAINED UNPREDICTABLE outcomes are machine-readable only as call-site assertions | note | Yes (46 calls in the slice) | Well-formedness of the implementation choices |
+| 8 | Allowed CONSTRAINED UNPREDICTABLE outcomes are machine-readable only as call-site assertions | note | Yes (46 calls in the slice) | `Inv.devpage2`; the overlap shapes are in `Instr.excluded` (`unpredictable_justified`) |
 | 9 | Mutual recursion among eight exception-level functions | note | Yes | Fuel; running out is a model failure |
 | 10 | Decode tables leave some UNDEFINED encodings to the instruction pseudocode | note | Yes | Decode = table, then decode pseudocode |
 | 11 | GNU objdump decodes 4 words the decode table leaves unallocated | tool | No | Recorded |
@@ -34,7 +37,7 @@ Kraken's AArch64 syntax, printer or semantics.
 | 13 | asllib's printer output does not parse back | tool | — | Slicer copies source text |
 | 14 | `aslref` resolves `ARBITRARY` deterministically | note | — | Limits the differential test, not the theorems |
 | 15 | Mask patterns were lowered with their quotes | ours | Yes (fixed) | Fixed in the lowering |
-| 16 | A constant expression without a label, as a branch or `ADR` target: Kraken reads an address, assemblers an offset; `.` differs too | kraken | Only for syntax Kraken's parser does not produce | Open: for the phase 3 gate. Left out of `check-encodings.py` |
+| 16 | A constant expression without a label, as a branch or `ADR` target: Kraken reads an address, assemblers an offset; `.` differs too | kraken | Only for syntax Kraken's parser does not produce | In `Instr.excluded` (`ConstExpr.parserForm`); Kraken fix open (Kraken issue: TBD). `check-encodings.py` reports these shapes apart |
 | 17 | herdtools7's bundler writes its output in thread completion order | tool | — | One job, and sorted, in `prepare.py` |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
@@ -64,8 +67,9 @@ on such processors. `AArch64_CheckAlignmentFault` also calls it, for exclusive a
 **Likely fix in the spec:** the conversion should be to an integer type for byte sizes (or none),
 not `AddressSize`.
 
-**Our handling.** The theorems will assume a granule of at most 64 bytes, a named hypothesis on
-the implementation choices, until Arm fixes the spec. The differential test picks 16, 32 or 64.
+**Our handling.** The theorems assume a granule of at most 64 bytes (`Inv.scaGranule`,
+`ScaGranuleOK` in `Statement.lean`), until Arm fixes the spec. The differential test picks 16, 32
+or 64.
 
 **To do:** confirm against the Arm ARM text for FEAT_LSE2 and report to Arm.
 
@@ -163,11 +167,15 @@ The slice has 46 such calls:
 differential test showed this: answering with the type's base value failed the assertion in the
 load-pair classes.
 
-**Handling.** The theorems' well-formedness hypothesis on the implementation choices will require
-each case's answer to lie in the set its call sites assert. We will collect those sets mechanically
-from the assertions. For Kraken this is also where a sound semantics must allow every listed
-outcome, or keep the shape out of scope (`RATCHET.md`, once written). Kraken's parser rejects the
-writeback-overlap and load-pair-overlap shapes, but its AST expresses them.
+**Handling.** The theorems quantify over every answer, and constrain one case only:
+`Inv.devpage2` (`Devpage2OK`) requires the `Unpredictable_DEVPAGE2` answer to lie in the set its
+call sites assert. The writeback-overlap and load-pair-overlap cases need no such clause: Kraken
+gives those shapes one meaning, so a sound semantics would have to allow every listed outcome, and
+the shapes are instead listed in `Instr.excluded` (`Instr.unpredictable`; `RATCHET.md`,
+"CONSTRAINED UNPREDICTABLE"). `unpredictable_justified` proves the exclusion necessary: with the
+answer set to the Undefined Instruction exception, which the assertions allow, the spec raises it
+where Kraken completes. Kraken's parser rejects these shapes when the registers are concrete, but
+its AST expresses them.
 
 ## 9. Mutual recursion (note)
 
@@ -300,8 +308,8 @@ with assemblers but is excluded too, as the parser never builds it. `check-encod
 parser's forms and assembles the excluded shapes apart, reporting by shape which assembler agrees
 (it does not fail on them). Kraken issue: TBD. Options for Kraken: have `evalBranchTarget` treat
 every label-free expression as an offset, as assemblers do; or print such targets in a form
-assemblers read as an address; or reject them (well-formedness). To decide at the phase 3 gate;
-until then the encoder's scope is unchanged and the shapes stay excluded.
+assemblers read as an address; or reject them (well-formedness). Still open; until Kraken
+changes, the encoder's scope is unchanged and the shapes stay excluded.
 
 ## 17. herdtools7's bundler writes in thread completion order (tool)
 
@@ -311,16 +319,17 @@ results as they complete, so two runs give the same declarations in different or
 the names the lowering gives temporaries. `prepare.py` runs the bundler with one job and sorts the
 instruction chunks; two runs are then byte-identical.
 
-## Kraken candidates (from reading; to confirm in phase 3)
+## Kraken candidates found by reading
 
-These are about Kraken's AArch64 semantics, not Arm's spec. None has been tested yet.
+These are about Kraken's AArch64 semantics, not Arm's spec. Where one has since been settled, the
+row says how.
 
 | Candidate | Spec | Kraken |
 |---|---|---|
-| Load or store with writeback where base = transfer register | CONSTRAINED UNPREDICTABLE (finding 8) | Parser rejects; AST expresses it with one deterministic meaning |
+| Load or store with writeback where base = transfer register | CONSTRAINED UNPREDICTABLE (finding 8) | Parser rejects; AST expresses it with one deterministic meaning. Settled: in `Instr.excluded`, proved necessary by `unpredictable_justified` |
 | `ldp` with equal destinations | CONSTRAINED UNPREDICTABLE | Same |
 | Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register |
-| Access through SP not 16-byte aligned | Faults only if `SCTLR_ELx.SA0` is set (EL0) | Always faults |
-| Unaligned data access | Faults if alignment is enforced (`SCTLR_ELx.A`) | To check |
+| Access through SP not 16-byte aligned | Faults only if `SCTLR_ELx.SA0` is set (EL0) | Always faults. Settled: completeness assumes `StackOK` |
+| Unaligned data access | Faults if alignment is enforced (`SCTLR_ELx.A`) | Never faults. Settled: assumed off (`Inv.noAlignCheck`, GAP-9) |
 
 Top-byte-ignore is assumed off, untagged addresses being a gap, by decision (plan §11).

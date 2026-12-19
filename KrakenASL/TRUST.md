@@ -21,12 +21,12 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | --- | --- | --- |
 | `Asl/Runtime.lean` | ASL's values and operations | follows the ASL reference and `aslref`; differential test |
 | `Asl/Env.lean` | the spec's monad; Kraken's memory in place of the spec's | differential test |
-| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory, fetch); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less | reviewed; differential test |
+| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory: `AArch64_MemSingle` on Kraken's flat byte map; exception entry, `AArch64_TakeException`; the MPAM label of an access); there is no fetch (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less | reviewed; differential test |
 | `translate/extra-roots.txt` | spec functions the replacements call (slice roots that are not classes) | a missing one fails `aslref`'s type-check |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
 | `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
 | `Encode.lean` | the encoder (`encode`), its scope (`Instr.inScope`) and which constants fit (`Instr.isEncodable`): Kraken's instruction to Arm's class and 32-bit word | the proofs force each word to behave as Kraken says the instruction does; `decode_unique` checks the word against every encoding in Arm's XML; `scope_encoded` ties `encode` to the scope; CI compares the words with GNU as and clang on Kraken's own printed text, for every class (`translate/check-encodings.py`, below) |
-| `Statement.lean` | `Inv` (with `Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `Rel`, `SoundFor`, `StackOK`, `CompleteFor`, `MatchesASL`, `imprecise`, `Instr.excluded`, `ScopeEncoded`, `DecodeUnique`, `Satisfiable` | the statement; reviewed |
+| `Statement.lean` | `Inv` (with `Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `bit`, `bits64`, `Rel`, `Kraken.run`, `Setting`, `SoundFor`, `SoundWrtASL`, `StackAlignChecked`, `StackOK`, `CompleteSetting`, `CompleteFor`, `CompleteWrtASL`, `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`, `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeUnique`, `Satisfiable`, `UnpredictableJustified` (with `IsUndefined`) | the statement; reviewed |
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
 instruction: the class is the encoder's; the word is checked against the class's encodings (a
@@ -44,7 +44,10 @@ instruction's address, and requires the same word, for every class the encoder e
 conventions it encodes are not obvious they are documented at their definitions: `branchOffset` (a
 literal target is an offset, any other an address, as in Kraken's `evalBranchTarget`), `adrpOffset`,
 `logImmFields` (a search for the fields of a logical immediate; `bitmaskImm` is proved equal to the
-spec's `DecodeBitMasks`), `bfmEnc`, `extRegFits`, `addSubShiftFits`, `shiftFits`. Known differences
+spec's `DecodeBitMasks`), `bfmEnc`, `extRegFits`, `addSubShiftFits`, `shiftFits`, and for loads
+and stores `uoffFits`, `simm9Fits`, `memExtRegFits`, `narrowShiftS` (a byte access's only shift,
+`#0`, is encoded with `S` set, as assemblers do), `litEnc`, `prfopField` and `pairFits`. Known
+differences
 from assemblers are in `RATCHET.md` (forms with no encoding) and `ASL_FINDINGS.md`, finding 16
 (targets not in a parser form, which `Instr.excluded` excludes).
 
