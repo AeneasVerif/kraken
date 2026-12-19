@@ -1654,6 +1654,14 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpLet
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpPi
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpRc
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillAbstract
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillBase2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillDfs
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillDfsOps
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillHasBVar
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillSnap
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpRec
