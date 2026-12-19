@@ -1184,6 +1184,35 @@ theorem ldrsw_imm_ok : uoffOk .instr_ldrsw_imm_iclass_unsigned_offset 2 2 = true
     idxOk .instr_ldrsw_imm_iclass_pre_index 2 2 1 = true ∧
     idxOk .instr_ldrsw_imm_iclass_post_index 2 2 0 = true := by decide +kernel
 
+/-- A load (literal) encoding is the class's word for some offset field. -/
+theorem litEnc_mem {cls : Cls} {opc : BitVec 2} {rt : BitVec 5} {val : ConstExpr → Int64} {l : Label}
+    {e : Enc} (he : e ∈ litEnc cls opc rt val l) : ∃ imm19, e = ⟨cls, litWord opc imm19 rt⟩ := by
+  unfold litEnc at he
+  split at he
+  · exact ⟨_, List.mem_singleton.mp he⟩
+  · simp at he
+
+/-- The bits of a load (literal) word its offset and register do not set. -/
+theorem lit_fixed (opc : BitVec 2) (imm19 : BitVec 19) (rt : BitVec 5) :
+    litWord opc imm19 rt &&& 0xff000000#32 = 0x18000000#32 ||| (opc.setWidth 32 <<< 30) := by
+  ext i hi
+  simp only [litWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_or,
+    BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- No encoding outside `cls` matches the fixed bits of a load (literal) with this `opc`. -/
+def litOk (cls : Cls) (opc : BitVec 2) : Bool :=
+  Encoding.all.all (fun enc =>
+    enc.mask &&& 0xff000000#32 &&& (enc.value ^^^ (0x18000000#32 ||| (opc.setWidth 32 <<< 30))) != 0 ||
+      enc.name ∈ (Cls.encodings cls).map (·.name))
+
+theorem ldr_lit_ok (w : RegWidth) : litOk .instr_ldr_lit_gen (litOpc w) = true := by
+  cases w <;> decide +kernel
+
+theorem ldrsw_lit_ok : litOk .instr_ldrsw_lit 2 = true := by decide +kernel
+
 /-! ### Multiply and divide -/
 
 theorem madd_fixed (sf : BitVec 1) (rm ra rn rd : BitVec 5) :
@@ -1578,6 +1607,8 @@ theorem decode_unique : DecodeUnique := by
     · exact unique_of (ldStUoff_fixed' ..) ldrsw_imm_ok.1 enc henc hm
     · exact unique_of (ldStIdx_fixed' ..) ldrsw_imm_ok.2.1 enc henc hm
     · exact unique_of (ldStIdx_fixed' ..) ldrsw_imm_ok.2.2 enc henc hm
+  · obtain ⟨_, rfl⟩ := litEnc_mem he; exact unique_of (lit_fixed ..) (ldr_lit_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := litEnc_mem he; exact unique_of (lit_fixed ..) ldrsw_lit_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1727,6 +1758,7 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; simp [encoderClasses, Cls.name]
   all_goals try (rcases ldStImmEnc_mem he with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
     simp [encoderClasses, Cls.name] <;> done)
+  all_goals try (obtain ⟨_, rfl⟩ := litEnc_mem he; simp [encoderClasses, Cls.name]; done)
   · simp at he
 
 end KrakenASL

@@ -85,13 +85,15 @@ NZCV, PC and memory. `ARBITRARY` takes `aslref`'s choices on both sides.
 
 ### The hardware harness
 
-`lake exe kraken_asl_diff hw SEED COUNT` cycles through the 113 classes, so `COUNT` tests give each
-class `COUNT / 113`. Each test's word runs at the address the generator chose (`ADR`/`ADRP` see that
+`lake exe kraken_asl_diff hw SEED COUNT` cycles through the 115 classes, so `COUNT` tests give each
+class `COUNT / 115`. Each test's word runs at the address the generator chose (`ADR`/`ADRP` see that
 PC; the address is often the first or last word of a page), with a trapping landing pad (`brk`) at
 the next address and at a branch's target, so the PC at the trap tells taken from fall-through and
 the registers (X30 too) are compared. Register-indirect branches get a landing address in their
 register. Everything the test touches stays in 0x08000000-0x18010000 (mapped in 64 KiB chunks, so
-4, 16 and 64 KiB pages all work), clear of the harness (0x20000000) and the data memory (0x100000).
+4, 16 and 64 KiB pages all work), clear of the harness (0x20000000) and the data memory (0x100000). A load (literal) reaches only
+`±1 MiB` from its word, so the data memory is out of its reach: its label is put on an address the
+harness does not map, and every side faults (the loads themselves are tested in normal mode).
 Binaries are not BTI-guarded (GAP-7). The script prints, per class, how many tests ran (`--classes`
 for the full table), branch taken/fall-through counts and the `ADRP` page cases; it exits 1 on any
 disagreement, on any test it could not run, or when a class has fewer than `--min-per-class N`

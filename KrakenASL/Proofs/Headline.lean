@@ -16,6 +16,7 @@ public import KrakenASL.Proofs.LdrStrIdx
 public import KrakenASL.Proofs.LdUr
 public import KrakenASL.Proofs.LdrStrReg
 public import KrakenASL.Proofs.LdrNarrow
+public import KrakenASL.Proofs.LdrLit
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
@@ -225,7 +226,7 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case LDURSB => exact Proofs.LdUr.ldursb_matchesASL _ _ _
     case LDURSH => exact Proofs.LdUr.ldursh_matchesASL _ _ _
     case LDURSW => exact Proofs.LdUr.ldursw_matchesASL _ _
-    case LDR => exact Proofs.LdrStrIdx.ldr_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.ldr_reg_matchesASL _ _ _ _)
+    case LDR => exact Proofs.LdrStrIdx.ldr_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.ldr_reg_matchesASL _ _ _ _) (fun _ ha => ha ▸ Proofs.LdrLit.ldr_lit_matchesASL _ _ _)
     case STR => exact Proofs.LdrStrIdx.str_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.str_reg_matchesASL _ _ _ _)
     case LDRB => exact Proofs.LdrNarrow.ldrb_matchesASL _ _ hs h
     case STRB => exact Proofs.LdrNarrow.strb_matchesASL _ _ hs h
@@ -233,7 +234,7 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case STRH => exact Proofs.LdrNarrow.strh_matchesASL _ _ hs h
     case LDRSB => exact Proofs.LdrNarrow.ldrsb_matchesASL _ _ hs h
     case LDRSH => exact Proofs.LdrNarrow.ldrsh_matchesASL _ _ hs h
-    case LDRSW => exact Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h
+    case LDRSW => exact Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h (fun _ ha => ha ▸ Proofs.LdrLit.ldrsw_lit_matchesASL _ _)
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-- What is in scope has an encoding, and nothing else does. -/
@@ -456,7 +457,7 @@ theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
     (hp : p.upper = p.lower + 4) :
     ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDR dst a⟩ s p).All (fun _ => True) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
-  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | l
+  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
@@ -580,14 +581,16 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
     (hp : p.upper = p.lower + 4) :
     ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDRSW dst a⟩ s p).All (fun _ => True) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
-  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | l
+  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
     exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
       Proofs.LdrNarrow.ldrsw_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsw_undef dst base c ix p e hov he _ (undefSt _ _)⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first
+    | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable] at hu)
 
 /-- For each instruction of `Instr.unpredictable` the encoder encodes, Kraken completes from a
 state where the spec, with an allowed choice, raises Undefined Instruction. The encoder encodes

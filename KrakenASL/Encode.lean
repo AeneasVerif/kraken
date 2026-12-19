@@ -453,6 +453,25 @@ def ldStImmFits (mw : MemWidth) : Option Index → Int64 → Bool
   | none, off => uoffFits mw.bytes off
   | some _, off => simm9Fits off
 
+/-- Load register (literal), general registers: `opc 011 0 00 imm19 Rt`. -/
+def litWord (opc : BitVec 2) (imm19 : BitVec 19) (rt : BitVec 5) : BitVec 32 :=
+  opc ++ 0b011000#6 ++ imm19 ++ rt
+
+/-- The `opc` field of `LDR` (literal) into a register of width `w`. -/
+def litOpc : RegWidth → BitVec 2
+  | .W32 => 0
+  | .W64 => 1
+
+/-- The encoding of a load (literal) from label `l`, if the label is a multiple of 4 from the
+instruction and within `±1 MiB`. Kraken loads from the label's address (`Literal.interpLoad`), as
+an assembler reads `ldr x0, l`; the offset is that address minus the instruction's, as for a branch
+(`branchOffset`). -/
+def litEnc (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (val : ConstExpr → Int64) (l : Label) :
+    List Enc :=
+  if offsetFits 19 (branchOffset val (.label l)) then
+    [⟨cls, litWord opc (offsetField 19 (branchOffset val (.label l))) rt⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -489,6 +508,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .LDRB _ ⟨_, .imm _⟩⟩ | ⟨_, .STRB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRH _ ⟨_, .imm _⟩⟩ => true
   | ⟨_, .STRH _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .imm _⟩⟩ => true
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm _⟩)⟩ => true
+  | ⟨_, .LDR _ (.lit (.addr _))⟩ | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -536,6 +556,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDRSB _ ⟨_, .imm ⟨c, ix⟩⟩⟩ => ldStImmFits .W8 ix (val c)
   | ⟨_, .LDRSH _ ⟨_, .imm ⟨c, ix⟩⟩⟩ => ldStImmFits .W16 ix (val c)
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm ⟨c, ix⟩⟩)⟩ => ldStImmFits .W32 ix (val c)
+  | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ =>
+    offsetFits 19 (branchOffset val (.label l))
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -750,6 +772,8 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨_, .LDRSW dst (.addr ⟨base, .imm ⟨c, ix⟩⟩)⟩ =>
     ldStImmEnc .W32 .instr_ldrsw_imm_iclass_unsigned_offset .instr_ldrsw_imm_iclass_pre_index
       .instr_ldrsw_imm_iclass_post_index 2 (zrField dst) base ix (val c)
+  | ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldr_lit_gen (litOpc w) (zrField dst) val l
+  | ⟨_, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldrsw_lit 2 (zrField dst) val l
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -787,6 +811,6 @@ def encoderClasses : List String :=
     "instr_ldrsb_imm_iclass_post_index", "instr_ldrsh_imm_iclass_unsigned_offset",
     "instr_ldrsh_imm_iclass_pre_index", "instr_ldrsh_imm_iclass_post_index",
     "instr_ldrsw_imm_iclass_unsigned_offset", "instr_ldrsw_imm_iclass_pre_index",
-    "instr_ldrsw_imm_iclass_post_index"]
+    "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit"]
 
 end KrakenASL

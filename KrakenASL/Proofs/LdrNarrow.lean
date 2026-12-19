@@ -2169,14 +2169,18 @@ theorem ldrsw_undef [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64) (
 
 theorem ldrsw_encode_iff (dst : RegOrZr .W64) (a : AddrOrLit) (val : ConstExpr → Int64) :
     encode ⟨.W64, .LDRSW dst a⟩ val ≠ [] ↔ (Instr.inScope ⟨.W64, .LDRSW dst a⟩ && Instr.isEncodable ⟨.W64, .LDRSW dst a⟩ val) = true := by
-  rcases a with ⟨base, ⟨c, ix⟩ | r⟩ | l
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp only [encode, Instr.inScope, Instr.isEncodable, Bool.true_and]
     exact immEnc_ne_nil ..
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, Instr.inScope, Instr.isEncodable, litEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem ldrsw_matchesASL (dst : RegOrZr .W64) (a : AddrOrLit) (hs : Instr.inScope ⟨.W64, .LDRSW dst a⟩ = true)
-    (hx : Instr.excluded ⟨.W64, .LDRSW dst a⟩ = false) : MatchesASL ⟨.W64, .LDRSW dst a⟩ := by
-  rcases a with ⟨base, ⟨c, ix⟩ | r⟩ | l
+    (hx : Instr.excluded ⟨.W64, .LDRSW dst a⟩ = false)
+    (hlit : ∀ l, a = .lit (.addr l) → MatchesASL ⟨.W64, .LDRSW dst a⟩) : MatchesASL ⟨.W64, .LDRSW dst a⟩ := by
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩ | (⟨l⟩ | e)
   · have hne : ix ≠ none → sameReg base dst = false := by
       intro hix
       cases ix with
@@ -2184,6 +2188,6 @@ theorem ldrsw_matchesASL (dst : RegOrZr .W64) (a : AddrOrLit) (hs : Instr.inScop
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (ldrsw_matches dst base c ix p e hne he).1,
       fun _ _ p e he => (ldrsw_matches dst base c ix p e hne he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hlit _ rfl | exact absurd hs Bool.false_ne_true
 
 end KrakenASL.Proofs.LdrNarrow

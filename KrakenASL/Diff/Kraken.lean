@@ -204,11 +204,14 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
     else (st, mid)
   return ⟨r, Int64.ofInt amt, st⟩
 
+/-- Addresses from here up are the hardware harness's code (`hwLow`). -/
+def hwLowGen : Nat := 0x08000000
+
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Each case `k` is one class of
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 113
+  let k ← rnd 115
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -427,6 +430,29 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     | 4 => return ⟨w, .LDRSB (fix (← rndRegOrZr w)) a⟩
     | 5 => return ⟨w, .LDRSH (fix (← rndRegOrZr w)) a⟩
     | _ => return ⟨.W64, .LDRSW (fix (← rndRegOrZr .W64)) (.addr a)⟩
+  | 113 | 114 =>
+    -- Load (literal) from a label: a multiple of 4 from the instruction within the 19-bit field's
+    -- reach (anywhere, or at an end), just out of reach, or misaligned (no encoding). `rndTest`
+    -- usually moves the instruction so that the label is in or next to the data memory. For the
+    -- hardware harness (code at `hwCodeBase`, far from the data memory), the label is clear of
+    -- every page the harness maps, so all three sides fault.
+    let kind ← rnd 8
+    let r ← rnd (2 ^ 18)
+    let m ← rnd 3
+    let far ← rnd (2 ^ 18 - 0xC000)
+    let neg ← rndBool
+    let off : Int :=
+      if pc.toInt ≥ (hwLowGen : Int) then (if neg then -1 else 1) * (0x30000 + 4 * (far : Int))
+      else match kind with
+        | 0 => 2 ^ 20 - 4
+        | 1 => 2 ^ 20
+        | 2 => -(2 ^ 20)
+        | 3 => -(2 ^ 20) - 4
+        | 4 => 4 * ((r : Int) - 2 ^ 17) + 1 + m
+        | _ => 4 * ((r : Int) - 2 ^ 17)
+    let l : LitAddrExpr := ⟨labelAt (pc + Int64.ofInt off)⟩
+    if k == 113 then return ⟨w, .LDR (← rndRegOrZr w) (.lit (.addr l))⟩
+    else return ⟨.W64, .LDRSW (← rndRegOrZr .W64) (.lit (.addr l))⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -590,9 +616,34 @@ structure Test where
   pc : Int64
   e : Enc
 
+/-- The label of a load (literal). -/
+def litLabel? : Instr → Option Label
+  | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ => some l
+  | _ => none
+
+/-- A load (literal) with its label replaced by `l`. -/
+def setLit (i : Instr) (l : Label) : Instr :=
+  match i with
+  | ⟨w, .LDR d (.lit (.addr _))⟩ => ⟨w, .LDR d (.lit (.addr ⟨l⟩))⟩
+  | ⟨_, .LDRSW d (.lit (.addr _))⟩ => ⟨.W64, .LDRSW d (.lit (.addr ⟨l⟩))⟩
+  | i => i
+
 def rndTest : R (Option Test) := do
   let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
   let i ← rndInstr pc
+  -- A load (literal), seven times in 8: the instruction moved, keeping the label's offset from it,
+  -- so that the label is any byte from 8 before the data memory to 8 after its end (unaligned
+  -- loads, and some straddling an end); otherwise the label is in the code, which is not mapped.
+  let a0 : Int := ((memBase.toNat + (← rnd (memSize + 16)) : Nat) : Int) - 8
+  let stay ← rnd 8
+  let (pc, i) := match litLabel? i with
+    | some l =>
+      let off : Int := (Kraken.label! l - pc).toInt
+      let pc' : Int := a0 - off
+      let pc' := pc' - pc' % 4
+      if stay == 0 || pc' < 0 then (pc, i)
+      else (Int64.ofInt pc', setLit i (labelAt (Int64.ofInt (pc' + off))))
+    | none => (pc, i)
   let s ← memFix false i (← rndState)
   let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
   return (encode i (·.interp! p)).head?.map fun e => ⟨i, s, pc, e⟩
@@ -714,9 +765,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 113 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 115 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 113) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 115) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

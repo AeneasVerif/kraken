@@ -1151,9 +1151,10 @@ theorem base_not_sp {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = tr
 
 theorem ldr_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
     (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true) (hx : Instr.excluded ⟨w, .LDR dst a⟩ = false)
-    (hreg : ∀ base er, a = .addr ⟨base, .reg er⟩ → MatchesASL ⟨w, .LDR dst a⟩) :
+    (hreg : ∀ base er, a = .addr ⟨base, .reg er⟩ → MatchesASL ⟨w, .LDR dst a⟩)
+    (hlit : ∀ l, a = .lit (.addr l) → MatchesASL ⟨w, .LDR dst a⟩) :
     MatchesASL ⟨w, .LDR dst a⟩ := by
-  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | l
+  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · exact ⟨fun _ p e he => (ldr_matches w dst base c p e he).1,
       fun _ _ p e he => (ldr_matches w dst base c p e he).2⟩
   · have hne : sameReg base dst = false := by
@@ -1161,7 +1162,7 @@ theorem ldr_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
     exact ⟨fun _ p e he => (ldr_idx_matches w dst base c ix p e hne he).1,
       fun _ _ p e he => (ldr_idx_matches w dst base c ix p e hne he).2⟩
   · exact hreg _ _ rfl
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hlit _ rfl | exact absurd hs Bool.false_ne_true
 
 theorem str_matchesASL (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
     (hs : Instr.inScope ⟨w, .STR src a⟩ = true) (hx : Instr.excluded ⟨w, .STR src a⟩ = false)

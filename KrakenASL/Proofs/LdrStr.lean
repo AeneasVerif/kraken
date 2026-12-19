@@ -875,14 +875,17 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
 
 theorem ldr_encode_iff (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit) (val : ConstExpr → Int64) :
     encode ⟨w, .LDR dst a⟩ val ≠ [] ↔ (Instr.inScope ⟨w, .LDR dst a⟩ && Instr.isEncodable ⟨w, .LDR dst a⟩ val) = true := by
-  rcases a with ⟨base, ⟨c, _ | idx⟩ | r⟩ | l
+  rcases a with ⟨base, ⟨c, _ | idx⟩ | r⟩ | (⟨l⟩ | e)
   · simp only [encode, Instr.inScope, Instr.isEncodable, ldStUoffEnc, Bool.true_and]
     split <;> simp_all
   · cases idx <;> simp only [encode, Instr.inScope, Instr.isEncodable, ldStIdxEnc, Bool.true_and] <;>
       split <;> simp_all
   · simp only [encode, Instr.inScope, Instr.isEncodable, ldStRegEnc, Bool.true_and]
     split <;> simp_all
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, Instr.inScope, Instr.isEncodable, litEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem str_encode_iff (w : RegWidth) (src : RegOrZr w) (a : AddrExpr) (val : ConstExpr → Int64) :
     encode ⟨w, .STR src a⟩ val ≠ [] ↔ (Instr.inScope ⟨w, .STR src a⟩ && Instr.isEncodable ⟨w, .STR src a⟩ val) = true := by
