@@ -13,14 +13,14 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E3 `lk_lctx_mk_pi` & `lk_lctx_mk_lambda` on `SfAlgLctxInvAt` + Closed `sfAlgLctxCompiledEnv`
+# Wave-E3 `lk_lctx_mk_pi` & `lk_lctx_mk_lambda` on `SfAlgLctxInvAt`
 (`SingleFile/UnivAlgLctxWpBind`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `#assert_std3` on 100% of public declarations, `0` `sorry`) discharge of Targets 4 & 5
 (`lk_lctx_mk_pi`, `lk_lctx_mk_lambda`) on `SfAlgLctxInvAt` (`LkTwoZoneExtInv` + exact `LkRcInv` +
-`LiveVLCtxChainWfCastB` + `lkNameGenMem`), plus the closed zero-mock compiled environment
-`sfAlgLctxCompiledEnv Ψ` extending `sfUnifiedCompiledEnv Ψ` via `envOr` (ZERO `Env.override`!):
+`LiveVLCtxChainWfCastB` + `lkNameGenMem`), consumed by the closed zero-mock compiled environment
+`sfAlgLctxCompiledEnv Ψ` in `UnivAlgLctxWpEnv.lean`:
 
 1. **Pure Binding Semantics (`LkBindingDecl`, `lkLctxMkBindingFold`):** exact reverse-loop fold
    proved equal to `lkMkPiLamPure` (`remDead = false`), `lkMkPiLetPure` (`remDead = true`), and
@@ -35,9 +35,9 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
 4. **Target 5 (`lk_lctx_mk_lambda`):** `sfa_mkLambda_ok`, `sfa_mkLambda_wp`,
    `sfa_lctxMkLambda_defEq_ok` (`VLCtxPushFVars` → `TrExprS ... (VExpr.lams doms r')` + `lkExprLC`
    + `.proj`-free `denVOfHC`).
-5. **Closed Zero-Mock Compiled Environment (`sfAlgLctxCompiledEnv Ψ`):** extends
-   `sfUnifiedCompiledEnv Ψ` with all 20 real compiled LocalCtx/Core C0 WPs (every one verified in
-   BOTH `lkSfRtLiveMod.fns` and `lkSfFullMod.fns`), proved sound in `sfAlgLctxCompiledEnv_sound`.
+5. **Closed Zero-Mock Compiled Environment:** packaged in companion module `UnivAlgLctxWpEnv.lean`
+   (`sfAlgLctxCompiledEnv Ψ` & `sfAlgLctxCompiledEnv_sound` over all 20 LocalCtx/Core fns in
+   `lkSfRtLiveMod.fns` and `lkSfFullMod.fns`).
 -/
 
 set_option autoImplicit false
@@ -2021,7 +2021,10 @@ theorem sfa_lctxMkLambda_defEq_ok {InBound bud env oc lkenv v okV}
     (hfvReach : ∀ p ∈ ptrs, sfRcReach cfg H R p)
     (hpush : VLCtxPushFVars Δ fids doms Δn)
     (hr : LiveExprIn H r rE) (hlc : lkExprLC rE) (hdomR : Dom rE)
-    (hdomAll : ∀ p e, LiveExprIn H p e → Dom e)
+    (hdomAll : ∀ p e, LiveExprIn H p e →
+      (∃ dp idxp fidp unp bi fid, fid ∈ fids ∧
+        LkTwoZoneCtor H LkPersistMap.empty dp 0 [idxp, fidp, unp, p] [bi] ∧
+        LiveNameIn H fidp fid) → Dom e)
     (htr : TrExprS env lkenv lps Δn rE r')
     (hQ : ∀ lam H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
       SfAlgLctxInvAt cfg Ψ fvSt ng H'
@@ -2074,18 +2077,26 @@ theorem sfa_lctxMkLambda_defEq_ok {InBound bud env oc lkenv v okV}
     cases hlu : vLCtxLookupFVar Δn.entries fids[i] with
     | none => exact absurd hlu (hper i hi).1
     | some e' => exact ⟨e', rfl⟩
-  have hliveDecl : ∀ (i : Nat) (hi : i < decls.length), ∃ p, LiveExprIn H p decls[i].2.1 := by
+  have hliveDecl : ∀ (i : Nat) (hi : i < decls.length),
+      ∃ p dp idxp fidp unp bi,
+        LiveExprIn H p decls[i].2.1 ∧
+        LkTwoZoneCtor H LkPersistMap.empty dp 0 [idxp, fidp, unp, p] [bi] ∧
+        LiveNameIn H fidp (fids[i]'(by omega)) := by
     have haux : ∀ (ch : List (LkName × LkBindingDecl)) (hd : BitVec 64),
         LkChainPrefixH H hd ch → ∀ x ∈ ch, match x.2 with
-          | .cdecl _ ty _ => ∃ p, LiveExprIn H p ty
+          | .cdecl _ ty _ => ∃ p dp idxp fidp unp bi,
+              LiveExprIn H p ty ∧
+              LkTwoZoneCtor H LkPersistMap.empty dp 0 [idxp, fidp, unp, p] [bi] ∧
+              LiveNameIn H fidp x.1
           | .ldecl _ ty _ => ∃ p, LiveExprIn H p ty := by
       intro ch; induction ch with
       | nil => intro _ _ _ hx; cases hx
       | cons a rest ih =>
-        intro hd ⟨_, np, _, _, _, typ, _, _, hdB, hr⟩ x hx
+        intro hd ⟨dp, np, idxp, fidp, unp, typ, _, hfid, hdB, hr⟩ x hx
         rcases List.mem_cons.mp hx with rfl | hx'
         · rcases x with ⟨xf, xd⟩; cases xd with
-          | cdecl _ _ _ => exact ⟨typ, hdB.2.2⟩
+          | cdecl _ _ bi =>
+            exact ⟨typ, dp, idxp, fidp, unp, bi.toU8.toNat.toUInt8, hdB.2.2, hdB.1, hfid⟩
           | ldecl _ _ _ => rcases hdB with ⟨_, _, _, hty, _⟩; exact ⟨typ, hty⟩
         · exact ih np hr x hx'
     intro i hi
@@ -2101,8 +2112,9 @@ theorem sfa_lctxMkLambda_defEq_ok {InBound bud env oc lkenv v okV}
     have hget : ds[i]'hi = LkBindingDecl.cdecl decls[i].1 decls[i].2.1 decls[i].2.2 := by
       simp [ds]
     rw [hget]
-    obtain ⟨p, hp⟩ := hliveDecl i hiD
-    exact hdomAll p _ hp
+    obtain ⟨p, dp, idxp, fidp, unp, bi, hp, hcd, hfid⟩ := hliveDecl i hiD
+    exact hdomAll p _ hp ⟨dp, idxp, fidp, unp, bi, fids[i]'(by omega),
+      List.getElem_mem (by omega), hcd, hfid⟩
   refine sfa_mkLambda_ok hc hm hhead harr hnum0 hnum.symm hlen (by simp [ds, hdl]) hfit hrelL
     hfvReach hvalFids hfind hr hdomR hdomD fun lam H' m' hle hm' hres => ?_
   refine hQ lam H' m' hle hm' fun hne => ?_
@@ -2200,7 +2212,7 @@ theorem sfa_lctxMkLambda_defEq_ok {InBound bud env oc lkenv v okV}
         rw [hk1] at hbvrNext
         exact Nat.max_le.mpr ⟨h1', by omega⟩
       · rw [heKEq]
-        obtain ⟨pK, hpK⟩ := hliveDecl k (by omega)
+        obtain ⟨pK, _, _, _, _, _, hpK, _, _⟩ := hliveDecl k (by omega)
         exact ⟨lkExprNoProj_abstractPure_b (hnp pK _ hpK), by rw [← hk1]; exact hnpNext hnp⟩
   obtain ⟨htr0, hbvr0, hnp0⟩ := hstep fids.length (Nat.le_refl _)
   simp only [Nat.sub_self, List.drop_zero, List.take_zero, vLCtxAnonOfBinders, List.reverse_nil,

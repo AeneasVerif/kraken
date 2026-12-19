@@ -41,11 +41,11 @@ finite-`Mem 64` witness for the Wave-E3 LocalCtx invariant `SfAlgLctxInvAt`, `Lk
      chains directly inside `fv ≠ 0#64` into:
      - **Target 3 (`lk_lctx_validate_fvars.body`, `num = 1`, `[fv]`):** returns `1#32`;
      - **Target 4 (`lk_lctx_mk_pi.body`, `num = 1`, `[fv]`, `remDead = 0#32`):** produces
-       `LiveExprIn H' res (.forallE .anonymous (.sort .zero) (.sort .zero) .default)` with ZERO
-       callee assumptions via `lkAlgExprBindCallees_fast`;
-     - **Target 5 (`lk_lctx_mk_lambda.body`, `num = 1`, `[fv]`, `remDead = 0#32`):** produces
-       `denVOfHC ... H' .empty lam (.lam (.sort .zero) (.sort .zero))` with ZERO callee
-       assumptions via `lkAlgExprBindCallees_fast`!
+       `denVOfHC ... H2 .empty res (.forallE (.sort .zero) (.sort .zero))` with ZERO callee
+       assumptions via `lkAlgExprBindCallees_fast`;
+     - **Target 5 (`lk_lctx_mk_lambda.body`, `num = 1`, `[fv]`, `remDead = 0#32`):** directly
+       invokes `sfa_lctxMkLambda_defEq_ok` under `lkAlgExprBindCallees_fast` on `fids = [fid0]`,
+       producing `denVOfHC ... H2 .empty lam (.lam (.sort .zero) (.sort .zero))`!
    - **Target 2 (`lk_lctx_mk_ldecl_fresh.body`):** pushes `(fid : Sort 1 := Sort 0)`, returning
      exact `SfAlgLctxInvAt` + `LkLctxScopeExtH` + `LctxPushOwnedC`, AND chains into:
      - **Target 4 dead-let (`lk_lctx_mk_pi.body`, `num = 1`, `[fv]`, `remDead = 1#32`):** eliminates
@@ -653,17 +653,47 @@ private theorem sfaWitHooks_ok :
   rw [e1, e2, e3] at s1
   unfold lkAccelHooksMem; dsimp only [sfuWitHooksBytes]; simp only [List.append_assoc]; fperm s1
 
-public section
+private theorem not_liveExprIn_witLvl1 {H : LkHeapMap} {p : BitVec 64}
+    (hp : H p = some sfaWitLvl1Obj) (e : LkExpr) : ¬ LiveExprIn H p e := by
+  intro he
+  cases e with
+  | fvar id =>
+    rcases he with ⟨fidp, hc, hfid⟩
+    rcases hc.2.2 with ⟨o', ho', _, _, hpay⟩ | ⟨_, h, _⟩
+    · rw [hp] at ho'; cases ho'
+      simp only [sfaWitLvl1Obj, LkObjPayload.ctor.injEq, List.cons.injEq, and_true] at hpay
+      rcases hpay with ⟨rfl, hscEq⟩
+      have hidA : id = .anonymous := by
+        cases id with
+        | anonymous => rfl
+        | str _ _ | num _ _ =>
+          rcases hfid with ⟨_, _, hcN, _, _⟩; exact absurd hcN.2.1 (by decide)
+      subst hidA; exact absurd hscEq (by decide)
+    · simp [LkPersistMap.empty] at h
+  | bvar _ | mvar _ | sort _ | lit _ =>
+    rcases he with ⟨_, hc, _⟩
+    rcases hc.2.2 with ⟨o', ho', htag, _, _⟩ | ⟨_, h, _⟩
+    · rw [hp] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at htag
+    · simp [LkPersistMap.empty] at h
+  | const _ _ | app _ _ | mdata _ _ =>
+    rcases he with ⟨_, _, hc, _⟩
+    rcases hc.2.2 with ⟨o', ho', _, hoth, _⟩ | ⟨_, h, _⟩
+    · rw [hp] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at hoth
+    · simp [LkPersistMap.empty] at h
+  | proj _ _ _ | lam _ _ _ _ | forallE _ _ _ _ =>
+    rcases he with ⟨_, _, _, hc, _⟩
+    rcases hc.2.2 with ⟨o', ho', _, hoth, _⟩ | ⟨_, h, _⟩
+    · rw [hp] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at hoth
+    · simp [LkPersistMap.empty] at h
+  | letE _ _ _ _ _ =>
+    rcases he with ⟨_, _, _, _, hc, _⟩
+    rcases hc.2.2 with ⟨o', ho', _, hoth, _⟩ | ⟨_, h, _⟩
+    · rw [hp] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at hoth
+    · simp [LkPersistMap.empty] at h
 
-/-! ## 3. Unconditional (`0`-Hypothesis) Finite-`Mem 64` Non-Vacuity & Execution Witnesses -/
-
-/-- **Unconditional (`0`-Hypothesis!) Base Witness for `SfAlgLctxInvAt` + `LkAllStuck`:**
-constructs a live initialized `MultiHeapInv` slab with three stuck objects (`pLvl1`, `pSort0`,
-`pSort1`), initialized `lkNameGenMem` at `sfuWitSt + 24#64` (`ng = ⟨.anonymous, 0⟩`), and framed
-`fvars` cell `cell64 sfaWitFvars 0#64`! -/
-theorem sfaWit_base_inv :
+private theorem sfaWit_base_inv_full :
     ∃ (budC : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-      (pSort0 pSort1 : BitVec 64) (H0 : LkHeapMap) (m0 : Mem 64),
+      (pLvl1 pSort0 pSort1 : BitVec 64) (H0 : LkHeapMap) (m0 : Mem 64),
       let cfg := sfuWitCfgModeV budC oc
       SfUnifiedCicMeta (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty ∧
       SfAlgLctxInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty ⟨.anonymous, 0⟩ H0
@@ -672,7 +702,10 @@ theorem sfaWit_base_inv :
       LkAllStuck H0 ∧
       LiveExprIn H0 pSort0 (.sort .zero) ∧
       LiveExprIn H0 pSort1 (.sort (.succ .zero)) ∧
-      (∀ p e, LiveExprIn H0 p e → LkExprBindFastOk e ∧ lkExprNoProj e) := by
+      (∀ q o, H0 q = some o →
+        (q = pSort1 ∧ o = sfaWitSort1Obj pLvl1) ∨
+        (q = pSort0 ∧ o = sfaWitSort0Obj) ∨
+        (q = pLvl1 ∧ o = sfaWitLvl1Obj)) := by
   obtain ⟨budC, oc, hMeta⟩ := sfUnifiedCicMeta_empty
   obtain ⟨pLvl1, pSort0, pSort1, regs, mRaw, hL0, hLal, hLns, h00, h0al, h0ns, h0L,
     h10, h1al, h1ns, h1L, h10Ne, hmRaw⟩ := wit_extract_3_blocks_a
@@ -941,40 +974,7 @@ theorem sfaWit_base_inv :
     rcases hH_cases p o ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
     · exact Or.inr ⟨rfl, liveExprIn_func hwfH he hLiveSort1⟩
     · exact Or.inl ⟨rfl, liveExprIn_func hwfH he hLiveSort0⟩
-    · cases e with
-      | fvar id =>
-        rcases he with ⟨fidp, hc, hfid⟩
-        rcases hc.2.2 with ⟨o', ho', _, _, hpay⟩ | ⟨_, h, _⟩
-        · rw [hH_L] at ho'; cases ho'
-          simp only [sfaWitLvl1Obj, LkObjPayload.ctor.injEq, List.cons.injEq, and_true] at hpay
-          rcases hpay with ⟨rfl, hscEq⟩
-          have hidA : id = .anonymous := by
-            cases id with
-            | anonymous => rfl
-            | str _ _ | num _ _ =>
-              rcases hfid with ⟨_, _, hcN, _, _⟩; exact absurd hcN.2.1 (by decide)
-          subst hidA; exact False.elim (absurd hscEq (by decide))
-        · simp [LkPersistMap.empty] at h
-      | bvar _ | mvar _ | sort _ | lit _ =>
-        rcases he with ⟨_, hc, _⟩
-        rcases hc.2.2 with ⟨o', ho', htag, _, _⟩ | ⟨_, h, _⟩
-        · rw [hH_L] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at htag
-        · simp [LkPersistMap.empty] at h
-      | const _ _ | app _ _ | mdata _ _ =>
-        rcases he with ⟨_, _, hc, _⟩
-        rcases hc.2.2 with ⟨o', ho', _, hoth, _⟩ | ⟨_, h, _⟩
-        · rw [hH_L] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at hoth
-        · simp [LkPersistMap.empty] at h
-      | proj _ _ _ | lam _ _ _ _ | forallE _ _ _ _ =>
-        rcases he with ⟨_, _, _, hc, _⟩
-        rcases hc.2.2 with ⟨o', ho', _, hoth, _⟩ | ⟨_, h, _⟩
-        · rw [hH_L] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at hoth
-        · simp [LkPersistMap.empty] at h
-      | letE _ _ _ _ _ =>
-        rcases he with ⟨_, _, _, _, hc, _⟩
-        rcases hc.2.2 with ⟨o', ho', _, hoth, _⟩ | ⟨_, h, _⟩
-        · rw [hH_L] at ho'; cases ho'; simp [sfaWitLvl1Obj, lkMkCtorHdr] at hoth
-        · simp [LkPersistMap.empty] at h
+    · exact False.elim (not_liveExprIn_witLvl1 hH_L e he)
   have htcH : LkHeapTcWf 16 H0 :=
     ⟨(fun q o _ _ _ _ _ hq hpy => by
        rcases hH_cases q o hq with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> cases hpy),
@@ -1054,11 +1054,40 @@ theorem sfaWit_base_inv :
      hCachesWfH, (by decide), sfCtxCompatCastB_empty, (fun _ _ h => by cases h), trivial,
      rfl, rfl, Or.inl rfl, rfl, rfl, (by decide), hfvFr, (fun _ h => by cases h),
      (fun _ _ h => by cases h), hMem0⟩
-  exact ⟨budC, oc, pSort0, pSort1, H0, m0, hMeta, hInv0, hStuckH, hLiveSort0, hLiveSort1,
-    fun p e he => by
-      rcases hExprOnly p e he with ⟨_, rfl⟩ | ⟨_, rfl⟩
-      · exact ⟨lkExprBindFastOk_sort .zero, trivial⟩
-      · exact ⟨lkExprBindFastOk_sort (.succ .zero), trivial⟩⟩
+  exact ⟨budC, oc, pLvl1, pSort0, pSort1, H0, m0, hMeta, hInv0, hStuckH, hLiveSort0, hLiveSort1,
+    hH_cases⟩
+
+public section
+
+/-! ## 3. Unconditional (`0`-Hypothesis) Finite-`Mem 64` Non-Vacuity & Execution Witnesses -/
+
+/-- **Unconditional (`0`-Hypothesis!) Base Witness for `SfAlgLctxInvAt` + `LkAllStuck`:**
+constructs a live initialized `MultiHeapInv` slab with three stuck objects (`pLvl1`, `pSort0`,
+`pSort1`), initialized `lkNameGenMem` at `sfuWitSt + 24#64` (`ng = ⟨.anonymous, 0⟩`), and framed
+`fvars` cell `cell64 sfaWitFvars 0#64`! -/
+theorem sfaWit_base_inv :
+    ∃ (budC : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+      (pSort0 pSort1 : BitVec 64) (H0 : LkHeapMap) (m0 : Mem 64),
+      let cfg := sfuWitCfgModeV budC oc
+      SfUnifiedCicMeta (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty ∧
+      SfAlgLctxInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty ⟨.anonymous, 0⟩ H0
+        (rcAdd1 (rcUnit pSort0) pSort1, AllocMap.empty, cell64 sfaWitFvars 0#64)
+        .empty [] 100 m0 ∧
+      LkAllStuck H0 ∧
+      LiveExprIn H0 pSort0 (.sort .zero) ∧
+      LiveExprIn H0 pSort1 (.sort (.succ .zero)) ∧
+      (∀ p e, LiveExprIn H0 p e → LkExprBindFastOk e ∧ lkExprNoProj e) := by
+  obtain ⟨budC, oc, pLvl1, pSort0, pSort1, H0, m0, hMeta, hInv0, hStuckH, hS0, hS1, hCases⟩ :=
+    sfaWit_base_inv_full
+  refine ⟨budC, oc, pSort0, pSort1, H0, m0, hMeta, hInv0, hStuckH, hS0, hS1, fun p e he => ?_⟩
+  obtain ⟨o, ho⟩ := UnivTcWhnfDeepWpBase.liveExprIn_heap_some he
+  rcases hCases p o ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, hEq⟩
+  · rw [liveExprIn_func hInv0.to_heapWf he hS1]
+    exact ⟨lkExprBindFastOk_sort (.succ .zero), trivial⟩
+  · rw [liveExprIn_func hInv0.to_heapWf he hS0]
+    exact ⟨lkExprBindFastOk_sort .zero, trivial⟩
+  · exact False.elim (not_liveExprIn_witLvl1 (hEq ▸ ho) e he)
+
 private theorem wit_rc_inc_1_eq_2 {h : LeanObjHdr} (h1 : h.rc = 1#32) :
     (lkIncRcN h 1).rc = 2#32 := by
   unfold lkIncRcN; rw [h1, ite_eq_right (by decide), ite_eq_left (by decide),
@@ -1073,14 +1102,30 @@ private theorem wit_decSharedAt_ne {H : LkHeapMap} {o q : BitVec 64} (hne : q �
     (H.decSharedAt o) q = H q := by
   unfold LkHeapMap.decSharedAt; cases H o <;> simp [LkHeapMap.insert, hne]
 
+private theorem wit_not_liveExprIn_of_ctor {H : LkHeapMap} {p : BitVec 64} {tag : Nat}
+    {objs : List (BitVec 64)} {sc : List UInt8}
+    (hc : LkTwoZoneCtor H LkPersistMap.empty p tag objs sc)
+    (ht : (tag = 0 ∨ tag = 2) ∧ objs.length ≠ 1) (e : LkExpr) : ¬ LiveExprIn H p e := by
+  rcases hc.2.2 with ⟨eo, ho, htag, hoth, _⟩ | ⟨_, hp, _⟩
+  · refine not_liveExprIn_of_other_ne ho (fun eE hte => ?_) e
+    rw [htag] at hte; rw [hoth]
+    cases eE <;> simp [Core.ProofsCoreAlgCommon.lkExprTag, lkExprNumObjFields] at hte ⊢ <;>
+      rcases ht with ⟨h0 | h2, hne⟩ <;> omega
+  · simp [LkPersistMap.empty] at hp
+
 private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {pSort0 pSort1 : BitVec 64}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {pLvl1 pSort0 pSort1 : BitVec 64}
     {H0 : LkHeapMap} {m0 : Mem 64}
     (hMeta : SfUnifiedCicMeta (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty)
     (hm0 : SfAlgLctxInvAt (sfuWitCfgModeV budC oc) sfMissCodeSpecEnv SfFVarStore.empty
       ⟨.anonymous, 0⟩ H0 (rcAdd1 (rcUnit pSort0) pSort1, AllocMap.empty, cell64 sfaWitFvars 0#64)
       .empty [] 100 m0)
     (hS0 : LiveExprIn H0 pSort0 (.sort .zero))
+    (hS1 : LiveExprIn H0 pSort1 (.sort (.succ .zero)))
+    (hH0Cases : ∀ q o, H0 q = some o →
+      (q = pSort1 ∧ o = sfaWitSort1Obj pLvl1) ∨
+      (q = pSort0 ∧ o = sfaWitSort0Obj) ∨
+      (q = pLvl1 ∧ o = sfaWitLvl1Obj))
     {Q : Post [i64]} {X : XPost}
     (hQ : ∀ fv H1 m1,
       let cfg := sfuWitCfgModeV budC oc
@@ -1095,7 +1140,12 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
           (VLCtx.empty.pushLam (some fid0) (.sort .zero)) [] 100 m1 ∧
         (∃ R, (cell64 (sfuWitTc + 8#64) head1 ⋆ R) m1) ∧
         LkChainPrefixH H1 head1 [(fid0, .cdecl .anonymous (.sort .zero) .default)] ∧
-        LiveExprIn H1 fv (.fvar fid0) ∧ LiveExprIn H1 pSort0 (.sort .zero)) →
+        LiveExprIn H1 fv (.fvar fid0) ∧ LiveExprIn H1 pSort0 (.sort .zero) ∧
+        (∀ p e, LiveExprIn H1 p e →
+          (∃ dp idxp fidp unp bi fid, fid ∈ [fid0] ∧
+            LkTwoZoneCtor H1 LkPersistMap.empty dp 0 [idxp, fidp, unp, p] [bi] ∧
+            LiveNameIn H1 fidp fid) → LkExprBindFastOk e) ∧
+        (∀ p e, LiveExprIn H1 p e → lkExprNoProj e)) →
       Q (fv, ()) m1) :
     lkLctxMkCdeclFreshExtSpec
       (sfuWitRt, sfuWitTc + 8#64, sfuWitSt + 24#64, 1#64, pSort0, 0#32, ()) m0 Q X := by
@@ -1103,15 +1153,53 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
   let R0 := rcAdd1 (rcUnit pSort0) pSort1
   let fid0 := (lkNgenNextPure ⟨.anonymous, 0⟩).1
   obtain ⟨dyn0, cs0, R_pin0, ngPfx0, ngIdx0, hSt0⟩ := SfAlgLctxInvAt.unpack hm0
+  have hwf0 := hSt0.2.2.1
+  have hngPfx0 : ngPfx0 = 1#64 := hSt0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hngIdx0 : ngIdx0 = 0#64 := BitVec.eq_of_toNat_eq
+    hSt0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   dsimp only [lkLctxMkCdeclFreshExtSpec]
   rw [ite_eq_right (by decide)]
-  refine sfaSt_ngenNext_spec hSt0 fun fidp H1 m1 _ hOom1 hOk1 => ?_
+  -- Step 1 (`lk_ngen_next` non-rotating branch: `ngPfx0 = 1#64`, `ngIdx0 = 0#64`)
+  dsimp only [lkNgenNextExtSpec]
+  refine ⟨ngPfx0, ngIdx0, _, by
+    have hmem0 := hSt0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    dsimp only [cfg, sfuWitCfgModeV] at hmem0; fperm hmem0, ?_⟩
+  rw [ite_eq_right (by rw [hngIdx0]; decide)]
+  refine sfaSt_inc_spec hSt0 (Or.inr (Or.inl (by rw [hngPfx0]; decide))) fun m0a hext0a hSt0a => ?_
+  have hInc0aEq : H0.incAtN ngPfx0 1 = H0 := by
+    unfold LkHeapMap.incAtN; cases h0 : H0 ngPfx0 with
+    | none => rfl
+    | some o0 =>
+      have := (hwf0 ngPfx0 o0 h0).2; rw [hngPfx0] at this; exact absurd this (by decide)
+  have hngPfx0a : LiveNameIn (H0.incAtN ngPfx0 1) ngPfx0 .anonymous := hngPfx0
+  refine sfaSt_nameMkNum_box_spec hSt0a hngPfx0a (by rw [hngIdx0]; decide)
+    fun fidp H1 m1 _ hSt1Raw hOk1 => ?_
+  dsimp only
   by_cases hf0 : fidp = 0#64
-  · rw [ite_eq_left hf0]
-    exact hQ 0#64 H1 m1 (fun _ => ⟨⟨.anonymous, 0⟩, (hOom1 hf0).pack⟩) (fun h => absurd rfl h)
-  · rw [ite_eq_right hf0]
-    obtain ⟨ngPfx1, ngIdx1, hfr1, hext1, hfid1, hSt1, eoF, _, hH1fid, hFrc1, _⟩ := hOk1 hf0
+  · rw [ite_eq_left hf0] at hSt1Raw ⊢
+    exact hQ 0#64 H1 m1 (fun _ => ⟨⟨.anonymous, 0⟩, hSt1Raw.pack⟩) (fun h => absurd rfl h)
+  · rw [ite_eq_right hf0] at hSt1Raw ⊢
+    obtain ⟨hfr1a, hext1a, hfid1a, eoF, hH1fid, hFrc1, hFch1, hH1oth⟩ := hOk1 hf0
+    have hfr1 : H0 fidp = none := hInc0aEq ▸ hfr1a
+    have hext1 : LkHeapExt H0 H1 := LkHeapExt.trans hext0a hext1a
+    have hfid1 : LiveNameIn H1 fidp fid0 := by
+      simpa [fid0, lkNgenNextPure, lkNgenUintMax, hngIdx0] using hfid1a
+    rcases hSt1Raw with ⟨hFr1, hdisj1, hwf1, hnd1, htc1, hmpz1, hmpzB1, hcs01, hrc1, hRlive1,
+      hcs1, hfl1, hcompat1, hpref1, hndV1, hch1, hlp1, hrlp1, hngPfx1, hngIdx1, hngLe1, hfvFr1,
+      hvlFr1, hstFr1, hmem1⟩
+    refine ⟨ngPfx0, ngIdx0, _, by
+      dsimp only [cfg, sfuWitCfgModeV] at hmem1; fperm hmem1, fun m1b hm1b => ?_⟩
+    rw [ite_eq_right hf0]
+    have hSt1 : SfAlgLctxStateAt cfg sfMissCodeSpecEnv SfFVarStore.empty ⟨.anonymous, 1⟩
+        dyn0 cs0 R_pin0 ngPfx0 (ngIdx0 + 1#64) H1 (rcAdd1 R0 fidp) AllocMap.empty
+        (cell64 sfaWitFvars 0#64) .empty [] 100 m1b :=
+      ⟨hFr1, hdisj1, hwf1, hnd1, htc1, hmpz1, hmpzB1, hcs01, hrc1, hRlive1, hcs1, hfl1,
+        hcompat1, hpref1, hndV1, hch1, hlp1, hrlp1, hngPfx1, by rw [hngIdx0]; decide, by decide,
+        lkHeapFVarsFreshForGen_step hfvFr1, lkVLCtxFreshForGen_step hvlFr1,
+        fun id d hd => lkNameFreshForGen_step (hstFr1 id d hd), by
+          dsimp only [cfg, sfuWitCfgModeV]; fperm hm1b⟩
     have hS0_1 : LiveExprIn H1 pSort0 (.sort .zero) := liveExprIn_mono hext1.1 hS0
+    have hS1_1 : LiveExprIn H1 pSort1 (.sort (.succ .zero)) := liveExprIn_mono hext1.1 hS1
     have hfidNeBn : fidp ≠ 1#64 := fun h => by
       subst h; rcases hfid1 with ⟨_, _, hc, _, _⟩; exact absurd hc.2.1 (by decide)
     have hfidNeS0 : fidp ≠ pSort0 := fun heq => by
@@ -1124,6 +1212,8 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
     have hfid2 : LiveNameIn (H1.incAtN fidp 1) fidp fid0 := liveNameIn_mono hext2.1 hfid1
     have hS0_2 : LiveExprIn (H1.incAtN fidp 1) pSort0 (.sort .zero) :=
       liveExprIn_mono hext2.1 hS0_1
+    have hS1_2 : LiveExprIn (H1.incAtN fidp 1) pSort1 (.sort (.succ .zero)) :=
+      liveExprIn_mono hext2.1 hS1_1
     have hfrGen : LkNameFreshForGen ⟨.anonymous, 1⟩ fid0 := lkNameFreshForGen_self (by decide)
     refine sfaSt_exprMkFVar_spec hSt2 hfid2 hfrGen fun fv H3 m3 _ hSt3 hOk3 => ?_
     by_cases hfv0 : fv = 0#64
@@ -1131,12 +1221,13 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
       exact sfaSt_dec_spec hSt3 fun _ H4 m4 _ hSt4 =>
         hQ 0#64 H4 m4 (fun _ => ⟨⟨.anonymous, 1⟩, hSt4.pack⟩) (fun h => absurd rfl h)
     · rw [ite_eq_right hfv0] at hSt3 ⊢
-      obtain ⟨hfr3, hext3, hFv3, _, _, _, _, hH3oth⟩ := hOk3 hfv0
+      obtain ⟨hfr3, hext3, hFv3, eoFv, hH3fv, _, hFvCh, hH3oth⟩ := hOk3 hfv0
       have hfvNeFid : fv ≠ fidp := fun h => by subst h; rw [hfr3] at hH2fid; cases hH2fid
       have hH3fid : H3 fidp = some { eoF with hdr := lkIncRcN eoF.hdr 1 } :=
         (hH3oth fidp (Ne.symm hfvNeFid)).trans hH2fid
       have hfid3 : LiveNameIn H3 fidp fid0 := liveNameIn_mono hext3.1 hfid2
       have hS0_3 : LiveExprIn H3 pSort0 (.sort .zero) := liveExprIn_mono hext3.1 hS0_2
+      have hS1_3 : LiveExprIn H3 pSort1 (.sort (.succ .zero)) := liveExprIn_mono hext3.1 hS1_2
       have hSortTy : HasTypeCastB (fun k => k ≤ 8) budC VEnv.empty oc 0 (fun _ => 0) []
           (.sort .zero) (.sort (.succ .zero)) :=
         IsDefEqCastB.sortDF trivial trivial (fun _ => rfl) (by decide)
@@ -1150,8 +1241,9 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
           sfaSt_dec_spec hSt5 fun _ H6 m6 _ hSt6 =>
             hQ 0#64 H6 m6 (fun _ => ⟨⟨.anonymous, 1⟩, hSt6.pack⟩) (fun h => absurd rfl h)
       · rw [ite_eq_right hd0]
-        obtain ⟨head1, _, hdpFr3, _, hext4, hCH4, hCD4, _, hSt4, _, ⟨eoD, hH4dp, hDrc2, _⟩,
-          hH4fidFn, _, _⟩ := hOk4 hd0
+        obtain ⟨head1, _, hdpFr3, hheadNeDp, hext4, hCH4, hCD4, _, hSt4,
+          ⟨eoN, hH4head, _, hNch⟩, ⟨eoD, hH4dp, hDrc2, hDch⟩, hH4fidFn, hH4oth, hH4stuck⟩ :=
+          hOk4 hd0
         have hDnl : LkDecNonFreeAt H4 dp := Or.inr (Or.inr ⟨eoD, hH4dp, by rw [hDrc2]; decide⟩)
         refine sfaSt_dec_nonfree_spec hSt4 hDnl fun m5 hSt5 => ?_
         let H5 := H4.decSharedAt dp
@@ -1163,7 +1255,7 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
         have hSt5Sw : SfAlgLctxStateAt cfg sfMissCodeSpecEnv
             (fun id => if id = fid0 then some (.cdecl (.sort .zero)) else none)
             ⟨.anonymous, 1⟩ { dyn0 with head := head1, numIdx := dyn0.numIdx + 1#64 }
-            cs0 R_pin0 ngPfx1 ngIdx1 H5 (rcAdd1 (rcAdd1 R0 fv) fidp) AllocMap.empty
+            cs0 R_pin0 ngPfx0 (ngIdx0 + 1#64) H5 (rcAdd1 (rcAdd1 R0 fv) fidp) AllocMap.empty
             (cell64 sfaWitFvars 0#64)
             (VLCtx.empty.pushLam (some fid0) (.sort .zero)) [] 100 m5 := by
           have hsw : rcAdd1 (rcAdd1 R0 fidp) fv = rcAdd1 (rcAdd1 R0 fv) fidp := by
@@ -1173,6 +1265,116 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
         let H6 := H5.decSharedAt fidp
         have hle46 : H4 ⊆_heap H6 :=
           LkHeapLe.trans (lkHeapLe_of_decSharedAt H4 dp) (lkHeapLe_of_decSharedAt H5 fidp)
+        have hle36 : H3 ⊆_heap H6 := LkHeapLe.trans hext4.1 hle46
+        have hwf6 := hSt6.2.2.1
+        have hFv6 : LiveExprIn H6 fv (.fvar fid0) := liveExprIn_mono hle36 hFv3
+        have hS0_6 : LiveExprIn H6 pSort0 (.sort .zero) := liveExprIn_mono hle36 hS0_3
+        have hS1_6 : LiveExprIn H6 pSort1 (.sort (.succ .zero)) := liveExprIn_mono hle36 hS1_3
+        have hFid6 : LiveNameIn H6 fidp fid0 := liveNameIn_mono hle36 hfid3
+        have hCH6 : LkTwoZoneCtor H6 LkPersistMap.empty head1 0 [dp, dyn0.head]
+            (scalarToBytes i64 fid0.hash) :=
+          lkTwoZoneCtor_monoOn (S := fun _ => True) hle46.to_on.to_lkHeapMonoOn trivial hCH4
+        have hCD6 : LkTwoZoneCtor H6 LkPersistMap.empty dp 0
+            [lkBox dyn0.numIdx, fidp, 1#64, pSort0] [0] :=
+          lkTwoZoneCtor_monoOn (S := fun _ => True) hle46.to_on.to_lkHeapMonoOn trivial hCD4
+        -- Exact domain characterization of `H6` (7 objects total!)
+        have hH6Cases : ∀ q o, H6 q = some o →
+            (q = head1 ∧ o.pay.children = [dp, dyn0.head]) ∨
+            (q = dp ∧ o.pay.children = [lkBox dyn0.numIdx, fidp, 1#64, pSort0]) ∨
+            (q = fidp ∧ o.pay.children = [ngPfx0, lkBox ngIdx0]) ∨
+            (q = fv ∧ o.pay.children = [fidp]) ∨
+            (q = pSort1 ∧ o = sfaWitSort1Obj pLvl1) ∨
+            (q = pSort0 ∧ o = sfaWitSort0Obj) ∨
+            (q = pLvl1 ∧ o = sfaWitLvl1Obj) := by
+          intro q o hq
+          by_cases hqf : q = fidp
+          · subst q
+            have hEq : H6 fidp =
+                some { eoF with hdr := lkDecRc1 (lkIncRcN (lkIncRcN eoF.hdr 1) 1) } := by
+              unfold H6 LkHeapMap.decSharedAt; rw [hH5fid]; simp [LkHeapMap.insert]
+            rw [hEq, Option.some.injEq] at hq; subst hq; exact Or.inr (Or.inr (Or.inl ⟨rfl, hFch1⟩))
+          · dsimp only [H6] at hq; rw [wit_decSharedAt_ne hqf] at hq
+            by_cases hqd : q = dp
+            · subst q
+              have hEq : H5 dp = some { eoD with hdr := lkDecRc1 eoD.hdr } := by
+                unfold H5 LkHeapMap.decSharedAt; rw [hH4dp]; simp [LkHeapMap.insert]
+              rw [hEq, Option.some.injEq] at hq; subst hq; exact Or.inr (Or.inl ⟨rfl, hDch⟩)
+            · dsimp only [H5] at hq; rw [wit_decSharedAt_ne hqd] at hq
+              by_cases hqh : q = head1
+              · subst q; rw [hH4head, Option.some.injEq] at hq; subst hq
+                exact Or.inl ⟨rfl, hNch⟩
+              · by_cases hq1 : q = 1#64
+                · subst q
+                  have hns := (hwf6 1#64 o (by
+                    dsimp only [H6, H5]
+                    rw [wit_decSharedAt_ne hqf, wit_decSharedAt_ne hqd]; exact hq)).2
+                  exact absurd hns (by decide)
+                · by_cases hqs0 : q = pSort0
+                  · subst q
+                    obtain ⟨o0, ho0⟩ := UnivTcWhnfDeepWpBase.liveExprIn_heap_some hS0
+                    have ho0Eq : o0 = sfaWitSort0Obj := by
+                      rcases hH0Cases pSort0 o0 ho0 with ⟨heq, _⟩ | ⟨_, rfl⟩ | ⟨heq, hoEq⟩
+                      · exact False.elim (by
+                          have := liveExprIn_func hwf0 hS0 (heq ▸ hS1); cases this)
+                      · rfl
+                      · exact False.elim (not_liveExprIn_witLvl1 (hoEq ▸ ho0) _ hS0)
+                    subst ho0Eq
+                    have h2s0 : (H1.incAtN fidp 1) pSort0 = some sfaWitSort0Obj := by
+                      unfold LkHeapMap.incAtN; rw [hH1fid]
+                      simp [LkHeapMap.insert, Ne.symm hfidNeS0,
+                        hH1oth pSort0 (Ne.symm hfidNeS0), hInc0aEq, ho0]
+                    have hpNeFv : pSort0 ≠ fv := fun heq => by
+                      rw [heq, hfr3] at h2s0; cases h2s0
+                    have h3s0 : H3 pSort0 = some sfaWitSort0Obj :=
+                      (hH3oth pSort0 hpNeFv).trans h2s0
+                    have h4s0 : H4 pSort0 = some sfaWitSort0Obj := hH4stuck pSort0 _ h3s0 rfl
+                    rw [h4s0, Option.some.injEq] at hq; subst hq
+                    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))))
+                  · rw [hH4oth q hqh hqd hqf hq1 hqs0] at hq
+                    by_cases hqfv : q = fv
+                    · subst q; rw [hH3fv, Option.some.injEq] at hq; subst hq
+                      exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, hFvCh⟩)))
+                    · rw [hH3oth q hqfv] at hq
+                      have h2q : (H1.incAtN fidp 1) q = H1 q := by
+                        unfold LkHeapMap.incAtN; rw [hH1fid]; simp [LkHeapMap.insert, hqf]
+                      rw [h2q, hH1oth q hqf, hInc0aEq] at hq
+                      rcases hH0Cases q o hq with h1 | h2 | h3
+                      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h1))))
+                      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h2)))))
+                      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h3)))))
+        have hDomAll6 : ∀ p e, LiveExprIn H6 p e →
+            (∃ dp' idxp' fidp' unp' bi' fid', fid' ∈ [fid0] ∧
+              LkTwoZoneCtor H6 LkPersistMap.empty dp' 0 [idxp', fidp', unp', p] [bi'] ∧
+              LiveNameIn H6 fidp' fid') → LkExprBindFastOk e := by
+          intro p e he ⟨dp', idxp', fidp', unp', bi', _, _, hcd', _⟩
+          rcases hcd'.2.2 with ⟨o', ho', _, _, hpay'⟩ | ⟨_, hp', _⟩
+          · have hch' : o'.pay.children = [idxp', fidp', unp', p] := by rw [hpay']; rfl
+            rcases hH6Cases dp' o' ho' with ⟨_, hc⟩ | ⟨_, hc⟩ | ⟨_, hc⟩ | ⟨_, hc⟩ |
+              ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+            · rw [hc] at hch'; cases hch'
+            · rw [hc] at hch'
+              injection hch' with _ h2; injection h2 with _ h3; injection h3 with _ h4
+              injection h4 with hpEq _; subst hpEq
+              rw [liveExprIn_func hwf6 he hS0_6]; exact lkExprBindFastOk_sort .zero
+            · rw [hc] at hch'; cases hch'
+            · rw [hc] at hch'; cases hch'
+            · simp [sfaWitSort1Obj, LkObjPayload.children] at hch'
+            · simp [sfaWitSort0Obj, LkObjPayload.children] at hch'
+            · simp [sfaWitLvl1Obj, LkObjPayload.children] at hch'
+          · simp [LkPersistMap.empty] at hp'
+        have hNoProj6 : ∀ p e, LiveExprIn H6 p e → lkExprNoProj e := by
+          intro p e he
+          obtain ⟨o, ho⟩ := UnivTcWhnfDeepWpBase.liveExprIn_heap_some he
+          rcases hH6Cases p o ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ |
+            ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, hoEq⟩
+          · exact False.elim (wit_not_liveExprIn_of_ctor hCH6 ⟨Or.inl rfl, by simp⟩ e he)
+          · exact False.elim (wit_not_liveExprIn_of_ctor hCD6 ⟨Or.inl rfl, by simp⟩ e he)
+          · rcases hFid6 with ⟨_, _, hcF, _, _⟩
+            exact False.elim (wit_not_liveExprIn_of_ctor hcF ⟨Or.inr rfl, by simp⟩ e he)
+          · rw [liveExprIn_func hwf6 he hFv6]; trivial
+          · rw [liveExprIn_func hwf6 he hS1_6]; trivial
+          · rw [liveExprIn_func hwf6 he hS0_6]; trivial
+          · exact False.elim (not_liveExprIn_witLvl1 (hoEq ▸ ho) e he)
         have hmem6 := hSt6.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
         have hhd6 : ∃ R, (cell64 (sfuWitTc + 8#64) head1 ⋆ R) m6 :=
           ⟨_, by unfold lkTypeCheckerMem lkLocalCtxMem at hmem6
@@ -1184,8 +1386,7 @@ private theorem sfaWit_mkCdeclFresh_chain {budC : VBudget}
         exact hQ fv H6 m6 (fun h => absurd h hfv0) fun _ =>
           ⟨head1, hSt6.pack, hhd6,
             lkChainPrefixH_mono_on hle46.to_on (heapClosed_true H4) trivial hpref4,
-            liveExprIn_mono (LkHeapLe.trans hext4.1 hle46) hFv3,
-            liveExprIn_mono (LkHeapLe.trans hext4.1 hle46) hS0_3⟩
+            hFv6, hS0_6, hDomAll6, hNoProj6⟩
 
 private theorem sfaWit_mkLdeclFresh_chain {budC : VBudget}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {pSort0 pSort1 : BitVec 64}
@@ -1477,7 +1678,8 @@ theorem sfaWit_all5_compiled_targets :
     hLEx (Env.Sat.has_of_noExit_false hSatEx
       (e := ⟨"lk_lctx_mk_ldecl", _, _, lkLctxMkLdeclExtSpec, false⟩)
       (by dsimp only [sfAlgLctxExtraSpecs]; simp) rfl)
-  obtain ⟨budC, oc, pSort0, pSort1, H0, m0, hMeta, hm0, hStuck0, hS0, hS1, _⟩ := sfaWit_base_inv
+  obtain ⟨budC, oc, pLvl1, pSort0, pSort1, H0, m0, hMeta, hm0, hStuck0, hS0, hS1, hH0Cases⟩ :=
+    sfaWit_base_inv_full
   let cfg := sfuWitCfgModeV budC oc
   let R0 := rcAdd1 (rcUnit pSort0) pSort1
   let S0 := LkLiveObjAtH H0
@@ -1535,11 +1737,11 @@ theorem sfaWit_all5_compiled_targets :
           ⟨H1, fun h0 => let ⟨ng', _, hi⟩ := hOom h0; ⟨ng', hi⟩,
            fun hne => let ⟨head, head1, _, _, _, _, hBor, hSc, hFr, hPush, hInv', _⟩ := hOk hne
              ⟨head, head1, hBor, hSc, hFr, hPush, hInv'⟩⟩)
-  · -- Target 1 chained into Targets 3 (`1#32`), 4 (`Prop → Prop`), 5 (`fun _ : Prop => Prop`)
+  · -- Target 1 chained into Targets 3 (`1#32`), 4 (`Prop → Prop`), 5 (`sfa_lctxMkLambda_defEq_ok`)
     refine lk_lctx_mk_cdecl_fresh_ext_wp Γ hNext hInc hDec hMkFVar hLctxC _ m0 _ _
-      (sfaWit_mkCdeclFresh_chain hMeta hm0 hS0 fun fv H1 m1 hOom hOk =>
+      (sfaWit_mkCdeclFresh_chain hMeta hm0 hS0 hS1 hH0Cases fun fv H1 m1 hOom hOk =>
         ⟨H1, hOom, fun hfv0 => by
-          obtain ⟨head1, hInv1, hhd1, hpref1, hFv1, hS0_1⟩ := hOk hfv0
+          obtain ⟨head1, hInv1, hhd1, hpref1, hFv1, hS0_1, hDomAll1, hNoProj1⟩ := hOk hfv0
           obtain ⟨m1', hm1', hPres1⟩ := sfaInv_swap_cell64_frame (v1 := fv) hInv1
           have hhdCell1' : ∃ R, (cell64 (sfuWitTc + 8#64) head1 ⋆ R) m1' := hPres1 head1 hhd1
           have hhead1Fn : ∀ dyn cs R_pin ngPfx ngIdx,
@@ -1601,22 +1803,25 @@ theorem sfaWit_all5_compiled_targets :
                   LkExpr.abstractPure, ↓reduceIte, Bool.false_eq_true] at hl
                 exact ⟨.forallE .anonymous (.sort .zero) (.sort .zero) .default, hl, rfl,
                   trExprCohSub_of_noProj ⟨trivial, trivial⟩, .forallE (.sort rfl) (.sort rfl)⟩⟩
-          · -- Target 5 (`lk_lctx_mk_lambda.body`, `remDead = 0` → `fun _ : Prop => Prop`)
-            refine sfa_mkLambda_wp Γ (lkAlgExprBindCallees_fast cfg sfMissCodeSpecEnv) hBindHas
-              (fids := [fid0]) (ds := [.cdecl .anonymous (.sort .zero) .default])
-              hm1' hhead1Fn harr1 (fun _ => by decide) rfl rfl rfl (by simp) (.cons hFv1 .nil)
-              hfvReach1 hvalFids1 (fun i hi => by
-                have hi0 : i = 0 := by simp at hi; omega
-                subst hi0; simp [List.find?])
-              hS0_1 (lkExprBindFastOk_sort .zero) (fun i hi => by
-                have hi0 : i = 0 := by simp at hi; omega
-                subst hi0; exact lkExprBindFastOk_sort .zero)
-              fun lam H2 m2 _ hm2 hres => ⟨H2, hm2, fun hne => by
-                have hl := hres hne
-                simp only [List.map_cons, List.map_nil, lkLctxMkBindingFold,
-                  LkExpr.abstractPure, ↓reduceIte] at hl
-                exact ⟨.lam .anonymous (.sort .zero) (.sort .zero) .default, hl, rfl,
-                  trExprCohSub_of_noProj ⟨trivial, trivial⟩, .lam (.sort rfl) (.sort rfl)⟩⟩⟩)
+          · -- Target 5 (`lk_lctx_mk_lambda.body` directly via `sfa_lctxMkLambda_defEq_ok`!)
+            have hPush1 : VLCtxPushFVars .empty [fid0] [.sort .zero]
+                (VLCtx.empty.pushLam (some fid0) (.sort .zero)) :=
+              .snoc .nil (fun _ h => by cases h)
+            refine lk_lctx_mk_lambda_ext_wp Γ
+              (lkAlgExprBindCallees_fast cfg sfMissCodeSpecEnv).absMono
+              (lkAlgExprBindCallees_fast cfg sfMissCodeSpecEnv).hasMono
+              (lkAlgExprBindCallees_fast cfg sfMissCodeSpecEnv).lowMono
+              hBindHas _ m1' _ _
+              (sfa_lctxMkLambda_defEq_ok (lkAlgExprBindCallees_fast cfg sfMissCodeSpecEnv)
+                hm1' harr1 (fun _ => by decide) rfl (by simp) rfl
+                (fun i hi => by
+                  have hi0 : i = 0 := by simp at hi; omega
+                  subst hi0; exact hFv1)
+                hfvReach1 hPush1 hS0_1 rfl (lkExprBindFastOk_sort .zero) hDomAll1 (.sort rfl)
+                fun lam H2 m2 _ hm2 hres =>
+                  ⟨H2, hm2, fun hne =>
+                    let ⟨_, _, _, _, hden⟩ := hres hne
+                    hden hNoProj1⟩)⟩)
   · -- Target 2 (`lk_lctx_mk_ldecl_fresh.body`) with bundled `LkLctxScopeExtH` + `LctxPushOwnedC`
     refine lk_lctx_mk_ldecl_fresh_ext_wp Γ hNext hInc hDec hMkFVar hLctxL _ m0 _ _
       (sfa_mkLdeclFresh_scopeExt_ok hMeta hst24 hm0 hStuck0 hfpS0 hS0head (nm := .anonymous)

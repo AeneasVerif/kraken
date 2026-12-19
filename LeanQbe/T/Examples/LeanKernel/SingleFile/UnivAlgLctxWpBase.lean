@@ -53,7 +53,7 @@ bodies in `lkSfRtLiveMod` / `lkSfFullMod` onto `LkTwoZoneExtInv` + `LkRcInv` +
 4. **`LkNameGen` Global Freshness & `SfAlgLctxInvAt` Unified Invariant:**
    - `LkNameFreshForGen`, `lkNameFreshForGen_step`, `lkNameFreshForGen_self` (via
      `lkNgenAt_injective`), `LkHeapFVarsFreshForGen`, `LkVLCtxFreshForGen`,
-     `LkFVarStoreFreshForGen`, and `SfFVarStoreMatchesChain` (proving `SfCtxCompatCastB`!).
+     `LkFVarStoreFreshForGen`, and `SfFVarStorePrefCoh` (proving `SfCtxCompatCastB`!).
    - `SfAlgLctxInvAt`: refines `SfUnifiedTcInvAt` with live `lkNameGenMem (st + 24#64) ngPfx ngIdx`
      counted in `LkRcInv`, plus `SfAlgLctxInvAt.to_unified` projection back to `SfUnifiedTcInvAt`!
 -/
