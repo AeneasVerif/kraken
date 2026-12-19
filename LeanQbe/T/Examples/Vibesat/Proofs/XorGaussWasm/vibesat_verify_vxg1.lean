@@ -29,17 +29,12 @@ set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
-open Std Std.Internal.Sat Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
+open Std Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
-open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Spec.Search
-open LeanQbe.T.Examples.Vibesat.Ref
-open LeanQbe.T.Examples.Vibesat.Spec
-open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
+open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+  LeanQbe.T.Examples.Kissat.Spec.Search LeanQbe.T.Examples.Vibesat.Ref
+  LeanQbe.T.Examples.Vibesat.Spec LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+  LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 
 public theorem vibesat_verify_vxg1_wp (Γ : Env)
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
@@ -57,14 +52,14 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
   change BitVec 32 at outLen
   rcases hPre with ⟨F0, F_cur, h, ext, vs, memCap, R, hx, hBytesCap, hBytes32,
     hOutOff32, hm, hPost⟩
-  unfold Func.wp Part2.vibesat_verify_vxg1_body
-  dsimp only
+  dsimp only [Func.wp, Part2.vibesat_verify_vxg1_body]
   have hsplit : region memBase memCap.toNat =
       region memBase memBytes.toNat ⋆
         region (memBase + BitVec.ofNat 64 memBytes.toNat)
           (memCap.toNat - memBytes.toNat) := by
     have hs := region_split (a := memBase) (n1 := memBytes.toNat)
-      (n2 := memCap.toNat - memBytes.toNat) (by have := memCap.isLt; omega)
+      (n2 := memCap.toNat - memBytes.toNat)
+      (by rw [Nat.add_sub_of_le hBytesCap]; exact Nat.le_of_lt memCap.isLt)
     rwa [Nat.add_sub_of_le hBytesCap] at hs
   let Rtail :=
     region (memBase + BitVec.ofNat 64 memBytes.toNat) (memCap.toNat - memBytes.toNat) ⋆ R
@@ -74,7 +69,7 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
   change (bytes memBase wmem0 ⋆ (SearchPrepMem hp h ext vs ⋆ Rtail)) m at hm0
   have hm0' : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem0 ⋆ Rtail) m := by
     dsimp only [wasmMemBytes]; fperm hm0
-  have hw0_lt64 : wmem0.length < 2 ^ 64 := by omega
+  have hw0_lt64 : wmem0.length < 2 ^ 64 := hw0Len ▸ memBytes.isLt
   have hFail : ∀ wmem' m', wmem'.length = memBytes.toNat →
       (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem' ⋆ Rtail) m' →
       Q (0#32, 0#64, 0#32, ()) m' := by
@@ -114,16 +109,18 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
           (SearchPrepMem hp h ext vs ⋆ R)) m' := by
         rw [hwBLen]; fperm hmT
       have hlenFull : (wmemB ++ wmemT).length = memCap.toNat := by
-        rw [List.length_append, hwBLen, hwTLen]; omega
+        rw [List.length_append, hwBLen, hwTLen]; exact Nat.add_sub_of_le hBytesCap
       have hmFull :
           (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase (wmemB ++ wmemT) ⋆ R) m' := by
         have hmApp := sep_mono (P' := bytes memBase (wmemB ++ wmemT))
-          (fun _ hb => bytes_append_elim (by have := memCap.isLt; omega) hb) hmBT
+          (fun _ hb => bytes_append_elim
+            (by rw [hwBLen, hwTLen, Nat.add_sub_of_le hBytesCap]; exact Nat.le_of_lt memCap.isLt)
+            hb) hmBT
         dsimp only [wasmMemBytes]; fperm hmApp
       refine ⟨wmemB ++ wmemT, hlenFull, hmFull, hUnsat, ?_⟩
       rcases hCmt with hz | ⟨off, rfl, hTab⟩
       · exact Or.inl hz
-      · exact Or.inr ⟨off, rfl, commitStepTableOk_append hlenFull (by omega)
+      · exact Or.inr ⟨off, rfl, commitStepTableOk_append hlenFull (hwBLen ▸ hBytesCap)
           (hwBLen ▸ hTab)⟩
   clear hPost hm hmSplit hm0
   sym =>
@@ -131,11 +128,11 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
     · ftactic => exact hFail wmem0 m hw0Len hm0'
     · ftactic => exact hFail wmem0 m hw0Len hm0'
     · ftactic =>
-        have houtLen32 : 32 ≤ outLen.toNat := by wnf_omega
-        have houtIn : outOff.toNat + outLen.toNat ≤ memBytes.toNat := by wnf_omega
-        have hout_fit : ∀ k, k + 4 ≤ 32 → outOff.toNat + k + 4 ≤ wmem0.length := fun k hk => by
-          omega
-        have houtOff_eq : outOff = BitVec.ofNat 64 outOff.toNat := (bv64_ofNat_toNat_id outOff).symm
+        have houtLen32 : 32 ≤ outLen.toNat := Nat.le_of_not_lt ‹_›
+        have houtIn : outOff.toNat + outLen.toNat ≤ memBytes.toNat := ‹_›
+        have hout_fit : ∀ k, k + 4 ≤ 32 → outOff.toNat + k + 4 ≤ wmem0.length := fun k hk =>
+          hw0Len ▸ Nat.le_trans (Nat.add_assoc _ _ _ ▸
+            Nat.add_le_add_left (Nat.le_trans hk houtLen32) _) houtIn
         refine prep_vg_rd32 hRd32 (by simpa using hout_fit 0 (by decide)) hw0_lt64 hm0' ?_
         sym =>
           fsteps_nogrp
@@ -146,20 +143,22 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
               have hVer : rdU16At wmem0 (outOff.toNat + 4) = 1#32 := by
                 have hc_raw : (BitVec.ofInt 16 (Int.ofBytes
                     (List.take 2 (List.drop (outOff.toNat + 4) wmem0)))).setWidth 32 = 1#32 := by
-                  dsimp +zetaDelta only at *
-                  simpa using ‹BitVec.setWidth 32 _ = 1›
-                rwa [int_ofBytes_take2_drop_eq_rdU16At (by omega),
+                  dsimp +zetaDelta only at *; simpa using ‹BitVec.setWidth 32 _ = 1›
+                rwa [int_ofBytes_take2_drop_eq_rdU16At
+                    (Nat.le_trans (Nat.add_le_add_left (by decide) _) (hout_fit 4 (by decide))),
                   rdU16At_ofNat16_setWidth] at hc_raw
+              have hrk (k : Nat) (hk : k < 32) : outOff.toNat + k < 2 ^ 64 :=
+                Nat.lt_trans (Nat.add_lt_add hOutOff32 hk) (by decide)
               have hr8 : (outOff + 8).toNat = outOff.toNat + 8 :=
-                bv64_add_nat_k outOff 8 (by omega)
+                bv64_add_nat_k _ 8 (hrk 8 (by decide))
               have hr12 : (outOff + 12).toNat = outOff.toNat + 12 :=
-                bv64_add_nat_k outOff 12 (by omega)
+                bv64_add_nat_k _ 12 (hrk 12 (by decide))
               have hr16 : (outOff + 16).toNat = outOff.toNat + 16 :=
-                bv64_add_nat_k outOff 16 (by omega)
+                bv64_add_nat_k _ 16 (hrk 16 (by decide))
               have hr20 : (outOff + 20).toNat = outOff.toNat + 20 :=
-                bv64_add_nat_k outOff 20 (by omega)
+                bv64_add_nat_k _ 20 (hrk 20 (by decide))
               have hr24 : (outOff + 24).toNat = outOff.toNat + 24 :=
-                bv64_add_nat_k outOff 24 (by omega)
+                bv64_add_nat_k _ 24 (hrk 24 (by decide))
               refine prep_vg_rd32 hRd32
                 (by rw [hr8]; exact hout_fit 8 (by decide)) hw0_lt64 hm0' ?_
               sym => fsteps_nogrp; ftactic =>
