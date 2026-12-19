@@ -91,14 +91,19 @@ Strictly X64-isolated leaf test (`0` `public import`, `checkEnvNoArm`, `checkAll
      targets `CodeImage`, such as `NativeBvSolve.bvSolveImg`).
    - Therefore, in a strictly new downstream file without editing `Lk4fSingleFileNativeBinX64Emit`,
      `lkSfNbX64Built` is an abstract opaque predicate `RoCodeImage → Prop`. We verify ALL `6`
-     conjuncts of `lkSfNbX64Built` on the exact `1,398`-fn x86-64 `RoCodeImage` via `#eval`, emit
-     the closed `1,398`-fn ELF64 `.o` (`1,398` `T`, `0` `U`, `2` `R_X86_64_64` in
-     `.rela.data.rel.ro`, NX `.note.GNU-stack`), and execute it LIVE on x86-64 silicon across
-     `#[bs_kissat, mv_kissat]` (`lk_sf_native_bin_cb`, `rc = 0`, `hits = 1`, `leaked = 0`),
-     `#[nvEmptyLksfBytes, mv_kissat]` / `#[sfStreamDefP0, mv_kissat]` / `#[bs_kissat_cic,
-     mv_kissat]` (`lk_sf_check_arena_native` Mode-V, `rc = 0`, `hits = 0`, `leaked = 0`),
-     `#[bs_kissat_bad_hdr, mv_kissat]` (`rc = 13`), and `bv_solve_bytes_buf` (`20`, `20`, `10`,
-     `0`)!
+     conjuncts of `lkSfNbX64Built` and `img.roRelocs.length == 2` on the exact `1,398`-fn x86-64
+     `RoCodeImage` via `#eval`, emit the closed `1,398`-fn ELF64 `.o` (`1,398` `T`, `0` `U`,
+     `inp.dataRelRoRelocs.length == 2` `R_X86_64_64` in `.rela.data.rel.ro`, NX
+     `.note.GNU-stack`), and execute it LIVE on x86-64 silicon across:
+     - `run_nb` (`lk_sf_native_bin_cb`) on `mkNb4LksfStream`/`mkNb4TrustedPinsBlob` carrying
+       `kissatUnsatProgBytes`, `kissatXorSelfProgBytes`, and `kissatSatProgBytes` (`rc = 0 / 0 /
+       3`, `hits = 1`, `leaked = 0`),
+     - `check_mv_pins` on `[bs_kissat_prelude, mv_kissat]` (`12` pins, `ok = 1`, `leaked = 0`),
+     - `run_arena_mv` (`lk_sf_check_arena_native` Mode-V) on `[nvEmptyLksfBytes, mv_kissat]`,
+       `[sfStreamDefP0, mv_kissat]`, `[bs_kissat_cic, mv_kissat]` (`rc == 0`, `hits == 0`) and
+       `[bs_kissat_bad_hdr, mv_kissat]` (`rc == 13`, `hits == 0`),
+     - `bv_solve_bytes_buf` directly on `kissatUnsatProgBytes` (`20`), `kissatXorSelfProgBytes`
+       (`20`), `kissatSatProgBytes` (`10`), and empty (`0`)!
 -/
 
 set_option autoImplicit false
@@ -814,6 +819,8 @@ private def mkKissatPosWitHarnessC : String :=
       throwError "checkSfCbOffsetsPos failed"
     if !kpCheckCodeOffsetsPos img ["lk_sf_native_bin_cb", "bv_solve_bytes_buf"] then
       throwError "kpCheckCodeOffsetsPos failed"
+    if img.roRelocs.length != 2 then
+      throwError "expected 2 .data.rel.ro relocs in RoCodeImage, got {img.roRelocs.length}"
     Lean.logInfo m!"1398-fn RoCodeImage BUILT OK (asm={t1 - t0}ms): text={img.text.size} B, \
       code={img.codeSize} B, rodata={img.text.size - img.rodataOff} B, \
       roRelocs={img.roRelocs.length}"
@@ -831,6 +838,8 @@ private def mkKissatPosWitHarnessC : String :=
         kpBvTableRoDefs [] none with
       | .ok i => pure i
       | .error e => throwError "mkElf64InputPartitionedRodata failed: {e}"
+    if inp.dataRelRoRelocs.length != 2 then
+      throwError "expected 2 .rela.data.rel.ro relocs in ELF64, got {inp.dataRelRoRelocs.length}"
     let elfBytes ← match serializeElf64 inp with
       | .ok bs => pure bs
       | .error e => throwError "serializeElf64 failed: {e}"
