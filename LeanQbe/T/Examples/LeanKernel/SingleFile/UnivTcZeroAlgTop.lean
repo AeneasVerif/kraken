@@ -57,8 +57,9 @@ zero-shadowing `102 + 614`-unique-fn (`1,225` closed entries) execution environm
      `budEq8`, `budQuot8Top`, and `Cert.envPrelude`; at unbounded `InBound := fun _ => True` (no
      struct-η inductives) there is no `Sort 8` ceiling.
 3. **Master Soundness & `TcSoundOpsBCast` Capstones on `sfFullTcEnv Ψ Γrem`:**
-   - `SfZeroAlgRemExt` (using `14`-field `SfZeroAlgWhnfRemExt`, with candid documentation of
-     `SF-E1`'s legacy over-wide `SfAssemblyStructAlgExt` vs real-C0 `SfZeroAlgStructExt`) &
+   - `SfZeroAlgRemExt` (using `14`-field `SfZeroAlgWhnfRemExt` and the tightened real-C0
+     `LkLctxPushBagSafeH` contract on `SfAssemblyStructAlgExt.mkCdeclFresh_ok`, directly matched
+     by `sfZeroAlg_mkCdeclFresh_ok` / `SfZeroAlgStructExt` with `0` `Γrem`!) &
      `sfZeroAlg_waveEBundle_of_meta`,
    - `sfZeroAlg_lkTcFullWithLive_sound` & `sfZeroAlg_lkTcFullWithLive_top_sound` (all 6 compiled
      entry points: `whnf`, `infer`, `isDefEq`, `check`, `ensureSort`, `isProp`),
@@ -524,11 +525,12 @@ Runs over zero-shadowing `sfFullTcExtEnv Ψ Γrem` (`sfAssemblyExtEnv Ψ (envOr 
 `AlgNatRec` fields (`14` remaining instead of `18`), leaving only `SF-E1`'s fixed-`Fr`
 `SfAssemblyInvH` adapter boundaries.
 
-**Candid note on `haS` (Audit Fact 1):** `haS : SfAssemblyStructAlgExt` is `SF-E1`'s legacy
-over-wide `LkLctxScopeExtPosH H' (HeapReach H' (S ∪ {fv}))` boundary (proved unrealizable by real
-C0 in `obstruct_lctxScopeExtPosH_fv_union`); the exact real-C0 replacement on
-`sfFullCompiledTcEnv Ψ` is `SfZeroAlgStructExt` (`LkLctxScopeExtPosH H' S`), certified with `0`
-`Γrem` by `sfZeroAlg_structExt_of_fullEnv`. -/
+**Note on `haS` (Wave-E4 `LkLctxPushBagSafeH` Fix):** `SfAssemblyStructAlgExt.mkCdeclFresh_ok`
+now uses the exact real-C0-provable `LkLctxPushBagSafeH H' S cur cur' fv` contract (replacing the
+legacy over-wide `LkLctxScopeExtPosH H' (HeapReach H' (S ∪ {fv}))` scope refuted by
+`obstruct_lctxScopeExtPosH_fv_union`), directly discharged on `SfAssemblyLctxCoreH` + `LkAllStuck H`
+by `sfZeroAlg_mkCdeclFresh_ok` / `sfZeroAlg_mkCdeclFresh_discharges_structAlgExt_post` and
+`SfZeroAlgStructExt` (`sfZeroAlg_structExt_of_fullEnv`, `0` `Γrem`)! -/
 structure SfZeroAlgRemExt {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) (Γrem : Env) : Prop
     where
@@ -790,7 +792,7 @@ Jointly proves on ONE shared `sfFullCompiledTcEnv Ψ` (`1,225` entries / `614` u
 2. `sfFullCompiledTcEnv_disjoint_fullRec` (`0` overlap with `102`-fn cyclic `lkTcFullRecMod`),
 3. `sfAlgAll25Targets_mem_lkSfFullMod` (`25/25` merged real-C0 algebraic targets in
    `lkSfFullMod.fns`),
-4. `SfZeroAlgStructExt` (exact real-C0 `LkLctxScopeExtPosH H' S`), AND
+4. `SfZeroAlgStructExt` (exact real-C0 `LkLctxPushBagSafeH H' S head head' fv`), AND
 5. End-to-end `TcSoundOpsBCast` (`sfZeroAlg_tcSoundOpsBCast_of_compiled`)! -/
 theorem sfZeroAlg_fullStack_modeV_bounded8 {budSub bud env lkenv okVal ro Ψ Γrem den addrs
     envPtr rt pool st tc M Hsem Msem}

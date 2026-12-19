@@ -1163,6 +1163,7 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
     ((∃ (H H' : LkHeapMap) (S : BitVec 64 → Prop) (cur cur' dp fv fidp ngPfx : BitVec 64),
         LkLctxPushGeom H H' cur cur' dp fv fidp ngPfx ∧
         LkLctxScopeExtPosH H' S cur cur' ∧
+        LkLctxPushBagSafeH H' S cur cur' fv ∧
         ¬ LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur') ∧
      (¬ DefEqsLamInvCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False)) ∧
      (∃ fE : LkExpr, Core.ProofsCoreAlgReplace.lkExprAppNumArgs fE < 2 ^ 61 ∧
@@ -1327,8 +1328,8 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
       (fun _ _ _ _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf)
   have hDelTop := sfAssembly_tcLowerDefEqDeltaPart_of_compiled cfg sfMissCodeSpecEnv
     (envOr (sfAlgAllCompiledEnv sfMissCodeSpecEnv) Γtop) hDeltaMeta hCicTop hRemTop.haD
-  obtain ⟨Ho, Ho', So, cu, cu', dpo, fvo, fido, ngo, _, _, _, _, _, _, _, hGo, hPoso, hNoo⟩ :=
-    obstruct_lctxScopeExtPosH_fv_union
+  obtain ⟨Ho, Ho', So, cu, cu', dpo, fvo, fido, ngo, _, _, _, _, _, _, _, hGo, hPoso, hBagSafeo,
+    hNoo⟩ := obstruct_lctxScopeExtPosH_fv_union_vs_pushBagSafe
   obtain ⟨fE0, hf1, hf2, _⟩ := obstruct_exprMkApp_appNumArgs_ceiling
   obtain ⟨uE0, vE0, _, _, hu1, hv1, _, him1⟩ := obstruct_levelMkIMax_size_ceiling
   exact
@@ -1345,7 +1346,7 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
       fun hcic => sfZeroAlg_tcLowerDefEqDeltaPart_of_compiled cfg sfMissCodeSpecEnv hDeltaMeta hcic,
       hBotCtor, hBotQuot, hBotNat, hBotRec,
       hRemTop, hCicTop, hBetaSafeTop, hDeqTop, hDelTop⟩,
-     ⟨⟨Ho, Ho', So, cu, cu', dpo, fvo, fido, ngo, hGo, hPoso, hNoo⟩,
+     ⟨⟨Ho, Ho', So, cu, cu', dpo, fvo, fido, ngo, hGo, hPoso, hBagSafeo, hNoo⟩,
       (obstruct_lamInv_natRec_sort8 budNat8 (fun _ _ h => h)).1,
       ⟨fE0, hf1, hf2⟩, ⟨uE0, vE0, hu1, hv1, him1⟩⟩⟩
 

@@ -1612,6 +1612,7 @@ theorem sfa_mkCdeclFresh_ok {InBound bud env oc lkenv v okV}
         let fvSt' := fun id => if id = fid then some (.cdecl dE) else fvSt id
         SfFVarStore.Le fvSt fvSt' ∧
         (∃ R0, (cell64 (cfg.base.tc + 8#64) head ⋆ R0) m) ∧
+        (∃ R', (cell64 (cfg.base.tc + 8#64) head' ⋆ R') m') ∧
         LkLctxPushGeom H H' head head' dp fv fidp ngPfx ∧
         LiveNameIn H ngPfx ng.pfx ∧
         SfAlgLctxInvAt cfg Ψ fvSt' (lkNgenNextPure ng).2 H' (rcAdd1 R fv, A, F)
@@ -1845,6 +1846,8 @@ theorem sfa_mkCdeclFresh_ok {InBound bud env oc lkenv v okV}
             sfFVarStore_le_update_fresh hNoneSt,
             (by have hm0 := hSt0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
                 unfold lkTypeCheckerMem lkLocalCtxMem at hm0; exact ⟨_, by fperm hm0⟩),
+            (by have hm6 := hSt6.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+                unfold lkTypeCheckerMem lkLocalCtxMem at hm6; exact ⟨_, by fperm hm6⟩),
             hGeom, hngPfx0, hSt6.pack,
             hCtorHead6, hCtorDecl6, hIdx6, hFid6, hBn6, hD6, hFv6, hFreshDelta,
             (fun avoidP avoid hav => hfvFr0 avoidP avoid hav 0),
@@ -1880,6 +1883,7 @@ theorem sfa_mkCdeclFresh_wp {InBound bud env oc lkenv v okV}
         let fvSt' := fun id => if id = fid then some (.cdecl dE) else fvSt id
         SfFVarStore.Le fvSt fvSt' ∧
         (∃ R0, (cell64 (cfg.base.tc + 8#64) head ⋆ R0) m) ∧
+        (∃ R', (cell64 (cfg.base.tc + 8#64) head' ⋆ R') m') ∧
         LkLctxPushGeom H H' head head' dp fv fidp ngPfx ∧
         LiveNameIn H ngPfx ng.pfx ∧
         SfAlgLctxInvAt cfg Ψ fvSt' (lkNgenNextPure ng).2 H' (rcAdd1 R fv, A, F)
@@ -1928,6 +1932,7 @@ theorem sfa_mkLdeclFresh_ok {InBound bud env oc lkenv v okV}
         let fvSt' := fun id => if id = fid then some (.ldecl tyE valE) else fvSt id
         SfFVarStore.Le fvSt fvSt' ∧
         (∃ R0, (cell64 (cfg.base.tc + 8#64) head ⋆ R0) m) ∧
+        (∃ R', (cell64 (cfg.base.tc + 8#64) head' ⋆ R') m') ∧
         LkLctxPushGeom H H' head head' dp fv fidp ngPfx ∧
         LiveNameIn H ngPfx ng.pfx ∧
         SfAlgLctxInvAt cfg Ψ fvSt' (lkNgenNextPure ng).2 H' (rcAdd1 R fv, A, F)
@@ -2171,6 +2176,8 @@ theorem sfa_mkLdeclFresh_ok {InBound bud env oc lkenv v okV}
             sfFVarStore_le_update_fresh hNoneSt,
             (by have hm0 := hSt0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
                 unfold lkTypeCheckerMem lkLocalCtxMem at hm0; exact ⟨_, by fperm hm0⟩),
+            (by have hm6 := hSt6.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+                unfold lkTypeCheckerMem lkLocalCtxMem at hm6; exact ⟨_, by fperm hm6⟩),
             hGeom, hngPfx0, hSt6.pack,
             hCtorHead6, hCtorDecl6, hIdx6, hFid6, hLn6, hTy6, hVal6, hFv6, hFreshDelta,
             (fun avoidP avoid hav => hfvFr0 avoidP avoid hav 0),
@@ -2209,6 +2216,7 @@ theorem sfa_mkLdeclFresh_wp {InBound bud env oc lkenv v okV}
         let fvSt' := fun id => if id = fid then some (.ldecl tyE valE) else fvSt id
         SfFVarStore.Le fvSt fvSt' ∧
         (∃ R0, (cell64 (cfg.base.tc + 8#64) head ⋆ R0) m) ∧
+        (∃ R', (cell64 (cfg.base.tc + 8#64) head' ⋆ R') m') ∧
         LkLctxPushGeom H H' head head' dp fv fidp ngPfx ∧
         LiveNameIn H ngPfx ng.pfx ∧
         SfAlgLctxInvAt cfg Ψ fvSt' (lkNgenNextPure ng).2 H' (rcAdd1 R fv, A, F)

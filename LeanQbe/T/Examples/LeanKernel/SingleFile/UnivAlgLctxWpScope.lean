@@ -1256,7 +1256,7 @@ theorem sfa_mkCdeclFresh_scopeExt_ok {InBound bud env oc lkenv v okV}
   have hndH := hm.to_noDangling
   refine sfa_mkCdeclFresh_ok hMeta hst24 hm hbn hd hbi hlc hcoh htr hBu hAT
     fun fv H' m' hle hOom hOk => hQ fv H' m' hle hOom fun hfv0 => ?_
-  obtain ⟨head, head', dp, idxp, fidp, ngPfx, idx, _, hmHead, hG, hNgPfx, hInv', hCH, hCD, hIdx,
+  obtain ⟨head, head', dp, idxp, fidp, ngPfx, idx, _, hmHead, _, hG, hNgPfx, hInv', hCH, hCD, hIdx,
     hFid, hBn', hD', hFv', hFr, hAvoid, _⟩ := hOk hfv0
   obtain ⟨hBor, hSc, hFrFv, hPush⟩ := lkLctxPushGeom_to_scopeExt_and_pushOwned hndH
     hInv'.to_heapWf hStuck hfpS (hShead head hmHead) hG (liveNameIn_liveObjAt_f hNgPfx)
@@ -1306,7 +1306,7 @@ theorem sfa_mkLdeclFresh_scopeExt_ok {InBound bud env oc lkenv v okV}
   have hndH := hm.to_noDangling
   refine sfa_mkLdeclFresh_ok hMeta hst24 hm hln hty hval hlcT hlcV hcohT hcohV htrT htrV hBu
     hTyS hValT fun fv H' m' hle hOom hOk => hQ fv H' m' hle hOom fun hfv0 => ?_
-  obtain ⟨head, head', dp, idxp, fidp, ngPfx, idx, _, hmHead, hG, hNgPfx, hInv', hCH, hCD, hIdx,
+  obtain ⟨head, head', dp, idxp, fidp, ngPfx, idx, _, hmHead, _, hG, hNgPfx, hInv', hCH, hCD, hIdx,
     hFid, hLn', hTy', hVal', hFv', hFr, hAvoid, _⟩ := hOk hfv0
   obtain ⟨hBor, hSc, hFrFv, hPush⟩ := lkLctxPushGeom_to_scopeExt_and_pushOwned hndH
     hInv'.to_heapWf hStuck hfpS (hShead head hmHead) hG (liveNameIn_liveObjAt_f hNgPfx)
