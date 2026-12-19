@@ -25,9 +25,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingTables
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingBridge
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtBridge
 import LeanQbe.T.Logic.BvBits
-import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import Init.Omega
 
 /-!
 # Mode-Parameterized Byte-to-`DagView` Projections & Table Inversions
@@ -51,7 +49,6 @@ namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 open LeanQbe.T.BvBits
 open LeanQbe.T.FC
-open LeanQbe.T.BvBits
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
@@ -64,14 +61,19 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 /-! ## 1. `auxRd32` / `auxRd64` Byte-Offset Lemmas -/
 
+private theorem auxRd32_val_eq (b0 b1 b2 b3 : UInt8) :
+    b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat =
+      BytesU32.u32OfBytesLE b0 b1 b2 b3 := by
+  unfold BytesU32.u32OfBytesLE
+  rw [Nat.mul_add, Nat.mul_add, ← Nat.mul_assoc, Nat.mul_add, ← Nat.mul_assoc, ← Nat.mul_assoc]
+  simp only [Nat.add_assoc]
+
 public theorem auxRd32_lt (bs : List UInt8) (off : Nat) : (auxRd32 bs off).toNat < 2 ^ 32 := by
   unfold auxRd32
-  have h0 : (bs.getD off 0).toNat < 256 := (bs.getD off 0).toBitVec.isLt
-  have h1 : (bs.getD (off + 1) 0).toNat < 256 := (bs.getD (off + 1) 0).toBitVec.isLt
-  have h2 : (bs.getD (off + 2) 0).toNat < 256 := (bs.getD (off + 2) 0).toBitVec.isLt
-  have h3 : (bs.getD (off + 3) 0).toNat < 256 := (bs.getD (off + 3) 0).toBitVec.isLt
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  omega
+  dsimp only
+  rw [auxRd32_val_eq, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_trans (BytesU32.u32OfBytesLE_lt ..) (by decide))]
+  exact BytesU32.u32OfBytesLE_lt ..
 
 public theorem auxRd32_drop (bs : List UInt8) (a b : Nat) :
     auxRd32 (bs.drop a) b = auxRd32 bs (a + b) := by
@@ -92,26 +94,60 @@ public theorem auxRd32_take {bs : List UInt8} {off n : Nat} (h : off + 4 ≤ n) 
   have hgd : ∀ k < n, (bs.take n).getD k 0 = bs.getD k 0 := by
     intro k hk
     simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk]
+  have hlt : ∀ d < 4, off + d < n := fun d hd => Nat.lt_of_lt_of_le (Nat.add_lt_add_left hd off) h
   unfold auxRd32
-  rw [hgd off (by omega), hgd (off + 1) (by omega),
-      hgd (off + 2) (by omega), hgd (off + 3) (by omega)]
+  rw [hgd off (Nat.add_zero off ▸ hlt 0 (by decide)), hgd (off + 1) (hlt 1 (by decide)),
+      hgd (off + 2) (hlt 2 (by decide)), hgd (off + 3) (hlt 3 (by decide))]
 
 public theorem auxRd64_take {bs : List UInt8} {off n : Nat} (h : off + 8 ≤ n) :
     auxRd64 (bs.take n) off = auxRd64 bs off := by
   unfold auxRd64
-  rw [auxRd32_take (by omega), auxRd32_take (by omega)]
+  rw [auxRd32_take (Nat.le_trans (Nat.add_le_add_left (by decide) off) h),
+      auxRd32_take (by rw [Nat.add_assoc]; exact h)]
 
 public theorem auxRd32_eq_u32AtBytes (bs : List UInt8) (w : Nat) :
     (auxRd32 bs (4 * w)).toNat = u32AtBytes bs w := by
-  unfold auxRd32 u32AtBytes BytesU32.u32OfBytesLE
-  have h0 := (bs.getD (4 * w) 0).toNat_lt
-  have h1 := (bs.getD (4 * w + 1) 0).toNat_lt
-  have h2 := (bs.getD (4 * w + 2) 0).toNat_lt
-  have h3 := (bs.getD (4 * w + 3) 0).toNat_lt
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  omega
+  unfold auxRd32 u32AtBytes
+  dsimp only
+  rw [auxRd32_val_eq, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_trans (BytesU32.u32OfBytesLE_lt ..) (by decide))]
 
 /-! ## 2. Inverse Section Projections (`SYM`, `POOL`, `LIT`, `DT`, `AUX`) -/
+
+private theorem align8_of_mod8 {m : Nat} (hm : m % 8 = 0) : Wire.align8 m = m :=
+  align8_add_of_mod8 hm 0
+
+private theorem align8_mul16 (n : Nat) : Wire.align8 (n * 16) = 16 * n := by
+  have h8 : (n * 16) % 8 = 0 := by
+    rw [show (16 : Nat) = 2 * 8 from rfl, ← Nat.mul_assoc, Nat.mul_mod_left]
+  rw [align8_of_mod8 h8, Nat.mul_comm]
+
+private theorem align8_add_mul16 {off : Nat} (h : off % 8 = 0) (n : Nat) :
+    Wire.align8 (off + n * 16) = off + 16 * n := by
+  rw [align8_add_of_mod8 h, align8_mul16]
+
+private theorem mod4_of_mod8 {n : Nat} (h : n % 8 = 0) : n % 4 = 0 := by
+  have hd := Nat.div_add_mod n 8
+  rw [h, Nat.add_zero] at hd
+  rw [← hd, show (8 : Nat) = 4 * 2 from rfl, Nat.mul_assoc, Nat.mul_mod_right]
+
+private theorem mul4_div4_add_of_mod8 {off : Nat} (h : off % 8 = 0) (i : Nat) :
+    4 * (off / 4 + i) = off + i * 4 := by
+  have hd := Nat.div_add_mod off 4
+  rw [mod4_of_mod8 h, Nat.add_zero] at hd
+  rw [Nat.mul_add, hd, Nat.mul_comm 4 i]
+
+private theorem add_le_length_of_take_drop {α : Type} {bs out : List α} {off k : Nat}
+    (hk : 0 < k) (hslice : (bs.drop off).take k = out) (hlen : out.length = k) :
+    off + k ≤ bs.length := by
+  have h1 : min k (bs.length - off) = k := by
+    simpa only [List.length_take, List.length_drop] using (congrArg List.length hslice).trans hlen
+  have h2 : k ≤ bs.length - off := h1 ▸ Nat.min_le_right k (bs.length - off)
+  have hoff : off ≤ bs.length := Nat.le_of_not_lt fun hlt => by
+    have hpos : 0 < bs.length - off := Nat.lt_of_lt_of_le hk h2
+    rw [Nat.sub_eq_zero_of_le (Nat.le_of_lt hlt)] at hpos
+    exact Nat.not_lt_zero 0 hpos
+  exact Nat.add_comm k off ▸ Nat.add_le_of_le_sub hoff h2
 
 private theorem probHdr_words_len (h : ProbHeader) :
     (encodeChunks u32ToBytesLE h.toWords.toList).length = 64 := by
@@ -228,12 +264,7 @@ private theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List
        encodeAlignedChunks 4 u32ToBytesLE p.asserts.toList ++
        encodeAlignedChunks 4 u32ToBytesLE p.lemmas.toList ++
        encodeAlignedChunks 4 u32ToBytesLE p.dt.toList ++ rom) := by
-    have hoff : p.header.layout.poolOff =
-        p.header.layout.symOff +
-          (Wire.align8 (p.header.nSyms.toNat * recordBytes) +
-           Wire.align8 (p.header.nNodes.toNat * recordBytes)) := by
-      rw [hpoolOff, hnodeOff]; omega
-    rw [hoff, ← List.drop_drop, hsymDrop]
+    rw [hpoolOff, hnodeOff, Nat.add_assoc, ← List.drop_drop, hsymDrop]
     simp only [List.append_assoc]
     rw [cpc_list_drop_add_left hyLen, List.drop_left' hnLen]
   have hlitDrop : in0.drop p.header.layout.litOff =
@@ -245,13 +276,7 @@ private theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List
     simp only [List.append_assoc, List.drop_left' hpLen]
   have hdtDrop : in0.drop p.header.layout.dtOff =
       encodeAlignedChunks 4 u32ToBytesLE p.dt.toList ++ rom := by
-    have hoff : p.header.layout.dtOff =
-        p.header.layout.litOff +
-          (Wire.align8 (p.header.nLit.toNat * 8) +
-           (Wire.align8 (p.header.nAsserts.toNat * 4) +
-            Wire.align8 (p.header.nLemmas.toNat * 4))) := by
-      rw [hdtOff, hlemOff, hassOff]; omega
-    rw [hoff, ← List.drop_drop, hlitDrop]
+    rw [hdtOff, hlemOff, hassOff, Nat.add_assoc, Nat.add_assoc, ← List.drop_drop, hlitDrop]
     simp only [List.append_assoc]
     rw [cpc_list_drop_add_left hlLen, cpc_list_drop_add_left haLen, List.drop_left' hlmLen]
   exact ⟨hwf, hsymDrop, hpoolDrop, hlitDrop, hdtDrop⟩
@@ -344,12 +369,7 @@ public theorem cert_all_section_drops {cert : List UInt8} {c : Cert}
       (encodeAlignedChunks 8 u64ToBytesLE c.litsX.toList ++
        encodeAlignedChunks 4 u32ToBytesLE (encodeSteps c.steps.toList) ++
        (c.aux ++ zeroPadBytes c.aux.length)) := by
-    have hoff : c.header.layout.poolXOff =
-        c.header.layout.symXOff +
-          (Wire.align8 (c.header.nSymsX.toNat * recordBytes) +
-           Wire.align8 (c.header.nNodesX.toNat * recordBytes)) := by
-      rw [hpoolOff, hnodeOff]; omega
-    rw [hoff, ← List.drop_drop, hsymDrop]
+    rw [hpoolOff, hnodeOff, Nat.add_assoc, ← List.drop_drop, hsymDrop]
     simp only [List.append_assoc]
     rw [cpc_list_drop_add_left hyLen, List.drop_left' hnLen]
   have hlitDrop : cert.drop c.header.layout.litXOff =
@@ -359,13 +379,27 @@ public theorem cert_all_section_drops {cert : List UInt8} {c : Cert}
     rw [hlitOff, ← List.drop_drop, hpoolDrop]
     simp only [List.append_assoc, List.drop_left' hpLen]
   have hauxDrop : cert.drop c.header.layout.auxOff = c.aux ++ zeroPadBytes c.aux.length := by
-    have hoff : c.header.layout.auxOff =
-        c.header.layout.litXOff +
-          (Wire.align8 (c.header.nLitX.toNat * 8) +
-           Wire.align8 (c.header.stepWords.toNat * 4)) := by
-      rw [hauxOff, hstepOff]; omega
-    rw [hoff, ← List.drop_drop, hlitDrop, cpc_list_drop_add_left hlLen, List.drop_left' hstLen]
+    rw [hauxOff, hstepOff, Nat.add_assoc, ← List.drop_drop, hlitDrop,
+      cpc_list_drop_add_left hlLen, List.drop_left' hstLen]
   exact ⟨hwf, hsymDrop, hpoolDrop, hlitDrop, hauxDrop⟩
+
+private theorem symRec_of_aligned_drop {bs tail : List UInt8} {syms : Array SymRec}
+    {nSorts off idx : Nat} (hoff : off = 64 + 16 * nSorts)
+    (hdrop : bs.drop off = encodeAlignedChunks recordBytes SymRec.toBytesLE syms.toList ++ tail)
+    (hlt : idx < syms.size) (harOk : SymRec.arityValid syms[idx].arity = true) :
+    (symRecAt bs (64 + 16 * (nSorts + idx))).toWire? = some syms[idx] := by
+  have hoffEq : 64 + 16 * (nSorts + idx) = off + idx * 16 := by
+    rw [hoff, Nat.mul_add, Nat.add_assoc, Nat.mul_comm 16 idx]
+  rw [hoffEq]
+  have hslice : ((bs.drop (off + idx * 16)).take 16) = syms[idx].toBytesLE := by
+    rw [← List.drop_drop, hdrop]
+    have hltL : idx < syms.toList.length := by simpa using hlt
+    rw [show recordBytes = 16 from rfl,
+      encodeAlignedChunks_item_slice 16 SymRec.toBytesLE syms.toList _ hltL
+        (fun r _ => SymRec.toBytesLE_length r), Array.getElem_toList]
+  have hbnd := add_le_length_of_take_drop (by decide) hslice (SymRec.toBytesLE_length _)
+  rw [← CpcSymRec.ofBytesLE?_toBytes, symRecAt_toBytes hbnd, hslice,
+    SymRec.ofBytesLE?_toBytesLE _ harOk]
 
 public theorem rawSymRec_toWire?_of_decode {in0 cert : List UInt8}
     {p : Prob} {rom : List UInt8} {c : Cert}
@@ -388,54 +422,55 @@ public theorem rawSymRec_toWire?_of_decode {in0 cert : List UInt8}
   rw [← hpHdr, ← hcHdr, ← hsymsP]
   by_cases hlt : sid < p.syms.size
   · simp only [hlt, ↓reduceIte, ↓reduceDIte]
-    have hsoff : p.header.layout.symOff = 64 + 16 * p.header.nSorts.toNat := by
-      dsimp only [ProbHeader.layout, probHeaderBytes, recordBytes]
-      unfold Wire.align8; omega
-    have hoffEq : 64 + 16 * (p.header.nSorts.toNat + sid) =
-        p.header.layout.symOff + sid * 16 := by omega
-    rw [hoffEq]
-    have hslice : ((in0.drop (p.header.layout.symOff + sid * 16)).take 16) =
-        p.syms[sid].toBytesLE := by
-      rw [← List.drop_drop, hpSymDrop]
-      have hltL : sid < p.syms.toList.length := by simpa using hlt
-      rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_item_slice 16 SymRec.toBytesLE p.syms.toList _ hltL
-          (fun r _ => SymRec.toBytesLE_length r), Array.getElem_toList]
-    have hbnd : p.header.layout.symOff + sid * 16 + 16 ≤ in0.length := by
-      have h16 : p.syms[sid].toBytesLE.length = 16 := SymRec.toBytesLE_length _
-      rw [← hslice, List.length_take] at h16
-      have : 16 ≤ (in0.drop (p.header.layout.symOff + sid * 16)).length := by omega
-      simp only [List.length_drop] at this; omega
-    have harOk : SymRec.arityValid p.syms[sid].arity = true :=
-      harP p.syms[sid] (Array.mem_toList_iff.mpr (Array.getElem_mem hlt))
-    rw [← CpcSymRec.ofBytesLE?_toBytes, symRecAt_toBytes hbnd, hslice,
-      SymRec.ofBytesLE?_toBytesLE _ harOk]
-  · have hltX : sid - p.syms.size < c.symsX.size := by omega
+    have hsoff : p.header.layout.symOff = 64 + 16 * p.header.nSorts.toNat :=
+      align8_add_mul16 (by decide) _
+    exact symRec_of_aligned_drop hsoff hpSymDrop hlt
+      (harP p.syms[sid] (Array.mem_toList_iff.mpr (Array.getElem_mem hlt)))
+  · have hltX : sid - p.syms.size < c.symsX.size :=
+      Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hlt) hsid
     simp only [hlt, hltX, ↓reduceIte, ↓reduceDIte]
-    let idx := sid - p.syms.size
-    have hsoff : c.header.layout.symXOff = 64 + 16 * c.header.nSortsX.toNat := by
-      dsimp only [CertHeader.layout, certHeaderBytes, recordBytes]
-      unfold Wire.align8; omega
-    have hoffEq : 64 + 16 * (c.header.nSortsX.toNat + idx) =
-        c.header.layout.symXOff + idx * 16 := by omega
-    change (symRecAt cert (64 + 16 * (c.header.nSortsX.toNat + idx))).toWire? = some c.symsX[idx]
-    rw [hoffEq]
-    have hslice : ((cert.drop (c.header.layout.symXOff + idx * 16)).take 16) =
-        c.symsX[idx].toBytesLE := by
-      rw [← List.drop_drop, hcSymDrop]
-      have hltL : idx < c.symsX.toList.length := by simpa using hltX
-      rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_item_slice 16 SymRec.toBytesLE c.symsX.toList _ hltL
-          (fun r _ => SymRec.toBytesLE_length r), Array.getElem_toList]
-    have hbnd : c.header.layout.symXOff + idx * 16 + 16 ≤ cert.length := by
-      have h16 : c.symsX[idx].toBytesLE.length = 16 := SymRec.toBytesLE_length _
-      rw [← hslice, List.length_take] at h16
-      have : 16 ≤ (cert.drop (c.header.layout.symXOff + idx * 16)).length := by omega
-      simp only [List.length_drop] at this; omega
-    have harOk : SymRec.arityValid c.symsX[idx].arity = true :=
-      harC c.symsX[idx] (Array.mem_toList_iff.mpr (Array.getElem_mem hltX))
-    rw [← CpcSymRec.ofBytesLE?_toBytes, symRecAt_toBytes hbnd, hslice,
-      SymRec.ofBytesLE?_toBytesLE _ harOk]
+    have hsoff : c.header.layout.symXOff = 64 + 16 * c.header.nSortsX.toNat :=
+      align8_add_mul16 (by decide) _
+    exact symRec_of_aligned_drop hsoff hcSymDrop hltX
+      (harC c.symsX[sid - p.syms.size] (Array.mem_toList_iff.mpr (Array.getElem_mem hltX)))
+
+private theorem u32_of_aligned_drop {bs tail : List UInt8} {arr : Array UInt32} {off i : Nat}
+    (hmod8 : off % 8 = 0)
+    (hdrop : bs.drop off = encodeAlignedChunks 4 u32ToBytesLE arr.toList ++ tail)
+    (hi : i < arr.size) :
+    off % 4 = 0 ∧ off + 4 * (i + 1) ≤ bs.length ∧
+    arr[i] = UInt32.ofNat (u32AtBytes bs (off / 4 + i)) := by
+  have hmod4 := mod4_of_mod8 hmod8
+  have hslice : ((bs.drop (off + i * 4)).take 4) = u32ToBytesLE arr[i] := by
+    rw [← List.drop_drop, hdrop]
+    have hiL : i < arr.toList.length := by simpa using hi
+    rw [encodeAlignedChunks_item_slice 4 u32ToBytesLE arr.toList _ hiL
+      (fun _ _ => rfl), Array.getElem_toList]
+  have hbnd0 : off + i * 4 + 4 ≤ bs.length := add_le_length_of_take_drop (by decide) hslice rfl
+  have hbnd : off + 4 * (i + 1) ≤ bs.length := by
+    rwa [Nat.mul_succ, ← Nat.add_assoc, Nat.mul_comm 4 i]
+  have hidx := mul4_div4_add_of_mod8 hmod8 i
+  have hu := u32OfBytesLE?_drop_word (bs := bs) (w := off / 4 + i) (hidx.symm ▸ hbnd0)
+  rw [hidx, hslice, u32OfBytesLE?_toBytesLE] at hu
+  exact ⟨hmod4, hbnd, Option.some.inj hu⟩
+
+private theorem u64_of_aligned_drop {bs tail : List UInt8} {arr : Array UInt64} {off i : Nat}
+    (hdrop : bs.drop off = encodeAlignedChunks 8 u64ToBytesLE arr.toList ++ tail)
+    (hi : i < arr.size) :
+    off + 8 * (i + 1) ≤ bs.length ∧
+    arr[i] = UInt64.ofBitVec (u64AtByteOff bs off i) := by
+  have hslice : ((bs.drop (off + i * 8)).take 8) = u64ToBytesLE arr[i] := by
+    rw [← List.drop_drop, hdrop]
+    have hiL : i < arr.toList.length := by simpa using hi
+    rw [encodeAlignedChunks_item_slice 8 u64ToBytesLE arr.toList _ hiL
+      (fun _ _ => rfl), Array.getElem_toList]
+  have hbnd0 : off + i * 8 + 8 ≤ bs.length := add_le_length_of_take_drop (by decide) hslice rfl
+  have hbnd : off + 8 * (i + 1) ≤ bs.length := by
+    rwa [Nat.mul_succ, ← Nat.add_assoc, Nat.mul_comm 8 i]
+  have hidx : off + 8 * i = off + i * 8 := by rw [Nat.mul_comm 8 i]
+  have hu := u64OfBytesLE?_drop_qword (bs := bs) (byteOff := off) (i := i) (hidx.symm ▸ hbnd0)
+  rw [hidx, hslice, u64OfBytesLE?_toBytesLE] at hu
+  exact ⟨hbnd, Option.some.inj hu⟩
 
 public theorem prob_pool_eq_u32AtBytes {in0 : List UInt8} {p : Prob} {rom : List UInt8}
     (hp : splitIn0 in0 = some (p, rom)) {i : Nat} (hi : i < p.pool.size) :
@@ -443,24 +478,7 @@ public theorem prob_pool_eq_u32AtBytes {in0 : List UInt8} {p : Prob} {rom : List
     p.header.layout.poolOff + 4 * (i + 1) ≤ in0.length ∧
     p.pool[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.poolOff / 4 + i)) := by
   rcases prob_all_section_drops hp with ⟨_, _, hdrop, _, _⟩
-  have hmod8 : p.header.layout.poolOff % 8 = 0 := Wire.align8_mod _
-  have hmod4 : p.header.layout.poolOff % 4 = 0 := by omega
-  have hslice : ((in0.drop (p.header.layout.poolOff + i * 4)).take 4) =
-      u32ToBytesLE p.pool[i] := by
-    rw [← List.drop_drop, hdrop]
-    have hiL : i < p.pool.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_item_slice 4 u32ToBytesLE p.pool.toList _ hiL
-      (fun _ _ => rfl), Array.getElem_toList]
-  have hbnd : p.header.layout.poolOff + 4 * (i + 1) ≤ in0.length := by
-    have h4 : (u32ToBytesLE p.pool[i]).length = 4 := rfl
-    rw [← hslice, List.length_take] at h4
-    have : 4 ≤ (in0.drop (p.header.layout.poolOff + i * 4)).length := by omega
-    simp only [List.length_drop] at this; omega
-  have hu := u32OfBytesLE?_drop_word (bs := in0)
-    (w := p.header.layout.poolOff / 4 + i) (by omega)
-  have hidx : 4 * (p.header.layout.poolOff / 4 + i) = p.header.layout.poolOff + i * 4 := by omega
-  rw [hidx, hslice, u32OfBytesLE?_toBytesLE] at hu
-  exact ⟨hmod4, hbnd, Option.some.inj hu⟩
+  exact u32_of_aligned_drop (Wire.align8_mod _) hdrop hi
 
 public theorem cert_poolX_eq_u32AtBytes {cert : List UInt8} {c : Cert}
     (hc : decodeCert cert = some c) {i : Nat} (hi : i < c.poolX.size) :
@@ -468,68 +486,21 @@ public theorem cert_poolX_eq_u32AtBytes {cert : List UInt8} {c : Cert}
     c.header.layout.poolXOff + 4 * (i + 1) ≤ cert.length ∧
     c.poolX[i] = UInt32.ofNat (u32AtBytes cert (c.header.layout.poolXOff / 4 + i)) := by
   rcases cert_all_section_drops hc with ⟨_, _, hdrop, _, _⟩
-  have hmod8 : c.header.layout.poolXOff % 8 = 0 := Wire.align8_mod _
-  have hmod4 : c.header.layout.poolXOff % 4 = 0 := by omega
-  have hslice : ((cert.drop (c.header.layout.poolXOff + i * 4)).take 4) =
-      u32ToBytesLE c.poolX[i] := by
-    rw [← List.drop_drop, hdrop]
-    have hiL : i < c.poolX.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_item_slice 4 u32ToBytesLE c.poolX.toList _ hiL
-      (fun _ _ => rfl), Array.getElem_toList]
-  have hbnd : c.header.layout.poolXOff + 4 * (i + 1) ≤ cert.length := by
-    have h4 : (u32ToBytesLE c.poolX[i]).length = 4 := rfl
-    rw [← hslice, List.length_take] at h4
-    have : 4 ≤ (cert.drop (c.header.layout.poolXOff + i * 4)).length := by omega
-    simp only [List.length_drop] at this; omega
-  have hu := u32OfBytesLE?_drop_word (bs := cert)
-    (w := c.header.layout.poolXOff / 4 + i) (by omega)
-  have hidx : 4 * (c.header.layout.poolXOff / 4 + i) = c.header.layout.poolXOff + i * 4 := by omega
-  rw [hidx, hslice, u32OfBytesLE?_toBytesLE] at hu
-  exact ⟨hmod4, hbnd, Option.some.inj hu⟩
+  exact u32_of_aligned_drop (Wire.align8_mod _) hdrop hi
 
 public theorem prob_lit_eq_u64AtByteOff {in0 : List UInt8} {p : Prob} {rom : List UInt8}
     (hp : splitIn0 in0 = some (p, rom)) {i : Nat} (hi : i < p.lits.size) :
     p.header.layout.litOff + 8 * (i + 1) ≤ in0.length ∧
     p.lits[i] = UInt64.ofBitVec (u64AtByteOff in0 p.header.layout.litOff i) := by
   rcases prob_all_section_drops hp with ⟨_, _, _, hdrop, _⟩
-  have hslice : ((in0.drop (p.header.layout.litOff + i * 8)).take 8) =
-      u64ToBytesLE p.lits[i] := by
-    rw [← List.drop_drop, hdrop]
-    have hiL : i < p.lits.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_item_slice 8 u64ToBytesLE p.lits.toList _ hiL
-      (fun _ _ => rfl), Array.getElem_toList]
-  have hbnd : p.header.layout.litOff + 8 * (i + 1) ≤ in0.length := by
-    have h8 : (u64ToBytesLE p.lits[i]).length = 8 := rfl
-    rw [← hslice, List.length_take] at h8
-    have : 8 ≤ (in0.drop (p.header.layout.litOff + i * 8)).length := by omega
-    simp only [List.length_drop] at this; omega
-  have hu := u64OfBytesLE?_drop_qword (bs := in0)
-    (byteOff := p.header.layout.litOff) (i := i) (by omega)
-  have hidx : p.header.layout.litOff + 8 * i = p.header.layout.litOff + i * 8 := by omega
-  rw [hidx, hslice, u64OfBytesLE?_toBytesLE] at hu
-  exact ⟨hbnd, Option.some.inj hu⟩
+  exact u64_of_aligned_drop hdrop hi
 
 public theorem cert_litX_eq_u64AtByteOff {cert : List UInt8} {c : Cert}
     (hc : decodeCert cert = some c) {i : Nat} (hi : i < c.litsX.size) :
     c.header.layout.litXOff + 8 * (i + 1) ≤ cert.length ∧
     c.litsX[i] = UInt64.ofBitVec (u64AtByteOff cert c.header.layout.litXOff i) := by
   rcases cert_all_section_drops hc with ⟨_, _, _, hdrop, _⟩
-  have hslice : ((cert.drop (c.header.layout.litXOff + i * 8)).take 8) =
-      u64ToBytesLE c.litsX[i] := by
-    rw [← List.drop_drop, hdrop]
-    have hiL : i < c.litsX.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_item_slice 8 u64ToBytesLE c.litsX.toList _ hiL
-      (fun _ _ => rfl), Array.getElem_toList]
-  have hbnd : c.header.layout.litXOff + 8 * (i + 1) ≤ cert.length := by
-    have h8 : (u64ToBytesLE c.litsX[i]).length = 8 := rfl
-    rw [← hslice, List.length_take] at h8
-    have : 8 ≤ (cert.drop (c.header.layout.litXOff + i * 8)).length := by omega
-    simp only [List.length_drop] at this; omega
-  have hu := u64OfBytesLE?_drop_qword (bs := cert)
-    (byteOff := c.header.layout.litXOff) (i := i) (by omega)
-  have hidx : c.header.layout.litXOff + 8 * i = c.header.layout.litXOff + i * 8 := by omega
-  rw [hidx, hslice, u64OfBytesLE?_toBytesLE] at hu
-  exact ⟨hbnd, Option.some.inj hu⟩
+  exact u64_of_aligned_drop hdrop hi
 
 public theorem prob_dt_eq_u32AtBytes {in0 : List UInt8} {p : Prob} {rom : List UInt8}
     (hp : splitIn0 in0 = some (p, rom)) :
@@ -577,34 +548,21 @@ public theorem prob_dt_eq_u32AtBytes {in0 : List UInt8} {p : Prob} {rom : List U
     have h8 : p.header.layout.totalBytes =
         p.header.layout.dtOff + Wire.align8 (p.header.nDt.toNat * 4) :=
       align8_add_of_mod8 (Wire.align8_mod _) _
-    omega
+    rw [h8, h7, h6, h5, h4, h3, h2, h1]
   have hin0Len : p.header.layout.totalBytes ≤ in0.length := by
-    have := congrArg List.length hcat
-    rw [List.length_append, hpLen] at this
-    omega
+    have hlen := congrArg List.length hcat
+    rw [List.length_append, hpLen] at hlen
+    exact hlen ▸ Nat.le_add_right _ _
   have hdtOffLe : p.header.layout.dtOff + Wire.align8 (p.dt.size * 4) ≤ in0.length := by
     have h1 : p.header.layout.totalBytes =
         p.header.layout.dtOff + Wire.align8 (p.header.nDt.toNat * 4) :=
       align8_add_of_mod8 (Wire.align8_mod _) _
     rw [← hdtSz] at h1
-    omega
-  have hmod8 : p.header.layout.dtOff % 8 = 0 := Wire.align8_mod _
-  have hmod4 : p.header.layout.dtOff % 4 = 0 := by omega
-  have hbndAll : p.header.layout.dtOff + 4 * p.dt.size ≤ in0.length := by
-    have := le_align8_self (p.dt.size * 4)
-    omega
-  refine ⟨hmod4, hbndAll, fun i hi => ?_⟩
-  have hslice : ((in0.drop (p.header.layout.dtOff + i * 4)).take 4) =
-      u32ToBytesLE p.dt[i] := by
-    rw [← List.drop_drop, hdrop]
-    have hiL : i < p.dt.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_item_slice 4 u32ToBytesLE p.dt.toList rom hiL
-      (fun _ _ => rfl), Array.getElem_toList]
-  have hu := u32OfBytesLE?_drop_word (bs := in0)
-    (w := p.header.layout.dtOff / 4 + i) (by omega)
-  have hidx : 4 * (p.header.layout.dtOff / 4 + i) = p.header.layout.dtOff + i * 4 := by omega
-  rw [hidx, hslice, u32OfBytesLE?_toBytesLE] at hu
-  exact Option.some.inj hu
+    exact h1 ▸ hin0Len
+  have hbndAll : p.header.layout.dtOff + 4 * p.dt.size ≤ in0.length :=
+    Nat.le_trans (Nat.add_le_add_left (Nat.mul_comm 4 _ ▸ le_align8_self _) _) hdtOffLe
+  exact ⟨mod4_of_mod8 (Wire.align8_mod _), hbndAll,
+    fun i hi => (u32_of_aligned_drop (Wire.align8_mod _) hdrop hi).2.2⟩
 
 public theorem cert_aux_eq_drop_take {cert : List UInt8} {c : Cert}
     (hc : decodeCert cert = some c) :
@@ -620,8 +578,8 @@ public theorem cert_aux_eq_drop_take {cert : List UInt8} {c : Cert}
     have h1 : c.header.layout.totalBytes =
         c.header.layout.auxOff + Wire.align8 c.header.auxBytes.toNat :=
       align8_add_of_mod8 (Wire.align8_mod _) _
-    have := le_align8_self c.header.auxBytes.toNat
-    omega
+    rw [← hcTot, h1]
+    exact Nat.add_le_add_left (le_align8_self _) _
   refine ⟨hauxLen, hbnd, ?_⟩
   rw [hauxDrop, ← hauxLen, List.take_left]
 
@@ -643,35 +601,47 @@ public theorem cert_aux_eq_drop_take {cert : List UInt8} {c : Cert}
   ((sp >>> 32) = 9#64 ↔
     ∃ d, d < 2 ^ 32 ∧ s = .dt d ∧ (BitVec.setWidth 32 sp).toNat = d)
 
+private theorem dite_opt_none_eq {c : Prop} [Decidable c] {α : Type} {f : c → Option α} {y : α}
+    (h : (if hc : c then f hc else none) = some y) : ∃ hc : c, f hc = some y := by
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ⟨hc, h⟩
+  · rw [dite_eq_right hc] at h; cases h
+
 private theorem pack64_tag_lo (k : Nat) (a : BitVec 32) (hk : k < 16) :
     let sp : BitVec 64 := (BitVec.ofNat 64 k <<< 32) ||| BitVec.setWidth 64 a
     (sp >>> 32) = BitVec.ofNat 64 k ∧ (BitVec.setWidth 32 sp).toNat = a.toNat ∧
     BitVec.ofNat 64 a.toNat = BitVec.setWidth 64 a := by
   dsimp only
   have ha := a.isLt
+  have hk64 : k < 2 ^ 64 := Nat.lt_trans hk (by decide)
   have hshl : (BitVec.ofNat 64 k <<< 32).toNat = k * 2 ^ 32 := by
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
+    have hmul : k * 2 ^ 32 < 2 ^ 64 :=
+      Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hk (by decide : 0 < 2 ^ 32)) (by decide)
+    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64,
+      Nat.shiftLeft_eq, Nat.mod_eq_of_lt hmul]
   have hand : ((BitVec.ofNat 64 k <<< 32) &&& BitVec.setWidth 64 a) = 0#64 := by
     apply BitVec.eq_of_getLsbD_eq; intro j hj64
     simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero]
     by_cases hj : j < 32
     · rw [BitVec.getLsbD_shiftLeft]; simp [hj]
     · have htb : (BitVec.setWidth 64 a).getLsbD j = false := by
-        rw [BitVec.getLsbD_setWidth]; simp [hj64, BitVec.getLsbD_of_ge a j (by omega)]
+        rw [BitVec.getLsbD_setWidth]; simp [hj64, BitVec.getLsbD_of_ge a j (Nat.le_of_not_lt hj)]
       rw [htb, Bool.and_false]
   have hor : (BitVec.ofNat 64 k <<< 32) ||| BitVec.setWidth 64 a =
       (BitVec.ofNat 64 k <<< 32) + BitVec.setWidth 64 a :=
     (BitVec.add_eq_or_of_and_eq_zero _ _ hand).symm
   have htot : ((BitVec.ofNat 64 k <<< 32) ||| BitVec.setWidth 64 a).toNat =
       k * 2 ^ 32 + a.toNat := by
+    have hsum : k * 2 ^ 32 + a.toNat < 2 ^ 64 :=
+      Nat.lt_of_lt_of_le
+        (Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.le_of_lt_succ hk)) ha) (by decide)
     rw [hor, BitVec.toNat_add, hshl, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (Nat.lt_trans ha (by decide)), Nat.mod_eq_of_lt (by omega)]
+      Nat.mod_eq_of_lt (Nat.lt_trans ha (by decide)), Nat.mod_eq_of_lt hsum]
   refine ⟨?_, ?_, ?_⟩
   · apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_ushiftRight, htot, Nat.shiftRight_eq_div_pow,
       Nat.mul_comm k, Nat.mul_add_div (by decide), Nat.div_eq_of_lt ha, Nat.add_zero,
-      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64]
   · rw [BitVec.toNat_setWidth, htot, Nat.mul_comm k, Nat.mul_add_mod, Nat.mod_eq_of_lt ha]
   · apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth]
@@ -686,24 +656,39 @@ private theorem pack64_bv3 (w : Nat) (hw : w < 2 ^ 32) :
   rcases pack64_tag_lo 3 (BitVec.ofNat 32 w) (by decide) with ⟨h1, h2, _⟩
   rw [hwEq] at h1 h2; rw [bv_toNat_ofNat_lt hw] at h2; exact ⟨h1, h2⟩
 
-private theorem sortPackMatches_nonBv {s : SmtSort} {sp : BitVec 64} {k : Nat} {a : BitVec 32}
-    (hk3 : BitVec.ofNat 64 k ≠ 3#64)
+private theorem sortPackMatches_scalar {s : SmtSort} {sp : BitVec 64} {k : Nat}
     (htag : (sp >>> 32) = BitVec.ofNat 64 k)
-    (hlo : (BitVec.setWidth 32 sp).toNat = a.toNat)
-    (hnoBv : ∀ w, s ≠ .bv w)
+    (hk : BitVec.ofNat 64 k ≠ 3#64 ∧ BitVec.ofNat 64 k ≠ 5#64 ∧ BitVec.ofNat 64 k ≠ 9#64)
+    (hno : (∀ w, s ≠ .bv w) ∧ (∀ u, s ≠ .usort u) ∧ (∀ d, s ≠ .dt d))
     (h0 : sp = 0#64 ↔ s = .bool)
     (h1 : sp = 0x0000000100000000#64 ↔ s = .int)
-    (h2 : sp = 0x0000000200000000#64 ↔ s = .real)
-    (h5 : (sp >>> 32) = 5#64 ↔ ∃ u, u < 2 ^ 32 ∧ s = .usort u ∧ a.toNat = u)
-    (h9 : (sp >>> 32) = 9#64 ↔ ∃ d, d < 2 ^ 32 ∧ s = .dt d ∧ a.toNat = d) :
+    (h2 : sp = 0x0000000200000000#64 ↔ s = .real) :
     SortPackMatches s sp := by
-  refine ⟨h0, h1, h2, fun w hw => ⟨fun hsp => ?_, fun ⟨_, _, hs⟩ => (hnoBv w hs).elim⟩,
-    ⟨fun ht => (hk3 (htag.symm.trans ht)).elim, fun ⟨w, _, _, hs, _⟩ => (hnoBv w hs).elim⟩,
-    ?_, ?_⟩
-  · have ht : (sp >>> 32) = 3#64 := by rw [hsp]; exact (pack64_bv3 w hw).1
-    exact (hk3 (htag.symm.trans ht)).elim
-  · simpa only [hlo] using h5
-  · simpa only [hlo] using h9
+  refine ⟨h0, h1, h2, fun w hw => ⟨fun hsp => ?_, fun ⟨_, _, hs⟩ => (hno.1 w hs).elim⟩,
+    ⟨fun ht => (hk.1 (htag.symm.trans ht)).elim, fun ⟨w, _, _, hs, _⟩ => (hno.1 w hs).elim⟩,
+    ⟨fun ht => (hk.2.1 (htag.symm.trans ht)).elim, fun ⟨u, _, hs, _⟩ => (hno.2.1 u hs).elim⟩,
+    ⟨fun ht => (hk.2.2 (htag.symm.trans ht)).elim, fun ⟨d, _, hs, _⟩ => (hno.2.2 d hs).elim⟩⟩
+  exact (hk.1 (htag.symm.trans (hsp ▸ (pack64_bv3 w hw).1))).elim
+
+private theorem sortPackMatches_hiTag {s : SmtSort} {sp : BitVec 64} {k : Nat} {a : BitVec 32}
+    (htag : (sp >>> 32) = BitVec.ofNat 64 k)
+    (hlo : (BitVec.setWidth 32 sp).toNat = a.toNat)
+    (hk : BitVec.ofNat 64 k ≠ 0#64 ∧ BitVec.ofNat 64 k ≠ 1#64 ∧
+          BitVec.ofNat 64 k ≠ 2#64 ∧ BitVec.ofNat 64 k ≠ 3#64)
+    (hno : s ≠ .bool ∧ s ≠ .int ∧ s ≠ .real ∧ ∀ w, s ≠ .bv w)
+    (h5 : BitVec.ofNat 64 k = 5#64 ↔ ∃ u, u < 2 ^ 32 ∧ s = .usort u ∧ a.toNat = u)
+    (h9 : BitVec.ofNat 64 k = 9#64 ↔ ∃ d, d < 2 ^ 32 ∧ s = .dt d ∧ a.toNat = d) :
+    SortPackMatches s sp := by
+  have hne : ∀ x : BitVec 64, BitVec.ofNat 64 k ≠ (x >>> 32) → sp ≠ x :=
+    fun x hne h => hne (htag.symm.trans (congrArg (fun z : BitVec 64 => z >>> 32) h))
+  refine ⟨⟨fun h => (hne 0#64 hk.1 h).elim, fun h => (hno.1 h).elim⟩,
+    ⟨fun h => (hne 0x0000000100000000#64 hk.2.1 h).elim, fun h => (hno.2.1 h).elim⟩,
+    ⟨fun h => (hne 0x0000000200000000#64 hk.2.2.1 h).elim, fun h => (hno.2.2.1 h).elim⟩,
+    fun w hw => ⟨fun hsp => (hk.2.2.2 (htag.symm.trans (hsp ▸ (pack64_bv3 w hw).1))).elim,
+      fun ⟨_, _, hs⟩ => (hno.2.2.2 w hs).elim⟩,
+    ⟨fun ht => (hk.2.2.2 (htag.symm.trans ht)).elim, fun ⟨w, _, _, hs, _⟩ => (hno.2.2.2 w hs).elim⟩,
+    by simpa only [htag, hlo] using h5,
+    by simpa only [htag, hlo] using h9⟩
 
 private theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
     {in0 cert : List UInt8} {nProbSorts sid : Nat}
@@ -732,7 +717,7 @@ private theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
     rw [← hspEq] at htag hlo
     have hbase : resolveSortRec? acc ⟨UInt32.ofBitVec sr.self_id, k,
         UInt32.ofBitVec sr.a, UInt32.ofBitVec sr.b⟩ = some s ∨
-        (mode = .fullDtQuant ∧ k = .dt ∧ UInt32.ofBitVec sr.b = 0 ∧ s = .dt sr.a.toNat) := by
+        (k = .dt ∧ s = .dt sr.a.toNat) := by
       cases mode
       · exact Or.inl hres
       · dsimp only [resolveSortRecMode?] at hres
@@ -742,147 +727,97 @@ private theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
           match r0.kind with
           | .dt => if (r0.b == 0) = true then some (.dt r0.a.toNat) else none
           | _ => resolveSortRec? acc r0) = some s at hres
-        cases hself : (r0.self.toNat != acc.size)
-        · simp only [hself, Bool.false_eq_true, ↓reduceIte] at hres
-          cases k <;> try exact Or.inl hres
-          dsimp only [r0] at hres
-          cases hb : (UInt32.ofBitVec sr.b == 0)
-          · simp only [hb, Bool.false_eq_true, ↓reduceIte] at hres; contradiction
-          · simp only [hb, ↓reduceIte, Option.some.injEq] at hres
-            simp only [beq_iff_eq] at hb
-            exact Or.inr ⟨rfl, rfl, hb, hres.symm⟩
-        · simp only [hself, ↓reduceIte] at hres; contradiction
-    have mkMatch :
-        ((k = .bool ∧ sr.a = 0#32 ∧ s = .bool) ∨
-         (k = .int ∧ sr.a = 0#32 ∧ s = .int) ∨
-         (k = .real ∧ sr.a = 0#32 ∧ s = .real) ∨
-         (k = .bv ∧ 1 ≤ sr.a.toNat ∧ sr.a.toNat < maxBvWidth ∧ s = .bv sr.a.toNat) ∨
-         (k = .usort ∧ s = .usort sr.a.toNat) ∨
-         (k = .dt ∧ s = .dt sr.a.toNat) ∨
-         (k = .array ∧ ∃ a b, s = .array a b) ∨
-         (k = .seq ∧ ∃ a, s = .seq a) ∨
-         (k = .char ∧ s = .char)) := by
-      rcases hbase with hr0 | ⟨_, rfl, _, rfl⟩
-      · dsimp only [resolveSortRec?] at hr0
-        split at hr0 <;> first | contradiction |
-          (cases k <;> dsimp only at hr0
-           · split at hr0 <;> first | contradiction |
-               (rename_i hc; cases Option.some.inj hr0;
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc;
-                exact Or.inl ⟨rfl, congrArg UInt32.toBitVec hc.1, rfl⟩)
-           · split at hr0 <;> first | contradiction |
-               (rename_i hc; cases Option.some.inj hr0;
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc;
-                exact Or.inr (Or.inl ⟨rfl, congrArg UInt32.toBitVec hc.1, rfl⟩))
-           · split at hr0 <;> first | contradiction |
-               (rename_i hc; cases Option.some.inj hr0;
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc;
-                exact Or.inr (Or.inr (Or.inl ⟨rfl, congrArg UInt32.toBitVec hc.1, rfl⟩)))
-           · split at hr0 <;> first | contradiction |
-               (rename_i hc; cases Option.some.inj hr0;
-                simp only [Bool.and_eq_true, decide_eq_true_eq] at hc;
-                exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, hc.1.1, hc.1.2, rfl⟩))))
-           · split at hr0 <;> first | contradiction |
-               (split at hr0 <;> first | contradiction |
-                 (cases Option.some.inj hr0;
-                  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
-                    ⟨rfl, _, _, rfl⟩))))))))
-           · split at hr0 <;> first | contradiction |
-               (cases Option.some.inj hr0;
-                exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))))
-           · split at hr0 <;> first | contradiction |
-               (split at hr0 <;> first | contradiction |
-                 (cases Option.some.inj hr0;
-                  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-                    (Or.inl ⟨rfl, _, rfl⟩)))))))))
-           · split at hr0 <;> first | contradiction |
-               (cases Option.some.inj hr0;
-                exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-                  (Or.inr ⟨rfl, rfl⟩))))))))
-           · contradiction
-           · contradiction)
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))))
-    have haLt := sr.a.isLt
-    have hneTag : ∀ (x : BitVec 64), (rawSortPack in0 cert nProbSorts sid >>> 32) ≠ (x >>> 32) →
-        rawSortPack in0 cert nProbSorts sid ≠ x :=
-      fun _ hne h => hne (congrArg (fun z : BitVec 64 => z >>> 32) h)
-    rcases mkMatch with ⟨rfl, ha0, rfl⟩ | ⟨rfl, ha0, rfl⟩ | ⟨rfl, ha0, rfl⟩ |
-      ⟨rfl, hw1, hwM, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-      ⟨rfl, a, b, rfl⟩ | ⟨rfl, a, rfl⟩ | ⟨rfl, rfl⟩
-    · dsimp [SortKind.toUInt32] at htag
-      have hsp0 : rawSortPack in0 cert nProbSorts sid = 0#64 := by rw [hspEq, ha0]; rfl
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        (by simp [hsp0]) (by simp [hsp0]) (by simp [hsp0])
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-    · dsimp [SortKind.toUInt32] at htag
-      have hsp1 : rawSortPack in0 cert nProbSorts sid = 0x0000000100000000#64 := by
-        rw [hspEq, ha0]; rfl
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        (by simp [hsp1]) (by simp [hsp1]) (by simp [hsp1])
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-    · dsimp [SortKind.toUInt32] at htag
-      have hsp2 : rawSortPack in0 cert nProbSorts sid = 0x0000000200000000#64 := by
-        rw [hspEq, ha0]; rfl
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        (by simp [hsp2]) (by simp [hsp2]) (by simp [hsp2])
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-    · dsimp [SortKind.toUInt32] at htag hspEq
-      refine ⟨⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩,
-              ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩,
-              ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩,
-              fun w hw => ⟨fun h => ?_, fun ⟨_, _, hbv⟩ => ?_⟩,
-              ⟨fun _ => ⟨sr.a.toNat, hw1, hwM, rfl, hlo⟩, fun _ => htag⟩,
-              ⟨fun h => by rw [htag] at h; exact absurd h (by decide),
-               fun ⟨_, _, h, _⟩ => by cases h⟩,
-              ⟨fun h => by rw [htag] at h; exact absurd h (by decide),
-               fun ⟨_, _, h, _⟩ => by cases h⟩⟩
-      · have hloW := (pack64_bv3 w hw).2
-        have heqW : sr.a.toNat = w := by rw [← hlo, h, hloW]
-        subst heqW; exact ⟨hw1, hwM, rfl⟩
-      · cases hbv; rw [hspEq, ← hsetW]; rfl
-    · dsimp [SortKind.toUInt32] at htag
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun _ => ⟨sr.a.toNat, haLt, rfl, rfl⟩, fun _ => htag⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-    · dsimp [SortKind.toUInt32] at htag
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-        ⟨fun _ => ⟨sr.a.toNat, haLt, rfl, rfl⟩, fun _ => htag⟩
-    · dsimp [SortKind.toUInt32] at htag
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-    · dsimp [SortKind.toUInt32] at htag
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-    · dsimp [SortKind.toUInt32] at htag
-      exact sortPackMatches_nonBv (by decide) htag hlo (fun _ h => by cases h)
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-        ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
+        rcases Wire.ite_none_elim hres with ⟨_, hres⟩
+        cases k <;> try exact Or.inl hres
+        rcases Wire.ite_some_elim hres with ⟨_, rfl⟩
+        exact Or.inr ⟨rfl, rfl⟩
+    rcases hbase with hr0 | ⟨rfl, rfl⟩
+    · dsimp only [resolveSortRec?] at hr0
+      rcases Wire.ite_none_elim hr0 with ⟨_, hr0⟩
+      cases k <;> dsimp only [SortKind.toUInt32] at hr0 htag hspEq
+      · rcases Wire.ite_some_elim hr0 with ⟨hc, rfl⟩
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        have ha0 : sr.a = 0#32 := congrArg UInt32.toBitVec hc.1
+        have hsp0 : rawSortPack in0 cert nProbSorts sid = 0#64 := by rw [hspEq, ha0]; rfl
+        exact sortPackMatches_scalar htag (by decide)
+          ⟨fun _ => SmtSort.noConfusion, fun _ => SmtSort.noConfusion,
+            fun _ => SmtSort.noConfusion⟩
+          (by simp [hsp0]) (by simp [hsp0]) (by simp [hsp0])
+      · rcases Wire.ite_some_elim hr0 with ⟨hc, rfl⟩
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        have ha0 : sr.a = 0#32 := congrArg UInt32.toBitVec hc.1
+        have hsp1 : rawSortPack in0 cert nProbSorts sid = 0x0000000100000000#64 := by
+          rw [hspEq, ha0]; rfl
+        exact sortPackMatches_scalar htag (by decide)
+          ⟨fun _ => SmtSort.noConfusion, fun _ => SmtSort.noConfusion,
+            fun _ => SmtSort.noConfusion⟩
+          (by simp [hsp1]) (by simp [hsp1]) (by simp [hsp1])
+      · rcases Wire.ite_some_elim hr0 with ⟨hc, rfl⟩
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        have ha0 : sr.a = 0#32 := congrArg UInt32.toBitVec hc.1
+        have hsp2 : rawSortPack in0 cert nProbSorts sid = 0x0000000200000000#64 := by
+          rw [hspEq, ha0]; rfl
+        exact sortPackMatches_scalar htag (by decide)
+          ⟨fun _ => SmtSort.noConfusion, fun _ => SmtSort.noConfusion,
+            fun _ => SmtSort.noConfusion⟩
+          (by simp [hsp2]) (by simp [hsp2]) (by simp [hsp2])
+      · rcases Wire.ite_some_elim hr0 with ⟨hc, rfl⟩
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        have hneTag : ∀ x : BitVec 64, (rawSortPack in0 cert nProbSorts sid >>> 32) ≠ (x >>> 32) →
+            rawSortPack in0 cert nProbSorts sid ≠ x :=
+          fun _ hne h => hne (congrArg (fun z : BitVec 64 => z >>> 32) h)
+        refine ⟨⟨fun h => (hneTag _ (by rw [htag]; decide) h).elim, SmtSort.noConfusion⟩,
+          ⟨fun h => (hneTag _ (by rw [htag]; decide) h).elim, SmtSort.noConfusion⟩,
+          ⟨fun h => (hneTag _ (by rw [htag]; decide) h).elim, SmtSort.noConfusion⟩,
+          fun w hw => ⟨fun h => ?_, fun ⟨_, _, hbv⟩ => ?_⟩,
+          ⟨fun _ => ⟨sr.a.toNat, hc.1.1, hc.1.2, rfl, hlo⟩, fun _ => htag⟩,
+          ⟨fun h => absurd (htag.symm.trans h) (by decide),
+            fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩,
+          ⟨fun h => absurd (htag.symm.trans h) (by decide),
+            fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩⟩
+        · have heqW : sr.a.toNat = w := by rw [← hlo, h, (pack64_bv3 w hw).2]
+          subst heqW; exact ⟨hc.1.1, hc.1.2, rfl⟩
+        · cases hbv; rw [hspEq, ← hsetW]; rfl
+      · rcases dite_opt_none_eq hr0 with ⟨_, hr0⟩
+        rcases dite_opt_none_eq hr0 with ⟨_, hr0⟩
+        cases Option.some.inj hr0
+        exact sortPackMatches_hiTag htag hlo (by decide)
+          ⟨SmtSort.noConfusion, SmtSort.noConfusion, SmtSort.noConfusion,
+            fun _ => SmtSort.noConfusion⟩
+          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+      · rcases Wire.ite_some_elim hr0 with ⟨_, rfl⟩
+        exact sortPackMatches_hiTag htag hlo (by decide)
+          ⟨SmtSort.noConfusion, SmtSort.noConfusion, SmtSort.noConfusion,
+            fun _ => SmtSort.noConfusion⟩
+          ⟨fun _ => ⟨sr.a.toNat, sr.a.isLt, rfl, rfl⟩, fun _ => rfl⟩
+          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+      · rcases dite_opt_none_eq hr0 with ⟨_, hr0⟩
+        rcases Wire.ite_some_elim hr0 with ⟨_, rfl⟩
+        exact sortPackMatches_hiTag htag hlo (by decide)
+          ⟨SmtSort.noConfusion, SmtSort.noConfusion, SmtSort.noConfusion,
+            fun _ => SmtSort.noConfusion⟩
+          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+      · rcases Wire.ite_some_elim hr0 with ⟨_, rfl⟩
+        exact sortPackMatches_hiTag htag hlo (by decide)
+          ⟨SmtSort.noConfusion, SmtSort.noConfusion, SmtSort.noConfusion,
+            fun _ => SmtSort.noConfusion⟩
+          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+      · cases hr0
+      · cases hr0
+    · dsimp only [SortKind.toUInt32] at htag
+      exact sortPackMatches_hiTag htag hlo (by decide)
+        ⟨SmtSort.noConfusion, SmtSort.noConfusion, SmtSort.noConfusion,
+          fun _ => SmtSort.noConfusion⟩
+        ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => SmtSort.noConfusion h⟩
+        ⟨fun _ => ⟨sr.a.toNat, sr.a.isLt, rfl, rfl⟩, fun _ => rfl⟩
 
 private theorem arrayPrefix_push {α : Type} (acc : Array α) (x : α) :
     ArrayPrefix acc (acc.push x) :=
-  ⟨by rw [Array.size_push]; omega, fun i hi => by
-    have hi' : i < (acc.push x).size := by rw [Array.size_push]; omega
+  ⟨by rw [Array.size_push]; exact Nat.le_succ _, fun i hi => by
+    have hi' : i < (acc.push x).size := by rw [Array.size_push]; exact Nat.lt_succ_of_lt hi
     rw [Array.getElem?_eq_getElem hi', Array.getElem_push_lt hi]⟩
 
 public theorem resolveSortTableMode?_nil (mode : WfMode) (acc : Array SmtSort) :
@@ -950,18 +885,19 @@ public theorem resolveSortTableMode?_inv (mode : WfMode) :
           dsimp only [resolveSortsTotal, resolveSortRecTotal]
           change resolveSortRec? acc r = some s at hr
           rw [hr]; exact hfoldQf rfl,
-        hpfx, by rw [hsz1, Array.size_push, List.length_cons]; omega, fun k hk => ?_⟩
+        hpfx, by rw [hsz1, Array.size_push, List.length_cons, Nat.add_assoc, Nat.add_comm 1],
+        fun k hk => ?_⟩
       cases k with
       | zero =>
         have hget : out[acc.size]? = some s := by
-          have h1 := hpfx1.2 acc.size (by rw [Array.size_push]; omega)
+          have h1 := hpfx1.2 acc.size (by rw [Array.size_push]; exact Nat.lt_succ_self _)
           rwa [Array.getElem_push_eq] at h1
-        exact ⟨acc, s, by omega, hpfx, by simpa using hget, hr⟩
+        exact ⟨acc, s, (Nat.add_zero _).symm, hpfx, by simpa using hget, hr⟩
       | succ k' =>
         have hk' : k' < rs.length := Nat.lt_of_succ_lt_succ hk
         rcases hitems k' hk' with ⟨pref, s', hpsz, hppfx, hget', hres'⟩
         rw [Array.size_push] at hpsz hget'
-        exact ⟨pref, s', by omega, hppfx,
+        exact ⟨pref, s', by rw [hpsz, Nat.add_assoc, Nat.add_comm 1 k'], hppfx,
           by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hget', hres'⟩
 
 public theorem resolveSymTableMode?_nil (mode : WfMode) (pool : Array UInt32)
@@ -996,47 +932,35 @@ public theorem resolveSymTableMode?_size (mode : WfMode) (pool : Array UInt32)
       simp only [hr] at h
       rcases resolveSymTableMode?_size mode pool sorts rs (acc.push v) out h with ⟨hp1, hsz1⟩
       exact ⟨arrayPrefix_trans (arrayPrefix_push acc v) hp1,
-        by rw [hsz1, Array.size_push, List.length_cons]; omega⟩
+        by rw [hsz1, Array.size_push, List.length_cons, Nat.add_assoc, Nat.add_comm 1]⟩
 
 private theorem resolveSymRecMode?_kind_eq {mode : WfMode} {pool : Array UInt32}
     {sorts : Array SmtSort} {acc : Array (SymKind × FunSig)} {r : SymRec}
     {v : SymKind × FunSig} (h : resolveSymRecMode? mode pool sorts acc r = some v) :
     v.1 = r.kind := by
-  cases mode with
-  | qfBasic =>
+  cases mode
+  case qfBasic =>
     dsimp only [resolveSymRecMode?, resolveSymRec?] at h
-    by_cases h1 : (r.self.toNat != acc.size || !SymRec.arityValid r.arity) = true
-    · simp only [h1, ↓reduceIte] at h; cases h
-    · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
-      by_cases h2 : (!((r.kind == .funSym) || (r.kind == .varSym && r.arity == 0))) = true
-      · simp only [h2, ↓reduceIte] at h; cases h
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
-        by_cases h3 : r.retSort.toNat < sorts.size
-        · simp only [h3, ↓reduceDIte] at h
-          by_cases h4 : r.argPoolOff.toNat + r.arity.toNat ≤ pool.size
-          · simp only [h4, ↓reduceIte] at h
-            cases hp : resolvePoolSorts? pool sorts r.argPoolOff.toNat r.arity.toNat with
-            | none => rw [hp] at h; cases h
-            | some as => rw [hp] at h; cases Option.some.inj h; rfl
-          · simp only [h4, ↓reduceIte] at h; cases h
-        · simp only [h3, ↓reduceDIte] at h; cases h
-  | fullDtQuant =>
+    rcases Wire.ite_none_elim h with ⟨_, h⟩
+    rcases Wire.ite_none_elim h with ⟨_, h⟩
+    rcases dite_opt_none_eq h with ⟨_, h⟩
+    by_cases h4 : r.argPoolOff.toNat + r.arity.toNat ≤ pool.size
+    · simp only [h4, ↓reduceIte] at h
+      cases hp : resolvePoolSorts? pool sorts r.argPoolOff.toNat r.arity.toNat with
+      | none => rw [hp] at h; cases h
+      | some as => rw [hp] at h; cases Option.some.inj h; rfl
+    · simp only [h4, ↓reduceIte] at h; cases h
+  case fullDtQuant =>
     dsimp only [resolveSymRecMode?] at h
-    by_cases h1 : (r.self.toNat != acc.size || !SymRec.arityValid r.arity) = true
-    · simp only [h1, ↓reduceIte] at h; cases h
-    · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
-      by_cases h2 : (r.kind == .varSym && r.arity != 0) = true
-      · simp only [h2, ↓reduceIte] at h; cases h
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
-        by_cases h3 : r.retSort.toNat < sorts.size
-        · simp only [h3, ↓reduceDIte] at h
-          by_cases h4 : r.argPoolOff.toNat + r.arity.toNat ≤ pool.size
-          · simp only [h4, ↓reduceIte] at h
-            cases hp : resolvePoolSorts? pool sorts r.argPoolOff.toNat r.arity.toNat with
-            | none => rw [hp] at h; cases h
-            | some as => rw [hp] at h; cases Option.some.inj h; rfl
-          · simp only [h4, ↓reduceIte] at h; cases h
-        · simp only [h3, ↓reduceDIte] at h; cases h
+    rcases Wire.ite_none_elim h with ⟨_, h⟩
+    rcases Wire.ite_none_elim h with ⟨_, h⟩
+    rcases dite_opt_none_eq h with ⟨_, h⟩
+    by_cases h4 : r.argPoolOff.toNat + r.arity.toNat ≤ pool.size
+    · simp only [h4, ↓reduceIte] at h
+      cases hp : resolvePoolSorts? pool sorts r.argPoolOff.toNat r.arity.toNat with
+      | none => rw [hp] at h; cases h
+      | some as => rw [hp] at h; cases Option.some.inj h; rfl
+    · simp only [h4, ↓reduceIte] at h; cases h
 
 public theorem resolveSymTableMode?_inv (mode : WfMode) (pool : Array UInt32)
     (sorts : Array SmtSort) :
@@ -1064,18 +988,20 @@ public theorem resolveSymTableMode?_inv (mode : WfMode) (pool : Array UInt32)
       rcases resolveSymTableMode?_inv mode pool sorts rs (acc.push v) out h with
         ⟨hp1, hsz1, hitems⟩
       have hpfx := arrayPrefix_trans (arrayPrefix_push acc v) hp1
-      refine ⟨hpfx, by rw [hsz1, Array.size_push, List.length_cons]; omega, fun k hk => ?_⟩
+      refine ⟨hpfx, by rw [hsz1, Array.size_push, List.length_cons, Nat.add_assoc, Nat.add_comm 1],
+        fun k hk => ?_⟩
       cases k with
       | zero =>
         have hget : out[acc.size]? = some v := by
-          have h1 := hp1.2 acc.size (by rw [Array.size_push]; omega)
+          have h1 := hp1.2 acc.size (by rw [Array.size_push]; exact Nat.lt_succ_self _)
           rwa [Array.getElem_push_eq] at h1
-        exact ⟨acc, v, by omega, hpfx, by simpa using hget, hr, resolveSymRecMode?_kind_eq hr⟩
+        exact ⟨acc, v, (Nat.add_zero _).symm, hpfx, by simpa using hget, hr,
+          resolveSymRecMode?_kind_eq hr⟩
       | succ k' =>
         have hk' : k' < rs.length := Nat.lt_of_succ_lt_succ hk
         rcases hitems k' hk' with ⟨pref, v', hpsz, hppfx, hget', hres', hkind'⟩
         rw [Array.size_push] at hpsz hget'
-        exact ⟨pref, v', by omega, hppfx,
+        exact ⟨pref, v', by rw [hpsz, Nat.add_assoc, Nat.add_comm 1 k'], hppfx,
           by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hget', hres', hkind'⟩
 
 public theorem validateNodeTableMode?_nil (mode : WfMode) (pool : Array UInt32)
@@ -1122,19 +1048,34 @@ public theorem validateNodeTableMode?_inv (mode : WfMode)
       rcases validateNodeTableMode?_inv mode pool lits sorts syms symRecs rs
           (acc.push info) out h with ⟨hp1, hsz1, hitems⟩
       have hpfx := arrayPrefix_trans (arrayPrefix_push acc info) hp1
-      refine ⟨hpfx, by rw [hsz1, Array.size_push, List.length_cons]; omega, fun k hk => ?_⟩
+      refine ⟨hpfx, by rw [hsz1, Array.size_push, List.length_cons, Nat.add_assoc, Nat.add_comm 1],
+        fun k hk => ?_⟩
       cases k with
       | zero =>
         have hget : out[acc.size]? = some info := by
-          have h1 := hp1.2 acc.size (by rw [Array.size_push]; omega)
+          have h1 := hp1.2 acc.size (by rw [Array.size_push]; exact Nat.lt_succ_self _)
           rwa [Array.getElem_push_eq] at h1
-        exact ⟨acc, info, by omega, hpfx, by simpa using hget, hr⟩
+        exact ⟨acc, info, (Nat.add_zero _).symm, hpfx, by simpa using hget, hr⟩
       | succ k' =>
         have hk' : k' < rs.length := Nat.lt_of_succ_lt_succ hk
         rcases hitems k' hk' with ⟨pref, info', hpsz, hppfx, hget', hres'⟩
         rw [Array.size_push] at hpsz hget'
-        exact ⟨pref, info', by omega, hppfx,
+        exact ⟨pref, info', by rw [hpsz, Nat.add_assoc, Nat.add_comm 1 k'], hppfx,
           by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hget', hres'⟩
+
+private theorem sortRec_of_aligned_drop {bs tail : List UInt8} {sorts : Array SortRec} {idx : Nat}
+    (hdrop : bs.drop 64 = encodeAlignedChunks recordBytes SortRec.toBytesLE sorts.toList ++ tail)
+    (hlt : idx < sorts.size) :
+    (sortRecAt bs (64 + 16 * idx)).toWire? = some sorts[idx] := by
+  have hslice : ((bs.drop (64 + 16 * idx)).take 16) = sorts[idx].toBytesLE := by
+    rw [Nat.mul_comm 16 idx, ← List.drop_drop, hdrop]
+    have hltL : idx < sorts.toList.length := by simpa using hlt
+    rw [show recordBytes = 16 from rfl,
+      encodeAlignedChunks_item_slice 16 SortRec.toBytesLE sorts.toList _ hltL
+        (fun r _ => SortRec.toBytesLE_length r), Array.getElem_toList]
+  have hbnd := add_le_length_of_take_drop (by decide) hslice (SortRec.toBytesLE_length _)
+  rw [← CpcSortRec.ofBytesLE?_toBytes, sortRecAt_toBytes hbnd, hslice,
+    SortRec.ofBytesLE?_toBytesLE]
 
 private theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
     {p : Prob} {rom : List UInt8} {c : Cert}
@@ -1161,22 +1102,10 @@ private theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
          encodeAlignedChunks 4 u32ToBytesLE p.lemmas.toList ++
          encodeAlignedChunks 4 u32ToBytesLE p.dt.toList ++ rom) := by
       rw [← hpCat]; unfold Prob.toBytes; simp only [List.append_assoc, List.drop_left' hhdrP]
-    have hslice : ((in0.drop (64 + 16 * sid)).take 16) = p.sorts[sid].toBytesLE := by
-      rw [show 16 * sid = sid * 16 by omega, ← List.drop_drop, hpDrop]
-      have hltL : sid < p.sorts.toList.length := by simpa using hlt
-      rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_item_slice 16 SortRec.toBytesLE p.sorts.toList _ hltL
-          (fun r _ => SortRec.toBytesLE_length r), Array.getElem_toList]
-    have hbnd : 64 + 16 * sid + 16 ≤ in0.length := by
-      have h16 : p.sorts[sid].toBytesLE.length = 16 := SortRec.toBytesLE_length _
-      rw [← hslice, List.length_take] at h16
-      have : 16 ≤ (in0.drop (64 + 16 * sid)).length := by omega
-      simp only [List.length_drop] at this; omega
-    rw [← CpcSortRec.ofBytesLE?_toBytes, sortRecAt_toBytes hbnd, hslice,
-      SortRec.ofBytesLE?_toBytesLE]
-  · have hltX : sid - p.sorts.size < c.sortsX.size := by omega
+    exact sortRec_of_aligned_drop hpDrop hlt
+  · have hltX : sid - p.sorts.size < c.sortsX.size :=
+      Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hlt) hsid
     simp only [hlt, hltX, ↓reduceIte, ↓reduceDIte]
-    let idx := sid - p.sorts.size
     have hcDrop : cert.drop 64 =
         encodeAlignedChunks recordBytes SortRec.toBytesLE c.sortsX.toList ++
         (encodeAlignedChunks recordBytes SymRec.toBytesLE c.symsX.toList ++
@@ -1186,26 +1115,7 @@ private theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
          encodeAlignedChunks 4 u32ToBytesLE (encodeSteps c.steps.toList) ++
          (c.aux ++ zeroPadBytes c.aux.length)) := by
       rw [← hcCat]; unfold Cert.toBytes; simp only [List.append_assoc, List.drop_left' hhdrC]
-    change (sortRecAt cert (64 + 16 * idx)).toWire? = some c.sortsX[idx]
-    have hslice : ((cert.drop (64 + 16 * idx)).take 16) = c.sortsX[idx].toBytesLE := by
-      rw [show 16 * idx = idx * 16 by omega, ← List.drop_drop, hcDrop]
-      have hltL : idx < c.sortsX.toList.length := by simpa using hltX
-      rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_item_slice 16 SortRec.toBytesLE c.sortsX.toList _ hltL
-          (fun r _ => SortRec.toBytesLE_length r), Array.getElem_toList]
-    have hbnd : 64 + 16 * idx + 16 ≤ cert.length := by
-      have h16 : c.sortsX[idx].toBytesLE.length = 16 := SortRec.toBytesLE_length _
-      rw [← hslice, List.length_take] at h16
-      have : 16 ≤ (cert.drop (64 + 16 * idx)).length := by omega
-      simp only [List.length_drop] at this; omega
-    rw [← CpcSortRec.ofBytesLE?_toBytes, sortRecAt_toBytes hbnd, hslice,
-      SortRec.ofBytesLE?_toBytesLE]
-
-private theorem dite_opt_none_eq {c : Prop} [Decidable c] {α : Type} {f : c → Option α} {y : α}
-    (h : (if hc : c then f hc else none) = some y) : ∃ hc : c, f hc = some y := by
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ⟨hc, h⟩
-  · rw [dite_eq_right hc] at h; cases h
+    exact sortRec_of_aligned_drop hcDrop hltX
 
 private theorem vnr_head {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {pref : Array ValidNodeInfo} {r : NodeRec}
@@ -1248,7 +1158,7 @@ private theorem vnr_inline1 {pool : Array UInt32} {lits : Array UInt64} {sorts :
   rcases Wire.ite_none_elim hv with ⟨hc, hv⟩
   rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
   simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or, Classical.not_not] at hc
-  exact ⟨by omega, hc.2, rfl⟩
+  exact ⟨Nat.lt_of_not_le hc.1.2, hc.2, rfl⟩
 
 private theorem vnr_inline2 {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {pref : Array ValidNodeInfo} {r : NodeRec}
@@ -1274,7 +1184,7 @@ private theorem vnr_inline2 {pool : Array UInt32} {lits : Array UInt64} {sorts :
     have hchkF : checkOpTypingB pref .dtTester [r.a0.toNat, r.a1.toNat]
         sorts[r.sortId.toNat] = false := rfl
     rw [hchkF] at hchk; cases hchk
-  exact ⟨hnotDtT, by omega, by omega, rfl⟩
+  exact ⟨hnotDtT, Nat.lt_of_not_le hc.1.2, Nat.lt_of_not_le hc.2, rfl⟩
 
 private theorem vnr_pooled {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {pref : Array ValidNodeInfo} {r : NodeRec}
@@ -1301,8 +1211,11 @@ private theorem vnr_pooled {pool : Array UInt32} {lits : Array UInt64} {sorts : 
     have hcntOk := hc.1.2
     have hge2 : 2 ≤ r.a1.toNat := by
       by_cases hb : isBinderNodeOp op = true
-      · simp [hb] at hcntOk; omega
-      · simp [hb] at hcntOk; omega
+      · simp only [hb, ↓reduceIte, decide_eq_false_iff_not, Classical.not_not] at hcntOk
+        exact hcntOk
+      · simp only [hb, Bool.false_eq_true, ↓reduceIte, decide_eq_false_iff_not,
+          Classical.not_not] at hcntOk
+        exact Nat.le_trans (by decide : 2 ≤ 3) hcntOk
     have hnotDtU : r.op ≠ NodeOp.dtUpdater.toUInt16 := by
       intro hdtU
       have hopU : op = .dtUpdater := by
@@ -1312,7 +1225,7 @@ private theorem vnr_pooled {pool : Array UInt32} {lits : Array UInt64} {sorts : 
       have hchkF : checkOpTypingB pref .dtUpdater cs sorts[r.sortId.toNat] = false := by
         dsimp only [checkOpTypingB]
       rw [hchkF] at hchk; cases hchk
-    exact ⟨hnotDtU, hge2, by omega, ⟨cs, rfl⟩, rfl⟩
+    exact ⟨hnotDtU, hge2, Nat.le_of_not_lt hc.2, ⟨cs, rfl⟩, rfl⟩
 
 private theorem vnr_literal {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {pref : Array ValidNodeInfo} {r : NodeRec}
@@ -1399,7 +1312,7 @@ private theorem vnr_symApp {pool : Array UInt32} {lits : Array UInt64} {sorts : 
     rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
     have hopA : op = .symApp := by cases op <;> first | rfl | exact False.elim (hc.1.1 rfl)
-    exact ⟨hopA, by omega, by omega, ⟨hOff, hSym⟩, ⟨cs, rfl⟩, rfl⟩
+    exact ⟨hopA, Nat.le_of_not_lt hc.1.2, Nat.le_of_not_lt hc.2, ⟨hOff, hSym⟩, ⟨cs, rfl⟩, rfl⟩
 
 private theorem vnrm_head {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {symRecs : Array SymRec} {pref : Array ValidNodeInfo}
@@ -1458,7 +1371,7 @@ private theorem vnrm_symApp {pool : Array UInt32} {lits : Array UInt64} {sorts :
     rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
     have hopA : op = .symApp := by cases op <;> first | rfl | exact False.elim (hc.1.1 rfl)
-    exact ⟨hopA, by omega, by omega, ⟨hOff, hSym⟩, ⟨cs, rfl⟩, rfl⟩
+    exact ⟨hopA, Nat.le_of_not_lt hc.1.2, Nat.le_of_not_lt hc.2, ⟨hOff, hSym⟩, ⟨cs, rfl⟩, rfl⟩
 
 private theorem vnrm_dtTester {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {symRecs : Array SymRec} {pref : Array ValidNodeInfo}
@@ -1516,23 +1429,28 @@ private theorem vnrm_dtUpdater {pool : Array UInt32} {lits : Array UInt64} {sort
   rcases dite_opt_none_eq hv with ⟨h0, hv⟩
   rcases dite_opt_none_eq hv with ⟨hS, hv⟩
   rcases dite_opt_none_eq hv with ⟨hV, hv⟩
-  cases hsy : syms[(pool[r.a0.toNat]'(by omega)).toNat]? with
+  have hsum : r.a0.toNat + 3 ≤ pool.size := Nat.le_of_not_lt hc.2
+  have ha0Lt : r.a0.toNat < pool.size :=
+    Nat.lt_trans (Nat.lt_add_of_pos_right (by decide : 0 < 2)) h0
+  have ha1Lt : r.a0.toNat + 1 < pool.size :=
+    Nat.lt_trans (Nat.add_lt_add_left (by decide : 1 < 2) _) h0
+  cases hsy : syms[(pool[r.a0.toNat]'ha0Lt).toNat]? with
   | none => rw [hsy] at hv; cases hv
   | some sel =>
     rcases sel with ⟨sk, selSig⟩
-    have hselLt : (pool[r.a0.toNat]'(by omega)).toNat < syms.size :=
+    have hselLt : (pool[r.a0.toNat]'ha0Lt).toNat < syms.size :=
       Classical.byContradiction fun hge => by
         rw [Array.getElem?_eq_none (Nat.le_of_not_lt hge)] at hsy; cases hsy
     have hbad : ∀ (h : (none : Option ValidNodeInfo) = some info), False := fun h => by cases h
     cases sk
     all_goals
       try (rw [hsy] at hv; exact False.elim (hbad hv))
-    cases hsS : pref[(pool[r.a0.toNat + 1]'(by omega)).toNat].sort
+    cases hsS : pref[(pool[r.a0.toNat + 1]'ha1Lt).toNat].sort
     all_goals
       try (rw [hsy, hsS] at hv; exact False.elim (hbad hv))
     rw [hsy, hsS] at hv
     rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
-    exact ⟨hc.1, by omega, ⟨by omega, by omega, h0, hselLt, hS, hV⟩, rfl⟩
+    exact ⟨hc.1, hsum, ⟨ha0Lt, ha1Lt, h0, hselLt, hS, hV⟩, rfl⟩
 
 private theorem vnrm_fallback {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {symRecs : Array SymRec} {pref : Array ValidNodeInfo}
@@ -1670,8 +1588,8 @@ public theorem extractPoolChildren?_bounds (pool : Array UInt32) (bound : Nat) :
             exact ⟨by simpa using hOff, by simpa using hBnd, rfl⟩
           | succ j' =>
             rcases hitems j' (Nat.lt_of_succ_lt_succ hj) with ⟨hltJ, hbndJ, hgetJ⟩
-            have hidx : off + 1 + j' = off + (j' + 1) := by omega
-            have hltJ' : off + (j' + 1) < pool.size := by omega
+            have hidx : off + 1 + j' = off + (j' + 1) := by rw [Nat.add_assoc, Nat.add_comm 1 j']
+            have hltJ' : off + (j' + 1) < pool.size := hidx ▸ hltJ
             have hEq : (pool[off + 1 + j']'hltJ) = (pool[off + (j' + 1)]'hltJ') :=
               Option.some.inj (by
                 rw [← Array.getElem?_eq_getElem hltJ, ← Array.getElem?_eq_getElem hltJ', hidx])
@@ -1687,15 +1605,17 @@ public theorem extractLitLimbs?_bounds (lits : Array UInt64) :
         ∀ j (_hj : j < cnt) (hlt : off + j < lits.size), limbs[j]? = some (lits[off + j]'hlt)
   | 0, _, _ => ⟨[], rfl, rfl, fun _ hj _ => absurd hj (Nat.not_lt_zero _)⟩
   | k + 1, off, hle => by
-    have hOff : off < lits.size := by omega
-    rcases extractLitLimbs?_bounds lits k (off + 1) (by omega) with ⟨rest, hrec, hlen, hitems⟩
+    have hOff : off < lits.size :=
+      Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.succ_pos k)) hle
+    rcases extractLitLimbs?_bounds lits k (off + 1)
+      (by rw [Nat.add_assoc, Nat.add_comm 1 k]; exact hle) with ⟨rest, hrec, hlen, hitems⟩
     refine ⟨lits[off]'hOff :: rest, ?_, by simp [hlen], fun j hj hlt => ?_⟩
     · dsimp only [extractLitLimbs?]; simp only [hOff, ↓reduceDIte, hrec]
     · cases j with
       | zero => simp
       | succ j' =>
-        have hlt' : off + 1 + j' < lits.size := by omega
-        have heqIdx : off + 1 + j' = off + (j' + 1) := by omega
+        have heqIdx : off + 1 + j' = off + (j' + 1) := by rw [Nat.add_assoc, Nat.add_comm 1 j']
+        have hlt' : off + 1 + j' < lits.size := heqIdx.symm ▸ hlt
         rw [List.getElem?_cons_succ, hitems j' (Nat.lt_of_succ_lt_succ hj) hlt']
         exact Option.some.injEq _ _ |>.mpr (Option.some.inj (by
           rw [← Array.getElem?_eq_getElem hlt', ← Array.getElem?_eq_getElem hlt, heqIdx]))
@@ -1864,23 +1784,25 @@ public theorem rawDagCtx_inv {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     · rcases hpSortsItems sid (by simpa using hlt) with ⟨pref, s, _, _, hgetP, hres⟩
       simp only [Array.size_empty, Nat.zero_add, Array.getElem_toList] at hgetP hres
       have hgetAll : allSorts[sid] = s := by
-        have h1 := hpfxS.2 sid (by omega)
-        have h2 : pSorts[sid]'(by omega) = s :=
-          Option.some.inj ((Array.getElem?_eq_getElem (by omega)).symm.trans hgetP)
+        have hltP : sid < pSorts.size := hpSortsSz ▸ hlt
+        have h1 := hpfxS.2 sid hltP
+        have h2 : pSorts[sid]'hltP = s :=
+          Option.some.inj ((Array.getElem?_eq_getElem hltP).symm.trans hgetP)
         rw [Array.getElem?_eq_getElem hs] at h1
         exact Option.some.inj (h1.trans (congrArg some h2))
       rw [hgetAll]
-      have hw := rawSortRec_toWire?_of_decode hsp hdc (sid := sid) (by omega)
+      have hw := rawSortRec_toWire?_of_decode hsp hdc (sid := sid) (haSortsSz ▸ hs)
       simp only [DagView.sortRec?, hlt, ↓reduceDIte] at hw
       exact sortPackMatches_of_resolveSortRecMode? hw hres
-    · have hltX : sid - p.sorts.size < c.sortsX.size := by omega
+    · have hltX : sid - p.sorts.size < c.sortsX.size :=
+        Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hlt) (haSortsSz ▸ hs)
       rcases hcSortsItems (sid - p.sorts.size) (by simpa using hltX) with
         ⟨pref, s, _, _, hgetAll?, hres⟩
-      rw [hpSortsSz, show p.sorts.size + (sid - p.sorts.size) = sid by omega] at hgetAll?
+      rw [hpSortsSz, Nat.add_sub_of_le (Nat.le_of_not_lt hlt)] at hgetAll?
       have hgetAll : allSorts[sid] = s :=
         Option.some.inj ((Array.getElem?_eq_getElem hs).symm.trans hgetAll?)
       rw [hgetAll]; rw [Array.getElem_toList] at hres
-      have hw := rawSortRec_toWire?_of_decode hsp hdc (sid := sid) (by omega)
+      have hw := rawSortRec_toWire?_of_decode hsp hdc (sid := sid) (haSortsSz ▸ hs)
       simp only [DagView.sortRec?, hlt, hltX, ↓reduceDIte] at hw
       exact sortPackMatches_of_resolveSortRecMode? hw hres
   have hnodePack : ∀ nid (hn : nid < allNodes.size),
@@ -1890,7 +1812,7 @@ public theorem rawDagCtx_inv {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     intro nid hn
     have hsortBoundEq : rawSortBound true in0 cert = allSorts.size := by
       unfold rawSortBound; simp only [↓reduceIte, ← hpHdr, ← hcHdr, ← hsP, ← hsC, haSortsSz]
-    have hwNode := rawNodeRec_toWire?_of_decode hsp hdc (tid := nid) (by omega)
+    have hwNode := rawNodeRec_toWire?_of_decode hsp hdc (tid := nid) (haNodesSz ▸ hn)
     have hsidMatch : ∀ r : NodeRec, (rawNodeRec in0 cert nid).toWire? = some r →
         (rawNodeRec in0 cert nid).sort_id.toNat = r.sortId.toNat := by
       intro r hr
@@ -1906,9 +1828,10 @@ public theorem rawDagCtx_inv {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     · rcases hpNodesItems nid (by simpa using hlt) with ⟨pref, info, _, _, hgetP, hvn⟩
       simp only [Array.size_empty, Nat.zero_add, Array.getElem_toList] at hgetP hvn
       have hgetAll : allNodes[nid] = info := by
-        have h1 := hpfxN.2 nid (by omega)
-        have h2 : pNodes[nid]'(by omega) = info :=
-          Option.some.inj ((Array.getElem?_eq_getElem (by omega)).symm.trans hgetP)
+        have hltP : nid < pNodes.size := hpNodesSz ▸ hlt
+        have h1 := hpfxN.2 nid hltP
+        have h2 : pNodes[nid]'hltP = info :=
+          Option.some.inj ((Array.getElem?_eq_getElem hltP).symm.trans hgetP)
         rw [Array.getElem?_eq_getElem hn] at h1
         exact Option.some.inj (h1.trans (congrArg some h2))
       rcases validateNodeRecMode?_sort_eq p.nodes[nid] info p.pool p.lits pSorts pSyms
@@ -1926,10 +1849,11 @@ public theorem rawDagCtx_inv {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
       unfold rawNodeSpack; dsimp only
       rw [← hpHdr, ← hsP, hsidEq]
       exact hsortPack _ hsidLtAll
-    · have hltX : nid - p.nodes.size < c.nodesX.size := by omega
+    · have hltX : nid - p.nodes.size < c.nodesX.size :=
+        Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hlt) (haNodesSz ▸ hn)
       rcases hcNodesItems (nid - p.nodes.size) (by simpa using hltX) with
         ⟨pref, info, _, _, hgetAll?, hvn⟩
-      rw [hpNodesSz, show p.nodes.size + (nid - p.nodes.size) = nid by omega] at hgetAll?
+      rw [hpNodesSz, Nat.add_sub_of_le (Nat.le_of_not_lt hlt)] at hgetAll?
       have hgetAll : allNodes[nid] = info :=
         Option.some.inj ((Array.getElem?_eq_getElem hn).symm.trans hgetAll?)
       rw [Array.getElem_toList] at hvn
@@ -1951,10 +1875,7 @@ public theorem rawDagCtx_inv {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
       exact hsortPack _ hsidLtAll
   exact ⟨hpWf, hcWf, hpHdr, hcHdr, hsP, hsyP, hnP, hpoP, hliP, hdtP,
     hsC, hsyC, hnC, hpoC, hliC, hstC, haSortsEq, hqfSorts,
-    by unfold DagView.nSorts; omega,
-    by unfold DagView.nSyms; omega,
-    by unfold DagView.nNodes; omega,
-    hsortPack, hnodePack⟩
+    haSortsSz, haSymsSz, haNodesSz, hsortPack, hnodePack⟩
 
 public theorem validateNodeRec?_bounds (wfM : WfMode)
     {r : NodeRec} {info : ValidNodeInfo}
@@ -2074,7 +1995,7 @@ public theorem validateNodeRecMode?_bounds {wfMode : WfMode}
       · have hopU : op = .dtUpdater := by cases op <;> first | rfl | cases hdtU
         subst hopU
         rcases vnrm_dtUpdater hlt hop har hvn with ⟨ha1, hsum, ⟨_, _, _, hs0, hs1, hs2⟩, _⟩
-        exact ⟨by omega, Or.inl ⟨hopEq.symm, rfl, ha1, fun _ _ _ =>
+        exact ⟨ha1 ▸ hsum, Or.inl ⟨hopEq.symm, rfl, ha1, fun _ _ _ =>
           ⟨Nat.lt_of_lt_of_le hs0 hsymsLe, hs1, hs2⟩⟩⟩
       · have hne : op ≠ .dtUpdater := fun heq => by subst heq; exact hdtU rfl
         have hf := vnrm_fallback hlt hop (Or.inr <| Or.inr <| Or.inr <| Or.inr ⟨har, hne⟩) hvn
@@ -2189,9 +2110,8 @@ public theorem nodeRec_bounds_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
       · rw [harBack]
         apply BitVec.eq_of_toNat_eq
         have hsh : ((rawNodeRec in0 cert nid).op_ar >>> 16).toNat < 2 ^ 16 := by
-          rw [BitVec.toNat_ushiftRight]
-          have := (rawNodeRec in0 cert nid).op_ar.isLt
-          omega
+          rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+          exact Nat.div_lt_of_lt_mul (rawNodeRec in0 cert nid).op_ar.isLt
         rw [BitVec.toNat_ofNat]
         change ((rawNodeRec in0 cert nid).op_ar >>> 16).toNat =
           (((rawNodeRec in0 cert nid).op_ar >>> 16).toNat % 2 ^ 16) % 2 ^ 32
@@ -2219,15 +2139,15 @@ public theorem nodeRec_bounds_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
       simp [DagView.poolForNode, hlt]
     have hlitsEq : (⟨p, c⟩ : DagView).litsForNode nid = p.lits := by
       simp [DagView.litsForNode, hlt]
-    have hsyLe : pSyms.size ≤ (⟨p, c⟩ : DagView).nSyms := by
-      dsimp only [DagView.nSyms]; omega
+    have hsyLe : pSyms.size ≤ (⟨p, c⟩ : DagView).nSyms :=
+      hpSymsSz ▸ Nat.le_add_right _ _
     have hvB := validateNodeRecMode?_bounds hsyLe hvn
     rwa [hpsz, ← hpoolEq, ← hlitsEq] at hvB
-  · have hltX : nid - p.nodes.size < c.nodesX.size := by
-      dsimp only [DagView.nNodes] at hnid; omega
+  · have hltX : nid - p.nodes.size < c.nodesX.size :=
+      Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hlt) hnid
     rcases hcNodesItems (nid - p.nodes.size) (by simpa using hltX) with
       ⟨pref, info, hpsz, _, _, hvn⟩
-    rw [hpNodesSz, show p.nodes.size + (nid - p.nodes.size) = nid by omega] at hpsz
+    rw [hpNodesSz, Nat.add_sub_of_le (Nat.le_of_not_lt hlt)] at hpsz
     rw [Array.getElem_toList] at hvn
     simp only [DagView.nodeRec?, hlt, hltX, ↓reduceDIte, Option.some.injEq] at hnr
     subst hnr
@@ -2235,8 +2155,8 @@ public theorem nodeRec_bounds_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
       simp [DagView.poolForNode, hlt]
     have hlitsEq : (⟨p, c⟩ : DagView).litsForNode nid = c.litsX := by
       simp [DagView.litsForNode, hlt]
-    have hsyLe : allSyms.size ≤ (⟨p, c⟩ : DagView).nSyms := by
-      dsimp only [DagView.nSyms]; omega
+    have hsyLe : allSyms.size ≤ (⟨p, c⟩ : DagView).nSyms :=
+      Nat.le_of_eq (haSymsSz.trans (congrArg (· + c.symsX.size) hpSymsSz))
     have hvB := validateNodeRecMode?_bounds hsyLe hvn
     rwa [hpsz, ← hpoolEq, ← hlitsEq] at hvB
 
