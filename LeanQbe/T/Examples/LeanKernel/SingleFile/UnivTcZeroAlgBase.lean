@@ -27,35 +27,38 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `#assert_std3` on 100% of public declarations, `0` `sorry`) foundation for Wave-E4 Worker
-`SF-E4-TcZeroAlg`, unifying ALL FIVE compiled layers strictly via **`envOr`** (ZERO mocks, ZERO
+`SF-E4-TcZeroAlg`, unifying ALL SIX compiled layers strictly via **`envOr`** (ZERO mocks, ZERO
 `Env.override` shadowing!):
 
 1. **Unified Zero-Shadowing Closed Compiled Environment (`sfFullCompiledTcEnv Ψ`)**:
    - Joins `sfAssemblyCoreCompiledEnv Ψ` (`804` fns), LIVE `lkTcStateLiveCertEnv Ψ` (`336` fns),
      `sfAlgNatRecCompiledEnv Ψ` (`23` real C0 Nat/MPZ/Ctor/Rec fns), `sfAlgExprCompiledEnv Ψ`
-     (`31` real C0 Expr/Level/Vec/Inst/Beta fns), and `sfAlgLctxCompiledEnv Ψ` (`20` real C0
-     LocalCtx/Bind fns) strictly via **`envOr`** (`1,214` entries / `614` unique compiled fns,
-     `0` mocks, `0` externs, `0` exits!).
+     (`31` real C0 Expr/Level/Vec/Inst/Beta fns), `sfAlgLctxCompiledEnv Ψ` (`20` real C0
+     LocalCtx/Bind fns), and `sfAlgLevelCompiledEnv Ψ` (`11` real C0 Level/Canon/Equiv fns)
+     strictly via **`envOr`** (`1,225` entries / `614` unique compiled fns, `0` mocks, `0`
+     externs, `0` exits!).
    - `sfFullCompiledTcEnv_sound`: `Func.wpRoInd` soundness onto `sfFullCompiledTcMod.fns`.
-   - `sfAlgAllTargets_mem_lkSfFullMod`: ALL `23/23` merged algebraic targets are literally
-     members of `lkSfFullMod.fns`.
+   - `sfAlgAllTargets_mem_lkSfFullMod` (`23/23`) & `sfAlgAll25Targets_mem_lkSfFullMod` (`25/25`):
+     ALL `25/25` merged algebraic targets are literally members of `lkSfFullMod.fns`.
    - `sfFullCompiledTcEnv_disjoint_fullRec`: disjoint from all `102` cyclic `lkTcFullRecMod.fns`,
      yielding zero-shadowing `sfFullTcEnv Ψ Γrem` with `sfFullCompiledTc_envSub_full`.
 2. **Unified Strict, Inclusive-MPZ, Core, and LocalCtx Assembly Invariants**:
    - `SfUnifiedTcBodyAtLe` / `SfAssemblyInvHLe` (Audit Fact 2: `≤ lkMaxMpzLimbs`, eliminating
      `limbLenNat ≠ lkMaxMpzLimbs` on `lk_nat_succ` & `lk_reduce_nat_binop`),
    - `SfAssemblyInvHCore` / `SfAssemblyInvHCoreLe` (live `lkNameGenMem (st + 24)` + exact `LkRcInv`
-     + `headPin`, preserved unconditionally across ALL `23/23` real C0 specs),
+     + `headPin`, preserved unconditionally across ALL `25/25` real C0 specs),
    - `SfAssemblyLctxInvH` (enriches `SfAssemblyInvH` with `LkNameGenModel` freshness for all 5
-     `LocalCtx` targets, projecting to BOTH `SfAssemblyInvH` and `SfAlgLctxInvAt`).
-3. **Reusable `SfUnifiedTcBodyAt` Repack, Non-LCtx Allocation, & `BorrowStepH`/`FreshOwnedH`
+     `LocalCtx` targets, projecting to BOTH `SfAssemblyInvH` and `SfAssemblyInvHCore`).
+3. **Reusable `SfAssemblyCoreBodyAt` Unpack, Non-LCtx Allocation, & `BorrowStepH`/`FreshOwnedH`
    Lemmas**:
-   - `sfAssembly_nonLctxFresh_pres_lctx`: any single-object allocation `H.insert p eo` with
-     `¬ (eo.hdr.tag = 0#8 ∧ eo.hdr.other = 2#8)` preserves `hLc` and `hLu` unconditionally.
+   - `liveVLCtxChainWfCastB_back_of_nonLctx`: any single-object allocation `H.insert p eo` with
+     `¬ (eo.hdr.tag = 0#8 ∧ eo.hdr.other = 2#8)` preserves `LiveVLCtxChainWfCastB` backwards (`hLc`,
+     `hLu`) unconditionally.
    - `freshOwnedH_of_leaf_alloc`: any fresh leaf allocation (`rc = 1#32`, scalar/null children)
      yields `BorrowStepH` AND `FreshOwnedH` unconditionally (`0` `LkAllStuck`!).
-   - `freshOwnedH_of_stuck_ext_rc`: on `LkAllStuck H`, any `LkHeapExt H H'` + exact `LkRcInv`
-     yields `BorrowStepH` AND `FreshOwnedH`.
+   - `freshOwnedH_of_scalar`: any null/tagged-scalar handle satisfies `FreshOwnedH` on `H ⊆_heap H`.
+   - `sfAssemblyCoreBodyAt_unpack` & `sfAssemblyCoreBodyAtLe_unpack`: reusable `LkTwoZoneExtInv`
+     unpack/repack combinators for strict and inclusive-MPZ core invariants.
 -/
 
 set_option autoImplicit false
@@ -671,7 +674,7 @@ that abstract `H ⊆_heap H'` specs do not constrain). -/
      SfUnifiedHooksMem cfg Ψ ⋆ F) m
 
 /-- Core assembly invariant (`SfAssemblyInvHCore`) with optional `headPin`, preserved across ALL
-`23/23` merged real-C0 algebraic externs directly in `sfFullCompiledTcEnv Ψ`! -/
+`25/25` merged real-C0 algebraic externs directly in `sfFullCompiledTcEnv Ψ`! -/
 @[expose] def SfAssemblyInvHCore {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv)
     (H : LkHeapMap) (Fr : SfAssemblyFrame) (Δ : VLCtx) (lps : List LkName)

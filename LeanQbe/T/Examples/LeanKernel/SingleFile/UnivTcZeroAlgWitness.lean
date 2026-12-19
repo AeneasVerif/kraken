@@ -25,7 +25,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E4 Zero-Hypothesis (`isForall = false`) 4-Layer C0 & Meta+C0 Joint Witnesses
+# Wave-E4 Zero-Hypothesis (`isForall = false`) 5-Layer C0 & Meta+C0 Joint Witnesses
 (`SingleFile/UnivTcZeroAlgWitness`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
@@ -33,13 +33,13 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
 `SF-E4-TcZeroAlg` with **`0` hypotheses (`isForall = false` verified at compile time!)**:
 
 1. **`sfZeroAlg_concrete_allLayers_zero_hyp` (`0` hypotheses, `isForall = false`!):**
-   - Proves `sfFullCompiledTcEnv_sound` (`1,214` entries / `614` unique compiled fns, `0` mocks),
+   - Proves `sfFullCompiledTcEnv_sound` (`1,225` entries / `614` unique compiled fns, `0` mocks),
      `sfFullCompiledTcEnv_disjoint_fullRec` (`0` overlap with `102`-fn cyclic `lkTcFullRecMod`),
-     and `sfAlgAllTargets_mem_lkSfFullMod` (`23/23` merged algebraic targets `∈ lkSfFullMod.fns`).
+     and `sfAlgAll25Targets_mem_lkSfFullMod` (`25/25` merged algebraic targets `∈ lkSfFullMod.fns`).
    - On **ONE shared concrete finite `Mem 64`** (`m0` with real `c0MultiHeapMod` slab, live
      `lkNameGenMem`, `pSort0 = Sort 0`, `pSort1 = Sort 1`, `LkAllStuck H0`, and `sfaWitFvars`)
      inside ONE zero-shadowing **`Γ := sfFullCompiledTcEnv sfMissCodeSpecEnv`** (`0` `Γrem`, `0`
-     mocks!), chains real compiled C0 executions across **ALL 4 compiled layers**:
+     mocks!), chains real compiled C0 executions across **ALL 5 compiled layers**:
      - **Layer 1 (`SF-D3` / `SF-E1`):** `lk_tc_check_level` (`Level.zero`),
      - **Layer 2 (`AlgNatRec`):** `lk_nat_succ` (`0 → 1`), `lk_reduce_nat_binop` (`1 + 2 → 3`),
        `lk_tc_is_quot_name` (`.anonymous → 0#32`), `lk_expr_to_nat_val` (`dontcare → 0#64`),
@@ -50,13 +50,30 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
        (`lk_lctx_mk_cdecl_fresh.body` with `BorrowStepH`/`LkLctxScopeExtH`/`FreshOwnedH`/
        `LctxPushOwnedC` chained into `lk_lctx_validate_fvars.body` → `1#32`, `lk_lctx_mk_pi.body`
        → `Prop → Prop`, `lk_lctx_mk_lambda.body` → `fun _ : Prop => Prop`, plus
-       `lk_lctx_mk_ldecl_fresh.body` chained into dead-let `lk_lctx_mk_pi.body` → `Prop`)!
+       `lk_lctx_mk_ldecl_fresh.body` chained into dead-let `lk_lctx_mk_pi.body` → `Prop`),
+     - **Layer 5 (`AlgLevel`):** `lk_level_is_equivalent` (`0 ≡ 0`) and `lk_tc_level_list_equiv`
+       (`[] ≡ []`)!
 2. **`sfZeroAlg_meta_c0_joint_zero_hyp` (`0` hypotheses, `isForall = false`!):**
-   - Simultaneously certifies EVERY Meta1, Meta2, `DepthModel`, `BetaSafe`, `budNat7`, unbounded
-     `VBudget.top`, and concrete `5`-object `SfAssemblyInvH` + `SfZeroAlgStructExt` +
-     `SfZeroAlgRemExt` + `TcLowerCicInvH` + `21/21 TcLowerDeepBetaSafeInvH` (`0`
-     `BetaOneSoundCastB`!) + `TcDefEqStructCastBLowerH` + `TcLowerDefEqDeltaPartCastH` layer on
-     zero-shadowing `sfFullTcExtEnv`, together with our candid `0`-hypothesis obstructions!
+   - **(A)** Meta1 + `DepthModel` at `Sort 0..8` (`envBoolId`/`budBoolId`).
+   - **(B)** Meta2 at `Sort 0..8` (`envNat`/`budNat8`), headroom-7 `budNat7`, and unbounded
+     `VBudget.top`.
+   - **(C)** Explicit machine-checked inhabitation of BOTH `SfZeroAlgBetaSafeMeta` AND
+     `SfZeroAlgMetaInput` (with `DepthModel` `DEnvModel`!) on concrete non-empty `envMyIdOnly` /
+     `budMyIdOnly` at `Sort 0..8` (`boundedHierarchy8`), AND on `VEnv.empty` / `VBudget.top` at
+     BOTH `Sort 0..8` and unbounded (`∀ H : SemHierarchy (fun _ => True)`)!
+   - **(D)** Real compiled **`Γrem := bot` (`0` `Γtop`!)** discharges on the concrete `5`-object
+     `m0`: ALL `15/15` `TcDeltaLowerOpsCastH` + `5/5` `TcLowerDefEqDeltaPartCastH` on
+     `SfAssemblyInvHExt` + `sfFullCompiledTcEnv`, ALL `25/25` `sfZeroAlg_all25_certified`, AND
+     live `Γrem := bot` executions of the 4 verbatim `AlgNatRec` WHNF fields (`getRecRuleFor_ok`,
+     `isCtorApp_ok`, `isQuotName_ok`, `exprToNatVal_ok`) in `sfFullTcExtEnv _ Γbot`!
+   - **(E)** Explicitly-labeled **abstract `Γtop` structural-wiring witness** (matching `SF-E1`'s
+     `witTopAlgEnv` & `Meta2`'s `nv_betaSafe_bundle_zero_hyp`): `14`-field `SfZeroAlgWhnfRemExt` /
+     `SfZeroAlgRemExt`, `TcLowerCicInvH`, `WhnfRecSpineMetaCastB`-free `21/21`
+     `TcLowerDeepBetaSafeInvH` (via `sfZeroAlg_tcLowerDeepBetaSafeInvH_of_rules`!),
+     `TcDefEqStructCastBLowerH`, and `TcLowerDefEqDeltaPartCastH` on `SfAssemblyInvH`.
+   - **(F)** Candid `0`-hypothesis sharpness obstructions (`obstruct_lctxScopeExtPosH_fv_union`,
+     `obstruct_lamInv_natRec_sort8`, `obstruct_exprMkApp_appNumArgs_ceiling`,
+     `obstruct_levelMkIMax_size_ceiling`)!
 -/
 
 set_option autoImplicit false
@@ -74,10 +91,12 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
+open LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase (DeclOneCtorField)
 open LeanQbe.T.Examples.LeanKernel.Spec.Cert (envNat)
-open LeanQbe.T.Examples.LeanKernel.Spec.Consistency (budNat8)
+open LeanQbe.T.Examples.LeanKernel.Spec.Consistency (budNat8 boundedHierarchy8)
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
-open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv (DefEqsLamInvCastB)
+open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
+open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaSound
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs (lkLocalCtxMem)
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
@@ -100,7 +119,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpWitness
   (sfuWitRt sfuWitSt sfuWitTc sfuWitEnvP sfuWitHooks sfuWitCfgModeV)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (rcAdd1)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
-  (LkHeapExt LkLiveObjAtH LiveFootprint BorrowStepH FreshOwnedH)
+  (LkHeapExt LkLiveObjAtH LiveFootprint BorrowStepH FreshOwnedH liveFootprint_reach)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaCastBWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaCastBWpAll
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructCastBWpBase
@@ -109,7 +128,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCastBWpDefs (LctxPushOw
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpAll
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv (TrEnvCastB)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
+  (TrEnvCastB DefEqsSortInvCastB)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic3
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
@@ -130,6 +150,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLctxWpEnv (sfAlgLctxCompile
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLctxWpWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpEquiv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDepth
+  (DEnvModel dDefault dEnvModel_empty dEnvModel_addDefn)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicWitness
@@ -167,21 +189,478 @@ private theorem lctxCore_to_sfCore_w {InBound bud env oc lkenv v okV cfg Ψ fvSt
     SfAssemblyInvHCore cfg Ψ H ⟨⟨A, F⟩, none⟩ Δ lps k m :=
   SfAssemblyLctxCoreH.to_core ⟨h, fun _ hh => by cases hh⟩
 
+private theorem wit_vLevel_inst_params {U : Nat} :
+    ∀ {l : VLevel}, l.WF U → l.inst (VLevel.params U) = l
+  | .zero, _ => rfl
+  | .succ l, h => congrArg VLevel.succ (wit_vLevel_inst_params h)
+  | .max l1 l2, h => by simp [VLevel.inst, wit_vLevel_inst_params h.1, wit_vLevel_inst_params h.2]
+  | .imax l1 l2, h => by simp [VLevel.inst, wit_vLevel_inst_params h.1, wit_vLevel_inst_params h.2]
+  | .param i, h => by
+    simp only [VLevel.inst, VLevel.params, List.getD, List.getElem?_map, List.getElem?_range h,
+      Option.map_some, Option.getD_some]
+
+private theorem wit_vExpr_instL_params {U : Nat} :
+    ∀ {e : VExpr}, e.LevelWF U → e.instL (VLevel.params U) = e
+  | .bvar _, _ => rfl
+  | .sort l, h => by simp [VExpr.instL, wit_vLevel_inst_params h]
+  | .const c ls, h => by
+    simp only [VExpr.instL]; congr 1
+    induction ls with
+    | nil => rfl
+    | cons l rest ih =>
+      simp only [List.map_cons, wit_vLevel_inst_params (h l List.mem_cons_self),
+        ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
+  | .app _ _, h | .lam _ _, h | .forallE _ _, h => by
+    simp [VExpr.instL, wit_vExpr_instL_params h.1, wit_vExpr_instL_params h.2]
+
+private theorem wit_myId_hasTypeB {bud : VBudget} {env : Spec.VEnv} {u : Nat} (hu : u ≤ 6) :
+    HasTypeB (fun k => k ≤ 8) bud env 1 (fun i => ([u] : List Nat).getD i 0) []
+      vMyIdVal vMyIdTy := by
+  let v := fun i => ([u] : List Nat).getD i 0
+  have hS : HasTypeB (fun k => k ≤ 8) bud env 1 v [] (.sort (.param 0))
+      (.sort (.succ (.param 0))) :=
+    .sortDF Nat.zero_lt_one Nat.zero_lt_one (VLevel.equiv_refl _)
+      (by simp only [VLevel.eval, v, List.getD_cons_zero]; omega)
+  have hB0 : HasTypeB (fun k => k ≤ 8) bud env 1 v [.sort (.param 0)] (.bvar 0)
+      (.sort (.param 0)) := by
+    have h0 : VLookup [.sort (.param 0)] 0 ((VExpr.sort (.param 0)).liftN 1 0) := .zero
+    simpa [HasTypeB, VExpr.liftN] using
+      IsDefEqB.bvar (InBound := fun k => k ≤ 8) (bud := bud) (env := env) (U := 1) (v := v) h0
+  have hInner : HasTypeB (fun k => k ≤ 8) bud env 1 v [.sort (.param 0)]
+      (.lam (.bvar 0) (.bvar 0)) (.forallE (.bvar 0) (.bvar 1)) := by
+    have hbv : HasTypeB (fun k => k ≤ 8) bud env 1 v [.bvar 0, .sort (.param 0)]
+        (.bvar 0) (.bvar 1) := by
+      have h0 : VLookup [.bvar 0, .sort (.param 0)] 0 ((VExpr.bvar 0).liftN 1 0) := .zero
+      simpa [HasTypeB, VExpr.liftN] using
+        IsDefEqB.bvar (InBound := fun k => k ≤ 8) (bud := bud) (env := env) (U := 1) (v := v) h0
+    exact .lamDF (by simp only [VLevel.eval, v, List.getD_cons_zero]; omega) hB0 hbv
+  exact .lamDF (by simp only [VLevel.eval, List.getD_cons_zero]; omega) hS hInner
+
+/-- Machine-checked inhabitation of BOTH `SfZeroAlgBetaSafeMeta` AND `SfZeroAlgMetaInput`
+(with `DepthModel` `boundedHierarchy8`!) on concrete non-empty `envMyIdOnly` / `lkenvMyIdOnly` /
+`budMyIdOnly` at `Sort 0..8` (`u ≤ 6` headroom-guarded, universe-polymorphic `def myId.{u}`),
+discharging ALL 25/27 non-Church-Rosser fields + `6/8` of `WhnfRecSpineMetaCastB` with `0`
+hypotheses! -/
+private theorem wit_myId_meta_inputs :
+    ∃ (M : VName → List Nat → boundedHierarchy8.Val),
+      ∀ (v : Nat → Nat),
+        PiDomTransferCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False) v →
+        (∀ {U Γ e A B w},
+          HasTypeCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False)
+            U v Γ e (.forallE A B) →
+          HasTypeCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False)
+            U v Γ e (.sort w) → False) →
+        SfZeroAlgBetaSafeMeta (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly
+          (fun _ _ _ _ _ _ => False) lkenvMyIdOnly v ∧
+        (CastBTypeTo13 (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False) v →
+         StrengthenLcUninh (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False)
+           lkenvMyIdOnly v →
+         SfZeroAlgMetaInput (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly lkenvMyIdOnly v
+           boundedHierarchy8 M) := by
+  let oc := fun (_ : VName) (_ _ _ _ _ : Nat) => False
+  have hIB : InBoundWf (fun k => k ≤ 8) := ⟨by decide, by decide, fun h12 h2 => Nat.le_trans h12 h2⟩
+  have hTyWf : vMyIdTy.WF 1 0 := by
+    simp [vMyIdTy, VExpr.WF, VExpr.LevelWF, VExpr.ClosedN, VLevel.WF]
+  have hValWf : vMyIdVal.WF 1 0 := by
+    simp [vMyIdVal, VExpr.WF, VExpr.LevelWF, VExpr.ClosedN, VLevel.WF]
+  have hResp : RespectsStdHooks (.defn vNameMyId 1 vMyIdTy vMyIdVal) := by
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (intro hm; simp only [declDeclaredNames, List.mem_singleton] at hm)
+    · exact absurd hm.symm (VName.mkStr1_ne_of_ne (by decide))
+    · exact absurd hm.symm (VName.mkStr1_ne_of_ne (by decide))
+    · exact absurd hm.symm (VName.mkStr1_ne_of_ne (by decide))
+    · exact absurd hm.symm (VName.mkStr1_ne_of_ne (by decide))
+    · exact absurd hm.symm (VName.mkStr1_ne_mkStr2 "myId" "Quot" "mk")
+    · exact absurd hm.symm (VName.mkStr1_ne_of_ne (by decide))
+  have hIdValOk : ∀ us, us.length = 1 →
+      (budMyIdOnly.okConst vNameMyId us ∨ budMyIdOnly.okDefEq vMyIdDf us) →
+      HasTypeB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty 1 (fun i => us.getD i 0) []
+        vMyIdVal vMyIdTy := by
+    intro us hlen hor
+    cases us with
+    | nil => cases hlen
+    | cons u rest =>
+      have hr : rest = [] := List.eq_nil_of_length_eq_zero (Nat.succ.inj hlen)
+      subst hr
+      have hu : u ≤ 6 := by rcases hor with ⟨_, h⟩ | ⟨_, h⟩ <;> simpa using h
+      exact wit_myId_hasTypeB hu
+  have hC0 : ∀ c us, c ≠ vNameMyId → budMyIdOnly.okConst c us → VBudget.empty.okConst c us :=
+    fun _ _ hne ⟨hEq, _⟩ => absurd hEq hne
+  have hD0 : ∀ df us, df ≠ vMyIdDf → budMyIdOnly.okDefEq df us → VBudget.empty.okDefEq df us :=
+    fun _ _ hne ⟨hEq, _⟩ => absurd hEq hne
+  have hocId : (fun I np ni nf nrecs curIdx =>
+      False ∨ DeclOneCtorField (.defn vNameMyId 1 vMyIdTy vMyIdVal) I np ni nf nrecs curIdx) =
+      oc := by funext _ _ _ _ _ _; simp [DeclOneCtorField, oc]
+  have hwfCast : WFStd3CastB (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly oc :=
+    hocId ▸ WFStd3CastB.decl (WFStd3CastB.empty rfl (fun _ _ h => h))
+      (.defn rfl hResp hTyWf hValWf rfl rfl rfl (fun _ _ h => h) hC0 hD0 hD0
+        (fun us hlen hor => isDefEqB_to_castB (hIdValOk us hlen hor))
+        (fun us hlen hok => hIdValOk us hlen (Or.inr hok)))
+  have hFindEq : ∀ nm ci, lkenvMyIdOnly.find? nm = some ci →
+      nm = lkNmMyId ∧ ci = lkMyIdEntry.2 := fun nm ci hf => by
+    simp only [LkEnv.find?, lkenvMyIdOnly, List.find?] at hf
+    by_cases h : (lkMyIdEntry.1 == nm) = true
+    · rw [h] at hf; simp only [Option.map_some, Option.some.injEq] at hf
+      exact ⟨(beq_iff_eq.mp h).symm, hf.symm⟩
+    · rw [Bool.eq_false_iff.mpr h] at hf; cases hf
+  have hCI : envMyIdOnly.constants vNameMyId = some ⟨1, vMyIdTy⟩ := by
+    simp [envMyIdOnly, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw]
+  have hLvU : lkLevelToVLevel [lkNmU] (.param lkNmU) = some (.param 0) := by
+    simp [lkLevelToVLevel, lkLookupParamIdx]
+  have hTrCast : TrEnvCastB (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly oc
+      lkenvMyIdOnly :=
+    ⟨hwfCast, fun nm ci hf => by
+      obtain ⟨rfl, rfl⟩ := hFindEq nm ci hf
+      exact ⟨⟨1, vMyIdTy⟩, by dsimp only [lkNmMyId]; rw [lkNameToVName_lkStrName1]; exact hCI,
+        List.Pairwise.cons (fun _ h => nomatch h) .nil, rfl,
+        .forallE (.sort hLvU) (.forallE (.bvar rfl) (.bvar rfl))⟩,
+     fun h => Bool.noConfusion h,
+     fun nm dv hfd _ => by
+      unfold LkEnv.findDefn? at hfd
+      cases hfl : lkenvMyIdOnly.find? nm with
+      | none => rw [hfl] at hfd; cases hfd
+      | some ci =>
+        rw [hfl] at hfd; obtain ⟨rfl, rfl⟩ := hFindEq _ _ hfl; injection hfd with hdv; subst hdv
+        exact ⟨⟨1, vMyIdTy⟩, vMyIdVal,
+          by dsimp only [lkNmMyId]; rw [lkNameToVName_lkStrName1]; exact hCI,
+          .lam (.sort hLvU) (.lam (.bvar rfl) (.bvar rfl)),
+          by dsimp only [lkNmMyId]; rw [lkNameToVName_lkStrName1]; exact Or.inr rfl⟩⟩
+  have hIdTy13 : Spec.VEnv.empty.HasType 1 [] vMyIdTy
+      (.sort (.imax (.succ (.param 0)) (.param 0))) := by
+    have hS : Spec.VEnv.empty.HasType 1 [] (.sort (.param 0)) (.sort (.succ (.param 0))) :=
+      .sortDF Nat.zero_lt_one Nat.zero_lt_one (VLevel.equiv_refl _)
+    have hB0 : Spec.VEnv.empty.HasType 1 [.sort (.param 0)] (.bvar 0) (.sort (.param 0)) := by
+      have h0 : VLookup [.sort (.param 0)] 0 ((VExpr.sort (.param 0)).liftN 1 0) := .zero
+      simpa [Spec.VEnv.HasType, VExpr.liftN] using
+        Spec.VEnv.IsDefEq.bvar (env := Spec.VEnv.empty) (U := 1) h0
+    have hB1 : Spec.VEnv.empty.HasType 1 [.bvar 0, .sort (.param 0)] (.bvar 1)
+        (.sort (.param 0)) := by
+      have h0 : VLookup [.bvar 0, .sort (.param 0)] 1 ((VExpr.sort (.param 0)).liftN 2 0) :=
+        .succ .zero
+      simpa [Spec.VEnv.HasType, VExpr.liftN] using
+        Spec.VEnv.IsDefEq.bvar (env := Spec.VEnv.empty) (U := 1) h0
+    have hEqL : Spec.VEnv.empty.IsDefEq 1 [.sort (.param 0)]
+        (.sort (.imax (.param 0) (.param 0))) (.sort (.param 0))
+        (.sort (.succ (.imax (.param 0) (.param 0)))) :=
+      .sortDF ⟨Nat.zero_lt_one, Nat.zero_lt_one⟩ Nat.zero_lt_one
+        (fun w => by dsimp only [VLevel.eval]; by_cases h : w 0 = 0 <;> simp [h])
+    have hIn : Spec.VEnv.empty.HasType 1 [.sort (.param 0)] (.forallE (.bvar 0) (.bvar 1))
+        (.sort (.param 0)) :=
+      .defeq hEqL (.forallEDF hB0 hB1)
+    exact .forallEDF hS hIn
+  have hWF13 : envMyIdOnly.WF := .decl .empty (.defn rfl hIdTy13
+    (wit_myId_hasTypeB (bud := VBudget.empty) (env := Spec.VEnv.empty) (u := 0)
+      (by decide)).toIsDefEq hTyWf hValWf)
+  have hTrEnv' : TrEnv' lkenvMyIdOnly envMyIdOnly := by
+    refine ⟨hWF13, fun nm ci hf => ?_, (fun h => Bool.noConfusion h), fun nm dv hfd hsafe => ?_⟩
+    · obtain ⟨rfl, rfl⟩ := hFindEq nm ci hf
+      exact ⟨⟨1, vMyIdTy⟩, by dsimp only [lkNmMyId]; rw [lkNameToVName_lkStrName1]; exact hCI,
+        List.Pairwise.cons (fun _ h => nomatch h) .nil, rfl,
+        .forallE (.sort hLvU) (.forallE (.bvar rfl) (.bvar rfl)),
+        ⟨_, hIdTy13.mono_env ⟨(fun _ _ h => by cases h), (fun _ h => False.elim h)⟩⟩⟩
+    · obtain ⟨vc, val', hvc, htrVal, hdf⟩ := hTrCast.defns_tr nm dv hfd hsafe
+      have hEx := Spec.VEnv.IsDefEq.extra (U := vc.uvars) (Γ := []) hdf
+        (by simp [VLevel.params]) (VLevel.params_wf vc.uvars)
+      have hwfD := hwfCast.closed.2 _ hdf
+      rw [wit_vExpr_instL_params hwfD.1.1, wit_vExpr_instL_params hwfD.2.1.1,
+          wit_vExpr_instL_params hwfD.2.2.1] at hEx
+      exact ⟨vc, val', hvc, htrVal, hEx⟩
+  have hDfEq : ∀ df, envMyIdOnly.defeqs df → df = vMyIdDf := fun df hd => by
+    rcases hd with hd | rfl; exact False.elim hd; rfl
+  have hPi : DefEqsPiInvCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc := fun df _ hd _ _ => by
+    have heq := hDfEq df hd; subst heq
+    exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+  have hApp : DefEqsAppInvCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc := fun df _ hd _ _ => by
+    have heq := hDfEq df hd; subst heq
+    exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+  have hConst : DefEqsConstInvB budMyIdOnly envMyIdOnly := fun df us hd hlen hok => by
+    have heq := hDfEq df hd; subst heq
+    refine ⟨fun c ls h => ?_, (fun _ _ h => by cases h)⟩
+    injection h with hc hls; subst hc; subst hls
+    have hmap : ([VLevel.param 0] : List VLevel).map (VLevel.eval fun i => us.getD i 0) = us := by
+      cases us with | nil => cases hlen | cons u r =>
+        have hr := List.eq_nil_of_length_eq_zero (Nat.succ.inj hlen); subst hr
+        simp [VLevel.eval]
+    exact ⟨⟨1, vMyIdTy⟩, hCI, rfl, hmap ▸ hok.2 |> fun hu => ⟨rfl, hu⟩⟩
+  have hSort : DefEqsSortInvCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly := fun df _ hd _ _ => by
+    have heq := hDfEq df hd; subst heq
+    exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+  have hLam : DefEqsLamInvCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc :=
+    fun df us hd hlen hok => by
+      have heq := hDfEq df hd; subst heq
+      refine ⟨(fun _ _ h => by cases h), fun A b h => ?_⟩
+      injection h with hA hb; subst hA; subst hb
+      have hu : us.getD 0 0 ≤ 6 := hok.2
+      let v0 := fun i => us.getD i 0
+      have hS : HasTypeCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc 1 v0 []
+          (.sort (.param 0)) (.sort (.succ (.param 0))) :=
+        .sortDF Nat.zero_lt_one Nat.zero_lt_one (VLevel.equiv_refl _)
+          (by dsimp [VLevel.eval, v0]; omega)
+      have hB0 : HasTypeCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc 1 v0
+          [.sort (.param 0)] (.bvar 0) (.sort (.param 0)) := by
+        have h0 : VLookup [.sort (.param 0)] 0 ((VExpr.sort (.param 0)).liftN 1 0) := .zero
+        simpa [HasTypeCastB, VExpr.liftN] using
+          IsDefEqCastB.bvar (InBound := fun k => k ≤ 8) (bud := budMyIdOnly) (env := envMyIdOnly)
+            (oneCtor := oc) (U := 1) (v := v0) h0
+      have hbv : HasTypeCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc 1 v0
+          [.bvar 0, .sort (.param 0)] (.bvar 0) (.bvar 1) := by
+        have h0 : VLookup [.bvar 0, .sort (.param 0)] 0 ((VExpr.bvar 0).liftN 1 0) := .zero
+        simpa [HasTypeCastB, VExpr.liftN] using
+          IsDefEqCastB.bvar (InBound := fun k => k ≤ 8) (bud := budMyIdOnly) (env := envMyIdOnly)
+            (oneCtor := oc) (U := 1) (v := v0) h0
+      exact ⟨.succ (.param 0), .forallE (.bvar 0) (.bvar 1), by dsimp [VLevel.eval, v0]; omega,
+        hS, .lamDF (by dsimp [VLevel.eval, v0]; omega) hB0 hbv⟩
+  have hQNone : envMyIdOnly.constants vNameQuot = none := by
+    have hne : vNameQuot ≠ vNameMyId := VName.mkStr1_ne_of_ne (by decide)
+    simp [envMyIdOnly, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, Spec.VEnv.empty, hne]
+  have hNoConst : ∀ {c : VName}, c ≠ vNameMyId → envMyIdOnly.constants c = none := fun hne => by
+    simp [envMyIdOnly, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, Spec.VEnv.empty, hne]
+  let M_id : VName → List Nat → boundedHierarchy8.Val :=
+    fun c us => if c = vNameMyId then
+        UnivMetaCicDepth.dEval boundedHierarchy8 (fun _ _ => dDefault boundedHierarchy8)
+          (fun i => us.getD i 0) [] vMyIdVal
+      else dDefault boundedHierarchy8
+  have hDModel : DEnvModel boundedHierarchy8 budMyIdOnly envMyIdOnly M_id :=
+    dEnvModel_addDefn boundedHierarchy8 (bud := VBudget.empty) (bud' := budMyIdOnly)
+      (env := Spec.VEnv.empty) (nm := vNameMyId) (uvars := 1) (ty := vMyIdTy) (val := vMyIdVal)
+      ⟨(fun _ _ h => nomatch h), (fun _ h => False.elim h)⟩
+      ⟨(fun _ _ h => nomatch h), (fun _ h => False.elim h)⟩
+      (dEnvModel_empty boundedHierarchy8 VBudget.empty) rfl
+      (by simp [vMyIdTy, VExpr.hasConst]) (by simp [vMyIdVal, VExpr.hasConst])
+      hC0 hD0 (fun us hlen hor => isDefEqB_to_castB (hIdValOk us hlen hor))
+  refine ⟨M_id, fun v hPiTr hPiSort => ?_⟩
+  have hIndNone : ∀ {I} {decl : VInductDecl} {d : Nat} {hd : d < decl.types.length},
+      (decl.types[d]'hd).name = I →
+      envMyIdOnly.constants I = some ⟨decl.uvars, decl.indTypeExpr (decl.types[d]'hd)⟩ → False := by
+    intro I decl d hd hnm hEq
+    by_cases hI : I = vNameMyId
+    · subst hI; rw [hCI] at hEq; injection hEq with hc
+      have hTyEq : vMyIdTy = decl.indTypeExpr (decl.types[d]'hd) := (VConstant.mk.inj hc).2
+      have hSortRet : ∀ (tele : List VExpr) (u : VLevel),
+          VExpr.foralls tele (.sort u) ≠ vMyIdTy := by
+        intro tele u hF
+        cases tele with
+        | nil => cases hF
+        | cons a rest =>
+          simp only [VExpr.foralls, List.foldr_cons, vMyIdTy] at hF
+          injection hF with _ hF1
+          cases rest with
+          | nil => cases hF1
+          | cons b rest2 =>
+            simp only [List.foldr_cons] at hF1
+            injection hF1 with _ hF2
+            cases rest2 with
+            | nil => cases hF2
+            | cons _ _ => simp only [List.foldr_cons] at hF2; cases hF2
+      exact hSortRet _ _ (by simpa [VInductDecl.indTypeExpr] using hTyEq.symm)
+    · rw [hNoConst hI] at hEq; cases hEq
+  have hSpine : WhnfRecSpineMetaCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly oc
+      lkenvMyIdOnly v :=
+    { pi_dom_transfer := hPiTr
+      lam_inv := fun h => isDefEqCastB_lam_inv hwfCast.closed hLam (fun h' => nomatch h') h
+      pi_sort_disj := fun h1 h2 => hPiSort h1 h2
+      pi_ind_disj := fun ⟨_, _, _, hnm, hEq⟩ _ _ => hIndNone hnm hEq
+      sort_ind_disj := fun ⟨_, _, _, hnm, hEq⟩ _ => hIndNone hnm hEq
+      quot_inj := fun hq _ _ _ _ _ _ => by have h1 := hq.1; rw [hQNone] at h1; cases h1
+      ind_inj := fun _ hEq _ _ _ _ _ _ _ _ => False.elim (hIndNone rfl hEq)
+      eta_trProj_bridge := fun hf => False.elim (by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci) }
+  have hBase : SfZeroAlgBetaSafeMeta (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly oc
+      lkenvMyIdOnly v :=
+    { hIB := hIB
+      htrEnv := hTrCast
+      hPi := hPi
+      hApp := hApp
+      hConst := hConst
+      hSort := hSort
+      hnm := fun _ _ _ _ hf => False.elim (by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci)
+      hQSync := fun hq => False.elim (by have h1 := hq.1; rw [hQNone] at h1; cases h1)
+      hEtaBud := fun decl it df _ hts heta hdf _ => False.elim (by
+        have heq := hDfEq df hdf; subst heq
+        unfold VInductDecl.structEtaDefEq? at heta
+        cases hE : (decl.isNonRecStruct && decl.largeElim) <;> simp [hE, hts] at heta
+        cases hcs : it.ctors with
+        | nil => simp [hcs] at heta
+        | cons c rest =>
+          cases rest with
+          | cons _ _ => simp [hcs] at heta
+          | nil =>
+            simp [hcs] at heta
+            have hLhs := congrArg VDefEq.lhs heta
+            have hNotConst : ∀ ts, VExpr.lams ts (.bvar 0) ≠ .const vNameMyId [.param 0] := by
+              intro ts; cases ts <;> simp [VExpr.lams]
+            exact hNotConst _ hLhs)
+      hNatOps :=
+        { nat_binop_closed0 := fun _ _ hM _ hok => False.elim (by
+            rcases hM with (⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ |
+              ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩) | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+              exact VName.mkStr2_ne_mkStr1 _ _ _ (by
+                simpa [lkNameToVName_lkStrName2, vNameMyId] using hok.1))
+          nat_pred_closed0 := fun _ _ hM _ hok => False.elim (by
+            rcases hM with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+              exact VName.mkStr2_ne_mkStr1 _ _ _ (by
+                simpa [lkNameToVName_lkStrName2, vNameMyId] using hok.1)) }
+      hRecWf :=
+        { rec_idx_lt := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+          rec_lparams_len_lt := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+          rec_rule_rhs_reduced := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+          rec_rule_rhs_noProjNoLet := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+          ctor_nfields_lt := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+          induct_corr := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+          ctor_in_induct := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+          rec_corr := fun hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci }
+      hProjAr := fun _ hf => False.elim (by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci)
+      hSpine := hSpine
+      hKLink := fun hf => False.elim (by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci)
+      hNoEtaEnv := fun {decl df} hall heta => by
+        have hdf : envMyIdOnly.defeqs df := hall df (by
+          simp [VInductDecl.allDefEqs, Option.mem_toList, heta])
+        have heq := hDfEq df hdf; subst heq
+        unfold VInductDecl.structEtaDefEq? at heta
+        cases hE : (decl.isNonRecStruct && decl.largeElim) <;> simp [hE] at heta
+        cases hts : decl.types with
+        | nil => simp [hts] at heta
+        | cons it rest =>
+          cases rest with
+          | cons _ _ => simp [hts] at heta
+          | nil =>
+            simp [hts] at heta
+            cases hcs : it.ctors with
+            | nil => simp [hcs] at heta
+            | cons c rest2 =>
+              cases rest2 with
+              | cons _ _ => simp [hcs] at heta
+              | nil =>
+                simp [hcs] at heta
+                have hLhs := congrArg VDefEq.lhs heta
+                have hNotConst : ∀ ts, VExpr.lams ts (.bvar 0) ≠ .const vNameMyId [.param 0] := by
+                  intro ts; cases ts <;> simp [VExpr.lams]
+                exact hNotConst _ hLhs }
+  refine ⟨hBase, fun h13 hUninh =>
+    { base := hBase
+      hLam := hLam
+      hDefnBud := fun nm uv val ty us hdf hok => by
+        have heq := hDfEq _ hdf; rw [heq]; exact ⟨rfl, hok.2⟩
+      hTrEnv' := hTrEnv'
+      hSafe := fun nm dv hfd => by
+        unfold LkEnv.findDefn? at hfd
+        cases hfl : lkenvMyIdOnly.find? nm with
+        | none => rw [hfl] at hfd; cases hfd
+        | some ci =>
+          rw [hfl] at hfd; obtain ⟨_, rfl⟩ := hFindEq _ _ hfl
+          injection hfd with hdv; subst hdv; rfl
+      hLit :=
+        ⟨fun h => False.elim (h.elim
+            (fun h1 => h1 (hNoConst (VName.mkStr1_ne_of_ne (by decide))))
+            (fun h2 => h2.elim
+              (fun h3 => h3 (hNoConst (VName.mkStr2_ne_mkStr1 "Nat" "zero" "myId")))
+              (fun h4 => h4 (hNoConst (VName.mkStr2_ne_mkStr1 "Nat" "succ" "myId"))))),
+         fun h => False.elim (h (hNoConst (VName.mkStr1_ne_of_ne (by decide)))),
+         fun _ hc => by
+           have hneBT : vNameBoolTrue ≠ vNameMyId := VName.mkStr2_ne_mkStr1 "Bool" "true" "myId"
+           rw [hNoConst hneBT] at hc; cases hc⟩
+      hSuccArg := nat_succ_arg_ty_of_absent hwfCast.closed hApp hConst (fun h => nomatch h)
+        (hNoConst (VName.mkStr2_ne_mkStr1 "Nat" "succ" "myId"))
+      hNoLP := fun _ _ hf => by
+        obtain ⟨_, hci⟩ := hFindEq _ _ hf; injection hci with hdv; subst hdv; trivial
+      hnoEta := fun _ _ hf => by obtain ⟨_, hci⟩ := hFindEq _ _ hf; cases hci
+      hDModel := hDModel
+      h13 := h13
+      hUninh := hUninh }⟩
+
+/-- Polymorphic (`Sort 0..8` AND unbounded `InBound := fun _ => True`!) inhabitation of BOTH
+`SfZeroAlgBetaSafeMeta` AND `SfZeroAlgMetaInput` on `VEnv.empty` / `lkEnvEmpty` / `VBudget.top`,
+discharging ALL 25/27 non-Church-Rosser fields + `6/8` of `WhnfRecSpineMetaCastB` with `0`
+hypotheses! -/
+private theorem wit_empty_meta_inputs {InBound : Nat → Prop} (hIB : InBoundWf InBound)
+    (Hsem : SemHierarchy InBound) (v : Nat → Nat)
+    (hPiTr : PiDomTransferCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) v)
+    (hPiSort : ∀ {U Γ e A B w},
+      HasTypeCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+        U v Γ e (.forallE A B) →
+      HasTypeCastB InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+        U v Γ e (.sort w) → False) :
+    SfZeroAlgBetaSafeMeta InBound VBudget.top VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+      lkEnvEmpty v ∧
+    (CastBTypeTo13 InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) v →
+     StrengthenLcUninh InBound VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) lkEnvEmpty v →
+     SfZeroAlgMetaInput InBound VBudget.top VBudget.top VEnv.empty lkEnvEmpty v Hsem
+       (fun _ _ => dDefault Hsem)) := by
+  let oc := fun (_ : VName) (_ _ _ _ _ : Nat) => False
+  have hwf : WFStd3CastB InBound VBudget.top VBudget.top VEnv.empty oc :=
+    WFStd3CastB.empty rfl (fun _ _ h => h)
+  have hTrCast : TrEnvCastB InBound VBudget.top VBudget.top VEnv.empty oc lkEnvEmpty :=
+    ⟨hwf, fun _ _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf, fun h => Bool.noConfusion h,
+     fun _ _ hf _ => by simp [LkEnv.findDefn?, LkEnv.find?, lkEnvEmpty] at hf⟩
+  have hLam : DefEqsLamInvCastB InBound VBudget.top VEnv.empty oc := fun _ _ hd => False.elim hd
+  have hSpine : WhnfRecSpineMetaCastB InBound VBudget.top VEnv.empty oc lkEnvEmpty v :=
+    { pi_dom_transfer := hPiTr
+      lam_inv := fun h => isDefEqCastB_lam_inv hwf.closed hLam (fun h' => nomatch h') h
+      pi_sort_disj := fun h1 h2 => hPiSort h1 h2
+      pi_ind_disj := fun ⟨_, _, _, _, hEq⟩ _ _ => by cases hEq
+      sort_ind_disj := fun ⟨_, _, _, _, hEq⟩ _ => by cases hEq
+      quot_inj := fun hq _ _ _ _ _ _ => by cases hq.1
+      ind_inj := fun _ hEq _ _ _ _ _ _ _ _ => by cases hEq
+      eta_trProj_bridge := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf }
+  have hBase : SfZeroAlgBetaSafeMeta InBound VBudget.top VBudget.top VEnv.empty oc lkEnvEmpty v :=
+    { hIB := hIB
+      htrEnv := hTrCast
+      hPi := fun _ _ hd => False.elim hd
+      hApp := fun _ _ hd => False.elim hd
+      hConst := fun _ _ hd => False.elim hd
+      hSort := fun _ _ hd => False.elim hd
+      hnm := fun _ _ _ _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+      hQSync := fun hq => by cases hq.1
+      hEtaBud := fun _ _ _ _ _ _ hd => False.elim hd
+      hNatOps :=
+        { nat_binop_closed0 := fun _ _ _ hne _ => False.elim (hne rfl)
+          nat_pred_closed0 := fun _ _ _ hne _ => False.elim (hne rfl) }
+      hRecWf :=
+        { rec_idx_lt := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+          rec_lparams_len_lt := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+          rec_rule_rhs_reduced := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+          rec_rule_rhs_noProjNoLet := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+          ctor_nfields_lt := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+          induct_corr := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+          ctor_in_induct := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+          rec_corr := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf }
+      hProjAr := fun _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+      hSpine := hSpine
+      hKLink := fun hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+      hNoEtaEnv := fun {decl df} hall heta =>
+        False.elim (hall df (by simp [VInductDecl.allDefEqs, Option.mem_toList, heta])) }
+  refine ⟨hBase, fun h13 hUninh =>
+    { base := hBase
+      hLam := hLam
+      hDefnBud := fun _ _ _ _ _ hd => False.elim hd
+      hTrEnv' := ⟨.empty, fun _ _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf,
+        fun h => Bool.noConfusion h,
+        fun _ _ hf _ => by simp [LkEnv.findDefn?, LkEnv.find?, lkEnvEmpty] at hf⟩
+      hSafe := fun _ _ hf => by simp [LkEnv.findDefn?, LkEnv.find?, lkEnvEmpty] at hf
+      hLit := ⟨fun h => False.elim (h.elim (· rfl) (·.elim (· rfl) (· rfl))),
+               fun h => False.elim (h rfl), fun _ hc => by cases hc⟩
+      hSuccArg := nat_succ_arg_ty_of_absent hwf.closed (fun _ _ hd => False.elim hd)
+        (fun _ _ hd => False.elim hd) (fun h => nomatch h) rfl
+      hNoLP := fun _ _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+      hnoEta := fun _ _ hf => by simp [LkEnv.find?, lkEnvEmpty] at hf
+      hDModel := dEnvModel_empty Hsem VBudget.top
+      h13 := h13
+      hUninh := hUninh }⟩
+
 public section
 
-/-! ## 1. Concrete `0`-Hypothesis 4-Layer All-Compiled Execution Witness (`isForall = false`!) -/
+/-! ## 1. Concrete `0`-Hypothesis 5-Layer All-Compiled Execution Witness (`isForall = false`!) -/
 
-/-- **Concrete `0`-Hypothesis 4-Layer Compiled C0 Witness (`sfZeroAlg_concrete_allLayers_zero_hyp`,
+/-- **Concrete `0`-Hypothesis 5-Layer Compiled C0 Witness (`sfZeroAlg_concrete_allLayers_zero_hyp`,
 `isForall = false`!):**
-Proves `sfFullCompiledTcEnv_sound` (`1,214` entries / `614` unique compiled functions, `0` mocks,
+Proves `sfFullCompiledTcEnv_sound` (`1,225` entries / `614` unique compiled functions, `0` mocks,
 `0` shadowing!), `sfFullCompiledTcEnv_disjoint_fullRec` (`0` overlap with `102`-fn cyclic
-`lkTcFullRecMod`), `sfAlgAllTargets_mem_lkSfFullMod` (`23/23` targets `∈ lkSfFullMod.fns`), AND
-executes **ALL 4 compiled layers (`SF-D3` + `AlgNatRec` + `AlgExpr` + `AlgLctx`)** on **ONE SHARED
-concrete finite `Mem 64`** `m0` inside ONE zero-shadowing **`Γ := sfFullCompiledTcEnv
+`lkTcFullRecMod`), `sfAlgAll25Targets_mem_lkSfFullMod` (`25/25` targets `∈ lkSfFullMod.fns`), AND
+executes **ALL 5 compiled layers (`SF-D3` + `AlgNatRec` + `AlgExpr` + `AlgLctx` + `AlgLevel`)** on
+**ONE SHARED concrete finite `Mem 64`** `m0` inside ONE zero-shadowing **`Γ := sfFullCompiledTcEnv
 sfMissCodeSpecEnv`** (`0` `Γrem`!)! -/
 theorem sfZeroAlg_concrete_allLayers_zero_hyp :
     let Γ := sfFullCompiledTcEnv sfMissCodeSpecEnv
-    -- (0) Closed zero-mock soundness + fullRec disjointness + 23/23 lkSfFullMod membership
+    -- (0) Closed zero-mock soundness + fullRec disjointness + 25/25 lkSfFullMod membership
     (∀ ro nm as bs xs m Q X, Γ nm as bs xs m Q X →
       ∃ f ∈ sfFullCompiledTcMod.fns, f.name = nm ∧ ∃ (has : f.as = as) (hrs : f.rs = bs),
         Func.wpRoInd ro Γ sfMissCodeSpecEnv f.body (has ▸ xs) m (fun r m' => Q (hrs ▸ r) m') X) ∧
@@ -527,12 +1006,26 @@ theorem sfZeroAlg_concrete_allLayers_zero_hyp :
 
 /-- **Concrete `0`-Hypothesis Joint Meta1 + Meta2 + C0 Witness (`sfZeroAlg_meta_c0_joint_zero_hyp`,
 `isForall = false`!):**
-Simultaneously inhabits EVERY Meta1, Meta2, `DepthModel`, `BetaSafe`, `budNat7`, unbounded
-`VBudget.top`, and concrete `5`-object `SfAssemblyInvH` + `SfZeroAlgStructExt` + `SfZeroAlgRemExt`
-+ `TcLowerCicInvH` + `21/21 TcLowerDeepBetaSafeInvH` (`0` `BetaOneSoundCastB`!) +
-`TcDefEqStructCastBLowerH` + `TcLowerDefEqDeltaPartCastH` layer on zero-shadowing `sfFullTcExtEnv`
-with **ZERO hypotheses** and **ZERO `→ False` smuggling**, together with our candid `0`-hypothesis
-sharpness obstructions! -/
+1. **(A)** Meta1 + `DepthModel` at `Sort 0..8` (`envBoolId`/`budBoolId`).
+2. **(B)** Meta2 at `Sort 0..8` (`envNat`/`budNat8`), headroom-7 `budNat7`, and unbounded
+   `VBudget.top`.
+3. **(C)** Explicit machine-checked inhabitation of BOTH `SfZeroAlgBetaSafeMeta` AND
+   `SfZeroAlgMetaInput` (with `DepthModel` `DEnvModel`!) on concrete non-empty `envMyIdOnly` /
+   `budMyIdOnly` at `Sort 0..8` (`boundedHierarchy8`), AND on `VEnv.empty` / `VBudget.top` at BOTH
+   `Sort 0..8` and unbounded (`∀ H : SemHierarchy (fun _ => True)`)!
+4. **(D)** Real compiled **`Γrem := bot` (`0` `Γtop`!)** discharges on the concrete `5`-object
+   `m0`: `15/15` `TcDeltaLowerOpsCastH` + `5/5` `TcLowerDefEqDeltaPartCastH` on `SfAssemblyInvHExt`
+   + `sfFullCompiledTcEnv`, ALL `25/25` `sfZeroAlg_all25_certified`, AND live `Γrem := bot`
+   executions of the 4 verbatim `AlgNatRec` WHNF discharges (`getRecRuleFor_ok`, `isCtorApp_ok`,
+   `isQuotName_ok`, `exprToNatVal_ok`) inside `sfFullTcExtEnv _ Γbot`!
+5. **(E)** Explicitly-labeled **abstract `Γtop` structural-wiring witness** (matching `SF-E1`'s
+   `witTopAlgEnv` & `Meta2`'s `nv_betaSafe_bundle_zero_hyp`): `14`-field `SfZeroAlgWhnfRemExt` /
+   `SfZeroAlgRemExt`, `TcLowerCicInvH`, `WhnfRecSpineMetaCastB`-free `21/21`
+   `TcLowerDeepBetaSafeInvH` (via `sfZeroAlg_tcLowerDeepBetaSafeInvH_of_rules`!),
+   `TcDefEqStructCastBLowerH`, and `TcLowerDefEqDeltaPartCastH` on `SfAssemblyInvH`.
+6. **(F)** Candid `0`-hypothesis sharpness obstructions (`obstruct_lctxScopeExtPosH_fv_union`,
+   `obstruct_lamInv_natRec_sort8`, `obstruct_exprMkApp_appNumArgs_ceiling`,
+   `obstruct_levelMkIMax_size_ceiling`)! -/
 theorem sfZeroAlg_meta_c0_joint_zero_hyp :
     -- (A) Meta1 + DepthModel at Sort 0..8 (`Bool + myId`)
     (WFStd3CastB (fun k => k ≤ 8) budBoolId budBoolId envBoolId (fun _ _ _ _ _ _ => False) ∧
@@ -555,11 +1048,61 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
      TrEnvCastB (fun _ => True) VBudget.top VBudget.top envNat (fun _ _ _ _ _ _ => False)
        lkenvNatEqQuot ∧
      DefEqsLamInvCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False)) ∧
-    -- (C) Concrete `5`-object `m0` `SfAssemblyInvH` + `SfZeroAlgStructExt` + `SfZeroAlgRemExt` +
-    -- `TcLowerCicInvH` + `21/21 TcLowerDeepBetaSafeInvH` (`0` `BetaOneSoundCastB`!) +
-    -- `TcDefEqStructCastBLowerH` + `TcLowerDefEqDeltaPartCastH` on zero-shadowing `sfFullTcExtEnv`!
+    -- (C) Explicit machine-checked inhabitation of `SfZeroAlgBetaSafeMeta` & `SfZeroAlgMetaInput`
+    -- on concrete non-empty `envMyIdOnly`/`budMyIdOnly` (`Sort 0..8`) AND `VEnv.empty`
+    -- (BOTH `Sort 0..8` AND unbounded `InBound := fun _ => True`!)
+    ((∃ M : VName → List Nat → boundedHierarchy8.Val,
+       ∀ (v : Nat → Nat),
+         PiDomTransferCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False) v →
+         (∀ {U Γ e A B w},
+           HasTypeCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False)
+             U v Γ e (.forallE A B) →
+           HasTypeCastB (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False)
+             U v Γ e (.sort w) → False) →
+         SfZeroAlgBetaSafeMeta (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly
+           (fun _ _ _ _ _ _ => False) lkenvMyIdOnly v ∧
+         (CastBTypeTo13 (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False) v →
+          StrengthenLcUninh (fun k => k ≤ 8) budMyIdOnly envMyIdOnly (fun _ _ _ _ _ _ => False)
+            lkenvMyIdOnly v →
+          SfZeroAlgMetaInput (fun k => k ≤ 8) budMyIdOnly budMyIdOnly envMyIdOnly lkenvMyIdOnly v
+            boundedHierarchy8 M)) ∧
+     (∀ (v : Nat → Nat),
+       PiDomTransferCastB (fun k => k ≤ 8) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) v →
+       (∀ {U Γ e A B w},
+         HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+           U v Γ e (.forallE A B) →
+         HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+           U v Γ e (.sort w) → False) →
+       SfZeroAlgBetaSafeMeta (fun k => k ≤ 8) VBudget.top VBudget.top VEnv.empty
+         (fun _ _ _ _ _ _ => False) lkEnvEmpty v ∧
+       (CastBTypeTo13 (fun k => k ≤ 8) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) v →
+        StrengthenLcUninh (fun k => k ≤ 8) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+          lkEnvEmpty v →
+        SfZeroAlgMetaInput (fun k => k ≤ 8) VBudget.top VBudget.top VEnv.empty lkEnvEmpty v
+          boundedHierarchy8 (fun _ _ => dDefault boundedHierarchy8))) ∧
+     (∀ (Hsem : SemHierarchy (fun _ => True)) (v : Nat → Nat),
+       PiDomTransferCastB (fun _ => True) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) v →
+       (∀ {U Γ e A B w},
+         HasTypeCastB (fun _ => True) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+           U v Γ e (.forallE A B) →
+         HasTypeCastB (fun _ => True) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+           U v Γ e (.sort w) → False) →
+       SfZeroAlgBetaSafeMeta (fun _ => True) VBudget.top VBudget.top VEnv.empty
+         (fun _ _ _ _ _ _ => False) lkEnvEmpty v ∧
+       (CastBTypeTo13 (fun _ => True) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False) v →
+        StrengthenLcUninh (fun _ => True) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+          lkEnvEmpty v →
+        SfZeroAlgMetaInput (fun _ => True) VBudget.top VBudget.top VEnv.empty lkEnvEmpty v Hsem
+          (fun _ _ => dDefault Hsem)))) ∧
+    -- (D) Real compiled `Γrem := bot` (ZERO `Γtop`!) on concrete `5`-object `m0`:
+    -- `15/15 TcDeltaLowerOpsCastH` + `5/5 TcLowerDefEqDeltaPartCastH` on `SfAssemblyInvHExt` +
+    -- `sfFullCompiledTcEnv`, `25/25` `SfZeroAlgStructExt`, AND the 4 verbatim `AlgNatRec` WHNF
+    -- discharges executed directly inside `sfFullTcExtEnv _ Γbot`!
+    -- (E) Explicitly-labeled abstract `Γtop` structural-wiring witness (matching `SF-E1`
+    -- `witTopAlgEnv` & `Meta2` `nv_betaSafe_bundle_zero_hyp`) on the same `m0`!
     (∃ (budC : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-       (pLp : BitVec 64) (H : LkHeapMap) (m0 : Mem 64) (Γrem : Env),
+       (pNm pLp pSort : BitVec 64) (H : LkHeapMap) (m0 : Mem 64) (Γtop : Env),
+       let Γbot : Env := fun _ _ _ _ _ _ _ => False
        let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
            (fun _ => True) :=
          { base :=
@@ -568,34 +1111,71 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
                rtNe := by decide, tc8Ne := by decide }
            R_env := rcUnit pLp
            envPNe := by decide }
+       -- (D1) Real compiled `Γrem := bot` (ZERO `Γtop`!) state + `15/15` + `5/5` DefEqDelta + 4
+       -- verbatim `AlgNatRec` WHNF discharges
        SfAssemblyInvH cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0 ∧
+       SfAssemblyInvHExt cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0 ∧
        SfZeroAlgStructExt cfg sfMissCodeSpecEnv ∧
-       SfZeroAlgRemExt cfg sfMissCodeSpecEnv Γrem ∧
+       TcDeltaLowerOpsCastH SfAssemblyFrame sfuWitRt 0#64 sfuWitSt sfuWitTc
+         (SfAssemblyInvHExt cfg sfMissCodeSpecEnv) (sfFullCompiledTcEnv sfMissCodeSpecEnv) ∧
+       (TcLowerCicInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
+          (fun _ => True) sfuWitRt 0#64 sfuWitSt sfuWitTc
+          (SfAssemblyInvHExt cfg sfMissCodeSpecEnv) 16 (sfFullCompiledTcEnv sfMissCodeSpecEnv) →
+        TcLowerDefEqDeltaPartCastH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
+          (fun _ => 0) (fun _ => True) sfuWitRt sfuWitTc
+          (SfAssemblyInvHExt cfg sfMissCodeSpecEnv) (sfFullCompiledTcEnv sfMissCodeSpecEnv)) ∧
+       sfFullTcExtEnv sfMissCodeSpecEnv Γbot "lk_tc_is_constructor_app" [i64, i64] [i32]
+         (sfuWitTc, pSort, ()) m0
+         (fun (r, ()) m' => ∃ H', BorrowStepH (HeapReach H (LkLiveObjAtH H)) H H' ∧
+           SfAssemblyInvH cfg sfMissCodeSpecEnv H' ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m' ∧
+           r = 0#32)
+         (fun _ _ _ _ => False) ∧
+       sfFullTcExtEnv sfMissCodeSpecEnv Γbot "lk_tc_is_quot_name" [i64] [i32] (pNm, ()) m0
+         (fun (r, ()) m' => m' = m0 ∧ r ≠ 1#32 ∧ r ≠ 2#32 ∧ r ≠ 3#32) (fun _ _ _ _ => False) ∧
+       sfFullTcExtEnv sfMissCodeSpecEnv Γbot "lk_expr_to_nat_val" [i64] [i64] (pSort, ()) m0
+         (fun (val, ()) m' => val = 0#64 ∧ m' = m0) (fun _ _ _ _ => False) ∧
+       (∀ H1 S1 Fr1 Δ1 lps1 k1 rvP rv maj majE m1 (Q1 : Post [i64]),
+         SfAssemblyInvH cfg sfMissCodeSpecEnv H1 Fr1 Δ1 lps1 k1 m1 → LiveFootprint H1 S1 →
+         UnivTcWhnfDeepWpBase.LiveRecValIn H1 rvP rv → LiveExprIn H1 maj majE →
+         (∀ rP H' m', BorrowStepH S1 H1 H' →
+           SfAssemblyInvH cfg sfMissCodeSpecEnv H' Fr1 Δ1 lps1 k1 m' →
+           (rP ≠ 0#64 → ∃ rV us args, UnivTcWhnfDeepWpBase.LiveRecRuleIn H' rP rV ∧
+             rV ∈ rv.rules ∧ HeapReach H' (fun p => p = rvP) rP ∧
+             majE = lkMkAppSpine (.const rV.ctor us) args) → Q1 (rP, ()) m') →
+         sfFullTcExtEnv sfMissCodeSpecEnv Γbot "lk_tc_get_rec_rule_for" [i64, i64, i64] [i64]
+           (sfuWitTc, rvP, maj, ()) m1 Q1 (fun _ _ _ _ => False)) ∧
+       -- (E1) Abstract `Γtop` structural-wiring witness (matching `SF-E1` & `Meta2`)
+       SfZeroAlgRemExt cfg sfMissCodeSpecEnv Γtop ∧
        TcLowerCicInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty (fun _ => 0)
          (fun _ => True) sfuWitRt 0#64 sfuWitSt sfuWitTc (SfAssemblyInvH cfg sfMissCodeSpecEnv) 16
-         (sfFullTcExtEnv sfMissCodeSpecEnv Γrem) ∧
+         (sfFullTcExtEnv sfMissCodeSpecEnv Γtop) ∧
        TcLowerDeepBetaSafeInvH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
          (fun _ => 0) (fun _ => True) sfuWitRt 0#64 sfuWitSt sfuWitTc
-         (SfAssemblyInvH cfg sfMissCodeSpecEnv) (sfFullTcExtEnv sfMissCodeSpecEnv Γrem) ∧
+         (SfAssemblyInvH cfg sfMissCodeSpecEnv) (sfFullTcExtEnv sfMissCodeSpecEnv Γtop) ∧
        TcDefEqStructCastBLowerH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
          (fun _ => 0) sfuWitTc sfuWitRt sfuWitSt 0#64 sfuWitEnvP
          (SfAssemblyInvH cfg sfMissCodeSpecEnv) sfAssemblyFrameOps
-         (sfFullTcExtEnv sfMissCodeSpecEnv Γrem) ∧
+         (sfFullTcExtEnv sfMissCodeSpecEnv Γtop) ∧
        TcLowerDefEqDeltaPartCastH SfAssemblyFrame (fun k => k ≤ 8) budC VEnv.empty oc lkEnvEmpty
          (fun _ => 0) (fun _ => True) sfuWitRt sfuWitTc (SfAssemblyInvH cfg sfMissCodeSpecEnv)
-         (sfFullTcExtEnv sfMissCodeSpecEnv Γrem)) ∧
-    -- (D) Candid `0`-hypothesis sharpness obstructions (Audit Facts 1 & 5)!
+         (sfFullTcExtEnv sfMissCodeSpecEnv Γtop)) ∧
+    -- (F) Candid `0`-hypothesis sharpness obstructions (Audit Facts 1 & 5 + `SfAssemblyHeapWf`)!
     ((∃ (H H' : LkHeapMap) (S : BitVec 64 → Prop) (cur cur' dp fv fidp ngPfx : BitVec 64),
         LkLctxPushGeom H H' cur cur' dp fv fidp ngPfx ∧
         LkLctxScopeExtPosH H' S cur cur' ∧
         ¬ LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur') ∧
-     (¬ DefEqsLamInvCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False))) := by
+     (¬ DefEqsLamInvCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False)) ∧
+     (∃ fE : LkExpr, Core.ProofsCoreAlgReplace.lkExprAppNumArgs fE < 2 ^ 61 ∧
+       ¬ (Core.ProofsCoreAlgReplace.lkExprAppNumArgs (.app fE (.sort .zero)) < 2 ^ 61)) ∧
+     (∃ uE vE : LkLevel, Core.ProofsCoreAlgLevel.lkLevelSize uE < 2 ^ 60 ∧
+       Core.ProofsCoreAlgLevel.lkLevelSize vE < 2 ^ 60 ∧
+       ¬ (Core.ProofsCoreAlgLevel.lkLevelSize (LkLevel.mkIMax uE vE) < 2 ^ 60))) := by
   have hM1 := nv_all_meta_boolId_sort8
   have hM2a := nv_natEqQuot_env_stack_zero_hyp
   have hM2b := nv_natEqQuot_headroom7_lamInv_zero_hyp
   have hM2c := nv_natEqQuot_unbounded_whnfRec_bridge_zero_hyp
-  obtain ⟨_, pLp, _, _, H, m0, hMeta, _, _, _, _, _, _, _, hInvA, _, _, _, _, _, _⟩ :=
-    sfAsmWit_nonempty_5obj_inv_top
+  obtain ⟨pNm, pLp, pSort, _, H, m0, hMeta, hLiveNm, _, hLiveSort, _, _, _, _, hInvA, _, _, _, _,
+    _, _⟩ := sfAsmWit_nonempty_5obj_inv_top
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   let Γtop : Env := fun _ _ _ _ _ _ _ => True
   let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty (fun _ => 0)
@@ -606,6 +1186,52 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
           rtNe := by decide, tc8Ne := by decide }
       R_env := rcUnit pLp
       envPNe := by decide }
+  have hInvExt : SfAssemblyInvHExt cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty []
+      100 m0 := sfAssemblyInvH_to_ext (lkExtFramed_empty emp) hInvA
+  have hfpH : LiveFootprint H (HeapReach H (LkLiveObjAtH H)) :=
+    liveFootprint_reach (sfAssemblyInvH_to_noDangling hInvA) (fun _ h => h)
+  -- Real compiled `Γrem := bot` (ZERO `Γtop`!) executions of the 4 verbatim `AlgNatRec` discharges
+  have hBotCtor : sfFullTcExtEnv sfMissCodeSpecEnv (fun _ _ _ _ _ _ _ => False)
+      "lk_tc_is_constructor_app" [i64, i64] [i32] (sfuWitTc, pSort, ()) m0
+      (fun (r, ()) m' => ∃ H', BorrowStepH (HeapReach H (LkLiveObjAtH H)) H H' ∧
+        SfAssemblyInvH cfg sfMissCodeSpecEnv H' ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m' ∧
+        r = 0#32)
+      (fun _ _ _ _ => False) :=
+    (sfZeroAlg_isCtorApp_ok hInvA hfpH hLiveSort fun r H' m' hbr hm' hne =>
+      ⟨H', hbr, hm', by
+        by_cases hr0 : r = 0#32
+        · exact hr0
+        · obtain ⟨_, _, _, _, _, hfind⟩ := hne hr0
+          simp [LkEnv.find?, lkEnvEmpty] at hfind⟩).elim Or.inl (Or.inr ∘ Or.inl)
+  have hBotQuot : sfFullTcExtEnv sfMissCodeSpecEnv (fun _ _ _ _ _ _ _ => False)
+      "lk_tc_is_quot_name" [i64] [i32] (pNm, ()) m0
+      (fun (r, ()) m' => m' = m0 ∧ r ≠ 1#32 ∧ r ≠ 2#32 ∧ r ≠ 3#32) (fun _ _ _ _ => False) :=
+    (sfZeroAlg_isQuotName_ok hInvA hLiveNm fun r h1 h2 h3 =>
+      ⟨rfl, (fun e => by have h := h1 e; cases h),
+       (fun e => by have h := h2 e; cases h),
+       (fun e => by have h := h3 e; cases h)⟩).elim Or.inl (Or.inr ∘ Or.inl)
+  have hBotNat : sfFullTcExtEnv sfMissCodeSpecEnv (fun _ _ _ _ _ _ _ => False)
+      "lk_expr_to_nat_val" [i64] [i64] (pSort, ()) m0
+      (fun (val, ()) m' => val = 0#64 ∧ m' = m0) (fun _ _ _ _ => False) :=
+    (sfZeroAlg_exprToNatVal_ok hInvA hLiveSort fun val hval => ⟨by
+      by_cases hv0 : val = 0#64
+      · exact hv0
+      · obtain ⟨n, _, _, htr⟩ := hval hv0
+        have heq := htr (.sort .zero) (.sort rfl)
+        cases n <;> simp [trNatLit, vNatZero] at heq, rfl⟩).elim Or.inl (Or.inr ∘ Or.inl)
+  have hBotRec : ∀ H1 S1 Fr1 Δ1 lps1 k1 rvP rv maj majE m1 (Q1 : Post [i64]),
+      SfAssemblyInvH cfg sfMissCodeSpecEnv H1 Fr1 Δ1 lps1 k1 m1 → LiveFootprint H1 S1 →
+      UnivTcWhnfDeepWpBase.LiveRecValIn H1 rvP rv → LiveExprIn H1 maj majE →
+      (∀ rP H' m', BorrowStepH S1 H1 H' →
+        SfAssemblyInvH cfg sfMissCodeSpecEnv H' Fr1 Δ1 lps1 k1 m' →
+        (rP ≠ 0#64 → ∃ rV us args, UnivTcWhnfDeepWpBase.LiveRecRuleIn H' rP rV ∧
+          rV ∈ rv.rules ∧ HeapReach H' (fun p => p = rvP) rP ∧
+          majE = lkMkAppSpine (.const rV.ctor us) args) → Q1 (rP, ()) m') →
+      sfFullTcExtEnv sfMissCodeSpecEnv (fun _ _ _ _ _ _ _ => False) "lk_tc_get_rec_rule_for"
+        [i64, i64, i64] [i64] (sfuWitTc, rvP, maj, ()) m1 Q1 (fun _ _ _ _ => False) :=
+    fun _ _ _ _ _ _ _ _ _ _ _ _ hm1 hfp1 hrv1 hmaj1 hQ1 =>
+      (sfZeroAlg_getRecRuleFor_ok hm1 hfp1 hrv1 hmaj1 hQ1).elim Or.inl (Or.inr ∘ Or.inl)
+  -- Abstract `Γtop` structural-wiring witness helpers (matching `SF-E1` & `Meta2`)
   have hst : ∀ {H0 Fr Δ lps k m}, SfAssemblyInvH cfg sfMissCodeSpecEnv H0 Fr Δ lps k m →
       (∃ R1, (cell64 sfuWitTc sfuWitSt ⋆ R1) m) ∧
       (∃ R2, (cell64 (sfuWitSt + 8#64) 0#64 ⋆ R2) m) :=
@@ -674,8 +1300,6 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
         by intros; exact Or.inr (Or.inr trivial), by intros; exact Or.inr (Or.inr trivial),
         by intros; exact Or.inr (Or.inr trivial), by intros; exact Or.inr (Or.inr trivial),
         by intros; exact Or.inr (Or.inr trivial), by intros; exact Or.inr (Or.inr trivial),
-        by intros; exact Or.inr (Or.inr trivial), by intros; exact Or.inr (Or.inr trivial),
-        by intros; exact Or.inr (Or.inr trivial), by intros; exact Or.inr (Or.inr trivial),
         by intros; exact Or.inr (Or.inr trivial), by intros; exact Or.inr (Or.inr trivial)⟩
       hInfPart := hInfTop
       haS := ⟨by intros; exact Or.inr (Or.inr trivial), by intros; exact Or.inr (Or.inr trivial),
@@ -690,9 +1314,8 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
         by intros; exact Or.inr (Or.inr trivial)⟩ }
   have hCicTop := sfAssembly_tcLowerCicInvH_of_compiled cfg sfMissCodeSpecEnv
     (envOr (sfAlgAllCompiledEnv sfMissCodeSpecEnv) Γtop) hMeta hRemTop.hrc
-  have hWhnfTop := sfAssembly_tcLowerDeepWhnfPart_of_compiled cfg sfMissCodeSpecEnv
-    (envOr (sfAlgAllCompiledEnv sfMissCodeSpecEnv) Γtop) hMeta.castMeta
-    (whnfRecCicRulesCastB_empty hMeta.castMeta) hCicTop hRemTop.haW
+  have hBetaSafeTop := sfZeroAlg_tcLowerDeepBetaSafeInvH_of_rules cfg sfMissCodeSpecEnv Γtop
+    hMeta.castMeta (whnfRecCicRulesCastB_empty hMeta.castMeta) hCicTop hRemTop.haW hInfTop
   have hDeqTop := sfAssembly_defEqStructLowerH_of_compiled cfg sfMissCodeSpecEnv
     (envOr (sfAlgAllCompiledEnv sfMissCodeSpecEnv) Γtop) hCicTop hRemTop.haS
   have hDeltaMeta : TcDeltaCastMeta (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty :=
@@ -706,14 +1329,25 @@ theorem sfZeroAlg_meta_c0_joint_zero_hyp :
     (envOr (sfAlgAllCompiledEnv sfMissCodeSpecEnv) Γtop) hDeltaMeta hCicTop hRemTop.haD
   obtain ⟨Ho, Ho', So, cu, cu', dpo, fvo, fido, ngo, _, _, _, _, _, _, _, hGo, hPoso, hNoo⟩ :=
     obstruct_lctxScopeExtPosH_fv_union
+  obtain ⟨fE0, hf1, hf2, _⟩ := obstruct_exprMkApp_appNumArgs_ceiling
+  obtain ⟨uE0, vE0, _, _, hu1, hv1, _, him1⟩ := obstruct_levelMkIMax_size_ceiling
   exact
     ⟨⟨hM1.1, hM1.2.1, hM1.2.2.2.1, hM1.2.2.2.2.1, hM1.2.2.2.2.2.2.2.1, hM1.2.2.2.2.2.2.2.2.1⟩,
      ⟨hM2a.1, hM2a.2.2.2.2.2.1, hM2a.2.2.2.2.2.2.1, hM2b.2.2.2.1, hM2c.1, hM2c.2.2.1⟩,
-     ⟨VBudget.top, oc, pLp, H, m0, Γtop, hInvA,
-      sfZeroAlg_structExt_of_fullEnv cfg sfMissCodeSpecEnv,
-      hRemTop, hCicTop, ⟨hInfTop, hWhnfTop⟩, hDeqTop, hDelTop⟩,
+     ⟨wit_myId_meta_inputs,
+      fun v h1 h2 => wit_empty_meta_inputs
+        ⟨by decide, by decide, fun h12 h2 => Nat.le_trans h12 h2⟩ boundedHierarchy8 v h1 h2,
+      fun Hsem v h1 h2 =>
+        wit_empty_meta_inputs ⟨trivial, trivial, fun _ _ => trivial⟩ Hsem v h1 h2⟩,
+     ⟨VBudget.top, oc, pNm, pLp, pSort, H, m0, Γtop,
+      hInvA, hInvExt, sfZeroAlg_structExt_of_fullEnv cfg sfMissCodeSpecEnv,
+      sfZeroAlg_tcDeltaLowerOpsCastH_of_compiled cfg sfMissCodeSpecEnv,
+      fun hcic => sfZeroAlg_tcLowerDefEqDeltaPart_of_compiled cfg sfMissCodeSpecEnv hDeltaMeta hcic,
+      hBotCtor, hBotQuot, hBotNat, hBotRec,
+      hRemTop, hCicTop, hBetaSafeTop, hDeqTop, hDelTop⟩,
      ⟨⟨Ho, Ho', So, cu, cu', dpo, fvo, fido, ngo, hGo, hPoso, hNoo⟩,
-      (obstruct_lamInv_natRec_sort8 budNat8 (fun _ _ h => h)).1⟩⟩
+      (obstruct_lamInv_natRec_sort8 budNat8 (fun _ _ h => h)).1,
+      ⟨fE0, hf1, hf2⟩, ⟨uE0, vE0, hu1, hv1, him1⟩⟩⟩
 
 end
 

@@ -18,11 +18,11 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E4 Zero-Algebraic DefEq & LocalCtx: Audit Fact 1, All `5/5` LocalCtx Externs, & `23/23`
-Bundle (`SingleFile/UnivTcZeroAlgDefEq`)
+# Wave-E4 Zero-Algebraic DefEq & LocalCtx: Audit Fact 1, All `5/5` LocalCtx + `2/2` Level Externs,
+& `25/25` Bundle (`SingleFile/UnivTcZeroAlgDefEq`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
-`#assert_std3` on 100% of public declarations, `0` `sorry`) completion of ALL **`23/23`** merged
+`#assert_std3` on 100% of public declarations, `0` `sorry`) completion of ALL **`25/25`** merged
 Wave-E3 real-C0 algebraic externs inside zero-shadowing `sfFullCompiledTcEnv Ψ` (**`0` `Γrem`**!):
 
 1. **Critical Audit Fact 1 (`SF-E3-AlgLctx-Aud`) — Exact `LkLctxScopeExtPosH` Boundary**:
@@ -35,20 +35,26 @@ Wave-E3 real-C0 algebraic externs inside zero-shadowing `sfFullCompiledTcEnv Ψ`
      => S p ∨ p = fv)) cur cur'`** (because `fv` (`rc = 1`) and `dp` (`rc = 1`, inside `cur'`)
      share `fidp` (`rc = 2`), so dropping `[fv, cur']` frees `fidp ∈ HeapReach H' (S ∪ {fv})`!).
 2. **All `5/5` `AlgLctx` Real-C0 Discharges on `SfAssemblyLctxCoreH` (`0` `Γrem`!)**:
-   - Target 19/23: `sfZeroAlg_validateFvars_ok` & `sfZeroAlg_validateFvars_u64Vec_ok`.
-   - Target 20/23: `sfZeroAlg_mkCdeclFresh_ok` (yielding `LkLctxPushGeom`, `LkLctxScopeExtPosH H'
+   - Target 19/25: `sfZeroAlg_validateFvars_ok` & `sfZeroAlg_validateFvars_u64Vec_ok`.
+   - Target 20/25: `sfZeroAlg_mkCdeclFresh_ok` (yielding `LkLctxPushGeom`, `LkLctxScopeExtPosH H'
      S`, `BorrowStepH`, `FreshOwnedH`, `LctxPushOwnedC`).
-   - Target 21/23: `sfZeroAlg_mkLdeclFresh_ok` (exact let-decl mirror).
-   - Target 22/23: `sfZeroAlg_mkPiLam_fast_ok` / `sfZeroAlg_mkPiLet_fast_ok` (`0` extra callee
-     hyps on `LkExprBindFastOk`) + `sfZeroAlg_mkPiLam_gen_ok` / `sfZeroAlg_mkPiLet_gen_ok`
-     (parameterized by `LkAlgExprBindCallees`, Audit Fact 4).
-   - Target 23/23: `sfZeroAlg_lctxMkLambda_fast_ok` (`0` extra callee hyps on `LkExprBindFastOk`) +
-     `sfZeroAlg_lctxMkLambda_gen_ok` (Audit Fact 4).
-3. **Exact Real-C0 `SfZeroAlgStructExt` Boundary & Complete `23/23` Master Bundle**:
-   - `SfZeroAlgStructExt`: cleanly distinguishes the exact real-C0 `LkLctxScopeExtPosH H' S`
-     contract from `SF-E1`'s over-wide `HeapReach H' (S ∪ {fv})` scope.
-   - `SfZeroAlg23CompiledBundle` & `sfZeroAlg23CompiledBundle_of_fullEnv`: certifies ALL `23/23`
-     merged real-C0 externs directly inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!).
+   - Target 21/25: `sfZeroAlg_mkLdeclFresh_ok` (exact let-decl mirror).
+   - Target 22/25: `sfZeroAlg_mkPiLam_fast_ok` / `sfZeroAlg_mkPiLet_fast_ok` (`0` extra callee
+     hyps on `LkExprBindFastOk`, Audit Fact 4).
+   - Target 23/25: `sfZeroAlg_lctxMkLambda_fast_ok` (`0` extra callee hyps on `LkExprBindFastOk`) +
+     `sfZeroAlg_lctxMkLambda_gen_wp` (parameterized by `LkAlgExprBindCallees`, Audit Fact 4).
+3. **Exact Real-C0 `SfZeroAlgStructExt` Boundary, `2/2` `AlgLevel` + `15/15` `DefEqDelta`, &
+   Complete `25/25` Master Certificate**:
+   - `SfZeroAlgStructExt` & `sfZeroAlg_structExt_of_fullEnv`: cleanly distinguishes the exact
+     real-C0 `LkLctxScopeExtPosH H' S` contract from `SF-E1`'s over-wide `HeapReach H' (S ∪ {fv})`
+     scope.
+   - Targets 24–25/25 (`SF-E3-AlgLevel`): `sfZeroAlg_levelEquiv_ok`, `sfZeroAlg_levelListEquiv_ok`,
+     `sfZeroAlg_tcDeltaLowerOpsCastH_of_compiled` (`15/15` `TcDeltaLowerOpsCastH`, `0` `hcic`!),
+     and `sfZeroAlg_tcLowerDefEqDeltaPart_of_compiled` (`5/5` `TcLowerDefEqDeltaPartCastH`, `0`
+     mocks!).
+   - `sfZeroAlg_all25_certified` & `sfZeroAlg_all23_certified`: directly certify ALL `7` `AlgNatRec`
+     + `11` `AlgExpr` + `5` `AlgLctx` + `2` `AlgLevel` `.Has` specs inside `sfFullCompiledTcEnv Ψ`
+     (`0` `Γrem`!).
 -/
 
 set_option autoImplicit false
@@ -755,7 +761,7 @@ theorem SfAssemblyLctxCoreH.to_core {InBound bud env oc lkenv v okV cfg Ψ fvSt 
     ⟨hwf, hnd, htc, hmpz, hmpzB, hcs0, hEq.symm ▸ hrc, hEq.symm ▸ hRlive⟩,
     hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hng, hmem⟩, hp⟩
 
-/-- **Target 19/23 (`lk_lctx_validate_fvars`):** read-only real compiled C0 discharge on
+/-- **Target 19/25 (`lk_lctx_validate_fvars`):** read-only real compiled C0 discharge on
 `SfAssemblyLctxCoreH` inside `sfFullCompiledTcEnv Ψ` (`0` extra hyps, `0` `Γrem`!). -/
 theorem sfZeroAlg_validateFvars_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt ng H R} {Fr : SfAssemblyFrame}
@@ -774,7 +780,7 @@ theorem sfZeroAlg_validateFvars_ok {InBound bud env oc lkenv v okV}
       (cfg.base.tc + 8#64, num, fvars, ()) m Q (fun _ _ _ _ => False) :=
   (sfFullCompiledTcEnv_algLctx Ψ).2.2.1 _ _ _ _ (sfa_validateFvars_ok hm.1 hnum hQ)
 
-/-- **Target 19/23 (`lk_lctx_validate_fvars`, `u64VecMem` form):** direct `u64VecMem` discharge
+/-- **Target 19/25 (`lk_lctx_validate_fvars`, `u64VecMem` form):** direct `u64VecMem` discharge
 inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_validateFvars_u64Vec_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt ng H R A P hpPin Δ lps k m}
@@ -791,7 +797,7 @@ theorem sfZeroAlg_validateFvars_u64Vec_ok {InBound bud env oc lkenv v okV}
       (cfg.base.tc + 8#64, fs, fd, ()) m Q (fun _ _ _ _ => False) :=
   (sfFullCompiledTcEnv_algLctx Ψ).2.2.1 _ _ _ _ (sfa_validateFvars_u64Vec_ok hm.1 hrel hQ)
 
-/-- **Target 20/23 (`lk_lctx_mk_cdecl_fresh`):** real compiled C0 discharge directly in
+/-- **Target 20/25 (`lk_lctx_mk_cdecl_fresh`):** real compiled C0 discharge directly in
 `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), yielding **`LkLctxPushGeom`**, **`LkLctxScopeExtPosH H' S`**
 (Audit Fact 1!), `BorrowStepH`, `FreshOwnedH`, `LctxPushOwnedC`, AND updated `SfAssemblyLctxCoreH`!
 -/
@@ -843,7 +849,7 @@ theorem sfZeroAlg_mkCdeclFresh_ok {InBound bud env oc lkenv v okV}
   exact ⟨head, head', dp, idxp, fidp, ngPfx, idx, hG, hBor, hSc, hPos, hFrFv, hPush,
     ⟨hInv', fun _ h => by cases h⟩, hCH, hCD, hIdx, hFid, hBn', hD', hFv', hFr, hAvoid⟩
 
-/-- **Target 21/23 (`lk_lctx_mk_ldecl_fresh`):** real compiled C0 discharge directly in
+/-- **Target 21/25 (`lk_lctx_mk_ldecl_fresh`):** real compiled C0 discharge directly in
 `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), yielding **`LkLctxPushGeom`**, **`LkLctxScopeExtPosH H' S`**
 (Audit Fact 1!), `BorrowStepH`, `FreshOwnedH`, `LctxPushOwnedC`, AND updated `SfAssemblyLctxCoreH`!
 -/
@@ -900,7 +906,7 @@ theorem sfZeroAlg_mkLdeclFresh_ok {InBound bud env oc lkenv v okV}
   exact ⟨head, head', dp, idxp, fidp, ngPfx, idx, hG, hBor, hSc, hPos, hFrFv, hPush,
     ⟨hInv', fun _ h => by cases h⟩, hCH, hCD, hIdx, hFid, hLn', hTy', hVal', hFv', hFr, hAvoid⟩
 
-/-- **Target 22a/23 (`lk_lctx_mk_pi` Lam, `0` extra callee hyps on `LkExprBindFastOk`, Audit Fact
+/-- **Target 22a/25 (`lk_lctx_mk_pi` Lam, `0` extra callee hyps on `LkExprBindFastOk`, Audit Fact
 4!):** executes directly inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_mkPiLam_fast_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
@@ -938,7 +944,7 @@ theorem sfZeroAlg_mkPiLam_fast_ok {InBound bud env oc lkenv v okV}
     (sfa_mkPiLam_ok (lkAlgExprBindCallees_fast cfg Ψ) hm.1 hlb hnd hr1 hdomR hdomBs hrel hfvReach
       fun res H' m' hle hm' hres => hQ res H' m' hle ⟨hm', fun _ h => by cases h⟩ hres)
 
-/-- **Target 22b/23 (`lk_lctx_mk_pi` Let, `0` extra callee hyps on `LkExprBindFastOk`, Audit Fact
+/-- **Target 22b/25 (`lk_lctx_mk_pi` Let, `0` extra callee hyps on `LkExprBindFastOk`, Audit Fact
 4!):** executes directly inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_mkPiLet_fast_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
@@ -977,7 +983,7 @@ theorem sfZeroAlg_mkPiLet_fast_ok {InBound bud env oc lkenv v okV}
     (sfa_mkPiLet_ok (lkAlgExprBindCallees_fast cfg Ψ) hm.1 hlb hnd hr1 hdomR hdomBs hrel hfvReach
       fun res H' m' hle hm' hres => hQ res H' m' hle ⟨hm', fun _ h => by cases h⟩ hres)
 
-/-- **Target 23/23 (`lk_lctx_mk_lambda`, `0` extra callee hyps on `LkExprBindFastOk`, Audit Fact
+/-- **Target 23/25 (`lk_lctx_mk_lambda`, `0` extra callee hyps on `LkExprBindFastOk`, Audit Fact
 4!):** executes directly inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), returning `TrExprS` (and
 full `denVOfHC` on `.proj`-free heaps) for `VExpr.lams doms r'`! -/
 theorem sfZeroAlg_lctxMkLambda_fast_ok {InBound bud env oc lkenv v okV}
@@ -1013,7 +1019,7 @@ theorem sfZeroAlg_lctxMkLambda_fast_ok {InBound bud env oc lkenv v okV}
       hrel hfvReach hpush hr hlc hdomR hdomAll htr
       fun lam H' m' hle hm' hres => hQ lam H' m' hle ⟨hm', fun _ h => by cases h⟩ hres)
 
-/-- **Target 22/23 + 23/23 General Callee Lift (`sfZeroAlg_lctxMkLambda_gen_wp`, Audit Fact 4!):**
+/-- **Target 22/25 + 23/25 General Callee Lift (`sfZeroAlg_lctxMkLambda_gen_wp`, Audit Fact 4!):**
 for general fvar-containing domains `Dom` supplied with `LkAlgExprBindCallees`, real compiled
 `lk_lctx_mk_lambda.body` executes directly on `SfAssemblyLctxCoreH`! -/
 theorem sfZeroAlg_lctxMkLambda_gen_wp (Γ : Env) {InBound bud env oc lkenv v okV}
@@ -1053,7 +1059,8 @@ theorem sfZeroAlg_lctxMkLambda_gen_wp (Γ : Env) {InBound bud env oc lkenv v okV
     (sfa_lctxMkLambda_defEq_ok hc hm.1 harr hnum0 hnum hfit hlen hrel hfvReach hpush hr hlc hdomR
       hdomAll htr fun lam H' m' hle hm' hres => hQ lam H' m' hle ⟨hm', fun _ h => by cases h⟩ hres)
 
-/-! ## 3. Exact Real-C0 `SfZeroAlgStructExt` Boundary & Complete `23/23` Master Bundle -/
+/-! ## 3. Exact Real-C0 `SfZeroAlgStructExt`, `2/2` `AlgLevel` + `15/15` `DefEqDelta`, & `25/25`
+Master Certificate -/
 
 /-- **Exact Real-C0 `SfZeroAlgStructExt` Boundary (Audit Fact 1!):**
 Refinement of `SF-E1`'s `SfAssemblyStructAlgExt.mkCdeclFresh_ok` replacing the provably-false
@@ -1092,9 +1099,8 @@ structure SfZeroAlgStructExt {InBound bud env oc lkenv v okV}
       (cfg.base.rt, cfg.base.tc + 8#64, cfg.base.st + 24#64, bnP, dP, biW, ()) m Q
       (fun _ _ _ _ => False)
 
-/-- **Complete `23/23` Real-C0 Compiled Algebraic Bundle (`SfZeroAlg23CompiledBundle`):**
-jointly certifies ALL `7` `AlgNatRec` + `11` `AlgExpr` + `5` `AlgLctx` = **`23/23`** merged
-Wave-E3 algebraic externs directly on zero-shadowing `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!)! -/
+/-- Direct real-C0 construction of `SfZeroAlgStructExt cfg Ψ` on zero-shadowing
+`sfFullCompiledTcEnv Ψ` (`0` `Γrem`, exact `LkLctxScopeExtPosH H' S`!). -/
 theorem sfZeroAlg_structExt_of_fullEnv {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) :
     SfZeroAlgStructExt cfg Ψ where
@@ -1139,6 +1145,51 @@ theorem sfZeroAlg_levelListEquiv_ok {InBound bud env oc lkenv v okV}
       (cfg.base.tc, tl, sl, ()) m Q (fun _ _ _ _ => False) :=
   Or.inr (Or.inr (sfAssemblyExt_levelListEquiv_ok hm h1 h2 hQ))
 
+/-- **Zero-Mock `15/15` `TcDeltaLowerOpsCastH` (`SF-D5b`)** directly on `SfAssemblyInvHExt` +
+zero-shadowing `sfFullCompiledTcEnv Ψ` (`0` `hcic`, `0` `Γrem`, `0` mocks!)! -/
+theorem sfZeroAlg_tcDeltaLowerOpsCastH_of_compiled {InBound bud env oc lkenv v okV}
+    (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) :
+    TcDeltaLowerOpsCastH SfAssemblyFrame cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc
+      (SfAssemblyInvHExt cfg Ψ) (sfFullCompiledTcEnv Ψ) :=
+  let h := sfAssemblyExt_tcDeltaLowerOpsCastH_of_compiled cfg Ψ
+  { inv_wf := h.inv_wf
+    inv_noDangling := h.inv_noDangling
+    inv_ptrs := h.inv_ptrs
+    ctorGet_const0 := fun _ _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.ctorGet_const0 _ _ _ _ _ _ _ _ _ _ hm he hQ))
+    ctorGet_const1 := fun _ _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.ctorGet_const1 _ _ _ _ _ _ _ _ _ _ hm he hQ))
+    ctorGet_fvar0 := fun _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.ctorGet_fvar0 _ _ _ _ _ _ _ _ _ hm he hQ))
+    ctorGet_proj0 := fun _ _ _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.ctorGet_proj0 _ _ _ _ _ _ _ _ _ _ _ hm he hQ))
+    ctorGet_proj1 := fun _ _ _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.ctorGet_proj1 _ _ _ _ _ _ _ _ _ _ _ hm he hQ))
+    ctorGet_proj2 := fun _ _ _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.ctorGet_proj2 _ _ _ _ _ _ _ _ _ _ _ hm he hQ))
+    tag_expr_ok := fun _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.tag_expr_ok _ _ _ _ _ _ _ _ _ hm he hQ))
+    nameEq_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ =>
+      Or.inr (Or.inr (h.nameEq_ok _ _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ))
+    natBeq_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ =>
+      Or.inr (Or.inr (h.natBeq_ok _ _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ))
+    levelListEquiv_ok := fun _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ =>
+      Or.inr (Or.inr (h.levelListEquiv_ok _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ))
+    getAppFn_ok := fun _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.getAppFn_ok _ _ _ _ _ _ _ _ _ hm he hQ))
+    isDelta_ok := fun _ _ _ _ _ _ _ _ _ hm he hQ =>
+      Or.inr (Or.inr (h.isDelta_ok _ _ _ _ _ _ _ _ _ hm he hQ))
+    cinfoName_ok := fun _ _ _ _ _ _ _ _ _ hm hc hQ =>
+      Or.inr (Or.inr (h.cinfoName_ok _ _ _ _ _ _ _ _ _ hm hc hQ))
+    cinfoHints_ok := fun _ _ _ _ _ _ _ _ _ hm hc hQ =>
+      Or.inr (Or.inr (h.cinfoHints_ok _ _ _ _ _ _ _ _ _ hm hc hQ))
+    rhCompare_ok := fun _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ =>
+      Or.inr (Or.inr (h.rhCompare_ok _ _ _ _ _ _ _ _ _ _ _ hm h1 h2 hQ))
+    rhIsRegular_ok := fun _ _ _ _ _ _ _ _ _ hm hr hQ =>
+      Or.inr (Or.inr (h.rhIsRegular_ok _ _ _ _ _ _ _ _ _ hm hr hQ))
+    psetContains_fail_ok := fun _ _ _ _ _ _ _ _ _ _ _ hm hpt h1 h2 hQ =>
+      Or.inr (Or.inr (h.psetContains_fail_ok _ _ _ _ _ _ _ _ _ _ _ hm hpt h1 h2 hQ)) }
+
 /-- **Zero-Mock `15/15` `TcDeltaLowerOpsCastH` + `5/5` `TcLowerDefEqDeltaPartCastH` (`SF-D5b`)**
 directly on `SfAssemblyInvHExt` + zero-shadowing `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` mocks!)!
 -/
@@ -1147,57 +1198,98 @@ theorem sfZeroAlg_tcLowerDefEqDeltaPart_of_compiled {InBound bud env oc lkenv v 
     (hdm : TcDeltaCastMeta InBound bud env oc lkenv)
     (hcic : UnivTcFullCicCic.TcLowerCicInvH SfAssemblyFrame InBound bud env oc lkenv v okV
       cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvHExt cfg Ψ) cfg.base.M
-      (sfAlgLevelCompiledEnv Ψ)) :
+      (sfFullCompiledTcEnv Ψ)) :
     TcLowerDefEqDeltaPartCastH SfAssemblyFrame InBound bud env oc lkenv v okV
-      cfg.base.rt cfg.base.tc (SfAssemblyInvHExt cfg Ψ) (sfFullCompiledTcEnv Ψ) := by
-  have h0 := sfAssemblyExt_tcLowerDefEqDeltaPart_of_compiled cfg Ψ hdm hcic
-  have hSub : ∀ {Γc}, TypeChecker.EngineWpFullCic2.ExtSub (sfFullCompiledTcEnv Ψ) Γc →
-      TypeChecker.EngineWpFullCic2.ExtSub (sfAlgLevelCompiledEnv Ψ) Γc :=
-    fun h ex hex xs m Q X hs => h ex hex xs m Q X (Or.inr (Or.inr hs))
-  exact
-    { const_after_delta_ok := fun hext => h0.const_after_delta_ok (hSub hext)
-      fvar_after_delta_ok := fun hext => h0.fvar_after_delta_ok (hSub hext)
-      proj_match_after_delta_ok := fun hext => h0.proj_match_after_delta_ok (hSub hext)
-      lazy_delta_step_realizes_with_sort := fun hext =>
-        h0.lazy_delta_step_realizes_with_sort (hSub hext)
-      lazy_delta_step_realizes_typed := fun hext => h0.lazy_delta_step_realizes_typed (hSub hext)
-      lazy_delta_proj_realizes := fun hext => h0.lazy_delta_proj_realizes (hSub hext)
-      try_unfold_proj_app_realizes := fun hext => h0.try_unfold_proj_app_realizes (hSub hext)
-      try_unfold_proj_app_sort_realizes := fun hext =>
-        h0.try_unfold_proj_app_sort_realizes (hSub hext) }
+      cfg.base.rt cfg.base.tc (SfAssemblyInvHExt cfg Ψ) (sfFullCompiledTcEnv Ψ) :=
+  tcLowerDefEqDeltaPartCastH_of_lower hdm (tcLowerCicDeltaCastOpsH_of_cicInvH hcic)
+    (sfZeroAlg_tcDeltaLowerOpsCastH_of_compiled cfg Ψ)
 
 /-- Master certificate proving ALL **`25/25`** merged real-C0 algebraic targets across ALL FOUR
 Wave-E3 algebraic tracks (`7` `AlgNatRec` + `11` `AlgExpr` + `5` `AlgLctx` + `2` `AlgLevel`) are:
 1. literally members of `lkSfFullMod.fns`,
 2. disjoint from all `102` cyclic `lkTcFullRecMod.fns`,
-3. `.Has`-discharged inside zero-shadowing `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` mocks!), AND
+3. ALL `7 + 11 + 5 (+ mk_binding) + 2` `.Has`-discharged inside zero-shadowing
+   `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` mocks!), AND
 4. backed by `SfZeroAlgStructExt` with exact `LkLctxScopeExtPosH H' S`! -/
 theorem sfZeroAlg_all25_certified {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) :
     (∀ f ∈ sfAlgAll25TargetFns, f ∈ lkSfFullMod.fns) ∧
     (∀ fn ∈ sfFullCompiledTcMod.fns, fn.name ∉ lkTcFullRecMod.fns.map Fn.name) ∧
+    ((sfFullCompiledTcEnv Ψ).Has "lk_nat_succ" UnivAlgNatRecWpMpzAdd.lkNatSuccViewSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_expr_to_nat_val"
+       UnivAlgNatRecWpNat.lkExprToNatValLiveSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_nat_lit_to_ctor"
+       UnivAlgNatRecWpNat.lkNatLitToCtorLiveSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_reduce_nat_binop"
+       UnivAlgNatRecWpNat.lkReduceNatBinopLiveSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_tc_get_rec_rule_for"
+       TypeChecker.EngineWpState2.lkTcGetRecRuleForSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_tc_is_constructor_app"
+       (TypeChecker.EngineWpState2.lkTcIsConstructorAppSpec lkSfEnvFindRtLocalSpec) ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_tc_is_quot_name"
+       TypeChecker.EngineWpState2.lkTcIsQuotNameSpec) ∧
     SfAlgExprUnifiedBundle (sfFullCompiledTcEnv Ψ) ∧
+    ((sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_cdecl_fresh" lkLctxMkCdeclFreshExtSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_ldecl_fresh" lkLctxMkLdeclFreshExtSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_validate_fvars" lkLctxValidateFvarsSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_binding"
+       (lkLctxMkBindingExtSpec lkExprAbstractFastSpec lkExprHasLooseBVarFastSpec
+         lkExprLowerLooseBVarsFastSpec) ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_pi"
+       (lkLctxMkPiExtSpec lkExprAbstractFastSpec lkExprHasLooseBVarFastSpec
+         lkExprLowerLooseBVarsFastSpec) ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_lambda"
+       (lkLctxMkLambdaExtSpec lkExprAbstractFastSpec lkExprHasLooseBVarFastSpec
+         lkExprLowerLooseBVarsFastSpec)) ∧
     (sfFullCompiledTcEnv Ψ).Has "lk_level_is_equivalent" lkLevelIsEquivalentTwoZoneSpec ∧
     (sfFullCompiledTcEnv Ψ).Has "lk_tc_level_list_equiv"
       (lkTcLevelListEquivSpec sfAlgLevelLevEqvSpec) ∧
     SfZeroAlgStructExt cfg Ψ :=
   let hL := sfFullCompiledTcEnv_algLevel Ψ
   ⟨sfAlgAll25Targets_mem_lkSfFullMod, sfFullCompiledTcEnv_disjoint_fullRec,
-   sfFullCompiledTcEnv_algExpr Ψ, hL.1, hL.2, sfZeroAlg_structExt_of_fullEnv cfg Ψ⟩
+   sfFullCompiledTcEnv_algNatRec Ψ, sfFullCompiledTcEnv_algExpr Ψ,
+   sfFullCompiledTcEnv_algLctx Ψ, hL.1, hL.2, sfZeroAlg_structExt_of_fullEnv cfg Ψ⟩
 
-/-- Summary certificate proving ALL `23/23` merged real-C0 algebraic targets are:
+/-- Summary certificate proving ALL `23/23` merged real-C0 NatRec/Expr/LocalCtx targets are:
 1. literally members of `lkSfFullMod.fns`,
 2. disjoint from all `102` cyclic `lkTcFullRecMod.fns`,
-3. `.Has`-discharged inside zero-shadowing `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` mocks!), AND
+3. ALL `7 + 11 + 5 (+ mk_binding)` `.Has`-discharged inside zero-shadowing
+   `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` mocks!), AND
 4. backed by `SfZeroAlgStructExt` with exact `LkLctxScopeExtPosH H' S`! -/
 theorem sfZeroAlg_all23_certified {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) :
     (∀ f ∈ sfAlgAll23TargetFns, f ∈ lkSfFullMod.fns) ∧
     (∀ fn ∈ sfFullCompiledTcMod.fns, fn.name ∉ lkTcFullRecMod.fns.map Fn.name) ∧
+    ((sfFullCompiledTcEnv Ψ).Has "lk_nat_succ" UnivAlgNatRecWpMpzAdd.lkNatSuccViewSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_expr_to_nat_val"
+       UnivAlgNatRecWpNat.lkExprToNatValLiveSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_nat_lit_to_ctor"
+       UnivAlgNatRecWpNat.lkNatLitToCtorLiveSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_reduce_nat_binop"
+       UnivAlgNatRecWpNat.lkReduceNatBinopLiveSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_tc_get_rec_rule_for"
+       TypeChecker.EngineWpState2.lkTcGetRecRuleForSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_tc_is_constructor_app"
+       (TypeChecker.EngineWpState2.lkTcIsConstructorAppSpec lkSfEnvFindRtLocalSpec) ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_tc_is_quot_name"
+       TypeChecker.EngineWpState2.lkTcIsQuotNameSpec) ∧
     SfAlgExprUnifiedBundle (sfFullCompiledTcEnv Ψ) ∧
+    ((sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_cdecl_fresh" lkLctxMkCdeclFreshExtSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_ldecl_fresh" lkLctxMkLdeclFreshExtSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_validate_fvars" lkLctxValidateFvarsSpec ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_binding"
+       (lkLctxMkBindingExtSpec lkExprAbstractFastSpec lkExprHasLooseBVarFastSpec
+         lkExprLowerLooseBVarsFastSpec) ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_pi"
+       (lkLctxMkPiExtSpec lkExprAbstractFastSpec lkExprHasLooseBVarFastSpec
+         lkExprLowerLooseBVarsFastSpec) ∧
+     (sfFullCompiledTcEnv Ψ).Has "lk_lctx_mk_lambda"
+       (lkLctxMkLambdaExtSpec lkExprAbstractFastSpec lkExprHasLooseBVarFastSpec
+         lkExprLowerLooseBVarsFastSpec)) ∧
     SfZeroAlgStructExt cfg Ψ :=
   ⟨sfAlgAllTargets_mem_lkSfFullMod, sfFullCompiledTcEnv_disjoint_fullRec,
-   sfFullCompiledTcEnv_algExpr Ψ, sfZeroAlg_structExt_of_fullEnv cfg Ψ⟩
+   sfFullCompiledTcEnv_algNatRec Ψ, sfFullCompiledTcEnv_algExpr Ψ,
+   sfFullCompiledTcEnv_algLctx Ψ, sfZeroAlg_structExt_of_fullEnv cfg Ψ⟩
 
 end
 
@@ -1220,6 +1312,7 @@ end
 #assert_std3 sfZeroAlg_structExt_of_fullEnv
 #assert_std3 sfZeroAlg_levelEquiv_ok
 #assert_std3 sfZeroAlg_levelListEquiv_ok
+#assert_std3 sfZeroAlg_tcDeltaLowerOpsCastH_of_compiled
 #assert_std3 sfZeroAlg_tcLowerDefEqDeltaPart_of_compiled
 #assert_std3 sfZeroAlg_all25_certified
 #assert_std3 sfZeroAlg_all23_certified

@@ -373,7 +373,7 @@ public section
 
 /-! ## 1. All `7/7` `AlgNatRec` Real-C0 Discharges on `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!) -/
 
-/-- **Target 1/23 (`lk_tc_get_rec_rule_for`):** verbatim `SfAssemblyWhnfAlgExt.getRecRuleFor_ok`
+/-- **Target 1/25 (`lk_tc_get_rec_rule_for`):** verbatim `SfAssemblyWhnfAlgExt.getRecRuleFor_ok`
 on `SfAssemblyInvH` inside `sfFullCompiledTcEnv Ψ` (`0` extra hyps, `0` `Γrem`!). -/
 theorem sfZeroAlg_getRecRuleFor_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H S Fr Δ lps k rvP rv maj majE m}
@@ -399,7 +399,7 @@ theorem sfZeroAlg_getRecRuleFor_ok {InBound bud env oc lkenv v okV}
     (lkAlg_getRecRuleFor_live hinv hmpzB hTcPool hrv hmaj fun rP hres _ =>
       hQ rP H m (borrowStepH_refl S H) hmOrig hres)
 
-/-- **Target 2/23 (`lk_tc_is_constructor_app`):** verbatim `SfAssemblyWhnfAlgExt.isCtorApp_ok`
+/-- **Target 2/25 (`lk_tc_is_constructor_app`):** verbatim `SfAssemblyWhnfAlgExt.isCtorApp_ok`
 on `SfAssemblyInvH` inside `sfFullCompiledTcEnv Ψ` (`0` extra hyps, `0` `Γrem`!). -/
 theorem sfZeroAlg_isCtorApp_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H S Fr Δ lps k e eE m}
@@ -459,7 +459,7 @@ theorem sfZeroAlg_isCtorApp_ok {InBound bud env oc lkenv v okV}
     (lkAlg_isCtorApp_live hinv hmpzB hTcSt hEnv hPow he fun r hr _ =>
       hQ r H m (borrowStepH_refl S H) hmOrig hr)
 
-/-- **Target 3/23 (`lk_tc_is_quot_name`):** verbatim `SfAssemblyWhnfAlgExt.isQuotName_ok`
+/-- **Target 3/25 (`lk_tc_is_quot_name`):** verbatim `SfAssemblyWhnfAlgExt.isQuotName_ok`
 on `SfAssemblyInvH` inside `sfFullCompiledTcEnv Ψ` (`0` extra hyps, `0` `Γrem`!). -/
 theorem sfZeroAlg_isQuotName_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H Fr Δ lps k nm nmN m}
@@ -473,7 +473,7 @@ theorem sfZeroAlg_isQuotName_ok {InBound bud env oc lkenv v okV}
     (lkAlg_isQuotName_live (sfAssemblyInvH_to_liveHeapInv hm) hnm fun r h1 h2 h3 =>
       hQ r h1.mp h2.mp h3.mp)
 
-/-- **Target 4/23 (`lk_expr_to_nat_val`):** verbatim `SfAssemblyWhnfAlgExt.exprToNatVal_ok`
+/-- **Target 4/25 (`lk_expr_to_nat_val`):** verbatim `SfAssemblyWhnfAlgExt.exprToNatVal_ok`
 on `SfAssemblyInvH` inside `sfFullCompiledTcEnv Ψ` (`0` extra hyps, `0` `Γrem`!). -/
 theorem sfZeroAlg_exprToNatVal_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H Fr Δ lps k e eE m}
@@ -493,7 +493,7 @@ theorem sfZeroAlg_exprToNatVal_ok {InBound bud env oc lkenv v okV}
   · cases htr with
     | const hl => simp [lkLevelsToVLevels] at hl; subst hl; rfl
 
-/-- **Target 5/23 (`lk_nat_succ`, Inclusive `SfAssemblyInvHLe`, `0` limb-bound hyps, Audit Fact
+/-- **Target 5/25 (`lk_nat_succ`, Inclusive `SfAssemblyInvHLe`, `0` limb-bound hyps, Audit Fact
 2!):**
 executes real compiled `lk_nat_succ` directly on `SfAssemblyInvHLe` (`0` `Γrem`, `0` `LkAllStuck`!),
 returning **BOTH `BorrowStepH S H H'` AND unconditional `FreshOwnedH H H' S v1`**! -/
@@ -596,7 +596,7 @@ theorem sfZeroAlg_natSucc_ok_le {InBound bud env oc lkenv v okV}
         hw', hHead⟩
       fun hv1 => ⟨hFr, (hStep.2 hv1).1⟩
 
-/-- **Target 5/23 (`lk_nat_succ`, Strict `SfAssemblyInvH`, sharp `limbLenNat (n + 1) ≠
+/-- **Target 5/25 (`lk_nat_succ`, Strict `SfAssemblyInvH`, sharp `limbLenNat (n + 1) ≠
 lkMaxMpzLimbs`, Audit Fact 2!):** exact strict `SfAssemblyInvH` counterpart (`0` `Γrem`, `0`
 `LkAllStuck`!). -/
 theorem sfZeroAlg_natSucc_ok {InBound bud env oc lkenv v okV}
@@ -699,7 +699,7 @@ theorem sfZeroAlg_natSucc_ok {InBound bud env oc lkenv v okV}
         hw', hHead⟩
       fun hv1 => ⟨hFr, (hStep.2 hv1).1⟩
 
-/-- **Target 6/23 (`lk_nat_lit_to_ctor`):** real compiled `lk_nat_lit_to_ctor` directly on
+/-- **Target 6/25 (`lk_nat_lit_to_ctor`):** real compiled `lk_nat_lit_to_ctor` directly on
 `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), with 19-rule `IsDefEqCastB`! -/
 theorem sfZeroAlg_natLitToCtor_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -747,7 +747,7 @@ theorem sfZeroAlg_natLitToCtor_ok {InBound bud env oc lkenv v okV}
         trExprCohSub_of_noProj ⟨trivial, trivial⟩, ?_⟩, heT⟩
       exact .app (.const (by simp [lkLevelsToVLevels])) .lit
 
-/-- **Target 7/23 (`lk_reduce_nat_binop`, Inclusive `SfAssemblyInvHCoreLe`, `0` limb-bound hyps,
+/-- **Target 7/25 (`lk_reduce_nat_binop`, Inclusive `SfAssemblyInvHCoreLe`, `0` limb-bound hyps,
 Audit Fact 2!):** all 14 ops directly in `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_reduceNatBinop_ok_le {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -782,7 +782,7 @@ theorem sfZeroAlg_reduceNatBinop_ok_le {InBound bud env oc lkenv v okV}
     (hsum ▸ hLe') hm'
   exact hQ res H' m' ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hOv hres
 
-/-- **Target 7/23 (`lk_reduce_nat_binop`, Strict `SfAssemblyInvHCore`, sharp `lkNatBinOpStrictOk`,
+/-- **Target 7/25 (`lk_reduce_nat_binop`, Strict `SfAssemblyInvHCore`, sharp `lkNatBinOpStrictOk`,
 Audit Fact 2!):** all 14 ops directly in `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_reduceNatBinop_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -834,7 +834,7 @@ as `+1` roots in `rcAddList R owned` (generalizing `SF-E1`'s `SfAssemblyDropOwne
       Fr.tcFr.allocs Fr.tcFr.mem Δ lps k m ∧
     (∀ h, Fr.headPin = some h → ∃ R0, (cell64 (cfg.base.tc + 8#64) h ⋆ R0) m)
 
-/-- **Target 8/23 (`lk_expr_mk_bvar`):** real compiled `lk_expr_mk_bvar` directly on
+/-- **Target 8/25 (`lk_expr_mk_bvar`):** real compiled `lk_expr_mk_bvar` directly on
 `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_exprMkBVar_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -857,7 +857,7 @@ theorem sfZeroAlg_exprMkBVar_ok {InBound bud env oc lkenv v okV}
     (hsum ▸ hSt') hm'
   exact hQ r H' m' hPin.1 ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hReal
 
-/-- **Target 9/23 (`lk_expr_mk_lam`):** real compiled `lk_expr_mk_lam` directly on
+/-- **Target 9/25 (`lk_expr_mk_lam`):** real compiled `lk_expr_mk_lam` directly on
 `SfAssemblyCoreOwned [bn, bd, body]` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_exprMkLam_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -904,7 +904,7 @@ theorem sfZeroAlg_exprMkLam_ok {InBound bud env oc lkenv v okV}
     hch hlp hrlp hng hHeadM hleTot (hsum ▸ hSt') (by dsimp only [Frest] at hm'; fperm hm')
   exact hQ r H' m' ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hReal
 
-/-- **Target 10/23 (`lk_expr_mk_proj`):** real compiled `lk_expr_mk_proj` (small scalar AND big MPZ
+/-- **Target 10/25 (`lk_expr_mk_proj`):** real compiled `lk_expr_mk_proj` (small scalar AND big MPZ
 `idx`) directly on `SfAssemblyCoreOwned [sn, idx, e]` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!).
 -/
 theorem sfZeroAlg_exprMkProj_ok {InBound bud env oc lkenv v okV}
@@ -952,7 +952,7 @@ theorem sfZeroAlg_exprMkProj_ok {InBound bud env oc lkenv v okV}
     hch hlp hrlp hng hHeadM hleTot (hsum ▸ hSt') (by dsimp only [Frest] at hm'; fperm hm')
   exact hQ r H' m' ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hReal
 
-/-- **Target 11/23 (`lk_level_mk_imax`):** real compiled `lk_level_mk_imax` directly on
+/-- **Target 11/25 (`lk_level_mk_imax`):** real compiled `lk_level_mk_imax` directly on
 `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), with exact `LkLevel.eval`
 semantics! -/
 theorem sfZeroAlg_levelMkIMax_ok {InBound bud env oc lkenv v okV}
@@ -983,7 +983,7 @@ theorem sfZeroAlg_levelMkIMax_ok {InBound bud env oc lkenv v okV}
     let ⟨hrl, hdb⟩ := hRes hr0
     ⟨hrl, hdb, fun ρ => lkLevel_mkIMax_sem ρ uE vE⟩
 
-/-- **Target 12/23 (`lk_tc_mk_dont_care`):** real compiled `lk_tc_mk_dont_care` directly on
+/-- **Target 12/25 (`lk_tc_mk_dont_care`):** real compiled `lk_tc_mk_dont_care` directly on
 `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_tcMkDontCare_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -1006,7 +1006,7 @@ theorem sfZeroAlg_tcMkDontCare_ok {InBound bud env oc lkenv v okV}
     (hsum ▸ hSt') hm'
   exact hQ r H' m' hle ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hRes
 
-/-- **Target 13/23 (`lk_tc_obj_vec_free`):** real compiled `lk_tc_obj_vec_free` directly on
+/-- **Target 13/25 (`lk_tc_obj_vec_free`):** real compiled `lk_tc_obj_vec_free` directly on
 `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_tcObjVecFree_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -1081,7 +1081,7 @@ theorem sfZeroAlg_tcObjVecFree_ok {InBound bud env oc lkenv v okV}
       hndV hch hlp hrlp hng hHeadM hleTot hSt' (by dsimp only [Frest] at hm'; fperm hm')
     exact hQ H' m' ⟨fvSt, R, hb', headPin_preserve_w hp hPres⟩
 
-/-- **Target 14/23 (`lk_tc_mk_app_slice`):** real compiled `lk_tc_mk_app_slice` directly on
+/-- **Target 14/25 (`lk_tc_mk_app_slice`):** real compiled `lk_tc_mk_app_slice` directly on
 `SfAssemblyCoreOwned [fnOwned]` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_tcMkAppSlice_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {FrBase : SfAssemblyFrame}
@@ -1146,7 +1146,7 @@ theorem sfZeroAlg_tcMkAppSlice_ok {InBound bud env oc lkenv v okV}
     hch hlp hrlp hng hHeadM hleTot (hsum ▸ hSt') (by dsimp only [Frest] at hm'; fperm hm')
   exact hQ r H' m' ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hRes
 
-/-- **Target 15/23 (`lk_expr_instantiate`):** real compiled `lk_expr_instantiate` directly on
+/-- **Target 15/25 (`lk_expr_instantiate`):** real compiled `lk_expr_instantiate` directly on
 `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), with sharp Audit Fact 3 bound
 `lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth ss ≤ cfg.base.M`! -/
 theorem sfZeroAlg_exprInstantiate_ok {InBound bud env oc lkenv v okV}
@@ -1166,7 +1166,7 @@ theorem sfZeroAlg_exprInstantiate_ok {InBound bud env oc lkenv v okV}
       (cfg.base.rt, ep, n, subst, ()) m Q (fun _ _ _ _ => False) :=
   sfZeroAlg_instArr_ok_w (sfFullCompiledTcEnv_algExpr Ψ).hInst hFr hm he hsub hnLen hfit8 hMd hQ
 
-/-- **Target 16/23 (`lk_expr_instantiate_rev`):** real compiled `lk_expr_instantiate_rev` directly
+/-- **Target 16/25 (`lk_expr_instantiate_rev`):** real compiled `lk_expr_instantiate_rev` directly
 on `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), with sharp Audit Fact 3 bound
 `lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth ss ≤ cfg.base.M`! -/
 theorem sfZeroAlg_exprInstantiateRev_ok {InBound bud env oc lkenv v okV}
@@ -1186,7 +1186,7 @@ theorem sfZeroAlg_exprInstantiateRev_ok {InBound bud env oc lkenv v okV}
       (cfg.base.rt, ep, n, subst, ()) m Q (fun _ _ _ _ => False) :=
   sfZeroAlg_instArr_ok_w (sfFullCompiledTcEnv_algExpr Ψ).hInstRev hFr hm he hsub hnLen hfit8 hMd hQ
 
-/-- **Target 17/23 (`lk_expr_instantiate1`):** real compiled `lk_expr_instantiate1` directly on
+/-- **Target 17/25 (`lk_expr_instantiate1`):** real compiled `lk_expr_instantiate1` directly on
 `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!), with sharp Audit Fact 3 bound
 `lkExprMaxSubMDataDepth eE + lkMDataDepth vE ≤ cfg.base.M`! -/
 theorem sfZeroAlg_exprInstantiate1_ok {InBound bud env oc lkenv v okV}
@@ -1213,7 +1213,7 @@ theorem sfZeroAlg_exprInstantiate1_ok {InBound bud env oc lkenv v okV}
     (hsum ▸ hSt') hm'
   exact hQ r H' m' hle ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hRes
 
-/-- **Target 18/23 (`lk_expr_cheap_beta_reduce`):** real compiled `lk_expr_cheap_beta_reduce`
+/-- **Target 18/25 (`lk_expr_cheap_beta_reduce`):** real compiled `lk_expr_cheap_beta_reduce`
 directly on `SfAssemblyInvHCore` inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!). -/
 theorem sfZeroAlg_exprCheapBetaReduce_ok {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H} {Fr : SfAssemblyFrame}
@@ -1238,39 +1238,109 @@ theorem sfZeroAlg_exprCheapBetaReduce_ok {InBound bud env oc lkenv v okV}
     (hsum ▸ hSt') hm'
   exact hQ r H' m' hle ⟨fvSt, _, hb', headPin_preserve_w hp hPres⟩ hRes
 
-/-! ## 3. Candid `0`-Hypothesis Sharpness Obstructions for `SfAssemblyHeapWf` -/
+/-! ## 3. Candid `0`-Hypothesis (`isForall = false`) `SfAssemblyHeapWf` Sharpness Obstructions -/
 
-/-- **Candid `0`-Hypothesis Sharpness Obstruction (`obstruct_exprMkApp_appNumArgs_ceiling`):**
+private def mkAppChainW : Nat → LkExpr
+  | 0 => .sort .zero
+  | n + 1 => .app (mkAppChainW n) (.sort .zero)
+
+private theorem lkExprAppNumArgs_mkAppChainW : ∀ n, lkExprAppNumArgs (mkAppChainW n) = n
+  | 0 => rfl
+  | n + 1 => by simp [mkAppChainW, lkExprAppNumArgs, lkExprAppNumArgs_mkAppChainW n]
+
+private def mkParamTreeW (nm : LkName) : Nat → LkLevel
+  | 0 => .param nm
+  | k + 1 => .max (mkParamTreeW nm k) (mkParamTreeW nm k)
+
+private theorem lkLevelSize_mkParamTreeW (nm : LkName) :
+    ∀ k, lkLevelSize (mkParamTreeW nm k) = 2 ^ (k + 1) - 1
+  | 0 => rfl
+  | k + 1 => by
+    have ih := lkLevelSize_mkParamTreeW nm k
+    have hpos : 1 ≤ 2 ^ (k + 1) := Nat.one_le_pow _ _ (by decide)
+    simp only [mkParamTreeW, lkLevelSize, ih, Nat.pow_succ]; omega
+
+private theorem mkParamTreeW_isNeverZero (nm : LkName) :
+    ∀ k, (mkParamTreeW nm k).isNeverZero = false
+  | 0 => rfl
+  | k + 1 => by simp [mkParamTreeW, LkLevel.isNeverZero, mkParamTreeW_isNeverZero nm k]
+
+private theorem mkParamTreeW_depth (nm : LkName) :
+    ∀ k, (mkParamTreeW nm k).structDepth = k
+  | 0 => rfl
+  | k + 1 => by simp [mkParamTreeW, LkLevel.structDepth, mkParamTreeW_depth nm k]
+
+private theorem mkParamTreeW_ne_of_ne {a b : LkName} (h : a ≠ b) :
+    ∀ k, mkParamTreeW a k ≠ mkParamTreeW b k
+  | 0 => fun heq => h (LkLevel.param.inj heq)
+  | k + 1 => fun heq => mkParamTreeW_ne_of_ne h k (LkLevel.max.inj heq).1
+
+/-- **Candid `0`-Hypothesis (`isForall = false`) Sharpness Obstruction
+(`obstruct_exprMkApp_appNumArgs_ceiling`):**
 `SfAssemblyHeapWf`'s fixed `lkExprAppNumArgs e < 2 ^ 61` ceiling is mathematically NOT closed under
-`lk_expr_mk_app` / `lk_expr_instantiate1`: given ANY expression `fE` with `lkExprAppNumArgs fE =
-2 ^ 61 - 1 < 2 ^ 61`, forming `.app fE (.sort .zero)` produces `lkExprAppNumArgs = 2 ^ 61`! -/
+`lk_expr_mk_app` / `lk_expr_instantiate1`: there EXISTS a concrete `fE : LkExpr` with
+`lkExprAppNumArgs fE < 2 ^ 61` whose `.app fE (.sort .zero)` AND
+`instantiatePure (.app (.bvar 0) (.sort .zero)) [fE]` BOTH break `< 2 ^ 61`! -/
 theorem obstruct_exprMkApp_appNumArgs_ceiling :
-    ∀ fE : LkExpr, lkExprAppNumArgs fE = 2 ^ 61 - 1 →
+    ∃ fE : LkExpr,
       lkExprAppNumArgs fE < 2 ^ 61 ∧
       ¬ (lkExprAppNumArgs (.app fE (.sort .zero)) < 2 ^ 61) ∧
       ¬ (lkExprAppNumArgs ((LkExpr.app (.bvar 0) (.sort .zero)).instantiatePure 0 [fE] false)
         < 2 ^ 61) := by
-  intro fE h
+  have hEx : ∃ fE : LkExpr, lkExprAppNumArgs fE = 2 ^ 61 - 1 :=
+    ⟨mkAppChainW (2 ^ 61 - 1), lkExprAppNumArgs_mkAppChainW _⟩
+  obtain ⟨fE, h⟩ := hEx
   have hInst : (LkExpr.app (.bvar 0) (.sort .zero)).instantiatePure 0 [fE] false =
       .app fE (.sort .zero) := by
     simp [LkExpr.instantiatePure]
-  refine ⟨by omega, ?_, ?_⟩
+  refine ⟨fE, by omega, ?_, ?_⟩
   · simp [lkExprAppNumArgs, h]
   · rw [hInst]; simp [lkExprAppNumArgs, h]
 
-/-- **Candid `0`-Hypothesis Sharpness Obstruction (`obstruct_levelMkIMax_size_ceiling`):**
+/-- **Candid `0`-Hypothesis (`isForall = false`) Sharpness Obstruction
+(`obstruct_levelMkIMax_size_ceiling`):**
 `SfAssemblyHeapWf`'s fixed `lkLevelSize u < 2 ^ 60` ceiling is mathematically NOT closed under
-`lk_level_mk_imax`: given ANY `uE, vE` with `lkLevelSize uE = 2 ^ 59` and `lkLevelSize vE = 2 ^ 59`
-(both `< 2 ^ 60`), `.imax uE vE` has `lkLevelSize = 2 ^ 60 + 1`, violating `< 2 ^ 60`! -/
+smart constructor `LkLevel.mkIMax`: there EXIST concrete depth-bounded `uE, vE : LkLevel`
+(`structDepth = 59 < lkLevelMaxDepth`) with BOTH `lkLevelSize uE < 2 ^ 60` AND
+`lkLevelSize vE < 2 ^ 60`, yet `LkLevel.mkIMax uE vE = .imax uE vE` has
+`lkLevelSize (LkLevel.mkIMax uE vE) = 2 ^ 61 - 1 ≥ 2 ^ 60`! -/
 theorem obstruct_levelMkIMax_size_ceiling :
-    ∀ uE vE : LkLevel, lkLevelSize uE = 2 ^ 59 → lkLevelSize vE = 2 ^ 59 →
+    ∃ uE vE : LkLevel,
+      uE.structDepth < lkLevelMaxDepth ∧ vE.structDepth < lkLevelMaxDepth ∧
       lkLevelSize uE < 2 ^ 60 ∧ lkLevelSize vE < 2 ^ 60 ∧
-      ¬ (lkLevelSize (.imax uE vE) < 2 ^ 60) := by
-  intro uE vE hu hv
-  refine ⟨by omega, by omega, ?_⟩
-  simp [lkLevelSize, hu, hv]
+      LkLevel.mkIMax uE vE = .imax uE vE ∧
+      ¬ (lkLevelSize (LkLevel.mkIMax uE vE) < 2 ^ 60) := by
+  have hNe : LkName.num .anonymous 0 ≠ LkName.num .anonymous 1 := fun h => by cases h
+  have hEx : ∃ uE vE : LkLevel,
+      uE.structDepth = 59 ∧ vE.structDepth = 59 ∧
+      lkLevelSize uE = 2 ^ 60 - 1 ∧ lkLevelSize vE = 2 ^ 60 - 1 ∧
+      vE.isNeverZero = false ∧ uE ≠ vE :=
+    ⟨mkParamTreeW (.num .anonymous 0) 59, mkParamTreeW (.num .anonymous 1) 59,
+     mkParamTreeW_depth _ 59, mkParamTreeW_depth _ 59,
+     lkLevelSize_mkParamTreeW _ 59, lkLevelSize_mkParamTreeW _ 59,
+     mkParamTreeW_isNeverZero _ 59, mkParamTreeW_ne_of_ne hNe 59⟩
+  obtain ⟨uE, vE, huD, hvD, huSz, hvSz, hvNZ, huv⟩ := hEx
+  have hv0 : vE ≠ .zero := fun h => by subst h; cases hvD
+  have hu0 : uE ≠ .zero := fun h => by subst h; cases huD
+  have hu1 : uE ≠ .succ .zero := fun h => by subst h; cases huD
+  have hMk : LkLevel.mkIMax uE vE = .imax uE vE := by
+    unfold LkLevel.mkIMax
+    rw [hvNZ, beq_false_of_ne hv0, beq_false_of_ne hu0, beq_false_of_ne hu1, beq_false_of_ne huv]
+    rfl
+  refine ⟨uE, vE, ?_, ?_, by omega, by omega, hMk, ?_⟩
+  · rw [huD]; unfold lkLevelMaxDepth; decide
+  · rw [hvD]; unfold lkLevelMaxDepth; decide
+  · rw [hMk]; simp only [lkLevelSize, huSz, hvSz]; omega
 
 end
+
+-- Compile-time `isForall = false` check on BOTH sharpness obstructions!
+#eval show Lean.CoreM Unit from do
+  let env ← Lean.getEnv
+  for nm in [``obstruct_exprMkApp_appNumArgs_ceiling, ``obstruct_levelMkIMax_size_ceiling] do
+    let some info := env.find? nm | throwError "missing {nm}"
+    if info.type.isForall then
+      throwError "{nm} must be 0-hypothesis (`isForall = false`), got: {info.type}"
 
 /-! ## 4. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
