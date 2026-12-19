@@ -1509,6 +1509,15 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDepth
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicInfer
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveCrWf
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepth
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepthInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveInv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveStep
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveStepCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveWitnessHelpers
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecHelpers
