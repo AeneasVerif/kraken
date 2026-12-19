@@ -738,7 +738,7 @@ private theorem sfAd_tcCheck_step {L1Mod L2PlainMod L2Mod : Module}
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hfl : minFloor + stepCost ≤ maxB) (hsc : 2 * stepCost ≤ maxB)
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
     (hE : LiveExprIn st.1 e eV) (hER : HeapReach st.1 (fun q => 0 < rest q) e)
     (hLps : LiveLpsIn st.1 lps lpsV) (hLR : HeapReach st.1 (fun q => 0 < rest q) lps)
     (hRun : SfAdRunMem rt envRaw stRaw ctxRaw opsRaw addrs rest F_out st ex envData tcData
@@ -803,12 +803,14 @@ private theorem sfAd_tcCheck_step {L1Mod L2PlainMod L2Mod : Module}
         cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out)) m1
   refine ⟨Q0, sf3bAdCode_of_adCb modeV ro (f := lk_sf_ad_check) (by simp [lkSfAdCbSrc_fns])
       addrs.hChk hHas ?_, fun raw m1 ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hOut1, hm1⟩ => ?_⟩
-  · exact sfSafeTc_adCheck_step core hCtxNe hOutNe hEnv hTc
+  · exact sfSafeTc_adCheck_step core hrtNe hCtxNe hOutNe hEnv hTc
       (fun st' hle => liveExprIn_mono_on hle (heapClosed_reach st.1 _)
         (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hER) hE)
       (fun st' hle => (lkDecodeDenNz_mono_on (st := st) (st' := st') hle (heapClosed_reach st.1 _)
         (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hLR)
         (v := .nameList lpsV) ⟨liveLpsIn_ne_zero_ad hLps, hLps⟩).2)
+      (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hER)
+      (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hLR)
       hmw' fun r err st1 ex1 td1 m1 hp1 hEnv1 hTc1 hOut1 hm1 =>
         ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hOut1, hm1⟩
   · have hp1R : LkDecodePreservesReach st st1 rest (SfAdKeep envRaw stRaw ctxRaw opsRaw F_out) :=
@@ -893,7 +895,7 @@ private theorem sfAd_tcEnsureSort_step {L1Mod L2PlainMod L2Mod : Module}
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hfl : minFloor + stepCost ≤ maxB) (hsc : 2 * stepCost ≤ maxB)
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
     (hSe : LiveExprIn st.1 se seV) (hSeR : HeapReach st.1 (fun q => 0 < rest q) se)
     (hOe : LiveExprIn st.1 oe oeV) (hOeR : HeapReach st.1 (fun q => 0 < rest q) oe)
     (hRun : SfAdRunMem rt envRaw stRaw ctxRaw opsRaw addrs rest F_out st ex envData tcData
@@ -955,11 +957,13 @@ private theorem sfAd_tcEnsureSort_step {L1Mod L2PlainMod L2Mod : Module}
         cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out)) m1
   refine ⟨Q0, sf3bAdCode_of_adCb modeV ro (f := lk_sf_ad_ensure_sort) (by simp [lkSfAdCbSrc_fns])
       addrs.hES hHas ?_, fun raw m1 ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hm1⟩ => ?_⟩
-  · exact sfSafeTc_adEnsureSort_step core hCtxNe hOutNe hEnv hTc
+  · exact sfSafeTc_adEnsureSort_step core hrtNe hCtxNe hOutNe hEnv hTc
       (fun st' hle => liveExprIn_mono_on hle (heapClosed_reach st.1 _)
         (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hSeR) hSe)
       (fun st' hle => liveExprIn_mono_on hle (heapClosed_reach st.1 _)
         (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hOeR) hOe)
+      (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hSeR)
+      (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hOeR)
       hmw' fun r err st1 ex1 td1 m1 hp1 hEnv1 hTc1 _ hm1 =>
         ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hm1⟩
   · have hp1R : LkDecodePreservesReach st st1 rest (SfAdKeep envRaw stRaw ctxRaw opsRaw F_out) :=
@@ -1042,7 +1046,7 @@ theorem sfAd_tcIsProp_step {L1Mod L2PlainMod L2Mod : Module}
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hfl : minFloor + stepCost ≤ maxB) (hsc : 2 * stepCost ≤ maxB)
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
     (hTy : LiveExprIn st.1 ty tyV) (hTyR : HeapReach st.1 (fun q => 0 < rest q) ty)
     (hRun : SfAdRunMem rt envRaw stRaw ctxRaw opsRaw addrs rest F_out st ex envData tcData
       le errSlot m)
@@ -1096,9 +1100,10 @@ theorem sfAd_tcIsProp_step {L1Mod L2PlainMod L2Mod : Module}
         cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out)) m1
   refine ⟨Q0, sf3bAdCode_of_adCb modeV ro (f := lk_sf_ad_is_prop) (by simp [lkSfAdCbSrc_fns])
       addrs.hIP hHas ?_, fun r m1 ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hm1⟩ => ?_⟩
-  · exact sfSafeTc_adIsProp_step core hCtxNe hOutNe hEnv hTc
+  · exact sfSafeTc_adIsProp_step core hrtNe hCtxNe hOutNe hEnv hTc
       (fun st' hle => liveExprIn_mono_on hle (heapClosed_reach st.1 _)
         (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hTyR) hTy)
+      (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hTyR)
       hmw' fun res err st1 ex1 td1 m1 hp1 hEnv1 hTc1 hm1 =>
         ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hm1⟩
   · have hp1R : LkDecodePreservesReach st st1 rest (SfAdKeep envRaw stRaw ctxRaw opsRaw F_out) :=
@@ -1132,7 +1137,7 @@ private theorem sfAd_tcIsDefEq_step {L1Mod L2PlainMod L2Mod : Module}
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hfl : minFloor + stepCost ≤ maxB) (hsc : 2 * stepCost ≤ maxB)
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : opsRaw + 48#64 ≠ 0#64)
     (hT : LiveExprIn st.1 t tV) (hTR : HeapReach st.1 (fun q => 0 < rest q) t)
     (hS : LiveExprIn st.1 s sV) (hSR : HeapReach st.1 (fun q => 0 < rest q) s)
     (hRun : SfAdRunMem rt envRaw stRaw ctxRaw opsRaw addrs rest F_out st ex envData tcData
@@ -1187,11 +1192,13 @@ private theorem sfAd_tcIsDefEq_step {L1Mod L2PlainMod L2Mod : Module}
         cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out)) m1
   refine ⟨Q0, sf3bAdCode_of_adCb modeV ro (f := lk_sf_ad_is_def_eq) (by simp [lkSfAdCbSrc_fns])
       addrs.hDE hHas ?_, fun r m1 ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hm1⟩ => ?_⟩
-  · exact sfSafeTc_adIsDefEq_step core hCtxNe hOutNe hEnv hTc
+  · exact sfSafeTc_adIsDefEq_step core hrtNe hCtxNe hOutNe hEnv hTc
       (fun st' hle => liveExprIn_mono_on hle (heapClosed_reach st.1 _)
         (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hTR) hT)
       (fun st' hle => liveExprIn_mono_on hle (heapClosed_reach st.1 _)
         (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hSR) hS)
+      (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hTR)
+      (heapReach_mono_roots (fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)) hSR)
       hmw' fun res err st1 ex1 td1 m1 hp1 hEnv1 hTc1 hm1 =>
         ⟨err, st1, ex1, td1, hp1, hEnv1, hTc1, hm1⟩
   · have hp1R : LkDecodePreservesReach st st1 rest (SfAdKeep envRaw stRaw ctxRaw opsRaw F_out) :=
@@ -1546,7 +1553,7 @@ theorem sfAd_checkConstantVal_step {L1Mod L2PlainMod L2Mod : Module}
   rw [ite_eq_right hlb]; simp only [Bool.true_eq_false, ↓reduceIte]
   -- 6. `lean__add_decl_tc_check(ty, lps)`
   dsimp only [lkCps, lkExpValCps]
-  refine sfAd_tcCheck_step deps api hL2Sub hL1Le hndRt hfl hsc core hCtxNe hOutNe
+  refine sfAd_tcCheck_step deps api hL2Sub hL1Le hndRt hfl hsc core hrtNe hCtxNe hOutNe
     hty1 htpR1 hlps1 hlpR1 hRun1
     (fun err st2 ex2 td2 es2 m2 hp2 hRun2 => by
       simp only [↓reduceIte]; exact hCont false err st2 ex2 td2 es2 m2 (hp1R.trans hp2) hRun2)
@@ -1559,7 +1566,7 @@ theorem sfAd_checkConstantVal_step {L1Mod L2PlainMod L2Mod : Module}
   have hty2 : LiveExprIn st2.1 tp ty :=
     liveExprIn_mono_on hp2.2 (heapClosed_reach st1.1 _) htpR1 hty1
   -- 7. `lean__add_decl_tc_ensure_sort(sortE, ty)` + `lk_dec` cleanup!
-  refine sfAd_tcEnsureSort_step deps api hL2Sub hL1Le hndRt hfl hsc core hCtxNe hOutNe
+  refine sfAd_tcEnsureSort_step deps api hL2Sub hL1Le hndRt hfl hsc core hrtNe hCtxNe hOutNe
     hSe2 hseR2 hty2 htpR2 hRun2
     (fun err st3 ex3 td3 es3 m3 hp3 hRun3 => by
       simp only [↓reduceIte]
@@ -1741,7 +1748,7 @@ theorem sfAd_checkValHasType_step {L1Mod L2PlainMod L2Mod : Module}
   refine lkDecode_fieldGet1_ctor_ad (by fperm hRun1.2.2) hcvC1 ?_
   refine lkDecode_fieldGet2_ctor_ad (by fperm hRun1.2.2) hcvC1 ?_
   dsimp only [lkCps, lkExpValCps]
-  refine sfAd_tcCheck_step deps api hL2Sub hL1Le hndRt hfl hsc core hCtxNe hOutNe
+  refine sfAd_tcCheck_step deps api hL2Sub hL1Le hndRt hfl hsc core hrtNe hCtxNe hOutNe
     hval1 hvalR1 hlps1 hlpR1 hRun1
     (fun err st2 ex2 td2 es2 m2 hp2 hRun2 => by
       simp only [↓reduceIte]; exact hCont false err st2 ex2 td2 es2 m2 (hp1R.trans hp2) hRun2)
@@ -1754,7 +1761,7 @@ theorem sfAd_checkValHasType_step {L1Mod L2PlainMod L2Mod : Module}
     heapReach_mono_roots (fun _ hq => bagAdd_pos_right hq) (lkHeapLeOn_reach_mono hp2.2 htpR1)
   have hty2 : LiveExprIn st2.1 tp ty :=
     liveExprIn_mono_on hp2.2 (heapClosed_reach st1.1 _) htpR1 hty1
-  refine sfAd_tcIsDefEq_step deps api hL2Sub hL1Le hndRt hfl hsc core hCtxNe hOutNe
+  refine sfAd_tcIsDefEq_step deps api hL2Sub hL1Le hndRt hfl hsc core hrtNe hCtxNe hOutNe
     hValTy2 hvtR2 hty2 htpR2 hRun2 fun ok b err st3 ex3 td3 es3 m3 hp3 hRun3 => ?_
   dsimp only; cases ok
   · simp only [↓reduceIte]

@@ -27,34 +27,18 @@ meta import LeanQbe.T.Native.Std3Guard
 `#assert_std3`, `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`) constructive
 non-vacuity witnesses verified with **`0` hypotheses (`isForall = false` checked at compile time)**:
 
-1. **Concrete `0`-Hyp `Sf5StageCanonDeps`, `SfAdCbAddrs`, `SfIndCbAddrs`, and Real Compiled
-   `lk_env_add_quot` (`qi ≠ 0`) Lifter into `sfCanonΓL1 lkSfRtLiveMod`:**
-   - `witStepSafeRo`, `witStepSafeAdAddrs`, `witStepSafeIndAddrs`, `wit5StageDeps`, `witNdRt`.
-   - `sfCanonΓL1_has_env_add_quot_qi1`: lifts real compiled `lk_env_add_quot` → `lean__env_add_quot`
-     → `lk_sf_env_is_quot_init` directly into `sfCanonΓL1 lkSfRtLiveMod ro` via
-     `module_callsOk_of_checkAcyclicTrie` + `foldFnEnv_has_of_full_funcWp` (`0` mock callees!).
-2. **`wit_stepSafe_delCap16_quotInitFalse_zero_hyp` (`0` hyps, `isForall = false`!):**
-   - Concrete finite `Mem 64` built via real `c0MultiHeapMod_moduleOk` execution (`mheap_run_w`)
-     with **`rm.delCap = 16 > 0`** (`LkDelStackIdleMem` backed by a real 128 B `delStack`),
-     simultaneously inhabiting `lkDecodeModel.inv` (both empty and non-empty 16-slot `sfSafeEnvInv`
-     with **`quotInit = false`**), `sfSafeTcInv`, and `lkDecodeModel.denDecl st 9#64 .quotDecl`!
-3. **`wit_checkDeclHooks_accepted_rc0_zero_hyp` (`0` hyps, `isForall = false`!):**
-   - Executes **REAL COMPILED `lk_sf_check_decl_hooks.body`** inside canonical
-     `sf3bEnvAt lkSfRtLiveMod lkSfTcEngineSccMod lkSfTcEngineSccMod id id false witStepSafeRo
-     sf3bPreDeclsHooks` (via `sf3b_has_check_decl_hooks_total_safe` + real compiled
-     `lk_env_add_quot` `qi = 1#32`!) on `.quotDecl` (`decl = 9#64`, `check = 1#32`,
-     `rm.delCap = 16 > 0`, 2 fresh 33500 B regions ruling out OOM on BOTH `ctx` and `ops`!),
-     returning **exact `rc = 0#32`** AND preserving `lkDecodeModel.inv` (`MultiHeapInv`),
-     `sfSafeEnvInv`, and `sfSafeTcInv`!
-4. **`wit_checkDeclHooks_rejected_rcNe0_zero_hyp` (`0` hyps, `isForall = false`!):**
-   - Executes **REAL COMPILED `lk_sf_check_decl_hooks.body`** inside the exact same canonical
-     `sf3bEnvAt ... sf3bPreDeclsHooks` on BOTH:
-     - **(a) Rejected `.mutualDefnDecl []`** (`check = 1#32`, `rm.delCap = 16 > 0`,
-       `quotInit = false`) → **exact `rc = 13#32` (`≠ 0#32`)**, AND
-     - **(b) Rejected duplicate-name `.axDecl`** (`axiom anon : Sort 0` against a **non-empty
-       16-slot `sfSafeEnvInv` hash table** with `quotInit = false`, `rm.delCap = 16 > 0`) →
-       **exact `rc = 2#32` (`≠ 0#32`)**,
-     preserving `lkDecodeModel.inv` (`MultiHeapInv`), `sfSafeEnvInv`, and `sfSafeTcInv` in BOTH! -/
+1. **Concrete `0`-Hyp `RoState`, Callback Addresses, & `30`-Function Real-C0 Chain (`witRealC0Γ`):**
+   - `witRt`, `witEnvRaw`, `witStRaw`, `witStepSafeRo`, `witStepSafeAdAddrs`, `witStepSafeIndAddrs`.
+   - `witRealC0Γ` layers ALL `30` real compiled C0 functions (`witRealC0TopFns`) directly over
+     `witMheapBaseΓ` (`c0MultiHeapMod_moduleOk`, `0` mocks!), and `witRealC0Γ_has_check_decl_hooks`
+     proves `witRealC0Γ.Has "lk_sf_check_decl_hooks" witCheckDeclHooksSpec` with `0` hypotheses!
+2. **Concrete Finite-`Mem 64` Multi-Region Heap & Layout Helpers:**
+   - `region_replace_w`, `not_oom_of_two_fresh_regions_w`, `ctorObj_mem_bytes_w`,
+     `envSlots_mem_bytes_w`, `envStruct_mem_bytes_w`, `tcInit_mem_bytes_w`, `rtMeta_mem_bytes_w`.
+   - `wit_base_9reg_heap`: builds a concrete `9`-region `MultiHeapInv` heap via real
+     `c0MultiHeapMod_moduleOk` execution with `7` live allocations (`< 0x200000`) plus `2` fresh
+     empty `33500` B regions (`0x200000#64`, `0x220000#64`) ruling out OOM on BOTH `ctx` (`40` B)
+     and `ops` (`56` B) in `UnivDeclStepTotalSafeWitness`! -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -294,7 +278,7 @@ private theorem lean__add_mutual_empty_wp (ro : RoState) (Γ : Env) (Ψ : CodeSp
     · subst h1; sym => fsteps
     · sym => fsteps
 
-/-- Exact list of `29` real compiled C0 functions layered over `c0MultiHeapEnv`
+/-- Exact list of `30` real compiled C0 functions layered over `c0MultiHeapEnv`
 (`c0MultiHeapMod_moduleOk`) realizing `lk_sf_check_decl_hooks` end-to-end with `0` mocks! -/
 @[expose] def witRealC0TopFns : List Fn :=
   [lk_obj_tag, lk_ctor_get, lk_ctor_get_uint8, lk_ctor_get_uint64,
@@ -356,7 +340,7 @@ private theorem fold_prev_w {Γ : Env} {fs : List Fn} {g : Sym} {as rs : List Ty
     (hx g as rs xs m Q X _ (h xs m Q X hs))
 
 /-- **`0`-Hypothesis Real-C0 Chain (`witRealC0Γ_has_check_decl_hooks`):**
-proves `witRealC0Γ.Has "lk_sf_check_decl_hooks" witCheckDeclHooksSpec` directly from ALL 29
+proves `witRealC0Γ.Has "lk_sf_check_decl_hooks" witCheckDeclHooksSpec` directly from ALL 30
 real compiled C0 function bodies + `c0MultiHeapMod_moduleOk` (`0` mocks, `0` hypotheses!). -/
 theorem witRealC0Γ_has_check_decl_hooks :
     witRealC0Γ.Has "lk_sf_check_decl_hooks" witCheckDeclHooksSpec := by

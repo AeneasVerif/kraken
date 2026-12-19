@@ -205,17 +205,26 @@ attribute [local irreducible] sfCanonΓL1 sfCanonΓ1b sfCanonΓ2 sfCanonΓ3aPre 
   sfCanonΓ3bPre sfCanonΓ sfCanonΓplain lkSfAllocTcSpec lkSfFreeTcSpec lkSfSyncCtxEnvSpec
   lkTcStateClearCachesExtSpec lkTcDestroyExtSpec lkSfAdAddInductiveSpec lkSfAdAddInductiveRunSpec
 
+private theorem reach_add_ex1 {st st1 : DecodeSt} {b1 ex1 rest : Bag} {p : BitVec 64}
+    (hle1 : LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd b1 rest q)) st.1 st1.1)
+    (hR : HeapReach st.1 (fun q => 0 < bagAdd b1 rest q) p) :
+    HeapReach st1.1 (fun q => 0 < bagAdd b1 (bagAdd ex1 rest) q) p :=
+  heapReach_mono_roots (fun x hq => by
+    rcases (by dsimp only [bagAdd] at hq; omega : 0 < b1 x ∨ 0 < rest x) with h1 | h2
+    · exact bagAdd_pos_left h1
+    · exact bagAdd_pos_right (bagAdd_pos_right h2)) (lkHeapLeOn_reach_mono hle1 hR)
+
 /-! ## 1. `lk_sf_ad_check` & `lk_sf_ad_ensure_sort` Total-Safety Steps -/
 
 /-- **`lk_sf_ad_check` Total-Safety Step:** discharges `lkSfAdExprCbSpec ... 13#32` over
 `lkDecodeModel.inv` + `sfSafeEnvInv` + `sfSafeTcInv`, covering OOM, TC error, AND success! -/
 theorem sfSafeTc_adCheck_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
-    {modeV : Bool} {ro : RoState} {rt pool envRaw stRaw ctxRaw hooks mrd fuel e lps outErr :
+    {modeV : Bool} {ro : RoState} {rt envRaw stRaw ctxRaw mrd fuel e lps outErr :
       BitVec 64} {safety le pad oldErr : BitVec 32} {eV : LkExpr} {lpsV : List LkName}
     {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {st : DecodeSt} {rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
     (hEnv : sfSafeEnvInv st envRaw envData) (hTc : sfSafeTcInv st stRaw envRaw td)
     (hE : ∀ st' : DecodeSt,
       LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q)) st.1 st'.1 →
@@ -223,9 +232,11 @@ theorem sfSafeTc_adCheck_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL
     (hLps : ∀ st' : DecodeSt,
       LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q)) st.1 st'.1 →
       LiveLpsIn st'.1 lps lpsV)
+    (hER : HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q) e)
+    (hLR : HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q) lps)
     (hm : (lkDecodeModel.inv rt st (bagAdd td.bag (bagAdd envData.bag rest)) ⋆
-           sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-           td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆
+           sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+           td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆
            cell (t := i32) outErr oldErr ⋆ F) m)
     (hQ : ∀ (r : BitVec 64) (err : BitVec 32) (st' : DecodeSt) (ex' : Bag)
         (td' : LkDecodeTcStateData) (m' : Mem 64),
@@ -235,8 +246,8 @@ theorem sfSafeTc_adCheck_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL
       (err = 0#32 ∧ r ≠ 0#64 → ∃ eOut, LiveExprIn st'.1 r eOut) →
       (lkDecodeModel.inv rt st'
           (bagAdd ex' (bagAdd (bagOfOptPtr r) (bagAdd td'.bag (bagAdd envData.bag rest)))) ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-       td'.mem st' stRaw rt pool envRaw ⋆ envData.mem st' envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+       td'.mem st' stRaw rt 0#64 envRaw ⋆ envData.mem st' envRaw ⋆
        cell (t := i32) outErr err ⋆ F) m' →
       Q (r, ()) m') :
     lkSfAdExprCbSpec lkSfAllocTcExtSpec core.S_tcCheck lkSfFreeTcExtSpec 13#32
@@ -252,18 +263,19 @@ theorem sfSafeTc_adCheck_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL
         (fun ⟨_, h0⟩ => absurd rfl h0) (by rw [hb, bagAdd_empty_left]; fperm hm2))
     (fun tcRaw tcCap st1 ex1 td1 m1 htcNe hge120 hliveTc hp1 hle1 hVer1 hEnv1 hTc1 hm1 => ?_)
   dsimp only; rw [ite_eq_right htcNe]
-  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
+  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
     cell (t := i32) outErr oldErr ⋆ F
   have hm1a : (lkDecodeModel.inv rt st1 (bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest))) ⋆
-      sfTcMem tcRaw stRaw 1#64 0#64 pool safety 0#32 0#64 0#64
+      sfTcMem tcRaw stRaw 1#64 0#64 0#64 safety 0#32 0#64 0#64
         (if mrd = 0#64 then 4096#64 else mrd) (if fuel = 0#64 then 100000000#64 else fuel)
-        0#32 0#32 0#64 0#64 0#64 hooks (128#64 * 1024#64 * 1024#64) ⋆
-      td1.mem st1 stRaw rt pool envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
+        0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+      td1.mem st1 stRaw rt 0#64 envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
     have hb : bagAdd ex1 (bagAdd td1.bag (bagAdd envData.bag rest)) =
         bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest)) := by
       funext q; dsimp only [bagAdd]; omega
     rw [hb] at hm1; dsimp only [F1]; fperm hm1
-  refine core.hChkSafe hEnv1 hTc1 hVer1 (hE st1 hle1) (hLps st1 hle1) hm1a
+  refine core.hChkSafe hrtNe htcNe hEnv1 hTc1 hVer1 (hE st1 hle1) (hLps st1 hle1)
+    (reach_add_ex1 hle1 hER) (reach_add_ex1 hle1 hLR) hm1a
     fun r lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms'
       st2 ex2 td2 m2 hp2 hEnv2 hTc2 hOut2 hm2 => ?_
   refine ⟨err', _, by
@@ -275,8 +287,8 @@ theorem sfSafeTc_adCheck_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL
   have hliveTc2 : lkDecodeModel.rawLive st2 tcRaw 120 tcCap :=
     hp2.1.2 tcRaw 120 tcCap (Or.inl rfl) hliveTc
   have hKeepNeTc : ∀ q, (q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
-      q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-    (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv2
+      q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+    (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv2
     (R_blk := sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad'
         de1 de2 dnm hooks' nms' ⋆
       lkDecodeModel.rawSlack tcRaw 120 tcCap)
@@ -288,8 +300,8 @@ theorem sfSafeTc_adCheck_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL
             (bagAdd (bagOfOptPtr r) (bagAdd ex2 (bagAdd ex1 rest)))))) ⋆
       sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms' ⋆
       lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆
-      td2.mem st2 stRaw rt pool envRaw ⋆ envData.mem st2 envRaw ⋆
-      (sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
+      td2.mem st2 stRaw rt 0#64 envRaw ⋆ envData.mem st2 envRaw ⋆
+      (sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
     have hb : bagAdd ex2 (bagAdd (bagOfOptPtr r) (bagAdd (bagOfTcTmp lh de1 de2 dnm)
           (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex1 rest))))) =
         bagAdd (bagOfTcTmp lh de1 de2 dnm)
@@ -345,12 +357,12 @@ theorem sfSafeTc_adCheck_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL
 /-- **`lk_sf_ad_ensure_sort` Total-Safety Step:** discharges `lkSfAdExprCbSpec ... 7#32` over
 `lkDecodeModel.inv` + `sfSafeEnvInv` + `sfSafeTcInv`, covering OOM, TC error, AND success! -/
 theorem sfSafeTc_adEnsureSort_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
-    {modeV : Bool} {ro : RoState} {rt pool envRaw stRaw ctxRaw hooks mrd fuel se oe outErr :
+    {modeV : Bool} {ro : RoState} {rt envRaw stRaw ctxRaw mrd fuel se oe outErr :
       BitVec 64} {safety le pad oldErr : BitVec 32} {seV oeV : LkExpr}
     {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {st : DecodeSt} {rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
     (hEnv : sfSafeEnvInv st envRaw envData) (hTc : sfSafeTcInv st stRaw envRaw td)
     (hSe : ∀ st' : DecodeSt,
       LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q)) st.1 st'.1 →
@@ -358,9 +370,11 @@ theorem sfSafeTc_adEnsureSort_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     (hOe : ∀ st' : DecodeSt,
       LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q)) st.1 st'.1 →
       LiveExprIn st'.1 oe oeV)
+    (hSeR : HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q) se)
+    (hOeR : HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q) oe)
     (hm : (lkDecodeModel.inv rt st (bagAdd td.bag (bagAdd envData.bag rest)) ⋆
-           sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-           td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆
+           sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+           td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆
            cell (t := i32) outErr oldErr ⋆ F) m)
     (hQ : ∀ (r : BitVec 64) (err : BitVec 32) (st' : DecodeSt) (ex' : Bag)
         (td' : LkDecodeTcStateData) (m' : Mem 64),
@@ -370,8 +384,8 @@ theorem sfSafeTc_adEnsureSort_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
       (err = 0#32 ∧ r ≠ 0#64 → ∃ eOut, LiveExprIn st'.1 r eOut) →
       (lkDecodeModel.inv rt st'
           (bagAdd ex' (bagAdd (bagOfOptPtr r) (bagAdd td'.bag (bagAdd envData.bag rest)))) ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-       td'.mem st' stRaw rt pool envRaw ⋆ envData.mem st' envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+       td'.mem st' stRaw rt 0#64 envRaw ⋆ envData.mem st' envRaw ⋆
        cell (t := i32) outErr err ⋆ F) m' →
       Q (r, ()) m') :
     lkSfAdExprCbSpec lkSfAllocTcExtSpec core.S_tcEnsureSort lkSfFreeTcExtSpec 7#32
@@ -387,18 +401,19 @@ theorem sfSafeTc_adEnsureSort_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
         (fun ⟨_, h0⟩ => absurd rfl h0) (by rw [hb, bagAdd_empty_left]; fperm hm2))
     (fun tcRaw tcCap st1 ex1 td1 m1 htcNe hge120 hliveTc hp1 hle1 hVer1 hEnv1 hTc1 hm1 => ?_)
   dsimp only; rw [ite_eq_right htcNe]
-  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
+  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
     cell (t := i32) outErr oldErr ⋆ F
   have hm1a : (lkDecodeModel.inv rt st1 (bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest))) ⋆
-      sfTcMem tcRaw stRaw 1#64 0#64 pool safety 0#32 0#64 0#64
+      sfTcMem tcRaw stRaw 1#64 0#64 0#64 safety 0#32 0#64 0#64
         (if mrd = 0#64 then 4096#64 else mrd) (if fuel = 0#64 then 100000000#64 else fuel)
-        0#32 0#32 0#64 0#64 0#64 hooks (128#64 * 1024#64 * 1024#64) ⋆
-      td1.mem st1 stRaw rt pool envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
+        0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+      td1.mem st1 stRaw rt 0#64 envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
     have hb : bagAdd ex1 (bagAdd td1.bag (bagAdd envData.bag rest)) =
         bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest)) := by
       funext q; dsimp only [bagAdd]; omega
     rw [hb] at hm1; dsimp only [F1]; fperm hm1
-  refine core.hEsSafe hEnv1 hTc1 hVer1 (hSe st1 hle1) (hOe st1 hle1) hm1a
+  refine core.hEsSafe hrtNe htcNe hEnv1 hTc1 hVer1 (hSe st1 hle1) (hOe st1 hle1)
+    (reach_add_ex1 hle1 hSeR) (reach_add_ex1 hle1 hOeR) hm1a
     fun r lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms'
       st2 ex2 td2 m2 hp2 hEnv2 hTc2 hOut2 hm2 => ?_
   refine ⟨err', _, by
@@ -410,8 +425,8 @@ theorem sfSafeTc_adEnsureSort_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
   have hliveTc2 : lkDecodeModel.rawLive st2 tcRaw 120 tcCap :=
     hp2.1.2 tcRaw 120 tcCap (Or.inl rfl) hliveTc
   have hKeepNeTc : ∀ q, (q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
-      q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-    (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv2
+      q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+    (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv2
     (R_blk := sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad'
         de1 de2 dnm hooks' nms' ⋆
       lkDecodeModel.rawSlack tcRaw 120 tcCap)
@@ -423,8 +438,8 @@ theorem sfSafeTc_adEnsureSort_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
             (bagAdd (bagOfOptPtr r) (bagAdd ex2 (bagAdd ex1 rest)))))) ⋆
       sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms' ⋆
       lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆
-      td2.mem st2 stRaw rt pool envRaw ⋆ envData.mem st2 envRaw ⋆
-      (sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
+      td2.mem st2 stRaw rt 0#64 envRaw ⋆ envData.mem st2 envRaw ⋆
+      (sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
     have hb : bagAdd ex2 (bagAdd (bagOfOptPtr r) (bagAdd (bagOfTcTmp lh de1 de2 dnm)
           (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex1 rest))))) =
         bagAdd (bagOfTcTmp lh de1 de2 dnm)
@@ -483,19 +498,20 @@ theorem sfSafeTc_adEnsureSort_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
 `lkDecodeModel.inv` + `sfSafeEnvInv` + `sfSafeTcInv`, covering OOM, TC error (`2#32`), false,
 and true! -/
 theorem sfSafeTc_adIsProp_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
-    {modeV : Bool} {ro : RoState} {rt pool envRaw stRaw ctxRaw hooks mrd fuel ty outErr :
+    {modeV : Bool} {ro : RoState} {rt envRaw stRaw ctxRaw mrd fuel ty outErr :
       BitVec 64} {safety le pad oldErr : BitVec 32} {tyV : LkExpr}
     {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {st : DecodeSt} {rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]}
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
     (hEnv : sfSafeEnvInv st envRaw envData) (hTc : sfSafeTcInv st stRaw envRaw td)
     (hTy : ∀ st' : DecodeSt,
       LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q)) st.1 st'.1 →
       LiveExprIn st'.1 ty tyV)
+    (hTyR : HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q) ty)
     (hm : (lkDecodeModel.inv rt st (bagAdd td.bag (bagAdd envData.bag rest)) ⋆
-           sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-           td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆
+           sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+           td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆
            cell (t := i32) outErr oldErr ⋆ F) m)
     (hQ : ∀ (res err : BitVec 32) (st' : DecodeSt) (ex' : Bag)
         (td' : LkDecodeTcStateData) (m' : Mem 64),
@@ -503,8 +519,8 @@ theorem sfSafeTc_adIsProp_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
         (fun q => q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
       sfSafeEnvInv st' envRaw envData → sfSafeTcInv st' stRaw envRaw td' →
       (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd td'.bag (bagAdd envData.bag rest))) ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-       td'.mem st' stRaw rt pool envRaw ⋆ envData.mem st' envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+       td'.mem st' stRaw rt 0#64 envRaw ⋆ envData.mem st' envRaw ⋆
        cell (t := i32) outErr err ⋆ F) m' →
       Q (res, ()) m') :
     lkSfAdIsPropSpec lkSfAllocTcExtSpec core.S_tcIsProp lkSfFreeTcExtSpec
@@ -518,18 +534,18 @@ theorem sfSafeTc_adIsProp_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
           (by fperm hm2)⟩)
     (fun tcRaw tcCap st1 ex1 td1 m1 htcNe hge120 hliveTc hp1 hle1 hVer1 hEnv1 hTc1 hm1 => ?_)
   dsimp only; rw [ite_eq_right htcNe]
-  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
+  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
     cell (t := i32) outErr oldErr ⋆ F
   have hm1a : (lkDecodeModel.inv rt st1 (bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest))) ⋆
-      sfTcMem tcRaw stRaw 1#64 0#64 pool safety 0#32 0#64 0#64
+      sfTcMem tcRaw stRaw 1#64 0#64 0#64 safety 0#32 0#64 0#64
         (if mrd = 0#64 then 4096#64 else mrd) (if fuel = 0#64 then 100000000#64 else fuel)
-        0#32 0#32 0#64 0#64 0#64 hooks (128#64 * 1024#64 * 1024#64) ⋆
-      td1.mem st1 stRaw rt pool envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
+        0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+      td1.mem st1 stRaw rt 0#64 envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
     have hb : bagAdd ex1 (bagAdd td1.bag (bagAdd envData.bag rest)) =
         bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest)) := by
       funext q; dsimp only [bagAdd]; omega
     rw [hb] at hm1; dsimp only [F1]; fperm hm1
-  refine core.hIpSafe hEnv1 hTc1 hVer1 (hTy st1 hle1) hm1a
+  refine core.hIpSafe hrtNe htcNe hEnv1 hTc1 hVer1 (hTy st1 hle1) (reach_add_ex1 hle1 hTyR) hm1a
     fun r lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms'
       st2 ex2 td2 m2 hp2 hEnv2 hTc2 hm2 => ?_
   have hliveTc2 : lkDecodeModel.rawLive st2 tcRaw 120 tcCap :=
@@ -540,13 +556,13 @@ theorem sfSafeTc_adIsProp_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
             (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex1 rest))))) ⋆
        sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms' ⋆
        lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆
-       td2.mem st2 stRaw rt pool envRaw ⋆ envData.mem st2 envRaw ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F) m3 →
+       td2.mem st2 stRaw rt 0#64 envRaw ⋆ envData.mem st2 envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F) m3 →
       lkCps lkSfFreeTcExtSpec (tcRaw, ()) (fun () m4 => Q (resOut, ()) m4) m3 := by
     intro resOut errOut m3 hm3
     have hKeepNeTc : ∀ q, (q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
-        q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv2
+        q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv2
       (R_blk := sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad'
         de1 de2 dnm hooks' nms' ⋆
         lkDecodeModel.rawSlack tcRaw 120 tcCap)
@@ -557,8 +573,8 @@ theorem sfSafeTc_adIsProp_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
             (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex2 (bagAdd ex1 rest))))) ⋆
         sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms' ⋆
         lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆
-        td2.mem st2 stRaw rt pool envRaw ⋆ envData.mem st2 envRaw ⋆
-        (sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
+        td2.mem st2 stRaw rt 0#64 envRaw ⋆ envData.mem st2 envRaw ⋆
+        (sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
       have hb : bagAdd ex2 (bagAdd (bagOfTcTmp lh de1 de2 dnm)
             (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex1 rest)))) =
           bagAdd (bagOfTcTmp lh de1 de2 dnm)
@@ -614,12 +630,12 @@ theorem sfSafeTc_adIsProp_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
 `lkDecodeModel.inv` + `sfSafeEnvInv` + `sfSafeTcInv`, covering OOM, TC error (`2#32`), false,
 and true! -/
 theorem sfSafeTc_adIsDefEq_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
-    {modeV : Bool} {ro : RoState} {rt pool envRaw stRaw ctxRaw hooks mrd fuel t s outErr :
+    {modeV : Bool} {ro : RoState} {rt envRaw stRaw ctxRaw mrd fuel t s outErr :
       BitVec 64} {safety le pad oldErr : BitVec 32} {tV sV : LkExpr}
     {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {st : DecodeSt} {rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]}
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
+    (hrtNe : rt ≠ 0#64) (hCtxNe : ctxRaw ≠ 0#64) (hOutNe : outErr ≠ 0#64)
     (hEnv : sfSafeEnvInv st envRaw envData) (hTc : sfSafeTcInv st stRaw envRaw td)
     (hT : ∀ st' : DecodeSt,
       LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q)) st.1 st'.1 →
@@ -627,9 +643,11 @@ theorem sfSafeTc_adIsDefEq_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain se
     (hS : ∀ st' : DecodeSt,
       LkHeapLeOn (HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q)) st.1 st'.1 →
       LiveExprIn st'.1 s sV)
+    (hTR : HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q) t)
+    (hSR : HeapReach st.1 (fun q => 0 < bagAdd envData.bag rest q) s)
     (hm : (lkDecodeModel.inv rt st (bagAdd td.bag (bagAdd envData.bag rest)) ⋆
-           sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-           td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆
+           sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+           td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆
            cell (t := i32) outErr oldErr ⋆ F) m)
     (hQ : ∀ (res err : BitVec 32) (st' : DecodeSt) (ex' : Bag)
         (td' : LkDecodeTcStateData) (m' : Mem 64),
@@ -637,8 +655,8 @@ theorem sfSafeTc_adIsDefEq_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain se
         (fun q => q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
       sfSafeEnvInv st' envRaw envData → sfSafeTcInv st' stRaw envRaw td' →
       (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd td'.bag (bagAdd envData.bag rest))) ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-       td'.mem st' stRaw rt pool envRaw ⋆ envData.mem st' envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+       td'.mem st' stRaw rt 0#64 envRaw ⋆ envData.mem st' envRaw ⋆
        cell (t := i32) outErr err ⋆ F) m' →
       Q (res, ()) m') :
     lkSfAdIsDefEqSpec lkSfAllocTcExtSpec core.S_tcIsDefEq lkSfFreeTcExtSpec
@@ -652,18 +670,19 @@ theorem sfSafeTc_adIsDefEq_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain se
           (by fperm hm2)⟩)
     (fun tcRaw tcCap st1 ex1 td1 m1 htcNe hge120 hliveTc hp1 hle1 hVer1 hEnv1 hTc1 hm1 => ?_)
   dsimp only; rw [ite_eq_right htcNe]
-  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
+  let F1 := lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆ sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
     cell (t := i32) outErr oldErr ⋆ F
   have hm1a : (lkDecodeModel.inv rt st1 (bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest))) ⋆
-      sfTcMem tcRaw stRaw 1#64 0#64 pool safety 0#32 0#64 0#64
+      sfTcMem tcRaw stRaw 1#64 0#64 0#64 safety 0#32 0#64 0#64
         (if mrd = 0#64 then 4096#64 else mrd) (if fuel = 0#64 then 100000000#64 else fuel)
-        0#32 0#32 0#64 0#64 0#64 hooks (128#64 * 1024#64 * 1024#64) ⋆
-      td1.mem st1 stRaw rt pool envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
+        0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+      td1.mem st1 stRaw rt 0#64 envRaw ⋆ envData.mem st1 envRaw ⋆ F1) m1 := by
     have hb : bagAdd ex1 (bagAdd td1.bag (bagAdd envData.bag rest)) =
         bagAdd td1.bag (bagAdd envData.bag (bagAdd ex1 rest)) := by
       funext q; dsimp only [bagAdd]; omega
     rw [hb] at hm1; dsimp only [F1]; fperm hm1
-  refine core.hDeqSafe hEnv1 hTc1 hVer1 (hT st1 hle1) (hS st1 hle1) hm1a
+  refine core.hDeqSafe hrtNe htcNe hEnv1 hTc1 hVer1 (hT st1 hle1) (hS st1 hle1)
+    (reach_add_ex1 hle1 hTR) (reach_add_ex1 hle1 hSR) hm1a
     fun r lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms'
       st2 ex2 td2 m2 hp2 hEnv2 hTc2 hm2 => ?_
   have hliveTc2 : lkDecodeModel.rawLive st2 tcRaw 120 tcCap :=
@@ -674,13 +693,13 @@ theorem sfSafeTc_adIsDefEq_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain se
             (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex1 rest))))) ⋆
        sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms' ⋆
        lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆
-       td2.mem st2 stRaw rt pool envRaw ⋆ envData.mem st2 envRaw ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F) m3 →
+       td2.mem st2 stRaw rt 0#64 envRaw ⋆ envData.mem st2 envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F) m3 →
       lkCps lkSfFreeTcExtSpec (tcRaw, ()) (fun () m4 => Q (resOut, ()) m4) m3 := by
     intro resOut errOut m3 hm3
     have hKeepNeTc : ∀ q, (q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
-        q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv2
+        q ≠ tcRaw := td_env_ne_of_disj_all (td := td2) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv2
       (R_blk := sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad'
         de1 de2 dnm hooks' nms' ⋆
         lkDecodeModel.rawSlack tcRaw 120 tcCap)
@@ -691,8 +710,8 @@ theorem sfSafeTc_adIsDefEq_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain se
             (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex2 (bagAdd ex1 rest))))) ⋆
         sfTcMem tcRaw stRaw lh ln lp ds er lps' rd' mrd' fuel' err' pad' de1 de2 dnm hooks' nms' ⋆
         lkDecodeModel.rawSlack tcRaw 120 tcCap ⋆
-        td2.mem st2 stRaw rt pool envRaw ⋆ envData.mem st2 envRaw ⋆
-        (sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
+        td2.mem st2 stRaw rt 0#64 envRaw ⋆ envData.mem st2 envRaw ⋆
+        (sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr errOut ⋆ F)) m3 := by
       have hb : bagAdd ex2 (bagAdd (bagOfTcTmp lh de1 de2 dnm)
             (bagAdd td2.bag (bagAdd envData.bag (bagAdd ex1 rest)))) =
           bagAdd (bagOfTcTmp lh de1 de2 dnm)
@@ -750,19 +769,21 @@ theorem sfSafeTc_adIsDefEq_step {L1Mod L2PlainMod L2Mod : Module} {semL2Plain se
 `lk_tc_state_destroy`, 3x `c0_mheap_free`, and `lkSfResolveIndErr`). -/
 private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : Module}
     {semL2Plain semL2 : Env → Env} {modeV : Bool} {ro : RoState}
-    {rt pool envRaw stRaw ctxRaw hooks mrd fuel decl outErr indSt indOps indCtx nm : BitVec 64}
+    {rt envRaw stRaw ctxRaw mrd fuel decl outErr indSt indOps indCtx nm : BitVec 64}
     {le pad oldErr : BitVec 32} {lps : List LkName} {nP : Nat} {tys : List LkInductiveType}
     {isU : Bool} {stCap opsCap ctxCap : Nat} {envData : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {st st4 : DecodeSt} {rest : Bag} {F : Mem 64 → Prop}
     {m4 : Mem 64} {Q : Post [i32]}
     (core : SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (iAddrs : SfIndCbAddrs ro) (hOutNe : outErr ≠ 0#64)
+    (iAddrs : SfIndCbAddrs ro) (hrtNe : rt ≠ 0#64) (hOutNe : outErr ≠ 0#64)
+    (hindCtxNe : indCtx ≠ 0#64) (hindOpsNe : indOps ≠ 0#64)
     (hCtxNeOps : indCtx ≠ indOps) (hStNeOps : indSt ≠ indOps) (hStNeCtx : indSt ≠ indCtx)
     (hp04 : lkDecodeModel.PreservesRoots st st4 (bagAdd td.bag (bagAdd envData.bag rest)))
     (hEnv4 : sfSafeEnvInv st4 envRaw envData) (hTc : sfSafeTcInv st stRaw envRaw td)
     (hIndTdSafe : sfSafeTcInv st4 indSt envRaw
       (LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw envData.ver)))
     (hDecl4 : LiveDeclIn st4.1 decl (.inductDecl lps nP tys isU))
+    (hDeclR : 0 < rest decl)
     (hliveSt4 : lkDecodeModel.rawLive st4 indSt 216 stCap)
     (hliveCtx4 : lkDecodeModel.rawLive st4 indCtx 40 ctxCap)
     (hliveOps4 : lkDecodeModel.rawLive st4 indOps 56 opsCap)
@@ -770,9 +791,9 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
           (bagAdd (LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw envData.ver)).bag
             (bagAdd envData.bag (bagAdd td.bag rest))) ⋆
         (LkDecodeTcStateData.init nm (lkTcEnvVerTag envRaw envData.ver)).mem
-          st4 indSt rt pool envRaw ⋆
-        envData.mem st4 envRaw ⋆ td.mem st4 stRaw rt pool envRaw ⋆
-        sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr oldErr ⋆ F ⋆
+          st4 indSt rt 0#64 envRaw ⋆
+        envData.mem st4 envRaw ⋆ td.mem st4 stRaw rt 0#64 envRaw ⋆
+        sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr oldErr ⋆ F ⋆
         lkDecodeModel.rawSlack indSt 216 stCap ⋆
         region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap ⋆
         region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap) m4)
@@ -782,8 +803,8 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
         (fun q => q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
       sfSafeEnvInv st' envRaw envData' → sfSafeTcInv st' stRaw envRaw td →
       (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd td.bag (bagAdd envData'.bag rest))) ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-       td.mem st' stRaw rt pool envRaw ⋆ envData'.mem st' envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+       td.mem st' stRaw rt 0#64 envRaw ⋆ envData'.mem st' envRaw ⋆
        cell (t := i32) outErr rc ⋆ F) m' →
       Q (rc, ()) m') :
     lkSfAdAddInductiveRunSpec ro lkTcStateDestroyExtSpec c0MheapFreeSpec core.S_envAddInd
@@ -795,35 +816,36 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
   obtain ⟨o0, o1, o2, o3, o4, o5, o6, hm4d⟩ :=
     sf_region56_to_indOps (ops := indOps) (m := m4) (by fperm hm4c)
   unfold lkSfAdAddInductiveRunSpec; dsimp only
-  refine ⟨rt, pool, envRaw, hooks, mrd, fuel,
+  refine ⟨rt, 0#64, envRaw, 0#64, mrd, fuel,
     iAddrs.pWhnf, iAddrs.pInf, iAddrs.pChk, iAddrs.pEs, iAddrs.pEt, iAddrs.pDeq,
     c0, c1, c2, c3, c4, c5, o0, o1, o2, o3, o4, o5, o6, _,
     iAddrs.hWhnf, iAddrs.hInf, iAddrs.hChk, iAddrs.hEs, iAddrs.hEt, iAddrs.hDeq,
     by unfold LkDecodeTcStateData.mem sfCtxMem at hm4d; unfold lkSfCtxMem; fperm hm4d,
     fun m5 hm5 => ?_⟩
-  let Frun := td.mem st4 stRaw rt pool envRaw ⋆ sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
+  let Frun := td.mem st4 stRaw rt 0#64 envRaw ⋆ sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
     cell (t := i32) outErr oldErr ⋆ F ⋆
     lkDecodeModel.rawSlack indSt 216 stCap ⋆
     lkDecodeModel.rawSlack indOps 56 opsCap ⋆
     lkDecodeModel.rawSlack indCtx 40 ctxCap
   have hm5a : (lkDecodeModel.inv rt st4
         (bagAdd indTd0.bag (bagAdd envData.bag (bagAdd td.bag rest))) ⋆
-      indTd0.mem st4 indSt rt pool envRaw ⋆ envData.mem st4 envRaw ⋆
-      lkSfCtxMem indCtx indSt hooks mrd fuel 0#32 0#32 ⋆
+      indTd0.mem st4 indSt rt 0#64 envRaw ⋆ envData.mem st4 envRaw ⋆
+      lkSfCtxMem indCtx indSt 0#64 mrd fuel 0#32 0#32 ⋆
       lkSfIndTcOpsMem indOps iAddrs.pWhnf iAddrs.pInf iAddrs.pChk iAddrs.pEs iAddrs.pEt
         iAddrs.pDeq indCtx ⋆ Frun) m5 := by
     dsimp only [Frun]; unfold LkDecodeTcStateData.mem sfCtxMem; fperm hm5
-  refine core.hAddIndSafe hEnv4 hIndTdSafe hDecl4 hm5a
+  refine core.hAddIndSafe hrtNe hindCtxNe hindOpsNe hEnv4 hIndTdSafe hDecl4
+    (TwoZoneReach.root (bagAdd_pos_right hDeclR)) hm5a
     fun irc innerErr st5 ex5 envData' indTd' m6 hp5 hEnv5 hm6 => ?_
   refine ⟨innerErr, _, by unfold lkSfCtxMem at hm6; fperm hm6, ?_⟩
   -- 6. lk_tc_state_destroy(indSt) via lkTcStateDestroyExt_decode_any
   let Fdest := envData'.mem st5 envRaw ⋆
-    lkSfCtxMem indCtx indSt hooks mrd fuel innerErr 0#32 ⋆
+    lkSfCtxMem indCtx indSt 0#64 mrd fuel innerErr 0#32 ⋆
     lkSfIndTcOpsMem indOps iAddrs.pWhnf iAddrs.pInf iAddrs.pChk iAddrs.pEs iAddrs.pEt
       iAddrs.pDeq indCtx ⋆ Frun
   have hm6a : (lkDecodeModel.inv rt st5
         (bagAdd indTd'.bag (bagAdd envData'.bag (bagAdd ex5 (bagAdd td.bag rest)))) ⋆
-      indTd'.mem st5 indSt rt pool envRaw ⋆ Fdest) m6 := by
+      indTd'.mem st5 indSt rt 0#64 envRaw ⋆ Fdest) m6 := by
     have hb : bagAdd ex5 (bagAdd indTd'.bag (bagAdd envData'.bag (bagAdd td.bag rest))) =
         bagAdd indTd'.bag (bagAdd envData'.bag (bagAdd ex5 (bagAdd td.bag rest))) := by
       funext q; dsimp only [bagAdd]; omega
@@ -878,15 +900,15 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
           lkExprPsetMem a d0.es d0.cap d0.len) _) fun _ hS => ?_
       exact lkDecodeRawLive_region_mem_base hlv (sep_mono (fun _ hs => by
         have hr := lkExprPsetSlotsMem_to_region_tc d0.slots (by omega) hs; rwa [hsl] at hr) hS)
-  have hTdLive6 : ∀ mx, td.mem st4 stRaw rt pool envRaw mx →
-      td.mem st6 stRaw rt pool envRaw mx := by
+  have hTdLive6 : ∀ mx, td.mem st4 stRaw rt 0#64 envRaw mx →
+      td.mem st6 stRaw rt 0#64 envRaw mx := by
     have hRaw46 : ∀ p sz tk, (∀ mR, Frun mR → p ∈ mR) →
         lkDecodeModel.rawLive st4 p sz tk → lkDecodeModel.rawLive st6 p sz tk :=
       fun p sz tk hp hl =>
         hp6.2 p sz tk (Or.inr fun _ hD => mem_of_sep_r hD hp)
           (hp5.2 p sz tk (Or.inr (Or.inr (Or.inr (Or.inr hp)))) hl)
     have hTdOfFrun : ∀ {q : BitVec 64} {mR : Mem 64},
-        (∀ mT, td.mem st4 stRaw rt pool envRaw mT → q ∈ mT) → Frun mR → q ∈ mR :=
+        (∀ mT, td.mem st4 stRaw rt 0#64 envRaw mT → q ∈ mT) → Frun mR → q ∈ mR :=
       fun hq hR => mem_of_sep_l hR fun _ hR => mem_of_sep_l hR fun _ hR =>
         mem_of_sep_l hR fun _ hR => mem_of_sep_l hR fun _ hR =>
           mem_of_sep_l hR fun _ hR => mem_of_sep_l hR hq
@@ -931,7 +953,7 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
         fun h _ hR => hTdOfFrun (fun _ hT => by
           unfold LkDecodeTcStateData.mem at hT
           exact mem_of_sep_l hT fun _ hT => mem_of_sep_r hT (hPsetInM h)) hR⟩
-    exact (lkDecode_td_env_mono_of_raw (st := st4) (st' := st6) (rt := rt) (pool := pool)
+    exact (lkDecode_td_env_mono_of_raw (st := st4) (st' := st6) (rt := rt) (pool := 0#64)
       (envRaw := envRaw) (stRaw := stRaw) (envData := LkDecodeEnvData.empty) (td := td)
       (Keep := fun p => ∀ mR, Frun mR → p ∈ mR) hRaw46
       ⟨hK46.1, hK46.2.1, hK46.2.2.1, hK46.2.2.2.1, hK46.2.2.2.2.1, hK46.2.2.2.2.2.1,
@@ -960,22 +982,22 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
       region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap ⋆
       region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap ⋆
       region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap ⋆
-      sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-      td.mem st6 stRaw rt pool envRaw ⋆ envData'.mem st6 envRaw ⋆
+      sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+      td.mem st6 stRaw rt 0#64 envRaw ⋆ envData'.mem st6 envRaw ⋆
       cell (t := i32) outErr oldErr ⋆ F) m7 := by
     have h1 := sep_mono hTdLive6 (by dsimp only [Fdest, Frun] at hm7; fperm hm7)
     have h2 := sep_mono hEnv'Live6 (by fperm h1)
     have h3 := sf_indOps_to_region56 (by fperm h2)
     have h4 := sf_ctx_to_region40
       (by fperm [lkSfCtxMem, sfCtxMem] h3 :
-        (sfCtxMem indCtx indSt hooks mrd fuel innerErr 0#32 ⋆
+        (sfCtxMem indCtx indSt 0#64 mrd fuel innerErr 0#32 ⋆
           (lkDecodeModel.inv rt st6
             (bagAdd ex6 (bagAdd envData'.bag (bagAdd ex5 (bagAdd td.bag rest)))) ⋆
           region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap ⋆
           lkDecodeModel.rawSlack indCtx 40 ctxCap ⋆
           region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap ⋆
-          sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-          td.mem st6 stRaw rt pool envRaw ⋆ envData'.mem st6 envRaw ⋆
+          sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+          td.mem st6 stRaw rt 0#64 envRaw ⋆ envData'.mem st6 envRaw ⋆
           cell (t := i32) outErr oldErr ⋆ F)) m7)
     fperm h4
   have hwf6 : LkHeapWf st6.1 := (lkDecodeInv_to_twoZoneExt_rc (by fperm hm7r)).2.2.1
@@ -983,18 +1005,18 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
     sfSafeEnvInv_preserve hEnv5
       (hp6.mono (fun _ hq => bagAdd_pos_left hq) (fun _ h => False.elim h)) hwf6
   have hOpsNe6 : ∀ q, KeepOuter q → q ≠ indOps :=
-    td_env_ne_of_disj_all (td := td) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv6
+    td_env_ne_of_disj_all (td := td) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv6
       (R_blk := region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveOps6 hR) (by fperm hm7r)
   have hCtxNe6 : ∀ q, KeepOuter q → q ≠ indCtx :=
-    td_env_ne_of_disj_all (td := td) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv6
+    td_env_ne_of_disj_all (td := td) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv6
       (R_blk := region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveCtx6 hR) (by fperm hm7r)
   have hStNe6 : ∀ q, KeepOuter q → q ≠ indSt :=
-    td_env_ne_of_disj_all (td := td) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv6
+    td_env_ne_of_disj_all (td := td) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv6
       (R_blk := region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveSt6 hR) (by fperm hm7r)
   have hTdEnvNeOps := lkDecode_td_env_ne_of_disj hEnv6
@@ -1012,23 +1034,23 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
     56, opsCap,
     region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap ⋆
       region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap ⋆
-      sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-      td.mem st6 stRaw rt pool envRaw ⋆ envData'.mem st6 envRaw ⋆
+      sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+      td.mem st6 stRaw rt 0#64 envRaw ⋆ envData'.mem st6 envRaw ⋆
       cell (t := i32) outErr oldErr ⋆ F,
     hliveOps6, by fperm hm7r, fun st7 m8 hp7 hm8 => ?_⟩
   refine lkDecodeInv_mheap_free ⟨st7,
     bagAdd ex6 (bagAdd envData'.bag (bagAdd ex5 (bagAdd td.bag rest))),
     40, ctxCap,
     region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap ⋆
-      sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-      td.mem st6 stRaw rt pool envRaw ⋆ envData'.mem st6 envRaw ⋆
+      sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+      td.mem st6 stRaw rt 0#64 envRaw ⋆ envData'.mem st6 envRaw ⋆
       cell (t := i32) outErr oldErr ⋆ F,
     hp7.2 indCtx 40 ctxCap hCtxNeOps hliveCtx6, by fperm hm8, fun st8 m9 hp8 hm9 => ?_⟩
   refine lkDecodeInv_mheap_free ⟨st8,
     bagAdd ex6 (bagAdd envData'.bag (bagAdd ex5 (bagAdd td.bag rest))),
     216, stCap,
-    sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-      td.mem st6 stRaw rt pool envRaw ⋆ envData'.mem st6 envRaw ⋆
+    sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+      td.mem st6 stRaw rt 0#64 envRaw ⋆ envData'.mem st6 envRaw ⋆
       cell (t := i32) outErr oldErr ⋆ F,
     hp8.2 indSt 216 stCap hStNeCtx (hp7.2 indSt 216 stCap hStNeOps hliveSt6),
     by fperm hm9, fun st9 m10 hp9 hm10 => ?_⟩
@@ -1111,7 +1133,7 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
       lkDecodeModel.rawLive st6 p sz tk → lkDecodeModel.rawLive st9 p sz tk :=
     fun p sz tk ⟨h1, h2, h3⟩ hl => hp9.2 p sz tk h3 (hp8.2 p sz tk h2 (hp7.2 p sz tk h1 hl))
   have ⟨hTd9, hEnvM9⟩ := lkDecode_td_env_mono_of_raw (st := st6) (st' := st9) (rt := rt)
-    (pool := pool) (envRaw := envRaw) (stRaw := stRaw) (envData := envData') (td := td)
+    (pool := 0#64) (envRaw := envRaw) (stRaw := stRaw) (envData := envData') (td := td)
     (Keep := fun p => p ≠ indOps ∧ p ≠ indCtx ∧ p ≠ indSt) hRaw69
     ⟨fun h => ⟨hTdEnvNeOps.1 h, hTdEnvNeCtx.1 h, hTdEnvNeSt.1 h⟩,
      fun h => ⟨hTdEnvNeOps.2.1 h, hTdEnvNeCtx.2.1 h, hTdEnvNeSt.2.1 h⟩,
@@ -1138,7 +1160,7 @@ private theorem sfSafeTc_adAddInductive_run_teardown {L1Mod L2PlainMod L2Mod : M
 3x `c0MheapFreeSpec`, and `lkSfResolveIndErr`! -/
 theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
     {semL2Plain semL2 : Env → Env} {modeV : Bool} {ro : RoState}
-    {rt pool envRaw stRaw ctxRaw hooks mrd fuel decl outErr : BitVec 64}
+    {rt envRaw stRaw ctxRaw mrd fuel decl outErr : BitVec 64}
     {le pad oldErr : BitVec 32} {lps : List LkName} {nP : Nat} {tys : List LkInductiveType}
     {isU : Bool} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {st : DecodeSt} {rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]}
@@ -1148,9 +1170,10 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
     (hEnv : sfSafeEnvInv st envRaw envData) (hTc : sfSafeTcInv st stRaw envRaw td)
     (hDecl : ∀ st', lkDecodeModel.PreservesRoots st st' rest →
       LiveDeclIn st'.1 decl (.inductDecl lps nP tys isU))
+    (hDeclR : 0 < rest decl)
     (hm : (lkDecodeModel.inv rt st (bagAdd td.bag (bagAdd envData.bag rest)) ⋆
-           sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-           td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆
+           sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+           td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆
            cell (t := i32) outErr oldErr ⋆ F) m)
     (hQ : ∀ (rc : BitVec 32) (st' : DecodeSt) (ex' : Bag)
         (envData' : LkDecodeEnvData) (m' : Mem 64),
@@ -1158,27 +1181,27 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
         (fun q => q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF) →
       sfSafeEnvInv st' envRaw envData' → sfSafeTcInv st' stRaw envRaw td →
       (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd td.bag (bagAdd envData'.bag rest))) ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-       td.mem st' stRaw rt pool envRaw ⋆ envData'.mem st' envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+       td.mem st' stRaw rt 0#64 envRaw ⋆ envData'.mem st' envRaw ⋆
        cell (t := i32) outErr rc ⋆ F) m' →
       Q (rc, ()) m') :
     lkSfAdAddInductiveSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
       (lkSfAdAddInductiveRunSpec ro lkTcStateDestroyExtSpec c0MheapFreeSpec core.S_envAddInd)
-      (ctxRaw, rt, pool, envRaw, decl, outErr, ()) m Q (fun _ _ _ _ => False) := by
+      (ctxRaw, rt, 0#64, envRaw, decl, outErr, ()) m Q (fun _ _ _ _ => False) := by
   unfold lkSfAdAddInductiveSpec; dsimp only
   rw [ite_eq_right (not_or.mpr ⟨hCtxNe, not_or.mpr ⟨hrtNe, hEnv.1⟩⟩)]
   let KeepOuter := fun q => q = ctxRaw ∨ q = stRaw ∨ q = envRaw ∨ ∀ mF, F mF → q ∈ mF
-  let Fbase := sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ td.mem st stRaw rt pool envRaw ⋆
+  let Fbase := sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ td.mem st stRaw rt 0#64 envRaw ⋆
     envData.mem st envRaw ⋆ cell (t := i32) outErr oldErr ⋆ F
   -- Helper to free a single block and exit with OOM (15#32):
   have oomExit : ∀ {stX : DecodeSt} {exX : Bag} {mX : Mem 64},
       LkDecodePreservesOn st stX (bagAdd td.bag (bagAdd envData.bag rest)) KeepOuter →
       (∀ p sz tk,
-        (∀ mB, (td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
+        (∀ mB, (td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
         lkDecodeModel.rawLive st p sz tk → lkDecodeModel.rawLive stX p sz tk) →
       (lkDecodeModel.inv rt stX (bagAdd exX (bagAdd td.bag (bagAdd envData.bag rest))) ⋆
-       sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆
-       td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆
+       sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆
+       td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆
        cell (t := i32) outErr oldErr ⋆ F) mX →
       sfWriteOptU32 outErr 15#32 mX fun mY => Q (15#32, ()) mY :=
     fun {stX exX mX} hpX hRawX hmX => by
@@ -1191,9 +1214,9 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
     have hTcX : sfSafeTcInv stX stRaw envRaw td :=
       sfSafeTcInv_preserve hTc (hpX.mono (fun _ hq => bagAdd_pos_left hq) (fun _ h => False.elim h))
     have ⟨hTdM, hEnvM⟩ := lkDecode_td_env_mono_of_raw (st := st) (st' := stX) (rt := rt)
-      (pool := pool) (envRaw := envRaw) (stRaw := stRaw) (envData := envData) (td := td)
+      (pool := 0#64) (envRaw := envRaw) (stRaw := stRaw) (envData := envData) (td := td)
       (Keep := fun p =>
-        ∀ mB, (td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB)
+        ∀ mB, (td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB)
       hRawX (td_env_mem_in_F hEnv)
     have h1 := sep_mono hTdM (by fperm hmY)
     have h2 := sep_mono hEnvM (by fperm h1)
@@ -1213,17 +1236,17 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
   have hm1c : (lkDecodeModel.inv rt st1 (bagAdd td.bag (bagAdd envData.bag rest)) ⋆
       region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap ⋆ Fbase) m1 := hm1
   have hStNeKeep : ∀ q, KeepOuter q → q ≠ indSt :=
-    td_env_ne_of_disj_all (td := td) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv
+    td_env_ne_of_disj_all (td := td) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv
       (R_blk := region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveSt1 hR)
       (by dsimp only [Fbase] at hm1c; fperm hm1c)
   have hStNeMem : ∀ p,
-      (∀ mB, (td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
+      (∀ mB, (td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
       p ≠ indSt := fun p hp => by
     symm; exact sep_disjoint_mem_ne (by dsimp only [Fbase] at hm1c; fperm hm1c :
       ((region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap) ⋆
-       ((td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) ⋆ _)) m1)
+       ((td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) ⋆ _)) m1)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveSt1 hR) (fun _ hQ => sep_mem_of_left hQ hp)
   -- 2. malloc indCtx (40 B)
   refine lkDecodeInv_mheap_malloc (sz := 40#64)
@@ -1245,17 +1268,17 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
       (region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap ⋆ Fbase)) m2 := hm2
   have hliveSt2 : lkDecodeModel.rawLive st2 indSt 216 stCap := hp2.2 indSt 216 stCap hliveSt1
   have hCtxNeKeep : ∀ q, KeepOuter q → q ≠ indCtx :=
-    td_env_ne_of_disj_all (td := td) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv
+    td_env_ne_of_disj_all (td := td) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv
       (R_blk := region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveCtx2 hR)
       (by dsimp only [Fbase] at hm2c; fperm hm2c)
   have hCtxNeMem : ∀ p,
-      (∀ mB, (td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
+      (∀ mB, (td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
       p ≠ indCtx := fun p hp => by
     symm; exact sep_disjoint_mem_ne (by dsimp only [Fbase] at hm2c; fperm hm2c :
       ((region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap) ⋆
-       ((td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) ⋆ _)) m2)
+       ((td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) ⋆ _)) m2)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveCtx2 hR) (fun _ hQ => sep_mem_of_left hQ hp)
   have hStNeCtx : indSt ≠ indCtx := sep_disjoint_mem_ne (by fperm hm2c :
     ((region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap) ⋆
@@ -1295,17 +1318,17 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
   have hliveSt3 : lkDecodeModel.rawLive st3 indSt 216 stCap := hp3.2 indSt 216 stCap hliveSt2
   have hliveCtx3 : lkDecodeModel.rawLive st3 indCtx 40 ctxCap := hp3.2 indCtx 40 ctxCap hliveCtx2
   have hOpsNeKeep : ∀ q, KeepOuter q → q ≠ indOps :=
-    td_env_ne_of_disj_all (td := td) (hooks := hooks) (mrd := mrd) (fuel := fuel)
-      (le := le) (pad := pad) (F := F) (rt := rt) (pool := pool) hEnv
+    td_env_ne_of_disj_all (td := td) (hooks := 0#64) (mrd := mrd) (fuel := fuel)
+      (le := le) (pad := pad) (F := F) (rt := rt) (pool := 0#64) hEnv
       (R_blk := region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveOps3 hR)
       (by dsimp only [Fbase] at hm3c; fperm hm3c)
   have hOpsNeMem : ∀ p,
-      (∀ mB, (td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
+      (∀ mB, (td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) mB → p ∈ mB) →
       p ≠ indOps := fun p hp => by
     symm; exact sep_disjoint_mem_ne (by dsimp only [Fbase] at hm3c; fperm hm3c :
       ((region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap) ⋆
-       ((td.mem st stRaw rt pool envRaw ⋆ envData.mem st envRaw ⋆ emp) ⋆ _)) m3)
+       ((td.mem st stRaw rt 0#64 envRaw ⋆ envData.mem st envRaw ⋆ emp) ⋆ _)) m3)
       (fun _ hR => lkDecodeRawLive_region_mem_base hliveOps3 hR) (fun _ hQ => sep_mem_of_left hQ hp)
   have hCtxNeOps : indCtx ≠ indOps := sep_disjoint_mem_ne (by fperm hm3c :
     ((region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap) ⋆
@@ -1330,7 +1353,7 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
         region indSt 216 ⋆ lkDecodeModel.rawSlack indSt 216 stCap ⋆
         region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap ⋆
         region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap ⋆
-        sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ td.mem st stRaw rt pool envRaw ⋆
+        sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ td.mem st stRaw rt 0#64 envRaw ⋆
         cell (t := i32) outErr oldErr ⋆ F)) m3)
     unfold LkDecodeEnvData.mem at hEm
     by_cases hes : envData.es = 0#64
@@ -1345,7 +1368,7 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
           lkDecodeModel.rawSlack indSt 216 stCap ⋆
           region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap ⋆
           region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap ⋆
-          sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ td.mem st stRaw rt pool envRaw ⋆
+          sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ td.mem st stRaw rt 0#64 envRaw ⋆
           cell (t := i32) outErr oldErr ⋆ F,
         by have t := sep_iff.mpr ⟨mE, mR, hu, hd, h3, hRm⟩; fperm t,
         fun mX hmX => by
@@ -1374,7 +1397,7 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
           lkDecodeModel.rawSlack indSt 216 stCap ⋆
           region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap ⋆
           region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap ⋆
-          sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ td.mem st stRaw rt pool envRaw ⋆
+          sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ td.mem st stRaw rt 0#64 envRaw ⋆
           cell (t := i32) outErr oldErr ⋆ F,
         by have t := sep_iff.mpr ⟨mE, mR, hu, hd, h3, hRm⟩; fperm t,
         fun mX hmX => by
@@ -1446,15 +1469,15 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
         (hp04.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_left hq))) hwf4
   have hm4b : (lkDecodeModel.inv rt st4
         (bagAdd indTd0.bag (bagAdd envData.bag (bagAdd td.bag rest))) ⋆
-      indTd0.mem st4 indSt rt pool envRaw ⋆ envData.mem st4 envRaw ⋆
-      td.mem st4 stRaw rt pool envRaw ⋆
-      sfCtxMem ctxRaw stRaw hooks mrd fuel le pad ⋆ cell (t := i32) outErr oldErr ⋆ F ⋆
+      indTd0.mem st4 indSt rt 0#64 envRaw ⋆ envData.mem st4 envRaw ⋆
+      td.mem st4 stRaw rt 0#64 envRaw ⋆
+      sfCtxMem ctxRaw stRaw 0#64 mrd fuel le pad ⋆ cell (t := i32) outErr oldErr ⋆ F ⋆
       lkDecodeModel.rawSlack indSt 216 stCap ⋆
       region indOps 56 ⋆ lkDecodeModel.rawSlack indOps 56 opsCap ⋆
       region indCtx 40 ⋆ lkDecodeModel.rawSlack indCtx 40 ctxCap) m4 := by
     have h0 := sep_mono hRenvBack (by fperm hm4)
     have ⟨hTd04, hEnv04⟩ := lkDecode_td_env_mono_of_raw (st := st) (st' := st4) (rt := rt)
-      (pool := pool) (envRaw := envRaw) (stRaw := stRaw) (envData := envData) (td := td)
+      (pool := 0#64) (envRaw := envRaw) (stRaw := stRaw) (envData := envData) (td := td)
       (Keep := fun _ => True) (fun p sz tk _ hl => hp04.2 p sz tk hl)
       ⟨fun _ => trivial, fun _ => trivial, fun _ => trivial, fun _ => trivial,
        fun _ => trivial, fun _ => trivial, fun _ => trivial, fun _ => trivial⟩
@@ -1465,8 +1488,9 @@ theorem sfSafeTc_adAddInductive_step {L1Mod L2PlainMod L2Mod : Module}
         bagAdd indTd0.bag (bagAdd envData.bag (bagAdd td.bag rest)) := by
       dsimp only [indTd0]; rw [LkDecodeTcStateData.init_bag]; funext q; dsimp only [bagAdd]; omega
     rw [hb] at h3; fperm h3
-  exact sfSafeTc_adAddInductive_run_teardown core iAddrs hOutNe hCtxNeOps hStNeOps hStNeCtx hp04
-    hEnv4 hTc hIndTdSafe (hDecl st4 (hp04.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq)))
+  exact sfSafeTc_adAddInductive_run_teardown core iAddrs hrtNe hOutNe hindCtxNe hindOpsNe
+    hCtxNeOps hStNeOps hStNeCtx hp04 hEnv4 hTc hIndTdSafe
+    (hDecl st4 (hp04.mono fun _ hq => bagAdd_pos_right (bagAdd_pos_right hq))) hDeclR
     (hp4.2 indSt 216 stCap hliveSt3) (hp4.2 indCtx 40 ctxCap hliveCtx3)
     (hp4.2 indOps 56 opsCap hliveOps3) hm4b hQ
 

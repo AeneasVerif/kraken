@@ -626,7 +626,7 @@ private theorem sfAd_induct_step {L1Mod L2PlainMod L2Mod : Module}
     fun rc m1 ⟨st1, ex1, envData1, hp1, hEnv1, hTc1, hm1⟩ => ?_⟩
   · exact sfSafeTc_adAddInductive_step core iAddrs hrtNe hCtxNe hOutNe hEnv hTc
       (fun st' hp' => (hp'.1 declPtr (.decl (.inductDecl lps nP tys isU)) hrootD ⟨hdeclNe, hInd⟩).2)
-      hmw' fun rc st1 ex1 envData1 m1 hp1 hEnv1 hTc1 hm1 =>
+      hrootD hmw' fun rc st1 ex1 envData1 m1 hp1 hEnv1 hTc1 hm1 =>
         ⟨st1, ex1, envData1, hp1, hEnv1, hTc1, hm1⟩
   · have hDone : ∀ ok err, Q (ok, err, ()) m1 := fun ok err => by
       have hb1 : bagAdd ex1 (bagAdd tcData.bag (bagAdd envData1.bag restRoots)) =
@@ -870,7 +870,7 @@ theorem sfAddDeclStepTotalSafe_of_core_leaf {L1Mod L2PlainMod L2Mod : Module}
     · simp only [Bool.true_eq_false, ↓reduceIte]
       dsimp only [lkCps, lkExpBoolCps]
       have hty1 := liveExprIn_mono_on hp1.2 (heapClosed_reach st.1 _) htpR hty
-      refine sfAd_tcIsProp_step deps api hL2Sub hL1Le hndRt hfl hsc core hCtxNe hOutNe
+      refine sfAd_tcIsProp_step deps api hL2Sub hL1Le hndRt hfl hsc core hrtNe hCtxNe hOutNe
         hty1 (lkHeapLeOn_reach_mono hp1.2 htpR) hRun1
         fun ok2 b _ st2 ex2 td2 es2 m2 hp2 hRun2 => ?_
       have hp02 := hp1.trans hp2

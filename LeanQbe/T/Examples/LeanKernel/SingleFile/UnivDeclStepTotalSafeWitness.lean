@@ -1357,8 +1357,7 @@ public section
 `isForall = false`!):** concrete finite `Mem 64` simultaneously inhabiting `lkDecodeModel.inv`
 with **`rm.delCap = 16 > 0`** (`LkDelStackIdleMem` backed by a real 128 B `c0_mheap_malloc`
 buffer), `sfSafeEnvInv` with **`quotInit = false`** (non-empty 16-slot hash table containing
-`axiom anon : Sort 0`), `sfSafeTcInv`, `lkDecodeModel.denDecl st 9#64 .quotDecl`,
-`SfAdCbAddrs witStepSafeRo`, `SfIndCbAddrs witStepSafeRo`, and `Sf5StageCanonDeps`! -/
+`axiom anon : Sort 0`), `sfSafeTcInv`, and `lkDecodeModel.denDecl st 9#64 .quotDecl`! -/
 theorem wit_stepSafe_delCap16_quotInitFalse_zero_hyp :
     ∃ (pMut pAxDecl pSlots : BitVec 64) (st : DecodeSt) (m : Mem 64)
       (w : LkDecodeZoneData witRt st.1 LkHeapMap.empty [] st.2 0 AllocMap.empty),
@@ -1387,8 +1386,8 @@ theorem wit_stepSafe_delCap16_quotInitFalse_zero_hyp :
     fperm h0⟩
 
 /-- **Master `0`-Hypothesis Witness 2 (`wit_checkDeclHooks_accepted_rc0_zero_hyp`,
-`isForall = false`!):** executes **REAL COMPILED `lk_sf_check_decl_hooks.body`** inside canonical
-`witΓ3b` on `.quotDecl` (`decl = 9#64`, `check = 1#32`, `qi = 1#32`, `rm.delCap = 16 > 0`),
+`isForall = false`!):** executes **REAL COMPILED `lk_sf_check_decl_hooks.body`** inside
+`witRealC0Γ` on `.quotDecl` (`decl = 9#64`, `check = 1#32`, `qi = 1#32`, `rm.delCap = 16 > 0`),
 returning **EXACT `rc = 0#32`** (accepted!) AND preserving `lkDecodeModel.inv` (`MultiHeapInv`),
 `sfSafeEnvInv`, and `sfSafeTcInv`! -/
 theorem wit_checkDeclHooks_accepted_rc0_zero_hyp :
@@ -1448,8 +1447,8 @@ theorem wit_checkDeclHooks_accepted_rc0_zero_hyp :
   exact ⟨rfl, hm3⟩
 
 /-- **Master `0`-Hypothesis Witness 3 (`wit_checkDeclHooks_rejected_rcNe0_zero_hyp`,
-`isForall = false`!):** executes **REAL COMPILED `lk_sf_check_decl_hooks.body`** inside canonical
-`witΓ3b` on BOTH:
+`isForall = false`!):** executes **REAL COMPILED `lk_sf_check_decl_hooks.body`** inside
+`witRealC0Γ` on BOTH:
 - **(a) Rejected `.mutualDefnDecl []`** (`check = 1#32`, `rm.delCap = 16 > 0`, `quotInit = false`)
   → **EXACT `rc = 13#32` (`≠ 0#32`)**, AND
 - **(b) Rejected duplicate-name `.axDecl`** (`axiom anon : Sort 0` against a **non-empty 16-slot
@@ -1608,6 +1607,147 @@ theorem wit_checkDeclHooks_rejected_rcNe0_zero_hyp :
       simp only [↓reduceIte]
       exact ⟨by decide, rfl, hm3⟩
 
+/-- **Master `0`-Hypothesis Witness 4 (`wit_tcInv_populatedCache_sharedNgPfx_zero_hyp`,
+`isForall = false`!):** concrete non-trivial `DecodeSt` + `LkDecodeTcStateData` inhabiting the
+strengthened `[P0-2]` `sfSafeTcInv` (`sfExprMapCountUsed ≤ len`, `s.st ∈ {0#32, 1#32}`,
+`sfExprPsetCountUsed ≤ len`, `s.st ∈ {0#64, 1#64}`, `cap < 2^58`) with:
+- **shared heap `ngPfx`** (`isTaggedScalar td.ngPfx = false`, `oNg.hdr.rc = 2#32`, denoting
+  `LkName.num .anonymous 0`, shared between `td.ngPfx` and `pConst`),
+- **populated `LkExprMap` cache `td.c0`** (`st = 1#32` and `st = 0#32` slots),
+- **populated `LkExprPairSet` cache `td.s0`** (`st = 1#64` and `st = 0#64` slots), AND
+- exact `LkDecodeNoDangling` and `LkDecodeRcCons`! -/
+theorem wit_tcInv_populatedCache_sharedNgPfx_zero_hyp :
+    ∃ (st : DecodeSt) (td : LkDecodeTcStateData) (addrs : List (BitVec 64)) (oNg : LkHeapObj),
+      isTaggedScalar td.ngPfx = false ∧
+      st.1 td.ngPfx = some oNg ∧ oNg.hdr.rc = 2#32 ∧
+      td.c0.es ≠ 0#64 ∧ sfExprMapCountUsed td.c0.slots = 1 ∧
+      td.s0.es ≠ 0#64 ∧ sfExprPsetCountUsed td.s0.slots = 1 ∧
+      sfSafeTcInv st witStRaw witEnvRaw td ∧
+      LkDecodeNoDangling st.1 ∧ LkDecodeRcCons st.1 addrs td.bag := by
+  let pNg : BitVec 64 := 0x100000#64
+  let pConst : BitVec 64 := 0x100040#64
+  let pSort : BitVec 64 := 0x100080#64
+  let pMap : BitVec 64 := 0x100100#64
+  let pPset : BitVec 64 := 0x100200#64
+  let nmV : LkName := .num .anonymous 0
+  let eConstV : LkExpr := .const nmV []
+  let eSortV : LkExpr := .sort .zero
+  let oNg : LkHeapObj :=
+    ⟨⟨2#32, 32#16, 2#8, 2#8⟩, 32, .ctor [1#64, 1#64] (scalarToBytes i64 nmV.hash)⟩
+  let oConst : LkHeapObj :=
+    ⟨⟨2#32, 32#16, 2#8, 4#8⟩, 32, .ctor [pNg, 1#64] (scalarToBytes i64 eConstV.data)⟩
+  let oSort : LkHeapObj :=
+    ⟨⟨2#32, 24#16, 1#8, 3#8⟩, 32, .ctor [1#64] (scalarToBytes i64 eSortV.data)⟩
+  let H : LkHeapMap := fun q =>
+    if q = pNg then some oNg
+    else if q = pConst then some oConst
+    else if q = pSort then some oSort
+    else none
+  let raw : RawMap := (AllocMap.empty.insert pMap (allocCap 48)).insert pPset (allocCap 64)
+  let st : DecodeSt := (H, raw)
+  let c0 : LkDecodeExprMapData :=
+    { es := pMap, cap := 2#64, len := 1#64
+      slots := [⟨pConst, pSort, 0#32, 1#32⟩, ⟨0#64, 0#64, 0#32, 0#32⟩]
+      tokEs := some (allocCap 48) }
+  let s0 : LkDecodeExprPsetData :=
+    { es := pPset, cap := 2#64, len := 1#64
+      slots := [⟨pConst, pSort, 0#32, 0#32, 1#64⟩, ⟨0#64, 0#64, 0#32, 0#32, 0#64⟩]
+      tokEs := some (allocCap 64) }
+  let td : LkDecodeTcStateData :=
+    { ngPfx := pNg, ngIdx := 0#64, c0 := c0, c1 := .empty, c2 := .empty, c3 := .empty,
+      c4 := .empty, s0 := s0, s1 := .empty, envVer := 0#64 }
+  have hNm : LkName.Realizes st.1 LkPersistMap.empty nmV pNg := by
+    refine ⟨1#64, 1#64, ⟨by decide, by decide, Or.inl ⟨oNg, rfl, by decide, rfl, rfl⟩⟩, rfl, ?_⟩
+    exact Or.inl (Or.inl ⟨by decide, by decide⟩)
+  have hConst : LiveExprIn st.1 pConst eConstV :=
+    ⟨pNg, 1#64, ⟨by decide, by decide,
+      Or.inl ⟨oConst, by simp [st, H, pConst, pNg], by decide, rfl, rfl⟩⟩, hNm,
+      rfl, fun _ h => nomatch h⟩
+  have hSort : LiveExprIn st.1 pSort eSortV :=
+    ⟨1#64, ⟨by decide, by decide,
+      Or.inl ⟨oSort, by simp [st, H, pSort, pConst, pNg], by decide, rfl, rfl⟩⟩, rfl,
+      by unfold LkLevel.DepthBounded; decide⟩
+  have hC0 : sfSafeExprMapInv st c0 := by
+    refine ⟨fun h => absurd h (by decide), fun _ =>
+      ⟨by decide, by decide, by decide, by decide, by decide, rfl, rfl, by decide, by decide,
+       ?_, ?_⟩⟩
+    · intro s hs; simp only [c0, List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · exact Or.inr rfl
+      · exact Or.inl rfl
+    · intro s hs h1; simp only [c0, List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · exact ⟨⟨eConstV, hConst⟩, ⟨eSortV, hSort⟩⟩
+      · exact absurd h1 (by decide)
+  have hS0 : sfSafeExprPsetInv st s0 := by
+    refine ⟨fun h => absurd h (by decide), fun _ =>
+      ⟨by decide, by decide, by decide, by decide, by decide, rfl, rfl, by decide, by decide,
+       ?_, ?_⟩⟩
+    · intro s hs; simp only [s0, List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · exact Or.inr rfl
+      · exact Or.inl rfl
+    · intro s hs h1; simp only [s0, List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · exact ⟨⟨eConstV, hConst⟩, ⟨eSortV, hSort⟩⟩
+      · exact absurd h1 (by decide)
+  have hNoDang : LkDecodeNoDangling st.1 := by
+    intro p o hp c hc
+    by_cases h1 : p = pNg
+    · subst h1; simp only [st, H, ↓reduceIte] at hp; cases hp
+      simp only [oNg, LkObjPayload.children, List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl <;> exact Or.inr (Or.inl (by decide))
+    by_cases h2 : p = pConst
+    · subst h2; simp only [st, H, show pConst ≠ pNg by decide, ↓reduceIte] at hp; cases hp
+      simp only [oConst, LkObjPayload.children, List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl
+      · exact Or.inr (Or.inr ⟨oNg, rfl⟩)
+      · exact Or.inr (Or.inl (by decide))
+    by_cases h3 : p = pSort
+    · subst h3
+      simp only [st, H, show pSort ≠ pNg by decide, show pSort ≠ pConst by decide, ↓reduceIte] at hp
+      cases hp
+      simp only [oSort, LkObjPayload.children, List.mem_cons, List.not_mem_nil, or_false] at hc
+      subst hc; exact Or.inr (Or.inl (by decide))
+    simp only [st, H, h1, h2, h3, ↓reduceIte] at hp; cases hp
+  have hRc : LkDecodeRcCons st.1 [pNg, pConst, pSort] td.bag := by
+    intro p o hp
+    by_cases h1 : p = pNg
+    · subst h1; simp only [st, H, ↓reduceIte] at hp; cases hp
+      refine Or.inr ⟨?_, by decide, by decide⟩
+      change 2 = td.bag pNg + internalRefsAux H pNg [pNg, pConst, pSort]
+      simp only [internalRefsAux, H, oNg, oConst, oSort, LkObjPayload.children,
+        LkDecodeTcStateData.bag, LkDecodeExprMapData.bag, LkDecodeExprPsetData.bag,
+        LkDecodeExprMapData.empty, LkDecodeExprPsetData.empty, bagOfExprMapSlots,
+        bagOfExprPsetSlots, bagAdd, bagSingle, bagEmpty, td, c0, s0, pNg, pConst, pSort]
+      decide
+    by_cases h2 : p = pConst
+    · subst h2; simp only [st, H, show pConst ≠ pNg by decide, ↓reduceIte] at hp; cases hp
+      refine Or.inr ⟨?_, by decide, by decide⟩
+      change 2 = td.bag pConst + internalRefsAux H pConst [pNg, pConst, pSort]
+      simp only [internalRefsAux, H, oNg, oConst, oSort, LkObjPayload.children,
+        LkDecodeTcStateData.bag, LkDecodeExprMapData.bag, LkDecodeExprPsetData.bag,
+        LkDecodeExprMapData.empty, LkDecodeExprPsetData.empty, bagOfExprMapSlots,
+        bagOfExprPsetSlots, bagAdd, bagSingle, bagEmpty, td, c0, s0, pNg, pConst, pSort]
+      decide
+    by_cases h3 : p = pSort
+    · subst h3
+      simp only [st, H, show pSort ≠ pNg by decide, show pSort ≠ pConst by decide, ↓reduceIte] at hp
+      cases hp
+      refine Or.inr ⟨?_, by decide, by decide⟩
+      change 2 = td.bag pSort + internalRefsAux H pSort [pNg, pConst, pSort]
+      simp only [internalRefsAux, H, oNg, oConst, oSort, LkObjPayload.children,
+        LkDecodeTcStateData.bag, LkDecodeExprMapData.bag, LkDecodeExprPsetData.bag,
+        LkDecodeExprMapData.empty, LkDecodeExprPsetData.empty, bagOfExprMapSlots,
+        bagOfExprPsetSlots, bagAdd, bagSingle, bagEmpty, td, c0, s0, pNg, pConst, pSort]
+      decide
+    simp only [st, H, h1, h2, h3, ↓reduceIte] at hp; cases hp
+  exact ⟨st, td, [pNg, pConst, pSort], oNg, by decide, rfl, rfl, by decide, by decide, by decide,
+    by decide,
+    ⟨by decide, by decide, ⟨nmV, by decide, hNm⟩, hC0, sfSafeExprMapInv_empty st,
+     sfSafeExprMapInv_empty st, sfSafeExprMapInv_empty st, sfSafeExprMapInv_empty st,
+     hS0, sfSafeExprPsetInv_empty st⟩, hNoDang, hRc⟩
+
 end
 
 /-! ## 6. Compile-Time `0`-Hypothesis (`isForall = false`) & `#assert_std3` Guards -/
@@ -1616,7 +1756,8 @@ end
   let env ← Lean.getEnv
   for nm in [``wit_stepSafe_delCap16_quotInitFalse_zero_hyp,
              ``wit_checkDeclHooks_accepted_rc0_zero_hyp,
-             ``wit_checkDeclHooks_rejected_rcNe0_zero_hyp] do
+             ``wit_checkDeclHooks_rejected_rcNe0_zero_hyp,
+             ``wit_tcInv_populatedCache_sharedNgPfx_zero_hyp] do
     let some info := env.find? nm | throwError "missing {nm}"
     if info.type.isForall then
       throwError "{nm} must be 0-hypothesis (`isForall = false`), got: {info.type}"
@@ -1627,5 +1768,6 @@ end
 #assert_std3 wit_stepSafe_delCap16_quotInitFalse_zero_hyp
 #assert_std3 wit_checkDeclHooks_accepted_rc0_zero_hyp
 #assert_std3 wit_checkDeclHooks_rejected_rcNe0_zero_hyp
+#assert_std3 wit_tcInv_populatedCache_sharedNgPfx_zero_hyp
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDeclStepTotalSafeWitness

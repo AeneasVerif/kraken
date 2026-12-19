@@ -37,12 +37,12 @@ meta import LeanQbe.T.Native.Std3Guard
    - `sfSafeEnvInv` (full open-addressing hash-table well-formedness: power-of-2 `cap < 2^59`,
      `allocCap (cap * 32)`, `slots.length = cap`, `lkEnvCountUsed = len`, `len + tombs ≤ cap`,
      `LkEnvProbeWf`, sound occupied `(name, cinfo)` denotations, zeroed unused names, key
-     uniqueness) with **unconditional** `sfSafeEnvInv_empty` (`∀ st envRaw ≠ 0`) and exact bridges
-     to `UnivAddDeclOwned.lkEnvLiveMemWf` and `UnivTcCicEnvWpBase.lkEnvLiveMemVerCov`!
-   - `sfSafeTcInv` (`ngPfx ≠ 0` denoting a live `LkName`, plus power-of-2 well-formedness and live
-     expression denotations for all 5 `LkExprMap` and 2 `LkExprPairSet` caches) with
-     `sfSafeTcInv_init`, `sfSafeTcInv_mvInit`, `sfSafeTcInv_mvLocal : SfMvTcInvLocal`, and direct
-     bridge to `SfTcCaches.Wf`!
+     uniqueness) with **unconditional** `sfSafeEnvInv_empty` (`∀ st envRaw ≠ 0`) and exact bridge
+     `sfSafeEnvInv_to_lkEnvLiveMemWf` to `UnivAddDeclOwned.lkEnvLiveMemWf`!
+   - `sfSafeTcInv` (`ngPfx ≠ 0` denoting a live `LkName`, plus power-of-2 well-formedness, slot
+     state `{0, 1}`, `countUsed ≤ len`, and live expression denotations for all 5 `LkExprMap` and
+     2 `LkExprPairSet` caches) with `sfSafeTcInv_init`, `sfSafeTcInv_mvInit`, and
+     `sfSafeTcInv_mvLocal : SfMvTcInvLocal`!
 3. **Stage A — Unconditional Real-C0 `lk_sf_check_decl_hooks` Total-Safety Reduction:**
    - `SfAdCbAddrs ro`, `SfAddDeclStepTotalSafe S_addDecl ro rt`,
    - `sfDeclStepTotalSafe_of_checkDeclHooks`: reduces `SfDeclStepTotalSafe` of real compiled
@@ -677,7 +677,19 @@ theorem sfSafeEnvInv_to_lkEnvLiveMemWf {st : DecodeSt} {envRaw : BitVec 64} {d :
       exact ⟨s, hs, hu, hnm, hh, hci⟩
     · rw [ite_eq_right hcapNe]; dsimp only [lkDecodeModel, lkDecodeRawSlack] at hmMem; fperm hmMem
 
-/-- Concrete per-`LkExprMap` well-formedness invariant on `DecodeSt`. -/
+/-- Number of occupied (`s.st = 1#32`) slots in an `LkExprMap` slot array. -/
+@[expose] def sfExprMapCountUsed : List LkExprMapSlot → Nat
+  | [] => 0
+  | s :: ss => (if s.st = 1#32 then 1 else 0) + sfExprMapCountUsed ss
+
+/-- Number of occupied (`s.st = 1#64`) slots in an `LkExprPairSet` slot array. -/
+@[expose] def sfExprPsetCountUsed : List LkExprPsetSlot → Nat
+  | [] => 0
+  | s :: ss => (if s.st = 1#64 then 1 else 0) + sfExprPsetCountUsed ss
+
+/-- Concrete per-`LkExprMap` well-formedness invariant on `DecodeSt`: enforces power-of-2
+`cap < 2^59`, `allocCap (cap * 24)`, `slots.length = cap`, `countUsed ≤ len ≤ cap`, valid slot
+states `{0#32, 1#32}`, and live `LkExpr` key/value denotations on every occupied slot. -/
 @[expose] def sfSafeExprMapInv (st : DecodeSt) (d : LkDecodeExprMapData) : Prop :=
   (d.es = 0#64 → d.cap = 0#64 ∧ d.len = 0#64 ∧ d.slots = [] ∧ d.tokEs = none) ∧
   (d.es ≠ 0#64 →
@@ -688,23 +700,29 @@ theorem sfSafeEnvInv_to_lkEnvLiveMemWf {st : DecodeSt} {envRaw : BitVec 64} {d :
     d.tokEs = some (allocCap (d.cap.toNat * 24)) ∧
     d.slots.length = d.cap.toNat ∧
     d.len.toNat ≤ d.cap.toNat ∧
+    sfExprMapCountUsed d.slots ≤ d.len.toNat ∧
+    (∀ s ∈ d.slots, s.st = 0#32 ∨ s.st = 1#32) ∧
     (∀ s ∈ d.slots, s.st = 1#32 →
       (∃ ek : LkExpr, LiveExprIn st.1 s.key ek) ∧ (∃ ev : LkExpr, LiveExprIn st.1 s.val ev)))
 
 theorem sfSafeExprMapInv_empty (st : DecodeSt) : sfSafeExprMapInv st LkDecodeExprMapData.empty :=
   ⟨fun _ => ⟨rfl, rfl, rfl, rfl⟩, fun h => absurd rfl h⟩
 
-/-- Concrete per-`LkExprPairSet` well-formedness invariant on `DecodeSt`. -/
+/-- Concrete per-`LkExprPairSet` well-formedness invariant on `DecodeSt`: enforces power-of-2
+`cap < 2^58`, `allocCap (cap * 32)`, `slots.length = cap`, `countUsed ≤ len ≤ cap`, valid slot
+states `{0#64, 1#64}`, and live `LkExpr` pair denotations on every occupied slot. -/
 @[expose] def sfSafeExprPsetInv (st : DecodeSt) (d : LkDecodeExprPsetData) : Prop :=
   (d.es = 0#64 → d.cap = 0#64 ∧ d.len = 0#64 ∧ d.slots = [] ∧ d.tokEs = none) ∧
   (d.es ≠ 0#64 →
     0 < d.cap.toNat ∧ (d.cap &&& (d.cap - 1#64)) = 0#64 ∧
-    d.cap.toNat < 2 ^ 59 ∧
+    d.cap.toNat < 2 ^ 58 ∧
     d.cap.toNat * 32 ≤ allocCap (d.cap.toNat * 32) ∧
     allocCap (d.cap.toNat * 32) ≤ 2 ^ 64 ∧
     d.tokEs = some (allocCap (d.cap.toNat * 32)) ∧
     d.slots.length = d.cap.toNat ∧
     d.len.toNat ≤ d.cap.toNat ∧
+    sfExprPsetCountUsed d.slots ≤ d.len.toNat ∧
+    (∀ s ∈ d.slots, s.st = 0#64 ∨ s.st = 1#64) ∧
     (∀ s ∈ d.slots, s.st = 1#64 →
       (∃ ea : LkExpr, LiveExprIn st.1 s.a ea) ∧ (∃ eb : LkExpr, LiveExprIn st.1 s.b eb)))
 
@@ -780,8 +798,8 @@ theorem sfSafeExprMapInv_preserve {stA stB : DecodeSt} {d : LkDecodeExprMapData}
     {KeepRaw : BitVec 64 → Prop} (hM : sfSafeExprMapInv stA d)
     (hp : LkDecodePreservesOn stA stB d.bag KeepRaw) : sfSafeExprMapInv stB d := by
   refine ⟨hM.1, fun hes => ?_⟩
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, hocc⟩ := hM.2 hes
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, fun s hs hu => ?_⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hocc⟩ := hM.2 hes
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, fun s hs hu => ?_⟩
   obtain ⟨⟨ek, hek⟩, ⟨ev, hev⟩⟩ := hocc s hs hu
   have ⟨hkB, hvB⟩ := bagOfExprMapSlots_pos_of_mem hs hu
   exact ⟨⟨ek, (hp.1 s.key (.expr ek) hkB ⟨liveExprIn_ne_zero_sb hek, hek⟩).2⟩,
@@ -791,8 +809,8 @@ theorem sfSafeExprPsetInv_preserve {stA stB : DecodeSt} {d : LkDecodeExprPsetDat
     {KeepRaw : BitVec 64 → Prop} (hS : sfSafeExprPsetInv stA d)
     (hp : LkDecodePreservesOn stA stB d.bag KeepRaw) : sfSafeExprPsetInv stB d := by
   refine ⟨hS.1, fun hes => ?_⟩
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, hocc⟩ := hS.2 hes
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, fun s hs hu => ?_⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hocc⟩ := hS.2 hes
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, fun s hs hu => ?_⟩
   obtain ⟨⟨ea, hea⟩, ⟨eb, heb⟩⟩ := hocc s hs hu
   have ⟨haB, hbB⟩ := bagOfExprPsetSlots_pos_of_mem hs hu
   exact ⟨⟨ea, (hp.1 s.a (.expr ea) haB ⟨liveExprIn_ne_zero_sb hea, hea⟩).2⟩,
@@ -1399,15 +1417,11 @@ end
 #assert_std3 lkEnvCountTombs
 #assert_std3 lkEnvCountUsed_add_tombs_le
 #assert_std3 sfSafeEnvInv
-#assert_std3 lkEnvCountTombs
-#assert_std3 lkEnvCountUsed_add_tombs_le
 #assert_std3 sfSafeEnvInv_empty
-#assert_std3 lkEnvCountTombs
-#assert_std3 lkEnvCountUsed_add_tombs_le
 #assert_std3 sfSafeEnvInv_preserve
-#assert_std3 lkEnvCountTombs
-#assert_std3 lkEnvCountUsed_add_tombs_le
 #assert_std3 sfSafeEnvInv_to_lkEnvLiveMemWf
+#assert_std3 sfExprMapCountUsed
+#assert_std3 sfExprPsetCountUsed
 #assert_std3 sfSafeExprMapInv
 #assert_std3 sfSafeExprMapInv_empty
 #assert_std3 sfSafeExprPsetInv

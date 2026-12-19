@@ -227,8 +227,9 @@ theorem lk_sf_check_arena_native_plain_hbody_castB_total_of_core_leaf
     (hStHas : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_check_structural" S_st)
     (hUpdHas : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_update_clean_single" S_upd)
     (hQuotHas : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_add_quot" S_quot)
-    (hCoreAll : ∀ rt, SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hLeafAll : ∀ rt,
+    (hCoreAll : ∀ rt, rt ≠ 0#64 →
+      SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
+    (hLeafAll : ∀ rt, rt ≠ 0#64 →
       ∃ lf : SfAddDeclLeafTotalSafe (sfCanonΓL1 lkSfRtLiveMod ro) rt,
         lf.S_st = S_st ∧ lf.S_upd = S_upd ∧ lf.S_quot = S_quot)
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64)
@@ -263,11 +264,12 @@ theorem lk_sf_check_arena_native_plain_hbody_castB_total_of_core_leaf
     (sf3b_has_check_decl_hooks_total_safe deps modeV ro hL1Le hndRt hStM hUpdM hQM
       hStHas hUpdHas hQuotHas)
     hsz hin hscr hnwi hm hStep sfSafeEnvInv_empty sfSafeTcInv_init hSafeIn
-    fun slabPtr => by
-      obtain ⟨lf, h1, h2, h3⟩ := hLeafAll slabPtr
+    fun slabPtr envRaw stRaw declPtr d st restRoots hBag envData tcData F_frame m hrtNe => by
+      obtain ⟨lf, h1, h2, h3⟩ := hLeafAll slabPtr hrtNe
       rw [← h1, ← h2, ← h3]
       exact sfDeclStepTotalSafe_plain_checkDeclHooks deps api hL2Sub modeV ro hL1Le hndRt hfl hsc
-        addrs iAddrs (hCoreAll slabPtr) lf
+        addrs iAddrs (hCoreAll slabPtr hrtNe) lf envRaw stRaw declPtr d st restRoots hBag envData
+        tcData F_frame m hrtNe
 
 /-- Direct snap-in into `SF-E2c`'s `lk_sf_check_arena_native_plain_hbody_castB_stepPolicy_total`:
 eliminates `hOutM`, `hDeclOut`, `hEnvInit`, `hTcInit`, AND `hSafeOut` completely! -/
@@ -288,8 +290,9 @@ theorem lk_sf_check_arena_native_plain_hbody_castB_stepPolicy_total_of_core_leaf
     (hStHas : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_check_structural" S_st)
     (hUpdHas : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_update_clean_single" S_upd)
     (hQuotHas : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_add_quot" S_quot)
-    (hCoreAll : ∀ rt, SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
-    (hLeafAll : ∀ rt,
+    (hCoreAll : ∀ rt, rt ≠ 0#64 →
+      SfTcCoreTotalSafe L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro rt)
+    (hLeafAll : ∀ rt, rt ≠ 0#64 →
       ∃ lf : SfAddDeclLeafTotalSafe (sfCanonΓL1 lkSfRtLiveMod ro) rt,
         lf.S_st = S_st ∧ lf.S_upd = S_upd ∧ lf.S_quot = S_quot)
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64)
@@ -323,11 +326,12 @@ theorem lk_sf_check_arena_native_plain_hbody_castB_stepPolicy_total_of_core_leaf
     (sf3b_has_check_decl_hooks_total_safe deps modeV ro hL1Le hndRt hStM hUpdM hQM
       hStHas hUpdHas hQuotHas)
     hsz hin hscr hnwi hm hStep sfSafeEnvInv_empty sfSafeTcInv_init hSafeIn
-    fun slabPtr => by
-      obtain ⟨lf, h1, h2, h3⟩ := hLeafAll slabPtr
+    fun slabPtr envRaw stRaw declPtr d st restRoots hBag envData tcData F_frame m hrtNe => by
+      obtain ⟨lf, h1, h2, h3⟩ := hLeafAll slabPtr hrtNe
       rw [← h1, ← h2, ← h3]
       exact sfDeclStepTotalSafe_plain_checkDeclHooks deps api hL2Sub modeV ro hL1Le hndRt hfl hsc
-        addrs iAddrs (hCoreAll slabPtr) lf
+        addrs iAddrs (hCoreAll slabPtr hrtNe) lf envRaw stRaw declPtr d st restRoots hBag envData
+        tcData F_frame m hrtNe
 
 end
 
