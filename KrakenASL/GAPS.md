@@ -123,8 +123,9 @@ register. The spec lets the implementation choose (for a load: no writeback, an 
 Undefined Instruction exception, or no effect; for a store: the old or an unknown value stored, the
 exception, or no effect). Kraken gives one meaning (Kraken issue: TBD), so it is unsound for them:
 `unpredictable_justified` (`Proofs/Headline.lean`) proves, for each such shape the encoder encodes
-(so far `LDR` and `STR`, pre- and post-indexed), that from a state meeting every hypothesis Kraken
-completes while the spec, choosing the exception, raises Undefined Instruction; so
+(the pre- and post-indexed single-register forms of every width, and the pairs `LDP`, `STP`
+and `LDPSW`), that from a state meeting every hypothesis Kraken completes while the spec, choosing
+the exception, raises Undefined Instruction; so
 `unpredictable_unsound`: no `SoundFor` holds. Kraken's parser rejects these shapes when the
 registers are concrete; a program with antiquoted registers, or one built as a Lean term, can
 contain them. The differential generator never makes them (`Diff/Kraken.lean`).

@@ -404,7 +404,7 @@ theorem memSingleW_run (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : N
   rfl
 
 theorem storeBytes_take_succ (m : Asl.Mem) (addr : BitVec 64) (L : List UInt8) (j : Nat)
-    (hj : j < L.length) (hL : L.length ≤ 8) :
+    (hj : j < L.length) (hL : L.length ≤ 16) :
     m.storeBytes addr (L.take (j + 1)) =
       (m.storeBytes addr (L.take j)).storeBytes (addr + BitVec.ofNat 64 j) [L.getD j 0] := by
   rw [take_succ_eq L j hj, storeBytes_append _ _ _ _ (by simp; omega)]
@@ -431,7 +431,7 @@ theorem toBytes_byte (k : Nat) (v : BitVec (8 * k)) (j : Nat) (hj : j < k) :
   simp [Nat.toBytes, Nat.take]
 
 /-- Storing bytes `1` to `m` of `L` one by one after byte 0. -/
-theorem fold_store (σ : St) (addr : BitVec 64) (L : List UInt8) (hL : L.length ≤ 8) (m : Nat)
+theorem fold_store (σ : St) (addr : BitVec 64) (L : List UInt8) (hL : L.length ≤ 16) (m : Nat)
     (hm : m + 1 ≤ L.length) :
     (List.map (fun k => 1 + Int.ofNat k) (List.range m)).foldl
         (fun s i => stored s (addr + BitVec.ofInt 64 i) [L.getD i.toNat 0])
@@ -446,7 +446,7 @@ theorem fold_store (σ : St) (addr : BitVec 64) (L : List UInt8) (hL : L.length 
     rw [e2, ofInt_idx, storeBytes_take_succ _ _ L (m + 1) (by omega) hL]
 
 /-- The rest of the spec's misaligned store: bytes `1` to `k - 1`, one by one, after byte 0. -/
-theorem store_loop (σ : St) (h : Inv σ) (k : Nat) (hk1 : 1 < k) (hk8 : k ≤ 8) (addr : BitVec 64)
+theorem store_loop (σ : St) (h : Inv σ) (k : Nat) (hk1 : 1 < k) (hk8 : k ≤ 16) (addr : BitVec 64)
     (v : BitVec (8 * k)) (hm : Asl.Mem.mapped σ.mem addr k = true) (al : Bool)
     (a' : AccessDescriptor) (hel : a'.el = Bits.lit 2 0) :
     StateT.run (forIn (List.map (fun k => 1 + Int.ofNat k) (List.range ((k : Int) - 1 - 1 + 1).toNat))

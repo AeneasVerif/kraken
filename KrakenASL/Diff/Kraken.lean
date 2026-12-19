@@ -204,11 +204,17 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
     else (st, mid)
   return ⟨r, Int64.ofInt amt, st⟩
 
+/-- A general register that is neither `b` nor `r`. -/
+def pickOther {w} (b : RegOrSp .W64) (r : RegOrZr w) : RegOrZr w :=
+  match xregs.toList.find? (fun x => !sameReg b (RegOrZr.low (.reg x) w) && r.base != .reg x) with
+  | some x => .low (.reg x) w
+  | none => .low .XZR w
+
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Each case `k` is one class of
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 124
+  let k ← rnd 133
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -496,6 +502,39 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
         | 0 => .E2 | 1 | 2 | 3 => .E0 | _ => .E3
       let rw := t.regWidth
       return ⟨.W64, .PRFM op ⟨base, .reg ⟨⟨rw, ← rndRegOrZr rw⟩, ⟨t, amt⟩⟩⟩⟩
+  | 124 | 125 | 126 | 127 | 128 | 129 | 130 | 131 | 132 =>
+    -- Pairs: LDP, STP, LDPSW with a signed offset (124-126), pre-indexed (127-129) and
+    -- post-indexed (130-132). The offset is a multiple of the size anywhere in the field, its ends,
+    -- or (one time in 8) one the field cannot hold (no encoding). The excluded overlaps
+    -- (`Instr.unpredictable`) are avoided: a load's two registers differ (`XZR` twice included),
+    -- and a writeback's base is neither transfer register.
+    let j := k - 124
+    let ix : Option Index := match j / 3 with | 0 => none | 1 => some .Pre | _ => some .Post
+    let w := if j % 3 == 2 then RegWidth.W64 else w
+    let bytes : Int := if j % 3 == 2 then 4 else (w : MemWidth).bytes
+    let kind ← rnd 8
+    let n ← rnd 128
+    let lo ← rndBool
+    let bad ← rnd 4
+    let off : Int := match kind with
+      | 0 => if lo then -64 * bytes else 63 * bytes
+      | 1 => match bad with
+        | 0 => 64 * bytes
+        | 1 => -65 * bytes
+        | _ => bytes * ((n : Int) - 64) + 1 + (bad : Int)
+      | _ => bytes * ((n : Int) - 64)
+    let base ← rndRegOrSp .W64
+    let r1 ← rndRegOrZr w
+    let r2 ← rndRegOrZr w
+    let wb := ix.isSome
+    let r1 := if wb && sameReg base r1 then RegOrZr.low .XZR w else r1
+    let r2 := if wb && sameReg base r2 then RegOrZr.low .XZR w else r2
+    let r2 := if j % 3 != 1 && sameZr r1 r2 then pickOther base r1 else r2
+    let a : AddrExpr := ⟨base, .imm ⟨.int64 (Int64.ofInt off), ix⟩⟩
+    match j % 3 with
+    | 0 => return ⟨w, .LDP r1 r2 a⟩
+    | 1 => return ⟨w, .STP r1 r2 a⟩
+    | _ => return ⟨.W64, .LDPSW (RegOrZr.low r1.base .W64) (RegOrZr.low r2.base .W64) a⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -605,6 +644,9 @@ the offset when there is no writeback or it is pre-indexed, zero when post-index
 def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
   | ⟨_, .LDR _ (.addr ⟨b, .imm ⟨.int64 o, ix⟩⟩)⟩ | ⟨_, .STR _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ =>
     some (b, if ix == some .Post then 0 else o)
+  | ⟨_, .LDP _ _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ | ⟨_, .STP _ _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩
+  | ⟨_, .LDPSW _ _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ =>
+    some (b, if ix == some .Post then 0 else o)
   | ⟨_, .LDUR _ ⟨b, .int64 o⟩⟩ | ⟨_, .STUR _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURB _ ⟨b, .int64 o⟩⟩
   | ⟨_, .STURB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURH _ ⟨b, .int64 o⟩⟩ | ⟨_, .STURH _ ⟨b, .int64 o⟩⟩
   | ⟨_, .LDURSB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSH _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSW _ ⟨b, .int64 o⟩⟩ =>
@@ -622,6 +664,12 @@ def ldstReg? : Instr → Option (RegOrSp .W64 × MemExtRegExpr)
   | ⟨_, .LDRB _ ⟨b, .reg er⟩⟩ | ⟨_, .STRB _ ⟨b, .reg er⟩⟩ | ⟨_, .LDRH _ ⟨b, .reg er⟩⟩ => some (b, er)
   | ⟨_, .STRH _ ⟨b, .reg er⟩⟩ | ⟨_, .LDRSB _ ⟨b, .reg er⟩⟩ | ⟨_, .LDRSH _ ⟨b, .reg er⟩⟩ => some (b, er)
   | ⟨_, .LDRSW _ (.addr ⟨b, .reg er⟩)⟩ => some (b, er)
+  | _ => none
+
+/-- The size of one half of a pair. -/
+def pairBytes? : Instr → Option Nat
+  | ⟨w, .LDP _ _ _⟩ | ⟨w, .STP _ _ _⟩ => some (w : MemWidth).bytes
+  | ⟨_, .LDPSW _ _ _⟩ => some 4
   | _ => none
 
 /-- For a load or store, sets the base register so that the address is in or next to the data
@@ -647,6 +695,16 @@ def memFix (hw : Bool) (i : Instr) (s : MachineData) : R MachineData := do
   let r1 ← rnd (memSize - 24)
   let r2 ← rnd (memSize + 16)
   let a : Int := if hw then (memBase.toNat + 16 + r1 : Nat) else (memBase.toNat + r2 : Nat) - 8
+  -- A pair, one time in 4 (not for the harness): straddling an end of the memory between its
+  -- halves, so that one half is mapped and the other not.
+  let str ← rnd 8
+  let a : Int := match pairBytes? i with
+    | some b =>
+      if hw then a else match str with
+        | 0 => (memBase.toNat + memSize : Nat) - b
+        | 1 => (memBase.toNat : Int) - b
+        | _ => a
+    | none => a
   let mis ← rnd 8
   let by_ ← rnd 15
   match base.base with
@@ -836,9 +894,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 124 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 133 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 124) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 133) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

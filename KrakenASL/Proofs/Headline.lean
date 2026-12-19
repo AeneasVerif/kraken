@@ -13,6 +13,7 @@ public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 public import KrakenASL.Proofs.Logic
 public import KrakenASL.Proofs.LdrStrIdx
+public import KrakenASL.Proofs.LdStPair
 public import KrakenASL.Proofs.LdUr
 public import KrakenASL.Proofs.LdrStrReg
 public import KrakenASL.Proofs.LdrNarrow
@@ -111,8 +112,12 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
   case LDRSH => exact Proofs.LdrNarrow.ldrsh_encode_iff _ _ val
   case LDRSW => exact Proofs.LdrNarrow.ldrsw_encode_iff _ _ val
   case PRFM => exact Proofs.Prfm.prfm_encode_iff _ _ val
-  all_goals simp only [encode, encodeRegN, encodePrfm, Instr.inScope, Instr.inScopeRegN,
-    Instr.inScopePrfm, Instr.isEncodable, Instr.isEncodableRegN, Instr.isEncodablePrfm]
+  case LDP => exact Proofs.LdStPair.ldp_encode_iff _ _ _ _ val
+  case STP => exact Proofs.LdStPair.stp_encode_iff _ _ _ _ val
+  case LDPSW => exact Proofs.LdStPair.ldpsw_encode_iff _ _ _ val
+  all_goals simp only [encode, encodeRegN, encodePrfm, encodePair, Instr.inScope, Instr.inScopeRegN,
+    Instr.inScopePrfm, Instr.inScopePair, Instr.isEncodable, Instr.isEncodableRegN,
+    Instr.isEncodablePrfm, Instr.isEncodablePair]
   all_goals (try split) <;> simp_all
 
 theorem encode_eq_nil_of_not_inScope (i : Instr) (h : i.inScope = false) (val : ConstExpr → Int64) :
@@ -240,7 +245,11 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case LDRSH => exact Proofs.LdrNarrow.ldrsh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsh_reg_matchesASL _ _ _)
     case LDRSW => exact Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h (fun _ ha => ha ▸ Proofs.LdrLit.ldrsw_lit_matchesASL _ _) (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsw_reg_matchesASL _ _ _)
     case PRFM => exact Proofs.Prfm.prfm_matchesASL _ _ hs
-    all_goals exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm])
+    case LDP => exact Proofs.LdStPair.ldp_matchesASL _ _ _ _ hs h
+    case STP => exact Proofs.LdStPair.stp_matchesASL _ _ _ _ hs h
+    case LDPSW => exact Proofs.LdStPair.ldpsw_matchesASL _ _ _ hs h
+    all_goals
+      exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
 
 /-- What is in scope has an encoding, and nothing else does. -/
 theorem scope_encoded : ScopeEncoded := encode_ne_nil_iff
@@ -454,6 +463,10 @@ def undefOracle : Unpredictable → Constraint := fun u => match u with
 theorem undefSt (s : MachineData) (pc : Int64) : Proofs.LdrStrIdx.UndefSt (witnessCU undefOracle s pc) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+theorem pairUndefSt (s : MachineData) (pc : Int64) :
+    Proofs.LdStPair.PairUndefSt (witnessCU undefOracle s pc) :=
+  ⟨undefSt s pc, rfl⟩
+
 /-- For each instruction of `Instr.unpredictable` the encoder encodes, Kraken completes from a
 state where the spec, with an allowed choice, raises Undefined Instruction. -/
 theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
@@ -610,10 +623,47 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
     | (simp [Instr.unpredictable, AddrExpr.wback] at hu; done)
     | (simp [Instr.unpredictable] at hu)
 
+theorem ldp_justified [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
+    (hu : Instr.unpredictable ⟨w, .LDP d1 d2 a⟩ = true) (hs : Instr.inScope ⟨w, .LDP d1 d2 a⟩ = true)
+    (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDP d1 d2 a⟩ (·.interp! p))
+    (hp : p.upper = p.lower + 4) :
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun _ => True) ∧
+      (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩
+  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+      Proofs.LdStPair.ldp_completes w d1 d2 base c ix p,
+      Proofs.LdStPair.ldp_undef w d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+
+theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
+    (hu : Instr.unpredictable ⟨.W64, .LDPSW d1 d2 a⟩ = true)
+    (hs : Instr.inScope ⟨.W64, .LDPSW d1 d2 a⟩ = true)
+    (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDPSW d1 d2 a⟩ (·.interp! p))
+    (hp : p.upper = p.lower + 4) :
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun _ => True) ∧
+      (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩
+  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+      Proofs.LdStPair.ldpsw_completes d1 d2 base c ix p,
+      Proofs.LdStPair.ldpsw_undef d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+
+theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
+    (hu : Instr.unpredictable ⟨w, .STP s1 s2 a⟩ = true) (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true)
+    (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STP s1 s2 a⟩ (·.interp! p))
+    (hp : p.upper = p.lower + 4) :
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun _ => True) ∧
+      (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩
+  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+      Proofs.LdStPair.stp_completes w s1 s2 base c ix p,
+      Proofs.LdStPair.stp_undef w s1 s2 base c ix p e hu he _ (pairUndefSt _ _)⟩
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+
 /-- For each instruction of `Instr.unpredictable` the encoder encodes, Kraken completes from a
 state where the spec, with an allowed choice, raises Undefined Instruction. The encoder encodes
-only the LDR, STR, LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW writeback forms among them so
-far; for the others `encode` is empty. -/
+the LDR, STR, LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW writeback forms and the LDP, STP
+and LDPSW forms among them; for the others `encode` is empty. -/
 theorem unpredictable_justified : UnpredictableJustified := by
   intro i hu _ p e he hp
   cases hs : i.inScope
@@ -629,8 +679,11 @@ theorem unpredictable_justified : UnpredictableJustified := by
   case LDRSB => exact ldrsb_justified _ _ hu hs p e he hp
   case LDRSH => exact ldrsh_justified _ _ hu hs p e he hp
   case LDRSW => exact ldrsw_justified _ _ hu hs p e he hp
+  case LDP => exact ldp_justified _ _ _ _ hu hs p e he hp
+  case STP => exact stp_justified _ _ _ _ hu hs p e he hp
+  case LDPSW => exact ldpsw_justified _ _ _ hu hs p e he hp
   all_goals first
-    | (simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm] at hs; done)
+    | (simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair] at hs; done)
     | (simp [Instr.unpredictable] at hu; done)
 
 /-- So no soundness theorem holds for them. -/

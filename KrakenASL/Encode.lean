@@ -505,29 +505,96 @@ def prfopField : PrefetchOp → BitVec 5
   | .pstl1keep => 16 | .pstl1strm => 17 | .pstl2keep => 18 | .pstl2strm => 19
   | .pstl3keep => 20 | .pstl3strm => 21
 
+/-- Load or store pair, general registers: `opc 101 0 idx L imm7 Rt2 Rn Rt` (`idx` is 001 for
+post-index, 010 for signed offset, 011 for pre-index; `L` is 1 for a load). -/
+def ldStPairWord (opc : BitVec 2) (idx : BitVec 3) (l : BitVec 1) (imm7 : BitVec 7) (rt2 rn rt : BitVec 5) :
+    BitVec 32 :=
+  opc ++ 0b101#3 ++ 0#1 ++ idx ++ l ++ imm7 ++ rt2 ++ rn ++ rt
+
+/-- An offset fits the scaled signed 7-bit field of a pair of `bytes`-byte registers (the parser's
+`checkPairOffset`). -/
+def pairFits (bytes : Nat) (off : Int64) : Bool :=
+  decide (-64 * (bytes : Int) ≤ off.toInt ∧ off.toInt % bytes = 0 ∧ off.toInt < 64 * bytes)
+
+/-- The `opc` field of `LDP` and `STP` of width `w`. -/
+def pairOpc : RegWidth → BitVec 2
+  | .W32 => 0
+  | .W64 => 2
+
+/-- The encoding of a load or store pair of registers of `bytes` bytes, if its offset fits. -/
+def ldStPairEnc (bytes : Nat) (cls : Cls) (opc : BitVec 2) (idx : BitVec 3) (l : BitVec 1)
+    (rt rt2 : BitVec 5) (base : RegOrSp .W64) (off : Int64) : List Enc :=
+  if pairFits bytes off then
+    [⟨cls, ldStPairWord opc idx l (BitVec.ofInt 7 (off.toInt / bytes)) rt2 (regField base) rt⟩]
+  else []
+
+/-- The load and store pairs in the encoder's scope (part of `Instr.inScope`): `LDP`, `STP` and
+`LDPSW` with an immediate offset, signed offset, pre-index or post-index. -/
+def _root_.Instr.inScopePair (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .LDP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .STP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .LDPSW _ _ ⟨_, .imm _⟩⟩ => true
+  | _ => false
+
+/-- An assembler accepts the offset of a load or store pair (part of `Instr.isEncodable`): a
+multiple of the size, `-64` to `63` times it. -/
+def _root_.Instr.isEncodablePair (i : Instr) (val : ConstExpr → Int64) : Bool :=
+  match i with
+  | ⟨w, .LDP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ | ⟨w, .STP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits (w : MemWidth).bytes (val c)
+  | ⟨_, .LDPSW _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits 4 (val c)
+  | _ => false
+
+/-- The encodings of a load or store pair. -/
+def encodePair (i : Instr) (val : ConstExpr → Int64) : List Enc :=
+  match i with
+  | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_ldp_gen_iclass_signed_offset (pairOpc w) 2 1 (zrField d1) (zrField d2)
+      base (val c)
+  | ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_stp_gen_iclass_signed_offset (pairOpc w) 2 0 (zrField s1) (zrField s2)
+      base (val c)
+  | ⟨_, .LDPSW d1 d2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
+    ldStPairEnc 4 .instr_ldpsw_iclass_signed_offset 1 2 1 (zrField d1) (zrField d2) base (val c)
+  | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, some .Pre⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_ldp_gen_iclass_pre_index (pairOpc w) 3 1 (zrField d1) (zrField d2)
+      base (val c)
+  | ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, some .Pre⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_stp_gen_iclass_pre_index (pairOpc w) 3 0 (zrField s1) (zrField s2)
+      base (val c)
+  | ⟨_, .LDPSW d1 d2 ⟨base, .imm ⟨c, some .Pre⟩⟩⟩ =>
+    ldStPairEnc 4 .instr_ldpsw_iclass_pre_index 1 3 1 (zrField d1) (zrField d2) base (val c)
+  | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_ldp_gen_iclass_post_index (pairOpc w) 1 1 (zrField d1) (zrField d2)
+      base (val c)
+  | ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
+    ldStPairEnc (w : MemWidth).bytes .instr_stp_gen_iclass_post_index (pairOpc w) 1 0 (zrField s1) (zrField s2)
+      base (val c)
+  | ⟨_, .LDPSW d1 d2 ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
+    ldStPairEnc 4 .instr_ldpsw_iclass_post_index 1 1 1 (zrField d1) (zrField d2) base (val c)
+  | _ => []
+
 /-- The prefetches in the encoder's scope (part of `Instr.inScope`): `PRFM` with an unsigned
-offset or a register offset. -/
+offset or a register offset; otherwise the pairs (`Instr.inScopePair`). -/
 def _root_.Instr.inScopePrfm (i : Instr) : Bool :=
   match i with
   | ⟨_, .PRFM _ ⟨_, .imm ⟨_, none⟩⟩⟩ | ⟨_, .PRFM _ ⟨_, .reg _⟩⟩ => true
-  | _ => false
+  | i => i.inScopePair
 
 /-- An assembler accepts the offset or index of a prefetch (part of `Instr.isEncodable`): as for an
-8-byte load. -/
+8-byte load; otherwise as `Instr.isEncodablePair`. -/
 def _root_.Instr.isEncodablePrfm (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨_, .PRFM _ ⟨_, .imm ⟨c, none⟩⟩⟩ => uoffFits 8 (val c)
   | ⟨_, .PRFM _ ⟨_, .reg er⟩⟩ => memExtRegFits .W64 er
-  | _ => false
+  | i => i.isEncodablePair val
 
 /-- The encodings of a prefetch: the words of an 8-byte load with `opc` 10 and the prefetch
-operation in `Rt`. -/
+operation in `Rt`; otherwise those of a pair (`encodePair`). -/
 def encodePrfm (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   match i with
   | ⟨_, .PRFM op ⟨base, .imm ⟨c, none⟩⟩⟩ =>
     ldStUoffEnc .W64 .instr_prfm_imm 2 (prfopField op) base (val c)
   | ⟨_, .PRFM op ⟨base, .reg er⟩⟩ => ldStRegEnc .W64 .instr_prfm_reg 2 (prfopField op) base er
-  | _ => []
+  | i => encodePair i val
 
 /-- The byte, halfword and sign-extending loads and stores (register offset) in the encoder's
 scope (part of `Instr.inScope`); otherwise the prefetches (`Instr.inScopePrfm`). -/
@@ -586,8 +653,9 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .STRH _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .imm _⟩⟩ => true
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm _⟩)⟩ => true
   | ⟨_, .LDR _ (.lit (.addr _))⟩ | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => true
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset (`.reg`), and PRFM
-  -- with an unsigned or register offset, in helpers so that case splits over this match stay small:
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset (`.reg`), PRFM with an
+  -- unsigned or register offset, and LDP, STP and LDPSW with an immediate offset (`.imm`), in
+  -- helpers so that case splits over this match stay small:
   | i => i.inScopeRegN
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -637,7 +705,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm ⟨c, ix⟩⟩)⟩ => ldStImmFits .W32 ix (val c)
   | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ =>
     offsetFits 19 (branchOffset val (.label l))
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, and PRFM:
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, and LDP, STP
+  -- and LDPSW:
   | i => i.isEncodableRegN val
 
 /-- The encodings of a byte, halfword or sign-extending load or store (register offset), otherwise
@@ -870,7 +939,8 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       .instr_ldrsw_imm_iclass_post_index 2 (zrField dst) base ix (val c)
   | ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldr_lit_gen (litOpc w) (zrField dst) val l
   | ⟨_, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldrsw_lit 2 (zrField dst) val l
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, and PRFM:
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, and LDP, STP
+  -- and LDPSW:
   | i => encodeRegN i val
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -910,6 +980,11 @@ def encoderClasses : List String :=
     "instr_ldrsw_imm_iclass_unsigned_offset", "instr_ldrsw_imm_iclass_pre_index",
     "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit",
     "instr_ldrb_reg", "instr_strb_reg", "instr_ldrh_reg", "instr_strh_reg", "instr_ldrsb_reg",
-    "instr_ldrsh_reg", "instr_ldrsw_reg", "instr_prfm_imm", "instr_prfm_reg"]
+    "instr_ldrsh_reg", "instr_ldrsw_reg", "instr_prfm_imm", "instr_prfm_reg",
+    "instr_ldp_gen_iclass_signed_offset", "instr_stp_gen_iclass_signed_offset",
+    "instr_ldpsw_iclass_signed_offset", "instr_ldp_gen_iclass_pre_index",
+    "instr_stp_gen_iclass_pre_index", "instr_ldpsw_iclass_pre_index",
+    "instr_ldp_gen_iclass_post_index", "instr_stp_gen_iclass_post_index",
+    "instr_ldpsw_iclass_post_index"]
 
 end KrakenASL
