@@ -26,8 +26,9 @@ Branching to the word needs one register for the target. The harness uses X17 an
 the test with the first instruction executed at the target page: the word is preceded by
 `ldr x17, <literal>` at the test's address minus 4, with the literal just before it, so every
 register holds the test's value when the word runs. The generator (`Diff/Kraken.lean`,
-`rndHwTest`) keeps every address the test touches in 0x08000000-0x18010000, away from this
-binary (linked at 0x20000000) and the data memory (0x100000), never lets a branch land on the
+`rndHwTest`) keeps every address the test touches in 0x08000000-0x18010000 (a load (literal):
+0x110010-0x1F0000, within its reach of the data memory), away from this binary (linked at
+0x20000000) and the data memory (0x100000), never lets a branch land on the
 literal, the `ldr` or the word itself, and gives a register-indirect branch a landing address in
 that window (never `XZR`). `ADR` and `ADRP` run at the exact address the generator chose, which is
 often the first or last word of a page, so `ADRP`'s page arithmetic shows.

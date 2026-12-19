@@ -204,9 +204,6 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
     else (st, mid)
   return ⟨r, Int64.ofInt amt, st⟩
 
-/-- Addresses from here up are the hardware harness's code (`hwLow`). -/
-def hwLowGen : Nat := 0x08000000
-
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Each case `k` is one class of
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
@@ -433,23 +430,18 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   | 113 | 114 =>
     -- Load (literal) from a label: a multiple of 4 from the instruction within the 19-bit field's
     -- reach (anywhere, or at an end), just out of reach, or misaligned (no encoding). `rndTest`
-    -- usually moves the instruction so that the label is in or next to the data memory. For the
-    -- hardware harness (code at `hwCodeBase`, far from the data memory), the label is clear of
-    -- every page the harness maps, so all three sides fault.
+    -- usually moves the instruction so that the label is in or next to the data memory, and
+    -- `rndHwTest` moves it next to the data memory.
     let kind ← rnd 8
     let r ← rnd (2 ^ 18)
     let m ← rnd 3
-    let far ← rnd (2 ^ 18 - 0xC000)
-    let neg ← rndBool
-    let off : Int :=
-      if pc.toInt ≥ (hwLowGen : Int) then (if neg then -1 else 1) * (0x30000 + 4 * (far : Int))
-      else match kind with
-        | 0 => 2 ^ 20 - 4
-        | 1 => 2 ^ 20
-        | 2 => -(2 ^ 20)
-        | 3 => -(2 ^ 20) - 4
-        | 4 => 4 * ((r : Int) - 2 ^ 17) + 1 + m
-        | _ => 4 * ((r : Int) - 2 ^ 17)
+    let off : Int := match kind with
+      | 0 => 2 ^ 20 - 4
+      | 1 => 2 ^ 20
+      | 2 => -(2 ^ 20)
+      | 3 => -(2 ^ 20) - 4
+      | 4 => 4 * ((r : Int) - 2 ^ 17) + 1 + m
+      | _ => 4 * ((r : Int) - 2 ^ 17)
     let l : LitAddrExpr := ⟨labelAt (pc + Int64.ofInt off)⟩
     if k == 113 then return ⟨w, .LDR (← rndRegOrZr w) (.lit (.addr l))⟩
     else return ⟨.W64, .LDRSW (← rndRegOrZr .W64) (.lit (.addr l))⟩
@@ -679,14 +671,19 @@ def rndTest : R (Option Test) := do
 
 `translate/hw-diff.py` runs each test's word at the test's address in a Linux process and places a
 trapping landing pad at the address after it and at a branch's target. The tests keep every
-address it maps in `[hwLow, hwHigh)`, clear of the harness's own code and data (from `0x20000000`,
-where it is linked) and of the data memory (`memBase`): the word is within 64 KiB above
+address it maps in `[hwLow, hwHigh)` (a load (literal), in `[hwLitLow, hwLitHigh)`), clear of the
+harness's own code and data (from `0x20000000`, where it is linked) and of the data memory
+(`memBase`): the word is within 64 KiB above
 `hwCodeBase`, a direct branch reaches at most 128 MiB either way, and a register-indirect branch's
 register holds a landing address in the same window. -/
 
 def hwCodeBase : Nat := 0x10000000
 def hwLow : Nat := 0x08000000
 def hwHigh : Nat := 0x18010000
+/-- Where a load (literal) runs instead: above the data memory's 64 KiB chunk (with room for the
+harness's words before it), and within `1 MiB` of it. -/
+def hwLitLow : Nat := 0x110010
+def hwLitHigh : Nat := 0x1F0000
 
 /-- The target of a direct branch (`B`, `BL`, `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`) at `pc`,
 read from its word. -/
@@ -723,6 +720,18 @@ def rndHwTest (k : Nat) : R (Option Test) := do
     | _ => 4 * word
   let pc := Int64.ofNat (hwCodeBase + off)
   let i ← rndInstr pc k
+  -- A load (literal) reaches only `±1 MiB`, so it runs above the data memory's chunk instead
+  -- (`hwLitLow` to `hwLitHigh`), with its label on a word of the data memory seven times in 8 (the
+  -- load completes) and otherwise on an unmapped word just below that chunk (every side faults).
+  let lpc ← rnd ((hwLitHigh - hwLitLow) / 4)
+  let lj ← rnd ((memSize - 8) / 4 + 1)
+  let lbelow ← rnd 1024
+  let lin ← rnd 8
+  let (pc, i) := match litLabel? i with
+    | some _ =>
+      let l : Nat := if lin == 0 then memBase.toNat - 4 * (1 + lbelow) else memBase.toNat + 4 * lj
+      (Int64.ofNat (hwLitLow + 4 * lpc), setLit i (labelAt (Int64.ofNat l)))
+    | none => (pc, i)
   let s ← memFix true i (← rndState)
   let near ← rndBool
   let nearOff : Int := 4 * (((← rnd 2048) : Int) - 1024)
