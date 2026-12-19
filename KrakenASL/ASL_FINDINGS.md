@@ -175,7 +175,7 @@ the shapes are instead listed in `Instr.excluded` (`Instr.unpredictable`; `RATCH
 "CONSTRAINED UNPREDICTABLE"). `unpredictable_justified` proves the exclusion necessary: with the
 answer set to the Undefined Instruction exception, which the assertions allow, the spec raises it
 where Kraken completes. Kraken's parser rejects these shapes when the registers are concrete, but
-its AST expresses them.
+its AST expresses them (Kraken issue #396).
 
 ## 9. Mutual recursion (note)
 
@@ -326,7 +326,7 @@ row says how.
 
 | Candidate | Spec | Kraken |
 |---|---|---|
-| Load or store with writeback where base = transfer register | CONSTRAINED UNPREDICTABLE (finding 8) | Parser rejects; AST expresses it with one deterministic meaning. Settled: in `Instr.excluded`, proved necessary by `unpredictable_justified` |
+| Load or store with writeback where base = transfer register | CONSTRAINED UNPREDICTABLE (finding 8) | Parser rejects; AST expresses it with one deterministic meaning. Settled: in `Instr.excluded`, proved necessary by `unpredictable_justified`; Kraken issue #396 |
 | `ldp` with equal destinations | CONSTRAINED UNPREDICTABLE | Same |
 | Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register |
 | Access through SP not 16-byte aligned | Faults only if `SCTLR_ELx.SA0` is set (EL0) | Always faults. Settled: completeness assumes `StackOK` |

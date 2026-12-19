@@ -514,7 +514,7 @@ register. The spec lets the implementation choose among several behaviours (for 
 writeback, an unknown base value, an Undefined Instruction exception, or no effect; for a store:
 the original value stored, an unknown value stored, the exception, or no effect; for a load pair:
 an unknown value, the exception, or no effect). Kraken gives one meaning, so it is unsound for them
-(`GAPS.md`, "Excluded instructions"; Kraken issue: TBD). `unpredictable_justified` proves that, for
+(`GAPS.md`, "Excluded instructions"; Kraken issue #396). `unpredictable_justified` proves that, for
 each of them that the encoder encodes, Kraken completes where an allowed choice makes the spec raise
 the exception, so this list is no longer than it must be; every shape listed here is in
 `Instr.inScope`. Kraken's parser rejects these shapes when the registers are concrete; a
@@ -531,8 +531,9 @@ def _root_.Instr.unpredictable : Instr → Bool
 /-- Instructions the encoder accepts for which no theorem is claimed, because Kraken is unsound for
 them (`Instr.unpredictable`), or because the encoder's word for them is not what an assembler makes
 of Kraken's text (the branch and address targets not in `ConstExpr.parserForm`). Each entry needs a
-comment naming its `GAPS.md` entry and the Kraken issue that would remove it (for both entries
-the issue is still to be filed: "Kraken issue: TBD"), and review by a person. Removing an entry
+comment naming its `GAPS.md` entry and the Kraken issue that would remove it (Kraken issue #396 for
+`Instr.unpredictable`; for the branch targets still to be filed: "Kraken issue: TBD"), and review by
+a person. Removing an entry
 makes the headline stronger, and the build then fails until that instruction's proof exists. -/
 def _root_.Instr.excluded : Instr → Bool
   | ⟨_, .B t⟩ | ⟨_, .BL t⟩ | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩

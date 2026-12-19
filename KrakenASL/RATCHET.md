@@ -84,7 +84,8 @@ not, `ADRP` on and off its own page: no disagreement. On a real processor: not y
 Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: branch and
 address targets not in `ConstExpr.parserForm` (below), and the loads and stores the spec leaves
 CONSTRAINED UNPREDICTABLE (`Instr.unpredictable`: a writeback whose base, not SP, is also a transfer
-register, and a load pair with two equal destinations). For each of these that the encoder encodes,
+register, and a load pair with two equal destinations; Kraken issue #396). For each of these that
+the encoder encodes,
 `unpredictable_justified` proves Kraken unsound (it completes where an allowed choice makes the spec
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
 Not yet in scope: `NOP`, `PRFM` with writeback (Kraken's parser rejects it; the spec has

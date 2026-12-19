@@ -129,7 +129,7 @@ transfer register (`ldr w1, [x1], #4`), and a load pair whose two destinations a
 register. The spec lets the implementation choose (for a load: no writeback, an unknown base, an
 Undefined Instruction exception, or no effect; for a store: the old or an unknown value stored, the
 exception, or no effect; for a load pair with equal destinations: an unknown value, the exception,
-or no effect). Kraken gives one meaning (Kraken issue: TBD), so it is unsound for them:
+or no effect). Kraken gives one meaning (Kraken issue #396), so it is unsound for them:
 `unpredictable_justified` (`Proofs/Headline.lean`) proves, for each such shape the encoder encodes
 (the pre- and post-indexed single-register forms of every width, and the pairs `LDP`, `STP`
 and `LDPSW`), that from a state meeting every hypothesis Kraken completes while the spec, choosing
