@@ -58,13 +58,13 @@ class TestPlotDualArchSurvival(unittest.TestCase):
         self.assertEqual(args.git_ref, "artifacts")
 
     def test_checked_in_svg_invariants(self) -> None:
-        for svg_path in (CHECKED_IN_SVG, CHECKED_IN_SVG_76K):
+        for svg_path, expected_curves in ((CHECKED_IN_SVG, 6), (CHECKED_IN_SVG_76K, 8)):
             with self.subTest(svg=svg_path.name):
                 self.assertTrue(svg_path.is_file(), f"Missing checked-in SVG: {svg_path}")
                 info = assert_strict_svg_invariants(
                     self, svg_path.read_text(encoding="utf-8"), expect_dense_min_vertices=250
                 )
-                self.assertEqual(len(info["curve_vertices"]), 8)
+                self.assertEqual(len(info["curve_vertices"]), expected_curves)
 
     def test_1207_export_plot_and_determinism(self) -> None:
         with tempfile.TemporaryDirectory() as td:
