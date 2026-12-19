@@ -126,6 +126,9 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .bsf d x => s!"bsf {rm aw x}, {reg d}"
   | .bsr d x => s!"bsr {rm aw x}, {reg d}"
   | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
+  | .bt a b => two "bt" (operand aw b) (rm aw a)
+  | .bts d x => two "bts" (operand aw x) (rm aw d)
+  | .btr d x => two "btr" (operand aw x) (rm aw d)
   | .btc d x => two "btc" (operand aw x) (rm aw d)
   | .xchg d x => two "xchg" (reg x) (rm aw d)
   | .rorx d x imm => s!"rorx ${const imm}, {rm aw x}, {reg d}"
@@ -136,6 +139,9 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
   | .jrcxz l => match aw with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
+  | .loop cond l =>
+    let sfx := match aw with | .W16 => "w" | .W32 => "l" | _ => ""
+    s!"loop{cond.elim "" toString}{sfx} {l}"
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"

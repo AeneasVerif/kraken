@@ -33,3 +33,20 @@ theorem load_sep (s : MachineData) (addr : BitVec 64) (w : Width) (ret : w.type 
       require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _ => ret (.ofInt w.bits (Int.ofBytes bs)) s) := by
   simp only [MachineData.load,
     Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)]
+
+@[kspec]
+theorem rmw_sep (s : MachineData) (addr : BitVec 64) (w : Width) (op : w.type → Option w.type)
+    (ret : w.type → MachineData → Effects) (bs : List UInt8) (R : DataMem → Prop)
+    (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R)
+    (h_len : bs.length = w.bytes) :
+    have old : w.type := .ofInt w.bits (Int.ofBytes bs)
+    MachineData.rmw s addr w op ret =
+      require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _ =>
+        require_access require_write_access addr (UInt64.ofNat w.bytes) (fun _ =>
+          match op old with
+          | some new => ret old { s with dmem := Mem.storeInt s.dmem addr w.bytes new.toInt }
+          | none => ret old s)) := by
+  simp only [MachineData.rmw, Kraken.Effects.rmw,
+    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)]
+  congr 1; funext _; congr 1; funext _
+  cases op (.ofInt w.bits (Int.ofBytes bs)) <;> rfl

@@ -61,13 +61,18 @@ def corpus : List String := [
   "rolq $1, %rax", "rorb %cl, %al", "rclq $1, %rax", "rcrl %cl, (%rsp)",
   "bswap %eax", "bswapq %rax",
   "tzcnt %rax, %rbx", "tzcntl (%rsp), %eax", "lzcnt %rcx, %rdx", "bsf %eax, %ecx", "bsr %eax, %ecx",
-  "popcnt %rax, %rbx", "btcq $3, %rax", "btcl %eax, (%rsp)", "xchgq %rax, (%rsp)",
+  "popcnt %rax, %rbx", "btq $3, %rax", "btl $3, (%rsp)", "btsq $3, %rax",
+  "btsw $3, (%rsp)", "btrq $3, %rax", "btrw $3, (%rsp)", "btcq $3, %rax", "btcl %eax, (%rsp)",
+  "bt $3, %al", "btsb $3, %al", "btrb $3, %al", "btcb $3, %al", "xchgq %rax, (%rsp)",
   "rorx $7, %rax, %rbx", "shlx %rcx, (%rsp), %rax", "shrx %ecx, %eax, %edx", "sarx %rcx, %rax, %rbx",
   -- flag control
   "cld", "std",
   -- control flow
   "foo:\n  jmp foo", "je foo", "jne .L1", "jb foo", "jae foo", "ja foo", "jbe foo",
-  "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo", "call foo", "call %rax",
+  "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo",
+  "loop foo", "loope foo", "loopne foo", "loopl foo", "loopel foo", "loopnel foo",
+  "loopw foo", "loopew foo", "loopnew foo",
+  "call foo", "call %rax",
   "jmp %rax",
   "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", "nopl (%rax)", "nopw 0(%rax,%rax,1)",
   "nop %eax", ".align 16", ".align 16, 0x90", ".nop", ".nop 4", ".nops 5", ".nops 0",
@@ -160,6 +165,8 @@ run_meta do
 
 run_meta do
   assert! ← ["cmove %ax, %bx", "cmovzl %eax, %ebx", "cmovnew %ax, %bx", "cmovnel %eax, %ebx", "cmovneq %rax, %rbx"].allM roundtrips
+  assert! ← ["loopz foo", "loopnz foo", "loopq foo", "loopeq foo", "loopneq foo", "loopzl foo", "loopnzl foo",
+    "loopzw foo", "loopnzw foo", "addr32 loop foo", "addr32 loope foo", "addr32 loopne foo"].allM roundtrips
 
 -- Printed form is canonical AT&T.
 run_meta do

@@ -585,6 +585,9 @@ def elabBinOp : String → TermElabM Expr
   | "or"             => pure (mkConst ``Operation.or)
   | "cmp"            => pure (mkConst ``Operation.cmp)
   | "test"           => pure (mkConst ``Operation.test)
+  | "bt"             => pure (mkConst ``Operation.bt)
+  | "bts"            => pure (mkConst ``Operation.bts)
+  | "btr"            => pure (mkConst ``Operation.btr)
   | "btc"            => pure (mkConst ``Operation.btc)
   | stem             => throwError "invalid binary instruction mnemonic '{stem}'"
 
@@ -1064,6 +1067,8 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| jrcxz $lbl:x64_ident) => elabJrcxz .W64 lbl
   | `(x64_instr| jecxz $lbl:x64_ident) => elabJrcxz .W32 lbl
   | `(x64_instr| jcxz $lbl:x64_ident) => elabJrcxz .W16 lbl
+  | `(x64_instr| $op:x64_loop_op $lbl:x64_ident) => elabLoop op none lbl
+  | `(x64_instr| addr32 $op:x64_loop_op $lbl:x64_ident) => elabLoop op (some .W32) lbl
   | `(x64_instr| $op:x64_jcc_op $lbl:x64_ident) =>
     mkRegularInstr (width? := some .W64) do
       let mk := mkConst ``Operation.jcc
@@ -1078,6 +1083,25 @@ where
     let target ← elabIdent lbl
     pure (mkApp3 (mkConst ``Instr.regular) (toExpr aw) (toExpr Width.W64)
       (mkApp2 (mkConst ``Operation.jrcxz) (toExpr Width.W64) target))
+  /-- `loop*` fixes the operation width to `.W64` and takes the address width from its suffix or `addr32`. -/
+  elabLoop (op : TSyntax `x64_loop_op) (awOverride? : Option Width) (lbl : TSyntax `x64_ident) :
+      TermElabM Expr := do
+    let (stem, sfx) ← splitSuffixed op
+    let aw ← match awOverride?, sfx with
+      | some aw, "" | some aw, "q" => pure aw
+      | some _, sfx => throwErrorAt op "cannot combine addr32 with '{sfx}' suffix"
+      | none, "" | none, "q" => pure .W64
+      | none, "l" => pure .W32
+      | none, "w" => pure .W16
+      | none, sfx => throwErrorAt op "invalid loop suffix '{sfx}'"
+    let cond : Option ZfCond ← match stem with
+      | "loop" => pure none
+      | "loope" | "loopz" => pure (some .e)
+      | "loopne" | "loopnz" => pure (some .ne)
+      | _ => throwErrorAt op "invalid loop mnemonic '{stem}'"
+    let target ← elabIdent lbl
+    pure (mkApp3 (mkConst ``Instr.regular) (toExpr aw) (toExpr Width.W64)
+      (mkApp3 (mkConst ``Operation.loop) (toExpr Width.W64) (toExpr cond) target))
   /-- A string move or store at the address width `aw`, its width named by its suffix. -/
   elabStringInstr (op : TSyntax `x64_string_op) (rep : Bool) (aw : Width) : TermElabM Expr := do
     let (stem, some w) ← splitWidthSuffixed op | throwErrorAt op "missing width suffix"

@@ -5,6 +5,7 @@ public import Kraken.AArch64.Examples.P256Beeu.Program
 public import Kraken.AArch64.OmniSemantics
 public import Kraken.ToBytes
 import Kraken.AArch64.Examples.P256Beeu.Proof
+import Kraken.SeparationTactics
 
 /-!
 # Verification of BoringSSL's `beeu_mod_inverse_vartime`
@@ -20,7 +21,6 @@ open Kraken (WellFormedLayout)
 open Kraken.AArch64
 open Kraken.AArch64.Stack
 open Kraken.AArch64.AAPCS64
-open Std.ExtHashMap
 
 public section
 
@@ -68,117 +68,58 @@ theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vart
           RetU64 s 0 ∧
           AAPCS64.Ret 112
             (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R) ra t s) := by
-  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
-  rintro t ⟨⟨h_align, h_lr, h_mem⟩, h_x0, h_x1, h_x2⟩
-  obtain ⟨stack, h_stack_len, h_mem⟩ := Owned.elim h_mem
-  let sp' := t.regs.SP.toBitVec + 18446744073709551504#64
-  have h_sp_eq : t.regs.SP.toBitVec - BitVec.ofNat 64 112 = sp' := by dsimp [sp']; bv_omega
-  rw [h_sp_eq] at h_mem
+  refine Kraken.CallSpec.with_entry ?_
+  refine (show ∀ {Pre Post},
+      (∀ t, Pre t → CallSpec beeu_mod_inverse_vartime none ra (· = t) Post) →
+      CallSpec beeu_mod_inverse_vartime none ra Pre Post from fun h t ht => h t ht t rfl) ?_
+  rintro t ⟨⟨h_align, h_lr, h_mem⟩, rfl, rfl, rfl⟩
   have h_sp_align : t.regs.SP.toBitVec % 16#64 = 0#64 := by
-    dsimp only [EntryAligned] at h_align; bv_omega
-  let o0 := UInt64.ofBytes out_bs
-  let o1 := UInt64.ofBytes (out_bs.drop 8)
-  let o2 := UInt64.ofBytes (out_bs.drop 16)
-  let o3 := UInt64.ofBytes (out_bs.drop 24)
-  have h_out_eq : Eq (out_bs.At out_ptr) = Words256At o0 o1 o2 o3 out_ptr :=
-    bytes32_eq_words256 out_bs out_ptr h_out_len
-  rw [h_out_eq, ← h_x0, ← h_x1, ← h_x2] at h_mem
-  have h_mem_pro : t.dmem =⋆
-      Eq (stack.At sp') ⋆
-      Eq (a_bs.At t.regs.X1.toBitVec) ⋆
-      Eq (n_bs.At t.regs.X2.toBitVec) ⋆
-      (Words256At o0 o1 o2 o3 t.regs.X0.toBitVec ⋆ R) := by
-    have heq :
-        (Eq (stack.At sp') ⋆
-          (Words256At o0 o1 o2 o3 t.regs.X0.toBitVec ⋆
-            Eq (a_bs.At t.regs.X1.toBitVec) ⋆
-            Eq (n_bs.At t.regs.X2.toBitVec) ⋆ R)) =
-        (Eq (stack.At sp') ⋆
-          Eq (a_bs.At t.regs.X1.toBitVec) ⋆
-          Eq (n_bs.At t.regs.X2.toBitVec) ⋆
-          (Words256At o0 o1 o2 o3 t.regs.X0.toBitVec ⋆ R)) := by ac_rfl
-    exact heq ▸ h_mem
-  -- Phase 1: Prologue (save 112-byte stack frame, load `a` and `n`, initialize `B, A, X, Y`).
-  refine eventually_trans _ _ _ _
-    (beeu_prologue_correct t stack a_bs n_bs
-      (Words256At o0 o1 o2 o3 t.regs.X0.toBitVec ⋆ R)
-      h_sp_align h_stack_len h_a_len h_n_len h_mem_pro) ?_
-  rintro ⟨st1, pc1⟩ ⟨hpc1, h1_sp, h1_x29, h1_B, h1_A, h1_N, h1_X, h1_Y, h1_mem⟩
-  dsimp only at hpc1 h1_sp h1_x29 h1_B h1_A h1_N h1_X h1_Y h1_mem
-  subst hpc1
-  -- Phase 2: Main binary extended Euclidean loop (until `B = 0`).
-  refine eventually_trans _ _ _ _
-    (beeu_loop_correct st1 (Int.ofBytes a_bs) (Int.ofBytes n_bs)
-      (Int.ofBytes_ge_zero a_bs) h_a_le h_n_pos h_n_odd h1_B h1_A h1_N h1_X h1_Y) ?_
-  rintro ⟨st2, pc2⟩ ⟨hpc2, h2_dmem, h2_core, _, _, h2_Y_inv, h2_gcd⟩
-  dsimp only at hpc2 h2_dmem h2_core h2_Y_inv h2_gcd
-  subst hpc2
-  have h2_N := beeuN_of_core h2_core
-  rw [h1_N] at h2_gcd
-  let R_in : DataMem → Prop :=
-    Eq (a_bs.At t.regs.X1.toBitVec) ⋆ Eq (n_bs.At t.regs.X2.toBitVec) ⋆ R
-  have h2_mem : st2.dmem =⋆
-      BeeuStackFrame t.regs sp' ⋆
-      Words256At o0 o1 o2 o3 t.regs.X0.toBitVec ⋆ R_in := by
-    rw [h2_dmem]
-    dsimp only [R_in]
-    have heq :
-        (BeeuStackFrame t.regs sp' ⋆
-          Eq (a_bs.At t.regs.X1.toBitVec) ⋆ Eq (n_bs.At t.regs.X2.toBitVec) ⋆
-          (Words256At o0 o1 o2 o3 t.regs.X0.toBitVec ⋆ R)) =
-        (BeeuStackFrame t.regs sp' ⋆
-          Words256At o0 o1 o2 o3 t.regs.X0.toBitVec ⋆
-          (Eq (a_bs.At t.regs.X1.toBitVec) ⋆ Eq (n_bs.At t.regs.X2.toBitVec) ⋆ R)) := by ac_rfl
-    exact heq ▸ h1_mem
-  -- Phase 3: Modular reduction, store result (or error path), restore frame, and `ret`.
-  refine eventually_weaken _ _ _ _ ?_
-    (beeu_loop_end_to_return_correct st2 t.regs o0 o1 o2 o3 R_in
-      h_sp_align
-      (UInt64.eq_of_toBitVec_eq (by rw [h2_core.1]; exact h1_sp))
-      (UInt64.eq_of_toBitVec_eq (by rw [h2_core.2.1]; exact h1_x29))
-      (by rw [h2_N, h1_N]; exact h_n_pos)
-      h2_mem)
-  rintro fin ⟨hpc_fin, h_fin_sp, _, h_fin_cs, h_fin_branch⟩
-  have h_pc_ra : fin.pc = ra := by
-    rw [hpc_fin, h_lr]
-    exact Int64.toBitVec_inj.mp (by simp [Int64.ofInt])
-  have h_sp_bv : fin.data.regs.SP.toBitVec = t.regs.SP.toBitVec := congrArg UInt64.toBitVec h_fin_sp
-  refine ⟨h_pc_ra, ?_⟩
-  by_cases hg : Int.gcd (Int.ofBytes a_bs) (Int.ofBytes n_bs) = 1
-  · simp only [hg, ↓reduceIte]
-    have hA1 : beeuA st2.regs = 1 := h2_gcd.mpr hg
-    simp only [hA1, ↓reduceIte] at h_fin_branch
-    rcases h_fin_branch with ⟨h_x0_ret, w0, w1, w2, w3, h_val, h_mem'⟩
-    have ⟨out_bs', h_out'_len, h_out'_val, h_out'_eq⟩ := words256_to_bytes32 w0 w1 w2 w3 out_ptr
-    have ⟨h_out_pos, h_out_le, h_out_inv⟩ :=
-      mod_inv_of_beeu_end (Int.ofBytes a_bs) (beeuY st2.regs) (Int.ofBytes out_bs')
-        (Int.ofBytes n_bs) h_n_pos (by rw [hA1, h1_N] at h2_Y_inv; exact h2_Y_inv)
-        (by rw [h_out'_val, h_val, h2_N, h1_N])
-    refine ⟨congrArg UInt64.toBitVec h_x0_ret,
-      out_bs', h_out'_len, h_out_pos, h_out_le, h_out_inv,
-      h_sp_bv, h_fin_cs, ?_⟩
-    rw [h_x0, h_out'_eq] at h_mem'
-    dsimp only [R_in] at h_mem'
-    rw [h_x1, h_x2] at h_mem'
-    have heq :
-        (BeeuStackFrame t.regs sp' ⋆ Eq (out_bs'.At out_ptr) ⋆
-          (Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R)) =
-        (BeeuStackFrame t.regs sp' ⋆
-          (Eq (out_bs'.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R)) := by ac_rfl
-    exact beeustackframe_to_reserve (heq ▸ h_mem')
-  · simp only [hg, ↓reduceIte]
-    have hA1 : ¬ beeuA st2.regs = 1 := fun h => hg (h2_gcd.mp h)
-    simp only [hA1, ↓reduceIte] at h_fin_branch
-    rcases h_fin_branch with ⟨h_x0_ret, h_mem'⟩
-    refine ⟨congrArg UInt64.toBitVec h_x0_ret, h_sp_bv, h_fin_cs, ?_⟩
-    rw [h_x0, ← h_out_eq] at h_mem'
-    dsimp only [R_in] at h_mem'
-    rw [h_x1, h_x2] at h_mem'
-    have heq :
-        (BeeuStackFrame t.regs sp' ⋆ Eq (out_bs.At out_ptr) ⋆
-          (Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R)) =
-        (BeeuStackFrame t.regs sp' ⋆
-          (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R)) := by ac_rfl
-    exact beeustackframe_to_reserve (heq ▸ h_mem')
+    dsimp only [EntryAligned] at h_align; grind
+  refine CallSpec.of_slice <| CallSpec.cons_label (lbl := "beeu_mod_inverse_vartime") <|
+    CallSpec.append
+      (FragmentSpec.append
+        (FragmentSpec.append
+          (prologue_correct a_bs n_bs (Eq (out_bs.At t.regs.X0.toBitVec) ⋆ R) h_a_len h_n_len)
+          (mainLoop_correct (Int.ofBytes a_bs) (Int.ofBytes n_bs)
+            (Int.ofBytes_ge_zero a_bs) h_a_le h_n_pos h_n_odd)
+          (Pre := (· = t))
+          (hpre := by rintro _ rfl; exact ⟨h_sp_align, by ecancel⟩))
+        (postLoop_correct t.regs out_bs
+          (Eq (a_bs.At t.regs.X1.toBitVec) ⋆ Eq (n_bs.At t.regs.X2.toBitVec) ⋆ R)
+          h_sp_align h_out_len)
+        (hmid := by
+          rintro _ s₂ rfl ⟨s₁, ⟨hsp1, _, _, _, hN1, _, _, hm1⟩, hc2, _, _⟩
+          exact ⟨by rw [hc2.sp, hsp1], by rwa [hc2.n, hN1], by rw [hc2.dmem]; ecancel⟩))
+      (finish_correct t ra h_sp_align h_lr)
+      (hmid := by
+        rintro _ s₃ rfl ⟨s₂, ⟨s₁, ⟨_, hx29_1, _, _, _, _, _, hm1⟩, hc2, _, _⟩, hx29_3, hbr⟩
+        refine ⟨by rw [hx29_3, hc2.x29, hx29_1], ?_⟩
+        split at hbr
+        · rcases hbr with ⟨_, out_bs', _, _, hm3⟩
+          exact ⟨_, by ecancel⟩
+        · rcases hbr with ⟨_, hd3⟩
+          exact ⟨_, by rw [hd3, hc2.dmem]; ecancel⟩)
+      (hpost := by
+        rintro _ s₃ s₄ rfl
+          ⟨s₂, ⟨s₁, ⟨_, _, _, _, hN1, _, _, hm1⟩, hc2, hY_inv, hgcd⟩, _, hbr⟩
+          ⟨hd4, hx0_4, hsp4, hsaved⟩
+        dsimp only
+        split
+        · next hg =>
+          rw [ite_eq_left (hgcd.mpr hg)] at hbr
+          rcases hbr with ⟨hx0_3, out_bs', hlen, hval, hm3⟩
+          rw [hc2.n, hN1] at hval
+          obtain ⟨hpos, hle, hinv⟩ := mod_inv_of_beeu_end h_n_pos (hgcd.mpr hg ▸ hY_inv) hval
+          refine ⟨hx0_4.trans hx0_3, out_bs', hlen, hpos, hle, hinv, hsp4, hsaved, ?_⟩
+          apply stackFrame_to_reserve
+          rw [hd4]
+          ecancel
+        · next hg =>
+          rw [ite_eq_right (mt hgcd.mp hg)] at hbr
+          rcases hbr with ⟨hx0_3, hd3⟩
+          refine ⟨hx0_4.trans hx0_3, hsp4, hsaved, ?_⟩
+          apply stackFrame_to_reserve
+          rw [hd4, hd3, hc2.dmem]
+          ecancel)
 
 end Examples.P256Beeu

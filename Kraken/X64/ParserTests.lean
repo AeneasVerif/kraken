@@ -638,7 +638,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  btb $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq %rax, (%rsp)
   rorx $7, %rax, %rbx
@@ -657,7 +662,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  bt $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq (%rsp), %rax
   rorx $7, %rax, %rbx
@@ -962,7 +972,53 @@ info: ⸨prog|
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| jrcxz ❰lbl❱; jecxz ❰lbl❱; jcxz ❰lbl❱ ⸩
+
+-- Test: `loop*`/`loope*`/`loopne*` and 32-bit/16-bit address-size forms
+/--
+info: ⸨prog|
+  loop l
+  loope l
+  loopne l
+  loopl l
+  loopel l
+  loopnel l
+  loopw l
+  loopew l
+  loopnew l⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| loop l; loope l; loopne l; loopl l; loopel l; loopnel l; loopw l; loopew l; loopnew l ⸩
+
+/--
+info: ⸨prog|
+  loop ❰lbl❱
+  loopl ❰lbl❱
+  loopel ❰lbl❱
+  loopnel ❰lbl❱
+  loopw ❰lbl❱
+  loopew ❰lbl❱
+  loopnew ❰lbl❱⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| loop ❰lbl❱; loopl ❰lbl❱; loopel ❰lbl❱; loopnel ❰lbl❱; loopw ❰lbl❱; loopew ❰lbl❱; loopnew ❰lbl❱ ⸩
 end
+
+#guard ⸨instr| loopq l ⸩ = ⸨instr| loop l ⸩
+#guard ⸨instr| loopz l ⸩ = ⸨instr| loope l ⸩
+#guard ⸨instr| loopnz l ⸩ = ⸨instr| loopne l ⸩
+#guard ⸨instr| loopzq l ⸩ = ⸨instr| loope l ⸩
+#guard ⸨instr| loopnzq l ⸩ = ⸨instr| loopne l ⸩
+#guard ⸨instr| loopzl l ⸩ = ⸨instr| loopel l ⸩
+#guard ⸨instr| loopnzl l ⸩ = ⸨instr| loopnel l ⸩
+#guard ⸨instr| loopzw l ⸩ = ⸨instr| loopew l ⸩
+#guard ⸨instr| loopnzw l ⸩ = ⸨instr| loopnew l ⸩
+#guard ⸨instr| addr32 loop l ⸩ = ⸨instr| loopl l ⸩
+#guard ⸨instr| addr32 loope l ⸩ = ⸨instr| loopel l ⸩
+#guard ⸨instr| addr32 loopne l ⸩ = ⸨instr| loopnel l ⸩
+
+/-- error: cannot combine addr32 with 'l' suffix -/
+#guard_msgs in
+#check ⸨prog| addr32 loopl l ⸩
 
 section string_instructions
 

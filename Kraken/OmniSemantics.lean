@@ -79,6 +79,7 @@ namespace Kraken
   | .unaligned_sp .. => False
   | .nonmem_load .. => False
   | .nonmem_store .. => False
+  | .nonmem_rmw .. => False
   | @Effects.undefined _ α _ cont => ∀ v : α, (cont v).All post
   | .require_read_access _ cont => (cont ()).All post
   | .require_write_access _ cont => (cont ()).All post

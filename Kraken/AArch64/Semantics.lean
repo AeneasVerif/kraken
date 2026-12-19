@@ -906,6 +906,9 @@ set_option maxHeartbeats 1000000
       next s
   | .NOP => next s
   | .PRFM _ _ => next s
+  -- A barrier orders a thread's accesses as other observers see them (`DMB`, `DSB`) or
+  -- refetches its instructions (`ISB`); on one thread it does nothing, like `PRFM`.
+  | .DMB _ | .DSB _ | .ISB => next s
 
 @[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
