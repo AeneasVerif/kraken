@@ -474,7 +474,7 @@ structure SfAssemblyStructAlgExt {InBound bud env oc lkenv v okV}
          ∃ cur' R' fid, (cell64 (cfg.base.tc + 8#64) cur' ⋆ R') m' ∧ LkLiveObjAtH H' cur' ∧
            HeapReach H' (fun p => p = cur') cur ∧
            (cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur') ∧
-           LkLctxScopeExtPosH H' (HeapReach H' (fun p => S p ∨ p = fv)) cur cur' ∧
+           LkLctxPushBagSafeH H' S cur cur' fv ∧
            vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
            SfAssemblyInvH cfg Ψ H' Fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
     sfAssemblyExtEnv Ψ Γalg "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1

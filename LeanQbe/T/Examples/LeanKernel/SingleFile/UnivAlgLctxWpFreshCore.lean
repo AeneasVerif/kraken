@@ -1381,12 +1381,84 @@ theorem sfaSt_inc_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_p
     lkHeapFVarsFreshForGen_of_sub hfvFr (fun _ _ he => liveExprIn_mono hleB he),
     hvlFr, hstFr, by fperm hmEnv⟩
 
-theorem sfaSt_dec_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin ngPfx
+private theorem sfaSt_stuck_incAtN_c {H : LkHeapMap} {x q : BitVec 64} {o : LkHeapObj}
+    (hq : H q = some o) (hsk : o.hdr.rc = lkRcStuckSt) : (H.incAtN x 1) q = some o := by
+  unfold LkHeapMap.incAtN; cases hx : H x with
+  | none => exact hq
+  | some ox =>
+    by_cases hqx : q = x
+    · subst hqx; rw [hx] at hq; cases hq; simp [LkHeapMap.insert, lkIncRcN_stuck_f o.hdr 1 hsk]
+    · simp [LkHeapMap.insert, hqx, hq]
+
+private theorem lkDecChildOomPost_and_stuck {H0 Hcur Hq : LkHeapMap} {Q : List (BitVec 64)}
+    {c : BitVec 64} {P1 P2 : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop}
+    (hSt : ∀ q o, H0 q = some o → o.hdr.rc = lkRcStuckSt → Hcur q = some o)
+    (himp : ∀ H1 Q1 Hq1, P1 H1 Q1 Hq1 →
+      (∀ q o, H0 q = some o → o.hdr.rc = lkRcStuckSt → H1 q = some o) → P2 H1 Q1 Hq1)
+    (h : LkDecChildOomPost Hcur Hq LkPersistMap.empty Q c P1) :
+    LkDecChildOomPost Hcur Hq LkPersistMap.empty Q c P2 := by
+  dsimp only [LkDecChildOomPost] at h ⊢
+  by_cases hskip : c = 0#64 ∨ isTaggedScalar c = true
+  · rw [ite_eq_left hskip] at h ⊢; exact himp _ _ _ h hSt
+  · rw [ite_eq_right hskip] at h ⊢; simp only [LkPersistMap.empty] at h ⊢
+    cases hc : Hcur c with
+    | none => rw [hc] at h; exact False.elim h
+    | some eo =>
+      rw [hc] at h; dsimp only at h ⊢
+      by_cases hlast : lkRcIsLastRef eo.hdr.rc = true
+      · rw [ite_eq_left hlast] at h ⊢
+        have hne : ∀ q o, H0 q = some o → o.hdr.rc = lkRcStuckSt → q ≠ c := fun q o hq hsk heq => by
+          subst heq; have := hSt q o hq hsk; rw [this] at hc; cases hc
+          rw [hsk] at hlast; simp [lkRcIsLastRef, lkRcStuckSt, lkRcLastMt] at hlast
+        exact ⟨himp _ _ _ h.1 (fun q o hq hsk => by
+            simp [LkHeapMap.erase, hne q o hq hsk, hSt q o hq hsk]),
+          himp _ _ _ h.2 (fun q o hq hsk => by
+            simp [LkHeapMap.insert, hne q o hq hsk, hSt q o hq hsk])⟩
+      · rw [ite_eq_right hlast] at h ⊢
+        exact himp _ _ _ h fun q o hq hsk => by
+          unfold LkHeapMap.decSharedAt; rw [hc]
+          by_cases hqc : q = c
+          · subst hqc; have hEq := hSt q o hq hsk; rw [hEq] at hc; cases hc
+            simp [LkHeapMap.insert, lkDecRc1_stuck_f eo.hdr hsk]
+          · simp [LkHeapMap.insert, hqc, hSt q o hq hsk]
+
+private theorem lkDecChildrenOomPost_and_stuck {H0 : LkHeapMap} :
+    ∀ (cs : List (BitVec 64)) {Hcur Hq : LkHeapMap} {Q : List (BitVec 64)}
+      {P1 P2 : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop},
+      (∀ q o, H0 q = some o → o.hdr.rc = lkRcStuckSt → Hcur q = some o) →
+      (∀ H1 Q1 Hq1, P1 H1 Q1 Hq1 →
+        (∀ q o, H0 q = some o → o.hdr.rc = lkRcStuckSt → H1 q = some o) → P2 H1 Q1 Hq1) →
+      LkDecChildrenOomPost LkPersistMap.empty Hcur Q Hq cs P1 →
+      LkDecChildrenOomPost LkPersistMap.empty Hcur Q Hq cs P2
+  | [], _, _, _, _, _, hSt, himp, h => himp _ _ _ h hSt
+  | _ :: cs, _, _, _, _, _, hSt, himp, h =>
+      lkDecChildOomPost_and_stuck hSt
+        (fun _ _ _ h1 hSt1 => lkDecChildrenOomPost_and_stuck cs hSt1 himp h1) h
+
+private theorem lkWorklistDropOomSafe_and_stuck {H0 : LkHeapMap} {P : LkHeapMap → Prop} :
+    ∀ (steps : Nat) {cur : BitVec 64} {eo : LkHeapObj} {Hcur Hq : LkHeapMap} {Q : List (BitVec 64)},
+      (∀ q o, H0 q = some o → o.hdr.rc = lkRcStuckSt → Hcur q = some o) →
+      LkWorklistDropOomSafe LkPersistMap.empty P steps cur eo Hcur Q Hq →
+      LkWorklistDropOomSafe LkPersistMap.empty
+        (fun H' => P H' ∧ ∀ q o, H0 q = some o → o.hdr.rc = lkRcStuckSt → H' q = some o)
+        steps cur eo Hcur Q Hq
+  | 0, _, _, _, _, _, hSt, h =>
+      lkDecChildrenOomPost_and_stuck _ hSt (fun _ _ _ ⟨hQ, hHq, hp⟩ hSt1 => ⟨hQ, hHq, hp, hSt1⟩) h
+  | n + 1, _, _, _, _, _, hSt, h =>
+      lkDecChildrenOomPost_and_stuck _ hSt (fun _ _ _ hbr hSt1 =>
+        hbr.elim (fun ⟨hQ, hHq, hp⟩ => Or.inl ⟨hQ, hHq, hp, hSt1⟩)
+          (fun ⟨Q', nxt, o1, hQ, hHq, hw⟩ =>
+            Or.inr ⟨Q', nxt, o1, hQ, hHq, lkWorklistDropOomSafe_and_stuck n hSt1 hw⟩)) h
+
+/-- Full OOM-safe `lk_dec` transition on `SfAlgLctxStateAt` also exposing exact stuck-object
+preservation (`∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H' q = some o`)! -/
+theorem sfaSt_dec_stuck_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin ngPfx
     ngIdx H R A F Δ lps k o m} {Q : Post [i32]} {X : XPost}
     (hm : SfAlgLctxStateAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
       H (rcAdd1 R o) A F Δ lps k m)
     (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+      (∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H' q = some o) →
       SfAlgLctxStateAt cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx H' R A F Δ lps k m' → Q (r, ()) m') :
     lkDecExtCoreSpec (cfg.base.rt, o, ()) m Q X := by
   rcases hm with ⟨hFr, hdisj, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive, hcs, hfl, hcompat,
@@ -1494,7 +1566,7 @@ theorem sfaSt_dec_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_p
     rw [hEq] at hm'
     obtain ⟨hleRc, hInv'⟩ := hRepack hwfH hndH (lkRcInv_weaken_R (rc_le_add1 R_tot o) hrc)
       (fun _ o0 ho => ⟨o0, ho, rfl, rfl, rfl, rfl, rfl⟩) (LkHeapLeOn.refl _ H) hm'
-    exact hQ 0#32 H m' hleRc hInv'
+    exact hQ 0#32 H m' hleRc (fun _ _ hq _ => hq) hInv'
   · have hoLive : LkLiveObjAtH H o := hRlive o (rcAdd1_self_pos R_tot o)
     obtain ⟨eo, heo⟩ : ∃ eo, H o = some eo := by
       rcases hoLive with rfl | hsc | h
@@ -1503,11 +1575,18 @@ theorem sfaSt_dec_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_p
       · exact h
     obtain ⟨addrs, hacc⟩ := hrc
     by_cases hlast : lkRcIsLastRef eo.hdr.rc = true
-    · have hdrop := lkRcAcc_drop_oom_safe hwfH hndH hacc heo hlast
+    · have hdrop0 := lkRcAcc_drop_oom_safe hwfH hndH hacc heo hlast
+      have hSt0 : ∀ q o0, H q = some o0 → o0.hdr.rc = lkRcStuckSt → (H.erase o) q = some o0 :=
+        fun q o0 hq hsk => by
+          have hqo : q ≠ o := fun heq => by
+            subst heq; rw [heo] at hq; cases hq; rw [hsk] at hlast
+            simp [lkRcIsLastRef, lkRcStuckSt, lkRcLastMt] at hlast
+          simp [LkHeapMap.erase, hqo, hq]
+      have hdrop := lkWorklistDropOomSafe_and_stuck _ hSt0 hdrop0
       refine lkTwoZoneExt_dec_free_step hExtFr hmTZ heo hlast hdrop
-        fun H' m' ⟨hwf', hnd', hrc', hsub', hleTot⟩ hm' => ?_
+        fun H' m' ⟨⟨hwf', hnd', hrc', hsub', hleTot⟩, hSt'⟩ hm' => ?_
       obtain ⟨hleRc, hInv'⟩ := hRepack hwf' hnd' hrc' hsub' hleTot hm'
-      exact hQ 1#32 H' m' hleRc hInv'
+      exact hQ 1#32 H' m' hleRc hSt' hInv'
     · have hnf : lkRcIsLastRef eo.hdr.rc = false := Bool.eq_false_iff.mpr hlast
       have hle := lkHeapLe_of_decSharedAt H o
       have hsubD : ∀ p o', (H.decSharedAt o) p = some o' → ∃ o0, H p = some o0 ∧
@@ -1531,7 +1610,24 @@ theorem sfaSt_dec_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_p
         fun m' hm' => ?_
       obtain ⟨hleRc, hInv'⟩ := hRepack hwfD hndD ⟨addrs, lkRcAcc_dec_shared hacc heo hnf⟩
         hsubD hle.to_on hm'
-      exact hQ 0#32 (H.decSharedAt o) m' hleRc hInv'
+      exact hQ 0#32 (H.decSharedAt o) m' hleRc
+        (fun q o0 hq hsk => by
+          unfold LkHeapMap.decSharedAt; rw [heo]
+          by_cases hqo : q = o
+          · subst hqo; rw [heo] at hq; cases hq
+            simp [LkHeapMap.insert, lkDecRc1_stuck_f eo.hdr hsk]
+          · simp [LkHeapMap.insert, hqo, hq]) hInv'
+
+/-- Wrapper around `sfaSt_dec_stuck_spec` omitting stuck-preservation. -/
+theorem sfaSt_dec_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
+    H R A F Δ lps k o m} {Q : Post [i32]} {X : XPost}
+    (hm : SfAlgLctxStateAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
+      H (rcAdd1 R o) A F Δ lps k m)
+    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+      SfAlgLctxStateAt cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx H' R A F Δ lps k m' → Q (r, ()) m') :
+    lkDecExtCoreSpec (cfg.base.rt, o, ()) m Q X :=
+  sfaSt_dec_stuck_spec hm fun r H' m' hle _ hm' => hQ r H' m' hle hm'
 
 /-- Exact non-freeing `lk_dec` transition on `SfAlgLctxStateAt`: leaves exact `H.decSharedAt o`
 (so caller knows the exact post-heap on `decl.rc = 2 → 1`, `fid.rc = 3 → 2`, and `old_p`!). -/
@@ -1767,7 +1863,9 @@ theorem sfaSt_repack_insert_expr {InBound bud env oc lkenv v okV}
       dyn.lpP hhr),
     liveNameIn_mono hle hngPfx, hngIdx, hngLe, hfvFr', hvlFr, hstFr, by fperm hmEnv⟩
 
-theorem sfaSt_nameMkNum_box_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin
+/-- `lk_name_mk_num(rt, pre, lkBox kBv)` transition also exposing exact stuck-object preservation
+on BOTH OOM and success! -/
+theorem sfaSt_nameMkNum_box_stuck_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin
     ngPfx ngIdx H R A F Δ lps k m} {pre kBv : BitVec 64} {preN : LkName}
     {Q : Post [i64]} {X : XPost}
     (hm : SfAlgLctxStateAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
@@ -1775,6 +1873,7 @@ theorem sfaSt_nameMkNum_box_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng 
       H (rcAdd1 R pre) A F Δ lps k m)
     (hpre : LiveNameIn H pre preN) (hkLe : kBv.toNat ≤ lkMaxSmallNat)
     (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+      (∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H' q = some o) →
       SfAlgLctxStateAt cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx H'
         (if r = 0#64 then R else rcAdd1 R r) A F Δ lps k m' →
       (r ≠ 0#64 → H r = none ∧ LkHeapExt H H' ∧ LiveNameIn H' r (.num preN kBv.toNat) ∧
@@ -1808,9 +1907,9 @@ theorem sfaSt_nameMkNum_box_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng 
       ⟨hFr, hdisj, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive, hcs, hfl, hcompat, hpref, hndV,
         hch, hlp, hrlp, hngPfx, hngIdx, hngLe, hfvFr, hvlFr, hstFr,
         by dsimp only [Frest] at hm1Ext; fperm hm1Ext⟩
-    refine sfaSt_dec_spec hm1St fun _ H1 m2 hle1 hm2St =>
+    refine sfaSt_dec_stuck_spec hm1St fun _ H1 m2 hle1 hSt1 hm2St =>
       dec_ext_scalar_f (lkBox_isTaggedScalar_f kBv) m2 _ _ ?_
-    exact hQ 0#64 H1 m2 hle1 (by rw [ite_eq_left rfl]; exact hm2St) fun h => absurd rfl h
+    exact hQ 0#64 H1 m2 hle1 hSt1 (by rw [ite_eq_left rfl]; exact hm2St) fun h => absurd rfl h
   · rcases hres with ⟨regs', cap, hgeom, hp0, hal, hns, h32, hcapEq, hliveNone, hm'⟩
     have hcapLt : cap ≤ 2 ^ 64 := by subst hcapEq; decide
     have hHashEq : lkMixHash preN.hash (lkNameNumHashPart kBv.toNat) =
@@ -1893,20 +1992,42 @@ theorem sfaSt_nameMkNum_box_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng 
     have hNm : LiveNameIn (H.insert p eo) p (.num preN kBv.toNat) :=
       ⟨pre, lkBox kBv, ⟨hp0, hns, Or.inl ⟨eo, by simp [LkHeapMap.insert], heoTag, heoOth, rfl⟩⟩,
         liveNameIn_mono hle hpre, lkBox_liveNat_f (H.insert p eo) hkLe⟩
-    exact hQ p (H.insert p eo) m' hle.to_on (by rw [ite_eq_right hp0]; exact hSt') fun _ =>
+    exact hQ p (H.insert p eo) m' hle.to_on
+      (fun q o0 hq _ => by
+        have hqp : q ≠ p := fun heq => by subst heq; rw [hfresh] at hq; cases hq
+        simp [LkHeapMap.insert, hqp, hq])
+      (by rw [ite_eq_right hp0]; exact hSt') fun _ =>
       ⟨hfresh, hext, hNm, eo, by simp [LkHeapMap.insert], rfl, rfl, fun q hq => by
         simp [LkHeapMap.insert, hq]⟩
 
-/-- Full `lk_ngen_next(rt, st + 24)` transition on `SfAlgLctxStateAt` handling BOTH normal increment
-(`idx < 0xFFFFFFFF`) AND `UINT_MAX` prefix rotation (`idx = 0xFFFFFFFF`), preserving `LkRcInv`,
-`LkHeapExt` on success, and `LkHeapFVarsFreshForGen (lkNgenNextPure ng).2 H'`! -/
-theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
-    H R A F Δ lps k m} {Q : Post [i64]} {X : XPost}
+theorem sfaSt_nameMkNum_box_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin
+    ngPfx ngIdx H R A F Δ lps k m} {pre kBv : BitVec 64} {preN : LkName}
+    {Q : Post [i64]} {X : XPost}
+    (hm : SfAlgLctxStateAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
+      H (rcAdd1 R pre) A F Δ lps k m)
+    (hpre : LiveNameIn H pre preN) (hkLe : kBv.toNat ≤ lkMaxSmallNat)
+    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+      SfAlgLctxStateAt cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx H'
+        (if r = 0#64 then R else rcAdd1 R r) A F Δ lps k m' →
+      (r ≠ 0#64 → H r = none ∧ LkHeapExt H H' ∧ LiveNameIn H' r (.num preN kBv.toNat) ∧
+        ∃ eo, H' r = some eo ∧ eo.hdr.rc = 1#32 ∧ eo.pay.children = [pre, lkBox kBv] ∧
+          ∀ q, q ≠ r → H' q = H q) →
+      Q (r, ()) m') :
+    lkNameMkNumExtSpec (cfg.base.rt, pre, lkBox kBv, ()) m Q X :=
+  sfaSt_nameMkNum_box_stuck_spec hm hpre hkLe fun r H' m' hle _ hm' hok => hQ r H' m' hle hm' hok
+
+/-- Full `lk_ngen_next(rt, st + 24)` transition on `SfAlgLctxStateAt` also exposing exact
+stuck-object preservation on OOM (`fid = 0#64`)! -/
+theorem sfaSt_ngenNext_stuck_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin ngPfx
+    ngIdx H R A F Δ lps k m} {Q : Post [i64]} {X : XPost}
     (hm : SfAlgLctxStateAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
       H R A F Δ lps k m)
     (hQ : ∀ fid H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      (fid = 0#64 → SfAlgLctxStateAt cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx H' R A F Δ lps k m') →
+      (fid = 0#64 →
+        (∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H' q = some o) ∧
+        SfAlgLctxStateAt cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx H' R A F Δ lps k m') →
       (fid ≠ 0#64 → ∃ ngPfx' ngIdx',
         H fid = none ∧ LkHeapExt H H' ∧
         LiveNameIn H' fid (lkNgenNextPure ng).1 ∧
@@ -1935,8 +2056,10 @@ theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn c
       unfold lkNgenNextPure; simp [hidxMax]
     refine sfaSt_inc_spec hmCopy hngPfxLive fun m1 hext1 hm1 => ?_
     have hngPfx1 : LiveNameIn (H.incAtN ngPfx 1) ngPfx ng.pfx := liveNameIn_mono hext1.1 hngPfx
-    refine sfaSt_nameMkNum_box_spec hm1 hngPfx1 (by unfold lkMaxSmallNat; decide)
-      fun np H2 m2 hle12 hm2 hnpOk => ?_; dsimp only
+    refine sfaSt_nameMkNum_box_stuck_spec hm1 hngPfx1 (by unfold lkMaxSmallNat; decide)
+      fun np H2 m2 hle12 hSt12 hm2 hnpOk => ?_; dsimp only
+    have hSt02 : ∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H2 q = some o := fun q o hq hsk =>
+      hSt12 q o (sfaSt_stuck_incAtN_c hq hsk) hsk
     have hle02 : LkHeapLeOn (sfRcReach cfg H R) H H2 :=
       LkHeapLeOn.trans hext1.1.to_on
         (LkHeapLeOn.anti (heapReach_of_heapLeOn
@@ -1945,7 +2068,7 @@ theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn c
           hext1.1.to_on fun _ h => TwoZoneReach.root h) hle12)
     by_cases hnp0 : np = 0#64
     · rw [ite_eq_left hnp0]; rw [ite_eq_left hnp0] at hm2
-      exact hQ 0#64 H2 m2 hle02 (fun _ => hm2) fun h => absurd rfl h
+      exact hQ 0#64 H2 m2 hle02 (fun _ => ⟨hSt02, hm2⟩) fun h => absurd rfl h
     · rw [ite_eq_right hnp0]; rw [ite_eq_right hnp0] at hm2
       obtain ⟨hnpFr1, hext12, hnpNm, eoNp, hH2np, hnpRc1, hnpCh, hH2oth⟩ := hnpOk hnp0
       have hext02 : LkHeapExt H H2 := LkHeapExt.trans hext1 hext12
@@ -1953,8 +2076,10 @@ theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn c
       have hext03 : LkHeapExt H (H2.incAtN np 1) := LkHeapExt.trans hext02 hext23
       have hnpNm3 : LiveNameIn (H2.incAtN np 1) np (.num ng.pfx lkNgenUintMax) :=
         liveNameIn_mono hext23.1 hnpNm
-      refine sfaSt_nameMkNum_box_spec hm3 hnpNm3 (by unfold lkMaxSmallNat; decide)
-        fun r H4 m4 hle34 hm4 hrOk => ?_; dsimp only
+      refine sfaSt_nameMkNum_box_stuck_spec hm3 hnpNm3 (by unfold lkMaxSmallNat; decide)
+        fun r H4 m4 hle34 hSt34 hm4 hrOk => ?_; dsimp only
+      have hSt04 : ∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H4 q = some o := fun q o hq hsk =>
+        hSt34 q o (sfaSt_stuck_incAtN_c (hSt02 q o hq hsk) hsk) hsk
       have hfp0 : LiveFootprint H (sfRcReach cfg H R) :=
         liveFootprint_reach hndH fun q hq =>
           hRlive q (by unfold rcSupp at hq ⊢; dsimp only; omega)
@@ -1965,12 +2090,13 @@ theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn c
           hle34)
       by_cases hr0 : r = 0#64
       · rw [ite_eq_left hr0]; rw [ite_eq_left hr0] at hm4
-        refine sfaSt_dec_spec hm4 fun _ H5 m5 hle45 hm5 => ?_
+        refine sfaSt_dec_stuck_spec hm4 fun _ H5 m5 hle45 hSt45 hm5 => ?_
         have hle05 : LkHeapLeOn (sfRcReach cfg H R) H H5 :=
           LkHeapLeOn.trans hle04
             (LkHeapLeOn.anti
               (heapReach_of_heapLeOn hfp0 hle04 fun _ h => TwoZoneReach.root h) hle45)
-        exact hQ 0#64 H5 m5 hle05 (fun _ => hm5) fun h => absurd rfl h
+        exact hQ 0#64 H5 m5 hle05 (fun _ => ⟨fun q o hq hsk => hSt45 q o (hSt04 q o hq hsk) hsk,
+          hm5⟩) fun h => absurd rfl h
       · rw [ite_eq_right hr0]; rw [ite_eq_right hr0] at hm4
         obtain ⟨hrFr3, hext34, hrNm, eoR, hH4r, hrRc1, hrCh, hH4oth⟩ := hrOk hr0
         have hext04 : LkHeapExt H H4 := LkHeapExt.trans hext03 hext34
@@ -2213,8 +2339,11 @@ theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn c
       rw [hngIdx]; unfold lkNgenUintMax at hidxLt; unfold lkMaxSmallNat; omega
     refine sfaSt_inc_spec hmCopy hngPfxLive fun m1 hext1 hm1 => ?_
     have hngPfx1 : LiveNameIn (H.incAtN ngPfx 1) ngPfx ng.pfx := liveNameIn_mono hext1.1 hngPfx
-    refine sfaSt_nameMkNum_box_spec hm1 hngPfx1 hidxSmall fun r H2 m2 hle12 hm2 hrOk => ?_
+    refine sfaSt_nameMkNum_box_stuck_spec hm1 hngPfx1 hidxSmall
+      fun r H2 m2 hle12 hSt12 hm2 hrOk => ?_
     dsimp only
+    have hSt02 : ∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H2 q = some o := fun q o hq hsk =>
+      hSt12 q o (sfaSt_stuck_incAtN_c hq hsk) hsk
     have hle02 : LkHeapLeOn (sfRcReach cfg H R) H H2 :=
       LkHeapLeOn.trans hext1.1.to_on
         (LkHeapLeOn.anti (heapReach_of_heapLeOn
@@ -2223,7 +2352,7 @@ theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn c
           hext1.1.to_on fun _ h => TwoZoneReach.root h) hle12)
     by_cases hr0 : r = 0#64
     · rw [ite_eq_left hr0]; rw [ite_eq_left hr0] at hm2
-      exact hQ 0#64 H2 m2 hle02 (fun _ => hm2) fun h => absurd rfl h
+      exact hQ 0#64 H2 m2 hle02 (fun _ => ⟨hSt02, hm2⟩) fun h => absurd rfl h
     · rw [ite_eq_right hr0]; rw [ite_eq_right hr0] at hm2
       obtain ⟨hrFr1, hext12, hrNm, eoR, hH2r, hrRc1, hrCh, hH2oth⟩ := hrOk hr0
       have hext02 : LkHeapExt H H2 := LkHeapExt.trans hext1 hext12
@@ -2271,6 +2400,30 @@ theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn c
       exact hQ r H2 m3 hext02.1.to_on (fun h => absurd h hr0) fun _ =>
         ⟨ngPfx, ngIdx + 1#64, hrFr0, hext02, by rw [hnext1, ← hngIdx]; exact hrNm, hSt3, eoR,
           lkBox ngIdx, hH2r, hrRc1, hrCh, lkBox_isTaggedScalar_f ngIdx, Or.inl rfl, hstuck⟩
+
+/-- Full `lk_ngen_next(rt, st + 24)` transition on `SfAlgLctxStateAt` (delegating to
+`sfaSt_ngenNext_stuck_spec`). -/
+theorem sfaSt_ngenNext_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
+    H R A F Δ lps k m} {Q : Post [i64]} {X : XPost}
+    (hm : SfAlgLctxStateAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx
+      H R A F Δ lps k m)
+    (hQ : ∀ fid H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+      (fid = 0#64 → SfAlgLctxStateAt cfg Ψ fvSt ng dyn cs R_pin ngPfx ngIdx H' R A F Δ lps k m') →
+      (fid ≠ 0#64 → ∃ ngPfx' ngIdx', H fid = none ∧ LkHeapExt H H' ∧
+        LiveNameIn H' fid (lkNgenNextPure ng).1 ∧
+        SfAlgLctxStateAt cfg Ψ fvSt (lkNgenNextPure ng).2 dyn cs R_pin ngPfx' ngIdx'
+          H' (rcAdd1 R fid) A F Δ lps k m' ∧
+        ∃ eo boxK, H' fid = some eo ∧ eo.hdr.rc = 1#32 ∧ eo.pay.children = [ngPfx', boxK] ∧
+          isTaggedScalar boxK = true ∧
+          (ngPfx' = ngPfx ∨ (H ngPfx' = none ∧ ngPfx' ≠ fid ∧ ∃ onp boxM,
+            H' ngPfx' = some onp ∧ lkRcGt 1 onp.hdr.rc ∧ onp.pay.children = [ngPfx, boxM] ∧
+            isTaggedScalar boxM = true)) ∧
+          (∀ q o, H q = some o → o.hdr.rc = lkRcStuckSt → H' q = some o)) →
+      Q (fid, ()) m') :
+    lkNgenNextExtSpec (cfg.base.rt, cfg.base.st + 24#64, ()) m Q X :=
+  sfaSt_ngenNext_stuck_spec hm fun fid H' m' hle hOom hOk =>
+    hQ fid H' m' hle (fun h0 => (hOom h0).2) hOk
 
 end
 
@@ -2331,11 +2484,14 @@ end
 #assert_std3 SfAlgLctxStateAt.pack
 #assert_std3 SfAlgLctxInvAt.unpack
 #assert_std3 sfaSt_inc_spec
+#assert_std3 sfaSt_dec_stuck_spec
 #assert_std3 sfaSt_dec_spec
 #assert_std3 sfaSt_dec_nonfree_spec
 #assert_std3 sfaSt_repack_insert_nonExpr
 #assert_std3 sfaSt_repack_insert_expr
+#assert_std3 sfaSt_nameMkNum_box_stuck_spec
 #assert_std3 sfaSt_nameMkNum_box_spec
+#assert_std3 sfaSt_ngenNext_stuck_spec
 #assert_std3 sfaSt_ngenNext_spec
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLctxWpFreshCore
