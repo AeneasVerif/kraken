@@ -11,20 +11,10 @@ public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `vibesat_xorgauss_wasm_fuel`
-(`Proofs.XorGaussWasm.vibesat_xorgauss_wasm_fuel`)
-
-Verifies `Part2.vibesat_xorgauss_wasm_fuel_body` against
-`Spec.XorGaussWasm.vibesatXorgaussWasmFuelSpec` over `SearchPrepMem` (`39` arrays + `M6HdrExt`)
-and `WasmVmFrame`, delegating directly to `vibesatExportVin1Spec`, `vibesatWasmExternSpec`,
-`vibesatVerifyVxg1Spec`, and `vibesatCommitVxg1Spec`
-(`set_option framecalc.check true
-set_option framecalc.foldPk true`, zero `Proof.*` imports, zero hub imports).
 -/
-
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.foldPk true
@@ -32,19 +22,38 @@ set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
-open Std.Internal.Sat Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.Wasm
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
-open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Spec.Dense
-open LeanQbe.T.Examples.Kissat.Spec.Search
-open LeanQbe.T.Examples.Vibesat.Ref
-open LeanQbe.T.Examples.Vibesat.Spec
-open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-open LeanQbe.T.Examples.Vibesat.Src
+open Std.Internal.Sat LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.FC
+open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+  LeanQbe.T.Examples.Kissat.Spec.Search LeanQbe.T.Examples.Vibesat.Ref
+  LeanQbe.T.Examples.Vibesat.Spec LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+  LeanQbe.T.Examples.Vibesat.Src
+
+private theorem align64k_ge_512k {mb : BitVec 64} (hlo : 524288 ≤ mb.toNat)
+    (hhi : mb.toNat ≤ 4294967295) : 524288 ≤ (mb &&& ~~~65535#64).toNat := by
+  have hle1 : (mb &&& ~~~65535#64).toNat ≤ mb.toNat := by
+    rw [BitVec.toNat_and]; exact Nat.and_le_left
+  have hmod : (mb &&& 65535#64).toNat = mb.toNat % 65536 := by
+    rw [BitVec.toNat_and, show (65535#64 : BitVec 64).toNat = 2 ^ 16 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have h1 : mb = (mb &&& ~~~65535#64) ||| (mb &&& 65535#64) :=
+    BitVec.eq_of_getLsbD_eq fun k hk => by
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hk, decide_true,
+        Bool.true_and]; cases mb.getLsbD k <;> cases (65535#64 : BitVec 64).getLsbD k <;> rfl
+  have h2 : (mb &&& ~~~65535#64) &&& (mb &&& 65535#64) = 0#64 :=
+    BitVec.eq_of_getLsbD_eq fun k hk => by
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_zero, hk, decide_true,
+        Bool.true_and]; cases mb.getLsbD k <;> cases (65535#64 : BitVec 64).getLsbD k <;> rfl
+  have hsum : mb.toNat = (mb &&& ~~~65535#64).toNat + mb.toNat % 65536 := by
+    have hlt : (mb &&& ~~~65535#64).toNat + (mb &&& 65535#64).toNat < 2 ^ 64 := by
+      rw [hmod]
+      exact Nat.lt_trans (Nat.add_lt_add_of_le_of_lt (Nat.le_trans hle1 hhi)
+        (Nat.mod_lt _ (by decide))) (by decide)
+    have h3 := congrArg BitVec.toNat (h1.trans (BitVec.add_eq_or_of_and_eq_zero _ _ h2).symm)
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hlt, hmod] at h3; exact h3
+  rw [Nat.add_right_cancel (hsum.symm.trans (Nat.div_add_mod mb.toNat 65536).symm)]
+  exact Nat.mul_le_mul_left 65536 ((Nat.le_div_iff_mul_le (by decide : 0 < 65536)).mpr
+    (by exact hlo : 8 * 65536 ≤ mb.toNat))
 
 /-- WP soundness proof for `vibesat_xorgauss_wasm_fuel` against `vibesatXorgaussWasmFuelSpec`. -/
 public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
@@ -63,7 +72,7 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
   change (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
     cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
     (SearchPrepMem hp h ext vs ⋆ R)) m at hFrame
-  unfold Func.wp XorGaussWasm.Part2.vibesat_xorgauss_wasm_fuel_body
+  dsimp only [Func.wp, XorGaussWasm.Part2.vibesat_xorgauss_wasm_fuel_body]
   let ret1 : ∀ (memLen' : BitVec 64) (m' : Mem 64),
       memLen.toNat ≤ memLen'.toNat →
       memLen'.toNat ≤ memCap.toNat →
@@ -88,25 +97,26 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
         change (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
           cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
           (SearchPrepMem hp h ext vs ⋆ R)) m at hFrame
-        have hMemLo : 524288 ≤ memLen.toNat := by wnf_omega
+        have hMemLo : 524288 ≤ memLen.toNat := Nat.le_of_not_lt ‹_›
         refine wp_join_state (ts := [i64]) (fun mb : BitVec 64 => (mb, ()))
           (fun mb mJ => m = mJ ∧ 524288 ≤ mb.toNat ∧
             mb.toNat ≤ memLen.toNat ∧ mb.toNat ≤ 4294967295) ?_ ?_
-        · intro _J mb mJ hMb
-          rcases hMb with ⟨rfl, hMbLo, hMbLe, hMbHi⟩
+        · rintro _J mb mJ ⟨rfl, hMbLo, hMbLe, hMbHi⟩
           sym =>
             fsteps_nogrp
-            · ftactic => exact ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
+            · ftactic => exact hRet0
             · ftactic =>
                 have hAndLe : (mb &&& ~~~65535).toNat ≤ mb.toNat := by
                   simp only [BitVec.toNat_and]; exact Nat.and_le_left
-                have hBytesLo : 524288 ≤ (mb &&& ~~~65535).toNat := by wnf_omega
+                have hBytes32 : (mb &&& ~~~65535).toNat < 2 ^ 32 :=
+                  Nat.lt_of_le_of_lt (Nat.le_trans hAndLe hMbHi) (by decide)
                 refine wp_call_of_spec _ _ (hExp (hp, memBase, mb &&& ~~~65535, ()) m _ X
                   ⟨F0, h, ext, vs, memCap,
                     (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
                       cell64 (vmCtx + 16#64) memCap ⋆ R),
-                    hm6, hb, hl, hsp, hBytesLo, (by omega), (by omega),
-                    (by fperm hFrame), ?_⟩)
+                    hm6, hb, hl, hsp, align64k_ge_512k hMbLo hMbHi,
+                    Nat.le_trans hAndLe (Nat.le_trans hMbLe hLenLeCap),
+                    hBytes32, (by fperm hFrame), ?_⟩)
                 intro ok outOff outMax m1 hOkBnd hm1
                 have hm1Reg : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
                     cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
@@ -118,8 +128,7 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
                       refine wp_call_of_spec _ _ (hWasm (vmCtx, fuel, 16384#32, outOff, outMax, ())
                         m1 _ X ⟨memBase, memLen, memCap,
                           (fun mx => (SearchPrepMem hp h ext vs ⋆ R) mx), ⟨hLenLeCap, hm1Reg⟩, ?_⟩)
-                      rintro ⟨trap, cycles, outLen, ⟨⟩⟩ m2 hW2
-                      rcases hW2 with ⟨hTrap, _hCyc, memLen', hLenLe', hWmem2⟩
+                      rintro ⟨trap, cycles, outLen, ⟨⟩⟩ m2 ⟨hTrap, _hCyc, memLen', hLenLe', hWmem2⟩
                       unfold WasmMemInv at hWmem2; simp only [ite_true] at hWmem2
                       rcases hWmem2 with ⟨hLenLeCap', hFrame2⟩
                       change (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
@@ -139,38 +148,34 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
                               ⟨F0, F_cur, h, ext, vs, memCap,
                                 (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
                                   cell64 (vmCtx + 16#64) memCap ⋆ R),
-                                hx, (by omega), (by omega), outOff.isLt, (by fperm hFrame2), ?_⟩)
+                                hx, Nat.le_trans hAndLe (Nat.le_trans hMbLe
+                                  (Nat.le_trans hLenLe' hLenLeCap')), hBytes32,
+                                outOff.isLt, (by fperm hFrame2), ?_⟩)
                             intro res stepOffAddr nSteps m3 hResCases hRes0 hResNe
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hm3_0 := hRes0 ‹res = 0#32›
-                                  exact ret1 memLen' m3 hLenLe' hLenLeCap' (by fperm hm3_0)
+                                  exact ret1 memLen' m3 hLenLe' hLenLeCap'
+                                    (by fperm (hRes0 ‹res = 0#32›))
                               · ftactic =>
                                   rcases hResNe ‹res ≠ 0#32› with ⟨wmem, hwlen, hm3w, hUnsat2, hTbl⟩
                                   refine wp_join_state (ts := [i32])
                                     (fun pu : BitVec 32 => (pu, ()))
                                     (fun pu mJ =>
-                                      m3 = mJ ∧ pu = (if res == 2#32 then 1#32 else 0#32))
-                                    ?_ ?_
-                                  · intro _J pu mJ hPu
-                                    rcases hPu with ⟨rfl, hPuEq⟩
+                                      m3 = mJ ∧ pu = (if res == 2#32 then 1#32 else 0#32)) ?_ ?_
+                                  · rintro _J pu mJ ⟨rfl, hPuEq⟩
                                     have hUnsatPu : pu ≠ 0#32 → (cnfOfClauses F_cur).Unsat := by
                                       intro hpnz; rw [hPuEq] at hpnz
                                       by_cases hr2 : res = 2#32
                                       · exact hUnsat2 hr2
                                       · simp [hr2] at hpnz
-                                    have hTblPu : pu = 0#32 → nSteps.toNat = 0 ∨
-                                        ∃ off, stepOffAddr = memBase + BitVec.ofNat 64 off ∧
-                                          CommitStepTableOk wmem memCap.toNat off
-                                            nSteps.toNat F_cur h.cur_vars.toNat :=
-                                      fun _ => hTbl
                                     refine wp_call_of_spec _ _
                                       (hCom (hp, memBase, stepOffAddr, nSteps, pu, ()) m3 _ X
                                       ⟨F0, F_cur, h, ext, vs, wmem, memCap.toNat,
                                         (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
                                           cell64 (vmCtx + 16#64) memCap ⋆ R),
-                                        hx, memCap.isLt, hUnsatPu, hTblPu, (by fperm hm3w), ?_⟩)
+                                        hx, memCap.isLt, hUnsatPu, fun _ => hTbl,
+                                        (by fperm hm3w), ?_⟩)
                                     intro r h' ext' vs' m4 hm6' hc' hb' hl' hr hcl' hfl'
                                       h20 h1 h10 hm4
                                     have hReg4 := bytes_to_region hwlen (by fperm hm4 :
@@ -182,8 +187,7 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
                                       fsteps_nogrp
                                       ftactic =>
                                         exact hk r h' ext' vs' memLen' m4 hm6' hc' hb'
-                                          hl' hLenLe' hr hcl' hfl' h20 h1 h10
-                                          ⟨hLenLeCap', by
+                                          hl' hLenLe' hr hcl' hfl' h20 h1 h10 ⟨hLenLeCap', by
                                             change (cell64 vmCtx memBase ⋆
                                               cell64 (vmCtx + 8#64) memLen' ⋆
                                               cell64 (vmCtx + 16#64) memCap ⋆
@@ -193,8 +197,7 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
                                   · intro J hJ
                                     sym =>
                                       fsteps_nogrp
-                                      · ftactic =>
-                                          exact ⟨rfl, by rw [‹res = 2#32›]; rfl⟩
+                                      · ftactic => exact ⟨rfl, by rw [‹res = 2#32›]; rfl⟩
                                       · ftactic =>
                                           have h : (res == 2#32) = false :=
                                             Bool.eq_false_iff.mpr fun h =>
@@ -204,8 +207,8 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
         · intro J hJ
           sym =>
             fsteps_nogrp
-            · ftactic => exact ⟨rfl, by decide, by wnf_omega, by decide⟩
-            · ftactic => exact ⟨rfl, hMemLo, Nat.le_refl _, by wnf_omega⟩
+            · ftactic => exact ⟨rfl, by decide, Nat.le_of_lt ‹_›, by decide⟩
+            · ftactic => exact ⟨rfl, hMemLo, Nat.le_refl _, Nat.le_of_not_lt ‹_›⟩
 
 /-- WP soundness proof for `vibesat_xorgauss_wasm` against `vibesatXorgaussWasmSpec`. -/
 public theorem vibesat_xorgauss_wasm_wp (Γ : Env)
@@ -214,7 +217,7 @@ public theorem vibesat_xorgauss_wasm_wp (Γ : Env)
       Func.wp Γ XorGaussWasm.Part2.vibesat_xorgauss_wasm_body xs m Q X := by
   rintro ⟨hp, vmCtx, ⟨⟩⟩ m Q X
     ⟨F0, h, ext, vs, memBase, memLen, memCap, R, hvm, hm6, hb, hl, hsp, hcl, hMem, hk⟩
-  unfold Func.wp XorGaussWasm.Part2.vibesat_xorgauss_wasm_body
+  dsimp only [Func.wp, XorGaussWasm.Part2.vibesat_xorgauss_wasm_body]
   refine wp_call_of_spec _ _ (hFuel (hp, vmCtx, 200000000#64, ()) m Q X
     ⟨F0, h, ext, vs, memBase, memLen, memCap, R,
       hvm, (by decide), hm6, hb, hl, hsp, hcl, hMem, ?_⟩)

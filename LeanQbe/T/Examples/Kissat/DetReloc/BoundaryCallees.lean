@@ -12,7 +12,6 @@ import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Kissat Callee Boundary Relocation Proofs (`Kissat.DetReloc.BoundaryCallees`)
@@ -112,13 +111,11 @@ public theorem bnd_solve_bytes_chk :
       true := by
   t_kernel_rfl
 
-/-! ## 2. Environment Extraction, Memory & Transfer Helpers -/
+/-! ## 2. Environment Extraction, Arithmetic & `MemRelLift` Helpers -/
 
 private theorem fullEnv_has_parse_dimacs_body :
     fullEnv.Has "kissat_parse_dimacs_body" parseDimacsBodySpec :=
-  Env.Sat.has fullEnv_sat_parse (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64],
-    parseDimacsBodySpec, true⟩) (by simp [Spec.Parse.specs])
-    (by unfold parseDimacsBodySpec; xfree)
+  Env.Sat.has fullEnv_sat_parse (List.mem_of_getElem? (i := 4) rfl) (fun _ _ _ _ _ h => h)
 
 private theorem fullEnv_has_preprocess :
     fullEnv.Has "kissat_preprocess" preprocessSpec :=
@@ -136,27 +133,101 @@ private theorem fullEnv_has_check_model :
     fullEnv.Has "kissat_check_model" kissatCheckModelSpec :=
   Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 7) rfl) (fun _ _ _ _ _ h => h)
 
+private theorem fullSpecs_mem_preProp {e : SpecEntry}
+    (he : e ∈ Proofs.FullLeaf.prePropLeafSpecs) : e ∈ Proofs.Full.fullSpecs :=
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ he))
+
 private theorem fullSpecs_mem_dimacs {e : SpecEntry} (he : e ∈ Spec.Dimacs.specs) :
-    e ∈ Proofs.Full.fullSpecs := by
-  unfold Proofs.Full.fullSpecs Proofs.Full.fullLeafSpecs Proofs.FullLeaf.prePropLeafSpecs
-  simp [he]
+    e ∈ Proofs.Full.fullSpecs :=
+  fullSpecs_mem_preProp (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ he))))))))))
 
 private theorem fullSpecs_mem_internal {e : SpecEntry} (he : e ∈ Spec.Internal.fullSpecs) :
-    e ∈ Proofs.Full.fullSpecs := by
-  unfold Proofs.Full.fullSpecs Proofs.Full.fullLeafSpecs Proofs.FullLeaf.prePropLeafSpecs
-  simp [he]
+    e ∈ Proofs.Full.fullSpecs :=
+  fullSpecs_mem_preProp (List.mem_append_right _ he)
 
 private theorem fullSpecs_mem_tiers {e : SpecEntry} (he : e ∈ Spec.Tiers.specs) :
-    e ∈ Proofs.Full.fullSpecs := by
-  unfold Proofs.Full.fullSpecs Proofs.Full.fullLeafSpecs Proofs.FullLeaf.prePropLeafSpecs
-  simp [he]
+    e ∈ Proofs.Full.fullSpecs :=
+  fullSpecs_mem_preProp
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ he)))
+
+private theorem extract_fullSpec {ρ₁ : Placement} {nm : Sym} {as rs : List Ty}
+    {s : Spec as rs} {xs m Q X} (hout : nm ∉ overridden12Names)
+    (hmem : ⟨nm, as, rs, s, true⟩ ∈ Proofs.Full.fullSpecs)
+    (hxf : Spec.XFree s) (hΓ : detEnv ρ₁ nm as rs xs m Q X) : s xs m Q X :=
+  ofTable_extract hmem Proofs.Full.fullSpecs_nodup rfl hxf
+    ((detEnv_eq_fullEnv_of_not_mem hout).mp hΓ)
+
+private theorem extract_detSpec {ρ₁ : Placement} {nm : Sym} {as rs : List Ty}
+    {s : Spec as rs} {xs m Q X} (hin : nm ∈ overridden12Names)
+    (hmem : ⟨nm, as, rs, s, true⟩ ∈ detNewSpecs ρ₁)
+    (hxf : Spec.XFree s) (hΓ : detEnv ρ₁ nm as rs xs m Q X) : s xs m Q X :=
+  ofTable_extract hmem (detNewSpecs_nodup ρ₁) rfl hxf
+    ((Env.override_pos (f := nm) hin).mp hΓ)
+
+private theorem ex_map2 {α₁ α₂ : Type} {p q : α₁ → α₂ → Prop}
+    (f : ∀ x₁ x₂, p x₁ x₂ → q x₁ x₂) (h : ∃ x₁ x₂, p x₁ x₂) : ∃ x₁ x₂, q x₁ x₂ := by
+  rcases h with ⟨x₁, x₂, hp⟩; exact ⟨x₁, x₂, f x₁ x₂ hp⟩
+
+private theorem ex_map3 {α₁ α₂ α₃ : Type} {p q : α₁ → α₂ → α₃ → Prop}
+    (f : ∀ x₁ x₂ x₃, p x₁ x₂ x₃ → q x₁ x₂ x₃) (h : ∃ x₁ x₂ x₃, p x₁ x₂ x₃) :
+    ∃ x₁ x₂ x₃, q x₁ x₂ x₃ := by
+  rcases h with ⟨x₁, x₂, x₃, hp⟩; exact ⟨x₁, x₂, x₃, f x₁ x₂ x₃ hp⟩
+
+private theorem ex_map5 {α₁ α₂ α₃ α₄ α₅ : Type} {p q : α₁ → α₂ → α₃ → α₄ → α₅ → Prop}
+    (f : ∀ x₁ x₂ x₃ x₄ x₅, p x₁ x₂ x₃ x₄ x₅ → q x₁ x₂ x₃ x₄ x₅)
+    (h : ∃ x₁ x₂ x₃ x₄ x₅, p x₁ x₂ x₃ x₄ x₅) : ∃ x₁ x₂ x₃ x₄ x₅, q x₁ x₂ x₃ x₄ x₅ := by
+  rcases h with ⟨x₁, x₂, x₃, x₄, x₅, hp⟩; exact ⟨x₁, x₂, x₃, x₄, x₅, f x₁ x₂ x₃ x₄ x₅ hp⟩
+
+private theorem and5_ex {α : Type} {A₁ A₂ A₃ A₄ A₅ B : Prop} {C : α → Prop}
+    (h : A₁ ∧ A₂ ∧ A₃ ∧ A₄ ∧ A₅ ∧ B)
+    (f : A₁ → A₂ → A₃ → A₄ → A₅ → B → ∃ x, C x) :
+    ∃ x, A₁ ∧ A₂ ∧ A₃ ∧ A₄ ∧ A₅ ∧ C x := by
+  obtain ⟨x, hx⟩ := f h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2
+  exact ⟨x, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, hx⟩
+
+private theorem and3_ex {α : Type} {A₁ A₂ A₃ B : Prop} {C : α → Prop}
+    (h : A₁ ∧ A₂ ∧ A₃ ∧ B) (f : A₁ → A₂ → A₃ → B → ∃ x, C x) :
+    ∃ x, A₁ ∧ A₂ ∧ A₃ ∧ C x := by
+  obtain ⟨x, hx⟩ := f h.1 h.2.1 h.2.2.1 h.2.2.2
+  exact ⟨x, h.1, h.2.1, h.2.2.1, hx⟩
+
+private theorem and1_ex {α : Type} {A B : Prop} {C : α → Prop}
+    (h : A ∧ B) (f : A → B → ∃ x, C x) : ∃ x, A ∧ C x := by
+  obtain ⟨x, hx⟩ := f h.1 h.2
+  exact ⟨x, h.1, hx⟩
+
+private theorem bv64_add_ofNat_toNat {b : BitVec 64} {n : Nat}
+    (h : b.toNat + n < 2 ^ 64) : (b + BitVec.ofNat 64 n).toNat = b.toNat + n := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left n b.toNat) h),
+    Nat.mod_eq_of_lt h]
+
+private theorem region_off_of_bounds {base p : BitVec 64} {sz len : Nat}
+    (hlo : base.toNat ≤ p.toNat) (hhi : p.toNat + len ≤ base.toNat + sz) :
+    ∃ off : Nat, off + len ≤ sz ∧ p = base + BitVec.ofNat 64 off := by
+  refine ⟨p.toNat - base.toNat, ?_, ?_⟩
+  · have h1 : base.toNat + ((p.toNat - base.toNat) + len) ≤ base.toNat + sz := by
+      rw [← Nat.add_assoc, Nat.add_sub_of_le hlo]; exact hhi
+    exact Nat.le_of_add_le_add_left h1
+  · apply BitVec.eq_of_toNat_eq
+    have hsum : base.toNat + (p.toNat - base.toNat) = p.toNat := Nat.add_sub_of_le hlo
+    have hlt : base.toNat + (p.toNat - base.toNat) < 2 ^ 64 := by rw [hsum]; exact p.isLt
+    rw [bv64_add_ofNat_toNat hlt, hsum]
+
+private theorem base_add_delta_comm (ρ₁ ρ₂ : Placement) (r : RegionId) (off : Nat) :
+    (ρ₁.base r + BitVec.ofNat 64 off) + ρ₁.delta ρ₂ r = ρ₂.base r + BitVec.ofNat 64 off := by
+  rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
+    Placement.base_add_delta]
 
 private theorem kHdr_eq {ρ₁ ρ₂ : Placement} {x₁ x₂ : BitVec 64}
     (h : ValRel kissatRelocCfg ρ₁ ρ₂ kHdr i64 x₁ x₂) :
     x₁ = ρ₁.base 1 + 2304#64 ∧ x₂ = ρ₂.base 1 + 2304#64 := by
   dsimp only [kHdr, ValRel] at h
   rcases h with ⟨_, o, hlo, hhi, _, _, rfl, rfl⟩
-  have ho : o = 2304 := by omega
+  have ho : o = 2304 := Nat.le_antisymm hhi hlo
   subst ho; exact ⟨rfl, rfl⟩
 
 private theorem kInPtr_rel {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement kissatRelocCfg ρ₁)
@@ -167,31 +238,28 @@ private theorem kInPtr_rel {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement kis
     (he_eq : e₁ = c₁ + BitVec.ofNat 64 len) (hfit₁ : c₁.toNat + len < 2 ^ 64) :
     InRIn ρ₁ c₁ len ∧ c₂ = c₁ + ρ₁.delta ρ₂ 0 ∧
       e₂ = c₂ + BitVec.ofNat 64 len ∧ c₂.toNat + len < 2 ^ 64 := by
-  dsimp only [kInPtr, ValRel, PtrBndRel] at hc he
-  rcases hc with ⟨_, _, o1, _, ho1, rfl, rfl⟩
-  rcases he with ⟨_, _, o2, _, ho2, rfl, he2⟩
-  have hf₁ := hV₁.fits 0 (by decide)
-  have hf₂ := hV₂.fits 0 (by decide)
-  have hb0₁ : (ρ₁.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₁.base 0).toNat + o1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  have hb0₂ : (ρ₁.base 0 + BitVec.ofNat 64 o2).toNat = (ρ₁.base 0).toNat + o2 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  have he_nat := congrArg BitVec.toNat he_eq
-  rw [hb0₂, BitVec.toNat_add, hb0₁, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at he_nat
-  have hle : o1 + len ≤ ρ₁.size 0 := by omega
-  have ho2_eq : o2 = o1 + len := by omega
-  have hshift : ρ₂.base 0 + BitVec.ofNat 64 o1 =
-      (ρ₁.base 0 + BitVec.ofNat 64 o1) + ρ₁.delta ρ₂ 0 := by
-    rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 o1), ← BitVec.add_assoc,
-      Placement.base_add_delta]
-  have h2_nat : (ρ₂.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₂.base 0).toNat + o1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  refine ⟨⟨by omega, by omega⟩, hshift, ?_, by omega⟩
-  rw [he2, ho2_eq, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
+  rcases hc with ⟨_, _, o1, _, ho1, hc1, hc2⟩
+  rcases he with ⟨_, _, o2, _, ho2, he1, he2⟩
+  have hf₁ := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hV₁.fits 0 (by decide))
+  have hf₂ := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hV₂.fits 0 (by decide))
+  have hb0₁ : (ρ₁.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₁.base 0).toNat + o1 :=
+    bv64_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left ho1 _) hf₁)
+  have hb0₂ : (ρ₁.base 0 + BitVec.ofNat 64 o2).toNat = (ρ₁.base 0).toNat + o2 :=
+    bv64_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left ho2 _) hf₁)
+  have he_nat : (ρ₁.base 0 + BitVec.ofNat 64 o2).toNat =
+      (ρ₁.base 0 + BitVec.ofNat 64 o1 + BitVec.ofNat 64 len).toNat := by
+    rw [← he1, ← hc1, he_eq]
+  rw [hb0₂, bv64_add_ofNat_toNat (hc1 ▸ hfit₁), hb0₁, Nat.add_assoc] at he_nat
+  have ho2_eq : o2 = o1 + len := Nat.add_left_cancel he_nat
+  have hle : o1 + len ≤ ρ₁.size 0 := ho2_eq ▸ ho2
+  have h2_nat : (ρ₂.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₂.base 0).toNat + o1 :=
+    bv64_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left (hsz0 ▸ ho1) _) hf₂)
+  refine ⟨⟨hc1.symm ▸ hb0₁ ▸ Nat.le_add_right _ _, ?_⟩, ?_, ?_, ?_⟩
+  · rw [hc1, hb0₁, Nat.add_assoc]; exact Nat.add_le_add_left hle _
+  · rw [hc1, hc2]; exact (base_add_delta_comm ρ₁ ρ₂ 0 o1).symm
+  · rw [he2, hc2, ho2_eq, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
+  · rw [hc2, h2_nat, Nat.add_assoc]
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (hsz0 ▸ hle) _) hf₂
 
 private theorem memRel_bytes_rdata_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
@@ -201,61 +269,83 @@ private theorem memRel_bytes_rdata_strip {ρ₁ ρ₂ : Placement} (hvp : ValidP
       Q_rem rf₁ ∧
       (bytes (p₁ + ρ₁.delta ρ₂ 2) bs ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
-  have hr2 : 2 < kissatRelocCfg.numRegions := by decide
-  have hfit2 := hvp.valid₁.fits 2 hr2
-  have hlo := hin.1; have hhi := hin.2
-  have hplt := p₁.isLt; have hb2lt := (ρ₁.base 2).isLt
-  obtain ⟨off, hoff, hp1_eq⟩ :
-      ∃ off : Nat, off + bs.length ≤ ρ₁.size 2 ∧ p₁ = ρ₁.base 2 + BitVec.ofNat 64 off :=
-    ⟨p₁.toNat - (ρ₁.base 2).toNat, by omega, by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-      omega⟩
-  subst hp1_eq
-  have hshift : (ρ₁.base 2 + BitVec.ofNat 64 off) + ρ₁.delta ρ₂ 2 =
-      ρ₂.base 2 + BitVec.ofNat 64 off := by
-    rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
-      Placement.base_add_delta]
-  rw [hshift]
-  exact memRel_bytesAt_strip hvp hm hr2 hoff (fun _ _ => rfl) (fun h => by cases h) h1
+  obtain ⟨off, hoff, rfl⟩ := region_off_of_bounds hin.1 hin.2
+  rw [base_add_delta_comm ρ₁ ρ₂ 2 off]
+  exact memRel_bytesAt_strip hvp hm (by decide) hoff (fun _ _ => rfl) (fun h => by cases h) h1
 
 private theorem sep_eq_subst_b {P Q : Mem 64 → Prop} {r m : Mem 64}
     (h1 : (P ⋆ Eq r) m) (h2 : Q r) : (P ⋆ Q) m :=
   sep_mono_r (fun _ hx => Eq.subst hx h2) h1
 
-private theorem strip_arr_tag {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
-    {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
-    {h : FullHdr} (a : ArrayFieldTag) (ha_in : DataArrInRData ρ₁ h a)
-    {t : Ty} (ht : t = a.elemTy) (xs : List (Val t))
-    (hxlen : t.bytes * xs.length = a.elemTy.bytes * expectedArrLen h a)
-    {Q_rem : Mem 64 → Prop} (h1 : (array (t := t) (a.ptr h) xs ⋆ Q_rem) m₁) :
-    let h' := relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
-    ∃ (rf₁ rf₂ : Mem 64),
-      Q_rem rf₁ ∧
-      (array (t := t) (a.ptr h') xs ⋆ Eq rf₂) m₂ ∧
-      MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
-  subst ht
+private def MemRelLift (ρ₁ ρ₂ : Placement) (P₁ P₂ : Mem 64 → Prop) : Prop :=
+  ∀ m₁ m₂ Q_rem, MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂ → (P₁ ⋆ Q_rem) m₁ →
+    ∃ rf₁ rf₂, Q_rem rf₁ ∧ (P₂ ⋆ Eq rf₂) m₂ ∧ MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂
+
+private theorem lift_sep {ρ₁ ρ₂ : Placement} {P₁ P₂ A₁ A₂ : Mem 64 → Prop}
+    (hP : MemRelLift ρ₁ ρ₂ P₁ P₂) (hA : MemRelLift ρ₁ ρ₂ A₁ A₂) :
+    MemRelLift ρ₁ ρ₂ (P₁ ⋆ A₁) (P₂ ⋆ A₂) := fun m₁ m₂ Q_rem hm h1 => by
+  obtain ⟨r1, s1, hr1, hm2_1, hrel1⟩ :=
+    hP m₁ m₂ (A₁ ⋆ Q_rem) hm ((congrFun (sep_assoc P₁ A₁ Q_rem) m₁).mp h1)
+  obtain ⟨r2, s2, hr2, hm2_2, hrel2⟩ := hA r1 s1 Q_rem hrel1 hr1
+  exact ⟨r2, s2, hr2,
+    (congrFun (sep_assoc P₂ A₂ (Eq s2)) m₂).mpr (sep_eq_subst_b hm2_1 hm2_2), hrel2⟩
+
+private theorem lift_fullHdr {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    (h : FullHdr) :
+    MemRelLift ρ₁ ρ₂ (Eq (h.At (ρ₁.base 1 + 2304#64)))
+      (Eq ((relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)).At (ρ₂.base 1 + 2304#64))) :=
+  fun _ _ _ hm h1 => (memRel_fullHdr_strip hvp hm h1).2
+
+private theorem lift_dimacs {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    (dm : KissatDimacs) :
+    MemRelLift ρ₁ ρ₂ (Eq (dm.At (ρ₁.base 1 + 2304#64)))
+      (Eq ({ dm with cur := dm.cur + ρ₁.delta ρ₂ 0 }.At (ρ₂.base 1 + 2304#64))) :=
+  fun _ _ _ hm h1 => (memRel_dimacs_strip hvp hm h1).2
+
+private theorem lift_bytes_in {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    {p₁ : BitVec 64} {bs : List UInt8} (hin : InRIn ρ₁ p₁ bs.length) :
+    MemRelLift ρ₁ ρ₂ (bytes p₁ bs) (bytes (p₁ + ρ₁.delta ρ₂ 0) bs) :=
+  fun _ _ _ hm h1 => memRel_bytes_in_strip hvp hm hin.1 hin.2 h1
+
+private theorem lift_bytes_rdata {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    {p₁ : BitVec 64} {bs : List UInt8} (hin : InRData ρ₁ p₁ bs.length) :
+    MemRelLift ρ₁ ρ₂ (bytes p₁ bs) (bytes (p₁ + ρ₁.delta ρ₂ 2) bs) :=
+  fun _ _ _ hm h1 => memRel_bytes_rdata_strip hvp hm hin h1
+
+private theorem lift_arr_one {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    {h : FullHdr} (a : ArrayFieldTag) (ha : DataArrInRData ρ₁ h a)
+    {xs : List (Val a.elemTy)} (hlen : xs.length = expectedArrLen h a) :
+    MemRelLift ρ₁ ρ₂ (array (t := a.elemTy) (a.ptr h) xs)
+      (array (t := a.elemTy)
+        (a.ptr (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2))) xs) := fun _ _ _ hm h1 => by
   have hin : InRData ρ₁ (a.ptr h) (a.elemTy.bytes * xs.length) := by
-    rw [hxlen, Nat.mul_comm]; exact ha_in
+    rw [hlen, Nat.mul_comm]; exact ha
   obtain ⟨rf1, rf2, hrem, hm2, hmrel⟩ := memRel_array_inRData_strip hvp hm hin h1
   rw [← ArrayFieldTag.ptr_relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) a] at hm2
   exact ⟨rf1, rf2, hrem, hm2, hmrel⟩
 
-private theorem strip_arr64_tag {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
-    {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
-    {h : FullHdr} (a : ArrayFieldTag) (ha_in : DataArrInRData ρ₁ h a)
-    (ht : a.elemTy = i64) (xs : List (BitVec 64))
-    (hxlen : 8 * xs.length = 8 * expectedArrLen h a)
-    {Q_rem : Mem 64 → Prop} (h1 : (array64 (a.ptr h) xs ⋆ Q_rem) m₁) :
-    let h' := relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
-    ∃ (rf₁ rf₂ : Mem 64),
-      Q_rem rf₁ ∧
-      (array64 (a.ptr h') xs ⋆ Eq rf₂) m₂ ∧
-      MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
-  dsimp only
-  simp only [array64_eq_array] at h1 ⊢
-  exact strip_arr_tag hvp hm a ha_in ht.symm xs (by simp [ht, Ty.bytes, Ty.size, hxlen]) h1
+private theorem lift_arr {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    {P₁ P₂ : Mem 64 → Prop} {h : FullHdr} (a : ArrayFieldTag) (ha : DataArrInRData ρ₁ h a)
+    {xs : List (Val a.elemTy)} (hlen : xs.length = expectedArrLen h a)
+    (hP : MemRelLift ρ₁ ρ₂ P₁ P₂) :
+    MemRelLift ρ₁ ρ₂ (P₁ ⋆ array (t := a.elemTy) (a.ptr h) xs)
+      (P₂ ⋆ array (t := a.elemTy)
+        (a.ptr (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2))) xs) :=
+  lift_sep hP (lift_arr_one hvp a ha hlen)
+
+private theorem lift_arr64 {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    {P₁ P₂ : Mem 64 → Prop} {h : FullHdr} (a : ArrayFieldTag) (ha : DataArrInRData ρ₁ h a)
+    (ht : a.elemTy = i64) {xs : List (BitVec 64)} (hlen : xs.length = expectedArrLen h a)
+    (hP : MemRelLift ρ₁ ρ₂ P₁ P₂) :
+    MemRelLift ρ₁ ρ₂ (P₁ ⋆ array64 (a.ptr h) xs)
+      (P₂ ⋆ array64 (a.ptr (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2))) xs) :=
+  lift_sep hP fun _ _ _ hm h1 => by
+    have hin : InRData ρ₁ (a.ptr h) (i64.bytes * xs.length) := by
+      rw [hlen, ← ht, Nat.mul_comm]; exact ha
+    rw [array64_eq_array] at h1 ⊢
+    obtain ⟨rf1, rf2, hrem, hm2, hmrel⟩ := memRel_array_inRData_strip hvp hm hin h1
+    rw [← ArrayFieldTag.ptr_relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) a] at hm2
+    exact ⟨rf1, rf2, hrem, hm2, hmrel⟩
 
 /-! ## 3. All `19` `CalleeBoundaryReloc` Instantiations & `tblSolveBytes` Chain -/
 
@@ -287,407 +377,320 @@ private theorem boundary_callee_of_phase {ρ₁ ρ₂ : Placement}
         exact full_moduleOk.interpFn_not_ub rfl hfn hQ fuel₁)
   exact ⟨fuel₁, r₂, m₂', h2, hret, hm'⟩
 
-private theorem fnMem_dimacs5 : Src.Dimacs.fns[5] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
-
-private theorem fnMem_dimacs7 : Src.Dimacs.fns[7] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
-
-private theorem fnMem_internal (i : Nat) (hi : i < Src.Internal.fns.length) :
-    Src.Internal.fns[i] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem hi]
-
-private theorem fnMem_parse4 : Src.Parse.fns[4] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
-
-private theorem fnMem_extend4 : Src.Extend.fns[4] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
-
-private theorem fnMem_search (i : Nat) (hi : i < Src.Search.fns.length) :
-    Src.Search.fns[i] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  exact List.mem_append_right _ (List.getElem_mem hi)
-
-private theorem cal_parse_header {ρ₁ ρ₂ : Placement}
+private theorem cal_hdr1 {ρ₁ ρ₂ : Placement}
     (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
     (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+    (hfit : RelocMidFit kissatRelocCfg ρ₁)
+    {fn : Fn} (hfn : fn ∈ kissatModule.fns) {rs : List Ty}
+    (has : fn.as = [i64]) (hrs : fn.rs = rs)
+    {n : Nat} (hsig : kissatPhaseTbl.lookup fn.name = some (hdrScalSig 1 n))
+    (htr_ret : (hdrScalSig 1 n).retKinds.all RKind.isTransitive = true)
+    {s₂ : Spec [i64] rs} (hhas : fullEnv.Has fn.name s₂)
+    (hrel : ∀ ρ m₁ m₂ Q₁, ValidPair kissatRelocCfg ρ₁ ρ →
+      MemRel kissatRelocCfg ρ₁ ρ m₁ m₂ →
+      detEnv ρ₁ fn.name [i64] rs (ρ₁.base 1 + 2304#64, ()) m₁ Q₁ (fun _ _ _ _ => False) →
+      s₂ (ρ.base 1 + 2304#64, ()) m₂ (fun _ _ => True) (fun _ _ _ _ => False)) :
+    CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
+      (fun g => if g == fn.name then some (hdrScalSig 1 n) else none) := by
+  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit hfn hsig rfl htr_ret
+    fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
+  cases fn with
+  | mk nm as' rs' body =>
+    dsimp only at has hrs hhas hΓ hargs ⊢
+    subst has; subst hrs
+    rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
+    have hhp := hargs.1; clear hargs
+    obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
+    exact ⟨fun _ _ => True, hhas _ _ _ _ (hrel ρ m₁ m Q₁ ⟨hV₁, hV, hsz'⟩ hm hΓ)⟩
+
+private theorem cal_hdr1_det {ρ₁ ρ₂ : Placement}
+    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
+    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
+    (hfit : RelocMidFit kissatRelocCfg ρ₁)
+    {fn : Fn} (hfn : fn ∈ kissatModule.fns) {rs : List Ty}
+    (has : fn.as = [i64]) (hrs : fn.rs = rs)
+    {n : Nat} (hsig : kissatPhaseTbl.lookup fn.name = some (hdrScalSig 1 n))
+    (htr_ret : (hdrScalSig 1 n).retKinds.all RKind.isTransitive = true)
+    {s₁ s₂ : Spec [i64] rs} (hin : fn.name ∈ overridden12Names)
+    (hmem : ⟨fn.name, [i64], rs, s₁, true⟩ ∈ detNewSpecs ρ₁)
+    (hxf : Spec.XFree s₁) (hhas : fullEnv.Has fn.name s₂)
+    (hrel : ∀ ρ m₁ m₂ Q₁, ValidPair kissatRelocCfg ρ₁ ρ →
+      MemRel kissatRelocCfg ρ₁ ρ m₁ m₂ →
+      s₁ (ρ₁.base 1 + 2304#64, ()) m₁ Q₁ (fun _ _ _ _ => False) →
+      s₂ (ρ.base 1 + 2304#64, ()) m₂ (fun _ _ => True) (fun _ _ _ _ => False)) :
+    CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
+      (fun g => if g == fn.name then some (hdrScalSig 1 n) else none) :=
+  cal_hdr1 hV₁ hV₂ hsz hfit hfn has hrs hsig htr_ret hhas
+    fun ρ m₁ m₂ Q₁ hvp hm hΓ => hrel ρ m₁ m₂ Q₁ hvp hm (extract_detSpec hin hmem hxf hΓ)
+
+private theorem mem_appL {f : Fn} {a b : List Fn} (h : f ∈ a) : f ∈ a ++ b :=
+  List.mem_append_left b h
+
+private theorem mem_appL5 {f : Fn} {a b c d e g : List Fn} (h : f ∈ a) :
+    f ∈ a ++ b ++ c ++ d ++ e ++ g :=
+  mem_appL (mem_appL (mem_appL (mem_appL (mem_appL h))))
+
+private theorem fnMem_from_extend {f : Fn}
+    (h : f ∈ Float64.fns ++ Dimacs.fns ++ Limits.fns ++ Arena.fns ++ Watch.fns ++ Heap.fns ++
+      Backtrack.fns ++ Clause.fns ++ Tiers.fns ++ Bump.fns ++ Internal.fns ++ PropSearch.fns ++
+      Parse.fns ++ Collect.fns ++ Compact.fns ++ Reduce.fns ++ Deduce.fns ++ Minimize.fns ++
+      Learn.fns ++ Analyze.fns ++ Decide.fns ++ Restart.fns ++ Extend.fns) :
+    f ∈ kissatModule.fns :=
+  kissatModule_fns.symm ▸
+    mem_appL5 (mem_appL5 (mem_appL5 (mem_appL (mem_appL (mem_appL h)))))
+
+private theorem fnMem_from_parse {f : Fn}
+    (h : f ∈ Float64.fns ++ Dimacs.fns ++ Limits.fns ++ Arena.fns ++ Watch.fns ++ Heap.fns ++
+      Backtrack.fns ++ Clause.fns ++ Tiers.fns ++ Bump.fns ++ Internal.fns ++ PropSearch.fns ++
+      Parse.fns) :
+    f ∈ kissatModule.fns :=
+  fnMem_from_extend (mem_appL5 (mem_appL5 h))
+
+private theorem fnMem_from_internal {f : Fn}
+    (h : f ∈ Float64.fns ++ Dimacs.fns ++ Limits.fns ++ Arena.fns ++ Watch.fns ++ Heap.fns ++
+      Backtrack.fns ++ Clause.fns ++ Tiers.fns ++ Bump.fns ++ Internal.fns) :
+    f ∈ kissatModule.fns :=
+  fnMem_from_parse (mem_appL (mem_appL h))
+
+private theorem fnMem_dimacs (i : Nat) (hi : i < Src.Dimacs.fns.length) :
+    Src.Dimacs.fns[i] ∈ kissatModule.fns :=
+  fnMem_from_internal
+    (mem_appL5 (mem_appL (mem_appL (mem_appL (mem_appL (List.mem_append_right _
+      (List.getElem_mem hi)))))))
+
+private theorem fnMem_internal (i : Nat) (hi : i < Src.Internal.fns.length) :
+    Src.Internal.fns[i] ∈ kissatModule.fns :=
+  fnMem_from_internal (List.mem_append_right _ (List.getElem_mem hi))
+
+private theorem fnMem_parse4 : Src.Parse.fns[4] ∈ kissatModule.fns :=
+  fnMem_from_parse (List.mem_append_right _ (List.getElem_mem (by decide)))
+
+private theorem fnMem_extend4 : Src.Extend.fns[4] ∈ kissatModule.fns :=
+  fnMem_from_extend (List.mem_append_right _ (List.getElem_mem (by decide)))
+
+private theorem fnMem_search (i : Nat) (hi : i < Src.Search.fns.length) :
+    Src.Search.fns[i] ∈ kissatModule.fns :=
+  kissatModule_fns.symm ▸ List.mem_append_right _ (List.getElem_mem hi)
+
+private theorem reloc_m6Swp_body {ρ₁ ρ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ)
+    {m₁ m : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ m₁ m) {as : List ArrayFieldTag}
+    {F0 : CNF Nat} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop}
+    (hAll : AllDataArrsInRData ρ₁ h) (hSwp : SwpSchedInRData ρ₁ h)
+    (hm6 : M6Geom (ρ₁.base 1 + 2304#64) ext) (hb : SearchHdrBounds h)
+    (hl : ArrLensOk h as vs) (hsp : SearchSparseInv F0 h vs)
+    (hm1 : ((Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆
+      array64 ((ρ₁.base 1 + 2304#64) - 2304#64) ext ⋆
+      ArrSet h as vs ⋆ swpSchedRegion h) ⋆ R) m₁) :
+    let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
+    ∃ rf2, M6Geom (ρ.base 1 + 2304#64) ext ∧ SearchHdrBounds h' ∧ ArrLensOk h' as vs ∧
+      SearchSparseInv F0 h' vs ∧
+      ((Eq (h'.At (ρ.base 1 + 2304#64)) ⋆ array64 ((ρ.base 1 + 2304#64) - 2304#64) ext ⋆
+        ArrSet h' as vs ⋆ swpSchedRegion h') ⋆ Eq rf2) m := by
+  obtain ⟨_, rf2, _, hm2, _⟩ :=
+    memRel_m6SwpMem_strip hvp hm hm6.2 hl (fun a _ => hAll a) hSwp hm1
+  exact ⟨rf2, m6Geom_relocate hvp.valid₂ rfl hm6.2,
+    searchHdrBounds_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hb,
+    arrLensOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hl,
+    searchSparseInv_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hsp, hm2⟩
+
+section CalleeInst
+
+variable {ρ₁ ρ₂ : Placement}
+  (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
+  (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
+  (hfit : RelocMidFit kissatRelocCfg ρ₁)
+
+include hV₁ hV₂ hsz hfit
+
+private theorem cal_parse_header :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_parse_header" then
         some (mkSig [kInPtr, kInPtr, kHdr] [kScal]) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit fnMem_dimacs5 (by t_kernel_rfl)
+  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_dimacs 5 (by decide)) (by t_kernel_rfl)
     (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hfull : fullEnv "kissat_parse_header" [i64, i64, i64] [.bool] xs₁ m₁ Q₁ _ :=
-    (detEnv_eq_fullEnv_of_not_mem (by decide)).mp hΓ
-  have hspec := ofTable_extract
-    (e := ⟨"kissat_parse_header", [i64, i64, i64], [.bool], kissatParseHeaderSpec, true⟩)
-    (fullSpecs_mem_dimacs (by simp [Spec.Dimacs.specs])) Proofs.Full.fullSpecs_nodup rfl
-    (fun _ _ _ _ _ h => h) hfull
-  rcases xs₁ with ⟨c₁, e₁, d₁, ⟨⟩⟩
-  rcases xs with ⟨c, e, d, ⟨⟩⟩
-  rcases hargs with ⟨hc, he, hd, _⟩
+  rcases xs₁ with ⟨c₁, e₁, d₁, ⟨⟩⟩; rcases xs with ⟨c, e, d, ⟨⟩⟩
+  have hc := hargs.1; have he := hargs.2.1; have hd := hargs.2.2.1; clear hargs
   obtain ⟨rfl, rfl⟩ := kHdr_eq hd
-  rcases hspec with ⟨dm, cbs, R, he_eq, hc_fit, hm1, _⟩
+  refine ⟨fun _ _ => True, fullEnv_has_parse_header _ _ _ _ ?_⟩
+  have hspec := extract_fullSpec (s := kissatParseHeaderSpec) (by decide)
+    (fullSpecs_mem_dimacs (List.mem_of_getElem? (i := 5) rfl)) (fun _ _ _ _ _ h => h) hΓ
+  rcases hspec with ⟨dm, cbs, R, hr⟩
   obtain ⟨hin, hc_sh, he_sh, hc_fit2⟩ :=
-    kInPtr_rel hV₁ hV (hsz' 0 (by decide)) hc he he_eq hc_fit
-  have hm1' : (bytes c₁ cbs ⋆ (Eq (dm.At (ρ₁.base 1 + 2304#64)) ⋆ R)) m₁ := by fperm hm1
-  obtain ⟨_, rf2a, hr_a, hm2a, hmrel⟩ :=
-    memRel_bytes_in_strip ⟨hV₁, hV, hsz'⟩ hm hin.1 hin.2 hm1'
-  rw [← hc_sh] at hm2a
-  obtain ⟨_, _, rf2b, _, hm2b, _⟩ :=
-    memRel_dimacs_strip ⟨hV₁, hV, hsz'⟩ hmrel (d₁ := dm) hr_a
-  refine ⟨fun _ _ => True, fullEnv_has_parse_header _ _ _ _
-    ⟨{ dm with cur := dm.cur + ρ₁.delta ρ 0 }, cbs, Eq rf2b, he_sh, hc_fit2, ?_, ?_⟩⟩
-  · fperm (sep_eq_subst_b hm2a hm2b)
-  · cases parseHeader cbs with
-    | none => intro _ _ _; trivial
-    | some _ => intro _ _ _ _ _ _ _; trivial
+    kInPtr_rel hV₁ hV (hsz' 0 (by decide)) hc he hr.1 hr.2.1
+  have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
+  obtain ⟨_, rf2b, _, hm2, _⟩ :=
+    lift_sep (lift_bytes_in hvp hin) (lift_dimacs hvp dm) m₁ m R hm hr.2.2.1
+  rw [← hc_sh] at hm2
+  refine ⟨{ dm with cur := dm.cur + ρ₁.delta ρ 0 }, cbs, Eq rf2b, he_sh, hc_fit2, hm2, ?_⟩
+  cases parseHeader cbs with
+  | none => intro _ _ _; trivial
+  | some _ => intro _ _ _ _ _ _ _; trivial
 
-private theorem cal_fixed_bytes {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_fixed_bytes :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_fixed_bytes" then some (pureScalSig 1 1) else none) := by
   refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_internal 2 (by decide))
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m _ _ hargs _ => ?_
-  have hfull : fullEnv "kissat_fixed_bytes" [i64] [i64] xs₁ m₁ Q₁ _ :=
-    (detEnv_eq_fullEnv_of_not_mem (by decide)).mp hΓ
-  have hspec := ofTable_extract
-    (e := ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩)
-    (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨mv, ⟨⟩⟩; rcases xs with ⟨mv2, ⟨⟩⟩
-  rcases hargs with ⟨hmv, _⟩
-  rcases hmv with ⟨rfl, _⟩
+  have h1 := hargs.1.1; clear hargs; subst h1
+  have hspec := extract_fullSpec (s := kissatFixedBytesSpec) (by decide)
+    (fullSpecs_mem_internal (List.mem_of_getElem? (i := 2) rfl)) (fun _ _ _ _ _ h => h) hΓ
   exact ⟨fun _ _ => True, fullEnv_has_fixed_bytes _ _ _ _ ⟨hspec.1, trivial⟩⟩
 
-private theorem cal_calc_max_vars {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_calc_max_vars :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_calc_max_vars" then some (pureScalSig 4 1) else none) := by
   refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_internal 5 (by decide))
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m _ _ hargs _ => ?_
-  have hfull : fullEnv "kissat_calc_max_vars" [i64, i64, i64, i64] [i64] xs₁ m₁ Q₁ _ :=
-    (detEnv_eq_fullEnv_of_not_mem (by decide)).mp hΓ
-  have hspec := ofTable_extract
-    (e := ⟨"kissat_calc_max_vars", [i64, i64, i64, i64], [i64], kissatCalcMaxVarsSpec, true⟩)
-    (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨a1, a2, a3, a4, ⟨⟩⟩; rcases xs with ⟨b1, b2, b3, b4, ⟨⟩⟩
-  rcases hargs with ⟨⟨rfl, _⟩, ⟨rfl, _⟩, ⟨rfl, _⟩, ⟨rfl, _⟩, _⟩
+  have h1 := hargs.1.1; have h2 := hargs.2.1.1
+  have h3 := hargs.2.2.1.1; have h4 := hargs.2.2.2.1.1; clear hargs
+  subst h1; subst h2; subst h3; subst h4
+  have hspec := extract_fullSpec (s := kissatCalcMaxVarsSpec) (by decide)
+    (fullSpecs_mem_internal (List.mem_of_getElem? (i := 5) rfl)) (fun _ _ _ _ _ h => h) hΓ
   exact ⟨fun _ _ => True, fullEnv_has_calc_max_vars _ _ _ _
     ⟨hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, fun _ _ _ _ => trivial⟩⟩
 
-private theorem cal_calc_extend_cap {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_calc_extend_cap :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_calc_extend_cap" then some (pureScalSig 1 1) else none) :=
   boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_internal 6 (by decide))
     (by t_kernel_rfl) (by decide) (by decide) fun _ _ _ _ _ xs m _ _ _ _ =>
     ⟨fun _ _ => True, fullEnv_has_calc_extend_cap xs m _ _ fun _ _ _ _ => trivial⟩
 
-private theorem cal_calc_scratch_cap {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_calc_scratch_cap :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_calc_scratch_cap" then some (pureScalSig 1 1) else none) :=
   boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_internal 7 (by decide))
     (by t_kernel_rfl) (by decide) (by decide) fun _ _ _ _ _ xs m _ _ _ _ =>
     ⟨fun _ _ => True, fullEnv_has_calc_scratch_cap xs m _ _ fun _ _ _ _ => trivial⟩
 
-private theorem cal_init_header {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_init_header :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_init_header" then some (hdrScalSig 4 0) else none) := by
   refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_internal 4 (by decide))
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hfull : fullEnv "kissat_init_header" [i64, i64, i64, i64] [] xs₁ m₁ Q₁ _ :=
-    (detEnv_eq_fullEnv_of_not_mem (by decide)).mp hΓ
-  have hspec := ofTable_extract
-    (e := ⟨"kissat_init_header", [i64, i64, i64, i64], [], kissatInitHeaderSpec, true⟩)
-    (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨hp₁, mv₁, mx₁, fl₁, ⟨⟩⟩; rcases xs with ⟨hp, mv, mx, fl, ⟨⟩⟩
-  rcases hargs with ⟨hhp, ⟨rfl, _⟩, ⟨rfl, _⟩, ⟨rfl, _⟩, _⟩
+  have hhp := hargs.1; have h2 := hargs.2.1.1
+  have h3 := hargs.2.2.1.1; have h4 := hargs.2.2.2.1.1; clear hargs
   obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hspec with ⟨hd, R, hm1, _⟩
-  obtain ⟨_, _, rf2, _, hm2, _⟩ := memRel_fullHdr_strip ⟨hV₁, hV, hsz'⟩ hm (hd₁ := hd) hm1
-  exact ⟨fun _ _ => True, fullEnv_has_init_header _ _ _ _ ⟨_, Eq rf2, hm2, fun _ _ => trivial⟩⟩
+  subst h2; subst h3; subst h4
+  refine ⟨fun _ _ => True, fullEnv_has_init_header _ _ _ _ ?_⟩
+  rcases extract_fullSpec (s := kissatInitHeaderSpec) (by decide)
+    (fullSpecs_mem_internal (List.mem_of_getElem? (i := 4) rfl))
+    (fun _ _ _ _ _ h => h) hΓ with ⟨hd, R, hr⟩
+  obtain ⟨_, _, rf2, _, hm2, _⟩ := memRel_fullHdr_strip ⟨hV₁, hV, hsz'⟩ hm (hd₁ := hd) hr.1
+  exact ⟨_, Eq rf2, hm2, fun _ _ => trivial⟩
 
-private theorem cal_tiers_init {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_tiers_init :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
-      (fun g => if g == "kissat_tiers_init" then some (hdrScalSig 1 0) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit fnMem_tiers0 (by t_kernel_rfl)
-    (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hfull : fullEnv "kissat_tiers_init" [i64] [] xs₁ m₁ Q₁ _ :=
-    (detEnv_eq_fullEnv_of_not_mem (by decide)).mp hΓ
-  have hspec := ofTable_extract
-    (e := ⟨"kissat_tiers_init", [i64], [], tiersInitSpec, true⟩)
-    (fullSpecs_mem_tiers (by simp [Spec.Tiers.specs])) Proofs.Full.fullSpecs_nodup rfl
-    (fun _ _ _ _ _ h => h) hfull
-  rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
-  rcases hargs with ⟨hhp, _⟩
-  obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hspec with ⟨sw, ext, R, hext, hm1, _⟩
-  obtain ⟨_, rf2, _, hm2, _⟩ := memRel_wmMem_false_strip ⟨hV₁, hV, hsz'⟩ hm hext hm1
-  exact ⟨fun _ _ => True,
-    fullEnv_has_tiers_init _ _ _ _ ⟨sw, ext, Eq rf2, hext, hm2, fun _ _ => trivial⟩⟩
+      (fun g => if g == "kissat_tiers_init" then some (hdrScalSig 1 0) else none) :=
+  cal_hdr1 hV₁ hV₂ hsz hfit fnMem_tiers0 rfl rfl (by t_kernel_rfl) (by decide)
+    fullEnv_has_tiers_init fun _ _ _ _ hvp hm hΓ => by
+      rcases extract_fullSpec (s := tiersInitSpec) (by decide)
+        (fullSpecs_mem_tiers (List.mem_of_getElem? (i := 0) rfl))
+        (fun _ _ _ _ _ h => h) hΓ with ⟨sw, ext, R, hr⟩
+      obtain ⟨_, rf2, _, hm2, _⟩ := memRel_wmMem_false_strip hvp hm hr.1 hr.2.1
+      exact ⟨sw, ext, Eq rf2, hr.1, hm2, fun _ _ => trivial⟩
 
-private theorem cal_zt1 {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_zt1 :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
-      (fun g => if g == "kissat_zero_tables_part1" then some (hdrScalSig 1 0) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_internal 0 (by decide))
-    (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hdet := ofTable_extract
-    (e := ⟨"kissat_zero_tables_part1", [i64], [], detZeroTables1Spec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-    (by unfold detZeroTables1Spec; xfree)
-    ((Env.override_pos (f := "kissat_zero_tables_part1") (by decide)).mp hΓ)
-  rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
-  rcases hargs with ⟨hhp, _⟩
-  obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨h, vals, wvals, lmrk, wvec, repr, tmk, trc, wstk, mstk, gu, ll, R,
-    hAll, hmx, hmd, hwc, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, hm1, _⟩
-  have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
-  have hm1' : (Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆ (array (t := i8) h.values vals ⋆
-      (array (t := i8) h.walk_vals wvals ⋆ (array (t := i8) h.lit_mark lmrk ⋆
-      (array (t := i32) h.watch_vec wvec ⋆ (array (t := i32) h.repr repr ⋆
-      (array (t := i32) h.tarjan_mark tmk ⋆ (array (t := i32) h.tarjan_reach trc ⋆
-      (array (t := i32) h.watch_stk wstk ⋆ (array (t := i32) h.min_stk mstk ⋆
-      (array (t := i32) h.glue_used gu ⋆
-        (array (t := i32) h.last_learned ll ⋆ R)))))))))))) m₁ := by
-    fperm hm1
-  obtain ⟨_, r1, s0, hr1, hm2_0, hrel0⟩ := memRel_fullHdr_strip hvp hm (hd₁ := h) hm1'
-  let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
-  obtain ⟨r2, s1, hr2, hm2_1, hrel1⟩ := strip_arr_tag hvp hrel0 .values (hAll .values) rfl vals
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l1]) hr1
-  obtain ⟨r3, s2, hr3, hm2_2, hrel2⟩ := strip_arr_tag hvp hrel1 .walk_vals (hAll .walk_vals)
-    rfl wvals (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l2]) hr2
-  obtain ⟨r4, s3, hr4, hm2_3, hrel3⟩ := strip_arr_tag hvp hrel2 .lit_mark (hAll .lit_mark)
-    rfl lmrk (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l3]) hr3
-  obtain ⟨r5, s4, hr5, hm2_4, hrel4⟩ := strip_arr_tag hvp hrel3 .watch_vec (hAll .watch_vec)
-    rfl wvec (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l4]) hr4
-  obtain ⟨r6, s5, hr6, hm2_5, hrel5⟩ := strip_arr_tag hvp hrel4 .repr (hAll .repr)
-    rfl repr (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l5]) hr5
-  obtain ⟨r7, s6, hr7, hm2_6, hrel6⟩ := strip_arr_tag hvp hrel5 .tarjan_mark (hAll .tarjan_mark)
-    rfl tmk (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l6]) hr6
-  obtain ⟨r8, s7, hr8, hm2_7, hrel7⟩ := strip_arr_tag hvp hrel6 .tarjan_reach (hAll .tarjan_reach)
-    rfl trc (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l7]) hr7
-  obtain ⟨r9, s8, hr9, hm2_8, hrel8⟩ := strip_arr_tag hvp hrel7 .watch_stk (hAll .watch_stk)
-    rfl wstk (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l8]) hr8
-  obtain ⟨r10, s9, hr10, hm2_9, hrel9⟩ := strip_arr_tag hvp hrel8 .min_stk (hAll .min_stk)
-    rfl mstk (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l9]) hr9
-  obtain ⟨r11, s10, hr11, hm2_10, hrel10⟩ := strip_arr_tag hvp hrel9 .glue_used (hAll .glue_used)
-    rfl gu (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l10]) hr10
-  obtain ⟨_, s11, _, hm2_11, _⟩ := strip_arr_tag hvp hrel10 .last_learned (hAll .last_learned)
-    rfl ll (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l11]) hr11
-  have hm_out : (Eq (h'.At (ρ.base 1 + 2304#64)) ⋆ array (t := i8) h'.values vals ⋆
-      array (t := i8) h'.walk_vals wvals ⋆ array (t := i8) h'.lit_mark lmrk ⋆
-      array (t := i32) h'.watch_vec wvec ⋆ array (t := i32) h'.repr repr ⋆
-      array (t := i32) h'.tarjan_mark tmk ⋆ array (t := i32) h'.tarjan_reach trc ⋆
-      array (t := i32) h'.watch_stk wstk ⋆ array (t := i32) h'.min_stk mstk ⋆
-      array (t := i32) h'.glue_used gu ⋆ array (t := i32) h'.last_learned ll ⋆ Eq s11) m := by
-    have h10' := sep_eq_subst_b hm2_10 hm2_11
-    have h9' := sep_eq_subst_b hm2_9 h10'
-    have h8' := sep_eq_subst_b hm2_8 h9'
-    have h7' := sep_eq_subst_b hm2_7 h8'
-    have h6' := sep_eq_subst_b hm2_6 h7'
-    have h5' := sep_eq_subst_b hm2_5 h6'
-    have h4' := sep_eq_subst_b hm2_4 h5'
-    have h3' := sep_eq_subst_b hm2_3 h4'
-    have h2' := sep_eq_subst_b hm2_2 h3'
-    have h1' := sep_eq_subst_b hm2_1 h2'
-    have h0' := sep_eq_subst_b hm2_0 h1'
-    dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, h'] at h0' ⊢
-    fperm h0'
-  refine ⟨fun _ _ => True, fullEnv_has_zt1 _ _ _ _
-    ⟨h', vals, wvals, lmrk, wvec, repr, tmk, trc, wstk, mstk, gu, ll, Eq s11,
-      hmx, hmd, hwc, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, hm_out, fun _ _ => trivial⟩⟩
+      (fun g => if g == "kissat_zero_tables_part1" then some (hdrScalSig 1 0) else none) :=
+  cal_hdr1_det hV₁ hV₂ hsz hfit (fnMem_internal 0 (by decide)) rfl rfl (by t_kernel_rfl)
+    (by decide) (by decide) (List.mem_of_getElem? (i := 0) rfl)
+    (fun _ _ _ _ _ h => h) fullEnv_has_zt1 fun ρ m₁ m _ hvp hm hdet => by
+      rcases hdet with ⟨h, hdet⟩
+      refine ⟨relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2),
+        ex_map5 (fun vals wvals lmrk wvec repr =>
+          ex_map5 (fun tmk trc wstk mstk gu =>
+            fun hll => by
+              rcases hll with ⟨ll, R, hAll, h0⟩
+              refine ⟨ll, and3_ex h0 fun _ _ _ h1 =>
+                and5_ex h1 fun l1 l2 l3 l4 l5 h2 =>
+                  and5_ex h2 fun l6 l7 l8 l9 l10 h3 => ?_⟩
+              obtain ⟨_, s11, _, hm_out, _⟩ :=
+                (lift_fullHdr hvp h
+                  |> lift_arr hvp .values (hAll .values) l1
+                  |> lift_arr hvp .walk_vals (hAll .walk_vals) l2
+                  |> lift_arr hvp .lit_mark (hAll .lit_mark) l3
+                  |> lift_arr hvp .watch_vec (hAll .watch_vec) l4
+                  |> lift_arr hvp .repr (hAll .repr) l5
+                  |> lift_arr hvp .tarjan_mark (hAll .tarjan_mark) l6
+                  |> lift_arr hvp .tarjan_reach (hAll .tarjan_reach) l7
+                  |> lift_arr hvp .watch_stk (hAll .watch_stk) l8
+                  |> lift_arr hvp .min_stk (hAll .min_stk) l9
+                  |> lift_arr hvp .glue_used (hAll .glue_used) l10
+                  |> lift_arr hvp .last_learned (hAll .last_learned) h3.1) m₁ m R hm h3.2.1
+              exact ⟨Eq s11, h3.1, hm_out, fun _ _ => trivial⟩)) hdet⟩
 
-private theorem cal_zt2 {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_zt2 :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
-      (fun g => if g == "kissat_zero_tables_part2" then some (hdrScalSig 1 0) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_internal 1 (by decide))
-    (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hdet := ofTable_extract
-    (e := ⟨"kissat_zero_tables_part2", [i64], [], detZeroTables2Spec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-    (by unfold detZeroTables2Spec; xfree)
-    ((Env.override_pos (f := "kissat_zero_tables_part2") (by decide)).mp hΓ)
-  rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
-  rcases hargs with ⟨hhp, _⟩
-  obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨h, mrk, ph, ptgt, pbst, wbst, fl, lvl, rsns, hpa, pos, qp, qn, qs,
-    ftrl, fdec, sc, sig, R, hAll, hmx, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12,
-    l13, l14, l15, l16, l17, hm1, _⟩
-  have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
-  have hm1' : (Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆ (array (t := i8) h.mark mrk ⋆
-      (array (t := i8) h.phases ph ⋆ (array (t := i8) h.phases_target ptgt ⋆
-      (array (t := i8) h.phases_best pbst ⋆ (array (t := i8) h.walk_best wbst ⋆
-      (array (t := i32) h.flags fl ⋆ (array (t := i32) h.level lvl ⋆
-      (array (t := i32) h.reason rsns ⋆ (array (t := i32) h.heap hpa ⋆
-      (array (t := i32) h.pos pos ⋆ (array (t := i32) h.q_prev qp ⋆
-      (array (t := i32) h.q_next qn ⋆ (array (t := i32) h.q_stamp qs ⋆
-      (array (t := i32) h.frame_trail ftrl ⋆ (array (t := i32) h.frame_dec fdec ⋆
-      (array64 h.score sc ⋆ (array64 h.sim_sig sig ⋆ R)))))))))))))))))) m₁ := by
-    fperm hm1
-  obtain ⟨_, r1, s0, hr1, hm2_0, hrel0⟩ := memRel_fullHdr_strip hvp hm (hd₁ := h) hm1'
-  let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
-  obtain ⟨r2, s1, hr2, hm2_1, hrel1⟩ := strip_arr_tag hvp hrel0 .mark (hAll .mark) rfl mrk
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l1]) hr1
-  obtain ⟨r3, s2, hr3, hm2_2, hrel2⟩ := strip_arr_tag hvp hrel1 .phases (hAll .phases) rfl ph
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l2]) hr2
-  obtain ⟨r4, s3, hr4, hm2_3, hrel3⟩ := strip_arr_tag hvp hrel2 .phases_target
-    (hAll .phases_target) rfl ptgt
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l3]) hr3
-  obtain ⟨r5, s4, hr5, hm2_4, hrel4⟩ := strip_arr_tag hvp hrel3 .phases_best
-    (hAll .phases_best) rfl pbst
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l4]) hr4
-  obtain ⟨r6, s5, hr6, hm2_5, hrel5⟩ := strip_arr_tag hvp hrel4 .walk_best (hAll .walk_best)
-    rfl wbst (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l5]) hr5
-  obtain ⟨r7, s6, hr7, hm2_6, hrel6⟩ := strip_arr_tag hvp hrel5 .flags (hAll .flags) rfl fl
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l6]) hr6
-  obtain ⟨r8, s7, hr8, hm2_7, hrel7⟩ := strip_arr_tag hvp hrel6 .level (hAll .level) rfl lvl
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l7]) hr7
-  obtain ⟨r9, s8, hr9, hm2_8, hrel8⟩ := strip_arr_tag hvp hrel7 .reason (hAll .reason) rfl rsns
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l8]) hr8
-  obtain ⟨r10, s9, hr10, hm2_9, hrel9⟩ := strip_arr_tag hvp hrel8 .heap (hAll .heap) rfl hpa
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l9]) hr9
-  obtain ⟨r11, s10, hr11, hm2_10, hrel10⟩ := strip_arr_tag hvp hrel9 .pos (hAll .pos) rfl pos
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l10]) hr10
-  obtain ⟨r12, s11, hr12, hm2_11, hrel11⟩ := strip_arr_tag hvp hrel10 .q_prev (hAll .q_prev)
-    rfl qp (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l11]) hr11
-  obtain ⟨r13, s12, hr13, hm2_12, hrel12⟩ := strip_arr_tag hvp hrel11 .q_next (hAll .q_next)
-    rfl qn (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l12]) hr12
-  obtain ⟨r14, s13, hr14, hm2_13, hrel13⟩ := strip_arr_tag hvp hrel12 .q_stamp (hAll .q_stamp)
-    rfl qs (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l13]) hr13
-  obtain ⟨r15, s14, hr15, hm2_14, hrel14⟩ := strip_arr_tag hvp hrel13 .frame_trail
-    (hAll .frame_trail) rfl ftrl
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l14]) hr14
-  obtain ⟨r16, s15, hr16, hm2_15, hrel15⟩ := strip_arr_tag hvp hrel14 .frame_dec
-    (hAll .frame_dec) rfl fdec
-    (by dsimp only [ArrayFieldTag.elemTy, expectedArrLen]; rw [l15]) hr15
-  obtain ⟨r17, s16, hr17, hm2_16, hrel16⟩ := strip_arr64_tag hvp hrel15 .score (hAll .score)
-    rfl sc (by dsimp only [expectedArrLen]; rw [l16]) hr16
-  obtain ⟨_, s17, _, hm2_17, _⟩ := strip_arr64_tag hvp hrel16 .sim_sig (hAll .sim_sig)
-    rfl sig (by dsimp only [expectedArrLen]; rw [l17]) hr17
-  have hm_out : (Eq (h'.At (ρ.base 1 + 2304#64)) ⋆ array (t := i8) h'.mark mrk ⋆
-      array (t := i8) h'.phases ph ⋆ array (t := i8) h'.phases_target ptgt ⋆
-      array (t := i8) h'.phases_best pbst ⋆ array (t := i8) h'.walk_best wbst ⋆
-      array (t := i32) h'.flags fl ⋆ array (t := i32) h'.level lvl ⋆
-      array (t := i32) h'.reason rsns ⋆ array (t := i32) h'.heap hpa ⋆
-      array (t := i32) h'.pos pos ⋆ array (t := i32) h'.q_prev qp ⋆
-      array (t := i32) h'.q_next qn ⋆ array (t := i32) h'.q_stamp qs ⋆
-      array (t := i32) h'.frame_trail ftrl ⋆ array (t := i32) h'.frame_dec fdec ⋆
-      array64 h'.score sc ⋆ array64 h'.sim_sig sig ⋆ Eq s17) m := by
-    have k16 := sep_eq_subst_b hm2_16 hm2_17
-    have k15 := sep_eq_subst_b hm2_15 k16
-    have k14 := sep_eq_subst_b hm2_14 k15
-    have k13 := sep_eq_subst_b hm2_13 k14
-    have k12 := sep_eq_subst_b hm2_12 k13
-    have k11 := sep_eq_subst_b hm2_11 k12
-    have k10 := sep_eq_subst_b hm2_10 k11
-    have k9 := sep_eq_subst_b hm2_9 k10
-    have k8 := sep_eq_subst_b hm2_8 k9
-    have k7 := sep_eq_subst_b hm2_7 k8
-    have k6 := sep_eq_subst_b hm2_6 k7
-    have k5 := sep_eq_subst_b hm2_5 k6
-    have k4 := sep_eq_subst_b hm2_4 k5
-    have k3 := sep_eq_subst_b hm2_3 k4
-    have k2 := sep_eq_subst_b hm2_2 k3
-    have k1 := sep_eq_subst_b hm2_1 k2
-    have k0 := sep_eq_subst_b hm2_0 k1
-    dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, h'] at k0 ⊢
-    fperm k0
-  refine ⟨fun _ _ => True, fullEnv_has_zt2 _ _ _ _
-    ⟨h', mrk, ph, ptgt, pbst, wbst, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl, fdec, sc, sig,
-      Eq s17, hmx, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17,
-      hm_out, fun _ _ => trivial⟩⟩
+      (fun g => if g == "kissat_zero_tables_part2" then some (hdrScalSig 1 0) else none) :=
+  cal_hdr1_det hV₁ hV₂ hsz hfit (fnMem_internal 1 (by decide)) rfl rfl (by t_kernel_rfl)
+    (by decide) (by decide) (List.mem_of_getElem? (i := 1) rfl)
+    (fun _ _ _ _ _ h => h) fullEnv_has_zt2 fun ρ m₁ m _ hvp hm hdet => by
+      rcases hdet with ⟨h, hdet⟩
+      refine ⟨relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2),
+        ex_map5 (fun mrk ph ptgt pbst wbst =>
+          ex_map5 (fun fl lvl rsns hpa pos =>
+            ex_map5 (fun qp qn qs ftrl fdec =>
+              ex_map2 (fun sc sig hR => by
+                rcases hR with ⟨R, hAll, h0⟩
+                refine and1_ex h0 fun _ h1 =>
+                  and5_ex h1 fun l1 l2 l3 l4 l5 h2 =>
+                    and5_ex h2 fun l6 l7 l8 l9 l10 h3 =>
+                      and5_ex h3 fun l11 l12 l13 l14 l15 h4 => ?_
+                obtain ⟨_, s17, _, hm_out, _⟩ :=
+                  (lift_fullHdr hvp h
+                    |> lift_arr hvp .mark (hAll .mark) l1
+                    |> lift_arr hvp .phases (hAll .phases) l2
+                    |> lift_arr hvp .phases_target (hAll .phases_target) l3
+                    |> lift_arr hvp .phases_best (hAll .phases_best) l4
+                    |> lift_arr hvp .walk_best (hAll .walk_best) l5
+                    |> lift_arr hvp .flags (hAll .flags) l6
+                    |> lift_arr hvp .level (hAll .level) l7
+                    |> lift_arr hvp .reason (hAll .reason) l8
+                    |> lift_arr hvp .heap (hAll .heap) l9
+                    |> lift_arr hvp .pos (hAll .pos) l10
+                    |> lift_arr hvp .q_prev (hAll .q_prev) l11
+                    |> lift_arr hvp .q_next (hAll .q_next) l12
+                    |> lift_arr hvp .q_stamp (hAll .q_stamp) l13
+                    |> lift_arr hvp .frame_trail (hAll .frame_trail) l14
+                    |> lift_arr hvp .frame_dec (hAll .frame_dec) l15
+                    |> lift_arr64 hvp .score (hAll .score) rfl h4.1
+                    |> lift_arr64 hvp .sim_sig (hAll .sim_sig) rfl h4.2.1) m₁ m R hm h4.2.2.1
+                exact ⟨Eq s17, h4.1, h4.2.1, hm_out, fun _ _ => trivial⟩)))) hdet⟩
 
-private theorem cal_parse_dimacs_body {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_parse_dimacs_body :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_parse_dimacs_body" then some (mkSig [kHdr, kInPtr] [kScal])
         else none) := by
   refine boundary_callee_of_phase hV₁ hV₂ hsz hfit fnMem_parse4
     (sig := mkSig [kHdr, kInPtr] [kScal]) (by t_kernel_rfl)
     (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hdet := ofTable_extract
-    (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64], detParseDimacsBodySpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-    (by unfold detParseDimacsBodySpec; xfree)
-    ((Env.override_pos (f := "kissat_parse_dimacs_body") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ce₁, ⟨⟩⟩; rcases xs with ⟨hp, ce, ⟨⟩⟩
-  rcases hargs with ⟨hhp, hce, _⟩
+  have hhp := hargs.1; have hce := hargs.2.1; clear hargs
   obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨cp₁, cbs, i0, h, ext, vs, R, hInCnf, hAll, hpre, hm1, _⟩
+  refine ⟨fun _ _ => True, fullEnv_has_parse_dimacs_body _ _ _ _ ?_⟩
+  rcases extract_detSpec (s := detParseDimacsBodySpec ρ₁) (by decide)
+    (List.mem_of_getElem? (i := 2) rfl) (fun _ _ _ _ _ h => h) hΓ
+    with ⟨cp₁, cbs, i0, h, ext, vs, R, hr⟩
+  have hInCnf := hr.1; have hAll := hr.2.1; have hpre := hr.2.2.1
   have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
-  have hs0 := hsz' 0 (by decide)
   have hcp_rel : ValRel kissatRelocCfg ρ₁ ρ kInPtr i64 cp₁ (cp₁ + ρ₁.delta ρ 0) := by
-    have hfit0 := hV₁.fits 0 (by decide)
-    have hcplt := cp₁.isLt; have hb0lt := (ρ₁.base 0).isLt
-    have hcnf1 := hInCnf.1; have hcnf2 := hInCnf.2
-    obtain ⟨off, hoff, hcp_eq⟩ :
-        ∃ off : Nat, off + cbs.length ≤ ρ₁.size 0 ∧ cp₁ = ρ₁.base 0 + BitVec.ofNat 64 off :=
-      ⟨cp₁.toNat - (ρ₁.base 0).toNat, by omega, by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-        omega⟩
-    have hsh :
-        ρ.base 0 + BitVec.ofNat 64 off = (ρ₁.base 0 + BitVec.ofNat 64 off) + ρ₁.delta ρ 0 := by
-      rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
-        Placement.base_add_delta]
-    refine ⟨Nat.zero_lt_succ _, by decide, off, Nat.zero_le _, by omega, hcp_eq, ?_⟩
-    rw [← hcp_eq] at hsh; exact hsh.symm
+    obtain ⟨off, hoff, hcp_eq⟩ := region_off_of_bounds hInCnf.1 hInCnf.2
+    refine ⟨Nat.zero_lt_succ _, Nat.zero_le _, off, Nat.zero_le _,
+      Nat.le_trans (Nat.le_add_right off cbs.length) hoff, hcp_eq, ?_⟩
+    rw [hcp_eq, base_add_delta_comm ρ₁ ρ 0 off]
   obtain ⟨_, _, hce_eq, hc_fit2⟩ :=
-    kInPtr_rel hV₁ hV hs0 hcp_rel hce hpre.cend_eq hpre.cnf_fit
-  have hm1' : (bytes cp₁ cbs ⋆ (ParseM6Mem (ρ₁.base 1 + 2304#64) h ext vs ⋆ R)) m₁ := by
-    fperm hm1
-  obtain ⟨r_a, rf2a, hr_a, hm2a, hrel_a⟩ :=
-    memRel_bytes_in_strip hvp hm hInCnf.1 hInCnf.2 hm1'
-  have hm1_m6 : ((Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆
-      array64 ((ρ₁.base 1 + 2304#64) - 2304#64) ext ⋆
-      ArrSet h Spec.Parse.parseArrs vs) ⋆ R) r_a := by
-    dsimp only [ParseM6Mem] at hr_a; exact hr_a
-  obtain ⟨_, rf2b, _, hm2b, _⟩ := memRel_m6Mem_strip hvp hrel_a hpre.m6.2
-    hpre.lens (fun a _ => hAll a) hm1_m6
+    kInPtr_rel hV₁ hV (hsz' 0 (by decide)) hcp_rel hce hpre.cend_eq hpre.cnf_fit
+  obtain ⟨_, rf2b, _, hm_full, _⟩ :=
+    lift_sep (lift_bytes_in hvp hInCnf)
+      (fun _ _ _ hm' h1' => memRel_m6Mem_strip hvp hm' hpre.m6.2 hpre.lens (fun a _ => hAll a) h1')
+      m₁ m R hm hr.2.2.2.1
   let δ₀ := ρ₁.delta ρ 0
   let δ₂ := ρ₁.delta ρ 2
   let h' := relocateFullHdr h δ₀ δ₂
-  have hm_m6' : (ParseM6Mem (ρ.base 1 + 2304#64) h' ext vs ⋆ Eq rf2b) rf2a := hm2b
-  have hm_full :
-      (bytes (cp₁ + δ₀) cbs ⋆ ParseM6Mem (ρ.base 1 + 2304#64) h' ext vs ⋆ Eq rf2b) m := by
-    fperm (sep_eq_subst_b hm2a hm_m6')
   have hpre' : ParseBodyPre (ρ.base 1 + 2304#64) ce (cp₁ + δ₀) cbs i0 h' ext vs :=
     { m6 := m6Geom_relocate hV rfl hpre.m6.2
       bounds := parseHdrBounds_relocate h δ₀ δ₂ hpre.bounds
@@ -711,150 +714,76 @@ private theorem cal_parse_dimacs_body {ρ₁ ρ₂ : Placement}
       values_zero := hpre.values_zero
       wvec_zero := hpre.wvec_zero
       sparse := parseSparseInv_relocate h δ₀ δ₂ hpre.sparse }
-  exact ⟨fun _ _ => True, fullEnv_has_parse_dimacs_body _ _ _ _
-    ⟨cp₁ + δ₀, cbs, i0, h', ext, vs, Eq rf2b, hpre', hm_full, fun _ _ _ _ _ _ _ => trivial⟩⟩
+  exact ⟨cp₁ + δ₀, cbs, i0, h', ext, vs, Eq rf2b, hpre', hm_full, fun _ _ _ _ _ _ _ => trivial⟩
 
-private theorem cal_preprocess {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_preprocess :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
-      (fun g => if g == "kissat_preprocess" then some (hdrScalSig 1 1) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_search 0 (by decide))
-    (sig := hdrScalSig 1 1) (by t_kernel_rfl)
-    (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hdet := ofTable_extract
-    (e := ⟨"kissat_preprocess", [i64], [i64], detPreprocessSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-    (by unfold detPreprocessSpec; xfree)
-    ((Env.override_pos (f := "kissat_preprocess") (by decide)).mp hΓ)
-  rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
-  rcases hargs with ⟨hhp, _⟩
-  obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hSwp, hm6, hb, hl, hsp, hcl, hm1, _⟩
-  have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
-  obtain ⟨_, rf2, _, hm2, _⟩ :=
-    memRel_m6SwpMem_strip hvp hm hm6.2 hl (fun a _ => hAll a) hSwp hm1
-  exact ⟨fun _ _ => True, fullEnv_has_preprocess _ _ _ _
-    ⟨F0, _, ext, vs, Eq rf2, m6Geom_relocate hV rfl hm6.2,
-      searchHdrBounds_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hb,
-      arrLensOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hl,
-      searchSparseInv_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hsp, hcl, hm2,
-      fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩⟩
+      (fun g => if g == "kissat_preprocess" then some (hdrScalSig 1 1) else none) :=
+  cal_hdr1_det hV₁ hV₂ hsz hfit (fnMem_search 0 (by decide)) rfl rfl (by t_kernel_rfl)
+    (by decide) (by decide) (List.mem_of_getElem? (i := 3) rfl)
+    (fun _ _ _ _ _ h => h) fullEnv_has_preprocess fun ρ m₁ m _ hvp hm hdet => by
+      rcases hdet with ⟨F0, h, ext, vs, R, hr⟩
+      obtain ⟨rf2, hm6', hb', hl', hsp', hm2⟩ := reloc_m6Swp_body hvp hm hr.1 hr.2.1
+        hr.2.2.1 hr.2.2.2.1 hr.2.2.2.2.1 hr.2.2.2.2.2.1 hr.2.2.2.2.2.2.2.1
+      exact ⟨F0, _, ext, vs, Eq rf2, hm6', hb', hl', hsp', hr.2.2.2.2.2.2.1, hm2,
+        fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩
 
-private theorem cal_search {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_search :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
-      (fun g => if g == "kissat_search" then some (hdrScalSig 1 1) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_search 2 (by decide))
-    (sig := hdrScalSig 1 1) (by t_kernel_rfl)
-    (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hdet := ofTable_extract
-    (e := ⟨"kissat_search", [i64], [i64], detSearchSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-    (by unfold detSearchSpec; xfree)
-    ((Env.override_pos (f := "kissat_search") (by decide)).mp hΓ)
-  rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
-  rcases hargs with ⟨hhp, _⟩
-  obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hSwp, hm6, hb, hl, hsp, hcl, hm1, _⟩
-  have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
-  obtain ⟨_, rf2, _, hm2, _⟩ :=
-    memRel_m6SwpMem_strip hvp hm hm6.2 hl (fun a _ => hAll a) hSwp hm1
-  exact ⟨fun _ _ => True, fullEnv_has_search _ _ _ _
-    ⟨F0, _, ext, vs, Eq rf2, m6Geom_relocate hV rfl hm6.2,
-      searchHdrBounds_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hb,
-      arrLensOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hl,
-      searchSparseInv_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hsp, hcl, hm2,
-      fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩⟩
+      (fun g => if g == "kissat_search" then some (hdrScalSig 1 1) else none) :=
+  cal_hdr1_det hV₁ hV₂ hsz hfit (fnMem_search 2 (by decide)) rfl rfl (by t_kernel_rfl)
+    (by decide) (by decide) (List.mem_of_getElem? (i := 4) rfl)
+    (fun _ _ _ _ _ h => h) fullEnv_has_search fun ρ m₁ m _ hvp hm hdet => by
+      rcases hdet with ⟨F0, h, ext, vs, R, hr⟩
+      obtain ⟨rf2, hm6', hb', hl', hsp', hm2⟩ := reloc_m6Swp_body hvp hm hr.1 hr.2.1
+        hr.2.2.1 hr.2.2.2.1 hr.2.2.2.2.1 hr.2.2.2.2.2.1 hr.2.2.2.2.2.2.2.1
+      exact ⟨F0, _, ext, vs, Eq rf2, hm6', hb', hl', hsp', hr.2.2.2.2.2.2.1, hm2,
+        fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩
 
-private theorem cal_extend {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_extend :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
-      (fun g => if g == "kissat_extend" then some (hdrScalSig 1 0) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit fnMem_extend4 (sig := hdrScalSig 1 0)
-    (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hdet := ofTable_extract
-    (e := ⟨"kissat_extend", [i64], [], detExtendSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-    (by unfold detExtendSpec; xfree)
-    ((Env.override_pos (f := "kissat_extend") (by decide)).mp hΓ)
-  rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
-  rcases hargs with ⟨hhp, _⟩
-  obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨h, vals, fl, ext, R, hAll, hok, hm1, _⟩
-  have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
-  have hm1' : (Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆ (array (t := i8) h.values vals ⋆
-      (array (t := i32) h.flags fl ⋆ (array (t := i32) h.extend_stk ext ⋆ R)))) m₁ := by
-    fperm hm1
-  obtain ⟨_, r1, s0, hr1, hm2_0, hrel0⟩ := memRel_fullHdr_strip hvp hm (hd₁ := h) hm1'
-  let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
-  have hlen_vals : i8.bytes * vals.length = ArrayFieldTag.values.elemTy.bytes *
-      expectedArrLen h .values := by
-    dsimp only [expectedArrLen, ArrayFieldTag.elemTy]; rw [hok.vals_len]
-  have hlen_fl : i32.bytes * fl.length = ArrayFieldTag.flags.elemTy.bytes *
-      expectedArrLen h .flags := by
-    dsimp only [expectedArrLen, ArrayFieldTag.elemTy]; rw [hok.fl_len]
-  have hlen_ext : i32.bytes * ext.length = ArrayFieldTag.extend_stk.elemTy.bytes *
-      expectedArrLen h .extend_stk := by
-    dsimp only [expectedArrLen, ArrayFieldTag.elemTy]; rw [hok.ext_len]
-  obtain ⟨r2, s1, hr2, hm2_1, hrel1⟩ :=
-    strip_arr_tag hvp hrel0 .values (hAll .values) rfl vals hlen_vals hr1
-  obtain ⟨r3, s2, hr3, hm2_2, hrel2⟩ :=
-    strip_arr_tag hvp hrel1 .flags (hAll .flags) rfl fl hlen_fl hr2
-  obtain ⟨_, s3, _, hm2_3, _⟩ :=
-    strip_arr_tag hvp hrel2 .extend_stk (hAll .extend_stk) rfl ext hlen_ext hr3
-  have hm_out : (Eq (h'.At (ρ.base 1 + 2304#64)) ⋆ array (t := i8) h'.values vals ⋆
-      array (t := i32) h'.flags fl ⋆ array (t := i32) h'.extend_stk ext ⋆ Eq s3) m := by
-    have k2 := sep_eq_subst_b hm2_2 hm2_3
-    have k1 := sep_eq_subst_b hm2_1 k2
-    fperm (sep_eq_subst_b hm2_0 k1)
-  exact ⟨fun _ _ => True, fullEnv_has_extend _ _ _ _
-    ⟨h', vals, fl, ext, Eq s3, extendStackOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hok,
-      hm_out, fun _ _ _ _ => trivial⟩⟩
+      (fun g => if g == "kissat_extend" then some (hdrScalSig 1 0) else none) :=
+  cal_hdr1_det hV₁ hV₂ hsz hfit fnMem_extend4 rfl rfl (by t_kernel_rfl)
+    (by decide) (by decide) (List.mem_of_getElem? (i := 5) rfl)
+    (fun _ _ _ _ _ h => h) fullEnv_has_extend fun ρ m₁ m _ hvp hm hdet => by
+      rcases hdet with ⟨h, hdet⟩
+      refine ⟨relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2),
+        ex_map3 (fun vals fl ext hR => by
+          rcases hR with ⟨R, hAll, hok, hm1, _⟩
+          obtain ⟨_, s3, _, hm_out, _⟩ :=
+            (lift_fullHdr hvp h
+              |> lift_arr hvp .values (hAll .values) hok.vals_len
+              |> lift_arr hvp .flags (hAll .flags) hok.fl_len
+              |> lift_arr hvp .extend_stk (hAll .extend_stk) hok.ext_len) m₁ m R hm hm1
+          exact ⟨Eq s3, extendStackOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hok, hm_out,
+            fun _ _ _ _ => trivial⟩) hdet⟩
 
-private theorem cal_check_model {ρ₁ ρ₂ : Placement}
-    (hV₁ : ValidPlacement kissatRelocCfg ρ₁) (hV₂ : ValidPlacement kissatRelocCfg ρ₂)
-    (hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit kissatRelocCfg ρ₁) :
+private theorem cal_check_model :
     CalleeBoundaryReloc kissatRelocCfg ρ₁ ρ₂ (detEnv ρ₁) kissatModule
       (fun g => if g == "kissat_check_model" then
         some (mkSig [kInPtr, kInPtr, kHdr, kDataPtr, kScal] [kScal]) else none) := by
-  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit fnMem_dimacs7
+  refine boundary_callee_of_phase hV₁ hV₂ hsz hfit (fnMem_dimacs 7 (by decide))
     (sig := mkSig [kInPtr, kInPtr, kHdr, kDataPtr, kScal] [kScal]) (by t_kernel_rfl)
     (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
-  have hdet := ofTable_extract
-    (e := ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64], detCheckModelSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-    (by unfold detCheckModelSpec; xfree)
-    ((Env.override_pos (f := "kissat_check_model") (by decide)).mp hΓ)
-  rcases xs₁ with ⟨c₁, e₁, d₁, v₁, mv₁, ⟨⟩⟩
-  rcases xs with ⟨c, e, d, v, mv, ⟨⟩⟩
-  rcases hargs with ⟨hc, he, hd, hv, ⟨rfl, _⟩, _⟩
-  obtain ⟨rfl, rfl⟩ := kHdr_eq hd
-  rcases hdet with ⟨dm, cbs, vbs, R, hInV, he_eq, hc_fit, hmv_le, hv_le, hm1, _⟩
+  rcases xs₁ with ⟨c₁, e₁, d₁, v₁, mv₁, ⟨⟩⟩; rcases xs with ⟨c, e, d, v, mv, ⟨⟩⟩
+  have hc := hargs.1; have he := hargs.2.1; have hd := hargs.2.2.1
+  have hv_sh := hargs.2.2.2.1.2; have hmv := hargs.2.2.2.2.1.1; clear hargs
+  obtain ⟨rfl, rfl⟩ := kHdr_eq hd; subst hmv
+  refine ⟨fun _ _ => True, fullEnv_has_check_model _ _ _ _ ?_⟩
+  rcases extract_detSpec (s := detCheckModelSpec ρ₁) (by decide)
+    (List.mem_of_getElem? (i := 6) rfl) (fun _ _ _ _ _ h => h) hΓ
+    with ⟨dm, cbs, vbs, R, hr⟩
   have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
   obtain ⟨hin, hc_sh, he_sh, hc_fit2⟩ :=
-    kInPtr_rel hV₁ hV (hsz' 0 (by decide)) hc he he_eq hc_fit
-  dsimp only [kDataPtr, ValRel] at hv
-  rcases hv with ⟨_, hv_sh⟩
-  have hm1' : (bytes c₁ cbs ⋆ (Eq (dm.At (ρ₁.base 1 + 2304#64)) ⋆ (bytes v₁ vbs ⋆ R))) m₁ := by
-    fperm hm1
-  obtain ⟨r1, _, hr1, hm2_0, hrel0⟩ :=
-    memRel_bytes_in_strip hvp hm hin.1 hin.2 hm1'
-  rw [← hc_sh] at hm2_0
-  obtain ⟨_, _, _, hr2, hm2_1, hrel1⟩ := memRel_dimacs_strip hvp hrel0 (d₁ := dm) hr1
-  obtain ⟨_, s2, _, hm2_2, _⟩ := memRel_bytes_rdata_strip hvp hrel1 hInV hr2
-  rw [← hv_sh] at hm2_2
-  have hm_out : (bytes c cbs ⋆ Eq ({ dm with cur := dm.cur + ρ₁.delta ρ 0 }.At
-      (ρ.base 1 + 2304#64)) ⋆ bytes v vbs ⋆ Eq s2) m := by
-    fperm (sep_eq_subst_b hm2_0 (sep_eq_subst_b hm2_1 hm2_2))
-  exact ⟨fun _ _ => True, fullEnv_has_check_model _ _ _ _
-    ⟨_, cbs, vbs, Eq s2, he_sh, hc_fit2, hmv_le, hv_le, hm_out, fun _ _ _ _ _ => trivial⟩⟩
+    kInPtr_rel hV₁ hV (hsz' 0 (by decide)) hc he hr.2.1 hr.2.2.1
+  obtain ⟨_, s2, _, hm_out, _⟩ :=
+    lift_sep (lift_sep (lift_bytes_in hvp hin) (lift_dimacs hvp dm))
+      (lift_bytes_rdata hvp hr.1) m₁ m R hm hr.2.2.2.2.2.1
+  rw [← hc_sh, ← hv_sh] at hm_out
+  exact ⟨_, cbs, vbs, Eq s2, he_sh, hc_fit2, hr.2.2.2.1, hr.2.2.2.2.1, hm_out,
+    fun _ _ _ _ _ => trivial⟩
+
+end CalleeInst
 
 private theorem cal_init_arenas {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
@@ -865,13 +794,10 @@ private theorem cal_init_arenas {ρ₁ ρ₂ : Placement}
         some (mkSig [kHdr, kHdr, kScal, kScal] []) else none) := by
   have hSpec : ∀ xs m Q X,
       detEnv ρ₁ "kissat_init_arenas" [i64, i64, i64, i64] [] xs m Q X ↔
-        kissatInitArenasSpec xs m Q X := fun xs m Q X => by
-    rw [detEnv_eq_fullEnv_of_not_mem (by decide)]
-    exact ⟨fun h => ofTable_extract
-      (e := ⟨"kissat_init_arenas", [i64, i64, i64, i64], [], kissatInitArenasSpec, true⟩)
-      (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-      (fun _ _ _ _ _ h => h) h,
-      fun h => fullEnv_has_init_arenas xs m Q X h⟩
+        kissatInitArenasSpec xs m Q X := fun xs m Q X =>
+    ⟨fun h => extract_fullSpec (s := kissatInitArenasSpec) (by decide)
+        (fullSpecs_mem_internal (List.mem_of_getElem? (i := 8) rfl)) (fun _ _ _ _ _ h => h) h,
+     fun h => (detEnv_eq_fullEnv_of_not_mem (by decide)).mpr (fullEnv_has_init_arenas xs m Q X h)⟩
   exact kissat_init_arenas_calleeBoundary (kissatDetModuleOk ρ₁) rfl hSpec fnInitArenas_mem hvp
     hcarve₁ hcarve₂
 
@@ -884,18 +810,15 @@ private theorem cal_cons {c : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} {M 
       (fun g => (if g == name then some sig else none).or (SigTable.lookup rest g)) := by
     funext g
     dsimp only [SigTable.lookup]
-    by_cases h : name = g
-    · subst h; simp
-    · have h1 : (name == g) = false := beq_false_of_ne h
-      have h2 : (g == name) = false := beq_false_of_ne (Ne.symm h)
-      rw [h1, h2]
-      rcases rest with _ | ⟨⟨nm, sig'⟩, _⟩
+    by_cases h : g = name
+    · subst h; rw [beq_self_eq_true]; rfl
+    · rw [beq_false_of_ne h, beq_false_of_ne (Ne.symm h)]
+      rcases rest with _ | ⟨⟨nm, sig'⟩, rest'⟩
       · rfl
-      · by_cases h' : nm = g
-        · subst h'; simp [List.lookup]
-        · have h3 : (nm == g) = false := beq_false_of_ne h'
-          have h4 : (g == nm) = false := beq_false_of_ne (Ne.symm h')
-          simp [List.lookup, h3, h4]
+      · dsimp only [List.lookup, Option.none_or]
+        by_cases h' : nm = g
+        · subst h'; rw [beq_self_eq_true]; rfl
+        · rw [beq_false_of_ne h', beq_false_of_ne (Ne.symm h')]; rfl
   rw [heq]
   exact hhead.union htail
 
