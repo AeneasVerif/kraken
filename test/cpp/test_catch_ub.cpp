@@ -485,12 +485,17 @@ void test_ext_pre() {
     (void)h_15; (void)h_225;
   }
 
-  // dead_dynamic_ub: branch 0 succeeds, branches 1..5 throw UbException
+  // dead_dynamic_ub: all branches are total defined ops under IR-UB reduction:
+  //   0 -> 777, 1 -> zext(64->32->64)(1)=1, 2 -> bit-add on f64 (returns 0),
+  //   3 -> fadd on i64 (identity lhs=1), 4 -> bswap on pair(bits 4, bits 4) (returns 0),
+  //   5 -> shufd on i64 (identity lhs=5).
   {
     ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(0)).data, 777ULL);
-    for (uint64_t m = 1; m <= 5; ++m) {
-      ASSERT_THROWS_UB(edge_pre::dead_dynamic_ub(mem, bits<8>(m)));
-    }
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(1)).data, 1ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(2)).data, 0ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(3)).data, 1ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(4)).data, 0ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(5)).data, 5ULL);
   }
 
   // exit_edge: 0-arg exit & fval<q> + bool + bits<0> + pair<bool, u8> + escaped string
