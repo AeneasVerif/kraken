@@ -66,7 +66,7 @@ open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
-open LeanQbe.T.Examples.Flint.Proofs
+open LeanQbe.T.Examples.Flint.Proofs hiding wp_ld
 open LeanQbe.T.Examples.BRep.Query.Src.ConstraintsSolve
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind

@@ -1328,6 +1328,7 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             qbe_cli_o = wdir / "sol_qbe_cli_check.o"
             subprocess.run(
                 [cc_bin, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
                  "-Wno-unused-command-line-argument", "-DSUNDANCE_CHECKER_CHECKCORE=1",
                  "-c", str(wdir / "sundance_ext_checkcore/sundance_cli.c"), "-o", str(qbe_cli_o)],
                 check=True,
@@ -1577,6 +1578,17 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 else:
                     self.assertIsNone(row["error_tag"])
                     self.assertEqual(row["verdict"], "sat" if row["instance_id"] in ("s1", "ls1") else "unsat")
+
+
+    def test_sundance_src_lean_files_complete(self) -> None:
+        """Guard against splitting a file in Sundance/Src without registering it in stage_sundance_static."""
+        src_dir = ROOT / "LeanQbe/T/Examples/Sundance/Src"
+        on_disk = sorted(
+            str(p.relative_to(ROOT).as_posix()) for p in src_dir.glob("*.lean")
+        )
+        registered = set(stg_sun.SUNDANCE_SRC_LEAN_FILES)
+        missing = [p for p in on_disk if p not in registered]
+        self.assertEqual(missing, [], f"Unregistered Sundance/Src files: {missing}")
 
 
 if __name__ == "__main__":
