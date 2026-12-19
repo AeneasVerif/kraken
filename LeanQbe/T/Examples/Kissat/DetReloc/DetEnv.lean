@@ -279,76 +279,82 @@ public theorem detNewSpecs_nodup (ρ₁ : Placement) :
   decide
 
 private theorem detEnv_sat_new (ρ₁ : Placement) :
-    (detEnv ρ₁).Sat (detNewSpecs ρ₁) := by
-  refine Env.Sat.override_new (Env.Sat.ofTable_self (detNewSpecs_nodup ρ₁)) ?_
-  intro e he
-  simp only [detNewSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [overridden12Names]
+    (detEnv ρ₁).Sat (detNewSpecs ρ₁) :=
+  Env.Sat.override_new (Env.Sat.ofTable_self (detNewSpecs_nodup ρ₁)) fun _ he =>
+    detNewSpecs_names ρ₁ ▸ List.mem_map_of_mem he
+
+private theorem detEnv_has_at (ρ₁ : Placement) (i : Nat) {e : SpecEntry}
+    (hi : (detNewSpecs ρ₁)[i]? = some e) (hx : e.spec.XFree) :
+    (detEnv ρ₁).Has e.name e.spec :=
+  (detEnv_sat_new ρ₁).has (List.mem_of_getElem? hi) hx
+
+private theorem det_xfree1 {a : Ty} {rs : List Ty} {S : Spec [a] rs}
+    (h : ∀ (x : Val a) m Q X X', S (x, ()) m Q X → S (x, ()) m Q X') : S.XFree := by
+  rintro ⟨x, ⟨⟩⟩ m Q X X' hs; exact h x m Q X X' hs
+
+private theorem det_xfree2 {a b : Ty} {rs : List Ty} {S : Spec [a, b] rs}
+    (h : ∀ (x : Val a) (y : Val b) m Q X X', S (x, y, ()) m Q X → S (x, y, ()) m Q X') :
+    S.XFree := by
+  rintro ⟨x, y, ⟨⟩⟩ m Q X X' hs; exact h x y m Q X X' hs
+
+private theorem det_xfree5 {a b c d e : Ty} {rs : List Ty} {S : Spec [a, b, c, d, e] rs}
+    (h : ∀ x1 x2 x3 x4 x5 m Q X X',
+      S (x1, x2, x3, x4, x5, ()) m Q X → S (x1, x2, x3, x4, x5, ()) m Q X') : S.XFree := by
+  rintro ⟨x1, x2, x3, x4, x5, ⟨⟩⟩ m Q X X' hs; exact h x1 x2 x3 x4 x5 m Q X X' hs
+
+private theorem det_xfree6 {a b c d e f : Ty} {rs : List Ty} {S : Spec [a, b, c, d, e, f] rs}
+    (h : ∀ x1 x2 x3 x4 x5 x6 m Q X X',
+      S (x1, x2, x3, x4, x5, x6, ()) m Q X → S (x1, x2, x3, x4, x5, x6, ()) m Q X') :
+    S.XFree := by
+  rintro ⟨x1, x2, x3, x4, x5, x6, ⟨⟩⟩ m Q X X' hs; exact h x1 x2 x3 x4 x5 x6 m Q X X' hs
 
 public theorem detEnv_has_zero_tables_part1 (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_zero_tables_part1" (detZeroTables1Spec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_zero_tables_part1", [i64], [],
-    detZeroTables1Spec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detZeroTables1Spec; xfree)
+  detEnv_has_at ρ₁ 0 rfl (det_xfree1 fun _ _ _ _ _ h => h)
 
 public theorem detEnv_has_zero_tables_part2 (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_zero_tables_part2" (detZeroTables2Spec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_zero_tables_part2", [i64], [],
-    detZeroTables2Spec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detZeroTables2Spec; xfree)
+  detEnv_has_at ρ₁ 1 rfl (det_xfree1 fun _ _ _ _ _ h => h)
 
 public theorem detEnv_has_parse_dimacs_body (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_parse_dimacs_body" (detParseDimacsBodySpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64],
-    detParseDimacsBodySpec ρ₁, true⟩) (by simp [detNewSpecs])
-    (by unfold detParseDimacsBodySpec; xfree)
+  detEnv_has_at ρ₁ 2 rfl (det_xfree2 fun _ _ _ _ _ _ h => h)
 
 public theorem detEnv_has_preprocess (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_preprocess" (detPreprocessSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_preprocess", [i64], [i64],
-    detPreprocessSpec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detPreprocessSpec; xfree)
+  detEnv_has_at ρ₁ 3 rfl (det_xfree1 fun _ _ _ _ _ h => h)
 
 public theorem detEnv_has_search (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_search" (detSearchSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_search", [i64], [i64],
-    detSearchSpec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detSearchSpec; xfree)
+  detEnv_has_at ρ₁ 4 rfl (det_xfree1 fun _ _ _ _ _ h => h)
 
 public theorem detEnv_has_extend (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_extend" (detExtendSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_extend", [i64], [],
-    detExtendSpec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detExtendSpec; xfree)
+  detEnv_has_at ρ₁ 5 rfl (det_xfree1 fun _ _ _ _ _ h => h)
 
 public theorem detEnv_has_check_model (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_check_model" (detCheckModelSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64],
-    detCheckModelSpec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detCheckModelSpec; xfree)
+  detEnv_has_at ρ₁ 6 rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h)
 
 public theorem detEnv_has_init_state_impl (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_init_state_impl" (detInitStateImplSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool],
-    detInitStateImplSpec ρ₁, true⟩) (by simp [detNewSpecs])
-    (by unfold detInitStateImplSpec; xfree)
+  detEnv_has_at ρ₁ 7 rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h)
 
 public theorem detEnv_has_init_state (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_init_state" (detInitStateSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_init_state", [i64, i64, i64, i64, i64], [.bool],
-    detInitStateSpec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detInitStateSpec; xfree)
+  detEnv_has_at ρ₁ 8 rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h)
 
 public theorem detEnv_has_init_workspace (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_init_workspace" (detInitWorkspaceSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64],
-    detInitWorkspaceSpec ρ₁, true⟩) (by simp [detNewSpecs])
-    (by unfold detInitWorkspaceSpec; xfree)
+  detEnv_has_at ρ₁ 9 rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h)
 
 public theorem detEnv_has_solve_bytes_seeded (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_solve_bytes_seeded" (detSolveBytesSeededSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_solve_bytes_seeded",
-    [i64, i64, i64, i64, i64, i64], [i64], detSolveBytesSeededSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (by unfold detSolveBytesSeededSpec; xfree)
+  detEnv_has_at ρ₁ 10 rfl (det_xfree6 fun _ _ _ _ _ _ _ _ _ _ h => h)
 
 public theorem detEnv_has_solve_bytes (ρ₁ : Placement) :
     (detEnv ρ₁).Has "kissat_solve_bytes" (detSolveBytesSpec ρ₁) :=
-  (detEnv_sat_new ρ₁).has (e := ⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64],
-    detSolveBytesSpec ρ₁, true⟩) (by simp [detNewSpecs]) (by unfold detSolveBytesSpec; xfree)
+  detEnv_has_at ρ₁ 11 rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h)
 
 public theorem detEnv_eq_fullEnv_of_not_mem {ρ₁ : Placement} {f : Sym}
     (hout : f ∉ overridden12Names) {as bs xs m Q X} :
@@ -428,18 +434,18 @@ public theorem fullEnv_has_init_arenas :
 
 private theorem detParseDimacsBodySpec_le (ρ₁ : Placement) :
     (detParseDimacsBodySpec ρ₁).Le Spec.Parse.parseDimacsBodySpec := by
-  rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨cp, cbs, i0, h, ext, vs, R, _, _, hpre, hm, hQ⟩
-  exact ⟨cp, cbs, i0, h, ext, vs, R, hpre, hm, hQ⟩
+  rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨cp, cbs, i0, h, ext, vs, R, h'⟩
+  exact ⟨cp, cbs, i0, h, ext, vs, R, h'.2.2⟩
 
 private theorem detPreprocessSpec_le (ρ₁ : Placement) :
     (detPreprocessSpec ρ₁).Le Spec.Search.preprocessSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
-  exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, h'⟩
+  exact ⟨F0, h, ext, vs, R, h'.2.2⟩
 
 private theorem detSearchSpec_le (ρ₁ : Placement) :
     (detSearchSpec ρ₁).Le Spec.Search.searchSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
-  exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, h'⟩
+  exact ⟨F0, h, ext, vs, R, h'.2.2⟩
 
 private theorem det_searchPrepArrs_nodup : Spec.Search.preprocessArrs.Nodup := by decide
 
@@ -460,58 +466,18 @@ private theorem det_searchHdrBounds_of_cfg {h h' : Spec.FullHdr} (hcf : h.CfgEq 
     delayed_cap_lt := hdl ▸ hb.delayed_cap_lt, red_cap_lt := hrd ▸ hb.red_cap_lt
     extend_cap_lt := hex ▸ hb.extend_cap_lt, scratch_cap_lt := hsc ▸ hb.scratch_cap_lt }
 
-private theorem det_marksClear_congr {h h' : Spec.FullHdr} {vs vs' : Spec.ArrVals}
-    (hmv : h'.max_vars = h.max_vars) (hmk : vs'.mark = vs.mark) (hlm : vs'.lit_mark = vs.lit_mark)
-    (hmc : Spec.Search.MarksClear h vs) : Spec.Search.MarksClear h' vs' :=
-  ⟨by unfold Spec.Search.VarMarksClear at *; rw [hmk, hmv]; exact hmc.1,
-   by unfold Spec.Search.LitMarksClear at *; rw [hlm, hmv]; exact hmc.2⟩
-
-private theorem det_coreWitness_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h h' : Spec.FullHdr} {vs vs' : Spec.ArrVals}
-    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
-    (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
-    (hte : h'.trail_end = h.trail_end) (hcl : h'.cur_level = h.cur_level)
-    (hinc : h'.inconsistent = h.inconsistent) (hva : vs'.values = vs.values)
-    (hlv : vs'.level = vs.level) (hrs : vs'.reason = vs.reason) (htr : vs'.trail = vs.trail)
-    (htp : vs'.trail_pos = vs.trail_pos) (hft : vs'.frame_trail = vs.frame_trail)
-    (hwv : vs'.watch_vec = vs.watch_vec) (har : vs'.arena = vs.arena)
-    (hws : vs'.watch_stk = vs.watch_stk) (hw : Spec.Dense.CoreWitnessInv F0 F_cur h vs) :
-    Spec.Dense.CoreWitnessInv F0 F_cur h' vs' :=
-  { ext_sound := hcv ▸ hw.ext_sound, inconsistent_sound := hinc ▸ hw.inconsistent_sound
-    arena := by change Spec.Dense.ArenaClausesInv _ _ _ _; rw [hcv, hal, har]; exact hw.arena
-    watches := by
-      change Spec.Dense.ModeWatchesInv _ _ _ _ _ _ _ _
-      rw [hcv, hal, hwl, hdm, har, hwv, hws]; exact hw.watches
-    cur_level_le := hcl ▸ hte ▸ hw.cur_level_le, trail_lits_lt := hte ▸ hcv ▸ htr ▸ hw.trail_lits_lt
-    trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup, vals_domain := hcv ▸ hva ▸ hw.vals_domain
-    vals_neg_iff := hcv ▸ hva ▸ hw.vals_neg_iff
-    trail_vals_true := hte ▸ hva ▸ htr ▸ hw.trail_vals_true
-    vals_pos_on_trail := hte ▸ hcv ▸ hva ▸ hlv ▸ htr ▸ hw.vals_pos_on_trail
-    vals_lvl_le := hcv ▸ hcl ▸ hva ▸ hlv ▸ hw.vals_lvl_le
-    dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.dec_earliest
-    levels_inhabited := hcl ▸ hte ▸ hlv ▸ htr ▸ hw.levels_inhabited
-    vals_level0_sound := hcv ▸ hva ▸ hlv ▸ hw.vals_level0_sound
-    trail_pos_inv := hte ▸ htp ▸ htr ▸ hw.trail_pos_inv
-    vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
-    frame_trail_lt := hcl ▸ hte ▸ hft ▸ hw.frame_trail_lt
-    frame_trail_mono := hcl ▸ hft ▸ hw.frame_trail_mono
-    frame_trail_before_lt := hcl ▸ hft ▸ hlv ▸ htr ▸ hw.frame_trail_before_lt
-    reason_inv := by rw [hte, hcv, hal, hrs, htr, hlv, hva, har]; exact hw.reason_inv
-    reason_lit_mem := by rw [hte, hrs, htr, har]; exact hw.reason_lit_mem
-    srch_ok := by rw [hal, har]; exact hw.srch_ok }
-
 private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 → Prop) :
     (parseDimacsBodySpecIn (fun cp cbs => InRIn ρ₁ cp cbs.length)
       (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
         preprocessArrs Pad)).Le
       (detParseDimacsBodySpec ρ₁) := by
-  rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨h, ext, vs, cnf_ptr, cnfBytes, i0, R,
-    hInCnf, hcend, hfit, hi0, hhdr, hcv, hdcur, hcl0, hte0, hpr0, hal0, hoom0, hprob0, hinc0,
-    hvals0, hwvec0, hm6, hsb, hlen, hsp, hm, hQ⟩
-  rw [sep_iff] at hm
-  obtain ⟨m_l, m_r, hu_o, hd_o, hm_l, h_r⟩ := hm
-  rw [sep_iff] at hm_l
-  obtain ⟨m_pm, m_ex, hu_i, hd_i, hm_pm, ⟨⟨hAll, hSwp⟩, vs_ex, hl_ex, hm_ex⟩⟩ := hm_l
+  rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨h, ext, vs, cnf_ptr, cnfBytes, i0, R, ha⟩
+  have hsb := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hlen := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hm := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hQ := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  rcases sep_iff.mp hm with ⟨m_l, m_r, hu_o, hd_o, hm_l, h_r⟩
+  rcases sep_iff.mp hm_l with ⟨m_pm, m_ex, hu_i, hd_i, hm_pm, ⟨⟨hAll, hSwp⟩, vs_ex, hl_ex, hm_ex⟩⟩
   have hm_raw : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h ext vs ⋆
       (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m := by
     have hm1 : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h ext vs) ⋆
@@ -520,8 +486,8 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
     have hm2 : (((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h ext vs) ⋆
         (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad)) ⋆ R) m :=
       sep_iff.mpr ⟨m_l, m_r, hu_o, hd_o, hm1, h_r⟩
-    fperm! [SearchPrepMem] hm2
-  obtain ⟨F_cur, hw⟩ := hsp
+    fperm hm2
+  obtain ⟨F_cur, hw⟩ := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hsub : Spec.Parse.parseArrs ⊆ Spec.Search.preprocessArrs := by decide
   have hpnd : Spec.Parse.parseArrs.Nodup := by decide
   have hm00 : ((Eq (h.At hp) ⋆ ArrSet h Spec.Search.preprocessArrs vs) ⋆
@@ -535,27 +501,30 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
           (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))))) m := by
     dsimp only [Spec.Parse.ParseM6Mem]; fperm hm0
   have hpb : Spec.Parse.ParseHdrBounds h :=
-    { dense := hsb.dense, mv_lt := hsb.mv_lt, mv_le_max := by have := hsb.bva_sum; omega
+    { dense := hsb.dense, mv_lt := hsb.mv_lt, mv_le_max := hsb.bva_sum ▸ Nat.le_add_right _ _
       nc_lt := hsb.nc_lt, delayed_cap_lt := hsb.delayed_cap_lt, extend_cap_lt := hsb.extend_cap_lt
       extend_len_le := hw.extend_len_le, tmp_len_le := hsb.tmp_len_le }
   have hpsp : Spec.Parse.ParseSparseInv (shiftDownCnf CNF.empty) h vs := ⟨F_cur,
-    { witness := hw.witness, watch_ok := hw.watch_ok, cur_level_zero := hcl0
+    { witness := hw.witness, watch_ok := hw.watch_ok
+      cur_level_zero := ha.2.2.2.2.2.2.2.1
       marks_clear := hw.marks_clear, arena_nodup := hw.arena_nodup
       last_learned := hw.last_learned, first_red_ok := hw.first_red_ok
-      extend_len_le := hw.extend_len_le
-      dense_zero := hw.dense_zero }⟩
+      extend_len_le := hw.extend_len_le, dense_zero := hw.dense_zero }⟩
   have hpre : Spec.Parse.ParseBodyPre hp cend cnf_ptr cnfBytes i0 h ext vs :=
-    { m6 := hm6, bounds := hpb, lens := arrLensOk_subset hsub hlen
-      cend_eq := hcend, cnf_fit := hfit
-      i0_le := hi0, header_ok := hhdr, cur_vars_eq := hcv, d_cur_eq := hdcur
-      cur_level_zero := hcl0, trail_end_zero := hte0, propagated_zero := hpr0
-      arena_len_zero := hal0, oom_zero := hoom0, probing_zero := hprob0
-      inconsistent_zero := hinc0, values_zero := hvals0, wvec_zero := hwvec0, sparse := hpsp }
+    { m6 := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, bounds := hpb, lens := arrLensOk_subset hsub hlen
+      cend_eq := ha.2.1, cnf_fit := ha.2.2.1, i0_le := ha.2.2.2.1, header_ok := ha.2.2.2.2.1
+      cur_vars_eq := ha.2.2.2.2.2.1, d_cur_eq := ha.2.2.2.2.2.2.1
+      cur_level_zero := ha.2.2.2.2.2.2.2.1, trail_end_zero := ha.2.2.2.2.2.2.2.2.1
+      propagated_zero := ha.2.2.2.2.2.2.2.2.2.1, arena_len_zero := ha.2.2.2.2.2.2.2.2.2.2.1
+      oom_zero := ha.2.2.2.2.2.2.2.2.2.2.2.1, probing_zero := ha.2.2.2.2.2.2.2.2.2.2.2.2.1
+      inconsistent_zero := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+      values_zero := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+      wvec_zero := ha.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, sparse := hpsp }
   refine ⟨cnf_ptr, cnfBytes, i0, h, ext, vs,
     ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
       (swpSchedRegion h ⋆
         (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))),
-    hInCnf, hAll, hpre, hm_in, ?_⟩
+    ha.1, hAll, hpre, hm_in, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   let vs'' := Proofs.Full.patchArr Spec.Parse.parseArrs vs' vs
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Parse.parseArrs vs') ⋆
@@ -571,129 +540,116 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
     dsimp only [Spec.Search.SearchPrepMem]; fperm hm2
   have hAll' : AllDataArrsInRData ρ₁ h' := hAll.congr_cfgEq hpst.cfg
   have hSwp' : SwpSchedInRData ρ₁ h' := hSwp.congr_cfgEq hpst.cfg
-  have har' : ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex =
-      ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex :=
-    ArrSet.congr_hdr hpst.cfg
-  rw [har'] at hm_out
+  rw [ArrSet.congr_hdr hpst.cfg] at hm_out
   have hl_ex' : ArrLensOk h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex :=
     arrLensOk_of_cfgEq hpst.cfg hl_ex
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hpst.cfg
   have hsb' := det_searchHdrBounds_of_cfg hpst.cfg hsb hpst.bounds.dense hpst.bounds.tmp_len_le
     (by rw [hpst.min_clr_len, hmv]; exact hsb.min_clr_len_le)
-  have hm'_l : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h' ext' vs'' ⋆
-      ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad) ⋆ R) m' := by
-    fperm hm_out
+  have hm'_l : (((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h' ext' vs'') ⋆
+      (ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad)) ⋆ R) m' :=
+    fperm% hm_out
   have hm'_ex : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h' ext' vs'' ⋆
       extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
         preprocessArrs Pad hp h') ⋆ R) m' :=
-    sep_mono (fun _ hx => sep_mono_r (fun _ hy => ⟨⟨hAll', hSwp'⟩, vs_ex, hl_ex', hy⟩)
-      (by fperm hx)) hm'_l
+    sep_mono (fun _ hx => sep_mono_r (fun _ hy => ⟨⟨hAll', hSwp'⟩, vs_ex, hl_ex', hy⟩) hx) hm'_l
   refine hQ r h' ext' vs'' m' hpst.m6 hpst.cfg hsb'
     (Proofs.Full.arrLensOk_patch hpst.cfg hpst.lens hlen)
     hpst.ret_cases hpst.fuel hpst.oom_ok hpst.probing hpst.r20_unsat (fun hr1 => ?_)
-    hpst.unit_trace (by fperm hm'_ex)
-  obtain ⟨cnf, hc_ok, hsp_p, hcl0'⟩ := hpst.r1_inv hr1
-  obtain ⟨F_cur', hw'⟩ := hsp_p
-  have hmem : ∀ a ∈ Spec.Parse.parseArrs, vs''.get a = vs'.get a := fun a ha => by
-    dsimp only [vs'', Proofs.Full.patchArr]; rw [ArrVals.get_ofFn]; simp [ha]
-  have hcw'' := det_coreWitness_congr_hdr rfl rfl rfl rfl rfl rfl rfl
-    (hmem .values (by decide)) (hmem .level (by decide)) (hmem .reason (by decide))
-    (hmem .trail (by decide)) (hmem .trail_pos (by decide)) (hmem .frame_trail (by decide))
-    (hmem .watch_vec (by decide)) (hmem .arena (by decide)) (hmem .watch_stk (by decide))
-    hw'.witness
+    hpst.unit_trace (fperm% hm'_ex)
+  obtain ⟨cnf, hc_ok, ⟨F_cur', hw'⟩, hcl0'⟩ := hpst.r1_inv hr1
+  have e_ar : vs''.arena = vs'.arena := Proofs.Full.patchArr_mem (a := .arena) (by decide)
+  have e_wv : vs''.watch_vec = vs'.watch_vec :=
+    Proofs.Full.patchArr_mem (a := .watch_vec) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk :=
+    Proofs.Full.patchArr_mem (a := .watch_stk) (by decide)
+  have e_ll : vs''.last_learned = vs'.last_learned :=
+    Proofs.Full.patchArr_mem (a := .last_learned) (by decide)
+  have hcw'' := Proofs.Transitive.coreWitnessInv_congr_arrs hw'.witness
+    (Proofs.Full.patchArr_mem (a := .values) (by decide))
+    (Proofs.Full.patchArr_mem (a := .level) (by decide))
+    (Proofs.Full.patchArr_mem (a := .reason) (by decide))
+    (Proofs.Full.patchArr_mem (a := .trail) (by decide))
+    (Proofs.Full.patchArr_mem (a := .trail_pos) (by decide))
+    (Proofs.Full.patchArr_mem (a := .frame_trail) (by decide)) e_wv e_ar e_ws
   refine ⟨cnf, hc_ok, ⟨F_cur',
     { witness := hcw''
-      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw'.watch_ok rfl rfl rfl rfl
-        (hmem .arena (by decide)) (hmem .watch_vec (by decide)) (hmem .watch_stk (by decide))
+      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw'.watch_ok rfl rfl rfl rfl e_ar e_wv e_ws
       frame_dec_ok := Spec.Search.searchFrameDecOk_of_zero hcl0' _
-      marks_clear := det_marksClear_congr rfl (hmem .mark (by decide))
-        (hmem .lit_mark (by decide)) hw'.marks_clear
-      arena_nodup := by
-        rw [show vs''.arena = vs'.arena from hmem .arena (by decide)]; exact hw'.arena_nodup
-      last_learned := by
-        rw [show vs''.arena = vs'.arena from hmem .arena (by decide),
-            show vs''.last_learned = vs'.last_learned from hmem .last_learned (by decide)]
-        exact hw'.last_learned
-      first_red_ok := by
-        rw [show vs''.arena = vs'.arena from hmem .arena (by decide)]
-        exact hw'.first_red_ok
+      marks_clear :=
+        ⟨(show vs''.mark = vs'.mark from Proofs.Full.patchArr_mem (a := .mark) (by decide)).symm ▸
+           hw'.marks_clear.1,
+         (show vs''.lit_mark = vs'.lit_mark from
+           Proofs.Full.patchArr_mem (a := .lit_mark) (by decide)).symm ▸ hw'.marks_clear.2⟩
+      arena_nodup := e_ar.symm ▸ hw'.arena_nodup
+      last_learned := e_ar.symm ▸ e_ll.symm ▸ hw'.last_learned
+      first_red_ok := e_ar.symm ▸ hw'.first_red_ok
       extend_len_le := hw'.extend_len_le, dense_zero := hw'.dense_zero
       swp_sched_len_le := by
-        rw [show vs''.glue_used = vs'.glue_used from hmem .glue_used (by decide),
+        rw [show vs''.glue_used = vs'.glue_used from
+              Proofs.Full.patchArr_mem (a := .glue_used) (by decide),
             hpst.glue_used23_eq, hmv]
         exact hw.swp_sched_len_le }⟩, hcl0'⟩
+
+private theorem extract_extraArrFrame_ok {ρ₁ : Placement} {as : List ArrayFieldTag}
+    {Core Pad R : Mem 64 → Prop} {hp : BitVec 64} {h : FullHdr} {m : Mem 64}
+    (hm : (Core ⋆ extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+      as Pad hp h ⋆ R) m) :
+    AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h := by
+  rcases sep_iff.mp hm with ⟨_, _, _, _, hml, _⟩
+  rcases sep_iff.mp hml with ⟨_, _, _, _, _, hOk, _⟩
+  exact hOk
+
+private theorem transport_extraArrFrame_ok {ρ₁ : Placement} {as : List ArrayFieldTag}
+    {Core Pad R : Mem 64 → Prop} {hp : BitVec 64} {h h' : FullHdr} {m' : Mem 64}
+    (hc : CompactCfgCompat h h')
+    (hm : (Core ⋆ (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+      as Pad hp h ⋆ R)) m') :
+    (Core ⋆ extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+      as Pad hp h' ⋆ R) m' := by
+  have hm1 : ((Core ⋆ extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+      as Pad hp h) ⋆ R) m' := fperm% hm
+  exact sep_mono (fun _ hx => sep_mono_r (fun _ hy =>
+    extraArrFrame_ok
+      (fun _ _ _ _ hc' h1ok => ⟨h1ok.1.congr_compat hc', h1ok.2.congr_compat hc'⟩)
+      as Pad hp h h' hc _ hy) hx) hm1
 
 private theorem detPreprocess_search_le (ρ₁ : Placement) (Pad : Mem 64 → Prop) :
     (preprocessSpecWith
       (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
         preprocessArrs Pad)).Le
       (detPreprocessSpec ρ₁) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
-  have hm_all : ((SearchPrepMem hp h ext vs ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
-        preprocessArrs Pad hp h) ⋆ R) m ∧
-      (AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h) := by
-    rw [sep_iff] at hm
-    obtain ⟨ml, mr, hul, hdl, hml, hmr⟩ := hm
-    rw [sep_iff] at hml
-    obtain ⟨mp, me, hup, hdp, hmp, ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩ := hml
-    exact ⟨sep_iff.mpr ⟨ml, mr, hul, hdl, sep_iff.mpr ⟨mp, me, hup, hdp, hmp,
-      ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩, hmr⟩, hOk⟩
-  obtain ⟨hm', ⟨hAll, hSwp⟩⟩ := hm_all
-  refine ⟨F0, h, ext, vs,
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, ha⟩
+  have hOk := extract_extraArrFrame_ok ha.2.2.2.2.2.1
+  exact ⟨F0, h, ext, vs,
     extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
       preprocessArrs Pad hp h ⋆ R,
-    hAll, hSwp, hm6, hb, hl, hsp, hcl, by fperm hm',
-    fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 hm'' => ?_⟩
-  refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 ?_
-  have hm''_l : ((SearchPrepMem hp h' ext' vs' ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
-        preprocessArrs Pad hp h) ⋆ R) m' := by
-    fperm hm''
-  refine sep_mono (fun _ hx => sep_mono_r (fun _ hy =>
-    extraArrFrame_ok
-      (fun _ h1 h2 _ hc h1ok => ⟨h1ok.1.congr_compat hc, h1ok.2.congr_compat hc⟩)
-      preprocessArrs Pad hp h h' hc' _ hy) hx) hm''_l
+    hOk.1, hOk.2, ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, fperm% ha.2.2.2.2.2.1,
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 hm'' =>
+      ha.2.2.2.2.2.2 r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10
+        (transport_extraArrFrame_ok hc' hm'')⟩
 
 private theorem detSearch_search_le (ρ₁ : Placement) (Pad : Mem 64 → Prop) :
     (searchSpecWith
       (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
         searchArrs Pad)).Le
       (detSearchSpec ρ₁) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
-  have hm_all : ((SearchMem hp h ext vs ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
-        searchArrs Pad hp h) ⋆ R) m ∧
-      (AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h) := by
-    rw [sep_iff] at hm
-    obtain ⟨ml, mr, hul, hdl, hml, hmr⟩ := hm
-    rw [sep_iff] at hml
-    obtain ⟨mp, me, hup, hdp, hmp, ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩ := hml
-    exact ⟨sep_iff.mpr ⟨ml, mr, hul, hdl, sep_iff.mpr ⟨mp, me, hup, hdp, hmp,
-      ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩, hmr⟩, hOk⟩
-  obtain ⟨hm', ⟨hAll, hSwp⟩⟩ := hm_all
-  refine ⟨F0, h, ext, vs,
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, ha⟩
+  have hOk := extract_extraArrFrame_ok ha.2.2.2.2.2.1
+  exact ⟨F0, h, ext, vs,
     extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
       searchArrs Pad hp h ⋆ R,
-    hAll, hSwp, hm6, hb, hl, hsp, hcl, by fperm hm',
-    fun r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 hm'' => ?_⟩
-  refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 ?_
-  have hm''_l : ((SearchMem hp h' ext' vs' ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
-        searchArrs Pad hp h) ⋆ R) m' := by
-    fperm hm''
-  refine sep_mono (fun _ hx => sep_mono_r (fun _ hy =>
-    extraArrFrame_ok
-      (fun _ h1 h2 _ hc h1ok => ⟨h1ok.1.congr_compat hc, h1ok.2.congr_compat hc⟩)
-      searchArrs Pad hp h h' hc' _ hy) hx) hm''_l
+    hOk.1, hOk.2, ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, fperm% ha.2.2.2.2.2.1,
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 hm'' =>
+      ha.2.2.2.2.2.2 r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10
+        (transport_extraArrFrame_ok hc' hm'')⟩
 
 /-! ## 5. Explicit Wrapper WP Proofs (`detEnv ρ₁`) -/
 
 private theorem kissat_init_state_impl_det_wp (ρ₁ : Placement) :
     ∀ a m Q X, detInitStateImplSpec ρ₁ a m Q X →
       Func.wp (detEnv ρ₁) Src.Internal.kissat_init_state_impl_body a m Q X := by
-  rintro ⟨cnf_ptr, cend, hdr_addr, avail, fuel, ⟨⟩⟩ m Q X
-    ⟨cnfBytes, R, hcarve, hav_rd, hcend, hcfit, hfit, h1152, hm, hFail, hOk⟩
+  rintro ⟨cnf_ptr, cend, hdr_addr, avail, fuel, ⟨⟩⟩ m Q X ⟨cnfBytes, R, ha⟩
   have hHdr : (detEnv ρ₁).Has "kissat_parse_header" kissatParseHeaderSpec :=
     (Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 5) rfl)
       (fun _ _ _ _ _ h => h)).override_old (by decide)
@@ -709,15 +665,14 @@ private theorem kissat_init_state_impl_det_wp (ρ₁ : Placement) :
     fullEnv_has_init_arenas.override_old (by decide)
   have hInitHdr : (detEnv ρ₁).Has "kissat_init_header" kissatInitHeaderSpec :=
     fullEnv_has_init_header.override_old (by decide)
-  have hZt1 := detEnv_has_zero_tables_part1 ρ₁
-  have hZt2 := detEnv_has_zero_tables_part2 ρ₁
-  exact kissat_init_state_impl_wp_gen (detEnv ρ₁) hHdr hFixed hMaxV hExt hScr hcend hcfit hfit
-    h1152 hm hFail
+  exact kissat_init_state_impl_wp_gen (detEnv ρ₁) hHdr hFixed hMaxV hExt hScr
+    ha.2.2.1 ha.2.2.2.1 ha.2.2.2.2.1 ha.2.2.2.2.2.1 ha.2.2.2.2.2.2.1 ha.2.2.2.2.2.2.2.1
     fun hd_eq hmv_lt hnc_lt hparse hj hdrop hmax_ge hmax_lt hdc_lt hec_lt hsc_lt hsz_max hdn_eq
         hdn_le hm2 =>
-      init_state_post_arenas_det (detEnv ρ₁) ρ₁ hArenas hInitHdr hZt1 hZt2 hcarve hav_rd
-        hd_eq hmv_lt hnc_lt hparse hj hdrop h1152 hfit hmax_ge hmax_lt hdc_lt hec_lt hsc_lt
-        hsz_max hdn_eq hdn_le hm2 hOk
+      init_state_post_arenas_det (detEnv ρ₁) ρ₁ hArenas hInitHdr
+        (detEnv_has_zero_tables_part1 ρ₁) (detEnv_has_zero_tables_part2 ρ₁)
+        ha.1 ha.2.1 hd_eq hmv_lt hnc_lt hparse hj hdrop ha.2.2.2.2.2.1 ha.2.2.2.2.1
+        hmax_ge hmax_lt hdc_lt hec_lt hsc_lt hsz_max hdn_eq hdn_le hm2 ha.2.2.2.2.2.2.2.2
 
 private theorem kissat_init_state_det_wp (ρ₁ : Placement) :
     ∀ a m Q X, detInitStateSpec ρ₁ a m Q X →
@@ -783,52 +738,60 @@ private theorem init_ws_det_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers
 private theorem kissat_init_workspace_det_wp (ρ₁ : Placement) :
     ∀ a m Q X, detInitWorkspaceSpec ρ₁ a m Q X →
       Func.wp (detEnv ρ₁) Src.Internal.kissat_init_workspace_body a m Q X := by
-  rintro ⟨cnf_ptr, cend, work_base, avail, fuel, ⟨⟩⟩ m Q X
-    ⟨cnfBytes, R, hcarve, hav_rd, hcend, hcfit, hwfit, hm, hFail, hOk⟩
+  rintro ⟨cnf_ptr, cend, work_base, avail, fuel, ⟨⟩⟩ m Q X ⟨cnfBytes, R, ha⟩
   have hInit := detEnv_has_init_state ρ₁
   have hTiers : (detEnv ρ₁).Has "kissat_tiers_init" tiersInitSpec :=
     (Spec.Tiers.has_kissat_tiers_init fullEnv_sat_tiers).override_old (by decide)
-  refine kissat_init_workspace_wp_gen (detEnv ρ₁) hwfit hm (fun hlt => hFail m hm (Or.inl hlt))
+  refine kissat_init_workspace_wp_gen (detEnv ρ₁) ha.2.2.2.2.1 ha.2.2.2.2.2.1
+    (fun hlt => ha.2.2.2.2.2.2.1 m ha.2.2.2.2.2.1 (Or.inl hlt))
     fun hav3456 hhp_to hrem_to hreg hsp => ?_
   c0_hcall hInit
   have hcarve' : ρ₁.base 2 = (work_base + 2304#64) + 1152#64 := by
-    rw [hcarve]; bv_omega
+    rw [ha.1, BitVec.add_assoc]; rfl
   have hav_rd' : (avail - 2304#64).toNat ≤ 1152 + ρ₁.size 2 := by
-    have h2 : (avail - 2304#64).toNat = avail.toNat - 2304 := hrem_to
-    omega
-  refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcarve', hav_rd', hcend, hcfit,
-    by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
+    change (avail - 2304).toNat ≤ 1152 + ρ₁.size 2
+    rw [hrem_to]
+    exact Nat.sub_le_of_le_add (Nat.le_trans ha.2.1
+      (by rw [Nat.add_right_comm]; exact Nat.le_refl _))
+  refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcarve', hav_rd', ha.2.2.1, ha.2.2.2.1,
+    by
+      rw [hhp_to, hrem_to, Nat.add_assoc,
+        Nat.add_sub_cancel' (Nat.le_trans (by decide : 2304 ≤ 3456) hav3456)]
+      exact ha.2.2.2.2.1,
+    by rw [hrem_to]; exact Nat.le_sub_of_add_le hav3456, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
     fguard; fsteps_straight
     have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
       rw [hreg]; fperm hm'
-    exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
+    exact ha.2.2.2.2.2.2.1 m' hm_merged (Or.inr fun mv nc rest hp_ => by
       have hlt := hNoHdr mv nc rest hp_
       rw [hrem_to] at hlt
       exact hlt)
   · intro hd dynArr j rest m' hsOk hm'
     rw [hrem_to] at hsOk hm'
     fguard; fsteps_straight
-    exact init_ws_det_tiers_full hTiers hav3456 dynArr hsOk hm' hOk
+    exact init_ws_det_tiers_full hTiers hav3456 dynArr hsOk hm' ha.2.2.2.2.2.2.2
 
 private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     ∀ xs m Q X, detSolveBytesSeededSpec ρ₁ xs m Q X →
       Func.wp (detEnv ρ₁) Src.Search.kissat_solve_bytes_seeded_body xs m Q X := by
-  intro xs m Q X hs
-  rcases xs with ⟨cnf_ptr, cnf_len, work_ptr, work_len, fuel, seed, ⟨⟩⟩
-  obtain ⟨cnfBytes, wlen, R, hV, hInCnf, hwp_eq, hwlen_eq, hcarve, rfl, rfl, hfit_cnf, hfit_w,
-    hm0, hk_raw⟩ := hs
-  have hwlen : wlen ≤ 2 ^ 64 := by omega
-  have hw_lt : wlen < 2 ^ 64 := by omega
-  have hc_lt : cnfBytes.length < 2 ^ 64 := by omega
-  have hpad_lt : alignPad work_ptr < 8 := alignPad_lt8 work_ptr
+  rintro ⟨cnf_ptr, cnf_len, work_ptr, work_len, fuel, seed, ⟨⟩⟩ m Q X ⟨cnfBytes, wlen, R, ha⟩
+  have hV := ha.1; have hInCnf := ha.2.1; have hwp_eq := ha.2.2.1
+  have hwlen_eq := ha.2.2.2.1; have hcarve := ha.2.2.2.2.1
+  have hcl_eq := ha.2.2.2.2.2.1; have hwl_eq := ha.2.2.2.2.2.2.1
+  have hfit_cnf := ha.2.2.2.2.2.2.2.1; have hfit_w := ha.2.2.2.2.2.2.2.2.1
+  have hm0 := ha.2.2.2.2.2.2.2.2.2.1; have hk_raw := ha.2.2.2.2.2.2.2.2.2.2
+  subst hcl_eq; subst hwl_eq
+  have hw_lt : wlen < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit_w
+  have hwlen : wlen ≤ 2 ^ 64 := Nat.le_of_lt hw_lt
+  have hc_lt : cnfBytes.length < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit_cnf
   have hpad0 : alignPad work_ptr = 0 := by
-    have hal : 2 ^ kissatRelocCfg.alignLog2 1 ∣ (ρ₁.base 1).toNat := hV.aligned 1 (by decide)
-    change 64 ∣ (ρ₁.base 1).toNat at hal
-    unfold alignPad
-    rw [hwp_eq]
-    have hm8 : (ρ₁.base 1).toNat % 8 = 0 := by omega
-    rw [hm8]
+    have hal : 64 ∣ (ρ₁.base 1).toNat := hV.aligned 1 (by decide)
+    obtain ⟨k, hk⟩ := hal
+    have hm8 : (ρ₁.base 1).toNat % 8 = 0 := by
+      rw [hk, show 64 * k = 8 * (8 * k) by rw [← Nat.mul_assoc]]
+      exact Nat.mul_mod_right 8 (8 * k)
+    dsimp only [alignPad]; rw [hwp_eq, hm8]
   have hk_done : ∀ r m',
       (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
       (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
@@ -842,15 +805,18 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     fun r m' hr h20 hunit h10 hm' => hk_raw r m' ⟨hr, h20, hunit⟩
       (fun hs hr10 => by
         have h := h10 hs hr10
-        rw [hpad0] at h; simpa using h) hm'
+        rw [hpad0, Nat.zero_add] at h; exact h) hm'
   have hret0 : (Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → False) →
       Q (0#64, ()) m := fun hno =>
     hk_done 0#64 m (.inl rfl) (fun h => absurd h (by decide))
       (fun h => False.elim (hno h)) (fun _ h => absurd h (by decide)) hm0
-  unfold Func.wp kissat_solve_bytes_seeded_body
-  fguard_split hfl0 => exact hret0 (fun ⟨_, _, _, _, _, hf, _⟩ => by rw [hfl0] at hf; simp at hf)
-  fguard_split hc0 => exact hret0 (fun ⟨_, _, _, hc, _⟩ => hc hc0)
-  fguard_split hw0 => exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
+  dsimp only [Func.wp, kissat_solve_bytes_seeded_body]
+  fguard_split hfl0 =>
+    exact hret0 (by
+      rintro ⟨_, _, _, _, _, hf, _⟩
+      exact Nat.not_lt_zero _ ((congrArg BitVec.toNat hfl0) ▸ hf))
+  fguard_split hc0 => exact hret0 (by rintro ⟨_, _, _, hc, _⟩; exact hc hc0)
+  fguard_split hw0 => exact hret0 (by rintro ⟨_, _, _, _, hw, _⟩; exact hw hw0)
   fsteps_straight
   refine wp_jnz_false ?_ ?_
   · exact Proofs.Search.bv64_ugt_sub_allOnes_false cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
@@ -863,34 +829,28 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     (align_pad_bv_eq work_ptr).trans (by rw [hpad0])
   fguard_split hlt, _ =>
     exfalso
-    rw [hpad_bv, BitVec.zero_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt,
+    rw [hpad_bv, BitVec.zero_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt, hwlen_eq,
       show (3456#64 : BitVec 64).toNat = 3456 from rfl] at hlt
-    omega
-  have hfit_w' : alignPad work_ptr ≤ wlen := by omega
+    exact Nat.not_lt.mpr (Nat.le_add_right 3456 _) hlt
+  have hfit_w' : alignPad work_ptr ≤ wlen := hpad0.symm ▸ Nat.zero_le wlen
   fsteps_straight
   rw [align_pad_bv_eq work_ptr]
   let work_base := work_ptr + BitVec.ofNat 64 (alignPad work_ptr)
   let avail := BitVec.ofNat 64 wlen - BitVec.ofNat 64 (alignPad work_ptr)
   have hwb_eq : work_base = ρ₁.base 1 := by
-    dsimp only [work_base]; rw [hpad0, hwp_eq]; simp
+    dsimp only [work_base]; rw [hpad0, hwp_eq]; exact BitVec.add_zero _
   have hav_eq : avail.toNat = wlen - alignPad work_ptr := by
-    have hle : BitVec.ofNat 64 (alignPad work_ptr) ≤ BitVec.ofNat 64 wlen := by
-      rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-    change (BitVec.ofNat 64 wlen - BitVec.ofNat 64 (alignPad work_ptr)).toNat = _
-    rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    dsimp only [avail]; rw [hpad0, Nat.sub_zero]
+    change (BitVec.ofNat 64 wlen - 0#64).toNat = wlen
+    rw [BitVec.sub_zero, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]
   have hwb_fit : work_base.toNat + avail.toNat < 2 ^ 64 := by
-    have hwb : work_base.toNat = work_ptr.toNat + alignPad work_ptr := by
-      change (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)).toNat = _
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-    omega
+    rw [hwb_eq, ← hwp_eq, hav_eq, hpad0, Nat.sub_zero]; exact hfit_w
   have hm_split : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆
       (region work_ptr (alignPad work_ptr) ⋆ R)) m := by
     have hsp := region_split (a := work_ptr) (n1 := alignPad work_ptr)
-      (n2 := wlen - alignPad work_ptr) (by omega)
-    have heq : alignPad work_ptr + (wlen - alignPad work_ptr) = wlen := by omega
-    rw [heq] at hsp; rw [hsp, ← hav_eq] at hm0; dsimp only [work_base]; fperm hm0
+      (n2 := wlen - alignPad work_ptr) (by rw [Nat.add_sub_cancel' hfit_w']; exact hwlen)
+    rw [Nat.add_sub_cancel' hfit_w'] at hsp
+    rw [hsp, ← hav_eq] at hm0; dsimp only [work_base]; fperm hm0
   let Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop :=
     fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h
   have hParseBody : ∀ Pad, (detEnv ρ₁).Has "kissat_parse_dimacs_body"
@@ -908,7 +868,7 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
   c0_hcall (detEnv_has_init_workspace ρ₁)
   refine ⟨cnfBytes, region work_ptr (alignPad work_ptr) ⋆ R,
     by change ρ₁.base 2 = work_base + 3456#64; rw [hwb_eq, hcarve],
-    by rw [hav_eq, hpad0, hwlen_eq]; omega,
+    by rw [hav_eq, hpad0, Nat.sub_zero, hwlen_eq]; exact Nat.le_refl _,
     rfl, hfit_cnf, hwb_fit, hm_split, ?_, ?_⟩
   · intro m' hm' hfail
     fguard; fsteps_straight
@@ -916,23 +876,31 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
       have hr1 : ((region work_ptr (alignPad work_ptr) ⋆ region work_base avail.toNat) ⋆
           (bytes cnf_ptr cnfBytes ⋆ R)) m' := by fperm hm'
       rw [hav_eq] at hr1; dsimp only [work_base] at hr1
-      rw [region_merge_eq (by omega) hwlen] at hr1; fperm hr1
+      rw [region_merge_eq (Nat.add_sub_cancel' hfit_w') hwlen] at hr1; fperm hr1
     refine hk_done 0#64 m' (.inl rfl) (fun h => absurd h (by decide))
       (by
         rintro ⟨mv, nc, i0, _, _, _, ⟨hfit, hnc⟩, _, hhdr, _⟩
         exfalso; rw [hav_eq] at hfail
         rcases hfail with hsmall | hshort
-        · have := fullFixedBytes_ge_1472 mv; have : Spec.fullM6ExtBytes = 2304 := rfl; omega
+        · rw [hpad0, Nat.sub_zero, hwlen_eq] at hsmall
+          exact Nat.not_lt.mpr (Nat.le_add_right 3456 _) hsmall
         · have hs : fullInitAvailInsufficient (wlen - alignPad work_ptr - 2304) mv nc :=
             hshort mv nc (cnfBytes.drop i0) hhdr
-          have : Spec.fullM6ExtBytes = 2304 := rfl
-          exact Proofs.Search.not_fullInitAvailInsufficient_of_le (by omega) hnc hs)
+          have hge : Spec.fullFixedBytes mv + nc * 40 + 136 ≤ wlen - alignPad work_ptr - 2304 := by
+            rw [hpad0, Nat.sub_zero]
+            refine Nat.le_sub_of_add_le ?_
+            rw [Nat.add_comm _ 2304, ← Nat.add_assoc, ← Nat.add_assoc]
+            exact Nat.le_trans (Nat.le_add_right _ 8) hfit
+          exact Proofs.Search.not_fullInitAvailInsufficient_of_le hge hnc hs)
       (fun _ h => absurd h (by decide)) hm_reg
   · intro h0 ext0 a j rest m' hav3456 hext0 hsOk hm'
     have hcarve_hdr : ρ₁.base 2 = (work_base + 2304#64) + 1152#64 := by
-      rw [hwb_eq, hcarve]; bv_omega
+      rw [hwb_eq, hcarve, BitVec.add_assoc]; rfl
     have hav_hdr : avail.toNat - 2304 ≤ 1152 + ρ₁.size 2 := by
-      rw [hav_eq, hpad0, hwlen_eq]; omega
+      rw [hav_eq, hpad0, Nat.sub_zero, hwlen_eq,
+        show 3456 + ρ₁.size 2 = 2304 + (1152 + ρ₁.size 2) by rw [← Nat.add_assoc],
+        Nat.add_sub_cancel_left]
+      exact Nat.le_refl _
     rw [hav_eq] at hav3456 hsOk hm' hav_hdr
     have hAll0 : AllDataArrsInRData ρ₁ h0 :=
       AllDataArrsInRData_of_initStateHdrOk hcarve_hdr hav_hdr hsOk
@@ -950,15 +918,15 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
 private theorem kissat_solve_bytes_det_wp (ρ₁ : Placement) :
     ∀ xs m Q X, detSolveBytesSpec ρ₁ xs m Q X →
       Func.wp (detEnv ρ₁) Src.Search.kissat_solve_bytes_body xs m Q X := by
-  intro xs m Q X hs
-  rcases xs with ⟨p0, p1, p2, p3, p4, ⟨⟩⟩
-  obtain ⟨cnfBytes, wlen, R, hV, hInCnf, hwp, hwlen, hcarve, hcl, hwl, hcf, hwf, hm, hk⟩ := hs
-  unfold Func.wp kissat_solve_bytes_body
+  rintro ⟨p0, p1, p2, p3, p4, ⟨⟩⟩ m Q X ⟨cnfBytes, wlen, R, ha⟩
+  dsimp only [Func.wp, kissat_solve_bytes_body]
   c0_hcall (detEnv_has_solve_bytes_seeded ρ₁)
-  refine ⟨cnfBytes, wlen, R, hV, hInCnf, hwp, hwlen, hcarve, hcl, hwl, hcf, hwf, hm, ?_⟩
+  refine ⟨cnfBytes, wlen, R, ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1,
+    ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1, ha.2.2.2.2.2.2.2.1, ha.2.2.2.2.2.2.2.2.1,
+    ha.2.2.2.2.2.2.2.2.2.1, ?_⟩
   intro r m' hpost hsat hm'
   fsteps_straight
-  exact hk r m' hpost (hsat rfl) hm'
+  exact ha.2.2.2.2.2.2.2.2.2.2 r m' hpost (hsat rfl) hm'
 
 /-! ## 6. Closed `454`-Function `ModuleOk (detEnv ρ₁) kissatModule` -/
 
@@ -1010,29 +978,27 @@ private theorem callsOk_filter_of_exprCallsNone {bad : List Sym} {allowed : List
   | .roAddr _ k, hc, hn | .fnAddr _ k, hc, hn => callsOk_filter_of_exprCallsNone (k ()) hc hn
   | .load _ _ k, hc, hn => callsOk_filter_of_exprCallsNone (k ()) hc hn
   | .store _ _ k, hc, hn => callsOk_filter_of_exprCallsNone k hc hn
-  | .call f (as := as) (bs := bs) _ k _, hc, hn => by
-      simp only [exprCallsNone, Bool.and_eq_true] at hn
-      exact ⟨List.mem_filter.mpr ⟨hc.1, hn.1⟩,
-        callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 hn.2⟩
-  | .callTable tbl (bs := bs) _ _ k, hc, hn => by
-      simp only [exprCallsNone, Bool.and_eq_true, List.all_eq_true] at hn
-      exact ⟨fun f hf => List.mem_filter.mpr ⟨hc.1 f hf, hn.1 f hf⟩,
-        callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 hn.2⟩
+  | .call _ (bs := bs) _ k _, hc, hn =>
+      let ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hn
+      ⟨List.mem_filter.mpr ⟨hc.1, h1⟩, callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 h2⟩
+  | .callTable _ (bs := bs) _ _ k, hc, hn =>
+      let ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hn
+      ⟨fun f hf => List.mem_filter.mpr ⟨hc.1 f hf, List.all_eq_true.mp h1 f hf⟩,
+       callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 h2⟩
   | .callInd _ (bs := bs) _ k, hc, hn =>
       callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc hn
-  | .stackalloc _ _ (ts := ts) body k, hc, hn => by
-      simp only [exprCallsNone, Bool.and_eq_true] at hn
-      exact ⟨callsOk_filter_of_exprCallsNone (body () ()) hc.1 hn.1,
-        callsOk_filter_of_exprCallsNone (k (Tup.units ts)) hc.2 hn.2⟩
-  | .jnz _ t e, hc, hn => by
-      simp only [exprCallsNone, Bool.and_eq_true] at hn
-      exact ⟨callsOk_filter_of_exprCallsNone t hc.1 hn.1,
-        callsOk_filter_of_exprCallsNone e hc.2 hn.2⟩
+  | .stackalloc _ _ (ts := ts) body k, hc, hn =>
+      let ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hn
+      ⟨callsOk_filter_of_exprCallsNone (body () ()) hc.1 h1,
+       callsOk_filter_of_exprCallsNone (k (Tup.units ts)) hc.2 h2⟩
+  | .jnz _ t e, hc, hn =>
+      let ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hn
+      ⟨callsOk_filter_of_exprCallsNone t hc.1 h1, callsOk_filter_of_exprCallsNone e hc.2 h2⟩
   | .jump _ _, hc, _ | .ret _, hc, _ | .exit _ _, hc, _ | .hlt, hc, _ => hc
-  | .group (sig := sig) bodies k, hc, hn => by
-      simp only [exprCallsNone, Bool.and_eq_true] at hn
-      exact ⟨blocks_callsOk_filter_of_none (bodies (Tup.units sig)) hc.1 hn.1,
-        callsOk_filter_of_exprCallsNone (k (Tup.units sig)) hc.2 hn.2⟩
+  | .group (sig := sig) bodies k, hc, hn =>
+      let ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hn
+      ⟨blocks_callsOk_filter_of_none (bodies (Tup.units sig)) hc.1 h1,
+       callsOk_filter_of_exprCallsNone (k (Tup.units sig)) hc.2 h2⟩
 
 private theorem blocks_callsOk_filter_of_none {bad : List Sym} {allowed : List SigEntry}
     {exits : List Sym} {rs : List Ty} :
@@ -1040,10 +1006,10 @@ private theorem blocks_callsOk_filter_of_none {bad : List Sym} {allowed : List S
     bs.callsOk allowed exits → blocksCallsNone bad bs = true →
     bs.callsOk (allowed.filter fun se => !(bad.any (· == se.1))) exits
   | _, .nil, _, _ => trivial
-  | _, .cons b bs, hc, hn => by
-      simp only [blocksCallsNone, Bool.and_eq_true] at hn
-      exact ⟨callsOk_filter_of_exprCallsNone (b (Tup.units _)) hc.1 hn.1,
-        blocks_callsOk_filter_of_none bs hc.2 hn.2⟩
+  | _, .cons b bs, hc, hn =>
+      let ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hn
+      ⟨callsOk_filter_of_exprCallsNone (b (Tup.units _)) hc.1 h1,
+       blocks_callsOk_filter_of_none bs hc.2 h2⟩
 end
 
 private theorem nonWrapper_calls_none :
@@ -1084,6 +1050,12 @@ public theorem ofTable_extract {tbl : List SpecEntry} {e : SpecEntry}
       · exact absurd ⟨e, he_tl, hn.symm⟩ hnd.1
       · exact ih he_tl hnd.2 htl
 
+private theorem detNewSpecs_extract (ρ₁ : Placement) (i : Nat) {e : SpecEntry}
+    (hi : (detNewSpecs ρ₁)[i]? = some e) (hno : e.noExit = true) (hx : e.spec.XFree)
+    {xs : Tup Val e.as} {m : Mem 64} {Q : Post e.rs} {X : XPost}
+    (h : Env.ofTable (detNewSpecs ρ₁) e.name e.as e.rs xs m Q X) : e.spec xs m Q X :=
+  ofTable_extract (List.mem_of_getElem? hi) (detNewSpecs_nodup ρ₁) hno hx h
+
 private theorem detEnv_to_fullEnv_of_sig {ρ₁ : Placement} {f : Sym} {as bs : List Ty}
     {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost}
     (hf : f = "kissat_zero_tables_part1" ∨ f = "kissat_zero_tables_part2" ∨
@@ -1106,52 +1078,35 @@ private theorem detEnv_to_fullEnv_of_sig {ρ₁ : Placement} {f : Sym} {as bs : 
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · rcases hsig.1 rfl with ⟨rfl, rfl⟩
     exact fullEnv_has_zt1 _ _ _ _ (detZeroTables1Spec_le ρ₁ _ _ _ _
-      (ofTable_extract (e := ⟨"kissat_zero_tables_part1", [i64], [], detZeroTables1Spec ρ₁, true⟩)
-        (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detZeroTables1Spec; xfree)
-        hnew))
+      (detNewSpecs_extract ρ₁ 0 rfl rfl (det_xfree1 fun _ _ _ _ _ h => h) hnew))
   · rcases hsig.2.1 rfl with ⟨rfl, rfl⟩
     exact fullEnv_has_zt2 _ _ _ _ (detZeroTables2Spec_le ρ₁ _ _ _ _
-      (ofTable_extract (e := ⟨"kissat_zero_tables_part2", [i64], [], detZeroTables2Spec ρ₁, true⟩)
-        (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detZeroTables2Spec; xfree)
-        hnew))
+      (detNewSpecs_extract ρ₁ 1 rfl rfl (det_xfree1 fun _ _ _ _ _ h => h) hnew))
   · rcases hsig.2.2.1 rfl with ⟨rfl, rfl⟩
-    exact (Env.Sat.has fullEnv_sat_parse (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64],
-        Spec.Parse.parseDimacsBodySpec, true⟩)
-      (by simp [Spec.Parse.specs]) (by unfold Spec.Parse.parseDimacsBodySpec; xfree)) xs m Q X
+    exact Env.Sat.has fullEnv_sat_parse (List.mem_of_getElem? (i := 4) rfl)
+      (det_xfree2 fun _ _ _ _ _ _ h => h) xs m Q X
       (detParseDimacsBodySpec_le ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64],
-          detParseDimacsBodySpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-          (by unfold detParseDimacsBodySpec; xfree) hnew))
+        (detNewSpecs_extract ρ₁ 2 rfl rfl (det_xfree2 fun _ _ _ _ _ _ h => h) hnew))
   · rcases hsig.2.2.2.1 rfl with ⟨rfl, rfl⟩
     exact Env.Sat.has fullEnv_sat.right (List.mem_of_getElem? (i := 0) rfl)
       (fun _ _ _ _ _ h => h) xs m Q X
       (detPreprocessSpec_le ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_preprocess", [i64], [i64], detPreprocessSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detPreprocessSpec; xfree)
-          hnew))
+        (detNewSpecs_extract ρ₁ 3 rfl rfl (det_xfree1 fun _ _ _ _ _ h => h) hnew))
   · rcases hsig.2.2.2.2.1 rfl with ⟨rfl, rfl⟩
     exact Env.Sat.has fullEnv_sat.right (List.mem_of_getElem? (i := 2) rfl)
       (fun _ _ _ _ _ h => h) xs m Q X
       (detSearchSpec_le ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_search", [i64], [i64], detSearchSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detSearchSpec; xfree)
-          hnew))
+        (detNewSpecs_extract ρ₁ 4 rfl rfl (det_xfree1 fun _ _ _ _ _ h => h) hnew))
   · rcases hsig.2.2.2.2.2.1 rfl with ⟨rfl, rfl⟩
     exact Env.Sat.has fullEnv_sat_extend (List.mem_of_getElem? (i := 4) rfl)
       (fun _ _ _ _ _ h => h) xs m Q X
       (detExtendSpec_le ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_extend", [i64], [], detExtendSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detExtendSpec; xfree)
-          hnew))
+        (detNewSpecs_extract ρ₁ 5 rfl rfl (det_xfree1 fun _ _ _ _ _ h => h) hnew))
   · rcases hsig.2.2.2.2.2.2 rfl with ⟨rfl, rfl⟩
     exact Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 7) rfl)
       (fun _ _ _ _ _ h => h) xs m Q X
       (detCheckModelSpec_le ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64],
-          detCheckModelSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detCheckModelSpec; xfree)
-          hnew))
+        (detNewSpecs_extract ρ₁ 6 rfl rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h) hnew))
 
 /-- Closed `454`-function `ModuleOk (detEnv ρ₁) Src.Full.kissatModule`. -/
 public theorem kissatDetModuleOk (ρ₁ : Placement) :
@@ -1159,7 +1114,7 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
   refine ⟨full_moduleOk.nodup, fun pre fn post hsplit => ?_⟩
   obtain ⟨hwf, hcalls, hwp_full⟩ := full_moduleOk.fnsOk pre fn post hsplit
   refine ⟨hwf, hcalls, fun xs m Q X hspec => ?_⟩
-  have hfn : fn ∈ kissatModule.fns := by rw [hsplit]; simp
+  have hfn : fn ∈ kissatModule.fns := hsplit.symm ▸ List.mem_append_right _ List.mem_cons_self
   have hfnd : (kissatModule.fns.map Fn.name).Nodup :=
     (List.nodup_append.mp full_moduleOk.nodup).1
   by_cases hwrap : fn.name ∈ wrapper5Names
@@ -1172,38 +1127,23 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
     · obtain rfl := fn_eq_of_name_eq hfnd hfn fnInitStateImpl_mem
         (hn.trans fnInitStateImpl_name.symm)
       exact kissat_init_state_impl_det_wp ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool],
-          detInitStateImplSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-          (by unfold detInitStateImplSpec; xfree) hnew)
+        (detNewSpecs_extract ρ₁ 7 rfl rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h) hnew)
     · obtain rfl := fn_eq_of_name_eq hfnd hfn fnInitState_mem
         (hn.trans fnInitState_name.symm)
       exact kissat_init_state_det_wp ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_init_state", [i64, i64, i64, i64, i64], [.bool],
-          detInitStateSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-          (by unfold detInitStateSpec detInitStateImplSpec; xfree) hnew)
+        (detNewSpecs_extract ρ₁ 8 rfl rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h) hnew)
     · obtain rfl := fn_eq_of_name_eq hfnd hfn fnInitWorkspace_mem
         (hn.trans fnInitWorkspace_name.symm)
       exact kissat_init_workspace_det_wp ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64],
-          detInitWorkspaceSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-          (by unfold detInitWorkspaceSpec; xfree) hnew)
+        (detNewSpecs_extract ρ₁ 9 rfl rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h) hnew)
     · obtain rfl := fn_eq_of_name_eq hfnd hfn fnSolveBytesSeeded_mem
         (hn.trans fnSolveBytesSeeded_name.symm)
       exact kissat_solve_bytes_seeded_det_wp ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_solve_bytes_seeded",
-          [i64, i64, i64, i64, i64, i64], [i64], detSolveBytesSeededSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-          (by unfold detSolveBytesSeededSpec; xfree) hnew)
+        (detNewSpecs_extract ρ₁ 10 rfl rfl (det_xfree6 fun _ _ _ _ _ _ _ _ _ _ h => h) hnew)
     · obtain rfl := fn_eq_of_name_eq hfnd hfn fnSolveBytes_mem
         (hn.trans fnSolveBytes_name.symm)
       exact kissat_solve_bytes_det_wp ρ₁ xs m Q X
-        (ofTable_extract (e := ⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64],
-          detSolveBytesSpec ρ₁, true⟩)
-          (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
-          (by unfold detSolveBytesSpec; xfree) hnew)
+        (detNewSpecs_extract ρ₁ 11 rfl rfl (det_xfree5 fun _ _ _ _ _ _ _ _ _ h => h) hnew)
   · have hfull_spec : fullEnv fn.name fn.as fn.rs xs m Q X := by
       by_cases hov : fn.name ∈ overridden12Names
       · have hsigs := List.all_eq_true.mp leafOverridden7_sig_check fn hfn
@@ -1221,7 +1161,7 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
           · exact .inr (.inr (.inr (.inr (.inl h))))
           · exact .inr (.inr (.inr (.inr (.inr (.inl h)))))
           · exact .inr (.inr (.inr (.inr (.inr (.inr h)))))
-          all_goals exact absurd (by simp [wrapper5Names, h]) hwrap
+          all_goals exact absurd (h.symm ▸ (by decide : _ ∈ wrapper5Names)) hwrap
         exact detEnv_to_fullEnv_of_sig hl7
           ⟨fun h => Or.resolve_left hsigs.1.1.1.1.1.1 (fun hn => hn h),
            fun h => Or.resolve_left hsigs.1.1.1.1.1.2 (fun hn => hn h),
@@ -1245,7 +1185,8 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
         have hout : g ∉ overridden12Names := fun hmem => by
           have := (List.mem_filter.mp hg).2
           simp only [Bool.not_eq_true'] at this
-          exact Bool.false_ne_true (this.symm.trans (List.any_eq_true.mpr ⟨g, hmem, by simp⟩))
+          exact Bool.false_ne_true
+            (this.symm.trans (List.any_eq_true.mpr ⟨g, hmem, beq_self_eq_true g⟩))
         exact (detEnv_eq_fullEnv_of_not_mem hout).mpr hfull)
       m (hwp_full xs m Q X hfull_spec)
 
@@ -1258,8 +1199,9 @@ public theorem fullEnv_has_tiers_init :
   Spec.Tiers.has_kissat_tiers_init fullEnv_sat_tiers
 
 public theorem fnMem_tiers0 : Src.Tiers.fns[0] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
+  rw [Proofs.Full.kissatFns_split]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.getElem_mem _))))))
 
 end LeanQbe.T.Examples.Kissat.DetReloc

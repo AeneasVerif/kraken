@@ -108,7 +108,7 @@ private def parseObjInsnLine? (line : String) : Option ObjInsn := do
   let colonParts := trimmed.splitOn ":"
   guard (colonParts.length >= 2)
   let addr ← parseHexNat? colonParts[0]!
-  let afterColon := ":".intercalate colonParts.tail!
+  let afterColon := trimStr (":".intercalate colonParts.tail!)
   let tabParts := afterColon.splitOn "\t"
   if tabParts.length >= 2 then
     let hexCol := trimStr tabParts[0]!
@@ -134,18 +134,35 @@ private def parseObjInsnLine? (line : String) : Option ObjInsn := do
 private def isDataMappingSym (nm : String) : Bool :=
   nm == "$d" || nm.startsWith "$d."
 
-private def runObjdump (binPath sectionName : String) :
+private def runObjdumpTool (arch : TargetArch) (binPath sectionName : String) :
+    IO (String × IO.Process.Output) := do
+  let llvmArgs :=
+    #["-d", "--disassemble-zeroes", "--show-all-symbols", "-j", sectionName, binPath]
+  let gnuArgs :=
+    #["-d", "--disassemble-zeroes", "--show-all-symbols", "--insn-width=16",
+      "-j", sectionName, binPath]
+  try
+    pure ("llvm-objdump", ← IO.Process.output { cmd := "llvm-objdump", args := llvmArgs })
+  catch _ =>
+    match arch with
+    | .arm64 =>
+      try
+        let cmd := "aarch64-linux-gnu-objdump"
+        pure (cmd, ← IO.Process.output { cmd, args := gnuArgs })
+      catch _ =>
+        pure ("objdump", ← IO.Process.output { cmd := "objdump", args := gnuArgs })
+    | .x64 =>
+      pure ("objdump", ← IO.Process.output { cmd := "objdump", args := gnuArgs })
+
+private def runObjdump (arch : TargetArch) (binPath sectionName : String) :
     IO (Array ObjSymbol × Array ObjInsn) := do
   let exists? ← System.FilePath.pathExists binPath
   if !exists? then
     throw <| IO.userError s!"binary file not found: {binPath}"
-  let out ← IO.Process.output {
-    cmd := "llvm-objdump"
-    args := #["-d", "--disassemble-zeroes", "--show-all-symbols", "-j", sectionName, binPath]
-  }
+  let (toolName, out) ← runObjdumpTool arch binPath sectionName
   if out.exitCode != 0 then
     throw <| IO.userError
-      s!"llvm-objdump failed on '{binPath}' (section '{sectionName}'): {out.stderr}"
+      s!"{toolName} failed on '{binPath}' (section '{sectionName}'): {out.stderr}"
   let mut syms : Array ObjSymbol := #[]
   let mut insns : Array ObjInsn := #[]
   let mut seenSection := false
@@ -170,7 +187,18 @@ private def runObjdump (binPath sectionName : String) :
         syms := syms.push sym
     else if seenSection && !inDataMapping then
       if let some insn := parseObjInsnLine? line then
-        insns := insns.push insn
+        if insn.mnemonic.isEmpty && !insns.isEmpty then
+          let last := insns.back!
+          if last.addr + last.byteLen == insn.addr then
+            insns := insns.pop.push {
+              last with
+              byteLen := last.byteLen + insn.byteLen
+              bytesHex := last.bytesHex ++ insn.bytesHex
+            }
+          else
+            insns := insns.push insn
+        else
+          insns := insns.push insn
   return (syms, insns)
 
 private def isPaddingInsn (arch : TargetArch) (insn : ObjInsn) : Bool :=
@@ -182,8 +210,8 @@ private def isPaddingInsn (arch : TargetArch) (insn : ObjInsn) : Bool :=
     m.startsWith "nopw" || m.startsWith "nopl" || m.startsWith "nopq" ||
     m == "int3" || m.startsWith "int3 " || m.startsWith "int3\t" ||
     h == "90" || h == "cc" || h == "6690" ||
-    h.startsWith "0f1f" || h.startsWith "660f1f" || h.startsWith "662e0f1f" ||
-    h.startsWith "6666"
+    h.startsWith "0f1f" || h.startsWith "2e0f1f" || h.startsWith "660f1f" ||
+    h.startsWith "662e0f1f" || h.startsWith "6666"
   | .arm64 =>
     m == "nop" || m.startsWith "nop " || m.startsWith "nop\t" ||
     h == "1f2003d5"
@@ -794,7 +822,7 @@ private def elabBinaryLayout (arch : TargetArch) (nameStx : TSyntax `ident)
       | .x64 => "LeanQbe.T.Amd64.BinaryLayout"
       | .arm64 => "LeanQbe.T.Arm64.BinaryLayout"
     throwError "missing '{layoutFn}' in environment; please add `import {modHint}`"
-  let (syms, insns) ← liftIO <| runObjdump binPath opts.sectionName
+  let (syms, insns) ← liftIO <| runObjdump arch binPath opts.sectionName
   let progE? ← progStx?.mapM fun stx => liftTermElabM do
     let e ← Term.elabTerm stx (some (mkConst progTyConst))
     Term.synthesizeSyntheticMVarsNoPostponing

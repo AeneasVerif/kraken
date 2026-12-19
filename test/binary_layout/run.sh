@@ -222,7 +222,7 @@ theorem ufAlignedSo_infix : ufProg.IsInfixAt (@_root_.Host.prog ufAlignedSoHost)
     ufCert.code_infix_of_prog ufAlignedSoHost (ufAlignedSoHost_prog.trans ufCert_code_eq.symm)
 
 section
-attribute [local instance] ufSoLayout ufSoHost
+attribute [local instance] ufSoHost
 
 theorem uf_so_find_correct
     (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
@@ -246,7 +246,7 @@ theorem uf_so_find_correct
             (s.regs.get64 Reg64.rsp -
               BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "find"))
             (LeanQbe.T.Amd64.UnionFind.compiled.bound "find" + 8) ⋆ R) st.data.dmem)
-      { data := s, pc := label "find" } :=
+      { data := s, pc := Kraken.Labels.label! "find" } :=
   LeanQbe.T.Amd64.UnionFind.find_x64_correct 0
     (by simp [List.IsInfixAt, ufSoHost_prog])
     ufSoHost_labelsUnique p x n rep hx s ra R hrdi hrsi hal hmem
@@ -275,7 +275,7 @@ theorem uf_so_union_correct
             (s.regs.get64 Reg64.rsp -
               BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "union"))
             (LeanQbe.T.Amd64.UnionFind.compiled.bound "union" + 8) ⋆ R) st.data.dmem)
-      { data := s, pc := label "union" } :=
+      { data := s, pc := Kraken.Labels.label! "union" } :=
   LeanQbe.T.Amd64.UnionFind.union_x64_correct 0
     (by simp [List.IsInfixAt, ufSoHost_prog])
     ufSoHost_labelsUnique p x y n rep hx hy s ra R hrdi hrsi hrdx hal hmem
@@ -283,7 +283,7 @@ theorem uf_so_union_correct
 end
 
 section
-attribute [local instance] ufAlignedSoLayout ufAlignedSoHost
+attribute [local instance] ufAlignedSoHost
 
 theorem uf_aligned_so_find_correct
     (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
@@ -307,7 +307,7 @@ theorem uf_aligned_so_find_correct
             (s.regs.get64 Reg64.rsp -
               BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "find"))
             (LeanQbe.T.Amd64.UnionFind.compiled.bound "find" + 8) ⋆ R) st.data.dmem)
-      { data := s, pc := label "find" } :=
+      { data := s, pc := Kraken.Labels.label! "find" } :=
   LeanQbe.T.Amd64.UnionFind.find_x64_correct 0
     ufAlignedSo_infix ufAlignedSo_labelsUnique p x n rep hx s ra R hrdi hrsi hal hmem
 
@@ -335,7 +335,7 @@ theorem uf_aligned_so_union_correct
             (s.regs.get64 Reg64.rsp -
               BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "union"))
             (LeanQbe.T.Amd64.UnionFind.compiled.bound "union" + 8) ⋆ R) st.data.dmem)
-      { data := s, pc := label "union" } :=
+      { data := s, pc := Kraken.Labels.label! "union" } :=
   LeanQbe.T.Amd64.UnionFind.union_x64_correct 0
     ufAlignedSo_infix ufAlignedSo_labelsUnique p x y n rep hx hy s ra R hrdi hrsi hrdx hal hmem
 
@@ -413,7 +413,7 @@ binary_layout_arm64! ufArmSo "$TMP_DIR/libuf_arm64.so" for ufArmProg
 theorem uf_arm_so_vma_nonzero : ufArmSoStart ≠ 0 := by decide
 
 section
-attribute [local instance] ufArmSoLayout ufArmSoHost
+attribute [local instance] ufArmSoHost
 
 theorem uf_arm_so_find_correct
     (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
@@ -437,7 +437,7 @@ theorem uf_arm_so_find_correct
             (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "find"))
             (LeanQbe.T.Arm64.UnionFind.compiled.bound "find") ⋆ R) st.data.dmem)
-      { data := s, pc := label "find" } :=
+      { data := s, pc := Kraken.Labels.label! "find" } :=
   LeanQbe.T.Arm64.UnionFind.find_arm64_correct 0
     (by simp [List.IsInfixAt, ufArmSoHost_prog])
     ufArmSoHost_labelsUnique p x n rep hx s ra R hx0 hx1 hx30 hsp hmem
@@ -466,7 +466,7 @@ theorem uf_arm_so_union_correct
             (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "union"))
             (LeanQbe.T.Arm64.UnionFind.compiled.bound "union") ⋆ R) st.data.dmem)
-      { data := s, pc := label "union" } :=
+      { data := s, pc := Kraken.Labels.label! "union" } :=
   LeanQbe.T.Arm64.UnionFind.union_arm64_correct 0
     (by simp [List.IsInfixAt, ufArmSoHost_prog])
     ufArmSoHost_labelsUnique p x y n rep hx hy s ra R hx0 hx1 hx2 hx30 hsp hmem
@@ -518,7 +518,7 @@ set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AriscaCert
 open LeanQbe.T.Examples.Arisca.Src.Module
-open Kraken
+open Kraken (Labels)
 
 private noncomputable abbrev ariscaProg : _root_.Program :=
   ariscaX64Cert.code
@@ -536,7 +536,7 @@ theorem ariscaSo_infix : ariscaProg.IsInfixAt (@Host.prog ariscaSoHost) 0 :=
   ariscaX64Cert.code_infix_of_prog ariscaSoHost ariscaSoHost_prog
 
 section
-attribute [local instance] ariscaSoLayout ariscaSoHost
+attribute [local instance] ariscaSoHost
 
 theorem ariscaSo_entry_eventually (Γ : Env) (hM : ModuleOk Γ ariscaModule)
     (hnoex : ∀ g ∈ ariscaModule.fns, InlNoExit Γ g)

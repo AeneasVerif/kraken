@@ -317,7 +317,7 @@ theorem ariscaFullX64So_infix :
   ariscaX64WasmFullCert.code_infix_of_prog ariscaFullX64SoHost ariscaFullX64SoHost_prog
 
 section
-attribute [local instance] ariscaFullX64SoLayout ariscaFullX64SoHost
+attribute [local instance] ariscaFullX64SoHost
 
 theorem ariscaFullX64So_linked_fnSpec
     {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
@@ -431,7 +431,7 @@ theorem ariscaFullArm64So_infix :
   ariscaArm64WasmFullCert.code_infix_of_prog ariscaFullArm64SoHost ariscaFullArm64SoHost_prog
 
 section
-attribute [local instance] ariscaFullArm64SoLayout ariscaFullArm64SoHost
+attribute [local instance] ariscaFullArm64SoHost
 
 theorem ariscaFullArm64So_linked_fnSpec
     {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}

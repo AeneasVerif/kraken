@@ -89,12 +89,19 @@ CANARY_FRONTIER: tuple[str, ...] = (
     "LeanQbeTest.T.KissatFidelityCompileGuardArm64",
     "LeanQbe.T.Examples.Kissat.Proofs.Vivify",
     "LeanQbe.T.Examples.Kissat.Proofs.Factor",
+    "LeanQbeTest.T.Std3GuardTest",
+    "LeanQbe.T.Examples.Cpc.Audit",
+    "LeanQbe.T.Examples.Crypto.ChaChaPoly.Cert",
 )
 
 CORE_TRIGGER_RE = re.compile(
-    r"^(?:Main(?:Arm64)?\.lean"
+    r"^(?:lean-toolchain"
+    r"|Main(?:Arm64)?\.lean"
     r"|LeanQbe/T/(?:IL|Target|Main[^/]*|Inline[^/]*|MainCertInline[^/]*)\.lean"
     r"|LeanQbe/T/Logic/.*\.lean"
+    r"|LeanQbe/T/Native/Std3GuardElab\.lean"
+    r"|scripts/AuditAxioms(?:IR)?\.lean"
+    r"|tier1/Bao1xNetlist/JitCecCore\.lean"
     r"|LeanQbe/T/(?:Amd64|Arm64)/Targ(?:Lemmas)?\.lean)$"
 )
 
