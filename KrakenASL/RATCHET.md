@@ -45,12 +45,12 @@ processors. QEMU evidence alone never justifies an override (plan decision 11.4)
 seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 
 Hardware column, for every class in scope (`translate/hw-diff.py`, `translate/README.md`): under
-QEMU, all 115 classes, seeds 1-3 x 1150 tests (10 per class), conditional branches both taken and
+QEMU, all 122 classes, seeds 1-3 x 1220 tests (10 per class), conditional branches both taken and
 not, `ADRP` on and off its own page: no disagreement. On a real processor: not yet run.
 
 ## Current state
 
-`inScope` (115 instruction classes; every operand form listed is proved sound and complete):
+`inScope` (122 instruction classes; every operand form listed is proved sound and complete):
 
 | Family | Kraken operations | Notes |
 |---|---|---|
@@ -74,6 +74,7 @@ not, `ADRP` on and off its own page: no disagreement. On a real processor: not y
 | Load and store, unscaled | `LDUR`, `STUR`, `LDURB`, `STURB`, `LDURH`, `STURH`, `LDURSB`, `LDURSH`, `LDURSW` | byte offsets `-256` to `255`; `SP` as base (aligned SP, else a fault in both) |
 | Load and store, register offset | `LDR`, `STR` with `.reg` | `UXTW`, `SXTW` (`W` index), `LSL`/`UXTX`, `SXTX` (`X` index); shift `#0` or the access size's log2; `SP` as base |
 | Load and store, byte/halfword/signed, immediate | `LDRB`, `STRB`, `LDRH`, `STRH`, `LDRSB`, `LDRSH`, `LDRSW` with `.imm` | unsigned offset (`0` to `4095 * size`, multiples of the size), pre- and post-index (`-256` to `255`); `SP` as base; a writeback transfer register that is also the base is excluded (below) |
+| Load and store, byte/halfword/signed, register offset | `LDRB`, `STRB`, `LDRH`, `STRH`, `LDRSB`, `LDRSH`, `LDRSW` with `.reg` | as `LDR`/`STR` (register offset), shift `#0` or the access size's log2; a byte access has only `#0`, which Kraken always prints, and assemblers then set `S` (the spec ignores it) |
 | Load, literal | `LDR`, `LDRSW` from a label (`Literal.addr`) | a label a multiple of 4 from the instruction, within `±1 MiB`; Kraken and the spec load from the label's address |
 
 Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: branch and
@@ -82,7 +83,7 @@ CONSTRAINED UNPREDICTABLE (`Instr.unpredictable`: a writeback whose base, not SP
 register, and a load pair with two equal destinations). For each of these that the encoder encodes,
 `unpredictable_justified` proves Kraken unsound (it completes where an allowed choice makes the spec
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
-Not yet in scope: byte, halfword and signed loads and stores with a register offset, pairs,
+Not yet in scope: pairs,
 `NOP`/`PRFM`, and everything Kraken has no syntax for. Kraken's `ldr x, =imm`
 (`Literal.pool`) is not one instruction (the assembler places the constant in a pool) and stays out
 of scope.

@@ -17,6 +17,7 @@ public import KrakenASL.Proofs.LdUr
 public import KrakenASL.Proofs.LdrStrReg
 public import KrakenASL.Proofs.LdrNarrow
 public import KrakenASL.Proofs.LdrLit
+public import KrakenASL.Proofs.LdrRegN
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
@@ -108,7 +109,8 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
   case LDRSB => exact Proofs.LdrNarrow.ldrsb_encode_iff _ _ val
   case LDRSH => exact Proofs.LdrNarrow.ldrsh_encode_iff _ _ val
   case LDRSW => exact Proofs.LdrNarrow.ldrsw_encode_iff _ _ val
-  all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
+  all_goals simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+    Instr.isEncodableRegN]
   all_goals (try split) <;> simp_all
 
 theorem encode_eq_nil_of_not_inScope (i : Instr) (h : i.inScope = false) (val : ConstExpr → Int64) :
@@ -228,14 +230,14 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case LDURSW => exact Proofs.LdUr.ldursw_matchesASL _ _
     case LDR => exact Proofs.LdrStrIdx.ldr_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.ldr_reg_matchesASL _ _ _ _) (fun _ ha => ha ▸ Proofs.LdrLit.ldr_lit_matchesASL _ _ _)
     case STR => exact Proofs.LdrStrIdx.str_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.str_reg_matchesASL _ _ _ _)
-    case LDRB => exact Proofs.LdrNarrow.ldrb_matchesASL _ _ hs h
-    case STRB => exact Proofs.LdrNarrow.strb_matchesASL _ _ hs h
-    case LDRH => exact Proofs.LdrNarrow.ldrh_matchesASL _ _ hs h
-    case STRH => exact Proofs.LdrNarrow.strh_matchesASL _ _ hs h
-    case LDRSB => exact Proofs.LdrNarrow.ldrsb_matchesASL _ _ hs h
-    case LDRSH => exact Proofs.LdrNarrow.ldrsh_matchesASL _ _ hs h
-    case LDRSW => exact Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h (fun _ ha => ha ▸ Proofs.LdrLit.ldrsw_lit_matchesASL _ _)
-    all_goals exact absurd hs (by simp [Instr.inScope])
+    case LDRB => exact Proofs.LdrNarrow.ldrb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrb_reg_matchesASL _ _ _)
+    case STRB => exact Proofs.LdrNarrow.strb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.strb_reg_matchesASL _ _ _)
+    case LDRH => exact Proofs.LdrNarrow.ldrh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrh_reg_matchesASL _ _ _)
+    case STRH => exact Proofs.LdrNarrow.strh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.strh_reg_matchesASL _ _ _)
+    case LDRSB => exact Proofs.LdrNarrow.ldrsb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsb_reg_matchesASL _ _ _)
+    case LDRSH => exact Proofs.LdrNarrow.ldrsh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsh_reg_matchesASL _ _ _)
+    case LDRSW => exact Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h (fun _ ha => ha ▸ Proofs.LdrLit.ldrsw_lit_matchesASL _ _) (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsw_reg_matchesASL _ _ _)
+    all_goals exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN])
 
 /-- What is in scope has an encoding, and nothing else does. -/
 theorem scope_encoded : ScopeEncoded := encode_ne_nil_iff
@@ -498,7 +500,9 @@ theorem ldrb_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
       Proofs.LdrNarrow.ldrb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first
+    | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable, AddrExpr.wback] at hu)
 
 theorem strb_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRB src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRB src a⟩ = true)
@@ -513,7 +517,9 @@ theorem strb_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
       Proofs.LdrNarrow.strb_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strb_undef src base c ix p e hov he _ (undefSt _ _)⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first
+    | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable, AddrExpr.wback] at hu)
 
 theorem ldrh_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .LDRH dst a⟩ = true) (hs : Instr.inScope ⟨.W32, .LDRH dst a⟩ = true)
@@ -528,7 +534,9 @@ theorem ldrh_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
       Proofs.LdrNarrow.ldrh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first
+    | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable, AddrExpr.wback] at hu)
 
 theorem strh_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRH src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRH src a⟩ = true)
@@ -543,7 +551,9 @@ theorem strh_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
       Proofs.LdrNarrow.strh_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strh_undef src base c ix p e hov he _ (undefSt _ _)⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first
+    | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable, AddrExpr.wback] at hu)
 
 theorem ldrsb_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSB dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSB dst a⟩ = true)
@@ -558,7 +568,9 @@ theorem ldrsb_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
       Proofs.LdrNarrow.ldrsb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first
+    | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable, AddrExpr.wback] at hu)
 
 theorem ldrsh_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSH dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSH dst a⟩ = true)
@@ -573,7 +585,9 @@ theorem ldrsh_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
       Proofs.LdrNarrow.ldrsh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first
+    | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable, AddrExpr.wback] at hu)
 
 theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
     (hu : Instr.unpredictable ⟨.W64, .LDRSW dst a⟩ = true) (hs : Instr.inScope ⟨.W64, .LDRSW dst a⟩ = true)
@@ -590,6 +604,7 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
       Proofs.LdrNarrow.ldrsw_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
     | exact absurd hs Bool.false_ne_true
+    | (simp [Instr.unpredictable, AddrExpr.wback] at hu; done)
     | (simp [Instr.unpredictable] at hu)
 
 /-- For each instruction of `Instr.unpredictable` the encoder encodes, Kraken completes from a
@@ -612,7 +627,7 @@ theorem unpredictable_justified : UnpredictableJustified := by
   case LDRSH => exact ldrsh_justified _ _ hu hs p e he hp
   case LDRSW => exact ldrsw_justified _ _ hu hs p e he hp
   all_goals first
-    | (simp [Instr.inScope] at hs; done)
+    | (simp [Instr.inScope, Instr.inScopeRegN] at hs; done)
     | (simp [Instr.unpredictable] at hu; done)
 
 /-- So no soundness theorem holds for them. -/

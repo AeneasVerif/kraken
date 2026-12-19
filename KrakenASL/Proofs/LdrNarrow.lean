@@ -1654,10 +1654,15 @@ theorem ldrb_encode_iff (dst : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr →
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · simp only [encode, Instr.inScope, Instr.isEncodable, Bool.true_and]
     exact immEnc_ne_nil ..
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+        Instr.isEncodableRegN, ldStRegNEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem ldrb_matchesASL (dst : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope ⟨.W32, .LDRB dst a⟩ = true)
-    (hx : Instr.excluded ⟨.W32, .LDRB dst a⟩ = false) : MatchesASL ⟨.W32, .LDRB dst a⟩ := by
+    (hx : Instr.excluded ⟨.W32, .LDRB dst a⟩ = false)
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨.W32, .LDRB dst a⟩) : MatchesASL ⟨.W32, .LDRB dst a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have hne : ix ≠ none → sameReg base dst = false := by
       intro hix
@@ -1666,7 +1671,7 @@ theorem ldrb_matchesASL (dst : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope 
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (ldrb_matches dst base c ix p e hne he).1,
       fun _ _ p e he => (ldrb_matches dst base c ix p e hne he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hreg _ _ rfl | exact absurd hs Bool.false_ne_true
 
 theorem kraken_strb [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Option Index) (p : Std.Rco Int64) (s : MachineData) (post : MachineState → Prop) :
@@ -1741,10 +1746,15 @@ theorem strb_encode_iff (src : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr →
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · simp only [encode, Instr.inScope, Instr.isEncodable, Bool.true_and]
     exact immEnc_ne_nil ..
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+        Instr.isEncodableRegN, ldStRegNEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem strb_matchesASL (src : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope ⟨.W32, .STRB src a⟩ = true)
-    (hx : Instr.excluded ⟨.W32, .STRB src a⟩ = false) : MatchesASL ⟨.W32, .STRB src a⟩ := by
+    (hx : Instr.excluded ⟨.W32, .STRB src a⟩ = false)
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨.W32, .STRB src a⟩) : MatchesASL ⟨.W32, .STRB src a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have hne : ix ≠ none → sameReg base src = false := by
       intro hix
@@ -1753,7 +1763,7 @@ theorem strb_matchesASL (src : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope 
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (strb_matches src base c ix p e hne he).1,
       fun _ _ p e he => (strb_matches src base c ix p e hne he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hreg _ _ rfl | exact absurd hs Bool.false_ne_true
 
 theorem kraken_ldrh [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Option Index) (p : Std.Rco Int64) (s : MachineData) (post : MachineState → Prop) :
@@ -1827,10 +1837,15 @@ theorem ldrh_encode_iff (dst : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr →
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · simp only [encode, Instr.inScope, Instr.isEncodable, Bool.true_and]
     exact immEnc_ne_nil ..
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+        Instr.isEncodableRegN, ldStRegNEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem ldrh_matchesASL (dst : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope ⟨.W32, .LDRH dst a⟩ = true)
-    (hx : Instr.excluded ⟨.W32, .LDRH dst a⟩ = false) : MatchesASL ⟨.W32, .LDRH dst a⟩ := by
+    (hx : Instr.excluded ⟨.W32, .LDRH dst a⟩ = false)
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨.W32, .LDRH dst a⟩) : MatchesASL ⟨.W32, .LDRH dst a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have hne : ix ≠ none → sameReg base dst = false := by
       intro hix
@@ -1839,7 +1854,7 @@ theorem ldrh_matchesASL (dst : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope 
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (ldrh_matches dst base c ix p e hne he).1,
       fun _ _ p e he => (ldrh_matches dst base c ix p e hne he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hreg _ _ rfl | exact absurd hs Bool.false_ne_true
 
 theorem kraken_strh [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Option Index) (p : Std.Rco Int64) (s : MachineData) (post : MachineState → Prop) :
@@ -1914,10 +1929,15 @@ theorem strh_encode_iff (src : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr →
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · simp only [encode, Instr.inScope, Instr.isEncodable, Bool.true_and]
     exact immEnc_ne_nil ..
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+        Instr.isEncodableRegN, ldStRegNEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem strh_matchesASL (src : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope ⟨.W32, .STRH src a⟩ = true)
-    (hx : Instr.excluded ⟨.W32, .STRH src a⟩ = false) : MatchesASL ⟨.W32, .STRH src a⟩ := by
+    (hx : Instr.excluded ⟨.W32, .STRH src a⟩ = false)
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨.W32, .STRH src a⟩) : MatchesASL ⟨.W32, .STRH src a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have hne : ix ≠ none → sameReg base src = false := by
       intro hix
@@ -1926,7 +1946,7 @@ theorem strh_matchesASL (src : RegOrZr .W32) (a : AddrExpr) (hs : Instr.inScope 
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (strh_matches src base c ix p e hne he).1,
       fun _ _ p e he => (strh_matches src base c ix p e hne he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hreg _ _ rfl | exact absurd hs Bool.false_ne_true
 
 theorem kraken_ldrsb [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Option Index) (p : Std.Rco Int64) (s : MachineData) (post : MachineState → Prop) :
@@ -2000,10 +2020,15 @@ theorem ldrsb_encode_iff {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (val : 
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · simp only [encode, Instr.inScope, Instr.isEncodable, Bool.true_and]
     exact immEnc_ne_nil ..
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+        Instr.isEncodableRegN, ldStRegNEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem ldrsb_matchesASL {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (hs : Instr.inScope ⟨w, .LDRSB dst a⟩ = true)
-    (hx : Instr.excluded ⟨w, .LDRSB dst a⟩ = false) : MatchesASL ⟨w, .LDRSB dst a⟩ := by
+    (hx : Instr.excluded ⟨w, .LDRSB dst a⟩ = false)
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨w, .LDRSB dst a⟩) : MatchesASL ⟨w, .LDRSB dst a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have hne : ix ≠ none → sameReg base dst = false := by
       intro hix
@@ -2012,7 +2037,7 @@ theorem ldrsb_matchesASL {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (hs : I
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (ldrsb_matches dst base c ix p e hne he).1,
       fun _ _ p e he => (ldrsb_matches dst base c ix p e hne he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hreg _ _ rfl | exact absurd hs Bool.false_ne_true
 
 theorem kraken_ldrsh [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Option Index) (p : Std.Rco Int64) (s : MachineData) (post : MachineState → Prop) :
@@ -2086,10 +2111,15 @@ theorem ldrsh_encode_iff {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (val : 
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · simp only [encode, Instr.inScope, Instr.isEncodable, Bool.true_and]
     exact immEnc_ne_nil ..
-  all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+  all_goals first
+    | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
+    | (simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+        Instr.isEncodableRegN, ldStRegNEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem ldrsh_matchesASL {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (hs : Instr.inScope ⟨w, .LDRSH dst a⟩ = true)
-    (hx : Instr.excluded ⟨w, .LDRSH dst a⟩ = false) : MatchesASL ⟨w, .LDRSH dst a⟩ := by
+    (hx : Instr.excluded ⟨w, .LDRSH dst a⟩ = false)
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨w, .LDRSH dst a⟩) : MatchesASL ⟨w, .LDRSH dst a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have hne : ix ≠ none → sameReg base dst = false := by
       intro hix
@@ -2098,7 +2128,7 @@ theorem ldrsh_matchesASL {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (hs : I
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (ldrsh_matches dst base c ix p e hne he).1,
       fun _ _ p e he => (ldrsh_matches dst base c ix p e hne he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
+  all_goals first | exact hreg _ _ rfl | exact absurd hs Bool.false_ne_true
 
 theorem kraken_ldrsw [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Option Index) (p : Std.Rco Int64) (s : MachineData) (post : MachineState → Prop) :
@@ -2176,10 +2206,14 @@ theorem ldrsw_encode_iff (dst : RegOrZr .W64) (a : AddrOrLit) (val : ConstExpr �
     | exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
     | (simp only [encode, Instr.inScope, Instr.isEncodable, litEnc, Bool.true_and]
        split <;> simp_all)
+    | (simp only [encode, encodeRegN, Instr.inScope, Instr.inScopeRegN, Instr.isEncodable,
+        Instr.isEncodableRegN, ldStRegNEnc, Bool.true_and]
+       split <;> simp_all)
 
 theorem ldrsw_matchesASL (dst : RegOrZr .W64) (a : AddrOrLit) (hs : Instr.inScope ⟨.W64, .LDRSW dst a⟩ = true)
     (hx : Instr.excluded ⟨.W64, .LDRSW dst a⟩ = false)
-    (hlit : ∀ l, a = .lit (.addr l) → MatchesASL ⟨.W64, .LDRSW dst a⟩) : MatchesASL ⟨.W64, .LDRSW dst a⟩ := by
+    (hlit : ∀ l, a = .lit (.addr l) → MatchesASL ⟨.W64, .LDRSW dst a⟩)
+    (hreg : ∀ base er, a = .addr ⟨base, .reg er⟩ → MatchesASL ⟨.W64, .LDRSW dst a⟩) : MatchesASL ⟨.W64, .LDRSW dst a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩ | (⟨l⟩ | e)
   · have hne : ix ≠ none → sameReg base dst = false := by
       intro hix
@@ -2188,6 +2222,6 @@ theorem ldrsw_matchesASL (dst : RegOrZr .W64) (a : AddrOrLit) (hs : Instr.inScop
       | some ix => simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (ldrsw_matches dst base c ix p e hne he).1,
       fun _ _ p e he => (ldrsw_matches dst base c ix p e hne he).2⟩
-  all_goals first | exact hlit _ rfl | exact absurd hs Bool.false_ne_true
+  all_goals first | exact hlit _ rfl | exact hreg _ _ rfl | exact absurd hs Bool.false_ne_true
 
 end KrakenASL.Proofs.LdrNarrow

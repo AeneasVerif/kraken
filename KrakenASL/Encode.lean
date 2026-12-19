@@ -472,6 +472,49 @@ def litEnc (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (val : ConstExpr → Int
     [⟨cls, litWord opc (offsetField 19 (branchOffset val (.label l))) rt⟩]
   else []
 
+/-- The `S` bit of an index shift for a byte, halfword or word access of `mw` (register offset). A
+byte access has only the shift `#0`, which Kraken always prints and assemblers then encode with `S`
+set (the spec ignores `S` there); otherwise as `memShiftS`. -/
+def narrowShiftS (mw : MemWidth) (a : MemExtendAmount) : Option (BitVec 1) :=
+  match mw with
+  | .W8 => match a with
+    | .E0 => some 1
+    | _ => none
+  | _ => memShiftS mw a
+
+/-- A register index an assembler accepts for a byte, halfword or word access of `mw`. -/
+def narrowRegFits (mw : MemWidth) (er : MemExtRegExpr) : Bool :=
+  (narrowShiftS mw er.ext.amount).isSome && decide (er.reg.w = er.ext.type.regWidth)
+
+/-- The encoding of a byte, halfword or sign-extending load or store (register offset) of `mw`, if
+the index fits. -/
+def ldStRegNEnc (mw : MemWidth) (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (base : RegOrSp .W64)
+    (er : MemExtRegExpr) : List Enc :=
+  if narrowRegFits mw er then
+    [⟨cls, ldStRegWord mw.sizeField opc (zrField er.reg.reg) er.ext.type.option
+      ((narrowShiftS mw er.ext.amount).getD 0) (regField base) rt⟩]
+  else []
+
+/-- The byte, halfword and sign-extending loads and stores (register offset) in the encoder's
+scope (part of `Instr.inScope`). -/
+def _root_.Instr.inScopeRegN (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .LDRB _ ⟨_, .reg _⟩⟩ | ⟨_, .STRB _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRH _ ⟨_, .reg _⟩⟩ => true
+  | ⟨_, .STRH _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .reg _⟩⟩ => true
+  | ⟨_, .LDRSW _ (.addr ⟨_, .reg _⟩)⟩ => true
+  | _ => false
+
+/-- An assembler accepts the index of a byte, halfword or sign-extending load or store (register
+offset) (part of `Instr.isEncodable`). -/
+def _root_.Instr.isEncodableRegN (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .LDRB _ ⟨_, .reg er⟩⟩ | ⟨_, .STRB _ ⟨_, .reg er⟩⟩ | ⟨_, .LDRSB _ ⟨_, .reg er⟩⟩ =>
+    narrowRegFits .W8 er
+  | ⟨_, .LDRH _ ⟨_, .reg er⟩⟩ | ⟨_, .STRH _ ⟨_, .reg er⟩⟩ | ⟨_, .LDRSH _ ⟨_, .reg er⟩⟩ =>
+    narrowRegFits .W16 er
+  | ⟨_, .LDRSW _ (.addr ⟨_, .reg er⟩)⟩ => narrowRegFits .W32 er
+  | _ => false
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -509,7 +552,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .STRH _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .imm _⟩⟩ => true
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm _⟩)⟩ => true
   | ⟨_, .LDR _ (.lit (.addr _))⟩ | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => true
-  | _ => false
+  | i => i.inScopeRegN
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
 def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
@@ -558,7 +601,22 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm ⟨c, ix⟩⟩)⟩ => ldStImmFits .W32 ix (val c)
   | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ =>
     offsetFits 19 (branchOffset val (.label l))
-  | _ => false
+  | i => i.isEncodableRegN
+
+/-- The encodings of a byte, halfword or sign-extending load or store (register offset); kept out
+of `encode`'s match so that case splits on it stay small. -/
+def encodeRegN : Instr → List Enc
+  | ⟨_, .LDRB dst ⟨base, .reg er⟩⟩ => ldStRegNEnc .W8 .instr_ldrb_reg 1 (zrField dst) base er
+  | ⟨_, .STRB src ⟨base, .reg er⟩⟩ => ldStRegNEnc .W8 .instr_strb_reg 0 (zrField src) base er
+  | ⟨_, .LDRH dst ⟨base, .reg er⟩⟩ => ldStRegNEnc .W16 .instr_ldrh_reg 1 (zrField dst) base er
+  | ⟨_, .STRH src ⟨base, .reg er⟩⟩ => ldStRegNEnc .W16 .instr_strh_reg 0 (zrField src) base er
+  | ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ =>
+    ldStRegNEnc .W8 .instr_ldrsb_reg (sxOpc w) (zrField dst) base er
+  | ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ =>
+    ldStRegNEnc .W16 .instr_ldrsh_reg (sxOpc w) (zrField dst) base er
+  | ⟨_, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ =>
+    ldStRegNEnc .W32 .instr_ldrsw_reg 2 (zrField dst) base er
+  | _ => []
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
 def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
@@ -774,7 +832,7 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       .instr_ldrsw_imm_iclass_post_index 2 (zrField dst) base ix (val c)
   | ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldr_lit_gen (litOpc w) (zrField dst) val l
   | ⟨_, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldrsw_lit 2 (zrField dst) val l
-  | _ => []
+  | i => encodeRegN i
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
 entries); `Proofs/Decode.lean` checks this list against `encode` (`encode_classes`), and
@@ -811,6 +869,8 @@ def encoderClasses : List String :=
     "instr_ldrsb_imm_iclass_post_index", "instr_ldrsh_imm_iclass_unsigned_offset",
     "instr_ldrsh_imm_iclass_pre_index", "instr_ldrsh_imm_iclass_post_index",
     "instr_ldrsw_imm_iclass_unsigned_offset", "instr_ldrsw_imm_iclass_pre_index",
-    "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit"]
+    "instr_ldrsw_imm_iclass_post_index", "instr_ldr_lit_gen", "instr_ldrsw_lit",
+    "instr_ldrb_reg", "instr_strb_reg", "instr_ldrh_reg", "instr_strh_reg", "instr_ldrsb_reg",
+    "instr_ldrsh_reg", "instr_ldrsw_reg"]
 
 end KrakenASL

@@ -211,7 +211,7 @@ def hwLowGen : Nat := 0x08000000
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 115
+  let k ← rnd 122
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -453,6 +453,30 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     let l : LitAddrExpr := ⟨labelAt (pc + Int64.ofInt off)⟩
     if k == 113 then return ⟨w, .LDR (← rndRegOrZr w) (.lit (.addr l))⟩
     else return ⟨.W64, .LDRSW (← rndRegOrZr .W64) (.lit (.addr l))⟩
+  | 115 | 116 | 117 | 118 | 119 | 120 | 121 =>
+    -- Byte, halfword and sign-extending, register offset: any extension (with the index register
+    -- width assemblers require), a shift of 0 or the access size's log2 (bytes have only 0), or
+    -- (rarely) another shift, which has no encoding.
+    let t : MemExtendType := match ← rnd 4 with
+      | 0 => .UXTW | 1 => .SXTW | 2 => .UXTX | _ => .SXTX
+    let r ← rnd 8
+    let amt : MemExtendAmount := match k with
+      | 115 | 116 | 119 => if r == 0 then .E1 else .E0
+      | 121 => match r with | 0 => .E1 | 1 | 2 | 3 => .E0 | _ => .E2
+      | _ => match r with | 0 => .E2 | 1 | 2 | 3 => .E0 | _ => .E1
+    let rw := t.regWidth
+    let base ← rndRegOrSp .W64
+    let rr ← rndRegOrZr rw
+    let rr := if sameReg base rr then RegOrZr.low .XZR rw else rr
+    let a : AddrExpr := ⟨base, .reg ⟨⟨rw, rr⟩, ⟨t, amt⟩⟩⟩
+    match k with
+    | 115 => return ⟨.W32, .LDRB (← rndRegOrZr .W32) a⟩
+    | 116 => return ⟨.W32, .STRB (← rndRegOrZr .W32) a⟩
+    | 117 => return ⟨.W32, .LDRH (← rndRegOrZr .W32) a⟩
+    | 118 => return ⟨.W32, .STRH (← rndRegOrZr .W32) a⟩
+    | 119 => return ⟨w, .LDRSB (← rndRegOrZr w) a⟩
+    | 120 => return ⟨w, .LDRSH (← rndRegOrZr w) a⟩
+    | _ => return ⟨.W64, .LDRSW (← rndRegOrZr .W64) (.addr a)⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -576,6 +600,9 @@ def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
 /-- The base and index of a load or store with a register offset. -/
 def ldstReg? : Instr → Option (RegOrSp .W64 × MemExtRegExpr)
   | ⟨_, .LDR _ (.addr ⟨b, .reg er⟩)⟩ | ⟨_, .STR _ ⟨b, .reg er⟩⟩ => some (b, er)
+  | ⟨_, .LDRB _ ⟨b, .reg er⟩⟩ | ⟨_, .STRB _ ⟨b, .reg er⟩⟩ | ⟨_, .LDRH _ ⟨b, .reg er⟩⟩ => some (b, er)
+  | ⟨_, .STRH _ ⟨b, .reg er⟩⟩ | ⟨_, .LDRSB _ ⟨b, .reg er⟩⟩ | ⟨_, .LDRSH _ ⟨b, .reg er⟩⟩ => some (b, er)
+  | ⟨_, .LDRSW _ (.addr ⟨b, .reg er⟩)⟩ => some (b, er)
   | _ => none
 
 /-- For a load or store, sets the base register so that the address is in or next to the data
@@ -765,9 +792,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 115 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 122 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 115) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 122) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1
