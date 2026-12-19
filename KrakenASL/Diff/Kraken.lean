@@ -27,7 +27,8 @@ address in a window the harness can map (`rndHwTest`).
 
 `lake exe kraken_asl_diff asm SEED COUNT` prints random instructions as Kraken's printer writes
 them, each with its address and the encoder's word, for `translate/check-encodings.py`, which
-assembles the text with GNU as and clang and compares the words.
+assembles the text with GNU as and clang and compares the words. After the `COUNT` random ones it
+prints, with encodings, every prefetch operation in both `PRFM` forms (36 more lines).
 
 This is a test, not a proof: two oracle choices can miss a value that happens to agree under both.
 -/
@@ -209,6 +210,11 @@ def pickOther {w} (b : RegOrSp .W64) (r : RegOrZr w) : RegOrZr w :=
   match xregs.toList.find? (fun x => !sameReg b (RegOrZr.low (.reg x) w) && r.base != .reg x) with
   | some x => .low (.reg x) w
   | none => .low .XZR w
+
+/-- Every prefetch operation Kraken has. -/
+def prefetchOps : Array PrefetchOp := #[.pldl1keep, .pldl1strm, .pldl2keep, .pldl2strm, .pldl3keep,
+  .pldl3strm, .plil1keep, .plil1strm, .plil2keep, .plil2strm, .plil3keep, .plil3strm, .pstl1keep,
+  .pstl1strm, .pstl2keep, .pstl2strm, .pstl3keep, .pstl3strm]
 
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Each case `k` is one class of
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
@@ -480,10 +486,7 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     -- cannot hold), or register offset as for an 8-byte load. The base is any register; a prefetch
     -- reads nothing, so the address need not be mapped, and SP is misaligned one time in 4 (normal
     -- mode only).
-    let ops : Array PrefetchOp := #[.pldl1keep, .pldl1strm, .pldl2keep, .pldl2strm, .pldl3keep,
-      .pldl3strm, .plil1keep, .plil1strm, .plil2keep, .plil2strm, .plil3keep, .plil3strm, .pstl1keep,
-      .pstl1strm, .pstl2keep, .pstl2strm, .pstl3keep, .pstl3strm]
-    let op := ops.getD (← rnd 18) .pldl1keep
+    let op := prefetchOps.getD (← rnd prefetchOps.size) .pldl1keep
     let base ← rndRegOrSp .W64
     if k == 122 then
       let kind ← rnd 8
@@ -855,6 +858,19 @@ def jsonComps (r : Result) : String :=
   | .fault w => "{\"fault\":" ++ jsonStr w ++ "}"
   | .specFail w => "{\"specFail\":" ++ jsonStr (w.replace "\"" "'") ++ "}"
 
+/-- The `asm` mode's line for `i` at `pc`: its address, Kraken's printed text, the encoder's word
+(or none) and class, and whether it is excluded. An excluded target is read differently by
+assemblers (`ASL_FINDINGS.md`, finding 16): the checker reports it apart and does not fail on it. -/
+def asmLine (pc : Int64) (i : Instr) : String :=
+  let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
+  let (word, cls) := match encode i (·.interp! p) with
+    | [e] => (s!"{e.word.toNat}", jsonStr e.cls.name)
+    | [] => ("null", "null")
+    | _ => ("\"many\"", "null")
+  let text := Kraken.AArch64.Print.instr i
+  "{" ++ s!"\"pc\":{pc.toBitVec.toNat},\"asm\":{jsonStr text}," ++
+    s!"\"word\":{word},\"cls\":{cls},\"excluded\":{i.excluded}" ++ "}"
+
 end KrakenASL.Diff
 
 open KrakenASL KrakenASL.Diff in
@@ -877,16 +893,30 @@ public def main (args : List String) : IO UInt32 := do
         return (pc, i)).run g
       g := g'
       let (pc, i) := v
-      let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
-      let (word, cls) := match encode i (·.interp! p) with
-        | [e] => (s!"{e.word.toNat}", jsonStr e.cls.name)
-        | [] => ("null", "null")
-        | _ => ("\"many\"", "null")
-      let text := Kraken.AArch64.Print.instr i
-      -- An excluded target is read differently by assemblers (`ASL_FINDINGS.md`, finding 16): the
-      -- checker reports it apart and does not fail on it.
-      IO.println ("{" ++ s!"\"pc\":{pc.toBitVec.toNat},\"asm\":{jsonStr text}," ++
-        s!"\"word\":{word},\"cls\":{cls},\"excluded\":{i.excluded}" ++ "}")
+      IO.println (asmLine pc i)
+    -- Then every prefetch operation in both forms (unsigned and register offset), each with an
+    -- encoding, so that every seed compares every operation's `Rt` field with the assemblers. The
+    -- proofs cannot catch a wrong one: the spec makes every allocated prefetch operation a no-op.
+    -- The rest of each instruction is random; a draw without an encoding is retried.
+    for op in prefetchOps do
+      for k in ([122, 123] : List Nat) do
+        let mut found := false
+        let mut tries := 0
+        while !found && tries < 100 do
+          tries := tries + 1
+          let (v, g') := (do
+            let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
+            let i ← rndInstr pc k
+            return (pc, i)).run g
+          g := g'
+          let (pc, i) := v
+          let i : Instr := match i with
+            | ⟨_, .PRFM _ a⟩ => ⟨.W64, .PRFM op a⟩
+            | i => i
+          let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
+          if (encode i (·.interp! p)).length == 1 then
+            found := true
+            IO.println (asmLine pc i)
     return 0
   let mut n := 0
   let mut bad := 0
