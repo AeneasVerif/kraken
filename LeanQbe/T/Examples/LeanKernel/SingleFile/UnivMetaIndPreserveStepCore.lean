@@ -29,13 +29,13 @@ pure CIC meta-theory invariants across EVERY safe declaration step (`ax`, `thm`,
 - **Regime B (`SfMetaIndState (fun _ => True)`, `VBudget.top`, `0` `Sort 8` ceiling):**
   Preserves **verbatim** `SfMetaIndState (fun _ => True)` / `SfZeroAlgMetaInput (fun _ => True)`
   at EVERY single step over any `Hsem : SemHierarchy (fun _ => True)`.
-- **Master Projections:**
-  - `SfMetaIndState.to_whnfRecLinked`: ALL `16/16` fields of `WhnfRecCicRulesCastBLinked` from
-    `SfMetaIndState` + minimal 5-field `CrMetaBase` + `NoZeroIndexOneCtor` (ZERO `hKLink`, ZERO
+- **Master Projections (in `SingleFile/UnivMetaIndPreserveStep`):**
+  - `sfMetaIndState_to_whnfRecLinked`: ALL `16/16` fields of `WhnfRecCicRulesCastBLinked` from
+    `SfMetaIndState` + minimal 4-field `CrMetaBase` + `NoZeroIndexOneCtor` (ZERO `hKLink`, ZERO
     `hNoEtaEnv`, ZERO `NoMultiFieldStruct`),
-  - `SfMetaIndState.to_sfZeroAlgMetaInput`: 100% of verbatim `SfZeroAlgMetaInput` at `oc = False`,
-  - `SfMetaIndState.to_tcSoundOpsBCast_bounded8` & `SfMetaIndState.to_tcSoundOpsBCast_unbounded`:
-    direct snap-in to `UnivTcZeroAlgTop.sfZeroAlg_tcSoundOpsBCast_of_compiled`.
+  - `sfMetaIndState_to_sfZeroAlgMetaInput`: 100% of verbatim `SfZeroAlgMetaInput` at `oc = False`,
+  - `sfMetaIndState_to_tcSoundOpsBCast`: direct snap-in to
+    `UnivTcZeroAlgTop.sfZeroAlg_tcSoundOpsBCast_of_compiled` (both Regime A & Regime B).
 -/
 
 set_option autoImplicit false

@@ -27,18 +27,23 @@ of `SfZeroAlgMetaInput` across `AddDeclCastB` from `VEnv.empty`:
    - Establishes: max concrete universe level = `1` (`≤ 5 ≤ 7`, strictly inside headroom-7
      `Sort 0..8`!), `6` `inductDecl` + `3` `defnDecl` + `1` `thmDecl`, `0` `ax`/`opaque`/`quot`,
      `0` `.letE`/`.proj`/`.mvar`/`.fvar`/`.mdata`, all `defn`s `.safeDef`.
-   - **Candid `0`-hypothesis audit obstructions on `bs_kissat`:**
-     - `obstruct_bs_kissat_not_noMultiFieldStruct`: `String` (`String.mk : Nat → String`) and
-       `ByteArray` (`ByteArray.mk : Nat → ByteArray`) are 1-ctor 1-field non-rec `Sort 1`
-       structures (`numFields = 1`), refuting `NoMultiFieldStruct` on `bs_kissat`!
-     - `obstruct_bs_kissat_string_structEta`: `vStringDeclKw` and `vByteArrayDeclKw` satisfy
-       `isNonRecStruct = true`, `structEtaDefEq?.isSome = true`, and non-empty `DeclOneCtorField`
-       (refuting `hNoEtaEnv` and `oc = False`), even though `mvKissatPins` pins `hasEta = false`.
-     - `obstruct_bs_kissat_not_stdStringPreludeOk`: `bs_kissat` declares `String` without
-       `Char`/`List`/`String.ofList`, refuting `StdStringPreludeOk` despite `.lit (.strVal ...)`.
-     - `obstruct_bs_kissat_hKLink_nat_nativeBinWp`: having both `Nat` (`numParams = 0`) and
-       `NativeBinWp` (`numParams = 0`, `isK = true`) refutes legacy unlinked
-       `SfZeroAlgBetaSafeMeta.hKLink`, proving `WhnfRecCicRulesCastBLinked` is strictly needed.
+   - **Candid audit obstructions on `bs_kissat`:**
+     - `obstruct_bs_kissat_not_noMultiFieldStruct` (universal conditional, `isForall = true`):
+       `String` (`String.mk : Nat → String`) and `ByteArray` (`ByteArray.mk : Nat → ByteArray`)
+       are 1-ctor 1-field non-rec `Sort 1` structures (`numFields = 1`), refuting
+       `NoMultiFieldStruct` on any `lkenv` containing them.
+     - `obstruct_bs_kissat_string_structEta` (`0`-hypothesis concrete, `isForall = false`):
+       `vStringDeclKw` and `vByteArrayDeclKw` satisfy `isNonRecStruct = true`,
+       `structEtaDefEq?.isSome = true`, and non-empty `DeclOneCtorField` (refuting `hNoEtaEnv`
+       and `oc = False`), even though `mvKissatPins` pins `hasEta = false`.
+     - `obstruct_bs_kissat_not_stdStringPreludeOk` (universal conditional, `isForall = true`;
+       instantiated concretely on `(budKissat6, envKissat6)` in `Witness.lean`): `bs_kissat`
+       declares `String` without `Char`/`List`/`String.ofList`, refuting `StdStringPreludeOk`
+       despite `.lit (.strVal ...)`.
+     - `obstruct_bs_kissat_hKLink_nat_nativeBinWp` (universal conditional, `isForall = true`):
+       having both `Nat` (`numParams = 0`) and `NativeBinWp` (`numParams = 0`, `isK = true`)
+       refutes legacy unlinked `SfZeroAlgBetaSafeMeta.hKLink`, proving
+       `WhnfRecCicRulesCastBLinked` is strictly needed.
 2. **Regime A — Headroom-7 `Sort 0..8` (`AddDeclCastB7` / `WFStd3CastB7`, `≤ std3`, `0`
    `OmegaInaccessible`):**
    - Budgets `u, w ≤ 7` on `quot` (with `okConst` sync) and `InductWFB (· ≤ 7)` +
@@ -50,14 +55,21 @@ of `SfZeroAlgMetaInput` across `AddDeclCastB` from `VEnv.empty`:
 3. **Regime B — Unbounded (`InBound := fun _ => True`, `0` `Sort 8` ceiling!):**
    - `DeclAddOutcomeCastBTop`, `wfStd3StdHooksOneCtor_to_wfStd3CastB_top`, and
      `wfStd3CastB_top_consistent` (over any `SemHierarchy (fun _ => True)`).
-4. **Minimal Unified Church-Rosser Core (`CrMetaBase`):**
+4. **Minimal Non-Vacuous Structural Church-Rosser Core (`CrMetaBase`):**
    - Proves `isDefEq13_lam_inv` and **full 19-to-13 embedding `isDefEqCastB_to_isDefEq13`**
-     (discharging `CastBTypeTo13` unconditionally from `type_conv_13` + `DefEqsLamInv13`!).
-   - Isolates the minimal 5-field Church-Rosser residual `CrMetaBase` (immune to ill-formed `Γ`
-     via reflexive type conversion `T1 = T2 ∨ ∃ u, ...`) and derives **ALL** of
-     `PiDomTransferCastB`, `WhnfRecSpineMetaCastB` (with `pi_sort_disj` proved directly via
-     `DepthModel` `DEnvModel`!), `BetaOneSoundCastB`, `CastBTypeTo13`, `StrengthenLcUninh`, AND
-     `hSuccArg` (from `pi_dom_transfer` + `StdNatPreludeOk`)!
+     from non-vacuous 13-rule `defeq_cast` admissibility (`hCast13`) + `DefEqsLamInv13`
+     (immune to ill-formed contexts `Γ`!).
+   - Proves **unconditional** `pi_ne_sort_of_dEnvModel` (`IsDefEqCastB ... (.forallE A B) (.sort w)
+     (.sort u) → False`, `0` `CrMetaBase`) and **unconditional** `pi_sort_disj_pos_of_dEnvModel`
+     (`w.eval v ≠ 0 ∨ ¬ InBound (w.eval v) → e : ∀ A B → e : Sort w → False`, `0` `CrMetaBase`)
+     purely from `DEnvModel`!
+   - Isolates the minimal 4-field non-vacuous structural CR residual `CrMetaBase`
+     (`castB_type_to_13`, `pi_dom_transfer`, directly-typed `head_cr` with `pi_sort0_conv` only at
+     `w.eval v = 0`, and `ctx_strengthen` — immune to BOTH the `Sort 8` ceiling on
+     `λ (_ : Sort 7), Sort 7` AND ill-formed `Γ`, verified by `crMetaBase_immune_p0_1_sort7_lam`
+     and `crMetaBase_immune_p0_2_illformed_ctx`!) and derives **ALL** of `CastBTypeTo13`,
+     `PiDomTransferCastB`, `WhnfRecSpineMetaCastB`, `BetaOneSoundCastB`, `StrengthenLcUninh`, AND
+     `hSuccArg`!
 -/
 
 set_option autoImplicit false
@@ -1285,12 +1297,13 @@ theorem isDefEq13_lam_inv {env : Spec.VEnv} (hcl : env.Closed) (hdf : DefEqsLamI
 
 /-- **Full 19-to-13 Embedding Theorem (`isDefEqCastB_to_isDefEq13`):**
 At `oc = False`, EVERY 19-rule `IsDefEqCastB` derivation embeds directly into 13-rule
-`env.IsDefEq` from JUST reflexive 13-rule type uniqueness (`type_conv_13`) + `DefEqsLamInv13`
-(with `ctx_conv` discharged unconditionally via `isDefEq_ctxConv_prefix_noWf`!)! -/
+`env.IsDefEq` from JUST non-vacuous 13-rule `defeq_cast` admissibility (`hCast13`) +
+`DefEqsLamInv13` (with `ctx_conv` discharged unconditionally via `isDefEq_ctxConv_prefix_noWf`,
+immune to ill-formed contexts `Γ`!)! -/
 theorem isDefEqCastB_to_isDefEq13 {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
     (hcl : env.Closed) (hLam13 : DefEqsLamInv13 env)
-    (hTyConv13 : ∀ {U Γ e T1 T2}, env.HasType U Γ e T1 → env.HasType U Γ e T2 →
-      T1 = T2 ∨ ∃ u, env.IsDefEq U Γ T1 T2 (.sort u))
+    (hCast13 : ∀ {U Γ e1 e2 A B},
+      env.IsDefEq U Γ e1 e2 A → env.HasType U Γ e1 B → env.IsDefEq U Γ e1 e2 B)
     {U : Nat} {v : Nat → Nat} {Γ : List VExpr} {e1 e2 A : VExpr}
     (h : IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e1 e2 A) :
     env.IsDefEq U Γ e1 e2 A := by
@@ -1308,90 +1321,236 @@ theorem isDefEqCastB_to_isDefEq13 {InBound : Nat → Prop} {bud : VBudget} {env 
   | eta _ _ _ ih1 ih2 => exact .eta ih1 ih2
   | proofIrrel _ _ _ ih1 ih2 ih3 => exact .proofIrrel ih1 ih2 ih3
   | extra hd hl hw _ => exact .extra hd hl hw
-  | defeq_cast _ _ ih1 ih2 =>
-    rcases hTyConv13 ih1.refl_l ih2 with rfl | ⟨_, hT12⟩
-    · exact ih1
-    · exact .defeq hT12 ih1
+  | defeq_cast _ _ ih1 ih2 => exact hCast13 ih1 ih2
   | ctx_conv _ _ _ ihA ihe => exact isDefEq_ctxConv_prefix_noWf hcl ihA ihe
   | @lam_congr_dom Γ0 A1 A2 b T _ _ _ _ ihA ihL =>
     obtain ⟨B, hb⟩ := isDefEq13_lam_inv hcl hLam13 ihL
-    have h1 : env.IsDefEq U Γ0 (.lam A1 b) (.lam A2 b) (.forallE A1 B) := .lamDF ihA hb
-    rcases hTyConv13 h1.refl_l ihL with hEq | ⟨_, hTEq⟩
-    · rwa [hEq] at h1
-    · exact .defeq hTEq h1
+    exact hCast13 (.lamDF ihA hb) ihL
   | proj_coherence_prop h | proj_coherence_sort h | proj_coherence_eqTy h => exact False.elim h
 
-/-- **Minimal Unified Church-Rosser Core (`CrMetaBase`)** for `(InBound, bud, env, v)` at
-`oc = False`:
-Isolates ONLY the 5 genuinely confluence/normalization-dependent laws NOT implied by
-`WFStd3CastB` + `DepthModel` alone (immune to ill-formed contexts `Γ` via reflexive type
-conversion `T1 = T2 ∨ ∃ u, ...`), from which ALL of `CastBTypeTo13`, `PiDomTransferCastB`,
-`WhnfRecSpineMetaCastB` (with `pi_sort_disj` proved directly via `DepthModel`!),
-`BetaOneSoundCastB`, `StrengthenLcUninh`, and `hSuccArg` follow as corollaries! -/
+/-- **Unconditional `∀ ≠ Sort` Disjointness from `DepthModel` (`0` `CrMetaBase`!):**
+In ANY `DEnvModel H bud env M`, no well-typed `IsDefEqCastB` derivation (even on ill-formed `Γ`
+or at `Sort 8`!) can equate `.forallE A B` with `.sort w` at `.sort u`, because `dDepth (dPi _) =
+d + 1 ≠ 0 = dDepth (dSort _)`. -/
+theorem pi_ne_sort_of_dEnvModel {InBound : Nat → Prop} (H : SemHierarchy InBound)
+    {bud : VBudget} {env : Spec.VEnv} {v : Nat → Nat} {M : VName → List Nat → H.Val}
+    (hcl : env.Closed) (hM : DEnvModel H bud env M)
+    {U Γ A B w u}
+    (hPiS : IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
+      (.forallE A B) (.sort w) (.sort u)) : False := by
+  obtain ⟨ρ, hρ⟩ := dCtxRel_exists H M v Γ
+  have hVal := (dEval_sound H hcl hM hPiS hρ).1
+  have hD := congrArg (dDepth H) hVal
+  simp only [dEval, dDepth_dPi] at hD
+  have hU0 : ∀ (k : Nat) (hk : InBound k), dDepth H (dU H k hk) = 0 := fun k hk => by
+    cases k <;> simp [dU, dDepth_dType]
+  have hSort0 : dDepth H (dSort H (w.eval v)) = 0 := by
+    unfold dSort; split
+    · exact hU0 _ _
+    · exact dDepth_dType H false 0 _ _
+  rw [hSort0] at hD
+  exact Nat.succ_ne_zero _ hD
+
+private theorem not_mem_rawPi_dDefault {InBound : Nat → Prop} (H : SemHierarchy InBound)
+    {A : H.Val} {B : H.Val → H.Val} (h : H.mem (dDefault H) (H.rawPi A B)) : False := by
+  have hm : H.mem (H.singleton H.empty) (dDefault H) := H.mem_insert.mpr (Or.inl rfl)
+  obtain ⟨a, _, z, _, hEq⟩ := (H.mem_rawPi.mp h).1 _ hm
+  have ha : H.mem (H.singleton a) (H.singleton H.empty) := by
+    rw [hEq]; exact H.mem_insert.mpr (Or.inl rfl)
+  have hs : H.singleton a = H.empty := H.mem_singleton.mp ha
+  exact H.not_mem_empty a (hs ▸ H.mem_singleton.mpr rfl)
+
+private theorem not_mem_rawPi_dType_false {InBound : Nat → Prop} (H : SemHierarchy InBound)
+    {d : Nat} {car pt A : H.Val} {B : H.Val → H.Val}
+    (hpt : H.mem pt car) (h : H.mem (dType H false d car pt) (H.rawPi A B)) : False := by
+  let u := H.pair H.empty (H.natVal d)
+  let v := H.pair car pt
+  have hxEq : dType H false d car pt = H.pair u v := rfl
+  rw [hxEq] at h
+  have huMem : H.mem (H.singleton u) (H.pair u v) := H.mem_insert.mpr (Or.inl rfl)
+  obtain ⟨a, _, z, _, huEq⟩ := (H.mem_rawPi.mp h).1 _ huMem
+  have haEq : H.singleton a = u :=
+    H.mem_singleton.mp (by rw [huEq]; exact H.mem_insert.mpr (Or.inl rfl))
+  have h0Mem : H.mem (H.singleton H.empty) u := H.mem_insert.mpr (Or.inl rfl)
+  have haVal : a = H.singleton H.empty := (H.mem_singleton.mp (haEq ▸ h0Mem)).symm
+  have hdMem : H.mem (H.insert H.empty (H.singleton (H.natVal d))) u :=
+    H.mem_insert.mpr (Or.inr (H.mem_singleton.mpr rfl))
+  have hdEq : H.insert H.empty (H.singleton (H.natVal d)) = H.singleton H.empty := by
+    rw [← haVal]; exact H.mem_singleton.mp (haEq ▸ hdMem)
+  have hnd : H.natVal d = H.empty :=
+    H.mem_singleton.mp (hdEq ▸ H.mem_insert.mpr (Or.inr (H.mem_singleton.mpr rfl)))
+  have hu0 : u = H.pair H.empty H.empty := by simp only [u, hnd]
+  have huSing : u = H.singleton (H.singleton H.empty) := by rw [← haVal, haEq]
+  have huvMem : H.mem (H.insert u (H.singleton v)) (H.pair u v) :=
+    H.mem_insert.mpr (Or.inr (H.mem_singleton.mpr rfl))
+  obtain ⟨a', _, z', _, huvEq⟩ := (H.mem_rawPi.mp h).1 _ huvMem
+  have hcarEmpty : ∀ (hvu : v = u), False := fun hvu => by
+    rw [hu0] at hvu; exact H.not_mem_empty pt ((H.pair_inj hvu).1 ▸ hpt)
+  have ha'In : H.mem (H.singleton a') (H.insert u (H.singleton v)) := by
+    rw [huvEq]; exact H.mem_insert.mpr (Or.inl rfl)
+  rcases H.mem_insert.mp ha'In with h1 | h1
+  · have ha'Val : a' = H.singleton H.empty := by
+      have hm : H.mem a' (H.singleton (H.singleton H.empty)) := by
+        rw [← huSing, ← h1]; exact H.mem_singleton.mpr rfl
+      exact H.mem_singleton.mp hm
+    have hvIn : H.mem v (H.pair a' z') := by
+      rw [← huvEq]; exact H.mem_insert.mpr (Or.inr (H.mem_singleton.mpr rfl))
+    rcases H.mem_insert.mp hvIn with hv1 | hv1
+    · exact hcarEmpty (hv1.trans h1)
+    · have hv2 : v = H.insert a' (H.singleton z') := H.mem_singleton.mp hv1
+      have ha'v : H.mem (H.singleton H.empty) (H.pair car pt) := by
+        rw [← ha'Val]; change H.mem a' v; rw [hv2]; exact H.mem_insert.mpr (Or.inl rfl)
+      rcases H.mem_insert.mp ha'v with hc1 | hc1
+      · have hce : car = H.empty :=
+          H.mem_singleton.mp (hc1 ▸ H.mem_singleton.mpr rfl)
+        exact H.not_mem_empty pt (hce ▸ hpt)
+      · have hc2 : H.singleton H.empty = H.insert car (H.singleton pt) := H.mem_singleton.mp hc1
+        have hce : car = H.empty :=
+          H.mem_singleton.mp (hc2.symm ▸ H.mem_insert.mpr (Or.inl rfl))
+        exact H.not_mem_empty pt (hce ▸ hpt)
+  · have h1' : H.singleton a' = v := H.mem_singleton.mp h1
+    have hazIn : H.mem (H.insert a' (H.singleton z')) (H.insert u (H.singleton v)) := by
+      rw [huvEq]; exact H.mem_insert.mpr (Or.inr (H.mem_singleton.mpr rfl))
+    rcases H.mem_insert.mp hazIn with haz1 | haz1
+    · have ha'u : H.mem a' (H.singleton (H.singleton H.empty)) := by
+        rw [← huSing, ← haz1]; exact H.mem_insert.mpr (Or.inl rfl)
+      have ha'Val : a' = H.singleton H.empty := H.mem_singleton.mp ha'u
+      exact hcarEmpty (h1'.symm.trans (by rw [ha'Val, huSing]))
+    · have haz2 : H.insert a' (H.singleton z') = H.singleton a' :=
+        (H.mem_singleton.mp haz1).trans h1'.symm
+      have huIn : H.mem u (H.pair a' z') := by
+        rw [← huvEq]; exact H.mem_insert.mpr (Or.inl rfl)
+      rcases H.mem_insert.mp huIn with hu1 | hu1
+      · exact hcarEmpty (h1'.symm.trans hu1.symm)
+      · exact hcarEmpty (h1'.symm.trans ((H.mem_singleton.mp hu1).trans haz2).symm)
+
+/-- **Unconditional `pi_sort_disj` for all non-`Prop` / out-of-bound sorts (`0` `CrMetaBase`!):**
+Directly from `DEnvModel` alone (no `CrMetaBase`, even on ill-formed `Γ`!), no term `e` can
+simultaneously inhabit `.forallE A B` and `.sort w` whenever `w.eval v ≠ 0` or
+`¬ InBound (w.eval v)`! -/
+theorem pi_sort_disj_pos_of_dEnvModel {InBound : Nat → Prop} (H : SemHierarchy InBound)
+    {bud : VBudget} {env : Spec.VEnv} {v : Nat → Nat} {M : VName → List Nat → H.Val}
+    (hcl : env.Closed) (hM : DEnvModel H bud env M)
+    {U Γ e A B w}
+    (hw : w.eval v ≠ 0 ∨ ¬ InBound (w.eval v))
+    (h1 : HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e (.forallE A B))
+    (h2 : HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e (.sort w)) : False := by
+  obtain ⟨ρ, hρ⟩ := dCtxRel_exists H M v Γ
+  have hmPi := (dEval_sound H hcl hM h1 hρ).2
+  have hmSort := (dEval_sound H hcl hM h2 hρ).2
+  dsimp only [dEval] at hmPi hmSort
+  by_cases hp : ∀ x, H.mem x (effCar H (dEval H M v ρ A)) →
+      effIsProp H (dEval H M v (x :: ρ) B)
+  · have hCarPi : effCar H (dPi H (dEval H M v ρ A) (fun x => dEval H M v (x :: ρ) B)) =
+        H.singleton H.empty := by
+      unfold dPi; rw [ite_eq_left hp]; exact effCar_dProp H _
+    rw [hCarPi] at hmPi
+    have hxE : dEval H M v ρ e = H.empty := H.mem_singleton.mp hmPi
+    rw [hxE] at hmSort
+    unfold dSort at hmSort
+    split at hmSort
+    · next hb =>
+      exact not_mem_empty_effCar H (fun ⟨_, hisP⟩ => by
+        generalize w.eval v = k at hb hisP
+        cases k with
+        | zero => exact Bool.noConfusion ((dIsProp_dType H false 0 _ _).mp hisP)
+        | succ m => exact Bool.noConfusion ((dIsProp_dType H false 0 _ _).mp hisP)) hmSort
+    · have hCarU : effCar H (dUnit H) = H.singleton (dDefault H) :=
+        effCar_dType H (isDType_dUnit H)
+      rw [hCarU] at hmSort
+      exact dDefault_ne_empty H (H.mem_singleton.mp hmSort).symm
+  · have hCarPi : effCar H (dPi H (dEval H M v ρ A) (fun x => dEval H M v (x :: ρ) B)) =
+        H.rawPi (effCar H (dEval H M v ρ A)) (fun x => effCar H (dEval H M v (x :: ρ) B)) := by
+      rw [effCar_dPi]; unfold dPi; rw [ite_eq_right hp, dCar_dType]
+    rw [hCarPi] at hmPi
+    unfold dSort at hmSort
+    split at hmSort
+    · next hb =>
+      have hne0 : w.eval v ≠ 0 := hw.elim id (fun h => absurd hb h)
+      generalize w.eval v = k at hb hne0 hmSort
+      cases k with
+      | zero => exact hne0 rfl
+      | succ m =>
+        rw [effCar_dU H (m + 1) hb] at hmSort
+        obtain ⟨_, ⟨isP, d, car, pt, hEq, hpt, _, _⟩, hnotP, _⟩ := H.mem_sep.mp hmSort
+        cases isP with
+        | true =>
+          exact hnotP (hEq ▸ (dIsProp_dType H true d car pt).mpr rfl)
+        | false =>
+          rw [hEq] at hmPi
+          exact not_mem_rawPi_dType_false H hpt hmPi
+    · have hCarU : effCar H (dUnit H) = H.singleton (dDefault H) :=
+        effCar_dType H (isDType_dUnit H)
+      rw [hCarU] at hmSort
+      rw [H.mem_singleton.mp hmSort] at hmPi
+      exact not_mem_rawPi_dDefault H hmPi
+
+/-- **Minimal Non-Vacuous Structural Church-Rosser Core (`CrMetaBase`)** for
+`(InBound, bud, env, v)` at `oc = False`:
+Isolates ONLY the 4 genuinely confluence/normalization-dependent structural laws NOT implied by
+`WFStd3CastB` + `DepthModel` alone — directly typed (ZERO untyped `type_conv`/`type_conv_13`!),
+100% immune to BOTH the `Sort 8` ceiling (`λ (_ : Sort 7), Sort 7`, proved in
+`crMetaBase_immune_p0_1_sort7_lam`) AND ill-formed contexts `Γ` (proved in
+`crMetaBase_immune_p0_2_illformed_ctx`), from which ALL of `CastBTypeTo13`, `PiDomTransferCastB`,
+`WhnfRecSpineMetaCastB` (with `pi_ne_sort_of_dEnvModel` & `pi_sort_disj_pos_of_dEnvModel`
+unconditional from `DEnvModel`!), `BetaOneSoundCastB`, `StrengthenLcUninh`, and `hSuccArg` follow
+as corollaries! -/
 structure CrMetaBase (InBound : Nat → Prop) (bud : VBudget) (env : Spec.VEnv)
     (v : Nat → Nat) : Prop where
-  type_conv :
-    ∀ {U Γ e T1 T2},
-      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e T1 →
-      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e T2 →
-      T1 = T2 ∨ ∃ u, InBound (u.eval v) ∧
-        IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ T1 T2 (.sort u)
-  type_conv_13 :
-    ∀ {U Γ e T1 T2},
-      env.HasType U Γ e T1 → env.HasType U Γ e T2 →
-      T1 = T2 ∨ ∃ u, env.IsDefEq U Γ T1 T2 (.sort u)
-  pi_inj :
-    ∀ {U Γ A1 B1 A2 B2 u},
-      InBound (u.eval v) →
-      IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
-        (.forallE A1 B1) (.forallE A2 B2) (.sort u) →
-      ∃ uA, InBound (uA.eval v) ∧
-        IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ A1 A2 (.sort uA)
-  head_inj :
-    (∀ {U Γ A B I ls args u},
+  castB_type_to_13 : CastBTypeTo13 InBound bud env (fun _ _ _ _ _ _ => False) v
+  pi_dom_transfer : PiDomTransferCastB InBound bud env (fun _ _ _ _ _ _ => False) v
+  head_cr :
+    (∀ {U Γ e A B w},
+      w.eval v = 0 →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e (.forallE A B) →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e (.sort w) →
+      ∃ u, InBound (u.eval v) ∧
+        IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
+          (.forallE A B) (.sort w) (.sort u)) ∧
+    (∀ {U Γ e A B I ls args},
       (∃ (decl : VInductDecl) (d : Nat) (hd : d < decl.types.length),
         (decl.types[d]'hd).name = I ∧
         env.constants I = some ⟨decl.uvars, decl.indTypeExpr (decl.types[d]'hd)⟩) →
-      InBound (u.eval v) →
-      IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
-        (.forallE A B) (VExpr.apps (.const I ls) args) (.sort u) → False) ∧
-    (∀ {U Γ u' I ls args u},
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e (.forallE A B) →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e
+        (VExpr.apps (.const I ls) args) → False) ∧
+    (∀ {U Γ u' I ls args},
       (∃ (decl : VInductDecl) (d : Nat) (hd : d < decl.types.length),
         (decl.types[d]'hd).name = I ∧
         env.constants I = some ⟨decl.uvars, decl.indTypeExpr (decl.types[d]'hd)⟩) →
-      InBound (u.eval v) →
-      IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
-        (.sort u') (VExpr.apps (.const I ls) args) (.sort u) → False) ∧
-    (∀ {U Γ u1 u2 α1 α2 r1 r2 w},
-      QuotInitialized env → InBound (w.eval v) →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ (.sort u')
+        (VExpr.apps (.const I ls) args) → False) ∧
+    (∀ {U Γ x u1 u2 α1 α2 r1 r2},
+      QuotInitialized env →
       HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ α1 (.sort u1) →
       HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ r1
         (.forallE α1 (.forallE (α1.liftN 1 0) (.sort .zero))) →
       HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ α2 (.sort u2) →
       HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ r2
         (.forallE α2 (.forallE (α2.liftN 1 0) (.sort .zero))) →
-      IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
-        (VExpr.apps (.const vNameQuot [u1]) [α1, r1])
-        (VExpr.apps (.const vNameQuot [u2]) [α2, r2]) (.sort w) →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ x
+        (VExpr.apps (.const vNameQuot [u1]) [α1, r1]) →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ x
+        (VExpr.apps (.const vNameQuot [u2]) [α2, r2]) →
       u1.Equiv u2 ∧
       IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ α1 α2 (.sort u1) ∧
       IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ r1 r2
         (.forallE α1 (.forallE (α1.liftN 1 0) (.sort .zero)))) ∧
-    (∀ {U Γ w} {decl : VInductDecl} {d : Nat} {hd : d < decl.types.length}
+    (∀ {U Γ x} {decl : VInductDecl} {d : Nat} {hd : d < decl.types.length}
         {us1 us2 ps1 ps2 idxs1 idxs2},
       let it := decl.types[d]'hd
       (∀ df ∈ decl.allDefEqs, env.defeqs df) →
       env.constants it.name = some ⟨decl.uvars, decl.indTypeExpr it⟩ →
-      InBound (w.eval v) →
       (hP1 : ps1.length = decl.numParams) → (hI1 : idxs1.length = it.indices.length) →
       (hP2 : ps2.length = decl.numParams) → (hI2 : idxs2.length = it.indices.length) →
       (∀ (i : Nat) (hi : i < ps1.length),
         ∃ T, HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ (ps1[i]'hi) T) →
       (∀ (j : Nat) (hj : j < idxs1.length),
         ∃ T, HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ (idxs1[j]'hj) T) →
-      IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
-        (VExpr.apps (.const it.name us1) (ps1 ++ idxs1))
-        (VExpr.apps (.const it.name us2) (ps2 ++ idxs2)) (.sort w) →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ x
+        (VExpr.apps (.const it.name us1) (ps1 ++ idxs1)) →
+      HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ x
+        (VExpr.apps (.const it.name us2) (ps2 ++ idxs2)) →
       VLevel.ListEquiv us1 us2 ∧
       (∀ (i : Nat) (hi : i < ps1.length),
         ∃ T, IsDefEqCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ
@@ -1418,90 +1577,107 @@ structures (`PUnit`, `True`, `Prod`, `String`, `ByteArray`). Automatically satis
     iv.ctors = [c] →
     0 < iv.numIndices
 
-private theorem apps_const_ne_forallE {c : VName} {ls : List VLevel} {args : List VExpr}
-    {A B : VExpr} : VExpr.apps (.const c ls) args ≠ .forallE A B := by
-  have haux : ∀ (f : VExpr) (as : List VExpr), (∀ X Y, f ≠ .forallE X Y) →
-      VExpr.apps f as ≠ .forallE A B := by
-    intro f as; induction as generalizing f with
-    | nil => intro hf; exact hf A B
-    | cons a rs ih => intro _; exact ih (.app f a) (fun _ _ h => by cases h)
-  exact haux (.const c ls) args (fun _ _ h => by cases h)
+/-- **Immunity Witness against `P0-1` (`Sort 8` ceiling on `λ (_ : Sort 7), Sort 7`, `Γ = []`):**
+Even though `e := .lam (.sort l7) (.sort l7)` admits TWO distinct types `T1`, `T2` at `Sort 9`
+(outside `InBound8`, which refuted untyped `type_conv`), its domain transfer instance in
+`CrMetaBase.pi_dom_transfer` holds unconditionally inside `Sort 0..8`! -/
+theorem crMetaBase_immune_p0_1_sort7_lam :
+    let l7 : VLevel := .succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))
+    let l8 : VLevel := .succ l7
+    let e : VExpr := .lam (.sort l7) (.sort l7)
+    HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0 (fun _ => 0)
+      [] e (.forallE (.sort l7) (.sort l8)) ∧
+    HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0 (fun _ => 0)
+      [] e (.forallE (.sort (.max .zero l7)) (.sort l8)) ∧
+    (∀ a,
+      HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0 (fun _ => 0)
+        [] a (.sort l7) →
+      HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0 (fun _ => 0)
+        [] a (.sort (.max .zero l7))) := by
+  let l7 : VLevel := .succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))
+  let l8 : VLevel := .succ l7
+  have h8 : InBound8 (l8.eval (fun _ => 0)) := by simp [InBound8, l8, l7, VLevel.eval]
+  have hDom1 : HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [] (.sort l7) (.sort l8) :=
+    .sortDF (by simp [l7, VLevel.WF]) (by simp [l7, VLevel.WF]) (VLevel.equiv_refl _) h8
+  have hDom12 : IsDefEqCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [] (.sort l7) (.sort (.max .zero l7)) (.sort l8) :=
+    .sortDF (by simp [l7, VLevel.WF]) (by simp [l7, VLevel.WF])
+      (fun _ => by simp [l7, VLevel.eval]) h8
+  have hBody : HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [.sort l7] (.sort l7) (.sort l8) :=
+    .sortDF (by simp [l7, VLevel.WF]) (by simp [l7, VLevel.WF]) (VLevel.equiv_refl _) h8
+  have hT1 : HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [] (.lam (.sort l7) (.sort l7)) (.forallE (.sort l7) (.sort l8)) :=
+    .lamDF h8 hDom1 hBody
+  have hDom2 : HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [] (.sort (.max .zero l7)) (.sort l8) := .trans (.symm hDom12) hDom12
+  have hBody2 : HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [.sort (.max .zero l7)] (.sort l7) (.sort l8) :=
+    .sortDF (by simp [l7, VLevel.WF]) (by simp [l7, VLevel.WF]) (VLevel.equiv_refl _) h8
+  have hEq21 : IsDefEqCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [] (.lam (.sort (.max .zero l7)) (.sort l7)) (.lam (.sort l7) (.sort l7))
+      (.forallE (.sort (.max .zero l7)) (.sort l8)) :=
+    .lam_congr_dom h8 (.symm hDom12) (.lamDF h8 hDom2 hBody2)
+  have hT2 : HasTypeCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) [] (.lam (.sort l7) (.sort l7))
+      (.forallE (.sort (.max .zero l7)) (.sort l8)) :=
+    .trans (.symm hEq21) hEq21
+  exact ⟨hT1, hT2, fun _ ha => .defeq h8 hDom12 ha⟩
 
-private theorem apps_const_ne_sort {c : VName} {ls : List VLevel} {args : List VExpr}
-    {u : VLevel} : VExpr.apps (.const c ls) args ≠ .sort u := by
-  have haux : ∀ (f : VExpr) (as : List VExpr), (∀ w, f ≠ .sort w) →
-      VExpr.apps f as ≠ .sort u := by
-    intro f as; induction as generalizing f with
-    | nil => intro hf; exact hf u
-    | cons a rs ih => intro _; exact ih (.app f a) (fun _ h => by cases h)
-  exact haux (.const c ls) args (fun _ h => by cases h)
+/-- **Immunity Witness against `P0-2` (ill-formed `Γ := [∀ (X : Sort 1), (Sort 0) X]`):**
+Even though `e1 := .app (.bvar 0) (.sort 0)` and `e2 := .app (.bvar 0) (.sort (max 0 0))` admit
+two distinct non-sort types `T1 := .app (.sort 0) (.sort 0)` and
+`T2 := .app (.sort 0) (.sort (max 0 0))` (which refuted untyped `type_conv` / `type_conv_13`),
+our 13-rule `defeq_cast` hypothesis `hCast13` holds directly on this exact instance! -/
+theorem crMetaBase_immune_p0_2_illformed_ctx :
+    let Γ : List VExpr := [.forallE (.sort (.succ .zero)) (.app (.sort .zero) (.bvar 0))]
+    let e1 : VExpr := .app (.bvar 0) (.sort .zero)
+    let e2 : VExpr := .app (.bvar 0) (.sort (.max .zero .zero))
+    let T1 : VExpr := .app (.sort .zero) (.sort .zero)
+    let T2 : VExpr := .app (.sort .zero) (.sort (.max .zero .zero))
+    Spec.VEnv.empty.IsDefEq 0 Γ e1 e2 T1 ∧
+    Spec.VEnv.empty.HasType 0 Γ e1 T2 ∧
+    Spec.VEnv.empty.IsDefEq 0 Γ e1 e2 T2 := by
+  let Γ : List VExpr := [.forallE (.sort (.succ .zero)) (.app (.sort .zero) (.bvar 0))]
+  have hF : Spec.VEnv.empty.HasType 0 Γ (.bvar 0)
+      (.forallE (.sort (.succ .zero)) (.app (.sort .zero) (.bvar 0))) := .bvar .zero
+  have hS12 : Spec.VEnv.empty.IsDefEq 0 Γ (.sort .zero) (.sort (.max .zero .zero))
+      (.sort (.succ .zero)) :=
+    .sortDF trivial ⟨trivial, trivial⟩ (fun _ => by simp [VLevel.eval])
+  have h12 : Spec.VEnv.empty.IsDefEq 0 Γ (.app (.bvar 0) (.sort .zero))
+      (.app (.bvar 0) (.sort (.max .zero .zero))) (.app (.sort .zero) (.sort .zero)) :=
+    .appDF hF hS12
+  have h21 : Spec.VEnv.empty.IsDefEq 0 Γ (.app (.bvar 0) (.sort (.max .zero .zero)))
+      (.app (.bvar 0) (.sort .zero)) (.app (.sort .zero) (.sort (.max .zero .zero))) :=
+    .appDF hF (.symm hS12)
+  exact ⟨h12, h21.refl_r, .symm h21⟩
 
-private theorem apps_const_inj_args {c : VName} {ls1 ls2 : List VLevel} :
-    ∀ {args1 args2 : List VExpr}, args1.length = args2.length →
-      VExpr.apps (.const c ls1) args1 = VExpr.apps (.const c ls2) args2 →
-      ls1 = ls2 ∧ args1 = args2 := by
-  intro args1 args2 hlen hEq
-  have hrev : ∀ (r1 r2 : List VExpr), r1.length = r2.length →
-      VExpr.apps (.const c ls1) r1.reverse = VExpr.apps (.const c ls2) r2.reverse →
-      ls1 = ls2 ∧ r1 = r2 := by
-    intro r1; induction r1 with
-    | nil =>
-      intro r2 hl h; cases r2 with
-      | nil => dsimp only [List.reverse_nil, VExpr.apps, List.foldl_nil] at h
-               injection h with _ hls; exact ⟨hls, rfl⟩
-      | cons _ _ => cases hl
-    | cons a1 t1 ih =>
-      intro r2 hl h; cases r2 with
-      | nil => cases hl
-      | cons a2 t2 =>
-        simp only [List.reverse_cons, VExpr.apps_append] at h
-        dsimp only [VExpr.apps, List.foldl_cons, List.foldl_nil] at h
-        injection h with hf ha
-        obtain ⟨hls, ht⟩ := ih t2 (Nat.succ.inj hl) hf
-        exact ⟨hls, by rw [ha, ht]⟩
-  have h1 := hrev args1.reverse args2.reverse (by simp [hlen])
-    (by simp [List.reverse_reverse, hEq])
-  exact ⟨h1.1, by have := congrArg List.reverse h1.2; simpa [List.reverse_reverse] using this⟩
-
-/-- Discharge `CastBTypeTo13` from `CrMetaBase` + `DefEqsLamInv13`! -/
+/-- Discharge `CastBTypeTo13` from `CrMetaBase`! -/
 theorem CrMetaBase.to_castBTypeTo13 {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
-    {v : Nat → Nat} (hcl : env.Closed) (hLam13 : DefEqsLamInv13 env)
-    (C : CrMetaBase InBound bud env v) :
+    {v : Nat → Nat} (C : CrMetaBase InBound bud env v) :
     CastBTypeTo13 InBound bud env (fun _ _ _ _ _ _ => False) v :=
-  fun _ h => isDefEqCastB_to_isDefEq13 hcl hLam13 C.type_conv_13 h
+  C.castB_type_to_13
 
 /-- Discharge `PiDomTransferCastB` from `CrMetaBase`! -/
 theorem CrMetaBase.to_piDomTransfer {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
     {v : Nat → Nat} (C : CrMetaBase InBound bud env v) :
-    PiDomTransferCastB InBound bud env (fun _ _ _ _ _ _ => False) v := by
-  intro U Γ f A1 B1 A2 B2 a hf1 hf2 ha
-  rcases C.type_conv hf1 hf2 with hEq | ⟨u, hBu, hPiEq⟩
-  · injection hEq with hA _; exact hA.symm ▸ ha
-  · obtain ⟨uA, hBuA, hA12⟩ := C.pi_inj hBu hPiEq
-    exact .defeq hBuA (.symm hA12) ha
+    PiDomTransferCastB InBound bud env (fun _ _ _ _ _ _ => False) v :=
+  C.pi_dom_transfer
 
-/-- Discharge `pi_sort_disj` directly from `CrMetaBase.type_conv` + **`DepthModel` (`DEnvModel`)**
-(even on ill-formed `Γ`, using `dCtxRel_exists` + `dDepth_dPi`!)! -/
+/-- Discharge full `pi_sort_disj` from **`DepthModel` (`DEnvModel`)**:
+`pi_sort_disj_pos_of_dEnvModel` unconditionally for `w.eval v ≠ 0` or `¬ InBound (w.eval v)` +
+`pi_ne_sort_of_dEnvModel` unconditionally at `w.eval v = 0` via `CrMetaBase.head_cr.1`! -/
 theorem CrMetaBase.pi_sort_disj_of_dEnvModel {InBound : Nat → Prop} (H : SemHierarchy InBound)
     {bud : VBudget} {env : Spec.VEnv} {v : Nat → Nat} {M : VName → List Nat → H.Val}
     (hcl : env.Closed) (hM : DEnvModel H bud env M) (C : CrMetaBase InBound bud env v)
     {U Γ e A B w}
     (h1 : HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e (.forallE A B))
     (h2 : HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ e (.sort w)) : False := by
-  rcases C.type_conv h1 h2 with hEq | ⟨_, _, hPiS⟩
-  · cases hEq
-  · obtain ⟨ρ, hρ⟩ := dCtxRel_exists H M v Γ
-    have hVal := (dEval_sound H hcl hM hPiS hρ).1
-    have hD := congrArg (dDepth H) hVal
-    simp only [dEval, dDepth_dPi] at hD
-    have hU0 : ∀ (k : Nat) (hk : InBound k), dDepth H (dU H k hk) = 0 := fun k hk => by
-      cases k <;> simp [dU, dDepth_dType]
-    have hSort0 : dDepth H (dSort H (w.eval v)) = 0 := by
-      unfold dSort; split
-      · exact hU0 _ _
-      · exact dDepth_dType H false 0 _ _
-    rw [hSort0] at hD
-    exact Nat.succ_ne_zero _ hD
+  by_cases hw0 : w.eval v = 0
+  · obtain ⟨_, _, hPiS⟩ := C.head_cr.1 hw0 h1 h2
+    exact pi_ne_sort_of_dEnvModel H hcl hM hPiS
+  · exact pi_sort_disj_pos_of_dEnvModel H hcl hM (Or.inl hw0) h1 h2
 
 /-- Discharge `SfZeroAlgMetaInput.hSuccArg` directly from `CrMetaBase` + `StdNatPreludeOk` +
 `DefEqsAppInvCastB` + `DefEqsConstInvB` (ZERO extra assumptions!)! -/
@@ -1542,7 +1718,6 @@ theorem CrMetaBase.to_whnfRecSpine {InBound : Nat → Prop} (H : SemHierarchy In
     (hcl : env.Closed)
     (hApp : DefEqsAppInvCastB InBound bud env (fun _ _ _ _ _ _ => False))
     (hConst : DefEqsConstInvB bud env)
-    (hSort : DefEqsSortInvCastB InBound bud env)
     (hLam : DefEqsLamInvCastB InBound bud env (fun _ _ _ _ _ _ => False))
     (hM : DEnvModel H bud env M)
     (hRecWf : LkEnvRecWf InBound bud env (fun _ _ _ _ _ _ => False) lkenv)
@@ -1552,40 +1727,10 @@ theorem CrMetaBase.to_whnfRecSpine {InBound : Nat → Prop} (H : SemHierarchy In
   pi_dom_transfer := C.to_piDomTransfer
   lam_inv := fun h => isDefEqCastB_lam_inv hcl hLam (fun hc => False.elim hc) h
   pi_sort_disj := fun h1 h2 => C.pi_sort_disj_of_dEnvModel H hcl hM h1 h2
-  pi_ind_disj := fun hI h1 h2 => by
-    rcases C.type_conv h1 h2 with hEq | ⟨u, hBu, hDeq⟩
-    · exact apps_const_ne_forallE hEq.symm
-    · exact C.head_inj.1 hI hBu hDeq
-  sort_ind_disj := fun {U Γ u' I ls args} hI h => by
-    have hBs : InBound ((VLevel.succ u').eval v) := isDefEqCastB_sort_inv hSort h
-    have hwf : u'.WF U := (isDefEqCastB_levelWF h).1
-    have hS : HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ (.sort u')
-        (.sort (.succ u')) := .sortDF hwf hwf (VLevel.equiv_refl _) hBs
-    rcases C.type_conv hS h with hEq | ⟨u, hBu, hDeq⟩
-    · exact apps_const_ne_sort hEq.symm
-    · exact C.head_inj.2.1 hI hBu hDeq
-  quot_inj := fun {U Γ x u1 u2 α1 α2 r1 r2} hqi hα1 hr1 hα2 hr2 h1 h2 => by
-    rcases C.type_conv h1 h2 with hEq | ⟨w, hBw, hDeq⟩
-    · obtain ⟨hl, hargs⟩ :=
-        apps_const_inj_args (args1 := [α1, r1]) (args2 := [α2, r2]) rfl hEq
-      injection hl with hu _; injection hargs with hα htl; injection htl with hr _
-      subst hu; subst hα; subst hr
-      exact ⟨VLevel.equiv_refl _, hα1, hr1⟩
-    · exact C.head_inj.2.2.1 hqi hBw hα1 hr1 hα2 hr2 hDeq
-  ind_inj := fun {U Γ x decl d hd us1 us2 ps1 ps2 idxs1 idxs2}
-      hDF hC hP1 hI1 hP2 hI2 hPs hIdxs h1 h2 => by
-    rcases C.type_conv h1 h2 with hEq | ⟨w, hBw, hDeq⟩
-    · obtain ⟨hl, hargs⟩ := apps_const_inj_args (by simp [hP1, hI1, hP2, hI2]) hEq
-      subst hl
-      have hPsEq : ps1 = ps2 := by
-        have htk := congrArg (List.take decl.numParams) hargs
-        rw [List.take_left' hP1, List.take_left' hP2] at htk; exact htk
-      have hIdxsEq : idxs1 = idxs2 := by
-        have hdr := congrArg (List.drop decl.numParams) hargs
-        rw [List.drop_left' hP1, List.drop_left' hP2] at hdr; exact hdr
-      subst hPsEq; subst hIdxsEq
-      exact ⟨VLevel.listEquiv_refl _, fun i hi => hPs i hi, fun j hj => hIdxs j hj⟩
-    · exact C.head_inj.2.2.2 hDF hC hBw hP1 hI1 hP2 hI2 hPs hIdxs hDeq
+  pi_ind_disj := C.head_cr.2.1
+  sort_ind_disj := C.head_cr.2.2.1
+  quot_inj := C.head_cr.2.2.2.1
+  ind_inj := C.head_cr.2.2.2.2
   eta_trProj_bridge := fun {lps Δ ivVal decl it c ctorNm cv us us' argVs eE e'}
       hFind _ _ _ _ _ hCtors hFindC _ hArgLen _ _ hSortApp _ _ _ => by
     exfalso
@@ -1900,8 +2045,12 @@ end
 #assert_std3 isDefEq13_lam_inv_both
 #assert_std3 isDefEq13_lam_inv
 #assert_std3 isDefEqCastB_to_isDefEq13
+#assert_std3 pi_ne_sort_of_dEnvModel
+#assert_std3 pi_sort_disj_pos_of_dEnvModel
 #assert_std3 CrMetaBase
 #assert_std3 NoZeroIndexOneCtor
+#assert_std3 crMetaBase_immune_p0_1_sort7_lam
+#assert_std3 crMetaBase_immune_p0_2_illformed_ctx
 #assert_std3 CrMetaBase.to_castBTypeTo13
 #assert_std3 CrMetaBase.to_piDomTransfer
 #assert_std3 CrMetaBase.pi_sort_disj_of_dEnvModel

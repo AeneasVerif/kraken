@@ -1108,17 +1108,17 @@ theorem sfMetaIndState_to_castMeta {InBound Hsem budSub bud env oc lkenv Msem}
    S.wf_cast.curIdx_lt, fun h => isDefEqCastB_sort_inv S.hSort h⟩
 
 /-- Discharge ALL `8/8` fields of `WhnfRecSpineMetaCastB` directly from `SfMetaIndState` +
-minimal 5-field `CrMetaBase` + `NoZeroIndexOneCtor`! -/
+minimal 4-field `CrMetaBase` + `NoZeroIndexOneCtor`! -/
 theorem sfMetaIndState_to_whnfRecSpine {InBound Hsem budSub bud env lkenv Msem v}
     (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
     (hNZI : NoZeroIndexOneCtor lkenv)
     (C : CrMetaBase InBound bud env v) :
     WhnfRecSpineMetaCastB InBound bud env (fun _ _ _ _ _ _ => False) lkenv v :=
-  C.to_whnfRecSpine Hsem S.hCl S.hApp S.hConst S.hSort S.hLam S.hDModel
+  C.to_whnfRecSpine Hsem S.hCl S.hApp S.hConst S.hLam S.hDModel
     S.hRecWf.to_lkEnvRecWf hNZI
 
 /-- Discharge ALL `16/16` fields of `WhnfRecCicRulesCastBLinked` directly from `SfMetaIndState` +
-minimal 5-field `CrMetaBase` + `NoZeroIndexOneCtor` (ZERO `hKLink`, ZERO `hNoEtaEnv`, ZERO
+minimal 4-field `CrMetaBase` + `NoZeroIndexOneCtor` (ZERO `hKLink`, ZERO `hNoEtaEnv`, ZERO
 `NoMultiFieldStruct`)! -/
 theorem sfMetaIndState_to_whnfRecLinked {InBound Hsem budSub bud env lkenv Msem v}
     (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
@@ -1130,7 +1130,7 @@ theorem sfMetaIndState_to_whnfRecLinked {InBound Hsem budSub bud env lkenv Msem 
     (sfMetaIndState_to_whnfRecSpine S hNZI C)
 
 /-- **Master Discharge of 100% Verbatim `SfZeroAlgMetaInput`** from inductively-preserved
-`SfMetaIndState` + minimal 5-field `CrMetaBase` + stream-level structural guards! -/
+`SfMetaIndState` + minimal 4-field `CrMetaBase` + stream-level structural guards! -/
 theorem sfMetaIndState_to_sfZeroAlgMetaInput {InBound Hsem budSub bud env lkenv Msem v}
     (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
     (hnm : NoMultiFieldStruct lkenv)
@@ -1170,7 +1170,7 @@ theorem sfMetaIndState_to_sfZeroAlgMetaInput {InBound Hsem budSub bud env lkenv 
   hNoLP := S.hNoLP
   hnoEta := hnoEta
   hDModel := S.hDModel
-  h13 := (hCr v).to_castBTypeTo13 S.hCl S.hLam13
+  h13 := (hCr v).to_castBTypeTo13
   hUninh := (hCr v).to_strengthenLcUninh hnm
 
 /-- **Direct Snap-In to `UnivTcZeroAlgTop.sfZeroAlg_tcSoundOpsBCast_of_compiled`** (BOTH Regime A

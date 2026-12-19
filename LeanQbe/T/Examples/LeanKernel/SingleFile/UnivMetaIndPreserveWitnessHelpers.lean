@@ -13,41 +13,23 @@ meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Wave-E5 Witness Chain Helpers (`SingleFile/UnivMetaIndPreserveWitnessHelpers`)
-(`SingleFile/UnivMetaIndPreserveWitness`)
 
 Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`,
-`<= std3`, `#assert_std3` on 100% of public declarations, compile-time `#eval` `isForall = false`
-check) non-vacuity certification of Wave-E5 `SF-E5-MetaInd`:
+`<= std3`, `#assert_std3` on 100% of public declarations) helper definitions and inductive-step
+lemmas consumed by `SingleFile/UnivMetaIndPreserveWitness`:
 
-1. **`nv_indPreserve_chain_eq_quot_nat_bool_myId_zero_hyp` (`0` hyps, `isForall = false`):**
-   - Runs our ACTUAL inductive step theorems from `VEnv.empty` through ALL 5 declarations
-     `empty → Eq.{u} → Quot → Nat → Bool → def myId.{u}` in BOTH:
-     - **Regime A (`Sort 0..8`, `<= std3`, `0` `OmegaInaccessible`!)**:
-       `sfMetaIndState7_empty → Eq → Quot → Nat → Bool → sfMetaIndState7_step_defn_to_verbatim8`,
-       producing **VERBATIM `SfMetaIndState InBound8 boundedHierarchy8`** + all structural guards
-       (`NoMultiFieldStruct`, `NoZeroIndexOneCtor`, `hnoEta`, `hKLink`, `hNoEtaEnv`) +
-       `CrMetaBase → SfZeroAlgMetaInput InBound8` + live `pi_spine_bound`, `delta_defn_castB`,
-       `DefEqsLamInvCastB` on `Eq.rec.{7,5}`/`Quot.lift.{5,5}`/`Nat.rec.{7}`/`Bool.rec.{7}`/
-       `myId.{6}`, `nat_lit_ty`, `bool_true_no_us`, and `<= std3` consistency!
-     - **Regime B (`InBound := fun _ => True`, `VBudget.top`, `0` `Sort 8` ceiling!)**:
-       `sfMetaIndState_empty_top → Eq → Quot → Nat → Bool → myId` over ANY
-       `Hsem : SemHierarchy (fun _ => True)`, producing **VERBATIM
-       `SfMetaIndState (fun _ => True)`**
-       and `CrMetaBase → SfZeroAlgMetaInput (fun _ => True)`!
-2. **`nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp` (`0` hyps, `isForall = false`):**
-   - Certifies the exact concrete `sfDecodeFilePure` audits for `bs_kissat`, `bs_kissat_cic`,
-     `bs_cec`, `bs_cec_cic`, `bs_arisca`, `bs_arisca_cic` (`maxConcreteLevel = 1 ≤ 7`,
-     `maxEvalLevelAtParam5 = 5 ≤ 7`, `allPureCore = true`, 6 inducts / 3 defns / 1 thm),
-   - Runs the live Regime A (`WFStd3CastB7`, `Sort 0..8`, `<= std3`, `0` `OmegaInaccessible`) +
-     `DEnvModel boundedHierarchy8` + `DOneCtorProjSem` + `DefEqsLamInvCastB InBound8` +
-     `DefEqsLamInv13` inductive chain across the **exact first 6 declarations of `bs_kissat`**:
-     `VEnv.empty → False → Nat → String (oc ≠ False!) → UInt64 := Nat → ByteArray (oc ≠ False!) →
-     Eq.{u}`, firing LIVE `pi_spine_bound_of_dEnvModel_oc` (with `oc ≠ False`!) and
-     `wfStd3CastB7_consistent` (`¬ ∃ t, ... False`, `<= std3`),
-   - Jointly certifies ALL **5** honest `0`-hypothesis obstructions (`String`/`ByteArray` 1-field
-     struct refuting `NoMultiFieldStruct`, `vStringDeclKw` struct-η refuting `hNoEtaEnv`,
-     `bs_kissat` missing `Char`/`List`/`String.ofList` refuting `StdStringPreludeOk`, unlinked
-     `hKLink` on `Nat`+`NativeBinWp`, and `obstruct_dEnvModel_badAcc_false`)!
+1. **Concrete chain environments & budgets (`empty → Eq.{u} → Quot → Nat → Bool → def myId.{u}`):**
+   - `LkEnv` declarations `lkEq{Ind,Refl,Rec}ValW`, `lkNat{Ind,Zero,Succ,Rec}ValW`,
+     `lkBool{Ind,False,True,Rec}ValW`, `lkMyIdDefnValW`, cumulative environments `lkenvW1..lkenvW5`,
+     `envW5`, and headroom-7 budgets `budW1..budW5`.
+2. **Per-step `AddInduct`, `TrExprS`, `InductWFB`, `RespectsStdHooks`, `NatOpsEnvSoundCastB`, and
+   `LkEnvRecWfStrong` discharges:**
+   - `lkenvW{1,3,4}_addInduct_w`, `lkenvW{1,3,4}_recWfStrong_w`, `lkenvW{1,3,4}_noMultiField_w`,
+     `v{Eq,Nat,Bool,False}Decl_inductWFB_gen_w`, `respectsStdHooks_{eq,nat,bool,myId,false}_w`,
+     and `natOps_of_no_ops_w`.
+3. **Final-state structural guards on `(envW5, lkenvW5)`:**
+   - `lkenvW5_guards_w` (`NoMultiFieldStruct`, `NoZeroIndexOneCtor`, `hasEta = false`),
+   - `envW5_hNoEtaEnv_and_hKLink_w` (`hNoEtaEnv` and `hKLink`).
 -/
 
 set_option autoImplicit false

@@ -24,28 +24,30 @@ check) non-vacuity certification of Wave-E5 `SF-E5-MetaInd`:
        `sfMetaIndState7_empty → Eq → Quot → Nat → Bool → sfMetaIndState7_step_defn_to_verbatim8`,
        producing **VERBATIM `SfMetaIndState InBound8 boundedHierarchy8`** + all structural guards
        (`NoMultiFieldStruct`, `NoZeroIndexOneCtor`, `hnoEta`, `hKLink`, `hNoEtaEnv`) +
-       `CrMetaBase → SfZeroAlgMetaInput InBound8` + live `pi_spine_bound`, `delta_defn_castB`,
-       `DefEqsLamInvCastB` on `Eq.rec.{7,5}`/`Quot.lift.{5,5}`/`Nat.rec.{7}`/`Bool.rec.{7}`/
-       `myId.{6}`, `nat_lit_ty`, `bool_true_no_us`, and `<= std3` consistency!
+       `CrMetaBase → SfZeroAlgMetaInput InBound8` + live `pi_spine_bound`, `delta` unfolding of
+       `myId.{0}`, `nat_lit_ty` (`trNatLit 42`), and `Bool.true` typing!
      - **Regime B (`InBound := fun _ => True`, `VBudget.top`, `0` `Sort 8` ceiling!)**:
        `sfMetaIndState_empty_top → Eq → Quot → Nat → Bool → myId` over ANY
        `Hsem : SemHierarchy (fun _ => True)`, producing **VERBATIM
        `SfMetaIndState (fun _ => True)`**
        and `CrMetaBase → SfZeroAlgMetaInput (fun _ => True)`!
 2. **`nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp` (`0` hyps, `isForall = false`):**
-   - Certifies the exact concrete `sfDecodeFilePure` audits for `bs_kissat`, `bs_kissat_cic`,
-     `bs_cec`, `bs_cec_cic`, `bs_arisca`, `bs_arisca_cic` (`maxConcreteLevel = 1 ≤ 7`,
-     `maxEvalLevelAtParam5 = 5 ≤ 7`, `allPureCore = true`, 6 inducts / 3 defns / 1 thm),
+   - Certifies the exact concrete `sfDecodeFilePure` audits for ALL 6 witness streams
+     (`bs_kissat`, `bs_kissat_cic`, `bs_cec`, `bs_cec_cic`, `bs_arisca`, `bs_arisca_cic`:
+     `maxConcreteLevel = 1 ≤ 7`, `maxEvalLevelAtParam5 = 5 ≤ 7`, `allPureCore = true`,
+     6 inducts / 3 defns / 1 thm),
    - Runs the live Regime A (`WFStd3CastB7`, `Sort 0..8`, `<= std3`, `0` `OmegaInaccessible`) +
-     `DEnvModel boundedHierarchy8` + `DOneCtorProjSem` + `DefEqsLamInvCastB InBound8` +
-     `DefEqsLamInv13` inductive chain across the **exact first 6 declarations of `bs_kissat`**:
+     `DEnvModel boundedHierarchy8` + `DOneCtorProjSem` inductive chain across the **exact first
+     6 declarations of `bs_kissat`**:
      `VEnv.empty → False → Nat → String (oc ≠ False!) → UInt64 := Nat → ByteArray (oc ≠ False!) →
      Eq.{u}`, firing LIVE `pi_spine_bound_of_dEnvModel_oc` (with `oc ≠ False`!) and
      `wfStd3CastB7_consistent` (`¬ ∃ t, ... False`, `<= std3`),
-   - Jointly certifies ALL **5** honest `0`-hypothesis obstructions (`String`/`ByteArray` 1-field
-     struct refuting `NoMultiFieldStruct`, `vStringDeclKw` struct-η refuting `hNoEtaEnv`,
-     `bs_kissat` missing `Char`/`List`/`String.ofList` refuting `StdStringPreludeOk`, unlinked
-     `hKLink` on `Nat`+`NativeBinWp`, and `obstruct_dEnvModel_badAcc_false`)!
+   - Jointly certifies ALL **5** honest obstructions: concrete `0`-hyp obstructions on
+     `vStringDeclKw`/`vByteArrayDeclKw` struct-η & `DeclOneCtorField`, concrete `0`-hyp
+     `¬ StdStringPreludeOk budKissat6 envKissat6` on `envKissat6`, concrete `0`-hyp
+     `wfStd3CastB7_badAcc` + `obstruct_dEnvModel_badAcc_false`, plus the universal conditional
+     obstructions (`isForall = true`) for `NoMultiFieldStruct`, `StdStringPreludeOk`, and
+     unlinked `hKLink` on `Nat`+`NativeBinWp`!
 -/
 
 set_option autoImplicit false
@@ -973,14 +975,14 @@ theorem wit_chain_regimeB_eq_quot_nat_bool_myId (Hsem : SemHierarchy (fun _ => T
 Jointly certifies BOTH Regime A (`Sort 0..8`, `<= std3`, `0` `OmegaInaccessible`) AND Regime B
 (`InBound := fun _ => True`, `0` `Sort 8` ceiling) on the full 5-declaration inductive chain
 `empty → Eq.{u} → Quot → Nat → Bool → def myId.{u}`, including verbatim `SfZeroAlgMetaInput`
-discharge from `CrMetaBase`, live `pi_spine_bound`, live `delta_defn_castB` on `myId.{0}`,
-live `nat_lit_ty`, live `bool_true_no_us`, and live `<= std3` consistency! -/
+discharge from minimal 4-field `CrMetaBase`, live `pi_spine_bound`, live `delta` unfolding of
+`myId.{0}`, live `nat_lit_ty` (`trNatLit 42`), and live `Bool.true` typing! -/
 theorem nv_indPreserve_chain_eq_quot_nat_bool_myId_zero_hyp :
     -- (A) Regime A (`Sort 0..8`, `<= std3`, `0` `OmegaInaccessible`): VERBATIM `SfMetaIndState`!
     (∃ M5 : VName → List Nat → boundedHierarchy8.Val,
       SfMetaIndState InBound8 boundedHierarchy8 budW5 budW5 envW5 (fun _ _ _ _ _ _ => False)
         lkenvW5 M5 ∧
-      -- Discharges 100% of verbatim `SfZeroAlgMetaInput` from minimal 5-field `CrMetaBase`!
+      -- Discharges 100% of verbatim `SfZeroAlgMetaInput` from minimal 4-field `CrMetaBase`!
       (∀ v, (∀ v0, CrMetaBase InBound8 budW5 envW5 v0) →
         SfZeroAlgMetaInput InBound8 budW5 budW5 envW5 lkenvW5 v boundedHierarchy8 M5) ∧
       -- Live `0`-hyp `pi_spine_bound`, `delta` unfolding of `myId.{0}`, `nat_lit_ty`, `bool_true`!
@@ -1291,7 +1293,9 @@ private theorem wit_bs_kissat_prefix6_w :
     (∃ M6 : VName → List Nat → boundedHierarchy8.Val,
       DEnvModel boundedHierarchy8 budKissat6 envKissat6 M6 ∧
       DOneCtorProjSem boundedHierarchy8 M6 ocKissat6) ∧
-    envKissat6.constants stdFalseName = some ⟨0, .sort .zero⟩ := by
+    envKissat6.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+    envKissat6.constants vNameString ≠ none ∧
+    envKissat6.constants vNameChar = none := by
   obtain ⟨hFalseWf, hNatWf1, hStrWf, hWF1, hWF2, hWF3, hNatIn2, hOkNat2, hNatIn3, hOkNat3⟩ :=
     wit_bs_kissat_prefix3_w
   have hU64Fresh : envKissat3.constants vNameUInt64W = none := by
@@ -1633,7 +1637,52 @@ private theorem wit_bs_kissat_prefix6_w :
       exact h3
     have h5 := (VInductDecl.le_addInduct hBAWf).1 _ _ h4
     exact (VInductDecl.le_addInduct hEqWf5).1 _ _ h5
-  exact ⟨hWF6, ⟨MK6, hDK6, h1cK6⟩, hFalseIn6⟩
+  have hStrIn6 : envKissat6.constants vNameString ≠ none := by
+    have h3 : envKissat3.constants vNameString = some ⟨0, .sort (.succ .zero)⟩ :=
+      (addInduct_const_lookup hStrWf).1 0 (by decide)
+    have h4 : envKissat4.constants vNameString = some ⟨0, .sort (.succ .zero)⟩ := by
+      have hne : vNameString ≠ vNameUInt64W :=
+        vName_ne_of_root_w (ra := "String") (rb := "UInt64") rfl rfl (by decide)
+      simp only [envKissat4, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, hne, ↓reduceIte]
+      exact h3
+    have h5 := (VInductDecl.le_addInduct hBAWf).1 _ _ h4
+    have h6 := (VInductDecl.le_addInduct hEqWf5).1 _ _ h5
+    simp [envKissat6, h6]
+  have hCharNone6 : envKissat6.constants vNameChar = none := by
+    have hno : ∀ (decl : VInductDecl) (r : String), r ≠ "Char" →
+        (∀ nm ∈ decl.allDeclaredNames, vNameRoot nm = some r.toUTF8.toList) →
+        vNameChar ∉ decl.allDeclaredNames := fun decl r hnr hrt hm =>
+      vName_ne_of_root_w (ra := "Char") (rb := r) rfl (hrt _ hm) hnr.symm rfl
+    rw [envKissat6, addInduct_lookup_old (hno vEqDecl "Eq" (by decide) (fun nm hm => by
+      simp only [VInductDecl.allDeclaredNames, vEqDecl, List.map_cons, List.map_nil,
+        List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl | rfl <;> rfl))]
+    rw [envKissat5, addInduct_lookup_old (hno vByteArrayDeclKw "ByteArray" (by decide)
+      (fun nm hm => by
+        simp only [VInductDecl.allDeclaredNames, vByteArrayDeclKw, List.map_cons, List.map_nil,
+          List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+          List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl | rfl <;> rfl))]
+    have hne4 : vNameChar ≠ vNameUInt64W :=
+      vName_ne_of_root_w (ra := "Char") (rb := "UInt64") rfl rfl (by decide)
+    simp only [envKissat4, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, hne4, ↓reduceIte]
+    rw [envKissat3, addInduct_lookup_old (hno vStringDeclKw "String" (by decide) (fun nm hm => by
+      simp only [VInductDecl.allDeclaredNames, vStringDeclKw, List.map_cons, List.map_nil,
+        List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl | rfl <;> rfl))]
+    rw [envKissat2, addInduct_lookup_old (hno vNatDecl "Nat" (by decide) (fun nm hm => by
+      simp only [VInductDecl.allDeclaredNames, vNatDecl, List.map_cons, List.map_nil,
+        List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl | rfl | rfl <;> rfl))]
+    rw [envKissat1, addInduct_lookup_old (hno vFalseDecl "False" (by decide) (fun nm hm => by
+      simp only [VInductDecl.allDeclaredNames, vFalseDecl, List.map_cons, List.map_nil,
+        List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl <;> rfl))]; rfl
+  exact ⟨hWF6, ⟨MK6, hDK6, h1cK6⟩, hFalseIn6, hStrIn6, hCharNone6⟩
 
 /-- **Wave-E5 Master `0`-Hypothesis `bs_kissat` Audit, Live 6-Decl `oc ≠ False` Chain, & All 5
 Honest Obstructions Witness (`isForall = false`!):**
@@ -1645,7 +1694,11 @@ Honest Obstructions Witness (`isForall = false`!):**
    `bs_kissat` (`False → Nat → String → UInt64 := Nat → ByteArray → Eq.{u}`) WITH active
    `ocKissat6 ≠ False` (`String` & `ByteArray`), firing live `pi_spine_bound_of_dEnvModel_oc`
    AND `wfStd3CastB7_consistent` (`¬ ∃ t, ... False`, `<= std3`),
-3. All **5** honest `0`-hypothesis obstructions proved jointly! -/
+3. All **5** honest obstructions proved jointly: concrete `0`-hyp obstructions on
+   `vStringDeclKw`/`vByteArrayDeclKw`, concrete `¬ StdStringPreludeOk budKissat6 envKissat6`,
+   and `wfStd3CastB7_badAcc`/`obstruct_dEnvModel_badAcc_false`, alongside the universal
+   conditional obstructions (`isForall = true`) for `NoMultiFieldStruct`, `StdStringPreludeOk`,
+   and unlinked `hKLink`! -/
 theorem nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp :
     -- (A) Exact concrete audits of all 6 witness streams (`maxLevel = 1 ≤ 7`, `allPureCore = true`)
     (∃ ds, sfDecodeFilePure bs_kissat = some ds ∧
@@ -1655,7 +1708,11 @@ theorem nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp :
       lkDeclsAuditSummary ds = expectedNativeBinAuditSummary) ∧
     (∃ ds, sfDecodeFilePure bs_cec = some ds ∧
       lkDeclsAuditSummary ds = expectedNativeBinAuditSummary) ∧
+    (∃ ds, sfDecodeFilePure bs_cec_cic = some ds ∧
+      lkDeclsAuditSummary ds = expectedNativeBinAuditSummary) ∧
     (∃ ds, sfDecodeFilePure bs_arisca = some ds ∧
+      lkDeclsAuditSummary ds = expectedNativeBinAuditSummary) ∧
+    (∃ ds, sfDecodeFilePure bs_arisca_cic = some ds ∧
       lkDeclsAuditSummary ds = expectedNativeBinAuditSummary) ∧
     -- (B) Live 6-decl `bs_kissat` prefix (`False → Nat → String → UInt64 → ByteArray → Eq.{u}`):
     -- `WFStd3CastB7` (`<= std3`), `DEnvModel boundedHierarchy8`, `DOneCtorProjSem`, `oc ≠ False`,
@@ -1670,7 +1727,7 @@ theorem nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp :
          0 (fun _ => 0) d [] (.const vNameString [])) ∧
      ¬ ∃ t, HasTypeCastB InBound8 budKissat6 envKissat6 ocKissat6 0 (fun _ => 0) [] t
        (.const stdFalseName [])) ∧
-    -- (C) ALL 5 honest `0`-hypothesis obstructions certified jointly!
+    -- (C) ALL 5 honest obstructions (concrete `0`-hyp + universal conditional) certified jointly!
     ((∀ (lkenv : LkEnv) (iv : LkInductiveVal) (cv : LkConstructorVal),
         lkenv.find? (lkStrName1 "String") = some (.inductInfo iv) →
         iv.ctors = [lkStrName2 "String" "mk"] →
@@ -1682,7 +1739,8 @@ theorem nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp :
       vByteArrayDeclKw.isNonRecStruct = true ∧ vByteArrayDeclKw.structEtaDefEq?.isSome = true ∧
       vByteArrayDeclKw.projRedDefEqs.length = 1 ∧
       DeclOneCtorField (.induct vByteArrayDeclKw) (VName.mkStr1 "ByteArray") 0 0 1 0 0) ∧
-     (∀ (bud : VBudget) (env : Spec.VEnv), env.constants vNameString ≠ none →
+     (¬ StdStringPreludeOk budKissat6 envKissat6 ∧
+      ∀ (bud : VBudget) (env : Spec.VEnv), env.constants vNameString ≠ none →
         env.constants vNameChar = none → ¬ StdStringPreludeOk bud env) ∧
      (∀ (env : Spec.VEnv) (lkenv : LkEnv) (ivNat : LkInductiveVal) (declWp : VInductDecl)
         (itWp : VInductType) (dfK : VDefEq),
@@ -1701,18 +1759,21 @@ theorem nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp :
           False ∨ DeclOneCtorField (.induct vBadAccDecl) I np ni nf nrecs curIdx) ∧
       ∀ {InBound : Nat → Prop} (H : SemHierarchy InBound) (M : VName → List Nat → H.Val),
         ¬ DEnvModel H budBadAcc7 envBadAcc M)) := by
-  obtain ⟨hWF6, ⟨MK6, hDK6, h1cK6⟩, hFalseIn6⟩ := wit_bs_kissat_prefix6_w
+  obtain ⟨hWF6, ⟨MK6, hDK6, h1cK6⟩, hFalseIn6, hStrIn6, hCharNone6⟩ := wit_bs_kissat_prefix6_w
   exact ⟨bs_kissat_audit_exact,
     let ⟨ds, h1, h2, _⟩ := bs_kissat_cic_audit_exact; ⟨ds, h1, h2⟩,
     let ⟨ds, h1, h2, _⟩ := bs_cec_audit_exact; ⟨ds, h1, h2⟩,
+    let ⟨ds, h1, h2, _⟩ := bs_cec_cic_audit_exact; ⟨ds, h1, h2⟩,
     let ⟨ds, h1, h2, _⟩ := bs_arisca_audit_exact; ⟨ds, h1, h2⟩,
+    let ⟨ds, h1, h2, _⟩ := bs_arisca_cic_audit_exact; ⟨ds, h1, h2⟩,
     ⟨hWF6, Or.inl obstruct_bs_kissat_string_structEta.2.2.2.1,
      Or.inr obstruct_bs_kissat_string_structEta.2.2.2.2.2.2.2,
      ⟨MK6, hDK6, h1cK6, pi_spine_bound_of_dEnvModel_oc boundedHierarchy8 hWF6.closed hDK6 h1cK6⟩,
      wfStd3CastB7_consistent hWF6 hFalseIn6⟩,
     ⟨fun _ _ _ h1 h2 h3 h4 => obstruct_bs_kissat_not_noMultiFieldStruct h1 h2 h3 h4,
      obstruct_bs_kissat_string_structEta,
-     fun _ _ h1 h2 => obstruct_bs_kissat_not_stdStringPreludeOk h1 h2,
+     ⟨obstruct_bs_kissat_not_stdStringPreludeOk hStrIn6 hCharNone6,
+      fun _ _ h1 h2 => obstruct_bs_kissat_not_stdStringPreludeOk h1 h2⟩,
      fun _ _ _ _ _ _ h1 h2 h3 h4 h5 h6 h7 h8 =>
        obstruct_bs_kissat_hKLink_nat_nativeBinWp h1 h2 h3 h4 h5 h6 h7 h8,
      ⟨wfStd3CastB7_badAcc, fun H M => obstruct_dEnvModel_badAcc_false H M⟩⟩⟩
