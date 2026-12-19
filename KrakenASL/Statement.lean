@@ -61,6 +61,7 @@ and the headline theorems are
     theorem scope_encoded : ScopeEncoded      -- what is in scope has an encoding: not vacuous
     theorem decode_unique : DecodeUnique      -- the encoding decodes to no other instruction
     theorem witness_ok : Satisfiable          -- the hypotheses can be met
+    theorem unpredictable_justified : UnpredictableJustified  -- Kraken unsound on `unpredictable`
 
 ## The environment, clause by clause
 
@@ -452,16 +453,54 @@ def _root_.ConstExpr.parserForm (pgHi21 : Bool) : ConstExpr → Bool
   | .pg_hi21 (.label _) => pgHi21
   | _ => false
 
+/-- The base register `b` and the transfer register `r` have the same register number. Numbers are
+compared across widths (`ldr w1, [x1], #4` overlaps), and SP as base never overlaps (the zero
+register, number 31 too, is not SP). -/
+def sameReg {w} (b : RegOrSp .W64) (r : RegOrZr w) : Bool :=
+  match b.base, r.base with
+  | .reg x, .reg y => x == y
+  | _, _ => false
+
+/-- Two transfer registers have the same register number, including both being the zero register. -/
+def sameZr {w} (r1 r2 : RegOrZr w) : Bool := r1.base == r2.base
+
+/-- Whether an address writes its base register back (pre- or post-indexed). -/
+def _root_.AddrExpr.wback (a : AddrExpr) : Bool :=
+  match a.off with
+  | .imm ⟨_, some _⟩ => true
+  | _ => false
+
+/-- Loads and stores that Arm's spec leaves CONSTRAINED UNPREDICTABLE: a writeback form whose base
+register (not SP) is also a transfer register, and a load pair whose two destinations are the same
+register. The spec lets the implementation choose among several behaviours (for a load: no
+writeback, an unknown base value, an Undefined Instruction exception, or no effect; for a store:
+the original value stored, an unknown value stored, the exception, or no effect; for a load pair:
+an unknown value, the exception, or no effect). Kraken gives one meaning, so it is unsound for them
+(`GAPS.md`, "Excluded instructions"; Kraken issue: TBD). `unpredictable_justified` proves that for
+each of them the encoder encodes (`Instr.inScope`) Kraken completes where an allowed choice makes
+the spec raise the exception, so this list is no longer than it must be; the others are checked as
+their encodings are added. Kraken's parser rejects these shapes when the registers are concrete; a
+program with antiquoted registers, or one built as a Lean term, can contain them. -/
+def _root_.Instr.unpredictable : Instr → Bool
+  | ⟨_, .LDR r (.addr a)⟩ | ⟨_, .STR r a⟩ | ⟨_, .LDRB r a⟩ | ⟨_, .STRB r a⟩ | ⟨_, .LDRSB r a⟩
+  | ⟨_, .LDRH r a⟩ | ⟨_, .STRH r a⟩ | ⟨_, .LDRSH r a⟩ | ⟨_, .LDRSW r (.addr a)⟩ =>
+    a.wback && sameReg a.base r
+  | ⟨_, .STP r1 r2 a⟩ => a.wback && (sameReg a.base r1 || sameReg a.base r2)
+  | ⟨_, .LDP r1 r2 a⟩ | ⟨_, .LDPSW r1 r2 a⟩ =>
+    (a.wback && (sameReg a.base r1 || sameReg a.base r2)) || sameZr r1 r2
+  | _ => false
+
 /-- Instructions the encoder accepts for which no theorem is claimed, because Kraken is unsound for
-them, or because the encoder's word for them is not what an assembler makes of Kraken's text (the
-branch and address targets not in `ConstExpr.parserForm`). Each entry needs a comment naming its
-`GAPS.md` entry and the Kraken issue that would remove it, and review by a person. Removing an entry
-makes the headline stronger, and the build then fails until that instruction's proof exists. -/
+them (`Instr.unpredictable`), or because the encoder's word for them is not what an assembler makes
+of Kraken's text (the branch and address targets not in `ConstExpr.parserForm`). Each entry needs a
+comment naming its `GAPS.md` entry and the Kraken issue that would remove it, and review by a
+person. Removing an entry makes the headline stronger, and the build then fails until that
+instruction's proof exists. -/
 def _root_.Instr.excluded : Instr → Bool
   | ⟨_, .B t⟩ | ⟨_, .BL t⟩ | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩
   | ⟨_, .TBZ _ _ t⟩ | ⟨_, .TBNZ _ _ t⟩ | ⟨_, .ADR _ t⟩ => !t.parserForm false
   | ⟨_, .ADRP _ t⟩ => !t.parserForm true
-  | _ => false
+  | i => i.unpredictable
 
 /-- The per-instruction headline: Kraken's semantics of `i` agree with Arm's spec, up to `Rel` and
 the listed imprecision.
@@ -484,5 +523,24 @@ is a spec state meeting every hypothesis of `SoundFor` and `CompleteFor` (`Compl
 Proved in `Proofs/Headline.lean` (`witness_ok`). -/
 def Satisfiable : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, CompleteSetting s p σ
+
+/-- An Undefined Instruction exception: the spec reports one as an exception whose type is
+`Exception_Uncategorized` (the exception class for instructions the processor does not execute). -/
+def IsUndefined (x : Exn) : Prop :=
+  ∃ k, x = .KrakenException k ∧ k.exc.exceptype = .Exception_Uncategorized
+
+/-- Kraken is unsound for every instruction of `Instr.unpredictable` the encoder encodes: for every
+encoding and placement there are a Kraken state and a spec state meeting every hypothesis of
+`SoundFor` and `CompleteFor` from which Kraken completes, while every behaviour of the spec is an
+Undefined Instruction exception. The spec state is the one of `witness_ok` with the
+implementation's choices for these shapes (`Unpredictable_WBOVERLAPLD`, `Unpredictable_WBOVERLAPST`,
+`Unpredictable_LDPOVERLAP`) set to the exception, which the spec's own assertion allows. So no
+theorem can be claimed for them. Proved in `Proofs/Headline.lean` (`unpredictable_justified`, and
+`unpredictable_unsound`: `SoundFor` fails). -/
+def UnpredictableJustified : Prop :=
+  ∀ (i : Instr), i.unpredictable = true → ∀ (_ : Labels) (p : Std.Rco Int64) e,
+    e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 →
+      ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run i s p).All (fun _ => True) ∧
+        (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x)
 
 end KrakenASL
