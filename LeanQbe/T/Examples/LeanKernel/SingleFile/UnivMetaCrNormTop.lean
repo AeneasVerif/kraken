@@ -28,7 +28,7 @@ derived purely from `GEnvModel` + `DefEqsSynInvB` (`UnivMetaCrNormCastBase`):
 3. **`betaOneSoundCastBWf_of_gEnvModel`**:
    - Unconditional discharge of `BetaOneSoundCastBWf` via `isDefEqB_gTypeEq_inv` +
      `PiDomTransferCastBWf`!
-4. **`pi_sort_disj_castB_wf_of_gEnvModel`** & **`head_cr_pi_sort_of_gEnvModel`**:
+4. **`pi_sort_disj_castB_wf_of_gEnvModel`**:
    - Unconditional discharge of `∀ ≠ Sort` disjointness on `CtxWfCastB` for ALL `w` (including
      `w.eval v = 0`, closing `CrMetaBaseWf.head_cr.1` directly!).
 5. **`ctx_strengthen_isDefEqB_wf`**, **`ctx_strengthen_same_type_isDefEqB_wf`**,
@@ -40,7 +40,7 @@ derived purely from `GEnvModel` + `DefEqsSynInvB` (`UnivMetaCrNormCastBase`):
    - Discharges `CrMetaBaseWf.ctx_strengthen.1` unconditionally, discharges `StrengthenLcUninhWf`
      on all `lkExprNoLetProj` expressions unconditionally, and discharges unbounded 13-rule
      `env.HasType` strengthening on `CtxWf13` in Regime B (`SemHierarchy (fun _ => True)`)!
-6. **`crMetaBaseWf_of_gEnvModel_and_str2`** & **`whnfRecSpineMetaCastBWf_of_gEnvModel`**:
+6. **`crMetaBaseWf_of_gEnvModel`** & **`whnfRecSpineMetaCastBWf_of_gEnvModel`**:
    - Direct assembly of `WhnfRecSpineMetaCastBWf` and `CrMetaBaseWf` from `GEnvModel` +
      `DefEqsSynInvB`.
 -/

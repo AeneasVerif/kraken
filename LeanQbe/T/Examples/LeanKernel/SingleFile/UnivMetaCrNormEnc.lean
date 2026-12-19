@@ -25,13 +25,11 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
      (or `VLevel → Prop`) injectively as a subset of `dW ∈ H.U 1` (`encKSet_mem_U1`,
      `encKSet_inj`, `encLvlSet_mem_U1`, `encLvlSet_inj`).
 2. **Simultaneous Substitution (`VExpr.instSub`) & 13-Rule `IsDefEqB` Structural Theory**:
-   - `VExpr.instSub`, `instSub_id`, `instSub_liftN`, `instSub_inst0`,
+   - `VExpr.instSub`, `instSub_idSub`, `instSub_liftN_map`, `instSub_liftN_shift`, `instSub_inst0`,
    - `isDefEqB_ctxConv_prefix_noWf` (zero-`CtxWF` arbitrary-depth context conversion on 13-rule
      `IsDefEqB`),
-   - `IsDefEqB.closedN`, `IsDefEqB.levelWF`, `IsDefEqB.instL`, `IsDefEqB.instSub`,
-   - `DefEqsPiInvB`, `DefEqsAppInvB`, `DefEqsConstInvB`, `DefEqsSortInvB`, `DefEqsLamInvB`, and
-     13-rule inversion lemmas `isDefEqB_pi_inv_both`, `isDefEqB_app_inv_both`,
-     `isDefEqB_const_inv_both`, `isDefEqB_sort_inv_both`, `isDefEqB_lam_inv_both`!
+   - `IsDefEqB.closedN`, `IsDefEqB.levelWF`, `IsDefEqB.instL`,
+   - `DefEqsPiInvB`, `DefEqsLamInvB`, `isDefEqB_pi_inv_both`, and `isDefEqB_lam_inv_both`!
 -/
 
 set_option autoImplicit false

@@ -34,10 +34,8 @@ Rosser-free metatheory for 13-rule `IsDefEqB`:
    - `isDefEqB_pi_inj_wf` (BOTH Π-domain `TyEqGen u1 Γ A1 A2` AND Π-codomain
      `TyEqGen w1 (A1 :: Γ) B1 B2` — `0` Church-Rosser!),
    - `isDefEqB_sort_inj_wf` (`TyEqGen w Γ (.sort l1) (.sort l2) → l1.Equiv l2`),
-   - `isDefEqB_pi_sort_disj_wf` (`¬ TyEqGen w Γ (.forallE A B) (.sort l)`),
-   - `isDefEqB_type_uniq_wf` (principal type / type uniqueness on `CtxWfB Γ`),
-   - `isDefEqB_defeq_cast_wf` & `isDefEqB_lam_congr_dom_wf` (13-rule admissibility of `defeq_cast`
-     and `lam_congr_dom` into `IsDefEqBEq`!).
+   - `isDefEqB_pi_sort_disj_wf` (`¬ TyEqGen w Γ (.forallE A B) (.sort l)`), feeding
+     `UnivMetaCrNormCastBase`'s `isDefEqB_type_uniq_wf` (principal type uniqueness on `CtxWfB Γ`).
 -/
 
 set_option autoImplicit false

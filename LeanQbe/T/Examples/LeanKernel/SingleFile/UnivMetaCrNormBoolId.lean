@@ -23,7 +23,7 @@ and `CtxWfCastB`-guarded CR/normalization discharges for **`envBoolId`** (`Bool`
 2. **`envBoolId_closed`**, **`gEnvModel_boolId`**, **`defEqsSynInvB_boolId`**, &
    **`defEqsLamInvCastB_boolId`**: work uniformly across BOTH `(budBoolId, boundedHierarchy8)`
    (unconditional `Sort 0..8`) AND `(VBudget.top, SemHierarchy (fun _ => True))` (Regime B)!
-3. **`tEnvModel_boolId`** & **unconditional inductive/quotient head-CR discharges**
+3. **Unconditional inductive/quotient head-CR discharges**
    (`pi_ind_disj_boolId`, `sort_ind_disj_boolId`, `quot_inj_boolId`, `ind_inj_boolId`)!
 -/
 

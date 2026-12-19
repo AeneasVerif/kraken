@@ -31,13 +31,11 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
    - Discharges **`pi_sort_disj_of_tEnvModel`** (`HasTypeCastB ... Γ e (.forallE A B) →
      HasTypeCastB ... Γ e (.sort w) → False`, the exact `WhnfRecSpineMetaCastB.pi_sort_disj`
      residual!) **100% unconditionally for EVERY `Γ` (even ill-formed `Γ`!)**, `0` Church-Rosser!
-   - Discharges **`sort_eval_inj_of_tEnvModel`** (`Sort u1 ≡ Sort u2 → u1.eval v = u2.eval v`) and
-     **`pi_spine_bound_of_tEnvModel`**.
+   - Discharges **`pi_spine_bound_of_tEnvModel`** and `forallE_ne_sort_defeq_of_tEnvModel`.
    - Provides `TEnvModel` preservation combinators for `empty`, `ax`/`thm`, `defn`, `Bool`
      (tag-1 values → also proves `pi_ind_disj` & `sort_ind_disj` for `Bool`!), `Nat` (tag-1
      values → also proves `pi_ind_disj` & `sort_ind_disj` for `Nat`!), `PUnit`, `Eq` (iota + K!),
-     and `Quot` (`Quot.lift` + `Quot.ind`!), plus `dEnvModel_addEq` / `dEnvModel_addQuot` for
-     existing `UnivMetaCicDepth.DEnvModel`!
+     and `Quot` (`Quot.lift` + `Quot.ind`!).
 -/
 
 set_option autoImplicit false

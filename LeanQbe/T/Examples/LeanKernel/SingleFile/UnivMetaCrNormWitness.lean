@@ -37,18 +37,17 @@ environments (ZERO `→ False`!):
    - `CastBTypeTo13Wf`, `PiDomTransferCastBWf`, `BetaOneSoundCastBWf`,
      full `WhnfRecSpineMetaCastBWf` (ALL 8 fields including `pi_ind_disj`, `sort_ind_disj`,
      `quot_inj`, `ind_inj`, `eta_trProj_bridge`), `ctx_strengthen.1`, `StrengthenLcUninhWf` on
-     all `lkExprNoLetProj`, PLUS concrete positive `Bool.rec` iota & `myId` derivations!
+     all `lkExprNoLetProj`, PLUS concrete positive `Bool.true` & `boolIotaFalseDfB` derivations!
 4. **`wit_crNorm_nat7_bounded8_zero_hyp`** (`envNat`, `budNat7` — `Eq` + `Quot` + `Nat`,
    `Sort 0..8`):
-   - Unconditional `TEnvModel`, `pi_sort_disj` (all `w`), `forallE_ne_sort_defeq`,
+   - Via `TEnvModel`, proves unconditional `pi_sort_disj` (all `w`), `forallE_ne_sort_defeq`,
      `pi_spine_bound` (every `U, v, Γ, T`), `pi_ind_disj` & `sort_ind_disj` for `Nat`, PLUS
      concrete positive `HasTypeCastB` derivations for `Nat.zero` and `Nat.succ Nat.zero`!
-5. **`wit_crNorm_regimeB_unbounded`** (Regime B over ANY `H : SemHierarchy (fun _ => True)` at
-   `VBudget.top`, NO `Sort 8` ceiling!):
+5. **`wit_crNorm_regimeB_unbounded`** (Regime B on `envBoolId` over ANY
+   `H : SemHierarchy (fun _ => True)` at `VBudget.top`, NO `Sort 8` ceiling!):
    - Full `CastBTypeTo13Wf`, `PiDomTransferCastBWf`, `BetaOneSoundCastBWf`,
-     `WhnfRecSpineMetaCastBWf`, `ctx_strengthen.1`, AND unbounded 13-rule `env.HasType`
-     strengthening (`ctx_strengthen_env_hasType_unbounded_of_gEnvModel`) across `VEnv.empty`,
-     `envMyIdOnly`, and `envBoolId`!
+     `WhnfRecSpineMetaCastBWf`, AND unbounded 13-rule `envBoolId.HasType` strengthening
+     (`ctx_strengthen_env_hasType_unbounded_of_gEnvModel`) on `CtxWf13`!
 -/
 
 set_option autoImplicit false
@@ -359,7 +358,7 @@ theorem wit_crNorm_myIdOnly_bounded8_zero_hyp :
 unconditionally inhabits `CastBTypeTo13Wf`, `PiDomTransferCastBWf`, `BetaOneSoundCastBWf`,
 ALL 8 fields of `WhnfRecSpineMetaCastBWf` (including `pi_ind_disj`, `sort_ind_disj`, `quot_inj`,
 `ind_inj`, `eta_trProj_bridge`), `ctx_strengthen.1`, `StrengthenLcUninhWf` on all `lkExprNoLetProj`,
-PLUS concrete positive `Bool.rec` iota and `myId` derivations! -/
+PLUS concrete positive `Bool.true` and `boolIotaFalseDfB` derivations! -/
 theorem wit_crNorm_boolId_bounded8_zero_hyp :
     CastBTypeTo13Wf InBound8 budBoolId envBoolId
       (fun _ _ _ _ _ _ => False) (fun _ => 1) ∧
@@ -501,7 +500,7 @@ theorem wit_crNorm_boolId_bounded8_zero_hyp :
 
 /-- **Zero-Hypothesis Concrete CR & Normalization Witness 4 (`envNat` / `budNat7`, `Sort 0..8` —
 `Eq` with iota+K, `Quot` with lift+ind, AND recursive `Nat` with iota!):**
-unconditionally inhabits `TEnvModel`, `pi_sort_disj` (ALL `w`), `forallE_ne_sort_defeq`,
+via `TEnvModel`, proves unconditional `pi_sort_disj` (ALL `w`), `forallE_ne_sort_defeq`,
 `pi_spine_bound` (every `U, v, Γ, T`), `pi_ind_disj` and `sort_ind_disj` for `Nat`, PLUS concrete
 positive `Nat.zero` and `Nat.succ Nat.zero` derivations! -/
 theorem wit_crNorm_nat7_bounded8_zero_hyp :
@@ -639,11 +638,10 @@ theorem wit_crNorm_nat7_bounded8_zero_hyp :
 
 /-! ## 5. Witness 5 (Regime B Unbounded): `SemHierarchy (fun _ => True)` at `VBudget.top` -/
 
-/-- **Regime B Unbounded CR & Normalization Witness (`VBudget.top`, NO `Sort 8` ceiling!):**
-over ANY unbounded Grothendieck hierarchy `H : SemHierarchy (fun _ => True)`, discharges
-`CastBTypeTo13Wf`, `PiDomTransferCastBWf`, `BetaOneSoundCastBWf`, `WhnfRecSpineMetaCastBWf`,
-`ctx_strengthen.1`, AND unbounded 13-rule `env.HasType` strengthening on `CtxWf13` across
-`VEnv.empty`, `envMyIdOnly`, AND `envBoolId`! -/
+/-- **Regime B Unbounded CR & Normalization Witness (`envBoolId`, `VBudget.top`, NO `Sort 8`
+ceiling!):** over ANY unbounded Grothendieck hierarchy `H : SemHierarchy (fun _ => True)`,
+discharges `CastBTypeTo13Wf`, `PiDomTransferCastBWf`, `BetaOneSoundCastBWf`,
+`WhnfRecSpineMetaCastBWf`, AND unbounded 13-rule `envBoolId.HasType` strengthening on `CtxWf13`! -/
 theorem wit_crNorm_regimeB_unbounded (H : SemHierarchy (fun _ => True)) :
     CastBTypeTo13Wf (fun _ => True) VBudget.top envBoolId
       (fun _ _ _ _ _ _ => False) (fun _ => 1) ∧
