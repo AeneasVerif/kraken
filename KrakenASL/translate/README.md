@@ -126,3 +126,76 @@ generator's output with one prediction changed in both of Kraken's runs): N flip
 `ADDS` (immediate) test, and a `BL` target moved by 4, are both reported as `KRAKEN!=HW` (`nzcv:
 kraken 0000 hw 1000`; `pc: kraken 0x146c2560 hw 0x146c255c`), exit status 1.
 
+
+## Running on hardware
+
+`translate/hw-session.sh` runs a fixed, checked-in set of hardware tests (`KrakenASL/hwtests/`) on
+an AArch64 Linux machine and judges the results back here. The data holds inputs only (each
+test's instruction as Kraken prints it, its word and address, landing pad, registers, flags and
+data memory); it holds no prediction of either model. `judge` regenerates the tests from the
+generator, refuses to judge if they differ from the data by a single byte, and recomputes both
+models' predictions here. The kinds of test:
+
+| kind | tests | expected on Linux hardware |
+|---|---|---|
+| `main` | 10 per class, random (`kraken_asl_diff hw`) | the processor agrees with both models |
+| `tagdata` | loads/stores, tagged base (#399) | completes as for the untagged address; Kraken faults (`known #399 (tagged data)`) |
+| `tagbr` | `BR`/`BLR`/`RET` to a tagged address (#399) | lands at the untagged address; Kraken's PC keeps the tag, so the theorems are silent (`known #399 (tagged branch)`) |
+| `missp` | loads/stores/pairs through a misaligned SP | the processor faults (`SCTLR_EL1.SA0` set), as Kraken and the spec do; completing is `SA0 CLEAR?` |
+| `straddle` | pairs with one element in an unmapped 64 KiB chunk (both edges, X and SP base) | every side faults; completing fails. The fault address, whether a faulting `STP` wrote its mapped half and whether the base was written back are recorded |
+| `unpred` | the CONSTRAINED UNPREDICTABLE shapes of `Instr.unpredictable` (#396) | recorded only, per shape, next to Kraken's one meaning; never fails |
+
+Any `KRAKEN!=HW`, `SPEC!=HW`, test that did not run, `#399 CHANGED`, `SA0 CLEAR?` or completing
+straddle makes `judge` exit 1. Under QEMU (`selftest`) the `missp` tests are `qemu: not checked`
+(QEMU's user mode does not check SP alignment); everything else is checked there too.
+
+On the machine (no root and no network needed; it changes nothing on the system, writes only a
+temporary directory and the tarball in the current directory, and takes about a minute): it needs
+python3 and either GNU `as`+`ld` (binutils) or `clang`+`ld.lld`; `taskset` (util-linux) to run on
+each core type. Each test is a tiny static process that maps memory at fixed low addresses (never
+replacing a mapping), runs one instruction and exits from a signal handler.
+
+```sh
+# Steam Frame (SteamOS), in a terminal (desktop mode or ssh):
+git clone https://github.com/zrlk/kraken.git && cd kraken     # or: git pull; at the commit to test
+bash KrakenASL/translate/hw-session.sh preflight              # lists what is present or missing
+bash KrakenASL/translate/hw-session.sh run                    # prints the tarball's path at the end
+# send back results-<host>-<UTC time>.tar.gz
+
+# Lima VM on an Apple silicon Mac (the guest is AArch64 Linux):
+limactl start --name=kasl template://ubuntu && limactl shell kasl
+sudo apt-get install -y git python3 binutils util-linux       # inside the VM
+git clone https://github.com/zrlk/kraken.git && cd kraken
+bash KrakenASL/translate/hw-session.sh preflight
+bash KrakenASL/translate/hw-session.sh run --out /tmp/lima    # Lima shares /tmp/lima with the Mac
+
+# Back here (needs lake and a build of kraken_asl_diff), at the commit the results name:
+bash KrakenASL/translate/hw-session.sh judge results-<host>-<time>.tar.gz
+```
+
+`run` checks the data against `hwtests/SHA256SUMS`, builds one binary per test with the
+machine's own tools, groups CPUs by `MIDR_EL1` (from `/sys`) and runs every test once on the first
+CPU of each group (`taskset`, 10 s timeout each); without `MIDR_EL1` in `/sys`, without `taskset`
+or with one core type, it runs once, unpinned, and records why. The tarball holds the raw dump of
+every test per core type, an index, logs, the commit and data checksums, a `MANIFEST` (sha256 of
+every file) and the environment: `uname`, `/proc/cpuinfo`, `lscpu`, each CPU's `MIDR_EL1`,
+`REVIDR_EL1` and capacity, the page size and highest mapped address, the kernel's `ARM64_*`
+configuration (VA bits, page size, MTE, GCS, BTI, pointer authentication, tagged address ABI) if
+`/proc/config.gz` or `/boot/config-*` exists, `dmesg` lines about CPU features (if readable), tool
+versions, and a probe's output per core type (`PR_GET_TAGGED_ADDR_CTRL`, SVE vector length,
+enabled pointer authentication keys, shadow stack status, `AT_HWCAP`/`2`/`3`, and, when
+`HWCAP_CPUID` is set, the EL0-readable ID registers `MIDR_EL1`, `REVIDR_EL1`,
+`ID_AA64ISAR0/1/2_EL1`, `ID_AA64PFR0/1_EL1`, `ID_AA64MMFR0/1/2_EL1`). `judge` prints a table per core
+type and writes a Markdown report next to the tarball.
+
+In a VM the guest kernel sets the OS configuration (`SA0`, top-byte-ignore, page size), so a VM
+tests the processor under that kernel, not under the host's OS; the VM's vCPUs cannot be pinned
+to performance or efficiency cores, and the `MIDR_EL1` the guest sees (recorded) may be what the
+hypervisor reports rather than the core's.
+
+`bash KrakenASL/translate/hw-session.sh selftest` runs `run` under `qemu-aarch64` with the cross
+tools, then `judge`: the whole pipeline without hardware (CI runs it, with `check`; about 30 s).
+After the generator changes (`rndInstr`, `rndHwTest`, `memFix`, the `hwkind` modes), regenerate
+the data with `hw-session.sh export` (one command; `check` fails until then) and commit it apart
+from the code; results made with the old data must then be judged at the old commit.
+`KRAKEN_HW_TOOLS=clang` forces clang and `ld.lld`; `KRAKEN_AARCH64_PREFIX` sets the cross prefix.

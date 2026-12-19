@@ -12,9 +12,9 @@ that:
    overwriting it; 64 KiB chunks work with 4, 16 and 64 KiB pages);
 2. writes the word at the test's address, a landing pad `brk #0` at the address after it and, for a
    branch, another at the branch's target, then makes the code read-only and executable;
-3. installs a handler for SIGTRAP, SIGSEGV, SIGBUS and SIGILL, on its own stack, that writes X0-X30,
-   SP, PC and PSTATE from the signal context, the signal number, and the data memory to standard
-   output, then exits;
+3. installs a handler for SIGTRAP, SIGSEGV, SIGBUS and SIGILL, on its own stack, that writes the
+   signal number, code and fault address, then X0-X30, SP, PC and PSTATE from the signal context,
+   and the data memory to standard output, then exits (`hwharness.py` builds the binary);
 4. loads NZCV, SP and X0-X30 from the test and branches to the word.
 
 The instruction completed when the handler was entered by SIGTRAP at a landing pad; the PC in the
@@ -79,150 +79,22 @@ import os
 import platform
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hwharness import (CHANGED_TAGGED, KNOWN_TAGGED, adrp_kind, check, determined, harness,  # noqa: E402
+                       hw_comps, parse, tagged_check)
+import hwharness  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent.parent
-MEM_BASE = 0x100000
-MEM_SIZE = 256
-NREG = 31
-CHUNK = 0x10000
-SIGTRAP = 5
-# The dump the handler writes: X0-X30, SP, PC, PSTATE (NZCV in bits 31..28), signal number, then
-# memory.
-DUMP = struct.Struct(f"<{NREG}QQQQQ")
-BRK = 0xD4200000
-LDR_X17_DOT_MINUS_8 = 0x58FFFFD1
-
-HANDLER = r"""
-// Signal handler: (signo x0, siginfo x1, ucontext x2). The mcontext in a Linux AArch64 ucontext
-// is at offset 176: fault_address (8), regs[31] (248), sp, pc, pstate.
-handler:
-    ldr x3, =signo
-    str x0, [x3]
-    add x19, x2, #184           // &regs[0]
-    mov x0, #1                  // write(1, regs..pstate, 31*8 + 3*8)
-    mov x1, x19
-    mov x2, #272
-    mov x8, #64
-    svc #0
-    mov x0, #1                  // write(1, &signo, 8)
-    ldr x1, =signo
-    mov x2, #8
-    mov x8, #64
-    svc #0
-    mov x0, #1                  // write(1, data, MEM_SIZE)
-    ldr x1, =MEM_BASE_ADDR
-    mov x2, #MEM_SIZE_BYTES
-    mov x8, #64
-    svc #0
-    mov x0, #0                  // exit_group(0)
-    mov x8, #94
-    svc #0
-fail:                           // a set-up system call failed: exit_group(2)
-    mov x0, #2
-    mov x8, #94
-    svc #0
-"""
-
-
-def mmap(addr, length, prot):
-    # mmap(addr, length, prot, MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE, -1, 0); a kernel
-    # without MAP_FIXED_NOREPLACE treats it as a hint, so the result must be `addr`.
-    return [f"    ldr x0, ={addr}", f"    ldr x1, ={length}", f"    mov x2, #{prot}",
-            "    ldr x3, =0x100022", "    mov x4, #-1", "    mov x5, #0", "    mov x8, #222",
-            "    svc #0", f"    ldr x1, ={addr}", "    cmp x0, x1", "    b.ne fail"]
-
-
-def mprotect(addr, length, prot):
-    return [f"    ldr x0, ={addr}", f"    ldr x1, ={length}", f"    mov x2, #{prot}",
-            "    mov x8, #226", "    svc #0", "    cbnz x0, fail"]
-
-
-def sigaction(signo):
-    # rt_sigaction(signo, &act, NULL, 8) with act = {handler, SA_SIGINFO|SA_ONSTACK|SA_RESTORER}.
-    return [f"    mov x0, #{signo}", "    ldr x1, =act", "    mov x2, #0", "    mov x3, #8",
-            "    mov x8, #134", "    svc #0", "    cbnz x0, fail"]
-
-
-def bools(s):
-    return [c == "1" for c in s]
-
-
-def code_words(t):
-    """The words the harness writes around the test, as (address, word)."""
-    pc, x17 = t["pc"], int(t["init"]["x17"], 16)
-    words = [(pc - 12, x17 & 0xFFFFFFFF), (pc - 8, x17 >> 32), (pc - 4, LDR_X17_DOT_MINUS_8),
-             (pc, t["word"]), (pc + 4, BRK)]
-    target = t.get("target")
-    if target is not None and target != pc + 4:
-        assert target % 4 == 0 and not pc - 12 <= target <= pc, t
-        words.append((target, BRK))
-    return words
-
-
-def landings(t):
-    return {t["pc"] + 4} | ({t["target"]} if t.get("target") is not None else set())
-
-
-def harness(t):
-    init, pc = t["init"], t["pc"]
-    mem = bytes(0 if init[f"mem[{i}]"] == "-" else int(init[f"mem[{i}]"]) for i in range(MEM_SIZE))
-    n, z, c, v = bools(init["nzcv"])
-    flags = (n << 31) | (z << 30) | (c << 29) | (v << 28)
-    words = code_words(t)
-    chunks = sorted({a & ~(CHUNK - 1) for a, _ in words})
-    assert MEM_BASE & ~(CHUNK - 1) not in chunks
-    lines = [".text", ".global _start", "_start:"]
-    lines += mmap(MEM_BASE & ~(CHUNK - 1), CHUNK, 3)
-    for ch in chunks:
-        lines += mmap(ch, CHUNK, 3)
-    # Signal stack, so a corrupt SP does not stop the handler: sigaltstack(&ss, NULL).
-    lines += ["    ldr x0, =ss", "    mov x1, #0", "    mov x8, #132", "    svc #0", "    cbnz x0, fail"]
-    lines += sigaction(5) + sigaction(11) + sigaction(7) + sigaction(4)
-    # Data memory.
-    lines += ["    ldr x1, =data", f"    ldr x0, ={MEM_BASE}", f"    mov x2, #{MEM_SIZE}",
-              "1:  ldrb w3, [x1], #1", "    strb w3, [x0], #1", "    subs x2, x2, #1", "    b.ne 1b"]
-    # Code: [pc-12] literal x17 (8 bytes), [pc-4] ldr x17, [pc-12]; [pc] the word; landing pads.
-    for a, w in words:
-        lines += [f"    ldr x0, ={a}", f"    ldr w1, ={w}", "    str w1, [x0]", "    dc cvau, x0"]
-    lines += ["    dsb ish"]
-    for a, _ in words:
-        lines += [f"    ldr x0, ={a}", "    ic ivau, x0"]
-    lines += ["    dsb ish"]
-    for ch in chunks:
-        lines += mprotect(ch, CHUNK, 5)
-    lines += ["    isb"]
-    # State: NZCV, SP, then X0-X30 except X17, then branch through X17 to pc-4.
-    lines += [f"    ldr x0, ={flags}", "    msr nzcv, x0", f"    ldr x0, ={int(init['sp'], 16)}",
-              "    mov sp, x0"]
-    for i in range(30, -1, -1):
-        if i != 17:
-            lines.append(f"    ldr x{i}, ={int(init[f'x{i}'], 16)}")
-    lines += [f"    ldr x17, ={pc - 4}", "    br x17", "    .ltorg"]
-    text = "\n".join(lines) + "\n"
-    text += HANDLER.replace("MEM_BASE_ADDR", str(MEM_BASE)).replace("MEM_SIZE_BYTES", str(MEM_SIZE))
-    text += "    .ltorg\n.data\n.align 4\nact:\n    .quad handler\n    .quad 0x0C000004\n    .quad 0\n"
-    text += "    .quad 0\n.align 4\nss:\n    .quad sigstk\n    .quad 0\n    .quad 16384\n"
-    text += "signo:\n    .quad 0\n"
-    text += "data:\n" + "".join(f"    .byte {b}\n" for b in mem)
-    text += ".bss\n.align 4\nsigstk:\n    .skip 16384\n"
-    return text
 
 
 def tools():
     """GNU as and ld for AArch64: the cross tools, or the native ones on an AArch64 host."""
-    for prefix in (os.environ.get("KRAKEN_AARCH64_PREFIX"), "aarch64-linux-gnu-", ""):
-        if prefix is None:
-            continue
-        if prefix == "" and platform.machine() != "aarch64":
-            continue
-        if shutil.which(prefix + "as") and shutil.which(prefix + "ld"):
-            return prefix + "as", prefix + "ld"
-    sys.exit("GNU as/ld for AArch64 not found (set KRAKEN_AARCH64_PREFIX)")
+    return hwharness.tools() or sys.exit("GNU as/ld for AArch64 not found (set KRAKEN_AARCH64_PREFIX)")
 
 
 def build(t, tmp, i, as_ld):
@@ -231,7 +103,6 @@ def build(t, tmp, i, as_ld):
     subprocess.run([as_ld[0], "-o", obj, src], check=True)
     subprocess.run([as_ld[1], "-static", "-Ttext=0x20000000", "-o", exe, obj], check=True)
     return exe
-
 
 def run_local(exe, how):
     cmd = [str(exe)] if how == "native" else ["qemu-aarch64", str(exe)]
@@ -259,92 +130,6 @@ def run_ssh(exes, host, tmp):
         outs.append(p.read_bytes() if p.exists() else b"")
     return outs
 
-
-def parse(out):
-    if len(out) != DUMP.size + MEM_SIZE:
-        return None
-    vals = DUMP.unpack(out[:DUMP.size])
-    regs, sp, pc, pstate, signo = vals[:NREG], vals[NREG], vals[NREG + 1], vals[NREG + 2], vals[NREG + 3]
-    return regs, sp, pc, pstate, signo, out[DUMP.size:]
-
-
-def hw_comps(t, res):
-    """The processor's outcome in the components the Lean side prints, or None for a fault."""
-    regs, sp, pc, pstate, signo, mem = res
-    if signo != SIGTRAP or pc not in landings(t):
-        return None
-    comps = {f"x{i}": hex(regs[i]) for i in range(NREG)}
-    comps["sp"] = hex(sp)
-    comps["nzcv"] = "".join("1" if pstate >> b & 1 else "0" for b in (31, 30, 29, 28))
-    comps["pc"] = hex(pc)
-    for i in range(MEM_SIZE):
-        comps[f"mem[{i}]"] = str(mem[i])
-    return comps
-
-
-def determined(pair):
-    a, b = pair
-    if "fault" in a or "fault" in b or "specFail" in a or "specFail" in b:
-        return None
-    return {k: a[k] for k in a if a[k] == b.get(k)}
-
-
-def norm(v):
-    return hex(int(v, 16)) if isinstance(v, str) and v.startswith("0x") else v
-
-
-def check(side, det, hw):
-    # A side that faults claims nothing about the outcome (Kraken proves nothing about a faulting
-    # instruction), so only a side that completes can disagree with the processor.
-    if det is None:
-        return []
-    if hw is None:
-        return [f"{side} completes, processor faults"]
-    return [f"{k}: {side.lower()} {v} hw {hw[k]}" for k, v in det.items()
-            if k in hw and norm(v) != norm(hw[k])]
-
-
-KNOWN_TAGGED = "known #399 (tagged data)"
-CHANGED_TAGGED = "#399 CHANGED"
-
-
-def tagged_check(t, hw):
-    """For a tagged test (`hwtag`): how the outcome differs from the known divergence (Kraken issue
-    #399: the processor ignores the tag, Kraken faults), and the spec's outcome. `hw` is the
-    processor's outcome (`hw_comps`)."""
-    why = []
-    if hw is None:
-        why.append("processor faults (top-byte-ignore off for data?)")
-    else:
-        exp = determined(t["untagged"])
-        if exp is None:
-            why.append("Kraken faults on the untagged address too")
-        else:
-            r = f"x{t['tagReg']}"
-            exp[r] = hex(int(exp[r], 16) | t["tag"] << 56)
-            why += [f"{k}: hw {hw[k]} expected {v}" for k, v in exp.items()
-                    if k in hw and norm(v) != norm(hw[k])]
-    if not all("fault" in k for k in t["kraken"]):
-        why.append("Kraken does not fault (#399 fixed? update these tests)")
-    if all("fault" in s for s in t["spec"]):
-        spec = "data abort"
-    elif all("specFail" in s for s in t["spec"]):
-        spec = "model failure"
-    else:
-        spec = "other"
-        kinds = ["fault" if "fault" in s else "fails" if "specFail" in s else "completes"
-                 for s in t["spec"]]
-        why.append(f"spec neither faults nor fails in both runs: {kinds}")
-    return why, spec
-
-
-def adrp_kind(t):
-    """For an `ADRP` test: whether the address is page-aligned, and whether the target's page
-    differs from the instruction's."""
-    w = t["word"]
-    imm = ((w >> 5) & 0x7FFFF) << 2 | (w >> 29) & 3
-    return ("pc page-aligned" if t["pc"] % 4096 == 0 else "pc not page-aligned",
-            "same page" if imm == 0 else "other page")
 
 
 def main():

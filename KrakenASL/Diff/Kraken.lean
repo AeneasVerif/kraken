@@ -26,6 +26,9 @@ an AArch64 processor or under QEMU and compares. They cycle through the classes 
 address in a window the harness can map (`rndHwTest`). `lake exe kraken_asl_diff hwtag SEED N`
 prints `N` such tests of each of a few loads and stores with the base register's top byte set to a
 tag, for the harness's check of the known difference on tagged data addresses (GAP-2).
+`lake exe kraken_asl_diff hwkind KIND SEED N` prints more such tests (tagged branches, misaligned
+SP, pairs straddling an unmapped chunk, CONSTRAINED UNPREDICTABLE shapes) for
+`translate/hw-session.py`, which checks in their inputs and judges hardware results.
 
 `lake exe kraken_asl_diff asm SEED COUNT` prints random instructions as Kraken's printer writes
 them, each with its address and the encoder's word, for `translate/check-encodings.py`, which
@@ -581,38 +584,39 @@ inductive Result
 
 def hex {n} (v : BitVec n) : String := s!"0x{String.ofList (Nat.toDigits 16 v.toNat)}"
 
-def memComps (m : Mem 64) : List (String × String) :=
+def memComps (m : Mem 64) (base : BitVec 64 := memBase) : List (String × String) :=
   (List.range memSize).map fun i =>
-    (s!"mem[{i}]", match m.get? (memBase + BitVec.ofNat 64 i) with
+    (s!"mem[{i}]", match m.get? (base + BitVec.ofNat 64 i) with
       | some b => toString b.toNat
       | none => "-")
 
 def b01 (b : Bool) : String := if b then "1" else "0"
 
-def krakenComps (st : MachineState) : List (String × String) :=
+def krakenComps (st : MachineState) (base : BitVec 64 := memBase) : List (String × String) :=
   (xregs.toList.map fun r => (s!"x{r.num}", hex (st.data.regs.getXReg r).toBitVec)) ++
   [("sp", hex st.data.regs.SP.toBitVec),
    ("nzcv", b01 st.data.status.n ++ b01 st.data.status.z ++ b01 st.data.status.c ++ b01 st.data.status.v),
-   ("pc", hex st.pc.toBitVec)] ++ memComps st.data.dmem
+   ("pc", hex st.pc.toBitVec)] ++ memComps st.data.dmem base
 
-def specComps (σ : St) : List (String × String) :=
+def specComps (σ : St) (base : BitVec 64 := memBase) : List (String × String) :=
   (xregs.toList.map fun r => (s!"x{r.num}", hex ((σ.«_R» r.num).v.setWidth 64))) ++
   [("sp", hex (σ.«_SP_EL0».v.setWidth 64)),
    ("nzcv", b01 (σ.PSTATE.N.v == 1) ++ b01 (σ.PSTATE.Z.v == 1) ++ b01 (σ.PSTATE.C.v == 1) ++
       b01 (σ.PSTATE.V.v == 1)),
-   ("pc", hex (σ.«_PC».v.setWidth 64))] ++ memComps σ.mem
+   ("pc", hex (σ.«_PC».v.setWidth 64))] ++ memComps σ.mem base
 
 /-- Kraken's outcome, with every `undefined` value chosen by `pick`. -/
-def runKraken [Kraken.Labels] (i : Instr) (s : MachineData) (p : Std.Rco Int64) (allOnes : Bool) : Result :=
+def runKraken [Kraken.Labels] (i : Instr) (s : MachineData) (p : Std.Rco Int64) (allOnes : Bool)
+    (base : BitVec 64 := memBase) : Result :=
   match (KrakenASL.Kraken.run i s p).run (if allOnes then UInt64.ofNat (2 ^ 64 - 1) else 0) with
-  | .ok st => .ok (krakenComps st)
+  | .ok st => .ok (krakenComps st base)
   | .error e => .fault e
 
 /-- The spec's outcome, with every `ARBITRARY` all zeros or all ones. -/
-def runSpec (e : Enc) (σ : St) (allOnes : Bool) : Result :=
+def runSpec (e : Enc) (σ : St) (allOnes : Bool) (base : BitVec 64 := memBase) : Result :=
   let pick := fun w => if allOnes then BitVec.allOnes w else 0
   match (Arm.run e σ).eval pick (if allOnes then 1 else 0) with
-  | .ok (.ok ((), σ')) => .ok (specComps σ')
+  | .ok (.ok ((), σ')) => .ok (specComps σ' base)
   | .ok (.error (Exn.KrakenException x, _)) => .fault s!"exception {repr x.exc.exceptype}"
   | .ok (.error (_, _)) => .fault "other exception"
   | .error m => .specFail m
@@ -868,12 +872,16 @@ def jsonComps (r : Result) : String :=
   | .fault w => "{\"fault\":" ++ jsonStr w ++ "}"
   | .specFail w => "{\"specFail\":" ++ jsonStr (w.replace "\"" "'") ++ "}"
 
-/-- The `hw` mode's line for `t`, with both sides' outcomes, and `extra` (fields) at the end. -/
-def hwJson (t : Test) (k0 k1 s0 s1 : Result) (extra : String := "") : String :=
+/-- The `hw` mode's line for `t`, with both sides' outcomes, and `extra` (fields) at the end:
+Kraken's printed text of the instruction (`asm`), the data memory's address (`membase`, `base`)
+and where the harness puts a branch's landing pad (`target`, by default `hwTarget`). -/
+def hwJson (t : Test) (k0 k1 s0 s1 : Result) (extra : String := "")
+    (base : BitVec 64 := memBase) (target : Option Int64 := hwTarget t) : String :=
   "{" ++ s!"\"cls\":{jsonStr t.e.cls.name}," ++
-    s!"\"word\":{t.e.word.toNat},\"pc\":{t.pc.toBitVec.toNat}," ++
-    s!"\"target\":{(hwTarget t).elim "null" (toString ·.toBitVec.toNat)}," ++
-    s!"\"init\":{jsonComps (.ok (krakenComps ⟨t.s, t.pc⟩))}," ++
+    s!"\"asm\":{jsonStr ((Kraken.AArch64.Print.instr t.i).replace "\"" "'")}," ++
+    s!"\"word\":{t.e.word.toNat},\"pc\":{t.pc.toBitVec.toNat},\"membase\":{base.toNat}," ++
+    s!"\"target\":{target.elim "null" (toString ·.toBitVec.toNat)}," ++
+    s!"\"init\":{jsonComps (.ok (krakenComps ⟨t.s, t.pc⟩ base))}," ++
     s!"\"kraken\":[{jsonComps k0},{jsonComps k1}],\"spec\":[{jsonComps s0},{jsonComps s1}]" ++
     extra ++ "}"
 
@@ -929,10 +937,193 @@ def asmLine (pc : Int64) (i : Instr) : String :=
   "{" ++ s!"\"pc\":{pc.toBitVec.toNat},\"asm\":{jsonStr text}," ++
     s!"\"word\":{word},\"cls\":{cls},\"excluded\":{i.excluded}" ++ "}"
 
+/-! ## More hardware tests (`hwkind`)
+
+`lake exe kraken_asl_diff hwkind KIND SEED N` prints `N` hardware tests (as `hw` does, with
+`kind` and kind-specific fields) for each case of the kind, for `translate/hw-session.py`:
+
+- `tagbr`: `BR`, `BLR`, `RET` through a register whose top byte is `hwTag`, the rest a landing
+  address. With top-byte-ignore on, the processor branches to the untagged address; Kraken's PC
+  keeps the tag (not `Low`: the theorems are silent). `target` is the untagged address and
+  `tagReg` the register.
+- `missp`: loads and stores (and pairs) with SP as the base and SP not a multiple of 16, the access
+  otherwise within the data memory. `specSa0Clear` is the spec's outcome from the witness with
+  `SCTLR_EL1.SA0` clear (the witness sets it); the test is redrawn unless the access completes
+  there in both runs.
+- `straddle`: pairs where one element is in the data memory and the other in the 64 KiB chunk next
+  to it, which the harness checks is unmapped: the data memory is the last 256 bytes of the chunk
+  at `hwStraddleUpper` (`edge` `upper`) or the first 256 of the chunk at `hwStraddleLower`
+  (`lower`); the base is a general register or SP (16-byte aligned; not post-indexed).
+- `unpred`: the CONSTRAINED UNPREDICTABLE shapes of `Instr.unpredictable` (`shape`), in the data
+  memory, for recording what a processor does. -/
+
+def hwStraddleUpper : Nat := 0x210000 - memSize
+def hwStraddleLower : Nat := 0x300000
+
+/-- The cases of `rndInstr` for a kind of `hwkind`. -/
+def hwKindCases : String → List Nat
+  | "tagbr" => [8, 9, 10]
+  | "missp" => (List.range 133).filter fun k =>
+      75 ≤ k ∧ k ≤ 132 ∧ k ∉ ([113, 114, 122, 123] : List Nat)
+  | "straddle" => (List.range 9).map (124 + ·)
+  | "unpred" => [77, 78, 79, 80] ++ ((List.range 21).filter (· % 3 != 0)).map (92 + ·) ++
+      [124, 126, 127, 128, 129, 130, 131, 132]
+  | _ => []
+
+/-- The base register of a load or store with an immediate or register offset. -/
+def ldstBase? (i : Instr) : Option (RegOrSp .W64) :=
+  ((ldstImm? i).map (·.1)).orElse fun _ => (ldstReg? i).map (·.1)
+
+/-- The data memory moved to `base`. -/
+def relocMem (m : Mem 64) (base : BitVec 64) : Mem 64 :=
+  (List.range memSize).foldl (fun acc i =>
+    match m.get? (memBase + BitVec.ofNat 64 i) with
+    | some b => acc.insert (base + BitVec.ofNat 64 i) b
+    | none => acc) ∅
+
+/-- `r` renamed to `x`, at its width. -/
+def setXferReg {w} (x : XReg) : RegOrZr w → RegOrZr w
+  | .low _ w' => .low (.reg x) w'
+
+/-- A CONSTRAINED UNPREDICTABLE variant of `i` and its shape name: a writeback whose base (not SP)
+becomes a transfer register (for a pair, the first if `sel % 3 = 0`, else the second), or for a
+load pair with `sel % 3 = 2` (or without writeback), its second destination the first. -/
+def unpredOf (sel : Nat) : Instr → Option (Instr × String)
+  | ⟨w, .LDR r (.addr a)⟩ => wb a fun x => (⟨w, .LDR (setXferReg x r) (.addr a)⟩, "load wb Rn=Rt")
+  | ⟨w, .STR r a⟩ => wb a fun x => (⟨w, .STR (setXferReg x r) a⟩, "store wb Rn=Rt")
+  | ⟨_, .LDRB r a⟩ => wb a fun x => (⟨.W32, .LDRB (setXferReg x r) a⟩, "load wb Rn=Rt")
+  | ⟨_, .STRB r a⟩ => wb a fun x => (⟨.W32, .STRB (setXferReg x r) a⟩, "store wb Rn=Rt")
+  | ⟨_, .LDRH r a⟩ => wb a fun x => (⟨.W32, .LDRH (setXferReg x r) a⟩, "load wb Rn=Rt")
+  | ⟨_, .STRH r a⟩ => wb a fun x => (⟨.W32, .STRH (setXferReg x r) a⟩, "store wb Rn=Rt")
+  | ⟨w, .LDRSB r a⟩ => wb a fun x => (⟨w, .LDRSB (setXferReg x r) a⟩, "load wb Rn=Rt")
+  | ⟨w, .LDRSH r a⟩ => wb a fun x => (⟨w, .LDRSH (setXferReg x r) a⟩, "load wb Rn=Rt")
+  | ⟨_, .LDRSW r (.addr a)⟩ =>
+    wb a fun x => (⟨.W64, .LDRSW (setXferReg x r) (.addr a)⟩, "load wb Rn=Rt")
+  | ⟨w, .STP r1 r2 a⟩ => wb a fun x =>
+    if sel % 3 == 0 then (⟨w, .STP (setXferReg x r1) r2 a⟩, "store pair wb Rn=Rt1")
+    else (⟨w, .STP r1 (setXferReg x r2) a⟩, "store pair wb Rn=Rt2")
+  | ⟨w, .LDP r1 r2 a⟩ =>
+    if sel % 3 == 2 || !a.wback then
+      match r1.base with
+      | .reg x => some (⟨w, .LDP r1 (setXferReg x r2) a⟩, "load pair Rt1=Rt2")
+      | .XZR => none
+    else wb a fun x =>
+      if sel % 3 == 0 then (⟨w, .LDP (setXferReg x r1) r2 a⟩, "load pair wb Rn=Rt1")
+      else (⟨w, .LDP r1 (setXferReg x r2) a⟩, "load pair wb Rn=Rt2")
+  | ⟨_, .LDPSW r1 r2 a⟩ =>
+    if sel % 3 == 2 || !a.wback then
+      match r1.base with
+      | .reg x => some (⟨.W64, .LDPSW r1 (setXferReg x r2) a⟩, "load pair Rt1=Rt2")
+      | .XZR => none
+    else wb a fun x =>
+      if sel % 3 == 0 then (⟨.W64, .LDPSW (setXferReg x r1) r2 a⟩, "load pair wb Rn=Rt1")
+      else (⟨.W64, .LDPSW r1 (setXferReg x r2) a⟩, "load pair wb Rn=Rt2")
+  | _ => none
+where
+  wb (a : AddrExpr) (f : XReg → Instr × String) : Option (Instr × String) :=
+    if a.wback then
+      match a.base.base with
+      | .reg x => some (f x)
+      | .SP => none
+    else none
+
+/-- A `hwkind` test of kind `kind`, case `k`, draw `sel`: the test, its data memory's address, the
+harness's landing address for a branch, and the kind's extra fields (without the spec's outcome
+under `SA0` clear, which `hwKindMain` adds). -/
+def rndHwKindTest (kind : String) (k sel : Nat) :
+    R (Option (Test × BitVec 64 × Option Int64 × String)) := do
+  let some t ← rndHwTest k | return none
+  let p : Std.Rco Int64 := ⟨t.pc, t.pc + 4⟩
+  match kind with
+  | "tagbr" =>
+    let some n := indirectReg t.e | return none
+    let some x := xregs[n]? | return none
+    let land := (t.s.regs.getXReg x).toBitVec
+    let v := land ||| BitVec.ofNat 64 (hwTag * 2 ^ 56)
+    let t := { t with s := { t.s with regs := t.s.regs.setXReg x v } }
+    return some (t, memBase, some (Int64.ofBitVec land),
+      s!",\"kind\":\"tagbr\",\"tag\":{hwTag},\"tagReg\":{n}")
+  | "missp" =>
+    let some b := ldstBase? t.i | return none
+    unless b.base == .SP do return none
+    let up ← rndBool
+    let by_ ← rnd 15
+    let sp := t.s.regs.SP
+    let sp := if up then sp + UInt64.ofNat (1 + by_) else sp - UInt64.ofNat (1 + by_)
+    let t := { t with s := { t.s with regs := { t.s.regs with SP := sp } } }
+    return some (t, memBase, hwTarget t, ",\"kind\":\"missp\"")
+  | "straddle" =>
+    let some (b, off) := ldstImm? t.i | return none
+    let some bytes := pairBytes? t.i | return none
+    let upper := sel % 2 == 0
+    -- (post-indexed, the first element is at SP, a multiple of 16: it cannot straddle a chunk
+    -- boundary, so the base is always a general register)
+    let useSp := sel / 2 % 2 == 1 && k < 130
+    unless (b.base == .SP) == useSp do return none
+    let base : Nat := if upper then hwStraddleUpper else hwStraddleLower
+    let a : Int := if upper then ((base + memSize : Nat) : Int) - bytes else (base : Int) - bytes
+    let v := BitVec.ofInt 64 (a - off.toInt)
+    let s := { t.s with dmem := relocMem t.s.dmem (BitVec.ofNat 64 base) }
+    if useSp && v.toNat % 16 != 0 then return none
+    let s := match b.base with
+      | .SP => { s with regs := { s.regs with SP := UInt64.ofBitVec v } }
+      | .reg x => { s with regs := s.regs.setXReg x v }
+    let t := { t with s }
+    return some (t, BitVec.ofNat 64 base, none,
+      s!",\"kind\":\"straddle\",\"edge\":\"{if upper then "upper" else "lower"}\"")
+  | "unpred" =>
+    let some (i, shape) := unpredOf sel t.i | return none
+    unless i.unpredictable do return none
+    let s ← memFix true i t.s
+    let some e := (encode i (·.interp! p)).head? | return none
+    return some (⟨i, s, t.pc, e⟩, memBase, none,
+      s!",\"kind\":\"unpred\",\"shape\":{jsonStr shape}")
+  | _ => return none
+
+/-- The `hwkind` mode: `n` tests for each case of `kind`, each case's draw `sel` counting up. -/
+def hwKindMain (kind : String) (seed n : Nat) : IO UInt32 := do
+  let cases := hwKindCases kind
+  if cases.isEmpty then
+    IO.eprintln s!"hwkind: unknown kind {kind} (tagbr, missp, straddle, unpred)"
+    return 2
+  let mut g := mkStdGen seed
+  for k in cases do
+    let mut found := 0
+    let mut tries := 0
+    while found < n && tries < 100000 do
+      tries := tries + 1
+      let (v?, g') := (rndHwKindTest kind k found).run g
+      g := g'
+      let some (t, base, target, extra) := v? | continue
+      let p : Std.Rco Int64 := ⟨t.pc, t.pc + 4⟩
+      let σ := witness t.s t.pc
+      let s0 := runSpec t.e σ false base
+      let s1 := runSpec t.e σ true base
+      let extra ← if kind == "missp" then do
+          -- the spec with `SA0` clear: the access must complete there
+          let σ' := { σ with «_SCTLR_EL1» := Asl.Bits.lit 64 0 }
+          let c0 := runSpec t.e σ' false base
+          let c1 := runSpec t.e σ' true base
+          match c0, c1 with
+          | .ok _, .ok _ =>
+            pure (some (extra ++ s!",\"specSa0Clear\":[{jsonComps c0},{jsonComps c1}]"))
+          | _, _ => pure none
+        else pure (some extra)
+      let some extra := extra | continue
+      found := found + 1
+      IO.println (hwJson t (runKraken t.i t.s p false base) (runKraken t.i t.s p true base) s0 s1
+        extra base target)
+    if found < n then
+      IO.eprintln s!"hwkind {kind}: case {k}: only {found} tests"
+      return 1
+  return 0
+
 end KrakenASL.Diff
 
 open KrakenASL KrakenASL.Diff in
 public def main (args : List String) : IO UInt32 := do
+  if let "hwkind" :: kind :: r := args then
+    return ← hwKindMain kind (r.getD 0 "1").toNat! (r.getD 1 "2").toNat!
   let (hw, asm, rest) := match args with
     | "hw" :: r => (true, false, r)
     | "asm" :: r => (false, true, r)

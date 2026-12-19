@@ -113,3 +113,9 @@ jobs:
           for seed in 1 2 3; do
             python3 KrakenASL/translate/hw-diff.py --qemu --seed "$seed" --count 800 --min-per-class 4
           done
+      # The checked-in hardware test data must be what the generator makes, and the session
+      # tooling (build, run, package, judge) must work end to end; under QEMU, about 30 s.
+      - name: Hardware test data and session tooling (under QEMU)
+        run: |
+          bash KrakenASL/translate/hw-session.sh check
+          bash KrakenASL/translate/hw-session.sh selftest
