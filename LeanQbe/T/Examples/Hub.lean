@@ -1653,6 +1653,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpLet
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpPi
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpRc
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeDelta
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeStruct
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeWhnf
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpRec
