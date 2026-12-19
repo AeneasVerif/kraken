@@ -24,13 +24,18 @@ check) non-vacuity certification of Wave-E5 `SF-E5-MetaInd`:
        `sfMetaIndState7_empty → Eq → Quot → Nat → Bool → sfMetaIndState7_step_defn_to_verbatim8`,
        producing **VERBATIM `SfMetaIndState InBound8 boundedHierarchy8`** + all structural guards
        (`NoMultiFieldStruct`, `NoZeroIndexOneCtor`, `hnoEta`, `hKLink`, `hNoEtaEnv`) +
-       `CrMetaBase → SfZeroAlgMetaInput InBound8` + live `pi_spine_bound`, `delta` unfolding of
-       `myId.{0}`, `nat_lit_ty` (`trNatLit 42`), and `Bool.true` typing!
+       `CrMetaBaseWf → SfMetaIndWfMetaBundle InBound8` (100% `CtxWfCastB`-guarded, ZERO vacuous
+       unguarded-`Γ` projections!) + live `pi_spine_bound`, `delta` unfolding of `myId.{0}`,
+       `nat_lit_ty` (`trNatLit 42`), and `Bool.true` typing!
      - **Regime B (`InBound := fun _ => True`, `VBudget.top`, `0` `Sort 8` ceiling!)**:
        `sfMetaIndState_empty_top → Eq → Quot → Nat → Bool → myId` over ANY
        `Hsem : SemHierarchy (fun _ => True)`, producing **VERBATIM
-       `SfMetaIndState (fun _ => True)`**
-       and `CrMetaBase → SfZeroAlgMetaInput (fun _ => True)`!
+       `SfMetaIndState (fun _ => True)`** and
+       `CrMetaBaseWf → SfMetaIndWfMetaBundle (fun _ => True)`!
+     - **Upstream Unguarded-`Γ` Obstructions (`0` `sorry`):** proves that unguarded `hCast13`,
+       `CastBTypeTo13`, and `PiDomTransferCastB` are all `→ False` on closed environments
+       (`envW5` / arbitrary `env.Closed`), that `CtxWf13`/`CtxWfCastB` rejects all 3 ill-formed
+       contexts, and that `CrMetaBaseWf` is immune to `λ (_ : Sort 7), Sort 7` at `Sort 8`!
 2. **`nv_indPreserve_bs_kissat_audit_and_chain_zero_hyp` (`0` hyps, `isForall = false`):**
    - Certifies the exact concrete `sfDecodeFilePure` audits for ALL 6 witness streams
      (`bs_kissat`, `bs_kissat_cic`, `bs_cec`, `bs_cec_cic`, `bs_arisca`, `bs_arisca_cic`:
@@ -79,12 +84,14 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructCastBWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDepth
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgTop
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveCrWf
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepth
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepthInd
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveInv
@@ -974,17 +981,18 @@ theorem wit_chain_regimeB_eq_quot_nat_bool_myId (Hsem : SemHierarchy (fun _ => T
 /-- **Wave-E5 Master `0`-Hypothesis Inductive Chain Witness (`isForall = false`):**
 Jointly certifies BOTH Regime A (`Sort 0..8`, `<= std3`, `0` `OmegaInaccessible`) AND Regime B
 (`InBound := fun _ => True`, `0` `Sort 8` ceiling) on the full 5-declaration inductive chain
-`empty → Eq.{u} → Quot → Nat → Bool → def myId.{u}`, including verbatim `SfZeroAlgMetaInput`
-discharge from minimal 4-field `CrMetaBase`, live `pi_spine_bound`, live `delta` unfolding of
-`myId.{0}`, live `nat_lit_ty` (`trNatLit 42`), and live `Bool.true` typing! -/
+`empty → Eq.{u} → Quot → Nat → Bool → def myId.{u}`, including `CtxWfCastB`-guarded
+`SfMetaIndWfMetaBundle` discharge from minimal 4-field `CrMetaBaseWf`, live `pi_spine_bound`,
+live `delta` unfolding of `myId.{0}`, live `nat_lit_ty` (`trNatLit 42`), live `Bool.true` typing,
+AND all 3 upstream unguarded-`Γ` obstructions + `CtxWfCastB` rejection + `Sort 7` immunity! -/
 theorem nv_indPreserve_chain_eq_quot_nat_bool_myId_zero_hyp :
     -- (A) Regime A (`Sort 0..8`, `<= std3`, `0` `OmegaInaccessible`): VERBATIM `SfMetaIndState`!
     (∃ M5 : VName → List Nat → boundedHierarchy8.Val,
       SfMetaIndState InBound8 boundedHierarchy8 budW5 budW5 envW5 (fun _ _ _ _ _ _ => False)
         lkenvW5 M5 ∧
-      -- Discharges 100% of verbatim `SfZeroAlgMetaInput` from minimal 4-field `CrMetaBase`!
-      (∀ v, (∀ v0, CrMetaBase InBound8 budW5 envW5 v0) →
-        SfZeroAlgMetaInput InBound8 budW5 budW5 envW5 lkenvW5 v boundedHierarchy8 M5) ∧
+      -- Discharges 100% of `CtxWfCastB`-guarded `SfMetaIndWfMetaBundle` from `CrMetaBaseWf`!
+      (∀ v, (∀ v0, CrMetaBaseWf InBound8 budW5 envW5 v0) →
+        SfMetaIndWfMetaBundle InBound8 budW5 budW5 envW5 lkenvW5 v boundedHierarchy8 M5) ∧
       -- Live `0`-hyp `pi_spine_bound`, `delta` unfolding of `myId.{0}`, `nat_lit_ty`, `bool_true`!
       (∃ d : Nat, PiSpineBoundCastB InBound8 budW5 envW5 (fun _ _ _ _ _ _ => False)
         0 (fun _ => 0) d [] (.const vNameNat [])) ∧
@@ -999,9 +1007,22 @@ theorem nv_indPreserve_chain_eq_quot_nat_bool_myId_zero_hyp :
       ∃ M5B : VName → List Nat → Hsem.Val,
         SfMetaIndState (fun _ => True) Hsem VBudget.top VBudget.top envW5
           (fun _ _ _ _ _ _ => False) lkenvW5 M5B ∧
-        (∀ v, (∀ v0, CrMetaBase (fun _ => True) VBudget.top envW5 v0) →
-          SfZeroAlgMetaInput (fun _ => True) VBudget.top VBudget.top envW5 lkenvW5 v
-            Hsem M5B)) := by
+        (∀ v, (∀ v0, CrMetaBaseWf (fun _ => True) VBudget.top envW5 v0) →
+          SfMetaIndWfMetaBundle (fun _ => True) VBudget.top VBudget.top envW5 lkenvW5 v
+            Hsem M5B)) ∧
+    -- (C) Concrete `envW5` proof of all 3 upstream unguarded-`Γ` obstructions + `CtxWf` rejection!
+    (¬ (∀ {U Γ e1 e2 A B},
+          envW5.IsDefEq U Γ e1 e2 A → envW5.HasType U Γ e1 B → envW5.IsDefEq U Γ e1 e2 B) ∧
+     ¬ CastBTypeTo13 InBound8 budW5 envW5 (fun _ _ _ _ _ _ => False) (fun _ => 0) ∧
+     ¬ PiDomTransferCastB InBound8 budW5 envW5 (fun _ _ _ _ _ _ => False) (fun _ => 0) ∧
+     (¬ CtxWf13 envW5 0 [.forallE (.sort .zero) (.bvar 1)] ∧
+      ¬ CtxWfCastB InBound8 budW5 envW5 (fun _ _ _ _ _ _ => False) 0 (fun _ => 0)
+          [.forallE (.forallE (.sort (.max .zero .zero)) (.bvar 3)) (.sort .zero),
+           .forallE (.sort .zero) (.bvar 2)] ∧
+      ¬ CtxWfCastB InBound8 budW5 envW5 (fun _ _ _ _ _ _ => False) 0 (fun _ => 0)
+          [.app (.bvar 3) (.sort (.max .zero .zero)),
+           .forallE (.sort (.succ .zero))
+             (.forallE (.app (.bvar 3) (.bvar 0)) (.sort .zero))])) := by
   obtain ⟨M5, hS5⟩ := wit_chain_regimeA_eq_quot_nat_bool_myId
   obtain ⟨hnm, hNZI, hnoEta⟩ := lkenvW5_guards_w
   obtain ⟨hNoEtaEnv, hKLink⟩ := envW5_hNoEtaEnv_and_hKLink_w
@@ -1030,16 +1051,20 @@ theorem nv_indPreserve_chain_eq_quot_nat_bool_myId_zero_hyp :
       rw [ite_eq_right hne]; simp [VInductDecl.indNames, vBoolDecl]
     exact .constDF hBT5 rfl rfl (fun _ h => nomatch h) (fun _ h => nomatch h) .nil hOkBT
   refine ⟨⟨M5, hS5,
-    fun v hCr => sfMetaIndState_to_sfZeroAlgMetaInput hS5 hnm hNZI hnoEta hKLink hNoEtaEnv hCr,
+    fun v hCr => sfMetaIndState_to_wfMetaBundle hS5 hnm hNZI hnoEta hKLink hNoEtaEnv hCr,
     pi_spine_bound_of_dEnvModel_oc boundedHierarchy8 hS5.hCl hS5.hDModel hS5.hD1c,
     hDeltaMyId, hNat42, hBoolT⟩,
     fun Hsem => by
       obtain ⟨M5B, hS5B⟩ := wit_chain_regimeB_eq_quot_nat_bool_myId Hsem
       exact ⟨M5B, hS5B, fun v hCr =>
-        sfMetaIndState_to_sfZeroAlgMetaInput hS5B hnm hNZI hnoEta hKLink hNoEtaEnv hCr⟩⟩
+        sfMetaIndState_to_wfMetaBundle hS5B hnm hNZI hnoEta hKLink hNoEtaEnv hCr⟩,
+    ⟨obstruct_hCast13_unguarded_false hS5.hCl,
+     obstruct_castBTypeTo13_unguarded_false inBoundWf_le8 hS5.hCl,
+     obstruct_piDomTransfer_unguarded_false inBoundWf_le8 hS5.hCl,
+     ctxWf_rejects_illformed_ctxs hS5.hCl⟩⟩
 
 /-! ## 5. Witness 2: Concrete `bs_kissat` Audit + Live 6-Decl Prefix Chain (`oc ≠ False`) +
-All 5 Honest `0`-Hypothesis Obstructions (`isForall = false`!) -/
+All 5 Honest Obstructions (Concrete `0`-Hyp & Universal Conditional, `isForall = false`!) -/
 
 /-- Exact first 6 `VEnv` declarations matching `sfDecodeFilePure bs_kissat`:
 `False → Nat → String (1-field struct!) → UInt64 := Nat → ByteArray (1-field struct!) → Eq.{u}`. -/

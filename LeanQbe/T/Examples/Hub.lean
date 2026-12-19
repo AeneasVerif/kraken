@@ -1510,6 +1510,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDepth
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicInfer
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveCrWf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepth
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepthInd
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveInv

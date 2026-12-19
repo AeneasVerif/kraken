@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveStepCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveCrWf
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
@@ -21,9 +22,10 @@ Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` 
    `Sort 0..8`, `<= std3`).
 2. **Phase-1 `induct` Step Preservation**: `sfMetaIndCore_step_induct`,
    `sfMetaIndState_step_induct`, and `sfMetaIndState7_step_induct`.
-3. **Master Projections**: `SfMetaIndState.{to_castMeta, to_whnfRecSpine, to_whnfRecLinked,
-   to_sfZeroAlgMetaInput, to_tcSoundOpsBCast}` snapping directly into
-   `UnivTcZeroAlgTop.sfZeroAlg_tcSoundOpsBCast_of_compiled`!
+3. **Master Projections**: `sfMetaIndState_to_castMeta` (unconditional `TcCastMeta`),
+   `sfMetaIndState_to_whnfRecSpineWf` (`CtxWfCastB`-guarded `WhnfRecSpineMetaCastBWf`), and
+   `sfMetaIndState_to_wfMetaBundle` (`CtxWfCastB`-guarded `SfMetaIndWfMetaBundle`, with
+   unconditional `to_deltaMeta` / `to_structMetaCore` and ZERO vacuous unguarded-`Γ` projections)!
 -/
 
 set_option autoImplicit false
@@ -46,6 +48,7 @@ open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCompiled (envOr)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructCastBWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCastBWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
@@ -60,6 +63,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgTop
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveCrWf
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepth
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepthInd
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveInv
@@ -1107,31 +1111,71 @@ theorem sfMetaIndState_to_castMeta {InBound Hsem budSub bud env oc lkenv Msem}
   ⟨S.hIB, tcEnvMetaCastB_of_wfStd3CastB_exact S.wf_cast S.hPi S.hApp S.hConst,
    S.wf_cast.curIdx_lt, fun h => isDefEqCastB_sort_inv S.hSort h⟩
 
-/-- Discharge ALL `8/8` fields of `WhnfRecSpineMetaCastB` directly from `SfMetaIndState` +
-minimal 4-field `CrMetaBase` + `NoZeroIndexOneCtor`! -/
-theorem sfMetaIndState_to_whnfRecSpine {InBound Hsem budSub bud env lkenv Msem v}
+/-- Discharge ALL `8/8` `CtxWfCastB`-guarded fields of `WhnfRecSpineMetaCastBWf` directly from
+`SfMetaIndState` + minimal 4-field `CrMetaBaseWf` + `NoZeroIndexOneCtor`! -/
+theorem sfMetaIndState_to_whnfRecSpineWf {InBound Hsem budSub bud env lkenv Msem v}
     (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
     (hNZI : NoZeroIndexOneCtor lkenv)
-    (C : CrMetaBase InBound bud env v) :
-    WhnfRecSpineMetaCastB InBound bud env (fun _ _ _ _ _ _ => False) lkenv v :=
-  C.to_whnfRecSpine Hsem S.hCl S.hApp S.hConst S.hLam S.hDModel
+    (C : CrMetaBaseWf InBound bud env v) :
+    WhnfRecSpineMetaCastBWf InBound bud env (fun _ _ _ _ _ _ => False) lkenv v :=
+  C.to_whnfRecSpineWf Hsem S.hCl S.hApp S.hConst S.hLam S.hDModel
     S.hRecWf.to_lkEnvRecWf hNZI
 
-/-- Discharge ALL `16/16` fields of `WhnfRecCicRulesCastBLinked` directly from `SfMetaIndState` +
-minimal 4-field `CrMetaBase` + `NoZeroIndexOneCtor` (ZERO `hKLink`, ZERO `hNoEtaEnv`, ZERO
-`NoMultiFieldStruct`)! -/
-theorem sfMetaIndState_to_whnfRecLinked {InBound Hsem budSub bud env lkenv Msem v}
-    (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
-    (hNZI : NoZeroIndexOneCtor lkenv)
-    (C : CrMetaBase InBound bud env v) :
-    WhnfRecCicRulesCastBLinked InBound bud env (fun _ _ _ _ _ _ => False) lkenv v :=
-  whnfRecCicRulesCastBLinked_of_wfStd3CastB S.hIB S.to_trEnvCastB (sfMetaIndState_to_castMeta S)
-    S.hApp S.hConst S.hQSync S.hEtaBud S.hNatOps S.hRecWf.to_lkEnvRecWf S.to_projArityOk
-    (sfMetaIndState_to_whnfRecSpine S hNZI C)
+/-- **`CtxWfCastB`-Guarded Meta-Theory Bundle (`SfMetaIndWfMetaBundle`):**
+Holds ALL non-CR pure CIC invariants verbatim (including `TcDeltaCastMeta`,
+`TcDefEqStructCastBMetaCore`, `LkEnvRecWf`, `DEnvModel`, `StdLitPreludeOk`, `NatOpsEnvSoundCastB`,
+`BudQuotSynced`, `NoMultiFieldStruct`, `hKLink`, `hNoEtaEnv`) alongside the **non-vacuous
+`CtxWfCastB`-guarded** CR interfaces (`WhnfRecSpineMetaCastBWf`, `BetaOneSoundCastBWf`,
+`hSuccArgWf`, `CastBTypeTo13Wf`, `StrengthenLcUninhWf`) — ZERO unguarded-`Γ` hypotheses! -/
+structure SfMetaIndWfMetaBundle (InBound : Nat → Prop) (budSub bud : VBudget)
+    (env : Spec.VEnv) (lkenv : LkEnv) (v : Nat → Nat)
+    (Hsem : SemHierarchy InBound) (Msem : VName → List Nat → Hsem.Val) : Prop where
+  hIB : InBoundWf InBound
+  htrEnv : TrEnvCastB InBound budSub bud env (fun _ _ _ _ _ _ => False) lkenv
+  hPi : DefEqsPiInvCastB InBound bud env (fun _ _ _ _ _ _ => False)
+  hApp : DefEqsAppInvCastB InBound bud env (fun _ _ _ _ _ _ => False)
+  hConst : DefEqsConstInvB bud env
+  hSort : DefEqsSortInvCastB InBound bud env
+  hLam : DefEqsLamInvCastB InBound bud env (fun _ _ _ _ _ _ => False)
+  hLam13 : DefEqsLamInv13 env
+  hDefnBud : DefnConstImpliesDefEqB bud env
+  hTrEnv' : TrEnv' lkenv env
+  hSafe : ∀ nm dv, lkenv.findDefn? nm = some dv → dv.safety = .safeDef
+  hLit : StdLitPreludeOk bud env
+  hNoLP : ∀ nm dv, lkenv.find? nm = some (.defnInfo dv) → lkExprNoLetProj dv.value
+  hnm : NoMultiFieldStruct lkenv
+  hnoEta : ∀ nm iv, lkenv.find? nm = some (.inductInfo iv) → iv.hasEta = false
+  hQSync : BudQuotSynced bud env
+  hEtaBud : BudEtaSynced bud env
+  hNatOps : NatOpsEnvSoundCastB InBound bud env (fun _ _ _ _ _ _ => False)
+  hRecWf : LkEnvRecWf InBound bud env (fun _ _ _ _ _ _ => False) lkenv
+  hProjAr : ProjArityOk env lkenv
+  hKLink : ∀ {ivVal : LkInductiveVal} {decl : VInductDecl} {df : VDefEq},
+    lkenv.find? ivVal.toConstantVal.name = some (.inductInfo ivVal) →
+    decl.numParams = ivVal.numParams → (∀ d ∈ decl.allDefEqs, env.defeqs d) →
+    decl.kDefEq? = some df →
+    ∃ it, decl.types = [it] ∧ it.name = lkNameToVName ivVal.toConstantVal.name
+  hNoEtaEnv : ∀ {decl : VInductDecl} {df : VDefEq},
+    (∀ d ∈ decl.allDefEqs, env.defeqs d) → decl.structEtaDefEq? = some df → False
+  hDModel : DEnvModel Hsem bud env Msem
+  hSpineWf : WhnfRecSpineMetaCastBWf InBound bud env (fun _ _ _ _ _ _ => False) lkenv v
+  hBetaOneWf : BetaOneSoundCastBWf InBound bud env (fun _ _ _ _ _ _ => False) v
+  hSuccArgWf : ∀ {U v0 Γ a A},
+    CtxWfCastB InBound bud env (fun _ _ _ _ _ _ => False) U v0 Γ →
+    HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v0 Γ (.app vNatSucc a) A →
+    HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v0 Γ a (.const vNameNat [])
+  h13Wf : CastBTypeTo13Wf InBound bud env (fun _ _ _ _ _ _ => False) v
+  hUninhWf : StrengthenLcUninhWf InBound bud env (fun _ _ _ _ _ _ => False) lkenv v
 
-/-- **Master Discharge of 100% Verbatim `SfZeroAlgMetaInput`** from inductively-preserved
-`SfMetaIndState` + minimal 4-field `CrMetaBase` + stream-level structural guards! -/
-theorem sfMetaIndState_to_sfZeroAlgMetaInput {InBound Hsem budSub bud env lkenv Msem v}
+theorem SfMetaIndWfMetaBundle.to_structMetaCore {InBound budSub bud env lkenv v Hsem Msem}
+    (B : SfMetaIndWfMetaBundle InBound budSub bud env lkenv v Hsem Msem) :
+    TcDefEqStructCastBMetaCore InBound bud env (fun _ _ _ _ _ _ => False) lkenv v :=
+  tcDefEqStructCastBMetaCore_of_noEta_exact B.hIB B.htrEnv.wf_cast B.hPi B.hApp
+    B.hConst B.hSort B.hLam B.hnm B.hnoEta
+
+/-- **Master Discharge of `SfMetaIndWfMetaBundle`** from inductively-preserved `SfMetaIndState`
++ minimal 4-field `CtxWfCastB`-guarded `CrMetaBaseWf` + stream-level structural guards! -/
+theorem sfMetaIndState_to_wfMetaBundle {InBound Hsem budSub bud env lkenv Msem v}
     (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
     (hnm : NoMultiFieldStruct lkenv)
     (hNZI : NoZeroIndexOneCtor lkenv)
@@ -1143,63 +1187,37 @@ theorem sfMetaIndState_to_sfZeroAlgMetaInput {InBound Hsem budSub bud env lkenv 
       ∃ it, decl.types = [it] ∧ it.name = lkNameToVName ivVal.toConstantVal.name)
     (hNoEtaEnv : ∀ {decl : VInductDecl} {df : VDefEq},
       (∀ d ∈ decl.allDefEqs, env.defeqs d) → decl.structEtaDefEq? = some df → False)
-    (hCr : ∀ v0, CrMetaBase InBound bud env v0) :
-    SfZeroAlgMetaInput InBound budSub bud env lkenv v Hsem Msem where
-  base :=
-    { hIB := S.hIB
-    , htrEnv := S.to_trEnvCastB
-    , hPi := S.hPi
-    , hApp := S.hApp
-    , hConst := S.hConst
-    , hSort := S.hSort
-    , hnm := hnm
-    , hQSync := S.hQSync
-    , hEtaBud := S.hEtaBud
-    , hNatOps := S.hNatOps
-    , hRecWf := S.hRecWf.to_lkEnvRecWf
-    , hProjAr := S.to_projArityOk
-    , hSpine := sfMetaIndState_to_whnfRecSpine S hNZI (hCr v)
-    , hKLink := hKLink
-    , hNoEtaEnv := hNoEtaEnv }
+    (hCr : ∀ v0, CrMetaBaseWf InBound bud env v0) :
+    SfMetaIndWfMetaBundle InBound budSub bud env lkenv v Hsem Msem where
+  hIB := S.hIB
+  htrEnv := S.to_trEnvCastB
+  hPi := S.hPi
+  hApp := S.hApp
+  hConst := S.hConst
+  hSort := S.hSort
   hLam := S.hLam
+  hLam13 := S.hLam13
   hDefnBud := S.hDefnBud
   hTrEnv' := S.hTrEnv'
   hSafe := S.hSafe
   hLit := S.hLit
-  hSuccArg := fun {_ v0 _ _ _} h => (hCr v0).to_succArg S.hCl S.hApp S.hConst S.hLit.1 h
   hNoLP := S.hNoLP
+  hnm := hnm
   hnoEta := hnoEta
+  hQSync := S.hQSync
+  hEtaBud := S.hEtaBud
+  hNatOps := S.hNatOps
+  hRecWf := S.hRecWf.to_lkEnvRecWf
+  hProjAr := S.to_projArityOk
+  hKLink := hKLink
+  hNoEtaEnv := hNoEtaEnv
   hDModel := S.hDModel
-  h13 := (hCr v).to_castBTypeTo13
-  hUninh := (hCr v).to_strengthenLcUninh hnm
-
-/-- **Direct Snap-In to `UnivTcZeroAlgTop.sfZeroAlg_tcSoundOpsBCast_of_compiled`** (BOTH Regime A
-`InBound8` / `boundedHierarchy8` `<= std3` AND Regime B `InBound := fun _ => True`!)! -/
-theorem sfMetaIndState_to_tcSoundOpsBCast {InBound Hsem budSub bud env lkenv Msem okVal ro Ψ Γrem
-    den addrs envPtr rt pool st tc M}
-    (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
-    (hnm : NoMultiFieldStruct lkenv) (hNZI : NoZeroIndexOneCtor lkenv)
-    (hnoEta : ∀ nm iv, lkenv.find? nm = some (.inductInfo iv) → iv.hasEta = false)
-    (hKLink : ∀ {ivVal : LkInductiveVal} {decl : VInductDecl} {df : VDefEq},
-      lkenv.find? ivVal.toConstantVal.name = some (.inductInfo ivVal) →
-      decl.numParams = ivVal.numParams → (∀ d ∈ decl.allDefEqs, env.defeqs d) →
-      decl.kDefEq? = some df →
-      ∃ it, decl.types = [it] ∧ it.name = lkNameToVName ivVal.toConstantVal.name)
-    (hNoEtaEnv : ∀ {decl : VInductDecl} {df : VDefEq},
-      (∀ d ∈ decl.allDefEqs, env.defeqs d) → decl.structEtaDefEq? = some df → False)
-    (hCr : ∀ v, CrMetaBase InBound bud env v)
-    (cfgOf : (v : Nat → Nat) →
-      SfUnifiedTcCfg InBound bud env (fun _ _ _ _ _ _ => False) lkenv v
-        (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0))
-    (hBase : ∀ v, (cfgOf v).base.rt = rt ∧ (cfgOf v).base.pool = pool ∧
-      (cfgOf v).base.st = st ∧ (cfgOf v).base.tc = tc ∧ (cfgOf v).base.M = M)
-    (hR : ∀ v, SfZeroAlgRemExt (cfgOf v) Ψ Γrem)
-    (hcb : SfAssemblyCallbackBridgeH SfAssemblyFrame InBound bud env (fun _ _ _ _ _ _ => False)
-      okVal ro Ψ (envOr (sfAlgAllCompiledEnv Ψ) Γrem) den addrs lkenv envPtr tc
-      (fun v => SfAssemblyInvH (cfgOf v) Ψ)) :
-    TcSoundOpsBCast InBound bud env (fun _ _ _ _ _ _ => False) okVal den addrs Ψ lkenv envPtr :=
-  sfZeroAlg_tcSoundOpsBCast_of_compiled cfgOf hBase
-    (fun _v => sfMetaIndState_to_sfZeroAlgMetaInput S hnm hNZI hnoEta hKLink hNoEtaEnv hCr) hR hcb
+  hSpineWf := sfMetaIndState_to_whnfRecSpineWf S hNZI (hCr v)
+  hBetaOneWf := (hCr v).to_betaOneWf S.hCl S.hApp S.hLam
+  hSuccArgWf := fun {_ v0 _ _ _} hWf h =>
+    (hCr v0).to_succArgWf S.hCl S.hApp S.hConst S.hLit.1 hWf h
+  h13Wf := (hCr v).to_castBTypeTo13Wf
+  hUninhWf := (hCr v).to_strengthenLcUninhWf hnm
 
 end
 
@@ -1212,9 +1230,9 @@ end
 #assert_std3 sfMetaIndState_step_induct
 #assert_std3 sfMetaIndState7_step_induct
 #assert_std3 sfMetaIndState_to_castMeta
-#assert_std3 sfMetaIndState_to_whnfRecSpine
-#assert_std3 sfMetaIndState_to_whnfRecLinked
-#assert_std3 sfMetaIndState_to_sfZeroAlgMetaInput
-#assert_std3 sfMetaIndState_to_tcSoundOpsBCast
+#assert_std3 sfMetaIndState_to_whnfRecSpineWf
+#assert_std3 SfMetaIndWfMetaBundle
+#assert_std3 SfMetaIndWfMetaBundle.to_structMetaCore
+#assert_std3 sfMetaIndState_to_wfMetaBundle
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveStep

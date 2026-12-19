@@ -30,12 +30,13 @@ pure CIC meta-theory invariants across EVERY safe declaration step (`ax`, `thm`,
   Preserves **verbatim** `SfMetaIndState (fun _ => True)` / `SfZeroAlgMetaInput (fun _ => True)`
   at EVERY single step over any `Hsem : SemHierarchy (fun _ => True)`.
 - **Master Projections (in `SingleFile/UnivMetaIndPreserveStep`):**
-  - `sfMetaIndState_to_whnfRecLinked`: ALL `16/16` fields of `WhnfRecCicRulesCastBLinked` from
-    `SfMetaIndState` + minimal 4-field `CrMetaBase` + `NoZeroIndexOneCtor` (ZERO `hKLink`, ZERO
-    `hNoEtaEnv`, ZERO `NoMultiFieldStruct`),
-  - `sfMetaIndState_to_sfZeroAlgMetaInput`: 100% of verbatim `SfZeroAlgMetaInput` at `oc = False`,
-  - `sfMetaIndState_to_tcSoundOpsBCast`: direct snap-in to
-    `UnivTcZeroAlgTop.sfZeroAlg_tcSoundOpsBCast_of_compiled` (both Regime A & Regime B).
+  - `sfMetaIndState_to_castMeta`: unconditional `TcCastMeta` (`0` CR assumptions),
+  - `sfMetaIndState_to_whnfRecSpineWf`: ALL `8/8` `CtxWfCastB`-guarded fields of
+    `WhnfRecSpineMetaCastBWf` from `SfMetaIndState` + minimal 4-field `CrMetaBaseWf` +
+    `NoZeroIndexOneCtor`,
+  - `sfMetaIndState_to_wfMetaBundle`: 100% `CtxWfCastB`-guarded `SfMetaIndWfMetaBundle`
+    (discharging all non-CR fields unconditionally + all CR fields under `CtxWfCastB`, with
+    ZERO vacuous unguarded-`Γ` projections!).
 -/
 
 set_option autoImplicit false
