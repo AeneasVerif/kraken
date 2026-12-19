@@ -15,10 +15,6 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
-import LeanQbe.T.Logic.FrameCalc.Std.Index64
-import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import Init.Omega
 
 /-!
 # Forward Byte-Level C0 → `Cpc.Wire.Decode` Bridge (`DecodeBridge`)
@@ -34,7 +30,6 @@ namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.CheckCore.Src
@@ -43,26 +38,60 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 /-! ## 1. 8-Byte Alignment, `pad8Count`, and Primitive Slice Decoders -/
 
-public theorem le_align8_self (m : Nat) : m ≤ Wire.align8 m := by
-  unfold Wire.align8
-  omega
+public theorem le_align8_self (m : Nat) : m ≤ Wire.align8 m :=
+  Wire.align8_ge m
 
 public theorem align8_add_of_mod8 {off : Nat} (hoff : off % 8 = 0) (m : Nat) :
     Wire.align8 (off + m) = off + Wire.align8 m := by
+  have h8 : off = (off / 8) * 8 := by
+    have h := Nat.div_add_mod off 8
+    rw [hoff, Nat.add_zero, Nat.mul_comm] at h
+    exact h.symm
   unfold Wire.align8
-  omega
+  conv =>
+    lhs
+    rw [h8, Nat.add_assoc, Nat.add_comm ((off / 8) * 8),
+      Nat.add_mul_div_right _ _ (by decide : 0 < 8), Nat.add_mul, ← h8, Nat.add_comm]
+
+private theorem align8_of_mod8 {m : Nat} (hm : m % 8 = 0) : Wire.align8 m = m :=
+  align8_add_of_mod8 hm 0
+
+private theorem mod4_of_mod8 {n : Nat} (h : n % 8 = 0) : n % 4 = 0 := by
+  have hd := Nat.div_add_mod n 8
+  rw [h, Nat.add_zero] at hd
+  rw [← hd, show (8 : Nat) = 4 * 2 from rfl, Nat.mul_assoc, Nat.mul_mod_right]
+
+private theorem mul4_div4_of_mod4 {n : Nat} (h : n % 4 = 0) : 4 * (n / 4) = n := by
+  have hd := Nat.div_add_mod n 4
+  rw [h, Nat.add_zero] at hd
+  exact hd
+
+private theorem mul4_div4_add_of_mod8 {off : Nat} (h : off % 8 = 0) (i : Nat) :
+    off + i * 4 = 4 * (off / 4 + i) := by
+  rw [Nat.mul_add, mul4_div4_of_mod4 (mod4_of_mod8 h), Nat.mul_comm 4 i]
+
+private theorem off_mul_add_le {off k i n len : Nat}
+    (hi : i < n) (hbnd : off + k * n ≤ len) : off + k * i + k ≤ len := by
+  rw [Nat.add_assoc, ← Nat.mul_succ]
+  exact Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left k hi) off) hbnd
+
+private theorem mod2_cases (n : Nat) : n % 2 = 0 ∨ n % 2 = 1 := by
+  match h : n % 2 with
+  | 0 => exact Or.inl rfl
+  | 1 => exact Or.inr rfl
+  | k + 2 =>
+    exact absurd (Nat.mod_lt n (by decide : 0 < 2))
+      (by rw [h]; exact Nat.not_lt.mpr (Nat.le_add_left 2 k))
 
 private theorem add_pad8Count_of_mod8 {off : Nat} (hoff : off % 8 = 0) (m : Nat) :
     off + m + pad8Count m = Wire.align8 (off + m) := by
   unfold pad8Count
-  rw [align8_add_of_mod8 hoff m]
-  have := le_align8_self m
-  omega
+  rw [align8_add_of_mod8 hoff m, Nat.add_assoc, Nat.add_sub_of_le (le_align8_self m)]
 
 private theorem pad8Count_eq_zero_of_mod8 {m : Nat} (hm : m % 8 = 0) :
     pad8Count m = 0 := by
-  unfold pad8Count Wire.align8
-  omega
+  unfold pad8Count
+  rw [align8_of_mod8 hm, Nat.sub_self]
 
 private theorem splitAtExact_eq_take_drop {α : Type} {k : Nat} {bs : List α}
     (hk : k ≤ bs.length) :
@@ -77,13 +106,15 @@ private theorem take_eq_replicate_zero_of_getD {bs : List UInt8} {off p : Nat}
     (hz : ∀ k, off ≤ k → k < off + p → bs.getD k 0 = 0) :
     (bs.drop off).take p = List.replicate p 0 := by
   apply List.ext_getElem
-  · rw [List.length_take_of_le (by simp; omega), List.length_replicate]
+  · rw [List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hbnd),
+      List.length_replicate]
   · intro i _ hi2
     rw [List.length_replicate] at hi2
     rw [List.getElem_replicate, List.getElem_take, List.getElem_drop]
-    have hlt : off + i < bs.length := by omega
-    have hgd := hz (off + i) (by omega) (by omega)
-    simpa [List.getD, hlt] using hgd
+    have hlt : off + i < bs.length := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi2 off) hbnd
+    have hgd := hz (off + i) (Nat.le_add_right off i) (Nat.add_lt_add_left hi2 off)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some] at hgd
+    exact hgd
 
 private theorem consumeZeroBytes_drop {bs : List UInt8} {off p : Nat}
     (hbnd : off + p ≤ bs.length)
@@ -97,7 +128,8 @@ private theorem consumeZeroBytes_drop {bs : List UInt8} {off p : Nat}
 public theorem u32OfBytesLE?_drop_word {bs : List UInt8} {w : Nat}
     (hbnd : 4 * w + 4 ≤ bs.length) :
     u32OfBytesLE? ((bs.drop (4 * w)).take 4) = some (UInt32.ofNat (u32AtBytes bs w)) := by
-  have hlen : ((bs.drop (4 * w)).take 4).length = 4 := by simp; omega
+  have hlen : ((bs.drop (4 * w)).take 4).length = 4 :=
+    List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hbnd)
   have hbytes : (bs.drop (4 * w)).take 4 = u32ToBytesLE (UInt32.ofNat (u32AtBytes bs w)) := by
     rw [← toBytes_ofInt_ofBytes_eq 4 _ hlen, ofInt32_ofBytes_take4 bs w hbnd,
       int_toBytes4_eq_u32ToBytesLE]
@@ -112,6 +144,17 @@ private theorem toBytes_bv_eq_toNat (k : Nat) (v : BitVec (8 * k)) :
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt v.isLt]
   rw [int_toBytes_eq_bv_toInt k (v.toNat : Int), hv]
 
+private theorem nat_mod_div_mod256 (n d k : Nat) (hd : 0 < d) :
+    n % (k * 256 * d) / d % 256 = n / d % 256 := by
+  have h := Nat.div_add_mod n (k * 256 * d)
+  conv =>
+    rhs
+    rw [← h, Nat.add_comm, Nat.mul_assoc (k * 256) d, Nat.mul_comm d,
+      ← Nat.mul_assoc (k * 256), Nat.add_mul_div_right _ _ hd,
+      Nat.mul_assoc k 256, Nat.mul_comm k 256, Nat.mul_assoc 256,
+      Nat.add_mul_mod_self_left]
+  rw [Nat.mul_assoc]
+
 public theorem int_toBytes8_eq_u64ToBytesLE (v : BitVec 64) :
     Int.toBytes 8 v.toInt = u64ToBytesLE (UInt64.ofBitVec v) := by
   have htb : Int.toBytes 8 v.toInt = Int.toBytes 8 (v.toNat : Int) :=
@@ -119,10 +162,9 @@ public theorem int_toBytes8_eq_u64ToBytesLE (v : BitVec 64) :
   have hstep (k : Nat) (n : Nat) :
       Int.toBytes (k + 1) (n : Int) =
         UInt8.ofNat (n % 256) :: Int.toBytes k ((n / 256 : Nat) : Int) := by
-    simp only [Int.toBytes, Int.take]
-    have hmod : ((n : Int) % (2 : Int) ^ 8).toNat = n % 256 := by omega
-    have hdiv : (n : Int) / 256 = ((n / 256 : Nat) : Int) := by omega
-    rw [hmod, hdiv]
+    dsimp only [Int.toBytes, Int.take]
+    rw [show (2 : Int) ^ 8 = ((256 : Nat) : Int) from rfl, ← Int.natCast_emod, Int.toNat_natCast,
+      show (256 : Int) = ((256 : Nat) : Int) from rfl, ← Int.natCast_ediv]
   have hsplit :
       Int.toBytes 8 (v.toNat : Int) =
         Int.toBytes 4 ((v.toNat % 2 ^ 32 : Nat) : Int) ++
@@ -130,10 +172,14 @@ public theorem int_toBytes8_eq_u64ToBytesLE (v : BitVec 64) :
     rw [hstep 7, hstep 6, hstep 5, hstep 4]
     rw [hstep 3 (v.toNat % 2 ^ 32), hstep 2, hstep 1, hstep 0]
     simp only [Int.toBytes, List.cons_append, List.nil_append, Nat.div_div_eq_div_mul]
-    have h0 : v.toNat % 4294967296 % 256 = v.toNat % 256 := by omega
-    have h1 : v.toNat % 4294967296 / 256 % 256 = v.toNat / 256 % 256 := by omega
-    have h2 : v.toNat % 4294967296 / 65536 % 256 = v.toNat / 65536 % 256 := by omega
-    have h3 : v.toNat % 4294967296 / 16777216 % 256 = v.toNat / 16777216 % 256 := by omega
+    have h0 : v.toNat % 4294967296 % 256 = v.toNat % 256 := by
+      simpa only [Nat.div_one] using nat_mod_div_mod256 v.toNat 1 16777216 (by decide)
+    have h1 : v.toNat % 4294967296 / 256 % 256 = v.toNat / 256 % 256 :=
+      nat_mod_div_mod256 v.toNat 256 65536 (by decide)
+    have h2 : v.toNat % 4294967296 / 65536 % 256 = v.toNat / 65536 % 256 :=
+      nat_mod_div_mod256 v.toNat 65536 256 (by decide)
+    have h3 : v.toNat % 4294967296 / 16777216 % 256 = v.toNat / 16777216 % 256 :=
+      nat_mod_div_mod256 v.toNat 16777216 1 (by decide)
     rw [show (2 ^ 32 : Nat) = 4294967296 from rfl, h0, h1, h2, h3]
   have hlo : Int.toBytes 4 ((v.toNat % 2 ^ 32 : Nat) : Int) =
       u32ToBytesLE (UInt64.ofBitVec v).toUInt32 := by
@@ -143,11 +189,10 @@ public theorem int_toBytes8_eq_u64ToBytesLE (v : BitVec 64) :
     rfl
   have hhi : Int.toBytes 4 ((v.toNat / 2 ^ 32 : Nat) : Int) =
       u32ToBytesLE ((UInt64.ofBitVec v) >>> 32).toUInt32 := by
-    have hv := v.isLt
     have h1 : ((v.toNat / 2 ^ 32 : Nat) : Int) =
         ((BitVec.setWidth 32 (v >>> 32)).toNat : Int) := by
       rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-        Nat.mod_eq_of_lt (by omega)]
+        Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (show v.toNat < 2 ^ 32 * 2 ^ 32 from v.isLt))]
     rw [h1, ← toBytes_bv_eq_toNat 4 (BitVec.setWidth 32 (v >>> 32)),
       int_toBytes4_eq_u32ToBytesLE]
     rfl
@@ -158,7 +203,8 @@ public theorem u64OfBytesLE?_drop_qword {bs : List UInt8} {byteOff i : Nat}
     (hbnd : byteOff + 8 * i + 8 ≤ bs.length) :
     u64OfBytesLE? ((bs.drop (byteOff + 8 * i)).take 8) =
       some (UInt64.ofBitVec (u64AtByteOff bs byteOff i)) := by
-  have hlen : ((bs.drop (byteOff + 8 * i)).take 8).length = 8 := by simp; omega
+  have hlen : ((bs.drop (byteOff + 8 * i)).take 8).length = 8 :=
+    List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hbnd)
   have hbytes : (bs.drop (byteOff + 8 * i)).take 8 =
       u64ToBytesLE (UInt64.ofBitVec (u64AtByteOff bs byteOff i)) := by
     unfold u64AtByteOff
@@ -176,34 +222,40 @@ private theorem decodeChunksLoop_drop {α : Type} (k : Nat) (dec : List UInt8 �
         some (acc.reverse ++ (List.range m).map (fun j => getAt (idx + j)),
               bs.drop (off + m * k))
   | 0, _, off, acc, _, _ => by
-    dsimp only [decodeChunksLoop]; simp
+    dsimp only [decodeChunksLoop, List.range_zero]
+    rw [List.map_nil, List.append_nil, Nat.zero_mul, Nat.add_zero]
   | m + 1, idx, off, acc, hbnd, hdec => by
     have hmul : (m + 1) * k = k + m * k := by rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+    have htailBnd : (off + k) + m * k ≤ bs.length := by
+      rw [Nat.add_assoc, ← hmul]; exact hbnd
     have hkLe : k ≤ (bs.drop off).length := by
-      simp only [List.length_drop]; omega
+      rw [List.length_drop]
+      exact Nat.le_sub_of_add_le' (Nat.le_trans (Nat.le_add_right (off + k) (m * k)) htailBnd)
     have h0 := hdec 0 (Nat.zero_lt_succ m)
-    simp only [Nat.zero_mul, Nat.add_zero] at h0
+    rw [Nat.zero_mul, Nat.add_zero, Nat.add_zero] at h0
     dsimp only [decodeChunksLoop]
-    simp only [splitAtExact_eq_take_drop hkLe, h0, List.drop_drop]
-    have htailBnd : (off + k) + m * k ≤ bs.length := by omega
+    rw [splitAtExact_eq_take_drop hkLe]; dsimp only
+    rw [h0, List.drop_drop]; dsimp only
     have htailDec : ∀ j < m,
         dec ((bs.drop ((off + k) + j * k)).take k) = some (getAt ((idx + 1) + j)) := by
       intro j hj
       have h1 := hdec (j + 1) (Nat.succ_lt_succ hj)
       have hadd1 : off + (j + 1) * k = (off + k) + j * k := by
-        rw [Nat.add_mul, Nat.one_mul]; omega
-      have hadd2 : idx + (j + 1) = (idx + 1) + j := by omega
+        rw [Nat.add_mul, Nat.one_mul, Nat.add_comm (j * k) k, Nat.add_assoc]
+      have hadd2 : idx + (j + 1) = (idx + 1) + j := by
+        rw [← Nat.add_assoc, Nat.add_right_comm]
       rwa [hadd1, hadd2] at h1
     rw [decodeChunksLoop_drop k dec getAt bs m (idx + 1) (off + k) (getAt idx :: acc)
       htailBnd htailDec]
     have hrange : (List.range (m + 1)).map (fun j => getAt (idx + j)) =
         getAt idx :: (List.range m).map (fun j => getAt ((idx + 1) + j)) := by
-      rw [List.range_succ_eq_map]
-      simp only [List.map_cons, List.map_map, Nat.add_zero]
+      rw [List.range_succ_eq_map, List.map_cons, List.map_map, Nat.add_zero]
       congr 1
       apply List.map_congr_left
-      intro j _; dsimp only [Function.comp]; congr 1; omega
-    have hoffEq : (off + k) + m * k = off + (m + 1) * k := by omega
+      intro j _
+      dsimp only [Function.comp]
+      rw [Nat.add_succ, ← Nat.succ_add]
+    have hoffEq : (off + k) + m * k = off + (m + 1) * k := by rw [hmul, Nat.add_assoc]
     rw [hrange, List.reverse_cons, List.append_assoc, List.singleton_append, hoffEq]
 
 private theorem decodeChunks_drop {α : Type} (k : Nat) (dec : List UInt8 → Option α)
@@ -214,8 +266,11 @@ private theorem decodeChunks_drop {α : Type} (k : Nat) (dec : List UInt8 → Op
       some ((List.range n).map getAt, bs.drop (off + n * k)) := by
   unfold decodeChunks
   have h := decodeChunksLoop_drop k dec getAt bs n 0 off [] hbnd
-    (fun j hj => by simpa using hdec j hj)
-  simpa using h
+    (fun j hj => by rw [Nat.zero_add]; exact hdec j hj)
+  rw [List.reverse_nil, List.nil_append] at h
+  have hmap : (List.range n).map (fun j => getAt (0 + j)) = (List.range n).map getAt := by
+    apply List.map_congr_left; intro j _; rw [Nat.zero_add]
+  rwa [hmap] at h
 
 private theorem decodeAlignedChunks_drop_mod8 {α : Type} {k : Nat} (hk8 : k % 8 = 0)
     (dec : List UInt8 → Option α) (getAt : Nat → α) (bs : List UInt8)
@@ -224,14 +279,34 @@ private theorem decodeAlignedChunks_drop_mod8 {α : Type} {k : Nat} (hk8 : k % 8
     (hdec : ∀ i < n, dec ((bs.drop (off + i * k)).take k) = some (getAt i)) :
     decodeAlignedChunks k dec n (bs.drop off) =
       some ((List.range n).map getAt, bs.drop (Wire.align8 (off + n * k))) := by
-  have hnk8 : (n * k) % 8 = 0 := by
-    rw [Nat.mul_mod, hk8, Nat.mul_zero]
-  have hal : Wire.align8 (off + n * k) = off + n * k := by
-    unfold Wire.align8; omega
+  have hnk8 : (n * k) % 8 = 0 := by rw [Nat.mul_mod, hk8, Nat.mul_zero]
+  have hal : Wire.align8 (off + n * k) = off + n * k :=
+    align8_of_mod8 (by rw [Nat.add_mod, hoff8, hnk8])
   unfold decodeAlignedChunks
   rw [decodeChunks_drop k dec getAt bs off n hbnd hdec,
     pad8Count_eq_zero_of_mod8 hnk8, hal]
   rfl
+
+private theorem decodeAligned16_rec_drop {Raw Rec : Type} [Inhabited Rec]
+    (recAt : List UInt8 → Nat → Raw) (toBytes : Raw → List UInt8)
+    (toWire? : Raw → Option Rec) (ofBytesLE? : List UInt8 → Option Rec)
+    (hToBytes : ∀ {bs o}, o + 16 ≤ bs.length → toBytes (recAt bs o) = (bs.drop o).take 16)
+    (hRound : ∀ x, ofBytesLE? (toBytes x) = toWire? x)
+    {bs : List UInt8} {off n : Nat} (hoff8 : off % 8 = 0) (hbnd : off + 16 * n ≤ bs.length)
+    (hW : ∀ i < n, ∃ r, toWire? (recAt bs (off + 16 * i)) = some r) :
+    let f (i : Nat) : Rec := (toWire? (recAt bs (off + 16 * i))).getD default
+    decodeAlignedChunks 16 ofBytesLE? n (bs.drop off) =
+      some ((List.range n).map f, bs.drop (Wire.align8 (off + n * 16))) ∧
+    ∀ i < n, toWire? (recAt bs (off + 16 * i)) = some (f i) := by
+  intro f
+  have hAt : ∀ i < n, toWire? (recAt bs (off + 16 * i)) = some (f i) := by
+    intro i hi
+    rcases hW i hi with ⟨r, hr⟩
+    have hget : f i = r := by dsimp only [f]; rw [hr]; rfl
+    rwa [hget]
+  refine ⟨decodeAlignedChunks_drop_mod8 (k := 16) (by decide) ofBytesLE? f bs hoff8 n
+    (Nat.mul_comm n 16 ▸ hbnd) (fun i hi => ?_), hAt⟩
+  rw [Nat.mul_comm i 16, ← hToBytes (off_mul_add_le hi hbnd), hRound, hAt i hi]
 
 private theorem decodeAlignedChunks_u32_drop (bs : List UInt8) {off : Nat} (hoff8 : off % 8 = 0)
     (n : Nat) (hbnd : Wire.align8 (off + n * 4) ≤ bs.length)
@@ -239,25 +314,40 @@ private theorem decodeAlignedChunks_u32_drop (bs : List UInt8) {off : Nat} (hoff
     decodeAlignedChunks 4 u32OfBytesLE? n (bs.drop off) =
       some ((List.range n).map (fun i => UInt32.ofNat (u32AtBytes bs (off / 4 + i))),
             bs.drop (Wire.align8 (off + n * 4))) := by
-  have hleAl := le_align8_self (off + n * 4)
+  have hleAl : off + n * 4 ≤ bs.length := Nat.le_trans (le_align8_self _) hbnd
   have hdec : ∀ i < n,
       u32OfBytesLE? ((bs.drop (off + i * 4)).take 4) =
         some (UInt32.ofNat (u32AtBytes bs (off / 4 + i))) := by
     intro i hi
-    have hidx : off + i * 4 = 4 * (off / 4 + i) := by omega
+    have hidx := mul4_div4_add_of_mod8 hoff8 i
     rw [hidx]
-    exact u32OfBytesLE?_drop_word (by omega)
+    apply u32OfBytesLE?_drop_word
+    rw [← hidx, Nat.mul_comm i 4]
+    exact off_mul_add_le hi (Nat.mul_comm n 4 ▸ hleAl)
   unfold decodeAlignedChunks
-  rw [decodeChunks_drop 4 u32OfBytesLE? _ bs off n (by omega) hdec]
+  rw [decodeChunks_drop 4 u32OfBytesLE? _ bs off n hleAl hdec]
   dsimp only
-  rcases (show n % 2 = 0 ∨ n % 2 = 1 by omega) with heven | hodd
-  · have hpad0 : pad8Count (n * 4) = 0 := pad8Count_eq_zero_of_mod8 (by omega)
-    have hal : Wire.align8 (off + n * 4) = off + n * 4 := by unfold Wire.align8; omega
+  rcases mod2_cases n with heven | hodd
+  · have hn4 : (n * 4) % 8 = 0 := by
+      have hq := Nat.div_add_mod n 2
+      rw [heven, Nat.add_zero] at hq
+      rw [← hq, Nat.mul_right_comm, show (2 * 4 : Nat) = 8 from rfl, Nat.mul_mod_right]
+    have hpad0 : pad8Count (n * 4) = 0 := pad8Count_eq_zero_of_mod8 hn4
+    have hal : Wire.align8 (off + n * 4) = off + n * 4 :=
+      align8_of_mod8 (by rw [Nat.add_mod, hoff8, hn4])
     rw [hpad0, hal]; rfl
-  · have hpad4 : pad8Count (n * 4) = 4 := by unfold pad8Count Wire.align8; omega
-    have hal : Wire.align8 (off + n * 4) = off + n * 4 + 4 := by unfold Wire.align8; omega
-    have hidx : off + n * 4 = 4 * (off / 4 + n) := by omega
-    have hu32 := u32OfBytesLE?_drop_word (bs := bs) (w := off / 4 + n) (by omega)
+  · have hn4Al : Wire.align8 (n * 4) = n * 4 + 4 := by
+      have hq : n = 2 * (n / 2) + 1 := by rw [← hodd]; exact (Nat.div_add_mod n 2).symm
+      have h8 : n * 4 = 8 * (n / 2) + 4 := by
+        conv => lhs; rw [hq, Nat.add_mul, Nat.one_mul, Nat.mul_right_comm]
+      rw [h8, align8_add_of_mod8 (Nat.mul_mod_right 8 (n / 2)) 4, Nat.add_assoc]; rfl
+    have hpad4 : pad8Count (n * 4) = 4 := by
+      unfold pad8Count; rw [hn4Al, Nat.add_sub_cancel_left]
+    have hal : Wire.align8 (off + n * 4) = off + n * 4 + 4 := by
+      rw [align8_add_of_mod8 hoff8, hn4Al, Nat.add_assoc]
+    have hidx := mul4_div4_add_of_mod8 hoff8 n
+    have hu32 := u32OfBytesLE?_drop_word (bs := bs) (w := off / 4 + n) (by
+      rw [← hidx, ← hal]; exact hbnd)
     rw [hpad hodd] at hu32
     have htake0 : (bs.drop (off + n * 4)).take 4 = List.replicate 4 0 := by
       rw [hidx]
@@ -282,24 +372,19 @@ public theorem CpcSortRec.toWire?_of_rawOneSortOk {sr : CpcSortRec} {gid : Nat}
        (r.kind = .usort ∧ r.a = UInt32.ofBitVec sr.a ∧ sr.kind = 5#32)) := by
   rcases h with ⟨hself, hb0, hkind⟩
   have hbU : UInt32.ofBitVec sr.b = 0 := by rw [hb0]; rfl
-  have hselfU : (UInt32.ofBitVec sr.self_id).toNat = gid := hself
   rcases hkind with ⟨hk, ha⟩ | ⟨hk, ha⟩ | ⟨hk, hw1, hwM⟩ | hk
-  · refine ⟨⟨UInt32.ofBitVec sr.self_id, .bool, 0, 0⟩, ?_, hselfU, rfl,
-      Or.inl ⟨rfl, rfl, hk, ha⟩⟩
-    unfold CpcSortRec.toWire? SortRec.ofRaw?
-    rw [hk, ha, hbU]; rfl
-  · refine ⟨⟨UInt32.ofBitVec sr.self_id, .int, 0, 0⟩, ?_, hselfU, rfl,
-      Or.inr (Or.inl ⟨rfl, rfl, hk, ha⟩)⟩
-    unfold CpcSortRec.toWire? SortRec.ofRaw?
-    rw [hk, ha, hbU]; rfl
-  · refine ⟨⟨UInt32.ofBitVec sr.self_id, .bv, UInt32.ofBitVec sr.a, 0⟩, ?_, hselfU, rfl,
-      Or.inr (Or.inr (Or.inl ⟨rfl, rfl, hw1, hwM, hk⟩))⟩
-    unfold CpcSortRec.toWire? SortRec.ofRaw?
-    rw [hk, hbU]; rfl
-  · refine ⟨⟨UInt32.ofBitVec sr.self_id, .usort, UInt32.ofBitVec sr.a, 0⟩, ?_, hselfU, rfl,
-      Or.inr (Or.inr (Or.inr ⟨rfl, rfl, hk⟩))⟩
-    unfold CpcSortRec.toWire? SortRec.ofRaw?
-    rw [hk, hbU]; rfl
+  · exact ⟨⟨UInt32.ofBitVec sr.self_id, .bool, 0, 0⟩,
+      by unfold CpcSortRec.toWire? SortRec.ofRaw?; rw [hk, ha, hbU]; rfl,
+      hself, rfl, Or.inl ⟨rfl, rfl, hk, ha⟩⟩
+  · exact ⟨⟨UInt32.ofBitVec sr.self_id, .int, 0, 0⟩,
+      by unfold CpcSortRec.toWire? SortRec.ofRaw?; rw [hk, ha, hbU]; rfl,
+      hself, rfl, Or.inr (Or.inl ⟨rfl, rfl, hk, ha⟩)⟩
+  · exact ⟨⟨UInt32.ofBitVec sr.self_id, .bv, UInt32.ofBitVec sr.a, 0⟩,
+      by unfold CpcSortRec.toWire? SortRec.ofRaw?; rw [hk, hbU]; rfl,
+      hself, rfl, Or.inr (Or.inr (Or.inl ⟨rfl, rfl, hw1, hwM, hk⟩))⟩
+  · exact ⟨⟨UInt32.ofBitVec sr.self_id, .usort, UInt32.ofBitVec sr.a, 0⟩,
+      by unfold CpcSortRec.toWire? SortRec.ofRaw?; rw [hk, hbU]; rfl,
+      hself, rfl, Or.inr (Or.inr (Or.inr ⟨rfl, rfl, hk⟩))⟩
 
 public theorem CpcSymRec.toWire?_of_rawOneSymOk {bs : List UInt8}
     {poolWordOff nPool sortBound gid : Nat} {yr : CpcSymRec}
@@ -321,6 +406,18 @@ public theorem CpcSymRec.toWire?_of_rawOneSymOk {bs : List UInt8}
   unfold CpcSymRec.toWire? SymRec.ofRaw?
   rw [hu8]; rfl
 
+private theorem arityCode_of_le6 {n : Nat} (h : n ≤ 6) :
+    ∃ ar : ArityCode, ar.toUInt16.toNat = n ∧ ArityCode.ofUInt16? (UInt16.ofNat n) = some ar := by
+  match n with
+  | 0 => exact ⟨.inline0, rfl, rfl⟩
+  | 1 => exact ⟨.inline1, rfl, rfl⟩
+  | 2 => exact ⟨.inline2, rfl, rfl⟩
+  | 3 => exact ⟨.pooled, rfl, rfl⟩
+  | 4 => exact ⟨.literal, rfl, rfl⟩
+  | 5 => exact ⟨.symRef, rfl, rfl⟩
+  | 6 => exact ⟨.symApp, rfl, rfl⟩
+  | k + 7 => exact absurd (Nat.le_trans (Nat.le_add_left 7 k) h) (by decide)
+
 public theorem CpcNodeRec.toWire?_of_ar_le6 {nr : CpcNodeRec}
     (har : (nr.op_ar >>> 16).toNat ≤ 6) :
     ∃ ar : ArityCode,
@@ -329,39 +426,18 @@ public theorem CpcNodeRec.toWire?_of_ar_le6 {nr : CpcNodeRec}
         some ⟨UInt32.ofBitVec nr.a0, UInt32.ofBitVec nr.a1,
               (UInt32.ofBitVec nr.op_ar).toUInt16, ar,
               UInt32.ofBitVec nr.sort_id⟩ := by
-  have hu16 : (((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16).toNat =
-      (nr.op_ar >>> 16).toNat := by
-    have hlt : (nr.op_ar >>> 16).toNat < 65536 := by omega
-    simp only [UInt32.toNat_toUInt16, UInt32.toNat_shiftRight]
-    change (nr.op_ar.toNat >>> 16) % 65536 = (nr.op_ar >>> 16).toNat
-    rw [BitVec.toNat_ushiftRight] at hlt ⊢
-    exact Nat.mod_eq_of_lt hlt
+  have hlt : (nr.op_ar >>> 16).toNat < 65536 := Nat.lt_of_le_of_lt har (by decide)
+  have hu16 : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 =
+      UInt16.ofNat (nr.op_ar >>> 16).toNat := by
+    apply UInt16.toNat_inj.mp
+    rw [UInt32.toNat_toUInt16, UInt32.toNat_shiftRight, UInt16.toNat_ofNat']
+    change (nr.op_ar.toNat >>> 16) % 65536 = (nr.op_ar >>> 16).toNat % 65536
+    rw [BitVec.toNat_ushiftRight]
+  rcases arityCode_of_le6 har with ⟨ar, harNat, harOf⟩
+  refine ⟨ar, harNat, ?_⟩
   unfold CpcNodeRec.toWire? NodeRec.ofRaw?
-  rcases (show (nr.op_ar >>> 16).toNat = 0 ∨ (nr.op_ar >>> 16).toNat = 1 ∨
-      (nr.op_ar >>> 16).toNat = 2 ∨ (nr.op_ar >>> 16).toNat = 3 ∨
-      (nr.op_ar >>> 16).toNat = 4 ∨ (nr.op_ar >>> 16).toNat = 5 ∨
-      (nr.op_ar >>> 16).toNat = 6 by omega) with h0 | h1 | h2 | h3 | h4 | h5 | h6
-  · have hq : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 = 0 :=
-      UInt16.toNat_inj.mp (by rw [hu16, h0]; rfl)
-    exact ⟨.inline0, h0.symm, by rw [hq]; rfl⟩
-  · have hq : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 = 1 :=
-      UInt16.toNat_inj.mp (by rw [hu16, h1]; rfl)
-    exact ⟨.inline1, h1.symm, by rw [hq]; rfl⟩
-  · have hq : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 = 2 :=
-      UInt16.toNat_inj.mp (by rw [hu16, h2]; rfl)
-    exact ⟨.inline2, h2.symm, by rw [hq]; rfl⟩
-  · have hq : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 = 3 :=
-      UInt16.toNat_inj.mp (by rw [hu16, h3]; rfl)
-    exact ⟨.pooled, h3.symm, by rw [hq]; rfl⟩
-  · have hq : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 = 4 :=
-      UInt16.toNat_inj.mp (by rw [hu16, h4]; rfl)
-    exact ⟨.literal, h4.symm, by rw [hq]; rfl⟩
-  · have hq : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 = 5 :=
-      UInt16.toNat_inj.mp (by rw [hu16, h5]; rfl)
-    exact ⟨.symRef, h5.symm, by rw [hq]; rfl⟩
-  · have hq : ((UInt32.ofBitVec nr.op_ar) >>> 16).toUInt16 = 6 :=
-      UInt16.toNat_inj.mp (by rw [hu16, h6]; rfl)
-    exact ⟨.symApp, h6.symm, by rw [hq]; rfl⟩
+  dsimp only
+  rw [hu16, harOf]; rfl
 
 /-! ## 4. `RawStepsWalk` → `Wire.decodeSteps` Bridge -/
 
@@ -379,22 +455,21 @@ public theorem stepHeader_ofRaw_eq_stepHdrAt {bs : List UInt8} {stepOff pos : Na
   have hslice (k : Nat) (hk : k < 4) :
       (bs.drop (stepOff + 4 * pos + 4 * k)).take 4 =
         u32ToBytesLE (UInt32.ofNat (u32AtBytes bs (stepOff / 4 + pos + k))) := by
-    have hidx : stepOff + 4 * pos + 4 * k = 4 * (stepOff / 4 + pos + k) := by omega
+    have hidx : stepOff + 4 * pos + 4 * k = 4 * (stepOff / 4 + pos + k) := by
+      rw [Nat.mul_add, Nat.mul_add, mul4_div4_of_mod4 hoff4]
+    have hbndK : 4 * (stepOff / 4 + pos + k) + 4 ≤ bs.length := by
+      rw [← hidx, Nat.add_assoc]
+      have hk16 : 4 * k + 4 ≤ 16 := Nat.mul_le_mul_left 4 hk
+      exact Nat.le_trans (Nat.add_le_add_left hk16 _) hbnd
     rw [hidx]
-    exact (toBytesLE_of_u32OfBytesLE? (u32OfBytesLE?_drop_word (by omega))).symm
+    exact (toBytesLE_of_u32OfBytesLE? (u32OfBytesLE?_drop_word hbndK)).symm
   have htake16 : (bs.drop (stepOff + 4 * pos)).take 16 = raw.toBytesLE := by
-    have h16 : ∀ (l : List UInt8), 16 ≤ l.length →
-        l.take 16 = l.take 4 ++ (l.drop 4).take 4 ++
-          (l.drop 8).take 4 ++ (l.drop 12).take 4 := by
-      intro l hl
-      rcases l with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7,
-        _ | ⟨x8, _ | ⟨x9, _ | ⟨x10, _ | ⟨x11, _ | ⟨x12, _ | ⟨x13, _ | ⟨x14, _ | ⟨x15,
-          _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-      all_goals try (simp at hl; done)
-      rfl
-    rw [h16 _ (by simp; omega)]
+    rw [show (16 : Nat) = 12 + 4 from rfl, List.take_add,
+      show (12 : Nat) = 8 + 4 from rfl, List.take_add,
+      show (8 : Nat) = 4 + 4 from rfl, List.take_add]
     simp only [List.drop_drop]
-    have s0 := hslice 0 (by decide); simp only [Nat.mul_zero, Nat.add_zero] at s0
+    have s0 := hslice 0 (by decide)
+    rw [Nat.mul_zero, Nat.add_zero] at s0
     rw [s0, hslice 1 (by decide), hslice 2 (by decide), hslice 3 (by decide)]
     rfl
   have hdec1 := CpcStepHdr.ofBytesLE?_toBytes (stepHdrAt bs (stepOff + 4 * pos))
@@ -413,86 +488,164 @@ private theorem decodeStepsLoop_of_rawStepsWalk {bs : List UInt8} {stepOff stepW
       ∃ stepsL : List StepRec,
         decodeStepsLoop rem (stepWs.drop pos) acc = some (acc.reverse ++ stepsL) := by
   intro stepWs rem
-  have hwsLen : stepWs.length = stepWords := by simp [stepWs]
+  have hwsLen : stepWs.length = stepWords := by
+    rw [List.length_map, List.length_range]
   have hwsElem (k : Nat) (hk : k < stepWords) :
-      stepWs[k]'(by rw [hwsLen]; exact hk) =
+      stepWs[k]'(hwsLen.symm ▸ hk) =
         UInt32.ofNat (u32AtBytes bs (stepOff / 4 + k)) := by
-    simp [stepWs]
+    rw [List.getElem_map, List.getElem_range]
   induction rem with
   | zero =>
     intro pos acc hwalk
     dsimp only [RawStepsWalk] at hwalk
     subst hwalk
-    have hnil : stepWs.drop pos = [] := List.drop_eq_nil_of_le (by rw [hwsLen]; exact Nat.le_refl _)
-    exact ⟨[], by rw [hnil]; dsimp only [decodeStepsLoop]; simp⟩
+    have hnil : stepWs.drop pos = [] := List.drop_eq_nil_of_le (hwsLen ▸ Nat.le_refl pos)
+    exact ⟨[], by rw [hnil]; dsimp only [decodeStepsLoop]; rw [List.append_nil]⟩
   | succ rem ih =>
     intro pos acc hwalk
     rcases hwalk with ⟨hpos4, hopcNe, hnextLe, hrest⟩
+    let sh := (stepHdrAt bs (stepOff + 4 * pos)).toWire
+    have hlt (k : Nat) (hk : k < 4) : pos + k < stepWords :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk pos) hpos4
+    have hlt0 : pos < stepWords := Nat.add_zero pos ▸ hlt 0 (by decide)
+    have hlt1 : pos + 1 < stepWords := hlt 1 (by decide)
+    have hlt2 : pos + 2 < stepWords := hlt 2 (by decide)
+    have hlt3 : pos + 3 < stepWords := hlt 3 (by decide)
     have hd0 : stepWs.drop pos =
-        stepWs[pos]'(by omega) :: stepWs[pos + 1]'(by omega) ::
-          stepWs[pos + 2]'(by omega) :: stepWs[pos + 3]'(by omega) ::
+        stepWs[pos]'(hwsLen.symm ▸ hlt0) :: stepWs[pos + 1]'(hwsLen.symm ▸ hlt1) ::
+          stepWs[pos + 2]'(hwsLen.symm ▸ hlt2) :: stepWs[pos + 3]'(hwsLen.symm ▸ hlt3) ::
           stepWs.drop (pos + 4) := by
-      rw [List.drop_eq_getElem_cons (by omega),
-          List.drop_eq_getElem_cons (by omega),
-          List.drop_eq_getElem_cons (by omega),
-          List.drop_eq_getElem_cons (by omega)]
-    rw [hd0, hwsElem pos (by omega), hwsElem (pos + 1) (by omega),
-        hwsElem (pos + 2) (by omega), hwsElem (pos + 3) (by omega)]
+      rw [List.drop_eq_getElem_cons (hwsLen.symm ▸ hlt0),
+          List.drop_eq_getElem_cons (hwsLen.symm ▸ hlt1),
+          List.drop_eq_getElem_cons (hwsLen.symm ▸ hlt2),
+          List.drop_eq_getElem_cons (hwsLen.symm ▸ hlt3)]
+    rw [hd0, hwsElem pos hlt0, hwsElem (pos + 1) hlt1,
+        hwsElem (pos + 2) hlt2, hwsElem (pos + 3) hlt3]
     dsimp only [decodeStepsLoop]
+    have hbnd16 : stepOff + 4 * pos + 16 ≤ bs.length := by
+      rw [Nat.add_assoc, show (16 : Nat) = 4 * 4 from rfl, ← Nat.mul_add]
+      exact Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hpos4) stepOff) hbnd
     have hhdrEq :
         StepHeader.ofRaw
           ⟨UInt32.ofNat (u32AtBytes bs (stepOff / 4 + pos)),
            UInt32.ofNat (u32AtBytes bs (stepOff / 4 + (pos + 1))),
            UInt32.ofNat (u32AtBytes bs (stepOff / 4 + (pos + 2))),
-           UInt32.ofNat (u32AtBytes bs (stepOff / 4 + (pos + 3)))⟩ =
-        (stepHdrAt bs (stepOff + 4 * pos)).toWire := by
+           UInt32.ofNat (u32AtBytes bs (stepOff / 4 + (pos + 3)))⟩ = sh := by
       have h1 := stepHeader_ofRaw_eq_stepHdrAt (bs := bs) (stepOff := stepOff) (pos := pos)
-        hoff4 (by omega)
-      simpa [Nat.add_assoc] using h1
+        hoff4 hbnd16
+      dsimp only at h1
+      rw [Nat.add_zero, Nat.add_assoc, Nat.add_assoc, Nat.add_assoc] at h1
+      exact h1
     rw [hhdrEq]
-    have hopcF : ((stepHdrAt bs (stepOff + 4 * pos)).toWire.opc == 0) = false :=
-      beq_eq_false_iff_ne.mpr hopcNe
-    rw [hopcF]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    have hsp1 :
-        splitAtExact (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat
-          (stepWs.drop (pos + 4)) =
-        some ((stepWs.drop (pos + 4)).take
-                (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat,
-              stepWs.drop (pos + 4 +
-                (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat)) := by
-      rw [splitAtExact_eq_take_drop (by simp only [List.length_drop, hwsLen]; omega),
-        List.drop_drop]
-    rw [hsp1]; dsimp only
-    have hsp2 :
-        splitAtExact (stepHdrAt bs (stepOff + 4 * pos)).toWire.nArg.toNat
-          (stepWs.drop (pos + 4 + (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat)) =
-        some ((stepWs.drop (pos + 4 +
-                (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat)).take
-                (stepHdrAt bs (stepOff + 4 * pos)).toWire.nArg.toNat,
-              stepWs.drop (pos + 4 +
-                (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat +
-                (stepHdrAt bs (stepOff + 4 * pos)).toWire.nArg.toNat)) := by
-      rw [splitAtExact_eq_take_drop (by simp only [List.length_drop, hwsLen]; omega),
-        List.drop_drop]
-    rw [hsp2]; dsimp only
+    have hopcF : (sh.opc == 0) = false := beq_eq_false_iff_ne.mpr hopcNe
+    rw [hopcF, ite_eq_right Bool.false_ne_true]
+    have hpremBnd : sh.nPrem.toNat ≤ (stepWs.drop (pos + 4)).length := by
+      rw [List.length_drop, hwsLen]
+      exact Nat.le_sub_of_add_le' (Nat.le_trans (Nat.le_add_right _ _) hnextLe)
+    have hargBnd : sh.nArg.toNat ≤ (stepWs.drop (pos + 4 + sh.nPrem.toNat)).length := by
+      rw [List.length_drop, hwsLen]
+      exact Nat.le_sub_of_add_le' hnextLe
+    rw [splitAtExact_eq_take_drop hpremBnd]; dsimp only
+    rw [List.drop_drop, splitAtExact_eq_take_drop hargBnd]; dsimp only
+    rw [List.drop_drop]
     let step0 : StepRec :=
-      { header := (stepHdrAt bs (stepOff + 4 * pos)).toWire
-        prems := ((stepWs.drop (pos + 4)).take
-          (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat).toArray
-        args := ((stepWs.drop (pos + 4 +
-          (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat)).take
-          (stepHdrAt bs (stepOff + 4 * pos)).toWire.nArg.toNat).toArray }
-    rcases ih
-      (pos + 4 + (stepHdrAt bs (stepOff + 4 * pos)).toWire.nPrem.toNat +
-        (stepHdrAt bs (stepOff + 4 * pos)).toWire.nArg.toNat)
-      (step0 :: acc)
-      hrest with ⟨tailSteps, htailDec⟩
+      { header := sh
+        prems := ((stepWs.drop (pos + 4)).take sh.nPrem.toNat).toArray
+        args := ((stepWs.drop (pos + 4 + sh.nPrem.toNat)).take sh.nArg.toNat).toArray }
+    rcases ih (pos + 4 + sh.nPrem.toNat + sh.nArg.toNat) (step0 :: acc) hrest with
+      ⟨tailSteps, htailDec⟩
     refine ⟨step0 :: tailSteps, ?_⟩
     rw [List.reverse_cons, List.append_assoc, List.singleton_append] at htailDec
     exact htailDec
 
 /-! ## 5. Forward Top-Level Decoding (`RawProbValid` → `splitIn0`, `RawCertTablesValid`) -/
+
+private theorem array_getElem_range_map {α : Type} (n : Nat) (f : Nat → α) {i : Nat}
+    (hi : i < ((List.range n).map f).toArray.size) :
+    ((List.range n).map f).toArray[i]'hi = f i := by
+  rw [List.getElem_toArray, List.getElem_map, List.getElem_range]
+
+private theorem lt_of_lt_range_map_size {α : Type} {n : Nat} {f : Nat → α} {i : Nat}
+    (hi : i < ((List.range n).map f).toArray.size) : i < n := by
+  rw [List.size_toArray, List.length_map, List.length_range] at hi; exact hi
+
+private theorem decodeProbPrefix_of_parts {in0 : List UInt8} {ph : ProbHeader}
+    {sortsL : List SortRec} {symsL : List SymRec} {nodesL : List NodeRec}
+    {poolL assertsL lemmasL dtL : List UInt32} {litsL : List UInt64}
+    {bs2 bs3 bs4 bs5 bs6 bs7 bs8 bs9 : List UInt8}
+    (hdecHdr : decodeChunks 4 u32OfBytesLE? probHeaderWords in0 =
+      some (ph.toWords.toList, in0.drop 64))
+    (hvalid : ph.headerValid = true) (hprobB : ph.probBytes.toNat = ph.layout.totalBytes)
+    (h1 : decodeAlignedChunks 16 SortRec.ofBytesLE? ph.nSorts.toNat (in0.drop 64) =
+      some (sortsL, bs2))
+    (h2 : decodeAlignedChunks 16 SymRec.ofBytesLE? ph.nSyms.toNat bs2 = some (symsL, bs3))
+    (h3 : decodeAlignedChunks 16 NodeRec.ofBytesLE? ph.nNodes.toNat bs3 = some (nodesL, bs4))
+    (h4 : decodeAlignedChunks 4 u32OfBytesLE? ph.nPool.toNat bs4 = some (poolL, bs5))
+    (h5 : decodeAlignedChunks 8 u64OfBytesLE? ph.nLit.toNat bs5 = some (litsL, bs6))
+    (h6 : decodeAlignedChunks 4 u32OfBytesLE? ph.nAsserts.toNat bs6 = some (assertsL, bs7))
+    (h7 : decodeAlignedChunks 4 u32OfBytesLE? ph.nLemmas.toNat bs7 = some (lemmasL, bs8))
+    (h8 : decodeAlignedChunks 4 u32OfBytesLE? ph.nDt.toNat bs8 = some (dtL, bs9)) :
+    decodeProbPrefix in0 =
+      some ({ header := ph, sorts := sortsL.toArray, syms := symsL.toArray, nodes := nodesL.toArray,
+              pool := poolL.toArray, lits := litsL.toArray, asserts := assertsL.toArray,
+              lemmas := lemmasL.toArray, dt := dtL.toArray }, bs9) := by
+  have hbad : (!ph.headerValid || ph.probBytes.toNat != ph.layout.totalBytes) = false := by
+    rw [hvalid, hprobB, bne_self_eq_false]; rfl
+  unfold decodeProbPrefix
+  rw [hdecHdr]; dsimp only [Bind.bind, Option.bind]
+  rw [Array.toArray_toList, ProbHeader.ofWords?_toWords]; dsimp only [Bind.bind, Option.bind]
+  rw [hbad, ite_eq_right Bool.false_ne_true]; dsimp only [recordBytes]
+  rw [h1]; dsimp only [Bind.bind, Option.bind]
+  rw [h2]; dsimp only [Bind.bind, Option.bind]
+  rw [h3]; dsimp only [Bind.bind, Option.bind]
+  rw [h4]; dsimp only [Bind.bind, Option.bind]
+  rw [h5]; dsimp only [Bind.bind, Option.bind]
+  rw [h6]; dsimp only [Bind.bind, Option.bind]
+  rw [h7]; dsimp only [Bind.bind, Option.bind]
+  rw [h8]
+
+private theorem splitIn0_of_decodeProbPrefix {in0 rom : List UInt8} {p : Prob}
+    (h : decodeProbPrefix in0 = some (p, rom)) (hlen : rom.length = p.header.romBytes.toNat) :
+    splitIn0 in0 = some (p, rom) := by
+  unfold splitIn0; rw [h]; dsimp only [Bind.bind, Option.bind]
+  rw [hlen, beq_self_eq_true, ite_eq_left rfl]
+
+private theorem decodeCert_of_parts {cert : List UInt8} {ch : CertHeader}
+    {sortsXL : List SortRec} {symsXL : List SymRec} {nodesXL : List NodeRec}
+    {poolXL stepWs : List UInt32} {litsXL : List UInt64} {stepsL : List StepRec}
+    {auxB bs2 bs3 bs4 bs5 bs6 bs7 bs8 : List UInt8}
+    (hdecHdr : decodeChunks 4 u32OfBytesLE? certHeaderWords cert =
+      some (ch.toWords.toList, cert.drop 64))
+    (hvalid : ch.headerValid = true) (hscr8 : ch.scratchBytes.toNat % 8 = 0)
+    (h1 : decodeAlignedChunks 16 SortRec.ofBytesLE? ch.nSortsX.toNat (cert.drop 64) =
+      some (sortsXL, bs2))
+    (h2 : decodeAlignedChunks 16 SymRec.ofBytesLE? ch.nSymsX.toNat bs2 = some (symsXL, bs3))
+    (h3 : decodeAlignedChunks 16 NodeRec.ofBytesLE? ch.nNodesX.toNat bs3 = some (nodesXL, bs4))
+    (h4 : decodeAlignedChunks 4 u32OfBytesLE? ch.nPoolX.toNat bs4 = some (poolXL, bs5))
+    (h5 : decodeAlignedChunks 8 u64OfBytesLE? ch.nLitX.toNat bs5 = some (litsXL, bs6))
+    (h6 : decodeAlignedChunks 4 u32OfBytesLE? ch.stepWords.toNat bs6 = some (stepWs, bs7))
+    (h7 : decodeSteps ch.nSteps.toNat stepWs = some stepsL)
+    (h8 : splitAtExact ch.auxBytes.toNat bs7 = some (auxB, bs8))
+    (h9 : consumeZeroBytes (pad8Count ch.auxBytes.toNat) bs8 = some []) :
+    decodeCert cert =
+      some { header := ch, sortsX := sortsXL.toArray, symsX := symsXL.toArray,
+             nodesX := nodesXL.toArray, poolX := poolXL.toArray, litsX := litsXL.toArray,
+             steps := stepsL.toArray, aux := auxB } := by
+  have hbad : (!ch.headerValid || ch.scratchBytes.toNat % 8 != 0) = false := by
+    rw [hvalid, hscr8]; rfl
+  unfold decodeCert
+  rw [hdecHdr]; dsimp only [Bind.bind, Option.bind]
+  rw [Array.toArray_toList, CertHeader.ofWords?_toWords]; dsimp only [Bind.bind, Option.bind]
+  rw [hbad, ite_eq_right Bool.false_ne_true]; dsimp only [recordBytes]
+  rw [h1]; dsimp only [Bind.bind, Option.bind]
+  rw [h2]; dsimp only [Bind.bind, Option.bind]
+  rw [h3]; dsimp only [Bind.bind, Option.bind]
+  rw [h4]; dsimp only [Bind.bind, Option.bind]
+  rw [h5]; dsimp only [Bind.bind, Option.bind]
+  rw [h6]; dsimp only [Bind.bind, Option.bind]
+  rw [h7]; dsimp only [Bind.bind, Option.bind]
+  rw [h8]; dsimp only [Bind.bind, Option.bind]
+  rw [h9]
 
 public theorem splitIn0_of_rawProbFramed_recs {in0 : List UInt8}
     (hpf : RawProbFramed in0)
@@ -525,213 +678,75 @@ public theorem splitIn0_of_rawProbFramed_recs {in0 : List UInt8}
         p.lemmas[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.lemmaOff / 4 + i))) ∧
       (∀ i (hi : i < p.dt.size),
         p.dt[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.dtOff / 4 + i))) := by
-  have hpb := probLayout_bounds hpf
-  dsimp only at hpb
-  have htotLe : (probHdrAt in0).toWire.layout.totalBytes ≤ in0.length := by
-    have := hpf.2.2.2.2.2.2.2.1; omega
-  have hhdrSplit : in0 =
-      encodeChunks u32ToBytesLE (probHdrAt in0).toWire.toWords.toList ++ in0.drop 64 := by
-    rw [CpcProbHdr.toWire_toBytes (probHdrAt in0), probHdrAt_toBytes hpf.1,
-      List.take_append_drop]
-  have hhdrChunk : ∀ x ∈ (probHdrAt in0).toWire.toWords.toList,
-      (u32ToBytesLE x).length = 4 ∧ u32OfBytesLE? (u32ToBytesLE x) = some x :=
-    fun x _ => ⟨rfl, u32OfBytesLE?_toBytesLE x⟩
-  have hhdrLen : (probHdrAt in0).toWire.toWords.toList.length = probHeaderWords := by
-    simpa using ProbHeader.toWords_size (probHdrAt in0).toWire
+  let ph := (probHdrAt in0).toWire
+  have hpb := probLayout_bounds hpf; dsimp only at hpb
+  rcases hpb with ⟨_, hsymEq, hnodeEq, hpoolEq, _, hpoolLeLit, _, hassEq, _, hassLeLem, _, _,
+    _, _, htotLe⟩
+  have hdtB := probLayout_dt_bounds hpf; dsimp only at hdtB
+  rcases hdtB with ⟨hdt8, _, hlemLeDt, hdtLeTot, _, _⟩
+  have hdtLe : ph.layout.dtOff ≤ in0.length :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans hdtLeTot htotLe)
+  have hlemLe : ph.layout.lemmaOff ≤ in0.length :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans hlemLeDt hdtLe)
+  have hassLe : ph.layout.assertOff ≤ in0.length :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans hassLeLem hlemLe)
+  have hlitBnd : ph.layout.litOff + 8 * ph.nLit.toNat ≤ in0.length := hassEq ▸ hassLe
+  have hlitLe : ph.layout.litOff ≤ in0.length := Nat.le_trans (Nat.le_add_right _ _) hlitBnd
+  have hpoolLe : ph.layout.poolOff ≤ in0.length :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans hpoolLeLit hlitLe)
+  have hnodeBnd : ph.layout.nodeOff + 16 * ph.nNodes.toNat ≤ in0.length := by
+    rw [hnodeEq, Nat.add_assoc, ← Nat.mul_add, ← hpoolEq]; exact hpoolLe
+  have hnodeLe : ph.layout.nodeOff ≤ in0.length := Nat.le_trans (Nat.le_add_right _ _) hnodeBnd
+  have hsymBnd : ph.layout.symOff + 16 * ph.nSyms.toNat ≤ in0.length := by
+    rw [hsymEq, Nat.add_assoc, ← Nat.mul_add, ← hnodeEq]; exact hnodeLe
+  have hsymLe : ph.layout.symOff ≤ in0.length := Nat.le_trans (Nat.le_add_right _ _) hsymBnd
+  have hsortBnd : 64 + 16 * ph.nSorts.toNat ≤ in0.length := hsymEq ▸ hsymLe
+  have hhdrSplit : in0 = encodeChunks u32ToBytesLE ph.toWords.toList ++ in0.drop 64 := by
+    rw [CpcProbHdr.toWire_toBytes (probHdrAt in0), probHdrAt_toBytes hpf.1, List.take_append_drop]
+  have hhdrLen : ph.toWords.toList.length = probHeaderWords := by
+    rw [Array.length_toList]; exact ProbHeader.toWords_size ph
   have hdecHdr : decodeChunks 4 u32OfBytesLE? probHeaderWords in0 =
-      some ((probHdrAt in0).toWire.toWords.toList, in0.drop 64) := by
+      some (ph.toWords.toList, in0.drop 64) := by
     conv => lhs; rw [hhdrSplit, ← hhdrLen]
-    exact decodeChunks_encodeChunks 4 u32ToBytesLE u32OfBytesLE? _ _ hhdrChunk
-  let getSort (i : Nat) : SortRec := ((sortRecAt in0 (64 + 16 * i)).toWire?).getD default
-  have hSortAt : ∀ i < (probHdrAt in0).toWire.nSorts.toNat,
-      (sortRecAt in0 (64 + 16 * i)).toWire? = some (getSort i) ∧
-      SortRec.ofBytesLE? ((in0.drop (64 + i * 16)).take 16) = some (getSort i) := by
-    intro i hi
-    rcases hSortW i hi with ⟨r, hr⟩
-    have hget : getSort i = r := by dsimp [getSort]; rw [hr]; rfl
-    rw [hget]
-    refine ⟨hr, ?_⟩
-    rw [Nat.mul_comm i 16, ← sortRecAt_toBytes (by omega), CpcSortRec.ofBytesLE?_toBytes, hr]
-  let getSym (i : Nat) : SymRec :=
-    ((symRecAt in0 ((probHdrAt in0).toWire.layout.symOff + 16 * i)).toWire?).getD default
-  have hSymAt : ∀ i < (probHdrAt in0).toWire.nSyms.toNat,
-      (symRecAt in0 ((probHdrAt in0).toWire.layout.symOff + 16 * i)).toWire? =
-        some (getSym i) ∧
-      SymRec.ofBytesLE?
-        ((in0.drop ((probHdrAt in0).toWire.layout.symOff + i * 16)).take 16) =
-        some (getSym i) := by
-    intro i hi
-    rcases hSymW i hi with ⟨r, hr⟩
-    have hget : getSym i = r := by dsimp [getSym]; rw [hr]; rfl
-    rw [hget]
-    refine ⟨hr, ?_⟩
-    rw [Nat.mul_comm i 16, ← symRecAt_toBytes (by omega), CpcSymRec.ofBytesLE?_toBytes, hr]
-  let getNode (i : Nat) : NodeRec :=
-    ((nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * i)).toWire?).getD default
-  have hNodeAt : ∀ i < (probHdrAt in0).toWire.nNodes.toNat,
-      (nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * i)).toWire? =
-        some (getNode i) ∧
-      NodeRec.ofBytesLE?
-        ((in0.drop ((probHdrAt in0).toWire.layout.nodeOff + i * 16)).take 16) =
-        some (getNode i) := by
-    intro i hi
-    rcases hNodeW i hi with ⟨r, hr⟩
-    have hget : getNode i = r := by dsimp [getNode]; rw [hr]; rfl
-    rw [hget]
-    refine ⟨hr, ?_⟩
-    rw [Nat.mul_comm i 16, ← nodeRecAt_toBytes (by omega), CpcNodeRec.ofBytesLE?_toBytes, hr]
-  have hdSorts := decodeAlignedChunks_drop_mod8 (k := 16) (by decide) SortRec.ofBytesLE? getSort
-    in0 (off := 64) (by decide) (probHdrAt in0).toWire.nSorts.toNat (by omega)
-    (fun i hi => (hSortAt i hi).2)
-  have hsymAl : Wire.align8 (64 + (probHdrAt in0).toWire.nSorts.toNat * 16) =
-      (probHdrAt in0).toWire.layout.symOff := rfl
-  rw [hsymAl] at hdSorts
-  have hsym8 : (probHdrAt in0).toWire.layout.symOff % 8 = 0 := Wire.align8_mod _
-  have hdSyms := decodeAlignedChunks_drop_mod8 (k := 16) (by decide) SymRec.ofBytesLE? getSym
-    in0 hsym8 (probHdrAt in0).toWire.nSyms.toNat (by omega)
-    (fun i hi => (hSymAt i hi).2)
-  have hnodeAl :
-      Wire.align8 ((probHdrAt in0).toWire.layout.symOff +
-        (probHdrAt in0).toWire.nSyms.toNat * 16) =
-      (probHdrAt in0).toWire.layout.nodeOff := rfl
-  rw [hnodeAl] at hdSyms
-  have hnode8 : (probHdrAt in0).toWire.layout.nodeOff % 8 = 0 := Wire.align8_mod _
-  have hdNodes := decodeAlignedChunks_drop_mod8 (k := 16) (by decide) NodeRec.ofBytesLE? getNode
-    in0 hnode8 (probHdrAt in0).toWire.nNodes.toNat (by omega)
-    (fun i hi => (hNodeAt i hi).2)
-  have hpoolAl :
-      Wire.align8 ((probHdrAt in0).toWire.layout.nodeOff +
-        (probHdrAt in0).toWire.nNodes.toNat * 16) =
-      (probHdrAt in0).toWire.layout.poolOff := rfl
-  rw [hpoolAl] at hdNodes
-  have hpool8 : (probHdrAt in0).toWire.layout.poolOff % 8 = 0 := Wire.align8_mod _
-  have hlitAl :
-      Wire.align8 ((probHdrAt in0).toWire.layout.poolOff +
-        (probHdrAt in0).toWire.nPool.toNat * 4) =
-      (probHdrAt in0).toWire.layout.litOff := rfl
-  have hdPool := decodeAlignedChunks_u32_drop in0 hpool8 (probHdrAt in0).toWire.nPool.toNat
-    (by rw [hlitAl]; omega) hpf.2.2.2.2.2.2.2.2.1
-  rw [hlitAl] at hdPool
-  have hlit8 : (probHdrAt in0).toWire.layout.litOff % 8 = 0 := Wire.align8_mod _
-  let getLit (i : Nat) : UInt64 :=
-    UInt64.ofBitVec (u64AtByteOff in0 (probHdrAt in0).toWire.layout.litOff i)
+    exact decodeChunks_encodeChunks 4 u32ToBytesLE u32OfBytesLE? _ _
+      (fun x _ => ⟨rfl, u32OfBytesLE?_toBytesLE x⟩)
+  rcases decodeAligned16_rec_drop sortRecAt CpcSortRec.toBytes CpcSortRec.toWire?
+      SortRec.ofBytesLE? (fun h => sortRecAt_toBytes h) CpcSortRec.ofBytesLE?_toBytes
+      (by decide) hsortBnd hSortW with ⟨hdSorts, hSortAt⟩
+  rcases decodeAligned16_rec_drop symRecAt CpcSymRec.toBytes CpcSymRec.toWire?
+      SymRec.ofBytesLE? (fun h => symRecAt_toBytes h) CpcSymRec.ofBytesLE?_toBytes
+      (Wire.align8_mod _) hsymBnd hSymW with ⟨hdSyms, hSymAt⟩
+  rcases decodeAligned16_rec_drop nodeRecAt CpcNodeRec.toBytes CpcNodeRec.toWire?
+      NodeRec.ofBytesLE? (fun h => nodeRecAt_toBytes h) CpcNodeRec.ofBytesLE?_toBytes
+      (Wire.align8_mod _) hnodeBnd hNodeW with ⟨hdNodes, hNodeAt⟩
+  have hdPool := decodeAlignedChunks_u32_drop in0 (Wire.align8_mod _) ph.nPool.toNat
+    hlitLe hpf.2.2.2.2.2.2.2.2.1
+  let getLit (i : Nat) : UInt64 := UInt64.ofBitVec (u64AtByteOff in0 ph.layout.litOff i)
   have hdLits := decodeAlignedChunks_drop_mod8 (k := 8) (by decide) u64OfBytesLE? getLit
-    in0 hlit8 (probHdrAt in0).toWire.nLit.toNat (by omega)
-    (fun i hi => by rw [Nat.mul_comm i 8]; exact u64OfBytesLE?_drop_qword (by omega))
-  have hassAl :
-      Wire.align8 ((probHdrAt in0).toWire.layout.litOff +
-        (probHdrAt in0).toWire.nLit.toNat * 8) =
-      (probHdrAt in0).toWire.layout.assertOff := rfl
-  rw [hassAl] at hdLits
-  have hass8 : (probHdrAt in0).toWire.layout.assertOff % 8 = 0 := Wire.align8_mod _
-  have hlemAl :
-      Wire.align8 ((probHdrAt in0).toWire.layout.assertOff +
-        (probHdrAt in0).toWire.nAsserts.toNat * 4) =
-      (probHdrAt in0).toWire.layout.lemmaOff := rfl
-  have hdAsserts := decodeAlignedChunks_u32_drop in0 hass8 (probHdrAt in0).toWire.nAsserts.toNat
-    (by rw [hlemAl]; omega) hpf.2.2.2.2.2.2.2.2.2.1
-  rw [hlemAl] at hdAsserts
-  have hdtB := probLayout_dt_bounds hpf
-  dsimp only at hdtB
-  have hlem8 : (probHdrAt in0).toWire.layout.lemmaOff % 8 = 0 := Wire.align8_mod _
-  have hdtAl :
-      Wire.align8 ((probHdrAt in0).toWire.layout.lemmaOff +
-        (probHdrAt in0).toWire.nLemmas.toNat * 4) =
-      (probHdrAt in0).toWire.layout.dtOff := rfl
-  have hdLemmas := decodeAlignedChunks_u32_drop in0 hlem8 (probHdrAt in0).toWire.nLemmas.toNat
-    (by rw [hdtAl]; omega) hpf.2.2.2.2.2.2.2.2.2.2
-  rw [hdtAl] at hdLemmas
-  have hdt8 : (probHdrAt in0).toWire.layout.dtOff % 8 = 0 := hdtB.1
-  have htotAl :
-      Wire.align8 ((probHdrAt in0).toWire.layout.dtOff +
-        (probHdrAt in0).toWire.nDt.toNat * 4) =
-      (probHdrAt in0).toWire.layout.totalBytes := rfl
-  have hdDt := decodeAlignedChunks_u32_drop in0 hdt8 (probHdrAt in0).toWire.nDt.toNat
-    (by rw [htotAl]; exact htotLe) hpf.2.2.1
-  rw [htotAl] at hdDt
-  have hbadF :
-      (!(probHdrAt in0).toWire.headerValid ||
-        (probHdrAt in0).toWire.probBytes.toNat !=
-          (probHdrAt in0).toWire.layout.totalBytes) = false := by
-    simp [hpf.2.1, hpf.2.2.2.2.2.2.1]
-  let pOut : Prob :=
-    { header  := (probHdrAt in0).toWire
-      sorts   := ((List.range (probHdrAt in0).toWire.nSorts.toNat).map getSort).toArray
-      syms    := ((List.range (probHdrAt in0).toWire.nSyms.toNat).map getSym).toArray
-      nodes   := ((List.range (probHdrAt in0).toWire.nNodes.toNat).map getNode).toArray
-      pool    := ((List.range (probHdrAt in0).toWire.nPool.toNat).map
-        (fun i => UInt32.ofNat
-          (u32AtBytes in0 ((probHdrAt in0).toWire.layout.poolOff / 4 + i)))).toArray
-      lits    := ((List.range (probHdrAt in0).toWire.nLit.toNat).map getLit).toArray
-      asserts := ((List.range (probHdrAt in0).toWire.nAsserts.toNat).map
-        (fun i => UInt32.ofNat
-          (u32AtBytes in0 ((probHdrAt in0).toWire.layout.assertOff / 4 + i)))).toArray
-      lemmas  := ((List.range (probHdrAt in0).toWire.nLemmas.toNat).map
-        (fun i => UInt32.ofNat
-          (u32AtBytes in0 ((probHdrAt in0).toWire.layout.lemmaOff / 4 + i)))).toArray
-      dt      := ((List.range (probHdrAt in0).toWire.nDt.toNat).map
-        (fun i => UInt32.ofNat
-          (u32AtBytes in0 ((probHdrAt in0).toWire.layout.dtOff / 4 + i)))).toArray }
-  have hdPfx :
-      decodeProbPrefix in0 =
-        some (pOut, in0.drop (probHdrAt in0).toWire.layout.totalBytes) := by
-    unfold decodeProbPrefix
-    rw [hdecHdr]
-    simp only [bind, Option.bind, Array.toArray_toList, ProbHeader.ofWords?_toWords]
-    rw [hbadF]; simp only [Bool.false_eq_true, ↓reduceIte]
-    change (do
-      let (sortsL, bs2) ←
-        decodeAlignedChunks 16 SortRec.ofBytesLE? (probHdrAt in0).toWire.nSorts.toNat (in0.drop 64)
-      let (symsL, bs3) ←
-        decodeAlignedChunks 16 SymRec.ofBytesLE? (probHdrAt in0).toWire.nSyms.toNat bs2
-      let (nodesL, bs4) ←
-        decodeAlignedChunks 16 NodeRec.ofBytesLE? (probHdrAt in0).toWire.nNodes.toNat bs3
-      let (poolL, bs5) ←
-        decodeAlignedChunks 4 u32OfBytesLE? (probHdrAt in0).toWire.nPool.toNat bs4
-      let (litsL, bs6) ←
-        decodeAlignedChunks 8 u64OfBytesLE? (probHdrAt in0).toWire.nLit.toNat bs5
-      let (assertsL, bs7) ←
-        decodeAlignedChunks 4 u32OfBytesLE? (probHdrAt in0).toWire.nAsserts.toNat bs6
-      let (lemmasL, bs8) ←
-        decodeAlignedChunks 4 u32OfBytesLE? (probHdrAt in0).toWire.nLemmas.toNat bs7
-      let (dtL, bs9) ←
-        decodeAlignedChunks 4 u32OfBytesLE? (probHdrAt in0).toWire.nDt.toNat bs8
-      some (({ header := (probHdrAt in0).toWire, sorts := sortsL.toArray,
-               syms := symsL.toArray, nodes := nodesL.toArray, pool := poolL.toArray,
-               lits := litsL.toArray, asserts := assertsL.toArray,
-               lemmas := lemmasL.toArray, dt := dtL.toArray } : Prob), bs9)) = _
-    rw [hdSorts]; dsimp only [bind, Option.bind]
-    rw [hdSyms]; dsimp only [bind, Option.bind]
-    rw [hdNodes]; dsimp only [bind, Option.bind]
-    rw [hdPool]; dsimp only [bind, Option.bind]
-    rw [hdLits]; dsimp only [bind, Option.bind]
-    rw [hdAsserts]; dsimp only [bind, Option.bind]
-    rw [hdLemmas]; dsimp only [bind, Option.bind]
-    rw [hdDt]
-  have hromLen :
-      (in0.drop (probHdrAt in0).toWire.layout.totalBytes).length =
-        pOut.header.romBytes.toNat := by
-    dsimp [pOut]
-    have := hpf.2.2.2.2.2.2.2.1; simp only [List.length_drop]; omega
-  have hsp : splitIn0 in0 = some (pOut, in0.drop (probHdrAt in0).toWire.layout.totalBytes) := by
-    unfold splitIn0; rw [hdPfx]; simp [hromLen]
+    in0 (Wire.align8_mod _) ph.nLit.toNat (Nat.mul_comm _ 8 ▸ hlitBnd)
+    (fun i hi => by
+      rw [Nat.mul_comm i 8]
+      exact u64OfBytesLE?_drop_qword (off_mul_add_le hi hlitBnd))
+  have hdAsserts := decodeAlignedChunks_u32_drop in0 (Wire.align8_mod _) ph.nAsserts.toNat
+    hlemLe hpf.2.2.2.2.2.2.2.2.2.1
+  have hdLemmas := decodeAlignedChunks_u32_drop in0 (Wire.align8_mod _) ph.nLemmas.toNat
+    hdtLe hpf.2.2.2.2.2.2.2.2.2.2
+  have hdDt := decodeAlignedChunks_u32_drop in0 hdt8 ph.nDt.toNat htotLe hpf.2.2.1
+  have hdPfx := decodeProbPrefix_of_parts hdecHdr hpf.2.1 hpf.2.2.2.2.2.2.1
+    hdSorts hdSyms hdNodes hdPool hdLits hdAsserts hdLemmas hdDt
+  have hromLen : (in0.drop ph.layout.totalBytes).length = ph.romBytes.toNat := by
+    rw [List.length_drop, ← hpf.2.2.2.2.2.2.2.1, Nat.add_sub_cancel_left]
+  have hsp := splitIn0_of_decodeProbPrefix hdPfx hromLen
   rcases eq_append_of_splitIn0 hsp with ⟨hwf, _, _⟩
-  refine ⟨pOut, in0.drop (probHdrAt in0).toWire.layout.totalBytes,
-    hsp, rfl, hwf, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i hi; dsimp only [pOut] at hi ⊢
-    simp only [List.size_toArray, List.length_map, List.length_range] at hi
-    simpa using (hSortAt i hi).1
-  · intro i hi; dsimp only [pOut] at hi ⊢
-    simp only [List.size_toArray, List.length_map, List.length_range] at hi
-    simpa using (hSymAt i hi).1
-  · intro i hi; dsimp only [pOut] at hi ⊢
-    simp only [List.size_toArray, List.length_map, List.length_range] at hi
-    simpa using (hNodeAt i hi).1
-  · intro i hi; dsimp only [pOut] at hi ⊢; simp
-  · intro i hi; dsimp only [pOut] at hi ⊢; simp [getLit]
-  · intro i hi; dsimp only [pOut] at hi ⊢; simp
-  · intro i hi; dsimp only [pOut] at hi ⊢; simp
-  · intro i hi; dsimp only [pOut] at hi ⊢; simp
+  refine ⟨_, in0.drop ph.layout.totalBytes, hsp, rfl, hwf, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i hi; rw [array_getElem_range_map]; exact hSortAt i (lt_of_lt_range_map_size hi)
+  · intro i hi; rw [array_getElem_range_map]; exact hSymAt i (lt_of_lt_range_map_size hi)
+  · intro i hi; rw [array_getElem_range_map]; exact hNodeAt i (lt_of_lt_range_map_size hi)
+  · intro i hi; exact array_getElem_range_map _ _ hi
+  · intro i hi; exact array_getElem_range_map _ _ hi
+  · intro i hi; exact array_getElem_range_map _ _ hi
+  · intro i hi; exact array_getElem_range_map _ _ hi
+  · intro i hi; exact array_getElem_range_map _ _ hi
 
 public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in0) :
     ∃ (p : Prob) (rom : List UInt8),
@@ -761,10 +776,12 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
       rcases CpcSortRec.toWire?_of_rawOneSortOk hok with ⟨r, hr, _⟩; exact ⟨r, hr⟩)
     (fun i hi => ⟨_, CpcSymRec.toWire?_of_rawOneSymOk (hSyms i hi)⟩)
     (fun i hi => by
-      have h1 : RawOneNodeOk false in0 [] i := by simpa using hNodes i hi
+      have h1 : RawOneNodeOk false in0 [] i := by
+        have h0 := hNodes i hi
+        rw [ite_eq_right Bool.false_ne_true, Nat.zero_add] at h0; exact h0
       have hnr : rawNodeRec in0 [] i =
           nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * i) := by
-        unfold rawNodeRec; dsimp only; simp only [hi, ↓reduceIte]; congr 1; omega
+        unfold rawNodeRec; dsimp only; rw [ite_eq_left hi, hpb.2.2.1, Nat.mul_add, ← Nat.add_assoc]
       have harLe6 : ((nodeRecAt in0
           ((probHdrAt in0).toWire.layout.nodeOff + 16 * i)).op_ar >>> 16).toNat ≤ 6 := by
         rw [← hnr]; exact h1.2.1
@@ -797,207 +814,82 @@ public theorem decodeCert_of_rawCertFramed_recs {cert : List UInt8}
         c.poolX[i] = UInt32.ofNat (u32AtBytes cert (c.header.layout.poolXOff / 4 + i))) ∧
       (∀ i (hi : i < c.litsX.size),
         c.litsX[i] = UInt64.ofBitVec (u64AtByteOff cert c.header.layout.litXOff i)) := by
-  have hcb := certLayout_bounds hcf
-  dsimp only at hcb
-  have hhdrSplit : cert =
-      encodeChunks u32ToBytesLE (certHdrAt cert).toWire.toWords.toList ++ cert.drop 64 := by
-    rw [CpcCertHdr.toWire_toBytes (certHdrAt cert), certHdrAt_toBytes hcf.1,
-      List.take_append_drop]
-  have hhdrChunk : ∀ x ∈ (certHdrAt cert).toWire.toWords.toList,
-      (u32ToBytesLE x).length = 4 ∧ u32OfBytesLE? (u32ToBytesLE x) = some x :=
-    fun x _ => ⟨rfl, u32OfBytesLE?_toBytesLE x⟩
-  have hhdrLen : (certHdrAt cert).toWire.toWords.toList.length = certHeaderWords := by
-    simpa using CertHeader.toWords_size (certHdrAt cert).toWire
+  let ch := (certHdrAt cert).toWire
+  have hcb := certLayout_bounds hcf; dsimp only at hcb
+  rcases hcb with ⟨_, hsymEq, hnodeEq, hpoolEq, _, hpoolLeLit, _, hstepEq, hstep4, hstepLeAux,
+    _, hauxLeTot, _, htotEq⟩
+  have hauxBnd : ch.layout.auxOff + ch.auxBytes.toNat ≤ cert.length := htotEq ▸ hauxLeTot
+  have hauxLe : ch.layout.auxOff ≤ cert.length := Nat.le_trans (Nat.le_add_right _ _) hauxBnd
+  have hstepBnd : ch.layout.stepOff + 4 * ch.stepWords.toNat ≤ cert.length :=
+    Nat.le_trans hstepLeAux hauxLe
+  have hstepLe : ch.layout.stepOff ≤ cert.length := Nat.le_trans (Nat.le_add_right _ _) hstepBnd
+  have hlitBnd : ch.layout.litXOff + 8 * ch.nLitX.toNat ≤ cert.length := hstepEq ▸ hstepLe
+  have hlitLe : ch.layout.litXOff ≤ cert.length := Nat.le_trans (Nat.le_add_right _ _) hlitBnd
+  have hpoolLe : ch.layout.poolXOff ≤ cert.length :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans hpoolLeLit hlitLe)
+  have hnodeBnd : ch.layout.nodeXOff + 16 * ch.nNodesX.toNat ≤ cert.length := by
+    rw [hnodeEq, Nat.add_assoc, ← Nat.mul_add, ← hpoolEq]; exact hpoolLe
+  have hnodeLe : ch.layout.nodeXOff ≤ cert.length := Nat.le_trans (Nat.le_add_right _ _) hnodeBnd
+  have hsymBnd : ch.layout.symXOff + 16 * ch.nSymsX.toNat ≤ cert.length := by
+    rw [hsymEq, Nat.add_assoc, ← Nat.mul_add, ← hnodeEq]; exact hnodeLe
+  have hsymLe : ch.layout.symXOff ≤ cert.length := Nat.le_trans (Nat.le_add_right _ _) hsymBnd
+  have hsortBnd : 64 + 16 * ch.nSortsX.toNat ≤ cert.length := hsymEq ▸ hsymLe
+  have hhdrSplit : cert = encodeChunks u32ToBytesLE ch.toWords.toList ++ cert.drop 64 := by
+    rw [CpcCertHdr.toWire_toBytes (certHdrAt cert), certHdrAt_toBytes hcf.1, List.take_append_drop]
+  have hhdrLen : ch.toWords.toList.length = certHeaderWords := by
+    rw [Array.length_toList]; exact CertHeader.toWords_size ch
   have hdecHdr : decodeChunks 4 u32OfBytesLE? certHeaderWords cert =
-      some ((certHdrAt cert).toWire.toWords.toList, cert.drop 64) := by
+      some (ch.toWords.toList, cert.drop 64) := by
     conv => lhs; rw [hhdrSplit, ← hhdrLen]
-    exact decodeChunks_encodeChunks 4 u32ToBytesLE u32OfBytesLE? _ _ hhdrChunk
-  let getSortX (i : Nat) : SortRec := ((sortRecAt cert (64 + 16 * i)).toWire?).getD default
-  have hSortXAt : ∀ i < (certHdrAt cert).toWire.nSortsX.toNat,
-      (sortRecAt cert (64 + 16 * i)).toWire? = some (getSortX i) ∧
-      SortRec.ofBytesLE? ((cert.drop (64 + i * 16)).take 16) = some (getSortX i) := by
-    intro i hi
-    rcases hSortXW i hi with ⟨r, hr⟩
-    have hget : getSortX i = r := by dsimp [getSortX]; rw [hr]; rfl
-    rw [hget]
-    refine ⟨hr, ?_⟩
-    rw [Nat.mul_comm i 16, ← sortRecAt_toBytes (by omega), CpcSortRec.ofBytesLE?_toBytes, hr]
-  let getSymX (i : Nat) : SymRec :=
-    ((symRecAt cert ((certHdrAt cert).toWire.layout.symXOff + 16 * i)).toWire?).getD default
-  have hSymXAt : ∀ i < (certHdrAt cert).toWire.nSymsX.toNat,
-      (symRecAt cert ((certHdrAt cert).toWire.layout.symXOff + 16 * i)).toWire? =
-        some (getSymX i) ∧
-      SymRec.ofBytesLE?
-        ((cert.drop ((certHdrAt cert).toWire.layout.symXOff + i * 16)).take 16) =
-        some (getSymX i) := by
-    intro i hi
-    rcases hSymXW i hi with ⟨r, hr⟩
-    have hget : getSymX i = r := by dsimp [getSymX]; rw [hr]; rfl
-    rw [hget]
-    refine ⟨hr, ?_⟩
-    rw [Nat.mul_comm i 16, ← symRecAt_toBytes (by omega), CpcSymRec.ofBytesLE?_toBytes, hr]
-  let getNodeX (i : Nat) : NodeRec :=
-    ((nodeRecAt cert ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i)).toWire?).getD default
-  have hNodeXAt : ∀ i < (certHdrAt cert).toWire.nNodesX.toNat,
-      (nodeRecAt cert ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i)).toWire? =
-        some (getNodeX i) ∧
-      NodeRec.ofBytesLE?
-        ((cert.drop ((certHdrAt cert).toWire.layout.nodeXOff + i * 16)).take 16) =
-        some (getNodeX i) := by
-    intro i hi
-    rcases hNodeXW i hi with ⟨r, hr⟩
-    have hget : getNodeX i = r := by dsimp [getNodeX]; rw [hr]; rfl
-    rw [hget]
-    refine ⟨hr, ?_⟩
-    rw [Nat.mul_comm i 16, ← nodeRecAt_toBytes (by omega), CpcNodeRec.ofBytesLE?_toBytes, hr]
-  have hdSortsX := decodeAlignedChunks_drop_mod8 (k := 16) (by decide) SortRec.ofBytesLE? getSortX
-    cert (off := 64) (by decide) (certHdrAt cert).toWire.nSortsX.toNat (by omega)
-    (fun i hi => (hSortXAt i hi).2)
-  have hsymXAl : Wire.align8 (64 + (certHdrAt cert).toWire.nSortsX.toNat * 16) =
-      (certHdrAt cert).toWire.layout.symXOff := rfl
-  rw [hsymXAl] at hdSortsX
-  have hsymX8 : (certHdrAt cert).toWire.layout.symXOff % 8 = 0 := Wire.align8_mod _
-  have hdSymsX := decodeAlignedChunks_drop_mod8 (k := 16) (by decide) SymRec.ofBytesLE? getSymX
-    cert hsymX8 (certHdrAt cert).toWire.nSymsX.toNat (by omega)
-    (fun i hi => (hSymXAt i hi).2)
-  have hnodeXAl :
-      Wire.align8 ((certHdrAt cert).toWire.layout.symXOff +
-        (certHdrAt cert).toWire.nSymsX.toNat * 16) =
-      (certHdrAt cert).toWire.layout.nodeXOff := rfl
-  rw [hnodeXAl] at hdSymsX
-  have hnodeX8 : (certHdrAt cert).toWire.layout.nodeXOff % 8 = 0 := Wire.align8_mod _
-  have hdNodesX := decodeAlignedChunks_drop_mod8 (k := 16) (by decide) NodeRec.ofBytesLE? getNodeX
-    cert hnodeX8 (certHdrAt cert).toWire.nNodesX.toNat (by omega)
-    (fun i hi => (hNodeXAt i hi).2)
-  have hpoolXAl :
-      Wire.align8 ((certHdrAt cert).toWire.layout.nodeXOff +
-        (certHdrAt cert).toWire.nNodesX.toNat * 16) =
-      (certHdrAt cert).toWire.layout.poolXOff := rfl
-  rw [hpoolXAl] at hdNodesX
-  have hpoolX8 : (certHdrAt cert).toWire.layout.poolXOff % 8 = 0 := Wire.align8_mod _
-  have hlitXAl :
-      Wire.align8 ((certHdrAt cert).toWire.layout.poolXOff +
-        (certHdrAt cert).toWire.nPoolX.toNat * 4) =
-      (certHdrAt cert).toWire.layout.litXOff := rfl
-  have hdPoolX := decodeAlignedChunks_u32_drop cert hpoolX8 (certHdrAt cert).toWire.nPoolX.toNat
-    (by rw [hlitXAl]; omega) hcf.2.2.2.2.2.1
-  rw [hlitXAl] at hdPoolX
-  have hlitX8 : (certHdrAt cert).toWire.layout.litXOff % 8 = 0 := Wire.align8_mod _
-  let getLitX (i : Nat) : UInt64 :=
-    UInt64.ofBitVec (u64AtByteOff cert (certHdrAt cert).toWire.layout.litXOff i)
+    exact decodeChunks_encodeChunks 4 u32ToBytesLE u32OfBytesLE? _ _
+      (fun x _ => ⟨rfl, u32OfBytesLE?_toBytesLE x⟩)
+  rcases decodeAligned16_rec_drop sortRecAt CpcSortRec.toBytes CpcSortRec.toWire?
+      SortRec.ofBytesLE? (fun h => sortRecAt_toBytes h) CpcSortRec.ofBytesLE?_toBytes
+      (by decide) hsortBnd hSortXW with ⟨hdSortsX, hSortXAt⟩
+  rcases decodeAligned16_rec_drop symRecAt CpcSymRec.toBytes CpcSymRec.toWire?
+      SymRec.ofBytesLE? (fun h => symRecAt_toBytes h) CpcSymRec.ofBytesLE?_toBytes
+      (Wire.align8_mod _) hsymBnd hSymXW with ⟨hdSymsX, hSymXAt⟩
+  rcases decodeAligned16_rec_drop nodeRecAt CpcNodeRec.toBytes CpcNodeRec.toWire?
+      NodeRec.ofBytesLE? (fun h => nodeRecAt_toBytes h) CpcNodeRec.ofBytesLE?_toBytes
+      (Wire.align8_mod _) hnodeBnd hNodeXW with ⟨hdNodesX, hNodeXAt⟩
+  have hdPoolX := decodeAlignedChunks_u32_drop cert (Wire.align8_mod _) ch.nPoolX.toNat
+    hlitLe hcf.2.2.2.2.2.1
+  let getLitX (i : Nat) : UInt64 := UInt64.ofBitVec (u64AtByteOff cert ch.layout.litXOff i)
   have hdLitsX := decodeAlignedChunks_drop_mod8 (k := 8) (by decide) u64OfBytesLE? getLitX
-    cert hlitX8 (certHdrAt cert).toWire.nLitX.toNat (by omega)
-    (fun i hi => by rw [Nat.mul_comm i 8]; exact u64OfBytesLE?_drop_qword (by omega))
-  have hstepAl :
-      Wire.align8 ((certHdrAt cert).toWire.layout.litXOff +
-        (certHdrAt cert).toWire.nLitX.toNat * 8) =
-      (certHdrAt cert).toWire.layout.stepOff := rfl
-  rw [hstepAl] at hdLitsX
-  have hstep8 : (certHdrAt cert).toWire.layout.stepOff % 8 = 0 := Wire.align8_mod _
-  have hauxAl :
-      Wire.align8 ((certHdrAt cert).toWire.layout.stepOff +
-        (certHdrAt cert).toWire.stepWords.toNat * 4) =
-      (certHdrAt cert).toWire.layout.auxOff := rfl
-  have hdStepWs := decodeAlignedChunks_u32_drop cert hstep8
-    (certHdrAt cert).toWire.stepWords.toNat (by rw [hauxAl]; omega) hcf.2.2.2.2.2.2.1
-  rw [hauxAl] at hdStepWs
-  have hstepWalk := decodeStepsLoop_of_rawStepsWalk (bs := cert)
-    (stepOff := (certHdrAt cert).toWire.layout.stepOff)
-    (stepWords := (certHdrAt cert).toWire.stepWords.toNat)
-    (by omega) (by omega)
-    (certHdrAt cert).toWire.nSteps.toNat 0 [] hcf.2.2.2.2.2.2.2.2
-  rcases hstepWalk with ⟨stepsL, hstepsDec⟩
-  simp only [List.drop_zero, List.reverse_nil, List.nil_append] at hstepsDec
-  have hdSteps : decodeSteps (certHdrAt cert).toWire.nSteps.toNat
-      ((List.range (certHdrAt cert).toWire.stepWords.toNat).map
-        (fun i => UInt32.ofNat
-          (u32AtBytes cert ((certHdrAt cert).toWire.layout.stepOff / 4 + i)))) =
-      some stepsL := hstepsDec
+    cert (Wire.align8_mod _) ch.nLitX.toNat (Nat.mul_comm _ 8 ▸ hlitBnd)
+    (fun i hi => by
+      rw [Nat.mul_comm i 8]
+      exact u64OfBytesLE?_drop_qword (off_mul_add_le hi hlitBnd))
+  have hdStepWs := decodeAlignedChunks_u32_drop cert (Wire.align8_mod _) ch.stepWords.toNat
+    hauxLe hcf.2.2.2.2.2.2.1
+  rcases decodeStepsLoop_of_rawStepsWalk (bs := cert) (stepOff := ch.layout.stepOff)
+      (stepWords := ch.stepWords.toNat) hstep4 hstepBnd ch.nSteps.toNat 0 []
+      hcf.2.2.2.2.2.2.2.2 with ⟨stepsL, hstepsDec⟩
+  rw [List.drop_zero, List.reverse_nil, List.nil_append] at hstepsDec
   have hauxSp :
-      splitAtExact (certHdrAt cert).toWire.auxBytes.toNat
-        (cert.drop (certHdrAt cert).toWire.layout.auxOff) =
-      some ((cert.drop (certHdrAt cert).toWire.layout.auxOff).take
-              (certHdrAt cert).toWire.auxBytes.toNat,
-            cert.drop ((certHdrAt cert).toWire.layout.auxOff +
-              (certHdrAt cert).toWire.auxBytes.toNat)) := by
-    rw [splitAtExact_eq_take_drop (by simp only [List.length_drop]; omega), List.drop_drop]
-  have haux8 : (certHdrAt cert).toWire.layout.auxOff % 8 = 0 := Wire.align8_mod _
+      splitAtExact ch.auxBytes.toNat (cert.drop ch.layout.auxOff) =
+      some ((cert.drop ch.layout.auxOff).take ch.auxBytes.toNat,
+            cert.drop (ch.layout.auxOff + ch.auxBytes.toNat)) := by
+    rw [splitAtExact_eq_take_drop (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hauxBnd),
+      List.drop_drop]
   have htotPad :
-      (certHdrAt cert).toWire.layout.auxOff + (certHdrAt cert).toWire.auxBytes.toNat +
-        pad8Count (certHdrAt cert).toWire.auxBytes.toNat =
-      (certHdrAt cert).toWire.layout.totalBytes :=
-    add_pad8Count_of_mod8 haux8 (certHdrAt cert).toWire.auxBytes.toNat
+      ch.layout.auxOff + ch.auxBytes.toNat + pad8Count ch.auxBytes.toNat =
+      ch.layout.totalBytes :=
+    add_pad8Count_of_mod8 (Wire.align8_mod _) ch.auxBytes.toNat
   have hauxPad := consumeZeroBytes_drop (bs := cert)
-    (off := (certHdrAt cert).toWire.layout.auxOff + (certHdrAt cert).toWire.auxBytes.toNat)
-    (p := pad8Count (certHdrAt cert).toWire.auxBytes.toNat)
-    (by omega) (fun k hk1 hk2 => hcf.2.2.2.2.2.2.2.1 k hk1 (by omega))
-  rw [htotPad, hcf.2.2.2.2.1, List.drop_length] at hauxPad
-  have hbadF :
-      (!(certHdrAt cert).toWire.headerValid ||
-        (certHdrAt cert).toWire.scratchBytes.toNat % 8 != 0) = false := by
-    simp [hcf.2.1, hcf.2.2.1]
-  let cOut : Cert :=
-    { header := (certHdrAt cert).toWire
-      sortsX := ((List.range (certHdrAt cert).toWire.nSortsX.toNat).map getSortX).toArray
-      symsX  := ((List.range (certHdrAt cert).toWire.nSymsX.toNat).map getSymX).toArray
-      nodesX := ((List.range (certHdrAt cert).toWire.nNodesX.toNat).map getNodeX).toArray
-      poolX  := ((List.range (certHdrAt cert).toWire.nPoolX.toNat).map
-        (fun i => UInt32.ofNat
-          (u32AtBytes cert ((certHdrAt cert).toWire.layout.poolXOff / 4 + i)))).toArray
-      litsX  := ((List.range (certHdrAt cert).toWire.nLitX.toNat).map getLitX).toArray
-      steps  := stepsL.toArray
-      aux    := (cert.drop (certHdrAt cert).toWire.layout.auxOff).take
-                  (certHdrAt cert).toWire.auxBytes.toNat }
-  have hdCert : decodeCert cert = some cOut := by
-    dsimp only [decodeCert]
-    rw [hdecHdr]
-    simp only [bind, Option.bind, Array.toArray_toList, CertHeader.ofWords?_toWords]
-    rw [hbadF]; simp only [Bool.false_eq_true, ↓reduceIte]
-    change (do
-      let (sortsXL, bs2) ←
-        decodeAlignedChunks 16 SortRec.ofBytesLE?
-          (certHdrAt cert).toWire.nSortsX.toNat (cert.drop 64)
-      let (symsXL, bs3) ←
-        decodeAlignedChunks 16 SymRec.ofBytesLE? (certHdrAt cert).toWire.nSymsX.toNat bs2
-      let (nodesXL, bs4) ←
-        decodeAlignedChunks 16 NodeRec.ofBytesLE? (certHdrAt cert).toWire.nNodesX.toNat bs3
-      let (poolXL, bs5) ←
-        decodeAlignedChunks 4 u32OfBytesLE? (certHdrAt cert).toWire.nPoolX.toNat bs4
-      let (litsXL, bs6) ←
-        decodeAlignedChunks 8 u64OfBytesLE? (certHdrAt cert).toWire.nLitX.toNat bs5
-      let (stepWs, bs7) ←
-        decodeAlignedChunks 4 u32OfBytesLE? (certHdrAt cert).toWire.stepWords.toNat bs6
-      let stL ← decodeSteps (certHdrAt cert).toWire.nSteps.toNat stepWs
-      let (auxB, bs8) ← splitAtExact (certHdrAt cert).toWire.auxBytes.toNat bs7
-      let bs9 ← consumeZeroBytes (pad8Count (certHdrAt cert).toWire.auxBytes.toNat) bs8
-      match bs9 with
-      | [] => some ({ header := (certHdrAt cert).toWire, sortsX := sortsXL.toArray,
-                      symsX := symsXL.toArray, nodesX := nodesXL.toArray,
-                      poolX := poolXL.toArray, litsX := litsXL.toArray,
-                      steps := stL.toArray, aux := auxB } : Cert)
-      | _ :: _ => none) = _
-    rw [hdSortsX]; dsimp only [bind, Option.bind]
-    rw [hdSymsX]; dsimp only [bind, Option.bind]
-    rw [hdNodesX]; dsimp only [bind, Option.bind]
-    rw [hdPoolX]; dsimp only [bind, Option.bind]
-    rw [hdLitsX]; dsimp only [bind, Option.bind]
-    rw [hdStepWs]; dsimp only [bind, Option.bind]
-    rw [hdSteps]; dsimp only [bind, Option.bind]
-    rw [hauxSp]; dsimp only [bind, Option.bind]
-    rw [hauxPad]
+    (off := ch.layout.auxOff + ch.auxBytes.toNat) (p := pad8Count ch.auxBytes.toNat)
+    (htotPad ▸ htotEq ▸ Nat.le_refl _)
+    (fun k hk1 hk2 => hcf.2.2.2.2.2.2.2.1 k hk1 (htotPad ▸ hk2))
+  rw [htotPad, htotEq, List.drop_length] at hauxPad
+  have hdCert := decodeCert_of_parts hdecHdr hcf.2.1 hcf.2.2.1
+    hdSortsX hdSymsX hdNodesX hdPoolX hdLitsX hdStepWs hstepsDec hauxSp hauxPad
   rcases toBytes_of_decodeCert hdCert with ⟨_, hwf⟩
-  refine ⟨cOut, hdCert, rfl, hwf, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i hi; dsimp only [cOut] at hi ⊢
-    simp only [List.size_toArray, List.length_map, List.length_range] at hi
-    simpa using (hSortXAt i hi).1
-  · intro i hi; dsimp only [cOut] at hi ⊢
-    simp only [List.size_toArray, List.length_map, List.length_range] at hi
-    simpa using (hSymXAt i hi).1
-  · intro i hi; dsimp only [cOut] at hi ⊢
-    simp only [List.size_toArray, List.length_map, List.length_range] at hi
-    simpa using (hNodeXAt i hi).1
-  · intro i hi; dsimp only [cOut] at hi ⊢; simp
-  · intro i hi; dsimp only [cOut] at hi ⊢; simp [getLitX]
+  refine ⟨_, hdCert, rfl, hwf, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i hi; rw [array_getElem_range_map]; exact hSortXAt i (lt_of_lt_range_map_size hi)
+  · intro i hi; rw [array_getElem_range_map]; exact hSymXAt i (lt_of_lt_range_map_size hi)
+  · intro i hi; rw [array_getElem_range_map]; exact hNodeXAt i (lt_of_lt_range_map_size hi)
+  · intro i hi; exact array_getElem_range_map _ _ hi
+  · intro i hi; exact array_getElem_range_map _ _ hi
 
 public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
     (hv : RawCertTablesValid in0 cert) :
@@ -1027,9 +919,8 @@ public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
       have hnr : rawNodeRec in0 cert ((probHdrAt in0).toWire.nNodes.toNat + i) =
           nodeRecAt cert ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i) := by
         unfold rawNodeRec; dsimp only
-        have hnotLt : ¬ (probHdrAt in0).toWire.nNodes.toNat + i <
-            (probHdrAt in0).toWire.nNodes.toNat := by omega
-        simp only [hnotLt, ↓reduceIte]; congr 1; omega
+        rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_add_right _ _)), Nat.add_sub_cancel_left,
+          hcb.2.2.1, Nat.mul_add, ← Nat.add_assoc]
       have harLe6 : ((nodeRecAt cert
           ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i)).op_ar >>> 16).toNat ≤ 6 := by
         rw [← hnr]; exact h1.2.1
