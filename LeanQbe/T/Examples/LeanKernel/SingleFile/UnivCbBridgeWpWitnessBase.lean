@@ -19,36 +19,27 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E3 `0`-Hypothesis Concrete Finite-`Mem 64` Non-Vacuity Witness (`UnivCbBridgeWpWitness`)
+# Wave-E3 Witness Infrastructure: Real `9`-Region Heap & Non-Vacuous `CodeSpec`
+(`UnivCbBridgeWpWitnessBase`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
-`100%` direct `#assert_std3` on all public declarations, `0` `sorry`, `0` hypotheses!) concrete
-finite-`Mem 64` non-vacuity witnesses for the Wave-E3 Real Compiled C0 Callback Bridge:
+`100%` direct `#assert_std3` on all public declarations, `0` `sorry`) concrete finite-`Mem 64`
+foundation shared by the `0`-hypothesis witnesses in `UnivCbBridgeWpWitness`:
 
-1. **Real `6`-Region `c0MultiHeapMod` + `5`-Obj Heap + `LkSfCtx` + `LkAddDeclTcOps`
-   (`sfCbWit_joint_sfOpsDen_and_assemblyInv`, `0` hypotheses!)**:
+1. **Real `9`-Region `c0MultiHeapMod` State (`witCb_9reg_state`, `0` hypotheses!)**:
    - Executes REAL `c0MultiHeapMod` (`c0_mheap_init`, `9 × c0_mheap_add_region`,
-     `8 × c0_mheap_malloc`
-     via `envTerminates_of_moduleOk c0MultiHeapMod_moduleOk`, ZERO mocks!), allocating `pStr`,
-     `pNm`, `pLp`, `pSort = Sort 0`, and `pPropPi = Prop → Prop` plus a 6th free region at
-     `0x70000#64` so dynamic `c0_mheap_malloc(sfuWitRt, 120)` REALLY succeeds without OOM!
-   - Jointly inhabits `SF-3a`'s `sfOpsDenEnvFramedWf`, `sfOpsDenOwnFramedWf` (for `[]` and
-     `[pSort]`), concrete `sfCbStaticExtFrame` / `sfCbKeepMeta` (`KeepMetaOnFrame`), AND `SF-E1`'s
-     `SfAssemblyInvH` on ONE concrete finite `m0`!
-2. **Real Compiled C0 Wrapper Execution Witness** (`sfCbWit_real_compiled_wrappers_exec`, 0 hyps!):
-   - Directly executes ALL `9` real compiled wrappers in `sfCbWrapperFns ⊆ lkSfFullMod.fns`
-     (`lk_sf_tc_err_to_ad_err`, `lk_sf_sync_ctx_env`, `lk_sf_alloc_tc` [allocating a REAL dynamic
-     `tc_dyn ≠ 0#64` via `c0_mheap_malloc` + `lk_tc_init`!], `lk_sf_free_tc` [destroying & freeing
-     `tc_dyn`!], `lk_sf_ad_check`, `lk_sf_ad_ensure_sort`, `lk_sf_ad_is_prop`, `lk_sf_ad_is_def_eq`,
-     and `lk_sf_ind_is_def_eq`) inside zero-shadowing `sfCbFullEnv` on concrete `m0`!
-3. **Joint Track-1 + Track-2 `TcSoundOpsBCast` & Verbatim `SfAssemblyCallbackBridgeH` Witness
-   (`sfCbWit_bridges_and_tcSoundOpsBCast_inhabited`, `0` hypotheses!)**:
-   - Jointly inhabits `CodeSpecMono`, `CodeSpecAll`, `CodeSpec.Conforms`, Track-1
-     `SfCompiledCbBridgeH` (firing `sfCb_tcSoundOpsBCast_of_compiled_wrappers`), Track-2
-     `SfStaticCbBridgeH` (inhabiting verbatim `UnivTcFullAssemblyWpTop.SfAssemblyCallbackBridgeH`
-     on `SF-3a`'s `sfOpsLkHeapDenFramedWf` and firing
-     `sfCb_tcSoundOpsBCast_via_sfAssemblyCallbackBridgeH`),
-     AND instantiates all `3` formal obstruction theorems on concrete memory!
+     `8 × c0_mheap_malloc` via `envTerminates_of_moduleOk c0MultiHeapMod_moduleOk`, ZERO mocks!),
+     allocating `pStr`, `pNm`, `pLp`, `pSort = Sort 0`, `pPropPi = Prop → Prop`, and `3`
+     pre-allocated `4`-slot caches (`pMapBuf`, `pIoBuf`, `pPsetBuf`) plus a `9`th free region at
+     `0xA0000#64` (`¬ MultiMayOom regs 120`) so dynamic `c0_mheap_malloc(sfuWitRt, 120)` succeeds!
+2. **Zero-Mock Non-Vacuous `(witCbGuardedEnv, witCbRealPsi)`**:
+   - `witCbBotAlgEnv := False` (`0` mocks!), `witCbRealPsi_mono`, `witCbRealPsi_all`,
+     `witCbRealPsi_conforms`, and `witCbGuardedEnv_sub_compiled` covering all `5` mapped real
+     compiled callbacks in `sfCbWitRo` alongside Mode-V `4`-arg miss calls!
+3. **Heap Determinism, `ExtraLivePinSafe`, RC-Match, & `SfAssemblyInvH` Constructors**:
+   - `witCb_extraLive_pinSafe_3buf`, `witCb_assembly_inv_of_state`, `witCb_liveExpr_sort0_det`,
+     `witCb_liveExpr_sort1_det`, `witCb_he_rc_match`, and `witCb_he_liveExpr_in_H` supporting
+     the `0`-hypothesis concrete witnesses in `UnivCbBridgeWpWitness`!
 -/
 
 set_option autoImplicit false
@@ -1069,7 +1060,30 @@ theorem witCbGuardedEnv_sub_compiled (G) :
       sfCbFullEnv sfCbWitRo (witCbRealPsi G) witCbBotAlgEnv f as bs xs m Q X :=
   fun _ _ _ _ _ _ _ ⟨_, _, hAllΨ⟩ => hAllΨ (witCbRealPsi G)
 
-theorem witCb_9reg_state :
+theorem witCb_malloc120_of_noOom {regs : List RegionEntry} {live : AllocMap}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hNoOom : ¬ MultiMayOom regs 120)
+    (hm : (MultiHeapInv sfuWitRt regs live ⋆ F) m) :
+    ∃ (tc : BitVec 64) (regs' : List RegionEntry) (m1 : Mem 64),
+      tc ≠ 0#64 ∧ tc.toNat % 16 = 0 ∧ live tc = none ∧ SameRegionsGeom regs regs' ∧
+      (MultiHeapInv sfuWitRt regs' (live.insert tc 128) ⋆ region tc 128 ⋆ F) m1 := by
+  have hSat := c0MultiHeapEnv_sat.right
+  have hac120 : allocCap (120#64 : BitVec 64).toNat = 128 := by decide
+  obtain ⟨⟨tc, ⟨⟩⟩, m1, htc0, htcAl, hnone, regs', hgeom, hm1⟩ :=
+    mheap_run_cb (fn := c0_mheap_malloc) (mem_c0Mheap_cb (by simp [c0_mheap_fns]))
+      (has_c0_mheap_malloc hSat (sfuWitRt, 120#64, ()) m
+        (fun (p, ()) m1 => p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ live p = none ∧
+          ∃ regs', SameRegionsGeom regs regs' ∧
+            (MultiHeapInv sfuWitRt regs' (live.insert p 128) ⋆ region p 128 ⋆ F) m1) _
+        ⟨regs, live, F, hm, fun p m1 hres => by
+          rcases hres with ⟨_, hoom, _⟩ |
+              ⟨regs', cap', hgeom, hp0, hpal, _, hcapAc, _, _, _, hnone, hm1⟩
+          · exact False.elim (hNoOom hoom)
+          · subst hcapAc; rw [hac120] at hm1
+            exact ⟨hp0, hpal, hnone, regs', hgeom, hm1⟩⟩)
+  exact ⟨tc, regs', m1, htc0, htcAl, hnone, hgeom, hm1⟩
+
+theorem witCb_9reg_state_with_mh :
     ∃ (pStr pNm pLp pSort pPi pMapBuf pIoBuf pPsetBuf : BitVec 64)
       (H : LkHeapMap) (regs : List RegionEntry) (m0 : Mem 64),
       pStr ≠ 0#64 ∧ isTaggedScalar pStr = false ∧
@@ -1094,6 +1108,7 @@ theorem witCb_9reg_state :
         (q = pStr ∧ o = witCbStrObj)) ∧
       LkHeapWf H ∧
       (∃ Rd, (cell64 (sfuWitRt + 1568#64) 0#64 ⋆ Rd) m0) ∧
+      (∃ live0 Rmh, (MultiHeapInv sfuWitRt regs live0 ⋆ Rmh) m0) ∧
       (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty
          (((AllocMap.empty.insert pMapBuf 96).insert pIoBuf 96).insert pPsetBuf 128) ⋆
        lkEnvFullMem sfuWitEnvP 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
@@ -1422,6 +1437,59 @@ theorem witCb_9reg_state :
     hP0, hPns, hPS, hPN, hPL, hPE, hM0, hMS, hMN, hML, hME, hMP,
     hI0, hIS, hIN, hIL, hIE, hIP, hIM,
     hQ0, hQS, hQN, hQL, hQE, hQP, hQM, hQI, hNoOom, hH_pPi, hH_pSort, hH_pLp,
+    hH_pNm, hH_pStr, hH_cases, hwfH, hDel0, ⟨live8, _, by fperm hm0⟩, hCorePack⟩
+
+theorem witCb_9reg_state :
+    ∃ (pStr pNm pLp pSort pPi pMapBuf pIoBuf pPsetBuf : BitVec 64)
+      (H : LkHeapMap) (regs : List RegionEntry) (m0 : Mem 64),
+      pStr ≠ 0#64 ∧ isTaggedScalar pStr = false ∧
+      pNm ≠ 0#64 ∧ isTaggedScalar pNm = false ∧ pNm ≠ pStr ∧
+      pLp ≠ 0#64 ∧ isTaggedScalar pLp = false ∧ pLp ≠ pStr ∧ pLp ≠ pNm ∧
+      pSort ≠ 0#64 ∧ isTaggedScalar pSort = false ∧ pSort.toNat < 2 ^ 56 ∧
+      pSort ≠ pStr ∧ pSort ≠ pNm ∧ pSort ≠ pLp ∧
+      pPi ≠ 0#64 ∧ isTaggedScalar pPi = false ∧
+      pPi ≠ pStr ∧ pPi ≠ pNm ∧ pPi ≠ pLp ∧ pPi ≠ pSort ∧
+      pMapBuf ≠ 0#64 ∧ pMapBuf ≠ pStr ∧ pMapBuf ≠ pNm ∧ pMapBuf ≠ pLp ∧
+      pMapBuf ≠ pSort ∧ pMapBuf ≠ pPi ∧
+      pIoBuf ≠ 0#64 ∧ pIoBuf ≠ pStr ∧ pIoBuf ≠ pNm ∧ pIoBuf ≠ pLp ∧
+      pIoBuf ≠ pSort ∧ pIoBuf ≠ pPi ∧ pIoBuf ≠ pMapBuf ∧
+      pPsetBuf ≠ 0#64 ∧ pPsetBuf ≠ pStr ∧ pPsetBuf ≠ pNm ∧ pPsetBuf ≠ pLp ∧
+      pPsetBuf ≠ pSort ∧ pPsetBuf ≠ pPi ∧ pPsetBuf ≠ pMapBuf ∧ pPsetBuf ≠ pIoBuf ∧
+      ¬ MultiMayOom regs 120 ∧
+      H pPi = some (witCbPropPiObj pSort) ∧ H pSort = some witCbSort0Obj ∧
+      H pLp = some (witCbLpObj pNm) ∧ H pNm = some (witCbNmObj pStr) ∧ H pStr = some witCbStrObj ∧
+      (∀ q o, H q = some o →
+        (q = pPi ∧ o = witCbPropPiObj pSort) ∨ (q = pSort ∧ o = witCbSort0Obj) ∨
+        (q = pLp ∧ o = witCbLpObj pNm) ∨ (q = pNm ∧ o = witCbNmObj pStr) ∨
+        (q = pStr ∧ o = witCbStrObj)) ∧
+      LkHeapWf H ∧
+      (∃ Rd, (cell64 (sfuWitRt + 1568#64) 0#64 ⋆ Rd) m0) ∧
+      (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty
+         (((AllocMap.empty.insert pMapBuf 96).insert pIoBuf 96).insert pPsetBuf 128) ⋆
+       lkEnvFullMem sfuWitEnvP 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+       lkAddDeclTcOpsMem sfCbWitOps sfCbWitAddrs.checkFn sfCbWitAddrs.ensureSortFn
+         sfCbWitAddrs.isPropFn sfCbWitAddrs.isDefEqFn sfCbWitAddrs.addIndFn
+         sfCbWitAddrs.tcCtx 0#32 0#32 ⋆
+       cell (t := i32) sfCbWitErr 0#32 ⋆
+       lkTypeCheckerMem sfuWitTc sfuWitSt 1#64 0#64 0#64 0#32 0#32 1#64 0#64 100#64 100#64
+         0#32 0#32 0#64 0#64 0#64 sfuWitHooks 1024#64 ⋆
+       lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆
+       cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
+       cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ lkNameGenMem (sfuWitSt + 24#64) pNm 0#64 ⋆
+       (witCbInitCaches pMapBuf pIoBuf pPsetBuf).mem sfuWitSt ⋆
+       cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
+       lkAccelHooksMem sfuWitHooks 0x90000#64 0#64 0#32 1#32 0#64 0#64 0#64) m0 := by
+  obtain ⟨pStr, pNm, pLp, pSort, pPi, pMapBuf, pIoBuf, pPsetBuf, H, regs, m0,
+    hS0, hSns, hN0, hNns, hNS, hL0, hLns, hLS, hLN, hE0, hEns, hELt, hES, hEN, hEL,
+    hP0, hPns, hPS, hPN, hPL, hPE, hM0, hMS, hMN, hML, hME, hMP,
+    hI0, hIS, hIN, hIL, hIE, hIP, hIM,
+    hQ0, hQS, hQN, hQL, hQE, hQP, hQM, hQI, hNoOom, hH_pPi, hH_pSort, hH_pLp,
+    hH_pNm, hH_pStr, hH_cases, hwfH, hDel0, _, hCorePack⟩ := witCb_9reg_state_with_mh
+  exact ⟨pStr, pNm, pLp, pSort, pPi, pMapBuf, pIoBuf, pPsetBuf, H, regs, m0,
+    hS0, hSns, hN0, hNns, hNS, hL0, hLns, hLS, hLN, hE0, hEns, hELt, hES, hEN, hEL,
+    hP0, hPns, hPS, hPN, hPL, hPE, hM0, hMS, hMN, hML, hME, hMP,
+    hI0, hIS, hIN, hIL, hIE, hIP, hIM,
+    hQ0, hQS, hQN, hQL, hQE, hQP, hQM, hQI, hNoOom, hH_pPi, hH_pSort, hH_pLp,
     hH_pNm, hH_pStr, hH_cases, hwfH, hDel0, hCorePack⟩
 
 private theorem witCb_hdr_atPtr_eq_cell64 (p : BitVec 64) (h : LeanObjHdr) :
@@ -1523,6 +1591,146 @@ theorem witCb_extraLive_pinSafe_3buf {H : LkHeapMap} {pMapBuf pIoBuf pPsetBuf : 
     · rw [hNoMpz p0 o0 hmp1] at hmp; cases hmp.2
     · cases hmp1
 
+theorem witCb_initCaches_wf {pMapBuf pIoBuf pPsetBuf : BitVec 64} {H' : LkHeapMap} {v : Nat → Nat}
+    (hM0 : pMapBuf ≠ 0#64) (hI0 : pIoBuf ≠ 0#64) (hQ0 : pPsetBuf ≠ 0#64) :
+    SfUnifiedCachesWf (fun k => k ≤ 8) VBudget.top VEnv.empty (fun _ _ _ _ _ _ => False)
+      lkEnvEmpty [] v (fun _ => none) H' (fun _ => 0)
+      (witCbInitCaches pMapBuf pIoBuf pPsetBuf) := by
+  have hMapW : ∀ (pB : BitVec 64), pB ≠ 0#64 → (witCbInitMap pB).Wf := fun pB hB0 =>
+    ⟨by dsimp only [witCbInitMap]; decide,
+     ⟨fun h => absurd h hB0, fun h => by cases h⟩, fun h => absurd h hB0,
+     fun _ => ⟨by simp [witCbInitMap], by dsimp only [witCbInitMap]; decide,
+       by simp [witCbInitMap, lkExprMapCountUsed, LkExprMapEntryVal.empty],
+       by dsimp only [witCbInitMap]; decide, by dsimp only [witCbInitMap]; decide,
+       by dsimp only [witCbInitMap]; decide⟩⟩
+  have hMap01 : ∀ pB, SfMapState01 (witCbInitMap pB).es := fun pB e he => by
+    simp [witCbInitMap, LkExprMapEntryVal.empty] at he; subst he; exact Or.inl rfl
+  have hMapNo1 : ∀ pB e, e ∈ (witCbInitMap pB).es → e.state ≠ 0#32 → False := fun pB e he h1 => by
+    simp [witCbInitMap, LkExprMapEntryVal.empty] at he; subst he; exact h1 rfl
+  have hPsetW : (witCbInitPset pPsetBuf).Wf :=
+    ⟨by dsimp only [witCbInitPset]; decide,
+     ⟨fun h => absurd h hQ0, fun h => by cases h⟩, fun h => absurd h hQ0,
+     fun _ => ⟨by simp [witCbInitPset], by dsimp only [witCbInitPset]; decide,
+       by simp [witCbInitPset, lkExprPsetCountUsed, LkExprPairEntryVal.empty],
+       by dsimp only [witCbInitPset]; decide, by dsimp only [witCbInitPset]; decide,
+       by dsimp only [witCbInitPset]; decide⟩⟩
+  have hPset01 : SfPsetState01 (witCbInitPset pPsetBuf).es := fun e he => by
+    simp [witCbInitPset, LkExprPairEntryVal.empty] at he; subst he; exact Or.inl rfl
+  have hPsetNo1 : ∀ e, e ∈ (witCbInitPset pPsetBuf).es → e.state ≠ 0#64 → False :=
+    fun e he h1 => by simp [witCbInitPset, LkExprPairEntryVal.empty] at he; subst he; exact h1 rfl
+  have hME : sfuWitEmptyMap.Wf := ⟨Nat.zero_le _, ⟨fun _ => rfl, fun _ => rfl⟩, fun _ => rfl,
+    fun h => absurd rfl h⟩
+  have hPE' : sfuWitEmptyPset.Wf := ⟨Nat.zero_le _, ⟨fun _ => rfl, fun _ => rfl⟩, fun _ => rfl,
+    fun h => absurd rfl h⟩
+  exact ⟨hMapW pMapBuf hM0, hMap01 pMapBuf, (fun e he h1 => False.elim (hMapNo1 pMapBuf e he h1)),
+    hMapW pIoBuf hI0, hMap01 pIoBuf, (fun e he h1 => False.elim (hMapNo1 pIoBuf e he h1)),
+    hME, (fun _ h => by cases h), (fun _ h _ => by cases h),
+    hME, (fun _ h => by cases h), (fun _ h _ => by cases h),
+    hME, (fun _ h => by cases h), (fun _ h _ => by cases h),
+    hPsetW, hPset01, (fun e he h1 => False.elim (hPsetNo1 e he h1)),
+    (fun e he h1 => False.elim (hPsetNo1 e he h1)),
+    hPE', (fun _ h => by cases h), (fun _ h _ => by cases h), (fun _ h _ => by cases h)⟩
+
+theorem witCb_base_rc_and_nm
+    {pStr pNm pLp pSort pPi pMapBuf pIoBuf pPsetBuf : BitVec 64} {H : LkHeapMap}
+    (hS0 : pStr ≠ 0#64) (hSns : isTaggedScalar pStr = false)
+    (hN0 : pNm ≠ 0#64) (hNns : isTaggedScalar pNm = false) (hNS : pNm ≠ pStr)
+    (hL0 : pLp ≠ 0#64) (hLns : isTaggedScalar pLp = false) (hLS : pLp ≠ pStr) (hLN : pLp ≠ pNm)
+    (hE0 : pSort ≠ 0#64) (hEns : isTaggedScalar pSort = false)
+    (hES : pSort ≠ pStr) (hEN : pSort ≠ pNm) (hEL : pSort ≠ pLp)
+    (hP0 : pPi ≠ 0#64) (hPns : isTaggedScalar pPi = false)
+    (hPS : pPi ≠ pStr) (hPN : pPi ≠ pNm) (hPL : pPi ≠ pLp) (hPE : pPi ≠ pSort)
+    (hH_pPi : H pPi = some (witCbPropPiObj pSort)) (hH_pSort : H pSort = some witCbSort0Obj)
+    (hH_pLp : H pLp = some (witCbLpObj pNm)) (hH_pNm : H pNm = some (witCbNmObj pStr))
+    (hH_pStr : H pStr = some witCbStrObj)
+    (hH_cases : ∀ q o, H q = some o →
+      (q = pPi ∧ o = witCbPropPiObj pSort) ∨ (q = pSort ∧ o = witCbSort0Obj) ∨
+      (q = pLp ∧ o = witCbLpObj pNm) ∨ (q = pNm ∧ o = witCbNmObj pStr) ∨
+      (q = pStr ∧ o = witCbStrObj)) :
+    let cs0 := witCbInitCaches pMapBuf pIoBuf pPsetBuf
+    LkRcInv H (fun p => (sfTcCachesMapRc cs0 p + 0 + rcUnit pNm p) +
+      rcFull (rcUnit pLp) (rcAdd1 (rcUnit pPi) pSort) p) ∧
+    (∀ p, rcSupp (fun q => (sfTcCachesMapRc cs0 q + 0 + rcUnit pNm q) +
+      rcFull (rcUnit pLp) (rcAdd1 (rcUnit pPi) pSort) q) p → LkLiveObjAtH H p) ∧
+    LiveNameIn H pNm (.str .anonymous [117]) := by
+  let cs0 := witCbInitCaches pMapBuf pIoBuf pPsetBuf
+  let addrs : List (BitVec 64) := [pStr, pNm, pLp, pSort, pPi]
+  have hndA : addrs.Nodup := by
+    simp [addrs, Ne.symm hNS, Ne.symm hLS, Ne.symm hES, Ne.symm hPS,
+      Ne.symm hLN, Ne.symm hEN, Ne.symm hPN, Ne.symm hEL, Ne.symm hPL, Ne.symm hPE]
+  have hdomA : ∀ q, (∃ o, H q = some o) ↔ q ∈ addrs := fun q => by
+    constructor
+    · rintro ⟨o, ho⟩
+      rcases hH_cases q o ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
+        simp [addrs]
+    · intro hq; simp only [addrs, List.mem_cons, List.not_mem_nil, or_false] at hq
+      rcases hq with rfl | rfl | rfl | rfl | rfl
+      · exact ⟨_, hH_pStr⟩
+      · exact ⟨_, hH_pNm⟩
+      · exact ⟨_, hH_pLp⟩
+      · exact ⟨_, hH_pSort⟩
+      · exact ⟨_, hH_pPi⟩
+  have hCsRc0 : ∀ q, sfTcCachesMapRc cs0 q = 0 := fun q => by
+    unfold sfTcCachesMapRc; dsimp only [cs0, witCbInitCaches, witCbInitMap, sfuWitEmptyMap]
+    simp only [sfMapSlotRc_empty_list, sfMapSlotRc, Nat.add_zero]
+  have h1Ne : ∀ x, isTaggedScalar x = false → x ≠ 1#64 := fun x hx h1 => by
+    subst h1; exact absurd hx (by decide)
+  have hrcInv : LkRcInv H (fun p => (sfTcCachesMapRc cs0 p + 0 + rcUnit pNm p) +
+      rcFull (rcUnit pLp) (rcAdd1 (rcUnit pPi) pSort) p) := by
+    refine ⟨addrs, hndA, hdomA, fun q o hq => Or.inr ⟨?_,
+      by rcases hH_cases q o hq with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+           simp [witCbPropPiObj, witCbSort0Obj, witCbLpObj, witCbNmObj, witCbStrObj],
+      by rcases hH_cases q o hq with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+           simp [witCbPropPiObj, witCbSort0Obj, witCbLpObj, witCbNmObj, witCbStrObj]⟩⟩
+    rcases hH_cases q o hq with ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩
+    · rw [hqEq]
+      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
+        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
+        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull,
+        beq_eq_false_iff_ne.mpr (h1Ne pPi hPns).symm, beq_eq_false_iff_ne.mpr hPS.symm,
+        beq_eq_false_iff_ne.mpr hPN.symm, beq_eq_false_iff_ne.mpr hPE.symm,
+        ite_eq_right hPN, ite_eq_right hPL, ite_eq_right hPE, ↓reduceIte]; decide
+    · rw [hqEq]
+      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
+        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
+        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, beq_self_eq_true,
+        beq_eq_false_iff_ne.mpr (h1Ne pSort hEns).symm, beq_eq_false_iff_ne.mpr hES.symm,
+        beq_eq_false_iff_ne.mpr hEN.symm, ite_eq_right hEN, ite_eq_right hEL,
+        ite_eq_right hPE.symm, ↓reduceIte]; decide
+    · rw [hqEq]
+      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
+        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
+        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull,
+        beq_eq_false_iff_ne.mpr (h1Ne pLp hLns).symm, beq_eq_false_iff_ne.mpr hLS.symm,
+        beq_eq_false_iff_ne.mpr hLN.symm, beq_eq_false_iff_ne.mpr hEL,
+        ite_eq_right hLN, ite_eq_right hPL.symm, ite_eq_right hEL.symm, ↓reduceIte]; decide
+    · rw [hqEq]
+      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
+        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
+        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, beq_self_eq_true,
+        beq_eq_false_iff_ne.mpr (h1Ne pNm hNns).symm, beq_eq_false_iff_ne.mpr hNS.symm,
+        beq_eq_false_iff_ne.mpr hEN, ite_eq_right hLN.symm, ite_eq_right hPN.symm,
+        ite_eq_right hEN.symm, ↓reduceIte]; decide
+    · rw [hqEq]
+      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
+        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
+        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, beq_self_eq_true,
+        beq_eq_false_iff_ne.mpr (h1Ne pStr hSns).symm, beq_eq_false_iff_ne.mpr hNS,
+        beq_eq_false_iff_ne.mpr hES, ite_eq_right hNS.symm, ite_eq_right hLS.symm,
+        ite_eq_right hPS.symm, ite_eq_right hES.symm, ↓reduceIte]; decide
+  have hRlive : ∀ p, rcSupp (fun q => (sfTcCachesMapRc cs0 q + 0 + rcUnit pNm q) +
+      rcFull (rcUnit pLp) (rcAdd1 (rcUnit pPi) pSort) q) p → LkLiveObjAtH H p := by
+    intro p hp; unfold rcSupp at hp; simp only [hCsRc0, rcFull, rcAdd1, rcUnit] at hp
+    by_cases h1 : p = pNm; · subst h1; exact Or.inr (Or.inr ⟨_, hH_pNm⟩)
+    by_cases h2 : p = pLp; · subst h2; exact Or.inr (Or.inr ⟨_, hH_pLp⟩)
+    by_cases h3 : p = pPi; · subst h3; exact Or.inr (Or.inr ⟨_, hH_pPi⟩)
+    by_cases h4 : p = pSort; · subst h4; exact Or.inr (Or.inr ⟨_, hH_pSort⟩)
+    simp [h1, h2, h3, h4] at hp
+  have hLiveNm : LiveNameIn H pNm (.str .anonymous [117]) :=
+    ⟨1#64, pStr, ⟨hN0, hNns, Or.inl ⟨witCbNmObj pStr, hH_pNm, rfl, rfl, rfl⟩⟩, rfl,
+      ⟨hS0, hSns, by decide, Or.inl ⟨witCbStrObj, 2, 2, 1, hH_pStr, rfl, rfl, rfl⟩⟩⟩
+  exact ⟨hrcInv, hRlive, hLiveNm⟩
+
 theorem witCb_assembly_inv_of_state
     {pStr pNm pLp pSort pPi pMapBuf pIoBuf pPsetBuf : BitVec 64}
     {H : LkHeapMap} {m0 : Mem 64}
@@ -1582,22 +1790,6 @@ theorem witCb_assembly_inv_of_state
       R_env := rcUnit pLp
       envPNe := by decide }
   let cs0 := witCbInitCaches pMapBuf pIoBuf pPsetBuf
-  let addrs : List (BitVec 64) := [pStr, pNm, pLp, pSort, pPi]
-  have hndA : addrs.Nodup := by
-    simp [addrs, Ne.symm hNS, Ne.symm hLS, Ne.symm hES, Ne.symm hPS,
-      Ne.symm hLN, Ne.symm hEN, Ne.symm hPN, Ne.symm hEL, Ne.symm hPL, Ne.symm hPE]
-  have hdomA : ∀ q, (∃ o, H q = some o) ↔ q ∈ addrs := fun q => by
-    constructor
-    · rintro ⟨o, ho⟩
-      rcases hH_cases q o ho with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
-        simp [addrs]
-    · intro hq; simp only [addrs, List.mem_cons, List.not_mem_nil, or_false] at hq
-      rcases hq with rfl | rfl | rfl | rfl | rfl
-      · exact ⟨_, hH_pStr⟩
-      · exact ⟨_, hH_pNm⟩
-      · exact ⟨_, hH_pLp⟩
-      · exact ⟨_, hH_pSort⟩
-      · exact ⟨_, hH_pPi⟩
   have hscNm : (scalarToBytes i64 (LkName.str .anonymous [117]).hash).length = 8 :=
     scalarToBytes_length i64 _
   have hscSort : (scalarToBytes i64 (LkExpr.sort .zero).data).length = 8 :=
@@ -1669,66 +1861,9 @@ theorem witCb_assembly_inv_of_state
     · injection hpy with h1 h2; subst h1; subst h2
       exact ⟨by simp [witCbNmObj, hscNm], by simp [witCbNmObj]⟩
     · cases hpy
-  have hCsRc0 : ∀ q, sfTcCachesMapRc cs0 q = 0 := fun q => by
-    unfold sfTcCachesMapRc; dsimp only [cs0, witCbInitCaches, witCbInitMap, sfuWitEmptyMap]
-    simp only [sfMapSlotRc_empty_list, sfMapSlotRc, Nat.add_zero]
-  have hrcInv : LkRcInv H (fun p => (sfTcCachesMapRc cs0 p + 0 + rcUnit pNm p) +
-      rcFull cfg.R_env (rcAdd1 (rcUnit pPi) pSort) p) := by
-    refine ⟨addrs, hndA, hdomA, fun q o hq => Or.inr ⟨?_,
-      by rcases hH_cases q o hq with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
-           simp [witCbPropPiObj, witCbSort0Obj, witCbLpObj, witCbNmObj, witCbStrObj],
-      by rcases hH_cases q o hq with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
-           simp [witCbPropPiObj, witCbSort0Obj, witCbLpObj, witCbNmObj, witCbStrObj]⟩⟩
-    have h1Ne : ∀ x, isTaggedScalar x = false → x ≠ 1#64 := fun x hx h1 => by
-      subst h1; exact absurd hx (by decide)
-    rcases hH_cases q o hq with ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩ | ⟨hqEq, rfl⟩
-    · rw [hqEq]
-      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
-        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
-        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, cfg,
-        beq_eq_false_iff_ne.mpr (h1Ne pPi hPns).symm, beq_eq_false_iff_ne.mpr hPS.symm,
-        beq_eq_false_iff_ne.mpr hPN.symm, beq_eq_false_iff_ne.mpr hPE.symm,
-        ite_eq_right hPN, ite_eq_right hPL, ite_eq_right hPE, ↓reduceIte]; decide
-    · rw [hqEq]
-      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
-        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
-        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, cfg, beq_self_eq_true,
-        beq_eq_false_iff_ne.mpr (h1Ne pSort hEns).symm, beq_eq_false_iff_ne.mpr hES.symm,
-        beq_eq_false_iff_ne.mpr hEN.symm, ite_eq_right hEN,
-        ite_eq_right hEL, ite_eq_right hPE.symm, ↓reduceIte]; decide
-    · rw [hqEq]
-      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
-        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
-        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, cfg,
-        beq_eq_false_iff_ne.mpr (h1Ne pLp hLns).symm, beq_eq_false_iff_ne.mpr hLS.symm,
-        beq_eq_false_iff_ne.mpr hLN.symm, beq_eq_false_iff_ne.mpr hEL,
-        ite_eq_right hLN, ite_eq_right hPL.symm, ite_eq_right hEL.symm, ↓reduceIte]; decide
-    · rw [hqEq]
-      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
-        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
-        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, cfg, beq_self_eq_true,
-        beq_eq_false_iff_ne.mpr (h1Ne pNm hNns).symm, beq_eq_false_iff_ne.mpr hNS.symm,
-        beq_eq_false_iff_ne.mpr hEN, ite_eq_right hLN.symm, ite_eq_right hPN.symm,
-        ite_eq_right hEN.symm, ↓reduceIte]; decide
-    · rw [hqEq]
-      simp only [UnivTcWhnfDeepWpBase.lkInDeg, addrs, hH_pStr, hH_pNm, hH_pLp, hH_pSort, hH_pPi,
-        witCbStrObj, witCbNmObj, witCbLpObj, witCbSort0Obj, witCbPropPiObj, LkObjPayload.children,
-        List.count_cons, List.count_nil, hCsRc0, rcUnit, rcAdd1, rcFull, cfg, beq_self_eq_true,
-        beq_eq_false_iff_ne.mpr (h1Ne pStr hSns).symm, beq_eq_false_iff_ne.mpr hNS,
-        beq_eq_false_iff_ne.mpr hES, ite_eq_right hNS.symm, ite_eq_right hLS.symm,
-        ite_eq_right hPS.symm, ite_eq_right hES.symm, ↓reduceIte]; decide
-  have hRlive : ∀ p, rcSupp (fun q => (sfTcCachesMapRc cs0 q + 0 + rcUnit pNm q) +
-      rcFull cfg.R_env (rcAdd1 (rcUnit pPi) pSort) q) p → LkLiveObjAtH H p := by
-    intro p hp; unfold rcSupp at hp
-    simp only [hCsRc0, rcFull, rcAdd1, rcUnit, cfg] at hp
-    by_cases h1 : p = pNm; · subst h1; exact Or.inr (Or.inr ⟨_, hH_pNm⟩)
-    by_cases h2 : p = pLp; · subst h2; exact Or.inr (Or.inr ⟨_, hH_pLp⟩)
-    by_cases h3 : p = pPi; · subst h3; exact Or.inr (Or.inr ⟨_, hH_pPi⟩)
-    by_cases h4 : p = pSort; · subst h4; exact Or.inr (Or.inr ⟨_, hH_pSort⟩)
-    simp [h1, h2, h3, h4] at hp
-  have hLiveNm : LiveNameIn H pNm (.str .anonymous [117]) :=
-    ⟨1#64, pStr, ⟨hN0, hNns, Or.inl ⟨witCbNmObj pStr, hH_pNm, rfl, rfl, rfl⟩⟩, rfl,
-      ⟨hS0, hSns, by decide, Or.inl ⟨witCbStrObj, 2, 2, 1, hH_pStr, rfl, rfl, rfl⟩⟩⟩
+  obtain ⟨hrcInv, hRlive, hLiveNm⟩ := witCb_base_rc_and_nm (pMapBuf := pMapBuf)
+    (pIoBuf := pIoBuf) (pPsetBuf := pPsetBuf) hS0 hSns hN0 hNns hNS hL0 hLns hLS hLN hE0 hEns hES
+    hEN hEL hP0 hPns hPS hPN hPL hPE hH_pPi hH_pSort hH_pLp hH_pNm hH_pStr hH_cases
   have hbuf3Eq : allocMapUnion cs0.bufLive AllocMap.empty =
       ((AllocMap.empty.insert pMapBuf 96).insert pIoBuf 96).insert pPsetBuf 128 := by
     funext q; simp [allocMapUnion, cs0, witCbInitCaches, witCbInitMap, witCbInitPset,
@@ -1836,43 +1971,7 @@ theorem witCb_assembly_inv_of_state
             · cases hpay
           · cases hp)⟩
   have hCsWf : SfUnifiedCachesWf (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] v
-      (fun _ => none) H (fun _ => 0) cs0 := by
-    have hMapW : ∀ (pB : BitVec 64), pB ≠ 0#64 → (witCbInitMap pB).Wf := fun pB hB0 =>
-      ⟨by dsimp only [witCbInitMap]; decide,
-       ⟨fun h => absurd h hB0, fun h => by cases h⟩, fun h => absurd h hB0,
-       fun _ => ⟨by simp [witCbInitMap], by dsimp only [witCbInitMap]; decide,
-         by simp [witCbInitMap, lkExprMapCountUsed, LkExprMapEntryVal.empty],
-         by dsimp only [witCbInitMap]; decide, by dsimp only [witCbInitMap]; decide,
-         by dsimp only [witCbInitMap]; decide⟩⟩
-    have hMap01 : ∀ pB, SfMapState01 (witCbInitMap pB).es := fun pB e he => by
-      simp [witCbInitMap, LkExprMapEntryVal.empty] at he; subst he; exact Or.inl rfl
-    have hMapNo1 : ∀ pB e, e ∈ (witCbInitMap pB).es → e.state ≠ 0#32 → False := fun pB e he h1 => by
-      simp [witCbInitMap, LkExprMapEntryVal.empty] at he; subst he; exact h1 rfl
-    have hPsetW : (witCbInitPset pPsetBuf).Wf :=
-      ⟨by dsimp only [witCbInitPset]; decide,
-       ⟨fun h => absurd h hQ0, fun h => by cases h⟩, fun h => absurd h hQ0,
-       fun _ => ⟨by simp [witCbInitPset], by dsimp only [witCbInitPset]; decide,
-         by simp [witCbInitPset, lkExprPsetCountUsed, LkExprPairEntryVal.empty],
-         by dsimp only [witCbInitPset]; decide, by dsimp only [witCbInitPset]; decide,
-         by dsimp only [witCbInitPset]; decide⟩⟩
-    have hPset01 : SfPsetState01 (witCbInitPset pPsetBuf).es := fun e he => by
-      simp [witCbInitPset, LkExprPairEntryVal.empty] at he; subst he; exact Or.inl rfl
-    have hPsetNo1 : ∀ e, e ∈ (witCbInitPset pPsetBuf).es → e.state ≠ 0#64 → False :=
-      fun e he h1 => by
-      simp [witCbInitPset, LkExprPairEntryVal.empty] at he; subst he; exact h1 rfl
-    have hME : sfuWitEmptyMap.Wf := ⟨Nat.zero_le _, ⟨fun _ => rfl, fun _ => rfl⟩, fun _ => rfl,
-      fun h => absurd rfl h⟩
-    have hPE' : sfuWitEmptyPset.Wf := ⟨Nat.zero_le _, ⟨fun _ => rfl, fun _ => rfl⟩, fun _ => rfl,
-      fun h => absurd rfl h⟩
-    refine ⟨hMapW pMapBuf hM0, hMap01 pMapBuf,
-      (fun e he h1 => False.elim (hMapNo1 pMapBuf e he h1)),
-      hMapW pIoBuf hI0, hMap01 pIoBuf, (fun e he h1 => False.elim (hMapNo1 pIoBuf e he h1)),
-      hME, (fun _ h => by cases h), (fun _ h _ => by cases h),
-      hME, (fun _ h => by cases h), (fun _ h _ => by cases h),
-      hME, (fun _ h => by cases h), (fun _ h _ => by cases h),
-      hPsetW, hPset01, (fun e he h1 => False.elim (hPsetNo1 e he h1)),
-      (fun e he h1 => False.elim (hPsetNo1 e he h1)),
-      hPE', (fun _ h => by cases h), (fun _ h _ => by cases h), (fun _ h _ => by cases h)⟩
+      (fun _ => none) H (fun _ => 0) cs0 := witCb_initCaches_wf hM0 hI0 hQ0
   have hNoNilCompat : ∀ (Δ0 : VLCtx) (p : BitVec 64),
       LiveVLCtxChainWfCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] v H p
         Δ0.entries → SfCtxCompatCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] v
@@ -2385,8 +2484,12 @@ end
 #assert_std3 witCbRealPsi_all
 #assert_std3 witCbRealPsi_conforms
 #assert_std3 witCbGuardedEnv_sub_compiled
+#assert_std3 witCb_malloc120_of_noOom
+#assert_std3 witCb_9reg_state_with_mh
 #assert_std3 witCb_9reg_state
 #assert_std3 witCb_extraLive_pinSafe_3buf
+#assert_std3 witCb_initCaches_wf
+#assert_std3 witCb_base_rc_and_nm
 #assert_std3 witCb_assembly_inv_of_state
 #assert_std3 witCb_liveExpr_sort0_det
 #assert_std3 witCb_liveExpr_sort1_det

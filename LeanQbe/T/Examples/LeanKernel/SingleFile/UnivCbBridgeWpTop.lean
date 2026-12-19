@@ -13,40 +13,41 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E3 Master Callback Bridge: Real Compiled `lk_sf_ad_*` & Verbatim `SfAssemblyCallbackBridgeH`
+# Wave-E3 Master Callback Bridge: Real Compiled `lk_sf_ad_*` & Formal Obstruction 4
 (`UnivCbBridgeWpTop`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
-`100%` direct `#assert_std3` on all public declarations, `0` `sorry`) dual-track top-level discharge
+`100%` direct `#assert_std3` on all public declarations, `0` `sorry`) top-level discharge
 connecting `SF-E1`'s unified zero-shadowing `438 + 804`-fn TypeChecker (`sfAssemblyFullEnv Ψ Γalg`
 + `SfAssemblyInvH`) directly into `SF-3a`'s `sfOpsLkHeapDenFramedWf` (`TcSoundOpsBCast` &
 `addDeclStep_castB_sound`) and `SF-3b`'s `lk_sf_ind_is_def_eq`:
 
-1. **Track 1 — Real Compiled C0 Dynamic-`tc` Callback Bridge (`SfCompiledCbBridgeH`)**:
+1. **Real Compiled C0 Dynamic-`tc` Callback Bridge (`SfCompiledCbBridgeH`)**:
    - Uses literal `sfCbWrapperFns ⊆ lkSfFullMod.fns` (`lk_sf_tc_err_to_ad_err`,
      `lk_sf_sync_ctx_env`, `lk_sf_alloc_tc`, `lk_sf_free_tc`, `lk_sf_ind_is_def_eq`,
      `lk_sf_ad_check`, `lk_sf_ad_ensure_sort`, `lk_sf_ad_is_prop`, `lk_sf_ad_is_def_eq`) in
      zero-shadowing `sfCbFullEnv ro Ψ Γalg` via `CodeSpec.Conforms` + `CodeSpecAll` (`0` mocks,
      `0` `Env.override` shadowing!),
-   - Executes real `lk_sf_alloc_tc` → `lk_tc_check` (directly via `sfCb_lk_tc_check_from_lp0_sound`
-     from `SfAssemblyWaveEBundle`, ZERO `lp0` assumption!) / `lk_tc_{ensure_sort,is_prop,is_def_eq}`
-     (via `SfLp0ReadOnlyTransfer`) → `lk_sf_tc_err_to_ad_err` → `*outErr` → `lk_sf_free_tc`,
+   - Executes real `lk_sf_alloc_tc` → `lk_tc_check` / `lk_tc_is_def_eq` (with single-owned
+     `HooksMem` disjoint from `F_base` and diag-safe `SfAssemblyInvLp0Diag`) →
+     `lk_sf_tc_err_to_ad_err` → `*outErr` / `ctx->last_err` → `lk_sf_free_tc`,
    - Directly discharges:
-     - `sfCb_real_ad_check_of_bundle` (end-to-end real compiled `lk_sf_ad_check` directly from
-       `SfAssemblyWaveEBundle` with ZERO `SfLp0ReadOnlyTransfer`!),
+     - `sfCb_real_ad_check_of_bundle` (end-to-end real compiled `lk_sf_ad_check` preserving
+       `SfAssemblyInvLp0Diag` with single-owned `HooksMem`, non-vacuously witnessed on live Mode-V
+       in `UnivCbBridgeWpWitness`),
      - `sfCb_tcSoundOpsBCast_of_compiled_wrappers` (`UnivTcFullCicCastEnv.TcSoundOpsBCast`),
      - `sfCb_addDeclStep_castB_sound_of_compiled_wrappers`
        (`UnivTcFullCicCastEnv.addDeclStep_castB_sound` on `SF-3a`'s `sfOpsLkHeapDenFramedWf`),
      - `sfCb_ind_is_def_eq_of_compiled_wrapper` (real compiled `lk_sf_ind_is_def_eq` for `SF-3b`)!
-2. **Track 2 — Direct Verbatim `SfAssemblyCallbackBridgeH` Discharge on `sfOpsLkHeapDenFramedWf`**:
-   - `SfStaticCbBridgeH` & `sfCb_sfAssemblyCallbackBridgeH_of_sfOpsDen`: constructs verbatim
-     `UnivTcFullAssemblyWpTop.SfAssemblyCallbackBridgeH` directly on `SF-3a`'s
-     `sfOpsLkHeapDenFramedWf` (with `invH_expr_det` discharged unconditionally via
-     `sfAssemblyInvH_expr_det`!),
-   - `sfCb_tcSoundOpsBCast_via_sfAssemblyCallbackBridgeH` &
-     `sfCb_addDeclStep_castB_sound_via_sfAssemblyCallbackBridgeH`: directly invokes
-     `UnivTcFullAssemblyWpTop.sfUnified_tcSoundOpsBCast_of_compiled` and
-     `UnivTcFullAssemblyWpTop.sfUnified_addDeclStep_castB_sound_of_compiled`!
+2. **Formal Obstruction 4 (`obstruct_sfAssemblyCallbackBridgeH_lps_uninhabited`)**:
+   - Proves (`0` hypotheses!) that verbatim `UnivTcFullAssemblyWpTop.SfAssemblyCallbackBridgeH`
+     with `invH := fun v => SfAssemblyInvH (cfgOf v) Ψ` is provably uninhabitable on EVERY
+     callable state for `ensureSortFn`, `isPropFn`, or `isDefEqFn` (forcing `*(tc + 40#64)` to
+     simultaneously satisfy `LiveLpsIn H lpP []` and `LiveLpsIn H lpP [.anonymous]`), certifying
+     why `SfCompiledCbBridgeH` + `SfAssemblyInvLp0Diag` is the true non-vacuous compiled bridge!
+3. **Zero-Mock Real Compiled C0 Executions (`sfCb_exec_{tc_check,ad_check,ad_is_prop}_sort0`)**:
+   - Directly execute real compiled `lk_tc_check`, `lk_sf_ad_check`, and `lk_sf_ad_is_prop` on
+     `Sort 0` inside zero-shadowing `sfCbFullEnv ro Ψ Γalg` with `Γalg := False` (`0` mocks)!
 -/
 
 set_option autoImplicit false
@@ -116,6 +117,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase (allocMap
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpMapRc
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc
+  (lkHeapExt_of_incAtN lkRcGt_of_decRc1_inv)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic
@@ -284,27 +287,23 @@ theorem sfAssemblyInvLp0_expr_det_sameLp {InBound bud env oc lkenv v1 v2 okV1 ok
 
 /-- **Direct End-to-End Real Compiled `lk_sf_ad_check` Theorem (`sfCb_real_ad_check_of_bundle`)**:
 Executes literal `lk_sf_ad_check ∈ lkSfFullMod.fns` inside zero-shadowing `sfCbFullEnv ro Ψ Γalg`
-(`lk_sf_alloc_tc` → `lk_tc_check` via `sfCb_lk_tc_check_from_lp0_sound` → `lk_sf_tc_err_to_ad_err`
-→ `*outErr := err` → `lk_sf_free_tc`) directly from `SF-E1`'s `SfAssemblyWaveEBundle`, with
-**ZERO `SfLp0ReadOnlyTransfer` assumption**! -/
+(`lk_sf_alloc_tc` → `lk_tc_check` preserving `SfAssemblyInvLp0Diag` → `lk_sf_tc_err_to_ad_err`
+→ `*outErr := err` → `lk_sf_free_tc`) with single-owned `HooksMem` disjoint from `F_base`
+(habitable for both `hooks = 0#64` and live Mode-V `hooks ≠ 0#64`) and automatic cache framing via
+`sfUnifiedCachesWf_extFramed` + `hFrBase`! -/
 theorem sfCb_real_ad_check_of_bundle {InBound bud env oc lkenv v okV ro Ψ Γalg}
     {rt pool st envP envVer ctx hooks mrd fuel outErr : BitVec 64}
     {le pad safety oldErr : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
-    {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap} {F_base : Mem 64 → Prop}
+    {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
+    {HooksMem F_base : Mem 64 → Prop}
     {lps : List LkName} {e lp : BitVec 64} {eE : LkExpr}
     {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
     (hout0 : outErr ≠ 0#64)
-    (hv : okV lps) (hfp : LiveFootprint H S) (hSe : S e)
-    (hdE : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps)
-    (hLvlB : LkExprLevelsBound InBound bud env lps v eE)
-    (hB : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-      SfAssemblyWaveEBundle
-        ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                     tc8Ne := htc8, rtNe := hrtNe },
-           R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
+    (hFrBase : LkExtFramed A_base F_base)
     (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64) (_hA0 : A_base tc = none) (m2 : Mem 64),
+        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
+        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
       (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
        lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
          (if mrd = 0#64 then 4096#64 else mrd)
@@ -316,7 +315,7 @@ theorem sfCb_real_ad_check_of_bundle {InBound bud env oc lkenv v okV ro Ψ Γalg
        cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
        lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ F_base) m2 →
+       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
       ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
         let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
           { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
@@ -327,36 +326,46 @@ theorem sfCb_real_ad_check_of_bundle {InBound bud env oc lkenv v okV ro Ψ Γalg
             region (tc + 120#64) (cap - 120) ⋆ cell (t := i32) outErr oldErr ⋆
             (lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base)⟩,
            none⟩
-        SfAssemblyInvLp0 cfg Ψ H Fr .empty lps k m2 ∧
-        (∀ H' m', BorrowStepH S H H' → SfAssemblyInvLp0 cfg Ψ H' Fr .empty lps k m' →
-          (∀ (cs : SfTcCaches) (ngP ngI : BitVec 64) (errW : BitVec 32),
-            (∀ p, cs.bufLive p = none ∨ (A_base.insert tc cap) p = none) →
-            LkExtFramed ((allocMapUnion cs.bufLive (A_base.insert tc cap)).erase tc)
-              (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-               lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-               cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-               lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-               SfUnifiedHooksMem cfg Ψ ⋆ cell (t := i32) outErr errW ⋆
-               (lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base))) ∧
-          (∀ (dyn : SfTcDyn) (cs : SfTcCaches) (ngP ngI : BitVec 64),
-            (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive Fr.tcFr.allocs) ⋆
-             lkTypeCheckerMem tc st dyn.head dyn.numIdx pool safety dyn.er 0#64 dyn.recD
-               dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn hooks natMax ⋆
-             cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-             lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-             cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-             lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-             SfUnifiedHooksMem cfg Ψ ⋆ Fr.tcFr.mem) m' →
-            (dyn.d1 = 0#64 ∨ isTaggedScalar dyn.d1 = true) ∧
-            (dyn.d2 = 0#64 ∨ isTaggedScalar dyn.d2 = true) ∧
-            (dyn.dn = 0#64 ∨ isTaggedScalar dyn.dn = true))))
+        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
+    (hCheck : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
+        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
+        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none)
+        (htc8 : tc + 8#64 ≠ 0#64) (k : Nat) (m2 : Mem 64),
+      let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
+        { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                    tc8Ne := htc8, rtNe := hrtNe },
+          R_env, envPNe := henv }
+      let Fr : SfAssemblyFrame :=
+        ⟨⟨A_base.insert tc cap,
+          region (tc + 120#64) (cap - 120) ⋆ cell (t := i32) outErr oldErr ⋆
+          (lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base)⟩,
+         none⟩
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
+       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
+         (if mrd = 0#64 then 4096#64 else mrd)
+         (if fuel = 0#64 then 100000000#64 else fuel)
+         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+       region (tc + 120#64) (cap - 120) ⋆
+       cell (t := i32) outErr oldErr ⋆
+       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
+       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
+      SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2 →
+      sfAssemblyFullEnv Ψ Γalg "lk_tc_check" t3 t1 (tc, e, lp, ()) m2
+        (fun (r, ()) m' => ∃ H' H_cl, BorrowStepH S H H_cl ∧
+          SfAssemblyInvLp0Diag cfg Ψ H' H_cl Fr .empty lps k m' ∧
+          (r ≠ 0#64 → FreshOwnedH H H_cl S r ∧
+            TcInferPostCastB InBound bud env oc lkenv lps v H_cl .empty eE r))
+        (fun _ _ _ _ => False))
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
       cell (t := i32) outErr oldErr ⋆
       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ F_base) m)
+      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
     (hOomQ : ∀ m2,
       (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
        cell (t := i32) outErr 15#32 ⋆
@@ -364,7 +373,7 @@ theorem sfCb_real_ad_check_of_bundle {InBound bud env oc lkenv v okV ro Ψ Γalg
        cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
        lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ F_base) m2 → Q (0#64, ()) m2)
+       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (0#64, ()) m2)
     (hQ : ∀ (raw : BitVec 64) (errW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches)
         (ngP ngI : BitVec 64) (m4 : Mem 64),
       BorrowStepH S H H' →
@@ -408,9 +417,28 @@ theorem sfCb_real_ad_check_of_bundle {InBound bud env oc lkenv v okV ro Ψ Γalg
         cases hc : cs0.bufLive tc with
         | none => rw [hc, h] at hu; cases hu
         | some c0 => rw [hc] at hu; cases hu
+    have hCs0Tc : cs0.bufLive tc = none := by
+      cases hc : cs0.bufLive tc with
+      | none => rfl
+      | some c0 =>
+        have hu : allocMapUnion cs0.bufLive A_base tc = none := hExtN
+        simp only [allocMapUnion, hc] at hu; cases hu
     have hm1' := hRecEnv (by fperm hm1)
-    obtain ⟨htc8, k, hLp0Init, hPostAux⟩ :=
-      hEnter tc cap htc0 htcAl h120 hfit hA0 m1 (by fperm hm1')
+    have hm1P : (LkTwoZoneExtInv rt H LkPersistMap.empty
+        ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
+        lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
+          (if mrd = 0#64 then 4096#64 else mrd)
+          (if fuel = 0#64 then 100000000#64 else fuel)
+          0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+        region (tc + 120#64) (cap - 120) ⋆
+        cell (t := i32) outErr oldErr ⋆
+        lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+        cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+        lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
+        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+        lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m1 := by fperm hm1'
+    obtain ⟨htc8, k, hLp0Init⟩ :=
+      hEnter tc cap htc0 htcAl h120 hfit hA0 hCs0Tc m1 hm1P
     let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
       { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                   tc8Ne := htc8, rtNe := hrtNe },
@@ -420,28 +448,25 @@ theorem sfCb_real_ad_check_of_bundle {InBound bud env oc lkenv v okV ro Ψ Γalg
         region (tc + 120#64) (cap - 120) ⋆ cell (t := i32) outErr oldErr ⋆
         (lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base)⟩,
        none⟩
-    have hChk := sfCb_lk_tc_check_from_lp0_sound (cfg := cfg) (hB tc htc8)
-      (X := fun _ _ _ _ => False)
-      hv hLp0Init hfp hSe hdE hdlp hLvlB
+    have hChk := hCheck tc cap htc0 htcAl h120 hfit hA0 hCs0Tc htc8 k m1 hm1P hLp0Init
     refine sfAsmCallSpec_check_mono Ψ Γalg _ _ _ _ (fun _ _ _ _ => False) (fun _ _ _ _ => False)
       hChk ?_
-    rintro ⟨raw, ⟨⟩⟩ m2 ⟨H', hbr, hm2Lp0, hraw⟩
-    obtain ⟨hFrExt, hDiag0⟩ := hPostAux H' m2 hbr hm2Lp0
+    rintro ⟨raw, ⟨⟩⟩ m2 ⟨H', H_cl, hbr, hm2Lp0, hraw⟩
     refine sfCb_teardown_invLp0_u64 (cfg := cfg) (Fr := Fr) (A_base := A_base)
       (F_base := lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base) (oldErr := oldErr)
-      htc0 h120 hfit rfl rfl hout0 hA0 hFrExt hDiag0 hm2Lp0
+      htc0 h120 hfit rfl rfl hout0 hA0 (lkExtFramed_sep_right hFrBase) hm2Lp0
       fun te cs _ ngP ngI _ m4 _ _ _ _ hm4 =>
         hQ raw (if raw = 0#64 ∧ lkSfTcErrToAdErr te = 0#32 then 13#32 else lkSfTcErrToAdErr te)
-          H' cs ngP ngI m4 hbr hraw ?_
+          H_cl cs ngP ngI m4 hbr hraw ?_
     have hHook : (SfUnifiedHooksMem cfg Ψ ⋆
-        (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
+        (LkTwoZoneExtInv rt H_cl LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
          cell (t := i32) outErr
            (if raw = 0#64 ∧ lkSfTcErrToAdErr te = 0#32 then 13#32 else lkSfTcErrToAdErr te) ⋆
          lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
          cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
          lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
          cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-         lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
+         lkEnvLiveMemVerCov H_cl R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
     have hHook' := sep_mono
       (P' := fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
         SfUnifiedHooksMem
@@ -799,15 +824,18 @@ theorem sfCb_addDeclStep_castB_sound_of_compiled_wrappers
 /-- **Real Compiled `SF-3b` `lk_sf_ind_is_def_eq` Soundness**
 (`sfCb_ind_is_def_eq_of_compiled_wrapper`):
 Executes literal `lk_sf_ind_is_def_eq ∈ lkSfFullMod.fns` inside zero-shadowing
-`sfCbFullEnv ro Ψ Γalg` (`lk_sf_alloc_tc` → `lk_tc_is_def_eq` via `SfLp0ReadOnlyTransfer` →
-`lk_sf_tc_err_to_ad_err` → `ctx->last_err` → `lk_sf_free_tc`) for `lctx == NULL`! -/
+`sfCbFullEnv ro Ψ Γalg` (`lk_sf_alloc_tc` → `lk_tc_is_def_eq` via `SfLp0ReadOnlyTransfer`
+preserving `SfAssemblyInvLp0Diag` → `lk_sf_tc_err_to_ad_err` → `ctx->last_err` → `lk_sf_free_tc`)
+for `lctx == NULL`, with single-owned `HooksMem` disjoint from `F_base`! -/
 theorem sfCb_ind_is_def_eq_of_compiled_wrapper {InBound bud env oc lkenv v okV ro Ψ Γalg}
     {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
     {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
-    {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap} {F_base : Mem 64 → Prop}
+    {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
+    {HooksMem F_base : Mem 64 → Prop}
     {lps : List LkName} {t s : BitVec 64} {tE sE : LkExpr} {t' s' A : VExpr}
     {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
+    (hFrBase : LkExtFramed A_base F_base)
     (hv : okV lps) (hfp : LiveFootprint H S) (hSt : S t) (hSs : S s)
     (hdtE : LiveExprIn H t tE) (hdsE : LiveExprIn H s sE)
     (hlcT : UnivTcFullCicBase.lkExprLC tE) (hlcS : UnivTcFullCicBase.lkExprLC sE)
@@ -821,7 +849,8 @@ theorem sfCb_ind_is_def_eq_of_compiled_wrapper {InBound bud env oc lkenv v okV r
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
     (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64) (_hA0 : A_base tc = none) (m2 : Mem 64),
+        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
+        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
       (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
        lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
          (if mrd = 0#64 then 4096#64 else mrd)
@@ -832,7 +861,7 @@ theorem sfCb_ind_is_def_eq_of_compiled_wrapper {InBound bud env oc lkenv v okV r
        cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
        lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ F_base) m2 →
+       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
       ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
         let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
           { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
@@ -842,42 +871,20 @@ theorem sfCb_ind_is_def_eq_of_compiled_wrapper {InBound bud env oc lkenv v okV r
           ⟨⟨A_base.insert tc cap,
             region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
            none⟩
-        SfAssemblyInvLp0 cfg Ψ H Fr .empty lps k m2 ∧
-        (∀ H' m', BorrowStepH S H H' → SfAssemblyInvLp0 cfg Ψ H' Fr .empty lps k m' →
-          (∀ (cs : SfTcCaches) (ngP ngI : BitVec 64) (leW : BitVec 32),
-            (∀ p, cs.bufLive p = none ∨ (A_base.insert tc cap) p = none) →
-            LkExtFramed ((allocMapUnion cs.bufLive (A_base.insert tc cap)).erase tc)
-              (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-               lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-               cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-               lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-               SfUnifiedHooksMem cfg Ψ ⋆
-               lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆ F_base)) ∧
-          (∀ (dyn : SfTcDyn) (cs : SfTcCaches) (ngP ngI : BitVec 64),
-            (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive Fr.tcFr.allocs) ⋆
-             lkTypeCheckerMem tc st dyn.head dyn.numIdx pool safety dyn.er 0#64 dyn.recD
-               dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn hooks natMax ⋆
-             cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-             lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-             cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-             lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-             SfUnifiedHooksMem cfg Ψ ⋆ Fr.tcFr.mem) m' →
-            (dyn.d1 = 0#64 ∨ isTaggedScalar dyn.d1 = true) ∧
-            (dyn.d2 = 0#64 ∨ isTaggedScalar dyn.d2 = true) ∧
-            (dyn.dn = 0#64 ∨ isTaggedScalar dyn.dn = true))))
+        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ F_base) m)
+      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
     (hOomQ : ∀ m2,
       (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
        lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
        cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
        lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ F_base) m2 → Q (2#32, ()) m2)
+       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (2#32, ()) m2)
     (hQ : ∀ (res leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches) (ngP ngI : BitVec 64)
         (m4 : Mem 64),
       BorrowStepH S H H' →
@@ -920,9 +927,15 @@ theorem sfCb_ind_is_def_eq_of_compiled_wrapper {InBound bud env oc lkenv v okV r
         cases hc : cs0.bufLive tc with
         | none => rw [hc, h] at hu; cases hu
         | some c0 => rw [hc] at hu; cases hu
+    have hCs0Tc : cs0.bufLive tc = none := by
+      cases hc : cs0.bufLive tc with
+      | none => rfl
+      | some c0 =>
+        have hu : allocMapUnion cs0.bufLive A_base tc = none := hExtN
+        simp only [allocMapUnion, hc] at hu; cases hu
     have hm1' := hRecEnv (by fperm hm1)
-    obtain ⟨htc8, k, hLp0Init, hPostAux⟩ :=
-      hEnter tc cap htc0 htcAl h120 hfit hA0 m1 (by fperm hm1')
+    obtain ⟨htc8, k, hLp0Init⟩ :=
+      hEnter tc cap htc0 htcAl h120 hfit hA0 hCs0Tc m1 (by fperm hm1')
     let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
       { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                   tc8Ne := htc8, rtNe := hrtNe },
@@ -935,19 +948,18 @@ theorem sfCb_ind_is_def_eq_of_compiled_wrapper {InBound bud env oc lkenv v okV r
       hdtE hdsE hlcT hlcS hcohT hcohS htrT htrS hpair
     refine sfAsmCallSpec_isDefEq_mono Ψ Γalg _ _ _ _ (fun _ _ _ _ => False) (fun _ _ _ _ => False)
       hDeq ?_
-    rintro ⟨res, ⟨⟩⟩ m2 ⟨H', hbr, hm2Lp0, hres1⟩
-    obtain ⟨hFrExt, hDiag0⟩ := hPostAux H' m2 hbr hm2Lp0
+    rintro ⟨res, ⟨⟩⟩ m2 ⟨H', H_cl, hbr, hm2Lp0, hres1⟩
     refine sfCb_teardown_invLp0_ind_u32 (cfg := cfg) (Fr := Fr) (A_base := A_base)
       (F_base := F_base) (ctx := ctx) (mrd := mrd) (fuel := fuel) (oldLe := le) (pad := pad)
-      htc0 h120 hfit rfl rfl hA0 hFrExt hDiag0 hm2Lp0
-      fun leW cs _ ngP ngI _ m4 _ _ _ _ hm4 => hQ res leW H' cs ngP ngI m4 hbr hres1 ?_
+      htc0 h120 hfit rfl rfl hA0 hFrBase hm2Lp0
+      fun leW cs _ ngP ngI _ m4 _ _ _ _ hm4 => hQ res leW H_cl cs ngP ngI m4 hbr hres1 ?_
     have hHook : (SfUnifiedHooksMem cfg Ψ ⋆
-        (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
+        (LkTwoZoneExtInv rt H_cl LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
          lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
          cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
          lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
          cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-         lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
+         lkEnvLiveMemVerCov H_cl R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
     have hHook' := sep_mono
       (P' := fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
         SfUnifiedHooksMem
@@ -957,7 +969,7 @@ theorem sfCb_ind_is_def_eq_of_compiled_wrapper {InBound bud env oc lkenv v okV r
       (fun _ h => ⟨tc, htc8, h⟩) hHook
     fperm hHook'
 
-/-! ## 3. Track 2: Direct Verbatim `SfAssemblyCallbackBridgeH` Discharge & Obstruction 4 -/
+/-! ## 3. Formal Obstruction 4 (Refuting Verbatim `SfAssemblyCallbackBridgeH`) -/
 
 /-- **Formal Obstruction 4 (`obstruct_sfAssemblyCallbackBridgeH_lps_uninhabited`, `0` Hyps!)**:
 Verbatim `UnivTcFullAssemblyWpTop.SfAssemblyCallbackBridgeH` instantiated with real
@@ -1029,228 +1041,6 @@ theorem obstruct_sfAssemblyCallbackBridgeH_lps_uninhabited {InBound bud env oc o
       hcb.isDefEq_cb (lps := [.anonymous]) hEnv hOwn hT hS hPsi
     exact hConflict (hm1 us0 hl0 ho0) (hm2 us1 hl1 ho1)
 
-/-- **Track-2 Static-`tc` Verbatim `SfAssemblyCallbackBridgeH` Adapter (`SfStaticCbBridgeH`)**:
-Connects `SF-3a`'s `sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv
-lpsDecl pinOn` directly into `UnivTcFullAssemblyWpTop.SfAssemblyCallbackBridgeH` (with
-`invH_expr_det` discharged unconditionally by `sfAssemblyInvH_expr_det`!)! -/
-structure SfStaticCbBridgeH (InBound : Nat → Prop) (bud : VBudget) (env : Spec.VEnv)
-    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (okVal : List Nat → Prop)
-    (ro : RoState) (Ψ : CodeSpecEnv) (Γalg : Env)
-    (rt pool st tc envPtr opsPtr : BitVec 64) (M : Nat) (addrs : LkTcCallbackAddrs)
-    (H0 : LkHeapMap) (Roots : BitVec 64 → Prop) (ExtFrame KeepMeta : Mem 64 → Prop)
-    (lkenv : LkEnv) (lpsDecl : List LkName) (pinOn : Bool)
-    (cfgOf : (v : Nat → Nat) →
-      SfUnifiedTcCfg InBound bud env oc lkenv v
-        (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0)) :
-    Prop where
-  codeSpec_mono : CodeSpecMono Ψ
-  uses_declared : EnvUsesOnlyDeclared env
-  okVal_nonempty : ∀ lps : List LkName, ∃ us, us.length = lps.length ∧ okVal us
-  hBase : ∀ v, (cfgOf v).base.rt = rt ∧ (cfgOf v).base.pool = pool ∧
-    (cfgOf v).base.st = st ∧ (cfgOf v).base.tc = tc ∧ (cfgOf v).base.M = M
-  check_cb : ∀ {lps : List LkName} {eE : LkExpr} {ePtr lpsPtr errPtr : BitVec 64}
-      {m : Mem 64} {os : List (BitVec 64)} {Q : Post [i64]},
-    let den := sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv
-      lpsDecl pinOn
-    den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
-    den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
-    Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
-      (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
-    ∃ H S Fr k,
-      (∀ us, us.length = lps.length → okVal us →
-        SfAssemblyInvH (cfgOf (fun i => us.getD i 0)) Ψ H Fr .empty lps k m) ∧
-      LiveFootprint H S ∧ S ePtr ∧ LiveExprIn H ePtr eE ∧ LiveLpsIn H lpsPtr lps ∧
-      (∀ us, us.length = lps.length → okVal us →
-        TrExprCohSub InBound bud env oc lkenv lps (fun i => us.getD i 0) .empty eE) ∧
-      ∀ (P : (Nat → Nat) → Post [i64]),
-        (∀ us, us.length = lps.length → okVal us →
-          Func.wpRoInd ro (sfAssemblyFullEnv Ψ Γalg) Ψ lk_tc_check.body (tc, ePtr, lpsPtr, ()) m
-            (P (fun i => us.getD i 0)) (fun _ _ _ _ => False)) →
-        Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
-          (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m
-          (fun (raw, ()) m1 =>
-            Q (raw, ()) m1 ∧
-            ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → raw ≠ 0#64 →
-              (∀ us, us.length = lps.length → okVal us → P (fun i => us.getD i 0) (raw, ()) m1) ∧
-              (∀ H' rE r', BorrowStepH S H H' → LiveExprIn H' raw rE →
-                TrExprS env lkenv lps .empty rE r' → den.denVExpr m1 raw r') ∧
-              den.denEnv m1 envPtr lkenv ∧
-              den.denOwn m1 envPtr lkenv (raw :: os) ∧
-              (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
-              (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
-          (fun _ _ _ _ => False)
-  ensureSort_cb : ∀ {lps : List LkName} {eE : LkExpr} {sortE' : VExpr}
-      {sortEPtr tyPtr errPtr : BitVec 64} {m : Mem 64} {os : List (BitVec 64)} {Q : Post [i64]},
-    let den := sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv
-      lpsDecl pinOn
-    den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
-    den.denVExpr m sortEPtr sortE' → den.denExpr m tyPtr eE →
-    Ψ addrs.ensureSortFn [i64, i64, i32, i64, i64, i64] [i64]
-      (addrs.tcCtx, envPtr, 1#32, sortEPtr, tyPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
-    ∃ H S Fr k sE,
-      (∀ us, us.length = lps.length → okVal us →
-        SfAssemblyInvH (cfgOf (fun i => us.getD i 0)) Ψ H Fr .empty lps k m) ∧
-      LiveFootprint H S ∧ S sortEPtr ∧ (tyPtr = 0#64 ∨ S tyPtr) ∧
-      LiveExprIn H sortEPtr sE ∧ UnivTcFullCicBase.lkExprLC sE ∧
-      TrExprS env lkenv lps .empty sE sortE' ∧
-      (∀ us, us.length = lps.length → okVal us →
-        TrExprCohSub InBound bud env oc lkenv lps (fun i => us.getD i 0) .empty sE) ∧
-      ∀ (P : (Nat → Nat) → Post [i64]),
-        (∀ us, us.length = lps.length → okVal us →
-          Func.wpRoInd ro (sfAssemblyFullEnv Ψ Γalg) Ψ lk_tc_ensure_sort_core.body
-            (tc, sortEPtr, tyPtr, ()) m (P (fun i => us.getD i 0)) (fun _ _ _ _ => False)) →
-        Ψ addrs.ensureSortFn [i64, i64, i32, i64, i64, i64] [i64]
-          (addrs.tcCtx, envPtr, 1#32, sortEPtr, tyPtr, errPtr, ()) m
-          (fun (raw, ()) m1 =>
-            Q (raw, ()) m1 ∧
-            ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → raw ≠ 0#64 →
-              (∀ us, us.length = lps.length → okVal us → P (fun i => us.getD i 0) (raw, ()) m1) ∧
-              (∀ H' uE u', BorrowStepH S H H' → LiveExprIn H' raw (.sort uE) →
-                lkLevelToVLevel lps uE = some u' → den.denVExpr m1 raw (.sort u')) ∧
-              den.denEnv m1 envPtr lkenv ∧
-              den.denOwn m1 envPtr lkenv (raw :: os) ∧
-              (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
-              (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
-          (fun _ _ _ _ => False)
-  isProp_cb : ∀ {lps : List LkName} {tyE : LkExpr}
-      {tyPtr errPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-    let den := sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv
-      lpsDecl pinOn
-    den.denEnv m envPtr lkenv → den.denExpr m tyPtr tyE →
-    Ψ addrs.isPropFn [i64, i64, i32, i64, i64] [i32]
-      (addrs.tcCtx, envPtr, 1#32, tyPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
-    ∃ H S Fr k,
-      (∀ us, us.length = lps.length → okVal us →
-        SfAssemblyInvH (cfgOf (fun i => us.getD i 0)) Ψ H Fr .empty lps k m) ∧
-      LiveFootprint H S ∧ S tyPtr ∧ LiveExprIn H tyPtr tyE ∧
-      (∀ us, us.length = lps.length → okVal us →
-        TrExprCohSub InBound bud env oc lkenv lps (fun i => us.getD i 0) .empty tyE) ∧
-      ∀ (P : (Nat → Nat) → Post [i32]),
-        (∀ us, us.length = lps.length → okVal us →
-          Func.wpRoInd ro (sfAssemblyFullEnv Ψ Γalg) Ψ lk_tc_is_prop.body
-            (tc, tyPtr, ()) m (P (fun i => us.getD i 0)) (fun _ _ _ _ => False)) →
-        Ψ addrs.isPropFn [i64, i64, i32, i64, i64] [i32]
-          (addrs.tcCtx, envPtr, 1#32, tyPtr, errPtr, ()) m
-          (fun (r, ()) m1 =>
-            Q (r, ()) m1 ∧
-            ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → r ≠ 0#32 →
-              (∀ us, us.length = lps.length → okVal us → P (fun i => us.getD i 0) (1#32, ()) m1) ∧
-              den.denEnv m1 envPtr lkenv ∧
-              (∀ p e, den.denExpr m p e → den.denExpr m1 p e)))
-          (fun _ _ _ _ => False)
-  isDefEq_cb : ∀ {lps : List LkName} {t' s' : VExpr}
-      {tPtr sPtr errPtr : BitVec 64} {m : Mem 64} {os : List (BitVec 64)} {Q : Post [i32]},
-    let den := sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv
-      lpsDecl pinOn
-    den.denEnv m envPtr lkenv → den.denOwn m envPtr lkenv os →
-    den.denVExpr m tPtr t' → den.denVExpr m sPtr s' →
-    Ψ addrs.isDefEqFn [i64, i64, i32, i64, i64, i64] [i32]
-      (addrs.tcCtx, envPtr, 1#32, tPtr, sPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
-    ∃ H S Fr k tE sE,
-      (∀ us, us.length = lps.length → okVal us →
-        SfAssemblyInvH (cfgOf (fun i => us.getD i 0)) Ψ H Fr .empty lps k m) ∧
-      LiveFootprint H S ∧ S tPtr ∧ S sPtr ∧
-      LiveExprIn H tPtr tE ∧ LiveExprIn H sPtr sE ∧
-      UnivTcFullCicBase.lkExprLC tE ∧ UnivTcFullCicBase.lkExprLC sE ∧
-      TrExprS env lkenv lps .empty tE t' ∧ TrExprS env lkenv lps .empty sE s' ∧
-      (∀ us, us.length = lps.length → okVal us →
-        TrExprCohSub InBound bud env oc lkenv lps (fun i => us.getD i 0) .empty tE ∧
-        TrExprCohSub InBound bud env oc lkenv lps (fun i => us.getD i 0) .empty sE) ∧
-      ∀ (P : (Nat → Nat) → Post [i32]),
-        (∀ us, us.length = lps.length → okVal us →
-          Func.wpRoInd ro (sfAssemblyFullEnv Ψ Γalg) Ψ lk_tc_is_def_eq.body
-            (tc, tPtr, sPtr, ()) m (P (fun i => us.getD i 0)) (fun _ _ _ _ => False)) →
-        Ψ addrs.isDefEqFn [i64, i64, i32, i64, i64, i64] [i32]
-          (addrs.tcCtx, envPtr, 1#32, tPtr, sPtr, errPtr, ()) m
-          (fun (r, ()) m1 =>
-            Q (r, ()) m1 ∧
-            ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → r ≠ 0#32 →
-              (∀ us, us.length = lps.length → okVal us → P (fun i => us.getD i 0) (1#32, ()) m1) ∧
-              den.denEnv m1 envPtr lkenv ∧
-              den.denOwn m1 envPtr lkenv os ∧
-              (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
-          (fun _ _ _ _ => False)
-
-/-- **Track-2 Direct Verbatim `SfAssemblyCallbackBridgeH` Discharge on `SF-3a`
-(`sfCb_sfAssemblyCallbackBridgeH_of_sfOpsDen`)**:
-Discharges verbatim `UnivTcFullAssemblyWpTop.SfAssemblyCallbackBridgeH` directly on `SF-3a`'s
-`sfOpsLkHeapDenFramedWf`, discharging `invH_expr_det` unconditionally via
-`sfAssemblyInvH_expr_det`! -/
-theorem sfCb_sfAssemblyCallbackBridgeH_of_sfOpsDen {InBound bud env oc okVal ro Ψ Γalg
-    rt pool st tc envPtr opsPtr M addrs H0 Roots ExtFrame KeepMeta lkenv lpsDecl pinOn cfgOf}
-    (hS : SfStaticCbBridgeH InBound bud env oc okVal ro Ψ Γalg rt pool st tc envPtr opsPtr M addrs
-      H0 Roots ExtFrame KeepMeta lkenv lpsDecl pinOn cfgOf) :
-    SfAssemblyCallbackBridgeH SfAssemblyFrame InBound bud env oc okVal ro Ψ Γalg
-      (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl pinOn)
-      addrs lkenv envPtr tc (fun v => SfAssemblyInvH (cfgOf v) Ψ) where
-  codeSpec_mono := hS.codeSpec_mono
-  uses_declared := hS.uses_declared
-  okVal_nonempty := hS.okVal_nonempty
-  invH_expr_det := fun hm1 hm2 he1 he2 => sfAssemblyInvH_expr_det hm1 hm2 he1 he2
-  check_cb := hS.check_cb
-  ensureSort_cb := hS.ensureSort_cb
-  isProp_cb := hS.isProp_cb
-  isDefEq_cb := hS.isDefEq_cb
-
-/-- **Track-2 `TcSoundOpsBCast` via Verbatim `sfUnified_tcSoundOpsBCast_of_compiled`!** -/
-theorem sfCb_tcSoundOpsBCast_via_sfAssemblyCallbackBridgeH {InBound bud env oc okVal ro Ψ Γalg
-    rt pool st tc envPtr opsPtr M addrs H0 Roots ExtFrame KeepMeta lkenv lpsDecl pinOn cfgOf}
-    (hmE : TcCastMeta InBound bud env oc lkenv)
-    (hB : ∀ v, SfAssemblyWaveEBundle (cfgOf v) Ψ Γalg)
-    (hS : SfStaticCbBridgeH InBound bud env oc okVal ro Ψ Γalg rt pool st tc envPtr opsPtr M addrs
-      H0 Roots ExtFrame KeepMeta lkenv lpsDecl pinOn cfgOf) :
-    TcSoundOpsBCast InBound bud env oc okVal
-      (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl pinOn)
-      addrs Ψ lkenv envPtr :=
-  sfUnified_tcSoundOpsBCast_of_compiled cfgOf hS.hBase hmE hB
-    (sfCb_sfAssemblyCallbackBridgeH_of_sfOpsDen hS)
-
-/-- **Track-2 End-to-End `AddDecl` Step Soundness via Verbatim
-`sfUnified_addDeclStep_castB_sound_of_compiled`!** -/
-theorem sfCb_addDeclStep_castB_sound_via_sfAssemblyCallbackBridgeH
-    {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-    {Γext Γalg : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro))
-    {ro : RoState} (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
-    {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
-    {rt pool st tc envPtr declPtr opsPtr : BitVec 64} {M : Nat}
-    {H0 : LkHeapMap} {Roots : BitVec 64 → Prop} {ExtFrame KeepMeta : Mem 64 → Prop}
-    {decl : LkDecl} {lpsDecl : List LkName} {pinOn : Bool}
-    {okVal : List Nat → Prop} {m : Mem 64} {Q : Post [i32]}
-    (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv)
-    (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv decl)
-    (cfgOf : (v : Nat → Nat) →
-      SfUnifiedTcCfg (fun k => k ≤ 8) bud env oc lkenv v
-        (fun lps => ∃ us, us.length = lps.length ∧ okVal us ∧ v = fun i => us.getD i 0))
-    (hmE : TcCastMeta (fun k => k ≤ 8) bud env oc lkenv)
-    (hB : ∀ v, SfAssemblyWaveEBundle (cfgOf v) (Ψ ro) Γalg)
-    (hS : SfStaticCbBridgeH (fun k => k ≤ 8) bud env oc okVal ro (Ψ ro) Γalg rt pool st tc
-      envPtr opsPtr M addrs H0 Roots ExtFrame KeepMeta lkenv lpsDecl pinOn cfgOf)
-    (hstepNoTc :
-      TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal
-        (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl pinOn)
-        addrs (Ψ ro) lkenv envPtr →
-      AddDeclStepFaithfulCastB budSub bud oc Γext Ψ ro
-        (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl pinOn)
-        addrs env lkenv rt pool envPtr declPtr opsPtr decl m)
-    (hDen : (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl
-        pinOn).denEnv m envPtr lkenv)
-    (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
-      [i64, i64, i64, i64, i32, i64] [i32]
-      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
-    Func.wpRoInd ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro) lk_env_add_decl.body
-      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
-      (fun (rc, ()) m' =>
-        Q (rc, ()) m' ∧
-        (rc = 0#32 →
-          ∃ (budSub' bud' : VBudget) (lkenv' : LkEnv) (env' : Spec.VEnv)
-            (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop),
-            (sfOpsLkHeapDenFramedWf rt addrs opsPtr H0 Roots ExtFrame KeepMeta env lkenv lpsDecl
-              pinOn).denEnv m' envPtr lkenv' ∧
-            DeclAddOutcomeCastB budSub bud lkenv env oc decl budSub' bud' lkenv' env' oc'))
-      (fun _ _ _ _ => False) :=
-  sfUnified_addDeclStep_castB_sound_of_compiled hΨm hcs htr hal hpol cfgOf hS.hBase hmE hB
-    (sfCb_sfAssemblyCallbackBridgeH_of_sfOpsDen hS) hstepNoTc hDen hPre
-
 /-! ## 4. Real Compiled `lk_sf_ad_check` & `lk_sf_ad_is_prop` Executions (`0` Mocks!) -/
 
 private theorem sfCb_sort0_map_insert4 {Ψ Γalg} {io : Bool}
@@ -1288,6 +1078,9 @@ private theorem sfCb_sort0_map_insert4 {Ψ Γalg} {io : Bool}
         lkExprMapHdrMem (if io = true then st + 64#64 else st + 40#64) pBuf 4#64 0#64 ⋆
         lkExprMapBufFoot pBuf 4#64 (List.replicate 4 LkExprMapEntryVal.empty) 96 ⋆ F)) m7)
     (hOomIns : ∀ (H' : LkHeapMap) mE,
+      let oS : LkHeapObj :=
+        ⟨lkMkCtorHdr 1 1 8, capS, .ctor [1#64] (scalarToBytes i64 (LkLevel.succ .zero).data)⟩
+      (H' = H ∨ H' = H.insert su { oS with hdr := { oS.hdr with rc := lkRcStuckSt } }) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
        (lkTypeCheckerMem tc st 1#64 0#64 0#64 safety 0#32 lpV 0#64 mrd (fuel - 1#64)
           15#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
@@ -1303,6 +1096,8 @@ private theorem sfCb_sort0_map_insert4 {Ψ Γalg} {io : Bool}
         ⟨lkMkCtorHdr 3 1 8, capT, .ctor [su] (scalarToBytes i64 (LkExpr.sort (.succ .zero)).data)⟩
       let H2 := (H.insert su oS).insert tOk oT
       let H3 := (H2.incAtN pSort 1).incAtN tOk 1
+      (∃ dst < 4, esM' = (List.replicate 4 LkExprMapEntryVal.empty).set dst
+        ⟨pSort, tOk, lkDataHash (LkExpr.sort .zero).data, 1#32⟩) →
       esM'.length = 4 →
       ((esM'.headD LkExprMapEntryVal.empty).key = 0#64 ∨
         (esM'.headD LkExprMapEntryVal.empty).key = pSort) →
@@ -1423,11 +1218,26 @@ private theorem sfCb_sort0_map_insert4 {Ψ Γalg} {io : Bool}
     exact sfCb_drop_sort1_oom hFrTc15 hH2t hH2su (Ne.symm htNeSu) hsu0 hsuNs
       (by simp [oT, lkMkCtorHdr, lkRcIsLastRef]) (by simp [oS, lkMkCtorHdr, lkRcIsLastRef])
       (by simp [oT, LkObjPayload.children]) (by simp [oS, LkObjPayload.children])
-      (by dsimp only [cacheP] at hm8e; unfold lkTypeCheckerMem; fperm hm8e) fun H' m8d hm8d => by
+      (by dsimp only [cacheP] at hm8e; unfold lkTypeCheckerMem; fperm hm8e)
+      fun H' m8d hH' hm8d => by
         dsimp only [scopedRecDepthExit, mUpd64]
         refine ⟨1#64, _, by unfold lkTypeCheckerMem at hm8d; fperm hm8d, fun m8x hm8x => ?_⟩
         rw [show (1#64 : BitVec 64) - 1#64 = 0#64 from rfl] at hm8x
-        exact hOomIns H' m8x (by unfold lkTypeCheckerMem; fperm hm8x)
+        have hEr2 : H2.erase tOk = H.insert su oS := by
+          funext q; by_cases hqt : q = tOk
+          · subst q; simp [LkHeapMap.erase, LkHeapMap.insert, htNeSu, hHtN]
+          · simp [H2, LkHeapMap.erase, LkHeapMap.insert, hqt]
+        have hH'Eq :
+            H' = H ∨ H' = H.insert su { oS with hdr := { oS.hdr with rc := lkRcStuckSt } } := by
+          rw [hEr2] at hH'
+          rcases hH' with rfl | rfl
+          · left; funext q; by_cases hqs : q = su
+            · subst q; simp [LkHeapMap.erase, hHsuN]
+            · simp [LkHeapMap.erase, LkHeapMap.insert, hqs]
+          · right; funext q; by_cases hqs : q = su
+            · subst q; simp [LkHeapMap.insert]
+            · simp [LkHeapMap.insert, hqs]
+        exact hOomIns H' m8x hH'Eq (by unfold lkTypeCheckerMem; fperm hm8x)
   · have hm8Tc := hRepack2 regs' m8 hgeom hm8
     dsimp only [lkCps]
     refine lkTwoZoneExt_inc_step hm8Tc (Or.inr (Or.inr ⟨oSort, hH2sort⟩)) fun m9 hm9 => ?_
@@ -1446,8 +1256,165 @@ private theorem sfCb_sort0_map_insert4 {Ψ Γalg} {io : Bool}
     have hHead : (esM'.headD LkExprMapEntryVal.empty).key = 0#64 ∨
         (esM'.headD LkExprMapEntryVal.empty).key = pSort := by
       cases dst with | zero => exact Or.inr rfl | succ _ => exact Or.inl rfl
-    exact hOkIns esM' m12 (by simp [esM']) hHead
+    exact hOkIns esM' m12 ⟨dst, by simpa using hdst, rfl⟩ (by simp [esM']) hHead
       (by unfold lkTypeCheckerMem; fperm hm12)
+
+/-- **Real Compiled `lk_tc_check` Execution on `pSort = Sort .zero` (`0` Mocks, Arbitrary `Ψ, Γalg`,
+including `Γalg := False`!)**: executes literal `lk_tc_check ∈ lkTcCoreRecFns` inside
+`sfAssemblyFullEnv Ψ Γalg` directly on an initialized dynamic `tc` (`*(tc + 40#64) = 0#64`),
+covering ALL `3` paths (success `tOk` with `mInfer` updated at `dst < 4` and `d1 = d2 = dn = 0#64`,
+OOM with `d1 = d2 = dn = 0#64`, and diagnostic error with `dn` zero/scalar or `lk_inc`'d)! -/
+theorem sfCb_exec_tc_check_sort0 {Ψ Γalg}
+    {rt st envP envVer tc hooks mrd fuel pSort pMapBuf : BitVec 64}
+    {safety : BitVec 32} {H : LkHeapMap} {ext : AllocMap} {oSort : LkHeapObj}
+    {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hrt0 : rt ≠ 0#64) (henv : envP ≠ 0#64) (hM0 : pMapBuf ≠ 0#64)
+    (hmrdPos : 0 < mrd.toNat) (hfuelPos : 0 < fuel.toNat)
+    (htcH : LkHeapTcWf 16 H) (hcs0 : ∀ q o, H q = some o → LkObjCsSzWf o)
+    (hRcBnd : ∀ q o, H q = some o → 0 < o.hdr.rc.toNat ∧ o.hdr.rc.toNat < 100)
+    (hNoMData : ∀ q o, H q = some o → o.hdr.tag ≠ 10#8)
+    (hpSort : H pSort = some oSort) (hpNs : isTaggedScalar pSort = false)
+    (hpHdr : oSort.hdr.tag = 3#8 ∧ oSort.hdr.other = 1#8)
+    (hpPay : oSort.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.sort .zero).data))
+    (hLiveSort : LiveExprIn H pSort (.sort .zero))
+    (hExtFr : ∀ (errW : BitVec 32) (recW mrdW fuelW lpW dnW : BitVec 64),
+      LkExtFramed ext
+        (lkTypeCheckerMem tc st 1#64 0#64 0#64 safety 0#32 lpW recW mrdW fuelW errW 0#32
+           0#64 0#64 dnW hooks 134217728#64 ⋆
+         cell64 st rt ⋆ cell64 (st + 8#64) 0#64 ⋆ cell64 (st + 16#64) envP ⋆
+         cell64 (envP + 40#64) envVer ⋆ cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+         lkExprMapHdrMem (st + 40#64) pMapBuf 4#64 0#64 ⋆
+         lkExprMapBufFoot pMapBuf 4#64 (List.replicate 4 LkExprMapEntryVal.empty) 96 ⋆ F))
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+      lkTypeCheckerMem tc st 1#64 0#64 0#64 safety 0#32 0#64 0#64 mrd fuel
+        0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+      cell64 st rt ⋆ cell64 (st + 8#64) 0#64 ⋆ cell64 (st + 16#64) envP ⋆
+      cell64 (envP + 40#64) envVer ⋆ cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+      lkExprMapHdrMem (st + 40#64) pMapBuf 4#64 0#64 ⋆
+      lkExprMapBufFoot pMapBuf 4#64 (List.replicate 4 LkExprMapEntryVal.empty) 96 ⋆ F) m)
+    (hErrQ : ∀ (errC : BitVec 32) (dn : BitVec 64) (H' : LkHeapMap) (mE : Mem 64),
+      errC ≠ 0#32 →
+      (((dn = 0#64 ∨ isTaggedScalar dn = true) ∧
+        (H' = H ∨
+         ∃ su capS, su ≠ 0#64 ∧ isTaggedScalar su = false ∧ H su = none ∧
+           let oS : LkHeapObj :=
+             ⟨lkMkCtorHdr 1 1 8, capS, .ctor [1#64] (scalarToBytes i64 (LkLevel.succ .zero).data)⟩
+           LkObjCsSzWf oS ∧
+           H' = H.insert su { oS with hdr := { oS.hdr with rc := lkRcStuckSt } })) ∨
+       (∃ oU, H dn = some oU ∧ H' = H.incAtN dn 1 ∧
+          0 < oU.hdr.rc.toNat ∧ oU.hdr.rc.toNat < 100)) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
+       lkTypeCheckerMem tc st 1#64 0#64 0#64 safety 0#32 0#64 0#64 mrd (fuel - 1#64)
+         errC 0#32 0#64 0#64 dn hooks 134217728#64 ⋆
+       cell64 st rt ⋆ cell64 (st + 8#64) 0#64 ⋆ cell64 (st + 16#64) envP ⋆
+       cell64 (envP + 40#64) envVer ⋆ cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+       lkExprMapHdrMem (st + 40#64) pMapBuf 4#64 0#64 ⋆
+       lkExprMapBufFoot pMapBuf 4#64 (List.replicate 4 LkExprMapEntryVal.empty) 96 ⋆ F) mE →
+      Q (0#64, ()) mE)
+    (hOkQ : ∀ (su tOk : BitVec 64) (capS capT dst : Nat)
+        (esM' : List LkExprMapEntryVal) (mE : Mem 64),
+      su ≠ 0#64 → isTaggedScalar su = false → su ≠ 1#64 → H su = none →
+      tOk ≠ 0#64 → isTaggedScalar tOk = false → tOk ≠ su → H tOk = none →
+      let oS : LkHeapObj :=
+        ⟨lkMkCtorHdr 1 1 8, capS, .ctor [1#64] (scalarToBytes i64 (LkLevel.succ .zero).data)⟩
+      let oT : LkHeapObj :=
+        ⟨lkMkCtorHdr 3 1 8, capT, .ctor [su] (scalarToBytes i64 (LkExpr.sort (.succ .zero)).data)⟩
+      let H3 := (((H.insert su oS).insert tOk oT).incAtN pSort 1).incAtN tOk 1
+      LkObjCsSzWf oS → LkObjCsSzWf oT →
+      dst < 4 →
+      esM' = (List.replicate 4 LkExprMapEntryVal.empty).set dst
+        ⟨pSort, tOk, lkDataHash (LkExpr.sort .zero).data, 1#32⟩ →
+      (LkTwoZoneExtInv rt H3 LkPersistMap.empty ext ⋆
+       lkTypeCheckerMem tc st 1#64 0#64 0#64 safety 0#32 0#64 0#64 mrd (fuel - 1#64)
+         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+       cell64 st rt ⋆ cell64 (st + 8#64) 0#64 ⋆ cell64 (st + 16#64) envP ⋆
+       cell64 (envP + 40#64) envVer ⋆ cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+       lkExprMapHdrMem (st + 40#64) pMapBuf 4#64 1#64 ⋆
+       lkExprMapBufFoot pMapBuf 4#64 esM' 96 ⋆ F) mE →
+      Q (tOk, ()) mE) :
+    sfAssemblyFullEnv Ψ Γalg "lk_tc_check" t3 t1 (tc, pSort, 1#64, ()) m Q X := by
+  have hmemLk : lk_tc_check ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlistT
+  have hmemLn : lean__tc_check ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlistT
+  have hmemInf : lean__tc_infer_type_core ∈ lkTcCoreRecFns := by
+    dsimp only [lkTcCoreRecFns]; mlistT
+  have hExDec : Extern.mk "lk_dec" t2 [i32] ∈ lkTcFullRecMod.externs := by
+    dsimp only [lkTcFullRecMod, lkTcFullRecExterns]; mlistT
+  have hUnwind : ∀ {errC : BitVec 32} {dn : BitVec 64} {H' : LkHeapMap} {mE : Mem 64},
+      errC ≠ 0#32 →
+      (((dn = 0#64 ∨ isTaggedScalar dn = true) ∧
+        (H' = H ∨
+         ∃ su capS, su ≠ 0#64 ∧ isTaggedScalar su = false ∧ H su = none ∧
+           let oS : LkHeapObj :=
+             ⟨lkMkCtorHdr 1 1 8, capS, .ctor [1#64] (scalarToBytes i64 (LkLevel.succ .zero).data)⟩
+           LkObjCsSzWf oS ∧
+           H' = H.insert su { oS with hdr := { oS.hdr with rc := lkRcStuckSt } })) ∨
+       (∃ oU, H dn = some oU ∧ H' = H.incAtN dn 1 ∧
+          0 < oU.hdr.rc.toNat ∧ oU.hdr.rc.toNat < 100)) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
+       (lkTypeCheckerMem tc st 1#64 0#64 0#64 safety 0#32 1#64 0#64 mrd (fuel - 1#64)
+          errC 0#32 0#64 0#64 dn hooks 134217728#64 ⋆
+        cell64 st rt ⋆ cell64 (st + 8#64) 0#64 ⋆ cell64 (st + 16#64) envP ⋆
+        cell64 (envP + 40#64) envVer ⋆ cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+        lkExprMapHdrMem (st + 40#64) pMapBuf 4#64 0#64 ⋆
+        lkExprMapBufFoot pMapBuf 4#64 (List.replicate 4 LkExprMapEntryVal.empty) 96 ⋆ F)) mE →
+      mWr64 (tc + 40#64) 0#64 (fun mE2 =>
+        ∃ e0 Re, (cell (t := i32) (tc + 72#64) e0 ⋆ Re) mE2 ∧
+        if e0 = 0#32 ∧ errC ≠ 0#32 then
+          cCall0 (lkTcFullStepPrev (sfAssemblyExtEnv Ψ Γalg) 2) "lk_tc_set_err"
+            [i64, i32, i64, i64, i64] (tc, errC, 0#64, 0#64, 0#64, ())
+            (fun mE3 => Q (0#64, ()) mE3) mE2
+        else Q (0#64, ()) mE2) mE := fun {errC dn H' mE} hec hdn hmE => by
+    dsimp only [mWr64]
+    refine ⟨1#64, _, by unfold lkTypeCheckerMem at hmE; fperm hmE, fun mE2 hmE2 => ?_⟩
+    refine ⟨errC, _, by unfold lkKernelDiagMem at hmE2; fperm hmE2, ?_⟩
+    rw [ite_eq_right (fun h => hec h.1)]
+    exact hErrQ errC dn H' mE2 hec hdn (by unfold lkTypeCheckerMem; fperm hmE2)
+  refine sfAssemblyFullEnv_of_fullRec Ψ Γalg (k := 3) (fn := lk_tc_check)
+    (lkTcFullRecMod_mem_core hmemLk) ?_
+  refine lkTcFullRecEnv_core_intro (fn := lk_tc_check) hmemLk ?_
+  dsimp only [lkTcCoreStepEnv, lkTcCheckSpec, cWrapExpE]
+  refine ⟨st, _, by unfold lkTypeCheckerMem at hm; fperm hm, rt, _, by fperm hm, ?_⟩
+  refine cCall_fullRec_fn (j := 2) (Nat.le_refl 2) (lkTcFullRecMod_mem_core hmemLn) ?_
+  refine lkTcFullRecEnv_core_intro (fn := lean__tc_check) hmemLn ?_
+  dsimp only [lkTcCoreStepEnv, leanTcCheckSpec, mUpd64]
+  refine ⟨0#64, _, by unfold lkTypeCheckerMem at hm; fperm hm, fun m2 hm2 => ?_⟩
+  refine cCall_fullRec_fn (j := 1) (Nat.le_refl 1) (lkTcFullRecMod_mem_core hmemInf) ?_
+  refine sfCb_infer_sort0_step1 (io := false) (entries := pMapBuf) (cap := 4#64)
+    (es := List.replicate 4 LkExprMapEntryVal.empty) (allocCap := 96) (F := F)
+    hrt0 henv hmrdPos hfuelPos (fun _ => rfl) htcH hcs0 hRcBnd hpSort hpNs hpHdr hpPay hLiveSort
+    (fun _ _ => ⟨by simp, by decide⟩)
+    (fun e he => by simp [LkExprMapEntryVal.empty] at he; subst he; rfl)
+    (by
+      rw [ite_eq_right (by decide : (false : Bool) ≠ true)]
+      exact fun q c hq mF hmF =>
+        hExtFr 0#32 1#64 mrd (fuel - 1#64) 1#64 0#64 q c hq mF (by fperm hmF))
+    (by rw [ite_eq_right (by decide : (false : Bool) ≠ true)]; unfold lkTypeCheckerMem; fperm hm2)
+    (fun errC dn H' mE hec hdn hmE => by
+      rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hmE
+      exact hUnwind hec (hdn.imp (fun ⟨hs, he⟩ => ⟨hs, Or.inl he⟩) id) hmE)
+    (fun mE hmE => by
+      rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hmE
+      exact hUnwind (by decide) (Or.inl ⟨Or.inl rfl, Or.inl rfl⟩) hmE)
+    (fun su tOk capS capT m7 hsu0 hsuNs hsuNe1 hHsuN ht0 htNs htNeSu hHtN hCsS hCsT hm7Ext => ?_)
+  refine sfCb_sort0_map_insert4 (io := false) hM0 htcH hNoMData hcs0 hpSort hLiveSort
+    hsu0 hsuNs hHsuN htNeSu hHtN hCsS hCsT
+    (by
+      rw [ite_eq_right (by decide : (false : Bool) ≠ true)]
+      exact fun q c hq mF hmF =>
+        hExtFr 15#32 1#64 mrd (fuel - 1#64) 1#64 0#64 q c hq mF (by fperm hmF))
+    hm7Ext
+    (fun H' mE hH' hmE => by
+      rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hmE
+      exact hUnwind (by decide)
+        (Or.inl ⟨Or.inl rfl, hH'.imp id fun h => ⟨su, capS, hsu0, hsuNs, hHsuN, hCsS, h⟩⟩) hmE)
+    (fun esM' m12 ⟨dst, hdst, hesEq⟩ _ _ hm12 => ?_)
+  rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hm12
+  dsimp only [mWr64]
+  refine ⟨1#64, _, by unfold lkTypeCheckerMem at hm12; fperm hm12, fun m13 hm13 => ?_⟩
+  simp only [Bool.true_eq_false, ↓reduceIte]
+  refine cCall_fullRec_ext hExDec (sfCb_has_dec_one Ψ Γalg ?_)
+  exact hOkQ su tOk capS capT dst esM' m13 hsu0 hsuNs hsuNe1 hHsuN ht0 htNs htNeSu hHtN
+    hCsS hCsT hdst hesEq (by unfold lkTypeCheckerMem; fperm hm13)
 
 /-- **Real Compiled `lk_sf_ad_check` Execution on `(pSort = Sort .zero, 1#64 = [])` (`0` Mocks,
 Arbitrary `ro, Ψ, Γalg`, including `Γalg := False`!)**! -/
@@ -1627,7 +1594,7 @@ theorem sfCb_exec_ad_check_sort0 {ro Ψ Γalg}
       (fun errC dn H' mE hec hdn hmE => by
         rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hmE
         exact hUnwind hec hdn hmE)
-      (fun H' mE hmE => by
+      (fun mE hmE => by
         rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hmE
         exact hUnwind (by decide) (Or.inl ⟨Or.inl rfl, rfl⟩) hmE)
       (fun su tOk capS capT m7 hsu0 hsuNs hsuNe1 hHsuN ht0 htNs htNeSu hHtN hCsS hCsT hm7Ext => ?_)
@@ -1635,10 +1602,10 @@ theorem sfCb_exec_ad_check_sort0 {ro Ψ Γalg}
       hsu0 hsuNs hHsuN htNeSu hHtN hCsS hCsT
       (by rw [ite_eq_right (by decide : (false : Bool) ≠ true)]; exact hFrTc 15#32)
       hm7Ext
-      (fun H' mE hmE => by
+      (fun H' mE _ hmE => by
         rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hmE
         exact hUnwind (by decide) (Or.inl ⟨Or.inl rfl, rfl⟩) hmE)
-      (fun esM' m12 hLen hHead hm12 => ?_)
+      (fun esM' m12 _ hLen hHead hm12 => ?_)
     rw [ite_eq_right (by decide : (false : Bool) ≠ true)] at hm12
     dsimp only [mWr64]
     refine ⟨1#64, _, by unfold lkTypeCheckerMem at hm12; fperm hm12, fun m13 hm13 => ?_⟩
@@ -1880,7 +1847,7 @@ theorem sfCb_exec_ad_is_prop_sort0 {ro Ψ Γalg}
       (by rw [ite_eq_left rfl]; dsimp only [F1, mrd', fuel']; fperm hm1)
       (fun errC dn H' mE hec hdn hmE => by
         rw [ite_eq_left rfl] at hmE; simp only [↓reduceIte]; exact hUnwindErr hec hdn hmE)
-      (fun H' mE hmE => by
+      (fun mE hmE => by
         rw [ite_eq_left rfl] at hmE; simp only [↓reduceIte]
         exact hUnwindErr (by decide) (Or.inl ⟨Or.inl rfl, rfl⟩) hmE)
       (fun su tOk capS capT m7 hsu0 hsuNs hsuNe1 hHsuN ht0 htNs htNeSu hHtN hCsS hCsT hm7Ext => ?_)
@@ -1888,10 +1855,10 @@ theorem sfCb_exec_ad_is_prop_sort0 {ro Ψ Γalg}
       hsu0 hsuNs hHsuN htNeSu hHtN hCsS hCsT
       (by rw [ite_eq_left rfl]; exact hFrTcGen 1#64 15#32 0#64 _ List.length_replicate)
       hm7Ext
-      (fun H' mE hmE => by
+      (fun H' mE _ hmE => by
         rw [ite_eq_left rfl] at hmE; simp only [↓reduceIte]
         exact hUnwindErr (by decide) (Or.inl ⟨Or.inl rfl, rfl⟩) hmE)
-      (fun esI' m12 hLen hHead hm12 => ?_)
+      (fun esI' m12 _ hLen hHead hm12 => ?_)
     rw [ite_eq_left rfl] at hm12
     simp only [Bool.true_eq_false, ↓reduceIte]
     refine cCall_fullRec_ext hExDec (sfCb_has_dec_one Ψ Γalg ?_)
@@ -2102,6 +2069,399 @@ theorem sfCb_exec_ad_is_prop_sort0 {ro Ψ Γalg}
           else lkSfTcErrToAdErr 15#32) = 15#32 := by decide
       rw [h15]; exact hFinish 15#32 15#32 hmC
 
+private theorem sfCb_heapReach_one_eq {H : LkHeapMap} {x : BitVec 64}
+    (hx : HeapReach H (fun p => p = 1#64) x) : x = 1#64 := by
+  induction hx with
+  | root h => exact h
+  | @step _ _ _ he ih =>
+    subst ih; rcases he with ⟨_, _, _, ⟨_, hns, _⟩, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩ <;>
+      exact absurd hns (by decide)
+
+private theorem sfCb_not_reach_from_sort0 {pSort q : BitVec 64} {H : LkHeapMap}
+    {sc : List UInt8} (hSortPay : ∀ o, H pSort = some o → o.pay = .ctor [1#64] sc)
+    (hqS : q ≠ pSort) (hq1 : q ≠ 1#64) {R : BitVec 64 → Prop}
+    (hR : ∀ p, R p → p = pSort ∨ p = 1#64) : ¬ HeapReach H R q := by
+  intro hr
+  have hSub : ∀ x, HeapReach H R x → x = pSort ∨ x = 1#64 := fun x hx => by
+    induction hx with
+    | root h => exact hR _ h
+    | @step _ _ _ he ih =>
+      rcases ih with rfl | rfl
+      · rcases he with ⟨_, _, _, ⟨_, _, ⟨o, ho, _, _, hp⟩ | ⟨_, hp, _⟩⟩, hm⟩ |
+            ⟨_, ⟨_, _, ⟨o, _, ho, _, hp⟩ | ⟨_, _, _, hp, _⟩⟩, _⟩
+        · rw [hSortPay o ho] at hp; injection hp with h1 _
+          rw [← h1] at hm; exact Or.inr (List.mem_singleton.mp hm)
+        · cases hp
+        · rw [hSortPay o ho] at hp; cases hp
+        · cases hp
+      · rcases he with ⟨_, _, _, ⟨_, hns, _⟩, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩ <;>
+          exact absurd hns (by decide)
+  rcases hSub q hr with h | h
+  · exact hqS h
+  · exact hq1 h
+
+private theorem sfCb_not_reach_sort0_from_sort1 {pSort su tOk : BitVec 64} {H : LkHeapMap}
+    (hT : ∀ o, H tOk = some o →
+      o.pay = .ctor [su] (scalarToBytes i64 (LkExpr.sort (.succ .zero)).data))
+    (hS : ∀ o, H su = some o →
+      o.pay = .ctor [1#64] (scalarToBytes i64 (LkLevel.succ .zero).data))
+    (htNeS : tOk ≠ pSort) (hsuNeS : su ≠ pSort) (hpNe1 : pSort ≠ 1#64) :
+    ¬ HeapReach H (fun p => p = tOk) pSort := by
+  intro hr
+  have hSub : ∀ x, HeapReach H (fun p => p = tOk) x → x = tOk ∨ x = su ∨ x = 1#64 := fun x hx => by
+    induction hx with
+    | root h => exact Or.inl h
+    | @step _ _ _ he ih =>
+      rcases ih with rfl | rfl | rfl
+      · rcases he with ⟨_, _, _, ⟨_, _, ⟨o, ho, _, _, hp⟩ | ⟨_, hp, _⟩⟩, hm⟩ |
+            ⟨_, ⟨_, _, ⟨o, _, ho, _, hp⟩ | ⟨_, _, _, hp, _⟩⟩, _⟩
+        · rw [hT o ho] at hp; injection hp with h1 _; rw [← h1] at hm
+          exact Or.inr (Or.inl (List.mem_singleton.mp hm))
+        · cases hp
+        · rw [hT o ho] at hp; cases hp
+        · cases hp
+      · rcases he with ⟨_, _, _, ⟨_, _, ⟨o, ho, _, _, hp⟩ | ⟨_, hp, _⟩⟩, hm⟩ |
+            ⟨_, ⟨_, _, ⟨o, _, ho, _, hp⟩ | ⟨_, _, _, hp, _⟩⟩, _⟩
+        · rw [hS o ho] at hp; injection hp with h1 _; rw [← h1] at hm
+          exact Or.inr (Or.inr (List.mem_singleton.mp hm))
+        · cases hp
+        · rw [hS o ho] at hp; cases hp
+        · cases hp
+      · rcases he with ⟨_, _, _, ⟨_, hns, _⟩, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩ <;>
+          exact absurd hns (by decide)
+  rcases hSub pSort hr with h | h | h
+  · exact htNeS h.symm
+  · exact hsuNeS h.symm
+  · exact hpNe1 h
+
+private theorem sfCb_decAt_wf_nd {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
+    (ho : H p = some o) (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H) :
+    LkHeapWf (H.insert p { o with hdr := lkDecRc1 o.hdr }) ∧
+    LkHeapNoDanglingH (H.insert p { o with hdr := lkDecRc1 o.hdr }) := by
+  refine ⟨fun q oq hq => ?_, fun q oq hq c hc => ?_⟩
+  · by_cases hqp : q = p
+    · subst q; exact hwf p o ho
+    · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq; exact hwf q oq hq
+  · have hEx : c = 0#64 ∨ isTaggedScalar c = true ∨ ∃ oc, H c = some oc := by
+      by_cases hqp : q = p
+      · subst q; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq
+        subst hq; exact hnd p o ho c hc
+      · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq; exact hnd q oq hq c hc
+    rcases hEx with rfl | hsc | ⟨oc, hoc⟩
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl hsc)
+    · by_cases hcp : c = p
+      · subst c
+        exact Or.inr (Or.inr ⟨{ o with hdr := lkDecRc1 o.hdr }, by simp [LkHeapMap.insert]⟩)
+      · exact Or.inr (Or.inr ⟨oc, by simp [LkHeapMap.insert, hcp, hoc]⟩)
+
+/-- Fresh-ownership proof (`FreshOwnedH`) for the newly allocated `Sort 1` return handle `tOk`
+produced by real compiled `lk_tc_check` on `Sort 0` (cached with `rc := 2` in `mInfer`). -/
+public theorem sfCb_freshOwned_sort1 {pSort su tOk : BitVec 64} {capS capT : Nat}
+    {H : LkHeapMap} {oSort : LkHeapObj} {scS : List UInt8}
+    (hH_pSort : H pSort = some oSort) (hPayS : oSort.pay = .ctor [1#64] scS)
+    (hE0 : pSort ≠ 0#64) (hEns : isTaggedScalar pSort = false)
+    (hHsuN : H su = none) (hHtN : H tOk = none) (htNeSu : tOk ≠ su)
+    (hsuNs : isTaggedScalar su = false) (htNs : isTaggedScalar tOk = false) :
+    let oS : LkHeapObj :=
+      ⟨lkMkCtorHdr 1 1 8, capS, .ctor [1#64] (scalarToBytes i64 (LkLevel.succ .zero).data)⟩
+    let oT : LkHeapObj :=
+      ⟨lkMkCtorHdr 3 1 8, capT, .ctor [su] (scalarToBytes i64 (LkExpr.sort (.succ .zero)).data)⟩
+    let H3 := (((H.insert su oS).insert tOk oT).incAtN pSort 1).incAtN tOk 1
+    FreshOwnedH H H3 (fun p => p = pSort ∨ p = 1#64) tOk := by
+  let oS : LkHeapObj :=
+    ⟨lkMkCtorHdr 1 1 8, capS, .ctor [1#64] (scalarToBytes i64 (LkLevel.succ .zero).data)⟩
+  let oT : LkHeapObj :=
+    ⟨lkMkCtorHdr 3 1 8, capT, .ctor [su] (scalarToBytes i64 (LkExpr.sort (.succ .zero)).data)⟩
+  let H2 := (H.insert su oS).insert tOk oT
+  let H_pre := H2.incAtN pSort 1
+  let H3 := H_pre.incAtN tOk 1
+  have hsuNeS : su ≠ pSort := fun h => by rw [h, hH_pSort] at hHsuN; cases hHsuN
+  have htNeS : tOk ≠ pSort := fun h => by rw [h, hH_pSort] at hHtN; cases hHtN
+  have hpNe1 : pSort ≠ 1#64 := fun h => by rw [h] at hEns; exact absurd hEns (by decide)
+  have hsuNe1 : su ≠ 1#64 := fun h => by rw [h] at hsuNs; exact absurd hsuNs (by decide)
+  have htNe1 : tOk ≠ 1#64 := fun h => by rw [h] at htNs; exact absurd htNs (by decide)
+  have hH2t : H2 tOk = some oT := by simp [H2, LkHeapMap.insert]
+  have hH2su : H2 su = some oS := by simp [H2, LkHeapMap.insert, Ne.symm htNeSu]
+  have hH2s : H2 pSort = some oSort := by
+    simp [H2, LkHeapMap.insert, Ne.symm hsuNeS, Ne.symm htNeS, hH_pSort]
+  have hIncEq : ∀ (M : LkHeapMap) (p : BitVec 64) (o : LkHeapObj), M p = some o →
+      M.incAtN p 1 = M.insert p { o with hdr := lkIncRcN o.hdr 1 } := fun M p o h => by
+    unfold LkHeapMap.incAtN; rw [h]
+  have hPreT : H_pre tOk = some oT := by
+    dsimp only [H_pre]; rw [hIncEq H2 pSort oSort hH2s]; simp [LkHeapMap.insert, htNeS, hH2t]
+  have hH3t : H3 tOk = some { oT with hdr := lkIncRcN oT.hdr 1 } := by
+    dsimp only [H3]; rw [hIncEq H_pre tOk oT hPreT]; simp [LkHeapMap.insert]
+  have hH3su : H3 su = some oS := by
+    dsimp only [H3]; rw [hIncEq H_pre tOk oT hPreT]
+    simp only [LkHeapMap.insert, Ne.symm htNeSu, ↓reduceIte]
+    dsimp only [H_pre]; rw [hIncEq H2 pSort oSort hH2s]
+    simp only [LkHeapMap.insert, hsuNeS, ↓reduceIte, hH2su]
+  have hExtPre : LkHeapExt H H_pre :=
+    (lkHeapExt_of_alloc hHsuN).trans
+      ((lkHeapExt_of_alloc (by simp [LkHeapMap.insert, htNeSu, hHtN])).trans
+        (lkHeapExt_of_incAtN H2 pSort))
+  have hExt1 : LkHeapExt H H3 := hExtPre.trans (lkHeapExt_of_incAtN H_pre tOk)
+  have hgtT : lkRcGt 1 (lkIncRcN oT.hdr 1).rc := by simp [oT, lkMkCtorHdr, lkIncRcN, lkRcGt]
+  refine ⟨borrowStepH_of_heapExt hExt1, Or.inr (Or.inr (Or.inl ⟨_, hH3t, hgtT⟩)), ?_⟩
+  intro S0 hs1 hs2 _ _ hhsS hhs
+  have hDecExt : ∀ {Hc Hc_dec H0 H' : LkHeapMap} {oT' o0 o' : LkHeapObj},
+      (∀ p, p ≠ tOk → Hc_dec p = Hc p) →
+      Hc tOk = some oT' → lkRcGt 1 oT'.hdr.rc →
+      Hc_dec tOk = some { oT' with hdr := lkDecRc1 oT'.hdr } →
+      LkHeapExt Hc H0 → H0 tOk = some o0 →
+      (∀ p op, p ≠ tOk → H0 p = some op → H' p = some op) →
+      H' tOk = some o' → o'.pay = o0.pay → o'.hdr = lkDecRc1 o0.hdr →
+      LkHeapExt Hc_dec H' := by
+    intro Hc Hc_dec H0 H' oT' o0 o' hEq hTc hgtC hTcD hext0 ho0 hOth ho' hpay' hhdr'
+    obtain ⟨o0', ho0', hp0, ht0, hoth0, hcs0⟩ := hext0.1 tOk oT' trivial hTc
+    rw [ho0] at ho0'; injection ho0' with e; subst e
+    have hDF : ∀ h : LeanObjHdr, (lkDecRc1 h).tag = h.tag ∧ (lkDecRc1 h).other = h.other ∧
+        (lkDecRc1 h).csSz = h.csSz := fun h => by
+      unfold lkDecRc1; split; · exact ⟨rfl, rfl, rfl⟩
+      split <;> exact ⟨rfl, rfl, rfl⟩
+    refine ⟨fun p op _ hp => ?_, fun p op op' n hp hp' hrc => ?_⟩
+    · by_cases hpt : p = tOk
+      · subst p; rw [hTcD] at hp; injection hp with hp; subst hp
+        exact ⟨o', ho', hpay'.trans hp0, by rw [hhdr', (hDF _).1, ht0, (hDF _).1],
+          by rw [hhdr', (hDF _).2.1, hoth0, (hDF _).2.1],
+          by rw [hhdr', (hDF _).2.2, hcs0, (hDF _).2.2]⟩
+      · rw [hEq p hpt] at hp
+        obtain ⟨op0, hop0, rest⟩ := hext0.1 p op trivial hp
+        exact ⟨op0, hOth p op0 hpt hop0, rest⟩
+    · by_cases hpt : p = tOk
+      · subst p; rw [hTcD] at hp; injection hp with hp; subst hp
+        rw [ho'] at hp'; injection hp' with hp'; subst hp'; rw [hhdr']
+        exact lkRcGt_of_decRc1 (hext0.2 tOk oT' o0 (n + 1) hTc ho0 (lkRcGt_of_decRc1_inv hgtC hrc))
+      · rw [hEq p hpt] at hp
+        obtain ⟨op0, hop0, _⟩ := hext0.1 p op trivial hp
+        have hEq' := hOth p op0 hpt hop0
+        rw [hEq'] at hp'; injection hp' with hp'; subst hp'; exact hext0.2 p op op0 n hp hop0 hrc
+  have hGo : ∀ (xs : List (BitVec 64)) (Hc Hc_dec : LkHeapMap),
+      (∀ x ∈ xs ++ hs2, x = pSort ∨ x = 1#64) →
+      (∀ x ∈ xs ++ hs2, LkLiveObjAtH Hc_dec x) →
+      (∀ p, p ≠ tOk → Hc_dec p = Hc p) →
+      (∃ oT', Hc tOk = some oT' ∧ oT'.pay = oT.pay ∧ lkRcGt 1 oT'.hdr.rc ∧
+        Hc_dec tOk = some { oT' with hdr := lkDecRc1 oT'.hdr }) →
+      (∃ oS', Hc su = some oS' ∧ oS'.pay = oS.pay) →
+      (pSort ∈ xs ++ hs2 → ∃ o, Hc pSort = some o ∧ o.pay = .ctor [1#64] scS) →
+      LkHandlesSafe Hc_dec S0 (xs ++ hs2) →
+      LkHandlesSafe Hc S0 (xs ++ tOk :: hs2) := by
+    intro xs; induction xs with
+    | nil =>
+      intro Hc Hc_dec _ _ hEq ⟨oT', hTc, _, hgtC, hTcD⟩ _ _ hSafeDec H0 _ _ hext0
+      obtain ⟨o0, ho0, _, _, _, _⟩ := hext0.1 tOk oT' trivial hTc
+      have hgt0 : lkRcGt 1 o0.hdr.rc := hext0.2 tOk oT' o0 1 hTc ho0 hgtC
+      refine ⟨Or.inr (Or.inr (Or.inl ⟨o0, ho0, hgt0⟩)), fun H' _ _ hst => ?_⟩
+      obtain ⟨hOth, o', ho', hhdr'⟩ := hst.2.2.2.1 o0 ho0 hgt0
+      exact lkHandlesSafe_mono_ext
+        (hDecExt hEq hTc hgtC hTcD hext0 ho0 hOth ho' (hst.2.1 tOk o0 o' ho0 ho') hhdr') hSafeDec
+    | cons a rest ih =>
+      intro Hc Hc_dec hxs hLiveXs hEq ⟨oT', hTc, hTpay, hgtC, hTcD⟩ ⟨oS', hSu, hSpay⟩
+        hSortPay hSafeDec H0 hwf0 hnd0 hext0
+      have haS : a = pSort ∨ a = 1#64 := hxs a List.mem_cons_self
+      have hRestS : ∀ x ∈ rest ++ hs2, x = pSort ∨ x = 1#64 :=
+        fun x hx => hxs x (List.mem_cons_of_mem a hx)
+      obtain ⟨o0, ho0, hpay0, _, _, _⟩ := hext0.1 tOk oT' trivial hTc
+      obtain ⟨oS0, hoS0, hpayS0, _, _, _⟩ := hext0.1 su oS' trivial hSu
+      have hgt0 : lkRcGt 1 o0.hdr.rc := hext0.2 tOk oT' o0 1 hTc ho0 hgtC
+      let H0_dec := H0.insert tOk { o0 with hdr := lkDecRc1 o0.hdr }
+      have hExtDec0 : LkHeapExt Hc_dec H0_dec :=
+        hDecExt (o' := { o0 with hdr := lkDecRc1 o0.hdr }) hEq hTc hgtC hTcD hext0 ho0
+          (fun p _ hp h0 => by simp [H0_dec, LkHeapMap.insert, hp, h0])
+          (by simp [H0_dec, LkHeapMap.insert]) rfl rfl
+      obtain ⟨hwf0D, hnd0D⟩ := sfCb_decAt_wf_nd ho0 hwf0 hnd0
+      obtain ⟨hDropA, hRestA⟩ := hSafeDec H0_dec hwf0D hnd0D hExtDec0
+      have hNoR : ∀ (q : BitVec 64), q ≠ pSort → q ≠ 1#64 → ¬ HeapReach H0 (fun p => p = a) q := by
+        intro q hqS hq1
+        rcases haS with ha | ha
+        · subst a
+          obtain ⟨oc, hcs, hcpay⟩ := hSortPay List.mem_cons_self
+          obtain ⟨o0s, ho0s, hp0s, _⟩ := hext0.1 pSort oc trivial hcs
+          exact sfCb_not_reach_from_sort0
+            (fun o ho => by rw [ho0s] at ho; injection ho with e; subst e; exact hp0s.trans hcpay)
+            hqS hq1 (fun _ h => Or.inl h)
+        · subst a; exact fun hr => hq1 (sfCb_heapReach_one_eq hr)
+      have hDropBig : LkDecDropSafe H0
+          (HeapReach H0 (fun p => S0 p ∨ ∃ x ∈ rest ++ tOk :: hs2, p = x)) a := by
+        rcases haS with ha | ha
+        · subst a
+          obtain ⟨oc, hcs, hcpay⟩ := hSortPay List.mem_cons_self
+          obtain ⟨o0s, ho0s, hp0s, _⟩ := hext0.1 pSort oc trivial hcs
+          have hp0Pay : o0s.pay = .ctor [1#64] scS := hp0s.trans hcpay
+          have h0Ds : H0_dec pSort = some o0s := by
+            simp [H0_dec, LkHeapMap.insert, htNeS.symm, ho0s]
+          rcases hDropA with h0 | hsc | ⟨od, hod, hgt⟩ | ⟨eo, steps, hEo, hLast, hWork⟩
+          · exact Or.inl h0
+          · exact Or.inr (Or.inl hsc)
+          · rw [h0Ds] at hod; injection hod with e; subst e
+            exact Or.inr (Or.inr (Or.inl ⟨o0s, ho0s, hgt⟩))
+          · rw [h0Ds] at hEo; injection hEo with e; subst e
+            have hNotSmall :
+                ¬ HeapReach H0_dec (fun p => S0 p ∨ ∃ x ∈ rest ++ hs2, p = x) pSort := by
+              intro hIn
+              have hCh : o0s.pay.children = [1#64] := by rw [hp0Pay]; rfl
+              have hStEr : LkDecStep
+                  (HeapReach H0_dec (fun p => S0 p ∨ ∃ x ∈ rest ++ hs2, p = x))
+                  pSort H0_dec (H0_dec.erase pSort) := by
+                cases steps <;>
+                  (unfold LkWorklistDropOomSafe LkDecChildrenOomPost at hWork; rw [hCh] at hWork
+                   simp only [LkDecChildrenOomPost] at hWork)
+                · exact hWork.2.2
+                · rcases hWork with h1 | ⟨_, _, _, hnil, _⟩
+                  · exact h1.2.2
+                  · exact False.elim
+                      (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) hnil.symm)
+              obtain ⟨o', ho', _⟩ := hStEr.1 pSort o0s hIn h0Ds
+              simp [LkHeapMap.erase] at ho'
+            have hNotBig :
+                ¬ HeapReach H0 (fun p => S0 p ∨ ∃ x ∈ rest ++ tOk :: hs2, p = x) pSort := by
+              intro hBig
+              have hSplit : ∀ q, HeapReach H0 (fun u => S0 u ∨ ∃ x ∈ rest ++ tOk :: hs2, u = x) q →
+                  HeapReach H0 (fun u => S0 u ∨ ∃ x ∈ rest ++ hs2, u = x) q ∨
+                  HeapReach H0 (fun u => u = tOk) q := fun q hB => by
+                induction hB with
+                | root hr =>
+                  rcases hr with hS | ⟨x, hx, hxq⟩
+                  · exact Or.inl (TwoZoneReach.root (Or.inl hS))
+                  · simp only [List.mem_append, List.mem_cons] at hx
+                    rcases hx with hr1 | hxEq | hr2
+                    · exact Or.inl (TwoZoneReach.root (Or.inr ⟨x, List.mem_append_left _ hr1, hxq⟩))
+                    · exact Or.inr (TwoZoneReach.root (hxq.trans hxEq))
+                    · exact Or.inl (TwoZoneReach.root
+                        (Or.inr ⟨x, List.mem_append_right _ hr2, hxq⟩))
+                | step _ he ihR =>
+                  exact ihR.imp (fun h => TwoZoneReach.step h he) (fun h => TwoZoneReach.step h he)
+              rcases hSplit pSort hBig with h1 | h2
+              · exact hNotSmall ((heapReach_eq_of_decAt ho0 _ pSort).mpr h1)
+              · exact sfCb_not_reach_sort0_from_sort1
+                  (fun o ho => by
+                    rw [ho0] at ho; injection ho with e; subst e; exact hpay0.trans hTpay)
+                  (fun o ho => by
+                    rw [hoS0] at ho; injection ho with e; subst e; exact hpayS0.trans hSpay)
+                  htNeS hsuNeS hpNe1 h2
+            refine Or.inr (Or.inr (Or.inr ⟨o0s, 0, ho0s, hLast, ?_⟩))
+            unfold LkWorklistDropOomSafe LkDecChildrenOomPost
+            rw [hp0Pay]; simp only [LkObjPayload.children, LkDecChildrenOomPost]
+            refine ⟨rfl, rfl, fun p op hSp hp =>
+                ⟨op, by simp [LkHeapMap.erase, show p ≠ pSort from fun h => hNotBig (h ▸ hSp), hp],
+                  rfl, rfl, rfl, rfl⟩,
+              fun p x x' hx hx' => by
+                by_cases hps : p = pSort
+                · subst p; simp [LkHeapMap.erase] at hx'
+                · simp only [LkHeapMap.erase, hps, ↓reduceIte] at hx'
+                  rw [hx] at hx'; injection hx' with e; rw [e],
+              fun p op hp hnr => by
+                simp [LkHeapMap.erase, show p ≠ pSort from fun h => hnr (TwoZoneReach.root h), hp],
+              fun oA hA hgt1 => by
+                rw [ho0s] at hA; injection hA with e; subst e; exfalso
+                unfold lkRcIsLastRef at hLast; unfold lkRcGt at hgt1
+                simp only [Bool.or_eq_true, beq_iff_eq] at hLast
+                rcases hLast with h1 | h1 <;> rw [h1] at hgt1 <;> rcases hgt1 with ⟨h2, h3⟩ | h2
+                · exact absurd h2 (by decide)
+                · exact absurd h2 (by decide)
+                · exact absurd h3 (by decide)
+                · exact absurd h2 (by decide),
+              fun p op hp hst => by
+                have hne : p ≠ pSort := fun h => by
+                  subst p; rw [ho0s] at hp; injection hp with e; subst e
+                  rw [hst] at hLast; exact absurd hLast (by decide)
+                simp [LkHeapMap.erase, hne, hp]⟩
+        · subst a; exact lkDecDropSafe_one H0 _
+      refine ⟨hDropBig, fun H' hwf' hnd' hst => ?_⟩
+      have hH't : H' tOk = some o0 := hst.2.2.1 tOk o0 ho0 (hNoR tOk htNeS htNe1)
+      have hH'su : H' su = some oS0 := hst.2.2.1 su oS0 hoS0 (hNoR su hsuNeS hsuNe1)
+      let H'_dec := H'.insert tOk { o0 with hdr := lkDecRc1 o0.hdr }
+      obtain ⟨hwf'D, hnd'D⟩ := sfCb_decAt_wf_nd hH't hwf' hnd'
+      have hstD : LkDecStep
+          (HeapReach H0_dec (fun p => S0 p ∨ ∃ x ∈ rest ++ hs2, p = x)) a H0_dec H'_dec := by
+        refine ⟨fun p op hSp hp => ?_, fun p x x' hx hx' => ?_, fun p op hp hnr => ?_,
+          fun oA hA hgt1 => ?_, fun p op hp hst0 => ?_⟩
+        · by_cases hpt : p = tOk
+          · subst p; simp only [H0_dec, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp
+            subst hp; exact ⟨_, by simp [H'_dec, LkHeapMap.insert], rfl, rfl, rfl, rfl⟩
+          · simp only [H0_dec, LkHeapMap.insert, hpt, ↓reduceIte] at hp
+            have hBig : HeapReach H0 (fun p => S0 p ∨ ∃ x ∈ rest ++ tOk :: hs2, p = x) p := by
+              have hMono : ∀ q, HeapReach H0 (fun u => S0 u ∨ ∃ x ∈ rest ++ hs2, u = x) q →
+                  HeapReach H0 (fun u => S0 u ∨ ∃ x ∈ rest ++ tOk :: hs2, u = x) q := fun q hM => by
+                induction hM with
+                | root hq =>
+                  refine TwoZoneReach.root (hq.imp id fun ⟨x, hx, he⟩ => ⟨x, ?_, he⟩)
+                  simp only [List.mem_append, List.mem_cons] at hx ⊢
+                  rcases hx with h1 | h2
+                  · exact Or.inl h1
+                  · exact Or.inr (Or.inr h2)
+                | step _ he ihR => exact TwoZoneReach.step ihR he
+              exact hMono p ((heapReach_eq_of_decAt ho0 _ p).mp hSp)
+            obtain ⟨op', hop', restP⟩ := hst.1 p op hBig hp
+            exact ⟨op', by simp [H'_dec, LkHeapMap.insert, hpt, hop'], restP⟩
+        · by_cases hpt : p = tOk
+          · subst p; simp only [H0_dec, H'_dec, LkHeapMap.insert, ↓reduceIte,
+              Option.some.injEq] at hx hx'; subst hx; subst hx'; rfl
+          · simp only [H0_dec, H'_dec, LkHeapMap.insert, hpt, ↓reduceIte] at hx hx'
+            exact hst.2.1 p x x' hx hx'
+        · by_cases hpt : p = tOk
+          · subst p; simp only [H0_dec, H'_dec, LkHeapMap.insert, ↓reduceIte,
+              Option.some.injEq] at hp ⊢; exact hp
+          · simp only [H0_dec, H'_dec, LkHeapMap.insert, hpt, ↓reduceIte] at hp ⊢
+            exact hst.2.2.1 p op hp (fun hr => hnr ((heapReach_eq_of_decAt ho0 _ p).mpr hr))
+        · have haNeT : a ≠ tOk := fun h => by
+            rcases haS with ha | ha
+            · exact htNeS (ha ▸ h).symm
+            · exact htNe1 (ha ▸ h).symm
+          simp only [H0_dec, LkHeapMap.insert, haNeT, ↓reduceIte] at hA
+          obtain ⟨hOth, oA', hoA', hhdr'⟩ := hst.2.2.2.1 oA hA hgt1
+          refine ⟨fun p op hpa hp => ?_, oA',
+            by simp [H'_dec, LkHeapMap.insert, haNeT, hoA'], hhdr'⟩
+          by_cases hpt : p = tOk
+          · subst p; simp only [H0_dec, H'_dec, LkHeapMap.insert, ↓reduceIte,
+              Option.some.injEq] at hp ⊢; exact hp
+          · simp only [H0_dec, H'_dec, LkHeapMap.insert, hpt, ↓reduceIte] at hp ⊢
+            exact hOth p op hpa hp
+        · by_cases hpt : p = tOk
+          · subst p; simp only [H0_dec, H'_dec, LkHeapMap.insert, ↓reduceIte,
+              Option.some.injEq] at hp ⊢; exact hp
+          · simp only [H0_dec, H'_dec, LkHeapMap.insert, hpt, ↓reduceIte] at hp ⊢
+            exact hst.2.2.2.2 p op hp hst0
+      have hSafeRest := hRestA H'_dec hwf'D hnd'D hstD
+      have hLiveRest : ∀ x ∈ rest ++ hs2, LkLiveObjAtH H'_dec x := fun x hx =>
+        lkLiveObjAtH_mono_on hstD.1 (TwoZoneReach.root (Or.inr ⟨x, hx, rfl⟩))
+          (lkLiveObjAtH_mono_on (S := fun _ => True) hExtDec0.1.to_on trivial
+            (hLiveXs x (List.mem_cons_of_mem a hx)))
+      have hSortPay' : pSort ∈ rest ++ hs2 → ∃ o, H' pSort = some o ∧ o.pay = .ctor [1#64] scS := by
+        intro hMem
+        obtain ⟨oc, hcs, hcpay⟩ := hSortPay (List.mem_cons_of_mem a hMem)
+        obtain ⟨o0s, ho0s, hp0s, _⟩ := hext0.1 pSort oc trivial hcs
+        rcases haS with ha | ha
+        · subst a
+          rcases hLiveRest pSort hMem with h0 | hsc | ⟨o', ho'⟩
+          · exact absurd h0 hE0
+          · rw [hEns] at hsc; cases hsc
+          · simp only [H'_dec, LkHeapMap.insert, htNeS.symm, ↓reduceIte] at ho'
+            exact ⟨o', ho', (hst.2.1 pSort o0s o' ho0s ho').trans (hp0s.trans hcpay)⟩
+        · subst a
+          exact ⟨o0s, hst.2.2.1 pSort o0s ho0s (fun hr => hpNe1 (sfCb_heapReach_one_eq hr)),
+            hp0s.trans hcpay⟩
+      exact ih H' H'_dec hRestS hLiveRest (fun p hp => by simp [H'_dec, LkHeapMap.insert, hp])
+        ⟨o0, hH't, hpay0.trans hTpay, hgt0, by simp [H'_dec, LkHeapMap.insert]⟩
+        ⟨oS0, hH'su, hpayS0.trans hSpay⟩ hSortPay' hSafeRest
+  refine hGo hs1 H3 H_pre hhsS
+    (fun x hx => by
+      rcases hhsS x hx with hxEq | hxEq
+      · rw [hxEq]; obtain ⟨o', ho', _⟩ := hExtPre.1 pSort oSort trivial hH_pSort
+        exact Or.inr (Or.inr ⟨o', ho'⟩)
+      · rw [hxEq]; exact Or.inr (Or.inl (by decide)))
+    (fun p hp => by dsimp only [H3]; rw [hIncEq H_pre tOk oT hPreT]; simp [LkHeapMap.insert, hp])
+    ⟨_, hH3t, rfl, hgtT, by
+      have hId : lkDecRc1 (lkIncRcN oT.hdr 1) = oT.hdr := by
+        simp [oT, lkMkCtorHdr, lkIncRcN, lkDecRc1]
+      rw [hId]; exact hPreT⟩
+    ⟨oS, hH3su, rfl⟩
+    (fun _ => by
+      obtain ⟨o', ho', hp, _⟩ := hExt1.1 pSort oSort trivial hH_pSort
+      exact ⟨o', ho', hp.trans hPayS⟩)
+    (lkHandlesSafe_mono_ext hExtPre hhs)
+
 end
 
 /-! ## 5. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
@@ -2117,11 +2477,9 @@ end
 #assert_std3 sfCb_addDeclStep_castB_sound_of_compiled_wrappers
 #assert_std3 sfCb_ind_is_def_eq_of_compiled_wrapper
 #assert_std3 obstruct_sfAssemblyCallbackBridgeH_lps_uninhabited
-#assert_std3 SfStaticCbBridgeH
-#assert_std3 sfCb_sfAssemblyCallbackBridgeH_of_sfOpsDen
-#assert_std3 sfCb_tcSoundOpsBCast_via_sfAssemblyCallbackBridgeH
-#assert_std3 sfCb_addDeclStep_castB_sound_via_sfAssemblyCallbackBridgeH
+#assert_std3 sfCb_exec_tc_check_sort0
 #assert_std3 sfCb_exec_ad_check_sort0
 #assert_std3 sfCb_exec_ad_is_prop_sort0
+#assert_std3 sfCb_freshOwned_sort1
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpTop

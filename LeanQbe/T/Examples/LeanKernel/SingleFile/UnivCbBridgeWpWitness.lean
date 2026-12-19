@@ -5,8 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitnessBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitnessAux
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 meta import Lean
@@ -38,8 +41,15 @@ finite-`Mem 64` non-vacuity witnesses for the Wave-E3 Real Compiled C0 Callback 
    real compiled callbacks!), jointly inhabits `CodeSpecMono Ψ`, `CodeSpecAll Ψ`,
    `CodeSpec.Conforms sfCbWitRo Γcb Ψ`, Track-1 `SfCompiledCbBridgeH` on `SF-3a`'s real
    `sfOpsLkHeapDenFramedWf`, fires `sfCb_tcSoundOpsBCast_of_compiled_wrappers` producing literal
-   `TcSoundOpsBCast`, AND instantiates all **`4`** formal `0`-hypothesis obstructions on concrete
-   memory!
+   `TcSoundOpsBCast`, AND instantiates Obstruction 4 (`¬ SfAssemblyCallbackBridgeH ...`) on
+   concrete memory!
+4. **Witness 4 (`sfCbWit_real_ad_check_of_bundle_inhabited`, `0` hypotheses!)**:
+   Machine-checks non-vacuity of `sfCb_real_ad_check_of_bundle` with **LIVE Mode-V**
+   (`hooks = sfuWitHooks ≠ 0#64`, single-owned `HooksMem` disjoint from `F_base`!) and **ZERO
+   mocks** (`witCbBotAlgEnv := False`): executes real `c0_mheap_malloc(sfuWitRt, 120)` +
+   `lk_tc_init` to inhabit `hEnter`'s premise on an actual live post-`lk_sf_alloc_tc` state
+   `(tc_live ≠ 0#64, cap = 128, m2_live)`, proves `SfAssemblyInvLp0Diag` on `m2_live`, instantiates
+   Obstructions 1–3 on concrete `m2_live`/`m42`/`m0`, AND fires `sfCb_real_ad_check_of_bundle`!
 -/
 
 set_option autoImplicit false
@@ -54,7 +64,8 @@ open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
-open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec (lkZoneCore_unpack)
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
+  (lkZoneCore_unpack lkZoneCore_pack LkZoneCoreData)
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
@@ -72,22 +83,28 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2 (lkTcCheckLevelSpec)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
+  (multiHeapInv_det_split sep_cell64_replace)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (LkRcInv rcAdd1 rcSupp rcFull)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
+  (LkRcInv rcAdd1 rcSupp rcFull lkInDeg LkHeapMpzWf)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
-  (allocMapUnion LkHeapMpzBoundWf)
+  (allocMapUnion LkHeapMpzBoundWf lkRcInv_inc)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpMapRc
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWp (lkEnvEmpty)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc (lkHeapExt_of_incAtN)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDeepWhnf (liveCInfoIn_tag_d)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicSound
@@ -99,6 +116,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpOps
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpTop
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitnessBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitnessAux
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -743,9 +761,10 @@ theorem sfCbWit_joint_sfOpsDen_and_assemblyInv :
 Directly executes ALL **`9/9`** real compiled C0 wrappers in `sfCbWrapperFns ⊆ lkSfFullMod.fns`
 inside zero-shadowing `sfCbFullEnv sfCbWitRo Ψ0 witCbBotAlgEnv` (`witCbBotAlgEnv := False`, ZERO
 mocks, arbitrary `Ψ0`) on ONE concrete `9`-region `c0MultiHeapMod` memory `m0`:
-1. `lk_sf_tc_err_to_ad_err`: `0#32 ↦ 0#32`, `14#32 ↦ 13#32`, `15#32 ↦ 15#32`,
+1. `lk_sf_tc_err_to_ad_err`: `0#32 ↦ 0#32`, `14#32 ↦ 16#32`, `15#32 ↦ 15#32`,
 2. `lk_sf_sync_ctx_env`: zero-call same-`env_ver` fast path on `(sfuWitSt, sfuWitEnvP)`,
-3. `lk_sf_alloc_tc` + `lk_sf_free_tc`: allocates dynamic `tc_dyn ≠ 0#64` and frees it,
+3. `lk_sf_alloc_tc` + `lk_sf_free_tc`: returns `tc = 0#64` (OOM) or allocates dynamic
+   `tc ≠ 0#64` and frees it via `lk_sf_free_tc(tc)`,
 4. `lk_sf_ad_check(ctx, envP, 1#32, pSort, 1#64, sfCbWitErr)`: returns `0#64` (OOM) or freshly
    allocated `tOk ≠ 0#64` realizing `Sort (succ 0)` with `*sfCbWitErr = 0#32`,
 5. `lk_sf_ad_ensure_sort(ctx, envP, 1#32, pSort, pPi, sfCbWitErr)`: returns `0#64` (OOM) or `pSort`,
@@ -1347,7 +1366,7 @@ private theorem witCb_isDefEq_heap_props {pSort : BitVec 64} {H H' He : LkHeapMa
 
 public section
 
-/-! ## 3. `0`-Hypothesis Non-Vacuous `SfCompiledCbBridgeH`, `TcSoundOpsBCast`, & `4` Obstructions -/
+/-! ## 3. `0`-Hypothesis Non-Vacuous `SfCompiledCbBridgeH`, `TcSoundOpsBCast`, & Obstruction 4 -/
 
 /-- **Witness 3 (`sfCbWit_bridges_and_tcSoundOpsBCast_inhabited`, `0` hypotheses!)**:
 On ONE concrete `9`-region `c0MultiHeapMod` finite `m0 : Mem 64` with **ZERO mocks**
@@ -1799,12 +1818,369 @@ theorem sfCbWit_bridges_and_tcSoundOpsBCast_inhabited :
     witCbRealPsi_conforms G, hNotDead, hNot90000, hPsiCheck, hPsiEnsure, hPsiIsProp, hPsiIsDefEq,
     hBridge, sfCb_tcSoundOpsBCast_of_compiled_wrappers hBridge, hObs4⟩
 
+/-! ## 4. `0`-Hypothesis Live Mode-V `sfCb_real_ad_check_of_bundle` & Obstructions 1–3 Witness -/
+
+/-- **Witness 4 (`0` hypotheses!)**: Non-vacuously witnesses `sfCb_real_ad_check_of_bundle` with
+**LIVE Mode-V** (`hooks = sfuWitHooks ≠ 0#64`, single-owned `HooksMem` disjoint from `F_base`!) and
+**ZERO mocks** (`witCbBotAlgEnv := False`):
+1. Runs real compiled `c0_mheap_malloc(sfuWitRt, 120)` + `lk_tc_init` to construct an actual live
+   post-`lk_sf_alloc_tc` state `(tcL ≠ 0#64, cap = 128, m2s)` inhabiting `hEnter`'s premise and
+   proving `SfAssemblyInvLp0Diag` on `m2s` (machine-checking `[P0-1]` & `[P1-1]`!),
+2. Instantiates **Obstructions 1, 2, and 3** on concrete `m2s`, `m42s`, and `m0s`,
+3. Literally invokes `sfCb_real_ad_check_of_bundle` on `(sfCbWitCtx, sfuWitEnvP, 1#32, pSort, 1#64,
+   sfCbWitErr, ())` inside zero-shadowing `sfCbFullEnv sfCbWitRo sfMissCodeSpecEnv witCbBotAlgEnv`!
+-/
+theorem sfCbWit_real_ad_check_of_bundle_inhabited :
+    let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
+    ∃ (pLp pSort tcL : BitVec 64) (htc8L : tcL + 8#64 ≠ 0#64) (H : LkHeapMap)
+      (m0s m2s m42s : Mem 64) (F_base : Mem 64 → Prop),
+      let cfgL : SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
+          (fun _ => 0) (fun _ => True) :=
+        { base := { tc := tcL, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP,
+                    envVer := 0#64, hooks := sfuWitHooks, defSafety := 1#32, natMax := 134217728#64,
+                    M := 16, tc8Ne := htc8L, rtNe := by decide },
+          R_env := rcUnit pLp, envPNe := show sfuWitEnvP ≠ 0#64 by decide }
+      let FrL : SfAssemblyFrame :=
+        ⟨⟨AllocMap.empty.insert tcL 128,
+          region (tcL + 120#64) (128 - 120) ⋆ cell (t := i32) sfCbWitErr 0#32 ⋆
+          (lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆ F_base)⟩,
+         none⟩
+      let Pobs3 : (Nat → Nat) → Post [i64] :=
+        fun _ _ m' => ∃ R, (cell (t := i32) sfCbWitErr 42#32 ⋆ R) m'
+      tcL ≠ 0#64 ∧
+      SfAssemblyInvLp0Diag cfgL sfMissCodeSpecEnv H H FrL .empty [] 100 m2s ∧
+      ¬ SfAssemblyInvH cfgL sfMissCodeSpecEnv H FrL .empty [] 100 m2s ∧
+      (lkLevelToVLevel [] (.param (.str .anonymous [117])) = none ∧
+        ¬ (∀ (Q : Post [i32]),
+            (∀ r m',
+              (r ≠ 0#32 → ∃ u', lkLevelToVLevel [] (.param (.str .anonymous [117])) = some u') →
+              Q (r, ()) m') →
+            lkTcCheckLevelSpec (fun _ _ _ _ => False) (tcL, pSort, ()) m2s Q
+              (fun _ _ _ _ => False))) ∧
+      ((∀ v raw, Pobs3 v (raw, ()) m42s) ∧ ¬ (∃ v raw, Pobs3 v (raw, ()) m0s)) ∧
+      sfCbFullEnv sfCbWitRo sfMissCodeSpecEnv witCbBotAlgEnv "lk_sf_ad_check"
+        [i64, i64, i32, i64, i64, i64] [i64]
+        (sfCbWitCtx, sfuWitEnvP, 1#32, pSort, 1#64, sfCbWitErr, ()) m0s
+        (fun (raw, ()) m4 =>
+          ∃ (errW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches) (ngP ngI : BitVec 64),
+            BorrowStepH (fun p => p = pSort ∨ p = 1#64) H H' ∧
+            (raw ≠ 0#64 → FreshOwnedH H H' (fun p => p = pSort ∨ p = 1#64) raw ∧
+              TcInferPostCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty []
+                (fun _ => 0) H' .empty (.sort .zero) raw) ∧
+            (LkTwoZoneExtInv sfuWitRt H' LkPersistMap.empty
+               (allocMapUnion cs.bufLive AllocMap.empty) ⋆
+             cell (t := i32) sfCbWitErr errW ⋆
+             lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆
+             cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
+             cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ lkNameGenMem (sfuWitSt + 24#64) ngP ngI ⋆
+             cs.mem sfuWitSt ⋆ cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
+             lkEnvLiveMemVerCov H' (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty ⋆
+             (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+               SfUnifiedHooksMem
+                 ({ base := { tc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP,
+                              envVer := 0#64, hooks := sfuWitHooks, defSafety := 1#32,
+                              natMax := 134217728#64, M := 16, tc8Ne := htc8, rtNe := by decide },
+                    R_env := rcUnit pLp, envPNe := show sfuWitEnvP ≠ 0#64 by decide } :
+                   SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
+                     (fun _ => 0) (fun _ => True))
+                 sfMissCodeSpecEnv mH) ⋆
+             F_base) m4)
+        (fun _ _ _ _ => False) := by
+  obtain ⟨pStr, pNm, pLp, pSort, pPi, pMapBuf, pIoBuf, pPsetBuf, H, regs, m0,
+    hS0, hSns, hN0, hNns, hNS, hL0, hLns, hLS, hLN, hE0, hEns, _, hES, hEN, hEL,
+    hP0, hPns, hPS, hPN, hPL, hPE,
+    hM0, _, _, _, _, _, hI0, _, _, _, _, _, _, hQ0, hQS, hQN, hQL, hQE, hQP, _, _,
+    hNoOom120, hH_pPi, hH_pSort, hH_pLp, hH_pNm, hH_pStr, hH_cases, hwfH, _, hMh0, hm0⟩ :=
+    witCb_9reg_state_with_mh
+  let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
+  let cs0 := witCbInitCaches pMapBuf pIoBuf pPsetBuf
+  let HooksMem : Mem 64 → Prop :=
+    lkAccelHooksMem sfuWitHooks 0x90000#64 0#64 0#32 1#32 0#64 0#64 0#64
+  let F_base : Mem 64 → Prop :=
+    lkAddDeclTcOpsMem sfCbWitOps sfCbWitAddrs.checkFn sfCbWitAddrs.ensureSortFn
+      sfCbWitAddrs.isPropFn sfCbWitAddrs.isDefEqFn sfCbWitAddrs.addIndFn
+      sfCbWitAddrs.tcCtx 0#32 0#32 ⋆
+    lkTypeCheckerMem sfuWitTc sfuWitSt 1#64 0#64 0#64 0#32 0#32 1#64 0#64 100#64 100#64
+      0#32 0#32 0#64 0#64 0#64 sfuWitHooks 1024#64
+  have hBuf3Eq : allocMapUnion cs0.bufLive AllocMap.empty =
+      ((AllocMap.empty.insert pMapBuf 96).insert pIoBuf 96).insert pPsetBuf 128 := by
+    funext q; simp only [allocMapUnion, cs0, witCbInitCaches, witCbInitMap, witCbInitPset,
+      sfuWitEmptyMap, sfuWitEmptyPset, SfTcCaches.bufLive, hM0, hI0, hQ0, AllocMap.empty,
+      ↓reduceIte, AllocMap.insert]
+    by_cases h1 : q = pPsetBuf
+    · subst h1; simp
+    · by_cases h2 : q = pIoBuf
+      · subst h2; simp [h1]
+      · by_cases h3 : q = pMapBuf
+        · subst h3; simp [h1, h2]
+        · simp [h1, h2, h3]
+  have hEnvCov : ∀ mE, lkEnvFullMem sfuWitEnvP 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 mE →
+      lkEnvLiveMemVerCov H (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty mE := fun mE hmE => by
+    have h1 := sfCb_lkEnvBlock_to_verCov (H := H) (R_env := rcUnit pLp) (envPtr := sfuWitEnvP)
+      (es := 0#64) (cap := 0#64) (len := 0#64) (tomb := 0#64) (ver := 0#64) (upGen := 0#64)
+      (qi := 0#32) (tl := 0#32) (slots := []) (lkenv := lkEnvEmpty)
+      (by decide) rfl rfl rfl (fun h => absurd rfl h) (fun _ h => by cases h)
+      (fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h) (fun _ h => by cases h)
+      (by rw [ite_eq_left rfl, sep_emp]; exact hmE)
+    rw [ite_eq_left rfl, sep_emp] at h1; exact h1
+  have hm0Pack : (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty
+       (allocMapUnion cs0.bufLive AllocMap.empty) ⋆
+     cell (t := i32) sfCbWitErr 0#32 ⋆
+     lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆
+     cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
+     cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ lkNameGenMem (sfuWitSt + 24#64) pNm 0#64 ⋆
+     cs0.mem sfuWitSt ⋆ cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
+     lkEnvLiveMemVerCov H (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty ⋆ HooksMem ⋆ F_base) m0 := by
+    rw [hBuf3Eq]
+    have h1 := sep_mono hEnvCov (by fperm hm0 :
+      (lkEnvFullMem sfuWitEnvP 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆ _) m0)
+    dsimp only [cs0, HooksMem, F_base]; fperm h1
+  obtain ⟨htcH, hcs0H, hRcBndH, hNoMDataH, _, _⟩ :=
+    witCb_heap_props hH_pPi hH_pSort hH_pLp hH_pNm hH_pStr hH_cases hQS hQN hQL hQE hQP
+  have hOkH : ∀ q o, H q = some o → witCbObjPayOk pStr pNm pSort o := fun q o hq => by
+    rcases hH_cases q o hq with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact Or.inl ⟨rfl, rfl⟩
+    · exact Or.inr (Or.inl ⟨rfl, rfl⟩)
+    · exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))))
+  obtain ⟨hrcH, hRliveH, hLiveNmH⟩ := witCb_base_rc_and_nm (pMapBuf := pMapBuf) (pIoBuf := pIoBuf)
+    (pPsetBuf := pPsetBuf) hS0 hSns hN0 hNns hNS hL0 hLns hLS hLN hE0 hEns hES hEN hEL
+    hP0 hPns hPS hPN hPL hPE hH_pPi hH_pSort hH_pLp hH_pNm hH_pStr hH_cases
+  have hTc8OfAl : ∀ (tc : BitVec 64), tc.toNat % 16 = 0 → tc + 8#64 ≠ 0#64 := fun tc hal h0 => by
+    have h1 := congrArg BitVec.toNat h0
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at h1
+    have hlt := tc.isLt; omega
+  have hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (htcAl : tc.toNat % 16 = 0)
+      (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
+      (_hA0 : AllocMap.empty tc = none) (hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
+      (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty
+         ((allocMapUnion cs0.bufLive AllocMap.empty).insert tc cap) ⋆
+       lkTypeCheckerMem tc sfuWitSt 1#64 0#64 0#64 1#32 0#32 0#64 0#64
+         (if (100#64 : BitVec 64) = 0#64 then 4096#64 else 100#64)
+         (if (100#64 : BitVec 64) = 0#64 then 100000000#64 else 100#64)
+         0#32 0#32 0#64 0#64 0#64 sfuWitHooks 134217728#64 ⋆
+       region (tc + 120#64) (cap - 120) ⋆ cell (t := i32) sfCbWitErr 0#32 ⋆
+       lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆
+       cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
+       cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ lkNameGenMem (sfuWitSt + 24#64) pNm 0#64 ⋆
+       cs0.mem sfuWitSt ⋆ cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
+       lkEnvLiveMemVerCov H (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty ⋆ HooksMem ⋆ F_base) m2 →
+      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
+        let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
+            (fun _ => 0) (fun _ => True) :=
+          { base := { tc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP,
+                      envVer := 0#64, hooks := sfuWitHooks, defSafety := 1#32,
+                      natMax := 134217728#64, M := 16, tc8Ne := htc8, rtNe := by decide },
+            R_env := rcUnit pLp, envPNe := show sfuWitEnvP ≠ 0#64 by decide }
+        let Fr : SfAssemblyFrame :=
+          ⟨⟨AllocMap.empty.insert tc cap,
+            region (tc + 120#64) (cap - 120) ⋆ cell (t := i32) sfCbWitErr 0#32 ⋆
+            (lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆ F_base)⟩,
+           none⟩
+        SfAssemblyInvLp0Diag cfg sfMissCodeSpecEnv H H Fr .empty [] k m2 := by
+    intro tc cap _ htcAl _ _ _ hCs0Tc m2 hm2
+    refine ⟨hTc8OfAl tc htcAl, 100, witCb_mk_lp0_diag (fl := 100#64) (err := 0#32)
+      (hTc8OfAl tc htcAl) hCs0Tc rfl (by decide) hwfH htcH.2.1 hOkH hcs0H hrcH hRliveH
+      (witCb_initCaches_wf hM0 hI0 hQ0) hLiveNmH (sfDiagDropSafe_zero H) ?_⟩
+    rw [ite_eq_right (by decide : (100#64 : BitVec 64) ≠ 0#64),
+      ite_eq_right (by decide : (100#64 : BitVec 64) ≠ 0#64)] at hm2
+    exact hm2
+  let Tail0 : Mem 64 → Prop :=
+    cell (t := i32) sfCbWitErr 0#32 ⋆
+    lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆
+    cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
+    cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ lkNameGenMem (sfuWitSt + 24#64) pNm 0#64 ⋆
+    cs0.mem sfuWitSt ⋆ cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
+    lkEnvLiveMemVerCov H (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty ⋆ HooksMem ⋆ F_base
+  have ⟨hDisjP0, hCore0⟩ := sep_pure_l.mp
+    (by dsimp only [Tail0]; fperm hm0Pack :
+      (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty (allocMapUnion cs0.bufLive AllocMap.empty) ⋆
+        Tail0) m0)
+  obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack
+    (by fperm hCore0 : (LkZoneCoreInv sfuWitRt H [] LkHeapMap.empty 0
+      (allocMapUnion cs0.bufLive AllocMap.empty) 0 ⋆ (LkPersistMem LkPersistMap.empty ⋆ Tail0)) m0)
+  have hRegsEq : w0.regs = regs := by
+    obtain ⟨_, _, hmMh⟩ := hMh0
+    obtain ⟨R1, hR1⟩ : ∃ R1, (MultiHeapInv sfuWitRt w0.regs w0.live ⋆ R1) m0 :=
+      ⟨_, by dsimp only [LkZoneCoreData.mem] at hmW0; fperm hmW0⟩
+    obtain ⟨mA1, mB1, hu1, hd1, hA1, _⟩ := sep_iff.mp hR1
+    obtain ⟨mA2, mB2, hu2, hd2, hA2, _⟩ := sep_iff.mp hmMh
+    exact (multiHeapInv_det_split
+      (sep_iff.mpr ⟨mA1, mB1, hu1, hd1, hA1, rfl⟩)
+      (sep_iff.mpr ⟨mA2, mB2, hu2, hd2, hA2, rfl⟩)).1
+  obtain ⟨tcL, regs', m1s, htcL0, htcLAl, hLiveNone, _, hm1s⟩ :=
+    witCb_malloc120_of_noOom (hRegsEq ▸ hNoOom120)
+      (by dsimp only [LkZoneCoreData.mem] at hmW0; fperm hmW0)
+  have hCs0TcL : cs0.bufLive tcL = none := by
+    cases h : cs0.bufLive tcL with
+    | none => rfl
+    | some c =>
+      have hu : (allocMapUnion cs0.bufLive AllocMap.empty) tcL = some c := by
+        simp [allocMapUnion, h]
+      have hlv := w0.extra tcL c hu; rw [hLiveNone] at hlv; cases hlv
+  have hSplit128 : region tcL 128 = (region tcL 120 ⋆ region (tcL + 120#64) (128 - 120)) :=
+    (region_merge_eq (by decide : 120 + (128 - 120) = 128) (by decide)).symm
+  rw [hSplit128] at hm1s
+  obtain ⟨mTcL, hTcLMem, hTcLReg⟩ := witCb_dynTc_mem_ok tcL
+  obtain ⟨m2s, hm2s⟩ := witCb_region_replace_w (by fperm hm1s : (region tcL 120 ⋆ _) m1s)
+    mTcL hTcLMem hTcLReg
+  have hm2Pack : (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty
+       ((allocMapUnion cs0.bufLive AllocMap.empty).insert tcL 128) ⋆
+     lkTypeCheckerMem tcL sfuWitSt 1#64 0#64 0#64 1#32 0#32 0#64 0#64 100#64 100#64
+       0#32 0#32 0#64 0#64 0#64 sfuWitHooks 134217728#64 ⋆
+     region (tcL + 120#64) (128 - 120) ⋆ Tail0) m2s := by
+    let w2 : LkZoneCoreData sfuWitRt H [] LkHeapMap.empty 0
+        ((allocMapUnion cs0.bufLive AllocMap.empty).insert tcL 128) 0 :=
+      { regs := regs', live := w0.live.insert tcL 128, rm := w0.rm, addrs := w0.addrs,
+        dsRest := w0.dsRest, dsCapBytes := w0.dsCapBytes, nd := w0.nd, qnd := w0.qnd,
+        disjHQ := w0.disjHQ, domH := w0.domH, domQ := w0.domQ, delLen := w0.delLen,
+        delLe := w0.delLe, hMinCap := w0.hMinCap, liveObjs := w0.liveObjs, cap0 := w0.cap0,
+        capPos := fun hpos => by
+          have hp0 := w0.capPos hpos
+          have hne : w0.rm.delStack ≠ tcL := fun he => by
+            rw [he, hLiveNone] at hp0; cases hp0.2.1
+          exact ⟨hp0.1, by simp [AllocMap.insert, hne, hp0.2.1], hp0.2.2⟩,
+        extra := fun p c hp => by
+          by_cases hpt : p = tcL
+          · subst hpt; simp only [AllocMap.insert, ↓reduceIte, Option.some.injEq] at hp ⊢
+            exact hp
+          · simp only [AllocMap.insert, hpt, ↓reduceIte] at hp ⊢; exact w0.extra p c hp,
+        objWf := fun p o hp => by
+          have ho := w0.objWf p o hp
+          have hpne : p ≠ tcL := fun he => by subst he; rw [hLiveNone] at ho; cases ho.2.2.2.2.1
+          exact ⟨ho.1, ho.2.1, ho.2.2.1, ho.2.2.2.1, by simp [AllocMap.insert, hpne, ho.2.2.2.2.1],
+            ho.2.2.2.2.2.1, fun mpD lcap hmp => by
+              have hmp' := ho.2.2.2.2.2.2 mpD lcap hmp
+              have hne : mpD ≠ tcL := fun he => by subst he; rw [hLiveNone] at hmp'; cases hmp'.2.2
+              exact ⟨hmp'.1, hmp'.2.1, by simp [AllocMap.insert, hne, hmp'.2.2]⟩⟩,
+        liveDom := fun p => by
+          by_cases hpt : p = tcL
+          · subst hpt
+            exact ⟨fun _ => Or.inr (Or.inr (Or.inr (Or.inl ⟨128, by simp [AllocMap.insert]⟩))),
+              fun _ => ⟨128, by simp [AllocMap.insert]⟩⟩
+          · simp only [AllocMap.insert, hpt, ↓reduceIte]; exact w0.liveDom p }
+    have hCore2 := lkZoneCore_pack w2 (by dsimp only [LkZoneCoreData.mem]; fperm hm2s)
+    have h2E : (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty
+         ((allocMapUnion cs0.bufLive AllocMap.empty).insert tcL 128) ⋆
+       (lkTypeCheckerMem tcL sfuWitSt 1#64 0#64 0#64 1#32 0#32 0#64 0#64 100#64 100#64
+          0#32 0#32 0#64 0#64 0#64 sfuWitHooks 134217728#64 ⋆
+        region (tcL + 120#64) (128 - 120) ⋆ Tail0)) m2s :=
+      sep_pure_l.mpr ⟨hDisjP0, by dsimp only [Tail0]; fperm hCore2⟩
+    fperm h2E
+  have htc8L : tcL + 8#64 ≠ 0#64 := hTc8OfAl tcL htcLAl
+  have hInv2 : SfAssemblyInvLp0Diag
+      ({ base := { tc := tcL, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP,
+                   envVer := 0#64, hooks := sfuWitHooks, defSafety := 1#32, natMax := 134217728#64,
+                   M := 16, tc8Ne := htc8L, rtNe := by decide },
+         R_env := rcUnit pLp, envPNe := show sfuWitEnvP ≠ 0#64 by decide } :
+        SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
+          (fun _ => 0) (fun _ => True))
+      sfMissCodeSpecEnv H H
+      ⟨⟨AllocMap.empty.insert tcL 128,
+        region (tcL + 120#64) (128 - 120) ⋆ cell (t := i32) sfCbWitErr 0#32 ⋆
+        (lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆ F_base)⟩, none⟩
+      .empty [] 100 m2s :=
+    witCb_mk_lp0_diag (fl := 100#64) htc8L hCs0TcL rfl (by decide) hwfH htcH.2.1 hOkH hcs0H hrcH
+      hRliveH (witCb_initCaches_wf hM0 hI0 hQ0) hLiveNmH (sfDiagDropSafe_zero H)
+      (by dsimp only [Tail0] at hm2Pack; fperm hm2Pack)
+  have hLp0M2 : ∃ R, (cell64 (tcL + 40#64) 0#64 ⋆ R) m2s :=
+    ⟨_, by unfold lkTypeCheckerMem at hm2Pack; fperm hm2Pack⟩
+  have hObs1 := obstruct_lkTcInit_lparams_zero_not_sfAssemblyInvH
+    ({ base := { tc := tcL, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP,
+                 envVer := 0#64, hooks := sfuWitHooks, defSafety := 1#32, natMax := 134217728#64,
+                 M := 16, tc8Ne := htc8L, rtNe := by decide },
+       R_env := rcUnit pLp, envPNe := show sfuWitEnvP ≠ 0#64 by decide } :
+      SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
+        (fun _ => 0) (fun _ => True))
+    sfMissCodeSpecEnv H
+    ⟨⟨AllocMap.empty.insert tcL 128,
+      region (tcL + 120#64) (128 - 120) ⋆ cell (t := i32) sfCbWitErr 0#32 ⋆
+      (lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆ F_base)⟩, none⟩
+    .empty [] 100 m2s hLp0M2
+  have hObs2 := obstruct_checkLevel_lp0_not_tcLowerCicInvH
+    (fun _ _ _ _ => False) tcL pSort m2s hLp0M2
+  have hRegErr0 : (region sfCbWitErr 4 ⋆
+      (LkTwoZoneExtInv sfuWitRt H LkPersistMap.empty (allocMapUnion cs0.bufLive AllocMap.empty) ⋆
+       lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆
+       cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
+       cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ lkNameGenMem (sfuWitSt + 24#64) pNm 0#64 ⋆
+       cs0.mem sfuWitSt ⋆ cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
+       lkEnvLiveMemVerCov H (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty ⋆ HooksMem ⋆ F_base)) m0 :=
+    sep_mono (fun _ h => ⟨scalarToBytes i32 0#32, scalarToBytes_length i32 0#32, h.symm⟩)
+      (by fperm hm0Pack : (cell (t := i32) sfCbWitErr 0#32 ⋆ _) m0)
+  obtain ⟨m42s, hm42s⟩ := witCb_region_replace_w hRegErr0
+    ((scalarToBytes i32 42#32).At sfCbWitErr) rfl
+    ⟨scalarToBytes i32 42#32, scalarToBytes_length i32 42#32, rfl⟩
+  have hObs3 := obstruct_sfAssemblyCallbackBridgeH_vs_real_ad_check sfCbWitErr m42s m0
+    ⟨_, hm42s⟩ ⟨_, by fperm hm0Pack⟩
+  let Qrun : Post [i64] := fun (raw, ()) m4 =>
+    ∃ (errW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches) (ngP ngI : BitVec 64),
+      BorrowStepH (fun p => p = pSort ∨ p = 1#64) H H' ∧
+      (raw ≠ 0#64 → FreshOwnedH H H' (fun p => p = pSort ∨ p = 1#64) raw ∧
+        TcInferPostCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty []
+          (fun _ => 0) H' .empty (.sort .zero) raw) ∧
+      (LkTwoZoneExtInv sfuWitRt H' LkPersistMap.empty (allocMapUnion cs.bufLive AllocMap.empty) ⋆
+       cell (t := i32) sfCbWitErr errW ⋆
+       lkSfCtxMem sfCbWitCtx sfuWitSt sfuWitHooks 100#64 100#64 0#32 0#32 ⋆
+       cell64 sfuWitSt sfuWitRt ⋆ cell64 (sfuWitSt + 8#64) 0#64 ⋆
+       cell64 (sfuWitSt + 16#64) sfuWitEnvP ⋆ lkNameGenMem (sfuWitSt + 24#64) ngP ngI ⋆
+       cs.mem sfuWitSt ⋆ cell64 (sfuWitSt + 208#64) (lkTcEnvVerTag sfuWitEnvP 0#64) ⋆
+       lkEnvLiveMemVerCov H' (rcUnit pLp) sfuWitEnvP 0#64 lkEnvEmpty ⋆
+       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+         SfUnifiedHooksMem
+           ({ base := { tc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP,
+                        envVer := 0#64, hooks := sfuWitHooks, defSafety := 1#32,
+                        natMax := 134217728#64, M := 16, tc8Ne := htc8, rtNe := by decide },
+              R_env := rcUnit pLp, envPNe := show sfuWitEnvP ≠ 0#64 by decide } :
+             SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
+               (fun _ => 0) (fun _ => True))
+           sfMissCodeSpecEnv mH) ⋆
+       F_base) m4
+  have hRun := sfCb_real_ad_check_of_bundle
+    (InBound := fun k => k ≤ 8) (bud := VBudget.top) (env := VEnv.empty) (oc := oc)
+    (lkenv := lkEnvEmpty) (v := fun _ => 0) (okV := fun _ => True)
+    (ro := sfCbWitRo) (Ψ := sfMissCodeSpecEnv) (Γalg := witCbBotAlgEnv)
+    (rt := sfuWitRt) (pool := 0#64) (st := sfuWitSt) (envP := sfuWitEnvP) (envVer := 0#64)
+    (ctx := sfCbWitCtx) (hooks := sfuWitHooks) (mrd := 100#64) (fuel := 100#64)
+    (outErr := sfCbWitErr) (le := 0#32) (pad := 0#32) (safety := 1#32) (oldErr := 0#32)
+    (natMax := 134217728#64) (M := 16) (R_env := rcUnit pLp)
+    (H := H) (S := fun p => p = pSort ∨ p = 1#64) (A_base := AllocMap.empty)
+    (HooksMem := HooksMem) (F_base := F_base) (lps := []) (e := pSort) (lp := 1#64)
+    (eE := .sort .zero) (cs0 := cs0) (ngPfx0 := pNm) (ngIdx0 := 0#64) (m := m0) (Q := Qrun)
+    (X := fun _ _ _ _ => False)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (lkExtFramed_empty F_base) hEnter
+    (fun tc cap _ _ _ _ _ hCs0Tc htc8 k m2 hm2 hInvIn =>
+      witCb_hcheck_sort0 hE0 hEns hM0 hI0 hQ0 hH_pSort hwfH htcH hcs0H hRcBndH hNoMDataH hOkH hrcH
+        hRliveH hLiveNmH hCs0Tc htc8 hm2 hInvIn)
+    hm0Pack
+    (fun mOom hmOom => by
+      have hHks := sep_mono (P' := fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP,
+                         envVer := 0#64, hooks := sfuWitHooks, defSafety := 1#32,
+                         natMax := 134217728#64, M := 16, tc8Ne := htc8, rtNe := by decide },
+               R_env := rcUnit pLp, envPNe := show sfuWitEnvP ≠ 0#64 by decide } :
+              SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty
+                (fun _ => 0) (fun _ => True))
+            sfMissCodeSpecEnv mH)
+        (fun mH hmH => ⟨tcL, htc8L, Or.inr ⟨show sfuWitHooks ≠ 0#64 by decide, 0x90000#64, 0#64,
+          0#32, 1#32, 0#64, 0#64, 0#64, hmH,
+          sfUnifiedModeVAccelSound_miss_witness _ (show sfuWitHooks ≠ 0#64 by decide)⟩⟩)
+        (by fperm hmOom : (HooksMem ⋆ _) mOom)
+      exact ⟨15#32, H, cs0, pNm, 0#64, borrowStepH_of_heapExt (LkHeapExt.refl H),
+        fun h => absurd rfl h, by fperm hHks⟩)
+    (fun raw errW H' cs ngP ngI m4 hbr hok hm4 => ⟨errW, H', cs, ngP, ngI, hbr, hok, hm4⟩)
+  exact ⟨pLp, pSort, tcL, htc8L, H, m0, m2s, m42s, F_base, htcL0, hInv2, hObs1, hObs2, hObs3, hRun⟩
+
 end
 
-/-! ## 4. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
+/-! ## 5. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
 #assert_std3 sfCbWit_joint_sfOpsDen_and_assemblyInv
 #assert_std3 sfCbWit_real_compiled_wrappers_exec
 #assert_std3 sfCbWit_bridges_and_tcSoundOpsBCast_inhabited
+#assert_std3 sfCbWit_real_ad_check_of_bundle_inhabited
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitness

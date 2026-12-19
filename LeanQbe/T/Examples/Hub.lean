@@ -1481,6 +1481,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpOps
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitnessAux
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpWitnessBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpBase

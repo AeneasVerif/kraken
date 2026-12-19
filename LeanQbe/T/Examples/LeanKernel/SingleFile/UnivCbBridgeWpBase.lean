@@ -1882,10 +1882,11 @@ theorem sfCb_drop_leaf1_oom {rt p : BitVec 64} {H : LkHeapMap} {ext : AllocMap}
     (hFr : LkExtFramed ext F) (ho : H p = some o) (hrc : lkRcIsLastRef o.hdr.rc = true)
     (hch : o.pay.children = [1#64])
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
-    (hQ : ∀ H' m', (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (1#32, ()) m') :
+    (hQ : ∀ m', (LkTwoZoneExtInv rt (H.erase p) LkPersistMap.empty ext ⋆ F) m' → Q (1#32, ()) m') :
     lkDecExtCoreSpec (rt, p, ()) m Q (fun _ _ _ _ => False) := by
-  right; refine ⟨H, LkPersistMap.empty, ext, F, hFr, hm, Or.inr (Or.inr ⟨o, 0, fun _ => True,
-    ho, hrc, ?_, fun H' m' _ hm' => hQ H' m' hm'⟩)⟩
+  right; refine ⟨H, LkPersistMap.empty, ext, F, hFr, hm,
+    Or.inr (Or.inr ⟨o, 0, fun H' => H' = H.erase p,
+      ho, hrc, ?_, fun H' m' hEq hm' => hQ m' (hEq ▸ hm')⟩)⟩
   unfold LkWorklistDropOomSafe LkDecChildrenOomPost LkDecChildOomPost
   rw [hch]; simp only [LkDecChildrenOomPost, show (1#64 : BitVec 64) = 0#64 ∨
     isTaggedScalar 1#64 = true from Or.inr (by decide), ↓reduceIte]
@@ -1898,10 +1899,16 @@ theorem sfCb_drop_sort1_oom {rt tOk su : BitVec 64} {H : LkHeapMap} {ext : Alloc
     (hrcT : lkRcIsLastRef oT.hdr.rc = true) (hrcS : lkRcIsLastRef oS.hdr.rc = true)
     (hchT : oT.pay.children = [su]) (hchS : oS.pay.children = [1#64])
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
-    (hQ : ∀ H' m', (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (1#32, ()) m') :
+    (hQ : ∀ H' m',
+      (H' = (H.erase tOk).erase su ∨
+       H' = (H.erase tOk).insert su { oS with hdr := { oS.hdr with rc := lkRcStuckSt } }) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (1#32, ()) m') :
     lkDecExtCoreSpec (rt, tOk, ()) m Q (fun _ _ _ _ => False) := by
-  right; refine ⟨H, LkPersistMap.empty, ext, F, hFr, hm, Or.inr (Or.inr ⟨oT, 1, fun _ => True,
-    ht, hrcT, ?_, fun H' m' _ hm' => hQ H' m' hm'⟩)⟩
+  let PostH : LkHeapMap → Prop := fun H' =>
+    H' = (H.erase tOk).erase su ∨
+    H' = (H.erase tOk).insert su { oS with hdr := { oS.hdr with rc := lkRcStuckSt } }
+  right; refine ⟨H, LkPersistMap.empty, ext, F, hFr, hm, Or.inr (Or.inr ⟨oT, 1, PostH,
+    ht, hrcT, ?_, fun H' m' hP hm' => hQ H' m' hP hm'⟩)⟩
   unfold LkWorklistDropOomSafe LkDecChildrenOomPost LkDecChildOomPost
   rw [hchT]; simp only [LkDecChildrenOomPost]
   have hnotSc : ¬ (su = 0#64 ∨ isTaggedScalar su = true) := fun h =>
@@ -1910,11 +1917,11 @@ theorem sfCb_drop_sort1_oom {rt tOk su : BitVec 64} {H : LkHeapMap} {ext : Alloc
   have hEsu : (H.erase tOk) su = some oS := by simp [LkHeapMap.erase, hne, hs]
   dsimp only [LkPersistMap.empty]; rw [hEsu]; dsimp only; rw [ite_eq_left hrcS]
   refine ⟨Or.inr ⟨[], su, oS, rfl, by simp [LkHeapMap.insert], ?_⟩,
-    Or.inl ⟨trivial, trivial, trivial⟩⟩
+    Or.inl ⟨trivial, trivial, Or.inr rfl⟩⟩
   unfold LkWorklistDropOomSafe LkDecChildrenOomPost LkDecChildOomPost
   rw [hchS]; simp only [LkDecChildrenOomPost, show (1#64 : BitVec 64) = 0#64 ∨
     isTaggedScalar 1#64 = true from Or.inr (by decide), ↓reduceIte]
-  refine ⟨trivial, ?_, trivial⟩
+  refine ⟨trivial, ?_, Or.inl rfl⟩
   funext q; by_cases hq : q = su
   · subst hq; simp [LkHeapMap.erase, LkHeapMap.empty]
   · simp [LkHeapMap.erase, LkHeapMap.insert, LkHeapMap.empty, hq]
