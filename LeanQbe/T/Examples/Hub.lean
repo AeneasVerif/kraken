@@ -1473,6 +1473,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp8
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp9
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDepth
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicInfer
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpArena
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpBase
