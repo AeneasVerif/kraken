@@ -17,6 +17,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Clean
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTopWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpExprBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpCleanCore
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
@@ -41,17 +43,12 @@ Pass-2 `L1b` Wiring (`SingleFile/UnivArenaSnapWpBase`)
    monotonicity (`linkedCertSccTables_sem_postMono`), `foldFnEnv_postMono`,
    `sf3bAdCode_codeSpecMono`,
    and `sfEnvAddDeclRealSpec_mono` for `(sf3bEnvAt ... sf3bPreDeclHooks) "lk_env_add_decl"`.
-2. **Self-Bounded Mode-V Arena Domain (`sfMvBlobSelfBounded`, `sfUnivModeVWellSizedDom`):**
-   keeps untrusted `ins[0]` (`bs : List UInt8`) 100% unconstrained while ensuring caller-owned
-   `ins[1]` (`mv`) satisfies `hMv8` and `hMvTl` for `lk_sf_decode_mode_v_blob`, inhabited by both
-   `#[bs_kissat, mv_kissat]` and `#[nvEmptyLksfBytes, nvValidLkmvBlob]`.
-3. **Real Compiled `L1`/`L3b` `Quot` & `AddDecl` Lifting (`0` `CodeSpec.Conforms`, `0` `lk_up_*`):**
+2. **Real Compiled `L1`/`L3b` `Quot` & `AddDecl` Lifting (`0` `CodeSpec.Conforms`, `0` `lk_up_*`):**
    - `moduleOk_of_reordered_subset` embeds `lkCoreFullCertMod`, `lkEnvDeclFull`, and
      `lkQuotBuildCertMod` directly into `sfCanonΓL1 lkSfRtLiveMod ro`,
-   - provides local-only `LkEnv`/`Quot`/`AddDecl` specs & WPs (`sf_lk_env_contains_local_wp`,
-     `sf_lean__env_add_quot_local_wp`, `sf_lean__check_constant_val_local_wp`,
-     `sf_lean__add_{axiom,defn,thm,opaque}_local_wp`) for lifting into `sfCanonΓL1` &
-     `sf3bEnvAt ... sf3bPreDeclHooks`,
+   - provides local-only `LkEnv`/`Quot`/`AddDecl` specs & WPs wired directly onto the general
+     12-ctor `sfExprCheckStructuralGenSpec` and general 8-ctor arbitrary-`cap`
+     `sfEnvUpdateCleanSingleGenSpec` (`[P0-4]`),
    - discharges `hDeclOut` unconditionally (`sf3bEnvAt_has_check_decl_hooks_real`) for
      `lkSfCheckDeclHooksSpec ro c0MheapMallocSpec c0MheapFreeSpec (sfEnvAddDeclRealSpec ... ro)`.
 -/
@@ -76,7 +73,7 @@ open FullWpCanon hiding sfCanonΓ_of_L1
 open FullWpL1Env FullWpL1Check FullWpL1Clean UnivDecodeSpec UnivDecodeHelpersWp
 open UnivAddDeclCoreWpQuotBuild UnivAddDeclCoreWpWitness UnivSingleFileTopWp
 open NativeBinCb NativeBinWpCore NativeBinWp UnivArenaDriverWpBase UnivArenaDriverWpExt
-open UnivArenaDriverWpPlain UnivArenaDriverWpModeV
+open UnivArenaDriverWpPlain UnivArenaDriverWpModeV UnivArenaSnapWpExprBase UnivArenaSnapWpCleanCore
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -310,95 +307,7 @@ theorem sf3bEnvAt_has_check_decl_hooks_real {L1Mod L2PlainMod L2Mod : Module}
       (fun _ _ _ _ h => h) xs m Q _ hs)
     (fun _ _ _ _ _ h => h)
 
-/-! ## 2. Self-Bounded Mode-V Arena Domain (`sfMvBlobSelfBounded` & `sfUnivModeVWellSizedDom`) -/
-
-/-- Decidable self-boundedness predicate on caller-owned `LKMV` pin blobs `mv`:
-1. `8 ≤ mv.length` (so `lk_sf_decode_mode_v_blob`'s 8-byte LE `total_len` header read is in-bounds),
-2. if `univDecU64 mv = some (tl, _)` with `32 ≤ tl ≤ 16,777,216`, then `tl ≤ mv.length` (so
-   `lk_sf_decode_mode_v_blob`'s payload cursor stays within `[mv_ptr, mv_ptr + mv.length)`).
-Untrusted proof stream `bs : List UInt8` remains **100% unconstrained**! -/
-@[expose] def sfMvBlobSelfBounded (mv : List UInt8) : Bool :=
-  decide (8 ≤ mv.length) &&
-    match univDecU64 mv with
-    | none => true
-    | some (tl, _) => !decide (32 ≤ tl ∧ tl ≤ 16777216) || decide (tl ≤ mv.length)
-
-/-- **Self-Bounded Universal Mode-V Arena Domain (`sfUnivModeVWellSizedDom`):**
-accepts **EVERY** untrusted `bs : List UInt8` paired with any self-bounded `LKMV` pin blob `mv`
-fitting in `maxNativeArenaBytes` (`bs.length + mv.length + sfSlabLen + 8 ≤ maxNativeArenaBytes`)! -/
-@[expose] def sfUnivModeVWellSizedDom : NativeDom :=
-  lkSfArenaDom (lkSfArenaAbiModeV sfSlabLen) sfSlabLen
-    (fun ins => decide (ins.size = 2) && sfMvBlobSelfBounded ins[1]!)
-
-private theorem sfUnivModeVWellSizedDom_of_lens_aux (sl : Nat) (h4k : 4096 ≤ sl)
-    {bs mv : List UInt8}
-    (hlen : bs.length + mv.length + sl + 8 ≤ maxNativeArenaBytes)
-    (hmv : sfMvBlobSelfBounded mv = true) :
-    lkSfArenaDom (lkSfArenaAbiModeV sl) sl
-      (fun ins => decide (ins.size = 2) && sfMvBlobSelfBounded ins[1]!) #[bs, mv] = true := by
-  unfold lkSfArenaDom nativeArenaDom NativeAbi.guardDom
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨⟨lkSfArenaAbiModeV_wellFormed_two sl, ?_⟩, h4k⟩, rfl, by simpa using hmv⟩
-  dsimp only [lkSfArenaAbiModeV, NativeAbi.ofArgs]
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-  omega
-
-theorem sfUnivModeVWellSizedDom_of_lens {bs mv : List UInt8}
-    (hlen : bs.length + mv.length + sfSlabLen + 8 ≤ maxNativeArenaBytes)
-    (hmv : sfMvBlobSelfBounded mv = true) :
-    sfUnivModeVWellSizedDom #[bs, mv] = true :=
-  sfUnivModeVWellSizedDom_of_lens_aux sfSlabLen (by unfold sfSlabLen; omega) hlen hmv
-
-theorem sfUnivModeVWellSizedDom_implies_arenaDom (ins : NativeInputs)
-    (h : sfUnivModeVWellSizedDom ins = true) :
-    nativeArenaDom (lkSfArenaAbiModeV sfSlabLen) maxNativeArenaBytes ins = true :=
-  (lkSfArenaDom_implies_arenaDom h).1
-
-theorem sfUnivModeVWellSizedDom_to_props {ins : NativeInputs}
-    (h : sfUnivModeVWellSizedDom ins = true) :
-    ins.size = 2 ∧
-    8 ≤ ins[1]!.length ∧
-    (∀ tl rest, univDecU64 ins[1]! = some (tl, rest) → 32 ≤ tl → tl ≤ 16777216 →
-      tl ≤ ins[1]!.length) := by
-  have hex := (lkSfArenaDom_implies_arenaDom h).2
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hex
-  rcases hex with ⟨_, hsz, hmv⟩
-  unfold sfMvBlobSelfBounded at hmv
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hmv
-  refine ⟨hsz, hmv.1, fun tl rest hdec h32 hmax => ?_⟩
-  have h2 := hmv.2
-  rw [hdec] at h2
-  simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq] at h2
-  exact h2.resolve_left (fun hc => hc ⟨h32, hmax⟩)
-
-theorem univDecU64_eq_decodeU64LE {bs : List UInt8} (h8 : 8 ≤ bs.length) :
-    univDecU64 bs = some (decodeU64LE bs, bs.drop 8) := by
-  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ |
-    ⟨b7, rest⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp_all [univDecU64, decodeU64LE]
-  omega
-
-theorem sfMvBlobSelfBounded_of_hdr {mv : List UInt8}
-    (h8 : 8 ≤ mv.length) (hhdr : decodeU64LE mv = mv.length) :
-    sfMvBlobSelfBounded mv = true := by
-  unfold sfMvBlobSelfBounded
-  rw [univDecU64_eq_decodeU64LE h8, hhdr]
-  simp [h8]
-
-theorem sfMvBlobSelfBounded_mv_kissat : sfMvBlobSelfBounded mv_kissat = true := by
-  obtain ⟨_, _, hhdr, _, _, _, _⟩ := mv_kissat_decode_ok
-  refine sfMvBlobSelfBounded_of_hdr ?_ hhdr
-  unfold mv_kissat kwEncLkmvBlob
-  simp only [sfPu64, sfPu32, List.length_append, List.length_cons, List.length_nil]
-  omega
-
-theorem sfUnivModeVWellSizedDom_bs_mv_kissat :
-    sfUnivModeVWellSizedDom #[bs_kissat, mv_kissat] = true :=
-  sfUnivModeVWellSizedDom_of_lens bs_kissat_mv_kissat_arena_fits sfMvBlobSelfBounded_mv_kissat
-
-theorem sfMvBlobSelfBounded_nvValidLkmvBlob : sfMvBlobSelfBounded nvValidLkmvBlob = true := by
-  decide
-
-/-! ## 3. Reordered Closed `ModuleOk` Embedding & Real `L1` `Core`/`Decl`/`Env`/`Quot` Lifting -/
+/-! ## 2. Reordered Closed `ModuleOk` Embedding & Real `L1` `Core`/`Decl`/`Env`/`Quot` Lifting -/
 
 /-- Lift ANY closed `ModuleOk ΓM M` onto ANY topologically reordered subset `fns'` whose
 `checkAcyclicTrie = true` (`O(0)` re-proving of function WPs!). -/
@@ -1360,7 +1269,7 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
       (fun (c, ()) m' => Q (if c ≠ 0#32 then 2#32 else 0#32, ()) m') m
 
 /-- Local-only `lean::check_constant_val` spec (`sfCheckNameLocalSpec` +
-`sfExprCheckStructuralSortCleanSpec`). -/
+general 12-ctor `sfExprCheckStructuralGenSpec`). -/
 @[expose] def sfLeanCheckConstantValLocalSpec (Ψ : CodeSpecEnv) :
     Spec [i64, i64, i64, i64, i32, i64] [.bool, i32] :=
   fun (rt, pool, env, cval, safety, ops, ()) m Q _ =>
@@ -1377,7 +1286,7 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
       lkExpVoidCps lkExpectOkRcSpec (rt, e1, ()) errQ
       (lkCps lkCheckDupUnivParamsSpec (pool, lps, ()) (fun (e2, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e2, ()) errQ
-      (lkCps sfExprCheckStructuralSortCleanSpec (rt, ty, ()) (fun (e3s, ()) =>
+      (lkCps sfExprCheckStructuralGenSpec (rt, ty, ()) (fun (e3s, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e3s, ()) errQ
       (lkCps lkCheckNoMVarNoFVarSpec (ty, ()) (fun (e3, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e3, ()) errQ
@@ -1392,10 +1301,10 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
           lkCps lkDecCoreSpec (rt, sortE, ()) (fun _ m'' => Q (true, 0#32, ()) m''))))))))))))))) m
 
 /-- Local-only `lean::env_store_const` spec (real compiled `sfEnv{Add,Set}ConstLocalSpec` +
-`sfEnvUpdateCleanSingleDefnSort01Spec`). -/
+general 8-ctor arbitrary-`cap` `sfEnvUpdateCleanSingleGenSpec`). -/
 @[expose] def sfEnvStoreConstLocalSpec : Spec [i64, i64, i64, i64, i32] [.bool, i32] :=
   lkEnvStoreConstSpec sfEnvAddConstLocalSpec sfEnvSetConstLocalSpec
-    sfEnvUpdateCleanSingleDefnSort01Spec
+    sfEnvUpdateCleanSingleGenSpec
 
 /-- Local-only `lean::add_axiom` spec. -/
 @[expose] def sfLeanAddAxiomLocalSpec (Ψ : CodeSpecEnv) :
@@ -1432,7 +1341,7 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
         let postHdr := fun m3 =>
           lkExpVoidCps sfEnvStoreConstLocalSpec (rt, pool, env, decl, check, ()) errQ
             (fun m4 => if check ≠ 0#32 then
-              lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec)
+              lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec)
                 (rt, env, cval, val, 0#32, ops, ())
                 (fun e m5 => lkCps (lkFieldGetSpec 0) (cval, ()) (fun (nm, ()) =>
                   lkCps lkEnvEraseSpec (rt, pool, env, nm, ()) (fun _ m6 =>
@@ -1449,7 +1358,7 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
         if check ≠ 0#32 then
           lkExpVoidCps (sfLeanCheckConstantValLocalSpec Ψ)
             (rt, pool, env, cval, 1#32, ops, ()) errQ
-            (lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec)
+            (lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec)
               (rt, env, cval, val, 1#32, ops, ()) errQ store) m2
         else store m2)))) m1) m
 
@@ -1476,7 +1385,7 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
             (rt, pool, env, cval, 1#32, ops, ()) errQ
           (lkExpBoolCps (lkTcIsPropSpec Ψ) (rt, ops, env, 1#32, ty, ()) errQ fun isP m3 =>
             if isP = false then Q (false, 12#32, ()) m3
-            else lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec)
+            else lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec)
               (rt, env, cval, val, 1#32, ops, ()) errQ store m3)))) m2
       else store m2) m1) m
 
@@ -1496,7 +1405,7 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
         lkCps (lkFieldGetSpec 1) (v, ()) (fun (val, ()) =>
         lkExpVoidCps (sfLeanCheckConstantValLocalSpec Ψ)
           (rt, pool, env, cval, 1#32, ops, ()) errQ
-        (lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec)
+        (lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec)
           (rt, env, cval, val, 1#32, ops, ()) errQ store))) m2
       else store m2) m1) m
 
@@ -1504,7 +1413,7 @@ local-only and `0`-upstream specs share the exact same WP proof!). -/
 @[expose] def sfLeanAddMutualLocalSpec (Ψ : CodeSpecEnv) :
     Spec [i64, i64, i64, i64, i32, i64] [.bool, i32] :=
   lkLeanAddMutualSpec (sfLeanCheckConstantValLocalSpec Ψ)
-    (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec) sfEnvStoreConstLocalSpec
+    (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec) sfEnvStoreConstLocalSpec
 
 /-- Local-only `lk_env_add_decl` spec (`0` `lk_up_*`, `0` `CodeSpec.Conforms`, backed 100% by real
 compiled `lkSfFullMod` `L1` + `L3b`!). -/
@@ -1968,29 +1877,6 @@ private theorem lkTcIsDefEqSpec_mono_s {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono �
   · rw [ite_eq_left he] at hbr ⊢; exact hi _ _ hbr
   · rw [ite_eq_right he] at hbr ⊢; exact hi _ _ hbr
 
-public theorem sfExprCheckStructuralSortCleanSpec_mono_s :
-    SpecMono sfExprCheckStructuralSortCleanSpec := by
-  rintro ⟨rt, e, ⟨⟩⟩ m Q1 Q2 _ _ ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
-    hbr⟩ hi
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, ?_⟩
-  by_cases hu : h7 = 1#64
-  · rw [ite_eq_left hu] at hbr ⊢; exact ⟨hbr.1, fun r' m' hg hm' => hi _ _ (hbr.2 r' m' hg hm')⟩
-  · rw [ite_eq_right hu] at hbr ⊢
-    rcases hbr with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, hm0, hk0⟩
-    exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, hm0,
-      fun r' m' hg hm' => hi _ _ (hk0 r' m' hg hm')⟩
-
-public theorem sfEnvUpdateCleanSingleDefnSort01Spec_mono_s :
-    SpecMono sfEnvUpdateCleanSingleDefnSort01Spec := by
-  rintro ⟨rt, pool, env, ci, ⟨⟩⟩ m Q1 Q2 _ _ ⟨h1, h2, h3, h4, regs, live, es, sl, len, tm, ver,
-    ug, qi, tl, hCi, hNm, hStr, hTy, hVal, hLv, dv, cval, nm, seg, sSz, nH, st0, ty, val, lvT,
-    R, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, p19, p20,
-    p21, p22, p23, p24, p25, hm, hk⟩ hi
-  exact ⟨h1, h2, h3, h4, regs, live, es, sl, len, tm, ver, ug, qi, tl, hCi, hNm, hStr, hTy, hVal,
-    hLv, dv, cval, nm, seg, sSz, nH, st0, ty, val, lvT, R, p1, p2, p3, p4, p5, p6, p7, p8, p9,
-    p10, p11, p12, p13, p14, p15, p16, p17, p18, p19, p20, p21, p22, p23, p24, p25, hm,
-    fun r' m' hg hm' => hi _ _ (hk r' m' hg hm')⟩
-
 public theorem sfEnvStoreConstLocalSpec_mono : SpecMono sfEnvStoreConstLocalSpec := by
   rintro ⟨rt, pool, env, ci, chk, ⟨⟩⟩ m Q1 Q2 _ _ h hi
   dsimp only [sfEnvStoreConstLocalSpec, lkEnvStoreConstSpec] at h ⊢
@@ -2000,7 +1886,7 @@ public theorem sfEnvStoreConstLocalSpec_mono : SpecMono sfEnvStoreConstLocalSpec
       dsimp only at h' ⊢; by_cases hrc : rc ≠ 0#32
       · rw [ite_eq_left hrc] at h' ⊢; exact hi _ _ h'
       · rw [ite_eq_right hrc, ite_eq_left hc] at h' ⊢
-        exact lkCps_mono sfEnvUpdateCleanSingleDefnSort01Spec_mono_s h' fun _ _ => hi _ _
+        exact lkCps_mono sfEnvUpdateCleanSingleGenSpec_mono h' fun _ _ => hi _ _
   · rw [ite_eq_right hc] at h ⊢
     exact lkCps_mono sfEnvSetConstLocalSpec_mono h fun ⟨rc, ⟨⟩⟩ _ h' => by
       dsimp only at h' ⊢; by_cases hrc : rc ≠ 0#32
@@ -2026,7 +1912,7 @@ public theorem sfLeanCheckConstantValLocalSpec_mono {Ψ : CodeSpecEnv} (hΨm : C
     lkExpVoidCps_mono lkExpectOkRcSpec_mono_s h (fun _ _ => hi _ _) fun _ h =>
     lkCps_mono lkCheckDupUnivParamsSpec_mono_s h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono_s h (fun _ _ => hi _ _) fun _ h =>
-    lkCps_mono sfExprCheckStructuralSortCleanSpec_mono_s h fun _ _ h =>
+    lkCps_mono sfExprCheckStructuralGenSpec_mono h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono_s h (fun _ _ => hi _ _) fun _ h =>
     lkCps_mono lkCheckNoMVarNoFVarSpec_mono_s h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono_s h (fun _ _ => hi _ _) fun _ h =>
@@ -2039,7 +1925,7 @@ public theorem sfLeanCheckConstantValLocalSpec_mono {Ψ : CodeSpecEnv} (hΨm : C
         lkCps_mono lkDecCoreSpec_mono h fun _ _ => hi _ _
 
 public theorem lkLeanCheckValHasTypeSpec_mono_s {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ) :
-    SpecMono (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec) := by
+    SpecMono (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec) := by
   rintro ⟨rt, env, cval, val, saf, ops, ⟨⟩⟩ m Q1 Q2 _ _ h hi
   dsimp only [lkLeanCheckValHasTypeSpec] at h ⊢
   by_cases h0 : rt = 0#64 ∨ env = 0#64 ∨ cval = 0#64 ∨ isTaggedScalar cval = true
@@ -2049,7 +1935,7 @@ public theorem lkLeanCheckValHasTypeSpec_mono_s {Ψ : CodeSpecEnv} (hΨm : CodeS
   rw [ite_eq_right ho] at h ⊢; rcases h with ⟨cF, dF, R0, hm0, hbr⟩; refine ⟨cF, dF, R0, hm0, ?_⟩
   by_cases hfn : cF = 0#64 ∨ dF = 0#64; · rw [ite_eq_left hfn] at hbr ⊢; exact hi _ _ hbr
   rw [ite_eq_right hfn] at hbr ⊢
-  exact lkCps_mono sfExprCheckStructuralSortCleanSpec_mono_s hbr fun _ _ h =>
+  exact lkCps_mono sfExprCheckStructuralGenSpec_mono hbr fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono_s h (fun _ _ => hi _ _) fun _ h =>
     lkCps_mono lkCheckNoMVarNoFVarSpec_mono_s h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono_s h (fun _ _ => hi _ _) fun _ h =>
@@ -2071,7 +1957,7 @@ public theorem sf_lean__check_constant_val_local_wp (ro : RoState) (Γ : Env) (�
     (hChkNm : Γ.Has "lk_check_name" sfCheckNameLocalSpec)
     (hDup : Γ.Has "lk_check_dup_univ_params" lkCheckDupUnivParamsSpec)
     (hMv : Γ.Has "lk_check_no_mvar_no_fvar" lkCheckNoMVarNoFVarSpec)
-    (hStruct : Γ.Has "lk_expr_check_structural" sfExprCheckStructuralSortCleanSpec)
+    (hStruct : Γ.Has "lk_expr_check_structural" sfExprCheckStructuralGenSpec)
     (hLb : Γ.Has "lk_check_no_loose_bvars" lkCheckNoLooseBVarsSpec)
     (hOk : Γ.Has "lean__expect_ok_rc" lkExpectOkRcSpec)
     (hChk : Γ.Has "lean__add_decl_tc_check" (lkTcExprCallSpec Ψ 0#64 13#32))
@@ -2099,7 +1985,7 @@ public theorem sf_lean__check_constant_val_local_wp (ro : RoState) (Γ : Env) (�
   srtry_void hOk lkExpectOkRcSpec_mono_s hbr; sym => fsteps; ftactic =>
   srstep hDup lkCheckDupUnivParamsSpec_mono_s hbr
   srtry_void hOk lkExpectOkRcSpec_mono_s hbr; sym => fsteps; ftactic =>
-  srstep hStruct sfExprCheckStructuralSortCleanSpec_mono_s hbr
+  srstep hStruct sfExprCheckStructuralGenSpec_mono hbr
   srtry_void hOk lkExpectOkRcSpec_mono_s hbr; sym => fsteps; ftactic =>
   srstep hMv lkCheckNoMVarNoFVarSpec_mono_s hbr
   srtry_void hOk lkExpectOkRcSpec_mono_s hbr; sym => fsteps; ftactic =>
@@ -2157,7 +2043,7 @@ public theorem sf_lean__add_defn_local_wp (ro : RoState) (Γ : Env) (Ψ : CodeSp
     (hErase : Γ.Has "lk_env_erase" lkEnvEraseSpec)
     (hChkCv : Γ.Has "lean__check_constant_val" (sfLeanCheckConstantValLocalSpec Ψ))
     (hChkVal : Γ.Has "lean__check_val_has_type"
-      (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec)) :
+      (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec)) :
     ∀ xs m Q X, sfLeanAddDefnLocalSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_defn.body xs m Q X := by
   dsimp [lean__add_defn]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
@@ -2205,7 +2091,7 @@ public theorem sf_lean__add_thm_local_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpe
     (hIsProp : Γ.Has "lean__add_decl_tc_is_prop" (lkTcIsPropSpec Ψ))
     (hChkCv : Γ.Has "lean__check_constant_val" (sfLeanCheckConstantValLocalSpec Ψ))
     (hChkVal : Γ.Has "lean__check_val_has_type"
-      (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec)) :
+      (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec)) :
     ∀ xs m Q X, sfLeanAddThmLocalSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_thm.body xs m Q X := by
   dsimp [lean__add_thm]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
@@ -2243,7 +2129,7 @@ public theorem sf_lean__add_opaque_local_wp (ro : RoState) (Γ : Env) (Ψ : Code
     (hStore : Γ.Has "lean__env_store_const" sfEnvStoreConstLocalSpec)
     (hChkCv : Γ.Has "lean__check_constant_val" (sfLeanCheckConstantValLocalSpec Ψ))
     (hChkVal : Γ.Has "lean__check_val_has_type"
-      (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralSortCleanSpec)) :
+      (lkLeanCheckValHasTypeSpec Ψ sfExprCheckStructuralGenSpec)) :
     ∀ xs m Q X, sfLeanAddOpaqueLocalSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_opaque.body xs m Q X := by
   dsimp [lean__add_opaque]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
@@ -2299,16 +2185,6 @@ end
 #assert_std3 sfEnvAddDeclRealSpec
 #assert_std3 sfEnvAddDeclRealSpec_mono
 #assert_std3 sf3bEnvAt_has_check_decl_hooks_real
-#assert_std3 sfMvBlobSelfBounded
-#assert_std3 sfUnivModeVWellSizedDom
-#assert_std3 sfUnivModeVWellSizedDom_of_lens
-#assert_std3 sfUnivModeVWellSizedDom_implies_arenaDom
-#assert_std3 sfUnivModeVWellSizedDom_to_props
-#assert_std3 univDecU64_eq_decodeU64LE
-#assert_std3 sfMvBlobSelfBounded_of_hdr
-#assert_std3 sfMvBlobSelfBounded_mv_kissat
-#assert_std3 sfUnivModeVWellSizedDom_bs_mv_kissat
-#assert_std3 sfMvBlobSelfBounded_nvValidLkmvBlob
 #assert_std3 moduleOk_of_reordered_subset
 #assert_std3 SfEnvConj
 #assert_std3 sfFoldWpEnvX
@@ -2358,8 +2234,6 @@ end
 #assert_std3 sfLeanCheckConstantValLocalSpec_mono
 #assert_std3 lkLeanCheckValHasTypeSpec_mono_s
 #assert_std3 lkExprEqvSpec_mono_s
-#assert_std3 sfExprCheckStructuralSortCleanSpec_mono_s
-#assert_std3 sfEnvUpdateCleanSingleDefnSort01Spec_mono_s
 #assert_std3 sf_lk_env_contains_local_wp
 #assert_std3 sf_lk_check_name_local_wp
 #assert_std3 sf_lean__quot_check_fresh_local_wp

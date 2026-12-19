@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpExpr
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 import LeanQbe.T.Logic.FrameCalc
@@ -71,7 +72,8 @@ open UnivAddDeclOwned UnivAddDeclIndWpBase UnivAddDeclIndWp UnivAddDeclCoreWpBas
 open UnivAddDeclCoreWp UnivAddDeclCoreWpWitness UnivTcFullCicBase UnivTcFullCicCastEnv
 open UnivSingleFileDeclLoop UnivSingleFileTopWp
 open NativeBinCb NativeBinWpCore NativeBinWp UnivArenaDriverWpBase UnivArenaDriverWpExt
-open UnivArenaDriverWpPlain UnivArenaDriverWpModeV UnivArenaSnapWpBase
+open UnivArenaDriverWpPlain UnivArenaDriverWpModeV UnivArenaSnapWpExprBase UnivArenaSnapWpExpr
+open UnivArenaSnapWpCleanCore UnivArenaSnapWpBase
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -836,9 +838,9 @@ private theorem s3b_store {r : List Fn} (hn : "lean__env_store_const" ∉ r.map 
       sfEnvStoreConstLocalSpec :=
   s3b_sp modeV ro hn (fun _ _ _ _ _ h => h) fun xs m Q hs =>
     lean__env_store_const_wp ro _ _ sfEnvAddConstLocalSpec sfEnvSetConstLocalSpec
-      sfEnvUpdateCleanSingleDefnSort01Spec sfEnvAddConstLocalSpec_mono sfEnvSetConstLocalSpec_mono
-      sfEnvUpdateCleanSingleDefnSort01Spec_mono_s (sq3b q_add_const) (sq3b q_set_const)
-      (sf3b_prefix_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_env_update_clean_single_defnSort01 ro
+      sfEnvUpdateCleanSingleGenSpec sfEnvAddConstLocalSpec_mono sfEnvSetConstLocalSpec_mono
+      sfEnvUpdateCleanSingleGenSpec_mono (sq3b q_add_const) (sq3b q_set_const)
+      (sf3b_prefix_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_env_update_clean_single_gen ro
         hndRt) (by decide) (by decide) (by decide) (by decide))
       (sq3b q_inv_clean) (sq3b q_qb_err) xs m Q _ hs
 
@@ -850,19 +852,19 @@ private theorem s3b_chkCv {r : List Fn} (hn : "lean__check_constant_val" ∉ r.m
     sf_lean__check_constant_val_local_wp ro _ _ (sf3bAdCode_codeSpecMono hSP hS modeV ro)
       (sq3b q_dec) (sq3b q_cv_name) (sq3b q_cv_lps) (sq3b q_cv_type)
       (s3bhd s3b_chkNm) (s3bhd s3b_dup) (s3bhd s3b_noMv)
-      (sf3b_prefix_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_expr_check_structural_sort ro hndRt)
+      (sf3b_prefix_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_expr_check_structural_gen ro hndRt)
         (by decide) (by decide) (by decide) (by decide))
       (s3bhd s3b_noLb) (s3bm s3b_okRc) (s3bhd s3b_tcChk) (s3bhd s3b_tcEs) xs m Q _ hs
 
 include deps hSP hS hL1Le hndRt in
 private theorem s3b_chkVal {r : List Fn} (hn : "lean__check_val_has_type" ∉ r.map Fn.name) :
     (A3b (sfAdPre14 ++ lean__check_val_has_type :: r)).Has "lean__check_val_has_type"
-      (lkLeanCheckValHasTypeSpec Ψ3b sfExprCheckStructuralSortCleanSpec) :=
+      (lkLeanCheckValHasTypeSpec Ψ3b sfExprCheckStructuralGenSpec) :=
   s3b_sp modeV ro hn (fun _ _ _ _ _ h => h) fun xs m Q hs =>
-    lean__check_val_has_type_wp ro _ _ sfExprCheckStructuralSortCleanSpec
-      (sf3bAdCode_codeSpecMono hSP hS modeV ro) sfExprCheckStructuralSortCleanSpec_mono_s
+    lean__check_val_has_type_wp ro _ _ sfExprCheckStructuralGenSpec
+      (sf3bAdCode_codeSpecMono hSP hS modeV ro) sfExprCheckStructuralGenSpec_mono
       (sq3b q_dec) (sq3b q_cv_lps) (sq3b q_cv_type) (s3bhd s3b_noMv)
-      (sf3b_prefix_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_expr_check_structural_sort ro hndRt)
+      (sf3b_prefix_of_L1 deps modeV ro hL1Le (sfCanonΓL1_has_expr_check_structural_gen ro hndRt)
         (by decide) (by decide) (by decide) (by decide))
       (s3bhd s3b_noLb) (s3bm s3b_okRc) (s3bhd s3b_tcChk) (s3bm s3b_tcDe) xs m Q _ hs
 
@@ -910,7 +912,7 @@ private theorem s3b_addMut {r : List Fn} (hn : "lean__add_mutual" ∉ r.map Fn.n
     hSP hS modeV ro
   exact s3b_sp modeV ro hn (fun _ _ _ _ _ h => h) fun xs m Q hs =>
     lean__add_mutual_wp ro _ _ (sfLeanCheckConstantValLocalSpec _)
-      (lkLeanCheckValHasTypeSpec _ sfExprCheckStructuralSortCleanSpec) sfEnvStoreConstLocalSpec
+      (lkLeanCheckValHasTypeSpec _ sfExprCheckStructuralGenSpec) sfEnvStoreConstLocalSpec
       (sfLeanCheckConstantValLocalSpec_mono hΨm) (lkLeanCheckValHasTypeSpec_mono_s hΨm)
       sfEnvStoreConstLocalSpec_mono (sq3b q_inc) (sq3b q_dec) (sq3b q_ctor_get) (sq3b q_name_eq)
       (sq3b q_list_head) (sq3b q_list_tail) (sq3b q_cv_name) (sq3b q_cv_lps) (sq3b q_def_val)

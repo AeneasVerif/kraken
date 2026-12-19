@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpLift
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpArena
 import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL3Plain
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -26,10 +28,12 @@ Arch-Free Mode-V / Plain Arena Bridges (`SingleFile/UnivArenaSnapWpAll`)
 1. **Real `7/7`-Decl `SF-3a`+`SF-3b`+`SF-C2`+`SF-D2` Step Soundness (`0` `CodeSpec.Conforms`):**
    `0`-upstream spec converters, `c0MheapFreeCap64Spec`, `SfDeclStepWfAt`, `sfCheckDeclHooksInSpec`
    (`≤ S_declOut`), unconditional `sfKeepMetaOnFrame_ctxSt`, `sfEnvAddQuot0_castB_sound`,
-   `addDeclStep_castB_sound_sf`, and `sfLoopStepSoundCastB_of_snap`.
+   `addDeclStep_castB_sound_sf`, and `sfLoopStepSoundCastBStep_of_snap` (freeing-safe
+   `LkIndHeapExtFaithful` + general `sfRealC0AddDeclCoreExtEnvGen` + step-indexed `CastB` policy).
 2. **Reduced-Assumption Arch-Free Mode-V & Plain `hbodySpec` Bridges:**
-   `SfSnapTcIndHyp` (`SF-E1`), `SfSnapModeVSafePre` / `SfSnapPlainSafePre` (`SF-E2b`),
-   `sfUnivModeV_reduced_hbodySpec_withNb`, and `sfUnivPlain_reduced_hbodySpec`.
+   `SfSnapTcIndHyp` (`SF-E1`), `SfSnapModeVStepSafeHyp` / `SfSnapPlainStepSafeHyp` (`SF-E2b`),
+   `sfUnivModeV_reduced_hbodySpec_withNb`, `sfUnivModeV_reduced_hbodySpec_withNb_kissat`, and
+   `sfUnivPlain_reduced_hbodySpec` wired directly onto `SF-E2b`+`SF-E2c` total-safety drivers.
 3. **Positive Concrete Finite-`Mem 64` Non-Vacuity Witnesses & `100%` `#assert_std3`.**
 -/
 
@@ -61,7 +65,10 @@ open UnivAddDeclOwned UnivAddDeclIndWpBase UnivAddDeclIndWp UnivAddDeclCoreWpBas
 open UnivAddDeclCoreWp UnivAddDeclCoreWpWitness UnivTcFullCicBase UnivTcFullCicCastEnv
 open UnivSingleFileDeclLoop UnivSingleFileTopWp
 open NativeBinCb NativeBinWpCore NativeBinWp UnivArenaDriverWpBase UnivArenaDriverWpExt
-open UnivArenaDriverWpPlain UnivArenaDriverWpModeV UnivArenaSnapWpBase UnivArenaSnapWpLift
+open UnivArenaDriverWpPlain UnivArenaDriverWpModeV UnivArenaTotalSafetyWpBase
+open UnivArenaTotalSafetyWpLoop UnivArenaTotalSafetyWpAll UnivPolicyEnforceWpBase
+open UnivPolicyEnforceWpAll UnivPolicyEnforceWpArena UnivArenaSnapWpExprBase UnivArenaSnapWpExpr
+open UnivArenaSnapWpCleanCore UnivArenaSnapWpInd UnivArenaSnapWpBase UnivArenaSnapWpLift
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -119,9 +126,10 @@ public section
 @[expose] def sfEnvSetConst0Spec : Spec [i64, i64, i64, i64] [i32] :=
   fun (rt, pool, env, ci, ()) m Q X => sfEnvInsertCore0Spec (rt, pool, env, ci, 1#32, ()) m Q X
 
-/-- `0`-upstream `lean::env_store_const` spec. -/
+/-- `0`-upstream `lean::env_store_const` spec (general 8-ctor arbitrary-`cap`
+`sfEnvUpdateCleanSingleGenSpec`). -/
 @[expose] def sfEnvStoreConst0Spec : Spec [i64, i64, i64, i64, i32] [.bool, i32] :=
-  lkEnvStoreConstSpec sfEnvAddConst0Spec sfEnvSetConst0Spec sfEnvUpdateCleanSingleDefnSort01Spec
+  lkEnvStoreConstSpec sfEnvAddConst0Spec sfEnvSetConst0Spec sfEnvUpdateCleanSingleGenSpec
 
 /-- `0`-upstream `lk_env_add_quot` spec (`sfLeanEnvAddQuotGenSpec` on `0`-upstream env specs +
 universal certified-env projection for `lkEnvAddQuotSpec_cic_sound`). -/
@@ -146,10 +154,10 @@ universal certified-env projection for `lkEnvAddQuotSpec_cic_sound`). -/
   fun (rt, pool, env, decl, check, ops, ()) m Q X =>
     (env ≠ 0#64 → ∃ R0, (cell64 (env + 48#64) 0#64 ⋆ R0) m) ∧
     lkCWrapVoidSpec (lkLeanAddDeclSpec Ψ sfEnvAddQuot0Spec
-      (lkLeanAddAxiomSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec)
-      (lkLeanAddDefnSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec)
-      (lkLeanAddThmSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec)
-      (lkLeanAddOpaqueSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec)
+      (lkLeanAddAxiomSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec)
+      (lkLeanAddDefnSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec)
+      (lkLeanAddThmSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec)
+      (lkLeanAddOpaqueSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec)
       (sfLeanAddMutualLocalSpec Ψ)) (rt, pool, env, decl, check, ops, ()) m Q X
 
 /-- Freeing spec on a `56`-byte (`allocCap 56 = 64`) scratch block: refines `c0MheapFreeSpec`
@@ -162,7 +170,7 @@ unconditionally AND witnesses `sfScratchOwn rt 56#64 opsRaw` at teardown (`0` `K
 /-- Concrete per-declaration heap well-formedness & `ExtraLivePinSafe` predicate at `m3`
 immediately before `lk_env_add_decl` (inhabited on EVERY real `lk_sf_decode_file` + `lk_env_init`
 + `SF-3a` heap!). -/
-@[expose] def SfDeclStepWfAt (rt envPtr opsRaw : BitVec 64) (m3 : Mem 64) : Prop :=
+@[expose] def SfDeclStepWfAt (rt envPtr decl opsRaw : BitVec 64) (m3 : Mem 64) : Prop :=
   ∀ (H : LkHeapMap) (lkenv : LkEnv) (pChk pES pIP pDE pAI ctxRaw : BitVec 64)
     (Frame F0 : Mem 64 → Prop),
     (LkLiveHeapInvCore rt H ⋆
@@ -170,7 +178,7 @@ immediately before `lk_env_add_decl` (inhabited on EVERY real `lk_sf_decode_file
      lkEnvLiveMem H envPtr lkenv ⋆ Frame ⋆ F0) m3 →
     (∃ Fwf, (SfEnvLiveCore rt H envPtr lkenv ⋆
       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ Frame ⋆ Fwf) m3) ∧
-    (lkenv.quotInit = false →
+    (decl = 9#64 → lkenv.quotInit = false →
       ∀ regs live rm R, rm.delCap < 2 ^ 64 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m3 →
         ExtraLivePinSafe rt H rm live m3)
@@ -203,7 +211,7 @@ identical to `lkSfCheckDeclHooksSpec` using `sfEnvAddDecl0Spec Ψ`, `SfDeclStepW
             ∀ m3,
               (lkSfCtxMem ctxRaw st hooks 0#64 0#64 0#32 0#32 ⋆
                lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ Rm) m3 →
-              SfDeclStepWfAt rt envP opsRaw m3 ∧
+              SfDeclStepWfAt rt envP decl opsRaw m3 ∧
               lkCps (sfEnvAddDecl0Spec Ψ) (rt, pool, envP, decl, check, opsRaw, ())
                 (fun (rc, ()) m4 =>
                   lkCps c0MheapFreeCap64Spec (rt, opsRaw, ()) (fun () m5 =>
@@ -381,7 +389,7 @@ private theorem lkLeanCheckConstantValSpec_to_sfLocal {Ψ : CodeSpecEnv}
     {rt pool env cval ops : BitVec 64} {saf : BitVec 32} {m : Mem 64}
     {Q : Post [.bool, i32]} {X : XPost}
     (hup : env ≠ 0#64 → ∃ R0, (cell64 (env + 48#64) 0#64 ⋆ R0) m)
-    (h : lkLeanCheckConstantValSpec Ψ sfExprCheckStructuralSortCleanSpec
+    (h : lkLeanCheckConstantValSpec Ψ sfExprCheckStructuralGenSpec
       (rt, pool, env, cval, saf, ops, ()) m Q X) :
     sfLeanCheckConstantValLocalSpec Ψ (rt, pool, env, cval, saf, ops, ()) m Q X := by
   dsimp only [lkLeanCheckConstantValSpec, sfLeanCheckConstantValLocalSpec, lkCps,
@@ -452,7 +460,7 @@ private theorem sfAddAx0_to_local {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ)
     {rt pool env decl ops : BitVec 64} {chk : BitVec 32} {m : Mem 64}
     {Q : Post [.bool, i32]} {X : XPost}
     (hup : env ≠ 0#64 → ∃ R0, (cell64 (env + 48#64) 0#64 ⋆ R0) m)
-    (h : lkLeanAddAxiomSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec
+    (h : lkLeanAddAxiomSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec
       (rt, pool, env, decl, chk, ops, ()) m Q X) :
     sfLeanAddAxiomLocalSpec Ψ (rt, pool, env, decl, chk, ops, ()) m Q X := by
   dsimp only [lkLeanAddAxiomSpec, sfLeanAddAxiomLocalSpec] at h ⊢
@@ -474,7 +482,7 @@ private theorem sfAddDef0_to_local {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ)
     {rt pool env decl ops : BitVec 64} {chk : BitVec 32} {m : Mem 64}
     {Q : Post [.bool, i32]} {X : XPost}
     (hup : env ≠ 0#64 → ∃ R0, (cell64 (env + 48#64) 0#64 ⋆ R0) m)
-    (h : lkLeanAddDefnSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec
+    (h : lkLeanAddDefnSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec
       (rt, pool, env, decl, chk, ops, ()) m Q X) :
     sfLeanAddDefnLocalSpec Ψ (rt, pool, env, decl, chk, ops, ()) m Q X := by
   dsimp only [lkLeanAddDefnSpec, sfLeanAddDefnLocalSpec] at h ⊢
@@ -555,7 +563,7 @@ private theorem sfAddThm0_to_local {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ)
     {rt pool env decl ops : BitVec 64} {chk : BitVec 32} {m : Mem 64}
     {Q : Post [.bool, i32]} {X : XPost}
     (hup : env ≠ 0#64 → ∃ R0, (cell64 (env + 48#64) 0#64 ⋆ R0) m)
-    (h : lkLeanAddThmSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec
+    (h : lkLeanAddThmSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec
       (rt, pool, env, decl, chk, ops, ()) m Q X) :
     sfLeanAddThmLocalSpec Ψ (rt, pool, env, decl, chk, ops, ()) m Q X := by
   dsimp only [lkLeanAddThmSpec, sfLeanAddThmLocalSpec] at h ⊢
@@ -587,7 +595,7 @@ private theorem sfAddOpq0_to_local {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ)
     {rt pool env decl ops : BitVec 64} {chk : BitVec 32} {m : Mem 64}
     {Q : Post [.bool, i32]} {X : XPost}
     (hup : env ≠ 0#64 → ∃ R0, (cell64 (env + 48#64) 0#64 ⋆ R0) m)
-    (h : lkLeanAddOpaqueSpec Ψ sfExprCheckStructuralSortCleanSpec sfEnvStoreConst0Spec
+    (h : lkLeanAddOpaqueSpec Ψ sfExprCheckStructuralGenSpec sfEnvStoreConst0Spec
       (rt, pool, env, decl, chk, ops, ()) m Q X) :
     sfLeanAddOpaqueLocalSpec Ψ (rt, pool, env, decl, chk, ops, ()) m Q X := by
   dsimp only [lkLeanAddOpaqueSpec, sfLeanAddOpaqueLocalSpec] at h ⊢
@@ -724,7 +732,7 @@ theorem sfKeepMetaOnFrame_ctxSt {rt pool envPtr st hooks ctxRaw opsRaw : BitVec 
 
 end
 
--- Direct `SF-3a` extern unwrappers for `sfRealC0AddDeclCoreExtEnv`
+-- Direct `SF-3a` extern unwrappers for general `sfRealC0AddDeclCoreExtEnvGen`
 private theorem not_mem_fullFns_a {f : Sym}
     (h : (lkAddDeclIndFullFns.map Fn.name).contains f = false) :
     f ∉ lkAddDeclIndFullFns.map Fn.name := fun hm => by
@@ -732,46 +740,45 @@ private theorem not_mem_fullFns_a {f : Sym}
 
 private theorem sfExt_unwrap_struct {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt e : BitVec 64} {m : Mem 64} {Q : Post [i32]}
-    (h : cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_expr_check_structural" t2 [i32]
-      (rt, e, ()) m Q (fun _ _ _ _ => False)) :
-    sfExprCheckStructuralSortCleanSpec (rt, e, ()) m Q (fun _ _ _ _ => False) := by
+    (h : cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_expr_check_structural"
+      t2 [i32] (rt, e, ()) m Q (fun _ _ _ _ => False)) :
+    sfExprCheckStructuralGenSpec (rt, e, ()) m Q (fun _ _ _ _ => False) := by
   obtain ⟨Q', hE, hQ'⟩ := lkFullLayer3Base_unwrap_extern (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) h
   rcases hE with ⟨_, hs⟩ | ⟨hne, _⟩
-  · exact sfExprCheckStructuralSortCleanSpec_mono_s _ _ _ _ (fun _ _ _ _ => False) _ hs hQ'
+  · exact sfExprCheckStructuralGenSpec_mono _ _ _ _ (fun _ _ _ _ => False) _ hs hQ'
   · exact absurd ⟨rfl, rfl, rfl⟩ hne
 
 private theorem sfExt_enter_struct {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt e : BitVec 64} {m : Mem 64} {Q : Post [i32]}
-    (h : sfExprCheckStructuralSortCleanSpec (rt, e, ()) m Q (fun _ _ _ _ => False)) :
-    cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_expr_check_structural" t2 [i32]
+    (h : sfExprCheckStructuralGenSpec (rt, e, ()) m Q (fun _ _ _ _ => False)) :
+    cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_expr_check_structural" t2 [i32]
       (rt, e, ()) m Q (fun _ _ _ _ => False) :=
   lkFullLayer3Base_enter_extern (not_mem_fullFns_a (by t_kernel_rfl)) (Or.inl ⟨⟨rfl, rfl, rfl⟩, h⟩)
 
 private theorem sfExt_unwrap_upd {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool env ci : BitVec 64} {m : Mem 64} {Q : Post [i32]}
-    (h : cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_env_update_clean_single"
-      t4 [i32]
-      (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False)) :
-    sfEnvUpdateCleanSingleDefnSort01Spec (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False) := by
+    (h : cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_env_update_clean_single"
+      t4 [i32] (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False)) :
+    sfEnvUpdateCleanSingleGenSpec (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False) := by
   obtain ⟨Q', hE, hQ'⟩ := lkFullLayer3Base_unwrap_extern (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) h
   rcases hE with ⟨⟨he, _, _⟩, _⟩ | ⟨_, h2⟩; · exact absurd he (by decide)
   rcases h2 with ⟨_, hs⟩ | ⟨hne, _⟩
-  · exact sfEnvUpdateCleanSingleDefnSort01Spec_mono_s _ _ _ _ (fun _ _ _ _ => False) _ hs hQ'
+  · exact sfEnvUpdateCleanSingleGenSpec_mono _ _ _ _ (fun _ _ _ _ => False) _ hs hQ'
   · exact absurd ⟨rfl, rfl, rfl⟩ hne
 
 private theorem sfExt_enter_upd {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool env ci : BitVec 64} {m : Mem 64} {Q : Post [i32]}
-    (h : sfEnvUpdateCleanSingleDefnSort01Spec (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False)) :
-    cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_env_update_clean_single" t4 [i32]
+    (h : sfEnvUpdateCleanSingleGenSpec (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False)) :
+    cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_env_update_clean_single" t4 [i32]
       (rt, pool, env, ci, ()) m Q (fun _ _ _ _ => False) :=
   lkFullLayer3Base_enter_extern (not_mem_fullFns_a (by t_kernel_rfl))
     (Or.inr ⟨fun hx => absurd hx.1 (by decide), Or.inl ⟨⟨rfl, rfl, rfl⟩, h⟩⟩)
 
 private theorem sfExt_unwrap_findRt {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool env nm : BitVec 64} {m : Mem 64} {Q : Post [i64]}
-    (h : cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_env_find_rt" t4 t1
+    (h : cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_env_find_rt" t4 t1
       (rt, pool, env, nm, ()) m Q (fun _ _ _ _ => False)) :
     sfEnvFindRtLocalSpec (rt, pool, env, nm, ()) m Q (fun _ _ _ _ => False) := by
   obtain ⟨Q', hE, hQ'⟩ := lkFullLayer3Base_unwrap_extern (by decide) (by decide) (by decide)
@@ -785,7 +792,7 @@ private theorem sfExt_unwrap_findRt {Ψ : RoState → CodeSpecEnv} {ro : RoState
 private theorem sfExt_enter_findRt {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool env nm : BitVec 64} {m : Mem 64} {Q : Post [i64]}
     (h : sfEnvFindRtLocalSpec (rt, pool, env, nm, ()) m Q (fun _ _ _ _ => False)) :
-    cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_env_find_rt" t4 t1
+    cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_env_find_rt" t4 t1
       (rt, pool, env, nm, ()) m Q (fun _ _ _ _ => False) :=
   lkFullLayer3Base_enter_extern (not_mem_fullFns_a (by t_kernel_rfl))
     (Or.inr ⟨fun hx => absurd hx.1 (by decide),
@@ -796,9 +803,10 @@ private theorem sfCVal_convert_struct {Ψ : RoState → CodeSpecEnv} {ro : RoSta
     {rt pool envPtr cvalPtr opsPtr : BitVec 64} {env : Spec.VEnv} {lkenv : LkEnv}
     {cv : LkConstantVal}
     (hfh : CValHeapFaithful den addrs
-      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_expr_check_structural"
+        t2 [i32])
       rt pool envPtr cvalPtr opsPtr env lkenv cv) :
-    CValHeapFaithful den addrs sfExprCheckStructuralSortCleanSpec
+    CValHeapFaithful den addrs sfExprCheckStructuralGenSpec
       rt pool envPtr cvalPtr opsPtr env lkenv cv where
   ops_slot := hfh.ops_slot
   own_nil := hfh.own_nil
@@ -818,7 +826,7 @@ private theorem sfStore0_walk_local {Ψ : RoState → CodeSpecEnv} {ro : RoState
     {lkenv : LkEnv} {ci : LkConstInfo} {m1 : Mem 64} {Q2 Q2' : Post [.bool, i32]}
     (hAddF : AddConstFaithful den rt pool envPtr declPtr lkenv ci)
     (hUpdF : CleanUpdFaithful den
-      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_env_update_clean_single"
+      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_env_update_clean_single"
         t4 [i32])
       rt pool envPtr declPtr)
     (hEnv1 : den.denEnv m1 envPtr lkenv) (hFresh : lkenv.find? ci.name = none)
@@ -841,7 +849,7 @@ private theorem sfStore0_walk_local {Ψ : RoState → CodeSpecEnv} {ro : RoState
   · have hrc0 : rc = 0#32 := Classical.not_not.mp hrc; subst hrc0
     rw [ite_eq_right (by decide), ite_eq_left (by decide)] at hq ⊢
     obtain ⟨lkenv', hDen', hAddLk⟩ := hres rfl
-    exact sfEnvUpdateCleanSingleDefnSort01Spec_mono_s _ _ _ _ (fun _ _ _ _ => False) _
+    exact sfEnvUpdateCleanSingleGenSpec_mono _ _ _ _ (fun _ _ _ _ => False) _
       (sfExt_unwrap_upd (hUpdF hDen' (sfExt_enter_upd hq))) fun _ m3 ⟨hq2, hDen3⟩ =>
         hOk lkenv' m3 hDen3 hAddLk hq2
 
@@ -1048,9 +1056,9 @@ private theorem sfEnvAddQuot0_castB_sound (hnd : (lkSfRtLiveMod.fns.map Fn.name)
     {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : Env.InductiveCicBridge.LkHeapDen}
     {rt pool envPtr : BitVec 64} {lkenv : LkEnv} {m : Mem 64} {Q : Post [i32]}
     (hqf : QuotHeapFaithful den
-      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_expr_eqv" t4 [i32])
-      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_env_add_const" t4 [i32])
-      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro) "lk_env_find_rt" t4 t1)
+      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_expr_eqv" t4 [i32])
+      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_env_add_const" t4 [i32])
+      (cSpec (lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro) "lk_env_find_rt" t4 t1)
       rt pool envPtr lkenv)
     (hDen : den.denEnv m envPtr lkenv)
     (hPre0 : sfEnvAddQuot0Spec (rt, pool, envPtr, ()) m Q (fun _ _ _ _ => False)) :
@@ -1059,7 +1067,7 @@ private theorem sfEnvAddQuot0_castB_sound (hnd : (lkSfRtLiveMod.fns.map Fn.name)
         Q (rc, ()) m' ∧
         (rc = 0#32 → ∃ lkenv', den.denEnv m' envPtr lkenv' ∧ lkEnvAddQuotPure lkenv = .ok lkenv'))
       (fun _ _ _ _ => False) := by
-  let Γb := lkFullLayer3Base sfRealC0AddDeclCoreExtEnv Ψ ro
+  let Γb := lkFullLayer3Base sfRealC0AddDeclCoreExtEnvGen Ψ ro
   have hCSm : ∀ {f : Sym} {a b : List Ty}, SpecMono (cSpec Γb f a b) :=
     fun _ _ _ _ _ _ ⟨Q', h', hq'⟩ hi => ⟨Q', h', fun r m' hx => hi r m' (hq' r m' hx)⟩
   obtain ⟨hInc, hDec, hCons, hParam, hIsQ, hMarkQ, hIsCl, hMk4, hEr, hLps, hTy, hMk, hLf, hIn,
@@ -1104,7 +1112,7 @@ private theorem addDeclStep_castB_sound_sf {L1Mod L2PlainMod L2Mod : Module}
     (hSup : SfSupportedDecl decl)
     (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv)
     (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv decl)
-    (hstep : AddDeclStepFaithfulCastB budSub bud oc sfRealC0AddDeclCoreExtEnv
+    (hstep : AddDeclStepFaithfulCastB budSub bud oc sfRealC0AddDeclCoreExtEnvGen
       (fun r => sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV r) ro
       den addrs env lkenv rt pool envPtr declPtr opsPtr decl m)
     (hDen : den.denEnv m envPtr lkenv)
@@ -1283,10 +1291,10 @@ private theorem addDeclStep_castB_sound_sf {L1Mod L2PlainMod L2Mod : Module}
     refine ⟨iu, Riu, hmiu, ?_⟩
     rw [hiu0 hsafeFlag, ite_eq_right (by decide)] at hCv ⊢
     replace hCv := expVoid_to_spec hCv; refine spec_to_expVoid ?_
-    have hCv' := lkLeanCheckConstantValSpec_castB_sound sfExprCheckStructuralSortCleanSpec_mono_s
+    have hCv' := lkLeanCheckConstantValSpec_castB_sound sfExprCheckStructuralGenSpec_mono
       okVal htc (sfCVal_convert_struct hfh0) hLvlB hDen hCv
     refine lkLeanCheckConstantValSpec_to_sfLocal hup
-      (lkLeanCheckConstantValSpec_err_ne_zero hΨm sfExprCheckStructuralSortCleanSpec_mono_s
+      (lkLeanCheckConstantValSpec_err_ne_zero hΨm sfExprCheckStructuralGenSpec_mono
         (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
         (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv')
     simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
@@ -1374,19 +1382,19 @@ private theorem addDeclStep_castB_sound_sf {L1Mod L2PlainMod L2Mod : Module}
     rw [hsaf1 hsafeFlag, ite_eq_right (by decide), ite_eq_left (by decide)] at hCv ⊢
     replace hCv := expVoid_to_spec hCv; refine spec_to_expVoid ?_
     have hfh := sfCVal_convert_struct hfh0
-    have hCv' := lkLeanCheckConstantValSpec_castB_sound sfExprCheckStructuralSortCleanSpec_mono_s
+    have hCv' := lkLeanCheckConstantValSpec_castB_sound sfExprCheckStructuralGenSpec_mono
       okVal htc hfh (fun us hl hok => (hLvlB us hl hok).1) hDen hCv
     refine lkLeanCheckConstantValSpec_to_sfLocal hup
-      (lkLeanCheckConstantValSpec_err_ne_zero hΨm sfExprCheckStructuralSortCleanSpec_mono_s
+      (lkLeanCheckConstantValSpec_err_ne_zero hΨm sfExprCheckStructuralGenSpec_mono
         (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
         (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv')
     simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
     obtain ⟨hFresh, hnd, _, hEnv1, ty', u, htrTy, hTyWf, hTyUses, hHasTy⟩ := hres1 rfl
     replace h1 := expVoid_to_spec h1; refine spec_to_expVoid ?_
-    have hVal' := lkLeanCheckValHasTypeSpec_castB_sound sfExprCheckStructuralSortCleanSpec_mono_s
+    have hVal' := lkLeanCheckValHasTypeSpec_castB_sound sfExprCheckStructuralGenSpec_mono
       okVal htc hfh hnd htrTy hHasTy (fun us hl hok => (hLvlB us hl hok).2)
       hEnv1 (hVal0 m1 hEnv1) h1
-    refine lkLeanCheckValHasTypeSpec_mono_cic hΨm sfExprCheckStructuralSortCleanSpec_mono_s
+    refine lkLeanCheckValHasTypeSpec_mono_cic hΨm sfExprCheckStructuralGenSpec_mono
       _ _ _ _ _ _ hVal' ?_
     rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
     cases ok2; · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
@@ -1447,10 +1455,10 @@ private theorem addDeclStep_castB_sound_sf {L1Mod L2PlainMod L2Mod : Module}
     refine ⟨val, Rval, hmval, ?_⟩
     replace hCv := expVoid_to_spec hCv; refine spec_to_expVoid ?_
     have hfh := sfCVal_convert_struct hfh0
-    have hCv' := lkLeanCheckConstantValSpec_castB_sound sfExprCheckStructuralSortCleanSpec_mono_s
+    have hCv' := lkLeanCheckConstantValSpec_castB_sound sfExprCheckStructuralGenSpec_mono
       okVal htc hfh (fun us hl hok => (hLvlB us hl hok).1) hDen hCv
     refine lkLeanCheckConstantValSpec_to_sfLocal hup
-      (lkLeanCheckConstantValSpec_err_ne_zero hΨm sfExprCheckStructuralSortCleanSpec_mono_s
+      (lkLeanCheckConstantValSpec_err_ne_zero hΨm sfExprCheckStructuralGenSpec_mono
         (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
         (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv')
     simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
@@ -1490,11 +1498,11 @@ private theorem addDeclStep_castB_sound_sf {L1Mod L2PlainMod L2Mod : Module}
     obtain ⟨hPropTy, hEnv2, hExpr2Fn⟩ := hSP' ⟨ReP, hmeP⟩ hrP
     replace hbrP := expVoid_to_spec hbrP; refine spec_to_expVoid ?_
     have hVal' := lkLeanCheckValHasTypeSpec_castB_sound (u := .zero)
-      sfExprCheckStructuralSortCleanSpec_mono_s okVal htc hfh hnd htrTy
+      sfExprCheckStructuralGenSpec_mono okVal htc hfh hnd htrTy
       (fun us hl hok => ⟨Nat.zero_le 8, hPropTy us hl hok⟩)
       (fun us hl hok => (hLvlB us hl hok).2) hEnv2
       (hExpr2Fn val tv.value (hExprW val tv.value hVal1)) hbrP
-    refine lkLeanCheckValHasTypeSpec_mono_cic hΨm sfExprCheckStructuralSortCleanSpec_mono_s
+    refine lkLeanCheckValHasTypeSpec_mono_cic hΨm sfExprCheckStructuralGenSpec_mono
       _ _ _ _ _ _ hVal' ?_
     rintro ⟨ok2, e2, ⟨⟩⟩ m3 ⟨hq2, he2, hres2⟩
     cases ok2; · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m3 (he2 rfl) hq2
@@ -1560,7 +1568,7 @@ purely the compiled TypeChecker (`TcSoundOpsBCast`) & Inductive (`LkIndHeapFaith
           (∃ okVal, LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
             TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal denInd addrs (Ψ ro) lkenv envPtr) ∧
           ∃ (S_addInd : Spec [i64, i64, i64, i64, i64] [i32]),
-            LkIndHeapFaithful rt Ψ ro addrs c0MheapMallocSpec c0MheapFreeSpec
+            LkIndHeapExtFaithful rt Ψ ro addrs c0MheapMallocSpec c0MheapFreeSpec
               lkTcStateInitExtSpec lkTcStateDestroyExtSpec S_addInd
               sfScratchPad (sfScratchOwn rt) sfTcStateInitMem pool envPtr declPtr opsRaw ∧
             ∀ (stRaw' ctxRaw' opsRaw' pW pI pC pS pT pD : BitVec 64),
@@ -1576,12 +1584,13 @@ purely the compiled TypeChecker (`TcSoundOpsBCast`) & Inductive (`LkIndHeapFaith
                 (SfIndDeclAt rt lpsI np tys)
                 env lkenv rt pool envPtr declPtr opsRaw' lpsI np tys)
 
-/-- **Snapped Real `SF-3a` + `SF-3b` + `SF-C2` Single-Step `SfLoopStepSoundCastB`:**
-wires `sfRealC0AddDeclCoreExtEnv_compat` + `sfOpsDen_addDeclPayloadU` +
-`addDeclPayloadB_induct_phase1` + `sfKeepMetaOnFrame_ctxSt` + `c0MheapFreeCap64Spec` +
-`SfDeclStepWfAt` directly into real compiled `sfEnvAddDeclRealSpec` (`0` `CodeSpec.Conforms`,
-`0` `hEnvWf3a`, `0` `hKmF`!). -/
-theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
+/-- **Snapped Real `SF-3a` + `SF-3b` + `SF-C2` + `SF-E2c` Step-Indexed Single-Step
+`SfLoopStepSoundCastBStep`:** wires general `sfRealC0AddDeclCoreExtEnvGen_compat` (`[P0-4]`) +
+freeing-safe `addDeclPayloadB_induct_phase1_ext` (`[P0-2]`) + `sfOpsDen_addDeclPayloadU` +
+`sfKeepMetaOnFrame_ctxSt` + `c0MheapFreeCap64Spec` + `SfDeclStepWfAt` directly into real compiled
+`sfEnvAddDeclRealSpec`, retaining `DeclAddOutcomeCastB` for non-vacuous step-indexed policy
+(`SfStreamPolicyOnCastB`, `[P0-1]`)! -/
+theorem sfLoopStepSoundCastBStep_of_snap {CanonAxOk : LkAxiomVal → Prop}
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)
     (hSP : ∀ Γ₀, EnvPostMono Γ₀ → EnvPostMono (semL2Plain Γ₀))
@@ -1590,7 +1599,7 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hTc : SfSnapTcIndHyp L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
     (rt st envPtr declsPtr hooks : BitVec 64) :
-    SfLoopStepSoundCastB CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 st)
+    SfLoopStepSoundCastBStep CanonAxOk sfTcStateInitMem (sfScratchPad 216#64 st)
       (SfScratchOwned (sfScratchOwn rt) [(216#64, st)])
       (sfCheckDeclHooksInSpec ro (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro))
       (lkSfCheckDeclHooksSpec ro c0MheapMallocSpec c0MheapFreeSpec
@@ -1610,6 +1619,7 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
         (lkenv' : LkEnv) (env' : Spec.VEnv) (H' : LkHeapMap) (F_used' : Mem 64 → Prop),
         SfDeclLoopInvCastB rt envPtr budSub' bud' oc' lkenv' env' H' m' ∧
         SfScratchOwned (sfScratchOwn rt) [(216#64, st)] m' ∧ env.LE env' ∧
+        DeclAddOutcomeCastB budSub bud lkenv env oc d budSub' bud' lkenv' env' oc' ∧
         SfDeclsLiveIn ps ds H' ∧
         (SfLiveEnvCore (lkConcreteHeapDen rt) H' envPtr lkenv' ⋆
          sfTcStateInitMem st rt 0#64 envPtr ⋆ SfDeclsArrayMem declsPtr (idx + 1) ps ⋆
@@ -1628,7 +1638,8 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
     fperm t2
   let RoFrame := SfDeclsArrayMem declsPtr (idx + 1) ps ⋆ sfScratchPad 216#64 st
   let F0 := cell64 (declsPtr + BitVec.ofNat 64 (idx * 8)) p ⋆ F_used
-  dsimp only [sfCheckDeclHooksInSpec, lkSfCheckDeclHooksSpec, lkCps] at hPre ⊢
+  dsimp only [sfCheckDeclHooksInSpec, lkSfCheckDeclHooksSpec, lkCps,
+    TypeChecker.EngineWpState.lkCps] at hPre ⊢
   by_cases h0 : rt = 0#64 ∨ st = 0#64
   · rw [ite_eq_left h0] at hPre ⊢; exact hErr 13#32 m (by decide) hPre
   rw [ite_eq_right h0] at hPre ⊢; rcases hPre with ⟨envP, upEnv, R0, hm0, hbr⟩
@@ -1681,7 +1692,7 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
            ∀ m3,
              (lkSfCtxMem ctxRaw st hooks 0#64 0#64 0#32 0#32 ⋆
               lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ Rm) m3 →
-             SfDeclStepWfAt rt envPtr opsRaw m3 ∧
+             SfDeclStepWfAt rt envPtr p opsRaw m3 ∧
              lkCps (sfEnvAddDecl0Spec (Ψ ro)) (rt, 0#64, envPtr, p, 1#32, opsRaw, ())
                (fun (rc, ()) m4 =>
                  lkCps c0MheapFreeCap64Spec (rt, opsRaw, ()) (fun () m5 =>
@@ -1758,7 +1769,7 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
           SfScratchOwned (sfScratchOwn rt) kept1 m' ∧
           (SfLiveEnvCore (lkConcreteHeapDen rt) H' envPtr lkenv' ⋆
             region opsRaw 56 ⋆ ExtFrame ⋆ F') m') ∧
-      AddDeclStepFaithfulCastB budSub bud oc sfRealC0AddDeclCoreExtEnv Ψ ro den addrs env lkenv
+      AddDeclStepFaithfulCastB budSub bud oc sfRealC0AddDeclCoreExtEnvGen Ψ ro den addrs env lkenv
         rt 0#64 envPtr p opsRaw d m3 := by
     by_cases hInd : ∃ lpsI np tys isU, d = .inductDecl lpsI np tys isU
     · obtain ⟨lpsI, np, tys, isU, rfl⟩ := hInd
@@ -1776,9 +1787,9 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
             (P' := sfOpsEnvCore (lkConcreteHeapDen rt) addrs opsRaw H0 envPtr lkenv)
             (fun _ hc => ⟨0#32, 0#32, hc⟩) t)⟩
       have hisU : isU = false := hPol1.1
-      have hPayB := addDeclPayloadB_induct_phase1 (Γext := sfRealC0AddDeclCoreExtEnv)
+      have hPayB := addDeclPayloadB_induct_phase1_ext (Γext := sfRealC0AddDeclCoreExtEnvGen)
         hInv3.2.2.2.2.1 hOps3 hDeclP (fun _ => hisU ▸ hDeclP) List.mem_cons_self
-        hPol1.2.1 hPol1.2.2 hHeap hIndF
+        hPol1.2.1 hPol1.2.2 sfDeclStepExtFrame_kept_mem hHeap hIndF
       refine ⟨sfOpsLkHeapDenFramed (lkConcreteHeapDen rt) addrs opsRaw H0 (fun q => q ∈ p :: ps)
         ExtFrame (SfScratchOwned (sfScratchOwn rt) kept1) env lkenv lpsI, hOps3, ?_, hTcInd,
         addDeclPayloadCastB_of_induct_phase1 hΨm hPayB⟩
@@ -1802,12 +1813,12 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
             (SfEnvLiveCoreAt rt H0 envPtr lkenv es cap len tomb ver upGen qi tl slots ⋆
               (lkAddDeclTcOpsMem opsRaw addrs.checkFn addrs.ensureSortFn addrs.isPropFn
                 addrs.isDefEqFn addrs.addIndFn addrs.tcCtx 0#32 0#32 ⋆ ExtFrame ⋆ Fwf)) m3),
-          fun _ => hPin3⟩
+          fun hPin => hPin3 (by cases d <;> simp [lkDeclPinOn] at hPin; exact hDeclP)⟩
       have hPayU := sfOpsDen_addDeclPayloadU (allowNested := false)
-        (Γext := sfRealC0AddDeclCoreExtEnv) (Ψ := Ψ) (ro := ro) (pool := 0#64) (env := env)
-        sfRealC0AddDeclCoreExtEnv_compat sfKeepMetaOnFrame_ctxSt hOpsAl hDeclP
+        (Γext := sfRealC0AddDeclCoreExtEnvGen) (Ψ := Ψ) (ro := ro) (pool := 0#64) (env := env)
+        sfRealC0AddDeclCoreExtEnvGen_compat sfKeepMetaOnFrame_ctxSt hOpsAl hDeclP
         List.mem_cons_self hNotInd hEnv3
-      have hPayC : AddDeclPayloadCastB budSub sfRealC0AddDeclCoreExtEnv Ψ ro
+      have hPayC : AddDeclPayloadCastB budSub sfRealC0AddDeclCoreExtEnvGen Ψ ro
           (sfOpsLkHeapDenFramedWf rt addrs opsRaw H0 (fun q => q ∈ p :: ps) ExtFrame
             (SfScratchOwned (sfScratchOwn rt) kept1) env lkenv
             (lkDeclLevelParams d) (lkDeclPinOn d))
@@ -1871,240 +1882,110 @@ theorem sfLoopStepSoundCastB_of_snap {CanonAxOk : LkAxiomVal → Prop}
       ⟨hOutC.1, hOutC.2.1, hOutC.2.2.1, Spec.VEnv.le_trans hInv.2.2.2.1 hOutC.2.2.2.1,
         sfLiveEnvMem_to_heapInv hLive6, hLive6⟩
     exact ⟨hq6, fun _ => ⟨budSub', bud', oc', lkenv', env', H4, F4, hInv6, hOwn6,
-      hOutC.2.2.2.1, sfDeclsLiveIn_tail_mono_on hLiveArr hLe4, hCore6⟩⟩
+      hOutC.2.2.2.1, hOutC, sfDeclsLiveIn_tail_mono_on hLiveArr hLe4, hCore6⟩⟩
   · refine hMh.free_mono _ _ _ _ _ _ h4 fun () _ h5 =>
       hMh.free_mono _ _ _ _ _ _ h5 fun () m6 hq6 => hErr rc m6 hrc hq6
 
-/-- **Remaining `SF-E2b` Mode-V Universal Safety Contract (`SfSnapModeVSafePre`):**
-single `lkSfModeVArenaSpec` precondition on `sfUnivModeVWellSizedDom` using `sfCheckDeclHooksInSpec`
-(automatically discharges BOTH `hPrePol` AND `hPreNoPol` via
-`sfCheckDeclHooksInSpec_le_realOut`!). -/
-@[expose] def SfSnapModeVSafePre (L1Mod L2PlainMod L2Mod : Module)
-    (semL2Plain semL2 : Env → Env) (ro : RoState) : Prop :=
-  ∀ (ins : NativeInputs) (inBufs scrBufs : List (BitVec 64 × List UInt8)) (m0 : Mem 64),
-    sfUnivModeVWellSizedDom ins = true →
-    ArenaMatchesInputs inBufs ins →
-    ArenaMatchesScratch scrBufs (lkSfArenaAbiModeV sfSlabLen).scratch →
-    ArenaNoWrap inBufs →
-    ArenaNoWrap scrBufs →
-    (arenaMem inBufs ⋆ arenaMem scrBufs) m0 →
-    lkSfModeVArenaSpec ro lkTcStateDestroyExtSpec
-      (sfCheckDeclHooksInSpec ro (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro))
-      (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV sfSlabLen).args.toList) m0
-      (fun _ m' => ∃ (hits : BitVec 64) (Rh : Mem 64 → Prop),
-        (cell64 (scrBufs[1]!).1 hits ⋆ Rh) m')
-      (fun _ _ _ _ => False)
+/-- Postcondition-monotone closure of a specification (`XPost := False`, `1`-line `SpecMono`). -/
+@[expose] def sfSpecMonoClose {as bs : List Ty} (S : Spec as bs) : Spec as bs :=
+  fun xs m Q _ => ∃ Q', S xs m Q' (fun _ _ _ _ => False) ∧ ∀ r m', Q' r m' → Q r m'
 
-/-- **Remaining `SF-E2b` Plain Universal Safety Contract (`SfSnapPlainSafePre`):**
-single `lkSfPlainArenaSpec` precondition on `sfUnivPlainArenaDom` using `sfCheckDeclHooksInSpec`. -/
-@[expose] def SfSnapPlainSafePre (L1Mod L2PlainMod L2Mod : Module)
+theorem sfSpecMonoClose_mono {as bs : List Ty} (S : Spec as bs) : SpecMono (sfSpecMonoClose S) :=
+  fun _ _ _ _ _ _ ⟨Q', hS, hQ'⟩ hi => ⟨Q', hS, fun r m' hq => hi r m' (hQ' r m' hq)⟩
+
+theorem sfDeclStepTotalSafe_of_imp {S1 S2 : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+    {DeclPre : LkDecl → Prop}
+    {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
+    {TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {needRoots : Bag} {rt hooks : BitVec 64}
+    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    (hImp : ∀ xs m Q, S1 xs m Q (fun _ _ _ _ => False) → S2 xs m Q (fun _ _ _ _ => False))
+    (h : SfDeclStepTotalSafe S1 DeclPre EnvInv TcInv needRoots rt hooks HookInv KeepRawHook) :
+    SfDeclStepTotalSafe S2 DeclPre EnvInv TcInv needRoots rt hooks HookInv KeepRawHook :=
+  fun envRaw stRaw declPtr d st restRoots hBag envData tcData F_frame m
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hm =>
+    hImp _ m _ (h envRaw stRaw declPtr d st restRoots hBag envData tcData F_frame m
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hm)
+
+/-- **Per-Declaration `SF-E2b` Total-Safety Contract for Mode-V (`SfSnapModeVStepSafeHyp`):**
+replaces whole-arena `SfSnapModeVSafePre` (`[P0-3]`) with ONLY the single-step
+`SfDeclStepTotalSafe (sfCheckDeclHooksInSpec ro Ψ)` obligation (automatically discharges BOTH
+`S_declIn` AND `S_declOut` via `sfCheckDeclHooksInSpec_le_realOut`, with ZERO whole-arena `hPre`,
+ZERO `filePtr ≠ 0#64` assumption, and ZERO `S_stDest`!). -/
+@[expose] def SfSnapModeVStepSafeHyp (L1Mod L2PlainMod L2Mod : Module)
+    (semL2Plain semL2 : Env → Env) (ro : RoState) : Prop :=
+  let S_in := sfCheckDeclHooksInSpec ro
+    (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro)
+  ∃ (pCb pExec : BitVec 64)
+    (EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop)
+    (TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop)
+    (MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop),
+    ro.codeAddr "lk_sf_mode_v_cb" = some pCb ∧
+    ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec ∧
+    (∀ st envRaw, envRaw ≠ 0#64 → EnvInv st envRaw LkDecodeEnvData.empty) ∧
+    (∀ (st : DecodeSt) (stRaw envRaw nm : BitVec 64),
+      stRaw ≠ 0#64 → envRaw ≠ 0#64 →
+      lkDecodeModel.denName st nm lkKernelFreshName →
+      TcInv st stRaw envRaw
+        (LkDecodeTcStateData.init nm (TypeChecker.EngineWpState.lkTcEnvVerTag envRaw 0#64))) ∧
+    (∀ (st : DecodeSt) (blk nm : BitVec 64),
+      blk ≠ 0#64 → lkDecodeModel.denName st nm lkKernelFreshName →
+      MvTcInv st blk 0#64 (LkDecodeTcStateData.init nm 0#64)) ∧
+    (∀ slabPtr blk : BitVec 64, blk ≠ 0#64 → SfMvTcInvLocal slabPtr blk MvTcInv) ∧
+    (∀ slabPtr, SfDeclStepTotalSafe S_in (fun _ => True) EnvInv TcInv bagEmpty slabPtr 0#64
+      sfPlainHookInv (fun _ => False)) ∧
+    (∀ (slabPtr blk rsl ev roH pm cw cs pins np : BitVec 64)
+       (pes : List PinEntryTuple) (mvM : UnivModeVBlob),
+      blk ≠ 0#64 → 1 ≤ np.toNat → np.toNat ≤ 256 → pins ≠ 0#64 → pes.length = np.toNat →
+      SfDeclStepTotalSafe S_in (fun _ => True) EnvInv TcInv
+        (sfModeVRootsBag rsl ev roH pm cw cs pes) slabPtr (blk + 400#64)
+        (lkDecodeModeVBlkInv MvTcInv slabPtr blk rsl ev roH pm cw cs pins np pCb pExec pes mvM)
+        (fun q => q = blk ∨ q = pins))
+
+/-- **Per-Declaration `SF-E2b` Total-Safety Contract for Plain Mode (`SfSnapPlainStepSafeHyp`):**
+replaces whole-arena `SfSnapPlainSafePre` with ONLY single-step `SfDeclStepTotalSafe` on
+`sfCheckDeclHooksInSpec ro Ψ`! -/
+@[expose] def SfSnapPlainStepSafeHyp (L1Mod L2PlainMod L2Mod : Module)
     (semL2Plain semL2 : Env → Env) (modeV : Bool) (ro : RoState) : Prop :=
-  ∀ (ins : NativeInputs) (inBufs scrBufs : List (BitVec 64 × List UInt8)) (m0 : Mem 64),
-    sfUnivPlainArenaDom ins = true →
-    ArenaMatchesInputs inBufs ins →
-    ArenaMatchesScratch scrBufs (lkSfArenaAbi sfSlabLen).scratch →
-    ArenaNoWrap inBufs →
-    ArenaNoWrap scrBufs →
-    (arenaMem inBufs ⋆ arenaMem scrBufs) m0 →
-    lkSfPlainArenaSpec lkTcStateDestroyExtSpec
-      (sfCheckDeclHooksInSpec ro (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro))
-      (nativeArgs inBufs scrBufs (lkSfArenaAbi sfSlabLen).args.toList) m0
-      (fun _ _ => True) (fun _ _ _ _ => False)
+  let S_in := sfCheckDeclHooksInSpec ro
+    (sf3bAdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
+  ∃ (EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop)
+    (TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop),
+    (∀ st envRaw, envRaw ≠ 0#64 → EnvInv st envRaw LkDecodeEnvData.empty) ∧
+    (∀ (st : DecodeSt) (stRaw envRaw nm : BitVec 64),
+      stRaw ≠ 0#64 → envRaw ≠ 0#64 →
+      lkDecodeModel.denName st nm lkKernelFreshName →
+      TcInv st stRaw envRaw
+        (LkDecodeTcStateData.init nm (TypeChecker.EngineWpState.lkTcEnvVerTag envRaw 0#64))) ∧
+    (∀ slabPtr, SfDeclStepTotalSafe S_in (fun _ => True) EnvInv TcInv bagEmpty slabPtr 0#64
+      sfPlainHookInv (fun _ => False))
 
 end
 
-private theorem lkSfDeclLoopSpec_sub_of_imp {S_d1 S_d2 : Spec [i64, i64, i64, i64, i32, i64] [i32]}
-    (hD2M : SpecMono S_d2) (hImp : ∀ xs m Q X, S_d1 xs m Q X → S_d2 xs m Q X) :
-    ∀ {rt pool st dp hk idx dsP m K},
-      lkSfDeclLoopSpec S_d1 rt pool st dp hk idx dsP m K →
-      lkSfDeclLoopSpec S_d2 rt pool st dp hk idx dsP m K
-  | _, _, _, _, _, _, [], _, _, h => h
-  | _, _, _, _, _, _, _ :: _, _, _, ⟨hC, hS⟩ =>
-    ⟨hC, hD2M _ _ _ _ _ _ (hImp _ _ _ _ hS) fun ⟨rc, ⟨⟩⟩ m1 h1 => by
-      dsimp only at h1 ⊢; by_cases hr : rc ≠ 0#32
-      · rw [ite_eq_left hr] at h1 ⊢; exact h1
-      · rw [ite_eq_right hr] at h1 ⊢; exact lkSfDeclLoopSpec_sub_of_imp hD2M hImp h1⟩
-
-private theorem lkSfDeclLoopSpec_of_bot {S_d2 : Spec [i64, i64, i64, i64, i32, i64] [i32]} :
-    ∀ {rt pool st dp hk idx dsP m K},
-      lkSfDeclLoopSpec (fun _ _ _ _ => False) rt pool st dp hk idx dsP m K →
-      lkSfDeclLoopSpec S_d2 rt pool st dp hk idx dsP m K
-  | _, _, _, _, _, _, [], _, _, h => h
-  | _, _, _, _, _, _, _ :: _, _, _, ⟨_, hS⟩ => False.elim hS
-
-private theorem lkSfCheckArenaNativeSpec_sub_decl
-    {S_stDest : Spec [i64] []} {S_mv1 S_mv2 : Spec [i64, i64, i64, i64, i64] [i32]}
-    {S_d1 S_d2 : Spec [i64, i64, i64, i64, i32, i64] [i32]}
-    (hLoop : ∀ {rt pool st dp hk idx dsP m K},
-      lkSfDeclLoopSpec S_d1 rt pool st dp hk idx dsP m K →
-      lkSfDeclLoopSpec S_d2 rt pool st dp hk idx dsP m K)
-    (hMv : ∀ xs m Q X, S_mv1 xs m Q X → S_mv2 xs m Q X) :
-    ∀ xs m Q X,
-      lkSfCheckArenaNativeSpec lkRtInitSpec lkRtAddRegionSpec
-        (lkSfRunArenaDecodedSpec c0MheapMallocSpec c0MheapFreeSpec
-          (univDecodeFileSpec lkDecodeModel) (univDecodeModeVBlobSpec lkDecodeModel) S_mv1
-          (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
-            lkEnvDestroyExtSpec (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec
-              lkTcStateInitExtSpec S_stDest S_d1))
-          (univFreeModeVSpecSpec lkDecodeModel) (univFreeObjArraySpec lkDecodeModel))
-        lkRtDestroySpec xs m Q X →
-      lkSfCheckArenaNativeSpec lkRtInitSpec lkRtAddRegionSpec
-        (lkSfRunArenaDecodedSpec c0MheapMallocSpec c0MheapFreeSpec
-          (univDecodeFileSpec lkDecodeModel) (univDecodeModeVBlobSpec lkDecodeModel) S_mv2
-          (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
-            lkEnvDestroyExtSpec (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec
-              lkTcStateInitExtSpec S_stDest S_d2))
-          (univFreeModeVSpecSpec lkDecodeModel) (univFreeObjArraySpec lkDecodeModel))
-        lkRtDestroySpec xs m Q X := by
-  have hDecls : ∀ xs m Q X,
-      lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest S_d1
-        xs m Q X →
-      lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest S_d2
-        xs m Q X := by
-    rintro ⟨rt, pool, env, dp, nd, hk, ⟨⟩⟩ m Q X h
-    dsimp only [lkSfCheckDeclsHooksSpec, lkCps] at h ⊢
-    by_cases h0 : rt = 0#64 ∨ env = 0#64; · rw [ite_eq_left h0] at h ⊢; exact h
-    rw [ite_eq_right h0] at h ⊢; rcases h with ⟨u, R0, hm0, hbr⟩; refine ⟨u, R0, hm0, ?_⟩
-    by_cases hu : u ≠ 0#64; · rw [ite_eq_left hu] at hbr ⊢; exact hbr
-    rw [ite_eq_right hu] at hbr ⊢
-    by_cases hnd : nd ≠ 0#64 ∧ dp = 0#64; · rw [ite_eq_left hnd] at hbr ⊢; exact hbr
-    rw [ite_eq_right hnd] at hbr ⊢
-    refine lkCps_mono c0MheapMallocSpec_mono_d2 hbr fun ⟨st, ⟨⟩⟩ m1 h1 => ?_
-    dsimp only at h1 ⊢; by_cases hs : st = 0#64; · rw [ite_eq_left hs] at h1 ⊢; exact h1
-    rw [ite_eq_right hs] at h1 ⊢
-    refine lkCps_mono lkTcStateInitExtSpec_mono h1 fun ⟨ok, ⟨⟩⟩ m2 h2 => ?_
-    dsimp only at h2 ⊢; by_cases ho : ok = 0#32; · rw [ite_eq_left ho] at h2 ⊢; exact h2
-    rw [ite_eq_right ho] at h2 ⊢; rcases h2 with ⟨ds, hl, hf, hlp⟩; exact ⟨ds, hl, hf, hLoop hlp⟩
-  have hFile : ∀ xs m Q X,
-      lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroyExtSpec
-        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
-          S_d1) xs m Q X →
-      lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroyExtSpec
-        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
-          S_d2) xs m Q X := by
-    rintro ⟨rt, pool, dp, nd, hk, ⟨⟩⟩ m Q X h; dsimp only [lkSfCheckFileFromEmptySpec] at h ⊢
-    by_cases hr : rt = 0#64; · rw [ite_eq_left hr] at h ⊢; exact h
-    rw [ite_eq_right hr] at h ⊢
-    refine lkCps_mono c0MheapMallocSpec_mono_d2 h fun ⟨er, ⟨⟩⟩ m1 h1 => ?_
-    dsimp only at h1 ⊢; by_cases he : er = 0#64; · rw [ite_eq_left he] at h1 ⊢; exact h1
-    rw [ite_eq_right he] at h1 ⊢
-    exact lkCps_mono sfEnvInitSpec_mono_d2 h1 fun () m2 h2 => hDecls _ m2 _ _ h2
-  rintro ⟨sp, sl, fp, fl, mv, oh, ⟨⟩⟩ m Q X h
-  dsimp only [lkSfCheckArenaNativeSpec, sfWriteOptU64] at h ⊢
-  have hTail : ∀ m0, (if sp = 0#64 ∨ sl.ult 4096#64 = true then Q (15#64, ()) m0 else
-      lkCps lkRtInitSpec (sp, ()) (fun () m1 => lkCps lkRtAddRegionSpec
-        (sp, sp + 1600#64, sl - 1600#64, ()) (fun (ok, ()) m2 => if ok = 0#64 then
-          lkCps lkRtDestroySpec (sp, ()) (fun () m3 => Q (15#64, ()) m3) m2
-        else lkCps (lkSfRunArenaDecodedSpec c0MheapMallocSpec c0MheapFreeSpec
-          (univDecodeFileSpec lkDecodeModel) (univDecodeModeVBlobSpec lkDecodeModel) S_mv1
-          (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
-            lkEnvDestroyExtSpec (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec
-              lkTcStateInitExtSpec S_stDest S_d1))
-          (univFreeModeVSpecSpec lkDecodeModel) (univFreeObjArraySpec lkDecodeModel))
-          (sp, fp, fl, mv, oh, ()) (fun (rc, ()) m3 => ∃ l Rl, (cell64 (sp + 1576#64) l ⋆ Rl) m3 ∧
-            lkCps lkRtDestroySpec (sp, ()) (fun () m4 =>
-              Q (if rc = 0#64 ∧ l ≠ 0#64 then 13#64 else rc, ()) m4) m3) m2) m1) m0) →
-      (if sp = 0#64 ∨ sl.ult 4096#64 = true then Q (15#64, ()) m0 else
-      lkCps lkRtInitSpec (sp, ()) (fun () m1 => lkCps lkRtAddRegionSpec
-        (sp, sp + 1600#64, sl - 1600#64, ()) (fun (ok, ()) m2 => if ok = 0#64 then
-          lkCps lkRtDestroySpec (sp, ()) (fun () m3 => Q (15#64, ()) m3) m2
-        else lkCps (lkSfRunArenaDecodedSpec c0MheapMallocSpec c0MheapFreeSpec
-          (univDecodeFileSpec lkDecodeModel) (univDecodeModeVBlobSpec lkDecodeModel) S_mv2
-          (lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec
-            lkEnvDestroyExtSpec (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec
-              lkTcStateInitExtSpec S_stDest S_d2))
-          (univFreeModeVSpecSpec lkDecodeModel) (univFreeObjArraySpec lkDecodeModel))
-          (sp, fp, fl, mv, oh, ()) (fun (rc, ()) m3 => ∃ l Rl, (cell64 (sp + 1576#64) l ⋆ Rl) m3 ∧
-            lkCps lkRtDestroySpec (sp, ()) (fun () m4 =>
-              Q (if rc = 0#64 ∧ l ≠ 0#64 then 13#64 else rc, ()) m4) m3) m2) m1) m0) := by
-    intro m0 ht
-    by_cases hb : sp = 0#64 ∨ sl.ult 4096#64 = true; · rw [ite_eq_left hb] at ht ⊢; exact ht
-    rw [ite_eq_right hb] at ht ⊢
-    refine lkCps_mono lkRtInitSpec_mono_d2 ht fun () m1 h1 =>
-      lkCps_mono lkRtAddRegionSpec_mono_d2 h1 fun ⟨ok, ⟨⟩⟩ m2 h2 => ?_
-    dsimp only at h2 ⊢; by_cases ho : ok = 0#64; · rw [ite_eq_left ho] at h2 ⊢; exact h2
-    rw [ite_eq_right ho] at h2 ⊢
-    replace h2 := lkCps_to_spec h2; refine spec_to_lkCps ?_
-    dsimp only [lkSfRunArenaDecodedSpec] at h2 ⊢
-    refine lkCps_mono c0MheapMallocSpec_mono_d2 h2 fun ⟨ab, ⟨⟩⟩ m3 h3 => ?_
-    dsimp only at h3 ⊢; by_cases hab : ab = 0#64; · rw [ite_eq_left hab] at h3 ⊢; exact h3
-    rw [ite_eq_right hab] at h3 ⊢
-    rcases h3 with ⟨d0, d1, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, Rab, hmab, hkab⟩
-    refine ⟨d0, d1, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, Rab, hmab, fun m4 hm4 => ?_⟩
-    refine lkCps_mono (univDecodeFileSpec_mono lkDecodeModel) (hkab m4 hm4)
-      fun ⟨drc, ⟨⟩⟩ m5 h5 => ?_
-    dsimp only at h5 ⊢; by_cases hd : drc ≠ 0#32; · rw [ite_eq_left hd] at h5 ⊢; exact h5
-    rw [ite_eq_right hd] at h5 ⊢
-    by_cases hmv0 : mv ≠ 0#64
-    · rw [ite_eq_left hmv0] at h5 ⊢
-      refine lkCps_mono (univDecodeModeVBlobSpec_mono lkDecodeModel) h5 fun ⟨mrc, ⟨⟩⟩ m6 h6 => ?_
-      dsimp only at h6 ⊢; rcases h6 with ⟨dp, nd, Rd, hmd, hbr⟩; refine ⟨dp, nd, Rd, hmd, ?_⟩
-      by_cases hmrc : mrc ≠ 0#32; · rw [ite_eq_left hmrc] at hbr ⊢; exact hbr
-      rw [ite_eq_right hmrc] at hbr ⊢; exact hMv _ _ _ _ hbr
-    · rw [ite_eq_right hmv0] at h5 ⊢
-      rcases h5 with ⟨dp, nd, Rd, hmd, hpl⟩; exact ⟨dp, nd, Rd, hmd, hFile _ _ _ _ hpl⟩
-  by_cases hoh : oh = 0#64; · rw [ite_eq_left hoh] at h ⊢; exact hTail m h
-  rw [ite_eq_right hoh] at h ⊢
-  rcases h with ⟨o, R, hm, hk⟩; exact ⟨o, R, hm, fun m0 hm0 => hTail m0 (hk m0 hm0)⟩
-
-private theorem lkSfModeVArenaSpec_sub_decl {ro : RoState} {S_stDest : Spec [i64] []}
-    {S_d1 S_d2 : Spec [i64, i64, i64, i64, i32, i64] [i32]}
-    (hL : ∀ {rt pool st dp hk idx dsP m K},
-      lkSfDeclLoopSpec S_d1 rt pool st dp hk idx dsP m K →
-      lkSfDeclLoopSpec S_d2 rt pool st dp hk idx dsP m K) :
-    ∀ xs m Q X, lkSfModeVArenaSpec ro S_stDest S_d1 xs m Q X →
-      lkSfModeVArenaSpec ro S_stDest S_d2 xs m Q X := by
-  have hFile : ∀ xs m Q X,
-      lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroyExtSpec
-        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
-          S_d1) xs m Q X →
-      lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec sfEnvInitSpec lkEnvDestroyExtSpec
-        (lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec S_stDest
-          S_d2) xs m Q X := by
-    rintro ⟨rt, pool, dp, nd, hk, ⟨⟩⟩ m Q X h; dsimp only [lkSfCheckFileFromEmptySpec] at h ⊢
-    by_cases hr : rt = 0#64; · rw [ite_eq_left hr] at h ⊢; exact h
-    rw [ite_eq_right hr] at h ⊢
-    refine lkCps_mono c0MheapMallocSpec_mono_d2 h fun ⟨er, ⟨⟩⟩ m1 h1 => ?_
-    dsimp only at h1 ⊢; by_cases he : er = 0#64; · rw [ite_eq_left he] at h1 ⊢; exact h1
-    rw [ite_eq_right he] at h1 ⊢
-    refine lkCps_mono sfEnvInitSpec_mono_d2 h1 fun () m2 h2 => ?_
-    replace h2 := tcCps_to_spec h2; refine spec_to_tcCps ?_
-    dsimp only [lkSfCheckDeclsHooksSpec] at h2 ⊢
-    rw [ite_eq_right (by rintro (rfl | rfl); exact hr rfl; exact he rfl)] at h2 ⊢
-    rcases h2 with ⟨u, R0, hm0, hbr⟩; refine ⟨u, R0, hm0, ?_⟩
-    by_cases hu : u ≠ 0#64; · rw [ite_eq_left hu] at hbr ⊢; exact hbr
-    rw [ite_eq_right hu] at hbr ⊢
-    by_cases hnd : nd ≠ 0#64 ∧ dp = 0#64; · rw [ite_eq_left hnd] at hbr ⊢; exact hbr
-    rw [ite_eq_right hnd] at hbr ⊢
-    refine lkCps_mono c0MheapMallocSpec_mono_d2 hbr fun ⟨st, ⟨⟩⟩ m3 h3 => ?_
-    dsimp only at h3 ⊢; by_cases hs : st = 0#64; · rw [ite_eq_left hs] at h3 ⊢; exact h3
-    rw [ite_eq_right hs] at h3 ⊢
-    refine lkCps_mono lkTcStateInitExtSpec_mono h3 fun ⟨ok, ⟨⟩⟩ m4 h4 => ?_
-    dsimp only at h4 ⊢; by_cases ho : ok = 0#32; · rw [ite_eq_left ho] at h4 ⊢; exact h4
-    rw [ite_eq_right ho] at h4 ⊢; rcases h4 with ⟨ds, hl, hf, hlp⟩; exact ⟨ds, hl, hf, hL hlp⟩
-  refine lkSfCheckArenaNativeSpec_sub_decl hL fun ⟨rt, dp, nd, mv, oh, ⟨⟩⟩ m Q X h => ?_
-  dsimp only [lkSfCheckFileModeVSpec] at h ⊢
-  by_cases h0 : rt = 0#64 ∨ mv = 0#64; · rw [ite_eq_left h0] at h ⊢; exact h
-  rw [ite_eq_right h0] at h ⊢; rcases h with ⟨en, Re, hme, hbr⟩; refine ⟨en, Re, hme, ?_⟩
-  by_cases hen : en = 0#32; · rw [ite_eq_left hen] at hbr ⊢; exact hbr
-  rw [ite_eq_right hen] at hbr ⊢
-  refine lkCps_mono c0MheapMallocSpec_mono_d2 hbr fun ⟨blk, ⟨⟩⟩ m1 h1 => ?_
-  dsimp only at h1 ⊢; by_cases hb : blk = 0#64; · rw [ite_eq_left hb] at h1 ⊢; exact h1
-  rw [ite_eq_right hb] at h1 ⊢
-  refine lkCps_mono lkTcStateInitExtSpec_mono h1 fun ⟨ok, ⟨⟩⟩ m2 h2 => ?_
-  dsimp only at h2 ⊢; by_cases ho : ok = 0#32; · rw [ite_eq_left ho] at h2 ⊢; exact h2
-  rw [ite_eq_right ho] at h2 ⊢
-  rcases h2 with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, p1, p2, c0, c1, c2, c3, t0, t1, t2, t3,
-    t4, t5, t6, u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, Rm, hA, hB, hm2, hk3⟩
-  exact ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, p1, p2, c0, c1, c2, c3, t0, t1, t2, t3, t4, t5,
-    t6, u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, Rm, hA, hB, hm2, fun m3 hm3 =>
-      lkCps_mono lkCpp0AccelHooksInitSpec_mono_m (hk3 m3 hm3) fun () m4 h4 => hFile _ m4 _ _ h4⟩
+private theorem sfLoopStepSoundCastBStep_monoClose {CanonAxOk : LkAxiomVal → Prop}
+    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {KeepFrame KeepMeta : Mem 64 → Prop}
+    {S_in S_out : Spec [i64, i64, i64, i64, i32, i64] [i32]}
+    {rt pool st envPtr declsPtr hooks : BitVec 64}
+    (hOutM : SpecMono S_out)
+    (h : SfLoopStepSoundCastBStep CanonAxOk StInitMem KeepFrame KeepMeta S_in S_out
+      rt pool st envPtr declsPtr hooks) :
+    SfLoopStepSoundCastBStep CanonAxOk StInitMem KeepFrame KeepMeta (sfSpecMonoClose S_in) S_out
+      rt pool st envPtr declsPtr hooks := by
+  intro idx p ps d ds budSub bud oc lkenv env H F_used m Q hInv hSup hPol hLive hMeta hMem hPre
+  rcases hPre with ⟨Q', hPre', hQ'Q⟩
+  exact hOutM _ m _ _ (fun _ _ _ _ => False) (fun _ _ _ _ => False)
+    (h idx p ps d ds budSub bud oc lkenv env H F_used m Q' hInv hSup hPol hLive hMeta hMem hPre')
+    (fun ⟨rc, ⟨⟩⟩ m' ⟨hq', hres⟩ => ⟨hQ'Q (rc, ()) m' hq', hres⟩)
 
 public section
 
 /-- **Master Reduced-Assumption Arch-Free Mode-V `hbodySpec` Bridge in `sfCanonΓWithNb`:**
-eliminates `Γplain`, `Γnb`, `Γ`, `hwp`, `hwpNb`, `hnbExtAgree`, `hStD`, `hDeclOut`, `hStep`,
-`hDriver`, `CodeSpec.Conforms`, `hKmF`, and `hEnvWf3a` — taking ONLY `(hTc, hPre)`! -/
+directly wired onto `SF-E2b`+`SF-E2c`'s total-safety step-indexed driver
+`lk_sf_check_arena_native_modeV_hbody_castB_stepPolicy_withNb_total_domChecked` over
+`sfUnivModeVArenaDomChecked` (`[P2-1]`), non-vacuous `sfUnivStepNativePostCastB` (`[P0-1]`),
+freeing-safe `LkIndHeapExtFaithful` (`[P0-2]`), null-file safe (`[P0-3]`), and general 12-ctor /
+8-ctor C0 WPs (`[P0-4]`), with ZERO `hPre` and taking ONLY `(hTc, hSafe)`! -/
 theorem sfUnivModeV_reduced_hbodySpec_withNb {CanonAxOk : LkAxiomVal → Prop}
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -2119,8 +2000,8 @@ theorem sfUnivModeV_reduced_hbodySpec_withNb {CanonAxOk : LkAxiomVal → Prop}
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hfl : minFloor ≤ maxB) (hsc : stepCost ≤ maxB)
     (hTc : SfSnapTcIndHyp L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro)
-    (hPre : SfSnapModeVSafePre L1Mod L2PlainMod L2Mod semL2Plain semL2 ro) :
-    ∀ (ins : NativeInputs), sfUnivModeVWellSizedDom ins = true →
+    (hSafe : SfSnapModeVStepSafeHyp L1Mod L2PlainMod L2Mod semL2Plain semL2 ro) :
+    ∀ (ins : NativeInputs), sfUnivModeVArenaDomChecked ins = true →
       ∀ (inBufs scrBufs : List (BitVec 64 × List UInt8)),
         ArenaMatchesInputs inBufs ins →
         ArenaMatchesScratch scrBufs (lkSfArenaAbiModeV sfSlabLen).scratch →
@@ -2134,32 +2015,91 @@ theorem sfUnivModeV_reduced_hbodySpec_withNb {CanonAxOk : LkAxiomVal → Prop}
             (fun rets m' =>
               ∃ outs : NativeOutputs,
                 ArenaReadsOuts m' scrBufs (lkSfArenaAbiModeV sfSlabLen).outs outs ∧
-                sfUnivNativePostCastB CanonAxOk ins ⟨rets.1, outs⟩)
+                sfUnivStepNativePostCastB CanonAxOk ins ⟨rets.1, outs⟩)
             (fun _ _ _ _ => False) := by
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m0 hm0
-  obtain ⟨hsz, hMv8, hMvTl⟩ := sfUnivModeVWellSizedDom_to_props hdom
+  intro ins hdom inBufs scrBufs hin hscr hnwi _ m0 hm0
+  rcases hSafe with ⟨pCb, pExec, EnvInv, TcInv, MvTcInv, hCb, hEx, hEnvInit, hTcInit, hMvTcInit,
+    hMvTcLoc, hSafePlainIn, hSafeMvIn⟩
   have hOutM := lkSfCheckDeclHooksSpec_mono (ro := ro)
     c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
     (sfEnvAddDeclRealSpec_mono (L1Mod := L1Mod) (L2PlainMod := L2PlainMod) (L2Mod := L2Mod)
       (semL2Plain := semL2Plain) hS true ro)
-  have hPreIn := hPre ins inBufs scrBufs m0 hdom hin hscr hnwi hnws hm0
-  have hPreOut := lkSfModeVArenaSpec_sub_decl
-    (lkSfDeclLoopSpec_sub_of_imp hOutM
-      (sfCheckDeclHooksInSpec_le_realOut deps hSP hS true ro hL1Le hndRt)) _ _ _ _ hPreIn
+  have hLeOut := sfCheckDeclHooksInSpec_le_realOut deps hSP hS true ro hL1Le hndRt
+  exact lk_sf_check_arena_native_modeV_hbody_castB_stepPolicy_withNb_total_domChecked
+    deps api hL2Sub ro bins hL1Le hndRt hfl hsc
+    (sfSpecMonoClose_mono _) hOutM (sf3bEnvAt_has_check_decl_hooks_real deps hS true ro hL1Le hndRt)
+    hdom hin hscr hnwi (fun _ => hCb) (fun _ => hEx) hm0
+    (fun sp hk envRaw st dp => sfLoopStepSoundCastBStep_monoClose hOutM
+      (sfLoopStepSoundCastBStep_of_snap deps hSP hS true ro hL1Le hndRt hTc sp st envRaw dp hk))
+    hEnvInit hTcInit (fun _ => hMvTcInit) (fun _ => hMvTcLoc _)
+    (fun _ => sfDeclStepTotalSafe_of_imp (fun _ _ _ h => ⟨_, h, fun _ _ hx => hx⟩) (hSafePlainIn _))
+    (fun _ => sfDeclStepTotalSafe_of_imp (fun _ _ _ h => hLeOut _ _ _ _ h) (hSafePlainIn _))
+    (fun _ blk rsl ev roH pm cw cs pins np pes mvM hblk _ h1 h2 hp hlen =>
+      sfDeclStepTotalSafe_of_imp (fun _ _ _ h => ⟨_, h, fun _ _ hx => hx⟩)
+        (hSafeMvIn _ blk rsl ev roH pm cw cs pins np pes mvM hblk h1 h2 hp hlen))
+    (fun _ blk rsl ev roH pm cw cs pins np pes mvM hblk _ h1 h2 hp hlen =>
+      sfDeclStepTotalSafe_of_imp (fun _ _ _ h => hLeOut _ _ _ _ h)
+        (hSafeMvIn _ blk rsl ev roH pm cw cs pins np pes mvM hblk h1 h2 hp hlen))
+
+/-- **Concrete `#[bs_kissat, mv_kissat]` Arch-Free Mode-V `hbodySpec` Bridge in `sfCanonΓWithNb`
+(`0` Domain Hyps, `0` Policy Hyps, `0` `hPre`!):** directly wired onto `SF-E2c`'s
+`lk_sf_check_arena_native_modeV_hbody_castB_stepPolicy_kissat_total_zeroHyp`! -/
+theorem sfUnivModeV_reduced_hbodySpec_withNb_kissat
+    {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)
+    (hSP : ∀ Γ₀, EnvPostMono Γ₀ → EnvPostMono (semL2Plain Γ₀))
+    (hS : ∀ Γ₀, EnvPostMono Γ₀ → EnvPostMono (semL2 Γ₀))
+    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2Mod.fns)
+    (bins : List VerifiedNativeBin) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    (hfl : minFloor ≤ maxB) (hsc : stepCost ≤ maxB)
+    (hTc : SfSnapTcIndHyp L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro)
+    (hSafe : SfSnapModeVStepSafeHyp L1Mod L2PlainMod L2Mod semL2Plain semL2 ro)
+    {inBufs scrBufs : List (BitVec 64 × List UInt8)} {m0 : Mem 64}
+    (hin : ArenaMatchesInputs inBufs #[bs_kissat, mv_kissat])
+    (hscr : ArenaMatchesScratch scrBufs (lkSfArenaAbiModeV sfSlabLen).scratch)
+    (hnwi : ArenaNoWrap inBufs) (hm0 : (arenaMem inBufs ⋆ arenaMem scrBufs) m0) :
+    Func.wpRoInd ro (sfCanonΓWithNb L1Mod L2PlainMod L2Mod semL2Plain semL2 bins ro)
+      (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
+        (sfCanonΓWithNb L1Mod L2PlainMod L2Mod semL2Plain semL2 bins) ro)
+      lk_sf_check_arena_native.body
+      (nativeArgs inBufs scrBufs (lkSfArenaAbiModeV sfSlabLen).args.toList) m0
+      (fun rets m' =>
+        ∃ outs : NativeOutputs,
+          ArenaReadsOuts m' scrBufs (lkSfArenaAbiModeV sfSlabLen).outs outs ∧
+          sfUnivStepNativePostCastB UnivCanonAxiomsWpBase.LkAxiomIsCanonStd3
+            #[bs_kissat, mv_kissat] ⟨rets.1, outs⟩ ∧
+          (rets.1 = 0#64 → SfBytesSoundCastB8 bs_kissat))
+      (fun _ _ _ _ => False) := by
+  rcases hSafe with ⟨pCb, pExec, EnvInv, TcInv, MvTcInv, hCb, hEx, hEnvInit, hTcInit, hMvTcInit,
+    hMvTcLoc, hSafePlainIn, hSafeMvIn⟩
+  have hOutM := lkSfCheckDeclHooksSpec_mono (ro := ro)
+    c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
+    (sfEnvAddDeclRealSpec_mono (L1Mod := L1Mod) (L2PlainMod := L2PlainMod) (L2Mod := L2Mod)
+      (semL2Plain := semL2Plain) hS true ro)
   exact wpRoInd_sfCanonΓ_to_withNb deps ro bins
-    (lk_sf_check_arena_native_modeV_hbody_castB_bridge deps api hL2Sub true ro hL1Le hndRt hfl hsc
-      (by decide) lkTcStateDestroyExtSpec_mono (fun _ _ _ _ _ h => h)
-      (sfL2_has_tc_state_destroy_ext api (sfCanonΓ1b_of_L1 deps true ro hL1Le) hndRt hfl hsc
-        (Nat.le_refl _))
-      hOutM (sf3bEnvAt_has_check_decl_hooks_real deps hS true ro hL1Le hndRt)
-      hsz hin hscr hnwi (fun _ => hMv8) (fun _ => hMvTl) hm0
-      (fun sp hk envRaw st dp => sfLoopStepSoundCastB_of_snap deps hSP hS true ro hL1Le hndRt hTc
-        sp st envRaw dp hk)
-      (fun _ => hPreIn) (fun _ => hPreOut))
+    (lk_sf_check_arena_native_modeV_hbody_castB_stepPolicy_kissat_total_zeroHyp
+      deps api hL2Sub true ro hL1Le hndRt hfl hsc
+      (sfSpecMonoClose_mono _) hOutM
+      (sf3bEnvAt_has_check_decl_hooks_real deps hS true ro hL1Le hndRt)
+      hin hscr hnwi (fun _ => hCb) (fun _ => hEx) hm0
+      (fun sp hk envRaw st dp => sfLoopStepSoundCastBStep_monoClose hOutM
+        (sfLoopStepSoundCastBStep_of_snap deps hSP hS true ro hL1Le hndRt hTc sp st envRaw dp hk))
+      hEnvInit hTcInit (fun _ => hMvTcInit) (fun _ => hMvTcLoc _)
+      (fun _ => sfDeclStepTotalSafe_of_imp (fun _ _ _ h => ⟨_, h, fun _ _ hx => hx⟩)
+        (hSafePlainIn _))
+      (fun _ blk rsl ev roH pm cw cs pins np pes mvM hblk _ h1 h2 hp hlen =>
+        sfDeclStepTotalSafe_of_imp (fun _ _ _ h => ⟨_, h, fun _ _ hx => hx⟩)
+          (hSafeMvIn _ blk rsl ev roH pm cw cs pins np pes mvM hblk h1 h2 hp hlen)))
 
 /-- **Master Reduced-Assumption Arch-Free Plain `hbodySpec` Bridge in `sfCanonΓ`:**
-eliminates `hStD`, `hDeclOut`, `hStep`, `hBridge`, `CodeSpec.Conforms`, `hKmF`, and `hEnvWf3a` —
-taking ONLY `(hTc, hPre)`! -/
+directly wired onto `SF-E2b`+`SF-E2c`'s total-safety step-indexed Plain driver
+`lk_sf_check_arena_native_plain_hbody_castB_stepPolicy_total` (non-vacuous
+`sfUnivStepNativePostCastB`, null-file safe, `0` `hPre`, taking ONLY `(hTc, hSafe)`)! -/
 theorem sfUnivPlain_reduced_hbodySpec {CanonAxOk : LkAxiomVal → Prop}
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -2174,7 +2114,7 @@ theorem sfUnivPlain_reduced_hbodySpec {CanonAxOk : LkAxiomVal → Prop}
     (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hfl : minFloor ≤ maxB) (hsc : stepCost ≤ maxB)
     (hTc : SfSnapTcIndHyp L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro)
-    (hPre : SfSnapPlainSafePre L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) :
+    (hSafe : SfSnapPlainStepSafeHyp L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) :
     ∀ (ins : NativeInputs), sfUnivPlainArenaDom ins = true →
       ∀ (inBufs scrBufs : List (BitVec 64 × List UInt8)),
         ArenaMatchesInputs inBufs ins →
@@ -2189,51 +2129,36 @@ theorem sfUnivPlain_reduced_hbodySpec {CanonAxOk : LkAxiomVal → Prop}
             (fun rets m' =>
               ∃ outs : NativeOutputs,
                 ArenaReadsOuts m' scrBufs (lkSfArenaAbi sfSlabLen).outs outs ∧
-                sfUnivNativePostCastB CanonAxOk ins ⟨rets.1, outs⟩)
+                sfUnivStepNativePostCastB CanonAxOk ins ⟨rets.1, outs⟩)
             (fun _ _ _ _ => False) := by
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m0 hm0
+  intro ins hdom inBufs scrBufs hin hscr hnwi _ m0 hm0
   have hsz : ins.size = 1 := by
     unfold sfUnivPlainArenaDom lkSfArenaDom at hdom
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hdom; exact hdom.2
+  rcases hSafe with ⟨EnvInv, TcInv, hEnvInit, hTcInit, hSafeIn⟩
   have hOutM := lkSfCheckDeclHooksSpec_mono (ro := ro)
     c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
     (sfEnvAddDeclRealSpec_mono (L1Mod := L1Mod) (L2PlainMod := L2PlainMod) (L2Mod := L2Mod)
       (semL2Plain := semL2Plain) hS modeV ro)
-  have hPreIn := hPre ins inBufs scrBufs m0 hdom hin hscr hnwi hnws hm0
-  have hPreOut := lkSfCheckArenaNativeSpec_sub_decl
-    (lkSfDeclLoopSpec_sub_of_imp hOutM
-      (sfCheckDeclHooksInSpec_le_realOut deps hSP hS modeV ro hL1Le hndRt))
-    (fun _ _ _ _ h => h) _ _ _ _ hPreIn
-  exact lk_sf_check_arena_native_plain_hbody_castB_bridge deps api hL2Sub modeV ro hL1Le hndRt
-    hfl hsc (by decide) lkTcStateDestroyExtSpec_mono (fun _ _ _ _ _ h => h)
-    (sfL2_has_tc_state_destroy_ext api (sfCanonΓ1b_of_L1 deps modeV ro hL1Le) hndRt hfl hsc
-      (Nat.le_refl _))
-    hOutM (sf3bEnvAt_has_check_decl_hooks_real deps hS modeV ro hL1Le hndRt)
+  have hLeOut := sfCheckDeclHooksInSpec_le_realOut deps hSP hS modeV ro hL1Le hndRt
+  exact lk_sf_check_arena_native_plain_hbody_castB_stepPolicy_total deps api hL2Sub modeV ro
+    hL1Le hndRt hfl hsc (by decide) (sfSpecMonoClose_mono _) hOutM
+    (sf3bEnvAt_has_check_decl_hooks_real deps hS modeV ro hL1Le hndRt)
     hsz hin hscr hnwi hm0
-    (fun sp envRaw st dp => sfLoopStepSoundCastB_of_snap deps hSP hS modeV ro hL1Le hndRt hTc
-      sp st envRaw dp 0#64)
-    (fun _ => hPreIn) (fun _ => hPreOut)
+    (fun sp envRaw st dp => sfLoopStepSoundCastBStep_monoClose hOutM
+      (sfLoopStepSoundCastBStep_of_snap deps hSP hS modeV ro hL1Le hndRt hTc sp st envRaw dp 0#64))
+    hEnvInit hTcInit
+    (fun sp => sfDeclStepTotalSafe_of_imp (fun _ _ _ h => ⟨_, h, fun _ _ hx => hx⟩) (hSafeIn sp))
+    (fun sp => sfDeclStepTotalSafe_of_imp (fun _ _ _ h => hLeOut _ _ _ _ h) (hSafeIn sp))
 
 /-! ## 5. Concrete Positive Finite-`Mem 64` Non-Vacuity Witnesses & `100%` `#assert_std3` -/
 
-/-- Positive concrete `sfCheckDeclHooksInSpec` Mode-V arena precondition witness on
-`nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob` (`0` unproved hypotheses!). -/
-theorem nv_sfCheckDeclHooksInSpec_modeV_empty_pre (ro : RoState) (Ψ : CodeSpecEnv)
-    {pCb pExec : BitVec 64} (hCb : ro.codeAddr "lk_sf_mode_v_cb" = some pCb)
-    (hEx : ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec) :
-    lkSfModeVArenaSpec ro lkTcStateDestroyExtSpec (sfCheckDeclHooksInSpec ro Ψ)
-      (0x100000#64, BitVec.ofNat 64 sfSlabLen, 0x140008#64,
-        BitVec.ofNat 64 nvEmptyLksfBytes.length, 0x14001C#64, 0x140000#64, ())
-      (nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob)
-      (fun _ m' => ∃ Rh, (cell64 0x140000#64 0#64 ⋆ Rh) m') (fun _ _ _ _ => False) :=
-  lkSfModeVArenaSpec_sub_decl lkSfDeclLoopSpec_of_bot _ _ _ _ (nv_modeV_arena_ext_pre ro hCb hEx)
-
-/-- Positive concrete witness uniting real compiled-C0 `SF-3a` (`sfRealC0AddDeclCoreExtEnv_compat`),
-unconditional `sfKeepMetaOnFrame_ctxSt`, and `SF-3a`'s non-empty ST-refcount + live-`opsPtr`/
-`envPtr`/`ctxPtr` + live-`.mpz` `sfOpsDenEnvFramedWf` (`pinOn = false` & `true`)! -/
+/-- Positive concrete witness uniting general compiled-C0 `SF-3a`
+(`sfRealC0AddDeclCoreExtEnvGen_compat`), unconditional `sfKeepMetaOnFrame_ctxSt`, and `SF-3a`'s
+non-empty ST-refcount + live-`opsPtr`/`envPtr`/`ctxPtr` + live-`.mpz` `sfOpsDenEnvFramedWf`! -/
 theorem nv_sfSnap_realC0_and_stRefcount_witness (ro : RoState) (Ψ : RoState → CodeSpecEnv)
     (rt pool envPtr st hooks ctxRaw opsRaw : BitVec 64) (RoFrame : Mem 64 → Prop) :
-    AddDeclCoreExtCompat sfRealC0AddDeclCoreExtEnv ∧
+    AddDeclCoreExtCompat sfRealC0AddDeclCoreExtEnvGen ∧
     KeepMetaOnFrame rt
       (SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt pool envPtr st hooks ctxRaw opsRaw
         RoFrame)
@@ -2245,7 +2170,7 @@ theorem nv_sfSnap_realC0_and_stRefcount_witness (ro : RoState) (Ψ : RoState →
   obtain ⟨rtW, opsW, envW, _, _, _, _, addrs, H, _, ExtF, m3,
     _, _, _, _, _, _, _, _, _, _, _, hEnvTrue, _, _, _⟩ :=
     nv_sfOpsDen_stRefcount_liveOpsEnv_mpz_witness Ψ ro 0#64
-  exact ⟨sfRealC0AddDeclCoreExtEnv_compat, sfKeepMetaOnFrame_ctxSt,
+  exact ⟨sfRealC0AddDeclCoreExtEnvGen_compat, sfKeepMetaOnFrame_ctxSt,
     rtW, opsW, envW, addrs, H, ExtF, m3, hEnvTrue⟩
 
 /-- Positive concrete `Func.wpRoInd` Mode-V witness directly in **`sfCanonΓWithNb`** on finite
@@ -2300,12 +2225,15 @@ end
 #assert_std3 sfCheckDeclHooksInSpec_le_realOut
 #assert_std3 sfKeepMetaOnFrame_ctxSt
 #assert_std3 SfSnapTcIndHyp
-#assert_std3 sfLoopStepSoundCastB_of_snap
-#assert_std3 SfSnapModeVSafePre
-#assert_std3 SfSnapPlainSafePre
+#assert_std3 sfLoopStepSoundCastBStep_of_snap
+#assert_std3 sfSpecMonoClose
+#assert_std3 sfSpecMonoClose_mono
+#assert_std3 sfDeclStepTotalSafe_of_imp
+#assert_std3 SfSnapModeVStepSafeHyp
+#assert_std3 SfSnapPlainStepSafeHyp
 #assert_std3 sfUnivModeV_reduced_hbodySpec_withNb
+#assert_std3 sfUnivModeV_reduced_hbodySpec_withNb_kissat
 #assert_std3 sfUnivPlain_reduced_hbodySpec
-#assert_std3 nv_sfCheckDeclHooksInSpec_modeV_empty_pre
 #assert_std3 nv_sfSnap_realC0_and_stRefcount_witness
 #assert_std3 nv_sfCanonΓWithNb_modeV_concrete_mem
 

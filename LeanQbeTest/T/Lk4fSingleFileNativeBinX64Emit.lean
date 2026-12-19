@@ -25,7 +25,7 @@ import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 import LeanQbe.T.Amd64.Examples.NativeCec.Check0
 import LeanQbe.T.Amd64.Examples.NativeBvSolve.Chunks
 import LeanQbe.T.Amd64.Examples.NativeBvSolve.Check0
-import LeanQbe.T.Examples.Native.NativeBvSolveProc
+public import LeanQbe.T.Examples.Native.NativeBvSolveProc
 import LeanQbe.T.Examples.Cec.Build.Amd64.Linked
 import LeanQbe.T.Examples.Arisca.Src.Module
 import LeanQbe.T.Examples.Kissat.Build.Inl.Full
@@ -160,13 +160,13 @@ open LeanQbeTest.T.Lk4fSingleFileX64Emit
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk4fSingleFileNativeBinX64Emit"
 
-private theorem bvSolveBufFn_mem_unit : bvSolveBufFn ∈ bvSolveBufUnit.mod.fns := by
+public theorem bvSolveBufFn_mem_unit : bvSolveBufFn ∈ bvSolveBufUnit.mod.fns := by
   change bvSolveBufFn ∈ bvSolveUnit.mod.fns ++ [bvSolveBufFn]
   exact List.mem_append_right _ List.mem_cons_self
 
 /-- Verified `bv_solve_bytes_buf` descriptor (`483` fns, `maxBound = 2048 B`, `opsDet = true`,
 `externs = []`, `exits = []`, `rc`-only `outs = #[]`). -/
-public def bvSolveVerifiedBin : VerifiedNativeBin where
+@[expose] public def bvSolveVerifiedBin : VerifiedNativeBin where
   triggerName := "LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf"
   unit := bvSolveBufUnit
   fn := "bv_solve_bytes_buf"
@@ -2131,6 +2131,8 @@ theorem lkSfNativeBinX64Emit_std3_bundle : True := by
   , ``bvSolvePlusCec_append_arisca_recipe
   ]
 
+#assert_std3 bvSolveBufFn_mem_unit
+#assert_std3 bvSolveVerifiedBin
 #assert_std3 lkSfNativeBinX64Emit_std3_bundle
 #assert_std3 lkSfNbX64_hExtDisj
 #assert_std3 lkSfModeVAndNbCodeSpec
