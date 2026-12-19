@@ -128,7 +128,8 @@ open scoped LeanQbe.T.FC
 public section
 
 /-- Target #11 (`lk_expr_cheap_beta_reduce`): exact-RC WP spec directly on `LkTwoZoneExtInv` +
-`LkAlgRcState` (preserving fixed `M` and exact `if r = 0 then R else rcAdd1 R r`). -/
+`LkAlgRcState` (preserving fixed `M`, exact `if r = 0 then R else rcAdd1 R r`, and `H ⊆_heap H'`
+unconditionally on ALL branches including OOM!). -/
 @[expose] def lkExprCheapBetaReduceRcSpec : Spec [i64, i64] [i64] :=
   fun (rt, e, ()) m Q _ =>
     ∃ (M : Nat) (H : LkHeapMap) (R : BitVec 64 → Nat) (ext : AllocMap)
@@ -136,10 +137,10 @@ public section
       LkExtFramed ext F ∧ LkAlgRcState M H R ∧
       LiveExprIn H e le ∧ lkExprAppNumArgs le < 2 ^ 61 ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
-      ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      ∀ r H' m', H ⊆_heap H' →
         LkAlgRcState M H' (if r = 0#64 then R else rcAdd1 R r) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
-        (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (lkExprCheapBetaReduce le)) → Q (r, ()) m'
+        (r ≠ 0#64 → LiveExprIn H' r (lkExprCheapBetaReduce le)) → Q (r, ()) m'
 
 end
 
@@ -288,17 +289,17 @@ private theorem cb_inc_ret_wp {Γ : Env} {M : Nat} {rt p : BitVec 64} {le le0 : 
     {Q : Post [i64]} {X : XPost} (hInc : Γ.Has "lk_inc" lkIncSpec)
     (hSt : LkAlgRcState M H R) (hp : LiveExprIn H p le) (heq : lkExprCheapBetaReduce le0 = le)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
-    (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (hQ : ∀ r H' m', H ⊆_heap H' →
       LkAlgRcState M H' (if r = 0#64 then R else rcAdd1 R r) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (lkExprCheapBetaReduce le0)) → Q (r, ()) m') :
+      (r ≠ 0#64 → LiveExprIn H' r (lkExprCheapBetaReduce le0)) → Q (r, ()) m') :
     wp Γ Q X (.call "lk_inc" (as := [i64]) (bs := []) (.var p, ())
       fun _ => .ret (.var p, ())) m := by
   apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
   refine lkAlgRc_inc hSt (liveExprIn_liveObjAt hp) hm fun m1 hle1 hSt1 hm1 => ?_
   have hpNe := (UnivTcCicRuntimeWpBase.liveExprIn_heap_some hp).1
-  exact FC.Head.head_wp_ret rfl (hQ p _ m1 hle1.to_on (by rw [ite_eq_right hpNe]; exact hSt1) hm1
-    fun _ => ⟨hle1, heq ▸ liveExprIn_mono hle1 hp⟩)
+  exact FC.Head.head_wp_ret rfl (hQ p _ m1 hle1 (by rw [ite_eq_right hpNe]; exact hSt1) hm1
+    fun _ => heq ▸ liveExprIn_mono hle1 hp)
 
 private theorem cb_fold_loop_rc_wp {Γ : Env}
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec)
@@ -306,21 +307,21 @@ private theorem cb_fold_loop_rc_wp {Γ : Env}
     {M : Nat} {rt raw headP remBv : BitVec 64} {H0 H1 : LkHeapMap} {R : BitVec 64 → Nat}
     {ext : AllocMap} {le0 headE : LkExpr} {tailEs : List LkExpr} {tailPs : List (BitVec 64)}
     {cap : Nat} {F : Mem 64 → Prop} {m3 : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hFr0 : LkExtFramed ext F) (hSt0 : LkAlgRcState M H0 R)
+    (hFr0 : LkExtFramed ext F) (hPinBase : LkPinBase H0 R)
     (hrawNe : raw ≠ 0#64) (hrawNone : ext raw = none)
     (hcapLe : remBv.toNat * 8 ≤ cap) (hcapLt : cap < 2 ^ 64) (hcapPos : 0 < cap)
     (hrem61 : remBv.toNat < 2 ^ 61)
-    (hle01 : H0 ⊆_heap H1) (hSt1 : LkAlgRcState M H1 (rcAdd1 R headP))
+    (hPin01 : LkHeapPin H0 H1) (hSt1 : LkAlgRcState M H1 (rcAdd1 R headP))
     (hheadR : LiveExprIn H0 headP headE)
     (hfa : cbListRel (fun e p => LiveExprIn H0 p e) tailEs tailPs)
     (htailLen : tailEs.length = remBv.toNat)
     (hfoldEq : tailEs.foldl LkExpr.app headE = lkExprCheapBetaReduce le0)
     (hm3 : (LkTwoZoneExtInv rt H1 LkPersistMap.empty (ext.insert raw cap) ⋆ array64 raw tailPs ⋆
       region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆ F) m3)
-    (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H' →
+    (hQ : ∀ r H' m', H0 ⊆_heap H' →
       LkAlgRcState M H' (if r = 0#64 then R else rcAdd1 R r) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
-      (r ≠ 0#64 → H0 ⊆_heap H' ∧ LiveExprIn H' r (lkExprCheapBetaReduce le0)) → Q (r, ()) m') :
+      (r ≠ 0#64 → LiveExprIn H' r (lkExprCheapBetaReduce le0)) → Q (r, ()) m') :
     wp Γ Q X (.group (sig := [[i64, i64]]) (fun Js => Blocks.cons (fun p19 =>
       .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (.var p19.1, .var remBv, ())) fun p20 =>
       .jnz (.var p20.1)
@@ -366,15 +367,15 @@ private theorem cb_fold_loop_rc_wp {Γ : Env}
     rw [region_split_at (p := raw) (a := remBv.toNat * 8) (b := cap) hcapLe (by omega)]; fperm hr1
   refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × LkHeapMap × LkExpr)
     (fun st => (st.1, st.2.1, ())) (fun st => remBv.toNat - st.1.toNat)
-    (fun st => H0 ⊆_heap st.2.2.1 ∧ LkAlgRcState M st.2.2.1 (rcAdd1 R st.2.1) ∧
+    (fun st => LkHeapPin H0 st.2.2.1 ∧ LkAlgRcState M st.2.2.1 (rcAdd1 R st.2.1) ∧
       st.1.toNat ≤ remBv.toNat ∧ LiveExprIn st.2.2.1 st.2.1 st.2.2.2 ∧
       (tailEs.drop st.1.toNat).foldl LkExpr.app st.2.2.2 = lkExprCheapBetaReduce le0)
     (fun st => LkTwoZoneExtInv rt st.2.2.1 LkPersistMap.empty ext1) Ftail
     (fun _L hL => hL (0#64, headP, H1, headE) m3
-      ⟨hle01, hSt1, Nat.zero_le _, liveExprIn_mono hle01 hheadR, by simpa using hfoldEq⟩
+      ⟨hPin01, hSt1, Nat.zero_le _, liveExprIn_mono hPin01.1 hheadR, by simpa using hfoldEq⟩
       (by dsimp only [Ftail, ext1]; fperm hm3))
-    fun _L ⟨jBv, accP, Hc, accE⟩ m4 ⟨hle0c, hStc, hjLe, haccR, haccFold⟩ hm4 ih5 => ?_
-  dsimp only [Blocks.get] at hle0c hStc hjLe haccR haccFold hm4 ⊢
+    fun _L ⟨jBv, accP, Hc, accE⟩ m4 ⟨hPin0c, hStc, hjLe, haccR, haccFold⟩ hm4 ih5 => ?_
+  dsimp only [Blocks.get] at hPin0c hStc hjLe haccR haccFold hm4 ⊢
   apply FC.Head.head_wp_cmp_ult rfl rfl
   by_cases hjLt : jBv.toNat < remBv.toNat
   · have hult : jBv.ult remBv = true := by unfold BitVec.ult; simp [hjLt]
@@ -387,18 +388,19 @@ private theorem cb_fold_loop_rc_wp {Γ : Env}
     apply FC.Head.head_wp_mul rfl rfl; apply FC.Head.head_wp_add rfl rfl
     apply FC.Head.head_wp_load rfl hld1
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-    refine lkAlgRc_inc hStc (liveExprIn_liveObjAt (liveExprIn_mono hle0c harg0)) hm4
+    refine lkAlgRc_inc hStc (liveExprIn_liveObjAt (liveExprIn_mono hPin0c.1 harg0)) hm4
       fun m5 hleInc hSt5 hm5 => ?_
     have hld2 : loadVal m5 i64 (raw + jBv * 8#64) = some (tailPs[jBv.toNat]'(by omega)) := by
       rw [bv64_mul8_d]
       exact loadVal_array64_at_d (p := raw) (xs := tailPs) (i := jBv.toNat) (by omega) (by omega)
         (by dsimp only [Ftail] at hm5; fperm hm5)
-    have hle05 := hle0c.trans hleInc
+    have hPin05 := lkHeapPin_incAtN (tailPs[jBv.toNat]'(by omega)) hPin0c
     apply FC.Head.head_wp_mul rfl rfl; apply FC.Head.head_wp_add rfl rfl
     apply FC.Head.head_wp_load rfl hld2
     apply wp_call_of_spec; apply hMkApp; dsimp only [vals, Arg.val]
-    refine lkAlgRc_expr_mk_app hFr1 hSt5 (liveExprIn_mono hleInc haccR)
-      (liveExprIn_mono hle05 harg0) hm5 fun acc' H6 m6 hle56 hSt6 hm6 hres' => ?_
+    refine lkAlgRc_expr_mk_app hFr1 hPinBase hPin05 (fun _ => Nat.le_refl _) hSt5
+      (liveExprIn_mono hleInc haccR) (liveExprIn_mono hPin05.1 harg0) hm5
+      fun acc' H6 m6 hPin06 _ hSt6 hm6 hres' => ?_
     apply FC.Head.head_wp_cmp_eq rfl rfl
     by_cases hacc0 : acc' = 0#64
     · subst hacc0; rw [ite_eq_left rfl] at hSt6; clear ih5
@@ -407,12 +409,11 @@ private theorem cb_fold_loop_rc_wp {Γ : Env}
       refine lkTwoZoneExt_free_buf hrawNe hcapPos (AllocMap.insert_self ext raw cap)
         hFrFree (hpackReg hm6) fun m7 hm7 => ?_
       rw [allocMap_er_ins_d hrawNone] at hm7
-      exact FC.Head.head_wp_ret rfl (hQ 0#64 H6 m7
-        (dfs_trans_le0 hSt0 hle05.to_on (fun _ => Nat.le_refl _) hle56)
+      exact FC.Head.head_wp_ret rfl (hQ 0#64 H6 m7 hPin06.1
         (by rw [ite_eq_left rfl]; exact hSt6) hm7 fun h => absurd rfl h)
     · rw [ite_eq_right hacc0] at hSt6
       refine ⟨fun ht => absurd (ht.symm.trans (beq_false_of_ne hacc0)) (by decide), fun _ => ?_⟩
-      obtain ⟨hle56f, haccR'⟩ := hres' hacc0
+      obtain ⟨_, haccR'⟩ := hres' hacc0
       have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := by
         rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega)]
@@ -425,7 +426,7 @@ private theorem cb_fold_loop_rc_wp {Γ : Env}
       exact FC.Head.head_wp_jump rfl rfl (ih5
         (jBv + 1#64, acc', H6, .app accE (tailEs[jBv.toNat]'(by omega))) m6
         (by change remBv.toNat - (jBv + 1#64).toNat < remBv.toNat - jBv.toNat; rw [hj1]; omega)
-        ⟨hle05.trans hle56f, hSt6, by dsimp only; rw [hj1]; omega, haccR', hfold'⟩ hm6)
+        ⟨hPin06, hSt6, by dsimp only; rw [hj1]; omega, haccR', hfold'⟩ hm6)
   · have hult : jBv.ult remBv = false := by unfold BitVec.ult; simp [hjLt]
     have haccFin : accE = lkExprCheapBetaReduce le0 := by
       rw [← haccFold, List.drop_eq_nil_of_le (by omega)]; rfl
@@ -436,8 +437,8 @@ private theorem cb_fold_loop_rc_wp {Γ : Env}
     refine lkTwoZoneExt_free_buf hrawNe hcapPos (AllocMap.insert_self ext raw cap)
       hFrFree (hpackReg hm4) fun m5 hm5 => ?_
     rw [allocMap_er_ins_d hrawNone] at hm5
-    exact FC.Head.head_wp_ret rfl (hQ accP Hc m5 hle0c.to_on
-      (by rw [ite_eq_right haccNe]; exact hStc) hm5 fun _ => ⟨hle0c, haccFin ▸ haccR⟩)
+    exact FC.Head.head_wp_ret rfl (hQ accP Hc m5 hPin0c.1
+      (by rw [ite_eq_right haccNe]; exact hStc) hm5 fun _ => haccFin ▸ haccR)
 
 private theorem cb_fill_loop_rc_wp {Γ : Env}
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
@@ -445,7 +446,7 @@ private theorem cb_fill_loop_rc_wp {Γ : Env}
     {M : Nat} {rt e0 raw headP remBv : BitVec 64} {H0 : LkHeapMap} {R : BitVec 64 → Nat}
     {ext : AllocMap} {le0 headE : LkExpr} {finalI cap : Nat} {F : Mem 64 → Prop} {m1 : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hFr0 : LkExtFramed ext F) (hSt0 : LkAlgRcState M H0 R)
+    (hFr0 : LkExtFramed ext F) (hPinBase : LkPinBase H0 R) (hSt0 : LkAlgRcState M H0 R)
     (hrawNe : raw ≠ 0#64) (hrawNone : ext raw = none)
     (hcapLe : remBv.toNat * 8 ≤ cap) (hcapLt : cap < 2 ^ 64) (hcapPos : 0 < cap)
     (hnargs61 : (lkExprAppArgs le0).length < 2 ^ 61)
@@ -454,10 +455,10 @@ private theorem cb_fill_loop_rc_wp {Γ : Env}
     (hre0 : LiveExprIn H0 e0 le0) (hheadR : LiveExprIn H0 headP headE)
     (hfoldEq : ((lkExprAppArgs le0).drop finalI).foldl LkExpr.app headE = lkExprCheapBetaReduce le0)
     (hm1 : (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext.insert raw cap) ⋆ region raw cap ⋆ F) m1)
-    (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H' →
+    (hQ : ∀ r H' m', H0 ⊆_heap H' →
       LkAlgRcState M H' (if r = 0#64 then R else rcAdd1 R r) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
-      (r ≠ 0#64 → H0 ⊆_heap H' ∧ LiveExprIn H' r (lkExprCheapBetaReduce le0)) → Q (r, ()) m') :
+      (r ≠ 0#64 → LiveExprIn H' r (lkExprCheapBetaReduce le0)) → Q (r, ()) m') :
     wp Γ Q X (.group (sig := [[i64, i64]]) (fun Js => Blocks.cons (fun p16 =>
       .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (.var p16.2.1, .imm 0#64, ())) fun p17 =>
       .jnz (.var p17.1)
@@ -567,9 +568,10 @@ private theorem cb_fill_loop_rc_wp {Γ : Env}
     refine ⟨fun ht => absurd (ht.symm.trans hugt) (by decide), fun _ => ?_⟩
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
     refine lkAlgRc_inc hSt0 (liveExprIn_liveObjAt hheadR) (by fperm hm2)
-      fun m3 hle1 hSt1 hm3 => ?_
-    exact cb_fold_loop_rc_wp hFree hInc hMkApp hFr0 hSt0 hrawNe hrawNone hcapLe hcapLt hcapPos
-      (by omega) hle1 hSt1 hheadR hfa (by rw [List.length_drop]; omega) hfoldEq
+      fun m3 _ hSt1 hm3 => ?_
+    exact cb_fold_loop_rc_wp hFree hInc hMkApp hFr0 hPinBase hrawNe hrawNone hcapLe hcapLt hcapPos
+      (by omega) (lkHeapPin_incAtN headP (lkHeapPin_refl H0)) hSt1 hheadR hfa
+      (by rw [List.length_drop]; omega) hfoldEq
       (by dsimp only [Frest] at hm3; fperm hm3) hQ
 
 private theorem cb_bvar_walk_rc_wp {Γ : Env} (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
@@ -636,7 +638,15 @@ theorem lk_expr_cheap_beta_reduce_rc_wp (Γ : Env)
     ∀ xs m Q X, lkExprCheapBetaReduceRcSpec xs m Q X →
       Func.wp Γ lk_expr_cheap_beta_reduce.body xs m Q X := by
   dsimp [lk_expr_cheap_beta_reduce]; rintro ⟨rt, e0, ⟨⟩⟩ m0 Q X
-    ⟨M, H0, R0, ext, le0, F, hFr0, hSt0, hre0, hnargsLt, hm0, hQ⟩
+    ⟨M, H0, R0', ext, le0, F, hFr0, hSt0', hre0, hnargsLt, hm0, hQ'⟩
+  obtain ⟨R0, hR0Le, hPinBase, hSt0, _⟩ := lkPinBase_of_algRc hSt0'
+  have hQ : ∀ r H' m', H0 ⊆_heap H' →
+      LkAlgRcState M H' (if r = 0#64 then R0 else rcAdd1 R0 r) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
+      (r ≠ 0#64 → LiveExprIn H' r (lkExprCheapBetaReduce le0)) → Q (r, ()) m' :=
+    fun r H' m' hle hSt' hm' hr => hQ' r H' m' hle
+      (lkAlgRcState_weaken_R (fun q => by by_cases h : r = 0#64 <;> simp [h, rcAdd1, hR0Le q]) hSt')
+      hm' hr
   unfold Func.wp lk_expr_cheap_beta_reduce_body
   have hnargsEq := cbAppArgs_len le0
   have hnargs61 : (lkExprAppArgs le0).length < 2 ^ 61 := hnargsEq ▸ hnargsLt
@@ -729,14 +739,14 @@ theorem lk_expr_cheap_beta_reduce_rc_wp (Γ : Env)
               apply FC.Head.head_wp_cmp_eq rfl rfl
               rcases hres with ⟨rfl, hm1⟩ |
                 ⟨cap, hrawNe, _, hcapLe, _, h16, _, hfit, hrawNone, _, hm1⟩
-              · exact ⟨fun _ => FC.Head.head_wp_ret rfl (hQ 0#64 H0 m1 (LkHeapLeOn.refl _ H0)
+              · exact ⟨fun _ => FC.Head.head_wp_ret rfl (hQ 0#64 H0 m1 (LkHeapLe.refl H0)
                     (by rw [ite_eq_left rfl]; exact hSt0) hm1 fun h => absurd rfl h),
                   fun hf => absurd hf (by decide)⟩
               · refine ⟨fun ht => absurd (ht.symm.trans (beq_false_of_ne hrawNe)) (by decide),
                   fun _ => ?_⟩
                 rw [hshlTn] at hcapLe
-                exact cb_fill_loop_rc_wp hFree hGet hInc hMkApp hFr0 hSt0 hrawNe hrawNone hcapLe
-                  (by omega) (by omega) hnargs61 hfiLe hremTn hre0 hheadR hfoldEq hm1 hQ
+                exact cb_fill_loop_rc_wp hFree hGet hInc hMkApp hFr0 hPinBase hSt0 hrawNe hrawNone
+                  hcapLe (by omega) (by omega) hnargs61 hfiLe hremTn hre0 hheadR hfoldEq hm1 hQ
           · intro J2 hJ2; apply wp_call_of_spec; apply hHLB; dsimp only [vals, Arg.val]
             refine cb_has_loose_bvars_ok hSt0 hcurR hm0 ?_; apply FC.Head.head_wp_cmp_eq rfl rfl
             by_cases hClosed : lkDataLooseBVarRange bodyE.data = 0
@@ -865,12 +875,10 @@ private theorem sfu_instArr_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env
       Spec [i64, i64, i64, i64] [i64]))
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, array64 subst ps ⋆ F) Δ lps k m)
-    (he : LiveExprIn H ep eE) (hb : eE.BVarRangeBounded)
-    (hRe : HeapReach H (rcSupp (rcFull cfg.R_env R)) ep)
-    (hsub : LkExprListLiveBvr H (rcFull cfg.R_env R) ss ps)
+    (he : LiveExprIn H ep eE) (hsub : LkExprListLiveBvr H ss ps)
     (hnLen : ss.length = n.toNat) (hfit8 : 8 * ps.length < 2 ^ 64)
-    (hMd0 : lkListMaxMDataDepth ss = 0)
-    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (hMd : lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth ss ≤ cfg.base.M)
+    (hQ : ∀ r H' m', H ⊆_heap H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H'
         (if r = 0#64 then R else rcAdd1 R r, A, array64 subst ps ⋆ F) Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (g eE ss)) → Q (r, ()) m') :
@@ -893,29 +901,12 @@ private theorem sfu_instArr_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env
     intro p c hp m1 hm1; exact h1 p c hp m1 (by fperm hm1)
   have hSt0 : LkAlgRcState cfg.base.M H R_tot :=
     ⟨hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive⟩
-  have hSubTot : LkExprListLiveBvr H R_tot ss ps := by
-    have hmono : ∀ {es ps}, LkExprListLiveBvr H (rcFull cfg.R_env R) es ps →
-        LkExprListLiveBvr H R_tot es ps := by
-      intro es; induction es with
-      | nil => intro ps h; cases ps; trivial; cases h
-      | cons e es ih =>
-        intro ps h; cases ps with
-        | nil => cases h
-        | cons p ps =>
-          rcases h with ⟨h1, h2, h3, h4⟩
-          exact ⟨h1, h2, heapReach_mono_root (fun q hq => by
-            unfold rcSupp at hq ⊢; dsimp only [R_tot]; omega) p h3, ih h4⟩
-    exact hmono hsub
   apply hSpec; dsimp only [LkInstArrRcSpec]
   refine ⟨cfg.base.M, cfg.base.M, H, R_tot, allocMapUnion cs.bufLive A, eE, ss, ps,
-    Gtc ⋆ cs.mem cfg.base.st ⋆ F, by rw [hMd0]; omega, hFrExt, hSt0, he, hb,
-    heapReach_mono_root (fun q hq => by unfold rcSupp at hq ⊢; dsimp only [R_tot]; omega) ep hRe,
-    hSubTot, hnLen, hfit8, by dsimp only [Gtc]; fperm hmem, fun r H' m' hle hSt' hm' hRes => ?_⟩
-  have hleRc : LkHeapLeOn (sfRcReach cfg H R) H H' :=
-    hle.anti (heapReach_mono_root fun q hq => by unfold rcSupp at *; dsimp only [R_tot]; omega)
+    Gtc ⋆ cs.mem cfg.base.st ⋆ F, Nat.le_refl _, hMd, hFrExt, hSt0, he,
+    hsub, hnLen, hfit8, by dsimp only [Gtc]; fperm hmem, fun r H' m' hle hSt' hm' hRes => ?_⟩
   have hleLoc : LkHeapLeOn (HeapReach H (rcSupp (fun p => R_loc p + cfg.R_env p))) H H' :=
-    hle.anti (heapReach_mono_root fun q hq => by
-      unfold rcSupp at *; dsimp only [R_tot, rcFull] at *; omega)
+    hle.to_on
   have hsum' : (if r = 0#64 then R_tot else rcAdd1 R_tot r) =
       (fun p => R_loc p + rcFull cfg.R_env (if r = 0#64 then R else rcAdd1 R r) p) := by
     by_cases hr : r = 0#64
@@ -924,19 +915,15 @@ private theorem sfu_instArr_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env
       dsimp only [R_tot]; simp only [rcFull, rcAdd1]; omega
   have hRlocLive : ∀ q, rcSupp (fun p => R_loc p + cfg.R_env p) q → LkLiveObjAtH H q :=
     fun q hq => hRlive q (by unfold rcSupp at hq ⊢; dsimp only [R_loc, rcFull] at hq ⊢; omega)
-  have hleCs : LkHeapLeOn (HeapReach H (rcSupp (fun q => sfTcCachesMapRc cs q + R_pin q))) H H' :=
-    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
-      unfold rcSupp at hq ⊢; dsimp only [R_loc] at hq ⊢; omega) hleLoc
   have hcs' := sfUnifiedCachesWf_mono_on hndH
     (fun q hq => hRlocLive q (by unfold rcSupp at hq ⊢; dsimp only [R_loc] at hq ⊢; omega))
-    hleCs hcs
+    hle.to_on hcs
   have hheadR : HeapReach H (rcSupp (fun p => R_loc p + cfg.R_env p)) dyn.head :=
     TwoZoneReach.root (by
       unfold rcSupp; dsimp only [R_loc]; unfold rcUnit; rw [ite_eq_left rfl]; omega)
   have hch' := liveVLCtxChainWfCastB_mono_on hleLoc (heapClosed_reach H _) hheadR hch
   have hlePinEnv : LkHeapLeOn (HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q))) H H' :=
-    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
-      unfold rcSupp at hq ⊢; dsimp only [R_loc] at hq ⊢; omega) hleLoc
+    hle.to_on
   have hfpPinEnv : LiveFootprint H (HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q))) :=
     liveFootprint_reach hndH fun q hq =>
       hRlocLive q (by unfold rcSupp at hq ⊢; dsimp only [R_loc] at hq ⊢; omega)
@@ -949,9 +936,6 @@ private theorem sfu_instArr_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env
   have hrlp' : dyn.lpP = 1#64 ∨ HeapReach H' (rcSupp (fun q => R_pin q + cfg.R_env q)) dyn.lpP :=
     hrlp.imp id fun hhr =>
       heapReach_of_heapLeOn hfpPinEnv hlePinEnv (fun _ hp => TwoZoneReach.root hp) dyn.lpP hhr
-  have hleEnv : LkHeapLeOn (HeapReach H (rcSupp cfg.R_env)) H H' :=
-    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
-      unfold rcSupp at hq ⊢; dsimp only [R_loc] at hq ⊢; omega) hleLoc
   have hmEnv : (lkEnvLiveMemVerCov H' cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
       (LkTwoZoneExtInv cfg.base.rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
        lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
@@ -964,61 +948,61 @@ private theorem sfu_instArr_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env
        SfUnifiedHooksMem cfg Ψ ⋆ (array64 subst ps ⋆ F))) m' :=
     sep_mono (fun _ hx => lkEnvLiveMemVerCov_mono_on hndH
       (fun q hq => hRlocLive q (by unfold rcSupp at hq ⊢; dsimp only [R_loc] at hq ⊢; omega))
-      hleEnv hx) (by dsimp only [Gtc] at hm'; fperm hm')
+      hle.to_on hx) (by dsimp only [Gtc] at hm'; fperm hm')
   rw [hsum'] at hSt'
-  exact hQ r H' m' hleRc ⟨hFr, dyn, cs, R_pin, hdisjA, hSt'.1, hSt'.2.1, hSt'.2.2.1,
+  exact hQ r H' m' hle ⟨hFr, dyn, cs, R_pin, hdisjA, hSt'.1, hSt'.2.1, hSt'.2.2.1,
     hSt'.2.2.2.1, hSt'.2.2.2.2.1, hSt'.2.2.2.2.2.1, hSt'.2.2.2.2.2.2.1, hSt'.2.2.2.2.2.2.2,
     hcs', hfl, hcompat, hndV, hch', hlp', hrlp', by fperm hmEnv⟩ hRes
 
-/-- Target #9 (`lk_expr_instantiate`) lifted directly to `SfUnifiedTcInvAt`! -/
+/-- Target #9 (`lk_expr_instantiate`) lifted directly to `SfUnifiedTcInvAt`, with tight
+`lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth ss ≤ cfg.base.M`, purely borrowed `LiveExprIn H`
+inputs, and `H ⊆_heap H'` on all branches (including OOM)! -/
 theorem sfu_exprInstantiate_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     {fvSt H R A F Δ lps k ep n subst eE m} {ss : List LkExpr} {ps : List (BitVec 64)}
     {Q : Post [i64]} (hSpec : Γ.Has "lk_expr_instantiate" lkExprInstantiateRcSpec)
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, array64 subst ps ⋆ F) Δ lps k m)
-    (he : LiveExprIn H ep eE) (hb : eE.BVarRangeBounded)
-    (hRe : HeapReach H (rcSupp (rcFull cfg.R_env R)) ep)
-    (hsub : LkExprListLiveBvr H (rcFull cfg.R_env R) ss ps)
+    (he : LiveExprIn H ep eE) (hsub : LkExprListLiveBvr H ss ps)
     (hnLen : ss.length = n.toNat) (hfit8 : 8 * ps.length < 2 ^ 64)
-    (hMd0 : lkListMaxMDataDepth ss = 0)
-    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (hMd : lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth ss ≤ cfg.base.M)
+    (hQ : ∀ r H' m', H ⊆_heap H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H'
         (if r = 0#64 then R else rcAdd1 R r, A, array64 subst ps ⋆ F) Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 ss false)) → Q (r, ()) m') :
     Γ "lk_expr_instantiate" [i64, i64, i64, i64] [i64]
       (cfg.base.rt, ep, n, subst, ()) m Q (fun _ _ _ _ => False) :=
-  sfu_instArr_ok hSpec hm he hb hRe hsub hnLen hfit8 hMd0 hQ
+  sfu_instArr_ok hSpec hm he hsub hnLen hfit8 hMd hQ
 
-/-- Target #8 (`lk_expr_instantiate_rev`) lifted directly to `SfUnifiedTcInvAt`! -/
+/-- Target #8 (`lk_expr_instantiate_rev`) lifted directly to `SfUnifiedTcInvAt`, with tight
+`lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth ss ≤ cfg.base.M`, purely borrowed `LiveExprIn H`
+inputs, and `H ⊆_heap H'` on all branches (including OOM)! -/
 theorem sfu_exprInstantiateRev_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     {fvSt H R A F Δ lps k ep n subst eE m} {ss : List LkExpr} {ps : List (BitVec 64)}
     {Q : Post [i64]} (hSpec : Γ.Has "lk_expr_instantiate_rev" lkExprInstantiateRevRcSpec)
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, array64 subst ps ⋆ F) Δ lps k m)
-    (he : LiveExprIn H ep eE) (hb : eE.BVarRangeBounded)
-    (hRe : HeapReach H (rcSupp (rcFull cfg.R_env R)) ep)
-    (hsub : LkExprListLiveBvr H (rcFull cfg.R_env R) ss ps)
+    (he : LiveExprIn H ep eE) (hsub : LkExprListLiveBvr H ss ps)
     (hnLen : ss.length = n.toNat) (hfit8 : 8 * ps.length < 2 ^ 64)
-    (hMd0 : lkListMaxMDataDepth ss = 0)
-    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (hMd : lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth ss ≤ cfg.base.M)
+    (hQ : ∀ r H' m', H ⊆_heap H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H'
         (if r = 0#64 then R else rcAdd1 R r, A, array64 subst ps ⋆ F) Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 ss true)) → Q (r, ()) m') :
     Γ "lk_expr_instantiate_rev" [i64, i64, i64, i64] [i64]
       (cfg.base.rt, ep, n, subst, ()) m Q (fun _ _ _ _ => False) :=
-  sfu_instArr_ok hSpec hm he hb hRe hsub hnLen hfit8 hMd0 hQ
+  sfu_instArr_ok hSpec hm he hsub hnLen hfit8 hMd hQ
 
-/-- Target #10 (`lk_expr_instantiate1`) lifted directly to `SfUnifiedTcInvAt`! -/
+/-- Target #10 (`lk_expr_instantiate1`) lifted directly to `SfUnifiedTcInvAt`, with tight
+`lkExprMaxSubMDataDepth eE + lkMDataDepth vE ≤ cfg.base.M`, purely borrowed `LiveExprIn H`
+inputs, and `H ⊆_heap H'` on all branches (including OOM)! -/
 theorem sfu_exprInstantiate1_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     {fvSt H R A F Δ lps k ep vp eE vE m} {Q : Post [i64]}
     (hSpec : Γ.Has "lk_expr_instantiate1" lkExprInstantiate1RcSpec)
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
-    (he : LiveExprIn H ep eE) (hbe : eE.BVarRangeBounded)
-    (hRe : HeapReach H (rcSupp (rcFull cfg.R_env R)) ep)
-    (hv : LiveExprIn H vp vE) (hbv : vE.BVarRangeBounded)
-    (hRv : HeapReach H (rcSupp (rcFull cfg.R_env R)) vp) (hMd0 : lkMDataDepth vE = 0)
-    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (he : LiveExprIn H ep eE) (hv : LiveExprIn H vp vE)
+    (hMd : lkExprMaxSubMDataDepth eE + lkMDataDepth vE ≤ cfg.base.M)
+    (hQ : ∀ r H' m', H ⊆_heap H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H' (if r = 0#64 then R else rcAdd1 R r, A, F) Δ lps k m' →
       (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 [vE] false)) → Q (r, ()) m') :
     Γ "lk_expr_instantiate1" [i64, i64, i64] [i64]
@@ -1028,17 +1012,8 @@ theorem sfu_exprInstantiate1_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : En
     fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) + rcFull cfg.R_env R p
   apply hSpec; dsimp only [lkExprInstantiate1RcSpec]
   refine ⟨cfg.base.M, cfg.base.M, H, R_tot, allocMapUnion cs.bufLive A, eE, vE, Frest,
-    by rw [hMd0]; omega, hFr, hSt, he, hbe,
-    heapReach_mono_root (fun q hq => by unfold rcSupp at hq ⊢; dsimp only [R_tot]; omega) ep hRe,
-    hv, hbv,
-    heapReach_mono_root (fun q hq => by unfold rcSupp at hq ⊢; dsimp only [R_tot]; omega) vp hRv,
+    Nat.le_refl _, hMd, hFr, hSt, he, hv,
     hmTZ, fun r H' m' hle hSt' hm' hRes => ?_⟩
-  have hleRc : LkHeapLeOn (sfRcReach cfg H R) H H' :=
-    hle.anti (heapReach_mono_root fun q hq => by unfold rcSupp at *; dsimp only [R_tot]; omega)
-  have hleLoc : LkHeapLeOn (HeapReach H (rcSupp (fun p =>
-      (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) + cfg.R_env p))) H H' :=
-    hle.anti (heapReach_mono_root fun q hq => by
-      unfold rcSupp at *; dsimp only [R_tot, rcFull] at *; omega)
   have hsum' : (if r = 0#64 then R_tot else rcAdd1 R_tot r) =
       (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) +
         rcFull cfg.R_env (if r = 0#64 then R else rcAdd1 R r) p) := by
@@ -1046,18 +1021,19 @@ theorem sfu_exprInstantiate1_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : En
     · rw [ite_eq_left hr, ite_eq_left hr]
     · rw [ite_eq_right hr, ite_eq_right hr]; funext p
       dsimp only [R_tot]; simp only [rcFull, rcAdd1]; omega
-  exact hQ r H' m' hleRc (hRepack _ H' m' hleLoc (hsum' ▸ hSt') hm') hRes
+  exact hQ r H' m' hle (hRepack _ H' m' hle.to_on (hsum' ▸ hSt') hm') hRes
 
-/-- Target #11 (`lk_expr_cheap_beta_reduce`) lifted directly to `SfUnifiedTcInvAt`! -/
+/-- Target #11 (`lk_expr_cheap_beta_reduce`) lifted directly to `SfUnifiedTcInvAt`, preserving
+`H ⊆_heap H'` unconditionally on ALL branches (including OOM)! -/
 theorem sfu_exprCheapBetaReduce_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     {fvSt H R A F Δ lps k ep eE m} {Q : Post [i64]}
     (hSpec : Γ.Has "lk_expr_cheap_beta_reduce" lkExprCheapBetaReduceRcSpec)
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
     (he : LiveExprIn H ep eE) (hnargs : lkExprAppNumArgs eE < 2 ^ 61)
-    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (hQ : ∀ r H' m', H ⊆_heap H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H' (if r = 0#64 then R else rcAdd1 R r, A, F) Δ lps k m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (lkExprCheapBetaReduce eE)) → Q (r, ()) m') :
+      (r ≠ 0#64 → LiveExprIn H' r (lkExprCheapBetaReduce eE)) → Q (r, ()) m') :
     Γ "lk_expr_cheap_beta_reduce" [i64, i64] [i64]
       (cfg.base.rt, ep, ()) m Q (fun _ _ _ _ => False) := by
   obtain ⟨dyn, cs, R_pin, Frest, hFr, hSt, hmTZ, hRepack⟩ := sfUnifiedTcInvAt_unpack_algRc hm
@@ -1066,12 +1042,6 @@ theorem sfu_exprCheapBetaReduce_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ :
   apply hSpec; dsimp only [lkExprCheapBetaReduceRcSpec]
   refine ⟨cfg.base.M, H, R_tot, allocMapUnion cs.bufLive A, eE, Frest, hFr, hSt, he, hnargs, hmTZ,
     fun r H' m' hle hSt' hm' hRes => ?_⟩
-  have hleRc : LkHeapLeOn (sfRcReach cfg H R) H H' :=
-    hle.anti (heapReach_mono_root fun q hq => by unfold rcSupp at *; dsimp only [R_tot]; omega)
-  have hleLoc : LkHeapLeOn (HeapReach H (rcSupp (fun p =>
-      (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) + cfg.R_env p))) H H' :=
-    hle.anti (heapReach_mono_root fun q hq => by
-      unfold rcSupp at *; dsimp only [R_tot, rcFull] at *; omega)
   have hsum' : (if r = 0#64 then R_tot else rcAdd1 R_tot r) =
       (fun p => (rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p) +
         rcFull cfg.R_env (if r = 0#64 then R else rcAdd1 R r) p) := by
@@ -1079,7 +1049,7 @@ theorem sfu_exprCheapBetaReduce_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ :
     · rw [ite_eq_left hr, ite_eq_left hr]
     · rw [ite_eq_right hr, ite_eq_right hr]; funext p
       dsimp only [R_tot]; simp only [rcFull, rcAdd1]; omega
-  exact hQ r H' m' hleRc (hRepack _ H' m' hleLoc (hsum' ▸ hSt') hm') hRes
+  exact hQ r H' m' hle (hRepack _ H' m' hle.to_on (hsum' ▸ hSt') hm') hRes
 
 /-! ## 3. Closed Zero-Mock `sfAlgExprCompiledEnv Ψ` & `lkSfFullMod` Membership -/
 
@@ -1616,9 +1586,9 @@ environment `Γ := sfAlgExprCompiledEnv sfMissCodeSpecEnv` (backed by `sfAlgExpr
 on `sfLowerCompiledMod.fns` AND `sfAlgExpr_in_lkSfFullMod` on `lkSfFullMod.fns`), concretely fires
 real compiled Wave-E3 operations:
 - `lk_expr_mk_bvar` (allocating `.bvar 0` on `sfuWitMemModeV`, then chaining `lk_expr_instantiate1`
-  → `lk_expr_cheap_beta_reduce` → `lk_tc_mk_app_slice` (0-arg) on the live result!),
+  → `lk_expr_cheap_beta_reduce` on the live result preserving `H1 ⊆_heap H2` and `H2 ⊆_heap H3`!),
 - `lk_tc_mk_dont_care` (allocating `Expr.const \`dontcare []` on `sfuWitMemModeV`),
-- `lk_level_mk_imax` (`imax 0 0 = 0` on `sfuWitMemModeV`),
+- `lk_level_mk_imax` (`imax 0 0 = 0` on `sfuWitMemModeV`, preserving `LkHeapMap.empty ⊆_heap H1`),
 - `lk_tc_obj_vec_free` (empty vec free on `sfuWitMemModeV`). -/
 theorem sfAlgExpr_concrete_compiled_witness :
     let Γ := sfAlgExprCompiledEnv sfMissCodeSpecEnv
@@ -1636,14 +1606,14 @@ theorem sfAlgExpr_concrete_compiled_witness :
             .empty [] 100 m1 ∧
           (r ≠ 0#64 → LiveExprIn H1 r (.bvar 0) ∧
             Γ "lk_expr_instantiate1" [i64, i64, i64] [i64] (sfuWitRt, r, r, ()) m1
-              (fun (r2, ()) m2 => ∃ H2,
+              (fun (r2, ()) m2 => ∃ H2, H1 ⊆_heap H2 ∧
                 SfUnifiedTcInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty H2
                   (if r2 = 0#64 then rcAdd1 (fun _ => 0) r
                    else rcAdd1 (rcAdd1 (fun _ => 0) r) r2, AllocMap.empty, emp)
                   .empty [] 100 m2 ∧
                 (r2 ≠ 0#64 → LiveExprIn H2 r2 (.bvar 0) ∧
                   Γ "lk_expr_cheap_beta_reduce" [i64, i64] [i64] (sfuWitRt, r2, ()) m2
-                    (fun (r3, ()) m3 => ∃ H3,
+                    (fun (r3, ()) m3 => ∃ H3, H2 ⊆_heap H3 ∧
                       SfUnifiedTcInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty H3
                         (if r3 = 0#64 then rcAdd1 (rcAdd1 (fun _ => 0) r) r2
                          else rcAdd1 (rcAdd1 (rcAdd1 (fun _ => 0) r) r2) r3,
@@ -1661,7 +1631,7 @@ theorem sfAlgExpr_concrete_compiled_witness :
         (fun _ _ _ _ => False) ∧
       Γ "lk_level_mk_imax" [i64, i64, i64, i64] [i64]
         (sfuWitRt, 0#64, 1#64, 1#64, ()) sfuWitMemModeV
-        (fun (r, ()) m1 => ∃ H1,
+        (fun (r, ()) m1 => ∃ H1, LkHeapMap.empty ⊆_heap H1 ∧
           SfUnifiedTcInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty H1
             (if r = 0#64 then fun _ => 0 else rcAdd1 (fun _ => 0) r, AllocMap.empty, emp)
             .empty [] 100 m1 ∧
@@ -1685,23 +1655,19 @@ theorem sfAlgExpr_concrete_compiled_witness :
   · refine sfu_exprMkBVar_ok hB.hMkBVar hInv0 (n := 0) (Or.inl (Or.inl ⟨Nat.zero_le _, rfl⟩))
       (by decide) fun r H1 m1 hle1 hInv1 hr1 => ⟨H1, hle1, hInv1, fun hr0 => ?_⟩
     have hb0 := hr1 hr0; rw [ite_eq_right hr0] at hInv1
-    have hb0Bvr : (LkExpr.bvar 0).BVarRangeBounded := by
-      unfold LkExpr.BVarRangeBounded; decide
-    have hRr : HeapReach H1 (rcSupp (rcFull (sfuWitCfgModeV budC oc).R_env
-        (rcAdd1 (fun _ => 0) r))) r :=
-      TwoZoneReach.root (by unfold rcSupp rcFull rcAdd1; simp)
-    refine ⟨hb0, sfu_exprInstantiate1_ok hB.hInst1 hInv1 hb0 hb0Bvr hRr hb0 hb0Bvr hRr rfl
-      fun r2 H2 m2 _ hInv2 hr2 => ⟨H2, hInv2, fun hr20 => ?_⟩⟩
+    refine ⟨hb0, sfu_exprInstantiate1_ok hB.hInst1 hInv1 hb0 hb0 (Nat.zero_le _)
+      fun r2 H2 m2 hle2 hInv2 hr2 => ⟨H2, hle2, hInv2, fun hr20 => ?_⟩⟩
     have hb2 : LiveExprIn H2 r2 (.bvar 0) := by
       have := hr2 hr20; simpa [LkExpr.instantiatePure] using this
     rw [ite_eq_right hr20] at hInv2
     exact ⟨hb2, sfu_exprCheapBetaReduce_ok hB.hCheapBeta hInv2 hb2 (by decide)
-      fun r3 H3 m3 _ hInv3 hr3 => ⟨H3, hInv3, fun hr30 => (hr3 hr30).2⟩⟩
+      fun r3 H3 m3 hle3 hInv3 hr3 => ⟨H3, hle3, hInv3, hr3⟩⟩
   · exact sfu_tcMkDontCare_ok hB.hMkDontCare hInv0 fun r H1 m1 hle1 hInv1 hRes =>
       ⟨H1, hle1, hInv1, hRes⟩
   · exact sfu_levelMkIMax_ok hB.hMkIMax hInv0 (uE := .zero) (vE := .zero) rfl rfl
-      (Nat.zero_le _) (Nat.zero_le _) fun r H1 m1 _ hInv1 hRes =>
-      ⟨H1, hInv1, fun hr0 => by simpa [LkLevel.mkIMax, LkLevel.isNeverZero] using (hRes hr0).2.1⟩
+      (Nat.zero_le _) (Nat.zero_le _) fun r H1 m1 hle1 hInv1 hRes =>
+      ⟨H1, hle1, hInv1, fun hr0 => by
+        simpa [LkLevel.mkIMax, LkLevel.isNeverZero] using (hRes hr0).1⟩
   · exact sfu_tcObjVecFree_ok hB.hObjVecFree (xs := []) (capB := 0) rfl (Or.inl ⟨rfl, rfl, hInv0⟩)
       fun H1 m1 _ hInv1 => ⟨H1, hInv1⟩
 

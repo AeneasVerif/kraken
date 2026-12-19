@@ -176,18 +176,18 @@ theorem lkMDataDepth_inst_le (start : BitVec 64) (ss : List LkExpr) (rev : BitVe
   | fvar _ | mvar _ | sort _ | const _ _ | lit _ =>
     unfold LkExpr.instantiateFromPure; split <;> exact Nat.zero_le _
 
-theorem lkExprListLiveBvr_len {H : LkHeapMap} {R : BitVec 64 → Nat} :
-    ∀ {es : List LkExpr} {ps : List (BitVec 64)}, LkExprListLiveBvr H R es ps →
+theorem lkExprListLiveBvr_len {H : LkHeapMap} :
+    ∀ {es : List LkExpr} {ps : List (BitVec 64)}, LkExprListLiveBvr H es ps →
       es.length = ps.length
   | [], [], _ => rfl
-  | _ :: _, _ :: _, ⟨_, _, _, h⟩ => congrArg Nat.succ (lkExprListLiveBvr_len h)
+  | _ :: _, _ :: _, ⟨_, h⟩ => congrArg Nat.succ (lkExprListLiveBvr_len h)
 
-theorem lkExprListLiveBvr_get {H : LkHeapMap} {R : BitVec 64 → Nat} :
+theorem lkExprListLiveBvr_get {H : LkHeapMap} :
     ∀ {es : List LkExpr} {ps : List (BitVec 64)} {i : Nat},
-      LkExprListLiveBvr H R es ps → (hi : i < es.length) → (hp : i < ps.length) →
-      LiveExprIn H ps[i] es[i] ∧ es[i].BVarRangeBounded ∧ HeapReach H (rcSupp R) ps[i]
-  | _ :: _, _ :: _, 0, ⟨h1, h2, h3, _⟩, _, _ => ⟨h1, h2, h3⟩
-  | _ :: _, _ :: _, _ + 1, ⟨_, _, _, hr⟩, hi, hp =>
+      LkExprListLiveBvr H es ps → (hi : i < es.length) → (hp : i < ps.length) →
+      LiveExprIn H ps[i] es[i]
+  | _ :: _, _ :: _, 0, ⟨h1, _⟩, _, _ => h1
+  | _ :: _, _ :: _, _ + 1, ⟨_, hr⟩, hi, hp =>
     lkExprListLiveBvr_get hr (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hp)
 
 theorem lkShiftBVarFn_d0_d (s : BitVec 64) (isL : BitVec 32) (e : LkExpr) :
@@ -275,7 +275,7 @@ private theorem dfs_mk_bvar_box_ok {M' : Nat} {rt v : BitVec 64} {idx : Nat}
     {H : LkHeapMap} {R : BitVec 64 → Nat} {ext : AllocMap} {F1 : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} (hSt : LkAlgRcState M' H R) (hv : v = BitVec.ofNat 64 idx)
     (hi : idx < lkExprMaxBvr) (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F1) m)
-    (hQ : ∀ r H' m', H ⊆_heap H' → LkAlgRcState M' H' (if r = 0#64 then R else rcAdd1 R r) →
+    (hQ : ∀ r H' m', LkHeapPin H H' → LkAlgRcState M' H' (if r = 0#64 then R else rcAdd1 R r) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F1) m' →
       (r ≠ 0#64 → LiveExprIn H' r (.bvar idx)) → Q (r, ()) m') :
     lkExprMkBVarExtSpec (rt, lkBox v, ()) m Q X := by
@@ -342,8 +342,8 @@ private theorem dfs_shift_bvar_leaf_wp {Γ : Env} {rt e0p s d craw sraw : BitVec
       |> kLetD (ts := [Ty.bool]) (true, ()) |> kJnzTD) m := by
   let F1 := region (craw + 408#64) (crawCap - 408) ⋆ F
   let f := lkShiftBVarFn s d isL
-  obtain ⟨hcur0, hcurR0, hoffEq⟩ := (hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hoom0).2.2.1 hhr0
-  have hcurH := liveExprIn_mono_on hinv.1 (heapClosed_reach H0 _) hcurR0 hcur0
+  obtain ⟨hcur0, hoffEq⟩ := (hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hoom0).2.2.1 hhr0
+  have hcurH := liveExprIn_mono hinv.1.1 hcur0
   rw [he] at hcurH
   have hm_w : (LkTwoZoneExtInv rt st.H LkPersistMap.empty st.ext ⋆
       (st.cb.mem ⋆ bytes st.stk (bytes64 (dfsFramesWords st.frames.reverse) ++ st.tail) ⋆ F1))
@@ -354,13 +354,13 @@ private theorem dfs_shift_bvar_leaf_wp {Γ : Env} {rt e0p s d craw sraw : BitVec
   apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
   refine tz_expr_bvar_idx_ok hinv.2.1 hcurH hm_w fun ip hunb hiLt => ?_; fsimp [wpU]
   refine wp_join_state1 (t := i64) (α := BitVec 64 × LkHeapMap) Prod.fst
-    (fun p m1 => st.H ⊆_heap p.2 ∧
+    (fun p m1 => LkHeapPin st.H p.2 ∧
       LkAlgRcState M p.2 (if p.1 = 0#64 then dfsTotalRc R0 st.cb st.frames st.oom st.hasRes st.res
         else rcAdd1 (dfsTotalRc R0 st.cb st.frames st.oom st.hasRes st.res) p.1) ∧
       (LkTwoZoneExtInv rt p.2 LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆
         bytes st.stk (bytes64 (dfsFramesWords st.frames.reverse) ++ st.tail) ⋆ F1) m1 ∧
       (p.1 ≠ 0#64 → LiveExprIn p.2 p.1 (f st.topOff (.bvar i)))) ?_ ?_
-  · rintro _ ⟨r, H'⟩ m1 ⟨hle1, hSt1, hm1, hr⟩
+  · rintro _ ⟨r, H'⟩ m1 ⟨hPin1, hSt1, hm1, hr⟩
     refine wp_fwd_join_d fun Jb2 hJb2 => ?_
     simp only [wp_let_cmp_eq, wp_jnz, wp_jump, Arg.val_var, Arg.val_imm, vals_cons, vals_nil,
       cast_eq, liftCmp, evalBits_eq_beq, beq_iff_eq, beq_eq_false_iff_ne, ne_eq]
@@ -378,9 +378,10 @@ private theorem dfs_shift_bvar_leaf_wp {Γ : Env} {rt e0p s d craw sraw : BitVec
         have hcb' : lkRepCacheWfOn st.cb st.ext H' f := by
           rcases h5 with ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩
           exact ⟨a1, a2, a3, a4, a5, a6, a7, fun ent hE hk =>
-            let ⟨e, hK, hV⟩ := a8 ent hE hk; ⟨e, liveExprIn_mono hle1 hK, liveExprIn_mono hle1 hV⟩⟩
-        exact ⟨h0.trans hle1.to_on, hRcO ▸ hSt1, h1, h2, h3, h4, hcb', h6, h7, h8, h9, h10, h11,
-          h12, h13, h14, Or.inr rfl, hle2, fun h => by cases h⟩
+            let ⟨e, hK, hV⟩ := a8 ent hE hk
+            ⟨e, liveExprIn_mono hPin1.1 hK, liveExprIn_mono hPin1.1 hV⟩⟩
+        exact ⟨lkHeapPin_trans h0 hPin1, hRcO ▸ hSt1, h1, h2, h3, h4, hcb', h6, h7, h8, h9, h10,
+          h11, h12, h13, h14, Or.inr rfl, hle2, fun h => by cases h⟩
       exact jnz_p hr0 (hJb2 (st.hasRes, 1#32, ()) m1 (by
         dsimp only [wp, vals, Arg.val]
         exact hJd3 { st with res := r, oom := 1#32, H := H' } m1
@@ -392,13 +393,13 @@ private theorem dfs_shift_bvar_leaf_wp {Γ : Env} {rt e0p s d craw sraw : BitVec
         exact hJd3 { st with hasRes := 1#32, res := r, H := H' } m1
           (by dsimp only [LkRcDfsSt.meas]; rw [hoom0, hhr0]
               have := lkExprDfsWork_ge2 st.topE; simp; omega)
-          (dfs_inv_set_res hinv hoom0 hhr0 hle1 hSt1 (by rw [he]; exact hr hr0))
+          (dfs_inv_set_res hinv hoom0 hhr0 hPin1 hSt1 (by rw [he]; exact hr hr0))
           (by unfold LkRcDfsLoopMem; dsimp only [F1] at hm1; fperm hm1) rfl)
   · intro Jb hJb
     have hiv : (ip >>> (1 : BitVec 64)).toNat = i := by change (lkUnbox ip).toNat = i; exact hunb
     have hbvarEq := lkShiftBVarFn_bvar_d hd hsd hleI
     have hoomJ := hJb (0#64, st.H) m
-      ⟨LkHeapLe.refl st.H, by rw [ite_eq_left rfl]; exact hinv.2.1,
+      ⟨lkHeapPin_refl st.H, by rw [ite_eq_left rfl]; exact hinv.2.1,
         by unfold LkRcDfsLoopMem at hm; dsimp only [F1]; fperm hm, fun h => absurd rfl h⟩
     have hmk : ∀ (Jr : Cont [i64]) (v : BitVec 64) (idx : Nat),
         (∀ x ml, Jb x ml → Jr x ml) → v = BitVec.ofNat 64 idx → idx < lkExprMaxBvr →
@@ -461,14 +462,14 @@ private theorem dfsFramesWords_len_i (frames : List LkRcDfsFrame) :
       LkRcDfsFrame.words, List.length_nil] at ih ⊢; omega
 
 private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw : BitVec 64}
-    {rev : BitVec 32} {M M' : Nat} {H0 : LkHeapMap} {R0 : BitVec 64 → Nat} {ext0 : AllocMap}
+    {rev : BitVec 32} {M' : Nat} {H0 : LkHeapMap} {R0 : BitVec 64 → Nat} {ext0 : AllocMap}
     {crawCap i : Nat} {e0 : LkExpr} {ss : List LkExpr} {ps : List (BitVec 64)}
     {F : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     {B L Jc : Cont DfsLoopTs} {Jd3 : Cont DfsDescTs} {st : LkRcDfsSt craw} {s1 : BitVec 64}
     {m : Mem 64} (env : LkRcDfsEnv Γ)
     (hLift : Γ.Has "lk_expr_lift_loose_bvars" lkExprLiftLooseBVarsRcSpec)
-    (hSt0 : LkAlgRcState M H0 R0) (hFr0 : LkExtFramed ext0 (array64 subst ps ⋆ F))
-    (hsubR : LkExprListLiveBvr H0 R0 ss ps) (hnLen : ss.length = n.toNat)
+    (hFr0 : LkExtFramed ext0 (array64 subst ps ⋆ F))
+    (hsubR : LkExprListLiveBvr H0 ss ps) (hnLen : ss.length = n.toNat)
     (hfit8 : 8 * ps.length < 2 ^ 64) (hsubNe : ss ≠ [])
     (hinv : LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 (lkInstFromFn start ss rev) st)
     (hoom0 : st.oom = 0#32) (hhr0 : st.hasRes = 0#32) (he : st.topE = .bvar i)
@@ -489,10 +490,10 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
   let F1 := region (craw + 408#64) (crawCap - 408) ⋆ Fa
   let f := lkInstFromFn start ss rev
   have hinvFull := hinv
-  rcases hinv with ⟨hle0, hSt, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
+  rcases hinv with ⟨hPin0, hSt, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
     hcapPos, hcapLe, hstkCapLe, hstkCapLt, hstkFit, htotLen, _, hle2, hok⟩
-  obtain ⟨_, hfrs, hhr0Ok, _⟩ := hok hoom0; obtain ⟨hcur0, hcurR0, hoffEq⟩ := hhr0Ok hhr0
-  have hcurH := liveExprIn_mono_on hle0 (heapClosed_reach H0 _) hcurR0 hcur0
+  obtain ⟨_, hfrs, hhr0Ok, _⟩ := hok hoom0; obtain ⟨hcur0, hoffEq⟩ := hhr0Ok hhr0
+  have hcurH := liveExprIn_mono hPin0.1 hcur0
   rw [he] at hcurH
   have hm_w : (LkTwoZoneExtInv rt st.H LkPersistMap.empty st.ext ⋆
       (st.cb.mem ⋆ bytes st.stk (bytes64 (dfsFramesWords st.frames.reverse) ++ st.tail) ⋆ F1))
@@ -510,19 +511,18 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
   refine tz_expr_bvar_idx_ok hSt hcurH hm_w fun ip hunb hiLt => ?_; fsimp [wpU]
   let Rcur := dfsTotalRc R0 st.cb st.frames st.oom st.hasRes st.res
   refine wp_join_state1 (t := i64) (α := BitVec 64 × LkHeapMap) Prod.fst
-    (fun p m1 => LkHeapLeOn (HeapReach st.H (rcSupp Rcur)) st.H p.2 ∧
+    (fun p m1 => LkHeapPin st.H p.2 ∧
       LkAlgRcState M' p.2 (if p.1 = 0#64 then Rcur else rcAdd1 Rcur p.1) ∧
       (LkTwoZoneExtInv rt p.2 LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆
         bytes st.stk (bytes64 (dfsFramesWords st.frames.reverse) ++ st.tail) ⋆ F1) m1 ∧
       (p.1 ≠ 0#64 → LiveExprIn p.2 p.1 (f st.topOff (.bvar i)))) ?_ ?_
-  · rintro _ ⟨r, H'⟩ m1 ⟨hle1, hSt1, hm1, hr⟩
-    have hle01 := dfs_trans_le0 hSt0 hle0 (fun q => by dsimp only [Rcur, dfsTotalRc]; omega) hle1
-    have hcb' : lkRepCacheWfOn st.cb st.ext H' f :=
-      lkRepCacheWfOn_mono_on (R := R0)
-        (hle1.anti (heapReach_mono_root fun q hq => by
-          unfold rcSupp at hq ⊢; dsimp only [Rcur, dfsTotalRc] at hq ⊢; omega))
-        (fun ent hE hk => heapReach_of_heapLeOn (dfs_fpR0 hSt0) hle0
-          (fun _ h => TwoZoneReach.root h) ent.key (hcbKeys ent hE hk)) hcbWf
+  · rintro _ ⟨r, H'⟩ m1 ⟨hPin1, hSt1, hm1, hr⟩
+    have hPin01 := lkHeapPin_trans hPin0 hPin1
+    have hcb' : lkRepCacheWfOn st.cb st.ext H' f := by
+      rcases hcbWf with ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩
+      exact ⟨a1, a2, a3, a4, a5, a6, a7, fun ent hE hk =>
+        let ⟨e, hK, hV⟩ := a8 ent hE hk
+        ⟨e, liveExprIn_mono hPin1.1 hK, liveExprIn_mono hPin1.1 hV⟩⟩
     refine wp_fwd_join_d fun Jb2 hJb2 => ?_
     simp only [wp_let_cmp_eq, wp_jnz, wp_jump, Arg.val_var, Arg.val_imm, vals_cons, vals_nil,
       cast_eq, liftCmp, evalBits_eq_beq, beq_iff_eq, beq_eq_false_iff_ne, ne_eq]
@@ -536,7 +536,7 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
         dsimp only [wp, vals, Arg.val]
         exact hJd3 { st with res := r, oom := 1#32, H := H' } m1
           (by dsimp only [LkRcDfsSt.meas]; rw [hoom0, hhr0]; simp)
-          ⟨hle01, hRcO ▸ hSt1, hstk0, hstkCraw, hstkNone, hbase, hcb', hcbKeys, hflen, htopLe,
+          ⟨hPin01, hRcO ▸ hSt1, hstk0, hstkCraw, hstkNone, hbase, hcb', hcbKeys, hflen, htopLe,
             hcapPos, hcapLe, hstkCapLe, hstkCapLt, hstkFit, htotLen, Or.inr rfl, hle2,
             fun h => by cases h⟩
           (by unfold LkRcDfsLoopMem; dsimp only [F1, Fa] at hm1; fperm hm1) rfl))
@@ -545,15 +545,14 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
         funext q; dsimp only [Rcur]; unfold dfsTotalRc
         simp only [hoom0, hhr0, show (0#32 : BitVec 32) ≠ 1#32 by decide, and_false, and_true,
           ↓reduceIte, rcAdd1, rcUnit]; omega
-      have hfrs' := dfsFramesOk_mono (Rbase := fun q => R0 q + lkRepSlotRc st.cb.slots q)
-        (hle1.anti (heapReach_mono_root fun q hq => by
-          unfold rcSupp at hq ⊢; dsimp only [Rcur, dfsTotalRc] at hq ⊢; omega)) hfrs
+      have hfrs' := dfsFramesOk_mono (Rbase := fun _ => 0)
+        (hPin1.1.to_on.anti fun _ _ => trivial) hfrs
       exact hJb2 (1#32, st.oom, ()) m1 (by
         dsimp only [wp, vals, Arg.val]
         exact hJd3 { st with hasRes := 1#32, res := r, H := H' } m1
           (by dsimp only [LkRcDfsSt.meas]; rw [hoom0, hhr0]
               have := lkExprDfsWork_ge2 st.topE; simp; omega)
-          ⟨hle01, hRc1 ▸ hSt1, hstk0, hstkCraw, hstkNone, hbase, hcb', hcbKeys, hflen, htopLe,
+          ⟨hPin01, hRc1 ▸ hSt1, hstk0, hstkCraw, hstkNone, hbase, hcb', hcbKeys, hflen, htopLe,
             hcapPos, hcapLe, hstkCapLe, hstkCapLt, hstkFit, htotLen, Or.inl hoom0, hle2,
             fun _ => ⟨Or.inr rfl, hfrs', (fun h => by cases h), fun _ => by rw [he]; exact hr hr0⟩⟩
           (by unfold LkRcDfsLoopMem; dsimp only [F1, Fa] at hm1; fperm hm1) rfl)
@@ -579,22 +578,18 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
             (by unfold LkRcDfsLoopMem at hm; fperm hm)
         refine ⟨_, hld, wp_fwd_join_d fun JbL hJbL => ?_⟩
         apply FC.Head.head_wp_cmp_ugt rfl rfl
-        obtain ⟨hsv0, hsvB, hsvR0⟩ := lkExprListLiveBvr_get hsubR hidxLt (by omega)
-        have hsvH := liveExprIn_mono_on hle0 (heapClosed_reach H0 _) hsvR0 hsv0
-        have hsvR : HeapReach st.H (rcSupp Rcur) (ps[idxBv.toNat]'(by omega)) :=
-          heapReach_mono_root (fun q hq => by
-            unfold rcSupp at hq ⊢; dsimp only [Rcur, dfsTotalRc]; omega)
-            _ (heapReach_of_heapLeOn (dfs_fpR0 hSt0) hle0 (fun _ h => TwoZoneReach.root h) _ hsvR0)
+        have hsv0 := lkExprListLiveBvr_get hsubR hidxLt (by omega)
+        have hsvH := liveExprIn_mono hPin0.1 hsv0
         have hfEq := lkInstFromFn_bvar_lt_d (rev := rev) hsubNe hleI hrelLt hidxEq hidxLt
         by_cases hoffPos : (0#64 : BitVec 64).ult st.off = true
         · refine jnz_t hoffPos ?_
           have hoffNe0 : st.off.toNat ≠ 0 := by unfold BitVec.ult at hoffPos; simp at hoffPos; omega
           apply wp_call_of_spec; apply hLift; dsimp only [vals, Arg.val, lkExprLiftLooseBVarsRcSpec]
-          refine ⟨M', st.H, Rcur, st.ext, ss[idxBv.toNat]'hidxLt, _, hFrFull, hSt, hsvH, hsvB,
-            hsvR, hm_w, fun r H' m1 hle1 hSt1 hm1 hr => ?_⟩
+          refine ⟨M', st.H, Rcur, st.ext, ss[idxBv.toNat]'hidxLt, _, hFrFull, hSt, hsvH,
+            hm_w, fun r H' m1 hPin1 hSt1 hm1 hr => ?_⟩
           refine hJbL (r, ()) m1 (by
             dsimp only [wp, vals, Arg.val]
-            refine hJb (r, H') m1 ⟨hle1, hSt1, by fperm hm1, fun hr0 => ?_⟩
+            refine hJb (r, H') m1 ⟨hPin1, hSt1, by fperm hm1, fun hr0 => ?_⟩
             dsimp only [f]; rw [← hoffEq, hfEq, ite_eq_right hoffNe0]; exact hr hr0)
         · refine jnz_f (Bool.eq_false_iff.mpr hoffPos) ?_
           have hoff0 : st.off.toNat = 0 := by
@@ -605,7 +600,8 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
           refine hJbL (ps[idxBv.toNat]'(by omega), ()) m1 (by
             dsimp only [wp, vals, Arg.val]
             refine hJb (ps[idxBv.toNat]'(by omega), st.H.incAtN _ 1) m1
-              ⟨hle1.to_on, by rw [ite_eq_right hsvNe0]; exact hSt1, by fperm hm1, fun _ => ?_⟩
+              ⟨lkHeapPin_incAtN _ (lkHeapPin_refl st.H), by rw [ite_eq_right hsvNe0]; exact hSt1,
+                by fperm hm1, fun _ => ?_⟩
             dsimp only [f]; rw [← hoffEq, hfEq, ite_eq_left hoff0]; exact liveExprIn_mono hle1 hsvH)
       · intro Jidx hJidx
         simp only [wp_let_cmp_eq, wp_jnz, wp_let_sub_eq, wp_jump, Arg.val_var, Arg.val_imm,
@@ -635,7 +631,7 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
       have hoomJ := hJb3 (0#64, ()) m (by
         dsimp only [wp, vals, Arg.val]
         exact hJb (0#64, st.H) m
-          ⟨LkHeapLeOn.refl _ st.H, by rw [ite_eq_left rfl]; exact hSt,
+          ⟨lkHeapPin_refl st.H, by rw [ite_eq_left rfl]; exact hSt,
             by unfold LkRcDfsLoopMem at hm; dsimp only [F1, Fa]; fperm hm, fun h => absurd rfl h⟩)
       by_cases hltI : (ip >>> (1 : BitVec 64)).ult n = true
       · exact jnz_t hltI hoomJ
@@ -652,11 +648,11 @@ private theorem dfs_inst_bvar_leaf_wp {Γ : Env} {rt e0p start n subst craw sraw
             apply BitVec.eq_of_toNat_eq
             rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hiv]; exact hnLeI), hiv,
               BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold lkExprMaxBvr at hiLt; omega), hnLen]
-          refine dfs_mk_bvar_box_ok hSt hsubEq (by omega) hm_w fun r H' m1 hle1 hSt1 hm1 hr => ?_
+          refine dfs_mk_bvar_box_ok hSt hsubEq (by omega) hm_w fun r H' m1 hPin1 hSt1 hm1 hr => ?_
           have hfGe := lkInstFromFn_bvar_ge_d (rev := rev) hsubNe hleI hrelGe
           exact hJb3 (r, ()) m1 (by
             dsimp only [wp, vals, Arg.val]
-            exact hJb (r, H') m1 ⟨hle1.to_on, hSt1, by fperm hm1,
+            exact hJb (r, H') m1 ⟨hPin1, hSt1, by fperm hm1,
               fun hr0 => by dsimp only [f]; rw [← hoffEq, hfGe]; exact hr hr0⟩)
 
 public section
@@ -686,14 +682,23 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
   have env : LkRcDfsEnv Γ := ⟨hRealloc, hFree, hBox, hTag, hInc, hDec, hGet, hBvr, hMkBVar,
     hUnsh, hRepLk, hRepIns, hRepDes, hUpdApp, hUpdLam, hUpdFor, hUpdLet, hUpdMd, hUpdProj⟩
   dsimp [lk_expr_shift_loose_bvars_core]; rintro ⟨rt, e0p, s, d, isL, ⟨⟩⟩ m0 Q X
-    ⟨M, H0, R0, ext0, e0, F, hFr0, hSt0, he0, hb0, hRe0, hm0, hQ0⟩
+    ⟨M, H0, R0', ext0, e0, F, hFr0, hSt0', he0, hm0, hQ0'⟩
+  have hb0 := liveExprIn_bvarBounded he0
+  obtain ⟨R0, hR0Le, hPinBase, hSt0, hPin0⟩ := lkPinBase_of_algRc hSt0'
+  have hQ0 : ∀ r H' m', LkHeapPin H0 H' →
+      LkAlgRcState M H' (if r = 0#64 then R0 else rcAdd1 R0 r) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext0 ⋆ F) m' →
+      (r ≠ 0#64 → LiveExprIn H' r (lkShiftBVarFn s d isL 0 e0)) → Q (r, ()) m' :=
+    fun r H' m' hPin' hSt' hm' hr => hQ0' r H' m' hPin'
+      (lkAlgRcState_weaken_R (fun q => by by_cases h : r = 0#64 <;> simp [h, rcAdd1, hR0Le q]) hSt')
+      hm' hr
   unfold Func.wp lk_expr_shift_loose_bvars_core_body; let f := lkShiftBVarFn s d isL
   have hscRet : f 0 e0 = e0 → wp Γ Q X (.call "lk_inc" (as := [i64]) (bs := []) (.var e0p, ())
       fun _ => .ret (.var e0p, ())) m0 := fun heq => by
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
     refine lkAlgRc_inc hSt0 (liveExprIn_liveObjAt he0) hm0 fun m1 hle1 hSt1 hm1 => ?_
     have he0Ne := (UnivTcCicRuntimeWpBase.liveExprIn_heap_some he0).1
-    exact hQ0 e0p _ m1 hle1.to_on (by rw [ite_eq_right he0Ne]; exact hSt1) hm1
+    exact hQ0 e0p _ m1 (lkHeapPin_incAtN e0p hPin0) (by rw [ite_eq_right he0Ne]; exact hSt1) hm1
       fun _ => by dsimp only [f] at heq; rw [heq]; exact liveExprIn_mono hle1 he0
   fsimp [wpU]; by_cases hd0 : d = 0#64
   · exact jnz_p hd0 (hscRet (by subst hd0; exact lkShiftBVarFn_d0_d s isL e0))
@@ -712,7 +717,7 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
         rcases hresC with ⟨rfl, hm1⟩ |
           ⟨crawCap, hcraw0, _, hcrawLe, _, _, _, hcrawFit, hcrawNone, _, hm1⟩
         · fsimp [wpU]
-          exact jnz_p rfl (hQ0 0#64 H0 m1 (LkHeapLeOn.refl _ H0)
+          exact jnz_p rfl (hQ0 0#64 H0 m1 hPin0
             (by rw [ite_eq_left rfl]; exact hSt0) hm1 fun h => absurd rfl h)
         · fsimp [wpU]; refine jnz_np hcraw0 ?_
           have hcrawLe' : 408 ≤ crawCap := by simpa using hcrawLe
@@ -737,8 +742,8 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
               exact fun p c hp m' hm' => lkExtFramed_dfs_craw_only hFr0 p c hp m'
                 (by dsimp only [F1] at hm'; fperm hm')
             apply wp_call_of_spec; apply hRepDes; dsimp only [vals, Arg.val]
-            refine lkRepCacheBuf_rc_destroy hFrDes0 hStCb0 hcb0Wf (by fperm hm3)
-              fun H4 m4 hle04 hSt4 hm4 => ?_
+            refine lkRepCacheBuf_rc_destroy hFrDes0 hPinBase hPin0 (fun _ => Nat.le_refl _)
+              hStCb0 hcb0Wf (by fperm hm3) fun H4 m4 hPin04 _ hSt4 hm4 => ?_
             rw [ite_eq_left hcb0Es] at hm4
             have hregC : (LkTwoZoneExtInv rt H4 LkPersistMap.empty (ext0.insert craw crawCap) ⋆
                 region craw crawCap ⋆ F) m4 := by
@@ -750,7 +755,7 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
             refine lkTwoZoneExt_free_buf hcraw0 (by omega) (AllocMap.insert_self _ _ _) hFrC hregC
               fun m5 hm5 => ?_
             rw [allocMap_er_ins_d hcrawNone] at hm5
-            exact hQ0 0#64 H4 m5 hle04 (by rw [ite_eq_left rfl]; exact hSt4) hm5
+            exact hQ0 0#64 H4 m5 hPin04 (by rw [ite_eq_left rfl]; exact hSt4) hm5
               fun h => absurd rfl h
           · fsimp [wpU]; refine jnz_np hsraw0 ?_
             have hsrawCraw : sraw ≠ craw := fun h => by
@@ -769,7 +774,7 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
               (LkRcDfsLoopInv M H0 R0 ext0 crawCap e0 f) (LkRcDfsLoopMem rt F1) emp
               (fun B bst ml hbrk hml => by
                 rw [sep_emp] at hml; dsimp only [Blocks.get, LkRcDfsSt.proj]
-                have h := dfs_after_loop_wp (B := B) (X := X) env hSt0 hFr0 hcraw0 hcrawNone
+                have h := dfs_after_loop_wp (B := B) (X := X) env hPinBase hFr0 hcraw0 hcrawNone
                   hcrawLe' hcrawLt hQ0 hbrk hml
                 dsimp only [dfsAfterExprD, shiftLoopRootD, kFD, kLetD, kCallD, kJnzTD, kJnzED,
                   kGrpB0D, kGrpED, lk_expr_shift_loose_bvars_core_body, Blocks.get,
@@ -790,9 +795,9 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
                   · refine jnz_t (beq_iff_eq.mpr hhr0) ?_
                     obtain ⟨_, hfrs, hhr0Ok, _⟩ :=
                       hinvL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hoom0
-                    obtain ⟨hcur0, hcurR0, hoffEq⟩ := hhr0Ok hhr0
-                    have hcurH := liveExprIn_mono_on hinvL.1 (heapClosed_reach H0 _) hcurR0 hcur0
-                    have htopB := dfsFramesOk_topE_bvr hb0 hfrs
+                    obtain ⟨hcur0, hoffEq⟩ := hhr0Ok hhr0
+                    have hcurH := liveExprIn_mono hinvL.1.1 hcur0
+                    have htopB := liveExprIn_bvarBounded hcur0
                     have hoffLe : stL.off.toNat ≤ stL.frames.length :=
                       hoffEq ▸ dfsFramesOk_off_le hfrs
                     have hoff32 : (stL.off.setWidth 32).toNat = stL.off.toNat :=
@@ -866,7 +871,7 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
                               exact h
                             · refine jnz_f (beq_false_of_ne htagNe0) ?_
                               have h := dfs_push_wp (Q := Q) (X := X) (B := B) (L := L) (Jc := Jc)
-                                (Jd3 := Jd3) env hb0 hinvL hoom0 hhr0 hcomp hml
+                                (Jd3 := Jd3) env hinvL hoom0 hhr0 hcomp hml
                                 (fun st' m' hmt hi' hm' => ih st' m' hmt hi'
                                   (by rw [sep_emp]; exact hm')) hJd3'
                               dsimp only [dfsPushExprD, shiftLoopRootD, kFD, kLetD, kCallD, kJnzTD,
@@ -908,7 +913,9 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
                         exact jnz_f hno (hJcs (s + stL.off) ml ⟨rfl, by omega, fun _ => hsum⟩)
                   · refine jnz_f (by dsimp only [Arg.val, Prod.fst, Prod.snd]; rw [hhr1]; decide) ?_
                     have h := dfs_ascent_wp (Q := Q) (X := X) (B := B) (L := L) (Jc := Jc) (K := 0)
-                      env hSt0 hFr0 (Nat.le_refl M) (lkMDataDepth_shift_le s d isL)
+                      env hPinBase hFr0
+                      (by have := liveExprIn_maxSubMDataDepth_le hSt0.2.2.1 he0; omega)
+                      (lkMDataDepth_shift_le s d isL)
                       (fun _ => lkShiftBVarFn_ctors_d hdNe hsd) hinvL hoom0 hhr1 hml
                       (fun bst m' hbk hmb => hB bst m' hbk (by rw [sep_emp]; exact hmb))
                       fun st' m' hmt hi' hm' => hJc st' m' ⟨hmt, hi', hm'⟩
@@ -920,7 +927,7 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
                     (hB stL ml ⟨hinvL, fun h => absurd (hoom1.symm.trans h) (by decide)⟩
                       (by rw [sep_emp]; exact hml)))
               fun _ _ _ hL => hL st0 m3
-                ⟨LkHeapLeOn.refl _ H0,
+                ⟨hPin0,
                   by have hRc0 : dfsTotalRc R0 cb0 [] 0#32 0#32 0#64 = R0 := by
                        funext q; unfold dfsTotalRc dfsStackRc; rw [hcb0Rc q]
                        rw [ite_eq_right (fun h => absurd h.2 (by decide))]; omega
@@ -934,7 +941,7 @@ theorem lk_expr_shift_loose_bvars_core_rc_wp (Γ : Env)
                   by change 1280 ≤ stkCap at hstkLe; dsimp [st0]; omega,
                   by dsimp only [st0]; omega, hstkFit, by simp [st0, hbs0Len], Or.inl rfl,
                   (fun _ h => by cases h),
-                  fun _ => ⟨Or.inl rfl, ⟨rfl, rfl⟩, fun _ => ⟨he0, hRe0, rfl⟩,
+                  fun _ => ⟨Or.inl rfl, ⟨rfl, rfl⟩, fun _ => ⟨he0, rfl⟩,
                     fun h => by cases h⟩⟩
                 (by rw [sep_emp]; unfold LkRcDfsLoopMem; dsimp only [st0, List.reverse_nil,
                   dfsFramesWords, List.flatMap_nil, bytes64, List.nil_append]; fperm hm3u)
@@ -954,11 +961,11 @@ theorem lk_expr_lift_loose_bvars_rc_wp (Γ : Env)
     ∀ xs m Q X, lkExprLiftLooseBVarsRcSpec xs m Q X →
       Func.wp Γ lk_expr_lift_loose_bvars.body xs m Q X := by
   dsimp [lk_expr_lift_loose_bvars]; rintro ⟨rt, ep, s, d, ⟨⟩⟩ m Q X
-    ⟨M, H, R, ext, e, F, hFr, hSt, he, hb, hRe, hm, hQ⟩
+    ⟨M, H, R, ext, e, F, hFr, hSt, he, hm, hQ⟩
   unfold Func.wp lk_expr_lift_loose_bvars_body
   apply wp_call_of_spec; apply hCore; dsimp only [vals, Arg.val, lkExprShiftLooseBVarsCoreRcSpec]
-  exact ⟨M, H, R, ext, e, F, hFr, hSt, he, hb, hRe, hm, fun r H' m' hle hSt' hm' hr =>
-    hQ r H' m' hle hSt' hm'
+  exact ⟨M, H, R, ext, e, F, hFr, hSt, he, hm, fun r H' m' hPin hSt' hm' hr =>
+    hQ r H' m' hPin hSt' hm'
       (by simpa [lkShiftBVarFn, show (0 : BitVec 32) = 0#32 from rfl] using hr)⟩
 
 theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
@@ -987,22 +994,26 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
   have env : LkRcDfsEnv Γ := ⟨hRealloc, hFree, hBox, hTag, hInc, hDec, hGet, hBvr, hMkBVar,
     hUnsh, hRepLk, hRepIns, hRepDes, hUpdApp, hUpdLam, hUpdFor, hUpdLet, hUpdMd, hUpdProj⟩
   dsimp [lk_expr_instantiate_from]; rintro ⟨rt, e0p, start, n, subst, rev, ⟨⟩⟩ m0 Q X
-    ⟨M, M', H0, R0, ext0, e0, ss, ps, F, hM', hFr0, hSt0, he0, hb0, hRe0, hsubR, hnLen, hfit8,
+    ⟨M, M', H0, R0', ext0, e0, ss, ps, F, hMle, hMdBound, hFr0, hSt0', he0, hsubR, hnLen, hfit8,
      hm0, hQ0⟩
+  have hb0 := liveExprIn_bvarBounded he0
+  obtain ⟨R0, hR0Le, hPinBase, hSt0, hPin0⟩ := lkPinBase_of_algRc hSt0'
   unfold Func.wp lk_expr_instantiate_from_body
   let f := lkInstFromFn start ss rev; let Fa := array64 subst ps ⋆ F
-  have hSt0' : LkAlgRcState M' H0 R0 := lkAlgRcState_mono_M (by omega) hSt0
-  have hQ0' : ∀ r H' m', LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
+  have hSt0M : LkAlgRcState M' H0 R0 := lkAlgRcState_mono_M hMle hSt0
+  have hQ0' : ∀ r H' m', LkHeapPin H0 H' →
       LkAlgRcState M' H' (if r = 0#64 then R0 else rcAdd1 R0 r) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext0 ⋆ Fa) m' →
-      (r ≠ 0#64 → LiveExprIn H' r (f 0 e0)) → Q (r, ()) m' := fun r H' m' hle hSt' hm' hr =>
-    hQ0 r H' m' hle hSt' (by dsimp only [Fa] at hm'; fperm hm') hr
+      (r ≠ 0#64 → LiveExprIn H' r (f 0 e0)) → Q (r, ()) m' := fun r H' m' hPin' hSt' hm' hr =>
+    hQ0 r H' m' hPin'.1
+      (lkAlgRcState_weaken_R (fun q => by by_cases h : r = 0#64 <;> simp [h, rcAdd1, hR0Le q]) hSt')
+      (by dsimp only [Fa] at hm'; fperm hm') hr
   refine wp_join_state0 (α := Unit) (fun _ ml => m0 = ml ∧ f 0 e0 = e0) (fun _ _ _ ⟨hEq, hfeq⟩ => by
     subst hEq; apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-    refine lkAlgRc_inc hSt0' (liveExprIn_liveObjAt he0) (by fperm hm0)
+    refine lkAlgRc_inc hSt0M (liveExprIn_liveObjAt he0) (by fperm hm0)
       fun m1 hle1 hSt1 hm1 => ?_
     have he0Ne := (UnivTcCicRuntimeWpBase.liveExprIn_heap_some he0).1
-    exact hQ0' e0p _ m1 hle1.to_on (by rw [ite_eq_right he0Ne]; exact hSt1) hm1
+    exact hQ0' e0p _ m1 (lkHeapPin_incAtN e0p hPin0) (by rw [ite_eq_right he0Ne]; exact hSt1) hm1
       fun _ => by rw [hfeq]; exact liveExprIn_mono hle1 he0) fun Jsc hJsc => ?_
   fsimp [wpU]; by_cases hn0 : n = 0#64
   · refine jnz_p hn0 (hJsc () m0 ⟨rfl, ?_⟩)
@@ -1011,7 +1022,7 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
   · have hsubNe : ss ≠ [] := fun h => by
       subst h; simp only [List.length_nil] at hnLen; exact hn0 (BitVec.eq_of_toNat_eq hnLen.symm)
     refine jnz_np hn0 ?_; apply wp_call_of_spec; apply hBvr; dsimp only [vals, Arg.val]
-    refine tz_expr_bvr_ok hSt0' he0 (by fperm hm0) ?_
+    refine tz_expr_bvr_ok hSt0M he0 (by fperm hm0) ?_
     fsimp [wpU]; rw [bv64_bvr_ule_d]
     by_cases hle : lkDataLooseBVarRange e0.data ≤ start.toNat
     · exact jnz_t (decide_eq_true hle) (hJsc () m0 ⟨rfl,
@@ -1023,8 +1034,8 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
       rcases hresC with ⟨rfl, hm1⟩ |
         ⟨crawCap, hcraw0, _, hcrawLe, _, _, _, hcrawFit, hcrawNone, _, hm1⟩
       · fsimp [wpU]
-        exact jnz_p rfl (hQ0' 0#64 H0 m1 (LkHeapLeOn.refl _ H0)
-          (by rw [ite_eq_left rfl]; exact hSt0') hm1 fun h => absurd rfl h)
+        exact jnz_p rfl (hQ0' 0#64 H0 m1 hPin0
+          (by rw [ite_eq_left rfl]; exact hSt0M) hm1 fun h => absurd rfl h)
       · fsimp [wpU]; refine jnz_np hcraw0 ?_
         have hcrawLe' : 408 ≤ crawCap := by simpa using hcrawLe
         have hcrawLt : crawCap < 2 ^ 64 := by omega
@@ -1041,15 +1052,15 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
           have hStCb0 : LkAlgRcState M' H0 (fun q => R0 q + lkRepSlotRc cb0.slots q) := by
             have : (fun q => R0 q + lkRepSlotRc cb0.slots q) = R0 := by
               funext q; rw [hcb0Rc q]; omega
-            exact this.symm ▸ hSt0'
+            exact this.symm ▸ hSt0M
           have hFrDes0 : LkExtFramed (if cb0.es = craw then ext0.insert craw crawCap
               else (ext0.insert craw crawCap).erase cb0.es) (region craw 408 ⋆ F1) := by
             rw [ite_eq_left hcb0Es]
             exact fun p c hp m' hm' => lkExtFramed_dfs_craw_only hFr0 p c hp m'
               (by dsimp only [F1] at hm'; fperm hm')
           apply wp_call_of_spec; apply hRepDes; dsimp only [vals, Arg.val]
-          refine lkRepCacheBuf_rc_destroy hFrDes0 hStCb0 hcb0Wf (by fperm hm3)
-            fun H4 m4 hle04 hSt4 hm4 => ?_
+          refine lkRepCacheBuf_rc_destroy hFrDes0 hPinBase hPin0 (fun _ => Nat.le_refl _)
+            hStCb0 hcb0Wf (by fperm hm3) fun H4 m4 hPin04 _ hSt4 hm4 => ?_
           rw [ite_eq_left hcb0Es] at hm4
           have hregC : (LkTwoZoneExtInv rt H4 LkPersistMap.empty (ext0.insert craw crawCap) ⋆
               region craw crawCap ⋆ Fa) m4 := by
@@ -1061,7 +1072,7 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
           refine lkTwoZoneExt_free_buf hcraw0 (by omega) (AllocMap.insert_self _ _ _) hFrC hregC
             fun m5 hm5 => ?_
           rw [allocMap_er_ins_d hcrawNone] at hm5
-          exact hQ0' 0#64 H4 m5 hle04 (by rw [ite_eq_left rfl]; exact hSt4) hm5
+          exact hQ0' 0#64 H4 m5 hPin04 (by rw [ite_eq_left rfl]; exact hSt4) hm5
             fun h => absurd rfl h
         · fsimp [wpU]; refine jnz_np hsraw0 ?_
           have hsrawCraw : sraw ≠ craw := fun h => by
@@ -1080,8 +1091,8 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
             (LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 f) (LkRcDfsLoopMem rt F1) emp
             (fun B bst ml hbrk hml => by
               rw [sep_emp] at hml; dsimp only [Blocks.get, LkRcDfsSt.proj]
-              have h := dfs_after_loop_wp (F := Fa) (B := B) (X := X) env hSt0 hFr0 hcraw0 hcrawNone
-                hcrawLe' hcrawLt hQ0' hbrk hml
+              have h := dfs_after_loop_wp (F := Fa) (B := B) (X := X) env hPinBase hFr0 hcraw0
+                hcrawNone hcrawLe' hcrawLt hQ0' hbrk hml
               dsimp only [dfsAfterExprD, shiftLoopRootD, kFD, kLetD, kCallD, kJnzTD, kJnzED,
                 kGrpB0D, kGrpED, lk_expr_shift_loose_bvars_core_body, Blocks.get,
                 LkRcDfsSt.proj] at h
@@ -1101,9 +1112,9 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
                 · refine jnz_t (beq_iff_eq.mpr hhr0) ?_
                   obtain ⟨_, hfrs, hhr0Ok, _⟩ :=
                     hinvL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hoom0
-                  obtain ⟨hcur0, hcurR0, hoffEq⟩ := hhr0Ok hhr0
-                  have hcurH := liveExprIn_mono_on hinvL.1 (heapClosed_reach H0 _) hcurR0 hcur0
-                  have htopB := dfsFramesOk_topE_bvr hb0 hfrs
+                  obtain ⟨hcur0, hoffEq⟩ := hhr0Ok hhr0
+                  have hcurH := liveExprIn_mono hinvL.1.1 hcur0
+                  have htopB := liveExprIn_bvarBounded hcur0
                   have hoffLe : stL.off.toNat ≤ stL.frames.length :=
                     hoffEq ▸ dfsFramesOk_off_le hfrs
                   have hoff32 : (stL.off.setWidth 32).toNat = stL.off.toNat :=
@@ -1171,7 +1182,7 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
                           · refine jnz_t (beq_iff_eq.mpr htag0) ?_
                             have h := dfs_inst_bvar_leaf_wp (e0p := e0p) (sraw := sraw) (Q := Q)
                               (X := X) (B := B) (L := L) (Jc := Jc) (Jd3 := Jd3) (s1 := s1) env
-                              hLift hSt0 hFr0 hsubR hnLen hfit8 hsubNe hinvL hoom0 hhr0 he hs1Eq
+                              hLift hFr0 hsubR hnLen hfit8 hsubNe hinvL hoom0 hhr0 he hs1Eq
                               hleI hml hJd3'
                             dsimp only [instLoopRootD, kFD, kLetD, kCallD, kJnzTD, kJnzED,
                               kGrpB0D, kGrpED, lk_expr_instantiate_from_body, Blocks.get,
@@ -1179,7 +1190,7 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
                             exact h
                           · refine jnz_f (beq_false_of_ne htagNe0) ?_
                             have h := dfs_push_wp (F := Fa) (Q := Q) (X := X) (B := B) (L := L)
-                              (Jc := Jc) (Jd3 := Jd3) env hb0 hinvL hoom0 hhr0 hcomp hml
+                              (Jc := Jc) (Jd3 := Jd3) env hinvL hoom0 hhr0 hcomp hml
                               (fun st' m' hmt hi' hm' => ih st' m' hmt hi'
                                 (by rw [sep_emp]; exact hm')) hJd3'
                             dsimp only [dfsPushExprD, shiftLoopRootD, kFD, kLetD, kCallD, kJnzTD,
@@ -1221,7 +1232,7 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
                       exact jnz_f hno (hJcs (start + stL.off) ml ⟨rfl, by omega, fun _ => hsum⟩)
                 · refine jnz_f (by dsimp only [Arg.val, Prod.fst, Prod.snd]; rw [hhr1]; decide) ?_
                   have h := dfs_ascent_wp (F := Fa) (Q := Q) (X := X) (B := B) (L := L) (Jc := Jc)
-                    (K := lkListMaxMDataDepth ss) env hSt0 hFr0 hM'
+                    (K := lkListMaxMDataDepth ss) env hPinBase hFr0 hMdBound
                     (lkMDataDepth_inst_le start ss rev) (fun _ => lkInstFromFn_ctors_d hsubNe)
                     hinvL hoom0 hhr1 hml
                     (fun bst m' hbk hmb => hB bst m' hbk (by rw [sep_emp]; exact hmb))
@@ -1234,11 +1245,11 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
                   (hB stL ml ⟨hinvL, fun h => absurd (hoom1.symm.trans h) (by decide)⟩
                     (by rw [sep_emp]; exact hml)))
             fun _ _ _ hL => hL st0 m3
-              ⟨LkHeapLeOn.refl _ H0,
+              ⟨hPin0,
                 by have hRc0 : dfsTotalRc R0 cb0 [] 0#32 0#32 0#64 = R0 := by
                      funext q; unfold dfsTotalRc dfsStackRc; rw [hcb0Rc q]
                      rw [ite_eq_right (fun h => absurd h.2 (by decide))]; omega
-                   exact hRc0.symm ▸ hSt0',
+                   exact hRc0.symm ▸ hSt0M,
                 hsraw0, hsrawCraw, hsrawNone0, by simp [cacheBaseExtD, st0, hcb0Es],
                 by rcases hcb0Wf with ⟨a1, a2, a3, a4, a5, a6, _, a8⟩
                    exact ⟨a1, a2, a3, a4, a5, a6, fun h => absurd hcb0Es h, a8⟩,
@@ -1247,7 +1258,7 @@ theorem lk_expr_instantiate_from_rc_wp (Γ : Env)
                 by dsimp only [st0]; decide, by change 1280 ≤ stkCap at hstkLe; dsimp [st0]; omega,
                 by dsimp only [st0]; omega, hstkFit, by simp [st0, hbs0Len], Or.inl rfl,
                 (fun _ h => by cases h),
-                fun _ => ⟨Or.inl rfl, ⟨rfl, rfl⟩, fun _ => ⟨he0, hRe0, rfl⟩,
+                fun _ => ⟨Or.inl rfl, ⟨rfl, rfl⟩, fun _ => ⟨he0, rfl⟩,
                   fun h => by cases h⟩⟩
               (by rw [sep_emp]; unfold LkRcDfsLoopMem; dsimp only [st0, List.reverse_nil,
                 dfsFramesWords, List.flatMap_nil, bytes64, List.nil_append]; fperm hm3u)
@@ -1257,11 +1268,11 @@ theorem lk_expr_instantiate_core_rc_wp (Γ : Env)
     ∀ xs m Q X, lkExprInstantiateCoreRcSpec xs m Q X →
       Func.wp Γ lk_expr_instantiate_core.body xs m Q X := by
   dsimp [lk_expr_instantiate_core]; rintro ⟨rt, ep, n, subst, rev, ⟨⟩⟩ m Q X
-    ⟨M, M', H, R, ext, e, ss, ps, F, hM', hFr, hSt, he, hb, hRe, hsubR, hnLen, hfit8, hm, hQ⟩
+    ⟨M, M', H, R, ext, e, ss, ps, F, hMle, hMd, hFr, hSt, he, hsubR, hnLen, hfit8, hm, hQ⟩
   unfold Func.wp lk_expr_instantiate_core_body
   apply wp_call_of_spec; apply hFrom
   dsimp only [vals, Arg.val, lkExprInstantiateFromRcSpec, LkInstArrRcSpec]
-  exact ⟨M, M', H, R, ext, e, ss, ps, F, hM', hFr, hSt, he, hb, hRe, hsubR, hnLen, hfit8, hm,
+  exact ⟨M, M', H, R, ext, e, ss, ps, F, hMle, hMd, hFr, hSt, he, hsubR, hnLen, hfit8, hm,
     fun r H' m' hle hSt' hm' hr => hQ r H' m' hle hSt' hm'
       (by rwa [show (0 : BitVec 64).toNat = 0 from rfl, instantiateFromPure_zero_eq] at hr)⟩
 
@@ -1270,11 +1281,11 @@ theorem lk_expr_instantiate_rc_wp (Γ : Env)
     (hCore : Γ.Has "lk_expr_instantiate_core" lkExprInstantiateCoreRcSpec) :
     ∀ xs m Q X, lkExprInstantiateRcSpec xs m Q X → Func.wp Γ lk_expr_instantiate.body xs m Q X := by
   dsimp [lk_expr_instantiate]; rintro ⟨rt, ep, n, subst, ⟨⟩⟩ m Q X
-    ⟨M, M', H, R, ext, e, ss, ps, F, hM', hFr, hSt, he, hb, hRe, hsubR, hnLen, hfit8, hm, hQ⟩
+    ⟨M, M', H, R, ext, e, ss, ps, F, hMle, hMd, hFr, hSt, he, hsubR, hnLen, hfit8, hm, hQ⟩
   unfold Func.wp lk_expr_instantiate_body
   apply wp_call_of_spec; apply hCore
   dsimp only [vals, Arg.val, lkExprInstantiateCoreRcSpec, LkInstArrRcSpec]
-  exact ⟨M, M', H, R, ext, e, ss, ps, F, hM', hFr, hSt, he, hb, hRe, hsubR, hnLen, hfit8, hm,
+  exact ⟨M, M', H, R, ext, e, ss, ps, F, hMle, hMd, hFr, hSt, he, hsubR, hnLen, hfit8, hm,
     fun r H' m' hle hSt' hm' hr => hQ r H' m' hle hSt' hm'
       (by simpa [show ((0 : BitVec 32) != 0#32) = false by decide] using hr)⟩
 
@@ -1285,11 +1296,11 @@ theorem lk_expr_instantiate_rev_rc_wp (Γ : Env)
     ∀ xs m Q X, lkExprInstantiateRevRcSpec xs m Q X →
       Func.wp Γ lk_expr_instantiate_rev.body xs m Q X := by
   dsimp [lk_expr_instantiate_rev]; rintro ⟨rt, ep, n, subst, ⟨⟩⟩ m Q X
-    ⟨M, M', H, R, ext, e, ss, ps, F, hM', hFr, hSt, he, hb, hRe, hsubR, hnLen, hfit8, hm, hQ⟩
+    ⟨M, M', H, R, ext, e, ss, ps, F, hMle, hMd, hFr, hSt, he, hsubR, hnLen, hfit8, hm, hQ⟩
   unfold Func.wp lk_expr_instantiate_rev_body
   apply wp_call_of_spec; apply hCore
   dsimp only [vals, Arg.val, lkExprInstantiateCoreRcSpec, LkInstArrRcSpec]
-  exact ⟨M, M', H, R, ext, e, ss, ps, F, hM', hFr, hSt, he, hb, hRe, hsubR, hnLen, hfit8, hm,
+  exact ⟨M, M', H, R, ext, e, ss, ps, F, hMle, hMd, hFr, hSt, he, hsubR, hnLen, hfit8, hm,
     fun r H' m' hle hSt' hm' hr => hQ r H' m' hle hSt' hm'
       (by simpa [show ((1 : BitVec 32) != 0#32) = true by decide] using hr)⟩
 
@@ -1304,9 +1315,10 @@ theorem lk_expr_instantiate1_rc_wp (Γ : Env)
     ∀ xs m Q X, lkExprInstantiate1RcSpec xs m Q X →
       Func.wp Γ lk_expr_instantiate1.body xs m Q X := by
   dsimp [lk_expr_instantiate1]; rintro ⟨rt, ep, vp, ⟨⟩⟩ m0 Q X
-    ⟨M, M', H0, R0, ext0, e0, v0, F, hM', hFr0, hSt0, he0, hbe0, hRe0, hv0, hbv0, hRv0, hm0, hQ0⟩
+    ⟨M, M', H0, R0, ext0, e0, v0, F, hMle, hMd, hFr0, hSt0, he0, hv0, hm0, hQ0⟩
   unfold Func.wp lk_expr_instantiate1_body
-  have hSt0' : LkAlgRcState M' H0 R0 := lkAlgRcState_mono_M (by omega) hSt0
+  have hbe0 := liveExprIn_bvarBounded he0
+  have hSt0' : LkAlgRcState M' H0 R0 := lkAlgRcState_mono_M hMle hSt0
   apply wp_call_of_spec; apply hBvr; dsimp only [vals, Arg.val]
   refine tz_expr_bvr_ok hSt0' he0 hm0 ?_; fsimp [wpU]
   have hbvrLt := lkDataLooseBVarRange_lt_d e0.data
@@ -1318,14 +1330,14 @@ theorem lk_expr_instantiate1_rc_wp (Γ : Env)
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
     refine lkAlgRc_inc hSt0' (liveExprIn_liveObjAt he0) hm0 fun m1 hle1 hSt1 hm1 => ?_
     have he0Ne := (UnivTcCicRuntimeWpBase.liveExprIn_heap_some he0).1
-    exact hQ0 ep _ m1 hle1.to_on (by rw [ite_eq_right he0Ne]; exact hSt1) hm1 fun _ => by
+    exact hQ0 ep _ m1 hle1 (by rw [ite_eq_right he0Ne]; exact hSt1) hm1 fun _ => by
       rw [instantiatePure_data_shortCircuit e0 hbe0 0 [v0] false (Or.inl (by omega))]
       exact liveExprIn_mono hle1 he0
   · refine jnz_np hbvr0 ?_; apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val]
     refine lkTwoZoneExt_malloc_buf hm0 fun raw m1 hres => ?_
     rcases hres with ⟨rfl, hm1⟩ | ⟨cap, hraw0, _, hcapLe, _, h16, _, hfit, hrawNone, _, hm1⟩
     · fsimp [wpU]
-      exact jnz_p rfl (hQ0 0#64 H0 m1 (LkHeapLeOn.refl _ H0)
+      exact jnz_p rfl (hQ0 0#64 H0 m1 (LkHeapLe.refl H0)
         (by rw [ite_eq_left rfl]; exact hSt0') hm1 fun h => absurd rfl h)
     · have hsp := region_split_at (p := raw) (a := 8) (b := cap) (by omega) (by omega)
       rw [hsp] at hm1
@@ -1351,8 +1363,8 @@ theorem lk_expr_instantiate1_rc_wp (Γ : Env)
       apply wp_call_of_spec; apply hCore
       dsimp only [vals, Arg.val, lkExprInstantiateCoreRcSpec, LkInstArrRcSpec]
       refine ⟨M, M', H0, R0, ext0.insert raw cap, e0, [v0], [vp], region (raw + 8#64) (cap - 8) ⋆ F,
-        by simp [lkListMaxMDataDepth]; exact hM', hFr1, hSt0, he0, hbe0, hRe0,
-        ⟨hv0, hbv0, hRv0, trivial⟩, rfl, by simp,
+        hMle, by simp [lkListMaxMDataDepth]; exact hMd, hFr1, hSt0, he0,
+        ⟨hv0, trivial⟩, rfl, by simp,
         by rw [show array64 raw [vp] = cell64 raw vp by simp [array64, sep_emp]]; fperm hm2,
         fun r H1 m3 hle1 hSt1 hm3 hr => ?_⟩
       have hm3_reg : (LkTwoZoneExtInv rt H1 LkPersistMap.empty (ext0.insert raw cap) ⋆

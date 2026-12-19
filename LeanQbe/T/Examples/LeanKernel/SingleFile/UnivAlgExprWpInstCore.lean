@@ -86,58 +86,96 @@ open scoped LeanQbe.T.FC
 
 public section
 
+/-- Maximum leading `.mdata` depth (`lkMDataDepth`) across all subexpressions of `e`. -/
+@[expose] def lkExprMaxSubMDataDepth : LkExpr → Nat
+  | .app fn arg => Nat.max (lkExprMaxSubMDataDepth fn) (lkExprMaxSubMDataDepth arg)
+  | .lam _ ty b _ | .forallE _ ty b _ =>
+    Nat.max (lkExprMaxSubMDataDepth ty) (lkExprMaxSubMDataDepth b)
+  | .letE _ ty val b _ =>
+    Nat.max (lkExprMaxSubMDataDepth ty)
+      (Nat.max (lkExprMaxSubMDataDepth val) (lkExprMaxSubMDataDepth b))
+  | .mdata md e' => Nat.max (lkMDataDepth (.mdata md e')) (lkExprMaxSubMDataDepth e')
+  | .proj _ _ e' => lkExprMaxSubMDataDepth e'
+  | _ => 0
+
+theorem lkMDataDepth_le_maxSub (e : LkExpr) : lkMDataDepth e ≤ lkExprMaxSubMDataDepth e := by
+  cases e with
+  | mdata _ _ => exact Nat.le_max_left _ _
+  | _ => exact Nat.zero_le _
+
+theorem liveExprIn_maxSubMDataDepth_le {M : Nat} {H : LkHeapMap} :
+    ∀ {p : BitVec 64} {e : LkExpr}, LkHeapTcWf M H → LiveExprIn H p e →
+      lkExprMaxSubMDataDepth e ≤ M
+  | _, .app _ _, htc, ⟨_, _, _, hf, ha⟩ =>
+    Nat.max_le.mpr ⟨liveExprIn_maxSubMDataDepth_le htc hf, liveExprIn_maxSubMDataDepth_le htc ha⟩
+  | _, .lam _ _ _ _, htc, ⟨_, _, _, _, _, ht, hb⟩
+  | _, .forallE _ _ _ _, htc, ⟨_, _, _, _, _, ht, hb⟩ =>
+    Nat.max_le.mpr ⟨liveExprIn_maxSubMDataDepth_le htc ht, liveExprIn_maxSubMDataDepth_le htc hb⟩
+  | _, .letE _ _ _ _ _, htc, ⟨_, _, _, _, _, _, ht, hv, hb⟩ =>
+    Nat.max_le.mpr ⟨liveExprIn_maxSubMDataDepth_le htc ht,
+      Nat.max_le.mpr ⟨liveExprIn_maxSubMDataDepth_le htc hv, liveExprIn_maxSubMDataDepth_le htc hb⟩⟩
+  | p, .mdata md e', htc, he => by
+    have h1 := (htc.2.2 p (.mdata md e') he).1
+    rcases he with ⟨_, _, _, _, he'⟩
+    exact Nat.max_le.mpr ⟨h1, liveExprIn_maxSubMDataDepth_le htc he'⟩
+  | _, .proj _ _ e', htc, ⟨_, _, _, _, _, _, he'⟩ =>
+    liveExprIn_maxSubMDataDepth_le (e := e') htc he'
+  | _, .bvar _, _, _ | _, .fvar _, _, _ | _, .mvar _, _, _
+  | _, .sort _, _, _ | _, .const _ _, _, _ | _, .lit _, _, _ => Nat.zero_le _
+
 /-- Maximum leading `.mdata` depth across a substitution list. -/
 @[expose] def lkListMaxMDataDepth : List LkExpr → Nat
   | [] => 0
   | s :: ss => Nat.max (lkMDataDepth s) (lkListMaxMDataDepth ss)
 
-/-- Element-wise `LiveExprIn` + `BVarRangeBounded` + `HeapReach` for `u64 *subst`. -/
-@[expose] def LkExprListLiveBvr (H : LkHeapMap) (R : BitVec 64 → Nat) :
-    List LkExpr → List (BitVec 64) → Prop
+/-- Element-wise `LiveExprIn` for borrowed `u64 *subst` (zero `HeapReach`/`BVarRangeBounded`!). -/
+@[expose] def LkExprListLiveBvr (H : LkHeapMap) : List LkExpr → List (BitVec 64) → Prop
   | [], [] => True
-  | e :: es, p :: ps =>
-    LiveExprIn H p e ∧ e.BVarRangeBounded ∧ HeapReach H (rcSupp R) p ∧
-    LkExprListLiveBvr H R es ps
+  | e :: es, p :: ps => LiveExprIn H p e ∧ LkExprListLiveBvr H es ps
   | _, _ => False
 
-/-- Exact-RC WP spec of `lk_expr_shift_loose_bvars_core` on `LkTwoZoneExtInv` + `LkAlgRcState`. -/
+/-- Exact-RC WP spec of `lk_expr_shift_loose_bvars_core` on `LkTwoZoneExtInv` + `LkAlgRcState`,
+accepting purely borrowed `LiveExprIn H ep e` and preserving `LkHeapPin H H'` (hence `H ⊆_heap H'`
+on all branches including OOM!). -/
 @[expose] def lkExprShiftLooseBVarsCoreRcSpec : Spec [i64, i64, i64, i64, i32] [i64] :=
   fun (rt, ep, s, d, isLower, ()) m Q _ =>
     ∃ (M : Nat) (H : LkHeapMap) (R : BitVec 64 → Nat) (ext : AllocMap)
       (e : LkExpr) (F : Mem 64 → Prop),
-      LkExtFramed ext F ∧ LkAlgRcState M H R ∧
-      LiveExprIn H ep e ∧ e.BVarRangeBounded ∧ HeapReach H (rcSupp R) ep ∧
+      LkExtFramed ext F ∧ LkAlgRcState M H R ∧ LiveExprIn H ep e ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
-      ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      ∀ r H' m', LkHeapPin H H' →
         LkAlgRcState M H' (if r = 0#64 then R else rcAdd1 R r) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
         (r ≠ 0#64 → LiveExprIn H' r (lkShiftBVarFn s d isLower 0 e)) → Q (r, ()) m'
 
-/-- Exact-RC WP spec of `lk_expr_lift_loose_bvars` on `LkTwoZoneExtInv` + `LkAlgRcState`. -/
+/-- Exact-RC WP spec of `lk_expr_lift_loose_bvars` on `LkTwoZoneExtInv` + `LkAlgRcState`,
+accepting purely borrowed `LiveExprIn H ep e` and preserving `LkHeapPin H H'` (hence `H ⊆_heap H'`
+on all branches including OOM!). -/
 @[expose] def lkExprLiftLooseBVarsRcSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (rt, ep, s, d, ()) m Q _ =>
     ∃ (M : Nat) (H : LkHeapMap) (R : BitVec 64 → Nat) (ext : AllocMap)
       (e : LkExpr) (F : Mem 64 → Prop),
-      LkExtFramed ext F ∧ LkAlgRcState M H R ∧
-      LiveExprIn H ep e ∧ e.BVarRangeBounded ∧ HeapReach H (rcSupp R) ep ∧
+      LkExtFramed ext F ∧ LkAlgRcState M H R ∧ LiveExprIn H ep e ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
-      ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      ∀ r H' m', LkHeapPin H H' →
         LkAlgRcState M H' (if r = 0#64 then R else rcAdd1 R r) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
         (r ≠ 0#64 → LiveExprIn H' r (e.liftLooseBVarsPure s.toNat d.toNat)) → Q (r, ()) m'
 
-/-- Shared exact-RC array-substitution WP contract parameterized by pure result `g e substExprs`. -/
+/-- Shared exact-RC array-substitution WP contract parameterized by pure result `g e substExprs`:
+tight `lkExprMaxSubMDataDepth e + lkListMaxMDataDepth substExprs ≤ M'` bound, purely borrowed
+`LiveExprIn H` inputs (no `HeapReach` / `BVarRangeBounded`), and `H ⊆_heap H'` on ALL branches
+including OOM! -/
 @[expose] def LkInstArrRcSpec (g : LkExpr → List LkExpr → LkExpr)
     (rt ep n subst : BitVec 64) (m : Mem 64) (Q : Post [i64]) : Prop :=
   ∃ (M M' : Nat) (H : LkHeapMap) (R : BitVec 64 → Nat) (ext : AllocMap) (e : LkExpr)
     (substExprs : List LkExpr) (substPtrs : List (BitVec 64)) (F : Mem 64 → Prop),
-    M + lkListMaxMDataDepth substExprs ≤ M' ∧
+    M ≤ M' ∧ lkExprMaxSubMDataDepth e + lkListMaxMDataDepth substExprs ≤ M' ∧
     LkExtFramed ext (array64 subst substPtrs ⋆ F) ∧ LkAlgRcState M H R ∧
-    LiveExprIn H ep e ∧ e.BVarRangeBounded ∧ HeapReach H (rcSupp R) ep ∧
-    LkExprListLiveBvr H R substExprs substPtrs ∧ substExprs.length = n.toNat ∧
-    8 * substPtrs.length < 2 ^ 64 ∧
+    LiveExprIn H ep e ∧ LkExprListLiveBvr H substExprs substPtrs ∧
+    substExprs.length = n.toNat ∧ 8 * substPtrs.length < 2 ^ 64 ∧
     (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ array64 subst substPtrs ⋆ F) m ∧
-    ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    ∀ r H' m', H ⊆_heap H' →
       LkAlgRcState M' H' (if r = 0#64 then R else rcAdd1 R r) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ array64 subst substPtrs ⋆ F) m' →
       (r ≠ 0#64 → LiveExprIn H' r (g e substExprs)) → Q (r, ()) m'
@@ -162,17 +200,18 @@ public section
   fun (rt, ep, n, subst, ()) m Q _ =>
     LkInstArrRcSpec (fun e ss => e.instantiatePure 0 ss true) rt ep n subst m Q
 
-/-- Target #10 (`lk_expr_instantiate1`): exact-RC WP spec on `LkTwoZoneExtInv` + `LkAlgRcState`. -/
+/-- Target #10 (`lk_expr_instantiate1`): exact-RC WP spec on `LkTwoZoneExtInv` + `LkAlgRcState`,
+with tight `lkExprMaxSubMDataDepth e + lkMDataDepth v ≤ M'`, purely borrowed `LiveExprIn H` inputs,
+and `H ⊆_heap H'` on ALL branches including OOM! -/
 @[expose] def lkExprInstantiate1RcSpec : Spec [i64, i64, i64] [i64] :=
   fun (rt, ep, vp, ()) m Q _ =>
     ∃ (M M' : Nat) (H : LkHeapMap) (R : BitVec 64 → Nat) (ext : AllocMap)
       (e v : LkExpr) (F : Mem 64 → Prop),
-      M + lkMDataDepth v ≤ M' ∧
+      M ≤ M' ∧ lkExprMaxSubMDataDepth e + lkMDataDepth v ≤ M' ∧
       LkExtFramed ext F ∧ LkAlgRcState M H R ∧
-      LiveExprIn H ep e ∧ e.BVarRangeBounded ∧ HeapReach H (rcSupp R) ep ∧
-      LiveExprIn H vp v ∧ v.BVarRangeBounded ∧ HeapReach H (rcSupp R) vp ∧
+      LiveExprIn H ep e ∧ LiveExprIn H vp v ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
-      ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      ∀ r H' m', H ⊆_heap H' →
         LkAlgRcState M' H' (if r = 0#64 then R else rcAdd1 R r) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
         (r ≠ 0#64 → LiveExprIn H' r (e.instantiatePure 0 [v] false)) → Q (r, ()) m'
@@ -336,12 +375,6 @@ theorem tz_ctor_get_ok {M : Nat} {rt p : BitVec 64} {tag : Nat}
   · obtain ⟨R0, hR0⟩ := lkLiveHeapInv_extract_ctor_field hinv ho hpay hi
     exact ⟨objs[idx.toNat]'hi, R0, hR0, hQ⟩
   · cases hp
-
-private theorem heapReach_of_ctor_child {H : LkHeapMap} {S : BitVec 64 → Prop} {p c : BitVec 64}
-    {tag : Nat} {objs : List (BitVec 64)} {sc : List UInt8}
-    (hRp : HeapReach H S p) (hc : LkTwoZoneCtor H LkPersistMap.empty p tag objs sc)
-    (hmem : c ∈ objs) : HeapReach H S c :=
-  heapClosed_reach H S p c hRp (Or.inl ⟨tag, objs, sc, hc, hmem⟩)
 
 @[expose] def cacheBaseExtD (craw : BitVec 64) (cb : LkRepCacheBuf craw) (ext : AllocMap) :
     AllocMap := if cb.es = craw then ext else AllocMap.erase ext cb.es
@@ -601,23 +634,22 @@ private theorem dfs5_push_frame {stk top : BitVec 64} (fr : LkRcDfsFrame)
     (fr.st = 2 ∧ LiveExprIn H fr.slot3 (f fr.foff.toNat ty) ∧
       LiveExprIn H fr.slot4 (f fr.foff.toNat val))
   | .mdata _ _ | .proj _ _ _ => fr.st = 0 | _ => False
-@[expose] def LkRcDfsFrame.Wf (H0 H : LkHeapMap) (R0 : BitVec 64 → Nat)
-    (f : Nat → LkExpr → LkExpr) (fr : LkRcDfsFrame) : Prop :=
-  LiveExprIn H0 fr.origp fr.orig ∧ HeapReach H0 (rcSupp R0) fr.origp ∧
-  fr.orig.BVarRangeBounded ∧ fr.StWf H f
-@[expose] def LkRcDfsFramesOk (H0 H : LkHeapMap) (R0 : BitVec 64 → Nat)
-    (f : Nat → LkExpr → LkExpr) (e0 : LkExpr) : List LkRcDfsFrame → LkExpr → Nat → Prop
+@[expose] def LkRcDfsFrame.Wf (H0 H : LkHeapMap) (f : Nat → LkExpr → LkExpr)
+    (fr : LkRcDfsFrame) : Prop :=
+  LiveExprIn H0 fr.origp fr.orig ∧ fr.StWf H f
+@[expose] def LkRcDfsFramesOk (H0 H : LkHeapMap) (f : Nat → LkExpr → LkExpr) (e0 : LkExpr) :
+    List LkRcDfsFrame → LkExpr → Nat → Prop
   | [], topE, topOff => topE = e0 ∧ topOff = 0
   | fr :: rest, topE, topOff =>
-    fr.Wf H0 H R0 f ∧ fr.expectChild = (topE, topOff) ∧
-    LkRcDfsFramesOk H0 H R0 f e0 rest fr.orig fr.foff.toNat
+    fr.Wf H0 H f ∧ fr.expectChild = (topE, topOff) ∧
+    LkRcDfsFramesOk H0 H f e0 rest fr.orig fr.foff.toNat
 
-private theorem dfsFrame_wf_mono {H0 H H' : LkHeapMap} {R0 Rbase : BitVec 64 → Nat}
+private theorem dfsFrame_wf_mono {H0 H H' : LkHeapMap} {Rbase : BitVec 64 → Nat}
     {f : Nat → LkExpr → LkExpr} {fr : LkRcDfsFrame}
     (hle : LkHeapLeOn (HeapReach H (rcSupp (fun q => Rbase q + fr.rc q))) H H')
-    (hwf : fr.Wf H0 H R0 f) : fr.Wf H0 H' R0 f := by
-  rcases fr with ⟨orig, origp, foff, st, s3, s4⟩; rcases hwf with ⟨h0, hR, hb, hm⟩
-  refine ⟨h0, hR, hb, ?_⟩
+    (hwf : fr.Wf H0 H f) : fr.Wf H0 H' f := by
+  rcases fr with ⟨orig, origp, foff, st, s3, s4⟩; rcases hwf with ⟨h0, hm⟩
+  refine ⟨h0, ?_⟩
   have hr3 : 1 ≤ st → HeapReach H (rcSupp (fun q => Rbase q +
       ((if 1 ≤ st then rcUnit s3 q else 0) + if 2 ≤ st then rcUnit s4 q else 0))) s3 := fun h1 =>
     TwoZoneReach.root (by
@@ -641,12 +673,12 @@ private theorem dfsFrame_wf_mono {H0 H H' : LkHeapMap} {R0 Rbase : BitVec 64 →
         liveExprIn_mono_on hle (heapClosed_reach H _) (hr4 (by decide)) h4⟩)
   | _ => exact hm
 
-theorem dfsFramesOk_mono {H0 H H' : LkHeapMap} {R0 Rbase : BitVec 64 → Nat}
+theorem dfsFramesOk_mono {H0 H H' : LkHeapMap} {Rbase : BitVec 64 → Nat}
     {f : Nat → LkExpr → LkExpr} {e0 : LkExpr} :
     ∀ {frames : List LkRcDfsFrame} {topE : LkExpr} {topOff : Nat},
       LkHeapLeOn (HeapReach H (rcSupp (fun q => Rbase q + dfsStackRc frames q))) H H' →
-      LkRcDfsFramesOk H0 H R0 f e0 frames topE topOff →
-      LkRcDfsFramesOk H0 H' R0 f e0 frames topE topOff
+      LkRcDfsFramesOk H0 H f e0 frames topE topOff →
+      LkRcDfsFramesOk H0 H' f e0 frames topE topOff
   | [], _, _, _, hok => hok
   | fr :: rest, _, _, hle, ⟨hwf, hexp, hrest⟩ =>
     ⟨dfsFrame_wf_mono (Rbase := fun q => Rbase q + dfsStackRc rest q)
@@ -656,10 +688,9 @@ theorem dfsFramesOk_mono {H0 H H' : LkHeapMap} {R0 Rbase : BitVec 64 → Nat}
       (hle.anti (heapReach_mono_root fun q hq => by
         unfold rcSupp at hq ⊢; dsimp only [dfsStackRc] at hq ⊢; omega)) hrest⟩
 
-theorem dfsFramesOk_off_le {H0 H : LkHeapMap} {R0 : BitVec 64 → Nat}
-    {f : Nat → LkExpr → LkExpr} {e0 : LkExpr} :
+theorem dfsFramesOk_off_le {H0 H : LkHeapMap} {f : Nat → LkExpr → LkExpr} {e0 : LkExpr} :
     ∀ {frames : List LkRcDfsFrame} {topE : LkExpr} {topOff : Nat},
-      LkRcDfsFramesOk H0 H R0 f e0 frames topE topOff → topOff ≤ frames.length
+      LkRcDfsFramesOk H0 H f e0 frames topE topOff → topOff ≤ frames.length
   | [], _, _, ⟨_, rfl⟩ => Nat.zero_le _
   | fr :: rest, topE, topOff, ⟨_, hexp, hrest⟩ => by
     rcases fr with ⟨orig, _, foff, fst, _, _⟩
@@ -670,18 +701,27 @@ theorem dfsFramesOk_off_le {H0 H : LkHeapMap} {R0 : BitVec 64 → Nat}
       all_goals split at h2 <;> (try split at h2) <;> simp at h2 <;> omega
     simp only [List.length_cons]; omega
 
-theorem dfsFramesOk_topE_bvr {H0 H : LkHeapMap} {R0 : BitVec 64 → Nat}
-    {f : Nat → LkExpr → LkExpr} {e0 : LkExpr} (hb0 : e0.BVarRangeBounded)
-    {frames : List LkRcDfsFrame} {topE : LkExpr} {topOff : Nat}
-    (hok : LkRcDfsFramesOk H0 H R0 f e0 frames topE topOff) : topE.BVarRangeBounded := by
-  cases frames with
-  | nil => rcases hok with ⟨rfl, _⟩; exact hb0
-  | cons fr _ =>
-    rcases fr with ⟨orig, _, _, fst, _, _⟩; rcases hok with ⟨⟨_, _, hb, _⟩, hexp, _⟩
+theorem dfsFramesOk_maxSubMd_le {H0 H : LkHeapMap} {f : Nat → LkExpr → LkExpr} {e0 : LkExpr} :
+    ∀ {frames : List LkRcDfsFrame} {topE : LkExpr} {topOff : Nat},
+      LkRcDfsFramesOk H0 H f e0 frames topE topOff →
+      lkExprMaxSubMDataDepth topE ≤ lkExprMaxSubMDataDepth e0
+  | [], _, _, ⟨rfl, _⟩ => Nat.le_refl _
+  | fr :: rest, topE, _, ⟨_, hexp, hrest⟩ => by
+    have hpar := dfsFramesOk_maxSubMd_le hrest
+    rcases fr with ⟨orig, _, _, fst, _, _⟩
     have h1 := congrArg Prod.fst hexp; dsimp only [LkRcDfsFrame.expectChild] at h1
-    cases orig <;> dsimp only at h1 <;> try (subst h1; exact hb)
-    all_goals split at h1 <;> (try split at h1) <;> dsimp only at h1 <;> subst h1 <;>
-      first | exact hb.1 | exact hb.2.1 | exact hb.2.2 | exact hb.2
+    have hch : lkExprMaxSubMDataDepth topE ≤ lkExprMaxSubMDataDepth orig := by
+      cases orig <;> dsimp only at h1 <;>
+        first
+        | (subst h1; exact Nat.le_refl _)
+        | (subst h1; exact Nat.le_max_right _ _)
+        | (split at h1 <;> (try split at h1) <;> dsimp only at h1 <;> subst h1 <;>
+           simp only [lkExprMaxSubMDataDepth] <;>
+           first
+           | exact Nat.le_max_left _ _ | exact Nat.le_max_right _ _
+           | exact Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _)
+           | exact Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))
+    exact Nat.le_trans hch hpar
 
 abbrev DfsLoopTs : List Ty := [i64, i64, i64, i64, i64, i32, i64, i32]
 abbrev DfsDescTs : List Ty := [i64, i64, i64, i64, i32, i64, i32]
@@ -723,21 +763,20 @@ structure LkRcDfsSt (craw : BitVec 64) where
 @[expose] def LkRcDfsLoopInv {craw : BitVec 64} (M' : Nat) (H0 : LkHeapMap) (R0 : BitVec 64 → Nat)
     (ext0 : AllocMap) (crawCap : Nat) (e0 : LkExpr) (f : Nat → LkExpr → LkExpr)
     (st : LkRcDfsSt craw) : Prop :=
-  LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 st.H ∧
+  LkHeapPin H0 st.H ∧
   LkAlgRcState M' st.H (dfsTotalRc R0 st.cb st.frames st.oom st.hasRes st.res) ∧
   st.stk ≠ 0#64 ∧ st.stk ≠ craw ∧ ext0 st.stk = none ∧
   cacheBaseExtD craw st.cb st.ext = (ext0.insert craw crawCap).insert st.stk st.stkCap ∧
   lkRepCacheWfOn st.cb st.ext st.H f ∧
-  (∀ ent ∈ st.cb.slots, ent.key ≠ 0#64 → HeapReach H0 (rcSupp R0) ent.key) ∧
+  (∀ ent ∈ st.cb.slots, ent.key ≠ 0#64 → ∃ e, LiveExprIn H0 ent.key e) ∧
   st.frames.length = st.top.toNat ∧ st.top.toNat ≤ st.cap.toNat ∧
   0 < st.cap.toNat ∧ st.cap.toNat ≤ 0x01000000 ∧
   40 * st.cap.toNat ≤ st.stkCap ∧ st.stkCap < 2 ^ 64 ∧ st.stk.toNat + st.stkCap < 2 ^ 64 ∧
   40 * st.frames.length + st.tail.length = st.stkCap ∧
   (st.oom = 0#32 ∨ st.oom = 1#32) ∧ (∀ fr ∈ st.frames, fr.st ≤ 2) ∧
   (st.oom = 0#32 → (st.hasRes = 0#32 ∨ st.hasRes = 1#32) ∧
-    LkRcDfsFramesOk H0 st.H R0 f e0 st.frames st.topE st.topOff ∧
-    (st.hasRes = 0#32 → LiveExprIn H0 st.cur st.topE ∧ HeapReach H0 (rcSupp R0) st.cur ∧
-      st.off.toNat = st.topOff) ∧
+    LkRcDfsFramesOk H0 st.H f e0 st.frames st.topE st.topOff ∧
+    (st.hasRes = 0#32 → LiveExprIn H0 st.cur st.topE ∧ st.off.toNat = st.topOff) ∧
     (st.hasRes = 1#32 → LiveExprIn st.H st.res (f st.topOff st.topE)))
 
 @[expose] def LkRcDfsLoopMem {craw : BitVec 64} (rt : BitVec 64) (F1 : Mem 64 → Prop)
@@ -751,20 +790,6 @@ structure LkRcDfsSt (craw : BitVec 64) where
   LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 f st ∧
   (st.oom = 0#32 → st.frames = [] ∧ st.hasRes = 1#32 ∧ LiveExprIn st.H st.res (f 0 e0))
 
-theorem dfs_fpR0 {M : Nat} {H0 : LkHeapMap} {R0 : BitVec 64 → Nat}
-    (hSt0 : LkAlgRcState M H0 R0) : LiveFootprint H0 (HeapReach H0 (rcSupp R0)) :=
-  liveFootprint_reach hSt0.2.1 hSt0.2.2.2.2.2.2.2
-
-theorem dfs_trans_le0 {M : Nat} {H0 H1 H2 : LkHeapMap} {R0 R1 : BitVec 64 → Nat}
-    (hSt0 : LkAlgRcState M H0 R0)
-    (hle01 : LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1)
-    (hge : ∀ q, R0 q ≤ R1 q)
-    (hle12 : LkHeapLeOn (HeapReach H1 (rcSupp R1)) H1 H2) :
-    LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H2 :=
-  hle01.trans (hle12.anti fun q hq =>
-    heapReach_mono_root (fun p hp => Nat.lt_of_lt_of_le hp (hge p)) q
-      (heapReach_of_heapLeOn (dfs_fpR0 hSt0) hle01 (fun _ h => TwoZoneReach.root h) q hq))
-
 private theorem dfs_pop_arith {tp : BitVec 64} {fr : LkRcDfsFrame} {rest : List LkRcDfsFrame}
     {tl : List UInt8} {cap : Nat} (hfl : rest.length + 1 = tp.toNat)
     (htl : 40 * (rest.length + 1) + tl.length = cap) :
@@ -775,13 +800,12 @@ private theorem dfs_pop_arith {tp : BitVec 64} {fr : LkRcDfsFrame} {rest : List 
   rw [List.length_append, bytes64_length]
   simp only [LkRcDfsFrame.words, List.length_cons, List.length_nil]; omega
 
-private theorem tzCtor_mono_on {H H' : LkHeapMap} {S : BitVec 64 → Prop} {p : BitVec 64}
+private theorem tzCtor_mono {H H' : LkHeapMap} {p : BitVec 64}
     {tag : Nat} {objs : List (BitVec 64)} {sc : List UInt8}
-    (hle : LkHeapLeOn S H H') (hp : S p)
-    (hc : LkTwoZoneCtor H LkPersistMap.empty p tag objs sc) :
+    (hle : H ⊆_heap H') (hc : LkTwoZoneCtor H LkPersistMap.empty p tag objs sc) :
     LkTwoZoneCtor H' LkPersistMap.empty p tag objs sc := by
   rcases hc with ⟨h1, h2, ⟨o, ho, ht, hoth, hpay⟩ | ⟨_, hne, _⟩⟩
-  · obtain ⟨o', ho', hpay', htag', hoth', _⟩ := hle p o hp ho
+  · obtain ⟨o', ho', hpay', htag', hoth', _⟩ := hle p o trivial ho
     exact ⟨h1, h2, Or.inl ⟨o', ho', htag'.symm ▸ ht, hoth'.symm ▸ hoth, hpay'.symm ▸ hpay⟩⟩
   · cases hne
 
@@ -985,17 +1009,17 @@ abbrev DfsAscContOk (M' : Nat) (H0 : LkHeapMap) (R0 : BitVec 64 → Nat) (ext0 :
 
 theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
     {st : LkRcDfsSt craw} {m : Mem 64}
-    (hSt0 : LkAlgRcState M H0 R0) (hFr0 : LkExtFramed ext0 F)
+    (hPinBase : LkPinBase H0 R0) (hFr0 : LkExtFramed ext0 F)
     (hcraw0 : craw ≠ 0#64) (hcrawNone : ext0 craw = none)
     (hcrawLe : 408 ≤ crawCap) (hcrawLt : crawCap < 2 ^ 64)
-    (hQ0 : ∀ r H' m', LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
+    (hQ0 : ∀ r H' m', LkHeapPin H0 H' →
       LkAlgRcState M' H' (if r = 0#64 then R0 else rcAdd1 R0 r) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext0 ⋆ F) m' →
       (r ≠ 0#64 → LiveExprIn H' r (f 0 e0)) → Q (r, ()) m')
     (hbrk : LkRcDfsBrkInv M' H0 R0 ext0 crawCap e0 f st)
     (hm : LkRcDfsLoopMem rt (region (craw + 408#64) (crawCap - 408) ⋆ F) st m) :
     wp Γ Q X (dfsAfterExprD rt craw B st.proj) m := by
-  rcases hbrk with ⟨⟨hle0, hSt, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
+  rcases hbrk with ⟨⟨hPin0, hSt, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
     hcapPos, hcapLe, hstkCapLe, hstkCapLt, hstkFit, htotLen, hoomOr, hfrStLe, _⟩, hokDone⟩
   let F2 := region (craw + 408#64) (crawCap - 408) ⋆ F
   dsimp only [dfsAfterExprD, shiftLoopRootD, kFD, kLetD, kCallD, kJnzED, kGrpB0D,
@@ -1004,7 +1028,7 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
     (α := BitVec 64 × BitVec 64 × LkHeapMap × List LkRcDfsFrame × List UInt8)
     (fun a => (a.1, a.2.1, ()))
     (fun a m1 => let (_, res', H1, frs', tl') := a
-      LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 ∧
+      LkHeapPin H0 H1 ∧
       LkAlgRcState M' H1 (fun q => (if res' = 0#64 then R0 q else rcAdd1 R0 res' q) +
         lkRepSlotRc st.cb.slots q) ∧
       lkRepCacheWfOn st.cb st.ext H1 f ∧
@@ -1012,7 +1036,7 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
       (res' ≠ 0#64 → LiveExprIn H1 res' (f 0 e0)) ∧
       (LkTwoZoneExtInv rt H1 LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆
         bytes st.stk (bytes64 (dfsFramesWords frs'.reverse) ++ tl') ⋆ F2) m1) ?_ ?_
-  · rintro _Jd ⟨_, res', H1, frs', tl'⟩ m1 ⟨hle01, hSt1, hcb1, hlen1, hres1, hm1⟩
+  · rintro _Jd ⟨_, res', H1, frs', tl'⟩ m1 ⟨hPin01, hSt1, hcb1, hlen1, hres1, hm1⟩
     dsimp only [Blocks.get]
     obtain ⟨hstkSome, _⟩ := cacheBaseExtD_stk_some hstkCraw hbase
     obtain ⟨hcbPres, herBase⟩ := cacheBaseExtD_er_stk hstkCraw hstkNone hbase
@@ -1041,8 +1065,9 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
         lkRepSlotRc st.cb.slots q) = (fun q => Rfin q + lkRepSlotRc st.cb.slots q) := by
       funext q; dsimp only [Rfin]; split <;> rfl
     apply wp_call_of_spec; apply env.hRepDes; dsimp only [vals, Arg.val]
-    refine lkRepCacheBuf_rc_destroy hFrDes (hRfinEq ▸ hSt1) hcb1Er (by fperm hm2)
-      fun H2 m3 hle12 hSt2 hm3 => ?_
+    refine lkRepCacheBuf_rc_destroy hFrDes hPinBase hPin01
+      (fun q => by dsimp only [Rfin]; split; exact Nat.le_refl _; simp [rcAdd1])
+      (hRfinEq ▸ hSt1) hcb1Er (by fperm hm2) fun H2 m3 hPin02 hle12 hSt2 hm3 => ?_
     change (LkTwoZoneExtInv rt H2 LkPersistMap.empty
       (cacheBaseExtD craw st.cb (st.ext.erase st.stk))
       ⋆ region craw 408 ⋆ F2) m3 at hm3
@@ -1057,9 +1082,7 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
     refine lkTwoZoneExt_free_buf hcraw0 (by omega) (AllocMap.insert_self _ _ _) hFrCraw hregCraw
       fun m4 hm4 => ?_
     rw [allocMap_er_ins_d hcrawNone] at hm4
-    have hle02 : LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H2 :=
-      dfs_trans_le0 hSt0 hle01 (fun q => by dsimp only [Rfin]; split; omega; simp [rcAdd1]) hle12
-    refine hQ0 res' H2 m4 hle02 hSt2 hm4 fun hne => ?_
+    refine hQ0 res' H2 m4 hPin02 hSt2 hm4 fun hne => ?_
     have hRres : HeapReach H1 (rcSupp Rfin) res' :=
       TwoZoneReach.root (by unfold rcSupp; dsimp only [Rfin]; rw [ite_eq_right hne]; simp [rcAdd1])
     exact liveExprIn_mono_on hle12 (heapClosed_reach H1 _) hRres (hres1 hne)
@@ -1072,7 +1095,7 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
         funext q; unfold dfsTotalRc; rw [hfrs0, dfsStackRc, ite_eq_left ⟨rfl, hhr1⟩,
           ite_eq_right hresNe]; simp only [rcAdd1, rcUnit]; omega
       have hJ := hJd (st.top, st.res, st.H, st.frames, st.tail) m
-        ⟨hle0, by rw [hoom0] at hSt; exact hRcEq ▸ hSt, hcbWf, htotLen, fun _ => hresOk, hm⟩
+        ⟨hPin0, by rw [hoom0] at hSt; exact hRcEq ▸ hSt, hcbWf, htotLen, fun _ => hresOk, hm⟩
       sym => fsteps; tactic => exact hJ
     · rw [hoom1]; have hStO : LkAlgRcState M' st.H
           (fun q => R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc st.frames q) := by
@@ -1085,7 +1108,7 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
           (α := BitVec 64 × LkHeapMap × List LkRcDfsFrame × List UInt8)
           (fun a => (a.1, ())) (fun a => a.2.2.1.length)
           (fun a => let (tp, Hk, frs, tl) := a
-            LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 Hk ∧
+            LkHeapPin H0 Hk ∧
             LkAlgRcState M' Hk (fun q => R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc frs q) ∧
             lkRepCacheWfOn st.cb st.ext Hk f ∧
             frs.length = tp.toNat ∧ tp.toNat ≤ 0x01000000 ∧
@@ -1094,8 +1117,8 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
             LkTwoZoneExtInv rt Hk LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆
               bytes st.stk (bytes64 (dfsFramesWords frs.reverse) ++ tl) ⋆ F2) emp
           (fun _L hL => hL (st.top, st.H, st.frames, st.tail) m
-            ⟨hle0, hStO, hcbWf, hflen, by omega, htotLen, hfrStLe⟩ (by rw [sep_emp]; exact hm))
-          fun _L ⟨tp, Hk, frs, tl⟩ m1 ⟨hlek, hStk, hcbk, hfl, htpLe, htlLen, hfrsLe⟩ hm1 ih => ?_
+            ⟨hPin0, hStO, hcbWf, hflen, by omega, htotLen, hfrStLe⟩ (by rw [sep_emp]; exact hm))
+          fun _L ⟨tp, Hk, frs, tl⟩ m1 ⟨hPink, hStk, hcbk, hfl, htpLe, htlLen, hfrsLe⟩ hm1 ih => ?_
         rw [sep_emp] at hm1; dsimp only [Blocks.get] at hm1 ⊢
         cases frs with
         | nil =>
@@ -1106,7 +1129,7 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
               (fun q => (if (0#64 : BitVec 64) = 0#64 then R0 q else rcAdd1 R0 0#64 q) +
                 lkRepSlotRc st.cb.slots q) := by funext q; simp [dfsStackRc]
           have hJ := hJd (0#64, 0#64, Hk, [], tl) m1
-            ⟨hlek, hRc0 ▸ hStk, hcbk, htlLen, fun h => absurd rfl h, hm1⟩
+            ⟨hPink, hRc0 ▸ hStk, hcbk, htlLen, fun h => absurd rfl h, hm1⟩
           sym => fsteps; tactic => exact hJ
         | cons fr rest =>
           simp only [List.length_cons] at hfl htlLen
@@ -1130,20 +1153,20 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
           let R2 : BitVec 64 → Nat := fun q =>
             R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc rest q
           refine wp_join_state0 (α := LkHeapMap) (fun H2 m2 =>
-            LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H2 ∧ LkAlgRcState M' H2 R1 ∧
+            LkHeapPin H0 H2 ∧ LkAlgRcState M' H2 R1 ∧
             lkRepCacheWfOn st.cb st.ext H2 f ∧
             (LkTwoZoneExtInv rt H2 LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆
               bytes st.stk (bytes64 (dfsFramesWords (fr :: rest).reverse) ++ tl) ⋆ F2) m2) ?_ ?_
-          · rintro _ H2 m2 ⟨hle02, hSt2, hcb2, hm2⟩
+          · rintro _ H2 m2 ⟨hPin02, hSt2, hcb2, hm2⟩
             have hFr2 := lkExtFramed_dfs_full hFr0 (by omega) hbsLen hstkCraw hbase hcb2
             refine wp_join_state0 (α := LkHeapMap) (fun H3 m3 =>
-              LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H3 ∧ LkAlgRcState M' H3 R2 ∧
+              LkHeapPin H0 H3 ∧ LkAlgRcState M' H3 R2 ∧
               lkRepCacheWfOn st.cb st.ext H3 f ∧
               (LkTwoZoneExtInv rt H3 LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆
                 bytes st.stk (bytes64 (dfsFramesWords (fr :: rest).reverse) ++ tl) ⋆ F2) m3) ?_ ?_
-            · rintro _ H3 m3 ⟨hle03, hSt3, hcb3, hm3⟩; rw [bytes64_dfs_pop] at hm3
+            · rintro _ H3 m3 ⟨hPin03, hSt3, hcb3, hm3⟩; rw [bytes64_dfs_pop] at hm3
               exact ih (tp - 1#64, H3, rest, bytes64 fr.words ++ tl) m3 (by simp)
-                ⟨hle03, hSt3, hcb3, htpSub.symm, by omega, htlPop,
+                ⟨hPin03, hSt3, hcb3, htpSub.symm, by omega, htlPop,
                   fun x hx => hfrsLe x (List.mem_cons_of_mem _ hx)⟩ (by rw [sep_emp]; exact hm3)
             · intro _ hJ2
               simp only [wp_let_cmp_eq, wp_jnz, wp_let_add_eq, wp_let_mul_eq, wp_load, wp_jump,
@@ -1159,20 +1182,16 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
                 have hR1Eq : R1 = rcAdd1 R2 fr.slot4 := by
                   funext q; dsimp only [R1, R2]; rw [ite_eq_left h2le]; simp only [rcAdd1, rcUnit]
                 apply wp_call_of_spec; apply env.hDec; dsimp only [vals, Arg.val]
-                refine lkAlgRc_dec hFr2 (hR1Eq ▸ hSt2) (by fperm hm2)
-                  fun _ H3 m3 hle23 hSt3 hm3 => ?_
-                have hcb3 := lkRepCacheWfOn_mono_on (R := R0)
+                refine lkAlgRc_dec_pin hFr2 hPinBase hPin02 (fun q => by dsimp only [R2]; omega)
+                  (hR1Eq ▸ hSt2) (by fperm hm2) fun _ H3 m3 hPin03 hle23 hSt3 hm3 => ?_
+                have hcb3 := lkRepCacheWfOn_mono_pin (R := R0) hSt2.1 hPin02 hPin03
                   (hle23.anti (heapReach_mono_root fun q hq => by
-                    unfold rcSupp at hq ⊢; dsimp only [R2] at hq ⊢; omega))
-                  (fun ent hE hk => heapReach_of_heapLeOn (dfs_fpR0 hSt0) hle02
-                    (fun _ h => TwoZoneReach.root h) ent.key (hcbKeys ent hE hk)) hcb2
-                exact hJ2 H3 m3
-                  ⟨dfs_trans_le0 hSt0 hle02 (fun q => by dsimp only [R2]; omega) hle23,
-                  hSt3, hcb3, by fperm hm3⟩
+                    unfold rcSupp at hq ⊢; dsimp only [R2] at hq ⊢; omega)) hcbKeys hcb2
+                exact hJ2 H3 m3 ⟨hPin03, hSt3, hcb3, by fperm hm3⟩
               · have hlt2 : ¬(2 ≤ fr.st) := fun h2 => hge2 (by
                   unfold BitVec.ule; simp only [BitVec.toNat_ofNat, decide_eq_true_eq]; omega)
                 exact jnz_f (Bool.eq_false_iff.mpr hge2)
-                  (hJ2 H2 m2 ⟨hle02, by
+                  (hJ2 H2 m2 ⟨hPin02, by
                     have hEq : R1 = R2 := by
                       funext q; dsimp only [R1, R2]; rw [ite_eq_right hlt2]; omega
                     exact hEq ▸ hSt2, hcb2, hm2⟩)
@@ -1192,18 +1211,16 @@ theorem dfs_after_loop_wp (env : LkRcDfsEnv Γ) {B : Cont DfsLoopTs}
                 funext q; dsimp only [dfsStackRc, LkRcDfsFrame.rc, R1]
                 rw [ite_eq_left h1le]; simp only [rcAdd1, rcUnit]; omega
               apply wp_call_of_spec; apply env.hDec; dsimp only [vals, Arg.val]
-              refine lkAlgRc_dec hFr1 (hRkEq ▸ hStk) (by fperm hm1) fun _ H2 m2 hle12 hSt2 hm2 => ?_
-              have hcb2 := lkRepCacheWfOn_mono_on (R := R0)
+              refine lkAlgRc_dec_pin hFr1 hPinBase hPink (fun q => by dsimp only [R1]; omega)
+                (hRkEq ▸ hStk) (by fperm hm1) fun _ H2 m2 hPin02 hle12 hSt2 hm2 => ?_
+              have hcb2 := lkRepCacheWfOn_mono_pin (R := R0) hStk.1 hPink hPin02
                 (hle12.anti (heapReach_mono_root fun q hq => by
-                  unfold rcSupp at hq ⊢; dsimp only [R1] at hq ⊢; omega))
-                (fun ent hE hk => heapReach_of_heapLeOn (dfs_fpR0 hSt0) hlek
-                  (fun _ h => TwoZoneReach.root h) ent.key (hcbKeys ent hE hk)) hcbk
-              exact hJ1 H2 m2 ⟨dfs_trans_le0 hSt0 hlek (fun q => by dsimp only [R1]; omega) hle12,
-                hSt2, hcb2, by fperm hm2⟩
+                  unfold rcSupp at hq ⊢; dsimp only [R1] at hq ⊢; omega)) hcbKeys hcbk
+              exact hJ1 H2 m2 ⟨hPin02, hSt2, hcb2, by fperm hm2⟩
             · have hlt1 : ¬(1 ≤ fr.st) := fun h1 => hge1 (by
                 unfold BitVec.ule; simp only [BitVec.toNat_ofNat, decide_eq_true_eq]; omega)
               exact jnz_f (Bool.eq_false_iff.mpr hge1)
-                (hJ1 Hk m1 ⟨hlek, by
+                (hJ1 Hk m1 ⟨hPink, by
                   have hEq : (fun q => R0 q + lkRepSlotRc st.cb.slots q +
                       dfsStackRc (fr :: rest) q) = R1 := by
                     funext q; dsimp only [dfsStackRc, LkRcDfsFrame.rc, R1]
@@ -1226,7 +1243,7 @@ private theorem dfs_inv_set_oom {st : LkRcDfsSt craw} {res' : BitVec 64}
 
 theorem dfs_inv_set_res {st : LkRcDfsSt craw} {H' : LkHeapMap} {res' : BitVec 64}
     (hinv : LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 f st) (hoom0 : st.oom = 0#32)
-    (hhr0 : st.hasRes = 0#32) (hle : st.H ⊆_heap H')
+    (hhr0 : st.hasRes = 0#32) (hPin1 : LkHeapPin st.H H')
     (hSt' : LkAlgRcState M' H'
       (rcAdd1 (dfsTotalRc R0 st.cb st.frames st.oom st.hasRes st.res) res'))
     (hres : LiveExprIn H' res' (f st.topOff st.topE)) :
@@ -1242,10 +1259,11 @@ theorem dfs_inv_set_res {st : LkRcDfsSt craw} {H' : LkHeapMap} {res' : BitVec 64
   have hcb' : lkRepCacheWfOn st.cb st.ext H' f := by
     rcases h5 with ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩
     exact ⟨a1, a2, a3, a4, a5, a6, a7, fun ent hE hk =>
-      let ⟨e, heK, heV⟩ := a8 ent hE hk; ⟨e, liveExprIn_mono hle heK, liveExprIn_mono hle heV⟩⟩
-  exact ⟨h0.trans hle.to_on, hRc ▸ hSt', h1, h2, h3, h4, hcb', h6, h7, h8, h9, h10, h11, h12, h13,
-    h14, Or.inl hoom0, hle2, fun _ => ⟨Or.inr rfl,
-      dfsFramesOk_mono (Rbase := fun _ => 0) (hle.to_on.anti fun _ _ => trivial) hfrs,
+      let ⟨e, heK, heV⟩ := a8 ent hE hk
+      ⟨e, liveExprIn_mono hPin1.1 heK, liveExprIn_mono hPin1.1 heV⟩⟩
+  exact ⟨lkHeapPin_trans h0 hPin1, hRc ▸ hSt', h1, h2, h3, h4, hcb', h6, h7, h8, h9, h10, h11,
+    h12, h13, h14, Or.inl hoom0, hle2, fun _ => ⟨Or.inr rfl,
+      dfsFramesOk_mono (Rbase := fun _ => 0) (hPin1.1.to_on.anti fun _ _ => trivial) hfrs,
       (fun h => by cases h), fun _ => hres⟩⟩
 
 theorem dfs_inc_res_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {p : BitVec 64}
@@ -1263,7 +1281,8 @@ theorem dfs_inc_res_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {p : BitVec 6
     hJ { st with hasRes := 1#32, res := p, H := st.H.incAtN p 1 } m1
       (by dsimp only [LkRcDfsSt.meas]; rw [hoom0, hhr0]
           have := lkExprDfsWork_ge2 st.topE; simp; omega)
-      (dfs_inv_set_res hinv hoom0 hhr0 hle1 hSt1 (liveExprIn_mono hle1 hp))
+      (dfs_inv_set_res hinv hoom0 hhr0 (lkHeapPin_incAtN p (lkHeapPin_refl st.H)) hSt1
+        (liveExprIn_mono hle1 hp))
       (by unfold LkRcDfsLoopMem; fperm hm1) rfl
 
 private abbrev wasSharedExprD (origp : BitVec 64) (Jws : Cont [i32]) : E64d :=
@@ -1296,7 +1315,7 @@ private theorem dfs_push_work_lt (e ch : LkExpr)
     (subst h; simp only [lkExprFrameWork, lkExprDfsWork]; omega)
 
 theorem dfs_push_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs} {Jd3 : Cont DfsDescTs}
-    {st : LkRcDfsSt craw} {m : Mem 64} (hb0 : e0.BVarRangeBounded)
+    {st : LkRcDfsSt craw} {m : Mem 64}
     (hinv : LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 f st)
     (hoom0 : st.oom = 0#32) (hhr0 : st.hasRes = 0#32)
     (hcomp : match st.topE with
@@ -1309,11 +1328,9 @@ theorem dfs_push_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs} {Jd3 : Cont 
     wp Γ Q X (dfsPushExprD rt craw B L Jc Jd3 (lkExprTag st.topE) st.proj) m := by
   let F1 := region (craw + 408#64) (crawCap - 408) ⋆ F
   have hinvFull := hinv
-  rcases hinv with ⟨hle0, hSt, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
+  rcases hinv with ⟨hPin0, hSt, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
     hcapPos, hcapLe, hstkCapLe, hstkCapLt, hstkFit, htotLen, _, hle2, hok⟩
-  obtain ⟨_, hfrs, hhr0Ok, _⟩ := hok hoom0; obtain ⟨hcur0, hcurR0, hoffEq⟩ := hhr0Ok hhr0
-  have hcurReal := liveExprIn_mono_on hle0 (heapClosed_reach H0 _) hcurR0 hcur0
-  have htopB := dfsFramesOk_topE_bvr hb0 hfrs
+  obtain ⟨_, hfrs, hhr0Ok, _⟩ := hok hoom0; obtain ⟨hcur0, hoffEq⟩ := hhr0Ok hhr0
   dsimp only [dfsPushExprD, shiftLoopRootD, kFD, kLetD, kCallD, kJnzTD, kJnzED, kGrpB0D, kGrpED,
     lk_expr_shift_loose_bvars_core_body, Blocks.get, LkRcDfsSt.proj]
   refine wp_join_state (ts := [i64, i64, i32])
@@ -1338,8 +1355,8 @@ theorem dfs_push_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs} {Jd3 : Cont 
         m6 := by fperm hm6
     have htop1 : (st.top + 1#64).toNat = st.top.toNat + 1 := by
       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-    have hfrWf : frNew.Wf H0 st.H R0 f := by
-      refine ⟨hcur0, hcurR0, htopB, ?_⟩; dsimp only [frNew]; cases he : st.topE with
+    have hfrWf : frNew.Wf H0 st.H f := by
+      refine ⟨hcur0, ?_⟩; dsimp only [frNew]; cases he : st.topE with
       | app _ _ | lam _ _ _ _ | forallE _ _ _ _ | letE _ _ _ _ _ => exact Or.inl rfl
       | mdata _ _ | proj _ _ _ => rfl
       | _ => rw [he] at hcomp; exact False.elim hcomp
@@ -1350,10 +1367,10 @@ theorem dfs_push_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs} {Jd3 : Cont 
         show ¬(2 ≤ 0) by decide, show (0#32 : BitVec 32) ≠ 1#32 by decide, and_false, ↓reduceIte]
       omega
     have hfin : ∀ (ch : LkExpr) (chp : BitVec 64), LiveExprIn H0 chp ch →
-        HeapReach H0 (rcSupp R0) chp → frNew.expectChild = (ch, st.off.toNat) →
+        frNew.expectChild = (ch, st.off.toNat) →
         lkExprFrameWork st.topE 0 + lkExprDfsWork ch < lkExprDfsWork st.topE →
         Jd3 (cap', stk', st.top + 1#64, chp, st.hasRes, st.res, 0#32, ()) m6 := by
-      intro ch chp hch0 hchR hexp hwk
+      intro ch chp hch0 hexp hwk
       let stN : LkRcDfsSt craw :=
         ⟨cap', stk', st.top + 1#64, chp, st.off, 0#32, st.res, 0#32, st.H, ext',
           st.cb, stkCap', frNew :: st.frames, tl'.drop 40, ch, st.off.toNat⟩
@@ -1361,51 +1378,49 @@ theorem dfs_push_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs} {Jd3 : Cont 
         (by unfold LkRcDfsLoopMem; dsimp only [stN, F1] at *; fperm hm6) rfl
       · simp only [stN, LkRcDfsSt.meas, List.map_cons, lkExprStackWork, frNew]
         rw [hoom0, hhr0]; simp only [↓reduceIte]; omega
-      · exact ⟨hle0, hRcPush ▸ hSt, hstk0', hstkCraw', hstkNone', hbase', hcbWf', hcbKeys,
+      · exact ⟨hPin0, hRcPush ▸ hSt, hstk0', hstkCraw', hstkNone', hbase', hcbWf', hcbKeys,
           by simp [stN, htop1, hflen], by dsimp only [stN]; rw [htop1]; omega, hcapPos', hcapLe',
           hstkCapLe', hstkCapLt', hstkFit',
           by simp only [stN, List.length_cons, List.length_drop]; omega, Or.inl rfl,
           fun x hx => (List.mem_cons.mp hx).elim
             (fun h => by subst h; exact Nat.zero_le _) (hle2 x),
           fun _ => ⟨Or.inl rfl, ⟨hfrWf, hexp, hoffEq ▸ hfrs⟩,
-            fun _ => ⟨hch0, hchR, rfl⟩, fun h => by cases h⟩⟩
+            fun _ => ⟨hch0, rfl⟩, fun h => by cases h⟩⟩
     refine wp_fwd_join_d fun Jc1 hJc1 => ?_
     cases he : st.topE with
     | app fn arg =>
       rw [he] at hcur0; rcases hcur0 with ⟨fnp, argp, hc0, hfn0, _⟩
-      have hcH := tzCtor_mono_on hle0 hcurR0 hc0
+      have hcH := tzCtor_mono hPin0.1 hc0
       dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_p rfl ?_
       apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
       refine tz_ctor_get_ok hSt hcH (idx := 0#32) (by simp) hm6_w ?_
-      exact hJc1 _ m6 (hfin fn fnp hfn0 (heapReach_of_ctor_child hcurR0 hc0 (by simp))
+      exact hJc1 _ m6 (hfin fn fnp hfn0
         (by simp [frNew, LkRcDfsFrame.expectChild, he]) (dfs_push_work_lt _ _ (by rw [he])))
     | lam nm ty b bi | forallE nm ty b bi =>
       rw [he] at hcur0; rcases hcur0 with ⟨nmp, typ, bp, hc0, _, hty0, _⟩
-      have hcH := tzCtor_mono_on hle0 hcurR0 hc0
+      have hcH := tzCtor_mono hPin0.1 hc0
       dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_np (by decide) ?_
       refine wp_fwd_join_d fun Jc2 hJc2 => wp_join_state0 (α := Unit) (fun _ ml => m6 = ml)
         (fun _ _ _ hmEq => by
           subst hmEq; apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
           refine tz_ctor_get_ok hSt hcH (idx := 1#32) (by simp) hm6_w ?_
           exact hJc2 _ m6 (hJc1 _ m6 (hfin ty typ hty0
-            (heapReach_of_ctor_child hcurR0 hc0 (by simp))
             (by simp [frNew, LkRcDfsFrame.expectChild, he]) (dfs_push_work_lt _ _ (by rw [he])))))
         fun Jb0 hJb0 => by sym => fsteps; tactic => exact hJb0 () m6 rfl
     | letE nm ty val b nd =>
       rw [he] at hcur0; rcases hcur0 with ⟨nmp, typ, vp, bp, hc0, _, hty0, _, _⟩
-      have hcH := tzCtor_mono_on hle0 hcurR0 hc0
+      have hcH := tzCtor_mono hPin0.1 hc0
       dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_np (by decide) ?_
       refine wp_fwd_join_d fun Jc2 hJc2 => wp_join_state0 (α := Unit) (fun _ ml => m6 = ml)
         (fun _ _ _ hmEq => by
           subst hmEq; apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
           refine tz_ctor_get_ok hSt hcH (idx := 1#32) (by simp) hm6_w ?_
           exact hJc2 _ m6 (hJc1 _ m6 (hfin ty typ hty0
-            (heapReach_of_ctor_child hcurR0 hc0 (by simp))
             (by simp [frNew, LkRcDfsFrame.expectChild, he]) (dfs_push_work_lt _ _ (by rw [he])))))
         fun Jb0 hJb0 => by sym => fsteps; tactic => exact hJb0 () m6 rfl
     | mdata md e' =>
       rw [he] at hcur0; rcases hcur0 with ⟨mdp, ep', hc0, _, he'0⟩
-      have hcH := tzCtor_mono_on hle0 hcurR0 hc0
+      have hcH := tzCtor_mono hPin0.1 hc0
       dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_np (by decide) ?_
       refine wp_fwd_join_d fun Jc2 hJc2 =>
         wp_join_state0 (α := Unit) (fun _ _ => False) (fun _ _ _ hf => False.elim hf) fun _ _ => ?_
@@ -1414,11 +1429,10 @@ theorem dfs_push_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs} {Jd3 : Cont 
         apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
         refine tz_ctor_get_ok hSt hcH (idx := 1#32) (by simp) hm6_w ?_
         exact hJc3 _ m6 (hJc2 _ m6 (hJc1 _ m6 (hfin e' ep' he'0
-          (heapReach_of_ctor_child hcurR0 hc0 (by simp))
           (by simp [frNew, LkRcDfsFrame.expectChild, he]) (dfs_push_work_lt _ _ (by rw [he])))))
     | proj sn idx e' =>
       rw [he] at hcur0; rcases hcur0 with ⟨snp, ixp, ep', hc0, _, _, he'0⟩
-      have hcH := tzCtor_mono_on hle0 hcurR0 hc0
+      have hcH := tzCtor_mono hPin0.1 hc0
       dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_np (by decide) ?_
       refine wp_fwd_join_d fun Jc2 hJc2 =>
         wp_join_state0 (α := Unit) (fun _ _ => False) (fun _ _ _ hf => False.elim hf) fun _ _ => ?_
@@ -1427,7 +1441,6 @@ theorem dfs_push_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs} {Jd3 : Cont 
         apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
         refine tz_ctor_get_ok hSt hcH (idx := 2#32) (by simp) hm6_w ?_
         exact hJc3 _ m6 (hJc2 _ m6 (hJc1 _ m6 (hfin e' ep' he'0
-          (heapReach_of_ctor_child hcurR0 hc0 (by simp))
           (by simp [frNew, LkRcDfsFrame.expectChild, he]) (dfs_push_work_lt _ _ (by rw [he])))))
     | _ => rw [he] at hcomp; exact False.elim hcomp
   · intro Jr hJr; fsimp [wpU]; by_cases hfull : st.top = st.cap
@@ -1514,10 +1527,11 @@ private abbrev postUpdGroupExprD (rt craw : BitVec 64) (fr : LkRcDfsFrame)
 private theorem dfs_post_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {fr : LkRcDfsFrame}
     {rest : List LkRcDfsFrame} {JaOut : Cont DfsAscTs} {H1 : LkHeapMap} {out : BitVec 64}
     {wasShared : BitVec 32} {m1 : Mem 64}
-    (hSt0 : LkAlgRcState M H0 R0) (hFr0 : LkExtFramed ext0 F)
+    (hFr0 : LkExtFramed ext0 F)
     (hinv : LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 f st) (hfrEq : st.frames = fr :: rest)
     (hoom0 : st.oom = 0#32) (hhr1 : st.hasRes = 1#32) (hfrSt : lkExprFrameWork fr.orig fr.st = 1)
     (hfoff32 : (fr.foff.setWidth 32).toNat = fr.foff.toNat)
+    (hPin01 : LkHeapPin H0 H1)
     (hlePop : LkHeapLeOn (HeapReach st.H (rcSupp (fun q =>
       R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc rest q))) st.H H1)
     (hSt1 : LkAlgRcState M' H1 (if out = 0#64 then
@@ -1531,19 +1545,16 @@ private theorem dfs_post_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {fr 
       (region (craw + 408#64) (crawCap - 408) ⋆ F) st JaOut) :
     wp Γ Q X (postUpdGroupExprD rt craw fr st wasShared out JaOut) m1 := by
   let F1 := region (craw + 408#64) (crawCap - 408) ⋆ F
-  rcases hinv with ⟨hle0, _, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
+  rcases hinv with ⟨hPin0, hSt, hstk0, hstkCraw, hstkNone, hbase, hcbWf, hcbKeys, hflen, htopLe,
     hcapPos, hcapLe, hstkCapLe, hstkCapLt, hstkFit, htotLen, _, hle2, hok⟩
   obtain ⟨_, hfrs, _, _⟩ := hok hoom0; rw [hfrEq] at hfrs hflen htotLen hle2
   rcases hfrs with ⟨hfrWf, _, hrestOk⟩
   simp only [List.length_cons] at hflen htotLen
   obtain ⟨htopSub, htlPop⟩ := dfs_pop_arith (fr := fr) hflen htotLen
-  have hle01 := dfs_trans_le0 hSt0 hle0 (fun q => by omega) hlePop
   have hcb1 : lkRepCacheWfOn st.cb st.ext H1 f :=
-    lkRepCacheWfOn_mono_on (R := R0)
+    lkRepCacheWfOn_mono_pin (R := R0) hSt.1 hPin0 hPin01
       (hlePop.anti (heapReach_mono_root fun q hq => by
-        unfold rcSupp at hq ⊢; dsimp only at hq ⊢; omega))
-      (fun ent hE hk => heapReach_of_heapLeOn (dfs_fpR0 hSt0) hle0
-        (fun _ h => TwoZoneReach.root h) ent.key (hcbKeys ent hE hk)) hcbWf
+        unfold rcSupp at hq ⊢; dsimp only at hq ⊢; omega)) hcbKeys hcbWf
   have hrest1 := dfsFramesOk_mono (Rbase := fun q => R0 q + lkRepSlotRc st.cb.slots q)
     (hlePop.anti (heapReach_mono_root fun q hq => by
       unfold rcSupp at hq ⊢; dsimp only at hq ⊢; omega)) hrestOk
@@ -1566,7 +1577,7 @@ private theorem dfs_post_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {fr 
         top := st.top - 1#64, oom := 1#32, H := H1, frames := rest,
         tail := bytes64 fr.words ++ st.tail } m1
       (by simpa [hhr1] using hmeasPop 1#32 1#32 H1 st.ext st.cb st.res st.topE st.topOff rfl)
-      ⟨hle01, hRcO ▸ hSt1, hstk0, hstkCraw, hstkNone, hbase, hcb1, hcbKeys, htopSub.symm,
+      ⟨hPin01, hRcO ▸ hSt1, hstk0, hstkCraw, hstkNone, hbase, hcb1, hcbKeys, htopSub.symm,
         by dsimp only; omega, hcapPos, hcapLe, hstkCapLe, hstkCapLt, hstkFit, htlPop, Or.inr rfl,
         fun x hx => hle2 x (List.mem_cons_of_mem _ hx), fun h => by cases h⟩ hm1 rfl rfl))
   · refine jnz_np hout0 ?_; rw [ite_eq_right hout0] at hSt1
@@ -1577,14 +1588,14 @@ private theorem dfs_post_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {fr 
       funext q; dsimp only [Rbase1]; simp only [rcAdd1, rcUnit]; omega
     refine wp_join_state0 (α := LkHeapMap × AllocMap × LkRepCacheBuf craw)
       (fun a m2 => let (H2, ext2, cb2) := a
-        H1 ⊆_heap H2 ∧ cacheBaseExtD craw cb2 ext2 = cacheBaseExtD craw st.cb st.ext ∧
+        LkHeapPin H1 H2 ∧ cacheBaseExtD craw cb2 ext2 = cacheBaseExtD craw st.cb st.ext ∧
         lkRepCacheWfOn cb2 ext2 H2 f ∧
-        (∀ ent ∈ cb2.slots, ent.key ≠ 0#64 → HeapReach H0 (rcSupp R0) ent.key) ∧
+        (∀ ent ∈ cb2.slots, ent.key ≠ 0#64 → ∃ e, LiveExprIn H0 ent.key e) ∧
         LkAlgRcState M' H2 (fun q => Rbase1 q + lkRepSlotRc cb2.slots q) ∧
         (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext2 ⋆ cb2.mem ⋆
           bytes st.stk (bytes64 (dfsFramesWords rest.reverse) ++ (bytes64 fr.words ++ st.tail)) ⋆
           F1) m2) ?_ ?_
-    · rintro _ ⟨H2, ext2, cb2⟩ m2 ⟨hle12, hbase2, hcb2, hcbK2, hSt2, hm2⟩
+    · rintro _ ⟨H2, ext2, cb2⟩ m2 ⟨hPin12, hbase2, hcb2, hcbK2, hSt2, hm2⟩
       refine hJu _ m2 ?_; dsimp only [wp, vals, Arg.val]; rw [hhr1]
       have hRc2 : (fun q => Rbase1 q + lkRepSlotRc cb2.slots q) =
           dfsTotalRc R0 cb2 rest st.oom 1#32 out := by
@@ -1594,22 +1605,22 @@ private theorem dfs_post_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {fr 
           frames := rest, tail := bytes64 fr.words ++ st.tail,
           topE := fr.orig, topOff := fr.foff.toNat } m2
         (hmeasPop st.oom 1#32 H2 ext2 cb2 out fr.orig fr.foff.toNat rfl)
-        ⟨hle01.trans hle12.to_on, hRc2 ▸ hSt2, hstk0, hstkCraw, hstkNone, hbase2.trans hbase,
+        ⟨lkHeapPin_trans hPin01 hPin12, hRc2 ▸ hSt2, hstk0, hstkCraw, hstkNone, hbase2.trans hbase,
           hcb2, hcbK2, htopSub.symm, by dsimp only; omega, hcapPos, hcapLe, hstkCapLe, hstkCapLt,
           hstkFit, htlPop, Or.inl hoom0, fun x hx => hle2 x (List.mem_cons_of_mem _ hx),
           fun _ => ⟨Or.inr rfl,
-            dfsFramesOk_mono (Rbase := fun _ => 0) (hle12.to_on.anti fun _ _ => trivial) hrest1,
-            (fun h => by cases h), fun _ => liveExprIn_mono hle12 houtR⟩⟩ hm2 rfl rfl
+            dfsFramesOk_mono (Rbase := fun _ => 0) (hPin12.1.to_on.anti fun _ _ => trivial) hrest1,
+            (fun h => by cases h), fun _ => liveExprIn_mono hPin12.1 houtR⟩⟩ hm2 rfl rfl
     · intro _ hJ2; fsimp [wpU]; by_cases hws0 : wasShared = 0#32
       · exact ⟨fun h => absurd hws0 h, fun _ =>
-          hJ2 (H1, st.ext, st.cb) m1 ⟨LkHeapLe.refl H1, rfl, hcb1, hcbKeys, hRc1Eq ▸ hSt1, hm1⟩⟩
+          hJ2 (H1, st.ext, st.cb) m1 ⟨lkHeapPin_refl H1, rfl, hcb1, hcbKeys, hRc1Eq ▸ hSt1, hm1⟩⟩
       · refine ⟨fun _ => ?_, fun h => absurd h hws0⟩
         have hcExt : st.ext craw ≠ none := by
           rw [cacheBaseExtD_craw_some hstkCraw hbase]; simp
         have hbsLen : (bytes64 (dfsFramesWords rest.reverse) ++
             (bytes64 fr.words ++ st.tail)).length = st.stkCap := by
           rw [List.length_append, bytes64_length, dfsFramesWords_len, List.length_reverse]; omega
-        have hfrOrig1 := liveExprIn_mono_on hle01 (heapClosed_reach H0 _) hfrWf.2.1 hfrWf.1
+        have hfrOrig1 := liveExprIn_mono hPin01.1 hfrWf.1
         apply wp_call_of_spec; apply env.hRepIns; dsimp only [vals, Arg.val]
         refine lkRepCacheBuf_rc_insert
           (F := bytes st.stk (bytes64 (dfsFramesWords rest.reverse) ++
@@ -1617,11 +1628,11 @@ private theorem dfs_post_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw} {fr 
           (fun hne p c hp m2 hm2 => lkExtFramed_dfs_erase_cb hFr0 (by omega) hbsLen hstkCraw hne
             hbase p c hp m2 (by dsimp only [F1] at hm2; fperm hm2))
           (hRc1Eq ▸ hSt1) hcb1 hfrOrig1 (hfoff32.symm ▸ houtR) (by fperm hm1)
-          fun _ H2 ext2 cb2 m2 hle12 hExt2 hcb2 hK2 hSt2 hm2 =>
-            hJ2 (H2, ext2, cb2) m2 ⟨hle12, cacheBaseExtD_ins_pres hExt2, hcb2,
+          fun _ H2 ext2 cb2 m2 hPin12 hExt2 hcb2 hK2 hSt2 hm2 =>
+            hJ2 (H2, ext2, cb2) m2 ⟨hPin12, cacheBaseExtD_ins_pres hExt2, hcb2,
               fun ent hE hk => (hK2 ent hE hk).elim
                 (fun ⟨e', hm', hk'⟩ => hk' ▸ hcbKeys e' hm' (hk' ▸ hk))
-                (fun he => he ▸ hfrWf.2.1), hSt2, by fperm hm2⟩
+                (fun he => he ▸ ⟨fr.orig, hfrWf.1⟩), hSt2, by fperm hm2⟩
 
 private theorem dfs_adv_finish {st : LkRcDfsSt craw} {fr : LkRcDfsFrame} (fr2 : LkRcDfsFrame)
     {rest : List LkRcDfsFrame} {ch : LkExpr} {chp off' : BitVec 64} {m1 : Mem 64}
@@ -1631,13 +1642,13 @@ private theorem dfs_adv_finish {st : LkRcDfsSt craw} {fr : LkRcDfsFrame} (fr2 : 
     (horigEq : fr2.orig = fr.orig) (horigpEq : fr2.origp = fr.origp) (hfoffEq : fr2.foff = fr.foff)
     (hfrLe2 : fr2.st ≤ 2) (hRcEq : fr2.rc = fun q => fr.rc q + rcUnit st.res q)
     (hfrStWf : fr2.StWf st.H f) (hexp2 : fr2.expectChild = (ch, off'.toNat))
-    (hch0 : LiveExprIn H0 chp ch) (hchR : HeapReach H0 (rcSupp R0) chp)
+    (hch0 : LiveExprIn H0 chp ch)
     (hwk : lkExprFrameWork fr2.orig fr2.st + lkExprDfsWork ch < lkExprFrameWork fr.orig fr.st)
     (hm1 : (bytes st.stk (bytes64 (dfsFramesWords (fr2 :: rest).reverse) ++ st.tail) ⋆
       (LkTwoZoneExtInv rt st.H LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆ F1)) m1)
     (hJ : DfsAscContOk M' H0 R0 ext0 crawCap e0 f rt F1 st J) :
     J (st.top, chp, off', 0#32, 0#64, st.oom, ()) m1 := by
-  rcases hinv with ⟨hle0, hSt, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
+  rcases hinv with ⟨hPin0, hSt, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
     _, hle2, hok⟩
   obtain ⟨_, hfrs, _, _⟩ := hok hoom0; rw [hfrEq] at hfrs h7 h14 hle2
   have hRcAdv : dfsTotalRc R0 st.cb st.frames st.oom st.hasRes st.res =
@@ -1651,20 +1662,19 @@ private theorem dfs_adv_finish {st : LkRcDfsSt craw} {fr : LkRcDfsFrame} (fr2 : 
   exact hJ stN m1 (by
     simp only [stN, LkRcDfsSt.meas, hoom0, hhr1, hfrEq, List.map_cons, lkExprStackWork,
       show (1#32 : BitVec 32) ≠ 0#32 by decide, ↓reduceIte]; omega)
-    ⟨hle0, hRcAdv ▸ hSt, h1, h2, h3, h4, h5, h6, by simpa [stN] using h7, h8, h9, h10, h11, h12,
+    ⟨hPin0, hRcAdv ▸ hSt, h1, h2, h3, h4, h5, h6, by simpa [stN] using h7, h8, h9, h10, h11, h12,
       h13, by simpa [stN] using h14, Or.inl hoom0,
       fun x hx => (List.mem_cons.mp hx).elim (fun h => h ▸ hfrLe2)
         (fun h => hle2 x (List.mem_cons_of_mem _ h)),
-      fun _ => ⟨Or.inl rfl, ⟨⟨horigEq.symm ▸ horigpEq.symm ▸ hfrs.1.1,
-          horigpEq.symm ▸ hfrs.1.2.1, horigEq.symm ▸ hfrs.1.2.2.1, hfrStWf⟩, hexp2,
+      fun _ => ⟨Or.inl rfl, ⟨⟨horigEq.symm ▸ horigpEq.symm ▸ hfrs.1.1, hfrStWf⟩, hexp2,
           horigEq ▸ hfoffEq ▸ hfrs.2.2⟩,
-        fun _ => ⟨hch0, hchR, rfl⟩, fun h => by cases h⟩⟩
+        fun _ => ⟨hch0, rfl⟩, fun h => by cases h⟩⟩
     (by unfold LkRcDfsLoopMem; fperm hm1) rfl rfl
 
 private theorem dfs_ascent_bin_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw}
     {fr : LkRcDfsFrame} {rest : List LkRcDfsFrame} {JaOut : Cont DfsAscTs} {m : Mem 64}
     {selBody : Tup Cont [[i64]] → E64d}
-    (hSt0 : LkAlgRcState M H0 R0) (hFr0 : LkExtFramed ext0 F)
+    (hFr0 : LkExtFramed ext0 F)
     (hinv : LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 f st) (hfrEq : st.frames = fr :: rest)
     (hoom0 : st.oom = 0#32) (hhr1 : st.hasRes = 1#32) (hfrSt : lkExprFrameWork fr.orig fr.st = 1)
     (hfoff32 : (fr.foff.setWidth 32).toNat = fr.foff.toNat)
@@ -1674,6 +1684,7 @@ private theorem dfs_ascent_bin_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw
       (region (craw + 408#64) (crawCap - 408) ⋆ F))) m)
     (hsel : ∀ (Jo : Cont [i64]),
       (∀ (out : BitVec 64) (H1 : LkHeapMap) (m1 : Mem 64),
+        LkHeapPin H0 H1 →
         LkHeapLeOn (HeapReach st.H (rcSupp (fun q =>
           R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc rest q))) st.H H1 →
         LkAlgRcState M' H1 (if out = 0#64 then
@@ -1692,7 +1703,8 @@ private theorem dfs_ascent_bin_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw
         selBody) .nil) fun Jws => wasSharedExprD fr.origp Jws.fst) m := by
   refine dfs_was_shared_wp env hinv.2.1 horigR hm_w fun _ => ?_
   exact wp_join_state1 (t := i64) (α := BitVec 64 × LkHeapMap) Prod.fst
-    (fun p m1 => LkHeapLeOn (HeapReach st.H (rcSupp (fun q =>
+    (fun p m1 => LkHeapPin H0 p.2 ∧
+      LkHeapLeOn (HeapReach st.H (rcSupp (fun q =>
         R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc rest q))) st.H p.2 ∧
       LkAlgRcState M' p.2 (if p.1 = 0#64 then
           (fun q => R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc rest q)
@@ -1701,20 +1713,22 @@ private theorem dfs_ascent_bin_upd_wp (env : LkRcDfsEnv Γ) {st : LkRcDfsSt craw
       (LkTwoZoneExtInv rt p.2 LkPersistMap.empty st.ext ⋆ st.cb.mem ⋆
         bytes st.stk (bytes64 (dfsFramesWords rest.reverse) ++ (bytes64 fr.words ++ st.tail)) ⋆
         (region (craw + 408#64) (crawCap - 408) ⋆ F)) m1)
-    (fun _ ⟨out, H1⟩ m1 ⟨hle1, hSt1, hout, hm1⟩ => dfs_post_upd_wp env (fr := fr) (rest := rest)
-      hSt0 hFr0 hinv hfrEq hoom0 hhr1 hfrSt hfoff32 hle1 hSt1 hout hm1 hJa)
-    fun Jo hJo => hsel Jo fun out H1 m1 hle1 hSt1 hout hm1 =>
-      hJo (out, H1) m1 ⟨hle1, hSt1, hout, hm1⟩
+    (fun _ ⟨out, H1⟩ m1 ⟨hPin01, hle1, hSt1, hout, hm1⟩ =>
+      dfs_post_upd_wp env (fr := fr) (rest := rest)
+        hFr0 hinv hfrEq hoom0 hhr1 hfrSt hfoff32 hPin01 hle1 hSt1 hout hm1 hJa)
+    fun Jo hJo => hsel Jo fun out H1 m1 hPin01 hle1 hSt1 hout hm1 =>
+      hJo (out, H1) m1 ⟨hPin01, hle1, hSt1, hout, hm1⟩
 
 private theorem dfs_ascent_prep {st : LkRcDfsSt craw} {fr : LkRcDfsFrame}
     {rest : List LkRcDfsFrame} {m : Mem 64}
-    (hSt0 : LkAlgRcState M H0 R0) (hFr0 : LkExtFramed ext0 F)
+    (hFr0 : LkExtFramed ext0 F)
     (hinv : LkRcDfsLoopInv M' H0 R0 ext0 crawCap e0 f st) (hfrEq : st.frames = fr :: rest)
     (hoom0 : st.oom = 0#32) (hhr1 : st.hasRes = 1#32)
     (hm : LkRcDfsLoopMem rt (region (craw + 408#64) (crawCap - 408) ⋆ F) st m) :
     let F1 := region (craw + 408#64) (crawCap - 408) ⋆ F
     st.top ≠ 0#64 ∧ 40 * (rest.length + 1) + st.tail.length < 2 ^ 64 ∧
-    fr.Wf H0 st.H R0 f ∧ fr.expectChild = (st.topE, st.topOff) ∧
+    fr.Wf H0 st.H f ∧ fr.expectChild = (st.topE, st.topOff) ∧
+    LkRcDfsFramesOk H0 st.H f e0 rest fr.orig fr.foff.toNat ∧
     LiveExprIn st.H st.res (f st.topOff st.topE) ∧
     (fr.foff.setWidth 32).toNat = fr.foff.toNat ∧
     (fr.foff + (1 : BitVec 64)).toNat = fr.foff.toNat + 1 ∧
@@ -1730,11 +1744,9 @@ private theorem dfs_ascent_prep {st : LkRcDfsSt craw} {fr : LkRcDfsFrame}
     LkExtFramed st.ext (st.cb.mem ⋆
       bytes st.stk (bytes64 (dfsFramesWords rest.reverse) ++ (bytes64 fr.words ++ st.tail)) ⋆
       F1) ∧
-    LiveExprIn st.H fr.origp fr.orig ∧
-    HeapReach st.H (rcSupp (fun q =>
-      R0 q + lkRepSlotRc st.cb.slots q + dfsStackRc rest q)) fr.origp := by
+    LiveExprIn st.H fr.origp fr.orig := by
   let F1 := region (craw + 408#64) (crawCap - 408) ⋆ F
-  rcases hinv with ⟨hle0, _, _, hstkCraw, _, hbase, hcbWf, _, hflen, _, hcapPos, hcapLe,
+  rcases hinv with ⟨hPin0, _, _, hstkCraw, _, hbase, hcbWf, _, hflen, _, hcapPos, hcapLe,
     hstkCapLe, hstkCapLt, _, htotLen, _, _, hok⟩
   obtain ⟨_, hfrs, _, hhr1Ok⟩ := hok hoom0
   unfold LkRcDfsLoopMem at hm
@@ -1749,20 +1761,18 @@ private theorem dfs_ascent_prep {st : LkRcDfsSt craw} {fr : LkRcDfsFrame}
       (bytes64 fr.words ++ st.tail)).length = st.stkCap := by
     rw [List.length_append, bytes64_length, dfsFramesWords_len, List.length_reverse]; omega
   refine ⟨fun h => by have := congrArg BitVec.toNat h; change st.top.toNat = 0 at this; omega,
-    by omega, hfrWf, hexp, hhr1Ok hhr1, bv64_sw32_d (by omega),
+    by omega, hfrWf, hexp, hrestOk, hhr1Ok hhr1, bv64_sw32_d (by omega),
     by rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)],
     fun j _ => by have h := bv64_word_off_d st.stk (st.top - 1#64) j; rwa [htopSub] at h,
     by fperm hm, hm_w, by rw [← bytes64_dfs_pop]; exact hm_w,
     fun p c hp m1 hm1 => lkExtFramed_dfs_full hFr0 (by omega) hbsPopLen hstkCraw hbase hcbWf p c
       hp m1 (by fperm hm1),
-    liveExprIn_mono_on hle0 (heapClosed_reach H0 _) hfrWf.2.1 hfrWf.1,
-    heapReach_mono_root (fun q hq => by unfold rcSupp at hq ⊢; dsimp only at hq ⊢; omega)
-      fr.origp (heapReach_of_heapLeOn (dfs_fpR0 hSt0) hle0 (fun _ h => TwoZoneReach.root h)
-        fr.origp hfrWf.2.1)⟩
+    liveExprIn_mono hPin0.1 hfrWf.1⟩
 
 private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
     {Ja1 : Cont DfsAscTs} {st : LkRcDfsSt craw} {fr : LkRcDfsFrame} {rest : List LkRcDfsFrame}
-    {m : Mem 64} (hSt0 : LkAlgRcState M H0 R0) (hFr0 : LkExtFramed ext0 F) (hMK : M + K ≤ M')
+    {m : Mem 64} (hPinBase : LkPinBase H0 R0) (hFr0 : LkExtFramed ext0 F)
+    (hMdBound : lkExprMaxSubMDataDepth e0 + K ≤ M')
     (hMd : ∀ off u, lkMDataDepth (f off u) ≤ lkMDataDepth u + K)
     (hCtors : ∀ off,
       (∀ fn a, f off (.app fn a) = .app (f off fn) (f off a)) ∧
@@ -1779,14 +1789,14 @@ private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopT
       (region (craw + 408#64) (crawCap - 408) ⋆ F) st Ja1) :
     wp Γ Q X (dfsAscentTailExprD rt craw B L Jc Ja1 fr.origp fr.foff
       (BitVec.ofNat 64 fr.st) (lkExprTag fr.orig) st.proj) m := by
-  obtain ⟨_, hfitL, hfrWf, hexp, hresReal, hfoff32, hfoff1, haddrJ,
-    hm_stk, hm_w, hm_pop, hFrPop, horigH, hRorigH⟩ :=
-    dfs_ascent_prep hSt0 hFr0 hinv hfrEq hoom0 hhr1 hm
+  obtain ⟨_, hfitL, hfrWf, hexp, hrestOk, hresReal, hfoff32, hfoff1, haddrJ,
+    hm_stk, hm_w, hm_pop, hFrPop, horigH⟩ :=
+    dfs_ascent_prep hFr0 hinv hfrEq hoom0 hhr1 hm
   dsimp only [dfsAscentTailExprD, dfsAscentExprD, shiftLoopRootD, kFD, kL0D, kLetD, kLoadD, kCallD,
     kJnzTD, kJnzED, kGrpB0D, kGrpED, lk_expr_shift_loose_bvars_core_body, Blocks.get,
     LkRcDfsSt.proj]
   refine wp_fwd_join_d fun Ja2 hJa2 => ?_
-  rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horig0, hRorig0, _, hstWf⟩
+  rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horig0, hstWf⟩
   dsimp only [LkRcDfsFrame.expectChild] at hexp; cases he : orig with
   | letE nm ty val b nd =>
     rw [he] at hexp horig0 horigH hstWf; dsimp only [lkExprTag]
@@ -1798,14 +1808,13 @@ private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopT
         (fr1 := ⟨orig, origp, foff, 1, s3, s4⟩) (fr2 := fr2) 3 (by decide)
         rfl rfl hfitL hm_stk haddrJ fun m1 hm1 => ?_
       rcases horig0 with ⟨nmp, typ, vp, bp, hc0, _, _, hval0, _⟩
-      have hcH := tzCtor_mono_on hinv.1 hRorig0 hc0
+      have hcH := tzCtor_mono hinv.1.1 hc0
       apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
       refine tz_ctor_get_ok hinv.2.1 hcH (idx := 2#32) (by simp) (by fperm hm1) ?_
       exact dfs_adv_finish fr2 hinv hfrEq hoom0 hhr1 rfl rfl rfl (by dsimp only [fr2]; decide)
         (by funext q; simp [LkRcDfsFrame.rc, fr2])
         (by simp only [fr2, he]; exact Or.inr (Or.inl ⟨rfl, hresReal⟩))
         (by simp [fr2, LkRcDfsFrame.expectChild, he]) hval0
-        (heapReach_of_ctor_child hRorig0 hc0 (by simp))
         (by simp [fr2, he, lkExprFrameWork]; omega) hm1
         fun st' m' hmt hi' hm' hc hs => hJa3 _ m' (hJa2 _ m' (hJa1 st' m' hmt hi' hm' hc hs))
     · simp only [Nat.one_ne_zero, ↓reduceIte, Prod.mk.injEq] at hexp
@@ -1816,7 +1825,7 @@ private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopT
         (fr1 := ⟨orig, origp, foff, 2, s3, s4⟩) (fr2 := fr2) 4 (by decide)
         rfl rfl hfitL hm_stk haddrJ fun m1 hm1 => ?_
       rcases horig0 with ⟨nmp, typ, vp, bp, hc0, _, _, _, hb0⟩
-      have hcH := tzCtor_mono_on hinv.1 hRorig0 hc0
+      have hcH := tzCtor_mono hinv.1.1 hc0
       apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
       refine tz_ctor_get_ok hinv.2.1 hcH (idx := 3#32) (by simp) (by fperm hm1) ?_; fsimp [wpU]
       exact dfs_adv_finish fr2 hinv hfrEq hoom0 hhr1 rfl rfl rfl (by dsimp only [fr2]; decide)
@@ -1825,7 +1834,7 @@ private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopT
         (by dsimp only [fr2, LkRcDfsFrame.expectChild, lift2] at hfoff1 ⊢; rw [he]
             simp only [show (2 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 1 by decide, ↓reduceIte]
             exact congrArg (Prod.mk b) hfoff1.symm) hb0
-        (heapReach_of_ctor_child hRorig0 hc0 (by simp)) (by simp [fr2, he, lkExprFrameWork]) hm1
+        (by simp [fr2, he, lkExprFrameWork]) hm1
         fun st' m' hmt hi' hm' hc hs =>
           hJa4 _ m' (hJa3 _ m' (hJa2 _ m' (hJa1 st' m' hmt hi' hm' hc hs)))
     · simp only [show (2 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 1 by decide,
@@ -1842,10 +1851,11 @@ private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopT
         simp only [dfsStackRc, LkRcDfsFrame.rc, show 1 ≤ 2 by decide, show 2 ≤ 2 by decide,
           ↓reduceIte, rcAdd1, rcUnit]; omega
       apply wp_call_of_spec; apply env.hUpdLet; dsimp only [vals, Arg.val]
-      refine lkAlgRc_expr_update_let hFrPop (hRcL ▸ hinv.2.1) horigH hRorigH hs3R hs4R hresReal
-        hm_pop fun out H1 m1 hle1 hSt1 hm1 hout => ?_
+      refine lkAlgRc_expr_update_let hFrPop hPinBase hinv.1 (fun q => by omega)
+        (hRcL ▸ hinv.2.1) horig0 hs3R hs4R hresReal
+        hm_pop fun out H1 m1 hPin01 hle1 hSt1 hm1 hout => ?_
       exact dfs_post_upd_wp env (fr := ⟨orig, origp, foff, 2, s3, s4⟩)
-        (rest := rest) hSt0 hFr0 hinv hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32 hle1 hSt1
+        (rest := rest) hFr0 hinv hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32 hPin01 hle1 hSt1
         (fun h => by dsimp only; rw [he, (hCtors foff.toNat).2.2.2.1 nm ty val b nd]; exact hout h)
         (by fperm hm1) fun st' m' hmt hi' hm' hc hs =>
           hJa4 _ m' (hJa3 _ m' (hJa2 _ m' (hJa1 st' m' hmt hi' hm' hc hs)))
@@ -1858,25 +1868,29 @@ private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopT
       simp only [dfsStackRc, LkRcDfsFrame.rc, show ¬(1 ≤ 0) by decide, show ¬(2 ≤ 0) by decide,
         ↓reduceIte, rcAdd1, rcUnit]; omega
     refine jnz_np (by decide) (dfs_ascent_bin_upd_wp env
-      (fr := ⟨orig, origp, foff, 0, s3, s4⟩) (rest := rest) (JaOut := Ja2) hSt0 hFr0 hinv
+      (fr := ⟨orig, origp, foff, 0, s3, s4⟩) (rest := rest) (JaOut := Ja2) hFr0 hinv
       hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32 (by rw [he]; exact horigH) hm_w (fun Jo hJo => by
         fsimp [wpU]; first
         | (refine jnz_p rfl ?_; apply wp_call_of_spec; apply env.hUpdMd
            dsimp only [vals, Arg.val]
-           have hMdOrig : lkMDataDepth (.mdata md e') ≤ M := (hSt0.2.2.1.2.2 origp _ horig0).1
+           have hMdOrig : lkMDataDepth (.mdata md e') ≤ lkExprMaxSubMDataDepth e0 :=
+             Nat.le_trans (lkMDataDepth_le_maxSub (.mdata md e'))
+               (by have := dfsFramesOk_maxSubMd_le hrestOk; rwa [he] at this)
            have hMdCh : lkMDataDepth (f foff.toNat e') + 1 ≤ M' := by
              have h1 := hMd foff.toNat e'; simp only [lkMDataDepth] at hMdOrig; omega
-           refine lkAlgRc_expr_update_mdata hFrPop (hRc1 ▸ hinv.2.1) horigH hRorigH hresReal hMdCh
-             hm_pop fun out H1 m1 hle1 hSt1 hm1 hout =>
-               hJo out H1 m1 hle1 hSt1
+           refine lkAlgRc_expr_update_mdata hFrPop hPinBase hinv.1 (fun q => by omega)
+             (hRc1 ▸ hinv.2.1) horig0 hresReal hMdCh
+             hm_pop fun out H1 m1 hPin01 hle1 hSt1 hm1 hout =>
+               hJo out H1 m1 hPin01 hle1 hSt1
                  (fun h => by
                    dsimp only; rw [he, (hCtors foff.toNat).2.2.2.2.1 md e']; exact hout h)
                  (by fperm hm1))
         | (refine jnz_np (by decide) ?_; apply wp_call_of_spec; apply env.hUpdProj
            dsimp only [vals, Arg.val]
-           refine lkAlgRc_expr_update_proj hFrPop (hRc1 ▸ hinv.2.1) horigH hRorigH hresReal hm_pop
-             fun out H1 m1 hle1 hSt1 hm1 hout =>
-               hJo out H1 m1 hle1 hSt1
+           refine lkAlgRc_expr_update_proj hFrPop hPinBase hinv.1 (fun q => by omega)
+             (hRc1 ▸ hinv.2.1) horig0 hresReal hm_pop
+             fun out H1 m1 hPin01 hle1 hSt1 hm1 hout =>
+               hJo out H1 m1 hPin01 hle1 hSt1
                  (fun h => by
                    dsimp only; rw [he, (hCtors foff.toNat).2.2.2.2.2 sn idx e']; exact hout h)
                  (by fperm hm1)))
@@ -1885,7 +1899,8 @@ private theorem dfs_ascent_tail_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopT
 
 theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
     {st : LkRcDfsSt craw} {m : Mem 64}
-    (hSt0 : LkAlgRcState M H0 R0) (hFr0 : LkExtFramed ext0 F) (hMK : M + K ≤ M')
+    (hPinBase : LkPinBase H0 R0) (hFr0 : LkExtFramed ext0 F)
+    (hMdBound : lkExprMaxSubMDataDepth e0 + K ≤ M')
     (hMd : ∀ off u, lkMDataDepth (f off u) ≤ lkMDataDepth u + K)
     (hCtors : ∀ off,
       (∀ fn a, f off (.app fn a) = .app (f off fn) (f off a)) ∧
@@ -1915,9 +1930,9 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
     exact jnz_t (beq_iff_eq.mpr htop0)
       (hB st m ⟨hinv, fun _ => ⟨hfrEq, hhr1, by simpa [htopE0, htopOff0] using hhr1Ok hhr1⟩⟩ hm)
   | cons fr rest =>
-    obtain ⟨htopNe0, hfitL, hfrWf, hexp, hresReal, hfoff32, hfoff1, haddrJ,
-      hm_stk, hm_w, hm_pop, hFrPop, horigH, hRorigH⟩ :=
-      dfs_ascent_prep hSt0 hFr0 hinv hfrEq hoom0 hhr1 hm
+    obtain ⟨htopNe0, hfitL, hfrWf, hexp, _, hresReal, hfoff32, hfoff1, haddrJ,
+      hm_stk, hm_w, hm_pop, hFrPop, horigH⟩ :=
+      dfs_ascent_prep hFr0 hinv hfrEq hoom0 hhr1 hm
     refine jnz_f (beq_false_of_ne htopNe0) ?_; fsimp [wpU]
     refine dfs5_load 0 fr.origp (by decide) rfl hfitL hm_stk
       (by simpa using haddrJ 0 (by decide)) ?_
@@ -1934,7 +1949,7 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
         (lkExprTag fr.orig ≠ 5#32 ∧ lkExprTag fr.orig ≠ 6#32 ∧ lkExprTag fr.orig ≠ 7#32 ∧
           match fr.orig with
           | .letE _ _ _ _ _ | .mdata _ _ | .proj _ _ _ => True | _ => False) := by
-      have hwf := hfrWf.2.2.2; unfold LkRcDfsFrame.StWf at hwf; cases he : fr.orig with
+      have hwf := hfrWf.2; unfold LkRcDfsFrame.StWf at hwf; cases he : fr.orig with
       | app _ _ => exact Or.inl ⟨_, _, rfl⟩
       | lam _ _ _ _ => exact Or.inr (Or.inl ⟨_, _, _, _, Or.inl rfl⟩)
       | forallE _ _ _ _ => exact Or.inr (Or.inl ⟨_, _, _, _, Or.inr rfl⟩)
@@ -1943,7 +1958,7 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
           by dsimp [lkExprTag]; decide, trivial⟩)
       | _ => rw [he] at hwf; exact False.elim hwf
     rcases hbranch with ⟨fn, arg, he⟩ | ⟨nm, ty, b, bi, hlf⟩ | ⟨hne5, hne6, hne7, htailC⟩
-    · rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horig0, hRorig0, _, hstWf⟩
+    · rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horig0, hstWf⟩
       dsimp only [LkRcDfsFrame.expectChild] at hexp he; rw [he] at hexp horig0 horigH hstWf
       rw [show lkExprTag orig = 5#32 from by rw [he]; rfl]
       fsimp [wpU]; refine jnz_p rfl (wp_fwd_join_d fun Ja1 hJa1 => ?_); fsimp [wpU]
@@ -1954,14 +1969,14 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
           (fr1 := ⟨orig, origp, foff, 1, s3, s4⟩) (fr2 := fr2) 3 (by decide) rfl rfl
           hfitL hm_stk haddrJ fun m1 hm1 => ?_
         rcases horig0 with ⟨fnp, argp, hc0, _, harg0⟩
-        have hcH := tzCtor_mono_on hinv.1 hRorig0 hc0
+        have hcH := tzCtor_mono hinv.1.1 hc0
         apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
         refine tz_ctor_get_ok hinv.2.1 hcH (idx := 1#32) (by simp) (by fperm hm1) ?_
         exact dfs_adv_finish fr2 hinv hfrEq hoom0 hhr1 rfl rfl rfl (by dsimp only [fr2]; decide)
           (by funext q; simp [LkRcDfsFrame.rc, fr2])
           (by simp only [fr2, he]; exact Or.inr ⟨rfl, hresReal⟩)
           (by simp [fr2, LkRcDfsFrame.expectChild, he]) harg0
-          (heapReach_of_ctor_child hRorig0 hc0 (by simp)) (by simp [fr2, he, lkExprFrameWork]) hm1
+          (by simp [fr2, he, lkExprFrameWork]) hm1
           fun st' m' hmt hi' hm' hc hs => hJa1 _ m' (hJa' st' m' hmt hi' hm' hc hs)
       · simp only [Nat.one_ne_zero, ↓reduceIte, Prod.mk.injEq] at hexp
         rw [← hexp.1, ← hexp.2] at hresReal; refine jnz_np (by decide) ?_
@@ -1974,14 +1989,15 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
           simp only [dfsStackRc, LkRcDfsFrame.rc, show 1 ≤ 1 by decide, show ¬(2 ≤ 1) by decide,
             ↓reduceIte, rcAdd1, rcUnit]; omega
         apply wp_call_of_spec; apply env.hUpdApp; dsimp only [vals, Arg.val]
-        refine lkAlgRc_expr_update_app hFrPop (hRcApp ▸ hinv.2.1) horigH hRorigH hs3R hresReal
-          hm_pop fun out H1 m1 hle1 hSt1 hm1 hout => ?_
+        refine lkAlgRc_expr_update_app hFrPop hPinBase hinv.1 (fun q => by omega)
+          (hRcApp ▸ hinv.2.1) horig0 hs3R hresReal
+          hm_pop fun out H1 m1 hPin01 hle1 hSt1 hm1 hout => ?_
         exact dfs_post_upd_wp env (fr := ⟨orig, origp, foff, 1, s3, s4⟩) (rest := rest)
-          hSt0 hFr0 hinv hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32 hle1 hSt1
+          hFr0 hinv hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32 hPin01 hle1 hSt1
           (fun h => by dsimp only; rw [he, (hCtors foff.toNat).1 fn arg]; exact hout h)
           (by fperm hm1)
           fun st' m' hmt hi' hm' hc hs => hJa1 _ m' (hJa' st' m' hmt hi' hm' hc hs)
-    · rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horig0, hRorig0, _, hstWf⟩
+    · rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horig0, hstWf⟩
       dsimp only [LkRcDfsFrame.expectChild] at hexp hlf
       rcases hlf with he | he <;>
         (rw [he] at hexp horig0 horigH hstWf
@@ -1996,7 +2012,7 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
                (fr1 := ⟨orig, origp, foff, 1, s3, s4⟩) (fr2 := fr2) 3 (by decide) rfl rfl
                hfitL hm_stk haddrJ fun m1 hm1 => ?_
              rcases horig0 with ⟨nmp, typ, bp, hc0, _, _, hb0⟩
-             have hcH := tzCtor_mono_on hinv.1 hRorig0 hc0
+             have hcH := tzCtor_mono hinv.1.1 hc0
              apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
              refine tz_ctor_get_ok hinv.2.1 hcH (idx := 2#32) (by simp) (by fperm hm1) ?_
              exact dfs_adv_finish fr2 hinv hfrEq hoom0 hhr1 rfl rfl rfl
@@ -2005,7 +2021,6 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
                (by dsimp only [fr2, LkRcDfsFrame.expectChild, lift2] at hfoff1 ⊢; rw [he]
                    simp only [show (1 : Nat) ≠ 0 by decide, ↓reduceIte]
                    exact congrArg (Prod.mk b) hfoff1.symm) hb0
-               (heapReach_of_ctor_child hRorig0 hc0 (by simp))
                (by simp [fr2, he, lkExprFrameWork]) hm1
                fun st' m' hmt hi' hm' hc hs =>
                  hJa2 _ m' (hJa1 _ m' (hJa' st' m' hmt hi' hm' hc hs))
@@ -2019,22 +2034,24 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
                simp only [dfsStackRc, LkRcDfsFrame.rc, show 1 ≤ 1 by decide,
                  show ¬(2 ≤ 1) by decide, ↓reduceIte, rcAdd1, rcUnit]; omega
              refine dfs_ascent_bin_upd_wp env (fr := ⟨orig, origp, foff, 1, s3, s4⟩) (rest := rest)
-               (JaOut := Ja2) hSt0 hFr0 hinv hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32
+               (JaOut := Ja2) hFr0 hinv hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32
                (by rw [he]; exact horigH) hm_w
                (fun Jo hJo => by
                  fsimp [wpU]; first
                  | (refine jnz_p rfl ?_; apply wp_call_of_spec; apply env.hUpdLam
                     dsimp only [vals, Arg.val]
-                    refine lkAlgRc_expr_update_binder false hFrPop (hRcB ▸ hinv.2.1) horigH hRorigH
-                      hs3R hresReal hm_pop fun out H1 m1 hle1 hSt1 hm1 hout =>
-                        hJo out H1 m1 hle1 hSt1 (fun h => by
+                    refine lkAlgRc_expr_update_binder false hFrPop hPinBase hinv.1
+                      (fun q => by omega) (hRcB ▸ hinv.2.1) horig0
+                      hs3R hresReal hm_pop fun out H1 m1 hPin01 hle1 hSt1 hm1 hout =>
+                        hJo out H1 m1 hPin01 hle1 hSt1 (fun h => by
                             dsimp only; rw [he, (hCtors foff.toNat).2.1 nm ty b bi]; exact hout h)
                           (by fperm hm1))
                  | (refine jnz_np (by decide) ?_; apply wp_call_of_spec; apply env.hUpdFor
                     dsimp only [vals, Arg.val]
-                    refine lkAlgRc_expr_update_binder true hFrPop (hRcB ▸ hinv.2.1) horigH hRorigH
-                      hs3R hresReal hm_pop fun out H1 m1 hle1 hSt1 hm1 hout =>
-                        hJo out H1 m1 hle1 hSt1 (fun h => by
+                    refine lkAlgRc_expr_update_binder true hFrPop hPinBase hinv.1
+                      (fun q => by omega) (hRcB ▸ hinv.2.1) horig0
+                      hs3R hresReal hm_pop fun out H1 m1 hPin01 hle1 hSt1 hm1 hout =>
+                        hJo out H1 m1 hPin01 hle1 hSt1 (fun h => by
                             dsimp only; rw [he, (hCtors foff.toNat).2.2.1 nm ty b bi]; exact hout h)
                           (by fperm hm1)))
                fun st' m' hmt hi' hm' hc hs =>
@@ -2047,7 +2064,7 @@ theorem dfs_ascent_wp (env : LkRcDfsEnv Γ) {B L Jc : Cont DfsLoopTs}
       apply FC.Head.head_wp_cmp_eq rfl rfl; refine jnz_f (beq_false_of_ne hne7) ?_
       dsimp only [Prod.fst]
       exact dfs_ascent_tail_wp (B := B) (L := L) (Jc := Jc) (Ja1 := Ja1) (fr := fr) (rest := rest)
-        env hSt0 hFr0 hMK hMd hCtors hinv hfrEq hoom0 hhr1 htailC hm
+        env hPinBase hFr0 hMdBound hMd hCtors hinv hfrEq hoom0 hhr1 htailC hm
         fun st' m' hmt hi' hm' hc hs => hJa1 _ m' (hJa' st' m' hmt hi' hm' hc hs)
 
 end SharedDfs
@@ -2056,6 +2073,9 @@ end
 
 /-! ## 3. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
+#assert_std3 lkExprMaxSubMDataDepth
+#assert_std3 lkMDataDepth_le_maxSub
+#assert_std3 liveExprIn_maxSubMDataDepth_le
 #assert_std3 lkListMaxMDataDepth
 #assert_std3 LkExprListLiveBvr
 #assert_std3 lkExprShiftLooseBVarsCoreRcSpec
@@ -2089,7 +2109,7 @@ end
 #assert_std3 LkRcDfsFramesOk
 #assert_std3 dfsFramesOk_mono
 #assert_std3 dfsFramesOk_off_le
-#assert_std3 dfsFramesOk_topE_bvr
+#assert_std3 dfsFramesOk_maxSubMd_le
 #assert_std3 DfsLoopTs
 #assert_std3 DfsDescTs
 #assert_std3 DfsAscTs
@@ -2100,8 +2120,6 @@ end
 #assert_std3 LkRcDfsLoopInv
 #assert_std3 LkRcDfsLoopMem
 #assert_std3 LkRcDfsBrkInv
-#assert_std3 dfs_fpR0
-#assert_std3 dfs_trans_le0
 #assert_std3 lkExtFramed_dfs_full
 #assert_std3 lkExtFramed_dfs_craw_only
 #assert_std3 E64d

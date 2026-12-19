@@ -40,9 +40,7 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
 2. **Real Compiled `lkDecExtCoreSpec` Constructor WPs (`8` `Core` fns, `0` mocks)**:
    - `lk_expr_mk_bvar`, `lk_expr_mk_lam`, `lk_expr_mk_forall`, `lk_expr_mk_let`,
      `lk_expr_mk_mdata`, `lk_expr_mk_proj`, `lk_level_mk_max_raw`, `lk_level_mk_imax_raw`.
-3. **Real Compiled `lkDecExtCoreSpec` Pointer-Sharing Updaters (`6` `Core/Replace` fns)**:
-   - `lk_expr_update_app`, `lk_expr_update_lam`, `lk_expr_update_forall`,
-     `lk_expr_update_let`, `lk_expr_update_mdata`, `lk_expr_update_proj`.
+   (Pointer-sharing `Core/Replace` updaters live in `UnivAlgExprWpCache`.)
 -/
 
 set_option autoImplicit false
@@ -437,6 +435,118 @@ theorem lkAlgRcState_mono_M {M1 M2 : Nat} {H : LkHeapMap} {R : BitVec 64 → Nat
       let ⟨h1, h2⟩ := h.2.2.1.2.2 p e he; ⟨Nat.le_trans h1 hle, h2⟩⟩,
    h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩
 
+/-- Exact `LkAlgRcState` weakening in `R1 ≤ R2`. -/
+theorem lkAlgRcState_weaken_R {M : Nat} {H : LkHeapMap} {R1 R2 : BitVec 64 → Nat}
+    (hle : ∀ p, R1 p ≤ R2 p) (h : LkAlgRcState M H R2) : LkAlgRcState M H R1 :=
+  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+   lkRcInv_weaken_R hle h.2.2.2.2.2.2.1,
+   fun p hp => h.2.2.2.2.2.2.2 p (Nat.lt_of_lt_of_le hp (hle p))⟩
+
+/-- Pinned heap relation: `H0 ⊆_heap H` AND every sticky-frozen object in `H0` remains sticky in
+`H`. Preserved across `lk_inc`, fresh allocations, and `lk_dec` of caller-extra refs! -/
+@[expose] def LkHeapPin (H0 H : LkHeapMap) : Prop :=
+  H0 ⊆_heap H ∧
+  ∀ p o0 o, H0 p = some o0 → H p = some o → o0.hdr.rc = lkRcStuckSt → o.hdr.rc = lkRcStuckSt
+
+/-- Exact-RC pinned root witness for `H0`: every live non-sticky object in `H0` has positive
+`inDeg(H0) + R_pin0`, so no `lk_dec` of extra refs (`R ≥ R_pin0`) can ever free any object of
+`H0` (including sticky or unowned/slack-RC objects!). -/
+@[expose] def LkPinBase (H0 : LkHeapMap) (R_pin0 : BitVec 64 → Nat) : Prop :=
+  ∃ addrs0, LkRcAcc H0 addrs0 R_pin0 ∧
+    ∀ p o0, H0 p = some o0 → o0.hdr.rc = lkRcStuckSt ∨ 0 < lkInDeg H0 addrs0 p + R_pin0 p
+
+theorem lkHeapPin_refl (H : LkHeapMap) : LkHeapPin H H :=
+  ⟨LkHeapLe.refl H, fun _ _ _ h1 h2 hs => (Option.some.inj (h1.symm.trans h2)) ▸ hs⟩
+
+theorem lkHeapPin_trans {H0 H1 H2 : LkHeapMap} (h01 : LkHeapPin H0 H1) (h12 : LkHeapPin H1 H2) :
+    LkHeapPin H0 H2 :=
+  ⟨h01.1.trans h12.1, fun p o0 o2 h0 h2 hs =>
+    let ⟨o1, h1, _⟩ := h01.1 p o0 trivial h0
+    h12.2 p o1 o2 h1 h2 (h01.2 p o0 o1 h0 h1 hs)⟩
+
+theorem lkHeapPin_empty (H : LkHeapMap) : LkHeapPin LkHeapMap.empty H :=
+  ⟨(fun _ _ _ h => by cases h), (fun _ _ _ h => by cases h)⟩
+
+theorem lkPinBase_empty : LkPinBase LkHeapMap.empty (fun _ => 0) :=
+  ⟨[], ⟨List.nodup_nil, fun _ => ⟨(fun ⟨_, h⟩ => by cases h), (fun h => by cases h)⟩,
+    (fun _ _ h => by cases h)⟩, (fun _ _ h => by cases h)⟩
+
+theorem lkHeapPin_incAtN {H0 H : LkHeapMap} (x : BitVec 64) (h : LkHeapPin H0 H) :
+    LkHeapPin H0 (H.incAtN x 1) := by
+  refine ⟨h.1.trans (lkHeapLe_of_incAtN H x 1), fun p o0 o' h0 ho' hs => ?_⟩
+  obtain ⟨o, ho, _⟩ := h.1 p o0 trivial h0
+  have hso := h.2 p o0 o h0 ho hs
+  unfold LkHeapMap.incAtN at ho'; cases hx : H x with
+  | none => rw [hx] at ho'; exact (Option.some.inj (ho.symm.trans ho')) ▸ hso
+  | some ox =>
+    rw [hx] at ho'; by_cases hpx : p = x
+    · subst hpx; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho'
+      have heq : ox = o := Option.some.inj (hx.symm.trans ho)
+      subst ho'; subst heq; dsimp only; unfold lkIncRcN; rw [hso]
+      simp only [show ¬(1 = 0 ∨ lkRcStuckSt = 0#32) by decide,
+        show ¬(lkRcStuckSt.toNat < 2 ^ 31) by decide,
+        show lkRcStuckSt.toNat ≤ lkRcSticky.toNat by decide, ↓reduceIte]; exact hso
+    · simp only [LkHeapMap.insert, hpx, ↓reduceIte] at ho'
+      exact (Option.some.inj (ho.symm.trans ho')) ▸ hso
+
+theorem lkHeapPin_insert_fresh {H0 H : LkHeapMap} {p : BitVec 64} {eo : LkHeapObj}
+    (h : LkHeapPin H0 H) (hfr : H p = none) : LkHeapPin H0 (H.insert p eo) := by
+  refine ⟨h.1.trans (lkHeapLe_of_alloc hfr), fun q o0 o' h0 hq' hs => ?_⟩
+  obtain ⟨o, ho, _⟩ := h.1 q o0 trivial h0
+  have hne : q ≠ p := fun heq => by rw [heq, hfr] at ho; cases ho
+  simp only [LkHeapMap.insert, hne, ↓reduceIte] at hq'
+  exact h.2 q o0 o' h0 hq' hs
+
+theorem lkHeapPin_decSharedAt {H0 H : LkHeapMap} (x : BitVec 64) (h : LkHeapPin H0 H) :
+    LkHeapPin H0 (H.decSharedAt x) := by
+  refine ⟨h.1.trans (lkHeapLe_of_decSharedAt H x), fun p o0 o' h0 ho' hs => ?_⟩
+  obtain ⟨o, ho, _⟩ := h.1 p o0 trivial h0
+  have hso := h.2 p o0 o h0 ho hs
+  unfold LkHeapMap.decSharedAt at ho'; cases hx : H x with
+  | none => rw [hx] at ho'; exact (Option.some.inj (ho.symm.trans ho')) ▸ hso
+  | some ox =>
+    rw [hx] at ho'; by_cases hpx : p = x
+    · subst hpx; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho'
+      have heq : ox = o := Option.some.inj (hx.symm.trans ho)
+      subst ho'; subst heq; dsimp only; unfold lkDecRc1; rw [hso]
+      simp only [show ¬(1 < lkRcStuckSt.toNat ∧ lkRcStuckSt.toNat < 2 ^ 31) by decide,
+        show ¬(lkRcStickyDrop.toNat < lkRcStuckSt.toNat ∧ lkRcStuckSt.toNat < 0xFFFFFFFF) by decide,
+        ↓reduceIte]; exact hso
+    · simp only [LkHeapMap.insert, hpx, ↓reduceIte] at ho'
+      exact (Option.some.inj (ho.symm.trans ho')) ▸ hso
+
+/-- Augment `R0` with per-object RC slack so EVERY live non-sticky object in `H0` has positive
+`inDeg(H0) + R_pin0` (`LkPinBase H0 R_pin0`), while preserving `LkAlgRcState M H0 R_pin0`! -/
+theorem lkPinBase_of_algRc {M : Nat} {H0 : LkHeapMap} {R0 : BitVec 64 → Nat}
+    (hSt : LkAlgRcState M H0 R0) :
+    ∃ R_pin0 : BitVec 64 → Nat,
+      (∀ p, R0 p ≤ R_pin0 p) ∧ LkPinBase H0 R_pin0 ∧
+      LkAlgRcState M H0 R_pin0 ∧ LkHeapPin H0 H0 := by
+  rcases hSt with ⟨hwf, hnd, htc, hmpz, hmpzB, hcs, ⟨addrs0, hacc0⟩, hRlive⟩
+  let R_pin0 : BitVec 64 → Nat := fun p =>
+    R0 p + match H0 p with
+      | none => 0
+      | some o0 => if o0.hdr.rc = lkRcStuckSt then 0
+                   else o0.hdr.rc.toNat - (lkInDeg H0 addrs0 p + R0 p)
+  have haccPin : LkRcAcc H0 addrs0 R_pin0 := ⟨hacc0.1, hacc0.2.1, fun p o0 h0 => by
+    rcases hacc0.2.2 p o0 h0 with hsk | ⟨hb, hpos, hub⟩
+    · exact Or.inl hsk
+    · right; dsimp only [R_pin0]; rw [h0]; dsimp only
+      rw [ite_eq_right (fun h => by rw [h] at hub; revert hub; decide)]; omega⟩
+  have hposPin : ∀ p o0, H0 p = some o0 →
+      o0.hdr.rc = lkRcStuckSt ∨ 0 < lkInDeg H0 addrs0 p + R_pin0 p := fun p o0 h0 => by
+    rcases hacc0.2.2 p o0 h0 with hsk | ⟨hb, hpos, hub⟩
+    · exact Or.inl hsk
+    · right; dsimp only [R_pin0]; rw [h0]; dsimp only
+      rw [ite_eq_right (fun h => by rw [h] at hub; revert hub; decide)]; omega
+  have hRlivePin : ∀ p, rcSupp R_pin0 p → LkLiveObjAtH H0 p := fun p hp => by
+    unfold rcSupp at hp; dsimp only [R_pin0] at hp
+    cases h0 : H0 p with
+    | none => rw [h0, Nat.add_zero] at hp; exact hRlive p hp
+    | some o0 => exact Or.inr (Or.inr ⟨o0, h0⟩)
+  exact ⟨R_pin0, fun p => Nat.le_add_right _ _, ⟨addrs0, haccPin, hposPin⟩,
+    ⟨hwf, hnd, htc, hmpz, hmpzB, hcs, ⟨addrs0, haccPin⟩, hRlivePin⟩, lkHeapPin_refl H0⟩
+
 /-- Exact `LkAlgRcState` scalar addition `R → rcAdd1 R x` for null / tagged scalars. -/
 theorem lkAlgRcState_add_scalar {M : Nat} {H : LkHeapMap} {R : BitVec 64 → Nat} {x : BitVec 64}
     (hsc : x = 0#64 ∨ isTaggedScalar x = true) (h : LkAlgRcState M H R) :
@@ -534,14 +644,297 @@ theorem lkAlgRc_inc {M : Nat} {rt o : BitVec 64} {H : LkHeapMap} {R : BitVec 64 
     hQ m' hle ⟨hPres.1, hPres.2.1, hPres.2.2.1, hPres.2.2.2.1, hPres.2.2.2.2.1, hPres.2.2.2.2.2,
       lkRcInv_inc hrc o, hRlive'⟩ hm'
 
-/-- Unconditional OOM-safe `lk_dec` step on `LkAlgRcState M H (rcAdd1 R o)` + `LkTwoZoneExtInv`
-via `lkDecExtCoreSpec` (`0` `LkDecDropSafe`, `0` `delCap`!). -/
-theorem lkAlgRc_dec {M : Nat} {rt o : BitVec 64} {H : LkHeapMap} {R : BitVec 64 → Nat}
-    {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {X : XPost}
+end
+
+private theorem lkInDeg_perm_ae {H : LkHeapMap} {xs ys : List (BitVec 64)}
+    (hperm : xs.Perm ys) (q : BitVec 64) : lkInDeg H xs q = lkInDeg H ys q := by
+  induction hperm with
+  | nil => rfl
+  | cons _ _ ih => simp only [lkInDeg, ih]
+  | swap _ _ _ => simp only [lkInDeg]; omega
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+private theorem lkInDeg_erase_eq_ae {H : LkHeapMap} {o : BitVec 64} {eo : LkHeapObj}
+    (ho : H o = some eo) (q : BitVec 64) {addrs : List (BitVec 64)}
+    (hnd : addrs.Nodup) (hmem : o ∈ addrs) :
+    lkInDeg H addrs q = eo.pay.children.count q + lkInDeg (H.erase o) (addrs.erase o) q := by
+  rw [lkInDeg_perm_ae (List.perm_cons_erase hmem), lkInDeg, ho]; dsimp only; congr 1
+  refine lkInDeg_congr_ae (addrs.erase o) q (fun p hp o1 h1 => ?_) (fun p hp h1 => ?_)
+  · have hne : p ≠ o := fun h => (List.Nodup.not_mem_erase hnd) (h ▸ hp)
+    exact ⟨o1, by simp [LkHeapMap.erase, hne, h1], rfl⟩
+  · have hne : p ≠ o := fun h => (List.Nodup.not_mem_erase hnd) (h ▸ hp)
+    simp [LkHeapMap.erase, hne, h1]
+
+private theorem lkInDeg_le_of_heapLe_ae {H0 H : LkHeapMap} (hle : H0 ⊆_heap H) (c : BitVec 64) :
+    ∀ {xs ys : List (BitVec 64)}, xs.Nodup → (∀ x ∈ xs, ∃ o0, H0 x = some o0) →
+      (∀ x ∈ xs, x ∈ ys) → lkInDeg H0 xs c ≤ lkInDeg H ys c
+  | [], _, _, _, _ => Nat.zero_le _
+  | a :: tl, ys, hnd, hdom, hsub => by
+    obtain ⟨o0, ho0⟩ := hdom a List.mem_cons_self
+    obtain ⟨o, ho, hpay, _⟩ := hle a o0 trivial ho0
+    have haMem : a ∈ ys := hsub a List.mem_cons_self
+    have hndC := List.nodup_cons.mp hnd
+    rw [lkInDeg_perm_ae (List.perm_cons_erase haMem) c]
+    simp only [lkInDeg, ho0, ho, hpay]
+    have htl := lkInDeg_le_of_heapLe_ae hle c hndC.2
+      (fun x hx => hdom x (List.mem_cons_of_mem _ hx))
+      (fun x hx => by
+        have hne : x ≠ a := fun h => hndC.1 (h ▸ hx)
+        exact (List.mem_erase_of_ne hne).mpr (hsub x (List.mem_cons_of_mem _ hx)))
+    omega
+
+private theorem lkHeapPin_erase_none_ae {H0 H : LkHeapMap} {addrs : List (BitVec 64)}
+    {R_pin0 R_cur : BitVec 64 → Nat} {c : BitVec 64} {ec : LkHeapObj}
+    (hPinBase : LkPinBase H0 R_pin0) (hPin : LkHeapPin H0 H)
+    (hacc : LkRcAcc H addrs R_cur) (hHc : H c = some ec)
+    (hlast : lkRcIsLastRef ec.hdr.rc = true) (hRgt : R_pin0 c < R_cur c) : H0 c = none := by
+  cases h0 : H0 c with
+  | none => rfl
+  | some o0 =>
+    exfalso; obtain ⟨addrs0, hacc0, hpos0⟩ := hPinBase
+    rcases hpos0 c o0 h0 with hsk0 | hpos
+    · have hsk := hPin.2 c o0 ec h0 hHc hsk0; rw [hsk] at hlast; exact absurd hlast (by decide)
+    · rcases hacc.2.2 c ec hHc with hsk | ⟨hb, _, hub⟩
+      · rw [hsk] at hlast; exact absurd hlast (by decide)
+      · have hdeg := lkInDeg_le_of_heapLe_ae hPin.1 c hacc0.1 (fun x hx => (hacc0.2.1 x).mpr hx)
+          (fun x hx => let ⟨ox, hox⟩ := (hacc0.2.1 x).mpr hx
+            let ⟨ox', hox', _⟩ := hPin.1 x ox trivial hox; (hacc.2.1 x).mp ⟨ox', hox'⟩)
+        unfold lkRcIsLastRef at hlast; simp only [Bool.or_eq_true, beq_iff_eq] at hlast
+        rcases hlast with h1 | hmt
+        · rw [h1] at hb; change _ ≤ 1 at hb; omega
+        · rw [hmt] at hub; exact absurd hub (by decide)
+
+private theorem lkHeapPin_erase_of_none_ae {H0 H : LkHeapMap} {c : BitVec 64}
+    (hPin : LkHeapPin H0 H) (hnone : H0 c = none) : LkHeapPin H0 (H.erase c) := by
+  refine ⟨fun p o0 _ h0 => ?_, fun p o0 o' h0 ho' hs => ?_⟩
+  · have hne : p ≠ c := fun h => by rw [h, hnone] at h0; cases h0
+    obtain ⟨o, ho, hr⟩ := hPin.1 p o0 trivial h0
+    exact ⟨o, by simp [LkHeapMap.erase, hne, ho], hr⟩
+  · have hne : p ≠ c := fun h => by rw [h, hnone] at h0; cases h0
+    simp only [LkHeapMap.erase, hne, ↓reduceIte] at ho'
+    exact hPin.2 p o0 o' h0 ho' hs
+
+private def lkQChildCnt_ae (Hq : LkHeapMap) : List (BitVec 64) → BitVec 64 → Nat
+  | [], _ => 0
+  | q :: qs, p =>
+    (match Hq q with | some o => o.pay.children.count p | none => 0) + lkQChildCnt_ae Hq qs p
+
+private theorem lkQChildCnt_congr_ae {Hq1 Hq2 : LkHeapMap} :
+    ∀ (Q : List (BitVec 64)) (p : BitVec 64),
+      (∀ q ∈ Q, Hq1 q = Hq2 q) → lkQChildCnt_ae Hq1 Q p = lkQChildCnt_ae Hq2 Q p
+  | [], _, _ => rfl
+  | q :: qs, p, heq => by
+    dsimp only [lkQChildCnt_ae]
+    rw [heq q List.mem_cons_self,
+      lkQChildCnt_congr_ae qs p fun x hx => heq x (List.mem_cons_of_mem _ hx)]
+
+private theorem lkQChildCnt_append_ae (Hq : LkHeapMap) :
+    ∀ (Q1 Q2 : List (BitVec 64)) (p : BitVec 64),
+      lkQChildCnt_ae Hq (Q1 ++ Q2) p = lkQChildCnt_ae Hq Q1 p + lkQChildCnt_ae Hq Q2 p
+  | [], _, _ => by simp [lkQChildCnt_ae]
+  | _ :: qs, Q2, p => by
+    simp only [List.cons_append, lkQChildCnt_ae, lkQChildCnt_append_ae Hq qs]; omega
+
+private def PinDropInv_ae (H0 : LkHeapMap) (R : BitVec 64 → Nat) (H Hq : LkHeapMap)
+    (addrs Q rem : List (BitVec 64)) : Prop :=
+  LkHeapPin H0 H ∧ Q.Nodup ∧ (∀ q, (∃ o, Hq q = some o) ↔ q ∈ Q) ∧
+  (∀ p, H p = none ∨ Hq p = none) ∧
+  LkRcAcc H addrs (fun p => R p + rem.count p + lkQChildCnt_ae Hq Q p)
+
+private theorem pinDropInv_child_ae {H0 H Hq : LkHeapMap} {R_pin0 R : BitVec 64 → Nat}
+    {addrs Q cs : List (BitVec 64)} {c : BitVec 64}
+    {P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop}
+    (hPinBase : LkPinBase H0 R_pin0) (hRge : ∀ q, R_pin0 q ≤ R q)
+    (hinv : PinDropInv_ae H0 R H Hq addrs Q (c :: cs))
+    (hstep : LkDecChildOomPost H Hq LkPersistMap.empty Q c P) :
+    LkDecChildOomPost H Hq LkPersistMap.empty Q c fun H1 Q1 Hq1 =>
+      P H1 Q1 Hq1 ∧ ∃ addrs1, PinDropInv_ae H0 R H1 Hq1 addrs1 Q1 cs := by
+  obtain ⟨hPin, hqnd, hdomQ, hdisj, hacc⟩ := hinv
+  unfold LkDecChildOomPost at hstep ⊢
+  by_cases hskip : c = 0#64 ∨ isTaggedScalar c = true
+  · rw [ite_eq_left hskip] at hstep ⊢
+    exact ⟨hstep, addrs, hPin, hqnd, hdomQ, hdisj,
+      lkRcAcc_weaken_R (fun p => by simp only [List.count_cons]; split <;> omega) hacc⟩
+  · rw [ite_eq_right hskip] at hstep ⊢; dsimp only [LkPersistMap.empty] at hstep ⊢
+    cases hHc : H c with
+    | none => rw [hHc] at hstep; exact False.elim hstep
+    | some ec =>
+      rw [hHc] at hstep; dsimp only at hstep ⊢
+      by_cases hlast : lkRcIsLastRef ec.hdr.rc = true
+      · rw [ite_eq_left hlast] at hstep ⊢; rcases hstep with ⟨hp1, hp2⟩; constructor
+        · refine ⟨hp1, addrs.erase c, ?_, ?_, ?_, ?_, ?_⟩
+          · have hRgt : R_pin0 c < R c + (c :: cs).count c + lkQChildCnt_ae Hq Q c := by
+              have := hRge c; simp only [List.count_cons, beq_self_eq_true, ↓reduceIte]; omega
+            exact lkHeapPin_erase_of_none_ae hPin
+              (lkHeapPin_erase_none_ae hPinBase hPin hacc hHc hlast hRgt)
+          · have hcNotQ : c ∉ Q := fun hm =>
+              let ⟨oq, hoq⟩ := (hdomQ c).mpr hm
+              (hdisj c).elim (fun hn => by rw [hHc] at hn; cases hn)
+                (fun hn => by rw [hoq] at hn; cases hn)
+            rw [List.nodup_append]; exact ⟨hqnd, List.Pairwise.cons (fun _ h => by cases h) .nil,
+              fun x hx y hy heq => by simp at hy; subst hy; subst heq; exact hcNotQ hx⟩
+          · intro q; by_cases hqc : q = c
+            · subst hqc; simp [LkHeapMap.insert]
+            · simp only [LkHeapMap.insert, hqc, ↓reduceIte, List.mem_append, List.mem_singleton,
+                or_false]; exact hdomQ q
+          · intro p; by_cases hpc : p = c
+            · subst hpc; exact Or.inl (by simp [LkHeapMap.erase])
+            · simp only [LkHeapMap.erase, LkHeapMap.insert, hpc, ↓reduceIte]; exact hdisj p
+          · have hcMem : c ∈ addrs := (hacc.2.1 c).mp ⟨ec, hHc⟩
+            have hcNotQ : c ∉ Q := fun hm =>
+              let ⟨oq, hoq⟩ := (hdomQ c).mpr hm
+              (hdisj c).elim (fun hn => by rw [hHc] at hn; cases hn)
+                (fun hn => by rw [hoq] at hn; cases hn)
+            refine ⟨List.Nodup.erase c hacc.1, fun p => ?_, fun p o ho => ?_⟩
+            · by_cases hpc : p = c
+              · subst hpc; exact ⟨fun ⟨_, h⟩ => by simp [LkHeapMap.erase] at h,
+                  fun hm => absurd hm (List.Nodup.not_mem_erase hacc.1)⟩
+              · simp only [LkHeapMap.erase, hpc, ↓reduceIte, List.mem_erase_of_ne hpc]
+                exact hacc.2.1 p
+            · have hpc : p ≠ c := fun h => by subst h; simp [LkHeapMap.erase] at ho
+              simp only [LkHeapMap.erase, hpc, ↓reduceIte] at ho
+              have hindEq := lkInDeg_erase_eq_ae hHc p hacc.1 hcMem
+              have hqEq : lkQChildCnt_ae (Hq.insert c ec) (Q ++ [c]) p =
+                  lkQChildCnt_ae Hq Q p + ec.pay.children.count p := by
+                rw [lkQChildCnt_append_ae]
+                have h1 := lkQChildCnt_congr_ae (Hq1 := Hq.insert c ec) (Hq2 := Hq) Q p
+                  fun q hq => by simp [LkHeapMap.insert, show q ≠ c from fun h => hcNotQ (h ▸ hq)]
+                rw [h1]; dsimp only [lkQChildCnt_ae]; simp [LkHeapMap.insert]
+              rcases hacc.2.2 p o ho with hsk | ⟨hb, hpos, hub⟩
+              · exact Or.inl hsk
+              · right; dsimp only at hb ⊢; rw [hqEq]
+                have hcntC : (c :: cs).count p = cs.count p := by
+                  rw [List.count_cons, beq_false_of_ne (Ne.symm hpc)]; simp
+                rw [hcntC] at hb; omega
+        · let ecF : LkHeapObj := { ec with hdr := { ec.hdr with rc := lkRcStuckSt } }
+          let H1 : LkHeapMap := H.insert c ecF
+          have hdomF : ∀ p, (∃ x, H1 p = some x) ↔ (∃ x, H p = some x) := fun p => by
+            by_cases hpc : p = c
+            · subst hpc; simp [H1, LkHeapMap.insert, hHc]
+            · simp [H1, LkHeapMap.insert, hpc]
+          have hdegF : ∀ p, lkInDeg H1 addrs p = lkInDeg H addrs p := fun p =>
+            lkInDeg_congr_ae addrs p
+              (fun q _ o1 h1 => by
+                by_cases hqc : q = c
+                · subst hqc; simp only [H1, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at h1
+                  subst h1; exact ⟨ec, hHc, rfl⟩
+                · simp only [H1, LkHeapMap.insert, hqc, ↓reduceIte] at h1; exact ⟨o1, h1, rfl⟩)
+              (fun q _ h1 => by
+                by_cases hqc : q = c
+                · subst hqc; simp [H1, LkHeapMap.insert] at h1
+                · simp only [H1, LkHeapMap.insert, hqc, ↓reduceIte] at h1; exact h1)
+          refine ⟨hp2, addrs, ⟨fun p o0 _ h0 => ?_, fun p o0 o' h0 ho' hs => ?_⟩, hqnd, hdomQ,
+            fun p => (hdisj p).imp (fun hn => by
+              cases h1 : H1 p with
+              | none => exact h1
+              | some x => obtain ⟨y, hy⟩ := (hdomF p).mp ⟨x, h1⟩; rw [hn] at hy; cases hy) id,
+            ⟨hacc.1, fun p => (hdomF p).trans (hacc.2.1 p), fun p o ho => ?_⟩⟩
+          · obtain ⟨o, ho, hr⟩ := hPin.1 p o0 trivial h0
+            by_cases hpc : p = c
+            · subst hpc; have heq : ec = o := Option.some.inj (hHc.symm.trans ho)
+              subst heq; exact ⟨ecF, by simp [LkHeapMap.insert]; rfl, hr⟩
+            · exact ⟨o, by simp [LkHeapMap.insert, hpc, ho], hr⟩
+          · by_cases hpc : p = c
+            · subst hpc; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho'
+              subst ho'; rfl
+            · simp only [LkHeapMap.insert, hpc, ↓reduceIte] at ho'; exact hPin.2 p o0 o' h0 ho' hs
+          · by_cases hpc : p = c
+            · subst hpc; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho
+              subst ho; exact Or.inl rfl
+            · simp only [LkHeapMap.insert, hpc, ↓reduceIte] at ho; rw [hdegF p]
+              have hcntC : (c :: cs).count p = cs.count p := by
+                rw [List.count_cons, beq_false_of_ne (Ne.symm hpc)]; simp
+              rcases hacc.2.2 p o ho with hsk | ⟨hb, hpos, hub⟩
+              · exact Or.inl hsk
+              · right; dsimp only at hb ⊢; rw [hcntC] at hb; exact ⟨hb, hpos, hub⟩
+      · have hnf : lkRcIsLastRef ec.hdr.rc = false := Bool.eq_false_iff.mpr hlast
+        rw [ite_eq_right hlast] at hstep ⊢
+        have hdecAcc := lkRcAcc_dec_shared
+          (R := fun p => R p + cs.count p + lkQChildCnt_ae Hq Q p)
+          (by have hEq : rcAdd1 (fun p => R p + cs.count p + lkQChildCnt_ae Hq Q p) c =
+                  (fun p => R p + (c :: cs).count p + lkQChildCnt_ae Hq Q p) := by
+                funext p; unfold rcAdd1; rw [List.count_cons]; by_cases hpc : p = c
+                · subst hpc; simp; omega
+                · rw [beq_false_of_ne (Ne.symm hpc), ite_eq_right hpc]; simp
+              rwa [hEq]) hHc hnf
+        refine ⟨hstep, addrs, lkHeapPin_decSharedAt c hPin, hqnd, hdomQ, fun p =>
+          (hdisj p).imp (fun hn => by
+            cases hd : (H.decSharedAt c) p with
+            | none => rfl
+            | some x => obtain ⟨y, hy⟩ := (hacc.2.1 p).mpr ((hdecAcc.2.1 p).mp ⟨x, hd⟩)
+                        rw [hn] at hy; cases hy) id, hdecAcc⟩
+
+private theorem pinDropInv_children_ae {H0 : LkHeapMap} {R_pin0 R : BitVec 64 → Nat}
+    (hPinBase : LkPinBase H0 R_pin0) (hRge : ∀ q, R_pin0 q ≤ R q) :
+    ∀ {cs : List (BitVec 64)} {H Hq : LkHeapMap} {addrs Q : List (BitVec 64)}
+      {P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop},
+      PinDropInv_ae H0 R H Hq addrs Q cs →
+      LkDecChildrenOomPost LkPersistMap.empty H Q Hq cs P →
+      LkDecChildrenOomPost LkPersistMap.empty H Q Hq cs fun H1 Q1 Hq1 =>
+        P H1 Q1 Hq1 ∧ ∃ addrs1, PinDropInv_ae H0 R H1 Hq1 addrs1 Q1 []
+  | [], _, _, addrs, _, _, hinv, hstep => ⟨hstep, addrs, hinv⟩
+  | _ :: _, _, _, _, _, _, hinv, hstep =>
+    lkDecChildOomPost_mono (pinDropInv_child_ae hPinBase hRge hinv hstep) fun _ _ _ ⟨hp, _, hi⟩ =>
+      pinDropInv_children_ae hPinBase hRge hi hp
+
+private theorem lkWorklistDropOomSafe_conj_pin_ae {H0 : LkHeapMap} {R_pin0 R : BitVec 64 → Nat}
+    {PostH : LkHeapMap → Prop} (hPinBase : LkPinBase H0 R_pin0) (hRge : ∀ q, R_pin0 q ≤ R q) :
+    ∀ {k : Nat} {cur : BitVec 64} {oc : LkHeapObj} {H Hq : LkHeapMap} {addrs Q : List (BitVec 64)},
+      PinDropInv_ae H0 R H Hq addrs Q oc.pay.children →
+      LkWorklistDropOomSafe LkPersistMap.empty PostH k cur oc H Q Hq →
+      LkWorklistDropOomSafe LkPersistMap.empty (fun H' => PostH H' ∧ LkHeapPin H0 H')
+        k cur oc H Q Hq
+  | 0, _, _, _, _, _, _, hinv, hdrop =>
+    lkDecChildrenOomPost_mono (pinDropInv_children_ae hPinBase hRge hinv hdrop)
+      fun _ _ _ ⟨⟨hq, hhq, hP⟩, _, hinv1⟩ => ⟨hq, hhq, hP, hinv1.1⟩
+  | _ + 1, _, _, _, _, _, _, hinv, hdrop =>
+    lkDecChildrenOomPost_mono (pinDropInv_children_ae hPinBase hRge hinv hdrop)
+      fun H1 Q1 Hq1 ⟨hbr, addrs1, hinv1⟩ => by
+      rcases hbr with ⟨hq, hhq, hP⟩ | ⟨Q1', nxt, onxt, hQ1eq, hqnxt, hnext⟩
+      · exact Or.inl ⟨hq, hhq, hP, hinv1.1⟩
+      · refine Or.inr ⟨Q1', nxt, onxt, hQ1eq, hqnxt, ?_⟩
+        obtain ⟨hPin1, hqnd1, hdomQ1, hdisj1, hacc1⟩ := hinv1
+        subst hQ1eq
+        have hqndSplit : Q1'.Nodup ∧ nxt ∉ Q1' := by
+          rw [List.nodup_append] at hqnd1
+          exact ⟨hqnd1.1, fun hm => hqnd1.2.2 nxt hm nxt List.mem_cons_self rfl⟩
+        have hqPopEq : ∀ p, lkQChildCnt_ae Hq1 (Q1' ++ [nxt]) p =
+            onxt.pay.children.count p + lkQChildCnt_ae (Hq1.erase nxt) Q1' p := fun p => by
+          rw [lkQChildCnt_append_ae]
+          have h1 := lkQChildCnt_congr_ae (Hq1 := Hq1) (Hq2 := Hq1.erase nxt) Q1' p fun q hq => by
+            simp [LkHeapMap.erase, show q ≠ nxt from fun h => hqndSplit.2 (h ▸ hq)]
+          rw [h1]; dsimp only [lkQChildCnt_ae]; rw [hqnxt]; dsimp only; omega
+        have hinvNext : PinDropInv_ae H0 R H1 (Hq1.erase nxt) addrs1 Q1' onxt.pay.children := by
+          refine ⟨hPin1, hqndSplit.1, fun q => ?_, fun p => ?_,
+            ⟨hacc1.1, hacc1.2.1, fun p o ho => ?_⟩⟩
+          · by_cases hqn : q = nxt
+            · subst hqn; exact ⟨fun ⟨_, h⟩ => by simp [LkHeapMap.erase] at h,
+                fun hm => absurd hm hqndSplit.2⟩
+            · simp only [LkHeapMap.erase, hqn, ↓reduceIte]
+              have h0 := hdomQ1 q
+              simp only [List.mem_append, List.mem_singleton, hqn, or_false] at h0; exact h0
+          · by_cases hpn : p = nxt
+            · subst hpn; exact Or.inr (by simp [LkHeapMap.erase])
+            · simp only [LkHeapMap.erase, hpn, ↓reduceIte]; exact hdisj1 p
+          · rcases hacc1.2.2 p o ho with hsk | ⟨hb, hpos, hub⟩
+            · exact Or.inl hsk
+            · right; simp only [List.count_nil, Nat.add_zero] at hb; rw [hqPopEq p] at hb
+              dsimp only at hb ⊢; omega
+        exact lkWorklistDropOomSafe_conj_pin_ae hPinBase hRge hinvNext hnext
+
+public section
+
+/-- Pinned unconditional OOM-safe `lk_dec` step on `LkAlgRcState M H (rcAdd1 R o)` +
+`LkTwoZoneExtInv`: preserves BOTH `LkHeapPin H0 H'` (hence `H0 ⊆_heap H'` unconditionally!) AND
+`LkHeapLeOn (HeapReach H (rcSupp R)) H H'` whenever `R_pin0 ≤ R`! -/
+theorem lkAlgRc_dec_pin {M : Nat} {rt o : BitVec 64} {H0 H : LkHeapMap}
+    {R_pin0 R : BitVec 64 → Nat} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i32]} {X : XPost}
     (hFr : LkExtFramed ext F)
+    (hPinBase : LkPinBase H0 R_pin0) (hPin : LkHeapPin H0 H) (hRge : ∀ q, R_pin0 q ≤ R q)
     (hSt : LkAlgRcState M H (rcAdd1 R o))
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
-    (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (hQ : ∀ r H' m', LkHeapPin H0 H' → LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
       LkAlgRcState M H' R →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m') :
     lkDecExtCoreSpec (rt, o, ()) m Q X := by
@@ -559,7 +952,7 @@ theorem lkAlgRc_dec {M : Nat} {rt o : BitVec 64} {H : LkHeapMap} {R : BitVec 64 
         · rw [(hwf o eo ho).2] at hsc; cases hsc
     refine lkTwoZoneExt_dec_nonfree_step hFr hm hnf fun m' hm' => ?_
     rw [hEq] at hm'
-    exact hQ 0#32 H m' (LkHeapLeOn.refl _ H)
+    exact hQ 0#32 H m' hPin (LkHeapLeOn.refl _ H)
       ⟨hwf, hnd, htc, hmpz, hmpzB, hcs, lkRcInv_weaken_R (rc_le_add1 R o) hrc, hR0live⟩ hm'
   · have hoLive : LkLiveObjAtH H o := hRlive o (rcAdd1_self_pos R o)
     obtain ⟨eo, heo⟩ : ∃ eo, H o = some eo := by
@@ -569,8 +962,28 @@ theorem lkAlgRc_dec {M : Nat} {rt o : BitVec 64} {H : LkHeapMap} {R : BitVec 64 
       · exact h
     obtain ⟨addrs, hacc⟩ := hrc
     by_cases hlast : lkRcIsLastRef eo.hdr.rc = true
-    · have hdrop := lkRcAcc_drop_oom_safe hwf hnd hacc heo hlast
-      refine lkTwoZoneExt_dec_free_step hFr hm heo hlast hdrop fun H' m' hPost hm' => ?_
+    · have hdrop0 := lkRcAcc_drop_oom_safe hwf hnd hacc heo hlast
+      have hoNone0 : H0 o = none := lkHeapPin_erase_none_ae hPinBase hPin hacc heo hlast
+        (by have := hRge o; unfold rcAdd1; rw [ite_eq_left rfl]; omega)
+      have hoMem : o ∈ addrs := (hacc.2.1 o).mp ⟨eo, heo⟩
+      have hpinInv0 : PinDropInv_ae H0 R (H.erase o) LkHeapMap.empty (addrs.erase o) []
+          eo.pay.children := by
+        refine ⟨lkHeapPin_erase_of_none_ae hPin hoNone0, List.nodup_nil,
+          fun q => ⟨(fun ⟨_, h⟩ => by cases h), (fun hm => by cases hm)⟩, fun _ => Or.inr rfl,
+          ⟨List.Nodup.erase o hacc.1, fun p => ?_, fun p op hp => ?_⟩⟩
+        · by_cases hpo : p = o
+          · subst hpo; exact ⟨fun ⟨_, h⟩ => by simp [LkHeapMap.erase] at h,
+              fun hm => absurd hm (List.Nodup.not_mem_erase hacc.1)⟩
+          · simp only [LkHeapMap.erase, hpo, ↓reduceIte, List.mem_erase_of_ne hpo]; exact hacc.2.1 p
+        · have hpo : p ≠ o := fun h => by subst h; simp [LkHeapMap.erase] at hp
+          simp only [LkHeapMap.erase, hpo, ↓reduceIte] at hp
+          have hindEq := lkInDeg_erase_eq_ae heo p hacc.1 hoMem
+          rcases hacc.2.2 p op hp with hsk | ⟨hb, hpos, hub⟩
+          · exact Or.inl hsk
+          · right; unfold rcAdd1 at hb; rw [ite_eq_right hpo, Nat.add_zero] at hb
+            dsimp only [lkQChildCnt_ae]; omega
+      have hdrop := lkWorklistDropOomSafe_conj_pin_ae hPinBase hRge hpinInv0 hdrop0
+      refine lkTwoZoneExt_dec_free_step hFr hm heo hlast hdrop fun H' m' ⟨hPost, hPin'⟩ hm' => ?_
       obtain ⟨hwf', hnd', hrc', hsub', hleR⟩ := hPost
       have hRlive' : ∀ p, rcSupp R p → LkLiveObjAtH H' p := fun p hp =>
         (hR0live p hp).elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oq, hoq⟩ =>
@@ -586,7 +999,7 @@ theorem lkAlgRc_dec {M : Nat} {rt o : BitVec 64} {H : LkHeapMap} {R : BitVec 64 
       have hcs' : ∀ p o', H' p = some o' → LkObjCsSzWf o' := fun p o' hp' objs sc hpay => by
         obtain ⟨o0, ho0, hpe, _, _, hcse, hcape⟩ := hsub' p o' hp'
         rw [hcse, hcape]; exact hcs p o0 ho0 objs sc (hpe ▸ hpay)
-      exact hQ 1#32 H' m' hleR ⟨hwf', hnd', htc', hmpz', hmpzB', hcs', hrc', hRlive'⟩ hm'
+      exact hQ 1#32 H' m' hPin' hleR ⟨hwf', hnd', htc', hmpz', hmpzB', hcs', hrc', hRlive'⟩ hm'
     · have hnf : lkRcIsLastRef eo.hdr.rc = false := Bool.eq_false_iff.mpr hlast
       have hle := lkHeapLe_of_decSharedAt H o
       have hup : ∀ q, LkLiveObjAtH H q → LkLiveObjAtH (H.decSharedAt o) q := fun q hq =>
@@ -594,9 +1007,23 @@ theorem lkAlgRc_dec {M : Nat} {rt o : BitVec 64} {H : LkHeapMap} {R : BitVec 64 
           let ⟨oq', hoq', _⟩ := hle q oq trivial hoq; Or.inr (Or.inr ⟨oq', hoq'⟩)
       have hPres := lkHeap_decSharedAt_preserve_ae o hwf hnd htc hmpz hmpzB hcs
       refine lkTwoZoneExt_dec_nonfree_step hFr hm (Or.inr (Or.inr ⟨eo, heo, hnf⟩)) fun m' hm' => ?_
-      exact hQ 0#32 (H.decSharedAt o) m' hle.to_on
+      exact hQ 0#32 (H.decSharedAt o) m' (lkHeapPin_decSharedAt o hPin) hle.to_on
         ⟨hPres.1, hPres.2.1, hPres.2.2.1, hPres.2.2.2.1, hPres.2.2.2.2.1, hPres.2.2.2.2.2,
           ⟨addrs, lkRcAcc_dec_shared hacc heo hnf⟩, fun q hq => hup q (hR0live q hq)⟩ hm'
+
+/-- Unconditional OOM-safe `lk_dec` step on `LkAlgRcState M H (rcAdd1 R o)` + `LkTwoZoneExtInv`
+via `lkDecExtCoreSpec` (`0` `LkDecDropSafe`, `0` `delCap`!). -/
+theorem lkAlgRc_dec {M : Nat} {rt o : BitVec 64} {H : LkHeapMap} {R : BitVec 64 → Nat}
+    {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {X : XPost}
+    (hFr : LkExtFramed ext F)
+    (hSt : LkAlgRcState M H (rcAdd1 R o))
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
+    (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      LkAlgRcState M H' R →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m') :
+    lkDecExtCoreSpec (rt, o, ()) m Q X :=
+  lkAlgRc_dec_pin hFr lkPinBase_empty (lkHeapPin_empty H) (fun _ => Nat.zero_le _) hSt hm
+    fun r H' m' _ hle hSt' hm' => hQ r H' m' hle hSt' hm'
 
 /-- Split `MultiHeapInv rt regs live ⋆ Eq mR` out of `LkTwoZoneExtInv rt H .empty ext ⋆ F` for
 read-only `MultiHeap`-allocating Core specs (`lk_level_is_never_zero`, `lk_level_eq`,
@@ -1918,11 +2345,23 @@ end
 #assert_std3 lkRcInv_add_scalar
 #assert_std3 lkRcInv_sub_scalar
 #assert_std3 lkAlgRcState_mono_M
+#assert_std3 lkAlgRcState_weaken_R
+#assert_std3 LkHeapPin
+#assert_std3 LkPinBase
+#assert_std3 lkHeapPin_refl
+#assert_std3 lkHeapPin_trans
+#assert_std3 lkHeapPin_empty
+#assert_std3 lkPinBase_empty
+#assert_std3 lkHeapPin_incAtN
+#assert_std3 lkHeapPin_insert_fresh
+#assert_std3 lkHeapPin_decSharedAt
+#assert_std3 lkPinBase_of_algRc
 #assert_std3 lkAlgRcState_add_scalar
 #assert_std3 lkRcAcc_alloc_steal_list
 #assert_std3 lkRcAcc_alloc_steal3
 #assert_std3 lkRcAcc_alloc_steal4
 #assert_std3 lkAlgRc_inc
+#assert_std3 lkAlgRc_dec_pin
 #assert_std3 lkAlgRc_dec
 #assert_std3 lkAlgRc_split_multiHeap
 #assert_std3 lkAlgRc_insert_fresh_steal
