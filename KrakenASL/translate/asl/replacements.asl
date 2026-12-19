@@ -51,8 +51,9 @@ end;
 // own abort path. Of the checks dropped, some are excluded by `Inv`
 // (translation, tagging); memory type, permissions and watchpoints are not
 // (limits: GAPS.md, GAP-10 and GAP-13). MTE tag checks are excluded by `Inv` too, enforced by
-// `KrakenTagCheck` below. Alignment is checked by the caller, `Mem`, which
-// is kept.
+// `KrakenTagCheck` below. Top-byte-ignore is not modelled: an address that
+// is not user space is refused by `KrakenAddrCheck` below. Alignment is
+// checked by the caller, `Mem`, which is kept.
 accessor AArch64_MemSingle{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64),
                                                                     accdesc : AccessDescriptor,
                                                                     aligned : boolean
@@ -60,12 +61,14 @@ accessor AArch64_MemSingle{size : integer{8, 16, 32, 64, 128, 256}}(address : bi
 begin
     getter
         KrakenTagCheck(accdesc, TRUE);
+        KrakenAddrCheck(address);
         KrakenMemCheck(address, size DIV 8, accdesc);
         return KrakenMemRead{size}(address);
     end;
 
     setter
         KrakenTagCheck(accdesc, FALSE);
+        KrakenAddrCheck(address);
         KrakenMemCheck(address, size DIV 8, accdesc);
         KrakenMemWrite{size}(address, value);
     end;
@@ -81,6 +84,30 @@ end;
 func KrakenTagCheck(accdesc : AccessDescriptor, read : boolean)
 begin
     if accdesc.tagchecked && AArch64_EffectiveTCF(accdesc.el, read) != TCFType_Ignore then
+        unreachable;
+    end;
+end;
+
+// Refuses an access through an address that is not user space (`Low` in
+// Statement.lean: bits 63 to 55 zero). Kraken's flat memory has no
+// top-byte-ignore, so an access through a tagged or kernel address is
+// outside the model: rather than claim a translation fault where a
+// processor with top-byte-ignore on succeeds, it is a model failure, so
+// every theorem must show it is not reached. Under `Rel.memLow` (every
+// mapped byte is `Low`) an access Kraken lets succeed is to mapped, hence
+// `Low`, bytes, so it passes. Checking the first byte of each call
+// suffices: no single call here wraps past 2^64 from a `Low` address, and
+// a byte of it at 2^55 or above is unmapped under `Rel.memLow`, so the
+// call takes the translation fault below, as a processor faults on an
+// address beyond the user address range (possibly with another fault
+// status). Where the caller `Mem` splits an access (the second element of
+// a pair, or the bytes of a misaligned access), a later call whose own
+// address is at or above 2^55 is instead a model failure here. Both cases
+// are harmless: Kraken faults on such an access (the bytes are unmapped
+// under `Rel.memLow`), so no theorem claims anything of it.
+func KrakenAddrCheck(address : bits(64))
+begin
+    if !IsZero(address[63:55]) then
         unreachable;
     end;
 end;

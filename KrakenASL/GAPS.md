@@ -21,17 +21,22 @@ clause of `Inv` or a limit of `step`.
     spec leaves a `Low` target unchanged with top-byte-ignore on or off, so nothing more is assumed.
     The condition also covers falling through to `p.upper`. Nothing is claimed about an execution
     that continues at a tagged or kernel address.
-  - **Data: no hypothesis yet.** Translation is outside the slice: the replacement of the spec's
-    memory access looks a byte up by its full 64-bit address. So it is faithful for Kraken's `dmem`
-    only if `dmem` holds only untagged user-space (`Low`) addresses; that is trusted (`TRUST.md`).
-    Then an access through a tagged data pointer (HWASan, MTE heap tags) finds the address outside
-    `dmem` and faults, in Kraken and in the model, where the processor succeeds: Kraken is
-    imprecise there, not unsound. The hardware harness observes this (`translate/hw-diff.py`,
-    category `known #399 (tagged data)`): loads and stores through a base register tagged with
-    0x5A complete under QEMU as for the untagged address, the tag kept in the register, while
-    Kraken faults; the run fails if that changes. If `dmem` held a tagged alias of an address,
-    Kraken would treat the two as distinct bytes, which is unsound with respect to such a processor. No proof uses the
-    condition today; a later statement change is to make it a hypothesis that one does.
+  - **Data: the hypothesis `MemLow`, and a model failure.** Translation is outside the slice: the
+    replacement of the spec's memory access looks a byte up by its full 64-bit address, as Kraken
+    does. That is faithful because `Rel` requires every byte of Kraken's `dmem` to be at a `Low`
+    address (`Rel.memLow`, `MemLow`), so `dmem` holds no tagged alias of a byte (which Kraken would
+    treat as a distinct byte, unsound with respect to a processor with top-byte-ignore on); both
+    theorems assume it and soundness re-establishes it. An access through a tagged data pointer
+    (HWASan, MTE heap tags) or a kernel address is outside the model: the replacement's
+    `KrakenAddrCheck` makes it a model failure rather than the translation fault the processor
+    would not take. Kraken faults there (the address is not mapped), so Kraken is imprecise and the
+    theorems are silent: soundness holds vacuously, and completeness's hypothesis fails. The
+    hardware harness observes this (`translate/hw-diff.py`, category `known #399 (tagged data)`):
+    loads and stores through a base register tagged with 0x5A complete under QEMU as for the
+    untagged address, the tag kept in the register, while Kraken faults and the model fails; the
+    run fails if that changes. An access starting at a `Low` address but reaching 2^55 meets an
+    unmapped byte and takes a translation fault in Kraken and the model, as the processor faults
+    beyond the user address range.
 - **GAP-3 Profiling and branch records.** `Inv.noSpe` (`NoSpe`), `Inv.noBrbe` (`NoBrbe`): SPE and
   BRBE may be implemented, but are not enabled at EL0: the spec's `StatisticalProfilingEnabled` and
   `BranchRecordAllowed` for EL0 are false. Their effects (records written to memory or system
@@ -104,8 +109,9 @@ clause of `Inv` or a limit of `step`.
   Excluded by `Inv`: translation regimes other than AArch64's (GAP-2), alignment faults (GAP-9; the
   caller `Mem`, which checks alignment, is kept), profiling (GAP-3), and MTE tag-check faults
   (below). Address tagging is not excluded: a branch is covered by the `Low` condition of the
-  theorems, and a data address by the trusted condition that `dmem` holds only `Low` addresses
-  (GAP-2). The memory type is not a clause of `Inv` either: it is a limit (GAP-10).
+  theorems, and a data address by the hypothesis that `dmem` holds only `Low` addresses
+  (`Rel.memLow`) with the replacement's `KrakenAddrCheck`, which makes an access through any other
+  address a model failure (GAP-2). The memory type is not a clause of `Inv` either: it is a limit (GAP-10).
 
   **MTE tag-check faults: excluded by `Inv.noTagCheck`, enforced by the replacement's check.**
   `NoTagCheckFaults` says the `TCF0` field of EL0's system control register selects no tag-check

@@ -65,10 +65,12 @@ of the model itself (a failed assertion, a function cut from the model) satisfie
 
 The two theorems above unfold these definitions, which the rest of the file gives in order:
 
-- `Low`: a user-space address, at which an execution continues.
+- `Low`: a user-space address, at which an execution continues; `MemLow`: a memory all of whose
+  bytes are at such addresses.
 - `Inv`: the environment (a user process in AArch64 state, and those assumptions of `GAPS.md` that
   are clauses of `Inv`; the gaps that are not are listed in "What is and is not claimed").
-- `Rel`: Kraken's state is the registers, flags, PC and memory of the spec's state.
+- `Rel`: Kraken's state is the registers, flags, PC and memory of the spec's state, and Kraken's
+  memory is in user space (`MemLow`).
 - `StackOK`: completeness's one extra hypothesis (see "Alignment" below).
 - `SoundFor`, `CompleteFor`: the two statements for one encoding; `SoundWrtASL`, `CompleteWrtASL`:
   for every encoding and placement; `MatchesASL i`: both (completeness unless `imprecise i`).
@@ -121,8 +123,9 @@ each.
 - **The spec is modified, and some limits are not clauses of `Inv`.** "The spec" above is Arm's ASL
   with hand-written replacements (`translate/asl/replacements.asl`, listed in `TRUST.md`): memory is
   Kraken's flat byte map (the replacement of `AArch64_MemSingle`: no address translation, a byte
-  looked up by its full 64-bit address, an address Kraken does not map faults, and the replacement
-  raises no other fault); the exception entry is replaced, so an exception ends the run without its
+  looked up by its full 64-bit address, an access through an address that is not `Low` is a model
+  failure, an address Kraken does not map faults, and the replacement raises no other fault); the
+  exception entry is replaced, so an exception ends the run without its
   routing or delivery being modelled; and there is no instruction fetch and no top-level loop
   (`Step.lean`). Some of what this leaves out is excluded by `Inv`; the following is not, and limits
   what the theorems say about a real processor (`GAPS.md`):
@@ -137,14 +140,20 @@ each.
   - other agents writing memory (GAP-14): memory changes only through the instruction being run;
     another thread or core, DMA, or the kernel writing a shared mapping is outside the model.
 - **User space.** Nothing is claimed about an execution that continues outside user space (`Low`),
-  in particular after a branch to a tagged target. Data addresses carry no such hypothesis yet. The
-  replacement of the spec's memory access looks a byte up by its full 64-bit address, so it is
-  faithful for Kraken's `dmem` only if `dmem` holds only untagged user-space (`Low`) addresses,
-  which is trusted (`TRUST.md`). Then an access through a tagged pointer faults in Kraken and in
-  the model where hardware with top-byte-ignore succeeds: Kraken is imprecise there, not unsound.
-  If `dmem` held a tagged alias of an address, Kraken would treat the two as distinct bytes, which
-  is unsound with respect to such hardware. A later statement change is to make the condition a
-  hypothesis the proofs use (`GAPS.md`, GAP-2).
+  in particular after a branch to a tagged target, nor about a load or store through an address
+  that is not `Low` (a tagged or kernel address). Kraken's memory has no top-byte-ignore: it looks
+  a byte up by its full 64-bit address, and so does the replacement of the spec's memory access.
+  So `Rel` requires every byte of Kraken's `dmem` to be at a `Low` address (`MemLow`): `dmem` holds
+  no tagged alias of a byte, which Kraken would treat as a distinct byte (unsound with respect to
+  hardware with top-byte-ignore on). And where such hardware succeeds through a tagged address,
+  the model does not invent a fault: the replacement makes the access a model failure
+  (`KrakenAddrCheck`), so it meets no theorem's conclusion. Kraken faults there (by `MemLow` the
+  address is not mapped), so soundness holds; completeness says nothing, as its hypothesis about
+  the spec fails. Kraken is imprecise there, and the theorems are silent (`GAPS.md`, GAP-2).
+  `MemLow` is thus an obligation on Kraken's users too: Kraken places no constraint on `dmem`, so
+  a verified program's memory preconditions must be at untagged user-space addresses, and programs
+  that use tagged data pointers (HWASan, MTE heap tagging) are outside what can be verified today
+  (Kraken issue #399).
 
 ## Alignment: two assumptions about how the OS configures the processor
 
@@ -188,6 +197,24 @@ def bits64 (v : BitVec 64) : Asl.Bits := ⟨64, v⟩
 branch's next PC (`AArch64_BranchAddr`) leaves such an address unchanged whether top-byte-ignore is
 on or off. Linux user addresses are below 2^52. -/
 def Low (a : BitVec 64) : Prop := a.toNat < 2 ^ 55
+
+/-- **Assumption: Kraken's data memory is in user space.** Every byte `m` maps is at a `Low`
+address, so its top 9 bits are zero: `m` holds no address with a tag in its top byte and no kernel
+address. Kraken's memory, and the replacement of the spec's memory access, look a byte up by its
+full 64-bit address, with no top-byte-ignore; under this an address and a tagged alias of it are
+never two distinct mapped bytes. A real process's memory map meets it (Linux user addresses are
+below 2^52). It is a field of `Rel` (`Rel.memLow`), so both theorems assume it of the state before
+the instruction and soundness re-establishes it after (`GAPS.md`, GAP-2).
+
+It is also an **obligation on Kraken's users**, not only a fact about the environment: Kraken
+itself places no constraint on `dmem`, so a program verified with Kraken must state its memory
+preconditions at untagged user-space addresses for these theorems to apply. Programs that use
+tagged data pointers (HWASan, MTE heap tagging) are outside what can be verified today (Kraken issue
+#399, which covers the data side too). The bound is 2^55, not 2^56, to reuse the branch side's
+`Low` and to exclude the kernel half of the address space as well; addresses in [2^52, 2^55), which
+no real process maps, are allowed, like the other limits of a model without translation
+(`GAPS.md`, GAP-13). -/
+def MemLow (m : DataMem) : Prop := ∀ a, a ∈ m → Low a
 
 /-! ## The environment a Kraken program runs in
 
@@ -412,10 +439,15 @@ structure Rel (st : MachineState) (σ : St) : Prop where
   /-- Kraken's data memory is the spec's memory: the bytes Kraken maps, at their virtual addresses
   (the replacement of `AArch64_MemSingle` reads and writes this map; an address not in it takes a
   translation fault). It records no permissions: a mapped byte can be read and written, even where
-  the processor would fault on a write (`GAPS.md`, GAP-13). Addresses are full 64-bit values, so
-  this is faithful only if `dmem` holds only untagged user-space (`Low`) addresses, which is
-  trusted (`TRUST.md`, `GAPS.md` GAP-2). -/
+  the processor would fault on a write (`GAPS.md`, GAP-13). Addresses are full 64-bit values, which
+  is faithful because they are untagged user-space addresses (`memLow`). -/
   mem : σ.mem = st.data.dmem
+  /-- Kraken's data memory is in user space (`MemLow`): no byte is at a tagged or kernel address,
+  where hardware with top-byte-ignore would read an untagged byte (`GAPS.md`, GAP-2). The
+  replacement of the spec's memory access makes an access through an address that is not `Low` a
+  model failure (`KrakenAddrCheck`), so under this field an access that Kraken lets succeed, which
+  is to mapped bytes, never reaches that failure. -/
+  memLow : MemLow st.data.dmem
 
 /-! ## Decoding
 
@@ -604,22 +636,26 @@ an `i`. Proved in `Proofs/Headline.lean` (`scope_encoded`). -/
 def ScopeEncoded : Prop :=
   ∀ (i : Instr) (val : ConstExpr → Int64), encode i val ≠ [] ↔ (i.inScope && i.isEncodable val) = true
 
-/-- The hypotheses about states can be met: for every Kraken state and every 4-byte placement there
-is a spec state meeting every hypothesis of `SoundFor` and `CompleteFor` (`CompleteSetting` includes
-`Setting`), even where SP is misaligned: the witness checks stack alignment, as Linux does.
-Proved in `Proofs/Headline.lean` (`witness_ok`). -/
+/-- The hypotheses about states can be met: for every Kraken state whose memory is in user space
+(`MemLow`, which `Rel` requires) and every 4-byte placement there is a spec state meeting every
+hypothesis of `SoundFor` and `CompleteFor` (`CompleteSetting` includes `Setting`), even where SP is
+misaligned: the witness checks stack alignment, as Linux does. Proved in `Proofs/Headline.lean`
+(`witness_ok`). -/
 def Satisfiable : Prop :=
-  ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, CompleteSetting s p σ
+  ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
+    ∃ σ, CompleteSetting s p σ
 
 /-- The hypotheses can also be met with top-byte-ignore on, as on Linux: the spec state of
-`Satisfiable` can be one whose `AddrTop` is 55 for every user-space address (bit 55 clear),
-instruction or data, with `TCR_EL1.TBI0` set as Linux sets it. So allowing top-byte-ignore
+`Satisfiable` (for a Kraken state whose memory is in user space, `MemLow`) can be one whose
+`AddrTop` is 55 for every user-space address (bit 55 clear), instruction or data, with
+`TCR_EL1.TBI0` set as Linux sets it. So allowing top-byte-ignore
 (`AddrTopOK`) does not leave the theorems vacuous for such processors. Proved in
 `Proofs/Headline.lean` (`witness_tbi_ok`). -/
 def SatisfiableTBI : Prop :=
-  ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, CompleteSetting s p σ ∧
-    ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
-      (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
+  ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
+    ∃ σ, CompleteSetting s p σ ∧
+      ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
+        (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
 
 /-- An Undefined Instruction exception: the spec reports one as an exception whose type is
 `Exception_Uncategorized` (the exception class for instructions the processor does not execute). -/
@@ -630,12 +666,12 @@ def IsUndefined (x : Exn) : Prop :=
 encoding and placement there are a Kraken state and a spec state meeting every hypothesis of
 `SoundFor` and `CompleteFor` from which Kraken runs on to the next instruction (every outcome is a
 normal one, at `p.upper`), while every behaviour of the spec is an Undefined Instruction
-exception. The spec state is the one of `witness_ok` with the
-implementation's choices for these shapes (`Unpredictable_WBOVERLAPLD`, `Unpredictable_WBOVERLAPST`,
-`Unpredictable_LDPOVERLAP`) set to the exception, which the spec's own assertion allows. So no
-theorem can be claimed for them. Proved in `Proofs/Headline.lean` (`unpredictable_justified`, and
-`unpredictable_unsound`: `SoundFor` fails at every user-space placement, where `p.upper` is
-`Low`). -/
+exception. The Kraken state's memory is in user space (`MemLow`, part of `CompleteSetting`). The
+spec state is the one of `witness_ok` with the implementation's choices for these shapes
+(`Unpredictable_WBOVERLAPLD`, `Unpredictable_WBOVERLAPST`, `Unpredictable_LDPOVERLAP`) set to the
+exception, which the spec's own assertion allows. So no theorem can be claimed for them. Proved
+in `Proofs/Headline.lean` (`unpredictable_justified`, and `unpredictable_unsound`: `SoundFor` fails
+at every user-space placement, where `p.upper` is `Low`). -/
 def UnpredictableJustified : Prop :=
   ∀ (i : Instr), i.unpredictable = true → ∀ (_ : Labels) (p : Std.Rco Int64) e,
     e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 →

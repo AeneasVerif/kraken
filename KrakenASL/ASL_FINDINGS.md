@@ -39,7 +39,7 @@ Kraken's AArch64 syntax, printer or semantics.
 | 15 | Mask patterns were lowered with their quotes | ours | Yes (fixed) | Fixed in the lowering |
 | 16 | A constant expression without a label, as a branch or `ADR` target: Kraken reads an address, assemblers an offset; `.` differs too | kraken | Only for syntax Kraken's parser does not produce | In `Instr.excluded` (`ConstExpr.parserForm`); Kraken fix open (Kraken issue: TBD). `check-encodings.py` reports these shapes apart |
 | 17 | herdtools7's bundler writes its output in thread completion order | tool | — | One job, and sorted, in `prepare.py` |
-| 18 | Top-byte-ignore: Kraken's `BR`, `BLR`, `RET` keep a tagged target's tag in the PC; accesses through tagged data pointers fault | kraken | Yes: indirect branches; loads and stores | Open: `Low st.pc` in `SoundFor` and `CompleteFor`; data in the trusted base (GAP-2). Kraken issue #399 |
+| 18 | Top-byte-ignore: Kraken's `BR`, `BLR`, `RET` keep a tagged target's tag in the PC; accesses through tagged data pointers fault | kraken | Yes: indirect branches; loads and stores | Open: `Low st.pc` in `SoundFor` and `CompleteFor`; data: `Rel.memLow` and a model failure (`KrakenAddrCheck`) (GAP-2). Kraken issue #399 |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
 
@@ -341,8 +341,11 @@ Kraken does not model it:
 
 The statement claims nothing for an execution whose next PC is not `Low` (below 2^55), in
 soundness and in completeness (GAP-2); unlike x86-64, where the spec faults at a non-canonical
-branch, Arm's spec carries on, so completeness needs the condition too. Data addresses are in the
-trusted base (`TRUST.md`). Kraken issue #301 is the x86-64 sibling. A fix in Kraken would compute a
+branch, Arm's spec carries on, so completeness needs the condition too. For data, `Rel` requires
+every byte of `dmem` to be at a `Low` address (`Rel.memLow`), so Kraken never holds a tagged alias
+as a distinct byte, and the memory replacement makes an access through an address that is not
+`Low` a model failure (`KrakenAddrCheck`) instead of a fault the processor would not take: there
+Kraken is imprecise and the theorems are silent. Kraken issue #301 is the x86-64 sibling. A fix in Kraken would compute a
 branch's next PC from the target and the top-byte-ignore setting, and look memory up by the
 untagged address. Kraken issue #399.
 

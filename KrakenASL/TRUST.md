@@ -21,25 +21,26 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | --- | --- | --- |
 | `Asl/Runtime.lean` | ASL's values and operations | follows the ASL reference and `aslref`; differential test |
 | `Asl/Env.lean` | the spec's monad; Kraken's memory in place of the spec's | differential test |
-| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory: `AArch64_MemSingle` on Kraken's flat byte map; exception entry, `AArch64_TakeException`; the MPAM label of an access); there is no fetch (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful for addresses whose top 9 bits are zero (`Low`), the only ones in `dmem` (`GAPS.md`, GAP-2) | reviewed; differential test |
+| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory: `AArch64_MemSingle` on Kraken's flat byte map; exception entry, `AArch64_TakeException`; the MPAM label of an access); there is no fetch (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful for addresses whose top 9 bits are zero (`Low`), the only ones in `dmem` by `Rel.memLow`; an access through any other address is a model failure (`KrakenAddrCheck`), which again can only make the theorems claim less (`GAPS.md`, GAP-2) | reviewed; differential test |
 | `translate/extra-roots.txt` | spec functions the replacements call (slice roots that are not classes) | a missing one fails `aslref`'s type-check |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
 | `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
 | `Encode.lean` | the encoder (`encode`), its scope (`Instr.inScope`) and which constants fit (`Instr.isEncodable`): Kraken's instruction to Arm's class and 32-bit word | the proofs force each word to behave as Kraken says the instruction does; `decode_unique` checks the word against every encoding in Arm's XML; `scope_encoded` ties `encode` to the scope; CI compares the words with GNU as and clang on Kraken's own printed text, for every class (`translate/check-encodings.py`, below) |
-| `Statement.lean` | `Low`, `Inv` (with `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `bit`, `bits64`, `Rel`, `Kraken.run`, `Setting`, `SoundFor`, `SoundWrtASL`, `StackAlignChecked`, `StackOK`, `CompleteSetting`, `CompleteFor`, `CompleteWrtASL`, `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`, `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeUnique`, `Satisfiable`, `SatisfiableTBI`, `UnpredictableJustified` (with `IsUndefined`) | the statement; reviewed |
+| `Statement.lean` | `Low`, `MemLow`, `Inv` (with `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `bit`, `bits64`, `Rel`, `Kraken.run`, `Setting`, `SoundFor`, `SoundWrtASL`, `StackAlignChecked`, `StackOK`, `CompleteSetting`, `CompleteFor`, `CompleteWrtASL`, `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`, `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeUnique`, `Satisfiable`, `SatisfiableTBI`, `UnpredictableJustified` (with `IsUndefined`) | the statement; reviewed |
 
 **Memory and tagged addresses.** The memory replacement takes Kraken's `dmem` as the memory the
 process can access, keyed by the full 64-bit address. On Linux top-byte-ignore is on for EL0, so
 the processor ignores an address's top byte and an address and its tagged alias are the same byte.
 The replacement is faithful for Kraken's `dmem` only if `dmem` holds only untagged user-space
 (`Low`, below 2^55) addresses, as a real process's memory map does (user addresses are below
-2^52). That condition is trusted, not a hypothesis of the theorems. Under it, an access through a
-tagged data pointer faults in Kraken and in the model where the processor succeeds: the theorems
-then claim less (Kraken is imprecise), never something false. If `dmem` held a tagged alias of an
-address, Kraken would treat the two as distinct bytes and could prove that a store to one leaves
-the other unchanged, which is false on such a processor (unsound). A later statement change is to
-make the condition a hypothesis the proofs use. Branches need no
-trust: the statement's `Low` condition covers them (`GAPS.md`, GAP-2).
+2^52). That condition is not trusted: it is a hypothesis of the theorems (`MemLow`, the field
+`Rel.memLow`), which soundness re-establishes after the instruction. Without it Kraken could hold a
+tagged alias of an address as a distinct byte and prove that a store to one leaves the other
+unchanged, which is false on such a processor. For an access through a tagged (or kernel) address
+the replacement does not claim the translation fault Kraken takes, where the processor succeeds:
+`KrakenAddrCheck` makes it a model failure, so the theorems are silent there (Kraken is
+imprecise), never wrong. Branches need no trust either: the statement's `Low` condition covers
+them (`GAPS.md`, GAP-2).
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
 instruction: the class is the encoder's; the word is checked against the class's encodings (a
