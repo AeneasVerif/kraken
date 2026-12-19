@@ -1436,6 +1436,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundRun
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpBeta
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpCache
