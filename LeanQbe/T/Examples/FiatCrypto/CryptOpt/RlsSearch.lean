@@ -116,6 +116,8 @@ mutual
 def collectTailLvls {rs : List Ty} (totD extra : Nat) : TFlat rs → List Nat
   | .let_ (ts := ts) op k =>
     collectTailArgsLvls totD extra op.args ++ collectTailLvls totD (extra + ts.length) k
+  | .roAddr _ k => collectTailLvls totD (extra + 1) k
+  | .fnAddr _ k => collectTailLvls totD (extra + 1) k
   | .load _ a k =>
     collectTailArgLvls totD extra a ++ collectTailLvls totD (extra + 1) k
   | .store v a k =>
@@ -123,6 +125,14 @@ def collectTailLvls {rs : List Ty} (totD extra : Nat) : TFlat rs → List Nat
       collectTailLvls totD extra k
   | .call _ bs args k _ =>
     collectTailArgsLvls totD extra args ++ collectTailLvls totD (extra + bs.length) k
+  | .callTable _ bs idx args k =>
+    collectTailArgLvls totD extra idx ++ collectTailArgsLvls totD extra args ++
+      collectTailLvls totD (extra + bs.length) k
+  | .callInd fn bs args k =>
+    collectTailArgLvls totD extra fn ++ collectTailArgsLvls totD extra args ++
+      collectTailLvls totD (extra + bs.length) k
+  | .stackalloc _ _ ts body k =>
+    collectTailLvls totD (extra + 1) body ++ collectTailLvls totD (extra + ts.length) k
   | .jnz c t e =>
     collectTailArgLvls totD extra c ++ collectTailLvls totD extra t ++
       collectTailLvls totD extra e

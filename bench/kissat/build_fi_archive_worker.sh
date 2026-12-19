@@ -923,7 +923,7 @@ LEAN_EXPORT size_t lean_usize_of_big_nat(b_lean_obj_arg a) {
   return (size_t)fi_compat_unbox_u128(a);
 }
 
-LEAN_EXPORT lean_obj_res lean_nat_shiftl(b_lean_obj_arg a1, b_lean_obj_arg a2) {
+LEAN_EXPORT lean_obj_res lean_nat_big_shiftl(b_lean_obj_arg a1, b_lean_obj_arg a2) {
   __extension__ unsigned __int128 v1 = fi_compat_unbox_u128(a1);
   if (v1 == 0u) return lean_box(0u);
   __extension__ unsigned __int128 sh = fi_compat_unbox_u128(a2);
@@ -1051,7 +1051,8 @@ for arch in arches:
     c99_strict_flags = [
         *worker_rt_tfl, *arm_fl,
         "-std=c99", "-O3", "-DNDEBUG", "-DLEAN_EXPORTING",
-        "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument",
+        "-Wall", "-Wextra", "-Werror", "-Wno-unknown-warning-option",
+        "-Wno-gcc-install-dir-libstdcxx", "-Wno-unused-command-line-argument",
         "-ffunction-sections", "-fdata-sections", "-fPIC",
         "-I", str(tc_dir / "include"),
         "-I", str(lzma_inc),

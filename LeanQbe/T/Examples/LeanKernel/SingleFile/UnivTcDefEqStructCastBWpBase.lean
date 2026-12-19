@@ -604,6 +604,159 @@ theorem freshOwnedBagH_push_fresh {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 
         · exact hSsub x (hhs x (List.mem_append_right _ h5))) hcurSafe'
       simpa [List.append_assoc] using hnext
 
+/-- Arbitrary-position lctx scope-extension handle swap (`cur ↦ cur'` inside `LkHandlesSafe`):
+generalizes `LkLctxScopeExtH` from head to any position `hs1 ++ cur :: hs2`, matching real C0
+`lk_lctx_mk_cdecl_fresh` allocating a fresh `rc = 1` cons-node `cur'` pointing to `cur` outside
+`S'`. -/
+@[expose] def LkLctxScopeExtPosH (H' : LkHeapMap) (S' : BitVec 64 → Prop)
+    (cur cur' : BitVec 64) : Prop :=
+  ∀ (S0 : BitVec 64 → Prop) (hs1 hs2 : List (BitVec 64)),
+    (∀ p, S0 p → S' p) → (∀ x ∈ hs1 ++ hs2, S' x) →
+    LkHandlesSafe H' S0 (hs1 ++ cur :: hs2) →
+    LkHandlesSafe H' S0 (hs1 ++ cur' :: hs2)
+
+theorem freshOwnedBagH_push_lctx {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 → Prop}
+    {rest : List (BitVec 64)} {cur fv cur' : BitVec 64}
+    (hSsub : ∀ p, S p → S' p) (hownS : ∀ x ∈ cur :: rest, S' x)
+    (hbag : FreshOwnedBagH H0 Hcur S (cur :: rest))
+    (hfr : FreshOwnedH Hcur Hnext S' fv)
+    (hfresh : cur' = cur ∨ ¬ HeapReach Hnext (fun p => S' p ∨ p = fv) cur')
+    (hExt : LkLctxScopeExtPosH Hnext (HeapReach Hnext (fun p => S' p ∨ p = fv)) cur cur') :
+    FreshOwnedBagH H0 Hnext S (fv :: cur' :: rest) := by
+  have hbag1 : FreshOwnedBagH H0 Hnext S (fv :: cur :: rest) :=
+    freshOwnedBagH_push_fresh hSsub hownS hbag hfr
+  rcases hfresh with rfl | hNotR
+  · exact hbag1
+  · let Sr := HeapReach Hnext (fun p => S' p ∨ p = fv)
+    have hSubSr : ∀ p, S' p → Sr p := fun _ hp => TwoZoneReach.root (Or.inl hp)
+    have hFvSr : Sr fv := TwoZoneReach.root (Or.inr rfl)
+    have hNeFv : cur' ≠ fv := fun h => by subst h; exact hNotR hFvSr
+    have hNotRest : cur' ∉ rest := fun h =>
+      hNotR (hSubSr cur' (hownS cur' (List.mem_cons_of_mem cur h)))
+    have hCntRest : rest.count cur' = 0 := List.count_eq_zero.mpr hNotRest
+    refine ⟨hbag1.1, fun pre mid hsub S0 hs1 hs2 hfp0 hS0 hhs hSafe => ?_⟩
+    have hS0r : ∀ p, S0 p → Sr p := fun p hp => hSubSr p (hSsub p (hS0 p hp))
+    have hhsR : ∀ x ∈ hs1 ++ hs2, Sr x := fun x hx => hSubSr x (hSsub x (hhs x hx))
+    have hInBagSr : ∀ x ∈ fv :: rest, Sr x := fun x hx => by
+      rcases List.mem_cons.mp hx with rfl | hr
+      · exact hFvSr
+      · exact hSubSr x (hownS x (List.mem_cons_of_mem cur hr))
+    by_cases h0 : (pre ++ mid).count cur' = 0
+    · have hsubO : ListBagSub (pre ++ mid) (fv :: cur :: rest) := fun x => by
+        have hx := hsub x
+        by_cases hxc : x = cur'
+        · subst hxc; omega
+        · have hne1 : (cur' == x) = false := beq_false_of_ne (Ne.symm hxc)
+          simp only [List.count_cons, hne1, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hx ⊢
+          omega
+      exact hbag1.2 pre mid hsubO S0 hs1 hs2 hfp0 hS0 hhs hSafe
+    · have hle1 : (pre ++ mid).count cur' ≤ 1 := by
+        have hx := hsub cur'
+        have hneF : (fv == cur') = false := beq_false_of_ne (Ne.symm hNeFv)
+        simp only [List.count_cons, hneF, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte,
+          hCntRest] at hx
+        omega
+      have hpos : 0 < pre.count cur' ∨ 0 < mid.count cur' := by
+        rw [List.count_append] at h0; omega
+      rcases hpos with hprePos | hmidPos
+      · obtain ⟨a, b, rfl, hcnt⟩ := list_count_split_cb hprePos
+        have hNoCur' : ∀ x ∈ a ++ b ++ mid, x ≠ cur' := fun x hx hEq => by
+          rw [hEq] at hx
+          have h1 := hcnt cur'; rw [List.count_append] at hle1
+          simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at h1 hle1
+          have hpos2 : 0 < (a ++ b ++ mid).count cur' := List.count_pos_iff.mpr hx
+          simp only [List.count_append] at hpos2; omega
+        have hsubRest : ListBagSub (a ++ b ++ mid) (fv :: rest) := fun x => by
+          have hx := hsub x; have hc := hcnt x
+          by_cases hxc : x = cur'
+          · rw [hxc]
+            have hmem0 : (a ++ b ++ mid).count cur' = 0 :=
+              List.count_eq_zero.mpr fun hm => hNoCur' cur' hm rfl
+            omega
+          · have hne1 : (cur' == x) = false := beq_false_of_ne (Ne.symm hxc)
+            simp only [List.count_append, List.count_cons, hne1, hxc, Bool.false_eq_true,
+              ↓reduceIte] at hx hc ⊢
+            omega
+        have hsubCur : ListBagSub ((a ++ cur :: b) ++ mid) (fv :: cur :: rest) := fun x => by
+          have hr := hsubRest x
+          by_cases hxc : x = cur
+          · subst hxc
+            simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at hr ⊢
+            omega
+          · have hne1 : (cur == x) = false := beq_false_of_ne (Ne.symm hxc)
+            simp only [List.count_append, List.count_cons, hne1, Bool.false_eq_true,
+              ↓reduceIte] at hr ⊢
+            omega
+        have hSafeC := hbag1.2 (a ++ cur :: b) mid hsubCur S0 hs1 hs2 hfp0 hS0 hhs hSafe
+        have hSafeC' : LkHandlesSafe Hnext S0 (a ++ cur :: (b ++ hs1 ++ mid ++ hs2)) := by
+          simpa [List.append_assoc] using hSafeC
+        have hOut := hExt S0 a (b ++ hs1 ++ mid ++ hs2) hS0r (fun x hx => by
+          simp only [List.mem_append] at hx
+          rcases hx with h1 | ((h2 | h3) | h4) | h5
+          · exact hInBagSr x (listBagSub_mem hsubRest
+              (List.mem_append_left _ (List.mem_append_left _ h1)))
+          · exact hInBagSr x (listBagSub_mem hsubRest
+              (List.mem_append_left _ (List.mem_append_right _ h2)))
+          · exact hhsR x (List.mem_append_left _ h3)
+          · exact hInBagSr x (listBagSub_mem hsubRest (List.mem_append_right _ h4))
+          · exact hhsR x (List.mem_append_right _ h5)) hSafeC'
+        simpa [List.append_assoc] using hOut
+      · obtain ⟨a, b, rfl, hcnt⟩ := list_count_split_cb hmidPos
+        have hNoCur' : ∀ x ∈ pre ++ a ++ b, x ≠ cur' := fun x hx hEq => by
+          rw [hEq] at hx
+          have h1 := hcnt cur'; rw [List.count_append] at hle1
+          simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at h1 hle1
+          have hpos2 : 0 < (pre ++ a ++ b).count cur' := List.count_pos_iff.mpr hx
+          simp only [List.count_append] at hpos2; omega
+        have hsubRest : ListBagSub (pre ++ a ++ b) (fv :: rest) := fun x => by
+          have hx := hsub x; have hc := hcnt x
+          by_cases hxc : x = cur'
+          · rw [hxc]
+            have hmem0 : (pre ++ a ++ b).count cur' = 0 :=
+              List.count_eq_zero.mpr fun hm => hNoCur' cur' hm rfl
+            omega
+          · have hne1 : (cur' == x) = false := beq_false_of_ne (Ne.symm hxc)
+            simp only [List.count_append, List.count_cons, hne1, hxc, Bool.false_eq_true,
+              ↓reduceIte] at hx hc ⊢
+            omega
+        have hsubCur : ListBagSub (pre ++ (a ++ cur :: b)) (fv :: cur :: rest) := fun x => by
+          have hr := hsubRest x
+          by_cases hxc : x = cur
+          · subst hxc
+            simp only [List.count_append, List.count_cons, beq_self_eq_true, ↓reduceIte] at hr ⊢
+            omega
+          · have hne1 : (cur == x) = false := beq_false_of_ne (Ne.symm hxc)
+            simp only [List.count_append, List.count_cons, hne1, Bool.false_eq_true,
+              ↓reduceIte] at hr ⊢
+            omega
+        have hSafeC := hbag1.2 pre (a ++ cur :: b) hsubCur S0 hs1 hs2 hfp0 hS0 hhs hSafe
+        have hSafeC' : LkHandlesSafe Hnext S0 ((pre ++ hs1 ++ a) ++ cur :: (b ++ hs2)) := by
+          simpa [List.append_assoc] using hSafeC
+        have hOut := hExt S0 (pre ++ hs1 ++ a) (b ++ hs2) hS0r (fun x hx => by
+          simp only [List.mem_append] at hx
+          rcases hx with ((h1 | h2) | h3) | (h4 | h5)
+          · exact hInBagSr x (listBagSub_mem hsubRest
+              (List.mem_append_left _ (List.mem_append_left _ h1)))
+          · exact hhsR x (List.mem_append_left _ h2)
+          · exact hInBagSr x (listBagSub_mem hsubRest
+              (List.mem_append_left _ (List.mem_append_right _ h3)))
+          · exact hInBagSr x (listBagSub_mem hsubRest (List.mem_append_right _ h4))
+          · exact hhsR x (List.mem_append_right _ h5)) hSafeC'
+        simpa [List.append_assoc] using hOut
+
+theorem freshOwnedBagH_push_lctx_mid {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 → Prop}
+    {l1 l2 : List (BitVec 64)} {cur fv cur' : BitVec 64}
+    (hSsub : ∀ p, S p → S' p) (hownS : ∀ x ∈ l1 ++ cur :: l2, S' x)
+    (hbag : FreshOwnedBagH H0 Hcur S (l1 ++ cur :: l2))
+    (hfr : FreshOwnedH Hcur Hnext S' fv)
+    (hfresh : cur' = cur ∨ ¬ HeapReach Hnext (fun p => S' p ∨ p = fv) cur')
+    (hExt : LkLctxScopeExtPosH Hnext (HeapReach Hnext (fun p => S' p ∨ p = fv)) cur cur') :
+    FreshOwnedBagH H0 Hnext S (fv :: (l1 ++ cur' :: l2)) := by
+  have hp1 : (l1 ++ cur :: l2).Perm (cur :: (l1 ++ l2)) := List.perm_middle
+  have hown1 : ∀ x ∈ cur :: (l1 ++ l2), S' x := fun x hx => hownS x (hp1.mem_iff.mpr hx)
+  have h1 := freshOwnedBagH_push_lctx hSsub hown1 (freshOwnedBagH_perm hp1 hbag) hfr hfresh hExt
+  exact freshOwnedBagH_perm (.cons fv (List.perm_middle (l₁ := l1) (a := cur') (l₂ := l2)).symm) h1
+
 theorem freshOwnedBagH_comp_borrow {H0 Hcur Hnext : LkHeapMap} {S S' : BitVec 64 → Prop}
     {own : List (BitVec 64)} (hSsub : ∀ p, S p → S' p) (hownS : ∀ x ∈ own, S' x)
     (hbag : FreshOwnedBagH H0 Hcur S own) (hbr : BorrowStepH S' Hcur Hnext) :
@@ -1509,6 +1662,9 @@ end
 #assert_std3 freshOwnedBagH_sub
 #assert_std3 freshOwnedBagH_perm
 #assert_std3 freshOwnedBagH_push_fresh
+#assert_std3 LkLctxScopeExtPosH
+#assert_std3 freshOwnedBagH_push_lctx
+#assert_std3 freshOwnedBagH_push_lctx_mid
 #assert_std3 freshOwnedBagH_comp_borrow
 #assert_std3 freshOwnedBagH_of_fresh
 #assert_std3 freshOwnedBagH_to_fresh
