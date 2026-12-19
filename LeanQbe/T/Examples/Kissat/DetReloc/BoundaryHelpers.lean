@@ -117,36 +117,40 @@ public theorem AllDataArrsInRData.congr_compat {ρ : Placement} {h h' : FullHdr}
   rw [hc.ptr_eq a, hc.expectedArrLen_eq a]
   exact ha a
 
+private theorem bv64_base_add_off_shift (ρ₁ ρ₂ : Placement) (r : RegionId) (off : Nat) :
+    (ρ₁.base r + BitVec.ofNat 64 off) + ρ₁.delta ρ₂ r = ρ₂.base r + BitVec.ofNat 64 off := by
+  rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
+    Placement.base_add_delta]
+
+private theorem bv64_of_inRange {b p : BitVec 64} {sz len : Nat}
+    (hlo : b.toNat ≤ p.toNat) (hhi : p.toNat + len ≤ b.toNat + sz) :
+    ∃ off : Nat, off + len ≤ sz ∧ p = b + BitVec.ofNat 64 off := by
+  refine ⟨p.toNat - b.toNat, ?_, ?_⟩
+  · have hadd : b.toNat + (p.toNat - b.toNat + len) ≤ b.toNat + sz := by
+      rw [← Nat.add_assoc, Nat.add_sub_of_le hlo]; exact hhi
+    exact Nat.le_of_add_le_add_left hadd
+  · apply BitVec.eq_of_toNat_eq
+    have hlt : b.toNat + (p.toNat - b.toNat) < 2 ^ 64 := by
+      rw [Nat.add_sub_of_le hlo]; exact p.isLt
+    rw [Proofs.Common.bv64_add_off_toNat _ hlt, Nat.add_sub_of_le hlo]
+
 public theorem InRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {p : BitVec 64} {len : Nat} (hin : InRData ρ₁ p len) :
     InRData ρ₂ (p + ρ₁.delta ρ₂ 2) len := by
   have hr2 : 2 < kissatRelocCfg.numRegions := by decide
-  have hfit₁ := hvp.valid₁.fits 2 hr2
-  have hfit₂ := hvp.valid₂.fits 2 hr2
+  have hfit₂ : (ρ₂.base 2).toNat + ρ₂.size 2 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hvp.valid₂.fits 2 hr2)
   have hsz := hvp.sameSize 2 hr2
-  have hlo : (ρ₁.base 2).toNat ≤ p.toNat := hin.1
-  have hhi : p.toNat + len ≤ (ρ₁.base 2).toNat + ρ₁.size 2 := hin.2
-  have hplt := p.isLt
-  have hb1lt := (ρ₁.base 2).isLt
-  obtain ⟨off, hoff_len, hp_eq⟩ :
-      ∃ off : Nat, off + len ≤ ρ₁.size 2 ∧ p = ρ₁.base 2 + BitVec.ofNat 64 off :=
-    ⟨p.toNat - (ρ₁.base 2).toNat, by omega, by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-      omega⟩
-  subst hp_eq
-  have hp2 : ρ₁.base 2 + BitVec.ofNat 64 off + ρ₁.delta ρ₂ 2 =
-      ρ₂.base 2 + BitVec.ofNat 64 off := by
-    rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
-      Placement.base_add_delta]
-  rw [hp2]
-  have hto : (ρ₂.base 2 + BitVec.ofNat 64 off).toNat = (ρ₂.base 2).toNat + off := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  dsimp only [InRData]
-  rw [hto]
-  omega
+  obtain ⟨off, hoff_len, rfl⟩ := bv64_of_inRange hin.1 hin.2
+  rw [bv64_base_add_off_shift]
+  have hoff_le : off + len ≤ ρ₂.size 2 := hsz ▸ hoff_len
+  have hlt2 : (ρ₂.base 2).toNat + off < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.le_trans (Nat.le_add_right off len) hoff_le) _) hfit₂
+  have hto := Proofs.Common.bv64_add_off_toNat off hlt2
+  refine ⟨hto ▸ Nat.le_add_right _ _, ?_⟩
+  rw [hto, Nat.add_assoc]
+  exact Nat.add_le_add_left hoff_le _
 
 public theorem DataArrInRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {h : FullHdr} {a : ArrayFieldTag} (ha : DataArrInRData ρ₁ h a) :
@@ -167,226 +171,234 @@ public theorem SwpSchedInRData.relocate {ρ₁ ρ₂ : Placement}
     SwpSchedInRData ρ₂ (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) := by
   dsimp only [SwpSchedInRData]
   rw [swpSchedBytes_relocateFullHdr]
-  have hshift :
-      (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)).arena -
-        BitVec.ofNat 64 (swpSchedBytes h) =
-      (h.arena - BitVec.ofNat 64 (swpSchedBytes h)) + ρ₁.delta ρ₂ 2 := by
-    change (h.arena + ρ₁.delta ρ₂ 2) - BitVec.ofNat 64 (swpSchedBytes h) = _
-    bv_omega
-  rw [hshift]
+  change InRData ρ₂ ((h.arena + ρ₁.delta ρ₂ 2) - BitVec.ofNat 64 (swpSchedBytes h)) _
+  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_comm (ρ₁.delta ρ₂ 2),
+    ← BitVec.add_assoc, ← BitVec.sub_eq_add_neg]
   exact InRData.relocate hvp hs
 
-private theorem valsBytes_ge (mx : Nat) : 2 * mx ≤ Internal.valsBytes mx := by
-  unfold Internal.valsBytes; omega
-
-private theorem markBytes_ge (mx : Nat) : mx ≤ Internal.markBytes mx := by
-  unfold Internal.markBytes; omega
-
-private theorem u32FullBytes_ge_4mx (mx : Nat) : 4 * mx ≤ Internal.u32FullBytes mx := by
-  unfold Internal.u32FullBytes; omega
-
-private theorem u32FullBytes_ge_4mx1 (mx : Nat) : 4 * (mx + 1) ≤ Internal.u32FullBytes mx := by
-  unfold Internal.u32FullBytes; omega
-
-private theorem fullMinDepthOf_eq (h : FullHdr) (hp : BitVec 64) (mx : Nat)
-    (hpt : initPtrsUpd h hp mx = h) :
-    h.min_depth.toNat = Internal.fullMinDepthOf mx := by
-  have hmd : h.min_depth = (initPtrsUpd h hp mx).min_depth := congrArg FullHdr.min_depth hpt.symm
-  dsimp only [initPtrsUpd] at hmd
-  rw [hmd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
-  unfold Internal.fullMinDepthOf; split <;> omega
-
-private theorem initFixedPtrs_inRData (h : FullHdr) (hp : BitVec 64) (mx avail : Nat)
-    (hfit : hp.toNat + avail < 2 ^ 64) (hmx : mx < 2 * dimacsBound)
-    (hfx : Internal.fullFixedBytes mx ≤ avail)
-    (hpt : initPtrsUpd h hp mx = h) (hmx_eq : h.max_vars.toNat = mx)
-    {ρ : Placement} (hbase : ρ.base 2 = hp + 1152#64) (hend : avail ≤ 1152 + ρ.size 2)
-    {a : ArrayFieldTag}
-    (hna : a ≠ .arena ∧ a ≠ .watch_stk ∧ a ≠ .delayed ∧ a ≠ .red_refs ∧
-      a ≠ .extend_stk ∧ a ≠ .scratch_buf) :
-    DataArrInRData ρ h a := by
-  have hr2_to : (ρ.base 2).toNat = hp.toNat + 1152 := by
-    rw [hbase]; exact Proofs.Common.bv64_add_off_toNat _ (by
-      have := hfx; have : 1472 ≤ Internal.fullFixedBytes mx := by
-        unfold Internal.fullFixedBytes; omega
-      omega)
-  have hvb := valsBytes_ge mx
-  have hmb := markBytes_ge mx
-  have hub0 := u32FullBytes_ge_4mx mx
-  have hub1 := u32FullBytes_ge_4mx1 mx
-  have hmd_eq := fullMinDepthOf_eq h hp mx hpt
-  have hmax_lt : Internal.fullFixedBytes mx < 2 ^ 38 := by
-    grind [Internal.fullFixedBytes, Internal.valsBytes, Internal.markBytes,
-      Internal.u32FullBytes, Internal.fullMinDepthOf, dimacsBound]
-  have hptr_eq : ∀ f : FullHdr → BitVec 64, f h = f (initPtrsUpd h hp mx) :=
-    fun f => congrArg f hpt.symm
-  dsimp only [DataArrInRData, InRData]
-  have hp_fit : ∀ n, n ≤ Internal.fullFixedBytes mx → hp.toNat + n < 2 ^ 64 :=
-    fun n hn => by omega
-  have ha_cases : a = .values ∨ a = .walk_vals ∨ a = .lit_mark ∨ a = .mark ∨
-      a = .phases ∨ a = .phases_target ∨ a = .phases_best ∨ a = .walk_best ∨
-      a = .flags ∨ a = .level ∨ a = .reason ∨ a = .trail ∨ a = .trail_pos ∨
-      a = .tmp_lits ∨ a = .heap ∨ a = .pos ∨ a = .min_clr ∨ a = .shrink_stk ∨
-      a = .q_prev ∨ a = .q_next ∨ a = .q_stamp ∨ a = .frame_trail ∨ a = .frame_dec ∨
-      a = .watch_vec ∨ a = .repr ∨ a = .wsort ∨ a = .work_stk1 ∨ a = .work_stk2 ∨
-      a = .tarjan_mark ∨ a = .tarjan_reach ∨ a = .score ∨ a = .sim_sig ∨
-      a = .min_stk ∨ a = .glue_used ∨ a = .last_learned := by
-    cases a <;> simp_all
-  rcases ha_cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl <;> (
-    dsimp only [ArrayFieldTag.ptr, expectedArrLen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size]
-    try rw [hmx_eq]
-    try rw [hmd_eq])
-  all_goals
-    first
-    | rw [hptr_eq FullHdr.values]
-    | rw [hptr_eq FullHdr.walk_vals]
-    | rw [hptr_eq FullHdr.lit_mark]
-    | rw [hptr_eq FullHdr.mark]
-    | rw [hptr_eq FullHdr.phases]
-    | rw [hptr_eq FullHdr.phases_target]
-    | rw [hptr_eq FullHdr.phases_best]
-    | rw [hptr_eq FullHdr.walk_best]
-    | rw [hptr_eq FullHdr.flags]
-    | rw [hptr_eq FullHdr.level]
-    | rw [hptr_eq FullHdr.reason]
-    | rw [hptr_eq FullHdr.trail]
-    | rw [hptr_eq FullHdr.trail_pos]
-    | rw [hptr_eq FullHdr.tmp_lits]
-    | rw [hptr_eq FullHdr.heap]
-    | rw [hptr_eq FullHdr.pos]
-    | rw [hptr_eq FullHdr.min_clr]
-    | rw [hptr_eq FullHdr.shrink_stk]
-    | rw [hptr_eq FullHdr.q_prev]
-    | rw [hptr_eq FullHdr.q_next]
-    | rw [hptr_eq FullHdr.q_stamp]
-    | rw [hptr_eq FullHdr.frame_trail]
-    | rw [hptr_eq FullHdr.frame_dec]
-    | rw [hptr_eq FullHdr.watch_vec]
-    | rw [hptr_eq FullHdr.repr]
-    | rw [hptr_eq FullHdr.wsort]
-    | rw [hptr_eq FullHdr.work_stk1]
-    | rw [hptr_eq FullHdr.work_stk2]
-    | rw [hptr_eq FullHdr.tarjan_mark]
-    | rw [hptr_eq FullHdr.tarjan_reach]
-    | rw [hptr_eq FullHdr.score]
-    | rw [hptr_eq FullHdr.sim_sig]
-    | rw [hptr_eq FullHdr.min_stk]
-    | rw [hptr_eq FullHdr.glue_used]
-    | rw [hptr_eq FullHdr.last_learned]
-  all_goals
-    dsimp only [initPtrsUpd]
-    have hfx_unfold : Internal.fullFixedBytes mx =
-        1472 + 3 * Internal.valsBytes mx + 5 * Internal.markBytes mx +
-          16 * Internal.u32FullBytes mx + 80 * mx + 8 * Internal.fullMinDepthOf mx := rfl
-    grind
-
-private theorem initDynPtrs_inRData (h : FullHdr) (hp : BitVec 64) (avail : Nat)
-    (hfit : hp.toNat + avail < 2 ^ 64)
-    (hsize : Internal.fullFixedBytes h.max_vars.toNat + 4 * h.arena_cap.toNat + 4 * h.wcap.toNat +
-      12 * h.delayed_cap.toNat + 4 * h.red_cap.toNat +
-      4 * h.extend_cap.toNat + 4 * h.scratch_cap.toNat ≤ avail)
-    (hpt : initPtrsUpd h hp h.max_vars.toNat = h)
-    (hws_eq : h.watch_stk = h.arena + BitVec.ofNat 64 (4 * h.arena_cap.toNat))
-    (hdel_eq : h.delayed = h.watch_stk + BitVec.ofNat 64 (4 * h.wcap.toNat))
-    (hred_eq : h.red_refs = h.delayed + BitVec.ofNat 64 (12 * h.delayed_cap.toNat))
-    (hext_eq : h.extend_stk = h.red_refs + BitVec.ofNat 64 (4 * h.red_cap.toNat))
-    (hscr_eq : h.scratch_buf = h.extend_stk + BitVec.ofNat 64 (4 * h.extend_cap.toNat))
-    {ρ : Placement} (hbase : ρ.base 2 = hp + 1152#64) (hend : avail ≤ 1152 + ρ.size 2)
-    {a : ArrayFieldTag}
-    (ha : a = .arena ∨ a = .watch_stk ∨ a = .delayed ∨ a = .red_refs ∨
-      a = .extend_stk ∨ a = .scratch_buf) :
-    DataArrInRData ρ h a := by
-  have hfx_unfold : Internal.fullFixedBytes h.max_vars.toNat =
-      1472 + 3 * Internal.valsBytes h.max_vars.toNat + 5 * Internal.markBytes h.max_vars.toNat +
-        16 * Internal.u32FullBytes h.max_vars.toNat + 80 * h.max_vars.toNat +
-        8 * Internal.fullMinDepthOf h.max_vars.toNat := rfl
-  have harena_off : h.arena = hp + BitVec.ofNat 64 (Internal.fullFixedBytes h.max_vars.toNat) := by
-    have hp_ar := congrArg FullHdr.arena hpt.symm
-    rw [hp_ar]
-    dsimp only [initPtrsUpd]
-    apply BitVec.eq_of_toNat_eq
-    grind
-  have hfx_ge : 1472 ≤ Internal.fullFixedBytes h.max_vars.toNat := by omega
-  have har_to : h.arena.toNat = hp.toNat + Internal.fullFixedBytes h.max_vars.toNat := by
-    rw [harena_off]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  have hws_to : h.watch_stk.toNat = h.arena.toNat + 4 * h.arena_cap.toNat := by
-    rw [hws_eq]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  have hdel_to : h.delayed.toNat = h.watch_stk.toNat + 4 * h.wcap.toNat := by
-    rw [hdel_eq]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  have hred_to : h.red_refs.toNat = h.delayed.toNat + 12 * h.delayed_cap.toNat := by
-    rw [hred_eq]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  have hext_to : h.extend_stk.toNat = h.red_refs.toNat + 4 * h.red_cap.toNat := by
-    rw [hext_eq]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  have hscr_to : h.scratch_buf.toNat = h.extend_stk.toNat + 4 * h.extend_cap.toNat := by
-    rw [hscr_eq]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  have hr2_to : (ρ.base 2).toNat = hp.toNat + 1152 := by
-    rw [hbase]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  dsimp only [DataArrInRData, InRData]
-  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> (
-    dsimp only [ArrayFieldTag.ptr, expectedArrLen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size]
-    omega)
+private theorem initStateHdrOk_inRData {ρ : Placement} {hd : FullHdr}
+    {hp cnf_ptr fuel : BitVec 64} {avail j : Nat} {cnfBytes rest : List UInt8}
+    (hbase : ρ.base 2 = hp + 1152#64) (hend : avail ≤ 1152 + ρ.size 2)
+    (hs : InitStateHdrOk hd hp avail cnf_ptr cnfBytes j rest fuel) :
+    AllDataArrsInRData ρ hd ∧ SwpSchedInRData ρ hd := by
+  let mx := hd.max_vars.toNat
+  let vb := Internal.valsBytes mx
+  let mb := Internal.markBytes mx
+  let ub := Internal.u32FullBytes mx
+  let md := Internal.fullMinDepthOf mx
+  let d_scr := 4 * hd.scratch_cap.toNat
+  let d_ext := 4 * hd.extend_cap.toNat + d_scr
+  let d_red := 4 * hd.red_cap.toNat + d_ext
+  let d_del := 12 * hd.delayed_cap.toNat + d_red
+  let d_ws := 4 * hd.wcap.toNat + d_del
+  let dyn := 4 * hd.arena_cap.toNat + d_ws
+  let r_swp := ub + dyn
+  let r_ll := 64 + r_swp
+  let r_gu := 256 + r_ll
+  let r_ms := 8 * md + r_gu
+  let r_u64 := 8 * (8 * mx) + r_ms
+  let r_wv := 16 * mx + r_u64
+  let r_u32 := 15 * ub + r_wv
+  let r_mb := 5 * mb + r_u32
+  let totalRem := 3 * vb + r_mb
+  have hsum : 1152 + (3 * vb + (5 * mb + (15 * ub + (16 * mx + (8 * (8 * mx) +
+      (8 * md + (256 + (64 + ub)))))))) =
+      1472 + 3 * vb + 5 * mb + 16 * ub + 80 * mx + 8 * md := by
+    have h80 : 16 * mx + 8 * (8 * mx) = 80 * mx := by rw [← Nat.mul_assoc, ← Nat.add_mul]
+    have h16 : 15 * ub + ub = 16 * ub := by
+      conv => lhs; rhs; rw [← Nat.one_mul ub]
+      rw [← Nat.add_mul]
+    rw [← Nat.add_assoc (16 * mx) (8 * (8 * mx)), h80, ← Nat.add_assoc 256 64 ub,
+      Nat.add_left_comm (8 * md) (256 + 64) ub, Nat.add_left_comm (80 * mx) (256 + 64),
+      Nat.add_left_comm (15 * ub) (256 + 64), Nat.add_left_comm (5 * mb) (256 + 64),
+      Nat.add_left_comm (3 * vb) (256 + 64), ← Nat.add_assoc 1152 (256 + 64),
+      show 1152 + (256 + 64) = 1472 from rfl, Nat.add_comm (8 * md) ub,
+      Nat.add_left_comm (80 * mx) ub (8 * md), ← Nat.add_assoc (15 * ub) ub, h16]
+    simp only [Nat.add_assoc]
+  have hrem : 1152 + totalRem ≤ avail := by
+    have hsize : Internal.fullFixedBytes mx + dyn ≤ avail := by
+      have h := hs.hsize
+      dsimp only [dyn, d_ws, d_del, d_red, d_ext, d_scr]
+      simp only [Nat.add_assoc] at h ⊢; exact h
+    have heq : 1152 + totalRem = Internal.fullFixedBytes mx + dyn := by
+      dsimp only [totalRem, r_mb, r_u32, r_wv, r_u64, r_ms, r_gu, r_ll, r_swp,
+        Internal.fullFixedBytes]
+      rw [← hsum]; simp only [Nat.add_assoc]
+    exact heq ▸ hsize
+  have hfit := hs.hp_fit
+  have hpt := hs.ptrs_eq
+  have halign : ∀ n : Nat, n ≤ ((n + 7) / 8) * 8 := fun n => by
+    have hdm := Nat.div_add_mod (n + 7) 8
+    have hml : (n + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (n + 7) (by decide))
+    have hle : n + 7 ≤ ((n + 7) / 8) * 8 + 7 := by
+      conv => lhs; rw [← hdm]
+      rw [Nat.mul_comm ((n + 7) / 8) 8]; exact Nat.add_le_add_left hml _
+    exact Nat.le_of_add_le_add_right hle
+  have h1152_lt : hp.toNat + 1152 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_trans (Nat.le_add_right 1152 _) hrem) _) hfit
+  have hr2 : (ρ.base 2).toNat = hp.toNat + 1152 := by
+    rw [hbase]; exact Proofs.Common.bv64_add_off_toNat 1152 h1152_lt
+  have hvb : 2 * mx * 1 ≤ Internal.valsBytes mx := Nat.mul_one _ ▸ halign (2 * mx)
+  have hmb : mx * 1 ≤ Internal.markBytes mx := Nat.mul_one _ ▸ halign mx
+  have hub1 : (mx + 1) * 4 ≤ Internal.u32FullBytes mx :=
+    Nat.mul_comm (mx + 1) 4 ▸ halign (4 * (mx + 1))
+  have hub0 : mx * 4 ≤ Internal.u32FullBytes mx :=
+    Nat.le_trans (Nat.mul_le_mul_right 4 (Nat.le_succ mx)) hub1
+  have hmd : hd.min_depth.toNat = Internal.fullMinDepthOf mx := by
+    have h1 := congrArg FullHdr.min_depth hpt.symm
+    dsimp only [initPtrsUpd] at h1
+    rw [h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
+    dsimp only [Internal.fullMinDepthOf]
+    by_cases hlt : hd.max_vars.toNat + 1 < 1000
+    · simp only [hlt, ↓reduceIte]; exact Nat.lt_trans hlt (by decide)
+    · simp only [hlt, ↓reduceIte]; decide
+  have hmul : ∀ a b c : Nat, (a * b) * c = (a * c) * b := fun a b c => by
+    rw [Nat.mul_assoc, Nat.mul_comm b c, ← Nat.mul_assoc]
+  have h16x : 4 * mx * 4 ≤ 16 * mx := hmul 4 mx 4 ▸ Nat.le_refl _
+  have h8x : 2 * mx * 4 ≤ 8 * mx := hmul 2 mx 4 ▸ Nat.le_refl _
+  have h8x' : mx * 8 ≤ 8 * mx := Nat.mul_comm mx 8 ▸ Nat.le_refl _
+  have h4 : ∀ n, n * 4 ≤ 4 * n := fun n => Nat.mul_comm n 4 ▸ Nat.le_refl _
+  let Span (p : BitVec 64) (rem : Nat) : Prop :=
+    hp.toNat + 1152 ≤ p.toNat ∧ p.toNat + rem ≤ hp.toNat + avail
+  have hstep : ∀ {p : BitVec 64} {s r : Nat},
+      Span p (s + r) → Span (p + BitVec.ofNat 64 s) r := by
+    intro p s r hsp
+    have hlt : p.toNat + s < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_trans (Nat.add_le_add_left (Nat.le_add_right s r) _) hsp.2) hfit
+    have hto := Proofs.Common.bv64_add_off_toNat s hlt
+    refine ⟨hto ▸ Nat.le_trans hsp.1 (Nat.le_add_right _ _), ?_⟩
+    rw [hto, Nat.add_assoc]; exact hsp.2
+  have hunroll : ∀ {p : BitVec 64} {n s r : Nat},
+      Span p ((n + 1) * s + r) → Span p (s + (n * s + r)) := fun {p n s r} hsp => by
+    rw [Nat.succ_mul, Nat.add_comm (n * s) s, Nat.add_assoc] at hsp; exact hsp
+  have hsf : ∀ {a : ArrayFieldTag} (b : ArrayFieldTag) {s r : Nat},
+      Span (ArrayFieldTag.ptr hd a) (s + r) →
+      ArrayFieldTag.ptr (initPtrsUpd hd hp mx) b =
+        ArrayFieldTag.ptr (initPtrsUpd hd hp mx) a + BitVec.ofNat 64 s →
+      Span (ArrayFieldTag.ptr hd b) r :=
+    fun {_} b {_ _} hsp heq => (hpt ▸ heq : ArrayFieldTag.ptr hd b = _ + _) ▸ hstep hsp
+  have hsfu : ∀ {a : ArrayFieldTag} (b : ArrayFieldTag) {n s r : Nat},
+      Span (ArrayFieldTag.ptr hd a) (s + ((n + 1) * s + r)) →
+      ArrayFieldTag.ptr (initPtrsUpd hd hp mx) b =
+        ArrayFieldTag.ptr (initPtrsUpd hd hp mx) a + BitVec.ofNat 64 s →
+      Span (ArrayFieldTag.ptr hd b) (s + (n * s + r)) :=
+    fun {_} b {_ _ _} hsp heq => hunroll (hsf b hsp heq)
+  have hsf1 : ∀ {a : ArrayFieldTag} (b : ArrayFieldTag) {s r : Nat},
+      Span (ArrayFieldTag.ptr hd a) (s + (1 * s + r)) →
+      ArrayFieldTag.ptr (initPtrsUpd hd hp mx) b =
+        ArrayFieldTag.ptr (initPtrsUpd hd hp mx) a + BitVec.ofNat 64 s →
+      Span (ArrayFieldTag.ptr hd b) (s + r) :=
+    fun {_} b {s _} hsp heq => Nat.one_mul s ▸ hsf b hsp heq
+  have hin : ∀ {p : BitVec 64} {rem len : Nat}, Span p rem → len ≤ rem → InRData ρ p len := by
+    intro p rem len hsp hlen
+    refine ⟨hr2 ▸ hsp.1, ?_⟩
+    rw [hr2, Nat.add_assoc]
+    exact Nat.le_trans (Nat.add_le_add_left hlen _)
+      (Nat.le_trans hsp.2 (Nat.add_le_add_left hend _))
+  have hmk : ∀ {a : ArrayFieldTag} {s r : Nat},
+      Span (ArrayFieldTag.ptr hd a) (s + r) →
+      expectedArrLen hd a * a.elemTy.bytes ≤ s → DataArrInRData ρ hd a :=
+    fun hsp hlen => hin hsp (Nat.le_trans hlen (Nat.le_add_right _ _))
+  have h_val : hd.values = hp + 1152#64 :=
+    hpt ▸ (rfl : (initPtrsUpd hd hp mx).values = hp + 1152#64)
+  have h_ar : hd.arena = hd.last_learned + 64#64 + BitVec.ofNat 64 (Internal.u32FullBytes mx) :=
+    hpt ▸ (rfl : (initPtrsUpd hd hp mx).arena =
+      (initPtrsUpd hd hp mx).last_learned + 64#64 + BitVec.ofNat 64 (Internal.u32FullBytes mx))
+  have s_init : Span (hp + 1152#64) totalRem := by
+    have hto := Proofs.Common.bv64_add_off_toNat 1152 h1152_lt
+    refine ⟨hto ▸ Nat.le_refl _, ?_⟩
+    rw [hto, Nat.add_assoc]; exact Nat.add_le_add_left hrem _
+  have s_values : Span (ArrayFieldTag.ptr hd .values) _ := hunroll (h_val ▸ s_init)
+  have s_walk_vals := hsfu .walk_vals s_values rfl
+  have s_lit_mark := hsf1 .lit_mark s_walk_vals rfl
+  have s_mark := hunroll (hsf .mark s_lit_mark rfl)
+  have s_phases := hsfu .phases s_mark rfl
+  have s_phases_target := hsfu .phases_target s_phases rfl
+  have s_phases_best := hsfu .phases_best s_phases_target rfl
+  have s_walk_best := hsf1 .walk_best s_phases_best rfl
+  have s_flags := hunroll (hsf .flags s_walk_best rfl)
+  have s_level := hsfu .level s_flags rfl
+  have s_reason := hsfu .reason s_level rfl
+  have s_trail := hsfu .trail s_reason rfl
+  have s_trail_pos := hsfu .trail_pos s_trail rfl
+  have s_tmp_lits := hsfu .tmp_lits s_trail_pos rfl
+  have s_heap := hsfu .heap s_tmp_lits rfl
+  have s_pos := hsfu .pos s_heap rfl
+  have s_min_clr := hsfu .min_clr s_pos rfl
+  have s_shrink_stk := hsfu .shrink_stk s_min_clr rfl
+  have s_q_prev := hsfu .q_prev s_shrink_stk rfl
+  have s_q_next := hsfu .q_next s_q_prev rfl
+  have s_q_stamp := hsfu .q_stamp s_q_next rfl
+  have s_frame_trail := hsfu .frame_trail s_q_stamp rfl
+  have s_frame_dec := hsf1 .frame_dec s_frame_trail rfl
+  have s_watch_vec := hsf .watch_vec s_frame_dec rfl
+  have s_repr := hunroll (hsf .repr s_watch_vec rfl)
+  have s_wsort := hsfu .wsort s_repr rfl
+  have s_work_stk1 := hsfu .work_stk1 s_wsort rfl
+  have s_work_stk2 := hsfu .work_stk2 s_work_stk1 rfl
+  have s_tarjan_mark := hsfu .tarjan_mark s_work_stk2 rfl
+  have s_tarjan_reach := hsfu .tarjan_reach s_tarjan_mark rfl
+  have s_score := hsfu .score s_tarjan_reach rfl
+  have s_sim_sig := hsf1 .sim_sig s_score rfl
+  have s_min_stk := hsf .min_stk s_sim_sig rfl
+  have s_glue_used := hsf .glue_used s_min_stk rfl
+  have s_last_learned := hsf .last_learned s_glue_used rfl
+  have s_swp := hstep s_last_learned
+  have s_arena : Span (ArrayFieldTag.ptr hd .arena) dyn := by
+    change Span hd.arena dyn; rw [h_ar]; exact hstep s_swp
+  have s_watch_stk : Span (ArrayFieldTag.ptr hd .watch_stk) _ := hs.watch_stk_eq ▸ hstep s_arena
+  have s_delayed : Span (ArrayFieldTag.ptr hd .delayed) _ := hs.delayed_eq ▸ hstep s_watch_stk
+  have s_red_refs : Span (ArrayFieldTag.ptr hd .red_refs) _ := hs.red_refs_eq ▸ hstep s_delayed
+  have s_extend_stk : Span (ArrayFieldTag.ptr hd .extend_stk) _ :=
+    hs.extend_stk_eq ▸ hstep s_red_refs
+  have s_scratch_buf : Span (ArrayFieldTag.ptr hd .scratch_buf) _ :=
+    hs.scratch_buf_eq ▸ hstep s_extend_stk
+  refine ⟨fun a => ?_, ?_⟩
+  · cases a with
+    | values => exact hmk s_values hvb | walk_vals => exact hmk s_walk_vals hvb
+    | lit_mark => exact hmk s_lit_mark hvb | mark => exact hmk s_mark hmb
+    | phases => exact hmk s_phases hmb | phases_target => exact hmk s_phases_target hmb
+    | phases_best => exact hmk s_phases_best hmb | walk_best => exact hmk s_walk_best hmb
+    | flags => exact hmk s_flags hub0 | level => exact hmk s_level hub0
+    | reason => exact hmk s_reason hub0 | trail => exact hmk s_trail hub0
+    | trail_pos => exact hmk s_trail_pos hub0 | tmp_lits => exact hmk s_tmp_lits hub0
+    | heap => exact hmk s_heap hub0 | pos => exact hmk s_pos hub0
+    | min_clr => exact hmk s_min_clr hub0 | shrink_stk => exact hmk s_shrink_stk hub0
+    | q_prev => exact hmk s_q_prev hub0 | q_next => exact hmk s_q_next hub0
+    | q_stamp => exact hmk s_q_stamp hub0 | frame_trail => exact hmk s_frame_trail hub1
+    | frame_dec => exact hmk s_frame_dec hub1 | watch_vec => exact hmk s_watch_vec h16x
+    | repr => exact hmk s_repr h8x | wsort => exact hmk s_wsort h8x
+    | work_stk1 => exact hmk s_work_stk1 h8x | work_stk2 => exact hmk s_work_stk2 h8x
+    | tarjan_mark => exact hmk s_tarjan_mark h8x | tarjan_reach => exact hmk s_tarjan_reach h8x
+    | score => exact hmk s_score h8x' | sim_sig => exact hmk s_sim_sig h8x'
+    | min_stk =>
+      exact hmk s_min_stk (show 2 * hd.min_depth.toNat * 4 ≤ _ by
+        rw [hmd, hmul 2 _ 4]; exact Nat.le_refl _)
+    | glue_used => exact hmk s_glue_used (Nat.le_refl 256)
+    | last_learned => exact hmk s_last_learned (Nat.le_refl 64)
+    | arena => exact hmk s_arena (h4 _) | watch_stk => exact hmk s_watch_stk (h4 _)
+    | delayed => exact hmk s_delayed (hmul 3 _ 4 ▸ Nat.le_refl _)
+    | red_refs => exact hmk s_red_refs (h4 _) | extend_stk => exact hmk s_extend_stk (h4 _)
+    | scratch_buf => exact hin s_scratch_buf (h4 _)
+  · dsimp only [SwpSchedInRData]
+    change InRData ρ (hd.arena - BitVec.ofNat 64 (Internal.u32FullBytes mx))
+      (Internal.u32FullBytes mx)
+    rw [h_ar, BitVec.add_sub_cancel]
+    exact hin s_swp (Nat.le_add_right _ _)
 
 public theorem AllDataArrsInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
     {hdr_addr cnf_ptr fuel : BitVec 64} {avail j : Nat} {cnfBytes rest : List UInt8}
     (hbase : ρ.base 2 = hdr_addr + 1152#64) (hend : avail ≤ 1152 + ρ.size 2)
     (hs : InitStateHdrOk hd hdr_addr avail cnf_ptr cnfBytes j rest fuel) :
-    AllDataArrsInRData ρ hd := by
-  intro a
-  by_cases ha : a = .arena ∨ a = .watch_stk ∨ a = .delayed ∨ a = .red_refs ∨
-      a = .extend_stk ∨ a = .scratch_buf
-  · exact initDynPtrs_inRData hd hdr_addr avail hs.hp_fit
-      hs.hsize hs.ptrs_eq hs.watch_stk_eq hs.delayed_eq hs.red_refs_eq hs.extend_stk_eq
-      hs.scratch_buf_eq hbase hend ha
-  · have hfx : Internal.fullFixedBytes hd.max_vars.toNat ≤ avail := by have := hs.hsize; omega
-    have hna : a ≠ .arena ∧ a ≠ .watch_stk ∧ a ≠ .delayed ∧ a ≠ .red_refs ∧
-        a ≠ .extend_stk ∧ a ≠ .scratch_buf :=
-      ⟨fun h => ha (.inl h), fun h => ha (.inr (.inl h)), fun h => ha (.inr (.inr (.inl h))),
-       fun h => ha (.inr (.inr (.inr (.inl h)))),
-       fun h => ha (.inr (.inr (.inr (.inr (.inl h))))),
-       fun h => ha (.inr (.inr (.inr (.inr (.inr h)))))⟩
-    exact initFixedPtrs_inRData hd hdr_addr hd.max_vars.toNat avail hs.hp_fit hs.max_vars_lt
-      hfx hs.ptrs_eq rfl hbase hend hna
-
-private theorem swpSchedInRData_of_initPtrs (h : FullHdr) (hp : BitVec 64) (avail : Nat)
-    (hfit : hp.toNat + avail < 2 ^ 64) (hmx : h.max_vars.toNat < 2 * dimacsBound)
-    (hfx : Internal.fullFixedBytes h.max_vars.toNat ≤ avail)
-    (hpt : initPtrsUpd h hp h.max_vars.toNat = h)
-    {ρ : Placement} (hbase : ρ.base 2 = hp + 1152#64) (hend : avail ≤ 1152 + ρ.size 2) :
-    SwpSchedInRData ρ h := by
-  let mx := h.max_vars.toNat
-  have hfx' : Internal.fullFixedBytes mx ≤ avail := hfx
-  have hfx_unfold : Internal.fullFixedBytes mx =
-      1472 + 3 * Internal.valsBytes mx + 5 * Internal.markBytes mx +
-        16 * Internal.u32FullBytes mx + 80 * mx + 8 * Internal.fullMinDepthOf mx := rfl
-  have hmax_lt : Internal.fullFixedBytes mx < 2 ^ 38 := by
-    grind [Internal.fullFixedBytes, Internal.valsBytes, Internal.markBytes,
-      Internal.u32FullBytes, Internal.fullMinDepthOf, dimacsBound]
-  have harena_eq : h.arena = hp + BitVec.ofNat 64 (Internal.fullFixedBytes mx) := by
-    have h1 := congrArg FullHdr.arena hpt.symm
-    rw [h1]; dsimp only [initPtrsUpd]; apply BitVec.eq_of_toNat_eq; grind
-  have hswp_eq : swpSchedBytes h = Internal.u32FullBytes mx := rfl
-  have hsub_eq : h.arena - BitVec.ofNat 64 (swpSchedBytes h) =
-      hp + BitVec.ofNat 64 (Internal.fullFixedBytes mx - Internal.u32FullBytes mx) := by
-    rw [harena_eq, hswp_eq]; apply BitVec.eq_of_toNat_eq; grind
-  have hsub_to : (h.arena - BitVec.ofNat 64 (swpSchedBytes h)).toNat =
-      hp.toNat + (Internal.fullFixedBytes mx - Internal.u32FullBytes mx) := by
-    rw [hsub_eq]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  have hr2_to : (ρ.base 2).toNat = hp.toNat + 1152 := by
-    rw [hbase]; exact Proofs.Common.bv64_add_off_toNat _ (by omega)
-  dsimp only [SwpSchedInRData, InRData]
-  rw [hsub_to, hswp_eq]
-  omega
+    AllDataArrsInRData ρ hd :=
+  (initStateHdrOk_inRData hbase hend hs).1
 
 public theorem SwpSchedInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
     {hdr_addr cnf_ptr fuel : BitVec 64} {avail j : Nat} {cnfBytes rest : List UInt8}
     (hbase : ρ.base 2 = hdr_addr + 1152#64) (hend : avail ≤ 1152 + ρ.size 2)
     (hs : InitStateHdrOk hd hdr_addr avail cnf_ptr cnfBytes j rest fuel) :
     SwpSchedInRData ρ hd :=
-  swpSchedInRData_of_initPtrs hd hdr_addr avail hs.hp_fit hs.max_vars_lt
-    (by have := hs.hsize; omega) hs.ptrs_eq hbase hend
+  (initStateHdrOk_inRData hbase hend hs).2
 
 /-! ## 2. Pure `relocateFullHdr` Invariance Lemmas -/
 
@@ -397,8 +409,10 @@ public theorem m6Geom_relocate {ρ₂ : Placement} {hp₂ : BitVec 64} {ext : Li
   have hsd1 : kissatRelocCfg.struct? 1 = some fullM6HdrDesc := rfl
   have hsz1 : 3456 ≤ ρ₂.size 1 := hV₂.structSize 1 hr1 fullM6HdrDesc hsd1
   have hto : hp₂.toNat = (ρ₂.base 1).toNat + 2304 := by
-    rw [hhp₂]; exact hV₂.add_ofNat_toNat hr1 (by omega)
-  exact ⟨by omega, hm6⟩
+    rw [hhp₂]
+    exact hV₂.add_ofNat_toNat hr1
+      (Nat.le_trans (by decide : 2304 ≤ 3456) (Nat.le_trans hsz1 (Nat.le_add_right _ _)))
+  exact ⟨hto ▸ Nat.le_add_left 2304 _, hm6⟩
 
 private theorem denseHdrBounds_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
     (hb : DenseHdrBounds h) : DenseHdrBounds (relocateFullHdr h δ_in δ_data) :=
@@ -439,35 +453,23 @@ private theorem coreWitnessInv_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
    hw.vals_level0_sound, hw.trail_pos_inv, hw.vals_level0_rsn_none, hw.frame_trail_lt,
    hw.frame_trail_mono, hw.frame_trail_before_lt, hw.reason_inv, hw.reason_lit_mem, hw.srch_ok⟩
 
-private theorem searchSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
-    (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
-    (hw : SearchSparseInvW F0 F_cur h vs) :
-    SearchSparseInvW F0 F_cur (relocateFullHdr h δ_in δ_data) vs :=
-  ⟨coreWitnessInv_relocate h δ_in δ_data hw.witness, hw.watch_ok, hw.frame_dec_ok,
-   hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.first_red_ok, hw.extend_len_le,
-   hw.dense_zero, hw.swp_sched_len_le⟩
-
 public theorem searchSparseInv_relocate {F0 : CNF Nat}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
     (hs : SearchSparseInv F0 h vs) :
     SearchSparseInv F0 (relocateFullHdr h δ_in δ_data) vs := by
   obtain ⟨F_cur, hw⟩ := hs
-  exact ⟨F_cur, searchSparseInvW_relocate h δ_in δ_data hw⟩
-
-private theorem parseSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
-    (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
-    (hw : ParseSparseInvW F0 F_cur h vs) :
-    ParseSparseInvW F0 F_cur (relocateFullHdr h δ_in δ_data) vs :=
-  ⟨coreWitnessInv_relocate h δ_in δ_data hw.witness, hw.watch_ok, hw.cur_level_zero,
-   hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.first_red_ok, hw.extend_len_le,
-   hw.dense_zero⟩
+  exact ⟨F_cur, ⟨coreWitnessInv_relocate h δ_in δ_data hw.witness, hw.watch_ok, hw.frame_dec_ok,
+    hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.first_red_ok, hw.extend_len_le,
+    hw.dense_zero, hw.swp_sched_len_le⟩⟩
 
 public theorem parseSparseInv_relocate {F0 : CNF Nat}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
     (hs : ParseSparseInv F0 h vs) :
     ParseSparseInv F0 (relocateFullHdr h δ_in δ_data) vs := by
   obtain ⟨F_cur, hw⟩ := hs
-  exact ⟨F_cur, parseSparseInvW_relocate h δ_in δ_data hw⟩
+  exact ⟨F_cur, ⟨coreWitnessInv_relocate h δ_in δ_data hw.witness, hw.watch_ok,
+    hw.cur_level_zero, hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.first_red_ok,
+    hw.extend_len_le, hw.dense_zero⟩⟩
 
 /-! ## 3. Generic `MemRel` Stripping, Extraction & Transfer Helpers -/
 
@@ -475,89 +477,38 @@ public theorem kissatRelocCfg_numRegions : kissatRelocCfg.numRegions = 3 := rfl
 
 private theorem fullM6HdrDesc_slotKind_ge288 {q : Nat} (hq : fullM6HdrDesc.slotKind q ≠ .scal) :
     288 ≤ q ∧ q < 432 := by
-  have hbd := StructDesc.slotKind_ne_scal_bounds hq
-  have hlt : q < 432 := by dsimp only [fullM6HdrDesc] at hbd; omega
+  have hbd : 8 * q + 8 ≤ 3456 := StructDesc.slotKind_ne_scal_bounds hq
+  have hlt : q < 432 :=
+    Nat.le_of_mul_le_mul_left (Nat.mul_succ 8 q ▸ hbd : 8 * (q + 1) ≤ 8 * 432) (by decide)
   by_cases h288 : q < 288
   · exfalso
     unfold fullM6HdrDesc StructDesc.slotKind at hq
-    have hq8 : 8 * q + 8 ≤ 3456 := by omega
-    simp only [hq8, ↓reduceIte] at hq
-    have hfind : ∀ (qs : List Nat) (t : Trie CellKind) (k : Nat),
-        k < 288 →
-        (qs.foldl (fun acc x => acc.insert (288 + x) (.ptr 2 false)) t).find? k = t.find? k := by
+    simp only [hbd, ↓reduceIte] at hq
+    have hfind : ∀ (qs : List Nat) (t : Trie CellKind),
+        (qs.foldl (fun acc x => acc.insert (288 + x) (.ptr 2 false)) t).find? q = t.find? q := by
       intro qs
       induction qs with
-      | nil => intros; rfl
+      | nil => intro _; rfl
       | cons x xs ih =>
-        intro t k hk
-        simp only [List.foldl_cons]
-        rw [ih _ k hk, Trie.find?_insert_ne t (.ptr 2 false) (by omega)]
+        intro t; simp only [List.foldl_cons]
+        rw [ih, Trie.find?_insert_ne t (.ptr 2 false)
+          (Nat.ne_of_lt (Nat.lt_of_lt_of_le h288 (Nat.le_add_right 288 x)))]
     have hnone : fullM6HdrPtrCells.find? q = none := by
       unfold fullM6HdrPtrCells
-      rw [hfind _ _ q h288,
-        Trie.find?_insert_ne Trie.empty (i := 290) (j := q) (CellKind.ptrSlack 0 8) (by omega),
+      rw [hfind,
+        Trie.find?_insert_ne Trie.empty (i := 290) (j := q) (CellKind.ptrSlack 0 8)
+          (Nat.ne_of_lt (Nat.lt_trans h288 (by decide : 288 < 290))),
         Trie.find?_empty]
-    simp [hnone] at hq
+    rw [hnone] at hq
+    exact hq rfl
   · exact ⟨Nat.le_of_not_lt h288, hlt⟩
 
-private theorem fullM6HdrDesc_slotKind_cases (q : Nat) :
-    (fullM6HdrDesc.slotKind q = .scal) ∨
-    (q = 290 ∧ fullM6HdrDesc.slotKind q = .ptrSlack 0 8) ∨
-    (288 ≤ q ∧ q < 432 ∧ q ≠ 290 ∧ fullM6HdrDesc.slotKind q = .ptr 2 false) := by
-  by_cases hsc : fullM6HdrDesc.slotKind q = .scal
-  · exact .inl hsc
-  · obtain ⟨hlo, hhi⟩ := fullM6HdrDesc_slotKind_ge288 hsc
-    unfold fullM6HdrDesc StructDesc.slotKind at hsc ⊢
-    have hq8 : 8 * q + 8 ≤ 3456 := by omega
-    simp only [hq8, ↓reduceIte] at hsc ⊢
-    have hfind : ∀ (qs : List Nat) (t : Trie CellKind) (k : Nat),
-        (qs.foldl (fun acc x => acc.insert (288 + x) (.ptr 2 false)) t).find? k =
-          if qs.any (fun x => 288 + x == k) then some (.ptr 2 false) else t.find? k := by
-      intro qs
-      induction qs with
-      | nil => intro t k; rfl
-      | cons x xs ih =>
-        intro t k
-        simp only [List.foldl_cons, List.any_cons]
-        rw [ih]
-        by_cases h1 : xs.any (fun x' => 288 + x' == k) = true
-        · simp [h1]
-        · simp only [Bool.not_eq_true] at h1
-          simp only [h1, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-          by_cases hq : 288 + x = k
-          · subst hq; simp [Trie.find?_insert_self]
-          · simp only [beq_false_of_ne hq, Bool.false_eq_true, ↓reduceIte]
-            exact Trie.find?_insert_ne t (.ptr 2 false) (Ne.symm hq)
-    have hmem2 : ∀ x ∈ fullHdrDataPtrQs, x ≠ 2 := by decide
-    cases hfd : fullM6HdrPtrCells.find? q with
-    | none => simp [hfd] at hsc
-    | some ck =>
-      unfold fullM6HdrPtrCells at hfd
-      rw [hfind] at hfd
-      split at hfd
-      · next hany =>
-        cases hfd
-        obtain ⟨x, hx_mem, hx_eq⟩ := List.any_eq_true.mp hany
-        simp only [beq_iff_eq] at hx_eq
-        have hne2 : x ≠ 2 := hmem2 x hx_mem
-        exact .inr (.inr ⟨hlo, hhi, by omega, rfl⟩)
-      · by_cases hq290 : q = 290
-        · subst hq290
-          rw [Trie.find?_insert_self] at hfd; cases hfd
-          exact .inr (.inl ⟨rfl, rfl⟩)
-        · rw [Trie.find?_insert_ne Trie.empty (i := 290) (j := q)
-            (CellKind.ptrSlack 0 8) (by omega), Trie.find?_empty] at hfd
-          cases hfd
-
-private theorem mem_At_inRegion {cfg : RelocCfg} {ρ : Placement} (_hV : ValidPlacement cfg ρ)
-    {r : RegionId} (_hr : r < cfg.numRegions) {off : Nat} {bs : List UInt8}
-    (hoff : off + bs.length ≤ ρ.size r) {p : BitVec 64}
-    (hp : p ∈ bs.At (ρ.base r + BitVec.ofNat 64 off)) :
-    inRegion ρ r p := by
-  rw [mem_At_iff] at hp
-  rcases hp with ⟨i, hi, rfl⟩
-  rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
-  exact ⟨off + i, by omega, rfl⟩
+private theorem le_pow64_of_fits {ρ : Placement} {r off len : Nat}
+    (hfit : (ρ.base r).toNat + ρ.size r + relocSlack < 2 ^ 64) (hoff : off + len ≤ ρ.size r) :
+    len ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_of_le_of_lt
+    (Nat.le_trans (Nat.le_add_left len off) (Nat.le_trans hoff (Nat.le_add_left _ _)))
+    (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit))
 
 private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
@@ -574,39 +525,30 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
       Q_rem rf₁ ∧
       (Eq (bs₂.At (ρ₂.base r + BitVec.ofNat 64 off)) ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
+  have hstruct : ∀ {r' : RegionId}, r' < kissatRelocCfg.numRegions →
+      ∀ {sd : StructDesc}, kissatRelocCfg.struct? r' = some sd → r' = 1 ∧ sd = fullM6HdrDesc := by
+    intro r' hr' sd hsd
+    match r' with
+    | 0 => cases hsd
+    | 1 => exact ⟨rfl, Option.some.inj hsd.symm⟩
+    | 2 => cases hsd
+    | n + 3 => exact absurd hr' (Nat.not_lt_of_ge (Nat.le_add_left 3 n))
+  have hslot_lt : ∀ {q k sz : Nat}, q < 432 → k < 8 → 3456 ≤ sz → 8 * q + k < sz := by
+    intro q k sz hq hk hsz
+    exact Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _)
+      (Nat.mul_succ 8 q ▸ Nat.mul_le_mul_left 8 hq)) hsz
   rw [sep_iff] at h1
   rcases h1 with ⟨_, rf₁, hu1, hdj1, rfl, hqrem⟩
   let p₁ := ρ₁.base r + BitVec.ofNat 64 off
   let p₂ := ρ₂.base r + BitVec.ofNat 64 off
   have hsz := hvp.sameSize r hr
-  have hfit₁ : bs₁.length ≤ 2 ^ 64 := by have := hvp.valid₁.fits r hr; omega
+  have hfit₁ : bs₁.length ≤ 2 ^ 64 := le_pow64_of_fits (hvp.valid₁.fits r hr) hoff
   have hfit₂ : bs₂.length ≤ 2 ^ 64 := hlen ▸ hfit₁
   let rf₂ : Mem 64 := m₂.filter fun k _ => decide (k ∉ bs₂.At p₂)
-  have hu2 : (bs₂.At p₂).union rf₂ = m₂ := by
-    apply Std.ExtHashMap.ext_getElem?
-    intro p; rw [union_eq, getElem?_union]
-    by_cases hp : p ∈ bs₂.At p₂
-    · rw [mem_At_iff] at hp; rcases hp with ⟨i, hi, rfl⟩
-      have hga : (bs₂.At p₂)[p₂ + BitVec.ofNat 64 i]? = some bs₂[i] := by
-        rw [← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs₂ p₂ i (by omega) hfit₂,
-          List.getElem?_eq_getElem hi]
-      have hnot : p₂ + BitVec.ofNat 64 i ∉ rf₂ := by
-        intro hmem
-        simp only [rf₂, Std.ExtHashMap.mem_filter, Std.ExtHashMap.getKey_eq,
-          decide_eq_true_eq] at hmem
-        exact hmem.2 ((mem_At_iff bs₂ p₂ _).mpr ⟨i, hi, rfl⟩)
-      rw [hga, Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or]
-      exact (hget2 i hi).symm
-    · rw [Std.ExtHashMap.getElem?_eq_none hp, Option.or_none]
-      dsimp only [rf₂]; rw [Std.ExtHashMap.getElem?_filter]
-      simp only [Std.ExtHashMap.getKey_eq, hp, not_false_eq_true, decide_true]
-      cases m₂[p]? <;> rfl
-  have hdj2 : (bs₂.At p₂).inter rf₂ = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]
-    intro p; rw [inter_eq, mem_inter_iff]; rintro ⟨h1p, h2p⟩
+  have hrf2_mem : ∀ p, p ∈ rf₂ → p ∉ bs₂.At p₂ := fun p hp => by
     simp only [rf₂, Std.ExtHashMap.mem_filter, Std.ExtHashMap.getKey_eq,
-      decide_eq_true_eq] at h2p
-    exact h2p.2 h1p
+      decide_eq_true_eq] at hp
+    exact hp.2
   have hr1_out : ∀ p, p ∉ bs₁.At p₁ → rf₁.get? p = m₁.get? p := by
     intro p hp; rw [← hu1]; change rf₁[p]? = ((bs₁.At p₁).union rf₁)[p]?
     rw [union_eq, getElem?_union, Std.ExtHashMap.getElem?_eq_none hp, Option.or_none]
@@ -619,11 +561,26 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
     rw [Std.ExtHashMap.getElem?_filter]
     simp only [Std.ExtHashMap.getKey_eq, hp, not_false_eq_true, decide_true]
     cases m₂[p]? <;> rfl
-  have hr2_in : ∀ p, p ∈ bs₂.At p₂ → rf₂.get? p = none := by
-    intro p hp; apply Std.ExtHashMap.getElem?_eq_none; intro hmem
-    simp only [rf₂, Std.ExtHashMap.mem_filter, Std.ExtHashMap.getKey_eq,
-      decide_eq_true_eq] at hmem
-    exact hmem.2 hp
+  have hr2_in : ∀ p, p ∈ bs₂.At p₂ → rf₂.get? p = none := fun p hp =>
+    Std.ExtHashMap.getElem?_eq_none fun hmem => hrf2_mem p hmem hp
+  have hu2 : (bs₂.At p₂).union rf₂ = m₂ := by
+    apply Std.ExtHashMap.ext_getElem?
+    intro p; rw [union_eq, getElem?_union]
+    by_cases hp : p ∈ bs₂.At p₂
+    · rw [mem_At_iff] at hp; rcases hp with ⟨i, hi, rfl⟩
+      have hga : (bs₂.At p₂)[p₂ + BitVec.ofNat 64 i]? = some bs₂[i] := by
+        rw [← Std.ExtHashMap.get?_eq_getElem?,
+          get?_At_idx bs₂ p₂ i (Nat.lt_of_lt_of_le hi hfit₂) hfit₂,
+          List.getElem?_eq_getElem hi]
+      rw [hga, ← Std.ExtHashMap.get?_eq_getElem?,
+        hr2_in _ ((mem_At_iff bs₂ p₂ _).mpr ⟨i, hi, rfl⟩), Option.none_or]
+      exact (hget2 i hi).symm
+    · rw [Std.ExtHashMap.getElem?_eq_none hp, Option.or_none,
+        ← Std.ExtHashMap.get?_eq_getElem?, ← Std.ExtHashMap.get?_eq_getElem?]
+      exact hr2_out p hp
+  have hdj2 : (bs₂.At p₂).inter rf₂ = ∅ := by
+    rw [eq_empty_iff_forall_not_mem]
+    intro p; rw [inter_eq, mem_inter_iff]; rintro ⟨h1p, h2p⟩; exact hrf2_mem p h2p h1p
   have hin_at_iff : ∀ (ρ : Placement) (hV : ValidPlacement kissatRelocCfg ρ)
       (bs : List UInt8) (hsz_r : off + bs.length ≤ ρ.size r)
       {r' : RegionId} (hr' : r' < kissatRelocCfg.numRegions)
@@ -633,14 +590,41 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
     intro ρ hV bs hsz_r r' hr' off' hoff'
     rw [mem_At_iff]; constructor
     · rintro ⟨i, hi, heq⟩; rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at heq
+      have hlt_r : off + i < ρ.size r := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi off) hsz_r
       by_cases hreq : r' = r
-      · subst hreq; have hinj := hV.add_ofNat_inj hr' (by omega) (by omega) heq
-        exact ⟨rfl, by omega, by omega⟩
+      · subst hreq
+        have hinj := hV.add_ofNat_inj hr'
+          (Nat.le_trans (Nat.le_of_lt hoff') (Nat.le_add_right _ _))
+          (Nat.le_trans (Nat.le_of_lt hlt_r) (Nat.le_add_right _ _)) heq
+        exact ⟨rfl, hinj ▸ Nat.le_add_right off i, hinj ▸ Nat.add_lt_add_left hi off⟩
       · exact False.elim (hV.disjoint r' hr' r hr hreq (ρ.base r' + BitVec.ofNat 64 off')
-          ⟨off', hoff', rfl⟩ ⟨off + i, by omega, heq⟩)
+          ⟨off', hoff', rfl⟩ ⟨off + i, hlt_r, heq⟩)
     · rintro ⟨rfl, hlo, hhi⟩
-      exact ⟨off' - off, by omega, by
-        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show off + (off' - off) = off' by omega]⟩
+      exact ⟨off' - off, Nat.sub_lt_left_of_lt_add hlo hhi, by
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, Nat.add_sub_of_le hlo]⟩
+  have hsz2r : off + bs₂.length ≤ ρ₂.size r := by rw [← hlen, ← hsz]; exact hoff
+  have hcell_cases : ∀ (r' : RegionId) (hr' : r' < kissatRelocCfg.numRegions)
+      (off' : Nat) (hoff' : off' < ρ₁.size r'),
+      (rf₁.get? (ρ₁.base r' + BitVec.ofNat 64 off') = none ∧
+        rf₂.get? (ρ₂.base r' + BitVec.ofNat 64 off') = none) ∨
+      (rf₁.get? (ρ₁.base r' + BitVec.ofNat 64 off') = m₁.get? (ρ₁.base r' + BitVec.ofNat 64 off') ∧
+        rf₂.get? (ρ₂.base r' + BitVec.ofNat 64 off') =
+          m₂.get? (ρ₂.base r' + BitVec.ofNat 64 off')) := by
+    intro r' hr' off' hoff'
+    have hsz' := hvp.sameSize r' hr'
+    by_cases hband : r' = r ∧ off ≤ off' ∧ off' < off + bs₁.length
+    · left
+      have h1i := (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff hr' hoff').mpr hband
+      have h2i := (hin_at_iff ρ₂ hvp.valid₂ bs₂ hsz2r hr' (hsz' ▸ hoff')).mpr
+        (by rw [← hlen]; exact hband)
+      exact ⟨hr1_in _ h1i, hr2_in _ h2i⟩
+    · right
+      have h1n : ρ₁.base r' + BitVec.ofNat 64 off' ∉ bs₁.At p₁ :=
+        fun h => hband ((hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff hr' hoff').mp h)
+      have h2n : ρ₂.base r' + BitVec.ofNat 64 off' ∉ bs₂.At p₂ := fun h => by
+        have := (hin_at_iff ρ₂ hvp.valid₂ bs₂ hsz2r hr' (hsz' ▸ hoff')).mp h
+        rw [← hlen] at this; exact hband this
+      exact ⟨hr1_out _ h1n, hr2_out _ h2n⟩
   have hmem_rel : MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ :=
     { dom₁ := fun p hp => by
         by_cases h : p ∈ bs₁.At p₁
@@ -651,52 +635,23 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
         · rw [hr2_in p h] at hp; cases hp
         · rw [hr2_out p h] at hp; exact hm.dom₂ p hp
       mappedEq := fun r' hr' off' hoff' => by
-        have hsz' := hvp.sameSize r' hr'
-        by_cases hband : r' = r ∧ off ≤ off' ∧ off' < off + bs₁.length
-        · have h1i := (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff hr' hoff').mpr hband
-          have h2i := (hin_at_iff ρ₂ hvp.valid₂ bs₂ (by rw [← hlen, ← hsz]; exact hoff) hr'
-            (hsz' ▸ hoff')).mpr (by rw [← hlen]; exact hband)
-          rw [hr1_in _ h1i, hr2_in _ h2i]
-        · have h1n : ρ₁.base r' + BitVec.ofNat 64 off' ∉ bs₁.At p₁ :=
-            fun h => hband ((hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff hr' hoff').mp h)
-          have h2n : ρ₂.base r' + BitVec.ofNat 64 off' ∉ bs₂.At p₂ := fun h => by
-            have := (hin_at_iff ρ₂ hvp.valid₂ bs₂ (by rw [← hlen, ← hsz]; exact hoff) hr'
-              (hsz' ▸ hoff')).mp h
-            rw [← hlen] at this; exact hband this
-          rw [hr1_out _ h1n, hr2_out _ h2n]; exact hm.mappedEq r' hr' off' hoff'
+        rcases hcell_cases r' hr' off' hoff' with ⟨h1n, h2n⟩ | ⟨h1o, h2o⟩
+        · rw [h1n, h2n]
+        · rw [h1o, h2o]; exact hm.mappedEq r' hr' off' hoff'
       scalarBytes := fun r' hr' off' hoff' hsc => by
-        have hsz' := hvp.sameSize r' hr'
-        by_cases hband : r' = r ∧ off ≤ off' ∧ off' < off + bs₁.length
-        · have h1i := (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff hr' hoff').mpr hband
-          have h2i := (hin_at_iff ρ₂ hvp.valid₂ bs₂ (by rw [← hlen, ← hsz]; exact hoff) hr'
-            (hsz' ▸ hoff')).mpr (by rw [← hlen]; exact hband)
-          rw [hr1_in _ h1i, hr2_in _ h2i]
-        · have h1n : ρ₁.base r' + BitVec.ofNat 64 off' ∉ bs₁.At p₁ :=
-            fun h => hband ((hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff hr' hoff').mp h)
-          have h2n : ρ₂.base r' + BitVec.ofNat 64 off' ∉ bs₂.At p₂ := fun h => by
-            have := (hin_at_iff ρ₂ hvp.valid₂ bs₂ (by rw [← hlen, ← hsz]; exact hoff) hr'
-              (hsz' ▸ hoff')).mp h
-            rw [← hlen] at this; exact hband this
-          rw [hr1_out _ h1n, hr2_out _ h2n]; exact hm.scalarBytes r' hr' off' hoff' hsc
+        rcases hcell_cases r' hr' off' hoff' with ⟨h1n, h2n⟩ | ⟨h1o, h2o⟩
+        · rw [h1n, h2n]
+        · rw [h1o, h2o]; exact hm.scalarBytes r' hr' off' hoff' hsc
       ptrSlots := fun r' hr' sd hsd q hq v₁ v₂ hl1 hl2 => by
-        have hr1_eq : r' = 1 := by
-          dsimp only [kissatRelocCfg_numRegions] at hr'
-          match r' with
-          | 0 => cases hsd
-          | 1 => rfl
-          | 2 => cases hsd
-          | n + 3 => omega
-        subst hr1_eq
+        obtain ⟨rfl, rfl⟩ := hstruct hr' hsd
+        obtain ⟨_, hhi⟩ := fullM6HdrDesc_slotKind_ge288 hq
         have hsd1 : kissatRelocCfg.struct? 1 = some fullM6HdrDesc := rfl
-        rw [hsd1, Option.some.injEq] at hsd; subst hsd
-        obtain ⟨hlo, hhi⟩ := fullM6HdrDesc_slotKind_ge288 hq
-        have hsz1_1 := hvp.valid₁.structSize 1 (by decide) fullM6HdrDesc hsd1
-        have hsz2_1 := hvp.valid₂.structSize 1 (by decide) fullM6HdrDesc hsd1
-        dsimp only [fullM6HdrDesc] at hsz1_1 hsz2_1
-        have hsz2r : off + bs₂.length ≤ ρ₂.size r := by rw [← hlen, ← hsz]; exact hoff
+        have hsz1_1 : 3456 ≤ ρ₁.size 1 := hvp.valid₁.structSize 1 (by decide) fullM6HdrDesc hsd1
+        have hsz2_1 : 3456 ≤ ρ₂.size 1 := hvp.valid₂.structSize 1 (by decide) fullM6HdrDesc hsd1
         rcases hptr_slot q hq with ⟨rfl, hqlo, hqhi⟩ | hnot
         · have hin1 : ρ₁.base 1 + BitVec.ofNat 64 (8 * q) ∈ bs₁.At p₁ :=
-            (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff (by decide) (by omega)).mpr ⟨rfl, hqlo, hqhi⟩
+            (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff (by decide)
+              (Nat.add_zero (8 * q) ▸ hslot_lt hhi (by decide) hsz1_1)).mpr ⟨rfl, hqlo, hqhi⟩
           obtain ⟨bsl, hlb⟩ := loadVal_some_loadBytes hl1
           have hget := (loadBytes_eq_some_iff.mp hlb).2 0 (by decide)
           simp only [BitVec.add_zero] at hget
@@ -704,47 +659,31 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
           rw [hr1_in _ hin1,
             List.getElem?_eq_getElem (by rw [(loadBytes_eq_some_iff.mp hlb).1]; decide)] at hget
           exact (Option.some_ne_none _ hget.symm).elim
-        · have hk8 : ∀ k < i64.bytes, k < 8 := fun k hk => hk
-          have hl1' : loadVal m₁ i64 (ρ₁.base 1 + BitVec.ofNat 64 (8 * q)) = some v₁ := by
-            refine (loadVal_congr fun k hk => ?_).symm.trans hl1
-            refine hr1_out _ fun hmem => ?_
+        · have hlift : ∀ (ρ : Placement) (hV : ValidPlacement kissatRelocCfg ρ)
+              (bs : List UInt8) (hblen : bs.length = bs₁.length)
+              (hszr : off + bs.length ≤ ρ.size r) (hsz1 : 3456 ≤ ρ.size 1)
+              (m rf : Mem 64) (hout : ∀ p, p ∉ bs.At (ρ.base r + BitVec.ofNat 64 off) →
+                rf.get? p = m.get? p) (v : BitVec 64),
+              loadVal rf i64 (ρ.base 1 + BitVec.ofNat 64 (8 * q)) = some v →
+              loadVal m i64 (ρ.base 1 + BitVec.ofNat 64 (8 * q)) = some v := by
+            intro ρ hV bs hblen hszr hsz1 m rf hout v hlv
+            refine (loadVal_congr fun k hk => ?_).symm.trans hlv
+            refine hout _ fun hmem => ?_
             rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
-            have hmem' := (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff (by decide)
-              (by have := hk8 k hk; omega)).mp hmem
-            rcases hnot k (hk8 k hk) with hne | hlt | hge
+            have hmem' := (hin_at_iff ρ hV bs hszr (by decide)
+              (hslot_lt hhi hk hsz1)).mp hmem
+            rw [hblen] at hmem'
+            rcases hnot k hk with hne | hlt | hge
             · exact absurd hmem'.1.symm hne
-            · omega
-            · omega
-          have hl2' : loadVal m₂ i64 (ρ₂.base 1 + BitVec.ofNat 64 (8 * q)) = some v₂ := by
-            refine (loadVal_congr fun k hk => ?_).symm.trans hl2
-            refine hr2_out _ fun hmem => ?_
-            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
-            have hmem' := (hin_at_iff ρ₂ hvp.valid₂ bs₂ hsz2r (by decide)
-              (by have := hk8 k hk; omega)).mp hmem
-            rw [← hlen] at hmem'
-            rcases hnot k (hk8 k hk) with hne | hlt | hge
-            · exact absurd hmem'.1.symm hne
-            · omega
-            · omega
-          exact hm.ptrSlots 1 (by decide) fullM6HdrDesc hsd1 q hq v₁ v₂ hl1' hl2'
-      fieldRanges₁ := fun r' hr' sd hsd fr hfr => by
-        dsimp only [kissatRelocCfg_numRegions] at hr'
-        match r' with
-        | 0 => cases hsd
-        | 1 =>
-          have hsd1 : kissatRelocCfg.struct? 1 = some fullM6HdrDesc := rfl
-          rw [hsd1, Option.some.injEq] at hsd; subst hsd; cases hfr
-        | 2 => cases hsd
-        | n + 3 => omega
-      fieldRanges₂ := fun r' hr' sd hsd fr hfr => by
-        dsimp only [kissatRelocCfg_numRegions] at hr'
-        match r' with
-        | 0 => cases hsd
-        | 1 =>
-          have hsd1 : kissatRelocCfg.struct? 1 = some fullM6HdrDesc := rfl
-          rw [hsd1, Option.some.injEq] at hsd; subst hsd; cases hfr
-        | 2 => cases hsd
-        | n + 3 => omega }
+            · exact Nat.not_lt_of_ge hmem'.2.1 hlt
+            · exact Nat.not_lt_of_ge hge hmem'.2.2
+          exact hm.ptrSlots 1 (by decide) fullM6HdrDesc hsd1 q hq v₁ v₂
+            (hlift ρ₁ hvp.valid₁ bs₁ rfl hoff hsz1_1 m₁ rf₁ hr1_out v₁ hl1)
+            (hlift ρ₂ hvp.valid₂ bs₂ hlen.symm hsz2r hsz2_1 m₂ rf₂ hr2_out v₂ hl2)
+      fieldRanges₁ := fun r' hr' sd hsd _ hfr => by
+        obtain ⟨rfl, rfl⟩ := hstruct hr' hsd; cases hfr
+      fieldRanges₂ := fun r' hr' sd hsd _ hfr => by
+        obtain ⟨rfl, rfl⟩ := hstruct hr' hsd; cases hfr }
   exact ⟨rf₁, rf₂, hqrem, sep_iff.mpr ⟨bs₂.At p₂, rf₂, hu2, hdj2, rfl, rfl⟩, hmem_rel⟩
 
 public theorem memRel_bytesAt_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
@@ -760,27 +699,14 @@ public theorem memRel_bytesAt_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair k
       Q_rem rf₁ ∧
       (Eq (bs.At (ρ₂.base r + BitVec.ofNat 64 off)) ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
-  rw [sep_iff] at h1
-  rcases h1 with ⟨_, rf₁, hu1, hdj1, hm1_at, hqrem⟩
-  have hfit₁ : bs.length ≤ 2 ^ 64 := by have := hvp.valid₁.fits r hr; omega
+  have hfit₁ : bs.length ≤ 2 ^ 64 := le_pow64_of_fits (hvp.valid₁.fits r hr) hoff
   have hget2 : ∀ (i : Nat) (hi : i < bs.length),
       m₂.get? ((ρ₂.base r + BitVec.ofNat 64 off) + BitVec.ofNat 64 i) = some bs[i] := by
     intro i hi
-    have hnot_rf1 : (ρ₁.base r + BitVec.ofNat 64 off) + BitVec.ofNat 64 i ∉ rf₁ := by
-      intro hmr
-      have hbot := eq_empty_iff_forall_not_mem.mp hdj1
-        ((ρ₁.base r + BitVec.ofNat 64 off) + BitVec.ofNat 64 i)
-      rw [inter_eq, mem_inter_iff] at hbot
-      exact hbot ⟨hm1_at ▸ (mem_At_iff bs _ _).mpr ⟨i, hi, rfl⟩, hmr⟩
-    have h1_i : m₁.get? ((ρ₁.base r + BitVec.ofNat 64 off) + BitVec.ofNat 64 i) = some bs[i] := by
-      let p₁ := ρ₁.base r + BitVec.ofNat 64 off
-      rw [← hu1, ← hm1_at]
-      change ((bs.At p₁).union rf₁)[p₁ + BitVec.ofNat 64 i]? = _
-      rw [union_eq, getElem?_union, Std.ExtHashMap.getElem?_eq_none hnot_rf1, Option.none_or,
-        ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs p₁ i (by omega) hfit₁,
-        List.getElem?_eq_getElem hi]
+    have h1_i := LeanQbe.T.DetGrind.bytesAt_get?_of_sep hfit₁ h1 hi
     rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
-      ← hm.scalarBytes r hr (off + i) (by omega) (hscal i hi),
+      ← hm.scalarBytes r hr (off + i) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi off) hoff)
+        (hscal i hi),
       ← LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, h1_i]
   have hptr : ∀ q : Nat, fullM6HdrDesc.slotKind q ≠ .scal →
       (r = 1 ∧ off ≤ 8 * q ∧ 8 * q < off + bs.length) ∨
@@ -789,8 +715,7 @@ public theorem memRel_bytesAt_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair k
     by_cases hr1 : r = 1
     · right; exact hptr_disj hr1 q hq k hk
     · exact .inl hr1
-  exact memRel_erase_block hvp hm hr rfl hoff hget2 hptr
-    (sep_iff.mpr ⟨_, rf₁, hu1, hdj1, hm1_at, hqrem⟩)
+  exact memRel_erase_block hvp hm hr rfl hoff hget2 hptr h1
 
 public theorem memRel_bytes_in_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
@@ -803,21 +728,16 @@ public theorem memRel_bytes_in_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair 
       (bytes (p₁ + ρ₁.delta ρ₂ 0) bs ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
   have hr0 : 0 < kissatRelocCfg.numRegions := by decide
-  have hfit0 := hvp.valid₁.fits 0 hr0
-  have hp1lt := p₁.isLt; have hb0lt := (ρ₁.base 0).isLt
-  obtain ⟨off, hoff, hp1_eq⟩ :
-      ∃ off : Nat, off + bs.length ≤ ρ₁.size 0 ∧ p₁ = ρ₁.base 0 + BitVec.ofNat 64 off :=
-    ⟨p₁.toNat - (ρ₁.base 0).toNat, by omega, by
-      apply BitVec.eq_of_toNat_eq; rw [Proofs.Common.bv64_add_off_toNat _ (by omega)]; omega⟩
-  subst hp1_eq
-  have hshift : (ρ₁.base 0 + BitVec.ofNat 64 off) + ρ₁.delta ρ₂ 0 =
-      ρ₂.base 0 + BitVec.ofNat 64 off := by
-    rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
-      Placement.base_add_delta]
-  rw [hshift]
-  have hsc : ∀ i < bs.length, kissatRelocCfg.isScalarByte 0 (off + i) = true :=
-    fun _ _ => rfl
-  exact memRel_bytesAt_strip hvp hm hr0 hoff hsc (fun h => by cases h) h1
+  obtain ⟨off, hoff, rfl⟩ := bv64_of_inRange hlo hhi
+  rw [bv64_base_add_off_shift]
+  exact memRel_bytesAt_strip hvp hm hr0 hoff (fun _ _ => rfl) (fun h => by cases h) h1
+
+private theorem array_eq_bytesAt {t : Ty} (p : BitVec 64) (xs : List (Val t))
+    (hfit : t.bytes * xs.length ≤ 2 ^ 64) :
+    array (t := t) p xs = Eq ((bytesOf (t := t) xs).At p) := by
+  funext m; apply propext; constructor
+  · intro h; exact (array_eq_bytesOf p xs hfit h).symm ▸ rfl
+  · rintro rfl; exact array_bytes p xs hfit
 
 private theorem memRel_m6ext_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
@@ -829,37 +749,35 @@ private theorem memRel_m6ext_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
       (array64 (ρ₂.base 1) ext ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
   have hr1 : 1 < kissatRelocCfg.numRegions := by decide
-  have hsz1 := hvp.valid₁.structSize 1 hr1 fullM6HdrDesc rfl
-  dsimp only [fullM6HdrDesc] at hsz1
-  have hfit_b : (bytesOf (t := i64) ext).length ≤ 2304 := by
-    rw [bytesOf_length, hext]; decide
-  have hbytes_eq : ∀ p : BitVec 64,
-      array64 p ext = Eq ((bytesOf (t := i64) ext).At p) := by
-    intro p; funext m; apply propext
-    rw [array64_eq_array]; constructor
-    · intro hm'; exact (@array_eq_bytesOf i64 p ext (by rw [hext]; decide) m hm').symm ▸ rfl
-    · rintro rfl; exact @array_bytes i64 p ext (by rw [hext]; decide)
-  rw [hbytes_eq (ρ₁.base 1)] at h1; rw [hbytes_eq (ρ₂.base 1)]
+  have hsz1 : 3456 ≤ ρ₁.size 1 := hvp.valid₁.structSize 1 hr1 fullM6HdrDesc rfl
+  have hlen_b : (bytesOf (t := i64) ext).length = 2304 := by rw [bytesOf_length, hext]; decide
+  have hfit_e : i64.bytes * ext.length ≤ 2 ^ 64 := by rw [hext]; decide
+  rw [array64_eq_array, array_eq_bytesAt (t := i64) _ ext hfit_e] at h1
+  rw [array64_eq_array, array_eq_bytesAt (t := i64) _ ext hfit_e]
   have hsc : ∀ i < (bytesOf (t := i64) ext).length,
       kissatRelocCfg.isScalarByte 1 (0 + i) = true := by
     intro i hi
-    have hi2304 : i < 2304 := by omega
+    have hi2304 : i < 2304 := hlen_b ▸ hi
     unfold RelocCfg.isScalarByte StructDesc.isScalarByte StructDesc.isScalarSlot
     have hsd : kissatRelocCfg.struct? 1 = some fullM6HdrDesc := rfl
     rw [hsd]; dsimp only
-    have hlt : 0 + i < fullM6HdrDesc.size := by dsimp [fullM6HdrDesc]; omega
-    simp only [hlt, ↓reduceIte]
-    rcases fullM6HdrDesc_slotKind_cases ((0 + i) / 8) with h | ⟨hq, _⟩ | ⟨hlo, _⟩
-    · rw [h]; rfl
-    · omega
-    · omega
+    have hlt : i < fullM6HdrDesc.size := Nat.lt_trans hi2304 (by decide : 2304 < 3456)
+    simp only [Nat.zero_add, hlt, ↓reduceIte]
+    have hdiv : i / 8 < 288 := Nat.div_lt_of_lt_mul hi2304
+    by_cases hsk : fullM6HdrDesc.slotKind (i / 8) = .scal
+    · rw [hsk]; rfl
+    · exact absurd (fullM6HdrDesc_slotKind_ge288 hsk).1 (Nat.not_le_of_lt hdiv)
   have hdisj : (1 : Nat) = 1 → ∀ q, fullM6HdrDesc.slotKind q ≠ .scal →
       ∀ k < 8, 8 * q + k < 0 ∨ 0 + (bytesOf (t := i64) ext).length ≤ 8 * q + k := by
-    intro _ q hq k _; have hlo := (fullM6HdrDesc_slotKind_ge288 hq).1; exact .inr (by omega)
-  have hb0₁ : ρ₁.base 1 = ρ₁.base 1 + BitVec.ofNat 64 0 := by simp
-  have hb0₂ : ρ₂.base 1 = ρ₂.base 1 + BitVec.ofNat 64 0 := by simp
-  rw [hb0₁] at h1; rw [hb0₂]
-  exact memRel_bytesAt_strip hvp hm hr1 (by omega) hsc hdisj h1
+    intro _ q hq k _
+    have hlo := (fullM6HdrDesc_slotKind_ge288 hq).1
+    exact .inr (Nat.zero_add _ ▸ hlen_b ▸
+      Nat.le_trans (Nat.mul_le_mul_left 8 hlo) (Nat.le_add_right _ k))
+  rw [← BitVec.add_zero (ρ₁.base 1)] at h1
+  rw [← BitVec.add_zero (ρ₂.base 1)]
+  have hoff1 : 0 + (bytesOf (t := i64) ext).length ≤ ρ₁.size 1 :=
+    Nat.zero_add _ ▸ hlen_b ▸ Nat.le_trans (by decide : 2304 ≤ 3456) hsz1
+  exact memRel_bytesAt_strip hvp hm hr1 hoff1 hsc hdisj h1
 
 public theorem memRel_fullHdr_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
@@ -875,31 +793,20 @@ public theorem memRel_fullHdr_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair k
   intro hd₂
   obtain ⟨hcur, r₂, h2⟩ := memRel_fullHdr_extract hvp hm h1
   refine ⟨hcur, ?_⟩
-  rw [sep_iff] at h2; rcases h2 with ⟨_, r2_m, hu2, hdj2, hm2_at, rfl⟩
   have hr1 : 1 < kissatRelocCfg.numRegions := by decide
   have hsz1 := hvp.valid₁.structSize 1 hr1 fullM6HdrDesc rfl
   have hlen_eq : hd₁.toBytes.length = hd₂.toBytes.length := by
     rw [FullHdr.toBytes_length, FullHdr.toBytes_length]
   have hfit2 : hd₂.toBytes.length ≤ 2 ^ 64 := by rw [FullHdr.toBytes_length]; decide
   have hget2 : ∀ (i : Nat) (hi : i < hd₂.toBytes.length),
-      m₂.get? ((ρ₂.base 1 + BitVec.ofNat 64 2304) + BitVec.ofNat 64 i) = some hd₂.toBytes[i] := by
-    intro i hi
-    have hnot : (ρ₂.base 1 + 2304#64) + BitVec.ofNat 64 i ∉ r₂ := by
-      intro hmr
-      have hbot := eq_empty_iff_forall_not_mem.mp hdj2 ((ρ₂.base 1 + 2304#64) + BitVec.ofNat 64 i)
-      rw [inter_eq, mem_inter_iff] at hbot
-      exact hbot ⟨hm2_at ▸ (mem_At_iff hd₂.toBytes _ _).mpr ⟨i, hi, rfl⟩, hmr⟩
-    let hp₂ := ρ₂.base 1 + 2304#64
-    rw [show BitVec.ofNat 64 2304 = 2304#64 from rfl, ← hu2, ← hm2_at]
-    change ((hd₂.toBytes.At hp₂).union r₂)[hp₂ + BitVec.ofNat 64 i]? = _
-    rw [union_eq, getElem?_union, Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
-      ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx hd₂.toBytes hp₂ i (by omega) hfit2,
-      List.getElem?_eq_getElem hi]
+      m₂.get? ((ρ₂.base 1 + BitVec.ofNat 64 2304) + BitVec.ofNat 64 i) = some hd₂.toBytes[i] :=
+    fun _ hi => LeanQbe.T.DetGrind.bytesAt_get?_of_sep hfit2 h2 hi
   have hptr : ∀ q : Nat, fullM6HdrDesc.slotKind q ≠ .scal →
       (1 = 1 ∧ 2304 ≤ 8 * q ∧ 8 * q < 2304 + hd₁.toBytes.length) ∨
       (∀ k < 8, 1 ≠ 1 ∨ 8 * q + k < 2304 ∨ 2304 + hd₁.toBytes.length ≤ 8 * q + k) := by
     intro q hq; obtain ⟨hlo, hhi⟩ := fullM6HdrDesc_slotKind_ge288 hq
-    left; refine ⟨rfl, by omega, by rw [FullHdr.toBytes_length]; omega⟩
+    exact .inl ⟨rfl, Nat.mul_le_mul_left 8 hlo,
+      FullHdr.toBytes_length hd₁ ▸ Nat.mul_lt_mul_of_pos_left hhi (by decide)⟩
   exact memRel_erase_block hvp hm hr1 hlen_eq (by rw [FullHdr.toBytes_length]; exact hsz1)
     hget2 hptr h1
 
@@ -914,9 +821,18 @@ public theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
       (Eq (d₂.At (ρ₂.base 1 + 2304#64)) ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
   intro d₂
-  have h1' := h1
-  rw [sep_iff] at h1
-  rcases h1 with ⟨_, rf₁, hu1, hdj1, hm1_d, _⟩
+  have hdim_cur : ∀ (d : KissatDimacs) {k : Nat} (hk : k < 8),
+      d.toBytes[16 + k]'(KissatDimacs.toBytes_length d ▸
+        Nat.lt_trans (Nat.add_lt_add_left hk 16) (by decide : 24 < 32)) =
+      (Int.toBytes 8 d.cur.toInt)[k]'(Int.toBytes_length 8 d.cur.toInt ▸ hk) := by
+    intro d k hk
+    simp only [KissatDimacs.toBytes]
+    have hlen16 : (Int.toBytes 8 d.mv.toInt ++ Int.toBytes 8 d.nc.toInt).length = 16 := by
+      rw [List.length_append, Int.toBytes_length, Int.toBytes_length]
+    have h8c : (Int.toBytes 8 d.cur.toInt).length = 8 := Int.toBytes_length 8 d.cur.toInt
+    rw [List.getElem_append_right (hlen16 ▸ Nat.le_add_right 16 k),
+      List.getElem_append_left (by rw [hlen16, h8c, Nat.add_sub_cancel_left]; exact hk)]
+    congr 1; rw [hlen16, Nat.add_sub_cancel_left]
   let hp₁ := ρ₁.base 1 + 2304#64
   let hp₂ := ρ₂.base 1 + 2304#64
   have hr1 : 1 < kissatRelocCfg.numRegions := by decide
@@ -924,19 +840,9 @@ public theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
   have hsz1 : 3456 ≤ ρ₁.size 1 := hvp.valid₁.structSize 1 hr1 fullM6HdrDesc hsd1
   have hfit_d : d₁.toBytes.length ≤ 2 ^ 64 := by rw [KissatDimacs.toBytes_length]; decide
   have hget1 : ∀ (i : Nat) (hi : i < 32), m₁.get? (hp₁ + BitVec.ofNat 64 i) =
-      some (d₁.toBytes[i]'(KissatDimacs.toBytes_length d₁ ▸ hi)) := by
-    intro i hi
-    have hi_d : i < d₁.toBytes.length := KissatDimacs.toBytes_length d₁ ▸ hi
-    have hnot : hp₁ + BitVec.ofNat 64 i ∉ rf₁ := by
-      intro hmr
-      have hbot := eq_empty_iff_forall_not_mem.mp hdj1 (hp₁ + BitVec.ofNat 64 i)
-      rw [inter_eq, mem_inter_iff] at hbot
-      exact hbot ⟨hm1_d ▸ (mem_At_iff d₁.toBytes hp₁ _).mpr ⟨i, hi_d, rfl⟩, hmr⟩
-    rw [← hu1, ← hm1_d]
-    change ((d₁.toBytes.At hp₁).union rf₁)[hp₁ + BitVec.ofNat 64 i]? = _
-    rw [union_eq, getElem?_union, Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
-      ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx d₁.toBytes hp₁ i (by omega) hfit_d,
-      List.getElem?_eq_getElem hi_d]
+      some (d₁.toBytes[i]'(KissatDimacs.toBytes_length d₁ ▸ hi)) :=
+    fun _ hi =>
+      LeanQbe.T.DetGrind.bytesAt_get?_of_sep hfit_d h1 (KissatDimacs.toBytes_length d₁ ▸ hi)
   have hload1_cur : loadVal m₁ i64 (ρ₁.base 1 + BitVec.ofNat 64 (8 * 290)) = some d₁.cur := by
     have hbs : m₁.loadBytes (ρ₁.base 1 + BitVec.ofNat 64 (8 * 290)) 8 =
         some (Int.toBytes 8 d₁.cur.toInt) := by
@@ -944,28 +850,24 @@ public theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
       refine ⟨Int.toBytes_length _ _, fun k hk => ?_⟩
       have ha : ρ₁.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 k =
           hp₁ + BitVec.ofNat 64 (16 + k) := by
-        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
-        congr 2; omega
-      rw [ha, hget1 (16 + k) (by omega)]
-      simp only [KissatDimacs.toBytes]
-      have h8 := Int.toBytes_length 8 d₁.mv.toInt
-      have h8b := Int.toBytes_length 8 d₁.nc.toInt
-      have h8c := Int.toBytes_length 8 d₁.cur.toInt
-      rw [List.getElem_append_right (by simp only [List.length_append, h8, h8b]; omega),
-        List.getElem_append_left (by simp only [List.length_append, h8, h8b, h8c]; omega)]
-      simp only [List.length_append, h8, h8b, show 16 + k - (8 + 8) = k by omega]
-      rw [List.getElem?_eq_getElem (by omega)]
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
+          ← Nat.add_assoc]
+      have h16k : 16 + k < 32 := Nat.lt_trans (Nat.add_lt_add_left hk 16) (by decide : 24 < 32)
+      rw [ha, hget1 (16 + k) h16k, hdim_cur d₁ hk,
+        List.getElem?_eq_getElem (Int.toBytes_length 8 d₁.cur.toInt ▸ hk)]
     have hlv := loadVal_i64_of_loadBytes hbs
     rwa [BitVec.ofInt_ofBytes_toBytes 64 8 rfl _] at hlv
   have h290_some : (m₂.loadBytes (ρ₂.base 1 + BitVec.ofNat 64 (8 * 290)) 8).isSome := by
     rw [loadBytes_isSome_iff]; intro k hk
     have ha : ρ₂.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 k =
-        ρ₂.base 1 + BitVec.ofNat 64 (2320 + k) := by
-      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
-    rw [ha]; refine (hm.mappedEq 1 hr1 (2320 + k) (by omega)).mp ?_
+        ρ₂.base 1 + BitVec.ofNat 64 (2320 + k) :=
+      LeanQbe.T.DetGrind.bv64_add_ofNat_assoc _ (8 * 290) k
+    have hlt2320 : 2320 + k < ρ₁.size 1 :=
+      Nat.lt_of_lt_of_le (Nat.lt_trans (Nat.add_lt_add_left hk 2320) (by decide : 2328 < 3456)) hsz1
+    rw [ha]; refine (hm.mappedEq 1 hr1 (2320 + k) hlt2320).mp ?_
     have ha1 : ρ₁.base 1 + BitVec.ofNat 64 (2320 + k) = hp₁ + BitVec.ofNat 64 (16 + k) := by
-      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]; congr 2; omega
-    rw [ha1, hget1 (16 + k) (by omega)]; rfl
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, ← Nat.add_assoc]
+    rw [ha1, hget1 (16 + k) (Nat.lt_trans (Nat.add_lt_add_left hk 16) (by decide : 24 < 32))]; rfl
   rcases Option.isSome_iff_exists.mp h290_some with ⟨bs2, hbs2⟩
   let v2 := BitVec.ofInt 64 (Int.ofBytes bs2)
   have hload2_cur : loadVal m₂ i64 (ρ₂.base 1 + BitVec.ofNat 64 (8 * 290)) = some v2 :=
@@ -976,7 +878,7 @@ public theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
   rw [hsk290] at hvrel
   have hv2_eq : v2 = d₂.cur := by
     rcases hvrel with ⟨_, _, off, _, _, h1e, h2e⟩
-    dsimp only [d₂]; rw [h1e, h2e]; simp only [Placement.delta]; bv_omega
+    dsimp only [d₂]; rw [h1e, h2e, Placement.delta, LeanQbe.T.DetGrind.bv64_shift_add]
   have hcur : ValRel kissatRelocCfg ρ₁ ρ₂ (.ptr 0 (.bnd 0 8)) i64 d₁.cur d₂.cur := by
     rwa [← hv2_eq]
   refine ⟨hcur, ?_⟩
@@ -988,60 +890,69 @@ public theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
       rw [← hv2_eq]
       exact (toBytes8_ofBytes_ofInt (loadBytes_eq_some_iff.mp hbs2).1).symm
     by_cases h16 : 16 ≤ i ∧ i < 24
-    · have ha : hp₂ + BitVec.ofNat 64 i =
+    · have hk : i - 16 < 8 := Nat.sub_lt_left_of_lt_add h16.1 h16.2
+      have ha : hp₂ + BitVec.ofNat 64 i =
           ρ₂.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 (i - 16) := by
-        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
-        congr 2; omega
-      rw [ha, (loadBytes_eq_some_iff.mp hbs2).2 (i - 16) (by omega), hbs2_eq]
-      simp only [KissatDimacs.toBytes, d₂]
-      have h8 := Int.toBytes_length 8 d₁.mv.toInt
-      have h8b := Int.toBytes_length 8 d₁.nc.toInt
-      have h8c := Int.toBytes_length 8 (d₁.cur + ρ₁.delta ρ₂ 0).toInt
-      rw [List.getElem_append_right (by simp only [List.length_append, h8, h8b]; omega),
-        List.getElem_append_left (by simp only [List.length_append, h8, h8b, h8c]; omega)]
-      simp only [List.length_append, h8, h8b, show i - (8 + 8) = i - 16 by omega]
-      rw [List.getElem?_eq_getElem (by omega)]
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
+          show 8 * 290 = 2304 + 16 from rfl, Nat.add_assoc, Nat.add_sub_of_le h16.1]
+      rw [ha, (loadBytes_eq_some_iff.mp hbs2).2 (i - 16) hk, hbs2_eq,
+        List.getElem?_eq_getElem (Int.toBytes_length 8 d₂.cur.toInt ▸ hk)]
+      apply congrArg some
+      have hcur_eq := hdim_cur d₂ hk
+      simp only [Nat.add_sub_of_le h16.1] at hcur_eq
+      exact hcur_eq.symm
     · have ha1 : hp₁ + BitVec.ofNat 64 i = ρ₁.base 1 + BitVec.ofNat 64 (2304 + i) :=
         LeanQbe.T.DetGrind.bv64_add_ofNat_assoc _ 2304 i
       have ha2 : hp₂ + BitVec.ofNat 64 i = ρ₂.base 1 + BitVec.ofNat 64 (2304 + i) :=
         LeanQbe.T.DetGrind.bv64_add_ofNat_assoc _ 2304 i
-      have hq : (2304 + i) / 8 = 288 + i / 8 := by omega
+      have hq : (2304 + i) / 8 = 288 + i / 8 :=
+        show (8 * 288 + i) / 8 = 288 + i / 8 from Nat.mul_add_div (by decide) 288 i
       have hsc_i : kissatRelocCfg.isScalarByte 1 (2304 + i) = true := by
         unfold RelocCfg.isScalarByte StructDesc.isScalarByte StructDesc.isScalarSlot
         rw [hsd1]; dsimp only
-        have hlt : 2304 + i < fullM6HdrDesc.size := by dsimp [fullM6HdrDesc]; omega
+        have hlt : 2304 + i < fullM6HdrDesc.size :=
+          Nat.lt_trans (Nat.add_lt_add_left hi32 2304) (by decide : 2336 < 3456)
         simp only [hlt, ↓reduceIte, hq]
-        rcases fullM6HdrDesc_slotKind_cases (288 + i / 8) with h | ⟨h290, _⟩ | ⟨_, _, _, hptr⟩
-        · rw [h]; rfl
-        · exfalso; omega
-        · exfalso
-          have hq_eq : 288 + i / 8 = 288 ∨ 288 + i / 8 = 289 ∨ 288 + i / 8 = 291 := by omega
-          have hscal : fullM6HdrDesc.slotKind (288 + i / 8) = .scal := by
-            rcases hq_eq with h | h | h <;> rw [h] <;> decide
-          rw [hscal] at hptr; cases hptr
-      rw [ha2, ← hm.scalarBytes 1 hr1 (2304 + i) (by omega) hsc_i, ← ha1, hget1 i hi32]
+        have hdiv4 : i / 8 < 4 := Nat.div_lt_of_lt_mul hi32
+        match hd8 : i / 8 with
+        | 0 | 1 | 3 => rfl
+        | 2 =>
+          exfalso
+          have hdm : 16 + i % 8 = i := by
+            have := Nat.div_add_mod i 8; rw [hd8] at this; exact this
+          exact h16 ⟨hdm ▸ Nat.le_add_right 16 _,
+            hdm ▸ Nat.add_lt_add_left (Nat.mod_lt i (by decide : 0 < 8)) 16⟩
+        | n + 4 =>
+          rw [hd8] at hdiv4
+          exact absurd hdiv4 (Nat.not_lt_of_ge (Nat.le_add_left 4 n))
+      have hlt_sz : 2304 + i < ρ₁.size 1 :=
+        Nat.lt_of_lt_of_le (Nat.lt_trans (Nat.add_lt_add_left hi32 2304) (by decide : 2336 < 3456))
+          hsz1
+      rw [ha2, ← hm.scalarBytes 1 hr1 (2304 + i) hlt_sz hsc_i, ← ha1, hget1 i hi32]
       apply congrArg some
       simp only [KissatDimacs.toBytes, d₂]
-      have hmv := Int.toBytes_length 8 d₁.mv.toInt
-      have hnc := Int.toBytes_length 8 d₁.nc.toInt
-      have hcr1 := Int.toBytes_length 8 d₁.cur.toInt
-      have hcr2 := Int.toBytes_length 8 (d₁.cur + ρ₁.delta ρ₂ 0).toInt
       have hlen16 : (Int.toBytes 8 d₁.mv.toInt ++ Int.toBytes 8 d₁.nc.toInt).length = 16 := by
-        rw [List.length_append, hmv, hnc]
-      rcases (show i < 16 ∨ 24 ≤ i by omega) with hlt16 | hge24
-      · conv => lhs; rw [List.getElem_append_left (by rw [hlen16]; omega)]
-        conv => rhs; rw [List.getElem_append_left (by rw [hlen16]; omega)]
-      · conv =>
+        rw [List.length_append, Int.toBytes_length, Int.toBytes_length]
+      have hcr1 : (Int.toBytes 8 d₁.cur.toInt).length = 8 := Int.toBytes_length 8 d₁.cur.toInt
+      have hcr2 : (Int.toBytes 8 (d₁.cur + ρ₁.delta ρ₂ 0).toInt).length = 8 :=
+        Int.toBytes_length 8 _
+      by_cases hlt16 : i < 16
+      · conv => lhs; rw [List.getElem_append_left (hlen16 ▸ hlt16)]
+        conv => rhs; rw [List.getElem_append_left (hlen16 ▸ hlt16)]
+      · have hge16 : 16 ≤ i := Nat.le_of_not_lt hlt16
+        have hge8 : 8 ≤ i - 16 :=
+          Nat.le_sub_of_add_le' (Nat.le_of_not_lt (fun h => h16 ⟨hge16, h⟩))
+        conv =>
           lhs
-          rw [List.getElem_append_right (by rw [hlen16]; omega)]
+          rw [List.getElem_append_right (hlen16 ▸ hge16)]
           simp only [hlen16]
-          rw [List.getElem_append_right (by rw [hcr1]; omega)]
+          rw [List.getElem_append_right (hcr1 ▸ hge8)]
           simp only [hcr1]
         conv =>
           rhs
-          rw [List.getElem_append_right (by rw [hlen16]; omega)]
+          rw [List.getElem_append_right (hlen16 ▸ hge16)]
           simp only [hlen16]
-          rw [List.getElem_append_right (by rw [hcr2]; omega)]
+          rw [List.getElem_append_right (hcr2 ▸ hge8)]
           simp only [hcr2]
   have hlen_eq : d₁.toBytes.length = d₂.toBytes.length := by
     rw [KissatDimacs.toBytes_length, KissatDimacs.toBytes_length]
@@ -1049,13 +960,15 @@ public theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
       (1 = 1 ∧ 2304 ≤ 8 * q ∧ 8 * q < 2304 + d₁.toBytes.length) ∨
       (∀ k < 8, 1 ≠ 1 ∨ 8 * q + k < 2304 ∨ 2304 + d₁.toBytes.length ≤ 8 * q + k) := by
     intro q hq
-    obtain ⟨hlo, hhi⟩ := fullM6HdrDesc_slotKind_ge288 hq
+    obtain ⟨hlo, _⟩ := fullM6HdrDesc_slotKind_ge288 hq
     rw [KissatDimacs.toBytes_length]
     by_cases hq292 : q < 292
-    · left; exact ⟨rfl, by omega, by omega⟩
-    · right; intro k hk; right; right; omega
-  exact memRel_erase_block hvp hm hr1 hlen_eq (by rw [KissatDimacs.toBytes_length]; omega)
-    hget2 hptr h1'
+    · exact .inl ⟨rfl, Nat.mul_le_mul_left 8 hlo, Nat.mul_lt_mul_of_pos_left hq292 (by decide)⟩
+    · exact .inr fun k _ => .inr (.inr (Nat.le_trans
+        (Nat.mul_le_mul_left 8 (Nat.le_of_not_lt hq292)) (Nat.le_add_right _ k)))
+  have hoff_d : 2304 + d₁.toBytes.length ≤ ρ₁.size 1 :=
+    KissatDimacs.toBytes_length d₁ ▸ Nat.le_trans (by decide : 2336 ≤ 3456) hsz1
+  exact memRel_erase_block hvp hm hr1 hlen_eq hoff_d hget2 hptr h1
 
 public theorem memRel_array_inRData_strip {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
@@ -1068,33 +981,14 @@ public theorem memRel_array_inRData_strip {ρ₁ ρ₂ : Placement}
       (array (t := t) (p₁ + ρ₁.delta ρ₂ 2) xs ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
   have hr2 : 2 < kissatRelocCfg.numRegions := by decide
-  have hfit2 := hvp.valid₁.fits 2 hr2
-  have hlen_fit : t.bytes * xs.length ≤ 2 ^ 64 := by
-    have := hin.1; have := hin.2; omega
-  have hp1lt := p₁.isLt; have hb2lt := (ρ₁.base 2).isLt
-  have hlo := hin.1; have hhi := hin.2
-  obtain ⟨off, hoff, hp1_eq⟩ :
-      ∃ off : Nat, off + t.bytes * xs.length ≤ ρ₁.size 2 ∧ p₁ = ρ₁.base 2 + BitVec.ofNat 64 off :=
-    ⟨p₁.toNat - (ρ₁.base 2).toNat, by omega, by
-      apply BitVec.eq_of_toNat_eq; rw [Proofs.Common.bv64_add_off_toNat _ (by omega)]; omega⟩
-  subst hp1_eq
-  have hshift : (ρ₁.base 2 + BitVec.ofNat 64 off) + ρ₁.delta ρ₂ 2 =
-      ρ₂.base 2 + BitVec.ofNat 64 off := by
-    rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
-      Placement.base_add_delta]
-  rw [hshift]
-  have harr_eq : ∀ p : BitVec 64, array (t := t) p xs = Eq ((bytesOf (t := t) xs).At p) := by
-    intro p; funext m; apply propext; constructor
-    · intro h'; exact (array_eq_bytesOf p xs hlen_fit h').symm ▸ rfl
-    · rintro rfl; exact array_bytes p xs hlen_fit
-  rw [harr_eq (ρ₁.base 2 + BitVec.ofNat 64 off)] at h1
-  rw [harr_eq (ρ₂.base 2 + BitVec.ofNat 64 off)]
-  have hsc : ∀ i < (bytesOf (t := t) xs).length,
-      kissatRelocCfg.isScalarByte 2 (off + i) = true :=
-    fun _ _ => rfl
+  obtain ⟨off, hoff, rfl⟩ := bv64_of_inRange hin.1 hin.2
+  have hlen_fit : t.bytes * xs.length ≤ 2 ^ 64 := le_pow64_of_fits (hvp.valid₁.fits 2 hr2) hoff
+  rw [bv64_base_add_off_shift]
+  rw [array_eq_bytesAt _ xs hlen_fit] at h1
+  rw [array_eq_bytesAt _ xs hlen_fit]
   have hoff' : off + (bytesOf (t := t) xs).length ≤ ρ₁.size 2 := by
     rw [bytesOf_length]; exact hoff
-  exact memRel_bytesAt_strip hvp hm hr2 hoff' hsc (fun h => by cases h) h1
+  exact memRel_bytesAt_strip hvp hm hr2 hoff' (fun _ _ => rfl) (fun h => by cases h) h1
 
 public theorem memRel_arrSet_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {h₁ : FullHdr} {vs : ArrVals} :
@@ -1147,8 +1041,8 @@ public theorem memRel_m6Mem_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kis
         array64 ((ρ₂.base 1 + 2304#64) - 2304#64) ext ⋆ ArrSet h₂ as vs) ⋆ Eq rf₂) m₂ ∧
       MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
   intro h₂
-  have hb_sub : ∀ b : BitVec 64, (b + 2304#64) - 2304#64 = b := fun b => by bv_omega
-  rw [hb_sub (ρ₁.base 1)] at h1; rw [hb_sub (ρ₂.base 1)]
+  rw [BitVec.add_sub_cancel (ρ₁.base 1) 2304#64] at h1
+  rw [BitVec.add_sub_cancel (ρ₂.base 1) 2304#64]
   have h1' : (Eq (h₁.At (ρ₁.base 1 + 2304#64)) ⋆
       ((array64 (ρ₁.base 1) ext ⋆ ArrSet h₁ as vs) ⋆ Q_rem)) m₁ := by fperm h1
   obtain ⟨_, rf1a, rf2a, hrem_a, hm2a, hmra⟩ := memRel_fullHdr_strip hvp hm h1'
@@ -1173,27 +1067,20 @@ private theorem memRel_swpSched_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair
   unfold swpSchedRegion at h1 ⊢
   obtain ⟨bs, hbs_len, h1b⟩ := region_sep_elim h1
   have hr2 : 2 < kissatRelocCfg.numRegions := by decide
-  have hfit2 := hvp.valid₁.fits 2 hr2
   let p₁ := h₁.arena - BitVec.ofNat 64 (swpSchedBytes h₁)
-  have hlo : (ρ₁.base 2).toNat ≤ p₁.toNat := hswp.1
-  have hhi : p₁.toNat + bs.length ≤ (ρ₁.base 2).toNat + ρ₁.size 2 := hbs_len ▸ hswp.2
-  have hp1lt := p₁.isLt; have hb2lt := (ρ₁.base 2).isLt
-  obtain ⟨off, hoff, hp1_eq⟩ :
-      ∃ off : Nat, off + bs.length ≤ ρ₁.size 2 ∧ p₁ = ρ₁.base 2 + BitVec.ofNat 64 off :=
-    ⟨p₁.toNat - (ρ₁.base 2).toNat, by omega, by
-      apply BitVec.eq_of_toNat_eq; rw [Proofs.Common.bv64_add_off_toNat _ (by omega)]; omega⟩
+  have hhi : p₁.toNat + bs.length ≤ (ρ₁.base 2).toNat + ρ₁.size 2 := by
+    rw [hbs_len]; exact hswp.2
+  obtain ⟨off, hoff, hp1_eq⟩ := bv64_of_inRange hswp.1 hhi
   have h1b' : (Eq (bs.At (ρ₁.base 2 + BitVec.ofNat 64 off)) ⋆ Q_rem) m₁ := hp1_eq ▸ h1b
   obtain ⟨rf1, rf2, hrem, hm2, hmrel⟩ :=
     memRel_bytesAt_strip hvp hm hr2 hoff (fun _ _ => rfl) (fun h => by cases h) h1b'
   have hshift :
       ρ₂.base 2 + BitVec.ofNat 64 off = h₂.arena - BitVec.ofNat 64 (swpSchedBytes h₂) := by
-    have h1s : ρ₂.base 2 + BitVec.ofNat 64 off = p₁ + ρ₁.delta ρ₂ 2 := by
-      rw [hp1_eq, BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
-        Placement.base_add_delta]
-    rw [h1s, swpSchedBytes_relocateFullHdr]
+    rw [← bv64_base_add_off_shift ρ₁ ρ₂ 2 off, ← hp1_eq, swpSchedBytes_relocateFullHdr]
     change (h₁.arena - BitVec.ofNat 64 (swpSchedBytes h₁)) + ρ₁.delta ρ₂ 2 =
       (h₁.arena + ρ₁.delta ρ₂ 2) - BitVec.ofNat 64 (swpSchedBytes h₁)
-    bv_omega
+    rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
+      BitVec.add_assoc, BitVec.add_comm _ (ρ₁.delta ρ₂ 2), ← BitVec.add_assoc]
   rw [hshift] at hm2
   refine ⟨rf1, rf2, hrem, ?_, hmrel⟩
   have hbs2 : bs.length = swpSchedBytes h₂ := hbs_len.trans (swpSchedBytes_relocateFullHdr ..).symm
@@ -1240,50 +1127,54 @@ public theorem memRel_wmMem_false_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPa
       Spec.Config.wmMem false (b + 2304#64) sw ext =
         (array64 b ext ⋆ Eq ((bytesOf (t := i64) [sw]).At (b + BitVec.ofNat 64 2864))) := by
     intro b
-    have hsub : (b + 2304#64) - BitVec.ofNat 64 Spec.Config.m6ExtBytes = b := by
-      dsimp [Spec.Config.m6ExtBytes]; bv_omega
+    have hsub : (b + 2304#64) - BitVec.ofNat 64 Spec.Config.m6ExtBytes = b :=
+      BitVec.add_sub_cancel b 2304#64
     have hadd : (b + 2304#64) + Spec.Config.m6SwitchedOff = b + BitVec.ofNat 64 2864 := by
-      dsimp [Spec.Config.m6SwitchedOff]; bv_omega
-    have hfit1 : i64.bytes * [sw].length ≤ 2 ^ 64 := by
-      simp [Ty.bytes, Ty.size]
+      dsimp only [Spec.Config.m6SwitchedOff]
+      rw [BitVec.add_assoc]; rfl
+    have hfit1 : i64.bytes * [sw].length ≤ 2 ^ 64 := by dsimp only [List.length]; decide
     have hcell : cell64 (b + BitVec.ofNat 64 2864) sw =
         Eq ((bytesOf (t := i64) [sw]).At (b + BitVec.ofNat 64 2864)) := by
       have ha1 : array64 (b + BitVec.ofNat 64 2864) [sw] =
           cell64 (b + BitVec.ofNat 64 2864) sw := by
         funext m
-        simp [array64_eq_array, array, cell64, cell, sep_emp, Ty.bytes, Ty.size,
-          toBits, eq_comm]
-      rw [← ha1]
-      funext m; apply propext
-      rw [array64_eq_array]; constructor
-      · intro hm'; exact (@array_eq_bytesOf i64 _ [sw] hfit1 m hm').symm ▸ rfl
-      · rintro rfl; exact @array_bytes i64 _ [sw] hfit1
+        simp only [array64_eq_array, array, cell64, cell, sep_emp, Ty.bytes, Ty.size,
+          toBits, eq_comm, BitVec.setWidth_eq]
+      rw [← ha1, array64_eq_array, array_eq_bytesAt (t := i64) _ [sw] hfit1]
     simp only [Spec.Config.wmMem, Bool.false_eq_true, ↓reduceIte, hsub, hadd, hcell]
   rw [hwm_rw (ρ₁.base 1), sep_assoc] at h1
   rw [hwm_rw (ρ₂.base 1)]
   obtain ⟨rf1a, rf2a, hrem_a, hm2a, hmra⟩ := memRel_m6ext_strip hvp hm hext h1
   have hr1 : 1 < kissatRelocCfg.numRegions := by decide
-  have hsz1 := hvp.valid₁.structSize 1 hr1 fullM6HdrDesc rfl
-  dsimp only [fullM6HdrDesc] at hsz1
-  have hlen8 : (bytesOf (t := i64) [sw]).length = 8 := by
-    rw [bytesOf_length]; simp [Ty.bytes, Ty.size]
+  have hsz1 : 3456 ≤ ρ₁.size 1 := hvp.valid₁.structSize 1 hr1 fullM6HdrDesc rfl
+  have hlen8 : (bytesOf (t := i64) [sw]).length = 8 := by rw [bytesOf_length]; rfl
   have hsc : ∀ i < (bytesOf (t := i64) [sw]).length,
       kissatRelocCfg.isScalarByte 1 (2864 + i) = true := by
     intro i hi
+    have hi8 : i < 8 := hlen8 ▸ hi
     unfold RelocCfg.isScalarByte StructDesc.isScalarByte StructDesc.isScalarSlot
     have hsd : kissatRelocCfg.struct? 1 = some fullM6HdrDesc := rfl
     rw [hsd]; dsimp only
-    have hlt : 2864 + i < fullM6HdrDesc.size := by dsimp [fullM6HdrDesc]; omega
-    have hq : (2864 + i) / 8 = 358 := by omega
+    have hlt : 2864 + i < fullM6HdrDesc.size :=
+      Nat.lt_trans (Nat.add_lt_add_left hi8 2864) (by decide : 2872 < 3456)
+    have hq : (2864 + i) / 8 = 358 := by
+      have h1 : (8 * 358 + i) / 8 = 358 + i / 8 := Nat.mul_add_div (by decide) 358 i
+      rw [show 2864 = 8 * 358 from rfl, h1, Nat.div_eq_of_lt hi8, Nat.add_zero]
     simp only [hlt, ↓reduceIte, hq]
     rfl
   have hdisj : (1 : Nat) = 1 → ∀ q, fullM6HdrDesc.slotKind q ≠ .scal →
       ∀ k < 8, 8 * q + k < 2864 ∨ 2864 + (bytesOf (t := i64) [sw]).length ≤ 8 * q + k := by
     intro _ q hq k hk
     have hne : q ≠ 358 := fun h => by subst h; exact hq rfl
-    omega
+    rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+    · exact .inl (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk (8 * q))
+        (Nat.mul_succ 8 q ▸ Nat.mul_le_mul_left 8 hlt : 8 * q + 8 ≤ 8 * 358))
+    · exact .inr (hlen8 ▸ Nat.le_trans
+        (Nat.mul_le_mul_left 8 hgt : 8 * 359 ≤ 8 * q) (Nat.le_add_right _ k))
+  have hoff_w : 2864 + (bytesOf (t := i64) [sw]).length ≤ ρ₁.size 1 :=
+    hlen8 ▸ Nat.le_trans (by decide : 2872 ≤ 3456) hsz1
   obtain ⟨rf1b, rf2b, hrem_b, hm2b, hmrb⟩ :=
-    memRel_bytesAt_strip hvp hmra hr1 (by omega) hsc hdisj hrem_a
+    memRel_bytesAt_strip hvp hmra hr1 hoff_w hsc hdisj hrem_a
   refine ⟨rf1b, rf2b, hrem_b, ?_, hmrb⟩
   fperm (sep_eq_subst hm2a hm2b)
 
@@ -1291,42 +1182,39 @@ public theorem fullHdr_At_to_d_values (h : FullHdr) (hp : BitVec 64) {m : Mem 64
     (hm : Eq (h.At hp) m) :
     (Eq (h.d.At hp) ⋆ region (hp + 32#64) 32 ⋆ cell64 (hp + 64#64) h.values ⋆
       region (hp + 72#64) 1080) m := by
-  have hwt : ∀ xs ys : List (BitVec 64),
-      wordsToBytes (xs ++ ys) = wordsToBytes xs ++ wordsToBytes ys := by
-    intro xs ys; simp [wordsToBytes, List.flatMap_append]
   let ws0 := [h.d.mv, h.d.nc, h.d.cur, h.d.val]
   let ws1 := [h.arena_cap, h.wcap, h.arena_len, h.wlen]
   let ws2 := [h.values]
   let ws3 := (fullHdrWords h).drop 9
-  have hws_eq : fullHdrWords h = ws0 ++ (ws1 ++ (ws2 ++ ws3)) := by
-    change fullHdrWords h = ws0 ++ ws1 ++ ws2 ++ ws3
-    simp only [fullHdrWords, fullHdrWords0, fullHdrWords1, fullHdrWords2, fullHdrWords3,
-      ws0, ws1, ws2, ws3]
-    rfl
+  have hws_eq : fullHdrWords h = ws0 ++ (ws1 ++ (ws2 ++ ws3)) := rfl
+  have hwt : ∀ xs ys : List (BitVec 64),
+      wordsToBytes (xs ++ ys) = wordsToBytes xs ++ wordsToBytes ys := fun _ _ =>
+    List.flatMap_append
   have hto : h.toBytes =
       h.d.toBytes ++ (wordsToBytes ws1 ++ (wordsToBytes ws2 ++ wordsToBytes ws3)) := by
     rw [fullHdrToBytes_eq_wordsToBytes, hws_eq, hwt, hwt, hwt]
     have hd : h.d.toBytes = wordsToBytes ws0 := by
       simp only [KissatDimacs.toBytes, wordsToBytes, ws0, List.flatMap_cons,
-        List.flatMap_nil, List.append_nil]
-      simp [List.append_assoc]
+        List.flatMap_nil, List.append_nil, List.append_assoc]
     rw [hd]
-  have hlen1 : (wordsToBytes ws1).length = 32 := by simp [wordsToBytes, ws1, Int.toBytes_length]
-  have hlen2 : (wordsToBytes ws2).length = 8 := by simp [wordsToBytes, ws2, Int.toBytes_length]
+  have hlen1 : (wordsToBytes ws1).length = 32 := by
+    simp only [wordsToBytes, ws1, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+      List.length_append, Int.toBytes_length]
+  have hb2 : wordsToBytes ws2 = Int.toBytes 8 h.values.toInt := by
+    simp only [wordsToBytes, ws2, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  have hlen2 : (wordsToBytes ws2).length = 8 := hb2 ▸ Int.toBytes_length 8 _
   have hlen3 : (wordsToBytes ws3).length = 1080 := by
-    have := FullHdr.toBytes_length h
+    have htot := FullHdr.toBytes_length h
     rw [hto, List.length_append, List.length_append, List.length_append,
-      KissatDimacs.toBytes_length, hlen1, hlen2] at this
-    omega
-  have hm0 : Eq (h.At hp) m := hm
-  change Eq (h.toBytes.At hp) m at hm0
-  rw [hto] at hm0
+      KissatDimacs.toBytes_length, hlen1, hlen2, ← Nat.add_assoc, ← Nat.add_assoc] at htot
+    exact Nat.add_left_cancel (n := 72) htot
+  change Eq (h.toBytes.At hp) m at hm
+  rw [hto] at hm
   have hs0 := Mem.At_append_sep h.d.toBytes
     (wordsToBytes ws1 ++ (wordsToBytes ws2 ++ wordsToBytes ws3)) hp (by
       rw [KissatDimacs.toBytes_length, List.length_append, List.length_append, hlen1, hlen2,
         hlen3]; decide)
   rw [KissatDimacs.toBytes_length] at hs0
-  have hm1 := (congrFun hs0 m).mp hm0
   have hs1 := Mem.At_append_sep (wordsToBytes ws1) (wordsToBytes ws2 ++ wordsToBytes ws3)
     (hp + 32#64) (by rw [hlen1, List.length_append, hlen2, hlen3]; decide)
   rw [hlen1, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hs1
@@ -1334,22 +1222,16 @@ public theorem fullHdr_At_to_d_values (h : FullHdr) (hp : BitVec 64) {m : Mem 64
     (by rw [hlen2, hlen3]; decide)
   rw [hlen2, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hs2
   have hcell : Eq ((wordsToBytes ws2).At (hp + 64#64)) = cell64 (hp + 64#64) h.values := by
-    have hb2 : wordsToBytes ws2 = Int.toBytes 8 h.values.toInt := by
-      simp [wordsToBytes, ws2]
-    funext m'; apply propext
-    change (wordsToBytes ws2).At (hp + 64#64) = m' ↔
-      (Int.toBytes 8 h.values.toInt).At (hp + 64#64) = m'
-    rw [hb2]
+    rw [hb2]; rfl
   have hm2 : (Eq (h.d.toBytes.At hp) ⋆ (region (hp + 32#64) 32 ⋆
       (cell64 (hp + 64#64) h.values ⋆ region (hp + 72#64) 1080))) m := by
-    refine sep_mono_r (fun m' hm' => ?_) hm1
+    refine sep_mono_r (fun m' hm' => ?_) ((congrFun hs0 m).mp hm)
     have h1m := (congrFun hs1 m').mp hm'
-    rw [show (32 + 32 : Nat) = 64 by rfl] at h1m
-    refine sep_mono (fun _ hb => by simpa [hlen1] using bytes_to_region hb)
+    refine sep_mono (fun _ hb => hlen1 ▸ bytes_to_region hb)
       (sep_mono_r (fun m'' hm'' => ?_) h1m)
     have h2m := (congrFun hs2 m'').mp hm''
-    rw [show (64 + 8 : Nat) = 72 by rfl, hcell] at h2m
-    exact sep_mono_r (fun _ hb => by simpa [hlen3] using bytes_to_region hb) h2m
+    rw [hcell] at h2m
+    exact sep_mono_r (fun _ hb => hlen3 ▸ bytes_to_region hb) h2m
   fperm hm2
 
 end LeanQbe.T.Examples.Kissat.DetReloc

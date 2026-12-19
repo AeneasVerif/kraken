@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryMem
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCallees
-import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 import Kraken.Mem
 import Kraken.Separation
@@ -28,8 +27,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Internal.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src
@@ -38,60 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 
-/-! ## 1. Short-Buffer Early Return (`wlen < 3456`) & `interpFlat_frame` -/
-
-private def ltSeededSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (_, _, w, wl, _, _, ()) m Q _ =>
-    w.toNat % 8 = 0 ∧ wl.toNat < fullM6HdrBytes ∧ Q (0#64, ()) m
-
-private def ltSeededEnv : Env :=
-  Env.ofTable
-    [⟨"kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64], ltSeededSpec, true⟩]
-
-private theorem ltSeededEnv_has :
-    ltSeededEnv.Has "kissat_solve_bytes_seeded" ltSeededSpec :=
-  (Env.Sat.ofTable_self (by decide)).has List.mem_cons_self
-    (by unfold ltSeededSpec; xfree)
-
-private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
-  refine ⟨full_moduleOk.nodup, fun pre fn post hsplit => ?_⟩
-  obtain ⟨hwf, hcalls, _⟩ := full_moduleOk.fnsOk pre fn post hsplit
-  refine ⟨hwf, hcalls, fun xs m Q X hspec => ?_⟩
-  rcases hspec with ⟨⟨hnm, has, hrs⟩, hc⟩ | hfalse
-  · have hfnd : (kissatModule.fns.map Fn.name).Nodup :=
-      (List.nodup_append.mp full_moduleOk.nodup).1
-    have hfn : fn ∈ kissatModule.fns := by rw [hsplit]; simp
-    have heq : fn = fnSolveBytesSeeded :=
-      fn_eq_of_name_eq hfnd hfn fnSolveBytesSeeded_mem hnm.symm
-    subst heq
-    have hlt := ofTable_extract
-      (tbl := [⟨"kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64],
-        ltSeededSpec, true⟩])
-      (e := ⟨"kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64],
-        ltSeededSpec, true⟩)
-      List.mem_cons_self (by decide) rfl (by unfold ltSeededSpec; xfree)
-      (Or.inl ⟨⟨hnm, has, hrs⟩, hc⟩)
-    rcases xs with ⟨c, cl, w, wl, fl, _, ⟨⟩⟩
-    rcases hlt with ⟨hmod8, hwlt, hQ⟩
-    rw [show fnSolveBytesSeeded.body = Src.Search.kissat_solve_bytes_seeded_body from rfl]
-    unfold Func.wp Src.Search.kissat_solve_bytes_seeded_body
-    have hlt' : wl.ult ((0 : BitVec 64) + 3456#64) = true := by
-      simp only [BitVec.ult, decide_eq_true_eq]
-      exact hwlt
-    have hmod := bv64_mod8_0 hmod8
-    sym =>
-      fsteps_nogrp
-      all_goals tactic =>
-        first
-        | exact hQ
-        | (exfalso
-           have h0 : ((8#64 - (w &&& 7#64)) &&& 7#64) = 0#64 := hmod
-           have h1 : (wl.ult (((8#64 - (w &&& 7#64)) &&& 7#64) + 3456#64)) = true := by
-             rw [h0]; exact hlt'
-           have h2 : ¬ wl.ult (((8#64 - (w &&& 7#64)) &&& 7#64) + 3456#64) = true := by
-             simp only [BitVec.ult, decide_eq_true_eq, Nat.not_lt]; omega
-           exact h2 h1)
-  · exact nomatch hfalse.2
+/-! ## 1. Short-Buffer Early Return (`wlen < 3456`) -/
 
 /-- When `wlen < 3456` and `workPtr` is `8`-aligned, `kissat_solve_bytes` returns `0#64`
 immediately with completely untouched memory `m`. -/
@@ -103,21 +48,47 @@ public theorem kissat_solve_bytes_lt3456_eq
       ((0#64, ()), m) := by
   have hw_bv : (BitVec.ofNat 64 wlen).toNat < fullM6HdrBytes := by
     rw [BitVec.toNat_ofNat]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hwlt
-  have hsig_mem : ("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]) ∈
-      kissatModule.sigs :=
-    List.mem_append_left _ (List.mem_map.mpr ⟨fnSolveBytesSeeded, fnSolveBytesSeeded_mem, rfl⟩)
-  have hCall : (Env.ofModule kissatModule ltSeededEnv).Has "kissat_solve_bytes_seeded"
-      ltSeededSpec := fun xs m Q X hspec =>
-    ⟨hsig_mem, ltSeededEnv_has xs m Q X hspec⟩
-  have hwp : Func.wp (Env.ofModule kissatModule ltSeededEnv)
-      fnSolveBytes.body
-      (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m
-      (fun r m' => r = (0#64, ()) ∧ m' = m) (fun _ _ _ _ => False) := by
-    rw [show fnSolveBytes.body = Src.Search.kissat_solve_bytes_body from rfl]
-    unfold Func.wp Src.Search.kissat_solve_bytes_body
-    refine wp_call_of_spec _ _ (hCall _ _ _ _ ⟨hal, hw_bv, ?_⟩)
-    det_early_ret_wp
-  exact detOutcome_eq_of_wp ltSeeded_moduleOk rfl fnSolveBytes_mem hwp
+  have hlt' : (BitVec.ofNat 64 wlen).ult (((8 - (workPtr &&& 7)) &&& 7) + 3456) = true := by
+    rw [bv64_mod8_0 hal]; exact decide_eq_true hw_bv
+  let Γ := Env.ofModule kissatModule (runEnv kissatModule)
+  let Q : Post [i64] := fun r m' => r = (0#64, ()) ∧ m' = m
+  let X : XPost := fun _ _ _ _ => False
+  let peelPure : Nat → Expr Val Cont [i64] → Expr Val Cont [i64] :=
+    Nat.rec (fun e => e) fun _ ih e =>
+      @Expr.casesOn Val Cont [i64] (fun _ => Expr Val Cont [i64]) e
+        (fun op k => Option.casesOn (op.code.eval? (vals op.args)) .hlt fun r => ih (k r))
+        (fun _ _ => e) (fun _ _ => e) (fun _ _ _ => e) (fun _ _ _ => e)
+        (fun _ _ _ _ _ _ => e) (fun _ _ _ _ _ _ => e) (fun _ _ _ _ _ => e) (fun _ _ _ _ _ => e)
+        (fun _ _ _ => e) (fun _ _ => e) (fun _ => e) (fun _ _ _ => e) e (fun _ _ => e)
+  let peelFalse (n : Nat) (e : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+    @Expr.casesOn Val Cont [i64] (fun _ => Expr Val Cont [i64]) (peelPure n e)
+      (fun _ _ => .hlt) (fun _ _ => .hlt) (fun _ _ => .hlt) (fun _ _ _ => .hlt)
+      (fun _ _ _ => .hlt) (fun _ _ _ _ _ _ => .hlt) (fun _ _ _ _ _ _ => .hlt)
+      (fun _ _ _ _ _ => .hlt) (fun _ _ _ _ _ => .hlt) (fun _ _ f => f) (fun _ _ => .hlt)
+      (fun _ => .hlt) (fun _ _ _ => .hlt) .hlt (fun _ _ => .hlt)
+  let e0 := Src.Search.kissat_solve_bytes_seeded_body Val Cont
+    (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, 0#64, ())
+  let e1 := peelFalse 6 e0; let e2 := peelFalse 6 e1; let e3 := peelFalse 6 e2
+  let e4 := peelFalse 6 e3; let e5 := peelFalse 6 e4; let e6 := peelFalse 6 e5
+  have h5 : wp Γ Q X e5 m := jnz_true (B := wp Γ Q X e6 m) hlt' ⟨rfl, rfl⟩
+  have h4 : wp Γ Q X e4 m := @And.intro (_ → Q (0#64, ()) m) (_ → wp Γ Q X e5 m)
+    (fun _ => ⟨rfl, rfl⟩) (fun _ => h5)
+  have h3 : wp Γ Q X e3 m := @And.intro (_ → Q (0#64, ()) m) (_ → wp Γ Q X e4 m)
+    (fun _ => ⟨rfl, rfl⟩) (fun _ => h4)
+  have h2 : wp Γ Q X e2 m := @And.intro (_ → Q (0#64, ()) m) (_ → wp Γ Q X e3 m)
+    (fun _ => ⟨rfl, rfl⟩) (fun _ => h3)
+  have h1 : wp Γ Q X e1 m := @And.intro (_ → Q (0#64, ()) m) (_ → wp Γ Q X e2 m)
+    (fun _ => ⟨rfl, rfl⟩) (fun _ => h2)
+  have hwp_sbs : Func.wp Γ fnSolveBytesSeeded.body
+      (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, 0#64, ()) m Q X :=
+    @And.intro (_ → Q (0#64, ()) m) (_ → wp Γ Q X e1 m) (fun _ => ⟨rfl, rfl⟩) (fun _ => h1)
+  obtain ⟨_, _, _, hrun, h1', h2'⟩ :=
+    interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnSolveBytesSeeded_mem hwp_sbs
+  have hwp : Func.wp Γ fnSolveBytes.body
+      (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m Q X :=
+    ⟨Q, X, runEnv_call_intro fnSolveBytesSeeded_mem hrun ⟨h1', h2'⟩,
+      fun _ _ h => h, fun _ _ _ _ h => h⟩
+  exact detOutcome_eq_of_wp runEnv_kissat_moduleOk rfl fnSolveBytes_mem hwp
 
 /-! ## 2. Canonical Relocation Theorem (`3456 ≤ wlen`, `canonWorkInit`) -/
 
@@ -222,10 +193,8 @@ public theorem kissat_solve_bytes_reloc_canon
   have hm_rel := memRel_canonWorkInit hbuf₁ hbuf₂ hdj₁ hdj₂ hw_len hw3456 hscal_in
   have hm₁_sep := solveBytesSpec_canon hbuf₁ hdj₁
   have hm₂_sep := solveBytesSpec_canon hbuf₂ hdj₂
-  have hInCnf₁ : InRIn ρ₁ inPtr₁ cnfBytes.length := ⟨Nat.le_refl _, by
-    change inPtr₁.toNat + cnfBytes.length ≤ inPtr₁.toNat + cnfBytes.length; omega⟩
-  have hInCnf₂ : InRIn ρ₂ inPtr₂ cnfBytes.length := ⟨Nat.le_refl _, by
-    change inPtr₂.toNat + cnfBytes.length ≤ inPtr₂.toNat + cnfBytes.length; omega⟩
+  have hInCnf₁ : InRIn ρ₁ inPtr₁ cnfBytes.length := ⟨Nat.le_refl _, Nat.le_refl _⟩
+  have hInCnf₂ : InRIn ρ₂ inPtr₂ cnfBytes.length := ⟨Nat.le_refl _, Nat.le_refl _⟩
   have hwp₁ : detEnv ρ₁ "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       (inPtr₁, BitVec.ofNat 64 cnfBytes.length, workPtr₁, BitVec.ofNat 64 wInit₁.length, fuel, ())
       m₁ (fun rs m' =>
@@ -234,54 +203,41 @@ public theorem kissat_solve_bytes_reloc_canon
         (bytes inPtr₁ cnfBytes ⋆ region workPtr₁ wInit₁.length ⋆ emp) m')
       (fun _ _ _ _ => False) :=
     detEnv_has_solve_bytes ρ₁ _ _ _ _
-      ⟨cnfBytes, wInit₁.length, emp, hV₁, hInCnf₁, rfl,
-        by change wInit₁.length = fullM6HdrBytes + (wInit₁.length - fullM6HdrBytes); omega,
-        rfl, rfl, rfl,
-        hbuf₁.in_fit, hbuf₁.work_fit, hm₁_sep,
+      ⟨cnfBytes, wInit₁.length, emp, hV₁, hInCnf₁, rfl, (Nat.add_sub_of_le hw3456).symm,
+        rfl, rfl, rfl, hbuf₁.in_fit, hbuf₁.work_fit, hm₁_sep,
         fun r m' _ h10 hm' => ⟨fun hr => (h10 hr).2, hm'⟩⟩
   have hwp₂ : detEnv ρ₂ "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       (inPtr₂, BitVec.ofNat 64 cnfBytes.length, workPtr₂, BitVec.ofNat 64 wInit₂.length, fuel, ())
       m₂ (fun _ m' => (bytes inPtr₂ cnfBytes ⋆ region workPtr₂ wInit₂.length ⋆ emp) m')
       (fun _ _ _ _ => False) :=
     detEnv_has_solve_bytes ρ₂ _ _ _ _
-      ⟨cnfBytes, wInit₂.length, emp, hV₂, hInCnf₂, rfl,
-        by change wInit₂.length = fullM6HdrBytes + (wInit₂.length - fullM6HdrBytes); omega,
-        rfl, rfl, rfl,
-        hbuf₂.in_fit, hbuf₂.work_fit, hm₂_sep,
+      ⟨cnfBytes, wInit₂.length, emp, hV₂, hInCnf₂, rfl, (Nat.add_sub_of_le hw2_3456).symm,
+        rfl, rfl, rfl, hbuf₂.in_fit, hbuf₂.work_fit, hm₂_sep,
         fun _ _ _ _ hm' => hm'⟩
+  have hbuf₂' : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₁.length := hw_len ▸ hbuf₂
   have hρ₂ : placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₁.length = ρ₂ := by
     dsimp only [ρ₂]; rw [hw_len]
-  have htc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.baseCap 1 0) i64 (BitVec.ofNat 64 wInit₁.length) := by
-    have hbuf₂' : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₁.length := hw_len ▸ hbuf₂
-    have h0 := placementOfBuffers_scalRel_baseCap1 hbuf₁ hbuf₂' hw3456
-    rwa [hρ₂] at h0
-  have hrc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.regCap 0 0) i64 (BitVec.ofNat 64 cnfBytes.length) := by
-    have h0 := placementOfBuffers_scalRel_regCap (inPtr₂ := inPtr₂) (workPtr₂ := workPtr₂) hbuf₁
-    rwa [hρ₂] at h0
+  have htc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.baseCap 1 0) i64 (BitVec.ofNat 64 wInit₁.length) :=
+    hρ₂ ▸ placementOfBuffers_scalRel_baseCap1 hbuf₁ hbuf₂' hw3456
+  have hrc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.regCap 0 0) i64 (BitVec.ofNat 64 cnfBytes.length) :=
+    hρ₂ ▸ placementOfBuffers_scalRel_regCap (inPtr₂ := inPtr₂) (workPtr₂ := workPtr₂) hbuf₁
   have hargs : TupValRel kissatRelocCfg ρ₁ ρ₂
       [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal]
       [i64, i64, i64, i64, i64]
       (inPtr₁, BitVec.ofNat 64 cnfBytes.length, workPtr₁, BitVec.ofNat 64 wInit₁.length, fuel, ())
       (inPtr₂, BitVec.ofNat 64 cnfBytes.length, workPtr₂,
         BitVec.ofNat 64 wInit₂.length, fuel, ()) :=
-    ⟨⟨by decide, 0, Nat.le_refl _, Nat.le_refl _, Nat.dvd_refl _, Nat.zero_le _,
-       (BitVec.add_zero _).symm, (BitVec.add_zero _).symm⟩,
-     ⟨rfl, hrc⟩,
-     ⟨by decide, 0, Nat.le_refl _, Nat.le_refl _, Nat.dvd_refl _, Nat.zero_le _,
-       (BitVec.add_zero _).symm, (BitVec.add_zero _).symm⟩,
-     ⟨congrArg (BitVec.ofNat 64) hw_len, htc⟩,
+    ⟨valRel_regionBase_mk (by decide) ρ₁ ρ₂, ⟨rfl, hrc⟩,
+     valRel_regionBase_mk (by decide) ρ₁ ρ₂, ⟨congrArg (BitVec.ofNat 64) hw_len, htc⟩,
      ⟨rfl, trivial⟩, trivial⟩
   obtain ⟨hr_eq, hm'_rel, hvp10, hm₁_r, hm₂_r⟩ :=
     solveBytes_canon_core hV₁ hV₂ hsz hcal hwp₁ hwp₂ hargs hm_rel
   obtain ⟨wOut₁, hw1_len, hm1_w⟩ := region_sep_elim hm₁_r
   obtain ⟨wOut₂, hw2_len', hm2_w⟩ := region_sep_elim hm₂_r
-  change (bytes workPtr₁ wOut₁ ⋆ bytes inPtr₁ cnfBytes) res₁.2 at hm1_w
-  change (bytes workPtr₂ wOut₂ ⋆ bytes inPtr₂ cnfBytes) res₂.2 at hm2_w
-  have hm1_b : (bytes inPtr₁ cnfBytes ⋆ bytes workPtr₁ wOut₁) res₁.2 := by
-    rw [sep_comm]; exact hm1_w
-  have hm2_b : (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 := by
-    rw [sep_comm]; exact hm2_w
-  have hbuf₂' : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₁.length := hw_len ▸ hbuf₂
+  have hm1_b : (bytes inPtr₁ cnfBytes ⋆ bytes workPtr₁ wOut₁) res₁.2 :=
+    sep_comm (bytes workPtr₁ wOut₁) (bytes inPtr₁ cnfBytes) ▸ hm1_w
+  have hm2_b : (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 :=
+    sep_comm (bytes workPtr₂ wOut₂) (bytes inPtr₂ cnfBytes) ▸ hm2_w
   have hm'_rel' : MemRel kissatRelocCfg ρ₁
       (placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₁.length) res₁.2 res₂.2 :=
     hρ₂.symm ▸ hm'_rel
@@ -289,21 +245,21 @@ public theorem kissat_solve_bytes_reloc_canon
     (hw_len ▸ hw2_len') hm'_rel' hm1_w hm2_w
   refine ⟨hr_eq, hm'_rel, wOut₁, wOut₂, hw1_len, hw2_len', hm1_b, hm2_b, hscal_out, fun hr10 => ?_⟩
   obtain ⟨vp, hlv, hge⟩ := hvp10 hr10
-  have hw_fit₁ : wOut₁.length ≤ 2 ^ 64 := by have := hbuf₁.work_fit; omega
+  have hw_fit₁ : wOut₁.length ≤ 2 ^ 64 :=
+    Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) (hw1_len ▸ hbuf₁.work_fit))
   obtain ⟨_, hlv', hread⟩ := readU64LE_eq_loadVal hw_fit₁ hm1_w
-    (by have : 3456 ≤ wInit₁.length := hw3456; omega : 2368 + 8 ≤ wOut₁.length)
+    (Nat.le_trans (by decide : 2368 + 8 ≤ fullM6HdrBytes) (hw1_len ▸ hw3456))
   rw [hlv, Option.some.injEq] at hlv'; subst hlv'
   have hbase2 : (ρ₁.base 2).toNat = workPtr₁.toNat + fullM6HdrBytes := by
     change (workPtr₁ + fullM6HdrBytes64).toNat = _
-    have := hbuf₁.work_fit
     rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by decide : fullM6HdrBytes < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+      Nat.mod_eq_of_lt (by decide : fullM6HdrBytes < 2 ^ 64),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_left hw3456 _) hbuf₁.work_fit)]
   have hvals_ge : fullM6HdrBytes ≤ (readU64LE wOut₁ 2368 - workPtr₁).toNat := by
     rw [hread]
     rw [hbase2] at hge
-    have hw_lt : workPtr₁.toNat ≤ vp.toNat := by omega
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hw_lt)]
-    omega
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_trans (Nat.le_add_right _ _) hge))]
+    exact Nat.le_sub_of_add_le' hge
   exact extractSolverModel_eq_of_memRel hbuf₁ hbuf₂' hw3456 hw1_len (hw_len ▸ hw2_len') hm'_rel'
     hm1_w hm2_w hvals_ge
 
