@@ -107,5 +107,5 @@ jobs:
       - name: Kraken and the spec against QEMU (recorded only; plan decision 11.4)
         run: |
           for seed in 1 2 3; do
-            python3 KrakenASL/translate/hw-diff.py --qemu --seed "$seed" --count 300 --min-per-class 4
+            python3 KrakenASL/translate/hw-diff.py --qemu --seed "$seed" --count 800 --min-per-class 4
           done
