@@ -2,8 +2,7 @@
 
 Kraken gives each AArch64 instruction a meaning in Lean (`Kraken/AArch64/Semantics.lean`). Arm
 publishes the architecture's meaning as machine-readable pseudocode (ASL). KrakenASL translates
-Arm's ASL to Lean and proves, instruction by instruction, that the two agree. It is the AArch64
-counterpart of KrakenSDM.
+Arm's ASL to Lean and proves, instruction by instruction, that the two agree.
 
 Arm's text is not in this repository: `translate/prepare.py` downloads the pinned release and
 generates `Generated/`, which the proofs are checked against.
@@ -35,9 +34,56 @@ general-register pairs (`LDP`, `STP`, `LDPSW`).
 listed as imprecise. Excluded are branches and `ADR`/`ADRP` whose target is in a form Kraken's
 parser never produces, which assemblers read differently (finding 16), and the loads and stores
 the spec leaves CONSTRAINED UNPREDICTABLE (`Instr.unpredictable`, proved to make Kraken unsound by
-`unpredictable_justified`). No disagreement between
-Kraken and the spec has been found for an instruction in scope. [`ASL_FINDINGS.md`](ASL_FINDINGS.md)
-records what was found in Arm's release, the tools, and Kraken's syntax.
+`unpredictable_justified`).
+
+## Assumptions at a glance
+
+Every condition the theorems place on the processor, the OS and Kraken's state, in brief. The
+table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) and
+[`GAPS.md`](GAPS.md) give the details, and the evidence that Linux meets them.
+
+- **A user process in AArch64 state** (`Inv`: `el0`, `aarch64`, `aa64`, `addrTop`; GAP-4, GAP-2),
+  not in an illegal state and not single-stepped (`legal`, `noStep`; GAP-6).
+- **OS configuration** (`Inv`): no data-alignment faults (`noAlignCheck`, GAP-9), little-endian
+  data (`littleEndian`, GAP-11), no shadow stack (`noGcs`, GAP-8), no checked pointer arithmetic
+  (`noPointerCheck`, GAP-12), no MTE tag-check faults (`noTagCheck`, GAP-13), no SPE or BRBE at
+  EL0 (`noSpe`, `noBrbe`, GAP-3).
+- **Implementation choices** (`Inv`): an SCA granule of at most 64 bytes (`scaGranule`; finding 1
+  in `ASL_FINDINGS.md`), and a `DEVPAGE2` answer the spec allows (`devpage2`).
+- **`Low`** (both theorems): Kraken's next PC is below 2^55 (GAP-2).
+- **`MemLow`** (in `Rel`): every byte of Kraken's data memory is below 2^55 (GAP-2). This is an
+  obligation on Kraken's users: a program verified with Kraken must not keep data at tagged or
+  kernel addresses.
+- **`StackOK`** (completeness only): SP is 16-byte aligned, or the OS makes accesses through a
+  misaligned SP fault (`GAPS.md`, "Stack alignment").
+
+## How Kraken fared
+
+No disagreement has been found in what an in-scope instruction computes (results, flags,
+addresses, writeback). The findings against Kraken are at the edges
+([`ASL_FINDINGS.md`](ASL_FINDINGS.md), which also records what was found in Arm's release and the
+tools):
+
+- A writeback load or store whose base is also a transfer register, and `LDP` with equal
+  destinations: Kraken gives one meaning where Arm allows several. Proved unsound
+  (`unpredictable_justified`) and excluded; Kraken issue #396.
+- Top-byte-ignore (Kraken issue #399): `BR`, `BLR` and `RET` keep a tagged target's tag in the PC,
+  which is unsound; the theorems require a `Low` next PC. Loads and stores through a tagged pointer
+  fault in Kraken where the processor succeeds, which is imprecise; `MemLow` keeps them out of the
+  theorems, and the hardware harness observes them under QEMU.
+- Branch and `ADR`/`ADRP` targets with no label: Kraken reads an address, assemblers an offset
+  (finding 16). Kraken's parser never produces them; they are excluded.
+- OS choices Kraken builds in without saying so (no alignment faults, little-endian data, no MTE
+  tag-check faults, no shadow stack, no checked pointer arithmetic): stated as `Inv` clauses.
+  Linux's defaults meet them.
+- Kraken always faults on a load or store through a misaligned SP, where the processor faults only
+  if the OS asks it to: completeness assumes `StackOK`.
+- Kraken cannot represent read-only memory, so it proves that a store to a read-only page
+  succeeds: a gap (GAP-13), not an assumption.
+
+The memory model is hand-written to mirror Kraken's flat byte map, so the proofs cannot catch a
+mistake the two share. It will follow Kraken's memory-model work (atomics, barriers and
+concurrency; Kraken issue #353).
 
 ## Reading it
 
@@ -61,6 +107,12 @@ instruction family.
 | `lake exe kraken_asl_diff` | Kraken against the translated spec on random instructions (a quick check that needs no proof) | yes |
 | `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 133 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU only (seeds 1-3, every class); not yet run on a processor |
 
+`hw-diff.py` also runs a fixed set of loads and stores through a tagged base register, and
+requires the known top-byte-ignore difference (`known #399 (tagged data)`: the processor completes,
+Kraken faults); the run fails if that changes. QEMU is not evidence about real processors: a
+disagreement seen only under QEMU never changes the theorems or the lists of exceptions, but the
+CI step fails on any disagreement, so that it is investigated.
+
 ## Running it
 
     opam exec -- python3 KrakenASL/translate/prepare.py        # fetch, translate (see translate/README.md)
@@ -68,4 +120,4 @@ instruction family.
     lake exe kraken_asl_diff 1 3000
     python3 KrakenASL/translate/check-encodings.py --seed 1
     opam exec -- python3 KrakenASL/translate/difftest.py --seed 1 --per-class 5 --step
-    python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 300 --min-per-class 4
+    python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4

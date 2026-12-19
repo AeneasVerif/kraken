@@ -42,8 +42,9 @@ compares. A component counts when a side determines it (both of its runs agree).
 - SPEC!=HW: the spec determines a value the processor does not produce, or they disagree on
   faulting. The translation, Arm's spec or the processor is wrong; `RATCHET.md` says how to tell.
 
-Under QEMU a disagreement is recorded only (plan decision 11.4): QEMU is not evidence about real
-processors and never justifies an errata override. Exits 1 on any disagreement, on any test the
+QEMU is not evidence about real processors: a disagreement seen only under QEMU never justifies an
+errata override or any change to the theorems or their lists of exceptions; it is investigated and
+recorded in `ASL_FINDINGS.md`. Exits 1 on any disagreement (under QEMU too), on any test the
 harness could not run, or when a class has fewer than `--min-per-class` tests that ran.
 
 What the harness assumes or cannot show:
@@ -55,8 +56,8 @@ What the harness assumes or cannot show:
   two each, the base register tagged with 0x5A; `--no-tagged` skips them) observes the difference
   (Kraken issue #399). Each is `known #399 (tagged data)` when the processor completes as Kraken
   does for the untagged address (the tag kept in the base register, written back or not), Kraken
-  faults, and the spec faults (a data abort) or fails (a model failure, once the statement excludes
-  tagged addresses); any other outcome is `#399 CHANGED`, which fails the run: either the processor
+  faults, and the spec faults (a data abort) or fails (a model failure: the memory replacement's
+  `KrakenAddrCheck`); any other outcome is `#399 CHANGED`, which fails the run: either the processor
   does not ignore the top byte of data addresses (GAP-2's premise is wrong) or Kraken no longer
   faults (#399 fixed; update these tests).
 - Branch target identification (GAP-7): the binary has no BTI property note and its code pages are
@@ -463,7 +464,8 @@ def main():
     print(f"[{how}] tests {len(tests)}" + (f" + {len(tagged)} tagged" if tagged else "")
           + f"; {stats}")
     if how == "qemu" and (stats["KRAKEN!=HW"] or stats["SPEC!=HW"]):
-        print("QEMU disagreements are recorded only (plan decision 11.4); see ASL_FINDINGS.md.")
+        print("QEMU is not evidence about real processors: investigate, and record in "
+              "ASL_FINDINGS.md; never change the theorems or the exception lists for it.")
     sys.exit(1 if stats["KRAKEN!=HW"] or stats["SPEC!=HW"] or stats["harness"] or short
              or stats.get(CHANGED_TAGGED) else 0)
 

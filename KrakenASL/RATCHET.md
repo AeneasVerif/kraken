@@ -44,8 +44,11 @@ concrete (a program built as a Lean term, or with antiquoted registers, can cont
 
 Divergence between real processors and the spec is never a reason for an `imprecise` entry. It is
 handled by an errata override in the spec model, recorded in `TRUST.md` with evidence from real
-processors. QEMU evidence alone never justifies an override (plan decision 11.4); a disagreement
-seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
+processors. QEMU is one implementation's reading of the architecture, not evidence about real
+processors, so QEMU evidence alone never justifies an override: a disagreement seen only under
+QEMU is investigated and recorded in `ASL_FINDINGS.md`, and the theorems and the lists of
+exceptions do not change. The harness still exits 1 on any disagreement, so CI fails until it
+has been looked at.
 
 Hardware column, for every class in scope (`translate/hw-diff.py`, `translate/README.md`): under
 QEMU, all 133 classes, seeds 1-3 x 1330 tests (10 per class), conditional branches both taken and

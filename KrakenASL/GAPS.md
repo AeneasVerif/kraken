@@ -1,7 +1,8 @@
 # Gaps
 
 Assumptions the statement makes that stand in for things Kraken does not model (yet). Each is a
-clause of `Inv` or a limit of `step`.
+clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`), or a limit of
+`step`.
 
 - **GAP-1 Fetch.** `step` is given the instruction word; it does not read it from memory. Instruction
   aborts, breakpoints, PC alignment faults and self-modifying code are outside the model.
@@ -148,7 +149,7 @@ fault or none, as the spec asserts; with Normal memory (GAP-10) it has no effect
 form Kraken's parser produces (`ConstExpr.parserForm`: a literal or a label, and for `ADRP` also
 `:pg_hi21:` of a label). Kraken reads any other target as an address; assemblers read label-free
 expressions, differences of labels and anything with `.` otherwise (`ASL_FINDINGS.md`, finding 16;
-Kraken issue: TBD). The proofs hold of these instructions with Kraken's reading, but the encoder's
+Kraken issue: to be filed). The proofs hold of these instructions with Kraken's reading, but the encoder's
 word is not what an assembler makes of Kraken's printed text, so no theorem is claimed. A program
 parsed from text never contains them; one built as a Lean term can.
 

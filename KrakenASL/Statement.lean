@@ -557,9 +557,10 @@ when `pgHi21` (for `ADRP`), the page of a label (`adrp x0, :pg_hi21:L`). The par
 and never builds a sum or difference.
 
 Every other target is excluded (`GAPS.md`, "Excluded instructions"; `ASL_FINDINGS.md`, finding 16;
-Kraken issue: TBD). Kraken reads such a target as an address (`ConstExpr.evalBranchTarget`), and the
-encoder follows it (`branchOffset`), so the theorems hold of it; but the word is not the one an
-assembler gives for Kraken's printed text. Assemblers read a label-free expression as an offset
+Kraken issue: to be filed). Kraken reads such a target as an address
+(`ConstExpr.evalBranchTarget`), and the encoder follows it (`branchOffset`), so the theorems hold of
+it; but the word is not the one an assembler gives for Kraken's printed text. Assemblers read a
+label-free expression as an offset
 (`b (4 + 4)`: the instruction's address plus 8; to Kraken, the address 8), read a difference of
 labels as an offset too when they can (GNU as: `b (M - L0)` with `M` 4 bytes after `L0` branches to
 the instruction's address plus 4; Kraken: the address 4), and read `.` as the address of the
@@ -612,7 +613,7 @@ def _root_.Instr.unpredictable : Instr → Bool
 them (`Instr.unpredictable`), or because the encoder's word for them is not what an assembler makes
 of Kraken's text (the branch and address targets not in `ConstExpr.parserForm`). Each entry needs a
 comment naming its `GAPS.md` entry and the Kraken issue that would remove it (Kraken issue #396 for
-`Instr.unpredictable`; for the branch targets still to be filed: "Kraken issue: TBD"), and review by
+`Instr.unpredictable`; for the branch targets, "Kraken issue: to be filed"), and review by
 a person. Removing an entry
 makes the headline stronger, and the build then fails until that instruction's proof exists. -/
 def _root_.Instr.excluded : Instr → Bool

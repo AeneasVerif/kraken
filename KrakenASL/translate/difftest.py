@@ -53,7 +53,7 @@ OPTIONAL_FEATURES = ["FEAT_AA64EL2", "FEAT_AA64EL3", "FEAT_BTI", "FEAT_GCS", "FE
 IMPDEF_INT = {
     # The spec asserts 16 to 4096 (AllInSCAGranule), but then converts the value to
     # AddressSize, integer{3..64} (AllInAlignedQuantity), which fails above 64: a spec
-    # inconsistency (see the phase 1 report). Only 16, 32 and 64 run.
+    # inconsistency (ASL_FINDINGS.md, finding 1). Only 16, 32 and 64 run.
     "Aligned quantity for atomic access": [16, 32, 64],
     "Max implemented SVL": [128, 256, 512, 1024, 2048],
     "Max implemented VL": [128, 256, 512, 1024, 2048],

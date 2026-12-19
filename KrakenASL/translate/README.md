@@ -80,8 +80,9 @@ NZCV, PC and memory. `ARBITRARY` takes `aslref`'s choices on both sides.
   witness state; `UNSOUND`/`INCOMPLETE` verdicts as in `RATCHET.md`.
 - `translate/hw-diff.py [--qemu | --native | --ssh HOST]`: the same tests run as a static AArch64
   Linux binary that executes the word and dumps the state from a signal handler. Native on an
-  AArch64 host, `qemu-aarch64` otherwise, or on a remote machine. QEMU disagreements are recorded
-  only (plan decision 11.4).
+  AArch64 host, `qemu-aarch64` otherwise, or on a remote machine. QEMU is not evidence about real
+  processors, so a disagreement seen only under QEMU never changes the theorems or the lists of
+  exceptions; the script still exits 1 on it, so that CI flags it for investigation.
 
 ### The hardware harness
 
@@ -108,11 +109,11 @@ need nothing on the machine that runs them but Linux (and `timeout`, for `--ssh`
 
 ```sh
 # Under QEMU (any host):
-python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 300 --min-per-class 4
+python3 KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4
 # On an AArch64 Linux machine, from a checkout there:
-python3 KrakenASL/translate/hw-diff.py --native --seed 1 --count 300 --min-per-class 4
+python3 KrakenASL/translate/hw-diff.py --native --seed 1 --count 800 --min-per-class 4
 # Built here, run on HOST over ssh (all binaries copied at once, run in a loop, outputs fetched):
-python3 KrakenASL/translate/hw-diff.py --ssh HOST --seed 1 --count 300 --min-per-class 4
+python3 KrakenASL/translate/hw-diff.py --ssh HOST --seed 1 --count 800 --min-per-class 4
 ```
 
 What QEMU cannot show: it does not check SP alignment (`SCTLR_EL1.SA0`; Kraken's misaligned-SP fault

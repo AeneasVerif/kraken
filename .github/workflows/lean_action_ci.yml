@@ -83,13 +83,14 @@ jobs:
       - name: Headline axioms
         run: |
           printf 'import KrakenASL.Proofs.Headline\n' > /tmp/axioms.lean
-          for t in kraken_matches_asl kraken_sound kraken_complete scope_encoded decode_unique witness_ok; do
+          for t in kraken_matches_asl kraken_sound kraken_complete scope_encoded decode_unique witness_ok \
+                   witness_tbi_ok unpredictable_justified unpredictable_unsound; do
             printf '#print axioms KrakenASL.%s\n' "$t" >> /tmp/axioms.lean
           done
           lake env lean /tmp/axioms.lean | tee /tmp/axioms.txt
-          # Exactly six results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
-          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 6
-          test "$(wc -l < /tmp/axioms.txt)" = 6
+          # Exactly nine results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 9
+          test "$(wc -l < /tmp/axioms.txt)" = 9
       # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
       - name: Translation against aslref (class functions, then through the step glue)
         run: |
@@ -104,7 +105,10 @@ jobs:
       - name: Kraken against the spec
         run: |
           for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done
-      - name: Kraken and the spec against QEMU (recorded only; plan decision 11.4)
+      # Fails on any disagreement. QEMU is not evidence about real processors, so a disagreement
+      # seen only here is investigated and recorded (ASL_FINDINGS.md); it never changes the
+      # theorems or the lists of exceptions (RATCHET.md, "Disagreement with hardware").
+      - name: Kraken and the spec against QEMU
         run: |
           for seed in 1 2 3; do
             python3 KrakenASL/translate/hw-diff.py --qemu --seed "$seed" --count 800 --min-per-class 4

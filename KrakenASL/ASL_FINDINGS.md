@@ -1,9 +1,8 @@
 # Findings from Arm's machine-readable A64 specification
 
 What KrakenASL has found while bundling, slicing, type-checking, translating and testing Arm's
-A-profile machine-readable release, and checking Kraken against it, so far (phases 0 to 4). Arm's
-text may not be reproduced, so this file names spec functions, types and values and does not quote
-the ASL.
+A-profile machine-readable release, and checking Kraken against it, so far. Arm's text may not be
+reproduced, so this file names spec functions, types and values and does not quote the ASL.
 
 - Release: `ISA_A64_xml_A_profile-2026-12_na`, `SysReg_xml_A_profile-2026-12_na`,
   `AARCHMRS_A_profile-2026-12_na` (SHA-256 in `translate/prepare.py`), documented by the Arm ARM
@@ -37,9 +36,11 @@ Kraken's AArch64 syntax, printer or semantics.
 | 13 | asllib's printer output does not parse back | tool | — | Slicer copies source text |
 | 14 | `aslref` resolves `ARBITRARY` deterministically | note | — | Limits the differential test, not the theorems |
 | 15 | Mask patterns were lowered with their quotes | ours | Yes (fixed) | Fixed in the lowering |
-| 16 | A constant expression without a label, as a branch or `ADR` target: Kraken reads an address, assemblers an offset; `.` differs too | kraken | Only for syntax Kraken's parser does not produce | In `Instr.excluded` (`ConstExpr.parserForm`); Kraken fix open (Kraken issue: TBD). `check-encodings.py` reports these shapes apart |
+| 16 | A constant expression without a label, as a branch or `ADR` target: Kraken reads an address, assemblers an offset; `.` differs too | kraken | Only for syntax Kraken's parser does not produce | In `Instr.excluded` (`ConstExpr.parserForm`); Kraken fix open (Kraken issue: to be filed). `check-encodings.py` reports these shapes apart |
 | 17 | herdtools7's bundler writes its output in thread completion order | tool | — | One job, and sorted, in `prepare.py` |
 | 18 | Top-byte-ignore: Kraken's `BR`, `BLR`, `RET` keep a tagged target's tag in the PC; accesses through tagged data pointers fault | kraken | Yes: indirect branches; loads and stores | Open: `Low st.pc` in `SoundFor` and `CompleteFor`; data: `Rel.memLow` and a model failure (`KrakenAddrCheck`) (GAP-2). Kraken issue #399 |
+| 19 | Kraken's AArch64 fuzzer cannot see the writeback overlap or configuration-dependent faults | kraken | Yes: the shapes of finding 8; faults through a misaligned SP | Nothing in the theorems; Kraken issue: to be filed (draft) |
+| 20 | Processor configuration Kraken builds in without saying so: no alignment faults, little-endian data, no MTE tag-check faults, no shadow stack, no checked pointer arithmetic; always a fault on a misaligned SP; no read-only memory | kraken | Yes: every load and store; `BL`, `BLR`, `RET` | `Inv` clauses (GAP-8, 9, 11, 12, 13); `StackOK`; read-only memory is a gap (GAP-13). Kraken issue: to be filed |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
 
@@ -72,7 +73,7 @@ not `AddressSize`.
 `ScaGranuleOK` in `Statement.lean`), until Arm fixes the spec. The differential test picks 16, 32
 or 64.
 
-**To do:** confirm against the Arm ARM text for FEAT_LSE2 and report to Arm.
+**Status:** report to Arm drafted; not yet sent.
 
 ## 2. Functions used but declared nowhere (spec)
 
@@ -108,7 +109,7 @@ the release defines none of them:
 `MAIRType` is a plain 64-bit value. Where the registers of a family differ in layout, a field read
 through the family type uses the EL1 positions. This matters to Kraken: `CheckSPAlignment` reads
 `SCTLR_ELx().SA0` and `.SA` through `SCTLRType`. The proofs must rely only on fields at the same
-position across the family; checking that is phase 2 work.
+position across the family; that has not yet been checked field by field.
 
 ## 4. Implementation parameters used but undeclared (spec)
 
@@ -307,7 +308,7 @@ every branch, `ADR` and `ADRP` whose target is not a form the parser produces (`
 `ConstExpr.parserForm`: a literal, a label, and for `ADRP` `:pg_hi21:` of a label); `(L + 8)` agrees
 with assemblers but is excluded too, as the parser never builds it. `check-encodings.py` checks the
 parser's forms and assembles the excluded shapes apart, reporting by shape which assembler agrees
-(it does not fail on them). Kraken issue: TBD. Options for Kraken: have `evalBranchTarget` treat
+(it does not fail on them). Kraken issue: to be filed. Options for Kraken: have `evalBranchTarget` treat
 every label-free expression as an offset, as assemblers do; or print such targets in a form
 assemblers read as an address; or reject them (well-formedness). Still open; until Kraken
 changes, the encoder's scope is unchanged and the shapes stay excluded.
@@ -349,6 +350,39 @@ Kraken is imprecise and the theorems are silent. Kraken issue #301 is the x86-64
 branch's next PC from the target and the top-byte-ignore setting, and look memory up by the
 untagged address. Kraken issue #399.
 
+## 19. Kraken's AArch64 fuzzer cannot see these cases (kraken; open)
+
+Found by reading Kraken's differential fuzzer (`Kraken/AArch64/Test/fuzz_aarch64.py`,
+`Kraken/Fuzzer.lean`, `KrakenRunnerAArch64.lean`) after the writeback overlap (finding 8) and the
+misaligned-SP fault (`StackOK`) had turned up here. The generator does produce the overlap shapes
+(registers are drawn independently), but the pool drops every line GNU as warns about, and GNU as
+warns on exactly these shapes; any survivor is then rejected by Kraken's parser. A sequence on
+which Kraken faults (misaligned SP, unmapped address) is dropped as well, with no count of why, and
+the fuzzer runs only under QEMU user mode, which does not check SP alignment. So neither case
+reaches a comparison, and no run reports that it was dropped.
+
+Even without the filters, the fuzzer could not judge them: it compares Kraken with one
+implementation in one configuration (Linux's EL0 settings). Where the architecture allows several
+outcomes, agreement with QEMU says nothing about the others, and agreement under Linux's settings
+cannot show that a built-in choice (finding 20) is architectural. Suggested changes for Kraken: a
+directed test that the semantics rejects the overlap shapes, counts of dropped candidates by
+reason, and fault agreement tested on an AArch64 processor. Nothing in KrakenASL depends on this.
+Kraken issue: to be filed (draft).
+
+## 20. Processor configuration Kraken builds in without saying so (kraken; open)
+
+Found by reading, while writing `Inv`. Kraken's AArch64 semantics fixes several choices the
+architecture leaves to the OS's configuration, without stating them: misaligned data accesses
+never fault (`SCTLR_ELx.A` clear; GAP-9), data is little-endian (`E0E` clear; GAP-11), MTE tag
+mismatches never fault (`TCF0` zero; GAP-13), there is no shadow stack (GCS off; GAP-8), and
+address arithmetic is unchecked (FEAT_CPA2 off; GAP-12). Linux's defaults meet all five, and the
+theorems assume them as clauses of `Inv`; on a system configured otherwise Kraken is unsound.
+Kraken also always faults on an access through a misaligned SP, where the processor faults only if
+`SA0` is set: incomplete where it is clear, which completeness assumes away (`StackOK`). And Kraken
+cannot represent read-only memory, so it proves that a store to a read-only page succeeds where the
+processor faults; that is a gap of the theorems (GAP-13), not an assumption. Kraken issue: to be
+filed.
+
 ## Kraken candidates found by reading
 
 These are about Kraken's AArch64 semantics, not Arm's spec. Where one has since been settled, the
@@ -361,5 +395,11 @@ row says how.
 | Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register. Confirmed by reading: finding 18; the theorems ask for a `Low` next PC (GAP-2) |
 | Access through SP not 16-byte aligned | Faults only if `SCTLR_ELx.SA0` is set (EL0) | Always faults. Settled: completeness assumes `StackOK` |
 | Unaligned data access | Faults if alignment is enforced (`SCTLR_ELx.A`) | Never faults. Settled: assumed off (`Inv.noAlignCheck`, GAP-9) |
+| Load or store wider than a byte | Big-endian if `SCTLR_ELx.E0E` is set (EL0) | Always little-endian. Settled: assumed off (`Inv.littleEndian`, GAP-11) |
+| Access whose encoding permits tag checking | MTE tag-check fault on a mismatch if `SCTLR_ELx.TCF0` selects it | Never faults. Settled: assumed off (`Inv.noTagCheck`, GAP-13) |
+| `BL`, `BLR`, `RET` | With the Guarded Control Stack enabled at EL0, `BL` and `BLR` push the return address to it and `RET` checks it | No shadow stack. Settled: assumed off (`Inv.noGcs`, GAP-8) |
+| Address computation that changes the top byte | Poisoned address with FEAT_CPA2 checks enabled (`SCTLR2_ELx.CPTA0`) | Base plus offset. Settled: assumed off (`Inv.noPointerCheck`, GAP-12) |
+| Store to a read-only page | Permission fault | Succeeds: Kraken has no read-only memory. Not assumed away: a gap (GAP-13) |
 
-Top-byte-ignore was first assumed off (plan §11). It no longer is: finding 18 and GAP-2.
+The rows from the misaligned SP down are finding 20. Top-byte-ignore was first assumed off; it no
+longer is (finding 18 and GAP-2).
