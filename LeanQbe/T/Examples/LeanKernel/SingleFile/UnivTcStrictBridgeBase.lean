@@ -41,8 +41,8 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
      `LkAllStuck` no-op/consuming bridges where `SF-C2` asks for `LkDecDropSafe` /
      `ConsumingStep*H` / `FreshOwnedH`!
 2. **Unpack/Repack & `SF-D3` / `SF-E3` / `SF-E4` Bridges:**
-   - `sfStrictBodyAt_unpack`, `sfStrictBodyAtLe_unpack`, `sfStrict_repack_leOn`,
-     `sfStrict_repack_freshRc`, `sfStrictInvH_frame_sep`, `sfStrictInvH_sep_P`,
+   - `sfStrictBodyAt_unpack`, `sfStrictBodyAtLe_unpack`,
+     `sfStrictTcBodyAt_repack_freshRc`, `sfStrictTcInvH_frame_sep`,
      `SfStrictTcInvHAt.to_sfUnifiedInvAt`, `SfStrictTcLctxInvH.to_strictAt`.
 3. **General Unconditional `FreshOwnedH` from `LkFreshRcOk` & `LkAllStuck` `ConsumingStep*H`:**
    - **`freshOwnedH_of_lkFreshRcOk`**: for ANY self-contained fresh allocation `LkFreshRcOk H0 H1

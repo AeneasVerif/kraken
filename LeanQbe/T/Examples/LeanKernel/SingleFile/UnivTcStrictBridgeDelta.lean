@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDefEq
 import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec

@@ -35,40 +35,22 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E5 Strict Bridge: Direct `0`-`Γrem` Discharge of ALL `16/16` `CicRcBoundary`
+# Wave-E5 Strict Bridge: Core `11/16` `CicRcBoundary` Discharges (`0` `Γrem`)
 (`SingleFile/UnivTcStrictBridgeCic`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`) direct **`0`-`Γrem`**
-discharge of **ALL `16/16` `SfAssemblyCicRcBoundary` functions** on `SfStrictTcInvH` /
-`SfStrictTcInvHAt` inside `sfFullCompiledTcEnv Ψ` (`0` mocks, `0` `Env.override`!):
-- `inc_ok` (`sfStrict_inc_ok` + `sfStrict_inc_freshOwned_ok` under `StuckSubgraphH`/`LkAllStuck`),
-- `dec_drop_ok` (`sfStrict_dec_drop_owned_ok`, `sfStrict_dec_drop_owned_step_ok`, AND
-  `sfStrict_dec_drop_stuck_ok` under `LkAllStuck`),
-- `checkLevel_ok` (`sfStrict_checkLevel_ok`: **100% verbatim**, `0` extra hyps!),
-- `levelMkSucc_ok` (`sfStrict_levelMkSucc_owned_ok` + `sfStrict_levelMkSucc_stuck_ok` with literal
-  `ConsumingStep1H`),
-- `exprMkSort_ok` (`sfStrict_exprMkSort_owned_ok` + `sfStrict_exprMkSort_stuck_ok` with literal
-  `ConsumingStep1H`),
-- `levelEquiv_ok` (`sfStrict_levelEquiv_ok`: **100% verbatim**, `0` extra hyps, `0`
-  `lkLevelSize < 2^60`!),
-- `mapInsert_ok` (`sfStrict_mapInsert_ok`), `psetInsert_ok` (`sfStrict_psetInsert_ok`),
-- `mapFind_infer_sound` (`sfStrict_mapFind_infer_sound`: direct same-heap on `SfStrictTcInvH`!),
-- `litType_ok` (`sfStrict_litType_ok`: **unconditional `BorrowStepH` & `FreshOwnedH`,
-  `0` `LkAllStuck`!**),
-- `lctxWhnfFvar_ok` (`sfStrict_lctxWhnfFvar_ok` + `sfStrict_lctxWhnfFvar_stuck_ok`),
-- `unfoldDef_sound` (`sfStrict_unfoldDef_sound`: BOTH `lk_tc_unfold_definition` AND
-  `lk_sf_tc_unfold_definition`, monomorphic `0`-param real C0, polymorphic parameterized ONLY on
-  `SfUnifiedPolyInstBridge`),
-- `accel_sound` (`sfStrict_accel_plain_sound` on `SfStrictTcInvH` + `sfStrict_accel_sound`
-  covering Plain AND Live Mode-V),
-- `isBoolTrue_sound` (`sfStrict_isBoolTrue_sound`: direct same-heap on `SfStrictTcInvH`!),
-- `isNatSucc_sound` (`sfStrict_isNatSucc_sound`),
-- `strLitToCtor_sound` (`sfStrict_strLitToCtor_sound`: **unconditional `BorrowStepH` &
-  `FreshOwnedH`, `0` `LkAllStuck`!**).
+discharge of **`11/16` `SfAssemblyCicRcBoundary` functions** directly on `SfStrictTcInvH` /
+`SfStrictTcInvHAt` inside `sfFullCompiledTcEnv Ψ` (`0` mocks, `0` `Env.override`!), plus shared
+`SfStrictTcInvHAt`-preserving spec helpers (`sfStrict_lk_inc_spec`, `sfStrict_dec_core_spec`,
+`sfStrict_setErr_ext_spec`):
+- `inc_ok`, `dec_drop_ok`, `checkLevel_ok`, `levelMkSucc_ok`, `exprMkSort_ok`, `levelEquiv_ok`,
+- `mapFind_infer_sound`, `litType_ok`, `lctxWhnfFvar_ok`, `accel_plain_sound` (`hooks = 0#64`,
+  both `SfStrictTcInvH` AND `SfStrictTcInvHAt`!), `isBoolTrue_sound`, `strLitToCtor_sound`.
 
-(`DeltaAlgExt` + `15/15` `TcDeltaLowerOpsCastH` + the 4 `0`-hypothesis sharpness obstructions live
-in `SingleFile/UnivTcStrictBridgeDelta.lean`.)
+(Self-closed `SfStrictTcInvHAt`-preserving discharges of the remaining `5/16` — `mapInsert_ok`,
+`psetInsert_ok`, `unfoldDef_sound`, `isNatSucc_sound`, plus candid Mode-V `accel_modeV_sound` and
+the bundled `16/16` `SfStrictCicRcDischarged` — live in `SingleFile/UnivTcStrictBridgeCic2.lean`.)
 -/
 
 set_option autoImplicit false
@@ -429,7 +411,9 @@ private theorem sfStrict_setErr_inc1_sb {InBound bud env oc lkenv v okV}
                       exact ⟨_, by fperm hmEnv⟩⟩
   · rw [ite_eq_right h0]; exact hK H m (LkHeapExt.refl H) hm
 
-private theorem sfStrict_setErr_ext_spec {InBound bud env oc lkenv v okV}
+/-- Direct `lkTcSetErrSpec` discharge preserving exact `SfStrictTcInvHAt` (`lkNameGenMem` &
+`Fr.headPin` intact). -/
+public theorem sfStrict_setErr_ext_spec {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
     {Ψ fvSt H R Fr Δ lps k c e1 e2 nm m} {Q : Post []}
     (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m)
@@ -803,7 +787,9 @@ private theorem sfStrict_repack_leOn_sb {InBound bud env oc lkenv v okV}
     hlp', hrlp', hng', by fperm hmEnv⟩, fun h hc => ?_⟩
   rw [hHeadM h hc]; unfold lkTypeCheckerMem lkLocalCtxMem at hmEnv; exact ⟨_, by fperm hmEnv⟩
 
-private theorem sfStrict_dec_core_spec {InBound bud env oc lkenv v okV}
+/-- Direct `lkDecExtCoreSpec` discharge preserving exact `SfStrictTcInvHAt` (`lkNameGenMem` &
+`Fr.headPin` intact). -/
+public theorem sfStrict_dec_core_spec {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
     {Ψ fvSt H R Fr Δ lps k o m} {Q : Post [i32]}
     (hm : SfStrictTcInvHAt cfg Ψ fvSt H (rcAdd1 R o) Fr Δ lps k m)
@@ -914,7 +900,28 @@ private theorem sfStrict_dec_stuck_spec {InBound bud env oc lkenv v okV}
 
 public section
 
-/-! ## 1. ALL `16/16` `SfAssemblyCicRcBoundary` Discharges (`sfFullCompiledTcEnv Ψ`, `0` `Γrem`) -/
+/-! ## 1. Core `11/16` `SfAssemblyCicRcBoundary` Discharges (`sfFullCompiledTcEnv Ψ`, `0` `Γrem`) -/
+
+/-- Direct `lkIncSpec` discharge preserving exact `SfStrictTcInvHAt` (`lkNameGenMem` &
+`Fr.headPin` intact, `R ↦ rcAdd1 R o`). -/
+theorem sfStrict_lk_inc_spec {InBound bud env oc lkenv v okV}
+    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
+    {Ψ fvSt H R Fr Δ lps k o m} {Q : Post []}
+    (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m) (ho : LkLiveObjAtH H o)
+    (hQ : ∀ m', LkHeapExt H (H.incAtN o 1) →
+      SfStrictTcInvHAt cfg Ψ fvSt (H.incAtN o 1) (rcAdd1 R o) Fr Δ lps k m' → Q () m') :
+    lkIncSpec (o, ()) m Q (fun _ _ _ _ => False) := by
+  obtain ⟨hb, hp⟩ := hm
+  obtain ⟨dyn, cs, R_pin, ngPfx, Frest, _, hSt, hmTZ, hRepack⟩ := sfStrictBodyAt_unpack hb
+  let R_loc : BitVec 64 → Nat :=
+    fun p => rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p
+  refine lkTwoZoneExt_inc_step hmTZ ho fun m' hm' => ?_
+  have hext := lkHeapExt_of_incAtN H o
+  have hSt' : LkAlgRcState cfg.base.M (H.incAtN o 1)
+      (fun p => R_loc p + rcFull cfg.R_env (rcAdd1 R o) p) :=
+    rcAdd1_eq_sb R_loc cfg.R_env R o ▸ lkAlgRcState_incAtN_sb hSt ho
+  obtain ⟨hb', hPres⟩ := hRepack (rcAdd1 R o) (H.incAtN o 1) m' hext.1.to_on hSt' hm'
+  exact hQ m' hext ⟨hb', headPin_preserve_sb hp hPres⟩
 
 /-- **Boundary 1/16a (`inc_ok`, exact-RC):** real compiled `lk_inc` on `SfStrictTcInvHAt`
 (`R ↦ rcAdd1 R o`, unconditional `LkHeapExt H (H.incAtN o 1)` & `BorrowStepH`, `0` `Γrem`!). -/
@@ -925,19 +932,10 @@ theorem sfStrict_inc_ok {InBound bud env oc lkenv v okV}
     (_hfp : LiveFootprint H S) (ho : LkLiveObjAtH H o)
     (hQ : ∀ H' m', LkHeapExt H H' → BorrowStepH S H H' →
       SfStrictTcInvHAt cfg Ψ fvSt H' (rcAdd1 R o) Fr Δ lps k m' → Q () m') :
-    sfFullCompiledTcEnv Ψ "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False) := by
-  obtain ⟨hb, hp⟩ := hm
-  obtain ⟨dyn, cs, R_pin, ngPfx, Frest, _, hSt, hmTZ, hRepack⟩ := sfStrictBodyAt_unpack hb
-  let R_loc : BitVec 64 → Nat :=
-    fun p => rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p
-  apply sfAssemblyCore_lift_full (sfAssemblyCore_compiledCalleeEnv Ψ).hRtCore.inc_has
-  refine lkTwoZoneExt_inc_step hmTZ ho fun m' hm' => ?_
-  have hext := lkHeapExt_of_incAtN H o
-  have hSt' : LkAlgRcState cfg.base.M (H.incAtN o 1)
-      (fun p => R_loc p + rcFull cfg.R_env (rcAdd1 R o) p) :=
-    rcAdd1_eq_sb R_loc cfg.R_env R o ▸ lkAlgRcState_incAtN_sb hSt ho
-  obtain ⟨hb', hPres⟩ := hRepack (rcAdd1 R o) (H.incAtN o 1) m' hext.1.to_on hSt' hm'
-  exact hQ (H.incAtN o 1) m' hext (borrowStepH_of_heapExt hext) ⟨hb', headPin_preserve_sb hp hPres⟩
+    sfFullCompiledTcEnv Ψ "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False) :=
+  sfAssemblyCore_lift_full (sfAssemblyCore_compiledCalleeEnv Ψ).hRtCore.inc_has _ _ _ _
+    (sfStrict_lk_inc_spec hm ho fun m' hext hm' =>
+      hQ (H.incAtN o 1) m' hext (borrowStepH_of_heapExt hext) hm')
 
 /-- **Boundary 1/16b (`inc_ok` + `FreshOwnedH`):** under `StuckSubgraphH H o` (e.g. `LkAllStuck H`),
 `sfStrict_inc_ok` discharges verbatim `SfAssemblyCicRcBoundary.inc_ok` (`BorrowStepH` +
@@ -1481,39 +1479,6 @@ theorem sfStrict_levelEquiv_ok {InBound bud env oc lkenv v okV}
   exact hQ r H' m' hext' (borrowStepH_of_heapExt hext')
     ⟨fvSt, R, hb', headPin_preserve_sb hp hPres⟩ (fun h2 h0 => hEqv h2 h0 lps)
 
-/-- **Boundary 7/16 (`mapInsert_ok`, exact-RC):** real compiled `lk_expr_map_insert` on
-`sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` `SfMapEvictSafe`!) via `SF-D3`'s
-`sfUnifiedTcLowerCicBundle_compiled`! -/
-theorem sfStrict_mapInsert_ok {InBound bud env oc lkenv v okV}
-    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
-    {Ψ fvSt H R Fr Δ lps k} {slot : SfCacheSlot} {kE val m} {Q : Post [i32]}
-    (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv)
-    (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m)
-    (hent : SfCacheSlot.unifiedEntryOk InBound bud env oc lkenv lps v fvSt H slot kE val)
-    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' → Q (r, ()) m') :
-    sfFullCompiledTcEnv Ψ "lk_expr_map_insert" t5 [i32]
-      (cfg.base.rt, cfg.base.pool, slot.addr cfg.base.st, kE, val, ()) m Q
-      (fun _ _ _ _ => False) :=
-  Or.inl (Or.inl ((sfAssembly_sfUnifiedBundle_compiled (cfg := cfg) (Ψ := Ψ) hMeta).mapInsert_ok
-    hm.to_sfUnifiedInvAt hent hQ))
-
-/-- **Boundary 8/16 (`psetInsert_ok`, exact-RC):** real compiled `lk_expr_pset_insert` on
-`sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` `hNoSyn`!) via `SF-D3`'s
-`sfUnifiedTcLowerCicBundle_compiled`! -/
-theorem sfStrict_psetInsert_ok {InBound bud env oc lkenv v okV}
-    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
-    {Ψ fvSt H R Fr Δ lps k} {slot : SfPsetSlot} {a b m} {Q : Post [i32]}
-    (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv)
-    (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m)
-    (hent : SfPsetSlot.unifiedEntryOk InBound bud env oc lkenv lps v fvSt H slot a b)
-    (hQ : ∀ r H' m', H ⊆_heap H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' → Q (r, ()) m') :
-    sfFullCompiledTcEnv Ψ "lk_expr_pset_insert" t5 [i32]
-      (cfg.base.rt, cfg.base.pool, slot.addr cfg.base.st, a, b, ()) m Q (fun _ _ _ _ => False) :=
-  Or.inl (Or.inl ((sfAssembly_sfUnifiedBundle_compiled (cfg := cfg) (Ψ := Ψ) hMeta).psetInsert_ok
-    hm.to_sfUnifiedInvAt hent hQ))
-
 /-- **Boundary 9/16 (`mapFind_infer_sound`, direct same-heap on `SfStrictTcInvH`!):**
 real compiled `lk_expr_map_find` on `st+40`/`st+64` directly preserving `SfStrictTcInvH` (`H' = H`,
 `BorrowStepH` refl, alpha-equiv-invariant 19-rule `SfTcInferPostCastB`, `0` `Γrem`!)! -/
@@ -2004,38 +1969,29 @@ theorem sfStrict_lctxWhnfFvar_stuck_ok {InBound bud env oc lkenv v okV}
     · exact Or.inr (Or.inr ⟨oq, hoq, hStuck q oq trivial hoq⟩)
   exact ⟨freshOwnedH_of_incAtN_stuck hStuckSub, hden'⟩
 
-/-- **Boundary 12/16 (`unfoldDef_sound`, exact-RC):** discharges BOTH `lk_tc_unfold_definition`
-AND `lk_sf_tc_unfold_definition` directly in `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, monomorphic
-`0`-param real C0, polymorphic parameterized ONLY on `SfUnifiedPolyInstBridge`)! -/
-theorem sfStrict_unfoldDef_sound {InBound bud env oc lkenv v okV}
+/-- **Boundary 13/16a (`accel_plain_at_sound`, Plain `hooks = 0` directly preserving exact
+`SfStrictTcInvHAt`!):** real compiled `lk_tc_accel_dispatch` when `cfg.base.hooks = 0#64` returns
+`0#64` on the exact same heap (`H' = H`, `m' = m`, `lkNameGenMem` & `Fr.headPin` intact, `0`
+`Γrem`!). -/
+theorem sfStrict_accel_plain_at_sound {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
-    {Ψ fvSt H R Fr Δ lps k e e' Aty m} {Q : Post t1}
-    (hv : okV lps) (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv)
-    (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m)
-    (heReach : sfRcReach cfg H R e)
-    (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e')
-    (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty)
-    (hSmall : ∀ nm dv, lkenv.find? nm = some (.defnInfo dv) →
-      dv.toConstantVal.levelParams.length < 2 ^ 64)
-    (hSpineSmall : ∀ fn revA, hd.choose = lkMkAppSpine fn revA →
-      revA.length < 2 ^ 64 ∧ (∀ nm us, fn = .const nm us → us.length < 2 ^ 64))
-    (hBvr : ∀ nm dv, lkenv.find? nm = some (.defnInfo dv) → dv.value.BVarRangeBounded)
-    (hPoly : SfUnifiedPolyInstBridge cfg Ψ)
-    (hQ : ∀ nxt H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H'
-        (if nxt = 0#64 then R else rcAdd1 R nxt, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' →
-      (nxt ≠ 0#64 → ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ nxt r' ∧
-        IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' Aty) → Q (nxt, ()) m') :
-    sfFullCompiledTcEnv Ψ "lk_tc_unfold_definition" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False) ∧
-    sfFullCompiledTcEnv Ψ "lk_sf_tc_unfold_definition" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False) :=
-  let ⟨h1, h2⟩ := (sfAssembly_sfUnifiedBundle_compiled (cfg := cfg) (Ψ := Ψ) hMeta).unfoldDef_sound
-    hv hm.to_sfUnifiedInvAt heReach hd heT hSmall hSpineSmall hBvr hPoly hQ
-  ⟨Or.inl (Or.inl h1), Or.inl (Or.inl h2)⟩
+    {Ψ fvSt H R Fr Δ lps k e m} {Q : Post t1}
+    (hh0 : cfg.base.hooks = 0#64) (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m)
+    (hQ : ∀ ar H' m', H' = H → m' = m → LkHeapLeOn (sfRcReach cfg H R) H H' →
+      SfStrictTcInvHAt cfg Ψ fvSt H' (if ar = 0#64 then R else rcAdd1 R ar) Fr Δ lps k m' →
+      ar = 0#64 → Q (ar, ()) m') :
+    sfFullCompiledTcEnv Ψ "lk_tc_accel_dispatch" t2 t1 (cfg.base.tc, e, ()) m Q
+      (fun _ _ _ _ => False) := by
+  have hmOrig := hm
+  obtain ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩ := hm
+  apply sfAssemblyCore_lift_full (sfAssemblyCore_compiledCalleeEnv Ψ).hLower.hAccel
+  dsimp only [lkTcAccelDispatchSpec]
+  refine ⟨cfg.base.hooks, _, by unfold lkTypeCheckerMem at hmem; fperm hmem, ?_⟩
+  rw [ite_eq_left hh0]
+  exact hQ 0#64 H m rfl rfl (LkHeapLeOn.refl _ H) (by rw [ite_eq_left rfl]; exact hmOrig) rfl
 
-/-- **Boundary 13/16a (`accel_sound`, Plain `hooks = 0` directly preserving `SfStrictTcInvH`!):**
-real compiled `lk_tc_accel_dispatch` when `cfg.base.hooks = 0#64` returns `0#64` on the exact same
+/-- **Boundary 13/16a' (`accel_plain_sound`, Plain `hooks = 0` on `SfStrictTcInvH`):** real
+compiled `lk_tc_accel_dispatch` when `cfg.base.hooks = 0#64` returns `0#64` on the exact same
 heap (`H' = H`, `m' = m`, `0` `Γrem`, `0` extra hyps!). -/
 theorem sfStrict_accel_plain_sound {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
@@ -2045,32 +2001,10 @@ theorem sfStrict_accel_plain_sound {InBound bud env oc lkenv v okV}
       ar = 0#64 → Q (ar, ()) m') :
     sfFullCompiledTcEnv Ψ "lk_tc_accel_dispatch" t2 t1 (cfg.base.tc, e, ()) m Q
       (fun _ _ _ _ => False) := by
-  have hmOrig := hm
-  obtain ⟨_, _, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩ := hm
-  apply sfAssemblyCore_lift_full (sfAssemblyCore_compiledCalleeEnv Ψ).hLower.hAccel
-  dsimp only [lkTcAccelDispatchSpec]
-  refine ⟨cfg.base.hooks, _, by unfold lkTypeCheckerMem at hmem; fperm hmem, ?_⟩
-  rw [ite_eq_left hh0]; exact hQ 0#64 H m (borrowStepH_refl S H) hmOrig rfl
-
-/-- **Boundary 13/16b (`accel_sound`, full Plain + Live Mode-V `SF-4a`):** real compiled
-`lk_tc_accel_dispatch` directly in `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!) via `SF-D3`'s
-`sfUnifiedTcLowerCicBundle_compiled`! -/
-theorem sfStrict_accel_sound {InBound bud env oc lkenv v okV}
-    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
-    {Ψ fvSt H R Fr Δ lps k e e' Aty m} {Q : Post t1}
-    (hv : okV lps) (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv)
-    (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m)
-    (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e')
-    (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty)
-    (hQ : ∀ ar H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H'
-        (if ar = 0#64 then R else rcAdd1 R ar, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' →
-      (ar ≠ 0#64 → ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ ar r' ∧
-        IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' Aty) → Q (ar, ()) m') :
-    sfFullCompiledTcEnv Ψ "lk_tc_accel_dispatch" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False) :=
-  Or.inl (Or.inl ((sfAssembly_sfUnifiedBundle_compiled (cfg := cfg) (Ψ := Ψ) hMeta).accel_sound
-    hv hm.to_sfUnifiedInvAt hd heT hQ))
+  obtain ⟨fvSt, R, hat⟩ := hm
+  exact sfStrict_accel_plain_at_sound hh0 hat fun ar H' m' hHeq _ _ hat' har => by
+    subst har; subst hHeq
+    exact hQ 0#64 H' m' (borrowStepH_refl S H') hat'.to_invH rfl
 
 /-- **Boundary 14/16 (`isBoolTrue_sound`, direct same-heap on `SfStrictTcInvH`!):**
 real compiled `lk_tc_is_bool_true` directly on `SfStrictTcInvH` (`H' = H`, `m' = m`, `0` `Γrem`!)
@@ -2178,31 +2112,6 @@ theorem sfStrict_isBoolTrue_sound {InBound bud env oc lkenv v okV}
         · rw [ite_eq_right hb0] at h5 ⊢
           exact hCtorGet (fun (s, ()) h6 => hStrEq (fun _ hq => hq) h6) h5
 
-/-- **Boundary 15/16 (`isNatSucc_sound`, exact-RC):** real compiled `lk_tc_is_nat_succ` directly
-in `sfFullCompiledTcEnv Ψ` (`0` `LkDecDropSafe`, `0` `Γrem`!) via `SF-D3`'s
-`sfUnifiedTcLowerCicBundle_compiled`! -/
-theorem sfStrict_isNatSucc_sound {InBound bud env oc lkenv v okV}
-    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV}
-    {Ψ fvSt H R Fr Δ lps k e eE m} {Q : Post t1}
-    (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv)
-    (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m) (he : LiveExprIn H e eE)
-    (hQ : ∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H'
-        (if r = 0#64 then R else rcAdd1 R r, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' →
-      (r ≠ 0#64 → (∀ uE, eE ≠ .sort uE) ∧
-        ∀ e' Aty, denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
-          HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty →
-          ∃ p', denVOfHC InBound bud env oc lkenv lps v H' Δ r p' ∧
-            HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx p' (.const vNameNat []) ∧
-            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' (.app vNatSucc p')
-              (.const vNameNat []) ∧
-            HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx vNatSucc
-              (.forallE (.const vNameNat []) (.const vNameNat []))) → Q (r, ()) m') :
-    sfFullCompiledTcEnv Ψ "lk_tc_is_nat_succ" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False) :=
-  Or.inl (Or.inl ((sfAssembly_sfUnifiedBundle_compiled (cfg := cfg) (Ψ := Ψ) hMeta).isNatSucc_sound
-    hm.to_sfUnifiedInvAt he hQ))
-
 /-- **Boundary 16/16 (`strLitToCtor_sound`, 100% VERBATIM, UNCONDITIONAL `0`-`LkAllStuck`
 `BorrowStepH` & `FreshOwnedH`!):** real compiled `lk_str_lit_to_ctor` directly on `SfStrictTcInvH`
 + `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` `LkAllStuck`, `0` extra hyps!)! -/
@@ -2274,193 +2183,13 @@ theorem sfStrict_strLitToCtor_sound {InBound bud env oc lkenv v okV}
     ⟨lkStrLitToCtorPure bs, hliveR, (lkExprLC_app_iff _ _).mpr ⟨rfl, hfl.2⟩,
       trExprCohSub_of_noProj ⟨trivial, hfl.1⟩, trExprS_lkStrLitToCtorPure bs⟩, heT⟩
 
-/-! ## 2. Bundled `16/16` `SfStrictCicRcDischarged` Certificate (`0` `Γrem`!) -/
-
-/-- **Complete `16/16` Zero-`Γrem` Discharge of `SfAssemblyCicRcBoundary`** directly on
-`SfStrictTcInvH` / `SfStrictTcInvHAt` inside `sfFullCompiledTcEnv Ψ` (`0` mocks, `0` `Env.override`,
-`0` `LkHeapLevelSizeWf`, `0` `SfMapEvictSafe`!)! -/
-structure SfStrictCicRcDischarged {InBound bud env oc lkenv v okV}
-    (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) : Prop where
-  inc_ok : ∀ fvSt H R S Fr Δ lps k o m (Q : Post []),
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m → LiveFootprint H S → LkLiveObjAtH H o →
-    (∀ H' m', LkHeapExt H H' → BorrowStepH S H H' →
-      SfStrictTcInvHAt cfg Ψ fvSt H' (rcAdd1 R o) Fr Δ lps k m' → Q () m') →
-    sfFullCompiledTcEnv Ψ "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
-  dec_drop_owned_ok : ∀ fvSt H R Fr Δ lps k o m (Q : Post [i32]),
-    SfStrictTcInvHAt cfg Ψ fvSt H (rcAdd1 R o) Fr Δ lps k m →
-    (∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfStrictTcInvHAt cfg Ψ fvSt H' R Fr Δ lps k m' → Q r m') →
-    sfFullCompiledTcEnv Ψ "lk_dec" t2 [i32] (cfg.base.rt, o, ()) m Q (fun _ _ _ _ => False)
-  checkLevel_ok : ∀ H S Fr Δ lps k u uE m (Q : Post [i32]),
-    SfStrictTcInvH cfg Ψ H Fr Δ lps k m → LiveFootprint H S → LiveLevelIn H u uE →
-    (∀ r H' m', BorrowStepH S H H' → SfStrictTcInvH cfg Ψ H' Fr Δ lps k m' →
-      (r ≠ 0#32 → ∃ u', lkLevelToVLevel lps uE = some u') → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_tc_check_level" t2 [i32] (cfg.base.tc, u, ()) m Q
-      (fun _ _ _ _ => False)
-  levelMkSucc_ok : ∀ fvSt H R Fr Δ lps k u uE m (Q : Post t1),
-    SfStrictTcInvHAt cfg Ψ fvSt H (rcAdd1 R u) Fr Δ lps k m →
-    LiveLevelIn H u uE → uE.DepthBounded →
-    (∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfStrictTcInvHAt cfg Ψ fvSt H' (if r = 0#64 then R else rcAdd1 R r) Fr Δ lps k m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveLevelIn H' r (.succ uE) ∧ (LkLevel.succ uE).DepthBounded) →
-      Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_level_mk_succ" t2 t1 (cfg.base.rt, u, ()) m Q
-      (fun _ _ _ _ => False)
-  exprMkSort_ok : ∀ fvSt H R Fr Δ lps k u uE m (Q : Post t1),
-    SfStrictTcInvHAt cfg Ψ fvSt H (rcAdd1 R u) Fr Δ lps k m →
-    LiveLevelIn H u uE → uE.DepthBounded →
-    (∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfStrictTcInvHAt cfg Ψ fvSt H' (if r = 0#64 then R else rcAdd1 R r) Fr Δ lps k m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_expr_mk_sort" t2 t1 (cfg.base.rt, u, ()) m Q
-      (fun _ _ _ _ => False)
-  levelEquiv_ok : ∀ H S Fr Δ lps k u1 u2 u1E u2E m (Q : Post [i32]),
-    SfStrictTcInvH cfg Ψ H Fr Δ lps k m → LiveFootprint H S →
-    LiveLevelIn H u1 u1E → LiveLevelIn H u2 u2E →
-    (∀ r H' m', LkHeapExt H H' → BorrowStepH S H H' → SfStrictTcInvH cfg Ψ H' Fr Δ lps k m' →
-      (r ≠ 2#32 → r ≠ 0#32 → ∀ l1 l2,
-        lkLevelToVLevel lps u1E = some l1 → lkLevelToVLevel lps u2E = some l2 → l1.Equiv l2) →
-      Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_level_is_equivalent" t4 [i32]
-      (cfg.base.rt, cfg.base.pool, u1, u2, ()) m Q (fun _ _ _ _ => False)
-  mapInsert_ok : ∀ fvSt H R Fr Δ lps k (slot : SfCacheSlot) kE val m (Q : Post [i32]),
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m →
-    SfCacheSlot.unifiedEntryOk InBound bud env oc lkenv lps v fvSt H slot kE val →
-    (∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_expr_map_insert" t5 [i32]
-      (cfg.base.rt, cfg.base.pool, slot.addr cfg.base.st, kE, val, ()) m Q
-      (fun _ _ _ _ => False)
-  psetInsert_ok : ∀ fvSt H R Fr Δ lps k (slot : SfPsetSlot) a b m (Q : Post [i32]),
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m →
-    SfPsetSlot.unifiedEntryOk InBound bud env oc lkenv lps v fvSt H slot a b →
-    (∀ r H' m', H ⊆_heap H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H' (R, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_expr_pset_insert" t5 [i32]
-      (cfg.base.rt, cfg.base.pool, slot.addr cfg.base.st, a, b, ()) m Q
-      (fun _ _ _ _ => False)
-  mapFind_infer_sound : ∀ H S Fr Δ lps k (io : Bool) e eE m (Q : Post t1),
-    SfStrictTcInvH cfg Ψ H Fr Δ lps k m →
-    LiveExprIn H e eE → LkExprFVarsIn Δ eE → UnivTcFullCicBase.lkExprLC eE →
-    TcInferPreCastB InBound bud env oc lkenv lps v Δ io eE →
-    (∀ hit H' m', BorrowStepH S H H' → SfStrictTcInvH cfg Ψ H' Fr Δ lps k m' →
-      (hit ≠ 2#64 → hit ≠ 0#64 → SfTcInferPostCastB InBound bud env oc lkenv lps v H' Δ eE hit) →
-      Q (hit, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_expr_map_find" t4 t1
-      (cfg.base.rt, cfg.base.pool,
-        if io = true then cfg.base.st + 64#64 else cfg.base.st + 40#64, e, ()) m Q
-      (fun _ _ _ _ => False)
-  litType_ok : ∀ fvSt H R S Fr Δ lps k lit l m (Q : Post t1),
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m → LiveFootprint H S → LiveLitIn H lit l →
-    ((∃ n, l = .natVal n) → env.constants vNameNat ≠ none) →
-    ((∃ bs, l = .strVal bs) → env.constants vNameString ≠ none) →
-    (∀ ty H' m', BorrowStepH S H H' →
-      SfStrictTcInvHAt cfg Ψ fvSt H' (if ty = 0#64 then R else rcAdd1 R ty) Fr Δ lps k m' →
-      (ty ≠ 0#64 → FreshOwnedH H H' S ty ∧
-        TcInferPostCastB InBound bud env oc lkenv lps v H' Δ (.lit l) ty) →
-      Q (ty, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_lit_type" t2 t1 (cfg.base.rt, lit, ()) m Q (fun _ _ _ _ => False)
-  lctxWhnfFvar_ok : ∀ fvSt H R S Fr Δ lps k e e' m (Q : Post t1),
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m → LiveFootprint H S →
-    denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
-    (∀ r H' m', LkHeapExt H H' → BorrowStepH S H H' →
-      SfStrictTcInvHAt cfg Ψ fvSt H' (if r = 0#64 then R else rcAdd1 R r) Fr Δ lps k m' →
-      (r ≠ 0#64 → H' = H.incAtN r 1 ∧ LkLiveObjAtH H r ∧
-        denVOfHC InBound bud env oc lkenv lps v H' Δ r e') → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_lctx_whnf_fvar" t2 t1 (cfg.base.tc + 8#64, e, ()) m Q
-      (fun _ _ _ _ => False)
-  unfoldDef_sound : ∀ fvSt H R Fr Δ lps k e e' Aty m (Q : Post t1), okV lps →
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m → sfRcReach cfg H R e →
-    (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e') →
-    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty →
-    (∀ nm dv, lkenv.find? nm = some (.defnInfo dv) →
-      dv.toConstantVal.levelParams.length < 2 ^ 64) →
-    (∀ fn revA, hd.choose = lkMkAppSpine fn revA →
-      revA.length < 2 ^ 64 ∧ (∀ nm us, fn = .const nm us → us.length < 2 ^ 64)) →
-    (∀ nm dv, lkenv.find? nm = some (.defnInfo dv) → dv.value.BVarRangeBounded) →
-    SfUnifiedPolyInstBridge cfg Ψ →
-    (∀ nxt H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H'
-        (if nxt = 0#64 then R else rcAdd1 R nxt, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' →
-      (nxt ≠ 0#64 → ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ nxt r' ∧
-        IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' Aty) → Q (nxt, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_tc_unfold_definition" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False) ∧
-    sfFullCompiledTcEnv Ψ "lk_sf_tc_unfold_definition" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False)
-  accel_sound : ∀ fvSt H R Fr Δ lps k e e' Aty m (Q : Post t1), okV lps →
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m →
-    denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
-    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty →
-    (∀ ar H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H'
-        (if ar = 0#64 then R else rcAdd1 R ar, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' →
-      (ar ≠ 0#64 → ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ ar r' ∧
-        IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' Aty) → Q (ar, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_tc_accel_dispatch" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False)
-  isBoolTrue_sound : ∀ H Fr Δ lps k e e' m (Q : Post [i32]),
-    SfStrictTcInvH cfg Ψ H Fr Δ lps k m →
-    denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
-    (∀ r m', SfStrictTcInvH cfg Ψ H Fr Δ lps k m' →
-      (r ≠ 0#32 → (∃ A, HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A) →
-        e' = vBoolCtor true) → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_tc_is_bool_true" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
-  isNatSucc_sound : ∀ fvSt H R Fr Δ lps k e eE m (Q : Post t1),
-    SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m → LiveExprIn H e eE →
-    (∀ r H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
-      SfUnifiedTcInvAt cfg Ψ fvSt H'
-        (if r = 0#64 then R else rcAdd1 R r, Fr.tcFr.allocs, Fr.tcFr.mem) Δ lps k m' →
-      (r ≠ 0#64 → (∀ uE, eE ≠ .sort uE) ∧
-        ∀ e' Aty, denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
-          HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty →
-          ∃ p', denVOfHC InBound bud env oc lkenv lps v H' Δ r p' ∧
-            HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx p' (.const vNameNat []) ∧
-            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' (.app vNatSucc p')
-              (.const vNameNat []) ∧
-            HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx vNatSucc
-              (.forallE (.const vNameNat []) (.const vNameNat []))) → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_tc_is_nat_succ" t2 t1 (cfg.base.tc, e, ()) m Q
-      (fun _ _ _ _ => False)
-  strLitToCtor_sound : ∀ H S Fr Δ lps k e e' Aty m (Q : Post t1),
-    SfStrictTcInvH cfg Ψ H Fr Δ lps k m → LiveFootprint H S →
-    denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
-    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' Aty →
-    (∀ r H' m', BorrowStepH S H H' → SfStrictTcInvH cfg Ψ H' Fr Δ lps k m' →
-      (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-        ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ r r' ∧
-          IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' Aty) → Q (r, ()) m') →
-    sfFullCompiledTcEnv Ψ "lk_str_lit_to_ctor" t2 t1 (cfg.base.rt, e, ()) m Q
-      (fun _ _ _ _ => False)
-
-/-- Direct `0`-`Γrem` assembly of ALL `16/16` `SfAssemblyCicRcBoundary` functions on
-`sfFullCompiledTcEnv Ψ`! -/
-theorem sfStrict_cicRcDischarged_of_fullCompiled {InBound bud env oc lkenv v okV}
-    (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv)
-    (hMeta : SfUnifiedCicMeta InBound bud env oc lkenv) :
-    SfStrictCicRcDischarged cfg Ψ where
-  inc_ok := fun _ _ _ _ _ _ _ _ _ _ _ => sfStrict_inc_ok
-  dec_drop_owned_ok := fun _ _ _ _ _ _ _ _ _ _ => sfStrict_dec_drop_owned_ok
-  checkLevel_ok := fun _ _ _ _ _ _ _ _ _ _ => sfStrict_checkLevel_ok
-  levelMkSucc_ok := fun _ _ _ _ _ _ _ _ _ _ _ => sfStrict_levelMkSucc_owned_ok
-  exprMkSort_ok := fun _ _ _ _ _ _ _ _ _ _ _ => sfStrict_exprMkSort_owned_ok
-  levelEquiv_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => sfStrict_levelEquiv_ok
-  mapInsert_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => sfStrict_mapInsert_ok hMeta
-  psetInsert_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => sfStrict_psetInsert_ok hMeta
-  mapFind_infer_sound := fun _ _ _ _ _ _ _ _ _ _ _ =>
-    sfStrict_mapFind_infer_sound hMeta.castMeta.inBound_wf
-  litType_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => sfStrict_litType_ok hMeta
-  lctxWhnfFvar_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ => sfStrict_lctxWhnfFvar_ok hMeta
-  unfoldDef_sound := fun _ _ _ _ _ _ _ _ _ _ _ _ hv => sfStrict_unfoldDef_sound hv hMeta
-  accel_sound := fun _ _ _ _ _ _ _ _ _ _ _ _ hv => sfStrict_accel_sound hv hMeta
-  isBoolTrue_sound := fun _ _ _ _ _ _ _ _ _ => sfStrict_isBoolTrue_sound hMeta
-  isNatSucc_sound := fun _ _ _ _ _ _ _ _ _ _ _ => sfStrict_isNatSucc_sound hMeta
-  strLitToCtor_sound := fun _ _ _ _ _ _ _ _ _ _ _ => sfStrict_strLitToCtor_sound
-
 end
 
-/-! ## 3. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
+/-! ## 2. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
+#assert_std3 sfStrict_setErr_ext_spec
+#assert_std3 sfStrict_dec_core_spec
+#assert_std3 sfStrict_lk_inc_spec
 #assert_std3 sfStrict_inc_ok
 #assert_std3 sfStrict_inc_freshOwned_ok
 #assert_std3 sfStrict_dec_drop_owned_ok
@@ -2472,19 +2201,13 @@ end
 #assert_std3 sfStrict_exprMkSort_owned_ok
 #assert_std3 sfStrict_exprMkSort_stuck_ok
 #assert_std3 sfStrict_levelEquiv_ok
-#assert_std3 sfStrict_mapInsert_ok
-#assert_std3 sfStrict_psetInsert_ok
 #assert_std3 sfStrict_mapFind_infer_sound
 #assert_std3 sfStrict_litType_ok
 #assert_std3 sfStrict_lctxWhnfFvar_ok
 #assert_std3 sfStrict_lctxWhnfFvar_stuck_ok
-#assert_std3 sfStrict_unfoldDef_sound
+#assert_std3 sfStrict_accel_plain_at_sound
 #assert_std3 sfStrict_accel_plain_sound
-#assert_std3 sfStrict_accel_sound
 #assert_std3 sfStrict_isBoolTrue_sound
-#assert_std3 sfStrict_isNatSucc_sound
 #assert_std3 sfStrict_strLitToCtor_sound
-#assert_std3 SfStrictCicRcDischarged
-#assert_std3 sfStrict_cicRcDischarged_of_fullCompiled
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic

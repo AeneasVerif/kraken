@@ -26,10 +26,10 @@ meta import LeanQbe.T.Native.Std3Guard
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`) concrete **`0`-hypothesis**
 (`isForall = false`, compile-time `#eval`-checked!) witness inhabiting `SfStrictTcLctxInvH`,
-`SfStrictTcInvHAt`, `SfStrictTcInvH`, `SfStrictTcInvHLe`, `SfStrictTcOwned`, AND `LkAllStuck H0`
-on concrete finite `Mem 64` and firing real compiled C0 specs across **ALL FOUR discharged groups**
-directly inside closed `725`-fn **`sfMasterTcCbClosedEnv RoState.empty sfMissCodeSpecEnv`**
-(`Γrem := sfMasterBotRemEnv`, `0` mocks, `0` `Env.override`, `0` `Γtop`!):
+`SfStrictTcInvH`, `SfStrictTcInvHLe`, and `LkAllStuck H0` on concrete finite `Mem 64` and firing
+real compiled C0 specs across **ALL FOUR discharged groups** directly inside closed `725`-fn
+**`sfMasterTcCbClosedEnv RoState.empty sfMissCodeSpecEnv`** (`Γrem := sfMasterBotRemEnv`, `0` mocks,
+`0` `Env.override`, `0` `Γtop`!):
 
 1. **Master `47/47` (`51/51`) Zero-`Γrem` Certificate + Closed `725`-Fn `Func.wpRoInd` Soundness**,
 2. **Group 1 (`CicRcBoundary`):** `lk_inc` (exact-RC + `FreshOwnedH`), `lk_dec` (stuck drop),
@@ -41,12 +41,14 @@ directly inside closed `725`-fn **`sfMasterTcCbClosedEnv RoState.empty sfMissCod
 4. **Group 3 (`18/18` WHNF):** `lk_tc_is_constructor_app`, `lk_tc_is_quot_name`,
    `lk_expr_to_nat_val`, `lk_name_is_nat_op`, `lk_nat_succ` (unconditional `0`-`LkAllStuck`
    `BorrowStepH` & `FreshOwnedH`!), `lk_reduce_nat_binop` (`1 + 2 = 3`), `lk_lit_mk_nat` ->
-   `lk_expr_mk_lit` (`ConsumingStep1H`), `lk_expr_mk_const` (`Consuming2To1H`), `lk_expr_mk_app`
-   (`Consuming2To1H` & `ConsumingStepListH`), `lk_expr_instantiate_lparams` (`0`-param fast path),
-   `lk_tc_mk_dont_care` -> `lk_expr_mk_bvar` -> `lk_expr_instantiate1` -> `cheap_beta_reduce`,
+   `lk_expr_mk_lit` (chained exact-RC `SfStrictTcInvHAt`), `lk_expr_mk_const` (`Consuming2To1H`),
+   `lk_expr_mk_app` (`Consuming2To1H` & `ConsumingStepListH`), `lk_expr_instantiate_lparams`
+   (`0`-param fast path), `lk_tc_mk_dont_care` -> `lk_expr_mk_bvar` -> `lk_expr_instantiate1` ->
+   `cheap_beta_reduce`,
 5. **Group 4 (`15/15` Struct):** **two-step `lk_tc_u64_vec_alloc` fresh `malloc` (`0 → raw1`) +
    byte-preserving `realloc` grow (`raw1 → raw2`)**, `lk_lctx_validate_fvars`, `mk_cdecl_fresh`
-   with **`LkLctxPushBagSafeH`**, `lk_expr_instantiate_rev` (`objVecFrameF`), `lk_tc_obj_vec_free`!
+   with **`LkLctxPushBagSafeH`**, `lk_expr_instantiate_rev` (`objVecFrameF` & `u64VecFrameF`),
+   `lk_tc_obj_vec_free`, `lk_tc_mk_app_slice`!
 -/
 
 set_option autoImplicit false
@@ -75,7 +77,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCompiled (sfMissCode
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpWitness
   (sfuWitRt sfuWitSt sfuWitTc sfuWitCfgModeV)
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (rcAdd1)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (LkRcInv rcAdd1 rcSupp rcFull)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpBase (Consuming2To1H)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpRc
@@ -85,6 +87,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructCastBWpBase
    LkLctxPushBagSafeH)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpBase (rcAddList)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpCtors (lkDontCareExpr)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpInstCore (LkExprListLiveBvr)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLctxWpScope (LkAllStuck)
@@ -94,6 +97,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic2
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic3
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeDelta
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeWhnf
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeStruct
@@ -144,14 +149,38 @@ private theorem stuckSubgraph_of_allStuck_w {H : LkHeapMap}
   · exact Or.inr (Or.inl hsc)
   · exact Or.inr (Or.inr ⟨oq, hoq, hStuck q oq trivial hoq⟩)
 
+private theorem sfStrictAt_add_scalar_w {InBound bud env oc lkenv v okV}
+    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt H R Fr Δ lps k sc m}
+    (hm : SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m) (hsc : isTaggedScalar sc = true) :
+    SfStrictTcInvHAt cfg Ψ fvSt H (rcAdd1 R sc) Fr Δ lps k m := by
+  rcases hm with ⟨⟨hFr, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisj, hSt, hcs, hfl, hcompat, hndV,
+    hch, hlp, hrlp, hng, hmem⟩, hp⟩
+  have hrc' : LkRcInv H (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q +
+      rcUnit ngPfx q) + rcFull cfg.R_env (rcAdd1 R sc) q) := by
+    obtain ⟨addrs, hndA, hdomA, hmA⟩ := hSt.2.2.2.2.2.2.1
+    refine ⟨addrs, hndA, hdomA, fun q o hqo => ?_⟩
+    have hqs : q ≠ sc := fun h => by subst h; rw [(hSt.1 q o hqo).2] at hsc; cases hsc
+    have h1 := hmA q o hqo
+    dsimp only at h1 ⊢; unfold rcFull at h1 ⊢; unfold rcAdd1
+    rw [ite_eq_right hqs, Nat.add_zero]; exact h1
+  have hRl' : ∀ q, rcSupp (fun r => (rcUnit dyn.head r + sfTcCachesMapRc cs r + R_pin r +
+      rcUnit ngPfx r) + rcFull cfg.R_env (rcAdd1 R sc) r) q → LkLiveObjAtH H q := fun q hq => by
+    by_cases hqs : q = sc
+    · subst hqs; exact Or.inr (Or.inl hsc)
+    · unfold rcSupp rcFull rcAdd1 at hq; dsimp only at hq
+      rw [ite_eq_right hqs, Nat.add_zero] at hq
+      exact hSt.2.2.2.2.2.2.2 q hq
+  exact ⟨⟨hFr, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisj,
+    ⟨hSt.1, hSt.2.1, hSt.2.2.1, hSt.2.2.2.1, hSt.2.2.2.2.1, hSt.2.2.2.2.2.1, hrc', hRl'⟩,
+    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hng, hmem⟩, hp⟩
+
 public section
 
 /-- **Concrete `0`-Hypothesis (`isForall = false`) Master End-to-End Witness in `725`-Fn
 `sfMasterTcCbClosedEnv`:**
-1. Inhabits `SfStrictTcLctxInvH`, `SfStrictTcInvHAt`, `SfStrictTcInvH`, `SfStrictTcInvHLe`, and
-   `LkAllStuck H0` on concrete finite `Mem 64` (`m0`) with `SfStrictAll47Discharged` + closed
-   `725`-fn `Func.wpRoInd` soundness (`sfMasterTcCbEnv_sound`, `Γrem := sfMasterBotRemEnv`, `0`
-   mocks, `0` `Γtop`), AND
+1. Inhabits `SfStrictTcLctxInvH`, `SfStrictTcInvH`, `SfStrictTcInvHLe`, and `LkAllStuck H0` on
+   concrete finite `Mem 64` (`m0`) with `SfStrictAll47Discharged` + closed `725`-fn `Func.wpRoInd`
+   soundness (`sfMasterTcCbEnv_sound`, `Γrem := sfMasterBotRemEnv`, `0` mocks, `0` `Γtop`), AND
 2. Fires real compiled C0 specs across **ALL FOUR discharged groups** directly in
    `sfMasterTcCbClosedEnv RoState.empty sfMissCodeSpecEnv` — including `CicRcBoundary` (`inc`,
    `dec`, `checkLevel`, `levelMkSucc`, `exprMkSort`, `levelEquiv`, `mapFind`, `lctxWhnfFvar`,
@@ -223,8 +252,8 @@ theorem sfStrict_masterCbClosed_all4Groups_witness :
         (fun (_, ()) m1 => SfStrictTcInvH cfg sfMissCodeSpecEnv H0 Fr0 .empty [] 100 m1)
         (fun _ _ _ _ => False) ∧
       Γ "lk_tc_is_nat_succ" t2 t1 (sfuWitTc, pSort0, ()) m0
-        (fun (r, ()) m1 => ∃ H1, SfUnifiedTcInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty H1
-          (if r = 0#64 then R0 else rcAdd1 R0 r, Fr0.tcFr.allocs, Fr0.tcFr.mem) .empty [] 100 m1)
+        (fun (r, ()) m1 => ∃ H1, SfStrictTcInvHAt cfg sfMissCodeSpecEnv SfFVarStore.empty H1
+          (if r = 0#64 then R0 else rcAdd1 R0 r) Fr0 .empty [] 100 m1)
         (fun _ _ _ _ => False) ∧
       Γ "lk_str_lit_to_ctor" t2 t1 (sfuWitRt, pSort0, ()) m0
         (fun (r, ()) m1 => ∃ H1, BorrowStepH S0 H0 H1 ∧
@@ -268,9 +297,16 @@ theorem sfStrict_masterCbClosed_all4Groups_witness :
           (res ≠ 0#64 → H0 ⊆_heap H1 ∧ LiveExprIn H1 res (.lit (.natVal 3))))
         (fun _ _ _ _ => False) ∧
       Γ "lk_lit_mk_nat" t2 t1 (sfuWitRt, 3#64, ()) m0
-        (fun (lit, ()) m1 => ∃ H1, ConsumingStep1H S0 H0 H1 3#64 lit ∧
-          SfStrictTcInvH cfg sfMissCodeSpecEnv H1 Fr0 .empty [] 100 m1 ∧
-          (lit ≠ 0#64 → LiveLitIn H1 lit (.natVal 1)))
+        (fun (lit, ()) m1 => ∃ H1,
+          SfStrictTcInvHAt cfg sfMissCodeSpecEnv SfFVarStore.empty H1
+            (if lit = 0#64 then R0 else rcAdd1 R0 lit) Fr0 .empty [] 100 m1 ∧
+          (lit ≠ 0#64 → LiveLitIn H1 lit (.natVal 1) ∧
+            Γ "lk_expr_mk_lit" t2 t1 (sfuWitRt, lit, ()) m1
+              (fun (eLit, ()) m2 => ∃ H2,
+                SfStrictTcInvHAt cfg sfMissCodeSpecEnv SfFVarStore.empty H2
+                  (if eLit = 0#64 then R0 else rcAdd1 R0 eLit) Fr0 .empty [] 100 m2 ∧
+                (eLit ≠ 0#64 → LiveExprIn H2 eLit (.lit (.natVal 1))))
+              (fun _ _ _ _ => False)))
         (fun _ _ _ _ => False) ∧
       Γ "lk_expr_mk_const" t3 t1 (sfuWitRt, 1#64, 1#64, ()) m0
         (fun (r, ()) m1 => ∃ H1, Consuming2To1H S0 H0 H1 1#64 1#64 r ∧
@@ -339,8 +375,17 @@ theorem sfStrict_masterCbClosed_all4Groups_witness :
           SfStrictTcInvH cfg sfMissCodeSpecEnv H1 Fr0 .empty [] 100 m1 ∧
           (r ≠ 0#64 → LiveExprIn H1 r (.sort .zero)))
         (fun _ _ _ _ => False) ∧
+      Γ "lk_expr_instantiate_rev" t4 t1 (sfuWitRt, pSort1, 0#64, 0#64, ()) m0
+        (fun (r, ()) m1 => ∃ H1, H0 ⊆_heap H1 ∧
+          SfStrictTcInvH cfg sfMissCodeSpecEnv H1 Fr0 .empty [] 100 m1 ∧
+          (r ≠ 0#64 → LiveExprIn H1 r (.sort (.succ .zero))))
+        (fun _ _ _ _ => False) ∧
       Γ "lk_tc_obj_vec_free" t3 [] (sfuWitRt, 0#64, 0#64, ()) m0
         (fun () m1 => ∃ H1, SfStrictTcInvH cfg sfMissCodeSpecEnv H1 Fr0 .empty [] 100 m1)
+        (fun _ _ _ _ => False) ∧
+      Γ "lk_tc_mk_app_slice" t5 t1 (sfuWitRt, pSort0, 0#64, 0#64, 0#64, ()) m0
+        (fun (r, ()) m1 => ∃ H1, SfStrictTcInvH cfg sfMissCodeSpecEnv H1 Fr0 .empty [] 100 m1 ∧
+          (r ≠ 0#64 → H0 ⊆_heap H1 ∧ LiveExprIn H1 r (.sort .zero)))
         (fun _ _ _ _ => False) := by
   have hLift := sfStrict_lift_masterCbClosed RoState.empty sfMissCodeSpecEnv sfMissCodeSpecEnv_mono
   refine ⟨sfMasterTcCbEnv_sound RoState.empty sfMissCodeSpecEnv sfMissCodeSpecEnv_mono, ?_⟩
@@ -375,7 +420,7 @@ theorem sfStrict_masterCbClosed_all4Groups_witness :
     rw [hdyn1] at hmem; unfold lkTypeCheckerMem lkLocalCtxMem at hmem; exact ⟨_, by fperm hmem⟩
   refine ⟨budC, oc, pSort0, pSort1, H0, m0, hLctx0, hSt0, hLe0, hStuck0, hAll47, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   -- Group 1 (`CicRcBoundary`, 11 live calls):
   · exact hLift _ _ _ _ _ _ _ (sfStrict_inc_freshOwned_ok hSt0 hfp0 hS0Live
       (stuckSubgraph_of_allStuck_w hnd0 hStuck0 hS0Live)
@@ -434,8 +479,12 @@ theorem sfStrict_masterCbClosed_all4Groups_witness :
   · exact hLift _ _ _ _ _ _ _ (sfStrict_reduceNatBinop_ok_le hLe0 (op := 2#32) h1Nat h2Nat
       fun res H1 m1 hm1 _ hok =>
         ⟨H1, hm1, fun hr0 => let ⟨hle, _, hLit, _⟩ := hok hr0; ⟨hle, hLit (Or.inl rfl)⟩⟩)
-  · exact hLift _ _ _ _ _ _ _ (sfStrict_litMkNat_stuck_ok hSt0 hStuck0 hfp0 h1Nat
-      fun lit H1 m1 hst hm1 hok => ⟨H1, hst, hm1, hok⟩)
+  · refine hLift _ _ _ _ _ _ _ (sfStrict_litMkNat_owned_ok
+      (sfStrictAt_add_scalar_w hAt0 (by decide)) h1Nat
+      fun lit H1 m1 _ hm1 hlit => ⟨H1, hm1, fun hl0 => ⟨(hlit hl0).2.2, ?_⟩⟩)
+    rw [ite_eq_right hl0] at hm1
+    exact hLift _ _ _ _ _ _ _ (sfStrict_exprMkLit_owned_ok hm1 (hlit hl0).2.2
+      fun eLit H2 m2 _ hm2 heLit => ⟨H2, hm2, fun he0 => (heLit he0).2.2⟩)
   · exact hLift _ _ _ _ _ _ _ (sfStrict_exprMkConst_stuck_ok hSt0 hStuck0 hfp0 (nmN := .anonymous)
       (us := []) rfl rfl (fun _ h => nomatch h)
       fun r H1 m1 hst hm1 hok => ⟨H1, hst, hm1, hok⟩)
@@ -478,8 +527,19 @@ theorem sfStrict_masterCbClosed_all4Groups_witness :
   · exact hLift _ _ _ _ _ _ _ (sfStrict_instRev_objVec_ok (objVecFrameF_nil _ Fr0) hSt0 hS0
       (substEs := []) trivial rfl (by decide) (Nat.zero_le _) fun r H1 m1 hle1 hm1 hok =>
         ⟨H1, hle1, hm1, hok⟩)
+  · exact hLift _ _ _ _ _ _ _ (sfStrict_instRev_u64Vec_ok (u64VecFrameF_nil _ Fr0) hSt0 hS1
+      (substEs := []) trivial rfl (by decide) (Nat.zero_le _) fun r H1 m1 hle1 hm1 hok =>
+        ⟨H1, hle1, hm1, hok⟩)
   · exact hLift _ _ _ _ _ _ _ (sfStrict_tcObjVecFree_ok hFr0 (capB := 0) rfl
       (Or.inl ⟨rfl, rfl, hSt0⟩) fun H1 m1 hm1 => ⟨H1, hm1⟩)
+  · have hOwn0 : SfStrictTcOwned cfg sfMissCodeSpecEnv H0 Fr0 .empty [] 100 [pSort0] m0 := by
+      refine ⟨.empty, rcUnit pSort1, ?_⟩
+      have hReq : rcAddList (rcUnit pSort1) [pSort0] = R0 := by
+        funext p; simp only [R0, rcAddList, rcAdd1, rcUnit]; omega
+      rw [hReq]; exact hAt0
+    exact hLift _ _ _ _ _ _ _ (sfStrict_structMkAppSlice_ok (objVecFrameF_nil _ Fr0) hOwn0 hS0
+      (argEs := []) rfl rfl (fun _ hi => by cases hi) (by decide)
+      fun r H1 m1 hm1 hok => ⟨H1, hm1, hok⟩)
 
 end
 

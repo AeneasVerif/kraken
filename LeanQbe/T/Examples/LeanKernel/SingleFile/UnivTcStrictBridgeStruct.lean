@@ -136,6 +136,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgDefEq
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeCic3
+  (SfStrictCicRcDischarged sfStrict_cicRcDischarged_of_fullCompiled)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeDelta
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcStrictBridgeWhnf
 open scoped LeanQbe.T.FC
