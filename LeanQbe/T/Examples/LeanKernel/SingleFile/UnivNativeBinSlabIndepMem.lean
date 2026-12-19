@@ -1539,16 +1539,27 @@ theorem zs_applyAddrRef_sound {cfg : ZSCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
 
 end
 
-private theorem univNativeBinSlabIndepMem_std3_bundle : True := by
-  let _ := @zs_loadVal_hdr_isSome
-  let _ := @zs_loadInt_hdr_isSome
-  let _ := @zs_load_reloc_hdr_sound
-  let _ := @zs_load_reloc_sound
-  let _ := @zs_store_reloc_hdr_sound
-  let _ := @zs_store_reloc_sound
-  let _ := @zs_applyAddrRef_sound
-  trivial
-
-#assert_std3 univNativeBinSlabIndepMem_std3_bundle
+#assert_std3 zs_loadBytes_eq_some_iff
+#assert_std3 zs_loadBytes_isSome_iff
+#assert_std3 zs_loadBytes_congr
+#assert_std3 zs_loadVal_congr
+#assert_std3 zs_loadVal_some_loadBytes
+#assert_std3 zs_loadVal_i64_of_loadBytes
+#assert_std3 zs_storeBytes_get?
+#assert_std3 zs_storeMem_get?
+#assert_std3 zs_storeMem_preserves_isSome
+#assert_std3 zs_loadBytes_storeBytes_self
+#assert_std3 zs_loadVal_storeMem_self_i64
+#assert_std3 zs_int_ofBytes_eq_nat
+#assert_std3 zs_nat_ofBytes_toBytes_bits
+#assert_std3 zsCheckScalarSpan_sound
+#assert_std3 zsCheckHomogPtrSpan_sound
+#assert_std3 zs_loadVal_hdr_isSome
+#assert_std3 zs_loadInt_hdr_isSome
+#assert_std3 zs_load_reloc_hdr_sound
+#assert_std3 zs_load_reloc_sound
+#assert_std3 zs_store_reloc_hdr_sound
+#assert_std3 zs_store_reloc_sound
+#assert_std3 zs_applyAddrRef_sound
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMem

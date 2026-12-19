@@ -492,11 +492,26 @@ theorem zs_arCheckMain_lockstep :
 
 end
 
-private theorem univNativeBinSlabIndepAriscaCheck_std3_bundle : True := by
-  let _ := @zs_arisca_calleeSpec
-  let _ := @zs_arCheckMain_lockstep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepAriscaCheck_std3_bundle
+#assert_std3 zsArCtxOptPtrQs
+#assert_std3 zsArCtxCurOffQs
+#assert_std3 zsArCtxPtrCells
+#assert_std3 zsArCtxDesc
+#assert_std3 ariscaZSCfg
+#assert_std3 zsArAigPtr
+#assert_std3 zsArArtPtr
+#assert_std3 zsArArtOff
+#assert_std3 zsArCtxPtr
+#assert_std3 zsArDataOpt
+#assert_std3 zsArDataOff
+#assert_std3 zsArScal
+#assert_std3 zsArPureScal
+#assert_std3 zsArCtxScal
+#assert_std3 ariscaZSTbl
+#assert_std3 zsArBlockHints
+#assert_std3 zsArHeaderOtherFns
+#assert_std3 zsArAallocFn
+#assert_std3 zsArDriverMainFns
+#assert_std3 zs_arisca_calleeSpec
+#assert_std3 zs_arCheckMain_lockstep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAriscaCheck

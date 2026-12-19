@@ -103,11 +103,8 @@ public theorem multi6_universal_alignedSlabIndep_of_fdPairHyp
   · exact lrat_universal_alignedSlabIndep b0 b1 workCap hwp
   · exact order_universal_alignedSlabIndep b0 b1 workCap hwp
 
-private theorem univNativeBinSlabIndepAll_std3_bundle : True := by
-  let _ := @multi5_universal_alignedSlabIndep
-  let _ := @multi6_universal_alignedSlabIndep_of_fdPairHyp
-  trivial
-
-#assert_std3 univNativeBinSlabIndepAll_std3_bundle
+#assert_std3 multi5VerifiedBins
+#assert_std3 multi5_universal_alignedSlabIndep
+#assert_std3 multi6_universal_alignedSlabIndep_of_fdPairHyp
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAll

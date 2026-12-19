@@ -633,13 +633,11 @@ theorem ZSFnLockstepGoodAny.to_validPair_mid {cfg : ZSCfg} {M : Module} {fn : Fn
 
 end
 
-private theorem univNativeBinSlabIndepAnyFuel_std3_bundle : True := by
-  let _ := @zsRelocCheckFlatAux_anyFuel
-  let _ := @zsFnRelocCheck_anyFuel
-  let _ := @ZSFnLockstepGoodAny.to_validPair_mid_ret
-  let _ := @ZSFnLockstepGoodAny.to_validPair_mid
-  trivial
-
-#assert_std3 univNativeBinSlabIndepAnyFuel_std3_bundle
+#assert_std3 ZSCalleeSpecAny
+#assert_std3 zsRelocCheckFlatAux_anyFuel
+#assert_std3 ZSFnLockstepGoodAny
+#assert_std3 zsFnRelocCheck_anyFuel
+#assert_std3 ZSFnLockstepGoodAny.to_validPair_mid_ret
+#assert_std3 ZSFnLockstepGoodAny.to_validPair_mid
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAnyFuel

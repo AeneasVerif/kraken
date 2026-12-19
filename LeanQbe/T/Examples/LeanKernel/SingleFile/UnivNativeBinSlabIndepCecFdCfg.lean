@@ -22,8 +22,8 @@ Strictly arch-free (`0` ISA imports, `<= std3`, `#assert_std3`, `0` `sorry`, `0`
     `fd_setup_layout`): certifies `fd_rd32`, `fd_pch`, `fd_pnum`, `fd_parse_aig_hdr`,
     `fd_scan_rmap`.
   - `zsFdRunCfg` (`noOptPtrOff = true`, `FdCtx` slots `11..16 = .ptr 2 false` after
-    `fd_setup_layout`): certifies all `17 / 19` reducer functions below `fd_init_ctx` /
-    `fd_setup_layout` (leaving only zero-loop `fd_setup_layout` and `fd_init_ctx`!).
+    `fd_setup_layout`): certifies all `16 / 19` reducer functions (leaving only `fd_setup_layout`,
+    `fd_init_ctx`, and `cec_build_aiger_step_miter`).
 -/
 
 set_option autoImplicit false
@@ -154,11 +154,19 @@ theorem zs_fd_run_checked :
 
 end
 
-private theorem univNativeBinSlabIndepCecFdCfg_std3_bundle : True := by
-  let _ := @zs_fd_init_checked
-  let _ := @zs_fd_run_checked
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecFdCfg_std3_bundle
+#assert_std3 zsFdDescStruct
+#assert_std3 zsFdInitCtxStruct
+#assert_std3 zsFdRunCtxStruct
+#assert_std3 zsFdInitCfg
+#assert_std3 zsFdRunCfg
+#assert_std3 zsFdDescPtr
+#assert_std3 zsFdCtxPtr
+#assert_std3 zsFdScal
+#assert_std3 zsFdSigs
+#assert_std3 zsFdHints
+#assert_std3 zsFdInitCheckedFns
+#assert_std3 zsFdRunCheckedFns
+#assert_std3 zs_fd_init_checked
+#assert_std3 zs_fd_run_checked
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdCfg

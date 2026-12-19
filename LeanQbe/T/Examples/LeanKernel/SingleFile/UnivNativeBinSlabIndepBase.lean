@@ -286,7 +286,7 @@ theorem ZSCellKind.eq_of_beq : (a b : ZSCellKind) → a.beq b = true → a = b
   | .hdrPtr _ _, .tailPtr _ _ _, h => by
     cases h
 
-@[instance_reducible] instance : DecidableEq ZSCellKind :=
+@[instance_reducible] instance instDecidableEqZSCellKind : DecidableEq ZSCellKind :=
   decEqOfBeq ZSCellKind.beq ZSCellKind.beq_self ZSCellKind.eq_of_beq
 
 /-- Scalar field value-range invariant on bytes `[off, off + width)` of a struct block. -/
@@ -2299,26 +2299,87 @@ end
 
 /-! ## 8. `#assert_std3` Audit -/
 
-private theorem univNativeBinSlabIndepBase_std3_bundle : True := by
-  let _ := @nativeBinAlignedSlabIndep_of_wp_const
-  let _ := @qbe3WpSingleton_exists_interpFn
-  let _ := @nativeBinAlignedSlabIndep_of_interp_reloc
-  let _ := @ZSCfg
-  let _ := @ZSRKind
-  let _ := @ZSValidPlacement
-  let _ := @ZSGoodPair
-  let _ := @ZSGoodPair.symm
-  let _ := @ZSGoodPair.exists_mid
-  let _ := @ZSValRel.symm
-  let _ := @ZSValRel.trans
-  let _ := @ZSTupValRel.symm
-  let _ := @ZSTupValRel.trans
-  let _ := @ZSMemRel.symm
-  let _ := @ZSMemRel.trans
-  let _ := @zsRelocVal_rel
-  let _ := @zsRelocMem_rel
-  trivial
-
-#assert_std3 univNativeBinSlabIndepBase_std3_bundle
+#assert_std3 nativeBinAlignedSlabIndep_of_wp_const
+#assert_std3 qbe3WpSingleton_exists_interpFn
+#assert_std3 nativeBinAlignedSlabIndep_of_interp_reloc
+#assert_std3 ZSCellKind
+#assert_std3 ZSCellKind.beq
+#assert_std3 ZSCellKind.beq_self
+#assert_std3 ZSCellKind.eq_of_beq
+#assert_std3 instDecidableEqZSCellKind
+#assert_std3 ZSFieldRange
+#assert_std3 ZSStructDesc
+#assert_std3 ZSStructDesc.slotKind
+#assert_std3 ZSStructDesc.isPureScalarSlot
+#assert_std3 ZSStructDesc.isScalarByte
+#assert_std3 ZSRegionSpec
+#assert_std3 ZSCfg
+#assert_std3 ZSCfg.numRegions
+#assert_std3 ZSCfg.regionSpec
+#assert_std3 ZSCfg.align8
+#assert_std3 ZSCfg.struct?
+#assert_std3 ZSCfg.isScalarRegion
+#assert_std3 ZSCfg.isScalarByte
+#assert_std3 ZSCfg.fieldRangesScalar
+#assert_std3 ZSStructDesc.noOptPtrOff
+#assert_std3 ZSCfg.noOptPtrOff
+#assert_std3 ZSScalInfo
+#assert_std3 ZSPtrBnd
+#assert_std3 ZSRKind
+#assert_std3 ZSSig
+#assert_std3 ZSRKind.ofCellKind
+#assert_std3 ZSRKind.isScal
+#assert_std3 ZSRKind.isTransitive
+#assert_std3 zsMaxTailHi
+#assert_std3 ZSScalInfo.le
+#assert_std3 ZSPtrBnd.le
+#assert_std3 ZSRKind.le
+#assert_std3 ZSScalInfo.join
+#assert_std3 ZSPtrBnd.join
+#assert_std3 ZSRKind.join
+#assert_std3 zsInDom
+#assert_std3 zsTotalSize
+#assert_std3 ZSValidPlacement
+#assert_std3 ZSValidPair
+#assert_std3 ZSGoodPair
+#assert_std3 ZSGoodPair.toValidPair
+#assert_std3 ZSScalRel
+#assert_std3 ZSPtrBndRel
+#assert_std3 ZSValRel
+#assert_std3 ZSTupValRel
+#assert_std3 ZSFieldRangeOk
+#assert_std3 ZSMemRel
+#assert_std3 zsRelocVal
+#assert_std3 zsRelocTup
+#assert_std3 zsRelocByteAt
+#assert_std3 zsRelocRegionEntries
+#assert_std3 zsRelocMem
+#assert_std3 ZSValidPlacement.base_pos
+#assert_std3 ZSValidPlacement.add_ofNat_toNat
+#assert_std3 ZSValidPlacement.add_ofNat_ne_zero
+#assert_std3 ZSValidPlacement.add_ofNat_inj
+#assert_std3 ZSValidPlacement.size_le_total
+#assert_std3 ZSValidPlacement.size_le_max
+#assert_std3 zsTotalSize_eq_of_sameSize
+#assert_std3 ZSGoodPair.mk'
+#assert_std3 ZSGoodPair.symm
+#assert_std3 ZSGoodPair.exists_mid
+#assert_std3 ZSScalRel.symm
+#assert_std3 ZSScalRel.trans
+#assert_std3 zsCapOk
+#assert_std3 zsShOk
+#assert_std3 zsValCapOk
+#assert_std3 ZSScalRel.reloc
+#assert_std3 ZSValRel.symm
+#assert_std3 ZSValRel.trans
+#assert_std3 ZSTupValRel.symm
+#assert_std3 ZSTupValRel.trans
+#assert_std3 ZSMemRel.symm
+#assert_std3 ZSCfg.noOptPtrOff_sound
+#assert_std3 ZSMemRel.trans_opt
+#assert_std3 ZSMemRel.trans
+#assert_std3 zsRelocVal_rel
+#assert_std3 zsRelocMem_rel_opt
+#assert_std3 zsRelocMem_rel
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepBase

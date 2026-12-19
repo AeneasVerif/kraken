@@ -312,13 +312,27 @@ theorem zs_cec_run_core_checked (mode : ZSCecMode) (wh : Bool) :
 
 end
 
-private theorem univNativeBinSlabIndepCecCfg_std3_bundle : True := by
-  let _ := @zs_cec_init_checked
-  let _ := @zs_cec_bb7_checked
-  let _ := @zs_cec_kitten14_checked
-  let _ := @zs_cec_run_core_checked
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecCfg_std3_bundle
+#assert_std3 ZSCecMode
+#assert_std3 zsShiftCellReg
+#assert_std3 zsShiftCellRegOpt
+#assert_std3 zsMapTrie
+#assert_std3 zsMapTrie_find?
+#assert_std3 zsCecKissatHdrDesc
+#assert_std3 zsCecInitCtxDesc
+#assert_std3 zsCecInitCfg
+#assert_std3 zsCecRunCtxDesc
+#assert_std3 zsCecRunCfg
+#assert_std3 zsCecCxPtr
+#assert_std3 zsCecScal
+#assert_std3 zsCecSigs
+#assert_std3 zsCecHints
+#assert_std3 zsCecInitFns
+#assert_std3 zsCecBb7Fns
+#assert_std3 zsCecRunCoreFns
+#assert_std3 zsCecInitCheckedFns
+#assert_std3 zs_cec_init_checked
+#assert_std3 zs_cec_bb7_checked
+#assert_std3 zs_cec_kitten14_checked
+#assert_std3 zs_cec_run_core_checked
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCfg

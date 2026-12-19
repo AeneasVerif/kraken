@@ -1248,11 +1248,25 @@ theorem zs_cal_postInit_canon {ρ₁ ρ₂ : Placement} (hvp : ZSValidPair kissa
 
 end
 
-private theorem univNativeBinSlabIndepKissatInit_std3_bundle : True := by
-  let _ := @zs_fnInitStateImpl_checkPreArenas
-  let _ := @zs_cal_postInit_canon
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatInit_std3_bundle
+#assert_std3 ZSKissatPreInitRel
+#assert_std3 zsInitSigs
+#assert_std3 zsPostInitSigs
+#assert_std3 zsIsHdrScalarLoad
+#assert_std3 zsCheckPostArenas
+#assert_std3 zsCheckPreArenas
+#assert_std3 zsCheckPreBlocks
+#assert_std3 zs_fnInitStateImpl_checkPreArenas
+#assert_std3 zs_kHdr_eq
+#assert_std3 zs_fullHdr_toBytes_len
+#assert_std3 zs_fullHdr_loadVal_slot_sep
+#assert_std3 zs_fullHdr_loadVal_arrSlot
+#assert_std3 zs_evalArg_some_i
+#assert_std3 zs_evalArgs_some_sub_i
+#assert_std3 zs_evalOp_some_i
+#assert_std3 zs_env_ofModule_zero_exit_i
+#assert_std3 zs_postArenas_preserves_41ptrs
+#assert_std3 zs_postArenas_self_eq
+#assert_std3 zs_postArenas_lockstep
+#assert_std3 zs_cal_postInit_canon
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatInit

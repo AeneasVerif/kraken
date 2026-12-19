@@ -263,18 +263,24 @@ theorem zs_cec_outer_shMem (mode : ZSCecMode) (wh : Bool) :
 
 end
 
-private theorem univNativeBinSlabIndepCecOuterCfg_std3_bundle : True := by
-  let _ := @zs_cec_outer_bb7_checked
-  let _ := @zs_cec_outer_kitten14_checked
-  let _ := @zs_cec_outer_run_core_checked
-  let _ := @zs_cec_outer_noHdr2_checked
-  let _ := @zs_cec_outer_fieldRangesScalar
-  let _ := @zs_cec_outer_cfgNoHdr
-  let _ := @zs_cec_outer_sigsNoRet
-  let _ := @zs_cec_outer_hintsNoHdr
-  let _ := @zs_cec_outer_shMem
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecOuterCfg_std3_bundle
+#assert_std3 zsCecOuterShiftTail
+#assert_std3 zsCecOuterShiftOpt
+#assert_std3 zsCecOuterR4Desc
+#assert_std3 zsCecOuterCtxDesc
+#assert_std3 zsCecOuterCfg
+#assert_std3 zsCecOuterSigs
+#assert_std3 zsCecOuterSigsFor
+#assert_std3 zsCecTo6
+#assert_std3 zs_cec_outer_bb7_checked
+#assert_std3 zs_cec_outer_kitten14_checked
+#assert_std3 zs_cec_outer_run_core_checked
+#assert_std3 zs_cec_outer_noHdr2_checked
+#assert_std3 zs_cec_outer_fieldRangesScalar
+#assert_std3 zs_cec_outer_cfgNoHdr
+#assert_std3 zs_cec_outer_sigsNoRet
+#assert_std3 zs_cec_outer_sigsFor_sub
+#assert_std3 zs_cec_outer_sigsForNoRet
+#assert_std3 zs_cec_outer_hintsNoHdr
+#assert_std3 zs_cec_outer_shMem
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecOuterCfg

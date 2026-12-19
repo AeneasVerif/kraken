@@ -392,16 +392,30 @@ end
 
 
 
-private theorem univNativeBinSlabIndepKissatCheck12_std3_bundle : True := by
-  let _ := @shard07_relocChecked
-  let _ := @shard08_relocChecked
-  let _ := @shard09_relocChecked
-  let _ := @shard10_relocChecked
-  let _ := @shard11_relocChecked
-  let _ := @shard12_relocChecked
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatCheck12_std3_bundle
+#assert_std3 shard07Fns
+#assert_std3 shard07Hints
+#assert_std3 shard07_relocChecked
+#assert_std3 shard08Fns
+#assert_std3 shard08Hints
+#assert_std3 shard08_relocChecked
+#assert_std3 shard09Fns
+#assert_std3 shard09Hints
+#assert_std3 shard09_relocChecked
+#assert_std3 shard10Fns
+#assert_std3 shard10Hints
+#assert_std3 shard10_relocChecked
+#assert_std3 shard11Fns
+#assert_std3 shard11Hints
+#assert_std3 shard11_relocChecked
+#assert_std3 searchPhaseFns
+#assert_std3 shard12Fns
+#assert_std3 shard12Hints
+#assert_std3 fallbackFn12
+#assert_std3 fnSolveBytesSeeded
+#assert_std3 fnSolveBytes
+#assert_std3 shard12_relocChecked
+#assert_std3 solve_bytes_seeded_relocCheckEntry
+#assert_std3 solve_bytes_relocCheckEntry
 
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatCheck12

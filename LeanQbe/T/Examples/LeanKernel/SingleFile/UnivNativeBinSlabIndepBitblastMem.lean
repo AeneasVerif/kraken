@@ -2272,14 +2272,17 @@ theorem zs_bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
 
 end
 
-private theorem univNativeBinSlabIndepBitblastMem_std3_bundle : True := by
-  let _ := @zsBvValidPlacement
-  let _ := @zs_bv_init_workspace_reloc
-  let _ := @zs_bv_eval_program_reloc
-  let _ := @zs_bv_coi_mark_reloc
-  let _ := @zs_bv_dimacs_write_reloc
-  trivial
-
-#assert_std3 univNativeBinSlabIndepBitblastMem_std3_bundle
+#assert_std3 ZSBvHdrPtrsValid
+#assert_std3 zsBvValidPlacement
+#assert_std3 zs_bv_hdr_extract
+#assert_std3 zs_bv_3region_transfer
+#assert_std3 zs_bv_blast_transfer
+#assert_std3 zs_bv_coiBytes_transfer
+#assert_std3 zs_bv_coi_transfer
+#assert_std3 zs_bv_upgrade_marksPtr
+#assert_std3 zs_bv_init_workspace_reloc
+#assert_std3 zs_bv_eval_program_reloc
+#assert_std3 zs_bv_coi_mark_reloc
+#assert_std3 zs_bv_dimacs_write_reloc
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepBitblastMem

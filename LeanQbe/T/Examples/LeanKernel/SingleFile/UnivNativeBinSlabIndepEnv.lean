@@ -1406,15 +1406,33 @@ theorem ZSEnvRel.applyBranchRefs {cfg : ZSCfg} {ρ₁ ρ₂ : Placement}
 
 end
 
-private theorem univNativeBinSlabIndepEnv_std3_bundle : True := by
-  let _ := @zsFnsRelocChecked_append
-  let _ := @ZSScalInfo.le_sound
-  let _ := @ZSPtrBnd.le_sound
-  let _ := @ZSValRel.le_sound
-  let _ := @ZSRKind.join_sound
-  let _ := @ZSEnvRel.applyBranchRefs
-  trivial
-
-#assert_std3 univNativeBinSlabIndepEnv_std3_bundle
+#assert_std3 zsFnsRelocChecked_append
+#assert_std3 zsFnsRelocChecked_take_drop
+#assert_std3 ZSScalInfo.le_sound
+#assert_std3 ZSPtrBnd.le_sound
+#assert_std3 ZSValRel.le_sound
+#assert_std3 ZSScalInfo.join_sound_left
+#assert_std3 ZSScalInfo.join_comm
+#assert_std3 ZSScalInfo.join_sound_right
+#assert_std3 ZSPtrBnd.join_sound_left
+#assert_std3 ZSPtrBnd.join_comm
+#assert_std3 ZSPtrBnd.join_sound_right
+#assert_std3 zsValRel_non_scal_i64
+#assert_std3 ZSRKind.join_comm
+#assert_std3 ZSRKind.join_sound
+#assert_std3 ZSBranchRefHolds
+#assert_std3 ZSVarInfoHolds
+#assert_std3 ZSEnvRel
+#assert_std3 ZSEnvRel.empty
+#assert_std3 ZSBranchRefHolds.push
+#assert_std3 ZSVarInfoHolds.push
+#assert_std3 ZSVarInfoHolds.ofKind
+#assert_std3 ZSEnvRel.push_varInfo
+#assert_std3 ZSEnvRel.push_ofKind
+#assert_std3 ZSEnvRel.pushRKinds
+#assert_std3 ZSEnvRel.init
+#assert_std3 zs_refineKind_sound
+#assert_std3 ZSEnvRel.applyBranchRef
+#assert_std3 ZSEnvRel.applyBranchRefs
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepEnv

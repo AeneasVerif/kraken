@@ -1554,10 +1554,6 @@ public theorem zs_cecInitKitten_512k_ignore_slot19 {cx : BitVec 64} {s : CecCtxS
     rfl rfl rfl hmv_ne (by rw [hwl]; exact hm_f) hm_10_f hrun_iw2 hscr_fr2 hrun_mv2 hp2_ctx hfin2
   exact ⟨f₁, f₂, m_final, hr₁, hr₂⟩
 
-private theorem univNativeBinSlabIndepCecKitten512_std3_bundle : True := by
-  let _ := @zs_cecInitKitten_512k_ignore_slot19
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecKitten512_std3_bundle
+#assert_std3 zs_cecInitKitten_512k_ignore_slot19
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKitten512

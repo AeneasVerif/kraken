@@ -1007,16 +1007,47 @@ theorem zs_initStateHdrOk_ptrs_bounded {ρ : Placement}
 
 end
 
-private theorem univNativeBinSlabIndepKissatInitBase_std3_bundle : True := by
-  let _ := @kissatModule_opsDet
-  let _ := @zsValidPlacement_kissat
-  let _ := @zsValidPlacement_kissatCanon
-  let _ := @zs_memRel_kissat_self_eq
-  let _ := @kissat_solve_bytes_lt3456_eq
-  let _ := @zs_reloc_hdr_arrSet
-  let _ := @zs_initStateHdrOk_ptrs_bounded
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatInitBase_std3_bundle
+#assert_std3 kissatModule_opsDet
+#assert_std3 kissatModule_noStackAlloc
+#assert_std3 zsKissatPlacement
+#assert_std3 zsKissatCanonPlacement
+#assert_std3 ZSKissatBufsOk
+#assert_std3 zsValidPlacement_kissat
+#assert_std3 zsKissatCanon_bufsOk
+#assert_std3 zsValidPlacement_kissatCanon
+#assert_std3 zsKissatCanon_gap0_fwd
+#assert_std3 zsKissatCanon_gap0_bwd
+#assert_std3 zsKissatCanon_gap2_fwd
+#assert_std3 zsKissatWorkScalEq
+#assert_std3 zsKissatWorkScalEq.refl
+#assert_std3 zsKissatWorkScalEq.symm
+#assert_std3 zsKissatWorkScalEq.trans
+#assert_std3 zsValRel_self_eq
+#assert_std3 zsTupValRel_self_eq
+#assert_std3 zs_memRel_kissat_self_eq
+#assert_std3 zs_ofTable_extract
+#assert_std3 kissat_solve_bytes_lt3456_eq
+#assert_std3 zs_fullSpecs_mem_dimacs
+#assert_std3 zs_fullSpecs_mem_internal
+#assert_std3 zs_fullSpecs_mem_tiers
+#assert_std3 zs_fullEnv_extract
+#assert_std3 zs_fullEnv_has_parse_header
+#assert_std3 zs_fullEnv_has_init_arenas
+#assert_std3 zs_fullEnv_has_init_header
+#assert_std3 zs_fullEnv_has_zt1
+#assert_std3 zs_fullEnv_has_zt2
+#assert_std3 zs_fullEnv_has_init_state_impl
+#assert_std3 zs_fullEnv_has_init_state
+#assert_std3 zs_fullEnv_has_init_workspace
+#assert_std3 zs_fullEnv_has_tiers_init
+#assert_std3 zs_fullEnv_has_fixed_bytes
+#assert_std3 zs_fullEnv_has_calc_max_vars
+#assert_std3 zs_fullEnv_has_calc_extend_cap
+#assert_std3 zs_fullEnv_has_calc_scratch_cap
+#assert_std3 zs_kissat_find?_eq_some
+#assert_std3 zs_kissat_shOk
+#assert_std3 zs_reloc_hdr_arrSet
+#assert_std3 zs_pure_fn_reloc
+#assert_std3 zs_initStateHdrOk_ptrs_bounded
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatInitBase

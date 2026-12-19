@@ -1271,17 +1271,24 @@ theorem zs_hdr_load_values_ptr {ρ₁ ρ₂ : Placement} (hvp : ZSValidPair kiss
 
 end
 
-private theorem univNativeBinSlabIndepKissatPhases_std3_bundle : True := by
-  let _ := @zs_step_parse_dimacs_body
-  let _ := @zs_step_preprocess
-  let _ := @zs_step_search
-  let _ := @zs_step_extend
-  let _ := @zs_step_check_model
-  let _ := @zs_hdr_load_scal_eq
-  let _ := @zs_hdr_store_scal_rel
-  let _ := @zs_hdr_load_values_ptr
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatPhases_std3_bundle
+#assert_std3 fnCheckModelLit
+#assert_std3 zs_fnCheckModel_mem_lit
+#assert_std3 zs_fullSpecs_mem_parse
+#assert_std3 zs_fullSpecs_mem_extend
+#assert_std3 zs_fullSpecs_mem_search
+#assert_std3 zs_fnParseDimacsBody_mem_lit
+#assert_std3 zs_fnPreprocess_mem_lit
+#assert_std3 zs_fnSearch_mem_lit
+#assert_std3 zs_fnExtend_mem_lit
+#assert_std3 zs_fnSolveBytesSeeded_mem_lit
+#assert_std3 zs_fnSolveBytes_mem_lit
+#assert_std3 zs_step_parse_dimacs_body
+#assert_std3 zs_step_preprocess
+#assert_std3 zs_step_search
+#assert_std3 zs_step_extend
+#assert_std3 zs_step_check_model
+#assert_std3 zs_hdr_load_scal_eq
+#assert_std3 zs_hdr_store_scal_rel
+#assert_std3 zs_hdr_load_values_ptr
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatPhases

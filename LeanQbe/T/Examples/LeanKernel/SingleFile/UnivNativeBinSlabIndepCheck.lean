@@ -1116,11 +1116,76 @@ def zsFnsRelocChecked (cfg : ZSCfg) (tbl : ZSSigTable)
 end
 
 
-private theorem univNativeBinSlabIndepCheck_std3_bundle : True := by
-  let _ := @zsRelocCheckFlat
-  let _ := @zsFnsRelocChecked
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCheck_std3_bundle
+#assert_std3 zsAllScalarSlotsAux
+#assert_std3 zsCheckScalarSpan
+#assert_std3 zsAllSameSlotAux
+#assert_std3 zsCheckHomogPtrSpan
+#assert_std3 zsFieldRangeOverlaps
+#assert_std3 zsFieldRangeCheckStore
+#assert_std3 zsCheckFieldRangesOnStore
+#assert_std3 zsFindFieldRange
+#assert_std3 ZSBranchRef
+#assert_std3 ZSBranchRef.lvl
+#assert_std3 ZSVarInfo
+#assert_std3 ZSVarInfo.ofKind
+#assert_std3 zsRefineKind
+#assert_std3 zsApplyBranchRef
+#assert_std3 zsApplyBranchRefs
+#assert_std3 zsInsertVarInfos
+#assert_std3 zsInsertRKinds
+#assert_std3 zsArgLevel?
+#assert_std3 zsArgInfo
+#assert_std3 zsCheckArgSubtypes
+#assert_std3 zsCheckAllScalArgs
+#assert_std3 zsRkindListLe
+#assert_std3 zsU64MaxNat
+#assert_std3 zsLoadScalInfo
+#assert_std3 zsMaxHdrOff
+#assert_std3 zsCheckAddPtrScal
+#assert_std3 zsCheckAndPtrMask
+#assert_std3 zsBoundedPtrRegion?
+#assert_std3 zsIsInRegKind
+#assert_std3 zsPtrLoOff?
+#assert_std3 zsPtrRegion?
+#assert_std3 zsScalCmpRefs
+#assert_std3 zsSwapCmpOp
+#assert_std3 zsWrapCmpBool
+#assert_std3 zsScalCmpKnownBool
+#assert_std3 zsCheckCmpBitsEqNe
+#assert_std3 zsOrdCmpRefs
+#assert_std3 zsDiffCmpRefs
+#assert_std3 zsShiftedCapCmpRefs
+#assert_std3 zsCheckCmpBits
+#assert_std3 zsCheckOpAndScal
+#assert_std3 zsCheckOpAnd
+#assert_std3 zsCheckOpAdd
+#assert_std3 zsCheckOpSub
+#assert_std3 zsCheckOpShl
+#assert_std3 zsCheckOpLshr
+#assert_std3 zsCheckOpMul
+#assert_std3 zsCheckOpXor
+#assert_std3 zsCheckOpCode
+#assert_std3 zsCheckOp
+#assert_std3 zsCheckLoadAddr
+#assert_std3 zsCheckLoadAddrHdr
+#assert_std3 zsCheckStoreAddr
+#assert_std3 zsCheckStoreAddrHdr
+#assert_std3 zsApplyAddrRef
+#assert_std3 ZSSigTable
+#assert_std3 ZSSigLookup
+#assert_std3 ZSBlockHints
+#assert_std3 ZSLabelSpec
+#assert_std3 zsSigTableLookup
+#assert_std3 zsLookupLabelSpec
+#assert_std3 zsPushLabelSpecs
+#assert_std3 zsRelocCheckFlatAux
+#assert_std3 zsRelocCheckBlocksAux
+#assert_std3 zsRelocCheckFlat
+#assert_std3 zsFuncRelocCheck
+#assert_std3 zsFuncRelocCheckEntry
+#assert_std3 zsFnRelocCheck
+#assert_std3 zsFnRelocCheckEntry
+#assert_std3 zsFnRelocCheckTbl
+#assert_std3 zsFnsRelocChecked
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCheck

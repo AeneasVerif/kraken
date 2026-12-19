@@ -1904,15 +1904,13 @@ theorem zsCheckCmpBits_sound {cfg : ZSCfg} {ρ₁ ρ₂ : Placement}
 
 end
 
-private theorem univNativeBinSlabIndepCmp_std3_bundle : True := by
-  let _ := @zsArgInfo_sound
-  let _ := @zsCheckArgSubtypes_sound
-  let _ := @zsCheckAllScalArgs_sound
-  let _ := @zsCheckAddPtrScal_sound
-  let _ := @zsCheckAndPtrMask_sound
-  let _ := @zsCheckCmpBits_sound
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCmp_std3_bundle
+#assert_std3 zs_argLevel_get?
+#assert_std3 zsArgInfo_sound
+#assert_std3 zsCheckArgSubtypes_sound
+#assert_std3 zsCheckAllScalArgs_sound
+#assert_std3 ZSEnvRel.pushVarInfos_ofKind
+#assert_std3 zsCheckAddPtrScal_sound
+#assert_std3 zsCheckAndPtrMask_sound
+#assert_std3 zsCheckCmpBits_sound
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCmp

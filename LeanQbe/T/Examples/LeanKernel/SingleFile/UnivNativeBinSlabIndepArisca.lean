@@ -1610,10 +1610,6 @@ theorem arisca_universal_alignedSlabIndep (b0 b1 : ByteArray) (workCap : Nat)
 
 end
 
-private theorem univNativeBinSlabIndepArisca_std3_bundle : True := by
-  let _ := @arisca_universal_alignedSlabIndep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepArisca_std3_bundle
+#assert_std3 arisca_universal_alignedSlabIndep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepArisca

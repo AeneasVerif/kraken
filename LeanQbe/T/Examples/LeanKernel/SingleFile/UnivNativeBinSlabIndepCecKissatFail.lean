@@ -1258,10 +1258,8 @@ public theorem zs_kissat_init_ws_fail_optRel {ρ₁ ρ₂ : Placement}
             have heq2 := interpFn_ok_eq h2 hr_w2
             rw [heq2.2]; exact hm_fin
 
-private theorem univNativeBinSlabIndepCecKissatFail_std3_bundle : True := by
-  let _ := @zs_kissat_init_ws_fail_optRel
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecKissatFail_std3_bundle
+#assert_std3 zsNoMemFlat
+#assert_std3 zsNoMemBlocks
+#assert_std3 zs_kissat_init_ws_fail_optRel
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissatFail

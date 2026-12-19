@@ -1463,17 +1463,71 @@ theorem zs_swpSched_in_R2 {cfg : ZSCfg} {ρ₁ : Placement}
 
 end
 
-private theorem univNativeBinSlabIndepKissatAll_std3_bundle : True := by
-  let _ := @kissat_zsCalleeSpec
-  let _ := @kissat_zsFnLockstepGood
-  let _ := @zs_memRel_fullHdr_extract
-  let _ := @zs_memRel_bytes_transfer
-  let _ := @zsShiftRegMem_arrSet
-  let _ := @zsShiftRegMem_swpSched
-  let _ := @zs_arrSet_in_R2
-  let _ := @zs_swpSched_in_R2
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatAll_std3_bundle
+#assert_std3 kissatZSShardSubsets
+#assert_std3 kissatZSCfg_fieldRangesScalar
+#assert_std3 kissatZSShardSubsets_cover
+#assert_std3 kissat_zsCalleeSpec
+#assert_std3 kissat_zsFnLockstepGood
+#assert_std3 zsFnInitArenas_mem
+#assert_std3 zsFnInitStateImpl_mem
+#assert_std3 zsFnInitState_mem
+#assert_std3 zsFnInitWorkspace_mem
+#assert_std3 zsFnSolveBytesSeeded_mem
+#assert_std3 zsFnSolveBytes_mem
+#assert_std3 zsRelocFullHdr
+#assert_std3 zsFullHdrWords0
+#assert_std3 zsFullHdrWords1
+#assert_std3 zsFullHdrWords2
+#assert_std3 zsFullHdrWords3
+#assert_std3 zsFullHdrWords
+#assert_std3 zsWordsToBytes
+#assert_std3 zsRelocFullHdrWord
+#assert_std3 zsFullHdrWords_length
+#assert_std3 zsFullHdrWords_relocate
+#assert_std3 zsFullHdrToBytes_eq_wordsToBytes
+#assert_std3 zs_arrayFieldTag_ptr_reloc
+#assert_std3 zs_expectedArrLen_reloc
+#assert_std3 zs_swpSchedBytes_reloc
+#assert_std3 zs_denseHdrBounds_reloc
+#assert_std3 zs_searchHdrBounds_reloc
+#assert_std3 zs_arrLensOk_reloc
+#assert_std3 zs_extendStackOk_reloc
+#assert_std3 zs_searchSparseInv_reloc
+#assert_std3 zs_parseSparseInv_reloc
+#assert_std3 zs_initPtrsUpd_reloc
+#assert_std3 zs_initArenasUpd_reloc
+#assert_std3 zsArrayFieldSlot
+#assert_std3 zs_arrayFieldSlot_lt
+#assert_std3 zs_arrayFieldSlot_kind
+#assert_std3 zs_arrayFieldSlot_word
+#assert_std3 zs_memRel_fullHdr_extract
+#assert_std3 zs_memRel_bytes_transfer
+#assert_std3 zsShiftRegMem
+#assert_std3 ZSSubMem
+#assert_std3 zs_subMem_of_sep
+#assert_std3 zs_subMem_union
+#assert_std3 zs_subMem_exists_frame
+#assert_std3 zsShiftRegMem_getElem?_in
+#assert_std3 zsShiftRegMem_mem_inRegion
+#assert_std3 zsShiftRegMem_empty
+#assert_std3 zsShiftRegMem_disjoint
+#assert_std3 zsShiftRegMem_union
+#assert_std3 zsShiftRegMem_sep
+#assert_std3 zsShiftRegMem_At
+#assert_std3 zsShiftRegMem_bytes
+#assert_std3 zsShiftRegMem_region
+#assert_std3 zsShiftRegMem_array
+#assert_std3 zsShiftRegMem_array64
+#assert_std3 zsShiftRegMem_subMem
+#assert_std3 zsShiftRegMem_arrAtom
+#assert_std3 zsShiftRegMem_arrSet
+#assert_std3 zsShiftRegMem_swpSched
+#assert_std3 zs_array_mem_iff
+#assert_std3 zs_array64_mem_iff
+#assert_std3 zs_contiguous_in_top_region_bwd_mod
+#assert_std3 zs_contiguous_in_gap_fwd
+#assert_std3 zs_contiguous_in_gap_bwd
+#assert_std3 zs_arrSet_in_R2
+#assert_std3 zs_swpSched_in_R2
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatAll

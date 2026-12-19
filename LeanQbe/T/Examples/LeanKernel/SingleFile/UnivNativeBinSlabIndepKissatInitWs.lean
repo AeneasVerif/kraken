@@ -1466,11 +1466,7 @@ theorem kissat_init_workspace_zs_reloc_self
 
 end
 
-private theorem univNativeBinSlabIndepKissatInitWs_std3_bundle : True := by
-  let _ := @kissat_init_workspace_zs_reloc_canon
-  let _ := @kissat_init_workspace_zs_reloc_self
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatInitWs_std3_bundle
+#assert_std3 kissat_init_workspace_zs_reloc_canon
+#assert_std3 kissat_init_workspace_zs_reloc_self
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatInitWs

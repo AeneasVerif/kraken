@@ -1173,10 +1173,7 @@ public theorem zs_cecRunCtx_no_ub_of_safe {cxPtr : BitVec 64} {s : CecCtxState} 
     (fun _ _ => True) (fun _ _ _ _ => False) hwf (cec_run_ctx_safe hcx hsafe hm) fuel
   rw [hub] at hok; exact hok
 
-private theorem univNativeBinSlabIndepCecNoUb_std3_bundle : True := by
-  let _ := @zs_cecRunCtx_no_ub_of_safe
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecNoUb_std3_bundle
+#assert_std3 CecSeparatedSafe
+#assert_std3 zs_cecRunCtx_no_ub_of_safe
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecNoUb

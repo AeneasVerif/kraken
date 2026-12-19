@@ -2225,10 +2225,7 @@ public theorem cec_universal_alignedSlabIndep (b0 b1 : ByteArray) (workCap : Nat
             rw [huniq _ _ _ _ mJ mJ₂ hmJ hmJ₂]
             exact Or.inr ⟨fp₂, fk₂, fr₂, okK₂, mP₂, mK₂, mR₂, hrp₂, hrik₂, hrr₂⟩)
 
-private theorem univNativeBinSlabIndepCec_std3_bundle : True := by
-  let _ := @cec_universal_alignedSlabIndep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCec_std3_bundle
+#assert_std3 zs_cecOuter_build_rel
+#assert_std3 cec_universal_alignedSlabIndep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCec

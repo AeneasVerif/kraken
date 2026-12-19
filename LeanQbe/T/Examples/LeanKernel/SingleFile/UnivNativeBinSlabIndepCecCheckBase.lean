@@ -1984,22 +1984,30 @@ theorem zs_cecWriteConeDimacs_lockstep (mode : ZSCecMode) (wh : Bool) (dimOff di
 
 end
 
-private theorem univNativeBinSlabIndepCecCheckBase_std3_bundle : True := by
-  let _ := @zs_cecOuter_storeInv
-  let _ := @zs_cecTo6_validPair
-  let _ := @zs_cecOuter_to_run6_ko
-  let _ := @zs_cecOuter_to_preKitten
-  let _ := @zs_cecRun6_to_outer
-  let _ := @zs_wp_mayUb_to_interpFn
-  let _ := @zs_cec_layer0_calleeSpec
-  let _ := @zs_cecRd32At_lockstep_r0
-  let _ := @zs_cecRd32At_lockstep_r1
-  let _ := @zs_cecEvalOrigCex_lockstep
-  let _ := @zs_kittenMaxVars_lockstep
-  let _ := @zs_cecConeDimacsBytes_lockstep
-  let _ := @zs_cecWriteConeDimacs_lockstep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecCheckBase_std3_bundle
+#assert_std3 ZSCecOuterInv
+#assert_std3 zs_cecOuter_inv_of_r2_eq
+#assert_std3 zs_storeMem_get?_ne
+#assert_std3 zs_cecOuter_storeInv
+#assert_std3 zs_cecTo6_validPlacement
+#assert_std3 zs_cecTo6_validPair
+#assert_std3 zs_cecOuter_to_run6_ko
+#assert_std3 zs_cecOuter_to_preKitten
+#assert_std3 zs_cecRun6_to_outer
+#assert_std3 zsMayUbEnv
+#assert_std3 zs_wp_mayUb_to_interpFn
+#assert_std3 zs_interpFn_to_wp_runEnv
+#assert_std3 zsCecLayer0Names
+#assert_std3 zsCecLayer0Sigs
+#assert_std3 zsCecLayer0CecFns
+#assert_std3 zsCecLayer0Fns
+#assert_std3 zs_cec_layer0_checked
+#assert_std3 zs_cec_layer0_noHdr2
+#assert_std3 zs_cec_layer0_calleeSpec
+#assert_std3 zs_cecRd32At_lockstep_r0
+#assert_std3 zs_cecRd32At_lockstep_r1
+#assert_std3 zs_cecEvalOrigCex_lockstep
+#assert_std3 zs_kittenMaxVars_lockstep
+#assert_std3 zs_cecConeDimacsBytes_lockstep
+#assert_std3 zs_cecWriteConeDimacs_lockstep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheckBase

@@ -1318,11 +1318,7 @@ theorem zsCheckOp_sound {cfg : ZSCfg} {ρ₁ ρ₂ : Placement}
 
 end
 
-private theorem univNativeBinSlabIndepOp_std3_bundle : True := by
-  let _ := @zsCheckOpCode_sound
-  let _ := @zsCheckOp_sound
-  trivial
-
-#assert_std3 univNativeBinSlabIndepOp_std3_bundle
+#assert_std3 zsCheckOpCode_sound
+#assert_std3 zsCheckOp_sound
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepOp

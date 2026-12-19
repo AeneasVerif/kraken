@@ -2153,14 +2153,10 @@ theorem zs_cecInitKitten_outer_lockstep (mode : ZSCecMode) (wh : Bool) (dimOff d
 
 end
 
-private theorem univNativeBinSlabIndepCecCheck_std3_bundle : True := by
-  let _ := @zs_cecLinked_namesNodup
-  let _ := @zs_cec_outer_calleeSpec
-  let _ := @zs_cecRunCtx_lockstep
-  let _ := @zs_cecInitKitten_preKitten_reloc
-  let _ := @zs_cecInitKitten_outer_lockstep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecCheck_std3_bundle
+#assert_std3 zs_cecLinked_namesNodup
+#assert_std3 zs_cec_outer_calleeSpec
+#assert_std3 zs_cecRunCtx_lockstep
+#assert_std3 zs_cecInitKitten_preKitten_reloc
+#assert_std3 zs_cecInitKitten_outer_lockstep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheck

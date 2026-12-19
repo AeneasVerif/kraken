@@ -1787,15 +1787,29 @@ public theorem zs_cecOuter_ctx_scalarBytes (mode : ZSCecMode) (wh : Bool)
     exact Option.some.inj h1
 
 
-private theorem univNativeBinSlabIndepCecMem_std3_bundle : True := by
-  let _ := @zs_cecParseProblem_reloc
-  let _ := @zsCecOuterPlacement_valid
-  let _ := @zsCecOuterRelocState_sepSafe
-  let _ := @zs_cecArenaData_eq_bytes
-  let _ := @zs_cecOuter_fieldRangesOk
-  let _ := @zs_cecOuter_ctx_scalarBytes
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecMem_std3_bundle
+#assert_std3 zs_cec_sep4_get?_iff
+#assert_std3 zs_cec_sep5_get?_iff
+#assert_std3 zs_cec_mk_sep4
+#assert_std3 zs_cec_mk_sep5
+#assert_std3 zs_cecCtx_load_u64
+#assert_std3 zs_cecCtx_load_u32
+#assert_std3 zs_cec_loadVal_u32_eq
+#assert_std3 zs_cec_loadVal_u64_eq
+#assert_std3 zs_cec_interpFn_not_ub_of_ok
+#assert_std3 zsCecDataBytes
+#assert_std3 zsCecDataBytes_length
+#assert_std3 zsCecDataLayout
+#assert_std3 zs_cecArenaData_eq_bytes
+#assert_std3 zsCecInitPlacement
+#assert_std3 zs_cecParseProblem_reloc
+#assert_std3 zsCecOuterMode
+#assert_std3 zsCecOuterPlacement
+#assert_std3 zsCecOuterPlacement_valid
+#assert_std3 zsCecOuterRelocState
+#assert_std3 zsCecOuterRelocState_dataLayout
+#assert_std3 zsCecOuterRelocState_eq_self
+#assert_std3 zsCecOuterRelocState_sepSafe
+#assert_std3 zs_cecOuter_fieldRangesOk
+#assert_std3 zs_cecOuter_ctx_scalarBytes
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecMem

@@ -787,11 +787,18 @@ theorem order_universal_alignedSlabIndep (b0 b1 : ByteArray) (workCap : Nat)
 
 end
 
-private theorem univNativeBinSlabIndepSimple_std3_bundle : True := by
-  let _ := @lrat_universal_alignedSlabIndep
-  let _ := @order_universal_alignedSlabIndep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepSimple_std3_bundle
+#assert_std3 zsScalar3Cfg
+#assert_std3 zsQbe3Placement
+#assert_std3 zsCustom3Placement
+#assert_std3 zsQbe3Sig
+#assert_std3 zs_sep3_get?_iff
+#assert_std3 zsValidPlacement_qbe3
+#assert_std3 zsValidPlacement_custom3
+#assert_std3 zs_qbe3InitMem_sep
+#assert_std3 zsMemRel_qbe3_custom3
+#assert_std3 zsMemRel_scalar3_to_sep
+#assert_std3 zsTupValRel_qbe3Args
+#assert_std3 lrat_universal_alignedSlabIndep
+#assert_std3 order_universal_alignedSlabIndep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepSimple

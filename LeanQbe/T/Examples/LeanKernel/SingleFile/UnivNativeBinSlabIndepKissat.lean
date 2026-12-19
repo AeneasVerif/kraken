@@ -1160,15 +1160,11 @@ theorem kissat_init_workspace_plan_zs_reloc_canon
 
 end
 
-private theorem univNativeBinSlabIndepKissat_std3_bundle : True := by
-  let _ := @kissat_solve_bytes_seeded_zs_reloc_canon_core
-  let _ := @kissat_solve_bytes_seeded_zs_reloc_canon
-  let _ := @kissat_solve_bytes_zs_reloc_canon_core
-  let _ := @kissat_solve_bytes_zs_reloc
-  let _ := @kissat_solve_bytes_plan_zs_reloc
-  let _ := @kissat_init_workspace_plan_zs_reloc_canon
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissat_std3_bundle
+#assert_std3 kissat_solve_bytes_seeded_zs_reloc_canon_core
+#assert_std3 kissat_solve_bytes_seeded_zs_reloc_canon
+#assert_std3 kissat_solve_bytes_zs_reloc_canon_core
+#assert_std3 kissat_solve_bytes_zs_reloc
+#assert_std3 kissat_solve_bytes_plan_zs_reloc
+#assert_std3 kissat_init_workspace_plan_zs_reloc_canon
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissat

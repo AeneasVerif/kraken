@@ -1713,11 +1713,7 @@ theorem bvSolve_universal_alignedSlabIndep (b0 b1 : ByteArray) (workCap : Nat)
 
 end
 
-private theorem univNativeBinSlabIndepBitblast_std3_bundle : True := by
-  let _ := @zs_bv_solve_bytes_reloc
-  let _ := @bvSolve_universal_alignedSlabIndep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepBitblast_std3_bundle
+#assert_std3 zs_bv_solve_bytes_reloc
+#assert_std3 bvSolve_universal_alignedSlabIndep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepBitblast

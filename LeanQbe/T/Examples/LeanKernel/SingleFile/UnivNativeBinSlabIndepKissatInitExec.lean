@@ -1716,11 +1716,17 @@ end
 
 end
 
-private theorem univNativeBinSlabIndepKissatInitExec_std3_bundle : True := by
-  let _ := @zsNoParseHdr
-  let _ := @zs_afterPh_lockstep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatInitExec_std3_bundle
+#assert_std3 zs_preInit_load_scalar
+#assert_std3 zs_mem_extract_fullHdr
+#assert_std3 zs_fullHdr_replace_preInit
+#assert_std3 zsNoParseHdr
+#assert_std3 zsNoParseHdrBlocks
+#assert_std3 ZSPreRelocOk
+#assert_std3 zsPreCont
+#assert_std3 zsPreJs
+#assert_std3 ZSPreEntriesRel
+#assert_std3 ZSPreFramesRel
+#assert_std3 zs_afterPh_lockstep
+#assert_std3 zs_afterPh_blocks_closed
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatInitExec

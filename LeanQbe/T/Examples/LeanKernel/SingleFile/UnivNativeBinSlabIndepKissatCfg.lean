@@ -561,12 +561,29 @@ theorem zsFnsRelocChecked_drop_split {cfg : ZSCfg} {tbl : ZSSigTable}
 
 end
 
-private theorem univNativeBinSlabIndepKissatCfg_std3_bundle : True := by
-  let _ := @kissatZSCfg
-  let _ := @kissatPhaseZSTbl
-  let _ := @kissatEntryZSTbl
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatCfg_std3_bundle
+#assert_std3 zsFullHdrDataPtrQs
+#assert_std3 fullM6HdrPtrCells
+#assert_std3 fullM6HdrDesc
+#assert_std3 fullM6HdrDesc_size
+#assert_std3 kissatZSCfg
+#assert_std3 zsKHdr
+#assert_std3 kHdr_eq_2304
+#assert_std3 zsKWork
+#assert_std3 zsKInBase
+#assert_std3 zsKInPtr
+#assert_std3 zsKInCur
+#assert_std3 zsKDataPtr
+#assert_std3 zsKScal
+#assert_std3 zsKmkSig
+#assert_std3 zsKpureScalSig
+#assert_std3 zsKhdrScalSig
+#assert_std3 zsKspecialPhaseSigs
+#assert_std3 zsKstdPhaseSigsA
+#assert_std3 zsKstdPhaseSigsB
+#assert_std3 kissatPhaseZSTbl
+#assert_std3 kissatEntryWrapperZSSigs
+#assert_std3 kissatEntryZSTbl
+#assert_std3 kissatPhaseZSTbl_init_ptrs_none
+#assert_std3 zsFnsRelocChecked_drop_split
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatCfg

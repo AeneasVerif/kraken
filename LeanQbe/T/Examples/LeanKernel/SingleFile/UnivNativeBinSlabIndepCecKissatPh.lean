@@ -1337,12 +1337,15 @@ public theorem zs_kissat_parse_header_step_opt {ρ₁ ρ₂ : Placement}
     rw [← hu1] at hfr1; rw [← hu2] at hfr2
     exact ⟨f_s1, f_s2, false, m₁, m₂, hfr1, hfr2, hm⟩
 
-private theorem univNativeBinSlabIndepCecKissatPh_std3_bundle : True := by
-  let _ := @zs_kissat_to_cecLinkedMod
-  let _ := @zs_cec_init_ws_512k_ne_zero
-  let _ := @zs_kissat_parse_header_step_opt
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecKissatPh_std3_bundle
+#assert_std3 zs_kissat_to_cecLinkedMod
+#assert_std3 zs_runEnv_of_interpFn
+#assert_std3 zsCecKittenDimacs
+#assert_std3 zs_fnInitWsLit_mem
+#assert_std3 zs_fnInitStateLit_mem
+#assert_std3 zs_fnInitStateImplLit_mem
+#assert_std3 zs_fnParseHeaderLit_mem
+#assert_std3 zs_cec_init_ws_512k_ne_zero
+#assert_std3 ZSKissatOptRel
+#assert_std3 zs_kissat_parse_header_step_opt
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissatPh

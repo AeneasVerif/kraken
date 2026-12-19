@@ -917,13 +917,15 @@ public theorem zs_cecCheckBytes_of_chain {p0 p1 p2 : BitVec 64} {b0 b1 : ByteArr
       ⟨hsig_r, Or.inr ⟨cec_run_ctx_body, fr, .ok (rc, ()) mR, zs_init_lookup_runCtx, hrr,
         (fun h => by cases h), rfl⟩⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
 
-private theorem univNativeBinSlabIndepCecInit_std3_bundle : True := by
-  let _ := @zs_cecParseProblem_lockstep
-  let _ := @zs_cecCheckBytes_lt240
-  let _ := @zs_cecCheckBytes_badHints
-  let _ := @zs_cecCheckBytes_of_chain
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecInit_std3_bundle
+#assert_std3 zsCecFnParseProb
+#assert_std3 zsCecFnInitKitten
+#assert_std3 zsCecFnRunCtx
+#assert_std3 zsCecInitOnlySigs
+#assert_std3 zsCecInitLayer0Sigs
+#assert_std3 zs_cecParseProblem_lockstep
+#assert_std3 zsCecInitState
+#assert_std3 zs_cecCheckBytes_lt240
+#assert_std3 zs_cecCheckBytes_badHints
+#assert_std3 zs_cecCheckBytes_of_chain
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecInit

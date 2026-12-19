@@ -698,16 +698,19 @@ theorem zs_moduleOk_interpFn_not_ub {Γ : Env} {M : Module}
 
 end
 
-private theorem univNativeBinSlabIndepLockstep_std3_bundle : True := by
-  let _ := @ZSCalleeSpec.of_fnSubsets
-  let _ := @zsRelocCheckFlatAux_lockstep
-  let _ := @zsFnRelocCheck_lockstep
-  let _ := @zsFnRelocCheckEntry_lockstep
-  let _ := @ZSFnLockstepGood.to_validPair_mid
-  let _ := @ZSFnLockstepGood.to_validPair_mid_ret
-  let _ := @zs_moduleOk_interpFn_not_ub
-  trivial
-
-#assert_std3 univNativeBinSlabIndepLockstep_std3_bundle
+#assert_std3 ZSEntriesRel
+#assert_std3 ZSFramesRel
+#assert_std3 ZSCalleeSpec
+#assert_std3 ZSCalleeSpec.of_fnSubsets
+#assert_std3 zsRelocCheckFlatAux_lockstep
+#assert_std3 ZSFnLockstepGood
+#assert_std3 ZSFnLockstepValid
+#assert_std3 zsFnRelocCheck_lockstep
+#assert_std3 zsFnRelocCheckEntry_lockstep
+#assert_std3 ZSTupValRel.eq_of_all_scal
+#assert_std3 zsRelocTup_rel
+#assert_std3 ZSFnLockstepGood.to_validPair_mid
+#assert_std3 ZSFnLockstepGood.to_validPair_mid_ret
+#assert_std3 zs_moduleOk_interpFn_not_ub
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepLockstep

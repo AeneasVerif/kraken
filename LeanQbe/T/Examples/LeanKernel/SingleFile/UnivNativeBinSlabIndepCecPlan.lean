@@ -1978,15 +1978,39 @@ public theorem zs_cecParseProblem_no_ub_of_sep {cxPtr tailPtr : BitVec 64} {s : 
     (fun _ _ => True) (fun _ _ _ _ => False) hwf hwp fuel
   rw [hub] at hok; exact hok
 
-private theorem univNativeBinSlabIndepCecPlan_std3_bundle : True := by
-  let _ := @zs_cecLinkedMod_opsDet
-  let _ := @zs_cecPlanLinkedMod_opsDet
-  let _ := @zs_cecPlanLinked_moduleOk_orRun
-  let _ := @zs_cecPlanLinked_of_cecLinked
-  let _ := @zs_cecLinked_of_cecPlanLinked
-  let _ := @zs_cecParseProblem_no_ub_of_sep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecPlan_std3_bundle
+#assert_std3 zsTFlatCallsIn
+#assert_std3 zsTBlocksCallsIn
+#assert_std3 zs_cecLinkedMod_opsDet
+#assert_std3 zs_cecPlanLinkedMod_opsDet
+#assert_std3 zs_cecPlanLinked_moduleOk_orRun
+#assert_std3 zs_cecPlanLinked_of_cecLinked
+#assert_std3 zs_cecLinked_of_cecPlanLinked
+#assert_std3 zsCecLinkedOfMod
+#assert_std3 zs_cecLinked_lookupFn_eq
+#assert_std3 zs_cecLinked_row
+#assert_std3 zs_mem_cecCore_hdr
+#assert_std3 zs_mem_cecCore_strash
+#assert_std3 zs_mem_cecCore_cone
+#assert_std3 zs_mem_cecCore_sim
+#assert_std3 zs_mem_cecCore_drv
+#assert_std3 zs_has_nextU32
+#assert_std3 zs_has_hintU32
+#assert_std3 zs_has_readCone
+#assert_std3 zs_has_strashStep
+#assert_std3 zs_has_coneRefute
+#assert_std3 zs_has_checkEquivSat
+#assert_std3 zs_has_foldMiterXor
+#assert_std3 zs_has_checkEquivSim
+#assert_std3 zs_has_parseGates
+#assert_std3 zs_has_parseOuts
+#assert_std3 zs_has_checkCexPi
+#assert_std3 zsCtxArgKind
+#assert_std3 zsCtxArgIsScal
+#assert_std3 zsCtxArgsAllScal
+#assert_std3 zsCtxOpCodeKind
+#assert_std3 zsCtxOpKind
+#assert_std3 zsCtxOnlyFlat
+#assert_std3 zsCtxOnlyBlocks
+#assert_std3 zs_cecParseProblem_no_ub_of_sep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecPlan

@@ -30,8 +30,7 @@ Strictly architecture-free (`0` X64 / Amd64 / Arm64 / AArch64 imports, `<= std3`
   through `FDP1` pack validation, `pad = 0` aligned `CecPairDesc` construction, and dispatch into
   `cec_check_aiger_pair` (`zs_cecFdCheckBytes_step`).
 - Unconditional universal `NativeBinAlignedSlabIndep` for all malformed `FDP1` packs and small
-  workspaces (`workCap < 72`, `zs_cecFd_earlyReject_reloc`), plus `workCap < 264` via `fd_init_ctx`
-  capacity rejection (`zs_cecFd_lt264_reloc`).
+  workspaces (`workCap < 72`, `zs_cecFd_earlyReject_reloc`).
 - Exact structural reduction (`cecFd_universal_alignedSlabIndep_of_pairHyp`) isolating the sole
   remaining obstruction on Binary #3 (`cecFdVerifiedBin`): `cec_check_aiger_pair`
   (`Cec/FrontDoor/Src/StepMiter.lean:276`) places the `200`-byte `FdCtx` (containing `10` raw
@@ -639,12 +638,10 @@ public theorem cecFd_universal_alignedSlabIndep_of_pairHyp
         hpairRel b0 b1 workCap a0' a1' rm' p0 p1 p2 mD₁ mD₂ hfit hp' h72'
           hp0 hp1 hp2 hal2 hnw hmD₁ hmD₂ fp₁ rc mP₁' hrunP₁)
 
-private theorem univNativeBinSlabIndepCecFd_std3_bundle : True := by
-  let _ := @zs_cecFdCheckBytes_step
-  let _ := @zs_cecFd_earlyReject_reloc
-  let _ := @cecFd_universal_alignedSlabIndep_of_pairHyp
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecFd_std3_bundle
+#assert_std3 zsFdDescOf
+#assert_std3 zs_cecFdCheckBytes_step
+#assert_std3 zs_cecFd_earlyReject_reloc
+#assert_std3 CecFdPairTailRelocHyp
+#assert_std3 cecFd_universal_alignedSlabIndep_of_pairHyp
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFd

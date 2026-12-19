@@ -1677,11 +1677,13 @@ theorem zs_cec_kissat_solve_bytes_reloc {mode : ZSCecMode} {wh : Bool}
 
 end
 
-private theorem univNativeBinSlabIndepCecKissat_std3_bundle : True := by
-  let _ := @zs_cec_kissat_init_ws_512k_reloc
-  let _ := @zs_cec_kissat_solve_bytes_reloc
-  trivial
-
-#assert_std3 univNativeBinSlabIndepCecKissat_std3_bundle
+#assert_std3 ZSCecPreKittenRel
+#assert_std3 ZSCecPreKittenRel.of_memRel
+#assert_std3 zs_storeMem_isSome_mono
+#assert_std3 zs_interpFlat_isSome_mono
+#assert_std3 zs_loadBytes_congr
+#assert_std3 zs_cec_kissat_init_ws_512k_reloc
+#assert_std3 ZSCecR4OptSlots
+#assert_std3 zs_cec_kissat_solve_bytes_reloc
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissat

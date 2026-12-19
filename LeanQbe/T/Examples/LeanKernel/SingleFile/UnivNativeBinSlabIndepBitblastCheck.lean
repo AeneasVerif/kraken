@@ -332,11 +332,29 @@ theorem zs_bvCoiMark_lockstep :
 
 end
 
-private theorem univNativeBinSlabIndepBitblastCheck_std3_bundle : True := by
-  let _ := @zs_bvEvalProgram_lockstep
-  let _ := @zs_bvCoiMark_lockstep
-  trivial
-
-#assert_std3 univNativeBinSlabIndepBitblastCheck_std3_bundle
+#assert_std3 zsBvHdrPtrCells
+#assert_std3 zsBvHdrDesc
+#assert_std3 mkBvZSCfg
+#assert_std3 bvPreMarkZSCfg
+#assert_std3 bvPostMarkZSCfg
+#assert_std3 zsBvProgBase
+#assert_std3 zsBvProgPtr
+#assert_std3 zsBvHdrPtr
+#assert_std3 zsBvDataPtr
+#assert_std3 zsBvDataPtrBnd
+#assert_std3 zsBvScal
+#assert_std3 zsBvPureScalSig
+#assert_std3 zsBvHdrScalSig
+#assert_std3 bvPreMarkZSTbl
+#assert_std3 bvPostMarkHelperZSTbl
+#assert_std3 zsBbDriverEvalFns
+#assert_std3 zsBbPreMarkFns
+#assert_std3 zsBbPostMarkHelpers
+#assert_std3 zsBbEmptyHints
+#assert_std3 zsBbPostMarkHints
+#assert_std3 zs_bbPreMark_calleeSpec
+#assert_std3 zs_bbPostMark_calleeSpec
+#assert_std3 zs_bvEvalProgram_lockstep
+#assert_std3 zs_bvCoiMark_lockstep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepBitblastCheck

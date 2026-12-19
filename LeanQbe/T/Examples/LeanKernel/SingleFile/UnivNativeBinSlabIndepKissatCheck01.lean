@@ -656,16 +656,33 @@ end
 
 
 
-private theorem univNativeBinSlabIndepKissatCheck01_std3_bundle : True := by
-  let _ := @shard01_relocChecked
-  let _ := @shard02_relocChecked
-  let _ := @shard03_relocChecked
-  let _ := @shard04_relocChecked
-  let _ := @shard05_relocChecked
-  let _ := @shard06_relocChecked
-  trivial
-
-#assert_std3 univNativeBinSlabIndepKissatCheck01_std3_bundle
+#assert_std3 shard01Fns
+#assert_std3 shard01Hints
+#assert_std3 shard01_relocChecked
+#assert_std3 internalPhaseFns
+#assert_std3 shard02Fns
+#assert_std3 shard02Hints
+#assert_std3 fallbackFn02
+#assert_std3 fnInitArenas
+#assert_std3 fnInitStateImpl
+#assert_std3 fnInitState
+#assert_std3 fnInitWorkspace
+#assert_std3 shard02_relocChecked
+#assert_std3 init_state_impl_relocCheckEntry
+#assert_std3 init_state_relocCheckEntry
+#assert_std3 init_workspace_relocCheckEntry
+#assert_std3 shard03Fns
+#assert_std3 shard03Hints
+#assert_std3 shard03_relocChecked
+#assert_std3 shard04Fns
+#assert_std3 shard04Hints
+#assert_std3 shard04_relocChecked
+#assert_std3 shard05Fns
+#assert_std3 shard05Hints
+#assert_std3 shard05_relocChecked
+#assert_std3 shard06Fns
+#assert_std3 shard06Hints
+#assert_std3 shard06_relocChecked
 
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatCheck01

@@ -1002,14 +1002,15 @@ theorem zs_contiguous_in_top_region_bwd {cfg : ZSCfg} {ρ₁ : Placement}
 
 end
 
-private theorem univNativeBinSlabIndepBoundary_std3_bundle : True := by
-  let _ := @zsCalleeBoundary_of_phase
-  let _ := @zsFnRelocCheckEntry_exec
-  let _ := @zsFnRelocCheckEntry_cal
-  let _ := @zs_contiguous_in_top_region_fwd
-  let _ := @zs_contiguous_in_top_region_bwd
-  trivial
-
-#assert_std3 univNativeBinSlabIndepBoundary_std3_bundle
+#assert_std3 ZSCalleeBoundaryReloc
+#assert_std3 ZSCalleeBoundaryReloc.empty
+#assert_std3 ZSCalleeBoundaryReloc.append
+#assert_std3 ZSCalleeBoundaryReloc.consTbl
+#assert_std3 zsCalleeBoundary_of_fn
+#assert_std3 zsCalleeBoundary_of_phase
+#assert_std3 zsFnRelocCheckEntry_exec
+#assert_std3 zsFnRelocCheckEntry_cal
+#assert_std3 zs_contiguous_in_top_region_fwd
+#assert_std3 zs_contiguous_in_top_region_bwd
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepBoundary
