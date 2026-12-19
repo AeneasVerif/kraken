@@ -52,10 +52,11 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
    - `sfZeroAlg_lkTcFullWithLive_betaSafe_sound` (all 6 top-level `102 + 614`-fn `sfFullTcEnv`
      entry points directly from `TcLowerDeepBetaSafeInvH` + `LamBetaSafeCastB`!).
 3. **`0`-Hypothesis Joint Sharpness & Lift Witness (`nv_betaSafe_sharpness_and_lift_zero_hyp`)**:
-   - Verified `isForall = false` at compile time, exercising BOTH the concrete `tag = 6#32`
-     executable extraction on `lkTcFullRecEnv` + `(budQuot8Top, envQuot)` obstruction AND the
-     positive `whnfCore_nonLam_branches_betaSafe` non-`.lam` path on a concrete finite `Mem 64`!
--/
+   - Verified `isForall = false` at compile time, exercising the `(budQuot8Top, envQuot)` `Sort 8`
+     obstruction, the **non-vacuous biconditional at `n = 2`** (`TcCalleeWhnfCoreBetaSafeH ...
+     (lkTcFullRecEnv (bsExt2 pLam pSort0) 2) ... ↔ BetaSafeExpr ... (.lam (.sort .zero) (.sort
+     .zero))`) on a memory-tracking `invH` + complete `bsExt2` (`pLam ↦ 6#32`, `pSort0 ↦ 3#32`,
+     `lk_inc`, `lk_tc_set_err`), AND the `0`-`BetaOneSoundCastB` non-`.lam` path! -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -299,17 +300,83 @@ private theorem bsAt_cons {a b : BitVec 64} {bs1 bs2 : List UInt8} {P : Mem 64 �
     (hP : Eq (bs2.At b) = P) : Eq ((bs1 ++ bs2).At a) = (Eq (bs1.At a) ⋆ P) := by
   rw [← hP, ← haddr]; exact Mem.At_append_sep bs1 bs2 a hlen
 
+private theorem lkDecStep_pres_allStuck_bs {H H0 H1 : LkHeapMap} {S_prot : BitVec 64 → Prop}
+    {o : BitVec 64} (hStuck : ∀ p obj, H p = some obj → obj.hdr.rc = lkRcStuckSt)
+    (hextH0 : LkHeapExt H H0) (hst : LkDecStep S_prot o H0 H1) : LkHeapExt H H1 := by
+  have hall : ∀ p oH, H p = some oH → ∃ o1, H1 p = some o1 ∧ o1.pay = oH.pay ∧
+      o1.hdr.tag = oH.hdr.tag ∧ o1.hdr.other = oH.hdr.other ∧ o1.hdr.csSz = oH.hdr.csSz ∧
+      o1.hdr.rc = lkRcStuckSt := fun p oH hp => by
+    obtain ⟨o0, ho0, hpay0, ht0, ho0', hcs0⟩ := hextH0.1 p oH trivial hp
+    have hsk0 : o0.hdr.rc = lkRcStuckSt := by
+      rcases hextH0.2 p oH o0 (2 ^ 31) hp ho0 (Or.inr (hStuck p oH hp)) with ⟨hlt, hub⟩ | hsk'
+      · omega
+      · exact hsk'
+    exact ⟨o0, hst.2.2.2.2 p o0 ho0 hsk0, hpay0, ht0, ho0', hcs0, hsk0⟩
+  refine ⟨fun p oH _ hp => let ⟨o1, h1, h2, h3, h4, h5, _⟩ := hall p oH hp
+    ⟨o1, h1, h2, h3, h4, h5⟩,
+    fun p oH o1 _ hp h1 _ => let ⟨o1', h1', _, _, _, _, hsk⟩ := hall p oH hp
+      by rw [h1] at h1'; cases h1'; exact Or.inr hsk⟩
+
+private theorem lkHandlesSafe_of_allStuck_bs {H : LkHeapMap} {S0 : BitVec 64 → Prop}
+    (hStuck : ∀ p obj, H p = some obj → obj.hdr.rc = lkRcStuckSt) :
+    ∀ {l : List (BitVec 64)} {Hcur : LkHeapMap},
+      LkHeapExt H Hcur → (∀ x ∈ l, LkLiveObjAtH H x) → LkHandlesSafe Hcur S0 l
+  | [], _, _, _ => trivial
+  | a :: rest, Hcur, hextC, hAll => by
+    intro H0 _ _ hext0
+    have hextH0 := hextC.trans hext0
+    refine ⟨?_, fun H1 _ _ hst => lkHandlesSafe_of_allStuck_bs hStuck
+      (lkDecStep_pres_allStuck_bs hStuck hextH0 hst)
+      fun x hx => hAll x (List.mem_cons_of_mem _ hx)⟩
+    rcases hAll a List.mem_cons_self with rfl | hsc | ⟨oa, hoa⟩
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl hsc)
+    · obtain ⟨oa0, hoa0, _⟩ := hextH0.1 a oa trivial hoa
+      have hsk0 : oa0.hdr.rc = lkRcStuckSt := by
+        rcases hextH0.2 a oa oa0 (2 ^ 31) hoa hoa0 (Or.inr (hStuck a oa hoa)) with
+          ⟨hlt, hub⟩ | hsk'
+        · omega
+        · exact hsk'
+      exact Or.inr (Or.inr (Or.inl ⟨oa0, hoa0, Or.inr hsk0⟩))
+
+private theorem freshOwnedH_of_allStuck_bs {H : LkHeapMap} {S0 : BitVec 64 → Prop} {r : BitVec 64}
+    (hStuck : ∀ p obj, H p = some obj → obj.hdr.rc = lkRcStuckSt)
+    (hfp : LiveFootprint H S0) (hr : LkLiveObjAtH H r) : FreshOwnedH H H S0 r := by
+  refine ⟨borrowStepH_refl S0 H, ?_, fun S1 hs1 hs2 _ _ hhs _ =>
+    lkHandlesSafe_of_allStuck_bs hStuck (LkHeapExt.refl H) fun x hx => by
+      simp only [List.mem_append, List.mem_cons] at hx
+      rcases hx with h1 | rfl | h2
+      · exact hfp.2 x (hhs x (List.mem_append_left _ h1))
+      · exact hr
+      · exact hfp.2 x (hhs x (List.mem_append_right _ h2))⟩
+  rcases hr with rfl | hsc | ⟨or, hor⟩
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hsc)
+  · exact Or.inr (Or.inr (Or.inl ⟨or, hor, Or.inr (hStuck r or hor)⟩))
+
+private theorem lkExtern_mem_bs {nm : Sym} {as bs : List Ty}
+    (h : (lkTcFullRecExterns.any fun e =>
+      e.name == nm && Ty.listBeq e.as as && Ty.listBeq e.rs bs) = true) :
+    Extern.mk nm as bs ∈ lkTcFullRecMod.externs := by
+  obtain ⟨e, he, heq⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, beq_iff_eq, Ty.listBeq_iff_eq] at heq
+  rcases e with ⟨nm', as', rs'⟩; rcases heq with ⟨⟨rfl, rfl⟩, rfl⟩; exact he
+
 public section
 
 /-! ## 1. Exact `.lam`-Only Sharpness Equivalence & Non-`.lam` `whnf_core` Classification -/
 
-/-- Exact minimal `lk_obj_tag`/`lk_inc` external environment for a concrete live `.lam` pointer `e`
-(`tag = 6#32`, no-op `lk_inc`) used to execute `lean__tc_whnf_core` directly on `tag = 6#32`. -/
-@[expose] def bsExactExt (e : BitVec 64) : Env := fun nm as bs xs m Q _ =>
+/-- Complete concrete external environment (`bsExt2 pLam pSort0`) for our 2-object live heap
+(`pLam ↦ 6#32`, `pSort0 ↦ 3#32`, no-op `lk_inc` on stuck `pLam`/`pSort0`, and `lk_tc_set_err`)
+enabling a genuinely non-vacuous `TcCalleeWhnfCoreBetaSafeH ↔ BetaSafeExpr` biconditional at
+`n = 2`! -/
+@[expose] def bsExt2 (pLam pSort0 : BitVec 64) : Env := fun nm as bs xs m Q _ =>
   (nm = "lk_obj_tag" ∧ ∃ (ha : as = t1) (hb : bs = [i32]),
-    (ha ▸ xs).1 = e ∧ Q (hb ▸ (6#32, ())) m) ∨
+    (((ha ▸ xs).1 = pLam ∧ Q (hb ▸ (6#32, ())) m) ∨
+     ((ha ▸ xs).1 = pSort0 ∧ Q (hb ▸ (3#32, ())) m))) ∨
   (nm = "lk_inc" ∧ ∃ (ha : as = t1) (hb : bs = []),
-    (ha ▸ xs).1 = e ∧ Q (hb ▸ ()) m)
+    ((ha ▸ xs).1 = pLam ∨ (ha ▸ xs).1 = pSort0) ∧ Q (hb ▸ ()) m) ∨
+  (nm = "lk_tc_set_err" ∧ ∃ (hb : bs = []), Q (hb ▸ ()) m)
 
 /-- **Exact `.lam`-Only Beta-Safety Property (`LamBetaSafeCastB`):**
 The exact residual required on the `tag = 6#32` (`.lam`) `heasy` branch of
@@ -601,9 +668,10 @@ theorem lkTcFullH_betaSafe_sound
 
 /-- **Positive `102 + 614`-Fn `sfFullTcEnv` Soundness Lift
 (`sfZeroAlg_lkTcFullWithLive_betaSafe_sound`):**
-Directly wires `sfZeroAlg_tcLowerDeepBetaSafeInvH_of_rules` + `LamBetaSafeCastB` into ALL 6
-compiled TypeChecker entry points inside zero-shadowing `sfFullTcEnv Ψ Γrem` (`102` cyclic + `614`
-unique compiled fns, `0` `Env.override` shadowing!)! -/
+Delegates to `sfUnified_lkTcFullWithLive_sound` via `lamBetaSafeCastB_iff_betaOneSoundCastB`,
+lifting `SfUnifiedCicMeta` + `WhnfRecCicRulesCastB` + `LamBetaSafeCastB` into ALL 6 compiled
+TypeChecker entry points inside zero-shadowing `sfFullTcEnv Ψ Γrem` (`102` cyclic + `614` unique
+compiled fns, `0` `Env.override` shadowing)! -/
 theorem sfZeroAlg_lkTcFullWithLive_betaSafe_sound
     {ro : RoState} {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ : CodeSpecEnv} {Γrem : Env}
@@ -691,10 +759,16 @@ Jointly certifies with **`0` hypotheses**:
    envQuot` holds while `¬ LamBetaSafeCastB` holds (with an explicit well-typed `.lam` refuting
    `BetaSafeExpr`), proving `0`-`BetaOneSoundCastB` lifting of `lean__tc_whnf_core` is blocked at
    `Sort 8` without `+1` binder headroom!
-2. **(B) Executable C0 `tag = 6#32` Extraction**: on a concrete finite 4-cell `Mem 64` + 2-object
-   live `LkHeapMap` containing `fun _ : Prop => Prop` (`tag = 6#32`), for EVERY call depth `n`,
-   real compiled `lkTcFullRecEnv (bsExactExt pLam) n "lean__tc_whnf_core"` satisfies
-   `TcCalleeWhnfCoreBetaSafeH → BetaSafeExpr ... (.lam (.sort .zero) (.sort .zero))`!
+2. **(B) Non-Vacuous Executable C0 `tag = 6#32` Biconditional at `n = 2`**: on a concrete finite
+   4-cell `Mem 64` + 2-object live stuck `LkHeapMap` containing `pSort0 := Sort 0` and
+   `pLam := fun _ : Prop => Prop`, with memory-tracking `invH` and complete `bsExt2 pLam pSort0`
+   (`pLam ↦ 6#32`, `pSort0 ↦ 3#32`, `lk_inc`, `lk_tc_set_err`), real compiled
+   `lkTcFullRecEnv (bsExt2 pLam pSort0) 2 "lean__tc_whnf_core"` satisfies the **genuinely
+   non-vacuous biconditional**:
+   `TcCalleeWhnfCoreBetaSafeH ... (lkTcFullRecEnv (bsExt2 pLam pSort0) 2) ... ↔
+    BetaSafeExpr ... (.lam (.sort .zero) (.sort .zero))`
+   (proving via `←` that `TcCalleeWhnfCoreBetaSafeH` is NOT `False` at `n = 2`, while `→` invokes
+   `whnfCore_tag6_betaSafe_forces_betaSafeExpr`)!
 3. **(C) Zero-`BetaOneSoundCastB` Non-`.lam` Path**: `whnfCore_nonLam_branches_betaSafe` proves
    `BetaSafeExpr` on `.sort .zero` unconditionally (`0` `BetaOneSoundCastB`)! -/
 theorem nv_betaSafe_sharpness_and_lift_zero_hyp :
@@ -706,14 +780,14 @@ theorem nv_betaSafe_sharpness_and_lift_zero_hyp :
          lps.length (fun _ => 0) Δ.toVCtx (.lam A b) T ∧
        ¬ BetaSafeExpr (fun k => k ≤ 8) budQuot8Top envQuot (fun _ _ _ _ _ _ => False)
            lps (fun _ => 0) Δ (.lam A b)) ∧
-    (∃ (rt tc pLam : BitVec 64) (H : LkHeapMap) (m0 : Mem 64)
+    (∃ (rt tc pLam pSort0 : BitVec 64) (H : LkHeapMap) (m0 : Mem 64)
        (invH : LkHeapMap → Unit → VLCtx → List LkName → Nat → Mem 64 → Prop),
       invH H () .empty [] 1 m0 ∧
+      LiveExprIn H pSort0 (.sort .zero) ∧
       LiveExprIn H pLam (.lam .anonymous (.sort .zero) (.sort .zero) .default) ∧
-      (∀ n : Nat,
-        TcCalleeWhnfCoreBetaSafeH Unit (fun k => k ≤ 8) VBudget.top Spec.VEnv.empty
+      (TcCalleeWhnfCoreBetaSafeH Unit (fun k => k ≤ 8) VBudget.top Spec.VEnv.empty
           (fun _ _ _ _ _ _ => False) {} rt tc invH
-          (lkTcFullRecEnv (bsExactExt pLam) n) 1 .empty [] (fun _ => 0) →
+          (lkTcFullRecEnv (bsExt2 pLam pSort0) 2) 1 .empty [] (fun _ => 0) ↔
         BetaSafeExpr (fun k => k ≤ 8) VBudget.top Spec.VEnv.empty
           (fun _ _ _ _ _ _ => False) [] (fun _ => 0) .empty (.lam (.sort .zero) (.sort .zero)))) ∧
     BetaSafeExpr (fun k => k ≤ 8) budQuot8Top envQuot (fun _ _ _ _ _ _ => False)
@@ -741,6 +815,14 @@ theorem nv_betaSafe_sharpness_and_lift_zero_hyp :
     simp only [LkHeapMap.insert, h1, ↓reduceIte] at hq
     by_cases h2 : q = pSort0; · subst h2; exact ⟨by decide, by decide⟩
     simp [h2, LkHeapMap.empty] at hq
+  have hStuckH : ∀ p obj, H p = some obj → obj.hdr.rc = lkRcStuckSt := fun p obj hp => by
+    dsimp only [H] at hp
+    by_cases h1 : p = pLam
+    · subst h1; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp; subst hp; rfl
+    simp only [LkHeapMap.insert, h1, ↓reduceIte] at hp
+    by_cases h2 : p = pSort0
+    · subst h2; simp only [↓reduceIte, Option.some.injEq] at hp; subst hp; rfl
+    simp [h2, LkHeapMap.empty] at hp
   have hLiveSort : LiveExprIn H pSort0 eSort0 :=
     ⟨1#64, ⟨by decide, by decide, Or.inl ⟨oSort0, hHsort, by decide, by decide, rfl⟩⟩, rfl,
       Nat.zero_le _⟩
@@ -748,6 +830,21 @@ theorem nv_betaSafe_sharpness_and_lift_zero_hyp :
     ⟨1#64, pSort0, pSort0,
       ⟨by decide, by decide, Or.inl ⟨oLam, hHlam, by decide, by decide, rfl⟩⟩,
       rfl, hLiveSort, hLiveSort⟩
+  have hDomH : ∀ x eE, LiveExprIn H x eE → x = pLam ∨ x = pSort0 := fun x eE hd => by
+    have hctor : ∃ tag objs sc, LkTwoZoneCtor H LkPersistMap.empty x tag objs sc := by
+      cases eE with
+      | bvar _ | fvar _ | mvar _ | sort _ | lit _ => rcases hd with ⟨_, hc, _⟩; exact ⟨_, _, _, hc⟩
+      | const _ _ | app _ _ | mdata _ _ => rcases hd with ⟨_, _, hc, _⟩; exact ⟨_, _, _, hc⟩
+      | lam _ _ _ _ | forallE _ _ _ _ | proj _ _ _ =>
+        rcases hd with ⟨_, _, _, hc, _⟩; exact ⟨_, _, _, hc⟩
+      | letE _ _ _ _ _ => rcases hd with ⟨_, _, _, _, hc, _⟩; exact ⟨_, _, _, hc⟩
+    obtain ⟨_, _, _, _, _, ⟨obj, hobj, _⟩ | ⟨_, hp, _⟩⟩ := hctor
+    · dsimp only [H] at hobj
+      by_cases h1 : x = pLam; · exact Or.inl h1
+      simp only [LkHeapMap.insert, h1, ↓reduceIte] at hobj
+      by_cases h2 : x = pSort0; · exact Or.inr h2
+      simp [h2, LkHeapMap.empty] at hobj
+    · cases hp
   let S : BitVec 64 → Prop := fun p => p = 1#64 ∨ p = pSort0 ∨ p = pLam
   have hfpS : LiveFootprint H S := by
     refine ⟨fun q c hq hc => ?_, fun q hq => ?_⟩
@@ -796,7 +893,11 @@ theorem nv_betaSafe_sharpness_and_lift_zero_hyp :
         (by simp only [b2, b3, Int.toBytes_length]; omega) rfl))
     exact hEq ▸ rfl
   let invH : LkHeapMap → Unit → VLCtx → List LkName → Nat → Mem 64 → Prop :=
-    fun H' _ _ _ _ _ => H' = H
+    fun H' _ _ _ k m =>
+      H' = H ∧ ∃ rd maxRd fl err, fl.toNat ≤ k ∧
+        (cell64 (tc + 48#64) rd ⋆ (cell64 (tc + 56#64) maxRd ⋆
+          (cell64 (tc + 64#64) fl ⋆ cell (t := i32) (tc + 72#64) err))) m
+  have hm0Inv : invH H () .empty [] 1 m0 := ⟨rfl, 0#64, 10#64, 1#64, 0#32, by decide, hm0Sep⟩
   have hTrLam : TrExprS Spec.VEnv.empty {} [] .empty eLam (.lam (.sort .zero) (.sort .zero)) :=
     .lam (.sort rfl) (.sort rfl)
   have hCohLam : TrExprCohSub (fun k => k ≤ 8) VBudget.top Spec.VEnv.empty
@@ -812,30 +913,125 @@ theorem nv_betaSafe_sharpness_and_lift_zero_hyp :
       (.sortDF trivial trivial (VLevel.equiv_refl _) (by decide))
       (.sortDF trivial trivial (VLevel.equiv_refl _) (by decide))
   refine ⟨obstruct_lamBetaSafeCastB_quot_sort8,
-    ⟨rt, tc, pLam, H, m0, invH, rfl, hLiveLam, fun n hBS => ?_⟩,
+    ⟨rt, tc, pLam, pSort0, H, m0, invH, hm0Inv, hLiveSort, hLiveLam, ?_, ?_⟩,
     whnfCore_nonLam_branches_betaSafe (lkenv := {}) (.sort (lps := []) (Δ := .empty) rfl)
       (Or.inl ⟨.zero, rfl⟩)⟩
-  exact whnfCore_tag6_betaSafe_forces_betaSafeExpr
-    (invH := invH) (Γext := bsExactExt pLam) (n := n) (rt := rt) (tc := tc) (Fr := ()) (k := 1)
-    (cr := false) (cp := false) (m := m0)
-    (hInvWf := fun h => h ▸ hwfH)
-    (hm := rfl) (hfp := hfpS) (hSe := Or.inr (Or.inr rfl)) (hd := hLiveLam)
-    (hnp := by simp [eSort0, lkExprNoProj]) (hlc := rfl) (hcoh := hCohLam)
-    (htr := hTrLam) (hLamT := hLamT)
-    (hErr0 := (by fperm hm0Sep : (cell (t := i32) (tc + 72#64) 0#32 ⋆
-      (cell64 (tc + 48#64) 0#64 ⋆ cell64 (tc + 56#64) 10#64 ⋆ cell64 (tc + 64#64) 1#64)) m0))
-    (hRec0 := (by fperm hm0Sep : (cell64 (tc + 48#64) 0#64 ⋆ cell64 (tc + 56#64) 10#64 ⋆
-      cell64 (tc + 64#64) 1#64 ⋆ cell (t := i32) (tc + 72#64) 0#32) m0))
-    (hUlt := by decide) (hFuel := by decide)
-    (hTagExact := fun _ _ _ h => by
-      rcases h with ⟨_, ha, hb, _, hq⟩ | ⟨hnm, _⟩
-      · cases ha; cases hb; exact hq
-      · cases hnm)
-    (hIncExact := fun _ _ _ h => by
-      rcases h with ⟨hnm, _⟩ | ⟨_, ha, hb, _, hq⟩
-      · cases hnm
-      · cases ha; cases hb; exact hq)
-    (fun {_ _ Fr0 _ _ _ _ _ _ _} => hBS (Fr0 := Fr0))
+  · -- `→`: executable `tag = 6#32` extraction via `whnfCore_tag6_betaSafe_forces_betaSafeExpr`
+    intro hBS
+    exact whnfCore_tag6_betaSafe_forces_betaSafeExpr
+      (invH := invH) (Γext := bsExt2 pLam pSort0) (n := 2) (rt := rt) (tc := tc) (Fr := ()) (k := 1)
+      (cr := false) (cp := false) (m := m0)
+      (hInvWf := fun ⟨hH, _⟩ => hH ▸ hwfH)
+      (hm := hm0Inv) (hfp := hfpS) (hSe := Or.inr (Or.inr rfl)) (hd := hLiveLam)
+      (hnp := by simp [eSort0, lkExprNoProj]) (hlc := rfl) (hcoh := hCohLam)
+      (htr := hTrLam) (hLamT := hLamT)
+      (hErr0 := (by fperm hm0Sep : (cell (t := i32) (tc + 72#64) 0#32 ⋆
+        (cell64 (tc + 48#64) 0#64 ⋆ cell64 (tc + 56#64) 10#64 ⋆ cell64 (tc + 64#64) 1#64)) m0))
+      (hRec0 := (by fperm hm0Sep : (cell64 (tc + 48#64) 0#64 ⋆ cell64 (tc + 56#64) 10#64 ⋆
+        cell64 (tc + 64#64) 1#64 ⋆ cell (t := i32) (tc + 72#64) 0#32) m0))
+      (hUlt := by decide) (hFuel := by decide)
+      (hTagExact := fun _ _ _ h => by
+        rcases h with ⟨_, ha, hb, hbr⟩ | ⟨hnm, _⟩ | ⟨hnm, _⟩
+        · cases ha; cases hb
+          rcases hbr with ⟨_, hq⟩ | ⟨heq, _⟩
+          · exact hq
+          · exact absurd heq (by decide)
+        · cases hnm
+        · cases hnm)
+      (hIncExact := fun _ _ _ h => by
+        rcases h with ⟨hnm, _⟩ | ⟨_, ha, hb, _, hq⟩ | ⟨hnm, _⟩
+        · cases hnm
+        · cases ha; cases hb; exact hq
+        · cases hnm)
+      (fun {_ _ Fr0 _ _ _ _ _ _ _} => hBS (Fr0 := Fr0))
+  · -- `←`: direct non-vacuous construction of `TcCalleeWhnfCoreBetaSafeH` at `n = 2`!
+    intro hBSLam H0 S0 Fr0 x x' T cr' cp' m' Q' hm' hfp0 _ hd0 hT0 hQ0
+    rcases hm' with ⟨rfl, rd, maxRd, fl, err, hflLe, hmCells⟩
+    have hm'Pack : invH H Fr0 .empty [] 1 m' := ⟨rfl, rd, maxRd, fl, err, hflLe, hmCells⟩
+    have hmemWC : lean__tc_whnf_core ∈ lkTcCoreRecFns := by
+      dsimp only [lkTcCoreRecFns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+    have hmemWCC : lean__tc_whnf_core_cached ∈ lkTcWhnfRemFns := by
+      dsimp only [lkTcWhnfRemFns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+    have hExTag : Extern.mk "lk_obj_tag" t1 [i32] ∈ lkTcFullRecMod.externs :=
+      lkExtern_mem_bs (by decide)
+    have hExInc : Extern.mk "lk_inc" t1 [] ∈ lkTcFullRecMod.externs :=
+      lkExtern_mem_bs (by decide)
+    have hExErr : Extern.mk "lk_tc_set_err" [i64, i32, i64, i64, i64] [] ∈
+        lkTcFullRecMod.externs := lkExtern_mem_bs (by decide)
+    refine lkTcFullRecEnv_core_intro (k := 1) (fn := lean__tc_whnf_core) hmemWC ?_
+    dsimp only [lkTcCoreStepEnv, leanTcWhnfCoreSpec]
+    refine cCall_fullRec_fn (j := 1) (Nat.le_refl 1) (lkTcFullRecMod_mem_whnfRem hmemWCC) ?_
+    refine lkTcFullRecEnv_whnfRem_intro (k := 0) (fn := lean__tc_whnf_core_cached) hmemWCC ?_
+    dsimp only [lkTcWhnfRemStepEnv, leanTcWhnfCoreCachedSpec, scopedRecDepthEnter, mRd32]
+    have hFail : mTcErrCode (lkTcFullStepPrev (bsExt2 pLam pSort0) 0) tc 14#32
+        (fun ec m1 => Q' (false, 0#64, ec, ()) m1) m' := by
+      dsimp only [mTcErrCode, mRd32]
+      refine ⟨err, _, by fperm hmCells, ?_⟩
+      by_cases he0 : err ≠ 0#32
+      · rw [ite_eq_left he0]
+        exact hQ0 false 0#64 err H m' (borrowStepH_refl S0 H) hm'Pack fun hc => by cases hc
+      · rw [ite_eq_right he0]
+        dsimp only [mTcFail, cErr, cCall0]
+        refine cCall_fullRec_ext hExErr (Or.inr (Or.inr ⟨rfl, rfl, ?_⟩))
+        dsimp only [mRd32]
+        refine ⟨err, _, by fperm hmCells,
+          hQ0 false 0#64 _ H m' (borrowStepH_refl S0 H) hm'Pack fun hc => by cases hc⟩
+    refine ⟨err, _, by fperm hmCells, ?_⟩
+    by_cases herr0 : err ≠ 0#32
+    · rw [ite_eq_left herr0]; exact hFail
+    · rw [ite_eq_right herr0]
+      refine ⟨rd, maxRd, fl, cell (t := i32) (tc + 72#64) err, by fperm hmCells, ?_⟩
+      by_cases hult : rd.ult maxRd = false
+      · rw [ite_eq_left hult]; dsimp only [cErr, cCall0]
+        exact cCall_fullRec_ext hExErr (Or.inr (Or.inr ⟨rfl, rfl, hFail⟩))
+      · rw [ite_eq_right hult]
+        by_cases hfl0 : fl = 0#64
+        · rw [ite_eq_left hfl0]; dsimp only [cErr, cCall0]
+          exact cCall_fullRec_ext hExErr (Or.inr (Or.inr ⟨rfl, rfl, hFail⟩))
+        · rw [ite_eq_right hfl0]; intro m1 hm1
+          have hflSubLe : (fl - 1#64).toNat ≤ 1 := by
+            have hflNe : fl.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz)
+            have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h1]; omega
+          have hd0Copy := hd0
+          obtain ⟨eE, hdE, _, _, htrE⟩ := hd0
+          have hExitOk : ∀ (hLiveX : LkLiveObjAtH H x)
+              (hBetaX : BetaSafeExpr (fun k => k ≤ 8) VBudget.top Spec.VEnv.empty
+                (fun _ _ _ _ _ _ => False) [] (fun _ => 0) .empty x'),
+              scopedRecDepthExit tc (fun m2 => Q' (true, x, 0#32, ()) m2) m1 := by
+            intro hLiveX hBetaX
+            dsimp only [scopedRecDepthExit, mUpd64]
+            refine ⟨rd + 1#64, _, by fperm hm1, fun m2 hm2 => ?_⟩
+            have hm2Inv : invH H Fr0 .empty [] 1 m2 :=
+              ⟨rfl, rd + 1#64 - 1#64, maxRd, fl - 1#64, err, hflSubLe, by fperm hm2⟩
+            exact hQ0 true x 0#32 H m2 (borrowStepH_refl S0 H) hm2Inv fun _ =>
+              ⟨freshOwnedH_of_allStuck_bs hStuckH hfp0 hLiveX, x', hd0Copy, hT0, hBetaX⟩
+          rcases hDomH x eE hdE with rfl | rfl
+          · have heEq : eE = eLam := liveExprIn_func hwfH hdE hLiveLam
+            subst heEq
+            have hxEq : x' = .lam (.sort .zero) (.sort .zero) :=
+              trExprS_noProj_det_bs (by simp [eLam, eSort0, lkExprNoProj]) htrE hTrLam
+            subst hxEq
+            dsimp only [cTag, cCall1]
+            refine cCall_fullRec_ext hExTag (Or.inl ⟨rfl, rfl, rfl, Or.inl ⟨rfl, ?_⟩⟩)
+            dsimp only; rw [ite_eq_left (by decide)]
+            dsimp only [cInc, cCall0]
+            refine cCall_fullRec_ext hExInc (Or.inr (Or.inl ⟨rfl, rfl, rfl, Or.inl rfl, ?_⟩))
+            exact hExitOk (Or.inr (Or.inr ⟨oLam, hHlam⟩)) hBSLam
+          · have heEq : eE = eSort0 := liveExprIn_func hwfH hdE hLiveSort
+            subst heEq
+            have hxEq : x' = .sort .zero :=
+              trExprS_noProj_det_bs (by simp [eSort0, lkExprNoProj]) htrE (.sort rfl)
+            subst hxEq
+            dsimp only [cTag, cCall1]
+            refine cCall_fullRec_ext hExTag (Or.inl ⟨rfl, rfl, rfl, Or.inr ⟨rfl, ?_⟩⟩)
+            dsimp only; rw [ite_eq_left (by decide)]
+            dsimp only [cInc, cCall0]
+            refine cCall_fullRec_ext hExInc (Or.inr (Or.inl ⟨rfl, rfl, rfl, Or.inr rfl, ?_⟩))
+            exact hExitOk (Or.inr (Or.inr ⟨oSort0, hHsort⟩))
+              (betaSafeExpr_of_nonLam fun _ _ h => by cases h)
 
 end
 
@@ -850,7 +1046,7 @@ end
 
 /-! ## 5. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
-#assert_std3 bsExactExt
+#assert_std3 bsExt2
 #assert_std3 LamBetaSafeCastB
 #assert_std3 lamBetaSafeCastB_iff_betaOneSoundCastB
 #assert_std3 whnfCore_nonLam_branches_betaSafe

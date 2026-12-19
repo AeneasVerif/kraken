@@ -1581,7 +1581,7 @@ theorem sfZeroAlg_mkCdeclFresh_ok {InBound bud env oc lkenv v okV}
       TrExprCohSub InBound bud env oc lkenv lps v ⟨pref ++ Δ.entries⟩ dE)
     (htr : TrExprS env lkenv lps Δ dE A') (hBu : InBound (uA.eval v))
     (hAT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx A' (.sort uA))
-    (hQ : ∀ fv H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (hQ : ∀ fv H' m', LkHeapLeOn (sfRcReach cfg H R) H H' → BorrowStepH S H H' →
       (fv = 0#64 → ∃ ng', (ng' = ng ∨ ng' = (lkNgenNextPure ng).2) ∧
         SfAssemblyLctxCoreH cfg Ψ fvSt ng' H' R ⟨Fr.tcFr, none⟩ Δ lps k m') →
       (fv ≠ 0#64 → ∃ head head' dp idxp fidp ngPfx idx,
@@ -1591,7 +1591,7 @@ theorem sfZeroAlg_mkCdeclFresh_ok {InBound bud env oc lkenv v okV}
         (∃ R', (cell64 (cfg.base.tc + 8#64) head' ⋆ R') m') ∧
         LkLiveObjAtH H' head' ∧
         LkLctxPushGeom H H' head head' dp fv fidp ngPfx ∧
-        BorrowStepH S H H' ∧ LkLctxScopeExtH H' S head head' ∧
+        LkLctxScopeExtH H' S head head' ∧
         LkLctxScopeExtPosH H' S head head' ∧ LkLctxPushBagSafeH H' S head head' fv ∧
         HeapReach H' (fun p => p = head') head ∧
         ¬ HeapReach H' (fun p => S p ∨ p = fv) head' ∧
@@ -1610,28 +1610,36 @@ theorem sfZeroAlg_mkCdeclFresh_ok {InBound bud env oc lkenv v okV}
   have hndH := hm.1.to_noDangling
   apply (sfFullCompiledTcEnv_algLctx Ψ).1
   refine sfa_mkCdeclFresh_ok hMeta hst24 hm.1 hbn hd hbi hlc hcoh htr hBu hAT
-    fun fv H' m' hle hOom hOk => hQ fv H' m' hle
-      (fun h0 => let ⟨ng', hng', hInv'⟩ := hOom h0; ⟨ng', hng', hInv', fun _ h => by cases h⟩)
-      fun hfv0 => ?_
-  obtain ⟨head, head', dp, idxp, fidp, ngPfx, idx, _, hmHead, hmHead', hG, hNgPfx, hInv', hCH, hCD,
-    hIdx, hFid, hBn', hD', hFv', hFr, hAvoid, _⟩ := hOk hfv0
-  obtain ⟨hBor, hSc, hPos, hFrFv, hPush⟩ := lkLctxPushGeom_to_scopeExtPosH_S hndH hInv'.to_heapWf
-    hStuck hfpS (hShead head hmHead) hG (liveNameIn_liveObjAt_f hNgPfx)
-  obtain ⟨hBagSafe, hReachHead, hNotReachHead'⟩ := lkLctxPushGeom_to_pushBagSafeH hndH
-    hInv'.to_heapWf hStuck hfpS (hShead head hmHead) hG (liveNameIn_liveObjAt_f hNgPfx)
-  have hLiveHead' : LkLiveObjAtH H' head' :=
-    let ⟨eoH, _, hH'h, _⟩ := hG.headObj; Or.inr (Or.inr ⟨eoH, hH'h⟩)
-  exact ⟨head, head', dp, idxp, fidp, ngPfx, idx, hmHead, hmHead', hLiveHead', hG, hBor, hSc, hPos,
-    hBagSafe, hReachHead, hNotReachHead', hFrFv, hPush,
-    ⟨hInv', fun _ h => by cases h⟩, hCH, hCD, hIdx, hFid, hBn', hD', hFv', hFr, hAvoid⟩
+    fun fv H' m' hle hOom hOk => ?_
+  by_cases hfv0 : fv = 0#64
+  · obtain ⟨hStPres, ng', hng', hInv'⟩ := hOom hfv0
+    have hext : LkHeapExt H H' :=
+      ⟨fun q o _ hq => ⟨o, hStPres q o hq (hStuck q o trivial hq), rfl, rfl, rfl, rfl⟩,
+       fun q o o' _ hq hq' hgt => by
+         rw [hStPres q o hq (hStuck q o trivial hq)] at hq'; cases hq'; exact hgt⟩
+    exact hQ fv H' m' hle (borrowStepH_of_heapExt hext)
+      (fun _ => ⟨ng', hng', hInv', fun _ h => by cases h⟩) (fun h => absurd hfv0 h)
+  · obtain ⟨head, head', dp, idxp, fidp, ngPfx, idx, _, hmHead, hmHead', hG, hNgPfx, hInv', hCH,
+      hCD, hIdx, hFid, hBn', hD', hFv', hFr, hAvoid, _⟩ := hOk hfv0
+    obtain ⟨hBor, hSc, hPos, hFrFv, hPush⟩ := lkLctxPushGeom_to_scopeExtPosH_S hndH hInv'.to_heapWf
+      hStuck hfpS (hShead head hmHead) hG (liveNameIn_liveObjAt_f hNgPfx)
+    obtain ⟨hBagSafe, hReachHead, hNotReachHead'⟩ := lkLctxPushGeom_to_pushBagSafeH hndH
+      hInv'.to_heapWf hStuck hfpS (hShead head hmHead) hG (liveNameIn_liveObjAt_f hNgPfx)
+    have hLiveHead' : LkLiveObjAtH H' head' :=
+      let ⟨eoH, _, hH'h, _⟩ := hG.headObj; Or.inr (Or.inr ⟨eoH, hH'h⟩)
+    exact hQ fv H' m' hle hBor (fun h => absurd h hfv0) fun _ =>
+      ⟨head, head', dp, idxp, fidp, ngPfx, idx, hmHead, hmHead', hLiveHead', hG, hSc, hPos,
+        hBagSafe, hReachHead, hNotReachHead', hFrFv, hPush,
+        ⟨hInv', fun _ h => by cases h⟩, hCH, hCD, hIdx, hFid, hBn', hD', hFv', hFr, hAvoid⟩
 
 /-- **Direct Real-C0 Discharge of `SfAssemblyStructAlgExt.mkCdeclFresh_ok` (`0` `Γrem`!):**
 On `SfAssemblyLctxCoreH` + `LkAllStuck H` directly inside `sfFullCompiledTcEnv Ψ` (`0` `Γrem`!),
 `sfZeroAlg_mkCdeclFresh_ok` directly discharges EVERY SINGLE postcondition clause of the tightened
-`SfAssemblyStructAlgExt.mkCdeclFresh_ok` (`BorrowStepH`, `FreshOwnedH`, `cell64 (tc + 8) cur'`,
+`SfAssemblyStructAlgExt.mkCdeclFresh_ok` 1-to-1 — including hoisted `BorrowStepH S H H'` on BOTH
+`fv = 0#64` (OOM) and `fv ≠ 0#64` (success), `FreshOwnedH`, `cell64 (tc + 8) cur'`,
 `LkLiveObjAtH H' cur'`, `HeapReach H' (fun p => p = cur') cur`,
 `cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur'`,
-**`LkLctxPushBagSafeH H' S cur cur' fv`**, `vLCtxFreshFVar`, `LiveExprIn H' fv (.fvar fid)`!)! -/
+**`LkLctxPushBagSafeH H' S cur cur' fv`**, `vLCtxFreshFVar`, `LiveExprIn H' fv (.fvar fid)`! -/
 theorem sfZeroAlg_mkCdeclFresh_discharges_structAlgExt_post {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt ng H R} {Fr : SfAssemblyFrame}
     {S : BitVec 64 → Prop} {Δ lps k cur bn nmN bd bi dE d' u m} {biE : LkBinderInfo}
@@ -1646,10 +1654,10 @@ theorem sfZeroAlg_mkCdeclFresh_discharges_structAlgExt_post {InBound bud env oc 
       TrExprCohSub InBound bud env oc lkenv lps v ⟨pref ++ Δ.entries⟩ dE)
     (htr : TrExprS env lkenv lps Δ dE d') (hBu : InBound (u.eval v))
     (hAT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx d' (.sort u))
-    (hQ : ∀ fv H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (hQ : ∀ fv H' m', BorrowStepH S H H' →
       ((fv = 0#64 ∧ ∃ ng', (ng' = ng ∨ ng' = (lkNgenNextPure ng).2) ∧
           SfAssemblyLctxCoreH cfg Ψ fvSt ng' H' R ⟨Fr.tcFr, none⟩ Δ lps k m') ∨
-       (fv ≠ 0#64 ∧ BorrowStepH S H H' ∧ FreshOwnedH H H' S fv ∧
+       (fv ≠ 0#64 ∧ FreshOwnedH H H' S fv ∧
          ∃ cur' R' fid, (cell64 (cfg.base.tc + 8#64) cur' ⋆ R') m' ∧ LkLiveObjAtH H' cur' ∧
            HeapReach H' (fun p => p = cur') cur ∧
            (cur' = cur ∨ ¬ HeapReach H' (fun p => S p ∨ p = fv) cur') ∧
@@ -1668,15 +1676,15 @@ theorem sfZeroAlg_mkCdeclFresh_discharges_structAlgExt_post {InBound bud env oc 
     have heq : h = cur := Option.some.inj ((loadVal_cell64 h0).symm.trans (loadVal_cell64 hc))
     exact heq ▸ hScur
   refine sfZeroAlg_mkCdeclFresh_ok hMeta hst24 hm hStuck hfpS hShead hbn hd hbi hlc hcoh htr hBu
-    hAT fun fv H' m' hle hOom hOk => hQ fv H' m' hle ?_
+    hAT fun fv H' m' _ hBor hOom hOk => hQ fv H' m' hBor ?_
   by_cases hfv0 : fv = 0#64
   · exact Or.inl ⟨hfv0, hOom hfv0⟩
-  · obtain ⟨head, head', _, _, _, _, _, ⟨R0, h0⟩, ⟨R', h'⟩, hLiveH', _, hBor, _, _, hBag, hReach,
+  · obtain ⟨head, head', _, _, _, _, _, ⟨R0, h0⟩, ⟨R', h'⟩, hLiveH', _, _, _, hBag, hReach,
       hNotReach, hFrFv, _, hCore', _, _, _, _, _, _, hFv', hFresh, _⟩ := hOk hfv0
     obtain ⟨Rcur, hc⟩ := hcur
     have heq : head = cur := Option.some.inj ((loadVal_cell64 h0).symm.trans (loadVal_cell64 hc))
     subst heq
-    exact Or.inr ⟨hfv0, hBor, hFrFv, head', R', (lkNgenNextPure ng).1, h', hLiveH', hReach,
+    exact Or.inr ⟨hfv0, hFrFv, head', R', (lkNgenNextPure ng).1, h', hLiveH', hReach,
       Or.inr hNotReach, hBag, hFresh, hFv', hCore'⟩
 
 /-- **Target 21/25 (`lk_lctx_mk_ldecl_fresh`):** real compiled C0 discharge directly in
@@ -1922,7 +1930,7 @@ structure SfZeroAlgStructExt {InBound bud env oc lkenv v okV}
       TrExprCohSub InBound bud env oc lkenv lps v ⟨pref ++ Δ.entries⟩ dE) →
     TrExprS env lkenv lps Δ dE A' → InBound (uA.eval v) →
     HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx A' (.sort uA) →
-    (∀ fv H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+    (∀ fv H' m', LkHeapLeOn (sfRcReach cfg H R) H H' → BorrowStepH S H H' →
       (fv = 0#64 → ∃ ng', (ng' = ng ∨ ng' = (lkNgenNextPure ng).2) ∧
         SfAssemblyLctxCoreH cfg Ψ fvSt ng' H' R ⟨Fr.tcFr, none⟩ Δ lps k m') →
       (fv ≠ 0#64 → ∃ head head' dp fidp ngPfx,
@@ -1931,7 +1939,7 @@ structure SfZeroAlgStructExt {InBound bud env oc lkenv v okV}
         (∃ R', (cell64 (cfg.base.tc + 8#64) head' ⋆ R') m') ∧
         LkLiveObjAtH H' head' ∧
         LkLctxPushGeom H H' head head' dp fv fidp ngPfx ∧
-        BorrowStepH S H H' ∧ LkLctxScopeExtH H' S head head' ∧
+        LkLctxScopeExtH H' S head head' ∧
         LkLctxScopeExtPosH H' S head head' ∧ LkLctxPushBagSafeH H' S head head' fv ∧
         HeapReach H' (fun p => p = head') head ∧
         ¬ HeapReach H' (fun p => S p ∨ p = fv) head' ∧
@@ -1951,10 +1959,10 @@ theorem sfZeroAlg_structExt_of_fullEnv {InBound bud env oc lkenv v okV}
   mkCdeclFresh_realC0 := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hMeta hst24 hm hStuck hfpS
       hShead hbn hd hbi hlc hcoh htr hBu hAT hQ =>
     sfZeroAlg_mkCdeclFresh_ok hMeta hst24 hm hStuck hfpS hShead hbn hd hbi hlc hcoh htr hBu hAT
-      fun fv H' m' hle hOom hOk => hQ fv H' m' hle hOom fun hfv0 =>
-        let ⟨head, head', dp, _, fidp, ngPfx, _, _, hmHead', hLiveH', hG, hBor, hSc, hPos, hBag,
+      fun fv H' m' hle hBor hOom hOk => hQ fv H' m' hle hBor hOom fun hfv0 =>
+        let ⟨head, head', dp, _, fidp, ngPfx, _, _, hmHead', hLiveH', hG, hSc, hPos, hBag,
           hReach, hNotReach, hFrFv, hPush, ⟨hInv', _⟩, _⟩ := hOk hfv0
-        ⟨head, head', dp, fidp, ngPfx, hmHead', hLiveH', hG, hBor, hSc, hPos, hBag, hReach,
+        ⟨head, head', dp, fidp, ngPfx, hmHead', hLiveH', hG, hSc, hPos, hBag, hReach,
           hNotReach, hFrFv, hPush, ⟨hInv', fun _ h => by cases h⟩⟩
 
 /-- **Target 24/25 (`lk_level_is_equivalent`, `SF-E3-AlgLevel`):**
@@ -2054,7 +2062,7 @@ Wave-E3 algebraic tracks (`7` `AlgNatRec` + `11` `AlgExpr` + `5` `AlgLctx` + `2`
 2. disjoint from all `102` cyclic `lkTcFullRecMod.fns`,
 3. ALL `7 + 11 + 5 (+ mk_binding) + 2` `.Has`-discharged inside zero-shadowing
    `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` mocks!), AND
-4. backed by `SfZeroAlgStructExt` with exact `LkLctxScopeExtPosH H' S`! -/
+4. backed by `SfZeroAlgStructExt` with exact `LkLctxPushBagSafeH H' S head head' fv`! -/
 theorem sfZeroAlg_all25_certified {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) :
     (∀ f ∈ sfAlgAll25TargetFns, f ∈ lkSfFullMod.fns) ∧
@@ -2099,7 +2107,7 @@ theorem sfZeroAlg_all25_certified {InBound bud env oc lkenv v okV}
 2. disjoint from all `102` cyclic `lkTcFullRecMod.fns`,
 3. ALL `7 + 11 + 5 (+ mk_binding)` `.Has`-discharged inside zero-shadowing
    `sfFullCompiledTcEnv Ψ` (`0` `Γrem`, `0` mocks!), AND
-4. backed by `SfZeroAlgStructExt` with exact `LkLctxScopeExtPosH H' S`! -/
+4. backed by `SfZeroAlgStructExt` with exact `LkLctxPushBagSafeH H' S head head' fv`! -/
 theorem sfZeroAlg_all23_certified {InBound bud env oc lkenv v okV}
     (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv) :
     (∀ f ∈ sfAlgAll23TargetFns, f ∈ lkSfFullMod.fns) ∧
