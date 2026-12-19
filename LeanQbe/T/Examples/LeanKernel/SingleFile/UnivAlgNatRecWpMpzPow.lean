@@ -980,6 +980,21 @@ private theorem limbLenNat_mono_mp {a b : Nat} (h : a ≤ b) : limbLenNat a ≤ 
   · have hb0 : b ≠ 0 := by omega
     simp only [ha0, hb0, ↓reduceIte]; have := log2_mono_mp h; omega
 
+private theorem limbLenNat_of_liveNat_le_mp {H : LkHeapMap} {p : BitVec 64} {n : Nat}
+    (hmpz : LkHeapMpzBoundLe H) (hn : LiveNatIn H p n) : limbLenNat n ≤ lkMaxMpzLimbs := by
+  rcases hn with (⟨hle, _⟩ | ⟨_, e, ma, ms, md, ls, lc, ho, _, hpay, _, _, hpos, htop, hval⟩) |
+      ⟨_, _, _, _, hp, _⟩
+  · have h1 : limbLenNat n ≤ 1 := by
+      unfold limbLenNat; by_cases hn0 : n = 0
+      · simp [hn0]
+      · simp only [hn0, ↓reduceIte]
+        have hlt : n.log2 < 64 := (Nat.log2_lt hn0).mpr (by unfold lkMaxSmallNat at hle; omega)
+        omega
+    unfold lkMaxMpzLimbs; omega
+  · have hlen := limbLenNat_eq_of_nonzero_last hpos htop
+    rw [hval] at hlen; rw [← hlen]; exact hmpz p e ma ms md ls lc ho hpay
+  · cases hp
+
 private theorem limbLenNat_of_liveNat_mp {H : LkHeapMap} {p : BitVec 64} {n : Nat}
     (hmpz : LkHeapMpzBoundWf H) (hn : LiveNatIn H p n) : limbLenNat n < lkMaxMpzLimbs := by
   rcases hn with (⟨hle, _⟩ | ⟨_, e, ma, ms, md, ls, lc, ho, _, hpay, _, _, hpos, htop, hval⟩) |
@@ -1011,19 +1026,19 @@ public section
   fun (rt, _pool, a, b, ()) m Q _ =>
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal bVal : Nat)
       (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧ lkNatViewBoundWf b bVal vb ∧
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatPairViewMem a b va vb ⋆ R) m ∧
       ∀ p m',
         LkNatOut rt regs live rm (aVal <<< bVal) p (lkNatPairViewMem a b va vb ⋆ R) m' →
         (p ≠ 0#64 → limbLenNat (aVal <<< bVal) ≤ lkMaxMpzLimbs) →
         Q (p, ()) m'
 
-/-- View-preserving specification for `lk_nat_shr(rt, pool, a, b)`. -/
+/-- View-preserving specification for `lk_nat_shr(rt, pool, a, b)` over `lkNatViewBoundLe`. -/
 @[expose] def lkNatShrViewSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (rt, _pool, a, b, ()) m Q _ =>
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal bVal : Nat)
       (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧ lkNatViewBoundWf b bVal vb ∧
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatPairViewMem a b va vb ⋆ R) m ∧
       ∀ p m',
         LkNatOutOom rt regs live rm (aVal >>> bVal) p (lkNatPairViewMem a b va vb ⋆ R) m' →
@@ -1435,7 +1450,7 @@ theorem lk_nat_shr_view_wp (Γ : Env)
         | some tA =>
           rcases tA with ⟨msA, mdA, lsA⟩
           have h1 : aVal < 2 ^ (64 * lsA.length) := hwfA.1.2.2.2.2.2.2 ▸ limbsVal_lt_pow lsA
-          have hlenA : lsA.length < lkMaxMpzLimbs := hwfA.2
+          have hlenA : lsA.length ≤ lkMaxMpzLimbs := hwfA.2
           have hbGt := hwfB.1.1
           exact Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right Nat.two_pos
             (by unfold lkMaxMpzLimbs at hlenA; unfold lkMaxSmallNat at hbGt; omega))
@@ -1540,7 +1555,7 @@ theorem lk_nat_shr_view_wp (Γ : Env)
               let outN := lsA.length - ws.toNat
               have houtSub : (msA.setWidth 64 - ws).toNat = outN := by
                 rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hna64]; omega)), hna64]
-              have houtMax : outN < lkMaxMpzLimbs := by unfold lkMaxMpzLimbs at hlenMaxA ⊢; omega
+              have houtMax : outN ≤ lkMaxMpzLimbs := by unfold lkMaxMpzLimbs at hlenMaxA ⊢; omega
               have hshl3 : ((msA.setWidth 64 - ws) <<< (3 : BitVec 64)).toNat = outN * 8 := by
                 rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, houtSub,
                   show ((3 : BitVec 64)).toNat = 3 from rfl, Nat.shiftLeft_eq,
@@ -1610,42 +1625,46 @@ theorem lk_nat_shr_view_wp (Γ : Env)
                     by rw [htkLen]; omega, by rw [htkLen]; omega, hlcapLe, hvalOut, hm2Closed,
                     fun p m' hout => by dsimp only [wp]; exact hQ p m' (Or.inr hout)⟩
 
-/-! ## 4. Direct `LkTwoZoneExtInv` Lifts (`shl`, `shr`) -/
+/-! ## 4. Direct `LkTwoZoneExtInv` Lifts (`shl`, `shr`) over `LkHeapMpzBoundLe` -/
 
-/-- Lift `lkNatShlViewSpec` onto `LkTwoZoneExtInv` + `LkFreshMpzStep`. -/
+/-- Lift `lkNatShlViewSpec` onto `LkTwoZoneExtInv` + `LkFreshMpzStep` over inclusive
+`LkHeapMpzBoundLe H`! -/
 theorem lkAlg_natShl_twoZoneExt {rt pool a b : BitVec 64} {aVal bVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ p H' m', LkFreshMpzStep H H' p (aVal <<< bVal) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (p, ()) m') :
     lkNatShlViewSpec (rt, pool, a, b, ()) m Q X := by
   obtain ⟨regs, live, rm, va, vb, Rm, hwfA, hwfB, hmU, hPack⟩ :=
-    lkTwoZoneExt_liveNatPairView_unpack hmpz ha hb hm
+    lkTwoZoneExt_liveNatPairView_unpack_le hmpz ha hb hm
   refine ⟨regs, live, rm, aVal, bVal, va, vb, Rm, hwfA, hwfB, hmU, fun p m' hout hLenLe => ?_⟩
   obtain ⟨H', hStep, hm'⟩ := hPack (aVal <<< bVal) p m' hLenLe (Or.inr hout)
   exact hQ p H' m' hStep hm'
 
-/-- Lift `lkNatShrViewSpec` onto `LkTwoZoneExtInv` + `LkFreshMpzStep` (preserving strict
-`limbLenNat (aVal >>> bVal) < lkMaxMpzLimbs` unconditionally!). -/
+/-- Lift `lkNatShrViewSpec` onto `LkTwoZoneExtInv` + `LkFreshMpzStep` over inclusive
+`LkHeapMpzBoundLe H` (and strict `limbLenNat (aVal >>> bVal) < lkMaxMpzLimbs` whenever
+`LkHeapMpzBoundWf H` holds!). -/
 theorem lkAlg_natShr_twoZoneExt {rt pool a b : BitVec 64} {aVal bVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ p H' m', LkFreshMpzStep H H' p (aVal >>> bVal) →
-      limbLenNat (aVal >>> bVal) < lkMaxMpzLimbs →
+      (LkHeapMpzBoundWf H → limbLenNat (aVal >>> bVal) < lkMaxMpzLimbs) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (p, ()) m') :
     lkNatShrViewSpec (rt, pool, a, b, ()) m Q X := by
   obtain ⟨regs, live, rm, va, vb, Rm, hwfA, hwfB, hmU, hPack⟩ :=
-    lkTwoZoneExt_liveNatPairView_unpack hmpz ha hb hm
-  have hLimA := limbLenNat_of_liveNat_mp hmpz ha
-  have hResLt : limbLenNat (aVal >>> bVal) < lkMaxMpzLimbs :=
-    Nat.lt_of_le_of_lt (limbLenNat_mono_mp (Nat.shiftRight_le aVal bVal)) hLimA
+    lkTwoZoneExt_liveNatPairView_unpack_le hmpz ha hb hm
+  have hLimA := limbLenNat_of_liveNat_le_mp hmpz ha
+  have hResLe : limbLenNat (aVal >>> bVal) ≤ lkMaxMpzLimbs :=
+    Nat.le_trans (limbLenNat_mono_mp (Nat.shiftRight_le aVal bVal)) hLimA
   refine ⟨regs, live, rm, aVal, bVal, va, vb, Rm, hwfA, hwfB, hmU, fun p m' hout => ?_⟩
-  obtain ⟨H', hStep, hm'⟩ := hPack (aVal >>> bVal) p m' (fun _ => Nat.le_of_lt hResLt) hout
-  exact hQ p H' m' hStep hResLt hm'
+  obtain ⟨H', hStep, hm'⟩ := hPack (aVal >>> bVal) p m' (fun _ => hResLe) hout
+  exact hQ p H' m' hStep
+    (fun hSt => Nat.lt_of_le_of_lt (limbLenNat_mono_mp (Nat.shiftRight_le aVal bVal))
+      (limbLenNat_of_liveNat_mp hSt ha)) hm'
 
 end
 

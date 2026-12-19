@@ -37,15 +37,17 @@ functions (`ZERO` mocks, `ZERO` `Env.override` shadowing):
    `sfu_natLitToCtor_ok`): real compiled C0 WP unconditionally preserving STRICT `LkAlgHeapInv` /
    `SfUnifiedTcInvAt`, exact `LkRcInv` (`R` on OOM/null, `rcAdd1 R r` on fresh owned `r ≠ 0`),
    and 19-rule `IsDefEqCastB` (`r' = e'`).
-3. **`lk_nat_succ`** (`lkAlg_natSucc_alg`, `sfu_natSucc_ok`): lifts our real compiled C0
-   `lk_nat_succ_view_wp` onto `LkAlgHeapInv` (unconditional `LkAlgHeapInvLe` + strict
-   `LkAlgHeapInv` / `SfUnifiedTcInvAt` under `limbLenNat (n + 1) < lkMaxMpzLimbs`).
+3. **`lk_nat_succ`** (`lkAlgLe_natSucc_alg`, `lkAlg_natSucc_alg`, `sfuLe_natSucc_ok`,
+   `sfu_natSucc_ok`): lifts our real compiled C0 `lk_nat_succ_view_wp` onto inductive `0`-extra-hyp
+   `LkAlgHeapInvLe` / `SfUnifiedTcInvAtLe` AND strict `LkAlgHeapInv` / `SfUnifiedTcInvAt` under
+   `limbLenNat (n + 1) ≠ lkMaxMpzLimbs` (exact boundary guard; overflow forces `p = 0#64 ∧ H' = H`).
 4. **`lk_reduce_nat_binop`** (`lkReduceNatBinopLiveSpec`, `lk_reduce_nat_binop_live_wp`,
-   `sfu_reduceNatBinop_ok`): real compiled C0 WP dispatching ALL `14` kernel `Nat` operations
-   (`BEQ`, `BLE`, `ADD`, `SUB`, `MUL`, `DIV`, `MOD`, `GCD`, `POW`, `LAND`, `LOR`, `XOR`, `SHL`,
-   `SHR`) with unconditional `LkAlgHeapInvLe` and strict `LkAlgHeapInv` / `SfUnifiedTcInvAt`
-   (unconditional for all `10` non-growing ops and under `lkNatBinOpStrictOk op n1 n2` for the `4`
-   growing ops `ADD`/`MUL`/`POW`/`SHL`).
+   `lkAlgLe_reduceNatBinop_alg`, `sfuLe_reduceNatBinop_ok`, `sfu_reduceNatBinop_ok`): real compiled
+   C0 WP dispatching ALL `14` kernel `Nat` operations (`BEQ`, `BLE`, `ADD`, `SUB`, `MUL`, `DIV`,
+   `MOD`, `GCD`, `POW`, `LAND`, `LOR`, `XOR`, `SHL`, `SHR`) with unconditional `0`-extra-hyp
+   inductive `LkAlgHeapInvLe` / `SfUnifiedTcInvAtLe`, strict `LkAlgHeapInv` / `SfUnifiedTcInvAt`
+   (unconditional for all `10` non-growing ops and under `lkNatBinOpStrictOk op n1 n2` using
+   `≠ lkMaxMpzLimbs` for `ADD`/`MUL`/`POW`/`SHL`), AND explicit overflow `res = 0#64 ∧ H' = H`!
 -/
 
 set_option autoImplicit false
@@ -87,6 +89,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCtors
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCacheBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpFreshRc
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpState
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
@@ -183,6 +186,273 @@ private theorem rcAdd1_tot_eq_an (R_base R_env R : BitVec 64 → Nat) (x : BitVe
       (fun p => R_base p + rcFull R_env (rcAdd1 R x) p) := by
   funext p; unfold rcAdd1 rcFull
   by_cases h : p = x <;> simp [h] <;> omega
+
+private theorem lkInDeg_perm_an {H : LkHeapMap} {xs ys : List (BitVec 64)}
+    (hperm : xs.Perm ys) (p : BitVec 64) : lkInDeg H xs p = lkInDeg H ys p := by
+  induction hperm with
+  | nil => rfl
+  | cons _ _ ih => simp only [lkInDeg, ih]
+  | swap _ _ _ => simp only [lkInDeg]; omega
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+private theorem lkFresh_expr_no_mdata_an {H0 H : LkHeapMap}
+    (hobj : ∀ q o, H q = some o → H0 q = none → LkFreshObjWf H0 H q o) :
+    ∀ {e : LkExpr} {p : BitVec 64}, H0 p = none → LiveExprIn H p e →
+      lkMDataDepth e = 0 ∧ LkExprEmptyMData e := by
+  have hfrChild : ∀ {p c e' o}, H0 p = none → H p = some o → c ∈ o.pay.children →
+      LiveExprIn H c e' → H0 c = none := fun {p c e' o} hp ho hc he' => by
+    rcases (hobj p o ho hp).2.2.2.2.2 c hc with h0 | hsc | ⟨hnone, _⟩
+    · exact absurd h0 (UnivTcCicRuntimeWpBase.liveExprIn_heap_some he').1
+    · rw [(UnivTcCicRuntimeWpBase.liveExprIn_heap_some he').2.1] at hsc; cases hsc
+    · exact hnone
+  intro e
+  induction e with
+  | bvar _ | fvar _ | mvar _ | sort _ | const _ _ | lit _ =>
+    intro _ _ _; exact ⟨rfl, trivial⟩
+  | app f a ihf iha =>
+    intro p hp ⟨fp, ap, hc, hf, ha⟩
+    rcases hc with ⟨_, _, ⟨o, ho, _, _, hpay⟩ | ⟨_, hp0, _⟩⟩
+    · have h1 := ihf (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) hf) hf
+      have h2 := iha (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) ha) ha
+      exact ⟨rfl, ⟨h1.2, h2.2⟩⟩
+    · cases hp0
+  | lam _ t b _ iht ihb | forallE _ t b _ iht ihb =>
+    intro p hp ⟨_, tp, bp, hc, _, ht, hb⟩
+    rcases hc with ⟨_, _, ⟨o, ho, _, _, hpay⟩ | ⟨_, hp0, _⟩⟩
+    · have h1 := iht (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) ht) ht
+      have h2 := ihb (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) hb) hb
+      exact ⟨rfl, ⟨h1.2, h2.2⟩⟩
+    · cases hp0
+  | letE _ t v b _ iht ihv ihb =>
+    intro p hp ⟨_, tp, vp, bp, hc, _, ht, hv, hb⟩
+    rcases hc with ⟨_, _, ⟨o, ho, _, _, hpay⟩ | ⟨_, hp0, _⟩⟩
+    · have h1 := iht (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) ht) ht
+      have h2 := ihv (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) hv) hv
+      have h3 := ihb (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) hb) hb
+      exact ⟨rfl, ⟨h1.2, h2.2, h3.2⟩⟩
+    · cases hp0
+  | mdata _ _ =>
+    intro p hp ⟨_, _, hc, _, _⟩
+    rcases hc with ⟨_, _, ⟨o, ho, htag, _, _⟩ | ⟨_, hp0, _⟩⟩
+    · exact absurd (BitVec.eq_of_toNat_eq (by simpa using htag)) (hobj p o ho hp).2.2.1
+    · cases hp0
+  | proj _ _ _ ihe =>
+    intro p hp ⟨_, _, ep, hc, _, _, he⟩
+    rcases hc with ⟨_, _, ⟨o, ho, _, _, hpay⟩ | ⟨_, hp0, _⟩⟩
+    · have h1 := ihe (hfrChild hp ho (by rw [hpay]; simp [LkObjPayload.children]) he) he
+      exact ⟨rfl, h1.2⟩
+    · cases hp0
+
+private theorem lkFreshRcOk_to_algLe {M : Nat} {H0 H : LkHeapMap} {R0 : BitVec 64 → Nat}
+    {roots : List (BitVec 64)}
+    (hinv : LkAlgHeapInvLe M H0 R0) (hfr : LkFreshRcOk H0 H roots) :
+    LkAlgHeapInvLe M H (fun p => R0 p + roots.count p) ∧
+    (LkHeapMpzBoundWf H0 → LkAlgHeapInv M H (fun p => R0 p + roots.count p)) := by
+  obtain ⟨hwf0, hnd0, hmd0, hmpz0, hmpzLe0, hcs0, ⟨addrs0, hacc0⟩, hR0live⟩ := hinv
+  have hcsH : ∀ q o, H q = some o → LkObjCsSzWf o := lkFreshRcOk_to_csSzWf hcs0 hfr
+  obtain ⟨h0Sub, _, _, _, _, hFrObj, _, _, hRootsFr, addrs, hndA, hdomA, hFrRc⟩ := hfr
+  have hwfH : LkHeapWf H := fun p o hp => by
+    cases h0 : H0 p with
+    | some o0 => exact hwf0 p o0 h0
+    | none => exact ⟨(hFrObj p o hp h0).1, (hFrObj p o hp h0).2.1⟩
+  have hliveUp : ∀ p, LkLiveObjAtH H0 p → LkLiveObjAtH H p := fun p hp =>
+    hp.elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨o, ho⟩ =>
+      Or.inr (Or.inr ⟨o, (h0Sub p o ho).2.2⟩)
+  have hndH : LkHeapNoDanglingH H := fun p o hp c hc => by
+    cases h0 : H0 p with
+    | some o0 =>
+      have hoEq : o = o0 := Option.some.inj (hp.symm.trans (h0Sub p o0 h0).2.2)
+      subst hoEq; exact hliveUp c (hnd0 p o h0 c hc)
+    | none =>
+      rcases (hFrObj p o hp h0).2.2.2.2.2 c hc with rfl | hsc | ⟨_, oc, hoc⟩
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl hsc)
+      · exact Or.inr (Or.inr ⟨oc, hoc⟩)
+  have hmdH : ∀ q e, LiveExprIn H q e → lkMDataDepth e ≤ M ∧ LkExprEmptyMData e := fun q e he => by
+    cases h0 : H0 q with
+    | none =>
+      have ⟨hd, hem⟩ := lkFresh_expr_no_mdata_an hFrObj h0 he
+      exact ⟨by omega, hem⟩
+    | some oq =>
+      have hmono : LkHeapMonoOn (LkLiveObjAt H0) H H0 := fun r obj hr hobj => by
+        cases h0r : H0 r with
+        | some o0 =>
+          have heq := (h0Sub r o0 h0r).2.2; rw [hobj] at heq; cases heq
+          exact ⟨obj, rfl, rfl, rfl, rfl⟩
+        | none =>
+          have hw := hFrObj r obj hobj h0r
+          rcases hr with r0 | rsc | ⟨o0, ho0⟩
+          · exact absurd r0 hw.1
+          · rw [hw.2.1] at rsc; cases rsc
+          · rw [h0r] at ho0; cases ho0
+      have hcl : TwoZoneClosed H LkPersistMap.empty (LkLiveObjAt H0) := by
+        intro r s hr hedge
+        have hEdgeO : ∃ o, H r = some o ∧ s ∈ o.pay.children ∧ r ≠ 0#64 ∧
+            isTaggedScalar r = false := by
+          rcases hedge with ⟨_, objs, sc, hc, hs⟩ | ⟨elems, ha, hs⟩
+          · rcases hc with ⟨hr0, hrns, ⟨obj, hobj, _, _, hpay⟩ | ⟨_, hp, _⟩⟩
+            · exact ⟨obj, hobj, by rw [hpay]; exact hs, hr0, hrns⟩
+            · cases hp
+          · rcases ha with ⟨hr0, hrns, ⟨obj, _, hobj, _, hpay⟩ | ⟨_, _, _, hp, _⟩⟩
+            · exact ⟨obj, hobj, by rw [hpay]; exact hs, hr0, hrns⟩
+            · cases hp
+        obtain ⟨o, hHr, hsIn, hr0, hrns⟩ := hEdgeO
+        rcases hr with r0 | rsc | ⟨o0, ho0⟩
+        · exact absurd r0 hr0
+        · rw [hrns] at rsc; cases rsc
+        · have heq := (h0Sub r o0 ho0).2.2; rw [hHr] at heq; cases heq
+          exact hnd0 r o ho0 s hsIn
+      exact hmd0 q e (lkExpr_realizes_monoOn hmono hcl (Or.inr (Or.inr ⟨oq, h0⟩)) he)
+  have hmpzH : LkHeapMpzWf H := fun p o a s d ls c hp hpay => by
+    cases h0 : H0 p with
+    | some o0 =>
+      have hoEq : o = o0 := Option.some.inj (hp.symm.trans (h0Sub p o0 h0).2.2)
+      subst hoEq; exact hmpz0 p o a s d ls c h0 hpay
+    | none => exact absurd hpay ((hFrObj p o hp h0).2.2.2.1 a s d ls c)
+  have hmpzLeH : LkHeapMpzBoundLe H := fun p o a s d ls c hp hpay => by
+    cases h0 : H0 p with
+    | some o0 =>
+      have hoEq : o = o0 := Option.some.inj (hp.symm.trans (h0Sub p o0 h0).2.2)
+      subst hoEq; exact hmpzLe0 p o a s d ls c h0 hpay
+    | none => exact absurd hpay ((hFrObj p o hp h0).2.2.2.1 a s d ls c)
+  have hInDegFresh : ∀ (xs : List (BitVec 64)) (p : BitVec 64) (op : LkHeapObj),
+      (∀ x ∈ xs, ∃ o, H x = some o) → H p = some op → H0 p = none →
+      lkInDeg H xs p = lkFreshMapRefs H0 H xs p := by
+    intro xs p op hdom hp hp0
+    induction xs with
+    | nil => rfl
+    | cons a tl ih =>
+      obtain ⟨oa, hoa⟩ := hdom a List.mem_cons_self
+      simp only [lkInDeg, lkFreshMapRefs, List.map_cons, List.sum_cons, lkFreshObjRefs, hoa]
+      cases ha0 : H0 a with
+      | none =>
+        simp only [Option.isNone_none, ↓reduceIte]
+        rw [ih (fun x hx => hdom x (List.mem_cons_of_mem _ hx))]; rfl
+      | some oa0 =>
+        have hoaEq : oa = oa0 := Option.some.inj (hoa.symm.trans (h0Sub a oa0 ha0).2.2)
+        subst hoaEq
+        have hcnt0 : oa.pay.children.count p = 0 := List.count_eq_zero.mpr fun hmem => by
+          rcases hnd0 a oa ha0 p hmem with h0 | hsc | ⟨_, hop0⟩
+          · exact (hFrObj p op hp hp0).1 h0
+          · rw [(hFrObj p op hp hp0).2.1] at hsc; exact Bool.noConfusion hsc
+          · rw [hp0] at hop0; cases hop0
+        simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hcnt0, Nat.zero_add]
+        exact ih (fun x hx => hdom x (List.mem_cons_of_mem _ hx))
+  have hInDegOld : ∀ (xs : List (BitVec 64)) (p : BitVec 64) (o0 : LkHeapObj),
+      (∀ x ∈ xs, ∃ o, H x = some o) → H0 p = some o0 →
+      lkInDeg H xs p = lkInDeg H0 (xs.filter fun q => (H0 q).isSome) p := by
+    intro xs p o0 hdom hp0
+    induction xs with
+    | nil => rfl
+    | cons a tl ih =>
+      obtain ⟨oa, hoa⟩ := hdom a List.mem_cons_self
+      simp only [lkInDeg, hoa, List.filter_cons]
+      cases ha0 : H0 a with
+      | none =>
+        have hcnt0 : oa.pay.children.count p = 0 := List.count_eq_zero.mpr fun hmem => by
+          rcases (hFrObj a oa hoa ha0).2.2.2.2.2 p hmem with h0 | hsc | ⟨hnone, _⟩
+          · exact (hwf0 p o0 hp0).1 h0
+          · rw [(hwf0 p o0 hp0).2] at hsc; exact Bool.noConfusion hsc
+          · rw [hp0] at hnone; cases hnone
+        simp [Option.isSome_none, hcnt0, ih (fun x hx => hdom x (List.mem_cons_of_mem _ hx))]
+      | some oa0 =>
+        have hoaEq : oa = oa0 := Option.some.inj (hoa.symm.trans (h0Sub a oa0 ha0).2.2)
+        subst hoaEq
+        simp only [Option.isSome_some, ↓reduceIte, lkInDeg, ha0,
+          ih (fun x hx => hdom x (List.mem_cons_of_mem _ hx))]
+  have hFiltPerm : (addrs.filter fun q => (H0 q).isSome).Perm addrs0 :=
+    (List.perm_ext_iff_of_nodup (hndA.filter _) hacc0.1).mpr fun q => by
+      simp only [List.mem_filter, Option.isSome_iff_exists, ← hdomA q, ← hacc0.2.1 q]
+      exact ⟨fun ⟨_, h0⟩ => h0, fun ⟨o0, ho0⟩ => ⟨⟨o0, (h0Sub q o0 ho0).2.2⟩, ⟨o0, ho0⟩⟩⟩
+  have hLeOut : LkAlgHeapInvLe M H (fun p => R0 p + roots.count p) :=
+    ⟨hwfH, hndH, hmdH, hmpzH, hmpzLeH, hcsH, ⟨addrs, hndA, hdomA, fun p o hp => by
+      cases hp0 : H0 p with
+      | some o0 =>
+        have hoEq : o = o0 := Option.some.inj (hp.symm.trans (h0Sub p o0 hp0).2.2)
+        subst hoEq
+        have hrcCnt0 : roots.count p = 0 := List.count_eq_zero.mpr fun hmem => by
+          rcases hRootsFr p hmem with h0 | hsc | ⟨hnone, _⟩
+          · exact (hwf0 p o hp0).1 h0
+          · rw [(hwf0 p o hp0).2] at hsc; exact Bool.noConfusion hsc
+          · rw [hp0] at hnone; cases hnone
+        have hindEq : lkInDeg H addrs p = lkInDeg H0 addrs0 p :=
+          (hInDegOld addrs p o (fun x hx => (hdomA x).mpr hx) hp0).trans
+            (lkInDeg_perm_an hFiltPerm p)
+        dsimp only; rw [hindEq, hrcCnt0, Nat.add_zero]; exact hacc0.2.2 p o hp0
+      | none =>
+        have hR0z : R0 p = 0 := by
+          by_cases hz : R0 p = 0
+          · exact hz
+          · exfalso
+            rcases hR0live p (Nat.pos_of_ne_zero hz) with h0 | hsc | ⟨o0, ho0⟩
+            · exact (hFrObj p o hp hp0).1 h0
+            · rw [(hFrObj p o hp hp0).2.1] at hsc; exact Bool.noConfusion hsc
+            · rw [hp0] at ho0; cases ho0
+        have hindEq := hInDegFresh addrs p o (fun x hx => (hdomA x).mpr hx) hp hp0
+        rcases hFrRc p o hp hp0 with hsk | ⟨_, _, heq⟩
+        · exact Or.inl hsk
+        · right; dsimp only; rw [hindEq, hR0z, Nat.zero_add]
+          simp only [List.count_nil, Nat.add_zero, lkFreshMapRefs, List.map_nil, List.sum_nil]
+            at heq
+          unfold lkFreshMapRefs; omega⟩,
+     fun p hsupp => by
+      unfold rcSupp at hsupp; dsimp only at hsupp
+      by_cases h1 : 0 < R0 p
+      · exact hliveUp p (hR0live p h1)
+      · have h2 : 0 < roots.count p := by omega
+        rcases hRootsFr p (List.count_pos_iff.mp h2) with rfl | hsc | ⟨_, o, ho⟩
+        · exact Or.inl rfl
+        · exact Or.inr (Or.inl hsc)
+        · exact Or.inr (Or.inr ⟨o, ho⟩)⟩
+  refine ⟨hLeOut, fun hmpzB0 => hLeOut.to_strict fun p o a s d ls c hp hpay => ?_⟩
+  cases h0 : H0 p with
+  | some o0 =>
+    have hoEq : o = o0 := Option.some.inj (hp.symm.trans (h0Sub p o0 h0).2.2)
+    subst hoEq; exact hmpzB0 p o a s d ls c h0 hpay
+  | none => exact absurd hpay ((hFrObj p o hp h0).2.2.2.1 a s d ls c)
+
+private theorem lkAlg_mkConstStr2_nil_step_le {M : Nat} {rt l1 w1 l2 w2 : BitVec 64}
+    {H : LkHeapMap} {R : BitVec 64 → Nat} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hl1 : l1.toNat ≤ 8) (hl2 : l2.toNat ≤ 8)
+    (hExtFr : LkExtFramed ext F) (hinv : LkAlgHeapInvLe M H R)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
+    (hQ : ∀ p H' m',
+      ((p = 0#64 ∧ H ⊆_heap H' ∧ LkAlgHeapInvLe M H' R ∧
+        (LkHeapMpzBoundWf H → LkAlgHeapInv M H' R) ∧
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m') ∨
+       (p ≠ 0#64 ∧ H ⊆_heap H' ∧ H p = none ∧
+        LkAlgHeapInvLe M H' (rcAdd1 R p) ∧
+        (LkHeapMpzBoundWf H → LkAlgHeapInv M H' (rcAdd1 R p)) ∧
+        LiveExprIn H' p
+          (.const (.str (.str .anonymous (lkAsciiPackedBytes l1.toNat w1))
+            (lkAsciiPackedBytes l2.toNat w2)) []) ∧
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m')) → Q (p, ()) m') :
+    lkMkConstStr2ExtSpec (rt, l1, w1, l2, w2, 1#64, ()) m Q X := by
+  have hcs := hinv.2.2.2.2.2.1
+  have hFr0 : LkFreshRcOk H H [1#64] :=
+    lkFreshRcOk_add_scalar (s := 1#64) (Or.inr (by decide)) (lkFreshRcOk_init hm)
+  refine lkFresh_mkConstStr2_step hl1 hl2 hExtFr hcs hFr0 (us := []) rfl (fun _ h => by cases h)
+    hm fun p H' m' hres => ?_
+  rcases hres with ⟨rfl, hFr', hm'⟩ | ⟨hp0, hle', hFr', hE', _, hm'⟩
+  · obtain ⟨hLe', hSt'⟩ := lkFreshRcOk_to_algLe hinv hFr'
+    have hEqR : (fun q => R q + ([] : List (BitVec 64)).count q) = R := by funext q; simp
+    rw [hEqR] at hLe' hSt'
+    exact hQ 0#64 H' m' (Or.inl ⟨rfl, lkFreshRcOk_to_heapLe hFr', hLe', hSt', hm'⟩)
+  · obtain ⟨hLe', hSt'⟩ := lkFreshRcOk_to_algLe hinv hFr'
+    have hEqR : (fun q => R q + [p].count q) = rcAdd1 R p := by
+      funext q; unfold rcAdd1; by_cases hqp : q = p
+      · subst hqp; simp
+      · simp [hqp, Ne.symm hqp]
+    rw [hEqR] at hLe' hSt'
+    have hHpNone : H p = none := by
+      obtain ⟨_, _, _, _, _, _, _, _, hRootsFr, _⟩ := hFr'
+      rcases hRootsFr p (by simp) with h0 | hsc | ⟨hnone, _⟩
+      · exact absurd h0 hp0
+      · have hns := (UnivTcCicRuntimeWpBase.liveExprIn_heap_some hE').2.1
+        rw [hns] at hsc; cases hsc
+      · exact hnone
+    exact hQ p H' m' (Or.inr ⟨hp0, hle', hHpNone, hLe', hSt', hE', hm'⟩)
 
 private theorem sfu_repack_alg_leOn {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt H H' R R' A F Δ lps k}
@@ -443,10 +713,10 @@ theorem lk_nat_lit_to_ctor_live_wp (Γ : Env)
     · have hnPos : 0 < n := liveNatIn_ne_one_pos_an hnat hv1
       have hOne : LiveNatIn H 3#64 1 := Or.inl (Or.inl ⟨by unfold lkMaxSmallNat; decide, rfl⟩)
       sym => fsteps_nogrp; ftactic =>
-        refine wp_call_spec_an hSub (lkAlg_natSub_twoZoneExt hinv.2.2.2.2.1 hnat hOne hm
+        refine wp_call_spec_an hSub (lkAlg_natSub_twoZoneExt hinv.to_le.2.2.2.2.1 hnat hOne hm
           fun pred H1 m1 hStep1 hLim1 hm1 => ?_)
         obtain ⟨hle1, _, hSt1⟩ := lkAlgHeapInv_of_freshMpzStep hinv hStep1
-        have hinv1 := hSt1 hLim1
+        have hinv1 := hSt1 (Nat.ne_of_lt (hLim1 hinv.2.2.2.2.1))
         by_cases hp0 : pred = 0#64
         · subst hp0; rw [ite_eq_left rfl] at hinv1
           sym => fsteps; ftactic =>
@@ -573,10 +843,188 @@ theorem sfu_natLitToCtor_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
         trExprCohSub_of_noProj ⟨trivial, trivial⟩, ?_⟩, heT⟩
       exact .app (.const (by simp [lkLevelsToVLevels])) .lit
 
-/-! ## 3. `lk_nat_succ` — `LkAlgHeapInv` & `SfUnifiedTcInvAt` Lifts -/
+/-! ## 3. Inclusive-Bound `SfUnifiedTcInvAtLe` & `lk_nat_succ` Lifts -/
 
-/-- Lift compiled `lkNatSuccViewSpec` directly onto `LkAlgHeapInv`: unconditionally yields
-`LkAlgHeapInvLe`, and strict `LkAlgHeapInv` whenever `limbLenNat (n + 1) < lkMaxMpzLimbs`. -/
+/-- **Inclusive-MPZ-Bound Unified TypeChecker Invariant (`SfUnifiedTcInvAtLe`)**:
+exact mirror of `SfUnifiedTcInvAt` replacing strict `LkHeapMpzBoundWf` (`< lkMaxMpzLimbs`) with
+inductive `LkHeapMpzBoundLe` (`≤ lkMaxMpzLimbs`), so `lk_nat_succ` and all `14` ops of
+`lk_reduce_nat_binop` preserve `SfUnifiedTcInvAtLe` with **ZERO extra hypotheses**! -/
+@[expose] def SfUnifiedTcInvAtLe {InBound bud env oc lkenv v okV}
+    (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv)
+    (fvSt : SfFVarStore) (H : LkHeapMap) (Fr : SfUnifiedFrame) (Δ : VLCtx)
+    (lps : List LkName) (k : Nat) (m : Mem 64) : Prop :=
+  let R := Fr.1
+  let A := Fr.2.1
+  let F := Fr.2.2
+  LkExtFramed A F ∧
+  ∃ (dyn : SfTcDyn) (cs : SfTcCaches) (R_pin : BitVec 64 → Nat),
+    let R_loc : BitVec 64 → Nat := fun p => rcUnit dyn.head p + sfTcCachesMapRc cs p + R_pin p
+    (∀ p, cs.bufLive p = none ∨ A p = none) ∧
+    LkHeapWf H ∧ LkHeapNoDanglingH H ∧
+    (∀ p e, LiveExprIn H p e → lkMDataDepth e ≤ cfg.base.M ∧ LkExprEmptyMData e) ∧
+    LkHeapMpzWf H ∧ LkHeapMpzBoundLe H ∧
+    (∀ p o, H p = some o → LkObjCsSzWf o) ∧
+    LkRcInv H (fun p => R_loc p + rcFull cfg.R_env R p) ∧
+    (∀ p, rcSupp (fun q => R_loc q + rcFull cfg.R_env R q) p → LkLiveObjAtH H p) ∧
+    SfUnifiedCachesWf InBound bud env oc lkenv lps v fvSt H R_pin cs ∧
+    dyn.fl.toNat ≤ k ∧
+    SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt Δ ∧
+    VLCtx.FVarsNodup Δ.entries ∧
+    LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H dyn.head Δ.entries ∧
+    LiveLpsIn H dyn.lpP lps ∧
+    (dyn.lpP = 1#64 ∨ HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q)) dyn.lpP) ∧
+    (LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+     lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
+       cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
+       dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
+     cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+     cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+     cs.mem cfg.base.st ⋆
+     cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+     lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+     SfUnifiedHooksMem cfg Ψ ⋆ F) m
+
+/-- Existentialized `fvSt` wrapper for `SfUnifiedTcInvAtLe` matching `WhnfCastBLowerExtH`. -/
+@[expose] def SfUnifiedTcInvHLe {InBound bud env oc lkenv v okV}
+    (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV) (Ψ : CodeSpecEnv)
+    (H : LkHeapMap) (Fr : SfUnifiedFrame) (Δ : VLCtx) (lps : List LkName)
+    (k : Nat) (m : Mem 64) : Prop :=
+  ∃ fvSt, SfUnifiedTcInvAtLe cfg Ψ fvSt H Fr Δ lps k m
+
+/-- Any strict `SfUnifiedTcInvAt` state immediately inhabits inclusive `SfUnifiedTcInvAtLe`. -/
+theorem SfUnifiedTcInvAt.to_le {InBound bud env oc lkenv v okV cfg Ψ fvSt H Fr Δ lps k m}
+    (h : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H Fr Δ lps k m) :
+    SfUnifiedTcInvAtLe cfg Ψ fvSt H Fr Δ lps k m := by
+  rcases h with ⟨hFr, dyn, cs, R_pin, hdisj, hwf, hnd, htc, hmpz, hmpzB, hcs0, hrc, hRlive,
+    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+  exact ⟨hFr, dyn, cs, R_pin, hdisj, hwf, hnd, htc.2.2, hmpz,
+    fun p o a s d ls c hp hpay => Nat.le_of_lt (hmpzB p o a s d ls c hp hpay),
+    hcs0, hrc, hRlive, hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+
+/-- Upgrade `SfUnifiedTcInvAtLe` back to strict `SfUnifiedTcInvAt` under `LkHeapMpzBoundWf H`. -/
+theorem SfUnifiedTcInvAtLe.to_strict {InBound bud env oc lkenv v okV cfg Ψ fvSt H Fr Δ lps k m}
+    (h : SfUnifiedTcInvAtLe (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H Fr Δ lps k m)
+    (hmpzB : LkHeapMpzBoundWf H) :
+    SfUnifiedTcInvAt cfg Ψ fvSt H Fr Δ lps k m := by
+  rcases h with ⟨hFr, dyn, cs, R_pin, hdisj, hwf, hnd, hmd, hmpz, _, hcs0, hrc, hRlive,
+    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+  exact ⟨hFr, dyn, cs, R_pin, hdisj, hwf, hnd, ⟨hmpzB, hnd, hmd⟩, hmpz, hmpzB,
+    hcs0, hrc, hRlive, hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+
+theorem SfUnifiedTcInvAtLe.to_liveHeapInv {InBound bud env oc lkenv v okV cfg Ψ fvSt H Fr Δ lps k m}
+    (h : SfUnifiedTcInvAtLe (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H Fr Δ lps k m) :
+    LkLiveHeapInv cfg.base.rt H m := by
+  rcases h with ⟨_, dyn, cs, R_pin, _, _, _, _, _, _, hcs0, _, _, _, _, _, _, _, _, _, hm⟩
+  exact lkTwoZoneExt_to_liveHeapInv (by fperm hm) hcs0
+
+private theorem sfuLe_repack_alg_leOn {InBound bud env oc lkenv v okV}
+    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ fvSt H H' R R' A F Δ lps k}
+    {dyn : SfTcDyn} {cs : SfTcCaches} {R_pin : BitVec 64 → Nat} {m' : Mem 64}
+    (hFr : LkExtFramed A F) (hdisjA : ∀ p, cs.bufLive p = none ∨ A p = none)
+    (hndH : LkHeapNoDanglingH H)
+    (hRlive : ∀ p, rcSupp (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q) +
+      rcFull cfg.R_env R q) p → LkLiveObjAtH H p)
+    (hcs : SfUnifiedCachesWf InBound bud env oc lkenv lps v fvSt H R_pin cs)
+    (hfl : dyn.fl.toNat ≤ k)
+    (hcompat : SfCtxCompatCastB InBound bud env oc lkenv lps v fvSt Δ)
+    (hndV : VLCtx.FVarsNodup Δ.entries)
+    (hch : LiveVLCtxChainWfCastB InBound bud env oc lkenv lps v H dyn.head Δ.entries)
+    (hlp : LiveLpsIn H dyn.lpP lps)
+    (hrlp : dyn.lpP = 1#64 ∨ HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q)) dyn.lpP)
+    (hleTot : LkHeapLeOn
+      (HeapReach H (rcSupp (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q) +
+        rcFull cfg.R_env R q))) H H')
+    (hAlg' : LkAlgHeapInvLe cfg.base.M H'
+      (fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q) + rcFull cfg.R_env R' q))
+    (hm' : (LkTwoZoneExtInv cfg.base.rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+      lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool cfg.base.defSafety
+        dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
+        cfg.base.hooks cfg.base.natMax ⋆
+      cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+      cs.mem cfg.base.st ⋆
+      cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+      lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+      SfUnifiedHooksMem cfg Ψ ⋆ F) m') :
+    LkHeapLeOn (sfRcReach cfg H R) H H' ∧
+      SfUnifiedTcInvAtLe cfg Ψ fvSt H' (R', A, F) Δ lps k m' := by
+  let R_tot : BitVec 64 → Nat :=
+    fun q => (rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q) + rcFull cfg.R_env R q
+  obtain ⟨hwf', hnd', hmd', hmpz', hmpzLe', hcs0', hrc', hRlive'⟩ := hAlg'
+  have hleRc : LkHeapLeOn (sfRcReach cfg H R) H H' :=
+    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
+      unfold rcSupp at hq ⊢; dsimp only [R_tot]; omega) hleTot
+  have hleCs : LkHeapLeOn (HeapReach H (rcSupp (fun q => sfTcCachesMapRc cs q + R_pin q))) H H' :=
+    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
+      unfold rcSupp at hq ⊢; dsimp only [R_tot] at hq ⊢; omega) hleTot
+  have hcs' := sfUnifiedCachesWf_mono_on hndH
+    (fun q hq => hRlive q (by unfold rcSupp at hq ⊢; dsimp only [R_tot] at hq ⊢; omega)) hleCs hcs
+  have hheadR : HeapReach H (rcSupp R_tot) dyn.head :=
+    TwoZoneReach.root (by
+      unfold rcSupp; dsimp only [R_tot]; unfold rcUnit; rw [ite_eq_left rfl]; omega)
+  have hch' := liveVLCtxChainWfCastB_mono_on hleTot (heapClosed_reach H _) hheadR hch
+  have hlePinEnv : LkHeapLeOn (HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q))) H H' :=
+    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
+      unfold rcSupp at hq ⊢; dsimp only [R_tot] at hq ⊢; unfold rcFull; omega) hleTot
+  have hfpPinEnv : LiveFootprint H (HeapReach H (rcSupp (fun q => R_pin q + cfg.R_env q))) :=
+    liveFootprint_reach hndH fun q hq =>
+      hRlive q (by unfold rcSupp at hq ⊢; dsimp only [R_tot] at hq ⊢; unfold rcFull; omega)
+  have hlp' : LiveLpsIn H' dyn.lpP lps := by
+    rcases hrlp with h1 | hhr
+    · cases lps with
+      | nil => exact hlp
+      | cons _ _ => rcases hlp with ⟨_, _, hc, _, _⟩; rw [h1] at hc; exact absurd hc.2.1 (by decide)
+    · exact liveLpsIn_mono_on hlePinEnv (heapClosed_reach H _) hhr hlp
+  have hrlp' :
+      dyn.lpP = 1#64 ∨ HeapReach H' (rcSupp (fun q => R_pin q + cfg.R_env q)) dyn.lpP :=
+    hrlp.imp id fun hhr =>
+      heapReach_of_heapLeOn hfpPinEnv hlePinEnv (fun _ hp => TwoZoneReach.root hp) dyn.lpP hhr
+  have hleEnv : LkHeapLeOn (HeapReach H (rcSupp cfg.R_env)) H H' :=
+    LkHeapLeOn.anti (heapReach_mono_root fun q hq => by
+      unfold rcSupp at hq ⊢; dsimp only [R_tot] at hq ⊢; unfold rcFull; omega) hleTot
+  have hmEnv : (lkEnvLiveMemVerCov H' cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+      (LkTwoZoneExtInv cfg.base.rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+       lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
+         cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1
+         dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
+       cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+       cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+       cs.mem cfg.base.st ⋆
+       cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+       SfUnifiedHooksMem cfg Ψ ⋆ F)) m' :=
+    sep_mono (fun _ hx => lkEnvLiveMemVerCov_mono_on hndH
+      (fun p hp => hRlive p (by
+        unfold rcSupp at hp ⊢; dsimp only [R_tot] at hp ⊢; unfold rcFull; omega))
+      hleEnv hx) (by fperm hm')
+  exact ⟨hleRc, ⟨hFr, dyn, cs, R_pin, hdisjA, hwf', hnd', hmd', hmpz', hmpzLe',
+    hcs0', hrc', hRlive', hcs', hfl, hcompat, hndV, hch', hlp', hrlp', by fperm hmEnv⟩⟩
+
+/-- **Unconditional `0`-extra-hypothesis inductive `LkAlgHeapInvLe` lift** of compiled
+`lkNatSuccViewSpec` (both input AND output are `LkAlgHeapInvLe`, plus exact small-Nat box
+equality and strict `LkAlgHeapInv` whenever `limbLenNat (n + 1) ≠ lkMaxMpzLimbs`)! -/
+theorem lkAlgLe_natSucc_alg {M : Nat} {rt pool a : BitVec 64} {n : Nat}
+    {H : LkHeapMap} {R : BitVec 64 → Nat} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hinv : LkAlgHeapInvLe M H R) (ha : LiveNatIn H a n)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
+    (hQ : ∀ p H' m', H ⊆_heap H' →
+      LkAlgHeapInvLe M H' (if p = 0#64 then R else rcAdd1 R p) →
+      (LkHeapMpzBoundWf H → limbLenNat (n + 1) ≠ lkMaxMpzLimbs →
+        LkAlgHeapInv M H' (if p = 0#64 then R else rcAdd1 R p)) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
+      (p ≠ 0#64 → LiveNatIn H' p (n + 1) ∧ (H p = none ∨ isTaggedScalar p = true)) →
+      (n + 1 ≤ lkMaxSmallNat → p = lkBox (BitVec.ofNat 64 (n + 1))) →
+      Q (p, ()) m') :
+    lkNatSuccViewSpec (rt, pool, a, ()) m Q X :=
+  lkAlg_natSucc_twoZoneExt hinv.2.2.2.2.1 ha hm fun p H' m' hStep hSmall hm' =>
+    let ⟨hle, hLe, hSt⟩ := lkAlgHeapInvLe_of_freshMpzStep hinv hStep
+    hQ p H' m' hle hLe hSt hm' hStep.2 hSmall
+
+/-- Strict `LkAlgHeapInv` specialization of `lkAlgLe_natSucc_alg`: unconditionally yields
+`LkAlgHeapInvLe`, and strict `LkAlgHeapInv` whenever `limbLenNat (n + 1) ≠ lkMaxMpzLimbs`. -/
 theorem lkAlg_natSucc_alg {M : Nat} {rt pool a : BitVec 64} {n : Nat}
     {H : LkHeapMap} {R : BitVec 64 → Nat} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -584,27 +1032,70 @@ theorem lkAlg_natSucc_alg {M : Nat} {rt pool a : BitVec 64} {n : Nat}
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ p H' m', H ⊆_heap H' →
       LkAlgHeapInvLe M H' (if p = 0#64 then R else rcAdd1 R p) →
-      (limbLenNat (n + 1) < lkMaxMpzLimbs →
+      (limbLenNat (n + 1) ≠ lkMaxMpzLimbs →
         LkAlgHeapInv M H' (if p = 0#64 then R else rcAdd1 R p)) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
       (p ≠ 0#64 → LiveNatIn H' p (n + 1) ∧ (H p = none ∨ isTaggedScalar p = true)) →
+      (n + 1 ≤ lkMaxSmallNat → p = lkBox (BitVec.ofNat 64 (n + 1))) →
       Q (p, ()) m') :
     lkNatSuccViewSpec (rt, pool, a, ()) m Q X :=
-  lkAlg_natSucc_twoZoneExt hinv.2.2.2.2.1 ha hm fun p H' m' hStep hm' =>
-    let ⟨hle, hLe, hSt⟩ := lkAlgHeapInv_of_freshMpzStep hinv hStep
-    hQ p H' m' hle hLe hSt hm' hStep.2
+  lkAlgLe_natSucc_alg hinv.to_le ha hm fun p H' m' hle hLe hSt hm' hp hSmall =>
+    hQ p H' m' hle hLe (hSt hinv.2.2.2.2.1) hm' hp hSmall
+
+/-- **Unconditional `0`-extra-hypothesis `SfUnifiedTcInvAtLe` discharge** of
+`WhnfCastBLowerExtH.natSucc_ok` from real compiled `lk_nat_succ` (ZERO `hLim` guard!). -/
+theorem sfuLe_natSucc_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
+    {fvSt H R A F Δ lps k a n m} {Q : Post [i64]}
+    (hNatSucc : Γ.Has "lk_nat_succ" lkNatSuccViewSpec)
+    (hm : SfUnifiedTcInvAtLe (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
+    (ha : LiveNatIn H a n)
+    (hQ : ∀ p H' m', H ⊆_heap H' →
+      SfUnifiedTcInvAtLe cfg Ψ fvSt H' (if p = 0#64 then R else rcAdd1 R p, A, F) Δ lps k m' →
+      (p ≠ 0#64 → LiveNatIn H' p (n + 1) ∧ (H p = none ∨ isTaggedScalar p = true)) →
+      (n + 1 ≤ lkMaxSmallNat → p = lkBox (BitVec.ofNat 64 (n + 1))) →
+      Q (p, ()) m') :
+    Γ "lk_nat_succ" [i64, i64, i64] [i64] (cfg.base.rt, cfg.base.pool, a, ()) m Q
+      (fun _ _ _ _ => False) := by
+  rcases hm with ⟨hFr, dyn, cs, R_pin, hdisjA, hwfH, hndH, hmdH, hmpz, hmpzLe, hcs0, hrc, hRlive,
+    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+  let R_base : BitVec 64 → Nat := fun q => rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q
+  let R_tot : BitVec 64 → Nat := fun q => R_base q + rcFull cfg.R_env R q
+  let Frest : Mem 64 → Prop :=
+    (lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool cfg.base.defSafety
+      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
+      cfg.base.hooks cfg.base.natMax ⋆
+     cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+     cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+     cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+     lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+     SfUnifiedHooksMem cfg Ψ) ⋆ cs.mem cfg.base.st ⋆ F
+  have hAlg0 : LkAlgHeapInvLe cfg.base.M H R_tot :=
+    ⟨hwfH, hndH, hmdH, hmpz, hmpzLe, hcs0, hrc, hRlive⟩
+  apply hNatSucc
+  refine lkAlgLe_natSucc_alg (F := Frest) hAlg0 ha (by dsimp only [Frest]; fperm hmem)
+    fun p H' m' hle hLe _ hm' hp hSmall => ?_
+  have hAlgR' : LkAlgHeapInvLe cfg.base.M H'
+      (fun q => R_base q + rcFull cfg.R_env (if p = 0#64 then R else rcAdd1 R p) q) := by
+    by_cases hp0 : p = 0#64
+    · rw [ite_eq_left hp0] at hLe ⊢; exact hLe
+    · rw [ite_eq_right hp0] at hLe ⊢; rwa [rcAdd1_tot_eq_an] at hLe
+  obtain ⟨_, hm'Inv⟩ := sfuLe_repack_alg_leOn hFr hdisjA hndH hRlive hcs hfl hcompat hndV hch
+    hlp hrlp (LkHeapLe.to_on hle) hAlgR' (by dsimp only [Frest] at hm'; fperm hm')
+  exact hQ p H' m' hle hm'Inv hp hSmall
 
 /-- `SfUnifiedTcInvAt` discharge of `WhnfCastBLowerExtH.natSucc_ok` from real compiled
-`lk_nat_succ` (under the exact strict limb guard `limbLenNat (n + 1) < lkMaxMpzLimbs`)! -/
+`lk_nat_succ` (under the exact boundary guard `limbLenNat (n + 1) ≠ lkMaxMpzLimbs`)! -/
 theorem sfu_natSucc_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     {fvSt H R A F Δ lps k a n m} {Q : Post [i64]}
     (hNatSucc : Γ.Has "lk_nat_succ" lkNatSuccViewSpec)
     (hm : SfUnifiedTcInvAt (InBound := InBound) (bud := bud) (env := env) (oc := oc)
       (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
-    (ha : LiveNatIn H a n) (hLim : limbLenNat (n + 1) < lkMaxMpzLimbs)
+    (ha : LiveNatIn H a n) (hLim : limbLenNat (n + 1) ≠ lkMaxMpzLimbs)
     (hQ : ∀ p H' m', H ⊆_heap H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H' (if p = 0#64 then R else rcAdd1 R p, A, F) Δ lps k m' →
       (p ≠ 0#64 → LiveNatIn H' p (n + 1) ∧ (H p = none ∨ isTaggedScalar p = true)) →
+      (n + 1 ≤ lkMaxSmallNat → p = lkBox (BitVec.ofNat 64 (n + 1))) →
       Q (p, ()) m') :
     Γ "lk_nat_succ" [i64, i64, i64] [i64] (cfg.base.rt, cfg.base.pool, a, ()) m Q
       (fun _ _ _ _ => False) := by
@@ -625,7 +1116,7 @@ theorem sfu_natSucc_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     ⟨hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive⟩
   apply hNatSucc
   refine lkAlg_natSucc_alg (F := Frest) hAlg0 ha (by dsimp only [Frest]; fperm hmem)
-    fun p H' m' hle _ hSt hm' hp => ?_
+    fun p H' m' hle _ hSt hm' hp hSmall => ?_
   have hAlg' := hSt hLim
   have hAlgR' : LkAlgHeapInv cfg.base.M H'
       (fun q => R_base q + rcFull cfg.R_env (if p = 0#64 then R else rcAdd1 R p) q) := by
@@ -634,33 +1125,37 @@ theorem sfu_natSucc_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     · rw [ite_eq_right hp0] at hAlg' ⊢; rwa [rcAdd1_tot_eq_an] at hAlg'
   obtain ⟨_, hm'Inv⟩ := sfu_repack_alg_leOn hFr hdisjA hndH hRlive hcs hfl hcompat hndV hch
     hlp hrlp (LkHeapLe.to_on hle) hAlgR' (by dsimp only [Frest] at hm'; fperm hm')
-  exact hQ p H' m' hle hm'Inv hp
+  exact hQ p H' m' hle hm'Inv hp hSmall
 
-/-! ## 4. `lk_reduce_nat_binop` — Real Compiled C0 WP (All 14 Ops) & `SfUnifiedTcInvAt` Lift -/
+/-! ## 4. `lk_reduce_nat_binop` — Real Compiled C0 WP (All 14 Ops) & `SfUnifiedTcInvAt` Lifts -/
 
 /-- Exact limb-length condition for preserving strict `< lkMaxMpzLimbs` across
 `lk_reduce_nat_binop`: trivially `True` for all `10` non-growing ops (`SUB`, `DIV`, `MOD`, `GCD`,
-`BEQ`, `BLE`, `LAND`, `LOR`, `XOR`, `SHR`) and invalid ops; requires
-`limbLenNat (lkNatBinOpEval op n1 n2) < lkMaxMpzLimbs` only for the `4` growing ops
-(`ADD`, `MUL`, `POW`, `SHL`). -/
+`BEQ`, `BLE`, `LAND`, `LOR`, `XOR`, `SHR`), invalid ops, AND all overflow inputs
+(`limbLenNat res > lkMaxMpzLimbs`, where C0 returns `0#64` and `H' = H`); excludes ONLY the exact
+boundary `limbLenNat res = lkMaxMpzLimbs` for the `4` growing ops (`ADD`, `MUL`, `POW`, `SHL`). -/
 @[expose] def lkNatBinOpStrictOk (op : BitVec 32) (n1 n2 : Nat) : Prop :=
   (op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) →
-    limbLenNat (lkNatBinOpEval op n1 n2) < lkMaxMpzLimbs
+    limbLenNat (lkNatBinOpEval op n1 n2) ≠ lkMaxMpzLimbs
 
-/-- Exact `LkTwoZoneExtInv` + `LkAlgHeapInv` specification for compiled
-`lk_reduce_nat_binop(rt, pool, op, na, nb)` (`Env/WhnfLit.lean:596`) covering all `14` ops! -/
+/-- Exact `LkTwoZoneExtInv` + inductive `LkAlgHeapInvLe` specification for compiled
+`lk_reduce_nat_binop(rt, pool, op, na, nb)` (`Env/WhnfLit.lean:596`) covering all `14` ops!
+Preserves `LkAlgHeapInvLe` unconditionally (`0` extra hypotheses), strict `LkAlgHeapInv` under
+`LkHeapMpzBoundWf H → lkNatBinOpStrictOk op n1 n2`, and proves `res = 0#64 ∧ H' = H` on overflow! -/
 @[expose] def lkReduceNatBinopLiveSpec : Spec [i64, i64, i32, i64, i64] [i64] :=
   fun (rt, _pool, op, v1, v2, ()) m Q _ =>
     ∃ (M : Nat) (H : LkHeapMap) (R : BitVec 64 → Nat) (n1 n2 : Nat)
       (ext : AllocMap) (F : Mem 64 → Prop),
-      LkExtFramed ext F ∧ LkAlgHeapInv M H R ∧ LiveNatIn H v1 n1 ∧ LiveNatIn H v2 n2 ∧
+      LkExtFramed ext F ∧ LkAlgHeapInvLe M H R ∧ LiveNatIn H v1 n1 ∧ LiveNatIn H v2 n2 ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
       ∀ (res : BitVec 64) (H' : LkHeapMap) (m' : Mem 64),
         LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
         LkAlgHeapInvLe M H' (if res = 0#64 then R else rcAdd1 R res) →
-        (lkNatBinOpStrictOk op n1 n2 →
+        (LkHeapMpzBoundWf H → lkNatBinOpStrictOk op n1 n2 →
           LkAlgHeapInv M H' (if res = 0#64 then R else rcAdd1 R res)) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
+        ((op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) →
+          lkMaxMpzLimbs < limbLenNat (lkNatBinOpEval op n1 n2) → res = 0#64 ∧ H' = H) →
         (res ≠ 0#64 → H ⊆_heap H' ∧ H res = none ∧
           ((op = 2#32 ∨ op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨
             op = 8#32 ∨ op = 11#32 ∨ op = 12#32 ∨ op = 13#32 ∨ op = 14#32 ∨ op = 15#32) →
@@ -677,12 +1172,13 @@ theorem lkReduceNatBinopLiveSpec_mono : SpecMono lkReduceNatBinopLiveSpec := by
   rintro ⟨rt, pool, op, v1, v2, ⟨⟩⟩ m Q1 Q2 _ _
     ⟨M, H, R, n1, n2, ext, F, hFr, hinv, hv1, hv2, hm, hQ⟩ himp
   exact ⟨M, H, R, n1, n2, ext, F, hFr, hinv, hv1, hv2, hm,
-    fun res H' m' hle hLe hSt hm' hr => himp _ _ (hQ res H' m' hle hLe hSt hm' hr)⟩
+    fun res H' m' hle hLe hSt hm' hOv hr => himp _ _ (hQ res H' m' hle hLe hSt hm' hOv hr)⟩
 
-/-- Real compiled C0 WP for `lk_reduce_nat_binop.body` (`0` mocks, `0` shadowing, all `14` ops!). -/
+/-- Real compiled C0 WP for `lk_reduce_nat_binop.body` (`0` mocks, `0` shadowing, all `14` ops,
+inductively closed on `LkAlgHeapInvLe` with `0` extra hypotheses)! -/
 theorem lk_reduce_nat_binop_live_wp (Γ : Env)
-    (hBeq : Γ.Has "lk_nat_beq" lkNatBeqSpec)
-    (hBle : Γ.Has "lk_nat_ble" lkNatBleSpec)
+    (hBeq : Γ.Has "lk_nat_beq" lkNatBeqViewSpec)
+    (hBle : Γ.Has "lk_nat_ble" lkNatBleViewSpec)
     (hNil : Γ.Has "lk_list_nil" lkListNilSpec)
     (hMkC2 : Γ.Has "lk_mk_const_str2" lkMkConstStr2ExtSpec)
     (hAdd : Γ.Has "lk_nat_add" lkNatAddViewSpec)
@@ -704,9 +1200,12 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
   dsimp [lk_reduce_nat_binop]; rintro ⟨rt, pool, op, v1, v2, ⟨⟩⟩ m Q X
     ⟨M, H, R, n1, n2, ext, F, hExtFr, hinv, hv1, hv2, hm, hQ⟩
   unfold Func.wp lk_reduce_nat_binop_body
-  have hmpzB : LkHeapMpzBoundWf H := hinv.2.2.2.2.1
+  have hmpzLe : LkHeapMpzBoundLe H := hinv.2.2.2.2.1
   by_cases hpred : op = 9#32 ∨ op = 10#32
-  · obtain ⟨Rro, hmRo⟩ := lkTwoZoneExt_liveNatPair_readOnly hmpzB hv1 hv2 hm
+  · have hNotGr : ¬ (op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) := fun h => by
+      rcases hpred with rfl | rfl <;> rcases h with h | h | h | h <;> cases h
+    obtain ⟨va, vb, Rro, hwfA, hwfB, hmRo⟩ :=
+      lkTwoZoneExt_liveNatPairView_readOnly_le hmpzLe hv1 hv2 hm
     refine wp_join_group (fun _ mJ => mJ = m) (fun _ _ mJ hmJ => ?_) (fun J hJ => ?_)
     · subst mJ
       refine wp_join_group
@@ -718,17 +1217,20 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
         · have hpt : lkNatPredEval op n1 n2 = true := hbIff.mp hb0
           sym => fsteps_nogrp; ftactic =>
             refine wp_call_spec_an hNil ?_; dsimp only [vals, Arg.val, lkListNilSpec]
-            refine wp_call_spec_an hMkC2 (lkAlg_mkConstStr2_nil_step (by decide) (by decide)
+            refine wp_call_spec_an hMkC2 (lkAlg_mkConstStr2_nil_step_le (by decide) (by decide)
               hExtFr hinv hm fun res H1 m1 hres => ?_)
-            rcases hres with ⟨rfl, hle1, hinv1, hm1⟩ | ⟨hr0, hle1, hnone1, hinv1, hE1, hm1⟩
+            rcases hres with ⟨rfl, hle1, hLe1, hSt1, hm1⟩ |
+                ⟨hr0, hle1, hnone1, hLe1, hSt1, hE1, hm1⟩
             · exact hQ 0#64 H1 m1 (LkHeapLe.to_on hle1)
-                (by rw [ite_eq_left rfl]; exact hinv1.to_le)
-                (fun _ => by rw [ite_eq_left rfl]; exact hinv1) hm1 fun h => absurd rfl h
+                (by rw [ite_eq_left rfl]; exact hLe1)
+                (fun hB _ => by rw [ite_eq_left rfl]; exact hSt1 hB) hm1
+                (fun hgr => absurd hgr hNotGr) fun h => absurd rfl h
             · have hE1' : LiveExprIn H1 res (.const (lkStrName2 "Bool" "true") []) :=
                 lkExpr_const_boolTrue_eq ▸ hE1
               exact hQ res H1 m1 (LkHeapLe.to_on hle1)
-                (by rw [ite_eq_right hr0]; exact hinv1.to_le)
-                (fun _ => by rw [ite_eq_right hr0]; exact hinv1) hm1 fun _ =>
+                (by rw [ite_eq_right hr0]; exact hLe1)
+                (fun hB _ => by rw [ite_eq_right hr0]; exact hSt1 hB) hm1
+                (fun hgr => absurd hgr hNotGr) fun _ =>
                   ⟨hle1, hnone1,
                    (fun h => by
                      rcases hpred with rfl | rfl <;>
@@ -742,17 +1244,20 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
           subst hbEq0
           sym => fsteps_nogrp; ftactic =>
             refine wp_call_spec_an hNil ?_; dsimp only [vals, Arg.val, lkListNilSpec]
-            refine wp_call_spec_an hMkC2 (lkAlg_mkConstStr2_nil_step (by decide) (by decide)
+            refine wp_call_spec_an hMkC2 (lkAlg_mkConstStr2_nil_step_le (by decide) (by decide)
               hExtFr hinv hm fun res H1 m1 hres => ?_)
-            rcases hres with ⟨rfl, hle1, hinv1, hm1⟩ | ⟨hr0, hle1, hnone1, hinv1, hE1, hm1⟩
+            rcases hres with ⟨rfl, hle1, hLe1, hSt1, hm1⟩ |
+                ⟨hr0, hle1, hnone1, hLe1, hSt1, hE1, hm1⟩
             · exact hQ 0#64 H1 m1 (LkHeapLe.to_on hle1)
-                (by rw [ite_eq_left rfl]; exact hinv1.to_le)
-                (fun _ => by rw [ite_eq_left rfl]; exact hinv1) hm1 fun h => absurd rfl h
+                (by rw [ite_eq_left rfl]; exact hLe1)
+                (fun hB _ => by rw [ite_eq_left rfl]; exact hSt1 hB) hm1
+                (fun hgr => absurd hgr hNotGr) fun h => absurd rfl h
             · have hE1' : LiveExprIn H1 res (.const (lkStrName2 "Bool" "false") []) :=
                 lkExpr_const_boolFalse_eq ▸ hE1
               exact hQ res H1 m1 (LkHeapLe.to_on hle1)
-                (by rw [ite_eq_right hr0]; exact hinv1.to_le)
-                (fun _ => by rw [ite_eq_right hr0]; exact hinv1) hm1 fun _ =>
+                (by rw [ite_eq_right hr0]; exact hLe1)
+                (fun hB _ => by rw [ite_eq_right hr0]; exact hSt1 hB) hm1
+                (fun hgr => absurd hgr hNotGr) fun _ =>
                   ⟨hle1, hnone1,
                    (fun h => by
                      rcases hpred with rfl | rfl <;>
@@ -760,12 +1265,12 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
                    fun _ => by rw [hpf]; exact hE1'⟩
       · rcases hpred with rfl | rfl
         · sym => fsteps_nogrp; ftactic =>
-            refine wp_call_spec_an hBeq ⟨n1, n2, Rro, hmRo, ?_⟩
+            refine wp_call_spec_an hBeq ⟨n1, n2, va, vb, Rro, hwfA, hwfB, hmRo, ?_⟩
             sym => fsteps; ftactic =>
               refine ⟨rfl, ?_⟩; dsimp only [lkNatPredEval]; simp only [↓reduceIte]
               by_cases heq : n1 = n2 <;> simp [heq]
         · sym => fsteps_nogrp; ftactic =>
-            refine wp_call_spec_an hBle ⟨n1, n2, Rro, hmRo, ?_⟩
+            refine wp_call_spec_an hBle ⟨n1, n2, va, vb, Rro, hwfA, hwfB, hmRo, ?_⟩
             sym => fsteps; ftactic =>
               refine ⟨rfl, ?_⟩; dsimp only [lkNatPredEval]
               simp only [show (10#32 : BitVec 32) ≠ 9#32 by decide, ↓reduceIte]
@@ -776,25 +1281,31 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
     let PBin : Tup Val [i64] → Mem 64 → Prop := fun p m1 =>
       ∃ H1, LkFreshMpzStep H H1 p.1 (lkNatBinOpEval op n1 n2) ∧
         (¬ (op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) →
-          limbLenNat (lkNatBinOpEval op n1 n2) < lkMaxMpzLimbs) ∧
+          LkHeapMpzBoundWf H → limbLenNat (lkNatBinOpEval op n1 n2) < lkMaxMpzLimbs) ∧
         (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆ F) m1
     refine wp_join_group (fun _ _ => False) (fun _ _ _ hf => False.elim hf) fun _ _ => ?_
     sym => fsteps_nogrp; ftactic =>
       refine wp_join_group PBin (fun _ ⟨r, ⟨⟩⟩ m1 ⟨H1, hStep1, hNonGr, hm1⟩ => ?_)
         (fun J0 hJ0 => ?_)
       · dsimp only at hStep1 hNonGr hm1
-        obtain ⟨hle1, hLe1, hSt1⟩ := lkAlgHeapInv_of_freshMpzStep hinv hStep1
-        have hStrict1 : lkNatBinOpStrictOk op n1 n2 →
-            LkAlgHeapInv M H1 (if r = 0#64 then R else rcAdd1 R r) := fun hOk => by
+        obtain ⟨hle1, hLe1, hSt1⟩ := lkAlgHeapInvLe_of_freshMpzStep hinv hStep1
+        have hStrict1 : LkHeapMpzBoundWf H → lkNatBinOpStrictOk op n1 n2 →
+            LkAlgHeapInv M H1 (if r = 0#64 then R else rcAdd1 R r) := fun hB hOk => by
           by_cases hgr : op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32
-          · exact hSt1 (hOk hgr)
-          · exact hSt1 (hNonGr hgr)
+          · exact hSt1 hB (hOk hgr)
+          · exact hSt1 hB (Nat.ne_of_lt (hNonGr hgr hB))
         by_cases hr0 : r = 0#64
         · subst hr0; rw [ite_eq_left rfl] at hLe1 hStrict1
           sym => fsteps; ftactic =>
             exact hQ 0#64 H1 m1 (LkHeapLe.to_on hle1) (by rw [ite_eq_left rfl]; exact hLe1)
-              (fun hOk => by rw [ite_eq_left rfl]; exact hStrict1 hOk) hm1 fun h => absurd rfl h
+              (fun hB hOk => by rw [ite_eq_left rfl]; exact hStrict1 hB hOk) hm1
+              (fun _ hOv => lkFreshMpzStep_overflow_zero hinv.1 hStep1 hOv)
+              fun h => absurd rfl h
         · rw [ite_eq_right hr0] at hLe1 hStrict1
+          have hNoOv : ∀ {P : Prop},
+              (op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) →
+              lkMaxMpzLimbs < limbLenNat (lkNatBinOpEval op n1 n2) → P := fun _ hOv =>
+            absurd (lkFreshMpzStep_overflow_zero hinv.1 hStep1 hOv).1 hr0
           have hRNat : LiveNatIn H1 r (lkNatBinOpEval op n1 n2) := (hStep1.2 hr0).1
           sym => fsteps_nogrp; ftactic =>
             refine wp_call_spec_an hLitNat (lkAlg_litMkNat_step_le hExtFr hLe1 hRNat hm1
@@ -804,8 +1315,9 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
             · have hle02 := heapLe_trans_leOn_an hinv.2.1 hinv.2.2.2.2.2.2.2 hle1 hle2
               sym => fsteps; ftactic =>
                 exact hQ 0#64 H2 m2 hle02 (by rw [ite_eq_left rfl]; exact hLe2)
-                  (fun hOk => by rw [ite_eq_left rfl]; exact hSt2 (hStrict1 hOk).2.2.2.2.1) hm2
-                  fun h => absurd rfl h
+                  (fun hB hOk => by
+                    rw [ite_eq_left rfl]; exact hSt2 (hStrict1 hB hOk).2.2.2.2.1)
+                  hm2 hNoOv fun h => absurd rfl h
             · have hle02 := hle1.trans hle2
               sym => fsteps_nogrp; ftactic =>
                 refine wp_call_spec_an hMkLit (lkAlg_exprMkLit_nat_step_le hExtFr hLe2 hLit2 hm2
@@ -814,65 +1326,65 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
                     ⟨he0, hle3, hnone3, hLe3, hSt3, hE3, hm3⟩
                 · have hle03 := heapLe_trans_leOn_an hinv.2.1 hinv.2.2.2.2.2.2.2 hle02 hle3
                   exact hQ 0#64 H3 m3 hle03 (by rw [ite_eq_left rfl]; exact hLe3)
-                    (fun hOk => by
+                    (fun hB hOk => by
                       rw [ite_eq_left rfl]
-                      exact hSt3 (hSt2 (hStrict1 hOk).2.2.2.2.1).2.2.2.2.1)
-                    hm3 fun h => absurd rfl h
+                      exact hSt3 (hSt2 (hStrict1 hB hOk).2.2.2.2.1).2.2.2.2.1)
+                    hm3 hNoOv fun h => absurd rfl h
                 · exact hQ res H3 m3 (LkHeapLe.to_on (hle02.trans hle3))
                     (by rw [ite_eq_right he0]; exact hLe3)
-                    (fun hOk => by
+                    (fun hB hOk => by
                       rw [ite_eq_right he0]
-                      exact hSt3 (hSt2 (hStrict1 hOk).2.2.2.2.1).2.2.2.2.1)
-                    hm3 fun _ =>
+                      exact hSt3 (hSt2 (hStrict1 hB hOk).2.2.2.2.1).2.2.2.2.1)
+                    hm3 hNoOv fun _ =>
                       ⟨hle02.trans hle3, heapNone_of_le_an hle02 hnone3,
                        fun _ => hE3, fun h => absurd h hpred⟩
       · by_cases h2 : op = 2#32
         · subst h2; sym => fsteps_nogrp; ftactic =>
-            refine wp_call_spec_an hAdd (lkAlg_natAdd_twoZoneExt hmpzB hv1 hv2 hm
+            refine wp_call_spec_an hAdd (lkAlg_natAdd_twoZoneExt hmpzLe hv1 hv2 hm
               fun r H1 m1 hS1 hm1 => ?_)
             exact hJ0 (r, ()) m1 ⟨H1, by simpa [lkNatBinOpEval] using hS1,
-              fun h => absurd (Or.inl rfl) h, hm1⟩
+              fun h _ => absurd (Or.inl rfl) h, hm1⟩
         · sym => fsteps_nogrp; ftactic =>
             refine wp_join_group PBin (fun _ p m1 hp => hJ0 p m1 hp) fun J1 hJ1 => ?_
             by_cases h3 : op = 3#32
             · subst h3; sym => fsteps_nogrp; ftactic =>
-                refine wp_call_spec_an hSub (lkAlg_natSub_twoZoneExt hmpzB hv1 hv2 hm
+                refine wp_call_spec_an hSub (lkAlg_natSub_twoZoneExt hmpzLe hv1 hv2 hm
                   fun r H1 m1 hS1 hLim1 hm1 => ?_)
                 exact hJ1 (r, ()) m1 ⟨H1, by simpa [lkNatBinOpEval] using hS1,
-                  fun _ => by simpa [lkNatBinOpEval] using hLim1, hm1⟩
+                  fun _ hB => by simpa [lkNatBinOpEval] using hLim1 hB, hm1⟩
             · sym => fsteps_nogrp; ftactic =>
                 refine wp_join_group PBin (fun _ p m1 hp => hJ1 p m1 hp) fun J2 hJ2 => ?_
                 by_cases h4 : op = 4#32
                 · subst h4; sym => fsteps_nogrp; ftactic =>
-                    refine wp_call_spec_an hMul (lkAlg_natMul_twoZoneExt hmpzB hv1 hv2 hm
+                    refine wp_call_spec_an hMul (lkAlg_natMul_twoZoneExt hmpzLe hv1 hv2 hm
                       fun r H1 m1 hS1 hm1 => ?_)
                     exact hJ2 (r, ()) m1 ⟨H1, by simpa [lkNatBinOpEval] using hS1,
-                      fun h => absurd (Or.inr (Or.inl rfl)) h, hm1⟩
+                      fun h _ => absurd (Or.inr (Or.inl rfl)) h, hm1⟩
                 · sym => fsteps_nogrp; ftactic =>
                     refine wp_join_group PBin (fun _ p m1 hp => hJ2 p m1 hp) fun J3 hJ3 => ?_
                     by_cases h5 : op = 5#32
                     · subst h5; sym => fsteps_nogrp; ftactic =>
-                        refine wp_call_spec_an hDiv (lkAlg_natDiv_twoZoneExt hmpzB hv1 hv2 hm
+                        refine wp_call_spec_an hDiv (lkAlg_natDiv_twoZoneExt hmpzLe hv1 hv2 hm
                           fun r H1 m1 hS1 hLim1 hm1 => ?_)
                         exact hJ3 (r, ()) m1 ⟨H1, by simpa [lkNatBinOpEval] using hS1,
-                          fun _ => by simpa [lkNatBinOpEval] using hLim1, hm1⟩
+                          fun _ hB => by simpa [lkNatBinOpEval] using hLim1 hB, hm1⟩
                     · sym => fsteps_nogrp; ftactic =>
                         refine wp_join_group PBin (fun _ p m1 hp => hJ3 p m1 hp) fun J4 hJ4 => ?_
                         by_cases h6 : op = 6#32
                         · subst h6; sym => fsteps_nogrp; ftactic =>
-                            refine wp_call_spec_an hMod (lkAlg_natMod_twoZoneExt hmpzB hv1 hv2 hm
+                            refine wp_call_spec_an hMod (lkAlg_natMod_twoZoneExt hmpzLe hv1 hv2 hm
                               fun r H1 m1 hS1 hLim1 hm1 => ?_)
                             exact hJ4 (r, ()) m1 ⟨H1, by simpa [lkNatBinOpEval] using hS1,
-                              fun _ => by simpa [lkNatBinOpEval] using hLim1, hm1⟩
+                              fun _ hB => by simpa [lkNatBinOpEval] using hLim1 hB, hm1⟩
                         · sym => fsteps_nogrp; ftactic =>
                             refine wp_join_group PBin (fun _ p m1 hp => hJ4 p m1 hp)
                               fun J5 hJ5 => ?_
                             by_cases h7 : op = 7#32
                             · subst h7; sym => fsteps_nogrp; ftactic =>
-                                refine wp_call_spec_an hGcd (lkAlg_natGcd_twoZoneExt hmpzB hv1 hv2
+                                refine wp_call_spec_an hGcd (lkAlg_natGcd_twoZoneExt hmpzLe hv1 hv2
                                   hm fun r H1 m1 hS1 hLim1 hm1 => ?_)
                                 exact hJ5 (r, ()) m1 ⟨H1, by simpa [lkNatBinOpEval] using hS1,
-                                  fun _ => by simpa [lkNatBinOpEval] using hLim1, hm1⟩
+                                  fun _ hB => by simpa [lkNatBinOpEval] using hLim1 hB, hm1⟩
                             · sym => fsteps_nogrp; ftactic =>
                                 refine wp_join_group PBin (fun _ p m1 hp => hJ5 p m1 hp)
                                   fun J6 hJ6 => ?_
@@ -881,73 +1393,153 @@ theorem lk_reduce_nat_binop_live_wp (Γ : Env)
                                     refine wp_call_spec_an hPow ⟨H, ext, n1, n2, F, hExtFr, hv1,
                                       hv2, hm, fun r H1 m1 hS1 hm1 => ?_⟩
                                     exact hJ6 (r, ()) m1 ⟨H1, by simpa [lkNatBinOpEval] using hS1,
-                                      fun h => absurd (Or.inr (Or.inr (Or.inl rfl))) h, hm1⟩
+                                      fun h _ => absurd (Or.inr (Or.inr (Or.inl rfl))) h, hm1⟩
                                 · sym => fsteps_nogrp; ftactic =>
                                     refine wp_join_group PBin (fun _ p m1 hp => hJ6 p m1 hp)
                                       fun J7 hJ7 => ?_
                                     by_cases h11 : op = 11#32
                                     · subst h11; sym => fsteps_nogrp; ftactic =>
                                         refine wp_call_spec_an hLand (lkAlg_natLand_twoZoneExt
-                                          hmpzB hv1 hv2 hm fun r H1 m1 hS1 hLim1 hm1 => ?_)
+                                          hmpzLe hv1 hv2 hm fun r H1 m1 hS1 hLim1 hm1 => ?_)
                                         exact hJ7 (r, ()) m1 ⟨H1,
                                           by simpa [lkNatBinOpEval] using hS1,
-                                          fun _ => by simpa [lkNatBinOpEval] using hLim1, hm1⟩
+                                          fun _ hB => by simpa [lkNatBinOpEval] using hLim1 hB, hm1⟩
                                     · sym => fsteps_nogrp; ftactic =>
                                         refine wp_join_group PBin (fun _ p m1 hp => hJ7 p m1 hp)
                                           fun J8 hJ8 => ?_
                                         by_cases h12 : op = 12#32
                                         · subst h12; sym => fsteps_nogrp; ftactic =>
                                             refine wp_call_spec_an hLor (lkAlg_natLor_twoZoneExt
-                                              hmpzB hv1 hv2 hm fun r H1 m1 hS1 hLim1 hm1 => ?_)
+                                              hmpzLe hv1 hv2 hm fun r H1 m1 hS1 hLim1 hm1 => ?_)
                                             exact hJ8 (r, ()) m1 ⟨H1,
                                               by simpa [lkNatBinOpEval] using hS1,
-                                              fun _ => by simpa [lkNatBinOpEval] using hLim1, hm1⟩
+                                              fun _ hB => by simpa [lkNatBinOpEval] using hLim1 hB,
+                                              hm1⟩
                                         · sym => fsteps_nogrp; ftactic =>
                                             refine wp_join_group PBin
                                               (fun _ p m1 hp => hJ8 p m1 hp) fun J9 hJ9 => ?_
                                             by_cases h13 : op = 13#32
                                             · subst h13; sym => fsteps_nogrp; ftactic =>
                                                 refine wp_call_spec_an hLxor
-                                                  (lkAlg_natLxor_twoZoneExt hmpzB hv1 hv2 hm
+                                                  (lkAlg_natLxor_twoZoneExt hmpzLe hv1 hv2 hm
                                                     fun r H1 m1 hS1 hLim1 hm1 => ?_)
                                                 exact hJ9 (r, ()) m1 ⟨H1,
                                                   by simpa [lkNatBinOpEval] using hS1,
-                                                  fun _ => by simpa [lkNatBinOpEval] using hLim1,
-                                                  hm1⟩
+                                                  fun _ hB => by
+                                                    simpa [lkNatBinOpEval] using hLim1 hB, hm1⟩
                                             · sym => fsteps_nogrp; ftactic =>
                                                 refine wp_join_group PBin
                                                   (fun _ p m1 hp => hJ9 p m1 hp) fun J10 hJ10 => ?_
                                                 by_cases h14 : op = 14#32
                                                 · subst h14; sym => fsteps_nogrp; ftactic =>
                                                     refine wp_call_spec_an hShl
-                                                      (lkAlg_natShl_twoZoneExt hmpzB hv1 hv2 hm
+                                                      (lkAlg_natShl_twoZoneExt hmpzLe hv1 hv2 hm
                                                         fun r H1 m1 hS1 hm1 => ?_)
                                                     exact hJ10 (r, ()) m1 ⟨H1,
                                                       by simpa [lkNatBinOpEval] using hS1,
-                                                      fun h =>
+                                                      fun h _ =>
                                                         absurd (Or.inr (Or.inr (Or.inr rfl))) h,
                                                       hm1⟩
                                                 · by_cases h15 : op = 15#32
                                                   · subst h15; sym => fsteps_nogrp; ftactic =>
                                                       refine wp_call_spec_an hShr
-                                                        (lkAlg_natShr_twoZoneExt hmpzB hv1 hv2 hm
+                                                        (lkAlg_natShr_twoZoneExt hmpzLe hv1 hv2 hm
                                                           fun r H1 m1 hS1 hLim1 hm1 => ?_)
                                                       exact hJ10 (r, ()) m1 ⟨H1,
                                                         by simpa [lkNatBinOpEval] using hS1,
-                                                        fun _ =>
-                                                          by simpa [lkNatBinOpEval] using hLim1,
+                                                        fun _ hB => by
+                                                          simpa [lkNatBinOpEval] using hLim1 hB,
                                                         hm1⟩
                                                   · sym => fsteps; ftactic =>
                                                       exact hQ 0#64 H m (LkHeapLeOn.refl _ H)
-                                                        (by
-                                                          rw [ite_eq_left rfl]; exact hinv.to_le)
-                                                        (fun _ => by
-                                                          rw [ite_eq_left rfl]; exact hinv)
-                                                        hm fun h => absurd rfl h
+                                                        (by rw [ite_eq_left rfl]; exact hinv)
+                                                        (fun hB _ => by
+                                                          rw [ite_eq_left rfl]
+                                                          exact hinv.to_strict hB)
+                                                        hm (fun _ _ => ⟨rfl, rfl⟩)
+                                                        fun h => absurd rfl h
+
+/-- **Unconditional `0`-extra-hypothesis inductive `LkAlgHeapInvLe` lift** of compiled
+`lk_reduce_nat_binop` (all `14` ops, ZERO `hStrict` guard, plus overflow `res = 0#64 ∧ H' = H`)! -/
+theorem lkAlgLe_reduceNatBinop_alg {M : Nat} {rt pool v1 v2 : BitVec 64} {op : BitVec 32}
+    {n1 n2 : Nat} {H : LkHeapMap} {R : BitVec 64 → Nat} {ext : AllocMap}
+    {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hExtFr : LkExtFramed ext F) (hinv : LkAlgHeapInvLe M H R)
+    (hv1 : LiveNatIn H v1 n1) (hv2 : LiveNatIn H v2 n2)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
+    (hQ : ∀ res H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      LkAlgHeapInvLe M H' (if res = 0#64 then R else rcAdd1 R res) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' →
+      ((op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) →
+        lkMaxMpzLimbs < limbLenNat (lkNatBinOpEval op n1 n2) → res = 0#64 ∧ H' = H) →
+      (res ≠ 0#64 → H ⊆_heap H' ∧ H res = none ∧
+        ((op = 2#32 ∨ op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨
+          op = 8#32 ∨ op = 11#32 ∨ op = 12#32 ∨ op = 13#32 ∨ op = 14#32 ∨ op = 15#32) →
+          LiveExprIn H' res (.lit (.natVal (lkNatBinOpEval op n1 n2)))) ∧
+        ((op = 9#32 ∨ op = 10#32) →
+          LiveExprIn H' res (.const
+            (if lkNatPredEval op n1 n2 then lkStrName2 "Bool" "true"
+             else lkStrName2 "Bool" "false") []))) →
+      Q (res, ()) m') :
+    lkReduceNatBinopLiveSpec (rt, pool, op, v1, v2, ()) m Q X :=
+  ⟨M, H, R, n1, n2, ext, F, hExtFr, hinv, hv1, hv2, hm,
+   fun res H' m' hle hLe _ hm' hOv hres => hQ res H' m' hle hLe hm' hOv hres⟩
+
+/-- **Unconditional `0`-extra-hypothesis `SfUnifiedTcInvAtLe` discharge** of
+`WhnfCastBLowerExtH.reduceNatBinop_ok` from real compiled `lk_reduce_nat_binop` (all `14` ops,
+ZERO `hStrict` guard, plus explicit overflow `res = 0#64 ∧ H' = H`)! -/
+theorem sfuLe_reduceNatBinop_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
+    {fvSt H R A F Δ lps k op v1 v2 n1 n2 m} {Q : Post [i64]}
+    (hRed : Γ.Has "lk_reduce_nat_binop" lkReduceNatBinopLiveSpec)
+    (hm : SfUnifiedTcInvAtLe (InBound := InBound) (bud := bud) (env := env) (oc := oc)
+      (lkenv := lkenv) (v := v) (okV := okV) cfg Ψ fvSt H (R, A, F) Δ lps k m)
+    (hv1 : LiveNatIn H v1 n1) (hv2 : LiveNatIn H v2 n2)
+    (hQ : ∀ res H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+      SfUnifiedTcInvAtLe cfg Ψ fvSt H' (if res = 0#64 then R else rcAdd1 R res, A, F) Δ lps k m' →
+      ((op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) →
+        lkMaxMpzLimbs < limbLenNat (lkNatBinOpEval op n1 n2) → res = 0#64 ∧ H' = H) →
+      (res ≠ 0#64 → H ⊆_heap H' ∧ H res = none ∧
+        ((op = 2#32 ∨ op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨
+          op = 8#32 ∨ op = 11#32 ∨ op = 12#32 ∨ op = 13#32 ∨ op = 14#32 ∨ op = 15#32) →
+          LiveExprIn H' res (.lit (.natVal (lkNatBinOpEval op n1 n2)))) ∧
+        ((op = 9#32 ∨ op = 10#32) →
+          LiveExprIn H' res (.const
+            (if lkNatPredEval op n1 n2 then lkStrName2 "Bool" "true"
+             else lkStrName2 "Bool" "false") []))) →
+      Q (res, ()) m') :
+    Γ "lk_reduce_nat_binop" [i64, i64, i32, i64, i64] [i64]
+      (cfg.base.rt, cfg.base.pool, op, v1, v2, ()) m Q (fun _ _ _ _ => False) := by
+  rcases hm with ⟨hFr, dyn, cs, R_pin, hdisjA, hwfH, hndH, hmdH, hmpz, hmpzLe, hcs0, hrc, hRlive,
+    hcs, hfl, hcompat, hndV, hch, hlp, hrlp, hmem⟩
+  let R_base : BitVec 64 → Nat := fun q => rcUnit dyn.head q + sfTcCachesMapRc cs q + R_pin q
+  let R_tot : BitVec 64 → Nat := fun q => R_base q + rcFull cfg.R_env R q
+  let Frest : Mem 64 → Prop :=
+    (lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool cfg.base.defSafety
+      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
+      cfg.base.hooks cfg.base.natMax ⋆
+     cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+     cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆ region (cfg.base.st + 24#64) 16 ⋆
+     cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+     lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+     SfUnifiedHooksMem cfg Ψ) ⋆ cs.mem cfg.base.st ⋆ F
+  have hExtFr : LkExtFramed (allocMapUnion cs.bufLive A) Frest := sfu_extFramed hFr hcs
+  have hAlg0 : LkAlgHeapInvLe cfg.base.M H R_tot :=
+    ⟨hwfH, hndH, hmdH, hmpz, hmpzLe, hcs0, hrc, hRlive⟩
+  apply hRed
+  refine lkAlgLe_reduceNatBinop_alg hExtFr hAlg0 hv1 hv2 (by dsimp only [Frest]; fperm hmem)
+    fun res H' m' hleTot hLe hm' hOv hres => ?_
+  have hAlgR' : LkAlgHeapInvLe cfg.base.M H'
+      (fun q => R_base q + rcFull cfg.R_env (if res = 0#64 then R else rcAdd1 R res) q) := by
+    by_cases hr0 : res = 0#64
+    · rw [ite_eq_left hr0] at hLe ⊢; exact hLe
+    · rw [ite_eq_right hr0] at hLe ⊢; rwa [rcAdd1_tot_eq_an] at hLe
+  obtain ⟨hleRc, hm'Inv⟩ := sfuLe_repack_alg_leOn hFr hdisjA hndH hRlive hcs hfl hcompat hndV hch
+    hlp hrlp hleTot hAlgR' (by dsimp only [Frest] at hm'; fperm hm')
+  exact hQ res H' m' hleRc hm'Inv hOv hres
 
 /-- `SfUnifiedTcInvAt` discharge of `WhnfCastBLowerExtH.reduceNatBinop_ok` from real compiled
-`lk_reduce_nat_binop` (unconditional for all `10` non-growing ops and under
-`lkNatBinOpStrictOk op n1 n2` for the `4` growing ops)! -/
+`lk_reduce_nat_binop` (unconditional for all `10` non-growing ops AND all overflow inputs;
+excludes only exact boundary `limbLenNat res = lkMaxMpzLimbs` on `ADD`/`MUL`/`POW`/`SHL`)! -/
 theorem sfu_reduceNatBinop_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     {fvSt H R A F Δ lps k op v1 v2 n1 n2 m} {Q : Post [i64]}
     (hRed : Γ.Has "lk_reduce_nat_binop" lkReduceNatBinopLiveSpec)
@@ -957,6 +1549,8 @@ theorem sfu_reduceNatBinop_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     (hStrict : lkNatBinOpStrictOk op n1 n2)
     (hQ : ∀ res H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
       SfUnifiedTcInvAt cfg Ψ fvSt H' (if res = 0#64 then R else rcAdd1 R res, A, F) Δ lps k m' →
+      ((op = 2#32 ∨ op = 4#32 ∨ op = 8#32 ∨ op = 14#32) →
+        lkMaxMpzLimbs < limbLenNat (lkNatBinOpEval op n1 n2) → res = 0#64 ∧ H' = H) →
       (res ≠ 0#64 → H ⊆_heap H' ∧ H res = none ∧
         ((op = 2#32 ∨ op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨
           op = 8#32 ∨ op = 11#32 ∨ op = 12#32 ∨ op = 13#32 ∨ op = 14#32 ∨ op = 15#32) →
@@ -985,9 +1579,9 @@ theorem sfu_reduceNatBinop_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
   have hAlg0 : LkAlgHeapInv cfg.base.M H R_tot :=
     ⟨hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive⟩
   apply hRed
-  refine ⟨cfg.base.M, H, R_tot, n1, n2, allocMapUnion cs.bufLive A, Frest, hExtFr, hAlg0, hv1, hv2,
-    by dsimp only [Frest]; fperm hmem, fun res H' m' hleTot _ hSt hm' hres => ?_⟩
-  have hAlg' := hSt hStrict
+  refine ⟨cfg.base.M, H, R_tot, n1, n2, allocMapUnion cs.bufLive A, Frest, hExtFr, hAlg0.to_le,
+    hv1, hv2, by dsimp only [Frest]; fperm hmem, fun res H' m' hleTot _ hSt hm' hOv hres => ?_⟩
+  have hAlg' := hSt hmpzB hStrict
   have hAlgR' : LkAlgHeapInv cfg.base.M H'
       (fun q => R_base q + rcFull cfg.R_env (if res = 0#64 then R else rcAdd1 R res) q) := by
     by_cases hr0 : res = 0#64
@@ -995,7 +1589,7 @@ theorem sfu_reduceNatBinop_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
     · rw [ite_eq_right hr0] at hAlg' ⊢; rwa [rcAdd1_tot_eq_an] at hAlg'
   obtain ⟨hleRc, hm'Inv⟩ := sfu_repack_alg_leOn hFr hdisjA hndH hRlive hcs hfl hcompat hndV hch
     hlp hrlp hleTot hAlgR' (by dsimp only [Frest] at hm'; fperm hm')
-  exact hQ res H' m' hleRc hm'Inv hres
+  exact hQ res H' m' hleRc hm'Inv hOv hres
 
 end
 
@@ -1011,13 +1605,22 @@ end
 #assert_std3 lkNatLitToCtorLiveSpec_mono
 #assert_std3 lk_nat_lit_to_ctor_live_wp
 #assert_std3 sfu_natLitToCtor_ok
+#assert_std3 SfUnifiedTcInvAtLe
+#assert_std3 SfUnifiedTcInvHLe
+#assert_std3 SfUnifiedTcInvAt.to_le
+#assert_std3 SfUnifiedTcInvAtLe.to_strict
+#assert_std3 SfUnifiedTcInvAtLe.to_liveHeapInv
+#assert_std3 lkAlgLe_natSucc_alg
 #assert_std3 lkAlg_natSucc_alg
+#assert_std3 sfuLe_natSucc_ok
 #assert_std3 sfu_natSucc_ok
 #assert_std3 lkNatBinOpStrictOk
 #assert_std3 lkReduceNatBinopLiveSpec
 #assert_std3 lkReduceNatBinopLiveSpec_xfree
 #assert_std3 lkReduceNatBinopLiveSpec_mono
 #assert_std3 lk_reduce_nat_binop_live_wp
+#assert_std3 lkAlgLe_reduceNatBinop_alg
+#assert_std3 sfuLe_reduceNatBinop_ok
 #assert_std3 sfu_reduceNatBinop_ok
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpNat

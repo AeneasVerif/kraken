@@ -31,7 +31,7 @@ remaining Nat/Ctor/Recursor compiled C0 helper functions (`lk_nat_succ`, `lk_exp
 
 1. **Exact `lkSfFullMod.fns` Membership (`t_kernel_rfl`):** proves direct `Fn ∈ lkSfFullMod.fns`
    membership (exact `Fn` equality, ZERO mocks / ZERO `Env.override`) for all `7` targets and all
-   `14` MPZ runtime callees (`bn_bitwise`, `lk_nat_bitwise_slow`, `lk_nat_{add..shr}`).
+   `17` MPZ runtime callees (`bn_bitwise`, `lk_nat_bitwise_slow`, `lk_nat_{add..shr}`).
 2. **Heap & Exact-RC Invariant Bundles (`LkAlgHeapInv`, `LkAlgHeapInvLe`, `LkFreshMpzStep`):**
    unifies `LkHeapWf`, `LkHeapNoDanglingH`, `LkHeapTcWf`, `LkHeapMpzWf`, `LkHeapMpzBoundWf`
    (strict `< lkMaxMpzLimbs`) / `LkHeapMpzBoundLe` (unconditional `≤ lkMaxMpzLimbs`),
@@ -269,10 +269,21 @@ theorem LkAlgHeapInvLe.to_strict {M : Nat} {H : LkHeapMap} {R : BitVec 64 → Na
   ⟨h.1, h.2.1, ⟨hb, h.2.1, h.2.2.1⟩, h.2.2.2.1, hb, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
    h.2.2.2.2.2.2.2⟩
 
+/-- Read-only view well-formedness strengthened with inclusive `≤ lkMaxMpzLimbs` bound
+(inductively preserved across ALL MPZ operations with ZERO extra hypotheses!). -/
+@[expose] def lkNatViewBoundLe (o : BitVec 64) (n : Nat)
+    (v : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) : Prop :=
+  lkNatViewWf o n v ∧ match v with | none => True | some (_, _, ls) => ls.length ≤ lkMaxMpzLimbs
+
 /-- Read-only view well-formedness strengthened with strict `< lkMaxMpzLimbs` bound. -/
 @[expose] def lkNatViewBoundWf (o : BitVec 64) (n : Nat)
     (v : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) : Prop :=
   lkNatViewWf o n v ∧ match v with | none => True | some (_, _, ls) => ls.length < lkMaxMpzLimbs
+
+theorem lkNatViewBoundWf.to_le {o : BitVec 64} {n : Nat}
+    {v : Option (BitVec 32 × BitVec 64 × List (BitVec 64))}
+    (h : lkNatViewBoundWf o n v) : lkNatViewBoundLe o n v :=
+  ⟨h.1, by cases v with | none => trivial | some _ => exact Nat.le_of_lt h.2⟩
 
 /-- Single-object fresh-`LkMpz` / inline-scalar / OOM heap transition produced by every MPZ runtime
 function (`lk_nat_succ`, `add`, `sub`, `mul`, `div`, `mod`, `gcd`, `pow`, `land`, `lor`, `lxor`,
@@ -286,6 +297,51 @@ function (`lk_nat_succ`, `add`, `sub`, `mul`, `div`, `mod`, `gcd`, `pow`, `land`
         (∀ a s d ls c, eo.pay = .mpz a s d ls c →
           ls.length = limbLenNat resVal ∧ ls.length ≤ lkMaxMpzLimbs))) ∧
   (p ≠ 0#64 → LiveNatIn H' p resVal ∧ (H p = none ∨ isTaggedScalar p = true))
+
+/-- Any `LkFreshMpzStep` whose mathematical result exceeds `lkMaxMpzLimbs` limbs MUST return
+`p = 0#64` (OOM) with `H' = H`! -/
+theorem lkFreshMpzStep_overflow_zero {H H' : LkHeapMap} {p : BitVec 64} {resVal : Nat}
+    (hwf : LkHeapWf H) (hstep : LkFreshMpzStep H H' p resVal)
+    (hov : lkMaxMpzLimbs < limbLenNat resVal) :
+    p = 0#64 ∧ H' = H := by
+  have hgtSmall : lkMaxSmallNat < resVal := by
+    by_cases hsm : resVal ≤ lkMaxSmallNat
+    · exfalso
+      have h1 : limbLenNat resVal ≤ 1 := by
+        unfold limbLenNat; by_cases hz : resVal = 0
+        · simp [hz]
+        · simp only [hz, ↓reduceIte]
+          have hlog : resVal.log2 < 64 :=
+            (Nat.log2_lt hz).mpr (by unfold lkMaxSmallNat at hsm; omega)
+          omega
+      unfold lkMaxMpzLimbs at hov; omega
+    · omega
+  rcases hstep with ⟨rfl | ⟨hp0, _, eo, _, rfl, _, _, _, hmpzLen⟩, hpLive⟩
+  · refine ⟨Classical.byContradiction fun hp0 => ?_, rfl⟩
+    obtain ⟨hpN, hFrSc⟩ := hpLive hp0
+    rcases hpN with (⟨hle, _⟩ | ⟨_, eo, _, _, _, _, _, ho, _⟩) | ⟨_, _, _, _, hp, _⟩
+    · omega
+    · rcases hFrSc with hnone | hsc
+      · rw [hnone] at ho; cases ho
+      · rw [(hwf p eo ho).2] at hsc; cases hsc
+    · cases hp
+  · exfalso
+    obtain ⟨hpN, _⟩ := hpLive hp0
+    rcases hpN with (⟨hle, _⟩ | ⟨_, eo', ma, ms, md, ls, lc, ho', _, hpay', _⟩) |
+        ⟨_, _, _, _, hp, _⟩
+    · omega
+    · simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho'; subst ho'
+      have hlen := hmpzLen ma ms md ls lc hpay'
+      omega
+    · cases hp
+
+/-- Exact small-`Nat` result extraction from non-OOM `LkNatOut` (`resVal ≤ lkMaxSmallNat →
+p = lkBox (BitVec.ofNat 64 resVal)` unconditionally!). -/
+theorem lkNatOut_small_eq {rt : BitVec 64} {regs : List RegionEntry} {live : AllocMap}
+    {rm : LkRtMeta} {resVal : Nat} {p : BitVec 64} {F : Mem 64 → Prop} {m' : Mem 64}
+    (hsm : resVal ≤ lkMaxSmallNat) (hout : LkNatOut rt regs live rm resVal p F m') :
+    p = lkBox (BitVec.ofNat 64 resVal) := by
+  unfold LkNatOut at hout; rw [ite_eq_left hsm] at hout; exact hout.1
 
 end
 
@@ -693,13 +749,13 @@ private theorem lkNatOutOom_pack_twoZoneExt_core {rt p : BitVec 64} {H : LkHeapM
   · exact lkNatOut_pack_twoZoneExt_core hnd hdom hdelLen hdelLe hliveObjs hcap0 hcapPos
       hextra hobjWf hliveDom hResLimbs hout'
 
-private theorem lkNatView_extract_one {H : LkHeapMap} {a : BitVec 64} {aVal : Nat}
+private theorem lkNatView_extract_one_le {H : LkHeapMap} {a : BitVec 64} {aVal : Nat}
     {addrs : List (BitVec 64)} {G : Mem 64 → Prop} {m : Mem 64}
-    (hwfH : LkHeapWf H) (hmpz : LkHeapMpzBoundWf H) (hnd : addrs.Nodup)
+    (hwfH : LkHeapWf H) (hmpz : LkHeapMpzBoundLe H) (hnd : addrs.Nodup)
     (hdom : ∀ q, (∃ o, H q = some o) ↔ q ∈ addrs)
     (ha : LiveNatIn H a aVal) (hm : (lkHeapObjsMem H addrs ⋆ G) m) :
     ∃ (va : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R1 : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧ (lkNatViewMem a va ⋆ R1) m ∧
+      lkNatViewBoundLe a aVal va ∧ (lkNatViewMem a va ⋆ R1) m ∧
       ∀ m', (lkNatViewMem a va ⋆ R1) m' → (lkHeapObjsMem H addrs ⋆ G) m' := by
   rcases ha with (⟨hle, rfl⟩ | ⟨hgt, eA, ma, ms, md, ls, lc, hoA, _, hpayA, hmd, hms, hpos,
       htop, hval⟩) | ⟨_, _, _, _, hp, _⟩
@@ -722,13 +778,13 @@ private theorem lkNatView_extract_one {H : LkHeapMap} {a : BitVec 64} {aVal : Na
     dsimp only [lkNatViewMem, Ra] at hm'; fperm hm'
   · cases hp
 
-private theorem lkNatView_extract_pair {H : LkHeapMap} {a b : BitVec 64} {aVal bVal : Nat}
+private theorem lkNatView_extract_pair_le {H : LkHeapMap} {a b : BitVec 64} {aVal bVal : Nat}
     {addrs : List (BitVec 64)} {G : Mem 64 → Prop} {m : Mem 64}
-    (hwfH : LkHeapWf H) (hmpz : LkHeapMpzBoundWf H) (hnd : addrs.Nodup)
+    (hwfH : LkHeapWf H) (hmpz : LkHeapMpzBoundLe H) (hnd : addrs.Nodup)
     (hdom : ∀ q, (∃ o, H q = some o) ↔ q ∈ addrs)
     (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal) (hm : (lkHeapObjsMem H addrs ⋆ G) m) :
     ∃ (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R1 : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧ lkNatViewBoundWf b bVal vb ∧
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
       (lkNatPairViewMem a b va vb ⋆ R1) m ∧
       ∀ m', (lkNatPairViewMem a b va vb ⋆ R1) m' → (lkHeapObjsMem H addrs ⋆ G) m' := by
   by_cases hab : a = b
@@ -738,7 +794,7 @@ private theorem lkNatView_extract_pair {H : LkHeapMap} {a b : BitVec 64} {aVal b
       have hbD : LkNatDenotes H a bVal := hb.elim id fun ⟨_, _, _, _, hp, _⟩ => by cases hp
       exact lkNatDenotes_functional (fun p e hp => (hwfH p e hp).2) haD hbD
     subst hEqVal
-    obtain ⟨va, R1, hwfA, hm1, hBack1⟩ := lkNatView_extract_one hwfH hmpz hnd hdom ha hm
+    obtain ⟨va, R1, hwfA, hm1, hBack1⟩ := lkNatView_extract_one_le hwfH hmpz hnd hdom ha hm
     refine ⟨va, va, R1, hwfA, hwfA,
       sep_mono (P := lkNatViewMem a va) (P' := lkNatPairViewMem a a va va)
         (fun _ h => Or.inl ⟨rfl, rfl, h⟩) hm1, fun m' hm' => ?_⟩
@@ -759,7 +815,7 @@ private theorem lkNatView_extract_pair {H : LkHeapMap} {a b : BitVec 64} {aVal b
   · have ha0 := ha
     rcases ha with (⟨hleA, rfl⟩ | ⟨hgtA, eA, maA, msA, mdA, lsA, lcA, hoA, _, hpayA, hmdA, hmsA,
         hposA, htopA, hvalA⟩) | ⟨_, _, _, _, hp, _⟩
-    · obtain ⟨vb, R1, hwfB, hm1, hBack1⟩ := lkNatView_extract_one hwfH hmpz hnd hdom hb hm
+    · obtain ⟨vb, R1, hwfB, hm1, hBack1⟩ := lkNatView_extract_one_le hwfH hmpz hnd hdom hb hm
       refine ⟨none, vb, R1, ⟨⟨hleA, rfl⟩, trivial⟩, hwfB,
         sep_mono (P := lkNatViewMem b vb) (P' := lkNatPairViewMem _ b none vb)
           (fun _ h => Or.inr (by dsimp only [lkNatViewMem]; rw [emp_sep]; exact h)) hm1,
@@ -769,7 +825,7 @@ private theorem lkNatView_extract_pair {H : LkHeapMap} {a b : BitVec 64} {aVal b
       · dsimp only [lkNatViewMem] at hDj; rw [emp_sep] at hDj; exact hBack1 m' hDj
     · rcases hb with (⟨hleB, rfl⟩ | ⟨hgtB, eB, maB, msB, mdB, lsB, lcB, hoB, _, hpayB, hmdB, hmsB,
           hposB, htopB, hvalB⟩) | ⟨_, _, _, _, hp, _⟩
-      · obtain ⟨va, R1, hwfA, hm1, hBack1⟩ := lkNatView_extract_one hwfH hmpz hnd hdom ha0 hm
+      · obtain ⟨va, R1, hwfA, hm1, hBack1⟩ := lkNatView_extract_one_le hwfH hmpz hnd hdom ha0 hm
         refine ⟨va, none, R1, hwfA, ⟨⟨hleB, rfl⟩, trivial⟩,
           sep_mono (P := lkNatViewMem a va) (P' := lkNatPairViewMem a _ va none)
             (fun _ h => Or.inr (by dsimp only [lkNatViewMem]; rw [sep_emp]; exact h)) hm1,
@@ -882,15 +938,30 @@ theorem lkTwoZoneExt_liveNatPair_readOnly {rt a b : BitVec 64} {aVal bVal : Nat}
       · cases hp
     · cases hp
 
-/-- Exact unary `lkNatViewMem` unpacker + `LkNatOut` repacker for `LkTwoZoneExtInv`: preserves every
-existing `LkHeapObj` in `H` verbatim! -/
-theorem lkTwoZoneExt_liveNatView_unpack {rt a : BitVec 64} {aVal : Nat}
+/-- Read-only extraction of `lkNatPairViewMem a b va vb` (under inclusive `LkHeapMpzBoundLe H`,
+supporting BOTH aliased `a = b` and disjoint `a ≠ b`) for view-level `lk_nat_beq` & `lk_nat_ble`. -/
+theorem lkTwoZoneExt_liveNatPairView_readOnly_le {rt a b : BitVec 64} {aVal bVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal)
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m) :
+    ∃ (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
+      (lkNatPairViewMem a b va vb ⋆ R) m := by
+  have hwfH := lkTwoZoneExt_heapWf hm
+  obtain ⟨addrs, F0, hnd, hdom, _, hObjs⟩ := lkTwoZoneExt_objs_mem hm
+  obtain ⟨va, vb, R1, hwfA, hwfB, hm1, _⟩ :=
+    lkNatView_extract_pair_le hwfH hmpz hnd hdom ha hb hObjs
+  exact ⟨va, vb, R1, hwfA, hwfB, hm1⟩
+
+/-- Exact unary `lkNatViewMem` unpacker + `LkNatOut` repacker over inclusive `LkHeapMpzBoundLe H`:
+preserves every existing `LkHeapObj` in `H` verbatim! -/
+theorem lkTwoZoneExt_liveNatView_unpack_le {rt a : BitVec 64} {aVal : Nat}
+    {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m) :
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
       (va : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧
+      lkNatViewBoundLe a aVal va ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatViewMem a va ⋆ R) m ∧
       (∀ (resVal : Nat) (p : BitVec 64) (m' : Mem 64),
         (p ≠ 0#64 → limbLenNat resVal ≤ lkMaxMpzLimbs) →
@@ -937,7 +1008,7 @@ theorem lkTwoZoneExt_liveNatView_unpack {rt a : BitVec 64} {aVal : Nat}
     have h0 := sep_iff.mpr ⟨mCore, mRest0, hu0, hd0, hmCore, hRest0⟩
     dsimp only [FrameTail]; fperm h0
   obtain ⟨mA, mB, huAB, hdAB, hmA, hmB⟩ := sep_iff.mp hmFull
-  obtain ⟨va, R1, hwfA, hm1B, hBack1⟩ := lkNatView_extract_one hwfH hmpz hnd hdom ha hmB
+  obtain ⟨va, R1, hwfA, hm1B, hBack1⟩ := lkNatView_extract_one_le hwfH hmpz hnd hdom ha hmB
   refine ⟨regs, live, rm, va, R1, hwfA,
     by have h0 := sep_iff.mpr ⟨mA, mB, huAB, hdAB, hmA, hm1B⟩; fperm h0,
     fun resVal p m' hResLimbs hout => ?_⟩
@@ -971,16 +1042,49 @@ theorem lkTwoZoneExt_liveNatView_unpack {rt a : BitVec 64} {aVal : Nat}
   exact lkNatOutOom_pack_twoZoneExt_core hnd hdom hdelLen hdelLe hliveObjs0 hcap0 hcapPos0
     hextra hobjWf0 hliveDom0 hResLimbs hout'
 
-/-- Exact binary `lkNatPairViewMem` unpacker + `LkNatOutOom` repacker for `LkTwoZoneExtInv`:
-supports BOTH aliased (`a = b`) and disjoint (`a ≠ b`) operands and preserves every existing
-`LkHeapObj` in `H` verbatim! -/
-theorem lkTwoZoneExt_liveNatPairView_unpack {rt a b : BitVec 64} {aVal bVal : Nat}
+/-- Strict `< lkMaxMpzLimbs` specialization of `lkTwoZoneExt_liveNatView_unpack_le`. -/
+theorem lkTwoZoneExt_liveNatView_unpack {rt a : BitVec 64} {aVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m) :
+    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
+      (va : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
+      lkNatViewBoundWf a aVal va ∧
+      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatViewMem a va ⋆ R) m ∧
+      (∀ (resVal : Nat) (p : BitVec 64) (m' : Mem 64),
+        (p ≠ 0#64 → limbLenNat resVal ≤ lkMaxMpzLimbs) →
+        LkNatOutOom rt regs live rm resVal p (lkNatViewMem a va ⋆ R) m' →
+        ∃ H' : LkHeapMap,
+          LkFreshMpzStep H H' p resVal ∧
+          (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m') := by
+  obtain ⟨regs, live, rm, va, R, hwfA, hmU, hPack⟩ :=
+    lkTwoZoneExt_liveNatView_unpack_le (fun p o a s d ls c hp hp' =>
+      Nat.le_of_lt (hmpz p o a s d ls c hp hp')) ha hm
+  have hwfA' : lkNatViewBoundWf a aVal va := by
+    refine ⟨hwfA.1, ?_⟩
+    cases va with
+    | none => trivial
+    | some t =>
+      rcases t with ⟨ms, md, ls⟩
+      rcases ha with (⟨hle, _⟩ | ⟨_, eA, maA, msA, mdA, lsA, lcA, hoA, _, hpayA, _, _, hposA,
+          htopA, hvalA⟩) | ⟨_, _, _, _, hp, _⟩
+      · have := hwfA.1.1; omega
+      · have h1 := limbLenNat_eq_of_nonzero_last hwfA.1.2.2.2.2.1 hwfA.1.2.2.2.2.2.1
+        have h2 := limbLenNat_eq_of_nonzero_last hposA htopA
+        rw [hwfA.1.2.2.2.2.2.2] at h1; rw [hvalA] at h2
+        dsimp only; rw [h1, ← h2]; exact hmpz a eA maA msA mdA lsA lcA hoA hpayA
+      · cases hp
+  exact ⟨regs, live, rm, va, R, hwfA', hmU, hPack⟩
+
+/-- Exact binary `lkNatPairViewMem` unpacker + `LkNatOutOom` repacker over inclusive
+`LkHeapMpzBoundLe H`: supports BOTH aliased (`a = b`) and disjoint (`a ≠ b`) operands! -/
+theorem lkTwoZoneExt_liveNatPairView_unpack_le {rt a b : BitVec 64} {aVal bVal : Nat}
+    {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m) :
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
       (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧ lkNatViewBoundWf b bVal vb ∧
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatPairViewMem a b va vb ⋆ R) m ∧
       (∀ (resVal : Nat) (p : BitVec 64) (m' : Mem 64),
         (p ≠ 0#64 → limbLenNat resVal ≤ lkMaxMpzLimbs) →
@@ -1028,7 +1132,7 @@ theorem lkTwoZoneExt_liveNatPairView_unpack {rt a b : BitVec 64} {aVal bVal : Na
     dsimp only [FrameTail]; fperm h0
   obtain ⟨mA, mB, huAB, hdAB, hmA, hmB⟩ := sep_iff.mp hmFull
   obtain ⟨va, vb, R1, hwfA, hwfB, hm1B, hBack1⟩ :=
-    lkNatView_extract_pair hwfH hmpz hnd hdom ha hb hmB
+    lkNatView_extract_pair_le hwfH hmpz hnd hdom ha hb hmB
   refine ⟨regs, live, rm, va, vb, R1, hwfA, hwfB,
     by have h0 := sep_iff.mpr ⟨mA, mB, huAB, hdAB, hmA, hm1B⟩; fperm h0,
     fun resVal p m' hResLimbs hout => ?_⟩
@@ -1065,16 +1169,54 @@ theorem lkTwoZoneExt_liveNatPairView_unpack {rt a b : BitVec 64} {aVal bVal : Na
   exact lkNatOutOom_pack_twoZoneExt_core hnd hdom hdelLen hdelLe hliveObjs0 hcap0 hcapPos0
     hextra hobjWf0 hliveDom0 hResLimbs hout'
 
-/-- Unconditional `LkAlgHeapInvLe` preservation across any `LkFreshMpzStep` (ZERO limb-length
-precondition!), plus strict `LkAlgHeapInv` whenever `limbLenNat resVal < lkMaxMpzLimbs`. -/
-theorem lkAlgHeapInv_of_freshMpzStep {M : Nat} {H H' : LkHeapMap} {R : BitVec 64 → Nat}
+/-- Strict `< lkMaxMpzLimbs` specialization of `lkTwoZoneExt_liveNatPairView_unpack_le`. -/
+theorem lkTwoZoneExt_liveNatPairView_unpack {rt a b : BitVec 64} {aVal bVal : Nat}
+    {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m) :
+    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
+      (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
+      lkNatViewBoundWf a aVal va ∧ lkNatViewBoundWf b bVal vb ∧
+      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatPairViewMem a b va vb ⋆ R) m ∧
+      (∀ (resVal : Nat) (p : BitVec 64) (m' : Mem 64),
+        (p ≠ 0#64 → limbLenNat resVal ≤ lkMaxMpzLimbs) →
+        LkNatOutOom rt regs live rm resVal p (lkNatPairViewMem a b va vb ⋆ R) m' →
+        ∃ H' : LkHeapMap,
+          LkFreshMpzStep H H' p resVal ∧
+          (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m') := by
+  obtain ⟨regs, live, rm, va, vb, R, hwfA, hwfB, hmU, hPack⟩ :=
+    lkTwoZoneExt_liveNatPairView_unpack_le (fun p o a s d ls c hp hp' =>
+      Nat.le_of_lt (hmpz p o a s d ls c hp hp')) ha hb hm
+  have mkStrict : ∀ {x : BitVec 64} {xVal : Nat} {vx},
+      LiveNatIn H x xVal → lkNatViewBoundLe x xVal vx → lkNatViewBoundWf x xVal vx :=
+    fun {x xVal vx} hx hwf => by
+      refine ⟨hwf.1, ?_⟩
+      cases vx with
+      | none => trivial
+      | some t =>
+        rcases t with ⟨ms, md, ls⟩
+        rcases hx with (⟨hle, _⟩ | ⟨_, eX, maX, msX, mdX, lsX, lcX, hoX, _, hpayX, _, _, hposX,
+            htopX, hvalX⟩) | ⟨_, _, _, _, hp, _⟩
+        · have := hwf.1.1; omega
+        · have h1 := limbLenNat_eq_of_nonzero_last hwf.1.2.2.2.2.1 hwf.1.2.2.2.2.2.1
+          have h2 := limbLenNat_eq_of_nonzero_last hposX htopX
+          rw [hwf.1.2.2.2.2.2.2] at h1; rw [hvalX] at h2
+          dsimp only; rw [h1, ← h2]; exact hmpz x eX maX msX mdX lsX lcX hoX hpayX
+        · cases hp
+  exact ⟨regs, live, rm, va, vb, R, mkStrict ha hwfA, mkStrict hb hwfB, hmU, hPack⟩
+
+/-- Unconditional inductive `LkAlgHeapInvLe` preservation across any `LkFreshMpzStep` (ZERO
+limb-length precondition on BOTH input and output!), plus strict `LkAlgHeapInv` whenever
+`LkHeapMpzBoundWf H` and `limbLenNat resVal ≠ lkMaxMpzLimbs` (covers BOTH `<` and `>` overflow!).
+-/
+theorem lkAlgHeapInvLe_of_freshMpzStep {M : Nat} {H H' : LkHeapMap} {R : BitVec 64 → Nat}
     {p : BitVec 64} {resVal : Nat}
-    (hinv : LkAlgHeapInv M H R) (hstep : LkFreshMpzStep H H' p resVal) :
+    (hinv : LkAlgHeapInvLe M H R) (hstep : LkFreshMpzStep H H' p resVal) :
     H ⊆_heap H' ∧
     LkAlgHeapInvLe M H' (if p = 0#64 then R else rcAdd1 R p) ∧
-    (limbLenNat resVal < lkMaxMpzLimbs →
+    (LkHeapMpzBoundWf H → limbLenNat resVal ≠ lkMaxMpzLimbs →
       LkAlgHeapInv M H' (if p = 0#64 then R else rcAdd1 R p)) := by
-  obtain ⟨hwfH, hndH, htcH, hmpzH, hmpzBH, hcsH, hrcH, hRliveH⟩ := hinv
+  obtain ⟨hwfH, hndH, hmdH, hmpzH, hmpzLeH, hcsH, hrcH, hRliveH⟩ := hinv
   rcases hstep with ⟨hEq | ⟨hp0, hpNs, eoP, hHnone, rfl, hhdrP, hchP, hcsP, hmpzLenP⟩, hpLive⟩
   · subst H'
     have hrc' : LkRcInv H (if p = 0#64 then R else rcAdd1 R p) := by
@@ -1103,9 +1245,9 @@ theorem lkAlgHeapInv_of_freshMpzStep {M : Nat} {H H' : LkHeapMap} {R : BitVec 64
         · exact hRliveH q (by
             unfold rcSupp at hq ⊢; unfold rcAdd1 at hq
             rw [ite_eq_right hqp, Nat.add_zero] at hq; exact hq)
-    have hStrict : LkAlgHeapInv M H (if p = 0#64 then R else rcAdd1 R p) :=
-      ⟨hwfH, hndH, htcH, hmpzH, hmpzBH, hcsH, hrc', hRlive'⟩
-    exact ⟨LkHeapLe.refl _, hStrict.to_le, fun _ => hStrict⟩
+    have hLe : LkAlgHeapInvLe M H (if p = 0#64 then R else rcAdd1 R p) :=
+      ⟨hwfH, hndH, hmdH, hmpzH, hmpzLeH, hcsH, hrc', hRlive'⟩
+    exact ⟨LkHeapLe.refl _, hLe, fun hb _ => hLe.to_strict hb⟩
   · rw [ite_eq_right hp0]
     have hle1 := lkHeapLe_of_alloc (obj := eoP) hHnone
     obtain ⟨hpN, _⟩ := hpLive hp0
@@ -1165,7 +1307,7 @@ theorem lkAlgHeapInv_of_freshMpzStep {M : Nat} {H H' : LkHeapMap} {R : BitVec 64
           | (rcases hex with ⟨_, _, _, _, hc', _⟩; exact False.elim (hnotE _ _ _ (by decide) hc'))
       · obtain ⟨o1, ho1⟩ := (UnivTcCicRuntimeWpBase.liveExprIn_heap_some hex).2.2
         simp only [LkHeapMap.insert, hqp, ↓reduceIte] at ho1
-        exact htcH.2.2 q ex (liveExprIn_mono_on hleBack hclDom (Or.inr (Or.inr ⟨o1, ho1⟩)) hex)
+        exact hmdH q ex (liveExprIn_mono_on hleBack hclDom (Or.inr (Or.inr ⟨o1, ho1⟩)) hex)
     have hmpzW1 : LkHeapMpzWf (H.insert p eoP) := fun q o a s d ls c hq hpay => by
       by_cases hqp : q = p
       · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
@@ -1182,7 +1324,7 @@ theorem lkAlgHeapInv_of_freshMpzStep {M : Nat} {H H' : LkHeapMap} {R : BitVec 64
       · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
         exact (hmpzLenP a s d ls c hpay).2
       · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq
-        exact Nat.le_of_lt (hmpzBH q o a s d ls c hq hpay)
+        exact hmpzLeH q o a s d ls c hq hpay
     have hcs1 : ∀ q o, (H.insert p eoP) q = some o → LkObjCsSzWf o := fun q o hq => by
       by_cases hqp : q = p
       · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq
@@ -1207,12 +1349,25 @@ theorem lkAlgHeapInv_of_freshMpzStep {M : Nat} {H H' : LkHeapMap} {R : BitVec 64
       · rw [ite_eq_right hqp, Nat.add_zero] at hq; exact hup q (hRliveH q hq)
     have hLe : LkAlgHeapInvLe M (H.insert p eoP) (rcAdd1 R p) :=
       ⟨hwf1, hnd1, hmd1, hmpzW1, hmpzLe1, hcs1, hrc1, hRlive1⟩
-    refine ⟨hle1, hLe, fun hlt => hLe.to_strict fun q o a s d ls c hq hpay => ?_⟩
+    refine ⟨hle1, hLe, fun hb hneq => hLe.to_strict fun q o a s d ls c hq hpay => ?_⟩
     by_cases hqp : q = p
     · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
-      rw [(hmpzLenP a s d ls c hpay).1]; exact hlt
+      obtain ⟨hEqL, hLeL⟩ := hmpzLenP a s d ls c hpay
+      omega
     · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq
-      exact hmpzBH q o a s d ls c hq hpay
+      exact hb q o a s d ls c hq hpay
+
+/-- Unconditional `LkAlgHeapInvLe` preservation across any `LkFreshMpzStep`, plus strict
+`LkAlgHeapInv` whenever `limbLenNat resVal ≠ lkMaxMpzLimbs` (covers BOTH `<` and `>` overflow!). -/
+theorem lkAlgHeapInv_of_freshMpzStep {M : Nat} {H H' : LkHeapMap} {R : BitVec 64 → Nat}
+    {p : BitVec 64} {resVal : Nat}
+    (hinv : LkAlgHeapInv M H R) (hstep : LkFreshMpzStep H H' p resVal) :
+    H ⊆_heap H' ∧
+    LkAlgHeapInvLe M H' (if p = 0#64 then R else rcAdd1 R p) ∧
+    (limbLenNat resVal ≠ lkMaxMpzLimbs →
+      LkAlgHeapInv M H' (if p = 0#64 then R else rcAdd1 R p)) := by
+  obtain ⟨hle, hLe, hSt⟩ := lkAlgHeapInvLe_of_freshMpzStep hinv.to_le hstep
+  exact ⟨hle, hLe, hSt hinv.2.2.2.2.1⟩
 
 /-! ## 5. Unconditional OOM-Safe `lk_dec` & Stealing Constructor Steps on `LkAlgHeapInv` -/
 
@@ -2061,11 +2216,19 @@ end
 #assert_std3 LkAlgHeapInvLe
 #assert_std3 LkAlgHeapInv.to_le
 #assert_std3 LkAlgHeapInvLe.to_strict
+#assert_std3 lkNatViewBoundLe
 #assert_std3 lkNatViewBoundWf
+#assert_std3 lkNatViewBoundWf.to_le
 #assert_std3 LkFreshMpzStep
+#assert_std3 lkFreshMpzStep_overflow_zero
+#assert_std3 lkNatOut_small_eq
 #assert_std3 lkTwoZoneExt_liveNatPair_readOnly
+#assert_std3 lkTwoZoneExt_liveNatPairView_readOnly_le
+#assert_std3 lkTwoZoneExt_liveNatView_unpack_le
 #assert_std3 lkTwoZoneExt_liveNatView_unpack
+#assert_std3 lkTwoZoneExt_liveNatPairView_unpack_le
 #assert_std3 lkTwoZoneExt_liveNatPairView_unpack
+#assert_std3 lkAlgHeapInvLe_of_freshMpzStep
 #assert_std3 lkAlgHeapInv_of_freshMpzStep
 #assert_std3 lkAlg_dec_step_le
 #assert_std3 lkAlg_dec_step

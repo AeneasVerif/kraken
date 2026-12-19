@@ -253,6 +253,17 @@ private theorem limbLenNat_add_le_max_succ {a b : Nat} :
         rw [hma]; exact (Nat.max_eq_left (limbLenNat_mono_ma (by omega))).symm
     rw [← hlimM]; unfold limbLenNat; simp only [hsum0, hm0, ↓reduceIte]; omega
 
+private theorem limbLenNat_of_liveNat_le {H : LkHeapMap} {p : BitVec 64} {n : Nat}
+    (hmpz : LkHeapMpzBoundLe H) (hn : LiveNatIn H p n) : limbLenNat n ≤ lkMaxMpzLimbs := by
+  rcases hn with (⟨hle, _⟩ | ⟨_, e, ma, ms, md, ls, lc, ho, _, hpay, _, _, hpos, htop, hval⟩) |
+      ⟨_, _, _, _, hp, _⟩
+  · have h1 : limbLenNat n ≤ 1 :=
+      limbLenNat_le_of_lt_pow64 (by unfold lkMaxSmallNat at hle; omega)
+    unfold lkMaxMpzLimbs; omega
+  · have hlen := limbLenNat_eq_of_nonzero_last hpos htop
+    rw [hval] at hlen; rw [← hlen]; exact hmpz p e ma ms md ls lc ho hpay
+  · cases hp
+
 private theorem limbLenNat_of_liveNat {H : LkHeapMap} {p : BitVec 64} {n : Nat}
     (hmpz : LkHeapMpzBoundWf H) (hn : LiveNatIn H p n) : limbLenNat n < lkMaxMpzLimbs := by
   rcases hn with (⟨hle, _⟩ | ⟨_, e, ma, ms, md, ls, lc, ho, _, hpay, _, _, hpos, htop, hval⟩) |
@@ -263,6 +274,119 @@ private theorem limbLenNat_of_liveNat {H : LkHeapMap} {p : BitVec 64} {n : Nat}
   · have hlen := limbLenNat_eq_of_nonzero_last hpos htop
     rw [hval] at hlen; rw [← hlen]; exact hmpz p e ma ms md ls lc ho hpay
   · cases hp
+
+private theorem limbLenNat_le_of_limbsVal_ma {xs : List (BitVec 64)} {n : Nat}
+    (hval : limbsVal xs = n) : limbLenNat n ≤ xs.length := by
+  have hlt : n < 2 ^ (64 * xs.length) := hval ▸ limbsVal_lt_pow xs
+  unfold limbLenNat; by_cases hn0 : n = 0
+  · simp [hn0]
+  · simp only [hn0, ↓reduceIte]; have hlog := (Nat.log2_lt hn0).mpr hlt; omega
+
+private theorem limbsVal_inj_of_len_eq_ma : ∀ {xs ys : List (BitVec 64)},
+    xs.length = ys.length → limbsVal xs = limbsVal ys → xs = ys
+  | [], [], _, _ => rfl
+  | x :: xs, y :: ys, hlen, hval => by
+      simp only [limbsVal] at hval
+      have hx := x.isLt; have hy := y.isLt
+      have hxy : x = y := BitVec.eq_of_toNat_eq (by omega)
+      have htail : limbsVal xs = limbsVal ys := by omega
+      rw [hxy, limbsVal_inj_of_len_eq_ma (by simpa using hlen) htail]
+
+private theorem limbsVal_lt_of_len_lt_ma {xs ys : List (BitVec 64)}
+    (hlt : xs.length < ys.length) (htop : ys[ys.length - 1]! ≠ 0#64) :
+    limbsVal xs < limbsVal ys := by
+  have hk : ys.length - 1 < ys.length := by omega
+  have hts := limbsVal_take_succ_ma hk
+  rw [show ys.length - 1 + 1 = ys.length by omega, List.take_length] at hts
+  have htopPos : 1 ≤ (ys[ys.length - 1]'hk).toNat := by
+    have hne0 : ys[ys.length - 1]'hk ≠ 0#64 := by
+      simpa [getElem!_pos ys (ys.length - 1) hk] using htop
+    exact Nat.pos_of_ne_zero fun h => hne0 (BitVec.eq_of_toNat_eq h)
+  have h1 := limbsVal_lt_pow xs
+  have h2 : 2 ^ (64 * (ys.length - 1)) ≤ limbsVal ys := by
+    have hmul : 1 * 2 ^ (64 * (ys.length - 1)) ≤
+        (ys[ys.length - 1]'hk).toNat * 2 ^ (64 * (ys.length - 1)) :=
+      Nat.mul_le_mul_right _ htopPos
+    rw [Nat.one_mul] at hmul; omega
+  have h3 : 2 ^ (64 * xs.length) ≤ 2 ^ (64 * (ys.length - 1)) :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  omega
+
+private theorem limbsVal_take_lt_of_hi_eq_ma {xs ys : List (BitVec 64)} {k : Nat}
+    (hlen : xs.length = ys.length) (hk : k < xs.length)
+    (hlt : xs[k].toNat < (ys[k]'(by omega)).toNat) :
+    ∀ m, k + 1 ≤ m → (hm_le : m ≤ xs.length) →
+      (∀ j, k < j → (hj : j < m) → xs[j]'(by omega) = ys[j]'(by omega)) →
+      limbsVal (xs.take m) < limbsVal (ys.take m) := by
+  intro m hm_ge hm_le heq
+  induction m with
+  | zero => omega
+  | succ m ih =>
+      by_cases hkm : m = k
+      · subst hkm
+        rw [limbsVal_take_succ_ma hk, limbsVal_take_succ_ma (by omega : m < ys.length)]
+        have hlt_lo : limbsVal (xs.take m) < 2 ^ (64 * m) := by
+          have h1 := limbsVal_lt_pow (xs.take m)
+          rwa [List.length_take_of_le (by omega)] at h1
+        have hmul : (xs[m].toNat + 1) * 2 ^ (64 * m) ≤ (ys[m]'(by omega)).toNat * 2 ^ (64 * m) :=
+          Nat.mul_le_mul_right _ (by omega)
+        rw [Nat.add_mul, Nat.one_mul] at hmul; omega
+      · have ih' := ih (by omega) (by omega) (fun j h1 h2 => heq j h1 (by omega))
+        rw [limbsVal_take_succ_ma (by omega : m < xs.length),
+          limbsVal_take_succ_ma (by omega : m < ys.length), heq m (by omega) (by omega)]
+        omega
+
+private theorem limbsVal_lt_of_hi_eq_ma {xs ys : List (BitVec 64)} {k : Nat}
+    (hlen : xs.length = ys.length) (hk : k < xs.length)
+    (hlt : xs[k].toNat < (ys[k]'(by omega)).toNat)
+    (heq : ∀ j, k < j → (hj : j < xs.length) → xs[j]'(by omega) = ys[j]'(by omega)) :
+    limbsVal xs < limbsVal ys := by
+  have h := limbsVal_take_lt_of_hi_eq_ma hlen hk hlt xs.length (by omega) (Nat.le_refl _) heq
+  rwa [List.take_length, hlen, List.take_length] at h
+
+private theorem loadVal_array64_ma {p : BitVec 64} {xs : List (BitVec 64)} {F : Mem 64 → Prop}
+    {m : Mem 64} {i : Nat} (hi : i < xs.length) (hm : (array64 p xs ⋆ F) m) :
+    loadVal m i64 (p + BitVec.ofNat 64 (8 * i)) = some (xs[i]'hi) := by
+  have hsp : xs = xs.take i ++ (xs[i]'hi :: xs.drop (i + 1)) := by
+    rw [← List.drop_eq_getElem_cons hi, List.take_append_drop]
+  have hm1 : (array64 p (xs.take i ++ (xs[i]'hi :: xs.drop (i + 1))) ⋆ F) m := by
+    rw [← hsp]; exact hm
+  rw [array64_append, List.length_take_of_le (Nat.le_of_lt hi), array64_cons] at hm1
+  exact loadVal_cell64 (by fperm hm1)
+
+private theorem lkNatPairView_samePtr_eq_ma {a : BitVec 64} {aVal bVal : Nat}
+    {va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))} {R : Mem 64 → Prop} {m : Mem 64}
+    (hwfA : lkNatViewBoundLe a aVal va) (hwfB : lkNatViewBoundLe a bVal vb)
+    (hm : (lkNatPairViewMem a a va vb ⋆ R) m) : aVal = bVal := by
+  rcases sep_or_l_ma hm with hAl | hDj
+  · rw [sep_pure_l, sep_pure_l] at hAl; obtain ⟨_, rfl, _⟩ := hAl
+    cases va with
+    | none =>
+      have h1 := (lkNatView_scalar_props_ma hwfA.1).2.2
+      have h2 := (lkNatView_scalar_props_ma hwfB.1).2.2; omega
+    | some _ => exact hwfA.1.2.2.2.2.2.2.symm.trans hwfB.1.2.2.2.2.2.2
+  · cases va with
+    | none =>
+      cases vb with
+      | none =>
+        have h1 := (lkNatView_scalar_props_ma hwfA.1).2.2
+        have h2 := (lkNatView_scalar_props_ma hwfB.1).2.2; omega
+      | some _ =>
+        have hsc := (lkNatView_scalar_props_ma hwfA.1).2.1
+        rw [hwfB.1.2.1] at hsc; cases hsc
+    | some tA =>
+      cases vb with
+      | none =>
+        have hsc := (lkNatView_scalar_props_ma hwfB.1).2.1
+        rw [hwfA.1.2.1] at hsc; cases hsc
+      | some tB =>
+        exfalso; dsimp only [lkNatViewMem] at hDj
+        exact sep_disjoint_mem_ne (by fperm hDj :
+          (cell64 (a + 16#64) tA.2.1 ⋆ (cell64 (a + 16#64) tB.2.1 ⋆
+            (cell (t := i32) (a + 12#64) tA.1 ⋆ array64 tA.2.1 tA.2.2 ⋆
+             cell (t := i32) (a + 12#64) tB.1 ⋆ array64 tB.2.1 tB.2.2 ⋆ R))) m)
+          (fun _ => cell64_mem_base)
+          (fun _ h => sep_mem_of_left h (fun _ => cell64_mem_base)) rfl
 
 private theorem lk_shrink_finish_wp_ma {Γ : Env}
     (hFinish : Γ.Has "lk_finish_mpz_limbs" lkFinishMpzLimbsSpec)
@@ -292,76 +416,390 @@ private theorem lk_shrink_finish_wp_ma {Γ : Env}
 
 public section
 
-/-! ## 2. Exact View-Preserving Specifications (`add_u64`, `add_mpz`, `succ`, `add`, `sub`) -/
+/-! ## 2. Exact View-Preserving Specs (`beq`, `ble`, `add_u64`, `add_mpz`, `succ`, `add`, `sub`) -/
 
-/-- Exact `lkNatViewMem`-preserving spec for `lk_mpz_add_u64(rt, a, v)`. -/
+/-- Exact read-only view spec for `lk_nat_beq(pool, a, b)` over inclusive `lkNatViewBoundLe`! -/
+@[expose] def lkNatBeqViewSpec : Spec [i64, i64, i64] [i64] :=
+  fun (_pool, a, b, ()) m Q _ =>
+    ∃ (aVal bVal : Nat) (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64)))
+      (R : Mem 64 → Prop),
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
+      (lkNatPairViewMem a b va vb ⋆ R) m ∧
+      Q (if aVal = bVal then 1#64 else 0#64, ()) m
+
+/-- Exact read-only view spec for `lk_nat_ble(pool, a, b)` over inclusive `lkNatViewBoundLe`! -/
+@[expose] def lkNatBleViewSpec : Spec [i64, i64, i64] [i64] :=
+  fun (_pool, a, b, ()) m Q _ =>
+    ∃ (aVal bVal : Nat) (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64)))
+      (R : Mem 64 → Prop),
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
+      (lkNatPairViewMem a b va vb ⋆ R) m ∧
+      Q (if aVal ≤ bVal then 1#64 else 0#64, ()) m
+
+/-- Exact `lkNatViewMem`-preserving spec for `lk_mpz_add_u64(rt, a, v)` over `lkNatViewBoundLe`. -/
 @[expose] def lkMpzAddU64ViewSpec : Spec [i64, i64, i64] [i64] :=
   fun (rt, a, v, ()) m Q _ =>
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal : Nat)
       (ms : BitVec 32) (md : BitVec 64) (ls : List (BitVec 64)) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal (some (ms, md, ls)) ∧
+      lkNatViewBoundLe a aVal (some (ms, md, ls)) ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatViewMem a (some (ms, md, ls)) ⋆ R) m ∧
       ∀ p m',
-        LkNatOut rt regs live rm (aVal + v.toNat) p (lkNatViewMem a (some (ms, md, ls)) ⋆ R) m' →
+        LkNatOut rt regs live rm (aVal + v.toNat) p (lkNatViewMem a (some (ms, md, ls)) ⋆ R) m' ∧
+        (p ≠ 0#64 → limbLenNat (aVal + v.toNat) ≤ lkMaxMpzLimbs) →
         Q (p, ()) m'
 
 /-- Exact `lkNatPairViewMem`-preserving spec for `lk_mpz_add_mpz(rt, a, b)` (both aliased &
-disjoint). -/
+disjoint, over `lkNatViewBoundLe`). -/
 @[expose] def lkMpzAddMpzViewSpec : Spec [i64, i64, i64] [i64] :=
   fun (rt, a, b, ()) m Q _ =>
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal bVal : Nat)
       (msA msB : BitVec 32) (mdA mdB : BitVec 64) (lsA lsB : List (BitVec 64))
       (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal (some (msA, mdA, lsA)) ∧
-      lkNatViewBoundWf b bVal (some (msB, mdB, lsB)) ∧
+      lkNatViewBoundLe a aVal (some (msA, mdA, lsA)) ∧
+      lkNatViewBoundLe b bVal (some (msB, mdB, lsB)) ∧
       limbLenNat bVal ≤ limbLenNat aVal ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
        lkNatPairViewMem a b (some (msA, mdA, lsA)) (some (msB, mdB, lsB)) ⋆ R) m ∧
       ∀ p m',
         LkNatOut rt regs live rm (aVal + bVal) p
-          (lkNatPairViewMem a b (some (msA, mdA, lsA)) (some (msB, mdB, lsB)) ⋆ R) m' →
+          (lkNatPairViewMem a b (some (msA, mdA, lsA)) (some (msB, mdB, lsB)) ⋆ R) m' ∧
+        (p ≠ 0#64 → limbLenNat (aVal + bVal) ≤ lkMaxMpzLimbs) →
         Q (p, ()) m'
 
-/-- Exact `lkNatViewMem`-preserving spec for `lk_nat_succ(rt, pool, a)`. -/
+/-- Exact `lkNatViewMem`-preserving spec for `lk_nat_succ(rt, pool, a)` over `lkNatViewBoundLe`. -/
 @[expose] def lkNatSuccViewSpec : Spec [i64, i64, i64] [i64] :=
   fun (rt, _pool, a, ()) m Q _ =>
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal : Nat)
       (va : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧
+      lkNatViewBoundLe a aVal va ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatViewMem a va ⋆ R) m ∧
-      ∀ p m', LkNatOut rt regs live rm (aVal + 1) p (lkNatViewMem a va ⋆ R) m' → Q (p, ()) m'
+      ∀ p m',
+        LkNatOut rt regs live rm (aVal + 1) p (lkNatViewMem a va ⋆ R) m' ∧
+        (p ≠ 0#64 → limbLenNat (aVal + 1) ≤ lkMaxMpzLimbs) →
+        Q (p, ()) m'
 
-/-- Exact `lkNatPairViewMem`-preserving spec for `lk_nat_add(rt, pool, a, b)`. -/
+/-- Exact `lkNatPairViewMem`-preserving spec for `lk_nat_add(rt, pool, a, b)` over
+`lkNatViewBoundLe`. -/
 @[expose] def lkNatAddViewSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (rt, _pool, a, b, ()) m Q _ =>
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal bVal : Nat)
       (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧ lkNatViewBoundWf b bVal vb ∧
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatPairViewMem a b va vb ⋆ R) m ∧
       ∀ p m',
-        LkNatOut rt regs live rm (aVal + bVal) p (lkNatPairViewMem a b va vb ⋆ R) m' →
+        LkNatOut rt regs live rm (aVal + bVal) p (lkNatPairViewMem a b va vb ⋆ R) m' ∧
+        (p ≠ 0#64 → limbLenNat (aVal + bVal) ≤ lkMaxMpzLimbs) →
         Q (p, ()) m'
 
-/-- Exact `lkNatPairViewMem`-preserving spec for `lk_nat_sub(rt, pool, a, b)` (both scalar &
-arbitrary-precision subtrahends, aliased & disjoint). -/
+/-- Exact `lkNatPairViewMem`-preserving spec for `lk_nat_sub(rt, pool, a, b)` over inclusive
+`lkNatViewBoundLe` (both scalar & arbitrary-precision subtrahends, aliased & disjoint). -/
 @[expose] def lkNatSubViewSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (rt, _pool, a, b, ()) m Q _ =>
     ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal bVal : Nat)
       (va vb : Option (BitVec 32 × BitVec 64 × List (BitVec 64))) (R : Mem 64 → Prop),
-      lkNatViewBoundWf a aVal va ∧ lkNatViewBoundWf b bVal vb ∧
-      (∃ Rble, (LkNatPairMem a b aVal bVal ⋆ Rble) m) ∧
+      lkNatViewBoundLe a aVal va ∧ lkNatViewBoundLe b bVal vb ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ lkNatPairViewMem a b va vb ⋆ R) m ∧
       ∀ p m',
         LkNatOutOom rt regs live rm (aVal - bVal) p (lkNatPairViewMem a b va vb ⋆ R) m' →
         Q (p, ()) m'
 
+theorem lkNatBeqViewSpec_xfree : lkNatBeqViewSpec.XFree := by xfree
+theorem lkNatBleViewSpec_xfree : lkNatBleViewSpec.XFree := by xfree
 theorem lkMpzAddU64ViewSpec_xfree : lkMpzAddU64ViewSpec.XFree := by xfree
 theorem lkMpzAddMpzViewSpec_xfree : lkMpzAddMpzViewSpec.XFree := by xfree
 theorem lkNatSuccViewSpec_xfree : lkNatSuccViewSpec.XFree := by xfree
 theorem lkNatAddViewSpec_xfree : lkNatAddViewSpec.XFree := by xfree
 theorem lkNatSubViewSpec_xfree : lkNatSubViewSpec.XFree := by xfree
 
-/-! ## 3. Real Compiled C0 WPs (`lk_mpz_add_u64`, `lk_mpz_add_mpz`, `lk_nat_succ`, `add`, `sub`) -/
+/-! ## 3. Real Compiled C0 WPs (`beq`, `ble`, `add_u64`, `add_mpz`, `succ`, `add`, `sub`) -/
+
+theorem lk_nat_beq_view_wp (Γ : Env) :
+    ∀ xs m Q X, lkNatBeqViewSpec xs m Q X → Func.wp Γ lk_nat_beq.body xs m Q X := by
+  rintro ⟨_pool, a, b, ⟨⟩⟩ m Q X ⟨aVal, bVal, va, vb, R, hwfA, hwfB, hm, hQ⟩
+  dsimp only [Func.wp, lk_nat_beq, lk_nat_beq_body]
+  by_cases hab : a = b
+  · subst hab
+    have hveq := lkNatPairView_samePtr_eq_ma hwfA hwfB hm
+    sym => fsteps; tactic => simpa [hveq] using hQ
+  · have hDisj : (lkNatViewMem a va ⋆ lkNatViewMem b vb ⋆ R) m := by
+      rcases sep_or_l_ma hm with hAl | hDj
+      · rw [sep_pure_l] at hAl; exact absurd hAl.1 hab
+      · fperm hDj
+    cases va with
+    | none =>
+      obtain ⟨haLe, haSc, _⟩ := lkNatView_scalar_props_ma hwfA.1
+      have haOdd : (a &&& 1#64) ≠ 0#64 := bne_iff_ne.mp haSc
+      have hne : aVal ≠ bVal := by
+        intro heq; subst heq
+        cases vb with
+        | none => exact hab (hwfA.1.2.trans hwfB.1.2.symm)
+        | some _ => have := hwfB.1.1; omega
+      sym => fsteps; tactic => simpa [hne] using hQ
+    | some tA =>
+      rcases tA with ⟨msA, mdA, lsA⟩
+      obtain ⟨⟨hgtA, haSc, _, hszA, hposA, htopA, hvalA⟩, hlenMaxA⟩ := hwfA
+      have haEv : (a &&& 1#64) = 0#64 := and_one_eq_zero_of_not_scalar_ma haSc
+      cases vb with
+      | none =>
+        obtain ⟨hbLe, hbSc, _⟩ := lkNatView_scalar_props_ma hwfB.1
+        have hbOdd : (b &&& 1#64) ≠ 0#64 := bne_iff_ne.mp hbSc
+        have hne : aVal ≠ bVal := by omega
+        sym => fsteps; tactic => simpa [hne] using hQ
+      | some tB =>
+        rcases tB with ⟨msB, mdB, lsB⟩
+        obtain ⟨⟨hgtB, hbSc, _, hszB, hposB, htopB, hvalB⟩, hlenMaxB⟩ := hwfB
+        have hbEv : (b &&& 1#64) = 0#64 := and_one_eq_zero_of_not_scalar_ma hbSc
+        have hszA64 : (msA.setWidth 64).toNat = lsA.length := by
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := msA.isLt; omega), hszA]
+        have hszB64 : (msB.setWidth 64).toNat = lsB.length := by
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := msB.isLt; omega), hszB]
+        dsimp only [lkNatViewMem] at hDisj
+        by_cases hlenEq : lsA.length = lsB.length
+        · have hmsEq : msA.setWidth 64 = msB.setWidth 64 :=
+            BitVec.eq_of_toNat_eq (by rw [hszA64, hszB64, hlenEq])
+          have hfitA : lsA.length * 8 < 2 ^ 64 := by unfold lkMaxMpzLimbs at hlenMaxA; omega
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_while_record (ts := [i64]) (α := BitVec 64)
+                (fun i => (i, ())) (fun i => lsA.length - i.toNat)
+                (fun i => ∃ (hi : i.toNat ≤ lsA.length),
+                  ∀ j (hj : j < i.toNat), lsA[j]'(by omega) = lsB[j]'(by omega))
+                (fun _ => emp) (fun m' => m' = m)
+                (fun _L hL => by
+                  dsimp only [wp, vals, Arg.val]
+                  exact hL 0#64 m ⟨Nat.zero_le _, fun _ h => by simp at h⟩ (by rw [emp_sep]))
+                fun _L i m1 ⟨hi_le, hall⟩ hm1 ih => ?_
+              rw [emp_sep] at hm1; subst m1; dsimp only [Blocks.get]
+              by_cases hilt : i.toNat < lsA.length
+              · have hult : i.ult (msA.setWidth 64) = true := by
+                  unfold BitVec.ult; rw [hszA64]; simp [hilt]
+                have hi_mulA : mdA + i * 8#64 = mdA + BitVec.ofNat 64 (8 * i.toNat) := by
+                  congr 1; apply BitVec.eq_of_toNat_eq
+                  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
+                    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+                    Nat.mul_comm]
+                have hi_mulB : mdB + i * 8#64 = mdB + BitVec.ofNat 64 (8 * i.toNat) := by
+                  congr 1; apply BitVec.eq_of_toNat_eq
+                  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
+                    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+                    Nat.mul_comm]
+                have hldA : loadVal m i64 (mdA + i * 8#64) = some lsA[i.toNat] := by
+                  rw [hi_mulA]; exact loadVal_array64_ma hilt (by fperm hDisj)
+                have hldB : loadVal m i64 (mdB + i * 8#64) = some (lsB[i.toNat]'(by omega)) := by
+                  rw [hi_mulB]; exact loadVal_array64_ma (by omega) (by fperm hDisj)
+                refine FC.Head.head_wp_cmp_ult rfl rfl
+                  ⟨fun _ => FC.Head.head_wp_mul rfl rfl (FC.Head.head_wp_add rfl rfl
+                    ⟨lsA[i.toNat], hldA, FC.Head.head_wp_mul rfl rfl (FC.Head.head_wp_add rfl rfl
+                      ⟨lsB[i.toNat]'(by omega), hldB, ?_⟩)⟩),
+                   fun hf => absurd (hult.symm.trans hf) (by decide)⟩
+                by_cases hli : lsA[i.toNat] = lsB[i.toNat]'(by omega)
+                · have hne_b : (lsA[i.toNat] != lsB[i.toNat]'(by omega)) = false := by simp [hli]
+                  have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (by omega)]
+                  refine FC.Head.head_wp_cmp_ne rfl rfl
+                    ⟨fun ht => absurd (ht.symm.trans hne_b) (by decide),
+                     fun _ => FC.Head.head_wp_add rfl rfl (ih (i + 1#64) m (by rw [hi1]; omega)
+                       ⟨by rw [hi1]; omega, fun j hj => by
+                         rw [hi1] at hj
+                         by_cases hji : j = i.toNat
+                         · subst hji; exact hli
+                         · exact hall j (by omega)⟩ (by rw [emp_sep]))⟩
+                · have hne_b : (lsA[i.toNat] != lsB[i.toNat]'(by omega)) = true := by simp [hli]
+                  have hvalNe : aVal ≠ bVal := fun hv => by
+                    have hlsEq :=
+                      limbsVal_inj_of_len_eq_ma hlenEq (hvalA.trans (hv.trans hvalB.symm))
+                    exact hli (by subst hlsEq; rfl)
+                  refine FC.Head.head_wp_cmp_ne rfl rfl
+                    ⟨fun _ => by dsimp only [wp, vals, Arg.val]; simpa [hvalNe] using hQ,
+                     fun hf => absurd (hne_b.symm.trans hf) (by decide)⟩
+              · have hult : i.ult (msA.setWidth 64) = false := by
+                  unfold BitVec.ult; rw [hszA64]; simp [hilt]
+                have hlsEq : lsA = lsB := List.ext_getElem hlenEq fun j hj1 _ => hall j (by omega)
+                have hvalEq : aVal = bVal := by rw [← hvalA, ← hvalB, hlsEq]
+                exact FC.Head.head_wp_cmp_ult rfl rfl
+                  ⟨fun ht => absurd (ht.symm.trans hult) (by decide),
+                   fun _ => by dsimp only [wp, vals, Arg.val]; simpa [hvalEq] using hQ⟩
+        · have hmsNe : msA.setWidth 64 ≠ msB.setWidth 64 := fun heq => by
+            have := congrArg BitVec.toNat heq; rw [hszA64, hszB64] at this; exact hlenEq this
+          have hvalNe : aVal ≠ bVal := by
+            intro hv
+            by_cases hlt : lsA.length < lsB.length
+            · have := limbsVal_lt_of_len_lt_ma hlt htopB; omega
+            · have := limbsVal_lt_of_len_lt_ma (by omega : lsB.length < lsA.length) htopA; omega
+          sym => fsteps; tactic => simpa [hvalNe] using hQ
+
+theorem lk_nat_ble_view_wp (Γ : Env) :
+    ∀ xs m Q X, lkNatBleViewSpec xs m Q X → Func.wp Γ lk_nat_ble.body xs m Q X := by
+  rintro ⟨_pool, a, b, ⟨⟩⟩ m Q X ⟨aVal, bVal, va, vb, R, hwfA, hwfB, hm, hQ⟩
+  dsimp only [Func.wp, lk_nat_ble, lk_nat_ble_body]
+  by_cases hab : a = b
+  · subst hab
+    have hveq := lkNatPairView_samePtr_eq_ma hwfA hwfB hm
+    sym => fsteps; tactic => simpa [hveq] using hQ
+  · have hDisj : (lkNatViewMem a va ⋆ lkNatViewMem b vb ⋆ R) m := by
+      rcases sep_or_l_ma hm with hAl | hDj
+      · rw [sep_pure_l] at hAl; exact absurd hAl.1 hab
+      · fperm hDj
+    cases va with
+    | none =>
+      obtain ⟨haLe, haSc, haUnbox⟩ := lkNatView_scalar_props_ma hwfA.1
+      have haOdd : (a &&& 1#64) ≠ 0#64 := bne_iff_ne.mp haSc
+      cases vb with
+      | none =>
+        obtain ⟨hbLe, hbSc, hbUnbox⟩ := lkNatView_scalar_props_ma hwfB.1
+        have hbOdd : (b &&& 1#64) ≠ 0#64 := bne_iff_ne.mp hbSc
+        have hshA : (a >>> 1#64).toNat = aVal := by
+          simpa [lkUnbox, BitVec.ushiftRight_eq'] using haUnbox
+        have hshB : (b >>> 1#64).toNat = bVal := by
+          simpa [lkUnbox, BitVec.ushiftRight_eq'] using hbUnbox
+        sym =>
+          fsteps
+          · ftactic =>
+              have hle : aVal ≤ bVal := by
+                have : (a >>> 1#64).toNat ≤ (b >>> 1#64).toNat := by c0_grind
+                omega
+              simpa [hle] using hQ
+          · ftactic =>
+              have hgt : ¬ aVal ≤ bVal := by
+                have : (b >>> 1#64).toNat < (a >>> 1#64).toNat := by c0_grind
+                omega
+              simpa [hgt] using hQ
+      | some tB =>
+        have hbEv : (b &&& 1#64) = 0#64 := and_one_eq_zero_of_not_scalar_ma hwfB.1.2.1
+        have hle : aVal ≤ bVal := by have := hwfB.1.1; omega
+        sym => fsteps; tactic => simpa [hle] using hQ
+    | some tA =>
+      rcases tA with ⟨msA, mdA, lsA⟩
+      obtain ⟨⟨hgtA, haSc, _, hszA, hposA, htopA, hvalA⟩, hlenMaxA⟩ := hwfA
+      have haEv : (a &&& 1#64) = 0#64 := and_one_eq_zero_of_not_scalar_ma haSc
+      cases vb with
+      | none =>
+        obtain ⟨hbLe, hbSc, _⟩ := lkNatView_scalar_props_ma hwfB.1
+        have hbOdd : (b &&& 1#64) ≠ 0#64 := bne_iff_ne.mp hbSc
+        have hgt : ¬ aVal ≤ bVal := by omega
+        sym => fsteps; tactic => simpa [hgt] using hQ
+      | some tB =>
+        rcases tB with ⟨msB, mdB, lsB⟩
+        obtain ⟨⟨hgtB, hbSc, _, hszB, hposB, htopB, hvalB⟩, hlenMaxB⟩ := hwfB
+        have hbEv : (b &&& 1#64) = 0#64 := and_one_eq_zero_of_not_scalar_ma hbSc
+        have hszA64 : (msA.setWidth 64).toNat = lsA.length := by
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := msA.isLt; omega), hszA]
+        have hszB64 : (msB.setWidth 64).toNat = lsB.length := by
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := msB.isLt; omega), hszB]
+        dsimp only [lkNatViewMem] at hDisj
+        by_cases hlenEq : lsA.length = lsB.length
+        · have hmsEq : msA.setWidth 64 = msB.setWidth 64 :=
+            BitVec.eq_of_toNat_eq (by rw [hszA64, hszB64, hlenEq])
+          have hfitA : lsA.length * 8 < 2 ^ 64 := by unfold lkMaxMpzLimbs at hlenMaxA; omega
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_group (fun _ m' => m' = m)
+                (fun _ _ m0 hm0 => ?_)
+                (fun J hJ => FC.Head.head_wp_cmp_ne rfl rfl
+                  ⟨fun ht => by simp [haEv] at ht,
+                   fun _ => by dsimp only [wp, vals, Arg.val]; exact hJ () m rfl⟩)
+              subst m0; dsimp only [Blocks.get]
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_while_record (ts := [i64]) (α := BitVec 64)
+                    (fun i => (i, ())) (fun i => i.toNat)
+                    (fun i => i.toNat ≤ lsA.length ∧
+                      ∀ j, i.toNat ≤ j → (hj : j < lsA.length) →
+                        lsA[j]'(by omega) = lsB[j]'(by omega))
+                    (fun _ => emp) (fun m' => m' = m)
+                    (fun _L hL => by
+                      dsimp only [wp, vals, Arg.val]
+                      exact hL (msA.setWidth 64) m ⟨by rw [hszA64]; exact Nat.le_refl _,
+                        fun j hj1 hj2 => by rw [hszA64] at hj1; omega⟩ (by rw [emp_sep]))
+                    fun _L i m1 ⟨hi_le, hall⟩ hm1 ih => ?_
+                  rw [emp_sep] at hm1; subst m1; dsimp only [Blocks.get]
+                  by_cases hipos : 0 < i.toNat
+                  · have hugt : (0#64 : BitVec 64).ult i = true := by
+                      unfold BitVec.ult; simp [hipos]
+                    have hi1 : (i - 1#64).toNat = i.toNat - 1 := by
+                      rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ _; omega),
+                        show (1#64 : BitVec 64).toNat = 1 from rfl]
+                    have hi1_lt : (i - 1#64).toNat < lsA.length := by omega
+                    have hi_mulA : mdA + (i - 1#64) * 8#64 =
+                        mdA + BitVec.ofNat 64 (8 * (i - 1#64).toNat) := by
+                      congr 1; apply BitVec.eq_of_toNat_eq
+                      rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
+                        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+                        Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
+                    have hi_mulB : mdB + (i - 1#64) * 8#64 =
+                        mdB + BitVec.ofNat 64 (8 * (i - 1#64).toNat) := by
+                      congr 1; apply BitVec.eq_of_toNat_eq
+                      rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
+                        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+                        Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
+                    let la := lsA[(i - 1#64).toNat]'hi1_lt
+                    let lb := lsB[(i - 1#64).toNat]'(by omega)
+                    have hldA : loadVal m i64 (mdA + (i - 1#64) * 8#64) = some la := by
+                      rw [hi_mulA]; exact loadVal_array64_ma hi1_lt (by fperm hDisj)
+                    have hldB : loadVal m i64 (mdB + (i - 1#64) * 8#64) = some lb := by
+                      rw [hi_mulB]; exact loadVal_array64_ma (by omega) (by fperm hDisj)
+                    refine FC.Head.head_wp_cmp_ugt rfl rfl
+                      ⟨fun _ => FC.Head.head_wp_sub rfl rfl
+                        (FC.Head.head_wp_mul rfl rfl (FC.Head.head_wp_add rfl rfl
+                          ⟨la, hldA,
+                           FC.Head.head_wp_mul rfl rfl (FC.Head.head_wp_add rfl rfl
+                            ⟨lb, hldB, ?_⟩)⟩)),
+                       fun hf => absurd (hugt.symm.trans hf) (by decide)⟩
+                    by_cases hli : la = lb
+                    · have hne_b : (la != lb) = false := by simp [hli]
+                      refine FC.Head.head_wp_cmp_ne rfl rfl
+                        ⟨fun ht => absurd (ht.symm.trans hne_b) (by decide),
+                         fun _ => ih (i - 1#64) m (by rw [hi1]; omega)
+                           ⟨by omega, fun j hj1 hj2 => by
+                             by_cases hji : j = (i - 1#64).toNat
+                             · subst hji; exact hli
+                             · exact hall j (by omega) hj2⟩ (by rw [emp_sep])⟩
+                    · have hne_b : (la != lb) = true := by simp [hli]
+                      refine FC.Head.head_wp_cmp_ne rfl rfl
+                        ⟨fun _ => ?_, fun hf => absurd (hne_b.symm.trans hf) (by decide)⟩
+                      by_cases hlt_l : la.toNat < lb.toNat
+                      · have hult_l : la.ult lb = true := by unfold BitVec.ult; simp [hlt_l]
+                        have hvalLt : aVal < bVal := by
+                          rw [← hvalA, ← hvalB]
+                          exact limbsVal_lt_of_hi_eq_ma hlenEq hi1_lt hlt_l
+                            (fun j hj1 hj2 => hall j (by omega) hj2)
+                        sym => fsteps; tactic => simpa [show aVal ≤ bVal by omega] using hQ
+                      · have hult_l : la.ult lb = false := by unfold BitVec.ult; simp [hlt_l]
+                        have hgt_l : lb.toNat < la.toNat := by
+                          have hne_tn : la.toNat ≠ lb.toNat :=
+                            fun h => hli (BitVec.eq_of_toNat_eq h)
+                          omega
+                        have hvalGt : bVal < aVal := by
+                          rw [← hvalA, ← hvalB]
+                          exact limbsVal_lt_of_hi_eq_ma hlenEq.symm (by omega) hgt_l
+                            (fun j hj1 hj2 => (hall j (by omega) (by omega)).symm)
+                        sym => fsteps; tactic => simpa [show ¬ aVal ≤ bVal by omega] using hQ
+                  · have hugt : (0#64 : BitVec 64).ult i = false := by
+                      unfold BitVec.ult; simp [hipos]
+                    have hlsEq : lsA = lsB :=
+                      List.ext_getElem hlenEq fun j hj1 _ => hall j (by omega) hj1
+                    have hvalEq : aVal = bVal := by rw [← hvalA, ← hvalB, hlsEq]
+                    exact FC.Head.head_wp_cmp_ugt rfl rfl
+                      ⟨fun ht => absurd (ht.symm.trans hugt) (by decide),
+                       fun _ => by dsimp only [wp, vals, Arg.val]; simpa [hvalEq] using hQ⟩
+        · have hmsNe : msA.setWidth 64 ≠ msB.setWidth 64 := fun heq => by
+            have := congrArg BitVec.toNat heq; rw [hszA64, hszB64] at this; exact hlenEq this
+          by_cases hlt : lsA.length < lsB.length
+          · have hult : (msA.setWidth 64).ult (msB.setWidth 64) = true := by
+              unfold BitVec.ult; rw [hszA64, hszB64]; simp [hlt]
+            have hvalLt : aVal < bVal := by
+              rw [← hvalA, ← hvalB]; exact limbsVal_lt_of_len_lt_ma hlt htopB
+            sym => fsteps; tactic => simpa [show aVal ≤ bVal by omega] using hQ
+          · have hult : (msA.setWidth 64).ult (msB.setWidth 64) = false := by
+              unfold BitVec.ult; rw [hszA64, hszB64]; simp [hlt]
+            have hvalGt : bVal < aVal := by
+              rw [← hvalA, ← hvalB]
+              exact limbsVal_lt_of_len_lt_ma (by omega : lsB.length < lsA.length) htopA
+            sym => fsteps; tactic => simpa [show ¬ aVal ≤ bVal by omega] using hQ
 
 theorem lk_mpz_add_u64_view_wp (Γ : Env)
     (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
@@ -388,9 +826,14 @@ theorem lk_mpz_add_u64_view_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exfalso; have : (0x0FFFFFFF : Nat) ≤ (msA.setWidth 64).toNat := by c0_grind
-        rw [hna64] at this; unfold lkMaxMpzLimbs at hlenMaxA; omega
+        refine ⟨?_, fun h => absurd rfl h⟩
+        unfold LkNatOut; simp only [hnotSmallSum, ↓reduceIte]
+        exact Or.inl ⟨rfl, regs, sameRegionsGeom_refl regs, by
+          dsimp only [lkNatViewMem]; fperm hm⟩
     · ftactic =>
+        have hnaLtMax : lsA.length < lkMaxMpzLimbs := by
+          have : (msA.setWidth 64).toNat < 0x0FFFFFFF := by c0_grind
+          rw [hna64] at this; exact this
         refine wp_call_spec_ma hMalloc ?_; dsimp only [vals, Arg.val]
         refine ⟨regs, live,
           lkRtMetaMem rt rm ⋆ cell (t := i32) (a + 12#64) msA ⋆ cell64 (a + 16#64) mdA ⋆
@@ -398,6 +841,7 @@ theorem lk_mpz_add_u64_view_wp (Γ : Env)
         rintro lp m1 (⟨rfl, _, hm1⟩ |
           ⟨regs1, lcap, hgeom1, hlpNe, hlpMod, hlcapGe, _, _, _, hlcapFit, hlpNone, hm1⟩)
         · sym => fsteps; ftactic =>
+            refine ⟨?_, fun h => absurd rfl h⟩
             unfold LkNatOut; simp only [hnotSmallSum, ↓reduceIte]
             exact Or.inl ⟨rfl, regs, sameRegionsGeom_refl regs, by
               dsimp only [lkNatViewMem]; fperm hm1⟩
@@ -507,10 +951,14 @@ theorem lk_mpz_add_u64_view_wp (Γ : Env)
                       lkNatViewMem a (some (msA, mdA, lsA)) ⋆ R, hgeom1, hlpNe, hlpMod, hlpNone,
                       by change (msA.setWidth 64 + 1#64).toNat = pkEnd.length
                          rw [hna1ToNat, hlenEnd],
-                      by rw [hlenEnd]; exact hlenMaxA,
+                      by rw [hlenEnd]; exact hnaLtMax,
                       by rw [hlenEnd]; exact hlcapGe, hlcapLe, hvalFinal,
                       by rw [hRestEq] at hmE; rw [hlenEnd]; dsimp only [lkNatViewMem]; fperm hmE,
-                      fun p m' hout => by dsimp only [wp]; exact hQ p m' hout⟩
+                      fun p m' hout => by
+                        dsimp only [wp]
+                        exact hQ p m' ⟨hout, fun _ =>
+                          Nat.le_trans (limbLenNat_le_of_limbsVal_ma hvalFinal)
+                            (by rw [hlenEnd]; exact hnaLtMax)⟩⟩
 
 end
 
@@ -520,14 +968,15 @@ private theorem lk_mpz_add_mpz_view_disj_wp (Γ : Env)
     (rt a b : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (aVal bVal : Nat)
     (msA msB : BitVec 32) (mdA mdB : BitVec 64) (lsA lsB : List (BitVec 64)) (R : Mem 64 → Prop)
-    (hwfA : lkNatViewBoundWf a aVal (some (msA, mdA, lsA)))
-    (hwfB : lkNatViewBoundWf b bVal (some (msB, mdB, lsB)))
+    (hwfA : lkNatViewBoundLe a aVal (some (msA, mdA, lsA)))
+    (hwfB : lkNatViewBoundLe b bVal (some (msB, mdB, lsB)))
     (hleLimbs : limbLenNat bVal ≤ limbLenNat aVal)
     (hDisj : ((lkNatViewMem a (some (msA, mdA, lsA)) ⋆ lkNatViewMem b (some (msB, mdB, lsB))) ⋆
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R)) m)
     (hQ : ∀ p m',
       LkNatOut rt regs live rm (aVal + bVal) p
-        (lkNatPairViewMem a b (some (msA, mdA, lsA)) (some (msB, mdB, lsB)) ⋆ R) m' →
+        (lkNatPairViewMem a b (some (msA, mdA, lsA)) (some (msB, mdB, lsB)) ⋆ R) m' ∧
+      (p ≠ 0#64 → limbLenNat (aVal + bVal) ≤ lkMaxMpzLimbs) →
       Q (p, ()) m') :
     Func.wp Γ lk_mpz_add_mpz.body (rt, a, b, ()) m Q X := by
   obtain ⟨⟨hgtA, _, _, hszA, hposA, htopA, hvalA⟩, hlenMaxA⟩ := hwfA
@@ -563,9 +1012,15 @@ private theorem lk_mpz_add_mpz_view_disj_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exfalso; have : (0x0FFFFFFF : Nat) ≤ (msA.setWidth 64).toNat := by c0_grind
-        rw [hna64] at this; unfold lkMaxMpzLimbs at hlenMaxA; omega
+        refine ⟨?_, fun h => absurd rfl h⟩
+        unfold LkNatOut; simp only [hnotSmallSum, ↓reduceIte]
+        have hm1' := closeDisj (G := MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R)
+          (by fperm hDisj)
+        exact Or.inl ⟨rfl, regs, sameRegionsGeom_refl regs, by fperm hm1'⟩
     · ftactic =>
+        have hnaLtMax : lsA.length < lkMaxMpzLimbs := by
+          have : (msA.setWidth 64).toNat < 0x0FFFFFFF := by c0_grind
+          rw [hna64] at this; exact this
         refine wp_call_spec_ma hMalloc ?_; dsimp only [vals, Arg.val]
         refine ⟨regs, live,
           lkRtMetaMem rt rm ⋆ cell (t := i32) (a + 12#64) msA ⋆ cell64 (a + 16#64) mdA ⋆
@@ -574,6 +1029,7 @@ private theorem lk_mpz_add_mpz_view_disj_wp (Γ : Env)
         rintro lp m1 (⟨rfl, _, hm1⟩ |
           ⟨regs1, lcap, hgeom1, hlpNe, hlpMod, hlcapGe, _, _, _, hlcapFit, hlpNone, hm1⟩)
         · sym => fsteps; ftactic =>
+            refine ⟨?_, fun h => absurd rfl h⟩
             unfold LkNatOut; simp only [hnotSmallSum, ↓reduceIte]
             have hm1' := closeDisj (G := MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R)
               (by fperm hm1)
@@ -764,9 +1220,13 @@ private theorem lk_mpz_add_mpz_view_disj_wp (Γ : Env)
                             hgeom1, hlpNe, hlpMod, hlpNone,
                             by change (msA.setWidth 64 + 1#64).toNat = pkEnd.length
                                rw [hna1ToNat, hlenEnd],
-                            by rw [hlenEnd]; exact hlenMaxA,
+                            by rw [hlenEnd]; exact hnaLtMax,
                             by rw [hlenEnd]; exact hlcapGe, hlcapLe, hvalFinal, hmEP,
-                            fun p m' hout => by dsimp only [wp]; exact hQ p m' hout⟩
+                            fun p m' hout => by
+                              dsimp only [wp]
+                              exact hQ p m' ⟨hout, fun _ =>
+                                Nat.le_trans (limbLenNat_le_of_limbsVal_ma hvalFinal)
+                                  (by rw [hlenEnd]; exact hnaLtMax)⟩⟩
 
 public section
 
@@ -812,9 +1272,15 @@ theorem lk_mpz_add_mpz_view_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic =>
-          exfalso; have : (0x0FFFFFFF : Nat) ≤ (msA.setWidth 64).toNat := by c0_grind
-          rw [hna64] at this; unfold lkMaxMpzLimbs at hlenMaxA; omega
+          refine ⟨?_, fun h => absurd rfl h⟩
+          unfold LkNatOut; simp only [hnotSmallSum, ↓reduceIte]
+          have hm1' := closeAlias (G := MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R)
+            (by fperm hmA)
+          exact Or.inl ⟨rfl, regs, sameRegionsGeom_refl regs, by fperm hm1'⟩
       · ftactic =>
+          have hnaLtMax : lsA.length < lkMaxMpzLimbs := by
+            have : (msA.setWidth 64).toNat < 0x0FFFFFFF := by c0_grind
+            rw [hna64] at this; exact this
           refine wp_call_spec_ma hMalloc ?_; dsimp only [vals, Arg.val]
           refine ⟨regs, live,
             lkRtMetaMem rt rm ⋆ cell (t := i32) (a + 12#64) msA ⋆ cell64 (a + 16#64) mdA ⋆
@@ -822,6 +1288,7 @@ theorem lk_mpz_add_mpz_view_wp (Γ : Env)
           rintro lp m1 (⟨rfl, _, hm1⟩ |
             ⟨regs1, lcap, hgeom1, hlpNe, hlpMod, hlcapGe, _, _, _, hlcapFit, hlpNone, hm1⟩)
           · sym => fsteps; ftactic =>
+              refine ⟨?_, fun h => absurd rfl h⟩
               unfold LkNatOut; simp only [hnotSmallSum, ↓reduceIte]
               have hm1' := closeAlias (G := MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R)
                 (by fperm hm1)
@@ -941,9 +1408,13 @@ theorem lk_mpz_add_mpz_view_wp (Γ : Env)
                             hgeom1, hlpNe, hlpMod, hlpNone,
                             by change (msA.setWidth 64 + 1#64).toNat = pkEnd.length
                                rw [hna1ToNat, hlenEnd],
-                            by rw [hlenEnd]; exact hlenMaxA,
+                            by rw [hlenEnd]; exact hnaLtMax,
                             by rw [hlenEnd]; exact hlcapGe, hlcapLe, hvalFinal, hmEA,
-                            fun p m' hout => by dsimp only [wp]; exact hQ p m' hout⟩
+                            fun p m' hout => by
+                              dsimp only [wp]
+                              exact hQ p m' ⟨hout, fun _ =>
+                                Nat.le_trans (limbLenNat_le_of_limbsVal_ma hvalFinal)
+                                  (by rw [hlenEnd]; exact hnaLtMax)⟩⟩
   · exact lk_mpz_add_mpz_view_disj_wp Γ hMalloc hFinish rt a b m Q X regs live rm aVal bVal
       msA msB mdA mdB lsA lsB R hwfA hwfB hleLimbs hDisj hQ
 
@@ -969,6 +1440,10 @@ theorem lk_nat_succ_view_wp (Γ : Env)
             apply BitVec.eq_of_toNat_eq
             rw [BitVec.toNat_add, hshA, show (1#64 : BitVec 64).toNat = 1 from rfl,
               BitVec.toNat_ofNat]
+          refine ⟨?_, fun _ => by
+            have h1 : limbLenNat (aVal + 1) ≤ 1 :=
+              limbLenNat_le_of_lt_pow64 (by unfold lkMaxSmallNat at hlt; omega)
+            unfold lkMaxMpzLimbs; omega⟩
           unfold LkNatOut; simp only [show aVal + 1 ≤ lkMaxSmallNat by omega, ↓reduceIte]
           exact ⟨by change (((a >>> (1 : BitVec 64)) + 1#64) <<< (1 : BitVec 64)) ||| 1#64 = _
                     rw [hadd]; exact lkBox_eq_shl1_ma _,
@@ -988,10 +1463,11 @@ theorem lk_nat_succ_view_wp (Γ : Env)
           rintro p m1 (⟨rfl, regs', hgeom', hm1⟩ |
             ⟨regs', lp, lcap, zcap, hgeom', hpNe, hpSc, hpMod, hlpNe, hlpNeP, hlpMod,
               h8le, h24le, hlpNone, hpNone, hm1⟩)
-          · dsimp only [wp]; refine hQ 0#64 m1 ?_
+          · dsimp only [wp]; refine hQ 0#64 m1 ⟨?_, fun h => absurd rfl h⟩
             unfold LkNatOut; simp only [hnotSmall, ↓reduceIte]
             exact Or.inl ⟨trivial, regs', hgeom', hm1⟩
-          · dsimp only [wp]; refine hQ p m1 ?_
+          · dsimp only [wp]
+            refine hQ p m1 ⟨?_, fun _ => by rw [hnl1]; unfold lkMaxMpzLimbs; decide⟩
             unfold LkNatOut; simp only [hnotSmall, ↓reduceIte]
             exact Or.inr ⟨regs', lp, [0x8000000000000000#64], lcap, zcap,
               hgeom', hpNe, hpSc, hpMod, hlpNe, hlpNeP, hlpMod,
@@ -1033,6 +1509,10 @@ theorem lk_nat_add_view_wp (Γ : Env)
       by_cases hsumLe : aVal + bVal ≤ lkMaxSmallNat
       · have hsLeMax : s.toNat ≤ 0x7FFFFFFFFFFFFFFF := by rw [hsToNat]; exact hsumLe
         sym => fsteps; ftactic =>
+          refine ⟨?_, fun _ => by
+            have h1 : limbLenNat (aVal + bVal) ≤ 1 :=
+              limbLenNat_le_of_lt_pow64 (by unfold lkMaxSmallNat at hsumLe; omega)
+            unfold lkMaxMpzLimbs; omega⟩
           unfold LkNatOut; simp only [hsumLe, ↓reduceIte]
           exact ⟨by change (s <<< 1) ||| 1#64 = _; rw [hsBv]; rfl,
             regs, sameRegionsGeom_refl regs, by fperm hm⟩
@@ -1049,10 +1529,11 @@ theorem lk_nat_add_view_wp (Γ : Env)
           rintro p m1 (⟨rfl, regs', hgeom', hm1⟩ |
             ⟨regs', lp, lcap, zcap, hgeom', hpNe, hpSc, hpMod, hlpNe, hlpNeP, hlpMod,
               h8le, h24le, hlpNone, hpNone, hm1⟩)
-          · dsimp only [wp, vals, Arg.val]; refine hQ 0#64 m1 ?_
+          · dsimp only [wp, vals, Arg.val]; refine hQ 0#64 m1 ⟨?_, fun h => absurd rfl h⟩
             unfold LkNatOut; simp only [hsumLe, ↓reduceIte]
             exact Or.inl ⟨trivial, regs', hgeom', hm1⟩
-          · dsimp only [wp, vals, Arg.val]; refine hQ p m1 ?_
+          · dsimp only [wp, vals, Arg.val]
+            refine hQ p m1 ⟨?_, fun _ => by rw [hnl1]; unfold lkMaxMpzLimbs; decide⟩
             unfold LkNatOut; simp only [hsumLe, ↓reduceIte]
             exact Or.inr ⟨regs', lp, [s], lcap, zcap,
               hgeom', hpNe, hpSc, hpMod, hlpNe, hlpNeP, hlpMod,
@@ -1071,10 +1552,10 @@ theorem lk_nat_add_view_wp (Γ : Env)
         · dsimp only [lkNatViewMem] at hDj ⊢; rw [emp_sep] at hDj; fperm hDj
       sym => fsteps_nogrp; ftactic =>
         refine wp_call_spec_ma hAddU64 ?_; dsimp only [vals, Arg.val]
-        refine ⟨regs, live, rm, bVal, msB, mdB, lsB, R, hwfB, hmB, fun p m1 hout => ?_⟩
+        refine ⟨regs, live, rm, bVal, msB, mdB, lsB, R, hwfB, hmB, fun p m1 ⟨hout, hlen⟩ => ?_⟩
         dsimp only [wp, vals, Arg.val]
-        rw [show (a >>> 1).toNat = aVal from haUnbox, Nat.add_comm bVal aVal] at hout
-        refine hQ p m1 (lkNatOut_mono_ma (fun m0 hm0 => ?_) hout)
+        rw [show (a >>> 1).toNat = aVal from haUnbox, Nat.add_comm bVal aVal] at hout hlen
+        refine hQ p m1 ⟨lkNatOut_mono_ma (fun m0 hm0 => ?_) hout, hlen⟩
         exact sep_mono (P := lkNatViewMem b (some (msB, mdB, lsB)))
           (P' := lkNatPairViewMem a b none (some (msB, mdB, lsB)))
           (fun _ h => Or.inr (by dsimp only [lkNatViewMem]; rw [emp_sep]; exact h)) hm0
@@ -1094,10 +1575,10 @@ theorem lk_nat_add_view_wp (Γ : Env)
         · dsimp only [lkNatViewMem] at hDj ⊢; rw [sep_emp] at hDj; fperm hDj
       sym => fsteps_nogrp; ftactic =>
         refine wp_call_spec_ma hAddU64 ?_; dsimp only [vals, Arg.val]
-        refine ⟨regs, live, rm, aVal, msA, mdA, lsA, R, hwfA, hmA, fun p m1 hout => ?_⟩
+        refine ⟨regs, live, rm, aVal, msA, mdA, lsA, R, hwfA, hmA, fun p m1 ⟨hout, hlen⟩ => ?_⟩
         dsimp only [wp, vals, Arg.val]
-        rw [show (b >>> 1).toNat = bVal from hbUnbox] at hout
-        refine hQ p m1 (lkNatOut_mono_ma (fun m0 hm0 => ?_) hout)
+        rw [show (b >>> 1).toNat = bVal from hbUnbox] at hout hlen
+        refine hQ p m1 ⟨lkNatOut_mono_ma (fun m0 hm0 => ?_) hout, hlen⟩
         exact sep_mono (P := lkNatViewMem a (some (msA, mdA, lsA)))
           (P' := lkNatPairViewMem a b (some (msA, mdA, lsA)) none)
           (fun _ h => Or.inr (by dsimp only [lkNatViewMem]; rw [sep_emp]; exact h)) hm0
@@ -1150,9 +1631,9 @@ theorem lk_nat_add_view_wp (Γ : Env)
         sym => fsteps_nogrp; ftactic =>
           refine wp_call_spec_ma hAddMpz ?_; dsimp only [vals, Arg.val]
           refine ⟨regs, live, rm, bVal, aVal, msB, msA, mdB, mdA, lsB, lsA, R, hwfB, hwfA, hleBA,
-            hmSwap, fun p m1 hout => ?_⟩
-          dsimp only [wp, vals, Arg.val]; rw [Nat.add_comm bVal aVal] at hout
-          refine hQ p m1 (lkNatOut_mono_ma (fun m0 hm0 => ?_) hout)
+            hmSwap, fun p m1 ⟨hout, hlen⟩ => ?_⟩
+          dsimp only [wp, vals, Arg.val]; rw [Nat.add_comm bVal aVal] at hout hlen
+          refine hQ p m1 ⟨lkNatOut_mono_ma (fun m0 hm0 => ?_) hout, hlen⟩
           rcases sep_or_l_ma hm0 with hAl | hDj
           · rw [sep_pure_l, sep_pure_l] at hAl; obtain ⟨rfl, hveq, h1⟩ := hAl; cases hveq
             exact sep_mono (fun _ h => Or.inl ⟨rfl, rfl, h⟩) h1
@@ -1166,16 +1647,17 @@ theorem lk_nat_add_view_wp (Γ : Env)
             hm, fun p m1 hout => by dsimp only [wp, vals, Arg.val]; exact hQ p m1 hout⟩
 
 theorem lk_nat_sub_view_wp (Γ : Env)
-    (hBle : Γ.Has "lk_nat_ble" lkNatBleSpec)
+    (hBle : Γ.Has "lk_nat_ble" lkNatBleViewSpec)
     (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
     (hSub : Γ.Has "bn_sub" bnSubSpec)
     (hFinish : Γ.Has "lk_finish_mpz_limbs" lkFinishMpzLimbsSpec) :
     ∀ xs m Q X, lkNatSubViewSpec xs m Q X → Func.wp Γ lk_nat_sub.body xs m Q X := by
   rintro ⟨rt, pool, a, b, ⟨⟩⟩ m Q X
-    ⟨regs, live, rm, aVal, bVal, va, vb, R, hwfA, hwfB, ⟨Rble, hmBle⟩, hm, hQ⟩
+    ⟨regs, live, rm, aVal, bVal, va, vb, R, hwfA, hwfB, hm, hQ⟩
   dsimp only [Func.wp, lk_nat_sub, lk_nat_sub_body]
   refine wp_call_spec_ma hBle ?_; dsimp only [vals, Arg.val]
-  refine ⟨aVal, bVal, Rble, hmBle, ?_⟩
+  refine ⟨aVal, bVal, va, vb, MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R, hwfA, hwfB,
+    by fperm hm, ?_⟩
   by_cases hle : aVal ≤ bVal
   · simp only [hle, ↓reduceIte]
     have hsub0 : aVal - bVal = 0 := by omega
@@ -1229,8 +1711,21 @@ theorem lk_nat_sub_view_wp (Γ : Env)
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := msA.isLt; omega), hszA]
       have hnaNe0 : msA.setWidth 64 ≠ 0#64 := fun hz => by
         have := congrArg BitVec.toNat hz; rw [hna64] at this; change lsA.length = 0 at this; omega
+      suffices hgo : lsA.length < lkMaxMpzLimbs → _ by
+        by_cases hlt : lsA.length < lkMaxMpzLimbs
+        · exact hgo hlt
+        · have hge : (0x0FFFFFFF : Nat) ≤ (msA.setWidth 64).toNat := by
+            rw [hna64]; unfold lkMaxMpzLimbs at hlt; omega
+          have hmCellA : (cell (t := i32) (a + 12#64) msA ⋆
+              (cell64 (a + 16#64) mdA ⋆ array64 mdA lsA ⋆ lkNatViewMem b vb ⋆
+               MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R)) m := by
+            change ((cell (t := i32) (a + 12#64) msA ⋆ cell64 (a + 16#64) mdA ⋆
+              array64 mdA lsA) ⋆ lkNatViewMem b vb ⋆ _) m at hDisj
+            fperm hDisj
+          sym => fsteps; ftactic => exact Or.inl ⟨rfl, regs, sameRegionsGeom_refl regs, by fperm hm⟩
+      intro hnaLtMax0
       have hnaLtMax : (msA.setWidth 64).toNat < 0x0FFFFFFF := by
-        rw [hna64]; unfold lkMaxMpzLimbs at hlenMaxA; exact hlenMaxA
+        rw [hna64]; unfold lkMaxMpzLimbs at hnaLtMax0; exact hnaLtMax0
       cases vb with
       | none =>
         obtain ⟨_, hbSc, hbUnbox⟩ := lkNatView_scalar_props_ma hwfB.1
@@ -1238,18 +1733,18 @@ theorem lk_nat_sub_view_wp (Γ : Env)
         have hshB : (b >>> (1 : BitVec 64)).toNat = bVal := bv64_shr1_toNat_ma hbUnbox
         have hna1ToNat : (msA.setWidth 64 + 1#64).toNat = lsA.length + 1 := by
           rw [BitVec.toNat_add, hna64, show (1#64 : BitVec 64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by unfold lkMaxMpzLimbs at hlenMaxA; omega)]
+            Nat.mod_eq_of_lt (by unfold lkMaxMpzLimbs at hnaLtMax0; omega)]
         have hshl3 : ((msA.setWidth 64 + 1#64) <<< (3 : BitVec 64)).toNat =
             (lsA.length + 1) * 8 := by
           rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, hna1ToNat,
             show ((3 : BitVec 64)).toNat = 3 from rfl, Nat.shiftLeft_eq,
             show (2 : Nat) ^ 3 = 8 from rfl,
-            Nat.mod_eq_of_lt (by unfold lkMaxMpzLimbs at hlenMaxA; omega)]
+            Nat.mod_eq_of_lt (by unfold lkMaxMpzLimbs at hnaLtMax0; omega)]
         have hnaShl3 : msA.setWidth 64 <<< (3 : BitVec 64) = BitVec.ofNat 64 (lsA.length * 8) := by
           apply BitVec.eq_of_toNat_eq
           rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, hna64, BitVec.toNat_ofNat,
             show (3 : BitVec 64).toNat = 3 from rfl, Nat.shiftLeft_eq,
-            Nat.mod_eq_of_lt (by unfold lkMaxMpzLimbs at hlenMaxA; omega)]
+            Nat.mod_eq_of_lt (by unfold lkMaxMpzLimbs at hnaLtMax0; omega)]
         have closeA : ∀ {G : Mem 64 → Prop} {m' : Mem 64},
             (cell (t := i32) (a + 12#64) msA ⋆ cell64 (a + 16#64) mdA ⋆ array64 mdA lsA ⋆ G) m' →
             (lkNatPairViewMem a b (some (msA, mdA, lsA)) none ⋆ G) m' := fun {G m'} hm' =>
@@ -1457,81 +1952,78 @@ theorem lk_nat_sub_view_wp (Γ : Env)
                     (by rw [houtLenEq]; fperm hm3c)
                     (fun p m' hout => by dsimp only [wp]; exact hQ p m' (Or.inr hout))
 
-/-! ## 4. Direct `LkTwoZoneExtInv` Lifts (`succ`, `add`, `sub`, `mul`) -/
+/-! ## 4. Direct `LkTwoZoneExtInv` Lifts (`succ`, `add`, `sub`, `mul`) over `LkHeapMpzBoundLe` -/
 
-/-- Lift `lkNatSuccViewSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep`. -/
+/-- Lift `lkNatSuccViewSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep` over inclusive
+`LkHeapMpzBoundLe H` (ZERO strict `< lkMaxMpzLimbs` precondition, plus exact small-`Nat` box
+equality `aVal + 1 ≤ lkMaxSmallNat → p = lkBox (BitVec.ofNat 64 (aVal + 1))`!). -/
 theorem lkAlg_natSucc_twoZoneExt {rt pool a : BitVec 64} {aVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal)
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ p H' m', LkFreshMpzStep H H' p (aVal + 1) →
+      (aVal + 1 ≤ lkMaxSmallNat → p = lkBox (BitVec.ofNat 64 (aVal + 1))) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (p, ()) m') :
     lkNatSuccViewSpec (rt, pool, a, ()) m Q X := by
   obtain ⟨regs, live, rm, va, Rm, hwfA, hmU, hPack⟩ :=
-    lkTwoZoneExt_liveNatView_unpack hmpz ha hm
-  have hLimA := limbLenNat_of_liveNat hmpz ha
-  have hLim1 : limbLenNat 1 ≤ 1 := limbLenNat_le_of_lt_pow64 (by decide)
-  have hResLe : limbLenNat (aVal + 1) ≤ lkMaxMpzLimbs := by
-    have h := limbLenNat_add_le_max_succ (a := aVal) (b := 1)
-    unfold lkMaxMpzLimbs at hLimA ⊢; omega
-  refine ⟨regs, live, rm, aVal, va, Rm, hwfA, hmU, fun p m' hout => ?_⟩
-  obtain ⟨H', hStep, hm'⟩ := hPack (aVal + 1) p m' (fun _ => hResLe) (Or.inr hout)
-  exact hQ p H' m' hStep hm'
+    lkTwoZoneExt_liveNatView_unpack_le hmpz ha hm
+  refine ⟨regs, live, rm, aVal, va, Rm, hwfA, hmU, fun p m' ⟨hout, hResLe⟩ => ?_⟩
+  obtain ⟨H', hStep, hm'⟩ := hPack (aVal + 1) p m' hResLe (Or.inr hout)
+  exact hQ p H' m' hStep (fun hsm => lkNatOut_small_eq hsm hout) hm'
 
-/-- Lift `lkNatAddViewSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep`. -/
+/-- Lift `lkNatAddViewSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep` over inclusive
+`LkHeapMpzBoundLe H` (ZERO strict `< lkMaxMpzLimbs` precondition!). -/
 theorem lkAlg_natAdd_twoZoneExt {rt pool a b : BitVec 64} {aVal bVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ p H' m', LkFreshMpzStep H H' p (aVal + bVal) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (p, ()) m') :
     lkNatAddViewSpec (rt, pool, a, b, ()) m Q X := by
   obtain ⟨regs, live, rm, va, vb, Rm, hwfA, hwfB, hmU, hPack⟩ :=
-    lkTwoZoneExt_liveNatPairView_unpack hmpz ha hb hm
-  have hLimA := limbLenNat_of_liveNat hmpz ha
-  have hLimB := limbLenNat_of_liveNat hmpz hb
-  have hResLe : limbLenNat (aVal + bVal) ≤ lkMaxMpzLimbs := by
-    have h := limbLenNat_add_le_max_succ (a := aVal) (b := bVal)
-    unfold lkMaxMpzLimbs at hLimA hLimB ⊢; omega
-  refine ⟨regs, live, rm, aVal, bVal, va, vb, Rm, hwfA, hwfB, hmU, fun p m' hout => ?_⟩
-  obtain ⟨H', hStep, hm'⟩ := hPack (aVal + bVal) p m' (fun _ => hResLe) (Or.inr hout)
+    lkTwoZoneExt_liveNatPairView_unpack_le hmpz ha hb hm
+  refine ⟨regs, live, rm, aVal, bVal, va, vb, Rm, hwfA, hwfB, hmU,
+    fun p m' ⟨hout, hResLe⟩ => ?_⟩
+  obtain ⟨H', hStep, hm'⟩ := hPack (aVal + bVal) p m' hResLe (Or.inr hout)
   exact hQ p H' m' hStep hm'
 
-/-- Lift `lkNatSubViewSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep` (preserving strict
-`limbLenNat (aVal - bVal) < lkMaxMpzLimbs` unconditionally!). -/
+/-- Lift `lkNatSubViewSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep` over inclusive
+`LkHeapMpzBoundLe H` (and strict `limbLenNat (aVal - bVal) < lkMaxMpzLimbs` whenever
+`LkHeapMpzBoundWf H` holds!). -/
 theorem lkAlg_natSub_twoZoneExt {rt pool a b : BitVec 64} {aVal bVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ p H' m', LkFreshMpzStep H H' p (aVal - bVal) →
-      limbLenNat (aVal - bVal) < lkMaxMpzLimbs →
+      (LkHeapMpzBoundWf H → limbLenNat (aVal - bVal) < lkMaxMpzLimbs) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (p, ()) m') :
     lkNatSubViewSpec (rt, pool, a, b, ()) m Q X := by
-  have hBle := lkTwoZoneExt_liveNatPair_readOnly hmpz ha hb hm
   obtain ⟨regs, live, rm, va, vb, Rm, hwfA, hwfB, hmU, hPack⟩ :=
-    lkTwoZoneExt_liveNatPairView_unpack hmpz ha hb hm
-  have hLimA := limbLenNat_of_liveNat hmpz ha
-  have hResLt : limbLenNat (aVal - bVal) < lkMaxMpzLimbs :=
-    Nat.lt_of_le_of_lt (limbLenNat_mono_ma (Nat.sub_le aVal bVal)) hLimA
-  refine ⟨regs, live, rm, aVal, bVal, va, vb, Rm, hwfA, hwfB, hBle, hmU, fun p m' hout => ?_⟩
-  obtain ⟨H', hStep, hm'⟩ := hPack (aVal - bVal) p m' (fun _ => Nat.le_of_lt hResLt) hout
-  exact hQ p H' m' hStep hResLt hm'
+    lkTwoZoneExt_liveNatPairView_unpack_le hmpz ha hb hm
+  have hLimA := limbLenNat_of_liveNat_le hmpz ha
+  have hResLe : limbLenNat (aVal - bVal) ≤ lkMaxMpzLimbs :=
+    Nat.le_trans (limbLenNat_mono_ma (Nat.sub_le aVal bVal)) hLimA
+  refine ⟨regs, live, rm, aVal, bVal, va, vb, Rm, hwfA, hwfB, hmU, fun p m' hout => ?_⟩
+  obtain ⟨H', hStep, hm'⟩ := hPack (aVal - bVal) p m' (fun _ => hResLe) hout
+  exact hQ p H' m' hStep
+    (fun hSt => Nat.lt_of_le_of_lt (limbLenNat_mono_ma (Nat.sub_le aVal bVal))
+      (limbLenNat_of_liveNat hSt ha)) hm'
 
-/-- Lift existing `lkNatMulSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep` (ZERO re-proof
-of `lk_nat_mul.body`!). -/
+/-- Lift existing `lkNatMulSpec` directly onto `LkTwoZoneExtInv` + `LkFreshMpzStep` over inclusive
+`LkHeapMpzBoundLe H` (ZERO re-proof of `lk_nat_mul.body`!). -/
 theorem lkAlg_natMul_twoZoneExt {rt pool a b : BitVec 64} {aVal bVal : Nat}
     {H : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hmpz : LkHeapMpzBoundWf H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
+    (hmpz : LkHeapMpzBoundLe H) (ha : LiveNatIn H a aVal) (hb : LiveNatIn H b bVal)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ p H' m', LkFreshMpzStep H H' p (aVal * bVal) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (p, ()) m') :
     lkNatMulSpec (rt, pool, a, b, ()) m Q X := by
   obtain ⟨regs, live, rm, va, vb, Rm, hwfA, hwfB, hmU, hPack⟩ :=
-    lkTwoZoneExt_liveNatPairView_unpack hmpz ha hb hm
+    lkTwoZoneExt_liveNatPairView_unpack_le hmpz ha hb hm
   refine ⟨regs, live, rm, aVal, bVal, va, vb, Rm, hwfA.1, hwfB.1, hmU, fun p m' hout hLenLe => ?_⟩
   obtain ⟨H', hStep, hm'⟩ := hPack (aVal * bVal) p m' hLenLe (Or.inr hout)
   exact hQ p H' m' hStep hm'
@@ -1540,16 +2032,22 @@ end
 
 /-! ## 5. Direct `#assert_std3` Audit Guards (100% of Public Declarations) -/
 
+#assert_std3 lkNatBeqViewSpec
+#assert_std3 lkNatBleViewSpec
 #assert_std3 lkMpzAddU64ViewSpec
 #assert_std3 lkMpzAddMpzViewSpec
 #assert_std3 lkNatSuccViewSpec
 #assert_std3 lkNatAddViewSpec
 #assert_std3 lkNatSubViewSpec
+#assert_std3 lkNatBeqViewSpec_xfree
+#assert_std3 lkNatBleViewSpec_xfree
 #assert_std3 lkMpzAddU64ViewSpec_xfree
 #assert_std3 lkMpzAddMpzViewSpec_xfree
 #assert_std3 lkNatSuccViewSpec_xfree
 #assert_std3 lkNatAddViewSpec_xfree
 #assert_std3 lkNatSubViewSpec_xfree
+#assert_std3 lk_nat_beq_view_wp
+#assert_std3 lk_nat_ble_view_wp
 #assert_std3 lk_mpz_add_u64_view_wp
 #assert_std3 lk_mpz_add_mpz_view_wp
 #assert_std3 lk_nat_succ_view_wp

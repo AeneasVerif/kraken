@@ -1443,6 +1443,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzDiv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzPow
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpNat
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpRec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpWitHeap
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpExt
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
