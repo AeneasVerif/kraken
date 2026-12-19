@@ -1436,6 +1436,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpBeta
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpCache
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpCtors
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpInst
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpInstCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzAdd
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzBit
