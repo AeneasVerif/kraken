@@ -169,9 +169,9 @@ theorem sfAddIndWrapperFns_length : sfAddIndWrapperFns.length = 14 := rfl
 
 theorem sfAddIndLayer3a_length : lkSfIndLayer_fns.length = 108 := rfl
 
-/-- Every `Fn` in Layer 3a (`lkSfIndLayer_fns`, `108` fns: `12` helpers + `6` `lk_sf_ind_*` +
-`69` `lkInd_fns` + `25` `lkIndNested_fns` + `lk_sf_ad_add_inductive{_run}`) belongs literally to
-`lkSfFullMod.fns` (`0` mocks!). -/
+/-- Every `Fn` in Layer 3a (`lkSfIndLayer_fns`, `108` fns: `12` `lkSfIndHelperSrc_fns` (`6` helpers
++ `6` `lk_sf_ind_*`) + `69` `lkInd_fns` + `25` `lkIndNested_fns` + `2`
+`lk_sf_ad_add_inductive{_run}`) belongs literally to `lkSfFullMod.fns` (`0` mocks!). -/
 theorem sfAddIndLayer3a_sub_lkSfFullMod :
     ∀ f ∈ lkSfIndLayer_fns, f ∈ lkSfFullMod.fns := fun f hf => by
   dsimp only [lkSfFullMod]
@@ -413,6 +413,46 @@ theorem sfOpsDenEnvFramed_ext_to_std {rt opsPtr envPtr : BitVec 64} {addrs : LkT
   have hCoreStd := sep_mono (P' := sfOpsEnvCore (lkConcreteHeapDen rt) addrs opsPtr H envPtr lkenv)
     (fun _ hc => ⟨eB, pd, hc⟩) hPack
   exact ⟨H, F ⋆ Fds, hLe, hKm, by fperm hCoreStd⟩
+
+/-- `H`-aware framed `LkEnv` denotation: generalizes `sfOpsDenEnvFramed` so both `ExtFrame` (e.g.
+populated-cache `sfTcStateLiveMemH H`) and `KeepMeta` (e.g. `sfTcStateLivePrivOwn rt H stRaw`)
+depend on the live heap `H` witnessing `D.heapCore H`! -/
+@[expose] def sfOpsDenEnvFramedH {rt : BitVec 64} (D : LkConcreteHeapDen rt)
+    (addrs : LkTcCallbackAddrs) (opsPtr : BitVec 64)
+    (H0 : LkHeapMap) (Roots : BitVec 64 → Prop)
+    (ExtFrame : LkHeapMap → Mem 64 → Prop) (KeepMeta : LkHeapMap → Mem 64 → Prop)
+    (m : Mem 64) (envPtr : BitVec 64) (lkenv : LkEnv) : Prop :=
+  ∃ (H : LkHeapMap) (F : Mem 64 → Prop),
+    LkHeapLeOn (HeapReach H0 Roots) H0 H ∧
+    KeepMeta H m ∧
+    (sfOpsEnvCore D addrs opsPtr H envPtr lkenv ⋆ ExtFrame H ⋆ F) m
+
+/-- `H`-aware framed `LkHeapDen` derived from `sfOpsDenEnvFramedH` (for inner `AddIndFaithfulB`
+calls while `ind_st` carries populated caches & shared `ngPfx` tracked against `H`!). -/
+@[expose] def sfOpsLkHeapDenFramedH {rt : BitVec 64} (D : LkConcreteHeapDen rt)
+    (addrs : LkTcCallbackAddrs) (opsPtr : BitVec 64)
+    (H0 : LkHeapMap) (Roots : BitVec 64 → Prop)
+    (ExtFrame : LkHeapMap → Mem 64 → Prop) (KeepMeta : LkHeapMap → Mem 64 → Prop)
+    (env : Spec.VEnv) (lkenv : LkEnv) (lps : List LkName) : Env.InductiveCicBridge.LkHeapDen :=
+  D.toLkHeapDenWith (D.cvalHeapOf opsPtr)
+    (fun m p v => ∃ H eE, D.cvalHeapOf opsPtr m H ∧ D.denExpr H p eE ∧
+      TrExprS env lkenv lps .empty eE v)
+    (fun m p Δ => ∃ H, D.cvalHeapOf opsPtr m H ∧ D.denLctx env lkenv lps H m p Δ)
+    (sfOpsDenEnvFramedH D addrs opsPtr H0 Roots ExtFrame KeepMeta)
+
+/-- `H`-aware inductive scratch frame (`SfIndScratchFrameH`): packages `StLiveMem H stRaw ...`
+(allowing populated caches + shared `ngPfx` RC-tracked against `H`!) together with `ind_ctx`,
+`ind_ops`, and all `3` scratch tails! -/
+@[expose] def SfIndScratchFrameH
+    (StLiveMem : LkHeapMap → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop)
+    (ScratchPad : BitVec 64 → BitVec 64 → Mem 64 → Prop)
+    (rt pool envPtr stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64)
+    (H : LkHeapMap) : Mem 64 → Prop :=
+  StLiveMem H stRaw rt pool envPtr ⋆
+  (fun m => ∃ (c1 c2 c3 : BitVec 64) (c4 c5 : BitVec 32),
+    lkSfCtxMem ctxRaw stRaw c1 c2 c3 c4 c5 m) ⋆
+  lkSfIndTcOpsMem opsRaw pW pI pC pS pT pD ctxRaw ⋆
+  ScratchPad 216#64 stRaw ⋆ ScratchPad 40#64 ctxRaw ⋆ ScratchPad 56#64 opsRaw
 
 /-- Core-local predicate wrt `LkLiveHeapExtCore rt H`: modifying memory disjoint from the subheap
 witnessing `LkLiveHeapExtCore rt H` preserves `K`. -/
@@ -955,17 +995,18 @@ allocations (blocking `sfTcStateFrameOk_freeing_obstruction`): every `bp ∈ kep
 /-- **Freeing-Safe `LkTcState` Framing Contract (`SfTcStateExtFrameOk`)**:
 replaces `UnivAddDeclIndWpBase.SfTcStateFrameOk` over `LkLiveHeapExtCore rt H`, bypassing
 `sfTcStateFrameOk_freeing_obstruction` via `SfScratchDisjFromTcState stRaw P kept` and
-`StPrivOwn stRaw`! -/
+`H`-aware `(StLiveMem H, StPrivOwn H)` supporting **populated caches** (`e.state = 1#32`/`1#64`)
+and **shared `ngPfx`** (`rc ≥ 1`)! -/
 structure SfTcStateExtFrameOk (rt : BitVec 64)
     (S_stInit : Spec [i64, i64, i64, i64] [i32]) (S_stDest : Spec [i64] [])
-    (StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop)
-    (StPrivOwn : BitVec 64 → Mem 64 → Prop)
+    (StLiveMem : LkHeapMap → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop)
+    (StPrivOwn : LkHeapMap → BitVec 64 → Mem 64 → Prop)
     (ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop) : Prop where
   stInit_mono : SpecMono S_stInit
   stDest_mono : SpecMono S_stDest
   stInit_header :
-    ∀ {stRaw pool envPtr : BitVec 64} {m : Mem 64},
-      StInitMem stRaw rt pool envPtr m →
+    ∀ {H : LkHeapMap} {stRaw pool envPtr : BitVec 64} {m : Mem 64},
+      StLiveMem H stRaw rt pool envPtr m →
       ∃ R : Mem 64 → Prop,
         (cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆ cell64 (stRaw + 16#64) envPtr ⋆ R) m
   stPrivOwn_local :
@@ -973,9 +1014,9 @@ structure SfTcStateExtFrameOk (rt : BitVec 64)
       {dom : BitVec 64 → Prop} {m mw mR : Mem 64},
       (∀ ma, A1 ma → ∀ k, k ∈ ma ↔ dom k) →
       (∀ mb, B1 mb → ∀ k, k ∈ mb ↔ dom k) →
-      ((LkLiveHeapExtCore rt H ⋆ StInitMem stRaw rt pool envPtr ⋆ P) ⋆ A1) m →
+      ((LkLiveHeapExtCore rt H ⋆ StLiveMem H stRaw rt pool envPtr ⋆ P) ⋆ A1) m →
       (B1 ⋆ Eq mR) m → (A2 ⋆ Eq mR) mw →
-      StPrivOwn stRaw m → StPrivOwn stRaw mw
+      StPrivOwn H stRaw m → StPrivOwn H stRaw mw
   stInit_pres :
     ∀ {H : LkHeapMap} {stRaw pool envPtr : BitVec 64} {P : Mem 64 → Prop}
       {kept : List (BitVec 64 × BitVec 64)} {m : Mem 64} {Q : Post [i32]},
@@ -986,15 +1027,15 @@ structure SfTcStateExtFrameOk (rt : BitVec 64)
       S_stInit (stRaw, rt, pool, envPtr, ()) m
         (fun (ok, ()) m' => Q (ok, ()) m' ∧
           (ok ≠ 0#32 →
-            (LkLiveHeapExtCore rt H ⋆ StInitMem stRaw rt pool envPtr ⋆ P) m' ∧
-            StPrivOwn stRaw m' ∧
+            (LkLiveHeapExtCore rt H ⋆ StLiveMem H stRaw rt pool envPtr ⋆ P) m' ∧
+            StPrivOwn H stRaw m' ∧
             SfScratchOwned ScratchOwn kept m'))
         (fun _ _ _ _ => False)
   stDest_pres_ext :
     ∀ {H : LkHeapMap} {stRaw pool envPtr : BitVec 64} {P F : Mem 64 → Prop}
       {kept : List (BitVec 64 × BitVec 64)} {m : Mem 64} {Q : Post []},
-      (LkLiveHeapExtCore rt H ⋆ StInitMem stRaw rt pool envPtr ⋆ P ⋆ F) m →
-      StPrivOwn stRaw m →
+      (LkLiveHeapExtCore rt H ⋆ StLiveMem H stRaw rt pool envPtr ⋆ P ⋆ F) m →
+      StPrivOwn H stRaw m →
       SfScratchOwned ScratchOwn kept m →
       SfScratchDisjFromTcState stRaw P kept →
       S_stDest (stRaw, ()) m Q (fun _ _ _ _ => False) →
@@ -1103,11 +1144,11 @@ structure LkIndHeapExtFaithful (rt : BitVec 64)
     (S_stInit : Spec [i64, i64, i64, i64] [i32]) (S_stDest : Spec [i64] [])
     (S_addInd : Spec [i64, i64, i64, i64, i64] [i32])
     (ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop)
-    (StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop)
-    (StPrivOwn : BitVec 64 → Mem 64 → Prop)
+    (StLiveMem : LkHeapMap → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop)
+    (StPrivOwn : LkHeapMap → BitVec 64 → Mem 64 → Prop)
     (pool envPtr declPtr opsPtr : BitVec 64) : Prop where
   mheapExt : SfMHeapExtFrameOk rt S_mal S_free ScratchPad ScratchOwn
-  tcStateExt : SfTcStateExtFrameOk rt S_stInit S_stDest StInitMem StPrivOwn ScratchOwn
+  tcStateExt : SfTcStateExtFrameOk rt S_stInit S_stDest StLiveMem StPrivOwn ScratchOwn
   addInd_mono : SpecMono S_addInd
   psi_refines_adAddInd :
     ∀ {m : Mem 64} {Q Q' : Post [i32]},
@@ -1135,8 +1176,8 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
     {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
     {S_addInd : Spec [i64, i64, i64, i64, i64] [i32]}
     {ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StPrivOwn : BitVec 64 → Mem 64 → Prop}
+    {StLiveMem : LkHeapMap → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {StPrivOwn : LkHeapMap → BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv} {H0 : LkHeapMap}
     {Roots : BitVec 64 → Prop} {ExtFrame : Mem 64 → Prop}
     {kept : List (BitVec 64 × BitVec 64)}
@@ -1148,14 +1189,14 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
     (hNonNest : lkInductPhase1NonNested tys = true)
     (hHook : LkInductHookSafe lkenv env lps np tys)
     (hHeap : LkIndHeapExtFaithful rt Ψ ro addrs S_mal S_free S_stInit S_stDest S_addInd
-      ScratchPad ScratchOwn StInitMem StPrivOwn pool envPtr declPtr opsPtr)
+      ScratchPad ScratchOwn StLiveMem StPrivOwn pool envPtr declPtr opsPtr)
     (hIndF : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB bud S_addInd
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame StInitMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun m => StPrivOwn stRaw m ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH StLiveMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
+            pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H m => StPrivOwn H stRaw m ∧
             SfScratchOwned ScratchOwn
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) m)
           env lkenv lps)
@@ -1277,7 +1318,7 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
   have hStHdr : ∃ Rst, (cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆
       cell64 (stRaw + 16#64) envPtr ⋆ Rst) m4 := by
     obtain ⟨mS, mRest, hu, hd, hS, _⟩ := sep_iff.mp (by fperm hm4All :
-      (StInitMem stRaw rt pool envPtr ⋆ (LkLiveHeapExtCore rt Hw ⋆
+      (StLiveMem Hw stRaw rt pool envPtr ⋆ (LkLiveHeapExtCore rt Hw ⋆
         region opsRaw 56 ⋆ ScratchPad 56#64 opsRaw ⋆
         region ctxRaw 40 ⋆ ScratchPad 40#64 ctxRaw ⋆
         ScratchPad 216#64 stRaw ⋆ restW)) m4)
@@ -1321,12 +1362,12 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
     fun _ h => sep_dom_iff (fun _ hc => region_mem_iff (lkSfCtxMem_to_region hc))
       (fun _ ho => region_mem_iff (lkSfIndTcOpsMem_to_region ho)) h
   obtain ⟨hP5, hOwn5⟩ := sep_fixed_sameDom_replace_extCoreLocal
-    (P := StInitMem stRaw rt pool envPtr ⋆
+    (P := StLiveMem Hw stRaw rt pool envPtr ⋆
       ScratchPad 216#64 stRaw ⋆ ScratchPad 40#64 ctxRaw ⋆ ScratchPad 56#64 opsRaw ⋆ restW)
     (sfScratchOwned_extLocal hHeap.mheapExt.own_local kept3)
     (indRun_sixCells_det_e stRaw rt pool envPtr addrs.tcCtx pH pM pF)
     hDom45 hDom45b (by fperm hm4All) hm4Grp hm5Grp hOwn4
-  have hPriv5 : StPrivOwn stRaw m5 := by
+  have hPriv5 : StPrivOwn Hw stRaw m5 := by
     obtain ⟨mB, mK1, hu1, hd1, hB, hK1⟩ := sep_iff.mp (by fperm hm4Grp :
       ((lkSfCtxMem ctxRaw c0 c1 c2 c3 c4 c5 ⋆ lkSfIndTcOpsMem opsRaw o0 o1 o2 o3 o4 o5 o6) ⋆
         ((cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆ cell64 (stRaw + 16#64) envPtr ⋆
@@ -1348,20 +1389,21 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
     exact hHeap.tcStateExt.stPrivOwn_local hDom45 hDom45b (by fperm hm4All)
       (sep_iff.mpr ⟨mB, mK1, hu1, hd1, hB, rfl⟩)
       (sep_iff.mpr ⟨mA, mK1, hu2, hd2, hA, rfl⟩) hPriv4
-  let scrF := SfIndScratchFrame StInitMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
+  let scrF := SfIndScratchFrameH StLiveMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
     pW pI pC pS pT pD
-  have hDen5 : sfOpsDenEnvFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-      (scrF ⋆ ExtFrame) (fun m => StPrivOwn stRaw m ∧ SfScratchOwned ScratchOwn kept3 m)
+  have hDen5 : sfOpsDenEnvFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+      (fun H => scrF H ⋆ ExtFrame)
+      (fun H m => StPrivOwn H stRaw m ∧ SfScratchOwned ScratchOwn kept3 m)
       m5 envPtr lkenv := by
     have hCore5 : ((LkLiveHeapExtCore rt Hw ⋆ opsMW ⋆ lkEnvLiveMem Hw envPtr lkenv) ⋆
-        (StInitMem stRaw rt pool envPtr ⋆
+        (StLiveMem Hw stRaw rt pool envPtr ⋆
          lkSfCtxMem ctxRaw stRaw pH pM pF 0#32 0#32 ⋆
          lkSfIndTcOpsMem opsRaw pW pI pC pS pT pD ctxRaw ⋆
          ScratchPad 216#64 stRaw ⋆ ScratchPad 40#64 ctxRaw ⋆ ScratchPad 56#64 opsRaw ⋆
          ExtFrame ⋆ Fw)) m5 := by dsimp only [restW] at hP5; fperm hP5
     have hScr1 : (lkSfCtxMem ctxRaw stRaw pH pM pF 0#32 0#32 ⋆
         (sfOpsEnvCore (lkConcreteHeapDenExt rt) addrs opsPtr Hw envPtr lkenv ⋆
-         StInitMem stRaw rt pool envPtr ⋆
+         StLiveMem Hw stRaw rt pool envPtr ⋆
          lkSfIndTcOpsMem opsRaw pW pI pC pS pT pD ctxRaw ⋆
          ScratchPad 216#64 stRaw ⋆ ScratchPad 40#64 ctxRaw ⋆ ScratchPad 56#64 opsRaw ⋆
          ExtFrame ⋆ Fw)) m5 := by
@@ -1373,7 +1415,7 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
       (P' := fun m => ∃ (c1 c2 c3 : BitVec 64) (c4 c5 : BitVec 32),
         lkSfCtxMem ctxRaw stRaw c1 c2 c3 c4 c5 m)
       (fun _ hc => ⟨pH, pM, pF, 0#32, 0#32, hc⟩) hScr1
-    exact ⟨Hw, Fw, hLew, ⟨hPriv5, hOwn5⟩, by dsimp only [scrF, SfIndScratchFrame]; fperm hScr2⟩
+    exact ⟨Hw, Fw, hLew, ⟨hPriv5, hOwn5⟩, by dsimp only [scrF, SfIndScratchFrameH]; fperm hScr2⟩
   have hDeclAt5 : SfIndDeclAt rt lps np tys m5 declPtr :=
     ⟨Hw, lkLiveHeapExtCore_to_inv (by fperm hP5),
      liveDeclIn_mono_on hLew (heapClosed_reach H0 Roots) (TwoZoneReach.root hRootDecl) hDecl0⟩
@@ -1387,7 +1429,7 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
     obtain ⟨lkenv', vd, okInd, ⟨H6, F6, hLe6, ⟨hPriv6, hOwn6⟩, hSep6⟩, hAdd, hDom, hWfb, hSh⟩ :=
       hRes6 rfl
     have hSep6' : (sfOpsEnvCore (lkConcreteHeapDenExt rt) addrs opsPtr H6 envPtr lkenv' ⋆
-        ((scrF ⋆ ExtFrame) ⋆ F6)) m6 := by dsimp only [scrF]; fperm hSep6
+        ((scrF H6 ⋆ ExtFrame) ⋆ F6)) m6 := by dsimp only [scrF]; fperm hSep6
     obtain ⟨mCore6, mRest6, hu6, hd6s, ⟨e6, p6, hCore6⟩, hEF6⟩ := sep_iff.mp hSep6'
     let opsM6 : Mem 64 → Prop :=
       lkAddDeclTcOpsMem opsPtr addrs.checkFn addrs.ensureSortFn addrs.isPropFn
@@ -1396,16 +1438,16 @@ theorem lkSfAdAddInductiveSpec_phase1_soundB_ext {rt : BitVec 64}
       region opsRaw 56 ⋆ region ctxRaw 40 ⋆
       ScratchPad 216#64 stRaw ⋆ ScratchPad 40#64 ctxRaw ⋆ ScratchPad 56#64 opsRaw ⋆
       opsM6 ⋆ lkEnvLiveMem H6 envPtr lkenv' ⋆ ExtFrame
-    have hFlat6 : (LkLiveHeapExtCore rt H6 ⋆ StInitMem stRaw rt pool envPtr ⋆ P6 ⋆ F6) m6 := by
+    have hFlat6 : (LkLiveHeapExtCore rt H6 ⋆ StLiveMem H6 stRaw rt pool envPtr ⋆ P6 ⋆ F6) m6 := by
       have t : ((LkLiveHeapExtCore rt H6 ⋆ opsM6 ⋆ lkEnvLiveMem H6 envPtr lkenv') ⋆
-        ((scrF ⋆ ExtFrame) ⋆ F6)) m6 := sep_iff.mpr ⟨mCore6, mRest6, hu6, hd6s, hCore6, hEF6⟩
+        ((scrF H6 ⋆ ExtFrame) ⋆ F6)) m6 := sep_iff.mpr ⟨mCore6, mRest6, hu6, hd6s, hCore6, hEF6⟩
       have t1 : ((fun m => ∃ (c1 c2 c3 : BitVec 64) (c4 c5 : BitVec 32),
             lkSfCtxMem ctxRaw stRaw c1 c2 c3 c4 c5 m) ⋆
-          (LkLiveHeapExtCore rt H6 ⋆ StInitMem stRaw rt pool envPtr ⋆
+          (LkLiveHeapExtCore rt H6 ⋆ StLiveMem H6 stRaw rt pool envPtr ⋆
            lkSfIndTcOpsMem opsRaw pW pI pC pS pT pD ctxRaw ⋆
            ScratchPad 216#64 stRaw ⋆ ScratchPad 40#64 ctxRaw ⋆ ScratchPad 56#64 opsRaw ⋆
            opsM6 ⋆ lkEnvLiveMem H6 envPtr lkenv' ⋆ ExtFrame ⋆ F6)) m6 := by
-        dsimp only [scrF, SfIndScratchFrame] at t; fperm t
+        dsimp only [scrF, SfIndScratchFrameH] at t; fperm t
       have t2 := sep_mono (P' := region ctxRaw 40)
         (fun _ ⟨_, _, _, _, _, hc⟩ => lkSfCtxMem_to_region hc) t1
       have t3 := sep_mono (P' := region opsRaw 56) (fun _ ho => lkSfIndTcOpsMem_to_region ho)
@@ -1521,8 +1563,8 @@ theorem addDeclPayloadB_induct_phase1_ext {rt : BitVec 64} {bud : VBudget}
     {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
     {S_addInd : Spec [i64, i64, i64, i64, i64] [i32]}
     {ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StPrivOwn : BitVec 64 → Mem 64 → Prop}
+    {StLiveMem : LkHeapMap → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {StPrivOwn : LkHeapMap → BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv} {H H0 : LkHeapMap}
     {Roots : BitVec 64 → Prop} {ExtFrame : Mem 64 → Prop}
     {kept : List (BitVec 64 × BitVec 64)}
@@ -1538,14 +1580,14 @@ theorem addDeclPayloadB_induct_phase1_ext {rt : BitVec 64} {bud : VBudget}
     (hNonNest : lkInductPhase1NonNested tys = true)
     (hHook : LkInductHookSafe lkenv env lps np tys)
     (hHeap : LkIndHeapExtFaithful rt Ψ ro addrs S_mal S_free S_stInit S_stDest S_addInd
-      ScratchPad ScratchOwn StInitMem StPrivOwn pool envPtr declPtr opsPtr)
+      ScratchPad ScratchOwn StLiveMem StPrivOwn pool envPtr declPtr opsPtr)
     (hIndF : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB bud S_addInd
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame StInitMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun m => StPrivOwn stRaw m ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH StLiveMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
+            pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H m => StPrivOwn H stRaw m ∧
             SfScratchOwned ScratchOwn
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) m)
           env lkenv lps)
@@ -1580,8 +1622,8 @@ theorem addDeclPayloadCastB_of_induct_phase1_ext {rt : BitVec 64} {budSub : VBud
     {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
     {S_addInd : Spec [i64, i64, i64, i64, i64] [i32]}
     {ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StPrivOwn : BitVec 64 → Mem 64 → Prop}
+    {StLiveMem : LkHeapMap → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {StPrivOwn : LkHeapMap → BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv} {H H0 : LkHeapMap}
     {Roots : BitVec 64 → Prop} {ExtFrame : Mem 64 → Prop}
     {kept : List (BitVec 64 × BitVec 64)}
@@ -1597,14 +1639,14 @@ theorem addDeclPayloadCastB_of_induct_phase1_ext {rt : BitVec 64} {budSub : VBud
     (hNonNest : lkInductPhase1NonNested tys = true)
     (hHook : LkInductHookSafe lkenv env lps np tys)
     (hHeap : LkIndHeapExtFaithful rt Ψ ro addrs S_mal S_free S_stInit S_stDest S_addInd
-      ScratchPad ScratchOwn StInitMem StPrivOwn pool envPtr declPtr opsPtr)
+      ScratchPad ScratchOwn StLiveMem StPrivOwn pool envPtr declPtr opsPtr)
     (hIndF : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB budSub S_addInd
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame StInitMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun m => StPrivOwn stRaw m ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH StLiveMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
+            pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H m => StPrivOwn H stRaw m ∧
             SfScratchOwned ScratchOwn
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) m)
           env lkenv lps)
@@ -1630,8 +1672,8 @@ theorem lk_env_add_decl_induct_phase1_ext_sound_bounded {rt : BitVec 64}
     {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
     {S_addInd : Spec [i64, i64, i64, i64, i64] [i32]}
     {ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
-    {StPrivOwn : BitVec 64 → Mem 64 → Prop}
+    {StLiveMem : LkHeapMap → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {StPrivOwn : LkHeapMap → BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv} {H H0 : LkHeapMap}
     {Roots : BitVec 64 → Prop} {ExtFrame : Mem 64 → Prop}
     {kept : List (BitVec 64 × BitVec 64)}
@@ -1656,14 +1698,14 @@ theorem lk_env_add_decl_induct_phase1_ext_sound_bounded {rt : BitVec 64}
     (hNonNest : lkInductPhase1NonNested tys = true)
     (hHook : LkInductHookSafe lkenv env lps np tys)
     (hHeap : LkIndHeapExtFaithful rt Ψ ro addrs S_mal S_free S_stInit S_stDest S_addInd
-      ScratchPad ScratchOwn StInitMem StPrivOwn pool envPtr declPtr opsPtr)
+      ScratchPad ScratchOwn StLiveMem StPrivOwn pool envPtr declPtr opsPtr)
     (hIndF : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB budSub S_addInd
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame StInitMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun m => StPrivOwn stRaw m ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH StLiveMem ScratchPad rt pool envPtr stRaw ctxRaw opsRaw
+            pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H m => StPrivOwn H stRaw m ∧
             SfScratchOwned ScratchOwn
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) m)
           env lkenv lps)
@@ -1712,6 +1754,9 @@ end
 #assert_std3 lkConcreteHeapDenExt
 #assert_std3 sfLiveEnvCore_ext_to_std
 #assert_std3 sfOpsDenEnvFramed_ext_to_std
+#assert_std3 sfOpsDenEnvFramedH
+#assert_std3 sfOpsLkHeapDenFramedH
+#assert_std3 SfIndScratchFrameH
 #assert_std3 SfHeapExtCoreLocal
 #assert_std3 sfHeapExtCoreLocal_of_coreLocal
 #assert_std3 sfScratchOwned_extLocal

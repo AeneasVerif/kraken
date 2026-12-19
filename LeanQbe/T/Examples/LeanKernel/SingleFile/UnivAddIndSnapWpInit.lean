@@ -1105,9 +1105,898 @@ theorem lkExprPsetEntriesMem_det {es : BitVec 64} {xs ys : List LkExprPairEntryV
     xs = ys :=
   lkExprPsetEntriesMem_det_s hl h1 h2
 
+/-! ## 3. Live Populated-Cache & Shared-`ngPfx` Footprint (`sfTcStateLiveMemH`) -/
+
+/-- All `(e.key, e.val)` handles that `lk_expr_map_destroy` will `lk_dec` for occupied slots
+(`e.state = 1#32`). -/
+@[expose] def sfMapSlotHandles : List LkExprMapEntryVal → List (BitVec 64)
+  | [] => []
+  | e :: rest =>
+    if e.state = 1#32 then e.key :: e.val :: sfMapSlotHandles rest
+    else sfMapSlotHandles rest
+
+/-- All `(e.a, e.b)` handles that `lk_expr_pset_destroy` will `lk_dec` for occupied slots
+(`e.state = 1#64`). -/
+@[expose] def sfPsetSlotHandles : List LkExprPairEntryVal → List (BitVec 64)
+  | [] => []
+  | e :: rest =>
+    if e.state = 1#64 then e.a :: e.b :: sfPsetSlotHandles rest
+    else sfPsetSlotHandles rest
+
+/-- Populated-or-empty `LkExprMap` footprint at `mp` with handle list `hs` (`hs = []` when
+`es = 0#64`, `hs = sfMapSlotHandles slots` when `es ≠ 0#64`), owning the full `allocCap` tail! -/
+@[expose] def sfLiveExprMapAt (mp : BitVec 64) (es cap len : BitVec 64)
+    (hs : List (BitVec 64)) : Mem 64 → Prop :=
+  fun m =>
+    if es = 0#64 then hs = [] ∧ lkExprMapHdrMem mp 0#64 cap len m
+    else
+      ∃ (slots : List LkExprMapEntryVal),
+        let cCap := allocCap (slots.length * 24)
+        cap.toNat = slots.length ∧ slots.length * 24 ≤ cCap ∧ cCap ≤ 2 ^ 64 ∧ 0 < cCap ∧
+        hs = sfMapSlotHandles slots ∧
+        (lkExprMapHdrMem mp es cap len ⋆ lkExprMapEntriesMem es slots ⋆
+         region (es + BitVec.ofNat 64 (slots.length * 24)) (cCap - slots.length * 24)) m
+
+/-- Populated-or-empty `LkExprPset` footprint at `sp` with handle list `hs` (`hs = []` when
+`es = 0#64`, `hs = sfPsetSlotHandles slots` when `es ≠ 0#64`), owning the full `allocCap` tail! -/
+@[expose] def sfLiveExprPsetAt (sp : BitVec 64) (es cap len : BitVec 64)
+    (hs : List (BitVec 64)) : Mem 64 → Prop :=
+  fun m =>
+    if es = 0#64 then hs = [] ∧ lkExprPsetHdrMem sp 0#64 cap len m
+    else
+      ∃ (slots : List LkExprPairEntryVal),
+        let cCap := allocCap (slots.length * 32)
+        cap.toNat = slots.length ∧ slots.length * 32 ≤ cCap ∧ cCap ≤ 2 ^ 64 ∧ 0 < cCap ∧
+        hs = sfPsetSlotHandles slots ∧
+        (lkExprPsetHdrMem sp es cap len ⋆ lkExprPsetEntriesMem es slots ⋆
+         region (es + BitVec.ofNat 64 (slots.length * 32)) (cCap - slots.length * 32)) m
+
+/-- Total occurrences of `q` as a child of objects in `Hpriv` along `addrs`. -/
+@[expose] def sfPrivChildRefs (Hpriv : LkHeapMap) : List (BitVec 64) → BitVec 64 → Nat
+  | [], _ => 0
+  | a :: as, q =>
+    (match Hpriv a with | some o => o.pay.children.count q | none => 0) +
+    sfPrivChildRefs Hpriv as q
+
+/-- Total references to `q` across root list `refs` plus all children of `(Hpriv, privAddrs)`. -/
+@[expose] def sfLiveTotalRefs (refs : List (BitVec 64)) (Hpriv : LkHeapMap)
+    (privAddrs : List (BitVec 64)) (q : BitVec 64) : Nat :=
+  refs.count q + sfPrivChildRefs Hpriv privAddrs q
+
+/-- Exact `MultiHeap` capacity matching `o`'s header/string capacity (`lk_alloc_ctor` /
+`lk_alloc_string` invariant). -/
+@[expose] def LkObjCapExact (o : LkHeapObj) : Prop :=
+  match o.pay with
+  | .string _ capB _ _ => o.hdr.tag = 249#8 ∧ capB < 2 ^ 64 ∧ o.cap = allocCap (32 + capB)
+  | .ctor _ _ => o.hdr.tag.toNat ≤ lkMaxCtorTag ∧ o.cap = allocCap o.hdr.csSz.toNat
+  | _ => False
+
+/-- Well-formedness and RC-soundness of `(Hpriv, privAddrs)` + root handle list `refs` against
+the surviving caller heap `H`:
+- Every `p ∈ Hpriv` is a valid exact-cap non-mpz heap object with `1 ≤ rc < 2^31` and
+  `sfLiveTotalRefs refs Hpriv privAddrs p ≤ o.hdr.rc.toNat` (may hit `rc = 0` and be freed!).
+- Every non-null, non-scalar external handle `q ∉ Hpriv` with `0 < sfLiveTotalRefs ... q`
+  belongs to `H` with `sfLiveTotalRefs ... q < o.hdr.rc.toNat < 2^31` (strictly survives every
+  `lk_dec` during `lk_tc_state_destroy`, preserving `H ⊆_heap H'`!). -/
+@[expose] def SfLivePrivHeapWf (H Hpriv : LkHeapMap) (privAddrs refs : List (BitVec 64)) : Prop :=
+  privAddrs.Nodup ∧
+  (∀ p, (∃ o, Hpriv p = some o) ↔ p ∈ privAddrs) ∧
+  (∀ p o, Hpriv p = some o →
+    p ≠ 0#64 ∧ isTaggedScalar p = false ∧ p.toNat % 16 = 0 ∧
+    8 ≤ o.cap ∧ o.cap ≤ 2 ^ 64 ∧
+    o.hdr.rc ≠ 0#32 ∧ o.hdr.rc.toNat < 2 ^ 31 ∧
+    o.pay.Wf o.hdr o.cap ∧ o.pay.mpzBuf? = none ∧ LkObjCapExact o ∧
+    sfLiveTotalRefs refs Hpriv privAddrs p ≤ o.hdr.rc.toNat) ∧
+  (∀ q, q ≠ 0#64 → isTaggedScalar q = false → Hpriv q = none →
+    0 < sfLiveTotalRefs refs Hpriv privAddrs q →
+    ∃ o, H q = some o ∧ sfLiveTotalRefs refs Hpriv privAddrs q < o.hdr.rc.toNat ∧
+      o.hdr.rc.toNat < 2 ^ 31)
+
+/-- **Populated-Cache + Shared-`ngPfx` Live `LkTcState` Footprint (`sfTcStateLiveMemH`)**:
+supports arbitrary populated `LkExprMap`/`LkExprPset` caches (`e.state = 1#32`/`1#64`), shared
+`ngPfx ∈ H` (`rc ≥ 2`), scalar `ngPfx = 1#64`, AND cache-private `rc ≥ 1` objects `Hpriv`
+(genuinely freed by `lk_tc_state_destroy`) while keeping cache arrays & `Hpriv` spatially
+disjoint from `LkLiveHeapExtCore rt H` and `P`! -/
+@[expose] def sfTcStateLiveMemH (H : LkHeapMap) (stRaw rt pool envPtr : BitVec 64) :
+    Mem 64 → Prop :=
+  fun m =>
+    ∃ (ngPfx ngIdx envVer : BitVec 64)
+      (e0 c0 l0 e1 c1 l1 e2 c2 l2 e3 c3 l3 e4 c4 l4 p0 pc0 pl0 p1 pc1 pl1 : BitVec 64)
+      (hs0 hs1 hs2 hs3 hs4 hp0 hp1 : List (BitVec 64))
+      (Hpriv : LkHeapMap) (privAddrs : List (BitVec 64)),
+      let refs := ngPfx :: hs0 ++ hs1 ++ hs2 ++ hs3 ++ hs4 ++ hp0 ++ hp1
+      SfLivePrivHeapWf H Hpriv privAddrs refs ∧
+      (cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆ cell64 (stRaw + 16#64) envPtr ⋆
+       sfNameGenMem (stRaw + 24#64) ngPfx ngIdx ⋆
+       sfLiveExprMapAt (stRaw + 40#64) e0 c0 l0 hs0 ⋆
+       sfLiveExprMapAt (stRaw + 64#64) e1 c1 l1 hs1 ⋆
+       sfLiveExprMapAt (stRaw + 88#64) e2 c2 l2 hs2 ⋆
+       sfLiveExprMapAt (stRaw + 112#64) e3 c3 l3 hs3 ⋆
+       sfLiveExprMapAt (stRaw + 136#64) e4 c4 l4 hs4 ⋆
+       sfLiveExprPsetAt (stRaw + 160#64) p0 pc0 pl0 hp0 ⋆
+       sfLiveExprPsetAt (stRaw + 184#64) p1 pc1 pl1 hp1 ⋆
+       cell64 (stRaw + 208#64) envVer ⋆
+       lkHeapObjsMem Hpriv privAddrs) m
+
+/-- `H`-existential wrapper of `sfTcStateLiveMemH` (for `H`-independent outer frames). -/
+@[expose] def sfTcStateLiveMem (stRaw rt pool envPtr : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ H, sfTcStateLiveMemH H stRaw rt pool envPtr m
+
+theorem sfTcStateLiveMemH_header {H : LkHeapMap} {stRaw rt pool envPtr : BitVec 64} {m : Mem 64}
+    (h : sfTcStateLiveMemH H stRaw rt pool envPtr m) :
+    ∃ R : Mem 64 → Prop,
+      (cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆ cell64 (stRaw + 16#64) envPtr ⋆ R) m := by
+  rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, _, _, _, hm⟩
+  exact ⟨_, by fperm hm⟩
+
+/-- Deterministic readout of a map's occupied slot handles `(e.key, e.val)` from `m`. -/
+@[expose] def SfMapHandlesAt (m : Mem 64) (mp : BitVec 64) (hs : List (BitVec 64)) : Prop :=
+  ∃ (es cap len : BitVec 64) (R : Mem 64 → Prop),
+    (lkExprMapHdrMem mp es cap len ⋆ R) m ∧
+    if es = 0#64 then hs = []
+    else ∃ (slots : List LkExprMapEntryVal) (R2 : Mem 64 → Prop),
+      cap.toNat = slots.length ∧ (lkExprMapEntriesMem es slots ⋆ R2) m ∧
+      hs = sfMapSlotHandles slots
+
+/-- Deterministic readout of a pset's occupied slot handles `(e.a, e.b)` from `m`. -/
+@[expose] def SfPsetHandlesAt (m : Mem 64) (sp : BitVec 64) (hs : List (BitVec 64)) : Prop :=
+  ∃ (es cap len : BitVec 64) (R : Mem 64 → Prop),
+    (lkExprPsetHdrMem sp es cap len ⋆ R) m ∧
+    if es = 0#64 then hs = []
+    else ∃ (slots : List LkExprPairEntryVal) (R2 : Mem 64 → Prop),
+      cap.toNat = slots.length ∧ (lkExprPsetEntriesMem es slots ⋆ R2) m ∧
+      hs = sfPsetSlotHandles slots
+
+/-- Non-null, non-scalar pointers reachable in `m` from `roots` without stepping through `H`:
+every private object in `Hpriv` visited by `lk_tc_state_destroy` satisfies this! -/
+inductive SfNonHReach (H : LkHeapMap) (m : Mem 64) (roots : List (BitVec 64)) :
+    BitVec 64 → Prop
+  | root {q} : q ∈ roots → q ≠ 0#64 → isTaggedScalar q = false → SfNonHReach H m roots q
+  | child {p c : BitVec 64} {hdr : LeanObjHdr} {i : Nat} {R1 R2 : Mem 64 → Prop} :
+      SfNonHReach H m roots p → H p = none →
+      (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R1) m →
+      hdr.tag.toNat ≤ lkMaxCtorTag → i < hdr.other.toNat →
+      (cell64 (p + 8#64 + BitVec.ofNat 64 (i * 8)) c ⋆ R2) m →
+      c ≠ 0#64 → isTaggedScalar c = false →
+      SfNonHReach H m roots c
+
+/-- Deterministic expected `MultiHeap` capacity readout at object `p` in `m`. -/
+@[expose] def lkObjExpectedCapAt (m : Mem 64) (p : BitVec 64) (cap : Nat) : Prop :=
+  ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+    (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R) m ∧
+    if hdr.tag = 249#8 then
+      ∃ (capB : BitVec 64) (Rc : Mem 64 → Prop),
+        (cell64 (p + 16#64) capB ⋆ Rc) m ∧ cap = allocCap (32 + capB.toNat)
+    else
+      hdr.tag.toNat ≤ lkMaxCtorTag ∧ cap = allocCap hdr.csSz.toNat
+
+/-- Full-memory `MultiHeapInv` ownership for populated-cache + shared-`ngPfx` `LkTcState` at
+`stRaw`: every non-null cache array `es` has `live es = some (allocCap ...)`, AND every non-`H`
+private object reachable from `stRaw`'s `ngPfx` + occupied cache slots has `live p = some cap`
+matching `lkObjExpectedCapAt m p cap`! -/
+@[expose] def sfTcStateLivePrivOwn (rt : BitVec 64) (H : LkHeapMap) (stRaw : BitVec 64)
+    (m : Mem 64) : Prop :=
+  ∃ (regs : List RegionEntry) (live : AllocMap) (R : Mem 64 → Prop),
+    (MultiHeapInv rt regs live ⋆ R) m ∧
+    (∀ off ∈ ([40#64, 64#64, 88#64, 112#64, 136#64] : List (BitVec 64)),
+      ∀ es cap Rm, (cell64 (stRaw + off) es ⋆ cell64 (stRaw + off + 8#64) cap ⋆ Rm) m →
+        es ≠ 0#64 → live es = some (allocCap (cap.toNat * 24))) ∧
+    (∀ off ∈ ([160#64, 184#64] : List (BitVec 64)),
+      ∀ es cap Rs, (cell64 (stRaw + off) es ⋆ cell64 (stRaw + off + 8#64) cap ⋆ Rs) m →
+        es ≠ 0#64 → live es = some (allocCap (cap.toNat * 32))) ∧
+    (∀ (ngP : BitVec 64) (Rng : Mem 64 → Prop)
+       (hs0 hs1 hs2 hs3 hs4 hp0 hp1 : List (BitVec 64)),
+      (cell64 (stRaw + 24#64) ngP ⋆ Rng) m →
+      SfMapHandlesAt m (stRaw + 40#64) hs0 → SfMapHandlesAt m (stRaw + 64#64) hs1 →
+      SfMapHandlesAt m (stRaw + 88#64) hs2 → SfMapHandlesAt m (stRaw + 112#64) hs3 →
+      SfMapHandlesAt m (stRaw + 136#64) hs4 →
+      SfPsetHandlesAt m (stRaw + 160#64) hp0 → SfPsetHandlesAt m (stRaw + 184#64) hp1 →
+      let roots := ngP :: hs0 ++ hs1 ++ hs2 ++ hs3 ++ hs4 ++ hp0 ++ hp1
+      ∀ p cap, SfNonHReach H m roots p → H p = none →
+        lkObjExpectedCapAt m p cap → live p = some cap)
+
+theorem lkObjCapExact_expected {p : BitVec 64} {o : LkHeapObj} {R : Mem 64 → Prop} {m : Mem 64}
+    (hex : LkObjCapExact o) (hm : (o.atPtr p ⋆ R) m) : lkObjExpectedCapAt m p o.cap := by
+  unfold LkHeapObj.atPtr at hm
+  refine ⟨o.hdr, o.pay.atPtr p o.cap ⋆ R, by fperm hm, ?_⟩
+  cases hpay : o.pay with
+  | string len capB slen bs =>
+    simp only [LkObjCapExact, hpay] at hex
+    rw [ite_eq_left hex.1]
+    unfold LkObjPayload.atPtr at hm
+    simp only [hpay] at hm
+    refine ⟨BitVec.ofNat 64 capB, _, by fperm hm, ?_⟩
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hex.2.1]; exact hex.2.2
+  | ctor objs sc =>
+    simp only [LkObjCapExact, hpay] at hex
+    have hne : o.hdr.tag ≠ 249#8 := fun h => by
+      have h1 := hex.1; rw [h] at h1; exact absurd h1 (by decide)
+    rw [ite_eq_right hne]; exact hex
+  | _ => simp [LkObjCapExact, hpay] at hex
+
+theorem sfMapSlotHandles_empty :
+    ∀ {slots : List LkExprMapEntryVal}, (∀ e ∈ slots, e.state ≠ 1#32) →
+      sfMapSlotHandles slots = []
+  | [], _ => rfl
+  | e :: rest, h => by
+    unfold sfMapSlotHandles
+    rw [ite_eq_right (h e List.mem_cons_self)]
+    exact sfMapSlotHandles_empty fun x hx => h x (List.mem_cons_of_mem _ hx)
+
+theorem sfPsetSlotHandles_empty :
+    ∀ {slots : List LkExprPairEntryVal}, (∀ e ∈ slots, e.state ≠ 1#64) →
+      sfPsetSlotHandles slots = []
+  | [], _ => rfl
+  | e :: rest, h => by
+    unfold sfPsetSlotHandles
+    rw [ite_eq_right (h e List.mem_cons_self)]
+    exact sfPsetSlotHandles_empty fun x hx => h x (List.mem_cons_of_mem _ hx)
+
+theorem sfCleanExprMapMem_to_live {mp : BitVec 64} {m : Mem 64} (h : sfCleanExprMapMem mp m) :
+    ∃ es cap len, sfLiveExprMapAt mp es cap len [] m := by
+  rcases h with ⟨es, cap, len, hbr⟩
+  refine ⟨es, cap, len, ?_⟩; unfold sfLiveExprMapAt
+  by_cases hz : es = 0#64
+  · rw [ite_eq_left hz] at hbr ⊢; exact ⟨rfl, hbr⟩
+  · rw [ite_eq_right hz] at hbr ⊢
+    rcases hbr with ⟨slots, hcap, hle, hfit, hpos, hem, hm⟩
+    exact ⟨slots, hcap, hle, hfit, hpos, (sfMapSlotHandles_empty hem).symm, hm⟩
+
+theorem sfCleanExprPsetMem_to_live {sp : BitVec 64} {m : Mem 64} (h : sfCleanExprPsetMem sp m) :
+    ∃ es cap len, sfLiveExprPsetAt sp es cap len [] m := by
+  rcases h with ⟨es, cap, len, hbr⟩
+  refine ⟨es, cap, len, ?_⟩; unfold sfLiveExprPsetAt
+  by_cases hz : es = 0#64
+  · rw [ite_eq_left hz] at hbr ⊢; exact ⟨rfl, hbr⟩
+  · rw [ite_eq_right hz] at hbr ⊢
+    rcases hbr with ⟨slots, hcap, hle, hfit, hpos, hem, hm⟩
+    exact ⟨slots, hcap, hle, hfit, hpos, (sfPsetSlotHandles_empty hem).symm, hm⟩
+
+/-- Clean initialized `sfTcStateCleanMem` embeds directly into populated-cache-capable
+`sfTcStateLiveMemH H` (for any surviving heap `H`)! -/
+theorem sfTcStateCleanMem_to_liveMemH {H : LkHeapMap} {stRaw rt pool envPtr : BitVec 64}
+    {m : Mem 64} (h : sfTcStateCleanMem stRaw rt pool envPtr m) :
+    sfTcStateLiveMemH H stRaw rt pool envPtr m := by
+  rcases h with ⟨ngPfx, ngIdx, envVer, hm⟩
+  have unpackM : ∀ {mp : BitVec 64} {R : Mem 64 → Prop} {mx : Mem 64},
+      (sfCleanExprMapMem mp ⋆ R) mx → ∃ es cap len, (sfLiveExprMapAt mp es cap len [] ⋆ R) mx := by
+    intro mp R mx hmx
+    rcases sep_iff.mp hmx with ⟨m1, m2, hu, hd, h1, h2⟩
+    obtain ⟨es, cap, len, hl⟩ := sfCleanExprMapMem_to_live h1
+    exact ⟨es, cap, len, sep_iff.mpr ⟨m1, m2, hu, hd, hl, h2⟩⟩
+  have unpackS : ∀ {sp : BitVec 64} {R : Mem 64 → Prop} {mx : Mem 64},
+      (sfCleanExprPsetMem sp ⋆ R) mx →
+      ∃ es cap len, (sfLiveExprPsetAt sp es cap len [] ⋆ R) mx := by
+    intro sp R mx hmx
+    rcases sep_iff.mp hmx with ⟨m1, m2, hu, hd, h1, h2⟩
+    obtain ⟨es, cap, len, hl⟩ := sfCleanExprPsetMem_to_live h1
+    exact ⟨es, cap, len, sep_iff.mpr ⟨m1, m2, hu, hd, hl, h2⟩⟩
+  obtain ⟨e0, c0, l0, hm⟩ := unpackM (by fperm hm : (sfCleanExprMapMem (stRaw + 40#64) ⋆ _) m)
+  obtain ⟨e1, c1, l1, hm⟩ := unpackM (by fperm hm : (sfCleanExprMapMem (stRaw + 64#64) ⋆ _) m)
+  obtain ⟨e2, c2, l2, hm⟩ := unpackM (by fperm hm : (sfCleanExprMapMem (stRaw + 88#64) ⋆ _) m)
+  obtain ⟨e3, c3, l3, hm⟩ := unpackM (by fperm hm : (sfCleanExprMapMem (stRaw + 112#64) ⋆ _) m)
+  obtain ⟨e4, c4, l4, hm⟩ := unpackM (by fperm hm : (sfCleanExprMapMem (stRaw + 136#64) ⋆ _) m)
+  obtain ⟨p0, pc0, pl0, hm⟩ := unpackS (by fperm hm : (sfCleanExprPsetMem (stRaw + 160#64) ⋆ _) m)
+  obtain ⟨p1, pc1, pl1, hm⟩ := unpackS (by fperm hm : (sfCleanExprPsetMem (stRaw + 184#64) ⋆ _) m)
+  rcases sep_iff.mp (by fperm hm : (sfCleanNgenPrivMem ngPfx ⋆ _) m) with
+    ⟨mNg, mRest, huN, hdN, hNg, hRest⟩
+  rcases hNg with ⟨rfl, hemp⟩ | ⟨s, hashV, hng0, hngNs, hngAl, hs0, hsNs, hsAl, hne, hNmS⟩
+  · refine ⟨1#64, ngIdx, envVer, e0, c0, l0, e1, c1, l1, e2, c2, l2, e3, c3, l3, e4, c4, l4,
+      p0, pc0, pl0, p1, pc1, pl1, [], [], [], [], [], [], [], LkHeapMap.empty, [], ?_, ?_⟩
+    · refine ⟨List.nodup_nil,
+        fun _ => ⟨(fun ⟨_, h⟩ => by cases h), (fun h => by cases h)⟩,
+        (fun _ _ h => by cases h), fun q _ hns _ hpos => ?_⟩
+      simp only [sfLiveTotalRefs, sfPrivChildRefs, List.append_nil, Nat.add_zero] at hpos
+      by_cases hq1 : q = 1#64
+      · subst hq1; exact absurd hns (by decide)
+      · exfalso; simp [Ne.symm hq1] at hpos
+    · have t : (lkHeapObjsMem LkHeapMap.empty [] ⋆ Eq mRest) m :=
+        sep_iff.mpr ⟨mNg, mRest, huN, hdN, hemp, rfl⟩
+      have t2 := sep_mono_r (fun _ hx => hx ▸ hRest) t
+      fperm t2
+  · let sObj : LkHeapObj :=
+      { hdr := lkStrHdr, cap := allocCap 46, pay := .string 14 14 13 lkKernelFreshBytes }
+    let nmObj : LkHeapObj :=
+      { hdr := lkMkCtorHdr 1 2 8, cap := allocCap 32
+      , pay := .ctor [1#64, s] (scalarToBytes i64 hashV) }
+    let Hpriv : LkHeapMap := (LkHeapMap.empty.insert s sObj).insert ngPfx nmObj
+    obtain ⟨hSWf, _, _⟩ := sfKernelFresh_strObj_atPtr (s := s) (cap1 := allocCap 46)
+      (by decide) (by decide)
+    obtain ⟨hNWf, _, _⟩ := sfNameMkStr_ctorObj_atPtr (p := ngPfx) (pre := 1#64) (s := s)
+      (hash := hashV) (cap2 := allocCap 32) (by decide) (by decide)
+    have hObjs : lkHeapObjsMem Hpriv [ngPfx, s] = (nmObj.atPtr ngPfx ⋆ sObj.atPtr s) := by
+      change (match Hpriv ngPfx with | some o => o.atPtr ngPfx | none => fun _ => False) ⋆
+        ((match Hpriv s with | some o => o.atPtr s | none => fun _ => False) ⋆ emp) = _
+      rw [show Hpriv ngPfx = some nmObj by simp [Hpriv, LkHeapMap.insert],
+        show Hpriv s = some sObj by simp [Hpriv, LkHeapMap.insert, Ne.symm hne], sep_emp]
+    have hTot : ∀ q, sfLiveTotalRefs [ngPfx] Hpriv [ngPfx, s] q =
+        (if ngPfx = q then 1 else 0) + (if 1#64 = q then 1 else 0) + (if s = q then 1 else 0) := by
+      intro q
+      simp only [sfLiveTotalRefs, sfPrivChildRefs,
+        show Hpriv ngPfx = some nmObj by simp [Hpriv, LkHeapMap.insert],
+        show Hpriv s = some sObj by simp [Hpriv, LkHeapMap.insert, Ne.symm hne],
+        nmObj, sObj, LkObjPayload.children, List.count_cons, List.count_nil, beq_iff_eq]
+      by_cases h1 : ngPfx = q <;> by_cases h2 : 1#64 = q <;> by_cases h3 : s = q <;>
+        simp [h1, h2, h3]
+    refine ⟨ngPfx, ngIdx, envVer, e0, c0, l0, e1, c1, l1, e2, c2, l2, e3, c3, l3, e4, c4, l4,
+      p0, pc0, pl0, p1, pc1, pl1, [], [], [], [], [], [], [], Hpriv, [ngPfx, s], ?_, ?_⟩
+    · refine ⟨List.nodup_cons.mpr ⟨by simp [hne], List.nodup_cons.mpr ⟨by simp, List.nodup_nil⟩⟩,
+        fun q => by
+          by_cases h1 : q = ngPfx
+          · subst q; simp [Hpriv, LkHeapMap.insert]
+          · by_cases h2 : q = s
+            · subst q; simp [Hpriv, LkHeapMap.insert, h1]
+            · simp [Hpriv, LkHeapMap.insert, LkHeapMap.empty, h1, h2],
+        fun p o hp => ?_, fun q _ hns hNone hpos => ?_⟩
+      · by_cases h1 : p = ngPfx
+        · subst p; simp only [Hpriv, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hp
+          subst hp
+          have hne1 : (1#64 : BitVec 64) ≠ ngPfx := fun h => by rw [← h] at hngNs; cases hngNs
+          refine ⟨hng0, hngNs, hngAl, by change 8 ≤ allocCap 32; decide,
+            by change allocCap 32 ≤ 2 ^ 64; decide,
+            show (lkMkCtorHdr 1 2 8).rc ≠ 0#32 by decide,
+            show (lkMkCtorHdr 1 2 8).rc.toNat < 2 ^ 31 by decide, hNWf, rfl,
+            ⟨show (lkMkCtorHdr 1 2 8).tag.toNat ≤ lkMaxCtorTag by decide,
+             by change allocCap 32 = allocCap (lkMkCtorHdr 1 2 8).csSz.toNat; decide⟩,
+            ?_⟩
+          simp only [List.append_nil]; rw [hTot ngPfx]
+          simp only [hne1, Ne.symm hne, ↓reduceIte, Nat.add_zero]
+          exact show 1 ≤ (lkMkCtorHdr 1 2 8).rc.toNat by decide
+        · by_cases h2 : p = s
+          · subst p; simp only [Hpriv, LkHeapMap.insert, h1, ↓reduceIte, Option.some.injEq] at hp
+            subst hp
+            have hne1 : (1#64 : BitVec 64) ≠ s := fun h => by rw [← h] at hsNs; cases hsNs
+            refine ⟨hs0, hsNs, hsAl, by change 8 ≤ allocCap 46; decide,
+              by change allocCap 46 ≤ 2 ^ 64; decide,
+              show lkStrHdr.rc ≠ 0#32 by decide, show lkStrHdr.rc.toNat < 2 ^ 31 by decide,
+              hSWf, rfl, ⟨rfl, by decide, rfl⟩, ?_⟩
+            simp only [List.append_nil]; rw [hTot s]
+            simp only [hne, hne1, ↓reduceIte, Nat.zero_add]; decide
+          · simp [Hpriv, LkHeapMap.insert, LkHeapMap.empty, h1, h2] at hp
+      · exfalso
+        have hqNg : ngPfx ≠ q := fun h => by subst h; simp [Hpriv, LkHeapMap.insert] at hNone
+        have hqS : s ≠ q := fun h => by
+          subst h; simp [Hpriv, LkHeapMap.insert, Ne.symm hne] at hNone
+        have hq1 : (1#64 : BitVec 64) ≠ q := fun h => by rw [← h] at hns; cases hns
+        simp only [List.append_nil] at hpos; rw [hTot q] at hpos
+        simp [hqNg, hqS, hq1] at hpos
+    · have t : (lkHeapObjsMem Hpriv [ngPfx, s] ⋆ Eq mRest) m :=
+        sep_iff.mpr ⟨mNg, mRest, huN, hdN, hObjs.symm ▸ hNmS, rfl⟩
+      have t2 := sep_mono_r (fun _ hx => hx ▸ hRest) t
+      fperm t2
+
 end
 
-/-! ## 3. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
+private theorem sfMapHandlesAt_det_i {m : Mem 64} {mp : BitVec 64} {hs1 hs2 : List (BitVec 64)}
+    (h1 : SfMapHandlesAt m mp hs1) (h2 : SfMapHandlesAt m mp hs2) : hs1 = hs2 := by
+  rcases h1 with ⟨es1, cap1, len1, R1, hm1, hb1⟩
+  rcases h2 with ⟨es2, cap2, len2, R2, hm2, hb2⟩
+  have hes : es1 = es2 := sfCell64_agree (by unfold lkExprMapHdrMem at hm1; fperm hm1)
+    (by unfold lkExprMapHdrMem at hm2; fperm hm2)
+  have hcap : cap1 = cap2 := sfCell64_agree (by unfold lkExprMapHdrMem at hm1; fperm hm1)
+    (by unfold lkExprMapHdrMem at hm2; fperm hm2)
+  subst hes; subst hcap
+  by_cases hz : es1 = 0#64
+  · rw [ite_eq_left hz] at hb1 hb2; exact hb1.trans hb2.symm
+  · rw [ite_eq_right hz] at hb1 hb2
+    rcases hb1 with ⟨sl1, R1a, hc1, hm1a, hhs1⟩
+    rcases hb2 with ⟨sl2, R2a, hc2, hm2a, hhs2⟩
+    have hsl := lkExprMapEntriesMem_det (hc1.symm.trans hc2) hm1a hm2a
+    rw [hhs1, hhs2, hsl]
+
+private theorem sfPsetHandlesAt_det_i {m : Mem 64} {sp : BitVec 64} {hs1 hs2 : List (BitVec 64)}
+    (h1 : SfPsetHandlesAt m sp hs1) (h2 : SfPsetHandlesAt m sp hs2) : hs1 = hs2 := by
+  rcases h1 with ⟨es1, cap1, len1, R1, hm1, hb1⟩
+  rcases h2 with ⟨es2, cap2, len2, R2, hm2, hb2⟩
+  have hes : es1 = es2 := sfCell64_agree (by unfold lkExprPsetHdrMem at hm1; fperm hm1)
+    (by unfold lkExprPsetHdrMem at hm2; fperm hm2)
+  have hcap : cap1 = cap2 := sfCell64_agree (by unfold lkExprPsetHdrMem at hm1; fperm hm1)
+    (by unfold lkExprPsetHdrMem at hm2; fperm hm2)
+  subst hes; subst hcap
+  by_cases hz : es1 = 0#64
+  · rw [ite_eq_left hz] at hb1 hb2; exact hb1.trans hb2.symm
+  · rw [ite_eq_right hz] at hb1 hb2
+    rcases hb1 with ⟨sl1, R1a, hc1, hm1a, hhs1⟩
+    rcases hb2 with ⟨sl2, R2a, hc2, hm2a, hhs2⟩
+    have hsl := lkExprPsetEntriesMem_det (hc1.symm.trans hc2) hm1a hm2a
+    rw [hhs1, hhs2, hsl]
+
+private theorem sfLiveExprMapAt_handles {mp es cap len : BitVec 64} {hs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (sfLiveExprMapAt mp es cap len hs ⋆ R) m) :
+    SfMapHandlesAt m mp hs := by
+  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
+  unfold sfLiveExprMapAt at h1
+  by_cases hz : es = 0#64
+  · rw [ite_eq_left hz] at h1; subst hz
+    refine ⟨0#64, cap, len, R, sep_iff.mpr ⟨m1, m2, hu, hd, h1.2, h2⟩, by simp [h1.1]⟩
+  · rw [ite_eq_right hz] at h1
+    rcases h1 with ⟨slots, hcap, _, _, _, hhs, hm1⟩
+    have t := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, h2⟩
+    refine ⟨es, cap, len, _, by fperm t, ?_⟩
+    rw [ite_eq_right hz]; exact ⟨slots, _, hcap, by fperm t, hhs⟩
+
+private theorem sfLiveExprPsetAt_handles {sp es cap len : BitVec 64} {hs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (sfLiveExprPsetAt sp es cap len hs ⋆ R) m) :
+    SfPsetHandlesAt m sp hs := by
+  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
+  unfold sfLiveExprPsetAt at h1
+  by_cases hz : es = 0#64
+  · rw [ite_eq_left hz] at h1; subst hz
+    refine ⟨0#64, cap, len, R, sep_iff.mpr ⟨m1, m2, hu, hd, h1.2, h2⟩, by simp [h1.1]⟩
+  · rw [ite_eq_right hz] at h1
+    rcases h1 with ⟨slots, hcap, _, _, _, hhs, hm1⟩
+    have t := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, h2⟩
+    refine ⟨es, cap, len, _, by fperm t, ?_⟩
+    rw [ite_eq_right hz]; exact ⟨slots, _, hcap, by fperm t, hhs⟩
+
+private theorem sfHdr_agree_i {p : BitVec 64} {h1 h2 : LeanObjHdr} {R1 R2 : Mem 64 → Prop}
+    {m : Mem 64} (hm1 : (LeanObjHdr.bytesRep.atPtr p h1 ⋆ R1) m)
+    (hm2 : (LeanObjHdr.bytesRep.atPtr p h2 ⋆ R2) m) : h1 = h2 := by
+  change (cell64 p h1.toWord ⋆ R1) m at hm1
+  change (cell64 p h2.toWord ⋆ R2) m at hm2
+  have hw := sfCell64_agree hm1 hm2
+  rw [← LeanObjHdr.fromWord_toWord h1, ← LeanObjHdr.fromWord_toWord h2, hw]
+
+private theorem lkObjExpectedCapAt_det_i {m : Mem 64} {p : BitVec 64} {c1 c2 : Nat}
+    (h1 : lkObjExpectedCapAt m p c1) (h2 : lkObjExpectedCapAt m p c2) : c1 = c2 := by
+  rcases h1 with ⟨hd1, R1, hm1, hb1⟩
+  rcases h2 with ⟨hd2, R2, hm2, hb2⟩
+  have hhd := sfHdr_agree_i hm1 hm2; subst hhd
+  by_cases hstr : hd1.tag = 249#8
+  · rw [ite_eq_left hstr] at hb1 hb2
+    rcases hb1 with ⟨cb1, Rc1, hmc1, rfl⟩
+    rcases hb2 with ⟨cb2, Rc2, hmc2, rfl⟩
+    rw [sfCell64_agree hmc1 hmc2]
+  · rw [ite_eq_right hstr] at hb1 hb2; exact hb1.2.trans hb2.2.symm
+
+private theorem lkHeapObjsMem_extract_i {H : LkHeapMap} :
+    ∀ {addrs : List (BitVec 64)} {p : BitVec 64} {o : LkHeapObj} {m : Mem 64},
+      p ∈ addrs → H p = some o → lkHeapObjsMem H addrs m → ∃ R, (o.atPtr p ⋆ R) m
+  | [], _, _, _, hm, _, _ => by cases hm
+  | a :: tl, p, o, m, hm, hp, hobj => by
+    unfold lkHeapObjsMem at hobj
+    rcases List.mem_cons.mp hm with rfl | htl
+    · rw [hp] at hobj; exact ⟨lkHeapObjsMem H tl, hobj⟩
+    · rcases sep_iff.mp hobj with ⟨m1, m2, hu, hd, h1, h2⟩
+      obtain ⟨R, hR⟩ := lkHeapObjsMem_extract_i htl hp h2
+      have t : (Eq m1 ⋆ (o.atPtr p ⋆ R)) m := sep_iff.mpr ⟨m1, m2, hu, hd, rfl, hR⟩
+      exact ⟨R ⋆ Eq m1, by fperm t⟩
+
+private theorem sfPrivChildRefs_mem_pos {Hpriv : LkHeapMap} :
+    ∀ {addrs : List (BitVec 64)} {p c : BitVec 64} {o : LkHeapObj},
+      p ∈ addrs → Hpriv p = some o → c ∈ o.pay.children → 0 < sfPrivChildRefs Hpriv addrs c
+  | [], _, _, _, hm, _, _ => by cases hm
+  | a :: tl, p, c, o, hm, hp, hc => by
+    unfold sfPrivChildRefs
+    rcases List.mem_cons.mp hm with rfl | htl
+    · rw [hp]; dsimp only; have : 0 < o.pay.children.count c := List.count_pos_iff.mpr hc; omega
+    · have ih := sfPrivChildRefs_mem_pos htl hp hc; omega
+
+private theorem sfArray64_extract_idx_i :
+    ∀ {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop} {m : Mem 64},
+      (hi : i < xs.length) → (array64 a xs ⋆ R) m →
+      ∃ R', (cell64 (a + BitVec.ofNat 64 (i * 8)) (xs[i]'hi) ⋆ R') m
+  | _, [], _, _, _, hi, _ => by cases hi
+  | a, x :: tl, 0, R, m, _, hm => by
+    rw [array64_cons] at hm
+    rw [show a + BitVec.ofNat 64 (0 * 8) = a by simp]
+    exact ⟨_, by fperm hm⟩
+  | a, x :: tl, k + 1, R, m, hi, hm => by
+    rw [array64_cons] at hm
+    obtain ⟨R', hR'⟩ := sfArray64_extract_idx_i (a := a + 8#64) (xs := tl) (i := k)
+      (Nat.lt_of_succ_lt_succ hi)
+      (by fperm hm : (array64 (a + 8#64) tl ⋆ (cell64 a x ⋆ R)) m)
+    have hadd : a + 8#64 + BitVec.ofNat 64 (k * 8) = a + BitVec.ofNat 64 ((k + 1) * 8) := by
+      rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+        ← BitVec.ofNat_add]; congr 1; congr 1; omega
+    rw [hadd] at hR'; exact ⟨R', hR'⟩
+
+private theorem sfNonHReach_in_Hpriv {H Hpriv : LkHeapMap} {privAddrs roots : List (BitVec 64)}
+    {m mP : Mem 64} {Rst : Mem 64 → Prop}
+    (hwf : SfLivePrivHeapWf H Hpriv privAddrs roots)
+    (hmp : (lkHeapObjsMem Hpriv privAddrs ⋆ Rst) mP)
+    (hSub : ∃ mX, (Eq mP ⋆ Eq mX) m) :
+    ∀ {q}, SfNonHReach H m roots q → H q = none →
+      (∃ o, Hpriv q = some o) ∧ SfNonHReach H mP roots q := by
+  intro q hr
+  induction hr with
+  | @root q hmem hq0 hqNs =>
+    intro hHqN
+    have hpos : 0 < sfLiveTotalRefs roots Hpriv privAddrs q := by
+      have : 0 < roots.count q := List.count_pos_iff.mpr hmem
+      dsimp only [sfLiveTotalRefs]; omega
+    cases hp : Hpriv q with
+    | some o => exact ⟨⟨o, rfl⟩, .root hmem hq0 hqNs⟩
+    | none =>
+      obtain ⟨o, hHo, _⟩ := hwf.2.2.2 q hq0 hqNs hp hpos
+      rw [hHqN] at hHo; cases hHo
+  | @child p c hdr i R1 R2 hrP hHpN hmHdr htag hi hmC hc0 hcNs ih =>
+    intro hHcN
+    obtain ⟨⟨oP, hPo⟩, hrPmP⟩ := ih hHpN
+    obtain ⟨m1, m2, hu1, hd1, hObj1, hRst1⟩ := sep_iff.mp hmp
+    obtain ⟨Robj, hObjP⟩ := lkHeapObjsMem_extract_i ((hwf.2.1 p).mp ⟨oP, hPo⟩) hPo hObj1
+    obtain ⟨mX, hmx⟩ := hSub
+    have hObjInM : (oP.atPtr p ⋆ (Robj ⋆ Eq m2 ⋆ Eq mX)) m := by
+      obtain ⟨_, _, hu, hd, rfl, rfl⟩ := sep_iff.mp hmx
+      have t1 : (oP.atPtr p ⋆ (Robj ⋆ Eq m2)) mP := by
+        have t0 := sep_iff.mpr ⟨m1, m2, hu1, hd1, hObjP, rfl⟩; fperm t0
+      have t2 := sep_iff.mpr ⟨mP, mX, hu, hd, t1, rfl⟩; fperm t2
+    have hHdrEq : hdr = oP.hdr :=
+      sfHdr_agree_i hmHdr (by unfold LkHeapObj.atPtr at hObjInM; fperm hObjInM)
+    subst hHdrEq
+    have hoWf := (hwf.2.2.1 p oP hPo).2.2.2.2.2.2.2.1
+    cases hpay : oP.pay with
+    | ctor objs sc =>
+      simp only [LkObjPayload.Wf, hpay] at hoWf
+      have hiLen : i < objs.length := by omega
+      obtain ⟨Rarr, hArrP⟩ : ∃ R, (array64 (p + 8#64) objs ⋆ R) mP := by
+        have t0 := sep_iff.mpr ⟨m1, m2, hu1, hd1, hObjP, rfl⟩
+        unfold LkHeapObj.atPtr LkObjPayload.atPtr at t0; rw [hpay] at t0; exact ⟨_, by fperm t0⟩
+      obtain ⟨RcP, hCellP⟩ := sfArray64_extract_idx_i hiLen hArrP
+      obtain ⟨RcM, hCellM⟩ :
+          ∃ R, (cell64 (p + 8#64 + BitVec.ofNat 64 (i * 8)) (objs[i]'hiLen) ⋆ R) m := by
+        obtain ⟨_, _, hu, hd, rfl, rfl⟩ := sep_iff.mp hmx
+        have t := sep_iff.mpr ⟨mP, mX, hu, hd, hCellP, rfl⟩; exact ⟨_, by fperm t⟩
+      have hcEq : c = objs[i]'hiLen := sfCell64_agree hmC hCellM
+      subst hcEq
+      have hcMem : objs[i]'hiLen ∈ oP.pay.children := by
+        rw [hpay]; exact List.getElem_mem hiLen
+      have hpos : 0 < sfLiveTotalRefs roots Hpriv privAddrs (objs[i]'hiLen) := by
+        have hch := sfPrivChildRefs_mem_pos ((hwf.2.1 p).mp ⟨oP, hPo⟩) hPo hcMem
+        dsimp only [sfLiveTotalRefs]; omega
+      obtain ⟨RhP, hHdrP⟩ : ∃ R, (LeanObjHdr.bytesRep.atPtr p oP.hdr ⋆ R) mP := by
+        have t0 := sep_iff.mpr ⟨m1, m2, hu1, hd1, hObjP, rfl⟩
+        unfold LkHeapObj.atPtr at t0; exact ⟨_, by fperm t0⟩
+      have hrCmP : SfNonHReach H mP roots (objs[i]'hiLen) :=
+        .child hrPmP hHpN hHdrP htag hi hCellP hc0 hcNs
+      cases hcPriv : Hpriv (objs[i]'hiLen) with
+      | some oC => exact ⟨⟨oC, rfl⟩, hrCmP⟩
+      | none =>
+        obtain ⟨oH, hHo, _⟩ := hwf.2.2.2 (objs[i]'hiLen) hc0 hcNs hcPriv hpos
+        rw [hHcN] at hHo; cases hHo
+    | string _ _ _ _ =>
+      simp only [LkObjPayload.Wf, hpay] at hoWf
+      rw [hoWf.1] at htag; exact absurd htag (by decide)
+    | _ =>
+      have hex := (hwf.2.2.1 p oP hPo).2.2.2.2.2.2.2.2.2.1
+      simp [LkObjCapExact, hpay] at hex
+
+private theorem sfNonHReach_mono_mem {H : LkHeapMap} {mP m : Mem 64} {roots : List (BitVec 64)}
+    (hSub : ∃ mX, (Eq mP ⋆ Eq mX) m) :
+    ∀ {q}, SfNonHReach H mP roots q → SfNonHReach H m roots q := by
+  obtain ⟨mX, hmx⟩ := hSub
+  obtain ⟨_, _, hu, hd, rfl, rfl⟩ := sep_iff.mp hmx
+  intro q hr
+  induction hr with
+  | root hm h0 hns => exact .root hm h0 hns
+  | child _ hHpN hmHdr htag hi hmC hc0 hcNs ih =>
+    exact .child ih hHpN
+      (by have t := sep_iff.mpr ⟨mP, mX, hu, hd, hmHdr, rfl⟩; fperm t)
+      htag hi
+      (by have t := sep_iff.mpr ⟨mP, mX, hu, hd, hmC, rfl⟩; fperm t)
+      hc0 hcNs
+
+public section
+
+/-- Clean `sfTcStatePrivOwn` upgrades directly to populated-cache-capable `sfTcStateLivePrivOwn`
+when `sfTcStateCleanMem` holds! -/
+theorem sfTcStatePrivOwn_to_livePrivOwn {rt : BitVec 64} {H : LkHeapMap}
+    {stRaw pool envPtr : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+    (hClean : (sfTcStateCleanMem stRaw rt pool envPtr ⋆ F) m)
+    (hOwn : sfTcStatePrivOwn rt stRaw m) :
+    sfTcStateLivePrivOwn rt H stRaw m := by
+  rcases hOwn with ⟨regs, live, Rmh, hmMh, hNgO, hMpO, hPsO⟩
+  refine ⟨regs, live, Rmh, hmMh, hMpO, hPsO, ?_⟩
+  intro ngP Rng hs0 hs1 hs2 hs3 hs4 hp0 hp1 hNgC h0 h1 h2 h3 h4 h5 h6
+  dsimp only; intro p cap hr hHpN hCap
+  have hLiveM : (sfTcStateLiveMemH H stRaw rt pool envPtr ⋆ F) m :=
+    sep_mono (fun _ hx => sfTcStateCleanMem_to_liveMemH hx) hClean
+  obtain ⟨mSt, mF, huF, hdF, ⟨ngP0, ngI0, ev0, e0, c0, l0, e1, c1, l1, e2, c2, l2, e3, c3, l3,
+    e4, c4, l4, p0, pc0, pl0, p1, pc1, pl1, hs0', hs1', hs2', hs3', hs4', hp0', hp1',
+    Hpriv, privAddrs, hwf, hSt⟩, _⟩ := sep_iff.mp hLiveM
+  have hmAll := sep_iff.mpr ⟨mSt, mF, huF, hdF, hSt, rfl⟩
+  have hNgEq : ngP = ngP0 := sfCell64_agree hNgC (by unfold sfNameGenMem at hmAll; fperm hmAll)
+  have h0Eq : hs0 = hs0' := sfMapHandlesAt_det_i h0 (sfLiveExprMapAt_handles (by fperm hmAll))
+  have h1Eq : hs1 = hs1' := sfMapHandlesAt_det_i h1 (sfLiveExprMapAt_handles (by fperm hmAll))
+  have h2Eq : hs2 = hs2' := sfMapHandlesAt_det_i h2 (sfLiveExprMapAt_handles (by fperm hmAll))
+  have h3Eq : hs3 = hs3' := sfMapHandlesAt_det_i h3 (sfLiveExprMapAt_handles (by fperm hmAll))
+  have h4Eq : hs4 = hs4' := sfMapHandlesAt_det_i h4 (sfLiveExprMapAt_handles (by fperm hmAll))
+  have h5Eq : hp0 = hp0' := sfPsetHandlesAt_det_i h5 (sfLiveExprPsetAt_handles (by fperm hmAll))
+  have h6Eq : hp1 = hp1' := sfPsetHandlesAt_det_i h6 (sfLiveExprPsetAt_handles (by fperm hmAll))
+  subst hNgEq; subst h0Eq; subst h1Eq; subst h2Eq; subst h3Eq; subst h4Eq; subst h5Eq; subst h6Eq
+  -- From `hClean`: all `hs0..hp1` are empty, so `roots = [ngP]` and `p` is either `ngP` or `s`!
+  obtain ⟨mStC, mFC, huFC, hdFC, ⟨ngPC, _, _, hStC⟩, _⟩ := sep_iff.mp hClean
+  have hmAllC := sep_iff.mpr ⟨mStC, mFC, huFC, hdFC, hStC, rfl⟩
+  have hNgCEq : ngP = ngPC := sfCell64_agree hNgC (by unfold sfNameGenMem at hmAllC; fperm hmAllC)
+  subst hNgCEq
+  have hCleanEmptyM : ∀ {mp hs} {Rc : Mem 64 → Prop},
+      (sfCleanExprMapMem mp ⋆ Rc) m → SfMapHandlesAt m mp hs → hs = [] := by
+    intro mp hs Rc hcm hhs
+    rcases sep_iff.mp hcm with ⟨ma, mb, hua, hda, hc1, hmb⟩
+    obtain ⟨es, cap, len, hl⟩ := sfCleanExprMapMem_to_live hc1
+    exact sfMapHandlesAt_det_i hhs
+      (sfLiveExprMapAt_handles (sep_iff.mpr ⟨ma, mb, hua, hda, hl, hmb⟩))
+  have hCleanEmptyS : ∀ {sp hs} {Rc : Mem 64 → Prop},
+      (sfCleanExprPsetMem sp ⋆ Rc) m → SfPsetHandlesAt m sp hs → hs = [] := by
+    intro sp hs Rc hcs hhs
+    rcases sep_iff.mp hcs with ⟨ma, mb, hua, hda, hc1, hmb⟩
+    obtain ⟨es, cap, len, hl⟩ := sfCleanExprPsetMem_to_live hc1
+    exact sfPsetHandlesAt_det_i hhs
+      (sfLiveExprPsetAt_handles (sep_iff.mpr ⟨ma, mb, hua, hda, hl, hmb⟩))
+  have h0e := hCleanEmptyM (by fperm hmAllC) h0
+  have h1e := hCleanEmptyM (by fperm hmAllC) h1
+  have h2e := hCleanEmptyM (by fperm hmAllC) h2
+  have h3e := hCleanEmptyM (by fperm hmAllC) h3
+  have h4e := hCleanEmptyM (by fperm hmAllC) h4
+  have h5e := hCleanEmptyS (by fperm hmAllC) h5
+  have h6e := hCleanEmptyS (by fperm hmAllC) h6
+  subst h0e; subst h1e; subst h2e; subst h3e; subst h4e; subst h5e; subst h6e
+  change SfNonHReach H m [ngP] p at hr
+  rcases sep_iff.mp (by fperm hmAllC : (sfCleanNgenPrivMem ngP ⋆ _) m) with
+    ⟨mPr, mPrR, huPr, hdPr, hPr, _⟩
+  rcases hPr with ⟨rfl, _⟩ | ⟨s, hashV, hng0, hngNs, _, hs0, hsNs, _, _, hNmS⟩
+  · -- `ngP = 1#64`: `SfNonHReach H m [1#64] p` is impossible!
+    exfalso
+    have hImp : ∀ {q}, SfNonHReach H m [1#64] q → False := by
+      intro q hr0; induction hr0 with
+      | root hmem _ hns =>
+        simp only [List.mem_singleton] at hmem; subst hmem; exact absurd hns (by decide)
+      | child _ _ _ _ _ _ _ _ ih => exact ih
+    exact hImp hr
+  · obtain ⟨_, _, hNAt⟩ := sfNameMkStr_ctorObj_atPtr (p := ngP) (pre := 1#64) (s := s)
+      (hash := hashV) (cap2 := allocCap 32) (by decide) (by decide)
+    obtain ⟨_, _, hSAt⟩ := sfKernelFresh_strObj_atPtr (s := s) (cap1 := allocCap 46)
+      (by decide) (by decide)
+    let nmObj : LkHeapObj :=
+      { hdr := lkMkCtorHdr 1 2 8, cap := allocCap 32
+      , pay := .ctor [1#64, s] (scalarToBytes i64 hashV) }
+    let sObj : LkHeapObj :=
+      { hdr := lkStrHdr, cap := allocCap 46, pay := .string 14 14 13 lkKernelFreshBytes }
+    have hNmSM : (nmObj.atPtr ngP ⋆ sObj.atPtr s ⋆ Eq mPrR) m := by
+      have t := sep_iff.mpr ⟨mPr, mPrR, huPr, hdPr, hNmS, rfl⟩; fperm t
+    have hCases : ∀ {q}, SfNonHReach H m [ngP] q → q = ngP ∨ q = s := by
+      intro q hr0; induction hr0 with
+      | root hmem _ _ => simp only [List.mem_singleton] at hmem; exact Or.inl hmem
+      | @child p0 c0 hdr i R1 R2 _ _ hmHdr htag hi hmC hc0 hcNs ih =>
+        rcases ih with rfl | rfl
+        · obtain ⟨_, hHdN⟩ : ∃ R, (LeanObjHdr.bytesRep.atPtr p0 (lkMkCtorHdr 1 2 8) ⋆ R) m := by
+            dsimp only [nmObj] at hNmSM; rw [hNAt] at hNmSM; framecalc using hNmSM
+          have hhd := sfHdr_agree_i hmHdr hHdN
+          subst hhd
+          have hi2 : i < 2 := by simpa [lkMkCtorHdr] using hi
+          rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl
+          · exfalso
+            obtain ⟨_, hC0⟩ : ∃ R, (cell64 (p0 + 8#64) 1#64 ⋆ R) m := by
+              dsimp only [nmObj] at hNmSM; rw [hNAt] at hNmSM; framecalc using hNmSM
+            rw [show p0 + 8#64 + BitVec.ofNat 64 (0 * 8) = p0 + 8#64 by simp] at hmC
+            have hc1 : c0 = 1#64 := sfCell64_agree hmC hC0
+            subst hc1; exact absurd hcNs (by decide)
+          · right
+            have ha16 : p0 + 8#64 + BitVec.ofNat 64 (1 * 8) = p0 + 16#64 := by
+              rw [BitVec.add_assoc]; rfl
+            rw [ha16] at hmC
+            obtain ⟨_, hC1⟩ : ∃ R, (cell64 (p0 + 16#64) s ⋆ R) m := by
+              dsimp only [nmObj] at hNmSM; rw [hNAt] at hNmSM; framecalc using hNmSM
+            exact sfCell64_agree hmC hC1
+        · exfalso
+          obtain ⟨_, hHdS⟩ : ∃ R, (LeanObjHdr.bytesRep.atPtr p0 lkStrHdr ⋆ R) m := by
+            dsimp only [sObj] at hNmSM; rw [hSAt] at hNmSM; framecalc using hNmSM
+          have hhd := sfHdr_agree_i hmHdr hHdS
+          subst hhd; exact absurd htag (by decide)
+    have hngNe1 : ngP ≠ 1#64 := fun h => by rw [h] at hngNs; exact absurd hngNs (by decide)
+    obtain ⟨hlvNg, hlvSFn⟩ := hNgO ngP Rng hNgC hngNe1
+    rcases hCases hr with rfl | rfl
+    · have hCap32 : lkObjExpectedCapAt m p (allocCap 32) :=
+        lkObjCapExact_expected (o := nmObj)
+          ⟨show (lkMkCtorHdr 1 2 8).tag.toNat ≤ lkMaxCtorTag by decide,
+           by change allocCap 32 = allocCap (lkMkCtorHdr 1 2 8).csSz.toNat; decide⟩
+          (by fperm hNmSM)
+      rw [lkObjExpectedCapAt_det_i hCap hCap32]; exact hlvNg
+    · have hCap46 : lkObjExpectedCapAt m p (allocCap 46) :=
+        lkObjCapExact_expected (o := sObj) ⟨rfl, by decide, rfl⟩ (by fperm hNmSM)
+      rw [lkObjExpectedCapAt_det_i hCap hCap46]
+      obtain ⟨RsCell, hSCell⟩ : ∃ R, (cell64 (ngP + 16#64) p ⋆ R) m := by
+        dsimp only [nmObj] at hNmSM; rw [hNAt] at hNmSM; framecalc using hNmSM
+      exact hlvSFn p RsCell hSCell
+
+/-- **Populated-Cache-Ready `lkTcStateInitExtSpec` Preservation**:
+produces `sfTcStateLiveMemH H` + `sfTcStateLivePrivOwn rt H stRaw` directly from
+`lkTcStateInitExtSpec_pres_extCore`! -/
+theorem lkTcStateInitExtSpec_pres_extCore_live {rt : BitVec 64} {H : LkHeapMap}
+    {stRaw pool envPtr : BitVec 64} {P : Mem 64 → Prop}
+    {kept : List (BitVec 64 × BitVec 64)} {m : Mem 64} {Q : Post [i32]}
+    (hCore : (LkLiveHeapExtCore rt H ⋆ region stRaw 216 ⋆ P) m)
+    (hOwned : SfScratchOwned (sfScratchOwn rt) kept m)
+    (hInit : lkTcStateInitExtSpec (stRaw, rt, pool, envPtr, ()) m Q (fun _ _ _ _ => False)) :
+    lkTcStateInitExtSpec (stRaw, rt, pool, envPtr, ()) m
+      (fun (ok, ()) m' => Q (ok, ()) m' ∧
+        (ok ≠ 0#32 →
+          (LkLiveHeapExtCore rt H ⋆ sfTcStateLiveMemH H stRaw rt pool envPtr ⋆ P) m' ∧
+          sfTcStateLivePrivOwn rt H stRaw m' ∧
+          SfScratchOwned (sfScratchOwn rt) kept m'))
+      (fun _ _ _ _ => False) :=
+  lkTcStateInitExtSpec_mono _ _ _ _ _ _ (lkTcStateInitExtSpec_pres_extCore hCore hOwned hInit)
+    fun ⟨ok, ⟨⟩⟩ m' ⟨hq, hok⟩ =>
+      ⟨hq, fun hne =>
+        let ⟨hm', hPriv', hOwn'⟩ := hok hne
+        ⟨by
+          have t := sep_mono (P' := sfTcStateLiveMemH H stRaw rt pool envPtr)
+            (fun _ hx => sfTcStateCleanMem_to_liveMemH hx)
+            (by fperm hm' : (sfTcStateCleanMem stRaw rt pool envPtr ⋆
+              (LkLiveHeapExtCore rt H ⋆ P)) m')
+          fperm t,
+         sfTcStatePrivOwn_to_livePrivOwn (pool := pool) (envPtr := envPtr)
+           (by fperm hm' : (sfTcStateCleanMem stRaw rt pool envPtr ⋆
+             (LkLiveHeapExtCore rt H ⋆ P)) m') hPriv', hOwn'⟩⟩
+
+/-- Stability of `sfTcStateLivePrivOwn rt H stRaw` under disjoint same-domain replacement
+(discharging `SfTcStateExtFrameOk.stPrivOwn_local` for populated caches + shared `ngPfx`!). -/
+theorem sfTcStateLivePrivOwn_disj_replace {rt : BitVec 64} {H : LkHeapMap}
+    {stRaw pool envPtr : BitVec 64} {P A1 B1 A2 : Mem 64 → Prop}
+    {dom : BitVec 64 → Prop} {m mw mR : Mem 64}
+    (hA1 : ∀ ma, A1 ma → ∀ k, k ∈ ma ↔ dom k)
+    (hB1 : ∀ mb, B1 mb → ∀ k, k ∈ mb ↔ dom k)
+    (hP : ((LkLiveHeapExtCore rt H ⋆ sfTcStateLiveMemH H stRaw rt pool envPtr ⋆ P) ⋆ A1) m)
+    (hm : (B1 ⋆ Eq mR) m) (hmw : (A2 ⋆ Eq mR) mw)
+    (hOwn : sfTcStateLivePrivOwn rt H stRaw m) : sfTcStateLivePrivOwn rt H stRaw mw := by
+  obtain ⟨mP, mA1, hu1, hd1, hCoreP, hA1m⟩ := sep_iff.mp hP
+  obtain ⟨mB1, mR0, hu0, hd0, hB1m, hR0⟩ := sep_iff.mp hm
+  obtain ⟨mA2, mR2, hu2, hd2, _, hR2⟩ := sep_iff.mp hmw
+  subst hR0; subst hR2
+  have hmPR : mP = mR := by
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    by_cases hk : dom k
+    · have hkA : k ∈ mA1 := (hA1 mA1 hA1m k).mpr hk
+      have hkB : k ∈ mB1 := (hB1 mB1 hB1m k).mpr hk
+      have hnp : k ∉ mP := fun hp =>
+        (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd1 k)
+          (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨hp, hkA⟩)
+      have hnr : k ∉ mR := fun hr =>
+        (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd0 k)
+          (by rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨hkB, hr⟩)
+      rw [Std.ExtHashMap.getElem?_eq_none hnp, Std.ExtHashMap.getElem?_eq_none hnr]
+    · have hkA : k ∉ mA1 := fun h => hk ((hA1 mA1 hA1m k).mp h)
+      have hkB : k ∉ mB1 := fun h => hk ((hB1 mB1 hB1m k).mp h)
+      have hm1 : m[k]? = mP[k]? := by
+        rw [← hu1, Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
+          Std.ExtHashMap.getElem?_eq_none hkA, Option.none_or]
+      have hm0 : m[k]? = mR[k]? := by
+        rw [← hu0, Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
+          Std.ExtHashMap.getElem?_eq_none hkB, Option.or_none]
+      exact hm1.symm.trans hm0
+  subst hmPR
+  have hSubM : ∃ mX, (Eq mP ⋆ Eq mX) m := ⟨mA1, sep_iff.mpr ⟨mP, mA1, hu1, hd1, rfl, rfl⟩⟩
+  have hSubW : ∃ mX, (Eq mP ⋆ Eq mX) mw :=
+    ⟨mA2, by rw [sep_comm]; exact sep_iff.mpr ⟨mA2, mP, hu2, hd2, rfl, rfl⟩⟩
+  obtain ⟨mCore, mStP, huC, hdC,
+    ⟨regs0, live0, rm0, addrs0, dsR0, dsC0, _, _, _, _, _, _, hCoreM⟩, hStP⟩ :=
+    sep_iff.mp (by fperm hCoreP :
+      (LkLiveHeapExtCore rt H ⋆ (sfTcStateLiveMemH H stRaw rt pool envPtr ⋆ P)) mP)
+  rcases hOwn with ⟨regsO, liveO, RO, hmO, hMpO, hPsO, hReachO⟩
+  have hmMh0 : (MultiHeapInv rt regs0 live0 ⋆
+      (lkRtMetaMem rt rm0 ⋆ lkDelStackMem rm0 [] dsR0 dsC0 ⋆
+       lkHeapObjsMem H addrs0 ⋆ Eq mStP ⋆ Eq mA1)) m := by
+    have t : (((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆
+        lkDelStackMem rm0 [] dsR0 dsC0 ⋆ lkHeapObjsMem H addrs0) ⋆ Eq mStP) ⋆ Eq mA1) m :=
+      sep_iff.mpr ⟨mP, mA1, hu1, hd1, sep_iff.mpr ⟨mCore, mStP, huC, hdC, hCoreM, rfl⟩, rfl⟩
+    fperm t
+  obtain ⟨_, hm0Eq, _⟩ := sep_tighten_r hmMh0
+  obtain ⟨_, hmOEq, _⟩ := sep_tighten_r hmO
+  obtain ⟨rfl, rfl, _⟩ := multiHeapInv_det_split hm0Eq hmOEq
+  have hmMhw : (MultiHeapInv rt regs0 live0 ⋆
+      (lkRtMetaMem rt rm0 ⋆ lkDelStackMem rm0 [] dsR0 dsC0 ⋆
+       lkHeapObjsMem H addrs0 ⋆ Eq mStP ⋆ Eq mA2)) mw := by
+    have t : (Eq mA2 ⋆ ((MultiHeapInv rt regs0 live0 ⋆ lkRtMetaMem rt rm0 ⋆
+        lkDelStackMem rm0 [] dsR0 dsC0 ⋆ lkHeapObjsMem H addrs0) ⋆ Eq mStP)) mw :=
+      sep_iff.mpr ⟨mA2, mP, hu2, hd2, rfl, sep_iff.mpr ⟨mCore, mStP, huC, hdC, hCoreM, rfl⟩⟩
+    fperm t
+  obtain ⟨mSt, mPo, huS, hdS,
+    ⟨ngP0, ngI0, ev0, e0, c0, l0, e1, c1, l1, e2, c2, l2, e3, c3, l3, e4, c4, l4,
+     p0, pc0, pl0, p1, pc1, pl1, hs0', hs1', hs2', hs3', hs4', hp0', hp1',
+     Hpriv, privAddrs, hwf, hSt⟩, _⟩ := sep_iff.mp hStP
+  have hStInP : ∀ {Qst : Mem 64 → Prop}, Qst mSt → (Qst ⋆ (Eq mCore ⋆ Eq mPo)) mP := by
+    intro Qst hQ
+    have t : (Eq mCore ⋆ (Qst ⋆ Eq mPo)) mP :=
+      sep_iff.mpr ⟨mCore, mStP, huC, hdC, rfl, sep_iff.mpr ⟨mSt, mPo, huS, hdS, hQ, rfl⟩⟩
+    fperm t
+  have hInM : ∀ {Qst : Mem 64 → Prop}, Qst mP → (Qst ⋆ Eq mA1) m := fun hQ =>
+    sep_iff.mpr ⟨mP, mA1, hu1, hd1, hQ, rfl⟩
+  have hInW : ∀ {Qst : Mem 64 → Prop}, Qst mP → (Qst ⋆ Eq mA2) mw := fun hQ => by
+    have t := sep_iff.mpr ⟨mA2, mP, hu2, hd2, rfl, hQ⟩; fperm t
+  have hStM := hInM (hStInP hSt)
+  have hStW := hInW (hStInP hSt)
+  refine ⟨regs0, live0, _, hmMhw, ?_, ?_, ?_⟩
+  · intro off hoff es cap Rm hMw hes
+    have hMapP : ∃ es0 cap0 len0 hs0 Rmp,
+        (sfLiveExprMapAt (stRaw + off) es0 cap0 len0 hs0 ⋆ Rmp) mP := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+      have h1 := hStInP hSt
+      rcases hoff with rfl | rfl | rfl | rfl | rfl
+      · exact ⟨e0, c0, l0, hs0', _, by fperm h1⟩
+      · exact ⟨e1, c1, l1, hs1', _, by fperm h1⟩
+      · exact ⟨e2, c2, l2, hs2', _, by fperm h1⟩
+      · exact ⟨e3, c3, l3, hs3', _, by fperm h1⟩
+      · exact ⟨e4, c4, l4, hs4', _, by fperm h1⟩
+    obtain ⟨es0, cap0, len0, hs0, Rmp, hMp⟩ := hMapP
+    have hHdrP : ∃ Rh, (lkExprMapHdrMem (stRaw + off) es0 cap0 len0 ⋆ Rh) mP := by
+      rcases sep_iff.mp hMp with ⟨m1, m2, hu, hd, h1, h2⟩
+      unfold sfLiveExprMapAt at h1
+      by_cases hz : es0 = 0#64
+      · rw [ite_eq_left hz] at h1; subst hz
+        exact ⟨Rmp, sep_iff.mpr ⟨m1, m2, hu, hd, h1.2, h2⟩⟩
+      · rw [ite_eq_right hz] at h1; rcases h1 with ⟨_, _, _, _, _, _, hm1⟩
+        have t := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, h2⟩; exact ⟨_, by fperm t⟩
+    obtain ⟨Rh, hHdr⟩ := hHdrP
+    have hHdrW := hInW hHdr
+    have hHdrM := hInM hHdr
+    have hEsEq : es = es0 := sfCell64_agree (by fperm hMw)
+      (by unfold lkExprMapHdrMem at hHdrW; fperm hHdrW)
+    have hCapEq : cap = cap0 := sfCell64_agree (by fperm hMw)
+      (by unfold lkExprMapHdrMem at hHdrW; fperm hHdrW)
+    subst hEsEq; subst hCapEq
+    exact hMpO off hoff es cap _ (by unfold lkExprMapHdrMem at hHdrM; fperm hHdrM) hes
+  · intro off hoff es cap Rs hSw hes
+    have hPsetP : ∃ es0 cap0 len0 hp0 Rps,
+        (sfLiveExprPsetAt (stRaw + off) es0 cap0 len0 hp0 ⋆ Rps) mP := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+      have h1 := hStInP hSt
+      rcases hoff with rfl | rfl
+      · exact ⟨p0, pc0, pl0, hp0', _, by fperm h1⟩
+      · exact ⟨p1, pc1, pl1, hp1', _, by fperm h1⟩
+    obtain ⟨es0, cap0, len0, hp0, Rps, hPs⟩ := hPsetP
+    have hHdrP : ∃ Rh, (lkExprPsetHdrMem (stRaw + off) es0 cap0 len0 ⋆ Rh) mP := by
+      rcases sep_iff.mp hPs with ⟨m1, m2, hu, hd, h1, h2⟩
+      unfold sfLiveExprPsetAt at h1
+      by_cases hz : es0 = 0#64
+      · rw [ite_eq_left hz] at h1; subst hz
+        exact ⟨Rps, sep_iff.mpr ⟨m1, m2, hu, hd, h1.2, h2⟩⟩
+      · rw [ite_eq_right hz] at h1; rcases h1 with ⟨_, _, _, _, _, _, hm1⟩
+        have t := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, h2⟩; exact ⟨_, by fperm t⟩
+    obtain ⟨Rh, hHdr⟩ := hHdrP
+    have hHdrW := hInW hHdr
+    have hHdrM := hInM hHdr
+    have hEsEq : es = es0 := sfCell64_agree (by fperm hSw)
+      (by unfold lkExprPsetHdrMem at hHdrW; fperm hHdrW)
+    have hCapEq : cap = cap0 := sfCell64_agree (by fperm hSw)
+      (by unfold lkExprPsetHdrMem at hHdrW; fperm hHdrW)
+    subst hEsEq; subst hCapEq
+    exact hPsO off hoff es cap _ (by unfold lkExprPsetHdrMem at hHdrM; fperm hHdrM) hes
+  · intro ngP Rng hs0 hs1 hs2 hs3 hs4 hp0 hp1 hNgW h0W h1W h2W h3W h4W h5W h6W
+    dsimp only; intro p cap hrW hHpN hCapW
+    have hNgEq : ngP = ngP0 := sfCell64_agree hNgW (by unfold sfNameGenMem at hStW; fperm hStW)
+    have h0Eq : hs0 = hs0' := sfMapHandlesAt_det_i h0W (sfLiveExprMapAt_handles (by fperm hStW))
+    have h1Eq : hs1 = hs1' := sfMapHandlesAt_det_i h1W (sfLiveExprMapAt_handles (by fperm hStW))
+    have h2Eq : hs2 = hs2' := sfMapHandlesAt_det_i h2W (sfLiveExprMapAt_handles (by fperm hStW))
+    have h3Eq : hs3 = hs3' := sfMapHandlesAt_det_i h3W (sfLiveExprMapAt_handles (by fperm hStW))
+    have h4Eq : hs4 = hs4' := sfMapHandlesAt_det_i h4W (sfLiveExprMapAt_handles (by fperm hStW))
+    have h5Eq : hp0 = hp0' := sfPsetHandlesAt_det_i h5W (sfLiveExprPsetAt_handles (by fperm hStW))
+    have h6Eq : hp1 = hp1' := sfPsetHandlesAt_det_i h6W (sfLiveExprPsetAt_handles (by fperm hStW))
+    subst hNgEq; subst h0Eq; subst h1Eq; subst h2Eq; subst h3Eq; subst h4Eq; subst h5Eq; subst h6Eq
+    obtain ⟨⟨oP, hPo⟩, hrP⟩ := sfNonHReach_in_Hpriv hwf
+      (by have h1 := hStInP hSt; fperm h1 : (lkHeapObjsMem Hpriv privAddrs ⋆ _) mP) hSubW hrW hHpN
+    have hrM := sfNonHReach_mono_mem hSubM hrP
+    obtain ⟨m1, m2, hu1', hd1', hObj1', h2'⟩ := sep_iff.mp
+      (by have h1 := hStInP hSt; fperm h1 : (lkHeapObjsMem Hpriv privAddrs ⋆ _) mP)
+    obtain ⟨Robj, hObjP⟩ := lkHeapObjsMem_extract_i ((hwf.2.1 p).mp ⟨oP, hPo⟩) hPo hObj1'
+    have hObjInP : (oP.atPtr p ⋆ (Robj ⋆ Eq m2)) mP := by
+      have t := sep_iff.mpr ⟨m1, m2, hu1', hd1', hObjP, rfl⟩; fperm t
+    have hEx := (hwf.2.2.1 p oP hPo).2.2.2.2.2.2.2.2.2.1
+    have hCapEq : cap = oP.cap :=
+      lkObjExpectedCapAt_det_i hCapW
+        (lkObjCapExact_expected hEx (by have t := hInW hObjInP; fperm t))
+    subst hCapEq
+    exact hReachO ngP _ hs0 hs1 hs2 hs3 hs4 hp0 hp1
+      (by unfold sfNameGenMem at hStM; fperm hStM)
+      (sfLiveExprMapAt_handles (by fperm hStM)) (sfLiveExprMapAt_handles (by fperm hStM))
+      (sfLiveExprMapAt_handles (by fperm hStM)) (sfLiveExprMapAt_handles (by fperm hStM))
+      (sfLiveExprMapAt_handles (by fperm hStM)) (sfLiveExprPsetAt_handles (by fperm hStM))
+      (sfLiveExprPsetAt_handles (by fperm hStM)) p oP.cap hrM hHpN
+      (lkObjCapExact_expected hEx (by have t := hInM hObjInP; fperm t))
+
+end
+
+/-! ## 4. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
 #assert_std3 sfKernelFresh_strObj_atPtr
 #assert_std3 sfNameMkStr_ctorObj_atPtr
@@ -1127,5 +2016,30 @@ end
 #assert_std3 lkExprPsetEntriesMem_region
 #assert_std3 lkExprMapEntriesMem_det
 #assert_std3 lkExprPsetEntriesMem_det
+#assert_std3 sfMapSlotHandles
+#assert_std3 sfPsetSlotHandles
+#assert_std3 sfLiveExprMapAt
+#assert_std3 sfLiveExprPsetAt
+#assert_std3 sfPrivChildRefs
+#assert_std3 sfLiveTotalRefs
+#assert_std3 LkObjCapExact
+#assert_std3 SfLivePrivHeapWf
+#assert_std3 sfTcStateLiveMemH
+#assert_std3 sfTcStateLiveMem
+#assert_std3 sfTcStateLiveMemH_header
+#assert_std3 SfMapHandlesAt
+#assert_std3 SfPsetHandlesAt
+#assert_std3 SfNonHReach
+#assert_std3 lkObjExpectedCapAt
+#assert_std3 sfTcStateLivePrivOwn
+#assert_std3 lkObjCapExact_expected
+#assert_std3 sfMapSlotHandles_empty
+#assert_std3 sfPsetSlotHandles_empty
+#assert_std3 sfCleanExprMapMem_to_live
+#assert_std3 sfCleanExprPsetMem_to_live
+#assert_std3 sfTcStateCleanMem_to_liveMemH
+#assert_std3 sfTcStatePrivOwn_to_livePrivOwn
+#assert_std3 lkTcStateInitExtSpec_pres_extCore_live
+#assert_std3 sfTcStateLivePrivOwn_disj_replace
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpInit

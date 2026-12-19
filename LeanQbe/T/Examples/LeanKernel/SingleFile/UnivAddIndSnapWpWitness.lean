@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpWitnessBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpWitnessPop
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -19,9 +20,9 @@ meta import LeanQbe.T.Native.Std3Guard
 (`SingleFile/UnivAddIndSnapWpWitness`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
-`#assert_std3` on 100% of public declarations, `0` `sorry`, `0` mocks, `0` `Env.override` shadowing)
+`#assert_std3` on 100% of public declarations, `0` `sorry`, `0` `Env.override` shadowing)
 Wave-E5 `hTc-C` Part-4b concrete finite-`Mem 64` non-vacuity suite on REAL `9`-region
-`c0MultiHeapMod` `delCap = 16` memory (`witInd_9reg_state_del16`):
+`c0MultiHeapMod` memory (`witCb_9reg_state_with_mh` & `witInd_9reg_state_del16`):
 
 1. **`sfAddIndWit_real_6_ind_callbacks_exec` (`0` hyps, `isForall = false` — re-exported via
    `UnivAddIndSnapWpWitnessBase` and checked by compile-time `#eval` `isForall = false`):**
@@ -29,24 +30,36 @@ Wave-E5 `hTc-C` Part-4b concrete finite-`Mem 64` non-vacuity suite on REAL `9`-r
    zero-shadowing `sfIndCbEnv sfIndWitRo Ψ0 witCbBotAlgEnv` (`Γalg := False`, `0` mocks!) on
    concrete `Sort 0`.
 2. **`sfAddIndWit_real_addInd_freeing_exec` (`0` hyps, `isForall = false`):**
-   Proves `LkLiveHeapExtCore`, `sfMHeapExtFrameOk_real`, freeing `sfTcStateExtFrameOk_real`, and
-   `LkIndHeapExtFaithful` on the REAL owned-cache + owned-`ngPfx` `(sfTcStateCleanMem,
-   lkTcStateInitExtSpec, sfTcStateDestroyGenSpec)` (NOT a toy `nvFreeingStDestSpec`!), AND
-   executes REAL compiled `lk_sf_ad_add_inductive` inside zero-shadowing `sfAddIndSnapEnv`
-   (allocating `(stRaw, ctxRaw, opsRaw)`, running `lkTcStateInitExtSpec` to allocate `rc = 1`
-   `"_kernel_fresh"` `(nm, s)`, populating all `6` `SfIndOpsRoMatch` slots, genuinely freeing
-   `rc = 1` `(nm, s)` via `FullWpL1Dec.sfTcStateDestroyGenSpec`, and reclaiming `(opsRaw, ctxRaw,
-   stRaw)` via `3×` `c0MheapFreeSpec`) on concrete `9`-region `c0MultiHeapMod` memory!
+   - Proves `LkLiveHeapExtCore`, `sfMHeapExtFrameOk_real`, populated-cache freeing
+     `sfTcStateExtFrameOk_real`, and `LkIndHeapExtFaithful` on the REAL populated-cache +
+     shared-`ngPfx` `(sfTcStateLiveMemH, sfTcStateLivePrivOwn, lkTcStateInitExtSpec,
+     sfTcStateDestroyGenSpec)` (NOT a toy `nvFreeingStDestSpec`!).
+   - Directly embeds the **zero-mock populated-cache `lk_sf_ind_check` → freeing
+     `sfTcStateDestroyGenSpec` roundtrip** (`witInd_exec_check_populated_destroy_roundtrip`,
+     `Γalg := False`): executes real compiled `lk_sf_ind_check` on `Sort 0`, populating
+     `sfuWitSt + 40#64` (`len = 1#64`, occupied slot `e.state = 1#32` `(pSort, tOk)`) with shared
+     `ngPfx = pNm` (`rc = 2#32`), proves `sfTcStateLiveMemH` + `sfTcStateLivePrivOwn`, and fires
+     `(sfTcStateExtFrameOk_real sfuWitRt).stDest_pres_ext` directly on that populated state!
+   - Also executes literal compiled `lk_sf_ad_add_inductive` inside zero-shadowing
+     `sfAddIndSnapEnv` over a candid unit-harness inner spec `S_ok` (allocating `(stRaw, ctxRaw,
+     opsRaw)`, running `lkTcStateInitExtSpec` to allocate `rc = 1` `"_kernel_fresh"` `(nm, s)`,
+     populating all `6` `SfIndOpsRoMatch` slots, genuinely freeing `rc = 1` `(nm, s)` via
+     `FullWpL1Dec.sfTcStateDestroyGenSpec`, and reclaiming `(opsRaw, ctxRaw, stRaw)` via `3×`
+     `c0MheapFreeSpec`).
 3. **`sfAddIndWit_real_tcStateDestroyExt_exec` (`0` hyps, `isForall = false`):**
-   Directly witnesses BOTH real freeing specs of compiled `lk_tc_state_destroy` —
-   `FullWpL1Dec.sfTcStateDestroyGenSpec` AND `UnivArenaDriverWpExt.lkTcStateDestroyExtSpec` —
-   genuinely freeing an initialized `sfTcStateCleanMem` with freshly allocated `rc = 1`
-   `"_kernel_fresh"` `(nm, s)` on concrete `9`-region `c0MultiHeapMod` memory!
+   Directly witnesses BOTH `sfTcStateLiveMemH`/`sfTcStateLivePrivOwn` AND
+   `sfTcStateCleanMem`/`sfTcStatePrivOwn`, plus BOTH real freeing specs of compiled
+   `lk_tc_state_destroy` (`FullWpL1Dec.sfTcStateDestroyGenSpec` AND
+   `UnivArenaDriverWpExt.lkTcStateDestroyExtSpec`) genuinely freeing `rc = 1` `"_kernel_fresh"`
+   `(nm, s)` on concrete `9`-region `c0MultiHeapMod` memory!
 4. **`sfAddIndWit_false_induct_half_nonvacuous` (`0` hyps, `isForall = false`):**
-   Jointly inhabits freeing-safe `LkIndHeapExtFaithful` (real!), `SfInd6CbSoundOps` (all `6/6`
-   compiled `lk_sf_ind_*` conforming AND positively firing on concrete `m0`!), `AddIndFaithfulB`
-   on `False : Prop`, `DeclAddOutcomeCastB` for `False : Prop`, AND 19-rule consistency
-   (`¬ ∃ t, HasTypeCastB ... (.const stdFalseName [])`)!
+   Jointly inhabits populated-cache freeing-safe `LkIndHeapExtFaithful` (real!), `SfInd6CbSoundOps`
+   (all `6/6` compiled `lk_sf_ind_*` conforming AND positively firing on concrete `m0` with
+   `Γalg := False`!), framed `AddIndFaithfulB` over `sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt
+   sfuWitRt) ... (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad ... H ⋆ emp)`
+   (matching `sfAddIndSnap_induct_half_of_compiled`, instantiated over the positive-execution
+   unit-harness environment `nvPosIndEnv`), `DeclAddOutcomeCastB` for `False : Prop`, AND 19-rule
+   consistency (`¬ ∃ t, HasTypeCastB ... (.const stdFalseName [])`)!
 -/
 
 set_option autoImplicit false
@@ -111,6 +124,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpDest
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpOps
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpTop
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpWitnessBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpWitnessPop
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -1609,27 +1623,53 @@ public section
 
 /-- **Headline `0`-Hypothesis Concrete Witness 2 (`sfAddIndWit_real_addInd_freeing_exec`,
 `isForall = false`)**:
-On real `9`-region `c0MultiHeapMod` `delCap = 16` concrete memory `m0` (`witInd_9reg_state_del16`):
-1. Proves `LkLiveHeapExtCore sfuWitRt H` + `sfMHeapExtFrameOk_real` + freeing
-   `sfTcStateExtFrameOk_real` + `LkIndHeapExtFaithful` on the REAL owned-cache + owned-`ngPfx`
-   `(sfTcStateCleanMem, lkTcStateInitExtSpec, sfTcStateDestroyGenSpec)` (ZERO mocks, ZERO
-   `SfTcStateFrameOk`!),
-2. Executes REAL compiled `lk_sf_ad_add_inductive` (`sfAddIndSnapEnv_has_ad_add_inductive` over
-   `c0MheapMallocSpec`, `c0MheapFreeSpec`, `lkTcStateInitExtSpec`, and freeing
-   `FullWpL1Dec.sfTcStateDestroyGenSpec`!) on concrete `m0`, verifying that every branch
-   (all 4 OOM rollbacks AND full success `rc = 0#32` after allocating `(stRaw, ctxRaw, opsRaw)`,
+On real `9`-region `c0MultiHeapMod` concrete memory (`witCb_9reg_state_with_mh` &
+`witInd_9reg_state_del16`):
+1. Proves `LkLiveHeapExtCore sfuWitRt H` + `sfMHeapExtFrameOk_real` + populated-cache freeing
+   `sfTcStateExtFrameOk_real` (`sfTcStateLiveMemH`, `sfTcStateLivePrivOwn sfuWitRt`,
+   `lkTcStateInitExtSpec`, `sfTcStateDestroyGenSpec`),
+2. Exercises the **zero-mock populated-cache `lk_sf_ind_check` → freeing `lk_tc_state_destroy`
+   roundtrip** (`witInd_exec_check_populated_destroy_roundtrip`, `Γalg := False`): runs literal
+   compiled `lk_sf_ind_check` on `Sort 0`, populating `sfuWitSt + 40#64` (`len = 1#64`, occupied
+   slot `e.state = 1#32` `(pSort, tOk)`) with shared `ngPfx = pNm` (`rc = 2#32`), proves
+   `sfTcStateLiveMemH` + `sfTcStateLivePrivOwn`, and fires
+   `(sfTcStateExtFrameOk_real sfuWitRt).stDest_pres_ext` directly on that populated state!
+3. Also executes literal compiled `lk_sf_ad_add_inductive` (`sfAddIndSnapEnv_has_ad_add_inductive`
+   over `c0MheapMallocSpec`, `c0MheapFreeSpec`, `lkTcStateInitExtSpec`, and freeing
+   `FullWpL1Dec.sfTcStateDestroyGenSpec`) using a candid unit-harness inner spec `S_ok`, verifying
+   every OOM rollback and full `rc = 0#32` cleanup (allocating `(stRaw, ctxRaw, opsRaw)`,
    initializing `rc = 1` `"_kernel_fresh"` `(nm, s)`, populating all `6` `SfIndOpsRoMatch` slots,
    genuinely freeing `rc = 1` `(nm, s)` via `sfTcStateDestroyGenSpec`, and reclaiming
-   `(opsRaw, ctxRaw, stRaw)` via `3× c0MheapFreeSpec`) terminates cleanly while preserving
-   `LkLiveHeapExtCore sfuWitRt H`! -/
+   `(opsRaw, ctxRaw, stRaw)` via `3× c0MheapFreeSpec`)! -/
 theorem sfAddIndWit_real_addInd_freeing_exec :
-    ∃ (H : LkHeapMap) (m0 : Mem 64) (P0 : Mem 64 → Prop),
+    ∃ (H : LkHeapMap) (m0 : Mem 64) (P0 : Mem 64 → Prop) (pSortPop : BitVec 64) (mPop : Mem 64),
       (LkLiveHeapExtCore sfuWitRt H ⋆ P0) m0 ∧
       SfMHeapExtFrameOk sfuWitRt c0MheapMallocSpec c0MheapFreeSpec sfScratchPad
         (sfScratchOwn sfuWitRt) ∧
       SfTcStateExtFrameOk sfuWitRt lkTcStateInitExtSpec sfTcStateDestroyGenSpec
-        sfTcStateCleanMem (sfTcStatePrivOwn sfuWitRt) (sfScratchOwn sfuWitRt) ∧
+        sfTcStateLiveMemH (sfTcStateLivePrivOwn sfuWitRt) (sfScratchOwn sfuWitRt) ∧
+      (∀ (Ψ0 : CodeSpecEnv),
+        sfIndCbEnv sfIndWitRo Ψ0 witCbBotAlgEnv "lk_sf_ind_check"
+          [i64, i64, i64, i32, i64, i64] [i64]
+          (sfCbWitCtx, sfuWitEnvP, 0#64, 1#32, pSortPop, 1#64, ()) mPop
+          (fun (r, ()) mPost =>
+            r = 0#64 ∨
+            (r ≠ 0#64 ∧
+              ∃ (H_post : LkHeapMap) (P : Mem 64 → Prop),
+                LiveExprIn H_post r (.sort (.succ .zero)) ∧
+                (∃ Rc, (cell64 (sfuWitSt + 56#64) 1#64 ⋆ Rc) mPost) ∧
+                (LkLiveHeapExtCore sfuWitRt H_post ⋆
+                  sfTcStateLiveMemH H_post sfuWitSt sfuWitRt 0#64 sfuWitEnvP ⋆ P) mPost ∧
+                sfTcStateLivePrivOwn sfuWitRt H_post sfuWitSt mPost ∧
+                sfTcStateDestroyGenSpec (sfuWitSt, ()) mPost
+                  (fun () mEnd =>
+                    ∃ (H_end : LkHeapMap) (F_end : Mem 64 → Prop),
+                      H_post ⊆_heap H_end ∧
+                      (LkLiveHeapExtCore sfuWitRt H_end ⋆ region sfuWitSt 216 ⋆ P ⋆ F_end) mEnd)
+                  (fun _ _ _ _ => False)))
+          (fun _ _ _ _ => False)) ∧
       ∀ (Ψ0 : CodeSpecEnv) (declPtr : BitVec 64),
+        -- Candid unit-harness inner `S_addInd` spec exercising wrapper alloc/init/destroy/free!
         let S_ok : Spec [i64, i64, i64, i64, i64] [i32] :=
           fun (_, _, _, _, _, ()) m Q _ => Q (0#32, ()) m
         let Ψ : RoState → CodeSpecEnv := fun r0 p as bs xs m Q X =>
@@ -1641,7 +1681,7 @@ theorem sfAddIndWit_real_addInd_freeing_exec :
           else Ψ0 p as bs xs m Q X
         LkIndHeapExtFaithful sfuWitRt Ψ sfIndWitRo sfIndWitAddrs
           c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec sfTcStateDestroyGenSpec S_ok
-          sfScratchPad (sfScratchOwn sfuWitRt) sfTcStateCleanMem (sfTcStatePrivOwn sfuWitRt)
+          sfScratchPad (sfScratchOwn sfuWitRt) sfTcStateLiveMemH (sfTcStateLivePrivOwn sfuWitRt)
           0#64 sfuWitEnvP declPtr sfCbWitOps ∧
         sfAddIndSnapEnv sfIndWitRo Ψ0 witCbBotAlgEnv S_ok
           "lk_sf_ad_add_inductive" [i64, i64, i64, i64, i64, i64] [i32]
@@ -1650,6 +1690,7 @@ theorem sfAddIndWit_real_addInd_freeing_exec :
             (rc = 0#32 ∨ rc = 15#32) ∧
             (rc = 0#32 → ∃ F', (LkLiveHeapExtCore sfuWitRt H ⋆ F') m'))
           (fun _ _ _ _ => False) := by
+  obtain ⟨pSortPop, mPop, hPopRound⟩ := witInd_exec_check_populated_destroy_roundtrip
   obtain ⟨pNm, pMapBuf, pIoBuf, pPsetBuf, H, m0, _, _, _, _, hExtFr0, hm0⟩ :=
     witInd_9reg_state_del16
   let ext0 := witIndExt0 pMapBuf pIoBuf pPsetBuf
@@ -1661,8 +1702,8 @@ theorem sfAddIndWit_real_addInd_freeing_exec :
     witIndBuf3Mem pNm pMapBuf pIoBuf pPsetBuf
   have hCore0 : (LkLiveHeapExtCore sfuWitRt H ⋆ Tail) m0 :=
     witDel16Zone_to_liveHeapExtCore (by dsimp only [ext0, Tail]; fperm hm0)
-  refine ⟨H, m0, Tail, hCore0, sfMHeapExtFrameOk_real sfuWitRt,
-    sfTcStateExtFrameOk_real sfuWitRt, fun Ψ0 declPtr => ?_⟩
+  refine ⟨H, m0, Tail, pSortPop, mPop, hCore0, sfMHeapExtFrameOk_real sfuWitRt,
+    sfTcStateExtFrameOk_real sfuWitRt, hPopRound, fun Ψ0 declPtr => ?_⟩
   let S_ok : Spec [i64, i64, i64, i64, i64] [i32] :=
     fun (_, _, _, _, _, ()) m Q _ => Q (0#32, ()) m
   have hOkM : SpecMono S_ok := fun _ _ _ _ _ _ h hi => hi _ _ h
@@ -1880,6 +1921,9 @@ theorem sfAddIndWit_real_tcStateDestroyExt_exec :
             ok = 0#32 ∨
             (ok ≠ 0#32 ∧
               (∃ F, (LkLiveHeapExtCore sfuWitRt H ⋆
+                sfTcStateLiveMemH H stRaw sfuWitRt 0#64 sfuWitEnvP ⋆ F) m2) ∧
+              sfTcStateLivePrivOwn sfuWitRt H stRaw m2 ∧
+              (∃ F, (LkLiveHeapExtCore sfuWitRt H ⋆
                 sfTcStateCleanMem stRaw sfuWitRt 0#64 sfuWitEnvP ⋆ F) m2) ∧
               sfTcStatePrivOwn sfuWitRt stRaw m2 ∧
               sfTcStateDestroyGenSpec (stRaw, ()) m2
@@ -1923,7 +1967,16 @@ theorem sfAddIndWit_real_tcStateDestroyExt_exec :
       (hFr0' q c hq)
   refine witDel16_tcStateInit (H := H) (by decide) hFr1
     (by dsimp only [Frest, Tail] at hm1 ⊢; fperm hm1)
-    (fun _ _ => Or.inl rfl) fun m2 hm2 => Or.inr ⟨by decide, ?_, ?_, ?_, ?_⟩
+    (fun _ _ => Or.inl rfl) fun m2 hm2 => Or.inr ⟨by decide, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have hCl := (witDel16Inited_to_cleanMem hm2).1
+    refine ⟨cell64 (sfuWitEnvP + 40#64) 0#64 ⋆ Frest, ?_⟩
+    have h1 : (sfTcStateCleanMem stRaw sfuWitRt 0#64 sfuWitEnvP ⋆
+        (LkLiveHeapExtCore sfuWitRt H ⋆ (cell64 (sfuWitEnvP + 40#64) 0#64 ⋆ Frest))) m2 := by
+      fperm hCl
+    have h2 := sep_mono (fun _ => sfTcStateCleanMem_to_liveMemH (H := H)) h1
+    fperm h2
+  · exact sfTcStatePrivOwn_to_livePrivOwn (by fperm (witDel16Inited_to_cleanMem hm2).1)
+      (witDel16Inited_to_cleanMem hm2).2
   · exact ⟨_, (witDel16Inited_to_cleanMem hm2).1⟩
   · exact (witDel16Inited_to_cleanMem hm2).2
   · exact witDel16_tcStateDestroyGen hm2 fun m3 hm3 =>
@@ -1956,29 +2009,42 @@ theorem sfAddIndWit_real_tcStateDestroyExt_exec :
 /-- **Headline `0`-Hypothesis Concrete Witness 4 (`sfAddIndWit_false_induct_half_nonvacuous`,
 `isForall = false`)**:
 On concrete `9`-region `c0MultiHeapMod` memory `(pSort, m0)` with ONE shared non-vacuous
-`(Ψ, S_addInd)` (`0` mocks, `witCbBotAlgEnv := False`, `¬ Ψ sfIndWitRo 0xDEAD#64 ... True False`):
-1. Freeing-safe **`LkIndHeapExtFaithful`** on real `(sfTcStateCleanMem, lkTcStateInitExtSpec,
-   sfTcStateDestroyGenSpec)` (ZERO `SfTcStateFrameOk`!),
+`(Ψ, S_addInd)` (`witCbBotAlgEnv := False`, `¬ Ψ sfIndWitRo 0xDEAD#64 ... True False`, where
+`S_addInd` uses the candid positive-execution unit-harness environment `nvPosIndEnv`):
+1. Populated-cache freeing-safe **`LkIndHeapExtFaithful`** on real `(sfTcStateLiveMemH,
+   sfTcStateLivePrivOwn sfuWitRt, lkTcStateInitExtSpec, sfTcStateDestroyGenSpec)` (ZERO
+   `SfTcStateFrameOk`!),
 2. **`SfInd6CbSoundOps`** with ALL `6/6` compiled `lk_sf_ind_*` callbacks conforming to
-   `sfIndCbEnv` AND positively firing through `Ψ sfIndWitRo` on concrete `(pSort, m0)`!
-3. **`AddIndFaithfulB VBudget.empty`** on `False : Prop` (`[lkFalseTypeW]`),
+   `sfIndCbEnv` (`Γalg := False`, `0` mocks!) AND positively firing through `Ψ sfIndWitRo` on
+   concrete `(pSort, m0)`!
+3. **Framed `AddIndFaithfulB VBudget.empty`** on `False : Prop` (`[lkFalseTypeW]`) over the exact
+   framed `sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt sfuWitRt) ... (fun H => SfIndScratchFrameH
+   sfTcStateLiveMemH sfScratchPad ... H ⋆ emp)` matching `sfAddIndSnap_induct_half_of_compiled`!
 4. 19-rule **`DeclAddOutcomeCastB`** for `False : Prop` extending `({}, Spec.VEnv.empty)` to
    `(lkEnvFalseW, vFalseDeclWitness.addInduct Spec.VEnv.empty)`, AND
 5. Unconditional 19-rule **`False` consistency**:
    `¬ ∃ t, HasTypeCastB (fun k => k ≤ 8) bud' (vFalseDeclWitness.addInduct Spec.VEnv.empty) oc' 0
    (fun _ => 0) [] t (.const stdFalseName [])`! -/
 theorem sfAddIndWit_false_induct_half_nonvacuous :
-    ∃ (pSort : BitVec 64) (m0 : Mem 64) (declPtr : BitVec 64)
+    ∃ (pSort : BitVec 64) (m0 : Mem 64) (declPtr stRaw ctxRaw opsRaw : BitVec 64)
       (S_addInd : Spec [i64, i64, i64, i64, i64] [i32])
       (Ψ : RoState → CodeSpecEnv)
       (bud' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop),
-      let den0 := sfOpsLkHeapDen (lkConcreteHeapDen sfuWitRt) sfIndWitAddrs sfCbWitOps
+      let denFramed := sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt sfuWitRt) sfIndWitAddrs
+        sfCbWitOps LkHeapMap.empty (fun p => p = declPtr)
+        (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad sfuWitRt 0#64 sfuWitEnvP
+          stRaw ctxRaw opsRaw sfIndWitAddrs.indWhnfFn sfIndWitAddrs.indInferFn
+          sfIndWitAddrs.indCheckFn sfIndWitAddrs.indEnsSortFn sfIndWitAddrs.indEnsTypeFn
+          sfIndWitAddrs.indIsDefEqFn H ⋆ emp)
+        (fun H mx => sfTcStateLivePrivOwn sfuWitRt H stRaw mx ∧
+          SfScratchOwned (sfScratchOwn sfuWitRt)
+            [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] mx)
         Spec.VEnv.empty {} []
       CodeSpecMono (Ψ sfIndWitRo) ∧
       (¬ Ψ sfIndWitRo 0xDEAD#64 [] [] () m0 (fun _ _ => True) (fun _ _ _ _ => False)) ∧
       LkIndHeapExtFaithful sfuWitRt Ψ sfIndWitRo sfIndWitAddrs
         c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec sfTcStateDestroyGenSpec S_addInd
-        sfScratchPad (sfScratchOwn sfuWitRt) sfTcStateCleanMem (sfTcStatePrivOwn sfuWitRt)
+        sfScratchPad (sfScratchOwn sfuWitRt) sfTcStateLiveMemH (sfTcStateLivePrivOwn sfuWitRt)
         0#64 sfuWitEnvP declPtr sfCbWitOps ∧
       SfInd6CbSoundOps Ψ sfIndWitRo witCbBotAlgEnv
         sfIndWitAddrs.indWhnfFn sfIndWitAddrs.indInferFn sfIndWitAddrs.indCheckFn
@@ -2004,8 +2070,8 @@ theorem sfAddIndWit_false_induct_half_nonvacuous :
       Ψ sfIndWitRo sfIndWitAddrs.indIsDefEqFn [i64, i64, i64, i32, i64, i64] [i32]
         (sfCbWitCtx, sfuWitEnvP, 0#64, 1#32, pSort, pSort, ()) m0
         (fun (r, ()) _ => r = 1#32 ∨ r = 2#32) (fun _ _ _ _ => False) ∧
-      AddIndFaithfulB VBudget.empty S_addInd den0 (SfIndDeclAt sfuWitRt [] 0 [lkFalseTypeW])
-        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr sfCbWitOps [] 0 [lkFalseTypeW] ∧
+      AddIndFaithfulB VBudget.empty S_addInd denFramed (SfIndDeclAt sfuWitRt [] 0 [lkFalseTypeW])
+        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [lkFalseTypeW] ∧
       DeclAddOutcomeCastB VBudget.empty VBudget.empty {} Spec.VEnv.empty
         (fun _ _ _ _ _ _ => False) (.inductDecl [] 0 [lkFalseTypeW] false)
         bud' bud' lkEnvFalseW (vFalseDeclWitness.addInduct Spec.VEnv.empty) oc' ∧
@@ -2015,12 +2081,24 @@ theorem sfAddIndWit_false_induct_half_nonvacuous :
         0 (fun _ => 0) [] t (.const stdFalseName []) := by
   obtain ⟨pSort, m0, hExec6⟩ := sfAddIndWit_real_6_ind_callbacks_exec
   let declPtr : BitVec 64 := 0xA8000#64
-  let den0 := sfOpsLkHeapDen (lkConcreteHeapDen sfuWitRt) sfIndWitAddrs sfCbWitOps
+  let stRaw : BitVec 64 := 0xA9000#64
+  let ctxRaw : BitVec 64 := 0xAA000#64
+  let opsRaw : BitVec 64 := 0xAB000#64
+  let denFramed := sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt sfuWitRt) sfIndWitAddrs sfCbWitOps
+    LkHeapMap.empty (fun p => p = declPtr)
+    (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad sfuWitRt 0#64 sfuWitEnvP
+      stRaw ctxRaw opsRaw sfIndWitAddrs.indWhnfFn sfIndWitAddrs.indInferFn
+      sfIndWitAddrs.indCheckFn sfIndWitAddrs.indEnsSortFn sfIndWitAddrs.indEnsTypeFn
+      sfIndWitAddrs.indIsDefEqFn H ⋆ emp)
+    (fun H mx => sfTcStateLivePrivOwn sfuWitRt H stRaw mx ∧
+      SfScratchOwned (sfScratchOwn sfuWitRt)
+        [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] mx)
     Spec.VEnv.empty {} []
-  let Γp := nvPosIndEnv sfuWitRt den0 sfuWitEnvP declPtr
+  -- Positive-execution unit-harness environment `nvPosIndEnv` over exact `denFramed`:
+  let Γp := nvPosIndEnv sfuWitRt denFramed sfuWitEnvP declPtr
   let S_addInd := lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec Γp)
   let Ψ := sfIndWitRealPsi S_addInd
-  have hAiM : SpecMono S_addInd := nvPosIndEnv_addInd_mono sfuWitRt den0 sfuWitEnvP declPtr
+  have hAiM : SpecMono S_addInd := nvPosIndEnv_addInd_mono sfuWitRt denFramed sfuWitEnvP declPtr
   have hRunM : SpecMono (lkSfAdAddInductiveRunSpec sfIndWitRo sfTcStateDestroyGenSpec
       c0MheapFreeSpec S_addInd) := by
     rintro ⟨_, _, _, _, _, oer, ⟨⟩⟩ _ _ _ _ _
@@ -2152,7 +2230,7 @@ theorem sfAddIndWit_false_induct_half_nonvacuous :
     rw [ite_eq_right h11] at hf; cases hf
   have hHeap : LkIndHeapExtFaithful sfuWitRt Ψ sfIndWitRo sfIndWitAddrs
       c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec sfTcStateDestroyGenSpec S_addInd
-      sfScratchPad (sfScratchOwn sfuWitRt) sfTcStateCleanMem (sfTcStatePrivOwn sfuWitRt)
+      sfScratchPad (sfScratchOwn sfuWitRt) sfTcStateLiveMemH (sfTcStateLivePrivOwn sfuWitRt)
       0#64 sfuWitEnvP declPtr sfCbWitOps :=
     lkIndHeapExtFaithful_of_compiled hAiM fun {m Q} => by
       dsimp only [Ψ, sfIndWitRealPsi]; rw [ite_eq_left rfl]
@@ -2189,7 +2267,8 @@ theorem sfAddIndWit_false_induct_half_nonvacuous :
         exact ⟨"lk_sf_ind_is_def_eq", sfIndWitRo_indMatch.2.2.2.2.2,
           fun _ _ hk => hk (Ψ sfIndWitRo) Q h⟩ }
   have hRun6 := hExec6 (Ψ sfIndWitRo)
-  have hAddF := (nvPosIndEnv_addInd_faithful sfuWitRt 0#64 sfuWitEnvP declPtr sfCbWitOps den0).2.2
+  have hAddF :=
+    (nvPosIndEnv_addInd_faithful sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw denFramed).2.2
   obtain ⟨hwfb, hsh, hdom, _, _⟩ := nv_false_induct_phase1_wfb8
   let bud' := addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty vFalseDeclWitness
     (fun _ => True)
@@ -2214,7 +2293,7 @@ theorem sfAddIndWit_false_induct_half_nonvacuous :
         byteArray_toList_eq_data_toList]; rfl
     rw [hEqNm] at h0; exact h0
   have hCons := wfStd3CastB_consistent_bounded hTr'.wf_cast hFalseC
-  exact ⟨pSort, m0, declPtr, S_addInd, Ψ, bud', oc',
+  exact ⟨pSort, m0, declPtr, stRaw, ctxRaw, opsRaw, S_addInd, Ψ, bud', oc',
     hMono, hNotDead, hHeap, hCb6,
     hCb6.whnf_conforms _ _ _ hRun6.2.2.1,
     hCb6.infer_conforms _ _ _ hRun6.2.2.2.1,
@@ -2226,10 +2305,11 @@ theorem sfAddIndWit_false_induct_half_nonvacuous :
 
 end
 
--- Compile-time `isForall = false` (0-hypothesis!) verification on ALL 4 headline witnesses!
+-- Compile-time `isForall = false` (0-hypothesis!) verification on ALL 5 headline witnesses!
 #eval show Lean.CoreM Unit from do
   let env ← Lean.getEnv
   for nm in [``sfAddIndWit_real_6_ind_callbacks_exec,
+             ``witInd_exec_check_populated_destroy_roundtrip,
              ``sfAddIndWit_real_addInd_freeing_exec,
              ``sfAddIndWit_real_tcStateDestroyExt_exec,
              ``sfAddIndWit_false_induct_half_nonvacuous] do

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpDest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgTop
+import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -40,12 +41,16 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
      `lk_sf_ad_add_inductive_compiled_phase1_ext_wp` directly on `Func.wpRoInd` of literal
      `lk_sf_ad_add_inductive.body`!
 3. **`lctx`-Aware Dynamic-`tc` Alloc/Teardown & ALL `6/6` Compiled `lk_sf_ind_*` Soundness:**
-   - Proves `sfIndSnap_alloc_tc_lctx_twoZoneExt` (supporting BOTH `lctx = 0#64` AND non-null
-     `lctx` with `lkIncSpec_twoZoneExt`!) and `sfIndSnap_teardown_invLp0_ind_u64` (exact `i64`
-     sibling of `sfCb_teardown_invLp0_ind_u32`).
+   - Proves `sfIndSnap_alloc_tc_lctx_twoZoneExt` (non-null `lctx ≠ 0#64` with
+     `lkIncSpec_twoZoneExt`) and `sfIndSnap_alloc_tc_optLctx_twoZoneExt` (unified over BOTH
+     `lctx = 0#64` AND non-null `lctx ≠ 0#64` via `sfOptLctxMem`!), plus
+     `sfIndSnap_free_tc_twoZoneExt_lctx`, `sfIndSnap_teardown_invLp0_ind_lctx`, and
+     `sfIndSnap_teardown_invLp0_ind_u64` (teardown for arbitrary `Δ : VLCtx` and arbitrary `lh`,
+     supporting BOTH empty `lh = 1#64` AND live shared `lh ∈ H`!).
    - Proves soundness of ALL `6/6` real compiled `lk_sf_ind_*` callbacks inside `sfIndCbEnv` (and
-     lifted to `sfAddIndSnapEnv`): `whnf`, `infer`, `check`, `ensure_sort`, `ensure_type`, and
-     `is_def_eq`!
+     lifted to `sfAddIndSnapEnv`) for arbitrary `lctx : BitVec 64` (including real compiled
+     non-null `&m_s.lctx ≠ 0#64`!) and arbitrary `Δ : VLCtx`: `whnf`, `infer`, `check`,
+     `ensure_sort`, `ensure_type`, and `is_def_eq`!
 -/
 
 set_option autoImplicit false
@@ -59,6 +64,8 @@ open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
+  (lkZoneCore_unpack lkZoneCore_update_hdr)
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers (LkTwoZoneWf lkTwoZoneShareStep)
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
@@ -95,7 +102,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpExt
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpZoneEx
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (LkRcInv rcFull)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (LkRcInv rcFull rcSupp)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase (allocMapUnion)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
@@ -730,10 +737,11 @@ theorem sfAddIndSnapEnv_has_ad_add_inductive (ro : RoState) (Ψ : CodeSpecEnv) (
       c0MheapFreeSpec_mono_d2 lkTcStateInitExtSpec_mono hRunM hMal hFr hStI hRun xs m Q _ hs)
     (fun _ _ _ _ _ h => h)
 
-/-- **Direct Zero-Mock Discharge of `LkIndHeapExtFaithful` (`lkIndHeapExtFaithful_of_compiled`)**:
-Combines `sfMHeapExtFrameOk_real rt` + freeing `sfTcStateExtFrameOk_real rt` + any `Ψ` whose
-`addrs.addIndFn` slot matches `lkSfAdAddInductiveSpec` (proven to conform to `sfAddIndSnapEnv` by
-`sfAddIndSnapEnv_has_ad_add_inductive`!). ZERO mocks, ZERO `SfTcStateFrameOk`! -/
+/-- **Direct Discharge of `LkIndHeapExtFaithful` (`lkIndHeapExtFaithful_of_compiled`)**:
+Combines `sfMHeapExtFrameOk_real rt` + populated-cache freeing `sfTcStateExtFrameOk_real rt`
+(`sfTcStateLiveMemH`, `sfTcStateLivePrivOwn rt`) + any `Ψ` whose `addrs.addIndFn` slot matches
+`lkSfAdAddInductiveSpec` (proven to conform to `sfAddIndSnapEnv` by
+`sfAddIndSnapEnv_has_ad_add_inductive`!). -/
 theorem lkIndHeapExtFaithful_of_compiled {rt : BitVec 64}
     {Ψ : RoState → CodeSpecEnv} {ro : RoState} {addrs : LkTcCallbackAddrs}
     {S_addInd : Spec [i64, i64, i64, i64, i64] [i32]}
@@ -747,7 +755,7 @@ theorem lkIndHeapExtFaithful_of_compiled {rt : BitVec 64}
         (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) m Q (fun _ _ _ _ => False)) :
     LkIndHeapExtFaithful rt Ψ ro addrs
       c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec sfTcStateDestroyGenSpec S_addInd
-      sfScratchPad (sfScratchOwn rt) sfTcStateCleanMem (sfTcStatePrivOwn rt)
+      sfScratchPad (sfScratchOwn rt) sfTcStateLiveMemH (sfTcStateLivePrivOwn rt)
       pool envPtr declPtr opsPtr where
   mheapExt := sfMHeapExtFrameOk_real rt
   tcStateExt := sfTcStateExtFrameOk_real rt
@@ -756,7 +764,8 @@ theorem lkIndHeapExtFaithful_of_compiled {rt : BitVec 64}
 
 /-- **Direct Compiled `Func.wpRoInd` Execution of `lk_sf_ad_add_inductive.body`**:
 Executes literal `lk_sf_ad_add_inductive.body ∈ lkSfFullMod.fns` inside zero-shadowing
-`sfAddIndSnapEnv` using `sfMHeapExtFrameOk_real` + freeing `sfTcStateExtFrameOk_real`, producing
+`sfAddIndSnapEnv` using `sfMHeapExtFrameOk_real` + populated-cache freeing
+`sfTcStateExtFrameOk_real` (`sfTcStateLiveMemH` / `sfTcStateLivePrivOwn`), producing
 `sfOpsDenEnvFramed (lkConcreteHeapDenExt rt)` + `AddInduct` + `InductWFB (≤ 8)` +
 `RespectsStdHooks` on `rc = 0#32`! -/
 theorem lk_sf_ad_add_inductive_compiled_phase1_ext_wp {rt : BitVec 64} {bud : VBudget}
@@ -776,10 +785,10 @@ theorem lk_sf_ad_add_inductive_compiled_phase1_ext_wp {rt : BitVec 64} {bud : VB
     (hIndF : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB bud S_addInd
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame sfTcStateCleanMem sfScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun m => sfTcStatePrivOwn rt stRaw m ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw ctxRaw
+            opsRaw pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H m => sfTcStateLivePrivOwn rt H stRaw m ∧
             SfScratchOwned (sfScratchOwn rt)
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) m)
           env lkenv lps)
@@ -814,7 +823,7 @@ theorem lk_sf_ad_add_inductive_compiled_phase1_ext_wp {rt : BitVec 64} {bud : VB
     else False
   have hHeap : LkIndHeapExtFaithful rt Ψ0 ro addrs
       c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec sfTcStateDestroyGenSpec S_addInd
-      sfScratchPad (sfScratchOwn rt) sfTcStateCleanMem (sfTcStatePrivOwn rt)
+      sfScratchPad (sfScratchOwn rt) sfTcStateLiveMemH (sfTcStateLivePrivOwn rt)
       pool envPtr declPtr opsPtr :=
     lkIndHeapExtFaithful_of_compiled hAiM (fun {m Q} => by
       dsimp only [Ψ0]; rw [ite_eq_left rfl]
@@ -858,9 +867,11 @@ theorem lk_sf_ad_add_inductive_compiled_phase1_ext_wp {rt : BitVec 64} {bud : VB
 
 /-! ## 2. `lctx`-Aware Dynamic-`tc` Alloc/Teardown & ALL `6/6` Compiled `lk_sf_ind_*` Soundness -/
 
-/-- `lctx`-aware dynamic `120`-byte `LkTypeChecker` allocation via real compiled `lk_sf_alloc_tc`
-directly over `LkTwoZoneExtInv`: supports BOTH `lctx = 0#64` AND non-null `lctx ≠ 0#64` with
-`lkLocalCtxMem lctx lh ln lp` (`lkIncSpec_twoZoneExt` handles `lh = 1#64` AND live `lh ∈ H`!). -/
+/-- Non-null `lctx`-aware dynamic `120`-byte `LkTypeChecker` allocation via real compiled
+`lk_sf_alloc_tc` directly over `LkTwoZoneExtInv`: handles non-null `lctx ≠ 0#64` with
+`lkLocalCtxMem lctx lh ln lp` (`lkIncSpec_twoZoneExt` handles BOTH empty `lh = 1#64` AND live
+`lh ∈ H`!). See `sfIndSnap_alloc_tc_optLctx_twoZoneExt` for the unified `lctx = 0#64 ∨ lctx ≠ 0#64`
+entry point! -/
 theorem sfIndSnap_alloc_tc_lctx_twoZoneExt {rt pool st envP envVer ctx hooks mrd fuel
     lctx lh ln lp : BitVec 64} {le pad safety : BitVec 32} {H : LkHeapMap} {ext : AllocMap}
     {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -940,9 +951,674 @@ theorem sfIndSnap_alloc_tc_lctx_twoZoneExt {rt pool st envP envVer ctx hooks mrd
       unfold lkTypeCheckerMem lkLocalCtxMem; rw [e16, e24]
       dsimp only [R4] at hm4; fperm hm4
 
+/-- Optional `LkLocalCtx` spatial footprint for unified `lctx = 0#64 ∨ lctx ≠ 0#64` callback entry:
+when `lctx = 0#64`, constrains `lh = 1#64 ∧ ln = 0#64` on `emp`; when `lctx ≠ 0#64` (as in real
+compiled `Env/Inductive.lean` passing `&m_s.lctx`), holds `lkLocalCtxMem lctx lh ln pool`! -/
+@[expose] def sfOptLctxMem (lctx pool lh ln : BitVec 64) : Mem 64 → Prop :=
+  if lctx = 0#64 then fun m => lh = 1#64 ∧ ln = 0#64 ∧ emp m
+  else lkLocalCtxMem lctx lh ln pool
+
+/-- Unified `lctx`-aware dynamic `120`-byte `LkTypeChecker` allocation via real compiled
+`lk_sf_alloc_tc` over `LkTwoZoneExtInv`: supports BOTH `lctx = 0#64` (`lh = 1#64, ln = 0#64`) AND
+non-null `&m_s.lctx` (`lctx ≠ 0#64`, `lkLocalCtxMem lctx lh ln pool`, empty OR populated `lh ∈ H`)!
+-/
+theorem sfIndSnap_alloc_tc_optLctx_twoZoneExt {rt pool st envP envVer ctx hooks mrd fuel
+    lctx lh ln : BitVec 64} {le pad safety : BitVec 32} {H : LkHeapMap} {ext : AllocMap}
+    {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+      sfOptLctxMem lctx pool lh ln ⋆
+      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+      cell64 (envP + 40#64) envVer ⋆ cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ F) m)
+    (hQ : ∀ tc m',
+      ((tc = 0#64 ∧
+        (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+          sfOptLctxMem lctx pool lh ln ⋆
+          lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+          cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+          cell64 (envP + 40#64) envVer ⋆ cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ F) m') ∨
+       (∃ cap, tc ≠ 0#64 ∧ tc.toNat % 16 = 0 ∧ 120 ≤ cap ∧ cap = allocCap 120 ∧
+         16 ≤ cap ∧ cap % 16 = 0 ∧ tc.toNat + cap < 2 ^ 64 ∧ ext tc = none ∧ H tc = none ∧
+         (LkTwoZoneExtInv rt (lkTwoZoneShareStep H lh) LkPersistMap.empty (ext.insert tc cap) ⋆
+          lkTypeCheckerMem tc st lh ln pool safety 0#32 0#64 0#64
+            (if mrd = 0#64 then 4096#64 else mrd)
+            (if fuel = 0#64 then 100000000#64 else fuel)
+            0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+          region (tc + 120#64) (cap - 120) ⋆
+          sfOptLctxMem lctx pool lh ln ⋆
+          lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+          cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+          cell64 (envP + 40#64) envVer ⋆
+          cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ F) m')) →
+      Q (tc, ()) m') :
+    sfCbAllocTcSpec (ctx, envP, lctx, safety, ()) m Q X := by
+  by_cases hlctx : lctx = 0#64
+  · subst hlctx
+    obtain ⟨mL, mR, huL, hdL, hL, hR⟩ := sep_iff.mp (by fperm hm :
+      (sfOptLctxMem 0#64 pool lh ln ⋆ (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+        lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+        cell64 (st + 16#64) envP ⋆ cell64 (envP + 40#64) envVer ⋆
+        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ F)) m)
+    dsimp only [sfOptLctxMem] at hL; simp only [↓reduceIte] at hL
+    rcases hL with ⟨rfl, rfl, hEmp⟩
+    have hm0 : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+        lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+        cell64 (st + 16#64) envP ⋆ cell64 (envP + 40#64) envVer ⋆
+        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ F) m := by
+      have h1 := sep_iff.mpr ⟨mL, mR, huL, hdL, hEmp, hR⟩
+      rwa [emp_sep] at h1
+    have hSh1 : lkTwoZoneShareStep H 1#64 = H := by
+      unfold lkTwoZoneShareStep; rw [ite_eq_left (Or.inr (by decide))]
+    refine sfCb_alloc_tc_twoZoneExt hctx hst henv hm0 fun tc m' hres => hQ tc m' ?_
+    rcases hres with ⟨rfl, hm'⟩ | ⟨cap, h1, h2, h3, h4, h5, h6, h7, h8, h9, hm'⟩
+    · refine Or.inl ⟨rfl, ?_⟩
+      have hEmp' : (emp ⋆
+          (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+           lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+           cell64 (st + 16#64) envP ⋆ cell64 (envP + 40#64) envVer ⋆
+           cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ F)) m' := by rwa [emp_sep]
+      have hOpt := sep_mono (P' := sfOptLctxMem 0#64 pool 1#64 0#64)
+        (fun _ he => by simp [sfOptLctxMem, he]) hEmp'
+      fperm hOpt
+    · refine Or.inr ⟨cap, h1, h2, h3, h4, h5, h6, h7, h8, h9, ?_⟩
+      rw [hSh1]
+      have hEmp' : (emp ⋆
+          (LkTwoZoneExtInv rt H LkPersistMap.empty (ext.insert tc cap) ⋆
+           lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
+             (if mrd = 0#64 then 4096#64 else mrd)
+             (if fuel = 0#64 then 100000000#64 else fuel)
+             0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+           region (tc + 120#64) (cap - 120) ⋆
+           lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+           cell64 (st + 16#64) envP ⋆ cell64 (envP + 40#64) envVer ⋆
+           cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ F)) m' := by rwa [emp_sep]
+      have hOpt := sep_mono (P' := sfOptLctxMem 0#64 pool 1#64 0#64)
+        (fun _ he => by simp [sfOptLctxMem, he]) hEmp'
+      fperm hOpt
+  · have hEqOpt : sfOptLctxMem lctx pool lh ln = lkLocalCtxMem lctx lh ln pool := by
+      funext mx; unfold sfOptLctxMem; rw [ite_eq_right hlctx]
+    rw [hEqOpt] at hm
+    refine sfIndSnap_alloc_tc_lctx_twoZoneExt hctx hst henv hlctx hlhWf hm fun tc m' hres => ?_
+    rw [← hEqOpt] at hres
+    exact hQ tc m' hres
+
+end
+
+private theorem lkTypeCheckerMem_to_region120_i {tc st lh ln lp : BitVec 64}
+    {ds er : BitVec 32} {lps rd mrd fl : BitVec 64} {err pad : BitVec 32}
+    {d1 d2 dn hooks nms : BitVec 64} {m : Mem 64}
+    (hm : lkTypeCheckerMem tc st lh ln lp ds er lps rd mrd fl err pad d1 d2 dn hooks nms m) :
+    region tc 120 m := by
+  unfold lkTypeCheckerMem lkLocalCtxMem lkKernelDiagMem at hm
+  have e16 : tc + 8#64 + 8#64 = tc + 16#64 := by rw [BitVec.add_assoc]; rfl
+  have e24 : tc + 8#64 + 16#64 = tc + 24#64 := by rw [BitVec.add_assoc]; rfl
+  have e76 : tc + 72#64 + 4#64 = tc + 76#64 := by rw [BitVec.add_assoc]; rfl
+  have e80 : tc + 72#64 + 8#64 = tc + 80#64 := by rw [BitVec.add_assoc]; rfl
+  have e88 : tc + 72#64 + 16#64 = tc + 88#64 := by rw [BitVec.add_assoc]; rfl
+  have e96 : tc + 72#64 + 24#64 = tc + 96#64 := by rw [BitVec.add_assoc]; rfl
+  rw [e16, e24, e76, e80, e88, e96] at hm
+  have h8 : ∀ (a v : BitVec 64) {R : Mem 64 → Prop} {m0 : Mem 64},
+      (cell64 a v ⋆ R) m0 → (region a 8 ⋆ R) m0 :=
+    fun _ _ _ _ h => sep_mono (fun _ => cell64_to_region) h
+  have h4 : ∀ (a : BitVec 64) (v : BitVec 32) {R : Mem 64 → Prop} {m0 : Mem 64},
+      (cell (t := i32) a v ⋆ R) m0 → (region a 4 ⋆ R) m0 :=
+    fun _ _ _ _ h => sep_mono (fun _ => cell_to_region) h
+  have hmg : ∀ {a : BitVec 64} {n1 n2 n : Nat} {R : Mem 64 → Prop} {m0 : Mem 64},
+      n1 + n2 = n → n ≤ 2 ^ 64 →
+      (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆ R) m0 → (region a n ⋆ R) m0 := by
+    intro a n1 n2 n R m0 hs hl h
+    have h' : ((region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2) ⋆ R) m0 := by fperm h
+    rw [region_merge_eq hs hl] at h'; exact h'
+  have r0 := h8 tc st (by fperm hm)
+  have r1 := h8 (tc + 8#64) lh (by fperm r0)
+  have r2 := h8 (tc + 16#64) ln (by fperm r1)
+  have r3 := h8 (tc + 24#64) lp (by fperm r2)
+  have r4 := h4 (tc + 32#64) ds (by fperm r3)
+  have r5 := h4 (tc + 36#64) er (by fperm r4)
+  have r6 := h8 (tc + 40#64) lps (by fperm r5)
+  have r7 := h8 (tc + 48#64) rd (by fperm r6)
+  have r8 := h8 (tc + 56#64) mrd (by fperm r7)
+  have r9 := h8 (tc + 64#64) fl (by fperm r8)
+  have r10 := h4 (tc + 72#64) err (by fperm r9)
+  have r11 := h4 (tc + 76#64) pad (by fperm r10)
+  have r12 := h8 (tc + 80#64) d1 (by fperm r11)
+  have r13 := h8 (tc + 88#64) d2 (by fperm r12)
+  have r14 := h8 (tc + 96#64) dn (by fperm r13)
+  have r15 := h8 (tc + 104#64) hooks (by fperm r14)
+  have r16 := h8 (tc + 112#64) nms (by fperm r15)
+  have m1 := hmg (a := tc) (n1 := 8) (n2 := 8) (n := 16) rfl (by decide) (by fperm r16)
+  have m2 := hmg (a := tc) (n1 := 16) (n2 := 8) (n := 24) rfl (by decide) (by fperm m1)
+  have m3 := hmg (a := tc) (n1 := 24) (n2 := 8) (n := 32) rfl (by decide) (by fperm m2)
+  have m4 := hmg (a := tc) (n1 := 32) (n2 := 4) (n := 36) rfl (by decide) (by fperm m3)
+  have m5 := hmg (a := tc) (n1 := 36) (n2 := 4) (n := 40) rfl (by decide) (by fperm m4)
+  have m6 := hmg (a := tc) (n1 := 40) (n2 := 8) (n := 48) rfl (by decide) (by fperm m5)
+  have m7 := hmg (a := tc) (n1 := 48) (n2 := 8) (n := 56) rfl (by decide) (by fperm m6)
+  have m8 := hmg (a := tc) (n1 := 56) (n2 := 8) (n := 64) rfl (by decide) (by fperm m7)
+  have m9 := hmg (a := tc) (n1 := 64) (n2 := 8) (n := 72) rfl (by decide) (by fperm m8)
+  have m10 := hmg (a := tc) (n1 := 72) (n2 := 4) (n := 76) rfl (by decide) (by fperm m9)
+  have m11 := hmg (a := tc) (n1 := 76) (n2 := 4) (n := 80) rfl (by decide) (by fperm m10)
+  have m12 := hmg (a := tc) (n1 := 80) (n2 := 8) (n := 88) rfl (by decide) (by fperm m11)
+  have m13 := hmg (a := tc) (n1 := 88) (n2 := 8) (n := 96) rfl (by decide) (by fperm m12)
+  have m14 := hmg (a := tc) (n1 := 96) (n2 := 8) (n := 104) rfl (by decide) (by fperm m13)
+  have m15 := hmg (a := tc) (n1 := 104) (n2 := 8) (n := 112) rfl (by decide) (by fperm m14)
+  have m16 : (region tc 112 ⋆ region (tc + 112#64) 8) m := by fperm m15
+  rw [region_merge_eq (by decide : 112 + 8 = 120) (by decide)] at m16
+  exact m16
+
+private theorem sfIndSnap_dec_core_step {rt d : BitVec 64} {rest : List (BitVec 64)}
+    {H H_clean : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64} {k : Mem 64 → Prop}
+    (hChain : SfDiagCleanupStep H H_clean (d :: rest))
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
+    (hK : ∀ H1 m1, H ⊆_heap H1 →
+      SfDiagCleanupStep H1 H_clean rest →
+      (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆ F) m1 → k m1) :
+    lkDecCoreSpec (rt, d, ()) m (fun _ => k) (fun _ _ _ _ => False) := by
+  cases hChain with
+  | scalar hsc hRest =>
+    right; dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left hsc]
+    exact hK H m (LkHeapLe.refl H) hRest hm
+  | @nonLast _ _ _ obj _ ho hNotLast hRest =>
+    rcases sep_pure_l.mp hm with ⟨_, hmC⟩
+    obtain ⟨w, _⟩ := lkZoneCore_unpack (by fperm hmC :
+      (LkZoneCoreInv rt H [] LkHeapMap.empty 0 ext 0 ⋆ (LkPersistMem LkPersistMap.empty ⋆ F)) m)
+    have hWf := w.objWf d obj (Or.inl ho)
+    have hd0 : d ≠ 0#64 := hWf.1
+    have hsc : isTaggedScalar d = false := hWf.2.1
+    have hrc0 : obj.hdr.rc ≠ 0#32 := hWf.2.2.2.1
+    right; dsimp only [lkDecNonFreeSpec]; rw [ite_eq_right (by simp [hd0, hsc])]
+    have hDecProps : (lkDecRc1 obj.hdr).rc ≠ 0#32 ∧ (lkDecRc1 obj.hdr).tag = obj.hdr.tag ∧
+        (lkDecRc1 obj.hdr).other = obj.hdr.other := by
+      unfold lkDecRc1
+      split
+      · rename_i h1
+        refine ⟨fun he => ?_, rfl, rfl⟩
+        have hnat := congrArg BitVec.toNat he
+        simp only [BitVec.toNat_sub, BitVec.toNat_ofNat] at hnat
+        omega
+      · split
+        · rename_i _ h2
+          refine ⟨fun he => ?_, rfl, rfl⟩
+          have hnat := congrArg BitVec.toNat he
+          simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hnat
+          have : 0 < lkRcStickyDrop.toNat := by decide
+          have : (0xFFFFFFFF : Nat) < 2 ^ 32 := by decide
+          omega
+        · exact ⟨hrc0, rfl, rfl⟩
+    obtain ⟨G, hmG, hRe⟩ := lkZoneCore_update_hdr (hdr' := lkDecRc1 obj.hdr) ho
+      hDecProps.1 hDecProps.2.1 hDecProps.2.2 (by fperm hmC :
+        (LkZoneCoreInv rt H [] LkHeapMap.empty 0 ext 0 ⋆
+          (LkPersistMem LkPersistMap.empty ⋆ F)) m)
+    refine ⟨obj.hdr, G, hNotLast, hmG, fun m1 hm1 => ?_⟩
+    have hm1C := hRe m1 hm1
+    have hm1E : (LkTwoZoneExtInv rt (H.insert d { obj with hdr := lkDecRc1 obj.hdr })
+        LkPersistMap.empty ext ⋆ F) m1 := sep_pure_l.mpr ⟨fun _ => Or.inr rfl, by fperm hm1C⟩
+    have hLe : H ⊆_heap H.insert d { obj with hdr := lkDecRc1 obj.hdr } := by
+      intro p o _ hp
+      by_cases hpd : p = d
+      · subst p; rw [ho] at hp; injection hp with hp; subst hp
+        refine ⟨{ obj with hdr := lkDecRc1 obj.hdr }, by simp [LkHeapMap.insert], rfl,
+          hDecProps.2.1, hDecProps.2.2, ?_⟩
+        unfold lkDecRc1; split
+        · rfl
+        · split <;> rfl
+      · exact ⟨o, by simp [LkHeapMap.insert, hpd, hp], rfl, rfl, rfl, rfl⟩
+    exact hK _ m1 hLe hRest hm1E
+
+private theorem sfIndSnap_dec_opt_step {rt d : BitVec 64} {rest : List (BitVec 64)}
+    {H H_clean : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64} {k : Mem 64 → Prop}
+    (hChain : SfDiagCleanupStep H H_clean (d :: rest))
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
+    (hK : ∀ H1 m1, H ⊆_heap H1 →
+      SfDiagCleanupStep H1 H_clean rest →
+      (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆ F) m1 → k m1) :
+    if d ≠ 0#64 then lkDecCoreSpec (rt, d, ()) m (fun _ => k) (fun _ _ _ _ => False)
+    else k m := by
+  by_cases hd0 : d = 0#64
+  · rw [ite_eq_right (fun h => h hd0)]
+    cases hChain with
+    | scalar _ hRest => exact hK H m (LkHeapLe.refl H) hRest hm
+    | @nonLast _ _ _ obj _ ho _ _ =>
+      exfalso
+      rcases sep_pure_l.mp hm with ⟨_, hmC⟩
+      obtain ⟨w, _⟩ := lkZoneCore_unpack (by fperm hmC :
+        (LkZoneCoreInv rt H [] LkHeapMap.empty 0 ext 0 ⋆ (LkPersistMem LkPersistMap.empty ⋆ F)) m)
+      exact (w.objWf d obj (Or.inl ho)).1 hd0
+  · rw [ite_eq_left hd0]
+    exact sfIndSnap_dec_core_step hChain hm hK
+
+private theorem sfDiagCleanupStep_append {H1 H2 H3 : LkHeapMap} {xs ys : List (BitVec 64)}
+    (h1 : SfDiagCleanupStep H1 H2 xs) (h2 : SfDiagCleanupStep H2 H3 ys) :
+    SfDiagCleanupStep H1 H3 (xs ++ ys) := by
+  induction h1 with
+  | nil => exact h2
+  | scalar hsc _ ih => exact .scalar hsc (ih h2)
+  | nonLast ho hnl _ ih => exact .nonLast ho hnl (ih h2)
+
+private theorem sfDiagCleanupStep_wf {H1 H2 : LkHeapMap} {xs : List (BitVec 64)}
+    (h : SfDiagCleanupStep H1 H2 xs) (hwf : LkHeapWf H1) : LkHeapWf H2 := by
+  induction h with
+  | nil => exact hwf
+  | scalar _ _ ih => exact ih hwf
+  | @nonLast H H' d obj _ ho _ _ ih =>
+    refine ih fun p o hp => ?_
+    by_cases hpd : p = d
+    · subst p; exact hwf d obj ho
+    · simp only [LkHeapMap.insert, hpd, ↓reduceIte] at hp; exact hwf p o hp
+
+private theorem sfDiagCleanupStep_noDangling {H1 H2 : LkHeapMap} {xs : List (BitVec 64)}
+    (h : SfDiagCleanupStep H1 H2 xs) (hnd : LkHeapNoDanglingH H1) : LkHeapNoDanglingH H2 := by
+  induction h with
+  | nil => exact hnd
+  | scalar _ _ ih => exact ih hnd
+  | @nonLast H H' d obj _ ho _ _ ih =>
+    refine ih fun q o hq c hc => ?_
+    have hlive : LkLiveObjAtH H c := by
+      by_cases hqd : q = d
+      · subst q; simp only [LkHeapMap.insert, ↓reduceIte] at hq
+        injection hq with eq; subst eq; exact hnd d obj ho c hc
+      · simp only [LkHeapMap.insert, hqd, ↓reduceIte] at hq; exact hnd q o hq c hc
+    rcases hlive with rfl | hsc | ⟨oc, hoc⟩
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl hsc)
+    · by_cases hcd : c = d
+      · subst c; exact Or.inr (Or.inr ⟨{ obj with hdr := lkDecRc1 obj.hdr },
+          by simp [LkHeapMap.insert]⟩)
+      · exact Or.inr (Or.inr ⟨oc, by simp [LkHeapMap.insert, hcd, hoc]⟩)
+
+private theorem sfDiagCleanupStep_heapLe {H1 H2 : LkHeapMap} {xs : List (BitVec 64)}
+    (h : SfDiagCleanupStep H1 H2 xs) : H1 ⊆_heap H2 := by
+  induction h with
+  | nil => exact LkHeapLe.refl _
+  | scalar _ _ ih => exact ih
+  | @nonLast H H' d obj _ ho _ _ ih =>
+    refine LkHeapLe.trans ?_ ih
+    intro p o _ hp
+    by_cases hpd : p = d
+    · subst p; rw [ho] at hp; injection hp with eq; subst eq
+      refine ⟨{ obj with hdr := lkDecRc1 obj.hdr }, by simp [LkHeapMap.insert], rfl, ?_, ?_, ?_⟩
+      · unfold lkDecRc1; split
+        · rfl
+        · split <;> rfl
+      · unfold lkDecRc1; split
+        · rfl
+        · split <;> rfl
+      · unfold lkDecRc1; split
+        · rfl
+        · split <;> rfl
+    · exact ⟨o, by simp [LkHeapMap.insert, hpd, hp], rfl, rfl, rfl, rfl⟩
+
+private theorem lkDecChildrenOomPost_none_exists {H_persist : LkPersistMap} {p0 : BitVec 64} :
+    ∀ {cs : List (BitVec 64)} {H_heap H_queued : LkHeapMap} {Q : List (BitVec 64)}
+      {P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop},
+      H_heap p0 = none →
+      LkDecChildrenOomPost H_persist H_heap Q H_queued cs P →
+      ∃ H1 Q1 Hq1, H1 p0 = none ∧ P H1 Q1 Hq1
+  | [], H_heap, H_queued, Q, _, hN, hP => ⟨H_heap, Q, H_queued, hN, hP⟩
+  | c :: cs, H_heap, H_queued, Q, P, hN, hP => by
+    dsimp only [LkDecChildrenOomPost, LkDecChildOomPost] at hP
+    by_cases hsc : c = 0#64 ∨ isTaggedScalar c = true
+    · rw [ite_eq_left hsc] at hP
+      exact lkDecChildrenOomPost_none_exists hN hP
+    · rw [ite_eq_right hsc] at hP
+      cases hp : H_persist c with
+      | some _ => simp only [hp] at hP; exact lkDecChildrenOomPost_none_exists hN hP
+      | none =>
+        simp only [hp] at hP
+        cases hc : H_heap c with
+        | none => simp only [hc] at hP
+        | some eo =>
+          simp only [hc] at hP
+          have hcp0 : c ≠ p0 := fun heq => by subst heq; rw [hN] at hc; cases hc
+          by_cases hlast : lkRcIsLastRef eo.hdr.rc = true
+          · rw [ite_eq_left hlast] at hP
+            exact lkDecChildrenOomPost_none_exists
+              (by simp [LkHeapMap.erase, hcp0.symm, hN]) hP.1
+          · rw [ite_eq_right hlast] at hP
+            have hdecN : H_heap.decSharedAt c p0 = none := by
+              unfold LkHeapMap.decSharedAt
+              rw [hc]; simp [LkHeapMap.insert, hcp0.symm, hN]
+            exact lkDecChildrenOomPost_none_exists hdecN hP
+
+private theorem lkWorklistDropOomSafe_none_exists {H_persist : LkPersistMap}
+    {PostH : LkHeapMap → Prop} {p0 : BitVec 64} :
+    ∀ {steps : Nat} {cur : BitVec 64} {o_cur : LkHeapObj} {H_heap : LkHeapMap}
+      {Q : List (BitVec 64)} {H_queued : LkHeapMap},
+      H_heap p0 = none →
+      LkWorklistDropOomSafe H_persist PostH steps cur o_cur H_heap Q H_queued →
+      ∃ H_end, H_end p0 = none ∧ PostH H_end
+  | 0, _, _, _, _, _, hN, hW => by
+    obtain ⟨H1, _, _, h1N, _, _, hPost⟩ := lkDecChildrenOomPost_none_exists hN hW
+    exact ⟨H1, h1N, hPost⟩
+  | k + 1, _, _, _, _, _, hN, hW => by
+    obtain ⟨H1, Q1, Hq1, h1N, hStep⟩ := lkDecChildrenOomPost_none_exists hN hW
+    rcases hStep with ⟨_, _, hPost⟩ | ⟨Q1', nxt, o_nxt, _, _, hRec⟩
+    · exact ⟨H1, h1N, hPost⟩
+    · exact lkWorklistDropOomSafe_none_exists h1N hRec
+
+private theorem sfDiagCleanupStep_lctx_of_handlesSafe {H : LkHeapMap} {S : BitVec 64 → Prop}
+    {lh : BitVec 64} (hwf : LkHeapWf H) (hnd : LkHeapNoDanglingH H)
+    (hlh : lh = 0#64 ∨ isTaggedScalar lh = true ∨ (S lh ∧ LkHandlesSafe H S [lh])) :
+    ∃ H_out, SfDiagCleanupStep H H_out [lh] := by
+  rcases hlh with rfl | hsc | ⟨hSlh, hSafe⟩
+  · exact ⟨H, .scalar (Or.inl rfl) .nil⟩
+  · exact ⟨H, .scalar (Or.inr hsc) .nil⟩
+  · obtain ⟨hDrop, _⟩ := hSafe H hwf hnd (LkHeapExt.refl H)
+    rcases hDrop with rfl | hsc | ⟨obj, ho, hgt⟩ | ⟨eo, steps, ho, _, hW⟩
+    · exact ⟨H, .scalar (Or.inl rfl) .nil⟩
+    · exact ⟨H, .scalar (Or.inr hsc) .nil⟩
+    · have hNotLast : lkRcIsLastRef obj.hdr.rc = false := by
+        rcases hgt with ⟨hlt, hub⟩ | hst
+        · unfold lkRcIsLastRef
+          have h1 : obj.hdr.rc ≠ 1#32 := fun he => by
+            have := congrArg BitVec.toNat he; simp at this; omega
+          have h2 : obj.hdr.rc ≠ lkRcLastMt := fun he => by
+            have := congrArg BitVec.toNat he
+            have : lkRcLastMt.toNat = 0xFFFFFFFF := by decide
+            omega
+          simp [h1, h2]
+        · rw [hst]; decide
+      exact ⟨H.insert lh { obj with hdr := lkDecRc1 obj.hdr }, .nonLast ho hNotLast .nil⟩
+    · exfalso
+      obtain ⟨H_end, hEndN, hStep⟩ :=
+        lkWorklistDropOomSafe_none_exists (p0 := lh) (by simp [LkHeapMap.erase]) hW
+      have hReach : HeapReach H (fun p => S p ∨ ∃ x ∈ ([] : List (BitVec 64)), p = x) lh :=
+        TwoZoneReach.root (Or.inl hSlh)
+      obtain ⟨eo', hEndSome, _⟩ := hStep.1 lh eo hReach ho
+      rw [hEndN] at hEndSome; cases hEndSome
+
+private theorem swap_cell64_exists_i {a v0 v1 : BitVec 64} {R : Mem 64 → Prop} {m0 : Mem 64}
+    (hm0 : (cell64 a v0 ⋆ R) m0) :
+    ∃ mR m1, (cell64 a v0 ⋆ Eq mR) m0 ∧ R mR ∧ (cell64 a v1 ⋆ Eq mR) m1 ∧
+      (cell64 a v1 ⋆ R) m1 := by
+  obtain ⟨mc0, mR, hu0, hd0, hc0, hR⟩ := sep_iff.mp hm0
+  have hc0Eq : mc0 = (scalarToBytes i64 v0).At a := hc0.symm
+  have hd1 : ((scalarToBytes i64 v1).At a).inter mR = ∅ := by
+    apply Std.ExtHashMap.ext_getElem?; intro q; rw [getElem?_empty]
+    cases hq : (((scalarToBytes i64 v1).At a).inter mR)[q]? with
+    | none => rfl
+    | some _ =>
+      have hmi : q ∈ ((scalarToBytes i64 v1).At a).inter mR :=
+        Std.ExtHashMap.mem_iff_isSome_getElem?.mpr (by rw [hq]; rfl)
+      rw [inter_eq, mem_inter_iff] at hmi
+      have hq0 : q ∈ mc0 := by
+        rw [hc0Eq, mem_At_iff, scalarToBytes_length i64 v0]
+        rw [mem_At_iff, scalarToBytes_length i64 v1] at hmi; exact hmi.1
+      have hbad : q ∈ mc0.inter mR := by rw [inter_eq, mem_inter_iff]; exact ⟨hq0, hmi.2⟩
+      rw [hd0] at hbad; exact absurd hbad (by simp)
+  let m1 : Mem 64 := ((scalarToBytes i64 v1).At a).union mR
+  exact ⟨mR, m1, sep_iff.mpr ⟨mc0, mR, hu0, hd0, hc0, rfl⟩, hR,
+    sep_iff.mpr ⟨(scalarToBytes i64 v1).At a, mR, rfl, hd1, rfl, rfl⟩,
+    sep_iff.mpr ⟨(scalarToBytes i64 v1).At a, mR, rfl, hd1, rfl, hR⟩⟩
+
+private theorem swap_cell64_back_i {a v0 v1 : BitVec 64} {P : Mem 64 → Prop} {m0 m1 mR : Mem 64}
+    (hm0 : (cell64 a v0 ⋆ Eq mR) m0) (hm1 : (cell64 a v1 ⋆ Eq mR) m1)
+    (hP1 : (cell64 a v1 ⋆ P) m1) : (cell64 a v0 ⋆ P) m0 := by
+  obtain ⟨c1, _, hu1, hd1, hc1, rfl⟩ := sep_iff.mp hm1
+  obtain ⟨c2, mP, hu2, hd2, hc2, hP⟩ := sep_iff.mp hP1
+  have hceq : c1 = c2 := hc1.symm.trans hc2
+  subst hceq
+  have hREq : mR = mP := by
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    by_cases hk : k ∈ c1
+    · have hn1 : k ∉ mR := fun hb => (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd1 k)
+        (by rw [inter_eq, mem_inter_iff]; exact ⟨hk, hb⟩)
+      have hn2 : k ∉ mP := fun hb => (Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hd2 k)
+        (by rw [inter_eq, mem_inter_iff]; exact ⟨hk, hb⟩)
+      rw [Std.ExtHashMap.getElem?_eq_none hn1, Std.ExtHashMap.getElem?_eq_none hn2]
+    · have ha : m1[k]? = mR[k]? := by
+        rw [← hu1, union_eq, getElem?_union, getElem?_eq_none hk, Option.or_none]
+      have hb : m1[k]? = mP[k]? := by
+        rw [← hu2, union_eq, getElem?_union, getElem?_eq_none hk, Option.or_none]
+      exact ha.symm.trans hb
+  subst hREq
+  exact sep_mono_r (fun _ h => h ▸ hP) hm0
+
+private theorem sfIndSnap_teardown_diag_eq {tc : BitVec 64} {dyn : SfTcDyn} {d1 d2 dn : BitVec 64}
+    {R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    (hm1 : (lkKernelDiagMem (tc + 72#64) dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn ⋆ R1) m)
+    (hm2 : (cell64 (tc + 80#64) d1 ⋆ cell64 (tc + 88#64) d2 ⋆ cell64 (tc + 96#64) dn ⋆ R2) m) :
+    dyn.d1 = d1 ∧ dyn.d2 = d2 ∧ dyn.dn = dn := by
+  unfold lkKernelDiagMem at hm1
+  have e80 : tc + 72#64 + 8#64 = tc + 80#64 := by rw [BitVec.add_assoc]; rfl
+  have e88 : tc + 72#64 + 16#64 = tc + 88#64 := by rw [BitVec.add_assoc]; rfl
+  have e96 : tc + 72#64 + 24#64 = tc + 96#64 := by rw [BitVec.add_assoc]; rfl
+  rw [e80, e88, e96] at hm1
+  exact ⟨
+    sfCell64_agree (by fperm hm1) (by fperm hm2),
+    sfCell64_agree (by fperm hm1) (by fperm hm2),
+    sfCell64_agree (by fperm hm1) (by fperm hm2)⟩
+
+public section
+
+/-- **`lctx`-Aware `lk_sf_free_tc` over `LkTwoZoneExtInv`**: generalizes
+`sfCb_free_tc_twoZoneExt_safeDiag` from hardcoded `lh = 1#64` to ARBITRARY `lh : BitVec 64`
+under `SfDiagCleanupStep H H_clean [d1, d2, dn, lh]` (handling BOTH empty `lh = 1#64` AND
+non-empty shared `lh ∈ H` whose RC was incremented by `lk_sf_alloc_tc`!). -/
+theorem sfIndSnap_free_tc_twoZoneExt_lctx {rt pool st tc lh ln : BitVec 64} {ds er : BitVec 32}
+    {lps rd mrd fl : BitVec 64} {err pad : BitVec 32} {d1 d2 dn hooks nms : BitVec 64}
+    {cap : Nat} {H H_clean : LkHeapMap} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post []} {X : XPost}
+    (htc : tc ≠ 0#64) (h120 : 120 ≤ cap) (hfit : cap ≤ 2 ^ 64)
+    (hext : ext tc = some cap)
+    (hExtFr : LkExtFramed (ext.erase tc) (cell64 st rt ⋆ F))
+    (hSafe : SfDiagCleanupStep H H_clean [d1, d2, dn, lh])
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+      lkTypeCheckerMem tc st lh ln pool ds er lps rd mrd fl err pad d1 d2 dn hooks nms ⋆
+      region (tc + 120#64) (cap - 120) ⋆ cell64 st rt ⋆ F) m)
+    (hQ : ∀ m', H ⊆_heap H_clean →
+      (LkTwoZoneExtInv rt H_clean LkPersistMap.empty (ext.erase tc) ⋆ cell64 st rt ⋆ F) m' →
+      Q () m') :
+    sfCbFreeTcSpec (tc, ()) m Q X := by
+  dsimp only [sfCbFreeTcSpec, lkSfFreeTcSpec, lkCps]
+  rw [ite_eq_right htc]
+  refine ⟨st, rt, _, by unfold lkTypeCheckerMem at hm; fperm hm, ?_⟩
+  dsimp only [lkTcDestroySpec, lkTcClearErrSpec]
+  refine ⟨st, rt, err, pad, d1, d2, dn, _, by unfold lkTypeCheckerMem at hm; fperm hm,
+    fun m1 hm1 => ?_⟩
+  let Rest : Mem 64 → Prop :=
+    cell64 tc st ⋆ cell64 st rt ⋆ lkLocalCtxMem (tc + 8#64) lh ln pool ⋆
+    cell (t := i32) (tc + 32#64) ds ⋆ cell (t := i32) (tc + 36#64) er ⋆
+    cell64 (tc + 40#64) lps ⋆ cell64 (tc + 48#64) rd ⋆ cell64 (tc + 56#64) mrd ⋆
+    cell64 (tc + 64#64) fl ⋆ lkKernelDiagMem (tc + 72#64) 0#32 pad 0#64 0#64 0#64 ⋆
+    cell64 (tc + 104#64) hooks ⋆ cell64 (tc + 112#64) nms ⋆
+    region (tc + 120#64) (cap - 120) ⋆ F
+  refine sfIndSnap_dec_opt_step (F := Rest) hSafe (by dsimp only [Rest]; fperm hm1)
+    fun H1 m2 hLe1 hCh1 hm2 => ?_
+  refine sfIndSnap_dec_opt_step (F := Rest) hCh1 hm2 fun H2 m3 hLe2 hCh2 hm3 => ?_
+  refine sfIndSnap_dec_opt_step (F := Rest) hCh2 hm3 fun H3 m4 hLe3 hCh3 hm4 => ?_
+  dsimp only [Rest] at hm4
+  refine ⟨st, rt, _, by fperm hm4, ?_⟩
+  dsimp only [lkLctxDestroySpec]
+  refine ⟨lh, ln, pool, _, by fperm hm4, fun m5 hm5 => ?_⟩
+  let Rest5 : Mem 64 → Prop :=
+    cell64 tc st ⋆ cell64 st rt ⋆ lkLocalCtxMem (tc + 8#64) 1#64 0#64 pool ⋆
+    cell (t := i32) (tc + 32#64) ds ⋆ cell (t := i32) (tc + 36#64) er ⋆
+    cell64 (tc + 40#64) lps ⋆ cell64 (tc + 48#64) rd ⋆ cell64 (tc + 56#64) mrd ⋆
+    cell64 (tc + 64#64) fl ⋆ lkKernelDiagMem (tc + 72#64) 0#32 pad 0#64 0#64 0#64 ⋆
+    cell64 (tc + 104#64) hooks ⋆ cell64 (tc + 112#64) nms ⋆
+    region (tc + 120#64) (cap - 120) ⋆ F
+  refine sfIndSnap_dec_core_step (F := Rest5) hCh3 (by dsimp only [Rest5]; fperm hm5)
+    fun H4 m5b hLe4 hCh4 hm5b => ?_
+  cases hCh4
+  dsimp only [Rest5] at hm5b
+  refine ⟨lps, hooks, _, by fperm hm5b, fun m6 hm6 => ?_⟩
+  have htc6 : (lkTypeCheckerMem tc st 1#64 0#64 pool ds er 0#64 rd mrd fl 0#32 pad
+      0#64 0#64 0#64 0#64 nms ⋆
+      (LkTwoZoneExtInv rt H_clean LkPersistMap.empty ext ⋆ region (tc + 120#64) (cap - 120) ⋆
+       cell64 st rt ⋆ F)) m6 := by unfold lkTypeCheckerMem; fperm hm6
+  have hreg120 := sep_mono (fun _ => lkTypeCheckerMem_to_region120_i) htc6
+  have hregCap : (region tc cap ⋆
+      (LkTwoZoneExtInv rt H_clean LkPersistMap.empty ext ⋆ cell64 st rt ⋆ F)) m6 := by
+    have h0 : ((region tc 120 ⋆ region (tc + 120#64) (cap - 120)) ⋆
+        (LkTwoZoneExtInv rt H_clean LkPersistMap.empty ext ⋆ cell64 st rt ⋆ F)) m6 := by
+      fperm hreg120
+    rw [region_merge_eq (by omega : 120 + (cap - 120) = cap) hfit] at h0; exact h0
+  exact lkTwoZoneExt_free_buf htc (by omega) hext hExtFr (by fperm hregCap) fun m7 hm7 =>
+    hQ m7 (hLe1.trans (hLe2.trans (hLe3.trans hLe4))) (by fperm hm7)
+
+/-- **`lctx`-Aware Post-Call `SfAssemblyInvLp0Diag` Teardown
+(`sfIndSnap_teardown_invLp0_ind_lctx`)**: generalizes `sfIndSnap_teardown_invLp0_ind_u64` to
+ARBITRARY local context `Δ : VLCtx` and pinned head `Fr.headPin = some lh` (supporting BOTH empty
+`lh = 1#64` AND live shared `lh ∈ H` via `SfDiagCleanupStep H_clean H_out [lh]`!) for ALL `6/6`
+`LkIndTcOps` callbacks! -/
+theorem sfIndSnap_teardown_invLp0_ind_lctx {InBound bud env oc lkenv v okV}
+    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H H_clean H_out Fr Δ lps k m}
+    {tcCap : Nat} {A_base : AllocMap} {F_base : Mem 64 → Prop}
+    {ctx mrd fuel lh r : BitVec 64} {oldLe pad : BitVec 32} {Q : Post [i64]}
+    (htc0 : cfg.base.tc ≠ 0#64) (h120 : 120 ≤ tcCap) (hfit : tcCap ≤ 2 ^ 64)
+    (hFrA : Fr.tcFr.allocs = A_base.insert cfg.base.tc tcCap)
+    (hFrM : Fr.tcFr.mem = (region (cfg.base.tc + 120#64) (tcCap - 120) ⋆
+      lkSfCtxMem ctx cfg.base.st cfg.base.hooks mrd fuel oldLe pad ⋆ F_base))
+    (hFrPin : Fr.headPin = some lh)
+    (hAbaseNone : A_base cfg.base.tc = none)
+    (hFrBase : LkExtFramed A_base F_base)
+    (hLctxDrop : SfDiagCleanupStep H_clean H_out [lh])
+    (hm : SfAssemblyInvLp0Diag cfg Ψ H H_clean Fr Δ lps k m)
+    (hQ : ∀ (leW : BitVec 32) (cs : SfTcCaches) (R_pin : BitVec 64 → Nat)
+        (ngPfx ngIdx : BitVec 64) (R_ext : BitVec 64 → Nat) (m4 : Mem 64),
+      LkHeapWf H → LkHeapNoDanglingH H → (∀ p o, H p = some o → LkObjCsSzWf o) →
+      LkRcInv H (fun p => (sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p) +
+        rcFull cfg.R_env R_ext p) →
+      (LkTwoZoneExtInv cfg.base.rt H_out LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
+       cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+       cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+       lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆ cs.mem cfg.base.st ⋆
+       cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+       lkEnvLiveMemVerCov H_out cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+       SfUnifiedHooksMem cfg Ψ ⋆
+       lkSfCtxMem ctx cfg.base.st cfg.base.hooks mrd fuel leW pad ⋆ F_base) m4 →
+      Q (r, ()) m4) :
+    lkSfIndPostU64Spec sfCbFreeTcSpec ctx cfg.base.tc r m Q := by
+  obtain ⟨⟨lp0, R0, hm0, hR0Inv⟩, d1, d2, dn, Rdiag, hmDiag, hSafe⟩ := hm
+  obtain ⟨mR0, m_lp, hm0Eq, _, hm_lpEq, hm_lp⟩ := swap_cell64_exists_i (v1 := lp0) hm0
+  rcases hR0Inv m_lp hm_lp with
+    ⟨fv, R_ext, ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisj, hwf, hnd, _, _,
+    _, hcs0, hrc, hRlive, hcsWf, _, _, _, _, _, _, _, _, hmem_lp⟩, _, hPin⟩
+  have hhdEq : dyn.head = lh := by
+    obtain ⟨Rp, hRp⟩ := hPin lh hFrPin
+    exact sfCell64_agree (by unfold lkTypeCheckerMem lkLocalCtxMem at hmem_lp; fperm hmem_lp) hRp
+  have hlpEq : dyn.lpP = lp0 :=
+    sfCell64_agree (by unfold lkTypeCheckerMem at hmem_lp; fperm hmem_lp) hm_lpEq
+  subst hlpEq
+  let TcNoLp : Mem 64 → Prop :=
+    LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty (allocMapUnion cs.bufLive Fr.tcFr.allocs) ⋆
+    cell64 cfg.base.tc cfg.base.st ⋆
+    lkLocalCtxMem (cfg.base.tc + 8#64) dyn.head dyn.numIdx cfg.base.pool ⋆
+    cell (t := i32) (cfg.base.tc + 32#64) cfg.base.defSafety ⋆
+    cell (t := i32) (cfg.base.tc + 36#64) dyn.er ⋆
+    cell64 (cfg.base.tc + 48#64) dyn.recD ⋆ cell64 (cfg.base.tc + 56#64) dyn.maxRecD ⋆
+    cell64 (cfg.base.tc + 64#64) dyn.fl ⋆
+    lkKernelDiagMem (cfg.base.tc + 72#64) dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn ⋆
+    cell64 (cfg.base.tc + 104#64) cfg.base.hooks ⋆ cell64 (cfg.base.tc + 112#64) cfg.base.natMax ⋆
+    cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+    cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+    lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆ cs.mem cfg.base.st ⋆
+    cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+    lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+    SfUnifiedHooksMem cfg Ψ ⋆ Fr.tcFr.mem
+  have hm_0 : (LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty
+      (allocMapUnion cs.bufLive Fr.tcFr.allocs) ⋆
+      lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
+        cfg.base.defSafety dyn.er 0#64 dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
+        dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
+      cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+      cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+      lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆ cs.mem cfg.base.st ⋆
+      cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+      lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+      SfUnifiedHooksMem cfg Ψ ⋆ Fr.tcFr.mem) m := by
+    have hTcLp : (cell64 (cfg.base.tc + 40#64) dyn.lpP ⋆ TcNoLp) m_lp := by
+      unfold lkTypeCheckerMem at hmem_lp; dsimp only [TcNoLp]; fperm hmem_lp
+    have h0 := swap_cell64_back_i hm0Eq hm_lpEq hTcLp
+    dsimp only [TcNoLp] at h0; unfold lkTypeCheckerMem; fperm h0
+  obtain ⟨hde1, hde2, hden⟩ := sfIndSnap_teardown_diag_eq
+    (by unfold lkTypeCheckerMem at hm_0; fperm hm_0) hmDiag
+  have hSafe4 : SfDiagCleanupStep H H_out [dyn.d1, dyn.d2, dyn.dn, lh] := by
+    unfold SfDiagDropSafe at hSafe
+    rw [← hde1, ← hde2, ← hden] at hSafe
+    exact sfDiagCleanupStep_append hSafe hLctxDrop
+  dsimp only [lkSfIndPostU64Spec, lkCps]
+  refine ⟨dyn.err, _, by unfold lkTypeCheckerMem lkKernelDiagMem at hm_0; fperm hm_0, ?_⟩
+  have hm_0' := hm_0
+  rw [hFrA, hFrM] at hm_0'
+  have hcsTcNone : cs.bufLive cfg.base.tc = none := by
+    rcases hdisj cfg.base.tc with h | h
+    · exact h
+    · rw [hFrA, AllocMap.insert_self] at h; cases h
+  have hExtSome : allocMapUnion cs.bufLive (A_base.insert cfg.base.tc tcCap) cfg.base.tc =
+      some tcCap := by
+    simp [allocMapUnion, hcsTcNone, AllocMap.insert_self]
+  have hEraseEq : (allocMapUnion cs.bufLive (A_base.insert cfg.base.tc tcCap)).erase cfg.base.tc =
+      allocMapUnion cs.bufLive A_base := by
+    funext p
+    by_cases hp : p = cfg.base.tc
+    · subst p; simp [AllocMap.erase, allocMapUnion, hcsTcNone, hAbaseNone]
+    · simp [AllocMap.erase, allocMapUnion, AllocMap.insert, hp]
+  have hFrUnion := sfCb_lkExtFramed_union (sfUnifiedCachesWf_extFramed (st := cfg.base.st) hcsWf)
+    hFrBase
+  have doFree : ∀ (leW : BitVec 32) (m3 : Mem 64),
+      (LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty
+        (allocMapUnion cs.bufLive (A_base.insert cfg.base.tc tcCap)) ⋆
+       lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
+         cfg.base.defSafety dyn.er 0#64 dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
+         dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax ⋆
+       cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+       cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+       lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆ cs.mem cfg.base.st ⋆
+       cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+       lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+       SfUnifiedHooksMem cfg Ψ ⋆ region (cfg.base.tc + 120#64) (tcCap - 120) ⋆
+       lkSfCtxMem ctx cfg.base.st cfg.base.hooks mrd fuel leW pad ⋆ F_base) m3 →
+      sfCbFreeTcSpec (cfg.base.tc, ()) m3 (fun () m4 => Q (r, ()) m4) (fun _ _ _ _ => False) := by
+    intro leW m3 hm3
+    let Frest : Mem 64 → Prop :=
+      cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆ cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+      lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆ cs.mem cfg.base.st ⋆
+      cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+      lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+      SfUnifiedHooksMem cfg Ψ ⋆
+      lkSfCtxMem ctx cfg.base.st cfg.base.hooks mrd fuel leW pad ⋆ F_base
+    refine sfIndSnap_free_tc_twoZoneExt_lctx (rt := cfg.base.rt) (st := cfg.base.st) (lh := lh)
+      (F := Frest) (X := fun _ _ _ _ => False) htc0 h120 hfit hExtSome
+      (by
+        rw [hEraseEq]
+        intro q c hq mF hmF
+        exact sep_mem_of_left (by
+          dsimp only [Frest] at hmF
+          fperm hmF :
+            ((cs.mem cfg.base.st ⋆ F_base) ⋆
+             (cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool ⋆
+              cell64 (cfg.base.st + 16#64) cfg.base.envP ⋆
+              lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx ⋆
+              cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer) ⋆
+              lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆
+              SfUnifiedHooksMem cfg Ψ ⋆
+              lkSfCtxMem ctx cfg.base.st cfg.base.hooks mrd fuel leW pad)) mF)
+          (hFrUnion q c hq))
+      hSafe4 (by rw [hhdEq] at hm3; dsimp only [Frest]; fperm hm3) fun m4 hLeOut hm4 => ?_
+    rw [hEraseEq] at hm4
+    have hEnvLift := sep_mono
+      (fun _ hx => lkEnvLiveMemVerCov_mono_on hnd
+        (fun p hp => hRlive p (by dsimp only [rcSupp, rcFull] at hp ⊢; omega)) hLeOut.to_on hx)
+      (by dsimp only [Frest] at hm4; fperm hm4 :
+        (lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkenv ⋆ _) m4)
+    exact hQ leW cs R_pin ngPfx ngIdx R_ext m4 hwf hnd hcs0 hrc (by fperm hEnvLift)
+  by_cases hte0 : dyn.err ≠ 0#32
+  · rw [ite_eq_left hte0]
+    refine ⟨oldLe, _, by unfold lkSfCtxMem at hm_0'; fperm hm_0', ?_⟩
+    by_cases hupd : lkSfTcErrToAdErr dyn.err = 15#32 ∨ oldLe = 0#32
+    · rw [ite_eq_left hupd]
+      exact fun m3 hm3 => doFree (lkSfTcErrToAdErr dyn.err) m3 (by unfold lkSfCtxMem; fperm hm3)
+    · rw [ite_eq_right hupd]
+      exact doFree oldLe m (by fperm hm_0')
+  · rw [ite_eq_right hte0]
+    exact doFree oldLe m (by fperm hm_0')
+
 /-- Post-call `SfAssemblyInvLp0Diag` teardown bundle for all `5` `i64`-returning `SF-3b` inductive
-callbacks (`lk_sf_ind_{whnf,infer,check,ensure_sort,ensure_type}`): exact `Post [i64]` sibling of
-`UnivCbBridgeWpOps.sfCb_teardown_invLp0_ind_u32`! -/
+callbacks (`lk_sf_ind_{whnf,infer,check,ensure_sort,ensure_type}`) on empty `Δ = .empty`: exact
+`Post [i64]` sibling of `UnivCbBridgeWpOps.sfCb_teardown_invLp0_ind_u32`! -/
 theorem sfIndSnap_teardown_invLp0_ind_u64 {InBound bud env oc lkenv v okV}
     {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H H_clean Fr lps k m}
     {tcCap : Nat} {A_base : AllocMap} {F_base : Mem 64 → Prop}
@@ -1023,44 +1699,90 @@ structure SfIndLp0ReadOnlyTransfer {InBound bud env oc lkenv v okV}
             lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
             HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' (.sort u'))) X
 
+/-- Shared `LkTwoZoneExtInv` + `sfOptLctxMem` + `LkTcState` + `LkSfCtx` spatial state used across
+all `6/6` compiled `lk_sf_ind_*` callbacks (both `lctx = 0#64` AND non-null `&m_s.lctx ≠ 0#64`!).
+-/
+@[expose] def sfIndCbStateMem (rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64)
+    (le pad : BitVec 32) (R_env : BitVec 64 → Nat) (lkenv : LkEnv) (H : LkHeapMap)
+    (A_base : AllocMap) (cs : SfTcCaches) (ngP ngI : BitVec 64)
+    (HooksMem F_base : Mem 64 → Prop) : Mem 64 → Prop :=
+  LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
+  sfOptLctxMem lctx pool lh ln ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+  cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+  lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
+  cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+  lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base
+
+/-- Shared post-`lk_sf_alloc_tc` entry invariant lifting dynamic `tc` (`120` B + `lh, ln`) into
+`SfAssemblyInvLp0Diag` with `Fr.headPin = some lh` over arbitrary `Δ : VLCtx`! -/
+@[expose] def SfIndCbEnterLctx (InBound : Nat → Prop) (bud : VBudget) (env : Spec.VEnv)
+    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv) (v : Nat → Nat)
+    (okV : List LkName → Prop) (Ψ : CodeSpecEnv)
+    (rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64)
+    (le pad safety : BitVec 32) (natMax : BitVec 64) (M : Nat) (R_env : BitVec 64 → Nat)
+    (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64) (H : LkHeapMap) (A_base : AllocMap)
+    (HooksMem F_base : Mem 64 → Prop) (Δ : VLCtx) (lps : List LkName)
+    (cs0 : SfTcCaches) (ngPfx0 ngIdx0 : BitVec 64) : Prop :=
+  ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
+      (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
+      (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
+    (LkTwoZoneExtInv rt (lkTwoZoneShareStep H lh) LkPersistMap.empty
+       ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
+     lkTypeCheckerMem tc st lh ln pool safety 0#32 0#64 0#64
+       (if mrd = 0#64 then 4096#64 else mrd)
+       (if fuel = 0#64 then 100000000#64 else fuel)
+       0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
+     region (tc + 120#64) (cap - 120) ⋆ sfOptLctxMem lctx pool lh ln ⋆
+     lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+     cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+     lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
+     cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
+     lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv ⋆
+     HooksMem ⋆ F_base) m2 →
+    ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
+      let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
+        { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                    tc8Ne := htc8, rtNe := hrtNe },
+          R_env, envPNe := henv }
+      let Fr : SfAssemblyFrame :=
+        ⟨⟨A_base.insert tc cap,
+          region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+          (sfOptLctxMem lctx pool lh ln ⋆ F_base)⟩,
+         some lh⟩
+      SfAssemblyInvLp0Diag cfg Ψ (lkTwoZoneShareStep H lh) (lkTwoZoneShareStep H lh) Fr Δ lps k m2
+
 end
 
-/-- Shared dynamic-`tc` alloc-dispatch-teardown wrapper for all `5` `i64`-returning `lk_sf_ind_*`
-callbacks (`whnf`, `infer`, `check`, `ensure_sort`, `ensure_type`). -/
+private theorem sfAssemblyInvLp0Diag_wf_cl {InBound bud env oc lkenv v okV}
+    {cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV} {Ψ H H_clean Fr Δ lps k m}
+    (hm : SfAssemblyInvLp0Diag cfg Ψ H H_clean Fr Δ lps k m) :
+    LkHeapWf H_clean ∧ LkHeapNoDanglingH H_clean := by
+  obtain ⟨⟨lp0, R0, hm0, hR0Inv⟩, d1, d2, dn, Rdiag, hmDiag, hSafe⟩ := hm
+  obtain ⟨mR0, m_lp, _, _, _, hm_lp⟩ := swap_cell64_exists_i (v1 := lp0) hm0
+  rcases hR0Inv m_lp hm_lp with
+    ⟨_, _, ⟨_, _, _, _, _, _, _, hwf, hnd, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _⟩
+  exact ⟨sfDiagCleanupStep_wf hSafe hwf, sfDiagCleanupStep_noDangling hSafe hnd⟩
+
+/-- Shared `lctx`-aware dynamic-`tc` alloc-dispatch-teardown wrapper for all `5` `i64`-returning
+`lk_sf_ind_*` callbacks (`whnf`, `infer`, `check`, `ensure_sort`, `ensure_type`): supports BOTH
+`lctx = 0#64` AND real compiled non-null `&m_s.lctx ≠ 0#64` with arbitrary `Δ : VLCtx`! -/
 private theorem sfIndSnap_run_u64_cb {InBound bud env oc lkenv v okV Ψ}
-    {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
-    {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
+    {rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64}
+    {le pad safety : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
     {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
-    {HooksMem F_base : Mem 64 → Prop} {lps : List LkName}
+    {HooksMem F_base : Mem 64 → Prop} {Δ : VLCtx} {lps : List LkName}
     {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64}
     {Ppost : BitVec 64 → LkHeapMap → Prop}
     {S_op : Spec [i64, i64] [i64]} {arg : BitVec 64} {Q : Post [i64]}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
     (hFrBase : LkExtFramed A_base F_base) (hOpM : SpecMono S_op)
-    (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
-        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
-       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
-         (if mrd = 0#64 then 4096#64 else mrd)
-         (if fuel = 0#64 then 100000000#64 else fuel)
-         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
-       region (tc + 120#64) (cap - 120) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
-      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
-        let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
-          { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                      tc8Ne := htc8, rtNe := hrtNe },
-            R_env, envPNe := henv }
-        let Fr : SfAssemblyFrame :=
-          ⟨⟨A_base.insert tc cap,
-            region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-           none⟩
-        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hfp : LiveFootprint (lkTwoZoneShareStep H lh) S)
+    (hlhSafe : lh = 0#64 ∨ isTaggedScalar lh = true ∨
+      (S lh ∧ LkHandlesSafe (lkTwoZoneShareStep H lh) S [lh]))
+    (hEnter : SfIndCbEnterLctx InBound bud env oc lkenv v okV Ψ rt pool st envP envVer ctx hooks
+      mrd fuel lctx lh ln le pad safety natMax M R_env henv hrtNe H A_base HooksMem F_base Δ lps
+      cs0 ngPfx0 ngIdx0)
     (hOp : ∀ (tc : BitVec 64) (cap : Nat) (htc8 : tc + 8#64 ≠ 0#64) (k : Nat) (m1 : Mem 64),
       let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
         { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
@@ -1068,58 +1790,54 @@ private theorem sfIndSnap_run_u64_cb {InBound bud env oc lkenv v okV Ψ}
           R_env, envPNe := henv }
       let Fr : SfAssemblyFrame :=
         ⟨⟨A_base.insert tc cap,
-          region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-         none⟩
-      SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m1 →
+          region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+          (sfOptLctxMem lctx pool lh ln ⋆ F_base)⟩,
+         some lh⟩
+      SfAssemblyInvLp0Diag cfg Ψ (lkTwoZoneShareStep H lh) (lkTwoZoneShareStep H lh) Fr Δ lps k m1 →
       S_op (tc, arg, ()) m1
-        (fun (r, ()) m2 => ∃ H' H_cl, BorrowStepH S H H_cl ∧
-          SfAssemblyInvLp0Diag cfg Ψ H' H_cl Fr .empty lps k m2 ∧
+        (fun (r, ()) m2 => ∃ H' H_cl, BorrowStepH S (lkTwoZoneShareStep H lh) H_cl ∧
+          SfAssemblyInvLp0Diag cfg Ψ H' H_cl Fr Δ lps k m2 ∧
           (r ≠ 0#64 → Ppost r H_cl)) (fun _ _ _ _ => False))
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-      lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-      cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
+    (hm : sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln le pad
+      R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m)
+    (hEnvLiftInc : ∀ mE, lkEnvLiveMemVerCov H R_env envP envVer lkenv mE →
+      lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv mE)
     (hOomQ : ∀ m2,
-      (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (0#64, ()) m2)
-    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches)
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln 15#32 pad
+        R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m2 → Q (0#64, ()) m2)
+    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H_cl H_out : LkHeapMap) (cs : SfTcCaches)
         (ngP ngI : BitVec 64) (m4 : Mem 64),
-      BorrowStepH S H H' → (r ≠ 0#64 → Ppost r H') →
-      (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-         SfUnifiedHooksMem
-           ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                        tc8Ne := htc8, rtNe := hrtNe },
-              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH) ⋆
-       F_base) m4 →
+      BorrowStepH S (lkTwoZoneShareStep H lh) H_cl →
+      SfDiagCleanupStep H_cl H_out [lh] → H_cl ⊆_heap H_out →
+      (r ≠ 0#64 → Ppost r H_cl) →
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln leW pad
+        R_env lkenv H_out A_base cs ngP ngI
+        (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                         tc8Ne := htc8, rtNe := hrtNe },
+               R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
+        F_base m4 →
       Q (r, ()) m4) :
     lkSfIndUnarySpec sfCbAllocTcSpec S_op sfCbFreeTcSpec
-      (ctx, envP, 0#64, safety, arg, ()) m Q (fun _ _ _ _ => False) := by
+      (ctx, envP, lctx, safety, arg, ()) m Q (fun _ _ _ _ => False) := by
   dsimp only [lkSfIndUnarySpec, lkCps]
+  unfold sfIndCbStateMem at hm
   obtain ⟨mRenv, hmVer, hRecEnv⟩ := sep_cell64_read_recover_o (a := envP + 40#64) (v := envVer)
     (by fperm hm : (lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆
       (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
-       cell64 (st + 16#64) envP ⋆ lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
+       sfOptLctxMem lctx pool lh ln ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆
+       cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ HooksMem ⋆ F_base)) m)
     (fun _ h => h.2.1)
-  refine sfCb_alloc_tc_twoZoneExt hctx hst henv (by fperm hmVer) fun tc m1 hres => ?_
+  refine sfIndSnap_alloc_tc_optLctx_twoZoneExt hctx hst henv hlhWf (by fperm hmVer)
+    fun tc m1 hres => ?_
   rcases hres with ⟨rfl, hm1⟩ | ⟨cap, htc0, htcAl, h120, hcapEq, _, _, _, hExtN, _, hm1⟩
   · rw [ite_eq_left rfl, ite_eq_right hctx]
     have hm1' := hRecEnv (by fperm hm1)
     exact ⟨le, _, by unfold lkSfCtxMem at hm1'; fperm hm1',
-      fun m2 hm2 => hOomQ m2 (by unfold lkSfCtxMem; fperm hm2)⟩
+      fun m2 hm2 => hOomQ m2 (by unfold sfIndCbStateMem lkSfCtxMem; fperm hm2)⟩
   · rw [ite_eq_right htc0]
     have hfit : cap ≤ 2 ^ 64 := by rw [hcapEq]; decide
     have hA0 : A_base tc = none := by
@@ -1138,29 +1856,43 @@ private theorem sfIndSnap_run_u64_cb {InBound bud env oc lkenv v okV Ψ}
         have hu : allocMapUnion cs0.bufLive A_base tc = none := hExtN
         simp only [allocMapUnion, hc] at hu; cases hu
     have hm1' := hRecEnv (by fperm hm1)
+    have hm1Inc := sep_mono hEnvLiftInc (by fperm hm1' :
+      (lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ _) m1)
     obtain ⟨htc8, k, hLp0Init⟩ :=
-      hEnter tc cap htc0 htcAl h120 hfit hA0 hCs0Tc m1 (by fperm hm1')
+      hEnter tc cap htc0 htcAl h120 hfit hA0 hCs0Tc m1 (by fperm hm1Inc)
     let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
       { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                   tc8Ne := htc8, rtNe := hrtNe },
         R_env, envPNe := henv }
     let Fr : SfAssemblyFrame :=
       ⟨⟨A_base.insert tc cap,
-        region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-       none⟩
+        region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+        (sfOptLctxMem lctx pool lh ln ⋆ F_base)⟩,
+       some lh⟩
     refine hOpM _ _ _ _ _ _ (hOp tc cap htc8 k m1 hLp0Init)
       fun ⟨r, ⟨⟩⟩ m2 ⟨H', H_cl, hbr, hm2Lp0, hres1⟩ => ?_
-    refine sfIndSnap_teardown_invLp0_ind_u64 (cfg := cfg) (Fr := Fr) (A_base := A_base)
-      (F_base := F_base) (ctx := ctx) (mrd := mrd) (fuel := fuel) (oldLe := le) (pad := pad)
-      htc0 h120 hfit rfl rfl hA0 hFrBase hm2Lp0
-      fun leW cs _ ngP ngI _ m4 _ _ _ _ hm4 => hQ r leW H_cl cs ngP ngI m4 hbr hres1 ?_
+    obtain ⟨hwfCl, hndCl⟩ := sfAssemblyInvLp0Diag_wf_cl hm2Lp0
+    have hlhCl : lh = 0#64 ∨ isTaggedScalar lh = true ∨ (S lh ∧ LkHandlesSafe H_cl S [lh]) := by
+      rcases hlhSafe with rfl | hsc | ⟨hSlh, hSafe⟩
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl hsc)
+      · exact Or.inr (Or.inr ⟨hSlh, hbr.2 S [lh] hfp (fun _ h => h) (by simp [hSlh]) hSafe⟩)
+    obtain ⟨H_out, hLctxDrop⟩ := sfDiagCleanupStep_lctx_of_handlesSafe hwfCl hndCl hlhCl
+    have hFrOpt : LkExtFramed A_base (sfOptLctxMem lctx pool lh ln ⋆ F_base) :=
+      fun q c hq _ hmF => sep_mem_of_left (by fperm hmF : (F_base ⋆ _) _) (hFrBase q c hq)
+    refine sfIndSnap_teardown_invLp0_ind_lctx (cfg := cfg) (Fr := Fr) (A_base := A_base)
+      (F_base := sfOptLctxMem lctx pool lh ln ⋆ F_base) (ctx := ctx) (mrd := mrd) (fuel := fuel)
+      (lh := lh) (oldLe := le) (pad := pad) htc0 h120 hfit rfl rfl rfl hA0 hFrOpt hLctxDrop hm2Lp0
+      fun leW cs _ ngP ngI _ m4 _ _ _ _ hm4 =>
+        hQ r leW H_cl H_out cs ngP ngI m4 hbr hLctxDrop (sfDiagCleanupStep_heapLe hLctxDrop)
+          hres1 ?_
     have hHook : (SfUnifiedHooksMem cfg Ψ ⋆
-        (LkTwoZoneExtInv rt H_cl LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-         lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
+        (LkTwoZoneExtInv rt H_out LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
+         sfOptLctxMem lctx pool lh ln ⋆ lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
          cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
          lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
          cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-         lkEnvLiveMemVerCov H_cl R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
+         lkEnvLiveMemVerCov H_out R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
     have hHook' := sep_mono
       (P' := fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
         SfUnifiedHooksMem
@@ -1168,548 +1900,408 @@ private theorem sfIndSnap_run_u64_cb {InBound bud env oc lkenv v okV Ψ}
                        tc8Ne := htc8, rtNe := hrtNe },
              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
       (fun _ h => ⟨tc, htc8, h⟩) hHook
-    fperm hHook'
+    unfold sfIndCbStateMem; fperm hHook'
 
 public section
 
 /-- **Compiled Callback 1/6 (`lk_sf_ind_whnf`)**: executes literal
-`lk_sf_ind_whnf ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` (`0` mocks!),
-producing `IsDefEqCastB` on `r ≠ 0#64`. -/
+`lk_sf_ind_whnf ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` for arbitrary
+`lctx : BitVec 64` (BOTH `lctx = 0#64` AND real compiled non-null `&m_s.lctx ≠ 0#64`!) and
+arbitrary `Δ : VLCtx`, producing `IsDefEqCastB` on `r ≠ 0#64`. -/
 theorem sfIndSnap_ind_whnf_of_compiled {InBound bud env oc lkenv v okV ro Ψ Γalg}
-    {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
-    {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
+    {rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64}
+    {le pad safety : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
     {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
-    {HooksMem F_base : Mem 64 → Prop} {lps : List LkName} {e : BitVec 64} {e' A : VExpr}
-    {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {HooksMem F_base : Mem 64 → Prop} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64}
+    {e' A : VExpr} {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
-    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps) (hfp : LiveFootprint H S) (hSe : S e)
-    (hde : denVOfHC InBound bud env oc lkenv lps v H .empty e e')
-    (hty : HasTypeCastB InBound bud env oc lps.length v [] e' A)
+    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hfp : LiveFootprint (lkTwoZoneShareStep H lh) S) (hSe : S e)
+    (hlhSafe : lh = 0#64 ∨ isTaggedScalar lh = true ∨
+      (S lh ∧ LkHandlesSafe (lkTwoZoneShareStep H lh) S [lh]))
+    (hde : denVOfHC InBound bud env oc lkenv lps v (lkTwoZoneShareStep H lh) Δ e e')
+    (hty : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A)
+    (hEnvLiftInc : ∀ mE, lkEnvLiveMemVerCov H R_env envP envVer lkenv mE →
+      lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv mE)
     (hLp0 : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
       SfIndLp0ReadOnlyTransfer
         ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
-    (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
-        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
-       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
-         (if mrd = 0#64 then 4096#64 else mrd)
-         (if fuel = 0#64 then 100000000#64 else fuel)
-         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
-       region (tc + 120#64) (cap - 120) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
-      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
-        let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
-          { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                      tc8Ne := htc8, rtNe := hrtNe },
-            R_env, envPNe := henv }
-        let Fr : SfAssemblyFrame :=
-          ⟨⟨A_base.insert tc cap,
-            region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-           none⟩
-        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-      lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-      cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
+    (hEnter : SfIndCbEnterLctx InBound bud env oc lkenv v okV Ψ rt pool st envP envVer ctx hooks
+      mrd fuel lctx lh ln le pad safety natMax M R_env henv hrtNe H A_base HooksMem F_base Δ lps
+      cs0 ngPfx0 ngIdx0)
+    (hm : sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln le pad
+      R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m)
     (hOomQ : ∀ m2,
-      (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (0#64, ()) m2)
-    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches)
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln 15#32 pad
+        R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m2 → Q (0#64, ()) m2)
+    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H_cl H_out : LkHeapMap) (cs : SfTcCaches)
         (ngP ngI : BitVec 64) (m4 : Mem 64),
-      BorrowStepH S H H' →
-      (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-        ∃ r', denVOfHC InBound bud env oc lkenv lps v H' .empty r r' ∧
-          IsDefEqCastB InBound bud env oc lps.length v [] e' r' A) →
-      (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-         SfUnifiedHooksMem
-           ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                        tc8Ne := htc8, rtNe := hrtNe },
-              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH) ⋆
-       F_base) m4 →
+      BorrowStepH S (lkTwoZoneShareStep H lh) H_cl →
+      SfDiagCleanupStep H_cl H_out [lh] → H_cl ⊆_heap H_out →
+      (r ≠ 0#64 → FreshOwnedH (lkTwoZoneShareStep H lh) H_cl S r ∧
+        ∃ r', denVOfHC InBound bud env oc lkenv lps v H_cl Δ r r' ∧
+          IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' A) →
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln leW pad
+        R_env lkenv H_out A_base cs ngP ngI
+        (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                         tc8Ne := htc8, rtNe := hrtNe },
+               R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
+        F_base m4 →
       Q (r, ()) m4) :
     sfIndCbEnv ro Ψ Γalg "lk_sf_ind_whnf" [i64, i64, i64, i32, i64] [i64]
-      (ctx, envP, 0#64, safety, e, ()) m Q X := by
+      (ctx, envP, lctx, safety, e, ()) m Q X := by
   apply (sfIndCbEnv_has_all_6_ind_callbacks ro Ψ Γalg).2.1
-  exact sfIndSnap_run_u64_cb (S := S)
-    (Ppost := fun r H' => FreshOwnedH H H' S r ∧
-      ∃ r', denVOfHC InBound bud env oc lkenv lps v H' .empty r r' ∧
-        IsDefEqCastB InBound bud env oc lps.length v [] e' r' A)
-    hctx hst henv hrtNe hFrBase (sfAsmCallSpec_whnf_mono Ψ Γalg)
+  exact sfIndSnap_run_u64_cb (S := S) (Δ := Δ)
+    (Ppost := fun r H' => FreshOwnedH (lkTwoZoneShareStep H lh) H' S r ∧
+      ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ r r' ∧
+        IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' A)
+    hctx hst henv hrtNe hFrBase (sfAsmCallSpec_whnf_mono Ψ Γalg) hlhWf hfp hlhSafe
     hEnter (fun tc _ htc8 _ _ hLp0Init =>
-      (hLp0 tc htc8).whnf_lp0 (X := fun _ _ _ _ => False) hv hLp0Init hfp hSe hde hty) hm hOomQ hQ
+      (hLp0 tc htc8).whnf_lp0 (X := fun _ _ _ _ => False) hv hLp0Init hfp hSe hde hty)
+    hm hEnvLiftInc hOomQ hQ
 
 /-- **Compiled Callback 2/6 (`lk_sf_ind_infer`)**: executes literal
-`lk_sf_ind_infer ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` (`0` mocks!),
-producing `TcInferPostCastB` on `r ≠ 0#64`. -/
+`lk_sf_ind_infer ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` for arbitrary
+`lctx : BitVec 64` (BOTH `lctx = 0#64` AND real compiled non-null `&m_s.lctx ≠ 0#64`!) and
+arbitrary `Δ : VLCtx`, producing `TcInferPostCastB` on `r ≠ 0#64`. -/
 theorem sfIndSnap_ind_infer_of_compiled {InBound bud env oc lkenv v okV ro Ψ Γalg}
-    {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
-    {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
+    {rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64}
+    {le pad safety : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
     {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
-    {HooksMem F_base : Mem 64 → Prop} {lps : List LkName} {e : BitVec 64} {eE : LkExpr}
-    {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {HooksMem F_base : Mem 64 → Prop} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64}
+    {eE : LkExpr} {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
-    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps) (hfp : LiveFootprint H S) (hSe : S e)
-    (hd : LiveExprIn H e eE) (hlc : UnivTcFullCicBase.lkExprLC eE)
-    (hpre : TcInferPreCastB InBound bud env oc lkenv lps v .empty true eE)
+    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hfp : LiveFootprint (lkTwoZoneShareStep H lh) S) (hSe : S e)
+    (hlhSafe : lh = 0#64 ∨ isTaggedScalar lh = true ∨
+      (S lh ∧ LkHandlesSafe (lkTwoZoneShareStep H lh) S [lh]))
+    (hd : LiveExprIn (lkTwoZoneShareStep H lh) e eE) (hlc : UnivTcFullCicBase.lkExprLC eE)
+    (hpre : TcInferPreCastB InBound bud env oc lkenv lps v Δ true eE)
+    (hEnvLiftInc : ∀ mE, lkEnvLiveMemVerCov H R_env envP envVer lkenv mE →
+      lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv mE)
     (hLp0 : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
       SfIndLp0ReadOnlyTransfer
         ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
-    (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
-        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
-       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
-         (if mrd = 0#64 then 4096#64 else mrd)
-         (if fuel = 0#64 then 100000000#64 else fuel)
-         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
-       region (tc + 120#64) (cap - 120) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
-      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
-        let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
-          { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                      tc8Ne := htc8, rtNe := hrtNe },
-            R_env, envPNe := henv }
-        let Fr : SfAssemblyFrame :=
-          ⟨⟨A_base.insert tc cap,
-            region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-           none⟩
-        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-      lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-      cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
+    (hEnter : SfIndCbEnterLctx InBound bud env oc lkenv v okV Ψ rt pool st envP envVer ctx hooks
+      mrd fuel lctx lh ln le pad safety natMax M R_env henv hrtNe H A_base HooksMem F_base Δ lps
+      cs0 ngPfx0 ngIdx0)
+    (hm : sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln le pad
+      R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m)
     (hOomQ : ∀ m2,
-      (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (0#64, ()) m2)
-    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches)
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln 15#32 pad
+        R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m2 → Q (0#64, ()) m2)
+    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H_cl H_out : LkHeapMap) (cs : SfTcCaches)
         (ngP ngI : BitVec 64) (m4 : Mem 64),
-      BorrowStepH S H H' →
-      (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-        TcInferPostCastB InBound bud env oc lkenv lps v H' .empty eE r) →
-      (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-         SfUnifiedHooksMem
-           ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                        tc8Ne := htc8, rtNe := hrtNe },
-              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH) ⋆
-       F_base) m4 →
+      BorrowStepH S (lkTwoZoneShareStep H lh) H_cl →
+      SfDiagCleanupStep H_cl H_out [lh] → H_cl ⊆_heap H_out →
+      (r ≠ 0#64 → FreshOwnedH (lkTwoZoneShareStep H lh) H_cl S r ∧
+        TcInferPostCastB InBound bud env oc lkenv lps v H_cl Δ eE r) →
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln leW pad
+        R_env lkenv H_out A_base cs ngP ngI
+        (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                         tc8Ne := htc8, rtNe := hrtNe },
+               R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
+        F_base m4 →
       Q (r, ()) m4) :
     sfIndCbEnv ro Ψ Γalg "lk_sf_ind_infer" [i64, i64, i64, i32, i64] [i64]
-      (ctx, envP, 0#64, safety, e, ()) m Q X := by
+      (ctx, envP, lctx, safety, e, ()) m Q X := by
   apply (sfIndCbEnv_has_all_6_ind_callbacks ro Ψ Γalg).2.2.1
-  exact sfIndSnap_run_u64_cb (S := S)
-    (Ppost := fun r H' => FreshOwnedH H H' S r ∧
-      TcInferPostCastB InBound bud env oc lkenv lps v H' .empty eE r)
-    hctx hst henv hrtNe hFrBase (sfAsmCallSpec_infer_mono Ψ Γalg)
+  exact sfIndSnap_run_u64_cb (S := S) (Δ := Δ)
+    (Ppost := fun r H' => FreshOwnedH (lkTwoZoneShareStep H lh) H' S r ∧
+      TcInferPostCastB InBound bud env oc lkenv lps v H' Δ eE r)
+    hctx hst henv hrtNe hFrBase (sfAsmCallSpec_infer_mono Ψ Γalg) hlhWf hfp hlhSafe
     hEnter (fun tc _ htc8 _ _ hLp0Init =>
       (hLp0 tc htc8).infer_lp0 (X := fun _ _ _ _ => False) hv hLp0Init hfp hSe hd hlc hpre)
-    hm hOomQ hQ
+    hm hEnvLiftInc hOomQ hQ
 
 /-- **Compiled Callback 3/6 (`lk_sf_ind_check`)**: executes literal
-`lk_sf_ind_check ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` (`0` mocks!),
-producing `TcInferPostCastB` on `r ≠ 0#64`. -/
+`lk_sf_ind_check ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` for arbitrary
+`lctx : BitVec 64` (BOTH `lctx = 0#64` AND real compiled non-null `&m_s.lctx ≠ 0#64`!) and
+arbitrary `Δ : VLCtx`, producing `TcInferPostCastB` on `r ≠ 0#64`. -/
 theorem sfIndSnap_ind_check_of_compiled {InBound bud env oc lkenv v okV ro Ψ Γalg}
-    {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
-    {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
+    {rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64}
+    {le pad safety : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
     {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
-    {HooksMem F_base : Mem 64 → Prop} {lps : List LkName} {e lp : BitVec 64} {eE : LkExpr}
-    {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {HooksMem F_base : Mem 64 → Prop} {Δ : VLCtx} {lps : List LkName} {e lp : BitVec 64}
+    {eE : LkExpr} {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
-    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps) (hfp : LiveFootprint H S) (hSe : S e)
-    (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps)
+    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hfp : LiveFootprint (lkTwoZoneShareStep H lh) S) (hSe : S e)
+    (hlhSafe : lh = 0#64 ∨ isTaggedScalar lh = true ∨
+      (S lh ∧ LkHandlesSafe (lkTwoZoneShareStep H lh) S [lh]))
+    (hd : LiveExprIn (lkTwoZoneShareStep H lh) e eE)
+    (hdlp : LiveLpsIn (lkTwoZoneShareStep H lh) lp lps)
     (hLvlB : LkExprLevelsBound InBound bud env lps v eE)
+    (hEnvLiftInc : ∀ mE, lkEnvLiveMemVerCov H R_env envP envVer lkenv mE →
+      lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv mE)
     (hLp0 : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
       SfIndLp0ReadOnlyTransfer
         ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
-    (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
-        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
-       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
-         (if mrd = 0#64 then 4096#64 else mrd)
-         (if fuel = 0#64 then 100000000#64 else fuel)
-         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
-       region (tc + 120#64) (cap - 120) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
-      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
-        let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
-          { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                      tc8Ne := htc8, rtNe := hrtNe },
-            R_env, envPNe := henv }
-        let Fr : SfAssemblyFrame :=
-          ⟨⟨A_base.insert tc cap,
-            region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-           none⟩
-        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-      lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-      cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
+    (hEnter : SfIndCbEnterLctx InBound bud env oc lkenv v okV Ψ rt pool st envP envVer ctx hooks
+      mrd fuel lctx lh ln le pad safety natMax M R_env henv hrtNe H A_base HooksMem F_base Δ lps
+      cs0 ngPfx0 ngIdx0)
+    (hm : sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln le pad
+      R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m)
     (hOomQ : ∀ m2,
-      (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (0#64, ()) m2)
-    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches)
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln 15#32 pad
+        R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m2 → Q (0#64, ()) m2)
+    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H_cl H_out : LkHeapMap) (cs : SfTcCaches)
         (ngP ngI : BitVec 64) (m4 : Mem 64),
-      BorrowStepH S H H' →
-      (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-        TcInferPostCastB InBound bud env oc lkenv lps v H' .empty eE r) →
-      (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-         SfUnifiedHooksMem
-           ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                        tc8Ne := htc8, rtNe := hrtNe },
-              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH) ⋆
-       F_base) m4 →
+      BorrowStepH S (lkTwoZoneShareStep H lh) H_cl →
+      SfDiagCleanupStep H_cl H_out [lh] → H_cl ⊆_heap H_out →
+      (r ≠ 0#64 → FreshOwnedH (lkTwoZoneShareStep H lh) H_cl S r ∧
+        TcInferPostCastB InBound bud env oc lkenv lps v H_cl Δ eE r) →
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln leW pad
+        R_env lkenv H_out A_base cs ngP ngI
+        (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                         tc8Ne := htc8, rtNe := hrtNe },
+               R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
+        F_base m4 →
       Q (r, ()) m4) :
     sfIndCbEnv ro Ψ Γalg "lk_sf_ind_check" [i64, i64, i64, i32, i64, i64] [i64]
-      (ctx, envP, 0#64, safety, e, lp, ()) m Q X := by
+      (ctx, envP, lctx, safety, e, lp, ()) m Q X := by
   apply (sfIndCbEnv_has_all_6_ind_callbacks ro Ψ Γalg).2.2.2.1
   let S_chk2 : Spec [i64, i64] [i64] := fun (tc, a, ()) m0 P E =>
     sfAsmCallSpec Ψ Γalg "lk_tc_check" t3 t1 (tc, a, lp, ()) m0 P E
   have hChk2M : SpecMono S_chk2 := fun ⟨tc, a, ⟨⟩⟩ m0 Q1 Q2 X1 X2 h hi =>
     sfAsmCallSpec_check_mono Ψ Γalg (tc, a, lp, ()) m0 Q1 Q2 X1 X2 h hi
-  exact sfIndSnap_run_u64_cb (S := S) (S_op := S_chk2)
-    (Ppost := fun r H' => FreshOwnedH H H' S r ∧
-      TcInferPostCastB InBound bud env oc lkenv lps v H' .empty eE r)
-    hctx hst henv hrtNe hFrBase hChk2M
+  exact sfIndSnap_run_u64_cb (S := S) (Δ := Δ) (S_op := S_chk2)
+    (Ppost := fun r H' => FreshOwnedH (lkTwoZoneShareStep H lh) H' S r ∧
+      TcInferPostCastB InBound bud env oc lkenv lps v H' Δ eE r)
+    hctx hst henv hrtNe hFrBase hChk2M hlhWf hfp hlhSafe
     hEnter (fun tc _ htc8 _ _ hLp0Init =>
       (hLp0 tc htc8).check_lp0 (X := fun _ _ _ _ => False) hv hLp0Init hfp hSe hd hdlp hLvlB)
-    hm hOomQ hQ
+    hm hEnvLiftInc hOomQ hQ
 
 /-- **Compiled Callback 4/6 (`lk_sf_ind_ensure_sort`)**: executes literal
-`lk_sf_ind_ensure_sort ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` (`0` mocks!),
-producing `HasTypeCastB ... x' (.sort u')` on `r ≠ 0#64`. -/
+`lk_sf_ind_ensure_sort ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` for
+arbitrary `lctx : BitVec 64` (BOTH `lctx = 0#64` AND real compiled non-null `&m_s.lctx ≠ 0#64`!)
+and arbitrary `Δ : VLCtx`, producing `HasTypeCastB ... x' (.sort u')` on `r ≠ 0#64`. -/
 theorem sfIndSnap_ind_ensure_sort_of_compiled {InBound bud env oc lkenv v okV ro Ψ Γalg}
-    {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
-    {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
+    {rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64}
+    {le pad safety : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
     {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
-    {HooksMem F_base : Mem 64 → Prop} {lps : List LkName} {e : BitVec 64} {x' e' : VExpr}
-    {w : VLevel} {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
+    {HooksMem F_base : Mem 64 → Prop} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64}
+    {x' e' : VExpr} {w : VLevel} {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
-    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps) (hfp : LiveFootprint H S) (hSe : S e)
-    (hde : denVOfHC InBound bud env oc lkenv lps v H .empty e e') (hw : InBound (w.eval v))
-    (hx : HasTypeCastB InBound bud env oc lps.length v [] x' e')
-    (he : HasTypeCastB InBound bud env oc lps.length v [] e' (.sort w))
+    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hfp : LiveFootprint (lkTwoZoneShareStep H lh) S) (hSe : S e)
+    (hlhSafe : lh = 0#64 ∨ isTaggedScalar lh = true ∨
+      (S lh ∧ LkHandlesSafe (lkTwoZoneShareStep H lh) S [lh]))
+    (hde : denVOfHC InBound bud env oc lkenv lps v (lkTwoZoneShareStep H lh) Δ e e')
+    (hw : InBound (w.eval v))
+    (hx : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' e')
+    (he : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort w))
+    (hEnvLiftInc : ∀ mE, lkEnvLiveMemVerCov H R_env envP envVer lkenv mE →
+      lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv mE)
     (hLp0 : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
       SfIndLp0ReadOnlyTransfer
         ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
-    (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
-        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
-       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
-         (if mrd = 0#64 then 4096#64 else mrd)
-         (if fuel = 0#64 then 100000000#64 else fuel)
-         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
-       region (tc + 120#64) (cap - 120) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
-      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
-        let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
-          { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                      tc8Ne := htc8, rtNe := hrtNe },
-            R_env, envPNe := henv }
-        let Fr : SfAssemblyFrame :=
-          ⟨⟨A_base.insert tc cap,
-            region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-           none⟩
-        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-      lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-      cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
+    (hEnter : SfIndCbEnterLctx InBound bud env oc lkenv v okV Ψ rt pool st envP envVer ctx hooks
+      mrd fuel lctx lh ln le pad safety natMax M R_env henv hrtNe H A_base HooksMem F_base Δ lps
+      cs0 ngPfx0 ngIdx0)
+    (hm : sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln le pad
+      R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m)
     (hOomQ : ∀ m2,
-      (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (0#64, ()) m2)
-    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches)
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln 15#32 pad
+        R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m2 → Q (0#64, ()) m2)
+    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H_cl H_out : LkHeapMap) (cs : SfTcCaches)
         (ngP ngI : BitVec 64) (m4 : Mem 64),
-      BorrowStepH S H H' →
-      (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-        ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+      BorrowStepH S (lkTwoZoneShareStep H lh) H_cl →
+      SfDiagCleanupStep H_cl H_out [lh] → H_cl ⊆_heap H_out →
+      (r ≠ 0#64 → FreshOwnedH (lkTwoZoneShareStep H lh) H_cl S r ∧
+        ∃ uE u', u'.WF lps.length ∧ LiveExprIn H_cl r (.sort uE) ∧
           lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
-          HasTypeCastB InBound bud env oc lps.length v [] x' (.sort u')) →
-      (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-         SfUnifiedHooksMem
-           ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                        tc8Ne := htc8, rtNe := hrtNe },
-              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH) ⋆
-       F_base) m4 →
+          HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' (.sort u')) →
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln leW pad
+        R_env lkenv H_out A_base cs ngP ngI
+        (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                         tc8Ne := htc8, rtNe := hrtNe },
+               R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
+        F_base m4 →
       Q (r, ()) m4) :
     sfIndCbEnv ro Ψ Γalg "lk_sf_ind_ensure_sort" [i64, i64, i64, i32, i64] [i64]
-      (ctx, envP, 0#64, safety, e, ()) m Q X := by
+      (ctx, envP, lctx, safety, e, ()) m Q X := by
   apply (sfIndCbEnv_has_all_6_ind_callbacks ro Ψ Γalg).2.2.2.2.1
   let S_es2 : Spec [i64, i64] [i64] := fun (tc, a, ()) m0 P E =>
     sfAsmCallSpec Ψ Γalg "lk_tc_ensure_sort" t3 t1 (tc, a, a, ()) m0 P E
   have hEs2M : SpecMono S_es2 := fun ⟨tc, a, ⟨⟩⟩ m0 Q1 Q2 X1 X2 h hi =>
     sfAsmCallSpec_ensureSort_mono Ψ Γalg (tc, a, a, ()) m0 Q1 Q2 X1 X2 h hi
-  exact sfIndSnap_run_u64_cb (S := S) (S_op := S_es2)
-    (Ppost := fun r H' => FreshOwnedH H H' S r ∧
+  exact sfIndSnap_run_u64_cb (S := S) (Δ := Δ) (S_op := S_es2)
+    (Ppost := fun r H' => FreshOwnedH (lkTwoZoneShareStep H lh) H' S r ∧
       ∃ (uE : LkLevel) (u' : VLevel), u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
         lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
-        HasTypeCastB InBound bud env oc lps.length v [] x' (.sort u'))
-    hctx hst henv hrtNe hFrBase hEs2M
+        HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' (.sort u'))
+    hctx hst henv hrtNe hFrBase hEs2M hlhWf hfp hlhSafe
     hEnter (fun tc _ htc8 _ _ hLp0Init =>
       (hLp0 tc htc8).base.ensureSort_lp0 (X := fun _ _ _ _ => False)
         hv hLp0Init hfp hSe (Or.inr hSe) hde hw hx he)
-    hm hOomQ hQ
+    hm hEnvLiftInc hOomQ hQ
 
 /-- **Compiled Callback 5/6 (`lk_sf_ind_ensure_type`)**: executes literal
-`lk_sf_ind_ensure_type ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` (`0` mocks!),
-producing `HasTypeCastB ... x' (.sort u')` on `r ≠ 0#64`. -/
+`lk_sf_ind_ensure_type ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` for
+arbitrary `lctx : BitVec 64` (BOTH `lctx = 0#64` AND real compiled non-null `&m_s.lctx ≠ 0#64`!)
+and arbitrary `Δ : VLCtx`, producing `HasTypeCastB ... x' (.sort u')` on `r ≠ 0#64`. -/
 theorem sfIndSnap_ind_ensure_type_of_compiled {InBound bud env oc lkenv v okV ro Ψ Γalg}
-    {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
-    {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
+    {rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64}
+    {le pad safety : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
     {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
-    {HooksMem F_base : Mem 64 → Prop} {lps : List LkName} {e : BitVec 64} {x' e' : VExpr}
-    {w : VLevel} {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
+    {HooksMem F_base : Mem 64 → Prop} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64}
+    {x' e' : VExpr} {w : VLevel} {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
-    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps) (hfp : LiveFootprint H S) (hSe : S e)
-    (hde : denVOfHC InBound bud env oc lkenv lps v H .empty e e') (hw : InBound (w.eval v))
-    (hx : HasTypeCastB InBound bud env oc lps.length v [] x' e')
-    (he : HasTypeCastB InBound bud env oc lps.length v [] e' (.sort w))
+    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hfp : LiveFootprint (lkTwoZoneShareStep H lh) S) (hSe : S e)
+    (hlhSafe : lh = 0#64 ∨ isTaggedScalar lh = true ∨
+      (S lh ∧ LkHandlesSafe (lkTwoZoneShareStep H lh) S [lh]))
+    (hde : denVOfHC InBound bud env oc lkenv lps v (lkTwoZoneShareStep H lh) Δ e e')
+    (hw : InBound (w.eval v))
+    (hx : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' e')
+    (he : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort w))
+    (hEnvLiftInc : ∀ mE, lkEnvLiveMemVerCov H R_env envP envVer lkenv mE →
+      lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv mE)
     (hLp0 : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
       SfIndLp0ReadOnlyTransfer
         ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
-    (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
-        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
-       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
-         (if mrd = 0#64 then 4096#64 else mrd)
-         (if fuel = 0#64 then 100000000#64 else fuel)
-         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
-       region (tc + 120#64) (cap - 120) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
-      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
-        let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
-          { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                      tc8Ne := htc8, rtNe := hrtNe },
-            R_env, envPNe := henv }
-        let Fr : SfAssemblyFrame :=
-          ⟨⟨A_base.insert tc cap,
-            region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-           none⟩
-        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-      lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-      cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
+    (hEnter : SfIndCbEnterLctx InBound bud env oc lkenv v okV Ψ rt pool st envP envVer ctx hooks
+      mrd fuel lctx lh ln le pad safety natMax M R_env henv hrtNe H A_base HooksMem F_base Δ lps
+      cs0 ngPfx0 ngIdx0)
+    (hm : sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln le pad
+      R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m)
     (hOomQ : ∀ m2,
-      (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (0#64, ()) m2)
-    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches)
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln 15#32 pad
+        R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m2 → Q (0#64, ()) m2)
+    (hQ : ∀ (r : BitVec 64) (leW : BitVec 32) (H_cl H_out : LkHeapMap) (cs : SfTcCaches)
         (ngP ngI : BitVec 64) (m4 : Mem 64),
-      BorrowStepH S H H' →
-      (r ≠ 0#64 → FreshOwnedH H H' S r ∧
-        ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+      BorrowStepH S (lkTwoZoneShareStep H lh) H_cl →
+      SfDiagCleanupStep H_cl H_out [lh] → H_cl ⊆_heap H_out →
+      (r ≠ 0#64 → FreshOwnedH (lkTwoZoneShareStep H lh) H_cl S r ∧
+        ∃ uE u', u'.WF lps.length ∧ LiveExprIn H_cl r (.sort uE) ∧
           lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
-          HasTypeCastB InBound bud env oc lps.length v [] x' (.sort u')) →
-      (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-         SfUnifiedHooksMem
-           ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                        tc8Ne := htc8, rtNe := hrtNe },
-              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH) ⋆
-       F_base) m4 →
+          HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' (.sort u')) →
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln leW pad
+        R_env lkenv H_out A_base cs ngP ngI
+        (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                         tc8Ne := htc8, rtNe := hrtNe },
+               R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
+        F_base m4 →
       Q (r, ()) m4) :
     sfIndCbEnv ro Ψ Γalg "lk_sf_ind_ensure_type" [i64, i64, i64, i32, i64] [i64]
-      (ctx, envP, 0#64, safety, e, ()) m Q X := by
+      (ctx, envP, lctx, safety, e, ()) m Q X := by
   apply (sfIndCbEnv_has_all_6_ind_callbacks ro Ψ Γalg).2.2.2.2.2.1
-  exact sfIndSnap_run_u64_cb (S := S)
-    (Ppost := fun r H' => FreshOwnedH H H' S r ∧
+  exact sfIndSnap_run_u64_cb (S := S) (Δ := Δ)
+    (Ppost := fun r H' => FreshOwnedH (lkTwoZoneShareStep H lh) H' S r ∧
       ∃ (uE : LkLevel) (u' : VLevel), u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
         lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
-        HasTypeCastB InBound bud env oc lps.length v [] x' (.sort u'))
-    hctx hst henv hrtNe hFrBase (sfAsmCallSpec_ensureType_mono Ψ Γalg)
+        HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx x' (.sort u'))
+    hctx hst henv hrtNe hFrBase (sfAsmCallSpec_ensureType_mono Ψ Γalg) hlhWf hfp hlhSafe
     hEnter (fun tc _ htc8 _ _ hLp0Init =>
       (hLp0 tc htc8).ensureType_lp0 (X := fun _ _ _ _ => False)
         hv hLp0Init hfp hSe hde hw hx he)
-    hm hOomQ hQ
+    hm hEnvLiftInc hOomQ hQ
 
 /-- **Compiled Callback 6/6 (`lk_sf_ind_is_def_eq`)**: executes literal
-`lk_sf_ind_is_def_eq ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` (`0` mocks!),
-producing `IsDefEqCastB` on `res = 1#32`. -/
+`lk_sf_ind_is_def_eq ∈ lkSfFullMod.fns` inside zero-shadowing `sfIndCbEnv ro Ψ Γalg` for
+arbitrary `lctx : BitVec 64` (BOTH `lctx = 0#64` AND real compiled non-null `&m_s.lctx ≠ 0#64`!)
+and arbitrary `Δ : VLCtx`, producing `IsDefEqCastB` on `res = 1#32`. -/
 theorem sfIndSnap_ind_is_def_eq_of_compiled {InBound bud env oc lkenv v okV ro Ψ Γalg}
-    {rt pool st envP envVer ctx hooks mrd fuel : BitVec 64} {le pad safety : BitVec 32}
-    {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
+    {rt pool st envP envVer ctx hooks mrd fuel lctx lh ln : BitVec 64}
+    {le pad safety : BitVec 32} {natMax : BitVec 64} {M : Nat} {R_env : BitVec 64 → Nat}
     {H : LkHeapMap} {S : BitVec 64 → Prop} {A_base : AllocMap}
-    {HooksMem F_base : Mem 64 → Prop}
+    {HooksMem F_base : Mem 64 → Prop} {Δ : VLCtx}
     {lps : List LkName} {t s : BitVec 64} {tE sE : LkExpr} {t' s' A : VExpr}
     {cs0 : SfTcCaches} {ngPfx0 ngIdx0 : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (hctx : ctx ≠ 0#64) (hst : st ≠ 0#64) (henv : envP ≠ 0#64) (hrtNe : rt ≠ 0#64)
-    (hFrBase : LkExtFramed A_base F_base)
-    (hv : okV lps) (hfp : LiveFootprint H S) (hSt : S t) (hSs : S s)
-    (hdtE : LiveExprIn H t tE) (hdsE : LiveExprIn H s sE)
+    (hFrBase : LkExtFramed A_base F_base) (hv : okV lps)
+    (hlhWf : LkTwoZoneWf LkPersistMap.empty H lh)
+    (hfp : LiveFootprint (lkTwoZoneShareStep H lh) S) (hSt : S t) (hSs : S s)
+    (hlhSafe : lh = 0#64 ∨ isTaggedScalar lh = true ∨
+      (S lh ∧ LkHandlesSafe (lkTwoZoneShareStep H lh) S [lh]))
+    (hdtE : LiveExprIn (lkTwoZoneShareStep H lh) t tE)
+    (hdsE : LiveExprIn (lkTwoZoneShareStep H lh) s sE)
     (hlcT : UnivTcFullCicBase.lkExprLC tE) (hlcS : UnivTcFullCicBase.lkExprLC sE)
-    (hcohT : TrExprCohSub InBound bud env oc lkenv lps v .empty tE)
-    (hcohS : TrExprCohSub InBound bud env oc lkenv lps v .empty sE)
-    (htrT : TrExprS env lkenv lps .empty tE t') (htrS : TrExprS env lkenv lps .empty sE s')
-    (hpair : TcDefEqPairCastB InBound bud env oc lps v .empty tE sE t' s' A)
+    (hcohT : TrExprCohSub InBound bud env oc lkenv lps v Δ tE)
+    (hcohS : TrExprCohSub InBound bud env oc lkenv lps v Δ sE)
+    (htrT : TrExprS env lkenv lps Δ tE t') (htrS : TrExprS env lkenv lps Δ sE s')
+    (hpair : TcDefEqPairCastB InBound bud env oc lps v Δ tE sE t' s' A)
+    (hEnvLiftInc : ∀ mE, lkEnvLiveMemVerCov H R_env envP envVer lkenv mE →
+      lkEnvLiveMemVerCov (lkTwoZoneShareStep H lh) R_env envP envVer lkenv mE)
     (hLp0 : ∀ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
       SfIndLp0ReadOnlyTransfer
         ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                      tc8Ne := htc8, rtNe := hrtNe },
            R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ Γalg)
-    (hEnter : ∀ (tc : BitVec 64) (cap : Nat) (_htc0 : tc ≠ 0#64) (_htcAl : tc.toNat % 16 = 0)
-        (_h120 : 120 ≤ cap) (_hfit : cap ≤ 2 ^ 64)
-        (_hA0 : A_base tc = none) (_hCs0Tc : cs0.bufLive tc = none) (m2 : Mem 64),
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ((allocMapUnion cs0.bufLive A_base).insert tc cap) ⋆
-       lkTypeCheckerMem tc st 1#64 0#64 pool safety 0#32 0#64 0#64
-         (if mrd = 0#64 then 4096#64 else mrd)
-         (if fuel = 0#64 then 100000000#64 else fuel)
-         0#32 0#32 0#64 0#64 0#64 hooks 134217728#64 ⋆
-       region (tc + 120#64) (cap - 120) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 →
-      ∃ (htc8 : tc + 8#64 ≠ 0#64) (k : Nat),
-        let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
-          { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                      tc8Ne := htc8, rtNe := hrtNe },
-            R_env, envPNe := henv }
-        let Fr : SfAssemblyFrame :=
-          ⟨⟨A_base.insert tc cap,
-            region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-           none⟩
-        SfAssemblyInvLp0Diag cfg Ψ H H Fr .empty lps k m2)
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-      lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
-      cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-      lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-      cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-      lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m)
+    (hEnter : SfIndCbEnterLctx InBound bud env oc lkenv v okV Ψ rt pool st envP envVer ctx hooks
+      mrd fuel lctx lh ln le pad safety natMax M R_env henv hrtNe H A_base HooksMem F_base Δ lps
+      cs0 ngPfx0 ngIdx0)
+    (hm : sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln le pad
+      R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m)
     (hOomQ : ∀ m2,
-      (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel 15#32 pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ HooksMem ⋆ F_base) m2 → Q (2#32, ()) m2)
-    (hQ : ∀ (res leW : BitVec 32) (H' : LkHeapMap) (cs : SfTcCaches) (ngP ngI : BitVec 64)
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln 15#32 pad
+        R_env lkenv H A_base cs0 ngPfx0 ngIdx0 HooksMem F_base m2 → Q (2#32, ()) m2)
+    (hQ : ∀ (res leW : BitVec 32) (H_cl H_out : LkHeapMap) (cs : SfTcCaches) (ngP ngI : BitVec 64)
         (m4 : Mem 64),
-      BorrowStepH S H H' →
-      (res = 1#32 → IsDefEqCastB InBound bud env oc lps.length v [] t' s' A) →
-      (LkTwoZoneExtInv rt H' LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
-       cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
-       lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
-       cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-       lkEnvLiveMemVerCov H' R_env envP envVer lkenv ⋆
-       (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
-         SfUnifiedHooksMem
-           ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
-                        tc8Ne := htc8, rtNe := hrtNe },
-              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH) ⋆
-       F_base) m4 →
+      BorrowStepH S (lkTwoZoneShareStep H lh) H_cl →
+      SfDiagCleanupStep H_cl H_out [lh] → H_cl ⊆_heap H_out →
+      (res = 1#32 → IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A) →
+      sfIndCbStateMem rt pool st envP envVer ctx hooks mrd fuel lctx lh ln leW pad
+        R_env lkenv H_out A_base cs ngP ngI
+        (fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
+          SfUnifiedHooksMem
+            ({ base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
+                         tc8Ne := htc8, rtNe := hrtNe },
+               R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
+        F_base m4 →
       Q (res, ()) m4) :
     sfIndCbEnv ro Ψ Γalg "lk_sf_ind_is_def_eq" [i64, i64, i64, i32, i64, i64] [i32]
-      (ctx, envP, 0#64, safety, t, s, ()) m Q X := by
+      (ctx, envP, lctx, safety, t, s, ()) m Q X := by
   apply (sfIndCbEnv_has_all_6_ind_callbacks ro Ψ Γalg).2.2.2.2.2.2
   dsimp only [lkSfIndIsDefEqSpec, lkCps]
+  unfold sfIndCbStateMem at hm
   obtain ⟨mRenv, hmVer, hRecEnv⟩ := sep_cell64_read_recover_o (a := envP + 40#64) (v := envVer)
     (by fperm hm : (lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆
       (LkTwoZoneExtInv rt H LkPersistMap.empty (allocMapUnion cs0.bufLive A_base) ⋆
-       lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
-       cell64 (st + 16#64) envP ⋆ lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
+       sfOptLctxMem lctx pool lh ln ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ cell64 st rt ⋆
+       cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
+       lkNameGenMem (st + 24#64) ngPfx0 ngIdx0 ⋆ cs0.mem st ⋆
        cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆ HooksMem ⋆ F_base)) m)
     (fun _ h => h.2.1)
-  refine sfCb_alloc_tc_twoZoneExt hctx hst henv (by fperm hmVer) fun tc m1 hres => ?_
+  refine sfIndSnap_alloc_tc_optLctx_twoZoneExt hctx hst henv hlhWf (by fperm hmVer)
+    fun tc m1 hres => ?_
   rcases hres with ⟨rfl, hm1⟩ | ⟨cap, htc0, htcAl, h120, hcapEq, _, _, _, hExtN, _, hm1⟩
   · rw [ite_eq_left rfl, ite_eq_right hctx]
     have hm1' := hRecEnv (by fperm hm1)
     exact ⟨le, _, by unfold lkSfCtxMem at hm1'; fperm hm1',
-      fun m2 hm2 => hOomQ m2 (by unfold lkSfCtxMem; fperm hm2)⟩
+      fun m2 hm2 => hOomQ m2 (by unfold sfIndCbStateMem lkSfCtxMem; fperm hm2)⟩
   · rw [ite_eq_right htc0]
     have hfit : cap ≤ 2 ^ 64 := by rw [hcapEq]; decide
     have hA0 : A_base tc = none := by
@@ -1728,31 +2320,46 @@ theorem sfIndSnap_ind_is_def_eq_of_compiled {InBound bud env oc lkenv v okV ro �
         have hu : allocMapUnion cs0.bufLive A_base tc = none := hExtN
         simp only [allocMapUnion, hc] at hu; cases hu
     have hm1' := hRecEnv (by fperm hm1)
+    have hm1Inc := sep_mono hEnvLiftInc (by fperm hm1' :
+      (lkEnvLiveMemVerCov H R_env envP envVer lkenv ⋆ _) m1)
     obtain ⟨htc8, k, hLp0Init⟩ :=
-      hEnter tc cap htc0 htcAl h120 hfit hA0 hCs0Tc m1 (by fperm hm1')
+      hEnter tc cap htc0 htcAl h120 hfit hA0 hCs0Tc m1 (by fperm hm1Inc)
     let cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV :=
       { base := { tc, st, rt, pool, envP, envVer, hooks, defSafety := safety, natMax, M,
                   tc8Ne := htc8, rtNe := hrtNe },
         R_env, envPNe := henv }
     let Fr : SfAssemblyFrame :=
       ⟨⟨A_base.insert tc cap,
-        region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆ F_base⟩,
-       none⟩
+        region (tc + 120#64) (cap - 120) ⋆ lkSfCtxMem ctx st hooks mrd fuel le pad ⋆
+        (sfOptLctxMem lctx pool lh ln ⋆ F_base)⟩,
+       some lh⟩
     have hDeq := (hLp0 tc htc8).base.isDefEq_lp0 (X := fun _ _ _ _ => False) hv hLp0Init hfp hSt hSs
       hdtE hdsE hlcT hlcS hcohT hcohS htrT htrS hpair
     refine sfAsmCallSpec_isDefEq_mono Ψ Γalg _ _ _ _ (fun _ _ _ _ => False) (fun _ _ _ _ => False)
       hDeq fun ⟨res, ⟨⟩⟩ m2 ⟨H', H_cl, hbr, hm2Lp0, hres1⟩ => ?_
-    refine sfCb_teardown_invLp0_ind_u32 (cfg := cfg) (Fr := Fr) (A_base := A_base)
-      (F_base := F_base) (ctx := ctx) (mrd := mrd) (fuel := fuel) (oldLe := le) (pad := pad)
-      htc0 h120 hfit rfl rfl hA0 hFrBase hm2Lp0
-      fun leW cs _ ngP ngI _ m4 _ _ _ _ hm4 => hQ res leW H_cl cs ngP ngI m4 hbr hres1 ?_
+    obtain ⟨hwfCl, hndCl⟩ := sfAssemblyInvLp0Diag_wf_cl hm2Lp0
+    have hlhCl : lh = 0#64 ∨ isTaggedScalar lh = true ∨ (S lh ∧ LkHandlesSafe H_cl S [lh]) := by
+      rcases hlhSafe with rfl | hsc | ⟨hSlh, hSafe⟩
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl hsc)
+      · exact Or.inr (Or.inr ⟨hSlh, hbr.2 S [lh] hfp (fun _ h => h) (by simp [hSlh]) hSafe⟩)
+    obtain ⟨H_out, hLctxDrop⟩ := sfDiagCleanupStep_lctx_of_handlesSafe hwfCl hndCl hlhCl
+    have hFrOpt : LkExtFramed A_base (sfOptLctxMem lctx pool lh ln ⋆ F_base) :=
+      fun q c hq _ hmF => sep_mem_of_left (by fperm hmF : (F_base ⋆ _) _) (hFrBase q c hq)
+    refine sfIndSnap_teardown_invLp0_ind_lctx (cfg := cfg) (Fr := Fr) (A_base := A_base)
+      (F_base := sfOptLctxMem lctx pool lh ln ⋆ F_base) (ctx := ctx) (mrd := mrd) (fuel := fuel)
+      (lh := lh) (r := 0#64) (Q := fun _ m' => Q (res, ()) m') (oldLe := le) (pad := pad)
+      htc0 h120 hfit rfl rfl rfl hA0 hFrOpt hLctxDrop hm2Lp0
+      fun leW cs _ ngP ngI _ m4 _ _ _ _ hm4 =>
+        hQ res leW H_cl H_out cs ngP ngI m4 hbr hLctxDrop (sfDiagCleanupStep_heapLe hLctxDrop)
+          hres1 ?_
     have hHook : (SfUnifiedHooksMem cfg Ψ ⋆
-        (LkTwoZoneExtInv rt H_cl LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
-         lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
+        (LkTwoZoneExtInv rt H_out LkPersistMap.empty (allocMapUnion cs.bufLive A_base) ⋆
+         sfOptLctxMem lctx pool lh ln ⋆ lkSfCtxMem ctx st hooks mrd fuel leW pad ⋆
          cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆
          lkNameGenMem (st + 24#64) ngP ngI ⋆ cs.mem st ⋆
          cell64 (st + 208#64) (lkTcEnvVerTag envP envVer) ⋆
-         lkEnvLiveMemVerCov H_cl R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
+         lkEnvLiveMemVerCov H_out R_env envP envVer lkenv ⋆ F_base)) m4 := by fperm hm4
     have hHook' := sep_mono
       (P' := fun mH => ∃ (tc : BitVec 64) (htc8 : tc + 8#64 ≠ 0#64),
         SfUnifiedHooksMem
@@ -1760,7 +2367,7 @@ theorem sfIndSnap_ind_is_def_eq_of_compiled {InBound bud env oc lkenv v okV ro �
                        tc8Ne := htc8, rtNe := hrtNe },
              R_env, envPNe := henv } : SfUnifiedTcCfg InBound bud env oc lkenv v okV) Ψ mH)
       (fun _ h => ⟨tc, htc8, h⟩) hHook
-    fperm hHook'
+    unfold sfIndCbStateMem; fperm hHook'
 
 end
 
@@ -1782,8 +2389,14 @@ end
 #assert_std3 lkIndHeapExtFaithful_of_compiled
 #assert_std3 lk_sf_ad_add_inductive_compiled_phase1_ext_wp
 #assert_std3 sfIndSnap_alloc_tc_lctx_twoZoneExt
+#assert_std3 sfOptLctxMem
+#assert_std3 sfIndSnap_alloc_tc_optLctx_twoZoneExt
+#assert_std3 sfIndSnap_free_tc_twoZoneExt_lctx
+#assert_std3 sfIndSnap_teardown_invLp0_ind_lctx
 #assert_std3 sfIndSnap_teardown_invLp0_ind_u64
 #assert_std3 SfIndLp0ReadOnlyTransfer
+#assert_std3 sfIndCbStateMem
+#assert_std3 SfIndCbEnterLctx
 #assert_std3 sfIndSnap_ind_whnf_of_compiled
 #assert_std3 sfIndSnap_ind_infer_of_compiled
 #assert_std3 sfIndSnap_ind_check_of_compiled

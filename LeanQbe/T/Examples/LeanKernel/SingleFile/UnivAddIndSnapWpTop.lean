@@ -41,13 +41,16 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
    - `SfIndPhase1CompiledBridge`: sharp minimal Phase-1 inductive bridge (`0` `→ False` smuggling)
      discharging **`AddIndFaithfulB`** (`addIndFaithfulB_of_compiled_env_add_inductive`) and
      **`IndNestedSpecRefinesB`** (`indNestedSpecRefinesB_of_compiled`)!
-3. **Master `.inductDecl` Half Snap & Freeing-Safe `7/7`-Decl Provider / Loop Step:**
-   - **`sfAddIndSnap_induct_half_of_compiled`**: simultaneously discharges `LkIndHeapExtFaithful`,
-     (freeing-safe, ZERO `SfTcStateFrameOk`!), **`AddIndFaithfulB`**, **`AddDeclPayloadCastB`**,
-     and compiled **`lk_env_add_decl.body`** `DeclAddOutcomeCastB`!
-   - **`SfAddDeclStepProviderCastBExt`** + **`sfAddDeclStepProviderCastBExt_of_sf3a_sf3b_ext`**:
-     freeing-safe `7/7`-decl provider over `LkLiveHeapExtCore rt H` (all `6` non-inductive decls
-     from `SF-3a` + `.inductDecl` from freeing-safe `sfAddIndSnap_induct_half_of_compiled`!).
+3. **Master `.inductDecl` Half Snap & Freeing-Safe Provider / Loop Step:**
+   - **`sfAddIndSnap_induct_half_of_compiled`**: simultaneously discharges
+     **`LkIndHeapExtFaithful`** (populated-cache freeing-safe, ZERO `SfTcStateFrameOk`!),
+     **`AddIndFaithfulB`** (over framed `sfOpsLkHeapDenFramedH` + `SfIndScratchFrameH`), AND
+     compiled **`lk_env_add_decl.body`** `DeclAddOutcomeCastB`!
+   - **`SfAddDeclStepProviderCastBExt`** + **`sfAddDeclStepProviderCastBExt_of_induct_ext`**:
+     freeing-safe step-provider interface over `LkLiveHeapExtCore rt H`, instantiated for
+     `.inductDecl` (`1/7`) directly from populated-cache freeing-safe
+     `addDeclPayloadCastB_of_induct_phase1_ext` + `addIndFaithfulB_of_compiled_env_add_inductive`
+     (combinable with `SF-3a` for the `6` non-inductive decl kinds).
    - **`lkSfCheckDeclHooksSpec_castB_sound_bounded_ext`** + **`SfLoopStepSoundCastBStepExt`** +
      **`sfLoopStepSoundCastBStepExt_of_checkDeclHooks_ext`**: freeing-safe single-decl loop step
      over `SfLiveEnvCore (lkConcreteHeapDenExt rt)` with ZERO `SfTcStateFrameOk`!
@@ -875,6 +878,7 @@ structure SfIndPhase1CompiledBridge (bud : VBudget) (Γext : Env) (Ψ : RoState 
     (lps : List LkName) (np : Nat) (tys : List LkInductiveType) : Prop where
   cbs : SfInd6CbSoundOps Ψ ro Γalg pW pI pC pS pT pD
   core_phase1_sound :
+    SfInd6CbSoundOps Ψ ro Γalg pW pI pC pS pT pD →
     ∀ {m : Mem 64} {Q2 : Post tExpV},
       let Γ23 := envFold (lkIndNestedBaseEnv (lkFullLayer1Env Γext Ψ ro))
         ((lkIndNestedAllSteps (Ψ ro)).take 23)
@@ -955,7 +959,8 @@ theorem addIndFaithfulB_of_compiled_env_add_inductive {bud : VBudget} {Γext : E
                         (by simp [lkIsScalarSpec, hNpNs]),
                       fun ⟨sc, ⟨⟩⟩ m4 ⟨hsc, hm4⟩ => by
                         subst sc; subst m4; exact ⟨rfl, rfl⟩⟩⟩⟩⟩
-      · have hRes := hBr.core_phase1_sound hrt henv hops hdecl hns hDen hDeclAt hNonNest hHook hCore
+      · have hRes := hBr.core_phase1_sound hBr.cbs hrt henv hops hdecl hns hDen hDeclAt hNonNest
+          hHook hCore
         exact ⟨_, hRes, fun ⟨rc, ⟨⟩⟩ m' ⟨⟨ok, err, hrc, hq2⟩, hok⟩ =>
           ⟨hP0 _ _ (hrc ▸ hQ2imp ok err m' hq2), hok⟩⟩
 
@@ -986,14 +991,17 @@ theorem indNestedSpecRefinesB_of_compiled {bud : VBudget} {Γext : Env}
 /-! ## 3. Master `.inductDecl` Snap & Freeing-Safe `7/7`-Decl Provider / Loop Step -/
 
 /-- **Master `.inductDecl` Half Snap Theorem (`sfAddIndSnap_induct_half_of_compiled`)**:
-Discharges BOTH halves of the `.inductDecl` contract simultaneously from REAL compiled C0 (`0`
-mocks, ZERO `SfTcStateFrameOk`!):
-1. **`LkIndHeapExtFaithful`** via `sfMHeapExtFrameOk_real` + freeing `sfTcStateExtFrameOk_real` +
-   real compiled `lk_sf_ad_add_inductive`,
+Simultaneously returns all `3` `.inductDecl` contracts from compiled C0 (populated-cache
+freeing-safe, ZERO `SfTcStateFrameOk`!):
+1. **`LkIndHeapExtFaithful`** via `sfMHeapExtFrameOk_real` + populated-cache freeing
+   `sfTcStateExtFrameOk_real` (`sfTcStateLiveMemH`, `sfTcStateLivePrivOwn rt`) + real compiled
+   `lk_sf_ad_add_inductive`,
 2. **`AddIndFaithfulB`** via real compiled `lk_env_add_inductive` in `lkAddDeclIndFullEnv` +
-   `6/6` compiled `lk_sf_ind_*` callbacks,
-3. **`AddDeclPayloadCastB`** via `addDeclPayloadCastB_of_induct_phase1_ext`, AND
-4. Compiled **`lk_env_add_decl.body`** `DeclAddOutcomeCastB`! -/
+   `6/6` compiled `lk_sf_ind_*` callbacks over framed `sfOpsLkHeapDenFramedH` +
+   `SfIndScratchFrameH`, AND
+3. Compiled **`lk_env_add_decl.body`** `DeclAddOutcomeCastB` (via
+   `addDeclPayloadCastB_of_induct_phase1_ext` inside
+   `lk_env_add_decl_induct_phase1_ext_sound_bounded`)! -/
 theorem sfAddIndSnap_induct_half_of_compiled {rt : BitVec 64}
     {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
     {Γext Γalg : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
@@ -1032,10 +1040,10 @@ theorem sfAddIndSnap_induct_half_of_compiled {rt : BitVec 64}
     (hBridge : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       SfIndPhase1CompiledBridge budSub Γext Ψ ro Γalg
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame sfTcStateCleanMem sfScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun mx => sfTcStatePrivOwn rt stRaw mx ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw ctxRaw
+            opsRaw pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H mx => sfTcStateLivePrivOwn rt H stRaw mx ∧
             SfScratchOwned (sfScratchOwn rt)
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) mx)
           env lkenv lps)
@@ -1046,15 +1054,15 @@ theorem sfAddIndSnap_induct_half_of_compiled {rt : BitVec 64}
     LkIndHeapExtFaithful rt Ψ ro addrs
       c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec sfTcStateDestroyGenSpec
       (lkAddDeclIndFull_addIndSpec Γext Ψ ro)
-      sfScratchPad (sfScratchOwn rt) sfTcStateCleanMem (sfTcStatePrivOwn rt)
+      sfScratchPad (sfScratchOwn rt) sfTcStateLiveMemH (sfTcStateLivePrivOwn rt)
       pool envPtr declPtr opsPtr ∧
     (∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB budSub (lkAddDeclIndFull_addIndSpec Γext Ψ ro)
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame sfTcStateCleanMem sfScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun mx => sfTcStatePrivOwn rt stRaw mx ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw ctxRaw
+            opsRaw pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H mx => sfTcStateLivePrivOwn rt H stRaw mx ∧
             SfScratchOwned (sfScratchOwn rt)
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) mx)
           env lkenv lps)
@@ -1077,10 +1085,10 @@ theorem sfAddIndSnap_induct_half_of_compiled {rt : BitVec 64}
   have hIndF : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB budSub (lkAddDeclIndFull_addIndSpec Γext Ψ ro)
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
-          (SfIndScratchFrame sfTcStateCleanMem sfScratchPad rt pool envPtr stRaw ctxRaw opsRaw
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun mx => sfTcStatePrivOwn rt stRaw mx ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw ctxRaw
+            opsRaw pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H mx => sfTcStateLivePrivOwn rt H stRaw mx ∧
             SfScratchOwned (sfScratchOwn rt)
               ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) mx)
           env lkenv lps)
@@ -1131,16 +1139,18 @@ theorem sfAddIndSnap_induct_half_of_compiled {rt : BitVec 64}
       AddDeclStepFaithfulCastB budSub bud oc Γext Ψ ro den addrs env lkenv rt pool envPtr
         declPtr opsRaw decl m3
 
-/-- **Freeing-Safe `.inductDecl` Provider (`sfAddDeclStepProviderCastBExt_of_induct_ext`)**:
-Wires ALL `7/7` `LkDecl` kinds with ZERO `SfTcStateFrameOk` obstruction:
-- All `6` non-inductive kinds via `SF-3a` (`lkLiveHeapExtCore_to_core` + `sfOpsDen_addDeclPayloadU`)
-  when given a standard `SF-3a` non-inductive provider,
-- `.inductDecl` directly from freeing-safe `addDeclPayloadCastB_of_induct_phase1_ext` backed by
-  `LkIndHeapExtFaithful` (`sfMHeapExtFrameOk_real` + freeing `sfTcStateExtFrameOk_real`!) and
-  compiled `AddIndFaithfulB` (`addIndFaithfulB_of_compiled_env_add_inductive`)! -/
+/-- **Freeing-Safe `.inductDecl` (`1/7`) Step Provider
+(`sfAddDeclStepProviderCastBExt_of_induct_ext`)**: instantiates `SfAddDeclStepProviderCastBExt`
+for `.inductDecl` directly from populated-cache freeing-safe
+`addDeclPayloadCastB_of_induct_phase1_ext` backed by `LkIndHeapExtFaithful`
+(`sfMHeapExtFrameOk_real` + populated-cache freeing `sfTcStateExtFrameOk_real` over
+`sfTcStateLiveMemH` / `sfTcStateLivePrivOwn`) and compiled `AddIndFaithfulB`
+(`addIndFaithfulB_of_compiled_env_add_inductive`), parametric over any outer `StInitMem` (so it
+pairs directly with an `SF-3a` non-inductive provider for the remaining `6/7` decl kinds)! -/
 theorem sfAddDeclStepProviderCastBExt_of_induct_ext
     {Γext Γalg : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
     {rt pool envPtr : BitVec 64}
+    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
     {lpsI : List LkName} {np : Nat} {tys : List LkInductiveType} {isU : Bool}
     (hTcAndInd : ∀ (pChk pES pIP pDE pAI ctxRaw : BitVec 64),
       SfAdOpsRoMatch ro pChk pES pIP pDE pAI →
@@ -1171,15 +1181,15 @@ theorem sfAddDeclStepProviderCastBExt_of_induct_ext
           ∀ (stRaw' ctxRaw' opsRaw' pW pI pC pS pT pD : BitVec 64),
             SfIndOpsRoMatch ro pW pI pC pS pT pD →
             SfIndPhase1CompiledBridge budSub Γext Ψ ro Γalg
-              (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsRaw H0 Roots
-                (SfIndScratchFrame sfTcStateCleanMem sfScratchPad rt pool envPtr stRaw' ctxRaw'
-                  opsRaw' pW pI pC pS pT pD ⋆ ExtFrame)
-                (fun mx => sfTcStatePrivOwn rt stRaw' mx ∧
+              (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsRaw H0 Roots
+                (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw'
+                  ctxRaw' opsRaw' pW pI pC pS pT pD H ⋆ ExtFrame)
+                (fun H mx => sfTcStateLivePrivOwn rt H stRaw' mx ∧
                   SfScratchOwned (sfScratchOwn rt)
                     ((56#64, opsRaw') :: (40#64, ctxRaw') :: (216#64, stRaw') :: kept) mx)
                 env lkenv lpsI)
               env lkenv rt pool envPtr declPtr opsRaw' pW pI pC pS pT pD lpsI np tys) :
-    SfAddDeclStepProviderCastBExt Γext Ψ ro rt pool envPtr sfTcStateCleanMem sfScratchPad
+    SfAddDeclStepProviderCastBExt Γext Ψ ro rt pool envPtr StInitMem sfScratchPad
       (sfScratchOwn rt) (.inductDecl lpsI np tys isU) := by
   intro budSub bud oc lkenv env H0 st hooks ctxRaw opsRaw declPtr pChk pES pIP pDE pAI
     Roots RoFrame F0 kept m3 hRo hInv _ hPol hDecl hRoot hOwn3 ExtFrame hKeptIn hm3
@@ -1202,10 +1212,10 @@ theorem sfAddDeclStepProviderCastBExt_of_induct_ext
   have hIndF : ∀ (stRaw' ctxRaw' opsRaw' pW pI pC pS pT pD : BitVec 64),
       SfIndOpsRoMatch ro pW pI pC pS pT pD →
       AddIndFaithfulB budSub (lkAddDeclIndFull_addIndSpec Γext Ψ ro)
-        (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsRaw H0 Roots
-          (SfIndScratchFrame sfTcStateCleanMem sfScratchPad rt pool envPtr stRaw' ctxRaw' opsRaw'
-            pW pI pC pS pT pD ⋆ ExtFrame)
-          (fun mx => sfTcStatePrivOwn rt stRaw' mx ∧
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsRaw H0 Roots
+          (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw' ctxRaw'
+            opsRaw' pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H mx => sfTcStateLivePrivOwn rt H stRaw' mx ∧
             SfScratchOwned (sfScratchOwn rt)
               ((56#64, opsRaw') :: (40#64, ctxRaw') :: (216#64, stRaw') :: kept) mx)
           env lkenv lpsI)
