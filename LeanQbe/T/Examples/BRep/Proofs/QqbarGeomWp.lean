@@ -54,7 +54,7 @@ open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
-open LeanQbe.T.Examples.Flint.Proofs
+open LeanQbe.T.Examples.Flint.Proofs hiding wp_ld
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.QqbarGeom
 open LeanQbe.T.Examples.BRep.Spec

@@ -158,7 +158,7 @@ structure TcLowerCicInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
     ∃ er R, (cell (t := i32) (tc + 36#64) er ⋆ R) m ∧
       ∀ v m', (cell (t := i32) (tc + 36#64) v ⋆ R) m' → invH H Fr Δ lps k m'
   inv_lparams : ∀ H Fr Δ lpsOld lpsNew lp k m, invH H Fr Δ lpsOld k m →
-    LiveLpsIn H lp lpsNew → (Δ = .empty ∨ lpsNew = lpsOld) →
+    LiveLpsIn H lp lpsNew → lpsNew = lpsOld →
     ∃ prevLp R, (cell64 (tc + 40#64) prevLp ⋆ R) m ∧ LkLiveObjAtH H prevLp ∧
       (∀ m1, (cell64 (tc + 40#64) lp ⋆ R) m1 → invH H Fr Δ lpsNew k m1) ∧
       (∀ H' S' k' m2, LiveFootprint H S' → S' prevLp → LkHeapLeOn S' H H' →
@@ -191,9 +191,8 @@ structure TcLowerCicInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
       (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
         invH H' Fr Δ' lps k' m' →
         ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-          (LkLctxScopeExtH H' S' sh cur →
-            ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-              invH H' Fr Δ lps k' m''))
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' Fr Δ lps k' m'')
   -- Heap- & liveness-guarded Runtime/Core/State externs
   inc_ok : ∀ H S Fr Δ lps k o m (Q : Post []), invH H Fr Δ lps k m →
     LiveFootprint H S → LkLiveObjAtH H o →
@@ -279,7 +278,8 @@ structure TcLowerCicInvH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget)
     Γext "lk_is_str_oflist_app" t1 [i32] (s, ()) m Q (fun _ _ _ _ => False)
   getAppFn_ok : ∀ H Fr Δ lps k e eE m (Q : Post t1), invH H Fr Δ lps k m →
     LiveExprIn H e eE →
-    (∀ r m', invH H Fr Δ lps k m' → (∃ fE, LiveExprIn H r fE) → Q (r, ()) m') →
+    (∀ r m', invH H Fr Δ lps k m' →
+      (∃ fE, LiveExprIn H r fE ∧ (∀ uE, eE = .sort uE → fE = .sort uE)) → Q (r, ()) m') →
     Γext "lk_expr_get_app_fn" t1 t1 (e, ()) m Q (fun _ _ _ _ => False)
   -- Semantic Core/Env/LocalCtx/State realization externs
   tag_ok : ∀ H Fr Δ lps k e eE m (Q : Post [i32]), invH H Fr Δ lps k m →
@@ -696,7 +696,7 @@ theorem fullWrapExpBH {Frame : Type} {InBound bud env oc lkenv v okV rt pool st 
     {Q : Post [i32]} (X : XPost) (hrs : fn.rs = tExpB) (hm : invH H Fr Δ lps fl m)
     (hfp : LiveFootprint H S)
     (hQ : ∀ res H' m', BorrowStepH S H H' → invH H' Fr Δ lps fl m' →
-      (res = 1#32 → P) → Q (res, ()) m')
+      (res ≠ 2#32 → res ≠ 0#32 → P) → Q (res, ()) m')
     (hbody : lkTcFullRecEnv Γext j fn.name fn.as fn.rs (mkArgs rt) m
       (fun r m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lps fl m' ∧
         ((hrs ▸ r).1 = true → (hrs ▸ r).2.1 = true → P))
@@ -709,11 +709,11 @@ theorem fullWrapExpBH {Frame : Type} {InBound bud env oc lkenv v okV rt pool st 
   cases ok
   · simp only [↓reduceIte]
     exact fullEnsureErrH hs hm1 (liveFootprint_mono_on hfp hbr1.1) fun H' m' hbr' hm' =>
-      hQ 2#32 H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc => by cases hc
+      hQ 2#32 H' m' (borrowStepH_trans hbr1 hbr') hm' fun hc _ => absurd rfl hc
   · simp only [Bool.true_eq_false, ↓reduceIte]
     cases v
-    · exact hQ 0#32 H1 m1 hbr1 hm1 fun hc => by cases hc
-    · exact hQ 1#32 H1 m1 hbr1 hm1 fun _ => hok rfl rfl
+    · exact hQ 0#32 H1 m1 hbr1 hm1 fun _ hc => absurd rfl hc
+    · exact hQ 1#32 H1 m1 hbr1 hm1 fun _ _ => hok rfl rfl
 
 theorem fullWrapExpUH {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext}
     (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
@@ -843,7 +843,7 @@ structure TcFullCicAtH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget) (
       (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
   check_ok : ∀ {H S Fr k Δ lpsOld lps e lp eE m Q}, k ≤ fl → okV lps →
     invH H Fr Δ lpsOld k m → LiveFootprint H S → S e → LiveExprIn H e eE →
-    LiveLpsIn H lp lps → (Δ = .empty ∨ lps = lpsOld) →
+    LiveLpsIn H lp lps → lps = lpsOld →
     LkExprLevelsBound InBound bud env lps v eE →
     (∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lpsOld k m' →
       (ok = true → FreshOwnedH H H' S r ∧
@@ -897,7 +897,7 @@ structure TcFullCicAtH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget) (
       (tc, e, ()) m Q (fun _ _ _ _ => False)
   lkCheck_ok : ∀ {H S Fr k Δ lpsOld lps e lp eE m Q}, k ≤ fl → okV lps →
     invH H Fr Δ lpsOld k m → LiveFootprint H S → S e → LiveExprIn H e eE →
-    LiveLpsIn H lp lps → (Δ = .empty ∨ lps = lpsOld) →
+    LiveLpsIn H lp lps → lps = lpsOld →
     LkExprLevelsBound InBound bud env lps v eE →
     (∀ r H' m', BorrowStepH S H H' → invH H' Fr Δ lpsOld k m' →
       (r ≠ 0#64 → FreshOwnedH H H' S r ∧
@@ -924,7 +924,7 @@ structure TcFullCicAtH (Frame : Type) (InBound : Nat → Prop) (bud : VBudget) (
     TrExprS env lkenv lps Δ tE t' → TrExprS env lkenv lps Δ sE s' →
     TcDefEqPairCastB InBound bud env oc lps v Δ tE sE t' s' A →
     (∀ res H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
-      (res = 1#32 → IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A) →
+      (res ≠ 2#32 → res ≠ 0#32 → IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx t' s' A) →
       Q (res, ()) m') →
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_is_def_eq" t3 [i32]
       (tc, t, s, ()) m Q (fun _ _ _ _ => False)
@@ -1468,7 +1468,7 @@ theorem rank1_checkH {Frame : Type} {InBound bud env oc lkenv v okV rt pool st t
     {H S Fr k Δ lpsOld lps e lp eE m Q} (hk : k ≤ fl) (hv : okV lps)
     (hm : invH H Fr Δ lpsOld k m) (hfp : LiveFootprint H S) (hSe : S e)
     (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps)
-    (hcase : Δ = .empty ∨ lps = lpsOld) (hLvlB : LkExprLevelsBound InBound bud env lps v eE)
+    (hcase : lps = lpsOld) (hLvlB : LkExprLevelsBound InBound bud env lps v eE)
     (hQ : ∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lpsOld k m' →
       (ok = true → FreshOwnedH H H' S r ∧
         TcInferPostCastB InBound bud env oc lkenv lps v H' Δ eE r) →

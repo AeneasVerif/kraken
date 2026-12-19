@@ -1350,15 +1350,33 @@ private theorem lkRcGt_zero_cases {rc : BitVec 32} (h : lkRcGt 0 rc) :
 /-- Concrete post-drop heap transition predicate matching real C0 `lk_dec(rt, o)`:
 1. Preserves live-closed surviving footprint `S` (`LkHeapLeOn S H H'`);
 2. Any object `p` not reachable from `o` in `H` is completely untouched (`H' p = H p`);
-3. If `o` is non-last-ref (`rc ≥ 2`), `lk_dec` performs an in-place RC decrement on `o` only
-   (leaving every `p ≠ o` untouched and preserving `rc ≥ 2` whenever `o` had `rc ≥ 3`). -/
+3. If `o` is non-last-ref (`rc ≥ 2`), `lk_dec` performs an exact single-decrement / sticky
+   update `objA'.hdr = lkDecRc1 objA.hdr` on `o` only (leaving every `p ≠ o` untouched);
+4. Any sticky-saturated (`lkRcStuckSt`) object in `H` is completely untouched (`H' p = H p`). -/
 @[expose] def LkDecStep (S : BitVec 64 → Prop) (o : BitVec 64) (H H' : LkHeapMap) : Prop :=
   LkHeapLeOn S H H' ∧
   (∀ p o0 o', H p = some o0 → H' p = some o' → o'.pay = o0.pay) ∧
   (∀ p obj, H p = some obj → ¬ HeapReach H (fun q => q = o) p → H' p = some obj) ∧
   (∀ objA, H o = some objA → lkRcGt 1 objA.hdr.rc →
     (∀ p obj, p ≠ o → H p = some obj → H' p = some obj) ∧
-    ∃ objA', H' o = some objA' ∧ (lkRcGt 2 objA.hdr.rc → lkRcGt 1 objA'.hdr.rc))
+    ∃ objA', H' o = some objA' ∧ objA'.hdr = lkDecRc1 objA.hdr) ∧
+  (∀ p obj, H p = some obj → obj.hdr.rc = lkRcStuckSt → H' p = some obj)
+
+/-- Exact single-step RC margin preservation for `lkDecRc1` across ALL `n : Nat`. -/
+theorem lkRcGt_of_decRc1 {n : Nat} {h : LeanObjHdr} (hgt : lkRcGt (n + 1) h.rc) :
+    lkRcGt n (lkDecRc1 h).rc := by
+  rcases hgt with ⟨hlt, hub⟩ | hst
+  · left
+    have hcond : 1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31 := ⟨by omega, hub⟩
+    have hrcEq : (lkDecRc1 h).rc = h.rc - 1#32 := by unfold lkDecRc1; rw [ite_eq_left hcond]
+    rw [hrcEq]
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    have hsub : (h.rc - 1#32).toNat = h.rc.toNat - 1 := by
+      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h1]
+    omega
+  · right
+    unfold lkDecRc1
+    rw [hst, ite_eq_right (by decide), ite_eq_right (by decide)]; exact hst
 
 private theorem lkDecStep_anti {S S' : BitVec 64 → Prop} {o : BitVec 64} {H H' : LkHeapMap}
     (hsub : ∀ p, S' p → S p) (h : LkDecStep S o H H') : LkDecStep S' o H H' :=
@@ -1368,7 +1386,7 @@ theorem lkDecStep_of_free {S : BitVec 64 → Prop} {H : LkHeapMap} {r : BitVec 6
     (hr : H r = some eo) (hrc1 : eo.hdr.rc = 1#32) (hnot : ¬ S r) :
     LkDecStep S r H (H.erase r) := by
   refine ⟨lkHeapLeOn_of_free hnot, fun p o0 o' hp hp' => ?_,
-    fun p obj hp hnr => ?_, fun objA ho hgt => ?_⟩
+    fun p obj hp hnr => ?_, fun objA ho hgt => ?_, fun p obj hp hst => ?_⟩
   · by_cases hpr : p = r
     · subst hpr; simp [LkHeapMap.erase] at hp'
     · simp only [LkHeapMap.erase, hpr, ↓reduceIte] at hp'; rw [hp] at hp'; cases hp'; rfl
@@ -1378,6 +1396,9 @@ theorem lkDecStep_of_free {S : BitVec 64 → Prop} {H : LkHeapMap} {r : BitVec 6
     rcases hgt with ⟨hgt1, _⟩ | hst
     · exact absurd hgt1 (by decide)
     · exact absurd hst (by decide)
+  · have hne : p ≠ r := fun heq => by
+      subst heq; rw [hr] at hp; cases hp; rw [hrc1] at hst; exact absurd hst (by decide)
+    simp [LkHeapMap.erase, hne, hp]
 
 theorem lkDecStep_of_shared {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec 64}
     {obj : LkHeapObj} (ho : H o = some obj) (_hgt : lkRcGt 1 obj.hdr.rc) :
@@ -1388,7 +1409,7 @@ theorem lkDecStep_of_shared {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec
     · rfl
     · split <;> rfl
   refine ⟨hrcUpd ▸ (lkHeapLe_of_rcUpdate ho).to_on, fun p o0 o' hp hp' => ?_,
-    fun p obj0 hp hnr => ?_, fun objA hA _ => ?_⟩
+    fun p obj0 hp hnr => ?_, fun objA hA _ => ?_, fun p obj0 hp hst => ?_⟩
   · by_cases hpo : p = o
     · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte] at hp'; cases hp'; rw [ho] at hp
       cases hp; rfl
@@ -1396,21 +1417,14 @@ theorem lkDecStep_of_shared {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec
   · have hne : p ≠ o := fun heq => hnr (heq ▸ TwoZoneReach.root rfl)
     simp [LkHeapMap.insert, hne, hp]
   · rw [ho] at hA; cases hA
-    refine ⟨fun p obj0 hne hp => by simp [LkHeapMap.insert, hne, hp],
-      { obj with hdr := lkDecRc1 obj.hdr }, by simp [LkHeapMap.insert], fun hgt2 => ?_⟩
-    rcases hgt2 with ⟨hlt, hub⟩ | hst
-    · left
-      have hcond : 1 < obj.hdr.rc.toNat ∧ obj.hdr.rc.toNat < 2 ^ 31 := ⟨by omega, hub⟩
-      have hrcEq : (lkDecRc1 obj.hdr).rc = obj.hdr.rc - 1#32 := by
-        unfold lkDecRc1; rw [ite_eq_left hcond]
-      rw [hrcEq]
-      have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-      have hsub : (obj.hdr.rc - 1#32).toNat = obj.hdr.rc.toNat - 1 := by
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h1]
-      omega
-    · right
-      dsimp only; unfold lkDecRc1
-      rw [hst, ite_eq_right (by decide), ite_eq_right (by decide)]; exact hst
+    exact ⟨fun p obj0 hne hp => by simp [LkHeapMap.insert, hne, hp],
+      { obj with hdr := lkDecRc1 obj.hdr }, by simp [LkHeapMap.insert], rfl⟩
+  · by_cases hpo : p = o
+    · subst hpo; rw [ho] at hp; cases hp
+      have hnoop : lkDecRc1 obj.hdr = obj.hdr := by
+        unfold lkDecRc1; rw [hst, ite_eq_right (by decide), ite_eq_right (by decide)]
+      simp [LkHeapMap.insert, hnoop]
+    · simp [LkHeapMap.insert, hpo, hp]
 
 private theorem lkDecChildrenOomPost_scalars {H_persist : LkPersistMap} :
     ∀ (cs : List (BitVec 64)) {H_heap : LkHeapMap} {Q : List (BitVec 64)} {H_queued : LkHeapMap}
@@ -1593,12 +1607,12 @@ theorem lkHandlesSafe_of_inc2 {H : LkHeapMap} {S : BitVec 64 → Prop} {a b : Bi
       obtain ⟨objA2, hA2, hgt2A⟩ := hab rfl
       rw [hA] at hA2; cases hA2
       have hgt2A0 : lkRcGt 2 objA0.hdr.rc := hext0.2 a objA objA0 2 hA hA0 hgt2A
-      obtain ⟨_, objA', hA', hgt1'⟩ := hst.2.2.2 objA0 hA0 hgt1A0
-      exact ⟨objA', hA', hgt1' hgt2A0⟩
+      obtain ⟨_, objA', hA', hhdr'⟩ := hst.2.2.2.1 objA0 hA0 hgt1A0
+      exact ⟨objA', hA', hhdr' ▸ lkRcGt_of_decRc1 (n := 1) hgt2A0⟩
     · obtain ⟨objB, hB, hgt1B⟩ := hb
       obtain ⟨objB0, hB0, _⟩ := hext0.1 b objB trivial hB
       have hgt1B0 : lkRcGt 1 objB0.hdr.rc := hext0.2 b objB objB0 1 hB hB0 hgt1B
-      obtain ⟨hother, _⟩ := hst.2.2.2 objA0 hA0 hgt1A0
+      obtain ⟨hother, _⟩ := hst.2.2.2.1 objA0 hA0 hgt1A0
       exact ⟨objB0, hother b objB0 (Ne.symm heq) hB0, hgt1B0⟩
   obtain ⟨objB', hB', hgt1B'⟩ := hB'
   obtain ⟨objB1, hB1, _⟩ := hext1.1 b objB' trivial hB'
@@ -2034,7 +2048,7 @@ private theorem fresh_bvar_insert_handles {r : BitVec 64} {eo : LkHeapObj}
             LkDecStep (HeapReach H' (fun p => S0 p ∨ ∃ x ∈ hs1 ++ r :: hs2, p = x))
               a H' Hall' := fun Hc' Hall' hrel hstC => by
           refine ⟨fun p o hSp hp => ?_, fun p o0 o' hp0 hp' => ?_,
-            fun p obj hp hnr => ?_, fun objA hObjA hgt1 => ?_⟩
+            fun p obj hp hnr => ?_, fun objA hObjA hgt1 => ?_, fun p obj hp hst => ?_⟩
           · by_cases hDp : H0 p ≠ none
             · have hpC : Hclean p = some o := (hrel0.2.1 p hDp).symm.trans hp
               have hpNeR : p ≠ r := fun heq => hDp (heq ▸ hfresh)
@@ -2065,6 +2079,10 @@ private theorem fresh_bvar_insert_handles {r : BitVec 64} {eo : LkHeapObj}
           · rw [hA'] at hObjA; cases hObjA
             have hnl := lkRcGt_not_lastRef (Nat.le_refl 1) hgt1
             rw [hlast] at hnl; cases hnl
+          · by_cases hDp : H0 p ≠ none
+            · exact (hrel.2.1 p hDp).trans
+                (hstC.2.2.2.2 p obj ((hrel0.2.1 p hDp).symm.trans hp) hst)
+            · exact (hrel.2.2 p hDp).trans hp
         exact Or.inr (Or.inr (Or.inr ⟨eoA, steps, hA', hlast,
           lkWorklistDropOomSafe_frame hPost steps (heapFrameRel_erase hrel0 hDa) hdrop⟩))
     refine ⟨hDropA, fun H'' hwf'' hnd'' hst => ?_⟩
@@ -2095,7 +2113,7 @@ private theorem fresh_bvar_insert_handles {r : BitVec 64} {eo : LkHeapObj}
     have hstC : LkDecStep (HeapReach Hclean (fun p => S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x))
         a Hclean H''clean := by
       refine ⟨fun p o hSp hp => ?_, fun p o o' hp hp' => ?_,
-        fun p o hp hnr => ?_, fun oA hA hgt1 => ?_⟩
+        fun p o hp hnr => ?_, fun oA hA hgt1 => ?_, fun p o hp hst0 => ?_⟩
       · dsimp only [Hclean] at hp
         cases h0 : H0 p with
         | none => rw [h0] at hp; cases hp
@@ -2128,12 +2146,16 @@ private theorem fresh_bvar_insert_handles {r : BitVec 64} {eo : LkHeapObj}
         | none => rw [h0] at hA; cases hA
         | some _ =>
           rw [h0] at hA
-          obtain ⟨hother, oA', hA', hgt2⟩ := hst.2.2.2 oA hA hgt1
-          refine ⟨fun p o hne hp => ?_, oA', by dsimp only [H''clean]; rw [h0]; exact hA', hgt2⟩
+          obtain ⟨hother, oA', hA', hhdr'⟩ := hst.2.2.2.1 oA hA hgt1
+          refine ⟨fun p o hne hp => ?_, oA', by dsimp only [H''clean]; rw [h0]; exact hA', hhdr'⟩
           dsimp only [Hclean] at hp
           cases h0p : H0 p with
           | none => rw [h0p] at hp; cases hp
           | some _ => rw [h0p] at hp; dsimp only [H''clean]; rw [h0p]; exact hother p o hne hp
+      · dsimp only [Hclean] at hp
+        cases h0 : H0 p with
+        | none => rw [h0] at hp; cases hp
+        | some _ => rw [h0] at hp; dsimp only [H''clean]; rw [h0]; exact hst.2.2.2.2 p o hp hst0
     have hhs'' : LkHandlesSafe H''clean S0 (hs1 ++ hs2) := h0step.2 H''clean hwf''C hnd''C hstC
     have hext'' : LkHeapExt H''clean H'' := by
       refine ⟨fun p o _ ho => ?_, fun p o o' n ho ho' hrc => ?_⟩
@@ -2396,6 +2418,7 @@ end
 #assert_std3 heapReach_back_of_leOn
 #assert_std3 lkRcGt_not_lastRef
 #assert_std3 LkDecStep
+#assert_std3 lkRcGt_of_decRc1
 #assert_std3 lkDecStep_of_free
 #assert_std3 lkDecStep_of_shared
 #assert_std3 LkDecDropSafe

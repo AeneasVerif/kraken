@@ -214,6 +214,7 @@ def probe_static_linker(cc_bin: str, arch: str, work_dir: pathlib.Path) -> tuple
     probe_c.write_text("int main(void) { return 0; }\n", encoding="utf-8")
     subprocess.run(
         [cc_bin, "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
+         "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
          "-Wno-unused-command-line-argument", "-c", str(probe_c), "-o", str(probe_o)],
         check=True,
         capture_output=True,
@@ -303,6 +304,7 @@ def compile_static_c99_bin(
     ld_flags = list(extra_ldflags or ())
     c_flags = [
         "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
         "-Wno-unused-command-line-argument", *ex_flags,
     ]
     attempts: list[list[str]] = []
@@ -456,6 +458,7 @@ def stage_arch_bundle(
         drv_dir.mkdir(parents=True, exist_ok=True)
         drv_flags = [
             "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
             "-Wno-unused-command-line-argument",
         ]
 

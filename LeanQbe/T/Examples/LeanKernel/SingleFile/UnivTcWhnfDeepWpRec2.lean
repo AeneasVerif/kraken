@@ -131,6 +131,7 @@ theorem mk_nullary_cnstr_deep_wp {cfg invH Γext Γc}
       ((ok = false ∨ hv = false) → (invH H' R A Δ lps k ⋆ F) m') →
       (ok = true → hv = true → (invH H' (rcAdd1 R nc) A Δ lps k ⋆ F) m' ∧
         ∃ ncE nc' T, LiveExprIn H' nc ncE ∧ TrExprS cfg.env cfg.lkenv lps Δ ncE nc' ∧
+          ((∃ cn us, ncE = .const cn us) ∨ ∃ f' a', ncE = .app f' a') ∧
           cfg.env.HasType lps.length Δ.toVCtx nc' T ∧
           (∀ e' w', cfg.env.HasType lps.length Δ.toVCtx e' ty' →
             cfg.env.IsDefEq lps.length Δ.toVCtx ty' T (.sort w') →
@@ -250,7 +251,22 @@ theorem mk_nullary_cnstr_deep_wp {cfg invH Γext Γc}
               (VExpr.apps (.const (lkNameToVName ctorNm) us') (argVs.take indV.numParams)) := by
             simpa only [hcntEq, List.drop_zero] using
               trExprS_mkAppSpine_slice hlenV 0 cnt.toNat (.const hls) htrArgs
-          exact ⟨_, _, T, hdR5, htrNc, hncT,
+          have hncShape : ∀ (args : List LkExpr),
+              (∃ cn us, lkMkAppSpine (.const ctorNm usH) args = .const cn us) ∨
+              (∃ f' a', lkMkAppSpine (.const ctorNm usH) args = .app f' a') := by
+            intro args; cases args with
+            | nil => exact Or.inl ⟨ctorNm, usH, rfl⟩
+            | cons a rs =>
+              have hgo : ∀ (hd : LkExpr) (l : List LkExpr), l ≠ [] →
+                  ∃ f' a', lkMkAppSpine hd l = .app f' a' := by
+                intro hd l; induction l generalizing hd with
+                | nil => intro h; exact (h rfl).elim
+                | cons x xs ih =>
+                  intro _; cases xs with
+                  | nil => exact ⟨hd, x, rfl⟩
+                  | cons y ys => exact ih (.app hd x) (List.cons_ne_nil y ys)
+              exact Or.inr (hgo (.const ctorNm usH) (a :: rs) (List.cons_ne_nil a rs))
+          exact ⟨_, _, T, hdR5, htrNc, hncShape _, hncT,
             isDefEq_of_proofIrrel_nullary (htyVeq.symm ▸ htyProp) hncT⟩
 
 /-! ## 2. Field 10: `expand_eta_struct_deep_wp` (`leanTcExpandEtaStructSpec`) -/

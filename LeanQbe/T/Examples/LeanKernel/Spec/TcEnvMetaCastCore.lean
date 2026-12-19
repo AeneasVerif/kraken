@@ -18,8 +18,11 @@ core inductive judgment `IsDefEqCastB` / `IsDefEqCast` and its fundamental metat
 - `defeq_cast`: direct type-casting across alternative types of `e1`,
 - `ctx_conv`: arbitrary-depth context conversion (`pre ++ A1 :: Γ` -> `pre ++ A2 :: Γ`),
 - `lam_congr_dom`: domain conversion on `.lam` without requiring `lam_inv`,
-- `proj_coherence_prop`: unconditional `Prop`-field projection coherence (`0` `projTy1 ≡ projTy2`,
-  `0` `OneCtor`, `0` partial-app typing),
+- `proj_coherence_prop`: exact-arity `oneCtor` + `I.mkRec`-restricted `Prop`-field projection
+  coherence (`0` `projTy1 ≡ projTy2`, `0` partial-app typing; pinned to exact-arity `I.mkRec`
+  projections `params.length = np`, `idxs.length = ni`, `e1' ≡ e2' : I (params1 ++ idxs1)` so
+  neither `.lam`/`.forallE`/`.const`/`.sort` nor over-applied recursors can inherit unrelated
+  `Prop` types),
 - `proj_coherence_sort`: `Sort`-valued projection coherence (`0` `projTy1 ≡ projTy2`),
 - `proj_coherence_eqTy`: general `Type`-valued projection coherence (`projTy1 ≡ projTy2 : Sort s`),
 - `IsDefEqCastB.closedN`, `IsDefEqCastB.usesOnlyDeclared`, `IsDefEqCastB.sound`,
@@ -135,12 +138,36 @@ inductive IsDefEqCastB (InBound : Nat → Prop) (bud : VBudget) (env : VEnv)
       IsDefEqCastB InBound bud env oneCtor U v Γ A1 A2 (.sort u) →
       IsDefEqCastB InBound bud env oneCtor U v Γ (.lam A1 b) (.lam A1 b) T →
       IsDefEqCastB InBound bud env oneCtor U v Γ (.lam A1 b) (.lam A2 b) T
-  | proj_coherence_prop {Γ : List VExpr} {projE1 projE2 projTy1 projTy2 : VExpr} :
+  | proj_coherence_prop {Γ : List VExpr} {I : VName} {np ni nf nrecs curIdx : Nat}
+      {ls1 recLs1 recLs2 : List VLevel}
+      {params1 params2 idxs1 idxs2 fieldTys1 ihTys1 fieldTys2 ihTys2 : List VExpr}
+      {motive1 motive2 minor1 minor2 e1' e2' eTy1 projTy1 projTy2 : VExpr}
+      {uTy1 : VLevel} :
+      oneCtor I np ni nf nrecs curIdx →
+      params1.length = np → idxs1.length = ni →
+      params2.length = np → idxs2.length = ni →
+      fieldTys1.length = nf → ihTys1.length = nrecs →
+      fieldTys2.length = nf → ihTys2.length = nrecs →
+      minor1 = VExpr.lams (fieldTys1 ++ ihTys1) (.bvar (ihTys1.length + (nf - 1 - curIdx))) →
+      minor2 = VExpr.lams (fieldTys2 ++ ihTys2) (.bvar (ihTys2.length + (nf - 1 - curIdx))) →
+      IsDefEqCastB InBound bud env oneCtor U v Γ e1' e2' eTy1 →
+      InBound (uTy1.eval v) →
+      IsDefEqCastB InBound bud env oneCtor U v Γ eTy1
+        (VExpr.apps (.const I ls1) (params1 ++ idxs1)) (.sort uTy1) →
       IsDefEqCastB InBound bud env oneCtor U v Γ projTy1 projTy1 (.sort .zero) →
       IsDefEqCastB InBound bud env oneCtor U v Γ projTy2 projTy2 (.sort .zero) →
-      IsDefEqCastB InBound bud env oneCtor U v Γ projE1 projE1 projTy1 →
-      IsDefEqCastB InBound bud env oneCtor U v Γ projE2 projE2 projTy2 →
-      IsDefEqCastB InBound bud env oneCtor U v Γ projE1 projE2 projTy1
+      IsDefEqCastB InBound bud env oneCtor U v Γ
+        (VExpr.apps (.const I.mkRec recLs1) (params1 ++ [motive1, minor1] ++ idxs1 ++ [e1']))
+        (VExpr.apps (.const I.mkRec recLs1) (params1 ++ [motive1, minor1] ++ idxs1 ++ [e1']))
+        projTy1 →
+      IsDefEqCastB InBound bud env oneCtor U v Γ
+        (VExpr.apps (.const I.mkRec recLs2) (params2 ++ [motive2, minor2] ++ idxs2 ++ [e2']))
+        (VExpr.apps (.const I.mkRec recLs2) (params2 ++ [motive2, minor2] ++ idxs2 ++ [e2']))
+        projTy2 →
+      IsDefEqCastB InBound bud env oneCtor U v Γ
+        (VExpr.apps (.const I.mkRec recLs1) (params1 ++ [motive1, minor1] ++ idxs1 ++ [e1']))
+        (VExpr.apps (.const I.mkRec recLs2) (params2 ++ [motive2, minor2] ++ idxs2 ++ [e2']))
+        projTy1
   | proj_coherence_sort {Γ : List VExpr} {I : VName} {np ni nf nrecs curIdx : Nat}
       {ls1 recLs1 recLs2 : List VLevel}
       {params1 params2 idxs1 idxs2 : List VExpr}
@@ -326,7 +353,7 @@ theorem IsDefEqCastB.closedN {InBound : Nat → Prop} {bud : VBudget} {env : VEn
   | defeq_cast _ _ ih1 _ => exact ih1
   | ctx_conv _ _ _ _ ihe => simpa [List.length_append] using ihe
   | lam_congr_dom _ _ _ ihA ihL => exact ⟨ihL.1, ⟨ihA.2, ihL.1.2⟩⟩
-  | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       _ _ ihp1 ihp2 => exact ⟨ihp1.1, ihp2.1⟩
   | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -398,7 +425,8 @@ theorem IsDefEqCastB.usesOnlyDeclared {InBound : Nat → Prop} {bud : VBudget} {
     have hL1' := hL1
     simp only [VExpr.hasConst, Bool.or_eq_false_iff] at hL1'
     exact ⟨hL1, by simp [VExpr.hasConst, (ihA hΓ).2.1, hL1'.2], hT⟩
-  | proj_coherence_prop _ _ _ _ _ _ ih1 ih2 => exact ⟨(ih1 hΓ).1, (ih2 hΓ).1, (ih1 hΓ).2.2⟩
+  | proj_coherence_prop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih1 ih2 =>
+    exact ⟨(ih1 hΓ).1, (ih2 hΓ).1, (ih1 hΓ).2.2⟩
   | proj_coherence_sort _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       _ _ ihp1 ihp2 => exact ⟨(ihp1 hΓ).1, (ihp2 hΓ).1, (ihp1 hΓ).2.2⟩
   | proj_coherence_eqTy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -1127,7 +1155,9 @@ theorem IsDefEqCastB.sound {InBound : Nat → Prop} {H : SemHierarchy InBound}
     obtain ⟨B, hR, hTC, hMem, hBody⟩ := hs2
     refine ⟨B, hA2.2 ▸ hR, hA2.2 ▸ hTC, hA2.2 ▸ (hLamEq2 ▸ hMem), fun x hx => ?_⟩
     simpa only [← hA2.2] using hBody x (hA2.2.symm ▸ hx)
-  | @proj_coherence_prop _ p1 p2 T1 T2 _ _ _ _ ihT1 ihT2 ih1 ih2 =>
+  | @proj_coherence_prop _ I np ni nf nrecs curIdx ls1 recLs1 recLs2 ps1 ps2 idxs1 idxs2
+      fT1 iT1 fT2 iT2 m1 m2 min1 min2 e1' e2' eTy1 T1 T2 uTy1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      _ _ ihT1 ihT2 ih1 ih2 =>
     obtain ⟨_, _, hT1S, _, _⟩ := ihT1 hΓ hρ
     rw [evalExpr_sort_inBound H M v ρ1 .zero H.inBound_zero] at hT1S
     change H.sEq (H.USetoid 0 H.inBound_zero) _ _ at hT1S
@@ -1301,6 +1331,63 @@ theorem apps_ne_forallE {f : VExpr} {as : List VExpr} (hne : as ≠ []) {A B : V
     | nil => intro h; cases h
     | cons a' rs' => exact ih (by intro h; cases h)
 
+theorem apps_ne_lam {f : VExpr} {as : List VExpr} (hne : as ≠ []) {A b : VExpr} :
+    VExpr.apps f as ≠ .lam A b := by
+  induction as generalizing f with
+  | nil => exact False.elim (hne rfl)
+  | cons a rs ih =>
+    cases rs with
+    | nil => intro h; cases h
+    | cons a' rs' => exact ih (by intro h; cases h)
+
+private theorem proj_minor_liftN {nf curIdx n k : Nat} (hlt : curIdx < nf)
+    (fT iT : List VExpr) (hfl : fT.length = nf) :
+    let fT' := fT.mapIdx fun j A => A.liftN n (k + j)
+    let iT' := iT.mapIdx fun j A => A.liftN n (k + nf + j)
+    fT'.length = nf ∧ iT'.length = iT.length ∧
+    (VExpr.lams (fT ++ iT) (.bvar (iT.length + (nf - 1 - curIdx)))).liftN n k =
+      VExpr.lams (fT' ++ iT') (.bvar (iT'.length + (nf - 1 - curIdx))) := by
+  refine ⟨by simp [hfl], by simp, ?_⟩
+  rw [lams_liftN_tc]
+  have hnotle : ¬ (k + (fT ++ iT).length ≤ iT.length + (nf - 1 - curIdx)) := by
+    simp [hfl]; omega
+  simp only [VExpr.liftN, hnotle, ↓reduceIte, List.length_mapIdx]
+  congr 1
+  apply List.ext_getElem (by simp)
+  intro j hj1 _
+  simp only [List.length_mapIdx, List.length_append, hfl] at hj1
+  simp only [List.getElem_mapIdx]
+  by_cases hj : j < fT.length
+  · rw [List.getElem_append_left hj, List.getElem_append_left (by simp [hj])]
+    simp only [List.getElem_mapIdx]
+  · rw [List.getElem_append_right (by omega), List.getElem_append_right (by simp; omega)]
+    simp only [List.length_mapIdx, List.getElem_mapIdx]
+    congr 1; rw [hfl]; omega
+
+private theorem proj_minor_inst {nf curIdx k : Nat} (hlt : curIdx < nf) (e0 : VExpr)
+    (fT iT : List VExpr) (hfl : fT.length = nf) :
+    let fT' := fT.mapIdx fun j A => A.inst e0 (k + j)
+    let iT' := iT.mapIdx fun j A => A.inst e0 (k + nf + j)
+    fT'.length = nf ∧ iT'.length = iT.length ∧
+    (VExpr.lams (fT ++ iT) (.bvar (iT.length + (nf - 1 - curIdx)))).inst e0 k =
+      VExpr.lams (fT' ++ iT') (.bvar (iT'.length + (nf - 1 - curIdx))) := by
+  refine ⟨by simp [hfl], by simp, ?_⟩
+  rw [lams_inst_tc]
+  have hltB : iT.length + (nf - 1 - curIdx) < k + (fT ++ iT).length := by
+    simp [hfl]; omega
+  simp only [VExpr.inst, hltB, ↓reduceIte, List.length_mapIdx]
+  congr 1
+  apply List.ext_getElem (by simp)
+  intro j hj1 _
+  simp only [List.length_mapIdx, List.length_append, hfl] at hj1
+  simp only [List.getElem_mapIdx]
+  by_cases hj : j < fT.length
+  · rw [List.getElem_append_left hj, List.getElem_append_left (by simp [hj])]
+    simp only [List.getElem_mapIdx]
+  · rw [List.getElem_append_right (by omega), List.getElem_append_right (by simp; omega)]
+    simp only [List.length_mapIdx, List.getElem_mapIdx]
+    congr 1; rw [hfl]; omega
+
 private theorem ctxLift_split_cons {n : Nat} :
     ∀ {pre Γ Γ' : List VExpr} {A1 A2 : VExpr} {k : Nat},
       CtxLift k n (pre ++ A2 :: Γ) Γ' →
@@ -1392,8 +1479,25 @@ theorem IsDefEqCastB.liftN {InBound : Nat → Prop} {bud : VBudget} {env : VEnv}
     · exact .ctx_conv hBu hA (ihe hl')
     · exact .ctx_conv hBu (ihA hlg) (ihe hl')
   | lam_congr_dom hBu _ _ ihA ihL => exact .lam_congr_dom hBu (ihA hl) (ihL hl)
-  | proj_coherence_prop _ _ _ _ ih1 ih2 ih3 ih4 =>
-    exact .proj_coherence_prop (ih1 hl) (ih2 hl) (ih3 hl) (ih4 hl)
+  | @proj_coherence_prop _ I np ni nf nrecs curIdx ls1 recLs1 recLs2 ps1 ps2 idxs1 idxs2
+      fT1 iT1 fT2 iT2 m1 m2 min1 min2 e1' e2' eTy1 pTy1 pTy2 uTy1 h1cMem hp1 hi1 hp2 hi2
+      hf1 hir1 hf2 hir2 hmin1 hmin2 _ hBu1 _ _ _ _ _ ihe1 iheTy1 ihT1 ihT2 ihp1 ihp2 =>
+    have hlt := hcur h1cMem
+    obtain ⟨hf1', hir1', hml1⟩ := proj_minor_liftN (n := n) (k := k) hlt fT1 iT1 hf1
+    obtain ⟨hf2', hir2', hml2⟩ := proj_minor_liftN (n := n) (k := k) hlt fT2 iT2 hf2
+    have hAppsLift : ∀ (c : VName) (ls : List VLevel) (as : List VExpr),
+        (VExpr.apps (.const c ls) as).liftN n k = VExpr.apps (.const c ls) (as.map (·.liftN n k)) :=
+      fun c ls as => apps_liftN_tc n k (.const c ls) as
+    have heTy1' := iheTy1 hl; rw [hAppsLift, List.map_append] at heTy1'
+    have hp1' := ihp1 hl; rw [hAppsLift] at hp1'
+    simp only [List.map_append, List.map_cons, List.map_nil] at hp1'
+    have hp2' := ihp2 hl; rw [hAppsLift] at hp2'
+    simp only [List.map_append, List.map_cons, List.map_nil] at hp2'
+    rw [hAppsLift, hAppsLift]
+    simp only [List.map_append, List.map_cons, List.map_nil]
+    exact .proj_coherence_prop h1cMem (by simp [hp1]) (by simp [hi1]) (by simp [hp2])
+      (by simp [hi2]) hf1' (hir1'.trans hir1) hf2' (hir2'.trans hir2) (hmin1 ▸ hml1)
+      (hmin2 ▸ hml2) (ihe1 hl) hBu1 heTy1' (ihT1 hl) (ihT2 hl) hp1' hp2'
   | @proj_coherence_sort _ I np ni nf nrecs curIdx ls1 recLs1 recLs2
       ps1 ps2 idxs1 idxs2 m1 m2 min1 min2 minTy1 restTy1 minTy2 restTy2 fT1 iT1 fT2 iT2
       e1' e2' eTy1 uTy1 u1 u2 ici rci h1cMem hI hls1 hokI1 hRec
@@ -1627,8 +1731,26 @@ theorem IsDefEqCastB.subst {InBound : Nat → Prop} {bud : VBudget} {env : VEnv}
     · exact ihe hs'
     · exact .ctx_conv hBu (ihA hsg) (ihe hs')
   | lam_congr_dom hBu _ _ ihA ihL => exact .lam_congr_dom hBu (ihA hs) (ihL hs)
-  | proj_coherence_prop _ _ _ _ ih1 ih2 ih3 ih4 =>
-    exact .proj_coherence_prop (ih1 hs) (ih2 hs) (ih3 hs) (ih4 hs)
+  | @proj_coherence_prop _ I np ni nf nrecs curIdx ls1 recLs1 recLs2 ps1 ps2 idxs1 idxs2
+      fT1 iT1 fT2 iT2 m1 m2 min1 min2 e1' e2' eTy1 pTy1 pTy2 uTy1 h1cMem hp1 hi1 hp2 hi2
+      hf1 hir1 hf2 hir2 hmin1 hmin2 _ hBu1 _ _ _ _ _ ihe1 iheTy1 ihT1 ihT2 ihp1 ihp2 =>
+    have hlt := hcur h1cMem
+    obtain ⟨hf1', hir1', hmi1⟩ := proj_minor_inst (k := k) hlt e0 fT1 iT1 hf1
+    obtain ⟨hf2', hir2', hmi2⟩ := proj_minor_inst (k := k) hlt e0 fT2 iT2 hf2
+    have hAppsInst : ∀ (c : VName) (ls : List VLevel) (as : List VExpr),
+        (VExpr.apps (.const c ls) as).inst e0 k =
+          VExpr.apps (.const c ls) (as.map (·.inst e0 k)) :=
+      fun c ls as => apps_inst_tc e0 k (.const c ls) as
+    have heTy1' := iheTy1 hs; rw [hAppsInst, List.map_append] at heTy1'
+    have hp1' := ihp1 hs; rw [hAppsInst] at hp1'
+    simp only [List.map_append, List.map_cons, List.map_nil] at hp1'
+    have hp2' := ihp2 hs; rw [hAppsInst] at hp2'
+    simp only [List.map_append, List.map_cons, List.map_nil] at hp2'
+    rw [hAppsInst, hAppsInst]
+    simp only [List.map_append, List.map_cons, List.map_nil]
+    exact .proj_coherence_prop h1cMem (by simp [hp1]) (by simp [hi1]) (by simp [hp2])
+      (by simp [hi2]) hf1' (hir1'.trans hir1) hf2' (hir2'.trans hir2) (hmin1 ▸ hmi1)
+      (hmin2 ▸ hmi2) (ihe1 hs) hBu1 heTy1' (ihT1 hs) (ihT2 hs) hp1' hp2'
   | @proj_coherence_sort _ I np ni nf nrecs curIdx ls1 recLs1 recLs2
       ps1 ps2 idxs1 idxs2 m1 m2 min1 min2 minTy1 restTy1 minTy2 restTy2 fT1 iT1 fT2 iT2
       e1' e2' eTy1 uTy1 u1 u2 ici rci h1cMem hI hls1 hokI1 hRec
@@ -1752,6 +1874,7 @@ theorem IsDefEqCastB.subst0 {InBound : Nat → Prop} {bud : VBudget} {env : VEnv
 #assert_std3 IsDefEqCastB.usesOnlyDeclared
 #assert_std3 IsDefEqCastB.sound
 #assert_std3 apps_ne_forallE
+#assert_std3 apps_ne_lam
 #assert_std3 IsDefEqCastB.liftN
 #assert_std3 CtxSubstCastB
 #assert_std3 IsDefEqCastB.subst
