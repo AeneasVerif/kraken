@@ -50,7 +50,7 @@ and off its own page: no disagreement. On a real processor: not yet run.
 
 ## Current state
 
-`inScope` (81 instruction classes; every operand form listed is proved sound and complete):
+`inScope` (90 instruction classes; every operand form listed is proved sound and complete):
 
 | Family | Kraken operations | Notes |
 |---|---|---|
@@ -71,6 +71,7 @@ and off its own page: no disagreement. On a real processor: not yet run.
 | Branches | `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BR`, `BLR`, `RET` | |
 | Load and store, unsigned offset | `LDR`, `STR` with `.imm` and no writeback | offsets `0` to `4095 * size`, multiples of the size; `SP` as base (aligned SP, else a fault in both) |
 | Load and store, pre- and post-indexed | `LDR`, `STR` with `.imm` and writeback (`.Pre`, `.Post`) | offsets `-256` to `255`; `SP` as base; a transfer register that is also the base is excluded (below) |
+| Load and store, unscaled | `LDUR`, `STUR`, `LDURB`, `STURB`, `LDURH`, `STURH`, `LDURSB`, `LDURSH`, `LDURSW` | byte offsets `-256` to `255`; `SP` as base (aligned SP, else a fault in both) |
 
 Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: branch and
 address targets not in `ConstExpr.parserForm` (below), and the loads and stores the spec leaves
@@ -78,10 +79,10 @@ CONSTRAINED UNPREDICTABLE (`Instr.unpredictable`: a writeback whose base, not SP
 register, and a load pair with two equal destinations). For each of these that the encoder encodes,
 `unpredictable_justified` proves Kraken unsound (it completes where an allowed choice makes the spec
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
-Not yet in scope: loads and stores other than `LDR`/`STR` with an immediate offset (register
-offset, byte/halfword/signed, unscaled, pairs, literal), `NOP`/`PRFM`, and everything Kraken has no
-syntax for. Kraken's `ldr x, =imm` (`Literal.pool`) is not one instruction (the assembler places
-the constant in a pool) and stays out of scope.
+Not yet in scope: loads and stores other than `LDR`/`STR` with an immediate offset and the unscaled
+forms (register offset, byte/halfword/signed with a scaled offset, pairs, literal), `NOP`/`PRFM`,
+and everything Kraken has no syntax for. Kraken's `ldr x, =imm` (`Literal.pool`) is not one
+instruction (the assembler places the constant in a pool) and stays out of scope.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):
 an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which
@@ -89,7 +90,9 @@ GNU as and clang rewrite (to the shifted form, or to the opposite operation); mo
 `ADRP` operands that are defined absolute symbols rather than literals are accepted by GNU as but
 encoded here by value, as for every other constant. An `LDR`/`STR` offset that is negative, not a
 multiple of the access size, or too large for the scaled field has no unsigned-offset encoding;
-assemblers encode it as `LDUR`/`STUR` when it fits 9 signed bits (not yet in scope). Kraken's extended-register operand carries its
+assemblers encode it as `LDUR`/`STUR` when it fits 9 signed bits (Kraken's parser makes it
+`LDUR`/`STUR` itself, which is in scope). An unscaled offset outside `-256` to `255` has no
+encoding. Kraken's extended-register operand carries its
 register's width, which the spec does not read; the encoder accepts the widths GNU as accepts
 (`extRegFits`: `W` at 32 bits, either at 64 bits), so `add x0, x1, x2, uxtb` and
 `add x0, x1, w2, uxtx` are encoded, confirmed by GNU as alone (clang rejects them).

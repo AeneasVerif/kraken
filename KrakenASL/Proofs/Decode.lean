@@ -985,6 +985,15 @@ theorem ldStIdxEnc_mem {mw : MemWidth} {cls : Cls} {opc : BitVec 2} {rt : BitVec
   · exact ⟨_, List.mem_singleton.mp he⟩
   · simp at he
 
+/-- An unscaled load or store encoding is the class's word for some offset field. -/
+theorem ldStUrEnc_mem {cls : Cls} {size opc : BitVec 2} {rt : BitVec 5} {base : RegOrSp .W64}
+    {off : Int64} {e : Enc} (he : e ∈ ldStUrEnc cls size opc rt base off) :
+    ∃ imm9, e = ⟨cls, ldStUrWord size opc imm9 (regField base) rt⟩ := by
+  unfold ldStUrEnc at he
+  split at he
+  · exact ⟨_, List.mem_singleton.mp he⟩
+  · simp at he
+
 /-- The bits of a 32- or 64-bit load or store (pre- or post-indexed) word its fields do not set. -/
 theorem ldStIdx_fixed (w : RegWidth) (opc : BitVec 2) (imm9 : BitVec 9) (pre : BitVec 1) (rn rt : BitVec 5) :
     ldStIdxWord (w : MemWidth).sizeField opc imm9 pre rn rt &&& 0xbfe00c00#32 =
@@ -1020,6 +1029,47 @@ theorem instr_str_imm_gen_iclass_post_index_encodings_ok : Encoding.all.all (fun
       ((0 : BitVec 1).setWidth 32 <<< 11))) != 0 ||
       enc.name ∈ (Cls.encodings .instr_str_imm_gen_iclass_post_index).map (·.name)) = true := by
   decide +kernel
+
+/-- The bits of an unscaled load or store word its offset and registers do not set. -/
+theorem ldStUr_fixed (size opc : BitVec 2) (imm9 : BitVec 9) (rn rt : BitVec 5) :
+    ldStUrWord size opc imm9 rn rt &&& 0xffe00c00#32 =
+      0x38000000#32 ||| (size.setWidth 32 <<< 30) ||| (opc.setWidth 32 <<< 22) := by
+  ext i hi
+  simp only [ldStUrWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_or,
+    BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- No encoding outside `cls` matches the fixed bits of an unscaled load or store with these `size`
+and `opc` fields. -/
+def ldStUrOk (cls : Cls) (size opc : BitVec 2) : Bool :=
+  Encoding.all.all (fun enc =>
+    enc.mask &&& 0xffe00c00#32 &&&
+        (enc.value ^^^ (0x38000000#32 ||| (size.setWidth 32 <<< 30) ||| (opc.setWidth 32 <<< 22))) != 0 ||
+      enc.name ∈ (Cls.encodings cls).map (·.name))
+
+theorem ldur_encodings_ok (w : RegWidth) : ldStUrOk .instr_ldur_gen (w : MemWidth).sizeField 1 = true := by
+  cases w <;> decide +kernel
+
+theorem stur_encodings_ok (w : RegWidth) : ldStUrOk .instr_stur_gen (w : MemWidth).sizeField 0 = true := by
+  cases w <;> decide +kernel
+
+theorem ldurb_encodings_ok : ldStUrOk .instr_ldurb 0 1 = true := by decide +kernel
+
+theorem sturb_encodings_ok : ldStUrOk .instr_sturb 0 0 = true := by decide +kernel
+
+theorem ldurh_encodings_ok : ldStUrOk .instr_ldurh 1 1 = true := by decide +kernel
+
+theorem sturh_encodings_ok : ldStUrOk .instr_sturh 1 0 = true := by decide +kernel
+
+theorem ldursb_encodings_ok (w : RegWidth) : ldStUrOk .instr_ldursb 0 (sxOpc w) = true := by
+  cases w <;> decide +kernel
+
+theorem ldursh_encodings_ok (w : RegWidth) : ldStUrOk .instr_ldursh 1 (sxOpc w) = true := by
+  cases w <;> decide +kernel
+
+theorem ldursw_encodings_ok : ldStUrOk .instr_ldursw 2 2 = true := by decide +kernel
 
 /-! ### Multiply and divide -/
 
@@ -1374,6 +1424,15 @@ theorem decode_unique : DecodeUnique := by
     exact unique_of (ldStIdx_fixed ..) instr_str_imm_gen_iclass_pre_index_encodings_ok enc henc hm
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he
     exact unique_of (ldStIdx_fixed ..) instr_str_imm_gen_iclass_post_index_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (ldur_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (stur_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) ldurb_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) sturb_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) ldurh_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) sturh_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (ldursb_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (ldursh_encodings_ok _) enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) ldursw_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1518,6 +1577,7 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
+  all_goals try (obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]; done)
   · simp at he
 
 end KrakenASL
