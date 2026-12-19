@@ -248,7 +248,7 @@ theorem lkTcFullH_check_sound {Frame : Type} {InBound bud env oc lkenv v okV rt 
     (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext)
     {H S Fr k Δ lpsOld lps e lp eE m X} (hv : okV lps)
     (hm : invH H Fr Δ lpsOld k m) (hfp : LiveFootprint H S) (hSe : S e)
-    (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps) (hΔ : Δ = .empty ∨ lps = lpsOld)
+    (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps) (hΔ : lps = lpsOld)
     (hLvlB : LkExprLevelsBound InBound bud env lps v eE) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_check.body (tc, e, lp, ()) m
@@ -543,7 +543,7 @@ theorem lkTcFullWithLiveH_check_sound {Frame : Type} {ro : RoState} {Ψ : CodeSp
       (lkTcFullLiveExtEnv Ψ Γrem))
     {H S Fr k Δ lpsOld lps e lp eE m X} (hv : okV lps)
     (hm : invH H Fr Δ lpsOld k m) (hfp : LiveFootprint H S) (hSe : S e)
-    (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps) (hΔ : Δ = .empty ∨ lps = lpsOld)
+    (hd : LiveExprIn H e eE) (hdlp : LiveLpsIn H lp lps) (hΔ : lps = lpsOld)
     (hLvlB : LkExprLevelsBound InBound bud env lps v eE) :
     Func.wpRoInd ro (lkTcFullWithLiveEnv Ψ Γrem) Ψ lk_tc_check.body (tc, e, lp, ()) m
       (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lpsOld k m' ∧
@@ -672,9 +672,9 @@ structure LkTcCallbackBridgeH (Frame : Type) (InBound : Nat → Prop) (bud : VBu
     den.denLps m lpsPtr lps → den.denExpr m ePtr eE →
     Ψ addrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
       (addrs.tcCtx, envPtr, 1#32, ePtr, lpsPtr, errPtr, ()) m Q (fun _ _ _ _ => False) →
-    ∃ H S Fr k lpsOld,
+    ∃ H S Fr k,
       (∀ us, us.length = lps.length → okVal us →
-        invH (fun i => us.getD i 0) H Fr .empty lpsOld k m) ∧
+        invH (fun i => us.getD i 0) H Fr .empty lps k m) ∧
       LiveFootprint H S ∧ S ePtr ∧ LiveExprIn H ePtr eE ∧ LiveLpsIn H lpsPtr lps ∧
       (∀ us, us.length = lps.length → okVal us →
         TrExprCohSub InBound bud env oc lkenv lps (fun i => us.getD i 0) .empty eE) ∧
@@ -802,15 +802,15 @@ theorem tcSoundOpsBCast_of_lkTcFullH {Frame : Type} {InBound bud env oc lkenv ok
     TcSoundOpsBCast InBound bud env oc okVal den addrs Ψ lkenv envPtr where
   codeSpec_mono := hcb.codeSpec_mono
   check_cast := fun {lps eE ePtr lpsPtr errPtr m os Q} hEnv hOwn hLps hExpr _ _ _ hLvlB hSpec => by
-    obtain ⟨H, S, Fr, k, lpsOld, hmAll, hfp, hSe, hdE', hdlp, hcohE, hrun⟩ :=
+    obtain ⟨H, S, Fr, k, hmAll, hfp, hSe, hdE', hdlp, hcohE, hrun⟩ :=
       hcb.check_cb hEnv hOwn hLps hExpr hSpec
     refine hcb.codeSpec_mono _ _ _ _ _ _ _ (hrun (fun v (r, ()) m1 =>
-      ∃ H', BorrowStepH S H H' ∧ invH v H' Fr .empty lpsOld k m1 ∧
+      ∃ H', BorrowStepH S H H' ∧ invH v H' Fr .empty lps k m1 ∧
         (r ≠ 0#64 → FreshOwnedH H H' S r ∧
           TcInferPostCastB InBound bud env oc lkenv lps v H' .empty eE r))
       fun us hlen hok =>
         lkTcFullWithLiveH_check_sound hmE (hs _) (hdI _) (hdE _) ⟨us, hlen, hok, rfl⟩
-          (hmAll us hlen hok) hfp hSe hdE' hdlp (Or.inl rfl) (hLvlB us hlen hok)) ?_
+          (hmAll us hlen hok) hfp hSe hdE' hdlp rfl (hLvlB us hlen hok)) ?_
     rintro ⟨raw, ⟨⟩⟩ m1 ⟨hQ, hOk⟩
     refine ⟨hQ, fun herr hraw => ?_⟩
     obtain ⟨hAll, hDenR, hEnv1, hOwn1, hExpr1, hVExpr1⟩ := hOk herr hraw
@@ -943,7 +943,7 @@ structure LkTcFullCicCertH : Prop where
     TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH Γext →
     ∀ {H S Fr k Δ lpsOld lps e lp eE m X}, okV lps → invH H Fr Δ lpsOld k m →
       LiveFootprint H S → S e → LiveExprIn H e eE → LiveLpsIn H lp lps →
-      (Δ = .empty ∨ lps = lpsOld) → LkExprLevelsBound InBound bud env lps v eE →
+      lps = lpsOld → LkExprLevelsBound InBound bud env lps v eE →
       Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
         lk_tc_check.body (tc, e, lp, ()) m
         (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lpsOld k m' ∧
@@ -1059,9 +1059,8 @@ theorem nv_sf2a1_pinned_inv_lctx_save (cfg : LkUnivTcCfg)
         (∀ H' S' Δ' k' m', LiveFootprint H S' → S' sh → LkHeapLeOn S' H H' →
           invH H' Fr Δ' lps k' m' →
           ∃ cur oldN R', (cell64 (cfg.tc + 8#64) cur ⋆ cell64 (cfg.tc + 16#64) oldN ⋆ R') m' ∧
-            (LkLctxScopeExtH H' S' sh cur →
-              ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
-                invH H' Fr Δ lps k' m'')) := by
+            ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
+              invH H' Fr Δ lps k' m'') := by
   have hcellDet : ∀ {a v1 v2 : BitVec 64} {R1 R2 : Mem 64 → Prop} {m : Mem 64},
       (cell64 a v1 ⋆ R1) m → (cell64 a v2 ⋆ R2) m → v1 = v2 := by
     intro a v1 v2 R1 R2 m h1 h2
@@ -1094,7 +1093,7 @@ theorem nv_sf2a1_pinned_inv_lctx_save (cfg : LkUnivTcCfg)
       ⟨hrest' m'' hm'', hshPin ▸ ⟨cell64 (cfg.tc + 16#64) sn ⋆ R', fperm% hm''⟩⟩⟩
   · intro H' S' Δ' k' m' hfp hSsh hle ⟨hmZ', _⟩
     obtain ⟨cur, oldN, R', hcells', hrest'⟩ := hrest H' S' Δ' k' m' hmZ' hle hfp.1 hSsh
-    refine ⟨cur, oldN, R', hcells', fun _ m'' hm'' =>
+    refine ⟨cur, oldN, R', hcells', fun m'' hm'' =>
       ⟨hrest' m'' hm'', hshPin ▸ ⟨cell64 (cfg.tc + 16#64) sn ⋆ R', fperm% hm''⟩⟩⟩
 
 /-- **Non-Vacuity Check 2 (`nv_accepts_sf2a1_lkUnivTcZoneInv`):**
@@ -1511,7 +1510,7 @@ private theorem nv_invGen_cic {Frame : Type} (projF : Frame → Mem 64 → Prop)
     · intro H' S' Δ' k' m' _ _ _
         ⟨hH', sh', sn', er', lp', rd', mrd', fl', err', hk', hsh', hlp', hfl', hm'⟩
       unfold nvCellsP at hm'
-      refine ⟨sh', sn', _, fperm% hm', fun _ m'' hm'' =>
+      refine ⟨sh', sn', _, fperm% hm', fun m'' hm'' =>
         ⟨hH', sh, sn, er', lp', rd', mrd', fl', err', hk', hsh, hlp', hfl', ?_⟩⟩
       unfold nvCellsP; exact fperm% hm''
   inc_ok := by intros; exact trivial
@@ -1703,6 +1702,10 @@ private theorem nv_invGen_defEq {Frame : Type} (projF : Frame → Mem 64 → Pro
     intro _ hext; intros
     obtain ⟨R1, h1⟩ := nvCells_st (by assumption)
     exact ⟨nvSt, R1, h1, by dsimp only [collectAppArgsSpec]; exact nvExt_appNum hext⟩
+  eta_expand_iota_sort_realizes := by
+    intro _ hext; intros
+    obtain ⟨R1, h1⟩ := nvCells_st (by assumption)
+    exact ⟨nvSt, R1, h1, by dsimp only [collectAppArgsSpec]; exact nvExt_appNum hext⟩
   try_eta_exp_realizes := by
     intro _ hext; intros; dsimp only [leanTcTryEtaExpansionCoreSpec]; exact nvExt_tag hext
   try_eta_struct_realizes := by
@@ -1776,7 +1779,7 @@ private theorem nv_invGen_bridge {Frame : Type} (projF : Frame → Mem 64 → Pr
       isDefEq_cb := fun hEnv _ hT hS hPsi => ?_ }
   · obtain ⟨rfl, rfl, rfl⟩ := hLps
     obtain ⟨_, rfl, rfl⟩ := hExpr
-    refine ⟨nvHsort, nvSsort, Fr0, 0, [], fun _ _ _ => hmInv _ [], nvHsort_fp, Or.inl rfl,
+    refine ⟨nvHsort, nvSsort, Fr0, 0, fun _ _ _ => hmInv _ [], nvHsort_fp, Or.inl rfl,
       nvHsort_sort, rfl, fun _ _ _ => nv_trCoh_sortZero, fun _ _ => ?_⟩
     rcases hPsi with ⟨_, ⟨h1, h2, h3, ⟨r0, ⟨⟩⟩, hr0, hq⟩ | ⟨hc, _⟩ | ⟨hc, _⟩ | ⟨hc, _⟩⟩
     · have hr0z : r0 = 0#64 := hr0 rfl
@@ -1895,7 +1898,7 @@ theorem nv_full_bundle_joint_inhabited (ro : RoState) :
     fun v fl => lkTcFullCicH_ind hmE (hcic v) (hdeep v) (hdefEq v) fl,
     lkTcFullH_check_sound hmE (hcic (fun _ => 0)) (hdeep (fun _ => 0)) (hdefEq (fun _ => 0))
       ⟨[], rfl, (fun _ h => nomatch h), funext fun i => by cases i <;> rfl⟩
-      (hInv0 (fun _ => 0)) nvHsort_fp (Or.inl rfl) nvHsort_sort rfl (Or.inl rfl) hLvlB0⟩
+      (hInv0 (fun _ => 0)) nvHsort_fp (Or.inl rfl) nvHsort_sort rfl rfl hLvlB0⟩
 
 /-- **Non-Vacuity Check 5b (`nv_full_bundle_product_frame`):**
 Demonstrates `[P1-1]` polymorphic `(Frame : Type)` directly on a compound product frame

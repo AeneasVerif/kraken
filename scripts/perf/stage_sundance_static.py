@@ -828,6 +828,7 @@ _unesc = cec0.unescape_lean_c0_str
 SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/Header.lean",
     "LeanQbe/T/Examples/Sundance/Src/Arena.lean",
+    "LeanQbe/T/Examples/Sundance/Src/ParserBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/Parser.lean",
     "LeanQbe/T/Examples/Sundance/Src/Cnf.lean",
     "LeanQbe/T/Examples/Sundance/Src/BvLower.lean",
@@ -1616,13 +1617,15 @@ def stage_sundance_arch_bundle(
         cpp0_flags = [
             "-x", "c++", "-std=c++17", "-D_Static_assert=static_assert",
             *cec0.C0_C99_BASE_FLAGS[1:], "-fno-exceptions", "-fno-rtti",
-            "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
+            "-Wall", "-Wextra", "-Werror", "-Wno-unknown-warning-option",
+            "-Wno-gcc-install-dir-libstdcxx", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
             "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-unused-command-line-argument",
             f"-I{ROOT / 'LeanQbe/T/Frontend/C0/Cpp'}", *c0_flags[-2:],
         ]
         chk_def = "-DSUNDANCE_CHECKER_CHECKCORE=1"
         cli_flags = [
             "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
             "-Wno-unused-command-line-argument", chk_def,
         ]
 
