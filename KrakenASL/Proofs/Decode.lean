@@ -975,6 +975,52 @@ theorem instr_str_imm_gen_iclass_unsigned_offset_encodings_ok : Encoding.all.all
       enc.name ∈ (Cls.encodings .instr_str_imm_gen_iclass_unsigned_offset).map (·.name)) = true := by
   decide +kernel
 
+/-- A load or store (pre- or post-indexed) encoding is the class's word for some offset field. -/
+theorem ldStIdxEnc_mem {mw : MemWidth} {cls : Cls} {opc : BitVec 2} {rt : BitVec 5}
+    {base : RegOrSp .W64} {pre : BitVec 1} {off : Int64} {e : Enc}
+    (he : e ∈ ldStIdxEnc mw cls opc rt base pre off) :
+    ∃ imm9, e = ⟨cls, ldStIdxWord mw.sizeField opc imm9 pre (regField base) rt⟩ := by
+  unfold ldStIdxEnc at he
+  split at he
+  · exact ⟨_, List.mem_singleton.mp he⟩
+  · simp at he
+
+/-- The bits of a 32- or 64-bit load or store (pre- or post-indexed) word its fields do not set. -/
+theorem ldStIdx_fixed (w : RegWidth) (opc : BitVec 2) (imm9 : BitVec 9) (pre : BitVec 1) (rn rt : BitVec 5) :
+    ldStIdxWord (w : MemWidth).sizeField opc imm9 pre rn rt &&& 0xbfe00c00#32 =
+      0xb8000400#32 ||| (opc.setWidth 32 <<< 22) ||| (pre.setWidth 32 <<< 11) := by
+  cases w <;>
+  · ext i hi
+    simp only [ldStIdxWord, MemWidth.sizeField, BitVec.getElem_and, BitVec.getElem_append,
+      BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+    have : i < 32 := hi
+    rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+      first | omega | simp
+
+theorem instr_ldr_imm_gen_iclass_pre_index_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfe00c00#32 &&& (enc.value ^^^ (0xb8000400#32 ||| ((1 : BitVec 2).setWidth 32 <<< 22) |||
+      ((1 : BitVec 1).setWidth 32 <<< 11))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ldr_imm_gen_iclass_pre_index).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_ldr_imm_gen_iclass_post_index_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfe00c00#32 &&& (enc.value ^^^ (0xb8000400#32 ||| ((1 : BitVec 2).setWidth 32 <<< 22) |||
+      ((0 : BitVec 1).setWidth 32 <<< 11))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ldr_imm_gen_iclass_post_index).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_str_imm_gen_iclass_pre_index_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfe00c00#32 &&& (enc.value ^^^ (0xb8000400#32 ||| ((0 : BitVec 2).setWidth 32 <<< 22) |||
+      ((1 : BitVec 1).setWidth 32 <<< 11))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_str_imm_gen_iclass_pre_index).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_str_imm_gen_iclass_post_index_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfe00c00#32 &&& (enc.value ^^^ (0xb8000400#32 ||| ((0 : BitVec 2).setWidth 32 <<< 22) |||
+      ((0 : BitVec 1).setWidth 32 <<< 11))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_str_imm_gen_iclass_post_index).map (·.name)) = true := by
+  decide +kernel
+
 /-! ### Multiply and divide -/
 
 theorem madd_fixed (sf : BitVec 1) (rm ra rn rd : BitVec 5) :
@@ -1320,6 +1366,14 @@ theorem decode_unique : DecodeUnique := by
     exact unique_of (ldStUoff_fixed ..) instr_ldr_imm_gen_iclass_unsigned_offset_encodings_ok enc henc hm
   · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he
     exact unique_of (ldStUoff_fixed ..) instr_str_imm_gen_iclass_unsigned_offset_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he
+    exact unique_of (ldStIdx_fixed ..) instr_ldr_imm_gen_iclass_pre_index_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he
+    exact unique_of (ldStIdx_fixed ..) instr_ldr_imm_gen_iclass_post_index_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he
+    exact unique_of (ldStIdx_fixed ..) instr_str_imm_gen_iclass_pre_index_encodings_ok enc henc hm
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he
+    exact unique_of (ldStIdx_fixed ..) instr_str_imm_gen_iclass_post_index_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1460,6 +1514,10 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · obtain ⟨_, _, _, rfl⟩ := addSubShiftEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStUoffEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL

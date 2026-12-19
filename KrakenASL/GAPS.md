@@ -116,6 +116,19 @@ Kraken issue: TBD). The proofs hold of these instructions with Kraken's reading,
 word is not what an assembler makes of Kraken's printed text, so no theorem is claimed. A program
 parsed from text never contains them; one built as a Lean term can.
 
+Also excluded: the loads and stores Arm's spec leaves CONSTRAINED UNPREDICTABLE
+(`Instr.unpredictable`): a pre- or post-indexed access whose base register (not SP) is also a
+transfer register (`ldr w1, [x1], #4`), and a load pair whose two destinations are the same
+register. The spec lets the implementation choose (for a load: no writeback, an unknown base, an
+Undefined Instruction exception, or no effect; for a store: the old or an unknown value stored, the
+exception, or no effect). Kraken gives one meaning (Kraken issue: TBD), so it is unsound for them:
+`unpredictable_justified` (`Proofs/Headline.lean`) proves, for each such shape the encoder encodes
+(so far `LDR` and `STR`, pre- and post-indexed), that from a state meeting every hypothesis Kraken
+completes while the spec, choosing the exception, raises Undefined Instruction; so
+`unpredictable_unsound`: no `SoundFor` holds. Kraken's parser rejects these shapes when the
+registers are concrete; a program with antiquoted registers, or one built as a Lean term, can
+contain them. The differential generator never makes them (`Diff/Kraken.lean`).
+
 **Stack alignment (completeness only).** `kraken_complete` assumes `StackOK`: SP is 16-byte aligned,
 or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does). Kraken faults on every load
 or store through a misaligned SP. Soundness holds without the assumption (and requires that fault,

@@ -208,7 +208,7 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 77
+  let k ← rnd 81
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -332,6 +332,21 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     let a : AddrExpr := ⟨← rndRegOrSp .W64, .imm ⟨.int64 (Int64.ofInt off), none⟩⟩
     if k == 75 then return ⟨w, .LDR (← rndRegOrZr w) (.addr a)⟩
     else return ⟨w, .STR (← rndRegOrZr w) a⟩
+  | 77 | 78 | 79 | 80 =>
+    -- Pre- and post-indexed: an offset anywhere in the signed 9-bit field, or one it cannot hold
+    -- (no encoding). A transfer register that is also the base (not SP) is excluded
+    -- (`Instr.unpredictable`), so the transfer register is then the zero register.
+    let wide ← rnd 8
+    let r1 ← rnd 1024
+    let r2 ← rnd 512
+    let off : Int := if wide == 0 then (r1 : Int) - 512 else (r2 : Int) - 256
+    let ix : Index := if k == 77 || k == 79 then .Pre else .Post
+    let base ← rndRegOrSp .W64
+    let r ← rndRegOrZr w
+    let r := if sameReg base r then RegOrZr.low .XZR w else r
+    let a : AddrExpr := ⟨base, .imm ⟨.int64 (Int64.ofInt off), some ix⟩⟩
+    if k ≤ 78 then return ⟨w, .LDR r (.addr a)⟩
+    else return ⟨w, .STR r a⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -344,6 +359,15 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
     return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
+
+/-- A writeback whose transfer register (here `w1`) is also its base (`x1`) is excluded; the
+generator never makes one. -/
+example : Instr.excluded ⟨.W32, .LDR (.low (.reg .X1) .W32)
+    (.addr ⟨.low (.reg .X1) .W64, .imm ⟨.int64 4, some .Post⟩⟩)⟩ = true := by decide
+example : Instr.excluded ⟨.W64, .STR (.low (.reg .X3) .W64)
+    ⟨.low (.reg .X3) .W64, .imm ⟨.int64 (-8), some .Pre⟩⟩⟩ = true := by decide
+example : Instr.excluded ⟨.W64, .LDR (.low (.reg .X3) .W64)
+    (.addr ⟨.low .SP .W64, .imm ⟨.int64 16, some .Pre⟩⟩)⟩ = false := by decide
 
 /-! ## Running both sides -/
 
@@ -427,10 +451,11 @@ instance : Kraken.Labels := ⟨fun l =>
       fun n => Int64.ofInt (BitVec.ofNat 64 n).toInt
   else none⟩
 
-/-- The base and offset of a load or store with an immediate offset and no writeback. -/
+/-- The base and the offset of the access from it, of a load or store with an immediate offset:
+the offset when there is no writeback or it is pre-indexed, zero when post-indexed. -/
 def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
-  | ⟨_, .LDR _ (.addr ⟨b, .imm ⟨.int64 o, none⟩⟩)⟩ => some (b, o)
-  | ⟨_, .STR _ ⟨b, .imm ⟨.int64 o, none⟩⟩⟩ => some (b, o)
+  | ⟨_, .LDR _ (.addr ⟨b, .imm ⟨.int64 o, ix⟩⟩)⟩ | ⟨_, .STR _ ⟨b, .imm ⟨.int64 o, ix⟩⟩⟩ =>
+    some (b, if ix == some .Post then 0 else o)
   | _ => none
 
 /-- For a load or store, sets the base register so that the address is in or next to the data
@@ -584,9 +609,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 77 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 81 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 77) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 81) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

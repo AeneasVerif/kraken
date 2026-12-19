@@ -878,6 +878,8 @@ theorem ldr_encode_iff (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit) (val : C
   rcases a with ⟨base, ⟨c, _ | idx⟩ | r⟩ | l
   · simp only [encode, Instr.inScope, Instr.isEncodable, ldStUoffEnc, Bool.true_and]
     split <;> simp_all
+  · cases idx <;> simp only [encode, Instr.inScope, Instr.isEncodable, ldStIdxEnc, Bool.true_and] <;>
+      split <;> simp_all
   all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
 
 theorem str_encode_iff (w : RegWidth) (src : RegOrZr w) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -885,20 +887,8 @@ theorem str_encode_iff (w : RegWidth) (src : RegOrZr w) (a : AddrExpr) (val : Co
   rcases a with ⟨base, ⟨c, _ | idx⟩ | r⟩
   · simp only [encode, Instr.inScope, Instr.isEncodable, ldStUoffEnc, Bool.true_and]
     split <;> simp_all
+  · cases idx <;> simp only [encode, Instr.inScope, Instr.isEncodable, ldStIdxEnc, Bool.true_and] <;>
+      split <;> simp_all
   all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
-
-theorem ldr_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
-    (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true) : MatchesASL ⟨w, .LDR dst a⟩ := by
-  rcases a with ⟨base, ⟨c, _ | idx⟩ | r⟩ | l
-  · exact ⟨fun _ p e he => (ldr_matches w dst base c p e he).1,
-      fun _ _ p e he => (ldr_matches w dst base c p e he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
-
-theorem str_matchesASL (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
-    (hs : Instr.inScope ⟨w, .STR src a⟩ = true) : MatchesASL ⟨w, .STR src a⟩ := by
-  rcases a with ⟨base, ⟨c, _ | idx⟩ | r⟩
-  · exact ⟨fun _ p e he => (str_matches w src base c p e he).1,
-      fun _ _ p e he => (str_matches w src base c p e he).2⟩
-  all_goals exact absurd hs Bool.false_ne_true
 
 end KrakenASL.Proofs.LdrStr

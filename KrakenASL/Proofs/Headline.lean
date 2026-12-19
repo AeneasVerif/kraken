@@ -12,7 +12,7 @@ public import KrakenASL.Proofs.CondCmp
 public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 public import KrakenASL.Proofs.Logic
-public import KrakenASL.Proofs.LdrStr
+public import KrakenASL.Proofs.LdrStrIdx
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
@@ -27,10 +27,12 @@ on whether the instruction is in the encoder's scope: if not, the encoder has no
 `Proofs/`. `encode_ne_nil_iff` ties `encode` to the reviewer-facing `Instr.inScope` and
 `Instr.isEncodable`, and `witness_ok` shows the hypotheses of the theorems can be met.
 
-The proof does not use the exclusion: the branch and address proofs hold for every target, with
-Kraken's reading of it. The excluded targets (`ConstExpr.parserForm`) are excluded because the
-encoder's word for them is not an assembler's, which no proof can see
-(`translate/check-encodings.py` shows it).
+The branch and address proofs do not use the exclusion: they hold for every target, with Kraken's
+reading of it. The excluded targets (`ConstExpr.parserForm`) are excluded because the encoder's word
+for them is not an assembler's, which no proof can see (`translate/check-encodings.py` shows it).
+The load and store proofs use it: a writeback whose base is also the transfer register
+(`Instr.unpredictable`) is left to the implementation by the spec, and `unpredictable_justified`
+shows that Kraken is unsound there.
 -/
 
 @[expose] public section
@@ -103,7 +105,7 @@ theorem matches_of_not_inScope (i : Instr) (h : i.inScope = false) : MatchesASL 
     simp [encode_eq_nil_of_not_inScope i h] at he
 
 /-- Every instruction not excluded agrees with Arm's spec. -/
-theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i := by
+theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i := by
   cases hs : i.inScope
   · exact matches_of_not_inScope i hs
   · obtain ⟨w, op⟩ := i
@@ -195,8 +197,8 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case ADDS_s => exact Proofs.AddSubShift.adds_shift_matches _ _ _
     case SUB_s => exact Proofs.AddSubShift.sub_shift_matches _ _ _
     case SUBS_s => exact Proofs.AddSubShift.subs_shift_matches _ _ _
-    case LDR => exact Proofs.LdrStr.ldr_matchesASL _ _ _ hs
-    case STR => exact Proofs.LdrStr.str_matchesASL _ _ _ hs
+    case LDR => exact Proofs.LdrStrIdx.ldr_matchesASL _ _ _ hs h
+    case STR => exact Proofs.LdrStrIdx.str_matchesASL _ _ _ hs h
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-- What is in scope has an encoding, and nothing else does. -/
@@ -244,7 +246,7 @@ theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false) (hp : imp
 EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux), an atomicity granule of 16 bytes,
 no fault for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`), and every other state
 at `aslref`'s initial value. -/
-def witness (s : MachineData) (pc : Int64) : St :=
+def witnessCU (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) : St :=
   { St.init with
     «_R» := fun i => if h : 0 ≤ i ∧ i < 31 then
         bits64 (s.regs.getXReg (xregOfNat i.toNat (by omega))).toBitVec else St.init.«_R» i,
@@ -258,9 +260,7 @@ def witness (s : MachineData) (pc : Int64) : St :=
       | _ => false,
     oracle_ImpDefInt := fun x =>
       if x = "Aligned quantity for atomic access" then 16 else St.init.oracle_ImpDefInt x,
-    oracle_ConstrainUnpredictable := fun u => match u with
-      | .Unpredictable_DEVPAGE2 => .Constraint_NONE
-      | u => St.init.oracle_ConstrainUnpredictable u,
+    oracle_ConstrainUnpredictable := cu,
     mem := s.dmem }
 where
   xregOfNat (n : Nat) (_ : n < 31) : XReg :=
@@ -271,11 +271,21 @@ where
     | 22 => .X22 | 23 => .X23 | 24 => .X24 | 25 => .X25 | 26 => .X26 | 27 => .X27 | 28 => .X28
     | 29 => .X29 | _ => .X30
 
+/-- The witness's implementation choices: no fault for a misaligned access split into bytes, and
+`aslref`'s initial answers otherwise. -/
+def witnessOracle : Unpredictable → Constraint := fun u => match u with
+  | .Unpredictable_DEVPAGE2 => .Constraint_NONE
+  | u => St.init.oracle_ConstrainUnpredictable u
+
+/-- The witness: `witnessCU` with `witnessOracle`. -/
+def witness (s : MachineData) (pc : Int64) : St := witnessCU witnessOracle s pc
+
 /-- The witness's addresses are untagged: with only AArch64 EL0 and EL1, EL0's translation regime
 is EL1's, and `TCR_EL1` is zero. -/
-theorem witness_untagged (s : MachineData) (pc : Int64) : Untagged (witness s pc) := by
+theorem witness_untagged (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    Untagged (witnessCU cu s pc) := by
   intro σ' h a instr ha
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -, ⟨ht1, -, -⟩, -, -⟩ := h
   obtain ⟨aw, av⟩ := a
   simp only at ha; subst ha
@@ -286,17 +296,19 @@ theorem witness_untagged (s : MachineData) (pc : Int64) : Untagged (witness s pc
   rw [ht1]; split <;> simp [St.init, Asl.Bits.lit] <;> rfl
 
 /-- The witness has no shadow stack: `GCSCRE0_EL1` is zero. -/
-theorem witness_noGcs (s : MachineData) (pc : Int64) : NoGcs (witness s pc) := by
+theorem witness_noGcs (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    NoGcs (witnessCU cu s pc) := by
   intro σ' h
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, -, -, -, hg, -⟩ := h
   simp [GCSPCREnabled, GCSPCRSelected, GCSCRE0_EL1, hg, St.init, Asl.Bits.eq, Asl.Bits.lit]
   intro h; rw [hg] at h; simp [St.init, Asl.Bits.lit] at h
 
 /-- The witness does not enforce data alignment: EL0's regime is EL1's, and `SCTLR_EL1.A` is clear. -/
-theorem witness_noAlignCheck (s : MachineData) (pc : Int64) : NoAlignCheck (witness s pc) := by
+theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    NoAlignCheck (witnessCU cu s pc) := by
   intro σ' h
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
   have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
   have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
@@ -307,9 +319,10 @@ theorem witness_noAlignCheck (s : MachineData) (pc : Int64) : NoAlignCheck (witn
   rw [hs1]; rfl
 
 /-- The witness's data is little-endian: EL0's regime is EL1's, and `SCTLR_EL1.E0E` is clear. -/
-theorem witness_littleEndian (s : MachineData) (pc : Int64) : LittleEndian (witness s pc) := by
+theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    LittleEndian (witnessCU cu s pc) := by
   intro σ' h
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, hnrw, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
   have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
   have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
@@ -323,16 +336,18 @@ theorem witness_littleEndian (s : MachineData) (pc : Int64) : LittleEndian (witn
   rw [hs1]; simp [bits64]
 
 /-- The witness has no checked pointer arithmetic: FEAT_CPA2 is not implemented. -/
-theorem witness_noPointerCheck (s : MachineData) (pc : Int64) : NoPointerCheck (witness s pc) := by
+theorem witness_noPointerCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    NoPointerCheck (witnessCU cu s pc) := by
   intro σ' h
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -⟩ := h
   simp [EffectiveCPTA, IsFeatureImplemented, hf]; rfl
 
 /-- The witness has no tag-check faults: EL0's regime is EL1's, and `SCTLR_EL1.TCF0` is zero. -/
-theorem witness_noTagCheck (s : MachineData) (pc : Int64) : NoTagCheckFaults (witness s pc) := by
+theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    NoTagCheckFaults (witnessCU cu s pc) := by
   intro σ' h read
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
   have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
   have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
@@ -343,17 +358,19 @@ theorem witness_noTagCheck (s : MachineData) (pc : Int64) : NoTagCheckFaults (wi
   rw [hs1]; rfl
 
 /-- The witness does not profile: FEAT_SPE is not implemented. -/
-theorem witness_noSpe (s : MachineData) (pc : Int64) : NoSpe (witness s pc) := by
+theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    NoSpe (witnessCU cu s pc) := by
   intro σ' h
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -⟩ := h
   simp [StatisticalProfilingEnabled, «StatisticalProfilingEnabled-1», IsFeatureImplemented, hf]
 
 /-- The witness does not record branches: only EL0 and EL1 are implemented, and `BRBCR_EL1.E0BRE`
 is clear. -/
-theorem witness_noBrbe (s : MachineData) (pc : Int64) : NoBrbe (witness s pc) := by
+theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    NoBrbe (witnessCU cu s pc) := by
   intro σ' h
-  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -, -, -, -, ⟨-, -, -, -, -, hb1, -, hbf⟩, -⟩ := h
   simp [BranchRecordAllowed, ELUsingAArch32, ELUsingAArch32_rec, ELStateUsingAArch32_rec,
     ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL, HaveAArch64, IsFeatureImplemented,
@@ -362,19 +379,93 @@ theorem witness_noBrbe (s : MachineData) (pc : Int64) : NoBrbe (witness s pc) :=
   intro _; rw [hb1]; first | rfl | simp [St.init, Asl.Bits.lit]
 
 /-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
-theorem witness_stack (s : MachineData) (pc : Int64) : StackAlignChecked (witness s pc) := by
+theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    StackAlignChecked (witnessCU cu s pc) := by
   refine ⟨bits64 0x10, ?_, by decide⟩
   simp [SCTLR_ELx, «S1TranslationRegime-1», S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32,
     ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
     HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
-    Asl.Bits.eq, Asl.Bits.lit, witness, St.init, ELIsInHost]
+    Asl.Bits.eq, Asl.Bits.lit, witnessCU, St.init, ELIsInHost]
 
-theorem witness_ok : Satisfiable := by
-  intro s p hp
-  refine ⟨witness s p.lower, ⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged s _,
-    witness_noGcs s _, witness_noAlignCheck s _, witness_littleEndian s _, witness_noPointerCheck s _,
-    witness_noTagCheck s _, witness_noSpe s _, witness_noBrbe s _, ⟨by simp [witness], by simp [witness]⟩, .inr rfl⟩,
-    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack s _)⟩
+/-- The witness meets every hypothesis, for any implementation choices that do not make a
+misaligned access split into bytes fault. -/
+theorem witnessCU_ok (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
+    (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4) :
+    CompleteSetting s p (witnessCU cu s p.lower) := by
+  refine ⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged cu s _,
+    witness_noGcs cu s _, witness_noAlignCheck cu s _, witness_littleEndian cu s _,
+    witness_noPointerCheck cu s _, witness_noTagCheck cu s _, witness_noSpe cu s _, witness_noBrbe cu s _,
+    ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu⟩,
+    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack cu s _)⟩
   intro r; cases r <;> rfl
+
+theorem witness_ok : Satisfiable := fun s p hp => ⟨_, witnessCU_ok witnessOracle rfl s p hp⟩
+
+/-! ## Excluded loads and stores: Kraken is unsound -/
+
+/-- The witness's choices, with a writeback or load-pair overlap raising an Undefined Instruction
+exception, which the spec allows. -/
+def undefOracle : Unpredictable → Constraint := fun u => match u with
+  | .Unpredictable_WBOVERLAPLD | .Unpredictable_WBOVERLAPST | .Unpredictable_LDPOVERLAP =>
+    .Constraint_UNDEF
+  | u => witnessOracle u
+
+theorem undefSt (s : MachineData) (pc : Int64) : Proofs.LdrStrIdx.UndefSt (witnessCU undefOracle s pc) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- For each instruction of `Instr.unpredictable` the encoder encodes, Kraken completes from a
+state where the spec, with an allowed choice, raises Undefined Instruction. -/
+theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
+    (hu : Instr.unpredictable ⟨w, .LDR dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true)
+    (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDR dst a⟩ (·.interp! p))
+    (hp : p.upper = p.lower + 4) :
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDR dst a⟩ s p).All (fun _ => True) ∧
+      (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
+  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | l
+  · simp [Instr.unpredictable, AddrExpr.wback] at hu
+  · have hov : sameReg base dst = true := by
+      simpa [Instr.unpredictable, AddrExpr.wback] using hu
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+      Proofs.LdrStrIdx.ldr_idx_completes w dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
+      Proofs.LdrStrIdx.ldr_idx_undef w dst base c ix p e hov he _ (undefSt _ _)⟩
+  all_goals exact absurd hs Bool.false_ne_true
+
+theorem str_justified [Labels] (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
+    (hu : Instr.unpredictable ⟨w, .STR src a⟩ = true) (hs : Instr.inScope ⟨w, .STR src a⟩ = true)
+    (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STR src a⟩ (·.interp! p))
+    (hp : p.upper = p.lower + 4) :
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STR src a⟩ s p).All (fun _ => True) ∧
+      (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
+  rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
+  · simp [Instr.unpredictable, AddrExpr.wback] at hu
+  · have hov : sameReg base src = true := by
+      simpa [Instr.unpredictable, AddrExpr.wback] using hu
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+      Proofs.LdrStrIdx.str_idx_completes w src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
+      Proofs.LdrStrIdx.str_idx_undef w src base c ix p e hov he _ (undefSt _ _)⟩
+  all_goals exact absurd hs Bool.false_ne_true
+
+/-- For each instruction of `Instr.unpredictable` the encoder encodes, Kraken completes from a
+state where the spec, with an allowed choice, raises Undefined Instruction. The encoder encodes
+only the LDR and STR writeback forms among them so far; for the others `encode` is empty. -/
+theorem unpredictable_justified : UnpredictableJustified := by
+  intro i hu _ p e he hp
+  cases hs : i.inScope
+  · simp [encode_eq_nil_of_not_inScope _ hs] at he
+  obtain ⟨w, op⟩ := i
+  cases op
+  case LDR => exact ldr_justified _ _ _ hu hs p e he hp
+  case STR => exact str_justified _ _ _ hu hs p e he hp
+  all_goals first
+    | (simp [Instr.inScope] at hs; done)
+    | (simp [Instr.unpredictable] at hu; done)
+
+/-- So no soundness theorem holds for them. -/
+theorem unpredictable_unsound [Labels] (i : Instr) (hu : i.unpredictable = true) (p : Std.Rco Int64)
+    (e : Enc) (he : e ∈ encode i (·.interp! p)) (hp : p.upper = p.lower + 4) : ¬ SoundFor i e p := by
+  intro hS
+  obtain ⟨s, σ, hc, hk, ha⟩ := unpredictable_justified i hu _ p e he hp
+  obtain ⟨_, h, -⟩ := Asl.Outcome.exists_of_All_All _ (hS s σ (fun _ => True) hc.toSetting hk) ha
+  exact h
 
 end KrakenASL

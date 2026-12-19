@@ -374,6 +374,22 @@ def ldStUoffEnc (mw : MemWidth) (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (ba
     [⟨cls, ldStUoffWord mw.sizeField opc (BitVec.ofInt 12 (off.toInt / mw.bytes)) (regField base) rt⟩]
   else []
 
+/-- Load or store (immediate, pre- or post-indexed), general registers:
+`size 111 0 00 opc 0 imm9 pre 1 Rn Rt` (`pre` is 1 for pre-index, 0 for post-index). -/
+def ldStIdxWord (size opc : BitVec 2) (imm9 : BitVec 9) (pre : BitVec 1) (rn rt : BitVec 5) : BitVec 32 :=
+  size ++ 0b111000#6 ++ opc ++ 0#1 ++ imm9 ++ pre ++ 1#1 ++ rn ++ rt
+
+/-- An offset fits a signed 9-bit field. -/
+def simm9Fits (off : Int64) : Bool :=
+  decide (-256 ≤ off.toInt ∧ off.toInt < 256)
+
+/-- The encoding of a load or store (immediate, pre- or post-indexed) of `mw`, if its offset fits. -/
+def ldStIdxEnc (mw : MemWidth) (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (base : RegOrSp .W64)
+    (pre : BitVec 1) (off : Int64) : List Enc :=
+  if simm9Fits off then
+    [⟨cls, ldStIdxWord mw.sizeField opc (BitVec.ofInt 9 off.toInt) pre (regField base) rt⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -403,7 +419,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .CLZ _ _⟩ | ⟨_, .CLS _ _⟩ | ⟨_, .RBIT _ _⟩ | ⟨_, .REV _ _⟩ | ⟨_, .REV16 _ _⟩ => true
   | ⟨_, .REV32 _ _⟩ => true
   | ⟨_, .ADD_s _ _ _⟩ | ⟨_, .ADDS_s _ _ _⟩ | ⟨_, .SUB_s _ _ _⟩ | ⟨_, .SUBS_s _ _ _⟩ => true
-  | ⟨_, .LDR _ (.addr ⟨_, .imm ⟨_, none⟩⟩)⟩ | ⟨_, .STR _ ⟨_, .imm ⟨_, none⟩⟩⟩ => true
+  | ⟨_, .LDR _ (.addr ⟨_, .imm ⟨_, _⟩⟩)⟩ | ⟨_, .STR _ ⟨_, .imm ⟨_, _⟩⟩⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -441,6 +457,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .ADD_s _ _ e⟩ | ⟨_, .ADDS_s _ _ e⟩ | ⟨_, .SUB_s _ _ e⟩ | ⟨_, .SUBS_s _ _ e⟩ => addSubShiftFits e
   | ⟨w, .LDR _ (.addr ⟨_, .imm ⟨c, none⟩⟩)⟩ | ⟨w, .STR _ ⟨_, .imm ⟨c, none⟩⟩⟩ =>
     uoffFits (w : MemWidth).bytes (val c)
+  | ⟨_, .LDR _ (.addr ⟨_, .imm ⟨c, some _⟩⟩)⟩ | ⟨_, .STR _ ⟨_, .imm ⟨c, some _⟩⟩⟩ => simm9Fits (val c)
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -613,6 +630,14 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
     ldStUoffEnc w .instr_ldr_imm_gen_iclass_unsigned_offset 1 (zrField dst) base (val c)
   | ⟨w, .STR src ⟨base, .imm ⟨c, none⟩⟩⟩ =>
     ldStUoffEnc w .instr_str_imm_gen_iclass_unsigned_offset 0 (zrField src) base (val c)
+  | ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some .Pre⟩⟩)⟩ =>
+    ldStIdxEnc w .instr_ldr_imm_gen_iclass_pre_index 1 (zrField dst) base 1 (val c)
+  | ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some .Post⟩⟩)⟩ =>
+    ldStIdxEnc w .instr_ldr_imm_gen_iclass_post_index 1 (zrField dst) base 0 (val c)
+  | ⟨w, .STR src ⟨base, .imm ⟨c, some .Pre⟩⟩⟩ =>
+    ldStIdxEnc w .instr_str_imm_gen_iclass_pre_index 0 (zrField src) base 1 (val c)
+  | ⟨w, .STR src ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
+    ldStIdxEnc w .instr_str_imm_gen_iclass_post_index 0 (zrField src) base 0 (val c)
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -635,6 +660,8 @@ def encoderClasses : List String :=
     "instr_rorv", "instr_clz_int", "instr_cls_int", "instr_rbit_int", "instr_rev16_int",
     "instr_rev32_int", "instr_rev", "instr_add_addsub_shift", "instr_adds_addsub_shift",
     "instr_sub_addsub_shift", "instr_subs_addsub_shift",
-    "instr_ldr_imm_gen_iclass_unsigned_offset", "instr_str_imm_gen_iclass_unsigned_offset"]
+    "instr_ldr_imm_gen_iclass_unsigned_offset", "instr_str_imm_gen_iclass_unsigned_offset",
+    "instr_ldr_imm_gen_iclass_pre_index", "instr_ldr_imm_gen_iclass_post_index",
+    "instr_str_imm_gen_iclass_pre_index", "instr_str_imm_gen_iclass_post_index"]
 
 end KrakenASL
