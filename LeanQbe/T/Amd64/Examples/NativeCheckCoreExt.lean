@@ -9,19 +9,13 @@ public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SCert
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SMeta
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SLit
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SChk0
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SChk1
+import LeanQbe.T.Native.RealizeCommonElab
 import LeanQbe.T.Native.ExampleKit
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbe.T.Native.RealizeCommonElab
 meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SCert
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SMeta
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SLit
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SChk0
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SChk1
 
 /-!
 # Closed Host-Free x86-64 `byteSem` Realization of the `CheckCoreExt` Checker
@@ -29,7 +23,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SChk1
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
 - `cceImg`: kernel-validated `Nat`-literal x86-64 machine-code image of `cceX64Cert.code`
-  (`401` functions, assembled from `23` sharded `ImageCheck` slices).
+  (`401` functions, single-file sharded `ImageCheck` over `23` slices).
 - `checkCoreExtRealX64 : Realization byteSem checkCoreExtUnit`: closed host-free realization for
   `cpc_check_sundance_core_bytes` and `cpc_check_phase1_core_bytes`, checked for `abiClean`.
 - `checkCoreExtX64_sundance_spec`: closed host-free `CodeImage.Spec` (`byteSem`) for
@@ -46,36 +40,102 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
-open LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.Native
+open LeanQbe.T.Amd64.Native
 
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_chain_image cceImg := cceX64Cert.code
-  from [ds0, ds1, ds2, ds3, ds4, ds5, ds6, ds7, ds8, ds9, ds10, ds11, ds12, ds13, ds14, ds15, ds16,
-    ds17, ds18, ds19, ds20, ds21, ds22]
-  with [chk0, chk1, chk2, chk3, chk4, chk5, chk6, chk7, chk8, chk9, chk10, chk11, chk12, chk13,
-    chk14, chk15, chk16, chk17, chk18, chk19, chk20, chk21, chk22]
-  using cceMeta
-  proof cceCode_eq_flatten
+section LocalImgCheck
 
-public theorem cce_abiClean : abiClean cceX64Cert.code = true := by
-  rw [cceCode_eq_flatten]
-  simp only [List.flatten_cons, List.flatten_nil, List.append_nil, abiClean_append,
-    abiClean_ds0, abiClean_ds1, abiClean_ds2, abiClean_ds3, abiClean_ds4, abiClean_ds5,
-    abiClean_ds6, abiClean_ds7, abiClean_ds8, abiClean_ds9, abiClean_ds10, abiClean_ds11,
-    abiClean_ds12, abiClean_ds13, abiClean_ds14, abiClean_ds15, abiClean_ds16, abiClean_ds17,
-    abiClean_ds18, abiClean_ds19, abiClean_ds20, abiClean_ds21, abiClean_ds22, Bool.and_self]
+public section
+
+meta section
+
+open Lean Elab Command Meta
+open LeanQbe.T.Amd64.AsmV2.ImageCheck
+open LeanQbe.T.Native.RealizeCommonElab LeanQbe.T.AsmV2.ImageCheckElabCore
+
+run_cmd do
+  let ns ← getCurrNamespace
+  let imgNm := ns ++ `cceImg
+  let shardNs := imgNm ++ `shards
+  let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
+  let dirTy := mkConst ``_root_.Directive
+  let progTy := mkConst ``_root_.Program
+  let (progE, exportsE) ← liftTermElabM do
+    let progE ← elabChecked (← `(LeanQbe.T.LinkedCert.code cceX64Cert)) progTy
+    let exportsE ← elabChecked
+      (← `(["cpc_check_sundance_core_bytes", "cpc_check_phase1_core_bytes"]))
+      (mkListTy (mkConst ``String))
+    return (progE, exportsE)
+  let numShards := 23
+  let mut dsNames : Array Name := Array.mkEmpty numShards
+  let mut dsConsts : Array Lean.Expr := Array.mkEmpty numShards
+  for j in [:numShards] do
+    let dNm := ns ++ Name.mkSimple s!"ds{j}"
+    dsNames := dsNames.push dNm
+    dsConsts := dsConsts.push (mkConst dNm)
+  let chunksListE := mkListExpr progTy dsConsts.toList
+  let allShards : EmittedShards :=
+    { dsNames, dsConsts, chunksListE, codeEqFlatNm := ``cceCode_eq_flatten }
+  let mut shardItems : Array (Array X64SketchItem) := Array.mkEmpty numShards
+  let mut sketches : Array (Nat × Nat × Array (String × Nat)) := Array.mkEmpty numShards
+  for j in [:numShards] do
+    let (items, byteLen, brEnd) ← liftTermElabM <|
+      withCurrHeartbeats <| sketchProgram rcE dsConsts[j]!
+    let lbls := items.filterMap fun it => if it.kind == 0 then some (it.name, it.pc) else none
+    shardItems := shardItems.push items
+    sketches := sketches.push (byteLen, brEnd, lbls)
+  let metaNm := shardNs ++ `meta
+  let (labels, idxOf, starts) ← liftTermElabM <| withCurrHeartbeats <|
+    emitX64ImgMetaFromSketches metaNm sketches exportsE (sortSlices := 1) (emitSorted := false)
+      (exposeMeta := false) (emitStarts := false)
+  let sortedNm := shardNs ++ `sorted
+  let nSort := 23
+  let mut sortConsts : Array Lean.Expr := Array.mkEmpty nSort
+  for j in [:nSort] do
+    let sNm := shardNs ++ Name.mkSimple s!"sort{j}"
+    liftTermElabM <| withCurrHeartbeats <| emitX64SortedShard sNm metaNm j nSort
+    sortConsts := sortConsts.push (mkConst sNm)
+  liftTermElabM <| withCurrHeartbeats <| emitX64ChainSorted sortedNm metaNm sortConsts
+  let totalLen := starts[numShards]!.1
+  let mut acc := 1 <<< (8 * totalLen)
+  let mut encNms : Array Name := Array.mkEmpty numShards
+  for j in [:numShards] do
+    let encNm := shardNs ++ Name.mkSimple s!"enc{j}"
+    let range := (starts[j]!, starts[j + 1]!)
+    let rawVal ← liftTermElabM <| withCurrHeartbeats <|
+      emitX64EncodeShardFromItems encNm rcE shardItems[j]! labels idxOf range j
+    acc := acc + (rawVal <<< (8 * range.1.1))
+    encNms := encNms.push encNm
+  liftTermElabM <| withCurrHeartbeats <| emitX64ImgLitFromAcc imgNm metaNm acc totalLen exportsE
+  let mut chkConsts : Array Lean.Expr := Array.mkEmpty numShards
+  for j in [:numShards] do
+    let chkNm := shardNs ++ Name.mkSimple s!"chk{j}"
+    liftTermElabM <| withCurrHeartbeats <|
+      emitX64CheckShardWithRange chkNm rcE dsConsts[j]! encNms[j]! imgNm metaNm
+        (starts[j]!, starts[j + 1]!)
+    chkConsts := chkConsts.push (mkConst chkNm)
+  liftTermElabM <| withCurrHeartbeats <|
+    emitX64ChainImageWithStarts imgNm metaNm rcE progE chunksListE chkConsts
+      (mkConst ``cceCode_eq_flatten) starts (sortedPf? := some (mkConst sortedNm))
+  discard <| liftTermElabM <| emitShardedBoolPred shardNs "abiClean" dirTy progTy progE
+    ``LeanQbe.T.Amd64.Native.abiClean ``LeanQbe.T.Amd64.Native.abiClean_flatten allShards
+  discard <| liftTermElabM <| emitShardedBoolPred shardNs "noBareRel" dirTy progTy progE
+    ``LeanQbe.T.Amd64.Native.noBareRelLabelProg
+    ``LeanQbe.T.Amd64.Native.noBareRelLabelProg_flatten allShards
+
+end
+
+end
+
+end LocalImgCheck
+
+public theorem cce_abiClean : abiClean cceX64Cert.code = true :=
+  cceImg.shards.abiClean_prog
 
 public theorem cce_noBareRelLabel :
     ∀ base : Int64, base.toUInt64.toNat + cceImg.text.size < 2 ^ 64 →
       noBareRelLabelProg (cceImg.hostOf base).prog = true := by
   intro base _
-  change noBareRelLabelProg cceX64Cert.code = true
-  rw [cceCode_eq_flatten]
-  simp only [List.flatten_cons, List.flatten_nil, List.append_nil, noBareRelLabelProg_append,
-    noBareRel_ds0, noBareRel_ds1, noBareRel_ds2, noBareRel_ds3, noBareRel_ds4, noBareRel_ds5,
-    noBareRel_ds6, noBareRel_ds7, noBareRel_ds8, noBareRel_ds9, noBareRel_ds10, noBareRel_ds11,
-    noBareRel_ds12, noBareRel_ds13, noBareRel_ds14, noBareRel_ds15, noBareRel_ds16, noBareRel_ds17,
-    noBareRel_ds18, noBareRel_ds19, noBareRel_ds20, noBareRel_ds21, noBareRel_ds22, Bool.and_self]
+  exact cceImg.shards.noBareRel_prog
 
 public theorem cceImg_ok :
     ImageOk cceImg ["cpc_check_sundance_core_bytes", "cpc_check_phase1_core_bytes"] :=
