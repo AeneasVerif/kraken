@@ -39,16 +39,8 @@ meta import LeanQbe.T.Native.Std3Guard
    - On `LkTwoZoneExtInv`: `SfOwnedTcStateExtData` (`c0..s1 = 0#64`, owned `"_kernel_fresh"`
      string & name with `rc = 1#32` cleanly inside `H`) with BOTH
      `lkTcStateInitExt_twoZoneExt_owned` AND `lkTcStateDestroyExt_twoZoneExt_owned`!
-3. **Memory-Safety-Only TC Callback Contract (`SfIndCbMemSafe`) & Real Compiled 6-Wrapper
-   Discharge + `sfCanonΓ3aPre` Lifting:**
-   - Clean memory-safety-only contract `SfIndCbMemSafe` for all 6 `LkIndTcOps` callbacks (`whnf`,
-     `infer`, `check`, `ensure_sort`, `ensure_type`, `is_def_eq`) with ZERO semantic CIC typing.
-   - `sfIndCbMemSafe_of_compiled_wrappers`: proves all 6 real compiled C0 wrappers in
-     `SingleFile/Kernel.lean` satisfy `SfIndCbMemSafe` directly from `SfTcCoreMemSafe` (including
-     `lk_sf_alloc_tc` OOM recording `ctx->last_err = 15#32`, cache-sync clear, `lctx->head` inc,
-     `diag.err` mapping, and `lk_sf_free_tc` cleanup!).
-   - Lifts `lk_sf_tc_err_to_ad_err`, `lk_sf_ind_err_to_ad_err`, `lk_sf_resolve_ind_err`, and all 6
-     `lk_sf_ind_*` callbacks directly into `sfCanonΓ3aPre` (and `sfIndCodeSpec`). -/
+   - See `SingleFile/UnivAddIndTotalSafeCb` for `SfIndCbMemSafe`, `SfTcCoreMemSafe`, compiled
+     6-wrapper proofs, and `sfCanonΓ3aPre` lifters. -/
 
 set_option autoImplicit false
 set_option framecalc.check true

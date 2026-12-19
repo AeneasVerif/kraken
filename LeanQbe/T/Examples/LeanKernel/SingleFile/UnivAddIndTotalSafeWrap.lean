@@ -20,14 +20,13 @@ meta import LeanQbe.T.Native.Std3Guard
 100% architecture-free (`0` ISA imports, `XPost := False`, `0` `sorry`, `0` `axiom`, `0` `unsafe`,
 `0` `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3`) Track `hSafe-A2` Deliverable 1:
 
-1. **Real Compiled `sfCanonΓ3a` / `sfCanonΓ3bPre` / `sfCanonΓ` / `sfAdCodeSpec` Lifters:**
+1. **Real Compiled `sfCanonΓ3a` / `sfCanonΓ3bPre` / `sf3bAdCode` Lifters:**
    - `sfCanonΓ3a_has_ad_add_inductive_run`, `sfCanonΓ3a_has_ad_add_inductive`,
-     `sfCanonΓ3bPre_has_ad_add_inductive`, `sfCanonΓ_has_ad_add_inductive`, and
-     `sfAdCodeSpec_has_ad_add_inductive`: lifts REAL compiled `lk_sf_ad_add_inductive_run.body` and
-     `lk_sf_ad_add_inductive.body` wired to REAL `c0MheapMallocSpec`, `c0MheapFreeSpec`,
-     `lkTcStateInitExtSpec`, `lkTcStateDestroyExtSpec`, `lkSfResolveIndErrSpec`, and `S_addInd`
-     uniformly for BOTH X64 (`lkSfRtLiveMod`) & SWAR Arm64 (`lkSfRtLiveSwarMod`) and BOTH Plain &
-     Mode-V!
+     `sfCanonΓ3bPre_has_ad_add_inductive`, and `sf3bAdCode_has_ad_add_inductive`: lifts REAL
+     compiled `lk_sf_ad_add_inductive_run.body` and `lk_sf_ad_add_inductive.body` wired to REAL
+     `c0MheapMallocSpec`, `c0MheapFreeSpec`, `lkTcStateInitExtSpec`, `lkTcStateDestroyExtSpec`,
+     `lkSfResolveIndErrSpec`, and `S_addInd` uniformly for BOTH X64 (`lkSfRtLiveMod`) & SWAR
+     Arm64 (`lkSfRtLiveSwarMod`) and BOTH Plain & Mode-V!
 2. **Total No-UB Memory-Safe Termination of `lk_sf_ad_add_inductive`
    (`lkSfAdAddInductiveSpec_total_safe`):**
    - Uses owned-cache + owned-`ngPfx` `LkDecodeTcStateData` (ZERO unconstrained `sfTcStateInitMem`,
@@ -43,8 +42,8 @@ meta import LeanQbe.T.Native.Std3Guard
 3. **End-to-End Compiled Composition & `.inductDecl` Branch of `SfDeclStepTotalSafe`:**
    - `lk_sf_ad_add_inductive_compiled_total_safe`: composes Deliverable 1 + Deliverable 2 directly
      on compiled `Func.wpRoInd ro Γ Ψ lk_sf_ad_add_inductive.body`!
-   - `sfDeclStepTotalSafe_induct_branch`: discharges the `.inductDecl` branch matching
-     `UnivArenaTotalSafetyWpLoop.SfDeclStepTotalSafe` directly! -/
+   - `lkSfCheckDeclHooksSpec_induct_total_safe` & `sfDeclStepTotalSafe_induct_only`: discharges
+     the `.inductDecl` branch matching `UnivArenaTotalSafetyWpLoop.SfDeclStepTotalSafe` directly! -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -1131,9 +1130,10 @@ theorem lkSfAdAddInductiveSpec_total_safe {ro : RoState}
 
 /-- **End-to-End Real Compiled `Func.wpRoInd` Theorem for `lk_sf_ad_add_inductive.body`**
 composing Deliverable 1 (`lkSfAdAddInductiveSpec_total_safe` + `lk_sf_ad_add_inductive_wp` +
-`lk_sf_ad_add_inductive_run_wp`) AND Deliverable 2 (`lkEnvAddInductiveSpec_phase1_total_safe`,
-Phase-1 `allowNested := false`) directly on compiled C0! -/
+`lk_sf_ad_add_inductive_run_wp`) AND Deliverable 2 (`lkEnvAddInductiveSpec_total_safe_any`,
+parameterized over arbitrary `allowNested : Bool`) directly on compiled C0! -/
 theorem lk_sf_ad_add_inductive_compiled_total_safe (ro : RoState) (Γ Γc : Env) (Ψ : CodeSpecEnv)
+    {allowNested : Bool}
     (hMal : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec)
     (hStInit : Γ.Has "lk_tc_state_init" lkTcStateInitExtSpec)
@@ -1164,7 +1164,7 @@ theorem lk_sf_ad_add_inductive_compiled_total_safe (ro : RoState) (Γ Γc : Env)
     (hHookBase : ∀ stA hb mH q, HookInv stA hb mH → KeepRawHook q → q ∈ mH)
     (hDecl : declPtr = 0#64 ∨ (lkDecodeModel.denDecl st declPtr d ∧ 0 < restRoots declPtr))
     (hNestedSafe : ∀ (stRaw' ctxRaw' : BitVec 64), stRaw' ≠ 0#64 → ctxRaw' ≠ 0#64 →
-      SfAddIndNestedMemSafe Γc false EnvInv IndTcInv IndStMem NestedStMem rt pool envRaw
+      SfAddIndNestedMemSafe Γc allowNested EnvInv IndTcInv IndStMem NestedStMem rt pool envRaw
         stRaw' ctxRaw' pH pM pF KeepRawHook S_st S_noNest S_unif S_indNew)
     (hm : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag restRoots)) ⋆
       envData.mem st envRaw ⋆ HookInv st hBag ⋆ lkSfCtxMem parentCtx pSt pH pM pF pLe pPad ⋆
@@ -1208,8 +1208,17 @@ theorem lk_sf_ad_add_inductive_compiled_total_safe (ro : RoState) (Γ Γc : Env)
       envData.mem st4 envRaw ⋆ indTc0.mem st4 stRaw' rt pool envRaw ⋆
       lkSfCtxMem ctxRaw' stRaw' pH pM pF 0#32 0#32 ⋆ (Eq mH4 ⋆ Fcall)) m4 := by
     have t := sep_iff.mpr ⟨mL4, mH4, huH, hdH, hL4, rfl⟩; fperm t
-  refine lkEnvAddInductiveSpec_phase1_total_safe (hNestedSafe stRaw' ctxRaw' hstNe hcxNe)
-    hE4 hIndTc4 hDecl4 hm4Eq fun irc st5 ex5 e' indTc' innerErr m5 hp45 hE5 hTc5 hm5 _ _ => ?_
+  have hOpsInF4 : opsRaw' = 0#64 ∨ ∀ mF, (Eq mH4 ⋆ Fcall) mF →
+      ∃ pW' pI' pC' pS' pT' pD' ctxO Ro,
+        (lkSfIndTcOpsMem opsRaw' pW' pI' pC' pS' pT' pD' ctxO ⋆ Ro) mF :=
+    Or.inr fun mF hmF => by
+      obtain ⟨mH', mFc, huF, hdF, _, hFc⟩ := sep_iff.mp hmF
+      dsimp only [Fcall] at hFc
+      exact ⟨pW, pI, pC, pS, pT, pD, ctxRaw', _,
+        by have t := sep_iff.mpr ⟨mH', mFc, huF, hdF, rfl, hFc⟩; fperm t⟩
+  refine lkEnvAddInductiveSpec_total_safe_any (hNestedSafe stRaw' ctxRaw' hstNe hcxNe)
+    hE4 hIndTc4 hDecl4 hOpsInF4 hm4Eq
+    fun irc _ st5 ex5 e' indTc' innerErr m5 _ _ hp45 hE5 hTc5 hm5 _ _ => ?_
   have hH5 : HookInv st5 hBag mH4 :=
     hHookLocal hH4 (hp45.mono
       (fun _ hq => by dsimp only [bagAdd] at hq ⊢; omega)
@@ -1280,8 +1289,11 @@ theorem lkSfCheckDeclHooksSpec_induct_total_safe {ro : RoState} {Ψ : CodeSpecEn
         (tokS' tokC' tokO' : Nat)
         (st4 : DecodeSt) (ex4 : Bag) (indTc0 : LkDecodeTcStateData) (m4 : Mem 64) (K : Post [i32])
         (Fouter : Mem 64 → Prop),
-      ctxOuter ≠ 0#64 → rt ≠ 0#64 → envRaw ≠ 0#64 →
+      ctxOuter ≠ 0#64 → rt ≠ 0#64 → envRaw ≠ 0#64 → stRaw ≠ 0#64 →
       stRaw' ≠ 0#64 → ctxRaw' ≠ 0#64 → opsRaw' ≠ 0#64 →
+      TcInv st stRaw envRaw tcData →
+      lkDecodeModel.denDecl st declPtr (.inductDecl lps np tys isUnsafe) →
+      0 < restRoots declPtr →
       lkDecodeModel.rawLive st4 stRaw' 216 tokS' →
       lkDecodeModel.rawLive st4 ctxRaw' 40 tokC' →
       lkDecodeModel.rawLive st4 opsRaw' 56 tokO' →
@@ -1611,7 +1623,8 @@ theorem lkSfCheckDeclHooksSpec_induct_total_safe {ro : RoState} {Ψ : CodeSpecEn
         (fun q => q = envRaw ∨ q = ctxOuter ∨ KeepRawHook q ∨ ∀ mF, Fouter mF → q ∈ mF) :=
       hp02.trans hp24
     exact hAddIndSafe ctxOuter opsOuter stRaw' ctxRaw' opsRaw' tokS' tokC' tokO'
-      st4 ex4 indTc0 m4 K Fouter hco hrt' henv' hs' hc' ho' hSL hCL hOL hp04 hE4 hIT4 hm4
+      st4 ex4 indTc0 m4 K Fouter hco hrt' henv' hstNe hs' hc' ho' hTc hDen hInR
+      hSL hCL hOL hp04 hE4 hIT4 hm4
       fun irc st5 ex5 hb' e' it' inE m5 hp45 hE5 hIT5 hm5 =>
         hK irc st5 ex5 hb' e' it' inE m5 trivial hp45 hE5 hIT5 hm5
   · intro fin st3 ex3 hb' e' m4 _ hp23 hE3 hm4 _ _
@@ -1708,12 +1721,17 @@ theorem sfDeclStepTotalSafe_induct_only {ro : RoState} {Ψ : CodeSpecEnv}
     (hHookLocal : ∀ restRoots, SfHookInvLocal restRoots HookInv)
     (hHookBase : ∀ stA hb mH q, HookInv stA hb mH → KeepRawHook q → q ∈ mH)
     (hAddIndSafe : ∀ (envRaw stRaw declPtr ctxOuter opsOuter stRaw' ctxRaw' opsRaw' : BitVec 64)
+        (lps : List LkName) (np : Nat) (tys : List LkInductiveType) (isUnsafe : Bool)
         (tokS' tokC' tokO' : Nat)
         (st st4 : DecodeSt) (restRoots hBag ex4 : Bag)
         (envData : LkDecodeEnvData) (tcData indTc0 : LkDecodeTcStateData)
         (m4 : Mem 64) (K : Post [i32]) (Fouter : Mem 64 → Prop),
-      ctxOuter ≠ 0#64 → rt ≠ 0#64 → envRaw ≠ 0#64 →
+      ctxOuter ≠ 0#64 → rt ≠ 0#64 → envRaw ≠ 0#64 → stRaw ≠ 0#64 →
       stRaw' ≠ 0#64 → ctxRaw' ≠ 0#64 → opsRaw' ≠ 0#64 →
+      TcInv st stRaw envRaw tcData →
+      (∀ q, 0 < needRoots q → 0 < restRoots q) →
+      lkDecodeModel.denDecl st declPtr (.inductDecl lps np tys isUnsafe) →
+      0 < restRoots declPtr →
       lkDecodeModel.rawLive st4 stRaw' 216 tokS' →
       lkDecodeModel.rawLive st4 ctxRaw' 40 tokC' →
       lkDecodeModel.rawLive st4 opsRaw' 56 tokO' →
@@ -1748,15 +1766,17 @@ theorem sfDeclStepTotalSafe_induct_only {ro : RoState} {Ψ : CodeSpecEnv}
       (fun d => match d with | .inductDecl _ _ _ _ => True | _ => False)
       EnvInv TcInv needRoots rt hooks HookInv KeepRawHook := by
   intro envRaw stRaw declPtr d st restRoots hBag envData tcData F_frame m
-    hrtNe henvNe hstNe _ hIsInd hEnv hTc _ hDen hInR hm
+    hrtNe henvNe hstNe _ hIsInd hEnv hTc hNeed hDen hInR hm
   cases d with
   | inductDecl lps np tys isUnsafe =>
     exact lkSfCheckDeclHooksSpec_induct_total_safe hRoAd hRoInd hPsiInd
       (fun hE hR hK hp => hEnvPres hE hR hK hp) (hTcLoc stRaw) (hIndTcInit envRaw)
       (hHookLocal restRoots) hHookBase
-      (fun ctxO opsO s' c' o' tS tC tO st4 ex4 it0 m4 K Fo =>
-        hAddIndSafe envRaw stRaw declPtr ctxO opsO s' c' o' tS tC tO st st4 restRoots hBag
-          ex4 envData tcData it0 m4 K Fo)
+      (fun ctxO opsO s' c' o' tS tC tO st4 ex4 it0 m4 K Fo hco hrt' henv' hst' hs' hc' ho'
+          hTc' hDen' hInR' =>
+        hAddIndSafe envRaw stRaw declPtr ctxO opsO s' c' o' lps np tys isUnsafe tS tC tO st st4
+          restRoots hBag ex4 envData tcData it0 m4 K Fo hco hrt' henv' hst' hs' hc' ho'
+          hTc' hNeed hDen' hInR')
       hrtNe henvNe hstNe hEnv hTc hDen hInR hm
   | _ => exact False.elim hIsInd
 

@@ -23,12 +23,15 @@ meta import LeanQbe.T.Native.Std3Guard
 foundation for `SingleFile/UnivAddIndTotalSafeWitness`:
 
 1. Fixed concrete runtime addresses, `witRo`, `witFalseIndDecl` (`False : Prop`),
-   `witPopCacheAddIndSpec`, `witAddIndEnv`, `witNestedCoreEnv`, `witRejMalformedCalleeEnv`, and
-   `witRejNestedCalleeEnv`.
-2. Concrete `c0MultiHeapMod` runtime builders (`wit_oom_mem_exists` with `regs = []`, and
+   `witPopCacheAddIndSpec` (unit-harness `S_addInd` for Cases 3 & 5b), `witAddIndEnv`,
+   `witNestedCoreEnv`, `witRejMalformedCalleeEnv` (zero-mock Case 2), and `witRejNestedCalleeEnv`
+   (5 inner unit-harness stubs for Case 4).
+2. Concrete `c0MultiHeapMod` runtime builders (`wit_oom_mem_exists` with `regs = []`,
    `wit_ind_mem_exists` with `8` regions realizing both `False : Prop` and boxed non-induct
-   `pBadObj`), plus reusable `witPopCacheAddIndSpec_step_w` (allocating a real `24`-B `c0` cache
-   buffer with occupied `st = 1#32` slot AND shared `ngPfx` `rc ≥ 2`)! -/
+   `pBadObj` with `¬ MultiMayOom regs8 46 ∧ ¬ MultiMayOom regs8 32`, and
+   `wit_post_tcInit_mem_exists` constructing concrete post-`ok = 1#32` `SfOwnedTcStateExtData`),
+   plus reusable `witPopCacheAddIndSpec_step_w` (allocating a real `24`-B `c0` cache buffer with
+   occupied `st = 1#32` slot AND shared `ngPfx` `rc ≥ 2`)! -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -1092,7 +1095,8 @@ private theorem wit_ind_alloc7_exists :
 /-- **Concrete `8`-Region Finite-`Mem 64` Runtime Builder (`wit_ind_mem_exists`)**:
 builds an explicit concrete finite `mInd : Mem 64` containing BOTH a live valid decoded
 `False : Prop` `.inductDecl` (`pDecl`) AND a live boxed non-induct `LkExpr.sort .zero` (`pBadObj`,
-`tag = 3#8 ≠ 6#8`), plus an `8`-th fresh empty `33500`-B region for dynamic allocation! -/
+`tag = 3#8 ≠ 6#8`), plus an `8`-th fresh empty `33500`-B region proving
+`¬ MultiMayOom regs8 46 ∧ ¬ MultiMayOom regs8 32` via `not_mayOom_small_empty`! -/
 public theorem wit_ind_mem_exists :
     ∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       stInd.2 = AllocMap.empty ∧
@@ -1101,6 +1105,9 @@ public theorem wit_ind_mem_exists :
       lkDecodeModel.denDecl stInd pDecl witFalseIndDecl ∧
       lkDecodeModel.denExpr stInd pBadObj (.sort .zero) ∧
       (∃ eo, stInd.1 pBadObj = some eo ∧ eo.hdr.tag = 3#8) ∧
+      (∃ ks : List (BitVec 64), ks.length = 7 ∧ ∀ p o, stInd.1 p = some o → p ∈ ks) ∧
+      (∃ regs8 live7 Rmh, (MultiHeapInv witRt regs8 live7 ⋆ Rmh) mInd ∧
+        ¬ MultiMayOom regs8 46 ∧ ¬ MultiMayOom regs8 32) ∧
       (lkDecodeModel.inv witRt stInd (bagAdd (bagSingle pBadObj) (bagSingle pDecl)) ⋆
        LkDecodeEnvData.empty.mem stInd witEnv ⋆
        lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
@@ -1406,8 +1413,267 @@ public theorem wit_ind_mem_exists :
         simp only [↓reduceIte, sep_emp]; fperm hmx⟩
     have t := sep_mono hPack (by fperm hObjsMem)
     fperm t
+  have hNoOom46 : ¬ MultiMayOom regs8 46 := fun hoom => by
+    let r8 : RegionEntry :=
+      { h := 0x90000#64 + BitVec.ofNat 64 (initPad 0x90000#64)
+      , base := 0x90000#64, cap := 33500, live := AllocMap.empty }
+    have hr8 : r8 ∈ regs8 := List.mem_append_right _ List.mem_cons_self
+    exact not_mayOom_small_empty (by decide) (hoom r8 hr8)
+  have hNoOom32 : ¬ MultiMayOom regs8 32 := fun hoom => by
+    let r8 : RegionEntry :=
+      { h := 0x90000#64 + BitVec.ofNat 64 (initPad 0x90000#64)
+      , base := 0x90000#64, cap := 33500, live := AllocMap.empty }
+    have hr8 : r8 ∈ regs8 := List.mem_append_right _ List.mem_cons_self
+    exact not_mayOom_small_empty (by decide) (hoom r8 hr8)
   exact ⟨m20, stInd, pDecl, pBad, Rsl, rfl, hD0, hDns, hB0, hBns, hDenDecl, hDenBad,
-    ⟨witSort0Obj, hH_bad, rfl⟩, hInv⟩
+    ⟨witSort0Obj, hH_bad, rfl⟩,
+    ⟨addrs, rfl, fun p o ho => (hDomH p).mp ⟨o, ho⟩⟩,
+    ⟨regs8, live7, _, by fperm hObjsMem, hNoOom46, hNoOom32⟩, hInv⟩
+
+/-- **Concrete Post-`lk_tc_state_init` (`ok = 1#32`) `SfOwnedTcStateExtData` State Builder**:
+executes real `c0MultiHeapMod` (`c0_mheap_init`, `3 × c0_mheap_add_region`, `2 × c0_mheap_malloc`
+via `not_mayOom_small_empty`) to allocate genuine owned `"_kernel_fresh"` string (`48` B) and name
+(`32` B) objects + live `d.structMem witSt witRt 0#64 witEnv`, enabling unconditional
+`lkTcStateDestroyExt_twoZoneExt_owned` execution with ZERO `ok = 0#32` escape hatch! -/
+public theorem wit_post_tcInit_mem_exists :
+    ∃ (mPost : Mem 64) (d : SfOwnedTcStateExtData LkHeapMap.empty) (Rsl : Mem 64 → Prop),
+      d.envVer = lkTcEnvVerTag witEnv 0#64 ∧
+      (LkTwoZoneExtInv witRt d.heap LkPersistMap.empty AllocMap.empty ⋆
+       d.structMem witSt witRt 0#64 witEnv ⋆
+       lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ Rsl) mPost := by
+  let slab0 : Mem 64 := (List.replicate 0x50000 0).At 0#64
+  have h0 : region 0#64 0x50000 slab0 := ⟨List.replicate 0x50000 0, List.length_replicate, rfl⟩
+  rw [show (0x50000 : Nat) = 0x10000 + (1552 + (48 + (448 + (64 + (192 + (40 + (216 + (216 +
+      (296 + (4 + (62460 + (33500 + (32036 + (33500 + (32036 + (33500 +
+      32036)))))))))))))))) from rfl] at h0
+  rw [region_split (by decide), region_split (by decide), region_split (by decide),
+    region_split (by decide), region_split (by decide), region_split (by decide),
+    region_split (by decide), region_split (by decide), region_split (by decide),
+    region_split (by decide), region_split (by decide), region_split (by decide),
+    region_split (by decide), region_split (by decide), region_split (by decide),
+    region_split (by decide), region_split (by decide)] at h0
+  have a1 : (0#64 : BitVec 64) + BitVec.ofNat 64 0x10000 = witRt := by decide
+  have a2 : witRt + BitVec.ofNat 64 1552 + BitVec.ofNat 64 48 + BitVec.ofNat 64 448 = witEnv := by
+    decide
+  have a3 : witEnv + BitVec.ofNat 64 64 + BitVec.ofNat 64 192 = witCtx := by decide
+  have a4 : witCtx + BitVec.ofNat 64 40 + BitVec.ofNat 64 216 = witSt := by decide
+  have a5 : witSt + BitVec.ofNat 64 216 + BitVec.ofNat 64 296 = witErr := by decide
+  have a6 : witErr + BitVec.ofNat 64 4 + BitVec.ofNat 64 62460 = 0x20000#64 := by decide
+  have a7 : 0x20000#64 + BitVec.ofNat 64 33500 + BitVec.ofNat 64 32036 = 0x30000#64 := by decide
+  have a8 : 0x30000#64 + BitVec.ofNat 64 33500 + BitVec.ofNat 64 32036 = 0x40000#64 := by decide
+  rw [a1, a2, a3, a4, a5, a6, a7, a8] at h0
+  let Rsl : Mem 64 → Prop :=
+    region 0#64 0x10000 ⋆ region (witRt + 1552#64 + 48#64) 448 ⋆ region (witEnv + 64#64) 192 ⋆
+    region witCtx 40 ⋆ region (witCtx + 40#64) 216 ⋆ region (witSt + 216#64) 296 ⋆
+    region witErr 4 ⋆ region (witErr + 4#64) 62460 ⋆
+    region (0x20000#64 + 33500#64) 32036 ⋆ region (0x30000#64 + 33500#64) 32036 ⋆
+    region (0x40000#64 + 33500#64) 32036
+  let Fstat : Mem 64 → Prop :=
+    region (witRt + 1552#64) 48 ⋆ region witEnv 64 ⋆ region witSt 216 ⋆ Rsl
+  have hInit : (mheapSlot witRt ⋆
+      (Fstat ⋆ region 0x20000#64 33500 ⋆ region 0x30000#64 33500 ⋆
+        region 0x40000#64 33500)) slab0 := by
+    dsimp only [Fstat, Rsl]; sep_frame h0; exact fun _ => region_to_mheapSlot_w witRt
+  have hSat := c0MultiHeapEnv_sat.right
+  obtain ⟨_, m1, hm1⟩ := mheap_run_w (fn := c0_mheap_init)
+    (mem_c0Mheap_w (by simp [c0_mheap_fns]))
+    (has_c0_mheap_init hSat (witRt, ()) slab0
+      (fun () m1 => (MultiHeapInv witRt [] AllocMap.empty ⋆
+        (Fstat ⋆ region 0x20000#64 33500 ⋆ region 0x30000#64 33500 ⋆
+         region 0x40000#64 33500)) m1) _ ⟨_, hInit, fun _ h => h⟩)
+  have hac46 : allocCap (46#64 : BitVec 64).toNat = 48 := by decide
+  have hac32 : allocCap (32#64 : BitVec 64).toNat = 32 := by decide
+  obtain ⟨pS, r1, m2, hS0, hSal, hSns, _, hB1, hRl1, hm2⟩ :=
+    wit_add_and_alloc_w [] (base := 0x20000#64) (sz := 46#64)
+      (F := Fstat ⋆ region 0x30000#64 33500 ⋆ region 0x40000#64 33500)
+      (by decide) (by decide) (by decide) (fun _ h => by cases h) (by decide) (by decide)
+      (by fperm hm1)
+  rw [hac46] at hm2
+  obtain ⟨pNm, r2, m3, hN0, hNal, hNns, hNnone, hB2, hRl2, hm3⟩ :=
+    wit_add_and_alloc_w r1 (base := 0x30000#64) (sz := 32#64)
+      (F := region pS 48 ⋆ Fstat ⋆ region 0x40000#64 33500)
+      (by rw [hRl1]; decide) (by decide) (by decide)
+      (fun r hr => Nat.le_trans (hB1 r hr) (by decide)) (by decide) (by decide) (by fperm hm2)
+  rw [hac32] at hm3
+  obtain ⟨m4, hm4⟩ := wit_add_region_w r2 (base := 0x40000#64)
+    (F := region pNm 32 ⋆ region pS 48 ⋆ Fstat)
+    (by rw [hRl2, hRl1]; decide) (by decide) (by decide)
+    (fun r hr => Or.inr (Nat.le_trans (hB2 r hr) (by decide))) (by fperm hm3)
+  have hSNeNm : pS ≠ pNm := fun h => by subst h; simp [AllocMap.insert] at hNnone
+  let d : SfOwnedTcStateExtData LkHeapMap.empty :=
+    { s := pS, nm := pNm, capS := 48, capNm := 32, envVer := lkTcEnvVerTag witEnv 0#64
+    , sNeNm := hSNeNm, sFresh := rfl, nmFresh := rfl
+    , h46 := by decide, hcapS := by decide, h32 := by decide, hcapNm := by decide }
+  -- Build exact byte footprints for `d.strObj`, `d.nmObj`, `rm2`, `env`, and `d.structMem`!
+  have hStrMem : ∃ mS, d.strObj.atPtr pS mS ∧ region pS 48 mS := by
+    let bs : List UInt8 :=
+      bytes64 [d.strObj.hdr.toWord, 14#64, 14#64, 13#64] ++ lkKernelFreshBytes ++
+      List.replicate 2 0
+    have hlKf : lkKernelFreshBytes.length = 14 := rfl
+    refine ⟨bs.At pS, ?_, ⟨bs, by simp [bs, bytes64_length, hlKf], rfl⟩⟩
+    have h1 := array64_4_w pS d.strObj.hdr.toWord 14#64 14#64 13#64
+    have h2 : bytes (pS + 32#64) lkKernelFreshBytes (lkKernelFreshBytes.At (pS + 32#64)) := rfl
+    have h3 : region (pS + 46#64) 2 ((List.replicate 2 0).At (pS + 46#64)) :=
+      ⟨List.replicate 2 0, List.length_replicate, rfl⟩
+    have s2 := at_append_sep_w (n1 := 14) (n2 := 2) hlKf List.length_replicate (by decide)
+      (by rw [BitVec.add_assoc]; rfl) h2 h3
+    have s1 := at_append_sep_w (n1 := 32) (n2 := 16) (by simp [bytes64_length])
+      (by simp [hlKf]) (by decide) rfl h1 s2
+    unfold LkHeapObj.atPtr LkObjPayload.atPtr SfOwnedTcStateExtData.strObj
+    dsimp only [d, bs] at s1 ⊢; change (cell64 pS _ ⋆ _) _
+    simp only [List.append_assoc, hlKf]; fperm s1
+  have hNmMem : ∃ mN, d.nmObj.atPtr pNm mN ∧ region pNm 32 mN := by
+    let hashV := lkMixHash 1723#64 (lkHashStrBytes (lkKernelFreshBytes.take 13) 11#64)
+    have hscH : (scalarToBytes i64 hashV).length = 8 := scalarToBytes_length i64 _
+    let bs : List UInt8 :=
+      bytes64 [(lkMkCtorHdr 1 2 8).toWord, 1#64, pS] ++ scalarToBytes i64 hashV
+    refine ⟨bs.At pNm, ?_, ⟨bs, by simp [bs, bytes64_length, hscH], rfl⟩⟩
+    have h1 := array64_3_w pNm (lkMkCtorHdr 1 2 8).toWord 1#64 pS
+    have h2 : bytes (pNm + 24#64) (scalarToBytes i64 hashV)
+        ((scalarToBytes i64 hashV).At (pNm + 24#64)) := rfl
+    have s1 := at_append_sep_w (n1 := 24) (n2 := 8) (by simp [bytes64_length]) hscH
+      (by decide) rfl h1 h2
+    unfold LkHeapObj.atPtr LkObjPayload.atPtr SfOwnedTcStateExtData.nmObj
+    dsimp only [d, bs, hashV] at s1 ⊢; change (cell64 pNm _ ⋆ _) _
+    simp only [array64_cons, array64_nil, sep_emp, List.length_cons, List.length_nil,
+      scalarToBytes_length, show i64.bytes = 8 from rfl,
+      show (32 : Nat) - (8 + (0 + 1 + 1) * 8 + 8) = 0 from rfl, region_zero,
+      show pNm + 8#64 + 8 = pNm + 16#64 by rw [BitVec.add_assoc]; rfl]
+    fperm s1
+  let rm2 : LkRtMeta :=
+    { delStack := 0#64, delLen := 0, delCap := 0, liveObjs := 2, liveMpzLimbs := 0, oomDrops := 0 }
+  have hMeta2 : ∃ mM, lkRtMetaMem witRt rm2 mM ∧ region (witRt + 1552#64) 48 mM := by
+    let bs := bytes64 [0#64, 0#64, 0#64, 2#64, 0#64, 0#64]
+    refine ⟨bs.At (witRt + 1552#64), ?_, ⟨bs, by simp [bs, bytes64_length], rfl⟩⟩
+    have h := array64_6_w (witRt + 1552#64) 0#64 0#64 0#64 2#64 0#64 0#64
+    unfold lkRtMetaMem; dsimp only [rm2, bs]
+    simp only [BitVec.add_assoc, show (1552#64 : BitVec 64) + 8#64 = 1560#64 by decide,
+      show (1552#64 : BitVec 64) + 16#64 = 1568#64 by decide,
+      show (1552#64 : BitVec 64) + 24#64 = 1576#64 by decide,
+      show (1552#64 : BitVec 64) + 32#64 = 1584#64 by decide,
+      show (1552#64 : BitVec 64) + 40#64 = 1592#64 by decide] at h ⊢
+    fperm h
+  have hStMem : ∃ mSt, d.structMem witSt witRt 0#64 witEnv mSt ∧ region witSt 216 mSt := by
+    let vals : List (BitVec 64) := [witRt, 0#64, witEnv, pNm, 0#64,
+      0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
+      0#64, 0#64, 0#64, 0#64, 0#64, 0#64, d.envVer]
+    let bs := bytes64 vals
+    refine ⟨bs.At witSt, ?_, ⟨bs, by simp [bs, vals, bytes64_length], rfl⟩⟩
+    have hArr := array64_bytes witSt vals (by simp [vals])
+    unfold SfOwnedTcStateExtData.structMem lkTcStateMem lkNameGenMem lkExprMapMem lkExprPsetMem
+    dsimp only [d, vals] at hArr ⊢
+    simp only [array64_cons, array64_nil, sep_emp, BitVec.add_assoc] at hArr ⊢
+    fperm [witSt] hArr
+  obtain ⟨mS, hSm, hSr⟩ := hStrMem
+  obtain ⟨mN, hNm, hNr⟩ := hNmMem
+  obtain ⟨mM, hMm, hMr⟩ := hMeta2
+  obtain ⟨mSt, hStm, hStr⟩ := hStMem
+  obtain ⟨mEnv, hEnvm, hEnvr⟩ := wit_emptyEnv_mem (LkHeapMap.empty, AllocMap.empty)
+  have hEnvRaw : lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 mEnv := by
+    unfold LkDecodeEnvData.mem LkDecodeEnvData.empty at hEnvm; rw [ite_eq_left rfl] at hEnvm
+    exact hEnvm.2.2
+  dsimp only [Fstat] at hm4
+  obtain ⟨m5, hm5⟩ := region_replace_w (by fperm hm4) mS hSm hSr
+  obtain ⟨m6, hm6⟩ := region_replace_w (by fperm hm5) mN hNm hNr
+  obtain ⟨m7, hm7⟩ := region_replace_w (by fperm hm6) mM hMm hMr
+  obtain ⟨m8, hm8⟩ := region_replace_w (by fperm hm7) mEnv hEnvRaw hEnvr
+  obtain ⟨m9, hm9⟩ := region_replace_w (by fperm hm8) mSt hStm hStr
+  -- Pack `LkZoneCoreData` + `LkTwoZoneExtInv witRt d.heap LkPersistMap.empty AllocMap.empty`!
+  let regs3 : List RegionEntry :=
+    r2 ++ [{ h := 0x40000#64 + BitVec.ofNat 64 (initPad 0x40000#64)
+           , base := 0x40000#64, cap := 33500, live := AllocMap.empty }]
+  let live2 : AllocMap := (AllocMap.empty.insert pS 48).insert pNm 32
+  have hH_nm : d.heap pNm = some d.nmObj := by
+    simp [SfOwnedTcStateExtData.heap, d, LkHeapMap.insert]
+  have hH_s : d.heap pS = some d.strObj := by
+    simp [SfOwnedTcStateExtData.heap, d, LkHeapMap.insert, hSNeNm]
+  have hDom : ∀ q, (∃ o, d.heap q = some o) ↔ q ∈ [pNm, pS] := fun q => by
+    dsimp only [SfOwnedTcStateExtData.heap, d, LkHeapMap.insert]
+    by_cases h1 : q = pNm; · subst h1; simp
+    by_cases h2 : q = pS; · subst h2; simp [h1]
+    simp [h1, h2, LkHeapMap.empty]
+  let w2 : Runtime.ProofsLeanObjDec.LkZoneCoreData witRt d.heap [] LkHeapMap.empty 0
+      AllocMap.empty 0 :=
+    { regs := regs3, live := live2, rm := rm2, addrs := [pNm, pS], dsRest := [], dsCapBytes := 0
+    , nd := by simp [List.nodup_cons, Ne.symm hSNeNm], qnd := List.nodup_nil
+    , disjHQ := fun _ => Or.inr rfl
+    , domH := hDom
+    , domQ := fun _ => ⟨(fun ⟨_, h⟩ => by cases h), (fun h => by cases h)⟩
+    , delLen := rfl, delLe := Nat.le_refl 0, hMinCap := Nat.le_refl 0, liveObjs := rfl
+    , cap0 := fun _ => ⟨rfl, rfl, rfl⟩, capPos := fun h => absurd h (Nat.lt_irrefl 0)
+    , extra := fun _ _ h => (by cases h)
+    , objWf := (fun q o hqo => by
+        rcases hqo with hq | hq
+        · have hmem := (hDom q).mp ⟨o, hq⟩
+          simp only [List.mem_cons, List.mem_nil_iff, or_false] at hmem
+          rcases hmem with rfl | rfl
+          · rw [hH_nm] at hq; injection hq with hEq; subst hEq
+            dsimp only [SfOwnedTcStateExtData.nmObj, d]
+            refine ⟨hN0, hNns, hNal, by decide, by simp [live2],
+              ⟨by decide, by simp; decide, by simp [lkMaxCtorNumObjs],
+                by simp [scalarToBytes_length, show i64.bytes = 8 from rfl], by decide⟩,
+              fun _ _ h => by cases h⟩
+          · rw [hH_s] at hq; injection hq with hEq; subst hEq
+            dsimp only [SfOwnedTcStateExtData.strObj, d]
+            refine ⟨hS0, hSns, hSal, by decide, by simp [live2, AllocMap.insert, hSNeNm],
+              ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩,
+              fun _ _ h => by cases h⟩
+        · cases hq)
+    , liveDom := (fun q => by
+        constructor
+        · intro hlv
+          have hmem : q ∈ [pNm, pS] := by
+            dsimp only [live2, AllocMap.insert] at hlv
+            by_cases h1 : q = pNm; · simp [h1]
+            by_cases h2 : q = pS; · simp [h2]
+            simp [h1, h2, AllocMap.empty] at hlv
+          exact Or.inl hmem
+        · intro h
+          rcases h with hmem | h | ⟨h0, _⟩ | ⟨_, hE⟩ | ⟨q0, o, lc, hqo, hmpz⟩
+          · simp only [List.mem_cons, List.mem_nil_iff, or_false] at hmem
+            rcases hmem with rfl | rfl
+            · exact ⟨32, by simp [live2]⟩
+            · exact ⟨48, by simp [live2, AllocMap.insert, hSNeNm]⟩
+          · cases h
+          · exact absurd h0 (Nat.lt_irrefl 0)
+          · cases hE
+          · rcases hqo with hq | hq
+            · have hmem := (hDom q0).mp ⟨o, hq⟩
+              simp only [List.mem_cons, List.mem_nil_iff, or_false] at hmem
+              rcases hmem with rfl | rfl
+              · rw [hH_nm] at hq; injection hq with hEq; subst hEq; cases hmpz
+              · rw [hH_s] at hq; injection hq with hEq; subst hEq; cases hmpz
+            · cases hq) }
+  have hZone : (LkTwoZoneExtInv witRt d.heap LkPersistMap.empty AllocMap.empty ⋆
+      d.structMem witSt witRt 0#64 witEnv ⋆
+      lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ Rsl) m9 := by
+    have hCore : (LkZoneCoreInv witRt d.heap [] LkHeapMap.empty 0 AllocMap.empty ⋆
+        (d.structMem witSt witRt 0#64 witEnv ⋆
+         lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ Rsl)) m9 :=
+      Runtime.ProofsLeanObjDec.lkZoneCore_pack w2 (by
+        dsimp only [Runtime.ProofsLeanObjDec.LkZoneCoreData.mem, w2, rm2,
+          lkDelStackMem, lkHeapObjsMem]
+        rw [hH_nm, hH_s]; simp only [↓reduceIte, sep_emp]
+        dsimp only [regs3, live2]; fperm hm9)
+    have hPEmp : LkPersistMem LkPersistMap.empty = emp := by
+      funext m; apply propext; simp only [LkPersistMem, LkPersistMap.empty, emp_iff]
+      constructor
+      · rintro ⟨ps, _, hd, _, hm⟩
+        cases ps with
+        | nil => exact emp_iff.mp hm
+        | cons x _ => obtain ⟨_, hx⟩ := (hd x).mpr List.mem_cons_self; cases hx
+      · intro h
+        refine ⟨[], List.nodup_nil, ?_, ?_, emp_iff.mpr h⟩
+        · intro p; constructor
+          · rintro ⟨_, hx⟩; cases hx
+          · intro hm; cases hm
+        · intro _ _ hx; cases hx
+    have hTz : (LkTwoZoneExtInv witRt d.heap LkPersistMap.empty AllocMap.empty ⋆
+        (d.structMem witSt witRt 0#64 witEnv ⋆
+         lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ Rsl)) m9 :=
+      sep_pure_l.mpr ⟨fun _ => Or.inr rfl, by rw [hPEmp, sep_emp]; fperm hCore⟩
+    fperm hTz
+  exact ⟨m9, d, Rsl, rfl, hZone⟩
 
 /-! ## 4. Reusable Populated-`c0` + Shared-`ngPfx` Step Lemma -/
 
@@ -1672,6 +1938,7 @@ public theorem witPopCacheAddIndSpec_step_w
 #assert_std3 lkDecodeInv_of_empty_w
 #assert_std3 wit_oom_mem_exists
 #assert_std3 wit_ind_mem_exists
+#assert_std3 wit_post_tcInit_mem_exists
 #assert_std3 witPopCacheAddIndSpec_step_w
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndTotalSafeWitnessBase

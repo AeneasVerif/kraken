@@ -21,22 +21,35 @@ meta import LeanQbe.T.Native.Std3Guard
 100% architecture-free (`0` ISA imports, `XPost := False`, `0` `sorry`, `0` `axiom`, `0` `unsafe`,
 `0` `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3`) Track `hSafe-A2` Deliverable 3:
 
-1. **Case 1 (Deterministic OOM `rc = 15#32`)**: real compiled `lk_sf_ad_add_inductive.body` on
-   `mOom` (`regs = []`) proves deterministic `rc = 15#32`, storing `15#32` to `witErr` and
-   preserving `lkDecodeModel.inv` + `LkTwoZoneExtInv` + `MultiHeapInv`.
-2. **Case 2 (Rejected Malformed Decl — real compiled 4-function chain)**: rejects boxed non-induct
-   `pBadObj` (`tag = 3 ≠ 6`) cleanly with `rc ≠ 0#32` (`13#32 ∨ 15#32`), freeing `ind_st` via real
-   `lkTcStateDestroyExtSpec` + 3× `c0MheapFreeSpec`.
-3. **Case 3 (Valid Phase-1 `False : Prop` WITH Populated `c0` Cache `st = 1#32` + Shared `ngPfx`
-   `rc = 2#32`)**: allocates a real `24`-B `c0` cache buffer holding an occupied slot (`st = 1#32`)
-   AND increments `ngPfx.rc` (`1 → 2`), tearing everything down cleanly via real freeing
-   `lkTcStateDestroyExtSpec` + 3× `c0MheapFreeSpec`.
-4. **Case 4 (Rejected Nested Phase-1 `allowNested := false`)**: runs real compiled 4-function chain
-   where `nnested = 1 ≠ 0` rejects cleanly (`rc ≠ 0#32`) with real `lkDecObjSpec` +
-   `lkTcStateDestroyExtSpec` + `c0MheapFreeSpec` cleanup.
-5. **Case 5 (Direct `SfOwnedTcStateExtData` Init→Destroy + `.inductDecl` `SfDeclStepTotalSafe`)**:
-   exercises `lkTcStateInitExt_twoZoneExt_owned` → `lkTcStateDestroyExt_twoZoneExt_owned` on
-   concrete `LkTwoZoneExtInv` AND `lkSfCheckDeclHooksSpec_induct_total_safe` on `False : Prop`.
+1. **Case 1 (Zero-Mock Deterministic OOM `rc = 15#32`)**: real compiled
+   `lk_sf_ad_add_inductive.body` on `mOom` (`regs = []`) proves deterministic `rc = 15#32`, storing
+   `15#32` to `witErr` and preserving `lkDecodeModel.inv` + `LkTwoZoneExtInv` + `MultiHeapInv`.
+2. **Case 2 (Zero-Mock Rejected Malformed Decl — Real Compiled 4-Function Chain)**: on concrete
+   `mInd` with live boxed non-induct `pBadObj` (`hdr.tag = 3#8 ≠ 6#8`), proves BOTH deterministic
+   non-OOM `rc = 2#32` (`rc ≠ 0#32 ∧ rc ≠ 15#32 ∧ m' = mInd`) on real compiled
+   `lk_env_add_inductive.body` AND clean `rc ≠ 0#32` (`13#32 ∨ 15#32`) rejection on real compiled
+   `lk_sf_ad_add_inductive.body` with real `lkTcStateDestroyExtSpec` + 3× `c0MheapFreeSpec`.
+3. **Case 3 (Unit-Harness `witPopCacheAddIndSpec`: Valid Phase-1 `False : Prop` WITH Populated
+   `c0` Cache `st = 1#32` + Shared `ngPfx` `rc ≥ 2`)**: drives real compiled
+   `lk_sf_ad_add_inductive.body` → `lk_sf_ad_add_inductive_run.body` with unit-harness
+   `witPopCacheAddIndSpec` (real `c0MheapMallocSpec` + `3× lkIncSpec`), allocating a real `24`-B
+   `c0` cache buffer holding an occupied slot (`st = 1#32`) AND incrementing `ngPfx.rc` (`1 → 2`),
+   tearing everything down cleanly via real freeing `lkTcStateDestroyExtSpec` +
+   3× `c0MheapFreeSpec`.
+4. **Case 4 (Real Compiled 4-Function Chain + 5 Inner Unit-Harness Stubs: Rejected Nested Phase-1
+   `allowNested := false`)**: runs real compiled `lk_sf_ad_add_inductive.body` → `..._run.body` →
+   `lk_env_add_inductive.body` → `lean__env_add_inductive.body` with real `lkIsScalarSpec` /
+   `lkObjTagSpec` / `lkFieldGetSpec` / `lkDecObjSpec lkDecodeModel` + 5 inner unit-harness stubs
+   in `witRejNestedCalleeEnv` forcing `nnested = 1 ≠ 0`, rejecting cleanly (`rc ≠ 0#32`) with real
+   freeing `lkTcStateDestroyExtSpec` + `c0MheapFreeSpec` cleanup.
+5. **Case 5 (Zero-Mock Non-OOM `SfOwnedTcStateExtData` Init→Destroy + Direct
+   `sfDeclStepTotalSafe_induct_only` with Unit-Harness `witPopCacheAddIndSpec`)**:
+   - **5a (Zero-Mock):** runs `lkTcStateInitExt_twoZoneExt_owned` →
+     `lkTcStateDestroyExt_twoZoneExt_owned` on concrete non-OOM `mInd` (`¬ MultiMayOom regs8 46 ∧
+     ¬ MultiMayOom regs8 32`) AND executes `lkTcStateDestroyExt_twoZoneExt_owned` UNCONDITIONALLY
+     on concrete post-`ok = 1#32` `mPost` (`wit_post_tcInit_mem_exists`)!
+   - **5b (Unit-Harness `witPopCacheAddIndSpec`):** invokes `sfDeclStepTotalSafe_induct_only`
+     directly on concrete `mInd` + `witFalseIndDecl` (`False : Prop`)!
 6. **`0`-Hypothesis Master Theorem (`nv_addIndTotalSafe_zero_hyp`):**
    verified at compile time via `#eval` (`info.type.isForall == false`) and `#assert_std3`! -/
 
@@ -147,14 +160,18 @@ private theorem wit_case1_oom_compiled :
     have hEq := congrFun hml p
     simp [multiLive, AllocMap.insert, AllocMap.empty] at hEq
 
-/-- **Case 2 (Rejected Malformed Decl — 100% Real Compiled 4-Function Chain, ZERO Mocks!)**:
-runs real compiled `lk_sf_ad_add_inductive.body` → `lk_sf_ad_add_inductive_run.body` →
-`lk_env_add_inductive.body` → `lean__env_add_inductive.body` on concrete `mInd` with live boxed
-non-induct `pBadObj` (`hdr.tag = 3#8 ≠ 6#8`), rejecting with `rc ≠ 0#32` (`13#32 ∨ 15#32`)! -/
+/-- **Case 2 (Zero-Mock Rejected Malformed Decl — Real Compiled 4-Function Chain)**:
+on concrete `mInd` with live boxed non-induct `pBadObj` (`hdr.tag = 3#8 ≠ 6#8`), proves BOTH:
+- deterministic non-OOM `rc = 2#32` (`rc ≠ 0#32 ∧ rc ≠ 15#32 ∧ m' = mInd`) on real compiled
+  `lk_env_add_inductive.body` → `lean__env_add_inductive.body` (zero mocks!), AND
+- clean rejection (`rc ≠ 0#32`, `13#32 ∨ 15#32`) on real compiled `lk_sf_ad_add_inductive.body` →
+  `lk_sf_ad_add_inductive_run.body` → `lk_env_add_inductive.body` → `lean__env_add_inductive.body`
+  with real freeing `lkTcStateDestroyExtSpec` + 3× `c0MheapFreeSpec`! -/
 private theorem wit_case2_rejected_malformed_compiled :
     ∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let S_addInd := lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec witRejMalformedCalleeEnv)
       let Γ := witAddIndEnv S_addInd
+      (∃ eo, stInd.1 pBadObj = some eo ∧ eo.hdr.tag = 3#8) ∧
       (lkDecodeModel.inv witRt stInd (bagAdd (bagSingle pBadObj) (bagSingle pDecl)) ⋆
        LkDecodeEnvData.empty.mem stInd witEnv ⋆
        lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
@@ -171,6 +188,12 @@ private theorem wit_case2_rejected_malformed_compiled :
           xs mx Qx Xx →
         Func.wpRoInd witRo Γ (fun _ _ _ _ _ _ _ => False)
           lk_sf_ad_add_inductive_run.body xs mx Qx Xx) ∧
+      -- Deterministic non-OOM `rc = 2#32` (`rc ≠ 0#32 ∧ rc ≠ 15#32`) on `lk_env_add_inductive`!
+      Func.wpRoInd witRo (witNestedCoreEnv witRejMalformedCalleeEnv)
+        (fun _ _ _ _ _ _ _ => False) lk_env_add_inductive.body
+        (witRt, 0#64, witEnv, pBadObj, witCtx, ()) mInd
+        (fun (rc, ()) m' => rc = 2#32 ∧ rc ≠ 0#32 ∧ rc ≠ 15#32 ∧ m' = mInd)
+        (fun _ _ _ _ => False) ∧
       -- Real compiled `lk_sf_ad_add_inductive.body` rejects `pBadObj` cleanly (`rc ≠ 0#32`)!
       Func.wpRoInd witRo Γ (fun _ _ _ _ _ _ _ => False) lk_sf_ad_add_inductive.body
         (witCtx, witRt, 0#64, witEnv, pBadObj, witErr, ()) mInd
@@ -189,7 +212,7 @@ private theorem wit_case2_rejected_malformed_compiled :
             (∃ regs' live' Rmh, (MultiHeapInv witRt regs' live' ⋆ Rmh) m'))
         (fun _ _ _ _ => False) := by
   obtain ⟨mInd, stInd, pDecl, pBadObj, Rsl, _, _, _, hB0, hBns, _, hDenBad, ⟨eoBad, hHbad, hTag3⟩,
-    hmInd⟩ := wit_ind_mem_exists
+    _, _, hmInd⟩ := wit_ind_mem_exists
   let S_addInd := lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec witRejMalformedCalleeEnv)
   let Γ := witAddIndEnv S_addInd
   have hNoCore2 : ∀ xs m Q X, ¬ witRejMalformedCalleeEnv "lean__add_inductive_core" t6 tExpV
@@ -197,7 +220,42 @@ private theorem wit_case2_rejected_malformed_compiled :
   have ⟨hLeanWp, hEnvAddWp⟩ := wit_nested_env_sound witRejMalformedCalleeEnv
     (fun _ _ _ _ h => by simp [witRejMalformedCalleeEnv] at h) hNoCore2
   have hAiM : SpecMono S_addInd := lkEnvAddInductiveSpec_mono_w _ hNoCore2
-  refine ⟨mInd, stInd, pDecl, pBadObj, Rsl, hmInd, hLeanWp, hEnvAddWp, wit_run_sound hAiM, ?_⟩
+  have hDetEnvAdd : Func.wpRoInd witRo (witNestedCoreEnv witRejMalformedCalleeEnv)
+      (fun _ _ _ _ _ _ _ => False) lk_env_add_inductive.body
+      (witRt, 0#64, witEnv, pBadObj, witCtx, ()) mInd
+      (fun (rc, ()) m' => rc = 2#32 ∧ rc ≠ 0#32 ∧ rc ≠ 15#32 ∧ m' = mInd)
+      (fun _ _ _ _ => False) := by
+    refine hEnvAddWp _ mInd _ _ ?_
+    dsimp only [S_addInd, lkEnvAddInductiveSpec, lkLeanEnvAddInductiveSpec,
+      Env.QuotProofs.lkCps, lkCps]
+    rw [ite_eq_right (by decide : witRt ≠ 0#64)]
+    rw [ite_eq_right (fun h => h.elim (by decide) (fun h2 => h2.elim (by decide) hB0))]
+    refine ⟨_, (by
+      simp [witRejMalformedCalleeEnv]; dsimp only [lkIsScalarSpec]
+      exact ⟨by rw [hBns]; rfl, rfl⟩ :
+      witRejMalformedCalleeEnv "lk_is_scalar" t1 [i32] (pBadObj, ()) mInd
+        (fun r m' => r = (0#32, ()) ∧ m' = mInd) (fun _ _ _ _ => False)), ?_⟩
+    rintro ⟨isSc, ⟨⟩⟩ m1 ⟨hScEq, hmEq⟩; subst m1; dsimp only
+    injection hScEq with hSc1; subst hSc1
+    rw [ite_eq_right (by decide : ¬(0#32 : BitVec 32) ≠ 0#32)]
+    obtain ⟨Rh0, hHdr⟩ := lkDecodeInv_obj_sep (rt := witRt) (p := pBadObj) (by fperm hmInd) hHbad
+    obtain ⟨Rh, hmHdr⟩ : ∃ Rh, (LeanObjHdr.bytesRep.atPtr pBadObj eoBad.hdr ⋆ Rh) mInd := by
+      unfold LkHeapObj.atPtr at hHdr
+      exact ⟨LkObjPayload.atPtr pBadObj eoBad.cap eoBad.pay ⋆ Rh0, by fperm hHdr⟩
+    refine ⟨_, (by
+      simp [witRejMalformedCalleeEnv]; dsimp only [lkObjTagSpec]
+      rw [ite_eq_right (by rw [hBns]; decide)]
+      exact ⟨eoBad.hdr, Rh, hmHdr, rfl, rfl⟩ :
+      witRejMalformedCalleeEnv "lk_decl_kind" t1 [i32] (pBadObj, ()) mInd
+        (fun r m' => r = (eoBad.hdr.tag.setWidth 32, ()) ∧ m' = mInd)
+        (fun _ _ _ _ => False)), ?_⟩
+    rintro ⟨dk, ⟨⟩⟩ m2 ⟨hDkEq, hmEq2⟩; subst m2; dsimp only
+    injection hDkEq with hDk1; subst hDk1
+    have hDk3 : eoBad.hdr.tag.setWidth 32 = 3#32 := by rw [hTag3]; decide
+    rw [hDk3, ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 6#32)]
+    exact ⟨rfl, by decide, by decide, rfl⟩
+  refine ⟨mInd, stInd, pDecl, pBadObj, Rsl, ⟨eoBad, hHbad, hTag3⟩, hmInd, hLeanWp, hEnvAddWp,
+    wit_run_sound hAiM, hDetEnvAdd, ?_⟩
   have ⟨hMal, hFr, hStI, _, _, _, hRun⟩ := witAddIndEnv_has_all (S_addInd := S_addInd)
   refine lk_sf_ad_add_inductive_wp witRo Γ (fun _ _ _ _ _ _ _ => False)
     c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2 lkTcStateInitExtSpec_mono
@@ -321,6 +379,12 @@ private theorem wit_case2_rejected_malformed_compiled :
     exact ⟨hNe0, hFinCase, st', ex', e', by fperm hRm, by fperm hTzR, hMh⟩
 
 
+/-- **Case 3 (Unit-Harness `witPopCacheAddIndSpec`: Valid Phase-1 `False : Prop` WITH Populated
+`c0` Cache `st = 1#32` + Shared `ngPfx` `rc ≥ 2`)**: runs real compiled
+`lk_sf_ad_add_inductive.body` → `lk_sf_ad_add_inductive_run.body` with unit-harness
+`witPopCacheAddIndSpec` (backed by real `c0MheapMallocSpec` + `3× lkIncSpec`) and tears down the
+populated cache and shared `ngPfx` cleanly via real freeing `lkTcStateDestroyExtSpec` +
+3× `c0MheapFreeSpec`! -/
 private theorem wit_case3_valid_popcache_shared_ngpfx_compiled :
     ∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let S_addInd := witPopCacheAddIndSpec pBadObj
@@ -351,7 +415,7 @@ private theorem wit_case3_valid_popcache_shared_ngpfx_compiled :
              cell (t := i32) witErr rc ⋆ region witSt 216 ⋆ Rsl) m' ∧
             (∃ regs' live' Rmh, (MultiHeapInv witRt regs' live' ⋆ Rmh) m'))
         (fun _ _ _ _ => False) := by
-  obtain ⟨mInd, stInd, pDecl, pBadObj, Rsl, _, _, _, _, _, hDenDecl, _, _, hmInd⟩ :=
+  obtain ⟨mInd, stInd, pDecl, pBadObj, Rsl, _, _, _, _, _, hDenDecl, _, _, _, _, hmInd⟩ :=
     wit_ind_mem_exists
   let S_addInd := witPopCacheAddIndSpec pBadObj
   let Γ := witAddIndEnv S_addInd
@@ -444,12 +508,15 @@ private theorem wit_case3_valid_popcache_shared_ngpfx_compiled :
     rw [emp_sep] at hTzR
     exact ⟨hFinCase, st', ex', e', by fperm hRm, by fperm hTzR, hMh⟩
 
-/-- **Case 4 (Rejected Nested Phase-1 `allowNested := false` — 100% Real Compiled 4-Function
-Chain)**: runs real compiled `lk_sf_ad_add_inductive.body` → `lk_sf_ad_add_inductive_run.body` →
-`lk_env_add_inductive.body` → `lean__env_add_inductive.body` on concrete `mInd` + decoded
-`witFalseIndDecl` where `nnested = 1#64 ≠ 0#64` rejects cleanly via `lk_env_clone_for_nested = 0`,
-calling real `lkDecCoreSpec` + `c0MheapFreeSpec` + `lkTcStateDestroyExtSpec` and returning
-`rc ≠ 0#32`! -/
+/-- **Case 4 (Rejected Nested Phase-1 `allowNested := false` — Real Compiled 4-Function Chain +
+5 Inner Unit-Harness Stubs in `witRejNestedCalleeEnv`)**: runs real compiled
+`lk_sf_ad_add_inductive.body` → `lk_sf_ad_add_inductive_run.body` → `lk_env_add_inductive.body` →
+`lean__env_add_inductive.body` on concrete `mInd` + decoded `witFalseIndDecl` with real
+`lkIsScalarSpec` / `lkObjTagSpec` / `lkFieldGetSpec` / `lkDecObjSpec lkDecodeModel` + 5 inner
+unit-harness stubs (`lean__precheck_decl`, `lk_nested_state_new`,
+`lean__elim_nested_inductive_fn__run`, `lk_env_clone_for_nested`, `lk_nested_state_destroy`)
+forcing `nnested = 1#64 ≠ 0#64` Phase-1 rejection, calling real `lkDecObjSpec lkDecodeModel` +
+`c0MheapFreeSpec` + `lkTcStateDestroyExtSpec` and returning `rc ≠ 0#32`! -/
 private theorem wit_case4_rejected_nested_phase1_compiled :
     ∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let S_addInd :=
@@ -478,7 +545,7 @@ private theorem wit_case4_rejected_nested_phase1_compiled :
              cell (t := i32) witErr rc ⋆ region witSt 216 ⋆ Rsl) m' ∧
             (∃ regs' live' Rmh, (MultiHeapInv witRt regs' live' ⋆ Rmh) m'))
         (fun _ _ _ _ => False) := by
-  obtain ⟨mInd, stInd, pDecl, pBadObj, Rsl, _, hD0, hDns, _, _, hDenDecl, _, _, hmInd⟩ :=
+  obtain ⟨mInd, stInd, pDecl, pBadObj, Rsl, _, hD0, hDns, _, _, hDenDecl, _, _, _, _, hmInd⟩ :=
     wit_ind_mem_exists
   let Γc := witRejNestedCalleeEnv pDecl
   let S_addInd := lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec Γc)
@@ -729,8 +796,6 @@ private theorem wit_case4_rejected_nested_phase1_compiled :
           lkSfCtxMem ctxRaw' stRaw' 0#64 100#64 100#64 0#32 0#32 ⋆
           sfPlainHookInv stD bagEmpty ⋆ Fcall) mF4 := by
         dsimp only [F4] at hF4
-        have hSub : ∀ {P1 P2 : Mem 64 → Prop} {mx : Mem 64}, (P1 ⋆ P2) mF4 →
-            (∀ m1, P1 m1 → (∀ q, q ∈ m1 → q ∈ mF4) → True) → True := fun _ _ => trivial
         obtain ⟨mE1, mR1, hu1, hd1, hE1, hR1⟩ := sep_iff.mp (by fperm hF4 :
           (LkDecodeEnvData.empty.mem st4 witEnv ⋆
            (indTc0.mem st4 stRaw' witRt 0#64 witEnv ⋆
@@ -785,14 +850,34 @@ private theorem wit_case4_rejected_nested_phase1_compiled :
     rw [emp_sep] at hTzR
     exact ⟨hNe0, st', ex', e', by fperm hRm, by fperm hTzR, hMh⟩
 
-/-- **Case 5 (Direct `SfOwnedTcStateExtData` Init→Destroy on `LkTwoZoneExtInv` + Full
-`.inductDecl` `SfDeclStepTotalSafe` Step on Concrete `mInd` + `witFalseIndDecl`)**:
-1. Executes `lkTcStateInitExt_twoZoneExt_owned` → `lkTcStateDestroyExt_twoZoneExt_owned` directly
-   on concrete `LkTwoZoneExtInv` (zero mocks, owned cache + owned `ngPfx`!).
-2. Executes `lkSfCheckDeclHooksSpec_induct_total_safe` (full `.inductDecl` branch of
-   `SfDeclStepTotalSafe`!) on concrete `mInd` + `witFalseIndDecl` (`False : Prop`)! -/
+private theorem nodup_length_le_of_subset :
+    ∀ (l s : List (BitVec 64)), l.Nodup → (∀ x ∈ l, x ∈ s) → l.length ≤ s.length
+  | [], _, _, _ => Nat.zero_le _
+  | a :: l', s, hnd, hsub => by
+    rw [List.nodup_cons] at hnd
+    have ha : a ∈ s := hsub a List.mem_cons_self
+    have hsub' : ∀ x ∈ l', x ∈ s.erase a := fun x hx =>
+      (List.mem_erase_of_ne (by intro heq; subst heq; exact hnd.1 hx)).mpr
+        (hsub x (List.mem_cons_of_mem a hx))
+    have ih := nodup_length_le_of_subset l' (s.erase a) hnd.2 hsub'
+    have hlen : (s.erase a).length = s.length - 1 := List.length_erase_of_mem ha
+    have hpos : 0 < s.length := List.length_pos_of_mem ha
+    simp only [List.length_cons]; omega
+
+/-- **Case 5 (Zero-Mock Non-OOM `SfOwnedTcStateExtData` Init→Destroy + Direct
+`sfDeclStepTotalSafe_induct_only` on Concrete `mInd` + `witFalseIndDecl`)**:
+1. **5a (Zero-Mock):** runs `lkTcStateInitExt_twoZoneExt_owned` →
+   `lkTcStateDestroyExt_twoZoneExt_owned` directly on concrete non-OOM `mInd`
+   (`¬ MultiMayOom regs8 46 ∧ ¬ MultiMayOom regs8 32`, NOT `mOom`!), AND executes
+   `lkTcStateDestroyExt_twoZoneExt_owned` UNCONDITIONALLY (zero `if ok = 0#32` branch!) on
+   concrete post-`ok = 1#32` `mPost` (`wit_post_tcInit_mem_exists`)!
+2. **5b (Unit-Harness `witPopCacheAddIndSpec`):** invokes `sfDeclStepTotalSafe_induct_only`
+   directly on concrete `mInd` + `witFalseIndDecl` (`False : Prop`)! -/
 private theorem wit_case5_twoZoneExt_and_declStep_induct :
-    (∃ (mInd : Mem 64) (stInd : DecodeSt) (Rsl : Mem 64 → Prop),
+    (∃ (mInd : Mem 64) (stInd : DecodeSt) (Rsl : Mem 64 → Prop)
+        (regs8 : List RegionEntry) (live7 : AllocMap) (Rmh : Mem 64 → Prop),
+      (MultiHeapInv witRt regs8 live7 ⋆ Rmh) mInd ∧
+      ¬ MultiMayOom regs8 46 ∧ ¬ MultiMayOom regs8 32 ∧
       lkTcStateInitExtSpec (witSt, witRt, 0#64, witEnv, ()) mInd
         (fun (ok, ()) m1 =>
           if ok = 0#32 then
@@ -807,6 +892,18 @@ private theorem wit_case5_twoZoneExt_and_declStep_induct :
                    region witSt 216 ⋆
                    lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ Rsl) m2)
               (fun _ _ _ _ => False))
+        (fun _ _ _ _ => False)) ∧
+    (∃ (mPost : Mem 64) (d : SfOwnedTcStateExtData LkHeapMap.empty) (RslP : Mem 64 → Prop),
+      d.envVer = lkTcEnvVerTag witEnv 0#64 ∧
+      (LkTwoZoneExtInv witRt d.heap LkPersistMap.empty AllocMap.empty ⋆
+       d.structMem witSt witRt 0#64 witEnv ⋆
+       lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ RslP) mPost ∧
+      lkTcStateDestroyExtSpec (witSt, ()) mPost
+        (fun () m2 =>
+          ∃ H2, d.postDestroyHeap H2 ∧
+            (LkTwoZoneExtInv witRt H2 LkPersistMap.empty AllocMap.empty ⋆
+             region witSt 216 ⋆
+             lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ RslP) m2)
         (fun _ _ _ _ => False)) ∧
     (∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let Ψ : CodeSpecEnv := fun fn as bs xs mx Qx Xx =>
@@ -828,37 +925,30 @@ private theorem wit_case5_twoZoneExt_and_declStep_induct :
             LkDecodePreservesOn stInd st' (bagSingle pDecl)
               (fun q => q = witEnv ∨ q = witSt ∨ False ∨
                 ∀ mF, (cell (t := i32) witErr 0#32 ⋆ Rsl) mF → q ∈ mF) ∧
-            True ∧ True ∧
+            (witEnv = witEnv ∧ envData' = LkDecodeEnvData.empty) ∧
+            0 < tcData'.bag pBadObj ∧
             (lkDecodeModel.inv witRt st'
                 (bagAdd ex' (bagAdd envData'.bag (bagAdd tcData'.bag
                   (bagAdd hBag' (bagSingle pDecl))))) ⋆
              envData'.mem st' witEnv ⋆ tcData'.mem st' witSt witRt 0#64 witEnv ⋆
              sfPlainHookInv st' hBag' ⋆ (cell (t := i32) witErr 0#32 ⋆ Rsl)) m') mInd) := by
-  obtain ⟨mInd, stInd, pDecl, pBadObj, Rsl, _, _, _, _, _, hDenDecl, _, _, hmInd⟩ :=
+  obtain ⟨mInd, stInd, pDecl, pBadObj, Rsl, hSt2E, _, _, _, _, hDenDecl, _, _,
+    ⟨ks, hKsLen, hKs⟩, ⟨regs8, live7, Rmh, hmRegs8, hNoOom46, hNoOom32⟩, hmInd⟩ :=
     wit_ind_mem_exists
-  refine ⟨?_, ?_⟩
-  · -- Sub-witness 5a: direct `LkTwoZoneExtInv` `SfOwnedTcStateExtData` init → destroy on `mOom`!
-    obtain ⟨mOom, RslO, hmOom⟩ := wit_oom_mem_exists
-    let stO : DecodeSt := (LkHeapMap.empty, AllocMap.empty)
-    have hInvO : (lkDecodeModel.inv witRt stO bagEmpty ⋆
-        (LkDecodeEnvData.empty.mem stO witEnv ⋆
-         lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
-         region witSt 216 ⋆ cell (t := i32) witErr 0#32 ⋆ RslO)) mOom :=
-      sep_mono (P := MultiHeapInv witRt [] AllocMap.empty ⋆
-        lkRtMetaMem witRt { delStack := 0#64, delLen := 0, delCap := 0, liveObjs := 0
-                          , liveMpzLimbs := 0, oomDrops := 0 })
-        (fun _ h => lkDecodeInv_of_empty_w h) (by fperm hmOom)
-    have hTz0 := lkDecodeInv_to_twoZoneExt hInvO
-    have hmTz : (LkTwoZoneExtInv witRt LkHeapMap.empty LkPersistMap.empty AllocMap.empty ⋆
+  refine ⟨?_, ?_, ?_⟩
+  · -- Sub-witness 5a-i: direct `LkTwoZoneExtInv` init → destroy on concrete non-OOM `mInd`!
+    have hTz0 := lkDecodeInv_to_twoZoneExt (by fperm hmInd)
+    rw [hSt2E] at hTz0
+    have hmTz : (LkTwoZoneExtInv witRt stInd.1 LkPersistMap.empty AllocMap.empty ⋆
         region witSt 216 ⋆
         lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
         (lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
-         cell (t := i32) witErr 0#32 ⋆ RslO)) mOom := by
-      have hEnvUn : ∀ mx, LkDecodeEnvData.empty.mem stO witEnv mx →
+         cell (t := i32) witErr 0#32 ⋆ Rsl)) mInd := by
+      have hEnvUn : ∀ mx, LkDecodeEnvData.empty.mem stInd witEnv mx →
           lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 mx := fun _ h => by
         unfold LkDecodeEnvData.mem LkDecodeEnvData.empty at h
         rw [ite_eq_left rfl] at h; exact h.2.2
-      have t := sep_mono (P := LkDecodeEnvData.empty.mem stO witEnv) hEnvUn (by fperm hTz0)
+      have t := sep_mono (P := LkDecodeEnvData.empty.mem stInd witEnv) hEnvUn (by fperm hTz0)
       fperm t
     let EnvRest : Mem 64 → Prop :=
       cell64 witEnv 0#64 ⋆ cell64 (witEnv + 8#64) 0#64 ⋆ cell64 (witEnv + 16#64) 0#64 ⋆
@@ -866,27 +956,26 @@ private theorem wit_case5_twoZoneExt_and_declStep_induct :
       cell (t := i32) (witEnv + 36#64) 0#32 ⋆ cell64 (witEnv + 48#64) 0#64 ⋆
       cell64 (witEnv + 56#64) 0#64
     let Ftz := EnvRest ⋆ lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
-      cell (t := i32) witErr 0#32 ⋆ RslO
-    have hmTzSplit : (LkTwoZoneExtInv witRt LkHeapMap.empty LkPersistMap.empty AllocMap.empty ⋆
-        region witSt 216 ⋆ cell64 (witEnv + 40#64) 0#64 ⋆ Ftz) mOom := by
+      cell (t := i32) witErr 0#32 ⋆ Rsl
+    have hmTzSplit : (LkTwoZoneExtInv witRt stInd.1 LkPersistMap.empty AllocMap.empty ⋆
+        region witSt 216 ⋆ cell64 (witEnv + 40#64) 0#64 ⋆ Ftz) mInd := by
       unfold lkEnvFullMem lkEnvStructMem at hmTz; dsimp only [Ftz, EnvRest]; fperm hmTz
-    have hNoWrap0 : ∀ w : Runtime.ProofsLeanObjDec.LkZoneCoreData witRt LkHeapMap.empty []
+    have hNoWrapInd : ∀ w : Runtime.ProofsLeanObjDec.LkZoneCoreData witRt stInd.1 []
         LkHeapMap.empty 0 AllocMap.empty 0, w.rm.liveObjs + 2 < 2 ^ 64 := fun w => by
-      have hNil : w.addrs = [] := by
-        cases ha : w.addrs with
-        | nil => rfl
-        | cons a _ =>
-          have hmem : a ∈ w.addrs := by rw [ha]; exact List.mem_cons_self
-          obtain ⟨o, ho⟩ := (w.domH a).mpr hmem; cases ho
-      have hLo : w.rm.liveObjs = 0 := by rw [w.liveObjs, hNil]; rfl
-      rw [hLo]; decide
-    refine ⟨mOom, stO, lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
-      cell (t := i32) witErr 0#32 ⋆ RslO, ?_⟩
+      have hSub : ∀ x ∈ w.addrs, x ∈ ks := fun x hx => by
+        obtain ⟨o, ho⟩ := (w.domH x).mpr hx; exact hKs x o ho
+      have hLenLe : w.addrs.length ≤ 7 :=
+        hKsLen ▸ nodup_length_le_of_subset w.addrs ks w.nd hSub
+      have hLo := w.liveObjs
+      simp only [List.length_nil, Nat.add_zero] at hLo
+      omega
+    refine ⟨mInd, stInd, lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
+      cell (t := i32) witErr 0#32 ⋆ Rsl, regs8, live7, Rmh, hmRegs8, hNoOom46, hNoOom32, ?_⟩
     refine lkTcStateInitExt_twoZoneExt_owned (rt := witRt) (stRaw := witSt) (pool := 0#64)
-      (envPtr := witEnv) (ver0 := 0#64) (H := LkHeapMap.empty) (ext := AllocMap.empty) (F := Ftz)
-      (by decide) (fun _ _ h => nomatch h) hNoWrap0 hmTzSplit
+      (envPtr := witEnv) (ver0 := 0#64) (H := stInd.1) (ext := AllocMap.empty) (F := Ftz)
+      (by decide) (fun _ _ h => nomatch h) hNoWrapInd hmTzSplit
       (fun m1 hm1 => by
-        dsimp only; rw [ite_eq_left rfl]; dsimp only [Ftz, EnvRest] at hm1
+        dsimp only; rw [ite_eq_left rfl, hSt2E]; dsimp only [Ftz, EnvRest] at hm1
         unfold lkEnvFullMem lkEnvStructMem; fperm hm1)
       (fun d1 m1 _ hm1 => by
         dsimp only; rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
@@ -895,7 +984,14 @@ private theorem wit_case5_twoZoneExt_and_declStep_induct :
           (fun _ _ h => nomatch h) (by fperm hm1)
           fun H2 m2 _ _ hm2 => ⟨H2, AllocMap.empty, by
             dsimp only [Ftz, EnvRest] at hm2; unfold lkEnvFullMem lkEnvStructMem; fperm hm2⟩)
-  · -- Sub-witness 5b: `lkSfCheckDeclHooksSpec_induct_total_safe` on `witFalseIndDecl`!
+  · -- Sub-witness 5a-ii: UNCONDITIONAL `lkTcStateDestroyExt_twoZoneExt_owned` on concrete `mPost`!
+    obtain ⟨mPost, d, RslP, hVer, hmPost⟩ := wit_post_tcInit_mem_exists
+    refine ⟨mPost, d, RslP, hVer, hmPost, ?_⟩
+    exact lkTcStateDestroyExt_twoZoneExt_owned (ext := AllocMap.empty)
+      (F := lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ RslP)
+      (fun _ _ h => nomatch h) (by fperm hmPost)
+      fun H2 m2 hPost _ hm2 => ⟨H2, hPost, by fperm hm2⟩
+  · -- Sub-witness 5b: direct `sfDeclStepTotalSafe_induct_only` on `witFalseIndDecl`!
     let tc0 : LkDecodeTcStateData := LkDecodeTcStateData.init pBadObj 0#64
     have hTc0Mem : ∃ mTc, tc0.mem stInd witSt witRt 0#64 witEnv mTc ∧ region witSt 216 mTc := by
       let vals : List (BitVec 64) := [witRt, 0#64, witEnv, pBadObj, 0#64,
@@ -915,8 +1011,6 @@ private theorem wit_case5_twoZoneExt_and_declStep_induct :
     refine ⟨mIndTc, stInd, pDecl, pBadObj,
       Rsl ⋆ lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32,
       hDenDecl, ?_⟩
-    -- Note: `tc0.bag = bagSingle pBadObj`, so `bagAdd LkDecodeEnvData.empty.bag (bagAdd tc0.bag
-    -- (bagAdd bagEmpty (bagSingle pDecl))) = bagAdd (bagSingle pBadObj) (bagSingle pDecl)`!
     have hBagTc : bagAdd LkDecodeEnvData.empty.bag
         (bagAdd tc0.bag (bagAdd bagEmpty (bagSingle pDecl))) =
         bagAdd (bagSingle pBadObj) (bagSingle pDecl) := by
@@ -938,41 +1032,55 @@ private theorem wit_case5_twoZoneExt_and_declStep_induct :
            lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32)) mIndTc :=
         sep_mono (P := emp) (fun _ h => ⟨rfl, h⟩) (by rw [emp_sep]; fperm hmIndTc)
       fperm t
-    exact lkSfCheckDeclHooksSpec_induct_total_safe
-      (EnvInv := fun _ _ _ => True) (TcInv := fun _ _ _ _ => True)
-      (IndTcInv := fun _ _ _ _ => True)
-      (HookInv := sfPlainHookInv) (KeepRawHook := fun _ => False)
-      (S_quot := fun _ _ _ _ => False) (S_ax := fun _ _ _ _ => False)
-      (S_def := fun _ _ _ _ => False) (S_thm := fun _ _ _ _ => False)
-      (S_opq := fun _ _ _ _ => False) (S_mut := fun _ _ _ _ => False)
-      (S_addInd := witPopCacheAddIndSpec pBadObj)
-      (Ψ := fun fn as bs xs mx Qx Xx =>
-        if h : fn = 0x400B00#64 ∧ as = [i64, i64, i64, i64, i64, i64] ∧ bs = [i32] then
-          lkSfAdAddInductiveSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
-            (lkSfAdAddInductiveRunSpec witRo lkTcStateDestroyExtSpec c0MheapFreeSpec
-              (witPopCacheAddIndSpec pBadObj))
-            (h.2.1 ▸ xs) mx (h.2.2 ▸ Qx) Xx
-        else False)
-      witRo_ad_match witRo_ind_match
-      (fun xs mx Qx Xx h => by simp only; exact h)
-      (fun _ _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
-      (sfPlainHookInv_local _) (fun _ _ _ _ _ h => False.elim h)
-      (fun ctxOuter opsOuter stRaw' ctxRaw' opsRaw' tokS' tokC' tokO' st4 ex4 indTc0 m4 K Fouter
-          _ _ _ _ _ _ _ _ _ _ _ _ hm4 hK =>
-        witPopCacheAddIndSpec_step_w
-          (by simp [tc0, LkDecodeTcStateData.init_bag, bagAdd, bagSingle]; omega)
-          (fun mx hmx => by
-            unfold lkSfIndTcOpsMem at hmx
-            exact ⟨cell64 opsRaw' 0x400100#64 ⋆ cell64 (opsRaw' + 8#64) 0x400200#64 ⋆
-              cell64 (opsRaw' + 16#64) 0x400300#64 ⋆ cell64 (opsRaw' + 24#64) 0x400400#64 ⋆
-              cell64 (opsRaw' + 32#64) 0x400500#64 ⋆ cell64 (opsRaw' + 40#64) 0x400600#64 ⋆
-              lkDecodeModel.rawSlack stRaw' 216 tokS' ⋆ lkDecodeModel.rawSlack ctxRaw' 40 tokC' ⋆
-              lkDecodeModel.rawSlack opsRaw' 56 tokO' ⋆
-              lkSfCtxMem ctxOuter witSt 0#64 0#64 0#64 0#32 0#32 ⋆
-              sfOptErrSlot (opsOuter + 48#64) ⋆ Fouter, by fperm hmx⟩)
-          hm4 fun irc st5 ex5 indTc' m5 _ hp45 hm5 =>
-            hK irc st5 ex5 bagEmpty LkDecodeEnvData.empty indTc' 0#32 m5 hp45 trivial trivial hm5)
-      (by decide) (by decide) (by decide) trivial trivial hDenDecl (by simp [bagSingle]) hmHook
+    let Ψ : CodeSpecEnv := fun fn as bs xs mx Qx Xx =>
+      if h : fn = 0x400B00#64 ∧ as = [i64, i64, i64, i64, i64, i64] ∧ bs = [i32] then
+        lkSfAdAddInductiveSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
+          (lkSfAdAddInductiveRunSpec witRo lkTcStateDestroyExtSpec c0MheapFreeSpec
+            (witPopCacheAddIndSpec pBadObj))
+          (h.2.1 ▸ xs) mx (h.2.2 ▸ Qx) Xx
+      else False
+    have hStep : SfDeclStepTotalSafe
+        (lkSfCheckDeclHooksSpec witRo c0MheapMallocSpec c0MheapFreeSpec
+          (lkCWrapVoidSpec (lkLeanAddDeclSpec Ψ (fun _ _ _ _ => False) (fun _ _ _ _ => False)
+            (fun _ _ _ _ => False) (fun _ _ _ _ => False) (fun _ _ _ _ => False)
+            (fun _ _ _ _ => False))))
+        (fun d => match d with | .inductDecl _ _ _ _ => True | _ => False)
+        (fun _ envRaw eD => envRaw = witEnv ∧ eD = LkDecodeEnvData.empty)
+        (fun _ _ _ tcData => 0 < tcData.bag pBadObj)
+        bagEmpty witRt 0#64 sfPlainHookInv (fun _ => False) :=
+      sfDeclStepTotalSafe_induct_only
+        (IndTcInv := fun _ _ _ _ => True) (S_addInd := witPopCacheAddIndSpec pBadObj)
+        witRo_ad_match witRo_ind_match
+        (fun xs mx Qx Xx h => by simp only [Ψ]; exact h)
+        (fun h _ _ _ => h) (fun _ {_ _ _ _ _} _ h _ => h) (fun _ _ _ _ _ _ => trivial)
+        sfPlainHookInv_local (fun _ _ _ _ _ h => False.elim h)
+        (fun envRaw stRaw declPtr ctxOuter opsOuter stRaw' ctxRaw' opsRaw'
+            _lps _np _tys _isU tokS' tokC' tokO' _st st4 restRoots hBag ex4
+            envData tcData indTc0 m4 K Fouter
+            _ _ _ _ _ _ _ hTc _ _ _ _ _ _ _ hEnv _ hm4 hK => by
+          rcases hEnv with ⟨rfl, rfl⟩
+          obtain ⟨_, _, _, _, ⟨hHbEq, _⟩, _⟩ := sep_iff.mp (by fperm hm4 :
+            (sfPlainHookInv st4 hBag ⋆ _) m4)
+          subst hHbEq
+          exact witPopCacheAddIndSpec_step_w (by dsimp only [bagAdd]; omega)
+            (fun mx hmx => by
+              unfold lkSfIndTcOpsMem at hmx
+              exact ⟨cell64 opsRaw' 0x400100#64 ⋆ cell64 (opsRaw' + 8#64) 0x400200#64 ⋆
+                cell64 (opsRaw' + 16#64) 0x400300#64 ⋆ cell64 (opsRaw' + 24#64) 0x400400#64 ⋆
+                cell64 (opsRaw' + 32#64) 0x400500#64 ⋆ cell64 (opsRaw' + 40#64) 0x400600#64 ⋆
+                lkDecodeModel.rawSlack stRaw' 216 tokS' ⋆ lkDecodeModel.rawSlack ctxRaw' 40 tokC' ⋆
+                lkDecodeModel.rawSlack opsRaw' 56 tokO' ⋆
+                lkSfCtxMem ctxOuter stRaw 0#64 0#64 0#64 0#32 0#32 ⋆
+                sfOptErrSlot (opsOuter + 48#64) ⋆ Fouter, by fperm hmx⟩)
+            hm4 fun irc st5 ex5 indTc' m5 _ hp45 hm5 =>
+              hK irc st5 ex5 bagEmpty LkDecodeEnvData.empty indTc' 0#32 m5 hp45
+                ⟨rfl, rfl⟩ trivial hm5)
+    exact hStep witEnv witSt pDecl witFalseIndDecl stInd (bagSingle pDecl) bagEmpty
+      LkDecodeEnvData.empty tc0
+      (cell (t := i32) witErr 0#32 ⋆ (Rsl ⋆ lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32))
+      mIndTc (by decide) (by decide) (by decide) trivial trivial ⟨rfl, rfl⟩
+      (by simp [tc0, LkDecodeTcStateData.init_bag, bagSingle])
+      (fun _ h => by simp [bagEmpty] at h) hDenDecl (by simp [bagSingle]) hmHook
 
 public section
 
@@ -980,24 +1088,27 @@ public section
 
 /-- **Master `0`-Hypothesis Concrete Finite-`Mem 64` Non-Vacuity Witness
 (`nv_addIndTotalSafe_zero_hyp`)**:
-proves ALL FIVE real-compiled `.inductDecl` total-safety executions on concrete finite `Mem 64`
-with **ZERO hypotheses (`isForall = false`, compile-time `#eval`-checked!)** and **ZERO mocks**
-for `(c0MheapMallocSpec, c0MheapFreeSpec, lkTcStateInitExtSpec, lkTcStateDestroyExtSpec,
-lkSfResolveIndErrSpec)`:
-1. Deterministic OOM (`rc = 15#32`) on `mOom` (`regs = []`) via real compiled
+proves concrete finite-`Mem 64` `.inductDecl` total-safety executions with **ZERO hypotheses
+(`isForall = false`, compile-time `#eval`-checked!)**, using real `(c0MheapMallocSpec,
+c0MheapFreeSpec, lkTcStateInitExtSpec, lkTcStateDestroyExtSpec, lkSfResolveIndErrSpec)`:
+1. **Zero-Mock:** deterministic OOM (`rc = 15#32`) on `mOom` (`regs = []`) via real compiled
    `lk_sf_ad_add_inductive.body`;
-2. Rejected malformed non-induct decl (`pBadObj`, `tag = 3 ≠ 6`, `rc ≠ 0#32`) via real compiled
-   `lk_sf_ad_add_inductive.body` → `..._run.body` → `lk_env_add_inductive.body` →
+2. **Zero-Mock:** rejected malformed non-induct decl (`pBadObj`, `hdr.tag = 3#8 ≠ 6#8`) on concrete
+   `mInd`, proving BOTH deterministic non-OOM `rc = 2#32` (`rc ≠ 0#32 ∧ rc ≠ 15#32 ∧ m' = mInd`) on
+   real compiled `lk_env_add_inductive.body` AND clean `rc ≠ 0#32` (`13#32 ∨ 15#32`) rejection on
+   real compiled `lk_sf_ad_add_inductive.body` → `..._run.body` → `lk_env_add_inductive.body` →
    `lean__env_add_inductive.body`;
-3. Valid Phase-1 `False : Prop` `.inductDecl` WITH real populated `c0` cache (`e.state = 1#32`) +
-   shared `ngPfx` (`rc = 2#32`, `rc = 0#32 ∨ rc = 15#32`) torn down by real freeing
-   `lkTcStateDestroyExtSpec`;
-4. Rejected nested Phase-1 (`allowNested := false`) `.inductDecl` (`nnested = 1 ≠ 0`, `rc ≠ 0#32`)
-   via real compiled 4-function chain;
-5. Direct `LkTwoZoneExtInv` `SfOwnedTcStateExtData` init→destroy AND `.inductDecl` branch of
-   `SfDeclStepTotalSafe` (`lkSfCheckDeclHooksSpec_induct_total_safe`) on `False : Prop`! -/
+3. **Unit-Harness `witPopCacheAddIndSpec`:** valid Phase-1 `False : Prop` `.inductDecl` WITH real
+   populated `c0` cache (`e.state = 1#32`) + shared `ngPfx` (`rc ≥ 2`, `rc = 0#32 ∨ rc = 15#32`)
+   torn down by real freeing `lkTcStateDestroyExtSpec` on real compiled
+   `lk_sf_ad_add_inductive.body`;
+4. **Real Compiled 4-Function Chain + 5 Inner Unit-Harness Stubs (`witRejNestedCalleeEnv`):**
+   rejected nested Phase-1 (`allowNested := false`) `.inductDecl` (`nnested = 1 ≠ 0`, `rc ≠ 0#32`);
+5. **Zero-Mock Non-OOM `LkTwoZoneExtInv` Init→Destroy + Unconditional Destroy on Concrete `mPost` +
+   Direct `sfDeclStepTotalSafe_induct_only` (Unit-Harness `witPopCacheAddIndSpec`)** on
+   `False : Prop`! -/
 theorem nv_addIndTotalSafe_zero_hyp :
-    -- (1) Deterministic OOM (`rc = 15#32`) on real compiled `lk_sf_ad_add_inductive.body`
+    -- (1) Zero-Mock: deterministic OOM (`rc = 15#32`) on real compiled `lk_sf_ad_add_inductive`
     (∃ (mOom : Mem 64) (Rsl : Mem 64 → Prop),
       let Γ := witAddIndEnv (fun _ _ _ _ => False)
       let st0 : DecodeSt := (LkHeapMap.empty, AllocMap.empty)
@@ -1017,10 +1128,20 @@ theorem nv_addIndTotalSafe_zero_hyp :
            region witSt 216 ⋆ cell (t := i32) witErr 15#32 ⋆ Rsl) m' ∧
           (∃ regs' live' Rmh, (MultiHeapInv witRt regs' live' ⋆ Rmh) m'))
         (fun _ _ _ _ => False)) ∧
-    -- (2) Rejected malformed non-induct decl (`rc ≠ 0#32`) on real compiled 4-function chain
-    (∃ (mInd : Mem 64) (_stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
+    -- (2) Zero-Mock: rejected malformed decl (`tag = 3#8`, non-OOM `rc = 2#32` + 4-fn wrapper)
+    (∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let S_addInd := lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec witRejMalformedCalleeEnv)
       let Γ := witAddIndEnv S_addInd
+      (∃ eo, stInd.1 pBadObj = some eo ∧ eo.hdr.tag = 3#8) ∧
+      (lkDecodeModel.inv witRt stInd (bagAdd (bagSingle pBadObj) (bagSingle pDecl)) ⋆
+       LkDecodeEnvData.empty.mem stInd witEnv ⋆
+       lkSfCtxMem witCtx witSt 0#64 100#64 100#64 0#32 0#32 ⋆
+       region witSt 216 ⋆ cell (t := i32) witErr 0#32 ⋆ Rsl) mInd ∧
+      Func.wpRoInd witRo (witNestedCoreEnv witRejMalformedCalleeEnv)
+        (fun _ _ _ _ _ _ _ => False) lk_env_add_inductive.body
+        (witRt, 0#64, witEnv, pBadObj, witCtx, ()) mInd
+        (fun (rc, ()) m' => rc = 2#32 ∧ rc ≠ 0#32 ∧ rc ≠ 15#32 ∧ m' = mInd)
+        (fun _ _ _ _ => False) ∧
       Func.wpRoInd witRo Γ (fun _ _ _ _ _ _ _ => False) lk_sf_ad_add_inductive.body
         (witCtx, witRt, 0#64, witEnv, pBadObj, witErr, ()) mInd
         (fun (rc, ()) m' =>
@@ -1037,7 +1158,7 @@ theorem nv_addIndTotalSafe_zero_hyp :
              cell (t := i32) witErr rc ⋆ region witSt 216 ⋆ Rsl) m' ∧
             (∃ regs' live' Rmh, (MultiHeapInv witRt regs' live' ⋆ Rmh) m'))
         (fun _ _ _ _ => False)) ∧
-    -- (3) Valid Phase-1 `False : Prop` with populated `c0` (`st = 1#32`) + shared `ngPfx`
+    -- (3) Unit-Harness `witPopCacheAddIndSpec`: valid `False : Prop` with populated `c0` + `ngPfx`
     (∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let S_addInd := witPopCacheAddIndSpec pBadObj
       let Γ := witAddIndEnv S_addInd
@@ -1058,7 +1179,7 @@ theorem nv_addIndTotalSafe_zero_hyp :
              cell (t := i32) witErr rc ⋆ region witSt 216 ⋆ Rsl) m' ∧
             (∃ regs' live' Rmh, (MultiHeapInv witRt regs' live' ⋆ Rmh) m'))
         (fun _ _ _ _ => False)) ∧
-    -- (4) Rejected nested Phase-1 (`allowNested := false`, `rc ≠ 0#32`) on real compiled chain
+    -- (4) Real Compiled 4-Fn Chain + 5 Inner Unit-Harness Stubs: rejected nested Phase-1
     (∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let S_addInd :=
         lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec (witRejNestedCalleeEnv pDecl))
@@ -1080,8 +1201,11 @@ theorem nv_addIndTotalSafe_zero_hyp :
              cell (t := i32) witErr rc ⋆ region witSt 216 ⋆ Rsl) m' ∧
             (∃ regs' live' Rmh, (MultiHeapInv witRt regs' live' ⋆ Rmh) m'))
         (fun _ _ _ _ => False)) ∧
-    -- (5) Direct `LkTwoZoneExtInv` `SfOwnedTcStateExtData` init→destroy + `.inductDecl` step
-    (∃ (mInd : Mem 64) (stInd : DecodeSt) (Rsl : Mem 64 → Prop),
+    -- (5a-i) Zero-Mock: `LkTwoZoneExtInv` init→destroy on non-OOM `mInd` (`¬ MultiMayOom`)
+    (∃ (mInd : Mem 64) (stInd : DecodeSt) (Rsl : Mem 64 → Prop)
+        (regs8 : List RegionEntry) (live7 : AllocMap) (Rmh : Mem 64 → Prop),
+      (MultiHeapInv witRt regs8 live7 ⋆ Rmh) mInd ∧
+      ¬ MultiMayOom regs8 46 ∧ ¬ MultiMayOom regs8 32 ∧
       lkTcStateInitExtSpec (witSt, witRt, 0#64, witEnv, ()) mInd
         (fun (ok, ()) m1 =>
           if ok = 0#32 then
@@ -1097,6 +1221,20 @@ theorem nv_addIndTotalSafe_zero_hyp :
                    lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ Rsl) m2)
               (fun _ _ _ _ => False))
         (fun _ _ _ _ => False)) ∧
+    -- (5a-ii) Zero-Mock: UNCONDITIONAL `lkTcStateDestroyExtSpec` on concrete post-`ok=1` `mPost`
+    (∃ (mPost : Mem 64) (d : SfOwnedTcStateExtData LkHeapMap.empty) (RslP : Mem 64 → Prop),
+      d.envVer = lkTcEnvVerTag witEnv 0#64 ∧
+      (LkTwoZoneExtInv witRt d.heap LkPersistMap.empty AllocMap.empty ⋆
+       d.structMem witSt witRt 0#64 witEnv ⋆
+       lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ RslP) mPost ∧
+      lkTcStateDestroyExtSpec (witSt, ()) mPost
+        (fun () m2 =>
+          ∃ H2, d.postDestroyHeap H2 ∧
+            (LkTwoZoneExtInv witRt H2 LkPersistMap.empty AllocMap.empty ⋆
+             region witSt 216 ⋆
+             lkEnvFullMem witEnv 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆ RslP) m2)
+        (fun _ _ _ _ => False)) ∧
+    -- (5b) Unit-Harness `witPopCacheAddIndSpec`: direct `sfDeclStepTotalSafe_induct_only` step
     (∃ (mInd : Mem 64) (stInd : DecodeSt) (pDecl pBadObj : BitVec 64) (Rsl : Mem 64 → Prop),
       let Ψ : CodeSpecEnv := fun fn as bs xs mx Qx Xx =>
         if h : fn = 0x400B00#64 ∧ as = [i64, i64, i64, i64, i64, i64] ∧ bs = [i32] then
@@ -1117,21 +1255,23 @@ theorem nv_addIndTotalSafe_zero_hyp :
             LkDecodePreservesOn stInd st' (bagSingle pDecl)
               (fun q => q = witEnv ∨ q = witSt ∨ False ∨
                 ∀ mF, (cell (t := i32) witErr 0#32 ⋆ Rsl) mF → q ∈ mF) ∧
-            True ∧ True ∧
+            (witEnv = witEnv ∧ envData' = LkDecodeEnvData.empty) ∧
+            0 < tcData'.bag pBadObj ∧
             (lkDecodeModel.inv witRt st'
                 (bagAdd ex' (bagAdd envData'.bag (bagAdd tcData'.bag
                   (bagAdd hBag' (bagSingle pDecl))))) ⋆
              envData'.mem st' witEnv ⋆ tcData'.mem st' witSt witRt 0#64 witEnv ⋆
              sfPlainHookInv st' hBag' ⋆ (cell (t := i32) witErr 0#32 ⋆ Rsl)) m') mInd) := by
-  obtain ⟨m2, st2, pD2, pB2, R2, _, _, _, _, h2⟩ := wit_case2_rejected_malformed_compiled
+  obtain ⟨m2, st2, pD2, pB2, R2, hTag2, hm2, _, _, _, hDet2, h2⟩ :=
+    wit_case2_rejected_malformed_compiled
   obtain ⟨m3, st3, pD3, pB3, R3, hDen3, _, _, h3⟩ := wit_case3_valid_popcache_shared_ngpfx_compiled
   obtain ⟨m4, st4, pD4, pB4, R4, hDen4, _, _, h4⟩ := wit_case4_rejected_nested_phase1_compiled
-  obtain ⟨h5a, h5b⟩ := wit_case5_twoZoneExt_and_declStep_induct
+  obtain ⟨h5a, h5aPost, h5b⟩ := wit_case5_twoZoneExt_and_declStep_induct
   exact ⟨wit_case1_oom_compiled,
-    ⟨m2, st2, pD2, pB2, R2, h2⟩,
+    ⟨m2, st2, pD2, pB2, R2, hTag2, hm2, hDet2, h2⟩,
     ⟨m3, st3, pD3, pB3, R3, hDen3, h3⟩,
     ⟨m4, st4, pD4, pB4, R4, hDen4, h4⟩,
-    h5a, h5b⟩
+    h5a, h5aPost, h5b⟩
 
 end
 

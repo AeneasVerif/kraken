@@ -35,17 +35,19 @@ meta import LeanQbe.T.Native.Std3Guard
      branch, `lk_env_update_clean_induct_block` on success, and `lk_ind_state_destroy` cleanup!
 3. **Memory-Safety-Only Total Termination of `lk_env_add_inductive` (`allowNested := false` &
    general):**
-   - Parameterized cleanly on memory-safe TC callback termination `SfIndCbMemSafe` (ZERO semantic
-     CIC typing needed!).
+   - Parameterized cleanly on memory-safe phase/callback termination (`SfPrecheckAuxMemSafe`,
+     `SfAddIndCoreMemSafe`, `SfAddIndNestedMemSafe`, backed by `SfIndCbMemSafe` in
+     `UnivAddIndTotalSafeCb`; ZERO semantic CIC typing needed!).
    - Walks ALL entry guards (`rt = 0`, `env = 0 ∨ ops = 0 ∨ decl = 0`, scalar `decl`, `kind ≠ 6`,
      non-scalar boxed `nparams ≥ 2^63`), `lean__precheck_decl`, `lk_nested_state_new` (OOM),
      `lean__elim_nested_inductive_fn__run`, BOTH Phase-1 (`nnested = 0#64`) AND nested
      (`nnested ≠ 0#64`) paths, `lk_dec(decl')`, and `lk_nested_state_destroy`!
-   - Proves EVERY invalid / malformed / OOM / rejected-nested inductive returns `rc ≠ 0#32` and
-     EVERY accepted inductive returns `rc = 0#32`, ALWAYS preserving `lkDecodeModel.inv` +
-     `MultiHeapInv` + `LkTwoZoneExtInv` + `EnvInv` + `TcInv` + `LkDecodePreservesOn`!
+   - Explicitly exposes return-code guarantees in `hQ` (`rc ≠ 0#32` on every null/non-induct/
+     boxed-`nparams`/error/OOM branch AND on every nested inductive when `allowNested = false`,
+     with `rc = 0#32` on accept), ALWAYS preserving `lkDecodeModel.inv` + `MultiHeapInv` +
+     `LkTwoZoneExtInv` + `EnvInv` + `TcInv` + `LkDecodePreservesOn`!
    - Direct compiled `Func.wp` theorem `lk_env_add_inductive_compiled_total_safe` over real
-     `Env.InductiveNested.lk_env_add_inductive.body` & `lean__env_add_inductive.body`! -/
+     `Env.InductiveNested.lk_env_add_inductive.body`! -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -591,11 +593,11 @@ theorem lkPrecheckDeclSpec_total_safe {rt pool declPtr : BitVec 64}
 `lean__add_inductive_core` -/
 
 /-- **Memory-Safety-Only Contract for `lean__add_inductive_core` (`SfAddIndCoreMemSafe`)**:
-parameterized cleanly on `SfIndCbMemSafe` (ZERO semantic CIC typing needed!): covers
-`lk_ind_state_new`
-(OOM `0#64` or allocated `IndStMem`), ALL 12 phases of `lean__add_inductive_fn__run`, `cEraseVec`
-rollback on every failure/OOM/TC-error branch, `lk_env_update_clean_induct_block` on success, and
-`lk_ind_state_destroy` cleanup! -/
+memory-safety-only phase contract for `Γc` (backed by `SfIndCbMemSafe` in `UnivAddIndTotalSafeCb`;
+ZERO semantic CIC typing needed!): covers `lk_ind_state_new` (OOM `0#64` or allocated `IndStMem`
+on decoded `.inductDecl` + live `indOps`), ALL 12 phases of `lean__add_inductive_fn__run` at
+their exact C0 signatures, `cEraseVec` rollback on every failure/OOM/TC-error branch,
+`lk_env_update_clean_induct_block` tied to `stI + 240/248`, and `lk_ind_state_destroy` cleanup! -/
 structure SfAddIndCoreMemSafe (Γc : Env)
     (EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop)
     (TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop)
@@ -612,13 +614,17 @@ structure SfAddIndCoreMemSafe (Γc : Env)
         (cell64 (stI + 8#64) pool ⋆ R1) m ∧ (cell64 (stI + 16#64) envRaw ⋆ R2) m ∧
         (cell64 (stI + 72#64) lps ⋆ R3) m ∧ (cell64 (stI + 176#64) sz ⋆ R4) m ∧
         (cell64 (stI + 240#64) addD ⋆ R5) m ∧ (cell64 (stI + 248#64) addSz ⋆ R6) m
-  /-- `lk_ind_state_new`: OOM (`0#64`) or allocated `LkIndState` (`stI ≠ 0#64`) cleanly preserving
-  all outer invariants. -/
+  /-- `lk_ind_state_new`: guarded on a live decoded `.inductDecl` rooted in `restRoots` and a live
+  `lkSfIndTcOpsMem` table at `indOps ≠ 0#64`; OOM (`0#64`) or allocated `IndStMem`. -/
   state_new_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {declPtr nnested indOps : BitVec 64} {lastErr pad : BitVec 32} {restRoots : Bag}
+      {declPtr nnested indOps : BitVec 64} {lps : List LkName} {np : Nat}
+      {tys : List LkInductiveType} {isU : Bool} {lastErr pad : BitVec 32} {restRoots : Bag}
       {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      lkDecodeModel.denDecl st declPtr (.inductDecl lps np tys isU) → 0 < restRoots declPtr →
+      indOps ≠ 0#64 →
+      (∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) m) →
       (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd indTc.bag restRoots)) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
         lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m →
@@ -673,15 +679,36 @@ structure SfAddIndCoreMemSafe (Γc : Env)
           lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ IndStMem st' stI stBag' ⋆ F) m' →
         K m') →
       cEraseVec Γc rt pool envRaw (stI + 240#64) K m
-  /-- Uniform memory-safety contract for the 4 `u32`-returning phases (`lk_ind_check_dup_lparams`,
-  `lk_ind_init_k_target`, `lk_ind_check_large_elim`, `lk_ind_init_elim_level`). -/
-  rc_phase_safe :
-    ∀ {nm : Sym} {as : List Ty} {xs : Tup Val as}
-      {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
+  /-- Exact pinned-signature contract for `lk_ind_check_dup_lparams(pool, lps)` (`t2 → [i32]`),
+  with `lps` tied to `stI + 72#64`! -/
+  check_dup_lparams_safe :
+    ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
+      {stI lps : BitVec 64} {lastErr pad : BitVec 32} {stBag restRoots : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {K : Post [i32]},
+      stI ≠ 0#64 → (∃ R3, (cell64 (stI + 72#64) lps ⋆ R3) m) → TcInv st indSt envRaw indTc →
+      (lkDecodeModel.inv rt st (bagAdd stBag (bagAdd envData.bag (bagAdd indTc.bag restRoots))) ⋆
+        envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
+        lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ IndStMem st stI stBag ⋆ F) m →
+      (∀ (rc : BitVec 32) (st' : DecodeSt) (ex' stBag' : Bag)
+          (envData' : LkDecodeEnvData) (indTc' : LkDecodeTcStateData) (lastErr' : BitVec 32)
+          (m' : Mem 64),
+        LkDecodePreservesOn st st' restRoots
+          (fun q => q = envRaw ∨ q = indSt ∨ q = indCtx ∨ KeepRawOuter q ∨
+            ∀ mF, F mF → q ∈ mF) →
+        TcInv st' indSt envRaw indTc' →
+        (lkDecodeModel.inv rt st' (bagAdd stBag' (bagAdd ex' (bagAdd envData'.bag
+            (bagAdd indTc'.bag restRoots)))) ⋆
+          envData'.mem st' envRaw ⋆ indTc'.mem st' indSt rt pool envRaw ⋆
+          lkSfCtxMem indCtx indSt pH pM pF lastErr' pad ⋆ IndStMem st' stI stBag' ⋆ F) m' →
+        K (rc, ()) m') →
+      cCall Γc "lk_ind_check_dup_lparams" t2 [i32] (pool, lps, ()) K m
+  /-- Exact pinned-signature contract for the 3 unary `u32`-returning state phases
+  (`lk_ind_init_k_target`, `lk_ind_check_large_elim`, `lk_ind_init_elim_level`, `t1 → [i32]`). -/
+  rc_state_phase_safe :
+    ∀ {nm : Sym} {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
       {stI : BitVec 64} {lastErr pad : BitVec 32} {stBag restRoots : Bag}
       {F : Mem 64 → Prop} {m : Mem 64} {K : Post [i32]},
-      nm ∈ ["lk_ind_check_dup_lparams", "lk_ind_init_k_target", "lk_ind_check_large_elim",
-            "lk_ind_init_elim_level"] →
+      nm ∈ ["lk_ind_init_k_target", "lk_ind_check_large_elim", "lk_ind_init_elim_level"] →
       stI ≠ 0#64 → TcInv st indSt envRaw indTc →
       (lkDecodeModel.inv rt st (bagAdd stBag (bagAdd envData.bag (bagAdd indTc.bag restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -698,7 +725,7 @@ structure SfAddIndCoreMemSafe (Γc : Env)
           envData'.mem st' envRaw ⋆ indTc'.mem st' indSt rt pool envRaw ⋆
           lkSfCtxMem indCtx indSt pH pM pF lastErr' pad ⋆ IndStMem st' stI stBag' ⋆ F) m' →
         K (rc, ()) m') →
-      cCall Γc nm as [i32] xs K m
+      cCall Γc nm t1 [i32] (stI, ()) K m
   /-- Uniform memory-safety contract for the 8 `expected<void, KernelErr>` phases
   (`check_inductive_types`, `init_projs_eta`, `check_constructors`, `declare_inductive_types`,
   `declare_constructors`, `mk_rec_infos`, `declare_recursors`, `check_recursors`), guaranteeing
@@ -733,13 +760,15 @@ structure SfAddIndCoreMemSafe (Γc : Env)
           lkSfCtxMem indCtx indSt pH pM pF lastErr' pad ⋆ IndStMem st' stI stBag' ⋆ F) m' →
         K (ok, err, ()) m') →
       cCall Γc nm t2 tExpV (rt, stI, ()) K m
-  /-- Post-commit `lk_env_update_clean_induct_block`: establishes `EnvInv` on the committed mutual
-  inductive block! -/
+  /-- Post-commit `lk_env_update_clean_induct_block`: tied to `(addD, addSz)` at
+  `stI + 240#64` / `stI + 248#64`, establishing `EnvInv` on the committed mutual inductive block! -/
   clean_block_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
       {stI addD addSz : BitVec 64} {lastErr pad : BitVec 32} {stBag restRoots : Bag}
       {F : Mem 64 → Prop} {m : Mem 64} {K : Post [i32]},
-      stI ≠ 0#64 → TcInv st indSt envRaw indTc →
+      stI ≠ 0#64 →
+      (∃ R5 R6, (cell64 (stI + 240#64) addD ⋆ R5) m ∧ (cell64 (stI + 248#64) addSz ⋆ R6) m) →
+      TcInv st indSt envRaw indTc →
       (lkDecodeModel.inv rt st (bagAdd stBag (bagAdd envData.bag (bagAdd indTc.bag restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
         lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ IndStMem st stI stBag ⋆ F) m →
@@ -830,10 +859,10 @@ theorem lkAddIndRunSpec_total_safe {Γc : Env}
       (fun h => by cases h)
       (hpX.trans (hp'.mono (fun _ hq => by dsimp only [bagAdd]; omega) fun _ h => h))
       hE' hT' hm'
-  -- Step combinator for `cWrapRc` phases
-  have hStepRc : ∀ {nm : Sym} {as : List Ty} {xs : Tup Val as}
-      (hMem : nm ∈ ["lk_ind_check_dup_lparams", "lk_ind_init_k_target",
-                    "lk_ind_check_large_elim", "lk_ind_init_elim_level"])
+  -- Step combinator for the 3 unary `cWrapRc` state phases (`t1 → [i32]`)
+  have hStepRc : ∀ {nm : Sym}
+      (hMem : nm ∈ ["lk_ind_init_k_target", "lk_ind_check_large_elim",
+                    "lk_ind_init_elim_level"])
       {stX : DecodeSt} {exX stBagX : Bag} {envX : LkDecodeEnvData}
       {indTcX : LkDecodeTcStateData} {leX : BitVec 32} {mX : Mem 64} {Knext : Mem 64 → Prop},
       LkDecodePreservesOn st stX restRoots Keep → TcInv stX indSt envRaw indTcX →
@@ -849,20 +878,20 @@ theorem lkAddIndRunSpec_total_safe {Γc : Env}
           env'.mem st' envRaw ⋆ indTc'.mem st' indSt rt pool envRaw ⋆
           lkSfCtxMem indCtx indSt pH pM pF le' pad ⋆ IndStMem st' stI stBag' ⋆ F) m' →
         Knext m') →
-      cWrapRc Γc nm as xs
+      cWrapRc Γc nm t1 (stI, ())
         (fun e => cEraseVec Γc rt pool envRaw (stI + 240#64) (fun m' => Q (false, e, ()) m'))
         Knext mX := by
-    intro nm as xs hMem stX exX stBagX envX indTcX leX mX Knext hpX hTcX hmX hKn
+    intro nm hMem stX exX stBagX envX indTcX leX mX Knext hpX hTcX hmX hKn
     have hBag : bagAdd stBagX (bagAdd exX (bagAdd envX.bag (bagAdd indTcX.bag restRoots))) =
         bagAdd stBagX (bagAdd envX.bag (bagAdd indTcX.bag (bagAdd exX restRoots))) := by
       funext q; dsimp only [bagAdd]; omega
     rw [hBag] at hmX
-    change cCall Γc nm as [i32] xs
+    change cCall Γc nm t1 [i32] (stI, ())
       (fun (rc, ()) m1 =>
         if rc ≠ 0#32 then
           cEraseVec Γc rt pool envRaw (stI + 240#64) (fun m' => Q (false, rc, ()) m') m1
         else Knext m1) mX
-    refine hCore.rc_phase_safe hMem hstNe hTcX hmX
+    refine hCore.rc_state_phase_safe hMem hstNe hTcX hmX
       fun rc st' ex' stBag' env' indTc' le' m' hp' hT' hm' => ?_
     dsimp only
     have hBag' : bagAdd stBag' (bagAdd ex' (bagAdd env'.bag (bagAdd indTc'.bag
@@ -943,14 +972,19 @@ theorem lkAddIndRunSpec_total_safe {Γc : Env}
       (by rw [bagAdd_empty_left]; exact hm)
   rw [ite_eq_right hsz]
   refine ⟨pool, R1, h1, envRaw, R2, h2, lps0, R3, h3, ?_⟩
-  have hm0 : (lkDecodeModel.inv rt st (bagAdd stBag (bagAdd bagEmpty (bagAdd envData.bag
-      (bagAdd indTc.bag restRoots)))) ⋆
-      envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
-      lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ IndStMem st stI stBag ⋆ F) m := by
-    rw [bagAdd_empty_left]; exact hm
-  refine hStepRc (by decide) (LkDecodePreservesOn.refl _ _ _) hTc hm0
-    fun st1 ex1 sb1 env1 tc1 le1 m1 hp1 hT1 hm1 =>
-  hStepV (by decide) hp1 hT1 hm1 fun st2 ex2 sb2 env2 tc2 le2 m2 hp2 hT2 hm2 =>
+  change cCall Γc "lk_ind_check_dup_lparams" t2 [i32] (pool, lps0, ())
+    (fun (rc, ()) m1 =>
+      if rc ≠ 0#32 then
+        cEraseVec Γc rt pool envRaw (stI + 240#64) (fun m' => Q (false, rc, ()) m') m1
+      else _) m
+  refine hCore.check_dup_lparams_safe hstNe ⟨R3, h3⟩ hTc hm
+    fun rc0 st1 ex1 sb1 env1 tc1 le1 m1 hp1 hT1 hm1 => ?_
+  dsimp only
+  by_cases hrc0 : rc0 ≠ 0#32
+  · rw [ite_eq_left hrc0]
+    exact hRb rc0 st1 ex1 sb1 env1 tc1 le1 m1 hrc0 hp1 hT1 hm1
+  rw [ite_eq_right hrc0]
+  refine hStepV (by decide) hp1 hT1 hm1 fun st2 ex2 sb2 env2 tc2 le2 m2 hp2 hT2 hm2 =>
   hStepV (by decide) hp2 hT2 hm2 fun st3 ex3 sb3 env3 tc3 le3 m3 hp3 hT3 hm3 =>
   hStepRc (by decide) hp3 hT3 hm3 fun st4 ex4 sb4 env4 tc4 le4 m4 hp4 hT4 hm4 =>
   hStepRc (by decide) hp4 hT4 hm4 fun st5 ex5 sb5 env5 tc5 le5 m5 hp5 hT5 hm5 =>
@@ -968,7 +1002,7 @@ theorem lkAddIndRunSpec_total_safe {Γc : Env}
       bagAdd sb12 (bagAdd env12.bag (bagAdd tc12.bag (bagAdd ex12 restRoots))) := by
     funext q; dsimp only [bagAdd]; omega
   rw [hBag12] at hm12
-  refine hCore.clean_block_safe hstNe hT12 hm12
+  refine hCore.clean_block_safe hstNe ⟨RaD, RaS, hRaD, hRaS⟩ hT12 hm12
     fun _ st13 ex13 sb13 env13 m13 hp13 hE13 hT13 hm13 => ?_
   have hBag13 : bagAdd sb13 (bagAdd ex13 (bagAdd env13.bag (bagAdd tc12.bag
       (bagAdd ex12 restRoots)))) =
@@ -996,7 +1030,9 @@ theorem lkAddInductiveCoreSpec_total_safe {Γc : Env}
     {declPtr nnested indOps : BitVec 64} {d : LkDecl} {lastErr pad : BitVec 32}
     {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post tExpV}
     (hEnv : EnvInv st envRaw envData) (hTc : TcInv st indSt envRaw indTc)
-    (hDecl : declPtr = 0#64 ∨ lkDecodeModel.denDecl st declPtr d)
+    (hDecl : declPtr = 0#64 ∨ (lkDecodeModel.denDecl st declPtr d ∧ 0 < restRoots declPtr))
+    (hOpsLive : indOps = 0#64 ∨
+      ∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) m)
     (hm : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd indTc.bag restRoots)) ⋆
       envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
       lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m)
@@ -1022,8 +1058,10 @@ theorem lkAddInductiveCoreSpec_total_safe {Γc : Env}
   by_cases hnull : envRaw = 0#64 ∨ indOps = 0#64 ∨ declPtr = 0#64
   · rw [ite_eq_left hnull]; exact hRej0 2#32 (by decide)
   rw [ite_eq_right hnull]
+  have hOpsNe : indOps ≠ 0#64 := fun h => hnull (Or.inr (Or.inl h))
   have hdNe : declPtr ≠ 0#64 := fun h => hnull (Or.inr (Or.inr h))
-  have hden : lkDecodeModel.denDecl st declPtr d := hDecl.resolve_left hdNe
+  obtain ⟨hden, hRootD⟩ := hDecl.resolve_left hdNe
+  have hOpsM := hOpsLive.resolve_left hOpsNe
   dsimp only [lkIsScalarSpec]
   by_cases hInd : ∃ lps np tys isU, d = .inductDecl lps np tys isU
   · rcases hInd with ⟨lps, np, tys, isU, rfl⟩
@@ -1040,7 +1078,8 @@ theorem lkAddInductiveCoreSpec_total_safe {Γc : Env}
     by_cases hSmall : np < 2 ^ 63
     · have hScT : isTaggedScalar npp = true := by rw [hScIff]; simp [hSmall]
       rw [hScT]; simp only [↓reduceIte, show (1#32 : BitVec 32) ≠ 0#32 by decide]
-      refine hCore.state_new_safe hEnv hTc hm fun stI st1 ex1 stBag1 m1 hp1 hE1 hT1 hm1 => ?_
+      refine hCore.state_new_safe hEnv hTc hden hRootD hOpsNe hOpsM hm
+        fun stI st1 ex1 stBag1 m1 hp1 hE1 hT1 hm1 => ?_
       dsimp only
       by_cases hstI : stI = 0#64
       · rw [ite_eq_left hstI] at hm1 ⊢
@@ -1102,12 +1141,15 @@ theorem lkAddInductiveCoreSpec_total_safe {Γc : Env}
 
 /-- **Memory-Safety-Only Contract for `lk_env_add_inductive` (`SfAddIndNestedMemSafe`)**:
 cleanly parameterized by `allowNested : Bool` (ZERO semantic CIC typing needed!) and wired to
-`SfIndCbMemSafe` + `SfPrecheckAuxMemSafe` + `SfAddIndCoreMemSafe`:
+`SfPrecheckAuxMemSafe` + `SfAddIndCoreMemSafe` (whose TC callback callees in `Γc` are backed by
+`SfIndCbMemSafe` in `UnivAddIndTotalSafeCb`):
 - Read-only guards (`lk_is_scalar`, `lk_decl_kind`, `lk_decl_induct_nparams`) are discharged
   directly from `lkDecodeModel.inv`!
 - `lean__precheck_decl` is discharged directly via `lkPrecheckDeclSpec_total_safe`!
 - `lean__add_inductive_core` is discharged directly via `lkAddInductiveCoreSpec_total_safe`!
 - `lk_dec(rt, decl')` uses real `lkDecObjSpec lkDecodeModel`!
+- `nested_state_new_safe` and `nested_branch_safe` are guarded on live decoded `.inductDecl` +
+  live `lkSfIndTcOpsMem indOps` (preventing UB on unmapped pointers)!
 - When `allowNested = false`, EVERY nested inductive (`nnested ≠ 0#64`) is cleanly rejected with
   `rc ≠ 0#32` (preserving all invariants)! -/
 structure SfAddIndNestedMemSafe (Γc : Env) (allowNested : Bool)
@@ -1135,9 +1177,13 @@ structure SfAddIndNestedMemSafe (Γc : Env) (allowNested : Bool)
       ∃ (nn : BitVec 64) (Rn : Mem 64 → Prop), (cell64 (stN + 184#64) nn ⋆ Rn) m
   nested_state_new_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {declPtr indOps : BitVec 64} {lastErr pad : BitVec 32} {restRoots : Bag}
+      {declPtr indOps : BitVec 64} {lps : List LkName} {np : Nat}
+      {tys : List LkInductiveType} {isU : Bool} {lastErr pad : BitVec 32} {restRoots : Bag}
       {F : Mem 64 → Prop} {m : Mem 64} {K : BitVec 64 → Mem 64 → Prop},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      lkDecodeModel.denDecl st declPtr (.inductDecl lps np tys isU) → 0 < restRoots declPtr →
+      indOps ≠ 0#64 →
+      (∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) m) →
       (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd indTc.bag restRoots)) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
         lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m →
@@ -1192,14 +1238,20 @@ structure SfAddIndNestedMemSafe (Γc : Env) (allowNested : Bool)
           envData.mem st' envRaw ⋆ indTc.mem st' indSt rt pool envRaw ⋆
           lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m' → K m') →
       cCall0 Γc "lk_nested_state_destroy" [i64, i32] (stN, 0#32, ()) K m
-  /-- Nested (`nnested ≠ 0#64`) branch memory-safety contract: when `allowNested = false`, EVERY
-  nested inductive MUST reject cleanly (`ok = false`, `err ≠ 0#32`) while preserving all invariants
-  and tearing down `auxEnv`, `decl'`, and `stN`! -/
+  /-- Nested (`nnested ≠ 0#64`) branch memory-safety contract: guarded on live decoded `.inductDecl`
+  at `declPtr`, decoded `decl'`, and live `lkSfIndTcOpsMem` at `indOps ≠ 0#64`; when
+  `allowNested = false`, EVERY nested inductive MUST reject cleanly (`ok = false`, `err ≠ 0#32`)
+  while preserving all invariants and tearing down `auxEnv`, `decl'`, and `stN`! -/
   nested_branch_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {declPtr stN decl' nnested indOps : BitVec 64} {lastErr pad : BitVec 32}
+      {declPtr stN decl' nnested indOps : BitVec 64} {lps : List LkName} {np : Nat}
+      {tys : List LkInductiveType} {isU : Bool} {lastErr pad : BitVec 32}
       {nBag restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post tExpV},
       stN ≠ 0#64 → nnested ≠ 0#64 → EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      lkDecodeModel.denDecl st declPtr (.inductDecl lps np tys isU) → 0 < restRoots declPtr →
+      (decl' = 0#64 ∨ ∃ d' : LkDecl, lkDecodeModel.denDecl st decl' d') →
+      indOps ≠ 0#64 →
+      (∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) m) →
       (lkDecodeModel.inv rt st (bagAdd (bagSingle decl')
           (bagAdd nBag (bagAdd envData.bag (bagAdd indTc.bag restRoots)))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -1287,12 +1339,19 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
     {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]}
     (hEnv : EnvInv st envRaw envData) (hTc : TcInv st indSt envRaw indTc)
     (hDecl : declPtr = 0#64 ∨ (lkDecodeModel.denDecl st declPtr d ∧ 0 < restRoots declPtr))
+    (hOpsInF : indOps = 0#64 ∨
+      ∀ mF, F mF →
+        ∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) mF)
     (hm : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd indTc.bag restRoots)) ⋆
       envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
       lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m)
-    (hQ : ∀ (rc : BitVec 32) (st' : DecodeSt) (ex' : Bag)
+    (hQ : ∀ (rc : BitVec 32) (isNested : Bool) (st' : DecodeSt) (ex' : Bag)
         (envData' : LkDecodeEnvData) (indTc' : LkDecodeTcStateData) (lastErr' : BitVec 32)
         (m' : Mem 64),
+      ((rt = 0#64 ∨ envRaw = 0#64 ∨ indOps = 0#64 ∨ declPtr = 0#64 ∨
+        (∀ lps np tys isU, d ≠ .inductDecl lps np tys isU) ∨
+        (∃ lps np tys isU, d = .inductDecl lps np tys isU ∧ ¬ np < 2 ^ 63)) → rc ≠ 0#32) →
+      (allowNested = false → isNested = true → rc ≠ 0#32) →
       LkDecodePreservesOn st st' restRoots
         (fun q => q = envRaw ∨ q = indSt ∨ q = indCtx ∨ KeepRawOuter q ∨
           ∀ mF, F mF → q ∈ mF) →
@@ -1309,32 +1368,48 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
     lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec Γc)
       (rt, pool, envRaw, declPtr, indOps, ()) m Q (fun _ _ _ _ => False) := by
   let Keep := fun q => q = envRaw ∨ q = indSt ∨ q = indCtx ∨ KeepRawOuter q ∨ ∀ mF, F mF → q ∈ mF
-  have hRet : ∀ (rc : BitVec 32) (st' : DecodeSt) (ex' : Bag)
+  let BadInput : Prop :=
+    rt = 0#64 ∨ envRaw = 0#64 ∨ indOps = 0#64 ∨ declPtr = 0#64 ∨
+    (∀ lps np tys isU, d ≠ .inductDecl lps np tys isU) ∨
+    (∃ lps np tys isU, d = .inductDecl lps np tys isU ∧ ¬ np < 2 ^ 63)
+  have hRet : ∀ (rc : BitVec 32) (isNested : Bool) (st' : DecodeSt) (ex' : Bag)
       (envData' : LkDecodeEnvData) (indTc' : LkDecodeTcStateData) (lastErr' : BitVec 32)
       (m' : Mem 64),
+      (BadInput → rc ≠ 0#32) → (allowNested = false → isNested = true → rc ≠ 0#32) →
       LkDecodePreservesOn st st' restRoots Keep →
       EnvInv st' envRaw envData' → TcInv st' indSt envRaw indTc' →
       (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd envData'.bag
           (bagAdd indTc'.bag restRoots))) ⋆
         envData'.mem st' envRaw ⋆ indTc'.mem st' indSt rt pool envRaw ⋆
         lkSfCtxMem indCtx indSt pH pM pF lastErr' pad ⋆ F) m' →
-      Q (rc, ()) m' := fun rc st' ex' e' t' le' m' hp hE hT hm' => by
+      Q (rc, ()) m' := fun rc isN st' ex' e' t' le' m' hBad hNst hp hE hT hm' => by
     have hmR : (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd e'.bag (bagAdd t'.bag restRoots))) ⋆
         (e'.mem st' envRaw ⋆ t'.mem st' indSt rt pool envRaw ⋆
          lkSfCtxMem indCtx indSt pH pM pF le' pad ⋆ F)) m' := by fperm hm'
     have hTz := lkDecodeInv_to_twoZoneExt hmR
-    exact hQ rc st' ex' e' t' le' m' hp hE hT hm' (by fperm hTz) (lkDecodeInv_to_multiHeapInv hmR)
-  have hRej0 : ∀ e : BitVec 32, Q (e, ()) m := fun e =>
-    hRet e st bagEmpty envData indTc lastErr m (LkDecodePreservesOn.refl _ _ _) hEnv hTc
-      (by rw [bagAdd_empty_left]; exact hm)
+    exact hQ rc isN st' ex' e' t' le' m' hBad hNst hp hE hT hm' (by fperm hTz)
+      (lkDecodeInv_to_multiHeapInv hmR)
+  have hRej0 : ∀ e : BitVec 32, e ≠ 0#32 → Q (e, ()) m := fun e he =>
+    hRet e false st bagEmpty envData indTc lastErr m (fun _ => he) (fun _ h => by cases h)
+      (LkDecodePreservesOn.refl _ _ _) hEnv hTc (by rw [bagAdd_empty_left]; exact hm)
+  have liftOps : ∀ {P : Mem 64 → Prop} {mx : Mem 64},
+      indOps ≠ 0#64 → (F ⋆ P) mx →
+      ∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) mx := by
+    intro P mx hNe hmx
+    obtain ⟨mF, mP, hu, hd, hF, _⟩ := sep_iff.mp hmx
+    obtain ⟨pW, pI, pC, pS, pT, pD, ctxO, Ro, hOps⟩ := hOpsInF.resolve_left hNe mF hF
+    exact ⟨pW, pI, pC, pS, pT, pD, ctxO, Ro ⋆ Eq mP,
+      by have t := sep_iff.mpr ⟨mF, mP, hu, hd, hOps, rfl⟩; fperm t⟩
   dsimp only [lkEnvAddInductiveSpec, lkCps]
   by_cases hrt0 : rt = 0#64
-  · rw [ite_eq_left hrt0]; exact hRej0 2#32
+  · rw [ite_eq_left hrt0]; exact hRej0 2#32 (by decide)
   rw [ite_eq_right hrt0]
   dsimp only [lkLeanEnvAddInductiveSpec]
   by_cases hnull : envRaw = 0#64 ∨ indOps = 0#64 ∨ declPtr = 0#64
-  · rw [ite_eq_left hnull]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hRej0 2#32
+  · rw [ite_eq_left hnull]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hRej0 2#32 (by decide)
   rw [ite_eq_right hnull]
+  have hEnvNe : envRaw ≠ 0#64 := fun h => hnull (Or.inl h)
+  have hOpsNe : indOps ≠ 0#64 := fun h => hnull (Or.inr (Or.inl h))
   have hdNe : declPtr ≠ 0#64 := fun h => hnull (Or.inr (Or.inr h))
   obtain ⟨hden, hRootD⟩ := hDecl.resolve_left hdNe
   refine ⟨_, hN.has_is_scalar (declPtr, ()) m _ _ ?_, fun _ _ h => h⟩
@@ -1367,7 +1442,7 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
           Eq mFpre) m := sep_iff.mpr ⟨mI0, mFpre, hu0, hd0, hI0, rfl⟩
       refine ⟨_, hN.has_precheck (rt, pool, declPtr, ()) m _ _
         (lkPrecheckDeclSpec_total_safe hN.precheck_aux hden (by dsimp only [bagAdd]; omega)
-          hmEq0 fun okPre errPre st1 ex1 m1 _ hp1 hm1 => ?_), fun _ _ h => h⟩
+          hmEq0 fun okPre errPre st1 ex1 m1 hErrPre hp1 hm1 => ?_), fun _ _ h => h⟩
       have hSubK1 : ∀ q, Keep q → (KeepRawOuter q ∨ ∀ mF, Eq mFpre mF → q ∈ mF) := fun q hK => by
         rcases hK with hq | hq | hq | hO | hF
         · exact Or.inr fun _ h => hq ▸ h ▸ sep_mem_of_left (by fperm hFpre :
@@ -1430,10 +1505,19 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
           envData.mem st1 envRaw ⋆ indTc.mem st1 indSt rt pool envRaw ⋆
           lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m1 := by
         have t := sep_mono_r (Q := Eq mFpre) (fun _ h => h ▸ hFpre1) hm1; fperm t
+      have hNotBad : ¬ BadInput := by
+        rintro (h | h | h | h | h | ⟨lps', np', tys', isU', hEq, hge⟩)
+        · exact hrt0 h
+        · exact hEnvNe h
+        · exact hOpsNe h
+        · exact hdNe h
+        · exact h lps np tys isU rfl
+        · injection hEq with _ hNpEq _ _; subst hNpEq; exact hge hSmall
       cases okPre with
       | false =>
         simp only [↓reduceIte]
-        exact hRet errPre st1 ex1 envData indTc lastErr m1 hp1K hEnv1 hTc1 hm1'
+        exact hRet errPre false st1 ex1 envData indTc lastErr m1
+          (fun _ => hErrPre rfl) (fun _ h => by cases h) hp1K hEnv1 hTc1 hm1'
       | true =>
         simp only [Bool.true_eq_false, ↓reduceIte]
         -- Stage 2: `lk_nested_state_new` (OOM → `1#32`!)
@@ -1441,8 +1525,11 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
             bagAdd envData.bag (bagAdd indTc.bag (bagAdd ex1 restRoots)) := by
           funext q; dsimp only [bagAdd]; omega
         rw [hBag1] at hm1'
-        refine hN.nested_state_new_safe hEnv1 hTc1 hm1'
-          fun stN st2 ex2 nBag2 m2 hp2 hE2 hT2 hm2 => ?_
+        have hDen1 : lkDecodeModel.denDecl st1 declPtr (.inductDecl lps np tys isU) :=
+          hp1K.1 declPtr (.decl (.inductDecl lps np tys isU)) hRootD hden
+        have hOps1 := liftOps hOpsNe (by fperm hm1' : (F ⋆ _) m1)
+        refine hN.nested_state_new_safe hEnv1 hTc1 hDen1 (by dsimp only [bagAdd]; omega)
+          hOpsNe hOps1 hm1' fun stN st2 ex2 nBag2 m2 hp2 hE2 hT2 hm2 => ?_
         have hp02 : LkDecodePreservesOn st st2 restRoots Keep :=
           hp1K.trans (hp2.mono (fun _ hq => by dsimp only [bagAdd]; omega) fun _ h => h)
         by_cases hstN : stN = 0#64
@@ -1453,8 +1540,8 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
                 (bagAdd indTc.bag restRoots)) := by
             funext q; dsimp only [bagAdd]; omega
           rw [hBag2] at hm2; rw [sep_emp] at hm2
-          exact hRet 1#32 st2 (bagAdd nBag2 (bagAdd ex2 ex1)) envData indTc lastErr m2 hp02 hE2 hT2
-            (by fperm hm2)
+          exact hRet 1#32 false st2 (bagAdd nBag2 (bagAdd ex2 ex1)) envData indTc lastErr m2
+            (fun _ => by decide) (fun _ h => by cases h) hp02 hE2 hT2 (by fperm hm2)
         rw [ite_eq_right hstN] at hm2 ⊢
         -- Stage 3: `lean__elim_nested_inductive_fn__run`
         have hBag2 : bagAdd nBag2 (bagAdd ex2 (bagAdd envData.bag (bagAdd indTc.bag
@@ -1464,7 +1551,7 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
           by funext q; dsimp only [bagAdd]; omega
         rw [hBag2] at hm2
         refine hN.elim_run_safe hstN hE2 hT2 hm2
-          fun okR decl' errR st3 ex3 nBag3 tc3 le3 m3 _ hDecl' hp3 hE3 hT3 hm3 => ?_
+          fun okR decl' errR st3 ex3 nBag3 tc3 le3 m3 hErrR hDecl' hp3 hE3 hT3 hm3 => ?_
         have hp03 : LkDecodePreservesOn st st3 restRoots Keep :=
           hp02.trans (hp3.mono (fun _ hq => by dsimp only [bagAdd]; omega) fun _ h => h)
         cases okR with
@@ -1485,7 +1572,8 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
                 (bagAdd envData.bag (bagAdd tc3.bag restRoots)) := by
             funext q; dsimp only [bagAdd]; omega
           rw [hBag4] at hm4
-          exact hRet errR st4 (bagAdd ex4 (bagAdd ex3 (bagAdd ex2 ex1))) envData tc3 le3 m4
+          exact hRet errR false st4 (bagAdd ex4 (bagAdd ex3 (bagAdd ex2 ex1))) envData tc3 le3 m4
+            (fun _ => hErrR rfl) (fun _ h => by cases h)
             (hp03.trans (hp4.mono (fun _ hq => by dsimp only [bagAdd]; omega) fun _ h => h))
             hE4 hT4 hm4
         | true =>
@@ -1500,6 +1588,7 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
           obtain ⟨nn, Rn, hmNn⟩ := hNnCell
           refine ⟨nn, Rn, hmNn, ?_⟩
           dsimp only
+          have hOps3 := liftOps hOpsNe (by fperm hm3 : (F ⋆ _) m3)
           by_cases hnn : nn = 0#64
           · -- Stage 4a (Phase 1 — `nnested = 0#64`): `lean__add_inductive_core` → `lk_dec(decl')` →
             -- `lk_nested_state_destroy(stN, 0)`!
@@ -1510,10 +1599,11 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
                 bagAdd envData.bag (bagAdd tc3.bag (bagAdd rest3 restRoots)) := by
               funext q; dsimp only [rest3, bagAdd]; omega
             rw [hBag3] at hm3
-            have hDecl3 : ∃ d' : LkDecl, decl' = 0#64 ∨ lkDecodeModel.denDecl st3 decl' d' := by
+            have hDecl3 : ∃ d' : LkDecl, decl' = 0#64 ∨
+                (lkDecodeModel.denDecl st3 decl' d' ∧ 0 < (bagAdd rest3 restRoots) decl') := by
               rcases hDecl' rfl with h0 | ⟨d', hd'⟩
               · exact ⟨.quotDecl, Or.inl h0⟩
-              · exact ⟨d', Or.inr hd'⟩
+              · exact ⟨d', Or.inr ⟨hd', by dsimp only [rest3, bagAdd, bagSingle]; simp; omega⟩⟩
             obtain ⟨d', hd'⟩ := hDecl3
             -- Tighten `NestedStMem st3 stN nBag3` before `add_core` so `st3 → st4 → st5` preserves
             -- `NestedStMem` cleanly!
@@ -1529,7 +1619,7 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
                 lkSfCtxMem indCtx indSt pH pM pF le3 pad ⋆ (Eq mN3 ⋆ F)) m3 := by
               have t := sep_iff.mpr ⟨mN3, mRest3, huN3, hdN3, rfl, hRest3⟩; fperm t
             refine ⟨_, hN.has_add_core (rt, pool, envRaw, decl', 0#64, indOps, ()) m3 _ _
-              (lkAddInductiveCoreSpec_total_safe hN.core_safe hE3 hT3 hd'
+              (lkAddInductiveCoreSpec_total_safe hN.core_safe hE3 hT3 hd' (Or.inr hOps3)
                 (F := Eq mN3 ⋆ F) hm3Eq
                 fun okC errC st4 ex4 env4 tc4 le4 m4 hErrC hOkC hp4 hE4 hT4 hm4 => ?_),
               fun _ _ h => h⟩
@@ -1605,12 +1695,12 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
             cases okC with
             | false =>
               simp only [↓reduceIte]
-              exact hRet errC st6 (bagAdd ex6 (bagAdd ex5 ex4All)) env4 tc4 le4 m6
-                hp06 hE6 hT6 hm6
+              exact hRet errC false st6 (bagAdd ex6 (bagAdd ex5 ex4All)) env4 tc4 le4 m6
+                (fun _ => hErrC rfl) (fun _ h => by cases h) hp06 hE6 hT6 hm6
             | true =>
               simp only [Bool.true_eq_false, ↓reduceIte]
-              exact hRet 0#32 st6 (bagAdd ex6 (bagAdd ex5 ex4All)) env4 tc4 le4 m6
-                hp06 hE6 hT6 hm6
+              exact hRet 0#32 false st6 (bagAdd ex6 (bagAdd ex5 ex4All)) env4 tc4 le4 m6
+                (fun hb => False.elim (hNotBad hb)) (fun _ h => by cases h) hp06 hE6 hT6 hm6
           · -- Stage 4b (Phase 2 — `nnested ≠ 0#64`): delegate cleanly to `hN.nested_branch_safe`!
             rw [ite_eq_right hnn]
             have hBag3 : bagAdd (bagSingle decl') (bagAdd nBag3 (bagAdd ex3 (bagAdd envData.bag
@@ -1619,8 +1709,11 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
                   (bagAdd tc3.bag (bagAdd (bagAdd ex3 (bagAdd ex2 ex1)) restRoots)))) := by
               funext q; dsimp only [bagAdd]; omega
             rw [hBag3] at hm3
-            refine hN.nested_branch_safe hstN hnn hE3 hT3 hm3
-              fun ok err st4 ex4 env4 tc4 le4 m4 _ _ _ hp4 hE4 hT4 hm4 => ?_
+            have hDen3 : lkDecodeModel.denDecl st3 declPtr (.inductDecl lps np tys isU) :=
+              hp03.1 declPtr (.decl (.inductDecl lps np tys isU)) hRootD hden
+            refine hN.nested_branch_safe hstN hnn hE3 hT3 hDen3 (by dsimp only [bagAdd]; omega)
+              (hDecl' rfl) hOpsNe hOps3 hm3
+              fun ok err st4 ex4 env4 tc4 le4 m4 hAllow hErr _ hp4 hE4 hT4 hm4 => ?_
             have hBag4 : bagAdd ex4 (bagAdd env4.bag (bagAdd tc4.bag
                 (bagAdd (bagAdd ex3 (bagAdd ex2 ex1)) restRoots))) =
                 bagAdd (bagAdd ex4 (bagAdd ex3 (bagAdd ex2 ex1)))
@@ -1632,14 +1725,15 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
             cases ok with
             | false =>
               simp only [Bool.false_eq_true, ↓reduceIte]
-              exact hRet err st4 (bagAdd ex4 (bagAdd ex3 (bagAdd ex2 ex1))) env4 tc4 le4 m4
-                hp04 hE4 hT4 hm4
+              exact hRet err true st4 (bagAdd ex4 (bagAdd ex3 (bagAdd ex2 ex1))) env4 tc4 le4 m4
+                (fun _ => hErr rfl) (fun _ _ => hErr rfl) hp04 hE4 hT4 hm4
             | true =>
               simp only [↓reduceIte]
-              exact hRet 0#32 st4 (bagAdd ex4 (bagAdd ex3 (bagAdd ex2 ex1))) env4 tc4 le4 m4
-                hp04 hE4 hT4 hm4
+              exact hRet 0#32 true st4 (bagAdd ex4 (bagAdd ex3 (bagAdd ex2 ex1))) env4 tc4 le4 m4
+                (fun hb => False.elim (hNotBad hb))
+                (fun hAn _ => by have := hAllow hAn; cases this) hp04 hE4 hT4 hm4
     · have hScF : isTaggedScalar npp = false := by rw [hScIff]; simp [hSmall]
-      rw [hScF]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hRej0 2#32
+      rw [hScF]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hRej0 2#32 (by decide)
   · have hNotInd : ∀ lps np tys isU, d ≠ .inductDecl lps np tys isU :=
       fun lps np tys isU heq => hInd ⟨lps, np, tys, isU, heq⟩
     rcases lkDecodeInv_decl_nonInduct_reject
@@ -1647,18 +1741,18 @@ theorem lkEnvAddInductiveSpec_total_safe_any {Γc : Env} {allowNested : Bool}
           lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) (by fperm hm) hden hNotInd with
       hScT | ⟨hScF, hdr, Rh, hmHdr, hne6⟩
     · rw [hScT]; simp only [↓reduceIte]
-      exact hRej0 2#32
+      exact hRej0 2#32 (by decide)
     · rw [hScF]; simp only [Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false]
       refine ⟨_, hN.has_decl_kind (declPtr, ()) m _ _ ?_, fun _ _ h => h⟩
       dsimp only [lkObjTagSpec]; rw [ite_eq_right (by rw [hScF]; decide)]
       refine ⟨hdr, Rh, hmHdr, ?_⟩
       have hne32 : hdr.tag.setWidth 32 ≠ 6#32 := fun h => hne6 ((bv8_setWidth32_eq_6_iff _).mp h)
-      rw [ite_eq_left hne32]; exact hRej0 2#32
+      rw [ite_eq_left hne32]; exact hRej0 2#32 (by decide)
 
 /-- **Phase-1 (`allowNested := false`) Specialization (`lkEnvAddInductiveSpec_phase1_total_safe`)**:
-every malformed / nested / OOM inductive cleanly returns `rc ≠ 0#32`, and every accepted Phase-1
-inductive returns `rc = 0#32`, preserving `lkDecodeModel.inv` + `MultiHeapInv` + `LkTwoZoneExtInv`
-+ `EnvInv` + `TcInv` + `LkDecodePreservesOn`! -/
+every null / non-induct / boxed-`nparams` / nested (`isNested = true`) inductive cleanly returns
+`rc ≠ 0#32`, preserving `lkDecodeModel.inv` + `MultiHeapInv` + `LkTwoZoneExtInv` + `EnvInv` +
+`TcInv` + `LkDecodePreservesOn`! -/
 theorem lkEnvAddInductiveSpec_phase1_total_safe {Γc : Env}
     {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
     {TcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
@@ -1675,12 +1769,19 @@ theorem lkEnvAddInductiveSpec_phase1_total_safe {Γc : Env}
     {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]}
     (hEnv : EnvInv st envRaw envData) (hTc : TcInv st indSt envRaw indTc)
     (hDecl : declPtr = 0#64 ∨ (lkDecodeModel.denDecl st declPtr d ∧ 0 < restRoots declPtr))
+    (hOpsInF : indOps = 0#64 ∨
+      ∀ mF, F mF →
+        ∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) mF)
     (hm : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd indTc.bag restRoots)) ⋆
       envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
       lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m)
-    (hQ : ∀ (rc : BitVec 32) (st' : DecodeSt) (ex' : Bag)
+    (hQ : ∀ (rc : BitVec 32) (isNested : Bool) (st' : DecodeSt) (ex' : Bag)
         (envData' : LkDecodeEnvData) (indTc' : LkDecodeTcStateData) (lastErr' : BitVec 32)
         (m' : Mem 64),
+      ((rt = 0#64 ∨ envRaw = 0#64 ∨ indOps = 0#64 ∨ declPtr = 0#64 ∨
+        (∀ lps np tys isU, d ≠ .inductDecl lps np tys isU) ∨
+        (∃ lps np tys isU, d = .inductDecl lps np tys isU ∧ ¬ np < 2 ^ 63)) → rc ≠ 0#32) →
+      (isNested = true → rc ≠ 0#32) →
       LkDecodePreservesOn st st' restRoots
         (fun q => q = envRaw ∨ q = indSt ∨ q = indCtx ∨ KeepRawOuter q ∨
           ∀ mF, F mF → q ∈ mF) →
@@ -1696,14 +1797,16 @@ theorem lkEnvAddInductiveSpec_phase1_total_safe {Γc : Env}
       Q (rc, ()) m') :
     lkEnvAddInductiveSpec (lkLeanEnvAddInductiveSpec Γc)
       (rt, pool, envRaw, declPtr, indOps, ()) m Q (fun _ _ _ _ => False) :=
-  lkEnvAddInductiveSpec_total_safe_any hN hEnv hTc hDecl hm hQ
+  lkEnvAddInductiveSpec_total_safe_any hN hEnv hTc hDecl hOpsInF hm
+    fun rc isN st' ex' e' t' le' m' hBad hNst =>
+      hQ rc isN st' ex' e' t' le' m' hBad (hNst rfl)
 
 /-- **Direct Compiled `Func.wp` Theorem for `lk_env_add_inductive.body`** over any `Γ` satisfying
 `Γ.Has "lean__env_add_inductive" (lkLeanEnvAddInductiveSpec Γc)` (discharged by real compiled
 `lean__env_add_inductive_wp`!): proves zero-UB total memory-safe termination on arbitrary `declPtr`
-preserving `lkDecodeModel.inv` + `LkTwoZoneExtInv` + `MultiHeapInv` + `EnvInv` + `TcInv`! -/
+with exact return-code guarantees, preserving `lkDecodeModel.inv` + `LkTwoZoneExtInv` +
+`MultiHeapInv` + `EnvInv` + `TcInv`! -/
 theorem lk_env_add_inductive_compiled_total_safe {Γ Γc : Env} {allowNested : Bool}
-    (hSub : EnvSub Γc Γ)
     (hLean : Γ.Has "lean__env_add_inductive" (lkLeanEnvAddInductiveSpec Γc))
     (hLeanMono : SpecMono (lkLeanEnvAddInductiveSpec Γc))
     {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
@@ -1721,12 +1824,19 @@ theorem lk_env_add_inductive_compiled_total_safe {Γ Γc : Env} {allowNested : B
     {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (hEnv : EnvInv st envRaw envData) (hTc : TcInv st indSt envRaw indTc)
     (hDecl : declPtr = 0#64 ∨ (lkDecodeModel.denDecl st declPtr d ∧ 0 < restRoots declPtr))
+    (hOpsInF : indOps = 0#64 ∨
+      ∀ mF, F mF →
+        ∃ pW pI pC pS pT pD ctxO Ro, (lkSfIndTcOpsMem indOps pW pI pC pS pT pD ctxO ⋆ Ro) mF)
     (hm : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd indTc.bag restRoots)) ⋆
       envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
       lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ F) m)
-    (hQ : ∀ (rc : BitVec 32) (st' : DecodeSt) (ex' : Bag)
+    (hQ : ∀ (rc : BitVec 32) (isNested : Bool) (st' : DecodeSt) (ex' : Bag)
         (envData' : LkDecodeEnvData) (indTc' : LkDecodeTcStateData) (lastErr' : BitVec 32)
         (m' : Mem 64),
+      ((rt = 0#64 ∨ envRaw = 0#64 ∨ indOps = 0#64 ∨ declPtr = 0#64 ∨
+        (∀ lps np tys isU, d ≠ .inductDecl lps np tys isU) ∨
+        (∃ lps np tys isU, d = .inductDecl lps np tys isU ∧ ¬ np < 2 ^ 63)) → rc ≠ 0#32) →
+      (allowNested = false → isNested = true → rc ≠ 0#32) →
       LkDecodePreservesOn st st' restRoots
         (fun q => q = envRaw ∨ q = indSt ∨ q = indCtx ∨ KeepRawOuter q ∨
           ∀ mF, F mF → q ∈ mF) →
@@ -1741,10 +1851,9 @@ theorem lk_env_add_inductive_compiled_total_safe {Γ Γc : Env} {allowNested : B
       (∃ regs' live' Rmh, (MultiHeapInv rt regs' live' ⋆ Rmh) m') →
       Q (rc, ()) m') :
     Func.wp Γ lk_env_add_inductive.body (rt, pool, envRaw, declPtr, indOps, ()) m Q X :=
-  let _ := hSub
   lk_env_add_inductive_wp Γ (lkLeanEnvAddInductiveSpec Γc) hLeanMono hLean
     (rt, pool, envRaw, declPtr, indOps, ()) m Q X
-    (lkEnvAddInductiveSpec_total_safe_any hN hEnv hTc hDecl hm hQ)
+    (lkEnvAddInductiveSpec_total_safe_any hN hEnv hTc hDecl hOpsInF hm hQ)
 
 end
 

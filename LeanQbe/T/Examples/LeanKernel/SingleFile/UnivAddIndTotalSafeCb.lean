@@ -49,6 +49,7 @@ open Env.Spec Env.ProofsEnv
 open TypeChecker.LocalCtx TypeChecker.LocalCtxProofs TypeChecker.State TypeChecker.Spec
 open TypeChecker.EngineProofs TypeChecker.EngineWpState
 open Kernel Wp Wp2 FullWpBadHdr FullWpCanon FullWpL1Env FullWpL1Env2 FullWpL3Plain
+open UnivHeapDen (LiveExprIn LiveLpsIn)
 open UnivDecodeHelpersWp UnivDecodeHelpersWp7 UnivDecodeBridgeWpBase UnivDecodeBridgeWpOps
 open UnivArenaDriverWpBase UnivArenaDriverWpExt
 open UnivArenaTotalSafetyWpBase UnivArenaTotalSafetyWpLoop
@@ -108,9 +109,11 @@ structure SfIndCbMemSafe
   isDefEq_mono : SpecMono S_isDefEq
   whnf_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {lctxPtr e : BitVec 64} {lctxData : LkDecodeLctxData} {safety lastErr pad : BitVec 32}
-      {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {lctxPtr e : BitVec 64} {expr : LkExpr} {lctxData : LkDecodeLctxData}
+      {safety lastErr pad : BitVec 32} {restRoots : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < restRoots e →
       (lkDecodeModel.inv rt st
           (bagAdd envData.bag (bagAdd indTc.bag (bagAdd (lctxData.bag lctxPtr) restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -130,9 +133,11 @@ structure SfIndCbMemSafe
       S_whnf (indCtx, envRaw, lctxPtr, safety, e, ()) m Q (fun _ _ _ _ => False)
   infer_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {lctxPtr e : BitVec 64} {lctxData : LkDecodeLctxData} {safety lastErr pad : BitVec 32}
-      {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {lctxPtr e : BitVec 64} {expr : LkExpr} {lctxData : LkDecodeLctxData}
+      {safety lastErr pad : BitVec 32} {restRoots : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < restRoots e →
       (lkDecodeModel.inv rt st
           (bagAdd envData.bag (bagAdd indTc.bag (bagAdd (lctxData.bag lctxPtr) restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -152,9 +157,12 @@ structure SfIndCbMemSafe
       S_infer (indCtx, envRaw, lctxPtr, safety, e, ()) m Q (fun _ _ _ _ => False)
   check_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {lctxPtr e lps : BitVec 64} {lctxData : LkDecodeLctxData} {safety lastErr pad : BitVec 32}
+      {lctxPtr e lps : BitVec 64} {expr : LkExpr} {lpsVal : List LkName}
+      {lctxData : LkDecodeLctxData} {safety lastErr pad : BitVec 32}
       {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < restRoots e →
+      LiveLpsIn st.1 lps lpsVal → 0 < restRoots lps →
       (lkDecodeModel.inv rt st
           (bagAdd envData.bag (bagAdd indTc.bag (bagAdd (lctxData.bag lctxPtr) restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -174,9 +182,11 @@ structure SfIndCbMemSafe
       S_check (indCtx, envRaw, lctxPtr, safety, e, lps, ()) m Q (fun _ _ _ _ => False)
   ensureSort_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {lctxPtr e : BitVec 64} {lctxData : LkDecodeLctxData} {safety lastErr pad : BitVec 32}
-      {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {lctxPtr e : BitVec 64} {expr : LkExpr} {lctxData : LkDecodeLctxData}
+      {safety lastErr pad : BitVec 32} {restRoots : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < restRoots e →
       (lkDecodeModel.inv rt st
           (bagAdd envData.bag (bagAdd indTc.bag (bagAdd (lctxData.bag lctxPtr) restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -196,9 +206,11 @@ structure SfIndCbMemSafe
       S_ensureSort (indCtx, envRaw, lctxPtr, safety, e, ()) m Q (fun _ _ _ _ => False)
   ensureType_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {lctxPtr e : BitVec 64} {lctxData : LkDecodeLctxData} {safety lastErr pad : BitVec 32}
-      {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {lctxPtr e : BitVec 64} {expr : LkExpr} {lctxData : LkDecodeLctxData}
+      {safety lastErr pad : BitVec 32} {restRoots : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < restRoots e →
       (lkDecodeModel.inv rt st
           (bagAdd envData.bag (bagAdd indTc.bag (bagAdd (lctxData.bag lctxPtr) restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -218,9 +230,12 @@ structure SfIndCbMemSafe
       S_ensureType (indCtx, envRaw, lctxPtr, safety, e, ()) m Q (fun _ _ _ _ => False)
   isDefEq_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {lctxPtr a b : BitVec 64} {lctxData : LkDecodeLctxData} {safety lastErr pad : BitVec 32}
-      {restRoots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]},
+      {lctxPtr a b : BitVec 64} {ea eb : LkExpr} {lctxData : LkDecodeLctxData}
+      {safety lastErr pad : BitVec 32} {restRoots : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]},
       EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 a ea → 0 < restRoots a →
+      LiveExprIn st.1 b eb → 0 < restRoots b →
       (lkDecodeModel.inv rt st
           (bagAdd envData.bag (bagAdd indTc.bag (bagAdd (lctxData.bag lctxPtr) restRoots))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆
@@ -336,8 +351,10 @@ structure SfTcCoreMemSafe
       S_tcDest (tc, ()) m Q (fun _ _ _ _ => False)
   whnfCore_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {tc e : BitVec 64} {tcBag rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {tc e : BitVec 64} {expr : LkExpr} {tcBag rest : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       tc ≠ 0#64 → EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < rest e →
       (lkDecodeModel.inv rt st (bagAdd tcBag (bagAdd envData.bag (bagAdd indTc.bag rest))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆ tcObjMem st tc tcBag ⋆ F) m →
       (∀ (r : BitVec 64) (st' : DecodeSt) (ex' tcBag' : Bag) (indTc' : LkDecodeTcStateData)
@@ -353,8 +370,10 @@ structure SfTcCoreMemSafe
       S_whnfCore (tc, e, ()) m Q (fun _ _ _ _ => False)
   inferCore_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {tc e : BitVec 64} {tcBag rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {tc e : BitVec 64} {expr : LkExpr} {tcBag rest : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       tc ≠ 0#64 → EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < rest e →
       (lkDecodeModel.inv rt st (bagAdd tcBag (bagAdd envData.bag (bagAdd indTc.bag rest))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆ tcObjMem st tc tcBag ⋆ F) m →
       (∀ (r : BitVec 64) (st' : DecodeSt) (ex' tcBag' : Bag) (indTc' : LkDecodeTcStateData)
@@ -370,8 +389,11 @@ structure SfTcCoreMemSafe
       S_inferCore (tc, e, ()) m Q (fun _ _ _ _ => False)
   checkCore_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {tc e lps : BitVec 64} {tcBag rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {tc e lps : BitVec 64} {expr : LkExpr} {lpsVal : List LkName} {tcBag rest : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       tc ≠ 0#64 → EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < rest e →
+      LiveLpsIn st.1 lps lpsVal → 0 < rest lps →
       (lkDecodeModel.inv rt st (bagAdd tcBag (bagAdd envData.bag (bagAdd indTc.bag rest))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆ tcObjMem st tc tcBag ⋆ F) m →
       (∀ (r : BitVec 64) (st' : DecodeSt) (ex' tcBag' : Bag) (indTc' : LkDecodeTcStateData)
@@ -387,8 +409,10 @@ structure SfTcCoreMemSafe
       S_checkCore (tc, e, lps, ()) m Q (fun _ _ _ _ => False)
   ensureSortCore_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {tc e : BitVec 64} {tcBag rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {tc e : BitVec 64} {expr : LkExpr} {tcBag rest : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       tc ≠ 0#64 → EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < rest e →
       (lkDecodeModel.inv rt st (bagAdd tcBag (bagAdd envData.bag (bagAdd indTc.bag rest))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆ tcObjMem st tc tcBag ⋆ F) m →
       (∀ (r : BitVec 64) (st' : DecodeSt) (ex' tcBag' : Bag) (indTc' : LkDecodeTcStateData)
@@ -404,8 +428,10 @@ structure SfTcCoreMemSafe
       S_ensureSortCore (tc, e, e, ()) m Q (fun _ _ _ _ => False)
   ensureTypeCore_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {tc e : BitVec 64} {tcBag rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
+      {tc e : BitVec 64} {expr : LkExpr} {tcBag rest : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]},
       tc ≠ 0#64 → EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 e expr → 0 < rest e →
       (lkDecodeModel.inv rt st (bagAdd tcBag (bagAdd envData.bag (bagAdd indTc.bag rest))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆ tcObjMem st tc tcBag ⋆ F) m →
       (∀ (r : BitVec 64) (st' : DecodeSt) (ex' tcBag' : Bag) (indTc' : LkDecodeTcStateData)
@@ -421,8 +447,11 @@ structure SfTcCoreMemSafe
       S_ensureTypeCore (tc, e, ()) m Q (fun _ _ _ _ => False)
   isDefEqCore_safe :
     ∀ {st : DecodeSt} {envData : LkDecodeEnvData} {indTc : LkDecodeTcStateData}
-      {tc a b : BitVec 64} {tcBag rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]},
+      {tc a b : BitVec 64} {ea eb : LkExpr} {tcBag rest : Bag}
+      {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]},
       tc ≠ 0#64 → EnvInv st envRaw envData → TcInv st indSt envRaw indTc →
+      LiveExprIn st.1 a ea → 0 < rest a →
+      LiveExprIn st.1 b eb → 0 < rest b →
       (lkDecodeModel.inv rt st (bagAdd tcBag (bagAdd envData.bag (bagAdd indTc.bag rest))) ⋆
         envData.mem st envRaw ⋆ indTc.mem st indSt rt pool envRaw ⋆ tcObjMem st tc tcBag ⋆ F) m →
       (∀ (r : BitVec 32) (st' : DecodeSt) (ex' tcBag' : Bag) (indTc' : LkDecodeTcStateData)
@@ -436,6 +465,28 @@ structure SfTcCoreMemSafe
           envData.mem st' envRaw ⋆ indTc'.mem st' indSt rt pool envRaw ⋆
           tcObjMem st' tc tcBag' ⋆ F) m' → Q (r, ()) m') →
       S_isDefEqCore (tc, a, b, ()) m Q (fun _ _ _ _ => False)
+
+private theorem liveExprIn_ne_zero_i {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
+    (h : LiveExprIn H p e) : p ≠ 0#64 := by
+  cases e with
+  | bvar _ => exact h.choose_spec.1.1
+  | fvar _ => exact h.choose_spec.1.1
+  | mvar _ => exact h.choose_spec.1.1
+  | sort _ => exact h.choose_spec.1.1
+  | const _ _ => exact h.choose_spec.choose_spec.1.1
+  | app _ _ => exact h.choose_spec.choose_spec.1.1
+  | lam _ _ _ _ => exact h.choose_spec.choose_spec.choose_spec.1.1
+  | forallE _ _ _ _ => exact h.choose_spec.choose_spec.choose_spec.1.1
+  | letE _ _ _ _ _ => exact h.choose_spec.choose_spec.choose_spec.choose_spec.1.1
+  | lit _ => exact h.choose_spec.1.1
+  | mdata _ _ => exact h.choose_spec.choose_spec.1.1
+  | proj _ _ _ => exact h.choose_spec.choose_spec.choose_spec.1.1
+
+private theorem liveLpsIn_ne_zero_i {H : LkHeapMap} {p : BitVec 64} {lps : List LkName}
+    (h : LiveLpsIn H p lps) : p ≠ 0#64 := by
+  cases lps with
+  | nil => rw [h]; decide
+  | cons _ _ => exact h.choose_spec.choose_spec.1.1
 
 private theorem lkSfIndPostU64Spec_mono_i {S_free : Spec [i64] []} (hFrM : SpecMono S_free)
     {ctx tc r : BitVec 64} {m : Mem 64} {Q1 Q2 : Post [i64]}
@@ -1184,7 +1235,12 @@ theorem sfIndCbMemSafe_of_compiled_wrappers
         lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ lctxData.mem lctxPtr ⋆ F) m →
       (∀ (tc : BitVec 64) (st1 : DecodeSt) (tcBag1 rest1 : Bag) (indTc1 : LkDecodeTcStateData)
           (F1 : Mem 64 → Prop) (m1 : Mem 64) (K : Post [i64]),
-        tc ≠ 0#64 → EnvInv st1 envRaw envData → TcInv st1 indSt envRaw indTc1 →
+        tc ≠ 0#64 →
+        LkDecodePreservesOn st st1 (bagAdd envData.bag (bagAdd (lctxData.bag lctxPtr) restRoots))
+          (fun q => q = envRaw ∨ q = indSt ∨ q = indCtx ∨ KeepRawOuter q ∨
+            ∀ mF, F mF → q ∈ mF) →
+        (∀ q, 0 < restRoots q → 0 < rest1 q) →
+        EnvInv st1 envRaw envData → TcInv st1 indSt envRaw indTc1 →
         (lkDecodeModel.inv rt st1 (bagAdd tcBag1 (bagAdd envData.bag (bagAdd indTc1.bag rest1))) ⋆
           envData.mem st1 envRaw ⋆ indTc1.mem st1 indSt rt pool envRaw ⋆
           tcObjMem st1 tc tcBag1 ⋆ F1) m1 →
@@ -1229,7 +1285,8 @@ theorem sfIndCbMemSafe_of_compiled_wrappers
         let F1 := lkDecodeModel.rawSlack tc 120 tokT ⋆
           lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ lctxData.mem lctxPtr ⋆ F
         let rest1 := bagAdd ex1 (bagAdd (lctxData.bag lctxPtr) restRoots)
-        refine hOp tc st1 tcBag1 rest1 indTc1 F1 m1 _ htcNe hEnv1 hTc1
+        refine hOp tc st1 tcBag1 rest1 indTc1 F1 m1 _ htcNe hp01
+          (fun _ hq => by dsimp only [rest1, bagAdd]; omega) hEnv1 hTc1
           (by dsimp only [F1, rest1]; fperm hm1)
           fun r st2 ex2 tcBag2 indTc2 m2 hp12 hEnv2 hTc2 hm2 => ?_
         have hSubK : ∀ q,
@@ -1268,20 +1325,42 @@ theorem sfIndCbMemSafe_of_compiled_wrappers
     lkSfIndEnsureSortSpec_mono_i hAlM hc.ensureSort_mono hFrM,
     lkSfIndUnarySpec_mono_i hAlM hc.ensureType_mono hFrM,
     lkSfIndIsDefEqSpec_mono_i hAlM hc.isDefEq_mono hFrM,
-    fun hE hT hm hQ => hStepU64 (fun tc m1 K => S_w (tc, _, ()) m1 K (fun _ _ _ _ => False))
-      hE hT hm (fun tc _ _ _ _ _ _ _ htc hE1 hT1 hm1 hK => hc.whnfCore_safe htc hE1 hT1 hm1 hK) hQ,
-    fun hE hT hm hQ => hStepU64 (fun tc m1 K => S_i (tc, _, ()) m1 K (fun _ _ _ _ => False))
-      hE hT hm (fun tc _ _ _ _ _ _ _ htc hE1 hT1 hm1 hK => hc.inferCore_safe htc hE1 hT1 hm1 hK) hQ,
-    fun hE hT hm hQ => hStepU64 (fun tc m1 K => S_ch (tc, _, _, ()) m1 K (fun _ _ _ _ => False))
-      hE hT hm (fun tc _ _ _ _ _ _ _ htc hE1 hT1 hm1 hK => hc.checkCore_safe htc hE1 hT1 hm1 hK) hQ,
-    fun hE hT hm hQ => hStepU64 (fun tc m1 K => S_es (tc, _, _, ()) m1 K (fun _ _ _ _ => False))
-      hE hT hm
-      (fun tc _ _ _ _ _ _ _ htc hE1 hT1 hm1 hK => hc.ensureSortCore_safe htc hE1 hT1 hm1 hK) hQ,
-    fun hE hT hm hQ => hStepU64 (fun tc m1 K => S_et (tc, _, ()) m1 K (fun _ _ _ _ => False))
-      hE hT hm
-      (fun tc _ _ _ _ _ _ _ htc hE1 hT1 hm1 hK => hc.ensureTypeCore_safe htc hE1 hT1 hm1 hK) hQ,
+    fun hE hT hEx hExR hm hQ =>
+      hStepU64 (fun tc m1 K => S_w (tc, _, ()) m1 K (fun _ _ _ _ => False)) hE hT hm
+        (fun tc _ _ _ _ _ _ _ htc hp01 hSub hE1 hT1 hm1 hK =>
+          hc.whnfCore_safe htc hE1 hT1
+            (hp01.1 _ (.expr _) (by dsimp only [bagAdd]; omega) ⟨liveExprIn_ne_zero_i hEx, hEx⟩).2
+            (hSub _ hExR) hm1 hK) hQ,
+    fun hE hT hEx hExR hm hQ =>
+      hStepU64 (fun tc m1 K => S_i (tc, _, ()) m1 K (fun _ _ _ _ => False)) hE hT hm
+        (fun tc _ _ _ _ _ _ _ htc hp01 hSub hE1 hT1 hm1 hK =>
+          hc.inferCore_safe htc hE1 hT1
+            (hp01.1 _ (.expr _) (by dsimp only [bagAdd]; omega) ⟨liveExprIn_ne_zero_i hEx, hEx⟩).2
+            (hSub _ hExR) hm1 hK) hQ,
+    fun hE hT hEx hExR hLp hLpR hm hQ =>
+      hStepU64 (fun tc m1 K => S_ch (tc, _, _, ()) m1 K (fun _ _ _ _ => False)) hE hT hm
+        (fun tc _ _ _ _ _ _ _ htc hp01 hSub hE1 hT1 hm1 hK =>
+          hc.checkCore_safe htc hE1 hT1
+            (hp01.1 _ (.expr _) (by dsimp only [bagAdd]; omega) ⟨liveExprIn_ne_zero_i hEx, hEx⟩).2
+            (hSub _ hExR)
+            (hp01.1 _ (.nameList _) (by dsimp only [bagAdd]; omega)
+              ⟨liveLpsIn_ne_zero_i hLp, hLp⟩).2
+            (hSub _ hLpR) hm1 hK) hQ,
+    fun hE hT hEx hExR hm hQ =>
+      hStepU64 (fun tc m1 K => S_es (tc, _, _, ()) m1 K (fun _ _ _ _ => False)) hE hT hm
+        (fun tc _ _ _ _ _ _ _ htc hp01 hSub hE1 hT1 hm1 hK =>
+          hc.ensureSortCore_safe htc hE1 hT1
+            (hp01.1 _ (.expr _) (by dsimp only [bagAdd]; omega) ⟨liveExprIn_ne_zero_i hEx, hEx⟩).2
+            (hSub _ hExR) hm1 hK) hQ,
+    fun hE hT hEx hExR hm hQ =>
+      hStepU64 (fun tc m1 K => S_et (tc, _, ()) m1 K (fun _ _ _ _ => False)) hE hT hm
+        (fun tc _ _ _ _ _ _ _ htc hp01 hSub hE1 hT1 hm1 hK =>
+          hc.ensureTypeCore_safe htc hE1 hT1
+            (hp01.1 _ (.expr _) (by dsimp only [bagAdd]; omega) ⟨liveExprIn_ne_zero_i hEx, hEx⟩).2
+            (hSub _ hExR) hm1 hK) hQ,
     ?_⟩
-  intro st envData indTc lctxPtr a b lctxData safety lastErr pad restRoots F m Q hEnv hTc hm hQ
+  intro st envData indTc lctxPtr a b ea eb lctxData safety lastErr pad restRoots F m Q
+    hEnv hTc hEa hEaR hEb hEbR hm hQ
   dsimp only [lkSfIndIsDefEqSpec, S_alloc, S_free, lkCps]
   refine lkSfAllocFree_bracket_i hc hEnv hTc hm
     (fun st' ex' indTc' m' hp' hE' hT' hm' => by
@@ -1293,7 +1372,13 @@ theorem sfIndCbMemSafe_of_compiled_wrappers
       let F1 := lkDecodeModel.rawSlack tc 120 tokT ⋆
         lkSfCtxMem indCtx indSt pH pM pF lastErr pad ⋆ lctxData.mem lctxPtr ⋆ F
       let rest1 := bagAdd ex1 (bagAdd (lctxData.bag lctxPtr) restRoots)
-      refine hc.isDefEqCore_safe (F := F1) htcNe hEnv1 hTc1 (by dsimp only [F1, rest1]; fperm hm1)
+      have hEa1 : LiveExprIn st1.1 a ea :=
+        (hp01.1 a (.expr ea) (by dsimp only [bagAdd]; omega) ⟨liveExprIn_ne_zero_i hEa, hEa⟩).2
+      have hEb1 : LiveExprIn st1.1 b eb :=
+        (hp01.1 b (.expr eb) (by dsimp only [bagAdd]; omega) ⟨liveExprIn_ne_zero_i hEb, hEb⟩).2
+      refine hc.isDefEqCore_safe (rest := rest1) (F := F1) htcNe hEnv1 hTc1 hEa1
+        (by dsimp only [rest1, bagAdd]; omega) hEb1 (by dsimp only [rest1, bagAdd]; omega)
+        (by dsimp only [F1, rest1]; fperm hm1)
         fun r st2 ex2 tcBag2 indTc2 m2 hp12 hEnv2 hTc2 hm2 => ?_
       have hSubK : ∀ q,
           (q = envRaw ∨ q = indSt ∨ q = indCtx ∨ KeepRawOuter q ∨ ∀ mF, F mF → q ∈ mF) →
