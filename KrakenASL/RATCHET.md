@@ -16,7 +16,8 @@ def MatchesASL (i : Instr) : Prop := SoundWrtASL i ∧ (¬ Imprecise i → Compl
 
 It says something only for instructions the encoder accepts (`Instr.inScope`, `Instr.isEncodable`
 in `Encode.lean`; `encode_ne_nil_iff` proves they describe the encoder exactly), and holds vacuously
-for the others. `witness_ok` proves its hypotheses can always be met.
+for the others. `witness_ok` proves its hypotheses can always be met, and `witness_tbi_ok` that
+they can be met with top-byte-ignore on, as on Linux.
 
 ## Three lists, each meant to shrink
 

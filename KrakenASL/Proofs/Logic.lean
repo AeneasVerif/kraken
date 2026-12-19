@@ -192,7 +192,7 @@ theorem log_matches_of [Kraken.Labels] {w : RegWidth} (o : Operation w) (dst : R
     (c : ConstExpr) (cls : Cls) (opc : BitVec 2) (f : BitVec w.bits → BitVec w.bits → BitVec w.bits)
     (hk : KOp o dst src c cls opc f) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ logImmEnc w cls opc (regField dst) (zrField src) (c.interp! p)) :
-    SoundFor ⟨w, o⟩ e p ∧ CompleteFor ⟨w, o⟩ e p := by
+    SoundForAnyPC ⟨w, o⟩ e p ∧ CompleteForAnyPC ⟨w, o⟩ e p := by
   have hc : LogOp cls opc f := by rcases hk with ⟨-, h, -⟩ | ⟨-, h, -⟩ | ⟨-, h, -⟩ <;> exact h
   obtain ⟨n, immr, imms, hm, rfl⟩ := encode_log he
   have hpc : ∀ (p : Std.Rco Int64), p.upper = p.lower + 4 → p.upper.toBitVec = p.lower.toBitVec + 4 := by
@@ -374,7 +374,7 @@ theorem kraken_ands [Kraken.Labels] {w : RegWidth} (dst src : RegOrZr w) (c : Co
 
 theorem ands_matches_of [Kraken.Labels] {w : RegWidth} (dst src : RegOrZr w) (c : ConstExpr) (p : Std.Rco Int64)
     (e : Enc) (he : e ∈ encode ⟨w, .ANDS_i dst src c⟩ (·.interp! p)) :
-    SoundFor ⟨w, .ANDS_i dst src c⟩ e p ∧ CompleteFor ⟨w, .ANDS_i dst src c⟩ e p := by
+    SoundForAnyPC ⟨w, .ANDS_i dst src c⟩ e p ∧ CompleteForAnyPC ⟨w, .ANDS_i dst src c⟩ e p := by
   obtain ⟨n, immr, imms, hm, rfl⟩ := encode_log he
   have hpc : ∀ (p : Std.Rco Int64), p.upper = p.lower + 4 → p.upper.toBitVec = p.lower.toBitVec + 4 := by
     intro p h; rw [h]; simp
@@ -391,25 +391,25 @@ theorem ands_matches_of [Kraken.Labels] {w : RegWidth} (dst src : RegOrZr w) (c 
 
 /-! ## The theorems -/
 
-theorem and_imm_matches {w} (dst : RegOrSp w) (src : RegOrZr w) (c : ConstExpr) : MatchesASL ⟨w, .AND_i dst src c⟩ :=
+theorem and_imm_matches {w} (dst : RegOrSp w) (src : RegOrZr w) (c : ConstExpr) : MatchesASLAnyPC ⟨w, .AND_i dst src c⟩ :=
   ⟨fun _ p e he => (log_matches_of _ dst src c .instr_and_log_imm 0 (· &&& ·)
       (.inl ⟨rfl, .inl ⟨rfl, rfl, rfl⟩, rfl⟩) p e he).1,
     fun _ _ p e he => (log_matches_of _ dst src c .instr_and_log_imm 0 (· &&& ·)
       (.inl ⟨rfl, .inl ⟨rfl, rfl, rfl⟩, rfl⟩) p e he).2⟩
 
-theorem orr_imm_matches {w} (dst : RegOrSp w) (src : RegOrZr w) (c : ConstExpr) : MatchesASL ⟨w, .ORR_i dst src c⟩ :=
+theorem orr_imm_matches {w} (dst : RegOrSp w) (src : RegOrZr w) (c : ConstExpr) : MatchesASLAnyPC ⟨w, .ORR_i dst src c⟩ :=
   ⟨fun _ p e he => (log_matches_of _ dst src c .instr_orr_log_imm 1 (· ||| ·)
       (.inr (.inl ⟨rfl, .inr (.inl ⟨rfl, rfl, rfl⟩), rfl⟩)) p e he).1,
     fun _ _ p e he => (log_matches_of _ dst src c .instr_orr_log_imm 1 (· ||| ·)
       (.inr (.inl ⟨rfl, .inr (.inl ⟨rfl, rfl, rfl⟩), rfl⟩)) p e he).2⟩
 
-theorem eor_imm_matches {w} (dst : RegOrSp w) (src : RegOrZr w) (c : ConstExpr) : MatchesASL ⟨w, .EOR_i dst src c⟩ :=
+theorem eor_imm_matches {w} (dst : RegOrSp w) (src : RegOrZr w) (c : ConstExpr) : MatchesASLAnyPC ⟨w, .EOR_i dst src c⟩ :=
   ⟨fun _ p e he => (log_matches_of _ dst src c .instr_eor_log_imm 2 (· ^^^ ·)
       (.inr (.inr ⟨rfl, .inr (.inr ⟨rfl, rfl, rfl⟩), rfl⟩)) p e he).1,
     fun _ _ p e he => (log_matches_of _ dst src c .instr_eor_log_imm 2 (· ^^^ ·)
       (.inr (.inr ⟨rfl, .inr (.inr ⟨rfl, rfl, rfl⟩), rfl⟩)) p e he).2⟩
 
-theorem ands_imm_matches {w} (dst src : RegOrZr w) (c : ConstExpr) : MatchesASL ⟨w, .ANDS_i dst src c⟩ :=
+theorem ands_imm_matches {w} (dst src : RegOrZr w) (c : ConstExpr) : MatchesASLAnyPC ⟨w, .ANDS_i dst src c⟩ :=
   ⟨fun _ p e he => (ands_matches_of dst src c p e he).1, fun _ _ p e he => (ands_matches_of dst src c p e he).2⟩
 
 end KrakenASL.Proofs.Logic

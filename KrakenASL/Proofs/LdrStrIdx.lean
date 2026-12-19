@@ -668,8 +668,8 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
       ((«CreateAccDescGPR-1» MemOp.MemOp_LOAD false false true ((zrField dst).toNat : Int)).run σ).bind
         fun q => (withBase (regField base).toNat
           (ldrIdxRest w (isPre ix) (BitVec.ofInt 9 (c.interp! p).toInt) (regField base).toNat (zrField dst).toNat q.1)).run q.2) :
-    SoundFor ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ ⟨cls, word⟩ p ∧
-      CompleteFor ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ ⟨cls, word⟩ p := by
+    SoundForAnyPC ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ ⟨cls, word⟩ p ∧
+      CompleteForAnyPC ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -773,8 +773,8 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
       ((«CreateAccDescGPR-1» MemOp.MemOp_STORE false false true ((zrField src).toNat : Int)).run σ).bind
         fun q => (withBase (regField base).toNat
           (strIdxRest w (isPre ix) (BitVec.ofInt 9 (c.interp! p).toInt) (regField base).toNat (zrField src).toNat q.1)).run q.2) :
-    SoundFor ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ ⟨cls, word⟩ p ∧
-      CompleteFor ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ ⟨cls, word⟩ p := by
+    SoundForAnyPC ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ ⟨cls, word⟩ p ∧
+      CompleteForAnyPC ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -873,8 +873,8 @@ theorem noOverlap_of {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = f
 theorem ldr_idx_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Index) (p : Std.Rco Int64) (e : Enc) (hne : sameReg base dst = false)
     (he : e ∈ encode ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ e p ∧
-      CompleteFor ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ e p := by
+    SoundForAnyPC ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ e p ∧
+      CompleteForAnyPC ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩ e p := by
   have hno := noOverlap_of _ _ hne
   have hf : simm9Fits (c.interp! p) = true := by
     cases hf : simm9Fits (c.interp! p) with
@@ -890,8 +890,8 @@ theorem ldr_idx_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base :
 theorem str_idx_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Index) (p : Std.Rco Int64) (e : Enc) (hne : sameReg base src = false)
     (he : e ∈ encode ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ (·.interp! p)) :
-    SoundFor ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ e p ∧
-      CompleteFor ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ e p := by
+    SoundForAnyPC ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ e p ∧
+      CompleteForAnyPC ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩ e p := by
   have hno := noOverlap_of _ _ hne
   have hf : simm9Fits (c.interp! p) = true := by
     cases hf : simm9Fits (c.interp! p) with
@@ -1131,18 +1131,18 @@ def freshSt (a : BitVec 64) : MachineData := { dmem := freshMem a }
 theorem ldr_idx_completes [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegOrSp .W64)
     (c : ConstExpr) (ix : Index) (p : Std.Rco Int64) (hb : base.base ≠ .SP) :
     (KrakenASL.Kraken.run ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩
-      (freshSt (kaddrIdx {} base c p ix)) p).All (fun _ => True) := by
+      (freshSt (kaddrIdx {} base c p ix)) p).All (fun st => st.pc = p.upper) := by
   rw [kraken_ldr_idx]
   obtain ⟨bs, hbs⟩ := freshMem_load (kaddrIdx {} base c p ix) w.bytes (by cases w <;> decide)
-  exact ⟨fun h => absurd h hb, bs, hbs, trivial⟩
+  exact ⟨fun h => absurd h hb, bs, hbs, rfl⟩
 
 theorem str_idx_completes [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegOrSp .W64)
     (c : ConstExpr) (ix : Index) (p : Std.Rco Int64) (hb : base.base ≠ .SP) :
     (KrakenASL.Kraken.run ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩
-      (freshSt (kaddrIdx {} base c p ix)) p).All (fun _ => True) := by
+      (freshSt (kaddrIdx {} base c p ix)) p).All (fun st => st.pc = p.upper) := by
   rw [kraken_str_idx]
   obtain ⟨bs, hbs⟩ := freshMem_load (kaddrIdx {} base c p ix) w.bytes (by cases w <;> decide)
-  exact ⟨fun h => absurd h hb, ⟨bs, hbs⟩, trivial⟩
+  exact ⟨fun h => absurd h hb, ⟨bs, hbs⟩, rfl⟩
 
 theorem base_not_sp {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = true) : b.base ≠ .SP := by
   intro hb; unfold sameReg at h; simp [hb] at h
@@ -1151,9 +1151,9 @@ theorem base_not_sp {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = tr
 
 theorem ldr_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
     (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true) (hx : Instr.excluded ⟨w, .LDR dst a⟩ = false)
-    (hreg : ∀ base er, a = .addr ⟨base, .reg er⟩ → MatchesASL ⟨w, .LDR dst a⟩)
-    (hlit : ∀ l, a = .lit (.addr l) → MatchesASL ⟨w, .LDR dst a⟩) :
-    MatchesASL ⟨w, .LDR dst a⟩ := by
+    (hreg : ∀ base er, a = .addr ⟨base, .reg er⟩ → MatchesASLAnyPC ⟨w, .LDR dst a⟩)
+    (hlit : ∀ l, a = .lit (.addr l) → MatchesASLAnyPC ⟨w, .LDR dst a⟩) :
+    MatchesASLAnyPC ⟨w, .LDR dst a⟩ := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · exact ⟨fun _ p e he => (ldr_matches w dst base c p e he).1,
       fun _ _ p e he => (ldr_matches w dst base c p e he).2⟩
@@ -1166,8 +1166,8 @@ theorem ldr_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
 
 theorem str_matchesASL (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
     (hs : Instr.inScope ⟨w, .STR src a⟩ = true) (hx : Instr.excluded ⟨w, .STR src a⟩ = false)
-    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨w, .STR src a⟩) :
-    MatchesASL ⟨w, .STR src a⟩ := by
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASLAnyPC ⟨w, .STR src a⟩) :
+    MatchesASLAnyPC ⟨w, .STR src a⟩ := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · exact ⟨fun _ p e he => (str_matches w src base c p e he).1,
       fun _ _ p e he => (str_matches w src base c p e he).2⟩

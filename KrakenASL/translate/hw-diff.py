@@ -48,8 +48,9 @@ harness could not run, or when a class has fewer than `--min-per-class` tests th
 
 What the harness assumes or cannot show:
 
-- Linux runs user space with TCR_EL1.TBI0 set (top-byte-ignore); `Inv.untagged` assumes it off.
-  The tests keep the top byte of every address zero, so the difference does not show (GAP-2).
+- Linux runs user space with TCR_EL1.TBI0 set (top-byte-ignore), which `Inv` allows; the theorems
+  claim nothing for a branch to a tagged target, and Kraken faults on a tagged data address (GAP-2).
+  The tests keep the top byte of every address zero, so the difference does not show.
 - Branch target identification (GAP-7): the binary has no BTI property note and its code pages are
   mapped without `PROT_BTI`, so nothing is guarded and the harness never sees a Branch Target
   exception. Neither model has one; this harness does not test BTI.

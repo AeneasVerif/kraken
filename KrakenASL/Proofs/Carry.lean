@@ -203,8 +203,8 @@ theorem carry_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (op 
     (hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, o⟩ s p).All post ↔
       post ⟨{ s with regs := s.regs.setRegOrZr d (r (s.regs.getRegOrZr n) (s.regs.getRegOrZr m) s.status.c) },
         p.upper⟩) :
-    SoundFor ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 0 (zrField m) (zrField n) (zrField d)⟩ p ∧
-    CompleteFor ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 0 (zrField m) (zrField n) (zrField d)⟩ p := by
+    SoundForAnyPC ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 0 (zrField m) (zrField n) (zrField d)⟩ p ∧
+    CompleteForAnyPC ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 0 (zrField m) (zrField n) (zrField d)⟩ p := by
   have hm : cls.encodings.any (·.matches (carryWord (sfBit w) op 0 (zrField m) (zrField n) (zrField d))) = true :=
     matches_carry _ _ _ _ _ _ cls (by
       rcases hc with ⟨rfl, rfl, -⟩ | ⟨rfl, rfl, -⟩
@@ -237,8 +237,8 @@ theorem carrys_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (op
       post ⟨{ s with
         status := fl (s.regs.getRegOrZr n) (s.regs.getRegOrZr m) s.status.c
         regs := s.regs.setRegOrZr d (r (s.regs.getRegOrZr n) (s.regs.getRegOrZr m) s.status.c) }, p.upper⟩) :
-    SoundFor ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 1 (zrField m) (zrField n) (zrField d)⟩ p ∧
-    CompleteFor ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 1 (zrField m) (zrField n) (zrField d)⟩ p := by
+    SoundForAnyPC ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 1 (zrField m) (zrField n) (zrField d)⟩ p ∧
+    CompleteForAnyPC ⟨w, o⟩ ⟨cls, carryWord (sfBit w) op 1 (zrField m) (zrField n) (zrField d)⟩ p := by
   have hm : cls.encodings.any (·.matches (carryWord (sfBit w) op 1 (zrField m) (zrField n) (zrField d))) = true :=
     matches_carry _ _ _ _ _ _ cls (by
       rcases hc with ⟨rfl, rfl, -⟩ | ⟨rfl, rfl, -⟩
@@ -261,22 +261,22 @@ theorem carrys_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (op
 
 /-! ## The theorems -/
 
-theorem adc_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .ADC d n m⟩ :=
+theorem adc_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .ADC d n m⟩ :=
   CondSel.matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact carry_matches_of d n m 0 .instr_adc _ (.inl ⟨rfl, rfl, rfl⟩) _ p (fun _ _ => Iff.rfl)
 
-theorem sbc_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .SBC d n m⟩ :=
+theorem sbc_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .SBC d n m⟩ :=
   CondSel.matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact carry_matches_of d n m 1 .instr_sbc _ (.inr ⟨rfl, rfl, rfl⟩) _ p (fun _ _ => Iff.rfl)
 
-theorem adcs_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .ADCS d n m⟩ :=
+theorem adcs_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .ADCS d n m⟩ :=
   CondSel.matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact carrys_matches_of d n m 0 .instr_adcs _ _ (.inl ⟨rfl, rfl, rfl, rfl⟩) _ p (fun _ _ => Iff.rfl)
 
-theorem sbcs_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .SBCS d n m⟩ :=
+theorem sbcs_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .SBCS d n m⟩ :=
   CondSel.matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact carrys_matches_of d n m 1 .instr_sbcs _ _ (.inr ⟨rfl, rfl, rfl, rfl⟩) _ p (fun _ _ => Iff.rfl)

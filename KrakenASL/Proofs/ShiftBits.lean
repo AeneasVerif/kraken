@@ -31,7 +31,7 @@ theorem dp_matches_of [Kraken.Labels] {w : RegWidth} (d : RegOrZr w) (cls : Cls)
     (o : Operation w) (p : Std.Rco Int64)
     (hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, o⟩ s p).All post ↔
       post ⟨{ s with regs := s.regs.setRegOrZr d (f s) }, p.upper⟩) :
-    SoundFor ⟨w, o⟩ ⟨cls, wd⟩ p ∧ CompleteFor ⟨w, o⟩ ⟨cls, wd⟩ p := by
+    SoundForAnyPC ⟨w, o⟩ ⟨cls, wd⟩ p ∧ CompleteForAnyPC ⟨w, o⟩ ⟨cls, wd⟩ p := by
   have harm : ∀ s pc σ, Rel ⟨s, pc⟩ σ →
       Arm.run ⟨cls, wd⟩ σ = .ok ((), csPost σ (zrField d).toNat ((f s).setWidth 64)) := by
     intro s pc σ hrel
@@ -569,31 +569,31 @@ theorem sh_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (opc : 
     (hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, o⟩ s p).All post ↔
       post ⟨{ s with regs := (s.regs.setRegOrZr d
         (f (s.regs.getRegOrZr n) ((s.regs.getRegOrZr m).toNat % w.bits))) }, p.upper⟩) :
-    SoundFor ⟨w, o⟩ ⟨cls, dp2Word (sfBit w) (zrField m) opc (zrField n) (zrField d)⟩ p ∧
-    CompleteFor ⟨w, o⟩ ⟨cls, dp2Word (sfBit w) (zrField m) opc (zrField n) (zrField d)⟩ p :=
+    SoundForAnyPC ⟨w, o⟩ ⟨cls, dp2Word (sfBit w) (zrField m) opc (zrField n) (zrField d)⟩ p ∧
+    CompleteForAnyPC ⟨w, o⟩ ⟨cls, dp2Word (sfBit w) (zrField m) opc (zrField n) (zrField d)⟩ p :=
   dp_matches_of d cls _ (matches_sh opc _ _ _ cls f hc)
     (fun s => f (s.regs.getRegOrZr n) ((s.regs.getRegOrZr m).toNat % w.bits))
     (fun σ s pc hrel => sh_cls σ s pc hrel d n m opc cls f hc) o p hk
 
-theorem lslv_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .LSLV d n m⟩ :=
+theorem lslv_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .LSLV d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact sh_matches_of d n m 8 .instr_lslv (fun x s => x <<< s) (.inl ⟨rfl, rfl, rfl⟩) _ p
       (fun _ _ => Iff.rfl)
 
-theorem lsrv_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .LSRV d n m⟩ :=
+theorem lsrv_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .LSRV d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact sh_matches_of d n m 9 .instr_lsrv (fun x s => x.ushiftRight s) (.inr (.inl ⟨rfl, rfl, rfl⟩)) _ p
       (fun _ _ => Iff.rfl)
 
-theorem asrv_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .ASRV d n m⟩ :=
+theorem asrv_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .ASRV d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact sh_matches_of d n m 10 .instr_asrv (fun x s => x.sshiftRight s) (.inr (.inr (.inl ⟨rfl, rfl, rfl⟩))) _ p
       (fun _ _ => Iff.rfl)
 
-theorem rorv_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .RORV d n m⟩ :=
+theorem rorv_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .RORV d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact sh_matches_of d n m 11 .instr_rorv (fun x s => x.rotateRight s) (.inr (.inr (.inr ⟨rfl, rfl, rfl⟩))) _ p
@@ -868,14 +868,14 @@ theorem rev32_eq (v : BitVec 64) : revC 32 2 v =
 
 /-! ## The headline cases -/
 
-theorem clz_matches {w} (d n : RegOrZr w) : MatchesASL ⟨w, .CLZ d n⟩ :=
+theorem clz_matches {w} (d n : RegOrZr w) : MatchesASLAnyPC ⟨w, .CLZ d n⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ _ (matches_dp1 _ _ (by decide) (by cases w <;> decide))
       (fun s => (s.regs.getRegOrZr n).clz) (fun σ s pc hrel => clz_cls σ s pc hrel d n) _ p
       (fun _ _ => Iff.rfl)
 
-theorem cls_matches {w} (d n : RegOrZr w) : MatchesASL ⟨w, .CLS d n⟩ :=
+theorem cls_matches {w} (d n : RegOrZr w) : MatchesASLAnyPC ⟨w, .CLS d n⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ _ (matches_dp1 _ _ (by decide) (by cases w <;> decide))
@@ -883,14 +883,14 @@ theorem cls_matches {w} (d n : RegOrZr w) : MatchesASL ⟨w, .CLS d n⟩ :=
         else (s.regs.getRegOrZr n).clz) - 1#w.bits) (fun σ s pc hrel => cls_cls σ s pc hrel d n) _ p
       (fun _ _ => Iff.rfl)
 
-theorem rbit_matches {w} (d n : RegOrZr w) : MatchesASL ⟨w, .RBIT d n⟩ :=
+theorem rbit_matches {w} (d n : RegOrZr w) : MatchesASLAnyPC ⟨w, .RBIT d n⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ _ (matches_dp1 _ _ (by decide) (by cases w <;> decide))
       (fun s => (s.regs.getRegOrZr n).reverse) (fun σ s pc hrel => rbit_cls σ s pc hrel d n) _ p
       (fun _ _ => Iff.rfl)
 
-theorem rev16_matches {w} (d n : RegOrZr w) : MatchesASL ⟨w, .REV16 d n⟩ :=
+theorem rev16_matches {w} (d n : RegOrZr w) : MatchesASLAnyPC ⟨w, .REV16 d n⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     refine dp_matches_of d _ _ (matches_dp1 _ _ (by decide) (by cases w <;> decide))
@@ -900,7 +900,7 @@ theorem rev16_matches {w} (d n : RegOrZr w) : MatchesASL ⟨w, .REV16 d n⟩ :=
     · rw [show RegWidth.W32.bits / 16 = 2 from rfl, rev16_w32_eq]; exact Iff.rfl
     · rw [show RegWidth.W64.bits / 16 = 4 from rfl, rev16_w64_eq]; exact Iff.rfl
 
-theorem rev32_matches (d n : RegOrZr .W64) : MatchesASL ⟨.W64, .REV32 d n⟩ :=
+theorem rev32_matches (d n : RegOrZr .W64) : MatchesASLAnyPC ⟨.W64, .REV32 d n⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     refine dp_matches_of d _ _ (matches_dp1 _ _ (by decide) (by decide))
@@ -908,7 +908,7 @@ theorem rev32_matches (d n : RegOrZr .W64) : MatchesASL ⟨.W64, .REV32 d n⟩ :
       (fun s post => ?_)
     rw [rev32_eq]; exact Iff.rfl
 
-theorem rev_matches {w} (d n : RegOrZr w) : MatchesASL ⟨w, .REV d n⟩ :=
+theorem rev_matches {w} (d n : RegOrZr w) : MatchesASLAnyPC ⟨w, .REV d n⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     refine dp_matches_of d _ _ (matches_dp1 _ _ (by decide) (by cases w <;> decide))

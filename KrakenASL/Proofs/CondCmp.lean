@@ -139,7 +139,7 @@ theorem cc_matches_of [Kraken.Labels] {w : RegWidth} (o : Operation w) (e : Enc)
       post ⟨{ s with status := F s }, p.upper⟩)
     (hm : e.cls.encodings.any (·.matches e.word) = true)
     (hcls : ∀ s σ, Rel ⟨s, p.lower⟩ σ → (e.cls.run ⟨32, e.word⟩).run σ = .ok ((), AddSubImm.flagsPost σ (F s))) :
-    SoundFor ⟨w, o⟩ e p ∧ CompleteFor ⟨w, o⟩ e p := by
+    SoundForAnyPC ⟨w, o⟩ e p ∧ CompleteForAnyPC ⟨w, o⟩ e p := by
   have harm : ∀ s σ, Setting s p σ → Arm.run e σ = .ok ((), AddSubImm.flagsFinal σ 31 0 (F s)) := fun s σ hs =>
     AddSubImm.arm_flags e σ 31 0 (F s) hm (hcls s _ (rel_kb s _ σ hs.rel))
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
@@ -172,28 +172,28 @@ theorem encode_cc_imm {w : RegWidth} (cls : Cls) (op : BitVec 1) (n : RegOrZr w)
 /-! ## The theorems -/
 
 theorem ccmn_reg_matches {w} (n m : RegOrZr w) (k : Nat) (cc : CondCode) :
-    MatchesASL ⟨w, .CCMN_reg n m k cc⟩ :=
+    MatchesASLAnyPC ⟨w, .CCMN_reg n m k cc⟩ :=
   CondSel.matches_of _ fun p e he => by
     obtain ⟨hk, rfl⟩ := encode_cc_reg _ _ n m k cc e (by simpa only [encode] using he)
     exact cc_matches_of _ _ p _ (fun _ _ => Iff.rfl) (matches_cc _ _ _ _ _ _ _ _ (.inl ⟨rfl, rfl, rfl⟩))
       (fun s σ hrel => cc_reg_cls σ s _ hrel n m k hk cc 0 _ .instr_ccmn_imm _ (.inl ⟨rfl, rfl, rfl, rfl⟩))
 
 theorem ccmp_reg_matches {w} (n m : RegOrZr w) (k : Nat) (cc : CondCode) :
-    MatchesASL ⟨w, .CCMP_reg n m k cc⟩ :=
+    MatchesASLAnyPC ⟨w, .CCMP_reg n m k cc⟩ :=
   CondSel.matches_of _ fun p e he => by
     obtain ⟨hk, rfl⟩ := encode_cc_reg _ _ n m k cc e (by simpa only [encode] using he)
     exact cc_matches_of _ _ p _ (fun _ _ => Iff.rfl) (matches_cc _ _ _ _ _ _ _ _ (.inr (.inr (.inl ⟨rfl, rfl, rfl⟩))))
       (fun s σ hrel => cc_reg_cls σ s _ hrel n m k hk cc 1 _ .instr_ccmp_imm _ (.inr ⟨rfl, rfl, rfl, rfl⟩))
 
 theorem ccmn_imm_matches {w} (n : RegOrZr w) (imm k : Nat) (cc : CondCode) :
-    MatchesASL ⟨w, .CCMN_imm n imm k cc⟩ :=
+    MatchesASLAnyPC ⟨w, .CCMN_imm n imm k cc⟩ :=
   CondSel.matches_of _ fun p e he => by
     obtain ⟨⟨him, hk⟩, rfl⟩ := encode_cc_imm _ _ n imm k cc e (by simpa only [encode] using he)
     exact cc_matches_of _ _ p _ (fun _ _ => Iff.rfl) (matches_cc _ _ _ _ _ _ _ _ (.inr (.inl ⟨rfl, rfl, rfl⟩)))
       (fun s σ hrel => cc_imm_cls σ s _ hrel n imm him k hk cc 0 .instr_ccmn_reg _ _ (.inl ⟨rfl, rfl, rfl, rfl⟩))
 
 theorem ccmp_imm_matches {w} (n : RegOrZr w) (imm k : Nat) (cc : CondCode) :
-    MatchesASL ⟨w, .CCMP_imm n imm k cc⟩ :=
+    MatchesASLAnyPC ⟨w, .CCMP_imm n imm k cc⟩ :=
   CondSel.matches_of _ fun p e he => by
     obtain ⟨⟨him, hk⟩, rfl⟩ := encode_cc_imm _ _ n imm k cc e (by simpa only [encode] using he)
     exact cc_matches_of _ _ p _ (fun _ _ => Iff.rfl) (matches_cc _ _ _ _ _ _ _ _ (.inr (.inr (.inr ⟨rfl, rfl, rfl⟩))))

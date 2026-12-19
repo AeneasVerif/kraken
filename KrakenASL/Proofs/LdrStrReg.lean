@@ -416,8 +416,8 @@ theorem enc_mem {w : RegWidth} {cls : Cls} {opc : BitVec 2} {rt : BitVec 5} {bas
 theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ e p ∧
-      CompleteFor ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ e p := by
+    SoundForAnyPC ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ e p ∧
+      CompleteForAnyPC ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ e p := by
   simp only [encode] at he
   obtain ⟨sh, hsh, rfl⟩ := enc_mem he
   have hmatch := matches_reg w 1 (zrField er.reg.reg) er.ext.type sh (regField base) (zrField dst) _
@@ -494,8 +494,8 @@ theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Reg
 theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .STR src ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨w, .STR src ⟨base, .reg er⟩⟩ e p ∧
-      CompleteFor ⟨w, .STR src ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨w, .STR src ⟨base, .reg er⟩⟩ e p ∧
+      CompleteForAnyPC ⟨w, .STR src ⟨base, .reg er⟩⟩ e p := by
   simp only [encode] at he
   obtain ⟨sh, hsh, rfl⟩ := enc_mem he
   have hmatch := matches_reg w 0 (zrField er.reg.reg) er.ext.type sh (regField base) (zrField src) _
@@ -559,12 +559,12 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
 /-! ## For the headline -/
 
 theorem ldr_reg_matchesASL (w : RegWidth) (dst : RegOrZr w) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ :=
+    MatchesASLAnyPC ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ :=
   ⟨fun _ p e he => (ldr_matches w dst base er p e he).1,
     fun _ _ p e he => (ldr_matches w dst base er p e he).2⟩
 
 theorem str_reg_matchesASL (w : RegWidth) (src : RegOrZr w) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨w, .STR src ⟨base, .reg er⟩⟩ :=
+    MatchesASLAnyPC ⟨w, .STR src ⟨base, .reg er⟩⟩ :=
   ⟨fun _ p e he => (str_matches w src base er p e he).1,
     fun _ _ p e he => (str_matches w src base er p e he).2⟩
 

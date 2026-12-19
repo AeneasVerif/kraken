@@ -32,7 +32,8 @@ public import KrakenASL.Proofs.ShiftBits
 on whether the instruction is in the encoder's scope: if not, the encoder has no encoding of it and
 `MatchesASL` holds vacuously (`matches_of_not_inScope`); if so, its shape is one proved in
 `Proofs/`. `encode_ne_nil_iff` ties `encode` to the reviewer-facing `Instr.inScope` and
-`Instr.isEncodable`, and `witness_ok` shows the hypotheses of the theorems can be met.
+`Instr.isEncodable`, and `witness_ok` and `witness_tbi_ok` show the hypotheses of the theorems can
+be met, the second with top-byte-ignore on.
 
 The branch and address proofs do not use the exclusion: they hold for every target, with Kraken's
 reading of it. The excluded targets (`ConstExpr.parserForm`) are excluded because the encoder's word
@@ -142,23 +143,23 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case ADD_e =>
       rename_i src2 dst src1
       cases src2 with
-      | imm ie => exact Proofs.AddImm.add_imm_matches _ dst src1 ie.imm ie.shift
-      | ext er => exact Proofs.AddSubExt.add_ext_matches _ dst src1 er
+      | imm ie => exact (Proofs.AddImm.add_imm_matches _ dst src1 ie.imm ie.shift).toMatchesASL
+      | ext er => exact (Proofs.AddSubExt.add_ext_matches _ dst src1 er).toMatchesASL
     case ADDS_e =>
       rename_i src2 dst src1
       cases src2 with
-      | imm ie => exact Proofs.AddSubImm.adds_imm_matches _ dst src1 ie.imm ie.shift
-      | ext er => exact Proofs.AddSubExt.adds_ext_matches _ dst src1 er
+      | imm ie => exact (Proofs.AddSubImm.adds_imm_matches _ dst src1 ie.imm ie.shift).toMatchesASL
+      | ext er => exact (Proofs.AddSubExt.adds_ext_matches _ dst src1 er).toMatchesASL
     case SUB_e =>
       rename_i src2 dst src1
       cases src2 with
-      | imm ie => exact Proofs.AddSubImm.sub_imm_matches _ dst src1 ie.imm ie.shift
-      | ext er => exact Proofs.AddSubExt.sub_ext_matches _ dst src1 er
+      | imm ie => exact (Proofs.AddSubImm.sub_imm_matches _ dst src1 ie.imm ie.shift).toMatchesASL
+      | ext er => exact (Proofs.AddSubExt.sub_ext_matches _ dst src1 er).toMatchesASL
     case SUBS_e =>
       rename_i src2 dst src1
       cases src2 with
-      | imm ie => exact Proofs.AddSubImm.subs_imm_matches _ dst src1 ie.imm ie.shift
-      | ext er => exact Proofs.AddSubExt.subs_ext_matches _ dst src1 er
+      | imm ie => exact (Proofs.AddSubImm.subs_imm_matches _ dst src1 ie.imm ie.shift).toMatchesASL
+      | ext er => exact (Proofs.AddSubExt.subs_ext_matches _ dst src1 er).toMatchesASL
     case B => exact Proofs.Branch.b_matches _
     case BL => exact Proofs.Branch.bl_matches' _
     case B_cond => exact Proofs.Branch.b_cond_matches _ _
@@ -169,85 +170,85 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case BR => exact Proofs.Branch.br_matches _
     case BLR => exact Proofs.Branch.blr_matches _
     case RET => exact Proofs.Branch.ret_matches _
-    case MOVZ => exact Proofs.MovWide.movz_matches _ _ _
-    case MOVN => exact Proofs.MovWide.movn_matches _ _ _
-    case MOVK => exact Proofs.MovWide.movk_matches _ _ _
-    case CSEL => exact Proofs.CondSel.csel_matches _ _ _ _
-    case CSINC => exact Proofs.CondSel.csinc_matches _ _ _ _
-    case CSINV => exact Proofs.CondSel.csinv_matches _ _ _ _
-    case CSNEG => exact Proofs.CondSel.csneg_matches _ _ _ _
-    case ADR => exact Proofs.Adr.adr_matches _ _
-    case ADRP => exact Proofs.Adr.adrp_matches _ _
-    case AND_i => exact Proofs.Logic.and_imm_matches _ _ _
-    case ORR_i => exact Proofs.Logic.orr_imm_matches _ _ _
-    case EOR_i => exact Proofs.Logic.eor_imm_matches _ _ _
-    case ANDS_i => exact Proofs.Logic.ands_imm_matches _ _ _
-    case ADC => exact Proofs.Carry.adc_matches _ _ _
-    case ADCS => exact Proofs.Carry.adcs_matches _ _ _
-    case SBC => exact Proofs.Carry.sbc_matches _ _ _
-    case SBCS => exact Proofs.Carry.sbcs_matches _ _ _
-    case CCMP_reg => exact Proofs.CondCmp.ccmp_reg_matches _ _ _ _
-    case CCMP_imm => exact Proofs.CondCmp.ccmp_imm_matches _ _ _ _
-    case CCMN_reg => exact Proofs.CondCmp.ccmn_reg_matches _ _ _ _
-    case CCMN_imm => exact Proofs.CondCmp.ccmn_imm_matches _ _ _ _
-    case MADD => exact Proofs.MulDiv.madd_matches _ _ _ _
-    case MSUB => exact Proofs.MulDiv.msub_matches _ _ _ _
-    case SMULH => exact Proofs.MulDiv.smulh_matches _ _ _
-    case UMULH => exact Proofs.MulDiv.umulh_matches _ _ _
-    case SMADDL => exact Proofs.MulDiv.smaddl_matches _ _ _ _
-    case UMADDL => exact Proofs.MulDiv.umaddl_matches _ _ _ _
-    case SMSUBL => exact Proofs.MulDiv.smsubl_matches _ _ _ _
-    case UMSUBL => exact Proofs.MulDiv.umsubl_matches _ _ _ _
-    case UDIV => exact Proofs.MulDiv.udiv_matches _ _ _
-    case SDIV => exact Proofs.MulDiv.sdiv_matches _ _ _
-    case AND_s => exact Proofs.LogShift.and_s_matches _ _ _
-    case BIC_s => exact Proofs.LogShift.bic_s_matches _ _ _
-    case ORR_s => exact Proofs.LogShift.orr_s_matches _ _ _
-    case ORN_s => exact Proofs.LogShift.orn_s_matches _ _ _
-    case EOR_s => exact Proofs.LogShift.eor_s_matches _ _ _
-    case EON_s => exact Proofs.LogShift.eon_s_matches _ _ _
-    case ANDS_s => exact Proofs.LogShift.ands_s_matches _ _ _
-    case BICS_s => exact Proofs.LogShift.bics_s_matches _ _ _
-    case SBFM => exact Proofs.Bitfield.sbfm_matches _ _ _ _
-    case BFM => exact Proofs.Bitfield.bfm_matches _ _ _ _
-    case UBFM => exact Proofs.Bitfield.ubfm_matches _ _ _ _
-    case EXTR => exact Proofs.Bitfield.extr_matches _ _ _ _
-    case LSLV => exact Proofs.ShiftBits.lslv_matches _ _ _
-    case LSRV => exact Proofs.ShiftBits.lsrv_matches _ _ _
-    case ASRV => exact Proofs.ShiftBits.asrv_matches _ _ _
-    case RORV => exact Proofs.ShiftBits.rorv_matches _ _ _
-    case CLZ => exact Proofs.ShiftBits.clz_matches _ _
-    case CLS => exact Proofs.ShiftBits.cls_matches _ _
-    case RBIT => exact Proofs.ShiftBits.rbit_matches _ _
-    case REV => exact Proofs.ShiftBits.rev_matches _ _
-    case REV16 => exact Proofs.ShiftBits.rev16_matches _ _
-    case REV32 => exact Proofs.ShiftBits.rev32_matches _ _
-    case ADD_s => exact Proofs.AddSubShift.add_shift_matches _ _ _
-    case ADDS_s => exact Proofs.AddSubShift.adds_shift_matches _ _ _
-    case SUB_s => exact Proofs.AddSubShift.sub_shift_matches _ _ _
-    case SUBS_s => exact Proofs.AddSubShift.subs_shift_matches _ _ _
-    case LDUR => exact Proofs.LdUr.ldur_matchesASL _ _ _
-    case STUR => exact Proofs.LdUr.stur_matchesASL _ _ _
-    case LDURB => exact Proofs.LdUr.ldurb_matchesASL _ _
-    case STURB => exact Proofs.LdUr.sturb_matchesASL _ _
-    case LDURH => exact Proofs.LdUr.ldurh_matchesASL _ _
-    case STURH => exact Proofs.LdUr.sturh_matchesASL _ _
-    case LDURSB => exact Proofs.LdUr.ldursb_matchesASL _ _ _
-    case LDURSH => exact Proofs.LdUr.ldursh_matchesASL _ _ _
-    case LDURSW => exact Proofs.LdUr.ldursw_matchesASL _ _
-    case LDR => exact Proofs.LdrStrIdx.ldr_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.ldr_reg_matchesASL _ _ _ _) (fun _ ha => ha ▸ Proofs.LdrLit.ldr_lit_matchesASL _ _ _)
-    case STR => exact Proofs.LdrStrIdx.str_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.str_reg_matchesASL _ _ _ _)
-    case LDRB => exact Proofs.LdrNarrow.ldrb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrb_reg_matchesASL _ _ _)
-    case STRB => exact Proofs.LdrNarrow.strb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.strb_reg_matchesASL _ _ _)
-    case LDRH => exact Proofs.LdrNarrow.ldrh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrh_reg_matchesASL _ _ _)
-    case STRH => exact Proofs.LdrNarrow.strh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.strh_reg_matchesASL _ _ _)
-    case LDRSB => exact Proofs.LdrNarrow.ldrsb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsb_reg_matchesASL _ _ _)
-    case LDRSH => exact Proofs.LdrNarrow.ldrsh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsh_reg_matchesASL _ _ _)
-    case LDRSW => exact Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h (fun _ ha => ha ▸ Proofs.LdrLit.ldrsw_lit_matchesASL _ _) (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsw_reg_matchesASL _ _ _)
-    case PRFM => exact Proofs.Prfm.prfm_matchesASL _ _ hs
-    case LDP => exact Proofs.LdStPair.ldp_matchesASL _ _ _ _ hs h
-    case STP => exact Proofs.LdStPair.stp_matchesASL _ _ _ _ hs h
-    case LDPSW => exact Proofs.LdStPair.ldpsw_matchesASL _ _ _ hs h
+    case MOVZ => exact (Proofs.MovWide.movz_matches _ _ _).toMatchesASL
+    case MOVN => exact (Proofs.MovWide.movn_matches _ _ _).toMatchesASL
+    case MOVK => exact (Proofs.MovWide.movk_matches _ _ _).toMatchesASL
+    case CSEL => exact (Proofs.CondSel.csel_matches _ _ _ _).toMatchesASL
+    case CSINC => exact (Proofs.CondSel.csinc_matches _ _ _ _).toMatchesASL
+    case CSINV => exact (Proofs.CondSel.csinv_matches _ _ _ _).toMatchesASL
+    case CSNEG => exact (Proofs.CondSel.csneg_matches _ _ _ _).toMatchesASL
+    case ADR => exact (Proofs.Adr.adr_matches _ _).toMatchesASL
+    case ADRP => exact (Proofs.Adr.adrp_matches _ _).toMatchesASL
+    case AND_i => exact (Proofs.Logic.and_imm_matches _ _ _).toMatchesASL
+    case ORR_i => exact (Proofs.Logic.orr_imm_matches _ _ _).toMatchesASL
+    case EOR_i => exact (Proofs.Logic.eor_imm_matches _ _ _).toMatchesASL
+    case ANDS_i => exact (Proofs.Logic.ands_imm_matches _ _ _).toMatchesASL
+    case ADC => exact (Proofs.Carry.adc_matches _ _ _).toMatchesASL
+    case ADCS => exact (Proofs.Carry.adcs_matches _ _ _).toMatchesASL
+    case SBC => exact (Proofs.Carry.sbc_matches _ _ _).toMatchesASL
+    case SBCS => exact (Proofs.Carry.sbcs_matches _ _ _).toMatchesASL
+    case CCMP_reg => exact (Proofs.CondCmp.ccmp_reg_matches _ _ _ _).toMatchesASL
+    case CCMP_imm => exact (Proofs.CondCmp.ccmp_imm_matches _ _ _ _).toMatchesASL
+    case CCMN_reg => exact (Proofs.CondCmp.ccmn_reg_matches _ _ _ _).toMatchesASL
+    case CCMN_imm => exact (Proofs.CondCmp.ccmn_imm_matches _ _ _ _).toMatchesASL
+    case MADD => exact (Proofs.MulDiv.madd_matches _ _ _ _).toMatchesASL
+    case MSUB => exact (Proofs.MulDiv.msub_matches _ _ _ _).toMatchesASL
+    case SMULH => exact (Proofs.MulDiv.smulh_matches _ _ _).toMatchesASL
+    case UMULH => exact (Proofs.MulDiv.umulh_matches _ _ _).toMatchesASL
+    case SMADDL => exact (Proofs.MulDiv.smaddl_matches _ _ _ _).toMatchesASL
+    case UMADDL => exact (Proofs.MulDiv.umaddl_matches _ _ _ _).toMatchesASL
+    case SMSUBL => exact (Proofs.MulDiv.smsubl_matches _ _ _ _).toMatchesASL
+    case UMSUBL => exact (Proofs.MulDiv.umsubl_matches _ _ _ _).toMatchesASL
+    case UDIV => exact (Proofs.MulDiv.udiv_matches _ _ _).toMatchesASL
+    case SDIV => exact (Proofs.MulDiv.sdiv_matches _ _ _).toMatchesASL
+    case AND_s => exact (Proofs.LogShift.and_s_matches _ _ _).toMatchesASL
+    case BIC_s => exact (Proofs.LogShift.bic_s_matches _ _ _).toMatchesASL
+    case ORR_s => exact (Proofs.LogShift.orr_s_matches _ _ _).toMatchesASL
+    case ORN_s => exact (Proofs.LogShift.orn_s_matches _ _ _).toMatchesASL
+    case EOR_s => exact (Proofs.LogShift.eor_s_matches _ _ _).toMatchesASL
+    case EON_s => exact (Proofs.LogShift.eon_s_matches _ _ _).toMatchesASL
+    case ANDS_s => exact (Proofs.LogShift.ands_s_matches _ _ _).toMatchesASL
+    case BICS_s => exact (Proofs.LogShift.bics_s_matches _ _ _).toMatchesASL
+    case SBFM => exact (Proofs.Bitfield.sbfm_matches _ _ _ _).toMatchesASL
+    case BFM => exact (Proofs.Bitfield.bfm_matches _ _ _ _).toMatchesASL
+    case UBFM => exact (Proofs.Bitfield.ubfm_matches _ _ _ _).toMatchesASL
+    case EXTR => exact (Proofs.Bitfield.extr_matches _ _ _ _).toMatchesASL
+    case LSLV => exact (Proofs.ShiftBits.lslv_matches _ _ _).toMatchesASL
+    case LSRV => exact (Proofs.ShiftBits.lsrv_matches _ _ _).toMatchesASL
+    case ASRV => exact (Proofs.ShiftBits.asrv_matches _ _ _).toMatchesASL
+    case RORV => exact (Proofs.ShiftBits.rorv_matches _ _ _).toMatchesASL
+    case CLZ => exact (Proofs.ShiftBits.clz_matches _ _).toMatchesASL
+    case CLS => exact (Proofs.ShiftBits.cls_matches _ _).toMatchesASL
+    case RBIT => exact (Proofs.ShiftBits.rbit_matches _ _).toMatchesASL
+    case REV => exact (Proofs.ShiftBits.rev_matches _ _).toMatchesASL
+    case REV16 => exact (Proofs.ShiftBits.rev16_matches _ _).toMatchesASL
+    case REV32 => exact (Proofs.ShiftBits.rev32_matches _ _).toMatchesASL
+    case ADD_s => exact (Proofs.AddSubShift.add_shift_matches _ _ _).toMatchesASL
+    case ADDS_s => exact (Proofs.AddSubShift.adds_shift_matches _ _ _).toMatchesASL
+    case SUB_s => exact (Proofs.AddSubShift.sub_shift_matches _ _ _).toMatchesASL
+    case SUBS_s => exact (Proofs.AddSubShift.subs_shift_matches _ _ _).toMatchesASL
+    case LDUR => exact (Proofs.LdUr.ldur_matchesASL _ _ _).toMatchesASL
+    case STUR => exact (Proofs.LdUr.stur_matchesASL _ _ _).toMatchesASL
+    case LDURB => exact (Proofs.LdUr.ldurb_matchesASL _ _).toMatchesASL
+    case STURB => exact (Proofs.LdUr.sturb_matchesASL _ _).toMatchesASL
+    case LDURH => exact (Proofs.LdUr.ldurh_matchesASL _ _).toMatchesASL
+    case STURH => exact (Proofs.LdUr.sturh_matchesASL _ _).toMatchesASL
+    case LDURSB => exact (Proofs.LdUr.ldursb_matchesASL _ _ _).toMatchesASL
+    case LDURSH => exact (Proofs.LdUr.ldursh_matchesASL _ _ _).toMatchesASL
+    case LDURSW => exact (Proofs.LdUr.ldursw_matchesASL _ _).toMatchesASL
+    case LDR => exact (Proofs.LdrStrIdx.ldr_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.ldr_reg_matchesASL _ _ _ _) (fun _ ha => ha ▸ Proofs.LdrLit.ldr_lit_matchesASL _ _ _)).toMatchesASL
+    case STR => exact (Proofs.LdrStrIdx.str_matchesASL _ _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrStrReg.str_reg_matchesASL _ _ _ _)).toMatchesASL
+    case LDRB => exact (Proofs.LdrNarrow.ldrb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrb_reg_matchesASL _ _ _)).toMatchesASL
+    case STRB => exact (Proofs.LdrNarrow.strb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.strb_reg_matchesASL _ _ _)).toMatchesASL
+    case LDRH => exact (Proofs.LdrNarrow.ldrh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrh_reg_matchesASL _ _ _)).toMatchesASL
+    case STRH => exact (Proofs.LdrNarrow.strh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.strh_reg_matchesASL _ _ _)).toMatchesASL
+    case LDRSB => exact (Proofs.LdrNarrow.ldrsb_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsb_reg_matchesASL _ _ _)).toMatchesASL
+    case LDRSH => exact (Proofs.LdrNarrow.ldrsh_matchesASL _ _ hs h (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsh_reg_matchesASL _ _ _)).toMatchesASL
+    case LDRSW => exact (Proofs.LdrNarrow.ldrsw_matchesASL _ _ hs h (fun _ ha => ha ▸ Proofs.LdrLit.ldrsw_lit_matchesASL _ _) (fun _ _ ha => ha ▸ Proofs.LdrRegN.ldrsw_reg_matchesASL _ _ _)).toMatchesASL
+    case PRFM => exact (Proofs.Prfm.prfm_matchesASL _ _ hs).toMatchesASL
+    case LDP => exact (Proofs.LdStPair.ldp_matchesASL _ _ _ _ hs h).toMatchesASL
+    case STP => exact (Proofs.LdStPair.stp_matchesASL _ _ _ _ hs h).toMatchesASL
+    case LDPSW => exact (Proofs.LdStPair.ldpsw_matchesASL _ _ _ hs h).toMatchesASL
     all_goals
       exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
 
@@ -261,15 +262,15 @@ theorem scope_encoded : ScopeEncoded := encode_ne_nil_iff
 
 /-- Soundness. Take an instruction `i` that is not excluded, its machine code `e` at the 4-byte
 placement `p`, Kraken's state `s` and a spec state `σ` that agrees with it (`Rel`) in the assumed
-environment (`Inv`). If Kraken proves `post` of every outcome of `i`, then every behaviour Arm's
-spec allows for `e` from `σ` ends without a fault, in a state that agrees with a Kraken state
+environment (`Inv`). If Kraken proves of every outcome of `i` that it continues at a user-space
+address (`Low`) and satisfies `post`, then every behaviour Arm's spec allows for `e` from `σ` ends without a fault, in a state that agrees with a Kraken state
 satisfying `post`. The environment and configuration are kept, so the next instruction can be
 treated the same way. -/
 theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
     (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
     (e : Enc) (he : e ∈ encode i (·.interp! p))
     (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
-    (post : MachineState → Prop) (hk : (Kraken.run i s p).All post) :
+    (post : MachineState → Prop) (hk : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st)) :
     (Arm.run e σ).All
       (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False) :=
@@ -278,15 +279,16 @@ theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
 /-- Completeness, the converse. In the same setting, for an instruction not listed as imprecise, and
 where the stack is aligned or the OS checks that it is (`StackOK`; see "Alignment" in
 `Statement.lean`): if the spec neither faults nor fails, and `post` holds of every Kraken state
-that agrees with one of its outcomes, then Kraken proves `post`. So Kraken leaves nothing
-undetermined, and reports no fault, where the spec determines the outcome. -/
+that agrees with one of its outcomes, then Kraken proves `post` of every outcome that continues
+at a user-space address (`Low`). So Kraken leaves nothing undetermined, and reports no fault, where
+the spec determines the outcome. -/
 theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false) (hp : imprecise i = false)
     (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
     (e : Enc) (he : e ∈ encode i (·.interp! p))
     (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
     (post : MachineState → Prop) (hstack : StackOK s σ)
     (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
-    (Kraken.run i s p).All post :=
+    (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st) :=
   (kraken_matches_asl i hx).2 (by simp [Imprecise, hp]) _ p e he s σ post
     ⟨⟨hinv, hrel, hlen⟩, hstack⟩ hs
 
@@ -295,14 +297,16 @@ theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false) (hp : imp
 /-- A spec state related to Kraken's `s` at `pc`, with every feature off except AArch64 at EL0 and
 EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux), an atomicity granule of 16 bytes,
 no fault for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`), and every other state
-at `aslref`'s initial value. -/
-def witnessCU (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) : St :=
+at `aslref`'s initial value. `TCR_EL1` is `tcr`, by default zero (top-byte-ignore off). -/
+def witnessCU (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) : St :=
   { St.init with
     «_R» := fun i => if h : 0 ≤ i ∧ i < 31 then
         bits64 (s.regs.getXReg (xregOfNat i.toNat (by omega))).toBitVec else St.init.«_R» i,
     «_SP_EL0» := bits64 s.regs.SP.toBitVec,
     «_PC» := bits64 pc.toBitVec,
     «_SCTLR_EL1» := bits64 0x10,
+    «_TCR_EL1» := tcr,
     PSTATE := { St.init.PSTATE with
       N := bit s.status.n, Z := bit s.status.z, C := bit s.status.c, V := bit s.status.v },
     oracle_IsFeatureImplemented := fun f => match f with
@@ -330,11 +334,12 @@ def witnessOracle : Unpredictable → Constraint := fun u => match u with
 /-- The witness: `witnessCU` with `witnessOracle`. -/
 def witness (s : MachineData) (pc : Int64) : St := witnessCU witnessOracle s pc
 
-/-- The witness's addresses are untagged: with only AArch64 EL0 and EL1, EL0's translation regime
-is EL1's, and `TCR_EL1` is zero. -/
-theorem witness_untagged (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    Untagged (witnessCU cu s pc) := by
+/-- The witness's addresses are AArch64 addresses with top-byte-ignore off: with only AArch64 EL0
+and EL1, EL0's translation regime is EL1's, and `TCR_EL1` is zero, so `AddrTop` is 63. -/
+theorem witness_addrTop (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
+    AddrTopOK (witnessCU cu s pc) := by
   intro σ' h a instr ha
+  refine ⟨63, .inr rfl, ?_⟩
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -, ⟨ht1, -, -⟩, -, -⟩ := h
   obtain ⟨aw, av⟩ := a
@@ -346,8 +351,9 @@ theorem witness_untagged (cu : Unpredictable → Constraint) (s : MachineData) (
   rw [ht1]; split <;> simp [St.init, Asl.Bits.lit] <;> rfl
 
 /-- The witness has no shadow stack: `GCSCRE0_EL1` is zero. -/
-theorem witness_noGcs (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    NoGcs (witnessCU cu s pc) := by
+theorem witness_noGcs (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    NoGcs (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, -, -, -, hg, -⟩ := h
@@ -355,8 +361,9 @@ theorem witness_noGcs (cu : Unpredictable → Constraint) (s : MachineData) (pc 
   intro h; rw [hg] at h; simp [St.init, Asl.Bits.lit] at h
 
 /-- The witness does not enforce data alignment: EL0's regime is EL1's, and `SCTLR_EL1.A` is clear. -/
-theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    NoAlignCheck (witnessCU cu s pc) := by
+theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    NoAlignCheck (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
@@ -369,8 +376,9 @@ theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineDat
   rw [hs1]; rfl
 
 /-- The witness's data is little-endian: EL0's regime is EL1's, and `SCTLR_EL1.E0E` is clear. -/
-theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    LittleEndian (witnessCU cu s pc) := by
+theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    LittleEndian (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, hnrw, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
@@ -386,16 +394,18 @@ theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineDat
   rw [hs1]; simp [bits64]
 
 /-- The witness has no checked pointer arithmetic: FEAT_CPA2 is not implemented. -/
-theorem witness_noPointerCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    NoPointerCheck (witnessCU cu s pc) := by
+theorem witness_noPointerCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    NoPointerCheck (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -⟩ := h
   simp [EffectiveCPTA, IsFeatureImplemented, hf]; rfl
 
 /-- The witness has no tag-check faults: EL0's regime is EL1's, and `SCTLR_EL1.TCF0` is zero. -/
-theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    NoTagCheckFaults (witnessCU cu s pc) := by
+theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    NoTagCheckFaults (witnessCU cu s pc tcr) := by
   intro σ' h read
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
@@ -408,8 +418,9 @@ theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData)
   rw [hs1]; rfl
 
 /-- The witness does not profile: FEAT_SPE is not implemented. -/
-theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    NoSpe (witnessCU cu s pc) := by
+theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    NoSpe (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -⟩ := h
@@ -417,8 +428,9 @@ theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc 
 
 /-- The witness does not record branches: only EL0 and EL1 are implemented, and `BRBCR_EL1.E0BRE`
 is clear. -/
-theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    NoBrbe (witnessCU cu s pc) := by
+theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    NoBrbe (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -, -, -, -, ⟨-, -, -, -, -, hb1, -, hbf⟩, -⟩ := h
@@ -429,27 +441,67 @@ theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc
   intro _; rw [hb1]; first | rfl | simp [St.init, Asl.Bits.lit]
 
 /-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
-theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    StackAlignChecked (witnessCU cu s pc) := by
+theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    StackAlignChecked (witnessCU cu s pc tcr) := by
   refine ⟨bits64 0x10, ?_, by decide⟩
   simp [SCTLR_ELx, «S1TranslationRegime-1», S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32,
     ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
     HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, witnessCU, St.init, ELIsInHost]
 
+/-- The witness, with any `TCR_EL1` for which `AddrTopOK` holds, meets every hypothesis, for any
+implementation choices that do not make a misaligned access split into bytes fault. -/
+theorem witnessCU_ok' (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
+    (tcr : Asl.Bits) (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4)
+    (htcr : AddrTopOK (witnessCU cu s p.lower tcr)) :
+    CompleteSetting s p (witnessCU cu s p.lower tcr) := by
+  refine ⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,
+    witness_noGcs cu s _ _, witness_noAlignCheck cu s _ _, witness_littleEndian cu s _ _,
+    witness_noPointerCheck cu s _ _, witness_noTagCheck cu s _ _, witness_noSpe cu s _ _,
+    witness_noBrbe cu s _ _, ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu⟩,
+    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack cu s _ _)⟩
+  intro r; cases r <;> rfl
+
 /-- The witness meets every hypothesis, for any implementation choices that do not make a
 misaligned access split into bytes fault. -/
 theorem witnessCU_ok (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
     (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4) :
-    CompleteSetting s p (witnessCU cu s p.lower) := by
-  refine ⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged cu s _,
-    witness_noGcs cu s _, witness_noAlignCheck cu s _, witness_littleEndian cu s _,
-    witness_noPointerCheck cu s _, witness_noTagCheck cu s _, witness_noSpe cu s _, witness_noBrbe cu s _,
-    ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu⟩,
-    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack cu s _)⟩
-  intro r; cases r <;> rfl
+    CompleteSetting s p (witnessCU cu s p.lower) :=
+  witnessCU_ok' cu hcu _ s p hp (witness_addrTop cu s _)
 
 theorem witness_ok : Satisfiable := fun s p hp => ⟨_, witnessCU_ok witnessOracle rfl s p hp⟩
+
+/-- `TCR_EL1` with top-byte-ignore on for user addresses (`TBI0`, bit 37, which Linux 7.4-rc4 always
+sets, with `TBID0` clear) and off for addresses whose bit 55 is set (`TBI1` and `TBID1` clear).
+Linux sets `TBI1` for the kernel half under `CONFIG_ARM64_MTE` or `CONFIG_KASAN_SW_TAGS`
+(`arch/arm64/mm/proc.S`); `SatisfiableTBI` is about user addresses only, which those bits do not
+affect. -/
+def tbiTCR : Asl.Bits := bits64 0x2000000000
+
+/-- With `tbiTCR`, the witness's `AddrTop` is 55 for an address whose bit 55 is clear
+(top-byte-ignore on), and 63 otherwise. -/
+theorem witness_tbi (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) (σ' : St)
+    (h : σ'.fixed = (witnessCU cu s pc tbiTCR).fixed) (a : Asl.Bits) (instr : Bool) (ha : a.w = 64) :
+    (AddrTop a instr ⟨2, 0⟩).run σ' = .ok (if a.v.getLsbD 55 then 63 else 55, σ') := by
+  simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
+  obtain ⟨-, -, -, -, hf, -, ⟨ht1, -, -⟩, -, -⟩ := h
+  obtain ⟨aw, av⟩ := a
+  simp only at ha; subst ha
+  simp [AddrTop, EffectiveTBI, S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
+    ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
+    HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.recFuel, Asl.assert,
+    Asl.Bits.eq, Asl.Bits.lit, hf, ht1, St.init]
+  rw [ht1]; split <;> simp only [tbiTCR, bits64] <;> simp [hf]
+  all_goals
+    rename_i hb
+    rcases Nat.mod_two_eq_zero_or_one (av.toNat >>> 55) with h | h <;>
+      simp_all [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.one_and_eq_mod_two]
+
+theorem witness_tbi_ok : SatisfiableTBI := fun s p hp =>
+  ⟨_, witnessCU_ok' witnessOracle rfl tbiTCR s p hp
+      (fun σ' h a instr ha => ⟨_, by split <;> simp, witness_tbi witnessOracle s _ σ' h a instr ha⟩),
+    fun a instr ha hb => by rw [witness_tbi witnessOracle s _ _ rfl a instr ha, hb]; rfl⟩
 
 /-! ## Excluded loads and stores: Kraken is unsound -/
 
@@ -473,7 +525,7 @@ theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
     (hu : Instr.unpredictable ⟨w, .LDR dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDR dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDR dst a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDR dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -490,7 +542,7 @@ theorem str_justified [Labels] (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .STR src a⟩ = true) (hs : Instr.inScope ⟨w, .STR src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STR src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STR src a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STR src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -507,7 +559,7 @@ theorem ldrb_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .LDRB dst a⟩ = true) (hs : Instr.inScope ⟨.W32, .LDRB dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRB dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .LDRB dst a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .LDRB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -524,7 +576,7 @@ theorem strb_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRB src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRB src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRB src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .STRB src a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .STRB src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -541,7 +593,7 @@ theorem ldrh_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .LDRH dst a⟩ = true) (hs : Instr.inScope ⟨.W32, .LDRH dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRH dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .LDRH dst a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .LDRH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -558,7 +610,7 @@ theorem strh_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRH src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRH src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRH src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .STRH src a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .STRH src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -575,7 +627,7 @@ theorem ldrsb_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSB dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSB dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDRSB dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDRSB dst a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDRSB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -592,7 +644,7 @@ theorem ldrsh_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSH dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSH dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDRSH dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDRSH dst a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDRSH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -609,7 +661,7 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
     (hu : Instr.unpredictable ⟨.W64, .LDRSW dst a⟩ = true) (hs : Instr.inScope ⟨.W64, .LDRSW dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDRSW dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDRSW dst a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDRSW dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
@@ -627,7 +679,7 @@ theorem ldp_justified [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDP d1 d2 a⟩ = true) (hs : Instr.inScope ⟨w, .LDP d1 d2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDP d1 d2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
@@ -640,7 +692,7 @@ theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
     (hs : Instr.inScope ⟨.W64, .LDPSW d1 d2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDPSW d1 d2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
@@ -652,7 +704,7 @@ theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .STP s1 s2 a⟩ = true) (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STP s1 s2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun _ => True) ∧
+    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
@@ -686,12 +738,16 @@ theorem unpredictable_justified : UnpredictableJustified := by
     | (simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair] at hs; done)
     | (simp [Instr.unpredictable] at hu; done)
 
-/-- So no soundness theorem holds for them. -/
+/-- So no soundness theorem holds for them at a user-space placement: Kraken runs on to `p.upper`,
+which is `Low` there. -/
 theorem unpredictable_unsound [Labels] (i : Instr) (hu : i.unpredictable = true) (p : Std.Rco Int64)
-    (e : Enc) (he : e ∈ encode i (·.interp! p)) (hp : p.upper = p.lower + 4) : ¬ SoundFor i e p := by
+    (e : Enc) (he : e ∈ encode i (·.interp! p)) (hp : p.upper = p.lower + 4)
+    (hl : Low p.upper.toBitVec) : ¬ SoundFor i e p := by
   intro hS
   obtain ⟨s, σ, hc, hk, ha⟩ := unpredictable_justified i hu _ p e he hp
-  obtain ⟨_, h, -⟩ := Asl.Outcome.exists_of_All_All _ (hS s σ (fun _ => True) hc.toSetting hk) ha
+  have hk' : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ True) :=
+    Kraken.Effects.All.imp _ hk fun st h => ⟨h ▸ hl, trivial⟩
+  obtain ⟨_, h, -⟩ := Asl.Outcome.exists_of_All_All _ (hS s σ (fun _ => True) hc.toSetting hk') ha
   exact h
 
 end KrakenASL

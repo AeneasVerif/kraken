@@ -227,8 +227,8 @@ theorem mov_matches_of [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (c : Con
     (opc : BitVec 2) (cls : Cls) (hc : MovCls cls opc) (op : Operation w)
     (hop : opc = 2 ∧ op = .MOVZ dst c sh ∨ opc = 0 ∧ op = .MOVN dst c sh ∨ opc = 3 ∧ op = .MOVK dst c sh)
     (p : Std.Rco Int64) :
-    SoundFor ⟨w, op⟩ ⟨cls, movWideWord (sfBit w) opc sh.hw (BitVec.ofInt 16 (c.interp! p).toInt) (zrField dst)⟩ p ∧
-    CompleteFor ⟨w, op⟩ ⟨cls, movWideWord (sfBit w) opc sh.hw (BitVec.ofInt 16 (c.interp! p).toInt) (zrField dst)⟩ p := by
+    SoundForAnyPC ⟨w, op⟩ ⟨cls, movWideWord (sfBit w) opc sh.hw (BitVec.ofInt 16 (c.interp! p).toInt) (zrField dst)⟩ p ∧
+    CompleteForAnyPC ⟨w, op⟩ ⟨cls, movWideWord (sfBit w) opc sh.hw (BitVec.ofInt 16 (c.interp! p).toInt) (zrField dst)⟩ p := by
   constructor
   · intro s σ post hs hk
     rw [kraken_mov dst c sh opc op hop] at hk
@@ -241,7 +241,7 @@ theorem mov_matches_of [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (c : Con
     exact harm _ (rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp))
 
 theorem movz_matches {w : RegWidth} (dst : RegOrZr w) (c : ConstExpr) (sh : MovShift w) :
-    MatchesASL ⟨w, .MOVZ dst c sh⟩ := by
+    MatchesASLAnyPC ⟨w, .MOVZ dst c sh⟩ := by
   refine ⟨fun _ p e he => ?_, fun _ _ p e he => ?_⟩ <;>
   · simp only [encode] at he
     split at he
@@ -252,7 +252,7 @@ theorem movz_matches {w : RegWidth} (dst : RegOrZr w) (c : ConstExpr) (sh : MovS
     · simp at he
 
 theorem movn_matches {w : RegWidth} (dst : RegOrZr w) (c : ConstExpr) (sh : MovShift w) :
-    MatchesASL ⟨w, .MOVN dst c sh⟩ := by
+    MatchesASLAnyPC ⟨w, .MOVN dst c sh⟩ := by
   refine ⟨fun _ p e he => ?_, fun _ _ p e he => ?_⟩ <;>
   · simp only [encode] at he
     split at he
@@ -263,7 +263,7 @@ theorem movn_matches {w : RegWidth} (dst : RegOrZr w) (c : ConstExpr) (sh : MovS
     · simp at he
 
 theorem movk_matches {w : RegWidth} (dst : RegOrZr w) (c : ConstExpr) (sh : MovShift w) :
-    MatchesASL ⟨w, .MOVK dst c sh⟩ := by
+    MatchesASLAnyPC ⟨w, .MOVK dst c sh⟩ := by
   refine ⟨fun _ p e he => ?_, fun _ _ p e he => ?_⟩ <;>
   · simp only [encode] at he
     split at he

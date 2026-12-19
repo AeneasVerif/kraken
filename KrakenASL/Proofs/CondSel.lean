@@ -218,8 +218,8 @@ theorem cs_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (cc : C
     (hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, o⟩ s p).All post ↔
       post ⟨{ s with regs := (s.regs.setRegOrZr d
         (if cc.interp s.status then s.regs.getRegOrZr n else f (s.regs.getRegOrZr m))) }, p.upper⟩) :
-    SoundFor ⟨w, o⟩ ⟨cls, csWord (sfBit w) op o2 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩ p ∧
-    CompleteFor ⟨w, o⟩ ⟨cls, csWord (sfBit w) op o2 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩ p := by
+    SoundForAnyPC ⟨w, o⟩ ⟨cls, csWord (sfBit w) op o2 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩ p ∧
+    CompleteForAnyPC ⟨w, o⟩ ⟨cls, csWord (sfBit w) op o2 (zrField m) (BitVec.ofNat 4 cc.num) (zrField n) (zrField d)⟩ p := by
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hkr
     rw [cs_arm s _ σ hs.rel d n m cc op o2 cls f hc]
@@ -230,29 +230,29 @@ theorem cs_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (cc : C
     exact ha _ (rel_post s _ _ σ hs.rel d _ (lr_eq p hs.len).symm)
 
 theorem matches_of (i : Instr)
-    (h : ∀ [Kraken.Labels] (p : Std.Rco Int64) e, e ∈ encode i (·.interp! p) → SoundFor i e p ∧ CompleteFor i e p) :
-    MatchesASL i :=
+    (h : ∀ [Kraken.Labels] (p : Std.Rco Int64) e, e ∈ encode i (·.interp! p) → SoundForAnyPC i e p ∧ CompleteForAnyPC i e p) :
+    MatchesASLAnyPC i :=
   ⟨fun _ p e he => (h p e he).1, fun _ _ p e he => (h p e he).2⟩
 
-theorem csel_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASL ⟨w, .CSEL d n m cc⟩ :=
+theorem csel_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASLAnyPC ⟨w, .CSEL d n m cc⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact cs_matches_of d n m cc 0 0 .instr_csel (fun x => x) (.inl ⟨rfl, rfl, rfl, rfl⟩) _ p
       (fun _ _ => Iff.rfl)
 
-theorem csinc_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASL ⟨w, .CSINC d n m cc⟩ :=
+theorem csinc_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASLAnyPC ⟨w, .CSINC d n m cc⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact cs_matches_of d n m cc 0 1 .instr_csinc (fun x => x + 1#w.bits) (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)) _ p
       (fun _ _ => Iff.rfl)
 
-theorem csinv_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASL ⟨w, .CSINV d n m cc⟩ :=
+theorem csinv_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASLAnyPC ⟨w, .CSINV d n m cc⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact cs_matches_of d n m cc 1 0 .instr_csinv (fun x => ~~~x) (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))) _ p
       (fun _ _ => Iff.rfl)
 
-theorem csneg_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASL ⟨w, .CSNEG d n m cc⟩ :=
+theorem csneg_matches {w} (d n m : RegOrZr w) (cc : CondCode) : MatchesASLAnyPC ⟨w, .CSNEG d n m cc⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact cs_matches_of d n m cc 1 1 .instr_csneg (fun x => -x) (.inr (.inr (.inr ⟨rfl, rfl, rfl, rfl⟩))) _ p

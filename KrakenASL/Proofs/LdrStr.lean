@@ -669,8 +669,8 @@ theorem stackFine_of (s : MachineData) (σ : St) (base : RegOrSp .W64) (hstack :
 theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
     (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, none⟩⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, none⟩⟩)⟩ e p ∧
-      CompleteFor ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, none⟩⟩)⟩ e p := by
+    SoundForAnyPC ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, none⟩⟩)⟩ e p ∧
+      CompleteForAnyPC ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, none⟩⟩)⟩ e p := by
   simp only [encode] at he
   have hf : uoffFits (w : MemWidth).bytes (c.interp! p) = true := by
     cases hf : uoffFits (w : MemWidth).bytes (c.interp! p) with
@@ -788,8 +788,8 @@ theorem rel_str {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨
 theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
     (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .STR src ⟨base, .imm ⟨c, none⟩⟩⟩ (·.interp! p)) :
-    SoundFor ⟨w, .STR src ⟨base, .imm ⟨c, none⟩⟩⟩ e p ∧
-      CompleteFor ⟨w, .STR src ⟨base, .imm ⟨c, none⟩⟩⟩ e p := by
+    SoundForAnyPC ⟨w, .STR src ⟨base, .imm ⟨c, none⟩⟩⟩ e p ∧
+      CompleteForAnyPC ⟨w, .STR src ⟨base, .imm ⟨c, none⟩⟩⟩ e p := by
   simp only [encode] at he
   have hf : uoffFits (w : MemWidth).bytes (c.interp! p) = true := by
     cases hf : uoffFits (w : MemWidth).bytes (c.interp! p) with

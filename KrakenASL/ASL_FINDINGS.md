@@ -39,6 +39,7 @@ Kraken's AArch64 syntax, printer or semantics.
 | 15 | Mask patterns were lowered with their quotes | ours | Yes (fixed) | Fixed in the lowering |
 | 16 | A constant expression without a label, as a branch or `ADR` target: Kraken reads an address, assemblers an offset; `.` differs too | kraken | Only for syntax Kraken's parser does not produce | In `Instr.excluded` (`ConstExpr.parserForm`); Kraken fix open (Kraken issue: TBD). `check-encodings.py` reports these shapes apart |
 | 17 | herdtools7's bundler writes its output in thread completion order | tool | — | One job, and sorted, in `prepare.py` |
+| 18 | Top-byte-ignore: Kraken's `BR`, `BLR`, `RET` keep a tagged target's tag in the PC; accesses through tagged data pointers fault | kraken | Yes: indirect branches; loads and stores | Open: `Low st.pc` in `SoundFor` and `CompleteFor`; data in the trusted base (GAP-2). Kraken issue #399 |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
 
@@ -319,6 +320,32 @@ results as they complete, so two runs give the same declarations in different or
 the names the lowering gives temporaries. `prepare.py` runs the bundler with one job and sorts the
 instruction chunks; two runs are then byte-identical.
 
+## 18. Top-byte-ignore: Kraken keeps a branch target's tag, and faults on tagged data pointers (kraken; open)
+
+Found by reading, while removing the assumption that top-byte-ignore is off.
+
+Linux turns top-byte-ignore on for EL0 (`TCR_EL1.TBI0`, `arch/arm64/mm/proc.S:539`) and leaves
+`TBID0` clear, so the processor ignores the top byte of instruction and data addresses alike.
+Kraken does not model it:
+
+- **Branches: unsound.** The spec's `AArch64_BranchAddr` continues a branch at the target with its
+  top byte replaced by the sign extension of bit 55. Kraken's `BR`, `BLR` and `RET` set the PC to
+  the register's full value (`Kraken/AArch64/Semantics.lean`). For `br x0` with
+  `x0 = 0x5A00_0000_0040_1000` the processor continues at `0x0000_0000_0040_1000`, while Kraken's PC
+  is `0x5A00_0000_0040_1000`; what Kraken then proves about the PC, about the return address `BL`
+  saves in `x30`, or about what `ADR` computes, is false. A direct branch across bit 55 is the same,
+  but no Linux user address is that high.
+- **Data: imprecise.** Kraken's memory is keyed by the full address, so a load or store through a
+  tagged pointer (HWASan, MTE heap tags) is outside `dmem` and faults in Kraken, where the
+  processor succeeds.
+
+The statement claims nothing for an execution whose next PC is not `Low` (below 2^55), in
+soundness and in completeness (GAP-2); unlike x86-64, where the spec faults at a non-canonical
+branch, Arm's spec carries on, so completeness needs the condition too. Data addresses are in the
+trusted base (`TRUST.md`). Kraken issue #301 is the x86-64 sibling. A fix in Kraken would compute a
+branch's next PC from the target and the top-byte-ignore setting, and look memory up by the
+untagged address. Kraken issue #399.
+
 ## Kraken candidates found by reading
 
 These are about Kraken's AArch64 semantics, not Arm's spec. Where one has since been settled, the
@@ -328,8 +355,8 @@ row says how.
 |---|---|---|
 | Load or store with writeback where base = transfer register | CONSTRAINED UNPREDICTABLE (finding 8) | Parser rejects; AST expresses it with one deterministic meaning. Settled: in `Instr.excluded`, proved necessary by `unpredictable_justified`; Kraken issue #396 |
 | `ldp` with equal destinations | CONSTRAINED UNPREDICTABLE | Same |
-| Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register |
+| Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register. Confirmed by reading: finding 18; the theorems ask for a `Low` next PC (GAP-2) |
 | Access through SP not 16-byte aligned | Faults only if `SCTLR_ELx.SA0` is set (EL0) | Always faults. Settled: completeness assumes `StackOK` |
 | Unaligned data access | Faults if alignment is enforced (`SCTLR_ELx.A`) | Never faults. Settled: assumed off (`Inv.noAlignCheck`, GAP-9) |
 
-Top-byte-ignore is assumed off, untagged addresses being a gap, by decision (plan §11).
+Top-byte-ignore was first assumed off (plan §11). It no longer is: finding 18 and GAP-2.

@@ -424,7 +424,7 @@ theorem enc_mem {w : RegWidth} {cls : Cls} {op s : BitVec 1} {rd rn : BitVec 5} 
 
 theorem add_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (er : ExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .ADD_e dst src1 (.ext er)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .ADD_e dst src1 (.ext er)⟩ e p ∧ CompleteFor ⟨w, .ADD_e dst src1 (.ext er)⟩ e p := by
+    SoundForAnyPC ⟨w, .ADD_e dst src1 (.ext er)⟩ e p ∧ CompleteForAnyPC ⟨w, .ADD_e dst src1 (.ext er)⟩ e p := by
   simp only [encode] at he
   obtain rfl := enc_mem he
   have hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, .ADD_e dst src1 (.ext er)⟩ s p).All post ↔
@@ -446,7 +446,7 @@ theorem add_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (er : 
 
 theorem sub_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (er : ExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .SUB_e dst src1 (.ext er)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .SUB_e dst src1 (.ext er)⟩ e p ∧ CompleteFor ⟨w, .SUB_e dst src1 (.ext er)⟩ e p := by
+    SoundForAnyPC ⟨w, .SUB_e dst src1 (.ext er)⟩ e p ∧ CompleteForAnyPC ⟨w, .SUB_e dst src1 (.ext er)⟩ e p := by
   simp only [encode] at he
   obtain rfl := enc_mem he
   have hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, .SUB_e dst src1 (.ext er)⟩ s p).All post ↔
@@ -468,7 +468,7 @@ theorem sub_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (er : 
 
 theorem adds_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (er : ExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .ADDS_e dst src1 (.ext er)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .ADDS_e dst src1 (.ext er)⟩ e p ∧ CompleteFor ⟨w, .ADDS_e dst src1 (.ext er)⟩ e p := by
+    SoundForAnyPC ⟨w, .ADDS_e dst src1 (.ext er)⟩ e p ∧ CompleteForAnyPC ⟨w, .ADDS_e dst src1 (.ext er)⟩ e p := by
   simp only [encode] at he
   obtain rfl := enc_mem he
   have hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, .ADDS_e dst src1 (.ext er)⟩ s p).All post ↔
@@ -495,7 +495,7 @@ theorem adds_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : Re
 
 theorem subs_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (er : ExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .SUBS_e dst src1 (.ext er)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .SUBS_e dst src1 (.ext er)⟩ e p ∧ CompleteFor ⟨w, .SUBS_e dst src1 (.ext er)⟩ e p := by
+    SoundForAnyPC ⟨w, .SUBS_e dst src1 (.ext er)⟩ e p ∧ CompleteForAnyPC ⟨w, .SUBS_e dst src1 (.ext er)⟩ e p := by
   simp only [encode] at he
   obtain rfl := enc_mem he
   have hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, .SUBS_e dst src1 (.ext er)⟩ s p).All post ↔
@@ -521,19 +521,19 @@ theorem subs_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : Re
     exact ha _ (rel_flags s p.lower p.upper σ hs.rel dst _ _ (by rw [hs.len]; simp))
 
 theorem add_ext_matches (w : RegWidth) (dst src1 : RegOrSp w) (er : ExtRegExpr) :
-    MatchesASL ⟨w, .ADD_e dst src1 (.ext er)⟩ :=
+    MatchesASLAnyPC ⟨w, .ADD_e dst src1 (.ext er)⟩ :=
   ⟨fun _ p e he => (add_matches w dst src1 er p e he).1, fun _ _ p e he => (add_matches w dst src1 er p e he).2⟩
 
 theorem adds_ext_matches (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (er : ExtRegExpr) :
-    MatchesASL ⟨w, .ADDS_e dst src1 (.ext er)⟩ :=
+    MatchesASLAnyPC ⟨w, .ADDS_e dst src1 (.ext er)⟩ :=
   ⟨fun _ p e he => (adds_matches w dst src1 er p e he).1, fun _ _ p e he => (adds_matches w dst src1 er p e he).2⟩
 
 theorem sub_ext_matches (w : RegWidth) (dst src1 : RegOrSp w) (er : ExtRegExpr) :
-    MatchesASL ⟨w, .SUB_e dst src1 (.ext er)⟩ :=
+    MatchesASLAnyPC ⟨w, .SUB_e dst src1 (.ext er)⟩ :=
   ⟨fun _ p e he => (sub_matches w dst src1 er p e he).1, fun _ _ p e he => (sub_matches w dst src1 er p e he).2⟩
 
 theorem subs_ext_matches (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (er : ExtRegExpr) :
-    MatchesASL ⟨w, .SUBS_e dst src1 (.ext er)⟩ :=
+    MatchesASLAnyPC ⟨w, .SUBS_e dst src1 (.ext er)⟩ :=
   ⟨fun _ p e he => (subs_matches w dst src1 er p e he).1, fun _ _ p e he => (subs_matches w dst src1 er p e he).2⟩
 
 end KrakenASL.Proofs.AddSubExt

@@ -519,7 +519,7 @@ theorem kraken_adds_run [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 :
 theorem adds_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (c : ConstExpr)
     (sh : ImmShift) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p ∧ CompleteFor ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
+    SoundForAnyPC ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p ∧ CompleteForAnyPC ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
   obtain ⟨hv, rfl⟩ := encode_adds w dst src1 c sh p e he
   have harm : ∀ s σ, Setting s p σ → Arm.run ⟨.instr_adds_addsub_imm, addSubImmWord (sfBit w) 0 1 (ImmShift.bit sh)
       (BitVec.ofInt 12 (c.interp! p).toInt) (regField src1) (zrField dst)⟩ σ =
@@ -566,7 +566,7 @@ theorem kraken_subs_run [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 :
 theorem subs_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (c : ConstExpr)
     (sh : ImmShift) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p ∧ CompleteFor ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
+    SoundForAnyPC ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p ∧ CompleteForAnyPC ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
   obtain ⟨hv, rfl⟩ := encode_subs w dst src1 c sh p e he
   have harm : ∀ s σ, Setting s p σ → Arm.run ⟨.instr_subs_addsub_imm, addSubImmWord (sfBit w) 1 1 (ImmShift.bit sh)
       (BitVec.ofInt 12 (c.interp! p).toInt) (regField src1) (zrField dst)⟩ σ =
@@ -623,7 +623,7 @@ theorem arm_sub (e : Enc) (σ : St) (rd : Nat) (v : BitVec 64)
 theorem sub_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr)
     (sh : ImmShift) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ e p ∧ CompleteFor ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
+    SoundForAnyPC ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ e p ∧ CompleteForAnyPC ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
   obtain ⟨hv, rfl⟩ := encode_sub w dst src1 c sh p e he
   have harm : ∀ s σ, Setting s p σ → Arm.run ⟨.instr_sub_addsub_imm, addSubImmWord (sfBit w) 1 0 (ImmShift.bit sh)
       (BitVec.ofInt 12 (c.interp! p).toInt) (regField src1) (regField dst)⟩ σ =
@@ -645,15 +645,15 @@ theorem sub_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : C
 /-! ## The theorems -/
 
 theorem adds_imm_matches (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift) :
-    MatchesASL ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
+    MatchesASLAnyPC ⟨w, .ADDS_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
   ⟨fun _ p e he => (adds_matches w dst src1 c sh p e he).1, fun _ _ p e he => (adds_matches w dst src1 c sh p e he).2⟩
 
 theorem sub_imm_matches (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift) :
-    MatchesASL ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
+    MatchesASLAnyPC ⟨w, .SUB_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
   ⟨fun _ p e he => (sub_matches w dst src1 c sh p e he).1, fun _ _ p e he => (sub_matches w dst src1 c sh p e he).2⟩
 
 theorem subs_imm_matches (w : RegWidth) (dst : RegOrZr w) (src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift) :
-    MatchesASL ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
+    MatchesASLAnyPC ⟨w, .SUBS_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
   ⟨fun _ p e he => (subs_matches w dst src1 c sh p e he).1, fun _ _ p e he => (subs_matches w dst src1 c sh p e he).2⟩
 
 end KrakenASL.Proofs.AddSubImm

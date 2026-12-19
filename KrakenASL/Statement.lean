@@ -21,7 +21,8 @@ by a person. Proofs are in `Proofs/`.
         (s : MachineData) (σ : St)                               -- Kraken's state; the spec's state
         (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)               -- environment; the states agree
         (post : MachineState → Prop)
-        (hk : (Kraken.run i s p).All post) :                     -- Kraken proves `post` of `i`
+        (hk : (Kraken.run i s p).All                             -- Kraken proves of `i`: it goes
+          (fun st => Low st.pc.toBitVec ∧ post st)) :            --   on in user space, and `post`
         (Arm.run e σ).All                                        -- then every behaviour of the spec
           (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧          --   keeps the environment, and
             ∃ st', Rel st' σ' ∧ post st')                        --   agrees with a state in `post`;
@@ -32,7 +33,7 @@ by a person. Proofs are in `Proofs/`.
         ... the same setting ...
         (hstack : StackOK s σ)                                   -- see "Alignment" below
         (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
-        (Kraken.run i s p).All post
+        (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st)
 
 `[Labels]` is Kraken's assignment of addresses to labels (`label?`); both theorems hold for every
 one. `(·.interp! p)` is how the encoder values the instruction's constants: Kraken's own
@@ -40,13 +41,20 @@ one. `(·.interp! p)` is how the encoder values the instruction's constants: Kra
 and `.` the address after the instruction (`p.upper`). So `e` is the machine code of `i` placed at
 `p` in a program whose labels are those of `[Labels]`.
 
-Soundness: whatever Kraken lets you prove about one execution of `i` is true of every behaviour
-Arm's spec allows for `i`'s machine code, on every processor the spec describes (every set of
-features and every implementation-defined choice: these are fields of the spec's state, `oracle_*`,
-and `σ` is arbitrary) in the environment `Inv`, with the modifications to the spec and the limits
-listed in "What is and is not claimed" below. In particular the spec does not fault where Kraken
-proved something. Completeness is the converse: Kraken leaves nothing undetermined, and reports no
-fault, where the spec determines the outcome.
+Soundness: whatever Kraken lets you prove about one execution of `i` that continues in user space
+is true of every behaviour Arm's spec allows for `i`'s machine code, on every processor the spec
+describes (every set of features and every implementation-defined choice: these are fields of the
+spec's state, `oracle_*`, and `σ` is arbitrary) in the environment `Inv`, with the modifications to
+the spec and the limits listed in "What is and is not claimed" below. In particular the spec does
+not fault where Kraken proved something. Completeness is the converse: Kraken leaves nothing
+undetermined, and reports no fault, where the spec determines the outcome and execution continues
+in user space.
+
+"Continues in user space" is `Low st.pc`: the next PC is below 2^55, so its top 9 bits are zero.
+Both directions need it. With top-byte-ignore on, as Linux sets it, the spec continues a branch to
+a tagged target (`BR`, `BLR`, `RET` through a register with a nonzero top byte) at the untagged
+address, while Kraken's PC keeps the tag (`GAPS.md`, GAP-2; `ASL_FINDINGS.md`). An instruction
+that falls through continues at `p.upper`, which the same condition covers.
 
 `X.All post` reads "every outcome of `X` is a normal one satisfying `post`": for Kraken
 (`Effects.All`) a fault or an unimplemented case satisfies nothing; for the spec (`Asl.Outcome.All`)
@@ -57,6 +65,7 @@ of the model itself (a failed assertion, a function cut from the model) satisfie
 
 The two theorems above unfold these definitions, which the rest of the file gives in order:
 
+- `Low`: a user-space address, at which an execution continues.
 - `Inv`: the environment (a user process in AArch64 state, and those assumptions of `GAPS.md` that
   are clauses of `Inv`; the gaps that are not are listed in "What is and is not claimed").
 - `Rel`: Kraken's state is the registers, flags, PC and memory of the spec's state.
@@ -70,6 +79,7 @@ and the headline theorems are
     theorem scope_encoded : ScopeEncoded      -- what is in scope has an encoding: not vacuous
     theorem decode_unique : DecodeUnique      -- the encoding decodes to no other instruction
     theorem witness_ok : Satisfiable          -- the hypotheses can be met
+    theorem witness_tbi_ok : SatisfiableTBI   -- also with top-byte-ignore on, as on Linux
     theorem unpredictable_justified : UnpredictableJustified  -- Kraken unsound on `unpredictable`
 
 ## The environment, clause by clause
@@ -82,7 +92,7 @@ each.
 |---|---|---|---|
 | `el0`, `aarch64`, `aa64` | A | a user process in AArch64 state (of `aa64`, only the FEAT_AA64EL0 conjunct is used by a proof, through `UsingAArch32` (the branches and the memory accesses); FEAT_AA64 and FEAT_AA64EL1 are kept to describe the processor fully, and follow from the architecture's rule that an exception level can use AArch64 only if the next higher one does) | what Kraken models |
 | `legal`, `noStep` | A | not in an illegal state, not single-stepped (GAP-6); carried for honesty only: the step glue skips these checks, so no proof consumes the clauses, which are only re-established in the conclusion | a process not under a debugger |
-| `untagged` | B | an address's top byte is part of it (GAP-2) | none: Linux enables top-byte-ignore for EL0 (GAP-2) |
+| `addrTop` | A | the control registers agree with EL0 being AArch64: an address's top bit is 55 or 63 (top-byte-ignore on or off), not 31 (GAP-2) | every AArch64 process; on Linux 7.4-rc4 it is 55, as top-byte-ignore is on (`TCR_EL1.TBI0`, `arch/arm64/mm/proc.S:539`) |
 | `noGcs` | B | no shadow stack (GAP-8) | Linux 7.4-rc4 enables it per thread, only on request (`prctl`; `gcs_set_el0_mode`) |
 | `noAlignCheck` | B | misaligned accesses do not fault (GAP-9) | Linux 7.4-rc4 leaves `SCTLR_EL1.A` clear (`INIT_SCTLR_EL1_MMU_ON`) |
 | `littleEndian` | B | user data is little-endian (GAP-11) | Linux 7.4-rc4 leaves `SCTLR_EL1.E0E` clear (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM |
@@ -108,15 +118,14 @@ each.
   (`GAPS.md`, GAP-1). The conclusion re-establishes `Inv` and `Rel`, so steps compose, but no
   theorem here is about a whole program.
 - **The environment** `Inv` leaves out configurations Kraken does not model (`GAPS.md`).
-- **The spec is modified, and some limits are not clauses of `Inv`.** "The spec" above is Arm's
-  ASL with hand-written replacements (`translate/asl/replacements.asl`, listed in `TRUST.md`):
-  memory is Kraken's flat byte map (the replacement of `AArch64_MemSingle`: no address translation,
-  an address Kraken does not map faults, and the replacement raises no other fault); the exception
-  entry is replaced, so an
-  exception ends the run without its routing or delivery being modelled; and there is no
-  instruction fetch and no top-level loop (`Step.lean`). Some of what this leaves out is excluded
-  by `Inv`; the following is not, and limits what the theorems say about a real processor
-  (`GAPS.md`):
+- **The spec is modified, and some limits are not clauses of `Inv`.** "The spec" above is Arm's ASL
+  with hand-written replacements (`translate/asl/replacements.asl`, listed in `TRUST.md`): memory is
+  Kraken's flat byte map (the replacement of `AArch64_MemSingle`: no address translation, a byte
+  looked up by its full 64-bit address, an address Kraken does not map faults, and the replacement
+  raises no other fault); the exception entry is replaced, so an exception ends the run without its
+  routing or delivery being modelled; and there is no instruction fetch and no top-level loop
+  (`Step.lean`). Some of what this leaves out is excluded by `Inv`; the following is not, and limits
+  what the theorems say about a real processor (`GAPS.md`):
   - permissions and watchpoints (GAP-13): Kraken cannot represent read-only memory, so it proves
     that a store to a read-only page succeeds, where the processor faults;
   - fetch (GAP-1): instruction aborts, breakpoints, PC alignment faults and self-modifying code;
@@ -127,6 +136,15 @@ each.
     data memory is Normal memory, not Device memory;
   - other agents writing memory (GAP-14): memory changes only through the instruction being run;
     another thread or core, DMA, or the kernel writing a shared mapping is outside the model.
+- **User space.** Nothing is claimed about an execution that continues outside user space (`Low`),
+  in particular after a branch to a tagged target. Data addresses carry no such hypothesis yet. The
+  replacement of the spec's memory access looks a byte up by its full 64-bit address, so it is
+  faithful for Kraken's `dmem` only if `dmem` holds only untagged user-space (`Low`) addresses,
+  which is trusted (`TRUST.md`). Then an access through a tagged pointer faults in Kraken and in
+  the model where hardware with top-byte-ignore succeeds: Kraken is imprecise there, not unsound.
+  If `dmem` held a tagged alias of an address, Kraken would treat the two as distinct bytes, which
+  is unsound with respect to such hardware. A later statement change is to make the condition a
+  hypothesis the proofs use (`GAPS.md`, GAP-2).
 
 ## Alignment: two assumptions about how the OS configures the processor
 
@@ -166,6 +184,11 @@ def bit (b : Bool) : Asl.Bits := ⟨1, if b then 1 else 0⟩
 /-- A 64-bit ASL value. -/
 def bits64 (v : BitVec 64) : Asl.Bits := ⟨64, v⟩
 
+/-- A user-space address: below 2^55, so its top 9 bits are zero. The spec's computation of a
+branch's next PC (`AArch64_BranchAddr`) leaves such an address unchanged whether top-byte-ignore is
+on or off. Linux user addresses are below 2^52. -/
+def Low (a : BitVec 64) : Prop := a.toNat < 2 ^ 55
+
 /-! ## The environment a Kraken program runs in
 
 `Inv σ` is what holds of the processor throughout. Each clause is an environment assumption. None
@@ -189,7 +212,7 @@ register bits would have to restate. Each is required of every state with the sa
 
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide
-`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`,
+`AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`,
 `NoBrbe` and `StackAlignChecked` (`EDSCR` for whether the processor is halted in debug state; the
 profiling and branch-record controls for `NoSpe` and `NoBrbe`); the implementation choices are
 those `ScaGranuleOK` and `Devpage2OK` constrain. -/
@@ -201,14 +224,23 @@ def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
       (σ._PMSCR_EL1, σ._PMSCR_EL2), (σ._BRBCR_EL1, σ._BRBCR_EL2, σ._BRBFCR_EL1)),
     (σ._SCTLR2_EL1, σ._SCTLR2_EL2, σ._EDSCR, σ.oracle_ImpDefInt, σ.oracle_ConstrainUnpredictable))
 
-/-! ### (B) How the OS configured the processor -/
+/-! ### (A) The kind of program -/
 
-/-- Addresses are untagged at EL0: the spec takes bit 63 as an address's top bit (`AddrTop`, which
-gives 55 under top-byte-ignore and 31 for AArch32), for every 64-bit address, instruction or data,
-in every state with `σ`'s configuration. So an address's top byte is part of it, as in Kraken. -/
-def Untagged (σ : St) : Prop :=
+/-- EL0's addresses are AArch64 addresses: the spec's `AddrTop`, the top bit of an address, is 55
+(top-byte-ignore on) or 63 (off) for every 64-bit address, instruction or data, in every state with
+`σ`'s configuration. `AddrTop` is 31 exactly when EL0's translation regime is AArch32, so this is a
+consistency condition rather than a choice of the OS: the control registers agree with EL0 being
+AArch64 (`Inv.aarch64`), and it holds on every processor running an AArch64 process at EL0. It is
+stated with the spec's function because which registers decide it depends on the configuration
+(`GAPS.md`, GAP-2). On Linux the value is 55: Linux 7.4-rc4 turns top-byte-ignore on for EL0, for
+instruction and data addresses alike (`TCR_EL1.TBI0` set, `TBID0` clear,
+`arch/arm64/mm/proc.S:539`). The theorems do not assume it off: where it matters, at a branch, they
+ask that execution continue at a `Low` address instead. -/
+def AddrTopOK (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 →
-    (AddrTop a instr ⟨2, 0⟩).run σ' = .ok (63, σ')
+    ∃ n, (n = 55 ∨ n = 63) ∧ (AddrTop a instr ⟨2, 0⟩).run σ' = .ok (n, σ')
+
+/-! ### (B) How the OS configured the processor -/
 
 /-- The Guarded Control Stack is not enabled at EL0 (`GCSPCREnabled`), in every state with `σ`'s
 configuration: calls and returns do not push to or check a shadow stack in memory. -/
@@ -335,9 +367,10 @@ structure Inv (σ : St) : Prop where
   honesty: as the glue skips both checks, no proof consumes them; they are only re-established in
   the conclusion. -/
   noStep : σ.PSTATE.SS = ⟨1, 0⟩
+  /-- The control registers agree with EL0 being AArch64: addresses are AArch64 addresses, with
+  top-byte-ignore on or off (`AddrTopOK`, `GAPS.md`, GAP-2). -/
+  addrTop : AddrTopOK σ
   -- (B) How the OS configured the processor.
-  /-- Addresses are untagged (`Untagged`, `GAPS.md`, GAP-2). -/
-  untagged : Untagged σ
   /-- No shadow stack: its memory and faults are outside Kraken's state (`NoGcs`, `GAPS.md`). -/
   noGcs : NoGcs σ
   /-- Misaligned data accesses do not fault (`NoAlignCheck`, `GAPS.md`, GAP-9). Needed for
@@ -379,7 +412,9 @@ structure Rel (st : MachineState) (σ : St) : Prop where
   /-- Kraken's data memory is the spec's memory: the bytes Kraken maps, at their virtual addresses
   (the replacement of `AArch64_MemSingle` reads and writes this map; an address not in it takes a
   translation fault). It records no permissions: a mapped byte can be read and written, even where
-  the processor would fault on a write (`GAPS.md`, GAP-13). -/
+  the processor would fault on a write (`GAPS.md`, GAP-13). Addresses are full 64-bit values, so
+  this is faithful only if `dmem` holds only untagged user-space (`Low`) addresses, which is
+  trusted (`TRUST.md`, `GAPS.md` GAP-2). -/
   mem : σ.mem = st.data.dmem
 
 /-! ## Decoding
@@ -408,11 +443,19 @@ structure Setting (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop where
   rel : Rel ⟨s, p.lower⟩ σ
   len : p.upper = p.lower + 4
 
-/-- Soundness of Kraken's `i` with respect to one encoding `e`: if every outcome of `i` satisfies
-`post`, then every outcome the spec allows is fault-free and not a model failure, keeps `Inv`,
-leaves `St.fixed` alone, and is related to a state satisfying `post`. -/
+/-- Soundness of Kraken's `i` with respect to one encoding `e`: whatever Kraken proves of
+executions that continue in user space holds of the spec. If every outcome of `i` continues at a
+user-space address (`Low`) and satisfies `post`, then every outcome the spec allows is fault-free
+and not a model failure, keeps `Inv`, leaves `St.fixed` alone, and is related to a state satisfying
+`post`.
+
+The user-space condition is GAP-2. With top-byte-ignore on (as Linux sets it), the spec continues a
+branch to a tagged target at the untagged address, while Kraken's PC keeps the tag, so without the
+condition Kraken would prove false facts about the PC (Kraken issue #399). An instruction that
+falls through continues at `p.upper`, which the same condition covers. -/
 def SoundFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
-  ∀ s σ (post : MachineState → Prop), Setting s p σ → (Kraken.run i s p).All post →
+  ∀ s σ (post : MachineState → Prop), Setting s p σ →
+    (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) →
     (Arm.run e σ).All (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False)
 
@@ -442,11 +485,16 @@ structure CompleteSetting (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop
 
 /-- Completeness of Kraken's `i` with respect to one encoding `e`, the converse of `SoundFor`: if
 `post` holds of every Kraken state related to an outcome of the spec (and the spec neither faults
-nor fails), then Kraken proves `post`. -/
+nor fails), then Kraken proves `post` of every outcome that continues in user space (`Low`).
+
+Unlike the x86-64 spec, which faults at a branch to a non-canonical address (so that there the
+condition would be needed only for soundness), Arm's spec with top-byte-ignore on continues a
+branch to a tagged target at the untagged address. Kraken's PC keeps the tag, so it is related to
+no outcome of the spec, and the condition is needed here too (GAP-2). -/
 def CompleteFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
-  ∀ s σ post, CompleteSetting s p σ →
+  ∀ s σ (post : MachineState → Prop), CompleteSetting s p σ →
     (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False) →
-      (Kraken.run i s p).All post
+      (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st)
 
 /-- Kraken's `i` is as precise as Arm's spec, for every encoding of `i` and any labels. -/
 def CompleteWrtASL (i : Instr) : Prop :=
@@ -563,6 +611,16 @@ Proved in `Proofs/Headline.lean` (`witness_ok`). -/
 def Satisfiable : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, CompleteSetting s p σ
 
+/-- The hypotheses can also be met with top-byte-ignore on, as on Linux: the spec state of
+`Satisfiable` can be one whose `AddrTop` is 55 for every user-space address (bit 55 clear),
+instruction or data, with `TCR_EL1.TBI0` set as Linux sets it. So allowing top-byte-ignore
+(`AddrTopOK`) does not leave the theorems vacuous for such processors. Proved in
+`Proofs/Headline.lean` (`witness_tbi_ok`). -/
+def SatisfiableTBI : Prop :=
+  ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, CompleteSetting s p σ ∧
+    ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
+      (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
+
 /-- An Undefined Instruction exception: the spec reports one as an exception whose type is
 `Exception_Uncategorized` (the exception class for instructions the processor does not execute). -/
 def IsUndefined (x : Exn) : Prop :=
@@ -570,16 +628,18 @@ def IsUndefined (x : Exn) : Prop :=
 
 /-- Kraken is unsound for every instruction of `Instr.unpredictable` the encoder encodes: for every
 encoding and placement there are a Kraken state and a spec state meeting every hypothesis of
-`SoundFor` and `CompleteFor` from which Kraken completes, while every behaviour of the spec is an
-Undefined Instruction exception. The spec state is the one of `witness_ok` with the
+`SoundFor` and `CompleteFor` from which Kraken runs on to the next instruction (every outcome is a
+normal one, at `p.upper`), while every behaviour of the spec is an Undefined Instruction
+exception. The spec state is the one of `witness_ok` with the
 implementation's choices for these shapes (`Unpredictable_WBOVERLAPLD`, `Unpredictable_WBOVERLAPST`,
 `Unpredictable_LDPOVERLAP`) set to the exception, which the spec's own assertion allows. So no
 theorem can be claimed for them. Proved in `Proofs/Headline.lean` (`unpredictable_justified`, and
-`unpredictable_unsound`: `SoundFor` fails). -/
+`unpredictable_unsound`: `SoundFor` fails at every user-space placement, where `p.upper` is
+`Low`). -/
 def UnpredictableJustified : Prop :=
   ∀ (i : Instr), i.unpredictable = true → ∀ (_ : Labels) (p : Std.Rco Int64) e,
     e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 →
-      ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run i s p).All (fun _ => True) ∧
+      ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run i s p).All (fun st => st.pc = p.upper) ∧
         (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x)
 
 end KrakenASL

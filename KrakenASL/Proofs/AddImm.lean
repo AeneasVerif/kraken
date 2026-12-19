@@ -218,7 +218,7 @@ theorem arm_add [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : Const
 
 theorem add_sound [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
+    SoundForAnyPC ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
   obtain ⟨hv, rfl⟩ := encode_add w dst src1 c sh p e he
   intro s σ post hs hk
   rw [kraken_add_run] at hk
@@ -229,7 +229,7 @@ theorem add_sound [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : Con
 
 theorem add_complete [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ (·.interp! p)) :
-    CompleteFor ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
+    CompleteForAnyPC ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ e p := by
   obtain ⟨hv, rfl⟩ := encode_add w dst src1 c sh p e he
   intro s σ post hs harm
   rw [arm_add w dst src1 c sh s p σ hs.toSetting hv] at harm
@@ -237,7 +237,7 @@ theorem add_complete [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : 
   exact harm _ (rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp))
 
 theorem add_imm_matches (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift) :
-    MatchesASL ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
+    MatchesASLAnyPC ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ :=
   ⟨fun _ p e he => add_sound w dst src1 c sh p e he, fun _ _ p e he => add_complete w dst src1 c sh p e he⟩
 
 end KrakenASL.Proofs.AddImm

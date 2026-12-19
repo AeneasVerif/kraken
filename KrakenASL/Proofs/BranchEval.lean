@@ -5,7 +5,7 @@ public import KrakenASL.Proofs.Eval
 /-! # Evaluating the spec's branches
 
 Closed forms of the helpers branch instructions meet: `SignExtend` of an offset field, `BranchTo` and
-`BranchNotTaken` under `Inv` (untagged addresses, no SPE or BRBE), reads of a register-or-zero
+`BranchNotTaken` under `Inv` (no SPE or BRBE) for a `Low` target, reads of a register-or-zero
 field, `step` around a class's function, and the arithmetic relating an encoded offset to Kraken's
 branch target. -/
 
@@ -53,14 +53,25 @@ theorem usingAArch32_run (σ : St) (h : Inv σ) : UsingAArch32.run σ = .ok (fal
   simp [UsingAArch32, HaveAArch64, HaveAArch32, IsFeatureImplemented, b, hn, Bits.eq, Bits.lit,
     Asl.assert]
 
-theorem branchAddr_run (σ : St) (h : Inv σ) (a : Bits) (ha : a.w = 64) :
-    (AArch64_BranchAddr a σ.PSTATE.EL).run σ = .ok (a, σ) := by
+/-- The spec's next PC for a branch to a `Low` target is the target, with top-byte-ignore on
+(`AddrTop` 55: the target's bit 55 is clear, so its bits 55 to 0, zero-extended, are the target) or
+off (63). -/
+theorem branchAddr_run (σ : St) (h : Inv σ) (t : BitVec 64) (ht : Low t) :
+    (AArch64_BranchAddr ⟨64, t⟩ σ.PSTATE.EL).run σ = .ok (⟨64, t⟩, σ) := by
   rw [h.el0]
-  have hu : (AddrTop a true ⟨2, 0#2⟩).run σ = .ok (63, σ) := h.untagged σ rfl a true ha
+  obtain ⟨n, hn, hu⟩ := h.addrTop σ rfl ⟨64, t⟩ true rfl
   simp only [AArch64_BranchAddr, bind_run, usingAArch32_run σ h, Outcome.ok_bind']
   simp only [Asl.assert, Bool.not_false, if_true, pure_run, Outcome.ok_bind']
   erw [hu]
-  rfl
+  rcases hn with rfl | rfl
+  · have h55 : t.toNat >>> 55 = 0 := by
+      rw [Nat.shiftRight_eq_div_pow]; exact Nat.div_eq_of_lt ht
+    simp [Bits.slice, Bits.eq, Bits.lit, h55, ZE_run']
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ofNat]
+    unfold Low at ht
+    omega
+  · rfl
 
 /-- `SPEBranch` with statistical profiling not enabled (`Inv.noSpe`): a taken branch only clears
 the record that the previous branch's address is valid. -/
@@ -77,7 +88,8 @@ theorem brbeBranch_run (σ : St) (h : Inv σ) (bt : BranchType) (c : Bool) (t : 
   have hb : (BranchRecordAllowed ⟨2, 0#2⟩).run σ = .ok (false, σ) := h.noBrbe σ rfl
   simp [BRBEBranch, h.el0, hb]
 
-theorem branchTo_run (σ : St) (h : Inv σ) (t : Bits) (ht : t.w = 64) (bt : BranchType) (c : Bool) :
+theorem branchTo_run (σ : St) (h : Inv σ) (t : Bits) (ht : t.w = 64) (hl : Low (t.v.setWidth 64))
+    (bt : BranchType) (c : Bool) :
     (BranchTo 64 t bt c).run σ =
       .ok ((), { σ with
         Branchtypetaken := bt, «_PC» := t, krakenBranched := true,
@@ -85,6 +97,7 @@ theorem branchTo_run (σ : St) (h : Inv σ) (t : Bits) (ht : t.w = 64) (bt : Bra
           σ.SPESamplePreviousBranchAddressValid && !σ.oracle_IsFeatureImplemented .FEAT_SPE }) := by
   obtain ⟨tw, tv⟩ := t
   simp only at ht; subst ht
+  simp only [BitVec.setWidth_eq] at hl
   generalize hσ' : { σ with Branchtypetaken := bt } = σ'
   have h' : Inv σ' := hσ' ▸ h.of_fixed rfl
   have hgoal : { σ with
@@ -105,7 +118,7 @@ theorem branchTo_run (σ : St) (h : Inv σ) (t : Bits) (ht : t.w = 64) (bt : Bra
     getThe_run, hs, usingAArch32_run _ h']
   simp only [Asl.assert, beq_self_eq_true, Bool.not_false, Bool.and_self, if_true, pure_run,
     Outcome.ok_bind', bind_run, getThe_run]
-  rw [branchAddr_run _ h' ⟨64, tv⟩ rfl]
+  rw [branchAddr_run _ h' tv hl]
   cases hf : σ'.oracle_IsFeatureImplemented .FEAT_SPE <;>
     simp [IsFeatureImplemented, hf, brbeBranch_run _ h', speBranch_run _ h']
 

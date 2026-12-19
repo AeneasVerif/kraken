@@ -318,7 +318,7 @@ theorem ld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w) 
     (hK : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ ∃ bs, Mem.loadBytes s.dmem (kaddr s base c p) kb = some bs ∧
         post ⟨{ s with regs := s.regs.setRegOrZr dst (F bs) }, p.upper⟩) :
-    SoundFor i ⟨cls, word⟩ p ∧ CompleteFor i ⟨cls, word⟩ p := by
+    SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -401,7 +401,7 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
     (hK : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ (∃ bs, Mem.loadBytes s.dmem (kaddr s base c p) kb = some bs) ∧
         post ⟨{ s with dmem := Mem.storeInt s.dmem (kaddr s base c p) kb (V s).toInt }, p.upper⟩) :
-    SoundFor i ⟨cls, word⟩ p ∧ CompleteFor i ⟨cls, word⟩ p := by
+    SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -794,7 +794,7 @@ theorem kraken_sturh [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
 
 theorem ldur_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDUR dst a⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDUR dst a⟩ e p ∧ CompleteFor ⟨w, .LDUR dst a⟩ e p := by
+    SoundForAnyPC ⟨w, .LDUR dst a⟩ e p ∧ CompleteForAnyPC ⟨w, .LDUR dst a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -810,7 +810,7 @@ theorem ldur_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Unsca
 
 theorem stur_matches [Kraken.Labels] {w : RegWidth} (src : RegOrZr w) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STUR src a⟩ (·.interp! p)) :
-    SoundFor ⟨w, .STUR src a⟩ e p ∧ CompleteFor ⟨w, .STUR src a⟩ e p := by
+    SoundForAnyPC ⟨w, .STUR src a⟩ e p ∧ CompleteForAnyPC ⟨w, .STUR src a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -826,7 +826,7 @@ theorem stur_matches [Kraken.Labels] {w : RegWidth} (src : RegOrZr w) (a : Unsca
 
 theorem ldurb_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDURB dst a⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .LDURB dst a⟩ e p ∧ CompleteFor ⟨.W32, .LDURB dst a⟩ e p := by
+    SoundForAnyPC ⟨.W32, .LDURB dst a⟩ e p ∧ CompleteForAnyPC ⟨.W32, .LDURB dst a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -837,7 +837,7 @@ theorem ldurb_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr
 
 theorem ldurh_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDURH dst a⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .LDURH dst a⟩ e p ∧ CompleteFor ⟨.W32, .LDURH dst a⟩ e p := by
+    SoundForAnyPC ⟨.W32, .LDURH dst a⟩ e p ∧ CompleteForAnyPC ⟨.W32, .LDURH dst a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -848,7 +848,7 @@ theorem ldurh_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr
 
 theorem ldursb_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDURSB dst a⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDURSB dst a⟩ e p ∧ CompleteFor ⟨w, .LDURSB dst a⟩ e p := by
+    SoundForAnyPC ⟨w, .LDURSB dst a⟩ e p ∧ CompleteForAnyPC ⟨w, .LDURSB dst a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -862,7 +862,7 @@ theorem ldursb_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Uns
 
 theorem ldursh_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDURSH dst a⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDURSH dst a⟩ e p ∧ CompleteFor ⟨w, .LDURSH dst a⟩ e p := by
+    SoundForAnyPC ⟨w, .LDURSH dst a⟩ e p ∧ CompleteForAnyPC ⟨w, .LDURSH dst a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -876,7 +876,7 @@ theorem ldursh_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Uns
 
 theorem ldursw_matches [Kraken.Labels] (dst : RegOrZr .W64) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDURSW dst a⟩ (·.interp! p)) :
-    SoundFor ⟨.W64, .LDURSW dst a⟩ e p ∧ CompleteFor ⟨.W64, .LDURSW dst a⟩ e p := by
+    SoundForAnyPC ⟨.W64, .LDURSW dst a⟩ e p ∧ CompleteForAnyPC ⟨.W64, .LDURSW dst a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -887,7 +887,7 @@ theorem ldursw_matches [Kraken.Labels] (dst : RegOrZr .W64) (a : UnscaledAddrExp
 
 theorem sturb_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STURB src a⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .STURB src a⟩ e p ∧ CompleteFor ⟨.W32, .STURB src a⟩ e p := by
+    SoundForAnyPC ⟨.W32, .STURB src a⟩ e p ∧ CompleteForAnyPC ⟨.W32, .STURB src a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -898,7 +898,7 @@ theorem sturb_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr
 
 theorem sturh_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STURH src a⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .STURH src a⟩ e p ∧ CompleteFor ⟨.W32, .STURH src a⟩ e p := by
+    SoundForAnyPC ⟨.W32, .STURH src a⟩ e p ∧ CompleteForAnyPC ⟨.W32, .STURH src a⟩ e p := by
   obtain ⟨base, c⟩ := a
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
@@ -973,34 +973,34 @@ theorem ldursw_encode_iff (dst : RegOrZr .W64) (a : UnscaledAddrExpr) (val : Con
   exact ur_ne_nil ..
 
 theorem ldur_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : UnscaledAddrExpr) :
-    MatchesASL ⟨w, .LDUR dst a⟩ :=
+    MatchesASLAnyPC ⟨w, .LDUR dst a⟩ :=
   ⟨fun _ p e he => (ldur_matches dst a p e he).1, fun _ _ p e he => (ldur_matches dst a p e he).2⟩
 
 theorem stur_matchesASL (w : RegWidth) (src : RegOrZr w) (a : UnscaledAddrExpr) :
-    MatchesASL ⟨w, .STUR src a⟩ :=
+    MatchesASLAnyPC ⟨w, .STUR src a⟩ :=
   ⟨fun _ p e he => (stur_matches src a p e he).1, fun _ _ p e he => (stur_matches src a p e he).2⟩
 
-theorem ldurb_matchesASL (dst : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASL ⟨.W32, .LDURB dst a⟩ :=
+theorem ldurb_matchesASL (dst : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASLAnyPC ⟨.W32, .LDURB dst a⟩ :=
   ⟨fun _ p e he => (ldurb_matches dst a p e he).1, fun _ _ p e he => (ldurb_matches dst a p e he).2⟩
 
-theorem sturb_matchesASL (src : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASL ⟨.W32, .STURB src a⟩ :=
+theorem sturb_matchesASL (src : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASLAnyPC ⟨.W32, .STURB src a⟩ :=
   ⟨fun _ p e he => (sturb_matches src a p e he).1, fun _ _ p e he => (sturb_matches src a p e he).2⟩
 
-theorem ldurh_matchesASL (dst : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASL ⟨.W32, .LDURH dst a⟩ :=
+theorem ldurh_matchesASL (dst : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASLAnyPC ⟨.W32, .LDURH dst a⟩ :=
   ⟨fun _ p e he => (ldurh_matches dst a p e he).1, fun _ _ p e he => (ldurh_matches dst a p e he).2⟩
 
-theorem sturh_matchesASL (src : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASL ⟨.W32, .STURH src a⟩ :=
+theorem sturh_matchesASL (src : RegOrZr .W32) (a : UnscaledAddrExpr) : MatchesASLAnyPC ⟨.W32, .STURH src a⟩ :=
   ⟨fun _ p e he => (sturh_matches src a p e he).1, fun _ _ p e he => (sturh_matches src a p e he).2⟩
 
 theorem ldursb_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : UnscaledAddrExpr) :
-    MatchesASL ⟨w, .LDURSB dst a⟩ :=
+    MatchesASLAnyPC ⟨w, .LDURSB dst a⟩ :=
   ⟨fun _ p e he => (ldursb_matches dst a p e he).1, fun _ _ p e he => (ldursb_matches dst a p e he).2⟩
 
 theorem ldursh_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : UnscaledAddrExpr) :
-    MatchesASL ⟨w, .LDURSH dst a⟩ :=
+    MatchesASLAnyPC ⟨w, .LDURSH dst a⟩ :=
   ⟨fun _ p e he => (ldursh_matches dst a p e he).1, fun _ _ p e he => (ldursh_matches dst a p e he).2⟩
 
-theorem ldursw_matchesASL (dst : RegOrZr .W64) (a : UnscaledAddrExpr) : MatchesASL ⟨.W64, .LDURSW dst a⟩ :=
+theorem ldursw_matchesASL (dst : RegOrZr .W64) (a : UnscaledAddrExpr) : MatchesASLAnyPC ⟨.W64, .LDURSW dst a⟩ :=
   ⟨fun _ p e he => (ldursw_matches dst a p e he).1, fun _ _ p e he => (ldursw_matches dst a p e he).2⟩
 
 end KrakenASL.Proofs.LdUr

@@ -370,7 +370,7 @@ theorem kraken_subs_run [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Sh
 
 theorem add_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) (p : Std.Rco Int64)
     (en : Enc) (he : en ∈ encode ⟨w, .ADD_s d n e⟩ (·.interp! p)) :
-    SoundFor ⟨w, .ADD_s d n e⟩ en p ∧ CompleteFor ⟨w, .ADD_s d n e⟩ en p := by
+    SoundForAnyPC ⟨w, .ADD_s d n e⟩ en p ∧ CompleteForAnyPC ⟨w, .ADD_s d n e⟩ en p := by
   have he' : en ∈ addSubShiftEnc .instr_add_addsub_shift 0 0 d n e := by simpa only [encode] using he
   obtain ⟨hf, rfl⟩ := enc_mem he'
   have harm : ∀ s σ, Setting s p σ → Arm.run ⟨.instr_add_addsub_shift, addSubShiftWord (sfBit w) 0 0
@@ -389,7 +389,7 @@ theorem add_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shift
 
 theorem sub_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) (p : Std.Rco Int64)
     (en : Enc) (he : en ∈ encode ⟨w, .SUB_s d n e⟩ (·.interp! p)) :
-    SoundFor ⟨w, .SUB_s d n e⟩ en p ∧ CompleteFor ⟨w, .SUB_s d n e⟩ en p := by
+    SoundForAnyPC ⟨w, .SUB_s d n e⟩ en p ∧ CompleteForAnyPC ⟨w, .SUB_s d n e⟩ en p := by
   have he' : en ∈ addSubShiftEnc .instr_sub_addsub_shift 1 0 d n e := by simpa only [encode] using he
   obtain ⟨hf, rfl⟩ := enc_mem he'
   have harm : ∀ s σ, Setting s p σ → Arm.run ⟨.instr_sub_addsub_shift, addSubShiftWord (sfBit w) 1 0
@@ -408,7 +408,7 @@ theorem sub_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shift
 
 theorem adds_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) (p : Std.Rco Int64)
     (en : Enc) (he : en ∈ encode ⟨w, .ADDS_s d n e⟩ (·.interp! p)) :
-    SoundFor ⟨w, .ADDS_s d n e⟩ en p ∧ CompleteFor ⟨w, .ADDS_s d n e⟩ en p := by
+    SoundForAnyPC ⟨w, .ADDS_s d n e⟩ en p ∧ CompleteForAnyPC ⟨w, .ADDS_s d n e⟩ en p := by
   have he' : en ∈ addSubShiftEnc .instr_adds_addsub_shift 0 1 d n e := by simpa only [encode] using he
   obtain ⟨hf, rfl⟩ := enc_mem he'
   have harm : ∀ s σ, Setting s p σ → Arm.run ⟨.instr_adds_addsub_shift, addSubShiftWord (sfBit w) 0 1
@@ -428,7 +428,7 @@ theorem adds_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shif
 
 theorem subs_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) (p : Std.Rco Int64)
     (en : Enc) (he : en ∈ encode ⟨w, .SUBS_s d n e⟩ (·.interp! p)) :
-    SoundFor ⟨w, .SUBS_s d n e⟩ en p ∧ CompleteFor ⟨w, .SUBS_s d n e⟩ en p := by
+    SoundForAnyPC ⟨w, .SUBS_s d n e⟩ en p ∧ CompleteForAnyPC ⟨w, .SUBS_s d n e⟩ en p := by
   have he' : en ∈ addSubShiftEnc .instr_subs_addsub_shift 1 1 d n e := by simpa only [encode] using he
   obtain ⟨hf, rfl⟩ := enc_mem he'
   have harm : ∀ s σ, Setting s p σ → Arm.run ⟨.instr_subs_addsub_shift, addSubShiftWord (sfBit w) 1 1
@@ -448,16 +448,16 @@ theorem subs_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shif
 
 /-! ## The theorems -/
 
-theorem add_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASL ⟨w, .ADD_s d n e⟩ :=
+theorem add_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .ADD_s d n e⟩ :=
   CondSel.matches_of _ fun p en he => add_matches' d n e p en he
 
-theorem adds_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASL ⟨w, .ADDS_s d n e⟩ :=
+theorem adds_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .ADDS_s d n e⟩ :=
   CondSel.matches_of _ fun p en he => adds_matches' d n e p en he
 
-theorem sub_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASL ⟨w, .SUB_s d n e⟩ :=
+theorem sub_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .SUB_s d n e⟩ :=
   CondSel.matches_of _ fun p en he => sub_matches' d n e p en he
 
-theorem subs_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASL ⟨w, .SUBS_s d n e⟩ :=
+theorem subs_shift_matches {w : RegWidth} (d n : RegOrZr w) (e : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .SUBS_s d n e⟩ :=
   CondSel.matches_of _ fun p en he => subs_matches' d n e p en he
 
 end KrakenASL.Proofs.AddSubShift

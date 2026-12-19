@@ -5,12 +5,30 @@ clause of `Inv` or a limit of `step`.
 
 - **GAP-1 Fetch.** `step` is given the instruction word; it does not read it from memory. Instruction
   aborts, breakpoints, PC alignment faults and self-modifying code are outside the model.
-- **GAP-2 Untagged addresses.** `Inv.untagged` (`Untagged`): the spec's `AddrTop` gives bit 63 for
-  every EL0 address, so an address's top byte is part of it, as in Kraken. It is stated with the
-  spec's function rather than as `TCR` bits because which `TCR` applies depends on the
-  configuration (EL0 under a VHE host kernel uses `TCR_EL2`; AArch32 at EL3 or EL1 changes it
-  again). Linux enables top-byte-ignore for EL0; the statement does not assume Linux, so programs
-  that rely on tagged pointers are not covered.
+- **GAP-2 Tagged addresses (top-byte-ignore).** `Inv.addrTop` (`AddrTopOK`): the spec's `AddrTop`
+  gives 55 or 63 for every EL0 address, so EL0's translation regime is AArch64, with top-byte-ignore
+  on or off. `AddrTop` is 31 exactly when that regime is AArch32, so this is a consistency
+  condition (kind A), which every AArch64 process meets, not a choice of the OS. It is stated with the spec's function rather than as `TCR` bits because which `TCR`
+  applies depends on the configuration (EL0 under a VHE host kernel uses `TCR_EL2`; AArch32 at EL3
+  or EL1 changes it again). Linux 7.4-rc4 turns top-byte-ignore on for EL0, for instruction and
+  data addresses alike (`TCR_EL1.TBI0` set, `TBID0` clear, `arch/arm64/mm/proc.S:539`), and meets
+  the clause with 55. Kraken does not model top-byte-ignore (`ASL_FINDINGS.md`, finding 18;
+  Kraken issue #399):
+  - **Branches: the condition `Low`.** With top-byte-ignore on, the spec continues a branch at the
+    target with its top byte replaced by the sign extension of bit 55, while Kraken's `BR`, `BLR`
+    and `RET` keep the register's full value, tag included. So `SoundFor` assumes, and
+    `CompleteFor` concludes only for outcomes where, Kraken's next PC is `Low` (below 2^55). The
+    spec leaves a `Low` target unchanged with top-byte-ignore on or off, so nothing more is assumed.
+    The condition also covers falling through to `p.upper`. Nothing is claimed about an execution
+    that continues at a tagged or kernel address.
+  - **Data: no hypothesis yet.** Translation is outside the slice: the replacement of the spec's
+    memory access looks a byte up by its full 64-bit address. So it is faithful for Kraken's `dmem`
+    only if `dmem` holds only untagged user-space (`Low`) addresses; that is trusted (`TRUST.md`).
+    Then an access through a tagged data pointer (HWASan, MTE heap tags) finds the address outside
+    `dmem` and faults, in Kraken and in the model, where the processor succeeds: Kraken is
+    imprecise there, not unsound. If `dmem` held a tagged alias of an address, Kraken would treat
+    the two as distinct bytes, which is unsound with respect to such a processor. No proof uses the
+    condition today; a later statement change is to make it a hypothesis that one does.
 - **GAP-3 Profiling and branch records.** `Inv.noSpe` (`NoSpe`), `Inv.noBrbe` (`NoBrbe`): SPE and
   BRBE may be implemented, but are not enabled at EL0: the spec's `StatisticalProfilingEnabled` and
   `BranchRecordAllowed` for EL0 are false. Their effects (records written to memory or system
@@ -80,9 +98,11 @@ clause of `Inv` or a limit of `step`.
     not covered.
   - **Watchpoints.** A debugger's watchpoint would make the access fault; not modelled.
 
-  Excluded by `Inv`: translation regimes and address tagging (GAP-2), alignment faults (GAP-9; the
+  Excluded by `Inv`: translation regimes other than AArch64's (GAP-2), alignment faults (GAP-9; the
   caller `Mem`, which checks alignment, is kept), profiling (GAP-3), and MTE tag-check faults
-  (below). The memory type is not a clause of `Inv` either: it is a limit (GAP-10).
+  (below). Address tagging is not excluded: a branch is covered by the `Low` condition of the
+  theorems, and a data address by the trusted condition that `dmem` holds only `Low` addresses
+  (GAP-2). The memory type is not a clause of `Inv` either: it is a limit (GAP-10).
 
   **MTE tag-check faults: excluded by `Inv.noTagCheck`, enforced by the replacement's check.**
   `NoTagCheckFaults` says the `TCF0` field of EL0's system control register selects no tag-check
@@ -145,7 +165,7 @@ since on a system with `SA0` set a Kraken that carried on would be unsound). Whe
 and `SA0` is clear, Kraken rejects what the processor runs: incomplete, not wrong. QEMU user mode
 does not check SP alignment, so only real hardware can test Kraken's fault.
 
-`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`
+`AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`
 and `NoBrbe` are required of every state with the same configuration (`St.fixed`: the features,
 `PSTATE.EL`/`nRW`/`IL`/`SS`, the control registers those functions read, and the implementation
 choices `ScaGranuleOK` and `Devpage2OK` constrain), so they constrain only the configuration, which

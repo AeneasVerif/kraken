@@ -138,7 +138,7 @@ theorem prfm_matches [Kraken.Labels] (op : PrefetchOp) (a : AddrExpr) (p : Std.R
     (hm : e.cls.encodings.any (·.matches e.word) = true)
     (hcls : ∀ s σ, Inv σ → Rel ⟨s, p.lower⟩ σ →
       ((e.cls.run ⟨32, e.word⟩).run σ).All (fun q => q.2 = σ) (fun _ => False)) :
-    SoundFor ⟨.W64, .PRFM op a⟩ e p ∧ CompleteFor ⟨.W64, .PRFM op a⟩ e p := by
+    SoundForAnyPC ⟨.W64, .PRFM op a⟩ e p ∧ CompleteForAnyPC ⟨.W64, .PRFM op a⟩ e p := by
   have hrun : ∀ s σ, Setting s p σ → (Arm.run e σ).All (fun q => q.2 = Branch.fallPost σ) (fun _ => False) :=
     fun s σ hs => arm_all e σ _ _ hm rfl rfl
       (hcls s _ (hs.inv.of_fixed rfl) (Branch.rel_kb s _ σ hs.rel))
@@ -178,8 +178,8 @@ theorem prfm_reg_match (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1) (rn r
 theorem prfm_imm_matches [Kraken.Labels] (op : PrefetchOp) (base : RegOrSp .W64) (c : ConstExpr)
     (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .PRFM op ⟨base, .imm ⟨c, none⟩⟩⟩ (·.interp! p)) :
-    SoundFor ⟨.W64, .PRFM op ⟨base, .imm ⟨c, none⟩⟩⟩ e p ∧
-      CompleteFor ⟨.W64, .PRFM op ⟨base, .imm ⟨c, none⟩⟩⟩ e p := by
+    SoundForAnyPC ⟨.W64, .PRFM op ⟨base, .imm ⟨c, none⟩⟩⟩ e p ∧
+      CompleteForAnyPC ⟨.W64, .PRFM op ⟨base, .imm ⟨c, none⟩⟩⟩ e p := by
   simp only [encode, encodeRegN, encodePrfm] at he
   obtain ⟨imm12, rfl⟩ := ldStUoffEnc_mem he
   exact prfm_matches op _ p _ (prfm_imm_match _ _ _) (fun s σ h hrel =>
@@ -188,7 +188,7 @@ theorem prfm_imm_matches [Kraken.Labels] (op : PrefetchOp) (base : RegOrSp .W64)
 theorem prfm_reg_matches [Kraken.Labels] (op : PrefetchOp) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .PRFM op ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨.W64, .PRFM op ⟨base, .reg er⟩⟩ e p ∧ CompleteFor ⟨.W64, .PRFM op ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨.W64, .PRFM op ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨.W64, .PRFM op ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN, encodePrfm] at he
   obtain ⟨sh, hsh, rfl⟩ := LdrStrReg.enc_mem (w := .W64) he
   exact prfm_matches op _ p _ (prfm_reg_match _ _ _ _ _) (fun s σ h hrel =>
@@ -197,7 +197,7 @@ theorem prfm_reg_matches [Kraken.Labels] (op : PrefetchOp) (base : RegOrSp .W64)
 /-! ## For the headline -/
 
 theorem prfm_matchesASL (op : PrefetchOp) (a : AddrExpr) (hs : Instr.inScope ⟨.W64, .PRFM op a⟩ = true) :
-    MatchesASL ⟨.W64, .PRFM op a⟩ := by
+    MatchesASLAnyPC ⟨.W64, .PRFM op a⟩ := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | er⟩
   · exact ⟨fun _ p e he => (prfm_imm_matches op base c p e he).1,
       fun _ _ p e he => (prfm_imm_matches op base c p e he).2⟩

@@ -277,7 +277,7 @@ theorem ls_matches_of [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (src2 : S
     (hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, o⟩ s p).All post ↔
       post ⟨{ s with regs := (s.regs.setRegOrZr d (f (s.regs.getRegOrZr n) (src2.interp s.regs p))) }, p.upper⟩)
     (e : Enc) (he : e ∈ logShiftEnc cls opc nb d n src2) :
-    SoundFor ⟨w, o⟩ e p ∧ CompleteFor ⟨w, o⟩ e p := by
+    SoundForAnyPC ⟨w, o⟩ e p ∧ CompleteForAnyPC ⟨w, o⟩ e p := by
   obtain ⟨ha, h6, rfl⟩ := encode_ls he
   have hv : ∀ s : MachineData, src2.interp s.regs p =
       kshift src2.shift (s.regs.getRegOrZr src2.reg) (BitVec.ofInt 6 src2.amount.toInt).toNat := by
@@ -390,7 +390,7 @@ theorem lsf_matches_of [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (src2 : 
         status := StatusFlags.from_result (f (s.regs.getRegOrZr n) (src2.interp s.regs p)) ⟨false, false⟩,
         regs := (s.regs.setRegOrZr d (f (s.regs.getRegOrZr n) (src2.interp s.regs p))) }, p.upper⟩)
     (e : Enc) (he : e ∈ logShiftEnc cls opc nb d n src2) :
-    SoundFor ⟨w, o⟩ e p ∧ CompleteFor ⟨w, o⟩ e p := by
+    SoundForAnyPC ⟨w, o⟩ e p ∧ CompleteForAnyPC ⟨w, o⟩ e p := by
   obtain ⟨ha, h6, rfl⟩ := encode_ls he
   have hv : ∀ s : MachineData, src2.interp s.regs p =
       kshift src2.shift (s.regs.getRegOrZr src2.reg) (BitVec.ofInt 6 src2.amount.toInt).toNat := by
@@ -407,44 +407,44 @@ theorem lsf_matches_of [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (src2 : 
 
 /-! ## The theorems -/
 
-theorem and_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .AND_s d n src2⟩ :=
+theorem and_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .AND_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     ls_matches_of d n src2 .instr_and_log_shift 0 0 (fun x y => x &&& y)
       (.inl ⟨rfl, rfl, rfl, rfl⟩) _ p (fun _ _ => Iff.rfl) e he
 
-theorem bic_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .BIC_s d n src2⟩ :=
+theorem bic_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .BIC_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     ls_matches_of d n src2 .instr_bic_log_shift 0 1 (fun x y => x &&& ~~~y)
       (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)) _ p (fun _ _ => Iff.rfl) e he
 
-theorem orr_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .ORR_s d n src2⟩ :=
+theorem orr_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .ORR_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     ls_matches_of d n src2 .instr_orr_log_shift 1 0 (fun x y => x ||| y)
       (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))) _ p (fun _ _ => Iff.rfl) e he
 
-theorem orn_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .ORN_s d n src2⟩ :=
+theorem orn_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .ORN_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     ls_matches_of d n src2 .instr_orn_log_shift 1 1 (fun x y => x ||| ~~~y)
       (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)))) _ p (fun _ _ => Iff.rfl) e he
 
-theorem eor_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .EOR_s d n src2⟩ :=
+theorem eor_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .EOR_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     ls_matches_of d n src2 .instr_eor_log_shift 2 0 (fun x y => x ^^^ y)
       (.inr (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))))) _ p (fun _ _ => Iff.rfl) e he
 
-theorem eon_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .EON_s d n src2⟩ :=
+theorem eon_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .EON_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     ls_matches_of d n src2 .instr_eon 2 1 (fun x y => x ^^^ ~~~y)
       (.inr (.inr (.inr (.inr (.inr ⟨rfl, rfl, rfl, rfl⟩))))) _ p (fun _ _ => Iff.rfl) e he
 
-theorem ands_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .ANDS_s d n src2⟩ :=
+theorem ands_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .ANDS_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     lsf_matches_of d n src2 .instr_ands_log_shift 3 0 (fun x y => x &&& y)
       (.inl ⟨rfl, rfl, rfl, rfl⟩) _ p
       (fun _ _ => by simp [KrakenASL.Kraken.run, Instr.interp, Operation.interp, MachineData.setRegOrZr,
         Kraken.Effects.All]) e he
 
-theorem bics_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASL ⟨w, .BICS_s d n src2⟩ :=
+theorem bics_s_matches {w} (d n : RegOrZr w) (src2 : ShiftRegExpr w) : MatchesASLAnyPC ⟨w, .BICS_s d n src2⟩ :=
   CondSel.matches_of _ fun p e he =>
     lsf_matches_of d n src2 .instr_bics 3 1 (fun x y => x &&& ~~~y)
       (.inr ⟨rfl, rfl, rfl, rfl⟩) _ p

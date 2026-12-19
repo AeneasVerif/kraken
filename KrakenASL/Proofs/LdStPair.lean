@@ -1125,7 +1125,7 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
       StackFine s base ∧ ∃ b1 b2, Mem.loadBytes s.dmem (kaddrP s base c p ix) k = some b1 ∧
         Mem.loadBytes s.dmem (kaddrP s base c p ix + BitVec.ofNat 64 k) k = some b2 ∧
         post ⟨{ s with regs := ((kregs ix s base c p).setRegOrZr d1 (val b1)).setRegOrZr d2 (val b2) }, p.upper⟩) :
-    SoundFor i ⟨cls, word⟩ p ∧ CompleteFor i ⟨cls, word⟩ p := by
+    SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -1229,7 +1229,7 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
     (hkr : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ Asl.Mem.mapped s.dmem (kaddrP s base c p ix) (2 * k) = true ∧
         post ⟨{ s with regs := kregs ix s base c p, dmem := kmem s }, p.upper⟩) :
-    SoundFor i ⟨cls, word⟩ p ∧ CompleteFor i ⟨cls, word⟩ p := by
+    SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -1801,7 +1801,7 @@ theorem ldp_matches [Kraken.Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (base : R
     (ix : Option Index) (p : Std.Rco Int64) (e : Enc) (htt : sameZr d1 d2 = false)
     (hno : ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false))
     (he : e ∈ encode ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p ∧ CompleteFor ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p := by
+    SoundForAnyPC ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p ∧ CompleteForAnyPC ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p := by
   rw [encode_ldp] at he
   obtain ⟨hf, rfl⟩ := pair_mem he
   have hoff := pairOff_w w _ hf
@@ -1820,8 +1820,8 @@ theorem ldpsw_matches [Kraken.Labels] (d1 d2 : RegOrZr .W64) (base : RegOrSp .W6
     (ix : Option Index) (p : Std.Rco Int64) (e : Enc) (htt : sameZr d1 d2 = false)
     (hno : ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false))
     (he : e ∈ encode ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ (·.interp! p)) :
-    SoundFor ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p ∧
-      CompleteFor ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p := by
+    SoundForAnyPC ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p ∧
+      CompleteForAnyPC ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p := by
   rw [encode_ldpsw] at he
   obtain ⟨hf, rfl⟩ := pair_mem he
   have hoff := pairOff_eq 2 4 (.inl ⟨rfl, rfl⟩) _ hf
@@ -1838,7 +1838,7 @@ theorem stp_matches [Kraken.Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (base : R
     (ix : Option Index) (p : Std.Rco Int64) (e : Enc)
     (hno : ix = none ∨ (sameReg base s1 = false ∧ sameReg base s2 = false))
     (he : e ∈ encode ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩ (·.interp! p)) :
-    SoundFor ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p ∧ CompleteFor ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p := by
+    SoundForAnyPC ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p ∧ CompleteForAnyPC ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p := by
   rw [encode_stp] at he
   obtain ⟨hf, rfl⟩ := pair_mem he
   have hoff := pairOff_w w _ hf
@@ -1929,36 +1929,36 @@ def freshSt16 (a : BitVec 64) : MachineData := { dmem := freshMem16 a }
 theorem ldp_completes [Kraken.Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (base : RegOrSp .W64)
     (c : ConstExpr) (ix : Option Index) (p : Std.Rco Int64) :
     (KrakenASL.Kraken.run ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩
-      (freshSt16 (kaddrP {} base c p ix)) p).All (fun _ => True) := by
+      (freshSt16 (kaddrP {} base c p ix)) p).All (fun st => st.pc = p.upper) := by
   rw [kraken_ldp]
   obtain ⟨h1, h2⟩ := mapped_split _ _ w.bytes w.bytes
     (freshMem16_mapped (kaddrP {} base c p ix) _ (by cases w <;> decide))
   obtain ⟨b1, hb1⟩ := loadBytes_of_mapped h1
   obtain ⟨b2, hb2⟩ := loadBytes_of_mapped h2
-  exact ⟨fun _ => rfl, b1, b2, hb1, hb2, trivial⟩
+  exact ⟨fun _ => rfl, b1, b2, hb1, hb2, rfl⟩
 
 theorem ldpsw_completes [Kraken.Labels] (d1 d2 : RegOrZr .W64) (base : RegOrSp .W64)
     (c : ConstExpr) (ix : Option Index) (p : Std.Rco Int64) :
     (KrakenASL.Kraken.run ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩
-      (freshSt16 (kaddrP {} base c p ix)) p).All (fun _ => True) := by
+      (freshSt16 (kaddrP {} base c p ix)) p).All (fun st => st.pc = p.upper) := by
   rw [kraken_ldpsw]
   obtain ⟨h1, h2⟩ := mapped_split _ _ 4 4 (freshMem16_mapped (kaddrP {} base c p ix) _ (by decide))
   obtain ⟨b1, hb1⟩ := loadBytes_of_mapped h1
   obtain ⟨b2, hb2⟩ := loadBytes_of_mapped h2
-  exact ⟨fun _ => rfl, b1, b2, hb1, hb2, trivial⟩
+  exact ⟨fun _ => rfl, b1, b2, hb1, hb2, rfl⟩
 
 theorem stp_completes [Kraken.Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (base : RegOrSp .W64)
     (c : ConstExpr) (ix : Option Index) (p : Std.Rco Int64) :
     (KrakenASL.Kraken.run ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩
-      (freshSt16 (kaddrP {} base c p ix)) p).All (fun _ => True) := by
+      (freshSt16 (kaddrP {} base c p ix)) p).All (fun st => st.pc = p.upper) := by
   rw [kraken_stp']
-  exact ⟨fun _ => rfl, freshMem16_mapped (kaddrP {} base c p ix) _ (by cases w <;> decide), trivial⟩
+  exact ⟨fun _ => rfl, freshMem16_mapped (kaddrP {} base c p ix) _ (by cases w <;> decide), rfl⟩
 
 /-! ## For the headline -/
 
 theorem ldp_matchesASL (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
     (hs : Instr.inScope ⟨w, .LDP d1 d2 a⟩ = true) (hx : Instr.excluded ⟨w, .LDP d1 d2 a⟩ = false) :
-    MatchesASL ⟨w, .LDP d1 d2 a⟩ := by
+    MatchesASLAnyPC ⟨w, .LDP d1 d2 a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have key : sameZr d1 d2 = false ∧ (ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false)) := by
       rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
@@ -1968,7 +1968,7 @@ theorem ldp_matchesASL (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
 
 theorem ldpsw_matchesASL (d1 d2 : RegOrZr .W64) (a : AddrExpr)
     (hs : Instr.inScope ⟨.W64, .LDPSW d1 d2 a⟩ = true) (hx : Instr.excluded ⟨.W64, .LDPSW d1 d2 a⟩ = false) :
-    MatchesASL ⟨.W64, .LDPSW d1 d2 a⟩ := by
+    MatchesASLAnyPC ⟨.W64, .LDPSW d1 d2 a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have key : sameZr d1 d2 = false ∧ (ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false)) := by
       rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
@@ -1978,7 +1978,7 @@ theorem ldpsw_matchesASL (d1 d2 : RegOrZr .W64) (a : AddrExpr)
 
 theorem stp_matchesASL (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
     (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true) (hx : Instr.excluded ⟨w, .STP s1 s2 a⟩ = false) :
-    MatchesASL ⟨w, .STP s1 s2 a⟩ := by
+    MatchesASLAnyPC ⟨w, .STP s1 s2 a⟩ := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
   · have key : ix = none ∨ (sameReg base s1 = false ∧ sameReg base s2 = false) := by
       rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]

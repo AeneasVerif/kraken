@@ -152,7 +152,7 @@ theorem dp_matches_of [Kraken.Labels] {w : RegWidth} (d : RegOrZr w) (o : Operat
       (cls.run ⟨32, word⟩).run σ = .ok ((), wrPost σ (zrField d).toNat ((val s).setWidth 64)))
     (hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, o⟩ s p).All post ↔
       post ⟨{ s with regs := s.regs.setRegOrZr d (val s) }, p.upper⟩) :
-    SoundFor ⟨w, o⟩ ⟨cls, word⟩ p ∧ CompleteFor ⟨w, o⟩ ⟨cls, word⟩ p := by
+    SoundForAnyPC ⟨w, o⟩ ⟨cls, word⟩ p ∧ CompleteForAnyPC ⟨w, o⟩ ⟨cls, word⟩ p := by
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hkr
     rw [dp_arm s _ σ hs.rel d _ cls word hm (hc s _)]
@@ -368,11 +368,11 @@ theorem sdiv_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
 /-! ## Agreement -/
 
 theorem matches_of (i : Instr)
-    (h : ∀ [Kraken.Labels] (p : Std.Rco Int64) e, e ∈ encode i (·.interp! p) → SoundFor i e p ∧ CompleteFor i e p) :
-    MatchesASL i :=
+    (h : ∀ [Kraken.Labels] (p : Std.Rco Int64) e, e ∈ encode i (·.interp! p) → SoundForAnyPC i e p ∧ CompleteForAnyPC i e p) :
+    MatchesASLAnyPC i :=
   ⟨fun _ p e he => (h p e he).1, fun _ _ p e he => (h p e he).2⟩
 
-theorem madd_matches {w} (d n m a : RegOrZr w) : MatchesASL ⟨w, .MADD d n m a⟩ :=
+theorem madd_matches {w} (d n m a : RegOrZr w) : MatchesASLAnyPC ⟨w, .MADD d n m a⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_madd _ p
@@ -380,7 +380,7 @@ theorem madd_matches {w} (d n m a : RegOrZr w) : MatchesASL ⟨w, .MADD d n m a�
       (matches_dp3 _ _ _ _ _ _ _ _ (.inl ⟨rfl, rfl, rfl⟩)) (fun s pc σ h => madd_cls σ s pc h d n m a)
       (fun _ _ => Iff.rfl)
 
-theorem msub_matches {w} (d n m a : RegOrZr w) : MatchesASL ⟨w, .MSUB d n m a⟩ :=
+theorem msub_matches {w} (d n m a : RegOrZr w) : MatchesASLAnyPC ⟨w, .MSUB d n m a⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_msub _ p
@@ -389,7 +389,7 @@ theorem msub_matches {w} (d n m a : RegOrZr w) : MatchesASL ⟨w, .MSUB d n m a�
       (fun _ _ => Iff.rfl)
 
 theorem smaddl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64) :
-    MatchesASL ⟨.W64, .SMADDL d n m a⟩ :=
+    MatchesASLAnyPC ⟨.W64, .SMADDL d n m a⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_smaddl _ p
@@ -399,7 +399,7 @@ theorem smaddl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64
       (fun s pc σ h => smaddl_cls σ s pc h d n m a) (fun _ _ => Iff.rfl)
 
 theorem smsubl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64) :
-    MatchesASL ⟨.W64, .SMSUBL d n m a⟩ :=
+    MatchesASLAnyPC ⟨.W64, .SMSUBL d n m a⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_smsubl _ p
@@ -409,7 +409,7 @@ theorem smsubl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64
       (fun s pc σ h => smsubl_cls σ s pc h d n m a) (fun _ _ => Iff.rfl)
 
 theorem umaddl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64) :
-    MatchesASL ⟨.W64, .UMADDL d n m a⟩ :=
+    MatchesASLAnyPC ⟨.W64, .UMADDL d n m a⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_umaddl _ p
@@ -420,7 +420,7 @@ theorem umaddl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64
       (fun s pc σ h => umaddl_cls σ s pc h d n m a) (fun _ _ => Iff.rfl)
 
 theorem umsubl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64) :
-    MatchesASL ⟨.W64, .UMSUBL d n m a⟩ :=
+    MatchesASLAnyPC ⟨.W64, .UMSUBL d n m a⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_umsubl _ p
@@ -430,7 +430,7 @@ theorem umsubl_matches (d : RegOrZr .W64) (n m : RegOrZr .W32) (a : RegOrZr .W64
       (matches_dp3 _ _ _ _ _ _ _ _ (.inr (.inr (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)))))))
       (fun s pc σ h => umsubl_cls σ s pc h d n m a) (fun _ _ => Iff.rfl)
 
-theorem smulh_matches (d n m : RegOrZr .W64) : MatchesASL ⟨.W64, .SMULH d n m⟩ :=
+theorem smulh_matches (d n m : RegOrZr .W64) : MatchesASLAnyPC ⟨.W64, .SMULH d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_smulh _ p
@@ -438,7 +438,7 @@ theorem smulh_matches (d n m : RegOrZr .W64) : MatchesASL ⟨.W64, .SMULH d n m�
       (matches_dp3 _ _ _ _ _ _ _ _ (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl, rfl⟩))))))))
       (fun s pc σ h => smulh_cls σ s pc h d n m) (fun _ _ => Iff.rfl)
 
-theorem umulh_matches (d n m : RegOrZr .W64) : MatchesASL ⟨.W64, .UMULH d n m⟩ :=
+theorem umulh_matches (d n m : RegOrZr .W64) : MatchesASLAnyPC ⟨.W64, .UMULH d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_umulh _ p
@@ -447,7 +447,7 @@ theorem umulh_matches (d n m : RegOrZr .W64) : MatchesASL ⟨.W64, .UMULH d n m�
       (matches_dp3 _ _ _ _ _ _ _ _ (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨rfl, rfl, rfl, rfl, rfl⟩))))))))
       (fun s pc σ h => umulh_cls σ s pc h d n m) (fun _ _ => Iff.rfl)
 
-theorem udiv_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .UDIV d n m⟩ :=
+theorem udiv_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .UDIV d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_udiv _ p
@@ -455,7 +455,7 @@ theorem udiv_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .UDIV d n m⟩ :
       (matches_dp2 _ _ _ _ _ _ (.inl ⟨rfl, rfl⟩)) (fun s pc σ h => udiv_cls σ s pc h d n m)
       (fun _ _ => Iff.rfl)
 
-theorem sdiv_matches {w} (d n m : RegOrZr w) : MatchesASL ⟨w, .SDIV d n m⟩ :=
+theorem sdiv_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .SDIV d n m⟩ :=
   matches_of _ fun p e he => by
     simp only [encode, List.mem_singleton] at he; subst he
     exact dp_matches_of d _ .instr_sdiv _ p

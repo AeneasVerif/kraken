@@ -629,7 +629,7 @@ theorem wr_matches_of [Kraken.Labels] {w : RegWidth} (o : Operation w) (d : RegO
       (e.cls.run ⟨32, e.word⟩).run σ = .ok ((), wrPost σ (zrField d).toNat ((f s).setWidth 64)))
     (hk : ∀ s (post : MachineState → Prop), (KrakenASL.Kraken.run ⟨w, o⟩ s p).All post ↔
       post ⟨{ s with regs := s.regs.setRegOrZr d (f s) }, p.upper⟩) :
-    SoundFor ⟨w, o⟩ e p ∧ CompleteFor ⟨w, o⟩ e p := by
+    SoundForAnyPC ⟨w, o⟩ e p ∧ CompleteForAnyPC ⟨w, o⟩ e p := by
   have harm : ∀ s σ, Rel ⟨s, p.lower⟩ σ →
       Arm.run e σ = .ok ((), csPost σ (zrField d).toNat ((f s).setWidth 64)) := by
     intro s σ hrel
@@ -660,7 +660,7 @@ theorem ofNat6 (w : RegWidth) (k : Nat) (h : k < w.bits) : (BitVec.ofNat 6 k).to
 
 theorem mod_bits (w : RegWidth) (k : Nat) (h : k < w.bits) : k % w.bits = k := Nat.mod_eq_of_lt h
 
-theorem ubfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASL ⟨w, .UBFM d n immr imms⟩ :=
+theorem ubfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASLAnyPC ⟨w, .UBFM d n immr imms⟩ :=
   matches_of _ fun p e he => by
     obtain ⟨hr, hs, rfl⟩ := bfmEnc_mem (by simpa only [encode] using he)
     refine wr_matches_of _ d _ p (fun s => evalUBFM (s.regs.getRegOrZr n) immr imms)
@@ -672,7 +672,7 @@ theorem ubfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASL ⟨w, 
     · intro s post
       simp [KrakenASL.Kraken.run, Instr.interp, Operation.interp, MachineData.setRegOrZr, Kraken.Effects.All]
 
-theorem sbfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASL ⟨w, .SBFM d n immr imms⟩ :=
+theorem sbfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASLAnyPC ⟨w, .SBFM d n immr imms⟩ :=
   matches_of _ fun p e he => by
     obtain ⟨hr, hs, rfl⟩ := bfmEnc_mem (by simpa only [encode] using he)
     refine wr_matches_of _ d _ p (fun s => evalSBFM (s.regs.getRegOrZr n) immr imms)
@@ -684,7 +684,7 @@ theorem sbfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASL ⟨w, 
     · intro s post
       simp [KrakenASL.Kraken.run, Instr.interp, Operation.interp, MachineData.setRegOrZr, Kraken.Effects.All]
 
-theorem bfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASL ⟨w, .BFM d n immr imms⟩ :=
+theorem bfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASLAnyPC ⟨w, .BFM d n immr imms⟩ :=
   matches_of _ fun p e he => by
     obtain ⟨hr, hs, rfl⟩ := bfmEnc_mem (by simpa only [encode] using he)
     refine wr_matches_of _ d _ p (fun s => evalBFM (s.regs.getRegOrZr d) (s.regs.getRegOrZr n) immr imms)
@@ -696,7 +696,7 @@ theorem bfm_matches {w} (d n : RegOrZr w) (immr imms : Nat) : MatchesASL ⟨w, .
     · intro s post
       simp [KrakenASL.Kraken.run, Instr.interp, Operation.interp, MachineData.setRegOrZr, Kraken.Effects.All]
 
-theorem extr_matches {w} (d n m : RegOrZr w) (lsb : Nat) : MatchesASL ⟨w, .EXTR d n m lsb⟩ :=
+theorem extr_matches {w} (d n m : RegOrZr w) (lsb : Nat) : MatchesASLAnyPC ⟨w, .EXTR d n m lsb⟩ :=
   matches_of _ fun p e he => by
     simp only [encode] at he
     split at he

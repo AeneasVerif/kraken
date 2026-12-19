@@ -185,7 +185,7 @@ theorem lit_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w)
     (hK : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       ∃ bs, Mem.loadBytes s.dmem (Kraken.label! l).toBitVec kb = some bs ∧
         post ⟨{ s with regs := s.regs.setRegOrZr dst (F bs) }, p.upper⟩) :
-    SoundFor i ⟨cls, word⟩ p ∧ CompleteFor i ⟨cls, word⟩ p := by
+    SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._PC.w = 64 ∧
@@ -260,7 +260,7 @@ theorem lit_mem {cls : Cls} {opc : BitVec 2} {rt : BitVec 5} {val : ConstExpr �
 
 theorem ldr_lit_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (l : Label)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ e p ∧ CompleteFor ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ e p := by
+    SoundForAnyPC ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ e p ∧ CompleteForAnyPC ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ e p := by
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := lit_mem he
   cases w
@@ -275,8 +275,8 @@ theorem ldr_lit_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (l : La
 
 theorem ldrsw_lit_matches [Kraken.Labels] (dst : RegOrZr .W64) (l : Label) (p : Std.Rco Int64)
     (e : Enc) (he : e ∈ encode ⟨.W64, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ (·.interp! p)) :
-    SoundFor ⟨.W64, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ e p ∧
-      CompleteFor ⟨.W64, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ e p := by
+    SoundForAnyPC ⟨.W64, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ e p ∧
+      CompleteForAnyPC ⟨.W64, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ e p := by
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := lit_mem he
   exact lit_matches _ dst l p _ _ _ 4 (by decide) _
@@ -286,12 +286,12 @@ theorem ldrsw_lit_matches [Kraken.Labels] (dst : RegOrZr .W64) (l : Label) (p : 
     (lit_off l p hf) (kraken_ldrsw_lit dst l p)
 
 theorem ldr_lit_matchesASL (w : RegWidth) (dst : RegOrZr w) (l : LitAddrExpr) :
-    MatchesASL ⟨w, .LDR dst (.lit (.addr l))⟩ :=
+    MatchesASLAnyPC ⟨w, .LDR dst (.lit (.addr l))⟩ :=
   ⟨fun _ p e he => (ldr_lit_matches w dst l.label p e he).1,
     fun _ _ p e he => (ldr_lit_matches w dst l.label p e he).2⟩
 
 theorem ldrsw_lit_matchesASL (dst : RegOrZr .W64) (l : LitAddrExpr) :
-    MatchesASL ⟨.W64, .LDRSW dst (.lit (.addr l))⟩ :=
+    MatchesASLAnyPC ⟨.W64, .LDRSW dst (.lit (.addr l))⟩ :=
   ⟨fun _ p e he => (ldrsw_lit_matches dst l.label p e he).1,
     fun _ _ p e he => (ldrsw_lit_matches dst l.label p e he).2⟩
 

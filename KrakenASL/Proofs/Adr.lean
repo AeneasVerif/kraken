@@ -307,7 +307,7 @@ theorem arm_adrp [Kraken.Labels] (dst : RegOrZr .W64) (t : ConstExpr) (s : Machi
 theorem pc_succ (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4) :
     p.upper.toBitVec = p.lower.toBitVec + 4 := by rw [hlen]; rfl
 
-theorem adr_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASL ⟨.W64, .ADR dst t⟩ := by
+theorem adr_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASLAnyPC ⟨.W64, .ADR dst t⟩ := by
   refine ⟨fun _ p e he => ?_, fun _ _ p e he => ?_⟩
   · obtain ⟨hf, rfl⟩ := encode_adr dst t p e he
     intro s σ post hs hk
@@ -321,7 +321,7 @@ theorem adr_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASL ⟨.W64, .
     rw [kraken_adr]
     exact harm _ (rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len))
 
-theorem adrp_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASL ⟨.W64, .ADRP dst t⟩ := by
+theorem adrp_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASLAnyPC ⟨.W64, .ADRP dst t⟩ := by
   refine ⟨fun _ p e he => ?_, fun _ _ p e he => ?_⟩
   · obtain ⟨hf, rfl⟩ := encode_adrp dst t p e he
     intro s σ post hs hk

@@ -1,6 +1,7 @@
 module
 
 public import KrakenASL.Proofs.Asl
+public import KrakenASL.Proofs.Wp
 public import KrakenASL.Statement
 
 /-! # Evaluating the spec
@@ -138,11 +139,60 @@ theorem _root_.KrakenASL.Inv.of_fixed {σ σ' : St} (h : Inv σ) (hf : σ'.fixed
   simp only [St.fixed, Prod.mk.injEq] at hf'
   obtain ⟨hel, hnrw, hil, hss, hfeat, -, -, -, -, -, ⟨-, -, -, hidi, hcu⟩⟩ := hf'
   exact ⟨hel ▸ h.el0, hnrw ▸ h.aarch64, hfeat ▸ h.aa64, hil ▸ h.legal, hss ▸ h.noStep,
-    fun σ'' h'' => h.untagged σ'' (h''.trans hf), fun σ'' h'' => h.noGcs σ'' (h''.trans hf),
+    fun σ'' h'' => h.addrTop σ'' (h''.trans hf), fun σ'' h'' => h.noGcs σ'' (h''.trans hf),
     fun σ'' h'' => h.noAlignCheck σ'' (h''.trans hf), fun σ'' h'' => h.littleEndian σ'' (h''.trans hf),
     fun σ'' h'' => h.noPointerCheck σ'' (h''.trans hf), fun σ'' h'' => h.noTagCheck σ'' (h''.trans hf),
     fun σ'' h'' => h.noSpe σ'' (h''.trans hf), fun σ'' h'' => h.noBrbe σ'' (h''.trans hf),
     by unfold ScaGranuleOK; rw [hidi]; exact h.scaGranule,
     by unfold Devpage2OK; rw [hcu]; exact h.devpage2⟩
+
+/-! ## Soundness and completeness whatever the next PC
+
+The branches are the only instructions for which the theorems need the next PC to be a user-space
+address (`Low`): every other instruction keeps Kraken's PC in step with the spec's wherever it
+continues. Their proofs show the statements with the condition dropped, `SoundForAnyPC` and
+`CompleteForAnyPC`, which imply `SoundFor` and `CompleteFor` (`SoundForAnyPC.sound`,
+`CompleteForAnyPC.complete`). -/
+
+theorem _root_.Kraken.Effects.All.imp {post post' : MachineState → Prop} (x : Effects) (h : x.All post)
+    (hp : ∀ st, post st → post' st) : x.All post' := by
+  induction x with
+  | done => exact hp _ h
+  | undefined cont ih => exact fun v => ih v (h v)
+  | require_read_access _ cont ih => exact ih () h
+  | require_write_access _ cont ih => exact ih () h
+  | require_exec_access _ cont ih => exact ih () h
+  | _ => exact h
+
+/-- `SoundFor` without the condition that Kraken's next PC is `Low`. -/
+def SoundForAnyPC [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
+  ∀ s σ (post : MachineState → Prop), Setting s p σ → (Kraken.run i s p).All post →
+    (Arm.run e σ).All (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+      (fun _ => False)
+
+/-- `CompleteFor` without the condition that Kraken's next PC is `Low`. -/
+def CompleteForAnyPC [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
+  ∀ s σ (post : MachineState → Prop), CompleteSetting s p σ →
+    (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False) →
+      (Kraken.run i s p).All post
+
+/-- `MatchesASL` with `SoundForAnyPC` and `CompleteForAnyPC`. -/
+def MatchesASLAnyPC (i : Instr) : Prop :=
+  (∀ (_ : Labels) (p : Std.Rco Int64) e, e ∈ encode i (·.interp! p) → SoundForAnyPC i e p) ∧
+    (¬ Imprecise i → ∀ (_ : Labels) (p : Std.Rco Int64) e, e ∈ encode i (·.interp! p) →
+      CompleteForAnyPC i e p)
+
+theorem SoundForAnyPC.sound [Labels] {i : Instr} {e : Enc} {p : Std.Rco Int64}
+    (h : SoundForAnyPC i e p) : SoundFor i e p := fun s σ post hs hk =>
+  Outcome.All_mono _ (fun _ ⟨hi, hf, st', hr, _, hp⟩ => ⟨hi, hf, st', hr, hp⟩) (fun _ h => h)
+    (h s σ _ hs hk)
+
+theorem CompleteForAnyPC.complete [Labels] {i : Instr} {e : Enc} {p : Std.Rco Int64}
+    (h : CompleteForAnyPC i e p) : CompleteFor i e p := fun s σ post hs ha =>
+  h s σ (fun st => Low st.pc.toBitVec → post st) hs
+    (Outcome.All_mono _ (fun _ hp st' hr _ => hp st' hr) (fun _ h => h) ha)
+
+theorem MatchesASLAnyPC.toMatchesASL {i : Instr} (h : MatchesASLAnyPC i) : MatchesASL i :=
+  ⟨fun _ p e he => (h.1 _ p e he).sound, fun hi _ p e he => (h.2 hi _ p e he).complete⟩
 
 end KrakenASL.Proofs

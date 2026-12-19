@@ -402,7 +402,7 @@ theorem rld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w)
     (hK : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ ∃ bs, Mem.loadBytes s.dmem (LdrStrReg.kaddr s base er) kb = some bs ∧
         post ⟨{ s with regs := s.regs.setRegOrZr dst (F bs) }, p.upper⟩) :
-    SoundFor i ⟨cls, word⟩ p ∧ CompleteFor i ⟨cls, word⟩ p := by
+    SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -487,7 +487,7 @@ theorem rst_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w)
     (hK : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ (∃ bs, Mem.loadBytes s.dmem (LdrStrReg.kaddr s base er) kb = some bs) ∧
         post ⟨{ s with dmem := Mem.storeInt s.dmem (LdrStrReg.kaddr s base er) kb (V s).toInt }, p.upper⟩) :
-    SoundFor i ⟨cls, word⟩ p ∧ CompleteFor i ⟨cls, word⟩ p := by
+    SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
       ({ σ with krakenBranched := false } : St)._SP_EL0.w = 64 ∧
@@ -588,7 +588,7 @@ theorem regN_match (size opc : BitVec 2) (rm : BitVec 5) (t : MemExtendType) (sh
 
 theorem ldrb_reg_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ e p ∧ CompleteFor ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rld_matches _ dst base er p _ _ 1 (by decide) _ _
@@ -599,7 +599,7 @@ theorem ldrb_reg_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W
 
 theorem ldrh_reg_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRH dst ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .LDRH dst ⟨base, .reg er⟩⟩ e p ∧ CompleteFor ⟨.W32, .LDRH dst ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨.W32, .LDRH dst ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨.W32, .LDRH dst ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rld_matches _ dst base er p _ _ 2 (by decide) _ _
@@ -611,7 +611,7 @@ theorem ldrh_reg_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W
 theorem ldrsb_reg_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64)
     (er : MemExtRegExpr) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ e p ∧ CompleteFor ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   refine rld_matches _ dst base er p _ _ 1 (by decide) _ _ ?_
@@ -627,7 +627,7 @@ theorem ldrsb_reg_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base
 theorem ldrsh_reg_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64)
     (er : MemExtRegExpr) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ e p ∧ CompleteFor ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   refine rld_matches _ dst base er p _ _ 2 (by decide) _ _ ?_
@@ -643,8 +643,8 @@ theorem ldrsh_reg_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base
 theorem ldrsw_reg_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ (·.interp! p)) :
-    SoundFor ⟨.W64, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ e p ∧
-      CompleteFor ⟨.W64, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ e p := by
+    SoundForAnyPC ⟨.W64, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ e p ∧
+      CompleteForAnyPC ⟨.W64, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ e p := by
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rld_matches _ dst base er p _ _ 4 (by decide) _ _
@@ -655,7 +655,7 @@ theorem ldrsw_reg_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .
 
 theorem strb_reg_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRB src ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .STRB src ⟨base, .reg er⟩⟩ e p ∧ CompleteFor ⟨.W32, .STRB src ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨.W32, .STRB src ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨.W32, .STRB src ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rst_matches _ src base er p _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
@@ -666,7 +666,7 @@ theorem strb_reg_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W
 
 theorem strh_reg_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRH src ⟨base, .reg er⟩⟩ (·.interp! p)) :
-    SoundFor ⟨.W32, .STRH src ⟨base, .reg er⟩⟩ e p ∧ CompleteFor ⟨.W32, .STRH src ⟨base, .reg er⟩⟩ e p := by
+    SoundForAnyPC ⟨.W32, .STRH src ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨.W32, .STRH src ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rst_matches _ src base er p _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
@@ -678,37 +678,37 @@ theorem strh_reg_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W
 /-! ## For the headline -/
 
 theorem ldrb_reg_matchesASL (dst : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ :=
+    MatchesASLAnyPC ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ :=
   ⟨fun _ p e he => (ldrb_reg_matches dst base er p e he).1,
     fun _ _ p e he => (ldrb_reg_matches dst base er p e he).2⟩
 
 theorem strb_reg_matchesASL (src : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨.W32, .STRB src ⟨base, .reg er⟩⟩ :=
+    MatchesASLAnyPC ⟨.W32, .STRB src ⟨base, .reg er⟩⟩ :=
   ⟨fun _ p e he => (strb_reg_matches src base er p e he).1,
     fun _ _ p e he => (strb_reg_matches src base er p e he).2⟩
 
 theorem ldrh_reg_matchesASL (dst : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨.W32, .LDRH dst ⟨base, .reg er⟩⟩ :=
+    MatchesASLAnyPC ⟨.W32, .LDRH dst ⟨base, .reg er⟩⟩ :=
   ⟨fun _ p e he => (ldrh_reg_matches dst base er p e he).1,
     fun _ _ p e he => (ldrh_reg_matches dst base er p e he).2⟩
 
 theorem strh_reg_matchesASL (src : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨.W32, .STRH src ⟨base, .reg er⟩⟩ :=
+    MatchesASLAnyPC ⟨.W32, .STRH src ⟨base, .reg er⟩⟩ :=
   ⟨fun _ p e he => (strh_reg_matches src base er p e he).1,
     fun _ _ p e he => (strh_reg_matches src base er p e he).2⟩
 
 theorem ldrsb_reg_matchesASL {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ :=
+    MatchesASLAnyPC ⟨w, .LDRSB dst ⟨base, .reg er⟩⟩ :=
   ⟨fun _ p e he => (ldrsb_reg_matches dst base er p e he).1,
     fun _ _ p e he => (ldrsb_reg_matches dst base er p e he).2⟩
 
 theorem ldrsh_reg_matchesASL {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ :=
+    MatchesASLAnyPC ⟨w, .LDRSH dst ⟨base, .reg er⟩⟩ :=
   ⟨fun _ p e he => (ldrsh_reg_matches dst base er p e he).1,
     fun _ _ p e he => (ldrsh_reg_matches dst base er p e he).2⟩
 
 theorem ldrsw_reg_matchesASL (dst : RegOrZr .W64) (base : RegOrSp .W64) (er : MemExtRegExpr) :
-    MatchesASL ⟨.W64, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ :=
+    MatchesASLAnyPC ⟨.W64, .LDRSW dst (.addr ⟨base, .reg er⟩)⟩ :=
   ⟨fun _ p e he => (ldrsw_reg_matches dst base er p e he).1,
     fun _ _ p e he => (ldrsw_reg_matches dst base er p e he).2⟩
 
