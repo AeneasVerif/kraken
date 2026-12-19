@@ -13,6 +13,7 @@ public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
 public import KrakenASL.Proofs.Logic
 public import KrakenASL.Proofs.LdrStr
+public import KrakenASL.Proofs.LdUr
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv
@@ -86,6 +87,15 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
     split <;> simp_all
   case LDR => exact Proofs.LdrStr.ldr_encode_iff _ _ _ val
   case STR => exact Proofs.LdrStr.str_encode_iff _ _ _ val
+  case LDUR => exact Proofs.LdUr.ldur_encode_iff _ _ _ val
+  case STUR => exact Proofs.LdUr.stur_encode_iff _ _ _ val
+  case LDURB => exact Proofs.LdUr.ldurb_encode_iff _ _ val
+  case STURB => exact Proofs.LdUr.sturb_encode_iff _ _ val
+  case LDURH => exact Proofs.LdUr.ldurh_encode_iff _ _ val
+  case STURH => exact Proofs.LdUr.sturh_encode_iff _ _ val
+  case LDURSB => exact Proofs.LdUr.ldursb_encode_iff _ _ _ val
+  case LDURSH => exact Proofs.LdUr.ldursh_encode_iff _ _ _ val
+  case LDURSW => exact Proofs.LdUr.ldursw_encode_iff _ _ val
   all_goals simp only [encode, Instr.inScope, Instr.isEncodable]
   all_goals (try split) <;> simp_all
 
@@ -197,6 +207,15 @@ theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i 
     case SUBS_s => exact Proofs.AddSubShift.subs_shift_matches _ _ _
     case LDR => exact Proofs.LdrStr.ldr_matchesASL _ _ _ hs
     case STR => exact Proofs.LdrStr.str_matchesASL _ _ _ hs
+    case LDUR => exact Proofs.LdUr.ldur_matchesASL _ _ _
+    case STUR => exact Proofs.LdUr.stur_matchesASL _ _ _
+    case LDURB => exact Proofs.LdUr.ldurb_matchesASL _ _
+    case STURB => exact Proofs.LdUr.sturb_matchesASL _ _
+    case LDURH => exact Proofs.LdUr.ldurh_matchesASL _ _
+    case STURH => exact Proofs.LdUr.sturh_matchesASL _ _
+    case LDURSB => exact Proofs.LdUr.ldursb_matchesASL _ _ _
+    case LDURSH => exact Proofs.LdUr.ldursh_matchesASL _ _ _
+    case LDURSW => exact Proofs.LdUr.ldursw_matchesASL _ _
     all_goals exact absurd hs (by simp [Instr.inScope])
 
 /-- What is in scope has an encoding, and nothing else does. -/

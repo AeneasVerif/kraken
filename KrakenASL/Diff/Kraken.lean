@@ -208,7 +208,7 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 77
+  let k ← rnd 86
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -332,6 +332,29 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     let a : AddrExpr := ⟨← rndRegOrSp .W64, .imm ⟨.int64 (Int64.ofInt off), none⟩⟩
     if k == 75 then return ⟨w, .LDR (← rndRegOrZr w) (.addr a)⟩
     else return ⟨w, .STR (← rndRegOrZr w) a⟩
+  | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 =>
+    -- Unscaled: the offset is anywhere in `-256` to `255` (negative ones, and ones that are not a
+    -- multiple of the size, included), its ends, or (one time in 8) out of range (no encoding).
+    -- `memFix` points the base at the data memory.
+    let kind ← rnd 8
+    let o ← rnd 512
+    let big ← rnd 4096
+    let lo ← rndBool
+    let off : Int := match kind with
+      | 0 => (big : Int) - 2048
+      | 1 => if lo then -256 else 255
+      | _ => (o : Int) - 256
+    let a : UnscaledAddrExpr := ⟨← rndRegOrSp .W64, .int64 (Int64.ofInt off)⟩
+    match k with
+    | 77 => return ⟨w, .LDUR (← rndRegOrZr w) a⟩
+    | 78 => return ⟨w, .STUR (← rndRegOrZr w) a⟩
+    | 79 => return ⟨.W32, .LDURB (← rndRegOrZr .W32) a⟩
+    | 80 => return ⟨.W32, .STURB (← rndRegOrZr .W32) a⟩
+    | 81 => return ⟨.W32, .LDURH (← rndRegOrZr .W32) a⟩
+    | 82 => return ⟨.W32, .STURH (← rndRegOrZr .W32) a⟩
+    | 83 => return ⟨w, .LDURSB (← rndRegOrZr w) a⟩
+    | 84 => return ⟨w, .LDURSH (← rndRegOrZr w) a⟩
+    | _ => return ⟨.W64, .LDURSW (← rndRegOrZr .W64) a⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -431,6 +454,10 @@ instance : Kraken.Labels := ⟨fun l =>
 def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
   | ⟨_, .LDR _ (.addr ⟨b, .imm ⟨.int64 o, none⟩⟩)⟩ => some (b, o)
   | ⟨_, .STR _ ⟨b, .imm ⟨.int64 o, none⟩⟩⟩ => some (b, o)
+  | ⟨_, .LDUR _ ⟨b, .int64 o⟩⟩ | ⟨_, .STUR _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURB _ ⟨b, .int64 o⟩⟩
+  | ⟨_, .STURB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURH _ ⟨b, .int64 o⟩⟩ | ⟨_, .STURH _ ⟨b, .int64 o⟩⟩
+  | ⟨_, .LDURSB _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSH _ ⟨b, .int64 o⟩⟩ | ⟨_, .LDURSW _ ⟨b, .int64 o⟩⟩ =>
+    some (b, o)
   | _ => none
 
 /-- For a load or store, sets the base register so that the address is in or next to the data
@@ -584,9 +611,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 77 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 86 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 77) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 86) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1
