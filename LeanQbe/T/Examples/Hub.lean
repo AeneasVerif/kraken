@@ -1503,6 +1503,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp8
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp9
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatPosWit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
