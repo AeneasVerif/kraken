@@ -1442,6 +1442,14 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpCache
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpCtors
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpInst
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgExprWpInstCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzAdd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzBit
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzDiv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzPow
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpNat
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpRec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpWitHeap
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpExt
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
@@ -1471,6 +1479,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp8
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp9
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDepth
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicInfer
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpArena
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpBase
