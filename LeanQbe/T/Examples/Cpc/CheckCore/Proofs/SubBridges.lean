@@ -11,9 +11,6 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import Init.GrindInstances.Ring.Int
-import Init.Grind.Ordered.Int
-import Init.Omega
 
 /-!
 # Shared Sub-Checker & End-to-End `Unsat` / `UnsatDt` Soundness Bridges (`SubBridges`)
@@ -36,23 +33,12 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
-open Std.Internal.Sat
-open Lean.Grind
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.Native
-open LeanQbe.T.Examples.Cpc.SmtLib2
-open LeanQbe.T.Examples.Cpc.SmtLib2.Ops
-open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.Rules
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.GrindCheckers
-open LeanQbe.T.Examples.GrindCheckers.BvPoly
-open LeanQbe.T.Examples.GrindCheckers.AC
-open LeanQbe.T.Examples.GrindCheckers.CommRing
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
+open Std.Internal.Sat Lean.Grind LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native
+open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.SmtLib2.Ops LeanQbe.T.Examples.Cpc.Wire
+open LeanQbe.T.Examples.Cpc.Dag LeanQbe.T.Examples.Cpc.Rules LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.GrindCheckers LeanQbe.T.Examples.GrindCheckers.BvPoly
+open LeanQbe.T.Examples.GrindCheckers.AC LeanQbe.T.Examples.GrindCheckers.CommRing
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 open scoped LeanQbe.T.FC
@@ -69,33 +55,28 @@ private theorem wrapped_eq_holds_inv {d : DagView} {tm : TheoryModel}
             eqTid = inner.toNat ∧ wantOp = NodeOp.eq.toUInt16) ∨
          (subUnwrapNot? d tid = none ∧ eqTid = tid ∧ wantOp = NodeOp.distinct.toUInt16))))
     (hnr : d.nodeRec? eqTid = some nr) (har : nr.ar = .inline2) (hop : nr.op = wantOp) :
+    nr.a0.toNat < eqTid ∧ nr.a1.toNat < eqTid ∧
     ((isNeg = false ∧ holds tid) ∨ (isNeg = true ∧ ¬ holds tid) →
       ev nr.a0.toNat = ev nr.a1.toNat) ∧
     ((isNeg = true ∧ holds tid) ∨ (isNeg = false ∧ ¬ holds tid) →
       ev nr.a0.toNat ≠ ev nr.a1.toNat) := by
-  constructor
-  · intro hpol
-    rcases hhdr with ⟨rfl, rfl, rfl⟩ |
-      ⟨rfl, ⟨inner, hun, _, rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
-    · have hH : holds eqTid := by rcases hpol with ⟨_, h⟩ | ⟨h, _⟩; exact h; cases h
-      exact (pureDag_holds_eq_any hctx hnr har hop).2.2.2.mp hH
-    · have hNH : ¬ holds tid := by rcases hpol with ⟨h, _⟩ | ⟨_, h⟩; cases h; exact h
-      have hnot := (pureDag_unwrapNot_holds hctx hun).2.2.2.2
-      have hIn : holds inner.toNat := Classical.not_not.mp fun hn => hNH (hnot.mpr hn)
-      exact (pureDag_holds_eq_any hctx hnr har hop).2.2.2.mp hIn
-    · have hNH : ¬ holds eqTid := by rcases hpol with ⟨h, _⟩ | ⟨_, h⟩; cases h; exact h
-      have hdist := (pureDag_holds_distinct_any hctx hnr har hop).2.2.2
-      exact Classical.not_not.mp fun hne => hNH (hdist.mpr hne)
-  · intro hpol
-    rcases hhdr with ⟨rfl, rfl, rfl⟩ |
-      ⟨rfl, ⟨inner, hun, _, rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
-    · have hNH : ¬ holds eqTid := by rcases hpol with ⟨h, _⟩ | ⟨_, h⟩; cases h; exact h
-      exact fun heq => hNH ((pureDag_holds_eq_any hctx hnr har hop).2.2.2.mpr heq)
-    · have hH : holds tid := by rcases hpol with ⟨_, h⟩ | ⟨h, _⟩; exact h; cases h
-      have hnot := (pureDag_unwrapNot_holds hctx hun).2.2.2.2
-      exact fun heq => (hnot.mp hH) ((pureDag_holds_eq_any hctx hnr har hop).2.2.2.mpr heq)
-    · have hH : holds eqTid := by rcases hpol with ⟨_, h⟩ | ⟨h, _⟩; exact h; cases h
-      exact (pureDag_holds_distinct_any hctx hnr har hop).2.2.2.mp hH
+  have hcore : nr.a0.toNat < eqTid ∧ nr.a1.toNat < eqTid ∧
+      (holds tid ↔ if isNeg then ev nr.a0.toNat ≠ ev nr.a1.toNat
+                   else ev nr.a0.toNat = ev nr.a1.toNat) := by
+    rcases hhdr with ⟨rfl, rfl, rfl⟩ | ⟨rfl, ⟨inner, hun, _, rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
+    · rcases pureDag_holds_eq_any hctx hnr har hop with ⟨h0, h1, _, hiff⟩; exact ⟨h0, h1, hiff⟩
+    · rcases pureDag_holds_eq_any hctx hnr har hop with ⟨h0, h1, _, hiff⟩
+      exact ⟨h0, h1, (pureDag_unwrapNot_holds hctx hun).2.2.2.2.trans (not_congr hiff)⟩
+    · rcases pureDag_holds_distinct_any hctx hnr har hop with ⟨h0, h1, _, hiff⟩
+      exact ⟨h0, h1, hiff⟩
+  rcases hcore with ⟨h0, h1, hiff⟩
+  refine ⟨h0, h1, fun hp => ?_, fun hp => ?_⟩
+  · rcases hp with ⟨rfl, hH⟩ | ⟨rfl, hNH⟩
+    · exact hiff.mp hH
+    · exact Classical.not_not.mp fun hne => hNH (hiff.mpr hne)
+  · rcases hp with ⟨rfl, hH⟩ | ⟨rfl, hNH⟩
+    · exact hiff.mp hH
+    · exact fun heq => hNH (hiff.mpr heq)
 
 /-! ## 2. `BVP1` (`RawSubBvpStepOk`, `0x0085`) Soundness over `SubEvalBundle` -/
 
@@ -119,18 +100,10 @@ private theorem subBundle_rawSubBvp_sound {d : DagView} {tm : TheoryModel}
         (hpol : (isNeg = false ∧ holds tid) ∨ (isNeg = true ∧ ¬ holds tid)) :
         evalPoly env poly = 0#w := by
       rcases hAt with ⟨eqTid, wantOp, nr, hhdr, heqLt, hnr, har, hop, hs0, hs1, hPoly⟩
-      have hevEq := (wrapped_eq_holds_inv hB.ctx hhdr hnr har hop).1 hpol
-      have hc01 : nr.a0.toNat < eqTid ∧ nr.a1.toNat < eqTid := by
-        rcases hhdr with ⟨_, _, rfl⟩ | ⟨_, ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩⟩
-        · exact ⟨(pureDag_holds_eq_any hB.ctx hnr har hop).1,
-            (pureDag_holds_eq_any hB.ctx hnr har hop).2.1⟩
-        · exact ⟨(pureDag_holds_eq_any hB.ctx hnr har hop).1,
-            (pureDag_holds_eq_any hB.ctx hnr har hop).2.1⟩
-        · exact ⟨(pureDag_holds_distinct_any hB.ctx hnr har hop).1,
-            (pureDag_holds_distinct_any hB.ctx hnr har hop).2.1⟩
+      rcases wrapped_eq_holds_inv hB.ctx hhdr hnr har hop with ⟨hc0, hc1, hEqImp, _⟩
       have hbvEq : bval nr.a0.toNat = bval nr.a1.toNat :=
-        (pureDag_ev_eq_typed_iff hB.ctx (Nat.lt_trans hc01.1 heqLt)
-          (Nat.lt_trans hc01.2 heqLt) hs0 hs1 0#w).mp hevEq
+        (pureDag_ev_eq_typed_iff hB.ctx (Nat.lt_trans hc0 heqLt)
+          (Nat.lt_trans hc1 heqLt) hs0 hs1 0#w).mp (hEqImp hpol)
       rcases hPoly with h01 | h10
       · rw [← h01 bval hBvHom, hbvEq, BitVec.sub_self]
       · rw [← h10 bval hBvHom, hbvEq, BitVec.sub_self]
@@ -145,18 +118,10 @@ private theorem subBundle_rawSubBvp_sound {d : DagView} {tm : TheoryModel}
         (hAt : DagAtomMatchesBvpGoal d w vmapTids isNeg tid bp)
         (hpol : (isNeg = true ∧ holds tid) ∨ (isNeg = false ∧ ¬ holds tid)) : False := by
       rcases hAt with ⟨eqTid, wantOp, nr, hhdr, heqLt, hnr, har, hop, hs0, hs1, hGoal⟩
-      have hevNe := (wrapped_eq_holds_inv hB.ctx hhdr hnr har hop).2 hpol
-      have hc01 : nr.a0.toNat < eqTid ∧ nr.a1.toNat < eqTid := by
-        rcases hhdr with ⟨_, _, rfl⟩ | ⟨_, ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩⟩
-        · exact ⟨(pureDag_holds_eq_any hB.ctx hnr har hop).1,
-            (pureDag_holds_eq_any hB.ctx hnr har hop).2.1⟩
-        · exact ⟨(pureDag_holds_eq_any hB.ctx hnr har hop).1,
-            (pureDag_holds_eq_any hB.ctx hnr har hop).2.1⟩
-        · exact ⟨(pureDag_holds_distinct_any hB.ctx hnr har hop).1,
-            (pureDag_holds_distinct_any hB.ctx hnr har hop).2.1⟩
+      rcases wrapped_eq_holds_inv hB.ctx hhdr hnr har hop with ⟨hc0, hc1, _, hNeImp⟩
       have hbvNe : bval nr.a0.toNat ≠ bval nr.a1.toNat := fun hEq =>
-        hevNe ((pureDag_ev_eq_typed_iff hB.ctx (Nat.lt_trans hc01.1 heqLt)
-          (Nat.lt_trans hc01.2 heqLt) hs0 hs1 0#w).mpr hEq)
+        hNeImp hpol ((pureDag_ev_eq_typed_iff hB.ctx (Nat.lt_trans hc0 heqLt)
+          (Nat.lt_trans hc1 heqLt) hs0 hs1 0#w).mpr hEq)
       rcases hGoal with h01 | h10
       · rcases h01 bval hBvHom with ⟨hL, hR⟩; exact hbvNe (hL.trans (hSopEq.trans hR.symm))
       · rcases h10 bval hBvHom with ⟨hL, hR⟩; exact hbvNe (hR.trans (hSopEq.symm.trans hL.symm))
@@ -186,13 +151,10 @@ private theorem litMap_toList_find?_of_mem {d : DagView} {litMap : Array LitMapE
       rw [Array.getElem?_eq_getElem haSz]; exact congrArg some haEq
     have hbGet : litMap[b]? = some e := by
       rw [Array.getElem?_eq_getElem hbSz]; exact congrArg some hbEq
-    by_cases hab : a < b
+    rcases Nat.lt_trichotomy a b with hab | rfl | hba
     · exact absurd hvid (hValid.2 a b hab hbSz e' e haGet hbGet)
-    · by_cases hba : b < a
-      · exact absurd hvid.symm (hValid.2 b a hba haSz e e' hbGet haGet)
-      · have heqIdx : a = b := by omega
-        subst heqIdx
-        exact hbGet.symm.trans haGet |>.symm
+    · exact (hbGet.symm.trans haGet).symm
+    · exact absurd hvid.symm (hValid.2 b a hba haSz e e' hbGet haGet)
 
 private theorem subBundle_rawSubLrat_sound {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop}
@@ -262,10 +224,16 @@ private theorem subBundle_rawSubLrat_sound {d : DagView} {tm : TheoryModel}
 
 /-! ## 4. `AC01` (`RawSubAcStepOk`, `0x0081`) Soundness over `SubEvalBundle` -/
 
-private theorem acFlags_lt4_no_id {acFlags : Nat} (hlt : acFlags < 4) :
-    acFlags &&& 4 = 0 := by
-  have hc : acFlags = 0 ∨ acFlags = 1 ∨ acFlags = 2 ∨ acFlags = 3 := by omega
-  rcases hc with rfl | rfl | rfl | rfl <;> rfl
+private theorem acFlags_lt4_no_id {acFlags : Nat} (h : acFlags < 4) : acFlags &&& 4 = 0 := by
+  cases acFlags with
+  | zero => rfl
+  | succ n => cases n with
+    | zero => rfl
+    | succ n => cases n with
+      | zero => rfl
+      | succ n => cases n with
+        | zero => rfl
+        | succ n => exact absurd h (Nat.not_lt.mpr (Nat.le_add_left 4 n))
 
 private theorem acAlgOk_comm_idem {α : Type} (ctx : Lean.Grind.AC.Context α) {acFlags : Nat}
     (hlt : acFlags < 4) (hA : Std.Associative ctx.op) (hC : Std.Commutative ctx.op)
@@ -293,8 +261,13 @@ private theorem ac_goal_streams_eq {α : Type} (ctx : Lean.Grind.AC.Context α)
         AC.rpnLoopK ctx toks1.length (AC.stream32 toks1 + 2 ^ (32 * toks1.length) * extra1) [] := by
   intro nToks0 nToks1 toks0 toks1
   have hLen' : ps.length = 6 + nToks0 + nToks1 := hLen
-  have h4Lt : 4 < ps.length := by omega
-  have h5Lt : 5 + nToks0 < ps.length := by omega
+  have h4Lt : 4 < ps.length :=
+    hLen'.symm ▸ Nat.lt_of_lt_of_le (by decide : 4 < 6)
+      (Nat.le_trans (Nat.le_add_right 6 nToks0) (Nat.le_add_right _ nToks1))
+  have h5Lt : 5 + nToks0 < ps.length :=
+    hLen'.symm ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_right (by decide : 5 < 6) nToks0)
+      (Nat.le_add_right _ nToks1)
+  have h2Lt : 2 < ps.length := Nat.lt_trans (by decide : 2 < 4) h4Lt
   let w0 := ps[4]'h4Lt
   let w1 := ps[5 + nToks0]'h5Lt
   have hw0Nat : w0.toNat = nToks0 := by
@@ -304,29 +277,31 @@ private theorem ac_goal_streams_eq {α : Type} (ctx : Lean.Grind.AC.Context α)
     dsimp only [w1, nToks1]
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h5Lt, Option.getD_some]
   have htoks0Len : toks0.length = nToks0 := by
-    simp only [toks0, List.length_take, List.length_drop]; omega
-  have htoks1Len : toks1.length = nToks1 := by
-    simp only [toks1, List.length_take, List.length_drop]; omega
+    dsimp only [toks0]; rw [List.length_take, List.length_drop]
+    exact Nat.min_eq_left (Nat.le_sub_of_add_le (Nat.add_comm 5 nToks0 ▸ Nat.le_of_lt h5Lt))
   have htoks1Eq : toks1 = ps.drop (6 + nToks0) := by
     dsimp only [toks1]
-    exact List.take_of_length_le (by simp only [List.length_drop]; omega)
+    exact List.take_of_length_le
+      (by rw [List.length_drop, hLen', Nat.add_sub_cancel_left]; exact Nat.le_refl _)
+  have htoks1Len : toks1.length = nToks1 := by
+    rw [htoks1Eq, List.length_drop, hLen', Nat.add_sub_cancel_left]
   have hdrop4 : ps.drop 4 = (w0 :: toks0) ++ (w1 :: toks1) := by
     rw [List.drop_eq_getElem_cons h4Lt]
     simp only [List.cons_append, List.cons.injEq, true_and, w0]
     have htd := List.take_append_drop nToks0 (ps.drop 5)
     rw [List.drop_drop, List.drop_eq_getElem_cons h5Lt,
-      show 5 + nToks0 + 1 = 6 + nToks0 by omega, ← htoks1Eq] at htd
+      show 5 + nToks0 + 1 = 6 + nToks0 from Nat.add_right_comm 5 nToks0 1, ← htoks1Eq] at htd
     exact htd.symm
   have hbody : AC.probBodyK (AC.stream32 ps) = AC.stream32 ((w0 :: toks0) ++ (w1 :: toks1)) := by
-    have hsh := AC.shiftRight_stream32_add ps 0 4 (by omega)
+    have hsh := AC.shiftRight_stream32_add ps 0 4 (Nat.le_of_lt h4Lt)
     simp only [Nat.mul_zero, Nat.add_zero] at hsh
     unfold AC.probBodyK; rw [show (128 : Nat) = 32 * 4 from rfl, hsh, hdrop4]
   have hflags : AC.probFlagsK (AC.stream32 ps) = (ps.getD 2 0#32).toNat := by
-    have hw := AC.w32_shiftRight_stream32 ps 0 2 (by omega)
+    have hw := AC.w32_shiftRight_stream32 ps 0 2 h2Lt
     simp only [Nat.mul_zero, Nat.add_zero] at hw
     unfold AC.probFlagsK
     rw [show (64 : Nat) = 32 * 2 from rfl, hw, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (by omega : 2 < ps.length), Option.getD_some]
+      List.getElem?_eq_getElem h2Lt, Option.getD_some]
   have hskip : AC.skipExprAtK (AC.probBodyK (AC.stream32 ps)) = AC.stream32 (w1 :: toks1) := by
     have hsk := AC.skipExprAtK_stream32 w0 toks0 (w1 :: toks1) 0 (hw0Nat.trans htoks0Len.symm)
     simp only [Nat.mul_zero, Nat.add_zero] at hsk
@@ -348,11 +323,9 @@ private def rarrayOfFnPLift {α : Type} (f : Nat → α) (n : Nat) : Lean.RArray
   rarrayOfFnPLiftAux f 0 n
 
 private theorem rarrayOfFnPLiftAux_get {α : Type} (f : Nat → α) :
-    ∀ (n lo i : Nat), lo ≤ i → i ≤ lo + n →
-      (rarrayOfFnPLiftAux f lo n).get i = .up (f i)
+    ∀ (n lo i : Nat), lo ≤ i → i ≤ lo + n → (rarrayOfFnPLiftAux f lo n).get i = .up (f i)
   | 0, lo, i, hlo, hhi => by
-    have : i = lo := by omega
-    subst this; rfl
+    have : i = lo := Nat.le_antisymm (Nat.add_zero lo ▸ hhi) hlo; subst this; rfl
   | n + 1, lo, i, hlo, hhi => by
     unfold rarrayOfFnPLiftAux Lean.RArray.get
     by_cases heq : i = lo
@@ -360,15 +333,17 @@ private theorem rarrayOfFnPLiftAux_get {α : Type} (f : Nat → α) :
       have hb : (i + 1).ble i = false := by
         cases h : (i + 1).ble i
         · rfl
-        · have := Nat.le_of_ble_eq_true h; omega
+        · exact absurd (Nat.le_of_ble_eq_true h) (Nat.not_le.mpr (Nat.lt_succ_self i))
       simp [hb]
-    · have hb : (lo + 1).ble i = true := Nat.ble_eq_true_of_le (by omega)
+    · have hlt : lo + 1 ≤ i := Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hlo (Ne.symm heq))
+      have hb : (lo + 1).ble i = true := Nat.ble_eq_true_of_le hlt
       simp only [hb]
-      exact rarrayOfFnPLiftAux_get f n (lo + 1) i (by omega) (by omega)
+      exact rarrayOfFnPLiftAux_get f n (lo + 1) i hlt
+        (by rw [Nat.add_right_comm]; exact hhi)
 
 private theorem rarrayOfFnPLift_get {α : Type} (f : Nat → α) {n i : Nat} (hi : i ≤ n) :
     (rarrayOfFnPLift f n).get i = .up (f i) :=
-  rarrayOfFnPLiftAux_get f n 0 i (Nat.zero_le _) (by omega)
+  rarrayOfFnPLiftAux_get f n 0 i (Nat.zero_le _) (by rw [Nat.zero_add]; exact hi)
 
 private theorem subBundle_rawSubAc_sound {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop} {modeFlags : BitVec 64}
@@ -541,7 +516,7 @@ private theorem crp_wordStream_append (a b : List (BitVec 64)) :
     show w.toNat + 2 ^ 64 * CommRing.wordStream (rest ++ b) =
       (w.toNat + 2 ^ 64 * CommRing.wordStream rest) +
         2 ^ (64 * (rest.length + 1)) * CommRing.wordStream b
-    rw [ih, show 64 * (rest.length + 1) = 64 + 64 * rest.length by omega,
+    rw [ih, (Nat.mul_succ 64 rest.length).trans (Nat.add_comm _ 64),
       Nat.pow_add, Nat.mul_add, Nat.mul_assoc, Nat.add_assoc]
 
 private theorem crp_block_head_and_skip {α : Type} [Ring α]
@@ -604,8 +579,27 @@ private theorem list_len_lt_of_flatMap_le {hbs : List (List (BitVec 64))} {bound
     simp only [List.flatMap_cons, List.length_append, List.length_cons] at hle
     intro hb hm
     rcases List.mem_cons.mp hm with rfl | htl
-    · omega
-    · exact ih (by omega) hb htl
+    · exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_succ _) (Nat.le_add_right _ _)) hle
+    · exact ih (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hle) hb htl
+
+private theorem crp_mode_dispatch {m : Nat} {P0 P1 P2 : Prop}
+    (h : (m = 0 ∧ P0) ∨ (m = 1 ∧ P1) ∨ (m = 2 ∧ P2)) :
+    (m = 0 → P0) ∧ (m = 1 → P1) ∧ (m = 2 → P2) := by
+  rcases h with ⟨rfl, h0⟩ | ⟨rfl, h1⟩ | ⟨rfl, h2⟩
+  · exact ⟨fun _ => h0, (fun h => by cases h), (fun h => by cases h)⟩
+  · exact ⟨(fun h => by cases h), fun _ => h1, (fun h => by cases h)⟩
+  · exact ⟨(fun h => by cases h), (fun h => by cases h), fun _ => h2⟩
+
+private theorem nat_eq_0_or_1_of_le2_ne2 {m : Nat} (h : m ≤ 2) (hne : m ≠ 2) : m = 0 ∨ m = 1 := by
+  cases m with
+  | zero => exact Or.inl rfl
+  | succ n => cases n with
+    | zero => exact Or.inr rfl
+    | succ n => cases n with
+      | zero => exact absurd rfl hne
+      | succ n =>
+        exact absurd h
+          (Nat.not_le.mpr (Nat.lt_of_lt_of_le (by decide : 2 < 3) (Nat.le_add_left 3 n)))
 
 private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop} {modeFlags : BitVec 64}
@@ -638,31 +632,29 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
   have hBodyEq : CommRing.probBody (CommRing.wordStream pwords) =
       CommRing.wordStream (pwords.drop 2) :=
     CommRing.skip64_wordStream pwords 2
-  have hDropLt : (pwords.drop 2).length < 2 ^ 64 := by simp only [List.length_drop]; omega
+  have hDropLt : (pwords.drop 2).length < 2 ^ 64 := by
+    rw [List.length_drop]; exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hPwLt
   -- Unified algebraic contradiction over `[CommRing α]` given RPN-evaluation bridge `evalRpn`.
   have runCrp {α : Type} [CommRing α] (wantSort : SmtSort)
       (hWantEq : (if prof = 0 then SmtSort.bv 64
         else if prof = 1 then SmtSort.int else SmtSort.real) = wantSort)
-      (defV : Value tm.R tm.U tm.D wantSort)
       (val : Nat → α)
       (hValEq : ∀ i < d.nNodes, d.nodeSortExt i = wantSort →
-        (ev i = ev i) ∧ (∀ j < d.nNodes, d.nodeSortExt j = wantSort →
-          (ev i = ev j ↔ val i = val j)))
+        ∀ j < d.nNodes, d.nodeSortExt j = wantSort → (ev i = ev j ↔ val i = val j))
       (ctx : Lean.Grind.CommRing.Context α)
       (evalRpn : ∀ {insts t1 t2?}, CrpRpnMatchesDag d prof vmapTids insts t1 t2? →
         ∀ extra, CommRing.denoteExprK ctx insts.length
           (CommRing.wordStream insts + 2 ^ (64 * insts.length) * extra) =
           match t2? with | none => val t1 | some t2 => val t1 - val t2)
-      (hSound0 : crpMode = 0 → nExprs = 2 →
-        CommRing.denoteLhsK ctx (CommRing.wordStream pwords) =
-          CommRing.denoteRhsK ctx (CommRing.wordStream pwords))
-      (hSound1 : crpMode = 1 → 2 ≤ nExprs →
-        CommRing.denoteHypsK ctx (nExprs - 2) (CommRing.wordStream pwords) →
-        CommRing.denoteGoalLhsK ctx (nExprs - 2) (CommRing.wordStream pwords) =
-          CommRing.denoteGoalRhsK ctx (nExprs - 2) (CommRing.wordStream pwords))
-      (hSound2 : crpMode = 2 →
-        CommRing.denoteHypsK ctx nExprs (CommRing.wordStream pwords) → False) : False := by
-    let _ := defV
+      (hSound : (crpMode = 0 → nExprs = 2 ∧
+          CommRing.denoteLhsK ctx (CommRing.wordStream pwords) =
+            CommRing.denoteRhsK ctx (CommRing.wordStream pwords)) ∧
+        (crpMode = 1 → 2 ≤ nExprs ∧
+          (CommRing.denoteHypsK ctx (nExprs - 2) (CommRing.wordStream pwords) →
+            CommRing.denoteGoalLhsK ctx (nExprs - 2) (CommRing.wordStream pwords) =
+              CommRing.denoteGoalRhsK ctx (nExprs - 2) (CommRing.wordStream pwords))) ∧
+        (crpMode = 2 →
+          CommRing.denoteHypsK ctx nExprs (CommRing.wordStream pwords) → False)) : False := by
     have hSubSelf (x : α) : x - x = 0 := by
       rw [Ring.sub_eq_add_neg, AddCommGroup.add_neg_cancel]
     have stepHypItem {hb : List (BitVec 64)} (hJ : DagClauseJustifies d premTerms step.header.concl
@@ -677,9 +669,9 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
             (CommRing.wordStream hb + 2 ^ (64 * hb.length) * extra) = 0 := by
         rcases hAt with ⟨eqTid, wantOp, nr, hhdr, _, hnr, har, hop, ha0Lt, ha1Lt, hs0, hs1, hM⟩
         simp only [Bool.false_eq_true, ↓reduceIte] at hM
-        have hevEq := (wrapped_eq_holds_inv hB.ctx hhdr hnr har hop).1 hpol
+        have hevEq := (wrapped_eq_holds_inv hB.ctx hhdr hnr har hop).2.2.1 hpol
         have hvalEq : val nr.a0.toNat = val nr.a1.toNat :=
-          ((hValEq _ ha0Lt (hs0.trans hWantEq)).2 _ ha1Lt (hs1.trans hWantEq)).mp hevEq
+          (hValEq _ ha0Lt (hs0.trans hWantEq) _ ha1Lt (hs1.trans hWantEq)).mp hevEq
         intro extra
         rcases hM with h1 | h2 | ⟨hZ1, hE0⟩ | ⟨hZ0, hE1⟩
         · rw [evalRpn h1 extra]; dsimp only; rw [hvalEq, hSubSelf]
@@ -697,24 +689,27 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
     · rw [ite_eq_left hm2] at hLayout
       have hneEq : hypBlocks.length = nExprs := by
         have h := hNhLen; dsimp only [nHyps] at h
-        rw [ite_eq_right (by omega), ite_eq_right (by omega)] at h; exact h
+        rw [hm2, ite_eq_right (by decide), ite_eq_right (by decide)] at h; exact h
       have hHbLt := list_len_lt_of_flatMap_le (bound := 2 ^ 64) (by rw [← hLayout]; exact hDropLt)
       have hHyps := (crp_hyps_flatMap ctx hypBlocks [] fun hb hMem =>
         ⟨hHbLt hb hMem, stepHypItem (hHypsJust hb hMem)⟩).1
       rw [List.append_nil, ← hLayout, ← hBodyEq, hneEq] at hHyps
-      exact hSound2 hm2 hHyps
+      exact hSound.2.2 hm2 hHyps
     · rw [ite_eq_right hm2] at hLayout
-      rcases hLayout with ⟨hnExprsEq, hDropEq, hGoalJust⟩
-      have hFlatLt :
-          (hypBlocks.flatMap fun b => BitVec.ofNat 64 b.length :: b).length < 2 ^ 64 := by
+      rcases hLayout with ⟨_, hDropEq, hGoalJust⟩
+      have hDropSum :
+          (hypBlocks.flatMap fun b => BitVec.ofNat 64 b.length :: b).length +
+            (goal0.length + 1) + (goal1.length + 1) < 2 ^ 64 := by
         have h1 := congrArg List.length hDropEq
-        simp only [List.length_append, List.length_cons] at h1; omega
-      have hG0Lt : goal0.length < 2 ^ 64 := by
-        have h1 := congrArg List.length hDropEq
-        simp only [List.length_append, List.length_cons] at h1; omega
-      have hG1Lt : goal1.length < 2 ^ 64 := by
-        have h1 := congrArg List.length hDropEq
-        simp only [List.length_append, List.length_cons] at h1; omega
+        simp only [List.length_append, List.length_cons] at h1
+        rwa [h1] at hDropLt
+      have hFlatLt :=
+        Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) hDropSum
+      have hG0Lt := Nat.lt_of_le_of_lt
+        (Nat.le_trans (Nat.le_succ _) (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _)))
+        hDropSum
+      have hG1Lt :=
+        Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_succ _) (Nat.le_add_left _ _)) hDropSum
       have hHbLt := list_len_lt_of_flatMap_le hFlatLt
       let goalTail := (BitVec.ofNat 64 goal0.length :: goal0) ++
         (BitVec.ofNat 64 goal1.length :: goal1)
@@ -733,13 +728,10 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
             2 ^ (64 * goal0.length) * CommRing.wordStream (BitVec.ofNat 64 goal1.length :: goal1)) =
           CommRing.denoteExprK ctx goal1.length
             (CommRing.wordStream goal1 + 2 ^ (64 * goal1.length) * CommRing.wordStream []) := by
-        have hm01 : crpMode = 0 ∨ crpMode = 1 := by omega
-        rcases hm01 with hm0 | hm1
+        rcases nat_eq_0_or_1_of_le2_ne2 hModeLe2 hm2 with hm0 | hm1
         · have hnh0 : hypBlocks.length = 0 := by
-            have h := hNhLen; dsimp only [nHyps] at h; rw [ite_eq_left hm0] at h; exact h
-          have hne2 : nExprs = 2 := by
-            have h := hnExprsEq; dsimp only [nHyps] at h; rw [ite_eq_left hm0] at h; omega
-          have hEq0 := hSound0 hm0 hne2
+            have h := hNhLen; dsimp only [nHyps] at h; rw [hm0, ite_eq_left rfl] at h; exact h
+          have hEq0 := (hSound.1 hm0).2
           unfold CommRing.denoteLhsK CommRing.denoteRhsK at hEq0
           rw [hnh0] at hSkipS
           change CommRing.probBody (CommRing.wordStream pwords) =
@@ -748,12 +740,9 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
           exact hEq0
         · have hnh1 : hypBlocks.length = nExprs - 2 := by
             have h := hNhLen; dsimp only [nHyps] at h
-            rw [ite_eq_right (by omega), ite_eq_left hm1] at h; exact h
-          have hge2 : 2 ≤ nExprs := by
-            have h := hnExprsEq; dsimp only [nHyps] at h
-            rw [ite_eq_right (by omega), ite_eq_left hm1] at h; omega
+            rw [hm1, ite_eq_right (by decide), ite_eq_left rfl] at h; exact h
           rw [hnh1] at hHypsS hSkipS
-          have hEq1 := hSound1 hm1 hge2 hHypsS
+          have hEq1 := (hSound.2.1 hm1).2 hHypsS
           unfold CommRing.denoteGoalLhsK CommRing.denoteGoalRhsK at hEq1
           rw [hSkipS, hG0Head, hG0Skip, hG1Head] at hEq1
           exact hEq1
@@ -762,9 +751,9 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
           (hpol : (isNeg = true ∧ holds tid) ∨ (isNeg = false ∧ ¬ holds tid)) : False := by
         rcases hAt with ⟨eqTid, wantOp, nr, hhdr, _, hnr, har, hop, ha0Lt, ha1Lt, hs0, hs1, hM⟩
         simp only [↓reduceIte] at hM
-        have hevNe := (wrapped_eq_holds_inv hB.ctx hhdr hnr har hop).2 hpol
+        have hevNe := (wrapped_eq_holds_inv hB.ctx hhdr hnr har hop).2.2.2 hpol
         have hvalNe : val nr.a0.toNat ≠ val nr.a1.toNat := fun hEq =>
-          hevNe (((hValEq _ ha0Lt (hs0.trans hWantEq)).2 _ ha1Lt (hs1.trans hWantEq)).mpr hEq)
+          hevNe ((hValEq _ ha0Lt (hs0.trans hWantEq) _ ha1Lt (hs1.trans hWantEq)).mpr hEq)
         rcases hM with ⟨hM0, hM1⟩ | ⟨hM0, hM1⟩
         · rw [evalRpn hM0 _, evalRpn hM1 _] at hGoalDenEq; exact hvalNe hGoalDenEq
         · rw [evalRpn hM0 _, evalRpn hM1 _] at hGoalDenEq; exact hvalNe hGoalDenEq.symm
@@ -777,57 +766,27 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
       rarrayOfFn (fun v => bval (vmapTids.getD v 0).toNat) vmapTids.length
     have hctxV (v : Nat) (hv : v < vmapTids.length) :
         ctx.get v = bval (vmapTids.getD v 0).toNat := rarrayOfFn_get _ (Nat.le_of_lt hv)
-    refine runCrp (.bv 64) rfl 0#64 bval
-      (fun i hi hsi => ⟨rfl, fun j hj hsj =>
-        pureDag_ev_eq_typed_iff hB.ctx hi hj hsi hsj 0#64⟩)
-      ctx
+    rcases crp_mode_dispatch hBvValid.2 with ⟨hS0, hS1, hS2⟩
+    refine runCrp (.bv 64) rfl bval
+      (fun i hi hsi j hj hsj => pureDag_ev_eq_typed_iff hB.ctx hi hj hsi hsj 0#64) ctx
       (fun hM extra => by
-        have h2 := hM.2; simp only [↓reduceIte] at h2
-        exact h2 bval ctx (hB.bvHom 64) hctxV extra)
-      (fun hm0 _ => by
-        rcases hBvValid.2 with ⟨_, _, hS⟩ | ⟨hm, _⟩ | ⟨hm, _⟩
-        · exact hS ctx
-        · exact absurd (hm0.symm.trans hm) (by decide)
-        · exact absurd (hm0.symm.trans hm) (by decide))
-      (fun hm1 _ hH => by
-        rcases hBvValid.2 with ⟨hm, _⟩ | ⟨_, _, hS⟩ | ⟨hm, _⟩
-        · exact absurd (hm1.symm.trans hm) (by decide)
-        · exact hS ctx hH
-        · exact absurd (hm1.symm.trans hm) (by decide))
-      (fun hm2 hH => by
-        rcases hBvValid.2 with ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨_, hS⟩
-        · exact absurd (hm2.symm.trans hm) (by decide)
-        · exact absurd (hm2.symm.trans hm) (by decide)
-        · exact hS ctx hH)
+        have h2 := hM.2; simp only [↓reduceIte] at h2; exact h2 bval ctx (hB.bvHom 64) hctxV extra)
+      ⟨fun hm => ⟨(hS0 hm).1, (hS0 hm).2 ctx⟩, fun hm => ⟨(hS1 hm).1, (hS1 hm).2 ctx⟩,
+        fun hm => hS2 hm ctx⟩
   · rcases hProf12 with rfl | ⟨rfl, _⟩
     · let ival : Nat → Int := fun i => (castDynVal? .int (ev i)).getD 0
       let ctx : Lean.Grind.CommRing.Context Int :=
         rarrayOfFn (fun v => ival (vmapTids.getD v 0).toNat) vmapTids.length
       have hctxV (v : Nat) (hv : v < vmapTids.length) :
           ctx.get v = ival (vmapTids.getD v 0).toNat := rarrayOfFn_get _ (Nat.le_of_lt hv)
-      refine runCrp .int rfl 0 ival
-        (fun i hi hsi => ⟨rfl, fun j hj hsj =>
-          pureDag_ev_eq_typed_iff hB.ctx hi hj hsi hsj 0⟩)
-        ctx
+      rcases crp_mode_dispatch hIntValid.2 with ⟨hS0, hS1, hS2⟩
+      refine runCrp .int rfl ival
+        (fun i hi hsi j hj hsj => pureDag_ev_eq_typed_iff hB.ctx hi hj hsi hsj 0) ctx
         (fun hM extra => by
-          have h2 := hM.2
-          simp only [show (1 = 0) ↔ False by decide, ↓reduceIte] at h2
+          have h2 := hM.2; simp only [show (1 = 0) ↔ False by decide, ↓reduceIte] at h2
           exact h2 ival ctx hB.intHom hctxV extra)
-        (fun hm0 _ => by
-          rcases hIntValid.2 with ⟨_, _, hS⟩ | ⟨hm, _⟩ | ⟨hm, _⟩
-          · exact hS ctx
-          · exact absurd (hm0.symm.trans hm) (by decide)
-          · exact absurd (hm0.symm.trans hm) (by decide))
-        (fun hm1 _ hH => by
-          rcases hIntValid.2 with ⟨hm, _⟩ | ⟨_, _, hS⟩ | ⟨hm, _⟩
-          · exact absurd (hm1.symm.trans hm) (by decide)
-          · exact hS ctx hH
-          · exact absurd (hm1.symm.trans hm) (by decide))
-        (fun hm2 hH => by
-          rcases hIntValid.2 with ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨_, hS⟩
-          · exact absurd (hm2.symm.trans hm) (by decide)
-          · exact absurd (hm2.symm.trans hm) (by decide)
-          · exact hS ctx hH)
+        ⟨fun hm => ⟨(hS0 hm).1, (hS0 hm).2 ctx⟩, fun hm => ⟨(hS1 hm).1, (hS1 hm).2 ctx⟩,
+          fun hm => hS2 hm ctx⟩
     · letI : RealField tm.R := tm.realField
       haveI : IsCharP tm.R 0 := RealField.isCharZero
       let ival : Nat → Int := fun i => (castDynVal? .int (ev i)).getD 0
@@ -836,30 +795,16 @@ private theorem subBundle_rawSubCrp_sound {d : DagView} {tm : TheoryModel}
         rarrayOfFn (fun v => rval (vmapTids.getD v 0).toNat) vmapTids.length
       have hctxV (v : Nat) (hv : v < vmapTids.length) :
           ctx.get v = rval (vmapTids.getD v 0).toNat := rarrayOfFn_get _ (Nat.le_of_lt hv)
-      refine runCrp .real rfl (0 : tm.R) rval
-        (fun i hi hsi => ⟨rfl, fun j hj hsj =>
-          pureDag_ev_eq_typed_iff hB.ctx hi hj hsi hsj (0 : tm.R)⟩)
-        ctx
+      rcases crp_mode_dispatch hIntValid.2 with ⟨hS0, hS1, hS2⟩
+      refine runCrp .real rfl rval
+        (fun i hi hsi j hj hsj => pureDag_ev_eq_typed_iff hB.ctx hi hj hsi hsj (0 : tm.R)) ctx
         (fun hM extra => by
           have h2 := hM.2
           simp only [show (2 = 0) ↔ False by decide, show (2 = 1) ↔ False by decide,
             ↓reduceIte] at h2
           exact h2 tm.R ival rval ctx hB.realHom hctxV extra)
-        (fun hm0 _ => by
-          rcases hIntValid.2 with ⟨_, _, hS⟩ | ⟨hm, _⟩ | ⟨hm, _⟩
-          · exact hS ctx
-          · exact absurd (hm0.symm.trans hm) (by decide)
-          · exact absurd (hm0.symm.trans hm) (by decide))
-        (fun hm1 _ hH => by
-          rcases hIntValid.2 with ⟨hm, _⟩ | ⟨_, _, hS⟩ | ⟨hm, _⟩
-          · exact absurd (hm1.symm.trans hm) (by decide)
-          · exact hS ctx hH
-          · exact absurd (hm1.symm.trans hm) (by decide))
-        (fun hm2 hH => by
-          rcases hIntValid.2 with ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨_, hS⟩
-          · exact absurd (hm2.symm.trans hm) (by decide)
-          · exact absurd (hm2.symm.trans hm) (by decide)
-          · exact hS ctx hH)
+        ⟨fun hm => ⟨(hS0 hm).1, (hS0 hm).2 ctx⟩, fun hm => ⟨(hS1 hm).1, (hS1 hm).2 ctx⟩,
+          fun hm => hS2 hm ctx⟩
 
 /-! ## 6. Unified `RawSubDispatchStepOk` & `RawCheckCoreRuleOk` Soundness -/
 
@@ -979,6 +924,13 @@ private theorem rawResolvePrems?_holdsExt {d : DagView} {M : Model d.sigExt}
   rcases hInv.2.2 pf.toNat t hfj with ⟨hLt, hImp⟩
   exact ⟨hLt, hImp fun sc hsc _ => hAll sc hsc⟩
 
+private theorem arr_push_getElem?_inv {α : Type} {a : Array α} {x v : α} {j : Nat}
+    (h : (a.push x)[j]? = some v) : (j < a.size ∧ a[j]? = some v) ∨ (j = a.size ∧ v = x) := by
+  rcases Nat.lt_trichotomy j a.size with hlt | rfl | hgt
+  · rw [Array.getElem?_push_lt hlt, ← Array.getElem?_eq_getElem hlt] at h; exact Or.inl ⟨hlt, h⟩
+  · rw [Array.getElem?_push_size] at h; exact Or.inr ⟨rfl, (Option.some.inj h).symm⟩
+  · rw [Array.getElem?_eq_none (by rw [Array.size_push]; exact Nat.succ_le_of_lt hgt)] at h; cases h
+
 private theorem replayInvExt_push_same {d : DagView} {M : Model d.sigExt}
     {stepIdx : Nat} {facts : Array (Option TermId)} {scopes : List (Nat × TermId)} {concl : TermId}
     (hInv : ReplayInvExt d M stepIdx facts scopes) (hTot : concl.toNat < d.nNodes)
@@ -986,14 +938,9 @@ private theorem replayInvExt_push_same {d : DagView} {M : Model d.sigExt}
     ReplayInvExt d M (stepIdx + 1) (facts.push (some concl)) scopes := by
   rcases hInv with ⟨hSz, hScWf, hFacts⟩
   refine ⟨by simp [hSz], scopeStackExtWf_mono hScWf (Nat.le_succ _), fun j tid hfj => ?_⟩
-  by_cases hlt : j < stepIdx
-  · simp only [Array.getElem?_push, show j ≠ facts.size by omega, ↓reduceIte] at hfj
-    exact hFacts j tid hfj
-  · by_cases he : j = facts.size
-    · subst he; simp only [Array.getElem?_push, ↓reduceIte, Option.some.injEq] at hfj
-      subst hfj; exact ⟨hTot, by simpa [hSz] using hHold⟩
-    · simp only [Array.getElem?_push, he, ↓reduceIte] at hfj
-      rw [Array.getElem?_eq_none (by omega)] at hfj; cases hfj
+  rcases arr_push_getElem?_inv hfj with ⟨_, hOld⟩ | ⟨rfl, hEq⟩
+  · exact hFacts j tid hOld
+  · cases Option.some.inj hEq; exact ⟨hTot, hSz.symm ▸ hHold⟩
 
 /-- **End-to-End `.fullDtQuant` Unsatisfiability under `DtModelAxioms` (`<= std3`)**:
 any `RawProofOkExt modeFlags (RawCheckCoreRuleOk modeFlags) p c` derivation with
@@ -1052,19 +999,13 @@ public theorem unsatDt_of_rawProofOkExt {modeFlags : BitVec 64} {p : Prob} {c : 
         rcases hBody with ⟨_, _, _, _, rfl, rfl⟩
         rcases hInv with ⟨hSz, hScWf, hFacts⟩
         refine ⟨by simp [hSz], ⟨Nat.lt_succ_self idx, hScWf⟩, fun j tid hfj => ?_⟩
-        by_cases hlt : j < idx
-        · simp only [Array.getElem?_push, show j ≠ fs.size by omega, ↓reduceIte] at hfj
-          rcases hFacts j tid hfj with ⟨hTidLt, hHold⟩
+        rcases arr_push_getElem?_inv hfj with ⟨_, hOld⟩ | ⟨rfl, hEq⟩
+        · rcases hFacts j tid hOld with ⟨hTidLt, hHold⟩
           exact ⟨hTidLt, fun hAct => hHold fun sc hm hle =>
             hAct sc (List.mem_cons_of_mem _ hm) hle⟩
-        · by_cases he : j = idx
-          · subst he; simp only [Array.getElem?_push, hSz, ↓reduceIte, Option.some.injEq] at hfj
-            subst hfj
-            exact ⟨hConclTot, fun hAct =>
-              hAct (j, step.header.concl) List.mem_cons_self (Nat.le_refl _)⟩
-          · have hneSz : j ≠ fs.size := by omega
-            simp only [Array.getElem?_push, hneSz, ↓reduceIte] at hfj
-            rw [Array.getElem?_eq_none (by omega)] at hfj; cases hfj
+        · cases Option.some.inj hEq
+          exact ⟨hConclTot, fun hAct =>
+            hAct (idx, step.header.concl) List.mem_cons_self (hSz.symm ▸ Nat.le_refl _)⟩
       | pop =>
         rcases hInv with ⟨hSz, hScWf, hFacts⟩
         rcases hBody with ⟨_, pushIdx, hypTid, restSc, bodyTid,
@@ -1072,12 +1013,13 @@ public theorem unsatDt_of_rawProofOkExt {modeFlags : BitVec 64} {p : Prob} {c : 
         rw [hSc1Eq]
         rcases hPopUpd with ⟨hSz', hNewAt, hKeepLt, hCleared⟩
         rw [hScEq] at hScWf hFacts; rcases hScWf with ⟨hStartLt, hRestWf⟩
-        refine ⟨hSz', scopeStackExtWf_mono hRestWf (by omega), fun j tid hfj => ?_⟩
+        refine ⟨hSz', scopeStackExtWf_mono hRestWf (Nat.le_succ_of_le (Nat.le_of_lt hStartLt)),
+          fun j tid hfj => ?_⟩
         by_cases hjLt : j < pushIdx
         · rw [hKeepLt j hjLt] at hfj; rcases hFacts j tid hfj with ⟨hTidLt, hHold⟩
           refine ⟨hTidLt, fun hAct => hHold fun sc' hm hle => ?_⟩
           rcases List.mem_cons.mp hm with rfl | hmemRest
-          · omega
+          · exact absurd hle (Nat.not_le_of_gt hjLt)
           · exact hAct sc' hmemRest hle
         · by_cases hjMid : j < idx
           · rw [hCleared j (Nat.le_of_not_lt hjLt) hjMid] at hfj; cases hfj
@@ -1095,7 +1037,9 @@ public theorem unsatDt_of_rawProofOkExt {modeFlags : BitVec 64} {p : Prob} {c : 
                 ⟨hStartLt, hRestWf⟩
               exact (rawResolvePrems?_holdsExt ⟨hSz, hScCurWf, hFacts⟩ hAllCur hRes
                 bodyTid (by simp [hPremEq])).2
-            · rw [Array.getElem?_eq_none (by omega)] at hfj; cases hfj
+            · rw [Array.getElem?_eq_none (hSz'.symm ▸ Nat.succ_le_of_lt
+                (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hjMid) (Ne.symm hjEq)))] at hfj
+              cases hfj
       | _ =>
         rcases hBody with ⟨hR, rfl, rfl⟩
         exact replayInvExt_push_same hInv hConclTot fun hAct =>
