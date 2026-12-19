@@ -100,8 +100,22 @@ leanqbe_probe_clang() {
     fi
   fi
 
+  CLANGXX_EXTRA_FLAGS=()
   if command -v clang++ >/dev/null 2>&1; then
-    if echo 'int main(){return 0;}' | clang++ -x c++ - -fsanitize=undefined,address \
+    local _raw_cxx _cxxf=""
+    _raw_cxx="$(command -v clang++)"
+    while IFS= read -r _cxxf; do
+      [ -n "$_cxxf" ] && CLANGXX_EXTRA_FLAGS+=("$_cxxf")
+    done < <(leanqbe_clangxx_extra_flags "$_raw_cxx")
+    if [ "$wrap_path" -eq 1 ] && [ "${#CLANGXX_EXTRA_FLAGS[@]}" -gt 0 ]; then
+      mkdir -p "$out_dir/bin"
+      leanqbe_write_clang_wrapper "$out_dir/bin/clang++" "$_raw_cxx" "${CLANGXX_EXTRA_FLAGS[@]}"
+      case ":$PATH:" in
+        *":$out_dir/bin:"*) ;;
+        *) export PATH="$out_dir/bin:$PATH" ;;
+      esac
+    fi
+    if printf '#include <array>\nint main(){return 0;}\n' | clang++ ${CLANGXX_EXTRA_FLAGS[@]+"${CLANGXX_EXTRA_FLAGS[@]}"} -std=c++20 -x c++ - -fsanitize=undefined,address \
         -o "$out_dir/probe_clangxx" >/dev/null 2>&1; then
       HAS_CLANGXX_SAN=1
       rm -f "$out_dir/probe_clangxx"
@@ -111,6 +125,7 @@ leanqbe_probe_clang() {
   ASAN_CXX="${CXX_ASAN:-$(command -v clang++ || command -v g++ || true)}"
   ASAN_FLAGS="-O2 -fsanitize=address,undefined"
   case "${ASAN_CXX##*/}" in
+    clang++*) [ "${#CLANGXX_EXTRA_FLAGS[@]}" -gt 0 ] && ASAN_FLAGS="${CLANGXX_EXTRA_FLAGS[*]} $ASAN_FLAGS" ;;
     g++*) ASAN_FLAGS="-O1 -fsanitize=undefined" ;;
   esac
 }

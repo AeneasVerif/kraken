@@ -24,20 +24,14 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingBridge
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
-import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
-import Init.Omega
 
 /-!
 # `cpc_validate_one_step` WP Proof (`Cpc.Proofs.Validate.OneStep`)
@@ -103,6 +97,39 @@ private theorem ite_eq_one_of_ne_zero64 {b : Bool}
   | false => exact absurd rfl h
   | true => rfl
 
+private theorem eq_mul4_div4 {n : Nat} (h : n % 4 = 0) : n = 4 * (n / 4) :=
+  (Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero h)).symm
+
+private theorem step_words_le_cert {stepOff w sw len : Nat}
+    (hm4 : stepOff % 4 = 0) (hbnd : stepOff + 4 * sw ≤ len) (hw : w ≤ sw) :
+    4 * (stepOff / 4 + w) ≤ len := by
+  rw [Nat.mul_add, ← eq_mul4_div4 hm4]
+  exact Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hw) _) hbnd
+
+private theorem step_word5_le_cert {stepOff pos sw len : Nat}
+    (hm4 : stepOff % 4 = 0) (hbnd : stepOff + 4 * sw ≤ len) (h5 : pos + 5 ≤ sw) :
+    4 * (stepOff / 4 + (pos + 4)) + 4 ≤ len := by
+  rw [← Nat.mul_succ]; exact step_words_le_cert hm4 hbnd h5
+
+private theorem ne_zero_of_toNat_eq_add4 {x : BitVec 64} {p a b : Nat}
+    (h : x.toNat = p + 4 + a + b) : x ≠ 0#64 := fun hz => by
+  have h0 : p + 4 + a + b = 0 := h.symm.trans (congrArg BitVec.toNat hz)
+  exact Nat.not_lt_zero _ (h0 ▸
+    Nat.add_pos_left (Nat.add_pos_left (Nat.add_pos_right p (by decide : 0 < 4)) a) b)
+
+private theorem mul2_succ_lt {d m : Nat} (h : d < m) : 2 * d + 1 < 2 * m :=
+  show 2 * d + 2 ≤ 2 * m from Nat.mul_succ 2 d ▸ Nat.mul_le_mul_left 2 h
+
+private theorem ptr_add_fit_os {p : BitVec 64} {off len lim : Nat}
+    (hfit : p.toNat + lim < 2 ^ 64) (hle : off + len ≤ lim) :
+    (p + BitVec.ofNat 64 off).toNat + len < 2 ^ 64 := by
+  have hoffLe := Nat.le_trans (Nat.le_add_right _ _) hle
+  have hoffLt := Nat.lt_of_le_of_lt (Nat.le_trans hoffLe (Nat.le_add_left _ _)) hfit
+  have hpoLt := Nat.lt_of_le_of_lt (Nat.add_le_add_left hoffLe _) hfit
+  rw [bv64_add_toNat (by rw [bv64_ofNat_toNat_of_lt hoffLt]; exact hpoLt),
+    bv64_ofNat_toNat_of_lt hoffLt, Nat.add_assoc]
+  exact Nat.lt_of_le_of_lt (Nat.add_le_add_left hle _) hfit
+
 private theorem unpack_one_step_sizes {p : Prob} {rom : List UInt8} {c : Cert}
     {in0 cert : List UInt8} {in0Ptr certPtr : BitVec 64}
     (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
@@ -134,76 +161,44 @@ private theorem unpack_one_step_sizes {p : Prob} {rom : List UInt8} {c : Cert}
     simpa [noneId] using Nat.lt_trans htotNBnd (by decide)
   unfold Prob.WellFramed Prob.wellFramedB at hpWf
   simp only [Bool.and_eq_true, beq_iff_eq] at hpWf
+  rcases hpWf with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, hpNodesSz⟩, _⟩, _⟩, hpAssSz⟩, hpLemSz⟩, _⟩, _⟩, _⟩
   unfold Cert.WellFramed Cert.wellFramedB at hcWf
   simp only [Bool.and_eq_true, beq_iff_eq] at hcWf
+  rcases hcWf with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, hcNodesSz⟩, _⟩, _⟩, hcStepsSz⟩, _⟩, _⟩, _⟩, _⟩
   have hstepMod4 : c.header.layout.stepOff % 4 = 0 := by
     have hcb := certLayout_bounds hcf; dsimp only at hcb; rw [← hcHdr] at hcb
     exact hcb.2.2.2.2.2.2.2.2.1
   exact ⟨hpHdr, hcHdr, hpf, hin0Fit, hcf, hcertFit, htotSBnd, htotSyBnd, htotNBnd, htotN32,
-    hstepMod4, by omega, by omega, by omega, by omega, by omega⟩
+    hstepMod4, hcStepsSz, hpNodesSz, hcNodesSz, hpAssSz, hpLemSz⟩
 
-private theorem assert_slot_props {in0 cert : List UInt8} {p : Prob} {rom : List UInt8}
-    {s : StepRec} {stepOff : Nat} {pos : BitVec 64} {shConcl : BitVec 32}
-    (hsp : splitIn0 in0 = some (p, rom))
-    (hpAssSz : p.asserts.size = p.header.nAsserts.toNat)
-    (hpos4 : (pos + (4 : Val i64)).toNat = pos.toNat + 4)
-    (hargsOne : s.args.size = 1)
+private theorem table_slot_props {in0 cert : List UInt8} {arr : Array TermId}
+    {nSlots tableOff : Nat} {s : StepRec} {stepOff : Nat} {pos : BitVec 64} {shConcl : BitVec 32}
+    (hsz : arr.size = nSlots)
+    (helem : ∀ {i} (hi : i < arr.size),
+      arr[i]'hi = UInt32.ofNat (u32AtBytes in0 (tableOff / 4 + i)))
+    (hpos4 : (pos + (4 : Val i64)).toNat = pos.toNat + 4) (hargsOne : s.args.size = 1)
     (hargAt : ∀ j (hj : j < s.args.size),
       s.args[j] =
         UInt32.ofNat (u32AtBytes cert (stepOff / 4 + pos.toNat + 4 + s.header.nPrem.toNat + j)))
-    (hnp0 : s.header.nPrem.toNat = 0)
-    (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
-    (hslotLt : u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat) <
-      p.header.nAsserts.toNat)
-    (heqBv : BitVec.ofNat 32 (u32AtBytes in0 (p.header.layout.assertOff / 4 +
+    (hnp0 : s.header.nPrem.toNat = 0) (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
+    (hslotLt : u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat) < nSlots)
+    (heqBv : BitVec.ofNat 32 (u32AtBytes in0 (tableOff / 4 +
       (BitVec.setWidth 64 (BitVec.ofNat 32
         (u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat)))).toNat)) = shConcl) :
     let slotN := u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat)
-    ∃ (hslotLtA : slotN < p.asserts.size),
-      s.args[0]!.toNat = slotN ∧ (p.asserts[slotN]'hslotLtA == s.header.concl) = true := by
+    ∃ (hslotLtA : slotN < arr.size),
+      s.args[0]!.toNat = slotN ∧ (arr[slotN]'hslotLtA == s.header.concl) = true := by
   intro slotN
   have hslotBv : (BitVec.ofNat 32 slotN).toNat = slotN := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
-  have hslotLtA : slotN < p.asserts.size := by omega
+  have hslotLtA : slotN < arr.size := hsz.symm ▸ hslotLt
   refine ⟨hslotLtA, ?_, ?_⟩
-  · have h0Lt : 0 < s.args.size := by omega
+  · have h0Lt : 0 < s.args.size := hargsOne.symm ▸ Nat.zero_lt_one
     rw [getElem!_pos s.args 0 h0Lt, hargAt 0 h0Lt, UInt32.toNat_ofNat',
       Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
-    dsimp only [slotN]; congr 1; omega
+    dsimp only [slotN]; congr 1; rw [hnp0, Nat.add_zero, Nat.add_zero, hpos4, Nat.add_assoc]
   · rw [bv32_setWidth64_toNat, hslotBv] at heqBv
-    rw [prob_assert_eq_u32AtBytes hsp hslotLtA, hconclW, ← heqBv]
-    exact beq_self_eq_true _
-
-private theorem lemma_slot_props {in0 cert : List UInt8} {p : Prob} {rom : List UInt8}
-    {s : StepRec} {stepOff : Nat} {pos : BitVec 64} {shConcl : BitVec 32}
-    (hsp : splitIn0 in0 = some (p, rom))
-    (hpLemSz : p.lemmas.size = p.header.nLemmas.toNat)
-    (hpos4 : (pos + (4 : Val i64)).toNat = pos.toNat + 4)
-    (hargsOne : s.args.size = 1)
-    (hargAt : ∀ j (hj : j < s.args.size),
-      s.args[j] =
-        UInt32.ofNat (u32AtBytes cert (stepOff / 4 + pos.toNat + 4 + s.header.nPrem.toNat + j)))
-    (hnp0 : s.header.nPrem.toNat = 0)
-    (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
-    (hslotLt : u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat) <
-      p.header.nLemmas.toNat)
-    (heqBv : BitVec.ofNat 32 (u32AtBytes in0 (p.header.layout.lemmaOff / 4 +
-      (BitVec.setWidth 64 (BitVec.ofNat 32
-        (u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat)))).toNat)) = shConcl) :
-    let slotN := u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat)
-    ∃ (hslotLtL : slotN < p.lemmas.size),
-      s.args[0]!.toNat = slotN ∧ (p.lemmas[slotN]'hslotLtL == s.header.concl) = true := by
-  intro slotN
-  have hslotBv : (BitVec.ofNat 32 slotN).toNat = slotN := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
-  have hslotLtL : slotN < p.lemmas.size := by omega
-  refine ⟨hslotLtL, ?_, ?_⟩
-  · have h0Lt : 0 < s.args.size := by omega
-    rw [getElem!_pos s.args 0 h0Lt, hargAt 0 h0Lt, UInt32.toNat_ofNat',
-      Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
-    dsimp only [slotN]; congr 1; omega
-  · rw [bv32_setWidth64_toNat, hslotBv] at heqBv
-    rw [prob_lemma_eq_u32AtBytes hsp hslotLtL, hconclW, ← heqBv]
+    rw [helem hslotLtA, hconclW, ← heqBv]
     exact beq_self_eq_true _
 
 private theorem finish_one_step_factOnly
@@ -256,9 +251,7 @@ private theorem finish_one_step_factOnly
          ws [.state, .fact, .scope] ⋆
        bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m') :
     Q (nextPos, ()) m' := by
-  have hnextNe0 : nextPos ≠ 0#64 := fun hz => by
-    have h1 : nextPos.toNat = 0 := by rw [hz]; rfl
-    omega
+  have hnextNe0 : nextPos ≠ 0#64 := ne_zero_of_toNat_eq_add4 hnextPosNat
   apply hQ nextPos m' (fun hz => absurd hz hnextNe0); intro _
   let S := cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)
   let ws' : CpcWork := Ws.Store.set (S := S) ws .fact (ws.fact.set stepIdx.toNat shConcl)
@@ -274,8 +267,7 @@ private theorem finish_one_step_factOnly
       (SetLens.agreeOutside_set1 S.toSetLens ws .fact _)) hmFocus'
   have hinv' := rawStepLoopInv_of_factOnly (nextPos := nextPos.toNat) hinvOrig hstepLt
     hstepLtFact hconclLt hconclNeNone hconclW hdrop
-    (by rw [hnextPosNat, show pos.toNat + 4 + s.header.nPrem.toNat + s.header.nArg.toNat =
-      pos.toNat + (4 + s.header.nPrem.toNat + s.header.nArg.toNat) by omega]; exact hnextPosEnc)
+    (by rw [hnextPosNat, Nat.add_assoc pos.toNat, Nat.add_assoc pos.toNat]; exact hnextPosEnc)
     (by rw [hnextPosNat]; exact hwalkNext) hstepEval
   dsimp only at hinv'; rw [hwl] at hinv'
   exact ⟨ws', hinv', hTrans, (by fperm hmWs')⟩
@@ -332,9 +324,7 @@ private theorem finish_one_step_push
          ws [.state, .fact, .scope] ⋆
        bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m4) :
     Q (nextPos, ()) m4 := by
-  have hpos4Ne0 : nextPos ≠ 0#64 := fun hz => by
-    have h1 : nextPos.toNat = 0 := by rw [hz]; rfl
-    omega
+  have hpos4Ne0 : nextPos ≠ 0#64 := ne_zero_of_toNat_eq_add4 (a := 0) (b := 0) hpos4
   apply hQ nextPos m4 (fun hz => absurd hz hpos4Ne0); intro _
   let d := ws.state.cur_depth
   let st' := ws.state.set_cur_depth (d + 1#32)
@@ -354,16 +344,13 @@ private theorem finish_one_step_push
     (SetLens.agreeOutside_set3 S.toSetLens ws .state .fact .scope st' fact' scope') hmFocus'
   have hinv' := rawStepLoopInv_of_push (nextPos := nextPos.toNat) hinvOrig hstepLt
     hstepLtFact hdLtMax hconclLt hconclNeNone hconclW hdrop
-    (by rw [hpos4, show pos.toNat + 4 =
-      pos.toNat + (4 + s.header.nPrem.toNat + s.header.nArg.toNat) by omega]; exact hnextPosEnc)
-    (by rw [hpos4, show pos.toNat + 4 =
-      pos.toNat + 4 + s.header.nPrem.toNat + s.header.nArg.toNat by omega]; exact hwalkNext)
+    (by rw [hpos4, ← Nat.add_zero (4 : Nat), ← hnp0, ← Nat.add_zero (4 + _), ← hna0]
+        exact hnextPosEnc)
+    (by rw [hpos4, ← Nat.add_zero (_ + 4), ← hnp0, ← Nat.add_zero (_ + _), ← hna0]
+        exact hwalkNext)
     hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB hpremsEmpty hargsEmpty
   dsimp only at hinv'; rw [hwl] at hinv'
   have hsAt : c.steps[stepIdx.toNat]? = some s := by
-    have hltL : stepIdx.toNat < c.steps.size := by
-      have h1 := congrArg List.length hdrop
-      simp only [List.length_drop, Array.length_toList, List.length_cons] at h1; omega
     have h0 : (c.steps.toList.drop stepIdx.toNat).head? = some s := by rw [hdrop]; rfl
     rw [List.head?_drop, Array.getElem?_toList] at h0; exact h0
   have hTrans := rawOneStepTransition_push (p := p) (wl := wl) (workPtr := workPtr)
@@ -419,7 +406,8 @@ private theorem finish_one_step_pop
     (htop2Lt : 2 * (ws.state.cur_depth - 1#32).toNat + 1 < ws.scope.length)
     (hprem0LtF : prem0N < ws.fact.length)
     (himpOk : isImpliesNodeB p c (UInt32.ofBitVec shConcl)
-      (UInt32.ofBitVec (ws.scope[2 * (ws.state.cur_depth - 1#32).toNat]'(by omega)))
+      (UInt32.ofBitVec
+        (ws.scope[2 * (ws.state.cur_depth - 1#32).toNat]'(Nat.lt_of_succ_lt htop2Lt)))
       (UInt32.ofBitVec (ws.fact[prem0N]'hprem0LtF)) = true)
     (hmSt3 : (bytes workPtr (ws.state.set_cur_depth (ws.state.cur_depth - 1#32)).toBytes ⋆
       (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff)
@@ -431,9 +419,7 @@ private theorem finish_one_step_pop
          ws [.state, .fact, .scope] ⋆
        bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m3) :
     Q (nextPos, ()) m3 := by
-  have hpos5Ne0 : nextPos ≠ 0#64 := fun hz => by
-    have h1 : nextPos.toNat = 0 := by rw [hz]; rfl
-    omega
+  have hpos5Ne0 : nextPos ≠ 0#64 := ne_zero_of_toNat_eq_add4 hpos5Nat
   apply hQ nextPos m3 (fun hz => absurd hz hpos5Ne0); intro _
   let topD := ws.state.cur_depth - 1#32
   let pushIdx := ws.scope[2 * topD.toNat + 1]'htop2Lt
@@ -453,8 +439,7 @@ private theorem finish_one_step_pop
       (SetLens.agreeOutside_set2 S.toSetLens ws .state .fact st' fact')) hmFocus'
   have hinv' := rawStepLoopInv_of_pop (nextPos := nextPos.toNat) hinvOrig hstepLt
     hstepLtFact hcdPos hconclLt hconclNeNone hconclW hdrop
-    (by rw [hpos5Nat, show pos.toNat + 4 + s.header.nPrem.toNat + s.header.nArg.toNat =
-      pos.toNat + (4 + s.header.nPrem.toNat + s.header.nArg.toNat) by omega]; exact hnextPosEnc)
+    (by rw [hpos5Nat, Nat.add_assoc pos.toNat, Nat.add_assoc pos.toNat]; exact hnextPosEnc)
     (by rw [hpos5Nat]; exact hwalkNext) hstepOp hflagsZero hsFrame hconclLtAll hconclBool
     hpremsOkB hpremsOne hargsEmpty hprem0Arg hprem0LtS hprem0NeNone htop2Lt hprem0LtF himpOk
   dsimp only at hinv'; rw [hwl] at hinv'
@@ -485,24 +470,27 @@ private theorem nonctrl_step_props {s : StepRec} {sh : CpcStepHdr} {stepOp : Ste
       pos.toNat + 4 + s.header.nPrem.toNat + s.header.nArg.toNat := by
   have hcodeN : stepOp.toUInt16.toNat = (sh.opc_flags &&& 0xFFFF#32).toNat := by
     rw [stepOp_toUInt16_of_ofUInt16? hstepOp, hopcNat]
-  have hswLt : sw.toNat < 2 ^ 32 := sw.toBitVec.isLt
+  have hnextLt64 : pos.toNat + 4 + s.header.nPrem.toNat + s.header.nArg.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt hnextLe (Nat.lt_trans sw.toBitVec.isLt (by decide))
   have hp1 : (pos + (4 : Val i64) + BitVec.setWidth 64 sh.n_prem).toNat =
       pos.toNat + 4 + s.header.nPrem.toNat := by
-    rw [bv64_add_toNat (by rw [hpos4, bv32_setWidth64_toNat, hnPremEq]; omega),
+    rw [bv64_add_toNat (by
+        rw [hpos4, bv32_setWidth64_toNat, hnPremEq]
+        exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hnextLt64),
       hpos4, bv32_setWidth64_toNat, hnPremEq]
   refine ⟨⟨
     fun h => hnot1 (BitVec.eq_of_toNat_eq (by subst h; exact hcodeN.symm)),
     fun h => hnot2 (BitVec.eq_of_toNat_eq (by subst h; exact hcodeN.symm)),
     fun h => hnot3 (BitVec.eq_of_toNat_eq (by subst h; exact hcodeN.symm)),
     fun h => hnot4 (BitVec.eq_of_toNat_eq (by subst h; exact hcodeN.symm))⟩, ?_⟩
-  rw [bv64_add_toNat (by rw [hp1, bv32_setWidth64_toNat, hnArgEq]; omega),
+  rw [bv64_add_toNat (by rw [hp1, bv32_setWidth64_toNat, hnArgEq]; exact hnextLt64),
     hp1, bv32_setWidth64_toNat, hnArgEq]
 
 private theorem ld_ph_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} {ph : CpcProbHdr} {R : Mem 64 → Prop} {a : Arg Val i64} (off : Nat)
     {v : BitVec 32} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ph.toBytes ⋆ R) m)
-    (hs : (ph.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt) (hk : wp Γ Q X (k v) m)
-    (ha : a.val = base + BitVec.ofNat 64 off := by rfl) (hb : off + 4 ≤ 64 := by decide) :
+    (ha : a.val = base + BitVec.ofNat 64 off) (hb : off + 4 ≤ 64)
+    (hs : (ph.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt) (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (.load i32 a k) m :=
   wp_load_hdr64_u32 off hm ha ph.toBytes_length hb hs hk
 
@@ -559,8 +547,8 @@ private theorem wp_one_step_slot_table_branch {Γ : Env} {Q : Post [i64]} {X : X
                 (.let_ ⟨OpCode.add i64, (Arg.var pos, Arg.imm 5, ())⟩ fun p =>
                 .ret (Arg.var p.fst, ()))))) m := by
   refine wp_call_rd_u32 hRd32 (stepOff / 4) hmCertOnly
-    (by dsimp only [Arg.val]; rw [hstepBase]; congr 1; congr 1; omega)
-    hcertFit (by dsimp only [Arg.val]; rw [hpos4]; omega) ?_; fsteps_straight
+    (by dsimp only [Arg.val]; rw [hstepBase]; congr 2; exact eq_mul4_div4 hstepMod4)
+    hcertFit (by dsimp only [Arg.val]; rw [hpos4]; exact hcertBnd) ?_; fsteps_straight
   refine wp_load_hdr64_u32 hdrOff hmPh (congrArg (_ + ·) rfl) ph.toBytes_length hhdrOff hslice ?_
   fguard_ok herr0 => hslotB
   let slotN := u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat)
@@ -570,8 +558,12 @@ private theorem wp_one_step_slot_table_branch {Γ : Env} {Q : Post [i64]} {X : X
   clear hslotB; fsteps_straight
   refine wp_load_state_0 hmSt rfl ?_; fsteps_straight; rw [hstIn0, htableOff]
   refine wp_call_rd_u32 hRd32 (tableOff / 4) hmIn0Only
-    (by dsimp only [Arg.val]; congr 1; congr 1; omega) hin0Fit
-    (by dsimp only [Arg.val]; rw [bv32_setWidth64_toNat, hslotBv]; omega) ?_
+    (by dsimp only [Arg.val]; congr 2; exact eq_mul4_div4 htableMod4) hin0Fit
+    (by
+      dsimp only [Arg.val]
+      rw [bv32_setWidth64_toNat, hslotBv, Nat.mul_add, ← eq_mul4_div4 htableMod4, Nat.add_assoc,
+        ← Nat.mul_succ]
+      exact Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hslotLt) _) htableBnd) ?_
   fguard_ok herr0 => heq; dsimp only [Arg.val] at heq; fsteps_straight
   refine wp_store_array_u32 factBase stepIdx.toNat hstepLtFact hmFactFront
     (u32_idx_addr factBase stepIdx) fun m' hmFact' => ?_
@@ -618,7 +610,7 @@ private theorem wp_one_step_push_stores {Γ : Env} {Q : Post [i64]} {X : XPost} 
   refine wp_load_state_u32 120 hmSt (congrArg (_ + ·) rfl) (by decide)
     wsState.slice_cur_depth ?_; fsteps_straight
   let d := wsState.cur_depth
-  refine wp_store_array_u32 scopeBase (2 * d.toNat) (by dsimp only [d]; omega) hmSc0
+  refine wp_store_array_u32 scopeBase (2 * d.toNat) (Nat.lt_of_succ_lt hd2Lt) hmSc0
     (scope_even_addr scopeBase d) fun m1 hmSc1 => ?_; fsteps_straight
   refine wp_store_array_u32 scopeBase (2 * d.toNat + 1)
     (by rw [List.length_set]; exact hd2Lt) hmSc1 (scope_odd_addr scopeBase d) fun m2 hmSc2 => ?_
@@ -678,7 +670,8 @@ private theorem wp_one_step_pop_exec {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
         0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
       ∀ (hprem0LtF : u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat) < wsFact.length),
       isImpliesNodeB p c (UInt32.ofBitVec shConcl)
-        (UInt32.ofBitVec (wsScope[2 * (wsState.cur_depth - 1#32).toNat]'(by omega)))
+        (UInt32.ofBitVec
+          (wsScope[2 * (wsState.cur_depth - 1#32).toNat]'(Nat.lt_of_succ_lt htop2Lt)))
         (UInt32.ofBitVec (wsFact[u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat)]'
           hprem0LtF)) = true →
       ∀ m3,
@@ -740,23 +733,26 @@ private theorem wp_one_step_pop_exec {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
   let topD : BitVec 32 := wsState.cur_depth - 1#32
   have htopDNat : topD.toNat = wsState.cur_depth.toNat - 1 :=
     BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcdPos)
-  have htop2Lt : 2 * topD.toNat + 1 < wsScope.length := by rw [hscopeLen]; omega
-  refine wp_load_array_u32 scopeBase (2 * topD.toNat) (by omega) hmSc0
+  have htop2Lt : 2 * topD.toNat + 1 < wsScope.length :=
+    hscopeLen ▸ htopDNat.symm ▸
+      mul2_succ_lt (Nat.lt_of_lt_of_le (Nat.sub_lt hcdPos Nat.zero_lt_one) hcdLeMax)
+  refine wp_load_array_u32 scopeBase (2 * topD.toNat) (Nat.lt_of_succ_lt htop2Lt) hmSc0
     (scope_even_addr scopeBase topD) ?_; fsteps_straight
   refine wp_load_array_u32 scopeBase (2 * topD.toNat + 1) htop2Lt hmSc0
     (scope_odd_addr scopeBase topD) ?_; fsteps_straight
-  let asmTid := wsScope[2 * topD.toNat]'(by omega)
+  let asmTid := wsScope[2 * topD.toNat]'(Nat.lt_of_succ_lt htop2Lt)
   let pushIdx := wsScope[2 * topD.toNat + 1]'htop2Lt
   have hpushLtStep : pushIdx.toNat < stepIdx.toNat := by
-    have hcdSucc : wsState.cur_depth.toNat = topD.toNat + 1 := by omega
+    have hcdSucc : wsState.cur_depth.toNat = topD.toNat + 1 := by
+      rw [htopDNat, Nat.sub_add_cancel hcdPos]
     exact hscopeBnd (pushIdx.toNat, UInt32.ofBitVec asmTid)
       (by rw [hcdSucc, decodeRawScopes_pop htop2Lt]; exact List.mem_cons_self ..)
   refine wp_call_rd_u32 hRd32 (stepOff / 4) hmCertOnly
-    (by dsimp only [Arg.val]; rw [hstepBase]; congr 1; congr 1; omega)
-    hcertFit (by dsimp only [Arg.val]; rw [hpos4]; omega) ?_; fsteps_straight
+    (by dsimp only [Arg.val]; rw [hstepBase]; congr 2; exact eq_mul4_div4 hstepMod4)
+    hcertFit (by dsimp only [Arg.val]; rw [hpos4]; exact hcertBnd) ?_; fsteps_straight
   let prem0N := u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat)
   have hprem0Eq : prem0N = u32AtBytes cert (stepOff / 4 + pos.toNat + 4 + 0) := by
-    dsimp only [prem0N]; congr 1; omega
+    dsimp only [prem0N]; congr 1; rw [Nat.add_zero, hpos4, ← Nat.add_assoc]
   rcases hprem0Raw with ⟨hprem0LtS, hprem0NeNone⟩
   rw [← hprem0Eq] at hprem0LtS hprem0NeNone
   have hprem0LtF : prem0N < wsFact.length := Nat.lt_of_lt_of_le hprem0LtS (Nat.le_of_lt hstepLtFact)
@@ -812,12 +808,12 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
   have hwp := workLayout_props p.header.nNodes.toNat c.header htotN32
   dsimp only at hwp hwlLe hm hQ
   have hinvOrig := hinv
-  rcases hinv with ⟨_, _, hstEq, hfactLen, hscopeLen, _, _, _, hscopeBnd, hposEnc, hwalk, _⟩
+  rcases hinv with ⟨_, hcdLeMax, hstEq, hfactLen, hscopeLen, _, _, _, hscopeBnd, hposEnc, hwalk, _⟩
   generalize hwl : computeWorkLayout p.header.nNodes.toNat c.header = wl at hwp hwlLe hm hQ hfactLen
   rcases hwp with ⟨hfOff, hfLeSc, _, hfCapEq, hfCapGe, hmkOff, hmkLeScr, _, _, _, _,
     hscrLeTot, htotLt40⟩
   rcases validateTables_spack_bool_iff hv hsp hdc hvt with ⟨hallNodesSz, hboolIff⟩
-  have hstepLtA : stepIdx.toNat < c.steps.size := by omega
+  have hstepLtA : stepIdx.toNat < c.steps.size := hcStepsSz.symm ▸ hstepLt
   let s := c.steps[stepIdx.toNat]'hstepLtA
   let restSteps := c.steps.toList.drop (stepIdx.toNat + 1)
   have hdrop : c.steps.toList.drop stepIdx.toNat = s :: restSteps := by
@@ -828,7 +824,8 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     ⟨hsFrame, _, hsPremSz, hsArgSz, hstep4, hstepBnd, hnextLe,
      hhdrMatch, hpremAt, hargAt, hnextPosEnc⟩
   have hremEq : c.header.nSteps.toNat - stepIdx.toNat =
-      (c.header.nSteps.toNat - (stepIdx.toNat + 1)) + 1 := by omega
+      (c.header.nSteps.toNat - (stepIdx.toNat + 1)) + 1 := by
+    rw [Nat.sub_add_eq, Nat.sub_add_cancel (Nat.sub_pos_of_lt hstepLt)]
   rw [hremEq] at hwalk; rcases hwalk with ⟨_, _, _, hwalkNext⟩; rw [hhdrMatch] at hwalkNext
   let stepOff := c.header.layout.stepOff
   let sh := stepHdrAt cert (stepOff + 4 * pos.toNat)
@@ -836,21 +833,31 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     ⟨hopcU16, hopcNat, hflagsIff, hconclW, hnPremW, hnArgW⟩
   have hnPremEq : sh.n_prem.toNat = s.header.nPrem.toNat := by rw [hnPremW]; rfl
   have hnArgEq : sh.n_arg.toNat = s.header.nArg.toNat := by rw [hnArgW]; rfl
-  have hswLt : c.header.stepWords.toNat < 2 ^ 32 := c.header.stepWords.toBitVec.isLt
+  have hnextLt32 : pos.toNat + 4 + s.header.nPrem.toNat + s.header.nArg.toNat < 2 ^ 32 :=
+    Nat.lt_of_le_of_lt hnextLe c.header.stepWords.toBitVec.isLt
+  have hpos4LeSw : pos.toNat + 4 ≤ c.header.stepWords.toNat :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hnextLe)
+  have hposLt32 : pos.toNat < 2 ^ 32 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) hpos4LeSw)
+      c.header.stepWords.toBitVec.isLt
   have hshAddr : stepBase + (pos <<< (OfNat.ofNat 2 : Nat)) =
       certPtr + BitVec.ofNat 64 (stepOff + 4 * pos.toNat) := by
     rw [hstepBase, show pos <<< (OfNat.ofNat 2 : Nat) = pos <<< 2#64 from rfl,
-      bv64_shl2_eq (by omega), ptr_add_ofNat_assoc]
+      bv64_shl2_eq (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hposLt32 (by decide)) (by decide)),
+      ptr_add_ofNat_assoc]
   have hmCertOnly : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ R)) m :=
     (by fperm hm)
   have hmIn0Only : (bytes in0Ptr in0 ⋆
       (bytes certPtr cert ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ R)) m :=
     (by fperm hm)
-  have hmSh :=
-    bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) (by omega) (by omega) hmCertOnly
+  have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat)
+    (by rw [Nat.add_assoc, show (16 : Nat) = 4 * 4 from rfl, ← Nat.mul_add]
+        exact Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hpos4LeSw) _) hstepBnd)
+    (Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hcertFit)) hmCertOnly
   let ph := probHdrAt in0
-  have hmPh := bytes_focus_probHdr hpf.1 (by omega) hmIn0Only
+  have hmPh := bytes_focus_probHdr hpf.1
+    (Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hin0Fit)) hmIn0Only
   have hmWsFocus := hm
   focus_slice [.state, .fact, .scope] at hmWsFocus
   dsimp only [Ws.Store.get] at hmWsFocus
@@ -863,7 +870,7 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
       (array (t := i32) factBase ws.fact ⋆ array (t := i32) scopeBase ws.scope ⋆
        restMem ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m := by
     dsimp only [factBase, scopeBase, restMem]; fperm hmWsFocus
-  unfold Func.wp cpc_validate_one_step_body
+  dsimp only [Func.wp, cpc_validate_one_step_body]
   fsteps_straight
   refine wp_load_bytes_zero rfl (by decide) hmSh hshAddr
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
@@ -879,13 +886,8 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
   have hvOpc : rawValidStepOpc (sh.opc_flags &&& 0xFFFF#32).toNat = true := by
     rw [BitVec.toNat_and]; exact ite_eq_one_of_ne_zero64 hvOpcB
   clear hvOpcB
-  rcases (by
-    have his : (StepOp.ofUInt16? s.header.opc).isSome = true := by
-      rw [← rawValidStepOpc_eq_isSome, hopcNat]; exact hvOpc
-    cases hs : StepOp.ofUInt16? s.header.opc with
-    | none => rw [hs] at his; simp at his
-    | some op => exact ⟨op, rfl⟩ : ∃ op, StepOp.ofUInt16? s.header.opc = some op) with
-    ⟨stepOp, hstepOp⟩
+  obtain ⟨stepOp, hstepOp⟩ := Option.isSome_iff_exists.mp
+    (rawValidStepOpc_eq_isSome _ ▸ hopcNat ▸ hvOpc)
   fsteps_straight
   refine wp_load_bytes_off 4 rfl (by decide) hmSh
     (by dsimp [Arg.val]; rw [hshAddr, ptr_add_ofNat_assoc])
@@ -943,23 +945,33 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
   have hstScopeOff : ws.state.scope_off = BitVec.ofNat 64 wl.scopeOff := by
     rw [hstEq]; dsimp only [mkExpectedCpcState]; rw [hwl]
   rw [hstFactOff, hstScopeOff]
-  have hfactBaseFit : factBase.toNat + 4 * ws.fact.length < 2 ^ 64 := by
-    dsimp only [factBase]
-    rw [hfactLen, bv64_add_toNat (by rw [bv64_ofNat_toNat_of_lt (by omega)]; omega),
-      bv64_ofNat_toNat_of_lt (by omega)]; omega
-  have hstepLtFact : stepIdx.toNat < ws.fact.length := by rw [hfactLen]; omega
+  have hscLeW : wl.scopeOff ≤ workLen.toNat :=
+    Nat.le_trans (hmkOff ▸ Nat.le_add_right _ _)
+      (Nat.le_trans hmkLeScr (Nat.le_trans hscrLeTot hwlLe))
+  have hfactBaseFit : factBase.toNat + 4 * ws.fact.length < 2 ^ 64 :=
+    ptr_add_fit_os hworkFit (by rw [hfactLen, hfCapEq, Nat.add_sub_of_le hfLeSc]; exact hscLeW)
+  have hstepLtFact : stepIdx.toNat < ws.fact.length :=
+    hfactLen ▸ Nat.lt_of_lt_of_le hstepLt hfCapGe
   have hstepIdxLeFact : stepIdx.toNat ≤ ws.fact.length := Nat.le_of_lt hstepLtFact
   have hnPremMax : sh.n_prem.toNat < noneId.toNat := by
-    simpa [noneId] using show sh.n_prem.toNat < 4294967295 by omega
+    have h4p : 4 + sh.n_prem.toNat < 2 ^ 32 := by
+      rw [hnPremEq]
+      exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.add_le_add_right (Nat.le_add_left 4 _) _)
+        (Nat.le_add_right _ _)) hnextLt32
+    have h1p : sh.n_prem.toNat + 1 < 2 ^ 32 := Nat.lt_of_le_of_lt
+      (Nat.add_comm 1 _ ▸ Nat.add_le_add_right (by decide : 1 ≤ 4) _) h4p
+    exact Nat.lt_sub_of_add_lt h1p
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPrems
   have hmPrems : (bytes certPtr cert ⋆ array (t := i32) factBase ws.fact ⋆
       (bytes workPtr ws.state.toBytes ⋆ array (t := i32) scopeBase ws.scope ⋆
        restMem ⋆ bytes in0Ptr in0 ⋆ R)) m := by fperm hmSt
   refine ⟨certPtr, cert, stepOff / 4, ws.fact, _,
-    by rw [hstepBase]; dsimp only [stepOff]; congr 1; congr 1; omega,
+    by rw [hstepBase]; congr 2; exact eq_mul4_div4 hstepMod4,
     hcertFit, hfactBaseFit, hnPremMax, hstepIdxLeFact,
-    by rw [hnPremEq]; dsimp only [stepOff];
-       change 4 * (c.header.layout.stepOff / 4 + pos.toNat + 4 + s.header.nPrem.toNat) ≤ _; omega,
+    by rw [hnPremEq]
+       change 4 * (stepOff / 4 + pos.toNat + 4 + s.header.nPrem.toNat) ≤ cert.length
+       rw [Nat.add_assoc (stepOff / 4), Nat.add_assoc (stepOff / 4)]
+       exact step_words_le_cert hstepMod4 hstepBnd (Nat.le_trans (Nat.le_add_right _ _) hnextLe),
     hmPrems, fun rPrem hrPrem01 hrPremOk => ?_⟩
   fguard_ok herr0 => hrPremNe
   have hpremsRaw := hrPremOk (hrPrem01.resolve_left hrPremNe)
@@ -971,10 +983,12 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
   iterate 6 (
     fsteps_straight
     (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_))
+      | refine ld_ph_off 8 hmPh (congrArg (_ + ·) rfl) (by decide) ph.slice_n_sorts ?_
+      | refine ld_ph_off 12 hmPh (congrArg (_ + ·) rfl) (by decide) ph.slice_n_syms ?_
+      | refine ld_ph_off 16 hmPh (congrArg (_ + ·) rfl) (by decide) ph.slice_n_nodes ?_
+      | refine ld_ph_off 20 hmPh (congrArg (_ + ·) rfl) (by decide) ph.slice_n_pool ?_
+      | refine ld_ph_off 24 hmPh (congrArg (_ + ·) rfl) (by decide) ph.slice_n_lit ?_
+      | refine ld_ph_off 28 hmPh (congrArg (_ + ·) rfl) (by decide) ph.slice_n_asserts ?_))
   fsteps_straight
   rcases prob_assert_lemma_off_bv hpf hpHdr with
     ⟨hassertOffBv, hlemmaOffBv, hassMod4, hlemMod4, hassBnd, hlemBnd⟩
@@ -985,9 +999,9 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
       (bytes workPtr ws.state.toBytes ⋆ array (t := i32) factBase ws.fact ⋆
        restMem ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m := by fperm hmSt
   have hpos4 : (pos + (4 : Val i64)).toNat = pos.toNat + 4 :=
-    bv64_add_toNat (b := 4#64) (by rw [show (4#64 : BitVec 64).toNat = 4 from rfl]; omega)
+    bv64_add_toNat (b := 4#64) (Nat.lt_trans (Nat.add_lt_add_right hposLt32 4) (by decide))
   have hpos5Raw : (pos + (5 : Val i64)).toNat = pos.toNat + 5 :=
-    bv64_add_toNat (b := 5#64) (by rw [show (5#64 : BitVec 64).toNat = 5 from rfl]; omega)
+    bv64_add_toNat (b := 5#64) (Nat.lt_trans (Nat.add_lt_add_right hposLt32 5) (by decide))
   -- 6. Branch 1: `ASSUME` (`0x0001u`)
   fguard_split hopcEq1 hnot1
   · have hstepOpEq : stepOp = .assume := by
@@ -1003,22 +1017,23 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     have hnp0 : s.header.nPrem.toNat = 0 := by rw [hnPremW, hnp0B]; rfl
     have hna1 : s.header.nArg.toNat = 1 := by rw [hnArgW, hna1B]; rfl
     clear hcd0B hnp0B hna1B; fsteps_straight
+    have h5Le : pos.toNat + 5 ≤ c.header.stepWords.toNat := by
+      rw [hnp0, hna1, Nat.add_zero] at hnextLe; exact hnextLe
     refine wp_one_step_slot_table_branch hRd32 herr0 hstepBase hstepMod4 hcertFit hpos4
-      (by omega) hmCertOnly hmPh (by decide) ph.slice_n_asserts hmSt hstIn0
-      (by simpa [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl,
-          show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl] using hassertOffBv)
-      hassMod4 hin0Fit (by rw [show ph.n_asserts.toNat = p.header.nAsserts.toNat by rw [hpHdr]; rfl]
-                           exact hassBnd) hmIn0Only hstepLtFact hmFactFront ?_
+      (step_word5_le_cert hstepMod4 hstepBnd h5Le) hmCertOnly hmPh (by decide) ph.slice_n_asserts
+      hmSt hstIn0 hassertOffBv hassMod4 hin0Fit
+      (by rw [show ph.n_asserts.toNat = p.header.nAsserts.toNat by rw [hpHdr]; rfl]; exact hassBnd)
+      hmIn0Only hstepLtFact hmFactFront ?_
     intro slotN hslotEq hslotLtPh heq m' hmFact'
     have hslotLt : slotN < p.header.nAsserts.toNat := by
-      have hnaP : ph.n_asserts.toNat = p.header.nAsserts.toNat := by rw [hpHdr]; rfl
-      omega
-    rcases assert_slot_props (s := s) (stepOff := stepOff) hsp hpAssSz hpos4 (by omega) hargAt
-      hnp0 hconclW (hslotEq ▸ hslotLt) (hslotEq ▸ heq) with ⟨hslotLtA, hslotArg, hassMatch⟩
+      rw [show p.header.nAsserts.toNat = ph.n_asserts.toNat by rw [hpHdr]; rfl]; exact hslotLtPh
+    rcases table_slot_props (s := s) (stepOff := stepOff) hpAssSz
+      (fun hi => prob_assert_eq_u32AtBytes hsp hi) hpos4 (hsArgSz.trans hna1) hargAt hnp0 hconclW
+      (hslotEq ▸ hslotLt) (hslotEq ▸ heq) with ⟨hslotLtA, hslotArg, hassMatch⟩
     exact finish_one_step_factOnly hwl hQ hinvOrig hstepLt hstepLtFact hconclLt hconclNeNone
-      hconclW hdrop (by rw [hpos5Raw]; omega) hnextPosEnc hwalkNext
+      hconclW hdrop (by rw [hpos5Raw, hnp0, hna1, Nat.add_zero]) hnextPosEnc hwalkNext
       (validateCertStepsLoop_assume hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB
-        (by rw [hcd0]; rfl) (by omega) (by omega) hslotArg hslotLtA hassMatch)
+        (by rw [hcd0]; rfl) (hsPremSz.trans hnp0) (hsArgSz.trans hna1) hslotArg hslotLtA hassMatch)
       (rawOneStepTransition_assume (Array.getElem?_eq_getElem hstepLtA) hstepLtFact hconclNeNone
         hconclW hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB hcd0
         (hsPremSz.trans hnp0) (hsArgSz.trans hna1) hslotArg hslotLtA (beq_iff_eq.mp hassMatch))
@@ -1034,22 +1049,23 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     have hnp0 : s.header.nPrem.toNat = 0 := by rw [hnPremW, hnp0B]; rfl
     have hna1 : s.header.nArg.toNat = 1 := by rw [hnArgW, hna1B]; rfl
     clear hnp0B hna1B; fsteps_straight
+    have h5Le : pos.toNat + 5 ≤ c.header.stepWords.toNat := by
+      rw [hnp0, hna1, Nat.add_zero] at hnextLe; exact hnextLe
     refine wp_one_step_slot_table_branch hRd32 herr0 hstepBase hstepMod4 hcertFit hpos4
-      (by omega) hmCertOnly hmPh (by decide) ph.slice_n_lemmas hmSt hstIn0
-      (by simpa [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl,
-          show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl] using hlemmaOffBv)
-      hlemMod4 hin0Fit (by rw [show ph.n_lemmas.toNat = p.header.nLemmas.toNat by rw [hpHdr]; rfl]
-                           exact hlemBnd) hmIn0Only hstepLtFact hmFactFront ?_
+      (step_word5_le_cert hstepMod4 hstepBnd h5Le) hmCertOnly hmPh (by decide) ph.slice_n_lemmas
+      hmSt hstIn0 hlemmaOffBv hlemMod4 hin0Fit
+      (by rw [show ph.n_lemmas.toNat = p.header.nLemmas.toNat by rw [hpHdr]; rfl]; exact hlemBnd)
+      hmIn0Only hstepLtFact hmFactFront ?_
     intro slotN hslotEq hslotLtPh heq m' hmFact'
     have hslotLt : slotN < p.header.nLemmas.toNat := by
-      have hnlP : ph.n_lemmas.toNat = p.header.nLemmas.toNat := by rw [hpHdr]; rfl
-      omega
-    rcases lemma_slot_props (s := s) (stepOff := stepOff) hsp hpLemSz hpos4 (by omega) hargAt
-      hnp0 hconclW (hslotEq ▸ hslotLt) (hslotEq ▸ heq) with ⟨hslotLtL, hslotArg, hlemMatch⟩
+      rw [show p.header.nLemmas.toNat = ph.n_lemmas.toNat by rw [hpHdr]; rfl]; exact hslotLtPh
+    rcases table_slot_props (s := s) (stepOff := stepOff) hpLemSz
+      (fun hi => prob_lemma_eq_u32AtBytes hsp hi) hpos4 (hsArgSz.trans hna1) hargAt hnp0 hconclW
+      (hslotEq ▸ hslotLt) (hslotEq ▸ heq) with ⟨hslotLtL, hslotArg, hlemMatch⟩
     exact finish_one_step_factOnly hwl hQ hinvOrig hstepLt hstepLtFact hconclLt hconclNeNone
-      hconclW hdrop (by rw [hpos5Raw]; omega) hnextPosEnc hwalkNext
+      hconclW hdrop (by rw [hpos5Raw, hnp0, hna1, Nat.add_zero]) hnextPosEnc hwalkNext
       (validateCertStepsLoop_lemma hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB
-        (by omega) (by omega) hslotArg hslotLtL hlemMatch)
+        (hsPremSz.trans hnp0) (hsArgSz.trans hna1) hslotArg hslotLtL hlemMatch)
       (rawOneStepTransition_lemma (Array.getElem?_eq_getElem hstepLtA) hstepLtFact hconclNeNone
         hconclW hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB
         (hsPremSz.trans hnp0) (hsArgSz.trans hna1) hslotArg hslotLtL (beq_iff_eq.mp hlemMatch))
@@ -1075,12 +1091,11 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     clear hnp0B hna0B hdLtB; fsteps_straight
     refine wp_one_step_push_stores (wsState := ws.state) (wsScope := ws.scope)
       (Rrest := restMem ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)
-      (by rw [hscopeLen]; omega) hstepLtFact (by fperm hmSt)
-      (by fperm hmSc0) ?_
+      (hscopeLen ▸ mul2_succ_lt hdLtMax) hstepLtFact (by fperm hmSt) (by fperm hmSc0) ?_
     intro m4 hmFact4
     exact finish_one_step_push hwl hQ hinvOrig hstepLt hstepLtFact hdLtMax hconclLt hconclNeNone
       hconclW hdrop hpos4 hnextPosEnc hwalkNext hstepOp hflagsZero hsFrame hconclLtAll hconclBool
-      hpremsOkB hnp0 hna0 (by omega) (by omega) (by fperm hmFact4)
+      hpremsOkB hnp0 hna0 (hsPremSz.trans hnp0) (hsArgSz.trans hna0) (by fperm hmFact4)
   -- 9. Branch 4: `POP` (`0x0004u`)
   fguard_split hopcEq4 hnot4
   · have hstepOpEq : stepOp = .pop := by
@@ -1092,30 +1107,33 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     fguard_ok herr0 => hcdNe0
     fguard_ok herr0 => hnp1B
     fguard_ok herr0 => hna0B
-    have hcdPos : 1 ≤ ws.state.cur_depth.toNat := by
-      have hneN : ws.state.cur_depth.toNat ≠ 0 := fun h => hcdNe0 (BitVec.eq_of_toNat_eq h)
-      omega
+    have hcdPos : 1 ≤ ws.state.cur_depth.toNat :=
+      Nat.pos_of_ne_zero fun h => hcdNe0 (BitVec.eq_of_toNat_eq h)
     have hnp1 : s.header.nPrem.toNat = 1 := by rw [hnPremW, hnp1B]; rfl
     have hna0 : s.header.nArg.toNat = 0 := by rw [hnArgW, hna0B]; rfl
     clear hcdNe0 hnp1B hna0B; fsteps_straight
     have hstepMax : stepIdx.toNat < noneId.toNat :=
       Nat.lt_trans hstepLt (by rw [hcHdr]; exact hcf.2.2.2.1)
+    have h5Le : pos.toNat + 5 ≤ c.header.stepWords.toNat := by
+      rw [hnp1, hna0, Nat.add_zero] at hnextLe; exact hnextLe
     refine wp_one_step_pop_exec (Rrest := restMem ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)
       hRd32 hImplies hClear herr0 hdagTrue hsp hdc hpNodesSz hcNodesSz
-      hconclLt hstepBase hstepMod4 hcertFit hpos4 (by omega) hstIn0 hstCert
-      hcdPos hscopeLen (by omega) hscopeBnd hstepLtFact hfactBaseFit hstepMax
-      (hpremsRaw 0 (by omega)) hmCertOnly hmBufs (by fperm hmSt) ?_
+      hconclLt hstepBase hstepMod4 hcertFit hpos4 (step_word5_le_cert hstepMod4 hstepBnd h5Le)
+      hstIn0 hstCert hcdPos hscopeLen hcdLeMax hscopeBnd hstepLtFact hfactBaseFit hstepMax
+      (hpremsRaw 0 (hnPremEq.symm ▸ hnp1.symm ▸ Nat.zero_lt_one)) hmCertOnly hmBufs
+      (by fperm hmSt) ?_
     intro htop2Lt hprem0LtS hprem0NeNone hprem0LtF himpOk m3 hmSt3
     have hprem0Arg : s.prems[0]!.toNat =
         u32AtBytes cert (stepOff / 4 + (pos + (4 : Val i64)).toNat) := by
-      have h0Lt : 0 < s.prems.size := by omega
+      have h0Lt : 0 < s.prems.size := (hsPremSz.trans hnp1).symm ▸ Nat.zero_lt_one
       rw [getElem!_pos s.prems 0 h0Lt, hpremAt 0 h0Lt, UInt32.toNat_ofNat',
         Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
-      congr 1; omega
+      congr 1; rw [Nat.add_zero, hpos4, Nat.add_assoc]
     exact finish_one_step_pop hwl hQ hinvOrig hstepLt hstepLtFact hcdPos hconclLt hconclNeNone
-      hconclW hdrop (by rw [hpos5Raw]; omega) hnextPosEnc hwalkNext hstepOp hflagsZero hsFrame
-      hconclLtAll hconclBool hpremsOkB (by omega) (by omega) hprem0Arg hprem0LtS hprem0NeNone
-      htop2Lt hprem0LtF himpOk (by fperm hmSt3)
+      hconclW hdrop (by rw [hpos5Raw, hnp1, hna0, Nat.add_zero]) hnextPosEnc hwalkNext
+      hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB (hsPremSz.trans hnp1)
+      (hsArgSz.trans hna0) hprem0Arg hprem0LtS hprem0NeNone htop2Lt hprem0LtF himpOk
+      (by fperm hmSt3)
   -- 10. Branch 5: Generic Rule Step (`opc ∉ {1, 2, 3, 4}`)
   · rcases nonctrl_step_props hstepOp hopcNat hnPremEq hnArgEq hpos4 hnextLe
       hnot1 hnot2 hnot3 hnot4 with ⟨hnotCtrl, hnextPosNat⟩

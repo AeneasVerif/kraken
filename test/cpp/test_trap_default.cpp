@@ -168,21 +168,19 @@ int main() {
     });
   }
 
-  for (uint64_t mode = 1; mode <= 5; ++mode) {
-    expect_traps("dead_dynamic_ub", [&]() {
-      return edge_pre::dead_dynamic_ub(mem, bits<8>(mode));
-    });
-  }
-
+  // 3. Totalized structural ops and Tier B unspecified fptoui return deterministic values by default
   {
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(0)).data, 777ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(1)).data, 1ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(2)).data, 0ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(3)).data, 1ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(4)).data, 0ULL);
+    ASSERT_EQ(edge_pre::dead_dynamic_ub(mem, bits<8>(5)).data, 5ULL);
+
     fval<Fmt::q> q_1e100{bits<128>::from_words({0ULL, 0x4149000000000000ULL})};
     fval<Fmt::q> q_neg1{bits<128>::from_words({0ULL, 0xBFFF000000000000ULL})};
-    expect_traps("quad_huge_fptoui(2^332)", [&]() {
-      return edge_pre::quad_huge_fptoui(mem, q_1e100);
-    });
-    expect_traps("quad_huge_fptoui(-1.0)", [&]() {
-      return edge_pre::quad_huge_fptoui(mem, q_neg1);
-    });
+    ASSERT_EQ(edge_pre::quad_huge_fptoui(mem, q_1e100).data, 0ULL);
+    ASSERT_EQ(edge_pre::quad_huge_fptoui(mem, q_neg1).data, 0ULL);
   }
 
   std::printf("ALL DEFAULT-TRAP (Rule A6) TESTS PASSED\n");
