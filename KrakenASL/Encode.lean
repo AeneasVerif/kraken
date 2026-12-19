@@ -405,6 +405,40 @@ def ldStUrEnc (cls : Cls) (size opc : BitVec 2) (rt : BitVec 5) (base : RegOrSp 
   if simm9Fits off then [⟨cls, ldStUrWord size opc (BitVec.ofInt 9 off.toInt) (regField base) rt⟩]
   else []
 
+/-- Load or store (register offset), general registers:
+`size 111 0 00 opc 1 Rm option S 10 Rn Rt` (`S` set: the index is shifted by the access size's log2). -/
+def ldStRegWord (size opc : BitVec 2) (rm : BitVec 5) (option : BitVec 3) (sh : BitVec 1) (rn rt : BitVec 5) :
+    BitVec 32 :=
+  size ++ 0b111000#6 ++ opc ++ 1#1 ++ rm ++ option ++ sh ++ 0b10#2 ++ rn ++ rt
+
+/-- The `option` field of an index extension (`UXTW` 010, `LSL`/`UXTX` 011, `SXTW` 110, `SXTX` 111). -/
+def _root_.MemExtendType.option : MemExtendType → BitVec 3
+  | .UXTW => 2 | .UXTX => 3 | .SXTW => 6 | .SXTX => 7
+
+/-- The width of the index register an extension reads, as assemblers require it (`W` for `UXTW` and
+`SXTW`, `X` for `LSL`/`UXTX` and `SXTX`). Kraken's parser requires the same. -/
+def _root_.MemExtendType.regWidth : MemExtendType → RegWidth
+  | .UXTW | .SXTW => .W32 | .UXTX | .SXTX => .W64
+
+/-- The `S` bit of an index shift for an access of `mw`: 0 for no shift, 1 for the access size's log2;
+other shifts have no encoding. -/
+def memShiftS : MemWidth → MemExtendAmount → Option (BitVec 1)
+  | _, .E0 => some 0
+  | .W16, .E1 | .W32, .E2 | .W64, .E3 => some 1
+  | _, _ => none
+
+/-- A register index an assembler accepts for an access of `mw`. -/
+def memExtRegFits (mw : MemWidth) (er : MemExtRegExpr) : Bool :=
+  (memShiftS mw er.ext.amount).isSome && decide (er.reg.w = er.ext.type.regWidth)
+
+/-- The encoding of a load or store (register offset) of `mw`, if the index fits. -/
+def ldStRegEnc (mw : MemWidth) (cls : Cls) (opc : BitVec 2) (rt : BitVec 5) (base : RegOrSp .W64)
+    (er : MemExtRegExpr) : List Enc :=
+  if memExtRegFits mw er then
+    [⟨cls, ldStRegWord mw.sizeField opc (zrField er.reg.reg) er.ext.type.option
+      ((memShiftS mw er.ext.amount).getD 0) (regField base) rt⟩]
+  else []
+
 /-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
@@ -437,6 +471,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .LDR _ (.addr ⟨_, .imm ⟨_, _⟩⟩)⟩ | ⟨_, .STR _ ⟨_, .imm ⟨_, _⟩⟩⟩ => true
   | ⟨_, .LDUR _ _⟩ | ⟨_, .STUR _ _⟩ | ⟨_, .LDURB _ _⟩ | ⟨_, .STURB _ _⟩ | ⟨_, .LDURH _ _⟩ => true
   | ⟨_, .STURH _ _⟩ | ⟨_, .LDURSB _ _⟩ | ⟨_, .LDURSH _ _⟩ | ⟨_, .LDURSW _ _⟩ => true
+  | ⟨_, .LDR _ (.addr ⟨_, .reg _⟩)⟩ | ⟨_, .STR _ ⟨_, .reg _⟩⟩ => true
   | _ => false
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -478,6 +513,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDUR _ ⟨_, c⟩⟩ | ⟨_, .STUR _ ⟨_, c⟩⟩ | ⟨_, .LDURB _ ⟨_, c⟩⟩ | ⟨_, .STURB _ ⟨_, c⟩⟩
   | ⟨_, .LDURH _ ⟨_, c⟩⟩ | ⟨_, .STURH _ ⟨_, c⟩⟩ | ⟨_, .LDURSB _ ⟨_, c⟩⟩ | ⟨_, .LDURSH _ ⟨_, c⟩⟩
   | ⟨_, .LDURSW _ ⟨_, c⟩⟩ => simm9Fits (val c)
+  | ⟨w, .LDR _ (.addr ⟨_, .reg er⟩)⟩ | ⟨w, .STR _ ⟨_, .reg er⟩⟩ => memExtRegFits w er
   | _ => false
 
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
@@ -669,6 +705,8 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .LDURSB dst ⟨base, c⟩⟩ => ldStUrEnc .instr_ldursb 0 (sxOpc w) (zrField dst) base (val c)
   | ⟨w, .LDURSH dst ⟨base, c⟩⟩ => ldStUrEnc .instr_ldursh 1 (sxOpc w) (zrField dst) base (val c)
   | ⟨_, .LDURSW dst ⟨base, c⟩⟩ => ldStUrEnc .instr_ldursw 2 2 (zrField dst) base (val c)
+  | ⟨w, .LDR dst (.addr ⟨base, .reg er⟩)⟩ => ldStRegEnc w .instr_ldr_reg_gen 1 (zrField dst) base er
+  | ⟨w, .STR src ⟨base, .reg er⟩⟩ => ldStRegEnc w .instr_str_reg_gen 0 (zrField src) base er
   | _ => []
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -695,6 +733,6 @@ def encoderClasses : List String :=
     "instr_ldr_imm_gen_iclass_pre_index", "instr_ldr_imm_gen_iclass_post_index",
     "instr_str_imm_gen_iclass_pre_index", "instr_str_imm_gen_iclass_post_index",
     "instr_ldur_gen", "instr_stur_gen", "instr_ldurb", "instr_sturb", "instr_ldurh", "instr_sturh",
-    "instr_ldursb", "instr_ldursh", "instr_ldursw"]
+    "instr_ldursb", "instr_ldursh", "instr_ldursw", "instr_ldr_reg_gen", "instr_str_reg_gen"]
 
 end KrakenASL

@@ -1070,6 +1070,38 @@ theorem ldursh_encodings_ok (w : RegWidth) : ldStUrOk .instr_ldursh 1 (sxOpc w) 
   cases w <;> decide +kernel
 
 theorem ldursw_encodings_ok : ldStUrOk .instr_ldursw 2 2 = true := by decide +kernel
+/-- A load or store (register offset) encoding is the class's word for some index fields. -/
+theorem ldStRegEnc_mem {mw : MemWidth} {cls : Cls} {opc : BitVec 2} {rt : BitVec 5}
+    {base : RegOrSp .W64} {er : MemExtRegExpr} {e : Enc} (he : e ∈ ldStRegEnc mw cls opc rt base er) :
+    ∃ rm sh, e = ⟨cls, ldStRegWord mw.sizeField opc rm er.ext.type.option sh (regField base) rt⟩ := by
+  unfold ldStRegEnc at he
+  split at he
+  · exact ⟨_, _, List.mem_singleton.mp he⟩
+  · simp at he
+
+/-- The bits of a 32- or 64-bit load or store (register offset) word its fields do not set, with
+bit 14 (`option<1>`, set for every extension Kraken has). -/
+theorem ldStReg_fixed (w : RegWidth) (opc : BitVec 2) (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1)
+    (rn rt : BitVec 5) :
+    ldStRegWord (w : MemWidth).sizeField opc rm t.option sh rn rt &&& 0xbfe04c00#32 =
+      0xb8204800#32 ||| (opc.setWidth 32 <<< 22) := by
+  cases w <;> cases t <;>
+  · ext i hi
+    simp only [ldStRegWord, MemWidth.sizeField, MemExtendType.option, BitVec.getElem_and,
+      BitVec.getElem_append, BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
+    have : i < 32 := hi
+    rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+      first | omega | simp
+
+theorem instr_ldr_reg_gen_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfe04c00#32 &&& (enc.value ^^^ (0xb8204800#32 ||| ((1 : BitVec 2).setWidth 32 <<< 22))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_ldr_reg_gen).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_str_reg_gen_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xbfe04c00#32 &&& (enc.value ^^^ (0xb8204800#32 ||| ((0 : BitVec 2).setWidth 32 <<< 22))) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_str_reg_gen).map (·.name)) = true := by
+  decide +kernel
 
 /-! ### Multiply and divide -/
 
@@ -1433,6 +1465,10 @@ theorem decode_unique : DecodeUnique := by
   · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (ldursb_encodings_ok _) enc henc hm
   · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) (ldursh_encodings_ok _) enc henc hm
   · obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; exact unique_of (ldStUr_fixed ..) ldursw_encodings_ok enc henc hm
+  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he
+    exact unique_of (ldStReg_fixed ..) instr_ldr_reg_gen_encodings_ok enc henc hm
+  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he
+    exact unique_of (ldStReg_fixed ..) instr_str_reg_gen_encodings_ok enc henc hm
   · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
@@ -1578,6 +1614,8 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   · obtain ⟨_, rfl⟩ := ldStIdxEnc_mem he; simp [encoderClasses, Cls.name]
   all_goals try (obtain ⟨_, rfl⟩ := ldStUrEnc_mem he; simp [encoderClasses, Cls.name]; done)
+  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; simp [encoderClasses, Cls.name]
+  · obtain ⟨_, _, rfl⟩ := ldStRegEnc_mem he; simp [encoderClasses, Cls.name]
   · simp at he
 
 end KrakenASL

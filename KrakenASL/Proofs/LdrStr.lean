@@ -880,6 +880,8 @@ theorem ldr_encode_iff (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit) (val : C
     split <;> simp_all
   · cases idx <;> simp only [encode, Instr.inScope, Instr.isEncodable, ldStIdxEnc, Bool.true_and] <;>
       split <;> simp_all
+  · simp only [encode, Instr.inScope, Instr.isEncodable, ldStRegEnc, Bool.true_and]
+    split <;> simp_all
   all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
 
 theorem str_encode_iff (w : RegWidth) (src : RegOrZr w) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -889,6 +891,8 @@ theorem str_encode_iff (w : RegWidth) (src : RegOrZr w) (a : AddrExpr) (val : Co
     split <;> simp_all
   · cases idx <;> simp only [encode, Instr.inScope, Instr.isEncodable, ldStIdxEnc, Bool.true_and] <;>
       split <;> simp_all
+  · simp only [encode, Instr.inScope, Instr.isEncodable, ldStRegEnc, Bool.true_and]
+    split <;> simp_all
   all_goals exact iff_of_false (fun h => h rfl) (fun h => Bool.false_ne_true h)
 
 end KrakenASL.Proofs.LdrStr
