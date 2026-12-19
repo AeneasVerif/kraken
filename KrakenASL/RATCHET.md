@@ -24,7 +24,7 @@ for the others. `witness_ok` proves its hypotheses can always be met.
 | --- | --- | --- | --- |
 | `Instr.inScope` (grows) | the encoder covers this shape | an encoder case and a proof | n/a: adding a shape makes the build fail until it is proved |
 | `imprecise` | Kraken leaves undefined, or does not implement, something the spec defines; soundness only | a comment naming what, and the Kraken change that closes it | the build fails until the completeness proof exists |
-| `Instr.excluded` | Kraken is unsound for it; no theorem | a `GAPS.md` entry, a Kraken issue, review by a person | the build fails until the proof exists |
+| `Instr.excluded` | Kraken is unsound for it, or the encoder's word is not an assembler's for Kraken's text; no theorem | a `GAPS.md` entry, a Kraken issue, review by a person | the build fails until the proof exists |
 
 Because `kraken_matches_asl` is proved by cases on `Instr.inScope`, widening the scope without a
 proof breaks the build. A shape can only leave the headline by being listed in `excluded`, which is
@@ -70,7 +70,8 @@ and off its own page: no disagreement. On a real processor: not yet run.
 | PC-relative | `ADR`, `ADRP` | |
 | Branches | `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BR`, `BLR`, `RET` | |
 
-Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: empty.
+Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: branch and
+address targets not in `ConstExpr.parserForm` (below).
 Not yet in scope: loads and stores, `NOP`/`PRFM`, and everything Kraken has no syntax for.
 
 Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):
@@ -78,13 +79,15 @@ an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a ne
 GNU as and clang rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and
 `ADRP` operands that are defined absolute symbols rather than literals are accepted by GNU as but
 encoded here by value, as for every other constant. Kraken's extended-register operand carries its
-register's width, which the spec does not read; the encoder accepts only the width clang requires
-(`extRegFits`: `W` at 32 bits, and at 64 bits `X` exactly for `UXTX`/`SXTX`), so forms GNU as also
-accepts, such as `add x0, x1, x2, uxtb`, have no encoding.
+register's width, which the spec does not read; the encoder accepts the widths GNU as accepts
+(`extRegFits`: `W` at 32 bits, either at 64 bits), so `add x0, x1, x2, uxtb` and
+`add x0, x1, w2, uxtx` are encoded, confirmed by GNU as alone (clang rejects them).
 A branch target that is not a multiple of 4 from the instruction, or out of the field's reach, has no
 encoding either; GNU ld accepts both (it drops the low bits, or routes a far `B`/`BL` through a
 veneer). `translate/check-encodings.py` reports all of these as "unencoded" on each run.
 
-A branch or `ADR` target written as a constant expression with no label in it (other than a plain
-literal) is encoded with Kraken's reading, an address, where assemblers read an offset
-(`ASL_FINDINGS.md`, finding 16).
+A branch, `ADR` or `ADRP` target that is not a form Kraken's parser produces (a literal, a label,
+and for `ADRP` `:pg_hi21:` of a label: `ConstExpr.parserForm`) is encoded with Kraken's reading, an
+address, where assemblers read label-free expressions, differences of labels and `.` otherwise
+(`ASL_FINDINGS.md`, finding 16). Such instructions are in `excluded`; `check-encodings.py` reports
+what assemblers make of them, by shape.

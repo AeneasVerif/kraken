@@ -86,17 +86,20 @@ def condCodes : Array CondCode :=
 /-- The label of the address `a`: `Lx` and the address in hexadecimal. -/
 def labelAt (a : Int64) : Label := "Lx" ++ String.ofList (Nat.toDigits 16 a.toBitVec.toNat)
 
-/-- The address `a` as a target: a label at it (as a program would write it and Kraken's parser
-reads it), a label plus a constant, or, one time in 4, the constant expression `pc + (a - pc)`.
-Kraken reads all three as the address `a` (`evalBranchTarget`). An assembler reads the first two
-that way too, but takes a constant expression without a label as an offset, so the third is left
-out of `translate/check-encodings.py` (`ASL_FINDINGS.md`, finding 16). -/
+/-- The address `a` as a target: usually a label at it (as a program would write it and Kraken's
+parser reads it); otherwise a label plus a constant, the constant expression `pc + (a - pc)`, `.`
+plus a constant, or a difference of labels. Kraken reads all of them as the address `a`
+(`evalBranchTarget`). Only the label is in `ConstExpr.parserForm`; the others are excluded
+(`Instr.excluded`), and `translate/check-encodings.py` reports what assemblers make of them
+(`ASL_FINDINGS.md`, finding 16). -/
 def rndAddr (pc : Int64) (a : Int64) : R ConstExpr := do
   let lbl (x : Int64) : ConstExpr := .label (labelAt x)
   let k := Int64.ofInt (4 * (((← rnd 16) : Int) - 8))
-  match ← rnd 4 with
+  match ← rnd 8 with
   | 0 => return .add (.int64 pc) (.int64 (a - pc))
   | 1 => return .add (lbl (a - k)) (.int64 k)
+  | 2 => return .add .after_current_instruction (.int64 (a - pc - 4))
+  | 3 => return .sub (lbl (a + pc)) (lbl pc)
   | _ => return lbl a
 
 /-- A branch target within reach of a `bits`-bit word-offset field: a literal offset (`b #off`),
@@ -175,12 +178,14 @@ def rndShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 def extTypes : Array _root_.ExtendType := #[.UXTB, .UXTH, .UXTW, .UXTX, .SXTB, .SXTH, .SXTW, .SXTX]
 def extAmounts : Array ExtendAmount := #[.E0, .E1, .E2, .E3, .E4]
 
-/-- An extended-register operand at width `w`. The register's width is usually the one assemblers
-require (`extRegFits`); one in 8 is random, which the encoder must reject unless it fits. -/
+/-- An extended-register operand at width `w`. The register's width is usually the one clang
+requires; at 64 bits one in 4 is the other width, which only GNU as accepts (`extRegFits`); one in
+8 is random, which the encoder must reject unless it fits. -/
 def rndExtReg (w : RegWidth) : R ExtRegExpr := do
   let t := extTypes[← rnd 8]?.getD .UXTB
   let a := extAmounts[← rnd 5]?.getD .E0
   let fit : RegWidth := if w = .W64 ∧ (t = .UXTX ∨ t = .SXTX) then .W64 else .W32
+  let fit := if w = .W64 ∧ (← rnd 4) == 0 then (if fit = .W64 then .W32 else .W64) else fit
   let odd := (← rnd 8) == 0
   let any := if ← rndBool then RegWidth.W64 else .W32
   let rw : RegWidth := if odd then any else fit
@@ -525,11 +530,10 @@ public def main (args : List String) : IO UInt32 := do
         | [] => ("null", "null")
         | _ => ("\"many\"", "null")
       let text := Kraken.AArch64.Print.instr i
-      -- A constant expression without a label means an offset to an assembler and an address to
-      -- Kraken (`ASL_FINDINGS.md`, finding 16): not comparable.
-      if (text.splitOn "(").length > 1 && (text.splitOn "Lx").length == 1 then continue
+      -- An excluded target is read differently by assemblers (`ASL_FINDINGS.md`, finding 16): the
+      -- checker reports it apart and does not fail on it.
       IO.println ("{" ++ s!"\"pc\":{pc.toBitVec.toNat},\"asm\":{jsonStr text}," ++
-        s!"\"word\":{word},\"cls\":{cls}" ++ "}")
+        s!"\"word\":{word},\"cls\":{cls},\"excluded\":{i.excluded}" ++ "}")
     return 0
   let mut n := 0
   let mut bad := 0

@@ -125,13 +125,16 @@ def _root_.ExtendType.option : _root_.ExtendType → BitVec 3
 def _root_.ExtendAmount.imm3 : ExtendAmount → BitVec 3
   | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3 | .E4 => 4
 
-/-- The extended register's width is the one assemblers require: at 32 bits a `W` register; at 64
-bits an `X` register for `UXTX` and `SXTX` (and their `LSL` alias), and a `W` register for the other
-extensions. (`clang` rejects every other combination; the encoding does not depend on it.) -/
+/-- The extended register's width is one GNU as accepts: at 32 bits a `W` register; at 64 bits
+either, with any extension. The encoding does not depend on it (the word has no field for it; the
+extension alone says how many bits of the register are read). `clang` is stricter at 64 bits: an
+`X` register for `UXTX` and `SXTX` (and their `LSL` alias), and a `W` register for the other
+extensions; it rejects `add x0, x1, x2, uxtb` and `add x0, x1, w2, uxtx`, which GNU as encodes as
+`add x0, x1, w2, uxtb` and `add x0, x1, x2, uxtx`. -/
 def extRegFits (w : RegWidth) (er : ExtRegExpr) : Bool :=
   match w with
   | .W32 => decide (er.reg.w = .W32)
-  | .W64 => decide ((er.reg.w = .W64) ↔ (er.ext.type = .UXTX ∨ er.ext.type = .SXTX))
+  | .W64 => true
 
 /-- The encoding of an add/subtract (extended register) of class `cls`, opcode `op` and flag bit `s`,
 with destination field `rd` and first source field `rn`. -/

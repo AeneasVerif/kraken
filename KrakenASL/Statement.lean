@@ -78,7 +78,7 @@ each.
 | `littleEndian` | B | user data is little-endian (GAP-11) | Linux 7.4-rc4 leaves `SCTLR_EL1.E0E` clear (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM |
 | `noPointerCheck` | B | checked pointer arithmetic (FEAT_CPA2) is off, so an address is base plus offset (GAP-12) | Linux 7.4-rc4 never writes `SCTLR2_EL1`/`EL2` for the host; on a VHE host this also relies on firmware or reset values (GAP-12) |
 | `noTagCheck` | B | MTE tag mismatches do not fault (GAP-13) | Linux 7.4-rc4 leaves `SCTLR_EL1.TCF0` zero unless the process opts in (`prctl`, `mte.c`) |
-| `noSpe`, `noBrbe` | B | no profiling or branch records (GAP-3) | none: an assumption (real processors implement both; decision 13.3-B would weaken it to "not enabled") |
+| `noSpe`, `noBrbe` | B | profiling and branch records are not enabled at EL0 (GAP-3) | Linux 7.4-rc4 enables them for EL0 only while perf profiles the process (`arm_spe_event_to_pmscr`, `branch_type_to_brbcr`) |
 | `scaGranule` | C | the atomicity granule is 16 to 64 bytes (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 works around a defect in the spec (`ASL_FINDINGS.md`, finding 1) |
 | `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
 
@@ -158,13 +158,16 @@ register bits would have to restate. Each is required of every state with the sa
 
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide
-`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults` and
-`StackAlignChecked` (`EDSCR` for whether the processor is halted in debug state); the
-implementation choices are those `ScaGranuleOK` and `Devpage2OK` constrain. -/
+`Untagged`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`,
+`NoBrbe` and `StackAlignChecked` (`EDSCR` for whether the processor is halted in debug state; the
+profiling and branch-record controls for `NoSpe` and `NoBrbe`); the implementation choices are
+those `ScaGranuleOK` and `Devpage2OK` constrain. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
   (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented,
     (σ._SCR, σ._SCR_EL3, σ._HCR_EL2, σ._HCRX_EL2), (σ._TCR_EL1, σ._TCR_EL2, σ._TCR_EL3),
     σ._GCSCRE0_EL1, (σ._SCTLR_EL1, σ._SCTLR_EL2),
+    (σ._MDCR_EL2, σ._MDCR_EL3, σ._PMBLIMITR_EL1, (σ._PMBSR_EL1, σ._PMBSR_EL2, σ._PMBSR_EL3),
+      (σ._PMSCR_EL1, σ._PMSCR_EL2), (σ._BRBCR_EL1, σ._BRBCR_EL2, σ._BRBFCR_EL1)),
     (σ._SCTLR2_EL1, σ._SCTLR2_EL2, σ._EDSCR, σ.oracle_ImpDefInt, σ.oracle_ConstrainUnpredictable))
 
 /-! ### (B) How the OS configured the processor -/
@@ -235,6 +238,27 @@ def NoTagCheckFaults (σ : St) : Prop :=
   ∀ σ' : St, σ'.fixed = σ.fixed → ∀ read : Bool,
     (AArch64_EffectiveTCF ⟨2, 0⟩ read).run σ' = .ok (.TCFType_Ignore, σ')
 
+/-- **Assumption: statistical profiling is not enabled at EL0.** The spec's
+`StatisticalProfilingEnabled` (for the current exception level, EL0) is false, in every state with
+`σ`'s configuration. The Statistical Profiling Extension may be implemented; with profiling enabled
+a branch would record its target in a profiling sample, which is outside Kraken's state. With it
+not enabled a taken branch only clears the spec's record that the previous branch's address is
+valid (`SPESamplePreviousBranchAddressValid`, which `Rel` does not relate). Evidence: Linux 7.4-rc4
+sets `PMSCR_EL1.E0SPE` only for a perf event that profiles user code
+(`drivers/perf/arm_spe_pmu.c`, `arm_spe_event_to_pmscr`), so a process not being profiled meets
+it (GAP-3). -/
+def NoSpe (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → StatisticalProfilingEnabled.run σ' = .ok (false, σ')
+
+/-- **Assumption: branch records are not enabled at EL0.** The spec's `BranchRecordAllowed` for EL0
+is false, in every state with `σ`'s configuration. The Branch Record Buffer Extension may be
+implemented; with records enabled a branch would be recorded in the buffer, which is outside
+Kraken's state. With them not enabled a branch does nothing more. Evidence: Linux 7.4-rc4 sets
+`BRBCR_ELx.E0BRE` only for a perf event that samples user branches (`drivers/perf/arm_brbe.c`,
+`branch_type_to_brbcr`), so a process not being profiled meets it (GAP-3). -/
+def NoBrbe (σ : St) : Prop :=
+  ∀ σ' : St, σ'.fixed = σ.fixed → (BranchRecordAllowed ⟨2, 0⟩).run σ' = .ok (false, σ')
+
 /-! ### (C) The processor's implementation choices take values the spec allows -/
 
 /-- **The implementation's single-copy-atomicity granule is 16 to 64 bytes.** The spec's
@@ -291,10 +315,10 @@ structure Inv (σ : St) : Prop where
   /-- MTE tag mismatches do not fault at EL0 (`NoTagCheckFaults`, `GAPS.md`, GAP-13). Needed
   for soundness of every load and store. -/
   noTagCheck : NoTagCheckFaults σ
-  /-- The Statistical Profiling Extension and Branch Record Buffer Extension are not implemented:
-  their effects (profiling records, branch records) are outside Kraken's state (`GAPS.md`). -/
-  noSpe : σ.oracle_IsFeatureImplemented .FEAT_SPE = false
-  noBrbe : σ.oracle_IsFeatureImplemented .FEAT_BRBE = false
+  /-- Statistical profiling and branch records are not enabled at EL0: their effects (profiling
+  records, branch records) are outside Kraken's state (`NoSpe`, `NoBrbe`, `GAPS.md`, GAP-3). -/
+  noSpe : NoSpe σ
+  noBrbe : NoBrbe σ
   -- (C) The processor's implementation choices take values the spec allows.
   /-- The atomicity granule is 16 to 64 bytes (`ScaGranuleOK`; a defect in Arm's spec,
   `ASL_FINDINGS.md`, finding 1). -/
@@ -406,11 +430,37 @@ def Imprecise (i : Instr) : Prop := imprecise i = true
 The headline `kraken_matches_asl` (`Proofs/Headline.lean`) holds for every instruction not listed
 here. -/
 
+/-- A branch or address target (`B`, `BL`, `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `ADR`, `ADRP`)
+in a form Kraken's parser produces from text (`elabConst`, `Kraken/AArch64/Parser/Elab.lean`): a
+literal (`b #8`, an offset to Kraken and to assemblers) or a label (`b L`, an address to both); and,
+when `pgHi21` (for `ADRP`), the page of a label (`adrp x0, :pg_hi21:L`). The parser also builds
+`:lo12:` and `:pg_hi21:` of a label for the other targets, which GNU as rejects or reads otherwise,
+and never builds a sum or difference.
+
+Every other target is excluded (`GAPS.md`, "Excluded instructions"; `ASL_FINDINGS.md`, finding 16;
+Kraken issue: TBD). Kraken reads such a target as an address (`ConstExpr.evalBranchTarget`), and the
+encoder follows it (`branchOffset`), so the theorems hold of it; but the word is not the one an
+assembler gives for Kraken's printed text. Assemblers read a label-free expression as an offset
+(`b (4 + 4)`: the instruction's address plus 8; to Kraken, the address 8), read a difference of
+labels as an offset too when they can (GNU as: `b (M - L0)` with `M` 4 bytes after `L0` branches to
+the instruction's address plus 4; Kraken: the address 4), and read `.` as the address of the
+instruction, where Kraken's `.` is the address after it (`b (. + 8)`: the instruction plus 8 to GNU
+as and clang, plus 12 to Kraken). A label plus a constant is an address to both, but the parser does
+not produce it, so it is excluded too. -/
+def _root_.ConstExpr.parserForm (pgHi21 : Bool) : ConstExpr → Bool
+  | .int64 _ | .label _ => true
+  | .pg_hi21 (.label _) => pgHi21
+  | _ => false
+
 /-- Instructions the encoder accepts for which no theorem is claimed, because Kraken is unsound for
-them. Each entry needs a comment naming its `GAPS.md` entry and the Kraken issue that would remove
-it, and review by a person. Removing an entry makes the headline stronger, and the build then fails
-until that instruction's proof exists. -/
+them, or because the encoder's word for them is not what an assembler makes of Kraken's text (the
+branch and address targets not in `ConstExpr.parserForm`). Each entry needs a comment naming its
+`GAPS.md` entry and the Kraken issue that would remove it, and review by a person. Removing an entry
+makes the headline stronger, and the build then fails until that instruction's proof exists. -/
 def _root_.Instr.excluded : Instr → Bool
+  | ⟨_, .B t⟩ | ⟨_, .BL t⟩ | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩
+  | ⟨_, .TBZ _ _ t⟩ | ⟨_, .TBNZ _ _ t⟩ | ⟨_, .ADR _ t⟩ => !t.parserForm false
+  | ⟨_, .ADRP _ t⟩ => !t.parserForm true
   | _ => false
 
 /-- The per-instruction headline: Kraken's semantics of `i` agree with Arm's spec, up to `Rel` and

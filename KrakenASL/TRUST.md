@@ -46,6 +46,6 @@ literal target is an offset, any other an address, as in Kraken's `evalBranchTar
 `logImmFields` (a search for the fields of a logical immediate; `bitmaskImm` is proved equal to the
 spec's `DecodeBitMasks`), `bfmEnc`, `extRegFits`, `addSubShiftFits`, `shiftFits`. Known differences
 from assemblers are in `RATCHET.md` (forms with no encoding) and `ASL_FINDINGS.md`, finding 16
-(constant targets without a label).
+(targets not in a parser form, which `Instr.excluded` excludes).
 
 **Statement.** Changes to `Statement.lean` change what is proved, and need review by a person.

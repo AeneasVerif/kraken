@@ -266,8 +266,22 @@ bytes ahead. So for a target such as `.add (.int64 4) (.int64 4)`:
 | Kraken's printer | `b (4 + 4)` |
 | GNU as, clang on that text | the instruction's address plus 8 |
 
-A target with a label in it (`L`, `(L + 8)`) is an address to both, and a plain literal is an
-offset to both; the test finds no other disagreement (about 3,750 comparisons a seed, every class
+Two more shapes, assembled with `aarch64-linux-gnu-as` and `clang --target=aarch64-linux-gnu` and
+read back with `objdump -dr`:
+
+| Text | Kraken | GNU as | clang |
+|---|---|---|---|
+| `b (M - L0)`, `M` 4 bytes after `L0`, both before the branch | the address 4 | the instruction plus 4 | a relocation to the absolute address 4 |
+| the same with `M` after the branch | the address `M - L0` | a relocation to that absolute address | the same |
+| `adr x0, (M - L0)` | the address `M - L0` | as for `b` | rejected |
+| `b (. + 8)`, `adr x0, (. + 8)` | the instruction plus 12 | the instruction plus 8 | the instruction plus 8 |
+
+So a difference of labels means an offset or an address to GNU as depending on where the labels are
+defined, and GNU ld links a branch relocation to an absolute address as a `nop` (seen linking at
+address 0 and at 0x1000).
+
+A target with a single label in it (`L`, `(L + 8)`) is an address to both, and a plain literal is
+an offset to both; the test finds no other disagreement (about 3,750 comparisons a seed, every class
 the encoder emits). The same holds of `ConstExpr.after_current_instruction`, which Kraken evaluates
 to the address *after* the instruction and prints as `.`, the assembler's name for the address *of*
 the instruction: `b .` is a branch to itself to an assembler and to the next instruction to Kraken.
@@ -278,12 +292,16 @@ built as a Lean term can contain the other forms, be verified with Kraken's read
 printed and assembled into code that branches elsewhere.
 
 KrakenASL's encoder follows Kraken (`branchOffset`: a literal is an offset, anything else an
-address), so the theorems hold of these instructions with Kraken's reading, and the encoder's word
-for them is not the word an assembler gives for Kraken's printed text. `check-encodings.py` leaves
-them out, and tests addresses written as labels instead. Options for Kraken: have
-`evalBranchTarget` treat every label-free expression as an offset, as assemblers do; or print such
-targets in a form assemblers read as an address; or reject them (well-formedness). To decide at the
-phase 3 gate; until then the encoder's scope is unchanged.
+address), so the proofs hold of these instructions with Kraken's reading, and the encoder's word for
+them is not the word an assembler gives for Kraken's printed text. The statement therefore excludes
+every branch, `ADR` and `ADRP` whose target is not a form the parser produces (`Instr.excluded`,
+`ConstExpr.parserForm`: a literal, a label, and for `ADRP` `:pg_hi21:` of a label); `(L + 8)` agrees
+with assemblers but is excluded too, as the parser never builds it. `check-encodings.py` checks the
+parser's forms and assembles the excluded shapes apart, reporting by shape which assembler agrees
+(it does not fail on them). Kraken issue: TBD. Options for Kraken: have `evalBranchTarget` treat
+every label-free expression as an offset, as assemblers do; or print such targets in a form
+assemblers read as an address; or reject them (well-formedness). To decide at the phase 3 gate;
+until then the encoder's scope is unchanged and the shapes stay excluded.
 
 ## 17. herdtools7's bundler writes in thread completion order (tool)
 

@@ -39,7 +39,9 @@ The release is the one the Arm ARM DDI 0487 N.a (14 Dec 2026) documents.
    dependency analysis, as Arm's original text.
    - `replaced.txt`: left out; `asl/replacements.asl` defines them. **Trusted.**
    - `cuts.txt`: kept as a signature with an `unreachable` body. Every theorem must prove a cut is not
-     reached, so a wrong cut makes a proof fail, never a theorem false. Not trusted.
+     reached, so a wrong cut makes a proof fail, never a theorem false. Not trusted. A cut `impdef`
+     function loses `impdef`, so that it lowers to a model failure rather than to an oracle (a free
+     input of the state, which a theorem would quantify over instead of having to avoid).
 5. **Type-check** the slice, `asl/interface.asl` and `asl/replacements.asl` strictly with `aslref`.
 6. **Lower** to Lean (`ocaml/lower.ml`, **trusted**): type-checks again with asllib exactly as `aslref`
    does, then translates construct by construct into `KrakenASL/Generated/Spec.lean`, which runs on

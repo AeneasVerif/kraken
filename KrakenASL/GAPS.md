@@ -11,8 +11,16 @@ clause of `Inv` or a limit of `step`.
   configuration (EL0 under a VHE host kernel uses `TCR_EL2`; AArch32 at EL3 or EL1 changes it
   again). Linux enables top-byte-ignore for EL0; the statement does not assume Linux, so programs
   that rely on tagged pointers are not covered.
-- **GAP-3 Profiling and branch records.** `Inv.noSpe`, `Inv.noBrbe`: SPE and BRBE are not implemented.
-  Their effects (records written to memory or system registers) are outside Kraken's state.
+- **GAP-3 Profiling and branch records.** `Inv.noSpe` (`NoSpe`), `Inv.noBrbe` (`NoBrbe`): SPE and
+  BRBE may be implemented, but are not enabled at EL0: the spec's `StatisticalProfilingEnabled` and
+  `BranchRecordAllowed` for EL0 are false. Their effects (records written to memory or system
+  registers) are outside Kraken's state. With them not enabled, a taken branch only clears the
+  spec's `SPESamplePreviousBranchAddressValid`, and a branch not taken on a processor with SPE
+  passes an `ARBITRARY` address to `SPEBranch`, which ignores it; neither is related by `Rel` or in
+  `St.fixed`. The deeper record-writing code stays cut (`translate/cuts.txt`), so the proofs show it
+  is not reached. Evidence: Linux 7.4-rc4 enables them for EL0 only while perf profiles the process
+  (`PMSCR_EL1.E0SPE` in `arm_spe_event_to_pmscr`, `drivers/perf/arm_spe_pmu.c`; `BRBCR_ELx.E0BRE` in
+  `branch_type_to_brbcr`, `drivers/perf/arm_brbe.c`). A process being profiled is not covered.
 - **GAP-4 Exception level.** `Inv.el0`, `Inv.aarch64`: a user process in AArch64 state. At EL0 the
   stack pointer is `SP_EL0`, which `Rel` relates to Kraken's `SP`.
 - **GAP-5 Interrupts and asynchronous exceptions.** One instruction runs to completion; asynchronous
@@ -99,6 +107,14 @@ read on every load and store with FEAT_LSE2) is 16 to 64 bytes; 16 is the spec's
 64 works around a defect in Arm's spec (`ASL_FINDINGS.md`, finding 1). `Inv.devpage2`
 (`Devpage2OK`): the answer for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`) is a
 fault or none, as the spec asserts; with Normal memory (GAP-10) it has no effect.
+
+**Excluded instructions.** `Instr.excluded`: a branch, `ADR` or `ADRP` whose target is not in a
+form Kraken's parser produces (`ConstExpr.parserForm`: a literal or a label, and for `ADRP` also
+`:pg_hi21:` of a label). Kraken reads any other target as an address; assemblers read label-free
+expressions, differences of labels and anything with `.` otherwise (`ASL_FINDINGS.md`, finding 16;
+Kraken issue: TBD). The proofs hold of these instructions with Kraken's reading, but the encoder's
+word is not what an assembler makes of Kraken's printed text, so no theorem is claimed. A program
+parsed from text never contains them; one built as a Lean term can.
 
 **Stack alignment (completeness only).** `kraken_complete` assumes `StackOK`: SP is 16-byte aligned,
 or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does). Kraken faults on every load

@@ -1,11 +1,15 @@
 # Spec functions cut from the slice: the slicer keeps their signature with an
 # `unreachable` body, so every theorem must prove they are not reached.
 # Not trusted: a wrong cut makes a proof fail, never a theorem false.
-BRBEBranch                         # branch record buffer
-SPEBranch                          # statistical profiling
+FilterBranchRecord                 # branch records: not enabled (Inv.noBrbe)
+BranchEncCycleCount                # branch records: not enabled (Inv.noBrbe)
+BRBEMispredictAllowed              # branch records: not enabled (Inv.noBrbe)
+BranchMispredict                   # branch records: not enabled (Inv.noBrbe)
+UpdateBranchRecordBuffer           # branch records: not enabled (Inv.noBrbe)
+PMUEvent                           # performance monitors
+ConstrainUnpredictableBits         # reserved MDCR_EL3.NSPB (SPE); reserved TCF value (Inv excludes it)
 Halt                               # external debug
 AArch64_TakeExceptionInDebugState  # external debug
 AArch32_Abort                      # AArch32 state
 AArch32_Undefined                  # AArch32 state
 AArch32_TakeUndefInstrException    # AArch32 state
-ConstrainUnpredictableBits         # reserved TCF value in AArch64_EffectiveTCF (Inv excludes it)

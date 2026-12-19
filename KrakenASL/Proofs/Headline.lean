@@ -25,6 +25,11 @@ on whether the instruction is in the encoder's scope: if not, the encoder has no
 `MatchesASL` holds vacuously (`matches_of_not_inScope`); if so, its shape is one proved in
 `Proofs/`. `encode_ne_nil_iff` ties `encode` to the reviewer-facing `Instr.inScope` and
 `Instr.isEncodable`, and `witness_ok` shows the hypotheses of the theorems can be met.
+
+The proof does not use the exclusion: the branch and address proofs hold for every target, with
+Kraken's reading of it. The excluded targets (`ConstExpr.parserForm`) are excluded because the
+encoder's word for them is not an assembler's, which no proof can see
+(`translate/check-encodings.py` shows it).
 -/
 
 @[expose] public section
@@ -332,6 +337,25 @@ theorem witness_noTagCheck (s : MachineData) (pc : Int64) : NoTagCheckFaults (wi
     Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_rec, SCTLR_EL1, Asl.Bits.slice]
   rw [hs1]; rfl
 
+/-- The witness does not profile: FEAT_SPE is not implemented. -/
+theorem witness_noSpe (s : MachineData) (pc : Int64) : NoSpe (witness s pc) := by
+  intro σ' h
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨-, -, -, -, hf, -⟩ := h
+  simp [StatisticalProfilingEnabled, «StatisticalProfilingEnabled-1», IsFeatureImplemented, hf]
+
+/-- The witness does not record branches: only EL0 and EL1 are implemented, and `BRBCR_EL1.E0BRE`
+is clear. -/
+theorem witness_noBrbe (s : MachineData) (pc : Int64) : NoBrbe (witness s pc) := by
+  intro σ' h
+  simp only [St.fixed, witness, Prod.mk.injEq] at h
+  obtain ⟨-, -, -, -, hf, -, -, -, -, ⟨-, -, -, -, -, hb1, -, hbf⟩, -⟩ := h
+  simp [BranchRecordAllowed, ELUsingAArch32, ELUsingAArch32_rec, ELStateUsingAArch32_rec,
+    ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL, HaveAArch64, IsFeatureImplemented,
+    SecureOnlyImplementation, EL2Enabled, EL2Enabled_rec, Asl.recFuel, Asl.assert, Asl.Bits.eq,
+    Asl.Bits.lit, BRBFCR_EL1, BRBCR_EL1, hf, hb1, hbf, St.init]
+  intro _; rw [hb1]; first | rfl | simp [St.init, Asl.Bits.lit]
+
 /-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
 theorem witness_stack (s : MachineData) (pc : Int64) : StackAlignChecked (witness s pc) := by
   refine ⟨bits64 0x10, ?_, by decide⟩
@@ -344,7 +368,7 @@ theorem witness_ok : Satisfiable := by
   intro s p hp
   refine ⟨witness s p.lower, ⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, witness_untagged s _,
     witness_noGcs s _, witness_noAlignCheck s _, witness_littleEndian s _, witness_noPointerCheck s _,
-    witness_noTagCheck s _, rfl, rfl, ⟨by simp [witness], by simp [witness]⟩, .inr rfl⟩,
+    witness_noTagCheck s _, witness_noSpe s _, witness_noBrbe s _, ⟨by simp [witness], by simp [witness]⟩, .inr rfl⟩,
     ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack s _)⟩
   intro r; cases r <;> rfl
 
