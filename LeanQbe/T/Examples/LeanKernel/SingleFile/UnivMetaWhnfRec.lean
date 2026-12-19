@@ -34,10 +34,12 @@ Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` 
      defeq exists (witnessed with 0 hyps on `Nat + Eq + Quot` in `UnivMetaWhnfRecWitness`!).
 2. **`BetaOneSoundCastB` & `betaSafe` Elimination Package (`SF-D4b` / `TcLowerDeepInvH`)**:
    - `BetaSafeExpr`, `betaSafeExpr_of_nonLam` (0 hyps!), `betaOneSoundCastB_iff_all_betaSafeExpr`.
-   - `betaOneSoundCastB_of_lamInv_piDom` (pure CIC proof from `lam_inv` + `pi_dom_eq`).
+   - `betaOneSoundCastB_of_lamInv_piDomTransfer` (pure CIC proof from `lam_inv` + non-vacuous
+     `PiDomTransferCastB`, **0** `PiDomEqCastB`!).
    - `TcLowerDeepBetaSafeInvH` (all 21/21 fields matching `TcLowerDeepInvH`, replacing Field 7 with
      `TcCalleeWhnfCoreBetaSafeH`), `tcLowerDeepBetaSafeInvH_of_infer_and_whnfCastB` (**0**
-     `BetaOneSoundCastB`!), and `tcLowerDeepInvH_of_betaSafe_and_betaOne` / `_of_wfStd3CastB_piDom`.
+     `BetaOneSoundCastB`!), `tcLowerDeepInvH_of_betaSafe_and_betaOne`, and
+     `tcLowerDeepInvH_of_betaSafe_of_wfStd3CastB_piDomTransfer`.
 -/
 
 set_option autoImplicit false
@@ -1774,7 +1776,7 @@ theorem whnfRecCicRulesCastBLinked_of_wfStd3CastB_cum {InBound budSub bud env oc
 yields **verbatim** `UnivTcWhnfCastBWpBase.WhnfRecCicRulesCastB` from `WhnfRecCicRulesCastBLinked`
 whenever K-target declarations match their inductive name by parameter count (`hKLink`) and no
 `structEtaDefEq?` exists in `env` (`hNoEta`) — satisfied unconditionally on `Nat + Eq + Quot`
-(see 0-hypothesis witness `nv_natEqQuot_whnfRecCicRulesCastB_zero_hyp` in
+(see 0-hypothesis witness `nv_natEqQuot_unbounded_whnfRec_bridge_zero_hyp` in
 `UnivMetaWhnfRecWitness`)! -/
 theorem whnfRecCicRulesCastB_of_linked {InBound bud env oc lkenv v}
     (hL : WhnfRecCicRulesCastBLinked InBound bud env oc lkenv v)
@@ -1976,7 +1978,13 @@ theorem tcLowerDeepInvH_of_betaSafe_and_betaOne
   induct_rec_realizes := hBS.whnfPart.induct_rec_realizes
 
 /-- **Wave-E3 End-to-End `TcLowerDeepBetaSafeInvH → TcLowerDeepInvH` Discharge** directly from
-`WFStd3CastB` + `DefEqsLamInvCastB` + non-vacuous `PiDomTransferCastB` (**0** `PiDomEqCastB`!)! -/
+`WFStd3CastB` + `DefEqsLamInvCastB` + non-vacuous `PiDomTransferCastB` (**0** `PiDomEqCastB`!).
+Note: at finite `Sort 0..8` with large-eliminating inductives (`Nat`, `Eq`, etc.), standard
+`addInductBudget (InBound := (· ≤ 8))` budgets `elimUnivOfRec = 8`, refuting unrestricted
+`DefEqsLamInvCastB` (`obstruct_lamInv_natRec_sort8`); at `Sort 0..8` callers should work directly
+in `TcLowerDeepBetaSafeInvH` (**0** `BetaOneSoundCastB`!) or use a headroom-guarded sub-budget
+(`uElim ≤ 7`, e.g. `budNat7`) or unbounded `InBound := fun _ => True` (both witnessed with 0
+hypotheses in `UnivMetaWhnfRecWitness`)! -/
 theorem tcLowerDeepInvH_of_betaSafe_of_wfStd3CastB_piDomTransfer
     {Frame InBound budSub bud env oc lkenv v okV rt pool st tc invH Γext}
     (hwf : WFStd3CastB InBound budSub bud env oc) :

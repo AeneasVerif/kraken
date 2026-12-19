@@ -25,6 +25,13 @@ hypotheses**:
    `budQuot8Top.okDefEq vQuotLiftDefEq [8, 1] = True`), `Quot.lift.{8, 1} ... (Quot.mk.{8} ...) ≡
    f a` is **UNPROVABLE** — contrasting sharply with `quot_ind_red_sound_of_wf` (via `proofIrrel`),
    which holds even at `Sort 8`!
+4. `obstruct_lamInv_natRec_sort8` & `obstruct_lamInv_eqRec_sort8`: purely syntactic **0-hyp**
+   proofs showing that standard `addInductBudget (InBound := fun k => k ≤ 8)` budgets
+   `elimUnivOfRec = 8` on `Nat.rec.{8}` and `Eq.rec.{8, 0}` (`budNat8`, `budEq8`, AND every
+   super-budget `budC` from `wfStd3CastB_to_cum_sync`), so unrestricted `WhnfRecSpineMetaCastB`
+   (and `DefEqsLamInvCastB` on `budNat8`) forces `9 ≤ 8 → False` — establishing why `Sort 0..8`
+   callers must either use `TcLowerDeepBetaSafeInvH` (0 `BetaOneSoundCastB`), a headroom-guarded
+   budget (`uElim ≤ 7`, `budNat7`), or unbounded `InBound := fun _ => True`!
 -/
 
 set_option autoImplicit false
@@ -1922,6 +1929,172 @@ theorem obstruct_quot_lift_red_sound_sort8 :
   rw [hLHS, hZF] at hEqZ
   exact zPF_ne_zPT_s8 hEqZ
 
+/-- **Zero-Hypothesis `Sort 8` `Nat.rec.{8}` Obstruction (`obstruct_lamInv_natRec_sort8`):**
+Because `addInductBudget (InBound := fun k => k ≤ 8)` unconditionally accepts `elimUnivOfRec = 8`
+on `vNatDecl`'s iota rule `Nat.rec.{8}` (whose outermost lambda domain is `Nat → Sort 8 : Sort 9`),
+BOTH `DefEqsLamInvCastB` AND `WhnfRecSpineMetaCastB` are **UNSATISFIABLE (`→ False`)** on `budNat8`
+AND on EVERY super-budget `budC` extending `budNat8` (including every `wfStd3CastB_to_cum_sync`
+lift!). Purely syntactic proof via `isDefEqCastB_pi_inv_both` + `isDefEqCastB_sort_inv` (`9 ≤ 8`)!
+-/
+theorem obstruct_lamInv_natRec_sort8 :
+    ∀ (budC : VBudget),
+      (∀ df us, budNat8.okDefEq df us → budC.okDefEq df us) →
+      ¬ DefEqsLamInvCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False) ∧
+      ∀ (lkenv : LkEnv) (v : Nat → Nat),
+        ¬ WhnfRecSpineMetaCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False)
+            lkenv v := by
+  intro budC hSub
+  have hAllLams : ∀ {df : VDefEq}, envNat.defeqs df →
+      (∃ A b, df.lhs = .lam A b) ∧ (∃ A b, df.rhs = .lam A b) := by
+    intro df hdf
+    rw [show envNat = vNatDecl.addInduct envQuot from rfl, addInduct_defeqs_iff] at hdf
+    rcases hdf with hQ | hNat
+    · simp only [envQuot, VEnv.addQuot, VEnv.addDefEqList, VEnv.addConstRaw, List.mem_cons,
+        List.not_mem_nil, or_false] at hQ
+      rcases hQ with hEq | rfl | rfl
+      · rw [show envEq = vEqDecl.addInduct VEnv.empty from rfl, addInduct_defeqs_iff] at hEq
+        rcases hEq with hE | hEqDF
+        · exact False.elim hE
+        · have hEqA := vEqDecl_defeqs_simp_s8.1
+          rw [hEqA] at hEqDF
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hEqDF
+          rcases hEqDF with rfl | rfl <;> exact ⟨⟨_, _, rfl⟩, ⟨_, _, rfl⟩⟩
+      · exact ⟨⟨_, _, rfl⟩, ⟨_, _, rfl⟩⟩
+      · exact ⟨⟨_, _, rfl⟩, ⟨_, _, rfl⟩⟩
+    · have hNatA : vNatDecl.allDefEqs =
+          [vNatDecl.mkIotaDefEq 0 0 (vNatDecl.types[0]'(by decide))
+            ((vNatDecl.types[0]'(by decide)).ctors[0]'(by decide)),
+           vNatDecl.mkIotaDefEq 0 1 (vNatDecl.types[0]'(by decide))
+            ((vNatDecl.types[0]'(by decide)).ctors[1]'(by decide))] := by
+        have hI : vNatDecl.iotaDefEqs =
+            [vNatDecl.mkIotaDefEq 0 0 (vNatDecl.types[0]'(by decide))
+              ((vNatDecl.types[0]'(by decide)).ctors[0]'(by decide)),
+             vNatDecl.mkIotaDefEq 0 1 (vNatDecl.types[0]'(by decide))
+              ((vNatDecl.types[0]'(by decide)).ctors[1]'(by decide))] := rfl
+        unfold VInductDecl.allDefEqs; rw [hI]
+        simp [VInductDecl.unitEqDefEq?, VInductDecl.isUnitStruct, VInductDecl.structEtaDefEq?,
+          VInductDecl.isNonRecStruct, VInductDecl.kDefEq?, VInductDecl.projRedDefEqs, vNatDecl]
+      rw [hNatA] at hNat; simp only [List.mem_cons, List.not_mem_nil, or_false] at hNat
+      rcases hNat with rfl | rfl <;> exact ⟨⟨_, _, rfl⟩, ⟨_, _, rfl⟩⟩
+  have hPiInv : DefEqsPiInvCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False) :=
+    fun df _ hd _ _ => by
+      obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hAllLams hd
+      rw [hL, hR]; exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+  have hSortInv : DefEqsSortInvCastB (fun k => k ≤ 8) budC envNat :=
+    fun df _ hd _ _ => by
+      obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hAllLams hd
+      rw [hL, hR]; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+  have hcl : envNat.Closed :=
+    (VEnv.WFStd3.decl (d := .induct vNatDecl) nv_quot_wfStd3 trivial
+      (.induct vNatDecl_wf)).toWF.closed
+  let df0 := vNatDecl.mkIotaDefEq 0 0 (vNatDecl.types[0]'(by decide))
+    ((vNatDecl.types[0]'(by decide)).ctors[0]'(by decide))
+  have hMemIota : df0 ∈ vNatDecl.iotaDefEqs :=
+    mkIotaDefEq_mem_iotaDefEqs (decl := vNatDecl) (d := 0) (ci := 0) (by decide) (by decide)
+  have hMemAll : df0 ∈ vNatDecl.allDefEqs := by
+    simp only [VInductDecl.allDefEqs, List.mem_append]
+    exact Or.inl (Or.inl (Or.inl (Or.inl hMemIota)))
+  have hDef0 : envNat.defeqs df0 :=
+    (addInduct_defeqs_iff vNatDecl envQuot df0).mpr (Or.inr hMemAll)
+  have hOk8 : budC.okDefEq df0 [8] := by
+    apply hSub; dsimp only [budNat8, addInductBudget]
+    rw [ite_eq_left (Or.inl hMemIota)]; exact ⟨trivial, by decide⟩
+  have hLhs0 : ∃ b0, df0.lhs = .lam (.forallE (.const vNameNat []) (.sort (.param 0))) b0 :=
+    ⟨_, rfl⟩
+  obtain ⟨b0, hb0⟩ := hLhs0
+  have hContra : ∀ (v : Nat → Nat),
+      (∀ {U Γ A b T}, HasTypeCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False)
+          U v Γ (.lam A b) T →
+        ∃ uA B, uA.eval v ≤ 8 ∧
+          HasTypeCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False) U v Γ A (.sort uA) ∧
+          HasTypeCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False)
+            U v (A :: Γ) b B) → False := by
+    intro v hLamInv
+    have hEx : IsDefEqCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False) 0 v []
+        (df0.lhs.instL [s8L8]) (df0.rhs.instL [s8L8]) (df0.type.instL [s8L8]) :=
+      .extra hDef0 rfl
+        (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; trivial)
+        (by simpa [s8L8, s8L7, s8L6, VLevel.eval] using hOk8)
+    have hT : HasTypeCastB (fun k => k ≤ 8) budC envNat (fun _ _ _ _ _ _ => False) 0 v []
+        (.lam (.forallE (.const vNameNat []) (.sort s8L8)) (b0.instL [s8L8]))
+        (df0.type.instL [s8L8]) := by
+      have h1 := IsDefEqCastB.trans hEx (.symm hEx)
+      simpa [HasTypeCastB, hb0, VExpr.instL, VLevel.inst] using h1
+    obtain ⟨uA, _, _, hDomT, _⟩ := hLamInv hT
+    obtain ⟨_, uB, _, _, _, hSort8T⟩ :=
+      (isDefEqCastB_pi_inv_both hcl hPiInv (fun h => nomatch h) hDomT).1 _ _ rfl
+    have h9le8 := isDefEqCastB_sort_inv hSortInv hSort8T
+    simp [s8L8, s8L7, s8L6, VLevel.eval] at h9le8
+  refine ⟨fun hDefLam => hContra (fun _ => 0) fun h =>
+      isDefEqCastB_lam_inv hcl hDefLam (fun h' => nomatch h') h,
+    fun _ v hSpine => hContra v fun h => hSpine.lam_inv h⟩
+
+/-- **Zero-Hypothesis `Sort 8` `Eq.rec.{8, 0}` Obstruction (`obstruct_lamInv_eqRec_sort8`):**
+Even on minimal `envEq` (`budEq8` and EVERY super-budget `budC ≥ budEq8`), `addInductBudget
+(InBound := fun k => k ≤ 8)` budgets `Eq.rec.{8, 0}` whose 3rd lambda domain is
+`(b : α) → Eq.{0} α a b → Sort 8 : Sort 9`, refuting `WhnfRecSpineMetaCastB` (and hence any
+unrestricted `lam_inv`) purely syntactically (`9 ≤ 8 → False`)! -/
+theorem obstruct_lamInv_eqRec_sort8 :
+    ∀ (budC : VBudget),
+      (∀ df us, budEq8.okDefEq df us → budC.okDefEq df us) →
+      ∀ (lkenv : LkEnv) (v : Nat → Nat),
+        ¬ WhnfRecSpineMetaCastB (fun k => k ≤ 8) budC envEq (fun _ _ _ _ _ _ => False)
+            lkenv v := by
+  intro budC hSub _ v hSpine
+  have hAllLams : ∀ {df : VDefEq}, envEq.defeqs df →
+      (∃ A b, df.lhs = .lam A b) ∧ (∃ A b, df.rhs = .lam A b) := by
+    intro df hdf
+    rw [show envEq = vEqDecl.addInduct VEnv.empty from rfl, addInduct_defeqs_iff] at hdf
+    rcases hdf with hE | hEqDF
+    · exact False.elim hE
+    · rw [vEqDecl_defeqs_simp_s8.1] at hEqDF
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hEqDF
+      rcases hEqDF with rfl | rfl <;> exact ⟨⟨_, _, rfl⟩, ⟨_, _, rfl⟩⟩
+  have hPiInv : DefEqsPiInvCastB (fun k => k ≤ 8) budC envEq (fun _ _ _ _ _ _ => False) :=
+    fun df _ hd _ _ => by
+      obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hAllLams hd
+      rw [hL, hR]; exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+  have hSortInv : DefEqsSortInvCastB (fun k => k ≤ 8) budC envEq :=
+    fun df _ hd _ _ => by
+      obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := hAllLams hd
+      rw [hL, hR]; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+  have hcl : envEq.Closed :=
+    (VEnv.WFStd3.decl (d := .induct vEqDecl) .empty trivial (.induct vEqDecl_wf)).toWF.closed
+  let df0 := vEqDecl.mkIotaDefEq 0 0 (vEqDecl.types[0]'(by decide))
+    ((vEqDecl.types[0]'(by decide)).ctors[0]'(by decide))
+  have hMemIota : df0 ∈ vEqDecl.iotaDefEqs :=
+    mkIotaDefEq_mem_iotaDefEqs (decl := vEqDecl) (d := 0) (ci := 0) (by decide) (by decide)
+  have hMemAll : df0 ∈ vEqDecl.allDefEqs := by
+    simp only [VInductDecl.allDefEqs, List.mem_append]
+    exact Or.inl (Or.inl (Or.inl (Or.inl hMemIota)))
+  have hDef0 : envEq.defeqs df0 :=
+    (addInduct_defeqs_iff vEqDecl VEnv.empty df0).mpr (Or.inr hMemAll)
+  have hOk80 : budC.okDefEq df0 [8, 0] := by
+    apply hSub; dsimp only [budEq8, addInductBudget]
+    rw [ite_eq_left (Or.inl hMemIota)]
+    exact ⟨fun u hu => by simp [usIndOfRec, vEqDecl] at hu; subst hu; decide, by decide⟩
+  have hEx : IsDefEqCastB (fun k => k ≤ 8) budC envEq (fun _ _ _ _ _ _ => False) 0 v []
+      (df0.lhs.instL [s8L8, .zero]) (df0.rhs.instL [s8L8, .zero])
+      (df0.type.instL [s8L8, .zero]) :=
+    .extra hDef0 rfl
+      (fun l hl => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+                      rcases hl with rfl | rfl <;> trivial)
+      (by simpa [s8L8, s8L7, s8L6, VLevel.eval] using hOk80)
+  have hT1 : HasTypeCastB (fun k => k ≤ 8) budC envEq (fun _ _ _ _ _ _ => False) 0 v []
+      (df0.lhs.instL [s8L8, .zero]) (df0.type.instL [s8L8, .zero]) := .trans hEx (.symm hEx)
+  rw [vEqDecl_defeqs_simp_s8.2.1] at hT1
+  simp only [VExpr.lams, List.foldr_cons, List.foldr_nil, VExpr.instL, VLevel.inst,
+    List.getD_cons_zero, List.getD_cons_succ] at hT1
+  obtain ⟨_, _, _, _, hT2⟩ := hSpine.lam_inv hT1
+  obtain ⟨_, _, _, _, hT3⟩ := hSpine.lam_inv hT2
+  obtain ⟨_, _, _, hDom3, _⟩ := hSpine.lam_inv hT3
+  obtain ⟨_, _, _, _, _, hDom3b⟩ :=
+    (isDefEqCastB_pi_inv_both hcl hPiInv (fun h => nomatch h) hDom3).1 _ _ rfl
+  obtain ⟨_, _, _, _, _, hSort8T⟩ :=
+    (isDefEqCastB_pi_inv_both hcl hPiInv (fun h => nomatch h) hDom3b).1 _ _ rfl
+  have h9le8 := isDefEqCastB_sort_inv hSortInv hSort8T
+  simp [s8L8, s8L7, s8L6, VLevel.eval] at h9le8
+
 end
 
 -- Direct `#assert_std3` on 100% of public declarations!
@@ -1938,5 +2111,7 @@ end
 #assert_std3 s8H7
 #assert_std3 obstruct_betaOneSoundCastB_quot_sort8
 #assert_std3 obstruct_quot_lift_red_sound_sort8
+#assert_std3 obstruct_lamInv_natRec_sort8
+#assert_std3 obstruct_lamInv_eqRec_sort8
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecObsSort8

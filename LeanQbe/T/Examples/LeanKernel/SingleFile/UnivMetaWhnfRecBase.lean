@@ -25,7 +25,7 @@ Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` 
 2. **Telescope Peeling, Direct `.beta` Reduction, & `TrExprS` Universe Instantiation**:
    - `TeleTypedCastB`, `isDefEqCastB_apps_of_teleTyped`, `isDefEqCastB_peel_foralls_of_piDom`,
      and `isDefEqCastB_peel_foralls_lt_of_piDom`: peels any `VExpr.foralls tele ret` against
-     `VExpr.apps f args` using ONLY `PiDomEqCastB` + `app_inv` (**0** `TypeUniq`!).
+     `VExpr.apps f args` using ONLY `PiDomTransferCastB` + `app_inv` (**0** `TypeUniq`!).
    - `VTelescopeCastB`, `isDefEqCastB_lamDF_tele`, and `isDefEqCastB_beta_lams_tele`: direct
      multi-step `.beta` reduction of `VExpr.apps (VExpr.lams tele body) args` to
      `body.instList args` (**0** `BetaOneSoundCastB`!).

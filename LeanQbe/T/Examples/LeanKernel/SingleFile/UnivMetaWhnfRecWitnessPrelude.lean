@@ -10,23 +10,29 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E3 Full-Prelude Live CIC Reduction Witness (`SingleFile/UnivMetaWhnfRecWitnessPrelude`)
+# Wave-E3 Full-Prelude & Non-Vacuous `WhnfRec` Bridge Witnesses (`UnivMetaWhnfRecWitnessPrelude`)
 
 Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`,
-`<= std3`, `#assert_std3` on 100% of public declarations) companion **0-hypothesis** witness on
-full `Cert.envPrelude` (`Eq + Quot + Nat + Bool + Prod + PUnit + False + True + id + id_rfl`)
-extended with **genuine recursive `Nat.add`** (defined via `Nat.rec`) at `Sort 0..8`:
-- inhabits `WFStd3CastB (fun k => k ≤ 8) budPreludeNatAdd8 budPreludeNatAdd8 envPreludeNatAdd oc`,
-- inhabits `NatOpsEnvSoundCastB (fun k => k ≤ 8) budPreludeNatAdd8 envPreludeNatAdd oc`
-  (non-vacuously discharging `Nat.add` for ALL `a b : Nat`, contrasting with
-  `obstruct_natOps_spoofed_natAdd` in `UnivMetaWhnfRecObs`!),
-- fires live 0-hypothesis `IsDefEqCastB (fun k => k ≤ 8)` reductions for EVERY CIC reduction family:
-  1. `∀ a b : Nat, Nat.add (trNatLit a) (trNatLit b) ≡ trNatLit (a + b) : Nat`,
-  2. `Nat.rec` iota (`zero` & `succ`),
-  3. `Eq.rec` iota & K-reduction,
-  4. `Quot.lift` & `Quot.ind` (at `u = 0, w = 0`),
-  5. `PUnit` unit-equality (at `u = 0`),
-  6. `Prod` projections (`proj_0`, `proj_1`) AND `Prod` struct-η (at `[0, 0]`)!
+`<= std3`, `#assert_std3` on 100% of public declarations) companion **0-hypothesis** witnesses:
+1. **Section 1 (`nv_prelude_full_cic_reductions_zero_hyp`)** on full `Cert.envPrelude`
+   (`Eq + Quot + Nat + Bool + Prod + PUnit + False + True + id + id_rfl`) extended with **genuine
+   recursive `Nat.add`** (defined via `Nat.rec`) at `Sort 0..8`:
+   - inhabits
+     `WFStd3CastB (fun k => k ≤ 8) budPreludeNatAdd8 budPreludeNatAdd8 envPreludeNatAdd oc`,
+   - inhabits `NatOpsEnvSoundCastB (fun k => k ≤ 8) budPreludeNatAdd8 envPreludeNatAdd oc`
+     (non-vacuously discharging `Nat.add` for ALL `a b : Nat`, contrasting with
+     `obstruct_natOps_spoofed_natAdd` in `UnivMetaWhnfRecObs`!),
+   - fires live 0-hypothesis `IsDefEqCastB (fun k => k ≤ 8)` reductions for EVERY CIC reduction
+     family: `Nat.add`, `Nat.rec` (`zero`/`succ`), `Eq.rec` (iota & K), `Quot.lift`/`Quot.ind`,
+     `PUnit` unit-equality, and `Prod` projections (`proj_0`/`proj_1`) + struct-η!
+2. **Section 2 (`nv_natEqQuot_headroom7_lamInv_zero_hyp` &
+   `nv_natEqQuot_unbounded_whnfRec_bridge_zero_hyp`)** on concrete 11-constant `Cert.envNat`:
+   - headroom-guarded sub-budget `budNat7` (`u ≤ 5`, `uElim ≤ 7`) proving `WFStd3CastB (· ≤ 7)`,
+     `budNat7 ≤ budNat8`, `DefEqsLamInvCastB (· ≤ 8) budNat7 envNat`, and 0-hyp `lam_inv` at
+     `Sort 0..8` (contrasting with `obstruct_lamInv_natRec_sort8` on `budNat8`),
+   - unbounded (`InBound := fun _ => True`, `VBudget.top`) non-vacuous `16/16`
+     `WhnfRecCicRulesCastBLinked` + verbatim `WhnfRecCicRulesCastB` bridge witness with 0-hyp
+     `DefEqsLamInvCastB` and `lam_inv`.
 -/
 
 set_option autoImplicit false
@@ -43,10 +49,13 @@ open LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase
 open LeanQbe.T.Examples.LeanKernel.Spec.ModelCast
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
+open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfCastBWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecHelpers
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecObs
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecWitness
 
@@ -1258,6 +1267,963 @@ theorem nv_prelude_full_cic_reductions_zero_hyp :
                         rcases hl with rfl | rfl <;> trivial)
         (hBudD _ _ (hOkProdD df (List.mem_append_right _ (by simp [he]))))⟩
 
+/-! ## 2. Non-Vacuous `DefEqsLamInvCastB` (`budNat7` @ `Sort 0..8`) &
+Unbounded `16/16` `WhnfRecCicRulesCastB` Bridge -/
+
+/-- Headroom-guarded `u ≤ 5` level predicate for `budNat7` (`u + 2 ≤ 7`). -/
+@[expose] def okLe5 (us : List Nat) : Prop := ∀ u ∈ us, u ≤ 5
+
+/-- `Sort 0..7` budget for `envEq` (`u ≤ 5`, `uElim ≤ 7`), giving `+1` binder headroom at `Sort 8`.
+-/
+@[expose] def budEq7 : VBudget :=
+  addInductBudget (InBound := fun k => k ≤ 7) VBudget.empty vEqDecl okLe5
+
+/-- `Sort 0..7` budget for `envQuot` (`u, w ≤ 5`, `uElim ≤ 7`). -/
+@[expose] def budQuot7 : VBudget :=
+  { okConst := fun c us =>
+      if c = vNameQuot ∨ c = vNameQuotMk ∨ c = vNameQuotInd then okLe5 us
+      else if c = vNameQuotLift then okLe5 us
+      else budEq7.okConst c us
+  , okDefEq := fun df us =>
+      if df = vQuotLiftDefEq ∨ df = vQuotIndDefEq then okLe5 us
+      else budEq7.okDefEq df us }
+
+/-- Headroom-guarded `Sort 0..7` budget for `envNat` (`u ≤ 5`, `uElim ≤ 7`, so `budNat7 ≤ budNat8`
+and EVERY lambda domain in `envNat.defeqs` fits inside `Sort 0..8`!). -/
+@[expose] def budNat7 : VBudget :=
+  addInductBudget (InBound := fun k => k ≤ 7) budQuot7 vNatDecl (fun _ => True)
+
+private theorem envNat_hooks_oc_wp :
+    RespectsStdHooks (.induct vEqDecl) ∧
+    RespectsStdHooks (.induct vNatDecl) ∧
+    (fun I np ni nf nrecs curIdx =>
+      False ∨ DeclOneCtorField (.induct vEqDecl) I np ni nf nrecs curIdx) =
+      (fun _ _ _ _ _ _ => False) ∧
+    (fun I np ni nf nrecs curIdx =>
+      False ∨ DeclOneCtorField .quot I np ni nf nrecs curIdx) =
+      (fun _ _ _ _ _ _ => False) ∧
+    (fun I np ni nf nrecs curIdx =>
+      False ∨ DeclOneCtorField (.induct vNatDecl) I np ni nf nrecs curIdx) =
+      (fun _ _ _ _ _ _ => False) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · have hrt : ∀ nm ∈ declDeclaredNames (.induct canonEqDecl),
+        vNameRoot nm = some "Eq".toUTF8.toList := by
+      intro nm hnm
+      simp only [declDeclaredNames, VInductDecl.allDeclaredNames, canonEqDecl, List.map_cons,
+        List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hnm
+      rcases hnm with rfl | rfl | rfl <;> rfl
+    have hne : ∀ s, s ≠ "Eq" → ∀ nm ∈ declDeclaredNames (.induct canonEqDecl),
+        vNameRoot nm = some s.toUTF8.toList → False := fun s hs nm hnm h1 => by
+      rw [hrt nm hnm] at h1; injection h1 with heq
+      exact hs (String.toUTF8_toList_inj heq).symm
+    exact ⟨fun _ => rfl, fun hm => False.elim (hne "Iff" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "Nonempty" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "False" (by decide) _ hm rfl)⟩
+  · have hrt : ∀ nm ∈ declDeclaredNames (.induct vNatDecl),
+        vNameRoot nm = some "Nat".toUTF8.toList := by
+      intro nm hnm
+      simp only [declDeclaredNames, VInductDecl.allDeclaredNames, vNatDecl, List.map_cons,
+        List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hnm
+      rcases hnm with rfl | rfl | rfl | rfl <;> rfl
+    have hne : ∀ s, s ≠ "Nat" → ∀ nm ∈ declDeclaredNames (.induct vNatDecl),
+        vNameRoot nm = some s.toUTF8.toList → False := fun s hs nm hnm h1 => by
+      rw [hrt nm hnm] at h1; injection h1 with heq
+      exact hs (String.toUTF8_toList_inj heq).symm
+    exact ⟨fun hm => False.elim (hne "Eq" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "Iff" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "Nonempty" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+      fun hm => False.elim (hne "False" (by decide) _ hm rfl)⟩
+  · funext I np ni nf nrecs curIdx; apply propext; simp only [false_or, iff_false]
+    rintro ⟨it, c, hts, hcs, _, _, _, _, _, hlt, _, _⟩
+    simp only [vEqDecl, List.cons.injEq, and_true] at hts; subst hts
+    simp only [List.cons.injEq, and_true] at hcs; subst hcs; cases hlt
+  · funext I np ni nf nrecs curIdx; apply propext; simp [DeclOneCtorField]
+  · funext I np ni nf nrecs curIdx; apply propext; simp only [false_or, iff_false]
+    rintro ⟨it, c, hts, hcs, _⟩
+    simp only [vNatDecl, List.cons.injEq, and_true] at hts; subst hts; simp at hcs
+
+private theorem envNat_defEqsLamInv_eq_wp {InBound : Nat → Prop} {bud : VBudget}
+    (hIB : InBoundWf InBound) {uE u : Nat} {v : Nat → Nat} (hv0 : v 0 = uE) (hv1 : v 1 = u)
+    (hBu1 : InBound (u + 1)) (hBuE1 : InBound (uE + 1))
+    (hCEq : bud.okConst vNameEq [u]) (hCEqR : bud.okConst vNameEqRefl [u])
+    (hCEqRec : bud.okConst vNameEq.mkRec [uE, u]) :
+    let αT : VExpr := .sort (.param 1)
+    let mT : VExpr := .forallE (.bvar 1) (.forallE (VExpr.apps (.const vNameEq [.param 1])
+      [.bvar 2, .bvar 1, .bvar 0]) (.sort (.param 0)))
+    let hT : VExpr := .app (.app (.bvar 0) (.bvar 1))
+      (VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 2, .bvar 1])
+    let eT : VExpr := VExpr.apps (.const vNameEq [.param 1]) [.bvar 3, .bvar 2, .bvar 2]
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v [] αT
+      (.sort (.succ (.param 1))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v [αT]
+      (.lam (.bvar 0) (.lam mT (.lam hT
+        (VExpr.apps (.const vNameEq.mkRec [.param 0, .param 1])
+          [.bvar 3, .bvar 2, .bvar 1, .bvar 0, .bvar 2,
+            VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 3, .bvar 2]]))))
+      (.forallE (.bvar 0) (.forallE mT (.forallE hT
+        (.app (.app (.bvar 1) (.bvar 2))
+          (VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 3, .bvar 2]))))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v [αT]
+      (.lam (.bvar 0) (.lam mT (.lam hT (.bvar 0))))
+      (.forallE (.bvar 0) (.forallE mT (.forallE hT
+        (.app (.app (.bvar 1) (.bvar 2))
+          (VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 3, .bvar 2]))))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v [αT]
+      (.lam (.bvar 0) (.lam mT (.lam hT (.lam eT
+        (VExpr.apps (.const vNameEq.mkRec [.param 0, .param 1])
+          [.bvar 4, .bvar 3, .bvar 2, .bvar 1, .bvar 3, .bvar 0])))))
+      (.forallE (.bvar 0) (.forallE mT (.forallE hT (.forallE eT
+        (.app (.app (.bvar 2) (.bvar 3)) (.bvar 0)))))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v [αT]
+      (.lam (.bvar 0) (.lam mT (.lam hT (.lam eT (.bvar 1)))))
+      (.forallE (.bvar 0) (.forallE mT (.forallE hT (.forallE eT
+        (.app (.app (.bvar 2) (.bvar 3))
+          (VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 4, .bvar 3])))))) := by
+  intro αT mT hT eT
+  obtain ⟨hEq, hEqR, hEqRec, _, _, _, _, _, _, _, _⟩ := envNat_consts_lookup_wt
+  have hEqRecT := vEq_nat_recTypes_wt.1
+  have hImax : ∀ {a b : Nat}, InBound a → InBound b →
+      InBound (if b = 0 then 0 else Nat.max a b) :=
+    fun {a b} ha hb => by
+      split
+      · exact hIB.1
+      · unfold Nat.max
+        by_cases h : a ≤ b
+        · rwa [Nat.max_eq_right h]
+        · rwa [Nat.max_eq_left (by omega)]
+  have hBu : InBound u := hIB.2.2 (Nat.le_succ u) hBu1
+  have hBuE : InBound uE := hIB.2.2 (Nat.le_succ uE) hBuE1
+  have hEqC : ∀ Γ, HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v Γ
+      (.const vNameEq [.param 1])
+      (.forallE (.sort (.param 1)) (.forallE (.bvar 0)
+        (.forallE (.bvar 1) (.sort .zero)))) := fun Γ =>
+    .constDF hEq rfl rfl
+      (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.lt_succ_self 1)
+      (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.lt_succ_self 1)
+      (VLevel.listEquiv_refl _) (by simpa [VLevel.eval, hv1] using hCEq)
+  have hEqRC : ∀ Γ, HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v Γ
+      (.const vNameEqRefl [.param 1])
+      (.forallE (.sort (.param 1)) (.forallE (.bvar 0)
+        (VExpr.apps (.const vNameEq [.param 1]) [.bvar 1, .bvar 0, .bvar 0]))) := fun Γ =>
+    .constDF hEqR rfl rfl
+      (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.lt_succ_self 1)
+      (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.lt_succ_self 1)
+      (VLevel.listEquiv_refl _) (by simpa [VLevel.eval, hv1] using hCEqR)
+  have hEqRecC' : ∀ Γ, HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v Γ
+      (.const vNameEq.mkRec [.param 0, .param 1])
+      (.forallE (.sort (.param 1)) (.forallE (.bvar 0)
+        (.forallE (.forallE (.bvar 1) (.forallE (VExpr.apps (.const vNameEq [.param 1])
+            [.bvar 2, .bvar 1, .bvar 0]) (.sort (.param 0))))
+          (.forallE (.app (.app (.bvar 0) (.bvar 1))
+              (VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 2, .bvar 1]))
+            (.forallE (.bvar 3) (.forallE (VExpr.apps (.const vNameEq [.param 1])
+                [.bvar 4, .bvar 3, .bvar 0])
+              (.app (.app (.bvar 3) (.bvar 1)) (.bvar 0)))))))) := fun Γ => by
+    have h : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v Γ
+        (.const vNameEq.mkRec [.param 0, .param 1])
+        ((vEqDecl.recTypeExpr 0 (vEqDecl.types[0]'(by decide))).instL [.param 0, .param 1]) :=
+      .constDF hEqRec rfl rfl
+        (fun l hl => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+                        rcases hl with rfl | rfl <;> simp [VLevel.WF])
+        (fun l hl => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+                        rcases hl with rfl | rfl <;> simp [VLevel.WF])
+        (VLevel.listEquiv_refl _) (by simpa [VLevel.eval, hv0, hv1] using hCEqRec)
+    rw [hEqRecT] at h; exact h
+  have hDmT : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v
+      [.bvar 0, αT] mT (.sort (.imax (.param 1) (.imax .zero (.succ (.param 0))))) :=
+    .forallEDF (by simpa [VLevel.eval, hv1] using hBu)
+      (by simpa [VLevel.eval, hv0] using hImax hIB.1 hBuE1) (.bvar (.succ .zero))
+      (.forallEDF (by simpa [VLevel.eval] using hIB.1)
+        (by simpa [VLevel.eval, hv0] using hBuE1)
+        (.appDF (.appDF (.appDF (hEqC [.bvar 1, .bvar 0, αT]) (.bvar (.succ (.succ .zero))))
+          (.bvar (.succ .zero))) (.bvar .zero))
+        (.sortDF Nat.zero_lt_two Nat.zero_lt_two (fun _ => rfl)
+          (by simpa [VLevel.eval, hv0] using hBuE1)))
+  have hMa : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v
+      [mT, .bvar 0, αT] (.app (.bvar 0) (.bvar 1))
+      (.forallE (VExpr.apps (.const vNameEq [.param 1]) [.bvar 2, .bvar 1, .bvar 1])
+        (.sort (.param 0))) :=
+    .appDF (A := .bvar 2)
+      (B := .forallE (VExpr.apps (.const vNameEq [.param 1]) [.bvar 3, .bvar 2, .bvar 0])
+        (.sort (.param 0)))
+      (.bvar .zero) (.bvar (.succ .zero))
+  have hRefl : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v
+      [mT, .bvar 0, αT] (VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 2, .bvar 1])
+      (VExpr.apps (.const vNameEq [.param 1]) [.bvar 2, .bvar 1, .bvar 1]) :=
+    .appDF (.appDF (hEqRC [mT, .bvar 0, αT]) (.bvar (.succ (.succ .zero))))
+      (.bvar (.succ .zero))
+  have hDhT : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v
+      [mT, .bvar 0, αT] hT (.sort (.param 0)) :=
+    .appDF (B := .sort (.param 0)) hMa hRefl
+  have hDeT : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v
+      [hT, mT, .bvar 0, αT] eT (.sort .zero) :=
+    .appDF (.appDF (.appDF (hEqC [hT, mT, .bvar 0, αT]) (.bvar (.succ (.succ (.succ .zero)))))
+      (.bvar (.succ (.succ .zero)))) (.bvar (.succ (.succ .zero)))
+  have hBm : InBound (VLevel.eval v (.imax (.param 1) (.imax .zero (.succ (.param 0))))) :=
+    by simpa [VLevel.eval, hv0, hv1] using hImax hBu (hImax hIB.1 hBuE1)
+  refine ⟨.sortDF (Nat.lt_succ_self 1) (Nat.lt_succ_self 1) (fun _ => rfl)
+      (by simpa [VLevel.eval, hv1] using hBu1), ?_, ?_, ?_, ?_⟩
+  · have hRefl4 : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 2 v
+        [hT, mT, .bvar 0, αT]
+        (VExpr.apps (.const vNameEqRefl [.param 1]) [.bvar 3, .bvar 2])
+        (VExpr.apps (.const vNameEq [.param 1]) [.bvar 3, .bvar 2, .bvar 2]) :=
+      .appDF (.appDF (hEqRC [hT, mT, .bvar 0, αT]) (.bvar (.succ (.succ (.succ .zero)))))
+        (.bvar (.succ (.succ .zero)))
+    exact .lamDF (by simpa [VLevel.eval, hv1] using hBu) (.bvar .zero)
+      (.lamDF hBm hDmT (.lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDhT
+        (.appDF (.appDF (.appDF (.appDF (.appDF (.appDF (hEqRecC' [hT, mT, .bvar 0, αT])
+          (.bvar (.succ (.succ (.succ .zero))))) (.bvar (.succ (.succ .zero))))
+          (.bvar (.succ .zero))) (.bvar .zero)) (.bvar (.succ (.succ .zero)))) hRefl4)))
+  · exact .lamDF (by simpa [VLevel.eval, hv1] using hBu) (.bvar .zero)
+      (.lamDF hBm hDmT (.lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDhT (.bvar .zero)))
+  · exact .lamDF (by simpa [VLevel.eval, hv1] using hBu) (.bvar .zero)
+      (.lamDF hBm hDmT (.lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDhT
+        (.lamDF (by simpa [VLevel.eval] using hIB.1) hDeT
+          (.appDF (.appDF (.appDF (.appDF (.appDF (.appDF (hEqRecC' _)
+            (.bvar (.succ (.succ (.succ (.succ .zero))))))
+            (.bvar (.succ (.succ (.succ .zero))))) (.bvar (.succ (.succ .zero))))
+            (.bvar (.succ .zero))) (.bvar (.succ (.succ (.succ .zero))))) (.bvar .zero)))))
+  · exact .lamDF (by simpa [VLevel.eval, hv1] using hBu) (.bvar .zero)
+      (.lamDF hBm hDmT (.lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDhT
+        (.lamDF (by simpa [VLevel.eval] using hIB.1) hDeT (.bvar (.succ .zero)))))
+
+private theorem envNat_defEqsLamInv_nat_wp {InBound : Nat → Prop} {bud : VBudget}
+    (hIB : InBoundWf InBound)
+    (hOkNat : bud.okConst vNameNat [] ∧ bud.okConst vNameNatZero [] ∧
+      bud.okConst vNameNatSucc [])
+    {uE : Nat} {v : Nat → Nat} (hv0 : v 0 = uE) (hBuE1 : InBound (uE + 1))
+    (hCRec : bud.okConst vNameNat.mkRec [uE]) :
+    let mT : VExpr := .forallE (.const vNameNat []) (.sort (.param 0))
+    let zT : VExpr := .app (.bvar 0) (.const vNameNatZero [])
+    let sT : VExpr := .forallE (.const vNameNat []) (.forallE (.app (.bvar 2) (.bvar 0))
+      (.app (.bvar 3) (.app (.const vNameNatSucc []) (.bvar 1))))
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [] mT
+      (.sort (.imax (.succ .zero) (.succ (.param 0)))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [mT]
+      (.lam zT (.lam sT (VExpr.apps (.const vNameNat.mkRec [.param 0])
+        [.bvar 2, .bvar 1, .bvar 0, .const vNameNatZero []])))
+      (.forallE zT (.forallE sT (.app (.bvar 2) (.const vNameNatZero [])))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [mT]
+      (.lam zT (.lam sT (.bvar 1)))
+      (.forallE zT (.forallE sT (.app (.bvar 2) (.const vNameNatZero [])))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [mT]
+      (.lam zT (.lam sT (.lam (.const vNameNat [])
+        (VExpr.apps (.const vNameNat.mkRec [.param 0])
+          [.bvar 3, .bvar 2, .bvar 1, .app (.const vNameNatSucc []) (.bvar 0)]))))
+      (.forallE zT (.forallE sT (.forallE (.const vNameNat [])
+        (.app (.bvar 3) (.app (.const vNameNatSucc []) (.bvar 0)))))) ∧
+    HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [mT]
+      (.lam zT (.lam sT (.lam (.const vNameNat [])
+        (.app (.app (.bvar 1) (.bvar 0))
+          (VExpr.apps (.const vNameNat.mkRec [.param 0])
+            [.bvar 3, .bvar 2, .bvar 1, .bvar 0])))))
+      (.forallE zT (.forallE sT (.forallE (.const vNameNat [])
+        (.app (.bvar 3) (.app (.const vNameNatSucc []) (.bvar 0)))))) := by
+  intro mT zT sT
+  obtain ⟨_, _, _, _, _, _, _, hN, hNZ, hNS, hNRec⟩ := envNat_consts_lookup_wt
+  have hNatRecT := vEq_nat_recTypes_wt.2.1
+  have hImax : ∀ {a b : Nat}, InBound a → InBound b →
+      InBound (if b = 0 then 0 else Nat.max a b) :=
+    fun {a b} ha hb => by
+      split
+      · exact hIB.1
+      · unfold Nat.max
+        by_cases h : a ≤ b
+        · rwa [Nat.max_eq_right h]
+        · rwa [Nat.max_eq_left (by omega)]
+  have hBuE : InBound uE := hIB.2.2 (Nat.le_succ uE) hBuE1
+  have hNT : ∀ Γ, HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v Γ
+      (.const vNameNat []) (.sort (.succ .zero)) := fun Γ =>
+    .constDF hN rfl rfl (fun _ h => nomatch h) (fun _ h => nomatch h) .nil hOkNat.1
+  have hZT : ∀ Γ, HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v Γ
+      (.const vNameNatZero []) (.const vNameNat []) := fun Γ =>
+    .constDF hNZ rfl rfl (fun _ h => nomatch h) (fun _ h => nomatch h) .nil hOkNat.2.1
+  have hST : ∀ Γ, HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v Γ
+      (.const vNameNatSucc []) (.forallE (.const vNameNat []) (.const vNameNat [])) := fun Γ =>
+    .constDF hNS rfl rfl (fun _ h => nomatch h) (fun _ h => nomatch h) .nil hOkNat.2.2
+  have hRecC : ∀ Γ, HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v Γ
+      (.const vNameNat.mkRec [.param 0])
+      (.forallE mT (.forallE zT (.forallE sT
+        (.forallE (.const vNameNat []) (.app (.bvar 3) (.bvar 0)))))) := fun Γ => by
+    have h : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v Γ
+        (.const vNameNat.mkRec [.param 0])
+        ((vNatDecl.recTypeExpr 0 (vNatDecl.types[0]'(by decide))).instL [.param 0]) :=
+      .constDF hNRec rfl rfl
+        (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.zero_lt_one)
+        (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.zero_lt_one)
+        (VLevel.listEquiv_refl _) (by simpa [VLevel.eval, hv0] using hCRec)
+    rw [hNatRecT] at h; exact h
+  have hDmT : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [] mT
+      (.sort (.imax (.succ .zero) (.succ (.param 0)))) :=
+    .forallEDF (by simpa [VLevel.eval] using hIB.2.1)
+      (by simpa [VLevel.eval, hv0] using hBuE1) (hNT [])
+      (.sortDF Nat.zero_lt_one Nat.zero_lt_one (fun _ => rfl)
+        (by simpa [VLevel.eval, hv0] using hBuE1))
+  have hDzT : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [mT] zT
+      (.sort (.param 0)) :=
+    .appDF (A := .const vNameNat []) (B := .sort (.param 0)) (.bvar .zero) (hZT _)
+  have hDsT : HasTypeCastB InBound bud envNat (fun _ _ _ _ _ _ => False) 1 v [zT, mT] sT
+      (.sort (.imax (.succ .zero) (.imax (.param 0) (.param 0)))) :=
+    .forallEDF (by simpa [VLevel.eval] using hIB.2.1)
+      (by simpa [VLevel.eval, hv0] using hImax hBuE hBuE) (hNT _)
+      (.forallEDF (by simpa [VLevel.eval, hv0] using hBuE)
+        (by simpa [VLevel.eval, hv0] using hBuE)
+        (.appDF (A := .const vNameNat []) (B := .sort (.param 0))
+          (.bvar (.succ (.succ .zero))) (.bvar .zero))
+        (.appDF (A := .const vNameNat []) (B := .sort (.param 0))
+          (.bvar (.succ (.succ (.succ .zero)))) (.appDF (hST _) (.bvar (.succ .zero)))))
+  have hBs : InBound (VLevel.eval v (.imax (.succ .zero) (.imax (.param 0) (.param 0)))) := by
+    simpa [VLevel.eval, hv0] using hImax hIB.2.1 (hImax hBuE hBuE)
+  refine ⟨hDmT, ?_, ?_, ?_, ?_⟩
+  · exact .lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDzT
+      (.lamDF hBs hDsT (.appDF (.appDF (.appDF (.appDF (hRecC _)
+        (.bvar (.succ (.succ .zero)))) (.bvar (.succ .zero))) (.bvar .zero)) (hZT _)))
+  · exact .lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDzT
+      (.lamDF hBs hDsT (.bvar (.succ .zero)))
+  · exact .lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDzT
+      (.lamDF hBs hDsT (.lamDF (by simpa [VLevel.eval] using hIB.2.1) (hNT _)
+        (.appDF (.appDF (.appDF (.appDF (hRecC _) (.bvar (.succ (.succ (.succ .zero)))))
+          (.bvar (.succ (.succ .zero)))) (.bvar (.succ .zero)))
+          (.appDF (hST _) (.bvar .zero)))))
+  · exact .lamDF (by simpa [VLevel.eval, hv0] using hBuE) hDzT
+      (.lamDF hBs hDsT (.lamDF (by simpa [VLevel.eval] using hIB.2.1) (hNT _)
+        (.appDF
+          (.appDF (A := .const vNameNat [])
+            (B := .forallE (.app (.bvar 4) (.bvar 0))
+              (.app (.bvar 5) (.app (.const vNameNatSucc []) (.bvar 1))))
+            (.bvar (.succ .zero)) (.bvar .zero))
+          (.appDF (.appDF (.appDF (.appDF (hRecC _) (.bvar (.succ (.succ (.succ .zero)))))
+            (.bvar (.succ (.succ .zero)))) (.bvar (.succ .zero))) (.bvar .zero)))))
+
+private theorem envNat_defEqsLamInv_of_headroom_wp {InBound : Nat → Prop} {bud : VBudget}
+    (hIB : InBoundWf InBound)
+    (hOkNat : bud.okConst vNameNat [] ∧ bud.okConst vNameNatZero [] ∧
+      bud.okConst vNameNatSucc [])
+    (hOkEq : ∀ uE u,
+      (bud.okDefEq (vEqDecl.mkIotaDefEq 0 0 (vEqDecl.types[0]'(by decide))
+          ((vEqDecl.types[0]'(by decide)).ctors[0]'(by decide))) [uE, u] ∨
+        ∃ dfK, vEqDecl.kDefEq? = some dfK ∧ bud.okDefEq dfK [uE, u]) →
+      InBound (u + 1) ∧ InBound (uE + 1) ∧
+      bud.okConst vNameEq [u] ∧ bud.okConst vNameEqRefl [u] ∧
+      bud.okConst vNameEq.mkRec [uE, u])
+    (hOkQL : ∀ u w, bud.okDefEq vQuotLiftDefEq [u, w] →
+      InBound (u + 1) ∧ InBound (w + 1) ∧ bud.okConst vNameEq [w] ∧
+      bud.okConst vNameQuotMk [u] ∧ bud.okConst vNameQuotLift [u, w])
+    (hOkQI : ∀ u, bud.okDefEq vQuotIndDefEq [u] →
+      InBound (u + 1) ∧ bud.okConst vNameQuot [u] ∧
+      bud.okConst vNameQuotMk [u] ∧ bud.okConst vNameQuotInd [u])
+    (hOkNatRec : ∀ uE,
+      (bud.okDefEq (vNatDecl.mkIotaDefEq 0 0 (vNatDecl.types[0]'(by decide))
+          ((vNatDecl.types[0]'(by decide)).ctors[0]'(by decide))) [uE] ∨
+        bud.okDefEq (vNatDecl.mkIotaDefEq 0 1 (vNatDecl.types[0]'(by decide))
+          ((vNatDecl.types[0]'(by decide)).ctors[1]'(by decide))) [uE]) →
+      InBound (uE + 1) ∧ bud.okConst vNameNat.mkRec [uE]) :
+    DefEqsLamInvCastB InBound bud envNat (fun _ _ _ _ _ _ => False) := by
+  obtain ⟨_, hEqAll, hNatIota, hNatAll⟩ := vEq_vNat_allDefEqs_wt
+  obtain ⟨hEq, _, _, hQ, hQM, hQL, hQI, _, _, _, _⟩ := envNat_consts_lookup_wt
+  have hLeQNat : envQuot.LE envNat := VInductDecl.le_addInduct vNatDecl_wf
+  have hQi : QuotInitialized envNat :=
+    ⟨hQ, hQM, hQL, hQI, hLeQNat.2 _ (Or.inr List.mem_cons_self),
+      hLeQNat.2 _ (Or.inr (List.mem_cons_of_mem _ List.mem_cons_self))⟩
+  have hImax : ∀ {a b : Nat}, InBound a → InBound b →
+      InBound (if b = 0 then 0 else Nat.max a b) :=
+    fun {a b} ha hb => by
+      split
+      · exact hIB.1
+      · unfold Nat.max
+        by_cases h : a ≤ b
+        · rwa [Nat.max_eq_right h]
+        · rwa [Nat.max_eq_left (by omega)]
+  intro df us hdf hlen hok
+  rw [show envNat = vNatDecl.addInduct envQuot from rfl, addInduct_defeqs_iff] at hdf
+  rcases hdf with hQ' | hNat'
+  · simp only [envQuot, VEnv.addQuot, VEnv.addDefEqList, VEnv.addConstRaw, List.mem_cons,
+      List.not_mem_nil, or_false] at hQ'
+    rcases hQ' with hEq' | rfl | rfl
+    · rw [show envEq = vEqDecl.addInduct VEnv.empty from rfl, addInduct_defeqs_iff] at hEq'
+      rcases hEq' with hE | hEqDF
+      · exact False.elim hE
+      · rw [hEqAll] at hEqDF
+        simp only [List.mem_append, List.mem_singleton, Option.mem_toList] at hEqDF
+        rcases hEqDF with rfl | hK
+        · have huv2 : (vEqDecl.mkIotaDefEq 0 0 (vEqDecl.types[0]'(by decide))
+              ((vEqDecl.types[0]'(by decide)).ctors[0]'(by decide))).uvars = 2 := rfl
+          rw [huv2] at hlen
+          match us, hlen with
+          | [uE, u], _ =>
+            obtain ⟨hBu1, hBuE1, hCEq, hCEqR, hCEqRec⟩ := hOkEq uE u (Or.inl hok)
+            obtain ⟨hA, hBL, hBR, _, _⟩ :=
+              envNat_defEqsLamInv_eq_wp hIB (v := fun i => [uE, u].getD i 0) rfl rfl
+                hBu1 hBuE1 hCEq hCEqR hCEqRec
+            refine ⟨fun A b h => ?_, fun A b h => ?_⟩
+            · change VExpr.lam _ _ = VExpr.lam A b at h
+              injection h with h1 h2; subst h1; subst h2
+              exact ⟨.succ (.param 1), _, by simpa [VLevel.eval] using hBu1, hA, hBL⟩
+            · change VExpr.lam _ _ = VExpr.lam A b at h
+              injection h with h1 h2; subst h1; subst h2
+              exact ⟨.succ (.param 1), _, by simpa [VLevel.eval] using hBu1, hA, hBR⟩
+        · have hK' := hK
+          simp only [VInductDecl.kDefEq?, vEqDecl, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+            Option.some.injEq] at hK'
+          have huv2 : df.uvars = 2 := by rw [← hK']; rfl
+          rw [huv2] at hlen
+          match us, hlen with
+          | [uE, u], _ =>
+            obtain ⟨hBu1, hBuE1, hCEq, hCEqR, hCEqRec⟩ := hOkEq uE u (Or.inr ⟨df, hK, hok⟩)
+            obtain ⟨hA, _, _, hKL, hKR⟩ :=
+              envNat_defEqsLamInv_eq_wp hIB (v := fun i => [uE, u].getD i 0) rfl rfl
+                hBu1 hBuE1 hCEq hCEqR hCEqRec
+            subst hK'
+            refine ⟨fun A b h => ?_, fun A b h => ?_⟩
+            · change VExpr.lam _ _ = VExpr.lam A b at h
+              injection h with h1 h2; subst h1; subst h2
+              exact ⟨.succ (.param 1), _, by simpa [VLevel.eval] using hBu1, hA, hKL⟩
+            · change VExpr.lam _ _ = VExpr.lam A b at h
+              injection h with h1 h2; subst h1; subst h2
+              exact ⟨.succ (.param 1), _, by simpa [VLevel.eval] using hBu1, hA, hKR⟩
+    · match us, hlen with
+      | [u, w], _ =>
+        obtain ⟨hBu1, hBw1, hCEq, hCQMk, hCQL⟩ := hOkQL u w hok
+        exact vQuotLiftDefEq_lam_inv hIB hQi hBu1 hBw1 hCEq hCQMk hCQL hEq
+    · match us, hlen with
+      | [u], _ =>
+        obtain ⟨hBu1, hCQ, hCQMk, hCQI⟩ := hOkQI u hok
+        exact vQuotIndDefEq_lam_inv hIB hQi hBu1 hCQ hCQMk hCQI
+  · rw [hNatAll, hNatIota] at hNat'
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hNat'
+    rcases hNat' with rfl | rfl
+    · have huv1 : (vNatDecl.mkIotaDefEq 0 0 (vNatDecl.types[0]'(by decide))
+          ((vNatDecl.types[0]'(by decide)).ctors[0]'(by decide))).uvars = 1 := rfl
+      rw [huv1] at hlen
+      match us, hlen with
+      | [uE], _ =>
+        obtain ⟨hBuE1, hCRec⟩ := hOkNatRec uE (Or.inl hok)
+        obtain ⟨hA, h0L, h0R, _, _⟩ :=
+          envNat_defEqsLamInv_nat_wp hIB hOkNat (v := fun i => [uE].getD i 0) rfl hBuE1 hCRec
+        have hBm : InBound (VLevel.eval (fun i => [uE].getD i 0)
+            (.imax (.succ .zero) (.succ (.param 0)))) := by
+          simpa [VLevel.eval] using hImax hIB.2.1 hBuE1
+        have hLhs0 : (vNatDecl.mkIotaDefEq 0 0 (vNatDecl.types[0]'(by decide))
+            ((vNatDecl.types[0]'(by decide)).ctors[0]'(by decide))).lhs =
+            .lam (.forallE (.const vNameNat []) (.sort (.param 0)))
+              (.lam (.app (.bvar 0) (.const vNameNatZero []))
+                (.lam (.forallE (.const vNameNat []) (.forallE (.app (.bvar 2) (.bvar 0))
+                    (.app (.bvar 3) (.app (.const vNameNatSucc []) (.bvar 1)))))
+                  (VExpr.apps (.const vNameNat.mkRec [.param 0])
+                    [.bvar 2, .bvar 1, .bvar 0, .const vNameNatZero []]))) := by
+          simp [vNatDecl, VInductDecl.mkIotaDefEq, VInductDecl.recUvars, VInductDecl.mkRecCall,
+            VInductDecl.elimLevel, VInductDecl.motiveTele, VInductDecl.motiveBase,
+            VInductDecl.minorTele, VInductDecl.allCtors, VInductDecl.allCtors.go,
+            VInductDecl.minorBase, VInductDecl.recFieldsOf, VInductDecl.recFieldsOf.go,
+            VInductDecl.hasIndOcc, VInductDecl.parseRecField, VInductDecl.parseRecFieldAux,
+            VInductDecl.parseValidIndApp, VInductDecl.findIndIdx, VInductDecl.findIndIdx.go,
+            VInductDecl.indNames, VInductDecl.shiftRec, VInductDecl.indLvlsInRec,
+            VInductDecl.indLvls, VInductDecl.numParams, VInductDecl.ihBase, VExpr.hasConst,
+            VExpr.getAppFn, VExpr.getAppArgs, VExpr.getAppArgsAcc, VExpr.foralls, VExpr.lams,
+            VExpr.apps, VExpr.bvars, VExpr.liftN, VExpr.instL, VLevel.params]
+        have hRhs0 : (vNatDecl.mkIotaDefEq 0 0 (vNatDecl.types[0]'(by decide))
+            ((vNatDecl.types[0]'(by decide)).ctors[0]'(by decide))).rhs =
+            .lam (.forallE (.const vNameNat []) (.sort (.param 0)))
+              (.lam (.app (.bvar 0) (.const vNameNatZero []))
+                (.lam (.forallE (.const vNameNat []) (.forallE (.app (.bvar 2) (.bvar 0))
+                    (.app (.bvar 3) (.app (.const vNameNatSucc []) (.bvar 1)))))
+                  (.bvar 1))) := by
+          simp [vNatDecl, VInductDecl.mkIotaDefEq, VInductDecl.recUvars, VInductDecl.mkRecCall,
+            VInductDecl.elimLevel, VInductDecl.motiveTele, VInductDecl.motiveBase,
+            VInductDecl.minorTele, VInductDecl.allCtors, VInductDecl.allCtors.go,
+            VInductDecl.minorBase, VInductDecl.recFieldsOf, VInductDecl.recFieldsOf.go,
+            VInductDecl.hasIndOcc, VInductDecl.parseRecField, VInductDecl.parseRecFieldAux,
+            VInductDecl.parseValidIndApp, VInductDecl.findIndIdx, VInductDecl.findIndIdx.go,
+            VInductDecl.indNames, VInductDecl.shiftRec, VInductDecl.indLvlsInRec,
+            VInductDecl.indLvls, VInductDecl.numParams, VInductDecl.ihBase, VExpr.hasConst,
+            VExpr.getAppFn, VExpr.getAppArgs, VExpr.getAppArgsAcc, VExpr.foralls, VExpr.lams,
+            VExpr.apps, VExpr.bvars, VExpr.liftN, VExpr.instL, VLevel.params]
+        refine ⟨fun A b h => ?_, fun A b h => ?_⟩
+        · rw [hLhs0] at h; injection h with h1 h2; subst h1; subst h2
+          exact ⟨.imax (.succ .zero) (.succ (.param 0)), _, hBm, hA, h0L⟩
+        · rw [hRhs0] at h; injection h with h1 h2; subst h1; subst h2
+          exact ⟨.imax (.succ .zero) (.succ (.param 0)), _, hBm, hA, h0R⟩
+    · have huv1 : (vNatDecl.mkIotaDefEq 0 1 (vNatDecl.types[0]'(by decide))
+          ((vNatDecl.types[0]'(by decide)).ctors[1]'(by decide))).uvars = 1 := rfl
+      rw [huv1] at hlen
+      match us, hlen with
+      | [uE], _ =>
+        obtain ⟨hBuE1, hCRec⟩ := hOkNatRec uE (Or.inr hok)
+        obtain ⟨hA, _, _, h1L, h1R⟩ :=
+          envNat_defEqsLamInv_nat_wp hIB hOkNat (v := fun i => [uE].getD i 0) rfl hBuE1 hCRec
+        have hBm : InBound (VLevel.eval (fun i => [uE].getD i 0)
+            (.imax (.succ .zero) (.succ (.param 0)))) := by
+          simpa [VLevel.eval] using hImax hIB.2.1 hBuE1
+        have hLhs1 : (vNatDecl.mkIotaDefEq 0 1 (vNatDecl.types[0]'(by decide))
+            ((vNatDecl.types[0]'(by decide)).ctors[1]'(by decide))).lhs =
+            .lam (.forallE (.const vNameNat []) (.sort (.param 0)))
+              (.lam (.app (.bvar 0) (.const vNameNatZero []))
+                (.lam (.forallE (.const vNameNat []) (.forallE (.app (.bvar 2) (.bvar 0))
+                    (.app (.bvar 3) (.app (.const vNameNatSucc []) (.bvar 1)))))
+                  (.lam (.const vNameNat [])
+                    (VExpr.apps (.const vNameNat.mkRec [.param 0])
+                      [.bvar 3, .bvar 2, .bvar 1, .app (.const vNameNatSucc []) (.bvar 0)])))) := by
+          simp [vNatDecl, VInductDecl.mkIotaDefEq, VInductDecl.recUvars, VInductDecl.mkRecCall,
+            VInductDecl.elimLevel, VInductDecl.motiveTele, VInductDecl.motiveBase,
+            VInductDecl.minorTele, VInductDecl.allCtors, VInductDecl.allCtors.go,
+            VInductDecl.minorBase, VInductDecl.recFieldsOf, VInductDecl.recFieldsOf.go,
+            VInductDecl.hasIndOcc, VInductDecl.parseRecField, VInductDecl.parseRecFieldAux,
+            VInductDecl.parseValidIndApp, VInductDecl.findIndIdx, VInductDecl.findIndIdx.go,
+            VInductDecl.indNames, VInductDecl.shiftRec, VInductDecl.indLvlsInRec,
+            VInductDecl.indLvls, VInductDecl.numParams, VInductDecl.ihBase, VExpr.hasConst,
+            VExpr.getAppFn, VExpr.getAppArgs, VExpr.getAppArgsAcc, VExpr.foralls, VExpr.lams,
+            VExpr.apps, VExpr.bvars, VExpr.liftN, VExpr.instL, VLevel.params]
+        have hRhs1 : (vNatDecl.mkIotaDefEq 0 1 (vNatDecl.types[0]'(by decide))
+            ((vNatDecl.types[0]'(by decide)).ctors[1]'(by decide))).rhs =
+            .lam (.forallE (.const vNameNat []) (.sort (.param 0)))
+              (.lam (.app (.bvar 0) (.const vNameNatZero []))
+                (.lam (.forallE (.const vNameNat []) (.forallE (.app (.bvar 2) (.bvar 0))
+                    (.app (.bvar 3) (.app (.const vNameNatSucc []) (.bvar 1)))))
+                  (.lam (.const vNameNat [])
+                    (.app (.app (.bvar 1) (.bvar 0))
+                      (VExpr.apps (.const vNameNat.mkRec [.param 0])
+                        [.bvar 3, .bvar 2, .bvar 1, .bvar 0]))))) := by
+          simp [vNatDecl, VInductDecl.mkIotaDefEq, VInductDecl.recUvars, VInductDecl.mkRecCall,
+            VInductDecl.elimLevel, VInductDecl.motiveTele, VInductDecl.motiveBase,
+            VInductDecl.minorTele, VInductDecl.allCtors, VInductDecl.allCtors.go,
+            VInductDecl.minorBase, VInductDecl.recFieldsOf, VInductDecl.recFieldsOf.go,
+            VInductDecl.hasIndOcc, VInductDecl.parseRecField, VInductDecl.parseRecFieldAux,
+            VInductDecl.parseValidIndApp, VInductDecl.findIndIdx, VInductDecl.findIndIdx.go,
+            VInductDecl.indNames, VInductDecl.shiftRec, VInductDecl.indLvlsInRec,
+            VInductDecl.indLvls, VInductDecl.numParams, VInductDecl.ihBase, VExpr.hasConst,
+            VExpr.getAppFn, VExpr.getAppArgs, VExpr.getAppArgsAcc, VExpr.foralls, VExpr.lams,
+            VExpr.apps, VExpr.bvars, VExpr.liftN, VExpr.instL, VLevel.params]
+        refine ⟨fun A b h => ?_, fun A b h => ?_⟩
+        · rw [hLhs1] at h; injection h with h1 h2; subst h1; subst h2
+          exact ⟨.imax (.succ .zero) (.succ (.param 0)), _, hBm, hA, h1L⟩
+        · rw [hRhs1] at h; injection h with h1 h2; subst h1; subst h2
+          exact ⟨.imax (.succ .zero) (.succ (.param 0)), _, hBm, hA, h1R⟩
+
+private theorem envNat_wf7_and_sub_wp :
+    WFStd3CastB (fun k => k ≤ 7) budNat7 budNat7 envNat (fun _ _ _ _ _ _ => False) ∧
+    (∀ c us, budNat7.okConst c us → budNat8.okConst c us) ∧
+    (∀ df us, budNat7.okDefEq df us → budNat8.okDefEq df us) := by
+  obtain ⟨hEqHooks, hNatHooks, hEqOC, hQOC, hNatOC⟩ := envNat_hooks_oc_wp
+  have hEqWFB7 : InductWFB (fun k => k ≤ 7) VBudget.empty VEnv.empty vEqDecl okLe5 := by
+    refine ⟨vEqDecl_wf, fun us hlen hok => ?_⟩
+    match us, hlen with
+    | [u], _ =>
+      have hu : u ≤ 5 := hok u List.mem_cons_self
+      refine ⟨by simp [vEqDecl, VLevel.eval], ?_, ?_, ?_⟩
+      · exact .cons (by simp [VLevel.eval]; omega)
+          (.sortDF Nat.zero_lt_one Nat.zero_lt_one (fun _ => rfl) (by simp [VLevel.eval]; omega))
+          (.cons (by simp [VLevel.eval]; omega) (.bvar .zero) .nil)
+      · intro it hit; simp only [vEqDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+        subst hit; exact .cons (by simp [VLevel.eval]; omega) (.bvar (.succ .zero)) .nil
+      · intro it hit c hc
+        simp only [vEqDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc
+        exact ⟨.nil, .cons (.bvar .zero) .nil⟩
+  have hNatWFB7 : InductWFB (fun k => k ≤ 7) budQuot7 envQuot vNatDecl (fun _ => True) := by
+    refine ⟨vNatDecl_wf, fun us hlen _ => ?_⟩
+    have hnil := List.eq_nil_of_length_eq_zero hlen; subst hnil
+    refine ⟨by simp [vNatDecl, VLevel.eval], .nil, fun it hit => by
+      simp only [vNatDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit; exact .nil,
+      fun it hit c hc => ?_⟩
+    simp only [vNatDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl
+    · exact ⟨.nil, .nil⟩
+    · refine ⟨.cons trivial (Or.inl fun _ => Nat.le_refl _) (by simp [VLevel.eval]) ?_ ?_ .nil,
+        .nil⟩
+      · have hNatLk : (vNatDecl.addIndTypes envQuot).constants vNameNat =
+            some ⟨0, .sort (.succ .zero)⟩ := by
+          simpa [vNatDecl, VInductDecl.indTypeExpr, VExpr.foralls] using
+            addIndTypes_lookup_getElem (d := 0) vNatDecl_wf (by simp [vNatDecl])
+        exact .constDF hNatLk rfl rfl (fun _ h => nomatch h) (fun _ h => nomatch h) .nil
+          (by simp [addIndTypesBudget, VInductDecl.indNames, vNatDecl])
+      · right; simp [VInductDecl.parseRecField, VInductDecl.parseRecFieldAux,
+          VInductDecl.parseValidIndApp, VInductDecl.findIndIdx, VInductDecl.findIndIdx.go,
+          VInductDecl.indLvls, VInductDecl.numParams, VLevel.params, VExpr.getAppFn,
+          VExpr.getAppArgs, VExpr.getAppArgsAcc, VExpr.bvars, vNatDecl]
+  have h1 : WFStd3BOneCtor (fun k => k ≤ 7) budEq7 envEq (fun _ _ _ _ _ _ => False) := by
+    rw [← hEqOC]; exact .decl .empty (.induct hEqWFB7 hEqHooks)
+  have h2 : WFStd3BOneCtor (fun k => k ≤ 7) budQuot7 envQuot (fun _ _ _ _ _ _ => False) := by
+    rw [← hQOC]; exact .decl h1 (.quot nv_quot_precond
+      (fun c us h1 h2 h3 h4 hok => by simp [budQuot7, h1, h2, h3, h4] at hok; exact hok)
+      (fun df us h1 h2 hok => by simp [budQuot7, h1, h2] at hok; exact hok)
+      (fun u h => by rcases h with h | h | h | h <;> simp [budQuot7, okLe5] at h <;> omega)
+      (fun u w h => by
+        rcases h with h | h
+        · have hne1 : vNameQuotLift ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Quot" "lift" "Quot"
+          have hne2 : vNameQuotLift ≠ vNameQuotMk := VName.mkStr2_ne_of_snd_ne (by decide)
+          have hne3 : vNameQuotLift ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
+          simp [budQuot7, okLe5, hne1, hne2, hne3] at h; exact ⟨by omega, by omega⟩
+        · simp [budQuot7, okLe5] at h; exact ⟨by omega, by omega⟩))
+  have hwf7 : WFStd3CastB (fun k => k ≤ 7) budNat7 budNat7 envNat (fun _ _ _ _ _ _ => False) := by
+    have h3 : WFStd3BOneCtor (fun k => k ≤ 7) budNat7 envNat (fun _ _ _ _ _ _ => False) := by
+      rw [← hNatOC]; exact .decl h2 (.induct hNatWFB7 hNatHooks)
+    exact wfStd3BOneCtor_to_wfStd3CastB h3
+  have hLe56 : ∀ us, okLe5 us → okLe6 us := fun us h u hu => Nat.le_trans (h u hu) (by decide)
+  refine ⟨hwf7, fun c us h => ?_, fun df us h => ?_⟩
+  · dsimp only [budNat7, budNat8, addInductBudget] at h ⊢
+    split at h <;> rename_i h1
+    · rw [ite_eq_left h1]; exact h
+    · rw [ite_eq_right h1]; split at h <;> rename_i h2
+      · rw [ite_eq_left h2]; exact ⟨h.1, Nat.le_trans h.2 (by decide)⟩
+      · rw [ite_eq_right h2]; dsimp only [budQuot7, budQuot8] at h ⊢
+        split at h <;> rename_i h3
+        · rw [ite_eq_left h3]; exact hLe56 us h
+        · rw [ite_eq_right h3]; split at h <;> rename_i h4
+          · rw [ite_eq_left h4]; exact hLe56 us h
+          · rw [ite_eq_right h4]; dsimp only [budEq7, budEq8, addInductBudget] at h ⊢
+            split at h <;> rename_i h5
+            · rw [ite_eq_left h5]; exact hLe56 us h
+            · rw [ite_eq_right h5]; split at h <;> rename_i h6
+              · rw [ite_eq_left h6]; exact ⟨hLe56 _ h.1, Nat.le_trans h.2 (by decide)⟩
+              · rw [ite_eq_right h6]; exact h
+  · dsimp only [budNat7, budNat8, addInductBudget] at h ⊢
+    split at h <;> rename_i h1
+    · rw [ite_eq_left h1]; exact ⟨h.1, Nat.le_trans h.2 (by decide)⟩
+    · rw [ite_eq_right h1]; split at h <;> rename_i h2
+      · rw [ite_eq_left h2]; exact h
+      · rw [ite_eq_right h2]; dsimp only [budQuot7, budQuot8] at h ⊢
+        split at h <;> rename_i h3
+        · rw [ite_eq_left h3]; exact hLe56 us h
+        · rw [ite_eq_right h3]; dsimp only [budEq7, budEq8, addInductBudget] at h ⊢
+          split at h <;> rename_i h4
+          · rw [ite_eq_left h4]; exact ⟨hLe56 _ h.1, Nat.le_trans h.2 (by decide)⟩
+          · rw [ite_eq_right h4]; split at h <;> rename_i h5
+            · rw [ite_eq_left h5]; exact hLe56 us h
+            · rw [ite_eq_right h5]; exact h
+
+/-- **Zero-Hypothesis Headroom-Guarded `Sort 0..8` `DefEqsLamInvCastB` & `lam_inv` Witness
+(`nv_natEqQuot_headroom7_lamInv_zero_hyp`):**
+Contrasting with `obstruct_lamInv_natRec_sort8` on `budNat8`, the headroom-guarded sub-budget
+`budNat7` (`u ≤ 5`, `uElim ≤ 7`) satisfies:
+1. `WFStd3CastB (fun k => k ≤ 7) budNat7 budNat7 envNat (fun _ _ _ _ _ _ => False)`
+   (**0** `OmegaInaccessible`!),
+2. `budNat7 ≤ budNat8` (preserving `Sort 0..8` bounded consistency),
+3. **`DefEqsLamInvCastB (fun k => k ≤ 8) budNat7 envNat (fun _ _ _ _ _ _ => False)`** AND
+   **0-hyp `lam_inv` at `Sort 0..8`** across ALL 19 rules of `IsDefEqCastB` (including
+   `Nat.rec.{0..7}` and `Eq.rec.{0..7, 0..5}`!)! -/
+theorem nv_natEqQuot_headroom7_lamInv_zero_hyp :
+    WFStd3CastB (fun k => k ≤ 7) budNat7 budNat7 envNat (fun _ _ _ _ _ _ => False) ∧
+    (∀ c us, budNat7.okConst c us → budNat8.okConst c us) ∧
+    (∀ df us, budNat7.okDefEq df us → budNat8.okDefEq df us) ∧
+    DefEqsLamInvCastB (fun k => k ≤ 8) budNat7 envNat (fun _ _ _ _ _ _ => False) ∧
+    (∀ {U v Γ A b T},
+      HasTypeCastB (fun k => k ≤ 8) budNat7 envNat (fun _ _ _ _ _ _ => False) U v Γ (.lam A b) T →
+      ∃ uA B, uA.eval v ≤ 8 ∧
+        HasTypeCastB (fun k => k ≤ 8) budNat7 envNat (fun _ _ _ _ _ _ => False) U v Γ A (.sort uA) ∧
+        HasTypeCastB (fun k => k ≤ 8) budNat7 envNat (fun _ _ _ _ _ _ => False)
+          U v (A :: Γ) b B) := by
+  obtain ⟨hwf7, hSubC, hSubD⟩ := envNat_wf7_and_sub_wp
+  have hNotNat7 : ∀ c us, (vNameRoot c = some "Quot".toUTF8.toList ∨
+      vNameRoot c = some "Eq".toUTF8.toList) → (budNat7.okConst c us ↔ budQuot7.okConst c us) := by
+    intro c us hr
+    have hnm : c ∉ vNatDecl.allDeclaredNames := fun hm => by
+      have hNatR : ∀ nm ∈ vNatDecl.allDeclaredNames, vNameRoot nm = some "Nat".toUTF8.toList := by
+        intro nm hnm; simp only [VInductDecl.allDeclaredNames, vNatDecl, List.map_cons,
+          List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append,
+          List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hnm
+        rcases hnm with rfl | rfl | rfl | rfl <;> rfl
+      have h1 := hNatR c hm; rcases hr with h | h <;> rw [h] at h1 <;> injection h1 with hs
+      · exact (by decide : "Quot" ≠ "Nat") (String.toUTF8_toList_inj hs)
+      · exact (by decide : "Eq" ≠ "Nat") (String.toUTF8_toList_inj hs)
+    have h1 : vNatDecl.indNames.contains c = false := by
+      cases h : vNatDecl.indNames.contains c with
+      | false => rfl
+      | true =>
+        exact False.elim
+          (hnm (List.mem_append_left _ (List.mem_append_left _ (List.elem_iff.mp h))))
+    have h2 : (vNatDecl.types.flatMap fun it => it.ctors.map VInductCtor.name).contains c =
+        false := by
+      cases h : (vNatDecl.types.flatMap fun it => it.ctors.map VInductCtor.name).contains c with
+      | false => rfl
+      | true =>
+        exact False.elim
+          (hnm (List.mem_append_left _ (List.mem_append_right _ (List.elem_iff.mp h))))
+    have h3 : (vNatDecl.types.map fun it => it.name.mkRec).contains c = false := by
+      cases h : (vNatDecl.types.map fun it => it.name.mkRec).contains c with
+      | false => rfl
+      | true => exact False.elim (hnm (List.mem_append_right _ (List.elem_iff.mp h)))
+    dsimp only [budNat7, addInductBudget]; rw [h1, h2, h3]; simp
+  have hDfNotNat7 : ∀ df us, df ∉ vNatDecl.iotaDefEqs →
+      (budNat7.okDefEq df us ↔ budQuot7.okDefEq df us) := fun df us hni => by
+    have hEqAll : vNatDecl.kDefEq?.toList = [] ∧ vNatDecl.structEtaDefEq?.toList = [] ∧
+        vNatDecl.projRedDefEqs = [] ∧ vNatDecl.unitEqDefEq?.toList = [] := by
+      simp [VInductDecl.kDefEq?, VInductDecl.structEtaDefEq?, VInductDecl.isNonRecStruct,
+        VInductDecl.projRedDefEqs, VInductDecl.unitEqDefEq?, VInductDecl.isUnitStruct, vNatDecl]
+    dsimp only [budNat7, addInductBudget]
+    rw [hEqAll.1, hEqAll.2.1, hEqAll.2.2.1, hEqAll.2.2.2]; simp [hni]
+  have hEqIota := vEq_vNat_allDefEqs_wt.1
+  have hNatIota := vEq_vNat_allDefEqs_wt.2.2.1
+  have hDefLam7 : DefEqsLamInvCastB (fun k => k ≤ 8) budNat7 envNat (fun _ _ _ _ _ _ => False) :=
+    envNat_defEqsLamInv_of_headroom_wp inBoundWf_le8
+      ⟨by simp [budNat7, addInductBudget, VInductDecl.indNames, vNatDecl],
+       by simp [budNat7, addInductBudget, VInductDecl.indNames, vNatDecl],
+       by simp [budNat7, addInductBudget, VInductDecl.indNames, vNatDecl]⟩
+      (fun uE u h => by
+        have hOkE : okLe5 [u] ∧ uE ≤ 7 := by
+          rcases h with hI | ⟨dfK, hK, hOk⟩
+          · have hni : vEqDecl.mkIotaDefEq 0 0 (vEqDecl.types[0]'(by decide))
+                ((vEqDecl.types[0]'(by decide)).ctors[0]'(by decide)) ∉ vNatDecl.iotaDefEqs := by
+              intro hm; rw [hNatIota] at hm
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+              rcases hm with h1 | h1 <;> have h2 := congrArg VDefEq.uvars h1 <;>
+                (change 2 = 1 at h2; omega)
+            rw [hDfNotNat7 _ _ hni] at hI
+            have hneL : vEqDecl.mkIotaDefEq 0 0 (vEqDecl.types[0]'(by decide))
+                ((vEqDecl.types[0]'(by decide)).ctors[0]'(by decide)) ≠ vQuotLiftDefEq := fun h1 =>
+              by have h2 := congrArg (fun d => lamDepthWt d.lhs) h1; change 4 = 6 at h2; omega
+            have hneI : vEqDecl.mkIotaDefEq 0 0 (vEqDecl.types[0]'(by decide))
+                ((vEqDecl.types[0]'(by decide)).ctors[0]'(by decide)) ≠ vQuotIndDefEq := fun h1 =>
+              by have h2 := congrArg VDefEq.uvars h1; change 2 = 1 at h2; omega
+            dsimp only [budQuot7] at hI
+            rw [ite_eq_right (by rintro (h1 | h1); exact hneL h1; exact hneI h1)] at hI
+            dsimp only [budEq7, addInductBudget] at hI
+            rw [ite_eq_left (Or.inl (by rw [hEqIota]; exact List.mem_cons_self))] at hI
+            simpa [usIndOfRec, elimUnivOfRec, vEqDecl] using hI
+          · have hK' := hK
+            simp only [VInductDecl.kDefEq?, vEqDecl, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+              Option.some.injEq] at hK'
+            have hni : dfK ∉ vNatDecl.iotaDefEqs := by
+              intro hm; rw [hNatIota] at hm
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+              rcases hm with h1 | h1 <;> have h2 := congrArg VDefEq.uvars h1 <;>
+                rw [← hK'] at h2 <;> (change 2 = 1 at h2; omega)
+            rw [hDfNotNat7 _ _ hni] at hOk
+            have hneL : dfK ≠ vQuotLiftDefEq := fun h1 => by
+              have h2 := congrArg (fun d => lamDepthWt d.lhs) h1
+              rw [← hK'] at h2; change 5 = 6 at h2; omega
+            have hneI : dfK ≠ vQuotIndDefEq := fun h1 => by
+              have h2 := congrArg VDefEq.uvars h1
+              rw [← hK'] at h2; change 2 = 1 at h2; omega
+            dsimp only [budQuot7] at hOk
+            rw [ite_eq_right (by rintro (h1 | h1); exact hneL h1; exact hneI h1)] at hOk
+            dsimp only [budEq7, addInductBudget] at hOk
+            rw [ite_eq_left (Or.inr (by simp [hK]))] at hOk
+            simpa [usIndOfRec, elimUnivOfRec, vEqDecl] using hOk
+        have hu5 : u ≤ 5 := hOkE.1 u List.mem_cons_self
+        have hneQ1 : vNameEq ≠ vNameQuot := VName.mkStr1_ne_of_ne (by decide)
+        have hneQ2 : vNameEq ≠ vNameQuotMk := VName.mkStr1_ne_mkStr2 "Eq" "Quot" "mk"
+        have hneQ3 : vNameEq ≠ vNameQuotInd := VName.mkStr1_ne_mkStr2 "Eq" "Quot" "ind"
+        have hneQ4 : vNameEq ≠ vNameQuotLift := VName.mkStr1_ne_mkStr2 "Eq" "Quot" "lift"
+        have hneR1 : vNameEqRefl ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Eq" "refl" "Quot"
+        have hneR2 : vNameEqRefl ≠ vNameQuotMk := VName.mkStr2_ne_of_fst_ne (by decide)
+        have hneR3 : vNameEqRefl ≠ vNameQuotInd := VName.mkStr2_ne_of_fst_ne (by decide)
+        have hneR4 : vNameEqRefl ≠ vNameQuotLift := VName.mkStr2_ne_of_fst_ne (by decide)
+        have hneRc0 : vNameEq.mkRec ≠ vNameEq := VName.mkStr2_ne_mkStr1 "Eq" "rec" "Eq"
+        have hneRc1 : vNameEq.mkRec ≠ vNameEqRefl := VName.mkStr2_ne_of_snd_ne (by decide)
+        have hneRc2 : vNameEq.mkRec ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Eq" "rec" "Quot"
+        have hneRc3 : vNameEq.mkRec ≠ vNameQuotMk := VName.mkStr2_ne_of_fst_ne (by decide)
+        have hneRc4 : vNameEq.mkRec ≠ vNameQuotInd := VName.mkStr2_ne_of_fst_ne (by decide)
+        have hneRc5 : vNameEq.mkRec ≠ vNameQuotLift := VName.mkStr2_ne_of_fst_ne (by decide)
+        refine ⟨by omega, by omega, ?_, ?_, ?_⟩
+        · rw [hNotNat7 vNameEq [u] (Or.inr rfl)]
+          simp [budQuot7, hneQ1, hneQ2, hneQ3, hneQ4, budEq7, addInductBudget,
+            VInductDecl.indNames, vEqDecl, hOkE.1]
+        · rw [hNotNat7 vNameEqRefl [u] (Or.inr rfl)]
+          simp [budQuot7, hneR1, hneR2, hneR3, hneR4, budEq7, addInductBudget,
+            VInductDecl.indNames, vEqDecl, hOkE.1]
+        · rw [hNotNat7 vNameEq.mkRec [uE, u] (Or.inr rfl)]
+          simp [budQuot7, hneRc2, hneRc3, hneRc4, hneRc5, budEq7, addInductBudget,
+            VInductDecl.indNames, vEqDecl, hneRc0, hneRc1, usIndOfRec, elimUnivOfRec,
+            hOkE.1, hOkE.2])
+      (fun u w h => by
+        have hni : vQuotLiftDefEq ∉ vNatDecl.iotaDefEqs := fun hm => by
+          rw [hNatIota] at hm; simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+          rcases hm with h1 | h1 <;> have h2 := congrArg VDefEq.uvars h1 <;>
+            (change 2 = 1 at h2; omega)
+        rw [hDfNotNat7 _ _ hni] at h; simp only [budQuot7, true_or, ↓reduceIte] at h
+        have hu5 : u ≤ 5 := h u List.mem_cons_self
+        have hw5 : w ≤ 5 := h w (List.mem_cons_of_mem _ List.mem_cons_self)
+        have hneQ1 : vNameEq ≠ vNameQuot := VName.mkStr1_ne_of_ne (by decide)
+        have hneQ2 : vNameEq ≠ vNameQuotMk := VName.mkStr1_ne_mkStr2 "Eq" "Quot" "mk"
+        have hneQ3 : vNameEq ≠ vNameQuotInd := VName.mkStr1_ne_mkStr2 "Eq" "Quot" "ind"
+        have hneQ4 : vNameEq ≠ vNameQuotLift := VName.mkStr1_ne_mkStr2 "Eq" "Quot" "lift"
+        refine ⟨by omega, by omega, ?_, ?_, ?_⟩
+        · rw [hNotNat7 vNameEq [w] (Or.inr rfl)]
+          simp [budQuot7, hneQ1, hneQ2, hneQ3, hneQ4, budEq7, addInductBudget,
+            VInductDecl.indNames, vEqDecl, okLe5, hw5]
+        · rw [hNotNat7 vNameQuotMk [u] (Or.inl rfl)]; simp [budQuot7, okLe5, hu5]
+        · rw [hNotNat7 vNameQuotLift [u, w] (Or.inl rfl)]
+          have hne1 : vNameQuotLift ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Quot" "lift" "Quot"
+          have hne2 : vNameQuotLift ≠ vNameQuotMk := VName.mkStr2_ne_of_snd_ne (by decide)
+          have hne3 : vNameQuotLift ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
+          simp [budQuot7, hne1, hne2, hne3, okLe5, hu5, hw5])
+      (fun u h => by
+        have hni : vQuotIndDefEq ∉ vNatDecl.iotaDefEqs := fun hm => by
+          rw [hNatIota] at hm; simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+          rcases hm with h1 | h1 <;> have h2 := congrArg (fun d => lamDepthWt d.lhs) h1
+          · change 5 = 3 at h2; omega
+          · change 5 = 4 at h2; omega
+        rw [hDfNotNat7 _ _ hni] at h; simp only [budQuot7, or_true, ↓reduceIte] at h
+        have hu5 : u ≤ 5 := h u List.mem_cons_self
+        refine ⟨by omega, ?_, ?_, ?_⟩
+        · rw [hNotNat7 vNameQuot [u] (Or.inl rfl)]; simp [budQuot7, okLe5, hu5]
+        · rw [hNotNat7 vNameQuotMk [u] (Or.inl rfl)]; simp [budQuot7, okLe5, hu5]
+        · rw [hNotNat7 vNameQuotInd [u] (Or.inl rfl)]; simp [budQuot7, okLe5, hu5])
+      (fun uE h => by
+        have hOk7 : uE ≤ 7 := by
+          rcases h with h0 | h1
+          · dsimp only [budNat7, addInductBudget] at h0
+            rw [ite_eq_left (Or.inl (by rw [hNatIota]; exact List.mem_cons_self))] at h0
+            simpa [elimUnivOfRec, vNatDecl] using h0.2
+          · dsimp only [budNat7, addInductBudget] at h1
+            rw [ite_eq_left
+              (Or.inl (by rw [hNatIota]; exact List.mem_cons_of_mem _ List.mem_cons_self))] at h1
+            simpa [elimUnivOfRec, vNatDecl] using h1.2
+        refine ⟨by omega, ?_⟩
+        have hne1 : vNameNat.mkRec ≠ vNameNat := VName.mkStr2_ne_mkStr1 "Nat" "rec" "Nat"
+        have hne2 : vNameNat.mkRec ≠ vNameNatZero := VName.mkStr2_ne_of_snd_ne (by decide)
+        have hne3 : vNameNat.mkRec ≠ vNameNatSucc := VName.mkStr2_ne_of_snd_ne (by decide)
+        simp [budNat7, addInductBudget, VInductDecl.indNames, vNatDecl, hne1, hne2, hne3,
+          elimUnivOfRec, hOk7])
+  exact ⟨hwf7, hSubC, hSubD, hDefLam7,
+    fun h => isDefEqCastB_lam_inv hwf7.closed hDefLam7 (fun h' => nomatch h') h⟩
+
+/-- **Zero-Hypothesis Non-Vacuous Unbounded `16/16` `WhnfRecCicRulesCastB` Bridge Witness
+(`nv_natEqQuot_unbounded_whnfRec_bridge_zero_hyp`):**
+On concrete 11-constant `Cert.envNat` + `lkenvNatEqQuot` at `InBound := fun _ => True` and
+`VBudget.top` (where NO `Sort 8` ceiling exists!), jointly inhabits with **0 hypotheses**:
+1. `WFStd3CastB (fun _ => True) VBudget.top VBudget.top envNat (fun _ _ _ _ _ _ => False)`,
+2. `TrEnvCastB`, `TcCastMeta`, `BudQuotSynced`, `BudEtaSynced`, `ProjArityOk`, `LkEnvRecWf`,
+   `NatOpsEnvSoundCastB`,
+3. **`DefEqsLamInvCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False)`** AND
+   **0-hyp `lam_inv`** (proving `WhnfRecSpineMetaCastB.lam_inv` is genuinely inhabited — ZERO
+   `Sort 8` ceiling vacuity!),
+4. AND the complete **16/16** `WhnfRecCicRulesCastBLinked` + **verbatim** `WhnfRecCicRulesCastB`
+   bridge (via `whnfRecCicRulesCastBLinked_of_wfStd3CastB` + `whnfRecCicRulesCastB_of_linked`)! -/
+theorem nv_natEqQuot_unbounded_whnfRec_bridge_zero_hyp :
+    TrEnvCastB (fun _ => True) VBudget.top VBudget.top envNat (fun _ _ _ _ _ _ => False)
+      lkenvNatEqQuot ∧
+    TcCastMeta (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot ∧
+    DefEqsLamInvCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) ∧
+    (∀ {U v Γ A b T},
+      HasTypeCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) U v Γ
+        (.lam A b) T →
+      ∃ uA B,
+        HasTypeCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) U v Γ
+          A (.sort uA) ∧
+        HasTypeCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) U v
+          (A :: Γ) b B) ∧
+    LkEnvRecWf (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot ∧
+    NatOpsEnvSoundCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) ∧
+    (∀ v, WhnfRecSpineMetaCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False)
+        lkenvNatEqQuot v →
+      WhnfRecCicRulesCastBLinked (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False)
+        lkenvNatEqQuot v ∧
+      WhnfRecCicRulesCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False)
+        lkenvNatEqQuot v) := by
+  obtain ⟨hEqHooks, hNatHooks, hEqOC, hQOC, hNatOC⟩ := envNat_hooks_oc_wp
+  have hTopEq : ∀ (decl : VInductDecl),
+      addInductBudget (InBound := fun _ => True) VBudget.top decl (fun _ => True) = VBudget.top :=
+    fun decl => by
+      cases h : VBudget.top with
+      | mk oc od =>
+        simp only [VBudget.top] at h; injection h with hoc hod; subst hoc; subst hod
+        dsimp only [addInductBudget]
+        congr 1 <;> funext x y <;> apply propext <;> simp
+  have hEqWFBTop : InductWFB (fun _ => True) VBudget.top VEnv.empty vEqDecl (fun _ => True) := by
+    refine ⟨vEqDecl_wf, fun us hlen _ => ?_⟩
+    match us, hlen with
+    | [u], _ =>
+      refine ⟨trivial, ?_, ?_, ?_⟩
+      · exact .cons trivial (.sortDF Nat.zero_lt_one Nat.zero_lt_one (fun _ => rfl) trivial)
+          (.cons trivial (.bvar .zero) .nil)
+      · intro it hit; simp only [vEqDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+        subst hit; exact .cons trivial (.bvar (.succ .zero)) .nil
+      · intro it hit c hc
+        simp only [vEqDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc
+        exact ⟨.nil, .cons (.bvar .zero) .nil⟩
+  have hNatWFBTop : InductWFB (fun _ => True) VBudget.top envQuot vNatDecl (fun _ => True) := by
+    refine ⟨vNatDecl_wf, fun us hlen _ => ?_⟩
+    have hnil := List.eq_nil_of_length_eq_zero hlen; subst hnil
+    refine ⟨trivial, .nil, fun it hit => by
+      simp only [vNatDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit; exact .nil,
+      fun it hit c hc => ?_⟩
+    simp only [vNatDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl
+    · exact ⟨.nil, .nil⟩
+    · refine ⟨.cons trivial (Or.inl fun _ => Nat.le_refl _) trivial ?_ ?_ .nil, .nil⟩
+      · have hNatLk : (vNatDecl.addIndTypes envQuot).constants vNameNat =
+            some ⟨0, .sort (.succ .zero)⟩ := by
+          simpa [vNatDecl, VInductDecl.indTypeExpr, VExpr.foralls] using
+            addIndTypes_lookup_getElem (d := 0) vNatDecl_wf (by simp [vNatDecl])
+        exact .constDF hNatLk rfl rfl (fun _ h => nomatch h) (fun _ h => nomatch h) .nil
+          (by simp [addIndTypesBudget, VInductDecl.indNames, vNatDecl])
+      · right; simp [VInductDecl.parseRecField, VInductDecl.parseRecFieldAux,
+          VInductDecl.parseValidIndApp, VInductDecl.findIndIdx, VInductDecl.findIndIdx.go,
+          VInductDecl.indLvls, VInductDecl.numParams, VLevel.params, VExpr.getAppFn,
+          VExpr.getAppArgs, VExpr.getAppArgsAcc, VExpr.bvars, vNatDecl]
+  have hwfTop : WFStd3CastB (fun _ => True) VBudget.top VBudget.top envNat
+      (fun _ _ _ _ _ _ => False) := by
+    have h1 : WFStd3BOneCtor (fun _ => True) VBudget.top envEq (fun _ _ _ _ _ _ => False) := by
+      rw [← hEqOC, ← hTopEq vEqDecl]; exact .decl .empty (.induct hEqWFBTop hEqHooks)
+    have h2 : WFStd3BOneCtor (fun _ => True) VBudget.top envQuot (fun _ _ _ _ _ _ => False) := by
+      rw [← hQOC]; exact .decl h1 (.quot nv_quot_precond (fun _ _ _ _ _ _ _ => trivial)
+        (fun _ _ _ _ _ => trivial) (fun _ _ => trivial) (fun _ _ _ => ⟨trivial, trivial⟩))
+    have h3 : WFStd3BOneCtor (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) := by
+      rw [← hNatOC, ← hTopEq vNatDecl]; exact .decl h2 (.induct hNatWFBTop hNatHooks)
+    exact wfStd3BOneCtor_to_wfStd3CastB h3
+  have hTrTop : TrEnvCastB (fun _ => True) VBudget.top VBudget.top envNat
+      (fun _ _ _ _ _ _ => False) lkenvNatEqQuot :=
+    ⟨hwfTop, lkenvNatEqQuot_trEnvCastB_wt.consts_tr, lkenvNatEqQuot_trEnvCastB_wt.quot_tr,
+      lkenvNatEqQuot_trEnvCastB_wt.defns_tr⟩
+  have hInvTop : DefEqsPiInvCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) ∧
+      DefEqsAppInvCastB (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False) ∧
+      DefEqsConstInvB VBudget.top envNat ∧
+      DefEqsSortInvCastB (fun _ => True) VBudget.top envNat := by
+    refine ⟨fun df _ hd _ _ => ?_, fun df _ hd _ _ => ?_, fun df _ hd _ _ => ?_,
+      fun df _ hd _ _ => ?_⟩
+    · obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := envNat_defeqs_all_lams_wt hd
+      rw [hL, hR]; exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+    · obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := envNat_defeqs_all_lams_wt hd
+      rw [hL, hR]; exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+    · obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := envNat_defeqs_all_lams_wt hd
+      rw [hL, hR]; exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+    · obtain ⟨⟨_, _, hL⟩, ⟨_, _, hR⟩⟩ := envNat_defeqs_all_lams_wt hd
+      rw [hL, hR]; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
+  have hTcMTop : TcCastMeta (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False)
+      lkenvNatEqQuot :=
+    ⟨inBoundWf_top, tcEnvMetaCastB_of_wfStd3CastB_exact hwfTop hInvTop.1 hInvTop.2.1 hInvTop.2.2.1,
+      (fun h => nomatch h), (fun h => isDefEqCastB_sort_inv hInvTop.2.2.2 h)⟩
+  have hDefLamTop : DefEqsLamInvCastB (fun _ => True) VBudget.top envNat
+      (fun _ _ _ _ _ _ => False) :=
+    envNat_defEqsLamInv_of_headroom_wp inBoundWf_top ⟨trivial, trivial, trivial⟩
+      (fun _ _ _ => ⟨trivial, trivial, trivial, trivial, trivial⟩)
+      (fun _ _ _ => ⟨trivial, trivial, trivial, trivial, trivial⟩)
+      (fun _ _ => ⟨trivial, trivial, trivial, trivial⟩)
+      (fun _ _ => ⟨trivial, trivial⟩)
+  have hRecWfTop : LkEnvRecWf (fun _ => True) VBudget.top envNat (fun _ _ _ _ _ _ => False)
+      lkenvNatEqQuot :=
+    lkenvNatEqQuot_recWf_gen_wt
+      (indBudSyncedFor_top ⟨VEnv.empty, ⟨(fun _ _ h => nomatch h), (fun _ h => nomatch h)⟩,
+        vEqDecl_wf⟩)
+      (indBudSyncedFor_top ⟨envQuot, VInductDecl.le_addInduct vNatDecl_wf, vNatDecl_wf⟩)
+  have hNatOpsTop : NatOpsEnvSoundCastB (fun _ => True) VBudget.top envNat
+      (fun _ _ _ _ _ _ => False) := by
+    refine ⟨fun {op fnm} _ _ hM hNe _ => ?_, fun {op fnm} _ _ hM hNe _ => ?_⟩
+    · rcases hM with (⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ |
+          ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩) | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+        exact False.elim (hNe (envNat_natOp_none_wt ⟨by decide, by decide, by decide⟩))
+    · rcases hM with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+        exact False.elim (hNe (envNat_natOp_none_wt ⟨by decide, by decide, by decide⟩))
+  refine ⟨hTrTop, hTcMTop, hDefLamTop,
+    fun h => let ⟨uA, B, _, hA, hB⟩ :=
+        isDefEqCastB_lam_inv hwfTop.closed hDefLamTop (fun h' => nomatch h') h
+      ⟨uA, B, hA, hB⟩,
+    hRecWfTop, hNatOpsTop, fun v hSpine => by
+      have hL := whnfRecCicRulesCastBLinked_of_wfStd3CastB inBoundWf_top hTrTop hTcMTop
+        hInvTop.2.1 hInvTop.2.2.1 (budQuotSynced_top envNat) (budEtaSynced_top envNat)
+        hNatOpsTop hRecWfTop lkenvNatEqQuot_projArityOk_wt hSpine
+      exact ⟨hL, whnfRecCicRulesCastB_of_linked hL envNat_kLink_wt envNat_no_structEta_wt⟩⟩
+
 end
 
 -- Direct `#assert_std3` on 100% of public declarations!
@@ -1266,5 +2232,11 @@ end
 #assert_std3 envPreludeNatAdd
 #assert_std3 budPreludeNatAdd8
 #assert_std3 nv_prelude_full_cic_reductions_zero_hyp
+#assert_std3 okLe5
+#assert_std3 budEq7
+#assert_std3 budQuot7
+#assert_std3 budNat7
+#assert_std3 nv_natEqQuot_headroom7_lamInv_zero_hyp
+#assert_std3 nv_natEqQuot_unbounded_whnfRec_bridge_zero_hyp
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecWitnessPrelude

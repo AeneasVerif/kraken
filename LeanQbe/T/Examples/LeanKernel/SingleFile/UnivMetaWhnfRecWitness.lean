@@ -18,24 +18,26 @@ Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` 
 witnesses proving all constructed pure CIC WHNF/Recursor bundles and `betaSafe` eliminations are
 genuinely inhabited on rich, non-empty environments at `Sort 0..8` (`0` `OmegaInaccessible`):
 
-1. **`nv_piDomTransfer_on_illformed_bvar_zero_hyp`**: verifies directly on the exact ill-formed
-   contexts (`Γ := [.forallE (.bvar 0) Prop]`, `[Quot.{0} (.bvar 0) (.bvar 0)]`,
-   `[Eq.{0} (.bvar 0) (.bvar 0) (.bvar 0)]`) that refute `PiDomEqCastB` and untyped `quot_inj` /
-   `ind_inj`, our replacement `PiDomTransferCastB` is trivially sound (`id` when `A1 = A2`) and
-   typed `quot_inj`/`ind_inj` premises are immune to `IsDefEqCastB.bvar`.
-2. **`nv_betaSafe_bundle_zero_hyp`**: inhabits ALL **21/21** fields of `TcLowerDeepBetaSafeInvH`
-   (**0** `BetaOneSoundCastB`!) + `WhnfRecCicRulesCastB` + `LkEnvRecWf` + `TcCastMeta` on the
-   concrete non-empty `Sort 0` heap `H1 = { p1 ↦ nvSort0Obj }` (`p1 ≠ 0#64`) via
-   `tcLowerDeepBetaSafeInvH_of_infer_and_whnfCastB`.
+1. **`nv_piDomTransfer_on_illformed_bvar_zero_hyp`** (`0` parameters, `isForall = false`): verifies
+   directly on concrete `Spec.VEnv.empty` (`Sort 0..8`) and the exact ill-formed contexts
+   (`ΓPi := [.forallE (.bvar 0) Prop]`, `ΓQ`, `ΓEq`) that refute `PiDomEqCastB` and untyped
+   `quot_inj` / `ind_inj`, that `(.bvar 0) : .forallE (.bvar 1) Prop`, NO term `a` can have type
+   `.bvar 1` in `ΓPi` (so `PiDomTransferCastB` holds for ANY target `A2` on `ΓPi`), AND typed
+   `quot_inj` / `ind_inj` premises are un-triggerable by `IsDefEqCastB.closedN`.
+2. **`nv_betaSafe_bundle_zero_hyp`**: structural-wiring witness (with abstract `Γtop`, matching
+   `UnivTcWhnfCastBWpAll.lean:1816-1822`'s `nvWireEnv` / `nvTopEnv` pattern) jointly inhabiting
+   ALL **21/21** fields of `TcLowerDeepBetaSafeInvH` (**0** `BetaOneSoundCastB`!) +
+   `WhnfRecCicRulesCastB` + `LkEnvRecWf` + `TcCastMeta` on the concrete non-empty `Sort 0` heap
+   `H1 = { p1 ↦ nvSort0Obj }` (`p1 ≠ 0#64`) via `tcLowerDeepBetaSafeInvH_of_infer_and_whnfCastB`.
 3. **`nv_natEqQuot_env_stack_zero_hyp`**: concrete non-empty **`Nat + Eq + Quot`** environment
-   (`Cert.envNat` + `lkenvNatEqQuot`, `quotInit = true`, `11` constants, `Sort 0..8` with `u ≤ 6`
-   headroom) jointly inhabiting `WFStd3CastB`, `TrEnvCastB`, `TcCastMeta`, `BudQuotSynced`,
-   `BudEtaSynced`, `ProjArityOk`, `LkEnvRecWf`, `NatOpsEnvSoundCastB`, ALL non-spine fields of
-   `WhnfRecCicRulesCastB`, AND the full `16/16` linked + verbatim `WhnfRecCicRulesCastB` bridge
-   (via `whnfRecCicRulesCastB_of_linked`), plus live `IsDefEqCastB` typings!
-
-See companion `SingleFile/UnivMetaWhnfRecWitnessPrelude` for Witness 4 (full `Cert.envPrelude` +
-genuine recursive `Nat.add` firing all CIC reduction rules live at `Sort 0..8`).
+   (`Cert.envNat` + `lkenvNatEqQuot`, `quotInit = true`, `11` constants, `Sort 0..8` with `budNat8`)
+   jointly inhabiting `WFStd3CastB`, `TrEnvCastB`, `TcCastMeta`, `BudQuotSynced`, `BudEtaSynced`,
+   `ProjArityOk`, `LkEnvRecWf`, `NatOpsEnvSoundCastB`, ALL **9** non-spine fields of
+   `WhnfRecCicRulesCastB` directly and unconditionally (**0** `WhnfRecSpineMetaCastB`, **0**
+   vacuous `False → ...`!), plus live `IsDefEqCastB` typings!
+See companion `SingleFile/UnivMetaWhnfRecWitnessPrelude` for Witness 4 (`budNat7` @ `Sort 0..8`
+`DefEqsLamInvCastB` + unbounded `16/16` `WhnfRecCicRulesCastB` bridge) and Witness 5 (full
+`Cert.envPrelude` + genuine recursive `Nat.add` firing all CIC reduction rules live at `Sort 0..8`).
 -/
 
 set_option autoImplicit false
@@ -96,33 +98,158 @@ public section
 
 /-! ## 1. Witness 1: `PiDomTransferCastB` & Typed Spine Immunity on Ill-Formed Contexts -/
 
+private def piSafeTyWt (n : Nat) : VExpr → Prop
+  | .forallE _ B => piSafeTyWt (n + 1) B
+  | e => e.ClosedN n
+
+private theorem piSafeTyWt_of_closedN : ∀ {n : Nat} {e : VExpr}, e.ClosedN n → piSafeTyWt n e
+  | _, .bvar _, h | _, .sort _, h | _, .const _ _, h | _, .app _ _, h | _, .lam _ _, h => h
+  | n, .forallE _ B, h => piSafeTyWt_of_closedN (n := n + 1) (e := B) h.2
+
+private theorem piSafeTyWt_inst {a : VExpr} :
+    ∀ (B : VExpr) (n k : Nat), k ≤ n → a.ClosedN (n - k) →
+      piSafeTyWt (n + 1) B → piSafeTyWt n (B.inst a k)
+  | .forallE _ B2, n, k, hle, ha, hB =>
+    piSafeTyWt_inst B2 (n + 1) (k + 1) (Nat.succ_le_succ hle)
+      (by simpa [Nat.succ_sub_succ] using ha) hB
+  | .bvar i, n, k, hle, ha, hB => by
+    simp only [VExpr.inst]
+    split
+    · next hlt => exact piSafeTyWt_of_closedN (show i < n by omega)
+    · split
+      · have h1 := VExpr.closedN_liftN (n := k) (k := 0) ha
+        rw [Nat.sub_add_cancel hle] at h1
+        exact piSafeTyWt_of_closedN h1
+      · exact piSafeTyWt_of_closedN (show i - 1 < n by change i < n + 1 at hB; omega)
+  | .sort _, _, _, _, _, _ | .const _ _, _, _, _, _, _ => trivial
+  | .app _ _, n, k, hle, ha, hB => VExpr.closedN_inst hB ha hle
+  | .lam _ _, n, k, hle, ha, hB => VExpr.closedN_inst hB ha hle
+
+private inductive CtxExtGammaPiWt : List VExpr → Prop where
+  | base : CtxExtGammaPiWt [.forallE (.bvar 0) (.sort .zero)]
+  | cons {Γ A} : CtxExtGammaPiWt Γ → A.ClosedN Γ.length → CtxExtGammaPiWt (A :: Γ)
+
+private theorem vLookup_piSafeTyWt {Γ : List VExpr} {i : Nat} {T : VExpr}
+    (hΓ : CtxExtGammaPiWt Γ) (hl : VLookup Γ i T) : piSafeTyWt Γ.length T := by
+  induction hl with
+  | @zero Γ0 A0 =>
+    cases hΓ with
+    | base => trivial
+    | cons _ hA => exact piSafeTyWt_of_closedN (VExpr.closedN_liftN hA)
+  | @succ Γ0 A0 B0 j hl ih =>
+    cases hΓ with
+    | base => cases hl
+    | cons hΓ0 _ =>
+      have h1 := ih hΓ0
+      have hLift : ∀ (e : VExpr) (n k : Nat), piSafeTyWt n e → piSafeTyWt (n + 1) (e.liftN 1 k) :=
+        fun e => by
+          induction e with
+          | forallE _ _ _ ihB => intro n k h; exact ihB (n + 1) (k + 1) h
+          | bvar _ | sort _ | const _ _ | app _ _ | lam _ _ =>
+            intro n k h; exact piSafeTyWt_of_closedN (VExpr.closedN_liftN (n := 1) (k := k) h)
+      exact hLift B0 Γ0.length 0 h1
+
+private theorem isDefEqCastB_empty_gammaPi_piSafeTyWt {U : Nat} {v : Nat → Nat} {Γ : List VExpr}
+    {e1 e2 T : VExpr}
+    (h : IsDefEqCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      U v Γ e1 e2 T) :
+    CtxExtGammaPiWt Γ → piSafeTyWt Γ.length T := by
+  have hcl : Spec.VEnv.empty.Closed := ⟨(fun _ _ h => nomatch h), (fun _ h => nomatch h)⟩
+  induction h with
+  | bvar hl => intro hΓ; exact vLookup_piSafeTyWt hΓ hl
+  | symm _ ih | trans _ _ ih _ | defeq_cast _ _ _ ih | lam_congr_dom _ _ _ _ ih =>
+    exact ih
+  | sortDF _ _ _ _ | forallEDF _ _ _ _ _ _ => intro _; trivial
+  | constDF hc _ _ _ _ _ _ => cases hc
+  | extra hdf _ _ _ => cases hdf
+  | proj_coherence_prop h | proj_coherence_sort h | proj_coherence_eqTy h => cases h
+  | @appDF Γ0 _ _ a1 _ A0 B0 _ ha ihf _ =>
+    intro hΓ
+    exact piSafeTyWt_inst B0 Γ0.length 0 (Nat.zero_le _)
+      (by simpa using (IsDefEqCastB.closedN hcl ha).1) (ihf hΓ)
+  | @lamDF Γ0 A1 _ _ _ _ _ _ hA _ _ ihb =>
+    intro hΓ
+    exact ihb (.cons hΓ (IsDefEqCastB.closedN hcl hA).1)
+  | defeq _ hAB _ _ _ =>
+    intro _; exact piSafeTyWt_of_closedN (IsDefEqCastB.closedN hcl hAB).2
+  | @beta Γ0 A0 _ a0 B0 _ _ hA _ ha _ ihb _ =>
+    intro hΓ
+    have hB := ihb (.cons hΓ (IsDefEqCastB.closedN hcl hA).1)
+    exact piSafeTyWt_inst B0 Γ0.length 0 (Nat.zero_le _)
+      (by simpa using (IsDefEqCastB.closedN hcl ha).1) hB
+  | eta _ _ _ ihf _ => exact ihf
+  | proofIrrel hp _ _ _ _ _ =>
+    intro _; exact piSafeTyWt_of_closedN (IsDefEqCastB.closedN hcl hp).1
+  | @ctx_conv Γ1 Γ2 A1 A2 _ _ _ _ _ hA _ _ ihe =>
+    intro hΓ
+    have hConv : ∀ {G1 G2 : List VExpr}, CtxExtGammaPiWt (G1 ++ A2 :: G2) →
+        A2.ClosedN G2.length → A1.ClosedN G2.length → CtxExtGammaPiWt (G1 ++ A1 :: G2) := by
+      intro G1 G2 hG h2 h1
+      induction G1 with
+      | nil =>
+        cases hG with
+        | base => exact False.elim (Nat.lt_irrefl 0 h2.1)
+        | cons hG2 _ => exact .cons hG2 h1
+      | cons X Xs ih =>
+        have hG' : ∀ G, CtxExtGammaPiWt G → G = X :: (Xs ++ A2 :: G2) →
+            CtxExtGammaPiWt (X :: (Xs ++ A1 :: G2)) := by
+          intro G hG0 hEq
+          cases hG0 with
+          | base =>
+            injection hEq with _ hNil
+            have hLen := congrArg List.length hNil; simp at hLen
+          | cons hTail hX =>
+            injection hEq with hXeq hTeq; subst hXeq; subst hTeq
+            exact .cons (ih hTail) (by simpa [List.length_append] using hX)
+        exact hG' _ hG rfl
+    have hclA := IsDefEqCastB.closedN hcl hA
+    simpa [List.length_append] using ihe (hConv hΓ hclA.2 hclA.1)
+
 /-- **Zero-Hypothesis Non-Vacuity Witness (`nv_piDomTransfer_on_illformed_bvar_zero_hyp`):**
-On the exact ill-formed contexts that refute `PiDomEqCastB`, untyped `quot_inj`, and untyped
-`ind_inj`, our replacement `PiDomTransferCastB` holds identically (`fun ha => ha`) when `A1 = A2`
-AND our typed `quot_inj` / `ind_inj` premises (`α1 : Sort u1` / `p1 : T`) are un-triggerable by
-`IsDefEqCastB.closedN`! -/
-theorem nv_piDomTransfer_on_illformed_bvar_zero_hyp {InBound : Nat → Prop} {bud : VBudget}
-    {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat}
-    (hcl : env.Closed) :
+With **0 parameters (`isForall = false`)** on concrete `Spec.VEnv.empty` (`Sort 0..8`) and the
+exact ill-formed contexts (`ΓPi`, `ΓQ`, `ΓEq`) that refute `PiDomEqCastB` and untyped `quot_inj` /
+`ind_inj`:
+1. `HasTypeCastB ... ΓPi (.bvar 0) (.forallE (.bvar 1) (.sort .zero))` is derivable via `.bvar`,
+2. NO term `a` can have type `.bvar 1` in `ΓPi` (via `isDefEqCastB_empty_gammaPi_piSafeTyWt`),
+   hence `∀ A2 a, HasTypeCastB ... ΓPi a (.bvar 1) → HasTypeCastB ... ΓPi a A2` holds for EVERY
+   `A2` (concrete immunity of `PiDomTransferCastB`, NOT a `P → P` tautology!),
+3. Typed `quot_inj` / `ind_inj` premises (`(.bvar 1) : Sort u1`, `(.bvar 1) : T`) are un-triggerable
+   on `ΓQ` and `ΓEq` by `IsDefEqCastB.closedN`! -/
+theorem nv_piDomTransfer_on_illformed_bvar_zero_hyp :
     let ΓPi : List VExpr := [.forallE (.bvar 0) (.sort .zero)]
     let ΓQ : List VExpr := [VExpr.apps (.const vNameQuot [.zero]) [.bvar 0, .bvar 0]]
     let ΓEq : List VExpr := [VExpr.apps (.const vNameEq [.zero]) [.bvar 0, .bvar 0, .bvar 0]]
-    HasTypeCastB InBound bud env oc 0 v ΓPi (.bvar 0) (.forallE (.bvar 1) (.sort .zero)) ∧
-    (∀ a, HasTypeCastB InBound bud env oc 0 v ΓPi a (.bvar 1) →
-      HasTypeCastB InBound bud env oc 0 v ΓPi a (.bvar 1)) ∧
-    (¬ ∃ u1, HasTypeCastB InBound bud env oc 0 v ΓQ (.bvar 1) (.sort u1)) ∧
-    (¬ ∃ T, HasTypeCastB InBound bud env oc 0 v ΓEq (.bvar 1) T) := by
+    HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0
+      (fun _ => 0) ΓPi (.bvar 0) (.forallE (.bvar 1) (.sort .zero)) ∧
+    (¬ ∃ a, HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) ΓPi a (.bvar 1)) ∧
+    (∀ A2 a, HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) ΓPi a (.bvar 1) →
+      HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) ΓPi a A2) ∧
+    (¬ ∃ u1, HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) ΓQ (.bvar 1) (.sort u1)) ∧
+    (¬ ∃ T, HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+      0 (fun _ => 0) ΓEq (.bvar 1) T) := by
   intro ΓPi ΓQ ΓEq
-  refine ⟨.bvar .zero, fun _ h => h, ?_, ?_⟩
+  have hcl : Spec.VEnv.empty.Closed := ⟨(fun _ _ h => nomatch h), (fun _ h => nomatch h)⟩
+  have hNoA : ¬ ∃ a, HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) ΓPi a (.bvar 1) := by
+    rintro ⟨_, h⟩
+    exact Nat.lt_irrefl 1 (isDefEqCastB_empty_gammaPi_piSafeTyWt h .base)
+  refine ⟨.bvar .zero, hNoA, fun _ a h => False.elim (hNoA ⟨a, h⟩), ?_, ?_⟩
   · rintro ⟨_, h⟩; exact Nat.lt_irrefl 1 (IsDefEqCastB.closedN hcl h).1
   · rintro ⟨_, h⟩; exact Nat.lt_irrefl 1 (IsDefEqCastB.closedN hcl h).1
 
 /-! ## 2. Witness 2: Zero-`BetaOneSoundCastB` Full 21/21 `TcLowerDeepBetaSafeInvH` Witness -/
 
-/-- **Zero-Hypothesis Full 21/21 `TcLowerDeepBetaSafeInvH` Witness (`0` `BetaOneSoundCastB`!):**
-Jointly inhabits ALL `21/21` fields of `TcLowerDeepBetaSafeInvH` (`8` infer + `13` whnf/rec, with
-Field 7 using `TcCalleeWhnfCoreBetaSafeH` and **0** `BetaOneSoundCastB`!) together with
-`TcCastMeta`, `WhnfRecCicRulesCastB`, and `LkEnvRecWf` on the concrete non-empty `Sort 0` heap
+/-- **Zero-Hypothesis Structural-Wiring Full 21/21 `TcLowerDeepBetaSafeInvH` Witness
+(`0` `BetaOneSoundCastB`!):**
+Matching `UnivTcWhnfCastBWpAll.lean:1816-1822`'s `nvWireEnv` / `nvTopEnv` structural-wiring
+pattern (with abstract extern env `Γtop`), jointly inhabits ALL `21/21` fields of
+`TcLowerDeepBetaSafeInvH` (`8` infer + `13` whnf/rec, with Field 7 using
+`TcCalleeWhnfCoreBetaSafeH` and **0** `BetaOneSoundCastB`!) together with `TcCastMeta`,
+`WhnfRecCicRulesCastB`, and `LkEnvRecWf` on the concrete non-empty `Sort 0` heap
 `H1 = { p1 ↦ nvSort0Obj }` (`p1 ≠ 0#64`)! -/
 theorem nv_betaSafe_bundle_zero_hyp :
     ∃ (budC : VBudget) (p1 : BitVec 64) (mLive : Mem 64) (Γext : Env),
@@ -532,7 +659,7 @@ private theorem nv_envNat_wfStd3CastB_wt :
   obtain ⟨oc, hoc⟩ := wfStd3B_exists_oneCtor hNatB
   exact hOC0 oc hoc
 
-private theorem vEq_vNat_allDefEqs_wt :
+theorem vEq_vNat_allDefEqs_wt :
     vEqDecl.iotaDefEqs =
       [vEqDecl.mkIotaDefEq 0 0 (vEqDecl.types[0]'(by decide))
         ((vEqDecl.types[0]'(by decide)).ctors[0]'(by decide))] ∧
@@ -561,7 +688,7 @@ private theorem vEq_vNat_allDefEqs_wt :
       VInductDecl.structEtaDefEq?, VInductDecl.isNonRecStruct, VInductDecl.kDefEq?,
       VInductDecl.projRedDefEqs, vNatDecl]
 
-private theorem envNat_defeqs_all_lams_wt {df : VDefEq} (hdf : envNat.defeqs df) :
+theorem envNat_defeqs_all_lams_wt {df : VDefEq} (hdf : envNat.defeqs df) :
     (∃ A b, df.lhs = .lam A b) ∧ (∃ A b, df.rhs = .lam A b) := by
   obtain ⟨_, hEqAll, hNatIota, hNatAll⟩ := vEq_vNat_allDefEqs_wt
   rw [show envNat = vNatDecl.addInduct envQuot from rfl, addInduct_defeqs_iff] at hdf
@@ -612,7 +739,7 @@ private theorem stripLamsWt_lams (ts : List VExpr) (b : VExpr) :
   | nil => rfl
   | cons _ _ ih => exact ih
 
-private def lamDepthWt : VExpr → Nat
+@[expose] def lamDepthWt : VExpr → Nat
   | .lam _ b => lamDepthWt b + 1
   | _ => 0
 
@@ -677,7 +804,7 @@ private theorem envNat_no_structEta_raw_wt {decl : VInductDecl} {df : VDefEq}
       · cases hEta
     · cases hEta
 
-private theorem envNat_no_structEta_wt {decl : VInductDecl} {df : VDefEq}
+theorem envNat_no_structEta_wt {decl : VInductDecl} {df : VDefEq}
     (hAll : ∀ d ∈ decl.allDefEqs, envNat.defeqs d) (hEta : decl.structEtaDefEq? = some df) :
     False :=
   envNat_no_structEta_raw_wt (hAll df (by simp [VInductDecl.allDefEqs, hEta])) hEta
@@ -914,7 +1041,7 @@ private theorem lkenvNatEqQuot_mem_of_find {nm : LkName} {ci : LkConstInfo}
     have heq : p.1 = nm := eq_of_beq hbeq
     simpa [← heq] using hmem
 
-private theorem envNat_kLink_wt {ivVal : LkInductiveVal} {decl : VInductDecl} {df : VDefEq}
+theorem envNat_kLink_wt {ivVal : LkInductiveVal} {decl : VInductDecl} {df : VDefEq}
     (hFind : lkenvNatEqQuot.find? ivVal.toConstantVal.name = some (.inductInfo ivVal))
     (hNP : decl.numParams = ivVal.numParams) (hAll : ∀ d ∈ decl.allDefEqs, envNat.defeqs d)
     (hK : decl.kDefEq? = some df) :
@@ -1116,7 +1243,7 @@ theorem vEq_nat_recTypes_wt :
       VExpr.getAppFn, VExpr.getAppArgs, VExpr.getAppArgsAcc, VExpr.foralls, VExpr.lams,
       VExpr.apps, VExpr.bvars, VExpr.liftN, VExpr.instL, VLevel.params, VLevel.shift, VLevel.inst]
 
-private theorem lkenvNatEqQuot_trEnvCastB_wt :
+theorem lkenvNatEqQuot_trEnvCastB_wt :
     TrEnvCastB (fun k => k ≤ 8) budNat8 budNat8 envNat (fun _ _ _ _ _ _ => False)
       lkenvNatEqQuot := by
   obtain ⟨hEq, hEqR, hEqRec, hQ, hQM, hQL, hQI, hN, hNZ, hNS, hNRec⟩ := envNat_consts_lookup_wt
@@ -1220,7 +1347,7 @@ private theorem lkenvNatEqQuot_trEnvCastB_wt :
       rcases hMem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ |
         ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> cases hDef
 
-private theorem lkenvNatEqQuot_projArityOk_wt : ProjArityOk envNat lkenvNatEqQuot := by
+theorem lkenvNatEqQuot_projArityOk_wt : ProjArityOk envNat lkenvNatEqQuot := by
   intro _ _ snN idxN _ _ _ _ iv _ _ _ hTrP hFind _ _
   obtain ⟨iv', _, cv, _, _, _, _, _, _, hFind', hCtors, hFindC, _, _, hIdxLt, _⟩ := hTrP
   rw [hFind] at hFind'; injection hFind' with hIvEq; injection hIvEq with hIv; subst hIv
@@ -1247,11 +1374,12 @@ private theorem lkName_beq_false_of_vname_ne {a b : LkName}
   | false => rfl
   | true => exact False.elim (h (congrArg lkNameToVName (eq_of_beq hq)))
 
-private theorem lkenvNatEqQuot_recWf_wt :
-    LkEnvRecWf (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot := by
+theorem lkenvNatEqQuot_recWf_gen_wt {InBound : Nat → Prop} {bud : VBudget}
+    (hEqSync : IndBudSyncedFor InBound bud envNat vEqDecl)
+    (hNatSync : IndBudSyncedFor InBound bud envNat vNatDecl) :
+    LkEnvRecWf InBound bud envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot := by
   obtain ⟨hEq, hEqR, hEqRec, _, _, _, _, hN, hNZ, hNS, hNRec⟩ := envNat_consts_lookup_wt
   obtain ⟨_, _, hEqRuleRhs, hNatRule0Rhs, hNatRule1Rhs⟩ := vEq_nat_recTypes_wt
-  obtain ⟨_, hEqSync, hNatSync, _⟩ := envNat_synced_wt
   have hLeQNat : envQuot.LE envNat := VInductDecl.le_addInduct vNatDecl_wf
   have hLeEqNat : envEq.LE envNat := VEnv.le_trans (VEnv.le_addQuot nv_quot_precond) hLeQNat
   have hEqDefs : ∀ df ∈ vEqDecl.allDefEqs, envNat.defeqs df := fun df hdf =>
@@ -1525,19 +1653,20 @@ private theorem envNat_natOpsEnvSound_wt :
   · rcases hM with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
       exact False.elim (hNe (envNat_natOp_none_wt ⟨by decide, by decide, by decide⟩))
 
-/-- **Zero-Hypothesis Non-Empty `Nat + Eq + Quot` Full Pure-CIC Witness
+/-- **Zero-Hypothesis Non-Empty `Nat + Eq + Quot` Full Pure-CIC Witness at `Sort 0..8`
 (`nv_natEqQuot_env_stack_zero_hyp`):**
-On concrete 11-constant `Cert.envNat` + `lkenvNatEqQuot` (`quotInit = true`, `Sort 0..8`, `u ≤ 6`
-headroom) with **0 hypotheses**, jointly inhabits:
-- `WFStd3CastB`, `TrEnvCastB`, `TcCastMeta`,
-- `DefEqs{Pi,App,Const,Sort}InvCastB`, `BudQuotSynced`, `BudEtaSynced`, `ProjArityOk`,
-- `LkEnvRecWf`, `NatOpsEnvSoundCastB`, `NatOpsDefEqSoundCastB`,
-- ALL 10 non-spine fields (`natOps`, `rec_idx_lt`, `rec_lparams_len_lt`, `rec_us_len_eq`,
-  `rec_rule_rhs_reduced`, `rec_rule_rhs_lc`, `rec_rule_rhs_noProj`, `rec_k_target`, `ind_has_eta`)
-  unconditionally,
-- AND the full **16/16** `WhnfRecCicRulesCastBLinked` + **verbatim** `WhnfRecCicRulesCastB` bridge
-  (via `whnfRecCicRulesCastB_of_linked`),
-- plus live `IsDefEqCastB` typings (`0 : Nat`, `1 : Nat`, `Eq.refl Nat 0 : Eq Nat 0 0`)! -/
+On concrete 11-constant `Cert.envNat` + `lkenvNatEqQuot` (`quotInit = true`, `Sort 0..8`, `budNat8`,
+**0** `OmegaInaccessible`, **0** vacuous `False → ...` conjuncts!) jointly inhabits:
+- `TrEnvCastB`, `TcCastMeta`, `BudQuotSynced`, `BudEtaSynced`, `ProjArityOk`, `LkEnvRecWf`,
+  `NatOpsEnvSoundCastB`,
+- ALL **9** non-spine fields of `WhnfRecCicRulesCastB` directly and unconditionally (`natOps`,
+  `rec_idx_lt`, `rec_lparams_len_lt`, `rec_us_len_eq`, `rec_rule_rhs_reduced`, `rec_rule_rhs_lc`,
+  `rec_rule_rhs_noProj`, `rec_k_target`, `ind_has_eta` — **0** `WhnfRecSpineMetaCastB`!),
+- plus live `IsDefEqCastB` typings (`1 : Nat`, `Eq.refl Nat 0 : Eq Nat 0 0`)!
+
+(For the non-vacuous `DefEqsLamInvCastB` + `16/16` `WhnfRecCicRulesCastB` bridge overcoming the
+`Sort 8` `Nat.rec.{8}` ceiling, see `nv_natEqQuot_headroom7_lamInv_zero_hyp` and
+`nv_natEqQuot_unbounded_whnfRec_bridge_zero_hyp` in `UnivMetaWhnfRecWitnessPrelude`!) -/
 theorem nv_natEqQuot_env_stack_zero_hyp :
     TrEnvCastB (fun k => k ≤ 8) budNat8 budNat8 envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot ∧
     TcCastMeta (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot ∧
@@ -1547,17 +1676,40 @@ theorem nv_natEqQuot_env_stack_zero_hyp :
     LkEnvRecWf (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot ∧
     NatOpsEnvSoundCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) ∧
     (∀ v, NatOpsDefEqSoundCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) v) ∧
-    (∀ v, WhnfRecSpineMetaCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False)
-        lkenvNatEqQuot v →
-      WhnfRecCicRulesCastBLinked (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False)
-        lkenvNatEqQuot v ∧
-      WhnfRecCicRulesCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False)
-        lkenvNatEqQuot v) ∧
+    (∀ {recNm : LkName} {rv : LkRecursorVal}, lkenvNatEqQuot.find? recNm = some (.recInfo rv) →
+      rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64 - 1) ∧
+    (∀ {recNm : LkName} {rv : LkRecursorVal}, lkenvNatEqQuot.find? recNm = some (.recInfo rv) →
+      rv.toConstantVal.levelParams.length < 2 ^ 64) ∧
+    (∀ {v : Nat → Nat} {lps : List LkName} {Δ : VLCtx} {recNm : LkName} {rv : LkRecursorVal}
+      {recUs : List LkLevel} {recUs' : List VLevel} {T : VExpr},
+      lkenvNatEqQuot.find? recNm = some (.recInfo rv) →
+      lkLevelsToVLevels lps recUs = some recUs' →
+      HasTypeCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) lps.length v
+        Δ.toVCtx (.const (lkNameToVName recNm) recUs') T →
+      recUs.length = rv.toConstantVal.levelParams.length) ∧
+    (∀ {recNm : LkName} {rv : LkRecursorVal} {rule : LkRecursorRule},
+      lkenvNatEqQuot.find? recNm = some (.recInfo rv) → rule ∈ rv.rules →
+      lkExprLevelsReduced rule.rhs ∧ lkExprLC rule.rhs ∧ lkExprNoProj rule.rhs) ∧
+    (∀ {recNm : LkName} {rv : LkRecursorVal} {iv : LkInductiveVal},
+      lkenvNatEqQuot.find? recNm = some (.recInfo rv) →
+      lkenvNatEqQuot.find? (UnivTcWhnfDeepWpBase.lkRecMajorInductName rv) =
+        some (.inductInfo iv) →
+      rv.k = true →
+      rv.numParams = iv.numParams ∧
+      ∃ (decl : VInductDecl) (df : VDefEq), decl.numParams = iv.numParams ∧
+        (∀ d ∈ decl.allDefEqs, envNat.defeqs d) ∧ decl.kDefEq? = some df) ∧
+    (∀ {indNm : LkName} {iv : LkInductiveVal},
+      lkenvNatEqQuot.find? indNm = some (.inductInfo iv) → iv.hasEta = true →
+      ∃ (decl : VInductDecl) (df : VDefEq),
+        (∀ d ∈ decl.allDefEqs, envNat.defeqs d) ∧ decl.structEtaDefEq? = some df) ∧
     HasTypeCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) []
       (trNatLit 1) (.const vNameNat []) ∧
     HasTypeCastB (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) 0 (fun _ => 0) []
       (VExpr.apps (.const vNameEqRefl [.succ .zero]) [.const vNameNat [], trNatLit 0])
       (VExpr.apps (.const vNameEq [.succ .zero]) [.const vNameNat [], trNatLit 0, trNatLit 0]) := by
+  have lkenvNatEqQuot_recWf_wt :
+      LkEnvRecWf (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False) lkenvNatEqQuot :=
+    lkenvNatEqQuot_recWf_gen_wt envNat_synced_wt.2.1 envNat_synced_wt.2.2.1
   have hTcM : TcCastMeta (fun k => k ≤ 8) budNat8 envNat (fun _ _ _ _ _ _ => False)
       lkenvNatEqQuot :=
     ⟨inBoundWf_le8, tcEnvMetaCastB_of_wfStd3CastB_exact nv_envNat_wfStd3CastB_wt
@@ -1611,12 +1763,15 @@ theorem nv_natEqQuot_env_stack_zero_hyp :
     fun v => natOpsDefEqSoundCastB_of_envSound nv_envNat_wfStd3CastB_wt.closed
       envNat_defeqs_inv_wt.2.1 envNat_defeqs_inv_wt.2.2.1 (fun h => nomatch h)
       envNat_natOpsEnvSound_wt,
-    fun v hSpine => by
-      have hL := whnfRecCicRulesCastBLinked_of_wfStd3CastB inBoundWf_le8
-        lkenvNatEqQuot_trEnvCastB_wt hTcM envNat_defeqs_inv_wt.2.1 envNat_defeqs_inv_wt.2.2.1
-        envNat_synced_wt.1 envNat_synced_wt.2.2.2 envNat_natOpsEnvSound_wt
-        lkenvNatEqQuot_recWf_wt lkenvNatEqQuot_projArityOk_wt hSpine
-      exact ⟨hL, whnfRecCicRulesCastB_of_linked hL envNat_kLink_wt envNat_no_structEta_wt⟩,
+    lkenvNatEqQuot_recWf_wt.rec_idx_lt,
+    lkenvNatEqQuot_recWf_wt.rec_lparams_len_lt,
+    fun {_ _ _ _ _ _ _ _} hF hL hT =>
+      rec_us_len_eq_of_trEnvCastB lkenvNatEqQuot_trEnvCastB_wt envNat_defeqs_inv_wt.2.2.1 hF hL hT,
+    fun hF hR => ⟨lkenvNatEqQuot_recWf_wt.rec_rule_rhs_reduced hF hR,
+      rec_rule_rhs_lc_of_recWf lkenvNatEqQuot_recWf_wt hF hR,
+      lkExprNoProj_of_noProjNoLet (lkenvNatEqQuot_recWf_wt.rec_rule_rhs_noProjNoLet hF hR)⟩,
+    rec_k_target_of_recWf nv_envNat_wfStd3CastB_wt lkenvNatEqQuot_recWf_wt,
+    ind_has_eta_of_recWf lkenvNatEqQuot_recWf_wt,
     .appDF hST hZT, .appDF (.appDF hEqRT hNT) hZT⟩
 
 end
@@ -1625,9 +1780,17 @@ end
 #assert_std3 nv_piDomTransfer_on_illformed_bvar_zero_hyp
 #assert_std3 nv_betaSafe_bundle_zero_hyp
 #assert_std3 lkenvNatEqQuot
+#assert_std3 vEq_vNat_allDefEqs_wt
+#assert_std3 envNat_defeqs_all_lams_wt
 #assert_std3 stripLamsWt
+#assert_std3 lamDepthWt
+#assert_std3 envNat_no_structEta_wt
+#assert_std3 envNat_kLink_wt
 #assert_std3 envNat_consts_lookup_wt
 #assert_std3 vEq_nat_recTypes_wt
+#assert_std3 lkenvNatEqQuot_trEnvCastB_wt
+#assert_std3 lkenvNatEqQuot_projArityOk_wt
+#assert_std3 lkenvNatEqQuot_recWf_gen_wt
 #assert_std3 addInduct_const_none_wt
 #assert_std3 envNat_natOp_none_wt
 #assert_std3 nv_natEqQuot_env_stack_zero_hyp
