@@ -83,6 +83,7 @@ theorem ld_all (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w 
     (kb : Nat) (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8) {w : RegWidth} (dst : RegOrZr w)
     (ext : Int → Int → Bits → Spec.M Bits) (bs : List UInt8) (v : BitVec w.bits)
     (hl : σ.mem.loadBytes (baseVal σ (regField base).toNat + off) kb = some bs)
+    (hlow : MemLow σ.mem)
     (he : (ext (w.bits : Int) ((8 * kb : Nat) : Int)
       ⟨8 * kb, BitVec.ofNat (8 * kb) (Nat.ofBytes bs)⟩).run σ = .ok (⟨w.bits, v⟩, σ)) :
     (urRun .MemOp_LOAD (regField base).toNat (zrField dst).toNat off
@@ -94,7 +95,7 @@ theorem ld_all (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w 
   dsimp only
   rw [urBody_run σ h base hsp hR hal off a ha]
   unfold ldTail
-  rw [bind_run, mem_read σ h kb hk _ a ha hp bs hl, Outcome.ok_bind', bind_run, he, Outcome.ok_bind',
+  rw [bind_run, mem_read σ h kb hk _ a ha hp bs hl hlow, Outcome.ok_bind', bind_run, he, Outcome.ok_bind',
     MovWide.Xw_zr_run]
   exact rfl
 
@@ -136,7 +137,8 @@ theorem st_all (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w 
     (hR : ∀ r : XReg, (σ._R r.num).w = 64)
     (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0) (off : BitVec 64)
     (kb : Nat) (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8) {w : RegWidth} (src : RegOrZr w)
-    (hm : Asl.Mem.mapped σ.mem (baseVal σ (regField base).toNat + off) kb = true) :
+    (hm : Asl.Mem.mapped σ.mem (baseVal σ (regField base).toNat + off) kb = true)
+    (hlow : MemLow σ.mem) :
     (urRun .MemOp_STORE (regField base).toNat (zrField src).toNat off
       (fun a => stTail ((8 * kb : Nat) : Int) (zrField src).toNat a) σ).All
       (fun p => p.2 = stored σ (baseVal σ (regField base).toNat + off)
@@ -149,7 +151,7 @@ theorem st_all (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w 
   unfold stTail
   have hx := X_zr_run' σ (zrField src) ((8 * kb : Nat) : Int) (by omega) (Branch.zr_R σ hR src)
   simp only [Int.toNat_natCast] at hx
-  rw [bind_run, hx, Outcome.ok_bind', mem_write σ h kb hk _ a ha hp _ hm]
+  rw [bind_run, hx, Outcome.ok_bind', mem_write σ h kb hk _ a ha hp _ hm hlow]
   exact rfl
 
 theorem st_bad (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w = 64)
@@ -290,10 +292,11 @@ theorem storeInt_eq' (kb : Nat) (m : Asl.Mem) (addr : BitVec 64) (v : BitVec (8 
 
 theorem rel_st (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) (t : Nat) (kb : Nat)
     (addr : BitVec 64) (v : BitVec (8 * kb)) (hv : xval σ t (8 * kb) = v)
-    (hpc : pc'.toBitVec = pc.toBitVec + 4) :
+    (hpc : pc'.toBitVec = pc.toBitVec + 4) (hm : Asl.Mem.mapped s.dmem addr kb = true) :
     Rel ⟨{ s with dmem := Mem.storeInt s.dmem addr kb v.toInt }, pc'⟩
       (strPost σ addr (Nat.toBytes kb (xval σ t (8 * kb)).toNat)) := by
-  refine ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, ?_⟩
+  refine ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, ?_,
+    memLow_storeInt hrel.memLow _ _ _ hm⟩
   · simp only [strPost, stored, Asl.Bits.add, Asl.Bits.lit, Asl.Bits.like, hpc]; rw [hrel.pc]; rfl
   · simp only [strPost, stored]
     rw [storeInt_eq', hv, hrel.mem]
@@ -350,6 +353,7 @@ theorem ld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w) 
         (baseVal { σ with krakenBranched := false } (regField base).toNat + off) kb = some bs := by
       rw [hadd, hrel0.mem]; exact hbs
     have h1 := ld_all _ hi0 base hsp0 hR0 (hal_of s _ _ hrel0 base hst) off kb hk dst ext bs (F bs) hl
+      hrel0.memLowσ
       (hext _ bs)
     rw [← hcls _ hi0] at h1
     exact arm_all ⟨cls, word⟩ σ _ _ hmatch (hkb σ _) (hfin σ _) h1
@@ -421,7 +425,7 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
     have hm : Asl.Mem.mapped ({ σ with krakenBranched := false } : St).mem
         (baseVal { σ with krakenBranched := false } (regField base).toNat + off) kb = true := by
       rw [hadd, hrel0.mem]; exact hmap
-    have h1 := st_all _ hi0 base hsp0 hR0 (hal_of s _ _ hrel0 base hst) off kb hk src hm
+    have h1 := st_all _ hi0 base hsp0 hR0 (hal_of s _ _ hrel0 base hst) off kb hk src hm hrel0.memLowσ
     rw [← hcls _ hi0, hadd] at h1
     exact arm_all ⟨cls, word⟩ σ _ _ hmatch rfl rfl h1
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
@@ -433,7 +437,8 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
     simp only at hq
     subst hq
     exact ⟨hs.inv.of_fixed rfl, rfl, _,
-      rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp), hpost⟩
+      rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp)
+        (mapped_of_loadBytes hbs), hpost⟩
   · rw [hK]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -459,7 +464,8 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp))
+    exact hq _ (rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp)
+      hmap)
 
 /-! ## Each class's shape -/
 

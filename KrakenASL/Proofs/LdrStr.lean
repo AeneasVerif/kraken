@@ -65,12 +65,12 @@ theorem Int.ofBytes_eq (bs : List UInt8) : Int.ofBytes bs = (Nat.ofBytes bs : In
 
 theorem mem_read' (σ : St) (h : Inv σ) (w : RegWidth) (addr : BitVec 64) (a : AccessDescriptor)
     (ha : GprAcc a) (hp : a.ispair = false) (bs : List UInt8)
-    (hl : σ.mem.loadBytes addr w.bytes = some bs) :
+    (hl : σ.mem.loadBytes addr w.bytes = some bs) (hlow : MemLow σ.mem) :
     (Spec.Mem (w.bits : Int) ⟨64, addr⟩ a).run σ =
       .ok (⟨w.bits, BitVec.ofNat w.bits (Nat.ofBytes bs)⟩, σ) := by
   cases w
-  · exact mem_read σ h 4 (by decide) addr a ha hp bs hl
-  · exact mem_read σ h 8 (by decide) addr a ha hp bs hl
+  · exact mem_read σ h 4 (by decide) addr a ha hp bs hl hlow
+  · exact mem_read σ h 8 (by decide) addr a ha hp bs hl hlow
 
 theorem bind_unit_ok {ε σ'} (o : Outcome ε (Unit × σ')) :
     (o.bind fun p => Outcome.ok ((), p.2)) = o := by
@@ -90,7 +90,7 @@ theorem ldr_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
     (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0)
     (bs : List UInt8)
     (hl : σ.mem.loadBytes (baseVal σ (regField base).toNat +
-      BitVec.ofNat 64 (imm12.toNat * w.bytes)) w.bytes = some bs) :
+      BitVec.ofNat 64 (imm12.toNat * w.bytes)) w.bytes = some bs) (hlow : MemLow σ.mem) :
     ((Cls.run .instr_ldr_imm_gen_iclass_unsigned_offset
       ⟨32, ldStUoffWord (w : MemWidth).sizeField 1 imm12 (regField base) (zrField dst)⟩).run σ).All
         (fun p => p.2 = MovWide.wr σ (zrField dst).toNat
@@ -106,7 +106,7 @@ theorem ldr_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
   have hu : ∀ x : BitVec 5, ({ w := 5, v := x } : Bits).UInt = (x.toNat : Int) := fun _ => rfl
   simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true, hu]
   have hd := MovWide.Xw_zr_run (σ := σ) dst (BitVec.ofNat w.bits (Nat.ofBytes bs))
-  have hm := fun a ha hp => mem_read' σ h w _ a ha hp bs hl
+  have hm := fun a ha hp => mem_read' σ h w _ a ha hp bs hl hlow
   cases w <;>
   · simp only [MemWidth.sizeField, show ((⟨2, 2⟩ : Bits).UInt) = 2 from rfl,
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
@@ -171,18 +171,18 @@ theorem ldr_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
 
 theorem mem_write' (σ : St) (h : Inv σ) (w : RegWidth) (addr : BitVec 64) (a : AccessDescriptor)
     (ha : GprAcc a) (hp : a.ispair = false) (v : BitVec w.bits)
-    (hm : Asl.Mem.mapped σ.mem addr w.bytes = true) :
+    (hm : Asl.Mem.mapped σ.mem addr w.bytes = true) (hlow : MemLow σ.mem) :
     («Mem-1» (w.bits : Int) ⟨w.bits, v⟩ ⟨64, addr⟩ a).run σ =
       .ok ((), stored σ addr (Nat.toBytes w.bytes v.toNat)) := by
   cases w
-  · exact mem_write σ h 4 (by decide) addr a ha hp v hm
-  · exact mem_write σ h 8 (by decide) addr a ha hp v hm
+  · exact mem_write σ h 4 (by decide) addr a ha hp v hm hlow
+  · exact mem_write σ h 8 (by decide) addr a ha hp v hm hlow
 
 theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base : RegOrSp .W64)
     (src : RegOrZr w) (hsp : σ._SP_EL0.w = 64) (hR : ∀ r : XReg, (σ._R r.num).w = 64)
     (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0)
     (hm : Asl.Mem.mapped σ.mem (baseVal σ (regField base).toNat +
-      BitVec.ofNat 64 (imm12.toNat * w.bytes)) w.bytes = true) :
+      BitVec.ofNat 64 (imm12.toNat * w.bytes)) w.bytes = true) (hlow : MemLow σ.mem) :
     ((Cls.run .instr_str_imm_gen_iclass_unsigned_offset
       ⟨32, ldStUoffWord (w : MemWidth).sizeField 0 imm12 (regField base) (zrField src)⟩).run σ).All
         (fun p => p.2 = stored σ (baseVal σ (regField base).toNat +
@@ -201,7 +201,7 @@ theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
   have hx := X_zr_run σ (zrField src) (w.bits : Int) (by cases w <;> decide)
     (Branch.zr_R σ hR src)
   simp only [Int.toNat_natCast] at hx
-  have hmw := fun a ha hp => mem_write' σ h w _ a ha hp (xval σ (zrField src).toNat w.bits) hm
+  have hmw := fun a ha hp => mem_write' σ h w _ a ha hp (xval σ (zrField src).toNat w.bits) hm hlow
   have hz : ∀ n : Nat, (Asl.Int.slice 0 0 (n : Int) : Spec.M Bits).run σ = .ok (⟨n, 0⟩, σ) := by
     intro n; simp only [Asl.Int.slice]; rw [if_pos (by omega)]
     show Outcome.ok _ = _; congr 3 <;> simp
@@ -715,7 +715,7 @@ theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Reg
           BitVec.ofNat 64 (imm12.toNat * w.bytes)) w.bytes = some bs := by
       rw [hadd, hrel0.mem]; exact hbs
     have harm := arm_all ⟨_, ldStUoffWord (w : MemWidth).sizeField 1 imm12 (regField base) (zrField dst)⟩ σ _ _ hmatch (hkb σ _) (hfin σ bs)
-      (ldr_cls _ hi0 w imm12 base dst hsp0 hR0 (hal_of s _ _ hrel0 base hst) bs hl)
+      (ldr_cls _ hi0 w imm12 base dst hsp0 hR0 (hal_of s _ _ hrel0 base hst) bs hl hrel0.memLowσ)
     refine Outcome.All_mono _ (fun q hq => ?_) (fun _ h => h) harm
     obtain ⟨_, σ'⟩ := q
     simp only at hq
@@ -758,7 +758,7 @@ theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Reg
           BitVec.ofNat 64 (imm12.toNat * w.bytes)) w.bytes = some bs := by
       rw [hadd, hrel0.mem]; exact hbs
     have hall := arm_all ⟨_, ldStUoffWord (w : MemWidth).sizeField 1 imm12 (regField base) (zrField dst)⟩ σ _ _ hmatch (hkb σ _) (hfin σ bs)
-      (ldr_cls _ hi0 w imm12 base dst hsp0 hR0 hal bs hl)
+      (ldr_cls _ hi0 w imm12 base dst hsp0 hR0 hal bs hl hrel0.memLowσ)
     obtain ⟨q, hq, hq'⟩ := Outcome.exists_of_All_All _ hall harm
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
@@ -777,10 +777,12 @@ theorem storeInt_eq (w : RegWidth) (m : Asl.Mem) (addr : BitVec 64) (v : BitVec 
   · exact congrArg (m.storeBytes addr) (toBytes_toInt 8 v)
 
 theorem rel_str {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) (src : RegOrZr w)
-    (addr : BitVec 64) (hpc : pc'.toBitVec = pc.toBitVec + 4) :
+    (addr : BitVec 64) (hpc : pc'.toBitVec = pc.toBitVec + 4)
+    (hm : Asl.Mem.mapped s.dmem addr w.bytes = true) :
     Rel ⟨{ s with dmem := Mem.storeInt s.dmem addr w.bytes (s.regs.getRegOrZr src).toInt }, pc'⟩
       (strPost σ addr (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) := by
-  refine ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, ?_⟩
+  refine ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, ?_,
+    memLow_storeInt hrel.memLow _ _ _ hm⟩
   · simp only [strPost, stored, Asl.Bits.add, Asl.Bits.lit, Asl.Bits.like, hpc]; rw [hrel.pc]; rfl
   · simp only [strPost, stored]
     rw [storeInt_eq, Branch.xval_w s pc σ hrel src, hrel.mem]
@@ -821,7 +823,7 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
         (baseVal { σ with krakenBranched := false } (regField base).toNat +
           BitVec.ofNat 64 (imm12.toNat * w.bytes)) w.bytes = true := by
       rw [hadd, hrel0.mem]; exact hmap
-    have h1 := str_cls _ hi0 w imm12 base src hsp0 hR0 (hal_of s _ _ hrel0 base hst) hm
+    have h1 := str_cls _ hi0 w imm12 base src hsp0 hR0 (hal_of s _ _ hrel0 base hst) hm hrel0.memLowσ
     rw [hadd] at h1
     exact arm_all ⟨.instr_str_imm_gen_iclass_unsigned_offset, ldStUoffWord (w : MemWidth).sizeField 0 imm12 (regField base) (zrField src)⟩ σ _ _
       hmatch rfl rfl h1
@@ -833,7 +835,8 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    exact ⟨hs.inv.of_fixed rfl, rfl, _, rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp), hpost⟩
+    exact ⟨hs.inv.of_fixed rfl, rfl, _, rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp)
+      (mapped_of_loadBytes hbs), hpost⟩
   · rw [kraken_str]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -869,7 +872,7 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp))
+    exact hq _ (rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp) hmap)
 
 /-! ## For the headline -/
 

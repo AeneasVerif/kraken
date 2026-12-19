@@ -155,7 +155,7 @@ zero-extension of `v` to the same register and advances the PC by 4. -/
 theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) (dst : RegOrSp w)
     (v : BitVec w.bits) (hpc : pc'.toBitVec = pc.toBitVec + 4) :
     Rel ⟨{ s with regs := s.regs.setRegOrSp dst v }, pc'⟩ (addPost σ (regField dst).toNat (v.setWidth 64)) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.memLow⟩
   · intro r
     simp only [addPost, setRegOrSp_getXReg]
     by_cases h31 : (regField dst).toNat = 31

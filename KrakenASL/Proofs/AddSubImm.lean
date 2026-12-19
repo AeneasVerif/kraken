@@ -452,7 +452,7 @@ theorem rel_flags {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
     Rel ⟨{ s with status := f, regs := s.regs.setRegOrZr dst v }, pc'⟩
       (flagsFinal σ (zrField dst).toNat (v.setWidth 64) f) := by
   obtain ⟨e1, e2, e3, e4, e5, e6, e7⟩ := flagsFinal_eqs σ (zrField dst).toNat (v.setWidth 64) f
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.memLow⟩
   · intro r
     simp only [flagsFinal_R, setRegOrZr_getXReg]
     by_cases h31 : (zrField dst).toNat = 31

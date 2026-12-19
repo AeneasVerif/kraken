@@ -188,7 +188,7 @@ theorem link_ok (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : Re
     (lr t : Int64) :
     Inv (linkPost σ bt lr.toBitVec t.toBitVec) ∧ (linkPost σ bt lr.toBitVec t.toBitVec).fixed = σ.fixed ∧
       Rel ⟨{ s with regs := s.regs.setXReg .X30 lr.toBitVec }, t⟩ (linkPost σ bt lr.toBitVec t.toBitVec) := by
-  refine ⟨h.of_fixed rfl, rfl, ⟨?_, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem⟩⟩
+  refine ⟨h.of_fixed rfl, rfl, ⟨?_, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem, hrel.memLow⟩⟩
   intro r
   simp only [linkPost, takenPost, getXReg_setXReg]
   by_cases hr : r = .X30
@@ -462,7 +462,7 @@ theorem taken_ok' (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : 
     Inv (takenPost { σ with BTypeNext := v } bt t.toBitVec) ∧
       (takenPost { σ with BTypeNext := v } bt t.toBitVec).fixed = σ.fixed ∧
       Rel ⟨s, t⟩ (takenPost { σ with BTypeNext := v } bt t.toBitVec) :=
-  ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem⟩⟩
+  ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem, hrel.memLow⟩⟩
 
 theorem link_ok' (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : Rel ⟨s, pc⟩ σ) (bt : BranchType)
     (v : Bits) (lr t : Int64) :
@@ -471,7 +471,7 @@ theorem link_ok' (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : R
       Rel ⟨{ s with regs := s.regs.setXReg .X30 lr.toBitVec }, t⟩
         (linkPost { σ with BTypeNext := v } bt lr.toBitVec t.toBitVec) := by
   have hrel' : Rel ⟨s, pc⟩ { σ with BTypeNext := v } :=
-    ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, hrel.pc, hrel.mem⟩
+    ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, hrel.pc, hrel.mem, hrel.memLow⟩
   exact link_ok s pc { σ with BTypeNext := v } (h.of_fixed rfl) hrel' bt lr t
 
 theorem br_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
@@ -534,7 +534,7 @@ def fallPost (σ : St) : St := { σ with «_PC» := σ._PC.add (Bits.lit 64 4), 
 theorem fall_ok (s : MachineData) (p : Std.Rco Int64) (σ : St) (h : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
     (hlen : p.upper = p.lower + 4) :
     Inv (fallPost σ) ∧ (fallPost σ).fixed = σ.fixed ∧ Rel ⟨s, p.upper⟩ (fallPost σ) := by
-  refine ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, hrel.mem⟩⟩
+  refine ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, hrel.mem, hrel.memLow⟩⟩
   simp only [fallPost]
   rw [hrel.pc]
   simp only [Bits.add, Bits.lit, Bits.like, bits64, hlen, Int64.toBitVec_add]
@@ -684,7 +684,7 @@ theorem arm_run_cond (e : Enc) (σ : St) (c b : Bool) (bt : BranchType) (t : Bit
 
 theorem rel_kb (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) :
     Rel ⟨s, pc⟩ { σ with krakenBranched := false } :=
-  ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, hrel.pc, hrel.mem⟩
+  ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, hrel.pc, hrel.mem, hrel.memLow⟩
 
 theorem encode_bc [Kraken.Labels] (cc : CondCode) (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .B_cond cc t⟩ (·.interp! p)) :

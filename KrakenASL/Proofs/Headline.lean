@@ -454,23 +454,23 @@ theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc 
 implementation choices that do not make a misaligned access split into bytes fault. -/
 theorem witnessCU_ok' (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
     (tcr : Asl.Bits) (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4)
-    (htcr : AddrTopOK (witnessCU cu s p.lower tcr)) :
+    (htcr : AddrTopOK (witnessCU cu s p.lower tcr)) (hlow : MemLow s.dmem) :
     CompleteSetting s p (witnessCU cu s p.lower tcr) := by
   refine ⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,
     witness_noGcs cu s _ _, witness_noAlignCheck cu s _ _, witness_littleEndian cu s _ _,
     witness_noPointerCheck cu s _ _, witness_noTagCheck cu s _ _, witness_noSpe cu s _ _,
     witness_noBrbe cu s _ _, ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu⟩,
-    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩, .inr (witness_stack cu s _ _)⟩
+    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hlow⟩, hp⟩, .inr (witness_stack cu s _ _)⟩
   intro r; cases r <;> rfl
 
 /-- The witness meets every hypothesis, for any implementation choices that do not make a
 misaligned access split into bytes fault. -/
 theorem witnessCU_ok (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
-    (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4) :
+    (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4) (hlow : MemLow s.dmem) :
     CompleteSetting s p (witnessCU cu s p.lower) :=
-  witnessCU_ok' cu hcu _ s p hp (witness_addrTop cu s _)
+  witnessCU_ok' cu hcu _ s p hp (witness_addrTop cu s _) hlow
 
-theorem witness_ok : Satisfiable := fun s p hp => ⟨_, witnessCU_ok witnessOracle rfl s p hp⟩
+theorem witness_ok : Satisfiable := fun s p hlow hp => ⟨_, witnessCU_ok witnessOracle rfl s p hp hlow⟩
 
 /-- `TCR_EL1` with top-byte-ignore on for user addresses (`TBI0`, bit 37, which Linux 7.4-rc4 always
 sets, with `TBID0` clear) and off for addresses whose bit 55 is set (`TBI1` and `TBID1` clear).
@@ -498,9 +498,10 @@ theorem witness_tbi (cu : Unpredictable → Constraint) (s : MachineData) (pc : 
     rcases Nat.mod_two_eq_zero_or_one (av.toNat >>> 55) with h | h <;>
       simp_all [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.one_and_eq_mod_two]
 
-theorem witness_tbi_ok : SatisfiableTBI := fun s p hp =>
+theorem witness_tbi_ok : SatisfiableTBI := fun s p hlow hp =>
   ⟨_, witnessCU_ok' witnessOracle rfl tbiTCR s p hp
-      (fun σ' h a instr ha => ⟨_, by split <;> simp, witness_tbi witnessOracle s _ σ' h a instr ha⟩),
+      (fun σ' h a instr ha => ⟨_, by split <;> simp, witness_tbi witnessOracle s _ σ' h a instr ha⟩)
+      hlow,
     fun a instr ha hb => by rw [witness_tbi witnessOracle s _ _ rfl a instr ha, hb]; rfl⟩
 
 /-! ## Excluded loads and stores: Kraken is unsound -/
@@ -531,7 +532,7 @@ theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
       Proofs.LdrStrIdx.ldr_idx_completes w dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.ldr_idx_undef w dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -548,7 +549,7 @@ theorem str_justified [Labels] (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
       Proofs.LdrStrIdx.str_idx_completes w src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.str_idx_undef w src base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -565,7 +566,7 @@ theorem ldrb_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
       Proofs.LdrNarrow.ldrb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -582,7 +583,7 @@ theorem strb_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
       Proofs.LdrNarrow.strb_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strb_undef src base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -599,7 +600,7 @@ theorem ldrh_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
       Proofs.LdrNarrow.ldrh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -616,7 +617,7 @@ theorem strh_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
       Proofs.LdrNarrow.strh_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strh_undef src base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -633,7 +634,7 @@ theorem ldrsb_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
       Proofs.LdrNarrow.ldrsb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -650,7 +651,7 @@ theorem ldrsh_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
       Proofs.LdrNarrow.ldrsh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -667,7 +668,7 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
       Proofs.LdrNarrow.ldrsw_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsw_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -682,7 +683,7 @@ theorem ldp_justified [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
     ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
       Proofs.LdStPair.ldp_completes w d1 d2 base c ix p,
       Proofs.LdStPair.ldp_undef w d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
   · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
@@ -695,7 +696,7 @@ theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
     ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
       Proofs.LdStPair.ldpsw_completes d1 d2 base c ix p,
       Proofs.LdStPair.ldpsw_undef d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
   · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
@@ -707,7 +708,7 @@ theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
     ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp,
+  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
       Proofs.LdStPair.stp_completes w s1 s2 base c ix p,
       Proofs.LdStPair.stp_undef w s1 s2 base c ix p e hu he _ (pairUndefSt _ _)⟩
   · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])

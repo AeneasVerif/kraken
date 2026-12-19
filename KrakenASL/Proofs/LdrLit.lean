@@ -90,7 +90,7 @@ theorem ldrsw_lit_eq (σ : St) (h : Inv σ) (imm19 : BitVec 19) (rt : BitVec 5) 
 theorem lit_all (σ : St) (h : Inv σ) (kb : Nat) (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8)
     {w : RegWidth} (dst : RegOrZr w) (ext : Int → Int → Bits → Spec.M Bits) (off : BitVec 64)
     (bs : List UInt8) (v : BitVec w.bits) (hpc : σ._PC.w = 64)
-    (hl : σ.mem.loadBytes (σ._PC.v.setWidth 64 + off) kb = some bs)
+    (hl : σ.mem.loadBytes (σ._PC.v.setWidth 64 + off) kb = some bs) (hlow : MemLow σ.mem)
     (he : (ext (w.bits : Int) ((8 * kb : Nat) : Int)
       ⟨8 * kb, BitVec.ofNat (8 * kb) (Nat.ofBytes bs)⟩).run σ = .ok (⟨w.bits, v⟩, σ)) :
     (litRun (zrField dst).toNat off
@@ -100,7 +100,7 @@ theorem lit_all (σ : St) (h : Inv σ) (kb : Nat) (hk : kb = 1 ∨ kb = 2 ∨ kb
   rw [Outcome.All_bind]
   refine createAcc1_all σ h _ _ _ _ _ (fun a ha hp => ?_)
   dsimp only
-  rw [Adr.add_v _ hpc, ldTail_run σ h kb hk dst ext a ha hp _ bs v hl he]
+  rw [Adr.add_v _ hpc, ldTail_run σ h kb hk dst ext a ha hp _ bs v hl hlow he]
   exact rfl
 
 theorem lit_bad (σ : St) (h : Inv σ) (kb : Nat) (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8)
@@ -216,7 +216,7 @@ theorem lit_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w)
     have hl : ({ σ with krakenBranched := false } : St).mem.loadBytes
         (({ σ with krakenBranched := false } : St)._PC.v.setWidth 64 + off) kb = some bs := by
       rw [hadd, hrel0.mem]; exact hbs
-    have h1 := lit_all _ hi0 kb hk dst ext off bs (F bs) hpc0 hl (hext _ bs)
+    have h1 := lit_all _ hi0 kb hk dst ext off bs (F bs) hpc0 hl hrel0.memLowσ (hext _ bs)
     rw [← hcls _ hi0] at h1
     exact arm_all ⟨cls, word⟩ σ _ _ hmatch (hkb σ _) (hfin σ _) h1
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩

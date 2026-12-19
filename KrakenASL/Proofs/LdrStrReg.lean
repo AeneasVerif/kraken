@@ -150,13 +150,13 @@ theorem str_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
 
 theorem ldrRest_run (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (dst : RegOrZr w)
     (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false) (b : BitVec 64) (bs : List UInt8)
-    (hl : σ.mem.loadBytes (b + o) w.bytes = some bs) :
+    (hl : σ.mem.loadBytes (b + o) w.bytes = some bs) (hlow : MemLow σ.mem) :
     (ldrRest w o (zrField dst).toNat a ⟨64, b⟩).run σ =
       .ok ((), MovWide.wr σ (zrField dst).toNat ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64)) := by
   unfold ldrRest
   rw [bind_run, addressAdd_run σ h ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind']
   simp only [BitVec.setWidth_eq]
-  rw [bind_run, mem_read' σ h w _ a ha hp bs hl, Outcome.ok_bind']
+  rw [bind_run, mem_read' σ h w _ a ha hp bs hl hlow, Outcome.ok_bind']
   dsimp only
   rw [bind_run, ZE_same, Outcome.ok_bind']
   exact MovWide.Xw_zr_run σ dst _
@@ -175,7 +175,8 @@ theorem ldrRest_bad (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (t : N
 
 theorem strRest_run (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (src : RegOrZr w)
     (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false) (b : BitVec 64)
-    (hR : ∀ r : XReg, (σ._R r.num).w = 64) (hm : Asl.Mem.mapped σ.mem (b + o) w.bytes = true) :
+    (hR : ∀ r : XReg, (σ._R r.num).w = 64) (hm : Asl.Mem.mapped σ.mem (b + o) w.bytes = true)
+    (hlow : MemLow σ.mem) :
     (strRest w o (zrField src).toNat a ⟨64, b⟩).run σ =
       .ok ((), stored σ (b + o) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) := by
   have hx := X_zr_run σ (zrField src) (w.bits : Int) (by cases w <;> decide) (Branch.zr_R σ hR src)
@@ -184,7 +185,7 @@ theorem strRest_run (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (src :
   rw [bind_run, addressAdd_run σ h ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind']
   simp only [BitVec.setWidth_eq]
   rw [bind_run, hx, Outcome.ok_bind']
-  exact mem_write' σ h w _ a ha hp _ hm
+  exact mem_write' σ h w _ a ha hp _ hm hlow
 
 theorem strRest_bad (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (src : RegOrZr w)
     (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false) (b : BitVec 64)
@@ -312,7 +313,8 @@ theorem ldr_cls (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (base : Re
         fun q => (LdrStrIdx.withBase (regField base).toNat (ldrRest w o (zrField dst).toNat q.1)).run q.2)
     (hsp : σ._SP_EL0.w = 64) (hR : ∀ r : XReg, (σ._R r.num).w = 64)
     (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0) (bs : List UInt8)
-    (hl : σ.mem.loadBytes (baseVal σ (regField base).toNat + o) w.bytes = some bs) :
+    (hl : σ.mem.loadBytes (baseVal σ (regField base).toNat + o) w.bytes = some bs)
+    (hlow : MemLow σ.mem) :
     ((Cls.run cls word).run σ).All
       (fun q => q.2 = MovWide.wr σ (zrField dst).toNat ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64))
       (fun _ => False) := by
@@ -320,7 +322,7 @@ theorem ldr_cls (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (base : Re
   refine (Outcome.All_bind' _ _ _ _).mpr ?_
   refine createAcc1_all σ h _ _ _ _ _ (fun a ha hp => ?_)
   unfold LdrStrIdx.withBase
-  rw [base_run _ h base hsp hR hal, ldrRest_run σ h w o dst a ha hp _ bs hl]
+  rw [base_run _ h base hsp hR hal, ldrRest_run σ h w o dst a ha hp _ bs hl hlow]
   exact rfl
 
 theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (base : RegOrSp .W64)
@@ -330,7 +332,8 @@ theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (base : Re
         fun q => (LdrStrIdx.withBase (regField base).toNat (strRest w o (zrField src).toNat q.1)).run q.2)
     (hsp : σ._SP_EL0.w = 64) (hR : ∀ r : XReg, (σ._R r.num).w = 64)
     (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0)
-    (hm : Asl.Mem.mapped σ.mem (baseVal σ (regField base).toNat + o) w.bytes = true) :
+    (hm : Asl.Mem.mapped σ.mem (baseVal σ (regField base).toNat + o) w.bytes = true)
+    (hlow : MemLow σ.mem) :
     ((Cls.run cls word).run σ).All
       (fun q => q.2 = stored σ (baseVal σ (regField base).toNat + o)
         (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (fun _ => False) := by
@@ -338,7 +341,7 @@ theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (base : Re
   refine (Outcome.All_bind' _ _ _ _).mpr ?_
   refine createAcc1_all σ h _ _ _ _ _ (fun a ha hp => ?_)
   unfold LdrStrIdx.withBase
-  rw [base_run _ h base hsp hR hal, strRest_run σ h w o src a ha hp _ hR hm]
+  rw [base_run _ h base hsp hR hal, strRest_run σ h w o src a ha hp _ hR hm hlow]
   exact rfl
 
 theorem ldr_bad (σ : St) (h : Inv σ) (w : RegWidth) (o : BitVec 64) (base : RegOrSp .W64)
@@ -455,7 +458,7 @@ theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Reg
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs
     exact arm_all ⟨.instr_ldr_reg_gen, _⟩ σ _ _ hmatch (hkb σ _) (hfin σ bs)
       (ldr_cls _ hi0 w _ base dst _ _ (ldr_eq _ hi0 s _ hrel0 w er sh hsh base dst) hsp0 hR0
-        (hal_of s _ _ hrel0 base hst) bs (by rw [hadd, hrel0.mem]; exact hbs))
+        (hal_of s _ _ hrel0 base hst) bs (by rw [hadd, hrel0.mem]; exact hbs) hrel0.memLowσ)
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
   · rw [kraken_ldr] at hk
     obtain ⟨hst, bs, hbs, hpost⟩ := hk
@@ -518,7 +521,7 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
     intro s σ hs hst hmap
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs
     have h1 := str_cls _ hi0 w _ base src _ _ (str_eq _ hi0 s _ hrel0 w er sh hsh base src) hsp0 hR0
-      (hal_of s _ _ hrel0 base hst) (by rw [hadd, hrel0.mem]; exact hmap)
+      (hal_of s _ _ hrel0 base hst) (by rw [hadd, hrel0.mem]; exact hmap) hrel0.memLowσ
     rw [hadd] at h1
     exact arm_all ⟨.instr_str_reg_gen, _⟩ σ _ _ hmatch rfl rfl h1
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
@@ -529,7 +532,8 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    exact ⟨hs.inv.of_fixed rfl, rfl, _, rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp), hpost⟩
+    exact ⟨hs.inv.of_fixed rfl, rfl, _, rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp)
+      (mapped_of_loadBytes hbs), hpost⟩
   · rw [kraken_str]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have heq := str_eq _ hi0 s _ hrel0 w er sh hsh base src
@@ -554,7 +558,7 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp))
+    exact hq _ (rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp) hmap)
 
 /-! ## For the headline -/
 

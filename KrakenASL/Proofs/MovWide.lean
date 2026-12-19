@@ -193,7 +193,7 @@ theorem arm_mov (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
 theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) (dst : RegOrZr w)
     (v : BitVec w.bits) (hpc : pc'.toBitVec = pc.toBitVec + 4) :
     Rel ⟨{ s with regs := s.regs.setRegOrZr dst v }, pc'⟩ (movPost σ (zrField dst).toNat (v.setWidth 64)) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.memLow⟩
   · intro r
     simp only [movPost, setRegOrZr_getXReg]
     have hr := XReg.num_lt r

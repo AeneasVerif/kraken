@@ -436,7 +436,7 @@ theorem rld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w)
           kb = some bs := by
       rw [hadd, hrel0.mem]; exact hbs
     have h1 := nld_all _ hi0 base hsp0 hR0 (hal_of s _ _ hrel0 base hst) none true (koff s.regs er) kb hk
-      dst ext bs (F bs) hl (fun σ' => hext σ' bs)
+      dst ext bs (F bs) hl hrel0.memLowσ (fun σ' => hext σ' bs)
     rw [← hcls s _ _ hi0 hrel0] at h1
     exact arm_all ⟨cls, word⟩ σ _ _ hmatch (hkb σ _) (hfin σ _) h1
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
@@ -510,7 +510,7 @@ theorem rst_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w)
           kb = true := by
       rw [hadd, hrel0.mem]; exact hmap
     have h1 := nst_all _ hi0 base hsp0 hR0 (hal_of s _ _ hrel0 base hst) none true (koff s.regs er) kb hk
-      src hm
+      src hm hrel0.memLowσ
     rw [← hcls s _ _ hi0 hrel0, hadd] at h1
     exact arm_all ⟨cls, word⟩ σ _ _ hmatch rfl rfl h1
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
@@ -522,7 +522,8 @@ theorem rst_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w)
     simp only at hq
     subst hq
     exact ⟨hs.inv.of_fixed rfl, rfl, _,
-      rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp), hpost⟩
+      rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp)
+        (mapped_of_loadBytes hbs), hpost⟩
   · rw [hK]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -549,7 +550,8 @@ theorem rst_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w)
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp))
+    exact hq _ (rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp)
+      hmap)
 
 /-! ## Each operation -/
 

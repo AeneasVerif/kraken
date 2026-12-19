@@ -177,7 +177,7 @@ theorem taken_ok (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : R
     (t : Int64) :
     Inv (takenPost σ bt t.toBitVec) ∧ (takenPost σ bt t.toBitVec).fixed = σ.fixed ∧
       Rel ⟨s, t⟩ (takenPost σ bt t.toBitVec) :=
-  ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem⟩⟩
+  ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem, hrel.memLow⟩⟩
 
 theorem pc_v (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) :
     σ._PC.v.setWidth 64 = pc.toBitVec ∧ σ._PC.w = 64 := by

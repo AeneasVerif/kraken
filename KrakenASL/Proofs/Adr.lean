@@ -246,7 +246,7 @@ theorem rel_adr (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, p
   | XZR =>
     have h31 : (zrField (RegOrZr.low .XZR .W64)).toNat = 31 := rfl
     rw [h31] at hPC ⊢
-    exact ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, hPC, hrel.mem⟩
+    exact ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, hPC, hrel.mem, hrel.memLow⟩
   | reg x =>
     have hx := XReg.num_lt x
     have hxn : (zrField (RegOrZr.low (.reg x) .W64)).toNat = x.num := by simp [zrField]; omega
@@ -256,7 +256,7 @@ theorem rel_adr (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, p
       if_neg (by omega)
     unfold adrPost at hPC ⊢
     rw [hw] at hPC ⊢
-    refine ⟨?_, ?_, hrel.n, hrel.z, hrel.c, hrel.v, hPC, hrel.mem⟩
+    refine ⟨?_, ?_, hrel.n, hrel.z, hrel.c, hrel.v, hPC, hrel.mem, hrel.memLow⟩
     rotate_left
     · show σ._SP_EL0 = bits64 (s.regs.setXReg x v).SP.toBitVec
       rw [hsp]; exact hrel.sp

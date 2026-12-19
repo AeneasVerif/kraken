@@ -336,7 +336,7 @@ theorem rel_ands {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
     (v : BitVec w.bits) (hpc : pc'.toBitVec = pc.toBitVec + 4) :
     Rel ⟨{ s with status := (StatusFlags.from_result v ⟨false, false⟩), regs := s.regs.setRegOrZr dst v }, pc'⟩
       (andsArm σ (zrField dst).toNat (v.setWidth 64) v.msb (v == 0)) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.memLow⟩
   · intro r
     simp only [andsArm, andsPost, setRegOrZr_getXReg]
     obtain ⟨d, _⟩ := dst

@@ -172,7 +172,7 @@ spec writes its zero-extension to the same register (nothing for `XZR`) and adva
 theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) (dst : RegOrZr w)
     (v : BitVec w.bits) (hpc : pc'.toBitVec = pc.toBitVec + 4) :
     Rel ⟨{ s with regs := s.regs.setRegOrZr dst v }, pc'⟩ (csPost σ (zrField dst).toNat (v.setWidth 64)) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.memLow⟩
   · intro r
     show (wrPost { σ with krakenBranched := false } (zrField dst).toNat (v.setWidth 64))._R r.num = _
     simp only [setRegOrZr_getXReg]

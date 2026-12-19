@@ -244,7 +244,8 @@ def accAddr (pre : Bool) (b : BitVec 64) (imm9 : BitVec 9) : BitVec 64 :=
 
 theorem ldrIdx_run (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : BitVec 9) (n : Nat)
     (hn : n < 32) (dst : RegOrZr w) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
-    (b : BitVec 64) (bs : List UInt8) (hl : σ.mem.loadBytes (accAddr pre b imm9) w.bytes = some bs) :
+    (b : BitVec 64) (bs : List UInt8) (hl : σ.mem.loadBytes (accAddr pre b imm9) w.bytes = some bs)
+    (hlow : MemLow σ.mem) :
     (ldrIdxRest w pre imm9 n (zrField dst).toNat a ⟨64, b⟩).run σ =
       .ok ((), wbSt (MovWide.wr σ (zrField dst).toNat ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64))
         n (b + imm9.signExtend 64)) := by
@@ -252,7 +253,7 @@ theorem ldrIdx_run (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : Bi
   cases pre
   · simp only [accAddr, Bool.false_eq_true, if_false] at hl
     unfold ldrIdxRest
-    rw [bind_run, mem_read' σ h w b a ha hp bs hl, Outcome.ok_bind']
+    rw [bind_run, mem_read' σ h w b a ha hp bs hl hlow, Outcome.ok_bind']
     dsimp only
     rw [bind_run, ZE_same, Outcome.ok_bind']
     dsimp only
@@ -265,7 +266,7 @@ theorem ldrIdx_run (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : Bi
     unfold ldrIdxRest
     rw [bind_run, addressAdd_run _ h ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind']
     simp only [BitVec.setWidth_eq]
-    rw [bind_run, mem_read' σ h w _ a ha hp bs hl, Outcome.ok_bind']
+    rw [bind_run, mem_read' σ h w _ a ha hp bs hl hlow, Outcome.ok_bind']
     dsimp only
     rw [bind_run, ZE_same, Outcome.ok_bind']
     dsimp only
@@ -300,13 +301,13 @@ theorem slice0_run (σ : St) (n : Nat) : (Asl.Int.slice 0 0 (n : Int) : Spec.M B
 theorem strIdx_run (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : BitVec 9) (n : Nat)
     (hn : n < 32) (src : RegOrZr w) (a : AccessDescriptor) (ha : GprAcc a) (hp : a.ispair = false)
     (b : BitVec 64) (hR : ∀ r : XReg, (σ._R r.num).w = 64)
-    (hm : Asl.Mem.mapped σ.mem (accAddr pre b imm9) w.bytes = true) :
+    (hm : Asl.Mem.mapped σ.mem (accAddr pre b imm9) w.bytes = true) (hlow : MemLow σ.mem) :
     (strIdxRest w pre imm9 n (zrField src).toNat a ⟨64, b⟩).run σ =
       .ok ((), wbSt (stored σ (accAddr pre b imm9)
         (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) n (b + imm9.signExtend 64)) := by
   have hx := X_zr_run σ (zrField src) (w.bits : Int) (by cases w <;> decide) (Branch.zr_R σ hR src)
   simp only [Int.toNat_natCast] at hx
-  have hmw := fun a ha hp => mem_write' σ h w _ a ha hp (xval σ (zrField src).toNat w.bits) hm
+  have hmw := fun a ha hp => mem_write' σ h w _ a ha hp (xval σ (zrField src).toNat w.bits) hm hlow
   have h' : Inv (stored σ (accAddr pre b imm9)
       (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) := h.of_fixed rfl
   cases pre
@@ -503,7 +504,7 @@ theorem accAddr_eq [Kraken.Labels] (s : MachineData) (pc : Int64) (σ : St) (hre
 theorem rel_wb (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) (base : RegOrSp .W64)
     (v : BitVec 64) :
     Rel ⟨{ s with regs := s.regs.setRegOrSp base v }, pc⟩ (wbSt σ (regField base).toNat v) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrel.memLow⟩
   · intro r
     simp only [wbSt, setRegOrSp_getXReg]
     by_cases h31 : (regField base).toNat = 31
@@ -557,7 +558,8 @@ theorem ldr_idx_cls (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : B
           (ldrIdxRest w pre imm9 (regField base).toNat (zrField dst).toNat q.1)).run q.2)
     (hsp : σ._SP_EL0.w = 64) (hR : ∀ r : XReg, (σ._R r.num).w = 64)
     (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0) (bs : List UInt8)
-    (hl : σ.mem.loadBytes (accAddr pre (baseVal σ (regField base).toNat) imm9) w.bytes = some bs) :
+    (hl : σ.mem.loadBytes (accAddr pre (baseVal σ (regField base).toNat) imm9) w.bytes = some bs)
+    (hlow : MemLow σ.mem) :
     ((Cls.run cls word).run σ).All
       (fun q => q.2 = wbSt (MovWide.wr σ (zrField dst).toNat ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64))
         (regField base).toNat (baseVal σ (regField base).toNat + imm9.signExtend 64)) (fun _ => False) := by
@@ -566,7 +568,7 @@ theorem ldr_idx_cls (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : B
   refine createAcc1_all σ h _ _ _ _ _ (fun a ha hp => ?_)
   unfold withBase
   rw [base_run _ h base hsp hR hal,
-    ldrIdx_run σ h w pre imm9 _ (by exact (regField base).isLt) dst a ha hp _ bs hl]
+    ldrIdx_run σ h w pre imm9 _ (by exact (regField base).isLt) dst a ha hp _ bs hl hlow]
   exact rfl
 
 theorem ldr_idx_bad (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : BitVec 9)
@@ -609,7 +611,8 @@ theorem str_idx_cls (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : B
           (strIdxRest w pre imm9 (regField base).toNat (zrField src).toNat q.1)).run q.2)
     (hsp : σ._SP_EL0.w = 64) (hR : ∀ r : XReg, (σ._R r.num).w = 64)
     (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0)
-    (hm : Asl.Mem.mapped σ.mem (accAddr pre (baseVal σ (regField base).toNat) imm9) w.bytes = true) :
+    (hm : Asl.Mem.mapped σ.mem (accAddr pre (baseVal σ (regField base).toNat) imm9) w.bytes = true)
+    (hlow : MemLow σ.mem) :
     ((Cls.run cls word).run σ).All
       (fun q => q.2 = wbSt (stored σ (accAddr pre (baseVal σ (regField base).toNat) imm9)
         (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat))
@@ -619,7 +622,7 @@ theorem str_idx_cls (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : B
   refine createAcc1_all σ h _ _ _ _ _ (fun a ha hp => ?_)
   unfold withBase
   rw [base_run _ h base hsp hR hal,
-    strIdx_run σ h w pre imm9 _ (by exact (regField base).isLt) src a ha hp _ hR hm]
+    strIdx_run σ h w pre imm9 _ (by exact (regField base).isLt) src a ha hp _ hR hm hlow]
   exact rfl
 
 theorem str_idx_bad (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : BitVec 9)
@@ -728,7 +731,7 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
       rw [hacc, hrel0.mem]; exact hbs
     have harm := arm_all ⟨cls, word⟩ σ _ _ hmatch (hkb σ _ _) (hfin s σ bs hnb)
       (ldr_idx_cls _ hi0 w (isPre ix) _ base dst cls _ (heq _ hi0) hsp0 hR0
-        (hal_of s _ _ hrel0 base hst) bs hl)
+        (hal_of s _ _ hrel0 base hst) bs hl hrel0.memLowσ)
     refine Outcome.All_mono _ (fun q hq => ?_) (fun _ h => h) harm
     obtain ⟨_, σ'⟩ := q
     simp only at hq
@@ -759,7 +762,7 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
         w.bytes = some bs := by
       rw [hacc, hrel0.mem]; exact hbs
     have hall := arm_all ⟨cls, word⟩ σ _ _ hmatch (hkb σ _ _) (hfin s σ bs hnb)
-      (ldr_idx_cls _ hi0 w (isPre ix) _ base dst cls _ (heq _ hi0) hsp0 hR0 hal bs hl)
+      (ldr_idx_cls _ hi0 w (isPre ix) _ base dst cls _ (heq _ hi0) hsp0 hR0 hal bs hl hrel0.memLowσ)
     obtain ⟨q, hq, hq'⟩ := Outcome.exists_of_All_All _ hall harm
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
@@ -799,23 +802,24 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
         w.bytes = true := by
       rw [hacc, hrel0.mem]; exact hmap
     have h1 := str_idx_cls _ hi0 w (isPre ix) _ base src cls _ (heq _ hi0) hsp0 hR0
-      (hal_of s _ _ hrel0 base hst) hm
+      (hal_of s _ _ hrel0 base hst) hm hrel0.memLowσ
     rw [hacc, hnb] at h1
     refine arm_all ⟨cls, word⟩ σ _ _ hmatch ?_ ?_ h1
     · unfold wbSt AddImm.St.setX'; split <;> rfl
     · unfold wbSt strPost AddImm.St.setX'; split <;> rfl
   have hpost : ∀ s σ, Setting s p σ →
+      Asl.Mem.mapped s.dmem (kaddrIdx s base c p ix) w.bytes = true →
       Inv (wbSt (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (regField base).toNat (knew s base c p)) ∧
       (wbSt (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (regField base).toNat (knew s base c p)).fixed =
         σ.fixed ∧
       Rel ⟨{ s with regs := (s.regs.setRegOrSp base (knew s base c p)), dmem := (Mem.storeInt s.dmem
           (kaddrIdx s base c p ix) w.bytes (s.regs.getRegOrZr src).toInt) }, p.upper⟩
         (wbSt (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (regField base).toNat (knew s base c p)) := by
-    intro s σ hs
+    intro s σ hs hmk
     have hw := wb_inv (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (hs.inv.of_fixed rfl)
       (regField base).toNat (knew s base c p)
     exact ⟨hw.1, hw.2, rel_wb _ p.upper _
-      (rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp)) base (knew s base c p)⟩
+      (rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp) hmk) base (knew s base c p)⟩
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
   · rw [kraken_str_idx] at hk
     obtain ⟨hst, ⟨bs, hbs⟩, hpk⟩ := hk
@@ -824,7 +828,7 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨h1, h2, h3⟩ := hpost s σ hs
+    obtain ⟨h1, h2, h3⟩ := hpost s σ hs (mapped_of_loadBytes hbs)
     exact ⟨h1, h2, _, h3, hpk⟩
   · rw [kraken_str_idx]
     obtain ⟨hi0, hrel0, hsp0, hR0, hacc, hnb⟩ := setup s σ hs.toSetting
@@ -849,7 +853,7 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (hpost s σ hs.toSetting).2.2
+    exact hq _ (hpost s σ hs.toSetting hmap).2.2
 
 theorem noOverlap_of {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = false) :
     NoOverlap (regField b).toNat (zrField r).toNat := by
@@ -1128,20 +1132,50 @@ theorem freshMem_load (a : BitVec 64) (n : Nat) (hn : n ≤ 8) :
 /-- Kraken's state for the justification: registers zero, and eight bytes mapped at `a`. -/
 def freshSt (a : BitVec 64) : MachineData := { dmem := freshMem a }
 
+/-- The witness's register value for an indexed access (`witV`). -/
+def idxV [Kraken.Labels] (c : ConstExpr) (p : Std.Rco Int64) (ix : Index) : BitVec 64 :=
+  witV (c.interp! p).toInt (ix == .Post)
+
+/-- The witness's access address is low: `2^20` plus less than 16. -/
+theorem kaddrIdx_low [Kraken.Labels] (base : RegOrSp .W64) (c : ConstExpr) (p : Std.Rco Int64)
+    (ix : Index) :
+    (kaddrIdx ({ regs := witRegs (idxV c p ix) } : MachineData) base c p ix).toNat + 16 ≤ 2 ^ 55 := by
+  cases ix
+  · have h := witAddr_low (c.interp! p).toInt 0 (by decide)
+    simp only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] at h
+    simp only [kaddrIdx, knew, idxV, witRegs_get, BitVec.signed]
+    rw [show (Index.Pre == Index.Post) = false from rfl, witV_add]; exact h
+  · simp only [kaddrIdx, idxV, witRegs_get, show (Index.Post == Index.Post) = true from rfl, witV,
+      ite_true]
+    decide
+
+/-- Kraken's state for the justification: every register `idxV`, so that the access address is
+low, and eight bytes mapped there. -/
+def idxSt [Kraken.Labels] (base : RegOrSp .W64) (c : ConstExpr) (p : Std.Rco Int64) (ix : Index) :
+    MachineData :=
+  { regs := witRegs (idxV c p ix),
+    dmem := freshMem (kaddrIdx ({ regs := witRegs (idxV c p ix) } : MachineData) base c p ix) }
+
+theorem idxSt_low [Kraken.Labels] (base : RegOrSp .W64) (c : ConstExpr) (p : Std.Rco Int64)
+    (ix : Index) : MemLow (idxSt base c p ix).dmem :=
+  memLow_fresh _ 8 (by decide) (kaddrIdx_low base c p ix)
+
 theorem ldr_idx_completes [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegOrSp .W64)
     (c : ConstExpr) (ix : Index) (p : Std.Rco Int64) (hb : base.base ≠ .SP) :
     (KrakenASL.Kraken.run ⟨w, .LDR dst (.addr ⟨base, .imm ⟨c, some ix⟩⟩)⟩
-      (freshSt (kaddrIdx {} base c p ix)) p).All (fun st => st.pc = p.upper) := by
+      (idxSt base c p ix) p).All (fun st => st.pc = p.upper) := by
   rw [kraken_ldr_idx]
-  obtain ⟨bs, hbs⟩ := freshMem_load (kaddrIdx {} base c p ix) w.bytes (by cases w <;> decide)
+  obtain ⟨bs, hbs⟩ := freshMem_load (kaddrIdx (idxSt base c p ix) base c p ix) w.bytes
+    (by cases w <;> decide)
   exact ⟨fun h => absurd h hb, bs, hbs, rfl⟩
 
 theorem str_idx_completes [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegOrSp .W64)
     (c : ConstExpr) (ix : Index) (p : Std.Rco Int64) (hb : base.base ≠ .SP) :
     (KrakenASL.Kraken.run ⟨w, .STR src ⟨base, .imm ⟨c, some ix⟩⟩⟩
-      (freshSt (kaddrIdx {} base c p ix)) p).All (fun st => st.pc = p.upper) := by
+      (idxSt base c p ix) p).All (fun st => st.pc = p.upper) := by
   rw [kraken_str_idx]
-  obtain ⟨bs, hbs⟩ := freshMem_load (kaddrIdx {} base c p ix) w.bytes (by cases w <;> decide)
+  obtain ⟨bs, hbs⟩ := freshMem_load (kaddrIdx (idxSt base c p ix) base c p ix) w.bytes
+    (by cases w <;> decide)
   exact ⟨fun h => absurd h hb, ⟨bs, hbs⟩, rfl⟩
 
 theorem base_not_sp {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = true) : b.base ≠ .SP := by

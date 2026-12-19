@@ -319,6 +319,19 @@ theorem mapped_storeBytes (m : Asl.Mem) (a : BitVec 64) (bs : List UInt8) (b : B
   have := h i hi
   cases h1 : bs[(b + BitVec.ofNat 64 i - a).toNat]? <;> simp_all
 
+/-- Kraken's store of an integer is a store of its bytes. -/
+theorem storeInt_eq_storeBytes (m : Asl.Mem) (a : BitVec 64) (n : Nat) (v : Int) :
+    _root_.Mem.storeInt m a n v = m.storeBytes a (Int.toBytes n v) := by
+  unfold _root_.Mem.storeInt; rfl
+
+/-- An address mapped after a store was mapped before, or is one of the bytes stored. -/
+theorem mem_storeBytes {m : Asl.Mem} {a p : BitVec 64} {bs : List UInt8}
+    (h : p ∈ m.storeBytes a bs) : p ∈ m ∨ ∃ i < bs.length, p = a + BitVec.ofNat 64 i := by
+  simp only [_root_.Mem.storeBytes, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff] at h
+  rcases h with h | h
+  · exact .inl h
+  · exact .inr ((mem_At_iff bs a p).mp h)
+
 /-- Storing one byte at a mapped address leaves the set of mapped addresses unchanged. -/
 theorem isSome_storeBytes1 (m : Asl.Mem) (q : BitVec 64) (b : List UInt8) (hb : b.length = 1)
     (hq : (m.get? q).isSome = true) (p : BitVec 64) :
