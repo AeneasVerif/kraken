@@ -1436,6 +1436,16 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpCanonDom
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpCanonLoop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpCanonStep
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpEquiv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpGeqCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpNorm
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpNormBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpNormSub
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzAdd
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpMpzBit
