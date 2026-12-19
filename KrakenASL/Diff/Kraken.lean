@@ -208,7 +208,7 @@ def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 81
+  let k ← rnd 83
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -347,6 +347,22 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     let a : AddrExpr := ⟨base, .imm ⟨.int64 (Int64.ofInt off), some ix⟩⟩
     if k ≤ 78 then return ⟨w, .LDR r (.addr a)⟩
     else return ⟨w, .STR r a⟩
+  | 81 | 82 =>
+    -- Register offset: any extension (with the index register width assemblers require), a shift
+    -- of 0 or the access size's log2, or (rarely) another shift, which has no encoding.
+    let t : MemExtendType := match ← rnd 4 with
+      | 0 => .UXTW | 1 => .SXTW | 2 => .UXTX | _ => .SXTX
+    let amt : MemExtendAmount := match ← rnd 8 with
+      | 0 => .E1 | 1 | 2 | 3 => .E0 | _ => if w == .W64 then .E3 else .E2
+    let rw := t.regWidth
+    let base ← rndRegOrSp .W64
+    let rr ← rndRegOrZr rw
+    -- (an index that is also the base would defeat `memFix`; use the zero register then)
+    let rr := if sameReg base rr then RegOrZr.low .XZR rw else rr
+    let er : MemExtRegExpr := ⟨⟨rw, rr⟩, ⟨t, amt⟩⟩
+    let a : AddrExpr := ⟨base, .reg er⟩
+    if k == 81 then return ⟨w, .LDR (← rndRegOrZr w) (.addr a)⟩
+    else return ⟨w, .STR (← rndRegOrZr w) a⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -458,6 +474,11 @@ def ldstImm? : Instr → Option (RegOrSp .W64 × Int64)
     some (b, if ix == some .Post then 0 else o)
   | _ => none
 
+/-- The base and index of a load or store with a register offset. -/
+def ldstReg? : Instr → Option (RegOrSp .W64 × MemExtRegExpr)
+  | ⟨_, .LDR _ (.addr ⟨b, .reg er⟩)⟩ | ⟨_, .STR _ ⟨b, .reg er⟩⟩ => some (b, er)
+  | _ => none
+
 /-- For a load or store, sets the base register so that the address is in or next to the data
 memory: any byte from 8 before it to 8 after its end, so that accesses are unaligned, and some
 straddle an end of the memory (both models fault there). SP stays 16-byte aligned, except one time
@@ -465,7 +486,18 @@ in 8 (both models fault: `Inv` lets the OS check stack alignment, and the witnes
 hardware harness (`hw`), every access is within the data memory and SP is aligned: the harness maps
 whole pages around it, and QEMU does not check stack alignment. -/
 def memFix (hw : Bool) (i : Instr) (s : MachineData) : R MachineData := do
-  let some (base, off) := ldstImm? i | return s
+  -- A register offset: give the index register a small value (-32 to 31), so that the address
+  -- can be aimed like an immediate offset's.
+  let v ← rnd 64
+  let (ldst, s) := match ldstReg? i with
+    | some (base, er) =>
+      let s := match er.reg.reg.base with
+        | .reg x => { s with regs := s.regs.setXReg x (BitVec.ofInt 64 ((v : Int) - 32)) }
+        | .XZR => s
+      let off : Int := (s.regs.getRegOrZr64 er.reg.reg.base).apply_mem_extend er.ext
+      (some (base, Int64.ofInt off), s)
+    | none => (ldstImm? i, s)
+  let some (base, off) := ldst | return s
   -- (for the harness, 16 bytes clear of the start: aligning SP moves the address down by up to 15)
   let r1 ← rnd (memSize - 24)
   let r2 ← rnd (memSize + 16)
@@ -609,9 +641,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 81 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 83 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 81) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 83) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

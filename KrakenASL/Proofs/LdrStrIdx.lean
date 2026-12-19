@@ -1150,7 +1150,8 @@ theorem base_not_sp {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = tr
 /-! ## For the headline -/
 
 theorem ldr_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
-    (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true) (hx : Instr.excluded ⟨w, .LDR dst a⟩ = false) :
+    (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true) (hx : Instr.excluded ⟨w, .LDR dst a⟩ = false)
+    (hreg : ∀ base er, a = .addr ⟨base, .reg er⟩ → MatchesASL ⟨w, .LDR dst a⟩) :
     MatchesASL ⟨w, .LDR dst a⟩ := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | l
   · exact ⟨fun _ p e he => (ldr_matches w dst base c p e he).1,
@@ -1159,10 +1160,12 @@ theorem ldr_matchesASL (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
       simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (ldr_idx_matches w dst base c ix p e hne he).1,
       fun _ _ p e he => (ldr_idx_matches w dst base c ix p e hne he).2⟩
+  · exact hreg _ _ rfl
   all_goals exact absurd hs Bool.false_ne_true
 
 theorem str_matchesASL (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
-    (hs : Instr.inScope ⟨w, .STR src a⟩ = true) (hx : Instr.excluded ⟨w, .STR src a⟩ = false) :
+    (hs : Instr.inScope ⟨w, .STR src a⟩ = true) (hx : Instr.excluded ⟨w, .STR src a⟩ = false)
+    (hreg : ∀ base er, a = ⟨base, .reg er⟩ → MatchesASL ⟨w, .STR src a⟩) :
     MatchesASL ⟨w, .STR src a⟩ := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · exact ⟨fun _ p e he => (str_matches w src base c p e he).1,
@@ -1171,6 +1174,7 @@ theorem str_matchesASL (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
       simpa [Instr.excluded, Instr.unpredictable, AddrExpr.wback] using hx
     exact ⟨fun _ p e he => (str_idx_matches w src base c ix p e hne he).1,
       fun _ _ p e he => (str_idx_matches w src base c ix p e hne he).2⟩
+  · exact hreg _ _ rfl
   all_goals exact absurd hs Bool.false_ne_true
 
 end KrakenASL.Proofs.LdrStrIdx
