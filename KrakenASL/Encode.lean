@@ -552,6 +552,8 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .STRH _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .imm _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .imm _⟩⟩ => true
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm _⟩)⟩ => true
   | ⟨_, .LDR _ (.lit (.addr _))⟩ | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => true
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset (`.reg`), in a helper
+  -- so that case splits over this match stay small:
   | i => i.inScopeRegN
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -601,6 +603,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm ⟨c, ix⟩⟩)⟩ => ldStImmFits .W32 ix (val c)
   | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ =>
     offsetFits 19 (branchOffset val (.label l))
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset:
   | i => i.isEncodableRegN
 
 /-- The encodings of a byte, halfword or sign-extending load or store (register offset); kept out
@@ -832,6 +835,7 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       .instr_ldrsw_imm_iclass_post_index 2 (zrField dst) base ix (val c)
   | ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldr_lit_gen (litOpc w) (zrField dst) val l
   | ⟨_, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldrsw_lit 2 (zrField dst) val l
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset:
   | i => encodeRegN i
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
