@@ -368,6 +368,15 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAlg.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAlg.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAlg.SBatch02
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAlg.SBatch03
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly.Bounds
