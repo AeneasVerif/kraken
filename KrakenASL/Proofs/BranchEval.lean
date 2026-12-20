@@ -142,7 +142,8 @@ theorem arm_run_of' (e : Enc) (σ σ1 : St) (c : Bool) (hm : e.cls.encodings.any
     (h : (e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false } = arbIf c (.ok ((), σ1))) :
     Arm.run e σ = arbIf c (.ok ((), if σ1.krakenBranched then σ1
       else { σ1 with «_PC» := σ1._PC.add (Bits.lit 64 4) })) := by
-  simp only [Arm.run, step, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
+  rw [arm_run_noEoi e σ (by erw [h]; cases c <;> first | trivial | exact fun _ => trivial)]
+  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
     Bool.not_true, Bool.false_eq_true, if_false]
   erw [h]
   rw [arbIf_bind]

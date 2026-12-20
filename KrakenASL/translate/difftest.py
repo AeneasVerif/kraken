@@ -220,7 +220,9 @@ begin"""]
     # after an instruction that did not branch. A branch is detected here by a change of `_PC`,
     # independently of the translator's `krakenBranched` flag. A branch to its own address looks
     # like a fall-through here, so it would be reported as a disagreement (never hidden); with
-    # random immediates it is vanishingly rare.
+    # random immediates it is vanishingly rare. An `EndOfInstructionException` with reason
+    # `Retired` is taken as normal completion, as `step` takes it: Arm's ASL has no handler for it,
+    # so this mirrors our reading (`TRUST.md`) and is not independent evidence for it.
     lines.append(f"""    var status : string = "ok";
     let pc0 : bits(64) = _PC;
     var branched : boolean = FALSE;
@@ -229,6 +231,12 @@ begin"""]
         branched = _PC != pc0;
         if {'TRUE' if t.get('step') else 'FALSE'} && !branched then _PC = _PC + 4; end;
     catch
+        when e : EndOfInstructionException =>
+            if {'TRUE' if t.get('step') else 'FALSE'} && e.reason == EndOfInstructionReason_Retired then
+                if _PC == pc0 then _PC = _PC + 4; end;
+            else
+                status = "other exception";
+            end;
         when e : KrakenException => status = "exception " ++ e.exc.exceptype;
         otherwise => status = "other exception";
     end;

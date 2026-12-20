@@ -50,6 +50,25 @@ write of `_PC`); the differential test checks it against `aslref` with an indepe
 (`difftest.py --step`). `decode_unique` (`Proofs/Decode.lean`) proves that no other encoding in the XML
 matches a word the encoder produces, so the class is the one Arm's decode tables give.
 
+An instruction can also end early by throwing `EndOfInstructionException`. Arm's ASL contains no
+handler for it: the shared pseudocode has no `try`/`catch`, and its top-level execute function is
+an unimplemented stub. `step` catches it only with reason `Retired`, and takes that as the
+instruction completing normally. That is our reading, not Arm's code. It rests on three things:
+the Arm ARM describes `NOP` as doing nothing except advance the PC by 4, and `NOP` ends this way;
+the exception has two reasons, `Retired` and `Exception`, and `Exception` is raised only after
+exception entry; and the wait-for-interrupt hints raise `Retired` on their path with no further
+operation. The handler runs in the state at the throw (ASL does not undo side effects), then the
+PC rule above applies. Every other exception, including reason `Exception`, stays a fault. In the
+slice every `Retired` site is reached before any architectural write: the `NOP` class and the `NOP`
+case of the generic hint `HINT` raise it in their execute sections, before touching the state, and
+the CONSTRAINED UNPREDICTABLE cases of loads and stores resolved as a no-op raise it in decode (all
+of them `Instr.unpredictable`, so outside the theorems). The `--step` harness of the differential test
+mirrors the handler, so it is not independent evidence for the reading. A reviewer need not take
+the handler's scope on trust: `arm_run_noEoi` (`Proofs/Step.lean`) proves that when no behaviour
+of a class throws the exception with reason `Retired`, `step` has exactly the outcome of the step
+without the handler (`stepNoEoi`). Every family's proof goes through it (or through `arm_bad_of`,
+for a fault, which `Proofs/NoRetired.lean` shows is never this exception).
+
 **Encoder.** The theorems are about the words `encode` gives. A wrong word that still behaves as
 Kraken says the instruction does would pass every proof, so the encoder is also compared with real
 assemblers: `translate/check-encodings.py` prints random in-scope instructions with Kraken's

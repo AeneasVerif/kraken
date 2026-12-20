@@ -102,6 +102,9 @@ jobs:
       - name: Encoder against GNU as and clang
         run: |
           for seed in 1 2 3; do python3 KrakenASL/translate/check-encodings.py --seed "$seed" --count 4000; done
+      # The per-function NR lemmas are what the generator makes.
+      - name: Generated NR lemmas
+        run: python3 KrakenASL/translate/gen-noretired.py --check
       - name: Kraken against the spec
         run: |
           for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done

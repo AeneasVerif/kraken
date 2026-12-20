@@ -506,7 +506,8 @@ theorem arm_all (e : Enc) (σ σ1 σ2 : St) (hm : e.cls.encodings.any (·.matche
       (fun _ => False)) :
     (Arm.run e σ).All (fun p => p.2 = σ2) (fun _ => False) := by
   subst h2
-  simp only [Arm.run, step, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
+  rw [arm_run_noEoi e σ (Outcome.NoRetired_of_All _ _ _ h fun _ h => h.elim)]
+  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
     Bool.not_true, Bool.false_eq_true, if_false]
   refine (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun p hp => ?_) (fun _ h => h) h)
   obtain ⟨⟨⟩, s⟩ := p
@@ -517,10 +518,8 @@ theorem arm_all (e : Enc) (σ σ1 σ2 : St) (hm : e.cls.encodings.any (·.matche
 /-- A class that faults or fails makes the step fault or fail. -/
 theorem arm_bad (e : Enc) (σ : St) (hm : e.cls.encodings.any (·.matches e.word) = true)
     (h : ((e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false }).Bad) :
-    (Arm.run e σ).Bad := by
-  simp only [Arm.run, step, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
-    Bool.not_true, Bool.false_eq_true, if_false]
-  exact Outcome.Bad_bind_left _ _ h
+    (Arm.run e σ).Bad :=
+  arm_bad_of e σ hm h
 
 /-- The rest of STR (unsigned offset) once the base is read: add the offset, read `Rt`, store. -/
 def strRest (w : RegWidth) (imm12 : BitVec 12) (t : Nat) (a : AccessDescriptor) (b : Bits) : Spec.M Unit :=
@@ -589,7 +588,7 @@ theorem matches_ldst (w : RegWidth) (opc : BitVec 2) (imm12 : BitVec 12) (rn rt 
       cls = .instr_str_imm_gen_iclass_unsigned_offset ∧ opc = 0) :
     cls.encodings.any (·.matches (ldStUoffWord (w : MemWidth).sizeField opc imm12 rn rt)) = true := by
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
       beq_iff_eq, MemWidth.sizeField] <;>
     first
     | (left; ext i hi; simp only [ldStUoffWord, BitVec.getElem_and, BitVec.getElem_append]

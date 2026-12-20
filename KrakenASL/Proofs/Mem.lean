@@ -4,6 +4,7 @@ public import KrakenASL.Proofs.Wp
 public import KrakenASL.Proofs.Eval
 public import KrakenASL.Proofs.BranchEval
 public import KrakenASL.Proofs.MemBytes
+public import KrakenASL.Proofs.NoRetired
 
 /-! # The spec's memory access, against Kraken's memory
 
@@ -656,7 +657,7 @@ theorem memSingle_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : N
   by_cases hla : Low addr
   · simp only [AArch64_MemSingle, bind_run, div8_run, Outcome.ok_bind', tagCheck_run σ h a ha.el,
       addrCheck_run σ addr hla]
-    refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha σ ?_))
+    refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha σ ?_) ((nr_KrakenMemCheck _ _ _).run _))
     simpa [hla] using hm
   · simp only [AArch64_MemSingle, bind_run, Outcome.ok_bind', tagCheck_run σ h a ha.el]
     exact Outcome.Bad_bind_left _ _ (addrCheck_bad σ addr hla)
@@ -675,7 +676,7 @@ theorem memSingleW_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : 
   by_cases hla : Low addr
   · simp only [«AArch64_MemSingle-1», bind_run, div8_run, Outcome.ok_bind',
       tagCheck_run σ h a ha.el, addrCheck_run σ addr hla]
-    refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha σ ?_))
+    refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha σ ?_) ((nr_KrakenMemCheck _ _ _).run _))
     simpa [hla] using hm
   · simp only [«AArch64_MemSingle-1», bind_run, Outcome.ok_bind', tagCheck_run σ h a ha.el]
     exact Outcome.Bad_bind_left _ _ (addrCheck_bad σ addr hla)
@@ -989,7 +990,7 @@ theorem checkSP_bad (σ : St) (h : Inv σ) (sp : BitVec 64) (hsp : σ._SP_EL0 = 
   obtain ⟨rfl, -⟩ := Prod.mk.inj (Outcome.ok.inj hv')
   rw [checkSP_run σ h sp hsp v hv hw]
   simp only [hb, ha, decide_false, Bool.not_false, Bool.and_self, ite_true]
-  exact Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_spAlignmentFault.run σ))
+  exact Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_spAlignmentFault.run σ) (nr_AArch64_SPAlignmentFault.run σ))
 
 
 /-! ## Witness states: memory in user space

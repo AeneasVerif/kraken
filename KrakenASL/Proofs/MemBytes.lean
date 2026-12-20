@@ -115,8 +115,8 @@ theorem forIn_unit_run {σ ε γ} (I : σ → Prop) (st : γ → σ → σ)
 
 /-- A loop each iteration of which either steps normally (where `P` holds of its index) or has a
 faulting behaviour (where it does not) has a faulting behaviour if `P` fails somewhere. -/
-theorem forIn_bad {σ ε β γ} (I : β → σ → Prop) (P : γ → Prop) (g : γ → β → β) (st : γ → σ → σ)
-    (body : γ → β → M σ ε (ForInStep β)) (l : List γ) (init : β) (s0 : σ) (h0 : I init s0)
+theorem forIn_bad {σ β γ} (I : β → σ → Prop) (P : γ → Prop) (g : γ → β → β) (st : γ → σ → σ)
+    (body : γ → β → M σ Spec.Exn (ForInStep β)) (l : List γ) (init : β) (s0 : σ) (h0 : I init s0)
     (hI : ∀ i ∈ l, ∀ v s, I v s → P i → I (g i v) (st i s))
     (hok : ∀ i ∈ l, ∀ v s, I v s → P i → (body i v).run s = .ok (.yield (g i v), st i s))
     (hbad : ∀ i ∈ l, ∀ v s, I v s → ¬ P i → ((body i v).run s).Bad)

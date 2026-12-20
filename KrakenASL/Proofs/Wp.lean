@@ -15,6 +15,12 @@ one (`Ex_of_All`), which is how completeness picks a behaviour of the spec. -/
 
 namespace KrakenASL.Asl
 
+/-- An end of the instruction with reason `Retired`, which `step` takes as the instruction
+completing normally (`KrakenASL/Step.lean`). -/
+def _root_.KrakenASL.Spec.Exn.retired : Spec.Exn → Bool
+  | .EndOfInstructionException ⟨.EndOfInstructionReason_Retired⟩ => true
+  | _ => false
+
 namespace Outcome
 
 /-- Some behaviour returns normally with a value satisfying `P`. -/
@@ -158,16 +164,25 @@ theorem OkAll_mono {ε α} {P P' : α → Prop} (o : Outcome ε α) (h : ∀ a, 
   | chooseBits w k ih => exact fun hk x => ih x (hk x)
   | chooseInt k ih => exact fun hk x => ih x (hk x)
 
-/-- Some behaviour throws an ASL exception or is a model failure. -/
-def Bad {ε α} : Outcome ε α → Prop
+/-- No behaviour throws an end of the instruction with reason `Retired` (`Spec.Exn.retired`). -/
+def NoRetired {σ α} : Outcome (Spec.Exn × σ) α → Prop
+  | .ok _ => True
+  | .exc x => x.1.retired = false
+  | .fail _ => True
+  | .chooseBits _ k => ∀ x, (k x).NoRetired
+  | .chooseInt k => ∀ x, (k x).NoRetired
+
+/-- Some behaviour throws an ASL exception other than an end of the instruction with reason
+`Retired` (which `step` takes as normal completion), or is a model failure. -/
+def Bad {σ α} : Outcome (Spec.Exn × σ) α → Prop
   | .ok _ => False
-  | .exc _ => True
+  | .exc x => x.1.retired = false
   | .fail _ => True
   | .chooseBits _ k => ∃ x, (k x).Bad
   | .chooseInt k => ∃ x, (k x).Bad
 
 /-- An outcome with a faulting (or failing) behaviour satisfies no `All _ (fun _ => False)`. -/
-theorem not_All_of_Bad {ε α} {P : α → Prop} (o : Outcome ε α) (h : o.Bad)
+theorem not_All_of_Bad {σ α} {P : α → Prop} (o : Outcome (Spec.Exn × σ) α) (h : o.Bad)
     (h' : o.All P (fun _ => False)) : False := by
   induction o with
   | ok a => exact h
@@ -176,24 +191,28 @@ theorem not_All_of_Bad {ε α} {P : α → Prop} (o : Outcome ε α) (h : o.Bad)
   | chooseBits w k ih => obtain ⟨x, hx⟩ := h; exact ih x hx (h' x)
   | chooseInt k ih => obtain ⟨x, hx⟩ := h; exact ih x hx (h' x)
 
-theorem Bad_of_NoOk {ε α} (o : Outcome ε α) (h : o.NoOk) : o.Bad := by
+/-- An outcome none of whose behaviours returns normally, and none of which throws an end of the
+instruction with reason `Retired`, has a faulting (or failing) behaviour. -/
+theorem Bad_of_NoOk {σ α} (o : Outcome (Spec.Exn × σ) α) (h : o.NoOk) (hr : o.NoRetired) :
+    o.Bad := by
   induction o with
   | ok a => exact h
-  | exc e => trivial
+  | exc e => exact hr
   | fail m => trivial
-  | chooseBits w k ih => exact ⟨0, ih 0 (h 0)⟩
-  | chooseInt k ih => exact ⟨0, ih 0 (h 0)⟩
+  | chooseBits w k ih => exact ⟨0, ih 0 (h 0) (hr 0)⟩
+  | chooseInt k ih => exact ⟨0, ih 0 (h 0) (hr 0)⟩
 
-theorem Bad_bind_left {ε α β} (o : Outcome ε α) (f : α → Outcome ε β) (h : o.Bad) :
-    (o.bind f).Bad := by
+theorem Bad_bind_left {σ α β} (o : Outcome (Spec.Exn × σ) α) (f : α → Outcome (Spec.Exn × σ) β)
+    (h : o.Bad) : (o.bind f).Bad := by
   induction o with
   | ok a => exact h.elim
-  | exc e => trivial
+  | exc e => exact h
   | fail m => trivial
   | chooseBits w k ih => obtain ⟨x, hx⟩ := h; exact ⟨x, ih x hx⟩
   | chooseInt k ih => obtain ⟨x, hx⟩ := h; exact ⟨x, ih x hx⟩
 
-theorem Bad_bind_right {ε α β} (o : Outcome ε α) (f : α → Outcome ε β) (h : o.Ex (fun a => (f a).Bad)) :
+theorem Bad_bind_right {σ α β} (o : Outcome (Spec.Exn × σ) α) (f : α → Outcome (Spec.Exn × σ) β)
+    (h : o.Ex (fun a => (f a).Bad)) :
     (o.bind f).Bad := by
   induction o with
   | ok a => exact h
@@ -235,8 +254,13 @@ theorem diverges_bind_left {σ ε α β} (x : M σ ε α) (f : α → M σ ε β
     Diverges (x >>= f) := ⟨fun s => by
   rw [bind_run]; exact Outcome.NoOk_bind_left _ _ (h.run s)⟩
 
-theorem Diverges.bad {σ ε α} {x : M σ ε α} (h : Diverges x) (s : σ) : (x.run s).Bad :=
-  Outcome.Bad_of_NoOk _ (h.run s)
+/-- No behaviour of `x`, from any state, throws an end of the instruction with reason `Retired`. -/
+structure NR {σ α} (x : M σ Spec.Exn α) : Prop where
+  run : ∀ s, (x.run s).NoRetired
+
+theorem Diverges.bad {σ α} {x : M σ Spec.Exn α} (h : Diverges x) (hr : NR x) (s : σ) :
+    (x.run s).Bad :=
+  Outcome.Bad_of_NoOk _ (h.run s) (hr.run s)
 
 theorem diverges_ite {σ ε α} (c : Prop) [Decidable c] (x y : M σ ε α) (hx : Diverges x)
     (hy : Diverges y) : Diverges (if c then x else y) := by

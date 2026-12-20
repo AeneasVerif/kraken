@@ -2,6 +2,7 @@ module
 
 public import KrakenASL.Proofs.Asl
 public import KrakenASL.Proofs.Wp
+public import KrakenASL.Proofs.Step
 public import KrakenASL.Statement
 
 /-! # Evaluating the spec

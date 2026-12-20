@@ -28,7 +28,7 @@ theorem fld (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 5) :
 theorem matches_add (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 5) :
     (Cls.encodings .instr_add_addsub_imm).any (·.matches (addImmWord sf sh imm12 rn rd)) = true := by
   have hsf : sf = 0 ∨ sf = 1 := by rcases sf with ⟨_|_|_⟩ <;> simp_all <;> omega
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true, beq_iff_eq]
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true, beq_iff_eq]
   rcases hsf with rfl | rfl
   · left; ext i hi
     simp only [addImmWord, BitVec.getElem_and, BitVec.getElem_append]
@@ -56,8 +56,9 @@ theorem add_imm_run (σ : St) (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : Bi
     (hel : σ.PSTATE.EL = ⟨2, 0⟩) (hR : rn.toNat < 31 → (σ.«_R» rn.toNat).w = 64) (hsp : σ.«_SP_EL0».w = 64) :
     Arm.run ⟨.instr_add_addsub_imm, addImmWord sf sh imm12 rn rd⟩ σ =
       .ok ((), addPost σ rd.toNat (addRes σ sf sh imm12 rn)) := by
+  refine arm_run_of_noEoi _ σ _ ?_
   obtain ⟨f1, f2, f3, f4, f5, f6, f7⟩ := fld sf sh imm12 rn rd
-  simp only [Arm.run, step, matches_add, Cls.run, instr_add_addsub_imm, bind_run, pure_run, Outcome.ok_bind', ite_run,
+  simp only [stepNoEoi, matches_add, Cls.run, instr_add_addsub_imm, bind_run, pure_run, Outcome.ok_bind', ite_run,
     modifyThe_run, getThe_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]

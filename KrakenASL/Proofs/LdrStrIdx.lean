@@ -653,7 +653,7 @@ theorem matches_idx (w : RegWidth) (opc : BitVec 2) (imm9 : BitVec 9) (pre : Bit
       cls = .instr_str_imm_gen_iclass_post_index ∧ opc = 0 ∧ pre = 0) :
     cls.encodings.any (·.matches (ldStIdxWord (w : MemWidth).sizeField opc imm9 pre rn rt)) = true := by
   rcases hc with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> cases w <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
       beq_iff_eq, MemWidth.sizeField] <;>
     first
     | (left; ext i hi; simp only [ldStIdxWord, BitVec.getElem_and, BitVec.getElem_append]
@@ -1051,12 +1051,21 @@ theorem strPost_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFe
       ite_true, ite_false, Bool.false_eq_true]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
-/-- A class that ends every behaviour in an exception satisfying `Q` makes the step do so. -/
+/-- An Undefined Instruction exception is not an end of the instruction with reason `Retired`. -/
+theorem undefined_not_retired (x : Exn × St) (h : IsUndefined x.1) : x.1.retired = false := by
+  obtain ⟨k, hk, -⟩ := h
+  rw [hk]
+  rfl
+
+/-- A class that ends every behaviour in an exception satisfying `Q` (none an end of the
+instruction with reason `Retired`) makes the step do so. -/
 theorem arm_exc (e : Enc) (σ : St) (hm : e.cls.encodings.any (·.matches e.word) = true)
     (Q : Exn × St → Prop)
-    (h : ((e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false }).All (fun _ => False) Q) :
+    (h : ((e.cls.run ⟨32, e.word⟩).run { σ with krakenBranched := false }).All (fun _ => False) Q)
+    (hQ : ∀ x, Q x → x.1.retired = false := by exact undefined_not_retired) :
     (Arm.run e σ).All (fun _ => False) Q := by
-  simp only [Arm.run, step, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
+  rw [arm_run_noEoi e σ (Outcome.NoRetired_of_All _ _ _ h hQ)]
+  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
     Bool.not_true, Bool.false_eq_true, if_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) h)
 
