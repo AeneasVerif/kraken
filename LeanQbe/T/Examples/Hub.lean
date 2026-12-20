@@ -1667,6 +1667,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictExprBas
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictLevel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileModeVWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
