@@ -431,6 +431,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAlg.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAlg.SBatch01
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAlg.SBatch02
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAlg.SBatch03
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Bounds
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Cert
