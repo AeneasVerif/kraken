@@ -1571,6 +1571,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictDispa
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictUnfold
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictUnfoldCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeAll
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCoreVm
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeGates
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeRo
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAnyFuel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAnyFuelInv
