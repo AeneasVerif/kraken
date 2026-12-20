@@ -1703,6 +1703,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapTcTotalBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapTcTotalBridge
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapTcTotalTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapTcTotalWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileModeVWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
