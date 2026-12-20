@@ -19,6 +19,7 @@ Run `prepare.py` and `lake build kraken_asl_run` first.
 
 import argparse
 import concurrent.futures
+import json
 import random
 import re
 import subprocess
@@ -61,10 +62,38 @@ IMPDEF_INT = {
 IMPDEF_BOOL = [
     "EDWAR is not valid on watchpoint debug event",
     "FAR is not valid on watchpoint exception",
+    "ISB generates Branch records",
     "ISV on second stage translation table walk",
+    "SPE prev br on eret",
+    "SPE prev br on exception",
+    "SPE prev br on isb",
     "WPTV field is valid",
 ]
 IMPDEF_BIT = ["WPF value on TRUE Watchpoint match"]
+
+# The system registers of the slice (name, width), which no test sets otherwise: in half of the
+# tests all are zero, as in `St.init`, but for EDSCR (`make_test`); in the other half (a "wild"
+# configuration) each is random with probability 1/2, and so is each feature the slice mentions
+# (`slice_features`), so that the code paths of other configurations run (EL2 and EL3 controls,
+# VHE, alignment checks, big-endian data, MTE, GCS, profiling, ...), whether or not they meet
+# `Inv`. Both sides set the same values (`Diff/Run.lean`, `sysregs`, has the same list).
+SYSREGS = [(r, 64) for r in [
+    "BRBCR_EL1", "BRBCR_EL2", "BRBFCR_EL1", "CPACR_EL1", "CPTR_EL2", "CPTR_EL3", "DBGPRCR_EL1",
+    "GCSCRE0_EL1", "GCSCR_EL1", "GCSCR_EL2", "GCSCR_EL3", "GCSPR_EL0", "HCRX_EL2", "HCR_EL2",
+    "MDCR_EL2", "MDCR_EL3", "OSDLR_EL1", "OSLSR_EL1", "PMBLIMITR_EL1", "PMBSR_EL1", "PMBSR_EL2",
+    "PMBSR_EL3", "PMSCR_EL1", "PMSCR_EL2", "SCR_EL3", "SCTLR2_EL1", "SCTLR2_EL2", "SCTLR2_EL3",
+    "SCTLR_EL1", "SCTLR_EL2", "SCTLR_EL3", "SMCR_EL1", "SMCR_EL2", "SMCR_EL3", "TCR_EL1",
+    "TCR_EL2", "TCR_EL3", "ZCR_EL1", "ZCR_EL2", "ZCR_EL3"]] + [(r, 32) for r in [
+    "DBGOSDLR", "DBGPRCR", "EDSCR", "HCR", "HCR2", "HSCTLR", "SCR", "SCTLR"]]
+
+
+def slice_features(_cache=[]):
+    """Every feature the slice asks `IsFeatureImplemented` about, in order of first mention (a
+    test with a wild configuration has each with probability 1/2)."""
+    if not _cache:
+        found = re.findall(r"IsFeatureImplemented\((FEAT_\w+)\)", SLICE.read_text())
+        _cache.extend(dict.fromkeys(found))
+    return _cache
 
 
 def read_names(path):
@@ -119,14 +148,33 @@ def make_test(rng, tid, fname, encs, word=None):
     sp = rand64(rng)
     if rng.random() < 0.7:
         sp = base + 16 * rng.randrange(0, MEM // 16)
+        if rng.random() < 0.2:  # misaligned, in the window (SP alignment checks)
+            sp += rng.randrange(1, 16)
     pc = rng.getrandbits(46) << 2
     mem = bytes(rng.getrandbits(8) for _ in range(MEM))
     feats = BASE_FEATURES + [f for f in OPTIONAL_FEATURES if rng.random() < 0.5]
     impdefs = ([("I", k, rng.choice(v)) for k, v in IMPDEF_INT.items()]
                + [("B", k, rng.getrandbits(1)) for k in IMPDEF_BOOL]
                + [("b", k, rng.getrandbits(1)) for k in IMPDEF_BIT])
-    return {"id": tid, "fname": fname, "word": word, "pc": pc, "sp": sp, "nzcv": rng.getrandbits(4),
-            "base": base, "mem": mem, "regs": regs, "feats": feats, "impdefs": impdefs}
+    nzcv = rng.getrandbits(4)
+    sysregs = []
+    if rng.random() < 0.5:  # a wild configuration: random system registers, any features
+        sysregs = [(r, rng.getrandbits(w)) for r, w in SYSREGS if rng.random() < 0.5]
+        if rng.random() < 0.5:  # the GCS pointer in the window, so that GCS records work
+            sysregs = [(r, v) for r, v in sysregs if r != "GCSPR_EL0"]
+            sysregs.append(("GCSPR_EL0", base + 8 * rng.randrange(1, MEM // 8)))
+    if rng.random() < 0.875:
+        # Not halted in Debug state: EDSCR.STATUS = 0b000010 ("PE is running"). With EDSCR zero,
+        # as in `St.init`, the spec's `Halted()` holds, and the code it guards (profiling,
+        # pointer checks, branch target checks, ...) would never run.
+        edscr = dict(sysregs).get("EDSCR", 0)
+        sysregs = [(r, v) for r, v in sysregs if r != "EDSCR"]
+        sysregs.append(("EDSCR", (edscr & ~0x3F) | 0b000010))
+        feats = BASE_FEATURES + [f for f in slice_features() if f not in BASE_FEATURES
+                                 and rng.random() < 0.5]
+    return {"id": tid, "fname": fname, "word": word, "pc": pc, "sp": sp, "nzcv": nzcv,
+            "base": base, "mem": mem, "regs": regs, "feats": feats, "impdefs": impdefs,
+            "sysregs": sysregs}
 
 
 def test_line(t):
@@ -134,7 +182,8 @@ def test_line(t):
     return " ".join([t["id"], fn, f"{t['word']:x}", f"{t['pc']:x}", f"{t['sp']:x}",
                      f"{t['nzcv']:x}", f"{t['base']:x}", t["mem"].hex(), ",".join(t["feats"]),
                      ";".join(f"{k}={key.replace(' ', '_')}={v}" for k, key, v in t["impdefs"])]
-                    + [f"{r:x}" for r in t["regs"]])
+                    + [f"{r:x}" for r in t["regs"]]
+                    + [",".join(f"{r}={v:x}" for r, v in t["sysregs"]) or "-"])
 
 
 def oracle_impls(slice_text):
@@ -198,6 +247,9 @@ begin"""]
         lines.append(f"    KrakenMemBytes[[{i}]] = {b}[7:0];")
     for i, r in enumerate(t["regs"]):
         lines.append(f"    _R[[{i}]] = {r}[63:0];")
+    widths = dict(SYSREGS)
+    for r, v in t["sysregs"]:
+        lines.append(f"    _{r} = {v}[{widths[r] - 1}:0];")
     n = t["nzcv"]
     lines.append(f"    _PC = {t['pc']}[63:0];")
     lines.append(f"    _SP_EL0 = {t['sp']}[63:0];")
@@ -244,16 +296,71 @@ end;
 
 
 def run_aslref(args):
-    t, impls, tmp = args
+    t, impls, tmp, cov = args
     path = Path(tmp) / f"{t['id']}.asl"
-    path.write_text(harness(t, impls))
-    r = subprocess.run([str(ASLREF), "--version-eac1", str(SLICE), str(REPLACEMENTS), str(path)],
+    text = harness(t, impls)
+    files = [SLICE, REPLACEMENTS]
+    if cov:  # the instrumented copies (coverage.py); the harness's own functions too
+        text = cov["table"].instrument(text, "harness", skip=("main",))
+        files = cov["files"]
+    path.write_text(text)
+    r = subprocess.run([str(ASLREF), "--version-eac1", *map(str, files), str(path)],
                        capture_output=True, text=True)
+    path.unlink()
+    counts, stderr = {}, r.stderr
+    if cov:
+        counts, stderr = COVERAGE.parse_debug(r.stderr)
+        counts = {k: v - cov["static"].get(k, 0) for k, v in counts.items()}
     out = [l for l in r.stdout.splitlines() if l.startswith(t["id"] + " ")]
     if r.returncode != 0 or not out:
-        err = (r.stdout + r.stderr).strip().splitlines()
-        return f"{t['id']} failure", "\n".join(err[-6:])
-    return out[0], ""
+        err = (r.stdout + stderr).strip().splitlines()
+        return f"{t['id']} failure", "\n".join(err[-6:]), counts
+    return out[0], "", counts
+
+
+def _load_coverage_py():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kraken_coverage", HERE / "coverage.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+COVERAGE = _load_coverage_py()
+
+
+def coverage_setup(tmp, sample, impls):
+    """Instrumented copies of the slice and replacements in `tmp` (coverage.py), and the debug
+    records `aslref` prints while only type-checking them with a sample harness."""
+    table = COVERAGE.Table()
+    files = []
+    for src, tag in [(SLICE, "slice"), (REPLACEMENTS, "replacements")]:
+        p = Path(tmp) / f"cov-{tag}.asl"
+        p.write_text(table.instrument(src.read_text(), tag))
+        files.append(p)
+    h = Path(tmp) / "cov-sample.asl"
+    h.write_text(table.instrument(harness(sample, impls), "harness", skip=("main",)))
+    static = COVERAGE.static_counts(ASLREF, files + [h])
+    h.unlink()
+    return {"table": table, "files": files, "static": static}
+
+
+def generate(seed, per_class, only="", word=None, step=False):
+    """The tests for one run: `per_class` random tests of each class in `roots.txt` matching
+    `only` (or of `word`, in each class it belongs to)."""
+    rng = random.Random(seed)
+    fnames = [f for f in read_names(HERE / "roots.txt") if re.search(only, f)]
+    tests = []
+    for f in fnames:
+        encs = encodings(f)
+        if word is not None and not any(word & m == v and all(word & a != b for a, b in ex)
+                                        for m, v, ex in encs):
+            continue
+        for k in range(per_class):
+            tests.append(make_test(rng, f"t{len(tests)}", f, encs, word))
+    for t in tests:
+        t["step"] = step
+    return tests
 
 
 def normalize(line):
@@ -276,25 +383,32 @@ def main():
     ap.add_argument("--step", action="store_true",
                     help="run the Lean side through KrakenASL.step (the trusted step glue); the "
                          "aslref side adds the PC advance of a non-branching instruction")
+    ap.add_argument("--coverage", metavar="OUT.json",
+                    help="run aslref on instrumented copies of the slice and replacements "
+                         "(coverage.py) and write how often each function ran")
+    ap.add_argument("--lean-bin", metavar="PATH",
+                    help="run this kraken_asl_run binary instead of `lake exe kraken_asl_run` "
+                         "(for parallel runs, which must not each invoke lake)")
+    ap.add_argument("--json", metavar="OUT.json", help="write the outcome counts here")
     args = ap.parse_args()
-    rng = random.Random(args.seed)
-    fnames = [f for f in read_names(HERE / "roots.txt") if re.search(args.only, f)]
-    tests = []
-    for f in fnames:
-        encs = encodings(f)
-        if args.word is not None and not any(args.word & m == v and all(args.word & a != b
-                                                                        for a, b in ex)
-                                             for m, v, ex in encs):
-            continue
-        for k in range(args.per_class):
-            tests.append(make_test(rng, f"t{len(tests)}", f, encs, args.word))
-    for t in tests:
-        t["step"] = args.step
+    tests = generate(args.seed, args.per_class, args.only, args.word, args.step)
     impls = oracle_impls(SLICE.read_text())
     with tempfile.TemporaryDirectory() as tmp:
+        cov = coverage_setup(tmp, tests[0], impls) if args.coverage and tests else None
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:
-            ref = list(ex.map(run_aslref, [(t, impls, tmp) for t in tests]))
-    lean = subprocess.run(["lake", "exe", "kraken_asl_run"], cwd=ROOT, capture_output=True, text=True,
+            ref = list(ex.map(run_aslref, [(t, impls, tmp, cov) for t in tests]))
+    if cov:
+        total = {}
+        for _, _, c in ref:
+            for k, v in c.items():
+                total[k] = total.get(k, 0) + v
+        Path(args.coverage).write_text(json.dumps({
+            "seed": args.seed, "per_class": args.per_class, "step": args.step,
+            "tests": len(tests), "entries": cov["table"].entries,
+            "counts": {str(k): v for k, v in sorted(total.items()) if v > 0}}))
+    ref = [(r, err) for r, err, _ in ref]
+    cmd = [args.lean_bin] if args.lean_bin else ["lake", "exe", "kraken_asl_run"]
+    lean = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
                           input="".join(test_line(t) + "\n" for t in tests))
     if lean.returncode != 0:
         sys.exit(f"kraken_asl_run failed:\n{lean.stderr[-3000:]}")
@@ -309,7 +423,14 @@ def main():
         if normalize(r) == normalize(l):
             stats["agree"] += 1
             continue
-        stats["disagree"] += 1
+        if "recursion limit reached" in err and l.split(" ")[1:2] != ["failure"]:
+            # A known difference (ASL_FINDINGS.md, finding 9): the spec bounds the recursion
+            # among the exception-level functions (`recurselimit 1` on `ELUsingAArch32`), which
+            # aslref enforces as a dynamic error; the translation ignores the bound and uses
+            # fuel. Counted apart, and listed with --show, but not a failure of the run.
+            stats["recurselimit"] = stats.get("recurselimit", 0) + 1
+        else:
+            stats["disagree"] += 1
         if shown < args.show:
             shown += 1
             print(f"DISAGREE {t['id']} {t['fname']} word={t['word']:08x}")
@@ -334,7 +455,15 @@ def main():
     for key, fs in sorted(why.items(), key=lambda kv: -len(kv[1])):
         print(f"aslref failure ({len(fs)} classes): {key[:150]}\n    e.g. {', '.join(sorted(fs)[:4])}")
     print(f"tests {len(tests)} ({len({t['fname'] for t in tests})} classes); outcomes {kinds}; "
-          f"agree {stats['agree']}, disagree {stats['disagree']}")
+          f"agree {stats['agree']}, disagree {stats['disagree']}"
+          + (f", recursion limit (finding 9) {stats['recurselimit']}" if "recurselimit" in stats
+             else ""))
+    if args.json:
+        Path(args.json).write_text(json.dumps({
+            "seed": args.seed, "per_class": args.per_class, "step": args.step,
+            "tests": len(tests), "classes": len({t["fname"] for t in tests}),
+            "outcomes": kinds, **stats,
+            "aslref_failures": {k: sorted(v) for k, v in why.items()}}, indent=1) + "\n")
     sys.exit(1 if stats["disagree"] else 0)
 
 

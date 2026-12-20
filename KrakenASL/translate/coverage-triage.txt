@@ -1,0 +1,137 @@
+# Triage of the functions the differential test never executes (coverage.py, difftest-deep.sh).
+# One line per function: `name: category: reason`, keyed `name/kind` (kind func, impdef, getter,
+# setter), `*/kind`, or `name`. Categories:
+#   unreachable  cannot run under the test's configuration (the reason says why)
+#   replaced     reachable only through code the replacements (asl/replacements.asl) or the step
+#                glue replace: memory, faults, instruction fetch
+#   gap          reachable, but the generator does not reach it (or only rarely)
+# A function cut from the slice (cuts.txt) is triaged as `cut` with its cuts.txt reason.
+
+# --- Writes to system registers -----------------------------------------------------------------
+*/setter: unreachable: no class in scope writes a system register (no MSR); the harness sets the register storage directly
+SCTLR_EL/setter: unreachable: no class in scope writes SCTLR_ELx (no MSR)
+SCTLR_ELx/setter: unreachable: no class in scope writes SCTLR_ELx (no MSR)
+SP_EL1/setter: unreachable: the test runs at EL0, where SP is SP_EL0
+SP_EL2/setter: unreachable: the test runs at EL0, where SP is SP_EL0
+SP_EL3/setter: unreachable: the test runs at EL0, where SP is SP_EL0
+GCSPR_EL1/setter: unreachable: the test runs at EL0, whose GCS pointer is GCSPR_EL0
+GCSPR_EL2/setter: unreachable: the test runs at EL0, whose GCS pointer is GCSPR_EL0
+GCSPR_EL3/setter: unreachable: the test runs at EL0, whose GCS pointer is GCSPR_EL0
+
+# --- Never called: kept by the slicer, called by nothing in the slice or the replacements --------
+S/getter: unreachable: no caller (AArch32 SIMD view S of V; no SIMD class in scope)
+S/setter: unreachable: no caller (AArch32 SIMD view S of V; no SIMD class in scope)
+V/getter: unreachable: called only by S, which nothing calls (no SIMD class in scope)
+V/setter: unreachable: called only by S, which nothing calls (no SIMD class in scope)
+Z/getter: unreachable: no caller (SVE register; no SVE class in scope)
+Z/setter: unreachable: no caller (SVE register; no SVE class in scope)
+X/getter: unreachable: the 128-bit register-pair form X(lr, hr); no class in scope uses it
+X/setter: unreachable: the 128-bit register-pair form X(lr, hr); no class in scope uses it
+AddressAdd: unreachable: the overload with an integer offset; every class in scope passes a bits(64) offset
+CreateAccDescGPR: unreachable: the overload without Rt; every class in scope passes Rt
+NoFault: unreachable: the overload NoFault(accdesc); callers use NoFault() or NoFault(accdesc, vaddress)
+
+# --- SVE and SME: reached only through V and Z, or the watchpoint syndrome -------------------------
+CurrentVL: unreachable: called only by the accessors V and Z, which nothing reaches
+CurrentNSVL: unreachable: only through CurrentVL
+CurrentSVL: unreachable: only through CurrentVL
+ImplementedSVEVectorLength: unreachable: only through CurrentVL
+ImplementedSMEVectorLength: unreachable: only through CurrentVL
+MaxImplementedVL: unreachable: only through CurrentVL
+MaxImplementedSVL: unreachable: only through CurrentVL
+SupportedPowerTwoSVL: unreachable: only through CurrentVL
+IsInHost: unreachable: only through CurrentVL and IsSVEEnabled
+IsSVEEnabled: unreachable: called only by V, which nothing reaches
+IsOriginalSVEEnabled: unreachable: only through IsSVEEnabled
+IsSMEEnabled: unreachable: only through IsSVEEnabled
+CPACR_EL1/getter: unreachable: read only by IsOriginalSVEEnabled and IsSMEEnabled
+CPTR_EL2/getter: unreachable: read only by IsOriginalSVEEnabled and IsSMEEnabled
+CPTR_EL3/getter: unreachable: read only by IsOriginalSVEEnabled and IsSMEEnabled
+ZCR_EL1/getter: unreachable: read only by CurrentNSVL
+ZCR_EL2/getter: unreachable: read only by CurrentNSVL
+ZCR_EL3/getter: unreachable: read only by CurrentNSVL
+SMCR_EL1/getter: unreachable: read only by CurrentSVL
+SMCR_EL2/getter: unreachable: read only by CurrentSVL
+SMCR_EL3/getter: unreachable: read only by CurrentSVL
+
+# --- Exception levels other than EL0 ---------------------------------------------------------------
+SP_EL1/getter: unreachable: the test runs at EL0, where SP is SP_EL0
+SP_EL2/getter: unreachable: the test runs at EL0, where SP is SP_EL0
+SP_EL3/getter: unreachable: the test runs at EL0, where SP is SP_EL0
+GCSPR_EL1/getter: unreachable: the test runs at EL0, whose GCS pointer is GCSPR_EL0
+GCSPR_EL2/getter: unreachable: the test runs at EL0, whose GCS pointer is GCSPR_EL0
+GCSPR_EL3/getter: unreachable: the test runs at EL0, whose GCS pointer is GCSPR_EL0
+GCSCR_EL1/getter: unreachable: at EL0 the GCS controls are GCSCRE0_EL1
+GCSCR_EL2/getter: unreachable: at EL0 the GCS controls are GCSCRE0_EL1
+GCSCR_EL3/getter: unreachable: at EL0 the GCS controls are GCSCRE0_EL1
+SCTLR_EL3/getter: unreachable: EL0's translation regime is EL1&0 or EL2&0, never EL3
+TCR_EL3/getter: unreachable: EL0's translation regime is EL1&0 or EL2&0, never EL3
+SCTLR2_EL3/getter: unreachable: EL0's translation regime is EL1&0 or EL2&0, never EL3
+HSCTLR/getter: unreachable: read for the regime EL2 (not EL2&0) only; EL0's regime is EL1&0 or EL2&0
+EffectiveCPTM: unreachable: called only with cptm_detected, which only the CPA multiply-add classes set (not in scope)
+
+# --- Faults the replacements never raise ------------------------------------------------------------
+# The memory replacement (KrakenMemCheck) raises only translation faults, and the spec's alignment
+# check only alignment faults: no external aborts, no debug events (watchpoints, breakpoints, halting),
+# no granule protection faults, no tag-check faults (KrakenTagCheck is a model failure), no
+# second-stage faults, and there is no instruction fetch (Step.lean).
+AArch64_BreakpointException: replaced: debug exceptions; no breakpoints without instruction fetch
+AArch64_VectorCatchException: replaced: debug exceptions (AArch32 vector catch)
+AArch64_WatchpointException: replaced: debug exceptions; the memory replacement has no watchpoints
+WatchpointRelatedSyndrome: replaced: watchpoint exceptions only
+WatchpointFARNotPrecise: replaced: watchpoint exceptions only
+AddressInNaturallyAlignedBlock: replaced: watchpoint exceptions only
+ImpDefBit: replaced: watchpoint exceptions only
+IsRelaxedWatchpointAccess: replaced: watchpoint exceptions only
+InStreamingMode: replaced: watchpoint exceptions only (IsRelaxedWatchpointAccess)
+IsContiguousSVEAccess: replaced: watchpoint exceptions only (IsRelaxedWatchpointAccess)
+IsSIMDFPAccess: replaced: watchpoint exceptions only (IsRelaxedWatchpointAccess)
+IsSMEAccess: replaced: watchpoint exceptions only (IsRelaxedWatchpointAccess)
+HaltOnBreakpointOrWatchpoint: replaced: watchpoint exceptions only
+HaltingAllowed: replaced: watchpoint exceptions only (HaltOnBreakpointOrWatchpoint)
+DoubleLockStatus: replaced: watchpoint exceptions only (HaltingAllowed)
+ExternalInvasiveDebugEnabled: replaced: watchpoint exceptions only (HaltingAllowed)
+ExternalRealmInvasiveDebugEnabled: replaced: watchpoint exceptions only (HaltingAllowed)
+ExternalRootInvasiveDebugEnabled: replaced: watchpoint exceptions only (HaltingAllowed)
+ExternalSecureInvasiveDebugEnabled: replaced: watchpoint exceptions only (HaltingAllowed)
+DBGOSDLR/getter: replaced: read only by DoubleLockStatus (watchpoints)
+DBGPRCR/getter: replaced: read only by DoubleLockStatus (watchpoints)
+DBGPRCR_EL1/getter: replaced: read only by DoubleLockStatus (watchpoints)
+OSDLR_EL1/getter: replaced: read only by DoubleLockStatus (watchpoints)
+OSLSR_EL1/getter: replaced: read only by HaltOnBreakpointOrWatchpoint (watchpoints)
+AArch64_InstructionAbort: replaced: instruction aborts; there is no instruction fetch (Step.lean)
+AArch64_BranchTargetException: replaced: needs InGuardedPage, which instruction fetch sets; there is no fetch (Step.lean), and the test starts with PSTATE.BTYPE 00
+AArch64_RaiseTagCheckFault: replaced: tag-check faults; the replacement's tag check is a model failure (KrakenTagCheck)
+TakeGPCException: replaced: granule protection faults; the memory replacement raises none
+ReportAsGPCException: replaced: granule protection faults only
+EncodeGPCSC: replaced: granule protection faults only
+PendSErrorException: replaced: asynchronous external aborts; the memory replacement raises none
+SyncExternalAbortTarget: replaced: synchronous external aborts; the memory replacement raises none
+AArch64_RouteToSErrorOffset: replaced: external aborts only
+EffectiveEA: replaced: external aborts only (SyncExternalAbortTarget)
+EffectiveHCRX_EL2_TMEA: replaced: external aborts only (SyncExternalAbortTarget)
+EffectiveHCR_TEA: replaced: external aborts only (SyncExternalAbortTarget)
+EffectiveSCR_EL3_TMEA: replaced: external aborts only (SyncExternalAbortTarget)
+EffectiveTGE: replaced: external aborts only (SyncExternalAbortTarget)
+HCR/getter: replaced: read only by EffectiveTGE (external aborts)
+HCR2/getter: replaced: read only by EffectiveHCR_TEA (external aborts)
+EffectiveHCR_EL2_DC: replaced: syndrome of synchronous external aborts only (FEAT_PFAR)
+IsPFARValid: replaced: syndrome of synchronous external aborts only (FEAT_PFAR)
+IsAsyncAbort: replaced: only through IsPFARValid (external aborts)
+AArch64_EncodeSyncErrorSyndrome: replaced: syndrome of synchronous external aborts only (FEAT_RAS)
+PEErrorState: replaced: syndrome of synchronous external aborts only (FEAT_RAS)
+ActionRequired: replaced: only through PEErrorState (external aborts)
+ErrorIsContained: replaced: only through PEErrorState (external aborts)
+ErrorIsSynchronized: replaced: only through PEErrorState (external aborts)
+FaultIsCorrected: replaced: only through PEErrorState (external aborts)
+ReportErrorAsUC: replaced: only through PEErrorState (external aborts)
+ReportErrorAsUER: replaced: only through PEErrorState (external aborts)
+ReportErrorAsUEU: replaced: only through PEErrorState (external aborts)
+StateIsRecoverable: replaced: only through PEErrorState (external aborts)
+IsExternalAbortOnWalk: replaced: second-stage faults only; the memory replacement raises none
+LS64InstructionSyndrome: unreachable: LS64 accesses only; no LD64B/ST64B class in scope
+GetLoadStoreType: unreachable: LS64 accesses only; no LD64B/ST64B class in scope
+
+# --- Other ----------------------------------------------------------------------------------------
+SCR/getter: unreachable: the AArch32 SCR is read only when EL3 uses AArch32 or there is no AArch64; every test has FEAT_AA64EL0 (HaveAArch64), and then ELStateUsingAArch32K gives AArch64 for EL3
+Unimplemented: unreachable: called only by the default body of the impdef ThisInstr, which the harness (and the translation's oracle) replaces

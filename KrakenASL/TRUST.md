@@ -9,7 +9,9 @@ translated from Arm's files. Everything else is either generated from Arm's file
 - `Generated/Spec.lean`: Arm's ASL (the A64 instruction classes in `translate/roots.txt` and
   everything they reach), sliced and lowered to Lean by `translate/`. Checked by `aslref`'s
   type-checker before lowering, and against `aslref` by the differential test
-  (`translate/difftest.py`). The translator (`translate/ocaml/lower.ml`) is trusted to preserve the
+  (`translate/difftest.py`, at depth `translate/difftest-deep.sh`, which also reports which of the
+  slice's functions the test executes, with a triage of those it never does: `translate/README.md`).
+  The translator (`translate/ocaml/lower.ml`) is trusted to preserve the
   meaning of what it lowers. An implementation-defined function with width parameters has no oracle; it
   must be cut (only `ConstrainUnpredictableBits` is), and the lowering fails if one is not.
 - `Generated/Encodings.lean`: each class's encodings and every A64 encoding (`Encoding.all`), read

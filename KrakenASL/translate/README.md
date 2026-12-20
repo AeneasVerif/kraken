@@ -73,6 +73,43 @@ and implementation-defined values, runs the class in `aslref` and in the Lean mo
 state and compares the outcome (normal end, exception kind or failure), every register, SP_EL0,
 NZCV, PC and memory. `ARBITRARY` takes `aslref`'s choices on both sides.
 
+In half of the tests the configuration is "wild": each system register of the slice that no test
+otherwise sets (`SYSREGS` in `difftest.py`) is random with probability 1/2, and so is each feature
+the slice asks about, so that the code of configurations `Inv` excludes (EL2 and EL3 controls,
+VHE, alignment checks, big-endian data, MTE, GCS, profiling, ...) runs too. In 7 of 8 tests
+`EDSCR.STATUS` says the processor is running (with `EDSCR` zero, as in `St.init`, the spec's
+`Halted()` holds and skips profiling, pointer and branch-target checks). Both sides set the same
+values; `Diff/Run.lean` is a test-only executable, and nothing the proofs use changes. A test where
+`aslref` stops with "recursion limit reached" and the Lean side does not is counted apart: the
+translation does not honour the spec's `recurselimit` (`ASL_FINDINGS.md`, finding 9). It does not
+fail the run. `--json OUT.json` writes the outcome counts, and `--lean-bin PATH` runs a built
+`kraken_asl_run` instead of `lake exe` (for parallel runs).
+
+### At depth, and function coverage
+
+```sh
+lake build kraken_asl_run
+KrakenASL/translate/difftest-deep.sh    # -s SEEDS -n PER_CLASS -p PARALLEL -o OUT; -h for all
+```
+
+runs `difftest.py` for seeds 1 to 10 with 50 tests per class, each seed with and without `--step`,
+four runs at a time. It writes into `/tmp/kraken-difftest-deep` a log and an outcome summary per
+run, `summary.txt` (one line per run and the totals) and `coverage.md`, and fails if any run
+disagrees.
+
+`coverage.md` is the function-level coverage of the test, on the `aslref` side: for every function
+of the slice and of `asl/replacements.asl` (each body, getter and setter), how often the tests
+executed it, and the functions never executed, each triaged in `coverage-triage.txt`:
+`unreachable` under the test's configuration (with the reason), `cut` or `replaced` (reachable only
+through code the slice cuts or replaces), or `gap` (the generator does not reach it). A
+never-executed function without a triage entry is listed as `UNTRIAGED`; an entry for a function
+that did run is listed as stale. With `--coverage OUT.json`, `difftest.py` runs `aslref` on copies
+of the slice, the replacements and each harness that `coverage.py` instruments with a `__debug__`
+statement at the start of every function. The instrumentation exists only for the test run: the
+slice that `prepare.py` lowers and the Lean translation the proofs use are unchanged. The Lean
+side runs that translation, so an instrumentation that changed behaviour would show up as
+disagreements.
+
 ## Our ASL
 
 - `asl/interface.asl`: what the release uses but never declares: `IsFeatureImplemented` (the feature
