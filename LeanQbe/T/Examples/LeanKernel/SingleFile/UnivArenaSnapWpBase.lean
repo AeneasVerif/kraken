@@ -475,9 +475,19 @@ public section
 @[expose] def sfQuotWpEnv : Env :=
   sfFoldWpEnvX sfQuotLivePrefixFns.reverse
 
+/-- Full live L1 function list (`lkSfRtCoreEnv_fns` filtered by `sfIsLiveName`) backing
+`sfL1WpEnv` (covers ALL Core, Decl, Env, CleanCache, Quot, ExprMap, LocalCtx L1 functions!). -/
+@[expose] def sfL1CoreLiveFns : List Fn :=
+  lkSfRtCoreEnv_fns.filter fun f => sfIsLiveName f.name
+
+/-- Conjunctive `Func.wp` semantic environment over ALL live L1 functions (`sfL1CoreLiveFns`),
+refining `sfCanonΓL1 lkSfRtLiveMod ro` (`SfEnvConj`, `EnvPostMono`, `EnvXFree` unconditionally!). -/
+@[expose] def sfL1WpEnv : Env :=
+  sfFoldWpEnvX sfL1CoreLiveFns.reverse
+
 end
 
-attribute [local irreducible] sfQuotWpEnv sfCanonΓL1
+attribute [local irreducible] sfQuotWpEnv sfL1WpEnv sfCanonΓL1
 
 private theorem sfFoldWpEnvX_xFree : ∀ (fns : List Fn), EnvXFree (sfFoldWpEnvX fns)
   | [] => fun _ _ _ _ _ _ _ _ h => False.elim h
@@ -687,6 +697,84 @@ theorem sfQuotWp_has_of_sub (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
   refine sfFoldWpEnvX_le_append post.reverse (f :: pre.reverse) hndRev _ _ _ _ _ _ _ ?_
   dsimp only [sfFoldWpEnvX]; rw [ite_eq_left rfl]; exact ⟨rfl, rfl, hwpPre⟩
 
+theorem sfL1WpEnv_conj : SfEnvConj sfL1WpEnv := by
+  have hwf : ∀ f ∈ sfL1CoreLiveFns.reverse, f.Wf := fun f hf =>
+    lkSfRtCoreEnv_fns_wf f (List.mem_filter.mp (List.mem_reverse.mp hf)).1
+  unfold sfL1WpEnv; generalize sfL1CoreLiveFns.reverse = revL at hwf ⊢
+  exact sfFoldWpEnvX_conj revL hwf
+
+theorem sfL1WpEnv_postMono : EnvPostMono sfL1WpEnv := by
+  unfold sfL1WpEnv; generalize sfL1CoreLiveFns.reverse = revL
+  exact sfFoldWpEnvX_postMono revL
+
+theorem sfL1WpEnv_xFree : EnvXFree sfL1WpEnv := by
+  unfold sfL1WpEnv; generalize sfL1CoreLiveFns.reverse = revL
+  exact sfFoldWpEnvX_xFree revL
+
+theorem sfL1WpEnv_le_sfCanonΓL1 (ro : RoState)
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
+    Env.le sfL1WpEnv (sfCanonΓL1 lkSfRtLiveMod ro) := by
+  have hsub : List.Sublist sfL1CoreLiveFns.reverse.reverse lkSfRtLiveMod.fns := by
+    rw [List.reverse_reverse]
+    exact sublist_rtLive_filter_split (List.Sublist.refl lkSfRtCoreEnv_fns)
+  unfold sfL1WpEnv sfCanonΓL1
+  generalize sfL1CoreLiveFns.reverse = revL at hsub ⊢
+  generalize lkSfRtLiveMod.fns = fnsL at hnd hsub ⊢
+  exact sfFoldWpEnvX_rev_le_foldFnEnv (fun _ _ _ _ _ _ _ _ h => False.elim h) hnd hsub
+
+theorem sfL1Wp_has_of_sub (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    {callees : List Fn} {f : Fn} {S : Spec f.as f.rs}
+    (hSub : List.Sublist (callees ++ [f]) lkSfRtCoreEnv_fns)
+    (hLive : ((callees ++ [f]).map Fn.name).all sfIsLiveName = true)
+    (hfWf : f.Wf)
+    (hCalls : Module.checkFnsCallsOk [] (callees.map Fn.sig) [] [f] = true)
+    (hxf : S.XFree)
+    (hWp : ∀ xs m Q, S xs m Q (fun _ _ _ _ => False) →
+      Func.wp sfL1WpEnv f.body xs m Q (fun _ _ _ _ => False)) :
+    sfL1WpEnv.Has f.name S := by
+  have hSubF : List.Sublist (callees ++ [f]) sfL1CoreLiveFns := by
+    have h0 := list_sublist_filter_s (fun g : Fn => sfIsLiveName g.name) hSub
+    have hEq : (callees ++ [f]).filter (fun g => sfIsLiveName g.name) = callees ++ [f] :=
+      List.filter_eq_self.mpr fun g hg => List.all_eq_true.mp hLive g.name (List.mem_map_of_mem hg)
+    rw [hEq] at h0; exact h0
+  have hndS : (sfL1CoreLiveFns.map Fn.name).Nodup :=
+    hnd.sublist ((sublist_rtLive_filter_split (List.Sublist.refl lkSfRtCoreEnv_fns)).map Fn.name)
+  have hcalls : f.callsOk (callees.map Fn.sig) [] := by
+    simpa using Module.checkFnsCallsOk_ok [] (callees.map Fn.sig) [] [f] [] f [] hCalls rfl
+  unfold sfL1WpEnv at hWp ⊢
+  generalize sfL1CoreLiveFns = subL at hSubF hndS hWp ⊢
+  have hfMem : f ∈ subL := hSubF.subset (List.mem_append_right _ List.mem_cons_self)
+  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hfMem
+  have hndSp : ((pre ++ f :: post).map Fn.name).Nodup := hsp ▸ hndS
+  have hCalSub : List.Sublist callees pre := sublist_prefix_of_nodup_s hndSp (hsp ▸ hSubF)
+  have hndApp : (pre.map Fn.name ++ f.name :: post.map Fn.name).Nodup := by
+    simpa [List.map_append] using hndSp
+  have hPreNotFPost : ∀ g ∈ pre.map Fn.name, g ∉ (f :: post).map Fn.name := fun g hg hm =>
+    (List.nodup_append.mp hndApp).2.2 g hg g hm rfl
+  have hspRev : subL.reverse = post.reverse ++ f :: pre.reverse := by
+    rw [hsp, List.reverse_append, List.reverse_cons, List.append_assoc]; rfl
+  have hndRev : ((post.reverse ++ f :: pre.reverse).map Fn.name).Nodup := by
+    rw [← hspRev, List.map_reverse]; exact nodup_reverse_s hndS
+  intro xs m Q X hs
+  have hwp0 := hWp xs m Q (hxf xs m Q X _ hs)
+  have hwpPre : f.body.wp (sfFoldWpEnvX pre.reverse) xs m Q (fun _ _ _ _ => False) := by
+    refine func_wp_callsOk_noExit_conseq hfWf hcalls (fun g a b hmem x m' P' E' hG => ?_) hwp0
+    obtain ⟨c, hc, hsig⟩ := List.mem_map.mp hmem
+    have hnm : c.name = g := congrArg Prod.fst hsig
+    have hnin : g ∉ (post.reverse ++ [f]).map Fn.name := fun hm => by
+      apply hPreNotFPost g (hnm ▸ List.mem_map_of_mem (hCalSub.subset hc))
+      rw [List.map_append] at hm
+      rcases List.mem_append.mp hm with hp | hf1
+      · rw [List.map_reverse] at hp; exact List.mem_cons_of_mem _ (List.mem_reverse.mp hp)
+      · exact List.mem_singleton.mp hf1 ▸ List.mem_cons_self
+    rw [hspRev] at hG
+    have hG' : sfFoldWpEnvX ((post.reverse ++ [f]) ++ pre.reverse) g a b x m' P' E' := by
+      simpa [List.append_assoc] using hG
+    rw [sfFoldWpEnvX_eq_of_not_mem hnin] at hG'; exact hG'
+  rw [hspRev]
+  refine sfFoldWpEnvX_le_append post.reverse (f :: pre.reverse) hndRev _ _ _ _ _ _ _ ?_
+  dsimp only [sfFoldWpEnvX]; rw [ite_eq_left rfl]; exact ⟨rfl, rfl, hwpPre⟩
+
 end
 
 private theorem sfFoldWpEnvX_embeds_moduleOk_reordered {Γ₁ : Env} {M₁ : Module}
@@ -770,6 +858,68 @@ private theorem sfFoldWpEnvX_embeds_moduleOk_reordered {Γ₁ : Env} {M₁ : Mod
   intro f hfM₁ xs m Q E E' hΓ₁
   obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hfM₁
   exact hStrong k hk xs m Q E E' hΓ₁
+
+private theorem sfFoldWpEnvX_sub_le :
+    ∀ {rev1 fns2 : List Fn}, (fns2.map Fn.name).Nodup → List.Sublist rev1.reverse fns2 →
+      Env.le (sfFoldWpEnvX rev1) (sfFoldWpEnvX fns2.reverse)
+  | [], _, _, _, _, _, _, _, _, _, _, h => False.elim h
+  | f :: r, fns2, hnd, hsub, g, a, b, xs, m, Q, E', h => by
+    rw [List.reverse_cons] at hsub
+    dsimp only [sfFoldWpEnvX] at h
+    by_cases hg : g = f.name
+    · rw [ite_eq_left hg] at h; subst hg; rcases h with ⟨rfl, rfl, hwp⟩
+      have hf2 : f ∈ fns2 := hsub.subset (List.mem_append_right _ List.mem_cons_self)
+      obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf2
+      have hndSp : ((pre ++ f :: post).map Fn.name).Nodup := hsp ▸ hnd
+      have hPreSub : List.Sublist r.reverse pre := sublist_prefix_of_nodup_s hndSp (hsp ▸ hsub)
+      have hndApp : (pre.map Fn.name ++ f.name :: post.map Fn.name).Nodup := by
+        simpa [List.map_append] using hndSp
+      have hndPre : (pre.map Fn.name).Nodup := (List.nodup_append.mp hndApp).1
+      have hspRev : fns2.reverse = post.reverse ++ f :: pre.reverse := by
+        rw [hsp, List.reverse_append, List.reverse_cons, List.append_assoc]; rfl
+      have hndRev : ((post.reverse ++ f :: pre.reverse).map Fn.name).Nodup := by
+        rw [← hspRev, List.map_reverse]; exact nodup_reverse_s hnd
+      have hwpPre : f.body.wp (sfFoldWpEnvX pre.reverse) xs m Q (fun _ _ _ _ => False) :=
+        wp_env_mono (sfFoldWpEnvX_sub_le hndPre hPreSub) _ m hwp
+      rw [hspRev]
+      refine sfFoldWpEnvX_le_append post.reverse (f :: pre.reverse) hndRev _ _ _ _ _ _ _ ?_
+      dsimp only [sfFoldWpEnvX]; rw [ite_eq_left rfl]; exact ⟨rfl, rfl, hwpPre⟩
+    · rw [ite_eq_right hg] at h
+      exact sfFoldWpEnvX_sub_le hnd ((List.sublist_append_left r.reverse [f]).trans hsub)
+        g a b xs m Q E' (sfFoldWpEnvX_xFree r _ _ _ _ _ _ _ _ h)
+
+public section
+
+theorem sfQuotWpEnv_le_sfL1WpEnv (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
+    Env.le sfQuotWpEnv sfL1WpEnv := by
+  have hndL1 : (sfL1CoreLiveFns.map Fn.name).Nodup :=
+    hnd.sublist ((sublist_rtLive_filter_split (List.Sublist.refl lkSfRtCoreEnv_fns)).map Fn.name)
+  have hsub : List.Sublist sfQuotLivePrefixFns.reverse.reverse sfL1CoreLiveFns := by
+    rw [List.reverse_reverse]
+    exact list_sublist_filter_s (fun f => sfIsLiveName f.name) sfQuotPrefixRaw_sub_rtCoreEnv_s
+  unfold sfQuotWpEnv sfL1WpEnv
+  generalize sfQuotLivePrefixFns.reverse = rev1 at hsub ⊢
+  generalize sfL1CoreLiveFns = fns2 at hndL1 hsub ⊢
+  exact sfFoldWpEnvX_sub_le hndL1 hsub
+
+theorem sfL1WpEnv_embeds_moduleOk {Γ₁ : Env} {M₁ : Module} {ordFns : List Fn}
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    (hM₁ : ModuleOk Γ₁ M₁) (hExt₁ : M₁.externs = []) (hEx₁ : M₁.exits = [])
+    (hAllLive : ∀ f ∈ M₁.fns, sfIsLiveName f.name = true)
+    (hOrdSub : List.Sublist ordFns lkSfRtCoreEnv_fns)
+    (hOrdAcyc : ∀ f ∈ M₁.fns, ∃ preO postO,
+      ordFns = preO ++ f :: postO ∧ f.callsOk (preO.map Fn.sig) []) :
+    ∀ f ∈ M₁.fns, ∀ xs m Q E E', Γ₁ f.name f.as f.rs xs m Q E →
+      sfL1WpEnv f.name f.as f.rs xs m Q E' := by
+  have hndL1 : (sfL1CoreLiveFns.map Fn.name).Nodup :=
+    hnd.sublist ((sublist_rtLive_filter_split (List.Sublist.refl lkSfRtCoreEnv_fns)).map Fn.name)
+  have hSubF : List.Sublist (ordFns.filter fun f => sfIsLiveName f.name) sfL1CoreLiveFns :=
+    list_sublist_filter_s (fun f => sfIsLiveName f.name) hOrdSub
+  unfold sfL1WpEnv
+  generalize sfL1CoreLiveFns = subL at hndL1 hSubF ⊢
+  exact sfFoldWpEnvX_embeds_moduleOk_reordered hndL1 hM₁ hExt₁ hEx₁ hAllLive hSubF hOrdAcyc
+
+end
 
 private theorem lkCoreDecl_sub_rtCoreEnv :
     List.Sublist (lkCoreFullMod.fns ++ lkDecl_fns) lkSfRtCoreEnv_fns := by
@@ -2196,6 +2346,15 @@ end
 #assert_std3 sfQuotWpEnv_xFree
 #assert_std3 sfQuotWpEnv_le_sfCanonΓL1
 #assert_std3 sfQuotWp_has_of_sub
+#assert_std3 sfL1CoreLiveFns
+#assert_std3 sfL1WpEnv
+#assert_std3 sfL1WpEnv_conj
+#assert_std3 sfL1WpEnv_postMono
+#assert_std3 sfL1WpEnv_xFree
+#assert_std3 sfL1WpEnv_le_sfCanonΓL1
+#assert_std3 sfL1Wp_has_of_sub
+#assert_std3 sfQuotWpEnv_le_sfL1WpEnv
+#assert_std3 sfL1WpEnv_embeds_moduleOk
 #assert_std3 sfCoreNoEmFns
 #assert_std3 sfCoreDead25
 #assert_std3 sfCoreLiveCertFns

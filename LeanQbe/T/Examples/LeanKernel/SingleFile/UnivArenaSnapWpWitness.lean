@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpWitnessBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpBadHdr
+import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Check
+import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -33,9 +35,10 @@ concrete finite-`Mem 64` positive inhabitation witnesses closing `[P0-2]`, `[P0-
    `lkEnvInsertCoreSpec`, AND `sfEnvUpdateCleanSingleGenSpec` across all 3 declarations on an
    explicit finite `Mem 64` 1-page slab heap (`rc = 1#32`, `upEnv = 0#64`)!
 2. **`nv_inductDecl_freeing_inhabited` (`0` hyps, `type.isForall == false`):**
-   Exercises BOTH freeing-safe `LkIndHeapExtFaithful` (instantiated on genuinely freeing
-   `nvFreeingStDestSpec`) AND `sfCheckDeclHooksInSpec witRo witPsi` on a live `.inductDecl`
-   (`inductive I : Prop`) with `check = 1#32`!
+   Exercises BOTH Round-3 real `LkIndHeapZoneFaithful` (instantiated on REAL compiled
+   `c0MheapMallocSpec`, `c0MheapFreeSpec`, `lkTcStateInitExtSpec`, and `sfTcStateDestroyRealSpec`)
+   AND Round-3 `sfCheckDeclHooksInSpec witRo witPsi` on a live `.inductDecl` (`inductive I : Prop`)
+   with `check = 1#32`!
 -/
 
 set_option autoImplicit false
@@ -51,12 +54,15 @@ open Runtime.LeanObj Runtime.Spec Runtime.ProofsLeanObj
 open Core.Name Core.Level Core.Expr Core.Spec Core.ProofsTwoZone
 open Env.Decl Env.Spec Env.ProofsUpstreamBase Env.ProofsEnv Env.ProofsEnvMut Env.QuotProofs
 open Env.Std3CleanCacheWp Env.AddDeclProofs Env.AddDeclFullCert Env.InductiveCicBridge
-open SingleFile.Wp SingleFile.Wp2 SingleFile.FullWpBadHdr SingleFile.UnivHeapDen
+open SingleFile.Wp SingleFile.Wp2 SingleFile.FullWpBadHdr SingleFile.FullWpEmbed
+open SingleFile.Kernel SingleFile.UnivHeapDen
 open SingleFile.UnivAddDeclOwned SingleFile.UnivAddDeclIndWpBase SingleFile.UnivAddDeclIndWp
 open SingleFile.UnivSingleFileDeclLoop
 open SingleFile.UnivAddDeclCoreWpBase SingleFile.UnivAddDeclCoreWpTable
 open SingleFile.UnivArenaDriverWpBase SingleFile.UnivArenaSnapWpExprBase
 open SingleFile.UnivArenaSnapWpCleanCore SingleFile.UnivArenaSnapWpInd
+open SingleFile.UnivArenaSnapWpBase SingleFile.UnivArenaSnapWpZone
+open SingleFile.UnivArenaSnapWpZoneOps SingleFile.UnivArenaSnapWpZoneStep
 open SingleFile.UnivArenaSnapWpAll SingleFile.UnivTcCicRuntimeWpBase SingleFile.UnivTcCicEnvWpBase
 open SingleFile.UnivArenaSnapWpWitnessBase
 open scoped LeanQbe.T.FC
@@ -85,6 +91,267 @@ private theorem wit_det3_eq {p1 p2 p3 : BitVec 64} {v1 v2 : BitVec 64} {v3 : Bit
   obtain ⟨x11, x12, rfl, _, hx11, hx12⟩ := sep_iff.mp hx1
   obtain ⟨y11, y12, rfl, _, hy11, hy12⟩ := sep_iff.mp hy1
   rw [hx11.symm.trans hy11, hx12.symm.trans hy12, hx2.symm.trans hy2]
+
+private theorem wit_foldWpEnv_of_all_eq {fs : List Fn} {f : Fn} {nm : Sym} {as rs : List Ty}
+    (hnm : f.name = nm) (has : f.as = as) (hrs : f.rs = rs) {xs : Tup Val as}
+    {m : Mem 64} {Q : Post rs} (hmem : f ∈ fs)
+    (hAll : ∀ g ∈ fs, g.name = nm → g = f)
+    (hwp : ∀ Γ, f.body.wp Γ (has ▸ xs) m (hrs ▸ Q) (fun _ _ _ _ => False)) :
+    sfFoldWpEnvX fs nm as rs xs m Q (fun _ _ _ _ => False) := by
+  subst hnm; subst has; subst hrs
+  induction fs with
+  | nil => cases hmem
+  | cons a tl ih =>
+    dsimp only [sfFoldWpEnvX]
+    by_cases he : f.name = a.name
+    · rw [ite_eq_left he]
+      have ha : a = f := hAll a List.mem_cons_self he.symm
+      subst ha; exact ⟨rfl, rfl, hwp _⟩
+    · rw [ite_eq_right he]
+      rcases List.mem_cons.mp hmem with rfl | htl
+      · exact absurd rfl he
+      · exact ih htl fun g hg => hAll g (List.mem_cons_of_mem _ hg)
+
+private theorem wit_dec_mem_live : lk_dec ∈ sfL1CoreLiveFns := by
+  refine List.mem_filter.mpr ⟨?_, by t_kernel_rfl⟩
+  have hCore : lk_dec ∈ lkObjCore_fns := by simp [lkObjCore_fns]
+  have hObj : lk_dec ∈ lkObj_fns :=
+    List.mem_append_left _ (List.mem_append_left _ hCore)
+  have hMpz : lk_dec ∈ Runtime.MpzBridge.lkMpzBridgeMod.fns :=
+    List.mem_append_left _ (List.mem_append_right _ hObj)
+  have hName : lk_dec ∈ lkNameMod.fns := List.mem_append_left _ hMpz
+  have hLevel : lk_dec ∈ lkLevelMod.fns := List.mem_append_left _ hName
+  have hExpr : lk_dec ∈ lkExprMod.fns := List.mem_append_left _ hLevel
+  have hExprEq : lk_dec ∈ Core.ExprEq.lkExprEqMod.fns :=
+    List.mem_append_left _ (List.mem_append_left _ hExpr)
+  have hCF : lk_dec ∈ Core.Abstract.lkCoreFullMod.fns :=
+    List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hExprEq))
+  dsimp only [lkSfRtCoreEnv_fns]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ hCF))))))))))))
+
+private theorem wit_mem_sfL1CoreLiveFns_rt {g : Fn} (hg : g ∈ sfL1CoreLiveFns) :
+    g ∈ lkSfRtCoreEnv_fns :=
+  (List.mem_filter.mp hg).1
+
+private theorem wit_ne_of_all {L : List Fn} {g : Fn} (hg : g ∈ L)
+    (hall : L.all (fun f => f.name != "lk_dec") = true) (he : g.name = "lk_dec") : g = lk_dec := by
+  have h := List.all_eq_true.mp hall g hg; rw [he] at h; cases h
+
+private theorem wit_nd_canonAx :
+    SingleFile.Decode.lkSfCanonAxiomSrc_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_gate :
+    SingleFile.Decode.lkSfGateSrc_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_decPrim :
+    SingleFile.Decode.lkSfDecPrimSrc_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_decDecl :
+    SingleFile.Decode.lkSfDecDeclSrc_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_decModeV :
+    SingleFile.Decode.lkSfDecModeVSrc_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_coreVm :
+    Accel.CoreVM.coreVm_module.fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_hookCodec :
+    Accel.Hook.Codec.lkHookCodec_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_hookEnv :
+    Accel.Hook.EnvPinned.lkHookEnv_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_hookDisp :
+    Accel.Hook.Dispatch.lkHookDispatch_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_hookGate :
+    Accel.Hook.ProofGate.lkHookProofGate_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_hookWp :
+    Accel.Hook.DispatchWp.lkHookDispatchWp_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_quotBuild :
+    Env.Quot.lkQuotBuild_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_quotCore :
+    Env.Quot.lkQuotCore_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_localCtx :
+    TypeChecker.LocalCtx.lkLocalCtx_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_exprMap :
+    Core.ExprMap.lkExprMap_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_bufCore :
+    lkSfBufferCore_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_rbMap :
+    Runtime.RbMap.lkRbMap_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_c0pp1 :
+    Env.C0pp1Prelude.lkC0pp1Util_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_whnf :
+    Env.WhnfCore.lkWhnfCore_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_cleanCache :
+    Env.Std3CleanCacheC0.lkStd3CleanCache_fns.all (fun f => f.name != "lk_dec") = true := by
+  t_kernel_rfl
+private theorem wit_nd_envRt :
+    Env.Environment.lkEnvRt_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_envCore :
+    Env.Environment.lkEnv_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_decl :
+    lkDecl_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_abstract :
+    Core.Abstract.lkAbstract_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_inst :
+    Core.Instantiate.lkInstantiate_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_replace :
+    Core.Replace.lkReplace_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_exprEq :
+    Core.ExprEq.lkExprEq_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_hashMap :
+    Runtime.HashMap.lkHashMap_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_expr :
+    lkExpr_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_level :
+    lkLevel_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_name :
+    lkName_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_mpz :
+    Runtime.MpzBridge.lkMpz_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_mheap :
+    c0MultiHeapMod.fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_mpzPrims :
+    Runtime.MpzBridge.lkMpzLimbPrims.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_objNonCtor :
+    lkObjNonCtor_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+private theorem wit_nd_objCtor :
+    lkObjCtor_fns.all (fun f => f.name != "lk_dec") = true := by t_kernel_rfl
+
+private theorem wit_nd_envLocalCore {g : Fn} (hg : g ∈ lkSfEnvLocalCore_fns)
+    (he : g.name = "lk_dec") : g = lk_dec := by
+  dsimp only [lkSfEnvLocalCore_fns] at hg
+  rcases List.mem_append.mp hg with h1 | h2
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at h1
+    rcases h1 with rfl | rfl <;> cases he
+  · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp h2
+    have hname : (if f.name == "lk_env_is_quot_init" then
+          { lk_sf_env_is_quot_init with name := f.name }
+        else if f.name == "lk_env_trust_level" then
+          { lk_sf_env_trust_level with name := f.name }
+        else if f.name == "lk_env_find_raw" then
+          { lk_sf_env_find_local with name := f.name }
+        else if f.name == "lk_env_insert_core" then
+          { lk_sf_env_insert_core_local with name := f.name }
+        else f).name = f.name := by
+      split; · rfl
+      split; · rfl
+      split; · rfl
+      split <;> rfl
+    rw [hname] at he
+    have h := List.all_eq_true.mp wit_nd_envCore f (List.mem_filter.mp hf).1
+    rw [he] at h; cases h
+
+private theorem wit_nd_envLocalRt {g : Fn} (hg : g ∈ lkSfEnvLocalRt_fns)
+    (he : g.name = "lk_dec") : g = lk_dec := by
+  dsimp only [lkSfEnvLocalRt_fns] at hg
+  obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hg
+  have hname : (if f.name == "lk_env_find_rt" then
+        { lk_sf_env_find_rt_local with name := f.name }
+      else if f.name == "lk_env_contains_rt" then
+        { lk_sf_env_contains_rt_local with name := f.name }
+      else f).name = f.name := by
+    split; · rfl
+    split <;> rfl
+  rw [hname] at he
+  have h := List.all_eq_true.mp wit_nd_envRt f hf
+  rw [he] at h; cases h
+
+private theorem wit_dec_all_eq : ∀ g ∈ lkSfRtCoreEnv_fns, g.name = "lk_dec" → g = lk_dec := by
+  intro g hg he
+  simp only [lkSfRtCoreEnv_fns, Core.Abstract.lkCoreFullMod, Core.ExprEq.lkExprEqMod,
+    lkExprMod, lkLevelMod, lkNameMod, Runtime.MpzBridge.lkMpzBridgeMod, lkObj_fns,
+    Env.Quot.lkQuot_fns, Accel.Hook.DispatchWp.lkWpHookMod,
+    Accel.Hook.Dispatch.lkHookDispatchMod, Accel.Hook.EnvPinned.lkHookEnvMod,
+    Accel.Hook.Codec.lkHookCodecMod, SingleFile.Decode.lkSfDecodeLayer1_fns,
+    List.mem_append, or_assoc] at hg
+  rcases hg with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
+    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+  · exact wit_ne_of_all h wit_nd_mheap he
+  · exact wit_ne_of_all h wit_nd_mpzPrims he
+  · simp only [lkObjCore_fns, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      first | rfl | cases he
+  · exact wit_ne_of_all h wit_nd_objCtor he
+  · exact wit_ne_of_all h wit_nd_objNonCtor he
+  · exact wit_ne_of_all h wit_nd_mpz he
+  · exact wit_ne_of_all h wit_nd_name he
+  · exact wit_ne_of_all h wit_nd_level he
+  · exact wit_ne_of_all h wit_nd_expr he
+  · exact wit_ne_of_all h wit_nd_hashMap he
+  · exact wit_ne_of_all h wit_nd_exprEq he
+  · exact wit_ne_of_all h wit_nd_replace he
+  · exact wit_ne_of_all h wit_nd_inst he
+  · exact wit_ne_of_all h wit_nd_abstract he
+  · exact wit_ne_of_all h wit_nd_decl he
+  · exact wit_nd_envLocalCore h he
+  · exact wit_nd_envLocalRt h he
+  · exact wit_ne_of_all h wit_nd_cleanCache he
+  · exact wit_ne_of_all h wit_nd_whnf he
+  · exact wit_ne_of_all h wit_nd_c0pp1 he
+  · exact wit_ne_of_all h wit_nd_rbMap he
+  · exact wit_ne_of_all h wit_nd_bufCore he
+  · exact wit_ne_of_all h wit_nd_exprMap he
+  · exact wit_ne_of_all h wit_nd_localCtx he
+  · exact wit_ne_of_all h wit_nd_quotBuild he
+  · exact wit_ne_of_all h wit_nd_quotCore he
+  · exact wit_ne_of_all h wit_nd_coreVm he
+  · exact wit_ne_of_all h wit_nd_hookCodec he
+  · exact wit_ne_of_all h wit_nd_hookEnv he
+  · exact wit_ne_of_all h wit_nd_hookDisp he
+  · exact wit_ne_of_all h wit_nd_hookGate he
+  · exact wit_ne_of_all h wit_nd_hookWp he
+  · exact wit_ne_of_all h wit_nd_canonAx he
+  · exact wit_ne_of_all h wit_nd_gate he
+  · exact wit_ne_of_all h wit_nd_decPrim he
+  · exact wit_ne_of_all h wit_nd_decDecl he
+  · exact wit_ne_of_all h wit_nd_decModeV he
+
+attribute [local irreducible] sfL1CoreLiveFns
+
+private theorem wit_lkCps_eq {as rs : List Ty} (S : Spec as rs) (xs : Tup Val as)
+    (Q : Post rs) (m : Mem 64) :
+    lkCps S xs Q m = S xs m Q (fun _ _ _ _ => False) := rfl
+
+private theorem wit_lkExpVoidCps_eq {as : List Ty} (S : Spec as [.bool, i32]) (xs : Tup Val as)
+    (onErr : BitVec 32 → Mem 64 → Prop) (onOk : Mem 64 → Prop) (m : Mem 64) :
+    lkExpVoidCps S xs onErr onOk m =
+      S xs m (fun (ok, e, ()) m' => if ok = false then onErr e m' else onOk m')
+        (fun _ _ _ _ => False) := rfl
+
+private theorem wit_lkExpValCps_eq {as : List Ty} (S : Spec as [.bool, i64, i32])
+    (xs : Tup Val as) (onErr : BitVec 32 → Mem 64 → Prop)
+    (onOk : BitVec 64 → Mem 64 → Prop) (m : Mem 64) :
+    lkExpValCps S xs onErr onOk m =
+      S xs m (fun (ok, v, e, ()) m' => if ok = false then onErr e m' else onOk v m')
+        (fun _ _ _ _ => False) := rfl
+
+private theorem wit_lkExpBoolCps_eq {as : List Ty} (S : Spec as [.bool, .bool, i32])
+    (xs : Tup Val as) (onErr : BitVec 32 → Mem 64 → Prop)
+    (onOk : Bool → Mem 64 → Prop) (m : Mem 64) :
+    lkExpBoolCps S xs onErr onOk m =
+      S xs m (fun (ok, b, e, ()) m' => if ok = false then onErr e m' else onOk b m')
+        (fun _ _ _ _ => False) := rfl
+
+private theorem wit_dec_scalar1 {m : Mem 64} {Q : Post [i32]} (hQ : Q (0#32, ()) m) :
+    lkCps sfDecRealSpec (witRt, 1#64, ()) Q m :=
+  (wit_lkCps_eq sfDecRealSpec (witRt, 1#64, ()) Q m).mpr (by
+    dsimp only [sfDecRealSpec, sfL1WpEnv]
+    exact wit_foldWpEnv_of_all_eq (f := lk_dec) rfl rfl rfl
+      (List.mem_reverse.mpr wit_dec_mem_live)
+      (fun g hg he => wit_dec_all_eq g (wit_mem_sfL1CoreLiveFns_rt (List.mem_reverse.mp hg)) he)
+      (fun Γ => Runtime.ProofsLeanObjDecOom.lk_dec_nonfree_wp Γ (witRt, 1#64, ()) m Q
+        (fun _ _ _ _ => False) (by
+          dsimp only [lkDecNonFreeSpec]
+          rw [ite_eq_left (Or.inr (by decide))]
+          exact hQ)))
+
+attribute [local irreducible] sfDecRealSpec
 
 private theorem wit_checkConstantVal_step {H : LkHeapMap} {regs : List RegionEntry}
     {live : AllocMap} {es cap len ver ctxRaw opsRaw cvalP nmP tyP : BitVec 64}
@@ -118,7 +385,7 @@ private theorem wit_checkConstantVal_step {H : LkHeapMap} {regs : List RegionEnt
        (if cap = 0#64 then emp else lkEnvSlots es slots) ⋆
        lkAddDeclTcOpsMem opsRaw witChkFn witEsFn witIpFn witDeFn witAiFn ctxRaw 0#32 0#32 ⋆ R) m1 →
       LkLiveHeapInv witRt H m1 → K m1) :
-    lkExpVoidCps (lkLeanCheckConstantValSpec witPsi sfExprCheckStructuralGenSpec)
+    lkExpVoidCps (sfLeanCheckConstantValRealSpec witPsi lkCheckNameSpec)
       (witRt, 0#64, witSlot 0, cvalP, 1#32, opsRaw, ()) errQ K m := by
   have hEnv0 : witSlot 0 ≠ 0#64 := fun h => by
     have := congrArg BitVec.toNat h
@@ -128,7 +395,7 @@ private theorem wit_checkConstantVal_step {H : LkHeapMap} {regs : List RegionEnt
     | anonymous => rw [hNm]; decide
     | str _ _ => rcases hNm with ⟨_, _, hc, _, _⟩; exact hc.1
     | num _ _ => rcases hNm with ⟨_, _, hc, _, _⟩; exact hc.1
-  dsimp only [lkExpVoidCps, lkLeanCheckConstantValSpec, lkCps, lkFieldGetSpec]
+  rw [wit_lkExpVoidCps_eq]; dsimp only [sfLeanCheckConstantValRealSpec]
   have hBadCv : ¬ (witRt = 0#64 ∨ witSlot 0 = 0#64 ∨ cvalP = 0#64 ∨
       isTaggedScalar cvalP = true) := by
     rintro (h | h | h | h)
@@ -142,38 +409,52 @@ private theorem wit_checkConstantVal_step {H : LkHeapMap} {regs : List RegionEnt
   obtain ⟨R0, hR0⟩ := liveCtor_field_cell64 hinv hCval (i := 0) (by simp)
   obtain ⟨R1, hR1⟩ := liveCtor_field_cell64 hinv hCval (i := 1) (by simp)
   obtain ⟨R2, hR2⟩ := liveCtor_field_cell64 hinv hCval (i := 2) (by simp)
-  refine ⟨nmP, R0, by simpa using hR0, 1#64, R1,
-    by simpa [show 8 + 1 * 8 = 16 by decide] using hR1, tyP, R2,
-    by simpa [show 8 + 2 * 8 = 24 by decide] using hR2, ?_⟩
-  dsimp only [lkCheckNameSpec, lkEnvContainsSpec, lkEnvFindRawSpec, lkCps]
-  rw [ite_eq_right (by rintro (h | h); exact hEnv0 h; exact hNm0 h),
-    ite_eq_right (by rintro (h | h); exact hEnv0 h; exact hNm0 h)]
+  rw [wit_lkCps_eq (lkFieldGetSpec 0)]; dsimp only [lkFieldGetSpec]
+  refine ⟨nmP, R0, by simpa using hR0, ?_⟩
+  rw [wit_lkCps_eq (lkFieldGetSpec 1)]; dsimp only [lkFieldGetSpec]
+  refine ⟨1#64, R1, by simpa [show 8 + 1 * 8 = 16 by decide] using hR1, ?_⟩
+  rw [wit_lkCps_eq (lkFieldGetSpec 2)]; dsimp only [lkFieldGetSpec]
+  refine ⟨tyP, R2, by simpa [show 8 + 2 * 8 = 24 by decide] using hR2, ?_⟩
+  rw [wit_lkCps_eq lkCheckNameSpec]; dsimp only [lkCheckNameSpec]
+  rw [wit_lkCps_eq lkEnvContainsSpec]; dsimp only [lkEnvContainsSpec]
+  rw [ite_eq_right (by rintro (h | h); exact hEnv0 h; exact hNm0 h)]
+  dsimp only [lkEnvFindRawSpec]
+  rw [ite_eq_right (by rintro (h | h); exact hEnv0 h; exact hNm0 h)]
   refine ⟨es, cap, 0#64, _, by unfold lkEnvFullMem lkEnvStructMem at hm; fperm hm, ?_⟩
+  let Q0 : Post [.bool, i32] := fun (ok, e, ()) m' => if ok = false then errQ e m' else K m'
   have hAfterName :
-      lkExpVoidCps lkExpectOkRcSpec (witRt, 0#32, ()) errQ
+      lkExpVoidCps lkExpectOkRcSpec (witRt, 0#32, ()) (fun e m' => Q0 (false, e, ()) m')
         (lkCps lkCheckDupUnivParamsSpec (0#64, 1#64, ()) (fun (e2, ()) =>
-        lkExpVoidCps lkExpectOkRcSpec (witRt, e2, ()) errQ
+        lkExpVoidCps lkExpectOkRcSpec (witRt, e2, ()) (fun e m' => Q0 (false, e, ()) m')
         (lkCps sfExprCheckStructuralGenSpec (witRt, tyP, ()) (fun (e3s, ()) =>
-        lkExpVoidCps lkExpectOkRcSpec (witRt, e3s, ()) errQ
+        lkExpVoidCps lkExpectOkRcSpec (witRt, e3s, ()) (fun e m' => Q0 (false, e, ()) m')
         (lkCps lkCheckNoMVarNoFVarSpec (tyP, ()) (fun (e3, ()) =>
-        lkExpVoidCps lkExpectOkRcSpec (witRt, e3, ()) errQ
+        lkExpVoidCps lkExpectOkRcSpec (witRt, e3, ()) (fun e m' => Q0 (false, e, ()) m')
         (lkCps lkCheckNoLooseBVarsSpec (tyP, ()) (fun (e4, ()) =>
-        lkExpVoidCps lkExpectOkRcSpec (witRt, e4, ()) errQ
-        (lkExpValCps (lkTcExprCallSpec witPsi 0#64 13#32)
-          (witRt, opsRaw, witSlot 0, 1#32, tyP, 1#64, ()) errQ fun sortE =>
-        lkExpValCps (lkTcExprCallSpec witPsi 8#64 7#32)
+        lkExpVoidCps lkExpectOkRcSpec (witRt, e4, ()) (fun e m' => Q0 (false, e, ()) m')
+        (lkExpValCps (sfTcExprCallRealSpec witPsi 0#64 13#32)
+          (witRt, opsRaw, witSlot 0, 1#32, tyP, 1#64, ()) (fun e m' => Q0 (false, e, ()) m')
+          fun sortE =>
+        lkExpValCps (sfTcExprCallRealSpec witPsi 8#64 7#32)
           (witRt, opsRaw, witSlot 0, 1#32, sortE, tyP, ())
-          (fun e m' => lkCps lkDecCoreSpec (witRt, sortE, ()) (fun _ m'' => errQ e m'') m')
-          fun ens => lkCps lkDecCoreSpec (witRt, ens, ()) (fun _ =>
-            lkCps lkDecCoreSpec (witRt, sortE, ()) (fun _ m'' => K m''))))))))))) m := by
-    dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCheckDupUnivParamsSpec, lkCps]
-    simp only [ne_eq, not_true_eq_false, ↓reduceIte, Bool.true_eq_false]
+          (fun e m' => lkCps sfDecRealSpec (witRt, sortE, ())
+            (fun _ m'' => Q0 (false, e, ()) m'') m')
+          fun ens => lkCps sfDecRealSpec (witRt, ens, ()) (fun _ =>
+            lkCps sfDecRealSpec (witRt, sortE, ())
+              (fun _ m'' => Q0 (true, 0#32, ()) m'')))))))))))
+        m := by
+    rw [wit_lkExpVoidCps_eq]; dsimp only [lkExpectOkRcSpec]
+    rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32),
+      ite_eq_right (by decide : (true : Bool) ≠ false)]
+    rw [wit_lkCps_eq]; dsimp only [lkCheckDupUnivParamsSpec]
     refine ⟨[], (by dsimp only [lkUpNameListAt]; decide), ?_⟩
-    simp only [List.nodup_nil, ↓reduceIte, not_true_eq_false]
+    rw [wit_lkExpVoidCps_eq]; dsimp only [lkExpectOkRcSpec]
+    rw [ite_eq_right (by simp), ite_eq_right (by decide : (true : Bool) ≠ false)]
     refine wit_checkExpr_step hinv hTy (by fperm hm) hnoMVar hTagOk
-      (fun e rg1 m1 he hg1 hm1 => hErr e rg1 m1 he hg1 (by fperm hm1))
+      (fun e rg1 m1 he hg1 hm1 => by
+        dsimp only [Q0]; rw [ite_eq_left rfl]; exact hErr e rg1 m1 he hg1 (by fperm hm1))
       fun rg1 m1 hg1 hm1 hinv1 => ?_
-    dsimp only [lkExpValCps, lkTcExprCallSpec, lkCps]
+    rw [wit_lkExpValCps_eq]; dsimp only [sfTcExprCallRealSpec]
     obtain ⟨mR1, hm1T, _⟩ := sep_tighten_r (by
       unfold lkAddDeclTcOpsMem at hm1
       have hm1' : ((cell64 (opsRaw + 0#64) witChkFn ⋆ cell64 (opsRaw + 40#64) ctxRaw ⋆
@@ -191,7 +472,8 @@ private theorem wit_checkConstantVal_step {H : LkHeapMap} {regs : List RegionEnt
     subst mw1
     dsimp only [witPsi]; rw [ite_eq_left (Or.inl rfl)]; refine ⟨rfl, 0#32, _, by fperm hm1T, ?_⟩
     rw [ite_eq_right (by decide : ¬ ((0#32 : BitVec 32) ≠ 0#32 ∨ (1#64 : BitVec 64) = 0#64))]
-    simp only [Bool.true_eq_false, ↓reduceIte]
+    rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
+    rw [wit_lkExpValCps_eq]; dsimp only [sfTcExprCallRealSpec]
     obtain ⟨mR2, hm2T, _⟩ := sep_tighten_r (by
       unfold lkAddDeclTcOpsMem at hm1
       exact (by fperm hm1 : ((cell64 (opsRaw + 8#64) witEsFn ⋆ cell64 (opsRaw + 40#64) ctxRaw ⋆
@@ -199,15 +481,18 @@ private theorem wit_checkConstantVal_step {H : LkHeapMap} {regs : List RegionEnt
     refine ⟨witEsFn, ctxRaw, 0#32, Eq mR2, by fperm hm2T, fun mw2 hmw2 => ?_⟩
     have hmw2Eq : mw2 = m1 := wit_det3_eq (by fperm hmw2) hm2T
     subst mw2
-    rw [ite_eq_left (Or.inr rfl)]
-    refine ⟨trivial, 0#32, _, by fperm hm2T, ?_⟩
+    dsimp only [witPsi]; rw [ite_eq_left (Or.inr rfl)]
+    refine ⟨rfl, 0#32, _, by fperm hm2T, ?_⟩
     rw [ite_eq_right (by decide : ¬ ((0#32 : BitVec 32) ≠ 0#32 ∨ (1#64 : BitVec 64) = 0#64))]
-    refine Or.inr ?_; dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left (Or.inr (by decide))]
-    refine Or.inr ?_; dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left (Or.inr (by decide))]
-    exact hK rg1 m1 hg1 (by fperm hm1) hinv1
+    rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
+    exact wit_dec_scalar1 (wit_dec_scalar1 (by
+      dsimp only [Q0]; rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
+      exact hK rg1 m1 hg1 (by fperm hm1) hinv1))
   rcases hCap with ⟨rfl, rfl⟩ | ⟨rfl, hes0, hsl16⟩
-  · rw [ite_eq_right (fun h => h.1 rfl), ite_eq_left rfl]
-    simp only [ne_eq, not_true_eq_false, ↓reduceIte]; exact hAfterName
+  · rw [ite_eq_right (fun h => h.1 rfl), ite_eq_left rfl,
+      ite_eq_right (by decide : ¬ (0#64 : BitVec 64) ≠ 0#64),
+      ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
+    exact hAfterName
   · rw [ite_eq_left ⟨by decide, hes0⟩]
     obtain ⟨kns, hMeta, hSeenK⟩ := wit_slots_meta_of_env hinv hMpzB hUsed
     rw [ite_eq_right (by decide : (16#64 : BitVec 64) ≠ 0#64)] at hm
@@ -217,8 +502,10 @@ private theorem wit_checkConstantVal_step {H : LkHeapMap} {regs : List RegionEnt
       lkAddDeclTcOpsMem opsRaw witChkFn witEsFn witIpFn witDeFn witAiFn ctxRaw 0#32 0#32 ⋆ R,
       by decide, by decide, hsl16, by fperm hm,
       liveNameIn_to_upNameAt hinv hMpzB hNm, hMeta, ?_⟩
-    rw [wit_findSlot_none hSeenK hFresh, ite_eq_left rfl]
-    simp only [ne_eq, not_true_eq_false, ↓reduceIte]; exact hAfterName
+    rw [wit_findSlot_none hSeenK hFresh]; dsimp only
+    rw [ite_eq_right (by decide : ¬ (0#64 : BitVec 64) ≠ 0#64),
+      ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
+    exact hAfterName
 
 private theorem wit_checkValHasType_step {H : LkHeapMap} {regs : List RegionEntry}
     {live : AllocMap} {ctxRaw opsRaw cvalP nmP valP tyP : BitVec 64} {val : LkExpr}
@@ -240,12 +527,12 @@ private theorem wit_checkValHasType_step {H : LkHeapMap} {regs : List RegionEntr
       (MultiHeapInv witRt rg1 live ⋆
        lkAddDeclTcOpsMem opsRaw witChkFn witEsFn witIpFn witDeFn witAiFn ctxRaw 0#32 0#32 ⋆ R) m1 →
       LkLiveHeapInv witRt H m1 → K m1) :
-    lkExpVoidCps (lkLeanCheckValHasTypeSpec witPsi sfExprCheckStructuralGenSpec)
+    lkExpVoidCps (sfLeanCheckValHasTypeRealSpec witPsi)
       (witRt, witSlot 0, cvalP, valP, 1#32, opsRaw, ()) errQ K m := by
   have hEnv0 : witSlot 0 ≠ 0#64 := fun h => by
     have := congrArg BitVec.toNat h
     rw [witSlot_toNat 0 (by decide), show (0#64 : BitVec 64).toNat = 0 from rfl] at this; omega
-  dsimp only [lkExpVoidCps, lkLeanCheckValHasTypeSpec, lkCps, lkFieldGetSpec]
+  rw [wit_lkExpVoidCps_eq]; dsimp only [sfLeanCheckValHasTypeRealSpec]
   have hBadCv : ¬ (witRt = 0#64 ∨ witSlot 0 = 0#64 ∨ cvalP = 0#64 ∨
       isTaggedScalar cvalP = true) := by
     rintro (h | h | h | h)
@@ -257,13 +544,15 @@ private theorem wit_checkValHasType_step {H : LkHeapMap} {regs : List RegionEntr
   refine ⟨witChkFn, witDeFn, _, by unfold lkAddDeclTcOpsMem at hm; fperm hm, ?_⟩
   rw [ite_eq_right (by rintro (h | h) <;> cases h)]
   refine wit_checkExpr_step hinv hVal (by fperm hm) hnoMVar hTagOk
-    (fun e rg1 m1 he hg1 hm1 => hErr e rg1 m1 he hg1 (by fperm hm1))
+    (fun e rg1 m1 he hg1 hm1 => by rw [ite_eq_left rfl]; exact hErr e rg1 m1 he hg1 (by fperm hm1))
     fun rg1 m1 hg1 hm1 hinv1 => ?_
   obtain ⟨R1, hR1⟩ := liveCtor_field_cell64 hinv1 hCval (i := 1) (by simp)
   obtain ⟨R2, hR2⟩ := liveCtor_field_cell64 hinv1 hCval (i := 2) (by simp)
-  refine ⟨1#64, R1, by simpa [show 8 + 1 * 8 = 16 by decide] using hR1,
-    tyP, R2, by simpa [show 8 + 2 * 8 = 24 by decide] using hR2, ?_⟩
-  dsimp only [lkExpValCps, lkTcExprCallSpec, lkExpBoolCps, lkTcIsDefEqSpec, lkCps]
+  rw [wit_lkCps_eq (lkFieldGetSpec 1)]; dsimp only [lkFieldGetSpec]
+  refine ⟨1#64, R1, by simpa [show 8 + 1 * 8 = 16 by decide] using hR1, ?_⟩
+  rw [wit_lkCps_eq (lkFieldGetSpec 2)]; dsimp only [lkFieldGetSpec]
+  refine ⟨tyP, R2, by simpa [show 8 + 2 * 8 = 24 by decide] using hR2, ?_⟩
+  rw [wit_lkExpValCps_eq]; dsimp only [sfTcExprCallRealSpec]
   obtain ⟨mR1, hm1T, _⟩ := sep_tighten_r (by
     unfold lkAddDeclTcOpsMem at hm1
     have hm1' : ((cell64 (opsRaw + 0#64) witChkFn ⋆ cell64 (opsRaw + 40#64) ctxRaw ⋆
@@ -279,7 +568,8 @@ private theorem wit_checkValHasType_step {H : LkHeapMap} {regs : List RegionEntr
   dsimp only [witPsi]; rw [ite_eq_left (Or.inl rfl)]
   refine ⟨rfl, 0#32, _, by fperm hm1T, ?_⟩
   rw [ite_eq_right (by decide : ¬ ((0#32 : BitVec 32) ≠ 0#32 ∨ (1#64 : BitVec 64) = 0#64))]
-  simp only [Bool.true_eq_false, ↓reduceIte]
+  rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
+  rw [wit_lkExpBoolCps_eq]; dsimp only [lkTcIsDefEqSpec]
   obtain ⟨mR2, hm2T, _⟩ := sep_tighten_r (by
     unfold lkAddDeclTcOpsMem at hm1
     exact (by fperm hm1 : ((cell64 (opsRaw + 24#64) witDeFn ⋆ cell64 (opsRaw + 40#64) ctxRaw ⋆
@@ -287,11 +577,14 @@ private theorem wit_checkValHasType_step {H : LkHeapMap} {regs : List RegionEntr
   refine ⟨witDeFn, ctxRaw, 0#32, Eq mR2, by fperm hm2T, fun mw2 hmw2 => ?_⟩
   have hmw2Eq : mw2 = m1 := wit_det3_eq (by fperm hmw2) hm2T
   subst mw2
+  dsimp only [witPsi]
   rw [ite_eq_right (by rintro (h | h) <;> cases h), ite_eq_left (Or.inr rfl)]
-  refine ⟨trivial, 0#32, _, by fperm hm2T, ?_⟩
+  refine ⟨rfl, 0#32, _, by fperm hm2T, ?_⟩
   rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
-  refine Or.inr ?_; dsimp only [lkDecNonFreeSpec]; rw [ite_eq_left (Or.inr (by decide))]
-  rw [ite_eq_right (by decide)]; exact hK rg1 m1 hg1 (by fperm hm1) hinv1
+  rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
+  exact wit_dec_scalar1 (by
+    rw [ite_eq_right (by decide), ite_eq_right (by decide : (true : Bool) ≠ false)]
+    exact hK rg1 m1 hg1 (by fperm hm1) hinv1)
 
 private theorem wit_storeConst_step {H : LkHeapMap} {regs : List RegionEntry} {live : AllocMap}
     {es cap len ver declPtr vp cvp nmP : BitVec 64} {slots : List LkEnvSlot}
@@ -650,7 +943,7 @@ private theorem wit_free_ctx_ops_err {ctxRaw opsRaw : BitVec 64} {e : BitVec 32}
     (he : e ≠ 0#32) (hO : lvF opsRaw = some 64) (hC : lvF ctxRaw = some 48)
     (hm4 : (MultiHeapInv witRt rgF lvF ⋆ witFrExt ctxRaw opsRaw ⋆ Ru) m4)
     (hErr : ∀ e m', e ≠ 0#32 → Q (e, ()) m') :
-    lkCps c0MheapFreeCap64Spec (witRt, opsRaw, ()) (fun () m5 =>
+    lkCps c0MheapFreeSpec (witRt, opsRaw, ()) (fun () m5 =>
       lkCps c0MheapFreeSpec (witRt, ctxRaw, ()) (fun () m6 => Q (e, ()) m6) m5) m4 := by
   have hOpR : (region opsRaw 64 ⋆ (MultiHeapInv witRt rgF lvF ⋆
       lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆ region (ctxRaw + 40#64) 8 ⋆
@@ -659,11 +952,10 @@ private theorem wit_free_ctx_ops_err {ctxRaw opsRaw : BitVec 64} {e : BitVec 32}
     have h1 := sep_mono (P' := region opsRaw 56) (fun _ hx => lkAddDeclTcOpsMem_to_region hx)
       (by unfold witFrExt at hm4; fperm hm4)
     exact sf_region_merge (a := opsRaw) (n₁ := 56) (n₂ := 8) (by decide) (by fperm h1)
-  refine ⟨⟨rgF, lvF,
+  refine ⟨rgF, lvF,
       lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆ region (ctxRaw + 40#64) 8 ⋆
       cell64 (witSt + 16#64) (witSlot 0) ⋆
-      array64 witDeclsPtr [witSlot 1, witSlot 2, witSlot 3] ⋆ Ru, ?_⟩,
-    fun _ => ⟨rgF, lvF, witFrExt ctxRaw opsRaw ⋆ Ru, by fperm hm4, hO⟩⟩
+      array64 witDeclsPtr [witSlot 1, witSlot 2, witSlot 3] ⋆ Ru, ?_⟩
   rw [ite_eq_right hop0]; refine ⟨64, hO, by fperm hOpR, fun rg5 m5 _ hm5 => ?_⟩
   have hCxR : (region ctxRaw 48 ⋆ (MultiHeapInv witRt rg5 (lvF.erase opsRaw) ⋆
       cell64 (witSt + 16#64) (witSlot 0) ⋆
@@ -701,7 +993,7 @@ private theorem wit_free_ctx_ops_ok {H H' : LkHeapMap} {rgF : List RegionEntry}
     (hOk : ∀ H' regs' live' es' ver' slots' m', LkHeapLe H H' →
       WitEnvState H' regs' live' es' 16#64 (len + 1#64) ver' slots' (nm :: seen) m' →
       Q (0#32, ()) m') :
-    lkCps c0MheapFreeCap64Spec (witRt, opsRaw, ()) (fun () m5 =>
+    lkCps c0MheapFreeSpec (witRt, opsRaw, ()) (fun () m5 =>
       lkCps c0MheapFreeSpec (witRt, ctxRaw, ()) (fun () m6 => Q (0#32, ()) m6) m5) m4 := by
   have hO := (hLvP opsRaw 64 hLvO2 (by decide)).1
   have hC := (hLvP ctxRaw 48 hLvC2 (by decide)).1
@@ -714,16 +1006,12 @@ private theorem wit_free_ctx_ops_ok {H H' : LkHeapMap} {rgF : List RegionEntry}
     have h1 := sep_mono (P' := region opsRaw 56) (fun _ hx => lkAddDeclTcOpsMem_to_region hx)
       (by unfold witFrExt at hm4; fperm hm4)
     exact sf_region_merge (a := opsRaw) (n₁ := 56) (n₂ := 8) (by decide) (by fperm h1)
-  refine ⟨⟨rgF, lvF,
+  refine ⟨rgF, lvF,
       lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem H' witAddrsH ⋆
       lkEnvFullMem (witSlot 0) es' 16#64 (len + 1#64) 0#64 0#32 0#32 ver' 0#64 0#64 ⋆
       lkEnvSlots es' slots' ⋆ cell64 (witSt + 16#64) (witSlot 0) ⋆
       array64 witDeclsPtr [witSlot 1, witSlot 2, witSlot 3] ⋆
-      lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆ region (ctxRaw + 40#64) 8, ?_⟩,
-    fun _ => ⟨rgF, lvF,
-      lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem H' witAddrsH ⋆
-      lkEnvFullMem (witSlot 0) es' 16#64 (len + 1#64) 0#64 0#32 0#32 ver' 0#64 0#64 ⋆
-      lkEnvSlots es' slots' ⋆ witFrExt ctxRaw opsRaw, by fperm hm4, hO⟩⟩
+      lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆ region (ctxRaw + 40#64) 8, ?_⟩
   rw [ite_eq_right hop0]; refine ⟨64, hO, by fperm hOpR, fun rg5 m5 _ hm5 => ?_⟩
   have hCxR : (region ctxRaw 48 ⋆ (MultiHeapInv witRt rg5 (lvF.erase opsRaw) ⋆
       lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem H' witAddrsH ⋆
@@ -792,7 +1080,7 @@ private theorem wit_step_nonind {H : LkHeapMap} {regs : List RegionEntry} {live 
             | (change (witSlot 2).toNat = 9 at this; rw [witSlot_toNat 2 (by decide)] at this)
             | (change (witSlot 3).toNat = 9 at this; rw [witSlot_toNat 3 (by decide)] at this)
       omega)
-  dsimp only [sfCheckDeclHooksInSpec, lkCps]
+  dsimp only [sfCheckDeclHooksInSpec, lkSfCheckDeclHooksSpec, lkCps]
   rw [ite_eq_right (by rintro (h | h) <;> cases h)]
   refine ⟨witSlot 0, 0#64,
     MultiHeapInv witRt regs live ⋆ lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem H witAddrsH ⋆
@@ -860,15 +1148,7 @@ private theorem wit_step_nonind {H : LkHeapMap} {regs : List RegionEntry} {live 
       exact Or.inr ⟨h1, h2, h3, hlen2,
         by dsimp only [live2]; rw [AllocMap.insert_ne _ hneO, AllocMap.insert_ne _ hneC]; exact h5,
         h6, h7, h8⟩
-  have hCap2W : (cap = 0#64 ∧ es = 0#64 ∧ len = 0#64 ∧ slots = []) ∨
-      (cap = 16#64 ∧ es ≠ 0#64 ∧ slots.length = 16 ∧ len.toNat ≤ 3 ∧ live2 es = some 512 ∧
-       lkEnvCountUsed slots = len.toNat ∧ LkEnvProbeWf slots ∧
-       (∀ ent ∈ slots, (ent.state &&& 3#64) ≠ 1#64 → ent.name = 0#64)) := by
-    rcases hCap2 with h | ⟨a, b, c, d, e, f, g, h8⟩
-    · exact Or.inl h
-    · exact Or.inr ⟨a, b, c, by omega, e, f, g, h8⟩
-  refine ⟨wit_stepWfAt hDeclNe9 hCap2W (by fperm hm3),
-    fun _ => ⟨lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆
+  refine ⟨fun _ => ⟨lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆
       lkAddDeclTcOpsMem opsRaw witChkFn witEsFn witIpFn witDeFn witAiFn ctxRaw 0#32 0#32 ⋆
       region (opsRaw + 56#64) 8 ⋆ region (ctxRaw + 40#64) 8 ⋆
       MultiHeapInv witRt rg2 live2 ⋆ lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem H witAddrsH ⋆
@@ -881,7 +1161,7 @@ private theorem wit_step_nonind {H : LkHeapMap} {regs : List RegionEntry} {live 
   let FrExt : Mem 64 → Prop := witFrExt ctxRaw opsRaw
   have hFreeErr : ∀ {e rgF lvF m4} {Ru : Mem 64 → Prop}, e ≠ 0#32 → lvF opsRaw = some 64 →
       lvF ctxRaw = some 48 → (MultiHeapInv witRt rgF lvF ⋆ FrExt ⋆ Ru) m4 →
-      lkCps c0MheapFreeCap64Spec (witRt, opsRaw, ()) (fun () m5 =>
+      lkCps c0MheapFreeSpec (witRt, opsRaw, ()) (fun () m5 =>
         lkCps c0MheapFreeSpec (witRt, ctxRaw, ()) (fun () m6 => Q (e, ()) m6) m5) m4 :=
     fun he hO hC hm4 => wit_free_ctx_ops_err hcx0 hop0 hneOC he hO hC hm4 hErr
   have hFreeOk : ∀ {H' rgF lvF es' ver' slots' m4},
@@ -901,7 +1181,7 @@ private theorem wit_step_nonind {H : LkHeapMap} {regs : List RegionEntry} {live 
       (MultiHeapInv witRt rgF lvF ⋆ lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem H' witAddrsH ⋆
        lkEnvFullMem (witSlot 0) es' 16#64 (len + 1#64) 0#64 0#32 0#32 ver' 0#64 0#64 ⋆
        lkEnvSlots es' slots' ⋆ FrExt) m4 →
-      lkCps c0MheapFreeCap64Spec (witRt, opsRaw, ()) (fun () m5 =>
+      lkCps c0MheapFreeSpec (witRt, opsRaw, ()) (fun () m5 =>
         lkCps c0MheapFreeSpec (witRt, ctxRaw, ()) (fun () m6 => Q (0#32, ()) m6) m5) m4 :=
     fun hLe' hdom' hwf' hes' hLvP hsl' hlen3 hlvEs' hcnt' hpwf' hUnu' hNoT' hUsed' hm4 =>
       wit_free_ctx_ops_ok hcx0 hop0 hneOC hLvO2 hLvC2 hSt.1 hNeAddrs hLe' hdom' hwf' hes' hLvP
@@ -957,7 +1237,7 @@ private theorem wit_step_nonind {H : LkHeapMap} {regs : List RegionEntry} {live 
     dsimp only [lkObjTagSpec]; rw [ite_eq_right (by simp [hc1.2.1])]
     refine ⟨hdr1, _, by fperm hmH1, ?_⟩; rw [htag0]
     simp only [show (0#32 : BitVec 32) ≠ 4#32 by decide, hc1.2.1, ↓reduceIte, Bool.false_eq_true]
-    dsimp only [lkLeanAddAxiomSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
+    dsimp only [sfLeanAddAxiomGenRealSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
       lkScalarU8GetSpec]
     have hBadA : ¬ (witRt = 0#64 ∨ witSlot 0 = 0#64 ∨ witSlot 1 = 0#64 ∨
         isTaggedScalar (witSlot 1) = true) := by
@@ -1018,7 +1298,7 @@ private theorem wit_step_nonind {H : LkHeapMap} {regs : List RegionEntry} {live 
     refine ⟨hdr2, _, by fperm hmH2, ?_⟩; rw [htag1]
     simp only [show (1#32 : BitVec 32) ≠ 4#32 by decide, show (1#32 : BitVec 32) ≠ 0#32 by decide,
       hc2.2.1, ↓reduceIte, Bool.false_eq_true]
-    dsimp only [lkLeanAddDefnSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
+    dsimp only [sfLeanAddDefnGenRealSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
       lkScalarU8GetSpec]
     have hBadD : ¬ (witRt = 0#64 ∨ witSlot 0 = 0#64 ∨ witSlot 2 = 0#64 ∨
         isTaggedScalar (witSlot 2) = true) := by
@@ -1086,7 +1366,7 @@ private theorem wit_step_nonind {H : LkHeapMap} {regs : List RegionEntry} {live 
     refine ⟨hdr3, _, by fperm hmH3, ?_⟩; rw [htag2]
     simp only [show (2#32 : BitVec 32) ≠ 4#32 by decide, show (2#32 : BitVec 32) ≠ 0#32 by decide,
       show (2#32 : BitVec 32) ≠ 1#32 by decide, hc3.2.1, ↓reduceIte, Bool.false_eq_true]
-    dsimp only [lkLeanAddThmSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec]
+    dsimp only [sfLeanAddThmGenRealSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec]
     have hBadT : ¬ (witRt = 0#64 ∨ witSlot 0 = 0#64 ∨ witSlot 3 = 0#64 ∨
         isTaggedScalar (witSlot 3) = true) := by
       rintro (h | h | h | h)
@@ -1167,7 +1447,7 @@ private theorem wit_step_ind {m0 : Mem 64}
   have hDeclNe9 : witSlot 4 ≠ 9#64 := fun h => by
     have := congrArg BitVec.toNat h
     rw [witSlot_toNat 4 (by decide), show (9#64 : BitVec 64).toNat = 9 from rfl] at this; omega
-  dsimp only [sfCheckDeclHooksInSpec, lkCps]
+  dsimp only [sfCheckDeclHooksInSpec, lkSfCheckDeclHooksSpec, lkCps]
   rw [ite_eq_right (by rintro (h | h) <;> cases h)]
   refine ⟨witSlot 0, 0#64,
     MultiHeapInv witRt [witReg0] witLive ⋆ lkRtMetaMem witRt witRm0 ⋆
@@ -1232,8 +1512,7 @@ private theorem wit_step_ind {m0 : Mem 64}
               exact w.2.2.2.2.2.1,
            w.2.2.2.2.2.2.1, w.2.2.2.2.2.2.2.1,
            fun _ _ hmp => by rw [w.2.2.2.2.2.2.2.2] at hmp; cases hmp⟩, hc⟩) hm3'⟩
-  refine ⟨wit_stepWfAt hDeclNe9 (Or.inl ⟨rfl, rfl, rfl, rfl⟩) (by fperm hm3),
-    fun _ => ⟨lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆
+  refine ⟨fun _ => ⟨lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆
       lkAddDeclTcOpsMem opsRaw witChkFn witEsFn witIpFn witDeFn witAiFn ctxRaw 0#32 0#32 ⋆
       region (opsRaw + 56#64) 8 ⋆ region (ctxRaw + 40#64) 8 ⋆
       MultiHeapInv witRt rg2 live2 ⋆ lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem witH0 witAddrsH ⋆
@@ -1290,19 +1569,11 @@ private theorem wit_step_ind {m0 : Mem 64}
     have h1 := sep_mono (P' := region opsRaw 56) (fun _ hx => lkAddDeclTcOpsMem_to_region hx)
       (by simp only [↓reduceIte] at hm3; fperm hm3)
     exact sf_region_merge (a := opsRaw) (n₁ := 56) (n₂ := 8) (by decide) (by fperm h1)
-  refine ⟨⟨rg2, live2,
+  refine ⟨rg2, live2,
       lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem witH0 witAddrsH ⋆
       lkEnvFullMem (witSlot 0) 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
       cell64 (witSt + 16#64) (witSlot 0) ⋆ array64 witDeclsPtr [witSlot 1, witSlot 2, witSlot 3] ⋆
-      lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆ region (ctxRaw + 40#64) 8, ?_⟩,
-    fun _ => ⟨rg2, live2,
-      lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem witH0 witAddrsH ⋆
-      lkEnvFullMem (witSlot 0) 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
-      (if (0#64 : BitVec 64) = 0#64 then emp else lkEnvSlots 0#64 []) ⋆
-      cell64 (witSt + 16#64) (witSlot 0) ⋆ array64 witDeclsPtr [witSlot 1, witSlot 2, witSlot 3] ⋆
-      lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆ region (ctxRaw + 40#64) 8 ⋆
-      lkAddDeclTcOpsMem opsRaw witChkFn witEsFn witIpFn witDeFn witAiFn ctxRaw 0#32 0#32 ⋆
-      region (opsRaw + 56#64) 8, by fperm hm3, hLvO2⟩⟩
+      lkSfCtxMem ctxRaw witSt 0#64 0#64 0#64 0#32 0#32 ⋆ region (ctxRaw + 40#64) 8, ?_⟩
   rw [ite_eq_right hop0]; refine ⟨64, hLvO2, by fperm hOpR, fun rg5 m5 _ hm5 => ?_⟩
   have hCxR : (region ctxRaw 48 ⋆ (MultiHeapInv witRt rg5 (live2.erase opsRaw) ⋆
       lkRtMetaMem witRt witRm0 ⋆ lkHeapObjsMem witH0 witAddrsH ⋆
@@ -1473,13 +1744,13 @@ theorem nv_sfCheckDeclHooksInSpec_stream3_nonempty :
   exact ⟨H3, es3, ver3, sl3, cell64 (witSt + 16#64) (witSlot 0) ⋆
     array64 witDeclsPtr [witSlot 1, witSlot 2, witSlot 3], hSt3.1, hsl16, hcnt3, by fperm hCore3⟩
 
-/-- **`0`-Hypothesis Positive Freeing `inductDecl` Witness (`[P0-2]`):**
+/-- **`0`-Hypothesis Positive Real `LkIndHeapZoneFaithful` & `.inductDecl` Witness (`[P0-2]`):**
 unites:
-1. Concrete freeing-safe `LkIndHeapExtFaithful` inhabitation on genuinely freeing
-   `nvFreeingStDestSpec witRt 0x0002000000000000#64` (freeing via `AllocMap.erase` — the exact
-   behavior refuted by `sfTcStateFrameOk_freeing_obstruction`!), AND
-2. Concrete finite-`Mem 64` positive inhabitation of `sfCheckDeclHooksInSpec witRo witPsi` on live
-   `.inductDecl` (`witDeclInd`, tag `6`, `check = 1#32`),
+1. Concrete real `LkIndHeapZoneFaithful` inhabitation over REAL `c0MheapMallocSpec`,
+   `c0MheapFreeSpec`, `lkTcStateInitExtSpec`, and compiled `sfTcStateDestroyRealSpec`
+   (ZERO toy mocks, ZERO `SfTcStateFrameOk`, ZERO `ExtraLivePinSafe`!), AND
+2. Concrete finite-`Mem 64` positive inhabitation of Round-3 `sfCheckDeclHooksInSpec witRo witPsi`
+   on live `.inductDecl` (`witDeclInd`, tag `6`, `check = 1#32`),
 with **ZERO** hypotheses (`type.isForall == false`)! -/
 theorem nv_inductDecl_freeing_inhabited :
     let addrs : LkTcCallbackAddrs :=
@@ -1487,29 +1758,26 @@ theorem nv_inductDecl_freeing_inhabited :
         isDefEqFn := witDeFn, addIndFn := witAiFn, tcCtx := witSt,
         indWhnfFn := 0#64, indInferFn := 0#64, indCheckFn := 0#64,
         indEnsSortFn := 0#64, indEnsTypeFn := 0#64, indIsDefEqFn := 0#64, indTcCtx := 0#64 }
-    let S_stInit : Spec [i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (0#32, ()) m
-    let S_stDest := nvFreeingStDestSpec witRt 0x0002000000000000#64
     let S_addInd : Spec [i64, i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (1#32, ()) m
     let ΨInd : RoState → CodeSpecEnv := fun r a as bs xs m Q X =>
       if h : a = addrs.addIndFn ∧ as = [i64, i64, i64, i64, i64, i64] ∧ bs = [i32] then
-        lkSfAdAddInductiveSpec c0MheapMallocSpec c0MheapFreeSpec S_stInit
-          (lkSfAdAddInductiveRunSpec r S_stDest c0MheapFreeSpec S_addInd)
+        lkSfAdAddInductiveSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
+          (lkSfAdAddInductiveRunSpec r sfTcStateDestroyRealSpec c0MheapFreeSpec S_addInd)
           (h.2.1 ▸ xs) m (h.2.2 ▸ Q) X
       else False
-    LkIndHeapExtFaithful witRt ΨInd witRo addrs c0MheapMallocSpec c0MheapFreeSpec S_stInit S_stDest
-      S_addInd sfScratchPad (sfScratchOwn witRt) (nvFreeingStMem 0x0002000000000000#64) 0#64
-      (witSlot 0) (witSlot 4) (witSlot 31) ∧
+    LkIndHeapZoneFaithful witRt ΨInd witRo addrs S_addInd 0#64 (witSlot 0) (witSlot 4)
+      (witSlot 31) ∧
     ∃ (m0 : Mem 64) (H0 : LkHeapMap),
       LiveDeclIn H0 (witSlot 4) witDeclInd ∧
       sfCheckDeclHooksInSpec witRo witPsi (witRt, 0#64, witSt, witSlot 4, 1#32, 0#64, ()) m0
         (fun (rc, ()) m' => rc = 0#32 → ∃ Rf : Mem 64 → Prop,
           (LkLiveHeapInvCore witRt H0 ⋆ lkEnvLiveMem H0 (witSlot 0) {} ⋆ Rf) m')
         (fun _ _ _ _ => False) := by
-  intro addrs S_stInit S_stDest S_addInd ΨInd
+  intro addrs S_addInd ΨInd
   obtain ⟨m0, hSt0⟩ := wit_m0_exists
   have hReal0 := witH0_realizes_all (LkHeapLe.refl witH0)
-  exact ⟨nv_lkIndHeapExtFaithful_freeing_inhabited witRt 0x0002000000000000#64 0#64 (witSlot 0)
-      (witSlot 4) (witSlot 31) (by decide) witRo addrs,
+  exact ⟨nv_lkIndHeapZoneFaithful_real_inhabited witRt 0#64 (witSlot 0) (witSlot 4) (witSlot 31)
+      witRo addrs,
     m0, witH0, hReal0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, wit_step_ind hSt0⟩
 
 end

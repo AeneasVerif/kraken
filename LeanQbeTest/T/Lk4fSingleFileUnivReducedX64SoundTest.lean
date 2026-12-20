@@ -114,6 +114,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpCleanCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpInd
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpLift
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpZoneOps
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpZoneStep
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpAll
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpWitnessBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpWitness
@@ -294,7 +296,9 @@ Directly targets the REAL **`1,398`-fn Kissat x86-64 `RoCodeImage`**
 - **ZERO** whole-arena `hPre` / `filePtr ≠ 0` (`SF-E2b` total safety),
 - **ZERO** policy or domain hypotheses on concrete `#[bs_kissat, mv_kissat]` (`SF-E2c` step-indexed
   `sfUnivStepStreamPolicyOk_bs_kissat` + `sfUnivModeVArenaDomChecked_bs_mv_kissat`!),
-- Freeing-safe `SfSnapTcIndHyp` (`LkIndHeapExtFaithful`) & general 12-ctor/8-ctor C0 WPs,
+- Round-3 populated-cache `SfSnapTcIndHyp` (`SfTcStateOwnedZoneMem`, `LkIndHeapZoneFaithful`,
+  ZERO `sfTcStateInitMem`, ZERO `ExtraLivePinSafe`, ZERO `SfDeclStepWfAt`, ZERO
+  `c0MheapFreeCap64Spec`) & general 12-ctor/8-ctor C0 WPs,
 taking ONLY `(hTc, hSafe)`! -/
 theorem kraken_x64_leankernel_kissat_sound_reduced
     (img : RoCodeImage) (hbuilt : Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Built img)
@@ -391,8 +395,8 @@ theorem kraken_x64_leankernel_kissat_sound_reduced
 Directly targets the REAL **`1,514`-fn 6-binary x86-64 `RoCodeImage`**
 (`Lk4fSingleFileMultiBinX64Emit.lkSfMultiX64Built img`, kept 100% untouched!), discharging ALL
 policy/domain hyps on concrete `#[bs_kissat, mv_kissat]` via `SF-E2c` (`sfUnivStepStreamPolicyOk` +
-`sfUnivModeVArenaDomChecked`), wiring onto `SF-E2b` total safety (`SfSnapModeVStepSafeHyp`) and
-freeing-safe `LkIndHeapExtFaithful` (`SfSnapTcIndHyp`) — while
+`sfUnivModeVArenaDomChecked`), wiring onto Round-3 `SF-E2b` total safety (`SfSnapModeVStepSafeHyp`)
+and populated-cache `LkIndHeapZoneFaithful` (`SfSnapTcIndHyp`) — while
 `kraken_x64_leankernel_reduced_nonvacuity`
 additionally witnesses `SF-D1b`'s unconditional `multi5_universal_alignedSlabIndep` (`5/6` binaries)
 and `multi6_universal_alignedSlabIndep_of_fdPairHyp` (`6/6` modulo `CecFdPairTailRelocHyp`)! -/
@@ -485,7 +489,7 @@ unconditionally:
 1. Non-empty 3-declaration stream (`axDecl` + non-`Sort 0/1` `defnDecl` (`forallE`/`lam`/`bvar`/
    `const`) + `thmDecl` (`app`/`const`)) `lkSfDeclLoopSpec (sfCheckDeclHooksInSpec witRo witPsi)`
    witness traversing general `sfExprCheckStructuralGenSpec` and `sfEnvUpdateCleanSingleGenSpec`,
-2. Freeing-safe `LkIndHeapExtFaithful` + `sfCheckDeclHooksInSpec` `.inductDecl` witness (`[P0-2]`),
+2. Real `LkIndHeapZoneFaithful` + Round-3 `sfCheckDeclHooksInSpec` `.inductDecl` witness (`[P0-2]`),
 3. Concrete finite-`Mem 64` `Func.wpRoInd` Mode-V execution directly in real x86-64 Pass-2
    `redΓwithNb multi6VerifiedBins witRo` on `nvModeVArenaMem nvEmptyLksfBytes nvValidLkmvBlob`,
 4. Live `SF-4a` Pass-2 `L1b` `lk_tc_accel_dispatch`, local `lk_env_add_decl`, general compiled-C0
@@ -510,7 +514,7 @@ theorem kraken_x64_leankernel_reduced_nonvacuity :
               (LkLiveHeapInvCore witRt H' ⋆
                lkEnvFullMem (witSlot 0) es 16#64 3#64 0#64 0#32 0#32 ver 0#64 0#64 ⋆
                lkEnvSlots es slots ⋆ Rf) m')) ∧
-    -- 2. Freeing-safe `LkIndHeapExtFaithful` + `.inductDecl` `sfCheckDeclHooksInSpec`:
+    -- 2. Real `LkIndHeapZoneFaithful` + `.inductDecl` Round-3 `sfCheckDeclHooksInSpec`:
     (∃ (m0 : Mem 64) (H0 : LkHeapMap),
       LiveDeclIn H0 (witSlot 4) witDeclInd ∧
       sfCheckDeclHooksInSpec witRo witPsi (witRt, 0#64, witSt, witSlot 4, 1#32, 0#64, ()) m0

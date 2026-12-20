@@ -183,7 +183,7 @@ public theorem bvSolveBufFn_mem_unit : bvSolveBufFn ∈ bvSolveBufUnit.mod.fns :
 private def bvSolveTableEntry : NativeBinTableEntry :=
   bvSolveVerifiedBin.toTableEntry "lk_sf_nb_trig_bv_solve"
 
-private def bvSolveTableRoDefs : List RodataDef :=
+public def bvSolveTableRoDefs : List RodataDef :=
   mkNativeBinRodataDefs "lk_sf_native_bin_table" [bvSolveTableEntry]
 
 public def lkSfNbModWithBvSolve : Module :=
@@ -460,6 +460,9 @@ public theorem lkSfNbX64_hExtDisj :
   exact (List.nodup_append.mp lkSfNbExtAndFns_nodup).2.2 p.1.1
     (List.mem_map_of_mem (f := fun q : SigEntry × Nat => q.1.1) hp) p.1.1 hmem rfl
 
+public theorem lkSfNbX64Ext0_disj :
+    ∀ p ∈ lkSfNbX64Ext0, p.1.1 ∉ lkSfNativeBinMod.fns.map Fn.name := lkSfNbX64_hExtDisj
+
 /-! ## 3. Zero-Collision `namesNodup`, Full `abiClean`, & Full `noBareRelLabelProg` (`1398` fns) -/
 
 private noncomputable def all1398NamesFlat : List String :=
@@ -721,7 +724,7 @@ theorem lkSfX64AllCode_abiClean : abiClean lkSfX64AllCode = true := by
 
 /-- Complete `1398`-fn x86-64 directive stream statically linking SingleFile (`899` fns) +
 `lkSfNativeBinMod` (`16` fns) + `bvSolveNativeCert` (`483` fns) in ONE image! -/
-private noncomputable def lkSfNbAllX64Code : List x64Target.Directive :=
+public noncomputable def lkSfNbAllX64Code : List x64Target.Directive :=
   lkSfX64AllCode ++ lkSfNbX64Code ++ bvSolveFlatCode
 
 theorem lkSfNbAllX64Code_eq_certs :
@@ -765,7 +768,7 @@ public theorem lkSfArenaEntrySym_mem_lkSfNbRoExports :
 theorem lkSfNbRoExports_nodup : lkSfNbRoExports.Nodup :=
   listNodup_nodup (by t_kernel_rfl : listNodup lkSfNbRoExports = true)
 
-private def checkCodeOffsetsPos (img : RoCodeImage) (syms : List Sym) : Bool :=
+public def checkCodeOffsetsPos (img : RoCodeImage) (syms : List Sym) : Bool :=
   decide (img.codeSize ≤ img.text.size) &&
   syms.all fun s =>
     match img.entry? s with
@@ -774,7 +777,7 @@ private def checkCodeOffsetsPos (img : RoCodeImage) (syms : List Sym) : Bool :=
 
 /-- Complete closed `RoCodeImage` build witness for the `1398`-fn statically-linked image with
 relocated `.data.rel.ro` dispatch table (`bvSolveTableRoDefs`). -/
-public def lkSfNbX64Built (img : RoCodeImage) : Prop :=
+@[expose] public def lkSfNbX64Built (img : RoCodeImage) : Prop :=
   assembleX64RoCodeImage {} lkSfNbRoExports lkSfNbAllX64Code bvSolveTableRoDefs = .ok img ∧
   img.toCodeImage.checkValid lkSfNbRoExports = .ok img.toCodeImage ∧
   img.nxValid lkSfNbRoExports = true ∧
@@ -918,10 +921,13 @@ private theorem ro_codeAddr_ne_zero_of_checkCodeOffsetsPos
 
 /-- Non-null code-address witness for ALL `13` SingleFile callbacks PLUS `"lk_sf_native_bin_cb"`
 AND `"bv_solve_bytes_buf"` in `ro`. -/
-public def LkSfNbCodeAddrsNonNull (ro : RoState) : Prop :=
+@[expose] public def LkSfNbCodeAddrsNonNull (ro : RoState) : Prop :=
   LkSfCodeAddrsNonNull ro ∧
   (∃ p, ro.codeAddr "lk_sf_native_bin_cb" = some p ∧ p ≠ 0#64) ∧
   (∃ p, ro.codeAddr "bv_solve_bytes_buf" = some p ∧ p ≠ 0#64)
+
+public theorem lkSfNbCodeAddrsNonNull_to_base {roS : RoState} :
+    LkSfNbCodeAddrsNonNull roS → LkSfCodeAddrsNonNull roS := fun h => h.1
 
 /-- At every 4 KiB-aligned non-wrapping `baseAddr`, a built `1398`-fn `RoCodeImage` satisfies:
 1. `LkSfCodeAddrsNonNull ro` for all 13 SingleFile callbacks,
@@ -2135,6 +2141,10 @@ theorem lkSfNativeBinX64Emit_std3_bundle : True := by
 #assert_std3 bvSolveVerifiedBin
 #assert_std3 lkSfNativeBinX64Emit_std3_bundle
 #assert_std3 lkSfNbX64_hExtDisj
+#assert_std3 lkSfNbX64Ext0_disj
+#assert_std3 lkSfNbCodeAddrsNonNull_to_base
+#assert_std3 LkSfNbCodeAddrsNonNull
+#assert_std3 lkSfNbX64Built
 #assert_std3 lkSfModeVAndNbCodeSpec
 
 end LeanQbeTest.T.Lk4fSingleFileNativeBinX64Emit

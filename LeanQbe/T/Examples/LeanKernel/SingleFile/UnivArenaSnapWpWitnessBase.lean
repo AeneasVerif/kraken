@@ -24,7 +24,7 @@ Strictly architecture-free (`0` X64 / Amd64 / Arm64 / AArch64 imports `#eval` gu
 `100%` direct `#assert_std3`, `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`)
 concrete 1-page slab `MultiHeapInv`, 29 live `LkHeapObj`s (`axDecl`, non-`Sort 0/1` `defnDecl`
 with `forallE`/`lam`/`bvar`/`const`, `thmDecl` with `app`/`const`, and `inductDecl`), initial
-`Mem 64` construction (`wit_m0_exists`), and per-step `SfDeclStepWfAt` / `lkIncSpec` /
+`Mem 64` construction (`wit_m0_exists`), and per-step `lkIncSpec` /
 `sfExprCheckStructuralGenSpec` helpers for `SingleFile/UnivArenaSnapWpWitness.lean`.
 -/
 
@@ -1040,7 +1040,7 @@ theorem wit_m0_exists :
     sep_iff.mpr ⟨m2, mSt.union mArr, rfl, hd2SA, h2, hSA⟩
   simp only [↓reduceIte]; fperm hAll
 
-/-! ## 3. Shared Region, `SfDeclStepWfAt`, `lkIncSpec`, Table & Structural-Check Helpers -/
+/-! ## 3. Shared Region, `lkIncSpec`, Table & Structural-Check Helpers -/
 
 theorem wit_region40_to_ctx {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 40 ⋆ R) m) :
@@ -1076,186 +1076,6 @@ theorem wit_region56_to_ops {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   refine ⟨o0, o1, o2, o3, o4, o5, o6, o7, ?_⟩
   unfold lkAddDeclTcOpsMem; simp only [array64, sep_emp, BitVec.add_assoc] at hxm ⊢
   framecalc using hxm
-
-end
-
-private theorem wit_cell64_det {a v1 v2 : BitVec 64} {m : Mem 64}
-    (h1 : ∃ R1, (cell64 a v1 ⋆ R1) m) (h2 : ∃ R2, (cell64 a v2 ⋆ R2) m) : v1 = v2 := by
-  obtain ⟨_, hm1⟩ := h1; obtain ⟨_, hm2⟩ := h2
-  exact Option.some.inj ((loadVal_cell64 hm1).symm.trans (loadVal_cell64 hm2))
-
-private theorem wit_cell32_det {a : BitVec 64} {v1 v2 : BitVec 32} {m : Mem 64}
-    (h1 : ∃ R1, (cell (t := i32) a v1 ⋆ R1) m) (h2 : ∃ R2, (cell (t := i32) a v2 ⋆ R2) m) :
-    v1 = v2 := by
-  obtain ⟨_, hm1⟩ := h1; obtain ⟨_, hm2⟩ := h2
-  exact Option.some.inj ((loadVal_cell (by decide) hm1).symm.trans (loadVal_cell (by decide) hm2))
-
-private theorem wit_entries_slots_det {es : BitVec 64} :
-    ∀ {s1 : List LkEnvEntryVal} {s2 : List LkEnvSlot} {R1 R2 : Mem 64 → Prop} {m : Mem 64},
-      s1.length = s2.length → (lkEnvEntriesMem es s1 ⋆ R1) m → (lkEnvSlots es s2 ⋆ R2) m →
-      s1 = s2.map (fun s => ⟨s.name, s.hash, s.cinfo, s.state⟩) ∧
-      lkEnvEntriesMem es s1 = lkEnvSlots es s2
-  | [], [], _, _, _, _, _, _ => ⟨rfl, rfl⟩
-  | a :: t1, b :: t2, R1, R2, m, hlen, hm1, hm2 => by
-    simp only [lkEnvEntriesMem, LkEnvEntryVal.atPtr] at hm1
-    simp only [lkEnvSlots, LkEnvSlot.atPtr] at hm2
-    have h1 : a.name = b.name := wit_cell64_det ⟨_, by fperm hm1⟩ ⟨_, by fperm hm2⟩
-    have h2 : a.hash = b.hash := wit_cell64_det ⟨_, by fperm hm1⟩ ⟨_, by fperm hm2⟩
-    have h3 : a.cinfo = b.cinfo := wit_cell64_det ⟨_, by fperm hm1⟩ ⟨_, by fperm hm2⟩
-    have h4 : a.state = b.state := wit_cell64_det ⟨_, by fperm hm1⟩ ⟨_, by fperm hm2⟩
-    have hab : a = ⟨b.name, b.hash, b.cinfo, b.state⟩ := by
-      cases a; simp only [LkEnvEntryVal.mk.injEq]; exact ⟨h1, h2, h3, h4⟩
-    obtain ⟨ht, hmt⟩ := wit_entries_slots_det (es := es + 32#64) (Nat.succ.inj hlen)
-      (by fperm hm1) (by fperm hm2)
-    refine ⟨by rw [hab, ht]; rfl, ?_⟩
-    funext mx; simp only [lkEnvEntriesMem, lkEnvSlots, LkEnvEntryVal.atPtr, LkEnvSlot.atPtr,
-      hab, hmt]
-
-public section
-
-theorem wit_stepWfAt {decl opsRaw : BitVec 64} {regs : List RegionEntry} {live : AllocMap}
-    {es cap len ver : BitVec 64} {slots : List LkEnvSlot} {Rext : Mem 64 → Prop} {m3 : Mem 64}
-    (hne9 : decl ≠ 9#64)
-    (hCap : (cap = 0#64 ∧ es = 0#64 ∧ len = 0#64 ∧ slots = []) ∨
-      (cap = 16#64 ∧ es ≠ 0#64 ∧ slots.length = 16 ∧ len.toNat ≤ 3 ∧ live es = some 512 ∧
-       lkEnvCountUsed slots = len.toNat ∧ LkEnvProbeWf slots ∧
-       (∀ ent ∈ slots, (ent.state &&& 3#64) ≠ 1#64 → ent.name = 0#64)))
-    (hm3 : (MultiHeapInv witRt regs live ⋆ lkRtMetaMem witRt witRm0 ⋆
-      lkEnvFullMem (witSlot 0) es cap len 0#64 0#32 0#32 ver 0#64 0#64 ⋆
-      (if cap = 0#64 then emp else lkEnvSlots es slots) ⋆ Rext) m3) :
-    SfDeclStepWfAt witRt (witSlot 0) decl opsRaw m3 := by
-  intro H' lkenv' p1 p2 p3 p4 p5 ctx' Frame F0 hSep
-  refine ⟨?_, fun h9 => absurd h9 hne9⟩
-  have h1 : (LkLiveHeapInvCore witRt H' ⋆ (lkEnvLiveMem H' (witSlot 0) lkenv' ⋆
-      (lkAddDeclTcOpsMem opsRaw p1 p2 p3 p4 p5 ctx' 0#32 0#32 ⋆ Frame ⋆ F0))) m3 := by fperm hSep
-  obtain ⟨mCore, mRest1, hu1, hd1, ⟨rgA, lvA, rmA, addrsA, hndA, hdomA, hwfA, hmCoreA⟩, hRest1⟩ :=
-    sep_iff.mp h1
-  obtain ⟨mEnv, mTail, hu2, hd2, hEnvA, hTail⟩ := sep_iff.mp hRest1
-  rcases hEnvA with ⟨hneE, esA, capA, lenA, tombA, verA, upGA, qiA, tlA, slA, hqiA, htlA, hslA,
-    _, hSndA, hCmpA, hmEnvA⟩
-  obtain ⟨_, hT1, _⟩ := sep_tighten_r (by fperm hm3 : (MultiHeapInv witRt regs live ⋆ _) m3)
-  have hmCoreFull : (MultiHeapInv witRt rgA lvA ⋆
-      (lkRtMetaMem witRt rmA ⋆ lkHeapObjsMem H' addrsA ⋆ Eq mRest1)) m3 := by
-    have t : ((MultiHeapInv witRt rgA lvA ⋆ lkRtMetaMem witRt rmA ⋆ lkHeapObjsMem H' addrsA) ⋆
-        Eq mRest1) m3 := sep_iff.mpr ⟨mCore, mRest1, hu1, hd1, hmCoreA, rfl⟩
-    fperm t
-  obtain ⟨_, hT2, _⟩ := sep_tighten_r hmCoreFull
-  obtain ⟨hRgEq, hLvEq, _⟩ := multiHeapInv_det_split hT2 hT1
-  subst rgA; subst lvA
-  have hmCoreWitRm : (MultiHeapInv witRt regs live ⋆ lkRtMetaMem witRt witRm0 ⋆
-      lkHeapObjsMem H' addrsA) mCore := by
-    have hCoreFlip : (lkRtMetaMem witRt rmA ⋆
-        (MultiHeapInv witRt regs live ⋆ lkHeapObjsMem H' addrsA)) mCore := by fperm hmCoreA
-    obtain ⟨mRmA, mOtherA, huC, hdC, hRmA, hOtherA⟩ := sep_iff.mp hCoreFlip
-    obtain ⟨mRm0, mF1, hu1R, hd1R, hRm0, _⟩ := sep_iff.mp
-      (by fperm hm3 : (lkRtMetaMem witRt witRm0 ⋆ _) m3)
-    have hRm2Sep : (Eq mRmA ⋆ (Eq mOtherA ⋆ Eq mRest1)) m3 := by
-      have t : ((Eq mRmA ⋆ Eq mOtherA) ⋆ Eq mRest1) m3 :=
-        sep_iff.mpr ⟨mCore, mRest1, hu1, hd1, sep_iff.mpr ⟨mRmA, mOtherA, huC, hdC, rfl, rfl⟩, rfl⟩
-      fperm t
-    obtain ⟨a1, a2, hua, hda, ha1, ha2⟩ := sep_iff.mp hRm2Sep
-    change mRmA = a1 at ha1; subst ha1
-    have hdom := fun k => (hasFixedDom_lkRtMetaMem witRt rmA mRmA hRmA k).trans
-      (hasFixedDom_lkRtMetaMem witRt witRm0 mRm0 hRm0 k).symm
-    have hEqRm : mRmA = mRm0 :=
-      (sep_dom_eq_cancel (sep_iff.mpr ⟨mRmA, a2, hua, hda, rfl, rfl⟩)
-        (sep_iff.mpr ⟨mRm0, mF1, hu1R, hd1R, rfl, rfl⟩) hdom).1
-    have hRm0A : lkRtMetaMem witRt witRm0 mRmA := hEqRm ▸ hRm0
-    have hBack : (lkRtMetaMem witRt witRm0 ⋆
-        (MultiHeapInv witRt regs live ⋆ lkHeapObjsMem H' addrsA)) mCore :=
-      sep_iff.mpr ⟨mRmA, mOtherA, huC, hdC, hRm0A, hOtherA⟩
-    fperm hBack
-  have hmEnvFull : (lkEnvStructMem (witSlot 0) esA capA lenA tombA qiA tlA ⋆
-      cell64 (witSlot 0 + 40#64) verA ⋆ cell64 (witSlot 0 + 48#64) 0#64 ⋆
-      cell64 (witSlot 0 + 56#64) upGA ⋆
-      (if capA = 0#64 then emp else lkEnvEntriesMem esA slA) ⋆ Eq mTail ⋆ Eq mCore) m3 := by
-    have t : (Eq mCore ⋆ ((lkEnvStructMem (witSlot 0) esA capA lenA tombA qiA tlA ⋆
-        cell64 (witSlot 0 + 40#64) verA ⋆ cell64 (witSlot 0 + 48#64) 0#64 ⋆
-        cell64 (witSlot 0 + 56#64) upGA ⋆
-        (if capA = 0#64 then emp else lkEnvEntriesMem esA slA)) ⋆ Eq mTail)) m3 :=
-      sep_iff.mpr ⟨mCore, mRest1, hu1, hd1, rfl, sep_iff.mpr ⟨mEnv, mTail, hu2, hd2, hmEnvA, rfl⟩⟩
-    fperm t
-  unfold lkEnvFullMem lkEnvStructMem at hm3; unfold lkEnvStructMem at hmEnvFull
-  have hesE : esA = es := wit_cell64_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  have hcapE : capA = cap := wit_cell64_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  have hlenE : lenA = len := wit_cell64_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  have htmbE : tombA = 0#64 := wit_cell64_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  have hqiE : qiA = 0#32 := wit_cell32_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  have htlE : tlA = 0#32 := wit_cell32_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  have hverE : verA = ver := wit_cell64_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  have hugE : upGA = 0#64 := wit_cell64_det ⟨_, by fperm hmEnvFull⟩ ⟨_, by fperm hm3⟩
-  subst esA; subst capA; subst lenA; subst tombA; subst qiA; subst tlA; subst verA; subst upGA
-  have hslRel : slA = slots.map (fun s => ⟨s.name, s.hash, s.cinfo, s.state⟩) ∧
-      (if cap = 0#64 then emp else lkEnvEntriesMem es slA) =
-      (if cap = 0#64 then emp else lkEnvSlots es slots) := by
-    rcases hCap with ⟨rfl, _, _, rfl⟩ | ⟨rfl, _, hsl16, _, _, _, _, _⟩
-    · exact ⟨List.eq_nil_of_length_eq_zero hslA, rfl⟩
-    · rw [ite_eq_right (by decide)] at hmEnvFull hm3 ⊢
-      exact wit_entries_slots_det (hslA.trans hsl16.symm) (by fperm hmEnvFull) (by fperm hm3)
-  have hSndS : ∀ ent ∈ slots, (ent.state &&& 3#64) = 1#64 →
-      ∃ nm ci, LiveNameIn H' ent.name nm ∧ ent.hash = nm.hash ∧
-        LiveCInfoIn H' ent.cinfo ci ∧ ci.name = nm ∧ lkenv'.find? nm = some ci := fun ent hmE hu =>
-    hSndA ⟨ent.name, ent.hash, ent.cinfo, ent.state⟩
-      (hslRel.1 ▸ List.mem_map_of_mem hmE) hu
-  have hCmpS : ∀ nm ci, lkenv'.find? nm = some ci →
-      ∃ ent ∈ slots, (ent.state &&& 3#64) = 1#64 ∧
-        LiveNameIn H' ent.name nm ∧ ent.hash = nm.hash ∧ LiveCInfoIn H' ent.cinfo ci := by
-    intro nm ci hf
-    obtain ⟨e, heM, hu, h1, h2, h3⟩ := hCmpA nm ci hf
-    rw [hslRel.1, List.mem_map] at heM
-    obtain ⟨s, hsM, rfl⟩ := heM
-    exact ⟨s, hsM, hu, h1, h2, h3⟩
-  have hDel0 : LkDelStackIdleMem witRm0 live ∅ :=
-    ⟨rfl, fun _ => ⟨rfl, emp_iff.mpr rfl⟩, fun h => by cases h⟩
-  have hCoreEnv : (SfEnvLiveCoreAt witRt H' (witSlot 0) lkenv' es cap len 0#64 ver 0#64 0#32 0#32
-      slots ⋆ Eq mTail) m3 := by
-    have hPack : ((MultiHeapInv witRt regs live ⋆ lkRtMetaMem witRt witRm0 ⋆
-        lkHeapObjsMem H' addrsA ⋆ LkDelStackIdleMem witRm0 live ⋆
-        (lkEnvFullMem (witSlot 0) es cap len 0#64 0#32 0#32 ver 0#64 0#64 ⋆
-         if cap = 0#64 then emp
-         else lkEnvSlots es slots ⋆
-              region (es + BitVec.ofNat 64 (cap.toNat * 32))
-                (allocCap (cap.toNat * 32) - cap.toNat * 32))) ⋆ Eq mTail) m3 := by
-      have hBase : (emp ⋆ ((MultiHeapInv witRt regs live ⋆ lkRtMetaMem witRt witRm0 ⋆
-          lkHeapObjsMem H' addrsA) ⋆
-          (lkEnvFullMem (witSlot 0) es cap len 0#64 0#32 0#32 ver 0#64 0#64 ⋆
-           (if cap = 0#64 then emp else lkEnvSlots es slots)) ⋆ Eq mTail)) m3 := by
-        rw [emp_sep]
-        have hmEnvSlot : (lkEnvFullMem (witSlot 0) es cap len 0#64 0#32 0#32 ver 0#64 0#64 ⋆
-            (if cap = 0#64 then emp else lkEnvSlots es slots)) mEnv := by
-          rw [← hslRel.2]; unfold lkEnvFullMem lkEnvStructMem; unfold lkEnvStructMem at hmEnvA
-          fperm hmEnvA
-        have t : ((MultiHeapInv witRt regs live ⋆ lkRtMetaMem witRt witRm0 ⋆
-            lkHeapObjsMem H' addrsA) ⋆
-            ((lkEnvFullMem (witSlot 0) es cap len 0#64 0#32 0#32 ver 0#64 0#64 ⋆
-              (if cap = 0#64 then emp else lkEnvSlots es slots)) ⋆ Eq mTail)) m3 :=
-          sep_iff.mpr ⟨mCore, mRest1, hu1, hd1, hmCoreWitRm,
-            sep_iff.mpr ⟨mEnv, mTail, hu2, hd2, hmEnvSlot, rfl⟩⟩
-        fperm t
-      have hD := sep_mono (P' := LkDelStackIdleMem witRm0 live)
-        (fun _ he => by rw [emp_iff] at he; subst he; exact hDel0) hBase
-      rcases hCap with ⟨rfl, _, _, _⟩ | ⟨rfl, _, _, _, _, _, _, _⟩
-      · simp only [↓reduceIte] at hD ⊢; fperm hD
-      · rw [ite_eq_right (by decide : (16#64 : BitVec 64) ≠ 0#64)] at hD ⊢
-        rw [show allocCap ((16#64 : BitVec 64).toNat * 32) - (16#64 : BitVec 64).toNat * 32 = 0
-          by decide, wit_region_zero_eq_emp, sep_emp]; fperm hD
-    refine sep_mono (P' := SfEnvLiveCoreAt witRt H' (witSlot 0) lkenv' es cap len 0#64 ver 0#64
-      0#32 0#32 slots) (fun _ hc => ?_) hPack
-    rcases hCap with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, hes0, hsl16, _, hlvEs, hcnt, hpwf, hUnu⟩
-    · exact ⟨regs, live, witRm0, addrsA, hndA, hdomA, hwfA, hneE, hqiA, htlA, rfl,
-        fun _ => ⟨rfl, rfl⟩, fun h => absurd rfl h, rfl, lkEnvProbeWf_nil, hSndS, hCmpS,
-        (fun _ hm => by cases hm), hc⟩
-    · exact ⟨regs, live, witRm0, addrsA, hndA, hdomA, hwfA, hneE, hqiA, htlA, hsl16,
-        fun h => absurd h (by decide),
-        fun _ => ⟨hes0, by decide, by decide, by decide, by decide, hlvEs⟩,
-        hcnt, hpwf, hSndS, hCmpS, hUnu, hc⟩
-  refine ⟨F0, ?_⟩
-  have hFin : (SfEnvLiveCore witRt H' (witSlot 0) lkenv' ⋆
-      (lkAddDeclTcOpsMem opsRaw p1 p2 p3 p4 p5 ctx' 0#32 0#32 ⋆ Frame ⋆ F0)) m3 :=
-    sep_mono_r (fun _ h => h ▸ hTail)
-      (sep_mono (P' := SfEnvLiveCore witRt H' (witSlot 0) lkenv')
-        (fun _ hs => ⟨es, cap, len, 0#64, ver, 0#64, 0#32, 0#32, slots, hs⟩) hCoreEnv)
-  fperm hFin
 
 theorem wit_inc_step {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post []}
@@ -1604,7 +1424,6 @@ end
 #assert_std3 wit_m0_exists
 #assert_std3 wit_region40_to_ctx
 #assert_std3 wit_region56_to_ops
-#assert_std3 wit_stepWfAt
 #assert_std3 wit_inc_step
 #assert_std3 wit_findSlot_none
 #assert_std3 wit_findInsertSlot_noTomb
