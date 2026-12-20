@@ -42,7 +42,7 @@ Tests and audits `LeanQbe.T.FastInterp.MemKernel` and `LeanQbe.T.FastInterp.MemK
    clobbers, double stores, calls, and invalid bounds/liveness.
 4. Differential parity (`AVM.step` == `execMemKernelFrame` == `execMemKernelHi`) across all 9
    synthetic kernels + real LRAT/Arisca/Kissat kernels + edge cases (`n = 0`, `n = 1`, `n > 16384`
-   multi-chunk `memZeroSlice`, `dst == src`, overlapping `memcpy` guard, OOB guard, `idx32` wrap).
+   multi-chunk `memZeroSlice`, `dst == src`, overlapping `memcpy`, OOB guard, `idx32` wrap).
 5. `#guard_msgs (whitespace := lax) in #print axioms` audit (`<= std3`) on all exported
    `MemKernel` and `MemKernelLemmas` theorems.
 -/
@@ -398,9 +398,10 @@ private def allNineSynths : List (Prog × MemWidth × (MemKernelOp → Bool)) :=
       checkDifferential P2 fn2 d f mem
   bigOk && dualOk && rotFixOk
 
--- Guard edge cases: `dst == src` (no-op copy) & adjacent non-overlapping (`dst = src + len`)
--- succeed, partial overlap (`dst != src`) & OOB return `none`, `idx32` & `UInt64` wraparound
--- return `none`, rotated `i0 >= lim` executes exactly 1 iteration (`n = 1`).
+-- Guard & overlap edge cases: `dst == src` (no-op copy), adjacent non-overlapping
+-- (`dst = src + len`), and overlapping forward/backward `memcpy` (`memcpyLoopCore` matches
+-- sequential bytecode semantics bit-for-bit) succeed; OOB, `idx32`, & `UInt64` wraparound
+-- return `none`; rotated `i0 >= lim` executes exactly 1 iteration (`n = 1`).
 #guard
   let P := synthMemCpy4
   let fn := P.fns[0]!
@@ -414,14 +415,12 @@ private def allNineSynths : List (Prog × MemWidth × (MemKernelOp → Bool)) :=
     -- Exact self-copy (`dst == src`, `len = 32`): allowed as verified no-op!
     let fSelf := setSlots fn.numSlots.toNat [(0, 16), (1, 16), (2, 0), (3, 8)]
     let selfOk := checkDifferential P fn d fSelf mem
-    -- Overlapping forward copy (`dst = 20`, `src = 16`, `len = 32`): guard MUST reject (`none`).
+    -- Overlapping forward copy (`dst = 20`, `src = 16`, `len = 32`): sequential parity!
     let fOv1 := setSlots fn.numSlots.toNat [(0, 20), (1, 16), (2, 0), (3, 8)]
-    let ov1None := (execMemKernelFrame d fOv1 mem).isNone &&
-      (execHi d (frameToHi fOv1) mem).isNone
-    -- Overlapping backward copy (`dst = 16`, `src = 20`, `len = 32`): guard MUST reject (`none`).
+    let ov1Ok := checkDifferential P fn d fOv1 mem
+    -- Overlapping backward copy (`dst = 16`, `src = 20`, `len = 32`): sequential parity!
     let fOv2 := setSlots fn.numSlots.toNat [(0, 16), (1, 20), (2, 0), (3, 8)]
-    let ov2None := (execMemKernelFrame d fOv2 mem).isNone &&
-      (execHi d (frameToHi fOv2) mem).isNone
+    let ov2Ok := checkDifferential P fn d fOv2 mem
     -- Out-of-bounds `dst` (`120 + 4*4 = 136 > 128`): guard MUST reject (`none`).
     let fOobD := setSlots fn.numSlots.toNat [(0, 120), (1, 0), (2, 0), (3, 4)]
     let oobDNone := (execMemKernelFrame d fOobD mem).isNone &&
@@ -435,7 +434,7 @@ private def allNineSynths : List (Prog × MemWidth × (MemKernelOp → Bool)) :=
       (computeTripCount? 0xfffffffc 0x100000002 false true false).isNone &&
       (computeTripCount? 0xffffffffffffffff 0xffffffffffffffff true false true).isNone &&
       (computeTripCount? 5 3 false false true == some (1, 6))
-    adjOk && selfOk && ov1None && ov2None && oobDNone && oobSNone && tripOk
+    adjOk && selfOk && ov1Ok && ov2Ok && oobDNone && oobSNone && tripOk
 
 -- Differential parity on REAL compiled kernels from LRAT, Arisca, and Kissat!
 private def mkRealInitFrame (ns : Nat) (d : MemKernelDesc) (dstBase srcBase i0 lim fillV : UInt64) :
@@ -460,6 +459,14 @@ private def mkRealInitFrame (ns : Nat) (d : MemKernelDesc) (dstBase srcBase i0 l
     match src.sOff? with
     | none => pure ()
     | some sO => f := f.set sO.toNat 0
+  | .copyFill src fill =>
+    f := f.set src.sBase.toNat srcBase
+    match src.sOff? with
+    | none => pure ()
+    | some sO => f := f.set sO.toNat 0
+    match fill with
+    | .const _ => pure ()
+    | .slot sV => f := f.set sV.toNat fillV
   return f
 
 #guard

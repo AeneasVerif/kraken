@@ -74,7 +74,7 @@ public section
 
 private theorem bv_zext32_toNat (x : BitVec 5) : (x.zeroExtend 32).toNat = x.toNat := by
   rw [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  exact Nat.mod_eq_of_lt (by have := x.isLt; omega)
+  exact Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))
 
 private theorem bv_mul64_eq (x y : BitVec 64) :
     BitVec.ofNat 64 (x.toNat * y.toNat) = x * y := by
@@ -84,8 +84,30 @@ private theorem bv_mul64_eq (x y : BitVec 64) :
 private theorem bv4_concat_assoc (a b c d : BitVec 1) :
     (a ++ (b ++ (c ++ d)) : BitVec 4) = a ++ b ++ c ++ d := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hc : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-  rcases hc with rfl | rfl | rfl | rfl <;> simp only [BitVec.getLsbD_append] <;> rfl
+  match i, hi with
+  | 0, _ | 1, _ | 2, _ | 3, _ => simp only [BitVec.getLsbD_append] <;> rfl
+  | k + 4, hi => exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 4 k))
+
+private theorem bv1_ofBool_bne_self (x : BitVec 1) : BitVec.ofBool (x != 0#1) = x := by
+  rcases bv1_cases x with rfl | rfl <;> rfl
+
+private theorem bv_ite_ofBool (c a b : Bool) :
+    (if c = true then BitVec.ofBool a else BitVec.ofBool b) =
+      BitVec.ofBool (if c = true then a else b) := by
+  cases c <;> rfl
+
+private theorem bv_clrPhw_eq (lb rstn phw q : BitVec 1) :
+    (if ((lb != 0#1) || !(rstn != 0#1)) = true then BitVec.ofBool true
+     else if (!(phw != 0#1)) = true then BitVec.ofBool false else q) =
+      BitVec.ofBool (if ((lb != 0#1) || !(rstn != 0#1)) = true then true
+        else if (!(phw != 0#1)) = true then false else (q != 0#1)) := by
+  rcases bv1_cases q with rfl | rfl <;>
+    simp only [show (0#1 : BitVec 1) = BitVec.ofBool false from rfl,
+      show (1#1 : BitVec 1) = BitVec.ofBool true from rfl, bv_ite_ofBool] <;> rfl
+
+private theorem bv_ite_bne_zero (c : Bool) (a b : BitVec 1) :
+    ((if c = true then a else b) != 0#1) = (if c = true then (a != 0#1) else (b != 0#1)) := by
+  cases c <;> rfl
 
 /-! ## 2. Pure Lean Sub-Evaluators & Exact Live `QFns` Bridges -/
 
@@ -232,19 +254,9 @@ theorem memCombLive_eq (inp : MemCombIn) :
       BitVec.ofBool true := rfl
   have hBf : (QExpr.bfalse : QExpr QType.interp QType.interpFn .bool).interp =
       BitVec.ofBool false := rfl
-  have h1 : ∀ (c : Bool) (a b : BitVec 1),
-      ((if c = true then a else b) != 0#1) = (if c = true then (a != 0#1) else (b != 0#1)) := by
-    intro c a b; cases c <;> rfl
-  have h2 : ∀ (c : Bool) (a b : Bool),
-      (if c = true then BitVec.ofBool a else BitVec.ofBool b) =
-        BitVec.ofBool (if c = true then a else b) := by
-    intro c a b; cases c <;> rfl
-  simp only [hBt, hBf, bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, h1,
-    bv1_ofBool_bne_zero,
-    Bool.and_assoc, Bool.or_assoc]
-  rcases bv1_cases inp.mem.clear_prefetched_high_word_q with hq | hq <;>
-    (simp only [hq, show (0#1 : BitVec 1) = BitVec.ofBool false from rfl,
-      show (1#1 : BitVec 1) = BitVec.ofBool true from rfl, h2]; rfl)
+  simp only [hBt, hBf, bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv_ite_bne_zero,
+    bv1_ofBool_bne_zero, Bool.and_assoc, Bool.or_assoc, bv_clrPhw_eq]
+  rfl
 
 /-- Pure evaluator matching `Fsm.fsmFetchFn`. -/
 @[expose] def fsmFetchEval (inp : StepFsmIn) : FsmFetchOut :=
@@ -896,6 +908,32 @@ theorem picoRv32Step_eq (st : PicoRv32State) (inp : PicoRv32In) :
   s.core.mem.last_mem_valid = 0#1 ∧
   s.pcpi_mul.active = 0#2
 
+private theorem memCombEval_reset_clrPhw (m : PicoMemState) (np : BitVec 31)
+    (op1 op2 : BitVec 32) (lb rdy : BitVec 1) (rd : BitVec 32) :
+    (memCombEval ⟨0#1, m, np, op1, op2, lb, rdy, rd⟩).clear_prefetched_high_word = 1#1 := by
+  unfold memCombEval; dsimp only
+  simp only [show (0#1 != 0#1) = false from rfl, Bool.not_false, Bool.or_true, ↓reduceIte]; rfl
+
+private theorem mul_active_idle (stM : PicoFastMulState) (i r1 r2 : BitVec 32)
+    (hAct : stM.active = 0#2) :
+    (picoFastMulEvalStep stM {
+      resetn := 1#1, pcpi_valid := 0#1, pcpi_insn := i,
+      pcpi_rs1 := r1, pcpi_rs2 := r2 }).1.active = 0#2 := by
+  cases stM; dsimp only at hAct ⊢; subst hAct
+  unfold picoFastMulEvalStep picoFastMulEvalNext; dsimp only
+  simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
+    Bool.false_and, Bool.and_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+private theorem mul_upd_active_idle (stM : PicoFastMulState) (i r1 r2 : BitVec 32) :
+    let m' := (picoFastMulEvalStep { stM with active := 0#2 } {
+      resetn := 1#1, pcpi_valid := 0#1, pcpi_insn := i,
+      pcpi_rs1 := r1, pcpi_rs2 := r2 }).1
+    m' = { m' with active := 0#2 } := by
+  have h := mul_active_idle { stM with active := 0#2 } i r1 r2 rfl
+  generalize (picoFastMulEvalStep _ _).1 = m' at h ⊢
+  cases m'; dsimp only at h ⊢; rw [h]
+
 /-- **Synchronous Reset Theorem (`qPicoRv32_reset_step`):**
 Asserting active-low `inp.resetn = 0#1` from ANY state `st` puts every resettable flop across
 `core.exec`, `core.mem`, `core.dec`, `cpuregs`, and `pcpi_mul` into its exact silicon reset value
@@ -936,20 +974,64 @@ theorem qPicoRv32_reset_step (st : PicoRv32State) (inp : PicoRv32In)
     s'.pcpi_mul.shift_out = 0#1 ∧
     out.mem_la_read = 0#1 ∧
     out.mem_la_write = 0#1 := by
+  cases inp; dsimp only at hRst; subst hRst
   rw [picoRv32Step_eq]
-  unfold picoRv32StepEval wbCombEval memCombEval stepCpuFsmEval stepMemIfEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut
-    picoFastMulEvalStep picoFastMulEvalNext picoFastMulEvalOut
-  rw [hRst]
-  dsimp only
-  rw [stepDecodeLive_eq]
-  dsimp only
-  dsimp only [progAddrResetHi]
-  simp only [show (0#1 != 0#1) = false from rfl, show BitVec.ofBool false = 0#1 from rfl,
-    show BitVec.ofBool true = 1#1 from rfl, Bool.false_and, Bool.and_false, Bool.not_false,
-    Bool.or_true, Bool.true_or, Bool.false_eq_true, ↓reduceIte, and_self]
-  repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | rfl |
-    (intro hNe; simp only [beq_eq_false_iff_ne.mpr hNe, Bool.false_eq_true, ↓reduceIte]))
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl,
+    by dsimp only [picoRv32StepEval, stepMemIfEval]; rw [memCombEval_reset_clrPhw]; rfl,
+    by dsimp only [picoRv32StepEval, stepMemIfEval]; rw [memCombEval_reset_clrPhw],
+    by dsimp only [picoRv32StepEval]; rw [stepDecodeLive_eq]
+       dsimp only [stepCpuFsmEval, memCombEval]
+       simp only [show (0#1 != 0#1) = false from rfl, show BitVec.ofBool false = 0#1 from rfl,
+         Bool.false_and, Bool.and_false]; rfl,
+    by dsimp only [picoRv32StepEval]; rw [stepDecodeLive_eq]; rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  intro hNe
+  dsimp only [picoRv32StepEval, stepCpuFsmEval]
+  simp only [beq_eq_false_iff_ne.mpr hNe, Bool.false_eq_true, ↓reduceIte]
+
+private theorem mkIn_eq (inp : PicoRv32In) {r1 r2 : BitVec 1}
+    (h1 : inp.resetn = r1) (h2 : inp.mem_ready = r2) :
+    inp = { inp with resetn := r1, mem_ready := r2 } := by
+  cases inp; dsimp only at h1 h2; rw [h1, h2]
+
+private theorem mkIn_rdata_eq (inp : PicoRv32In) {r1 r2 : BitVec 1} {rd : BitVec 32}
+    (h1 : inp.resetn = r1) (h2 : inp.mem_ready = r2) (h3 : inp.mem_rdata = rd) :
+    inp = { inp with resetn := r1, mem_ready := r2, mem_rdata := rd } := by
+  cases inp; dsimp only at h1 h2 h3; rw [h1, h2, h3]
+
+private theorem post_reset_sp_init_lit (m : PicoMemState) (d : PicoDecState) (ex : PicoExecState)
+    (regs0 : QVec (BitVec 32) 15) (gm em : BitVec 32) (mul : PicoFastMulState)
+    (inp1 : PicoRv32In) :
+    let sR0 : PicoRv32State :=
+      { core := {
+          mem := { m with
+            mem_state := 0#2, mem_valid := 0#1, mem_do_prefetch := 0#1, mem_do_rinst := 0#1
+            mem_do_rdata := 0#1, mem_do_wdata := 0#1, mem_la_secondword := 0#1
+            last_mem_valid := 0#1, prefetched_high_word := 0#1 }
+          dec := { d with decoder_trigger := 0#1 }
+          exec := { ex with
+            cpu_state := cpuStateFetch, reg_next_pc_hi := 0#31, trap := 0#1, pcpi_valid := 0#1
+            latched_store := 1#1, latched_stalu := 0#1, latched_branch := 0#1
+            latched_rd := 2#5, reg_out := stackAddr } }
+        cpuregs := ⟨regs0, gm, em⟩
+        pcpi_mul := { mul with active := 0#2 } }
+    let i1 : PicoRv32In := { inp1 with resetn := 1#1, mem_ready := 0#1 }
+    let s1 := (picoRv32Step sR0 i1).1
+    s1.cpuregs.regs = writeReg regs0 2#4 stackAddr ∧ FetchReadyState s1 0#30 := by
+  intro sR0 i1 s1
+  rw [show s1 = (picoRv32StepEval sR0 i1).1 from congrArg Prod.fst (picoRv32Step_eq sR0 i1)]
+  refine ⟨
+    by dsimp only [picoRv32StepEval, wbCombEval, picoRegsBioEvalStep, picoRegsBioEvalNext, sR0, i1]
+       rw [show (0#1 ++ 2#5 : BitVec 6) = 2#6 by decide,
+           show (2#6 : BitVec 6).extractLsb' 4 2 = 0#2 by decide,
+           show (2#6 : BitVec 6).extractLsb' 0 4 = 2#4 by decide]; rfl,
+    rfl, rfl,
+    by exact (by decide : ((0#31 ++ 0#1 : BitVec 32).extractLsb' 1 31) = 0#30 ++ 0#1),
+    rfl, rfl, rfl, rfl,
+    by dsimp only [picoRv32StepEval, sR0, i1]; rw [stepDecodeLive_eq]; rfl,
+    by dsimp only [picoRv32StepEval, sR0, i1]; rw [stepDecodeLive_eq]; rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, mul_active_idle _ _ _ _ rfl⟩
 
 /-- **Post-Reset SP Initialization Theorem (`qPicoRv32_post_reset_sp_init`):**
 One cycle after `qPicoRv32_reset_step` with `inp1.resetn = 1#1` and `inp1.mem_ready = 0#1`,
@@ -968,51 +1050,32 @@ theorem qPicoRv32_post_reset_sp_init (st : PicoRv32State) (inpR inp1 : PicoRv32I
   rcases hR with ⟨hCs, _, hNpc, hTrap, hPv, _, _, hLs, hLsa, hLb, hLrd, hRout, _,
     hMs, hMv, hPref, hRinst, hRdata, hWdata, hSec, _, hLmv, hPhw, _, hDt, _,
     hRegs, _, _, hAct, _, _, _⟩
-  rw [show (picoRv32Step sR0 inp1).1 = (picoRv32StepEval sR0 inp1).1 from
-    congrArg Prod.fst (picoRv32Step_eq sR0 inp1)]
-  have hWb : wbCombEval { resetn := inp1.resetn, exec := sR0.core.exec, dec := sR0.core.dec } =
-      { next_pc_hi := 0#31, cpuregs_wen := 1#1, cpuregs_ren1 := 0#1, cpuregs_ren2 := 0#1
-        cpuregs_waddr := 2#6, cpuregs_raddr1 := 0#1 ++ sR0.core.dec.decoded_rs1
-        cpuregs_raddr2 := 0#1 ++ sR0.core.dec.decoded_rs2, cpuregs_wdata := stackAddr } := by
-    unfold wbCombEval; dsimp only
-    rw [hRun, hCs, hNpc, hLs, hLsa, hLb, hLrd, hRout]; rfl
-  have hMc : memCombEval {
-      resetn := inp1.resetn, mem := sR0.core.mem, next_pc_hi := 0#31,
-      reg_op1 := sR0.core.exec.reg_op1, reg_op2 := sR0.core.exec.reg_op2,
-      latched_branch := sR0.core.exec.latched_branch,
-      mem_ready := inp1.mem_ready, mem_rdata := inp1.mem_rdata } =
-      let mc := memCombEval {
-        resetn := inp1.resetn, mem := sR0.core.mem, next_pc_hi := 0#31,
-        reg_op1 := sR0.core.exec.reg_op1, reg_op2 := sR0.core.exec.reg_op2,
-        latched_branch := sR0.core.exec.latched_branch,
-        mem_ready := inp1.mem_ready, mem_rdata := inp1.mem_rdata }
-      { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
-        mem_la_use_prefetched_high_word := 0#1, mem_xfer := 0#1, mem_done := 0#1
-        mem_la_read := 0#1, mem_la_write := 0#1
-        mem_la_addr := sR0.core.exec.reg_op1.extractLsb' 2 30 ++ 0#2
-        mem_la_wdata := mc.mem_la_wdata, mem_la_wstrb := mc.mem_la_wstrb
-        mem_rdata_latched := sR0.core.mem.mem_rdata_q, mem_rdata_word := mc.mem_rdata_word } := by
-    unfold memCombEval; dsimp only
-    rw [hRun, hRdy, hLb, hMs, hMv, hPref, hRinst, hRdata, hWdata, hSec, hLmv, hPhw]; rfl
-  unfold picoRv32StepEval; dsimp only; rw [hWb]; dsimp only; rw [hMc]; dsimp only
-  unfold stepCpuFsmEval fsmFetchEval stepMemIfEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut
-    picoFastMulEvalStep picoFastMulEvalNext picoFastMulEvalOut
-  dsimp only
-  rw [hRun, hRdy, hCs, hNpc, hTrap, hPv, hLs, hLsa, hLb, hLrd, hRout,
-      hMs, hMv, hPref, hRinst, hRdata, hWdata, hSec, hLmv, hPhw, hDt, hRegs, hAct]
-  unfold FetchReadyState
-  rw [stepDecodeLive_eq]; dsimp only
-  simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
-    show (cpuStateFetch == cpuStateFetch) = true from rfl,
-    show (0#2 == 0#2) = true from rfl,
-    show (2#6 : BitVec 6).extractLsb' 4 2 = 0#2 from rfl,
-    show (2#6 : BitVec 6).extractLsb' 0 4 = 2#4 from rfl,
-    show BitVec.ofBool false = 0#1 from rfl,
-    Bool.true_and, Bool.false_and, Bool.and_false, Bool.and_true,
-    Bool.not_true, Bool.not_false, Bool.or_false,
-    Bool.false_eq_true, ↓reduceIte]
-  repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | rfl)
+  have hS : sR0 = {
+      core := {
+        mem := { sR0.core.mem with
+          mem_state := 0#2, mem_valid := 0#1, mem_do_prefetch := 0#1, mem_do_rinst := 0#1
+          mem_do_rdata := 0#1, mem_do_wdata := 0#1, mem_la_secondword := 0#1
+          last_mem_valid := 0#1, prefetched_high_word := 0#1 }
+        dec := { sR0.core.dec with decoder_trigger := 0#1 }
+        exec := { sR0.core.exec with
+          cpu_state := cpuStateFetch, reg_next_pc_hi := 0#31, trap := 0#1, pcpi_valid := 0#1
+          latched_store := 1#1, latched_stalu := 0#1, latched_branch := 0#1
+          latched_rd := 2#5, reg_out := stackAddr } }
+      cpuregs := ⟨st.cpuregs.regs, sR0.cpuregs.gpio_mask, sR0.cpuregs.event_mask⟩
+      pcpi_mul := { sR0.pcpi_mul with active := 0#2 } } := by
+    rcases sR0 with ⟨⟨m, d, ex⟩, regs, mul⟩
+    refine congr (congr (congrArg PicoRv32State.mk ?_) ?_) ?_
+    · refine congr (congr (congrArg PicoLocalState.mk ?_) ?_) ?_
+      · cases m; dsimp only at hMs hMv hPref hRinst hRdata hWdata hSec hLmv hPhw ⊢
+        rw [hMs, hMv, hPref, hRinst, hRdata, hWdata, hSec, hLmv, hPhw]
+      · cases d; dsimp only at hDt ⊢; rw [hDt]
+      · cases ex; dsimp only at hCs hNpc hTrap hPv hLs hLsa hLb hLrd hRout ⊢
+        rw [hCs, hNpc, hTrap, hPv, hLs, hLsa, hLb, hLrd, hRout]
+    · cases regs; dsimp only at hRegs ⊢; rw [hRegs]
+    · cases mul; dsimp only at hAct ⊢; rw [hAct]
+  rw [hS, mkIn_eq inp1 hRun hRdy]
+  exact post_reset_sp_init_lit sR0.core.mem sR0.core.dec sR0.core.exec st.cpuregs.regs
+    sR0.cpuregs.gpio_mask sR0.cpuregs.event_mask sR0.pcpi_mul inp1
 
 /-! ## 5. Worked 6-Cycle `OP-REG` Execution Theorem (`qPicoRv32_exec_opReg`) -/
 
@@ -1033,525 +1096,621 @@ private theorem reg5_lo16_hi2 (r : BitVec 5) (h : r.extractLsb' 4 1 = 0#1) :
     (0#1 ++ r : BitVec 6).extractLsb' 0 4 = r.extractLsb' 0 4 := by
   refine ⟨?_, ?_⟩
   · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    have : i = 0 ∨ i = 1 := by omega
-    rcases this with rfl | rfl
-    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
-      have := congrArg (fun x => x.getLsbD 0) h
-      simp only [BitVec.getLsbD_extractLsb', show 0 < 1 by omega, decide_true,
-        Bool.true_and, Nat.add_zero] at this
-      exact this
-    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]; rfl
+    match i, hi with
+    | 0, _ =>
+      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
+      have h0 := congrArg (fun x => x.getLsbD 0) h
+      simp only [BitVec.getLsbD_extractLsb', show 0 < 1 by decide, decide_true,
+        Bool.true_and, Nat.add_zero] at h0
+      exact h0
+    | 1, _ => simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]; rfl
+    | k + 2, hi => exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 2 k))
   · rw [DecodeProofs.bv_extract_append_lo _ _ (by decide)]
+
+private theorem pc_cat_eq (pc30 : BitVec 30) :
+    (pc30 ++ 0#1 ++ 0#1 : BitVec 32) = pc30 ++ 0#2 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i _
+  match i with
+  | 0 => simp only [BitVec.getLsbD_append]; rfl
+  | 1 => simp only [BitVec.getLsbD_append]; rfl
+  | k + 2 =>
+    simp only [BitVec.getLsbD_append, Nat.not_lt.mpr (Nat.le_add_left 1 (k + 1)),
+      Nat.not_lt.mpr (Nat.le_add_left 2 k), show k + 2 - 1 = k + 1 from rfl,
+      show k + 1 - 1 = k from rfl, show k + 2 - 2 = k from rfl,
+      Nat.not_lt.mpr (Nat.le_add_left 1 k), ↓reduceIte]
+
+private theorem pc_add4_eq (pc30 : BitVec 30) :
+    (pc30 ++ 0#2 : BitVec 32) + 4#32 = (pc30 + 1#30) ++ 0#2 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_append, BitVec.toNat_append, BitVec.toNat_add]
+  rw [show (0#2 : BitVec 2).toNat = 0 from rfl, show (4#32 : BitVec 32).toNat = 4 from rfl,
+    show (1#30 : BitVec 30).toNat = 1 from rfl, Nat.or_zero, Nat.or_zero,
+    Nat.shiftLeft_eq, Nat.shiftLeft_eq, show (2 ^ 2 : Nat) = 4 from rfl,
+    show (2 ^ 32 : Nat) = 2 ^ 30 * 4 from by decide,
+    show pc30.toNat * 4 + 4 = (pc30.toNat + 1) * 4 by rw [Nat.add_mul, Nat.one_mul],
+    Nat.mul_mod_mul_right]
 
 private theorem pc_align_add4 (pc30 : BitVec 30) :
     ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31 ++ 0#1 =
       (pc30 ++ 0#2 : BitVec 32) + 4#32 := by
-  have hEq : (pc30 ++ 0#1 ++ 0#1 : BitVec 32) = pc30 ++ 0#2 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    by_cases h0 : i = 0
-    · subst h0; simp only [BitVec.getLsbD_append]; rfl
-    · by_cases h1 : i = 1
-      · subst h1; simp only [BitVec.getLsbD_append]; rfl
-      · simp only [BitVec.getLsbD_append, show ¬(i < 1) by omega, show ¬(i < 2) by omega,
-          show ¬(i - 1 < 1) by omega, show i - 1 - 1 = i - 2 by omega, ↓reduceIte]
-  rw [hEq]
-  have hLsb : ((pc30 ++ 0#2 : BitVec 32) + 4#32).getLsbD 0 = false := by
-    have hpc : (pc30 ++ 0#2 : BitVec 32).toNat % 4 = 0 := by
-      rw [BitVec.toNat_append, show (0#2 : BitVec 2).toNat = 0 from rfl, Nat.or_zero,
-        Nat.shiftLeft_eq]
-      omega
-    rw [BitVec.getLsbD_eq_getElem (by decide), BitVec.getElem_eq_testBit_toNat, BitVec.toNat_add]
-    have h4 : (4#32 : BitVec 32).toNat = 4 := rfl
-    rw [h4, Nat.testBit, Nat.shiftRight_zero, Nat.and_comm, Nat.and_one_is_mod]
-    have hmod : ((pc30 ++ 0#2 : BitVec 32).toNat + 4) % 2 ^ 32 % 2 = 0 := by omega
-    rw [hmod]; rfl
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  cases i with
-  | zero => simp only [BitVec.getLsbD_append, hLsb]; rfl
-  | succ k =>
-    simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
-      show ¬(k + 1 < 1) by omega, show k < 31 by omega, show k + 1 - 1 = k by omega,
-      decide_true, Bool.true_and, Nat.add_comm 1 k, ↓reduceIte]
+  rw [pc_cat_eq, pc_add4_eq, ← pc_cat_eq (pc30 + 1#30)]
+  rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
 
 private theorem pc_add4_bit1 (pc30 : BitVec 30) :
     (((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31).extractLsb' 0 1 = 0#1 := by
-  have hEq : (pc30 ++ 0#1 ++ 0#1 : BitVec 32) = pc30 ++ 0#2 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    by_cases h0 : i = 0
-    · subst h0; simp only [BitVec.getLsbD_append]; rfl
-    · by_cases h1 : i = 1
-      · subst h1; simp only [BitVec.getLsbD_append]; rfl
-      · simp only [BitVec.getLsbD_append, show ¬(i < 1) by omega, show ¬(i < 2) by omega,
-          show ¬(i - 1 < 1) by omega, show i - 1 - 1 = i - 2 by omega, ↓reduceIte]
-  rw [hEq]
-  have hpc : (pc30 ++ 0#2 : BitVec 32).toNat % 4 = 0 := by
-    rw [BitVec.toNat_append, show (0#2 : BitVec 2).toNat = 0 from rfl, Nat.or_zero,
-      Nat.shiftLeft_eq]
-    omega
-  have h0 : ((pc30 ++ 0#2 : BitVec 32) + 4#32).getLsbD 1 = false := by
-    rw [BitVec.getLsbD_eq_getElem (by decide), BitVec.getElem_eq_testBit_toNat, BitVec.toNat_add]
-    have h4n : (4#32 : BitVec 32).toNat = 4 := rfl
-    rw [h4n, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.and_comm, Nat.and_one_is_mod]
-    have hmod : ((pc30 ++ 0#2 : BitVec 32).toNat + 4) % 2 ^ 32 / 2 ^ 1 % 2 = 0 := by omega
-    rw [hmod]; rfl
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have : i = 0 := by omega
-  subst this
-  simp only [BitVec.getLsbD_extractLsb', show 0 < 1 by decide,
-    show 0 < 31 by decide, decide_true, Bool.true_and, Nat.add_zero]
-  exact h0
+  rw [pc_cat_eq, pc_add4_eq, ← pc_cat_eq (pc30 + 1#30)]
+  rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self,
+    DecodeProofs.bv_extract_append_lo _ _ (by decide), bv_extract_self]
 
-private theorem picoAluEval_opReg (dec : PicoDecState) (v1 v2 : BitVec 32)
+private def zeroFlow : PicoInstrFlow :=
+  ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩
+
+private def zeroAi : PicoInstrAluImm :=
+  ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩
+
+private def opRegAluReg (f7 : BitVec 7) (f3 : BitVec 3) : PicoInstrAluReg :=
+  { instr_add := BitVec.ofBool ((f3 == 0#3) && (f7 == 0#7))
+    instr_sub := BitVec.ofBool ((f3 == 0#3) && (f7 == 0x20#7))
+    instr_sll := BitVec.ofBool ((f3 == 1#3) && (f7 == 0#7))
+    instr_slt := BitVec.ofBool ((f3 == 2#3) && (f7 == 0#7))
+    instr_sltu := BitVec.ofBool ((f3 == 3#3) && (f7 == 0#7))
+    instr_xor := BitVec.ofBool ((f3 == 4#3) && (f7 == 0#7))
+    instr_srl := BitVec.ofBool ((f3 == 5#3) && (f7 == 0#7))
+    instr_sra := BitVec.ofBool ((f3 == 5#3) && (f7 == 0x20#7))
+    instr_or := BitVec.ofBool ((f3 == 6#3) && (f7 == 0#7))
+    instr_and := BitVec.ofBool ((f3 == 7#3) && (f7 == 0#7)) }
+
+private def mkDec2F (d : PicoDecState) (rd : BitVec 5) : PicoDecState :=
+  { d with
+    decoder_trigger := 1#1, decoder_pseudo_trigger := 0#1
+    compressed_instr := 0#1, decoded_rd := rd
+    flow := { d.flow with instr_jal := 0#1, instr_jalr := 0#1 } }
+
+private def mkDec3F (d : PicoDecState) (rs1 rs2 : BitVec 5) (ar : PicoInstrAluReg) :
+    PicoDecState :=
+  { d with
+    decoder_trigger := 0#1, decoded_rs1 := rs1, decoded_rs2 := rs2
+    flow := zeroFlow, aluImm := zeroAi, aluReg := ar
+    cls := { d.cls with
+      is_lui_auipc_jal := 0#1, is_lb_lh_lw_lbu_lhu := 0#1
+      is_slli_srli_srai := 0#1, is_jalr_addi_slti_sltiu_xori_ori_andi := 0#1
+      is_sb_sh_sw := 0#1, is_beq_bne_blt_bge_bltu_bgeu := 0#1 } }
+
+private def mkDec4 (d : PicoDecState) (ar : PicoInstrAluReg) : PicoDecState :=
+  { d with
+    decoder_trigger := 0#1, flow := zeroFlow, aluImm := zeroAi, aluReg := ar
+    cls := { d.cls with
+      is_beq_bne_blt_bge_bltu_bgeu := 0#1
+      is_lui_auipc_jal_jalr_addi_add_sub := ar.instr_add ||| ar.instr_sub
+      is_slti_blt_slt := ar.instr_slt
+      is_sltiu_bltu_sltu := ar.instr_sltu
+      is_compare := ar.instr_slt ||| ar.instr_sltu } }
+
+private def mkSt0 (s : PicoRv32State) (pc30 : BitVec 30) : PicoRv32State :=
+  { core := {
+      mem := { s.core.mem with
+        mem_state := 0#2, mem_valid := 0#1, mem_do_prefetch := 0#1, mem_do_rinst := 1#1
+        mem_do_rdata := 0#1, mem_do_wdata := 0#1, mem_la_secondword := 0#1
+        prefetched_high_word := 0#1, clear_prefetched_high_word_q := 0#1, last_mem_valid := 0#1 }
+      dec := { s.core.dec with decoder_trigger := 0#1, decoder_pseudo_trigger := 0#1 }
+      exec := { s.core.exec with
+        cpu_state := cpuStateFetch, trap := 0#1, reg_next_pc_hi := pc30 ++ 0#1
+        latched_store := 0#1, latched_branch := 0#1, latched_stalu := 0#1, pcpi_valid := 0#1 } }
+    cpuregs := s.cpuregs
+    pcpi_mul := { s.pcpi_mul with active := 0#2 } }
+
+private def mkSt1 (s : PicoRv32State) (pc30 : BitVec 30) (regs : QVec (BitVec 32) 15) :
+    PicoRv32State :=
+  { core := {
+      mem := { s.core.mem with
+        mem_state := 1#2, mem_valid := 1#1, mem_instr := 1#1, mem_addr_hi := pc30
+        mem_do_prefetch := 0#1, mem_do_rinst := 1#1, mem_do_rdata := 0#1, mem_do_wdata := 0#1
+        mem_la_secondword := 0#1, mem_la_firstword_reg := 0#1, last_mem_valid := 0#1
+        prefetched_high_word := 0#1, clear_prefetched_high_word_q := 0#1 }
+      dec := { s.core.dec with decoder_trigger := 0#1, decoder_pseudo_trigger := 0#1 }
+      exec := { s.core.exec with
+        cpu_state := cpuStateFetch, trap := 0#1, reg_next_pc_hi := pc30 ++ 0#1
+        latched_store := 0#1, latched_branch := 0#1, latched_stalu := 0#1, pcpi_valid := 0#1 } }
+    cpuregs := { s.cpuregs with regs := regs }
+    pcpi_mul := { s.pcpi_mul with active := 0#2 } }
+
+private def mkSt2 (s : PicoRv32State) (pc30 : BitVec 30) (w : BitVec 32) (dec : PicoDecState)
+    (regs : QVec (BitVec 32) 15) : PicoRv32State :=
+  { core := {
+      mem := { s.core.mem with
+        mem_rdata_q := w, mem_state := 0#2, mem_valid := 0#1, mem_do_prefetch := 0#1
+        mem_do_rinst := 0#1, mem_do_rdata := 0#1, mem_do_wdata := 0#1, mem_la_secondword := 0#1
+        prefetched_high_word := 0#1, clear_prefetched_high_word_q := 0#1, last_mem_valid := 0#1 }
+      dec := dec
+      exec := { s.core.exec with
+        cpu_state := cpuStateFetch, trap := 0#1, reg_next_pc_hi := pc30 ++ 0#1
+        latched_store := 0#1, latched_branch := 0#1, latched_stalu := 0#1, pcpi_valid := 0#1 } }
+    cpuregs := { s.cpuregs with regs := regs }
+    pcpi_mul := { s.pcpi_mul with active := 0#2 } }
+
+private def mkSt3 (s : PicoRv32State) (pc30 : BitVec 30) (rd : BitVec 5) (dec : PicoDecState)
+    (regs : QVec (BitVec 32) 15) : PicoRv32State :=
+  { core := {
+      mem := { s.core.mem with
+        mem_state := 0#2, mem_valid := 0#1, mem_do_prefetch := 1#1, mem_do_rinst := 0#1
+        mem_do_rdata := 0#1, mem_do_wdata := 0#1, mem_la_secondword := 0#1
+        prefetched_high_word := 0#1, clear_prefetched_high_word_q := 0#1, last_mem_valid := 0#1 }
+      dec := dec
+      exec := { s.core.exec with
+        cpu_state := cpuStateLdRs1, trap := 0#1, reg_pc_hi := pc30 ++ 0#1
+        reg_next_pc_hi := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
+        latched_store := 0#1, latched_branch := 0#1, latched_stalu := 0#1, latched_rd := rd
+        pcpi_valid := 0#1 } }
+    cpuregs := { s.cpuregs with regs := regs }
+    pcpi_mul := { s.pcpi_mul with active := 0#2 } }
+
+private def mkSt4 (s : PicoRv32State) (pc30 : BitVec 30) (rd : BitVec 5) (v1 v2 : BitVec 32)
+    (ar : PicoInstrAluReg) (regs : QVec (BitVec 32) 15) : PicoRv32State :=
+  { core := {
+      mem := { s.core.mem with
+        mem_valid := 1#1, mem_state := 1#2, mem_do_prefetch := 1#1, mem_do_rinst := 1#1
+        mem_do_rdata := 0#1, mem_do_wdata := 0#1, mem_la_secondword := 0#1
+        prefetched_high_word := 0#1, clear_prefetched_high_word_q := 0#1 }
+      dec := mkDec4 s.core.dec ar
+      exec := { s.core.exec with
+        cpu_state := cpuStateExec, trap := 0#1, reg_pc_hi := pc30 ++ 0#1
+        reg_next_pc_hi := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
+        reg_op1 := v1, reg_op2 := v2, latched_store := 0#1, latched_branch := 0#1
+        latched_stalu := 0#1, latched_rd := rd, pcpi_valid := 0#1 } }
+    cpuregs := { s.cpuregs with regs := regs }
+    pcpi_mul := { s.pcpi_mul with active := 0#2 } }
+
+private def mkSt5 (s : PicoRv32State) (pc30 : BitVec 30) (rd : BitVec 5) (res : BitVec 32)
+    (regs : QVec (BitVec 32) 15) : PicoRv32State :=
+  { core := {
+      mem := s.core.mem
+      dec := { s.core.dec with decoder_trigger := 0#1 }
+      exec := { s.core.exec with
+        cpu_state := cpuStateFetch, trap := 0#1, reg_pc_hi := pc30 ++ 0#1
+        reg_next_pc_hi := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
+        alu_out_q := res, latched_store := 1#1, latched_stalu := 1#1
+        latched_branch := 0#1, latched_rd := rd } }
+    cpuregs := { s.cpuregs with regs := regs }
+    pcpi_mul := s.pcpi_mul }
+
+private theorem picoAluEval_opReg (d : PicoDecState) (v1 v2 : BitVec 32)
     (f7 : BitVec 7) (f3 : BitVec 3)
-    (hCase : (f7 = 0#7) ∨ (f7 = 0x20#7 ∧ (f3 = 0#3 ∨ f3 = 5#3)))
-    (hFl : dec.flow = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩)
-    (hAi : dec.aluImm = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩)
-    (hAr : dec.aluReg =
-      { instr_add := BitVec.ofBool ((f3 == 0#3) && (f7 == 0#7))
-        instr_sub := BitVec.ofBool ((f3 == 0#3) && (f7 == 0x20#7))
-        instr_sll := BitVec.ofBool ((f3 == 1#3) && (f7 == 0#7))
-        instr_slt := BitVec.ofBool ((f3 == 2#3) && (f7 == 0#7))
-        instr_sltu := BitVec.ofBool ((f3 == 3#3) && (f7 == 0#7))
-        instr_xor := BitVec.ofBool ((f3 == 4#3) && (f7 == 0#7))
-        instr_srl := BitVec.ofBool ((f3 == 5#3) && (f7 == 0#7))
-        instr_sra := BitVec.ofBool ((f3 == 5#3) && (f7 == 0x20#7))
-        instr_or := BitVec.ofBool ((f3 == 6#3) && (f7 == 0#7))
-        instr_and := BitVec.ofBool ((f3 == 7#3) && (f7 == 0#7)) })
-    (hAdd : dec.cls.is_lui_auipc_jal_jalr_addi_add_sub =
-      (dec.aluReg.instr_add ||| dec.aluReg.instr_sub))
-    (hSlt : dec.cls.is_slti_blt_slt = dec.aluReg.instr_slt)
-    (hSltu : dec.cls.is_sltiu_bltu_sltu = dec.aluReg.instr_sltu)
-    (hCmp : dec.cls.is_compare = (dec.aluReg.instr_slt ||| dec.aluReg.instr_sltu)) :
-    (picoAluEval dec v1 v2).alu_out = opRegSpec f7 f3 v1 v2 := by
-  unfold picoAluEval opRegSpec; dsimp only
-  rw [hAdd, hSlt, hSltu, hCmp, hFl, hAi, hAr]
-  dsimp only
+    (hCase : (f7 = 0#7) ∨ (f7 = 0x20#7 ∧ (f3 = 0#3 ∨ f3 = 5#3))) :
+    (picoAluEval (mkDec4 d (opRegAluReg f7 f3)) v1 v2).alu_out = opRegSpec f7 f3 v1 v2 := by
   rcases hCase with rfl | ⟨rfl, rfl | rfl⟩
   · rcases DecodeProofs.bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   · rfl
   · rfl
 
-private theorem mul_active_idle (stM : PicoFastMulState) (i r1 r2 : BitVec 32)
-    (hAct : stM.active = 0#2) :
-    (picoFastMulEvalStep stM {
-      resetn := 1#1, pcpi_valid := 0#1, pcpi_insn := i,
-      pcpi_rs1 := r1, pcpi_rs2 := r2 }).1.active = 0#2 := by
-  unfold picoFastMulEvalStep picoFastMulEvalNext; dsimp only; rw [hAct]
-  simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
-    Bool.false_and, Bool.and_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rfl
+private theorem mem1_upd_eq {m : PicoMemState} {st : BitVec 2} {ma : BitVec 30}
+    {v i pr ri rd wd sw fwr lmv phw cph : BitVec 1}
+    (h1 : m.mem_state = st) (h2 : m.mem_valid = v) (h3 : m.mem_instr = i)
+    (h4 : m.mem_addr_hi = ma) (h5 : m.mem_do_prefetch = pr) (h6 : m.mem_do_rinst = ri)
+    (h7 : m.mem_do_rdata = rd) (h8 : m.mem_do_wdata = wd) (h9 : m.mem_la_secondword = sw)
+    (h10 : m.mem_la_firstword_reg = fwr) (h11 : m.last_mem_valid = lmv)
+    (h12 : m.prefetched_high_word = phw) (h13 : m.clear_prefetched_high_word_q = cph) :
+    m = { m with
+      mem_state := st, mem_valid := v, mem_instr := i, mem_addr_hi := ma
+      mem_do_prefetch := pr, mem_do_rinst := ri, mem_do_rdata := rd, mem_do_wdata := wd
+      mem_la_secondword := sw, mem_la_firstword_reg := fwr, last_mem_valid := lmv
+      prefetched_high_word := phw, clear_prefetched_high_word_q := cph } := by
+  cases m; dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 ⊢
+  rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13]
 
-private theorem opReg_cycle0 (s0 : PicoRv32State) (pc30 : BitVec 30) (inp0 : PicoRv32In)
-    (hReady : FetchReadyState s0 pc30) (hR0 : inp0.resetn = 1#1 ∧ inp0.mem_ready = 0#1) :
-    let (s1, out0) := picoRv32Step s0 inp0
+private theorem mem2_upd_eq {m : PicoMemState} {rq : BitVec 32} {st : BitVec 2}
+    {v pr ri rd wd sw phw cph lmv : BitVec 1}
+    (h1 : m.mem_rdata_q = rq) (h2 : m.mem_state = st) (h3 : m.mem_valid = v)
+    (h4 : m.mem_do_prefetch = pr) (h5 : m.mem_do_rinst = ri) (h6 : m.mem_do_rdata = rd)
+    (h7 : m.mem_do_wdata = wd) (h8 : m.mem_la_secondword = sw)
+    (h9 : m.prefetched_high_word = phw) (h10 : m.clear_prefetched_high_word_q = cph)
+    (h11 : m.last_mem_valid = lmv) :
+    m = { m with
+      mem_rdata_q := rq, mem_state := st, mem_valid := v, mem_do_prefetch := pr
+      mem_do_rinst := ri, mem_do_rdata := rd, mem_do_wdata := wd, mem_la_secondword := sw
+      prefetched_high_word := phw, clear_prefetched_high_word_q := cph
+      last_mem_valid := lmv } := by
+  cases m; dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 ⊢
+  rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11]
+
+private theorem dec0_upd_eq {d : PicoDecState} {dt dpt : BitVec 1}
+    (h1 : d.decoder_trigger = dt) (h2 : d.decoder_pseudo_trigger = dpt) :
+    d = { d with decoder_trigger := dt, decoder_pseudo_trigger := dpt } := by
+  cases d; dsimp only at h1 h2 ⊢; rw [h1, h2]
+
+private theorem dec4_upd_eq {d : PicoDecState} {dt : BitVec 1}
+    (h1 : d.decoder_trigger = dt) :
+    d = { d with decoder_trigger := dt } := by
+  cases d; dsimp only at h1 ⊢; rw [h1]
+
+private theorem dec3F_upd_eq {d : PicoDecState} {rs1 rs2 : BitVec 5} {ar : PicoInstrAluReg}
+    (hDt : d.decoder_trigger = 0#1) (hRs1 : d.decoded_rs1 = rs1) (hRs2 : d.decoded_rs2 = rs2)
+    (hFl : d.flow = zeroFlow) (hAi : d.aluImm = zeroAi) (hAr : d.aluReg = ar)
+    (h1 : d.cls.is_lui_auipc_jal = 0#1) (h2 : d.cls.is_lb_lh_lw_lbu_lhu = 0#1)
+    (h3 : d.cls.is_slli_srli_srai = 0#1)
+    (h4 : d.cls.is_jalr_addi_slti_sltiu_xori_ori_andi = 0#1)
+    (h5 : d.cls.is_sb_sh_sw = 0#1) (h6 : d.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1) :
+    d = mkDec3F d rs1 rs2 ar := by
+  rcases d with ⟨dRd, dRs1, dRs2, dImm, dImmJ, dDt, dDpt, dCi, dFl, dMem, dAi, dAr, dCls⟩
+  cases dCls; dsimp only [mkDec3F] at hDt hRs1 hRs2 hFl hAi hAr h1 h2 h3 h4 h5 h6 ⊢
+  rw [hDt, hRs1, hRs2, hFl, hAi, hAr, h1, h2, h3, h4, h5, h6]
+
+private theorem exec0_upd_eq {e : PicoExecState} {cs : BitVec 6} {npc : BitVec 31}
+    {tr ls lb lsa pv : BitVec 1}
+    (h1 : e.cpu_state = cs) (h2 : e.trap = tr) (h3 : e.reg_next_pc_hi = npc)
+    (h4 : e.latched_store = ls) (h5 : e.latched_branch = lb)
+    (h6 : e.latched_stalu = lsa) (h7 : e.pcpi_valid = pv) :
+    e = { e with
+      cpu_state := cs, trap := tr, reg_next_pc_hi := npc, latched_store := ls
+      latched_branch := lb, latched_stalu := lsa, pcpi_valid := pv } := by
+  cases e; dsimp only at h1 h2 h3 h4 h5 h6 h7 ⊢; rw [h1, h2, h3, h4, h5, h6, h7]
+
+private theorem exec2_upd_eq {e : PicoExecState} {cs : BitVec 6} {pc npc : BitVec 31}
+    {tr ls lb lsa pv : BitVec 1} {lrd : BitVec 5}
+    (h1 : e.cpu_state = cs) (h2 : e.trap = tr) (h3 : e.reg_pc_hi = pc)
+    (h4 : e.reg_next_pc_hi = npc) (h5 : e.latched_store = ls) (h6 : e.latched_branch = lb)
+    (h7 : e.latched_stalu = lsa) (h8 : e.latched_rd = lrd) (h9 : e.pcpi_valid = pv) :
+    e = { e with
+      cpu_state := cs, trap := tr, reg_pc_hi := pc, reg_next_pc_hi := npc
+      latched_store := ls, latched_branch := lb, latched_stalu := lsa
+      latched_rd := lrd, pcpi_valid := pv } := by
+  cases e; dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 ⊢; rw [h1, h2, h3, h4, h5, h6, h7, h8, h9]
+
+private theorem exec3_upd_eq {e : PicoExecState} {cs : BitVec 6} {pc npc : BitVec 31}
+    {op1 op2 : BitVec 32} {tr ls lb lsa pv : BitVec 1} {lrd : BitVec 5}
+    (h1 : e.cpu_state = cs) (h2 : e.trap = tr) (h3 : e.reg_pc_hi = pc)
+    (h4 : e.reg_next_pc_hi = npc) (h5 : e.reg_op1 = op1) (h6 : e.reg_op2 = op2)
+    (h7 : e.latched_store = ls) (h8 : e.latched_branch = lb)
+    (h9 : e.latched_stalu = lsa) (h10 : e.latched_rd = lrd) (h11 : e.pcpi_valid = pv) :
+    e = { e with
+      cpu_state := cs, trap := tr, reg_pc_hi := pc, reg_next_pc_hi := npc
+      reg_op1 := op1, reg_op2 := op2, latched_store := ls, latched_branch := lb
+      latched_stalu := lsa, latched_rd := lrd, pcpi_valid := pv } := by
+  cases e; dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 ⊢
+  rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11]
+
+private theorem exec4_upd_eq {e : PicoExecState} {cs : BitVec 6} {pc npc : BitVec 31}
+    {aq : BitVec 32} {tr ls lsa lb : BitVec 1} {lrd : BitVec 5}
+    (h1 : e.cpu_state = cs) (h2 : e.trap = tr) (h3 : e.reg_pc_hi = pc)
+    (h4 : e.reg_next_pc_hi = npc) (h5 : e.alu_out_q = aq) (h6 : e.latched_store = ls)
+    (h7 : e.latched_stalu = lsa) (h8 : e.latched_branch = lb) (h9 : e.latched_rd = lrd) :
+    e = { e with
+      cpu_state := cs, trap := tr, reg_pc_hi := pc, reg_next_pc_hi := npc
+      alu_out_q := aq, latched_store := ls, latched_stalu := lsa
+      latched_branch := lb, latched_rd := lrd } := by
+  cases e; dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 ⊢; rw [h1, h2, h3, h4, h5, h6, h7, h8, h9]
+
+private theorem opReg_cycle0 (s0 : PicoRv32State) (pc30 : BitVec 30) (inp0 : PicoRv32In) :
+    let (s1, out0) := picoRv32Step (mkSt0 s0 pc30) { inp0 with resetn := 1#1, mem_ready := 0#1 }
     out0.mem_la_read = 1#1 ∧ out0.mem_la_addr = pc30 ++ 0#2 ∧
-    s1.core.exec.cpu_state = cpuStateFetch ∧ s1.core.exec.trap = 0#1 ∧
-    s1.core.exec.reg_next_pc_hi = pc30 ++ 0#1 ∧ s1.core.exec.latched_store = 0#1 ∧
-    s1.core.exec.latched_branch = 0#1 ∧ s1.core.exec.latched_stalu = 0#1 ∧
-    s1.core.exec.pcpi_valid = 0#1 ∧ s1.core.dec.decoder_trigger = 0#1 ∧
-    s1.core.dec.decoder_pseudo_trigger = 0#1 ∧
-    s1.core.mem.mem_state = 1#2 ∧ s1.core.mem.mem_valid = 1#1 ∧
-    s1.core.mem.mem_instr = 1#1 ∧ s1.core.mem.mem_addr_hi = pc30 ∧
-    s1.core.mem.mem_do_prefetch = 0#1 ∧ s1.core.mem.mem_do_rinst = 1#1 ∧
-    s1.core.mem.mem_do_rdata = 0#1 ∧ s1.core.mem.mem_do_wdata = 0#1 ∧
-    s1.core.mem.mem_la_secondword = 0#1 ∧ s1.core.mem.mem_la_firstword_reg = 0#1 ∧
-    s1.core.mem.last_mem_valid = 0#1 ∧ s1.core.mem.prefetched_high_word = 0#1 ∧
-    s1.core.mem.clear_prefetched_high_word_q = 0#1 ∧
-    s1.cpuregs.regs = s0.cpuregs.regs ∧ s1.pcpi_mul.active = 0#2 := by
-  rcases hReady with ⟨hCs0, hTr0, hNpc0, hLs0, hLb0, hLsa0, hPv0, hDt0, _,
-    hMs0, hMv0, hPr0, hRi0, hRd0, hWd0, hSec0, hPhw0, hCph0, hLmv0, hAct0⟩
+    s1 = mkSt1 s1 pc30 s0.cpuregs.regs := by
   have hPcBit0 : (pc30 ++ 0#1 : BitVec 31).extractLsb' 0 1 = 0#1 := by
     rw [DecodeProofs.bv_extract_append_lo _ _ (by decide), bv_extract_self]
   have hPcHi30 : (pc30 ++ 0#1 : BitVec 31).extractLsb' 1 30 = pc30 := by
     rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
   have hLaAddr0 : (pc30 ++ 0#2 : BitVec 32).extractLsb' 2 30 = pc30 := by
     rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 2 - 2 = 0 by rfl, bv_extract_self]
-  have hWb0 : wbCombEval { resetn := inp0.resetn, exec := s0.core.exec, dec := s0.core.dec } =
-      { next_pc_hi := pc30 ++ 0#1, cpuregs_wen := 0#1, cpuregs_ren1 := 0#1, cpuregs_ren2 := 0#1
-        cpuregs_waddr := 0#1 ++ s0.core.exec.latched_rd
-        cpuregs_raddr1 := 0#1 ++ s0.core.dec.decoded_rs1
-        cpuregs_raddr2 := 0#1 ++ s0.core.dec.decoded_rs2, cpuregs_wdata := 0#32 } := by
-    unfold wbCombEval; dsimp only; rw [hR0.1, hCs0, hNpc0, hLs0, hLb0]; rfl
-  have hMc0 : memCombEval {
-      resetn := inp0.resetn, mem := s0.core.mem, next_pc_hi := pc30 ++ 0#1,
+  have hPcE : ((pc30 ++ 0#1) ++ 0#1 : BitVec 32).extractLsb' 1 31 = pc30 ++ 0#1 := by
+    rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
+  let m0 := (mkSt0 s0 pc30).core.mem
+  have hMc0 : let mi0 : MemCombIn := {
+      resetn := 1#1, mem := m0, next_pc_hi := pc30 ++ 0#1,
       reg_op1 := s0.core.exec.reg_op1, reg_op2 := s0.core.exec.reg_op2,
-      latched_branch := s0.core.exec.latched_branch,
-      mem_ready := inp0.mem_ready, mem_rdata := inp0.mem_rdata } =
-      let mc0 := memCombEval {
-        resetn := inp0.resetn, mem := s0.core.mem, next_pc_hi := pc30 ++ 0#1,
-        reg_op1 := s0.core.exec.reg_op1, reg_op2 := s0.core.exec.reg_op2,
-        latched_branch := s0.core.exec.latched_branch,
-        mem_ready := inp0.mem_ready, mem_rdata := inp0.mem_rdata }
-      { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
-        mem_la_use_prefetched_high_word := 0#1, mem_xfer := 0#1, mem_done := 0#1
-        mem_la_read := 1#1, mem_la_write := 0#1, mem_la_addr := pc30 ++ 0#2
-        mem_la_wdata := mc0.mem_la_wdata, mem_la_wstrb := mc0.mem_la_wstrb
-        mem_rdata_latched := s0.core.mem.mem_rdata_q, mem_rdata_word := mc0.mem_rdata_word } := by
-    unfold memCombEval; dsimp only
-    rw [hR0.1, hR0.2, hLb0, hMs0, hMv0, hPr0, hRi0, hRd0, hWd0, hSec0, hPhw0, hCph0, hLmv0,
-        hPcBit0, hPcHi30]
+      latched_branch := 0#1, mem_ready := 0#1, mem_rdata := inp0.mem_rdata }
+    let mc0 := memCombEval mi0
+    mc0 = { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
+            mem_la_use_prefetched_high_word := 0#1, mem_xfer := 0#1, mem_done := 0#1
+            mem_la_read := 1#1, mem_la_write := 0#1, mem_la_addr := pc30 ++ 0#2
+            mem_la_wdata := mc0.mem_la_wdata, mem_la_wstrb := mc0.mem_la_wstrb
+            mem_rdata_latched := s0.core.mem.mem_rdata_q
+            mem_rdata_word := mc0.mem_rdata_word } := by
+    unfold memCombEval m0 mkSt0; dsimp only; rw [hPcBit0, hPcHi30]
     simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
       show (0#2 == 0#2) = true from rfl, show (0#2 != 0#2) = false from rfl,
-      show (0#2 == 3#2) = false from rfl, Bool.or_false, Bool.or_true,
-      Bool.false_and, Bool.and_false, Bool.and_true,
-      Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      show (0#2 == 3#2) = false from rfl, Bool.or_false, Bool.or_true, Bool.false_and,
+      Bool.and_false, Bool.and_true, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       show (BitVec.ofBool false).zeroExtend 30 = 0#30 from rfl, BitVec.add_zero]
     rfl
-  rw [picoRv32Step_eq]; unfold picoRv32StepEval; dsimp only
-  rw [hWb0]; dsimp only; rw [hMc0]; dsimp only
-  unfold stepCpuFsmEval fsmFetchEval stepMemIfEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut
-  dsimp only
-  rw [hR0.1, hR0.2, hCs0, hTr0, hNpc0, hLs0, hLb0, hLsa0, hPv0, hDt0,
-      hMs0, hMv0, hPr0, hRi0, hRd0, hWd0, hSec0, hPhw0, hLmv0, hLaAddr0]
-  rw [stepDecodeLive_eq]; dsimp only
-  have hPcE : ((pc30 ++ 0#1) ++ 0#1 : BitVec 32).extractLsb' 1 31 = pc30 ++ 0#1 := by
-    rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
-  exact ⟨rfl, rfl, rfl, rfl, hPcE, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, mul_active_idle _ _ _ _ hAct0⟩
+  dsimp only [m0, mkSt0] at hMc0
+  rw [picoRv32Step_eq]; dsimp only [picoRv32StepEval, mkSt0]
+  rw [show wbCombEval _ =
+      WbCombOut.mk (pc30 ++ 0#1) 0#1 0#1 0#1 (0#1 ++ s0.core.exec.latched_rd)
+        (0#1 ++ s0.core.dec.decoded_rs1) (0#1 ++ s0.core.dec.decoded_rs2) 0#32 from rfl]
+  rw [hMc0]
+  refine ⟨rfl, rfl, ?_⟩
+  unfold mkSt1; dsimp only
+  refine congr (congr (congrArg PicoRv32State.mk ?_) rfl) (mul_upd_active_idle _ _ _ _)
+  refine congr (congr (congrArg PicoLocalState.mk ?_) ?_) ?_
+  · exact mem1_upd_eq rfl rfl rfl (by dsimp only [stepMemIfEval]; exact hLaAddr0)
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  · exact dec0_upd_eq (by rw [stepDecodeLive_eq]; rfl) (by rw [stepDecodeLive_eq]; rfl)
+  · exact exec0_upd_eq rfl rfl hPcE rfl rfl rfl rfl
 
 private theorem opReg_cycle1 (s1 : PicoRv32State) (pc30 : BitVec 30) (w : BitVec 32)
-    (inp1 : PicoRv32In) (hw32 : w.extractLsb' 0 2 = 3#2)
-    (hR1 : inp1.resetn = 1#1 ∧ inp1.mem_ready = 1#1 ∧ inp1.mem_rdata = w)
-    (hCs1 : s1.core.exec.cpu_state = cpuStateFetch) (hTr1 : s1.core.exec.trap = 0#1)
-    (hNpc1 : s1.core.exec.reg_next_pc_hi = pc30 ++ 0#1)
-    (hLs1 : s1.core.exec.latched_store = 0#1) (hLb1 : s1.core.exec.latched_branch = 0#1)
-    (hLsa1 : s1.core.exec.latched_stalu = 0#1) (hPv1 : s1.core.exec.pcpi_valid = 0#1)
-    (hDt1 : s1.core.dec.decoder_trigger = 0#1)
-    (hMs1 : s1.core.mem.mem_state = 1#2) (hMv1 : s1.core.mem.mem_valid = 1#1)
-    (hMi1 : s1.core.mem.mem_instr = 1#1) (hMa1 : s1.core.mem.mem_addr_hi = pc30)
-    (hPr1 : s1.core.mem.mem_do_prefetch = 0#1) (hRi1 : s1.core.mem.mem_do_rinst = 1#1)
-    (hRd1 : s1.core.mem.mem_do_rdata = 0#1) (hWd1 : s1.core.mem.mem_do_wdata = 0#1)
-    (hSec1 : s1.core.mem.mem_la_secondword = 0#1) (hFwr1 : s1.core.mem.mem_la_firstword_reg = 0#1)
-    (hLmv1 : s1.core.mem.last_mem_valid = 0#1) (hPhw1 : s1.core.mem.prefetched_high_word = 0#1)
-    (hCph1 : s1.core.mem.clear_prefetched_high_word_q = 0#1) (hAct1 : s1.pcpi_mul.active = 0#2) :
-    let (s2, out1) := picoRv32Step s1 inp1
+    (regs0 : QVec (BitVec 32) 15) (inp1 : PicoRv32In) (hw32 : w.extractLsb' 0 2 = 3#2) :
+    let s1' := mkSt1 s1 pc30 regs0
+    let (s2, out1) := picoRv32Step s1' { inp1 with resetn := 1#1, mem_ready := 1#1, mem_rdata := w }
     out1.mem_valid = 1#1 ∧ out1.mem_instr = 1#1 ∧ out1.mem_addr = pc30 ++ 0#2 ∧
-    s2.core.exec.cpu_state = cpuStateFetch ∧ s2.core.exec.trap = 0#1 ∧
-    s2.core.exec.reg_next_pc_hi = pc30 ++ 0#1 ∧ s2.core.exec.latched_store = 0#1 ∧
-    s2.core.exec.latched_branch = 0#1 ∧ s2.core.exec.latched_stalu = 0#1 ∧
-    s2.core.exec.pcpi_valid = 0#1 ∧
-    s2.core.dec = (stepDecodeLive {
-      resetn := 1#1, dec := s1.core.dec, pcpi_insn := s1.core.exec.pcpi_insn,
+    s2 = mkSt2 s2 pc30 w (stepDecodeLive {
+      resetn := 1#1, dec := s1'.core.dec, pcpi_insn := s1.core.exec.pcpi_insn,
       mem_rdata_q := s1.core.mem.mem_rdata_q, mem_rdata_latched := w,
-      mem_do_rinst_done := 1#1, next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec ∧
-    s2.core.mem.mem_rdata_q = w ∧
-    s2.core.mem.mem_state = 0#2 ∧ s2.core.mem.mem_valid = 0#1 ∧
-    s2.core.mem.mem_do_prefetch = 0#1 ∧ s2.core.mem.mem_do_rinst = 0#1 ∧
-    s2.core.mem.mem_do_rdata = 0#1 ∧ s2.core.mem.mem_do_wdata = 0#1 ∧
-    s2.core.mem.mem_la_secondword = 0#1 ∧ s2.core.mem.prefetched_high_word = 0#1 ∧
-    s2.core.mem.clear_prefetched_high_word_q = 0#1 ∧ s2.core.mem.last_mem_valid = 0#1 ∧
-    s2.cpuregs.regs = s1.cpuregs.regs ∧ s2.pcpi_mul.active = 0#2 := by
+      mem_do_rinst_done := 1#1, next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec
+      regs0 := by
   have hPcBit0 : (pc30 ++ 0#1 : BitVec 31).extractLsb' 0 1 = 0#1 := by
     rw [DecodeProofs.bv_extract_append_lo _ _ (by decide), bv_extract_self]
-  have hWb1 : wbCombEval { resetn := inp1.resetn, exec := s1.core.exec, dec := s1.core.dec } =
-      { next_pc_hi := pc30 ++ 0#1, cpuregs_wen := 0#1, cpuregs_ren1 := 0#1, cpuregs_ren2 := 0#1
-        cpuregs_waddr := 0#1 ++ s1.core.exec.latched_rd
-        cpuregs_raddr1 := 0#1 ++ s1.core.dec.decoded_rs1
-        cpuregs_raddr2 := 0#1 ++ s1.core.dec.decoded_rs2, cpuregs_wdata := 0#32 } := by
-    unfold wbCombEval; dsimp only; rw [hR1.1, hCs1, hNpc1, hLs1, hLb1]; rfl
-  have hMc1 : memCombEval {
-      resetn := inp1.resetn, mem := s1.core.mem, next_pc_hi := pc30 ++ 0#1,
-      reg_op1 := s1.core.exec.reg_op1, reg_op2 := s1.core.exec.reg_op2,
-      latched_branch := s1.core.exec.latched_branch,
-      mem_ready := inp1.mem_ready, mem_rdata := inp1.mem_rdata } =
-      let mc1 := memCombEval {
-        resetn := inp1.resetn, mem := s1.core.mem, next_pc_hi := pc30 ++ 0#1,
-        reg_op1 := s1.core.exec.reg_op1, reg_op2 := s1.core.exec.reg_op2,
-        latched_branch := s1.core.exec.latched_branch,
-        mem_ready := inp1.mem_ready, mem_rdata := inp1.mem_rdata }
-      { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
-        mem_la_use_prefetched_high_word := 0#1, mem_xfer := 1#1, mem_done := 1#1
-        mem_la_read := 0#1, mem_la_write := 0#1, mem_la_addr := mc1.mem_la_addr
-        mem_la_wdata := mc1.mem_la_wdata, mem_la_wstrb := mc1.mem_la_wstrb
-        mem_rdata_latched := w, mem_rdata_word := mc1.mem_rdata_word } := by
-    unfold memCombEval; dsimp only
-    rw [hR1.1, hR1.2.1, hR1.2.2, hLb1, hMs1, hMv1, hPr1, hRi1, hRd1, hWd1, hSec1, hFwr1,
-        hLmv1, hPhw1, hCph1, hPcBit0]
-    simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
-      show (1#2 != 0#2) = true from rfl, show (1#2 == 0#2) = false from rfl,
-      show (1#2 == 3#2) = false from rfl, Bool.or_false, Bool.true_or,
-      Bool.or_true, Bool.false_and, Bool.and_false, Bool.and_true,
-      Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [picoRv32Step_eq]; unfold picoRv32StepEval; dsimp only
-  rw [hWb1]; dsimp only; rw [hMc1]; dsimp only
-  unfold stepCpuFsmEval fsmFetchEval stepMemIfEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut
-  dsimp only
-  rw [hR1.1, hR1.2.1, hR1.2.2, hCs1, hTr1, hNpc1, hLs1, hLb1, hLsa1, hPv1, hDt1,
-      hMs1, hMv1, hMi1, hMa1, hPr1, hRi1, hRd1, hWd1, hSec1, hPhw1]
   have hPcE : ((pc30 ++ 0#1) ++ 0#1 : BitVec 32).extractLsb' 1 31 = pc30 ++ 0#1 := by
     rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
-  have hExpW : expandRvcMemLive s1.core.mem.mem_rdata_q w 1#1 1#1 1#1 = w :=
-    expandRvcMemLive_word32 _ _ _ _ hw32
-  simp only [hw32, show (3#2 != 3#2) = false from rfl, show (1#1 &&& 1#1) = 1#1 from rfl,
-    Bool.false_or]
-  repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | exact hPcE | exact hExpW |
-    exact mul_active_idle _ _ _ _ hAct1 | rfl)
+  let m1 := (mkSt1 s1 pc30 regs0).core.mem
+  have hMc1 : let mi1 : MemCombIn := {
+      resetn := 1#1, mem := m1, next_pc_hi := pc30 ++ 0#1,
+      reg_op1 := s1.core.exec.reg_op1, reg_op2 := s1.core.exec.reg_op2,
+      latched_branch := 0#1, mem_ready := 1#1, mem_rdata := w }
+    let mc1 := memCombEval mi1
+    mc1 = { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
+            mem_la_use_prefetched_high_word := 0#1, mem_xfer := 1#1, mem_done := 1#1
+            mem_la_read := 0#1, mem_la_write := 0#1, mem_la_addr := mc1.mem_la_addr
+            mem_la_wdata := mc1.mem_la_wdata, mem_la_wstrb := mc1.mem_la_wstrb
+            mem_rdata_latched := w, mem_rdata_word := mc1.mem_rdata_word } := by
+    unfold memCombEval m1 mkSt1; dsimp only; rw [hPcBit0]
+    simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
+      show (1#2 != 0#2) = true from rfl, show (1#2 == 0#2) = false from rfl,
+      show (1#2 == 3#2) = false from rfl, Bool.or_false, Bool.true_or, Bool.or_true,
+      Bool.false_and, Bool.and_false, Bool.and_true, Bool.not_false, Bool.not_true,
+      Bool.false_eq_true, ↓reduceIte]
+    rfl
+  dsimp only [m1, mkSt1] at hMc1
+  dsimp only
+  rw [picoRv32Step_eq]; dsimp only [picoRv32StepEval, mkSt1]
+  rw [show wbCombEval _ =
+      WbCombOut.mk (pc30 ++ 0#1) 0#1 0#1 0#1 (0#1 ++ s1.core.exec.latched_rd)
+        (0#1 ++ s1.core.dec.decoded_rs1) (0#1 ++ s1.core.dec.decoded_rs2) 0#32 from rfl]
+  rw [hMc1]
+  refine ⟨rfl, rfl, rfl, ?_⟩
+  unfold mkSt2; dsimp only
+  refine congr (congr (congrArg PicoRv32State.mk ?_) rfl) (mul_upd_active_idle _ _ _ _)
+  refine congr (congr (congrArg PicoLocalState.mk ?_) ?_) ?_
+  · exact mem2_upd_eq (by dsimp only [stepMemIfEval]; exact expandRvcMemLive_word32 _ _ _ _ hw32)
+      rfl rfl rfl rfl rfl rfl rfl (by dsimp only [stepMemIfEval]; rw [hw32]; rfl) rfl rfl
+  · exact congrArg (fun x => (stepDecodeLive x).dec)
+      (by rw [show (1#1 &&& 1#1 : BitVec 1) = 1#1 by decide]; rfl)
+  · exact exec0_upd_eq rfl rfl hPcE rfl rfl rfl rfl
 
 private theorem opReg_cycle2 (s2 : PicoRv32State) (pc30 : BitVec 30) (w : BitVec 32) (rd : BitVec 5)
-    (inp2 : PicoRv32In) (dec1 : PicoDecState) (pcpi1 curMq1 : BitVec 32)
-    (hw32 : w.extractLsb' 0 2 = 3#2) (hR2 : inp2.resetn = 1#1 ∧ inp2.mem_ready = 0#1)
-    (hCs2 : s2.core.exec.cpu_state = cpuStateFetch) (hTr2 : s2.core.exec.trap = 0#1)
-    (hNpc2 : s2.core.exec.reg_next_pc_hi = pc30 ++ 0#1)
-    (hLs2 : s2.core.exec.latched_store = 0#1) (hLb2 : s2.core.exec.latched_branch = 0#1)
-    (hLsa2 : s2.core.exec.latched_stalu = 0#1) (hPv2 : s2.core.exec.pcpi_valid = 0#1)
-    (hDec2 : s2.core.dec = (stepDecodeLive {
+    (dec2 dec1 : PicoDecState) (pcpi1 curMq1 : BitVec 32) (regs0 : QVec (BitVec 32) 15)
+    (inp2 : PicoRv32In) (hw32 : w.extractLsb' 0 2 = 3#2)
+    (hDec2 : mkDec2F dec2 rd = (stepDecodeLive {
       resetn := 1#1, dec := dec1, pcpi_insn := pcpi1, mem_rdata_q := curMq1,
       mem_rdata_latched := w, mem_do_rinst_done := 1#1,
-      next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec)
-    (hS1F : s2.core.dec.decoder_trigger = 1#1 ∧ s2.core.dec.decoder_pseudo_trigger = 0#1 ∧
-      s2.core.dec.flow.instr_jal = 0#1 ∧ s2.core.dec.flow.instr_jalr = 0#1 ∧
-      s2.core.dec.compressed_instr = 0#1 ∧ s2.core.dec.decoded_rd = rd)
-    (hMq2 : s2.core.mem.mem_rdata_q = w) (hMs2 : s2.core.mem.mem_state = 0#2)
-    (hMv2 : s2.core.mem.mem_valid = 0#1) (hPr2 : s2.core.mem.mem_do_prefetch = 0#1)
-    (hRi2 : s2.core.mem.mem_do_rinst = 0#1) (hRd2 : s2.core.mem.mem_do_rdata = 0#1)
-    (hWd2 : s2.core.mem.mem_do_wdata = 0#1) (hSec2 : s2.core.mem.mem_la_secondword = 0#1)
-    (hPhw2 : s2.core.mem.prefetched_high_word = 0#1)
-    (hCph2 : s2.core.mem.clear_prefetched_high_word_q = 0#1)
-    (hLmv2 : s2.core.mem.last_mem_valid = 0#1) (hAct2 : s2.pcpi_mul.active = 0#2) :
-    let s3 := (picoRv32Step s2 inp2).1
-    let nextPcHi : BitVec 31 := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
-    s3.core.exec.cpu_state = cpuStateLdRs1 ∧ s3.core.exec.trap = 0#1 ∧
-    s3.core.exec.reg_pc_hi = pc30 ++ 0#1 ∧ s3.core.exec.reg_next_pc_hi = nextPcHi ∧
-    s3.core.exec.latched_store = 0#1 ∧ s3.core.exec.latched_branch = 0#1 ∧
-    s3.core.exec.latched_stalu = 0#1 ∧ s3.core.exec.latched_rd = rd ∧
-    s3.core.exec.pcpi_valid = 0#1 ∧
-    s3.core.dec = (decodePipe2 dec1 pcpi1 curMq1 w).dec ∧
-    s3.core.mem.mem_state = 0#2 ∧ s3.core.mem.mem_valid = 0#1 ∧
-    s3.core.mem.mem_do_prefetch = 1#1 ∧ s3.core.mem.mem_do_rinst = 0#1 ∧
-    s3.core.mem.mem_do_rdata = 0#1 ∧ s3.core.mem.mem_do_wdata = 0#1 ∧
-    s3.core.mem.mem_la_secondword = 0#1 ∧ s3.core.mem.prefetched_high_word = 0#1 ∧
-    s3.core.mem.clear_prefetched_high_word_q = 0#1 ∧ s3.core.mem.last_mem_valid = 0#1 ∧
-    s3.cpuregs.regs = s2.cpuregs.regs ∧ s3.pcpi_mul.active = 0#2 := by
-  have hWb2 : wbCombEval { resetn := inp2.resetn, exec := s2.core.exec, dec := s2.core.dec } =
-      { next_pc_hi := pc30 ++ 0#1, cpuregs_wen := 0#1, cpuregs_ren1 := 0#1, cpuregs_ren2 := 0#1
-        cpuregs_waddr := 0#1 ++ s2.core.exec.latched_rd
-        cpuregs_raddr1 := 0#1 ++ s2.core.dec.decoded_rs1
-        cpuregs_raddr2 := 0#1 ++ s2.core.dec.decoded_rs2, cpuregs_wdata := 0#32 } := by
-    unfold wbCombEval; dsimp only; rw [hR2.1, hCs2, hNpc2, hLs2, hLb2]; rfl
-  have hMc2 : memCombEval {
-      resetn := inp2.resetn, mem := s2.core.mem, next_pc_hi := pc30 ++ 0#1,
-      reg_op1 := s2.core.exec.reg_op1, reg_op2 := s2.core.exec.reg_op2,
-      latched_branch := s2.core.exec.latched_branch,
-      mem_ready := inp2.mem_ready, mem_rdata := inp2.mem_rdata } =
-      let mc2 := memCombEval {
-        resetn := inp2.resetn, mem := s2.core.mem, next_pc_hi := pc30 ++ 0#1,
-        reg_op1 := s2.core.exec.reg_op1, reg_op2 := s2.core.exec.reg_op2,
-        latched_branch := s2.core.exec.latched_branch,
-        mem_ready := inp2.mem_ready, mem_rdata := inp2.mem_rdata }
-      { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
-        mem_la_use_prefetched_high_word := 0#1, mem_xfer := 0#1, mem_done := 0#1
-        mem_la_read := 0#1, mem_la_write := 0#1, mem_la_addr := mc2.mem_la_addr
-        mem_la_wdata := mc2.mem_la_wdata, mem_la_wstrb := mc2.mem_la_wstrb
-        mem_rdata_latched := w, mem_rdata_word := mc2.mem_rdata_word } := by
-    unfold memCombEval; dsimp only
-    rw [hR2.1, hR2.2, hLb2, hMq2, hMs2, hMv2, hPr2, hRi2, hRd2, hWd2, hSec2, hPhw2, hCph2, hLmv2]
-    rfl
-  rw [picoRv32Step_eq]; unfold picoRv32StepEval; dsimp only
-  rw [hWb2]; dsimp only; rw [hMc2]; dsimp only
-  unfold stepCpuFsmEval fsmFetchEval stepMemIfEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut
-  dsimp only
-  rw [hR2.1, hR2.2, hCs2, hTr2, hNpc2, hLs2, hLb2, hLsa2, hPv2, hMq2,
-      hMs2, hMv2, hPr2, hRi2, hRd2, hWd2, hSec2, hPhw2,
-      hS1F.1, hS1F.2.2.1, hS1F.2.2.2.1, hS1F.2.2.2.2.1, hS1F.2.2.2.2.2]
+      next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec) :
+    let s3 := (picoRv32Step (mkSt2 s2 pc30 w (mkDec2F dec2 rd) regs0)
+      { inp2 with resetn := 1#1, mem_ready := 0#1 }).1
+    s3 = mkSt3 s3 pc30 rd (decodePipe2 dec1 pcpi1 curMq1 w).dec regs0 := by
+  have hPcE : ((pc30 ++ 0#1) ++ 0#1 : BitVec 32).extractLsb' 1 31 = pc30 ++ 0#1 := by
+    rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
   have hD3 : (stepDecodeLive {
-      resetn := 1#1, dec := s2.core.dec, pcpi_insn := s2.core.exec.pcpi_insn,
+      resetn := 1#1, dec := mkDec2F dec2 rd, pcpi_insn := s2.core.exec.pcpi_insn,
       mem_rdata_q := w, mem_rdata_latched := w,
-      mem_do_rinst_done := 0#1, next_decoder_trigger := 0#1, next_decoder_pseudo := 0#1 }).dec =
-      (decodePipe2 dec1 pcpi1 curMq1 w).dec := by
+      mem_do_rinst_done := 0#1 &&& 0#1, next_decoder_trigger := 0#1,
+      next_decoder_pseudo := 0#1 }).dec = (decodePipe2 dec1 pcpi1 curMq1 w).dec := by
+    rw [show (0#1 &&& 0#1 : BitVec 1) = 0#1 by decide]
     unfold decodePipe2
     have hExpW : expandRvcMemLive curMq1 w 1#1 1#1 1#1 = w :=
       expandRvcMemLive_word32 _ _ _ _ hw32
     dsimp only; rw [hExpW, ← hDec2, stepDecodeLive_eq, stepDecodeLive_eq]
-  have hPcE : ((pc30 ++ 0#1) ++ 0#1 : BitVec 32).extractLsb' 1 31 = pc30 ++ 0#1 := by
-    rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
-  refine ⟨rfl, rfl, hPcE, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, mul_active_idle _ _ _ _ hAct2⟩
-  rw [show (0#1 &&& 0#1) = 0#1 from rfl]; exact hD3
+  let m2 := (mkSt2 s2 pc30 w (mkDec2F dec2 rd) regs0).core.mem
+  have hMc2 : let mi2 : MemCombIn := {
+      resetn := 1#1, mem := m2, next_pc_hi := pc30 ++ 0#1,
+      reg_op1 := s2.core.exec.reg_op1, reg_op2 := s2.core.exec.reg_op2,
+      latched_branch := 0#1, mem_ready := 0#1, mem_rdata := inp2.mem_rdata }
+    let mc2 := memCombEval mi2
+    mc2 = { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
+            mem_la_use_prefetched_high_word := 0#1, mem_xfer := 0#1, mem_done := 0#1
+            mem_la_read := 0#1, mem_la_write := 0#1, mem_la_addr := mc2.mem_la_addr
+            mem_la_wdata := mc2.mem_la_wdata, mem_la_wstrb := mc2.mem_la_wstrb
+            mem_rdata_latched := w, mem_rdata_word := mc2.mem_rdata_word } := rfl
+  dsimp only [m2, mkSt2] at hMc2
+  dsimp only
+  rw [show (picoRv32Step _ _).1 = (picoRv32StepEval _ _).1 from
+    congrArg Prod.fst (picoRv32Step_eq _ _)]
+  dsimp only [picoRv32StepEval, mkSt2, mkDec2F]
+  rw [show wbCombEval _ =
+      WbCombOut.mk (pc30 ++ 0#1) 0#1 0#1 0#1 (0#1 ++ s2.core.exec.latched_rd)
+        (0#1 ++ dec2.decoded_rs1) (0#1 ++ dec2.decoded_rs2) 0#32 from rfl]
+  rw [hMc2]
+  unfold mkSt3; dsimp only
+  refine congr (congr (congrArg PicoRv32State.mk ?_) rfl) (mul_upd_active_idle _ _ _ _)
+  refine congr (congr (congrArg PicoLocalState.mk rfl) hD3) ?_
+  exact exec2_upd_eq rfl rfl hPcE rfl rfl rfl rfl rfl rfl
+
+private theorem opReg_cycle3_dec (d : PicoDecState) (rs1 rs2 : BitVec 5) (ar : PicoInstrAluReg)
+    (pi mq : BitVec 32) :
+    let dec' := (stepDecodeLive {
+      resetn := 1#1, dec := mkDec3F d rs1 rs2 ar, pcpi_insn := pi,
+      mem_rdata_q := mq, mem_rdata_latched := mq,
+      mem_do_rinst_done := 0#1 &&& 0#1, next_decoder_trigger := 0#1,
+      next_decoder_pseudo := 0#1 }).dec
+    dec' = mkDec4 dec' ar := by
+  have h0or : ∀ x : BitVec 1, (0#1 ||| x) = x := fun x => by
+    rcases bv1_cases x with rfl | rfl <;> rfl
+  dsimp only [mkDec3F, mkDec4]; rw [stepDecodeLive_eq]; dsimp only [zeroFlow, zeroAi]
+  simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
+    show (0#1 &&& 0#1 : BitVec 1) = 0#1 by decide, Bool.not_true, Bool.false_and,
+    Bool.false_eq_true, ↓reduceIte, h0or]
 
 private theorem opReg_cycle3 (s3 : PicoRv32State) (pc30 : BitVec 30) (rs1 rs2 rd : BitVec 5)
-    (inp3 : PicoRv32In) (hR3 : inp3.resetn = 1#1 ∧ inp3.mem_ready = 0#1)
+    (dec3 : PicoDecState) (ar : PicoInstrAluReg) (regs0 : QVec (BitVec 32) 15) (inp3 : PicoRv32In)
     (hRs1Lo : rs1.extractLsb' 4 1 = 0#1) (hRs2Lo : rs2.extractLsb' 4 1 = 0#1)
-    (hCs3 : s3.core.exec.cpu_state = cpuStateLdRs1) (hTr3 : s3.core.exec.trap = 0#1)
-    (hPc3 : s3.core.exec.reg_pc_hi = pc30 ++ 0#1)
-    (hNpc3 : s3.core.exec.reg_next_pc_hi =
-      ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31)
-    (hLs3 : s3.core.exec.latched_store = 0#1) (hLb3 : s3.core.exec.latched_branch = 0#1)
-    (hLsa3 : s3.core.exec.latched_stalu = 0#1) (hLrd3 : s3.core.exec.latched_rd = rd)
-    (hPv3 : s3.core.exec.pcpi_valid = 0#1)
-    (hDt3 : s3.core.dec.decoder_trigger = 0#1) (hTrap3 : instrTrapLive s3.core.dec = 0#1)
-    (hP3Rs1 : s3.core.dec.decoded_rs1 = rs1) (hP3Rs2 : s3.core.dec.decoded_rs2 = rs2)
-    (hLaj3 : s3.core.dec.cls.is_lui_auipc_jal = 0#1)
-    (hLd3 : s3.core.dec.cls.is_lb_lh_lw_lbu_lhu = 0#1)
-    (hSh3 : s3.core.dec.cls.is_slli_srli_srai = 0#1)
-    (hJai3 : s3.core.dec.cls.is_jalr_addi_slti_sltiu_xori_ori_andi = 0#1)
-    (hSt3 : s3.core.dec.cls.is_sb_sh_sw = 0#1)
-    (hBr3 : s3.core.dec.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1)
-    (hFl3 : s3.core.dec.flow = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩)
-    (hAi3 : s3.core.dec.aluImm = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩)
-    (hMs3 : s3.core.mem.mem_state = 0#2) (hMv3 : s3.core.mem.mem_valid = 0#1)
-    (hPr3 : s3.core.mem.mem_do_prefetch = 1#1) (hRi3 : s3.core.mem.mem_do_rinst = 0#1)
-    (hRd3 : s3.core.mem.mem_do_rdata = 0#1) (hWd3 : s3.core.mem.mem_do_wdata = 0#1)
-    (hSec3 : s3.core.mem.mem_la_secondword = 0#1)
-    (hPhw3 : s3.core.mem.prefetched_high_word = 0#1)
-    (hCph3 : s3.core.mem.clear_prefetched_high_word_q = 0#1)
-    (hLmv3 : s3.core.mem.last_mem_valid = 0#1) (hAct3 : s3.pcpi_mul.active = 0#2) :
-    let s4 := (picoRv32Step s3 inp3).1
-    let nextPcHi : BitVec 31 := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
-    let v1 := if rs1 != 0#5 then readReg s3.cpuregs.regs (rs1.extractLsb' 0 4) else 0#32
-    let v2 := if rs2 != 0#5 then readReg s3.cpuregs.regs (rs2.extractLsb' 0 4) else 0#32
-    s4.core.exec.cpu_state = cpuStateExec ∧ s4.core.exec.trap = 0#1 ∧
-    s4.core.exec.reg_pc_hi = pc30 ++ 0#1 ∧ s4.core.exec.reg_next_pc_hi = nextPcHi ∧
-    s4.core.exec.reg_op1 = v1 ∧ s4.core.exec.reg_op2 = v2 ∧
-    s4.core.exec.latched_store = 0#1 ∧ s4.core.exec.latched_branch = 0#1 ∧
-    s4.core.exec.latched_stalu = 0#1 ∧ s4.core.exec.latched_rd = rd ∧
-    s4.core.exec.pcpi_valid = 0#1 ∧
-    s4.core.dec.flow = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩ ∧
-    s4.core.dec.aluImm = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩ ∧
-    s4.core.dec.aluReg = s3.core.dec.aluReg ∧
-    s4.core.dec.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
-    s4.core.dec.cls.is_lui_auipc_jal_jalr_addi_add_sub =
-      (s3.core.dec.aluReg.instr_add ||| s3.core.dec.aluReg.instr_sub) ∧
-    s4.core.dec.cls.is_slti_blt_slt = s3.core.dec.aluReg.instr_slt ∧
-    s4.core.dec.cls.is_sltiu_bltu_sltu = s3.core.dec.aluReg.instr_sltu ∧
-    s4.core.dec.cls.is_compare =
-      (s3.core.dec.aluReg.instr_slt ||| s3.core.dec.aluReg.instr_sltu) ∧
-    s4.core.dec.decoder_trigger = 0#1 ∧
-    s4.core.mem.mem_valid = 1#1 ∧ s4.core.mem.mem_state = 1#2 ∧
-    s4.core.mem.mem_do_prefetch = 1#1 ∧ s4.core.mem.mem_do_rinst = 1#1 ∧
-    s4.core.mem.mem_do_rdata = 0#1 ∧ s4.core.mem.mem_do_wdata = 0#1 ∧
-    s4.core.mem.mem_la_secondword = 0#1 ∧ s4.core.mem.prefetched_high_word = 0#1 ∧
-    s4.core.mem.clear_prefetched_high_word_q = 0#1 ∧
-    s4.cpuregs.regs = s3.cpuregs.regs ∧ s4.pcpi_mul.active = 0#2 := by
+    (hTrap3 : instrTrapLive (mkDec3F dec3 rs1 rs2 ar) = 0#1) :
+    let s4 := (picoRv32Step (mkSt3 s3 pc30 rd (mkDec3F dec3 rs1 rs2 ar) regs0)
+      { inp3 with resetn := 1#1, mem_ready := 0#1 }).1
+    let v1 := if rs1 != 0#5 then readReg regs0 (rs1.extractLsb' 0 4) else 0#32
+    let v2 := if rs2 != 0#5 then readReg regs0 (rs2.extractLsb' 0 4) else 0#32
+    s4 = mkSt4 s4 pc30 rd v1 v2 ar regs0 := by
   let nextPcHi : BitVec 31 := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
   have ⟨hRs1H, hRs1L⟩ := reg5_lo16_hi2 rs1 hRs1Lo
   have ⟨hRs2H, hRs2L⟩ := reg5_lo16_hi2 rs2 hRs2Lo
-  have hWb3 : wbCombEval { resetn := inp3.resetn, exec := s3.core.exec, dec := s3.core.dec } =
-      { next_pc_hi := nextPcHi, cpuregs_wen := 0#1, cpuregs_ren1 := 1#1, cpuregs_ren2 := 1#1
-        cpuregs_waddr := 0#1 ++ rd, cpuregs_raddr1 := 0#1 ++ rs1
-        cpuregs_raddr2 := 0#1 ++ rs2, cpuregs_wdata := 0#32 } := by
-    unfold wbCombEval; dsimp only
-    rw [hR3.1, hCs3, hNpc3, hLs3, hLb3, hLrd3, hP3Rs1, hP3Rs2, hLaj3, hLd3, hSh3, hJai3]; rfl
-  have hMc3 : memCombEval {
-      resetn := inp3.resetn, mem := s3.core.mem, next_pc_hi := nextPcHi,
+  let m3 := (mkSt3 s3 pc30 rd (mkDec3F dec3 rs1 rs2 ar) regs0).core.mem
+  have hMc3 : let mi3 : MemCombIn := {
+      resetn := 1#1, mem := m3, next_pc_hi := nextPcHi,
       reg_op1 := s3.core.exec.reg_op1, reg_op2 := s3.core.exec.reg_op2,
-      latched_branch := s3.core.exec.latched_branch,
-      mem_ready := inp3.mem_ready, mem_rdata := inp3.mem_rdata } =
-      let mc3 := memCombEval {
-        resetn := inp3.resetn, mem := s3.core.mem, next_pc_hi := nextPcHi,
-        reg_op1 := s3.core.exec.reg_op1, reg_op2 := s3.core.exec.reg_op2,
-        latched_branch := s3.core.exec.latched_branch,
-        mem_ready := inp3.mem_ready, mem_rdata := inp3.mem_rdata }
-      { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
-        mem_la_use_prefetched_high_word := 0#1, mem_xfer := 0#1, mem_done := 0#1
-        mem_la_read := 1#1, mem_la_write := 0#1, mem_la_addr := mc3.mem_la_addr
-        mem_la_wdata := mc3.mem_la_wdata, mem_la_wstrb := mc3.mem_la_wstrb
-        mem_rdata_latched := s3.core.mem.mem_rdata_q, mem_rdata_word := mc3.mem_rdata_word } := by
-    unfold memCombEval; dsimp only
-    rw [hR3.1, hR3.2, hLb3, hMs3, hMv3, hPr3, hRi3, hRd3, hWd3, hSec3, hPhw3, hCph3, hLmv3,
-        pc_add4_bit1 pc30]
-    rfl
-  rw [picoRv32Step_eq]; unfold picoRv32StepEval; dsimp only
-  rw [hWb3]; dsimp only; rw [hMc3]; dsimp only
-  unfold stepCpuFsmEval fsmLdRs1Eval stepMemIfEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut picoRegsBioLookup
+      latched_branch := 0#1, mem_ready := 0#1, mem_rdata := inp3.mem_rdata }
+    let mc3 := memCombEval mi3
+    mc3 = { clear_prefetched_high_word := 0#1, mem_la_firstword := 0#1
+            mem_la_use_prefetched_high_word := 0#1, mem_xfer := 0#1, mem_done := 0#1
+            mem_la_read := 1#1, mem_la_write := 0#1, mem_la_addr := mc3.mem_la_addr
+            mem_la_wdata := mc3.mem_la_wdata, mem_la_wstrb := mc3.mem_la_wstrb
+            mem_rdata_latched := s3.core.mem.mem_rdata_q
+            mem_rdata_word := mc3.mem_rdata_word } := by
+    unfold memCombEval m3 mkSt3; dsimp only [nextPcHi]; rw [pc_add4_bit1 pc30]; rfl
+  dsimp only [m3, mkSt3] at hMc3
   dsimp only
-  rw [hR3.1, hR3.2, hCs3, hTr3, hPc3, hNpc3, hLs3, hLb3, hLsa3, hLrd3, hPv3,
-      hMs3, hMv3, hPr3, hRi3, hRd3, hWd3, hSec3, hPhw3,
-      hTrap3, hLaj3, hLd3, hSh3, hJai3, hSt3, hP3Rs1, hP3Rs2, hRs1H, hRs1L, hRs2H, hRs2L]
-  rw [stepDecodeLive_eq]; dsimp only
-  rw [hDt3, hFl3, hAi3, hBr3]
-  have h0or : ∀ x : BitVec 1, (0#1 ||| x) = x := fun x => by
-    rcases bv1_cases x with rfl | rfl <;> rfl
-  simp only [h0or, show (0#1 &&& 0#1) = 0#1 from rfl]
-  repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | exact mul_active_idle _ _ _ _ hAct3 | rfl)
+  rw [show (picoRv32Step _ _).1 = (picoRv32StepEval _ _).1 from
+    congrArg Prod.fst (picoRv32Step_eq _ _)]
+  dsimp only [picoRv32StepEval, mkSt3]
+  rw [show wbCombEval _ =
+      WbCombOut.mk nextPcHi 0#1 1#1 1#1 (0#1 ++ rd) (0#1 ++ rs1) (0#1 ++ rs2) 0#32 from rfl]
+  rw [hMc3, hTrap3]
+  unfold mkSt4; dsimp only
+  refine congr (congr (congrArg PicoRv32State.mk ?_) rfl) (mul_upd_active_idle _ _ _ _)
+  refine congr (congr (congrArg PicoLocalState.mk rfl) ?_) ?_
+  · exact opReg_cycle3_dec dec3 rs1 rs2 ar s3.core.exec.pcpi_insn s3.core.mem.mem_rdata_q
+  · exact exec3_upd_eq rfl rfl rfl rfl
+      (by dsimp only [stepCpuFsmEval, fsmLdRs1Eval, picoRegsBioEvalStep, picoRegsBioEvalOut,
+            picoRegsBioLookup, mkDec3F]; rw [hRs1H, hRs1L]; rfl)
+      (by dsimp only [stepCpuFsmEval, fsmLdRs1Eval, picoRegsBioEvalStep, picoRegsBioEvalOut,
+            picoRegsBioLookup, mkDec3F]; rw [hRs2H, hRs2L]; rfl)
+      rfl rfl rfl rfl rfl
 
 private theorem opReg_cycle4 (s4 : PicoRv32State) (pc30 : BitVec 30) (rd : BitVec 5)
-    (v1 v2 res : BitVec 32) (inp4 : PicoRv32In)
-    (hR4 : inp4.resetn = 1#1 ∧ inp4.mem_ready = 0#1)
-    (hCs4 : s4.core.exec.cpu_state = cpuStateExec)
-    (hPc4 : s4.core.exec.reg_pc_hi = pc30 ++ 0#1)
-    (hNpc4 : s4.core.exec.reg_next_pc_hi =
-      ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31)
-    (hOp14 : s4.core.exec.reg_op1 = v1) (hOp24 : s4.core.exec.reg_op2 = v2)
-    (hLs4 : s4.core.exec.latched_store = 0#1) (hLb4 : s4.core.exec.latched_branch = 0#1)
-    (hLsa4 : s4.core.exec.latched_stalu = 0#1) (hLrd4 : s4.core.exec.latched_rd = rd)
-    (hPv4 : s4.core.exec.pcpi_valid = 0#1)
-    (hFl4 : s4.core.dec.flow = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩)
-    (hBr4 : s4.core.dec.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1)
-    (hMv4 : s4.core.mem.mem_valid = 1#1) (hMs4 : s4.core.mem.mem_state = 1#2)
-    (hPr4 : s4.core.mem.mem_do_prefetch = 1#1) (hRi4 : s4.core.mem.mem_do_rinst = 1#1)
-    (hRd4 : s4.core.mem.mem_do_rdata = 0#1) (hWd4 : s4.core.mem.mem_do_wdata = 0#1)
-    (hSec4 : s4.core.mem.mem_la_secondword = 0#1)
-    (hPhw4 : s4.core.mem.prefetched_high_word = 0#1)
-    (hCph4 : s4.core.mem.clear_prefetched_high_word_q = 0#1)
-    (hAlu4 : (picoAluEval s4.core.dec v1 v2).alu_out = res) :
-    let s5 := (picoRv32Step s4 inp4).1
-    let nextPcHi : BitVec 31 := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
-    s5.core.exec.cpu_state = cpuStateFetch ∧ s5.core.exec.trap = 0#1 ∧
-    s5.core.exec.reg_pc_hi = pc30 ++ 0#1 ∧ s5.core.exec.reg_next_pc_hi = nextPcHi ∧
-    s5.core.exec.alu_out_q = res ∧
-    s5.core.exec.latched_store = 1#1 ∧ s5.core.exec.latched_stalu = 1#1 ∧
-    s5.core.exec.latched_branch = 0#1 ∧ s5.core.exec.latched_rd = rd ∧
-    s5.core.dec.decoder_trigger = 0#1 ∧ s5.cpuregs.regs = s4.cpuregs.regs := by
+    (v1 v2 : BitVec 32) (f7 : BitVec 7) (f3 : BitVec 3) (regs0 : QVec (BitVec 32) 15)
+    (inp4 : PicoRv32In) (hCase : (f7 = 0#7) ∨ (f7 = 0x20#7 ∧ (f3 = 0#3 ∨ f3 = 5#3))) :
+    let s5 := (picoRv32Step (mkSt4 s4 pc30 rd v1 v2 (opRegAluReg f7 f3) regs0)
+      { inp4 with resetn := 1#1, mem_ready := 0#1 }).1
+    s5 = mkSt5 s5 pc30 rd (opRegSpec f7 f3 v1 v2) regs0 := by
   let nextPcHi : BitVec 31 := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
-  have hWb4 : wbCombEval { resetn := inp4.resetn, exec := s4.core.exec, dec := s4.core.dec } =
-      { next_pc_hi := nextPcHi, cpuregs_wen := 0#1, cpuregs_ren1 := 0#1, cpuregs_ren2 := 0#1
-        cpuregs_waddr := 0#1 ++ rd, cpuregs_raddr1 := 0#1 ++ s4.core.dec.decoded_rs1
-        cpuregs_raddr2 := 0#1 ++ s4.core.dec.decoded_rs2, cpuregs_wdata := 0#32 } := by
-    unfold wbCombEval; dsimp only; rw [hR4.1, hCs4, hNpc4, hLs4, hLb4, hLrd4]; rfl
+  let m4 := (mkSt4 s4 pc30 rd v1 v2 (opRegAluReg f7 f3) regs0).core.mem
   have hMc4 : (memCombEval {
-      resetn := inp4.resetn, mem := s4.core.mem, next_pc_hi := nextPcHi,
-      reg_op1 := s4.core.exec.reg_op1, reg_op2 := s4.core.exec.reg_op2,
-      latched_branch := s4.core.exec.latched_branch,
-      mem_ready := inp4.mem_ready, mem_rdata := inp4.mem_rdata }).mem_done = 0#1 := by
-    unfold memCombEval; dsimp only
-    rw [hR4.1, hR4.2, hLb4, hMv4, hMs4, hPr4, hRi4, hRd4, hWd4, hSec4, hPhw4, hCph4,
-        pc_add4_bit1 pc30]
-    rfl
-  rw [picoRv32Step_eq]; unfold picoRv32StepEval; dsimp only
-  rw [hWb4]; dsimp only; rw [hMc4]
-  unfold stepCpuFsmEval fsmExecMemEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut
+      resetn := 1#1, mem := m4, next_pc_hi := nextPcHi, reg_op1 := v1, reg_op2 := v2,
+      latched_branch := 0#1, mem_ready := 0#1, mem_rdata := inp4.mem_rdata }).mem_done = 0#1 := by
+    unfold memCombEval m4 mkSt4; dsimp only [nextPcHi]; rw [pc_add4_bit1 pc30]; rfl
+  have hAlu := picoAluEval_opReg s4.core.dec v1 v2 f7 f3 hCase
+  dsimp only [m4, mkSt4] at hMc4
   dsimp only
-  rw [hR4.1, hCs4, hPc4, hNpc4, hOp14, hOp24, hLs4, hLb4, hLsa4, hLrd4, hPv4,
-      hFl4, hBr4, hRi4]
-  rw [stepDecodeLive_eq]; dsimp only
-  exact ⟨rfl, rfl, rfl, rfl, hAlu4, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  rw [show (picoRv32Step _ _).1 = (picoRv32StepEval _ _).1 from
+    congrArg Prod.fst (picoRv32Step_eq _ _)]
+  dsimp only [picoRv32StepEval, mkSt4]
+  rw [show wbCombEval _ =
+      WbCombOut.mk nextPcHi 0#1 0#1 0#1 (0#1 ++ rd)
+        (0#1 ++ s4.core.dec.decoded_rs1) (0#1 ++ s4.core.dec.decoded_rs2) 0#32 from rfl]
+  unfold mkSt5; dsimp only
+  refine congr (congr (congrArg PicoRv32State.mk ?_) rfl) rfl
+  refine congr (congr (congrArg PicoLocalState.mk rfl) ?_) ?_
+  · exact dec4_upd_eq (by
+      rw [stepDecodeLive_eq]; dsimp only [stepCpuFsmEval, fsmExecMemEval, mkDec4]; rw [hMc4]; rfl)
+  · exact exec4_upd_eq rfl rfl rfl rfl hAlu rfl rfl rfl rfl
 
 private theorem opReg_cycle5 (s5 : PicoRv32State) (pc30 : BitVec 30) (rd : BitVec 5)
-    (res : BitVec 32) (inp5 : PicoRv32In) (hR5 : inp5.resetn = 1#1 ∧ inp5.mem_ready = 0#1)
-    (hRdLo : rd.extractLsb' 4 1 = 0#1)
-    (hCs5 : s5.core.exec.cpu_state = cpuStateFetch)
-    (hNpc5 : s5.core.exec.reg_next_pc_hi =
-      ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31)
-    (hAluQ5 : s5.core.exec.alu_out_q = res)
-    (hLs5 : s5.core.exec.latched_store = 1#1) (hLsa5 : s5.core.exec.latched_stalu = 1#1)
-    (hLb5 : s5.core.exec.latched_branch = 0#1) (hLrd5 : s5.core.exec.latched_rd = rd)
-    (hDt5 : s5.core.dec.decoder_trigger = 0#1) :
-    let s6 := (picoRv32Step s5 inp5).1
+    (res : BitVec 32) (regs0 : QVec (BitVec 32) 15) (inp5 : PicoRv32In)
+    (hRdLo : rd.extractLsb' 4 1 = 0#1) :
+    let s6 := (picoRv32Step (mkSt5 s5 pc30 rd res regs0)
+      { inp5 with resetn := 1#1, mem_ready := 0#1 }).1
     let nextPcHi : BitVec 31 := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
     s6.core.exec.cpu_state = cpuStateFetch ∧ s6.core.exec.trap = 0#1 ∧
     s6.core.exec.latched_store = 0#1 ∧
     s6.core.exec.reg_pc_hi = nextPcHi ∧ s6.core.exec.reg_next_pc_hi = nextPcHi ∧
     s6.cpuregs.regs =
-      if rd != 0#5 then writeReg s5.cpuregs.regs (rd.extractLsb' 0 4) res else s5.cpuregs.regs := by
+      if rd != 0#5 then writeReg regs0 (rd.extractLsb' 0 4) res else regs0 := by
   let nextPcHi : BitVec 31 := ((pc30 ++ 0#1 ++ 0#1 : BitVec 32) + 4#32).extractLsb' 1 31
   have ⟨hRdH, hRdL⟩ := reg5_lo16_hi2 rd hRdLo
-  rw [picoRv32Step_eq]; unfold picoRv32StepEval wbCombEval stepCpuFsmEval fsmFetchEval
-    picoRegsBioEvalStep picoRegsBioEvalNext picoRegsBioEvalOut
-  dsimp only
-  rw [hR5.1, hCs5, hNpc5, hAluQ5, hLs5, hLsa5, hLb5, hLrd5, hDt5, hRdH, hRdL]
   have hPcE : (nextPcHi ++ 0#1 : BitVec 32).extractLsb' 1 31 = nextPcHi := by
     rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 1 - 1 = 0 by rfl, bv_extract_self]
+  dsimp only
+  rw [show (picoRv32Step _ _).1 = (picoRv32StepEval _ _).1 from
+    congrArg Prod.fst (picoRv32Step_eq _ _)]
   refine ⟨rfl, rfl, rfl, hPcE, hPcE, ?_⟩
+  dsimp only [picoRv32StepEval, wbCombEval, picoRegsBioEvalStep, picoRegsBioEvalNext, mkSt5]
+  rw [hRdH, hRdL]
   simp only [show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
     show (cpuStateFetch == cpuStateFetch) = true from rfl, show (0#2 == 0#2) = true from rfl,
     Bool.false_or, Bool.true_and, Bool.and_true, bv1_ofBool_bne_zero, Bool.false_eq_true,
     ↓reduceIte]
+
+private theorem opReg_stage1_eq (dec1 : PicoDecState) (pcpi1 curMq1 w : BitVec 32) (rd : BitVec 5)
+    (hop : w.extractLsb' 0 7 = opReg) (hrd : w.extractLsb' 7 5 = rd)
+    (hw32 : w.extractLsb' 0 2 = 3#2) :
+    let dec2 := (stepDecodeLive {
+      resetn := 1#1, dec := dec1, pcpi_insn := pcpi1, mem_rdata_q := curMq1,
+      mem_rdata_latched := w, mem_do_rinst_done := 1#1,
+      next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec
+    dec2 = mkDec2F dec2 rd := by
+  dsimp only
+  have hF : let dec2 := (stepDecodeLive {
+      resetn := 1#1, dec := dec1, pcpi_insn := pcpi1, mem_rdata_q := curMq1,
+      mem_rdata_latched := w, mem_do_rinst_done := 1#1,
+      next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec
+    dec2.decoder_trigger = 1#1 ∧ dec2.decoder_pseudo_trigger = 0#1 ∧
+    dec2.flow.instr_jal = 0#1 ∧ dec2.flow.instr_jalr = 0#1 ∧
+    dec2.compressed_instr = 0#1 ∧ dec2.decoded_rd = rd := by
+    rw [stepDecodeLive_eq]; dsimp only
+    rw [decodeStage1Live_word32 w hw32]; dsimp only; rw [hop, hrd]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  dsimp only at hF
+  generalize (stepDecodeLive {
+    resetn := 1#1, dec := dec1, pcpi_insn := pcpi1, mem_rdata_q := curMq1,
+    mem_rdata_latched := w, mem_do_rinst_done := 1#1,
+    next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec = d2 at hF ⊢
+  rcases hF with ⟨h1, h2, h3, h4, h5, h6⟩
+  rcases d2 with ⟨dRd, dRs1, dRs2, dImm, dImmJ, dDt, dDpt, dCi, dFl, dMem, dAi, dAr, dCls⟩
+  cases dFl; dsimp only [mkDec2F] at h1 h2 h3 h4 h5 h6 ⊢
+  rw [h1, h2, h3, h4, h5, h6]
+
+private theorem opReg_instrTrap_zero (dec : PicoDecState) (f7 : BitVec 7) (f3 : BitVec 3)
+    (hCase : (f7 = 0#7) ∨ (f7 = 0x20#7 ∧ (f3 = 0#3 ∨ f3 = 5#3)))
+    (hFl : dec.flow = zeroFlow)
+    (hMem : dec.mem = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩)
+    (hAi : dec.aluImm = zeroAi) (hAr : dec.aluReg = opRegAluReg f7 f3) :
+    instrTrapLive dec = 0#1 := by
+  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  rcases hCase with rfl | ⟨rfl, rfl | rfl⟩
+  · rcases DecodeProofs.bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  · rfl
+  · rfl
+
+private theorem opReg_stage2_eq (dec1 : PicoDecState) (pcpi1 curMq1 w : BitVec 32)
+    (f7 : BitVec 7) (rs2 rs1 : BitVec 5) (f3 : BitVec 3)
+    (hCase : (f7 = 0#7) ∨ (f7 = 0x20#7 ∧ (f3 = 0#3 ∨ f3 = 5#3)))
+    (hop : w.extractLsb' 0 7 = opReg) (hF3 : w.extractLsb' 12 3 = f3)
+    (hrs1 : w.extractLsb' 15 5 = rs1) (hrs2 : w.extractLsb' 20 5 = rs2)
+    (hF7 : w.extractLsb' 25 7 = f7) (hw32 : w.extractLsb' 0 2 = 3#2) :
+    let dec3 := (decodePipe2 dec1 pcpi1 curMq1 w).dec
+    dec3 = mkDec3F dec3 rs1 rs2 (opRegAluReg f7 f3) ∧
+    instrTrapLive (mkDec3F dec3 rs1 rs2 (opRegAluReg f7 f3)) = 0#1 := by
+  dsimp only
+  have hP := decodePipe2_word32 dec1 pcpi1 curMq1 w hw32
+  rcases hP with ⟨_, _, hRs1, hRs2, _, _, _, hFl, hMem, hAi, hAr,
+    hLaj, hLd, hSh, hJai, hSt, hBr, _, _⟩
+  simp only [hop, hF3, hF7] at hFl hMem hAi hAr hLaj hLd hSh hJai hSt hBr
+  rw [hrs1] at hRs1; rw [hrs2] at hRs2
+  have hDt : (decodePipe2 dec1 pcpi1 curMq1 w).dec.decoder_trigger = 0#1 :=
+    (decodePipe2_eq _ _ _ _).2.2.2.2.2.2.1
+  have hFl0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.flow = zeroFlow := by rw [hFl]; rfl
+  have hMem0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.mem =
+      ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩ := by rw [hMem]; rfl
+  have hAi0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.aluImm = zeroAi := by rw [hAi]; rfl
+  have hAr0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.aluReg = opRegAluReg f7 f3 := by rw [hAr]; rfl
+  have hLaj0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.cls.is_lui_auipc_jal = 0#1 := by
+    rw [hLaj]; rfl
+  have hLd0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.cls.is_lb_lh_lw_lbu_lhu = 0#1 := by
+    rw [hLd]; rfl
+  have hSh0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.cls.is_slli_srli_srai = 0#1 := by
+    rw [hSh]; rfl
+  have hJai0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.cls.is_jalr_addi_slti_sltiu_xori_ori_andi =
+      0#1 := by rw [hJai]; rfl
+  have hSt0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.cls.is_sb_sh_sw = 0#1 := by rw [hSt]; rfl
+  have hBr0 : (decodePipe2 dec1 pcpi1 curMq1 w).dec.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1 := by
+    rw [hBr]; rfl
+  have hTrap := opReg_instrTrap_zero _ f7 f3 hCase hFl0 hMem0 hAi0 hAr0
+  have hEq := dec3F_upd_eq hDt hRs1 hRs2 hFl0 hAi0 hAr0 hLaj0 hLd0 hSh0 hJai0 hSt0 hBr0
+  exact ⟨hEq, by rwa [← hEq]⟩
 
 /-- **Worked 6-Cycle `OP-REG` Execution Theorem (`qPicoRv32_exec_opReg`):**
 Starting from any `FetchReadyState s0 pc30`, executing ANY of the 10 RV32I register-register
@@ -1609,7 +1768,7 @@ theorem qPicoRv32_exec_opReg (s0 : PicoRv32State) (pc30 : BitVec 30)
       if rd != 0#5 then
         writeReg s0.cpuregs.regs (rd.extractLsb' 0 4) (opRegSpec f7 f3 v1 v2)
       else s0.cpuregs.regs := by
-  intro r0 s1 out0 r1 s2 out1 r2 s3 r3 s4 r4 s5 r5 s6 v1 v2
+  dsimp only
   let w : BitVec 32 := encR f7 rs2 rs1 f3 rd opReg
   have ⟨hop, hrd, hF3, hrs1, hrs2, hF7⟩ :
       w.extractLsb' 0 7 = opReg ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = f3 ∧
@@ -1618,75 +1777,66 @@ theorem qPicoRv32_exec_opReg (s0 : PicoRv32State) (pc30 : BitVec 30)
   have hw32 : w.extractLsb' 0 2 = 3#2 := by
     have := bv_extract_extract w (s1 := 0) (len1 := 7) (s2 := 0) (len2 := 2) (by decide)
     rw [hop] at this; exact this.symm
-  have hC0 := opReg_cycle0 s0 pc30 inp0 hReady hR0
-  rcases hC0 with ⟨hO0Rd, hO0Ad, hCs1, hTr1, hNpc1, hLs1, hLb1, hLsa1, hPv1, hDt1, _,
-    hMs1, hMv1, hMi1, hMa1, hPr1, hRi1, hRd1, hWd1, hSec1, hFwr1, hLmv1, hPhw1, hCph1,
-    hRegs1, hAct1⟩
-  have hC1 := opReg_cycle1 s1 pc30 w inp1 hw32 hR1 hCs1 hTr1 hNpc1 hLs1 hLb1 hLsa1 hPv1
-    hDt1 hMs1 hMv1 hMi1 hMa1 hPr1 hRi1 hRd1 hWd1 hSec1 hFwr1 hLmv1 hPhw1 hCph1 hAct1
-  rcases hC1 with ⟨hO1V, hO1I, hO1A, hCs2, hTr2, hNpc2, hLs2, hLb2, hLsa2, hPv2, hDec2,
-    hMq2, hMs2, hMv2, hPr2, hRi2, hRd2, hWd2, hSec2, hPhw2, hCph2, hLmv2, hRegs2, hAct2⟩
-  have hS1F : s2.core.dec.decoder_trigger = 1#1 ∧ s2.core.dec.decoder_pseudo_trigger = 0#1 ∧
-      s2.core.dec.flow.instr_jal = 0#1 ∧ s2.core.dec.flow.instr_jalr = 0#1 ∧
-      s2.core.dec.compressed_instr = 0#1 ∧ s2.core.dec.decoded_rd = rd := by
-    dsimp only [s2, r1, picoRv32Step]
-    rw [hDec2, stepDecodeLive_eq]; dsimp only
-    rw [decodeStage1Live_word32 w hw32]; dsimp only [w]
-    simp only [show (1#1 != 0#1) = true from rfl, ↓reduceIte, hop, hrd]
-    repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | rfl)
-  have hC2 := opReg_cycle2 s2 pc30 w rd inp2 s1.core.dec s1.core.exec.pcpi_insn
-    s1.core.mem.mem_rdata_q hw32 hR2 hCs2 hTr2 hNpc2 hLs2 hLb2 hLsa2 hPv2 hDec2 hS1F
-    hMq2 hMs2 hMv2 hPr2 hRi2 hRd2 hWd2 hSec2 hPhw2 hCph2 hLmv2 hAct2
-  rcases hC2 with ⟨hCs3, hTr3, hPc3, hNpc3, hLs3, hLb3, hLsa3, hLrd3, hPv3, hDec3,
-    hMs3, hMv3, hPr3, hRi3, hRd3, hWd3, hSec3, hPhw3, hCph3, hLmv3, hRegs3, hAct3⟩
-  have hP3 := decodePipe2_word32 s1.core.dec s1.core.exec.pcpi_insn s1.core.mem.mem_rdata_q w hw32
-  dsimp only [w] at hP3
-  rcases hP3 with ⟨_, _, hP3Rs1, hP3Rs2, _, _, _, hP3Fl, hP3Mem, hP3Ai, hP3Ar,
-    hP3Laj, hP3Ld, hP3Sh, hP3Jai, hP3St, hP3Br, hP3CAi, hP3CAr⟩
-  simp only [hop, hF3, hrs1, hrs2, hF7] at hP3Rs1 hP3Rs2 hP3Fl hP3Mem hP3Ai hP3Ar hP3Laj hP3Ld
-  simp only [hop, hF3, hF7] at hP3Sh hP3Jai hP3St hP3Br hP3CAi hP3CAr
-  rw [← hDec3] at hP3Rs1 hP3Rs2 hP3Fl hP3Mem hP3Ai hP3Ar hP3Laj hP3Ld
-  rw [← hDec3] at hP3Sh hP3Jai hP3St hP3Br hP3CAi hP3CAr
-  have hDt3 : s3.core.dec.decoder_trigger = 0#1 := by
-    rw [hDec3]; exact (decodePipe2_eq _ _ _ _).2.2.2.2.2.2.1
-  have hTrap3 : instrTrapLive s3.core.dec = 0#1 := by
-    rw [instrTrapLive_eq, hP3Fl, hP3Mem, hP3Ai, hP3Ar]
-    rcases hCase with rfl | ⟨rfl, rfl | rfl⟩
-    · rcases DecodeProofs.bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-    · rfl
-    · rfl
-  have hLaj3 : s3.core.dec.cls.is_lui_auipc_jal = 0#1 := by rw [hP3Laj]; rfl
-  have hLd3  : s3.core.dec.cls.is_lb_lh_lw_lbu_lhu = 0#1 := by rw [hP3Ld]; rfl
-  have hSh3  : s3.core.dec.cls.is_slli_srli_srai = 0#1 := by rw [hP3Sh]; rfl
-  have hJai3 : s3.core.dec.cls.is_jalr_addi_slti_sltiu_xori_ori_andi = 0#1 := by rw [hP3Jai]; rfl
-  have hSt3  : s3.core.dec.cls.is_sb_sh_sw = 0#1 := by rw [hP3St]; rfl
-  have hBr3  : s3.core.dec.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1 := by rw [hP3Br]; rfl
-  have hFl3  : s3.core.dec.flow =
-      ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩ := by rw [hP3Fl]; rfl
-  have hAi3  : s3.core.dec.aluImm = ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩ := by
-    rw [hP3Ai]; rfl
-  have hC3 := opReg_cycle3 s3 pc30 rs1 rs2 rd inp3 hR3 hRs1Lo hRs2Lo hCs3 hTr3 hPc3 hNpc3
-    hLs3 hLb3 hLsa3 hLrd3 hPv3 hDt3 hTrap3 hP3Rs1 hP3Rs2 hLaj3 hLd3 hSh3 hJai3 hSt3 hBr3
-    hFl3 hAi3 hMs3 hMv3 hPr3 hRi3 hRd3 hWd3 hSec3 hPhw3 hCph3 hLmv3 hAct3
-  rcases hC3 with ⟨hCs4, _, hPc4, hNpc4, hOp14, hOp24, hLs4, hLb4, hLsa4, hLrd4, hPv4,
-    hFl4, hAi4, hAr4, hBr4, hAdd4, hSlt4, hSltu4, hCmp4, _,
-    hMv4, hMs4, hPr4, hRi4, hRd4, hWd4, hSec4, hPhw4, hCph4, hRegs4, _⟩
-  have hRegs03 : s3.cpuregs.regs = s0.cpuregs.regs := hRegs3.trans (hRegs2.trans hRegs1)
-  rw [hRegs03] at hOp14 hOp24 hRegs4
-  have hAlu4 : (picoAluEval s4.core.dec v1 v2).alu_out = opRegSpec f7 f3 v1 v2 :=
-    picoAluEval_opReg s4.core.dec v1 v2 f7 f3 hCase hFl4 hAi4 (by rw [hAr4, hP3Ar]; rfl)
-      (by rw [hAdd4, hAr4]) (by rw [hSlt4, hAr4]) (by rw [hSltu4, hAr4]) (by rw [hCmp4, hAr4])
-  have hC4 := opReg_cycle4 s4 pc30 rd v1 v2 (opRegSpec f7 f3 v1 v2) inp4 hR4 hCs4 hPc4 hNpc4
-    hOp14 hOp24 hLs4 hLb4 hLsa4 hLrd4 hPv4 hFl4 hBr4 hMv4 hMs4 hPr4 hRi4 hRd4 hWd4
-    hSec4 hPhw4 hCph4 hAlu4
-  rcases hC4 with ⟨hCs5, _, _, hNpc5, hAluQ5, hLs5, hLsa5, hLb5, hLrd5, hDt5, hRegs5⟩
-  have hC5 := opReg_cycle5 s5 pc30 rd (opRegSpec f7 f3 v1 v2) inp5 hR5 hRdLo hCs5 hNpc5
-    hAluQ5 hLs5 hLsa5 hLb5 hLrd5 hDt5
+  have hS0 : s0 = mkSt0 s0 pc30 := by
+    rcases hReady with ⟨hCs0, hTr0, hNpc0, hLs0, hLb0, hLsa0, hPv0, hDt0, hDpt0,
+      hMs0, hMv0, hPr0, hRi0, hRd0, hWd0, hSec0, hPhw0, hCph0, hLmv0, hAct0⟩
+    rcases s0 with ⟨⟨m, d, ex⟩, regs, mul⟩
+    unfold mkSt0
+    refine congr (congr (congrArg PicoRv32State.mk ?_) rfl) ?_
+    · refine congr (congr (congrArg PicoLocalState.mk ?_) ?_) ?_
+      · cases m; dsimp only at hMs0 hMv0 hPr0 hRi0 hRd0 hWd0 hSec0 hPhw0 hCph0 hLmv0 ⊢
+        rw [hMs0, hMv0, hPr0, hRi0, hRd0, hWd0, hSec0, hPhw0, hCph0, hLmv0]
+      · cases d; dsimp only at hDt0 hDpt0 ⊢; rw [hDt0, hDpt0]
+      · cases ex; dsimp only at hCs0 hTr0 hNpc0 hLs0 hLb0 hLsa0 hPv0 ⊢
+        rw [hCs0, hTr0, hNpc0, hLs0, hLb0, hLsa0, hPv0]
+    · cases mul; dsimp only at hAct0 ⊢; rw [hAct0]
+  have hC0 := opReg_cycle0 s0 pc30 inp0
+  rw [← hS0, ← mkIn_eq inp0 hR0.1 hR0.2] at hC0
+  generalize picoRv32Step s0 inp0 = r0 at hC0 ⊢
+  rcases r0 with ⟨s1, out0⟩; dsimp only at hC0 ⊢; rcases hC0 with ⟨hO0Rd, hO0Ad, hS1⟩
+  have hC1 := opReg_cycle1 s1 pc30 w s0.cpuregs.regs inp1 hw32
+  dsimp only at hC1
+  rw [← hS1, ← mkIn_rdata_eq inp1 hR1.1 hR1.2.1 hR1.2.2] at hC1
+  generalize picoRv32Step s1 inp1 = r1 at hC1 ⊢
+  rcases r1 with ⟨s2, out1⟩; dsimp only at hC1 ⊢; rcases hC1 with ⟨hO1V, hO1I, hO1A, hS2⟩
+  let dec1 := s1.core.dec
+  let dec2 := (stepDecodeLive {
+    resetn := 1#1, dec := dec1, pcpi_insn := s1.core.exec.pcpi_insn,
+    mem_rdata_q := s1.core.mem.mem_rdata_q, mem_rdata_latched := w,
+    mem_do_rinst_done := 1#1, next_decoder_trigger := 1#1, next_decoder_pseudo := 0#1 }).dec
+  have hD2F : dec2 = mkDec2F dec2 rd :=
+    opReg_stage1_eq dec1 s1.core.exec.pcpi_insn s1.core.mem.mem_rdata_q w rd hop hrd hw32
+  have hS2F : s2 = mkSt2 s2 pc30 w (mkDec2F dec2 rd) s0.cpuregs.regs := by
+    refine hS2.trans ?_; rw [← hD2F]
+  have hC2 := opReg_cycle2 s2 pc30 w rd dec2 dec1 s1.core.exec.pcpi_insn s1.core.mem.mem_rdata_q
+    s0.cpuregs.regs inp2 hw32 hD2F.symm
+  rw [← hS2F, ← mkIn_eq inp2 hR2.1 hR2.2] at hC2
+  generalize (picoRv32Step s2 inp2).1 = s3 at hC2 ⊢; dsimp only at hC2 ⊢
+  let dec3 := (decodePipe2 dec1 s1.core.exec.pcpi_insn s1.core.mem.mem_rdata_q w).dec
+  have ⟨hD3F, hTrap3⟩ : dec3 = mkDec3F dec3 rs1 rs2 (opRegAluReg f7 f3) ∧
+      instrTrapLive (mkDec3F dec3 rs1 rs2 (opRegAluReg f7 f3)) = 0#1 :=
+    opReg_stage2_eq dec1 s1.core.exec.pcpi_insn s1.core.mem.mem_rdata_q w
+      f7 rs2 rs1 f3 hCase hop hF3 hrs1 hrs2 hF7 hw32
+  have hS3F : s3 = mkSt3 s3 pc30 rd (mkDec3F dec3 rs1 rs2 (opRegAluReg f7 f3))
+      s0.cpuregs.regs := by
+    refine hC2.trans ?_; rw [← hD3F]
+  have hC3 := opReg_cycle3 s3 pc30 rs1 rs2 rd dec3 (opRegAluReg f7 f3) s0.cpuregs.regs inp3
+    hRs1Lo hRs2Lo hTrap3
+  rw [← hS3F, ← mkIn_eq inp3 hR3.1 hR3.2] at hC3
+  generalize (picoRv32Step s3 inp3).1 = s4 at hC3 ⊢; dsimp only at hC3 ⊢
+  let v1 := if rs1 != 0#5 then readReg s0.cpuregs.regs (rs1.extractLsb' 0 4) else 0#32
+  let v2 := if rs2 != 0#5 then readReg s0.cpuregs.regs (rs2.extractLsb' 0 4) else 0#32
+  have hC4 := opReg_cycle4 s4 pc30 rd v1 v2 f7 f3 s0.cpuregs.regs inp4 hCase
+  rw [← hC3, ← mkIn_eq inp4 hR4.1 hR4.2] at hC4
+  generalize (picoRv32Step s4 inp4).1 = s5 at hC4 ⊢; dsimp only at hC4 ⊢
+  have hC5 := opReg_cycle5 s5 pc30 rd (opRegSpec f7 f3 v1 v2) s0.cpuregs.regs inp5 hRdLo
+  rw [← hC4, ← mkIn_eq inp5 hR5.1 hR5.2] at hC5
+  generalize (picoRv32Step s5 inp5).1 = s6 at hC5 ⊢; dsimp only at hC5 ⊢
   rcases hC5 with ⟨hCs6, hTr6, hLs6, hPc6, hNpc6, hRegs6⟩
-  rw [hRegs5, hRegs4] at hRegs6
-  exact ⟨hO0Rd, hO0Ad, hO1V, hO1I, hO1A, hCs1, hCs2, hCs3, hCs4, hCs5, hCs6,
-    hTr6, hLs6, by rw [hPc6]; exact pc_align_add4 pc30, by rw [hNpc6]; exact pc_align_add4 pc30,
-    hRegs6⟩
+  exact ⟨hO0Rd, hO0Ad, hO1V, hO1I, hO1A,
+    by rw [hS1]; rfl, by rw [hS2]; rfl, by rw [hC2]; rfl, by rw [hC3]; rfl, by rw [hC4]; rfl,
+    hCs6, hTr6, hLs6, by rw [hPc6]; exact pc_align_add4 pc30,
+    by rw [hNpc6]; exact pc_align_add4 pc30, hRegs6⟩
 
 /-- **Non-Vacuity Witness (`qPicoRv32_exec_opReg_nonvacuous`):**
 Concrete end-to-end execution starting from an arbitrary initial state `st0`:

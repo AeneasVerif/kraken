@@ -386,8 +386,8 @@ private meta def hybMonoTacStr (lc : String) : String :=
     "(of_decide_eq_true (by t_kernel_rfl)) " ++
     s!"(List.nodup_append.mp (_root_.LeanQbe.T.checkLinkList_parts ({lc}).linkCheck).2.2.2.1).1 " ++
     "?_ (by t_kernel_rfl)\n" ++
-    s!"  rw [← ({lc}).fns_eq]\n" ++
-    "  exact of_decide_eq_true (by t_kernel_rfl)"
+    s!"    rw [← ({lc}).fns_eq]\n" ++
+    "    exact of_decide_eq_true (by t_kernel_rfl)"
 
 private meta def elabHybLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray `term) :
     CommandElabM Unit := do
@@ -445,7 +445,9 @@ private meta def elabHybLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray
       s!"  dsimp only [cecHybMod, {hl}.cecHybPlanLinkedMod, {hl}.cecHybLinkedModOf, " ++
       s!"{hl}.cecBaKModOf, {hl}.kissatNoMul128ModOf, _root_.LeanQbe.T.Module.link, " ++
       s!"{hybSrc}.cecHybModule, {hybSrc}.cecHybFns, __baMod, __fullInlMod, " ++
-      s!"{cecCoreMod}, {cecArtMod}]\n" ++
+      s!"{cecCoreMod}, {cecArtMod}, " ++
+      "_root_.LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan, " ++
+      "_root_.LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan]\n" ++
       "  rw [← List.append_assoc]",
     "@[expose] noncomputable def cecHybCert : _root_.LeanQbe.T.LinkedCert " ++
       "__target __layout __lt __hcl cecHybMod __baExt [] 0 34816 := {\n" ++
