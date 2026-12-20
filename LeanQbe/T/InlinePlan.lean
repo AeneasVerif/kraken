@@ -86,7 +86,7 @@ signatures, `externs`, `exits`, `sigs`, and `namesNodup`. -/
     List SigEntry → List Fn → List Fn → InlPlan
   | _, _, [] => []
   | seenSigs, cands, fn :: rest =>
-      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
+      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn loopCounts
       let callerCalls :=
         exprCallSites [] (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as))
       let chosen := (candsFn.filter fun c => lookupCallSite callerCalls c.name > 0).map Fn.name
