@@ -418,6 +418,16 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Lit
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Bounds
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Cert
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Chk0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Enc0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Lit
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Meta
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.SBatch00
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.SBatch02
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd
 public import LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert
