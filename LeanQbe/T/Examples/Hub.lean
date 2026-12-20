@@ -1519,6 +1519,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveStep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveStepCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveWitnessHelpers
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaStructEtaBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaStructEtaCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaStructEtaKissatStep
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaStructEtaProj
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaStructEtaWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaStructEtaWitnessHelpers
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaStructEtaWitnessInv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecHelpers
