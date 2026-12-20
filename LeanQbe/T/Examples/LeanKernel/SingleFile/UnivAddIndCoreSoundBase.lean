@@ -1245,17 +1245,40 @@ theorem obstruct_flag_largeElim_false_vs_wf :
     hwf.largeElim_iff.mpr (Or.inr trivial)
   cases hT
 
-/-- **Honest Sharpness Obstruction 2 (`obstruct_reflexive_inductVal_realizes`, `0` hyps)**:
+/-- **Honest Sharpness Obstruction 2 (`obstruct_reflexive_inductVal_realizes`, `0` hyps,
+`isForall = false`)**:
 `Env/Spec.lean:806` (`LkInductiveVal.Realizes`) pins `isReflexive = false` (Lean 4.38.0 binary
-layout does not serialize `isReflexive`), so NO heap-realized `LkInductiveVal` can satisfy
-`AddInduct`'s `iv.isReflexive = vd.isReflexive` when `vd.isReflexive = true`! -/
+layout does not serialize `isReflexive`), so the concrete reflexive `ivRefl` (`isReflexive = true`)
+can NEVER be realized on any `(H, P, p)`, ruling out reflexive inductives in `AddInduct`! -/
 theorem obstruct_reflexive_inductVal_realizes :
-    ∀ (H : LkHeapMap) (P : LkPersistMap) (iv : LkInductiveVal) (p : BitVec 64),
-      iv.Realizes H P p → iv.isReflexive = false := by
-  intro H P iv p hr
-  cases iv; exact hr.1
+    let nmRefl : LkName := .str .anonymous [82, 101, 102, 108]
+    let ivRefl : LkInductiveVal :=
+      { toConstantVal := ⟨nmRefl, [], .sort (.succ .zero)⟩
+      , numParams := 0, numIndices := 0, all := [nmRefl], ctors := []
+      , numNested := 0, isRec := true, isUnsafe := false, isReflexive := true
+      , hasLargeElim := true }
+    ivRefl.isReflexive = true ∧
+    ¬ ∃ (H : LkHeapMap) (P : LkPersistMap) (p : BitVec 64), ivRefl.Realizes H P p := by
+  dsimp only
+  refine ⟨rfl, fun ⟨_, _, _, hr⟩ => ?_⟩
+  exact absurd hr.1 (by decide)
 
 end
+
+-- Compile-time `isForall = false` guard on both `0`-hypothesis sharpness obstructions!
+#eval show Lean.CoreM Unit from do
+  let env ← Lean.getEnv
+  for nm in [``obstruct_flag_largeElim_false_vs_wf, ``obstruct_reflexive_inductVal_realizes] do
+    match env.find? nm with
+    | some ci =>
+      let mut t := ci.type
+      while t.isLet do
+        match t with
+        | .letE _ _ _ body _ => t := body
+        | _ => break
+      if ci.type.isForall || t.isForall then
+        throwError "{nm} must be 0-hypothesis (isForall = false), got: {ci.type}"
+    | none => throwError "{nm} not found"
 
 /-! ## 5. Direct `#assert_std3` on 100% of Public Declarations -/
 

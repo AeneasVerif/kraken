@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalcExt.OomFrame
@@ -30,11 +31,12 @@ layer closing the exact `Env/Inductive.lean:1270-1310` TC-callback boundary:
      compiled `lk_sf_ind_*` adapters (`sfIndExtra5Fns := [lk_sf_ind_whnf, lk_sf_ind_infer,
      lk_sf_ind_check, lk_sf_ind_ensure_sort, lk_sf_ind_ensure_type]`, literally `∈ lkSfFullMod.fns`,
      `t_kernel_rfl` disjoint from `sfMasterTcCbMod.fns`, ZERO `Env.override` shadowing, `0` mocks).
-   - Proves `sfIndCbFullEnv_sound` (`730/730` real compiled `Func.wpRoInd`) and
-     `sfIndCbFullEnv_has_all6_ind_callbacks` (ALL `6/6` `sfIndCbFns` satisfy their exact
+   - Proves `sfIndCbClosedEnv_sound` (`730/730` real compiled `Func.wpRoInd`) and
+     `sfIndCbClosedEnv_has_all6_ind_callbacks` (ALL `6/6` `sfIndCbFns` satisfy their exact
      `SingleFile/Wp.lean` specs!).
 2. **Populated-Cache Clearing (`e.state = 1#32` / `1#64` in `ind_st`) over `LkTwoZoneExtInv`:**
-   - `sfInd_exprMapClear_populated` & `sfInd_exprPsetClear_populated`: walk real
+   - `sfInd_exprMapClearLoop_populated` / `sfInd_exprMapClear_populated` &
+     `sfInd_exprPsetClearLoop_populated` / `sfInd_exprPsetClear_populated`: walk real
      `lkExprMapClearLoop` / `lkExprPsetClearLoop` over arbitrary populated cache arrays (`s.st =
      1#32` / `s.st = 1#64`), dropping cached keys/values via real `lkDecCoreSpec` and zeroing every
      slot to `empty`.
@@ -53,8 +55,8 @@ layer closing the exact `Env/Inductive.lean:1270-1310` TC-callback boundary:
 4. **Minimal Isolated `6`-Callback Soundness Contract (`SfIndCore6CbSound`):**
    - Explicitly isolates ONLY the minimal CPS contract required from the `6` `LkIndTcOps` callbacks
      (`whnf`, `infer`, `check`, `ensure_sort`, `ensure_type`, `is_def_eq`) in `Ψ ro` over mutating
-     `(env, lkenv)` with populated-cache-safe `ind_st` and non-null `&m_s.lctx` (`lctx ≠ 0#64`),
-     plus real compiled `6`-wrapper discharge lemmas `sfInd_6cb_wrapper_*`!
+     `(budSub, bud, oc, env, lkenv, lps, v)` with `TrEnvCastB`, `CtxWfCastB`, `TcInferPreCastB` /
+     `LkExprLevelsBound`, populated-cache-safe `ind_st`, and non-null `&m_s.lctx` (`lctx ≠ 0#64`)!
 -/
 
 set_option autoImplicit false
@@ -97,6 +99,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpCore (LkLiveObjA
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCompiled (envOr)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpZoneEx
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpTop
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgBase
@@ -1273,95 +1276,134 @@ theorem sfInd_free_tc_nonnull_lctx_twoZoneExt
 
 /-! ## 4. Minimal Isolated `6`-Callback TC Soundness Contract (`SfIndCore6CbSound`) -/
 
+/-- Bounded 19-rule local-context well-formedness (`CtxWfCastB`): every entry in `Γ` has a valid
+sort `Sort u` inside `InBound (u.eval v)`. -/
+inductive CtxWfCastB (InBound : Nat → Prop) (bud : VBudget) (env : Spec.VEnv)
+    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (U : Nat) (v : Nat → Nat) :
+    List VExpr → Prop where
+  | nil : CtxWfCastB InBound bud env oc U v []
+  | cons {Γ : List VExpr} {A : VExpr} {u : VLevel} :
+      CtxWfCastB InBound bud env oc U v Γ →
+      InBound (u.eval v) →
+      HasTypeCastB InBound bud env oc U v Γ A (.sort u) →
+      CtxWfCastB InBound bud env oc U v (A :: Γ)
+
 /-- **Minimal Isolated `6`-Callback TC Soundness Contract (`SfIndCore6CbSound`)**:
 explicitly isolates ONLY the minimal soundness properties needed from the `6` `LkIndTcOps`
 callbacks (`whnf`, `infer`, `check`, `ensure_sort`, `ensure_type`, `is_def_eq`) invoked via
 `Ψ ro` by `Env/Inductive.lean:1270-1310`:
-- Supports **mutating environments** `(env_cur, lkenv_cur)` across the inductive phases
-  (`env₀ → env_ax → env₀ → env_ind → env_ctors → env_recs`),
+- Supports **mutating environments** `(budSub, bud, oc, env_cur, lkenv_cur)` across inductive
+  phases (`env₀ → env_ax → env₀ → env_ind → env_ctors → env_recs`) bound by `TrEnvCastB`,
+- Binds `(lps, v)` + `CtxWfCastB` + `InBoundWf InBound` + `lkExprLC` + `TcInferPreCastB` /
+  `LkExprLevelsBound` on EVERY callback (zero unconstrained `{lps}` / `{v}` / `{bud}`!),
 - Supports **non-null `&m_s.lctx` (`lctxPtr ≠ 0#64`)** realizing arbitrary `Δ : VLCtx`,
 - Supports **populated caches (`e.state = 1#32` / `1#64` in `ind_st`)**,
 - Contravariant CPS postcondition strengthening (ZERO conclusions assumed in preconditions)! -/
 structure SfIndCore6CbSound (InBound : Nat → Prop) (Ψ : CodeSpecEnv) (den : LkHeapDen)
     (tcCtx pW pI pC pS pT pD envPtr : BitVec 64)
-    (StateInv : Spec.VEnv → LkEnv → BitVec 64 → VLCtx → Mem 64 → Prop) : Prop where
+    (StateInv : VBudget → VBudget → (VName → Nat → Nat → Nat → Nat → Nat → Prop) →
+      Spec.VEnv → LkEnv → List LkName → (Nat → Nat) → BitVec 64 → VLCtx → Mem 64 → Prop) :
+    Prop where
+  inBound_wf : InBoundWf InBound
   codeSpec_mono : CodeSpecMono Ψ
   /-- Callback 1 (`ops->whnf_fn`): non-null result `r` realizes `e2'` with `IsDefEqCastB`. -/
   whnf_sound :
-    ∀ {bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    ∀ {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
       {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
-      {Δ : VLCtx} {lctxPtr ePtr : BitVec 64} {safety : BitVec 32} {eE : LkExpr} {e' T : VExpr}
-      {m : Mem 64} {Q : Post [i64]},
-      lctxPtr ≠ 0#64 → StateInv env lkenv lctxPtr Δ m →
+      {Δ : VLCtx} {lctxPtr ePtr : BitVec 64} {safety : BitVec 32} {eE : LkExpr}
+      {e' T : VExpr} {w : VLevel} {m : Mem 64} {Q : Post [i64]},
+      lctxPtr ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
       den.denEnv m envPtr lkenv → den.denLctx m lctxPtr Δ → den.denExpr m ePtr eE →
-      TrExprS env lkenv lps Δ eE e' →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' T →
+      InBound (w.eval v) → HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx T (.sort w) →
       Ψ pW [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m Q
         (fun _ _ _ _ => False) →
       Ψ pW [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
-          (r ≠ 0#64 → StateInv env lkenv lctxPtr Δ m1 ∧ den.denEnv m1 envPtr lkenv ∧
+          (r ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
             ∃ (e2E : LkExpr) (e2' : VExpr),
               den.denExpr m1 r e2E ∧ TrExprS env lkenv lps Δ e2E e2' ∧
               IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' e2' T))
         (fun _ _ _ _ => False)
   /-- Callback 2 (`ops->infer_fn`): non-null result `r` realizes `ty'` with `HasTypeCastB`. -/
   infer_sound :
-    ∀ {bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    ∀ {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
       {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
-      {Δ : VLCtx} {lctxPtr ePtr : BitVec 64} {safety : BitVec 32} {eE : LkExpr}
+      {Δ : VLCtx} {lctxPtr ePtr : BitVec 64} {safety : BitVec 32} {eE : LkExpr} {e' : VExpr}
       {m : Mem 64} {Q : Post [i64]},
-      lctxPtr ≠ 0#64 → StateInv env lkenv lctxPtr Δ m →
+      lctxPtr ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
       den.denEnv m envPtr lkenv → den.denLctx m lctxPtr Δ → den.denExpr m ePtr eE →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
+      TcInferPreCastB InBound bud env oc lkenv lps v Δ true eE →
       Ψ pI [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m Q
         (fun _ _ _ _ => False) →
       Ψ pI [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
-          (r ≠ 0#64 → StateInv env lkenv lctxPtr Δ m1 ∧ den.denEnv m1 envPtr lkenv ∧
-            ∃ (e' ty' : VExpr),
-              TrExprS env lkenv lps Δ eE e' ∧ den.denVExpr m1 r ty' ∧
-              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' ty'))
+          (r ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            ∃ (tyE : LkExpr) (ty' : VExpr) (u : VLevel),
+              den.denExpr m1 r tyE ∧ TrExprS env lkenv lps Δ tyE ty' ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' ty' ∧
+              InBound (u.eval v) ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx ty' (.sort u)))
         (fun _ _ _ _ => False)
   /-- Callback 3 (`ops->check_fn`): non-null result `r` realizes `ty'` with `HasTypeCastB` and
   closedness under `lps`. -/
   check_sound :
-    ∀ {bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    ∀ {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
       {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
       {Δ : VLCtx} {lctxPtr ePtr lpsPtr : BitVec 64} {safety : BitVec 32} {eE : LkExpr}
       {m : Mem 64} {Q : Post [i64]},
-      lctxPtr ≠ 0#64 → StateInv env lkenv lctxPtr Δ m →
+      lctxPtr ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
       den.denEnv m envPtr lkenv → den.denLctx m lctxPtr Δ →
       den.denLps m lpsPtr lps → den.denExpr m ePtr eE → lps.Nodup →
+      lkExprLC eE → LkExprLevelsBound InBound bud env lps v eE →
       Ψ pC [i64, i64, i64, i32, i64, i64] [i64]
         (tcCtx, envPtr, lctxPtr, safety, ePtr, lpsPtr, ()) m Q (fun _ _ _ _ => False) →
       Ψ pC [i64, i64, i64, i32, i64, i64] [i64]
         (tcCtx, envPtr, lctxPtr, safety, ePtr, lpsPtr, ()) m
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
-          (r ≠ 0#64 → StateInv env lkenv lctxPtr Δ m1 ∧ den.denEnv m1 envPtr lkenv ∧
-            ∃ (e' ty' : VExpr),
-              TrExprS env lkenv lps Δ eE e' ∧ den.denVExpr m1 r ty' ∧
+          (r ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            ∃ (e' : VExpr) (tyE : LkExpr) (ty' : VExpr) (u : VLevel),
+              TrExprS env lkenv lps Δ eE e' ∧
+              den.denExpr m1 r tyE ∧ TrExprS env lkenv lps Δ tyE ty' ∧
               e'.WF lps.length Δ.entries.length ∧ ty'.WF lps.length Δ.entries.length ∧
-              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' ty'))
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' ty' ∧
+              InBound (u.eval v) ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx ty' (.sort u)))
         (fun _ _ _ _ => False)
   /-- Callback 4 (`ops->ensure_sort_fn`): non-null result `r` realizes `.sort u` defeq to `e'`. -/
   ensure_sort_sound :
-    ∀ {bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    ∀ {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
       {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
       {Δ : VLCtx} {lctxPtr ePtr : BitVec 64} {safety : BitVec 32} {eE : LkExpr} {e' : VExpr}
       {w : VLevel} {m : Mem 64} {Q : Post [i64]},
-      lctxPtr ≠ 0#64 → StateInv env lkenv lctxPtr Δ m →
+      lctxPtr ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
       den.denEnv m envPtr lkenv → den.denLctx m lctxPtr Δ → den.denExpr m ePtr eE →
-      TrExprS env lkenv lps Δ eE e' →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
+      InBound (w.eval v) →
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort w) →
       Ψ pS [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m Q
         (fun _ _ _ _ => False) →
       Ψ pS [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
-          (r ≠ 0#64 → StateInv env lkenv lctxPtr Δ m1 ∧ den.denEnv m1 envPtr lkenv ∧
+          (r ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
             ∃ (uE : LkLevel) (u : VLevel),
               den.denExpr m1 r (.sort uE) ∧ lkLevelToVLevel lps uE = some u ∧
               u.WF lps.length ∧ InBound (u.eval v) ∧
@@ -1369,19 +1411,23 @@ structure SfIndCore6CbSound (InBound : Nat → Prop) (Ψ : CodeSpecEnv) (den : L
         (fun _ _ _ _ => False)
   /-- Callback 5 (`ops->ensure_type_fn`): non-null result `r` realizes `.sort u` typing `e'`. -/
   ensure_type_sound :
-    ∀ {bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    ∀ {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
       {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
       {Δ : VLCtx} {lctxPtr ePtr : BitVec 64} {safety : BitVec 32} {eE : LkExpr} {e' : VExpr}
       {m : Mem 64} {Q : Post [i64]},
-      lctxPtr ≠ 0#64 → StateInv env lkenv lctxPtr Δ m →
+      lctxPtr ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
       den.denEnv m envPtr lkenv → den.denLctx m lctxPtr Δ → den.denExpr m ePtr eE →
-      TrExprS env lkenv lps Δ eE e' →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
+      TcInferPreCastB InBound bud env oc lkenv lps v Δ true eE →
       Ψ pT [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m Q
         (fun _ _ _ _ => False) →
       Ψ pT [i64, i64, i64, i32, i64] [i64] (tcCtx, envPtr, lctxPtr, safety, ePtr, ()) m
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
-          (r ≠ 0#64 → StateInv env lkenv lctxPtr Δ m1 ∧ den.denEnv m1 envPtr lkenv ∧
+          (r ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
             ∃ (uE : LkLevel) (u : VLevel),
               den.denExpr m1 r (.sort uE) ∧ lkLevelToVLevel lps uE = some u ∧
               u.WF lps.length ∧ InBound (u.eval v) ∧
@@ -1389,23 +1435,28 @@ structure SfIndCore6CbSound (InBound : Nat → Prop) (Ψ : CodeSpecEnv) (den : L
         (fun _ _ _ _ => False)
   /-- Callback 6 (`ops->is_def_eq_fn`): `r = 1#32` proves `IsDefEqCastB a' b' T`. -/
   is_def_eq_sound :
-    ∀ {bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    ∀ {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
       {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
       {Δ : VLCtx} {lctxPtr aPtr bPtr : BitVec 64} {safety : BitVec 32}
-      {aE bE : LkExpr} {a' b' T : VExpr} {m : Mem 64} {Q : Post [i32]},
-      lctxPtr ≠ 0#64 → StateInv env lkenv lctxPtr Δ m →
+      {aE bE : LkExpr} {a' b' T : VExpr} {w : VLevel} {m : Mem 64} {Q : Post [i32]},
+      lctxPtr ≠ 0#64 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
       den.denEnv m envPtr lkenv → den.denLctx m lctxPtr Δ →
       den.denExpr m aPtr aE → den.denExpr m bPtr bE →
+      lkExprLC aE → lkExprLC bE →
       TrExprS env lkenv lps Δ aE a' → TrExprS env lkenv lps Δ bE b' →
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' T →
       HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx b' T →
+      InBound (w.eval v) → HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx T (.sort w) →
       Ψ pD [i64, i64, i64, i32, i64, i64] [i32]
         (tcCtx, envPtr, lctxPtr, safety, aPtr, bPtr, ()) m Q (fun _ _ _ _ => False) →
       Ψ pD [i64, i64, i64, i32, i64, i64] [i32]
         (tcCtx, envPtr, lctxPtr, safety, aPtr, bPtr, ()) m
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
-          (r = 1#32 → StateInv env lkenv lctxPtr Δ m1 ∧ den.denEnv m1 envPtr lkenv ∧
+          (r = 1#32 → StateInv budSub bud oc env lkenv lps v lctxPtr Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
             IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx a' b' T))
         (fun _ _ _ _ => False)
 
@@ -1467,6 +1518,7 @@ end
 #assert_std3 sfInd_sync_ctx_env_populated_twoZoneExt
 #assert_std3 sfInd_alloc_tc_nonnull_lctx_twoZoneExt
 #assert_std3 sfInd_free_tc_nonnull_lctx_twoZoneExt
+#assert_std3 CtxWfCastB
 #assert_std3 SfIndCore6CbSound
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundCb

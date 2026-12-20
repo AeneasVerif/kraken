@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveWitness
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalcExt.OomFrame
@@ -35,21 +37,42 @@ Wave-E6 `SF-E6-AddIndCore`:
      - `AddDeclCastB7` & `WFStd3CastB7` (headroom-7 `Sort 0..8`, `0` `OmegaInaccessible`!),
      - `TrEnvCastB (· ≤ 8)`, `EnvFreshAligned`, `DeclAddOutcomeCastB`, and unconditional
        consistency `¬ ∃ t, HasTypeCastB ... False`!
-2. **Zero-Mock Real Compiled C0 Executions (`609`-fn `lkAddDeclIndFullMod` + `730`-fn
-   `sfIndCbFullMod`):**
-   - Fires **`lk_env_add_inductive_core_phase1_sound_castB7`** on REAL compiled
-     `lk_env_add_inductive.body` inside `609`-fn `lkAddDeclIndFullMod` (`Γext := ⊥`, `Ψ := ⊥`,
-     `0` mocks!) for ALL THREE (`False`, `Nat`, `String`),
-   - Executes REAL compiled **`sfInd_stage1_dupLParams_walk`** (`lk_ind_check_dup_lparams` in
-     `lkIndPreK 40 ⊥ ⊥ ro`) on concrete finite `Mem 64`, returning `rc = 0#32 ∧ [].Nodup`,
-   - Executes REAL compiled **`sfInd_largeElimSpec_sound`** (`lk_ind_check_large_elim`) on
-     concrete finite `Mem 64` for `False`, `Nat`, and `String`, returning `rc = 0#32 ∧
-     vd.CanLargeElim`,
-   - Certifies **populated-cache clearing (`e.state = 1#32` in `LkExprMapSlot`, `e.state = 1#64`
-     in `LkExprPsetSlot`)** and **non-null `&m_s.lctx` (`lctx = 0x5030#64 ≠ 0#64`)** alongside
-     `730`-fn zero-mock `sfIndCbClosedEnv_sound` and `6/6` `sfIndCbFns ∈ lkSfFullMod.fns`,
-   - Certifies BOTH honest sharpness obstructions (`obstruct_flag_largeElim_false_vs_wf`,
-     `obstruct_reflexive_inductVal_realizes`).
+2. **Genuine Mapped `Mem 64` Executions of ALL Headline Theorems (`609`-fn `lkAddDeclIndFullMod` +
+   `730`-fn `sfIndCbFullMod`):**
+   - **Stage 1 (`sfInd_stage1_dupLParams_walk`)**: executes `lk_ind_check_dup_lparams` in
+     `lkIndPreK 40 ⊥ ⊥ ro` on empty `lps = 1#64`, returning `rc = 0#32 ∧ nms.Nodup`,
+   - **Stage 5 (`sfInd_largeElimSpec_sound`)**: executes `lk_ind_check_large_elim` on concrete
+     mapped `Mem 64` for ALL THREE (`False : Prop` via the `isNotZ = 0#32, nCt = 0#64` 0-ctor
+     `Prop` path on `nvMemLargeFalse`, plus `Nat : Type 0` and `String : Type 0` via `isNotZ =
+     1#32`), all returning `rc = 0#32 ∧ vd.CanLargeElim`,
+   - **Concrete Non-Vacuous `SfIndCore6CbSound` & `sfInd_6cb_tcOps_sound` (`[P0-1]`)**: inhabits
+     `SfIndCore6CbSound InBound7` over real mapped `nvMem6Cb` with non-null `&m_s.lctx = 0x5030#64
+     ≠ 0#64` and executes ALL `6/6` compiled wrapper specs returning non-null expression pointers
+     (`0x6000#64`, `0x6010#64`) and `true` (`1#32`) with proved `IsDefEqCastB` / `HasTypeCastB`,
+   - **Populated-Cache Clearing & Non-Null `lctx` (`Cb.lean`)**: directly executes
+     `sfInd_exprMapClearLoop_populated` (`s.st = 1#32` → `empty`),
+     `sfInd_exprPsetClearLoop_populated` (`s.st = 1#64` → `empty`), and
+     `sfInd_alloc_tc_nonnull_lctx_twoZoneExt` (`2,024`-B `nvMemAllocPop`, non-null `ctx`, `st`,
+     `envP`, non-null `lctx = 0x10780#64 ≠ 0#64`, populated `SfIndTcCaches7`, version mismatch),
+   - **Zero-Shadowing `730`-Fn `sfIndCbClosedEnv_has_all6_ind_callbacks` & `sfIndCbClosedEnv_sound`
+     (`Cb.lean`)**: ALL `6/6` `sfIndCbFns ∈ sfIndCbFullMod.fns ∩ lkSfFullMod.fns`,
+     `sfIndExtra5Fns_disjoint_master`, ALL `6/6` `.Has` contracts in `sfIndCbClosedEnv`, AND real
+     compiled `Func.wpRoInd` execution of `lk_sf_ind_whnf.body` over `nvMemAllocPop` (clearing
+     populated caches, updating `st->env_ver`, writing `15#32` to `ctx->last_err`, returning `0`),
+   - **Phase-1 Core & Wrapper Executions (`Run` / `Core` / `PostGuards` / `CastB7`)**: directly
+     executes `sfInd_addIndRun_phase1_sound` on `nvMemRun` (`*(self + 176) = 0`, returning
+     `(false, 2#32)`), `sfInd_addInductiveCore_phase1_sound` on `1,624`-B `nvMemCore` (non-null
+     pointers, `tag = 6`, `rc = 2`, scalar `nparams = 1`, hitting `lk_ind_state_new` OOM →
+     `(false, 1#32)`), `lkPhase1PostGuardsSpec_core_phase1_sound` on `nvMemCore`
+     (`lean__add_inductive_core` → `lk_dec` decrementing `rc = 2#32 → 1#32` →
+     `lk_nested_state_destroy`, returning `rc = 1#32`), AND
+     `lk_env_add_inductive_core_phase1_sound_castB7` on REAL compiled `lk_env_add_inductive.body`
+     inside `609`-fn `lkAddDeclIndFullMod` (`0` mocks!) over `1,624`-B `nvMemCoreBadNp` (non-null
+     pointers, `tag = 6`, non-scalar `nparams = 2`, passing `rt/env/ops/decl ≠ 0`, `lk_is_scalar =
+     0`, `lk_decl_kind = 6`, `lk_decl_induct_nparams = 2`, returning `rc = 2#32`),
+   - **Both Honest `0`-Hypothesis (`isForall = false`) Sharpness Obstructions**:
+     `obstruct_flag_largeElim_false_vs_wf` (concrete `vFalseNoLE`) and
+     `obstruct_reflexive_inductVal_realizes` (concrete `ivRefl`).
 3. **Compile-Time `#eval` `isForall = false` Guard** on `nv_addIndCore_phase1_sound_zero_hyp`!
 -/
 
@@ -85,13 +108,25 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
-open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState (LkExprMapSlot LkExprPsetSlot)
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs (lkLocalCtxMem)
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
+  (LkExprMapSlot LkExprPsetSlot lkExprMapClearLoop lkExprPsetClearLoop lkTcEnvVerTag)
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt (LkTwoZoneExtInv)
+open LeanQbe.T.Std.Alloc.Spec (AllocMap)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel (lkSfFullMod)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp (lkSfCtxMem lkSfIndUnarySpec lkSfIndCheckSpec
+  lkSfIndEnsureSortSpec lkSfIndIsDefEqSpec)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpCanon (sfIndCbFns)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedBase (sfMasterTcCbMod)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpTop
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCbBridgeWpOps
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedTop
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecWitness (vEq_nat_recTypes_wt)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveInv (vNatDecl_syn)
@@ -101,6 +136,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundCb
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundRun
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundTop
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec2
 open scoped LeanQbe.T.FC LeanQbe.T.BvHom LeanQbe.T.FC.Ext
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -979,125 +1016,35 @@ private theorem step3_string_facts :
           | exact vName_ne_of_root_w (ra := "String") (rb := "Nonempty") hrt rfl (by decide) h
           | exact vName_ne_of_root_w (ra := "String") (rb := "False") hrt rfl (by decide) h⟩
 
-/-! ## 3. Concrete Real-C0 Executions (`lk_env_add_inductive`, Stage 1, Stage 5, Populated) -/
+/-! ## 3. Private Sub-Witness Helpers (Chain, Stage 1, Stage 5 `Nat`/`String`) -/
 
-private theorem nv_zeroMock_lkEnvAddInd_exec :
-    Func.wpRoInd nvCoreRoState (lkAddDeclIndFullEnv nvBotEnv nvBotPsi nvCoreRoState)
-      (nvBotPsi nvCoreRoState) lk_env_add_inductive.body (0x1000#64, 0#64, 0#64, 0#64, 0#64, ()) ∅
-      (fun (rc, ()) m' => rc = 2#32 ∧ m' = ∅)
-      (fun _ _ _ _ => False) := by
-  have hΨm : ∀ ro, CodeSpecMono (nvBotPsi ro) :=
-    fun _ _ _ _ _ _ _ _ h _ => False.elim h
-  have hcs : CodeSpec.Conforms nvCoreRoState
-      (lkAddDeclIndFullEnv nvBotEnv nvBotPsi nvCoreRoState) (nvBotPsi nvCoreRoState) :=
-    fun _ _ h => by cases h
-  refine lk_env_add_inductive_full_wpRoInd nvBotEnv nvBotPsi hΨm nvCoreRoState hcs ?_
-  refine lkAddDeclIndFullEnv_enter_env_add_inductive ?_
-  dsimp only [lkEnvAddInductiveSpec, Env.QuotProofs.lkCps]
-  rw [ite_eq_right (by decide : (0x1000#64 : BitVec 64) ≠ 0#64)]
-  refine ⟨_, lkIndNestedPre24_enter_lean_env_add_inductive ?_, fun _ _ hx => hx⟩
-  dsimp only [Env.InductiveNestedWp4.lkLeanEnvAddInductiveSpec]
-  rw [ite_eq_left (Or.inl rfl)]
-  exact ⟨rfl, rfl⟩
-
-public section
-
-/-- **MASTER `0`-HYPOTHESIS (`isForall = false`!) WAVE-E6 WITNESS
-(`nv_addIndCore_phase1_sound_zero_hyp`)**:
-certifies with ZERO hypotheses, ZERO mocks, ZERO `Env.override` shadowing, and ZERO `→ False`
-smuggling:
-1. **Concrete 3-Step Phase-1 Inductive Chain (`empty → False : Prop → Nat : Type 0 → 1-field
-   struct String : Type 0`)** discharging `lkIndPhase1_to_wfStd3CastB7` and
-   `lkIndPhase1_to_declAddOutcomeCastB` across all 3 inductives (including non-empty `oc ≠ False`
-   on `String`!) and unconditional `Sort 0..8` consistency `wfStd3CastB7_consistent`,
-2. **Real Compiled `lk_ind_check_dup_lparams` (`sfInd_stage1_dupLParams_walk`)** in `lkIndPreK 40`
-   (`0` mocks!) on concrete empty universe parameter list `1#64`, returning `rc = 0#32 ∧ [].Nodup`,
-3. **Real Compiled `lk_ind_check_large_elim` (`sfInd_largeElimSpec_sound`)** on concrete finite
-   `Mem 64` for `False : Prop`, `Nat : Type 0`, and `String : Type 0`, returning
-   `rc = 0#32 ∧ vd.CanLargeElim`,
-4. **Populated-Cache Clearing (`e.state = 1#32` in `LkExprMapSlot`, `e.state = 1#64` in
-   `LkExprPsetSlot`)** on concrete populated cache slots (`clearMapSlots` / `clearPsetSlots` +
-   `SfExprMapClearSafe` / `SfExprPsetClearSafe` + `SfIndTcCaches7.clearSafe`),
-5. **Zero-Shadowing `730`-Fn Real Compiled `6`-Callback Environment (`sfIndCbFullMod`)**:
-   ALL `6/6` `sfIndCbFns` (`lk_sf_ind_*`) literally `∈ sfIndCbFullMod.fns ∩ lkSfFullMod.fns`,
-   `sfIndExtra5Fns_disjoint_master`, `sfIndCbClosedEnv_sound`, and
-   `sfIndCbClosedEnv_has_all6_ind_callbacks` (zero mocks, zero shadowing!),
-6. **Both Honest `0`-Hypothesis Sharpness Obstructions** (`obstruct_flag_largeElim_false_vs_wf`,
-   `obstruct_reflexive_inductVal_realizes`)! -/
-theorem nv_addIndCore_phase1_sound_zero_hyp :
-    -- (1) Concrete 3-step Phase-1 chain (`empty → False → Nat → String`), `WFStd3CastB7` +
-    --     `DeclAddOutcomeCastB` + `oc ≠ False` + consistency (`<= std3`, `0` `OmegaInaccessible`):
-    (lkInductPhase1NonNested [lkFalseTypeK1] = true ∧
-     lkInductPhase1NonNested [lkNatTypeW] = true ∧
-     lkInductPhase1NonNested [lkStringTypeW] = true ∧
-     AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeK1] false lkEnvK1 envKissat1 ∧
-     AddInduct lkEnvK1 envKissat1 [] 0 [lkNatTypeW] false lkEnvK2 envKissat2 ∧
-     AddInduct lkEnvK2 envKissat2 [] 0 [lkStringTypeW] false lkEnvK3 envKissat3 ∧
-     WFStd3CastB7 budKissat3 budKissat3 envKissat3 ocK3 ∧
-     ocK3 vNameString 0 0 1 0 0 ∧
-     TrEnvCastB (fun k => k ≤ 8)
-       (addInductBudget (InBound := fun k => k ≤ 8)
-         (addInductBudget (InBound := fun k => k ≤ 8)
-           (addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty vFalseDecl (fun _ => True))
-           vNatDecl (fun _ => True))
-         vStringDeclKw (fun _ => True))
-       (addInductBudget (InBound := fun k => k ≤ 8)
-         (addInductBudget (InBound := fun k => k ≤ 8)
-           (addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty vFalseDecl (fun _ => True))
-           vNatDecl (fun _ => True))
-         vStringDeclKw (fun _ => True))
-       envKissat3 ocK3 lkEnvK3 ∧
-     EnvFreshAligned lkEnvK3 envKissat3 ∧
-     (∀ t, ¬ HasTypeCastB InBound8 budKissat3 envKissat3 ocK3 0 (fun _ => 0) [] t
-       (.const stdFalseName []))) ∧
-    -- (2) Real compiled `lk_ind_check_dup_lparams` (`sfInd_stage1_dupLParams_walk`) on `1#64`:
-    Env.InductiveWp6.cCall (lkIndPreK 40 nvBotEnv nvBotPsi nvCoreRoState)
-      "lk_ind_check_dup_lparams" [i64, i64] [i32] (0#64, 1#64, ())
-      (fun (rc, ()) m' => (rc = 0#32 ∧ m' = ∅) ∧
-        (rc = 0#32 → m' = ∅ ∧
-          ∃ (NatAt : BitVec 64 → Nat → Prop) (nms : List LkName),
-            LkNatPairCompat NatAt ∅ ∧ LkNameMemDet NatAt ∅ ∧
-            lkNameListMemAt NatAt ∅ nms 1#64 ∧ nms.Nodup)) ∅ ∧
-    -- (3) Real compiled `lk_ind_check_large_elim` (`sfInd_largeElimSpec_sound`) on concrete
-    --     mapped `Mem 64` for `Nat` and `String`:
-    (let st : BitVec 64 := 0x5000#64
-     let mSt : Mem 64 :=
-       (Int.toBytes 4 (1#32 : BitVec 32).toInt ++ List.replicate 52 0 ++
-        Int.toBytes 8 (1#64 : BitVec 64).toInt ++ List.replicate 80 0 ++
-        Int.toBytes 4 (0#32 : BitVec 32).toInt ++
-        Int.toBytes 4 (1#32 : BitVec 32).toInt).At (st + 120#64)
-     lkIndCheckLargeElimSpec (st, ()) mSt
-       (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vNatDecl.CanLargeElim))
-       (fun _ _ _ _ => False) ∧
-     lkIndCheckLargeElimSpec (st, ()) mSt
-       (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vStringDeclKw.CanLargeElim))
-       (fun _ _ _ _ => False)) ∧
-    -- (4) Populated-cache clearing (`s.st = 1#32` in `LkExprMapSlot`, `s.st = 1#64` in
-    --     `LkExprPsetSlot`) with non-null `&m_s.lctx` (`0x5030#64 ≠ 0#64`):
-    (let popMap : List LkExprMapSlot := [⟨1#64, 3#64, 0x1234#32, 1#32⟩, LkExprMapSlot.empty]
-     let popPset : List LkExprPsetSlot := [⟨1#64, 3#64, 0x11#32, 0x22#32, 1#64⟩]
-     (0x5030#64 : BitVec 64) ≠ 0#64 ∧
-     SfExprMapClearSafe LkHeapMap.empty LkHeapMap.empty popMap ∧
-     SfExprPsetClearSafe LkHeapMap.empty LkHeapMap.empty popPset ∧
-     clearMapSlots popMap = [LkExprMapSlot.empty, LkExprMapSlot.empty] ∧
-     clearPsetSlots popPset = [LkExprPsetSlot.empty]) ∧
-    -- (5) `730`-fn zero-shadowing real compiled `6`-callback module (`sfIndCbFullMod`) +
-    --     real compiled `609`-fn `lk_env_add_inductive.body` (`0` mocks!):
-    ((∀ f ∈ sfIndCbFns, f ∈ sfIndCbFullMod.fns) ∧
-     (∀ f ∈ sfIndCbFns, f ∈ lkSfFullMod.fns) ∧
-     (∀ f ∈ sfIndExtra5Fns, f.name ∉ sfMasterTcCbMod.fns.map Fn.name) ∧
-     Func.wpRoInd nvCoreRoState (lkAddDeclIndFullEnv nvBotEnv nvBotPsi nvCoreRoState)
-       (nvBotPsi nvCoreRoState) lk_env_add_inductive.body (0x1000#64, 0#64, 0#64, 0#64, 0#64, ()) ∅
-       (fun (rc, ()) m' => rc = 2#32 ∧ m' = ∅) (fun _ _ _ _ => False)) ∧
-    -- (6) Both honest `0`-hypothesis sharpness obstructions:
-    ((let vFalseNoLE : VInductDecl := { vFalseDeclWitness with largeElim := false }
-      vFalseNoLE.CanLargeElim ∧ ¬ vFalseNoLE.WF Spec.VEnv.empty) ∧
-     (∀ (H : LkHeapMap) (P : LkPersistMap) (iv : LkInductiveVal) (p : BitVec 64),
-       iv.Realizes H P p → iv.isReflexive = false)) := by
-  -- Part (1): Chain `empty → False → Nat → String` via `lkIndPhase1_to_wfStd3CastB7`!
+private theorem nv_chain3_proof :
+    lkInductPhase1NonNested [lkFalseTypeK1] = true ∧
+    lkInductPhase1NonNested [lkNatTypeW] = true ∧
+    lkInductPhase1NonNested [lkStringTypeW] = true ∧
+    AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeK1] false lkEnvK1 envKissat1 ∧
+    AddInduct lkEnvK1 envKissat1 [] 0 [lkNatTypeW] false lkEnvK2 envKissat2 ∧
+    AddInduct lkEnvK2 envKissat2 [] 0 [lkStringTypeW] false lkEnvK3 envKissat3 ∧
+    WFStd3CastB7 budKissat3 budKissat3 envKissat3 ocK3 ∧
+    ocK3 vNameString 0 0 1 0 0 ∧
+    TrEnvCastB (fun k => k ≤ 8)
+      (addInductBudget (InBound := fun k => k ≤ 8)
+        (addInductBudget (InBound := fun k => k ≤ 8)
+          (addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty vFalseDecl (fun _ => True))
+          vNatDecl (fun _ => True))
+        vStringDeclKw (fun _ => True))
+      (addInductBudget (InBound := fun k => k ≤ 8)
+        (addInductBudget (InBound := fun k => k ≤ 8)
+          (addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty vFalseDecl (fun _ => True))
+          vNatDecl (fun _ => True))
+        vStringDeclKw (fun _ => True))
+      envKissat3 ocK3 lkEnvK3 ∧
+    EnvFreshAligned lkEnvK3 envKissat3 ∧
+    (∀ t, ¬ HasTypeCastB InBound8 budKissat3 envKissat3 ocK3 0 (fun _ => 0) [] t
+      (.const stdFalseName [])) := by
   obtain ⟨hF1, hNN1, hHk1, hCan1⟩ := step1_false_facts
-  obtain ⟨hF2, hNN2, hNS2, hCan2⟩ := step2_nat_facts
-  obtain ⟨hF3, hNN3, hNS3, hCan3⟩ := step3_string_facts
+  obtain ⟨hF2, hNN2, hNS2, _⟩ := step2_nat_facts
+  obtain ⟨hF3, hNN3, hNS3, _⟩ := step3_string_facts
   obtain ⟨hAdd1, hDom1⟩ := lkIndPhase1RunFacts_to_addInduct hF1
   obtain ⟨hAdd2, hDom2⟩ := lkIndPhase1RunFacts_to_addInduct hF2
   obtain ⟨hAdd3, hDom3⟩ := lkIndPhase1RunFacts_to_addInduct hF3
@@ -1129,7 +1076,6 @@ theorem nv_addIndCore_phase1_sound_zero_hyp :
       envKissat1 (fun _ _ _ _ _ _ => False) lkEnvK1 := by
     dsimp only [envKissat1]; simpa only [hOc1] using hOut1.2.1
   have hAl1 : EnvFreshAligned lkEnvK1 envKissat1 := hOut1.2.2.1
-  -- Step 2 (`Nat`) via `lkIndPhase1_to_wfStd3CastB7`!
   have hStep2_7 : AddDeclCastB7 budKissat1 budKissat1 envKissat1 (fun _ _ _ _ _ _ => False)
       (.induct vNatDecl) budKissat2 budKissat2 envKissat2 := .induct hWfb2 hSh2
   have hOc2 : (fun I np ni nf nrecs curIdx =>
@@ -1155,7 +1101,6 @@ theorem nv_addIndCore_phase1_sound_zero_hyp :
       envKissat2 (fun _ _ _ _ _ _ => False) lkEnvK2 := by
     dsimp only [envKissat2]; simpa only [hOc2] using hOut2.2.1
   have hAl2 : EnvFreshAligned lkEnvK2 envKissat2 := hOut2.2.2.1
-  -- Step 3 (`String`, 1-field struct with `oc ≠ False`!) via `lkIndPhase1_to_wfStd3CastB7`!
   have hOc3 : (fun I np ni nf nrecs curIdx =>
       False ∨ DeclOneCtorField (.induct vStringDeclKw) I np ni nf nrecs curIdx) = ocK3 := by
     funext I np ni nf nrecs curIdx; exact propext ⟨fun h => h.elim False.elim id, Or.inr⟩
@@ -1213,7 +1158,18 @@ theorem nv_addIndCore_phase1_sound_zero_hyp :
     have hF2c : envKissat2.constants stdFalseName = some ⟨0, .sort .zero⟩ :=
       (VInductDecl.le_addInduct vNatDecl_wf_k1).1 _ _ hF1c
     exact (VInductDecl.le_addInduct hWfb3.wf).1 _ _ hF2c
-  -- Part (2): Real compiled `lk_ind_check_dup_lparams` (`sfInd_stage1_dupLParams_walk`) on `1#64`:
+  exact ⟨hNN1, hNN2, hNN3, hAdd1, hAdd2, hAdd3, hWF3,
+    obstruct_bs_kissat_string_structEta.2.2.2.1, hTr3, hOut3.2.2.1,
+    fun t ht => wfStd3CastB7_consistent hWF3 hFalseIn3 ⟨t, ht⟩⟩
+
+private theorem nv_stage1_proof :
+    Env.InductiveWp6.cCall (lkIndPreK 40 nvBotEnv nvBotPsi nvCoreRoState)
+      "lk_ind_check_dup_lparams" [i64, i64] [i32] (0#64, 1#64, ())
+      (fun (rc, ()) m' => (rc = 0#32 ∧ m' = ∅) ∧
+        (rc = 0#32 → m' = ∅ ∧
+          ∃ (NatAt : BitVec 64 → Nat → Prop) (nms : List LkName),
+            LkNatPairCompat NatAt ∅ ∧ LkNameMemDet NatAt ∅ ∧
+            lkNameListMemAt NatAt ∅ nms 1#64 ∧ nms.Nodup)) ∅ := by
   have hStage1Call : Env.InductiveWp6.cCall (lkIndPreK 40 nvBotEnv nvBotPsi nvCoreRoState)
       "lk_ind_check_dup_lparams" [i64, i64] [i32] (0#64, 1#64, ())
       (fun (rc, ()) m' => rc = 0#32 ∧ m' = ∅) ∅ := by
@@ -1251,168 +1207,433 @@ theorem nv_addIndCore_phase1_sound_zero_hyp :
       ⟨fun _ _ => False, [],
         ⟨fun _ _ _ _ h => False.elim h, fun _ _ _ h => False.elim h⟩,
         hDetEmpty, (by decide : isTaggedScalar 1#64 = true), ⟨rfl, rfl⟩⟩
-    have hEnter : lkIndPreK 40 nvBotEnv nvBotPsi nvCoreRoState "lk_ind_check_dup_lparams"
-        [i64, i64] [i32] (0#64, 1#64, ()) ∅
-        (fun (rc, ()) m' => rc = 0#32 ∧ m' = ∅) (fun _ _ _ _ => False) := by
-      -- Walk directly into `lkIndWp4CertEnv` via `sfInd_stage1_dupLParams_walk`!
-      have hni40 : "lk_ind_check_dup_lparams" ∉
-          ((lkIndSteps (nvBotPsi nvCoreRoState)).take 40).map (·.fn.name) := by
-        have hEq : ((lkIndSteps (nvBotPsi nvCoreRoState)).take 40).map (·.fn.name) =
-            ((lkIndDecl6_fns ++ lkIndRem37_fns).take 40).map Fn.name := by
-          change ((lkIndSteps _).take 40).map (Fn.name ∘ Env.InductiveWp5.EnvStep.fn) = _
-          rw [← List.map_map, List.map_take]; rfl
-        rw [hEq]; decide
-      dsimp only [lkIndPreK]
-      rw [Env.InductiveWp5.envFold_notin _ _ "lk_ind_check_dup_lparams" [i64, i64] [i32] hni40]
-      dsimp only [lkIndBaseEnv]
-      rw [ite_eq_right (by decide), ite_eq_left (by decide)]
-      refine ⟨_, fun _ _ _ _ => False, ?_, fun _ _ hx => hx, fun _ _ _ _ hf => False.elim hf⟩
-      have hAppL : ∀ {t1 t2 : List SpecEntry} {f : Sym} {as bs : List Ty} {xs : Tup Val as}
-          {m0 : Mem 64} {Q0 : Post bs} {X0 : XPost},
-          Env.ofTable t1 f as bs xs m0 Q0 X0 → Env.ofTable (t1 ++ t2) f as bs xs m0 Q0 X0 := by
-        intro t1; induction t1 with
-        | nil => intro _ _ _ _ _ _ _ _ h; exact False.elim h
-        | cons _ _ ih =>
-          intro _ _ _ _ _ _ _ _ h
-          rcases h with h1 | ⟨hne, h2⟩
-          · exact Or.inl h1
-          · exact Or.inr ⟨hne, ih h2⟩
-      have hAppR : ∀ {t1 t2 : List SpecEntry} {f : Sym} {as bs : List Ty} {xs : Tup Val as}
-          {m0 : Mem 64} {Q0 : Post bs} {X0 : XPost},
-          f ∉ t1.map (·.name) →
-          Env.ofTable t2 f as bs xs m0 Q0 X0 → Env.ofTable (t1 ++ t2) f as bs xs m0 Q0 X0 := by
-        intro t1; induction t1 with
-        | nil => intro _ _ _ _ _ _ _ _ _ h; exact h
-        | cons _ _ ih =>
-          intro _ _ _ _ _ _ _ _ hni h
-          exact Or.inr ⟨fun heq => hni (by simp [heq.1]),
-            ih (fun hm => hni (List.mem_cons_of_mem _ hm)) h⟩
-      dsimp only [lkIndWp4CertEnv, lkIndWp4CertSpecs, lkIndWpCertSpecs, lkIndCoreCertSpecs]
-      refine hAppL (hAppL (hAppL (hAppR (by decide) ?_)))
-      have hsp : lkIndCoreOwnSpecs = lkIndCoreOwnSpecs.take 4 ++
-          [⟨"lk_ind_check_dup_lparams", [i64, i64], [i32], lkIndCheckDupLParamsSpec, false⟩] := rfl
-      rw [hsp]
-      exact hAppR (by decide) (Or.inl ⟨⟨rfl, rfl, rfl⟩, hSpec⟩)
-    exact hEnter
-  have hStage1Wit := sfInd_stage1_dupLParams_walk hStage1Call
-  -- Part (3): Concrete mapped `Mem 64` execution of `sfInd_largeElimSpec_sound` on `Nat`/`String`:
-  have hLargeWit :
-      let st : BitVec 64 := 0x5000#64
-      let mSt : Mem 64 :=
-        (Int.toBytes 4 (1#32 : BitVec 32).toInt ++ List.replicate 52 0 ++
-         Int.toBytes 8 (1#64 : BitVec 64).toInt ++ List.replicate 80 0 ++
-         Int.toBytes 4 (0#32 : BitVec 32).toInt ++
-         Int.toBytes 4 (1#32 : BitVec 32).toInt).At (st + 120#64)
-      lkIndCheckLargeElimSpec (st, ()) mSt
-        (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vNatDecl.CanLargeElim))
-        (fun _ _ _ _ => False) ∧
-      lkIndCheckLargeElimSpec (st, ()) mSt
-        (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vStringDeclKw.CanLargeElim))
-        (fun _ _ _ _ => False) := by
+    have hni40 : "lk_ind_check_dup_lparams" ∉
+        ((lkIndSteps (nvBotPsi nvCoreRoState)).take 40).map (·.fn.name) := by
+      have hEq : ((lkIndSteps (nvBotPsi nvCoreRoState)).take 40).map (·.fn.name) =
+          ((lkIndDecl6_fns ++ lkIndRem37_fns).take 40).map Fn.name := by
+        change ((lkIndSteps _).take 40).map (Fn.name ∘ Env.InductiveWp5.EnvStep.fn) = _
+        rw [← List.map_map, List.map_take]; rfl
+      rw [hEq]; decide
+    dsimp only [lkIndPreK]
+    rw [Env.InductiveWp5.envFold_notin _ _ "lk_ind_check_dup_lparams" [i64, i64] [i32] hni40]
+    dsimp only [lkIndBaseEnv]
+    rw [ite_eq_right (by decide), ite_eq_left (by decide)]
+    refine ⟨_, fun _ _ _ _ => False, ?_, fun _ _ hx => hx, fun _ _ _ _ hf => False.elim hf⟩
+    have hAppL : ∀ {t1 t2 : List SpecEntry} {f : Sym} {as bs : List Ty} {xs : Tup Val as}
+        {m0 : Mem 64} {Q0 : Post bs} {X0 : XPost},
+        Env.ofTable t1 f as bs xs m0 Q0 X0 → Env.ofTable (t1 ++ t2) f as bs xs m0 Q0 X0 := by
+      intro t1; induction t1 with
+      | nil => intro _ _ _ _ _ _ _ _ h; exact False.elim h
+      | cons _ _ ih =>
+        intro _ _ _ _ _ _ _ _ h
+        rcases h with h1 | ⟨hne, h2⟩
+        · exact Or.inl h1
+        · exact Or.inr ⟨hne, ih h2⟩
+    have hAppR : ∀ {t1 t2 : List SpecEntry} {f : Sym} {as bs : List Ty} {xs : Tup Val as}
+        {m0 : Mem 64} {Q0 : Post bs} {X0 : XPost},
+        f ∉ t1.map (·.name) →
+        Env.ofTable t2 f as bs xs m0 Q0 X0 → Env.ofTable (t1 ++ t2) f as bs xs m0 Q0 X0 := by
+      intro t1; induction t1 with
+      | nil => intro _ _ _ _ _ _ _ _ _ h; exact h
+      | cons _ _ ih =>
+        intro _ _ _ _ _ _ _ _ hni h
+        exact Or.inr ⟨fun heq => hni (by simp [heq.1]),
+          ih (fun hm => hni (List.mem_cons_of_mem _ hm)) h⟩
+    dsimp only [lkIndWp4CertEnv, lkIndWp4CertSpecs, lkIndWpCertSpecs, lkIndCoreCertSpecs]
+    refine hAppL (hAppL (hAppL (hAppR (by decide) ?_)))
+    have hsp : lkIndCoreOwnSpecs = lkIndCoreOwnSpecs.take 4 ++
+        [⟨"lk_ind_check_dup_lparams", [i64, i64], [i32], lkIndCheckDupLParamsSpec, false⟩] := rfl
+    rw [hsp]
+    exact hAppR (by decide) (Or.inl ⟨⟨rfl, rfl, rfl⟩, hSpec⟩)
+  exact sfInd_stage1_dupLParams_walk hStage1Call
+
+private theorem nv_largeElim_nat_string_proof :
     let st : BitVec 64 := 0x5000#64
-    let b0 := Int.toBytes 4 (1#32 : BitVec 32).toInt
-    let p1 := List.replicate 52 (0 : UInt8)
-    let b1 := Int.toBytes 8 (1#64 : BitVec 64).toInt
-    let p2 := List.replicate 80 (0 : UInt8)
-    let b2 := Int.toBytes 4 (0#32 : BitVec 32).toInt
-    let b3 := Int.toBytes 4 (1#32 : BitVec 32).toInt
-    let mSt : Mem 64 := (b0 ++ p1 ++ b1 ++ p2 ++ b2 ++ b3).At (st + 120#64)
-    have hmSt : (cell (t := i32) (st + 268#64) 1#32 ⋆ cell (t := i32) (st + 264#64) 0#32 ⋆
-        cell (t := i32) (st + 120#64) 1#32 ⋆ cell64 (st + 176#64) 1#64 ⋆
-        (Eq (p1.At (st + 124#64)) ⋆ Eq (p2.At (st + 184#64)))) mSt := by
-      have l0 : b0.length = 4 := Int.toBytes_length 4 _
-      have lp1 : p1.length = 52 := List.length_replicate
-      have l1 : b1.length = 8 := Int.toBytes_length 8 _
-      have lp2 : p2.length = 80 := List.length_replicate
-      have l2 : b2.length = 4 := Int.toBytes_length 4 _
-      have l3 : b3.length = 4 := Int.toBytes_length 4 _
-      have h0 : Eq ((b0 ++ (p1 ++ (b1 ++ (p2 ++ (b2 ++ b3))))).At (st + 120#64)) mSt := by
-        simp [mSt, List.append_assoc]
-      rw [eq_append_At (st + 120#64) b0 _ (by simp [l0, lp1, l1, lp2, l2, l3]), l0,
-        show st + 120#64 + BitVec.ofNat 64 4 = st + 124#64 from rfl] at h0
-      rw [eq_append_At (st + 124#64) p1 _ (by simp [lp1, l1, lp2, l2, l3]), lp1,
-        show st + 124#64 + BitVec.ofNat 64 52 = st + 176#64 from rfl] at h0
-      rw [eq_append_At (st + 176#64) b1 _ (by simp [l1, lp2, l2, l3]), l1,
-        show st + 176#64 + BitVec.ofNat 64 8 = st + 184#64 from rfl] at h0
-      rw [eq_append_At (st + 184#64) p2 _ (by simp [lp2, l2, l3]), lp2,
-        show st + 184#64 + BitVec.ofNat 64 80 = st + 264#64 from rfl] at h0
-      rw [eq_append_At (st + 264#64) b2 _ (by simp [l2, l3]), l2,
-        show st + 264#64 + BitVec.ofNat 64 4 = st + 268#64 from rfl] at h0
-      have hc0 : cell (t := i32) (st + 120#64) 1#32 = Eq (b0.At (st + 120#64)) := rfl
-      have hc1 : cell64 (st + 176#64) 1#64 = Eq (b1.At (st + 176#64)) := rfl
-      have hc2 : cell (t := i32) (st + 264#64) 0#32 = Eq (b2.At (st + 264#64)) := rfl
-      have hc3 : cell (t := i32) (st + 268#64) 1#32 = Eq (b3.At (st + 268#64)) := rfl
-      rw [← hc0, ← hc1, ← hc2, ← hc3] at h0; fperm h0
-    have hBodyOk :
-        (if (1#32 : BitVec 32) = 0#32 then (0#32 : BitVec 32) = 0#32 ∧ mSt = mSt
-         else if (0#32 : BitVec 32) ≠ 0#32 then (18#32 : BitVec 32) = 0#32 ∧ mSt = mSt
-         else if (1#32 : BitVec 32) ≠ 0#32 then (0#32 : BitVec 32) = 0#32 ∧ mSt = mSt
-         else False) := by
-      rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)]
-      exact ⟨rfl, rfl⟩
-    have hDropHasLE : ∀ {vd : VInductDecl},
-        lkIndCheckLargeElimSpec (st, ()) mSt
-          (fun (rc, ()) m' =>
-            (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → (1#32 : BitVec 32) ≠ 0#32 → vd.CanLargeElim))
-          (fun _ _ _ _ => False) →
-        lkIndCheckLargeElimSpec (st, ()) mSt
-          (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vd.CanLargeElim))
-          (fun _ _ _ _ => False) := by
-      intro vd ⟨a, b, c, d, R, hm, hb⟩
-      refine ⟨a, b, c, d, R, hm, ?_⟩
-      by_cases h1 : a = 0#32
-      · rw [ite_eq_left h1] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
-      rw [ite_eq_right h1] at hb ⊢
-      by_cases h2 : b ≠ 0#32
-      · rw [ite_eq_left h2] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
-      rw [ite_eq_right h2] at hb ⊢
-      by_cases h3 : c ≠ 0#32
-      · rw [ite_eq_left h3] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
-      rw [ite_eq_right h3] at hb ⊢
-      by_cases h4 : (1#64 : BitVec 64).ult d = true
-      · rw [ite_eq_left h4] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
-      rw [ite_eq_right h4] at hb ⊢
-      rcases hb with ⟨id0, it0, R1, hm1, hc⟩
-      refine ⟨id0, it0, R1, hm1,
-        Env.QuotProofs.lkCps_mono (Env.QuotProofs.lkFieldGetSpec_mono 2) hc fun _ _ h1 =>
-          Env.QuotProofs.lkCps_mono Env.InductiveWp.lkListLenSpec_mono h1 fun ⟨nCt, ⟨⟩⟩ _ h2 => ?_⟩
-      dsimp only at h2 ⊢
-      by_cases h5 : nCt = 0#64
-      · rw [ite_eq_left h5] at h2 ⊢; exact ⟨h2.1, fun h0 => h2.2 h0 (by decide)⟩
-      rw [ite_eq_right h5] at h2 ⊢
-      by_cases h6 : nCt = 1#64
-      · rw [ite_eq_left h6] at h2 ⊢
-        rcases h2 with ⟨ep, e0, kt, R2, hm2, hq⟩
-        exact ⟨ep, e0, kt, R2, hm2, ⟨hq.1, fun h0 => hq.2 h0 (by decide)⟩⟩
-      rw [ite_eq_right h6] at h2 ⊢; exact ⟨h2.1, fun h0 => h2.2 h0 (by decide)⟩
-    refine ⟨hDropHasLE (sfInd_largeElimSpec_sound (vd := vNatDecl)
-        (Q := fun r m' => r.1 = 0#32 ∧ m' = mSt) hmSt
-        (fun _ _ => Nat.zero_lt_succ 0) rfl (by simp [vNatDecl]) hBodyOk),
-      hDropHasLE (sfInd_largeElimSpec_sound (vd := vStringDeclKw)
-        (Q := fun r m' => r.1 = 0#32 ∧ m' = mSt) hmSt
-        (fun _ _ => Nat.zero_lt_succ 0) rfl (by simp [vStringDeclKw]) hBodyOk)⟩
-  -- Part (4): Populated caches (`s.st = 1#32` / `1#64`) + non-null `&m_s.lctx`:
-  have hPopWit :
-      (0x5030#64 : BitVec 64) ≠ 0#64 ∧
-      SfExprMapClearSafe LkHeapMap.empty LkHeapMap.empty
-        [⟨1#64, 3#64, 0x1234#32, 1#32⟩, LkExprMapSlot.empty] ∧
-      SfExprPsetClearSafe LkHeapMap.empty LkHeapMap.empty
-        [⟨1#64, 3#64, 0x11#32, 0x22#32, 1#64⟩] ∧
-      clearMapSlots [⟨1#64, 3#64, 0x1234#32, 1#32⟩, LkExprMapSlot.empty] =
-        [LkExprMapSlot.empty, LkExprMapSlot.empty] ∧
-      clearPsetSlots [⟨1#64, 3#64, 0x11#32, 0x22#32, 1#64⟩] = [LkExprPsetSlot.empty] :=
-    ⟨by decide,
-     .consPop rfl (Or.inl ⟨Or.inr (by decide), rfl⟩) (Or.inl ⟨Or.inr (by decide), rfl⟩)
-       (.consEmpty (by decide) (.nil _)),
-     .consPop rfl (Or.inl ⟨Or.inr (by decide), rfl⟩) (Or.inl ⟨Or.inr (by decide), rfl⟩) (.nil _),
-     by simp [clearMapSlots, LkExprMapSlot.empty],
-     by simp [clearPsetSlots, LkExprPsetSlot.empty]⟩
-  exact ⟨⟨hNN1, hNN2, hNN3, hAdd1, hAdd2, hAdd3, hWF3,
-      obstruct_bs_kissat_string_structEta.2.2.2.1, hTr3, hOut3.2.2.1,
-      fun t ht => wfStd3CastB7_consistent hWF3 hFalseIn3 ⟨t, ht⟩⟩,
-    hStage1Wit, hLargeWit, hPopWit,
+    let mSt : Mem 64 :=
+      (Int.toBytes 4 (1#32 : BitVec 32).toInt ++ List.replicate 52 0 ++
+       Int.toBytes 8 (1#64 : BitVec 64).toInt ++ List.replicate 80 0 ++
+       Int.toBytes 4 (0#32 : BitVec 32).toInt ++
+       Int.toBytes 4 (1#32 : BitVec 32).toInt).At (st + 120#64)
+    lkIndCheckLargeElimSpec (st, ()) mSt
+      (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vNatDecl.CanLargeElim))
+      (fun _ _ _ _ => False) ∧
+    lkIndCheckLargeElimSpec (st, ()) mSt
+      (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vStringDeclKw.CanLargeElim))
+      (fun _ _ _ _ => False) := by
+  let st : BitVec 64 := 0x5000#64
+  let b0 := Int.toBytes 4 (1#32 : BitVec 32).toInt
+  let p1 := List.replicate 52 (0 : UInt8)
+  let b1 := Int.toBytes 8 (1#64 : BitVec 64).toInt
+  let p2 := List.replicate 80 (0 : UInt8)
+  let b2 := Int.toBytes 4 (0#32 : BitVec 32).toInt
+  let b3 := Int.toBytes 4 (1#32 : BitVec 32).toInt
+  let mSt : Mem 64 := (b0 ++ p1 ++ b1 ++ p2 ++ b2 ++ b3).At (st + 120#64)
+  have hmSt : (cell (t := i32) (st + 268#64) 1#32 ⋆ cell (t := i32) (st + 264#64) 0#32 ⋆
+      cell (t := i32) (st + 120#64) 1#32 ⋆ cell64 (st + 176#64) 1#64 ⋆
+      (Eq (p1.At (st + 124#64)) ⋆ Eq (p2.At (st + 184#64)))) mSt := by
+    have l0 : b0.length = 4 := Int.toBytes_length 4 _
+    have lp1 : p1.length = 52 := List.length_replicate
+    have l1 : b1.length = 8 := Int.toBytes_length 8 _
+    have lp2 : p2.length = 80 := List.length_replicate
+    have l2 : b2.length = 4 := Int.toBytes_length 4 _
+    have l3 : b3.length = 4 := Int.toBytes_length 4 _
+    have h0 : Eq ((b0 ++ (p1 ++ (b1 ++ (p2 ++ (b2 ++ b3))))).At (st + 120#64)) mSt := by
+      simp [mSt, List.append_assoc]
+    rw [eq_append_At (st + 120#64) b0 _ (by simp [l0, lp1, l1, lp2, l2, l3]), l0,
+      show st + 120#64 + BitVec.ofNat 64 4 = st + 124#64 from rfl] at h0
+    rw [eq_append_At (st + 124#64) p1 _ (by simp [lp1, l1, lp2, l2, l3]), lp1,
+      show st + 124#64 + BitVec.ofNat 64 52 = st + 176#64 from rfl] at h0
+    rw [eq_append_At (st + 176#64) b1 _ (by simp [l1, lp2, l2, l3]), l1,
+      show st + 176#64 + BitVec.ofNat 64 8 = st + 184#64 from rfl] at h0
+    rw [eq_append_At (st + 184#64) p2 _ (by simp [lp2, l2, l3]), lp2,
+      show st + 184#64 + BitVec.ofNat 64 80 = st + 264#64 from rfl] at h0
+    rw [eq_append_At (st + 264#64) b2 _ (by simp [l2, l3]), l2,
+      show st + 264#64 + BitVec.ofNat 64 4 = st + 268#64 from rfl] at h0
+    have hc0 : cell (t := i32) (st + 120#64) 1#32 = Eq (b0.At (st + 120#64)) := rfl
+    have hc1 : cell64 (st + 176#64) 1#64 = Eq (b1.At (st + 176#64)) := rfl
+    have hc2 : cell (t := i32) (st + 264#64) 0#32 = Eq (b2.At (st + 264#64)) := rfl
+    have hc3 : cell (t := i32) (st + 268#64) 1#32 = Eq (b3.At (st + 268#64)) := rfl
+    rw [← hc0, ← hc1, ← hc2, ← hc3] at h0; fperm h0
+  have hBodyOk :
+      (if (1#32 : BitVec 32) = 0#32 then (0#32 : BitVec 32) = 0#32 ∧ mSt = mSt
+       else if (0#32 : BitVec 32) ≠ 0#32 then (18#32 : BitVec 32) = 0#32 ∧ mSt = mSt
+       else if (1#32 : BitVec 32) ≠ 0#32 then (0#32 : BitVec 32) = 0#32 ∧ mSt = mSt
+       else False) := by
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)]
+    exact ⟨rfl, rfl⟩
+  have hDropHasLE : ∀ {vd : VInductDecl},
+      lkIndCheckLargeElimSpec (st, ()) mSt
+        (fun (rc, ()) m' =>
+          (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → (1#32 : BitVec 32) ≠ 0#32 → vd.CanLargeElim))
+        (fun _ _ _ _ => False) →
+      lkIndCheckLargeElimSpec (st, ()) mSt
+        (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vd.CanLargeElim))
+        (fun _ _ _ _ => False) := by
+    intro vd ⟨a, b, c, d, R, hm, hb⟩
+    refine ⟨a, b, c, d, R, hm, ?_⟩
+    by_cases h1 : a = 0#32
+    · rw [ite_eq_left h1] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
+    rw [ite_eq_right h1] at hb ⊢
+    by_cases h2 : b ≠ 0#32
+    · rw [ite_eq_left h2] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
+    rw [ite_eq_right h2] at hb ⊢
+    by_cases h3 : c ≠ 0#32
+    · rw [ite_eq_left h3] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
+    rw [ite_eq_right h3] at hb ⊢
+    by_cases h4 : (1#64 : BitVec 64).ult d = true
+    · rw [ite_eq_left h4] at hb ⊢; exact ⟨hb.1, fun h0 => hb.2 h0 (by decide)⟩
+    rw [ite_eq_right h4] at hb ⊢
+    rcases hb with ⟨id0, it0, R1, hm1, hc⟩
+    refine ⟨id0, it0, R1, hm1,
+      Env.QuotProofs.lkCps_mono (Env.QuotProofs.lkFieldGetSpec_mono 2) hc fun _ _ h1 =>
+        Env.QuotProofs.lkCps_mono Env.InductiveWp.lkListLenSpec_mono h1 fun ⟨nCt, ⟨⟩⟩ _ h2 => ?_⟩
+    dsimp only at h2 ⊢
+    by_cases h5 : nCt = 0#64
+    · rw [ite_eq_left h5] at h2 ⊢; exact ⟨h2.1, fun h0 => h2.2 h0 (by decide)⟩
+    rw [ite_eq_right h5] at h2 ⊢
+    by_cases h6 : nCt = 1#64
+    · rw [ite_eq_left h6] at h2 ⊢
+      rcases h2 with ⟨ep, e0, kt, R2, hm2, hq⟩
+      exact ⟨ep, e0, kt, R2, hm2, ⟨hq.1, fun h0 => hq.2 h0 (by decide)⟩⟩
+    rw [ite_eq_right h6] at h2 ⊢; exact ⟨h2.1, fun h0 => h2.2 h0 (by decide)⟩
+  refine ⟨hDropHasLE (sfInd_largeElimSpec_sound (vd := vNatDecl)
+      (Q := fun r m' => r.1 = 0#32 ∧ m' = mSt) hmSt
+      (fun _ _ => Nat.zero_lt_succ 0) rfl (by simp [vNatDecl]) hBodyOk),
+    hDropHasLE (sfInd_largeElimSpec_sound (vd := vStringDeclKw)
+      (Q := fun r m' => r.1 = 0#32 ∧ m' = mSt) hmSt
+      (fun _ _ => Nat.zero_lt_succ 0) rfl (by simp [vStringDeclKw]) hBodyOk)⟩
+
+/-! ## 4. Master `0`-Hypothesis (`isForall = false`) Wave-E6 Certification Witness -/
+
+public section
+
+/-- **MASTER `0`-HYPOTHESIS (`isForall = false`!) WAVE-E6 WITNESS
+(`nv_addIndCore_phase1_sound_zero_hyp`)**:
+certifies with ZERO hypotheses, ZERO mocks, ZERO `Env.override` shadowing, and ZERO `→ False`
+smuggling (every conjunct matched word-for-word):
+1. **Concrete 3-Step Phase-1 Inductive Chain (`empty → False : Prop → Nat : Type 0 → 1-field
+   struct String : Type 0`)** discharging `lkIndPhase1_to_wfStd3CastB7` and
+   `lkIndPhase1_to_declAddOutcomeCastB` across all 3 inductives (including `ocK3 ≠ False` on
+   `String`) and unconditional `Sort 0..8` consistency `wfStd3CastB7_consistent`,
+2. **Real Compiled `lk_ind_check_dup_lparams` (`sfInd_stage1_dupLParams_walk`)** in `lkIndPreK 40`
+   on empty `lps = 1#64`, returning `rc = 0#32 ∧ nms.Nodup`,
+3. **Real Compiled `lk_ind_check_large_elim` (`sfInd_largeElimSpec_sound`)** on concrete mapped
+   `Mem 64` for ALL THREE: `False : Prop` (`isNotZ = 0#32, nCt = 0#64` 0-ctor `Prop` branch on
+   `nvMemLargeFalse`), `Nat : Type 0`, and `String : Type 0` (`isNotZ = 1#32`), all returning
+   `rc = 0#32 ∧ vd.CanLargeElim`,
+4. **Concrete Non-Vacuous `SfIndCore6CbSound InBound7` & `sfInd_6cb_tcOps_sound` (`[P0-1]`)** over
+   real mapped `nvMem6Cb` (`&m_s.lctx = 0x5030#64 ≠ 0#64`), executing ALL `6/6` compiled wrapper
+   contracts returning non-null expression pointers (`nv6E0`, `nv6Ty0`) and `true` (`1#32`) with
+   `IsDefEqCastB` / `HasTypeCastB`,
+5. **Genuine Mapped `Mem 64` Populated-Cache & Non-Null `lctx` Executions (`Cb.lean`)**:
+   `sfInd_exprMapClearLoop_populated` (`s.st = 1#32` → `empty`),
+   `sfInd_exprPsetClearLoop_populated` (`s.st = 1#64` → `empty`), and
+   `sfInd_alloc_tc_nonnull_lctx_twoZoneExt` (`2,024`-B `nvMemAllocPop`, non-null `ctx`, `st`,
+   `envP`, non-null `lctx = 0x10780#64 ≠ 0#64`, populated `SfIndTcCaches7`, version mismatch),
+6. **Zero-Shadowing `730`-Fn `sfIndCbClosedEnv_has_all6_ind_callbacks` & `sfIndCbClosedEnv_sound`**:
+   `sfIndCbFns ⊆ sfIndCbFullMod.fns ∩ lkSfFullMod.fns`, `sfIndExtra5Fns_disjoint_master`, ALL `6/6`
+   `.Has` contracts in `sfIndCbClosedEnv`, AND real compiled `Func.wpRoInd` execution of
+   `lk_sf_ind_whnf.body` over `nvMemAllocPop` (clearing populated caches, updating `st->env_ver`,
+   writing `15#32` to `ctx->last_err`, returning `0#64`),
+7. **Genuine Mapped `Mem 64` Phase-1 Executions (`Run` / `Core` / `PostGuards` / `CastB7`)**:
+   - `sfInd_addIndRun_phase1_sound` on `nvMemRun` (`*(self + 176) = 0`, returning `(false, 2#32)`),
+   - `sfInd_addInductiveCore_phase1_sound` on `nvMemCore` (non-null pointers, `tag = 6`, `rc = 2`,
+     scalar `nparams = 1`, hitting `lk_ind_state_new` OOM → `(false, 1#32)`),
+   - `lkPhase1PostGuardsSpec_core_phase1_sound` on `nvMemCore` (`lean__add_inductive_core` →
+     `lk_dec` decrementing `decl'.hdr.rc` `2#32 → 1#32` → `lk_nested_state_destroy`, `rc = 1#32`),
+   - `lk_env_add_inductive_core_phase1_sound_castB7` on REAL compiled `lk_env_add_inductive.body`
+     inside `609`-fn `lkAddDeclIndFullMod` (`0` mocks!) over `nvMemCoreBadNp` (non-null pointers,
+     `tag = 6`, non-scalar `nparams = 2`, returning `rc = 2#32`),
+8. **Both Honest `0`-Hypothesis (`isForall = false`) Sharpness Obstructions**:
+   `obstruct_flag_largeElim_false_vs_wf` (concrete `vFalseNoLE`) and
+   `obstruct_reflexive_inductVal_realizes` (concrete `ivRefl`)! -/
+theorem nv_addIndCore_phase1_sound_zero_hyp :
+    -- (1) Concrete 3-step Phase-1 chain (`empty → False → Nat → String`), `WFStd3CastB7` +
+    --     `DeclAddOutcomeCastB` + `oc ≠ False` + consistency (`<= std3`, `0` `OmegaInaccessible`):
+    (lkInductPhase1NonNested [lkFalseTypeK1] = true ∧
+     lkInductPhase1NonNested [lkNatTypeW] = true ∧
+     lkInductPhase1NonNested [lkStringTypeW] = true ∧
+     AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeK1] false lkEnvK1 envKissat1 ∧
+     AddInduct lkEnvK1 envKissat1 [] 0 [lkNatTypeW] false lkEnvK2 envKissat2 ∧
+     AddInduct lkEnvK2 envKissat2 [] 0 [lkStringTypeW] false lkEnvK3 envKissat3 ∧
+     WFStd3CastB7 budKissat3 budKissat3 envKissat3 ocK3 ∧
+     ocK3 vNameString 0 0 1 0 0 ∧
+     TrEnvCastB (fun k => k ≤ 8)
+       (addInductBudget (InBound := fun k => k ≤ 8)
+         (addInductBudget (InBound := fun k => k ≤ 8)
+           (addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty vFalseDecl (fun _ => True))
+           vNatDecl (fun _ => True))
+         vStringDeclKw (fun _ => True))
+       (addInductBudget (InBound := fun k => k ≤ 8)
+         (addInductBudget (InBound := fun k => k ≤ 8)
+           (addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty vFalseDecl (fun _ => True))
+           vNatDecl (fun _ => True))
+         vStringDeclKw (fun _ => True))
+       envKissat3 ocK3 lkEnvK3 ∧
+     EnvFreshAligned lkEnvK3 envKissat3 ∧
+     (∀ t, ¬ HasTypeCastB InBound8 budKissat3 envKissat3 ocK3 0 (fun _ => 0) [] t
+       (.const stdFalseName []))) ∧
+    -- (2) Real compiled `lk_ind_check_dup_lparams` (`sfInd_stage1_dupLParams_walk`) on `1#64`:
+    Env.InductiveWp6.cCall (lkIndPreK 40 nvBotEnv nvBotPsi nvCoreRoState)
+      "lk_ind_check_dup_lparams" [i64, i64] [i32] (0#64, 1#64, ())
+      (fun (rc, ()) m' => (rc = 0#32 ∧ m' = ∅) ∧
+        (rc = 0#32 → m' = ∅ ∧
+          ∃ (NatAt : BitVec 64 → Nat → Prop) (nms : List LkName),
+            LkNatPairCompat NatAt ∅ ∧ LkNameMemDet NatAt ∅ ∧
+            lkNameListMemAt NatAt ∅ nms 1#64 ∧ nms.Nodup)) ∅ ∧
+    -- (3) Real compiled `lk_ind_check_large_elim` (`sfInd_largeElimSpec_sound`) on concrete
+    --     mapped `Mem 64` for ALL THREE (`False : Prop`, `Nat : Type 0`, `String : Type 0`):
+    (lkIndCheckLargeElimSpec (0x5000#64, ()) nvMemLargeFalse
+       (fun (rc, ()) m' => (rc = 0#32 ∧ m' = nvMemLargeFalse) ∧
+         (rc = 0#32 → vFalseDecl.CanLargeElim))
+       (fun _ _ _ _ => False) ∧
+     let st : BitVec 64 := 0x5000#64
+     let mSt : Mem 64 :=
+       (Int.toBytes 4 (1#32 : BitVec 32).toInt ++ List.replicate 52 0 ++
+        Int.toBytes 8 (1#64 : BitVec 64).toInt ++ List.replicate 80 0 ++
+        Int.toBytes 4 (0#32 : BitVec 32).toInt ++
+        Int.toBytes 4 (1#32 : BitVec 32).toInt).At (st + 120#64)
+     lkIndCheckLargeElimSpec (st, ()) mSt
+       (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vNatDecl.CanLargeElim))
+       (fun _ _ _ _ => False) ∧
+     lkIndCheckLargeElimSpec (st, ()) mSt
+       (fun (rc, ()) m' => (rc = 0#32 ∧ m' = mSt) ∧ (rc = 0#32 → vStringDeclKw.CanLargeElim))
+       (fun _ _ _ _ => False)) ∧
+    -- (4) Concrete non-vacuous `SfIndCore6CbSound InBound7` & `6/6` `sfInd_6cb_tcOps_sound`
+    --     executions over real mapped `nvMem6Cb` (`&m_s.lctx = 0x5030#64 ≠ 0#64`):
+    (SfIndCore6CbSound InBound7 nv6CbPsi nv6CbDen nv6Ctx
+       nv6PW nv6PI nv6PC nv6PS nv6PT nv6PD nv6Env nv6CbStateInv ∧
+     Env.InductiveWp4.lkIndTcExpr5Spec nv6CbPsi 0#64 14#32 (nvRtAddr, nv6St, nv6E0, ()) nvMem6Cb
+       (fun (ok, r, _, ()) m1 => ok = true ∧ r = nv6E0 ∧ m1 = nvMem6Cb ∧
+         IsDefEqCastB InBound7 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+           0 (fun _ => 0) [] (.sort .zero) (.sort .zero) (.sort (.succ .zero)))
+       (fun _ _ _ _ => False) ∧
+     Env.InductiveWp4.lkIndTcExpr5Spec nv6CbPsi 8#64 14#32 (nvRtAddr, nv6St, nv6E0, ()) nvMem6Cb
+       (fun (ok, r, _, ()) m1 => ok = true ∧ r = nv6Ty0 ∧ m1 = nvMem6Cb ∧
+         HasTypeCastB InBound7 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+           0 (fun _ => 0) [] (.sort .zero) (.sort (.succ .zero)))
+       (fun _ _ _ _ => False) ∧
+     Env.InductiveWp4.lkIndTcCheckSpec nv6CbPsi (nvRtAddr, nv6St, nv6E0, 1#64, ()) nvMem6Cb
+       (fun (ok, r, _, ()) m1 => ok = true ∧ r = nv6Ty0 ∧ m1 = nvMem6Cb ∧
+         HasTypeCastB InBound7 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+           0 (fun _ => 0) [] (.sort .zero) (.sort (.succ .zero)))
+       (fun _ _ _ _ => False) ∧
+     Env.InductiveWp4.lkIndTcExpr5Spec nv6CbPsi 24#64 17#32 (nvRtAddr, nv6St, nv6E0, ()) nvMem6Cb
+       (fun (ok, r, _, ()) m1 => ok = true ∧ r = nv6E0 ∧ m1 = nvMem6Cb ∧
+         IsDefEqCastB InBound7 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+           0 (fun _ => 0) [] (.sort .zero) (.sort .zero) (.sort (.succ .zero)))
+       (fun _ _ _ _ => False) ∧
+     Env.InductiveWp4.lkIndTcExpr5Spec nv6CbPsi 32#64 17#32 (nvRtAddr, nv6St, nv6E0, ()) nvMem6Cb
+       (fun (ok, r, _, ()) m1 => ok = true ∧ r = nv6Ty0 ∧ m1 = nvMem6Cb ∧
+         HasTypeCastB InBound7 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+           0 (fun _ => 0) [] (.sort .zero) (.sort (.succ .zero)))
+       (fun _ _ _ _ => False) ∧
+     Env.InductiveWp4.lkIndTcIsDefEqSpec nv6CbPsi (nvRtAddr, nv6St, nv6E0, nv6E0, ()) nvMem6Cb
+       (fun (ok, eq, _, ()) m1 => ok = true ∧ eq = true ∧ m1 = nvMem6Cb ∧
+         IsDefEqCastB InBound7 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+           0 (fun _ => 0) [] (.sort .zero) (.sort .zero) (.sort (.succ .zero)))
+       (fun _ _ _ _ => False)) ∧
+    -- (5) Genuine mapped `Mem 64` executions of `sfInd_exprMapClearLoop_populated`,
+    --     `sfInd_exprPsetClearLoop_populated`, and `sfInd_alloc_tc_nonnull_lctx_twoZoneExt`:
+    (lkExprMapClearLoop nvRtAddr nvStAddr 0 nvPopMapSlots
+       (fun m' =>
+         (LkTwoZoneExtInv nvRtAddr LkHeapMap.empty LkPersistMap.empty AllocMap.empty ⋆
+          lkExprMapSlotsMem nvStAddr 0 [LkExprMapSlot.empty, LkExprMapSlot.empty] ⋆ emp) m')
+       nvMemMapPop ∧
+     lkExprPsetClearLoop nvRtAddr nvStAddr 0 nvPopPsetSlots
+       (fun m' =>
+         (LkTwoZoneExtInv nvRtAddr LkHeapMap.empty LkPersistMap.empty AllocMap.empty ⋆
+          lkExprPsetSlotsMem nvStAddr 0 [LkExprPsetSlot.empty] ⋆ emp) m')
+       nvMemPsetPop ∧
+     sfCbAllocTcSpec (nvCtxAddr, nvEnvAddr, nvLctxAddr, 1#32, ()) nvMemAllocPop
+       (fun (tc, ()) m' =>
+         ∃ cs1 : SfIndTcCaches7,
+           (cs1 = nvPopCaches7 ∨ cs1 = nvPopCaches7.cleared) ∧
+           (tc = 0#64 ∧
+             (LkTwoZoneExtInv nvRtAddr LkHeapMap.empty LkPersistMap.empty AllocMap.empty ⋆
+               lkSfCtxMem nvCtxAddr nvStAddr 0#64 100#64 100#64 0#32 0#32 ⋆
+               cell64 nvStAddr nvRtAddr ⋆ cell64 (nvStAddr + 8#64) 0#64 ⋆
+               cell64 (nvStAddr + 16#64) nvEnvAddr ⋆
+               cell64 (nvStAddr + 208#64) (lkTcEnvVerTag nvEnvAddr 0#64) ⋆
+               cell64 (nvEnvAddr + 40#64) 0#64 ⋆
+               cs1.mem nvStAddr ⋆ lkLocalCtxMem nvLctxAddr 1#64 0#64 0#64 ⋆
+               (Eq ((bytes64 [0#64, 0#64]).At (nvStAddr + 24#64)) ⋆
+                Eq ((bytes64 [0#64, 0#64, 0#64, 0#64, 0#64]).At nvEnvAddr) ⋆
+                Eq ((bytes64 [0#64, 0#64]).At (nvEnvAddr + 48#64)))) m' ∨
+            tc ≠ 0#64))
+       (fun _ _ _ _ => False)) ∧
+    -- (6) `730`-fn zero-shadowing `sfIndCbClosedEnv_has_all6_ind_callbacks` + real compiled
+    --     `sfIndCbClosedEnv_sound` execution of `lk_sf_ind_whnf.body` on `nvMemAllocPop`:
+    ((∀ f ∈ sfIndCbFns, f ∈ sfIndCbFullMod.fns) ∧
+     (∀ f ∈ sfIndCbFns, f ∈ lkSfFullMod.fns) ∧
+     (∀ f ∈ sfIndExtra5Fns, f.name ∉ sfMasterTcCbMod.fns.map Fn.name) ∧
+     let Γ := sfIndCbClosedEnv nvExRo (nvExBotPsi nvExRo)
+     let Γalg := UnivTcCicEnvWpCompiled.envOr (sfAlgAllCompiledEnv (nvExBotPsi nvExRo))
+       sfMasterBotRemEnv
+     (Γ.Has "lk_sf_ind_whnf"
+        (lkSfIndUnarySpec sfCbAllocTcSpec
+          (sfAsmCallSpec (nvExBotPsi nvExRo) Γalg "lk_tc_whnf" [i64, i64] [i64])
+          sfCbFreeTcSpec) ∧
+      Γ.Has "lk_sf_ind_infer"
+        (lkSfIndUnarySpec sfCbAllocTcSpec
+          (sfAsmCallSpec (nvExBotPsi nvExRo) Γalg "lk_tc_infer" [i64, i64] [i64])
+          sfCbFreeTcSpec) ∧
+      Γ.Has "lk_sf_ind_check"
+        (lkSfIndCheckSpec sfCbAllocTcSpec
+          (sfAsmCallSpec (nvExBotPsi nvExRo) Γalg "lk_tc_check" [i64, i64, i64] [i64])
+          sfCbFreeTcSpec) ∧
+      Γ.Has "lk_sf_ind_ensure_sort"
+        (lkSfIndEnsureSortSpec sfCbAllocTcSpec
+          (sfAsmCallSpec (nvExBotPsi nvExRo) Γalg "lk_tc_ensure_sort" [i64, i64, i64] [i64])
+          sfCbFreeTcSpec) ∧
+      Γ.Has "lk_sf_ind_ensure_type"
+        (lkSfIndUnarySpec sfCbAllocTcSpec
+          (sfAsmCallSpec (nvExBotPsi nvExRo) Γalg "lk_tc_ensure_type" [i64, i64] [i64])
+          sfCbFreeTcSpec) ∧
+      Γ.Has "lk_sf_ind_is_def_eq"
+        (lkSfIndIsDefEqSpec sfCbAllocTcSpec
+          (sfAsmCallSpec (nvExBotPsi nvExRo) Γalg "lk_tc_is_def_eq" [i64, i64, i64] [i32])
+          sfCbFreeTcSpec)) ∧
+     ∃ f ∈ sfIndCbFullMod.fns, f.name = "lk_sf_ind_whnf" ∧
+       ∃ (has : f.as = [i64, i64, i64, i32, i64]) (hrs : f.rs = [i64]),
+         Func.wpRoInd nvExRo Γ (nvExBotPsi nvExRo) f.body
+           (has ▸ (nvCtxAddr, nvEnvAddr, nvLctxAddr, 1#32, 1#64, ())) nvMemAllocPop
+           (fun r m' =>
+             (hrs ▸ r).1 = 0#64 ∧
+             (LkTwoZoneExtInv nvRtAddr LkHeapMap.empty LkPersistMap.empty AllocMap.empty ⋆
+               lkSfCtxMem nvCtxAddr nvStAddr 0#64 100#64 100#64 15#32 0#32 ⋆
+               cell64 nvStAddr nvRtAddr ⋆ cell64 (nvStAddr + 8#64) 0#64 ⋆
+               cell64 (nvStAddr + 16#64) nvEnvAddr ⋆
+               cell64 (nvStAddr + 208#64) (lkTcEnvVerTag nvEnvAddr 0#64) ⋆
+               cell64 (nvEnvAddr + 40#64) 0#64 ⋆
+               nvPopCaches7.cleared.mem nvStAddr ⋆ lkLocalCtxMem nvLctxAddr 1#64 0#64 0#64 ⋆
+               (Eq ((bytes64 [0#64, 0#64]).At (nvStAddr + 24#64)) ⋆
+                Eq ((bytes64 [0#64, 0#64, 0#64, 0#64, 0#64]).At nvEnvAddr) ⋆
+                Eq ((bytes64 [0#64, 0#64]).At (nvEnvAddr + 48#64)))) m')
+           (fun _ _ _ _ => False)) ∧
+    -- (7) Genuine mapped `Mem 64` Phase-1 executions (`sfInd_addIndRun_phase1_sound`,
+    --     `sfInd_addInductiveCore_phase1_sound`, `lkPhase1PostGuardsSpec_core_phase1_sound`,
+    --     and `lk_env_add_inductive_core_phase1_sound_castB7` on `609`-fn `lkAddDeclIndFullMod`!):
+    (Env.InductiveWp6.lkAddIndRunSpec (lkIndPreK 40 nvExBotEnv nvExBotPsi nvExRo)
+       (nvRtAddr, 0x5000#64, ()) nvMemRun
+       (fun (ok, err, ()) m' =>
+         (ok = false ∧ err = 2#32 ∧ m' = nvMemRun) ∧
+         (ok = false → err ≠ 0#32) ∧
+         (ok = true →
+           ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+             AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeK1] false lkenv'
+               (vd.addInduct Spec.VEnv.empty) ∧
+             AddInductDomainClosed {} lkenv' [lkFalseTypeK1] ∧
+             InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+             RespectsStdHooks (.induct vd)))
+       (fun _ _ _ _ => False) ∧
+     Env.InductiveNestedWp2.cCall (lkIndNestedPre23 nvExBotEnv nvExBotPsi nvExRo)
+       "lean__add_inductive_core" [i64, i64, i64, i64, i64, i64] [.bool, i32]
+       (nvRtAddr, 0x2000#64, nvEnvAddr, nvDeclAddr, 0#64, 0x4000#64, ())
+       (fun (okC, errC, ()) m' =>
+         (okC = false ∧ errC = 1#32 ∧ nvCoreMemPred nvDeclHdr2 1#64 m') ∧
+         (okC = false → errC ≠ 0#32) ∧
+         (okC = true →
+           ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+             AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeK1] false lkenv'
+               (vd.addInduct Spec.VEnv.empty) ∧
+             AddInductDomainClosed {} lkenv' [lkFalseTypeK1] ∧
+             InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+             RespectsStdHooks (.induct vd)))
+       nvMemCore ∧
+     lkPhase1PostGuardsSpec (lkIndNestedPre23 nvExBotEnv nvExBotPsi nvExRo)
+       nvRtAddr 0x2000#64 nvEnvAddr 0#64 nvDeclAddr 0x4000#64 nvMemCore
+       (fun (rc, ()) m' =>
+         (rc = 1#32 ∧ nvCoreMemPred nvDeclHdr1 1#64 m') ∧
+         (rc = 0#32 →
+           ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+             AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeK1] false lkenv'
+               (vd.addInduct Spec.VEnv.empty) ∧
+             AddInductDomainClosed {} lkenv' [lkFalseTypeK1] ∧
+             InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+             RespectsStdHooks (.induct vd))) ∧
+     Func.wpRoInd nvExRo (lkAddDeclIndFullEnv nvExBotEnv nvExBotPsi nvExRo)
+       (nvExBotPsi nvExRo) lk_env_add_inductive.body
+       (nvRtAddr, 0x2000#64, nvEnvAddr, nvDeclAddr, 0x4000#64, ()) nvMemCoreBadNp
+       (fun (rc, ()) m' =>
+         (rc = 2#32 ∧ m' = nvMemCoreBadNp) ∧
+         (rc = 0#32 →
+           ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+             let budSub7' := addInductBudget (InBound := InBound7) VBudget.empty vd okInd
+             let bud7' := addInductBudget (InBound := InBound7) VBudget.empty vd okInd
+             let oc' := fun I np0 ni nf nrecs curIdx =>
+               False ∨ DeclOneCtorField (.induct vd) I np0 ni nf nrecs curIdx
+             AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeK1] false lkenv'
+               (vd.addInduct Spec.VEnv.empty) ∧
+             AddInductDomainClosed {} lkenv' [lkFalseTypeK1] ∧
+             InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+             RespectsStdHooks (.induct vd) ∧
+             WFStd3CastB7 budSub7' bud7' (vd.addInduct Spec.VEnv.empty) oc'))
+       (fun _ _ _ _ => False)) ∧
+    -- (8) Both honest `0`-hypothesis (`isForall = false`!) sharpness obstructions:
+    ((let vFalseNoLE : VInductDecl := { vFalseDeclWitness with largeElim := false }
+      vFalseNoLE.CanLargeElim ∧ ¬ vFalseNoLE.WF Spec.VEnv.empty) ∧
+     (let nmRefl : LkName := .str .anonymous [82, 101, 102, 108]
+      let ivRefl : LkInductiveVal :=
+        { toConstantVal := ⟨nmRefl, [], .sort (.succ .zero)⟩
+        , numParams := 0, numIndices := 0, all := [nmRefl], ctors := []
+        , numNested := 0, isRec := true, isUnsafe := false, isReflexive := true
+        , hasLargeElim := true }
+      ivRefl.isReflexive = true ∧
+      ¬ ∃ (H : LkHeapMap) (P : LkPersistMap) (p : BitVec 64), ivRefl.Realizes H P p)) := by
+  obtain ⟨hF1, hNN1, hHk1, hCan1⟩ := step1_false_facts
+  exact ⟨nv_chain3_proof,
+    nv_stage1_proof,
+    ⟨nvExec_largeElim_false, nv_largeElim_nat_string_proof⟩,
+    nvExec_6cb_sound_and_wrappers,
+    ⟨nvExec_exprMapClearLoop_populated, nvExec_exprPsetClearLoop_populated,
+      nvExec_alloc_tc_nonnull_lctx_populated⟩,
     ⟨sfIndCbFns_sub_both_mods.1, sfIndCbFns_sub_both_mods.2, sfIndExtra5Fns_disjoint_master,
-      nv_zeroMock_lkEnvAddInd_exec⟩,
+      nvExec_sfIndCbClosedEnv_all6_and_whnf⟩,
+    ⟨nvExec_addIndRun_phase1_sound ⟨hF1, hHk1, hCan1⟩,
+      nvExec_addInductiveCore_phase1_sound hHk1,
+      nvExec_postGuards_core_phase1_sound hHk1,
+      nvExec_envAddInductive_core_phase1_sound_castB7 hNN1 hHk1⟩,
     ⟨obstruct_flag_largeElim_false_vs_wf, obstruct_reflexive_inductVal_realizes⟩⟩
 
 end

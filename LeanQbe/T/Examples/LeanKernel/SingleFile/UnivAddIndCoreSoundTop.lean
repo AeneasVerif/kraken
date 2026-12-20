@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundRun
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpTop
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalcExt.OomFrame
 import LeanQbe.T.Logic.FrameCalcExt.GrindPacks
@@ -49,7 +50,15 @@ onto REAL compiled **`lk_env_add_inductive.body`** and **`lk_env_add_decl.body`*
      `lkAddDeclIndFullEnv` (`609` fns) + `LkIndHeapFaithful` framing on `sfOpsLkHeapDenFramed`,
    - `sfSnapTcIndHyp_to_addIndFaithfulB`, `sfSnapTcIndHyp_to_addDeclPayloadCastB`, and
      `lk_env_add_decl_induct_core_phase1_sound_castB` (executing REAL compiled
-     `lk_env_add_decl.body` via `addDeclStep_castB_sound`)!
+     `lk_env_add_decl.body` via `addDeclStep_castB_sound`).
+5. **Direct Snap Bridge into `SF-E5-AddIndSnap` (`UnivAddIndSnapWpTop`)**:
+   - `sfIndPhase1CompiledBridge_of_core_sound` & `sfIndPhase1CompiledBridge_of_core_sound_7`:
+     directly discharge `UnivAddIndSnapWpTop.SfIndPhase1CompiledBridge` from `SfInd6CbSoundOps` +
+     `LkIndPhase1NestedWrapFaithful` + `SfIndCoreEntryFaithful`,
+   - `sfAddIndSnap_induct_half_of_core_sound`: composes directly with
+     `UnivAddIndSnapWpTop.sfAddIndSnap_induct_half_of_compiled` over `sfOpsLkHeapDenFramedH` +
+     `SfIndScratchFrameH` (populated-cache freeing-safe `LkIndHeapExtFaithful` + framed
+     `AddIndFaithfulB` + compiled `lk_env_add_decl.body` `DeclAddOutcomeCastB`)!
 -/
 
 set_option autoImplicit false
@@ -59,28 +68,48 @@ namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundTop
 
 open Std.ExtHashMap LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Rep LeanQbe.T.Native
 open LeanQbe.T hiding VEnv
+open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
+open LeanQbe.T.Examples.LeanKernel.Core.Cert
+open LeanQbe.T.Examples.LeanKernel.Core.FullCert
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
+open LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
+open LeanQbe.T.Examples.LeanKernel.Env.Decl (lk_decl_kind lk_decl_induct_nparams)
 open LeanQbe.T.Examples.LeanKernel.Env.AddDecl (lk_env_add_decl)
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs (CodeSpecMono)
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
-open LeanQbe.T.Examples.LeanKernel.Env.InductiveNested (lk_env_add_inductive)
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveNested (lk_env_add_inductive lkIndNested_fns)
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp (lkEnvAddInductiveSpec)
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp2 (cCall_mono)
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp4 (lkLeanEnvAddInductiveSpec)
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp5 (lkIndNestedAllSteps)
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp7 (lkIndOwnNames lkIndSteps lkIndBaseEnv
+  lkIndFullEnv)
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridge
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
+open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
+open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Env2
+open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Dec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpExt
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpInit
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpDest
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpOps
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundCb
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundRun
@@ -110,13 +139,14 @@ theorem lkPhase1PostGuardsSpec_core_phase1_sound {InBound : Nat → Prop} {budSu
     {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr st decl' opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
     (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den DenIndDecl
       NestedStateFor OwnedDeclFor rt pool envPtr declPtr opsPtr lkenv tys)
     (hEntry : SfIndCoreEntryFaithful InBound budSub Γext Ψ ro den DenIndDecl OwnedDeclFor
-      env lkenv rt pool envPtr opsPtr lps np tys)
+      IndStateFor env lkenv rt pool envPtr opsPtr lps np tys)
     (hHook : LkInductHookSafe lkenv env lps np tys)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv) (hDecl : DenIndDecl m decl')
@@ -160,13 +190,14 @@ theorem lkAddDeclIndFullEnv_env_add_inductive_phase1_sound_gen {InBound : Nat �
     {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
     (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den DenIndDecl
       NestedStateFor OwnedDeclFor rt pool envPtr declPtr opsPtr lkenv tys)
     (hEntry : SfIndCoreEntryFaithful InBound budSub Γext Ψ ro den DenIndDecl OwnedDeclFor
-      env lkenv rt pool envPtr opsPtr lps np tys)
+      IndStateFor env lkenv rt pool envPtr opsPtr lps np tys)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv) (hDecl : DenIndDecl m declPtr)
     (hNonNest : lkInductPhase1NonNested tys = true)
@@ -282,13 +313,14 @@ theorem lkAddDeclIndFullEnv_env_add_inductive_addIndFaithfulB {budSub : VBudget}
     {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
     (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den DenIndDecl
       NestedStateFor OwnedDeclFor rt pool envPtr declPtr opsPtr lkenv tys)
     (hEntry : SfIndCoreEntryFaithful (fun k => k ≤ 8) budSub Γext Ψ ro den DenIndDecl OwnedDeclFor
-      env lkenv rt pool envPtr opsPtr lps np tys) :
+      IndStateFor env lkenv rt pool envPtr opsPtr lps np tys) :
     AddIndFaithfulB budSub
       (fun xs m Q X => lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive"
         [i64, i64, i64, i64, i64] [i32] xs m Q X)
@@ -304,13 +336,14 @@ theorem lkAddDeclIndFullEnv_env_add_inductive_addIndFaithfulB_of_7 {budSub : VBu
     {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
     (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den DenIndDecl
       NestedStateFor OwnedDeclFor rt pool envPtr declPtr opsPtr lkenv tys)
     (hEntry : SfIndCoreEntryFaithful InBound7 budSub Γext Ψ ro den DenIndDecl OwnedDeclFor
-      env lkenv rt pool envPtr opsPtr lps np tys) :
+      IndStateFor env lkenv rt pool envPtr opsPtr lps np tys) :
     AddIndFaithfulB budSub
       (fun xs m Q X => lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive"
         [i64, i64, i64, i64, i64] [i32] xs m Q X)
@@ -331,6 +364,7 @@ theorem lkAddDeclIndFullEnv_indNestedSpecRefinesB {budSub : VBudget}
     {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
@@ -340,7 +374,7 @@ theorem lkAddDeclIndFullEnv_indNestedSpecRefinesB {budSub : VBudget}
     (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den DenIndDecl
       NestedStateFor OwnedDeclFor rt pool envPtr declPtr opsPtr lkenv tys)
     (hEntry : SfIndCoreEntryFaithful (fun k => k ≤ 8) budSub Γext Ψ ro den DenIndDecl OwnedDeclFor
-      env lkenv rt pool envPtr opsPtr lps np tys) :
+      IndStateFor env lkenv rt pool envPtr opsPtr lps np tys) :
     IndNestedSpecRefinesB budSub Γext Ψ ro den env lkenv rt pool envPtr declPtr opsPtr
       lps np tys :=
   indNestedSpecRefinesB_of_addIndFaithfulB hDenToDecl hNonNest hHook
@@ -361,6 +395,7 @@ theorem lk_env_add_inductive_core_phase1_sound_castB
     {den : LkHeapDen} {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
@@ -371,7 +406,7 @@ theorem lk_env_add_inductive_core_phase1_sound_castB
     (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den DenIndDecl
       NestedStateFor OwnedDeclFor rt pool envPtr declPtr opsPtr lkenv tys)
     (hEntry : SfIndCoreEntryFaithful (fun k => k ≤ 8) budSub Γext Ψ ro den DenIndDecl OwnedDeclFor
-      env lkenv rt pool envPtr opsPtr lps np tys)
+      IndStateFor env lkenv rt pool envPtr opsPtr lps np tys)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv) (hDecl : DenIndDecl m declPtr)
     (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive"
@@ -418,6 +453,7 @@ theorem lk_env_add_inductive_core_phase1_sound_castB7
     {den : LkHeapDen} {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
@@ -429,7 +465,7 @@ theorem lk_env_add_inductive_core_phase1_sound_castB7
     (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den DenIndDecl
       NestedStateFor OwnedDeclFor rt pool envPtr declPtr opsPtr lkenv tys)
     (hEntry : SfIndCoreEntryFaithful InBound7 budSub Γext Ψ ro den DenIndDecl OwnedDeclFor
-      env lkenv rt pool envPtr opsPtr lps np tys)
+      IndStateFor env lkenv rt pool envPtr opsPtr lps np tys)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv) (hDecl : DenIndDecl m declPtr)
     (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive"
@@ -498,12 +534,13 @@ structure SfSnapTcIndHyp (InBound : Nat → Prop) (budSub : VBudget)
       (SfScratchOwned ScratchOwn ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept))
       env lkenv lps
     ∃ (NestedStateFor : BitVec 64 → Mem 64 → Prop)
-      (OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop),
+      (OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop)
+      (IndStateFor : BitVec 64 → Mem 64 → Prop),
       LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) denInd
         (SfIndDeclAt rt lps np tys) NestedStateFor OwnedDeclFor
         rt pool envPtr declPtr opsRaw lkenv tys ∧
       SfIndCoreEntryFaithful InBound budSub Γext Ψ ro denInd
-        (SfIndDeclAt rt lps np tys) OwnedDeclFor
+        (SfIndDeclAt rt lps np tys) OwnedDeclFor IndStateFor
         env lkenv rt pool envPtr opsRaw lps np tys
 
 /-- Discharge `AddIndFaithfulB` directly from `SfSnapTcIndHyp (fun k => k ≤ 8)`! -/
@@ -532,7 +569,7 @@ theorem sfSnapTcIndHyp_to_addIndFaithfulB {budSub : VBudget}
         (SfScratchOwned ScratchOwn ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept))
         env lkenv lps)
       (SfIndDeclAt rt lps np tys) env lkenv rt pool envPtr declPtr opsRaw lps np tys := by
-  obtain ⟨_, _, hWrap, hEntry⟩ := hSnap.phase1_core stRaw ctxRaw opsRaw pW pI pC pS pT pD hRoM
+  obtain ⟨_, _, _, hWrap, hEntry⟩ := hSnap.phase1_core stRaw ctxRaw opsRaw pW pI pC pS pT pD hRoM
   exact lkAddDeclIndFullEnv_env_add_inductive_addIndFaithfulB hWrap hEntry
 
 /-- Discharge `AddDeclPayloadCastB` on `.inductDecl` directly from `SfSnapTcIndHyp`! -/
@@ -625,7 +662,353 @@ theorem lk_env_add_decl_induct_core_phase1_sound_castB
 
 end
 
-/-! ## 5. Direct `#assert_std3` on 100% of Public Declarations -/
+/-! ## 5. Direct Snap Bridge into `SF-E5-AddIndSnap` (`UnivAddIndSnapWpTop`) -/
+
+private theorem mem_coreCert_isScalar_t :
+    ⟨"lk_is_scalar", [i64], [i32], lkIsScalarSpec, false⟩ ∈ lkCoreCertSpecs := by
+  dsimp only [lkCoreCertSpecs]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_right _ (List.mem_of_getElem? (i := 3) rfl))))
+
+private theorem lkIndNestedPre23_has_isScalar {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} :
+    (lkIndNestedPre23 Γext Ψ ro).Has "lk_is_scalar" lkIsScalarSpec := by
+  intro xs m Q X hs
+  have hni23 : "lk_is_scalar" ∉ ((lkIndNestedAllSteps (Ψ ro)).take 23).map (·.fn.name) := by
+    have hEq : ((lkIndNestedAllSteps (Ψ ro)).take 23).map (·.fn.name) =
+        (lkIndNested_fns.take 23).map Fn.name := by
+      change ((lkIndNestedAllSteps (Ψ ro)).take 23).map
+        (Fn.name ∘ Env.InductiveNestedWp2.EnvStep.fn) = _
+      rw [← List.map_map]; rfl
+    rw [hEq]; decide
+  dsimp only [lkIndNestedPre23]
+  rw [Env.InductiveNestedWp2.envFold_notin _ _ "lk_is_scalar" [i64] [i32] hni23]
+  refine ⟨Q, ⟨by decide, Or.inl (Or.inl ?_)⟩, fun _ _ hq => hq⟩
+  have hsat : lkCoreFullCertEnv.Sat lkCoreFullCertSpecs :=
+    Env.Sat.ofTable_self (nodup_of_checkAcyclicTrie lkCoreFullCertMod_checkAcyclicTrie
+      (by have h := congrArg (List.map Prod.fst) lkCoreFullCertSpecs_sigs
+          simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h))
+  have hmem : ⟨"lk_is_scalar", [i64], [i32], lkIsScalarSpec, false⟩ ∈ lkCoreFullCertSpecs := by
+    dsimp only [lkCoreFullCertSpecs]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ mem_coreCert_isScalar_t)))
+  exact Env.Sat.has_of_noExit_false hsat hmem rfl xs m Q _ hs
+
+private theorem lkIndNestedPre23_has_declKind {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} :
+    (lkIndNestedPre23 Γext Ψ ro).Has "lk_decl_kind" lkObjTagSpec := by
+  intro xs m Q X hs
+  have hni23 : "lk_decl_kind" ∉ ((lkIndNestedAllSteps (Ψ ro)).take 23).map (·.fn.name) := by
+    have hEq : ((lkIndNestedAllSteps (Ψ ro)).take 23).map (·.fn.name) =
+        (lkIndNested_fns.take 23).map Fn.name := by
+      change ((lkIndNestedAllSteps (Ψ ro)).take 23).map
+        (Fn.name ∘ Env.InductiveNestedWp2.EnvStep.fn) = _
+      rw [← List.map_map]; rfl
+    rw [hEq]; decide
+  dsimp only [lkIndNestedPre23]
+  rw [Env.InductiveNestedWp2.envFold_notin _ _ "lk_decl_kind" [i64] [i32] hni23]
+  refine ⟨Q, ⟨by decide, Or.inr ?_⟩, fun _ _ hq => hq⟩
+  dsimp only [lkIndFullEnv]
+  have hsp : lkIndSteps (Ψ ro) = ⟨lk_decl_kind, fun _ => lkObjTagSpec⟩ ::
+      (lkIndSteps (Ψ ro)).tail := rfl
+  have hniT : "lk_decl_kind" ∉ (lkIndSteps (Ψ ro)).tail.map (·.fn.name) := by
+    have hEq : (lkIndSteps (Ψ ro)).tail.map (·.fn.name) = lkIndOwnNames.tail := by
+      change (lkIndSteps (Ψ ro)).tail.map (Fn.name ∘ Env.InductiveWp5.EnvStep.fn) = _
+      rw [← List.map_map]; rfl
+    rw [hEq]; decide
+  rw [hsp]
+  change Env.InductiveWp5.envFold
+    (Env.InductiveWp5.envBind (lkIndBaseEnv (lkFullBase0Env Γext)) "lk_decl_kind" [i64] [i32]
+      lkObjTagSpec) (lkIndSteps (Ψ ro)).tail "lk_decl_kind" [i64] [i32] xs m Q
+      (fun _ _ _ _ => False)
+  rw [Env.InductiveWp5.envFold_notin _ _ "lk_decl_kind" [i64] [i32] hniT]
+  dsimp only [Env.InductiveWp5.envBind]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
+  exact ⟨Q, hs, fun _ _ hq => hq⟩
+
+private theorem lkIndNestedPre23_has_nparams {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} :
+    (lkIndNestedPre23 Γext Ψ ro).Has "lk_decl_induct_nparams" (lkFieldGetSpec 1) := by
+  intro xs m Q X hs
+  have hni23 : "lk_decl_induct_nparams" ∉
+      ((lkIndNestedAllSteps (Ψ ro)).take 23).map (·.fn.name) := by
+    have hEq : ((lkIndNestedAllSteps (Ψ ro)).take 23).map (·.fn.name) =
+        (lkIndNested_fns.take 23).map Fn.name := by
+      change ((lkIndNestedAllSteps (Ψ ro)).take 23).map
+        (Fn.name ∘ Env.InductiveNestedWp2.EnvStep.fn) = _
+      rw [← List.map_map]; rfl
+    rw [hEq]; decide
+  dsimp only [lkIndNestedPre23]
+  rw [Env.InductiveNestedWp2.envFold_notin _ _ "lk_decl_induct_nparams" [i64] [i64] hni23]
+  refine ⟨Q, ⟨by decide, Or.inr ?_⟩, fun _ _ hq => hq⟩
+  dsimp only [lkIndFullEnv]
+  have hsp : lkIndSteps (Ψ ro) =
+      [⟨lk_decl_kind, fun _ => lkObjTagSpec⟩,
+       ⟨lk_decl_induct_nparams, fun _ => lkFieldGetSpec 1⟩] ++
+      (lkIndSteps (Ψ ro)).drop 2 := rfl
+  have hniD2 : "lk_decl_induct_nparams" ∉ ((lkIndSteps (Ψ ro)).drop 2).map (·.fn.name) := by
+    have hEq : ((lkIndSteps (Ψ ro)).drop 2).map (·.fn.name) = lkIndOwnNames.drop 2 := by
+      change ((lkIndSteps (Ψ ro)).drop 2).map (Fn.name ∘ Env.InductiveWp5.EnvStep.fn) = _
+      rw [← List.map_map]; rfl
+    rw [hEq]; decide
+  rw [hsp]
+  change Env.InductiveWp5.envFold
+    (Env.InductiveWp5.envBind
+      (Env.InductiveWp5.envBind (lkIndBaseEnv (lkFullBase0Env Γext)) "lk_decl_kind" [i64] [i32]
+        lkObjTagSpec)
+      "lk_decl_induct_nparams" [i64] [i64] (lkFieldGetSpec 1))
+    ((lkIndSteps (Ψ ro)).drop 2) "lk_decl_induct_nparams" [i64] [i64] xs m Q (fun _ _ _ _ => False)
+  rw [Env.InductiveWp5.envFold_notin _ _ "lk_decl_induct_nparams" [i64] [i64] hniD2]
+  dsimp only [Env.InductiveWp5.envBind]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
+  exact ⟨Q, hs, fun _ _ hq => hq⟩
+
+private theorem sfIndDeclAt_hdr_npp {rt declPtr : BitVec 64} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {m : Mem 64}
+    (hNpSmall : np ≤ lkMaxSmallNat)
+    (hDeclAt : SfIndDeclAt rt lps np tys m declPtr) :
+    ∃ (hdr : LeanObjHdr) (Rh : Mem 64 → Prop) (npp : BitVec 64) (Rnp : Mem 64 → Prop),
+      hdr.tag = 6#8 ∧ (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ Rh) m ∧
+      (cell64 (declPtr + 16#64) npp ⋆ Rnp) m ∧ isTaggedScalar npp = true := by
+  obtain ⟨H, hinv, hLiveD⟩ := hDeclAt
+  obtain ⟨_, _, _, ⟨_, npp, _, _, ⟨Rnp, hNpAt⟩, _, _, hLiveNp, _⟩, _⟩ :=
+    liveDeclIn_induct_layout hinv hLiveD
+  have hNpSc : isTaggedScalar npp = true := by
+    rcases hLiveNp with (⟨_, hEq⟩ | ⟨hgt, _⟩) | ⟨hgt, _⟩
+    · subst hEq
+      unfold isTaggedScalar lkBox
+      apply bne_iff_ne.mpr; intro h
+      have h0 := congrArg (fun x : BitVec 64 => x.getLsbD 0) h
+      have h1 : (1#64 : BitVec 64).getLsbD 0 = true := by decide
+      have hz : (0#64 : BitVec 64).getLsbD 0 = false := by decide
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, h1, hz, Bool.or_true, Bool.and_true] at h0
+      exact Bool.noConfusion h0
+    · omega
+    · omega
+  rcases hLiveD with ⟨lp, npp0, tp, ⟨_, _, hzone⟩, _, _, _⟩
+  rcases hzone with ⟨o, ho, htag, _, hpay⟩ | ⟨_, hpers, _⟩
+  · obtain ⟨Fobj, hobj⟩ := lkLiveHeapInv_obj_sep hinv ho
+    dsimp only [LkHeapObj.atPtr] at hobj
+    rw [hpay] at hobj
+    dsimp only [LkObjPayload.atPtr] at hobj
+    have hTagEq : o.hdr.tag = 6#8 := BitVec.eq_of_toNat_eq (by simpa using htag)
+    rw [sep_assoc] at hobj
+    exact ⟨o.hdr, _, npp, Rnp, hTagEq, hobj, hNpAt, hNpSc⟩
+  · cases hpers
+
+private theorem lkAddDeclIndFullEnv_enter_from_postGuards {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} {rt pool envPtr declPtr opsPtr : BitVec 64}
+    {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
+    {m : Mem 64} {Q2 : Post Env.InductiveNestedWp2.tExpV}
+    (hNpSmall : np ≤ lkMaxSmallNat)
+    (hrt : rt ≠ 0#64) (henv : envPtr ≠ 0#64) (hops : opsPtr ≠ 0#64) (hdecl : declPtr ≠ 0#64)
+    (hns : isTaggedScalar declPtr = false)
+    (hDeclAt : SfIndDeclAt rt lps np tys m declPtr)
+    (hPost : UnivAddIndSnapWpTop.lkPhase1PostGuardsSpec (lkIndNestedPre23 Γext Ψ ro)
+      rt pool envPtr declPtr opsPtr m Q2) :
+    lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive" [i64, i64, i64, i64, i64] [i32]
+      (rt, pool, envPtr, declPtr, opsPtr, ()) m
+      (fun (rc, ()) m' => ∃ ok err, rc = (if ok then 0#32 else err) ∧ Q2 (ok, err, ()) m')
+      (fun _ _ _ _ => False) := by
+  obtain ⟨hdr, Rh, npp, Rnp, hTag6, hmHdr, hmNp, hNpSc⟩ := sfIndDeclAt_hdr_npp hNpSmall hDeclAt
+  refine lkAddDeclIndFullEnv_enter_env_add_inductive ?_
+  dsimp only [lkEnvAddInductiveSpec, Env.QuotProofs.lkCps]
+  rw [ite_eq_right hrt]
+  refine ⟨Q2, lkIndNestedPre24_enter_lean_env_add_inductive ?_,
+    fun ⟨ok, err, ⟨⟩⟩ m' hq2 => ⟨ok, err, rfl, hq2⟩⟩
+  dsimp only [lkLeanEnvAddInductiveSpec]
+  rw [ite_eq_right (fun h => by rcases h with rfl | rfl | rfl <;> contradiction)]
+  refine ⟨fun (r, ()) m1 => r = 0#32 ∧ m1 = m,
+    lkIndNestedPre23_has_isScalar (declPtr, ()) m _ _ (by simp [lkIsScalarSpec, hns]),
+    fun ⟨r, ⟨⟩⟩ m1 ⟨hr, hm1⟩ => by
+      subst r; subst m1; simp only [ne_eq, not_true_eq_false, ↓reduceIte]
+      refine ⟨fun (dk, ()) m2 => dk = 6#32 ∧ m2 = m,
+        lkIndNestedPre23_has_declKind (declPtr, ()) m _ _ (by
+          dsimp only [lkObjTagSpec]; rw [hns]; simp only [Bool.false_eq_true, ↓reduceIte]
+          exact ⟨hdr, Rh, hmHdr, by simp [hTag6]⟩),
+        fun ⟨dk, ⟨⟩⟩ m2 ⟨hdk, hm2⟩ => by
+          subst dk; subst m2; simp only [not_true_eq_false, ↓reduceIte]
+          refine ⟨fun (npv, ()) m3 => npv = npp ∧ m3 = m,
+            lkIndNestedPre23_has_nparams (declPtr, ()) m _ _ (by
+              dsimp only [lkFieldGetSpec]
+              have h16 : declPtr + BitVec.ofNat 64 (8 + 8 * 1) = declPtr + 16#64 := rfl
+              rw [h16]; exact ⟨npp, Rnp, hmNp, rfl, rfl⟩),
+            fun ⟨npv, ⟨⟩⟩ m3 ⟨hnpv, hm3⟩ => by
+              subst npv; subst m3
+              refine ⟨fun (sc, ()) m4 => sc = 1#32 ∧ m4 = m,
+                lkIndNestedPre23_has_isScalar (npp, ()) m _ _ (by simp [lkIsScalarSpec, hNpSc]),
+                fun ⟨sc, ⟨⟩⟩ m4 ⟨hsc, hm4⟩ => by
+                  subst sc; subst m4
+                  have h10 : (1#32 : BitVec 32) ≠ 0#32 := by decide
+                  rw [ite_eq_right h10]
+                  exact hPost⟩⟩⟩⟩
+
+public section
+
+/-- **Direct Snap Bridge into `SF-E5-AddIndSnap` (`sfIndPhase1CompiledBridge_of_core_sound`,
+`Sort 0..8`)**:
+discharges `UnivAddIndSnapWpTop.SfIndPhase1CompiledBridge` directly from `SfInd6CbSoundOps` +
+`LkIndPhase1NestedWrapFaithful` + `SfIndCoreEntryFaithful (· ≤ 8)` (walking ALL `13` stages of
+real compiled `lean__add_inductive_fn__run` + `lean__add_inductive_core`)! -/
+theorem sfIndPhase1CompiledBridge_of_core_sound {budSub : VBudget}
+    {Γext Γalg : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen}
+    {NestedStateFor : BitVec 64 → Mem 64 → Prop}
+    {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
+    {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr pW pI pC pS pT pD : BitVec 64}
+    {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
+    (hNpSmall : np ≤ lkMaxSmallNat)
+    (hCbs : UnivAddIndSnapWpTop.SfInd6CbSoundOps Ψ ro Γalg pW pI pC pS pT pD)
+    (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den
+      (SfIndDeclAt rt lps np tys) NestedStateFor OwnedDeclFor
+      rt pool envPtr declPtr opsPtr lkenv tys)
+    (hEntry : SfIndCoreEntryFaithful (fun k => k ≤ 8) budSub Γext Ψ ro den
+      (SfIndDeclAt rt lps np tys) OwnedDeclFor IndStateFor
+      env lkenv rt pool envPtr opsPtr lps np tys) :
+    UnivAddIndSnapWpTop.SfIndPhase1CompiledBridge budSub Γext Ψ ro Γalg den env lkenv
+      rt pool envPtr declPtr opsPtr pW pI pC pS pT pD lps np tys where
+  cbs := hCbs
+  core_phase1_sound := fun _ {_ _} hrt henv hops hdecl hns hDen hDeclAt hNonNest hHook hPost =>
+    lkAddDeclIndFullEnv_env_add_inductive_phase1_sound_gen hWrap hEntry
+      hDen hDeclAt hNonNest hHook
+      (lkAddDeclIndFullEnv_enter_from_postGuards hNpSmall hrt henv hops hdecl hns hDeclAt hPost)
+
+/-- **Headroom-7 Direct Snap Bridge into `SF-E5-AddIndSnap`
+(`sfIndPhase1CompiledBridge_of_core_sound_7`)**:
+discharges `UnivAddIndSnapWpTop.SfIndPhase1CompiledBridge` from headroom-7
+`SfIndCoreEntryFaithful InBound7` via `inductWFB_inBound7_to_inBound8`! -/
+theorem sfIndPhase1CompiledBridge_of_core_sound_7 {budSub : VBudget}
+    {Γext Γalg : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen}
+    {NestedStateFor : BitVec 64 → Mem 64 → Prop}
+    {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
+    {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr pW pI pC pS pT pD : BitVec 64}
+    {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
+    (hNpSmall : np ≤ lkMaxSmallNat)
+    (hCbs : UnivAddIndSnapWpTop.SfInd6CbSoundOps Ψ ro Γalg pW pI pC pS pT pD)
+    (hWrap : LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) den
+      (SfIndDeclAt rt lps np tys) NestedStateFor OwnedDeclFor
+      rt pool envPtr declPtr opsPtr lkenv tys)
+    (hEntry : SfIndCoreEntryFaithful InBound7 budSub Γext Ψ ro den
+      (SfIndDeclAt rt lps np tys) OwnedDeclFor IndStateFor
+      env lkenv rt pool envPtr opsPtr lps np tys) :
+    UnivAddIndSnapWpTop.SfIndPhase1CompiledBridge budSub Γext Ψ ro Γalg den env lkenv
+      rt pool envPtr declPtr opsPtr pW pI pC pS pT pD lps np tys where
+  cbs := hCbs
+  core_phase1_sound := fun _ {_ _} hrt henv hops hdecl hns hDen hDeclAt hNonNest hHook hPost =>
+    lkAddDeclIndFullEnv_post_mono Γext Ψ ro "lk_env_add_inductive"
+      [i64, i64, i64, i64, i64] [i32]
+      (lkAddDeclIndFullEnv_env_add_inductive_phase1_sound_gen hWrap hEntry
+        hDen hDeclAt hNonNest hHook
+        (lkAddDeclIndFullEnv_enter_from_postGuards hNpSmall hrt henv hops hdecl hns hDeclAt hPost))
+      (fun ⟨rc, ⟨⟩⟩ m' ⟨hq, hok⟩ => ⟨hq, fun hrc => by
+        obtain ⟨lkenv', vd, okInd, hD', hAdd, hDom, hWfb7, hSh⟩ := hok hrc
+        exact ⟨lkenv', vd, okInd, hD', hAdd, hDom, inductWFB_inBound7_to_inBound8 hWfb7, hSh⟩⟩)
+
+/-- **End-to-End Composition with `UnivAddIndSnapWpTop.sfAddIndSnap_induct_half_of_compiled`
+(`sfAddIndSnap_induct_half_of_core_sound`)**:
+snaps `sfIndPhase1CompiledBridge_of_core_sound` directly into `SF-E5-AddIndSnap`'s master
+`.inductDecl` half theorem over `sfOpsLkHeapDenFramedH` + `SfIndScratchFrameH`, simultaneously
+producing populated-cache freeing-safe `LkIndHeapExtFaithful`, framed `AddIndFaithfulB`, and
+compiled `lk_env_add_decl.body` `DeclAddOutcomeCastB`! -/
+theorem sfAddIndSnap_induct_half_of_core_sound {rt : BitVec 64}
+    {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    {Γext Γalg : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
+    (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
+    {addrs : LkTcCallbackAddrs}
+    {env : Spec.VEnv} {lkenv : LkEnv} {H H0 : LkHeapMap}
+    {Roots : BitVec 64 → Prop} {ExtFrame : Mem 64 → Prop}
+    {kept : List (BitVec 64 × BitVec 64)}
+    {pool envPtr declPtr opsPtr : BitVec 64}
+    {lps : List LkName} {np : Nat} {tys : List LkInductiveType} {isU : Bool}
+    {okVal : List Nat → Prop} {m : Mem 64} {Q : Post [i32]}
+    (hNpSmall : np ≤ lkMaxSmallNat)
+    (hKeptIn : ∀ bp ∈ kept, bp.2 = opsPtr ∨ ∀ mE, ExtFrame mE → bp.2 ∈ mE)
+    (htr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv)
+    (hal : EnvFreshAligned lkenv env)
+    (hpol : Std3DeclPolicy env lkenv (.inductDecl lps np tys isU))
+    (hLvlB : LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal (.inductDecl lps np tys isU))
+    (htc : TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal
+      (sfOpsLkHeapDenFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots ExtFrame
+        (SfScratchOwned (sfScratchOwn rt) kept) env lkenv lps)
+      addrs (Ψ ro) lkenv envPtr)
+    (hinv : LkLiveHeapInv rt H m)
+    (hEnv : sfOpsDenEnvFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots ExtFrame
+      (SfScratchOwned (sfScratchOwn rt) kept) m envPtr lkenv)
+    (hdecl : LiveDeclIn H declPtr (.inductDecl lps np tys isU))
+    (hdecl0 : isU = false → LiveDeclIn H0 declPtr (.inductDecl lps np tys false))
+    (hRootDecl : Roots declPtr)
+    (hNonNest : lkInductPhase1NonNested tys = true)
+    (hHook : LkInductHookSafe lkenv env lps np tys)
+    (hPsiAddInd : ∀ {m0 : Mem 64} {Q0 : Post [i32]},
+      Ψ ro addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+        (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) m0 Q0 (fun _ _ _ _ => False) ↔
+      lkSfAdAddInductiveSpec c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec
+        (lkSfAdAddInductiveRunSpec ro sfTcStateDestroyGenSpec c0MheapFreeSpec
+          (UnivAddIndSnapWpTop.lkAddDeclIndFull_addIndSpec Γext Ψ ro))
+        (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) m0 Q0 (fun _ _ _ _ => False))
+    (hCoreBridge : ∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
+      SfIndOpsRoMatch ro pW pI pC pS pT pD →
+      let denIndH := sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+        (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw ctxRaw
+          opsRaw pW pI pC pS pT pD H ⋆ ExtFrame)
+        (fun H mx => sfTcStateLivePrivOwn rt H stRaw mx ∧
+          SfScratchOwned (sfScratchOwn rt)
+            ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) mx)
+        env lkenv lps
+      UnivAddIndSnapWpTop.SfInd6CbSoundOps Ψ ro Γalg pW pI pC pS pT pD ∧
+      ∃ (NestedStateFor : BitVec 64 → Mem 64 → Prop)
+        (OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop)
+        (IndStateFor : BitVec 64 → Mem 64 → Prop),
+        LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 Γext Ψ ro) denIndH
+          (SfIndDeclAt rt lps np tys) NestedStateFor OwnedDeclFor
+          rt pool envPtr declPtr opsRaw lkenv tys ∧
+        SfIndCoreEntryFaithful (fun k => k ≤ 8) budSub Γext Ψ ro denIndH
+          (SfIndDeclAt rt lps np tys) OwnedDeclFor IndStateFor
+          env lkenv rt pool envPtr opsRaw lps np tys)
+    (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
+      [i64, i64, i64, i64, i32, i64] [i32]
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
+    LkIndHeapExtFaithful rt Ψ ro addrs
+      c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec sfTcStateDestroyGenSpec
+      (UnivAddIndSnapWpTop.lkAddDeclIndFull_addIndSpec Γext Ψ ro)
+      sfScratchPad (sfScratchOwn rt) sfTcStateLiveMemH (sfTcStateLivePrivOwn rt)
+      pool envPtr declPtr opsPtr ∧
+    (∀ (stRaw ctxRaw opsRaw pW pI pC pS pT pD : BitVec 64),
+      SfIndOpsRoMatch ro pW pI pC pS pT pD →
+      AddIndFaithfulB budSub (UnivAddIndSnapWpTop.lkAddDeclIndFull_addIndSpec Γext Ψ ro)
+        (sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots
+          (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad rt pool envPtr stRaw ctxRaw
+            opsRaw pW pI pC pS pT pD H ⋆ ExtFrame)
+          (fun H mx => sfTcStateLivePrivOwn rt H stRaw mx ∧
+            SfScratchOwned (sfScratchOwn rt)
+              ((56#64, opsRaw) :: (40#64, ctxRaw) :: (216#64, stRaw) :: kept) mx)
+          env lkenv lps)
+        (SfIndDeclAt rt lps np tys)
+        env lkenv rt pool envPtr declPtr opsRaw lps np tys) ∧
+    Func.wpRoInd ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro) lk_env_add_decl.body
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
+      (fun (rc, ()) m' =>
+        Q (rc, ()) m' ∧
+        (rc = 0#32 →
+          ∃ (budSub' bud' : VBudget) (lkenv' : LkEnv) (env' : Spec.VEnv)
+            (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop),
+            sfOpsDenEnvFramed (lkConcreteHeapDenExt rt) addrs opsPtr H0 Roots ExtFrame
+              (SfScratchOwned (sfScratchOwn rt) kept) m' envPtr lkenv' ∧
+            DeclAddOutcomeCastB budSub bud lkenv env oc (.inductDecl lps np tys isU)
+              budSub' bud' lkenv' env' oc'))
+      (fun _ _ _ _ => False) :=
+  UnivAddIndSnapWpTop.sfAddIndSnap_induct_half_of_compiled hΨm hcs hKeptIn htr hal hpol hLvlB htc
+    hinv hEnv hdecl hdecl0 hRootDecl hNonNest hHook hPsiAddInd
+    (fun stRaw ctxRaw opsRaw pW pI pC pS pT pD hRo => by
+      obtain ⟨hCbs, _, _, _, hWrap, hEntry⟩ :=
+        hCoreBridge stRaw ctxRaw opsRaw pW pI pC pS pT pD hRo
+      exact sfIndPhase1CompiledBridge_of_core_sound hNpSmall hCbs hWrap hEntry)
+    hPre
+
+end
+
+/-! ## 6. Direct `#assert_std3` on 100% of Public Declarations -/
 
 #assert_std3 lkPhase1PostGuardsSpec_core_phase1_sound
 #assert_std3 lkAddDeclIndFullEnv_env_add_inductive_phase1_sound_gen
@@ -638,5 +1021,8 @@ end
 #assert_std3 sfSnapTcIndHyp_to_addIndFaithfulB
 #assert_std3 sfSnapTcIndHyp_to_addDeclPayloadCastB
 #assert_std3 lk_env_add_decl_induct_core_phase1_sound_castB
+#assert_std3 sfIndPhase1CompiledBridge_of_core_sound
+#assert_std3 sfIndPhase1CompiledBridge_of_core_sound_7
+#assert_std3 sfAddIndSnap_induct_half_of_core_sound
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundTop

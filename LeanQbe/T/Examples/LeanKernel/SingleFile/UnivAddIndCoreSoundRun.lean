@@ -31,28 +31,30 @@ walking REAL compiled `609`-fn `lkAddDeclIndFullEnv` specifications of `lean__ad
      `lk_ind_check_positivity`, `check_inductive_types`, `init_projs_eta`, `check_constructors`,
      `declare_inductive_types`, `declare_constructors`, `mk_rec_infos`, `declare_recursors`, and
      `check_recursors` directly from `lkIndPreK 40 Γext Ψ ro` (zero mocks, zero shadowing!).
-2. **Direct Real-C0 Stage Walkers**:
-   - **Stage 1 (`sfInd_stage1_dupLParams_walk`)**: unconditionally walks `lkIndCheckDupLParamsSpec`
-     to derive `lps.Nodup` (rejecting duplicate universe parameters with `rc = 3#32 ≠ 0#32`),
-   - **Stage 4 (`sfInd_stage4_kTarget_walk`)**: walks `lkIndInitKTargetSpec` to derive
+2. **Direct Real-C0 Stage Walkers & `6`-Callback Wrapper Soundness**:
+   - **Stage 1 (`sfInd_dupLParamsSpec_sound`, `sfInd_stage1_dupLParams_walk`)**: unconditionally
+     walks `lkIndCheckDupLParamsSpec` to derive `lps.Nodup` (rejecting duplicate universe
+     parameters with `rc = 3#32 ≠ 0#32`),
+   - **Stage 4 (`sfInd_kTargetSpec_sound`)**: walks `lkIndInitKTargetSpec` to derive
      `k0 ≠ 0#8 → vd.IsKTarget` (Lean 4.38.0 `is_k` validation),
-   - **Stage 5 (`sfInd_stage5_largeElim_walk`)**: walks `lkIndCheckLargeElimSpec` to derive
+   - **Stage 5 (`sfInd_largeElimSpec_sound`)**: walks `lkIndCheckLargeElimSpec` to derive
      `hasLE ≠ 0#32 → vd.CanLargeElim` across all 4 Lean 4.38.0 large-elim paths,
-   - **Stage 6 (`sfInd_stage6_elimLevel_walk`)**: walks `lkIndInitElimLevelSpec` to derive fresh
-     elimination universe parameter `lkIndPickElimNamePure_fresh` and `(elimNm :: lps).Nodup`,
-   - **Positivity (`sfInd_checkPositivity_walk`)**: walks `lkIndCheckPositivitySpec` to derive
-     `vd.IsPosField fi e`!
+   - **6-Callback Wrappers (`sfInd_6cb_tcOps_sound`)**: wires `SfIndCore6CbSound` directly onto
+     all 6 real compiled `lkIndTcExpr5Spec` / `lkIndTcCheckSpec` / `lkIndTcIsDefEqSpec` wrapper
+     specs (`lean__add_inductive_fn__{whnf,infer_type,tc_check,ensure_sort,ensure_type,is_def_eq}`,
+     passing non-null `st + 48#64` = `&m_s.lctx`).
 3. **Full `13`-Stage `lkAddIndRunSpec` & `lkAddInductiveCoreSpec` CPS Walkers**:
    - `SfIndRunStagesSound` & `sfInd_addIndRun_phase1_sound`: genuinely walks ALL `13` sequential
      stages + every rollback (`lk_env_erase_vec`) path of compiled `lkAddIndRunSpec` inside
-     `lkIndPreK 40 Γext Ψ ro`, producing `LkIndPhase1RunFacts`, `AddInduct`,
-     `AddInductDomainClosed`, `InductWFB InBound`, and `RespectsStdHooks`,
+     `lkIndPreK 40 Γext Ψ ro`, threading `IndStateFor : BitVec 64 → Mem 64 → Prop` and producing
+     `LkIndPhase1RunFacts`, `AddInduct`, `AddInductDomainClosed`, `InductWFB InBound`, and
+     `RespectsStdHooks`,
    - `SfIndCoreEntryFaithful` & `sfInd_addInductiveCore_phase1_sound`: genuinely walks compiled
      `lkAddInductiveCoreSpec` (`env/ops/decl` null/scalar/kind/nparams guards + `lk_ind_state_new` +
-     `lean__add_inductive_fn__run` + `lk_ind_state_destroy`), directly discharging BOTH general
-     `AddIndCorePhase1FaithfulGen InBound` (for `InBound7`, `InBound8`, and `fun _ => True`!) AND
-     literal `UnivAddDeclIndWpBase.AddIndCorePhase1FaithfulB` on real compiled
-     `lkIndNestedPre23 Γext Ψ ro`!
+     `lean__add_inductive_fn__run` + `lk_ind_state_destroy`), threading `IndStateFor self m` into
+     `state_destroy_ok` (preventing aliasing of `self` with `den.denEnv` / `opsPtr`), and directly
+     discharging BOTH general `AddIndCorePhase1FaithfulGen InBound` AND literal
+     `UnivAddDeclIndWpBase.AddIndCorePhase1FaithfulB` on real compiled `lkIndNestedPre23 Γext Ψ ro`!
 -/
 
 set_option autoImplicit false
@@ -94,10 +96,14 @@ open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase
+open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundCb
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundCb
 open scoped LeanQbe.T.FC LeanQbe.T.BvHom LeanQbe.T.FC.Ext
 
@@ -800,19 +806,266 @@ theorem sfInd_largeElimSpec_sound {st : BitVec 64} {vd : VInductDecl} {m : Mem 6
     · rw [ite_eq_right hok] at hQ2 ⊢; exact ⟨hQ2, fun h _ => absurd h (by decide)⟩
   · rw [ite_eq_right hnc1] at h2 ⊢; exact ⟨h2, fun h _ => absurd h (by decide)⟩
 
+/-- **Real Compiled `6`-Callback Wrapper Soundness (`sfInd_6cb_tcOps_sound`)**:
+directly wires `SfIndCore6CbSound` onto all `6` compiled `lean__add_inductive_fn__*` wrapper specs
+(`lkIndTcExpr5Spec`, `lkIndTcCheckSpec`, `lkIndTcIsDefEqSpec` — extracted via
+`lkIndPre40_unwrap_tc_ops`), passing non-null `&m_s.lctx = st + 48#64 ≠ 0#64`! -/
+theorem sfInd_6cb_tcOps_sound {InBound : Nat → Prop} {Ψ : CodeSpecEnv} {den : LkHeapDen}
+    {tcCtx pW pI pC pS pT pD envPtr opsPtr st : BitVec 64}
+    {StateInv : VBudget → VBudget → (VName → Nat → Nat → Nat → Nat → Nat → Prop) →
+      Spec.VEnv → LkEnv → List LkName → (Nat → Nat) → BitVec 64 → VLCtx → Mem 64 → Prop}
+    (hLctxNe : st + 48#64 ≠ 0#64)
+    (hCb : SfIndCore6CbSound InBound Ψ den tcCtx pW pI pC pS pT pD envPtr StateInv) :
+    -- (1) `whnf` (`off = 0#64`, `err = 14#32`)
+    (∀ {budSub bud oc env lkenv lps v Δ rt t safety eE e' T w m Q},
+      StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
+      den.denEnv m envPtr lkenv → den.denLctx m (st + 48#64) Δ → den.denExpr m t eE →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' T →
+      InBound (w.eval v) → HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx T (.sort w) →
+      (∃ R, (cell64 (st + 24#64) opsPtr ⋆ cell64 (opsPtr + 0#64) pW ⋆
+        cell64 (opsPtr + 48#64) tcCtx ⋆ cell64 (st + 16#64) envPtr ⋆
+        cell (t := i32) (st + 92#64) safety ⋆ R) m) →
+      lkIndTcExpr5Spec Ψ 0#64 14#32 (rt, st, t, ()) m Q (fun _ _ _ _ => False) →
+      lkIndTcExpr5Spec Ψ 0#64 14#32 (rt, st, t, ()) m
+        (fun (ok, r, err, ()) m1 =>
+          Q (ok, r, err, ()) m1 ∧ (ok = false → err ≠ 0#32) ∧
+          (ok = true → r ≠ 0#64 ∧
+            StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            ∃ (e2E : LkExpr) (e2' : VExpr),
+              den.denExpr m1 r e2E ∧ TrExprS env lkenv lps Δ e2E e2' ∧
+              IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' e2' T))
+        (fun _ _ _ _ => False)) ∧
+    -- (2) `infer_type` (`off = 8#64`, `err = 14#32`)
+    (∀ {budSub bud oc env lkenv lps v Δ rt t safety eE e' m Q},
+      StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
+      den.denEnv m envPtr lkenv → den.denLctx m (st + 48#64) Δ → den.denExpr m t eE →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
+      TcInferPreCastB InBound bud env oc lkenv lps v Δ true eE →
+      (∃ R, (cell64 (st + 24#64) opsPtr ⋆ cell64 (opsPtr + 8#64) pI ⋆
+        cell64 (opsPtr + 48#64) tcCtx ⋆ cell64 (st + 16#64) envPtr ⋆
+        cell (t := i32) (st + 92#64) safety ⋆ R) m) →
+      lkIndTcExpr5Spec Ψ 8#64 14#32 (rt, st, t, ()) m Q (fun _ _ _ _ => False) →
+      lkIndTcExpr5Spec Ψ 8#64 14#32 (rt, st, t, ()) m
+        (fun (ok, r, err, ()) m1 =>
+          Q (ok, r, err, ()) m1 ∧ (ok = false → err ≠ 0#32) ∧
+          (ok = true → r ≠ 0#64 ∧
+            StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            ∃ (tyE : LkExpr) (ty' : VExpr) (u : VLevel),
+              den.denExpr m1 r tyE ∧ TrExprS env lkenv lps Δ tyE ty' ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' ty' ∧
+              InBound (u.eval v) ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx ty' (.sort u)))
+        (fun _ _ _ _ => False)) ∧
+    -- (3) `tc_check` (`off = 16#64`, `err = 14#32`)
+    (∀ {budSub bud oc env lkenv lps v Δ rt t lpsP safety eE m Q},
+      StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
+      den.denEnv m envPtr lkenv → den.denLctx m (st + 48#64) Δ →
+      den.denLps m lpsP lps → den.denExpr m t eE → lps.Nodup →
+      lkExprLC eE → LkExprLevelsBound InBound bud env lps v eE →
+      (∃ R, (cell64 (st + 24#64) opsPtr ⋆ cell64 (opsPtr + 16#64) pC ⋆
+        cell64 (opsPtr + 48#64) tcCtx ⋆ cell64 (st + 16#64) envPtr ⋆
+        cell (t := i32) (st + 92#64) safety ⋆ R) m) →
+      lkIndTcCheckSpec Ψ (rt, st, t, lpsP, ()) m Q (fun _ _ _ _ => False) →
+      lkIndTcCheckSpec Ψ (rt, st, t, lpsP, ()) m
+        (fun (ok, r, err, ()) m1 =>
+          Q (ok, r, err, ()) m1 ∧ (ok = false → err ≠ 0#32) ∧
+          (ok = true → r ≠ 0#64 ∧
+            StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            ∃ (e' : VExpr) (tyE : LkExpr) (ty' : VExpr) (u : VLevel),
+              TrExprS env lkenv lps Δ eE e' ∧
+              den.denExpr m1 r tyE ∧ TrExprS env lkenv lps Δ tyE ty' ∧
+              e'.WF lps.length Δ.entries.length ∧ ty'.WF lps.length Δ.entries.length ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' ty' ∧
+              InBound (u.eval v) ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx ty' (.sort u)))
+        (fun _ _ _ _ => False)) ∧
+    -- (4) `ensure_sort` (`off = 24#64`, `err = 9#32`)
+    (∀ {budSub bud oc env lkenv lps v Δ rt t safety eE e' w m Q},
+      StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
+      den.denEnv m envPtr lkenv → den.denLctx m (st + 48#64) Δ → den.denExpr m t eE →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' → InBound (w.eval v) →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort w) →
+      (∃ R, (cell64 (st + 24#64) opsPtr ⋆ cell64 (opsPtr + 24#64) pS ⋆
+        cell64 (opsPtr + 48#64) tcCtx ⋆ cell64 (st + 16#64) envPtr ⋆
+        cell (t := i32) (st + 92#64) safety ⋆ R) m) →
+      lkIndTcExpr5Spec Ψ 24#64 9#32 (rt, st, t, ()) m Q (fun _ _ _ _ => False) →
+      lkIndTcExpr5Spec Ψ 24#64 9#32 (rt, st, t, ()) m
+        (fun (ok, r, err, ()) m1 =>
+          Q (ok, r, err, ()) m1 ∧ (ok = false → err ≠ 0#32) ∧
+          (ok = true → r ≠ 0#64 ∧
+            StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            ∃ (uE : LkLevel) (u : VLevel),
+              den.denExpr m1 r (.sort uE) ∧ lkLevelToVLevel lps uE = some u ∧
+              u.WF lps.length ∧ InBound (u.eval v) ∧
+              IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort u) (.sort w)))
+        (fun _ _ _ _ => False)) ∧
+    -- (5) `ensure_type` (`off = 32#64`, `err = 9#32`)
+    (∀ {budSub bud oc env lkenv lps v Δ rt t safety eE e' m Q},
+      StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
+      den.denEnv m envPtr lkenv → den.denLctx m (st + 48#64) Δ → den.denExpr m t eE →
+      lkExprLC eE → TrExprS env lkenv lps Δ eE e' →
+      TcInferPreCastB InBound bud env oc lkenv lps v Δ true eE →
+      (∃ R, (cell64 (st + 24#64) opsPtr ⋆ cell64 (opsPtr + 32#64) pT ⋆
+        cell64 (opsPtr + 48#64) tcCtx ⋆ cell64 (st + 16#64) envPtr ⋆
+        cell (t := i32) (st + 92#64) safety ⋆ R) m) →
+      lkIndTcExpr5Spec Ψ 32#64 9#32 (rt, st, t, ()) m Q (fun _ _ _ _ => False) →
+      lkIndTcExpr5Spec Ψ 32#64 9#32 (rt, st, t, ()) m
+        (fun (ok, r, err, ()) m1 =>
+          Q (ok, r, err, ()) m1 ∧ (ok = false → err ≠ 0#32) ∧
+          (ok = true → r ≠ 0#64 ∧
+            StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            ∃ (uE : LkLevel) (u : VLevel),
+              den.denExpr m1 r (.sort uE) ∧ lkLevelToVLevel lps uE = some u ∧
+              u.WF lps.length ∧ InBound (u.eval v) ∧
+              HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort u)))
+        (fun _ _ _ _ => False)) ∧
+    -- (6) `is_def_eq` (`off = 40#64`, `err = 14#32`)
+    (∀ {budSub bud oc env lkenv lps v Δ rt t1 t2 safety aE bE a' b' T w m Q},
+      StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m →
+      TrEnvCastB InBound budSub bud env oc lkenv →
+      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx →
+      den.denEnv m envPtr lkenv → den.denLctx m (st + 48#64) Δ →
+      den.denExpr m t1 aE → den.denExpr m t2 bE → lkExprLC aE → lkExprLC bE →
+      TrExprS env lkenv lps Δ aE a' → TrExprS env lkenv lps Δ bE b' →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx a' T →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx b' T →
+      InBound (w.eval v) → HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx T (.sort w) →
+      (∃ R, (cell64 (st + 24#64) opsPtr ⋆ cell64 (opsPtr + 40#64) pD ⋆
+        cell64 (opsPtr + 48#64) tcCtx ⋆ cell64 (st + 16#64) envPtr ⋆
+        cell (t := i32) (st + 92#64) safety ⋆ R) m) →
+      lkIndTcIsDefEqSpec Ψ (rt, st, t1, t2, ()) m Q (fun _ _ _ _ => False) →
+      lkIndTcIsDefEqSpec Ψ (rt, st, t1, t2, ()) m
+        (fun (ok, eqB, err, ()) m1 =>
+          Q (ok, eqB, err, ()) m1 ∧ (ok = false → err ≠ 0#32) ∧
+          (ok = true → eqB = true →
+            StateInv budSub bud oc env lkenv lps v (st + 48#64) Δ m1 ∧
+            den.denEnv m1 envPtr lkenv ∧
+            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx a' b' T))
+        (fun _ _ _ _ => False)) := by
+  have hC64 : ∀ {p a b : BitVec 64} {R1 R2 m},
+      (cell64 p a ⋆ R1) m → (cell64 p b ⋆ R2) m → a = b := fun h1 h2 =>
+    Option.some.inj ((loadVal_cell64 h1).symm.trans (loadVal_cell64 h2))
+  have hPin : ∀ {off fnP aOps aFn aCtx aEnv : BitVec 64} {s1 s2 : BitVec 32} {R1 R2 m},
+      (cell64 (st + 24#64) opsPtr ⋆ cell64 (opsPtr + off) fnP ⋆ cell64 (opsPtr + 48#64) tcCtx ⋆
+        cell64 (st + 16#64) envPtr ⋆ cell (t := i32) (st + 92#64) s1 ⋆ R1) m →
+      (cell64 (st + 24#64) aOps ⋆ cell64 (aOps + off) aFn ⋆ cell64 (aOps + 48#64) aCtx ⋆
+        cell64 (st + 16#64) aEnv ⋆ cell (t := i32) (st + 92#64) s2 ⋆ R2) m →
+      aOps = opsPtr ∧ aFn = fnP ∧ aCtx = tcCtx ∧ aEnv = envPtr := by
+    intro off fnP aOps aFn aCtx aEnv s1 s2 R1 R2 m h1 h2
+    have hO : aOps = opsPtr :=
+      hC64 (by fperm h2 : (cell64 (st + 24#64) aOps ⋆ _) m)
+        (by fperm h1 : (cell64 (st + 24#64) opsPtr ⋆ _) m)
+    subst hO
+    have hF : aFn = fnP :=
+      hC64 (by fperm h2 : (cell64 (aOps + off) aFn ⋆ _) m)
+        (by fperm h1 : (cell64 (aOps + off) fnP ⋆ _) m)
+    have hC : aCtx = tcCtx :=
+      hC64 (by fperm h2 : (cell64 (aOps + 48#64) aCtx ⋆ _) m)
+        (by fperm h1 : (cell64 (aOps + 48#64) tcCtx ⋆ _) m)
+    have hE : aEnv = envPtr :=
+      hC64 (by fperm h2 : (cell64 (st + 16#64) aEnv ⋆ _) m)
+        (by fperm h1 : (cell64 (st + 16#64) envPtr ⋆ _) m)
+    exact ⟨rfl, hF, hC, hE⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rintro budSub bud oc env lkenv lps v Δ rt t safety eE e' T w m Q
+      hSI hTr hCtx hDE hDL hDX hLC hTE hTy hW hTyW ⟨R1, hm1⟩ ⟨aO, aF, aC, aE, s2, R2, hm2, hCall⟩
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hPin hm1 hm2
+    refine ⟨aO, aF, aC, aE, s2, R2, hm2, hCb.codeSpec_mono _ _ _ _ _ _ _
+      (hCb.whnf_sound hLctxNe hSI hTr hCtx hDE hDL hDX hLC hTE hTy hW hTyW hCall) ?_⟩
+    rintro ⟨r, ⟨⟩⟩ m1 ⟨hq, hr⟩; dsimp only at hq ⊢
+    by_cases hr0 : r = 0#64
+    · rw [ite_eq_left hr0] at hq ⊢; exact ⟨hq, fun _ => by decide, fun h => by cases h⟩
+    · rw [ite_eq_right hr0] at hq ⊢
+      obtain ⟨hSI1, hDE1, hW1⟩ := hr hr0
+      exact ⟨hq, (fun h => by cases h), fun _ => ⟨hr0, hSI1, hDE1, hW1⟩⟩
+  · rintro budSub bud oc env lkenv lps v Δ rt t safety eE e' m Q
+      hSI hTr hCtx hDE hDL hDX hLC hTE hPre ⟨R1, hm1⟩ ⟨aO, aF, aC, aE, s2, R2, hm2, hCall⟩
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hPin hm1 hm2
+    refine ⟨aO, aF, aC, aE, s2, R2, hm2, hCb.codeSpec_mono _ _ _ _ _ _ _
+      (hCb.infer_sound hLctxNe hSI hTr hCtx hDE hDL hDX hLC hTE hPre hCall) ?_⟩
+    rintro ⟨r, ⟨⟩⟩ m1 ⟨hq, hr⟩; dsimp only at hq ⊢
+    by_cases hr0 : r = 0#64
+    · rw [ite_eq_left hr0] at hq ⊢; exact ⟨hq, fun _ => by decide, fun h => by cases h⟩
+    · rw [ite_eq_right hr0] at hq ⊢
+      obtain ⟨hSI1, hDE1, hI1⟩ := hr hr0
+      exact ⟨hq, (fun h => by cases h), fun _ => ⟨hr0, hSI1, hDE1, hI1⟩⟩
+  · rintro budSub bud oc env lkenv lps v Δ rt t lpsP safety eE m Q
+      hSI hTr hCtx hDE hDL hDLp hDX hNd hLC hBd ⟨R1, hm1⟩ ⟨aO, aF, aC, aE, s2, R2, hm2, hCall⟩
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hPin hm1 hm2
+    refine ⟨aO, aF, aC, aE, s2, R2, hm2, hCb.codeSpec_mono _ _ _ _ _ _ _
+      (hCb.check_sound hLctxNe hSI hTr hCtx hDE hDL hDLp hDX hNd hLC hBd hCall) ?_⟩
+    rintro ⟨r, ⟨⟩⟩ m1 ⟨hq, hr⟩; dsimp only at hq ⊢
+    by_cases hr0 : r = 0#64
+    · rw [ite_eq_left hr0] at hq ⊢; exact ⟨hq, fun _ => by decide, fun h => by cases h⟩
+    · rw [ite_eq_right hr0] at hq ⊢
+      obtain ⟨hSI1, hDE1, hC1⟩ := hr hr0
+      exact ⟨hq, (fun h => by cases h), fun _ => ⟨hr0, hSI1, hDE1, hC1⟩⟩
+  · rintro budSub bud oc env lkenv lps v Δ rt t safety eE e' w m Q
+      hSI hTr hCtx hDE hDL hDX hLC hTE hW hTy ⟨R1, hm1⟩ ⟨aO, aF, aC, aE, s2, R2, hm2, hCall⟩
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hPin hm1 hm2
+    refine ⟨aO, aF, aC, aE, s2, R2, hm2, hCb.codeSpec_mono _ _ _ _ _ _ _
+      (hCb.ensure_sort_sound hLctxNe hSI hTr hCtx hDE hDL hDX hLC hTE hW hTy hCall) ?_⟩
+    rintro ⟨r, ⟨⟩⟩ m1 ⟨hq, hr⟩; dsimp only at hq ⊢
+    by_cases hr0 : r = 0#64
+    · rw [ite_eq_left hr0] at hq ⊢; exact ⟨hq, fun _ => by decide, fun h => by cases h⟩
+    · rw [ite_eq_right hr0] at hq ⊢
+      obtain ⟨hSI1, hDE1, hS1⟩ := hr hr0
+      exact ⟨hq, (fun h => by cases h), fun _ => ⟨hr0, hSI1, hDE1, hS1⟩⟩
+  · rintro budSub bud oc env lkenv lps v Δ rt t safety eE e' m Q
+      hSI hTr hCtx hDE hDL hDX hLC hTE hPre ⟨R1, hm1⟩ ⟨aO, aF, aC, aE, s2, R2, hm2, hCall⟩
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hPin hm1 hm2
+    refine ⟨aO, aF, aC, aE, s2, R2, hm2, hCb.codeSpec_mono _ _ _ _ _ _ _
+      (hCb.ensure_type_sound hLctxNe hSI hTr hCtx hDE hDL hDX hLC hTE hPre hCall) ?_⟩
+    rintro ⟨r, ⟨⟩⟩ m1 ⟨hq, hr⟩; dsimp only at hq ⊢
+    by_cases hr0 : r = 0#64
+    · rw [ite_eq_left hr0] at hq ⊢; exact ⟨hq, fun _ => by decide, fun h => by cases h⟩
+    · rw [ite_eq_right hr0] at hq ⊢
+      obtain ⟨hSI1, hDE1, hT1⟩ := hr hr0
+      exact ⟨hq, (fun h => by cases h), fun _ => ⟨hr0, hSI1, hDE1, hT1⟩⟩
+  · rintro budSub bud oc env lkenv lps v Δ rt t1 t2 safety aE bE a' b' T w m Q
+      hSI hTr hCtx hDE hDL hDA hDB hLCA hLCB hTA hTB hTyA hTyB hW hTyW
+      ⟨R1, hm1⟩ ⟨aO, aF, aC, aE, s2, R2, hm2, hCall⟩
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hPin hm1 hm2
+    refine ⟨aO, aF, aC, aE, s2, R2, hm2, hCb.codeSpec_mono _ _ _ _ _ _ _
+      (hCb.is_def_eq_sound hLctxNe hSI hTr hCtx hDE hDL hDA hDB hLCA hLCB hTA hTB
+        hTyA hTyB hW hTyW hCall) ?_⟩
+    rintro ⟨r, ⟨⟩⟩ m1 ⟨hq, hr⟩; dsimp only at hq ⊢
+    by_cases hr2 : r = 2#32
+    · rw [ite_eq_left hr2] at hq ⊢; exact ⟨hq, fun _ => by decide, fun h => by cases h⟩
+    · rw [ite_eq_right hr2] at hq ⊢
+      refine ⟨hq, (fun h => by cases h), fun _ hdec => ?_⟩
+      exact hr (of_decide_eq_true hdec)
+
 /-! ## 3. Full `13`-Stage `lkAddIndRunSpec` & `lkAddInductiveCoreSpec` CPS Walkers -/
 
 /-- **Stage-by-Stage `add_inductive_fn::run()` Semantic Refinement Contract
 (`SfIndRunStagesSound`)**:
-threads per-stage state invariants `St0 → St1 → ... → St13` across ALL `13` stages of REAL
-compiled `lkAddIndRunSpec (lkIndPreK 40 Γext Ψ ro)`, backed by `SfIndCore6CbSound` for the `6`
-`LkIndTcOps` callbacks (`whnf`, `infer`, `check`, `ensure_sort`, `ensure_type`, `is_def_eq`)!
+threads per-stage state invariants `St0 → St1 → ... → St13` and `IndStateFor indSt` ownership
+across ALL `13` stages of REAL compiled `lkAddIndRunSpec (lkIndPreK 40 Γext Ψ ro)` (whose TC
+queries run through `sfInd_6cb_tcOps_sound` / `SfIndCore6CbSound`)!
 Every stage uses contravariant CPS postcondition strengthening (so NO conclusion is ever assumed
 in any precondition), and every failing stage proves `err ≠ 0#32` so rollback NEVER masks an
 error into `ok = true`! -/
 structure SfIndRunStagesSound (InBound : Nat → Prop) (budSub : VBudget)
     (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState) (den : LkHeapDen)
     (CorePres : BitVec 64 → BitVec 64 → Mem 64 → Prop)
+    (IndStateFor : BitVec 64 → Mem 64 → Prop)
     (StInv : Fin 14 → Mem 64 → Prop)
     (env : Spec.VEnv) (lkenv : LkEnv) (rt pool envPtr stWrap decl' indSt : BitVec 64)
     (lps : List LkName) (np : Nat) (tys : List LkInductiveType) : Prop where
@@ -826,7 +1079,7 @@ structure SfIndRunStagesSound (InBound : Nat → Prop) (budSub : VBudget)
       Env.InductiveWp6.cCall (lkIndPreK 40 Γext Ψ ro)
         "lk_ind_check_dup_lparams" t2 [i32] (pool, lpsP, ())
         (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → StInv 1 m')) m
-  /-- Stage 2 (`check_inductive_types`): checks type formers via `SfIndCore6CbSound`. -/
+  /-- Stage 2 (`check_inductive_types`): checks type formers (`StInv 1 → StInv 2`). -/
   stage2_checkTypes :
     ∀ {m : Mem 64} {Q : Post tExpV}, StInv 1 m →
       Env.InductiveWp6.cCall (lkIndPreK 40 Γext Ψ ro)
@@ -913,8 +1166,8 @@ structure SfIndRunStagesSound (InBound : Nat → Prop) (budSub : VBudget)
         "lean__add_inductive_fn__declare_recursors" t2 tExpV (rt, indSt, ())
         (fun (ok, err, ()) m' => Q (ok, err, ()) m' ∧
           (ok = false → err ≠ 0#32) ∧ (ok = true → StInv 11 m')) m
-  /-- Stage 12 (`check_recursors`): verifies recursor types & reduction rules via
-  `SfIndCore6CbSound`. -/
+  /-- Stage 12 (`check_recursors`): verifies recursor types & reduction rules (`StInv 11 → StInv
+  12`). -/
   stage12_checkRecs :
     ∀ {m : Mem 64} {Q : Post tExpV}, StInv 11 m →
       Env.InductiveWp6.cCall (lkIndPreK 40 Γext Ψ ro)
@@ -941,9 +1194,10 @@ structure SfIndRunStagesSound (InBound : Nat → Prop) (budSub : VBudget)
   st0_pool_env : ∀ {m : Mem 64}, StInv 0 m →
     (∀ p R, (cell64 (indSt + 8#64) p ⋆ R) m → p = pool) ∧
     (∀ e R, (cell64 (indSt + 16#64) e ⋆ R) m → e = envPtr)
-  /-- Final stage `StInv 13` yields `LkIndPhase1RunFacts`, `den.denEnv`, `CorePres`, and
-  canonical-hook identity! -/
+  /-- Final stage `StInv 13` yields `IndStateFor indSt`, `LkIndPhase1RunFacts`, `den.denEnv`,
+  `CorePres`, and canonical-hook identity! -/
   st13_facts : ∀ {m : Mem 64}, StInv 13 m →
+    IndStateFor indSt m ∧
     ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
       den.denEnv m envPtr lkenv' ∧
       CorePres stWrap decl' m ∧
@@ -954,16 +1208,18 @@ structure SfIndRunStagesSound (InBound : Nat → Prop) (budSub : VBudget)
 /-- **Full `13`-Stage `add_inductive_fn::run()` Soundness Theorem
 (`sfInd_addIndRun_phase1_sound`)**:
 genuinely walks REAL compiled `lkAddIndRunSpec (lkIndPreK 40 Γext Ψ ro)` across ALL `13` stages
-and every error/rollback branch, producing `AddInduct`, `AddInductDomainClosed`,
-`InductWFB InBound`, and `RespectsStdHooks` on every `(true, 0#32)` return! -/
+and every error/rollback branch, threading `IndStateFor self m'` and producing `AddInduct`,
+`AddInductDomainClosed`, `InductWFB InBound`, and `RespectsStdHooks` on every `(true, 0#32)`
+return! -/
 theorem sfInd_addIndRun_phase1_sound {InBound : Nat → Prop} {budSub : VBudget}
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen}
     {CorePres : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {StInv : Fin 14 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr stWrap decl' self : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
     (hHook : LkInductHookSafe lkenv env lps np tys)
-    (hSt : SfIndRunStagesSound InBound budSub Γext Ψ ro den CorePres StInv env lkenv
+    (hSt : SfIndRunStagesSound InBound budSub Γext Ψ ro den CorePres IndStateFor StInv env lkenv
       rt pool envPtr stWrap decl' self lps np tys)
     {m : Mem 64} {Q : Post tExpV}
     (hSt0 : StInv 0 m)
@@ -973,6 +1229,7 @@ theorem sfInd_addIndRun_phase1_sound {InBound : Nat → Prop} {budSub : VBudget}
         Q (ok, err, ()) m' ∧
         (ok = false → err ≠ 0#32) ∧
         (ok = true →
+          IndStateFor self m' ∧
           ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
             den.denEnv m' envPtr lkenv' ∧
             CorePres stWrap decl' m' ∧
@@ -984,6 +1241,7 @@ theorem sfInd_addIndRun_phase1_sound {InBound : Nat → Prop} {budSub : VBudget}
   let Q' : Post tExpV := fun (ok, err, ()) m' =>
     Q (ok, err, ()) m' ∧ (ok = false → err ≠ 0#32) ∧
     (ok = true →
+      IndStateFor self m' ∧
       ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
         den.denEnv m' envPtr lkenv' ∧ CorePres stWrap decl' m' ∧
         AddInduct lkenv env lps np tys false lkenv' (vd.addInduct env) ∧
@@ -1026,12 +1284,13 @@ theorem sfInd_addIndRun_phase1_sound {InBound : Nat → Prop} {budSub : VBudget}
         cCall6_mono
           (hSt.stage13_cleanCommit hI12 ⟨Rp2, hmP2⟩ ⟨Re2, hmE2⟩ ⟨RaD, hmAD⟩ ⟨RaS, hmAS⟩ h13)
           fun _ m13 ⟨hq13, hInv13⟩ => by
-            obtain ⟨lkenv', vd, okInd, hDen', hCp', hFacts, hCanon⟩ := hSt.st13_facts hInv13
+            obtain ⟨hIndSt, lkenv', vd, okInd, hDen', hCp', hFacts, hCanon⟩ := hSt.st13_facts hInv13
             obtain ⟨hAdd, hDom⟩ := lkIndPhase1RunFacts_to_addInduct hFacts
             have hWfb := lkIndPhase1RunFacts_to_inductWFB hFacts
             have hSh := lkInductHookSafe_to_respectsStdHooks hHook hFacts.names_match hCanon
             exact ⟨hq13, (fun hf => by cases hf),
-              fun _ => ⟨lkenv', vd, okInd, hDen', hCp', hAdd, hDom, hWfb, hSh⟩⟩⟩)))))))))))) h1
+              fun _ => ⟨hIndSt, lkenv', vd, okInd, hDen', hCp', hAdd, hDom, hWfb, hSh⟩⟩⟩
+            )))))))))))) h1
 
 /-- **Generalized Phase-1 Core Refinement Contract (`AddIndCorePhase1FaithfulGen InBound`)**:
 parameterizes `UnivAddDeclIndWpBase.AddIndCorePhase1FaithfulB` over ANY universe bound `InBound`
@@ -1096,13 +1355,16 @@ theorem addIndCorePhase1FaithfulGen7_to_B8 {budSub : VBudget} {Γc : Env} {den :
 
 /-- **Real Compiled `lean__add_inductive_core` Entry/Teardown Framing Contract
 (`SfIndCoreEntryFaithful`)**:
-packages ONLY the `lk_ind_state_new` initialization (producing `SfIndRunStagesSound` on the
-allocated `self : LkIndState *`) and `lk_ind_state_destroy` teardown preservation over real
-compiled `lkIndPreK 41 Γext Ψ ro`! -/
+packages ONLY the `lk_ind_state_new` initialization (producing `SfIndRunStagesSound` with owned
+`IndStateFor self` token) and `lk_ind_state_destroy` teardown preservation over real compiled
+`lkIndPreK 41 Γext Ψ ro`! Threading `IndStateFor self m` into `state_destroy_ok` mirrors
+`NestedStateFor` (`UnivAddDeclIndWpBase.lean:1099-1101`), preventing `self` from aliasing
+`den.denEnv` (`envPtr` / `opsPtr`) or `CorePres`! -/
 structure SfIndCoreEntryFaithful (InBound : Nat → Prop) (budSub : VBudget)
     (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState) (den : LkHeapDen)
     (DenIndDecl : Mem 64 → BitVec 64 → Prop)
     (CorePres : BitVec 64 → BitVec 64 → Mem 64 → Prop)
+    (IndStateFor : BitVec 64 → Mem 64 → Prop)
     (env : Spec.VEnv) (lkenv : LkEnv) (rt pool envPtr opsPtr : BitVec 64)
     (lps : List LkName) (np : Nat) (tys : List LkInductiveType) : Prop where
   /-- `lk_ind_state_new` on non-null `self` initializes `SfIndRunStagesSound` (`StInv 0`). -/
@@ -1117,15 +1379,15 @@ structure SfIndCoreEntryFaithful (InBound : Nat → Prop) (budSub : VBudget)
           Q (self, ()) m' ∧
           (self ≠ 0#64 →
             ∃ (StInv : Fin 14 → Mem 64 → Prop),
-              SfIndRunStagesSound InBound budSub Γext Ψ ro den CorePres StInv env lkenv
+              SfIndRunStagesSound InBound budSub Γext Ψ ro den CorePres IndStateFor StInv env lkenv
                 rt pool envPtr stWrap decl' self lps np tys ∧
               StInv 0 m'))
         (fun _ _ _ _ => False)
-  /-- `lk_ind_state_destroy(self, 0#32)` after a successful `run()` preserves `den.denEnv` and
-  `CorePres stWrap decl'`. -/
+  /-- `lk_ind_state_destroy(self, 0#32)` on an owned `IndStateFor self m` after a successful `run()`
+  preserves `den.denEnv` and `CorePres stWrap decl'`. -/
   state_destroy_ok :
     ∀ {stWrap decl' self : BitVec 64} {lkenv' : LkEnv} {m : Mem 64} {Q : Post []},
-      den.denEnv m envPtr lkenv' → CorePres stWrap decl' m →
+      IndStateFor self m → den.denEnv m envPtr lkenv' → CorePres stWrap decl' m →
       lkIndStateDestroySpec (self, 0#32, ()) m Q (fun _ _ _ _ => False) →
       lkIndStateDestroySpec (self, 0#32, ()) m
         (fun () m' => Q () m' ∧ den.denEnv m' envPtr lkenv' ∧ CorePres stWrap decl' m')
@@ -1136,16 +1398,17 @@ structure SfIndCoreEntryFaithful (InBound : Nat → Prop) (budSub : VBudget)
 unwraps `"lean__add_inductive_core"` inside real compiled `lkIndNestedPre23 Γext Ψ ro` into
 `lkAddInductiveCoreSpec`, walks every null/scalar/kind/nparams guard, runs `lk_ind_state_new`,
 unwraps `"lean__add_inductive_fn__run"` directly into `lkAddIndRunSpec (lkIndPreK 40 Γext Ψ ro)`,
-walks ALL `13` stages via `sfInd_addIndRun_phase1_sound`, tears down `LkIndState` via
+walks ALL `13` stages via `sfInd_addIndRun_phase1_sound`, tears down owned `IndStateFor self` via
 `lkIndStateDestroySpec`, and discharges **`AddIndCorePhase1FaithfulGen InBound`** directly on
 real compiled `lkIndNestedPre23 Γext Ψ ro`! -/
 theorem sfInd_addInductiveCore_phase1_sound {InBound : Nat → Prop} {budSub : VBudget}
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen}
     {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {CorePres : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {IndStateFor : BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
-    (hEntry : SfIndCoreEntryFaithful InBound budSub Γext Ψ ro den DenIndDecl CorePres
+    (hEntry : SfIndCoreEntryFaithful InBound budSub Γext Ψ ro den DenIndDecl CorePres IndStateFor
       env lkenv rt pool envPtr opsPtr lps np tys) :
     AddIndCorePhase1FaithfulGen InBound budSub (lkIndNestedPre23 Γext Ψ ro) den
       DenIndDecl CorePres env lkenv rt pool envPtr opsPtr lps np tys := by
@@ -1215,8 +1478,8 @@ theorem sfInd_addInductiveCore_phase1_sound {InBound : Nat → Prop} {budSub : V
     exact lkIndStateDestroySpec_mono_r h4 fun () m5 hq5 => hErr errR m5 (hErrR rfl) hq5
   | true =>
     simp only [↓reduceIte] at h4 ⊢
-    obtain ⟨lkenv', vd, okInd, hDen4, hCp4, hAdd, hDom, hWfb, hSh⟩ := hOkR rfl
-    exact lkIndStateDestroySpec_mono_r (hEntry.state_destroy_ok hDen4 hCp4 h4)
+    obtain ⟨hIndSt4, lkenv', vd, okInd, hDen4, hCp4, hAdd, hDom, hWfb, hSh⟩ := hOkR rfl
+    exact lkIndStateDestroySpec_mono_r (hEntry.state_destroy_ok hIndSt4 hDen4 hCp4 h4)
       fun () m5 ⟨hq5, hDen5, hCp5⟩ =>
         ⟨hQ0 _ _ (hQ1 _ _ hq5), (fun hf => by cases hf),
          fun _ => ⟨lkenv', vd, okInd, hDen5, hCp5, hAdd, hDom, hWfb, hSh⟩⟩
@@ -1234,6 +1497,7 @@ end
 #assert_std3 sfInd_stage1_dupLParams_walk
 #assert_std3 sfInd_kTargetSpec_sound
 #assert_std3 sfInd_largeElimSpec_sound
+#assert_std3 sfInd_6cb_tcOps_sound
 #assert_std3 SfIndRunStagesSound
 #assert_std3 sfInd_addIndRun_phase1_sound
 #assert_std3 AddIndCorePhase1FaithfulGen
