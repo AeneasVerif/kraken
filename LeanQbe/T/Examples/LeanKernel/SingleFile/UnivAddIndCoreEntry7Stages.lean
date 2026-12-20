@@ -41,19 +41,20 @@ and `lkIndStateDestroySpec` over `sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt
      `sfIndState288_to_region`, and `sfLiveExtCore_free_scratch` on `self`)!
    - `lkIndStateDestroySpec_owned_ok`: directly discharges `SfIndCoreEntryFaithful.state_destroy_ok`
      for ANY post-run `lkenv'` with **ZERO extra teardown assumptions**!
-3. **Direct Compiled Stages 1–13 Walkers & `SfIndCoreEntryFaithful InBound7` Discharge**:
-   - **Stage 1 (`lk_ind_check_dup_lparams`)**: discharged DIRECTLY from `#71`'s
-     `sfInd_stage1_dupLParams_walk`!
-   - **Stage 4 (`lk_ind_init_k_target`)**: discharged DIRECTLY from `#71`'s
-     `lkIndPre40_unwrap_init_k_target` + `sfInd_kTargetSpec_sound` +
-     `lkIndPre40_enter_init_k_target`!
-   - **Stage 5 (`lk_ind_check_large_elim`)**: discharged DIRECTLY from `#71`'s
-     `lkIndPre40_unwrap_check_large_elim` + `sfInd_largeElimSpec_sound` +
-     `lkIndPre40_enter_check_large_elim`!
-   - **Stage 6 (`lk_ind_init_elim_level`)**, **Stage 13 (`lk_env_update_clean_induct_block`)**,
-     and **Stages 2, 3, 7–12**: unwrapped/entered directly on real compiled `lkIndPreK 40` specs!
-   - **`sfIndCoreEntryFaithful_compiled`**: discharges `SfIndCoreEntryFaithful InBound7` directly
-     from compiled `lkIndStateNewSpec (lkIndPreK 13)` + `lkIndStateDestroySpec` + Stages 1–13!
+3. **Direct Compiled Stage Walkers & `SfIndCoreEntryFaithful InBound7` Discharge**:
+   - **Stage 1 (`sfIndStage1_dupLParams_compiled`)**: wired directly in
+     `sfIndCoreEntryFaithful_compiled` from `#71`'s `sfInd_stage1_dupLParams_walk`!
+   - **Stage 4 (`sfIndStage4_initKTarget_compiled`)**: standalone compiled helper unwrapping
+     `lkIndPre40_unwrap_init_k_target`, applying `#71`'s `sfInd_kTargetSpec_sound`, and re-entering
+     via `lkIndPre40_enter_init_k_target`!
+   - **Stage 13 (`sfIndStage13_cleanCommit_compiled`)**: wired directly in
+     `sfIndCoreEntryFaithful_compiled` via `lkIndPre40_unwrap_update_clean_block` /
+     `lkIndPre40_enter_update_clean_block` into `Γext "lk_env_update_clean_induct_block"`!
+   - **`sfIndCoreEntryFaithful_compiled`**: unwraps/re-enters `lkIndStateNewSpec (lkIndPreK 13)`
+     and `lkIndStateDestroySpec` (`lkIndStateDestroySpec_owned_ok`), wiring Stage 1 via
+     `sfIndStage1_dupLParams_compiled`, Stage 13 via `sfIndStage13_cleanCommit_compiled`, and
+     Stages 2–12 directly through `lkIndPre40_unwrap_*` / `lkIndPre40_enter_*` from
+     `SfIndCoreStagesInner7.state_new_body`!
 -/
 
 set_option autoImplicit false

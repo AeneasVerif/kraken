@@ -32,9 +32,11 @@ compile-time `#eval`-verified **`0`-hypothesis (`isForall = false`)** witness in
      `lkRtMetaMem`, `nvDeclAddr` with `hdr.tag = 6#8`, non-scalar `nparams = 2#64`) and concrete
      Phase-1 `False : Prop` declaration (`lkFalseTypeW`, `lkInductPhase1NonNested = true`,
      `LkInductHookSafe` from `nv_false_induct_phase1_wfb8`).
-   - Exercises real compiled `lkNestedStateNewSpec` (reads `nparams = 2#64`, `lk_is_scalar = 0#32`,
-     returns `st = 0#64`) and real compiled `lkIndStateNewSpec` (calls
-     `c0_mheap_malloc(nvRtAddr, 288)`, OOMs on empty `MultiHeapInv`, returns `self = 0#64`).
+   - Exercises real compiled `lkNestedStateNewSpec` on `lkIndNestedPreK 1` (reads `nparams = 2#64`,
+     `lk_is_scalar = 0#32`, returns `st = 0#64`) and real compiled `lkIndStateNewSpec` on
+     `lkIndPreK 13` (calls `c0_mheap_malloc(nvRtAddr, 288)`, OOMs on empty `MultiHeapInv`, returns
+     `self = 0#64`), while discharging `precheck_leaves` via unmapped `nvDeclAddr + 24#64` and
+     `elim_run_nonempty` via absence of `cell64 st nvRtAddr` in `nvMemCoreBadNp`.
 2. **Concrete `320`-Byte `LkNestedState` & `288`-Byte `LkIndState` Real Mapped `Mem 64` Witnesses**:
    - `nvMemNested320` (`320` mapped zero bytes at `0x20000#64`): satisfies `lkNestedState320Mem`
      AND `sfNestedState320_to_region` (`region 0x20000#64 320`).
@@ -43,10 +45,11 @@ compile-time `#eval`-verified **`0`-hypothesis (`isForall = false`)** witness in
 3. **Headline `0`-Hypothesis (`isForall = false`) Compile-Time `#eval`-Verified Capstone
    (`nv_addIndCoreEntry7_zero_hyp_witness`)**:
    - Simultaneously inhabits `LkIndPhase1NestedWrapFaithful`, `SfIndCoreEntryFaithful InBound7`,
-     `AddIndFaithfulB7` (via `addIndFaithfulB7_compiled_uncond`), real compiled
+     `AddIndFaithfulB7` (via `addIndFaithfulB7_of_entry7Bundle`), real compiled
      `Func.wpRoInd ... lk_env_add_inductive.body` (directly via
-     `lk_env_add_inductive_core_phase1_sound_castB7_entry7` on `nvMemCoreBadNp`), AND concrete
-     `320`-B / `288`-B state region witnesses!
+     `lk_env_add_inductive_core_phase1_sound_castB7_entry7` on `nvMemCoreBadNp`, exercising the
+     `rc = 2#32` early-rejection path on non-scalar `nparams = 2#64`), AND concrete `320`-B /
+     `288`-B state region merges!
 -/
 
 set_option autoImplicit false
@@ -412,9 +415,11 @@ public section
 
 /-! ## 3. Concrete `SfIndCoreEntry7Bundle` Inhabitation & `0`-Hyp Capstone Witness -/
 
-/-- Concrete `0`-hypothesis `SfIndCoreEntry7Bundle` on real mapped `Mem 64` (`nvMemCoreBadNp`),
-real compiled `lkIndNestedPre23` / `lkIndPreK 41` / `40` / `13`, and Phase-1 `False : Prop`
-(`lkFalseTypeW`)! -/
+/-- Concrete `0`-hypothesis `SfIndCoreEntry7Bundle` on real mapped `Mem 64` (`nvMemCoreBadNp`)
+and Phase-1 `False : Prop` (`lkFalseTypeW`): exercises real compiled `lkNestedStateNewSpec` on
+`lkIndNestedPreK 1` (non-scalar `nparams = 2#64` → `st = 0#64`) and `lkIndStateNewSpec` on
+`lkIndPreK 13` (empty `MultiHeapInv` OOM → `self = 0#64`), while discharging `precheck_leaves`
+via unmapped `nvDeclAddr + 24#64` and `elim_run_nonempty` via absent `cell64 st nvRtAddr`! -/
 theorem nvEntry7Bundle_concrete :
     SfIndCoreEntry7Bundle VBudget.empty nvExBotEnv nvExBotPsi nvExRo nvE7Den nvE7DenDecl
       Spec.VEnv.empty {} nvRtAddr 0x2000#64 nvEnvAddr nvDeclAddr 0x4000#64 [] 0 [lkFalseTypeW] := by
@@ -506,9 +511,10 @@ theorem nvEntry7_state_regions_witness :
 simultaneously inhabits:
 1. `LkIndPhase1NestedWrapFaithful` (via `lkIndPhase1NestedWrapFaithful_compiled`),
 2. `SfIndCoreEntryFaithful InBound7` (via `sfIndCoreEntryFaithful_compiled`),
-3. `AddIndFaithfulB7` (via `addIndFaithfulB7_compiled_uncond`),
+3. `AddIndFaithfulB7` (via `addIndFaithfulB7_of_entry7Bundle`),
 4. Real compiled `Func.wpRoInd ... lk_env_add_inductive.body` execution directly via
-   `lk_env_add_inductive_core_phase1_sound_castB7_entry7` on `1,624`-B `nvMemCoreBadNp`, AND
+   `lk_env_add_inductive_core_phase1_sound_castB7_entry7` on `1,624`-B `nvMemCoreBadNp`
+   (exercising the `rc = 2#32` early-rejection path on non-scalar `nparams = 2#64`), AND
 5. Concrete `320`-B `LkNestedState` & `288`-B `LkIndState` mapped-memory region merges! -/
 theorem nv_addIndCoreEntry7_zero_hyp_witness :
     LkIndPhase1NestedWrapFaithful (lkIndNestedPre23 nvExBotEnv nvExBotPsi nvExRo)
@@ -595,7 +601,7 @@ theorem nv_addIndCoreEntry7_zero_hyp_witness :
     (fun _ _ => rfl) hF.2.2.2.1 hF.2.2.2.2 hB ⟨rfl, hm0, rfl⟩ ⟨rfl, hm0, rfl⟩ hPre
   refine ⟨lkIndPhase1NestedWrapFaithful_compiled hB.nested,
     sfIndCoreEntryFaithful_compiled hB.stages,
-    addIndFaithfulB7_compiled_uncond hB, ?_,
+    addIndFaithfulB7_of_entry7Bundle hB, ?_,
     nvEntry7_state_regions_witness.1, nvEntry7_state_regions_witness.2⟩
   refine wpRoInd_conseq (RoState.CodeExtends.refl nvExRo) (fun _ _ _ _ _ _ _ h => h)
     (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ nvMemCoreBadNp hWp

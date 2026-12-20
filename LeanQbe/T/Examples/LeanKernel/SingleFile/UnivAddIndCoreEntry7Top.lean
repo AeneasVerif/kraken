@@ -21,34 +21,37 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E6 Unconditional Inductive-Core Entry7 Capstone (`SingleFile/UnivAddIndCoreEntry7Top`)
+# Wave-E6 Inductive-Core Entry7 Capstone (`SingleFile/UnivAddIndCoreEntry7Top`)
 
 Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`, `0`
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`)
 top-level assembly plugging `UnivAddIndCoreEntry7Nested` + `UnivAddIndCoreEntry7Stages` directly
 into `#71` (`UnivAddIndCoreSoundTop`) and `#86` (`UnivAddIndLoop7Top`), discharging
 `AddIndFaithfulB7`, `SfIndPhase1CompiledBridge7`, `lk_env_add_inductive_core_phase1_sound_castB7`,
-and `sfAddIndLoop7_induct_half_of_compiled7` on real compiled `lk_env_add_inductive` with
-**ZERO `hWrap`/`hEntry` assumptions**:
+and `sfAddIndLoop7_induct_half_of_compiled7` on real compiled `lk_env_add_inductive` from
+`SfIndCoreEntry7Bundle` (with zero separate `hWrap`/`hEntry` wrapper assumptions):
 
 1. **`SfIndCoreEntry7Bundle`**:
    - Pairs `SfNestedInner7` (the minimal compiled inner-body obligation of `lkIndNestedPre23`)
      and `SfIndCoreStagesInner7` (minimal compiled inner-stage obligation of `lkIndPreK 41`/`40`).
-2. **`addIndFaithfulB7_compiled_uncond`**:
+2. **`addIndFaithfulB7_of_entry7Bundle`**:
    - Plugs `lkIndPhase1NestedWrapFaithful_compiled` + `sfIndCoreEntryFaithful_compiled` directly
      into `#86`'s `addIndFaithfulB7_of_addIndCore`, discharging **`AddIndFaithfulB7`** directly on
-     real compiled `lkAddDeclIndFull_addIndSpec Γext Ψ ro` with **ZERO `hWrap`/`hEntry`**!
-3. **`sfIndPhase1CompiledBridge7_compiled_uncond`** &
-   **`sfIndPhase1CompiledBridge_compiled_uncond`**:
+     real compiled `lkAddDeclIndFull_addIndSpec Γext Ψ ro` from `hB : SfIndCoreEntry7Bundle`!
+3. **`sfIndPhase1CompiledBridge7_of_entry7Bundle`** &
+   **`sfIndPhase1CompiledBridge_of_entry7Bundle`**:
    - Discharges **`SfIndPhase1CompiledBridge7`** (headroom-7 `InductWFB InBound7`) and `#63`'s
-     `SfIndPhase1CompiledBridge` directly from `SfInd6CbSoundOps` + `SfIndCoreEntry7Bundle`!
+     `SfIndPhase1CompiledBridge` from `hNpSmall`, `hCbs : SfInd6CbSoundOps`, and
+     `hB : SfIndCoreEntry7Bundle`!
 4. **`lk_env_add_inductive_core_phase1_sound_castB7_entry7`**:
    - Discharges `#71`'s full compiled `Func.wpRoInd` headroom-7 soundness theorem on
      `lk_env_add_inductive.body` (`WFStd3CastB7`, `AddDeclCastB7`, `DeclAddOutcomeCastB`,
-     `RespectsStdHooks`) with **ZERO `hWrap`/`hEntry`**!
+     `RespectsStdHooks`) from `hB : SfIndCoreEntry7Bundle` (plus `hΨm`, `hcs`, `hwf7`, `htr`,
+     `hal`, `hNonNest`, `hHook`, `hDen`, `hDecl`, `hPre`)!
 5. **`sfAddIndLoop7_induct_half_of_compiled7_entry7`**:
-   - Plugs `sfIndPhase1CompiledBridge7_compiled_uncond` straight into `#86`'s
-     `sfAddIndLoop7_induct_half_of_compiled7` over `sfOpsLkHeapDenFramedH`!
+   - Plugs `sfIndPhase1CompiledBridge7_of_entry7Bundle` straight into `#86`'s
+     `sfAddIndLoop7_induct_half_of_compiled7` over `sfOpsLkHeapDenFramedH` (from `hNpSmall`,
+     `hPsiAddInd`, `hEntry7`, `hOracle7`, and the standard loop-step hypotheses)!
 -/
 
 set_option autoImplicit false
@@ -208,14 +211,14 @@ structure SfIndCoreEntry7Bundle (budSub : VBudget)
   stages : SfIndCoreStagesInner7 budSub Γext Ψ ro den DenIndDecl
     (SfOwnedIndDecl den rt envPtr) env lkenv rt pool envPtr opsPtr lps np tys
 
-/-! ## 2. Headline Unconditional Capstones (`ZERO hWrap / ZERO hEntry`!) -/
+/-! ## 2. Headline Entry7 Bundle Capstones (Zero Separate `hWrap` / `hEntry`!) -/
 
-/-- **Headline Capstone 1 (`addIndFaithfulB7_compiled_uncond`)**:
-plugs `lkIndPhase1NestedWrapFaithful_compiled` (`UnivAddIndCoreEntry7Nested`) +
-`sfIndCoreEntryFaithful_compiled` (`UnivAddIndCoreEntry7Stages`) directly into `#86`'s
-`addIndFaithfulB7_of_addIndCore`, discharging **`AddIndFaithfulB7`** directly on real compiled
-`lkAddDeclIndFull_addIndSpec Γext Ψ ro` (`lk_env_add_inductive`) with **ZERO `hWrap`/`hEntry`**! -/
-theorem addIndFaithfulB7_compiled_uncond {budSub : VBudget} {Γext : Env}
+/-- **Headline Capstone 1 (`addIndFaithfulB7_of_entry7Bundle`)**:
+given `hB : SfIndCoreEntry7Bundle`, plugs `lkIndPhase1NestedWrapFaithful_compiled`
+(`UnivAddIndCoreEntry7Nested`) + `sfIndCoreEntryFaithful_compiled` (`UnivAddIndCoreEntry7Stages`)
+directly into `#86`'s `addIndFaithfulB7_of_addIndCore`, discharging **`AddIndFaithfulB7`** directly
+on real compiled `lkAddDeclIndFull_addIndSpec Γext Ψ ro` (`lk_env_add_inductive`)! -/
+theorem addIndFaithfulB7_of_entry7Bundle {budSub : VBudget} {Γext : Env}
     {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : Env.InductiveCicBridge.LkHeapDen}
     {DenIndDecl : Mem 64 → BitVec 64 → Prop} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
@@ -228,11 +231,12 @@ theorem addIndFaithfulB7_compiled_uncond {budSub : VBudget} {Γext : Env}
     (lkIndPhase1NestedWrapFaithful_compiled hB.nested)
     (sfIndCoreEntryFaithful_compiled hB.stages)
 
-/-- **Headline Capstone 2 (`sfIndPhase1CompiledBridge7_compiled_uncond`)**:
-discharges `#86`'s direct headroom-7 **`SfIndPhase1CompiledBridge7`** (`InductWFB InBound7`)
-directly on real compiled `lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive"` with
-**ZERO `hWrap`/`hEntry` assumptions**! -/
-theorem sfIndPhase1CompiledBridge7_compiled_uncond {budSub : VBudget} {Γext Γalg : Env}
+/-- **Headline Capstone 2 (`sfIndPhase1CompiledBridge7_of_entry7Bundle`)**:
+given `hNpSmall : np ≤ lkMaxSmallNat`, `hCbs : SfInd6CbSoundOps`, and
+`hB : SfIndCoreEntry7Bundle`, discharges `#86`'s direct headroom-7 **`SfIndPhase1CompiledBridge7`**
+(`InductWFB InBound7`) directly on real compiled
+`lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive"`! -/
+theorem sfIndPhase1CompiledBridge7_of_entry7Bundle {budSub : VBudget} {Γext Γalg : Env}
     {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : Env.InductiveCicBridge.LkHeapDen}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr pW pI pC pS pT pD : BitVec 64}
@@ -251,9 +255,9 @@ theorem sfIndPhase1CompiledBridge7_compiled_uncond {budSub : VBudget} {Γext Γa
       hDen hDeclAt hNonNest hHook
       (lkAddDeclIndFullEnv_enter_from_postGuards_top hNpSmall hrt henv hops hdecl hns hDeclAt hPost)
 
-/-- Direct `InBound8` projection discharging `#63`'s `SfIndPhase1CompiledBridge` with
-**ZERO `hWrap`/`hEntry` assumptions**! -/
-theorem sfIndPhase1CompiledBridge_compiled_uncond {budSub : VBudget} {Γext Γalg : Env}
+/-- Direct `InBound8` projection discharging `#63`'s `SfIndPhase1CompiledBridge` from
+`hNpSmall : np ≤ lkMaxSmallNat`, `hCbs : SfInd6CbSoundOps`, and `hB : SfIndCoreEntry7Bundle`! -/
+theorem sfIndPhase1CompiledBridge_of_entry7Bundle {budSub : VBudget} {Γext Γalg : Env}
     {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : Env.InductiveCicBridge.LkHeapDen}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr pW pI pC pS pT pD : BitVec 64}
@@ -265,12 +269,13 @@ theorem sfIndPhase1CompiledBridge_compiled_uncond {budSub : VBudget} {Γext Γal
     SfIndPhase1CompiledBridge budSub Γext Ψ ro Γalg den env lkenv
       rt pool envPtr declPtr opsPtr pW pI pC pS pT pD lps np tys :=
   sfIndPhase1CompiledBridge7_to_bridge
-    (sfIndPhase1CompiledBridge7_compiled_uncond hNpSmall hCbs hB)
+    (sfIndPhase1CompiledBridge7_of_entry7Bundle hNpSmall hCbs hB)
 
 /-- **Headline Capstone 3 (`lk_env_add_inductive_core_phase1_sound_castB7_entry7`)**:
-discharges `#71`'s full compiled `Func.wpRoInd` headroom-7 soundness theorem on
-`lk_env_add_inductive.body` (`WFStd3CastB7`, `AddDeclCastB7`, `DeclAddOutcomeCastB`,
-`RespectsStdHooks`) with **ZERO `hWrap`/`hEntry` assumptions**! -/
+given `hB : SfIndCoreEntry7Bundle` (plus `hΨm`, `hcs`, `hwf7`, `htr`, `hal`, `hNonNest`, `hHook`,
+`hDen`, `hDecl`, `hPre`), discharges `#71`'s full compiled `Func.wpRoInd` headroom-7 soundness
+theorem on `lk_env_add_inductive.body` (`WFStd3CastB7`, `AddDeclCastB7`, `DeclAddOutcomeCastB`,
+`RespectsStdHooks`)! -/
 theorem lk_env_add_inductive_core_phase1_sound_castB7_entry7
     {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro))
@@ -318,9 +323,11 @@ theorem lk_env_add_inductive_core_phase1_sound_castB7_entry7
     hDen hDecl hPre
 
 /-- **Headline Capstone 4 (`sfAddIndLoop7_induct_half_of_compiled7_entry7`)**:
-snaps `sfIndPhase1CompiledBridge7_compiled_uncond` directly into `#86`'s
-`sfAddIndLoop7_induct_half_of_compiled7` over `sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt)`
-with **ZERO `hWrap`/`hEntry` assumptions**! -/
+given `hNpSmall`, `hPsiAddInd`, `hEntry7` (supplying `SfInd6CbSoundOps` +
+`SfIndCoreEntry7Bundle`), `hOracle7`, and the standard loop-step hypotheses (`hΨm`, `hcs`,
+`hKeptIn`, `hState`, `hpol`, `hinv`, `hEnv`, `hdecl`, `hdecl0`, `hRootDecl`, `hNonNest`, `hHook`,
+`hPre`), snaps `sfIndPhase1CompiledBridge7_of_entry7Bundle` directly into `#86`'s
+`sfAddIndLoop7_induct_half_of_compiled7` over `sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt)`! -/
 theorem sfAddIndLoop7_induct_half_of_compiled7_entry7
     {GEnvInv : VBudget → VBudget → Spec.VEnv →
       (VName → Nat → Nat → Nat → Nat → Nat → Prop) → LkEnv → Prop}
@@ -403,7 +410,7 @@ theorem sfAddIndLoop7_induct_half_of_compiled7_entry7
     hRootDecl hNonNest hHook hPsiAddInd
     (fun stRaw ctxRaw opsRaw pW pI pC pS pT pD hRo =>
       let ⟨hCbs, hB⟩ := hEntry7 stRaw ctxRaw opsRaw pW pI pC pS pT pD hRo
-      sfIndPhase1CompiledBridge7_compiled_uncond hNpSmall hCbs hB)
+      sfIndPhase1CompiledBridge7_of_entry7Bundle hNpSmall hCbs hB)
     hOracle7 hPre
 
 end
@@ -411,8 +418,8 @@ end
 /-! ## 3. Direct `#assert_std3` on 100% of Public Declarations -/
 
 #assert_std3 SfIndCoreEntry7Bundle
-#assert_std3 addIndFaithfulB7_compiled_uncond
-#assert_std3 sfIndPhase1CompiledBridge7_compiled_uncond
-#assert_std3 sfIndPhase1CompiledBridge_compiled_uncond
+#assert_std3 addIndFaithfulB7_of_entry7Bundle
+#assert_std3 sfIndPhase1CompiledBridge7_of_entry7Bundle
+#assert_std3 sfIndPhase1CompiledBridge_of_entry7Bundle
 #assert_std3 lk_env_add_inductive_core_phase1_sound_castB7_entry7
 #assert_std3 sfAddIndLoop7_induct_half_of_compiled7_entry7

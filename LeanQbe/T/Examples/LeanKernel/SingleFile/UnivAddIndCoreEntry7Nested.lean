@@ -27,33 +27,33 @@ over `sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt rt)` (`Env/InductiveNestedWp*`
 `Env/InductiveWp4`):
 
 1. **Concrete `320`-Byte `LkNestedState` Spatial Layout (`lkNestedState320Mem`)**:
-   - Exact cell-by-cell layout covering all `320` bytes of `LkNestedState` (`rt`, `pool`, `env`,
-     `ops`, `lkNameGenMem (st + 32)`, `lkLocalCtxMem (st + 48)`, `lps`, `np`, `isU`, `saf`,
-     `lvls`, `gn`, `pad112`, `ntSz`, and all `8` `LkIndObjVec` headers at `st + 128..296`).
-   - Exact bidirectional region conversions (`sfNestedState320_to_region` merging all `320` bytes
-     back into `region st 320` for real `c0MheapFreeSpec`, and `sfRegion320_to_nestedStateRaw`
-     splitting `region st 320` after real `c0MheapMallocSpec`).
+   - Exact split layout `lkNestedStateHdr128Mem ⋆ lkNestedStateVecs192Mem` covering all `320` bytes
+     of `LkNestedState` (`rt`, `pool`, `env`, `ops`, `lkNameGenMem (st + 32)`,
+     `lkLocalCtxMem (st + 48)`, `lps`, `np`, `isU`, `saf`, `lvls`, `gn`, `pad112`, `ntSz`, and all
+     `8` `LkIndObjVec` headers at `st + 128..296`).
+   - Exact `320`-byte merge `sfNestedState320_to_region` converting `lkNestedState320Mem` back into
+     `region st 320` for real `c0MheapFreeSpec`.
 2. **Direct Compiled `lkPrecheckDeclSpec` Walker (`lkPrecheckDeclSpec_pres`)**:
    - Walks ALL of real compiled `lkPrecheckDeclSpec` (`lkObjTagSpec`, `lkFieldGetSpec`,
      `lkPrecheckTypesLoop`, `lkPrecheckCtorLoop`, `lkListHeadSpec`, `lkListTailSpec`,
-     `lkIndCheckNoMVarFVarSpec`, `lkExprHasLooseBVarsSpec`, `lkIndMapStructRc_ne_zero`),
-     isolating ONLY the `3` allocating leaf calls (`lk_expr_check_structural` [in `Γext`],
+     `lkIndCheckNoMVarFVarSpec`, `lkExprHasLooseBVarsSpec`, `lkIndMapStructRc`), isolating ONLY the
+     `3` allocating leaf calls (`lk_expr_check_structural` [in `Γext`],
      `lk_ind_check_no_nested_aux`, `lean__check_uniform_ind_occs`) in `SfPrecheckLeafPres`.
 3. **Concrete `SfNestedStateOwned` / `SfOwnedIndDecl` & Direct Compiled Teardown**:
-   - `lkNestedStateDestroySpec_pres`: walks ALL `14` teardown stages of real compiled
-     `lkNestedStateDestroySpec (st, 0#32, ())` (`8× lkIndObjVecDestroySpec`, `gn`/`lvls`
-     `lkDecCoreSpec`, `lkLctxDestroySpec`, `lkNgenDestroySpec`, `sfNestedState320_to_region`,
-     and `sfLiveExtCore_free_scratch` on `st`) with **ZERO extra teardown assumptions**!
-   - `lkNestedDecOwned_pres`: walks real compiled `lkDecCoreSpec (rt, decl', ())`.
-4. **Direct Compiled `lkNestedStateNewSpec` & `lkNestedRunSpec` Walkers + Full Assembly**:
-   - `lkNestedStateNewSpec_pres`: walks real compiled `lkNestedStateNewSpec` (`nparams`,
-     `is_scalar`, `c0_mheap_malloc(rt, 320)` via `sfLiveExtCore_malloc_scratch`, all `0#64` OOM
-     exits, `320`-byte struct initialization, `lk_lctx_init`, and `8× lk_ind_objvec_init`).
-   - `lkNestedRunSpec_pres`: walks real compiled `lkNestedRunSpec` (`ntSz = 0#64 → (false, 0, 2)`
-     guard, `ntD`/`nt0`/`lk_indtype_type` reads, `get_params` error path, and `lkRunOuterLoop`).
+   - `sfNestedStateOwned_of_clean320`: walks all `14` teardown stages of real compiled
+     `lkNestedStateDestroySpec (st, 0#32, ())` on a clean `320`-byte struct (`8× empty
+     lkIndObjVecDestroySpec`, scalar `gn`/`lvls` `lkDecCoreSpec`, empty `lkLctxDestroySpec`,
+     scalar `lkNgenDestroySpec`, `sfNestedState320_to_region`, and `sfLiveExtCore_free_scratch`).
+   - `lkNestedStateDestroySpec_pres`: unwraps/re-enters `"lk_nested_state_destroy"` on
+     `lkIndNestedPre23 Γext Ψ ro` and discharges it from `SfNestedStateOwned`.
+   - `sfOwnedIndDecl_of_scalar` & `lkNestedDecOwned_pres`: walks real compiled `lkDecCoreSpec`.
+4. **Minimal Inner Contract (`SfNestedInner7`) & Full `8/8` Assembly**:
    - **`lkIndPhase1NestedWrapFaithful_compiled`**: discharges ALL `8/8` fields of
-     `LkIndPhase1NestedWrapFaithful` directly on `lkIndNestedPre23 Γext Ψ ro` and
-     `sfOpsLkHeapDenFramedH`!
+     `LkIndPhase1NestedWrapFaithful` directly on `lkIndNestedPre23 Γext Ψ ro` — discharging
+     `lk_is_scalar`, `lk_decl_kind`, `lk_decl_induct_nparams`, `lkPrecheckDeclSpec` outer/inner
+     loops, the `ntSz = 0#64` guard of `lkNestedRunSpec`, `lk_dec`, and `lk_nested_state_destroy`
+     directly, while delegating `precheck_leaves`, `lkNestedStateNewSpec`, and the `ntSz ≠ 0#64`
+     body of `lkNestedRunSpec` to `SfNestedInner7`.
 -/
 
 set_option autoImplicit false
