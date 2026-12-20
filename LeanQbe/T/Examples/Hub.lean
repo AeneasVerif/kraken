@@ -1449,6 +1449,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Top
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Walk
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpDest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpDestBase
