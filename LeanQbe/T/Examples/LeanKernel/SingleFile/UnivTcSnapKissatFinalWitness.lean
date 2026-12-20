@@ -32,36 +32,38 @@ compile-time `#eval`-verified **`isForall = false`** `0`-hypothesis master witne
 merged Bucket-2 stacks (`#67..#90`) together on real mapped `Mem 64`:
 
 1. **`#79 GEnvInd + #81 GEnvRecInd + #69 CrMetaBaseWfB` Live Compositional Chain (`envChainNat`):**
-   - `envChainNat := vNatDecl.addInduct envChain` (`empty → Eq → Quot → Bool → myId → Nat`)
-     extended via OUR universal `sfGEnvIndRecChainStep_preserves` (`SfGEnvIndRecChainStep.addNat`)
-     on `#79`'s `gEnvIndState_envChain8`, yielding `GEnvIndState boundedHierarchy8 budChainNat8
+   - `gEnvIndState_envChainNat8` extends `#79`'s `gEnvIndState_envChain8` (`Eq`, `Quot`, `Bool`,
+     `myId`) via OUR universal `sfGEnvIndRecChainStep_preserves` (`SfGEnvIndRecChainStep.addNat`)
+     to `envChainNat := vNatDecl.addInduct envChain`, concluding `GEnvIndState H8 budChainNat8
      envChainNat`, `∀ v, (∀ i, 1 ≤ v i) → CrMetaBaseWfB InBound8 budChainNat8 envChainNat v`,
-     `QuotInitialized envChainNat`, AND concrete positive `HasTypeCastB` / `IsDefEqCastB`
-     derivations (`Nat.succ Nat.zero : Nat`, `Bool.true : Bool`, `Eq.refl.{1}`, `natIotaSuccDfB`)!
-   - Paired with `#81`'s `wit_genvRecInd_natBoolId_bounded8_zero_hyp` (`WhnfRecSpineMetaCastBWf` on
-     `envNatBoolId`) and `wit_genvRecInd_wtype_combinator_zero_hyp` (general W-type combinator).
-2. **`#87 KissatGEnv + #90 TcEnvBridge` (`sfTcSnapKissat10_crNorm_and_policy_closed` + Live Mode-V
-   `sf3bAdCode`/`sfModeVAdCodeWithNb` on Real Mapped `Mem 64`):**
+     `QuotInitialized envChainNat`, AND concrete positive `HasTypeCastB` derivations (`Nat.succ
+     Nat.zero : Nat`, `Bool.true : Bool`, `Eq.refl.{1} Bool Bool.true`).
+   - Paired in `nv_tcSnapKissatFinal_zero_hyp` with `#81`'s `WhnfRecSpineMetaCastBWf` on
+     `envNatBoolId` (from `wit_genvRecInd_natBoolId_bounded8_zero_hyp`).
+2. **`#87 KissatGEnv + #90 TcEnvBridge` (`sfTcSnapKissat10_crNorm_and_policy_closed` + Real
+   `sf3bAdCode`/`sfModeVAdCodeWithNb` & `732`-fn `sfMasterTcIndCbClosedEnv`):**
    - Full 10-decl `envKissat10` (`WFStd3CastB7`, `¬ False`, `TrEnvCastB`, `EnvFreshAligned`,
      `GEnvModel`, `DefEqsSynInvB`, `DefEqsLamInvCastB`, `CastBTypeTo13Wf`, `PiDomTransferCastBWf`,
-     `BetaOneSoundCastBWf`, `vNameKissatUnsatOk`, `vNameEvalNativeBinRc = 20`)!
-   - Unconditional `sfUnivStepStreamPolicyOk LkAxiomIsCanonStd3 bs_kissat`,
+     `BetaOneSoundCastBWf`, `vNameKissatUnsatOk`, `vNameEvalNativeBinRc = 20`).
+   - Unconditional `sfDecodeFilePure bs_kissat = some bs_kissat_decls`,
+     `sfUnivStepStreamPolicyOk LkAxiomIsCanonStd3 bs_kissat`,
      `sfUnivModeVArenaDomChecked #[bs_kissat, mv_kissat] = true`, `sfKissat10_maxLevel_le7`,
-     `bvSolveVerifiedBin` `ModuleOk` + `rc = 0`, `732`-fn `sfMasterTcIndCbClosedEnv_sound`, AND
-     live Mode-V (`hooks ≠ 0`, `headPin = some 1`) `lk_tc_accel_dispatch` +
-     `lk_sf_tc_unfold_definition` on real mapped `m0 : Mem 64`!
+     `bvSolveVerifiedBin` `ModuleOk` + `rc = 0`, `732`-fn `sfMasterTcIndCbClosedEnv` soundness at
+     `sfModeVAdCodeWithNb`, AND pure `sf3bAdCode`/`sfModeVAdCodeWithNb` execution on `mUpEnv`.
 3. **`#82 TcCtxWfMetaB + #89 CrMetaBBridge + #78 PolyInst + #67 ModeVAccel` on Real `Mem 64`:**
-   - Real mapped `Mem 64` `SfMetaIndState7`, `CrMetaBaseWfB`, `SfCtxWfTcMetaBundleB`,
-     `SfCtxWfCbBridgeH`, literal `TcSoundOpsBCast InBound8` on `sfOpsLkHeapDenFramedWf`,
+   - Closed `725`-fn `sfMasterTcCbClosedEnv` soundness + `EnvSub` (`sfFullCompiledTcEnv`), PLUS
+     real mapped `Mem 64` `SfMetaIndState7`, `CrMetaBaseWfB`, `SfCtxWfTcMetaBundleB`,
      `SfStrictCtxWfMetaB43Discharged`, `SfStrictWhnfPolyDischarged`, `SfStrictPolyInstPinBridge`,
-     `SfTcFinalMetaPack`, AND live `725`-fn `lk_lctx_mk_cdecl_fresh`!
+     `SfCtxWfCbBridgeH` (at `ΓcbB`), literal `TcSoundOpsBCast InBound8` on
+     `sfOpsLkHeapDenFramedWf`, and live `ΨB` `checkFn`/`ensureSortFn` calls on `mB : Mem 64`.
 4. **`#86 AddIndLoop7Bridge + #77 LoopCastB7` on Real Mapped `Mem 64`:**
-   - Freeing-safe `SfDeclLoopInvCastB7`, `empty → False` `.inductDecl` step (`¬ False`), compiled
-     `lk_env_add_inductive` `AddIndFaithfulB7`, AND live `rc = 0#32` `sfDeclLoop_prefixGuided_sound`
-     + `SfBytesSoundCastB7Ext` + `sfUnivStepNativePostCastB #[bs_kissat, mv_kissat]` +
+   - Freeing-safe `SfDeclLoopInvCastB7`, concrete `empty → False` `.inductDecl` step
+     (`DeclAddOutcomeCastB7` + `UnivLoopCastB7Base.DeclAddOutcomeCastB7` + `¬ False`), AND live
+     `rc = 0#32` `sfDeclLoop_prefixGuided_sound` + `SfBytesSoundCastB7Ext` +
+     `sfUnivStepNativePostCastB #[bs_kissat, mv_kissat]` +
      `sfUnivNativePostCastB #[bs_kissat, mv_kissat]` (noting `SfBytesSoundCastB7Ext` mirrors
      upstream `SfStreamSoundCastB8` while `sfDeclLoop_prefixGuided_sound` couples `PrefixInv` to
-     exact decoded prefixes)!
+     exact decoded prefixes).
 -/
 
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapKissatFinalWitness
@@ -78,8 +80,10 @@ open SingleFile.UnivTcEnvBridgeWitness SingleFile.UnivTcSnapKissatFinalBase
 open SingleFile.UnivTcSnapKissatFinalTop
 open Runtime.Spec (LkHeapMap)
 open Env.DeclCicBridge (EnvFreshAligned)
+open Env.InductiveProofs (lkEnvFalseW)
 open Spec.Cert (vNatDecl envEq envQuot)
 open Spec.Consistency (boundedHierarchy8)
+open Spec.ModelCastBase (DeclOneCtorField)
 open Spec.TcEnvMetaCastInv (DefEqsLamInvCastB isDefEqCastB_mono_env)
 open TypeChecker.EngineWpCore (EnvSub)
 open SingleFile.KissatWitness
@@ -95,20 +99,19 @@ open SingleFile.UnivArenaDriverWpExt (sf3bAdCode SfStreamSoundCastB8)
 open SingleFile.UnivHeapDen (LiveDeclIn)
 open SingleFile.UnivAddDeclOwned (sfOpsLkHeapDenFramedWf)
 open SingleFile.UnivTcCicEnvWpInv (sfMissCodeSpecEnv)
-open SingleFile.UnivTcCicUnifiedWpBase (SfUnifiedTcCfg rcUnit)
+open SingleFile.UnivTcCicUnifiedWpBase (SfUnifiedTcCfg SfUnifiedHooksMem rcUnit)
 open SingleFile.UnivTcCicUnifiedWp (lkEnvEmpty)
-open SingleFile.UnivTcFullCicBase (WFStd3CastB)
 open SingleFile.UnivTcFullCicCastEnv (TrEnvCastB TcSoundOpsBCast)
 open SingleFile.UnivTcZeroAlgBase (sfFullCompiledTcEnv)
 open SingleFile.UnivTcCbUnifiedBase (sfMasterTcCbClosedEnv sfMasterTcCbMod)
+open SingleFile.UnivCbBridgeWpOps (sfCbStaticExtFrame sfCbKeepMeta)
 open SingleFile.UnivCbBridgeWpWitnessBase
   (sfCbWitRo sfCbWitAddrs sfCbWitOps sfCbWitCtx sfCbWitErr)
 open SingleFile.UnivTcCicUnifiedWpWitness (sfuWitTc sfuWitSt sfuWitRt sfuWitEnvP sfuWitHooks)
-open SingleFile.UnivModeVAccelStrictUnfold (SfStrictModeVAllClosedBundle)
 open SingleFile.UnivMetaCicDepth (dDefault)
 open SingleFile.UnivMetaCicWitness (vNameMyId vMyIdDf)
 open SingleFile.UnivMetaCrNormBool (boolIotaFalseDfB boolIotaTrueDfB)
-open SingleFile.UnivMetaIndPreserveBase (InBound8 WFStd3CastB7)
+open SingleFile.UnivMetaIndPreserveBase (InBound7 InBound8 WFStd3CastB7)
 open SingleFile.UnivMetaIndPreserveStepCore (SfMetaIndState7)
 open SingleFile.UnivTcCtxWfBase (sfMetaIndState7_to_castMeta)
 open SingleFile.UnivMetaIndPreserveCrWf
@@ -144,8 +147,7 @@ open SingleFile.UnivGEnvRecIndNatBase (natIotaZeroDfB natIotaSuccDfB)
 open SingleFile.UnivGEnvRecIndNat
   (vNat_names_ne vNatDecl_addInduct_const_eq vNatDecl_addInduct_defeqs_iff)
 open SingleFile.UnivGEnvRecIndGen (budNatBoolId7 envNatBoolId lkenvNatBoolId)
-open SingleFile.UnivGEnvRecIndWitness
-  (wit_genvRecInd_natBoolId_bounded8_zero_hyp wit_genvRecInd_wtype_combinator_zero_hyp)
+open SingleFile.UnivGEnvRecIndWitness (wit_genvRecInd_natBoolId_bounded8_zero_hyp)
 open SingleFile.Wp (lkSfDeclLoopSpec)
 open scoped LeanQbe.T.FC LeanQbe.T.BvHom LeanQbe.T.FC.Ext
 
@@ -385,24 +387,26 @@ hypotheses and ZERO mocks:
 1. `#87 KissatGEnv + #90 TcEnvBridge`: `envKissat10` (`WFStd3CastB7`, `¬ False`, `TrEnvCastB`,
    `EnvFreshAligned`, `GEnvModel`, `DefEqsSynInvB`, `DefEqsLamInvCastB`, `CastBTypeTo13Wf`,
    `PiDomTransferCastBWf`, `BetaOneSoundCastBWf`, `vNameKissatUnsatOk`, `vNameEvalNativeBinRc = 20`)
-   + unconditional `sfUnivStepStreamPolicyOk_kissat_uncond` +
-   `sfUnivModeVArenaDomChecked #[bs_kissat, mv_kissat] = true` + `sfKissat10_maxLevel_le7` +
-   `bvSolveVerifiedBin` `ModuleOk` + live `sf3bAdCode`/`sfModeVAdCodeWithNb` Mode-V execution on
-   real mapped `Mem 64`!
+   + `sfDecodeFilePure bs_kissat = some bs_kissat_decls` + `sfUnivStepStreamPolicyOk_kissat_uncond`
+   + `sfUnivModeVArenaDomChecked #[bs_kissat, mv_kissat] = true` + `sfKissat10_maxLevel_le7` +
+   `bvSolveVerifiedBin` `ModuleOk` & `rc = 0` + `732`-fn `sfMasterTcIndCbClosedEnv` soundness at
+   `sfModeVAdCodeWithNb` + pure `sf3bAdCode`/`sfModeVAdCodeWithNb` execution on `mUpEnv : Mem 64`.
 2. `#79 GEnvInd + #81 GEnvRecInd + #69 CrMetaBaseWfB`: live `envChainNat`
    (`Eq + Quot + Bool + myId + Nat`) via `SfGEnvIndRecChainStep.addNat`, `CrMetaBaseWfB`,
-   `QuotInitialized`, positive `Nat.succ Nat.zero`/`Bool.true`/`Eq.refl.{1}` derivations, PLUS
-   `#81`'s `WhnfRecSpineMetaCastBWf` on `envNatBoolId`!
-3. `#82 TcCtxWfMetaB + #89 CrMetaBBridge + #78 PolyInst + #67 ModeVAccel`: real mapped `Mem 64`
-   `SfMetaIndState7`, `CrMetaBaseWfB`, `SfCtxWfTcMetaBundleB`, `SfCtxWfCbBridgeH`,
-   `TcSoundOpsBCast InBound8` on `sfOpsLkHeapDenFramedWf`, `SfStrictCtxWfMetaB43Discharged`,
-   `SfStrictWhnfPolyDischarged`, `SfStrictPolyInstPinBridge`, AND live `725`-fn
-   `lk_lctx_mk_cdecl_fresh`!
+   `QuotInitialized`, positive `Nat.succ Nat.zero`/`Bool.true`/`Eq.refl.{1}` `HasTypeCastB`
+   derivations, PLUS `#81`'s `WhnfRecSpineMetaCastBWf` on `envNatBoolId`.
+3. `#82 TcCtxWfMetaB + #89 CrMetaBBridge + #78 PolyInst + #67 ModeVAccel`: closed `725`-fn
+   `sfMasterTcCbClosedEnv` soundness + `EnvSub` + real mapped `Mem 64` `SfMetaIndState7`,
+   `CrMetaBaseWfB`, `SfCtxWfTcMetaBundleB`, `SfStrictCtxWfMetaB43Discharged`,
+   `SfStrictWhnfPolyDischarged`, `SfStrictPolyInstPinBridge`, `SfCtxWfCbBridgeH` (at `ΓcbB`),
+   literal `TcSoundOpsBCast InBound8` on `sfOpsLkHeapDenFramedWf`, and live `ΨB`
+   `checkFn`/`ensureSortFn` calls on `mB : Mem 64`.
 4. `#86 AddIndLoop7Bridge + #77 LoopCastB7`: real mapped `Mem 64` freeing-safe
-   `SfDeclLoopInvCastB7`, `empty → False` `.inductDecl` step (`¬ False`), compiled `AddIndCore`
-   `AddIndFaithfulB7`, AND live `rc = 0#32` `sfDeclLoop_prefixGuided_sound` +
-   `SfBytesSoundCastB7Ext` + `sfUnivStepNativePostCastB #[bs_kissat, mv_kissat]` +
-   `sfUnivNativePostCastB #[bs_kissat, mv_kissat]`! -/
+   `SfDeclLoopInvCastB7`, concrete `empty → False` `.inductDecl` step (`DeclAddOutcomeCastB7` +
+   `UnivLoopCastB7Base.DeclAddOutcomeCastB7` + `¬ False`), AND live `rc = 0#32`
+   `sfDeclLoop_prefixGuided_sound` + `SfBytesSoundCastB7Ext` +
+   `sfUnivStepNativePostCastB #[bs_kissat, mv_kissat]` +
+   `sfUnivNativePostCastB #[bs_kissat, mv_kissat]`. -/
 theorem nv_tcSnapKissatFinal_zero_hyp :
     -- (1) `#87 KissatGEnv + #90 TcEnvBridge` (`envKissat10`, policy, `bvSolve`, live `sf3bAdCode`):
     (WFStd3CastB7 budKissat10 budKissat10 envKissat10 ocKissat10 ∧
@@ -442,6 +446,12 @@ theorem nv_tcSnapKissatFinal_zero_hyp :
         let a := (0x100000#64, 0x200000#64, 1#64, 0x300000#64, ())
         Ψ3b 0x800001C0#64 [i64, i64, i64, i64] [i64] a mUpEnv Q (fun _ _ _ _ => False) ∧
         ΨmvNb 0x800001C0#64 [i64, i64, i64, i64] [i64] a mUpEnv Q (fun _ _ _ _ => False)) ∧
+      (let ΨmvNb := sfModeVAdCodeWithNb witBridgeL1Mod witBridgeL2Mod witBridgeL2Mod id id
+          [bvSolveVerifiedBin] witBridgeRo
+        ∀ nm as bs xs m Q X, sfMasterTcIndCbClosedEnv witBridgeRo ΨmvNb nm as bs xs m Q X →
+          ∃ f ∈ sfMasterTcIndCbMod.fns, f.name = nm ∧ ∃ (has : f.as = as) (hrs : f.rs = bs),
+            Func.wpRoInd witBridgeRo (sfMasterTcIndCbClosedEnv witBridgeRo ΨmvNb) ΨmvNb f.body
+              (has ▸ xs) m (fun r m' => Q (hrs ▸ r) m') X) ∧
       (∃ rc : UInt64, rc = 0 ∧
         NativeBinAlignedSlabIndep bvSolveVerifiedBin ByteArray.empty ByteArray.empty 0 rc)) ∧
     -- (2) `#79 GEnvInd + #81 GEnvRecInd + #69 CrMetaBaseWfB` (`envChainNat` + `envNatBoolId`):
@@ -450,6 +460,13 @@ theorem nv_tcSnapKissatFinal_zero_hyp :
       QuotInitialized envChainNat ∧
       HasTypeCastB InBound8 budChainNat8 envChainNat (fun _ _ _ _ _ _ => False) 0 (fun _ => 1) []
         (.app (.const vNameNatSucc []) (.const vNameNatZero [])) (.const vNameNat []) ∧
+      HasTypeCastB InBound8 budChainNat8 envChainNat (fun _ _ _ _ _ _ => False) 0 (fun _ => 1) []
+        (.const vNameBoolTrue []) (.const vNameBool []) ∧
+      HasTypeCastB InBound8 budChainNat8 envChainNat (fun _ _ _ _ _ _ => False) 0 (fun _ => 1) []
+        (VExpr.apps (.const vNameEqRefl [.succ .zero])
+          [.const vNameBool [], .const vNameBoolTrue []])
+        (VExpr.apps (.const vNameEq [.succ .zero])
+          [.const vNameBool [], .const vNameBoolTrue [], .const vNameBoolTrue []]) ∧
       WhnfRecSpineMetaCastBWf InBound8 budNatBoolId7 envNatBoolId (fun _ _ _ _ _ _ => False)
         lkenvNatBoolId (fun _ => 1)) ∧
     -- (3) `#82 TcCtxWfMetaB + #89 CrMetaBBridge + #78 PolyInst + #67 ModeVAccel` on real `Mem 64`:
@@ -463,21 +480,32 @@ theorem nv_tcSnapKissatFinal_zero_hyp :
       (∃ (pLp pSort pPi : BitVec 64) (H : LkHeapMap) (mB : Mem 64)
           (budCB : VBudget) (ΨB : CodeSpecEnv) (ΓcbB : Env),
         let oc0 : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
-        let cfg0 : SfUnifiedTcCfg InBound8 budCB Spec.VEnv.empty oc0 lkEnvEmpty (fun _ => 1)
-            (fun lps => ∃ us : List Nat, us.length = lps.length ∧ (fun _ => True) us ∧
-              (fun _ => 1) = fun i => us.getD i 0) :=
+        let cfgOf : (v : Nat → Nat) →
+            SfUnifiedTcCfg InBound8 budCB Spec.VEnv.empty oc0 lkEnvEmpty v
+              (fun lps => ∃ us : List Nat, us.length = lps.length ∧ (fun _ => True) us ∧
+                v = fun i => us.getD i 0) := fun _ =>
           { base :=
               { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
                 envVer := 0#64, defSafety := 0#32, hooks := sfuWitHooks, natMax := 1024#64, M := 16
                 rtNe := by decide, tc8Ne := by decide }
             R_env := rcUnit pLp, envPNe := by decide }
+        let ExtF := sfCbStaticExtFrame sfuWitRt 0#64 sfuWitSt sfuWitTc sfuWitEnvP 0#64 sfCbWitCtx
+          sfuWitHooks 100#64 100#64 0#32 1024#64
+          (SfUnifiedHooksMem (cfgOf (fun _ => 0)) ΨB) emp
+        let den := sfOpsLkHeapDenFramedWf sfuWitRt sfCbWitAddrs sfCbWitOps H (fun _ => True)
+          ExtF sfCbKeepMeta Spec.VEnv.empty lkEnvEmpty [] false
         SfMetaIndState7 budCB budCB Spec.VEnv.empty oc0 lkEnvEmpty
           (fun _ _ => dDefault boundedHierarchy8) ∧
         (∀ v0, (∀ i, 1 ≤ v0 i) → CrMetaBaseWfB InBound8 budCB Spec.VEnv.empty v0) ∧
         SfCtxWfTcMetaBundleB InBound8 budCB Spec.VEnv.empty lkEnvEmpty (fun _ => 1) ∧
-        SfStrictCtxWfMetaB43Discharged cfg0 ΨB ∧
-        SfStrictWhnfPolyDischarged cfg0 ΨB ∧
-        SfStrictPolyInstPinBridge cfg0 ΨB ∧
+        SfStrictCtxWfMetaB43Discharged (cfgOf (fun _ => 1)) ΨB ∧
+        SfStrictWhnfPolyDischarged (cfgOf (fun _ => 1)) ΨB ∧
+        SfStrictPolyInstPinBridge (cfgOf (fun _ => 1)) ΨB ∧
+        SfCtxWfCbBridgeH InBound8 budCB Spec.VEnv.empty oc0 (fun _ => True) sfCbWitRo ΨB ΓcbB
+          sfuWitRt 0#64 sfuWitSt sfuWitEnvP sfCbWitOps sfCbWitAddrs H (fun _ => True) ExtF
+          sfCbKeepMeta lkEnvEmpty [] false ∧
+        TcSoundOpsBCast InBound8 budCB Spec.VEnv.empty oc0 (fun _ => True) den sfCbWitAddrs
+          ΨB lkEnvEmpty sfuWitEnvP ∧
         (ΨB sfCbWitAddrs.checkFn [i64, i64, i32, i64, i64, i64] [i64]
           (sfCbWitCtx, sfuWitEnvP, 1#32, pSort, 1#64, sfCbWitErr, ()) mB
           (fun _ _ => True) (fun _ _ _ _ => False)) ∧
@@ -489,6 +517,18 @@ theorem nv_tcSnapKissatFinal_zero_hyp :
         LiveDeclIn H0 pDecl witFalseIndDecl ∧
         UnivAddIndLoop7Base.SfDeclLoopInvCastB7 SfGEnvCrNormCore witRt witEnv VBudget.empty
           VBudget.empty (fun _ _ _ _ _ _ => False) {} Spec.VEnv.empty H0 m0) ∧
+      (∃ (vd : VInductDecl) (okInd7 : List Nat → Prop),
+        let bud1 := addInductBudget (InBound := InBound7) VBudget.empty vd okInd7
+        let env1 := vd.addInduct Spec.VEnv.empty
+        let oc1 : VName → Nat → Nat → Nat → Nat → Nat → Prop :=
+          fun I np ni nf nrecs curIdx =>
+            False ∨ DeclOneCtorField (.induct vd) I np ni nf nrecs curIdx
+        UnivAddIndLoop7Base.DeclAddOutcomeCastB7 (fun _ b e _ _ => DefEqsSynInvB InBound8 b e)
+          VBudget.empty VBudget.empty {} Spec.VEnv.empty
+          (fun _ _ _ _ _ _ => False) witFalseIndDecl bud1 bud1 lkEnvFalseW env1 oc1 ∧
+        UnivLoopCastB7Base.DeclAddOutcomeCastB7 VBudget.empty VBudget.empty {} Spec.VEnv.empty
+          (fun _ _ _ _ _ _ => False) witFalseIndDecl bud1 bud1 lkEnvFalseW env1 oc1 ∧
+        ¬ ∃ t, HasTypeCastB InBound8 bud1 env1 oc1 0 (fun _ => 0) [] t (.const stdFalseName [])) ∧
       (∃ (m0 : Mem 64) (pDecl : BitVec 64)
           (S_step : Spec [i64, i64, i64, i64, i32, i64] [i32]),
         SfLoopStepSoundPrefixGuided LkAxiomIsCanonStd3 [witFalseIndDecl] witKissat0PrefixInv
@@ -503,13 +543,14 @@ theorem nv_tcSnapKissatFinal_zero_hyp :
   have hK := sfTcSnapKissat10_crNorm_and_policy_closed
   have hBr := sfTcEnvBridge_kissat_and_modeV_sf3bAdCode_zero_hyp
   obtain ⟨mUpEnv, hUp3b, _, hUpMvNb⟩ := hBr.2.1.2.2.2.2.1
+  have hIndSnd := hBr.2.1.2.2.2.2.2.2.1
   obtain ⟨_, _, _, _, _, _, _, _, hBvRc⟩ := hBr.2.1.2.2.2.2.2.2.2
   have hChN := gEnvIndState_envChainNat8
   have hRecNB := wit_genvRecInd_natBoolId_bounded8_zero_hyp
   have hMetaB := sfCtxWfMetaB_master_zero_hyp_witness
   have hCrLive := wit_crMetaBBridge_live_lctx_725fn_zero_hyp
   obtain ⟨pLp, pSort, pPi, H, mB, budCB, ΨB, ΓcbB,
-    hS7, hCrB, hTcMetaB, _, _, _, _, _, _, hChk, hEns, _⟩ := hMetaB.2.2.2.2.1
+    hS7, hCrB, hTcMetaB, _, _, _, hCbB, hTcOps, _, hChk, hEns, _⟩ := hMetaB.2.2.2.2.1
   have hAdd7 := nv_addIndLoop7_master_zero_hyp
   obtain ⟨mA0, HA0, pDA0, hLiveA0, _, hInvA0, _, _⟩ := hAdd7.1
   have hLoop7 := nv_loopCastB7_bs_kissat_prefix_and_post_zero_hyp
@@ -518,14 +559,14 @@ theorem nv_tcSnapKissatFinal_zero_hyp :
       hK.2.2.2.2.2.2.2.2.2.2.1, hK.2.2.2.2.2.2.2.2.2.2.2.1,
       hK.2.2.2.2.2.2.2.2.2.2.2.2.1, hK.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
       hK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2, ⟨mUpEnv, hUp3b, hUpMvNb⟩, hBvRc⟩,
-    ⟨hChN.1, hChN.2.1, hChN.2.2.1, hChN.2.2.2.1, hRecNB.2.2.2.1⟩,
+      hK.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2, ⟨mUpEnv, hUp3b, hUpMvNb⟩, hIndSnd, hBvRc⟩,
+    ⟨hChN.1, hChN.2.1, hChN.2.2.1, hChN.2.2.2.1, hChN.2.2.2.2.1, hChN.2.2.2.2.2, hRecNB.2.2.2.1⟩,
     ⟨hCrLive.1, hCrLive.2.1,
       ⟨pLp, pSort, pPi, H, mB, budCB, ΨB, ΓcbB, hS7, hCrB, hTcMetaB,
         sfStrictCtxWf_metaB43_of_castMeta _ ΨB (sfMetaIndState7_to_castMeta hS7),
         sfStrict_whnfPolyDischarged_of_polyInst _ ΨB,
-        sfStrictPolyInstPinBridge_ok _ ΨB, hChk, hEns⟩⟩,
-    ⟨⟨mA0, HA0, pDA0, hLiveA0, hInvA0⟩, hLoop7.2.1, hLoop7.2.2.2.1, hLoop7.2.2.2.2.2.1,
+        sfStrictPolyInstPinBridge_ok _ ΨB, hCbB, hTcOps, hChk, hEns⟩⟩,
+    ⟨⟨mA0, HA0, pDA0, hLiveA0, hInvA0⟩, hAdd7.2.1, hLoop7.2.1, hLoop7.2.2.2.1, hLoop7.2.2.2.2.2.1,
       hLoop7.2.2.2.2.2.2⟩⟩
 
 end
