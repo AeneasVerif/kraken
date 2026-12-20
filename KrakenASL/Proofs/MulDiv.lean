@@ -98,7 +98,7 @@ theorem fld2 (sf : BitVec 1) (rm : BitVec 5) (opcode : BitVec 6) (rn rd : BitVec
 
 /-- Proves `cls.encodings.any (·.matches word) = true` for a concrete word by its bits. -/
 macro "matches_bits" w:ident : tactic => `(tactic| (
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
     beq_iff_eq]
   first
     | (ext i hi; simp only [$w:ident, BitVec.getElem_and, BitVec.getElem_append]

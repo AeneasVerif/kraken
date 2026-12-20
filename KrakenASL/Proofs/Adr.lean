@@ -36,7 +36,7 @@ theorem matches_adr (op : BitVec 1) (imm21 : BitVec 21) (rd : BitVec 5) (cls : C
     (hc : cls = .instr_adr ∧ op = 0 ∨ cls = .instr_adrp ∧ op = 1) :
     cls.encodings.any (·.matches (adrWord op imm21 rd)) = true := by
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
     ext i hi
     simp only [adrWord, BitVec.getElem_and, BitVec.getElem_append, BitVec.getElem_extractLsb']
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp

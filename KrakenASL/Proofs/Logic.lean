@@ -56,13 +56,13 @@ theorem matches_log (sf : BitVec 1) (opc : BitVec 2) (n : BitVec 1) (immr imms :
   rcases hsf with rfl | rfl
   · obtain rfl : n = 0 := by simpa using hn
     rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
         beq_iff_eq]
       left; ext i hi
       simp only [logImmWord, BitVec.getElem_and, BitVec.getElem_append]
       rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
   · rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
         beq_iff_eq]
       right; ext i hi
       simp only [logImmWord, BitVec.getElem_and, BitVec.getElem_append]

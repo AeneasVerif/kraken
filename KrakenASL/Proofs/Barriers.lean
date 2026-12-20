@@ -98,7 +98,7 @@ theorem noop_matches [Kraken.Labels] (i : Instr) (p : Std.Rco Int64) (e : Enc)
 
 theorem dmb_match (crm : BitVec 4) :
     (Cls.encodings .instr_dmb).any (·.matches (barrierWord crm 0b101)) = true := by
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
   ext i hi
   simp only [barrierWord, BitVec.getElem_and, BitVec.getElem_append]
   rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>

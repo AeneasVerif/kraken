@@ -114,7 +114,7 @@ theorem matches_cc (sf op i : BitVec 1) (rm : BitVec 5) (cond : BitVec 4) (rn : 
   have hsf : sf = 0 ∨ sf = 1 := by rcases sf with ⟨_|_|_⟩ <;> simp_all <;> omega
   rcases hsf with rfl | rfl <;>
   rcases hc with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
       beq_iff_eq]
   all_goals first
     | (left; ext i hi; simp only [ccWord, BitVec.getElem_and, BitVec.getElem_append]

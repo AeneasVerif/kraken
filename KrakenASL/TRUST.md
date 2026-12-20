@@ -47,8 +47,26 @@ instruction: the class is the encoder's; the word is checked against the class's
 mismatch is a model failure, so the theorems prove the encoder's word belongs to its class); the PC
 advances by 4 unless the instruction wrote it (`krakenBranched`, set by the translator on every
 write of `_PC`); the differential test checks it against `aslref` with an independent PC rule
-(`difftest.py --step`). `decode_unique` (`Proofs/Decode.lean`) proves that no other encoding in the XML
-matches a word the encoder produces, so the class is the one Arm's decode tables give.
+(`difftest.py --step`). `decode_covered` (`Proofs/Decode.lean`) proves that every encoding in the XML
+matching a word the encoder produces is of a class the encoder gives that instruction with that word,
+so whichever class Arm's decode tables give the word, the theorems cover it. For every instruction
+but `NOP` there is one such class (`decode_unique_of_ne_nop`, from the fixed bits alone); `NOP`'s
+word is also the generic hint `HINT`'s, and the encoder gives both.
+
+The class check and `decode_covered` match a word against an encoding with Arm's constraints on its
+fields: `translate/encodings.py` reads each diagram cell such as `!= 11xxx` and each
+`<decode_constraint>` of the encoding index into the encoding's exclusions (kept as data in
+`Generated/Encodings.lean`, not folded into the fixed bits), and `Encoding.matches` requires the word
+to be in none. So the class check is stricter than the fixed bits: it rejects a word a constraint
+excludes. The exclusions are trusted from the generator (`encodings.py` reading the XML); only one
+is relied on by the proofs, the extended hints' (`HINTE`), which keeps `NOP`'s word out of that
+class. Its evidence is Arm's own constraint in the encoding index, and both GNU objdump and
+llvm-objdump decoding `0xd503201f` as `nop`. For every other instruction `decode_unique_of_ne_nop`
+holds of the fixed bits alone. `translate/check-constraints.py` audits the generator's reading
+(every constrained diagram box has its `!=` cell, no encoding is in two index sections, pinned
+counts) and checks the exclusions against both disassemblers: for each encoding where a
+disassembler recognises a word outside the exclusion, no word sampled inside it disassembles as the
+excluded instruction (the encodings neither disassembler recognises are listed, uncalibrated).
 
 An instruction can also end early by throwing `EndOfInstructionException`. Arm's ASL contains no
 handler for it: the shared pseudocode has no `try`/`catch`, and its top-level execute function is
@@ -67,7 +85,7 @@ mirrors the handler, so it is not independent evidence for the reading. A review
 the handler's scope on trust: `arm_run_noEoi` (`Proofs/Step.lean`) proves that when no behaviour
 of a class throws the exception with reason `Retired`, `step` has exactly the outcome of the step
 without the handler (`stepNoEoi`). Every family's proof goes through it (or through `arm_bad_of`,
-for a fault, which `Proofs/NoRetired.lean` shows is never this exception).
+for a fault, which `Proofs/NoRetired.lean` shows is never this exception), except `NOP`'s.
 
 **Encoder.** The theorems are about the words `encode` gives. A wrong word that still behaves as
 Kraken says the instruction does would pass every proof, so the encoder is also compared with real

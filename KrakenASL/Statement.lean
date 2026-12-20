@@ -79,7 +79,8 @@ and the headline theorems are
 
     theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i
     theorem scope_encoded : ScopeEncoded      -- what is in scope has an encoding: not vacuous
-    theorem decode_unique : DecodeUnique      -- the encoding decodes to no other instruction
+    theorem decode_covered : DecodeCovered    -- the word decodes only to classes proved for it
+    theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop  -- one class per word, but for NOP
     theorem witness_ok : Satisfiable          -- the hypotheses can be met
     theorem witness_tbi_ok : SatisfiableTBI   -- also with top-byte-ignore on, as on Linux
     theorem unpredictable_justified : UnpredictableJustified  -- Kraken unsound on `unpredictable`
@@ -452,14 +453,33 @@ structure Rel (st : MachineState) (σ : St) : Prop where
 /-! ## Decoding
 
 The spec runs an instruction class on a word (`step`), and checks the word against the class's
-encodings in Arm's XML. That the class is the one Arm's decode tables give the word, is the
-following, which `Proofs/Decode.lean` proves: no encoding in the XML of another instruction matches
-a word the encoder produces. -/
+encodings in Arm's XML. That the class is one Arm's decode tables give the word, is the following,
+which `Proofs/Decode.lean` proves: every encoding in the XML that matches a word the encoder
+produces belongs to a class the encoder gives that instruction with that word. -/
 
-/-- Every encoding in Arm's XML that matches a word of `encode` is one of its class's. -/
-def DecodeUnique : Prop :=
+/-- Every encoding in Arm's XML that matches a word of `encode i` is one of the classes of an
+encoding that `encode i` gives with that word.
+
+This replaces the earlier `DecodeUnique` (every matching encoding is one of `e`'s own class's),
+which `NOP` cannot meet: its word is also an instance of the generic hint `HINT`, whose encoding
+leaves the hint number free, and Arm's encoding index resolves the generic row to the specific
+`NOP` row. Rather than trust a rule for which row wins, the encoder gives `NOP` both encodings
+(`instr_nop` and `instr_hint` on the same word) and the theorems are proved for both, so whichever
+class decodes the word, it is one proved. For every instruction except `NOP`,
+`DecodeUniqueExceptNop` gives the earlier per-encoding uniqueness. A match honours Arm's
+constraints on fields (`Encoding.matches`, with the exclusions read from the XML by
+`translate/encodings.py`). -/
+def DecodeCovered : Prop :=
   ∀ i val e, e ∈ encode i val → ∀ enc ∈ Encoding.all, enc.matches e.word →
-    enc.name ∈ e.cls.encodings.map (·.name)
+    ∃ e' ∈ encode i val, e'.word = e.word ∧ enc.name ∈ e'.cls.encodings.map (·.name)
+
+/-- For every instruction but `NOP`, its encoding's word has a single class: every encoding in
+Arm's XML whose fixed bits the word has is one of the encoding's class's, without the exclusions
+(the fixed bits alone, `mask` and `value`). So the exclusions matter only for `NOP` (whose word an
+exclusion keeps out of the extended hints, `HINTE`). -/
+def DecodeUniqueExceptNop : Prop :=
+  ∀ i val e, e ∈ encode i val → (∀ w, i ≠ ⟨w, .NOP⟩) → ∀ enc ∈ Encoding.all,
+    e.word &&& enc.mask = enc.value → enc.name ∈ e.cls.encodings.map (·.name)
 
 /-! ## The theorem -/
 

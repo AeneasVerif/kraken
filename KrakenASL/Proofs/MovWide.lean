@@ -29,7 +29,7 @@ theorem matches_mov {w : RegWidth} (sh : MovShift w) (opc : BitVec 2) (imm16 : B
     (cls : Cls) (hc : MovCls cls opc) :
     cls.encodings.any (·.matches (movWideWord (sfBit w) opc sh.hw imm16 rd)) = true := by
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> cases sh <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
       beq_iff_eq, sfBit, MovShift.hw] <;>
     first
     | (left; ext i hi; simp only [movWideWord, BitVec.getElem_and, BitVec.getElem_append]

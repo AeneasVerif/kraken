@@ -282,7 +282,7 @@ theorem matches_ur (cls : Cls) (size opc : BitVec 2) (imm9 : BitVec 9) (rn rt : 
   rcases hc with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ |
     ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ |
     ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
-  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]
+  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]
     decide
 
 /-- The state after a store of `bs` at `addr` (as `LdrStr.strPost`). -/
@@ -806,11 +806,11 @@ theorem ldur_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Unsca
   obtain ⟨hf, rfl⟩ := ur_mem he
   cases w
   · exact ld_matches _ dst base c p _ _ _ 4 (by decide) _ _
-      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => ldur_eq σ h .W32 _ _ _) (fun σ bs => ZE_same σ 32 _) (off9_eq _ hf)
       (kraken_ldur dst base c p)
   · exact ld_matches _ dst base c p _ _ _ 8 (by decide) _ _
-      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => ldur_eq σ h .W64 _ _ _) (fun σ bs => ZE_same σ 64 _) (off9_eq _ hf)
       (kraken_ldur dst base c p)
 
@@ -822,11 +822,11 @@ theorem stur_matches [Kraken.Labels] {w : RegWidth} (src : RegOrZr w) (a : Unsca
   obtain ⟨hf, rfl⟩ := ur_mem he
   cases w
   · exact st_matches _ src base c p _ _ _ 4 (by decide) (fun s => s.regs.getRegOrZr src)
-      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => stur_eq σ h .W32 _ _ _) (fun s pc σ hrel => Branch.xval_w s pc σ hrel src)
       (off9_eq _ hf) (kraken_stur src base c p)
   · exact st_matches _ src base c p _ _ _ 8 (by decide) (fun s => s.regs.getRegOrZr src)
-      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => stur_eq σ h .W64 _ _ _) (fun s pc σ hrel => Branch.xval_w s pc σ hrel src)
       (off9_eq _ hf) (kraken_stur src base c p)
 
@@ -837,7 +837,7 @@ theorem ldurb_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
   exact ld_matches _ dst base c p _ _ _ 1 (by decide) _ _
-    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => ldurb_eq σ h _ _ _) (fun σ bs => ZE_ext σ 8 32 (by decide) _) (off9_eq _ hf)
     (kraken_ldurb dst base c p)
 
@@ -848,7 +848,7 @@ theorem ldurh_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
   exact ld_matches _ dst base c p _ _ _ 2 (by decide) _ _
-    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => ldurh_eq σ h _ _ _) (fun σ bs => ZE_ext σ 16 32 (by decide) _) (off9_eq _ hf)
     (kraken_ldurh dst base c p)
 
@@ -860,7 +860,7 @@ theorem ldursb_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Uns
   obtain ⟨hf, rfl⟩ := ur_mem he
   exact ld_matches _ dst base c p _ _ _ 1 (by decide) _ _
     (by cases w <;>
-      (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed, sxOpc]
+      (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed, sxOpc]
        decide))
     (fun σ h => ldursb_eq σ h w _ _ _)
     (fun σ bs => ShiftBits.SE_gen σ w.bits 8 (by decide) (by cases w <;> decide) _) (off9_eq _ hf)
@@ -874,7 +874,7 @@ theorem ldursh_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Uns
   obtain ⟨hf, rfl⟩ := ur_mem he
   exact ld_matches _ dst base c p _ _ _ 2 (by decide) _ _
     (by cases w <;>
-      (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed, sxOpc]
+      (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed, sxOpc]
        decide))
     (fun σ h => ldursh_eq σ h w _ _ _)
     (fun σ bs => ShiftBits.SE_gen σ w.bits 16 (by decide) (by cases w <;> decide) _) (off9_eq _ hf)
@@ -887,7 +887,7 @@ theorem ldursw_matches [Kraken.Labels] (dst : RegOrZr .W64) (a : UnscaledAddrExp
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
   exact ld_matches _ dst base c p _ _ _ 4 (by decide) _ _
-    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => ldursw_eq σ h _ _ _) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
     (off9_eq _ hf) (kraken_ldursw dst base c p)
 
@@ -898,7 +898,7 @@ theorem sturb_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
   exact st_matches _ src base c p _ _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => sturb_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
     (off9_eq _ hf) (kraken_sturb src base c p)
 
@@ -909,7 +909,7 @@ theorem sturh_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr
   simp only [encode] at he
   obtain ⟨hf, rfl⟩ := ur_mem he
   exact st_matches _ src base c p _ _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUr_fixed]; decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => sturh_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
     (off9_eq _ hf) (kraken_sturh src base c p)
 

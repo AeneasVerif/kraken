@@ -265,11 +265,11 @@ theorem ldr_lit_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (l : La
   obtain ⟨hf, rfl⟩ := lit_mem he
   cases w
   · exact lit_matches _ dst l p _ _ _ 4 (by decide) _ (fun bs => BitVec.ofNat 32 (Nat.ofBytes bs))
-      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, lit_fixed]; decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, lit_fixed]; decide)
       (fun σ h => ldr_lit_eq σ h .W32 _ _) (fun σ bs => rfl) (lit_off l p hf)
       (kraken_ldr_lit .W32 dst l p)
   · exact lit_matches _ dst l p _ _ _ 8 (by decide) _ (fun bs => BitVec.ofNat 64 (Nat.ofBytes bs))
-      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, lit_fixed]; decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, lit_fixed]; decide)
       (fun σ h => ldr_lit_eq σ h .W64 _ _) (fun σ bs => rfl) (lit_off l p hf)
       (kraken_ldr_lit .W64 dst l p)
 
@@ -281,7 +281,7 @@ theorem ldrsw_lit_matches [Kraken.Labels] (dst : RegOrZr .W64) (l : Label) (p : 
   obtain ⟨hf, rfl⟩ := lit_mem he
   exact lit_matches _ dst l p _ _ _ 4 (by decide) _
     (fun bs => (BitVec.ofNat 32 (Nat.ofBytes bs)).signExtend 64)
-    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, lit_fixed]; decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, lit_fixed]; decide)
     (fun σ h => ldrsw_lit_eq σ h _ _) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
     (lit_off l p hf) (kraken_ldrsw_lit dst l p)
 

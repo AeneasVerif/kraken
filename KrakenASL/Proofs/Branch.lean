@@ -36,7 +36,7 @@ theorem branch_target [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (s : M
 
 theorem matches_b (imm26 : BitVec 26) :
     (Cls.encodings .instr_b_uncond).any (·.matches (bImmWord 0 imm26)) = true := by
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
   ext i hi
   simp only [bImmWord, BitVec.getElem_and, BitVec.getElem_append]
   rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
@@ -108,7 +108,7 @@ theorem b_complete [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
 
 theorem matches_bl (imm26 : BitVec 26) :
     (Cls.encodings .instr_bl).any (·.matches (bImmWord 1 imm26)) = true := by
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
   ext i hi
   simp only [bImmWord, BitVec.getElem_and, BitVec.getElem_append]
   rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
@@ -242,7 +242,7 @@ theorem matches_br (opc : BitVec 2) (rn : BitVec 5) (cls : Cls) (hc : cls = .ins
     cls = .instr_blr ∧ opc = 1 ∨ cls = .instr_ret ∧ opc = 2) :
     cls.encodings.any (·.matches (brRegWord opc rn)) = true := by
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
     ext i hi
     simp only [brRegWord, BitVec.getElem_and, BitVec.getElem_append]
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
@@ -542,7 +542,7 @@ theorem fall_ok (s : MachineData) (p : Std.Rco Int64) (σ : St) (h : Inv σ) (hr
 
 theorem matches_bc (imm19 : BitVec 19) (cond : BitVec 4) :
     (Cls.encodings .instr_b_cond).any (·.matches (bCondWord imm19 cond)) = true := by
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
   ext i hi
   simp only [bCondWord, BitVec.getElem_and, BitVec.getElem_append]
   rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
@@ -739,7 +739,7 @@ theorem matches_cb (sf op : BitVec 1) (imm19 : BitVec 19) (rt : BitVec 5) (cls :
     cls.encodings.any (·.matches (cbWord sf op imm19 rt)) = true := by
   have hsf : sf = 0 ∨ sf = 1 := by rcases sf with ⟨_|_|_⟩ <;> simp_all <;> omega
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases hsf with rfl | rfl <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
       beq_iff_eq]
   · left; ext i hi; simp only [cbWord, BitVec.getElem_and, BitVec.getElem_append]
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
@@ -874,7 +874,7 @@ theorem matches_tb (b5 op : BitVec 1) (b40 : BitVec 5) (imm14 : BitVec 14) (rt :
     (hc : cls = .instr_tbz ∧ op = 0 ∨ cls = .instr_tbnz ∧ op = 1) :
     cls.encodings.any (·.matches (tbWord b5 op b40 imm14 rt)) = true := by
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
     ext i hi
     simp only [tbWord, BitVec.getElem_and, BitVec.getElem_append]
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp

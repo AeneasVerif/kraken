@@ -185,7 +185,7 @@ theorem matches_carry (sf op s : BitVec 1) (rm rn rd : BitVec 5) (cls : Cls)
   have hsf : sf = 0 ∨ sf = 1 := by rcases sf with ⟨_|_|_⟩ <;> simp_all <;> omega
   rcases hsf with rfl | rfl <;>
   rcases hc with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
       beq_iff_eq]
   all_goals first
     | (left; ext i hi; simp only [carryWord, BitVec.getElem_and, BitVec.getElem_append]

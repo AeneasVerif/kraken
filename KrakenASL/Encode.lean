@@ -15,8 +15,9 @@ An instruction outside the encoder's scope, or with a constant out of range for 
 encoding, and the theorems hold for it vacuously (`Statement.lean`). The scope is the first match
 of `encode`.
 
-`decode_unique` (`Statement.lean`) checks the encoder against Arm's XML: no encoding of another
-instruction matches a word the encoder produces.
+`decode_covered` (`Statement.lean`) checks the encoder against Arm's XML: every encoding that
+matches a word the encoder produces is of a class the encoder gives that instruction with that word
+(one class for every instruction but `NOP`, `decode_unique_of_ne_nop`).
 -/
 
 @[expose] public section

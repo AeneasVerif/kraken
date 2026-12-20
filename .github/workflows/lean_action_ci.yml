@@ -83,14 +83,15 @@ jobs:
       - name: Headline axioms
         run: |
           printf 'import KrakenASL.Proofs.Headline\n' > /tmp/axioms.lean
-          for t in kraken_matches_asl kraken_sound kraken_complete scope_encoded decode_unique witness_ok \
-                   witness_tbi_ok unpredictable_justified unpredictable_unsound; do
+          for t in kraken_matches_asl kraken_sound kraken_complete scope_encoded decode_covered \
+                   decode_unique_of_ne_nop witness_ok witness_tbi_ok unpredictable_justified \
+                   unpredictable_unsound; do
             printf '#print axioms KrakenASL.%s\n' "$t" >> /tmp/axioms.lean
           done
           lake env lean /tmp/axioms.lean | tee /tmp/axioms.txt
-          # Exactly nine results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
-          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 9
-          test "$(wc -l < /tmp/axioms.txt)" = 9
+          # Exactly ten results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 10
+          test "$(wc -l < /tmp/axioms.txt)" = 10
       # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
       - name: Translation against aslref (class functions, then through the step glue)
         run: |
@@ -102,9 +103,12 @@ jobs:
       - name: Encoder against GNU as and clang
         run: |
           for seed in 1 2 3; do python3 KrakenASL/translate/check-encodings.py --seed "$seed" --count 4000; done
-      # The per-function NR lemmas are what the generator makes.
-      - name: Generated NR lemmas
-        run: python3 KrakenASL/translate/gen-noretired.py --check
+      # The per-function NR lemmas are what the generator makes; the exclusions read from Arm's
+      # constraints pass the format audits and agree with the disassemblers.
+      - name: Generated NR lemmas, and decode constraints against disassemblers
+        run: |
+          python3 KrakenASL/translate/gen-noretired.py --check
+          python3 KrakenASL/translate/check-constraints.py
       - name: Kraken against the spec
         run: |
           for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done

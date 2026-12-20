@@ -400,7 +400,7 @@ theorem matches_reg (w : RegWidth) (opc : BitVec 2) (rm : BitVec 5) (t : MemExte
     cls.encodings.any (·.matches (ldStRegWord (w : MemWidth).sizeField opc rm t.option sh rn rt)) = true := by
   have hf := word_fixed w opc rm t sh rn rt
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false,
       Bool.or_eq_true, beq_iff_eq, hf, reduceCtorEq, ite_true, ite_false] <;> decide
 
 theorem enc_mem {w : RegWidth} {cls : Cls} {opc : BitVec 2} {rt : BitVec 5} {base : RegOrSp .W64}

@@ -552,7 +552,7 @@ theorem matches_sh {n : Nat} {w : RegWidth} (opc : BitVec 6) (rm rn rd : BitVec 
     (f : BitVec n → Nat → BitVec n) (hc : IsSh cls opc f) :
     cls.encodings.any (·.matches (dp2Word (sfBit w) rm opc rn rd)) = true := by
   rcases hc with ⟨rfl, rfl, -⟩ | ⟨rfl, rfl, -⟩ | ⟨rfl, rfl, -⟩ | ⟨rfl, rfl, -⟩ <;>
-  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, dp2_mask]
+  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, dp2_mask]
     cases w <;> decide
 
 theorem islice_run (z : Int) (n : Nat) :
@@ -602,13 +602,14 @@ theorem rorv_matches {w} (d n m : RegOrZr w) : MatchesASLAnyPC ⟨w, .RORV d n m
 /-! ## One-source instructions -/
 
 theorem matches_dp1 {cls : Cls} {sf : BitVec 1} {opc : BitVec 6} (rn rd : BitVec 5)
-    (hmask : ∀ e ∈ cls.encodings, e.mask = 0xfffffc00#32)
+    (hmask : ∀ e ∈ cls.encodings, e.mask = 0xfffffc00#32 ∧ e.excl = [])
     (h : cls.encodings.any (·.matches (dp1Word sf opc 0 0)) = true) :
     cls.encodings.any (·.matches (dp1Word sf opc rn rd)) = true := by
   simp only [List.any_eq_true] at h ⊢
   obtain ⟨e, he, hm⟩ := h
   refine ⟨e, he, ?_⟩
-  simp only [Encoding.matches, hmask e he, dp1_mask] at hm ⊢
+  simp only [Encoding.matches, (hmask e he).1, (hmask e he).2, List.all_nil, Bool.and_true,
+    dp1_mask] at hm ⊢
   exact hm
 
 /-- The prefix the one-source classes share: the fields, `datasize` and the read of `Rn`. -/

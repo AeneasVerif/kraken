@@ -2,7 +2,11 @@ module
 
 public import KrakenASL.Statement
 
-/-! # `decode_unique`: the encoder's words decode to the encoder's class -/
+/-! # `decode_covered`: the encoder's words decode to the encoder's classes
+
+`decode_unique_of_ne_nop`: for every instruction but `NOP`, every encoding in the XML whose fixed
+bits the word has is one of the encoding's class's (the fixed bits alone, without Arm's exclusions).
+`decode_covered`, the headline, follows, as a match has the fixed bits; `NOP` has no encoding yet. -/
 
 @[expose] public section
 
@@ -19,15 +23,19 @@ theorem addImmWord_fixed (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 
   rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
     first | omega | simp
 
-/-- An encoding that fixes a bit, among those of `k`, differently from `c` matches no word that
-agrees with `c` on `k`. -/
-theorem not_matches_of_fixed {w k c : BitVec 32} (hw : w &&& k = c) (enc : Encoding)
-    (h : enc.mask &&& k &&& (enc.value ^^^ c) ≠ 0) : enc.matches w = false := by
-  unfold Encoding.matches
-  apply Bool.eq_false_iff.mpr
+/-- A match has the encoding's fixed bits. -/
+theorem fixed_of_matches {enc : Encoding} {w : BitVec 32} (h : enc.matches w = true) :
+    w &&& enc.mask = enc.value := by
+  unfold Encoding.matches at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1
+
+/-- An encoding that fixes a bit, among those of `k`, differently from `c` fixes it differently in
+every word that agrees with `c` on `k`. -/
+theorem not_fixed_of {w k c : BitVec 32} (hw : w &&& k = c) (enc : Encoding)
+    (h : enc.mask &&& k &&& (enc.value ^^^ c) ≠ 0) : w &&& enc.mask ≠ enc.value := by
   intro hm
   apply h
-  have hm : w &&& enc.mask = enc.value := by simpa using hm
   subst hw
   rw [← hm]
   ext i hi
@@ -932,13 +940,12 @@ words is one of the class's. -/
 theorem unique_of {w k c : BitVec 32} {cls : Cls} (hw : w &&& k = c)
     (ht : Encoding.all.all (fun enc => enc.mask &&& k &&& (enc.value ^^^ c) != 0 ||
       enc.name ∈ cls.encodings.map (·.name)) = true) :
-    ∀ enc ∈ Encoding.all, enc.matches w → enc.name ∈ cls.encodings.map (·.name) := by
+    ∀ enc ∈ Encoding.all, w &&& enc.mask = enc.value → enc.name ∈ cls.encodings.map (·.name) := by
   intro enc henc hm
   have h := List.all_eq_true.mp ht enc henc
   simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at h
   rcases h with h | h
-  · rw [not_matches_of_fixed hw enc h] at hm
-    exact absurd hm (by decide)
+  · exact absurd hm (not_fixed_of hw enc h)
   · exact h
 
 /-! ### Loads and stores -/
@@ -1313,7 +1320,7 @@ theorem instr_isb_encodings_ok : Encoding.all.all (fun enc =>
 `cls`'s, given its table check. -/
 theorem regN_unique {cls : Cls} {size opc : BitVec 2} (ht : regNOk cls size opc = true)
     {rm : BitVec 5} {t : MemExtendType} {sh : BitVec 1} {rn rt : BitVec 5} :
-    ∀ enc ∈ Encoding.all, enc.matches (ldStRegWord size opc rm t.option sh rn rt) →
+    ∀ enc ∈ Encoding.all, ldStRegWord size opc rm t.option sh rn rt &&& enc.mask = enc.value →
       enc.name ∈ cls.encodings.map (·.name) :=
   unique_of (ldStRegN_fixed size opc rm t sh rn rt) ht
 
@@ -1512,8 +1519,8 @@ theorem instr_sdiv_encodings_ok : Encoding.all.all (fun enc =>
       enc.name ∈ (Cls.encodings .instr_sdiv).map (·.name)) = true := by
   decide +kernel
 
-theorem decode_unique : DecodeUnique := by
-  intro i val e he enc henc hm
+theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop := by
+  intro i val e he hne enc henc hm
   unfold encode at he
   split at he
   · simp only at he
@@ -1818,6 +1825,14 @@ theorem decode_unique : DecodeUnique := by
           · simp only [List.mem_singleton] at he; subst he
             exact unique_of isb_fixed instr_isb_encodings_ok enc henc hm
           · simp at he
+
+theorem decode_covered : DecodeCovered := by
+  intro i val e he enc henc hm
+  by_cases hn : ∃ w, i = ⟨w, .NOP⟩
+  · obtain ⟨w, rfl⟩ := hn
+    simp [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier] at he
+  · exact ⟨e, he, rfl, decode_unique_of_ne_nop i val e he (fun w h => hn ⟨w, h⟩) enc henc
+      (fixed_of_matches hm)⟩
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
 `roots.txt`). -/

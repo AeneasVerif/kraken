@@ -71,42 +71,24 @@ def read_names(path):
     return [l.split("#")[0].strip() for l in path.read_text().splitlines() if l.split("#")[0].strip()]
 
 
+def _load_encodings_py():
+    """`translate/encodings.py`, which reads the classes' encodings for `Generated/Encodings.lean`
+    (loaded by path: its module name is the standard library's `encodings`)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kraken_encodings", HERE / "encodings.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ENC = _load_encodings_py()
+CONSTRAINTS = ENC.index_constraints(ISA)
+
+
 def encodings(fname):
-    """The encodings of an instruction class function: (fixed bits as (mask, value), per
-    encoding)."""
-    stem, _, rest = fname[len("instr_"):].partition("_iclass_")
-    path = ISA / f"{stem}.xml"
-    if not path.exists():  # the iclass suffix may be absent and the stem contain "_iclass_"
-        sys.exit(f"no XML for {fname}")
-    root = ET.parse(path).getroot()
-    iclasses = root.findall("./classes/iclass")
-    if rest:
-        iclasses = [ic for ic in iclasses if ic.get("id") == "iclass_" + rest]
-    if len(iclasses) != 1:
-        sys.exit(f"cannot find the class of {fname}")
-    ic = iclasses[0]
-
-    def fixed(boxes):
-        mask = val = 0
-        for b in boxes:
-            hi, w = int(b.get("hibit")), int(b.get("width", "1"))
-            cs = [c.text for c in b.findall("c")]
-            if len(cs) != w:
-                continue
-            for k, t in enumerate(cs):
-                t = (t or "").strip("()")
-                bit = hi - k
-                if t in ("0", "1"):
-                    mask |= 1 << bit
-                    val |= int(t) << bit
-        return mask, val
-
-    base = fixed(ic.find("regdiagram").findall("box"))
-    encs = []
-    for e in ic.findall("encoding"):
-        m, v = fixed(e.findall("box"))
-        encs.append((base[0] | m, (base[1] & ~m) | v))
-    return encs or [base]
+    """The encodings of an instruction class function, as `Generated/Encodings.lean` has them:
+    (mask, value, exclusions) per encoding."""
+    return [(m, v, ex) for _, m, v, ex in ENC.class_encodings(ISA, fname, CONSTRAINTS)]
 
 
 def rand64(rng):
@@ -122,8 +104,14 @@ def rand64(rng):
 
 
 def make_test(rng, tid, fname, encs):
-    mask, val = rng.choice(encs)
-    word = (rng.getrandbits(32) & ~mask) | val
+    # A word of the class: an encoding's fixed bits, and none of its exclusions (Arm's constraints
+    # on fields, under which the word is not the class's, and `step` rejects it).
+    word = None
+    while word is None:
+        mask, val, ex = rng.choice(encs)
+        w = (rng.getrandbits(32) & ~mask) | val
+        if all(w & a != b for a, b in ex):
+            word = w
     base = rng.getrandbits(40) << 8
     regs = [rand64(rng) for _ in range(31)]
     rn, rt = (word >> 5) & 31, word & 31
@@ -339,7 +327,7 @@ def main():
             why.setdefault(key, set()).add(t["fname"])
     for key, fs in sorted(why.items(), key=lambda kv: -len(kv[1])):
         print(f"aslref failure ({len(fs)} classes): {key[:150]}\n    e.g. {', '.join(sorted(fs)[:4])}")
-    print(f"tests {len(tests)} ({len(fnames)} classes); outcomes {kinds}; "
+    print(f"tests {len(tests)} ({len({t['fname'] for t in tests})} classes); outcomes {kinds}; "
           f"agree {stats['agree']}, disagree {stats['disagree']}")
     sys.exit(1 if stats["disagree"] else 0)
 

@@ -160,20 +160,38 @@ theorem prfm_matches [Kraken.Labels] (op : PrefetchOp) (a : AddrExpr) (p : Std.R
 theorem prfm_imm_match (imm12 : BitVec 12) (rn rt : BitVec 5) :
     (Cls.encodings .instr_prfm_imm).any (·.matches (ldStUoffWord MemWidth.W64.sizeField 2 imm12 rn rt)) =
       true := by
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, beq_iff_eq]
   ext i hi
   simp only [ldStUoffWord, MemWidth.sizeField, BitVec.getElem_and, BitVec.getElem_append]
   rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
 
-theorem prfm_reg_match (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1) (rn rt : BitVec 5) :
-    (Cls.encodings .instr_prfm_reg).any
-      (·.matches (ldStRegWord MemWidth.W64.sizeField 2 rm t.option sh rn rt)) = true := by
-  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, beq_iff_eq]
+/-- The bits of `Rt` that `PRFM` (register offset)'s exclusion reads, in its word. -/
+theorem prfmReg_rt (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1) (rn rt : BitVec 5) :
+    ldStRegWord MemWidth.W64.sizeField 2 rm t.option sh rn rt &&& 0x00000018#32 =
+      rt.setWidth 32 &&& 0x00000018#32 := by
   cases t <;>
   · ext i hi
     simp only [ldStRegWord, MemWidth.sizeField, MemExtendType.option, BitVec.getElem_and,
-      BitVec.getElem_append]
-    rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
+      BitVec.getElem_append, BitVec.getElem_setWidth]
+    rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+      first | omega | simp
+
+/-- A prefetch (register offset) word matches its class: the fixed bits, and the exclusion (`Rt` is
+not `11xxx`, the space of `RPRFM`), which every prefetch operation meets. -/
+theorem prfm_reg_match (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1) (rn : BitVec 5)
+    (op : PrefetchOp) :
+    (Cls.encodings .instr_prfm_reg).any
+      (·.matches (ldStRegWord MemWidth.W64.sizeField 2 rm t.option sh rn (prfopField op))) = true := by
+  simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_cons,
+    List.all_nil, Bool.and_true, Bool.or_false, Bool.and_eq_true, beq_iff_eq, bne_iff_ne]
+  refine ⟨?_, ?_⟩
+  · cases t <;>
+    · ext i hi
+      simp only [ldStRegWord, MemWidth.sizeField, MemExtendType.option, BitVec.getElem_and,
+        BitVec.getElem_append]
+      rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
+  · rw [prfmReg_rt]
+    cases op <;> decide
 
 theorem prfm_imm_matches [Kraken.Labels] (op : PrefetchOp) (base : RegOrSp .W64) (c : ConstExpr)
     (p : Std.Rco Int64) (e : Enc)
@@ -191,7 +209,7 @@ theorem prfm_reg_matches [Kraken.Labels] (op : PrefetchOp) (base : RegOrSp .W64)
     SoundForAnyPC ⟨.W64, .PRFM op ⟨base, .reg er⟩⟩ e p ∧ CompleteForAnyPC ⟨.W64, .PRFM op ⟨base, .reg er⟩⟩ e p := by
   simp only [encode, encodeRegN, encodePrfm] at he
   obtain ⟨sh, hsh, rfl⟩ := LdrStrReg.enc_mem (w := .W64) he
-  exact prfm_matches op _ p _ (prfm_reg_match _ _ _ _ _) (fun s σ h hrel =>
+  exact prfm_matches op _ p _ (prfm_reg_match _ _ _ _ op) (fun s σ h hrel =>
     prfm_reg_all σ h s _ hrel (by rw [hrel.sp]; rfl) (fun r => by rw [hrel.gpr r]; rfl) er sh hsh base _)
 
 /-! ## For the headline -/

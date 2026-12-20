@@ -1605,7 +1605,7 @@ theorem ldrb_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 1 (by decide) _ _ (fun h => absurd rfl h)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
         (fun σ h => ldrb_u_eq σ h _ _ _) (fun σ bs => ZE_ext σ 8 32 (by decide) _)
         (uoff_eq .W8 _ hf) (kraken_ldrb dst base c (none) p)
   | some ix =>
@@ -1615,14 +1615,14 @@ theorem ldrb_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 1 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => ldrb_pre_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 8 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrb dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 1 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => ldrb_post_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 8 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrb dst base c (some .Post) p)
 
@@ -1655,12 +1655,12 @@ theorem ldrb_undef [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (ldrb_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (ldrb_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
 
 theorem ldrb_encode_iff (dst : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -1708,7 +1708,7 @@ theorem strb_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nst_matches _ src base c (none) p _ _ _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
         (fun σ h => strb_u_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
         (uoff_eq .W8 _ hf) (kraken_strb src base c (none) p)
   | some ix =>
@@ -1718,14 +1718,14 @@ theorem strb_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Pre) p _ _ _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => strb_pre_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
           (sext_eq _ hf) (kraken_strb src base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Post) p _ _ _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => strb_post_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
           (sext_eq _ hf) (kraken_strb src base c (some .Post) p)
 
@@ -1747,12 +1747,12 @@ theorem strb_undef [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (strb_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (strb_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
 
 theorem strb_encode_iff (src : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -1799,7 +1799,7 @@ theorem ldrh_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 2 (by decide) _ _ (fun h => absurd rfl h)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
         (fun σ h => ldrh_u_eq σ h _ _ _) (fun σ bs => ZE_ext σ 16 32 (by decide) _)
         (uoff_eq .W16 _ hf) (kraken_ldrh dst base c (none) p)
   | some ix =>
@@ -1809,14 +1809,14 @@ theorem ldrh_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 2 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => ldrh_pre_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 16 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrh dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 2 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => ldrh_post_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 16 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrh dst base c (some .Post) p)
 
@@ -1838,12 +1838,12 @@ theorem ldrh_undef [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (ldrh_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (ldrh_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
 
 theorem ldrh_encode_iff (dst : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -1891,7 +1891,7 @@ theorem strh_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nst_matches _ src base c (none) p _ _ _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
         (fun σ h => strh_u_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
         (uoff_eq .W16 _ hf) (kraken_strh src base c (none) p)
   | some ix =>
@@ -1901,14 +1901,14 @@ theorem strh_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Pre) p _ _ _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => strh_pre_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
           (sext_eq _ hf) (kraken_strh src base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Post) p _ _ _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => strh_post_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
           (sext_eq _ hf) (kraken_strh src base c (some .Post) p)
 
@@ -1930,12 +1930,12 @@ theorem strh_undef [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (strh_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (strh_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
 
 theorem strh_encode_iff (src : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -1982,7 +1982,7 @@ theorem ldrsb_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : R
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 1 (by decide) _ _ (fun h => absurd rfl h)
-        (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUoff_fixed', sxOpc]; decide))
+        (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide))
         (fun σ h => ldrsb_u_eq σ h w _ _ _) (fun σ bs => ShiftBits.SE_gen σ w.bits 8 (by decide) (by cases w <;> decide) _)
         (uoff_eq .W8 _ hf) (kraken_ldrsb dst base c (none) p)
   | some ix =>
@@ -1992,14 +1992,14 @@ theorem ldrsb_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : R
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 1 (by decide) _ _ (fun _ => hno)
-          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide))
+          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide))
           (fun σ h => ldrsb_pre_eq σ h w _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ w.bits 8 (by decide) (by cases w <;> decide) _)
           (sext_eq _ hf) (kraken_ldrsb dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 1 (by decide) _ _ (fun _ => hno)
-          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide))
+          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide))
           (fun σ h => ldrsb_post_eq σ h w _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ w.bits 8 (by decide) (by cases w <;> decide) _)
           (sext_eq _ hf) (kraken_ldrsb dst base c (some .Post) p)
 
@@ -2021,12 +2021,12 @@ theorem ldrsb_undef [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : Reg
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)) _
+    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)) _
       (ldrsb_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld w _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)) _
+    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)) _
       (ldrsb_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld w _ _ _ h1 h2)
 
 theorem ldrsb_encode_iff {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -2073,7 +2073,7 @@ theorem ldrsh_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : R
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 2 (by decide) _ _ (fun h => absurd rfl h)
-        (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUoff_fixed', sxOpc]; decide))
+        (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide))
         (fun σ h => ldrsh_u_eq σ h w _ _ _) (fun σ bs => ShiftBits.SE_gen σ w.bits 16 (by decide) (by cases w <;> decide) _)
         (uoff_eq .W16 _ hf) (kraken_ldrsh dst base c (none) p)
   | some ix =>
@@ -2083,14 +2083,14 @@ theorem ldrsh_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : R
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 2 (by decide) _ _ (fun _ => hno)
-          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide))
+          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide))
           (fun σ h => ldrsh_pre_eq σ h w _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ w.bits 16 (by decide) (by cases w <;> decide) _)
           (sext_eq _ hf) (kraken_ldrsh dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 2 (by decide) _ _ (fun _ => hno)
-          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide))
+          (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide))
           (fun σ h => ldrsh_post_eq σ h w _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ w.bits 16 (by decide) (by cases w <;> decide) _)
           (sext_eq _ hf) (kraken_ldrsh dst base c (some .Post) p)
 
@@ -2112,12 +2112,12 @@ theorem ldrsh_undef [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : Reg
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)) _
+    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)) _
       (ldrsh_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld w _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)) _
+    exact arm_exc _ σ (by cases w <;> (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)) _
       (ldrsh_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld w _ _ _ h1 h2)
 
 theorem ldrsh_encode_iff {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -2164,7 +2164,7 @@ theorem ldrsw_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64)
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 4 (by decide) _ _ (fun h => absurd rfl h)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
         (fun σ h => ldrsw_u_eq σ h _ _ _) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
         (uoff_eq .W32 _ hf) (kraken_ldrsw dst base c (none) p)
   | some ix =>
@@ -2174,14 +2174,14 @@ theorem ldrsw_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64)
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 4 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => ldrsw_pre_eq σ h _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
           (sext_eq _ hf) (kraken_ldrsw dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 4 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
           (fun σ h => ldrsw_post_eq σ h _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
           (sext_eq _ hf) (kraken_ldrsw dst base c (some .Post) p)
 
@@ -2203,12 +2203,12 @@ theorem ldrsw_undef [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64) (
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (ldrsw_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
       (ldrsw_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
 
 theorem ldrsw_encode_iff (dst : RegOrZr .W64) (a : AddrOrLit) (val : ConstExpr → Int64) :

@@ -202,7 +202,7 @@ are unambiguous on that sample.
 GNU objdump rejected 717 words that the table allocates. Example: 32-bit forms of shifted-register
 data processing with a shift amount of 32 or more. The spec makes these UNDEFINED in each
 instruction's decode pseudocode, not in the table. So decoding in KrakenASL is the table followed by
-the class's decode pseudocode, and `decode_unique` must cover both.
+the class's decode pseudocode, and `decode_covered` must cover both.
 
 ## 11. GNU objdump decodes words the table leaves unallocated (tool)
 

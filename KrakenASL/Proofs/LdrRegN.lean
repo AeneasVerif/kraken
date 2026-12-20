@@ -583,10 +583,10 @@ theorem regN_word (size opc : BitVec 2) (rm : BitVec 5) (t : MemExtendType) (sh 
 index fields free. -/
 theorem regN_match (size opc : BitVec 2) (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1)
     (rn rt : BitVec 5) (cls : Cls) (enc : Encoding) (henc : enc ∈ cls.encodings)
-    (hm : enc.mask = 0xffe00c00#32)
+    (hm : enc.mask = 0xffe00c00#32) (hx : enc.excl = [])
     (hv : enc.value = 0x38200800#32 ||| (size.setWidth 32 <<< 30) ||| (opc.setWidth 32 <<< 22)) :
     cls.encodings.any (·.matches (ldStRegWord size opc rm t.option sh rn rt)) = true :=
-  List.any_eq_true.mpr ⟨enc, henc, by simp only [Encoding.matches, hm, hv, regN_word, beq_self_eq_true]⟩
+  List.any_eq_true.mpr ⟨enc, henc, by simp only [Encoding.matches, hx, List.all_nil, Bool.and_true, hm, hv, regN_word, beq_self_eq_true]⟩
 
 theorem ldrb_reg_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRB dst ⟨base, .reg er⟩⟩ (·.interp! p)) :
@@ -594,8 +594,8 @@ theorem ldrb_reg_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rld_matches _ dst base er p _ _ 1 (by decide) _ _
-    (regN_match _ _ _ _ _ _ _ _ ⟨"LDRB_32B_ldst_regoff", 0xffe00c00#32, 0x38600800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide))
+    (regN_match _ _ _ _ _ _ _ _ ⟨"LDRB_32B_ldst_regoff", 0xffe00c00#32, 0x38600800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide))
     (fun s pc σ h hrel => ldrb_reg_eq σ h s pc hrel er sh hsh _ _)
     (fun σ bs => ZE_ext σ 8 32 (by decide) _) (kraken_ldrb_reg dst base er p)
 
@@ -605,8 +605,8 @@ theorem ldrh_reg_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rld_matches _ dst base er p _ _ 2 (by decide) _ _
-    (regN_match _ _ _ _ _ _ _ _ ⟨"LDRH_32_ldst_regoff", 0xffe00c00#32, 0x78600800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide))
+    (regN_match _ _ _ _ _ _ _ _ ⟨"LDRH_32_ldst_regoff", 0xffe00c00#32, 0x78600800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide))
     (fun s pc σ h hrel => ldrh_reg_eq σ h s pc hrel er sh hsh _ _)
     (fun σ bs => ZE_ext σ 16 32 (by decide) _) (kraken_ldrh_reg dst base er p)
 
@@ -621,10 +621,10 @@ theorem ldrsb_reg_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base
     (fun σ bs => ShiftBits.SE_gen σ w.bits 8 (by decide) (by cases w <;> decide) _)
     (kraken_ldrsb_reg dst base er p)
   cases w
-  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSB_32B_ldst_regoff", 0xffe00c00#32, 0x38e00800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide)
-  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSB_64B_ldst_regoff", 0xffe00c00#32, 0x38a00800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide)
+  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSB_32B_ldst_regoff", 0xffe00c00#32, 0x38e00800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide)
+  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSB_64B_ldst_regoff", 0xffe00c00#32, 0x38a00800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide)
 
 theorem ldrsh_reg_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64)
     (er : MemExtRegExpr) (p : Std.Rco Int64) (e : Enc)
@@ -637,10 +637,10 @@ theorem ldrsh_reg_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base
     (fun σ bs => ShiftBits.SE_gen σ w.bits 16 (by decide) (by cases w <;> decide) _)
     (kraken_ldrsh_reg dst base er p)
   cases w
-  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSH_32_ldst_regoff", 0xffe00c00#32, 0x78e00800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide)
-  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSH_64_ldst_regoff", 0xffe00c00#32, 0x78a00800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide)
+  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSH_32_ldst_regoff", 0xffe00c00#32, 0x78e00800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide)
+  · exact regN_match _ _ _ _ _ _ _ _ ⟨"LDRSH_64_ldst_regoff", 0xffe00c00#32, 0x78a00800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide)
 
 theorem ldrsw_reg_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64) (er : MemExtRegExpr)
     (p : Std.Rco Int64) (e : Enc)
@@ -650,8 +650,8 @@ theorem ldrsw_reg_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rld_matches _ dst base er p _ _ 4 (by decide) _ _
-    (regN_match _ _ _ _ _ _ _ _ ⟨"LDRSW_64_ldst_regoff", 0xffe00c00#32, 0xb8a00800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide))
+    (regN_match _ _ _ _ _ _ _ _ ⟨"LDRSW_64_ldst_regoff", 0xffe00c00#32, 0xb8a00800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide))
     (fun s pc σ h hrel => ldrsw_reg_eq σ h s pc hrel er sh hsh _ _)
     (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _) (kraken_ldrsw_reg dst base er p)
 
@@ -661,8 +661,8 @@ theorem strb_reg_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rst_matches _ src base er p _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-    (regN_match _ _ _ _ _ _ _ _ ⟨"STRB_32B_ldst_regoff", 0xffe00c00#32, 0x38200800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide))
+    (regN_match _ _ _ _ _ _ _ _ ⟨"STRB_32B_ldst_regoff", 0xffe00c00#32, 0x38200800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide))
     (fun s pc σ h hrel => strb_reg_eq σ h s pc hrel er sh hsh _ _)
     (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide)) (kraken_strb_reg src base er p)
 
@@ -672,8 +672,8 @@ theorem strh_reg_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W
   simp only [encode, encodeRegN] at he
   obtain ⟨sh, hsh, rfl⟩ := regN_mem he
   exact rst_matches _ src base er p _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-    (regN_match _ _ _ _ _ _ _ _ ⟨"STRH_32_ldst_regoff", 0xffe00c00#32, 0x78200800#32⟩
-      (by simp [Cls.encodings]) rfl (by decide))
+    (regN_match _ _ _ _ _ _ _ _ ⟨"STRH_32_ldst_regoff", 0xffe00c00#32, 0x78200800#32, []⟩
+      (by simp [Cls.encodings]) rfl rfl (by decide))
     (fun s pc σ h hrel => strh_reg_eq σ h s pc hrel er sh hsh _ _)
     (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide)) (kraken_strh_reg src base er p)
 

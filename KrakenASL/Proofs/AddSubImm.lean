@@ -485,7 +485,7 @@ theorem matches_cls (op s sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 
     cls.encodings.any (·.matches (addSubImmWord sf op s sh imm12 rn rd)) = true := by
   have hsf : sf = 0 ∨ sf = 1 := by rcases sf with ⟨_|_|_⟩ <;> simp_all <;> omega
   rcases hc with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> rcases hsf with rfl | rfl <;>
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
       beq_iff_eq]
   all_goals first
     | (left; ext i hi; simp only [addSubImmWord, BitVec.getElem_and, BitVec.getElem_append]

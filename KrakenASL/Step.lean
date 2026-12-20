@@ -13,8 +13,11 @@ is that loop for one instruction, given its word and class.
 - The class is the encoder's (`Enc`), as Arm's decode tables are not executable ASL. The word is
   checked against the class's encodings from Arm's XML (`Cls.encodings`, generated): a mismatch is
   a model failure, so the theorems also prove that the encoder's word is an encoding of its class.
-  That no other instruction's encoding matches the word is `decode_unique`
-  (`KrakenASL/Statement.lean`), against every encoding in the XML (`Encoding.all`).
+  A match honours Arm's constraints on fields (`Encoding.matches`: the fixed bits, and none of the
+  encoding's exclusions), so the check rejects a word that a constraint excludes from the class.
+  That every other encoding in the XML matching the word is of a class the encoder also gives the
+  instruction is `decode_covered` (`KrakenASL/Statement.lean`), against every encoding in the XML
+  (`Encoding.all`).
 - The PC advances by 4 unless the instruction wrote it (`krakenBranched`, set by every write of
   `_PC` in the generated code).
 - An instruction can end early by throwing `EndOfInstructionException`. Arm's ASL contains no

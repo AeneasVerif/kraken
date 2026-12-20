@@ -291,15 +291,26 @@ theorem matches_bf (sf : BitVec 1) (opc : BitVec 2) (immr imms : BitVec 6) (rn r
   have hsf : sf = 0 ∨ sf = 1 := by rcases sf with ⟨_|_|_⟩ <;> simp_all <;> omega
   rcases hsf with rfl | rfl
   · rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
         beq_iff_eq]
       left; ext i hi; simp only [bfmWord, BitVec.getElem_and, BitVec.getElem_append]
       rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
   · rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
+    · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, Bool.or_false, Bool.or_eq_true,
         beq_iff_eq]
       right; ext i hi; simp only [bfmWord, BitVec.getElem_and, BitVec.getElem_append]
       rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
+
+/-- `EXTR`'s exclusion (`op21` is not 11) holds of its words: the encoder sets `op21` to 00. -/
+theorem extr_excl (sf : BitVec 1) (rm : BitVec 5) (imms : BitVec 6) (rn rd : BitVec 5) :
+    extrWord sf rm imms rn rd &&& 0x60000000#32 ≠ 0x60000000#32 := by
+  have h0 : extrWord sf rm imms rn rd &&& 0x60000000#32 = 0#32 := by
+    ext i hi
+    simp only [extrWord, BitVec.getElem_and, BitVec.getElem_append]
+    rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+      first | omega | simp
+  rw [h0]
+  decide
 
 /-- At 32 bits the encoder's `EXTR` has `imms<5>` clear, which the 32-bit encoding fixes. -/
 theorem matches_extr (sf : BitVec 1) (rm : BitVec 5) (imms : BitVec 6) (rn rd : BitVec 5)
@@ -311,13 +322,15 @@ theorem matches_extr (sf : BitVec 1) (rm : BitVec 5) (imms : BitVec 6) (rn rd : 
       have : imms.toNat < 32 := by simpa using h
       have h' : ∀ v : BitVec 6, v.toNat < 32 → v.getLsbD 5 = false := by decide
       rw [← BitVec.getLsbD_eq_getElem]; exact h' imms this
-    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
-      beq_iff_eq]
-    left; ext i hi; simp only [extrWord, BitVec.getElem_and, BitVec.getElem_append]
+    simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_cons, List.all_nil,
+      Bool.and_true, Bool.or_false, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, bne_iff_ne]
+    left; refine ⟨?_, extr_excl _ _ _ _ _⟩
+    ext i hi; simp only [extrWord, BitVec.getElem_and, BitVec.getElem_append]
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp [h5]
-  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, Bool.or_false, Bool.or_eq_true,
-      beq_iff_eq]
-    right; ext i hi; simp only [extrWord, BitVec.getElem_and, BitVec.getElem_append]
+  · simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_cons, List.all_nil,
+      Bool.and_true, Bool.or_false, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, bne_iff_ne]
+    right; refine ⟨?_, extr_excl _ _ _ _ _⟩
+    ext i hi; simp only [extrWord, BitVec.getElem_and, BitVec.getElem_append]
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
 
 /-! ## The spec's step in closed form -/

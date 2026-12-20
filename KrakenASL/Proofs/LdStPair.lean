@@ -1337,21 +1337,21 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
 theorem matches_ldp (w : RegWidth) (ix : Option Index) (imm7 : BitVec 7) (rt2 rn rt : BitVec 5) :
     (ldpCls ix).encodings.any (·.matches (ldStPairWord (pairOpc w) (idxField ix) 1 imm7 rt2 rn rt)) = true := by
   rcases ix with _ | (_ | _) <;> cases w <;>
-  · simp only [ldpCls, idxField, pairOpc, Cls.encodings, List.any_cons, List.any_nil, Encoding.matches,
+  · simp only [ldpCls, idxField, pairOpc, Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true,
       ldStPair_fixed]
     decide
 
 theorem matches_stp (w : RegWidth) (ix : Option Index) (imm7 : BitVec 7) (rt2 rn rt : BitVec 5) :
     (stpCls ix).encodings.any (·.matches (ldStPairWord (pairOpc w) (idxField ix) 0 imm7 rt2 rn rt)) = true := by
   rcases ix with _ | (_ | _) <;> cases w <;>
-  · simp only [stpCls, idxField, pairOpc, Cls.encodings, List.any_cons, List.any_nil, Encoding.matches,
+  · simp only [stpCls, idxField, pairOpc, Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true,
       ldStPair_fixed]
     decide
 
 theorem matches_ldpsw (ix : Option Index) (imm7 : BitVec 7) (rt2 rn rt : BitVec 5) :
     (ldpswCls ix).encodings.any (·.matches (ldStPairWord 1 (idxField ix) 1 imm7 rt2 rn rt)) = true := by
   rcases ix with _ | (_ | _) <;>
-  · simp only [ldpswCls, idxField, Cls.encodings, List.any_cons, List.any_nil, Encoding.matches,
+  · simp only [ldpswCls, idxField, Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true,
       ldStPair_fixed]
     decide
 
