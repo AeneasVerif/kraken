@@ -1435,6 +1435,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpTable
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeLvl
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeStruct
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeStructBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeStructLeaf
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeStructWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpDest
