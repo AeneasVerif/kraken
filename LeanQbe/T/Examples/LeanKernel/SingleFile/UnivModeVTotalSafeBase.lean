@@ -23,21 +23,27 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Mode-V Total Safety Foundation: `sfSafeMvTcInv`, `lkDecodeModeVBlkInv`, & `lk_sf_corevm_exec_cb`
+# Mode-V Total Safety Base: `sfSafeMvTcInv`, `lkDecodeModeVBlkBodyInv`, & `lk_sf_corevm_exec_cb`
 (`SingleFile/UnivModeVTotalSafeBase`)
 
-100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
-`XPost := False`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` custom axioms,
-`0` `unsafe`, `0` `maxHeartbeats`) Wave-E5 (`hSafe-B`) foundation:
+100% architecture-free (`0` ISA imports `#eval` guard, `XPost := False`, `<= std3`,
+`100%` direct `#assert_std3`, `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`)
+Wave-E5 (`hSafe-B`) foundation:
 
-1. **Concrete Non-Vacuous `sfSafeEnvInv` & `sfSafeMvTcInv` (`SfMvTcInvLocal`):**
-   - `sfSafeExprMapInv`, `sfSafeExprPsetInv`, `sfSafeEnvInv`, and `sfSafeMvTcInv` enforcing
-     non-null `ngPfx` with live `LkName` denotation, empty/live cache backing-array liveness,
-     and occupied-slot root denotations across all `5` `LkExprMap`s and `2` `LkExprPairSet`s.
-   - Proves `sfSafeEnvInv_empty`, `sfSafeMvTcInv_init`, `sfSafeTcInv_init`,
-     `sfSafeMvTcInv_mvLocal` (`∀ slabPtr blk, blk ≠ 0#64 → SfMvTcInvLocal slabPtr blk
-     sfSafeMvTcInv`), `sfSafeMvTcInv_sync_env`, non-triviality/anti-vacuity rejections, and
-     `lkDecodeModeVBlkInv` preservation under `mvEnv` sync and counter/trigger updates.
+1. **Concrete Non-Vacuous `sfSafeEnvInv`, `sfSafeMvTcInv`, & Split `lkDecodeModeVBlkBodyInv`:**
+   - `sfSafeExprMapInv`, `sfSafeExprPsetInv`, `sfSafeEnvInv` (with power-of-2 capacity,
+     `cap < 2 ^ 59`, live backing array, occupied-slot `(name, cinfo)` denotations, and
+     `lkConstInfoNamesDepthOk` name-depth hygiene), and `sfSafeMvTcInv` enforcing non-null
+     `ngPfx` with live `LkName` denotation, empty/live cache backing-array liveness, and
+     occupied-slot root denotations across all `5` `LkExprMap`s and `2` `LkExprPairSet`s.
+   - Splits `lkDecodeModeVBlkInv` cleanly into `lkDecodeModeVBlkBodyInv` (bytes `blk + 0..400` +
+     `univPinArrayMem pins pes`, excluding the 48-byte `lkAccelHooksMem` tail at `blk + 400#64`)
+     `⋆ lkAccelHooksMem (blk + 400#64) ...` via `lkDecodeModeVBlkInv_iff_body_sep_hooks`,
+     matching `SfNativeBinCtxInv` so callbacks frame `lkAccelHooksMem` with `inHook = 1#32`!
+   - Proves `sfSafeEnvInv_empty`, `sfSafeEnvInv_preserve_roots`, `sfSafeMvTcInv_init`,
+     `sfSafeTcInv_init`, `sfSafeMvTcInv_mvLocal`, `sfSafeMvTcInv_sync_env`, non-triviality/
+     anti-vacuity rejections, and locality + `mvEnv`-sync preservation for both
+     `lkDecodeModeVBlkInv` and `lkDecodeModeVBlkBodyInv`.
 2. **Real Compiled `lk_sf_nat_from_sized_bytes` & `lk_sf_corevm_exec_cb` WPs & `sfCanonΓL1`
    Lifters (`0` mocks):**
    - FrameCalc V2.10 WPs (`lk_sf_nat_from_sized_bytes_wp`, `lk_sf_corevm_exec_cb_wp`) covering
@@ -45,12 +51,14 @@ meta import LeanQbe.T.Native.Std3Guard
      `lk_ro_sized_bytes_{len,copy}`, `lqb0_validate_mod`, `lqb0_load_le`, `lqb0_exec`,
      `lk_nat_from_u64`, `lk_sf_nat_from_sized_bytes`, `lk_dec` OOM cleanup, and LIFO 4-block
      `c0_mheap_free` teardown).
-   - Zero-mock lifters (`sfCanonΓL1_has_nat_from_sized_bytes`, `sfCanonΓL1_has_corevm_exec_cb`)
-     directly into `sfCanonΓL1 lkSfRtLiveMod ro`, plus `lkSfCoreVmExecCb_total_safe` proving
-     total no-UB memory-safe termination preserving `lkDecodeModel.inv` and `MultiHeapInv`!
+   - Zero-mock lifters (`sfCanonΓL1_has_finish_mpz_limbs`, `sfCanonΓL1_has_nat_from_sized_bytes`,
+     `sfCanonΓL1_has_corevm_exec_cb`) directly into `sfCanonΓL1 lkSfRtLiveMod ro`, plus
+     `lkDecodeInv_as_roNat` and `lkDecodeInv_nat_from_sized_bytes` over `lkDecodeModel.inv`
+     (consumed by `lkSfCoreVmExecCb_total_safe` in `UnivModeVTotalSafeAll`)!
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeBase
 
@@ -63,9 +71,10 @@ open Core.Spec Core.ExprMap Core.Abstract
 open Env.Spec Env.ProofsEnv
 open TypeChecker.LocalCtx TypeChecker.LocalCtxProofs TypeChecker.State TypeChecker.Spec
 open TypeChecker.EngineWpState
-open Accel.CoreVM Accel.Hook.Codec Accel.Hook.Spec Accel.Hook.Cert Accel.Hook.DispatchWp
-open Accel.Hook.DispatchWpCert
+open Accel.CoreVM Accel.Hook.Codec Accel.Hook.EnvPinned Accel.Hook.Spec Accel.Hook.Cert
+open Accel.Hook.ProofGateSpec Accel.Hook.DispatchWp Accel.Hook.DispatchWpCert
 open Decode Kernel Wp Wp2 FullWpEmbed FullWpCanon FullWpBadHdr FullWpL1Check FullWpPlain
+open UnivCanonAxiomsWpBase
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeHelpersWp6 UnivDecodeHelpersWp7
 open UnivDecodeHelpersWp8 UnivDecodeHelpersWp9
 open UnivDecodeBridgeWpBase UnivDecodeBridgeWpOps UnivDecodeBridgeWpSpecs UnivDecodeBridgeWp
@@ -282,19 +291,72 @@ theorem sfSafeExprPsetInv_preserve {d : LkDecodeExprPsetData} {stA stB : DecodeS
   exact ⟨⟨e1, hp.1 s.a (.expr e1) (mvBase_bagOfExprPsetSlots_pos_a hs hst) h1⟩,
          ⟨e2, hp.1 s.b (.expr e2) (mvBase_bagOfExprPsetSlots_pos_b hs hst) h2⟩⟩
 
+/-- Translate `LkReducibilityHints` into `RoHintsVal`. -/
+@[expose] def lkHintsToRo : LkReducibilityHints → RoHintsVal
+  | .opaqueHint => .opaque_
+  | .abbrevHint => .abbrev_
+  | .regularHint h =>
+    .regular h.toNat.toUInt8.toBitVec (h.toNat / 256).toUInt8.toBitVec
+      (h.toNat / 65536).toUInt8.toBitVec (h.toNat / 16777216).toUInt8.toBitVec
+
+/-- Translate `LkRecursorRule` into `RoRecRuleVal`. -/
+@[expose] def lkRecRuleToRo (rr : LkRecursorRule) : RoRecRuleVal :=
+  ⟨lkNameToRo rr.ctor, rr.nfields, lkExprToRo rr.rhs⟩
+
+/-- Pack the 5 Lean `4.38.0` extra `InductiveVal` scalar booleans into `BitVec 8`. -/
+@[expose] def lkInductFlags5 (imp ik hp he hle : Bool) : BitVec 8 :=
+  (if imp then 1#8 else 0#8) ||| (if ik then 2#8 else 0#8) ||| (if hp then 4#8 else 0#8) |||
+  (if he then 8#8 else 0#8) ||| (if hle then 16#8 else 0#8)
+
+/-- Translate all `8` constructors of `LkConstInfo` into `RoConstInfoVal`. -/
+@[expose] def lkConstInfoToRo : LkConstInfo → RoConstInfoVal
+  | .axInfo v => .axInfo (lkConstValToRo v.toConstantVal) (if v.isUnsafe then 1#8 else 0#8)
+  | .defnInfo v =>
+    .defnInfo (lkConstValToRo v.toConstantVal) (lkExprToRo v.value) (lkHintsToRo v.hints)
+      v.safety.toU8 (v.all.map lkNameToRo)
+  | .thmInfo v => .thmInfo (lkConstValToRo v.toConstantVal)
+  | .opaqueInfo v => .opaqueInfo (lkConstValToRo v.toConstantVal)
+  | .quotInfo v => .quotInfo (lkConstValToRo v.toConstantVal) v.kind.toU8
+  | .inductInfo v =>
+    .inductInfo (lkConstValToRo v.toConstantVal) v.numParams v.numIndices v.numNested
+      (v.all.map lkNameToRo) (v.ctors.map lkNameToRo)
+      (if v.isRec then 1#8 else 0#8) (if v.isUnsafe then 1#8 else 0#8)
+      (lkInductFlags5 v.isImpredicative v.isK v.hasProjections v.hasEta v.hasLargeElim)
+  | .ctorInfo v =>
+    .ctorInfo (lkConstValToRo v.toConstantVal) (lkNameToRo v.induct) v.cidx v.numParams
+      v.numFields (if v.isUnsafe then 1#8 else 0#8)
+  | .recInfo v =>
+    .recInfo (lkConstValToRo v.toConstantVal) (v.all.map lkNameToRo) v.numParams v.numIndices
+      v.numMotives v.numMinors (v.rules.map lkRecRuleToRo)
+      (if v.k then 1#8 else 0#8) (if v.isUnsafe then 1#8 else 0#8)
+
+/-- Optional `TheoremVal.value` projection matching `lkRoPushCinfoExprsSpec`. -/
+@[expose] def lkConstInfoThmValToRo : LkConstInfo → Option RoExprVal
+  | .thmInfo v => some (lkExprToRo v.value)
+  | _ => none
+
+/-- Name-depth hygiene (`depth ≤ 64`) for all metadata names and child expressions of `ci`. -/
+@[expose] def lkConstInfoNamesDepthOk (ci : LkConstInfo) : Prop :=
+  (∀ nm ∈ roConstInfoDeclNames (lkConstInfoToRo ci), nm.depth ≤ 64) ∧
+  (∀ e ∈ roConstInfoDeclExprs (lkConstInfoToRo ci) (lkConstInfoThmValToRo ci),
+    roExprNamesDepthOk e)
+
 /-- Concrete non-vacuous loop-carried `LkEnv` invariant over `lkDecodeModel`:
-requires `envRaw ≠ 0#64`, empty-table zeroing, and for populated tables live backing array `es`
-plus live `(name, cinfo)` denotations in `st` for every occupied slot. -/
+requires `envRaw ≠ 0#64`, empty-table zeroing, and for populated tables power-of-2 capacity
+`< 2 ^ 59`, live backing array `es`, and live `(name, cinfo)` denotations (with `depth ≤ 64` name
+hygiene) in `st` for every occupied slot. -/
 @[expose] def sfSafeEnvInv (st : DecodeSt) (envRaw : BitVec 64) (d : LkDecodeEnvData) : Prop :=
   envRaw ≠ 0#64 ∧
   (d.es = 0#64 → d.cap = 0#64 ∧ d.len = 0#64 ∧ d.tombs = 0#64 ∧ d.slots = [] ∧ d.tokEs = none) ∧
   (d.es ≠ 0#64 →
-    0 < d.cap.toNat ∧ d.slots.length = d.cap.toNat ∧
+    0 < d.cap.toNat ∧ (d.cap &&& (d.cap - 1#64)) = 0#64 ∧ d.cap.toNat < 2 ^ 59 ∧
+    d.slots.length = d.cap.toNat ∧
     (∃ allocSz, d.tokEs = some allocSz ∧
       lkDecodeModel.rawLive st d.es (d.cap.toNat * 32) allocSz) ∧
     ∀ s ∈ d.slots, (s.state &&& 3#64) = 1#64 →
       (∃ nm : LkName, lkDecodeModel.denName st s.name nm) ∧
-      (∃ ci : LkConstInfo, lkDecodeModel.den st s.cinfo (.cinfo ci)))
+      (∃ ci : LkConstInfo, lkDecodeModel.den st s.cinfo (.cinfo ci) ∧
+        lkConstInfoNamesDepthOk ci))
 
 theorem sfSafeEnvInv_empty (st : DecodeSt) (envRaw : BitVec 64) (hNe : envRaw ≠ 0#64) :
     sfSafeEnvInv st envRaw LkDecodeEnvData.empty :=
@@ -329,12 +391,12 @@ theorem sfSafeEnvInv_preserve_roots {stA stB : DecodeSt} {envRaw : BitVec 64}
         · rw [ite_eq_left hx]; exact bagAdd_pos_right (bagAdd_pos_right (ih htl))
         · rw [ite_eq_right hx]; exact ih htl
   refine ⟨hinv.1, hinv.2.1, fun hne => ?_⟩
-  obtain ⟨hcPos, hlen, ⟨allocSz, htok, hlive⟩, hslots⟩ := hinv.2.2 hne
-  refine ⟨hcPos, hlen, ⟨allocSz, htok, hp.2 d.es (d.cap.toNat * 32) allocSz hlive⟩,
+  obtain ⟨hcPos, hpow, hcapLt, hlen, ⟨allocSz, htok, hlive⟩, hslots⟩ := hinv.2.2 hne
+  refine ⟨hcPos, hpow, hcapLt, hlen, ⟨allocSz, htok, hp.2 d.es (d.cap.toNat * 32) allocSz hlive⟩,
     fun s hs hst => ?_⟩
-  obtain ⟨⟨nm, hn⟩, ⟨ci, hc⟩⟩ := hslots s hs hst
+  obtain ⟨⟨nm, hn⟩, ⟨ci, hc, hdep⟩⟩ := hslots s hs hst
   exact ⟨⟨nm, hp.1 s.name (.name nm) (hPosN hs hst) hn⟩,
-         ⟨ci, hp.1 s.cinfo (.cinfo ci) (hPosC hs hst) hc⟩⟩
+         ⟨ci, hp.1 s.cinfo (.cinfo ci) (hPosC hs hst) hc, hdep⟩⟩
 
 /-- **Concrete Non-Vacuous Mode-V & Loop `LkTcState` Invariant (`sfSafeMvTcInv`):**
 enforces `blk ≠ 0#64`, non-null `ngPfx` denoting a live `LkName` in `st`, `mvEnv = 0#64 →
@@ -458,6 +520,214 @@ theorem lkDecodeModeVBlkInv_sync_mvEnv
       st mvTc.bag m :=
   ⟨hnp1, hnpLe, hpinsNe, hpesLen, hDen, { mvTc with envVer := envVer' }, envRaw, hits, rfl,
    sfSafeMvTcInv_sync_env henv hInv, hm⟩
+
+/-- **Split Mode-V Block Body Mid-Section (`blk + 216..400`, `184` B):**
+holds `LkSfHookCfg`, `LkSfWpTrigger`, and `LkSfModeVCtx`, strictly EXCLUDING the 48-byte
+`lkAccelHooksMem (blk + 400#64)` tail so `lk_cpp0_try_reduce_accel_gated` can hold `inHook = 1#32`
+in its own frame without overlap or contradiction! -/
+@[expose] def lkDecodeModeVBlkBodyMidMem (blk rsl ev roH pm cw cs pins np pExec : BitVec 64) :
+    Mem 64 → Prop :=
+  fun m =>
+    ∃ (t0 t1 : BitVec 32) (t2 t3 t4 t5 t6 u8 u9 u10 u11 u12 : BitVec 64),
+      (lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+       lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
+       lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+         roH pm cw cs pExec u8 u9 u10 u11 u12) m
+
+/-- **Split Mode-V Block Body Invariant (`blk + 0..400` + `univPinArrayMem pins pes`):**
+owns embedded `mvTc` (`blk + 0..216`), `lkDecodeModeVBlkBodyMidMem` (`blk + 216..400`), and
+`univPinArrayMem pins pes`, strictly excluding `lkAccelHooksMem (blk + 400#64)` — matching
+`SfNativeBinCtxInv` so BOTH callbacks share a single disjoint `HookBodyInv` contract! -/
+@[expose] def lkDecodeModeVBlkBodyInv
+    (MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop)
+    (rt blk rsl ev roH pm cw cs pins np pExec : BitVec 64)
+    (pes : List PinEntryTuple) (mvM : UnivModeVBlob)
+    (st : DecodeSt) (hBag : Bag) (m : Mem 64) : Prop :=
+  1 ≤ np.toNat ∧ np.toNat ≤ 256 ∧ pins ≠ 0#64 ∧ pes.length = np.toNat ∧
+  ModeVBlobDen lkDecodeModel st rsl ev roH pm cw cs pes mvM ∧
+  ∃ (mvTc : LkDecodeTcStateData) (mvEnv : BitVec 64),
+    hBag = mvTc.bag ∧
+    MvTcInv st blk mvEnv mvTc ∧
+    (mvTc.mem st blk rt 0#64 mvEnv ⋆
+     lkDecodeModeVBlkBodyMidMem blk rsl ev roH pm cw cs pins np pExec ⋆
+     univPinArrayMem pins pes) m
+
+/-- Exact spatial splitting/repacking equivalence: `lkDecodeModeVBlkInv` is identically
+`lkDecodeModeVBlkBodyInv ⋆ lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 ...`! -/
+theorem lkDecodeModeVBlkInv_iff_body_sep_hooks
+    {MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {rt blk rsl ev roH pm cw cs pins np pCb pExec : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {st : DecodeSt} {hBag : Bag} {m : Mem 64} :
+    lkDecodeModeVBlkInv MvTcInv rt blk rsl ev roH pm cw cs pins np pCb pExec pes mvM st hBag m ↔
+      ∃ (hits misses rej : BitVec 64),
+        (lkDecodeModeVBlkBodyInv MvTcInv rt blk rsl ev roH pm cw cs pins np pExec pes mvM st hBag ⋆
+         lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 hits misses rej) m := by
+  constructor
+  · rintro ⟨hnp1, hnpLe, hpins, hpesL, hDen, mvTc, mvEnv, hits, hEq, hMv, hm⟩
+    obtain ⟨mTc, mRest, hu1, hd1, hTc, hRest⟩ := sep_iff.mp (by fperm hm :
+      (mvTc.mem st blk rt 0#64 mvEnv ⋆
+        (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits ⋆
+         univPinArrayMem pins pes)) m)
+    obtain ⟨mMid, mPins, hu2, hd2,
+      ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, ms, rj, hMid⟩, hPins⟩ := sep_iff.mp hRest
+    have hm1 : ((mvTc.mem st blk rt 0#64 mvEnv ⋆
+        ((lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+          lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
+          lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+            roH pm cw cs pExec u8 u9 u10 u11 u12) ⋆ univPinArrayMem pins pes)) ⋆
+        lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 hits ms rj) m := by
+      have h0 := sep_iff.mpr
+        ⟨mTc, mRest, hu1, hd1, hTc, sep_iff.mpr ⟨mMid, mPins, hu2, hd2, hMid, hPins⟩⟩
+      framecalc using h0
+    refine ⟨hits, ms, rj, sep_mono (fun mB hmB => ⟨hnp1, hnpLe, hpins, hpesL, hDen, mvTc, mvEnv,
+      hEq, hMv, ?_⟩) hm1⟩
+    have hmB' : (lkDecodeModeVBlkBodyMidMem blk rsl ev roH pm cw cs pins np pExec ⋆
+        (mvTc.mem st blk rt 0#64 mvEnv ⋆ univPinArrayMem pins pes)) mB :=
+      sep_mono (P := lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+        lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
+        lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+          roH pm cw cs pExec u8 u9 u10 u11 u12)
+        (fun _ h => ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, h⟩) (by fperm hmB)
+    fperm hmB'
+  · rintro ⟨hits, ms, rj, hm⟩
+    obtain ⟨mB, mHk, hu0, hd0,
+      ⟨hnp1, hnpLe, hpins, hpesL, hDen, mvTc, mvEnv, hEq, hMv, hmB⟩, hHk⟩ := sep_iff.mp hm
+    obtain ⟨mTc, mRest, hu1, hd1, hTc, hRest⟩ := sep_iff.mp (by fperm hmB :
+      (mvTc.mem st blk rt 0#64 mvEnv ⋆
+        (lkDecodeModeVBlkBodyMidMem blk rsl ev roH pm cw cs pins np pExec ⋆
+         univPinArrayMem pins pes)) mB)
+    obtain ⟨mMid, mPins, hu2, hd2,
+      ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, hMid⟩, hPins⟩ := sep_iff.mp hRest
+    have hm1 : ((lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+         lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
+         lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+           roH pm cw cs pExec u8 u9 u10 u11 u12 ⋆
+         lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 hits ms rj) ⋆
+        (mvTc.mem st blk rt 0#64 mvEnv ⋆ univPinArrayMem pins pes)) m := by
+      have h0 := sep_iff.mpr ⟨mB, mHk, hu0, hd0,
+        sep_iff.mpr ⟨mTc, mRest, hu1, hd1, hTc, sep_iff.mpr ⟨mMid, mPins, hu2, hd2, hMid, hPins⟩⟩,
+        hHk⟩
+      framecalc using h0
+    refine ⟨hnp1, hnpLe, hpins, hpesL, hDen, mvTc, mvEnv, hits, hEq, hMv, ?_⟩
+    have hm2 : (lkDecodeModeVBlkMidMem blk rsl ev roH pm cw cs pins np pCb pExec hits ⋆
+        (mvTc.mem st blk rt 0#64 mvEnv ⋆ univPinArrayMem pins pes)) m :=
+      sep_mono (P := lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+        lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
+        lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+          roH pm cw cs pExec u8 u9 u10 u11 u12 ⋆
+        lkAccelHooksMem (blk + 400#64) pCb (blk + 296#64) 0#32 1#32 hits ms rj)
+        (fun _ h => ⟨t0, t1, t2, t3, t4, t5, t6, u8, u9, u10, u11, u12, ms, rj, h⟩) hm1
+    fperm hm2
+
+/-- Frame-locality preservation for split `lkDecodeModeVBlkBodyInv sfSafeMvTcInv`. -/
+theorem lkDecodeModeVBlkBodyInv_safe_local
+    {rt blk rsl ev roH pm cw cs pins np pExec : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {restRoots : Bag} (hblk : blk ≠ 0#64)
+    (hMvRoots : SfModeVRootsIn rsl ev roH pm cw cs pes restRoots) :
+    SfHookInvLocal restRoots
+      (lkDecodeModeVBlkBodyInv sfSafeMvTcInv rt blk rsl ev roH pm cw cs pins np pExec pes mvM) := by
+  intro stA stB hb mH ⟨h1, h2, h3, h4, hDen, mvTc, mvEnv, hEq, hMvInv, hmH⟩ hp
+  subst hEq
+  obtain ⟨m1, m2, hu, hd, hTc, hRest⟩ := sep_iff.mp (by fperm hmH :
+    (mvTc.mem stA blk rt 0#64 mvEnv ⋆
+      (lkDecodeModeVBlkBodyMidMem blk rsl ev roH pm cw cs pins np pExec ⋆
+       univPinArrayMem pins pes)) mH)
+  have hSubM : ∀ q, q ∈ m1 → q ∈ mH := fun q hq => by
+    rw [← hu, union_eq, mem_union_iff]; exact Or.inl hq
+  have hTcSub : ∀ {P Q : Mem 64 → Prop}, (P ⋆ Q) m1 →
+      ∃ mP, P mP ∧ ∀ q, q ∈ mP → q ∈ mH := fun h => by
+    obtain ⟨mA, _, huA, _, hA, _⟩ := sep_iff.mp h
+    exact ⟨mA, hA, fun q hq => hSubM q (by rw [← huA, union_eq, mem_union_iff]; exact Or.inl hq)⟩
+  have hTc' : mvTc.mem stB blk rt 0#64 mvEnv m1 := by
+    have hTc0 : (mvTc.mem stA blk rt 0#64 mvEnv ⋆ emp) m1 := by rwa [sep_emp]
+    unfold LkDecodeTcStateData.mem at hTc0 ⊢
+    obtain ⟨mc0, hmc0, hsub0⟩ := hTcSub (by fperm hTc0 : (mvTc.c0.mem stA (blk + 40#64) ⋆ _) m1)
+    obtain ⟨mc1, hmc1, hsub1⟩ := hTcSub (by fperm hTc0 : (mvTc.c1.mem stA (blk + 64#64) ⋆ _) m1)
+    obtain ⟨mc2, hmc2, hsub2⟩ := hTcSub (by fperm hTc0 : (mvTc.c2.mem stA (blk + 88#64) ⋆ _) m1)
+    obtain ⟨mc3, hmc3, hsub3⟩ := hTcSub (by fperm hTc0 : (mvTc.c3.mem stA (blk + 112#64) ⋆ _) m1)
+    obtain ⟨mc4, hmc4, hsub4⟩ := hTcSub (by fperm hTc0 : (mvTc.c4.mem stA (blk + 136#64) ⋆ _) m1)
+    obtain ⟨ms0, hms0, hsub5⟩ := hTcSub (by fperm hTc0 : (mvTc.s0.mem stA (blk + 160#64) ⋆ _) m1)
+    obtain ⟨ms1, hms1, hsub6⟩ := hTcSub (by fperm hTc0 : (mvTc.s1.mem stA (blk + 184#64) ⋆ _) m1)
+    have t0 := mvTc.c0.preserve (fun sz tk hne hl =>
+      hp.2 _ sz tk (hsub0 _ (mvBase_exprMap_mem_es hne hmc0)) hl)
+      (by fperm hTc0 : (mvTc.c0.mem stA (blk + 40#64) ⋆ _) m1)
+    have t1 := mvTc.c1.preserve (fun sz tk hne hl =>
+      hp.2 _ sz tk (hsub1 _ (mvBase_exprMap_mem_es hne hmc1)) hl)
+      (by fperm t0 : (mvTc.c1.mem stA (blk + 64#64) ⋆ _) m1)
+    have t2 := mvTc.c2.preserve (fun sz tk hne hl =>
+      hp.2 _ sz tk (hsub2 _ (mvBase_exprMap_mem_es hne hmc2)) hl)
+      (by fperm t1 : (mvTc.c2.mem stA (blk + 88#64) ⋆ _) m1)
+    have t3 := mvTc.c3.preserve (fun sz tk hne hl =>
+      hp.2 _ sz tk (hsub3 _ (mvBase_exprMap_mem_es hne hmc3)) hl)
+      (by fperm t2 : (mvTc.c3.mem stA (blk + 112#64) ⋆ _) m1)
+    have t4 := mvTc.c4.preserve (fun sz tk hne hl =>
+      hp.2 _ sz tk (hsub4 _ (mvBase_exprMap_mem_es hne hmc4)) hl)
+      (by fperm t3 : (mvTc.c4.mem stA (blk + 136#64) ⋆ _) m1)
+    have t5 := mvTc.s0.preserve (fun sz tk hne hl =>
+      hp.2 _ sz tk (hsub5 _ (mvBase_exprPset_mem_es hne hms0)) hl)
+      (by fperm t4 : (mvTc.s0.mem stA (blk + 160#64) ⋆ _) m1)
+    have t6 := mvTc.s1.preserve (fun sz tk hne hl =>
+      hp.2 _ sz tk (hsub6 _ (mvBase_exprPset_mem_es hne hms1)) hl)
+      (by fperm t5 : (mvTc.s1.mem stA (blk + 184#64) ⋆ _) m1)
+    have t7 : (cell64 blk rt ⋆ cell64 (blk + 8#64) 0#64 ⋆ cell64 (blk + 16#64) mvEnv ⋆
+      lkNameGenMem (blk + 24#64) mvTc.ngPfx mvTc.ngIdx ⋆
+      mvTc.c0.mem stB (blk + 40#64) ⋆ mvTc.c1.mem stB (blk + 64#64) ⋆
+      mvTc.c2.mem stB (blk + 88#64) ⋆ mvTc.c3.mem stB (blk + 112#64) ⋆
+      mvTc.c4.mem stB (blk + 136#64) ⋆ mvTc.s0.mem stB (blk + 160#64) ⋆
+      mvTc.s1.mem stB (blk + 184#64) ⋆ cell64 (blk + 208#64) mvTc.envVer) m1 := by
+      have t6' : ((cell64 blk rt ⋆ cell64 (blk + 8#64) 0#64 ⋆ cell64 (blk + 16#64) mvEnv ⋆
+        lkNameGenMem (blk + 24#64) mvTc.ngPfx mvTc.ngIdx ⋆
+        mvTc.c0.mem stB (blk + 40#64) ⋆ mvTc.c1.mem stB (blk + 64#64) ⋆
+        mvTc.c2.mem stB (blk + 88#64) ⋆ mvTc.c3.mem stB (blk + 112#64) ⋆
+        mvTc.c4.mem stB (blk + 136#64) ⋆ mvTc.s0.mem stB (blk + 160#64) ⋆
+        mvTc.s1.mem stB (blk + 184#64) ⋆ cell64 (blk + 208#64) mvTc.envVer) ⋆ emp) m1 := by
+        framecalc using t6
+      rwa [sep_emp] at t6'
+    exact t7
+  have hMvInv' := sfSafeMvTcInv_mvLocal rt blk hblk hTc hMvInv
+    (hp.mono (fun _ hq => bagAdd_pos_left hq) hSubM)
+  have hDen' := modeVBlobDen_preserve_of_den hDen
+    (fun q v hq hd' => hp.1 q v (bagAdd_pos_right hq) hd') hMvRoots
+  refine ⟨h1, h2, h3, h4, hDen', mvTc, mvEnv, rfl, hMvInv', ?_⟩
+  have t := sep_iff.mpr ⟨m1, m2, hu, hd, hTc', hRest⟩; fperm t
+
+/-- Syncing `mvEnv := envRaw ≠ 0#64` preserves split `lkDecodeModeVBlkBodyInv sfSafeMvTcInv`. -/
+theorem lkDecodeModeVBlkBodyInv_sync_mvEnv
+    {rt blk rsl ev roH pm cw cs pins np pExec envRaw envVer' : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {st : DecodeSt} {mvTc : LkDecodeTcStateData}
+    {mvEnvOld : BitVec 64} {m : Mem 64}
+    (henv : envRaw ≠ 0#64)
+    (hnp1 : 1 ≤ np.toNat) (hnpLe : np.toNat ≤ 256) (hpinsNe : pins ≠ 0#64)
+    (hpesLen : pes.length = np.toNat)
+    (hDen : ModeVBlobDen lkDecodeModel st rsl ev roH pm cw cs pes mvM)
+    (hInv : sfSafeMvTcInv st blk mvEnvOld mvTc)
+    (hm : ({ mvTc with envVer := envVer' }.mem st blk rt 0#64 envRaw ⋆
+      lkDecodeModeVBlkBodyMidMem blk rsl ev roH pm cw cs pins np pExec ⋆
+      univPinArrayMem pins pes) m) :
+    lkDecodeModeVBlkBodyInv sfSafeMvTcInv rt blk rsl ev roH pm cw cs pins np pExec pes mvM
+      st mvTc.bag m :=
+  ⟨hnp1, hnpLe, hpinsNe, hpesLen, hDen, { mvTc with envVer := envVer' }, envRaw, rfl,
+   sfSafeMvTcInv_sync_env henv hInv, hm⟩
+
+/-- Base address membership (`blk` and `pins`) inside split `lkDecodeModeVBlkBodyInv`. -/
+theorem lkDecodeModeVBlkBodyInv_mem_base
+    {MvTcInv : DecodeSt → BitVec 64 → BitVec 64 → LkDecodeTcStateData → Prop}
+    {rt blk rsl ev roH pm cw cs pins np pExec : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob}
+    {st : DecodeSt} {hb : Bag} {mH : Mem 64} {q : BitVec 64}
+    (h : lkDecodeModeVBlkBodyInv MvTcInv rt blk rsl ev roH pm cw cs pins np pExec pes mvM st hb mH)
+    (hq : q = blk ∨ q = pins) :
+    q ∈ mH := by
+  rcases h with ⟨hnp1, _, _, hpesLen, _, mvTc, _, _, _, hm⟩
+  rcases hq with rfl | rfl
+  · exact sep_mem_of_left (by fperm hm : (mvTc.mem st q rt 0#64 _ ⋆ _) mH)
+      fun _ htc => mvTc.mem_base htc
+  · rcases pes with _ | ⟨e0, rest⟩
+    · simp at hpesLen; omega
+    · unfold univPinArrayMem univPinEntryMem at hm
+      exact sep_mem_of_left (by fperm hm : (cell64 q e0.1 ⋆ _) mH) fun _ hc =>
+        region_mem_base (n := 8) (by decide)
+          ⟨Int.toBytes 8 e0.1.toInt, by rw [Int.toBytes_length], hc.symm⟩
 
 /-! ## 2. Real Compiled `lk_sf_nat_from_sized_bytes` & `lk_sf_corevm_exec_cb` WPs (`0` Mocks) -/
 
@@ -2177,6 +2447,12 @@ end
 #assert_std3 sfSafeExprPsetInv
 #assert_std3 sfSafeExprPsetInv_empty
 #assert_std3 sfSafeExprPsetInv_preserve
+#assert_std3 lkHintsToRo
+#assert_std3 lkRecRuleToRo
+#assert_std3 lkInductFlags5
+#assert_std3 lkConstInfoToRo
+#assert_std3 lkConstInfoThmValToRo
+#assert_std3 lkConstInfoNamesDepthOk
 #assert_std3 sfSafeEnvInv
 #assert_std3 sfSafeMvTcInv
 #assert_std3 sfSafeEnvInv_empty
@@ -2189,6 +2465,12 @@ end
 #assert_std3 sfSafeMvTcInv_rejects_bad_c0
 #assert_std3 lkDecodeModeVBlkInv_safe_local
 #assert_std3 lkDecodeModeVBlkInv_sync_mvEnv
+#assert_std3 lkDecodeModeVBlkBodyMidMem
+#assert_std3 lkDecodeModeVBlkBodyInv
+#assert_std3 lkDecodeModeVBlkInv_iff_body_sep_hooks
+#assert_std3 lkDecodeModeVBlkBodyInv_safe_local
+#assert_std3 lkDecodeModeVBlkBodyInv_sync_mvEnv
+#assert_std3 lkDecodeModeVBlkBodyInv_mem_base
 #assert_std3 lkSfCoreVmHdrMem
 #assert_std3 lkSfCoreVmHdrMem_to_region48
 #assert_std3 region48_to_lkSfCoreVmHdrMem

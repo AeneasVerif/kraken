@@ -1569,6 +1569,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecWitnessPre
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCoreVm
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeGates
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeRo
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAnyFuel

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeGates
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.MemLemmas
@@ -26,24 +26,27 @@ Wave-E5 (`hSafe-B`) `lk_sf_native_bin_cb` total-safety shard:
    - Parametric FrameCalc WPs lifting `lk_cpp0_mk_nat_lit_expr`, `lk_cpp0_mk_prod_nat_nat_expr`,
      and `lk_cpp0_mk_res_ok_pair_expr` directly into `sfCanonΓ1b` / `sfCanonΓSyncPlain` /
      `sfCanonΓplain` over `lkDecodeModel` (`0` mocks, `0` legacy `LkTwoZoneInv`!).
-2. **Complete Zero-Mock Lifter of Remaining `lkSfNativeBin_fns` Helpers & `lk_sf_native_bin_cb`:**
+2. **Complete Zero-Mock Lifter of `lkSfNativeBin_fns` Helpers & `lk_sf_native_bin_cb`:**
    - Lifts `lk_sf_nb_ro_str_eq_slice`, `lk_sf_nb_find_seg_start`, `lk_sf_nb_ro_name_eq_dotted`,
      `lk_sf_nb_table_find`, `lk_sf_nb_extract_args`, `lk_sf_nb_recognize_trigger`,
-     `lk_sf_nb_alloc_copy_buf`, and `lk_sf_nb_mk_u64_expr` into `sfNativeBinPlainΓ`, wiring directly
-     into `SF-E2c`'s `sfNativeBinPlainΓ_has_native_bin_cb_realStd3` (REAL `lk_sf_check_expr_std3` +
-     REAL `lk_sf_verify_env_pinned`!).
+     `lk_sf_nb_alloc_copy_buf`, and `lk_sf_nb_mk_u64_expr` into `sfNativeBinPlainΓ`, wiring
+     REAL compiled `lk_sf_check_expr_std3` (`lkSfCheckExprStd3RoSpec`) and REAL compiled
+     `lk_sf_verify_env_pinned` (`lkSfVerifyEnvPinnedRealSpec`) into
+     `sfNativeBinPlainΓ_has_native_bin_cb`!
 3. **Total No-UB Memory-Safe Termination of `lk_sf_native_bin_cb`:**
-   - `SfNativeBinTableRo`, `SfNativeBinCtxInv`, `lkSfNbMkU64Expr_decode_total_safe`,
-     `lkSfNbRunBin_decode_total_safe`, and `lkSfNativeBinCb_total_safe` preserving
-     `lkDecodeModel.inv`, `MultiHeapInv`, `sfSafeMvTcInv`, `SfNativeBinCtxInv`, and
-     `sfModeVRootsBag` across every path (null args, upstream env, malformed ctx, trigger miss,
-     std3-check reject, pin-check reject, proof-check reject, OOM rollback, and live binary exec).
+   - `SfNativeBinCtxInv`, `lkSfNbMkU64Expr_decode_total_safe`, `lkSfNbRunBin_decode_total_safe`,
+     and `lkSfNativeBinCb_total_safe` directly discharging `lk_sf_nb_recognize_trigger`,
+     `lk_sf_check_expr_std3`, `lk_sf_verify_env_pinned`, and `lk_sf_nb_run_bin` over
+     `lkDecodeModel.inv`, isolating ONLY the recursive `lk_tc_check`/`lk_tc_is_def_eq` proof-checker
+     boundary (`SfNativeBinCheckProofSafe` for `lk_sf_nb_check_proof`)!
    - Unconditional (`0` `hpoly` hyps!) specializations **`lkSfNativeBinCb_kissat_total_safe`**
      (via `SF-D1b` `bvSolve_universal_alignedSlabIndep`) and **`lkSfNativeBinCb_multi5_total_safe`**
-     (via `SF-D1b` `multi5_universal_alignedSlabIndep`)!
+     (via `SF-D1b` `multi5_universal_alignedSlabIndep`), plus direct inhabitation of
+     **`SfModeVAccelCbTotalSafe`** (`lkSfNativeBinCb_satisfies_accelCbTotalSafe`, Kissat/`multi5`)!
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCb
 
@@ -61,14 +64,15 @@ open Accel.Hook.Spec Accel.Hook.Cert Accel.Hook.ProofGateSpec
 open Accel.Hook.DispatchWp Accel.Hook.DispatchWpCert Accel.Qbe3WpKernelSound
 open Decode Kernel Wp Wp2 FullWpEmbed FullWpCanon FullWpBadHdr FullWpL1Check FullWpPlain
 open NativeBinCb NativeBinWpCore NativeBinWp NativeBinMulti
-open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeHelpersWp6 UnivDecodeHelpersWp7
+open UnivHeapDen UnivCanonAxiomsWpBase UnivDecodeSpec UnivDecodeHelpersWp
+open UnivDecodeHelpersWp6 UnivDecodeHelpersWp7
 open UnivDecodeHelpersWp8 UnivDecodeHelpersWp9
 open UnivDecodeBridgeWpBase UnivDecodeBridgeWpOps UnivDecodeBridgeWpSpecs UnivDecodeBridgeWp
 open UnivArenaDriverWpBase UnivArenaDriverWpExt UnivArenaDriverWpPlain UnivArenaDriverWpModeV
 open UnivArenaTotalSafetyWpBase UnivArenaTotalSafetyWpLoop UnivArenaTotalSafetyWpAll
 open UnivPolicyEnforceWpBase UnivPolicyEnforceWpAll
 open UnivNativeBinSlabIndepBitblast UnivNativeBinSlabIndepAll
-open UnivModeVTotalSafeBase
+open UnivModeVTotalSafeBase UnivModeVTotalSafeRo UnivModeVTotalSafeGates
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -575,19 +579,6 @@ theorem sfCanonΓplain_of_1bPlain {L1Mod L2PlainMod L2Mod : Module} {semL2Plain 
 
 /-! ## 2. Complete Zero-Mock `lkSfNativeBin_fns` + `lk_sf_native_bin_cb` Lifters -/
 
-@[expose] def lkSfNbStrEqSliceRealSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
-  lkSfNbStrEqSliceSpec ro lkRoIsPtrSpec lkRoObjTagSpec
-@[expose] def lkSfNbRoNameEqDottedRealSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
-  lkSfNbRoNameEqDottedSpec lkRoIsPtrSpec lkRoObjTagSpec lkRoCtorGetSpec
-    (lkSfNbFindSegStartSpec ro) (lkSfNbStrEqSliceRealSpec ro)
-@[expose] def lkSfNbTableFindRealSpec (ro : RoState) : Spec [i64, i64, i64] [i64] :=
-  lkSfNbTableFindSpec ro (lkSfNbRoNameEqDottedRealSpec ro)
-@[expose] def lkSfNbExtractArgsRealSpec : Spec [i64, i64, i64, i64, i64, i64] [i32] :=
-  lkSfNbExtractArgsSpec lkRoExtractNatLitSpec lkRoNatToU64Spec lkRoSizedBytesLenSpec
-    lkRoIsPtrSpec lkRoExprIsGroundSpec
-@[expose] def lkSfNbRecognizeTriggerRealSpec (ro : RoState) : Spec [i64, i64, i64, i64] [i32] :=
-  lkSfNbRecognizeTriggerSpec ro lkRoIsPtrSpec lkRoObjTagSpec lkRoExprIsGroundSpec lkRoCtorGetSpec
-    (lkSfNbTableFindRealSpec ro) lkSfNbExtractArgsRealSpec
 @[expose] def lkSfNbAllocCopyBufRealSpec : Spec [i64, i64, i64] [i64] :=
   lkSfNbAllocCopyBufSpec c0MheapMallocSpec c0MheapFreeSpec lkRoSizedBytesCopySpec
 @[expose] def lkSfNbMkU64ExprRealSpec : Spec [i64, i64, i64] [i64] :=
@@ -789,10 +780,10 @@ theorem lkSfNbMkU64ExprRealSpec_mono : SpecMono lkSfNbMkU64ExprRealSpec := by
   exact mvCb_incSpec_mono _ _ _ _ _ _ h2 fun () m3 h3 => mvCb_ctor2_mono _ _ _ _ _ _ h3 hi
 
 /-- **Complete Zero-Mock `lk_sf_native_bin_cb` Lifter into `sfNativeBinPlainΓ`:**
-eliminates `hRecog`, `hStd3`, `hPin`, `hAllocCp`, and `hMkU64` completely by wiring REAL
-`lk_sf_nb_recognize_trigger`, REAL `SF-E2c` `lk_sf_check_expr_std3`, REAL `lk_sf_verify_env_pinned`,
-REAL `lk_sf_nb_alloc_copy_buf`, REAL `lk_sf_nb_mk_u64_expr`, and REAL `lk_sf_nb_run_bin`
-(`lkSfNativeBinsCodeSpec ro bins`)! -/
+eliminates `hRecog`, `hStd3`, `hPin`, `hAllocCp`, and `hMkU64` completely by wiring REAL compiled
+`lk_sf_nb_recognize_trigger`, REAL compiled `lk_sf_check_expr_std3` (`lkSfCheckExprStd3RoSpec`),
+REAL compiled `lk_sf_verify_env_pinned`, `lk_sf_nb_alloc_copy_buf`, `lk_sf_nb_mk_u64_expr`,
+and REAL `lk_sf_nb_run_bin` (`lkSfNativeBinsCodeSpec ro bins`)! -/
 theorem sfNativeBinPlainΓ_has_native_bin_cb_full {L1Mod L2PlainMod L2Mod : Module}
     {semL2Plain semL2 : Env → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
@@ -805,7 +796,7 @@ theorem sfNativeBinPlainΓ_has_native_bin_cb_full {L1Mod L2PlainMod L2Mod : Modu
       "lk_sf_nb_check_proof" S_chkPrf) :
     (sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro bins).Has "lk_sf_native_bin_cb"
       (lkSfNativeBinCbSpec (lkSfNbRecognizeTriggerRealSpec ro)
-        (lkSfNbCbGatesSpec lkSfCheckExprStd3RealSpec lkSfVerifyEnvPinnedRealSpec S_chkPrf
+        (lkSfNbCbGatesSpec lkSfCheckExprStd3RoSpec lkSfVerifyEnvPinnedRealSpec S_chkPrf
           (lkSfNbRunBinSpec ro (lkSfNativeBinsCodeSpec ro bins)
             lkSfNbAllocCopyBufRealSpec
             (lkSfNbAllocZeroWorkSpec c0MheapMallocSpec lkSfNbZeroBytesSpec)
@@ -956,29 +947,17 @@ theorem sfNativeBinPlainΓ_has_native_bin_cb_full {L1Mod L2PlainMod L2Mod : Modu
         (sfNativeBinPlainΓ_of_plain ro bins hMkLitP (by decide))
         (sfNativeBinPlainΓ_of_plain ro bins hIncP (by decide))
         (sfNativeBinPlainΓ_of_plain ro bins hAppP (by decide)) xs m Q _ hs) (fun _ _ _ _ _ h => h)
-  exact sfNativeBinPlainΓ_has_native_bin_cb_realStd3 deps ro bins hL1Le hndRt
-    (lkSfNbRecognizeTriggerRealSpec_mono ro) hCpM lkSfNbAllocCopyBufRealSpec_mono
-    lkSfNbMkU64ExprRealSpec_mono hRecog hChkPrf hAllocCp hMkU64
+  exact sfNativeBinPlainΓ_has_native_bin_cb deps ro bins hL1Le hndRt
+    (lkSfNbRecognizeTriggerRealSpec_mono ro) lkSfCheckExprStd3RoSpec_mono hCpM
+    lkSfNbAllocCopyBufRealSpec_mono lkSfNbMkU64ExprRealSpec_mono hRecog
+    (hL1p (sfCanonΓL1_has_check_expr_std3_ro ro hndRt)) hChkPrf hAllocCp hMkU64
 
 /-! ## 3. Total Safety of `lk_sf_native_bin_cb` (`bvSolve` Kissat & `multi5` Unconditional!) -/
 
-/-- Read-only `.data.rel.ro` dispatch table realization of `bins : List VerifiedNativeBin` at
-`tbl` inside `ro : RoState` (`40` B per `LkSfNativeBinEntry`). -/
-@[expose] def SfNativeBinTableRo (ro : RoState) (bins : List VerifiedNativeBin)
-    (tbl : BitVec 64) : Prop :=
-  bins.length ≤ 1024 ∧
-  ∀ i (hi : i < bins.length),
-    let bin := bins[i]'hi
-    ∃ (nmPtr fnPtr : BitVec 64) (Rro : Mem 64 → Prop),
-      ro.codeAddr bin.fn = some fnPtr ∧
-      ∀ m, (cell64 (tbl + BitVec.ofNat 64 i * 40#64) nmPtr ⋆
-            cell64 (tbl + BitVec.ofNat 64 i * 40#64 + 16#64) fnPtr ⋆
-            cell64 (tbl + BitVec.ofNat 64 i * 40#64 + 24#64) (BitVec.ofNat 64 bin.maxWorkCap) ⋆
-            Rro) (roLoadMem ro.mem m)
-
 /-- Heap-side mutable context invariant for `lk_sf_native_bin_cb`: `104`-byte `LkSfNativeBinCtx` +
 `64`-byte `LkSfNativeBinTrigger` + `singH[0..bins.length-1]` + embedded `mvTc` satisfying
-`sfSafeMvTcInv` + read-only `univPinArrayMem pins pes` backed by `ModeVBlobDen`! -/
+`sfSafeMvTcInv` + read-only `univPinArrayMem pins pes` backed by `ModeVBlobDen`, plus a live
+ground `u64H` head expression (e.g. `UInt64.ofNat`)! -/
 @[expose] def SfNativeBinCtxInv (ro : RoState) (bins : List VerifiedNativeBin)
     (rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64)
     (pes : List PinEntryTuple) (mvM : UnivModeVBlob)
@@ -988,6 +967,7 @@ theorem sfNativeBinPlainΓ_has_native_bin_cb_full {L1Mod L2PlainMod L2Mod : Modu
   trBuf ≠ 0#64 ∧ singH ≠ 0#64 ∧ sbaH ≠ 0#64 ∧ zbaH ≠ 0#64 ∧ u64H ≠ 0#64 ∧
   SfNativeBinTableRo ro bins tbl ∧
   ModeVBlobDen lkDecodeModel st rsl ev roH pm cw cs pes mvM ∧
+  (∃ headE : LkExpr, lkDecodeModel.den st u64H (.expr headE) ∧ lkDataIsGround headE.data = true) ∧
   ∃ (mvTc : LkDecodeTcStateData) (mvEnv mrd fl rsv : BitVec 64)
     (trWords shWords : List (BitVec 64)),
     hBag = mvTc.bag ∧
@@ -1544,71 +1524,127 @@ theorem lkSfNbRunBin_decode_total_safe {ro : RoState} {bins : List VerifiedNativ
           rw [hToNat] at houtDen
           exact hOk outE st' m8 hout0 hpr8 houtDen (by framecalc using hm8))⟩
 
-/-- Bundled post-trigger gate + proof-check + `Qbe3WpSingleton` total-safety obligation for
-`lk_sf_native_bin_cb`: isolates `lk_sf_nb_recognize_trigger`, `lk_sf_check_expr_std3` (`SF-E2c`),
-`lk_sf_verify_env_pinned`, and `lk_sf_nb_check_proof` cleanly from `lkSfNbRunBin_decode_total_safe`
-+ `NativeBinAlignedSlabIndep`! -/
-@[expose] def SfNativeBinRecognizeAndGatesSafe (ro : RoState) (bins : List VerifiedNativeBin)
+private theorem mvCb_array64_get {a : BitVec 64} {vs : List (BitVec 64)} {i : Nat}
+    (hi : i < vs.length) (hlt : vs.length * 8 < 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array64 a vs ⋆ R) m) :
+    ∃ R', (cell64 (a + BitVec.ofNat 64 i * 8#64) (vs[i]'hi) ⋆ R') m := by
+  induction vs generalizing a i R with
+  | nil => simp at hi
+  | cons v rest ih =>
+    cases i with
+    | zero =>
+      simp only [List.getElem_cons_zero, BitVec.zero_mul, BitVec.add_zero]
+      unfold array64 at hm; exact ⟨array64 (a + 8#64) rest ⋆ R, by fperm hm⟩
+    | succ j =>
+      have hj : j < rest.length := by simpa using hi
+      have hrl : rest.length * 8 < 2 ^ 64 := by simp at hlt; omega
+      unfold array64 at hm
+      obtain ⟨R', hm'⟩ := ih (a := a + 8#64) (R := cell64 a v ⋆ R) hj hrl (by fperm hm)
+      have haddr : a + 8#64 + BitVec.ofNat 64 j * 8#64 = a + BitVec.ofNat 64 (j + 1) * 8#64 := by
+        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
+          show (8#64 : BitVec 64).toNat = 8 from rfl,
+          Nat.mod_eq_of_lt (by omega : j < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : j + 1 < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : j * 8 < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : 8 + j * 8 < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : (j + 1) * 8 < 2 ^ 64)]; omega
+      rw [haddr] at hm'; exact ⟨R', hm'⟩
+
+private theorem mvCb_den_app_not_scalar {rt p : BitVec 64} {f a : LkExpr}
+    {st : DecodeSt} {roots : Bag} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (lkDecodeModel.inv rt st roots ⋆ F) m)
+    (hden : lkDecodeModel.den st p (.expr (.app f a))) :
+    isTaggedScalar p = false := by
+  obtain ⟨_, mObj, hRo, _, _, _, _, _⟩ := lkDecodeInv_split_mObj hm
+  rcases lkDecodeObjsRo_roExpr hRo hden.2 with ⟨_, _, ⟨_, _, hEv, _⟩, _⟩
+  unfold isTaggedScalar; simp [hEv]
+
+private theorem mvCb_sfPropOom_wctx {wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
+    {werr0 uc pi cpi : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64} {k : Mem 64 → Prop}
+    (hm : (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+      fuel0 werr0 uc pi cpi cenv cver ⋆ R) m)
+    (hk : ∀ m', (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+      fuel0 1#32 uc pi cpi cenv cver ⋆ R) m' → k m') :
+    sfPropOomToWctx wctx 15#32 m k := by
+  dsimp only [sfPropOomToWctx]; rw [ite_eq_left rfl]
+  refine ⟨werr0, cell64 wctx envP ⋆ cell64 (wctx + 8#64) wcE ⋆ cell64 (wctx + 16#64) wcC ⋆
+    cell64 (wctx + 24#64) wcL ⋆ cell64 (wctx + 32#64) dcE ⋆ cell64 (wctx + 40#64) dcC ⋆
+    cell64 (wctx + 48#64) dcL ⋆ cell64 (wctx + 56#64) fuel0 ⋆
+    cell (t := i32) (wctx + 68#64) uc ⋆ cell (t := i32) (wctx + 72#64) pi ⋆
+    cell (t := i32) (wctx + 76#64) cpi ⋆ cell64 (wctx + 80#64) cenv ⋆
+    cell64 (wctx + 88#64) cver ⋆ R,
+    by unfold TypeChecker.LiveAccelWp.lkWhnfCtxMem at hm; framecalc using hm, fun m' hm' =>
+    hk m' (by unfold TypeChecker.LiveAccelWp.lkWhnfCtxMem; framecalc using hm')⟩
+
+/-- Isolated proof-checker boundary for `lk_sf_native_bin_cb`: wraps ONLY `lk_sf_nb_check_proof`
+(`lk_tc_check` / `lk_tc_is_def_eq` + `Qbe3WpSingleton` soundness)! All 3 upstream gates
+(`lk_sf_nb_recognize_trigger`, `lk_sf_check_expr_std3`, `lk_sf_verify_env_pinned`) AND downstream
+`lk_sf_nb_run_bin` + `NativeBinAlignedSlabIndep` are discharged unconditionally inside
+`lkSfNativeBinCb_total_safe`! -/
+@[expose] def SfNativeBinCheckProofSafe (bins : List VerifiedNativeBin)
     (S_chkPrf : Spec [i64, i64, i64] [i32])
-    (rt wctx e cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64)
-    (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (rsl ev roH pm cw cs : BitVec 64)
-    (st : DecodeSt) (roots : Bag) (F : Mem 64 → Prop) (m : Mem 64) : Prop :=
-  ∀ (Q : Post [i64]),
-    (∀ (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
+    (rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64)
+    (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (rsl ev roH pm cw cs : BitVec 64) : Prop :=
+  ∀ (wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64)
+    (werr0 uc pi cpi : BitVec 32)
+    (idx : Nat) (hidx : idx < bins.length) (b0N b1N proofE t7 : BitVec 64)
+    (b0 b1 : ByteArray) (workCap n0 n1 : Nat) (proofExpr : LkExpr)
+    (envData : LkDecodeEnvData) (st : DecodeSt) (roots hBag : Bag)
+    (mvTc : LkDecodeTcStateData) (mvEnv mrd fl rsv : BitVec 64) (shW : List (BitVec 64))
+    (F : Mem 64 → Prop) (m : Mem 64) (Q : Post [i32]),
+    let bin := bins[idx]'hidx
+    rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → envP ≠ 0#64 →
+    b0.size + b1.size + workCap ≤ qbe3MaxBytes → workCap ≤ bin.maxWorkCap →
+    lkDecodeModel.den st b0N (.nat n0) → lkDecodeModel.den st b1N (.nat n1) →
+    encodeBytesU8 b0.data.toList = n0 → encodeBytesU8 b1.data.toList = n1 →
+    lkDecodeModel.den st proofE (.expr proofExpr) →
+    roExprNamesDepthOk (lkExprToRo proofExpr) →
+    sfSafeEnvInv st envP envData →
+    ModeVBlobDen lkDecodeModel st rsl ev roH pm cw cs pes mvM →
+    hBag = mvTc.bag → sfSafeMvTcInv st blk mvEnv mvTc → shW.length = bins.length →
+    (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
+     TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+       fuel0 werr0 uc pi cpi cenv cver ⋆
+     envData.mem st envP ⋆
+     mvTc.mem st blk rt 0#64 mvEnv ⋆
+     lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
+       sbaH zbaH u64H mrd fl rsv ⋆
+     array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, BitVec.ofNat 64 b0.size,
+       BitVec.ofNat 64 b1.size, BitVec.ofNat 64 workCap, proofE, t7] ⋆
+     array64 singH shW ⋆ univPinArrayMem pins pes ⋆ F) m →
+    (∀ (prfOk : BitVec 32) (werr' : BitVec 32) (envData' : LkDecodeEnvData)
+       (st' : DecodeSt) (ex' hBag' : Bag) (mvTc' : LkDecodeTcStateData)
+       (mvEnv' mrd' fl' rsv' : BitVec 64) (shW' : List (BitVec 64)) (m' : Mem 64),
       LkDecodePreservesOn st st' roots (fun _ => True) →
-      (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd hBag' roots)) ⋆
-       SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
-         pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
-      Q (0#64, ()) m') →
-    (∀ (bin : VerifiedNativeBin) (idx b0N b1N proofE t7 : BitVec 64) (b0 b1 : ByteArray)
-       (workCap n0 n1 : Nat) (headE : LkExpr) (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64)
-       (mvTc' : LkDecodeTcStateData) (mvEnv' mrd' fl' rsv' : BitVec 64) (shW' : List (BitVec 64)),
-      bin ∈ bins → b0.size + b1.size + workCap ≤ qbe3MaxBytes → workCap ≤ bin.maxWorkCap →
-      Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) →
-      (∃ (i : Nat) (hi : i < bins.length), idx = BitVec.ofNat 64 i ∧ bins[i]'hi = bin) →
-      lkDecodeModel.den st' b0N (.nat n0) → lkDecodeModel.den st' b1N (.nat n1) →
-      encodeBytesU8 b0.data.toList = n0 → encodeBytesU8 b1.data.toList = n1 →
-      lkDecodeModel.den st' u64H (.expr headE) → 0 < roots u64H →
-      LkDecodePreservesOn st st' roots (fun _ => True) →
+      sfSafeEnvInv st' envP envData' → envData'.bag = envData.bag →
       ModeVBlobDen lkDecodeModel st' rsl ev roH pm cw cs pes mvM →
       hBag' = mvTc'.bag → sfSafeMvTcInv st' blk mvEnv' mvTc' → shW'.length = bins.length →
-      (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd hBag' roots)) ⋆
+      (prfOk ≠ 0#32 →
+        werr' = 0#32 ∧
+        Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) ∧
+        lkDecodeModel.den st' b0N (.nat n0) ∧
+        lkDecodeModel.den st' b1N (.nat n1)) →
+      (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots))) ⋆
+       TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+         fuel0 werr' uc pi cpi cenv cver ⋆
+       envData'.mem st' envP ⋆
        mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
        lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
          sbaH zbaH u64H mrd' fl' rsv' ⋆
-       array64 trBuf [idx, b0N, b1N, BitVec.ofNat 64 b0.size, BitVec.ofNat 64 b1.size,
-         BitVec.ofNat 64 workCap, proofE, t7] ⋆
+       array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, BitVec.ofNat 64 b0.size,
+         BitVec.ofNat 64 b1.size, BitVec.ofNat 64 workCap, proofE, t7] ⋆
        array64 singH shW' ⋆ univPinArrayMem pins pes ⋆ F) m' →
-      (∀ (st'' : DecodeSt) (ex'' : Bag) (m'' : Mem 64),
-        LkDecodePreservesOn st st'' roots (fun _ => True) →
-        (lkDecodeModel.inv rt st'' (bagAdd ex'' (bagAdd hBag' roots)) ⋆
-         SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
-           pes mvM rsl ev roH pm cw cs st'' hBag' ⋆ F) m'' →
-        sfPropOomToWctx wctx 15#32 m'' fun mFin => Q (0#64, ()) mFin) →
-      lkCps (lkSfNbRunBinSpec ro (lkSfNativeBinsCodeSpec ro bins) lkSfNbAllocCopyBufRealSpec
-        (lkSfNbAllocZeroWorkSpec c0MheapMallocSpec lkSfNbZeroBytesSpec)
-        c0MheapFreeSpec lkSfNbMkU64ExprRealSpec) (rt, wctx, cbCtx, ()) Q m') →
-    lkCps (lkSfNbRecognizeTriggerRealSpec ro) (e, tbl, BitVec.ofNat 64 bins.length, trBuf, ())
-      (fun (ok, ()) m1 =>
-        if ok = 0#32 then Q (0#64, ()) m1
-        else ∃ (singH1 idx shVal : BitVec 64) (Rs1 : Mem 64 → Prop),
-          (cell64 (cbCtx + 48#64) singH1 ⋆ cell64 trBuf idx ⋆
-           cell64 (singH1 + idx * 8#64) shVal ⋆ Rs1) m1 ∧
-          if shVal = 0#64 then Q (0#64, ()) m1
-          else lkCps (lkSfNbCbGatesSpec lkSfCheckExprStd3RealSpec lkSfVerifyEnvPinnedRealSpec
-            S_chkPrf (lkSfNbRunBinSpec ro (lkSfNativeBinsCodeSpec ro bins)
-              lkSfNbAllocCopyBufRealSpec
-              (lkSfNbAllocZeroWorkSpec c0MheapMallocSpec lkSfNbZeroBytesSpec)
-              c0MheapFreeSpec lkSfNbMkU64ExprRealSpec)) (rt, wctx, cbCtx, ()) Q m1) m
+      Q (prfOk, ()) m') →
+    lkCps S_chkPrf (rt, wctx, cbCtx, ()) Q m
 
 /-- **Master Total No-UB Memory-Safe Termination Theorem for Compiled `lk_sf_native_bin_cb`
-(`0` Mocks on ALL 15 Dispatch/Gate/Alloc/Run/Build Helpers!):**
+(REAL Compiled Gates 2/3/4 Discharged Over `lkDecodeModel.inv`!):**
 in `sfNativeBinPlainΓ`, calling compiled `lk_sf_native_bin_cb(rt, wctx, e, cbCtx)` over ANY
-input (null args, null/upstream env, bad ctx, unknown binary miss, malformed args, std3-check
-reject via real `SF-E2c` `lk_sf_check_expr_std3`, pin-check reject via real
-`lk_sf_verify_env_pinned`, proof-check reject, OOM rollback, or live verified binary execution)
-ALWAYS terminates safely (`XPost := False`), preserving `lkDecodeModel.inv`, `MultiHeapInv`,
-`SfNativeBinCtxInv`, `sfSafeMvTcInv`, `sfModeVRootsBag`, and outer frame `F`! -/
+valid heap expression `e` unconditionally discharges `lk_sf_nb_recognize_trigger`,
+`lk_sf_check_expr_std3` (`lkSfCheckExprStd3RoSpec`), `lk_sf_verify_env_pinned`, and
+`lk_sf_nb_run_bin` over `lkDecodeModel.inv` + `sfSafeEnvInv` + `SfNativeBinCtxInv`, isolating ONLY
+`SfNativeBinCheckProofSafe` (`lk_sf_nb_check_proof`)! -/
 theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
     (bins : List VerifiedNativeBin)
@@ -1621,52 +1657,109 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     (hSlabIndep : ∀ bin ∈ bins, ∀ (b0 b1 : ByteArray) (workCap : Nat),
       Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) →
       ∃ rc : UInt64, NativeBinAlignedSlabIndep bin b0 b1 workCap rc)
-    {rt wctx e cbCtx env upEnv blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
+    {rt wctx e cbCtx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
+    {werr0 uc pi cpi : BitVec 32}
+    {blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
     {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
-    {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
+    {envData : LkDecodeEnvData} {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hMvRoots : SfModeVRootsIn rsl ev roH pm cw cs pes roots)
-    (hm : (lkDecodeModel.inv rt st (bagAdd hBag roots) ⋆
+    (hu64Root : 0 < roots u64H)
+    (hE : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 → envP ≠ 0#64 →
+      ∃ eE : LkExpr, lkDecodeModel.den st e (.expr eE) ∧ roExprNamesDepthOk (lkExprToRo eE))
+    (hEnvSafe : envP ≠ 0#64 → sfSafeEnvInv st envP envData)
+    (hm : (lkDecodeModel.inv rt st
+             (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
+           TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+             fuel0 werr0 uc pi cpi cenv cver ⋆
+           (if envP = 0#64 then emp else envData.mem st envP) ⋆
            SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
              pes mvM rsl ev roH pm cw cs st hBag ⋆ F) m)
-    (hEnv : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 →
-      ∃ R0, (cell64 wctx env ⋆ (if env = 0#64 then emp else cell64 (env + 48#64) upEnv) ⋆ R0) m)
-    (hGates : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 → env ≠ 0#64 → upEnv = 0#64 →
-      SfNativeBinRecognizeAndGatesSafe ro bins S_chkPrf rt wctx e cbCtx blk pins np tbl
-        trBuf singH sbaH zbaH u64H pes mvM rsl ev roH pm cw cs st roots F m)
-    (hOut : ∀ (res : BitVec 64) (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
+    (hPrfSafe : SfNativeBinCheckProofSafe bins S_chkPrf rt cbCtx blk pins np tbl trBuf singH
+      sbaH zbaH u64H pes mvM rsl ev roH pm cw cs)
+    (hOut : ∀ (rawR : BitVec 64) (werr' : BitVec 32) (envData' : LkDecodeEnvData)
+       (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
       LkDecodePreservesOn st st' roots (fun _ => True) →
-      (res = 0#64 ∨ ∃ rc : UInt64, ∃ bin ∈ bins,
-        ∃ b0 b1 workCap, NativeBinAlignedSlabIndep bin b0 b1 workCap rc) →
-      (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd hBag' roots)) ⋆
-       SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
-         pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
-      Q (res, ()) m') :
+      (envP ≠ 0#64 → sfSafeEnvInv st' envP envData' ∧ envData'.bag = envData.bag) →
+      (rawR = 0#64 ∨ ∃ (outE : LkExpr) (rc : UInt64) (bin : VerifiedNativeBin)
+         (b0 b1 : ByteArray) (workCap : Nat),
+         bin ∈ bins ∧ NativeBinAlignedSlabIndep bin b0 b1 workCap rc ∧
+         lkDecodeModel.den st' rawR (.expr outE) ∧
+         isTaggedScalar rawR = false ∧ lkDataIsGround outE.data = true) →
+      (werr' ≠ 0#32 → rawR = 0#64) →
+      (lkDecodeModel.inv rt st'
+          (bagAdd ex' (bagAdd (if rawR = 0#64 then bagEmpty else bagSingle rawR)
+            (bagAdd (if envP = 0#64 then bagEmpty else envData'.bag) (bagAdd hBag' roots)))) ⋆
+        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+          fuel0 werr' uc pi cpi cenv cver ⋆
+        (if envP = 0#64 then emp else envData'.mem st' envP) ⋆
+        SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
+          pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
+      Q (rawR, ()) m') :
     sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro bins "lk_sf_native_bin_cb"
       [i64, i64, i64, i64] [i64] (rt, wctx, e, cbCtx, ()) m Q X := by
   apply sfNativeBinPlainΓ_has_native_bin_cb_full deps ro bins hL1Le hndRt hCpM hChkPrf
   dsimp only [lkSfNativeBinCbSpec]
+  have hRetZero : ∀ (werr' : BitVec 32) (envData' : LkDecodeEnvData)
+      (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
+      LkDecodePreservesOn st st' roots (fun _ => True) →
+      (envP ≠ 0#64 → sfSafeEnvInv st' envP envData' ∧ envData'.bag = envData.bag) →
+      (lkDecodeModel.inv rt st'
+          (bagAdd ex' (bagAdd (if envP = 0#64 then bagEmpty else envData'.bag)
+            (bagAdd hBag' roots))) ⋆
+        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+          fuel0 werr' uc pi cpi cenv cver ⋆
+        (if envP = 0#64 then emp else envData'.mem st' envP) ⋆
+        SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
+          pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
+      Q (0#64, ()) m' := fun werr' envData' st' ex' hBag' m' hpr hev hm' =>
+    hOut 0#64 werr' envData' st' ex' hBag' m' hpr hev (Or.inl rfl) (fun _ => rfl)
+      (by simpa [bagAdd_empty_left] using hm')
   by_cases h0 : rt = 0#64 ∨ wctx = 0#64 ∨ cbCtx = 0#64 ∨ e = 0#64
   · rw [ite_eq_left h0]
-    exact hOut 0#64 st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _) (Or.inl rfl)
-      (by rwa [bagAdd_empty_left])
+    exact hRetZero werr0 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
+      (fun h => ⟨hEnvSafe h, rfl⟩) (by rwa [bagAdd_empty_left])
   rw [ite_eq_right h0]
   have ⟨hrt0, h01⟩ := not_or.mp h0; have ⟨hw0, h02⟩ := not_or.mp h01
   have ⟨hc0, he0⟩ := not_or.mp h02
-  obtain ⟨R0, hmEnv⟩ := hEnv hrt0 hw0 hc0 he0
-  refine ⟨env, upEnv, R0, hmEnv, ?_⟩
-  by_cases henv : env = 0#64 ∨ upEnv ≠ 0#64
-  · rw [ite_eq_left henv]
-    exact hOut 0#64 st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _) (Or.inl rfl)
-      (by rwa [bagAdd_empty_left])
-  rw [ite_eq_right henv]
-  have ⟨henv0, hupn⟩ := not_or.mp henv; have hup0 : upEnv = 0#64 := Classical.not_not.mp hupn
+  by_cases henv0 : envP = 0#64
+  · have hEnv0M : ∃ R0, (cell64 wctx 0#64 ⋆
+        (if (0#64 : BitVec 64) = 0#64 then emp else cell64 (0#64 + 48#64) 0#64) ⋆ R0) m := by
+      rw [ite_eq_left rfl, sep_emp]; unfold TypeChecker.LiveAccelWp.lkWhnfCtxMem at hm
+      rw [henv0] at hm; exact ⟨_, by framecalc using hm⟩
+    obtain ⟨R0, hm0E⟩ := hEnv0M
+    refine ⟨0#64, 0#64, R0, hm0E, ?_⟩
+    rw [ite_eq_left (Or.inl rfl)]
+    exact hRetZero werr0 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
+      (fun h => absurd henv0 h) (by rwa [bagAdd_empty_left])
+  have hEnvS0 := hEnvSafe henv0
+  rw [ite_eq_right henv0, ite_eq_right henv0] at hm
+  have hEnvNZM : ∃ R0, (cell64 wctx envP ⋆
+      (if envP = 0#64 then emp else cell64 (envP + 48#64) 0#64) ⋆ R0) m := by
+    rw [ite_eq_right henv0]
+    obtain ⟨mE0, mO0, huE0, hdE0, hE0, hO0⟩ := sep_iff.mp (by fperm hm :
+      (envData.mem st envP ⋆
+        (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+          fuel0 werr0 uc pi cpi cenv cver ⋆
+         lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
+         SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
+           pes mvM rsl ev roH pm cw cs st hBag ⋆ F)) m)
+    obtain ⟨Renv, hmUp0⟩ := envData.upEnv_zero (R := emp) (by rwa [sep_emp])
+    have hComb0 := sep_iff.mpr ⟨mE0, mO0, huE0, hdE0, hmUp0, hO0⟩
+    unfold TypeChecker.LiveAccelWp.lkWhnfCtxMem at hComb0
+    exact ⟨_, by framecalc using hComb0⟩
+  obtain ⟨R0, hmEnv0⟩ := hEnvNZM
+  refine ⟨envP, 0#64, R0, hmEnv0, ?_⟩
+  rw [ite_eq_right (by intro h; rcases h with h | h; exact henv0 h; exact h rfl)]
   obtain ⟨mInv, mRest, hu, hd, hInv, hRest⟩ := sep_iff.mp (by fperm hm :
     (SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
-      pes mvM rsl ev roH pm cw cs st hBag ⋆ (lkDecodeModel.inv rt st (bagAdd hBag roots) ⋆ F)) m)
+      pes mvM rsl ev roH pm cw cs st hBag ⋆
+      (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
+       TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+         fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ F)) m)
   rcases hInv with ⟨hblk0, hpins0, hnp1, hnpLe, hpesL, htbl0, hbins1, hbinsLe,
-    htr0, hsh0, hsba0, hzba0, hu640, hTblRo, _, mvTc, mvEnv, mrd, fl, rsv, trW, shW,
-    _, _, htrL, _, hmCtx⟩
+    htr0, hsh0, hsba0, hzba0, hu640, hTblRo, hDen0, ⟨headE0, hHead0, hHeadGnd0⟩,
+    mvTc, mvEnv, mrd, fl, rsv, trW, shW, hBagEq0, hMvSafe0, htrL, hshL, hmCtx⟩
   have hnp0 : np ≠ 0#64 := fun hz => by rw [hz] at hnp1; exact absurd hnp1 (by decide)
   have hnb0 : BitVec.ofNat 64 bins.length ≠ 0#64 := fun hz => by
     have h := congrArg BitVec.toNat hz
@@ -1676,9 +1769,16 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     have hlt64 : bins.length < 2 ^ 64 := by omega
     simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
       show (1024 : Nat) % 2 ^ 64 = 1024 from rfl, Nat.mod_eq_of_lt hlt64]; omega
+  have hmUnp : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
+      TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+        fuel0 werr0 uc pi cpi cenv cver ⋆
+      envData.mem st envP ⋆ mvTc.mem st blk rt 0#64 mvEnv ⋆
+      lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
+        sbaH zbaH u64H mrd fl rsv ⋆
+      array64 trBuf trW ⋆ array64 singH shW ⋆ univPinArrayMem pins pes ⋆ F) m := by
+    have h0' := sep_iff.mpr ⟨mInv, mRest, hu, hd, hmCtx, hRest⟩; framecalc using h0'
   refine ⟨blk, pins, np, tbl, BitVec.ofNat 64 bins.length, trBuf, singH, sbaH, zbaH, u64H,
-    mrd, fl, rsv, _, by
-      have h0' := sep_iff.mpr ⟨mInv, mRest, hu, hd, hmCtx, hRest⟩; framecalc using h0', ?_⟩
+    mrd, fl, rsv, _, by framecalc using hmUnp, ?_⟩
   rw [ite_eq_right (by
     intro hbad
     rcases hbad with h | h | h | h | h | h | h | h | h | h | h
@@ -1693,25 +1793,105 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     · exact hsba0 h
     · exact hzba0 h
     · exact hu640 h)]
-  have hGt := hGates hrt0 hw0 hc0 he0 henv0 hup0
-  dsimp only [SfNativeBinRecognizeAndGatesSafe] at hGt
-  refine hGt Q (fun st' ex' hBag' m' hpr hm' => hOut 0#64 st' ex' hBag' m' hpr (Or.inl rfl) hm')
-    fun bin idx b0N b1N proofE t7 b0 b1 workCap n0 n1 headE st' ex' hBag' m'
-        mvTc' mvEnv' mrd' fl' rsv' shW' hbinMem hfit hwLe hwp ⟨i, hi, hidxEq, hbinAt⟩
-        hn0 hn1 hEnc0 hEnc1 hHead hrH hpr hDen' hBagEq' hMvSafe' hshL' hm' hOomW => ?_
-  obtain ⟨rcSl, hSl⟩ := hSlabIndep bin hbinMem b0 b1 workCap hwp
-  obtain ⟨nmPtr, fnPtr, Rro, hAddr, hRoCell⟩ := hTblRo.2 i hi
-  rw [hbinAt] at hAddr hRoCell
-  have hfnRo' : ∀ mX, (cell64 (tbl + idx * 40#64 + 16#64) fnPtr ⋆
-      (cell64 (tbl + BitVec.ofNat 64 i * 40#64) nmPtr ⋆
-       cell64 (tbl + BitVec.ofNat 64 i * 40#64 + 24#64) (BitVec.ofNat 64 bin.maxWorkCap) ⋆ Rro))
-      (roLoadMem ro.mem mX) := fun mX => by rw [hidxEq]; have h := hRoCell mX; fperm h
+  have hPackCur : ∀ (trW' : List (BitVec 64)) (envD' : LkDecodeEnvData) (mX : Mem 64),
+      trW'.length = 8 → envD'.bag = envData.bag → sfSafeEnvInv st envP envD' →
+      (lkDecodeModel.inv rt st (bagAdd envD'.bag (bagAdd hBag roots)) ⋆
+        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+          fuel0 werr0 uc pi cpi cenv cver ⋆
+        envD'.mem st envP ⋆ mvTc.mem st blk rt 0#64 mvEnv ⋆
+        lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
+          sbaH zbaH u64H mrd fl rsv ⋆
+        array64 trBuf trW' ⋆ array64 singH shW ⋆ univPinArrayMem pins pes ⋆ F) mX →
+      Q (0#64, ()) mX := fun trW' envD' mX htrL' hbg' hES' hmX => by
+    have hPack : (SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
+        pes mvM rsl ev roH pm cw cs st hBag ⋆
+        (lkDecodeModel.inv rt st (bagAdd envD'.bag (bagAdd hBag roots)) ⋆
+         TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+           fuel0 werr0 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆ F)) mX :=
+      sep_mono (P := mvTc.mem st blk rt 0#64 mvEnv ⋆
+        lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
+          sbaH zbaH u64H mrd fl rsv ⋆
+        array64 trBuf trW' ⋆ array64 singH shW ⋆ univPinArrayMem pins pes)
+        (fun _ h => ⟨hblk0, hpins0, hnp1, hnpLe, hpesL, htbl0, hbins1, hbinsLe, htr0, hsh0, hsba0,
+          hzba0, hu640, hTblRo, hDen0, ⟨headE0, hHead0, hHeadGnd0⟩,
+          mvTc, mvEnv, mrd, fl, rsv, trW', shW, hBagEq0, hMvSafe0, htrL', hshL, h⟩)
+        (by framecalc using hmX)
+    exact hRetZero werr0 envD' st bagEmpty hBag mX (LkDecodePreservesOn.refl _ _ _)
+      (fun _ => ⟨hES', hbg'⟩)
+      (by rw [ite_eq_right henv0, ite_eq_right henv0, bagAdd_empty_left]; framecalc using hPack)
+  -- Gate 4: discharge REAL `lk_sf_nb_recognize_trigger` over `lkDecodeModel.inv`!
+  obtain ⟨eE, heDen, heDep⟩ := hE hrt0 hw0 hc0 he0 henv0
+  refine lkSfNbRecognizeTrigger_decode_total_safe hTblRo htrL heDen heDep
+    (by framecalc using hmUnp)
+    (fun trW' m1 htrL' hm1 => by
+      dsimp only; rw [ite_eq_left rfl]
+      exact hPackCur trW' envData m1 htrL' rfl hEnvS0 (by framecalc using hm1))
+    fun idx hidx b0N b1N aHwpP t7 b0 b1 workCap n0 n1 aHwpE m1
+        hfit hwLe hb0Den hb1Den hEnc0 hEnc1 haHwpDen hPrfDep hm1 => ?_
+  dsimp only; rw [ite_eq_right (by decide : ¬ (1#32 : BitVec 32) = 0#32)]
+  -- Look up `singH[idx]` inside `array64 singH shW`!
+  have hidxSh : idx < shW.length := hshL.symm ▸ hidx
+  have hShFlat : ∃ RshF, (cell64 (cbCtx + 48#64) singH ⋆ cell64 trBuf (BitVec.ofNat 64 idx) ⋆
+      cell64 (singH + BitVec.ofNat 64 idx * 8#64) (shW[idx]'hidxSh) ⋆ RshF) m1 := by
+    obtain ⟨mSh, mO1, huSh, hdSh, hShM, hO1⟩ := sep_iff.mp (by fperm hm1 :
+      (array64 singH shW ⋆
+        (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
+         TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+           fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ mvTc.mem st blk rt 0#64 mvEnv ⋆
+         lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
+           sbaH zbaH u64H mrd fl rsv ⋆
+         array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, BitVec.ofNat 64 b0.size,
+           BitVec.ofNat 64 b1.size, BitVec.ofNat 64 workCap, aHwpP, t7] ⋆
+         univPinArrayMem pins pes ⋆ F)) m1)
+    obtain ⟨Rsh, hmSh⟩ := mvCb_array64_get hidxSh (by omega) (R := emp) (by rwa [sep_emp])
+    have hComb1 := sep_iff.mpr ⟨mSh, mO1, huSh, hdSh, hmSh, hO1⟩
+    unfold lkSfNativeBinCtxMem at hComb1; simp only [array64, sep_emp] at hComb1
+    exact ⟨_, by framecalc using hComb1⟩
+  obtain ⟨RshF, hm1Flat⟩ := hShFlat
+  refine ⟨singH, BitVec.ofNat 64 idx, shW[idx]'hidxSh, RshF, hm1Flat, ?_⟩
+  by_cases hsh0v : shW[idx]'hidxSh = 0#64
+  · rw [ite_eq_left hsh0v]
+    exact hPackCur _ envData m1 rfl rfl hEnvS0 (by framecalc using hm1)
+  rw [ite_eq_right hsh0v]
+  -- Now enter `lkSfNbCbGatesSpec`!
+  dsimp only [lkCps, lkSfNbCbGatesSpec]
+  refine ⟨envP, trBuf, aHwpP, _, by
+    unfold TypeChecker.LiveAccelWp.lkWhnfCtxMem lkSfNativeBinCtxMem at hm1
+    simp only [array64, sep_emp, BitVec.add_assoc] at hm1; framecalc using hm1, ?_⟩
+  -- Gate 3: discharge REAL compiled `lk_sf_check_expr_std3` (`lkSfCheckExprStd3RoSpec`)!
+  refine lkSfCheckExprStd3_decode_total_safe hEnvS0
+    (fun mObj hRo => lkDecodeObjsRo_roExpr hRo haHwpDen.2)
+    hPrfDep (by framecalc using hm1) fun stdOk m2 hm2 => ?_
+  dsimp only
+  by_cases hso : stdOk = 0#32
+  · rw [ite_eq_left hso]
+    exact hPackCur _ envData m2 rfl rfl hEnvS0 (by framecalc using hm2)
+  rw [ite_eq_right hso]
+  refine ⟨pins, np, _, by unfold lkSfNativeBinCtxMem at hm2; framecalc using hm2, ?_⟩
+  -- Gate 2: discharge REAL compiled `lk_sf_verify_env_pinned` (`lkSfVerifyEnvPinnedRealSpec`)!
+  refine lkSfVerifyEnvPinned_decode_total_safe hnpLe hpesL hDen0.2.2.2.2.2.2 hEnvS0
+    (by framecalc using hm2) fun pinOk envData1 m3 hbg1 hEnvS1 hm3 => ?_
+  dsimp only
+  by_cases hpo : pinOk = 0#32
+  · rw [ite_eq_left hpo]
+    exact hPackCur _ envData1 m3 rfl hbg1 hEnvS1 (by rw [hbg1]; framecalc using hm3)
+  rw [ite_eq_right hpo]
+  -- Isolated proof-check boundary: `lk_sf_nb_check_proof` (`SfNativeBinCheckProofSafe`)!
+  refine hPrfSafe wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver werr0 uc pi cpi
+    idx hidx b0N b1N aHwpP t7 b0 b1 workCap n0 n1 aHwpE envData1 st roots hBag
+    mvTc mvEnv mrd fl rsv shW F m3 _ hrt0 hw0 hc0 henv0 hfit hwLe hb0Den hb1Den hEnc0 hEnc1
+    haHwpDen hPrfDep hEnvS1 hDen0 hBagEq0 hMvSafe0 hshL (by rw [hbg1]; framecalc using hm3)
+    fun prfOk werr' envData' st' ex' hBag' mvTc' mvEnv' mrd' fl' rsv' shW' m4
+        hpr' hEnvS' hbg' hDen' hBagEq' hMvSafe' hshL' hPrfOk hm4 => ?_
+  dsimp only
+  have hHead' : lkDecodeModel.den st' u64H (.expr headE0) := hpr'.1 u64H _ hu64Root hHead0
   have hRepackCtx : ∀ (st'' : DecodeSt) (v0' v1' : BitVec 64) (mX : Mem 64) (R_out : Mem 64 → Prop),
-      LkDecodePreservesOn st' st'' (bagAdd ex' (bagAdd hBag' roots)) (fun _ => True) →
+      LkDecodePreservesOn st' st'' (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots)))
+        (fun _ => True) →
       (mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
        lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
          sbaH zbaH u64H mrd' fl' rsv' ⋆
-       array64 trBuf [idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap, proofE, t7] ⋆
+       array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap, aHwpP, t7] ⋆
        array64 singH shW' ⋆ univPinArrayMem pins pes ⋆ R_out) mX →
       (SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
         pes mvM rsl ev roH pm cw cs st'' hBag' ⋆ R_out) mX := by
@@ -1719,82 +1899,159 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     obtain ⟨mTc, mOther, huT, hdT, hTcM, hOtherM⟩ := sep_iff.mp (by fperm hmX :
       (mvTc'.mem st' blk rt 0#64 mvEnv' ⋆ (lkSfNativeBinCtxMem cbCtx blk pins np tbl
         (BitVec.ofNat 64 bins.length) trBuf singH sbaH zbaH u64H mrd' fl' rsv' ⋆
-        array64 trBuf [idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap, proofE, t7] ⋆
+        array64 trBuf
+          [BitVec.ofNat 64 idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap, aHwpP, t7] ⋆
         array64 singH shW' ⋆ univPinArrayMem pins pes ⋆ R_out)) mX)
     have hTcM'' : mvTc'.mem st'' blk rt 0#64 mvEnv' mTc :=
       mvCb_tcData_preserve (fun q sz tk hl => hpr''.2 q sz tk trivial hl) hTcM
     have hMvSafe'' : sfSafeMvTcInv st'' blk mvEnv' mvTc' :=
       sfSafeMvTcInv_mvLocal rt blk hblk0 hTcM hMvSafe'
-        (hpr''.mono (fun _ hq => bagAdd_pos_right (bagAdd_pos_left (hBagEq' ▸ hq)))
+        (hpr''.mono (fun _ hq =>
+          bagAdd_pos_right (bagAdd_pos_right (bagAdd_pos_left (hBagEq' ▸ hq))))
           fun _ _ => trivial)
     have hDen'' : ModeVBlobDen lkDecodeModel st'' rsl ev roH pm cw cs pes mvM :=
       modeVBlobDen_preserve_of_den hDen'
-        (fun q v hq hd => hpr''.1 q v (bagAdd_pos_right (bagAdd_pos_right hq)) hd) hMvRoots
+        (fun q v hq hd =>
+          hpr''.1 q v (bagAdd_pos_right (bagAdd_pos_right (bagAdd_pos_right hq))) hd)
+        hMvRoots
+    have hHead'' : lkDecodeModel.den st'' u64H (.expr headE0) :=
+      hpr''.1 u64H _ (bagAdd_pos_right (bagAdd_pos_right (bagAdd_pos_right hu64Root))) hHead'
     have hComb := sep_iff.mpr ⟨mTc, mOther, huT, hdT, hTcM'', hOtherM⟩
     refine sep_mono (P := mvTc'.mem st'' blk rt 0#64 mvEnv' ⋆
       lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
         sbaH zbaH u64H mrd' fl' rsv' ⋆
-      array64 trBuf [idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap, proofE, t7] ⋆
+      array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap, aHwpP, t7] ⋆
       array64 singH shW' ⋆ univPinArrayMem pins pes) (fun _ h =>
       ⟨hblk0, hpins0, hnp1, hnpLe, hpesL, htbl0, hbins1, hbinsLe, htr0, hsh0, hsba0, hzba0, hu640,
-       hTblRo, hDen'', mvTc', mvEnv', mrd', fl', rsv', _, shW', hBagEq', hMvSafe'', rfl, hshL', h⟩)
+       hTblRo, hDen'', ⟨headE0, hHead'', hHeadGnd0⟩,
+       mvTc', mvEnv', mrd', fl', rsv', _, shW', hBagEq', hMvSafe'', rfl, hshL', h⟩)
       (by framecalc using hComb)
-  have hmRun : (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd hBag' roots)) ⋆
+  by_cases hco : prfOk = 0#32
+  · rw [ite_eq_left hco]
+    have hmPack := hRepackCtx st' (BitVec.ofNat 64 b0.size) (BitVec.ofNat 64 b1.size) m4 _
+      (LkDecodePreservesOn.refl _ _ _) (by framecalc using hm4)
+    exact hRetZero werr' envData' st' ex' hBag' m4 hpr'
+      (fun _ => ⟨hEnvS', hbg'.trans hbg1⟩)
+      (by rw [ite_eq_right henv0, ite_eq_right henv0]; framecalc using hmPack)
+  rw [ite_eq_right hco]
+  obtain ⟨hwerr0', hwp, hb0Den', hb1Den'⟩ := hPrfOk hco
+  -- Downstream binary execution: `lk_sf_nb_run_bin` + `hSlabIndep`!
+  let bin := bins[idx]'hidx
+  have hbinMem : bin ∈ bins := List.getElem_mem hidx
+  obtain ⟨rcSl, hSl⟩ := hSlabIndep bin hbinMem b0 b1 workCap hwp
+  obtain ⟨ent, _, Rro, _, hAddr, _, _, _, _, hMemE, _⟩ := hTblRo.2 idx hidx
+  have h40 : BitVec.ofNat 64 idx * 40#64 = BitVec.ofNat 64 (idx * 40) := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat,
+      show (40#64 : BitVec 64).toNat = 40 from rfl,
+      Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : idx * 40 < 2 ^ 64)]
+  have hfnRo' : ∀ mX, (cell64 (tbl + BitVec.ofNat 64 idx * 40#64 + 16#64) ent.fnPtr ⋆
+      (cell64 (tbl + BitVec.ofNat 64 (idx * 40)) ent.trigPtr ⋆
+       cell64 (tbl + BitVec.ofNat 64 (idx * 40) + 8#64) ent.trigLen ⋆
+       cell64 (tbl + BitVec.ofNat 64 (idx * 40) + 24#64) ent.maxWork ⋆
+       cell64 (tbl + BitVec.ofNat 64 (idx * 40) + 32#64) ent.outLen ⋆ Rro))
+      (roLoadMem ro.mem mX) := fun mX => by
+    rw [h40]; have hme := hMemE mX; unfold lkSfNativeBinEntryMem at hme; fperm hme
+  have hmRun : (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots))) ⋆
       cell64 (cbCtx + 40#64) trBuf ⋆ cell64 (cbCtx + 24#64) tbl ⋆ cell64 (cbCtx + 72#64) u64H ⋆
-      cell64 trBuf idx ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+      cell64 trBuf (BitVec.ofNat 64 idx) ⋆ cell64 (trBuf + 8#64) b0N ⋆
+      cell64 (trBuf + 16#64) b1N ⋆
       cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
       cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆
-      (mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
+      (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+         fuel0 werr' uc pi cpi cenv cver ⋆ envData'.mem st' envP ⋆
+       mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
        cell64 cbCtx blk ⋆ cell64 (cbCtx + 8#64) pins ⋆ cell64 (cbCtx + 16#64) np ⋆
        cell64 (cbCtx + 32#64) (BitVec.ofNat 64 bins.length) ⋆ cell64 (cbCtx + 48#64) singH ⋆
        cell64 (cbCtx + 56#64) sbaH ⋆ cell64 (cbCtx + 64#64) zbaH ⋆ cell64 (cbCtx + 80#64) mrd' ⋆
        cell64 (cbCtx + 88#64) fl' ⋆ cell64 (cbCtx + 96#64) rsv' ⋆
-       cell64 (trBuf + 48#64) proofE ⋆ cell64 (trBuf + 56#64) t7 ⋆
-       array64 singH shW' ⋆ univPinArrayMem pins pes ⋆ F)) m' := by
-    unfold lkSfNativeBinCtxMem at hm'
-    simp only [array64, sep_emp, BitVec.add_assoc] at hm'; framecalc using hm'
-  refine lkSfNbRunBin_decode_total_safe hbinMem hAddr hfit hwLe hwp hfnRo' hn0 hn1 hEnc0 hEnc1
-    hHead (bagAdd_pos_right (bagAdd_pos_right hrH)) hmRun
-    (fun st'' ex'' v0' v1' m'' hpr'' hm'' => by
-      have hmCtx'' : (mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
+       cell64 (trBuf + 48#64) aHwpP ⋆ cell64 (trBuf + 56#64) t7 ⋆
+       array64 singH shW' ⋆ univPinArrayMem pins pes ⋆ F)) m4 := by
+    unfold lkSfNativeBinCtxMem at hm4
+    simp only [array64, sep_emp, BitVec.add_assoc] at hm4; framecalc using hm4
+  have hEnvPres : ∀ (st'' : DecodeSt) (mX : Mem 64) (RX : Mem 64 → Prop),
+      LkDecodePreservesOn st' st'' (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots)))
+        (fun _ => True) →
+      (envData'.mem st' envP ⋆ RX) mX →
+      sfSafeEnvInv st'' envP envData' ∧ (envData'.mem st'' envP ⋆ RX) mX := by
+    intro st'' mX RX hpr'' hmX
+    have hRaw : ∀ q sz tk, lkDecodeModel.rawLive st' q sz tk → lkDecodeModel.rawLive st'' q sz tk :=
+      fun q sz tk hl => hpr''.2 q sz tk trivial hl
+    have hDenE : ∀ q v, 0 < envData'.bag q → lkDecodeModel.den st' q v →
+        lkDecodeModel.den st'' q v := fun q v hq hd =>
+      hpr''.1 q v (bagAdd_pos_right (bagAdd_pos_left hq)) hd
+    refine ⟨sfSafeEnvInv_preserve_roots hEnvS' ⟨hDenE, hRaw⟩, ?_⟩
+    exact sep_mono (P := envData'.mem st' envP) (fun _ h => by
+      unfold LkDecodeEnvData.mem at h ⊢
+      by_cases hes : envData'.es = 0#64
+      · rw [ite_eq_left hes] at h ⊢; exact h
+      · rw [ite_eq_right hes] at h ⊢
+        cases htk : envData'.tokEs with
+        | none => rw [htk] at h; exact False.elim h
+        | some allocSz =>
+          rw [htk] at h; exact ⟨h.1, hRaw _ _ _ h.2.1, h.2.2⟩) hmX
+  refine lkSfNbRunBin_decode_total_safe hbinMem hAddr hfit hwLe hwp hfnRo' hb0Den' hb1Den'
+    hEnc0 hEnc1 hHead' (bagAdd_pos_right (bagAdd_pos_right (bagAdd_pos_right hu64Root))) hmRun
+    (fun st'' ex'' v0' v1' m5 hpr'' hm5 => by
+      have hmCtx5 : (mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
           lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
             sbaH zbaH u64H mrd' fl' rsv' ⋆
-          array64 trBuf [idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap, proofE, t7] ⋆
+          array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, v0', v1', BitVec.ofNat 64 workCap,
+            aHwpP, t7] ⋆
           array64 singH shW' ⋆ univPinArrayMem pins pes ⋆
-          (lkDecodeModel.inv rt st'' (bagAdd ex'' (bagAdd ex' (bagAdd hBag' roots))) ⋆ F)) m'' := by
+          (lkDecodeModel.inv rt st''
+             (bagAdd ex'' (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots)))) ⋆
+           TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+             fuel0 werr' uc pi cpi cenv cver ⋆ envData'.mem st' envP ⋆ F)) m5 := by
         unfold lkSfNativeBinCtxMem; simp only [array64, sep_emp, BitVec.add_assoc]
-        framecalc using hm''
-      have hBagAssoc : bagAdd ex'' (bagAdd ex' (bagAdd hBag' roots)) =
-          bagAdd (bagAdd ex'' ex') (bagAdd hBag' roots) := by
+        framecalc using hm5
+      have hmPack := hRepackCtx st'' v0' v1' m5 _ hpr'' hmCtx5
+      obtain ⟨hEnvS'', hmE5⟩ := hEnvPres st'' m5 _ hpr'' (by framecalc using hmPack)
+      refine mvCb_sfPropOom_wctx (by framecalc using hmE5) fun m6 hm6 => ?_
+      have hBagA : bagAdd ex'' (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots))) =
+          bagAdd (bagAdd ex'' ex') (bagAdd envData'.bag (bagAdd hBag' roots)) := by
         funext q; simp only [bagAdd]; omega
-      have hmPack := hRepackCtx st'' v0' v1' m'' _ hpr'' hmCtx''
-      rw [hBagAssoc] at hmPack
-      exact hOomW st'' (bagAdd ex'' ex') m''
-        (hpr.trans (hpr''.mono (fun _ hr => bagAdd_pos_right (bagAdd_pos_right hr))
+      rw [hBagA] at hm6
+      exact hRetZero 1#32 envData' st'' (bagAdd ex'' ex') hBag' m6
+        (hpr'.trans (hpr''.mono (fun _ hr =>
+          bagAdd_pos_right (bagAdd_pos_right (bagAdd_pos_right hr)))
           (fun _ _ => trivial)))
-        (by framecalc using hmPack))
-    (fun outE st'' m'' hout0 hpr'' _ hm'' => by
-      have hmCtx'' : (mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
+        (fun _ => ⟨hEnvS'', hbg'.trans hbg1⟩)
+        (by rw [ite_eq_right henv0, ite_eq_right henv0]; framecalc using hm6))
+    (fun outE st'' m5 hout0 hpr'' houtDen hm5 => by
+      have hNotSc := mvCb_den_app_not_scalar (m := m5) (by framecalc using hm5) houtDen
+      have hGndOut : lkDataIsGround (LkExpr.app headE0 (.lit (.natVal
+          (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp).toNat))).data = true :=
+        lkDataIsGround_app hHeadGnd0 (lkDataIsGround_lit _)
+      have hmCtx5 : (mvTc'.mem st' blk rt 0#64 mvEnv' ⋆
           lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
             sbaH zbaH u64H mrd' fl' rsv' ⋆
-          array64 trBuf [idx, b0N, b1N, BitVec.ofNat 64 b0.size, BitVec.ofNat 64 b1.size,
-            BitVec.ofNat 64 workCap, proofE, t7] ⋆
+          array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, BitVec.ofNat 64 b0.size,
+            BitVec.ofNat 64 b1.size, BitVec.ofNat 64 workCap, aHwpP, t7] ⋆
           array64 singH shW' ⋆ univPinArrayMem pins pes ⋆
-          (lkDecodeModel.inv rt st'' (bagAdd (bagSingle outE) (bagAdd ex' (bagAdd hBag' roots))) ⋆
-            F)) m'' := by
+          (lkDecodeModel.inv rt st''
+             (bagAdd (bagSingle outE) (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots)))) ⋆
+           TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+             fuel0 werr' uc pi cpi cenv cver ⋆ envData'.mem st' envP ⋆ F)) m5 := by
         unfold lkSfNativeBinCtxMem; simp only [array64, sep_emp, BitVec.add_assoc]
-        framecalc using hm''
-      have hBagAssoc : bagAdd (bagSingle outE) (bagAdd ex' (bagAdd hBag' roots)) =
-          bagAdd (bagAdd (bagSingle outE) ex') (bagAdd hBag' roots) := by
+        framecalc using hm5
+      have hmPack := hRepackCtx st'' (BitVec.ofNat 64 b0.size) (BitVec.ofNat 64 b1.size) m5 _
+        hpr'' hmCtx5
+      obtain ⟨hEnvS'', hmE5⟩ := hEnvPres st'' m5 _ hpr'' (by framecalc using hmPack)
+      have hBagA : bagAdd (bagSingle outE) (bagAdd ex' (bagAdd envData'.bag (bagAdd hBag' roots))) =
+          bagAdd ex' (bagAdd (bagSingle outE) (bagAdd envData'.bag (bagAdd hBag' roots))) := by
         funext q; simp only [bagAdd]; omega
-      have hmPack := hRepackCtx st'' (BitVec.ofNat 64 b0.size) (BitVec.ofNat 64 b1.size) m'' _ hpr''
-        hmCtx''
-      rw [hBagAssoc] at hmPack
-      exact hOut outE st'' (bagAdd (bagSingle outE) ex') hBag' m''
-        (hpr.trans (hpr''.mono (fun _ hr => bagAdd_pos_right (bagAdd_pos_right hr))
+      rw [hBagA] at hmE5
+      exact hOut outE werr' envData' st'' ex' hBag' m5
+        (hpr'.trans (hpr''.mono (fun _ hr =>
+          bagAdd_pos_right (bagAdd_pos_right (bagAdd_pos_right hr)))
           (fun _ _ => trivial)))
-        (Or.inr ⟨rcSl, bin, hbinMem, b0, b1, workCap, hSl⟩) (by framecalc using hmPack))
+        (fun _ => ⟨hEnvS'', hbg'.trans hbg1⟩)
+        (Or.inr ⟨_, rcSl, bin, b0, b1, workCap, hbinMem, hSl, houtDen, hNotSc, hGndOut⟩)
+        (fun hne => absurd hwerr0' hne)
+        (by rw [ite_eq_right hout0, ite_eq_right henv0, ite_eq_right henv0]; framecalc using hmE5))
 
 /-- **Unconditional Kissat (`[bvSolveVerifiedBin]`) `lk_sf_native_bin_cb` Total Safety (`0` `hpoly`
 Hyps!):** discharges `NativeBinAlignedSlabIndep` unconditionally using `SF-D1b`'s
@@ -1808,34 +2065,52 @@ theorem lkSfNativeBinCb_kissat_total_safe {L1Mod L2PlainMod L2Mod : Module}
     (hChkPrf : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin])
       (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
       "lk_sf_nb_check_proof" S_chkPrf)
-    {rt wctx e cbCtx env upEnv blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
+    {rt wctx e cbCtx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
+    {werr0 uc pi cpi : BitVec 32}
+    {blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
     {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
-    {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
+    {envData : LkDecodeEnvData} {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hMvRoots : SfModeVRootsIn rsl ev roH pm cw cs pes roots)
-    (hm : (lkDecodeModel.inv rt st (bagAdd hBag roots) ⋆
+    (hu64Root : 0 < roots u64H)
+    (hE : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 → envP ≠ 0#64 →
+      ∃ eE : LkExpr, lkDecodeModel.den st e (.expr eE) ∧ roExprNamesDepthOk (lkExprToRo eE))
+    (hEnvSafe : envP ≠ 0#64 → sfSafeEnvInv st envP envData)
+    (hm : (lkDecodeModel.inv rt st
+             (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
+           TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+             fuel0 werr0 uc pi cpi cenv cver ⋆
+           (if envP = 0#64 then emp else envData.mem st envP) ⋆
            SfNativeBinCtxInv ro [bvSolveVerifiedBin] rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
              u64H pes mvM rsl ev roH pm cw cs st hBag ⋆ F) m)
-    (hEnv : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 →
-      ∃ R0, (cell64 wctx env ⋆ (if env = 0#64 then emp else cell64 (env + 48#64) upEnv) ⋆ R0) m)
-    (hGates : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 → env ≠ 0#64 → upEnv = 0#64 →
-      SfNativeBinRecognizeAndGatesSafe ro [bvSolveVerifiedBin] S_chkPrf rt wctx e cbCtx blk
-        pins np tbl trBuf singH sbaH zbaH u64H pes mvM rsl ev roH pm cw cs st roots F m)
-    (hOut : ∀ (res : BitVec 64) (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
+    (hPrfSafe : SfNativeBinCheckProofSafe [bvSolveVerifiedBin] S_chkPrf rt cbCtx blk pins np tbl
+      trBuf singH sbaH zbaH u64H pes mvM rsl ev roH pm cw cs)
+    (hOut : ∀ (rawR : BitVec 64) (werr' : BitVec 32) (envData' : LkDecodeEnvData)
+       (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
       LkDecodePreservesOn st st' roots (fun _ => True) →
-      (res = 0#64 ∨ ∃ rc : UInt64, ∃ bin ∈ [bvSolveVerifiedBin],
-        ∃ b0 b1 workCap, NativeBinAlignedSlabIndep bin b0 b1 workCap rc) →
-      (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd hBag' roots)) ⋆
-       SfNativeBinCtxInv ro [bvSolveVerifiedBin] rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
-         u64H pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
-      Q (res, ()) m') :
+      (envP ≠ 0#64 → sfSafeEnvInv st' envP envData' ∧ envData'.bag = envData.bag) →
+      (rawR = 0#64 ∨ ∃ (outE : LkExpr) (rc : UInt64) (bin : VerifiedNativeBin)
+         (b0 b1 : ByteArray) (workCap : Nat),
+         bin ∈ [bvSolveVerifiedBin] ∧ NativeBinAlignedSlabIndep bin b0 b1 workCap rc ∧
+         lkDecodeModel.den st' rawR (.expr outE) ∧
+         isTaggedScalar rawR = false ∧ lkDataIsGround outE.data = true) →
+      (werr' ≠ 0#32 → rawR = 0#64) →
+      (lkDecodeModel.inv rt st'
+          (bagAdd ex' (bagAdd (if rawR = 0#64 then bagEmpty else bagSingle rawR)
+            (bagAdd (if envP = 0#64 then bagEmpty else envData'.bag) (bagAdd hBag' roots)))) ⋆
+        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+          fuel0 werr' uc pi cpi cenv cver ⋆
+        (if envP = 0#64 then emp else envData'.mem st' envP) ⋆
+        SfNativeBinCtxInv ro [bvSolveVerifiedBin] rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
+          u64H pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
+      Q (rawR, ()) m') :
     sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro [bvSolveVerifiedBin] "lk_sf_native_bin_cb"
       [i64, i64, i64, i64] [i64] (rt, wctx, e, cbCtx, ()) m Q X :=
   lkSfNativeBinCb_total_safe deps ro [bvSolveVerifiedBin] hL1Le hndRt hCpM hChkPrf
     (fun bin hmem b0 b1 wc hwp => by
       simp only [List.mem_singleton] at hmem; subst hmem
       exact bvSolve_universal_alignedSlabIndep b0 b1 wc hwp)
-    hMvRoots hm hEnv hGates hOut
+    hMvRoots hu64Root hE hEnvSafe hm hPrfSafe hOut
 
 /-- **Unconditional `5`-Binary (`multi5VerifiedBins`) `lk_sf_native_bin_cb` Total Safety (`0`
 `hpoly` Hyps!):** discharges `NativeBinAlignedSlabIndep` unconditionally for ALL `5` verified
@@ -1850,31 +2125,141 @@ theorem lkSfNativeBinCb_multi5_total_safe {L1Mod L2PlainMod L2Mod : Module}
     (hChkPrf : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro multi5VerifiedBins)
       (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
       "lk_sf_nb_check_proof" S_chkPrf)
-    {rt wctx e cbCtx env upEnv blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
+    {rt wctx e cbCtx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
+    {werr0 uc pi cpi : BitVec 32}
+    {blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
     {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
-    {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
+    {envData : LkDecodeEnvData} {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hMvRoots : SfModeVRootsIn rsl ev roH pm cw cs pes roots)
-    (hm : (lkDecodeModel.inv rt st (bagAdd hBag roots) ⋆
+    (hu64Root : 0 < roots u64H)
+    (hE : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 → envP ≠ 0#64 →
+      ∃ eE : LkExpr, lkDecodeModel.den st e (.expr eE) ∧ roExprNamesDepthOk (lkExprToRo eE))
+    (hEnvSafe : envP ≠ 0#64 → sfSafeEnvInv st envP envData)
+    (hm : (lkDecodeModel.inv rt st
+             (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
+           TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+             fuel0 werr0 uc pi cpi cenv cver ⋆
+           (if envP = 0#64 then emp else envData.mem st envP) ⋆
            SfNativeBinCtxInv ro multi5VerifiedBins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
              u64H pes mvM rsl ev roH pm cw cs st hBag ⋆ F) m)
-    (hEnv : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 →
-      ∃ R0, (cell64 wctx env ⋆ (if env = 0#64 then emp else cell64 (env + 48#64) upEnv) ⋆ R0) m)
-    (hGates : rt ≠ 0#64 → wctx ≠ 0#64 → cbCtx ≠ 0#64 → e ≠ 0#64 → env ≠ 0#64 → upEnv = 0#64 →
-      SfNativeBinRecognizeAndGatesSafe ro multi5VerifiedBins S_chkPrf rt wctx e cbCtx blk
-        pins np tbl trBuf singH sbaH zbaH u64H pes mvM rsl ev roH pm cw cs st roots F m)
-    (hOut : ∀ (res : BitVec 64) (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
+    (hPrfSafe : SfNativeBinCheckProofSafe multi5VerifiedBins S_chkPrf rt cbCtx blk pins np tbl
+      trBuf singH sbaH zbaH u64H pes mvM rsl ev roH pm cw cs)
+    (hOut : ∀ (rawR : BitVec 64) (werr' : BitVec 32) (envData' : LkDecodeEnvData)
+       (st' : DecodeSt) (ex' hBag' : Bag) (m' : Mem 64),
       LkDecodePreservesOn st st' roots (fun _ => True) →
-      (res = 0#64 ∨ ∃ rc : UInt64, ∃ bin ∈ multi5VerifiedBins,
-        ∃ b0 b1 workCap, NativeBinAlignedSlabIndep bin b0 b1 workCap rc) →
-      (lkDecodeModel.inv rt st' (bagAdd ex' (bagAdd hBag' roots)) ⋆
-       SfNativeBinCtxInv ro multi5VerifiedBins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
-         u64H pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
-      Q (res, ()) m') :
+      (envP ≠ 0#64 → sfSafeEnvInv st' envP envData' ∧ envData'.bag = envData.bag) →
+      (rawR = 0#64 ∨ ∃ (outE : LkExpr) (rc : UInt64) (bin : VerifiedNativeBin)
+         (b0 b1 : ByteArray) (workCap : Nat),
+         bin ∈ multi5VerifiedBins ∧ NativeBinAlignedSlabIndep bin b0 b1 workCap rc ∧
+         lkDecodeModel.den st' rawR (.expr outE) ∧
+         isTaggedScalar rawR = false ∧ lkDataIsGround outE.data = true) →
+      (werr' ≠ 0#32 → rawR = 0#64) →
+      (lkDecodeModel.inv rt st'
+          (bagAdd ex' (bagAdd (if rawR = 0#64 then bagEmpty else bagSingle rawR)
+            (bagAdd (if envP = 0#64 then bagEmpty else envData'.bag) (bagAdd hBag' roots)))) ⋆
+        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
+          fuel0 werr' uc pi cpi cenv cver ⋆
+        (if envP = 0#64 then emp else envData'.mem st' envP) ⋆
+        SfNativeBinCtxInv ro multi5VerifiedBins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
+          u64H pes mvM rsl ev roH pm cw cs st' hBag' ⋆ F) m' →
+      Q (rawR, ()) m') :
     sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro multi5VerifiedBins "lk_sf_native_bin_cb"
       [i64, i64, i64, i64] [i64] (rt, wctx, e, cbCtx, ()) m Q X :=
   lkSfNativeBinCb_total_safe deps ro multi5VerifiedBins hL1Le hndRt hCpM hChkPrf
-    multi5_universal_alignedSlabIndep hMvRoots hm hEnv hGates hOut
+    multi5_universal_alignedSlabIndep hMvRoots hu64Root hE hEnvSafe hm hPrfSafe hOut
+
+/-- **`[P0-1]` `lk_sf_native_bin_cb` Directly Inhabits `SfModeVAccelCbTotalSafe`:**
+for ANY callback dispatch environment `Ψ` binding `cb` to compiled `lk_sf_native_bin_cb` in
+`sfNativeBinPlainΓ`, `cb` satisfies the exact disjoint-hooks `SfModeVAccelCbTotalSafe` contract
+consumed by `lkTcAccelDispatch_modeV_total_safe`! -/
+theorem lkSfNativeBinCb_satisfies_accelCbTotalSafe {L1Mod L2PlainMod L2Mod : Module}
+    {semL2Plain semL2 : Env → Env} {Ψ : CodeSpecEnv}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
+    (bins : List VerifiedNativeBin)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    {S_chkPrf : Spec [i64, i64, i64] [i32]} (hCpM : SpecMono S_chkPrf)
+    (hChkPrf : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro bins)
+      (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
+      "lk_sf_nb_check_proof" S_chkPrf)
+    (hSlabIndep : ∀ bin ∈ bins, ∀ (b0 b1 : ByteArray) (workCap : Nat),
+      Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) →
+      ∃ rc : UInt64, NativeBinAlignedSlabIndep bin b0 b1 workCap rc)
+    {rt cb cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
+    (hΨ : ∀ xs m Q X,
+      sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro bins "lk_sf_native_bin_cb"
+        [i64, i64, i64, i64] [i64] xs m Q X →
+      Ψ cb [i64, i64, i64, i64] [i64] xs m Q X)
+    (hPrfSafe : SfNativeBinCheckProofSafe bins S_chkPrf rt cbCtx blk pins np tbl trBuf singH
+      sbaH zbaH u64H pes mvM rsl ev roH pm cw cs) :
+    SfModeVAccelCbTotalSafe Ψ rt cb cbCtx
+      (SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
+        pes mvM rsl ev roH pm cw cs)
+      (fun roots => SfModeVRootsIn rsl ev roH pm cw cs pes roots ∧ 0 < roots u64H) := by
+  intro wctx e envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver werr0 uc pi cpi envData
+    st roots hBag F_cb m Q _ _ _ _ ⟨hMvRoots, hu64Root⟩ hE _ hEnvSafe hm hOut
+  refine hΨ _ m Q _ (lkSfNativeBinCb_total_safe deps ro bins hL1Le hndRt hCpM hChkPrf
+    hSlabIndep hMvRoots hu64Root (fun _ _ _ _ _ => hE) hEnvSafe hm hPrfSafe
+    fun rawR werr' envData' st' ex' hBag' m' hpr hEnv' hRes hWerr hm' =>
+      hOut rawR werr' envData' st' ex' hBag' m' hpr hEnv'
+        (hRes.elim Or.inl fun ⟨outE, _, _, _, _, _, _, _, hd, hns, hgd⟩ =>
+          Or.inr ⟨outE, hd, hns, hgd⟩) hWerr hm')
+
+/-- Kissat (`[bvSolveVerifiedBin]`) specialization of `lkSfNativeBinCb_satisfies_accelCbTotalSafe`
+(`0` `hpoly` hyps!). -/
+theorem lkSfNativeBinCb_kissat_satisfies_accelCbTotalSafe {L1Mod L2PlainMod L2Mod : Module}
+    {semL2Plain semL2 : Env → Env} {Ψ : CodeSpecEnv}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    {S_chkPrf : Spec [i64, i64, i64] [i32]} (hCpM : SpecMono S_chkPrf)
+    (hChkPrf : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin])
+      (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
+      "lk_sf_nb_check_proof" S_chkPrf)
+    {rt cb cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
+    (hΨ : ∀ xs m Q X,
+      sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro [bvSolveVerifiedBin] "lk_sf_native_bin_cb"
+        [i64, i64, i64, i64] [i64] xs m Q X →
+      Ψ cb [i64, i64, i64, i64] [i64] xs m Q X)
+    (hPrfSafe : SfNativeBinCheckProofSafe [bvSolveVerifiedBin] S_chkPrf rt cbCtx blk pins np tbl
+      trBuf singH sbaH zbaH u64H pes mvM rsl ev roH pm cw cs) :
+    SfModeVAccelCbTotalSafe Ψ rt cb cbCtx
+      (SfNativeBinCtxInv ro [bvSolveVerifiedBin] rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
+        u64H pes mvM rsl ev roH pm cw cs)
+      (fun roots => SfModeVRootsIn rsl ev roH pm cw cs pes roots ∧ 0 < roots u64H) :=
+  lkSfNativeBinCb_satisfies_accelCbTotalSafe deps ro [bvSolveVerifiedBin] hL1Le hndRt hCpM hChkPrf
+    (fun bin hmem b0 b1 wc hwp => by
+      simp only [List.mem_singleton] at hmem; subst hmem
+      exact bvSolve_universal_alignedSlabIndep b0 b1 wc hwp) hΨ hPrfSafe
+
+/-- `multi5VerifiedBins` specialization of `lkSfNativeBinCb_satisfies_accelCbTotalSafe`
+(`0` `hpoly` hyps!). -/
+theorem lkSfNativeBinCb_multi5_satisfies_accelCbTotalSafe {L1Mod L2PlainMod L2Mod : Module}
+    {semL2Plain semL2 : Env → Env} {Ψ : CodeSpecEnv}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hndRt : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    {S_chkPrf : Spec [i64, i64, i64] [i32]} (hCpM : SpecMono S_chkPrf)
+    (hChkPrf : (foldFnEnv ro (lkSfNativeBinsCodeSpec ro multi5VerifiedBins)
+      (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
+      "lk_sf_nb_check_proof" S_chkPrf)
+    {rt cb cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
+    (hΨ : ∀ xs m Q X,
+      sfNativeBinPlainΓ L1Mod L2PlainMod semL2Plain ro multi5VerifiedBins "lk_sf_native_bin_cb"
+        [i64, i64, i64, i64] [i64] xs m Q X →
+      Ψ cb [i64, i64, i64, i64] [i64] xs m Q X)
+    (hPrfSafe : SfNativeBinCheckProofSafe multi5VerifiedBins S_chkPrf rt cbCtx blk pins np tbl
+      trBuf singH sbaH zbaH u64H pes mvM rsl ev roH pm cw cs) :
+    SfModeVAccelCbTotalSafe Ψ rt cb cbCtx
+      (SfNativeBinCtxInv ro multi5VerifiedBins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
+        u64H pes mvM rsl ev roH pm cw cs)
+      (fun roots => SfModeVRootsIn rsl ev roH pm cw cs pes roots ∧ 0 < roots u64H) :=
+  lkSfNativeBinCb_satisfies_accelCbTotalSafe deps ro multi5VerifiedBins hL1Le hndRt hCpM hChkPrf
+    multi5_universal_alignedSlabIndep hΨ hPrfSafe
 
 end
 
@@ -1902,11 +2287,6 @@ end
 #assert_std3 sfCanonΓ1b_has_mk_res_ok
 #assert_std3 sfCanonΓSyncPlain_of_1bPlain
 #assert_std3 sfCanonΓplain_of_1bPlain
-#assert_std3 lkSfNbStrEqSliceRealSpec
-#assert_std3 lkSfNbRoNameEqDottedRealSpec
-#assert_std3 lkSfNbTableFindRealSpec
-#assert_std3 lkSfNbExtractArgsRealSpec
-#assert_std3 lkSfNbRecognizeTriggerRealSpec
 #assert_std3 lkSfNbAllocCopyBufRealSpec
 #assert_std3 lkSfNbMkU64ExprRealSpec
 #assert_std3 lkSfNbStrEqSliceRealSpec_mono
@@ -1918,13 +2298,15 @@ end
 #assert_std3 lkSfNbAllocCopyBufRealSpec_mono
 #assert_std3 lkSfNbMkU64ExprRealSpec_mono
 #assert_std3 sfNativeBinPlainΓ_has_native_bin_cb_full
-#assert_std3 SfNativeBinTableRo
 #assert_std3 SfNativeBinCtxInv
 #assert_std3 lkSfNbMkU64Expr_decode_total_safe
 #assert_std3 lkSfNbRunBin_decode_total_safe
-#assert_std3 SfNativeBinRecognizeAndGatesSafe
+#assert_std3 SfNativeBinCheckProofSafe
 #assert_std3 lkSfNativeBinCb_total_safe
 #assert_std3 lkSfNativeBinCb_kissat_total_safe
 #assert_std3 lkSfNativeBinCb_multi5_total_safe
+#assert_std3 lkSfNativeBinCb_satisfies_accelCbTotalSafe
+#assert_std3 lkSfNativeBinCb_kissat_satisfies_accelCbTotalSafe
+#assert_std3 lkSfNativeBinCb_multi5_satisfies_accelCbTotalSafe
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCb
