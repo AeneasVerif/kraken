@@ -24,15 +24,18 @@ witnesses executing **REAL COMPILED `lk_env_update_clean_single`** inside the li
 concrete finite `Mem 64`:
 
 1. **`wit_lkSfRtLiveMod_nodup` (`0` hyps, `isForall = false`):** proves
-   `(lkSfRtLiveMod.fns.map Fn.name).Nodup` directly from `lkSfRtLiveNames_nodup`.
+   `(lkSfRtLiveMod.fns.map Fn.name).Nodup` via 64-fn chunked `ModuleOk.ofCanonicalTrie` on
+   `lkSfRtCoreEnv_fns`.
 2. **`wit_sfCanonΓL1_has_env_update_clean_single_safe` (`0` hyps, `isForall = false`):**
    closed real-C0 `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` `Has` proof for
    `"lk_env_update_clean_single"` at `lkEnvUpdateCleanSingleSafeSpec`.
 3. **`wit_env_update_clean_single_safe_zero_hyp` (`0` hyps, `isForall = false`):**
-   concrete finite `Mem 64` inhabiting `lkDecodeModel.inv` (`rm.delCap = 16`, live
-   `axiom anon : Sort 0` in `st.1`), `sfSafeEnvInv`, and `LiveCInfoIn`, executing real compiled
-   `lk_env_update_clean_single` inside `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` (`XPost := False`)
-   and preserving `d'.bag = d.bag`, `sfSafeEnvInv`, and `lkDecodeModel.inv ⋆ d'.mem ⋆ F`!
+   existential witness exhibiting `(ci, ciV, st, rest, d, F, m)` inhabiting `sfSafeEnvInv`,
+   `LiveCInfoIn`, and `lkDecodeModel.inv witRt st (bagAdd d.bag rest) ⋆ d.mem st witEnvRaw ⋆ F`,
+   executing real compiled `lk_env_update_clean_single` inside
+   `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` (`XPost := False`) and preserving `d'.bag = d.bag`,
+   `sfSafeEnvInv`, and `lkDecodeModel.inv witRt st (bagAdd d'.bag rest) ⋆ d'.mem st witEnvRaw ⋆ F`
+   (instantiated in the proof via `wit_stepSafe_delCap16_quotInitFalse_zero_hyp`).
 4. **`wit_env_update_clean_single_hUpdSafe_zero_hyp` (`0` hyps, `isForall = false`):**
    concrete finite-`Mem 64` execution witness discharging the exact
    `SfAddDeclLeafTotalSafe.hUpdSafe` / `SfSafeSnapLeaf2Slot.hUpdSafe` contract via
@@ -166,11 +169,14 @@ theorem wit_sfCanonΓL1_has_env_update_clean_single_safe :
 /-! ## 2. Concrete Finite-`Mem 64` `0`-Hypothesis (`isForall = false`) Execution Witnesses -/
 
 /-- **Master `0`-Hypothesis Witness 1 (`wit_env_update_clean_single_safe_zero_hyp`,
-`isForall = false`!):** concrete finite `Mem 64` inhabiting `lkDecodeModel.inv` (`rm.delCap = 16`,
-live `axiom anon : Sort 0` in `st.1`), `sfSafeEnvInv`, and `LiveCInfoIn`, executing **REAL COMPILED
-`lk_env_update_clean_single`** directly inside `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` (`0` mocks,
-`0` `Env.override`, `XPost := False`) and preserving `d'.bag = d.bag`, `sfSafeEnvInv`, and
-`lkDecodeModel.inv witRt st (bagAdd d'.bag rest) ⋆ d'.mem st witEnvRaw ⋆ F`! -/
+`isForall = false`!):** existential witness exhibiting `(ci, ciV, st, rest, d, F, m)` satisfying
+`sfSafeEnvInv st witEnvRaw d`, `LiveCInfoIn st.1 ci ciV`, and
+`(lkDecodeModel.inv witRt st (bagAdd d.bag rest) ⋆ d.mem st witEnvRaw ⋆ F) m`, executing
+**REAL COMPILED `lk_env_update_clean_single`** directly inside
+`sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` (`0` mocks, `0` `Env.override`, `XPost := False`) and
+preserving `d'.bag = d.bag`, `sfSafeEnvInv st witEnvRaw d'`, and
+`lkDecodeModel.inv witRt st (bagAdd d'.bag rest) ⋆ d'.mem st witEnvRaw ⋆ F` (constructed from the
+concrete finite `Mem 64` in `wit_stepSafe_delCap16_quotInitFalse_zero_hyp`). -/
 theorem wit_env_update_clean_single_safe_zero_hyp :
     ∃ (ci : BitVec 64) (ciV : LkConstInfo) (st : DecodeSt) (rest : Bag)
       (d : LkDecodeEnvData) (F : Mem 64 → Prop) (m : Mem 64),

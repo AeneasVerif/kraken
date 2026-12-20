@@ -33,9 +33,11 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `unsafe`, `0` `maxHeartbeats`) read-only callees of `lk_env_update_clean_single`:
 1. All `16` read-only `lkStd3CleanAxiom_fns` (`lk_sc_str_eq_packed` .. `lk_sc_cinfo_is_safe_decl`)
    over `LkDecodeObjsRo st.1 mObj`, leaving memory `m` 100% unchanged!
-2. Read-only `lk_sc_env_find_local`, `lk_sc_name_in_list`, `lk_sc_name_ok` (`blk = 0#64`),
-   `lk_sc_name_list_ok` (`blk = 0#64`), `lk_sc_cinfo_names_ok` (`blk = 0#64`), plus
-   `sfCanonΓL1_has_env_set_entry_clean` (`lkEnvSetEntryCleanSpec`)! -/
+2. Read-only `lk_sc_name_in_list`, `lk_sc_name_ok` (`blk = 0#64`), and `lk_sc_name_list_ok`
+   (`blk = 0#64`), plus `sfCanonΓL1` lifts (`sfCanonΓL1_has_cinfo_lparams_ro`,
+   `sfCanonΓL1_has_cinfo_type_ro`, `sfCanonΓL1_has_sc_cinfo_is_safe_decl_ro`,
+   `sfCanonΓL1_has_sc_name_in_list_ro`, `sfCanonΓL1_has_sc_name_ok_null_ro`,
+   `sfCanonΓL1_has_sc_name_list_ok_null_ro`). -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -2315,24 +2317,44 @@ end
 #assert_std3 std3Clean_sub_l1
 #assert_std3 std3Clean_parts_sub
 #assert_std3 ro_liveCInfo_ne0_even
+#assert_std3 lkScStrEqPackedRoSpec
 #assert_std3 lk_sc_str_eq_packed_ro_wp
+#assert_std3 lkScNameIsStr1RoSpec
 #assert_std3 lk_sc_name_is_str1_ro_wp
+#assert_std3 lkScNameIsStr2RoSpec
 #assert_std3 lk_sc_name_is_str2_ro_wp
+#assert_std3 lkScStdQuotTagRoSpec
 #assert_std3 lk_sc_std_quot_tag_ro_wp
+#assert_std3 lkScLvlIsOneRoSpec
 #assert_std3 lk_sc_lvl_is_one_ro_wp
+#assert_std3 lkScLvlIsParamRoSpec
 #assert_std3 lk_sc_lvl_is_param_ro_wp
+#assert_std3 lkScLvlIsMaxOneParamRoSpec
 #assert_std3 lk_sc_lvl_is_max_one_param_ro_wp
+#assert_std3 lkScExprIsBvarRoSpec
 #assert_std3 lk_sc_expr_is_bvar_ro_wp
+#assert_std3 lkScExprIsSortZeroRoSpec
 #assert_std3 lk_sc_expr_is_sort_zero_ro_wp
+#assert_std3 lkScExprIsConst1LvlRoSpec
 #assert_std3 lk_sc_expr_is_const1_lvl_ro_wp
+#assert_std3 lkScExprIsQuotMkAppRoSpec
 #assert_std3 lk_sc_expr_is_quot_mk_app_ro_wp
+#assert_std3 lkScCheckPropextTypeRoSpec
 #assert_std3 lk_sc_check_propext_type_ro_wp
+#assert_std3 lkScCheckChoiceTypeRoSpec
 #assert_std3 lk_sc_check_choice_type_ro_wp
+#assert_std3 lkScCheckQuotSoundTypeRoSpec
 #assert_std3 lk_sc_check_quot_sound_type_ro_wp
+#assert_std3 lkScCheckCanonStd3AxiomRoSpec
 #assert_std3 lk_sc_check_canon_std3_axiom_ro_wp
+#assert_std3 lkCInfoTag
+#assert_std3 lkScCinfoIsSafeDeclRoSpec
 #assert_std3 lk_sc_cinfo_is_safe_decl_ro_wp
+#assert_std3 lkScNameInListRoSpec
 #assert_std3 lk_sc_name_in_list_ro_wp
+#assert_std3 lkScNameOkNullRoSpec
 #assert_std3 lk_sc_name_ok_null_ro_wp
+#assert_std3 lkScNameListOkNullRoSpec
 #assert_std3 lk_sc_name_list_ok_null_ro_wp
 #assert_std3 sfCanonΓL1_has_cinfo_lparams_ro
 #assert_std3 sfCanonΓL1_has_cinfo_type_ro
