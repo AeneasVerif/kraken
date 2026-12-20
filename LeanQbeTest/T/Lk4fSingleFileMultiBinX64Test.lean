@@ -11,7 +11,7 @@ import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Amd64.Native.RealizeRo
 import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 import LeanQbe.T.Amd64.Examples.NativeBvSolve.Chunks
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Chunks
+import LeanQbe.T.Amd64.Examples.NativeCecFd
 import LeanQbe.T.Amd64.AriscaCert
 import LeanQbe.T.Amd64.LratBytes
 import LeanQbe.T.Amd64.Examples.NativeGrindLinarith
@@ -32,7 +32,7 @@ meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Amd64.Native.RealizeRo
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 meta import LeanQbe.T.Amd64.Examples.NativeBvSolve.Chunks
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Chunks
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd
 meta import LeanQbe.T.Amd64.AriscaCert
 meta import LeanQbe.T.Amd64.LratBytes
 meta import LeanQbe.T.Amd64.Examples.NativeGrindLinarith

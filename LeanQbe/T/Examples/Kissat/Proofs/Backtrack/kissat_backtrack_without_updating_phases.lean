@@ -10,189 +10,111 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.HeadRules
+import LeanQbe.T.Logic.FrameCalc.Std.BytesLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_backtrack_without_updating_phases`
-
-(`Proofs/Backtrack/kissat_backtrack_without_updating_phases.lean`,
-`set_option framecalc.check true`, `0` `Proof.*` imports, `0` `FullMem`).
+(`Proofs/Backtrack/kissat_backtrack_without_updating_phases.lean`)
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backtrack
 
+open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC ProofUtil
+open FC.Head
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Src.Backtrack
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-private structure BtLoopSt (h0 : FullHdr) (vals0 : List (BitVec 8))
-    (lvl0 rsns0 trl0 tpos0 ftrl hp0 ps0 : List (BitVec 32))
-    (q_start : Nat) (target_lvl : BitVec 64) where
-  hcur : FullHdr
-  p : BitVec 64
-  q : BitVec 64
-  unass_add : BitVec 64
-  q_idx : BitVec 64
-  q_stamp : BitVec 64
-  vals : List (BitVec 8)
-  lvl : List (BitVec 32)
-  rsns : List (BitVec 32)
-  trl : List (BitVec 32)
-  tpos : List (BitVec 32)
-  hp : List (BitVec 32)
-  ps : List (BitVec 32)
-  inv : BtRawLoopInv h0 vals0 lvl0 rsns0 trl0 tpos0 ftrl hp0 ps0 q_start target_lvl
-    hcur p q q_idx q_stamp vals lvl rsns trl tpos hp ps
+/-! ## 0. Pure `Nat`, `BitVec`, `FullHdr`, Separation & `O(1)` Head-Step Micro-Kit -/
 
-private theorem btRaw_hdr_post_comm_eq (h : FullHdr)
-    (hl unass' qsi' qss' te' prop' cl' : BitVec 64) :
+private theorem bt_lt_two_mul_of_div2 {a n : Nat} (h : a / 2 < n) : a < 2 * n := by
+  have h1 : 2 * (a / 2 + 1) ≤ 2 * n := Nat.mul_le_mul_left 2 h
+  have h2 : a < 2 * (a / 2) + 2 :=
+    @Eq.subst Nat (fun x => x < 2 * (a / 2) + 2) _ _ (Nat.div_add_mod a 2)
+      (Nat.add_lt_add_left (Nat.mod_lt a (by decide : 0 < 2)) (2 * (a / 2)))
+  exact Nat.lt_of_lt_of_le h2 (Nat.mul_succ 2 (a / 2) ▸ h1)
+
+private theorem bt_mul4_eq (idx : BitVec 64) : idx * 4#64 = BitVec.ofNat 64 (4 * idx.toNat) :=
+  BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by decide : 4 < 2 ^ 64), Nat.mul_comm])
+
+private theorem bt_addr8_u32 (base : BitVec 64) (idx : BitVec 32) :
+    base + idx.setWidth 64 = base + BitVec.ofNat 64 (i8.bytes * idx.toNat) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [Common.bv32_setWidth64_toNat, BitVec.toNat_ofNat, show i8.bytes = 1 from rfl, Nat.one_mul,
+    Nat.mod_eq_of_lt (Nat.lt_trans idx.isLt (by decide))]
+
+private theorem bt_addr32_u64 (base idx : BitVec 64) {n : Nat} (hn : idx.toNat = n) :
+    base + idx * 4#64 = base + BitVec.ofNat 64 (i32.bytes * n) := by
+  congr 1; rw [bt_mul4_eq, hn]; rfl
+
+private theorem bt_addr32_u32 (base : BitVec 64) (idx : BitVec 32) {n : Nat} (hn : idx.toNat = n) :
+    base + idx.setWidth 64 * 4#64 = base + BitVec.ofNat 64 (i32.bytes * n) :=
+  bt_addr32_u64 base (idx.setWidth 64) ((Common.bv32_setWidth64_toNat idx).trans hn)
+
+private theorem bt_hdr_post_eq (h : FullHdr) (hl unass' qsi' qss' te' prop' cl' : BitVec 64) :
     ((((((h.set_heap_len hl).set_q_search_idx qsi').set_q_search_stamp qss').set_unassigned
       unass').set_trail_end te').set_propagated prop').set_cur_level cl' =
-      backtrackRawHdrSet h hl unass' qsi' qss' te' prop' cl' := by
-  cases h; rfl
+      backtrackRawHdrSet h hl unass' qsi' qss' te' prop' cl' := rfl
 
-private theorem hl_set_hl (h : FullHdr) (x : BitVec 64) : (h.set_heap_len x).heap_len = x := by
-  cases h; rfl
+private theorem bt_hdr_self_hl (h : FullHdr) : h.set_heap_len h.heap_len = h := rfl
 
-private theorem hdr_bt_hl_qsi_self (h : FullHdr) (hl : BitVec 64) :
+private theorem bt_hdr_self_qsi_qss (h : FullHdr) (hl : BitVec 64) :
     ((h.set_heap_len hl).set_q_search_idx h.q_search_idx).set_q_search_stamp h.q_search_stamp =
-      h.set_heap_len hl := by
-  cases h; rfl
+      h.set_heap_len hl := rfl
 
-private theorem hdr_set_hl_self (h : FullHdr) : h.set_heap_len h.heap_len = h := by
-  cases h; rfl
+private theorem bt_hdr_self_prop (h : FullHdr) : h.set_propagated h.propagated = h := rfl
 
-private theorem cfg_bt_pre (h : FullHdr) (hl qsi' qss' : BitVec 64) :
-    (((h.set_heap_len hl).set_q_search_idx qsi').set_q_search_stamp qss').cfg = h.cfg := by
-  cases h; rfl
+private theorem bt_hdr_prop_idem (h : FullHdr) (a b : BitVec 64) :
+    (h.set_propagated a).set_propagated b = h.set_propagated b := rfl
 
-private def btRawPostExpr (p0 q0 q target_lvl uadd : BitVec 64) : Expr Val Cont [] :=
-  .let_ { sig := [i64, i64], code := .add i64, args := (.var p0, .imm 792, ()) } fun p_11 =>
-  .load i64 (.var p_11.1) fun ld =>
-  .let_ { sig := [i64, i64], code := .add i64, args := (.var ld, .var uadd, ()) } fun p_12 =>
-  .let_ { sig := [i64, i64], code := .add i64, args := (.var p0, .imm 792, ()) } fun p_13 =>
-  .store (t := i64) (.var p_12.1) (.var p_13.1)
-    (.let_ { sig := [i64, i64], code := .add i64, args := (.var p0, .imm 144, ()) } fun p_14 =>
-    .store (t := i64) (.var q) (.var p_14.1)
-      (.group
-        (fun _Js =>
-          Blocks.cons
-            (fun (_ : Tup Val []) =>
-              .group
-                (fun _Js =>
-                  Blocks.cons
-                    (fun (_ : Tup Val []) =>
-                      .let_ { sig := [i64, i64], code := .add i64,
-                               args := (.var p0, .imm 160, ()) } fun p =>
-                      .store (t := i64) (.var target_lvl) (.var p.1) (.ret ()))
-                    Blocks.nil)
-                fun Js =>
-                .let_ { sig := [i64, i64], code := .add i64,
-                         args := (.var p0, .imm 152, ()) } fun p =>
-                .load i64 (.var p.1) fun ld =>
-                .let_ { sig := [i64, i64], code := .cmp .ugt i64 Ty.bool rfl,
-                         args := (.var ld, .var q, ()) } fun p =>
-                .jnz (.var p.1)
-                  (.let_ { sig := [i64, i64], code := .add i64,
-                           args := (.var p0, .imm 152, ()) } fun p =>
-                  .store (t := i64) (.var q) (.var p.1) (.jump Js.1 ()))
-                  (.jump Js.1 ()))
-            Blocks.nil)
-        fun Js =>
-        .let_ { sig := [i64, i64], code := .add i64,
-                 args := (.var p0, .imm 152, ()) } fun p =>
-        .load i64 (.var p.1) fun ld =>
-        .let_ { sig := [i64, i64], code := .cmp .ugt i64 Ty.bool rfl,
-                 args := (.var ld, .var q0, ()) } fun p =>
-        .jnz (.var p.1)
-          (.let_ { sig := [i64, i64], code := .add i64,
-                   args := (.var p0, .imm 152, ()) } fun p =>
-          .store (t := i64) (.var q0) (.var p.1) (.jump Js.1 ()))
-          (.jump Js.1 ())))
+private theorem sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by rw [← sep_assoc]; exact h
 
-private theorem btRaw_post_wp (Γ : Env) (Q : Post []) (X : XPost)
-    (p0 q0 q target_lvl uadd : BitVec 64) (h : FullHdr)
-    (hl qsi' qss' : BitVec 64) (R_all : Mem 64 → Prop) (m0 : Mem 64)
-    (hq0_le : q0.toNat ≤ q.toNat)
-    (hm0 : (Eq ((((h.set_heap_len hl).set_q_search_idx qsi').set_q_search_stamp qss').toBytes.At p0)
-      ⋆ R_all) m0)
-    (hPost : ∀ (prop' : BitVec 64) (m' : Mem 64),
-      prop'.toNat ≤ q.toNat →
-      (Eq (((backtrackRawHdrSet h hl (h.unassigned + uadd) qsi' qss' q prop'
-        target_lvl).toBytes).At p0) ⋆ R_all) m' → Q () m') :
-    wp Γ Q X (btRawPostExpr p0 q0 q target_lvl uadd) m0 := by
-  let h_s := (((h.set_heap_len hl).set_q_search_idx qsi').set_q_search_stamp qss').set_unassigned
-    (h.unassigned + uadd)
-  unfold btRawPostExpr
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        rename_i _ hm_te
-        change (Eq ((h_s.set_trail_end q).toBytes.At p0) ⋆ R_all) _ at hm_te
-        refine wp_join_group (ts := []) (fun _ m_p1 =>
-          ∃ prop1 : BitVec 64,
-            prop1.toNat ≤ q.toNat ∧
-            (Eq (((h_s.set_trail_end q).set_propagated prop1).toBytes.At p0) ⋆ R_all) m_p1)
-          ?_ ?_
-        · rintro _ ⟨⟩ m_p1 ⟨prop1, hprop1, hm_p1⟩
-          rw [Blocks.get_here]
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                refine wp_join_group (ts := []) (fun _ m_p2 =>
-                  ∃ prop2 : BitVec 64,
-                    prop2.toNat ≤ q.toNat ∧
-                    (Eq (((h_s.set_trail_end q).set_propagated prop2).toBytes.At p0) ⋆ R_all)
-                      m_p2) ?_ ?_
-                · rintro _ ⟨⟩ m_p2 ⟨prop2, hprop2, hm_p2⟩
-                  rw [Blocks.get_here]
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        rename_i _ hm_fin
-                        have hhdr_fin :
-                            ((h_s.set_trail_end q).set_propagated prop2).set_cur_level target_lvl =
-                              backtrackRawHdrSet h hl (h.unassigned + uadd) qsi' qss' q prop2
-                                target_lvl :=
-                          btRaw_hdr_post_comm_eq h hl (h.unassigned + uadd) qsi' qss' q prop2
-                            target_lvl
-                        rw [hhdr_fin] at hm_fin
-                        exact hPost prop2 _ hprop2 hm_fin
-                · intro Jp2 hJp2
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact ⟨prop1, hprop1, hm_p1⟩
-        · intro Jp1 hJp1
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                rename_i _ hm_p1
-                exact ⟨q0, hq0_le, hm_p1⟩
-            · ftactic =>
-                have hprop_te : (h_s.set_trail_end q).propagated = h_s.propagated := by
-                  cases h_s; rfl
-                have hle : (h_s.set_trail_end q).propagated.toNat ≤ q.toNat := by
-                  have hc' : ¬q0.toNat < h_s.propagated.toNat := hc
-                  rw [hprop_te]; exact Nat.le_trans (Nat.le_of_not_lt hc') hq0_le
-                have hself : (h_s.set_trail_end q).set_propagated
-                    (h_s.set_trail_end q).propagated = h_s.set_trail_end q := by
-                  cases h_s; rfl
-                refine ⟨(h_s.set_trail_end q).propagated, hle, ?_⟩
-                rw [hself]
-                exact hm_te
+private theorem sep_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : ((A ⋆ B) ⋆ C) m := by rw [sep_assoc]; exact h
+
+private theorem sep_left_comm (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem sep_rot2 {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ R)) m) : (B ⋆ (A ⋆ R)) m := by rw [sep_left_comm A B] at h; exact h
+
+private theorem sep_rot3 {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ R))) m) : (C ⋆ (A ⋆ (B ⋆ R))) m :=
+  sep_rot2 (sep_mono_r (fun _ => sep_rot2) h)
+
+private theorem sep_unrot3 {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (A ⋆ (B ⋆ R))) m) : (A ⋆ (B ⋆ (C ⋆ R))) m :=
+  sep_mono_r (fun _ => sep_rot2) (sep_rot2 h)
+
+private def BtArrA (h : FullHdr) (trl lvl tpos : List (BitVec 32)) : Mem 64 → Prop :=
+  array (t := i32) h.trail trl ⋆ (array (t := i32) h.level lvl ⋆ array (t := i32) h.trail_pos tpos)
+
+private def BtArrB (h : FullHdr) (vals : List (BitVec 8)) (rsns fl : List (BitVec 32)) :
+    Mem 64 → Prop :=
+  array (t := i8) h.values vals ⋆ (array (t := i32) h.reason rsns ⋆ array (t := i32) h.flags fl)
+
+private def BtArrC (h : FullHdr) (qs ftrl hp ps : List (BitVec 32)) (sc : List (BitVec 64))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) h.q_stamp qs ⋆ (array (t := i32) h.frame_trail ftrl ⋆
+    (array (t := i32) h.heap hp ⋆ (array (t := i32) h.pos ps ⋆ (array64 h.score sc ⋆ R))))
+
+private abbrev BtMem (p0 : BitVec 64) (h1 h2 : FullHdr) (vals : List (BitVec 8))
+    (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)) (sc : List (BitVec 64))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h1.At p0) ⋆ (BtArrA h2 trl lvl tpos ⋆ (BtArrB h2 vals rsns fl ⋆ BtArrC h2 qs ftrl hp ps sc R))
 
 private theorem btRawMem_cfg_eq {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     (vals : List (BitVec 8)) (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32))
@@ -204,870 +126,623 @@ private theorem btRawMem_cfg_eq {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cf
         array (t := i32) h2.q_stamp qs ⋆ array (t := i32) h2.frame_trail ftrl ⋆
         array (t := i32) h2.heap hp ⋆ array (t := i32) h2.pos ps ⋆ array64 h2.score sc) := by
   unfold BacktrackRawMem
-  rw [show h1.values = h2.values from congrArg (·.values) hcfg,
-    show h1.flags = h2.flags from congrArg (·.flags) hcfg,
-    show h1.level = h2.level from congrArg (·.level) hcfg,
-    show h1.reason = h2.reason from congrArg (·.reason) hcfg,
-    show h1.trail = h2.trail from congrArg (·.trail) hcfg,
-    show h1.trail_pos = h2.trail_pos from congrArg (·.trail_pos) hcfg,
-    show h1.q_stamp = h2.q_stamp from congrArg (·.q_stamp) hcfg,
-    show h1.frame_trail = h2.frame_trail from congrArg (·.frame_trail) hcfg,
-    show h1.heap = h2.heap from congrArg (·.heap) hcfg,
-    show h1.pos = h2.pos from congrArg (·.pos) hcfg,
-    show h1.score = h2.score from congrArg (·.score) hcfg]
+  rw [show h1.values = h2.values from congrArg FullHdrCfg.values hcfg,
+    show h1.flags = h2.flags from congrArg FullHdrCfg.flags hcfg,
+    show h1.level = h2.level from congrArg FullHdrCfg.level hcfg,
+    show h1.reason = h2.reason from congrArg FullHdrCfg.reason hcfg,
+    show h1.trail = h2.trail from congrArg FullHdrCfg.trail hcfg,
+    show h1.trail_pos = h2.trail_pos from congrArg FullHdrCfg.trail_pos hcfg,
+    show h1.q_stamp = h2.q_stamp from congrArg FullHdrCfg.q_stamp hcfg,
+    show h1.frame_trail = h2.frame_trail from congrArg FullHdrCfg.frame_trail hcfg,
+    show h1.heap = h2.heap from congrArg FullHdrCfg.heap hcfg,
+    show h1.pos = h2.pos from congrArg FullHdrCfg.pos hcfg,
+    show h1.score = h2.score from congrArg FullHdrCfg.score hcfg]
 
-private theorem btRawMem_split {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
+private theorem btMem_of_raw {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals : List (BitVec 8)} {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)}
     {sc : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (BacktrackRawMem p0 h1 vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) m) :
-    (Eq (h1.toBytes.At p0) ⋆ (array (t := i8) h2.values vals ⋆ (array (t := i32) h2.flags fl ⋆
-      (array (t := i32) h2.level lvl ⋆ (array (t := i32) h2.reason rsns ⋆
-      (array (t := i32) h2.trail trl ⋆ (array (t := i32) h2.trail_pos tpos ⋆
-      (array (t := i32) h2.q_stamp qs ⋆ (array (t := i32) h2.frame_trail ftrl ⋆
-      (array (t := i32) h2.heap hp ⋆ (array (t := i32) h2.pos ps ⋆
-      (array64 h2.score sc ⋆ R)))))))))))) m := by
-  rw [btRawMem_cfg_eq hcfg] at hm; fperm hm
+    BtMem p0 h1 h2 vals fl lvl rsns trl tpos qs ftrl hp ps sc R m := by
+  rw [btRawMem_cfg_eq hcfg] at hm
+  unfold BtMem BtArrA BtArrB BtArrC
+  simp only [sep_assoc] at hm ⊢
+  rw [sep_left_comm (array (t := i32) h2.reason rsns) (array (t := i32) h2.trail trl),
+    sep_left_comm (array (t := i32) h2.level lvl) (array (t := i32) h2.trail trl),
+    sep_left_comm (array (t := i32) h2.flags fl) (array (t := i32) h2.trail trl),
+    sep_left_comm (array (t := i8) h2.values vals) (array (t := i32) h2.trail trl),
+    sep_left_comm (array (t := i32) h2.flags fl) (array (t := i32) h2.level lvl),
+    sep_left_comm (array (t := i8) h2.values vals) (array (t := i32) h2.level lvl),
+    sep_left_comm (array (t := i32) h2.reason rsns) (array (t := i32) h2.trail_pos tpos),
+    sep_left_comm (array (t := i32) h2.flags fl) (array (t := i32) h2.trail_pos tpos),
+    sep_left_comm (array (t := i8) h2.values vals) (array (t := i32) h2.trail_pos tpos),
+    sep_left_comm (array (t := i32) h2.flags fl) (array (t := i32) h2.reason rsns)] at hm
+  exact hm
 
-private theorem btRawMem_repack {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
+private theorem btMem_to_raw {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals : List (BitVec 8)} {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)}
     {sc : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h1.toBytes.At p0) ⋆ (array (t := i8) h2.values vals ⋆
-      (array (t := i32) h2.flags fl ⋆ (array (t := i32) h2.level lvl ⋆
-      (array (t := i32) h2.reason rsns ⋆ (array (t := i32) h2.trail trl ⋆
-      (array (t := i32) h2.trail_pos tpos ⋆ (array (t := i32) h2.q_stamp qs ⋆
-      (array (t := i32) h2.frame_trail ftrl ⋆ (array (t := i32) h2.heap hp ⋆
-      (array (t := i32) h2.pos ps ⋆ (array64 h2.score sc ⋆ R)))))))))))) m) :
+    (hm : BtMem p0 h1 h2 vals fl lvl rsns trl tpos qs ftrl hp ps sc R m) :
     (BacktrackRawMem p0 h1 vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) m := by
-  rw [btRawMem_cfg_eq hcfg]; fperm hm
+  rw [btRawMem_cfg_eq hcfg]
+  unfold BtMem BtArrA BtArrB BtArrC at hm
+  simp only [sep_assoc] at hm ⊢
+  rw [sep_left_comm (array (t := i32) h2.reason rsns) (array (t := i32) h2.flags fl),
+    sep_left_comm (array (t := i32) h2.trail_pos tpos) (array (t := i8) h2.values vals),
+    sep_left_comm (array (t := i32) h2.trail_pos tpos) (array (t := i32) h2.flags fl),
+    sep_left_comm (array (t := i32) h2.trail_pos tpos) (array (t := i32) h2.reason rsns),
+    sep_left_comm (array (t := i32) h2.level lvl) (array (t := i8) h2.values vals),
+    sep_left_comm (array (t := i32) h2.level lvl) (array (t := i32) h2.flags fl),
+    sep_left_comm (array (t := i32) h2.trail trl) (array (t := i8) h2.values vals),
+    sep_left_comm (array (t := i32) h2.trail trl) (array (t := i32) h2.flags fl),
+    sep_left_comm (array (t := i32) h2.trail trl) (array (t := i32) h2.level lvl),
+    sep_left_comm (array (t := i32) h2.trail trl) (array (t := i32) h2.reason rsns)] at hm
+  exact hm
 
-private def btRawStableLoopExpr
-    (p0 target_lvl tend q0 pVals pLvl pRsns pTrl pTpos pFl cv : BitVec 64)
-    (Jout : Cont [i64, i64, i64]) : Expr Val Cont [] :=
-  .group
-    (fun Js_1 =>
-      Blocks.cons
-        (fun (p_19 : Tup Val [i64, i64, i64]) =>
-          .let_ { sig := [i64, i64], code := .cmp .ult i64 Ty.bool rfl,
-                   args := (.var p_19.2.1, .var tend, ()) } fun p_20 =>
-          .jnz (.var p_20.1)
-            (.let_ { sig := [i64, i64], code := .mul i64,
-                     args := (.var p_19.2.1, .imm 4, ()) } fun p_21 =>
-             .let_ { sig := [i64, i64], code := .add i64,
-                     args := (.var pTrl, .var p_21.1, ()) } fun p_22 =>
-             .load i32 (.var p_22.1) fun lit =>
-             .let_ { sig := [i32, i32], code := .lshr i32,
-                     args := (.var lit, .imm 1, ()) } fun v =>
-             .group
-               (fun _Js =>
-                 Blocks.cons
-                   (fun (p : Tup Val [i64, i64]) =>
-                     .let_ { sig := [i64, i64], code := .add i64,
-                             args := (.var p_19.2.1, .imm 1, ()) } fun p_24 =>
-                     .jump Js_1.1 (.var p.1, .var p_24.1, .var p.2.1, ()))
-                   Blocks.nil)
-               fun Js =>
-               .group
-                 (fun _Js_2 =>
-                   Blocks.cons
-                     (fun (_ : Tup Val []) =>
-                       .group
-                         (fun _Js_3 =>
-                           Blocks.cons
-                             (fun (p : Tup Val [i64]) =>
-                               .jump Js.1 (.var p_19.1, .var p.1, ()))
-                             Blocks.nil)
-                         fun Js_ua =>
-                         .let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) }
-                           fun p_25 =>
-                         .let_ { sig := [i64, i64], code := .cmp .ult i64 Ty.bool rfl,
-                                 args := (.var p_25.1, .var cv, ()) } fun p_26 =>
-                         .jnz (.var p_26.1)
-                           (.let_ { sig := [i32], code := .zext 32 64, args := (.var lit, ()) }
-                              fun p_27 =>
-                            .let_ { sig := [i64, i64], code := .add i64,
-                                    args := (.var pVals, .var p_27.1, ()) } fun p_28 =>
-                            .let_ { sig := [i32], code := .trunc 32 8, args := (.imm 0, ()) }
-                              fun p_29 =>
-                            .store (.var p_29.1) (.var p_28.1)
-                              (.let_ { sig := [i32, i32], code := .xor i32,
-                                       args := (.var lit, .imm 1, ()) } fun p_30 =>
-                               .let_ { sig := [i32], code := .zext 32 64,
-                                       args := (.var p_30.1, ()) }
-                                 fun p_31 =>
-                               .let_ { sig := [i64, i64], code := .add i64,
-                                       args := (.var pVals, .var p_31.1, ()) } fun p_32 =>
-                               .let_ { sig := [i32], code := .trunc 32 8, args := (.imm 0, ()) }
-                                 fun p_33 =>
-                               .store (.var p_33.1) (.var p_32.1)
-                                 (.let_ { sig := [i32], code := .zext 32 64,
-                                          args := (.var v.1, ()) } fun p_34 =>
-                                  .let_ { sig := [i64, i64], code := .mul i64,
-                                          args := (.var p_34.1, .imm 4, ()) } fun p_35 =>
-                                  .let_ { sig := [i64, i64], code := .add i64,
-                                          args := (.var pLvl, .var p_35.1, ()) } fun p_36 =>
-                                  .store (t := i32) (.imm 0) (.var p_36.1)
-                                    (.let_ { sig := [i32], code := .zext 32 64,
-                                             args := (.var v.1, ()) } fun p_37 =>
-                                     .let_ { sig := [i64, i64], code := .mul i64,
-                                             args := (.var p_37.1, .imm 4, ()) } fun p_38 =>
-                                     .let_ { sig := [i64, i64], code := .add i64,
-                                             args := (.var pRsns, .var p_38.1, ()) } fun p_39 =>
-                                     .store (t := i32) (.imm 4294967295) (.var p_39.1)
-                                       (.group
-                                         (fun _Js_3 =>
-                                           Blocks.cons
-                                             (fun (p_40 : Tup Val [i64]) =>
-                                               .call (as := [i64, i32]) (bs := [])
-                                                 "kissat_push_heap" (.var p0, .var v.1, ())
-                                                 fun (_ : Tup Val []) =>
-                                                 .jump Js_ua.1 (.var p_40.1, ()))
-                                             Blocks.nil)
-                                         fun Js_fl =>
-                                         .let_ { sig := [i32], code := .zext 32 64,
-                                                 args := (.var v.1, ()) } fun p =>
-                                         .let_ { sig := [i64, i64], code := .mul i64,
-                                                 args := (.var p.1, .imm 4, ()) } fun p =>
-                                         .let_ { sig := [i64, i64], code := .add i64,
-                                                 args := (.var pFl, .var p.1, ()) } fun p =>
-                                         .load i32 (.var p.1) fun ld =>
-                                         .let_ { sig := [i32, i32], code := .and i32,
-                                                 args := (.var ld, .imm 1, ()) } fun p =>
-                                         .let_ { sig := [i32, i32],
-                                                 code := .cmp .ne i32 Ty.bool rfl,
-                                                 args := (.var p.1, .imm 0, ()) } fun p =>
-                                         .jnz (.var p.1)
-                                           (.let_ { sig := [i64, i64], code := .add i64,
-                                                    args := (.var p_19.2.2.1, .imm 1, ()) }
-                                              fun p =>
-                                            .jump Js_fl.1 (.var p.1, ()))
-                                           (.jump Js_fl.1 (.var p_19.2.2.1, ())))))))
-                           (.jump Js_ua.1 (.var p_19.2.2.1, ())))
-                     Blocks.nil)
-                 fun Js_2 =>
-                 .let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) } fun p_24 =>
-                 .let_ { sig := [i64, i64], code := .cmp .ult i64 Ty.bool rfl,
-                         args := (.var p_24.1, .var cv, ()) } fun p_25 =>
-                 .jnz (.var p_25.1)
-                   (.let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) } fun p_26 =>
-                    .let_ { sig := [i64, i64], code := .mul i64,
-                            args := (.var p_26.1, .imm 4, ()) } fun p_27 =>
-                    .let_ { sig := [i64, i64], code := .add i64,
-                            args := (.var pLvl, .var p_27.1, ()) } fun p_28 =>
-                    .load i32 (.var p_28.1) fun ld =>
-                    .let_ { sig := [i32], code := .zext 32 64, args := (.var ld, ()) } fun p_29 =>
-                    .let_ { sig := [i64, i64], code := .cmp .ule i64 Ty.bool rfl,
-                            args := (.var p_29.1, .var target_lvl, ()) } fun p =>
-                    .jnz (.var p.1)
-                      (.let_ { sig := [i64, i64], code := .mul i64,
-                               args := (.var p_19.1, .imm 4, ()) } fun p =>
-                       .let_ { sig := [i64, i64], code := .add i64,
-                               args := (.var pTrl, .var p.1, ()) } fun p =>
-                       .store (.var lit) (.var p.1)
-                         (.let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) }
-                            fun p =>
-                          .let_ { sig := [i64, i64], code := .mul i64,
-                                  args := (.var p.1, .imm 4, ()) } fun p =>
-                          .let_ { sig := [i64, i64], code := .add i64,
-                                  args := (.var pTpos, .var p.1, ()) } fun p =>
-                          .let_ { sig := [i64], code := .trunc 64 32, args := (.var p_19.1, ()) }
-                            fun p_30 =>
-                          .store (.var p_30.1) (.var p.1)
-                            (.let_ { sig := [i64, i64], code := .add i64,
-                                     args := (.var p_19.1, .imm 1, ()) } fun p =>
-                             .jump Js.1 (.var p.1, .var p_19.2.2.1, ()))))
-                      (.jump Js_2.1 ()))
-                   (.jump Js_2.1 ()))
-            (.jump Jout (.var p_19.1, .var p_19.2.1, .var p_19.2.2.1, ())))
-        Blocks.nil)
-    fun Js => .jump Js.1 (.var q0, .var q0, .imm 0, ())
+private theorem bt_focus_a1 {H A1 A2 A3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ ((A1 ⋆ (A2 ⋆ A3)) ⋆ R)) m) : (A1 ⋆ ((A2 ⋆ A3) ⋆ (H ⋆ R))) m :=
+  sep_assoc_r (sep_rot2 h)
 
-private theorem btRaw_stable_loop_wp (Γ : Env) (Q : Post []) (X : XPost)
-    (hPush : Γ.Has "kissat_push_heap" pushHeapSpec)
-    (p0 target_lvl q0 : BitVec 64) (h : FullHdr)
+private theorem bt_unfocus_a1 {H A1 A2 A3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A1 ⋆ ((A2 ⋆ A3) ⋆ (H ⋆ R))) m) : (H ⋆ ((A1 ⋆ (A2 ⋆ A3)) ⋆ R)) m :=
+  sep_rot2 (sep_assoc_l h)
+
+private theorem bt_focus_a2 {H A1 A2 A3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ ((A1 ⋆ (A2 ⋆ A3)) ⋆ R)) m) : (A2 ⋆ (A1 ⋆ (A3 ⋆ (H ⋆ R)))) m :=
+  sep_rot2 (sep_mono_r (fun _ => sep_assoc_r) (sep_assoc_r (sep_rot2 h)))
+
+private theorem bt_unfocus_a2 {H A1 A2 A3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A2 ⋆ (A1 ⋆ (A3 ⋆ (H ⋆ R)))) m) : (H ⋆ ((A1 ⋆ (A2 ⋆ A3)) ⋆ R)) m :=
+  sep_rot2 (sep_assoc_l (sep_mono_r (fun _ => sep_assoc_l) (sep_rot2 h)))
+
+private theorem bt_focus_a3 {H A1 A2 A3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ ((A1 ⋆ (A2 ⋆ A3)) ⋆ R)) m) : (A3 ⋆ (A1 ⋆ (A2 ⋆ (H ⋆ R)))) m :=
+  sep_rot3 (sep_mono_r (fun _ => sep_assoc_r) (sep_assoc_r (sep_rot2 h)))
+
+private theorem bt_unfocus_a3 {H A1 A2 A3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A3 ⋆ (A1 ⋆ (A2 ⋆ (H ⋆ R)))) m) : (H ⋆ ((A1 ⋆ (A2 ⋆ A3)) ⋆ R)) m :=
+  sep_rot2 (sep_assoc_l (sep_mono_r (fun _ => sep_assoc_l) (sep_unrot3 h)))
+
+private theorem bt_focus_b1 {H A B1 B2 B3 C : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ (A ⋆ ((B1 ⋆ (B2 ⋆ B3)) ⋆ C))) m) : (B1 ⋆ ((B2 ⋆ B3) ⋆ (H ⋆ (A ⋆ C)))) m :=
+  sep_assoc_r (sep_rot3 h)
+
+private theorem bt_unfocus_b1 {H A B1 B2 B3 C : Mem 64 → Prop} {m : Mem 64}
+    (h : (B1 ⋆ ((B2 ⋆ B3) ⋆ (H ⋆ (A ⋆ C)))) m) : (H ⋆ (A ⋆ ((B1 ⋆ (B2 ⋆ B3)) ⋆ C))) m :=
+  sep_unrot3 (sep_assoc_l h)
+
+private theorem bt_focus_b2 {H A B1 B2 B3 C : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ (A ⋆ ((B1 ⋆ (B2 ⋆ B3)) ⋆ C))) m) : (B2 ⋆ (B1 ⋆ (B3 ⋆ (H ⋆ (A ⋆ C))))) m :=
+  sep_rot2 (sep_mono_r (fun _ => sep_assoc_r) (sep_assoc_r (sep_rot3 h)))
+
+private theorem bt_unfocus_b2 {H A B1 B2 B3 C : Mem 64 → Prop} {m : Mem 64}
+    (h : (B2 ⋆ (B1 ⋆ (B3 ⋆ (H ⋆ (A ⋆ C))))) m) : (H ⋆ (A ⋆ ((B1 ⋆ (B2 ⋆ B3)) ⋆ C))) m :=
+  sep_unrot3 (sep_assoc_l (sep_mono_r (fun _ => sep_assoc_l) (sep_rot2 h)))
+
+private theorem bt_focus_b3 {H A B1 B2 B3 C : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ (A ⋆ ((B1 ⋆ (B2 ⋆ B3)) ⋆ C))) m) : (B3 ⋆ (B1 ⋆ (B2 ⋆ (H ⋆ (A ⋆ C))))) m :=
+  sep_rot3 (sep_mono_r (fun _ => sep_assoc_r) (sep_assoc_r (sep_rot3 h)))
+
+private theorem bt_focus_c1 {H A B C1 C2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ (A ⋆ (B ⋆ (C1 ⋆ C2)))) m) : (C1 ⋆ (H ⋆ (A ⋆ (B ⋆ C2)))) m :=
+  sep_rot2 (sep_mono_r (fun _ => sep_rot3) h)
+
+private theorem bt_focus_c2 {H A B C1 C2 C3 : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ (A ⋆ (B ⋆ (C1 ⋆ (C2 ⋆ C3))))) m) : (C2 ⋆ (H ⋆ (A ⋆ (B ⋆ (C1 ⋆ C3))))) m :=
+  sep_rot2 (sep_mono_r (fun _ => sep_rot3) (sep_mono_r (fun _ => sep_mono_r (fun _ =>
+    sep_mono_r (fun _ => sep_rot2))) h))
+
+section HeadKit
+variable {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
+
+private theorem bt_ld_hdr {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → Prop} {off : Nat}
+    {val : BitVec 64} {k : Val i64 → Expr Val Cont []} (hoff : off + 8 ≤ 1152)
+    (hslice : (h.toBytes.drop off).take 8 = Int.toBytes 8 val.toInt) (hm : (Eq (h.At hp) ⋆ R) m)
+    (hk : wp Γ Q X (k val) m) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (.var hp, .imm (BitVec.ofNat 64 off), ())) fun p =>
+      .load i64 (.var p.fst) k) m :=
+  head_wp_add rfl rfl (by
+    have hbl := FullHdr.toBytes_length h
+    have hsp := bytes_slice hp h.toBytes off 8 (hbl.symm ▸ hoff) (hbl.symm ▸ (by decide))
+    rw [hslice] at hsp; have hm1 : (bytes hp h.toBytes ⋆ R) m := hm
+    rw [hsp, sep_assoc] at hm1; exact wp_load_cell64 hm1 hk)
+
+private theorem bt_st_hdr {h h' : FullHdr} {hp : BitVec 64} {R : Mem 64 → Prop} {off : Nat}
+    {v0 : BitVec 64} {v : Arg Val i64} {k : Expr Val Cont []} (hoff : off + 8 ≤ 1152)
+    (hslice : (h.toBytes.drop off).take 8 = Int.toBytes 8 v0.toInt)
+    (hupd : h.toBytes.take off ++ Int.toBytes 8 v.val.toInt ++ h.toBytes.drop (off + 8) =
+      h'.toBytes) (hm : (Eq (h.At hp) ⋆ R) m)
+    (hk : ∀ m', (Eq (h'.At hp) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (.var hp, .imm (BitVec.ofNat 64 off), ())) fun p =>
+      .store (t := i64) v (.var p.fst) k) m := by
+  refine head_wp_add rfl rfl ?_
+  have hlen := (FullHdr.toBytes_length h).symm ▸ hoff
+  have hfit : h.toBytes.length ≤ 2 ^ 64 := (FullHdr.toBytes_length h).symm ▸ (by decide)
+  have hsp := bytes_slice hp h.toBytes off 8 hlen hfit; rw [hslice] at hsp
+  have hm1 : (bytes hp h.toBytes ⋆ R) m := hm; rw [hsp, sep_assoc] at hm1
+  refine wp_store_cell64 hm1 fun m' hm' => hk m' ?_
+  show (bytes hp h'.toBytes ⋆ R) m'
+  rw [← hupd, bytes_slice_replace hp h.toBytes (Int.toBytes 8 v.val.toInt) off 8 hlen
+    (Int.toBytes_length _ _) hfit, sep_assoc]; exact hm'
+
+private theorem bt_ld_ar32_u64 {R : Mem 64 → Prop} {base idx : BitVec 64} {xs : List (BitVec 32)}
+    {n : Nat} {k : BitVec 32 → Expr Val Cont []} (hn : idx.toNat = n) (hlt : n < xs.length)
+    (hm : (array (t := i32) base xs ⋆ R) m) (hk : wp Γ Q X (k (xs[n]'hlt)) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.var idx, .imm 4#64, ())) fun o =>
+      .let_ (Op.mk (.add i64) (.var base, .var o.fst, ())) fun p => .load i32 (.var p.fst) k) m :=
+  head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    wp_load_array (t := i32) (by decide) (bt_addr32_u64 base idx hn) hlt hm hk
+
+private theorem bt_st_ar32_u64 {R : Mem 64 → Prop} {base idx : BitVec 64} {xs : List (BitVec 32)}
+    {n : Nat} {v : Arg Val i32} {val : BitVec 32} {k : Expr Val Cont []} (hn : idx.toNat = n)
+    (hv : v.val = val) (hlt : n < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
+    (hk : ∀ m', (array (t := i32) base (xs.set n val) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.var idx, .imm 4#64, ())) fun o =>
+      .let_ (Op.mk (.add i64) (.var base, .var o.fst, ())) fun p =>
+      .store (t := i32) v (.var p.fst) k) m :=
+  head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    wp_store_array (t := i32) (by decide) (bt_addr32_u64 base idx hn) hlt hm
+      (fun m' hm' => hk m' (hv ▸ hm'))
+
+private theorem bt_ld_ar32_u32 {R : Mem 64 → Prop} {base : BitVec 64} {idx : BitVec 32}
+    {xs : List (BitVec 32)} {n : Nat} {k : BitVec 32 → Expr Val Cont []} (hn : idx.toNat = n)
+    (hlt : n < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
+    (hk : wp Γ Q X (k (xs[n]'hlt)) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var idx, ())) fun z =>
+      .let_ (Op.mk (.mul i64) (.var z.fst, .imm 4#64, ())) fun o =>
+      .let_ (Op.mk (.add i64) (.var base, .var o.fst, ())) fun p => .load i32 (.var p.fst) k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    wp_load_array (t := i32) (by decide) (bt_addr32_u32 base idx hn) hlt hm hk
+
+private theorem bt_st_ar32_u32 {R : Mem 64 → Prop} {base : BitVec 64} {idx : BitVec 32}
+    {xs : List (BitVec 32)} {n : Nat} {v : Arg Val i32} {val : BitVec 32} {k : Expr Val Cont []}
+    (hn : idx.toNat = n) (hv : v.val = val) (hlt : n < xs.length)
+    (hm : (array (t := i32) base xs ⋆ R) m)
+    (hk : ∀ m', (array (t := i32) base (xs.set n val) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var idx, ())) fun z =>
+      .let_ (Op.mk (.mul i64) (.var z.fst, .imm 4#64, ())) fun o =>
+      .let_ (Op.mk (.add i64) (.var base, .var o.fst, ())) fun p =>
+      .store (t := i32) v (.var p.fst) k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    wp_store_array (t := i32) (by decide) (bt_addr32_u32 base idx hn) hlt hm
+      (fun m' hm' => hk m' (hv ▸ hm'))
+
+private theorem bt_st_ar8_u32_0 {R : Mem 64 → Prop} {base : BitVec 64} {idx : BitVec 32}
+    {xs : List (BitVec 8)} {k : Expr Val Cont []} (hlt : idx.toNat < xs.length)
+    (hm : (array (t := i8) base xs ⋆ R) m)
+    (hk : ∀ m', (array (t := i8) base (xs.set idx.toNat 0#8) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var idx, ())) fun z =>
+      .let_ (Op.mk (.add i64) (.var base, .var z.fst, ())) fun p =>
+      .let_ (Op.mk (.trunc 32 8) (.imm 0#32, ())) fun zero =>
+      .store (t := i8) (.var zero.fst) (.var p.fst) k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_add rfl rfl <| head_wp_trunc_lit (by decide) rfl <|
+    wp_store_array (t := i8) (by decide) (bt_addr8_u32 base idx) hlt hm hk
+
+private theorem bt_jnz_ult {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
+    {e₁ e₂ : Expr Val Cont []} (ha : a.val = va) (hb : b.val = vb)
+    (hT : va.toNat < vb.toNat → wp Γ Q X e₁ m) (hF : vb.toNat ≤ va.toNat → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ult (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.fst) e₁ e₂) m :=
+  head_wp_cmp_ult ha hb <| head_wp_jnz rfl
+    (fun ht => hT (of_decide_eq_true ht)) (fun hf => hF (Nat.le_of_not_lt (of_decide_eq_false hf)))
+
+private theorem bt_jnz_ule {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
+    {e₁ e₂ : Expr Val Cont []} (ha : a.val = va) (hb : b.val = vb)
+    (hT : va.toNat ≤ vb.toNat → wp Γ Q X e₁ m) (hF : vb.toNat < va.toNat → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ule (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.fst) e₁ e₂) m :=
+  head_wp_cmp_ule ha hb <| head_wp_jnz rfl
+    (fun ht => hT (of_decide_eq_true ht)) (fun hf => hF (Nat.lt_of_not_le (of_decide_eq_false hf)))
+
+private theorem bt_jnz_ugt {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
+    {e₁ e₂ : Expr Val Cont []} (ha : a.val = va) (hb : b.val = vb)
+    (hT : vb.toNat < va.toNat → wp Γ Q X e₁ m) (hF : va.toNat ≤ vb.toNat → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ugt (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.fst) e₁ e₂) m :=
+  head_wp_cmp_ugt ha hb <| head_wp_jnz rfl
+    (fun ht => hT (of_decide_eq_true ht)) (fun hf => hF (Nat.le_of_not_lt (of_decide_eq_false hf)))
+
+private theorem bt_jnz_ne {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
+    {e₁ e₂ : Expr Val Cont []} (ha : a.val = va) (hb : b.val = vb)
+    (hT : va ≠ vb → wp Γ Q X e₁ m) (hF : va = vb → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ne (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.fst) e₁ e₂) m :=
+  head_wp_cmp_ne ha hb <| head_wp_jnz rfl
+    (fun ht => hT (bne_iff_ne.mp ht)) (fun hf => hF (bne_eq_false_iff_eq.mp hf))
+
+/-! ## 1. Batched Header-Load, Prologue, Post-Loop & Shared Loop-Body Combinators -/
+
+private theorem bt_prologue_wp {p0 target_lvl : BitVec 64} {h : FullHdr}
+    {vals : List (BitVec 8)} {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)}
+    {sc : List (BitVec 64)} {R : Mem 64 → Prop}
+    {qBodies : BitVec 64 → Tup Cont [[i64]] → Blocks Val Cont [] [[i64]]}
+    (htl : target_lvl.toNat < h.cur_level.toNat → target_lvl.toNat + 1 < ftrl.length)
+    (hm : BtMem p0 h h vals fl lvl rsns trl tpos qs ftrl hp ps sc R m)
+    (hRet : h.cur_level.toNat ≤ target_lvl.toNat → Q () m)
+    (hBody : target_lvl.toNat < h.cur_level.toNat → ∀ (Jq : Cont [i64]) (q0 : BitVec 64),
+      q0.toNat = min (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat h.trail_end.toNat →
+      wp Γ Q X (Blocks.get (qBodies h.trail_end (Jq, ())) .here (q0, ())) m) :
+    wp Γ Q X
+      (.let_ (Op.mk (.add i64) (.var p0, .imm 160#64, ())) fun p1 =>
+       .load i64 (.var p1.fst) fun cl =>
+       .let_ (Op.mk (.cmp .ule i64 .bool rfl) (.var cl, .var target_lvl, ())) fun c1 =>
+       .jnz (.var c1.fst) (.ret ())
+         (.let_ (Op.mk (.add i64) (.var p0, .imm 832#64, ())) fun p2 =>
+          .load i64 (.var p2.fst) fun pFtrl =>
+          .let_ (Op.mk (.add i64) (.var p0, .imm 144#64, ())) fun p3 =>
+          .load i64 (.var p3.fst) fun tend =>
+          .let_ (Op.mk (.add i64) (.var target_lvl, .imm 1#64, ())) fun p4 =>
+          .let_ (Op.mk (.mul i64) (.var p4.fst, .imm 4#64, ())) fun p5 =>
+          .let_ (Op.mk (.add i64) (.var pFtrl, .var p5.fst, ())) fun p6 =>
+          .load i32 (.var p6.fst) fun f0 =>
+          .let_ (Op.mk (.zext 32 64) (.var f0, ())) fun qraw =>
+          .group (sig := [[i64]]) (qBodies tend) fun Js =>
+            .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var qraw.fst, .var tend, ())) fun c2 =>
+            .jnz (.var c2.fst) (.jump Js.fst (.var tend, ()))
+              (.jump Js.fst (.var qraw.fst, ())))) m := by
+  refine bt_ld_hdr (by decide) (FullHdr.slice_cur_level h) hm <|
+    bt_jnz_ule (va := h.cur_level) (vb := target_lvl) rfl rfl
+      (fun hle => head_wp_ret rfl (hRet hle)) (fun hlt_cl => ?_)
+  have hftrl_len : target_lvl.toNat + 1 < ftrl.length := htl hlt_cl
+  have htl1 : (target_lvl + 1#64).toNat = target_lvl.toNat + 1 :=
+    Common.bv64_add1_toNat_lt hlt_cl
+  refine bt_ld_hdr (by decide) (FullHdr.slice_frame_trail h) hm <|
+    bt_ld_hdr (by decide) (FullHdr.slice_trail_end h) hm <| head_wp_add rfl rfl <|
+    bt_ld_ar32_u64 htl1 hftrl_len (bt_focus_c2 hm) <| head_wp_zext rfl (by decide) ?_
+  let qraw := (ftrl[target_lvl.toNat + 1]'hftrl_len).setWidth 64
+  have hqraw_nat : qraw.toNat = (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat := by
+    rw [Common.bv32_setWidth64_toNat, list_getD_eq_getElem hftrl_len]
+  exact wp_join_state1 (α := BitVec 64) id
+    (fun q0 mq => m = mq ∧
+      q0.toNat = min (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat h.trail_end.toNat)
+    (fun Jq q0 _ ⟨heq, hq0_nat⟩ => heq ▸ hBody hlt_cl Jq q0 hq0_nat)
+    (fun _ hJq => bt_jnz_ugt rfl rfl
+      (fun hgt => head_wp_jump rfl rfl <| hJq h.trail_end m
+        ⟨rfl, (Nat.min_eq_right (Nat.le_of_lt (hqraw_nat ▸ hgt))).symm⟩)
+      (fun hle => head_wp_jump rfl rfl <| hJq qraw m
+        ⟨rfl, hqraw_nat.trans (Nat.min_eq_left (hqraw_nat ▸ hle)).symm⟩))
+
+private theorem bt_ld_stable_hdrs {p0 : BitVec 64} {h : FullHdr} {R : Mem 64 → Prop}
+    {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      Expr Val Cont []} (hm : (Eq (h.At p0) ⋆ R) m)
+    (hk : wp Γ Q X (k h.values h.level h.reason h.trail h.trail_pos h.flags h.cur_vars) m) :
+    wp Γ Q X
+    (.let_ (Op.mk (.add i64) (.var p0, .imm 64#64, ())) fun p1 => .load i64 (.var p1.fst) fun x1 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 80#64, ())) fun p2 => .load i64 (.var p2.fst) fun x2 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 88#64, ())) fun p3 => .load i64 (.var p3.fst) fun x3 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 96#64, ())) fun p4 => .load i64 (.var p4.fst) fun x4 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 360#64, ())) fun p5 => .load i64 (.var p5.fst) fun x5 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 800#64, ())) fun p6 => .load i64 (.var p6.fst) fun x6 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 776#64, ())) fun p7 => .load i64 (.var p7.fst) fun x7 =>
+     k x1 x2 x3 x4 x5 x6 x7) m :=
+  bt_ld_hdr (by decide) (FullHdr.slice_values h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_level h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_reason h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_trail h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_trail_pos h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_flags h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_cur_vars h) hm hk
+
+private theorem bt_ld_focused_hdrs {p0 : BitVec 64} {h : FullHdr} {R : Mem 64 → Prop}
+    {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont []} (hm : (Eq (h.At p0) ⋆ R) m)
+    (hk : wp Γ Q X (k h.values h.level h.reason h.trail h.trail_pos h.q_stamp h.flags h.cur_vars
+      h.q_search_stamp h.q_search_idx) m) :
+    wp Γ Q X
+    (.let_ (Op.mk (.add i64) (.var p0, .imm 64#64, ())) fun p1 => .load i64 (.var p1.fst) fun x1 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 80#64, ())) fun p2 => .load i64 (.var p2.fst) fun x2 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 88#64, ())) fun p3 => .load i64 (.var p3.fst) fun x3 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 96#64, ())) fun p4 => .load i64 (.var p4.fst) fun x4 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 360#64, ())) fun p5 => .load i64 (.var p5.fst) fun x5 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 384#64, ())) fun p6 => .load i64 (.var p6.fst) fun x6 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 800#64, ())) fun p7 => .load i64 (.var p7.fst) fun x7 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 776#64, ())) fun p8 => .load i64 (.var p8.fst) fun x8 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 632#64, ())) fun p9 => .load i64 (.var p9.fst) fun x9 =>
+     .let_ (Op.mk (.add i64) (.var p0, .imm 624#64, ())) fun pA => .load i64 (.var pA.fst) fun xA =>
+     k x1 x2 x3 x4 x5 x6 x7 x8 x9 xA) m :=
+  bt_ld_hdr (by decide) (FullHdr.slice_values h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_level h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_reason h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_trail h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_trail_pos h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_q_stamp h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_flags h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_cur_vars h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_q_search_stamp h) hm <|
+  bt_ld_hdr (by decide) (FullHdr.slice_q_search_idx h) hm hk
+
+private theorem bt_ld_lit_v_wp {R : Mem 64 → Prop} {base p : BitVec 64} {trl : List (BitVec 32)}
+    {k : BitVec 32 → Tup Val [i32] → Expr Val Cont []} (hp : p.toNat < trl.length)
+    (hm : (array (t := i32) base trl ⋆ R) m)
+    (hk : wp Γ Q X (k (trl[p.toNat]'hp) ((trl[p.toNat]'hp) >>> (1 : Nat), ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.var p, .imm 4#64, ())) fun o =>
+      .let_ (Op.mk (.add i64) (.var base, .var o.fst, ())) fun a =>
+      .load i32 (.var a.fst) fun lit =>
+      .let_ (Op.mk (.lshr i32) (.var lit, .imm 1#32, ())) fun v => k lit v) m :=
+  bt_ld_ar32_u64 rfl hp hm <| head_wp_lshr_imm (c := 1) rfl (by decide) hk
+
+private theorem bt_clamp_prop_wp {p0 x : BitVec 64} {h : FullHdr} {R : Mem 64 → Prop}
+    {bodies : Tup Cont [[]] → Blocks Val Cont [] [[]]} (hm : (Eq (h.At p0) ⋆ R) m)
+    (hk : ∀ (J : Cont []) (prop' : BitVec 64) (m' : Mem 64), prop'.toNat ≤ x.toNat →
+      (Eq ((h.set_propagated prop').At p0) ⋆ R) m' →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m') :
+    wp Γ Q X (.group (sig := [[]]) bodies fun Js =>
+      .let_ (Op.mk (.add i64) (.var p0, .imm 152#64, ())) fun p1 =>
+      .load i64 (.var p1.fst) fun ld =>
+      .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var ld, .var x, ())) fun c =>
+      .jnz (.var c.fst)
+        (.let_ (Op.mk (.add i64) (.var p0, .imm 152#64, ())) fun p2 =>
+         .store (t := i64) (.var x) (.var p2.fst) (.jump Js.fst ()))
+        (.jump Js.fst ())) m :=
+  wp_join0 (fun m' => ∃ prop' : BitVec 64, prop'.toNat ≤ x.toNat ∧
+      (Eq ((h.set_propagated prop').At p0) ⋆ R) m')
+    (fun J m' ⟨prop', hle, hm'⟩ => hk J prop' m' hle hm')
+    (fun _ hJ =>
+      bt_ld_hdr (by decide) (FullHdr.slice_propagated h) hm <|
+      bt_jnz_ugt rfl rfl
+        (fun _ => bt_st_hdr (by decide) (FullHdr.slice_propagated h)
+          (FullHdr.set_propagated_toBytes h x) hm fun m' hm' =>
+          head_wp_jump rfl rfl (hJ m' ⟨x, Nat.le_refl _, hm'⟩))
+        (fun hle => head_wp_jump rfl rfl (hJ m ⟨h.propagated, hle,
+          (bt_hdr_self_prop h).symm ▸ hm⟩)))
+
+private theorem bt_post_wp {p0 q0 q target_lvl uadd hl qsi qss : BitVec 64} {h : FullHdr}
+    {R : Mem 64 → Prop}
+    (hm : (Eq ((((h.set_heap_len hl).set_q_search_idx qsi).set_q_search_stamp qss).At p0) ⋆ R) m)
+    (hPost : ∀ (prop' : BitVec 64) (m' : Mem 64), prop'.toNat ≤ q.toNat →
+      (Eq ((backtrackRawHdrSet h hl (h.unassigned + uadd) qsi qss q prop' target_lvl).At p0) ⋆ R)
+        m' → Q () m') :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (.var p0, .imm 792#64, ())) fun p1 =>
+      .load i64 (.var p1.fst) fun ld =>
+      .let_ (Op.mk (.add i64) (.var ld, .var uadd, ())) fun p2 =>
+      .let_ (Op.mk (.add i64) (.var p0, .imm 792#64, ())) fun p3 =>
+      .store (t := i64) (.var p2.fst) (.var p3.fst)
+        (.let_ (Op.mk (.add i64) (.var p0, .imm 144#64, ())) fun p4 =>
+         .store (t := i64) (.var q) (.var p4.fst)
+           (.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+             .group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+               .let_ (Op.mk (.add i64) (.var p0, .imm 160#64, ())) fun p5 =>
+               .store (t := i64) (.var target_lvl) (.var p5.fst) (.ret ())) Blocks.nil)
+               fun Js2 =>
+               .let_ (Op.mk (.add i64) (.var p0, .imm 152#64, ())) fun p6 =>
+               .load i64 (.var p6.fst) fun ld2 =>
+               .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var ld2, .var q, ())) fun c2 =>
+               .jnz (.var c2.fst)
+                 (.let_ (Op.mk (.add i64) (.var p0, .imm 152#64, ())) fun p7 =>
+                  .store (t := i64) (.var q) (.var p7.fst) (.jump Js2.fst ()))
+                 (.jump Js2.fst ())) Blocks.nil)
+             fun Js1 =>
+             .let_ (Op.mk (.add i64) (.var p0, .imm 152#64, ())) fun p8 =>
+             .load i64 (.var p8.fst) fun ld1 =>
+             .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var ld1, .var q0, ())) fun c1 =>
+             .jnz (.var c1.fst)
+               (.let_ (Op.mk (.add i64) (.var p0, .imm 152#64, ())) fun p9 =>
+                .store (t := i64) (.var q0) (.var p9.fst) (.jump Js1.fst ()))
+               (.jump Js1.fst ())))) m := by
+  let h0 := ((h.set_heap_len hl).set_q_search_idx qsi).set_q_search_stamp qss
+  refine bt_ld_hdr (by decide) (FullHdr.slice_unassigned h0) hm <| head_wp_add rfl rfl <|
+    bt_st_hdr (by decide) (FullHdr.slice_unassigned h0)
+      (FullHdr.set_unassigned_toBytes h0 (h0.unassigned + uadd)) hm fun m1 hm1 =>
+    bt_st_hdr (by decide) (FullHdr.slice_trail_end (h0.set_unassigned (h0.unassigned + uadd)))
+      (FullHdr.set_trail_end_toBytes _ q) hm1 fun m2 hm2 =>
+    bt_clamp_prop_wp hm2 fun _ prop1 m3 _ hm3 =>
+    bt_clamp_prop_wp hm3 fun _ prop2 m4 hle2 hm4 =>
+    bt_st_hdr (by decide) (FullHdr.slice_cur_level _) (FullHdr.set_cur_level_toBytes _ target_lvl)
+      hm4 fun m5 hm5 => head_wp_ret rfl (hPost prop2 m5 hle2 (by
+        rw [bt_hdr_prop_idem, bt_hdr_post_eq] at hm5; exact hm5))
+
+private theorem bt_keep_branch_wp {p0 target_lvl q : BitVec 64} {h1 h : FullHdr}
+    {lit : BitVec 32} {vals : List (BitVec 8)}
+    {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
+    {R : Mem 64 → Prop} {kKeep : Tup Val [i64] → Expr Val Cont []} {eElse : Expr Val Cont []}
+    (hlvl : h.cur_vars.toNat ≤ lvl.length) (htpos : h.cur_vars.toNat ≤ tpos.length)
+    (hq_trl : q.toNat < trl.length)
+    (hm : BtMem p0 h1 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R m)
+    (hKeep : lit.toNat / 2 < h.cur_vars.toNat →
+      (lvl[lit.toNat / 2]?.getD 0#32).toNat ≤ target_lvl.toNat →
+      ∀ m', BtMem p0 h1 h vals fl lvl rsns (trl.set q.toNat lit)
+          (tpos.set (lit.toNat / 2) (q.setWidth 32)) qs ftrl hp ps sc R m' →
+        wp Γ Q X (kKeep (q + 1#64, ())) m')
+    (hElse : (lit.toNat / 2 < h.cur_vars.toNat →
+        target_lvl.toNat < (lvl[lit.toNat / 2]?.getD 0#32).toNat) →
+      wp Γ Q X eElse m) :
+    let v := lit >>> (1 : Nat)
+    wp Γ Q X
+      (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p1 =>
+       .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var p1.fst, .var h.cur_vars, ())) fun p2 =>
+       .jnz (.var p2.fst)
+         (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p3 =>
+          .let_ (Op.mk (.mul i64) (.var p3.fst, .imm 4#64, ())) fun p4 =>
+          .let_ (Op.mk (.add i64) (.var h.level, .var p4.fst, ())) fun p5 =>
+          .load i32 (.var p5.fst) fun ld =>
+          .let_ (Op.mk (.zext 32 64) (.var ld, ())) fun p6 =>
+          .let_ (Op.mk (.cmp .ule i64 .bool rfl) (.var p6.fst, .var target_lvl, ())) fun p7 =>
+          .jnz (.var p7.fst)
+            (.let_ (Op.mk (.mul i64) (.var q, .imm 4#64, ())) fun p8 =>
+             .let_ (Op.mk (.add i64) (.var h.trail, .var p8.fst, ())) fun p9 =>
+             .store (t := i32) (.var lit) (.var p9.fst)
+               (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p10 =>
+                .let_ (Op.mk (.mul i64) (.var p10.fst, .imm 4#64, ())) fun p11 =>
+                .let_ (Op.mk (.add i64) (.var h.trail_pos, .var p11.fst, ())) fun p12 =>
+                .let_ (Op.mk (.trunc 64 32) (.var q, ())) fun p13 =>
+                .store (t := i32) (.var p13.fst) (.var p12.fst)
+                  (.let_ (Op.mk (.add i64) (.var q, .imm 1#64, ())) kKeep)))
+            eElse)
+         eElse) m := by
+  intro v
+  have hv_nat : v.toNat = lit.toNat / 2 := Common.bv32_shr1_toNat lit
+  have hv_z : (v.setWidth 64).toNat = lit.toNat / 2 :=
+    (Common.bv32_setWidth64_toNat v).trans hv_nat
+  refine head_wp_zext rfl (by decide) <| bt_jnz_ult rfl rfl (fun hv_raw => ?_)
+    (fun hge => hElse fun hlt => absurd hlt (Nat.not_lt.mpr (hv_z ▸ hge)))
+  have hv_lt : lit.toNat / 2 < h.cur_vars.toNat := hv_z ▸ hv_raw
+  have hv_lvl : lit.toNat / 2 < lvl.length := Nat.lt_of_lt_of_le hv_lt hlvl
+  have hv_tpos : lit.toNat / 2 < tpos.length := Nat.lt_of_lt_of_le hv_lt htpos
+  refine bt_ld_ar32_u32 hv_nat hv_lvl (bt_focus_a2 hm) <| head_wp_zext rfl (by decide) <|
+    bt_jnz_ule rfl rfl (fun hle_raw => ?_) (fun hgt_raw => hElse fun _ => by
+      rw [list_getD_eq_getElem hv_lvl]; exact Common.bv32_setWidth64_toNat _ ▸ hgt_raw)
+  have hle : (lvl[lit.toNat / 2]?.getD 0#32).toNat ≤ target_lvl.toNat := by
+    rw [list_getD_eq_getElem hv_lvl]; exact Common.bv32_setWidth64_toNat _ ▸ hle_raw
+  refine bt_st_ar32_u64 rfl rfl hq_trl (bt_focus_a1 hm) fun m1 hm1 =>
+    head_wp_zext rfl (by decide) <| head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    head_wp_trunc rfl (by decide) <|
+    wp_store_array (t := i32) (by decide) (bt_addr32_u32 h.trail_pos v hv_nat) hv_tpos
+      (bt_focus_a3 (bt_unfocus_a1 hm1)) fun m2 hm2 =>
+    head_wp_add rfl rfl <| hKeep hv_lt hle m2 (bt_unfocus_a3 hm2)
+
+private theorem bt_unassign_branch_wp {p0 uadd : BitVec 64} {h1 h : FullHdr} {lit : BitVec 32}
+    {vals : List (BitVec 8)} {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)}
+    {sc : List (BitVec 64)} {R : Mem 64 → Prop}
+    {flBodies : Tup Cont [[i64]] → Blocks Val Cont [] [[i64]]} {eOob : Expr Val Cont []}
+    (hvals : 2 * h.cur_vars.toNat ≤ vals.length) (hlvl : h.cur_vars.toNat ≤ lvl.length)
+    (hrsns : h.cur_vars.toNat ≤ rsns.length) (hfl : h.cur_vars.toNat ≤ fl.length)
+    (hm : BtMem p0 h1 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R m)
+    (hUnass : lit.toNat / 2 < h.cur_vars.toNat →
+      ∀ (Jfl : Cont [i64]) (uadd' : BitVec 64) (m' : Mem 64),
+        BtMem p0 h1 h ((vals.set lit.toNat 0#8).set (lit.toNat ^^^ 1) 0#8) fl
+          (lvl.set (lit.toNat / 2) 0#32) (rsns.set (lit.toNat / 2) 0xFFFFFFFF#32)
+          trl tpos qs ftrl hp ps sc R m' →
+        wp Γ Q X (Blocks.get (flBodies (Jfl, ())) .here (uadd', ())) m')
+    (hOob : h.cur_vars.toNat ≤ lit.toNat / 2 → wp Γ Q X eOob m) :
+    let v := lit >>> (1 : Nat)
+    wp Γ Q X
+      (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p1 =>
+       .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var p1.fst, .var h.cur_vars, ())) fun p2 =>
+       .jnz (.var p2.fst)
+         (.let_ (Op.mk (.zext 32 64) (.var lit, ())) fun p3 =>
+          .let_ (Op.mk (.add i64) (.var h.values, .var p3.fst, ())) fun p4 =>
+          .let_ (Op.mk (.trunc 32 8) (.imm 0#32, ())) fun p5 =>
+          .store (t := i8) (.var p5.fst) (.var p4.fst)
+            (.let_ (Op.mk (.xor i32) (.var lit, .imm 1#32, ())) fun p6 =>
+             .let_ (Op.mk (.zext 32 64) (.var p6.fst, ())) fun p7 =>
+             .let_ (Op.mk (.add i64) (.var h.values, .var p7.fst, ())) fun p8 =>
+             .let_ (Op.mk (.trunc 32 8) (.imm 0#32, ())) fun p9 =>
+             .store (t := i8) (.var p9.fst) (.var p8.fst)
+               (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p10 =>
+                .let_ (Op.mk (.mul i64) (.var p10.fst, .imm 4#64, ())) fun p11 =>
+                .let_ (Op.mk (.add i64) (.var h.level, .var p11.fst, ())) fun p12 =>
+                .store (t := i32) (.imm 0#32) (.var p12.fst)
+                  (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p13 =>
+                   .let_ (Op.mk (.mul i64) (.var p13.fst, .imm 4#64, ())) fun p14 =>
+                   .let_ (Op.mk (.add i64) (.var h.reason, .var p14.fst, ())) fun p15 =>
+                   .store (t := i32) (.imm 4294967295#32) (.var p15.fst)
+                     (.group (sig := [[i64]]) flBodies fun Js_fl =>
+                      .let_ (Op.mk (.zext 32 64) (.var v, ())) fun p16 =>
+                      .let_ (Op.mk (.mul i64) (.var p16.fst, .imm 4#64, ())) fun p17 =>
+                      .let_ (Op.mk (.add i64) (.var h.flags, .var p17.fst, ())) fun p18 =>
+                      .load i32 (.var p18.fst) fun ld =>
+                      .let_ (Op.mk (.and i32) (.var ld, .imm 1#32, ())) fun p19 =>
+                      .let_ (Op.mk (.cmp .ne i32 .bool rfl) (.var p19.fst, .imm 0#32, ()))
+                        fun p20 =>
+                      .jnz (.var p20.fst)
+                        (.let_ (Op.mk (.add i64) (.var uadd, .imm 1#64, ())) fun p21 =>
+                         .jump Js_fl.fst (.var p21.fst, ()))
+                        (.jump Js_fl.fst (.var uadd, ())))))))
+         eOob) m := by
+  intro v
+  have hv_nat : v.toNat = lit.toNat / 2 := Common.bv32_shr1_toNat lit
+  have hv_z : (v.setWidth 64).toNat = lit.toNat / 2 :=
+    (Common.bv32_setWidth64_toNat v).trans hv_nat
+  refine head_wp_zext rfl (by decide) <| bt_jnz_ult rfl rfl (fun hv_raw => ?_)
+    (fun hge => hOob (hv_z ▸ hge))
+  have hv_lt : lit.toNat / 2 < h.cur_vars.toNat := hv_z ▸ hv_raw
+  have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := bt_lt_two_mul_of_div2 hv_lt
+  have hlit_v : lit.toNat < vals.length := Nat.lt_of_lt_of_le hlit_lt hvals
+  have hxor_v : (lit ^^^ 1#32).toNat < (vals.set lit.toNat 0#8).length := by
+    rw [List.length_set, Common.bv32_xor1_toNat]
+    exact Nat.lt_of_lt_of_le (Common.nat_xor1_lt hlit_lt) hvals
+  have hv_lvl : lit.toNat / 2 < lvl.length := Nat.lt_of_lt_of_le hv_lt hlvl
+  have hv_rsns : lit.toNat / 2 < rsns.length := Nat.lt_of_lt_of_le hv_lt hrsns
+  have hv_fl : lit.toNat / 2 < fl.length := Nat.lt_of_lt_of_le hv_lt hfl
+  refine bt_st_ar8_u32_0 hlit_v (bt_focus_b1 hm) fun m1 hm1 =>
+    head_wp_xor (va := lit) (vb := 1#32) rfl rfl <| bt_st_ar8_u32_0 hxor_v hm1 fun m2 hm2 =>
+    bt_st_ar32_u32 hv_nat rfl hv_lvl (bt_focus_a2 (bt_unfocus_b1 hm2)) fun m3 hm3 =>
+    bt_st_ar32_u32 hv_nat rfl hv_rsns (bt_focus_b2 (bt_unfocus_a2 hm3)) fun m4 hm4 => ?_
+  have hm4' : BtMem p0 h1 h ((vals.set lit.toNat 0#8).set (lit.toNat ^^^ 1) 0#8) fl
+      (lvl.set (lit.toNat / 2) 0#32) (rsns.set (lit.toNat / 2) 0xFFFFFFFF#32)
+      trl tpos qs ftrl hp ps sc R m4 := by
+    have h4 := bt_unfocus_b2 hm4
+    rwa [Common.bv32_xor1_toNat] at h4
+  exact wp_join_state1 (α := BitVec 64) id (fun _ m' => m' = m4)
+    (fun Jfl ua _ hmeq => hmeq ▸ hUnass hv_lt Jfl ua m4 hm4')
+    (fun _ hJfl =>
+      bt_ld_ar32_u32 hv_nat hv_fl (bt_focus_b3 hm4') <| head_wp_and rfl rfl <|
+      bt_jnz_ne rfl rfl
+        (fun _ => head_wp_add rfl rfl <| head_wp_jump rfl rfl (hJfl (uadd + 1#64) m4 rfl))
+        (fun _ => head_wp_jump rfl rfl (hJfl uadd m4 rfl)))
+
+private theorem bt_qs_update_wp {p0 qss qsi : BitVec 64} {h : FullHdr} {v : BitVec 32}
+    {vals : List (BitVec 8)} {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)}
+    {sc : List (BitVec 64)} {R : Mem 64 → Prop}
+    {bodies : Tup Cont [[i64, i64]] → Blocks Val Cont [] [[i64, i64]]}
+    {vn : Nat} (hvn : v.toNat = vn) (hqs : vn < qs.length)
+    (hm : BtMem p0 h h vals fl lvl rsns trl tpos qs ftrl hp ps sc R m)
+    (hk : ∀ (Jqs : Cont [i64, i64]) (qss' qsi' : BitVec 64),
+      wp Γ Q X (Blocks.get (bodies (Jqs, ())) .here (qss', qsi', ())) m) :
+    wp Γ Q X
+      (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p1 =>
+       .let_ (Op.mk (.mul i64) (.var p1.fst, .imm 4#64, ())) fun p2 =>
+       .let_ (Op.mk (.add i64) (.var h.q_stamp, .var p2.fst, ())) fun p3 =>
+       .load i32 (.var p3.fst) fun ld =>
+       .let_ (Op.mk (.zext 32 64) (.var ld, ())) fun sv =>
+       .group (sig := [[i64, i64]]) bodies fun Js_qs =>
+         .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var sv.fst, .var qss, ())) fun c =>
+         .jnz (.var c.fst)
+           (.let_ (Op.mk (.zext 32 64) (.var v, ())) fun p4 =>
+            .jump Js_qs.fst (.var sv.fst, .var p4.fst, ()))
+           (.jump Js_qs.fst (.var qss, .var qsi, ()))) m :=
+  bt_ld_ar32_u32 hvn hqs (bt_focus_c1 hm) <| head_wp_zext rfl (by decide) <|
+    wp_join_state (α := BitVec 64 × BitVec 64) (fun s => (s.1, s.2, ())) (fun _ m' => m' = m)
+      (fun Jqs s _ hmeq => hmeq ▸ hk Jqs s.1 s.2)
+      (fun _ hJqs => bt_jnz_ugt rfl rfl
+        (fun _ => head_wp_zext rfl (by decide) <|
+          head_wp_jump rfl rfl (hJqs ((qs[vn]'hqs).setWidth 64, v.setWidth 64) m rfl))
+        (fun _ => head_wp_jump rfl rfl (hJqs (qss, qsi) m rfl)))
+
+end HeadKit
+
+/-! ## 2. Loop State Abbreviations, Invariants & Main WP Soundness Proof -/
+
+private abbrev BtArrs :=
+  List (BitVec 8) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32)
+
+private abbrev BtOutSt :=
+  (BitVec 64 × BitVec 64 × BitVec 64) × (BitVec 64 × BitVec 64 × BitVec 64) ×
+    BtArrs × List (BitVec 32) × List (BitVec 32)
+
+private abbrev BtStabSt :=
+  (BitVec 64 × BitVec 64 × BitVec 64) × BitVec 64 × BtArrs × List (BitVec 32) × List (BitVec 32)
+
+private abbrev BtFocSt :=
+  (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) × BtArrs
+
+private def BtOutInv (p0 target_lvl q0 : BitVec 64) (h : FullHdr)
     (vals : List (BitVec 8)) (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32))
-    (sc : List (BitVec 64)) (R : Mem 64 → Prop) (m_q : Mem 64)
-    (Jout : Cont [i64, i64, i64])
-    (hok : BacktrackRawOk h vals fl lvl rsns trl tpos qs ftrl hp ps sc target_lvl)
-    (hstab_ne : h.stable ≠ 0#64)
-    (hinv0 : BtRawLoopInv h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl
-      h q0 q0 h.q_search_idx h.q_search_stamp vals lvl rsns trl tpos hp ps)
-    (hm_q : (BacktrackRawMem p0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) m_q)
-    (hJout : ∀ (st1 : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl) m_out,
-      st1.p.toNat = h.trail_end.toNat →
-      let qsi_fin := if h.stable = 0#64 then st1.q_idx else h.q_search_idx
-      let qss_fin := if h.stable = 0#64 then st1.q_stamp else h.q_search_stamp
-      (BacktrackRawMem p0
-        (((h.set_heap_len st1.hcur.heap_len).set_q_search_idx qsi_fin).set_q_search_stamp qss_fin)
-        st1.vals fl st1.lvl st1.rsns st1.trl st1.tpos qs ftrl st1.hp st1.ps sc ⋆ R) m_out →
-      Jout (st1.q, st1.p, st1.unass_add, ()) m_out) :
-    wp Γ Q X (btRawStableLoopExpr p0 target_lvl h.trail_end q0 h.values h.level h.reason h.trail
-      h.trail_pos h.flags h.cur_vars Jout) m_q := by
-  have hcv_le := hok.cur_vars_le; have hmax_lt := hok.max_vars_lt; have hte_le := hok.trail_end_le
-  have hvals_len := hok.vals_len; have hfl_len := hok.fl_len; have hlvl_len := hok.lvl_len
-  have hrsns_len := hok.rsns_len; have htrl_len := hok.trl_len; have htpos_len := hok.tpos_len
-  have hhp_len := hok.hp_len; have hps_len := hok.ps_len; have hsc_len := hok.sc_len
-  have hJoutw : Unit → _ := fun () => hJout; clear hJout
-  unfold btRawStableLoopExpr
-  refine wp_while_state
-    (fun st : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl =>
-      (st.q, st.p, st.unass_add, ()))
-    (fun st => h.trail_end.toNat - st.p.toNat)
-    (fun st mw =>
-      (BacktrackRawMem p0 st.hcur st.vals fl st.lvl st.rsns st.trl st.tpos
-        qs ftrl st.hp st.ps sc ⋆ R) mw)
-    ?_ ?_
-  · intro Jw hJw
-    dsimp only [wp]
-    exact hJw ⟨h, q0, q0, 0#64, h.q_search_idx, h.q_search_stamp,
-      vals, lvl, rsns, trl, tpos, hp, ps, hinv0⟩ m_q hm_q
-  · rintro Jw st1 mw1 hmw1 hstep
-    rw [Blocks.get_here]; dsimp only
-    have hcfg_s : st1.hcur.cfg = h.cfg := by
-      obtain ⟨hl, hhl⟩ := st1.inv.hcur_eq; rw [hhl]; exact FullHdr.cfg_set_heap_len h hl
-    have hmw1' := btRawMem_split hcfg_s hmw1
-    clear hmw1
-    have hst_vals : 2 * h.cur_vars.toNat ≤ st1.vals.length := by
-      rw [st1.inv.vals_len]; exact hvals_len
-    have hst_lvl : h.cur_vars.toNat ≤ st1.lvl.length := by
-      rw [st1.inv.lvl_len]; exact hlvl_len
-    have hst_rsns : h.cur_vars.toNat ≤ st1.rsns.length := by
-      rw [st1.inv.rsns_len]; exact hrsns_len
-    have hst_trl : h.cur_vars.toNat ≤ st1.trl.length := by
-      rw [st1.inv.trl_len]; exact htrl_len
-    have hst_tpos : h.cur_vars.toNat ≤ st1.tpos.length := by
-      rw [st1.inv.tpos_len]; exact htpos_len
-    have hst_hp : h.cur_vars.toNat ≤ st1.hp.length := by
-      rw [st1.inv.hp_len]; exact hhp_len
-    have hst_ps : h.cur_vars.toNat ≤ st1.ps.length := by
-      rw [st1.inv.ps_len]; exact hps_len
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hp_lt : st1.p.toNat < h.trail_end.toNat := hc
-          have hp_trl : st1.p.toNat < st1.trl.length := by omega
-          have hp4 : (st1.p * 4#64).toNat / 4 = st1.p.toNat := bv64_mul4_div4 (by omega)
-          have hdec : h.trail_end.toNat - (st1.p + 1#64).toNat <
-              h.trail_end.toNat - st1.p.toNat := by
-            rw [bv64_add1_toNat (by omega)]; omega
-          refine wp_join_group (ts := [i64, i64]) (fun res m_lp =>
-            ∃ st2 : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl,
-              st2.p = st1.p + 1#64 ∧ res = (st2.q, st2.unass_add, ()) ∧
-              (BacktrackRawMem p0 st2.hcur st2.vals fl st2.lvl st2.rsns st2.trl
-                st2.tpos qs ftrl st2.hp st2.ps sc ⋆ R) m_lp) ?_ ?_
-          · rintro _ ⟨q2, ua2, ⟨⟩⟩ m_lp ⟨st2, hp2, hres, hm_lp⟩
-            simp only [Prod.mk.injEq, and_true] at hres
-            rcases hres with ⟨rfl, rfl⟩
-            rw [Blocks.get_here]
-            have hcfg_2 : st2.hcur.cfg = h.cfg := by
-              obtain ⟨hl2, hhl2⟩ := st2.inv.hcur_eq
-              rw [hhl2]; exact FullHdr.cfg_set_heap_len h hl2
-            have hm_lp' := btRawMem_split hcfg_2 hm_lp
-            clear hm_lp
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  change Jw (st2.q, st1.p + 1#64, st2.unass_add, ()) m_lp
-                  rw [← hp2]
-                  exact hstep st2 _ (by rw [hp2]; exact hdec) (btRawMem_repack hcfg_2 hm_lp')
-          · intro Js hJs
-            have hq_trl : st1.q.toNat < st1.trl.length := by have := st1.inv.qp; omega
-            refine wp_join_group (ts := []) (fun _ m_el =>
-              (st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
-                target_lvl.toNat <
-                  (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD 0#32).toNat) ∧
-              (BacktrackRawMem p0 st1.hcur st1.vals fl st1.lvl st1.rsns
-                st1.trl st1.tpos qs ftrl st1.hp st1.ps sc ⋆ R) m_el) ?_ ?_
-            · rintro _ ⟨⟩ m_el ⟨hnotkeep, hm_el⟩
-              rw [Blocks.get_here]; dsimp only
-              have hm_el' := btRawMem_split hcfg_s hm_el
-              clear hm_el
-              refine wp_join_group (ts := [i64]) (fun res m_u =>
-                ∃ st2 : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl,
-                  st2.p = st1.p + 1#64 ∧ st2.q = st1.q ∧ res = (st2.unass_add, ()) ∧
-                  (BacktrackRawMem p0 st2.hcur st2.vals fl st2.lvl st2.rsns st2.trl
-                    st2.tpos qs ftrl st2.hp st2.ps sc ⋆ R) m_u) ?_ ?_
-              · rintro _ ⟨ua2, ⟨⟩⟩ m_u ⟨st2, hp2, hq2, hres, hm_u⟩
-                simp only [Prod.mk.injEq, and_true] at hres
-                subst hres
-                rw [Blocks.get_here]
-                exact hJs (st1.q, st2.unass_add, ()) m_u ⟨st2, hp2, by rw [hq2], hm_u⟩
-              · intro Js_ua hJs_ua
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hv_lt_nat : st1.trl[st1.p.toNat].toNat / 2 <
-                          h.cur_vars.toNat := by grind
-                      have hgt_lvl := hnotkeep hv_lt_nat
-                      let lit0 := st1.trl[st1.p.toNat]
-                      let v32 : BitVec 32 := lit0 >>> (1 : BitVec 32)
-                      have hdiv_nat : v32.toNat = lit0.toNat / 2 := bv32_lshr1_toNat lit0
-                      have hxor_nat : (lit0 ^^^ 1#32).toNat = lit0.toNat ^^^ 1 :=
-                        bv32_xor1_toNat lit0
-                      have hlit_lt : lit0.toNat < 2 * h.cur_vars.toNat := by
-                        dsimp only [lit0]; omega
-                      have hxor_lt : (lit0 ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
-                        rw [hxor_nat]; exact nat_xor1_lt hlit_lt
-                      have htrl_idx : st1.trl[(st1.p * 4#64).toNat / 4] = lit0 := by
-                        dsimp only [lit0]; congr 1
-                      have hv4_lt : (v32.setWidth 64 * 4#64).toNat / 4 <
-                          h.cur_vars.toNat := by
-                        rw [bv64_mul4_div4 (by grind), Common.bv32_setWidth64_toNat, hdiv_nat]
-                        exact hv_lt_nat
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            rename_i _ pk_v1 pk_hv1 _ _ _ pk_v2 pk_hv2
-                              _ _ _ pk_l pk_hl _ _ _ pk_r pk_hr _ hm_un
-                            let vals' := (st1.vals.set lit0.toNat 0#8).set (lit0.toNat ^^^ 1) 0#8
-                            let lvl' := st1.lvl.set (lit0.toNat / 2) 0#32
-                            let rsns' := st1.rsns.set (lit0.toNat / 2) 0xFFFFFFFF#32
-                            rw [pk_hv2, pk_hv1, pk_hl, pk_hr, htrl_idx] at hm_un
-                            change (Eq (st1.hcur.toBytes.At p0) ⋆ (array (t := i8) h.values
-                              ((st1.vals.set lit0.toNat 0#8).set (lit0 ^^^ 1#32).toNat 0#8) ⋆
-                              (array (t := i32) h.flags fl ⋆ (array (t := i32) h.level
-                              (st1.lvl.set v32.toNat 0#32) ⋆ (array (t := i32) h.reason
-                              (st1.rsns.set v32.toNat 0xFFFFFFFF#32) ⋆ _))))) _ at hm_un
-                            rw [hdiv_nat, hxor_nat] at hm_un
-                            rw [htrl_idx]
-                            refine wp_join_group (ts := [i64]) (fun res m_fl =>
-                              ∃ uadd' : BitVec 64, res = (uadd', ()) ∧
-                                (BacktrackRawMem p0 st1.hcur vals' fl lvl' rsns' st1.trl st1.tpos qs
-                                  ftrl st1.hp st1.ps sc ⋆ R) m_fl) ?_ ?_
-                            · rintro _ ⟨uadd', ⟨⟩⟩ m_fl ⟨ua', hres_fl, hm_fl⟩
-                              simp only [Prod.mk.injEq, and_true] at hres_fl
-                              subst hres_fl
-                              rw [Blocks.get_here]; dsimp only
-                              have hcv_eq : st1.hcur.cur_vars = h.cur_vars := by
-                                obtain ⟨hl, hhl⟩ := st1.inv.hcur_eq; rw [hhl]; cases h; rfl
-                              refine LeanQbe.T.wp_call_of_spec _ _
-                                (hPush (p0, v32, ()) _ _ _
-                                  ⟨st1.hcur, st1.hp, st1.ps, sc,
-                                   (btRawFixedHeap st1.hcur vals' fl lvl' rsns' st1.trl st1.tpos qs
-                                     ftrl ⋆ R),
-                                   ⟨by rw [hcv_eq]
-                                       exact Nat.lt_of_le_of_lt hcv_le
-                                         (Nat.lt_trans hmax_lt (by decide)),
-                                    by rw [hcv_eq]; exact hst_hp,
-                                    by rw [hcv_eq]; exact hst_ps,
-                                    by rw [hcv_eq]; exact hsc_len⟩,
-                                   by rw [← btRawMem_eq_heap]; exact hm_fl,
-                                   fun hl' hp1 ps1 m' lhp1 lps1 hm' => ?_⟩)
-                              have hcur1_eq :
-                                  ∃ hl1, st1.hcur.set_heap_len hl' = h.set_heap_len hl1 := by
-                                obtain ⟨hl, hhl⟩ := st1.inv.hcur_eq
-                                exact ⟨hl', by rw [hhl, FullHdr.set_heap_len_idem]⟩
-                              have hm'' : (BacktrackRawMem p0 (st1.hcur.set_heap_len hl') vals'
-                                  fl lvl' rsns' st1.trl st1.tpos qs ftrl hp1 ps1 sc ⋆ R) m' := by
-                                rw [btRawMem_eq_heap,
-                                  btRawFixedHeap_congr (FullHdr.cfg_set_heap_len st1.hcur hl')]
-                                exact hm'
-                              have hinv_u := btRaw_inv_unassign hok st1.inv hp_lt
-                                (by rwa [list_getD_eq_getElem hp_trl])
-                                (by rw [list_getD_eq_getElem hp_trl]; exact hgt_lvl)
-                                hcur1_eq (fun _ => st1.inv.stable_unch hstab_ne)
-                                (fun hb => absurd hb hstab_ne) lhp1 lps1
-                              rw [list_getD_eq_getElem hp_trl] at hinv_u
-                              exact hJs_ua (uadd', ()) m'
-                                ⟨⟨st1.hcur.set_heap_len hl', st1.p + 1#64, st1.q, uadd',
-                                  st1.q_idx, st1.q_stamp, vals', lvl', rsns', st1.trl, st1.tpos,
-                                  hp1, ps1, hinv_u⟩, rfl, rfl, rfl, hm''⟩
-                            · intro Js_fl hJs_fl
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    exact ⟨st1.unass_add + 1#64, rfl,
-                                      btRawMem_repack hcfg_s hm_un⟩
-                                · ftactic =>
-                                    exact ⟨st1.unass_add, rfl,
-                                      btRawMem_repack hcfg_s hm_un⟩
-                  · ftactic =>
-                      have hoob : h.cur_vars.toNat ≤
-                          (st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2 := by grind
-                      have hinv_o := btRaw_inv_oob hok st1.inv hp_lt hoob
-                      exact ⟨⟨st1.hcur, st1.p + 1#64, st1.q, st1.unass_add,
-                        st1.q_idx, st1.q_stamp, st1.vals, st1.lvl, st1.rsns,
-                        st1.trl, st1.tpos, st1.hp, st1.ps, hinv_o⟩,
-                        rfl, rfl, rfl, btRawMem_repack hcfg_s hm_el'⟩
-            · intro Js_1 hJs_1
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    rename_i hv_cmp _ pk_trl pk_htrl _ _ _ pk_tp pk_htp _ hm_kp
-                    have hv_lt : (st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2 <
-                        h.cur_vars.toNat := by grind
-                    have hle_lvl :
-                        (st1.lvl[(st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2]?.getD
-                          0#32).toNat ≤ target_lvl.toNat := by grind
-                    have hinv_k := btRaw_inv_keep hok st1.inv hp_lt hv_lt hle_lvl
-                    have htrl_idx : st1.trl[(st1.p * 4#64).toNat / 4] =
-                        st1.trl[st1.p.toNat] := by congr 1
-                    rw [pk_htp, pk_htrl, htrl_idx,
-                      show (st1.trl[st1.p.toNat] >>> (1 : Nat)).toNat =
-                        st1.trl[st1.p.toNat].toNat / 2 by
-                        simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow],
-                      bv32_trunc64_eq_ofNat,
-                      bv64_mul4_div4 (by have := st1.inv.qp; omega)] at hm_kp
-                    rw [list_getD_eq_getElem hp_trl] at hinv_k
-                    exact ⟨⟨st1.hcur, st1.p + 1#64, st1.q + 1#64, st1.unass_add,
-                      st1.q_idx, st1.q_stamp, st1.vals, st1.lvl, st1.rsns, _, _,
-                      st1.hp, st1.ps, hinv_k⟩, rfl, rfl, btRawMem_repack hcfg_s hm_kp⟩
-                · ftactic =>
-                    have hgt_lvl : st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
-                        target_lvl.toNat <
-                          (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD 0#32).toNat := by
-                      grind
-                    exact ⟨hgt_lvl, btRawMem_repack hcfg_s hmw1'⟩
-                · ftactic =>
-                    have hnoob : st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
-                        target_lvl.toNat <
-                          (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD 0#32).toNat := by
-                      grind
-                    exact ⟨hnoob, btRawMem_repack hcfg_s hmw1'⟩
-      · ftactic =>
-          have hp_eq : st1.p.toNat = h.trail_end.toNat := by have := st1.inv.p_le; omega
-          obtain ⟨hl, hhl⟩ := st1.inv.hcur_eq
-          have hhdr_eq :
-              (((h.set_heap_len st1.hcur.heap_len).set_q_search_idx
-                (if h.stable = 0#64 then st1.q_idx else h.q_search_idx)).set_q_search_stamp
-                (if h.stable = 0#64 then st1.q_stamp else h.q_search_stamp)) = st1.hcur := by
-            simp only [hstab_ne, ↓reduceIte, hdr_bt_hl_qsi_self, hhl, hl_set_hl]
-          refine hJoutw () st1 mw1 hp_eq ?_
-          rw [hhdr_eq]
-          exact btRawMem_repack hcfg_s hmw1'
+    (sc : List (BitVec 64)) (R : Mem 64 → Prop)
+    (q p hl qsi qss : BitVec 64) (vals' : List (BitVec 8))
+    (lvl' rsns' trl' tpos' hp' ps' : List (BitVec 32)) (m : Mem 64) : Prop :=
+  p.toNat = h.trail_end.toNat ∧
+  BtRawLoopInv h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl
+    (h.set_heap_len hl) p q qsi qss vals' lvl' rsns' trl' tpos' hp' ps' ∧
+  BtMem p0 (((h.set_heap_len hl).set_q_search_idx qsi).set_q_search_stamp qss) h
+    vals' fl lvl' rsns' trl' tpos' qs ftrl hp' ps' sc R m
 
-private def btRawFocusedLoopExpr
-    (p0 target_lvl tend q0 pVals pLvl pRsns pTrl pTpos pQs pFl cv qs0 qi0 : BitVec 64)
-    (Jout : Cont [i64, i64, i64]) : Expr Val Cont [] :=
-  .group
-    (fun Js_1 =>
-      Blocks.cons
-        (fun (p_22 : Tup Val [i64, i64, i64, i64, i64]) =>
-          .let_ { sig := [i64, i64], code := .cmp .ult i64 Ty.bool rfl,
-                   args := (.var p_22.2.1, .var tend, ()) } fun p_23 =>
-          .jnz (.var p_23.1)
-            (.let_ { sig := [i64, i64], code := .mul i64,
-                     args := (.var p_22.2.1, .imm 4, ()) } fun p_24 =>
-             .let_ { sig := [i64, i64], code := .add i64,
-                     args := (.var pTrl, .var p_24.1, ()) } fun p_25 =>
-             .load i32 (.var p_25.1) fun lit =>
-             .let_ { sig := [i32, i32], code := .lshr i32,
-                     args := (.var lit, .imm 1, ()) } fun v =>
-             .group
-               (fun _Js =>
-                 Blocks.cons
-                   (fun (p : Tup Val [i64, i64, i64, i64]) =>
-                     .let_ { sig := [i64, i64], code := .add i64,
-                             args := (.var p_22.2.1, .imm 1, ()) } fun p_27 =>
-                     .jump Js_1.1 (.var p.1, .var p_27.1, .var p.2.1, .var p.2.2.1,
-                       .var p.2.2.2.1, ()))
-                   Blocks.nil)
-               fun Js =>
-               .group
-                 (fun _Js_2 =>
-                   Blocks.cons
-                     (fun (_ : Tup Val []) =>
-                       .group
-                         (fun _Js_3 =>
-                           Blocks.cons
-                             (fun (p : Tup Val [i64, i64, i64]) =>
-                               .jump Js.1 (.var p_22.1, .var p.1, .var p.2.1, .var p.2.2.1, ()))
-                             Blocks.nil)
-                         fun Js_ua =>
-                         .let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) }
-                           fun p =>
-                         .let_ { sig := [i64, i64], code := .cmp .ult i64 Ty.bool rfl,
-                                 args := (.var p.1, .var cv, ()) } fun p =>
-                         .jnz (.var p.1)
-                           (.let_ { sig := [i32], code := .zext 32 64, args := (.var lit, ()) }
-                              fun p =>
-                            .let_ { sig := [i64, i64], code := .add i64,
-                                    args := (.var pVals, .var p.1, ()) } fun p =>
-                            .let_ { sig := [i32], code := .trunc 32 8, args := (.imm 0, ()) }
-                              fun p_27 =>
-                            .store (.var p_27.1) (.var p.1)
-                              (.let_ { sig := [i32, i32], code := .xor i32,
-                                       args := (.var lit, .imm 1, ()) } fun p =>
-                               .let_ { sig := [i32], code := .zext 32 64, args := (.var p.1, ()) }
-                                 fun p =>
-                               .let_ { sig := [i64, i64], code := .add i64,
-                                       args := (.var pVals, .var p.1, ()) } fun p =>
-                               .let_ { sig := [i32], code := .trunc 32 8, args := (.imm 0, ()) }
-                                 fun p_28 =>
-                               .store (.var p_28.1) (.var p.1)
-                                 (.let_ { sig := [i32], code := .zext 32 64,
-                                          args := (.var v.1, ()) } fun p =>
-                                  .let_ { sig := [i64, i64], code := .mul i64,
-                                          args := (.var p.1, .imm 4, ()) } fun p =>
-                                  .let_ { sig := [i64, i64], code := .add i64,
-                                          args := (.var pLvl, .var p.1, ()) } fun p =>
-                                  .store (t := i32) (.imm 0) (.var p.1)
-                                    (.let_ { sig := [i32], code := .zext 32 64,
-                                             args := (.var v.1, ()) } fun p =>
-                                     .let_ { sig := [i64, i64], code := .mul i64,
-                                             args := (.var p.1, .imm 4, ()) } fun p =>
-                                     .let_ { sig := [i64, i64], code := .add i64,
-                                             args := (.var pRsns, .var p.1, ()) } fun p =>
-                                     .store (t := i32) (.imm 4294967295) (.var p.1)
-                                       (.group
-                                         (fun _Js_3 =>
-                                           Blocks.cons
-                                             (fun (p : Tup Val [i64]) =>
-                                               .let_ { sig := [i32], code := .zext 32 64,
-                                                       args := (.var v.1, ()) } fun p_29 =>
-                                               .let_ { sig := [i64, i64], code := .mul i64,
-                                                       args := (.var p_29.1, .imm 4, ()) }
-                                                 fun p_30 =>
-                                               .let_ { sig := [i64, i64], code := .add i64,
-                                                       args := (.var pQs, .var p_30.1, ()) }
-                                                 fun p_31 =>
-                                               .load i32 (.var p_31.1) fun ld =>
-                                               .let_ { sig := [i32], code := .zext 32 64,
-                                                       args := (.var ld, ()) } fun p_32 =>
-                                               .group
-                                                 (fun _Js_4 =>
-                                                   Blocks.cons
-                                                     (fun (p_33 : Tup Val [i64, i64]) =>
-                                                       .jump Js_ua.1
-                                                         (.var p.1, .var p_33.1, .var p_33.2.1, ()))
-                                                     Blocks.nil)
-                                                 fun Js_qs =>
-                                                 .let_ { sig := [i64, i64],
-                                                         code := .cmp .ugt i64 Ty.bool rfl,
-                                                         args := (.var p_32.1,
-                                                           .var p_22.2.2.2.1, ()) } fun p =>
-                                                 .jnz (.var p.1)
-                                                   (.let_ { sig := [i32], code := .zext 32 64,
-                                                            args := (.var v.1, ()) } fun p =>
-                                                    .jump Js_qs.1 (.var p_32.1, .var p.1, ()))
-                                                   (.jump Js_qs.1
-                                                     (.var p_22.2.2.2.1, .var p_22.2.2.2.2.1, ())))
-                                             Blocks.nil)
-                                         fun Js_fl =>
-                                         .let_ { sig := [i32], code := .zext 32 64,
-                                                 args := (.var v.1, ()) } fun p =>
-                                         .let_ { sig := [i64, i64], code := .mul i64,
-                                                 args := (.var p.1, .imm 4, ()) } fun p =>
-                                         .let_ { sig := [i64, i64], code := .add i64,
-                                                 args := (.var pFl, .var p.1, ()) } fun p =>
-                                         .load i32 (.var p.1) fun ld =>
-                                         .let_ { sig := [i32, i32], code := .and i32,
-                                                 args := (.var ld, .imm 1, ()) } fun p =>
-                                         .let_ { sig := [i32, i32],
-                                                 code := .cmp .ne i32 Ty.bool rfl,
-                                                 args := (.var p.1, .imm 0, ()) } fun p =>
-                                         .jnz (.var p.1)
-                                           (.let_ { sig := [i64, i64], code := .add i64,
-                                                    args := (.var p_22.2.2.1, .imm 1, ()) }
-                                              fun p =>
-                                            .jump Js_fl.1 (.var p.1, ()))
-                                           (.jump Js_fl.1 (.var p_22.2.2.1, ())))))))
-                           (.jump Js_ua.1
-                             (.var p_22.2.2.1, .var p_22.2.2.2.1, .var p_22.2.2.2.2.1, ())))
-                     Blocks.nil)
-                 fun Js_2 =>
-                 .let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) } fun p_27 =>
-                 .let_ { sig := [i64, i64], code := .cmp .ult i64 Ty.bool rfl,
-                         args := (.var p_27.1, .var cv, ()) } fun p_28 =>
-                 .jnz (.var p_28.1)
-                   (.let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) } fun p_29 =>
-                    .let_ { sig := [i64, i64], code := .mul i64,
-                            args := (.var p_29.1, .imm 4, ()) } fun p_30 =>
-                    .let_ { sig := [i64, i64], code := .add i64,
-                            args := (.var pLvl, .var p_30.1, ()) } fun p_31 =>
-                    .load i32 (.var p_31.1) fun ld =>
-                    .let_ { sig := [i32], code := .zext 32 64, args := (.var ld, ()) } fun p_32 =>
-                    .let_ { sig := [i64, i64], code := .cmp .ule i64 Ty.bool rfl,
-                            args := (.var p_32.1, .var target_lvl, ()) } fun p =>
-                    .jnz (.var p.1)
-                      (.let_ { sig := [i64, i64], code := .mul i64,
-                               args := (.var p_22.1, .imm 4, ()) } fun p =>
-                       .let_ { sig := [i64, i64], code := .add i64,
-                               args := (.var pTrl, .var p.1, ()) } fun p =>
-                       .store (.var lit) (.var p.1)
-                         (.let_ { sig := [i32], code := .zext 32 64, args := (.var v.1, ()) }
-                            fun p =>
-                          .let_ { sig := [i64, i64], code := .mul i64,
-                                  args := (.var p.1, .imm 4, ()) } fun p =>
-                          .let_ { sig := [i64, i64], code := .add i64,
-                                  args := (.var pTpos, .var p.1, ()) } fun p =>
-                          .let_ { sig := [i64], code := .trunc 64 32, args := (.var p_22.1, ()) }
-                            fun p_33 =>
-                          .store (.var p_33.1) (.var p.1)
-                            (.let_ { sig := [i64, i64], code := .add i64,
-                                     args := (.var p_22.1, .imm 1, ()) } fun p =>
-                             .jump Js.1 (.var p.1, .var p_22.2.2.1, .var p_22.2.2.2.1,
-                               .var p_22.2.2.2.2.1, ()))))
-                      (.jump Js_2.1 ()))
-                   (.jump Js_2.1 ()))
-            (.let_ { sig := [i64, i64], code := .add i64,
-                     args := (.var p0, .imm 624, ()) } fun p_24 =>
-             .store (.var p_22.2.2.2.2.1) (.var p_24.1)
-               (.let_ { sig := [i64, i64], code := .add i64,
-                        args := (.var p0, .imm 632, ()) } fun p =>
-                .store (.var p_22.2.2.2.1) (.var p.1)
-                  (.jump Jout (.var p_22.1, .var p_22.2.1, .var p_22.2.2.1, ())))))
-        Blocks.nil)
-    fun Js => .jump Js.1 (.var q0, .var q0, .imm 0, .var qs0, .var qi0, ())
-
-private theorem btRaw_focused_loop_wp (Γ : Env) (Q : Post []) (X : XPost)
-    (p0 target_lvl q0 : BitVec 64) (h : FullHdr)
+private def BtStabInv (p0 target_lvl q0 : BitVec 64) (h : FullHdr)
     (vals : List (BitVec 8)) (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32))
-    (sc : List (BitVec 64)) (R : Mem 64 → Prop) (m_q : Mem 64)
-    (Jout : Cont [i64, i64, i64])
-    (hok : BacktrackRawOk h vals fl lvl rsns trl tpos qs ftrl hp ps sc target_lvl)
-    (hstab0 : h.stable = 0#64)
-    (hinv0 : BtRawLoopInv h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl
-      h q0 q0 h.q_search_idx h.q_search_stamp vals lvl rsns trl tpos hp ps)
-    (hm_q : (BacktrackRawMem p0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) m_q)
-    (hJout : ∀ (st1 : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl) m_out,
-      st1.p.toNat = h.trail_end.toNat →
-      let qsi_fin := if h.stable = 0#64 then st1.q_idx else h.q_search_idx
-      let qss_fin := if h.stable = 0#64 then st1.q_stamp else h.q_search_stamp
-      (BacktrackRawMem p0
-        (((h.set_heap_len st1.hcur.heap_len).set_q_search_idx qsi_fin).set_q_search_stamp qss_fin)
-        st1.vals fl st1.lvl st1.rsns st1.trl st1.tpos qs ftrl st1.hp st1.ps sc ⋆ R) m_out →
-      Jout (st1.q, st1.p, st1.unass_add, ()) m_out) :
-    wp Γ Q X (btRawFocusedLoopExpr p0 target_lvl h.trail_end q0 h.values h.level h.reason h.trail
-      h.trail_pos h.q_stamp h.flags h.cur_vars h.q_search_stamp h.q_search_idx Jout) m_q := by
-  have hcv_le := hok.cur_vars_le; have hmax_lt := hok.max_vars_lt; have hte_le := hok.trail_end_le
-  have hvals_len := hok.vals_len; have hfl_len := hok.fl_len; have hlvl_len := hok.lvl_len
-  have hrsns_len := hok.rsns_len; have htrl_len := hok.trl_len; have htpos_len := hok.tpos_len
-  have hqs_len := hok.qs_len
-  have hJoutw : Unit → _ := fun () => hJout; clear hJout
-  unfold btRawFocusedLoopExpr
-  refine wp_while_state
-    (fun st : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl =>
-      (st.q, st.p, st.unass_add, st.q_stamp, st.q_idx, ()))
-    (fun st => h.trail_end.toNat - st.p.toNat)
-    (fun st mw =>
-      st.hcur = h ∧
-      (BacktrackRawMem p0 h st.vals fl st.lvl st.rsns st.trl st.tpos
-        qs ftrl st.hp st.ps sc ⋆ R) mw)
-    ?_ ?_
-  · intro Jw hJw
-    dsimp only [wp]
-    exact hJw ⟨h, q0, q0, 0#64, h.q_search_idx, h.q_search_stamp,
-      vals, lvl, rsns, trl, tpos, hp, ps, hinv0⟩ m_q ⟨rfl, hm_q⟩
-  · rintro Jw st1 mw1 ⟨hhcur1, hmw1⟩ hstep
-    rw [Blocks.get_here]; dsimp only
-    have hmw1' := btRawMem_split rfl hmw1
-    clear hmw1
-    have hst_vals : 2 * h.cur_vars.toNat ≤ st1.vals.length := by
-      rw [st1.inv.vals_len]; exact hvals_len
-    have hst_lvl : h.cur_vars.toNat ≤ st1.lvl.length := by
-      rw [st1.inv.lvl_len]; exact hlvl_len
-    have hst_rsns : h.cur_vars.toNat ≤ st1.rsns.length := by
-      rw [st1.inv.rsns_len]; exact hrsns_len
-    have hst_trl : h.cur_vars.toNat ≤ st1.trl.length := by
-      rw [st1.inv.trl_len]; exact htrl_len
-    have hst_tpos : h.cur_vars.toNat ≤ st1.tpos.length := by
-      rw [st1.inv.tpos_len]; exact htpos_len
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hp_lt : st1.p.toNat < h.trail_end.toNat := hc
-          have hp_trl : st1.p.toNat < st1.trl.length := by omega
-          have hp4 : (st1.p * 4#64).toNat / 4 = st1.p.toNat := bv64_mul4_div4 (by omega)
-          have hdec : h.trail_end.toNat - (st1.p + 1#64).toNat <
-              h.trail_end.toNat - st1.p.toNat := by
-            rw [bv64_add1_toNat (by omega)]; omega
-          refine wp_join_group (ts := [i64, i64, i64, i64]) (fun res m_lp =>
-            ∃ st2 : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl,
-              st2.p = st1.p + 1#64 ∧ st2.hcur = h ∧
-              res = (st2.q, st2.unass_add, st2.q_stamp, st2.q_idx, ()) ∧
-              (BacktrackRawMem p0 h st2.vals fl st2.lvl st2.rsns st2.trl
-                st2.tpos qs ftrl st2.hp st2.ps sc ⋆ R) m_lp) ?_ ?_
-          · rintro _ ⟨q2, ua2, qs2, qi2, ⟨⟩⟩ m_lp ⟨st2, hp2, hhc2, hres, hm_lp⟩
-            simp only [Prod.mk.injEq, and_true] at hres
-            rcases hres with ⟨rfl, rfl, rfl, rfl⟩
-            rw [Blocks.get_here]
-            have hm_lp' := btRawMem_split rfl hm_lp
-            clear hm_lp
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  change Jw (st2.q, st1.p + 1#64, st2.unass_add, st2.q_stamp, st2.q_idx, ()) m_lp
-                  rw [← hp2]
-                  exact hstep st2 _ (by rw [hp2]; exact hdec) ⟨hhc2, btRawMem_repack rfl hm_lp'⟩
-          · intro Js hJs
-            have hq_trl : st1.q.toNat < st1.trl.length := by have := st1.inv.qp; omega
-            refine wp_join_group (ts := []) (fun _ m_el =>
-              (st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
-                target_lvl.toNat <
-                  (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD 0#32).toNat) ∧
-              (BacktrackRawMem p0 h st1.vals fl st1.lvl st1.rsns
-                st1.trl st1.tpos qs ftrl st1.hp st1.ps sc ⋆ R) m_el) ?_ ?_
-            · rintro _ ⟨⟩ m_el ⟨hnotkeep, hm_el⟩
-              rw [Blocks.get_here]; dsimp only
-              have hm_el' := btRawMem_split rfl hm_el
-              clear hm_el
-              refine wp_join_group (ts := [i64, i64, i64]) (fun res m_u =>
-                ∃ st2 : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl,
-                  st2.p = st1.p + 1#64 ∧ st2.q = st1.q ∧ st2.hcur = h ∧
-                  res = (st2.unass_add, st2.q_stamp, st2.q_idx, ()) ∧
-                  (BacktrackRawMem p0 h st2.vals fl st2.lvl st2.rsns st2.trl
-                    st2.tpos qs ftrl st2.hp st2.ps sc ⋆ R) m_u) ?_ ?_
-              · rintro _ ⟨ua2, qs2, qi2, ⟨⟩⟩ m_u ⟨st2, hp2, hq2, hhc2, hres, hm_u⟩
-                simp only [Prod.mk.injEq, and_true] at hres
-                rcases hres with ⟨rfl, rfl, rfl⟩
-                rw [Blocks.get_here]
-                exact hJs (st1.q, st2.unass_add, st2.q_stamp, st2.q_idx, ()) m_u
-                  ⟨st2, hp2, hhc2, by rw [hq2], hm_u⟩
-              · intro Js_ua hJs_ua
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hv_lt_nat : st1.trl[st1.p.toNat].toNat / 2 <
-                          h.cur_vars.toNat := by grind
-                      have hgt_lvl := hnotkeep hv_lt_nat
-                      let lit0 := st1.trl[st1.p.toNat]
-                      let v32 : BitVec 32 := lit0 >>> (1 : BitVec 32)
-                      have hdiv_nat : v32.toNat = lit0.toNat / 2 := bv32_lshr1_toNat lit0
-                      have hxor_nat : (lit0 ^^^ 1#32).toNat = lit0.toNat ^^^ 1 :=
-                        bv32_xor1_toNat lit0
-                      have hlit_lt : lit0.toNat < 2 * h.cur_vars.toNat := by
-                        dsimp only [lit0]; omega
-                      have hxor_lt : (lit0 ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
-                        rw [hxor_nat]; exact nat_xor1_lt hlit_lt
-                      have htrl_idx : st1.trl[(st1.p * 4#64).toNat / 4] = lit0 := by
-                        dsimp only [lit0]; congr 1
-                      have hv4_lt : (v32.setWidth 64 * 4#64).toNat / 4 <
-                          h.cur_vars.toNat := by
-                        rw [bv64_mul4_div4 (by grind), Common.bv32_setWidth64_toNat, hdiv_nat]
-                        exact hv_lt_nat
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            rename_i _ pk_v1 pk_hv1 _ _ _ pk_v2 pk_hv2
-                              _ _ _ pk_l pk_hl _ _ _ pk_r pk_hr _ hm_un
-                            let vals' := (st1.vals.set lit0.toNat 0#8).set (lit0.toNat ^^^ 1) 0#8
-                            let lvl' := st1.lvl.set (lit0.toNat / 2) 0#32
-                            let rsns' := st1.rsns.set (lit0.toNat / 2) 0xFFFFFFFF#32
-                            rw [pk_hv2, pk_hv1, pk_hl, pk_hr, htrl_idx] at hm_un
-                            change (Eq (h.toBytes.At p0) ⋆ (array (t := i8) h.values
-                              ((st1.vals.set lit0.toNat 0#8).set (lit0 ^^^ 1#32).toNat 0#8) ⋆
-                              (array (t := i32) h.flags fl ⋆ (array (t := i32) h.level
-                              (st1.lvl.set v32.toNat 0#32) ⋆ (array (t := i32) h.reason
-                              (st1.rsns.set v32.toNat 0xFFFFFFFF#32) ⋆ _))))) _ at hm_un
-                            rw [hdiv_nat, hxor_nat] at hm_un
-                            rw [htrl_idx]
-                            refine wp_join_group (ts := [i64]) (fun res m_fl =>
-                              ∃ uadd' : BitVec 64, res = (uadd', ()) ∧
-                                (Eq (h.toBytes.At p0) ⋆ (array (t := i8) h.values vals' ⋆
-                                  (array (t := i32) h.flags fl ⋆ (array (t := i32) h.level lvl' ⋆
-                                  (array (t := i32) h.reason rsns' ⋆
-                                  (array (t := i32) h.trail st1.trl ⋆
-                                  (array (t := i32) h.trail_pos st1.tpos ⋆
-                                  (array (t := i32) h.q_stamp qs ⋆
-                                  (array (t := i32) h.frame_trail ftrl ⋆
-                                  (array (t := i32) h.heap st1.hp ⋆
-                                  (array (t := i32) h.pos st1.ps ⋆
-                                  (array64 h.score sc ⋆ R)))))))))))) m_fl) ?_ ?_
-                            · rintro _ ⟨uadd', ⟨⟩⟩ m_fl ⟨ua', hres_fl, hm_fl⟩
-                              simp only [Prod.mk.injEq, and_true] at hres_fl
-                              subst hres_fl
-                              rw [Blocks.get_here]; dsimp only
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    refine wp_join_group (ts := [i64, i64]) (fun res m_qs =>
-                                      ∃ qs1 qi1 : BitVec 64, res = (qs1, qi1, ()) ∧
-                                        (BacktrackRawMem p0 h vals' fl lvl' rsns' st1.trl st1.tpos
-                                          qs ftrl st1.hp st1.ps sc ⋆ R) m_qs) ?_ ?_
-                                    · rintro _ ⟨qs1, qi1, ⟨⟩⟩ m_qs ⟨qs1', qi1', hres_qs, hm_qs⟩
-                                      simp only [Prod.mk.injEq, and_true] at hres_qs
-                                      rcases hres_qs with ⟨rfl, rfl⟩
-                                      rw [Blocks.get_here]
-                                      have hinv_u : BtRawLoopInv h vals lvl rsns trl tpos ftrl hp
-                                          ps q0.toNat target_lvl h (st1.p + 1#64) st1.q qi1 qs1
-                                          ((st1.vals.set (st1.trl[st1.p.toNat]?.getD 0#32).toNat
-                                            0#8).set ((st1.trl[st1.p.toNat]?.getD 0#32).toNat ^^^
-                                            1) 0#8)
-                                          (st1.lvl.set ((st1.trl[st1.p.toNat]?.getD 0#32).toNat /
-                                            2) 0#32)
-                                          (st1.rsns.set ((st1.trl[st1.p.toNat]?.getD 0#32).toNat /
-                                            2) 0xFFFFFFFF#32)
-                                          st1.trl st1.tpos st1.hp st1.ps :=
-                                        btRaw_inv_unassign hok st1.inv hp_lt
-                                          (by rwa [list_getD_eq_getElem hp_trl])
-                                          (by rw [list_getD_eq_getElem hp_trl]; exact hgt_lvl)
-                                          ⟨h.heap_len, (hdr_set_hl_self h).symm⟩
-                                          (fun hne => absurd hstab0 hne)
-                                          (fun _ => rfl) rfl rfl
-                                      rw [list_getD_eq_getElem hp_trl] at hinv_u
-                                      exact hJs_ua (uadd', qs1, qi1, ()) _
-                                        ⟨⟨h, st1.p + 1#64, st1.q, uadd', qi1, qs1,
-                                          vals', lvl', rsns', st1.trl, st1.tpos, st1.hp, st1.ps,
-                                          hinv_u⟩, rfl, rfl, rfl, rfl, hm_qs⟩
-                                    · intro Js_qs hJs_qs
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            exact ⟨_, _, rfl, btRawMem_repack rfl hm_fl⟩
-                                        · ftactic =>
-                                            exact ⟨_, _, rfl, btRawMem_repack rfl hm_fl⟩
-                            · intro Js_fl hJs_fl
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic => exact ⟨st1.unass_add + 1#64, rfl, hm_un⟩
-                                · ftactic => exact ⟨st1.unass_add, rfl, hm_un⟩
-                  · ftactic =>
-                      have hoob : h.cur_vars.toNat ≤
-                          (st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2 := by grind
-                      have hinv_o := btRaw_inv_oob hok st1.inv hp_lt hoob
-                      rw [hhcur1] at hinv_o
-                      exact ⟨⟨h, st1.p + 1#64, st1.q, st1.unass_add,
-                        st1.q_idx, st1.q_stamp, st1.vals, st1.lvl, st1.rsns,
-                        st1.trl, st1.tpos, st1.hp, st1.ps, hinv_o⟩,
-                        rfl, rfl, rfl, rfl, btRawMem_repack rfl hm_el'⟩
-            · intro Js_1 hJs_1
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    rename_i hv_cmp _ pk_trl pk_htrl _ _ _ pk_tp pk_htp _ hm_kp
-                    have hv_lt : (st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2 <
-                        h.cur_vars.toNat := by grind
-                    have hle_lvl :
-                        (st1.lvl[(st1.trl[st1.p.toNat]?.getD 0#32).toNat / 2]?.getD
-                          0#32).toNat ≤ target_lvl.toNat := by grind
-                    have hinv_k := btRaw_inv_keep hok st1.inv hp_lt hv_lt hle_lvl
-                    have htrl_idx : st1.trl[(st1.p * 4#64).toNat / 4] =
-                        st1.trl[st1.p.toNat] := by congr 1
-                    rw [pk_htp, pk_htrl, htrl_idx,
-                      show (st1.trl[st1.p.toNat] >>> (1 : Nat)).toNat =
-                        st1.trl[st1.p.toNat].toNat / 2 by
-                        simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow],
-                      bv32_trunc64_eq_ofNat,
-                      bv64_mul4_div4 (by have := st1.inv.qp; omega)] at hm_kp
-                    rw [list_getD_eq_getElem hp_trl, hhcur1] at hinv_k
-                    exact ⟨⟨h, st1.p + 1#64, st1.q + 1#64, st1.unass_add,
-                      st1.q_idx, st1.q_stamp, st1.vals, st1.lvl, st1.rsns, _, _,
-                      st1.hp, st1.ps, hinv_k⟩,
-                      rfl, rfl, rfl, btRawMem_repack rfl hm_kp⟩
-                · ftactic =>
-                    have hgt_lvl : st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
-                        target_lvl.toNat <
-                          (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD 0#32).toNat := by
-                      grind
-                    exact ⟨hgt_lvl, btRawMem_repack rfl hmw1'⟩
-                · ftactic =>
-                    have hnoob : st1.trl[st1.p.toNat].toNat / 2 < h.cur_vars.toNat →
-                        target_lvl.toNat <
-                          (st1.lvl[st1.trl[st1.p.toNat].toNat / 2]?.getD 0#32).toNat := by
-                      grind
-                    exact ⟨hnoob, btRawMem_repack rfl hmw1'⟩
-      · ftactic =>
-          rename_i _ hm_ex
-          have hp_eq : st1.p.toNat = h.trail_end.toNat := by have := st1.inv.p_le; omega
-          have hhdr_eq :
-              (((h.set_heap_len st1.hcur.heap_len).set_q_search_idx
-                (if h.stable = 0#64 then st1.q_idx else h.q_search_idx)).set_q_search_stamp
-                (if h.stable = 0#64 then st1.q_stamp else h.q_search_stamp)) =
-              (h.set_q_search_idx st1.q_idx).set_q_search_stamp st1.q_stamp := by
-            simp only [hstab0, ↓reduceIte, hhcur1, hdr_set_hl_self]
-          refine hJoutw () st1 _ hp_eq ?_
-          rw [hhdr_eq]
-          exact btRawMem_repack (by cases h; rfl) hm_ex
+    (sc : List (BitVec 64)) (R : Mem 64 → Prop)
+    (q p hl : BitVec 64) (vals' : List (BitVec 8))
+    (lvl' rsns' trl' tpos' hp' ps' : List (BitVec 32)) (m : Mem 64) : Prop :=
+  BtRawLoopInv h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl
+    (h.set_heap_len hl) p q h.q_search_idx h.q_search_stamp vals' lvl' rsns' trl' tpos' hp' ps' ∧
+  BtMem p0 (h.set_heap_len hl) h vals' fl lvl' rsns' trl' tpos' qs ftrl hp' ps' sc R m
+
+private def BtFocInv (p0 target_lvl q0 : BitVec 64) (h : FullHdr)
+    (vals : List (BitVec 8)) (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32))
+    (sc : List (BitVec 64)) (R : Mem 64 → Prop)
+    (q p qss qsi : BitVec 64) (vals' : List (BitVec 8))
+    (lvl' rsns' trl' tpos' : List (BitVec 32)) (m : Mem 64) : Prop :=
+  BtRawLoopInv h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl
+    h p q qsi qss vals' lvl' rsns' trl' tpos' hp ps ∧
+  BtMem p0 h h vals' fl lvl' rsns' trl' tpos' qs ftrl hp ps sc R m
 
 /-- WP soundness proof for `kissat_backtrack_without_updating_phases`. -/
 public theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
@@ -1076,107 +751,213 @@ public theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
       Func.wp Γ kissat_backtrack_without_updating_phases_body a m Q X := by
   rintro ⟨p0, target_lvl, ⟨⟩⟩ m Q X
     ⟨h, vals, fl, lvl, rsns, trl, tpos, qs, ftrl, hp, ps, sc, R, hok, hm, hPost⟩
-  unfold kissat_backtrack_without_updating_phases_body
-  dsimp only [Func.wp]
-  have hmax_lt : h.max_vars.toNat < 2 ^ 31 := hok.max_vars_lt
-  have hm0 := btRawMem_split rfl hm
-  clear hm
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        simp only [hc, ↓reduceIte] at hPost
-        exact hPost
-    · ftactic =>
-        have hlt_cl : target_lvl.toNat < h.cur_level.toNat := Nat.lt_of_not_le hc
-        have htl_mv : target_lvl.toNat < h.max_vars.toNat := (hok.target_lvl_lt hlt_cl).1
-        have hftrl_len : target_lvl.toNat + 1 < ftrl.length := (hok.target_lvl_lt hlt_cl).2
-        have hnot_le : ¬h.cur_level.toNat ≤ target_lvl.toNat := by omega
-        simp only [hnot_le, ↓reduceIte] at hPost
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              refine wp_join_group (ts := [i64]) (fun res m_q =>
-                ∃ q0 : BitVec 64,
-                  res = (q0, ()) ∧
-                  q0.toNat =
-                    min (ftrl[target_lvl.toNat + 1]?.getD 0#32).toNat h.trail_end.toNat ∧
-                  (BacktrackRawMem p0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) m_q)
-                ?_ ?_
-              · rintro _ ⟨q0, ⟨⟩⟩ m_q ⟨q0', hres, hq0_nat, hm_q⟩
-                simp only [Prod.mk.injEq, and_true] at hres
-                subst hres
-                rw [Blocks.get_here]
-                have hinv0 := btRaw_inv_base hok hq0_nat hlt_cl
-                refine wp_join_group (ts := [i64, i64, i64]) (fun res m_out =>
-                  ∃ st1 : BtLoopSt h vals lvl rsns trl tpos ftrl hp ps q0.toNat target_lvl,
-                    res = (st1.q, st1.p, st1.unass_add, ()) ∧
-                    st1.p.toNat = h.trail_end.toNat ∧
-                    let qsi_fin := if h.stable = 0#64 then st1.q_idx else h.q_search_idx
-                    let qss_fin := if h.stable = 0#64 then st1.q_stamp else h.q_search_stamp
-                    (BacktrackRawMem p0
-                      (((h.set_heap_len st1.hcur.heap_len).set_q_search_idx
-                        qsi_fin).set_q_search_stamp qss_fin)
-                      st1.vals fl st1.lvl st1.rsns st1.trl st1.tpos qs ftrl st1.hp st1.ps sc ⋆
-                      R) m_out) ?_ ?_
-                · rintro _ ⟨q_f, p_f, ua_f, ⟨⟩⟩ m_out ⟨st1, hres_o, hp_eq, hm_out⟩
-                  simp only [Prod.mk.injEq, and_true] at hres_o
-                  rcases hres_o with ⟨rfl, rfl, rfl⟩
-                  rw [Blocks.get_here]
-                  let qsi_fin := if h.stable = 0#64 then st1.q_idx else h.q_search_idx
-                  let qss_fin := if h.stable = 0#64 then st1.q_stamp else h.q_search_stamp
-                  have hm_out' := btRawMem_split
-                    (cfg_bt_pre h st1.hcur.heap_len qsi_fin qss_fin) hm_out
-                  clear hm_out
-                  refine btRaw_post_wp Γ Q X p0 q0 st1.q target_lvl st1.unass_add h
-                    st1.hcur.heap_len qsi_fin qss_fin _ _ st1.inv.q_start_le hm_out' ?_
-                  intro prop' m' hprop' hm_fin
-                  have hpost := btRaw_inv_finish
-                    (unass' := h.unassigned + st1.unass_add) hok hlt_cl hq0_nat.symm
-                    st1.inv hp_eq hprop'
-                  have hpost' : BacktrackRawPost h vals lvl rsns trl tpos ftrl hp ps
-                      target_lvl st1.hcur.heap_len (h.unassigned + st1.unass_add)
-                      qsi_fin qss_fin st1.q prop' st1.vals st1.lvl st1.rsns st1.trl
-                      st1.tpos st1.hp st1.ps := by
-                    by_cases hst0 : h.stable = 0#64
-                    · simpa [qsi_fin, qss_fin, hst0] using hpost
-                    · obtain ⟨hq1, hq2⟩ := st1.inv.stable_unch hst0
-                      simpa [qsi_fin, qss_fin, hst0, hq1, hq2] using hpost
-                  exact hPost st1.hcur.heap_len (h.unassigned + st1.unass_add)
-                    qsi_fin qss_fin st1.q prop' st1.vals st1.lvl st1.rsns st1.trl
-                    st1.tpos st1.hp st1.ps m' hpost'
-                    (btRawMem_repack (FullHdr.cfg_backtrackRawHdrSet h _ _ _ _ _ _ _) hm_fin)
-                · intro Jout hJout
-                  have hm_q' := btRawMem_split rfl hm_q
-                  clear hm_q
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        exact btRaw_stable_loop_wp Γ Q X hPush p0 target_lvl q0 h vals fl lvl rsns
-                          trl tpos qs ftrl hp ps sc R m_q Jout hok hc hinv0
-                          (btRawMem_repack rfl hm_q')
-                          fun st1 m_out hp_eq hm_out =>
-                            hJout (st1.q, st1.p, st1.unass_add, ()) m_out
-                              ⟨st1, rfl, hp_eq, hm_out⟩
-                    · ftactic =>
-                        exact btRaw_focused_loop_wp Γ Q X p0 target_lvl q0 h vals fl lvl rsns
-                          trl tpos qs ftrl hp ps sc R m_q Jout hok hc hinv0
-                          (btRawMem_repack rfl hm_q')
-                          fun st1 m_out hp_eq hm_out =>
-                            hJout (st1.q, st1.p, st1.unass_add, ()) m_out
-                              ⟨st1, rfl, hp_eq, hm_out⟩
-              · intro Jq hJq
-                have hget_f :
-                    ftrl[((target_lvl.toNat + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64) / 4]'(by grind) =
-                      ftrl[target_lvl.toNat + 1]?.getD 0#32 := by grind
-                have hget_fbv :
-                    ftrl[((target_lvl + 1#64) * 4#64).toNat / 4]'(by grind) =
-                      ftrl[target_lvl.toNat + 1]?.getD 0#32 := by grind
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      exact ⟨h.trail_end, rfl, by grind, btRawMem_repack rfl hm0⟩
-                  · ftactic =>
-                      refine ⟨(ftrl[target_lvl.toNat + 1]?.getD 0#32).setWidth 64,
-                        by rw [hget_fbv], by grind, btRawMem_repack rfl hm0⟩
+  dsimp only [Func.wp, kissat_backtrack_without_updating_phases_body]
+  have hm0 := btMem_of_raw rfl hm
+  refine bt_prologue_wp (fun hlt => (hok.target_lvl_lt hlt).2) hm0
+    (fun hle => by rw [ite_eq_left hle] at hPost; exact hPost) fun hlt_cl _ q0 hq0_nat => ?_
+  rw [ite_eq_right (Nat.not_le_of_lt hlt_cl)] at hPost
+  rw [Blocks.get_here]
+  have hinv0 := btRaw_inv_base hok hq0_nat hlt_cl
+  refine wp_join_state (α := BtOutSt) (fun s => (s.1.1, s.1.2.1, s.1.2.2, ()))
+    (fun s mo => BtOutInv p0 target_lvl q0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R
+      s.1.1 s.1.2.1 s.2.1.1 s.2.1.2.1 s.2.1.2.2 s.2.2.1.1 s.2.2.1.2.1 s.2.2.1.2.2.1
+      s.2.2.1.2.2.2.1 s.2.2.1.2.2.2.2 s.2.2.2.1 s.2.2.2.2 mo) ?_ ?_
+  · rintro _ ⟨⟨qf, pf, uaf⟩, ⟨hlf, qsif, qssf⟩, ⟨vsf, lvf, rsf, trf, tpf⟩, hpf, psf⟩ mo
+      ⟨hp_eq, hinv_o, hmo⟩
+    dsimp only [Blocks.get]
+    refine bt_post_wp hmo fun prop' m' hprop' hm_fin =>
+      hPost hlf (h.unassigned + uaf) qsif qssf qf prop' vsf lvf rsf trf tpf hpf psf m'
+        (btRaw_inv_finish hok hlt_cl hq0_nat.symm hinv_o hp_eq hprop')
+        (btMem_to_raw (FullHdr.cfg_backtrackRawHdrSet h _ _ _ _ _ _ _) hm_fin)
+  · intro _ hJout
+    refine bt_ld_hdr (by decide) (FullHdr.slice_stable h) hm0 <|
+      bt_jnz_ne rfl rfl (fun hstab_ne => ?_) (fun hstab0 => ?_)
+    · refine bt_ld_stable_hdrs hm0 <|
+        wp_while_state (α := BtStabSt) (fun s => (s.1.1, s.1.2.1, s.1.2.2, ()))
+          (fun s => h.trail_end.toNat - s.1.2.1.toNat)
+          (fun s mw => BtStabInv p0 target_lvl q0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R
+            s.1.1 s.1.2.1 s.2.1 s.2.2.1.1 s.2.2.1.2.1 s.2.2.1.2.2.1 s.2.2.1.2.2.2.1
+            s.2.2.1.2.2.2.2 s.2.2.2.1 s.2.2.2.2 mw) ?_ ?_
+      · intro _ hJw
+        exact head_wp_jump rfl rfl <|
+          hJw ((q0, q0, 0#64), h.heap_len, (vals, lvl, rsns, trl, tpos), hp, ps) m
+            ⟨by rw [bt_hdr_self_hl]; exact hinv0, by rw [bt_hdr_self_hl]; exact hm0⟩
+      · rintro _ ⟨⟨q1, p1, ua1⟩, hl1, ⟨vs1, lv1, rs1, tr1, tp1⟩, hp1, ps1⟩ mw1 ⟨hinv1, hmw1⟩ hstep
+        dsimp only [Blocks.get]
+        have hst_vals : 2 * h.cur_vars.toNat ≤ vs1.length := hinv1.vals_len.symm ▸ hok.vals_len
+        have hst_lvl : h.cur_vars.toNat ≤ lv1.length := hinv1.lvl_len.symm ▸ hok.lvl_len
+        have hst_rsns : h.cur_vars.toNat ≤ rs1.length := hinv1.rsns_len.symm ▸ hok.rsns_len
+        have hst_trl : h.cur_vars.toNat ≤ tr1.length := hinv1.trl_len.symm ▸ hok.trl_len
+        have hst_tpos : h.cur_vars.toNat ≤ tp1.length := hinv1.tpos_len.symm ▸ hok.tpos_len
+        have hst_hp : h.cur_vars.toNat ≤ hp1.length := hinv1.hp_len.symm ▸ hok.hp_len
+        have hst_ps : h.cur_vars.toNat ≤ ps1.length := hinv1.ps_len.symm ▸ hok.ps_len
+        refine bt_jnz_ult rfl rfl (fun hp_lt => ?_) (fun hge => head_wp_jump rfl rfl <|
+          hJout ((q1, p1, ua1), (hl1, h.q_search_idx, h.q_search_stamp),
+            (vs1, lv1, rs1, tr1, tp1), hp1, ps1) mw1
+            ⟨Nat.le_antisymm hinv1.p_le hge, hinv1, by rw [bt_hdr_self_qsi_qss]; exact hmw1⟩)
+        have hp_trl : p1.toNat < tr1.length :=
+          Nat.lt_of_lt_of_le hp_lt (Nat.le_trans hok.trail_end_le hst_trl)
+        have hq_trl : q1.toNat < tr1.length := Nat.lt_of_le_of_lt hinv1.qp hp_trl
+        have hdec : h.trail_end.toNat - (p1 + 1#64).toNat < h.trail_end.toNat - p1.toNat :=
+          Common.bv64_add1_toNat_lt hp_lt ▸ Nat.sub_lt_sub_left hp_lt (Nat.lt_succ_self p1.toNat)
+        refine bt_ld_lit_v_wp hp_trl (bt_focus_a1 hmw1) ?_
+        let lit := tr1[p1.toNat]'hp_trl
+        have hlit_getD : tr1[p1.toNat]?.getD 0#32 = lit := list_getD_eq_getElem hp_trl
+        refine wp_join_state (α := BtStabSt) (fun s => (s.1.1, s.1.2.2, ()))
+          (fun s m_lp => s.1.2.1 = p1 + 1#64 ∧
+            BtStabInv p0 target_lvl q0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R
+              s.1.1 s.1.2.1 s.2.1 s.2.2.1.1 s.2.2.1.2.1 s.2.2.1.2.2.1 s.2.2.1.2.2.2.1
+              s.2.2.1.2.2.2.2 s.2.2.2.1 s.2.2.2.2 m_lp) ?_ ?_
+        · intro _ st2 m_lp ⟨hp2, hinv2⟩
+          dsimp only [Blocks.get]
+          exact head_wp_add rfl rfl <| head_wp_jump rfl (by rw [hp2]; rfl) <|
+            hstep st2 m_lp (hp2.symm ▸ hdec) hinv2
+        · intro _ hJs
+          refine wp_join0 (fun m_el => mw1 = m_el ∧
+            (lit.toNat / 2 < h.cur_vars.toNat →
+              target_lvl.toNat < (lv1[lit.toNat / 2]?.getD 0#32).toNat)) ?_ ?_
+          · intro _ _ ⟨rfl, hnotkeep⟩
+            dsimp only [Blocks.get]
+            refine wp_join_state (α := BtStabSt) (fun s => (s.1.2.2, ()))
+              (fun s m_u => s.1.1 = q1 ∧ s.1.2.1 = p1 + 1#64 ∧
+                BtStabInv p0 target_lvl q0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R
+                  s.1.1 s.1.2.1 s.2.1 s.2.2.1.1 s.2.2.1.2.1 s.2.2.1.2.2.1 s.2.2.1.2.2.2.1
+                  s.2.2.1.2.2.2.2 s.2.2.2.1 s.2.2.2.2 m_u) ?_ ?_
+            · intro _ st2 m_u ⟨hq2, hp2, hinv2⟩
+              exact head_wp_jump rfl (by rw [hq2]; rfl) (hJs st2 m_u ⟨hp2, hinv2⟩)
+            · intro _ hJua
+              refine bt_unassign_branch_wp hst_vals hst_lvl hst_rsns hok.fl_len hmw1
+                (fun hv_lt _ uadd' m_fl hm_fl => ?_)
+                (fun hoob => head_wp_jump rfl rfl <|
+                  hJua ((q1, p1 + 1#64, ua1), hl1, (vs1, lv1, rs1, tr1, tp1), hp1, ps1) mw1
+                    ⟨rfl, rfl, btRaw_inv_oob hok hinv1 hp_lt (hlit_getD.symm ▸ hoob), hmw1⟩)
+              dsimp only [Blocks.get]
+              have hgt_lvl := hnotkeep hv_lt
+              let vs' := (vs1.set lit.toNat 0#8).set (lit.toNat ^^^ 1) 0#8
+              let lv' := lv1.set (lit.toNat / 2) 0#32
+              let rs' := rs1.set (lit.toNat / 2) 0xFFFFFFFF#32
+              have hm_hp : (HeapMem p0 (h.set_heap_len hl1) hp1 ps1 sc ⋆
+                  (btRawFixedHeap (h.set_heap_len hl1) vs' fl lv' rs' tr1 tp1 qs ftrl ⋆ R))
+                  m_fl := by
+                rw [← btRawMem_eq_heap]
+                exact btMem_to_raw (FullHdr.cfg_set_heap_len h hl1) hm_fl
+              refine head_wp_call rfl (hPush (p0, lit >>> (1 : Nat), ()) m_fl _ X
+                ⟨h.set_heap_len hl1, hp1, ps1, sc, _,
+                  ⟨Nat.lt_of_le_of_lt hok.cur_vars_le (Nat.lt_trans hok.max_vars_lt (by decide)),
+                    hst_hp, hst_ps, hok.sc_len⟩, hm_hp, fun hl' hp2 ps2 m' lhp2 lps2 hm' => ?_⟩)
+              have hm'' : BtMem p0 (h.set_heap_len hl') h vs' fl lv' rs' tr1 tp1 qs ftrl
+                  hp2 ps2 sc R m' := by
+                rw [← btRawFixedHeap_congr (FullHdr.cfg_set_heap_len (h.set_heap_len hl1) hl'),
+                  ← btRawMem_eq_heap, FullHdr.set_heap_len_idem] at hm'
+                exact btMem_of_raw (FullHdr.cfg_set_heap_len h hl') hm'
+              have hinv_u := btRaw_inv_unassign hok hinv1 hp_lt (hlit_getD.symm ▸ hv_lt)
+                (hlit_getD.symm ▸ hgt_lvl) ⟨hl', rfl⟩ (fun _ => hinv1.stable_unch hstab_ne)
+                (fun hb => absurd hb hstab_ne) lhp2 lps2
+              rw [hlit_getD] at hinv_u
+              exact head_wp_jump rfl rfl <|
+                hJua ((q1, p1 + 1#64, uadd'), hl', (vs', lv', rs', tr1, tp1), hp2, ps2) m'
+                  ⟨rfl, rfl, hinv_u, hm''⟩
+          · intro _ hJs2
+            refine bt_keep_branch_wp hst_lvl hst_tpos hq_trl hmw1
+              (fun hv_lt hle m' hm' => ?_)
+              (fun hnotkeep => head_wp_jump rfl rfl (hJs2 mw1 ⟨rfl, hnotkeep⟩))
+            have hinv_k := btRaw_inv_keep hok hinv1 hp_lt
+              (hlit_getD.symm ▸ hv_lt) (hlit_getD.symm ▸ hle)
+            rw [hlit_getD] at hinv_k
+            exact head_wp_jump rfl rfl <|
+              hJs ((q1 + 1#64, p1 + 1#64, ua1), hl1,
+                (vs1, lv1, rs1, tr1.set q1.toNat lit, tp1.set (lit.toNat / 2) (q1.setWidth 32)),
+                hp1, ps1) m' ⟨rfl, hinv_k, hm'⟩
+    · refine bt_ld_focused_hdrs hm0 <|
+        wp_while_state (α := BtFocSt)
+          (fun s => (s.1.1, s.1.2.1, s.1.2.2.1, s.1.2.2.2.1, s.1.2.2.2.2, ()))
+          (fun s => h.trail_end.toNat - s.1.2.1.toNat)
+          (fun s mw => BtFocInv p0 target_lvl q0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R
+            s.1.1 s.1.2.1 s.1.2.2.2.1 s.1.2.2.2.2 s.2.1 s.2.2.1 s.2.2.2.1 s.2.2.2.2.1
+            s.2.2.2.2.2 mw) ?_ ?_
+      · intro _ hJw
+        exact head_wp_jump rfl rfl <|
+          hJw ((q0, q0, 0#64, h.q_search_stamp, h.q_search_idx), (vals, lvl, rsns, trl, tpos))
+            m ⟨hinv0, hm0⟩
+      · rintro _ ⟨⟨q1, p1, ua1, qss1, qsi1⟩, ⟨vs1, lv1, rs1, tr1, tp1⟩⟩ mw1 ⟨hinv1, hmw1⟩ hstep
+        dsimp only [Blocks.get]
+        have hst_vals : 2 * h.cur_vars.toNat ≤ vs1.length := hinv1.vals_len.symm ▸ hok.vals_len
+        have hst_lvl : h.cur_vars.toNat ≤ lv1.length := hinv1.lvl_len.symm ▸ hok.lvl_len
+        have hst_rsns : h.cur_vars.toNat ≤ rs1.length := hinv1.rsns_len.symm ▸ hok.rsns_len
+        have hst_trl : h.cur_vars.toNat ≤ tr1.length := hinv1.trl_len.symm ▸ hok.trl_len
+        have hst_tpos : h.cur_vars.toNat ≤ tp1.length := hinv1.tpos_len.symm ▸ hok.tpos_len
+        refine bt_jnz_ult rfl rfl (fun hp_lt => ?_) (fun hge =>
+          bt_st_hdr (by decide) (FullHdr.slice_q_search_idx h)
+            (FullHdr.set_q_search_idx_toBytes h qsi1) hmw1 fun m1 hm1 =>
+          bt_st_hdr (by decide) (FullHdr.slice_q_search_stamp (h.set_q_search_idx _))
+            (FullHdr.set_q_search_stamp_toBytes _ qss1) hm1 fun m2 hm2 =>
+          head_wp_jump rfl rfl <|
+          hJout ((q1, p1, ua1), (h.heap_len, qsi1, qss1), (vs1, lv1, rs1, tr1, tp1), hp, ps) m2
+            ⟨Nat.le_antisymm hinv1.p_le hge, by rw [bt_hdr_self_hl]; exact hinv1,
+              by rw [bt_hdr_self_hl]; exact hm2⟩)
+        have hp_trl : p1.toNat < tr1.length :=
+          Nat.lt_of_lt_of_le hp_lt (Nat.le_trans hok.trail_end_le hst_trl)
+        have hq_trl : q1.toNat < tr1.length := Nat.lt_of_le_of_lt hinv1.qp hp_trl
+        have hdec : h.trail_end.toNat - (p1 + 1#64).toNat < h.trail_end.toNat - p1.toNat :=
+          Common.bv64_add1_toNat_lt hp_lt ▸ Nat.sub_lt_sub_left hp_lt (Nat.lt_succ_self p1.toNat)
+        refine bt_ld_lit_v_wp hp_trl (bt_focus_a1 hmw1) ?_
+        let lit := tr1[p1.toNat]'hp_trl
+        have hlit_getD : tr1[p1.toNat]?.getD 0#32 = lit := list_getD_eq_getElem hp_trl
+        refine wp_join_state (α := BtFocSt)
+          (fun s => (s.1.1, s.1.2.2.1, s.1.2.2.2.1, s.1.2.2.2.2, ()))
+          (fun s m_lp => s.1.2.1 = p1 + 1#64 ∧
+            BtFocInv p0 target_lvl q0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R
+              s.1.1 s.1.2.1 s.1.2.2.2.1 s.1.2.2.2.2 s.2.1 s.2.2.1 s.2.2.2.1 s.2.2.2.2.1
+              s.2.2.2.2.2 m_lp) ?_ ?_
+        · intro _ st2 m_lp ⟨hp2, hinv2⟩
+          dsimp only [Blocks.get]
+          exact head_wp_add rfl rfl <| head_wp_jump rfl (by rw [hp2]; rfl) <|
+            hstep st2 m_lp (hp2.symm ▸ hdec) hinv2
+        · intro _ hJs
+          refine wp_join0 (fun m_el => mw1 = m_el ∧
+            (lit.toNat / 2 < h.cur_vars.toNat →
+              target_lvl.toNat < (lv1[lit.toNat / 2]?.getD 0#32).toNat)) ?_ ?_
+          · intro _ _ ⟨rfl, hnotkeep⟩
+            dsimp only [Blocks.get]
+            refine wp_join_state (α := BtFocSt)
+              (fun s => (s.1.2.2.1, s.1.2.2.2.1, s.1.2.2.2.2, ()))
+              (fun s m_u => s.1.1 = q1 ∧ s.1.2.1 = p1 + 1#64 ∧
+                BtFocInv p0 target_lvl q0 h vals fl lvl rsns trl tpos qs ftrl hp ps sc R
+                  s.1.1 s.1.2.1 s.1.2.2.2.1 s.1.2.2.2.2 s.2.1 s.2.2.1 s.2.2.2.1 s.2.2.2.2.1
+                  s.2.2.2.2.2 m_u) ?_ ?_
+            · intro _ st2 m_u ⟨hq2, hp2, hinv2⟩
+              exact head_wp_jump rfl (by rw [hq2]; rfl) (hJs st2 m_u ⟨hp2, hinv2⟩)
+            · intro _ hJua
+              refine bt_unassign_branch_wp hst_vals hst_lvl hst_rsns hok.fl_len hmw1
+                (fun hv_lt _ uadd' m_fl hm_fl => ?_)
+                (fun hoob => head_wp_jump rfl rfl <|
+                  hJua ((q1, p1 + 1#64, ua1, qss1, qsi1), (vs1, lv1, rs1, tr1, tp1)) mw1
+                    ⟨rfl, rfl, btRaw_inv_oob hok hinv1 hp_lt (hlit_getD.symm ▸ hoob), hmw1⟩)
+              dsimp only [Blocks.get]
+              have hgt_lvl := hnotkeep hv_lt
+              refine bt_qs_update_wp (Common.bv32_shr1_toNat lit)
+                (Nat.lt_of_lt_of_le hv_lt hok.qs_len) hm_fl fun _ qss2 qsi2 => ?_
+              dsimp only [Blocks.get]
+              have hinv_u := btRaw_inv_unassign (hcur1 := h) (q_idx' := qsi2) (q_stamp' := qss2)
+                hok hinv1 hp_lt (hlit_getD.symm ▸ hv_lt) (hlit_getD.symm ▸ hgt_lvl)
+                ⟨h.heap_len, (bt_hdr_self_hl h).symm⟩ (fun hne => absurd hstab0 hne)
+                (fun _ => rfl) rfl rfl
+              rw [hlit_getD] at hinv_u
+              exact head_wp_jump rfl rfl <|
+                hJua ((q1, p1 + 1#64, uadd', qss2, qsi2),
+                  (((vs1.set lit.toNat 0#8).set (lit.toNat ^^^ 1) 0#8),
+                   lv1.set (lit.toNat / 2) 0#32, rs1.set (lit.toNat / 2) 0xFFFFFFFF#32, tr1, tp1))
+                  m_fl ⟨rfl, rfl, hinv_u, hm_fl⟩
+          · intro _ hJs2
+            refine bt_keep_branch_wp hst_lvl hst_tpos hq_trl hmw1
+              (fun hv_lt hle m' hm' => ?_)
+              (fun hnotkeep => head_wp_jump rfl rfl (hJs2 mw1 ⟨rfl, hnotkeep⟩))
+            have hinv_k := btRaw_inv_keep hok hinv1 hp_lt
+              (hlit_getD.symm ▸ hv_lt) (hlit_getD.symm ▸ hle)
+            rw [hlit_getD] at hinv_k
+            exact head_wp_jump rfl rfl <|
+              hJs ((q1 + 1#64, p1 + 1#64, ua1, qss1, qsi1),
+                (vs1, lv1, rs1, tr1.set q1.toNat lit, tp1.set (lit.toNat / 2) (q1.setWidth 32)))
+                m' ⟨rfl, hinv_k, hm'⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backtrack

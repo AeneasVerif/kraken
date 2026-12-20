@@ -237,7 +237,7 @@ private theorem loopDtTrueProb_not_wf_and_not_unsat :
     simp
   have hextr : extractValidatedDts? loopDtTrueProb loopDtTrueProb.dts.toList =
       some [(0, [[.dt 0]])] := by
-    have hdl : loopDtTrueProb.dts.toList = [⟨1, #[⟨0, #[1]⟩]⟩] := by decide
+    have hdl : loopDtTrueProb.dts.toList = [⟨1, #[⟨0, #[1]⟩]⟩] := rfl
     have hcl : (#[⟨0, #[1]⟩] : Array DtCtorWire).toList = [⟨0, #[1]⟩] := rfl
     have hne : (#[⟨0, #[1]⟩] : Array DtCtorWire).isEmpty = false := rfl
     have h1 : (1 : UInt32).toNat = 1 := rfl

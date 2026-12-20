@@ -6,6 +6,7 @@ public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepVerify.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelAlg.Flat
+public import LeanQbe.T.Examples.BRep.Build.VKernelPoly.Flat
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp
@@ -148,6 +149,24 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspBuildWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspFinWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyConvWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyEarClipWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyEarWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyFrameKit
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatShellWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtFinWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepFinWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWfWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyXformWp
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdMath
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdWp
@@ -217,6 +236,7 @@ public import LeanQbe.T.Examples.BRep.Ref.Tier0
 public import LeanQbe.T.Examples.BRep.Ref.TopoName
 public import LeanQbe.T.Examples.BRep.Ref.UvArrange
 public import LeanQbe.T.Examples.BRep.Ref.VKernelAlg
+public import LeanQbe.T.Examples.BRep.Ref.VKernelPoly
 public import LeanQbe.T.Examples.BRep.Spec.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Spec.BezierCert
 public import LeanQbe.T.Examples.BRep.Spec.BivPoly
@@ -243,6 +263,7 @@ public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
 public import LeanQbe.T.Examples.BRep.Spec.VKernelAlg
+public import LeanQbe.T.Examples.BRep.Spec.VKernelPoly
 public import LeanQbe.T.Examples.BRep.Spec.XformProd
 public import LeanQbe.T.Examples.BRep.Src.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Src.BezierCert
@@ -279,6 +300,7 @@ public import LeanQbe.T.Examples.BRep.Src.TopoName
 public import LeanQbe.T.Examples.BRep.Src.UvArrange
 public import LeanQbe.T.Examples.BRep.Src.VKernelAlg
 public import LeanQbe.T.Examples.BRep.Src.VKernelAlgHeader
+public import LeanQbe.T.Examples.BRep.Src.VKernelPoly
 public import LeanQbe.T.Examples.BRep.Src.XformProd
 
 set_option autoImplicit false

@@ -640,7 +640,7 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
           (img.roStateAtWith baseAddr (fun _ => none)).codeAddr items = some bs ∧
         ((img.roListAtWith baseAddr (fun _ => none)).drop pos).take
           (RodataItem.listByteSize items) = bs
-  | [], _, _ => ⟨[], rfl, by simp [RodataItem.listByteSize]⟩
+  | [], _, _ => ⟨[], rfl, rfl⟩
   | .bytes d :: rest, pos, hchk => by
     unfold checkRoItemsInImg at hchk
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hchk
@@ -648,9 +648,12 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
     obtain ⟨bsRest, hevRest, hslRest⟩ := roItems_evalBytesAt_of_check img baseAddr rest
       (pos + d.size) hrest
     refine ⟨d.data.toList ++ bsRest, ?_, ?_⟩
-    · simp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind,
-        pure, hevRest]
-    · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+    · change Option.bind (RodataItem.listEvalBytesAt _ _ rest)
+          (fun rs => some (d.data.toList ++ rs)) =
+        some (d.data.toList ++ bsRest)
+      rw [hevRest]; rfl
+    · change ((img.roListAtWith baseAddr (fun _ => none)).drop pos).take
+          (d.size + RodataItem.listByteSize rest) = d.data.toList ++ bsRest
       rw [list_take_drop_append, hslRest]
       congr 1
       apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit) rfl
@@ -673,9 +676,12 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
     obtain ⟨bsRest, hevRest, hslRest⟩ := roItems_evalBytesAt_of_check img baseAddr rest
       (pos + n) hrest
     refine ⟨List.replicate n 0 ++ bsRest, ?_, ?_⟩
-    · simp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind,
-        pure, hevRest]
-    · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+    · change Option.bind (RodataItem.listEvalBytesAt _ _ rest)
+          (fun rs => some (List.replicate n 0 ++ rs)) =
+        some (List.replicate n 0 ++ bsRest)
+      rw [hevRest]; rfl
+    · change ((img.roListAtWith baseAddr (fun _ => none)).drop pos).take
+          (n + RodataItem.listByteSize rest) = List.replicate n 0 ++ bsRest
       rw [list_take_drop_append, hslRest]
       congr 1
       apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit)
@@ -703,10 +709,16 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
         (pos + 8) hrest
       let addr : BitVec 64 := baseAddr.toBitVec + BitVec.ofNat 64 fnOff
       refine ⟨u64ToLeBytes addr ++ bsRest, ?_, ?_⟩
-      · dsimp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind, pure]
+      · change Option.bind
+            (((img.roStateAtWith baseAddr (fun _ => none)).codeAddr sym).map u64ToLeBytes)
+            (fun bs => Option.bind (RodataItem.listEvalBytesAt _ _ rest)
+              (fun rs => some (bs ++ rs))) =
+          some (u64ToLeBytes addr ++ bsRest)
         rw [hevRest]
         simp only [RoCodeImage.roStateAtWith, RoCodeImage.codeAddrAt, hent, Option.map_some, addr]
-      · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+        rfl
+      · change ((img.roListAtWith baseAddr (fun _ => none)).drop pos).take
+            (8 + RodataItem.listByteSize rest) = u64ToLeBytes addr ++ bsRest
         rw [list_take_drop_append, hslRest]
         congr 1
         let r0 : RoReloc := { offset := pos, target := sym, addend := 0, isCode := true }
@@ -744,10 +756,17 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
           (pos + 8) hrest
         let addr : BitVec 64 := baseAddr.toBitVec + BitVec.ofNat 64 roOff
         refine ⟨u64ToLeBytes (addr + add.toBitVec) ++ bsRest, ?_, ?_⟩
-        · dsimp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind, pure]
+        · change Option.bind
+              (((img.roStateAtWith baseAddr (fun _ => none)).addr sym).map
+                fun p => u64ToLeBytes (p + add.toBitVec))
+              (fun bs => Option.bind (RodataItem.listEvalBytesAt _ _ rest)
+                (fun rs => some (bs ++ rs))) =
+            some (u64ToLeBytes (addr + add.toBitVec) ++ bsRest)
           rw [hevRest]
           simp only [RoCodeImage.roStateAtWith, hro, Option.map_some, addr]
-        · simp only [RodataItem.listByteSize, RodataItem.byteSize]
+          rfl
+        · change ((img.roListAtWith baseAddr (fun _ => none)).drop pos).take
+              (8 + RodataItem.listByteSize rest) = u64ToLeBytes (addr + add.toBitVec) ++ bsRest
           rw [list_take_drop_append, hslRest]
           congr 1
           let r0 : RoReloc := { offset := pos, target := sym, addend := add, isCode := false }

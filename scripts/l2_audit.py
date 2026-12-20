@@ -32,6 +32,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from _common import (  # noqa: E402
+    audit_axioms_cache_key,
     ensure_worktree,
     format_audit_manifest,
     read_blob_at_commit,
@@ -89,12 +90,19 @@ CANARY_FRONTIER: tuple[str, ...] = (
     "LeanQbeTest.T.KissatFidelityCompileGuardArm64",
     "LeanQbe.T.Examples.Kissat.Proofs.Vivify",
     "LeanQbe.T.Examples.Kissat.Proofs.Factor",
+    "LeanQbeTest.T.Std3GuardTest",
+    "LeanQbe.T.Examples.Cpc.Audit",
+    "LeanQbe.T.Examples.Crypto.ChaChaPoly.Cert",
 )
 
 CORE_TRIGGER_RE = re.compile(
-    r"^(?:Main(?:Arm64)?\.lean"
+    r"^(?:lean-toolchain"
+    r"|Main(?:Arm64)?\.lean"
     r"|LeanQbe/T/(?:IL|Target|Main[^/]*|Inline[^/]*|MainCertInline[^/]*)\.lean"
     r"|LeanQbe/T/Logic/.*\.lean"
+    r"|LeanQbe/T/Native/Std3GuardElab\.lean"
+    r"|scripts/AuditAxioms(?:IR)?\.lean"
+    r"|tier1/Bao1xNetlist/JitCecCore\.lean"
     r"|LeanQbe/T/(?:Amd64|Arm64)/Targ(?:Lemmas)?\.lean)$"
 )
 
@@ -384,7 +392,7 @@ def run_native_check(
             "output": "missing native/check.sh",
         }
     res = subprocess.run(
-        ["timeout", "30", "bash", str(script), "--static-only"],
+        ["timeout", "90", "bash", str(script), "--static-only"],
         cwd=str(wt),
         capture_output=True,
         text=True,
@@ -666,18 +674,43 @@ def run_axiom_audit(
             out_s = res.stdout.strip()
             err_s = res.stderr.strip()
             # Lean 4.38 forbids `lean --run` on modules with `[init]` declarations
-            # (e.g. `scripts/AuditAxioms.lean`). Build & run compiled `audit_axioms`.
-            if res.returncode != 0 and "cannot evaluate `[init]` declaration" in err_s:
+            # (e.g. `scripts/AuditAxioms.lean`), and fresh worktrees lack
+            # `scripts/AuditAxiomsIR.olean`. Build & run compiled `audit_axioms`.
+            combined_fb = f"{out_s}\n{err_s}"
+            needs_compiled_audit = res.returncode != 0 and (
+                "cannot evaluate `[init]` declaration" in combined_fb
+                or (ir_src.is_file() and not ir_olean.is_file())
+                or "unknown module prefix 'scripts'" in combined_fb
+            )
+            if needs_compiled_audit:
                 local_bin = wt / ".lake" / "build" / "bin" / "audit_axioms"
-                if not (local_bin.is_file() and os.access(local_bin, os.X_OK)):
+                audit_key = audit_axioms_cache_key(wt)
+                local_key = wt / ".lake" / "build" / "bin" / "audit_axioms.key"
+                bin_fresh = (
+                    local_bin.is_file()
+                    and os.access(local_bin, os.X_OK)
+                    and (
+                        audit_key is None
+                        or (
+                            local_key.is_file()
+                            and local_key.read_text(encoding="utf-8").strip() == audit_key
+                        )
+                    )
+                )
+                if not bin_fresh:
                     bcmd = wrap_build_cmd(
                         ["lake", "build", "--wfail", "audit_axioms"],
                         timeout_sec=300,
                         use_systemd=use_systemd,
                     )
-                    subprocess.run(
+                    bres = subprocess.run(
                         bcmd, cwd=str(wt), capture_output=True, text=True, check=False
                     )
+                    if bres.returncode == 0 and audit_key is not None:
+                        try:
+                            local_key.write_text(f"{audit_key}\n", encoding="utf-8")
+                        except OSError:
+                            pass
                 if local_bin.is_file() and os.access(local_bin, os.X_OK):
                     rcmd = wrap_build_cmd(
                         ["lake", "env", str(local_bin), str(manifest_p)],

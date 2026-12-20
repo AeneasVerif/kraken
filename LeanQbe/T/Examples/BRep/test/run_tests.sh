@@ -164,7 +164,23 @@ QCSG_O="$BUILD_DIR/verified_brep_quadric_csg_prod_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitQuadricCsgProdAsm.lean --out "$QCSG_S" --stats)
 gcc -c "$QCSG_S" -o "$QCSG_O"
 
-echo "=== 2l. Emitting & running Stage V2 verified NativeBRepVKernelAlg x86-64 suite (24 exports / 51 fns, zero brep_exact_core.c) ==="
+echo "=== 2l. Emitting & running Stage V1a Zero-Unverified-C11 NativeBRepVKernelPoly E2E suite (20 exports / 48 fns) ==="
+VKPOLY_S="$BUILD_DIR/verified_brep_vkernel_poly_x64.S"
+VKPOLY_O="$BUILD_DIR/verified_brep_vkernel_poly_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelPolyAsm.lean --out "$VKPOLY_S" --stats)
+gcc -c "$VKPOLY_S" -o "$VKPOLY_O"
+mkdir -p "$BUILD_DIR/v1a_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_poly_e2e_test.c" \
+  "$PPROD_O" "$XFORM_O" "$MINKP_O" "$BSP3D_O" "$PBT_O" "$VKPOLY_O" "$STEP_EXP_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_vkernel_poly_e2e_test"
+"$BUILD_DIR/verified_vkernel_poly_e2e_test" --step-dir "$BUILD_DIR/v1a_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/v1a_step/manifest.json"
+fi
+
+echo "=== 2m. Emitting & running Stage V2 verified NativeBRepVKernelAlg x86-64 suite (24 exports / 51 fns, zero brep_exact_core.c) ==="
 VKALG_S="$BUILD_DIR/verified_brep_vkernel_alg_x64.S"
 VKALG_O="$BUILD_DIR/verified_brep_vkernel_alg_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelAlgAsm.lean --out "$VKALG_S" --stats)
