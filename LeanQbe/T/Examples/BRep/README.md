@@ -13,7 +13,7 @@ This directory strictly separates the **formally verified kernel** from the **un
 geometric producer/driver**:
 
 ### A. Formally Verified LeanQbe Core (Zero `sorry`, `<= std3` `#assert_std3` on Every Public Theorem)
-- **347 / 347 verified Extended C0 functions across 27 `BRep/Src` modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: **78** core B-Rep functions across modules 1–11 + **10** `NumFieldPrim` functions in module 12 + **19** Phase-2 Superpowers certificate checkers across modules 13–15 + **11** Phase-3b 2D Line+Conic DCEL arrangement & coplanar cap-merge certifiers in module 16 + **23** Phase-3a `QqbarGeom` universal algebraic geometry predicates in module 17 + **12** Phase-5a 3D Polyhedral BSP/Nef Boolean producer functions in module 20 + **12** Phase-5b 3D Quadric/Torus SSI curve-graph & 3-cell boundary extraction certifier functions in module 22 + **17** Phase-6 Wave P6-1 `XformProd` functions in module 23 + **17** Phase-6 Wave P6-4 `MinkowskiProd` functions in module 24 + **21** Phase-6 Wave P6-2 `ProfileProd` functions in module 25 + **17** Track `T2b` `AnalyticTotal` functions in module 26 + **24** Track `T2a` (`P6-5`) `QuadricCsgProd` functions in module 27 + **22** Track `T1` `PolyBoolTotal` functions + **33** `StepExport` + **31** `StepVerify` STEP v2 emitter/verifier functions; plus pure-math modules 18 `CayleyArcSnapMath`, 19 `SuperpowersSet3`, 21 `CurvedBridge{Stereo,Cyl,CylSphere,Torus}`, `LiveUvBvhBridge`, `RaySamplesBridge`, and `StepRelSpecMath`):
+- **446 / 446 verified Extended C0 functions across 29 `BRep/Src` modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: `78` core + `10` `NumFieldPrim` + `19` Superpowers certs + `11` `Dcel2DCert` + `23` `QqbarGeom` + `12` `Bsp3D` + `12` `QuadricSsiCert` + `17` `XformProd` + `17` `MinkowskiProd` + `21` `ProfileProd` + `17` `AnalyticTotal` + `24` `QuadricCsgProd` + `48` `VKernelPoly` + `51` `VKernelAlg` + `22` `PolyBoolTotal` + `33` `StepExport` + `31` `StepVerify`; plus pure-math `CayleyArcSnapMath`, `SuperpowersSet3`, `CurvedBridge*`, `LiveUvBvhBridge`, `RaySamplesBridge`, and `StepRelSpecMath`):
   1. `Tier0` (`18` fns, closed `brepTier0Unit`): IEEE-754 order-key bijection, `BrepIvBox3`, `14-DOP`,
      `BrepFb64` interval arithmetic + centered-form implicit disjointness, exact 128-bit `orient2d_i128`.
   2. `PoolTransfer` (`10` fns, `brepPoolTransferSegCert`): zero-leak cross-`BiPool` deep copy across
@@ -251,6 +251,19 @@ geometric producer/driver**:
       decomposer (`qcsg_produced_branch_parity_even`, `qcsg_cellular_pairing_watertight`), and
       by-construction `QssiAllOk` self-certification (`qcsg_produced_satisfies_qssiAllOk`,
       `qcsg_produce_total_of_wf`).
+  28. `VKernelPoly` (`48` pure-GPR fns = `20` exports + `28` helpers, closed `brepVKernelPolyUnit`,
+      FrameCalc V2.10, `<= std3`, `0 sorry`, `31/31` `audit_axioms --strict-std3 bad=0`): arena
+      `VkPolyShell` validator, `ProfileProd`/`XformProd`/`StepExport` v2/`PolyBoolTotal` converters,
+      exact Eberly multi-hole bridging & ear-clipping, Green-Gauss volume & non-convex BSP builder,
+      and exact Cramer half-space materializer (zero-`brep_exact_core.c` / zero-OCCT polyhedral E2E).
+  29. `VKernelAlg` (`51` pure-GPR fns = `24` exports + `27` internal, closed `brepVKernelAlgUnit`,
+      `<= std3`, `0 sorry`, `100%` `#assert_std3`, `65/65` `audit_axioms --strict-std3 bad=0`):
+      caller-arena-backed (`0` `malloc`/floats/externs/exits) exact algebraic runtime engine across
+      4 layers: (1) base-`2^32` `VkBigInt` + certified `Arb`-style dyadic ball polynomial sign
+      filter (`vkAlg_ball_eval_poly1_sound`), (2) `ℤ[x]` (`deg <= 32`) PRS GCD, square-free, Sturm
+      counting, & `VkAlgReal` refine/cmp, (3) `ℤ[u][v]` (`deg_u, deg_v <= 12`) Bareiss+Newton
+      `Res_v`/`Disc_v` & exact curve half-space / disjointness certification, and (4) exact
+      cyclotomic `Q(cos 2π/n)` minimal polynomial & `(cos, sin)` brackets (`3 <= n <= 32`).
 - **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,QqbarGeomUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
@@ -294,6 +307,8 @@ geometric producer/driver**:
   - `NativeBRepProfileProd` (**14** exported pure-GPR public API symbols / **21** verified functions total, `9,472 B` x64 + `6,084 B` AAPCS64, `0` relocations, `22/22` `audit_axioms --strict-std3 bad=0`, emitted standalone by `scripts/EmitProfileProdAsm.lean`, wired live into `brep_profiles_{extrude,revolve}.inc` via `brep_profile_prod_{proto.h,live.inc}`).
   - `NativeBRepAnalyticTotal` (**16** exported pure-GPR public API symbols / **17** verified functions total, `5,661 B` x64 + `4,288 B` AAPCS64, `0` relocations, `36/36` `audit_axioms --strict-std3 bad=0`, emitted standalone by `scripts/EmitAnalyticTotalAsm.lean`, wired live into `brep_exact_core.{h,c}` via `brep_analytic_total_{proto.h,live.inc}`).
   - `NativeBRepQuadricCsgProd` (**13** exported pure-GPR public API symbols / **24** verified functions total, `12,943 B` x64 + `8,776 B` AAPCS64, `0` relocations, `46/46` `audit_axioms --strict-std3 bad=0`, emitted standalone by `scripts/EmitQuadricCsgProdAsm.lean`, wired live into `brep_exact_core.{h,c}` via `brep_quadric_csg_prod_{proto.h,live.inc}`).
+  - `NativeBRepVKernelPoly` (**20** exports / **48** fns, `30,567 B` x64 + `24,404 B` AAPCS64, `0` relocations, `31/31` `audit_axioms --strict-std3 bad=0`, `scripts/EmitVKernelPolyAsm.lean`, `runtime/brep_vkernel_poly_proto.h`).
+  - `NativeBRepVKernelAlg` (**24** exported pure-GPR public API symbols / **51** verified functions total, `34,985 B` x64 + `27,400 B` AAPCS64, `0` relocations, `65/65` `audit_axioms --strict-std3 bad=0`, emitted standalone by `scripts/EmitVKernelAlgAsm.lean`, standalone zero-unverified-C11 E2E test `test/verified_vkernel_alg_e2e_test.c` linking `0` `brep_exact_core.c`, `870/870` PASS `-O3` & `ASan+UBSan+LSan`).
   - `NativeBRepRurNfp` (**349** functions, **23** exported symbols: `13` `brep_rur_*`/`brep_nf_prim_sgn` + `10` `brep_nfp_*`, `124,822 B` x64, SysV x86-64 + AAPCS64 via Prefix-Reuse Strategy-A+ reusing `NativeFlintQqbar`'s `82` verified prefix shards + `22` tail shards per arch).
   - `NativeSlvs1Krawczyk` (`NumOpt/{Amd64,Arm64}/`, **3** exported verified algebraic Krawczyk root-uniqueness certifiers, `11,694 B` x64, SysV x86-64 + AAPCS64).
   - `NativeSlvs2Krawczyk` (`NumOpt/{Amd64,Arm64}/`, **56** pure-GPR fns, **6** exported verified transcendental `SLVS2` Krawczyk certifiers covering all 13 opcodes `CONST..SQUARE + SIN/COS/ASIN/ACOS`, `16,343 B` x64 + `13,724 B` AAPCS64, `0` relocations, emitted by `scripts/EmitSlvs2Asm.lean`, hooked live into `System::Solve()` of both **SolveSpace** and **Zero-OCCT Dune 3D** via clean-room `adapters/solvespace/slvs2_solve_cert.{hpp,cpp}`).
@@ -580,103 +595,35 @@ geometric producer/driver**:
   `Proofs/LiveUvBvhBridge.lean`, `17/17` `#assert_std3`, `audit_axioms --strict-std3 bad=0`, exercised live
   on silicon by `test/verified_live_uv_bvh_test.c`, `52/52` PASS under `-O3` and ASan+UBSan+LSan
   `detect_leaks=1`).
-- **Track G6 — Verified `±εn` Face-Side Witnesses (`RaySamplesCoverSolids`), Live Pure-Planar `NativeBRepBsp3D` CSG Fast-Path, & SolveSpace AP214 STEP Export**:
-  - *G6a (`Proofs/RaySamplesBridge.lean` + `runtime/brep_cert_live_rays.inc`):* Zero-Mathlib (`42/42`
-    `#assert_std3`, `16/16` registered headlines verified `audit_axioms --strict-std3 bad=0`) Lean bridge
-    proving path-connected invariance across boundary-free components via `CReal` Dedekind bisection
-    (`continuousPath3_avoids_boundary_invariant`, `plPath3_avoids_boundary_invariant`), non-phantom boundary
-    crossing from strict `±εn` sign transition (`faceSideStrictTransition_crosses_boundary`), mechanical
-    discharge of `MasterSoundness.RaySamplesCoverSolids` (`face_side_witnesses_discharge_raySamplesCoverSolids`
-    and `setEq3_regOp_of_face_side_witnesses`), planar `PointInFace` `±εn` and polyhedral `Bsp3D` open-cell
-    convexity bridges (`planar_pointInFace_interior_witness_sides`, `bsp3d_face_side_witnesses_discharge_setEq3`),
-    and end-to-end `MasterSoundness` corollaries (`dual_partition_setEq3_of_face_side_witnesses`,
-    `disjoint_boolean_setEq3_of_face_side_witnesses`). Live inside `brep_cert_check`, `brep_cert_live_rays.inc`
-    extracts an exact interior UV witness on every face of `shC` (and validates strict interiority of every
-    `sw->wit_u/wit_v` and bounds of every origin/sheet face index fail-closed on active sub-faces of
-    `shA`/`shB`), evaluates exact surface points and outward normals, adapts exact rational `±2^{-k}·n` steps
-    (down to `2^{-90}` for thin walls & `±1e-14` micro-gaps), classifies both sides via exact
-    `brep_point_in_solid` (routing bounded polyhedral solids through live `leanqbe_brep_bsp3d_point_in_tree`),
-    enforces strict outward sign transition on `shC` (rejecting inverted normals and phantom internal walls
-    fail-closed), and batches all witness points through verified `leanqbe_brep_check_ray_samples_all`.
-  - *G6b (`runtime/brep_bsp3d_proto.h` + `runtime/brep_bsp3d_fastpath.inc` + `scripts/EmitBRepAsm.lean`):*
-    `brep_boolean_exec` routes eligible pure-planar rational (`nf->deg == 1`) polyhedral solids within
-    `NativeBRepBsp3D`'s verified overflow bounds (`|a,b,c,x,y,z| ≤ 2^18`, `|d| ≤ 2^38`) directly through
-    live kernel-verified SysV x86-64 `NativeBRepBsp3D` (`leanqbe_brep_bsp3d_{check_tree_wf,boolean_merge,
-    prune_inplace,check_poly_wf,classify_poly,filter_faces,point_in_tree}`, tracked via `x64_stats.bsp3d_calls`
-    and `BREP_X64_MOD_BSP3D`), decomposing convex/concave/multi-hole planar polygons via exact rational hole
-    bridging & ear-clipping, building certified bounded exact integer BSP trees (verifying both the extreme
-    ray at infinity and an explicit exterior AABB probe return `OUT`, rejecting inverted-shell complement trees
-    fail-closed), executing linear-space Boolean merge, and emitting watertight shells with full exact witnesses
-    verified by `brep_cert_check == BREP_OK` (`test/verified_g6_bsp3d_rays_test.c`: `34/34` PASS under `-O3` &
-    ASan+UBSan+LSan; `15/15` FreeCAD 1.1.3 OCCT `BRepCheck=OK + BOPCheck=OK` at `MaxTol = 1.00e-07`). Also
-    upgrades `Bsp3DMath.lean` to eliminate `CReal.pow` so `bspApplyOp_toSet3` and `bsp3dMerge_toSet3_exact`
-    pass `audit_axioms --strict-std3 bad=0`.
-  - *SolveSpace AP214 STEP Export:* `brep_export_step_ap214` now lives in `brep_exact_core.c` (with exact
-    3-point `CIRCLE` recognition in `brep_export_step`), and `adapters/solvespace/cag_bridge.cpp`
-    (`CagExportToStep`) exports directly via `brep_export_step_ap214`.
-- **Phase 6 Wave P6-3 — Live End-to-End Verified STEP v2 (`NativeBRepStepExport` v2 + `NativeBRepStepVerify --strict`)**:
-  - *Runtime ABI & Live Bridge (`runtime/brep_step_v2_proto.h` + `runtime/brep_step_v2_live.inc`, `+0` `.lean` modules):*
-    Exposes strong/weak LP64 `_Static_assert`-locked linkage (`-DBREP_LINK_VERIFIED_X64_STEP_V2` strong,
-    `-DBREP_LINK_VERIFIED_X64` weak fallback) for all `13` `NativeBRepStepExport` v2 and `8` `NativeBRepStepVerify`
-    SysV x86-64 symbols, tracked in `BrepX64CallStats` (`step_export_v2_calls`, `step_verify_x64_calls`,
-    `BREP_X64_MOD_STEP_EXPORT_V2`, `BREP_X64_MOD_STEP_VERIFY`). Eligible polyhedral/planar shells export directly
-    through live verified x86-64 `NativeBRepStepExport` v2 (AP214 Ed.3 `flags=0` and AP242 `flags=1`, exact
-    GCD-reduced micron edge/plane frames); curved quadric, hyperboloid (`SURFACE_OF_REVOLUTION`), irrational,
-    and sub-micron shells use the hardened strict Part 21:2002 C11 emitter (`brep_fmt_step_real`: locale-safe
-    `,`->`.` normalization, mandatory `.`, uppercase `E`, `-0.0 -> 0.`, finite check — closing the bare-integer
-    `err=111` gap across `brep_profiles`; `brep_export_step_*` emits one `MANIFOLD_SOLID_BREP` per closed sheet,
-    while hollow `BREP_WITH_VOIDS` cavities with AIC 514 `WR5` `ORIENTED_CLOSED_SHELL .F.` are emitted by
-    `brep_minkowski_export_step_{ap214,ap242}`).
-    **Every** STEP export across `brep_exact_core`, `brep_profiles`, `brep_minkowski`, `brep_freeform`, SolveSpace
-    (`CagExportToStep{,Ap242}`), Zero-OCCT Dune 3D (`export_step{,_ap242}`), FreeCAD (`fc_export_step{,_ap242}`,
-    `fc_verify_step_file_x64`), and `pybrep_query` / CAD Studio (`schema=ap214|ap242`, `X-Step-Verified-X64`,
-    `X-Step-Export-V2-Used`, `active_mask=255` across `8/8` verified images) is self-verified in memory / on disk
-    by live verified x86-64 `NativeBRepStepVerify --strict` (`flags=1`), failing closed on any conformance violation
-    (`test/verified_step_v2_e2e_test.c`: `75/75` PASS under `-O3` & ASan+UBSan+LSan, `18/18` FreeCAD 1.1.3
-    `BRepCheck=OK + BOPCheck=OK` at `MaxTol=1.00e-07`, `7/7` adversarial tamper rejections with exact error codes,
-    `LC_NUMERIC=de_DE.utf8` comma-locale & OOB/corrupt-loop fail-closed regressions, and `64/64` weak-link fallback
-    PASS with `0` NULL-pointer crashes).
-- **Phase 6 Wave P6-4 — Live Verified Exact Polyhedral Minkowski, Chamfer & Shelling Producer (`NativeBRepMinkowskiProd`)**:
-  - *Runtime ABI & Live Bridge (`runtime/brep_minkowski_prod_proto.h` + `runtime/brep_minkowski_prod_live.inc`):*
-    Exposes strong/weak LP64 `_Static_assert`-locked linkage (`-DBREP_LINK_VERIFIED_X64_MINKP` strong,
-    `-DBREP_LINK_VERIFIED_X64` weak fallback) for all `14` `NativeBRepMinkowskiProd` SysV x86-64 symbols,
-    tracked in `BrepX64CallStats` (`mink_prod_calls`, `BREP_X64_MOD_MINK_PROD = 12`, fn IDs `69..73`). Routes exact
-    rectilinear `L∞` box dilation (`A ⊕ [-r,r]³`), `L∞`/`L1` convex half-space erosion (`A ⊖ B_r`), exact integer
-    edge/corner polyhedral chamfering (`brep_minkowski_chamfer_{box_i64,poly}`), and closed/open-top hollow-box
-    shelling + cavity-separation certification LIVE through verified x86-64 `leanqbe_brep_minkp_*`, seamlessly
-    falling back for spherical-corner rounding or out-of-range inputs (`test/verified_minkowski_prod_test.c`:
-    `8/8` PASS across all `14/14` exported symbols cross-checked on 3D grids against live verified `NativeBRepBsp3D`
-    under `-O3 -Werror` & ASan+UBSan+LSan; `test/brep_minkowski_test.c`: `42/42` PASS live with `mink_prod_calls=47`
-    under `-O3` & ASan+UBSan+LSan + `42/42` weak-link fallback PASS + `29/29` FreeCAD 1.1.3 / OCCT 7.9 AP214 STEP
-    `BRepCheck=OK + BOPCheck=OK` at `MaxTol=1.00e-07`, `RelErr <= 4.33e-15` on `M15–M20b` and `<= 1.51e-09` across
-    all `29` STEP models).
-  - *Scope & Trust-Boundary note:* `NativeBRepMinkowskiProd` formally verifies all `14` pure-GPR half-space
-    offset, chamfer bevel-plane, `Bsp3D` tree construction (erosion, rectilinear/outer dilation, chamfer, linear-space
-    $O(k)$ shelling), and cavity-separation checks over bounded integer inputs (`|a,b,c,x,y,z,r| <= 2^18`,
-    `|d| <= 2^38`). Note that `brep_minkp_make_{edge,corner}_chamfer_plane` verify non-zero bounded positive-weight
-    bevel/clip plane combinations and strict clipping of the common plane-intersection locus (`setback > 0`),
-    leaving geometric adjacency selection of input face planes to the C11 caller. The unverified C11 bridge
-    (`runtime/brep_minkowski_prod_live.inc`) handles exact 128-bit Cramer triple-plane vertex materialization,
-    convex-hull `BrepSolid` face construction, and fallback spherical Minkowski rounding outside the exact
-    rectilinear/polyhedral domain.
-- **Track T1 — Arbitrary-Precision Total Polyhedral B-Rep Boolean Producer (`NativeBRepPolyBoolTotal`)**:
-  - *Verified Dual-Arch Kernel (`Ref/PolyBoolTotal`, `Src/PolyBoolTotal`, `Spec/PolyBoolTotal`, `Proofs/PolyBoolTotal{Math,CoreWp,GeomWp,ShWp,SplitWp,Wp}`, `{Amd64,Arm64}/NativeBRepPolyBoolTotal`, `scripts/EmitPolyBoolTotalAsm.lean`):*
-    `22` pure-GPR Extended C0 functions (`15` exported public API symbols + `7` internal helpers, `0` floats / externs / malloc / rodata, `<= std3`, `0 sorry`, `9,046 B` SysV x86-64 & AAPCS64 Arm64, `0` relocations; `43/43` headlines verified `audit_axioms --strict-std3 bad=0` + `100%` in-file `#assert_std3` including both `*Real`). Eliminates the fixed-width `2^18` coordinate cap and `SPLIT_NEEDED` C11 polygon-splitting handoff via arbitrary-precision base-`2^32` homogeneous multi-limb points/planes, exact homogeneous Sutherland-Hodgman splitting, iterative BSP face filtering, directed-edge coplanar seam cancellation, exact radial dihedral `(BWD, next CCW FWD)` non-manifold pinch-edge pairing, and cellular multi-shell extraction.
-  - *Runtime ABI & Live Bridge (`runtime/brep_poly_bool_total_proto.h` + `runtime/brep_poly_bool_total_live.inc`, wired into `runtime/brep_exact_core.{h,c}` right after `brep_boolean_try_bsp3d_fastpath` and `shell_build_topology_ctx`):*
-    Exposes strong/weak LP64 `_Static_assert`-locked linkage (`-DBREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL` strong, `-DBREP_LINK_VERIFIED_X64` weak fallback) tracked in `BrepX64CallStats.pbt_calls` (`sizeof = 128`, `offsetof = 120`, `BREP_X64_MOD_POLY_BOOL_TOTAL = 13`, synced in `verified_brep_api.py`). Routes arbitrary-precision `> 2^18` / huge-denominator rational polyhedral Booleans live through `NativeBRepPolyBoolTotal` with exact pre-flight positive-volume & post-BSP exteriority/boundary-agreement checks (rejecting inverted input shells fail-closed with `0` `pbt_calls`), bounded capacity-doubling retry (`1x..8x`) on `BREP_ERR_CAPACITY`, Eberly descending-`u_max` hole bridging, live `cancel_coplanar_seams` certification, and live `pair_pinch_edge` + `extract_cellular_shells` multi-shell topology sewing (`test/verified_poly_bool_total_test.c`: `4,343` standalone checks + `4,573` live runtime `R1–R12` checks with `15,890` live `pbt_calls` across scale-`10^12`, `10^9`-denominator, `10^{-9}` sliver, `S = 2^66` 3-limb chained 4-step oblique cuts, edge-pinch & vertex-pinch 2-shell unions with `0` cross-shell twins, hollow void, unsorted 2-hole plate, inverted-shell fail-closed guard, and coplanar `child_pos` exact UV area conservation under `-O3 -Werror`, `ASan+UBSan+LSan`, and weak-link fallback; `9/9` FreeCAD 1.1.3 / OCCT 7.9 AP214 STEP models passing `BRepCheck=OK` at `MaxTol = 1.00e-07`, `BOPCheck=OK` on all `7/7` single-solid models and per-solid `BOPCheck=OK` on both 2-solid kissing-pinch compounds).
-  - *Scope & Trust-Boundary note:* `NativeBRepPolyBoolTotal` formally verifies all `22` pure-GPR arbitrary-precision BigInt arithmetic, homogeneous plane evaluation (`eval_plane_hom`, `plane_dot_sgn`), exact homogeneous edge-plane intersection (`hom_edge_isect`), total Sutherland-Hodgman polygon splitting (`sh_split_poly_hom`), flat BSP well-formedness & iterative face filtering (`check_bsp_wf`, `filter_poly_in_bsp`), coplanar directed-edge seam cancellation (`cancel_coplanar_seams`), exact radial dihedral `(BWD, next CCW FWD)` pinch-edge pairing (`dihedral_lt`, `pair_pinch_edge`), and watertight cellular multi-shell extraction (`extract_cellular_shells`) kernels, together with the math soundness theorems in `PolyBoolTotalMath.lean`. The unverified C11 bridge (`runtime/brep_poly_bool_total_live.inc`) handles `BrepBigRat` <-> `BrepPbtArena` marshaling, Eberly descending-`u_max` hole bridging and 2D ear-clipping triangulation, recursive BSP tree construction (`pbt_live_build_bsp_rec`, independently cross-checked for exteriority and input boundary agreement), exact UV plane-inverse lifting, `BrepSubFaceWit` witness emission (dual-subtree clipped and fail-closed on probe/push error), and `BrepShell` reassembly.
+- **Track G6 — Verified `±εn` Face-Side Witnesses (`RaySamplesCoverSolids`), Live `NativeBRepBsp3D` CSG Fast-Path, & SolveSpace STEP Export**:
+  - *G6a (`Proofs/RaySamplesBridge.lean` + `runtime/brep_cert_live_rays.inc`):* Zero-Mathlib (`42/42` `#assert_std3`, `16/16` `audit_axioms --strict-std3 bad=0`) bridge discharging `MasterSoundness.RaySamplesCoverSolids` (`face_side_witnesses_discharge_raySamplesCoverSolids`, `setEq3_regOp_of_face_side_witnesses`, `bsp3d_face_side_witnesses_discharge_setEq3`). Live inside `brep_cert_check`, extracts interior UV witnesses on every face of `shC` (validating `sw->wit_u/wit_v` & face bounds fail-closed), adapts exact rational `±2^{-k}·n` steps (down to `2^{-90}`), classifies via `brep_point_in_solid` / `leanqbe_brep_bsp3d_point_in_tree`, enforces strict outward sign transitions, and batches through `leanqbe_brep_check_ray_samples_all`.
+  - *G6b (`runtime/brep_bsp3d_{proto.h,fastpath.inc}`):* `brep_boolean_exec` routes eligible planar rational (`nf->deg == 1`, `|a,b,c,x,y,z| ≤ 2^18`, `|d| ≤ 2^38`) polyhedra through live `NativeBRepBsp3D` (`test/verified_g6_bsp3d_rays_test.c`: `34/34` PASS `-O3` & ASan+UBSan+LSan; `15/15` FreeCAD OCCT `BRepCheck=OK + BOPCheck=OK` at `MaxTol = 1.00e-07`). `brep_export_step_ap214` lives in `brep_exact_core.c` and drives SolveSpace `CagExportToStep`.
+- **Phase 6 Wave P6-3 — Live Verified STEP v2 (`NativeBRepStepExport` v2 + `NativeBRepStepVerify --strict`)**:
+  - *Runtime ABI (`runtime/brep_step_v2_{proto.h,live.inc}`):* Strong/weak LP64 `_Static_assert`-locked linkage (`-DBREP_LINK_VERIFIED_X64_STEP_V2`) for all `13` export + `8` verify symbols. Eligible planar shells export through `NativeBRepStepExport` v2 (AP214 Ed.3 / AP242); curved/irrational shells use hardened Part 21:2002 C11 `brep_fmt_step_real`. **Every** STEP export across runtime, SolveSpace, Dune 3D, FreeCAD, and `pybrep_query` is self-verified fail-closed by live `NativeBRepStepVerify --strict` (`flags=1`; `test/verified_step_v2_e2e_test.c`: `75/75` PASS `-O3` & ASan+UBSan+LSan, `18/18` FreeCAD `BRepCheck=OK + BOPCheck=OK` at `MaxTol=1.00e-07`, `7/7` tamper rejections, `64/64` weak-link PASS).
+- **Phase 6 Wave P6-4 — Live Verified Polyhedral Minkowski, Chamfer & Shelling (`NativeBRepMinkowskiProd`)**:
+  - *Runtime ABI (`runtime/brep_minkowski_prod_{proto.h,live.inc}`):* Strong/weak LP64 linkage (`-DBREP_LINK_VERIFIED_X64_MINKP`) for all `14` symbols (`mink_prod_calls`, `BREP_X64_MOD_MINK_PROD = 12`). Routes `L∞` box dilation, `L∞`/`L1` convex erosion, integer edge/corner chamfers, and hollow-box shelling live through `leanqbe_brep_minkp_*`, falling back for spherical rounding (`verified_minkowski_prod_test.c`: `8/8` PASS; `brep_minkowski_test.c`: `42/42` PASS live & weak-link; `29/29` FreeCAD `BRepCheck=OK + BOPCheck=OK` at `MaxTol=1.00e-07`).
+  - *Scope:* Formally verifies all `14` pure-GPR offset/bevel/BSP/cavity-sep kernels for `|a,b,c,x,y,z,r| <= 2^18`, `|d| <= 2^38`; unverified C11 `brep_minkowski_prod_live.inc` handles 128-bit Cramer vertex materialization, face selection, convex-hull `BrepSolid` assembly, and spherical fallback.
+- **Track T1 — Arbitrary-Precision Total Polyhedral Boolean Producer (`NativeBRepPolyBoolTotal`)**:
+  - *Runtime ABI & Live Bridge (`runtime/brep_poly_bool_total_{proto.h,live.inc}`, see Section 1.A for verified `22`-fn dual-arch kernel):* Strong/weak LP64 linkage (`-DBREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL`, `BrepX64CallStats.pbt_calls`, `BREP_X64_MOD_POLY_BOOL_TOTAL = 13`). Routes arbitrary-precision `> 2^18` / huge-denominator rational polyhedra live through `NativeBRepPolyBoolTotal` with pre-flight positive-volume & post-BSP exteriority checks, `1x..8x` capacity retry, Eberly hole bridging, live `cancel_coplanar_seams`, and `pair_pinch_edge` + `extract_cellular_shells` (`test/verified_poly_bool_total_test.c`: `4,343` standalone + `4,573` live runtime `R1–R12` checks, `15,890` live `pbt_calls`, `-O3 -Werror` + `ASan+UBSan+LSan` + weak-link PASS; `9/9` FreeCAD `BRepCheck=OK` at `MaxTol = 1.00e-07`, `7/7` single-solid & per-solid 2-solid kissing-pinch `BOPCheck=OK`).
+  - *Scope:* Formally verifies all `22` BigInt/homogeneous-plane/Sutherland–Hodgman/BSP-filter/seam-cancel/dihedral-pinch/cellular-shell kernels + `PolyBoolTotalMath.lean`; unverified C11 `brep_poly_bool_total_live.inc` handles marshaling, hole bridging/ear-clipping, BSP construction, UV lifting, witness emission, and `BrepShell` reassembly.
 - **Track T2b — Conditional Geometric Totality for Analytic CAD Solids (`NativeBRepAnalyticTotal`)**:
-  - *Verified Dual-Arch Kernel (`Ref/AnalyticTotal`, `Src/AnalyticTotal`, `Spec/AnalyticTotal`, `Proofs/AnalyticTotal{Math,CoreWp,Wp}`, `{Amd64,Arm64}/NativeBRepAnalyticTotal`, `scripts/EmitAnalyticTotalAsm.lean`):*
-    `17` pure-GPR Extended C0 functions (`16` exported public API symbols + `1` internal helper `check_cell_signs`, `0` floats / externs / malloc / rodata, `<= std3`, `0 sorry`, `5,661 B` SysV x86-64 + `4,288 B` AAPCS64 Arm64, `0` relocations; `36/36` headlines verified `audit_axioms --strict-std3 bad=0` + `120/120` in-file `#assert_std3` covering `100%` of public declarations including both `*Real`). Strictly generalizes 2nd-order `QuadricSsi` curvature jets to arbitrary-order (`jet_ord <= 8`) Taylor/Puiseux contact-jet ordering (`atotal_jet_lt_generalizes_qssi`, `atotal_jet_order_higher_separates`), verifies exact 3D Collins CAD cylindrical cell stacks & adjacencies, computes Requicha `cl(int(RawOp op A B))` regularization eliminating zero-measure tangency curves/isolated points/internal osculating membranes (`atotal_regularize_kills_zero_measure_artifacts`), extracts flux-cancelling 2-chain boundaries (`atotal_extract_boundary_flux_cancel`), decomposes `2k`-sheet non-manifold cellular pinch curves into exact involutive manifold twins (`atotal_branch_even_parity`, `atotal_pinch_twins_involution`), verifies arbitrary-valence (`d >= 3`) vertex-star link-sphere balance (`atotal_triple_vertex_star_balanced`), and establishes conditional geometric totality over `Set3` (`analyticTotal_conditional_totality_set3`) for analytic CAD solids (planes, cylinders, cones, spheres, tori; freeform NURBS/bicubic patches remain on verified soundness + certified adaptive refinement).
-  - *Runtime ABI & Live Bridge (`runtime/brep_analytic_total_proto.h` + `runtime/brep_analytic_total_live.inc`, wired into `runtime/brep_exact_core.{h,c}`, `adapters/{dune3d,solvespace,freecad}`, & `Query/python/_build.py`):*
-    Exposes strong/weak LP64 `_Static_assert`-locked linkage (`-DBREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL` strong, weak fallback to exact C11 parity reference) for all `16` standalone `brep_atotal_*_live` entrypoints tracked in `BrepX64CallStats.analytic_total_calls` (`sizeof = 144`, `offsetof = 136`, `BREP_X64_MOD_ANALYTIC_TOTAL = 15`, `BREP_X64_FN_ATOTAL_* = 77..92`, `BREP_X64_FN_TOTAL = 93`, synced in `verified_brep_api.py`). End-to-end 3D Collins CAD stack projection inside `brep_boolean_exec` is a follow-up integration step; in `test/verified_analytic_total_e2e_test.c`, the `16` standalone `brep_atotal_*_live` entrypoints are exercised live on synthetic multi-branch/pinch/triple-vertex 3D CAD scenes (`atotal=301`, `461/461 PASS` strong-linked x86-64 under `-O3 -Werror` and `ASan+UBSan+LSan` with `0` leaks/UB; `428/428 PASS` unlinked weak-link C11 parity under `-O3 -Werror` and `ASan+UBSan+LSan`, `atotal=0`), while the `5` concrete analytic STEP benchmarks currently exercise existing `brep_boolean_exec` (`atotal=0`) and are verified in FreeCAD 1.1.3 / OCCT 7.9 (`t2b_tangent_spheres_union`, `t2b_nested_sphere_cavity`, `t2b_sphere_minus_cyl_coax`, `t2b_viviani_sphere_minus_cyl`, `t2b_torus_minus_sphere`: `BRepCheck=OK` on `5/5`, `BOPCheck=OK` + `MaxTol = 1.00e-07` + `RelErr <= 4.35e-13` on all `3` single-solid exact-curve models, per-solid `BOPCheck=OK` + `MaxTol = 1.00e-07` + `RelErr = 3.29e-13` on the 2-solid kissing tangent spheres union compound, and `MaxTol = 1.55e-02` + `RelErr = 4.11e-04` with `BOPCheck` skipped — fails `GeomAbs_C0` / `InvalidCurveOnSurface` due to degree-1 polyline SSI export — on `t2b_viviani_sphere_minus_cyl`).
-  - *Scope & Trust-Boundary note:* `NativeBRepAnalyticTotal` formally verifies all `17` pure-GPR C0 kernels over exact bounded integer contact jets (`|tx, ty, jet_c[k]| <= 2^20`, `(tx, ty) ≠ (0, 0)`, `1 <= jet_ord <= 8`) and exact combinatorial/interval 3D Collins CAD cell-stack, regularization, boundary-extraction, `2k`-sheet pinch-twin decomposition, and high-valence vertex-star link-sphere balance structures, together with the `Set3` soundness & conditional totality theorems in `AnalyticTotalMath.lean`. Freeform NURBS/bicubic patches are explicitly outside Track `T2b`'s analytic degree-`<= 4` scope. The unverified C11 producer/bridge supplies the 3D CAD algebraic cell-stack projection, per-cell `sigma_a`/`sigma_b` sign tables, local Taylor/Puiseux contact-jet coefficients `(tx, ty, jet_c[0..7])`, geometric cell-disjointness/sign-invariance (`AtotalCad3DSemantic`), and output `BrepShell` materialization (capacity exhaustion fails closed with `BREP_ERR_CAPACITY = 5`; any invariant violation fails closed with `BREP_ERR_CERT_FAIL = 6`).
-- **Track T2a (Phase 6 Wave P6-5) — Exact Plane/Quadric/Torus SSI Curve-Graph & 3-Cell Analytic CSG Producer (`NativeBRepQuadricCsgProd`)**:
-  - *Verified Dual-Arch Kernel (`Ref/QuadricCsgProd`, `Src/QuadricCsgProd`, `Spec/QuadricCsgProd`, `Proofs/QuadricCsgProd{Math,CoreWp,SsiWp,CellsWp,Wp}`, `{Amd64,Arm64}/NativeBRepQuadricCsgProd`, `scripts/EmitQuadricCsgProdAsm.lean`):*
-    `24` pure-GPR Extended C0 functions (`13` exported public C API symbols + `11` internal helpers, `0` floats / externs / malloc / rodata, `<= std3`, `0 sorry`, `12,943 B` SysV x86-64 + `8,776 B` AAPCS64 Arm64, `0` relocations; `46/46` headlines verified `audit_axioms --strict-std3 bad=0` + `100%` in-file `#assert_std3` including both `*Real`). Directly evaluates exact zero-`sqrt` polynomial signs & outward gradients across all `5` analytic surface kinds (including degree-`4` non-spindle tori in single-word `int64` with zero overflow for `|coord, R, r| <= 8192`), classifies all `15` unordered plane/quadric/torus SSI pairs with exact conic coefficients & discriminants, sorts branch sector rings by exact cyclic + curvature-jet order, produces `UNION`/`INTERSECTION`/`DIFFERENCE` 3-cell truth tables, compacts surviving boundary faces while cancelling internal walls, decomposes `2k`-sheet non-manifold cellular pinches into disjoint manifold twin pairs, and self-certifies `QssiAllOk` by construction.
-  - *Runtime ABI & Live Bridge (`runtime/brep_quadric_csg_prod_proto.h` + `runtime/brep_quadric_csg_prod_live.inc`, wired into `runtime/brep_exact_core.{h,c}`, `adapters/{dune3d,solvespace,freecad}`, & `Query/python/_build.py`):*
-    Exposes strong/weak LP64 `_Static_assert`-locked linkage (`-DBREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD` strong, weak fallback to exact UBSan-clean C11 parity mirror) for all `13` `brep_qcsg_live_*` entrypoints plus load-bearing curved-pair pruning and witness verification (`qcsg_live_classify_and_verify_curved_pair`) inside `brep_boolean_exec`, tracked in `BrepX64CallStats.qcsg_prod_calls` + `fn_mask_hi` (`sizeof = 160`, `offsetof(qcsg_prod_calls) = 144`, `offsetof(fn_mask_hi) = 152`, `BREP_X64_MOD_QUADRIC_CSG_PROD = 16`, `BREP_X64_FN_QCSG_* = 93..105`, `BREP_X64_FN_TOTAL = 106`, synced byte-for-byte in `verified_brep_api.py`). Tested end-to-end by `test/verified_quadric_csg_prod_e2e_test.c` (`241/241 PASS` strong-linked verified x86-64 silicon with `--step-dir`, `distinct=13/106`, `qcsgp=528`, `pruned=16` live concentric cyl-cyl pairs pruned where Tier-0 IA cannot; `232/232 PASS` strong-linked ASan+UBSan+LSan; `231/231 PASS` weak-unlinked C11 parity under both `-O3 -Werror` and ASan+UBSan+LSan with `qcsgp=0`, `pruned=16`), plus `4/4` FreeCAD 1.1.3 / OCCT 7.9 strict AP214 STEP models (`t2a_box_minus_cyl`, `t2a_cyl_minus_cyl_coax`, `t2a_sph_minus_cyl_coax`, `t2a_sph_union_sph`) passing `BRepCheck=OK + BOPCheck=OK` at `MaxTol = 1.00e-07` and `RelErr <= 2.06e-12`.
-  - *Scope & Trust-Boundary note:* `NativeBRepQuadricCsgProd` formally verifies all `24` pure-GPR C0 kernels over cleared-denominator bounded integer analytic descriptors (`|cx,cy,cz,x,y,z,R,r| <= 2^13`, plane axes `|a| <= 64`, plane `|d| <= 2^28`, quadric axes `|a| <= 32`, torus unit axis `||a||² = 1` & non-spindle `0 < r < R`, sector jets `|tx,ty,kappa| <= 2^20` with `(tx,ty) ≠ (0,0)`), proving exact `CReal³` sign/gradient/point-in-solid/conic/disjointness/Set3/watertightness/`QssiAllOk` soundness in `QuadricCsgProdMath.lean`. `brep_qcsg_sector_jet_cmp` validates `|tx,ty,kappa| <= 2^20` and `(tx,ty) ≠ (0,0)` fail-closed itself, returning `BREP_QCSG_EVAL_ERR = 2` on invalid jets or NULL inputs (matching the bounds enforced inside `sort_branch_sectors`, `decompose_cellular_shells`, `verify_branch_ring`, and `verify_produced_graph`). Within `brep_boolean_exec`, `qcsg_live_classify_and_verify_curved_pair` is load-bearing on eligible rational (`deg = 1`) curved analytic pairs: it prunes verified `BREP_QCSG_SSI_EMPTY` face pairs in-place from `cand_pairs` (backed by `qcsg_classify_ssi_empty_disjoint`) and fails closed (`BREP_ERR_CERT_FAIL`) if `classify_*` disagrees or any rational face `wit_pt3` fails `eval_surf_sign == 0`, while the surrounding unverified C11 UV arrangement engine (`boolean_process_side`) handles general `Q(theta)` extension fields, arbitrary-precision coordinates outside the `2^13` integer window, and output `BrepShell` reassembly (capacity exhaustion fails closed with `BREP_ERR_CAPACITY = 5`; any invariant violation fails closed with `BREP_ERR_CERT_FAIL = 6`).
+  - *Runtime ABI & Live Bridge (`runtime/brep_analytic_total_{proto.h,live.inc}`, see Section 1.A item 26 for verified `17`-fn dual-arch kernel):* Strong/weak LP64 linkage (`-DBREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL`, `analytic_total_calls`, `BREP_X64_MOD_ANALYTIC_TOTAL = 15`, `BREP_X64_FN_ATOTAL_* = 77..92`). `test/verified_analytic_total_e2e_test.c` exercises all `16` `brep_atotal_*_live` entrypoints on synthetic multi-branch/pinch/triple-vertex 3D CAD scenes (`atotal=301`, `461/461` strong / `428/428` weak PASS under `-O3 -Werror` & `ASan+UBSan+LSan`), while `5` analytic STEP benchmarks exercise `brep_boolean_exec` (`BRepCheck=OK` `5/5`, `BOPCheck=OK` on `3/3` single-solid + per-solid 2-solid tangent spheres, `BOPCheck` skipped on degree-1 polyline `t2b_viviani_sphere_minus_cyl`).
+  - *Scope:* Formally verifies all `17` pure-GPR contact-jet (`|tx,ty,jet_c[k]| <= 2^20`, `1 <= jet_ord <= 8`), 3D CAD cell-stack, Requicha regularization, boundary-extraction, `2k`-sheet pinch-twin, and vertex-star balance kernels + `AnalyticTotalMath.lean` (analytic degree `<= 4`; freeform NURBS/bicubic excluded). Unverified C11 supplies 3D CAD cell projection, sign tables, contact jets, `AtotalCad3DSemantic`, and `BrepShell` materialization.
+- **Track T2a (Phase 6 Wave P6-5) — Analytic SSI Curve-Graph & 3-Cell CSG Producer (`NativeBRepQuadricCsgProd`)**:
+  - *Runtime ABI & Live Bridge (`runtime/brep_quadric_csg_prod_{proto.h,live.inc}`, see Section 1.A item 27 for verified `24`-fn dual-arch kernel):* Strong/weak LP64 linkage (`-DBREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD`, `qcsg_prod_calls`, `BREP_X64_MOD_QUADRIC_CSG_PROD = 16`, `BREP_X64_FN_QCSG_* = 93..105`, `BREP_X64_FN_TOTAL = 106`) plus load-bearing curved-pair pruning & witness checking (`qcsg_live_classify_and_verify_curved_pair`) inside `brep_boolean_exec`. `test/verified_quadric_csg_prod_e2e_test.c`: `241/241` PASS strong (`qcsgp=528`, `pruned=16`), `232/232` ASan+UBSan+LSan, `231/231` weak C11 parity, `4/4` FreeCAD strict AP214 STEP `BRepCheck=OK + BOPCheck=OK` at `MaxTol=1.00e-07`, `RelErr <= 2.06e-12`.
+  - *Scope:* Formally verifies all `24` pure-GPR kernels over bounded integer analytic descriptors (`|cx,cy,cz,x,y,z,R,r| <= 2^13`, plane axes `|a| <= 64`, plane `|d| <= 2^28`, quadric axes `|a| <= 32`, torus unit axis `||a||² = 1` & `0 < r < R`, jets `|tx,ty,kappa| <= 2^20`, `(tx,ty) ≠ (0,0)`) + `QuadricCsgProdMath.lean`. Unverified C11 `boolean_process_side` handles general `Q(theta)` fields, coordinates outside `2^13`, and `BrepShell` reassembly.
+- **Stage V1a — Canonical Arena-Backed Polyhedral VKernel & Glue (`NativeBRepVKernelPoly`)**:
+  `48` pure-GPR fns (`20` exports, `30,567 B` x64 + `24,404 B` AAPCS64, `0` relocations, `31/31` `audit_axioms --strict-std3 bad=0`, `scripts/EmitVKernelPolyAsm.lean`, `runtime/brep_vkernel_poly_proto.h`). Tested in `test/verified_vkernel_poly_e2e_test.c` linked exclusively against `8` verified x64 `.o` images (**ZERO `brep_exact_core.c`, ZERO unverified `.inc`, ZERO OCCT**): `323/323` `-O3 -Werror`, `300/300` `ASan+UBSan+LSan`, and **`11/11`** AP214/AP242 FreeCAD 1.1.3 STEP solids (`BRepCheck=OK + BOPCheck=OK`, `MaxTol=1e-7`, `RelErr <= 2.50e-13`).
+  - *Scope & Trust-Boundary note:* Formally verifies all `48` pure-GPR C0 kernels within exact bounded integer ranges (`|coord|<=2^18`, `|hom|<=2^30`, `|hspace_n|<=2^16`, `|hspace_d|<=2^32`, `<=64` half-spaces/ear-loops, `<=4096` ear pts, `<=2`-limb `PolyBoolTotal` decode; `brep_vk_check_shell_wf` enforces closed 2-manifold topology, exact count sums, and single-cycle loops; direct callers of the `5` low-level primitives in `runtime/brep_vkernel_poly_proto.h` uphold documented preconditions). Proves exact `CReal³` `SetEq3` (`HspaceClosedSet3`) for convex shells with Slater interior and `6*Vol>0`, `Bsp3DFlatWf`, `evalInf=0`, `FacesPlanar`, and `sn=1, sp=0` face-side agreement for general non-convex shells. In `test/verified_vkernel_poly_e2e_test.c`, only the small C11 test helper `promote_shell_and_bsp_to_pbt` marshals `VkPolyShell`+`Bsp3D` buffers into `BrepPbtArena` between verified calls; Stage V1a delivers the standalone verified library and zero-`brep_exact_core.c` E2E suite, while live Zero-OCCT Dune 3D wiring is Stage V1b.
+- **Stage V2 — Unified Arena-Backed Verified Exact Algebraic Runtime Engine (`NativeBRepVKernelAlg`)**:
+  - *Verified Dual-Arch Kernel (`{Ref,Src,Spec,Proofs}/VKernelAlg*`, `{Amd64,Arm64}/NativeBRepVKernelAlg`, `scripts/EmitVKernelAlgAsm.lean`):*
+    `51` pure-GPR C0 fns (`24` exports + `27` internal, `0` floats/externs/malloc/exits/rodata, `<= std3`, `0 sorry`, `0` relocations; `65/65` `audit_axioms --strict-std3 bad=0` + `100%` `#assert_std3` incl. both `*Real`). Covers base-`2^32` `VkBigInt`, dyadic ball filter (`ball_eval_poly1`), `ℤ[x]` Sturm/`VkAlgReal`, `ℤ[u][v]` Bareiss+Newton `Res_v`/`Disc_v`, curve half-space & disjointness certs (with original `lc_v`/`u`-content and `Disc_v(fsf)` checks), and exact cyclotomic `Q(cos 2π/n)` frames (`3 <= n <= 32`).
+  - *Standalone Verified Silicon E2E (`runtime/brep_vkernel_alg_proto.h`, `test/verified_vkernel_alg_e2e_test.c`, `test/run_tests.sh` `2m`):*
+    LP64 `_Static_assert`-locked ABI (`12` structs, `24` exports), linking **zero** `brep_exact_core.c`, `870/870` PASS live on x86-64 silicon under `-O3 -Wall -Wextra -Werror` and `ASan+UBSan+LSan` (`detect_leaks=1`), covering `> 2^128` multi-limb ops, dyadic ball filtering, Wilkinson/Mignotte Sturm counts, reducible `VkAlgReal` comparisons, all `4` Track `G6`/Audit `R182` exploit curves, vertical `u`-content & forbidden oval/cubic-fold/spanning+oval regressions, endpoint poles, interior tangency, shared curves, and exact cyclotomic `Q(cos 2π/n)` frames with conjugate exclusion (`n = 3..32`).
+  - *Scope & Trust-Boundary note (Two-Tier Verification):* Standalone verified algebraic library ready for Stages V3–V4 (not yet replacing C11 `brep_cert_live_alg*.inc` / `brep_profiles_polar.inc` inside `brep_exact_core.c`).
+    1. **End-to-end `byteSem` functional/mathematical contracts (`10` exported + `13` internal = `23` fns)**: Layer 1 (`copy_num`, `copy_rat`, `bi_*`, `mag_*`, `divrem_*`, `ball_*`, `ball_eval_poly1`) + Layer 2 (`rat_cmp`, `poly1_eval_rat_sgn`, `poly1_deriv`) prove full mathematical input/output value equalities (and `CReal` ball sign soundness) directly through `ModuleOk` -> `Realization byteSem`.
+    2. **`byteSem` memory-safety/normalization/bounds contracts paired with `Ref`-level `CReal` theorems (`14` exported + `14` internal = `28` fns)**: higher-level PRS/Sturm/`VkAlgReal`/`VkPoly2`/Bareiss/curve-cert/cyclotomic entrypoints prove crash-free fail-closed execution, normalized outputs, monotonic arena extension, and capacity/NULL/degree bounds (`deg <= 32`, `deg_u, deg_v <= 12`, `3 <= n <= 32`) in `VKernelAlg*Wp.lean`, paired with `CReal` soundness theorems in `VKernelAlgMath{Base,}.lean`.
+    3. **Caller preconditions**: Layer 1 `bi_*` entrypoints require valid non-NULL caller pointers (enforced by separation-logic ownership; higher-layer entrypoints check NULL fail-closed returning `BREP_ERR_DEGENERATE = 3`); output buffers must not alias inputs and scratch capacities must satisfy `BREP_VKALG_SCR_*_MIN`.
 - Only the Lean-verified certificate checkers and lifted `byteSem` entrypoints are in the formal soundness claim:
   any structural, combinatorial, topology, parity, watertightness, loop-split, UV trim-loop DCEL, curved `[0,1]^2`
   UV domain, BVH AABB enclosure, face-side `±εn` parity/orientation, or provenance violation in a candidate witness
@@ -691,14 +638,14 @@ geometric producer/driver**:
 
 ## 2. Directory Layout & Per-Subdirectory Licensing Model
 
-- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom` + `12` Phase-5a `Bsp3D` + `12` Phase-5b `QuadricSsiCert` + `17` `XformProd` + `17` `MinkowskiProd` + `21` `ProfileProd` + `22` `PolyBoolTotal` + `17` `AnalyticTotal` + `24` `QuadricCsgProd` + `33` `StepExport` + `31` `StepVerify` = **`347` verified Extended C0 fns across `27` `BRep/Src` modules**, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath`, `SuperpowersSet3`, `LiveUvBvhBridge`, `RaySamplesBridge`, `StepRelSpecMath`, & `CurvedBridge{Stereo,Cyl,CylSphere,Torus}`).
-- `Build/`, `Amd64/`, `Arm64/`: Strategy-A / Prefix-Reuse Strategy-A+ co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,StepExport,StepVerify,MinkowskiCert,MinkowskiProd,ProfilesCert,ProfileProd,XformProd,BezierCert,Dcel2D,Bsp3D,PolyBoolTotal,QuadricSsi,QuadricCsgProd,AnalyticTotal,RurNfp}`, `NativeValidMap2DCert`).
+- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom` + `12` Phase-5a `Bsp3D` + `12` Phase-5b `QuadricSsiCert` + `17` `XformProd` + `17` `MinkowskiProd` + `21` `ProfileProd` + `22` `PolyBoolTotal` + `17` `AnalyticTotal` + `24` `QuadricCsgProd` + `48` `VKernelPoly` + `51` `VKernelAlg` + `33` `StepExport` + `31` `StepVerify` = **`446` verified Extended C0 fns across `29` `BRep/Src` modules**, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath`, `SuperpowersSet3`, `LiveUvBvhBridge`, `RaySamplesBridge`, `StepRelSpecMath`, & `CurvedBridge{Stereo,Cyl,CylSphere,Torus}`).
+- `Build/`, `Amd64/`, `Arm64/`: Strategy-A / Prefix-Reuse Strategy-A+ co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,StepExport,StepVerify,MinkowskiCert,MinkowskiProd,ProfilesCert,ProfileProd,XformProd,BezierCert,Dcel2D,Bsp3D,PolyBoolTotal,QuadricSsi,QuadricCsgProd,AnalyticTotal,VKernelPoly,VKernelAlg,RurNfp}`, `NativeValidMap2DCert`).
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
-- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_bsp3d_proto.h`, `brep_bsp3d_fastpath.inc`, `brep_poly_bool_total_proto.h`, `brep_poly_bool_total_live.inc`, `brep_analytic_total_proto.h`, `brep_analytic_total_live.inc`, `brep_quadric_csg_prod_proto.h`, `brep_quadric_csg_prod_live.inc`, `brep_cert_live_{bridge,alg,alg_cross,uv,bvh,rays}.inc`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/chamfer/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`, `brep_minkowski_prod_{proto.h,live.inc}`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
+- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_bsp3d_proto.h`, `brep_bsp3d_fastpath.inc`, `brep_poly_bool_total_proto.h`, `brep_poly_bool_total_live.inc`, `brep_analytic_total_proto.h`, `brep_analytic_total_live.inc`, `brep_quadric_csg_prod_proto.h`, `brep_quadric_csg_prod_live.inc`, `brep_vkernel_poly_proto.h`, `brep_vkernel_alg_proto.h`, `brep_cert_live_{bridge,alg,alg_cross,uv,bvh,rays}.inc`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/chamfer/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`, `brep_minkowski_prod_{proto.h,live.inc}`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
 - `adapters/solvespace/`: SolveSpace GTK3 GUI + `solvespace-cli` + localhost WebGL `.slvs` Studio + live verified `SLVS2` `System::Solve()` hook (`cag_bridge.{h,cpp}`, `cag_sketch_*`, `slvs2_solve_cert.{hpp,cpp}`, `test_slvs2_solve_hook.cpp`, `studio/`, `solvespace_verified_brep.patch`, `build_solvespace.sh`, `Makefile`).
 - `adapters/dune3d/`: **100% OpenCASCADE-free** Dune 3D GTK4 `SolidModelVerified` + live verified `SLVS2` `3rd_party/solvespace` solver hook (`solid_model_verified.{hpp,cpp}`, `verified_brep/`, 9-file `dune3d_verified_brep.patch`, `build_dune3d.sh`, `Makefile` — zero `libTK*`/`libocct*` linked, `61` verified x86-64 symbols!).
 - `adapters/freecad/`: FreeCAD 1.1.3 Workbench + OCCT 7.9.2 head-to-head A/B suite (`freecad_verified_brep.{hpp,cpp}`, `fc_c_api.{hpp,cpp}`, `Mod/VerifiedBRep/`, `occt_ab_visual_bench.cpp`, `render_occt_visual_report.py`, `build_freecad.sh`, `Makefile`).
-- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`, `verified_superpowers_certs_test.c`, `verified_dcel2d_test.c`, `verified_bsp3d_test.c`, `verified_poly_bool_total_test.c`, `verified_quadric_ssi_test.c`, `verified_quadric_csg_prod_e2e_test.c`, `verified_analytic_total_e2e_test.c`, `verified_minkowski_prod_test.c`, `verified_live_uv_bvh_test.c`, `verified_g6_bsp3d_rays_test.c`), `oss_corpus/` (25-model real-world OSS CAD corpus & onboarding CLI), `t25_mt_stress.c`, `brep_profiles_test.c`, `brep_minkowski_test.c`, `brep_hlr_test.c`, `brep_freeform_test.c`, `brep_4part_assembly_test.c` (40-feature 4-part 3D-printed assembly benchmark), `verify_minkowski_freecad.py`, `solvespace_r05_r08_test.cpp`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
+- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`, `verified_superpowers_certs_test.c`, `verified_dcel2d_test.c`, `verified_bsp3d_test.c`, `verified_poly_bool_total_test.c`, `verified_quadric_ssi_test.c`, `verified_quadric_csg_prod_e2e_test.c`, `verified_analytic_total_e2e_test.c`, `verified_vkernel_poly_e2e_test.c`, `verified_vkernel_alg_e2e_test.c`, `verified_minkowski_prod_test.c`, `verified_live_uv_bvh_test.c`, `verified_g6_bsp3d_rays_test.c`), `oss_corpus/` (25-model real-world OSS CAD corpus & onboarding CLI), `t25_mt_stress.c`, `brep_profiles_test.c`, `brep_minkowski_test.c`, `brep_hlr_test.c`, `brep_freeform_test.c`, `brep_4part_assembly_test.c` (40-feature 4-part 3D-printed assembly benchmark), `verify_minkowski_freecad.py`, `solvespace_r05_r08_test.cpp`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
 
 ### Licensing Boundaries (Zero GPLv3 Upstream Source Vendored)
 
@@ -742,14 +689,10 @@ sudo apt-get install -y \
 - `python3-numpy` + `python3-cairo` are needed only for headless visual-inspection rendering (`--render`).
 - `xvfb` is needed only for headless GUI smoke tests (`xvfb-run -a`).
 
-### Meson (`>= 1.3.0`) for Dune 3D (Debian `rodete` / Older Distros)
-Install Meson in one line via either an isolated `venv` (auto-detected by `build_dune3d.sh`) or a
-zero-`pip` pure-Python checkout:
+### Meson (`>= 1.3.0`) for Dune 3D (`rodete` / Older Distros)
 ```bash
-# Option A: isolated Python venv
 python3 -m venv ~/.local/share/meson-venv && ~/.local/share/meson-venv/bin/pip install 'meson>=1.3.0'
-
-# Option B: pure-Python clone (zero pip needed; pass MESON_CMD="python3 /tmp/meson_tool/meson.py")
+# Or pure-Python clone (pass MESON_CMD="python3 /tmp/meson_tool/meson.py"):
 git clone --depth 1 --branch 1.7.2 https://github.com/mesonbuild/meson.git /tmp/meson_tool
 ```
 
@@ -757,57 +700,31 @@ git clone --depth 1 --branch 1.7.2 https://github.com/mesonbuild/meson.git /tmp/
 
 ## 4. Interactive CAD Build & Usage Guide (All 3 Desktop CAD Apps)
 
-Every build script emits both verified x86-64 `.o` files on demand via `scripts/EmitBRepAsm.lean`
-(or reuses pre-emitted objects when `X64_OBJ_DIR=/path/to/objs` is set) and builds strictly outside
-the git tree under `/tmp/`.
+Build scripts emit verified x86-64 `.o` objects via `scripts/EmitBRepAsm.lean` (or reuse `X64_OBJ_DIR`) and build under `/tmp/`.
 
-### 4.1 SolveSpace (GTK3 GUI + `solvespace-cli` + Localhost WebGL `.slvs` Studio)
-See `adapters/solvespace/README.md` for full options.
+### 4.1 SolveSpace (GTK3 GUI + CLI + WebGL Studio — see `adapters/solvespace/README.md`)
 ```bash
-# Clone pinned upstream SolveSpace (or reuse SOLVESPACE_DIR=...), patch, and build via CMake + Ninja
 bash LeanQbe/T/Examples/BRep/adapters/solvespace/build_solvespace.sh
-
-# Launch interactive GTK3 SolveSpace GUI with verified exact B-Rep enabled (toggle to 0 for upstream)
 SOLVESPACE_VERIFIED_BREP=1 /tmp/leanqbe_solvespace_build/solvespace_src/build/bin/solvespace
-
-# Headless CLI regeneration & watertight STL/STEP export
 SOLVESPACE_VERIFIED_BREP=1 /tmp/leanqbe_solvespace_build/solvespace_src/build/bin/solvespace-cli \
   export-mesh --output /tmp/out.stl /path/to/model.slvs
-
-# Launch interactive localhost WebGL .slvs Studio (http://127.0.0.1:8765)
 python3 LeanQbe/T/Examples/BRep/adapters/solvespace/studio/slvs_web_studio.py \
   --port 8765 --build-dir /tmp/leanqbe_solvespace_build
 ```
 
-### 4.2 Dune 3D (100% Zero-OpenCASCADE GTK4 Desktop Binary)
-See `adapters/dune3d/README.md` for full options, zero-OCCT `ldd`/`readelf -d` verification, and honest fail-closed `STEPImporter` status.
+### 4.2 Dune 3D (100% Zero-OCCT GTK4 Binary — see `adapters/dune3d/README.md`)
 ```bash
-# Clone pinned upstream Dune 3D (or reuse DUNE3D_DIR=...), patch, and build via Meson + Ninja (0 OCCT!)
 bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh
-
-# Launch zero-OCCT interactive GTK4 Dune 3D GUI backed solely by SolidModelVerified
 /tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d
-
-# Run real .d3ddoc E2E suite (Tests 1-20: Extrude, Lathe, Revolve, Arrays, Mirror, Booleans,
-# GroupChamfer, GroupFillet, GroupPipe, GroupLoft, EntityBezier2D, native HLR SVG/DXF, 4-part
-# multi-body STEP, plus live verified SLVS2 System::solve() algebraic/angular/cyclic-coincident checks)
 /tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d_verified_doc_test /tmp/leanqbe_dune3d_build/test_out
 ```
 
-### 4.3 FreeCAD 1.1.3 Workbench & Real OpenCASCADE 7.9.2 (`libTKBO`) Head-to-Head A/B
-See `adapters/freecad/README.md` for full workbench commands and OCCT failure analysis.
+### 4.3 FreeCAD 1.1.3 Workbench & OCCT 7.9.2 (`libTKBO`) A/B (see `adapters/freecad/README.md`)
 ```bash
-# Build libverified_brep_fc.so + occt_ab_visual_bench and run freecadcmd + 16-case OCCT A/B suite
 bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh --test
-
-# Launch FreeCAD 1.1.3 GUI with VerifiedBRepWorkbench loaded (isolated, zero ~/.local edits)
 VERIFIED_BREP_FC_LIB=/tmp/leanqbe_brep_freecad_build/libverified_brep_fc.so \
   /usr/bin/freecad -M LeanQbe/T/Examples/BRep/adapters/freecad/Mod
-
-# Or install permanently into ~/.local/share/FreeCAD/Mod/VerifiedBRep
 bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh --install-user
-
-# Render side-by-side OCCT 7.9.2 vs. Verified Exact B-Rep visual gallery (16 PNGs + index.html)
 bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh \
   --render /tmp/leanqbe_brep_freecad_build/visual_report
 ```
@@ -818,44 +735,29 @@ bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh \
 
 ### Emit Verified x86-64 Assembly on Demand (from Repo Root)
 ```bash
-# Emit all 10 core/Query/Superpowers verified SysV x86-64 images directly into $X64_OBJ_DIR (0 relocations)
 X64_OBJ_DIR=/tmp/leanqbe_brep_x64
 lake env lean --run scripts/EmitBRepAsm.lean --target all --out-dir "$X64_OBJ_DIR" --stats
-
-# Or emit individual images on demand:
 lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.S"
 lake env lean --run scripts/EmitBRepAsm.lean --target rur_nfp --out "$X64_OBJ_DIR/verified_brep_rur_nfp_x64.S"
 lake env lean --run scripts/EmitBRepCertsAsm.lean --target dcel2d_cert --out "$X64_OBJ_DIR/verified_brep_dcel2d_x64.S"
 lake env lean --run scripts/EmitBRepCertsAsm.lean --target cad2d_cert --out "$X64_OBJ_DIR/verified_cad2d_x64.S"
 lake env lean --run scripts/EmitBRepCertsAsm.lean --target bsp3d --out "$X64_OBJ_DIR/verified_brep_bsp3d_x64.S"
-# Emit verified 3D Quadric/Torus SSI curve-graph certifier image (12 exported symbols, 3,862 B, 0 relocations):
 lake env lean --run scripts/EmitQuadricSsiAsm.lean --out "$X64_OBJ_DIR/verified_brep_quadric_ssi_x64.S" --stats
-# Emit verified SLVS2 transcendental Krawczyk image (6 exported symbols, 16,343 B, 0 relocations):
 lake env lean --run scripts/EmitSlvs2Asm.lean --out "$X64_OBJ_DIR/verified_slvs2_krawczyk_x64.S"
-# Emit verified .step-on-disk validator (8 symbols, 20,230 B) & STEP exporter v2 (13 symbols, 12,992 B, 0 relocations):
 lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_verify --out "$X64_OBJ_DIR/verified_brep_step_verify_x64.S"
 lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$X64_OBJ_DIR/verified_brep_step_export_x64.S"
-# Emit verified Phase-6 P6-1 exact rigid/mirror/linear-array/polar-array B-Rep producer (11 exported symbols / 17 fns, 9,981 B, 0 relocations):
 lake env lean --run scripts/EmitXformProdAsm.lean --out "$X64_OBJ_DIR/verified_brep_xform_prod_x64.S" --stats
-# Emit verified Phase-6 P6-4 exact polyhedral Minkowski/Chamfer/Shelling producer (14 symbols / 17 fns, 6,966 B, 0 relocations):
 lake env lean --run scripts/EmitMinkowskiProdAsm.lean --out "$X64_OBJ_DIR/verified_brep_minkowski_prod_x64.S" --stats
+lake env lean --run scripts/EmitVKernelPolyAsm.lean --out "$X64_OBJ_DIR/verified_brep_vkernel_poly_x64.S" --stats
 ```
 
-### Run Standalone Verified Silicon + FreeCAD Adapter + `T25` 8-Thread Stress Suite
+### Run Standalone & Full Multi-CAD Suites (`73` Cases)
 ```bash
 bash LeanQbe/T/Examples/BRep/test/run_tests.sh
-```
-
-### Run Full Multi-CAD Suite + Headless Visual Report (`73` Cases)
-```bash
 SOLVESPACE_DIR=/path/to/solvespace DUNE3D_DIR=/path/to/dune3d \
   bash LeanQbe/T/Examples/BRep/test/run_tests.sh --render /tmp/brep_visual_report
 ```
-When `SOLVESPACE_DIR` and/or `DUNE3D_DIR` are provided, `run_tests.sh` automatically compiles and runs
-the head-to-head SolveSpace (`srf_ab_benchmark`) and Dune 3D (`dune3d_verified_bench`) suites linked
-live against the kernel-verified x86-64 object files. Passing `--render [out_dir]` emits headless
-Z-buffered Phong visual-inspection PNGs, contact sheets, and `index.html` across all 73 CAD tests
-(`0` overhead when omitted).
+Passing `--render [out_dir]` emits headless Phong PNGs, contact sheets, and `index.html` across all 73 CAD tests (`0` overhead when omitted).
 
 ### Headline Benchmark & Live Integration Summary
 

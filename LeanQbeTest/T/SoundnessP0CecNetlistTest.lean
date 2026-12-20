@@ -1102,10 +1102,11 @@ theorem s5_mixed_edge_rejected (m : NetlistModule) (lib : CellLib) (rpt : ClockT
     | error _ => rfl
     | ok p => exact False.elim (hNoElab p hE)
   have hAigFalse : (lowerNetlistToAiger19 m lib).isOk = false := by
-    unfold lowerNetlistToAiger19
-    cases hL : lowerNetlist m lib with
+    cases hA : lowerNetlistToAiger19 m lib with
     | error _ => rfl
-    | ok lc => rw [hL] at hLowFalse; cases hLowFalse
+    | ok g19 =>
+      obtain ⟨_, _, lc, hL, _⟩ := lowerNetlistToAiger19_sound m lib g19 hA
+      rw [hL] at hLowFalse; cases hLowFalse
   exact ⟨hElabFalse, hLowFalse, hAigFalse⟩
 
 -- (2) Any two-flop `ClockTraceReport` sharing one `rootClock` with `.posedge` and `.negedge`
