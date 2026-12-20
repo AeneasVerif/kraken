@@ -7,3 +7,8 @@
 RAW_ALIGN_DIFF | lrat_trim | .p2align 5,,12 12B pad: GAS emits 90 + 11B nopw vs llvm-mc 12B nopw (0x194)
 RAW_ALIGN_DIFF | lrat_bytes | .p2align 5,,12 12B pad: GAS vs llvm-mc NOP choice at 0x814 shifts later pad by 3B (3734B vs 3737B)
 RAW_ALIGN_DIFF | nested | .p2align 5,,12 12B pad at 0x14: GAS emits 90 + 11B nopw vs LLVM 10B nopw + 66 90 (both 80B)
+RAW_ALIGN_DIFF | sumto | .p2align 5 NOP pad at 0x13: GAS 2B+11B nopw vs llvm-mc 10B+3B nopw (both 50B)
+RAW_ALIGN_DIFF | sumcall | .p2align 5 NOP pad at 0x27: GAS 3B+11B+11B nopw vs llvm-mc 10B+10B+5B nopw (both 83B)
+RAW_ALIGN_DIFF | uf | .p2align 5 NOP pads at 0x4c/0xac: GAS 9B+11B nopw vs llvm-mc 10B+10B nopw (both 252B)
+RAW_ALIGN_DIFF | unionfind | .p2align 5 NOP pads at 0x4c/0xac: GAS 9B+11B nopw vs llvm-mc 10B+10B nopw (both 252B)
+RAW_ALIGN_DIFF | uf_bench | .p2align 5 NOP pads at 0x4c/0xac: GAS 9B+11B nopw vs llvm-mc 10B+10B nopw (both 252B)

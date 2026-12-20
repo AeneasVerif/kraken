@@ -37,8 +37,10 @@ standalone headless benchmark adapter requiring no GTK4 dependencies.
 | `verified_brep/brep_adapter_common.hpp` | Apache-2.0 | Shared C++20 helpers for arbitrary `BrepNumField` lifecycle, ISO 10303-214 AP214 STEP root product-structure verification, and `TopoName`-stabilized `m_edges` (TNP R02). |
 | `verified_brep/solid_model_verified.{hpp,cpp}`, `verified_brep/solid_model_verified_internal.hpp`, `verified_brep/solid_model_verified_profiles.cpp`, `verified_brep/solid_model_verified_freeform.cpp`, `verified_brep/solid_model_verified_topo.cpp` | Apache-2.0 | Sole, 100% OCCT-free `SolidModelVerified : public SolidModel` backend implementing all 12 `SolidModel::create(...)` dispatchers (`GroupExtrude` incl. `EntityArc2D` + `EntityBezier2D`, `GroupLathe`, `GroupRevolve`, `GroupLinearArray`, `GroupPolarArray`, `GroupMirrorHV`, `GroupSolidModelOperation`, `GroupChamfer`, `GroupFillet`, `GroupPipe`, `GroupLoft`, `GroupSketch`), native `brep_hlr` 2D SVG/DXF projection export, binary STL, single- & multi-body AP214 STEP (`STEPExporter`), and honest fail-closed `STEPImporter`. |
 | `verified_brep/dune3d_verified_doc_test.cpp`, `verified_brep/dune3d_verified_doc_test_freeform.inc` | Apache-2.0 | Zero-OCCT end-to-end real `.d3ddoc` verification suite (Tests `1–20`, `97/97` checks under both `LC_ALL=C` and `LC_ALL=de_DE.utf8` + `LEANQBE_SLVS2_STRICT=1`, including live `SLVS2` `System::solve()` certification on algebraic, angular `ConstraintLinesAngle` crank-slider, & cyclic-coincident P0-1 regression sketches + `27/27` FreeCAD 1.1.3 strict STEP manifest) built inside Dune 3D's Meson graph. |
-| `dune3d_verified_brep.patch` | GPL-3.0-or-later | Minimal 9-file diff (~11.0 KiB) against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1` removing `OpenCASCADE` and all 13 OCCT `.cpp` translation units from `meson.build` and hooking live verified `SLVS2` certification into embedded `3rd_party/solvespace` (`solvespace_nopic`/`solvespace_pic`). |
-| `build_dune3d.sh` | Apache-2.0 | Reproducible staging + Meson/Ninja builder for zero-OCCT `dune3d` and `dune3d_verified_doc_test`. |
+| `verified_brep/vkernel_strict_host.hpp`, `verified_brep/solid_model_vkernel_strict.{hpp,cpp}` | Apache-2.0 | **Stage V1b Strict Verified-Only** (`-DBREP_STRICT_VERIFIED_ONLY`) thin C++20 host adapter + `SolidModelStrictVerified` backend driving **100% kernel-verified x86-64 machine code** (10 `.o` images, ZERO OCCT, ZERO unverified C11 B-Rep producer files compiled/linked). Unverified host scope: `double`-to-integer quantization, 2D loop nesting & canonical DCEL2D packaging, planar-faceted revolve plane synthesis, `VkPolyShell`/`Bsp3D -> BrepPbtArena` marshaling, multi-shell Boolean component orchestration, and multi-body STEP `#ID` merge (re-verified by `NativeBRepStepVerify --strict`). |
+| `verified_brep/dune3d_strict_verified_doc_test.cpp`, `verified_brep/strict_vkernel_standalone_test.cpp` | Apache-2.0 | Stage V1b strict real `.d3ddoc` E2E test suite (live `SLVS2`, polyhedral extrude/4-quadrant faceted lathe & revolve/mirror/arrays/convex unit-norm chamfer/Booleans/STEP AP214+AP242 + fail-closed checks + FreeCAD 1.1.3 strict STEP manifest) and standalone zero-GTK4 `make strict_test` / `strict_test_asan` harness. |
+| `dune3d_verified_brep.patch` | GPL-3.0-or-later | Minimal 10-file diff against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1` removing `OpenCASCADE` and all 13 OCCT `.cpp` units, adding `-Dstrict_verified_only=true|false` (`meson_options.txt`), and hooking live verified `SLVS2` certification into `3rd_party/solvespace`. |
+| `build_dune3d.sh` | Apache-2.0 | Reproducible staging + Meson/Ninja builder for default zero-OCCT `dune3d` and Stage V1b `--strict-verified-only` (`dune3d` + `dune3d_strict_verified_doc_test` + automatic `BRep/scripts/check_strict_verified_only.sh` binary audit). |
 | `solid_model_verified.{hpp,cpp}`, `Makefile` | Apache-2.0 | Standalone headless benchmark adapter for `BRep/test/dune3d_verified_bench.cpp` (only needs `$DUNE3D_DIR/src/canvas/face.hpp`; invoked automatically by `BRep/test/run_tests.sh`). |
 | `LICENSE` | Dual notice | Per-file Apache-2.0 vs GPL-3.0-or-later licensing details. |
 
@@ -74,7 +76,19 @@ Upstream Dune 3D requires `meson >= 1.3.0`. On systems where distro Meson is abs
 - **Pinned upstream Dune 3D commit:** `8f740a5e87e36f5bf8fe68d38216506c0feec7f1`
   (`https://github.com/dune3d/dune3d.git`)
 
-### Quick Build (clones pinned upstream SHA & emits all 4 verified `.o` files on demand)
+### Stage V1b Strict Verified-Only Build (`--strict-verified-only`: 0 OCCT + 0 Unverified C11 B-Rep!)
+```bash
+bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh --strict-verified-only
+# Automatically runs BRep/scripts/check_strict_verified_only.sh on BOTH:
+#   $BUILD_DIR/dune3d_src/build_strict/dune3d
+#   $BUILD_DIR/dune3d_src/build_strict/dune3d_strict_verified_doc_test
+# (OCCT_LIBS=0, UNVERIFIED_BREP_SYMS=0, STRICT_VERIFIED_ONLY_AUDIT: PASS)
+
+# Standalone headless CI check (no GTK4 or DUNE3D_DIR needed):
+make -C LeanQbe/T/Examples/BRep/adapters/dune3d X64_OBJ_DIR=/path/to/x64_objs strict_test strict_test_asan
+```
+
+### Quick Build (default full-feature zero-OCCT mode)
 ```bash
 bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh
 ```
@@ -181,7 +195,13 @@ See [`LICENSE`](LICENSE) in this directory:
   `verified_brep/solid_model_verified_freeform.cpp`,
   `verified_brep/solid_model_verified_topo.cpp`,
   `verified_brep/dune3d_verified_doc_test.cpp`,
-  `verified_brep/dune3d_verified_doc_test_freeform.inc`, `build_dune3d.sh`,
+  `verified_brep/dune3d_verified_doc_test_freeform.inc`,
+  `verified_brep/vkernel_strict_host.hpp`,
+  `verified_brep/solid_model_vkernel_strict.{hpp,cpp}`,
+  `verified_brep/strict_vkernel_standalone_test.cpp`,
+  `verified_brep/dune3d_strict_verified_doc_test.cpp`, `build_dune3d.sh`,
   `Makefile`, `README.md`).
-- **GPL-3.0-or-later:** `dune3d_verified_brep.patch` (9-file diff against upstream
-  GPL-3.0-or-later Dune 3D) and any combined binary linked with upstream Dune 3D.
+- **GPL-3.0-or-later:** `dune3d_verified_brep.patch` (10-file diff against upstream
+  GPL-3.0-or-later Dune 3D) and any combined binary linked with upstream Dune 3D
+  (including `dune3d`, `dune3d_verified_doc_test`, `dune3d_strict_verified_doc_test`,
+  and `dune3d_py`).

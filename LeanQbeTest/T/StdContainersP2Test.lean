@@ -844,41 +844,49 @@ end
 #assert_std3 dual_bheap_exists_eq
 
 run_meta do
-  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-    [ ``Proofs.BitSet.c0BitSetMod_moduleOk
-    , ``Proofs.BitSet.c0BitSetExecProc
-    , ``Proofs.BitSet.c0BitSetFi6Spec6
-    , ``Proofs.RingBuf.c0RingBufMod_moduleOk
-    , ``Proofs.RingBuf.c0RingExecProc
-    , ``Proofs.RingBuf.c0RingFi6Spec6
-    , ``Proofs.BinaryHeap.c0BinaryHeapMod_moduleOk
-    , ``Proofs.BinaryHeap.c0BHeapExecProc
-    , ``Proofs.BinaryHeap.c0BHeapFi6Spec6
-    , ``Proofs.BinaryHeap.c0ContainersP2Mod_moduleOk
-    , ``Proofs.BinaryHeap.c0BHeap_p2_callSpec
-    , ``Proofs.BinaryHeap.c0BHeapP2Fi6Spec6
-    , ``bitsetX64Real
-    , ``bitsetArm64Real
-    , ``ringX64Real
-    , ``ringArm64Real
-    , ``bheapX64Real
-    , ``bheapArm64Real
-    , ``dual_bitset_cross_arch_eq
-    , ``dual_ring_cross_arch_eq
-    , ``dual_bheap_cross_arch_eq
-    , ``dual_bitset_exists_eq
-    , ``dual_ring_exists_eq
-    , ``dual_bheap_exists_eq
-    , ``bitsetVerified6
-    , ``ringVerified6
-    , ``bheapVerified6
-    , ``bheapP2Verified6
-    , ``bitsetFastInterp_eq_model
-    , ``bitsetFastInterpPacked_eq_model
-    , ``ringFastInterp_eq_model
-    , ``ringFastInterpPacked_eq_model
-    , ``bheapP2FastInterp_eq_model
-    , ``bheapP2FastInterpPacked_eq_model
-    ]
+  let env ← Lean.getEnv
+  for nm in
+      [ ``Proofs.BitSet.c0BitSetMod_moduleOk
+      , ``Proofs.BitSet.c0BitSetExecProc
+      , ``Proofs.BitSet.c0BitSetFi6Spec6
+      , ``Proofs.RingBuf.c0RingBufMod_moduleOk
+      , ``Proofs.RingBuf.c0RingExecProc
+      , ``Proofs.RingBuf.c0RingFi6Spec6
+      , ``Proofs.BinaryHeap.c0BinaryHeapMod_moduleOk
+      , ``Proofs.BinaryHeap.c0BHeapExecProc
+      , ``Proofs.BinaryHeap.c0BHeapFi6Spec6
+      , ``Proofs.BinaryHeap.c0ContainersP2Mod_moduleOk
+      , ``Proofs.BinaryHeap.c0BHeap_p2_callSpec
+      , ``Proofs.BinaryHeap.c0BHeapP2Fi6Spec6
+      , ``bitsetX64Real
+      , ``bitsetArm64Real
+      , ``ringX64Real
+      , ``ringArm64Real
+      , ``bheapX64Real
+      , ``bheapArm64Real
+      , ``dual_bitset_cross_arch_eq
+      , ``dual_ring_cross_arch_eq
+      , ``dual_bheap_cross_arch_eq
+      , ``dual_bitset_exists_eq
+      , ``dual_ring_exists_eq
+      , ``dual_bheap_exists_eq
+      , ``bitsetVerified6
+      , ``ringVerified6
+      , ``bheapVerified6
+      , ``bheapP2Verified6
+      , ``bitsetFastInterp_eq_model
+      , ``bitsetFastInterpPacked_eq_model
+      , ``ringFastInterp_eq_model
+      , ``ringFastInterpPacked_eq_model
+      , ``bheapP2FastInterp_eq_model
+      , ``bheapP2FastInterpPacked_eq_model
+      ] do
+    let axs := (← Lean.collectAxiomsCore nm).axioms
+    let badAx := axs.filter fun a => !LeanQbeTest.T.Common.AxiomAudit.allowedStdAxioms.contains a
+    if !badAx.isEmpty then
+      throwError "Declaration {nm} depends on disallowed axioms: {badAx.toList}"
+    let some ci := env.find? nm | throwError "Missing {nm}"
+    if ci.isUnsafe then
+      throwError "{nm} is unsafe"
 
 end LeanQbeTest.T.StdContainersP2Test
