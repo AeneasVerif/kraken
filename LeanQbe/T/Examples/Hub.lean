@@ -1611,6 +1611,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepSim
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpArena
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBaseWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBuilders
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueProofGate
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileModeVWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
