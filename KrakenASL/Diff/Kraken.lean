@@ -13,7 +13,7 @@ general-purpose registers, SP, NZCV, the PC and data memory.
 
 Each side runs twice where it is nondeterministic (Kraken's `undefined`, the spec's `ARBITRARY`),
 with all-zeros and all-ones choices; a component is *determined* on a side when both runs agree.
-Verdicts, as in KrakenSDM:
+Verdicts:
 
 - `UNSOUND`: Kraken determines a component the spec determines differently, or completes where the
   spec faults or fails.

@@ -105,7 +105,7 @@ instruction family.
 | `translate/difftest.py` | the translated spec against Arm's reference interpreter (`aslref`), per class and through `step` | yes |
 | `translate/check-encodings.py` | the encoder against GNU as and clang, on Kraken's printed text | yes |
 | `lake exe kraken_asl_diff` | Kraken against the translated spec on random instructions (a quick check that needs no proof) | yes |
-| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 133 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU only (seeds 1-3, every class); not yet run on a processor |
+| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 135 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU only (seeds 1-3, every class); not yet run on a processor |
 
 `hw-diff.py` also runs a fixed set of loads and stores through a tagged base register, and
 requires the known top-byte-ignore difference (`known #399 (tagged data)`: the processor completes,
