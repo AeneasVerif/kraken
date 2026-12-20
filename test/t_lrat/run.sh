@@ -5,6 +5,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-tlrat.XXXXXX")}"
 echo "outputs in $OUT"
@@ -19,6 +21,7 @@ timeout 120 lake env lean --run LeanQbeTest/T/LratBytesTest.lean "$OUT"
 
 RT_INC="$ROOT/LeanQbe/T/Runtime"
 COMMON_FLAGS="-std=c++20 -O2 -Wall -Wextra -Werror -I$RT_INC -I$OUT"
+CLANGXX_EXTRA="$(leanqbe_clangxx_extra_flags clang++ | tr '\n' ' ')"
 
 for compiler in g++ clang++; do
   if ! command -v "$compiler" >/dev/null 2>&1; then
@@ -27,7 +30,7 @@ for compiler in g++ clang++; do
   fi
   EXTRA=""
   if [ "$compiler" = "clang++" ]; then
-    EXTRA="-fsanitize=undefined,address"
+    EXTRA="$CLANGXX_EXTRA -fsanitize=undefined,address"
   fi
   echo "== 2. [$compiler] compile standalone TUs =="
   for tu in gen_lrat_mod.cpp gen_lrat_aarch64.cpp gen_lrat_avx2.cpp; do

@@ -52,7 +52,7 @@ EOF
 done
 
 echo "== 4. Run test_c_ub (UBSan + ASan + sparse mem + Rule A6 catch + ChaCha/Bignum/LRAT/ext) =="
-timeout 60 gcc $STRICT_C99 -DTQBE_C_CATCH_UB=1 -DTQBE_C_EXIT_CALLBACK=1 -DTQBE_C_MEM_CALLBACKS=1 \
+timeout 60 gcc $STRICT_C99 -DTQBE_C_CATCH_UB=1 -DTQBE_STRICT_UNSPEC=1 -DTQBE_C_EXIT_CALLBACK=1 -DTQBE_C_MEM_CALLBACKS=1 \
   -I"$RT_INC" -I"$OUT" "$ROOT/test/c/test_c_ub.c" \
   "$OUT/gen_edge.c" "$OUT/gen_chacha.c" "$OUT/gen_bignum.c" "$OUT/gen_lrat.c" "$OUT/gen_ext.c" \
   -lm -o "$OUT/test_c_ub"

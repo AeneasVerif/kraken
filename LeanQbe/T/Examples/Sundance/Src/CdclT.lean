@@ -1634,8 +1634,8 @@ static u64 cd_solve_prob_annot_core(const u8 * prob_ptr, u64 prob_len_and_it,
   u32 base_v = (nn_est * 4u + v_pad > cap_t * 2u) ? (nn_est * 4u + v_pad) : (cap_t * 2u);
   if (base_v > v_ceil) { base_v = v_ceil; }
   u64 st_h = 0ULL;
-  u64 max_used = has_dtq ? ((work_cap * 3ULL) / 8ULL)
-                         : (has_th ? ((work_cap * 5ULL) / 8ULL) : ((work_cap * 3ULL) / 4ULL));
+  u64 max_used = (has_dtq || (has_arr && use_lira)) ? ((work_cap * 3ULL) / 8ULL)
+                   : (has_th ? ((work_cap * 5ULL) / 8ULL) : ((work_cap * 3ULL) / 4ULL));
   for (u32 att = 0u; att < 8u && st_h == 0ULL; att = att + 1u) {
     u32 cap_v = (att == 0u) ? base_v : ((base_v >> att) < 512u ? 512u : (base_v >> att));
     u32 cap_c = cap_v * 2u;

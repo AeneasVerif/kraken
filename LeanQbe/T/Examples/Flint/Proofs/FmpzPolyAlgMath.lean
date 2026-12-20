@@ -51,6 +51,138 @@ def qPolyDivMod (a b : FmpqPoly) : FmpqPoly × FmpqPoly :=
   let a' := qPolyNormalise a
   qPolyDivModAux (qPolyNormalise b) (a'.length + 1) [] a'
 
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private local instance : Std.Associative (α := CComplex) (· + ·) := ⟨CComplex.cAdd_assoc⟩
+private local instance : Std.Commutative (α := CComplex) (· + ·) := ⟨CComplex.cAdd_comm⟩
+private local instance : Std.Associative (α := CComplex) (· * ·) := ⟨CComplex.cMul_assoc⟩
+private local instance : Std.Commutative (α := CComplex) (· * ·) := ⟨CComplex.cMul_comm⟩
+private local instance : Std.Associative (α := FmpzPoly) zPolyMul := ⟨zPolyMul_assoc⟩
+private local instance : Std.Commutative (α := FmpzPoly) zPolyMul := ⟨zPolyMul_comm⟩
+
+private theorem cc_add_zero (a : CComplex) : a + 0 = a := CComplex.cAdd_zero a
+private theorem cc_zero_add (a : CComplex) : 0 + a = a := CComplex.zero_cAdd a
+private theorem cc_add_assoc (a b c : CComplex) : a + b + c = a + (b + c) :=
+  CComplex.cAdd_assoc a b c
+private theorem cc_add_comm (a b : CComplex) : a + b = b + a := CComplex.cAdd_comm a b
+private theorem cc_mul_zero (a : CComplex) : a * 0 = 0 := CComplex.cMul_zero a
+private theorem cc_zero_mul (a : CComplex) : 0 * a = 0 := CComplex.zero_cMul a
+private theorem cc_mul_one (a : CComplex) : a * 1 = a := CComplex.cMul_one a
+private theorem cc_one_mul (a : CComplex) : 1 * a = a := CComplex.one_cMul a
+private theorem cc_mul_comm (a b : CComplex) : a * b = b * a := CComplex.cMul_comm a b
+private theorem cc_mul_assoc (a b c : CComplex) : a * b * c = a * (b * c) :=
+  CComplex.cMul_assoc a b c
+private theorem cc_mul_add (a b c : CComplex) : a * (b + c) = a * b + a * c :=
+  CComplex.cMul_cAdd a b c
+private theorem cc_add_mul (a b c : CComplex) : (a + b) * c = a * c + b * c :=
+  CComplex.cAdd_cMul a b c
+private theorem cc_mul_sub (a b c : CComplex) : a * (b - c) = a * b - a * c :=
+  CComplex.cMul_cSub a b c
+private theorem cc_sub_mul (a b c : CComplex) : (a - b) * c = a * c - b * c :=
+  CComplex.cSub_cMul a b c
+private theorem cc_pow_add (z : CComplex) (m n : Nat) : z ^ (m + n) = z ^ m * z ^ n :=
+  CComplex.cPow_add z m n
+private theorem cc_ofRat_mul (p q : Rat) :
+    CComplex.ofRat (p * q) = CComplex.ofRat p * CComplex.ofRat q := CComplex.ofRat_mul p q
+private theorem cc_sub_self (a : CComplex) : a - a = 0 :=
+  (CComplex.cSub_eq_cAdd_cNeg a a).trans (CComplex.cAdd_cNeg a)
+private theorem cc_add_sub_cancel_right (a b : CComplex) : a + b - b = a := by
+  change CComplex.cSub (CComplex.cAdd a b) b = a
+  rw [CComplex.cSub_eq_cAdd_cNeg, CComplex.cAdd_assoc, CComplex.cAdd_cNeg, CComplex.cAdd_zero]
+private theorem cc_sub_add_cancel (a b : CComplex) : a - b + b = a := by
+  change CComplex.cAdd (CComplex.cSub a b) b = a
+  rw [CComplex.cSub_eq_cAdd_cNeg, CComplex.cAdd_assoc, CComplex.cAdd_comm (CComplex.cNeg b),
+    CComplex.cAdd_cNeg, CComplex.cAdd_zero]
+private theorem cc_add_sub_cancel (a b : CComplex) : a + (b - a) = b := by
+  rw [cc_add_comm, cc_sub_add_cancel]
+private theorem cc_sub_eq_zero {a b : CComplex} (h : a - b = 0) : a = b := by
+  have h1 := congrArg (· + b) h; rwa [cc_sub_add_cancel, cc_zero_add] at h1
+private theorem cc_sub_add_sub (a b c : CComplex) : a - b + (b - c) = a - c := by
+  change CComplex.cAdd (CComplex.cSub a b) (CComplex.cSub b c) = CComplex.cSub a c
+  rw [CComplex.cSub_eq_cAdd_cNeg, CComplex.cSub_eq_cAdd_cNeg, CComplex.cSub_eq_cAdd_cNeg,
+    CComplex.cAdd_assoc, ← CComplex.cAdd_assoc (CComplex.cNeg b),
+    CComplex.cAdd_comm (CComplex.cNeg b), CComplex.cAdd_cNeg, CComplex.zero_cAdd]
+private theorem cc_sub_sub_self (a b : CComplex) : a - (a - b) = b := by
+  have h : a - (a - b) + (a - b) = b + (a - b) := by
+    rw [cc_sub_add_cancel, cc_add_comm b, cc_sub_add_cancel]
+  simpa only [cc_add_sub_cancel_right] using congrArg (· - (a - b)) h
+private theorem cc_sub_sub_sub (a b c : CComplex) : a - c - (a - b) = b - c := by
+  have h : a - c - (a - b) + (a - b) = (b - c) + (a - b) := by
+    rw [cc_sub_add_cancel, cc_add_comm (b - c), cc_sub_add_sub]
+  simpa only [cc_add_sub_cancel_right] using congrArg (· - (a - b)) h
+private theorem cc_div_step (q t b r : CComplex) :
+    q * b + r = (q + t) * b + (r - t * b) := by
+  rw [cc_add_mul, cc_add_assoc, cc_add_sub_cancel]
+private theorem cc_xgcd_step {a b q r s1 t1 g : CComplex}
+    (e1 : a = q * b + r) (e2 : s1 * b + t1 * r = g) :
+    t1 * a + (s1 - t1 * q) * b = g := by
+  rw [e1, cc_mul_add, cc_sub_mul, cc_mul_assoc, cc_add_comm (t1 * (q * b)), cc_add_assoc,
+    cc_add_sub_cancel, cc_add_comm, e2]
+private theorem cc_eq_of_mul_cancel_left {a x y : CComplex} (ha : a ≠ 0)
+    (h : a * x = a * y) : x = y := by
+  have h0 : a * (x - y) = 0 := by rw [cc_mul_sub, h, cc_sub_self]
+  rcases CComplex.cMul_eq_zero_iff.mp h0 with h1 | h1
+  · exact absurd h1 ha
+  · exact cc_sub_eq_zero h1
+private theorem cc_div_of_mul_eq {a b : Rat} {x y : CComplex}
+    (ha : a ≠ 0) (h : CComplex.ofRat a * x = CComplex.ofRat b * y) :
+    x = CComplex.ofRat (b / a) * y := by
+  apply cc_eq_of_mul_cancel_left (a := CComplex.ofRat a)
+    (fun h0 => ha (CReal.ofRat_inj.mp (congrArg Prod.fst h0)))
+  rw [h, ← cc_mul_assoc, ← cc_ofRat_mul, Rat.mul_comm, Rat.div_mul_cancel ha]
+private theorem evalQPolyComplex_singleton (c : Rat) (z : CComplex) :
+    evalQPolyComplex [c] z = CComplex.ofRat c := by
+  change CComplex.ofRat c + z * 0 = CComplex.ofRat c
+  rw [cc_mul_zero, cc_add_zero]
+private theorem evalQPolyComplex_one (z : CComplex) : evalQPolyComplex [1] z = 1 :=
+  evalQPolyComplex_singleton 1 z
+private theorem rat_sub_eq_zero {a b : Rat} (h : a - b = 0) : a = b := by
+  have h1 := congrArg (· + b) h
+  rwa [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_comm (-b), Rat.add_neg_cancel,
+    Rat.add_zero, Rat.zero_add] at h1
+private theorem list_len_pos {α : Type} {l : List α} (h : l ≠ []) : 1 ≤ l.length := by
+  cases l with | nil => exact absurd rfl h | cons _ _ => exact Nat.succ_pos _
+private theorem nat_sub_one_sub_sub {a b : Nat} (hba : b ≤ a) : a - 1 - (a - b) = b - 1 := by
+  rw [Nat.sub_right_comm, Nat.sub_sub_self hba]
+private theorem nat_sub_le_of_le_sub_one {a b k : Nat} (hb : 1 ≤ b) (hk : a - 1 ≤ k) :
+    a - b ≤ k :=
+  Nat.le_trans (Nat.sub_le_sub_left hb a) hk
+private theorem nat_le_of_le_pred_or_gt {a b : Nat} (h1 : b - 1 ≤ a) (h2 : a ≠ b - 1) : b ≤ a := by
+  have hlt : b - 1 < a := Nat.lt_of_le_of_ne h1 (Ne.symm h2)
+  cases b with | zero => exact Nat.zero_le a | succ m => exact hlt
+private theorem int_eq_one_of_natAbs_pos {c : Int} (ha : c.natAbs = 1) (hp : 0 < c) : c = 1 := by
+  have h1 : (c.natAbs : Int) = c := Int.natAbs_of_nonneg (Int.le_of_lt hp)
+  rw [ha] at h1; exact h1.symm
+private theorem nat_add_sub_two {a b : Nat} (ha : 1 ≤ a) (hb : 1 ≤ b) :
+    a + b - 2 = (a - 1) + (b - 1) := by
+  cases a with
+  | zero => exact absurd ha (Nat.not_succ_le_zero 0)
+  | succ a' =>
+    cases b with
+    | zero => exact absurd hb (Nat.not_succ_le_zero 0)
+    | succ b' =>
+      show (a' + 1) + (b' + 1) - 2 = a' + b'
+      rw [show (a' + 1) + (b' + 1) = (a' + b') + 2 by ac_rfl, Nat.add_sub_cancel]
+private theorem replicate_append_singleton_getD {α : Type} [Inhabited α]
+    (n : Nat) (z c : α) (i : Nat) :
+    (List.replicate n z ++ [c]).getD i z = if i = n then c else z := by
+  by_cases hi : i < n
+  · simp only [Nat.ne_of_lt hi, ↓reduceIte]
+    have hlt : i < (List.replicate n z ++ [c]).length := by
+      simp only [List.length_append, List.length_replicate, List.length_singleton]
+      exact Nat.lt_succ_of_lt hi
+    rw [list_getD_lt hlt, List.getElem_append_left (by simpa using hi), List.getElem_replicate]
+  · by_cases he : i = n
+    · subst he; simp only [↓reduceIte]
+      rw [list_getD_lt (by simp), List.getElem_append_right (by simp)]; simp
+    · simp only [he, ↓reduceIte]
+      have hle : (List.replicate n z ++ [c]).length ≤ i := by
+        simp only [List.length_append, List.length_replicate, List.length_singleton]
+        exact Nat.succ_le_of_lt (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hi) (Ne.symm he))
+      rw [list_getD_eq_zero_of_le hle]
+
 private theorem qPoly_eval_add (a b : FmpqPoly) (z : CComplex) :
     evalQPolyComplex (qPolyAdd a b) z = evalQPolyComplex a z + evalQPolyComplex b z :=
   evalQPolyComplex_add a b z
@@ -116,6 +248,13 @@ private theorem qPoly_eq_of_normal_eval {p q : FmpqPoly} (hp : qPolyIsNormal p)
   have := qPoly_normalise_eq_of_eval_complex h
   rwa [← hp, ← hq] at this
 
+private theorem qPolyNormalise_one : qPolyNormalise [1] = [1] := by
+  unfold qPolyNormalise; decide
+
+private theorem qPolyMul_nil_right (q : FmpqPoly) : qPolyMul q [] = [] :=
+  qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm rfl fun z => by
+    rw [qPoly_eval_mul]; exact cc_mul_zero _
+
 private theorem qPolyAdd_getD_pub (a b : FmpqPoly) (i : Nat) :
     (qPolyAdd a b).getD i 0 = a.getD i 0 + b.getD i 0 :=
   qPolyAdd_getD a b i
@@ -140,17 +279,17 @@ private theorem qPolyMulRaw_getD_pub (a b : FmpqPoly) (k : Nat) :
     cases k with
     | zero =>
       simp only [List.getD_cons_zero, Nat.sub_zero, polyRatSum]
-      change x * b.getD 0 0 + 0 = 0 + x * b.getD 0 0; grind
+      rw [Rat.add_zero, Rat.zero_add]
     | succ j =>
       simp only [List.getD_cons_succ, ih j]
       have hshift : ∀ (f : Nat → Rat) (n : Nat),
           f 0 + polyRatSum (fun i => f (i + 1)) n = polyRatSum f (n + 1) := by
         intro f n; induction n with
-        | zero => simp only [polyRatSum]; grind
+        | zero => simp only [polyRatSum, Rat.add_zero, Rat.zero_add]
         | succ t iht =>
           change f 0 + (polyRatSum (fun i => f (i + 1)) t + f (t + 1)) =
             polyRatSum f (t + 1) + f (t + 1)
-          rw [← iht]; grind
+          rw [← iht, Rat.add_assoc]
       rw [← hshift (fun i => (x :: xs).getD i 0 * b.getD (j + 1 - i) 0) (j + 1)]
       congr 1; apply polyRatSum_congr; intro i _
       simp only [List.getD_cons_succ, Nat.succ_sub_succ_eq_sub]
@@ -162,7 +301,7 @@ private theorem qPolySub_getD_pub (a b : FmpqPoly) (k : Nat) :
     induction b generalizing k with
     | nil => simp
     | cons y ys ih => cases k with | zero => simp | succ j => simpa using ih j
-  rw [hneg]; grind
+  rw [hneg, Rat.sub_eq_add_neg]
 
 theorem qPolyDivMod_spec {a b : FmpqPoly} (hb : qPolyNormalise b ≠ []) :
     let res := qPolyDivMod a b
@@ -203,11 +342,10 @@ theorem qPolyDivMod_spec {a b : FmpqPoly} (hb : qPolyNormalise b ≠ []) :
             dsimp only [b']
             simp only [qPoly_eval_add, qPoly_eval_mul, evalQPolyComplex_normalise]
       · rename_i hlt
+        have hbpos : 1 ≤ b'.length := list_len_pos hb
+        have hge : b'.length ≤ (qPolyNormalise r).length := Nat.le_of_not_lt hlt
         have hr'ne : qPolyNormalise r ≠ [] := fun h0 => by
-          have hbpos : 1 ≤ b'.length := by
-            cases h' : b' with | nil => exact absurd h' hb | cons _ _ => simp
-          have h0l : (qPolyNormalise r).length = 0 := by rw [h0]; rfl
-          omega
+          rw [h0] at hge; exact Nat.not_succ_le_zero 0 (Nat.le_trans hbpos hge)
         let shift := (qPolyNormalise r).length - b'.length
         let c := qPolyLead (qPolyNormalise r) / qPolyLead b'
         let term : FmpqPoly := List.replicate shift 0 ++ [c]
@@ -219,69 +357,53 @@ theorem qPolyDivMod_spec {a b : FmpqPoly} (hb : qPolyNormalise b ≠ []) :
               polyRatSum (fun i => term.getD i 0 * b'.getD (k - i) 0) (k + 1) := by
             unfold qPolyMul; rw [qPolyNormalise_getD_pub, qPolyMulRaw_getD_pub]
           rw [hmul_get]
-          have hterm_get : ∀ i, term.getD i 0 = if i = shift then c else 0 := fun i => by
-            dsimp only [term]
-            by_cases hi : i < shift
-            · have hne : i ≠ shift := by omega
-              simp only [hne, ↓reduceIte]
-              rw [list_getD_lt (by simp; omega), List.getElem_append_left (by simp; omega),
-                List.getElem_replicate]
-            · by_cases he : i = shift
-              · subst he; simp only [↓reduceIte]
-                rw [list_getD_lt (by simp), List.getElem_append_right (by simp)]; simp
-              · simp only [he, ↓reduceIte]
-                rw [list_getD_eq_zero_of_le (by simp; omega)]
+          have hterm_get : ∀ i, term.getD i 0 = if i = shift then c else 0 :=
+            replicate_append_singleton_getD shift 0 c
+          have hs_le : shift ≤ k := nat_sub_le_of_le_sub_one hbpos hk
           have hmul_k : polyRatSum (fun i => term.getD i 0 * b'.getD (k - i) 0) (k + 1) =
-              if shift ≤ k then c * b'.getD (k - shift) 0 else 0 := by
-            by_cases hs : shift ≤ k
-            · simp only [hs, ↓reduceIte]
-              rw [polyRatSum_single (fun i => term.getD i 0 * b'.getD (k - i) 0) (idx := shift)
-                (by omega) (fun i _ hne => by rw [hterm_get i]; simp [hne])]
-              rw [hterm_get shift]; simp
-            · simp only [hs, ↓reduceIte]
-              rw [polyRatSum_congr (g := fun _ => 0) (fun i hi => by
-                rw [hterm_get i]; simp [show i ≠ shift by omega]), polyRatSum_zero]
+              c * b'.getD (k - shift) 0 := by
+            rw [polyRatSum_single (fun i => term.getD i 0 * b'.getD (k - i) 0) (idx := shift)
+              (Nat.lt_succ_of_le hs_le) (fun i _ hne => by rw [hterm_get i]; simp [hne])]
+            rw [hterm_get shift]; simp
           rw [hmul_k]
-          have hbpos : 1 ≤ b'.length := by
-            cases h' : b' with | nil => exact absurd h' hb | cons _ _ => simp
-          have hs_le : shift ≤ k := by omega
-          simp only [hs_le, ↓reduceIte]
           by_cases hkeq : k = (qPolyNormalise r).length - 1
           · subst hkeq
-            have hsub_eq : (qPolyNormalise r).length - 1 - shift = b'.length - 1 := by omega
-            rw [hsub_eq]
+            rw [nat_sub_one_sub_sub hge]
             have hlr : (qPolyNormalise r).getD ((qPolyNormalise r).length - 1) 0 =
                 qPolyLead (qPolyNormalise r) := by
               unfold qPolyLead
               rw [qPolyNormalise_idemp_pub, polyLastD_eq_getD (qPolyNormalise r) 0 hr'ne]
             have hlb : b'.getD (b'.length - 1) 0 = qPolyLead b' := by
               unfold qPolyLead; rw [← hbnorm, polyLastD_eq_getD b' 0 hb]
-            rw [hlr, hlb]; dsimp only [c]; rw [Rat.div_mul_cancel hlb_ne]; grind
-          · rw [list_getD_eq_zero_of_le (by omega), list_getD_eq_zero_of_le (by omega)]; grind
+            rw [hlr, hlb]; dsimp only [c]; rw [Rat.div_mul_cancel hlb_ne, Rat.sub_self]
+          · have hk_ge : (qPolyNormalise r).length ≤ k := nat_le_of_le_pred_or_gt hk hkeq
+            have hks_ge : b'.length ≤ k - shift :=
+              Nat.le_sub_of_add_le (Nat.add_sub_of_le hge ▸ hk_ge)
+            rw [list_getD_eq_zero_of_le hk_ge, list_getD_eq_zero_of_le hks_ge,
+              Rat.mul_zero, Rat.sub_self]
         have hr''len : (qPolyNormalise r'').length ≤ f := by
-          have hr'pos : 1 ≤ (qPolyNormalise r).length := by
-            cases h' : qPolyNormalise r with | nil => exact absurd h' hr'ne | cons _ _ => simp
           by_cases hr''0 : qPolyNormalise r'' = []
-          · rw [hr''0]; simp
+          · rw [hr''0]; exact Nat.zero_le f
           · have hlt' : (qPolyNormalise r'').length ≤ (qPolyNormalise r).length - 1 :=
               Classical.byContradiction fun hgt => by
                 have hl := qPolyIsNormal_last_ne_zero (qPolyNormalise_idemp_pub r'').symm hr''0
                 rw [qPolyNormalise_getD_pub] at hl
-                exact hl (htop_zero _ (by omega))
-            omega
+                exact hl (htop_zero _ (Nat.le_sub_one_of_lt (Nat.lt_of_not_le hgt)))
+            exact Nat.le_trans hlt' (Nat.sub_le_sub_right hlen 1)
         apply ih (qPolyAdd q term) r'' hr''len
         rw [heq]
         exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm
           (qPolyNormalise_idemp_pub _).symm fun z => by
             dsimp only [r'']
             simp only [qPoly_eval_add, qPoly_eval_mul, qPoly_eval_sub,
-              evalQPolyComplex_normalise]; grind
-  exact hloop ((qPolyNormalise a).length + 1) [] (qPolyNormalise a) (by
-    rw [qPolyNormalise_idemp_pub]; omega) (by
-      exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm
-        (qPolyNormalise_idemp_pub _).symm fun z => by
-          simp only [qPoly_eval_add, qPoly_eval_mul, evalQPolyComplex_normalise]
-          change _ = 0 * _ + _; grind)
+              evalQPolyComplex_normalise]
+            exact cc_div_step _ _ _ _
+  exact hloop ((qPolyNormalise a).length + 1) [] (qPolyNormalise a)
+    (by rw [qPolyNormalise_idemp_pub]; exact Nat.le_succ _)
+    (qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm
+      (qPolyNormalise_idemp_pub _).symm fun z => by
+        simp only [qPoly_eval_add, qPoly_eval_mul, evalQPolyComplex_normalise]
+        change _ = 0 * _ + _; rw [cc_zero_mul, cc_zero_add])
 
 /-- Extended Euclidean algorithm in `Q[x]` returning `(g, s, t)` with `g` monic (or `[]`) and
 `s * a + t * b = g`. -/
@@ -317,7 +439,7 @@ theorem qPolyDivides_trans {a b c : FmpqPoly} (h1 : qPolyDivides a b) (h2 : qPol
     (q := qPolyMul (qPolyMul q2 q1) a) fun z => by
       have he := congrArg (fun p => evalQPolyComplex p z) hq1
       rw [evalQPolyComplex_normalise, evalQPolyComplex_mul] at he
-      simp only [evalQPolyComplex_mul, he]; grind
+      simp only [evalQPolyComplex_mul, he]; exact (cc_mul_assoc _ _ _).symm
   simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
 
 theorem qPolyDivides_add {d a b : FmpqPoly} (h1 : qPolyDivides d a) (h2 : qPolyDivides d b) :
@@ -329,7 +451,8 @@ theorem qPolyDivides_add {d a b : FmpqPoly} (h1 : qPolyDivides d a) (h2 : qPolyD
       have e1 := congrArg (fun p => evalQPolyComplex p z) hq1
       have e2 := congrArg (fun p => evalQPolyComplex p z) hq2
       rw [evalQPolyComplex_normalise, evalQPolyComplex_mul] at e1 e2
-      simp only [evalQPolyComplex_add, evalQPolyComplex_mul, e1, e2]; grind
+      simp only [evalQPolyComplex_add, evalQPolyComplex_mul, e1, e2]
+      exact (cc_add_mul _ _ _).symm
   simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
 
 theorem qPolyDivides_sub {d a b : FmpqPoly} (h1 : qPolyDivides d a) (h2 : qPolyDivides d b) :
@@ -341,7 +464,8 @@ theorem qPolyDivides_sub {d a b : FmpqPoly} (h1 : qPolyDivides d a) (h2 : qPolyD
       have e1 := congrArg (fun p => evalQPolyComplex p z) hq1
       have e2 := congrArg (fun p => evalQPolyComplex p z) hq2
       rw [evalQPolyComplex_normalise, evalQPolyComplex_mul] at e1 e2
-      simp only [evalQPolyComplex_sub, evalQPolyComplex_mul, e1, e2]; grind
+      simp only [evalQPolyComplex_sub, evalQPolyComplex_mul, e1, e2]
+      exact (cc_sub_mul _ _ _).symm
   simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
 
 theorem qPolyDivides_mul_left {d a : FmpqPoly} (b : FmpqPoly) (h : qPolyDivides d a) :
@@ -352,7 +476,7 @@ theorem qPolyDivides_mul_left {d a : FmpqPoly} (b : FmpqPoly) (h : qPolyDivides 
     (q := qPolyMul (qPolyMul b q) d) fun z => by
       have e1 := congrArg (fun p => evalQPolyComplex p z) hq
       rw [evalQPolyComplex_normalise, evalQPolyComplex_mul] at e1
-      simp only [evalQPolyComplex_mul, e1]; grind
+      simp only [evalQPolyComplex_mul, e1]; exact (cc_mul_assoc _ _ _).symm
   simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
 
 private theorem qPolyMakeMonic_isMonic {a : FmpqPoly} (ha : qPolyNormalise a ≠ []) :
@@ -373,35 +497,26 @@ private theorem qPolyMakeMonic_isMonic {a : FmpqPoly} (ha : qPolyNormalise a ≠
   have hmul1 : qPolyMul [qPolyLead a] (qPolyMakeMonic a) = a' := by
     rw [hmk, hlaEq]
     exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm hnorm fun z => by
-      rw [qPoly_eval_mul, qPoly_eval_scale]
+      rw [qPoly_eval_mul, qPoly_eval_scale, evalQPolyComplex_singleton, ← cc_mul_assoc]
       have hlc : CComplex.ofRat (qPolyLead a') * CComplex.ofRat (1 / qPolyLead a') = 1 := by
-        rw [← CComplex.ofRat_mul_grind, Rat.mul_comm, Rat.div_mul_cancel hla]; rfl
-      change (CComplex.ofRat (qPolyLead a') + z * 0) * _ = _
-      have : (CComplex.ofRat (qPolyLead a') + z * 0) *
-          (CComplex.ofRat (1 / qPolyLead a') * evalQPolyComplex a' z) =
-          (CComplex.ofRat (qPolyLead a') * CComplex.ofRat (1 / qPolyLead a')) *
-            evalQPolyComplex a' z := by grind
-      rw [this, hlc]; grind
+        rw [← cc_ofRat_mul, Rat.mul_comm, Rat.div_mul_cancel hla]; rfl
+      rw [hlc, cc_one_mul]
   have hmul2 : qPolyMul [1 / qPolyLead a] a = qPolyMakeMonic a := by
     rw [hmk, hlaEq]
     exact qPoly_eq_of_normal_eval
-      (qPolyNormalise_idemp_pub _).symm (qPolyNormalise_idemp_pub _).symm
-      fun z => by
-        rw [qPoly_eval_mul, qPoly_eval_scale, evalQPolyComplex_normalise]
-        change (CComplex.ofRat (1 / qPolyLead a') + z * 0) * _ = _; grind
+      (qPolyNormalise_idemp_pub _).symm (qPolyNormalise_idemp_pub _).symm fun z => by
+        rw [qPoly_eval_mul, qPoly_eval_scale, evalQPolyComplex_normalise,
+          evalQPolyComplex_singleton]
   have hmk_norm : qPolyIsNormal (qPolyMakeMonic a) := by
     rw [hmk]; exact (qPolyNormalise_idemp_pub _).symm
   have hmk_ne : qPolyMakeMonic a ≠ [] := fun h0 => by
-    rw [h0] at hmul1
-    have h0' : qPolyMul [qPolyLead a] [] = [] :=
-      qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm rfl fun z => by
-        rw [qPoly_eval_mul]; change _ * 0 = 0; grind
-    rw [h0'] at hmul1; exact ha hmul1.symm
+    rw [h0, qPolyMul_nil_right] at hmul1; exact ha hmul1.symm
   have hget : ∀ i, (qPolyMakeMonic a).getD i 0 = (1 / qPolyLead a') * a'.getD i 0 := fun i => by
     rw [hmk]; exact qPolyScale_getD _ _ i
   have hlen : (qPolyMakeMonic a).length = a'.length := by
     have hge : a'.length ≤ (qPolyMakeMonic a).length := Classical.byContradiction fun hlt => by
-      have h0 : (qPolyMakeMonic a).getD (a'.length - 1) 0 = 0 := list_getD_eq_zero_of_le (by omega)
+      have h0 : (qPolyMakeMonic a).getD (a'.length - 1) 0 = 0 :=
+        list_getD_eq_zero_of_le (Nat.le_sub_one_of_lt (Nat.lt_of_not_le hlt))
       rw [hget] at h0
       have hlast : a'.getD (a'.length - 1) 0 = qPolyLead a' := by
         unfold qPolyLead; rw [← hnorm, polyLastD_eq_getD a' 0 ha]
@@ -409,15 +524,51 @@ private theorem qPolyMakeMonic_isMonic {a : FmpqPoly} (ha : qPolyNormalise a ≠
       exact absurd h0 (by decide)
     have hle : (qPolyMakeMonic a).length ≤ a'.length := Classical.byContradiction fun hgt => by
       have hl := qPolyIsNormal_last_ne_zero hmk_norm hmk_ne
-      rw [hget, list_getD_eq_zero_of_le (by omega), Rat.mul_zero] at hl
+      rw [hget, list_getD_eq_zero_of_le (Nat.le_sub_one_of_lt (Nat.lt_of_not_le hgt)),
+        Rat.mul_zero] at hl
       exact hl rfl
-    omega
+    exact Nat.le_antisymm hle hge
   have hlead : qPolyLead (qPolyMakeMonic a) = 1 := by
     unfold qPolyLead; rw [← hmk_norm, polyLastD_eq_getD _ 0 hmk_ne, hlen, hget]
     have hlast : a'.getD (a'.length - 1) 0 = qPolyLead a' := by
       unfold qPolyLead; rw [← hnorm, polyLastD_eq_getD a' 0 ha]
     rw [hlast, Rat.div_mul_cancel hla]
   exact ⟨⟨hmk_norm, hmk_ne, hlead⟩, hmul1, hmul2⟩
+
+private theorem qPolyXgcd_base {a b : FmpqPoly} (hb0 : qPolyNormalise b = []) :
+    let res :=
+      let a' := qPolyNormalise a
+      if a' = [] then ([], [], [])
+      else (qPolyMakeMonic a', [1 / qPolyLead a'], [])
+    qPolyXgcdSpec res.1 res.2.1 res.2.2 a b := by
+  dsimp only
+  by_cases ha0 : qPolyNormalise a = []
+  · simp only [ha0, ↓reduceIte]
+    refine ⟨⟨rfl, Or.inl ⟨ha0, hb0, rfl⟩, ⟨[], by rw [ha0]; rfl⟩, ⟨[], by rw [hb0]; rfl⟩,
+      fun d _ _ => ⟨[], rfl⟩⟩, rfl, rfl, rfl⟩
+  · simp only [ha0, ↓reduceIte]
+    obtain ⟨hmon, hmul1, hmul2⟩ := qPolyMakeMonic_isMonic ha0
+    have hla : qPolyLead (qPolyNormalise a) ≠ 0 := by
+      unfold qPolyLead; rw [qPolyNormalise_idemp_pub, polyLastD_eq_getD _ 0 ha0]
+      exact qPolyIsNormal_last_ne_zero (qPolyNormalise_idemp_pub a).symm ha0
+    have hsnorm : qPolyIsNormal [1 / qPolyLead (qPolyNormalise a)] := by
+      have hnz : (1 : Rat) / qPolyLead (qPolyNormalise a) ≠ 0 := fun h => by
+        have := congrArg (· * qPolyLead (qPolyNormalise a)) h
+        rw [Rat.div_mul_cancel hla, Rat.zero_mul] at this; exact absurd this (by decide)
+      simp [qPolyIsNormal, qPolyNormalise, hnz]
+    have hmkEq : qPolyMakeMonic (qPolyNormalise a) = qPolyMakeMonic a := by
+      unfold qPolyMakeMonic; rw [qPolyNormalise_idemp_pub]
+    have hbez : qPolyAdd (qPolyMul [1 / qPolyLead (qPolyNormalise a)] a) (qPolyMul [] b) =
+        qPolyMakeMonic (qPolyNormalise a) := by
+      have h2 : qPolyLead (qPolyNormalise a) = qPolyLead a := by
+        unfold qPolyLead; rw [qPolyNormalise_idemp_pub]
+      rw [hmkEq, h2]
+      exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm hmon.1 fun z => by
+        rw [qPoly_eval_add, hmul2, qPoly_eval_mul]
+        change _ + 0 * _ = _; rw [cc_zero_mul, cc_add_zero]
+    refine ⟨⟨hmkEq ▸ hmon.1, Or.inr (hmkEq ▸ hmon), ⟨[qPolyLead a], by rw [hmkEq, ← hmul1]⟩,
+      ⟨[], by rw [hb0]; rfl⟩, fun d hda _ => ?_⟩, hsnorm, rfl, hbez⟩
+    rw [hmkEq, ← hmul2]; exact qPolyDivides_mul_left _ hda
 
 public theorem qPolyXgcdRef_spec (a b : FmpqPoly) :
     let res := qPolyXgcdRef a b
@@ -432,34 +583,7 @@ public theorem qPolyXgcdRef_spec (a b : FmpqPoly) :
       intro a b hlen
       have hb0 : qPolyNormalise b = [] := by
         cases h : qPolyNormalise b with | nil => rfl | cons _ _ => rw [h] at hlen; simp at hlen
-      simp only [qPolyXgcdAux]
-      by_cases ha0 : qPolyNormalise a = []
-      · simp only [ha0, ↓reduceIte]
-        refine ⟨⟨rfl, Or.inl ⟨ha0, hb0, rfl⟩, ⟨[], by rw [ha0]; rfl⟩, ⟨[], by rw [hb0]; rfl⟩,
-          fun d _ _ => ⟨[], rfl⟩⟩, rfl, rfl, rfl⟩
-      · simp only [ha0, ↓reduceIte]
-        obtain ⟨hmon, hmul1, hmul2⟩ := qPolyMakeMonic_isMonic ha0
-        have hla : qPolyLead (qPolyNormalise a) ≠ 0 := by
-          unfold qPolyLead; rw [qPolyNormalise_idemp_pub, polyLastD_eq_getD _ 0 ha0]
-          exact qPolyIsNormal_last_ne_zero (qPolyNormalise_idemp_pub a).symm ha0
-        have hsnorm : qPolyIsNormal [1 / qPolyLead (qPolyNormalise a)] := by
-          have hnz : (1 : Rat) / qPolyLead (qPolyNormalise a) ≠ 0 := by
-            intro h; have := congrArg (· * qPolyLead (qPolyNormalise a)) h
-            rw [Rat.div_mul_cancel hla, Rat.zero_mul] at this; exact absurd this (by decide)
-          simp [qPolyIsNormal, qPolyNormalise, hnz]
-        have hmkEq : qPolyMakeMonic (qPolyNormalise a) = qPolyMakeMonic a := by
-          unfold qPolyMakeMonic; rw [qPolyNormalise_idemp_pub]
-        have hbez : qPolyAdd (qPolyMul [1 / qPolyLead (qPolyNormalise a)] a) (qPolyMul [] b) =
-            qPolyMakeMonic (qPolyNormalise a) := by
-          have h2 : qPolyLead (qPolyNormalise a) = qPolyLead a := by
-            unfold qPolyLead; rw [qPolyNormalise_idemp_pub]
-          rw [hmkEq, h2]
-          exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm hmon.1 fun z => by
-            rw [qPoly_eval_add, hmul2, qPoly_eval_mul]
-            change _ + 0 * _ = _; grind
-        refine ⟨⟨hmkEq ▸ hmon.1, Or.inr (hmkEq ▸ hmon), ⟨[qPolyLead a], by rw [hmkEq, ← hmul1]⟩,
-          ⟨[], by rw [hb0]; rfl⟩, fun d hda _ => ?_⟩, hsnorm, rfl, hbez⟩
-        rw [hmkEq, ← hmul2]; exact qPolyDivides_mul_left _ hda
+      exact qPolyXgcd_base hb0
     | succ f ih =>
       intro a b hlen
       simp only [qPolyXgcdAux]
@@ -467,33 +591,7 @@ public theorem qPolyXgcdRef_spec (a b : FmpqPoly) :
       by_cases hb0 : b' = []
       · have hb0' : qPolyNormalise b = [] := hb0
         simp only [hb0', ↓reduceIte]
-        by_cases ha0 : qPolyNormalise a = []
-        · simp only [ha0, ↓reduceIte]
-          refine ⟨⟨rfl, Or.inl ⟨ha0, hb0', rfl⟩, ⟨[], by rw [ha0]; rfl⟩, ⟨[], by rw [hb0']; rfl⟩,
-            fun d _ _ => ⟨[], rfl⟩⟩, rfl, rfl, rfl⟩
-        · simp only [ha0, ↓reduceIte]
-          obtain ⟨hmon, hmul1, hmul2⟩ := qPolyMakeMonic_isMonic ha0
-          have hla : qPolyLead (qPolyNormalise a) ≠ 0 := by
-            unfold qPolyLead; rw [qPolyNormalise_idemp_pub, polyLastD_eq_getD _ 0 ha0]
-            exact qPolyIsNormal_last_ne_zero (qPolyNormalise_idemp_pub a).symm ha0
-          have hsnorm : qPolyIsNormal [1 / qPolyLead (qPolyNormalise a)] := by
-            have hnz : (1 : Rat) / qPolyLead (qPolyNormalise a) ≠ 0 := by
-              intro h; have := congrArg (· * qPolyLead (qPolyNormalise a)) h
-              rw [Rat.div_mul_cancel hla, Rat.zero_mul] at this; exact absurd this (by decide)
-            simp [qPolyIsNormal, qPolyNormalise, hnz]
-          have hmkEq : qPolyMakeMonic (qPolyNormalise a) = qPolyMakeMonic a := by
-            unfold qPolyMakeMonic; rw [qPolyNormalise_idemp_pub]
-          have hbez : qPolyAdd (qPolyMul [1 / qPolyLead (qPolyNormalise a)] a) (qPolyMul [] b) =
-              qPolyMakeMonic (qPolyNormalise a) := by
-            have h2 : qPolyLead (qPolyNormalise a) = qPolyLead a := by
-              unfold qPolyLead; rw [qPolyNormalise_idemp_pub]
-            rw [hmkEq, h2]
-            exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm hmon.1 fun z => by
-              rw [qPoly_eval_add, hmul2, qPoly_eval_mul]
-              change _ + 0 * _ = _; grind
-          refine ⟨⟨hmkEq ▸ hmon.1, Or.inr (hmkEq ▸ hmon), ⟨[qPolyLead a], by rw [hmkEq, ← hmul1]⟩,
-            ⟨[], by rw [hb0']; rfl⟩, fun d hda _ => ?_⟩, hsnorm, rfl, hbez⟩
-          rw [hmkEq, ← hmul2]; exact qPolyDivides_mul_left _ hda
+        exact qPolyXgcd_base hb0'
       · have hb0' : qPolyNormalise b ≠ [] := hb0
         simp only [hb0', ↓reduceIte]
         have hdm := qPolyDivMod_spec (a := a) (b := b') (by rwa [qPolyNormalise_idemp_pub])
@@ -504,8 +602,8 @@ public theorem qPolyXgcdRef_spec (a b : FmpqPoly) :
         have hrlen : (qPolyNormalise qr.2).length ≤ f := by
           rw [← hrnorm]
           rcases hrlt with h0 | hlt
-          · rw [h0]; simp
-          · omega
+          · rw [h0]; exact Nat.zero_le f
+          · exact Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hlt hlen)
         have hrec := ih b' qr.2 hrlen
         dsimp only at hrec
         let res := qPolyXgcdAux f b' qr.2
@@ -527,7 +625,7 @@ public theorem qPolyXgcdRef_spec (a b : FmpqPoly) :
             dsimp only [b', qr, res] at e1 e2 ⊢
             simp only [evalQPolyComplex_normalise, qPoly_eval_add, qPoly_eval_mul,
               qPoly_eval_sub] at e1 e2 ⊢
-            grind
+            exact cc_xgcd_step e1 e2
         refine ⟨⟨hgnorm, ?_, hga, hgb, fun d hda hdb => ?_⟩, ht1norm,
           (qPolyNormalise_idemp_pub _).symm, hbez⟩
         · rcases hgmon with ⟨hb'0, _, _⟩ | hmon
@@ -535,7 +633,7 @@ public theorem qPolyXgcdRef_spec (a b : FmpqPoly) :
           · exact Or.inr hmon
         · rw [← hbez]
           exact qPolyDivides_add (qPolyDivides_mul_left _ hda) (qPolyDivides_mul_left _ hdb)
-  exact hloop ((qPolyNormalise b).length + 1) a b (by omega)
+  exact hloop ((qPolyNormalise b).length + 1) a b (Nat.le_succ _)
 
 /-- Clear denominators of a rational polynomial `q : FmpqPoly` to an integer polynomial. -/
 private def qPolyClearDen (q : FmpqPoly) : FmpzPoly :=
@@ -567,7 +665,7 @@ private theorem qPolyClearDen_eq (q : FmpqPoly) :
       rcases hr with rfl | hxs
       · exact Nat.dvd_trans (Nat.dvd_mul_left r.den init) (hfold_mul xs (init * r.den))
       · exact hdvd r hxs
-  obtain ⟨hDpos, hDdvd⟩ := hD q 1 (by omega)
+  obtain ⟨hDpos, hDdvd⟩ := hD q 1 Nat.zero_lt_one
   refine ⟨D, hDpos, ?_⟩
   unfold zPolyToQ qPolyClearDen; rw [List.map_map]
   apply List.map_congr_left; intro r hr
@@ -583,21 +681,21 @@ private theorem qPolyClearDen_eq (q : FmpqPoly) :
       ((D : Rat) * r) * (r.den : Rat) := by
     calc ((r.num : Rat) * ((D / r.den : Nat) : Rat)) * (r.den : Rat)
         = (r.num : Rat) * (((D / r.den) * r.den : Nat) : Rat) := by
-            rw [Rat.natCast_mul]; grind
+            rw [Rat.natCast_mul, Rat.mul_assoc]
       _ = (r.num : Rat) * (D : Rat) := by rw [hmul_div]
-      _ = (D : Rat) * (r * (r.den : Rat)) := by rw [hr_eq]; grind
-      _ = ((D : Rat) * r) * (r.den : Rat) := by grind
+      _ = (D : Rat) * (r * (r.den : Rat)) := by rw [hr_eq, Rat.mul_comm]
+      _ = ((D : Rat) * r) * (r.den : Rat) := (Rat.mul_assoc _ _ _).symm
   have h0 : ((r.num : Rat) * ((D / r.den : Nat) : Rat) - (D : Rat) * r) * (r.den : Rat) = 0 := by
-    grind
+    rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, h1, Rat.add_neg_cancel]
   rcases Rat.mul_eq_zero.mp h0 with h | h
-  · grind
+  · exact rat_sub_eq_zero h
   · exact absurd h hd_ne
 
 theorem zPolyDivides_of_qPolyDivides {d a : FmpzPoly} (hd : zPolyIsPrimitive d)
     (hdiv : qPolyDivides (zPolyToQ d) (zPolyToQ a)) : zPolyDivides d a := by
   obtain ⟨q, hq⟩ := hdiv
   obtain ⟨D, hDpos, hDq⟩ := qPolyClearDen_eq q
-  have hDne : (D : Int) ≠ 0 := by omega
+  have hDne : (D : Int) ≠ 0 := Int.natCast_ne_zero.mpr (Nat.ne_of_gt hDpos)
   have hmul : zPolyScale (D : Int) a = zPolyMul (qPolyClearDen q) d := by
     have h1 := qPoly_normalise_eq_of_eval_complex
       (p := zPolyToQ (zPolyScale (D : Int) a))
@@ -611,25 +709,27 @@ theorem zPolyDivides_of_qPolyDivides {d a : FmpzPoly} (hd : zPolyIsPrimitive d)
             CComplex.ofRat (D : Rat) * evalQPolyComplex q z := by
           rw [hDq, ← evalQPolyComplex_normalise]
           exact qPoly_eval_scale (D : Rat) q z
-        rw [hqC, hDqC, Rat.intCast_natCast]; grind
+        rw [hqC, hDqC, Rat.intCast_natCast]; exact (cc_mul_assoc _ _ _).symm
     rw [zPolyToQ_normalise, zPolyToQ_normalise] at h1
     have h2 := zPolyToQ_inj h1
     simpa [zPolyScale, zPolyMul, zPolyNormalise_idemp] using h2
   exact zPolyDivides_of_scale_divides hDne hd ⟨qPolyClearDen q, by
     unfold zPolyScale; rw [zPolyNormalise_idemp]; exact hmul⟩
 
-theorem qPolyDivides_of_zPolyDivides {d a : FmpzPoly} (h : zPolyDivides d a) :
-    qPolyDivides (zPolyToQ d) (zPolyToQ a) := by
-  obtain ⟨q, hq⟩ := h
-  refine ⟨zPolyToQ q, ?_⟩
-  rw [zPolyToQ_normalise, hq]
-  have hnormZ : qPolyIsNormal (zPolyToQ (zPolyMul q d)) := by
+private theorem zPolyToQ_mul (a b : FmpzPoly) :
+    zPolyToQ (zPolyMul a b) = qPolyMul (zPolyToQ a) (zPolyToQ b) := by
+  have hnormZ : qPolyIsNormal (zPolyToQ (zPolyMul a b)) := by
     unfold qPolyIsNormal; rw [zPolyToQ_normalise]
     unfold zPolyMul; rw [zPolyNormalise_idemp]
   exact qPoly_eq_of_normal_eval hnormZ (qPolyNormalise_idemp_pub _).symm fun z => by
     rw [← evalZPolyComplex_eq_evalQPolyComplex, evalZPolyComplex_mul,
       qPoly_eval_mul, evalZPolyComplex_eq_evalQPolyComplex,
       evalZPolyComplex_eq_evalQPolyComplex]
+
+theorem qPolyDivides_of_zPolyDivides {d a : FmpzPoly} (h : zPolyDivides d a) :
+    qPolyDivides (zPolyToQ d) (zPolyToQ a) := by
+  obtain ⟨q, hq⟩ := h
+  exact ⟨zPolyToQ q, by rw [zPolyToQ_normalise, hq, zPolyToQ_mul]⟩
 
 /-- **Check-the-Witness Modular GCD Soundness (`zPolyIsGcd_of_modular_witness`):**
 For primitive `u, v`, any primitive positive-lc common divisor `H` whose length attains the
@@ -677,7 +777,12 @@ public theorem zPolyIsGcd_of_modular_witness {u v : FmpzPoly} {glen : Nat}
       change zPolyScale c G = zPolyNormalise (qPolyClearDen res.1) at hsc
       have hcpos : 0 < zPolyContent (qPolyClearDen res.1) := zPolyContent_pos hcd_ne
       have hcne : (c : Rat) ≠ 0 := by
-        have : c ≠ 0 := by dsimp only [c]; split <;> omega
+        have hnz : (zPolyContent (qPolyClearDen res.1) : Int) ≠ 0 :=
+          Int.natCast_ne_zero.mpr (Nat.ne_of_gt hcpos)
+        have : c ≠ 0 := by
+          dsimp only [c]; split
+          · exact Int.neg_ne_zero.mpr hnz
+          · exact hnz
         intro h; exact this (Rat.intCast_inj.mp h)
       have hrel : ∀ z : CComplex,
           CComplex.ofRat (c : Rat) * evalQPolyComplex (zPolyToQ G) z =
@@ -693,59 +798,15 @@ public theorem zPolyIsGcd_of_modular_witness {u v : FmpzPoly} {glen : Nat}
       · refine ⟨[(c : Rat) / (D : Rat)], ?_⟩
         rw [← hgnorm]
         exact qPoly_eq_of_normal_eval hgnorm (qPolyNormalise_idemp_pub _).symm fun z => by
-          rw [qPoly_eval_mul]
-          change _ = (CComplex.ofRat ((c : Rat) / (D : Rat)) + z * 0) * _
-          have hDnz : CComplex.ofRat (D : Rat) ≠ 0 := fun h =>
-            hDne (CReal.ofRat_inj.mp (congrArg Prod.fst h))
-          have hdiv : CComplex.ofRat ((c : Rat) / (D : Rat)) * CComplex.ofRat (D : Rat) =
-              CComplex.ofRat (c : Rat) := by
-            rw [← CComplex.ofRat_mul_grind, Rat.div_mul_cancel hDne]
-          have hstep := hrel z
-          have hm : CComplex.ofRat (D : Rat) * evalQPolyComplex res.1 z =
-              CComplex.ofRat (D : Rat) *
-                ((CComplex.ofRat ((c : Rat) / (D : Rat)) + z * 0) *
-                  evalQPolyComplex (zPolyToQ G) z) := by
-            rw [← hstep]
-            have : CComplex.ofRat (D : Rat) * ((CComplex.ofRat ((c : Rat) / (D : Rat)) + z * 0) *
-                evalQPolyComplex (zPolyToQ G) z) =
-                (CComplex.ofRat ((c : Rat) / (D : Rat)) * CComplex.ofRat (D : Rat)) *
-                  evalQPolyComplex (zPolyToQ G) z := by grind
-            rw [this, hdiv]
-          have h0 : CComplex.ofRat (D : Rat) * (evalQPolyComplex res.1 z -
-              (CComplex.ofRat ((c : Rat) / (D : Rat)) + z * 0) *
-                evalQPolyComplex (zPolyToQ G) z) = 0 := by grind
-          rcases CComplex.cMul_eq_zero_iff.mp h0 with h | h
-          · exact absurd h hDnz
-          · grind
+          rw [qPoly_eval_mul, evalQPolyComplex_singleton]
+          exact cc_div_of_mul_eq hDne (hrel z).symm
       · refine ⟨[(D : Rat) / (c : Rat)], ?_⟩
         have hGnormQ : qPolyIsNormal (zPolyToQ G) := by
           unfold qPolyIsNormal; rw [zPolyToQ_normalise, ← hGp.1]
         rw [← hGnormQ]
         exact qPoly_eq_of_normal_eval hGnormQ (qPolyNormalise_idemp_pub _).symm fun z => by
-          rw [qPoly_eval_mul]
-          change _ = (CComplex.ofRat ((D : Rat) / (c : Rat)) + z * 0) * _
-          have hcnz : CComplex.ofRat (c : Rat) ≠ 0 := fun h =>
-            hcne (CReal.ofRat_inj.mp (congrArg Prod.fst h))
-          have hdiv : CComplex.ofRat ((D : Rat) / (c : Rat)) * CComplex.ofRat (c : Rat) =
-              CComplex.ofRat (D : Rat) := by
-            rw [← CComplex.ofRat_mul_grind, Rat.div_mul_cancel hcne]
-          have hstep := hrel z
-          have h0 : CComplex.ofRat (c : Rat) * (evalQPolyComplex (zPolyToQ G) z -
-              (CComplex.ofRat ((D : Rat) / (c : Rat)) + z * 0) *
-                evalQPolyComplex res.1 z) = 0 := by
-            have hprod : CComplex.ofRat (c : Rat) *
-                ((CComplex.ofRat ((D : Rat) / (c : Rat)) + z * 0) *
-                evalQPolyComplex res.1 z) =
-                (CComplex.ofRat ((D : Rat) / (c : Rat)) * CComplex.ofRat (c : Rat)) *
-                  evalQPolyComplex res.1 z := by grind
-            rw [show CComplex.ofRat (c : Rat) * (evalQPolyComplex (zPolyToQ G) z -
-                (CComplex.ofRat ((D : Rat) / (c : Rat)) + z * 0) * evalQPolyComplex res.1 z) =
-                CComplex.ofRat (c : Rat) * evalQPolyComplex (zPolyToQ G) z -
-                CComplex.ofRat (c : Rat) * ((CComplex.ofRat ((D : Rat) / (c : Rat)) + z * 0) *
-                  evalQPolyComplex res.1 z) by grind, hprod, hdiv, hstep]; grind
-          rcases CComplex.cMul_eq_zero_iff.mp h0 with h | h
-          · exact absurd h hcnz
-          · grind
+          rw [qPoly_eval_mul, evalQPolyComplex_singleton]
+          exact cc_div_of_mul_eq hcne (hrel z)
     have hGu : zPolyDivides G u :=
       zPolyDivides_of_qPolyDivides hGp (qPolyDivides_trans hG_qequiv.1 hgu)
     have hGv : zPolyDivides G v :=
@@ -800,15 +861,16 @@ public theorem zPolyIsGcd_of_modular_witness {u v : FmpzPoly} {glen : Nat}
       | nil => exact absurd hG hGp.2.1
       | cons c cs =>
         cases cs with
-        | cons _ _ => rw [hG] at hGle; simp at hGle; omega
+        | cons _ _ =>
+          rw [hG, hglen1] at hGle
+          exact absurd (Nat.le_of_succ_le_succ hGle) (Nat.not_succ_le_zero _)
         | nil =>
           have hc1 : c.natAbs = 1 := by
             have := hGp.2.2.1; rw [hG] at this; simpa [zPolyContent] using this
           have hcp : 0 < c := by
             have := hGp.2.2.2; rw [hG] at this
             unfold zPolyLead at this; rw [← hG, ← hGp.1, hG] at this; simpa [polyLastD] using this
-          have : c = 1 := by omega
-          rw [this]
+          rw [int_eq_one_of_natAbs_pos hc1 hcp]
     rwa [← hG1]
   · intro H hHp hHlen hHu hHv
     obtain ⟨q, hq⟩ := hGgcd.2.2.2.2 H hHu hHv
@@ -818,15 +880,19 @@ public theorem zPolyIsGcd_of_modular_witness {u v : FmpzPoly} {glen : Nat}
     rw [← zPolyMul_normalise_left] at hq
     have hml := zPolyMul_lead_length (zPolyIsNormal_normalise q) hHp.1 hqne hHp.2.1
     rw [← hq] at hml
-    have hqlen : (zPolyNormalise q).length = 1 := by
-      have h1 : 1 ≤ (zPolyNormalise q).length := by
-        cases h' : zPolyNormalise q with | nil => exact absurd h' hqne | cons _ _ => simp
-      omega
     cases hnq : zPolyNormalise q with
     | nil => exact absurd hnq hqne
     | cons c cs =>
       cases cs with
-      | cons _ _ => rw [hnq] at hqlen; simp at hqlen
+      | cons d ds =>
+        have hlenG : G.length = ds.length + 1 + glen := by
+          have h1 := hml.1; rw [hnq, hHlen] at h1
+          simp only [List.length_cons] at h1
+          rwa [Nat.add_right_comm _ 1 glen, Nat.add_sub_cancel] at h1
+        have hgt : glen + 1 ≤ G.length := by
+          rw [hlenG, Nat.add_comm _ glen]
+          exact Nat.add_le_add_left (Nat.succ_pos _) glen
+        exact absurd (Nat.le_trans hgt hGle) (Nat.not_succ_le_self glen)
       | nil =>
         have hcnt := congrArg zPolyContent hq
         rw [hnq, zPolyContent_mul, hGp.2.2.1, hHp.2.2.1, Nat.mul_one] at hcnt
@@ -835,10 +901,10 @@ public theorem zPolyIsGcd_of_modular_witness {u v : FmpzPoly} {glen : Nat}
           rw [zPolyLead_eq_getD (hnq ▸ zPolyIsNormal_normalise q) (by simp)]; rfl
         have hcp : 0 < c := Classical.byContradiction fun hle => by
           have hm := hml.2; rw [hnq, hlq] at hm
-          have h1 := hGp.2.2.2; have h2 := hHp.2.2.2
-          have : c * zPolyLead H ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg (by omega) (by omega)
-          omega
-        have hc1 : c = 1 := by omega
+          have hnp : c * zPolyLead H ≤ 0 :=
+            Int.mul_nonpos_of_nonpos_of_nonneg (Int.not_lt.mp hle) (Int.le_of_lt hHp.2.2.2)
+          exact Int.not_le.mpr hGp.2.2.2 (hm ▸ hnp)
+        have hc1 : c = 1 := int_eq_one_of_natAbs_pos hca hcp
         have hGH : G = H := by
           rw [hq, hnq, hc1, show [1] = zPolyOne from rfl, zPolyOne_mul, ← hHp.1]
         rwa [← hGH]
@@ -892,11 +958,10 @@ theorem zPolyMonicDiv_spec {a b : FmpzPoly} (hb : zPolyIsMonic b) :
         rw [heq]; unfold zPolyAdd; exact zPolyNormalise_eq_of_eval_complex fun z => by
           simp only [evalZPolyComplex_addRaw, evalZPolyComplex_mul, evalZPolyComplex_normalise]
       · rename_i hlt
-        have hbpos : 1 ≤ b.length := by
-          cases h' : b with | nil => exact absurd h' hb.2.1 | cons _ _ => simp
+        have hbpos : 1 ≤ b.length := list_len_pos hb.2.1
+        have hge : b.length ≤ (zPolyNormalise r).length := Nat.le_of_not_lt hlt
         have hr'ne : zPolyNormalise r ≠ [] := fun h0 => by
-          have h0l : (zPolyNormalise r).length = 0 := by rw [h0]; rfl
-          omega
+          rw [h0] at hge; exact Nat.not_succ_le_zero 0 (Nat.le_trans hbpos hge)
         let shift := (zPolyNormalise r).length - b.length
         let c := zPolyLead (zPolyNormalise r)
         let term : FmpzPoly := zPolyShift shift [c]
@@ -907,36 +972,38 @@ theorem zPolyMonicDiv_spec {a b : FmpzPoly} (hb : zPolyIsMonic b) :
           have hterm_get : ∀ i, term.getD i 0 = if i = shift then c else 0 := fun i => by
             dsimp only [term]; rw [zPolyShift_getD]
             by_cases hi : i < shift
-            · simp [hi, show i ≠ shift by omega]
+            · simp [hi, Nat.ne_of_lt hi]
             · by_cases he : i = shift
               · subst he; simp
               · simp only [hi, he, ↓reduceIte]
-                exact list_getD_eq_zero_of_le (l := [c]) (by simp; omega)
-          have hs_le : shift ≤ k := by omega
+                have hpos : 1 ≤ i - shift :=
+                  Nat.sub_pos_of_lt (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hi) (Ne.symm he))
+                exact list_getD_eq_zero_of_le (l := [c]) hpos
+          have hs_le : shift ≤ k := nat_sub_le_of_le_sub_one hbpos hk
           have hmul_k : intSum (fun i => term.getD i 0 * b.getD (k - i) 0) (k + 1) =
               c * b.getD (k - shift) 0 := by
-            rw [intSum_single (fun i => term.getD i 0 * b.getD (k - i) 0) (idx := shift) (by omega)
-              (fun i _ hne => by rw [hterm_get i]; simp [hne])]
+            rw [intSum_single (fun i => term.getD i 0 * b.getD (k - i) 0) (idx := shift)
+              (Nat.lt_succ_of_le hs_le) (fun i _ hne => by rw [hterm_get i]; simp [hne])]
             rw [hterm_get shift]; simp
           rw [hmul_k]
           by_cases hkeq : k = (zPolyNormalise r).length - 1
           · subst hkeq
-            rw [show (zPolyNormalise r).length - 1 - shift = b.length - 1 by omega,
-              ← zPolyLead_eq_getD hb.1 hb.2.1, hb.2.2, Int.mul_one,
-              ← zPolyLead_eq_getD (zPolyIsNormal_normalise r) hr'ne]; omega
-          · rw [list_getD_eq_zero_of_le (by omega), list_getD_eq_zero_of_le (by omega),
-              Int.mul_zero]; omega
+            rw [nat_sub_one_sub_sub hge, ← zPolyLead_eq_getD hb.1 hb.2.1, hb.2.2, Int.mul_one,
+              ← zPolyLead_eq_getD (zPolyIsNormal_normalise r) hr'ne, Int.sub_self]
+          · have hk_ge : (zPolyNormalise r).length ≤ k := nat_le_of_le_pred_or_gt hk hkeq
+            have hks_ge : b.length ≤ k - shift :=
+              Nat.le_sub_of_add_le (Nat.add_sub_of_le hge ▸ hk_ge)
+            rw [list_getD_eq_zero_of_le hk_ge, list_getD_eq_zero_of_le hks_ge,
+              Int.mul_zero, Int.sub_self]
         have hr''len : (zPolyNormalise r'').length ≤ f := by
-          have hr'pos : 1 ≤ (zPolyNormalise r).length := by
-            cases h' : zPolyNormalise r with | nil => exact absurd h' hr'ne | cons _ _ => simp
           by_cases hr''0 : zPolyNormalise r'' = []
-          · rw [hr''0]; simp
+          · rw [hr''0]; exact Nat.zero_le f
           · have hlt' : (zPolyNormalise r'').length ≤ (zPolyNormalise r).length - 1 :=
               Classical.byContradiction fun hgt => by
                 have hl := zPolyIsNormal_last_ne_zero (zPolyIsNormal_normalise r'') hr''0
                 rw [zPolyNormalise_getD] at hl
-                exact hl (htop_zero _ (by omega))
-            omega
+                exact hl (htop_zero _ (Nat.le_sub_one_of_lt (Nat.lt_of_not_le hgt)))
+            exact Nat.le_trans hlt' (Nat.sub_le_sub_right hlen 1)
         apply ih (zPolyAdd q term) r'' hr''len
         rw [heq]
         have := zPolyNormalise_eq_of_eval_complex
@@ -944,19 +1011,21 @@ theorem zPolyMonicDiv_spec {a b : FmpzPoly} (hb : zPolyIsMonic b) :
           (b := zPolyAdd (zPolyMul (zPolyAdd q term) b) r'') fun z => by
             dsimp only [r'']
             simp only [evalZPolyComplex_add, evalZPolyComplex_mul, evalZPolyComplex_sub,
-              evalZPolyComplex_normalise]; grind
+              evalZPolyComplex_normalise]
+            exact cc_div_step _ _ _ _
         simpa [zPolyAdd, zPolyNormalise_idemp] using this
   unfold zPolyMonicDiv; rw [← hb.1]
-  exact hloop ((zPolyNormalise a).length + 1) [] (zPolyNormalise a) (by
-    rw [zPolyNormalise_idemp]; omega) (by
+  exact hloop ((zPolyNormalise a).length + 1) [] (zPolyNormalise a)
+    (by rw [zPolyNormalise_idemp]; exact Nat.le_succ _)
+    (by
       unfold zPolyAdd; exact zPolyNormalise_eq_of_eval_complex fun z => by
         simp only [evalZPolyComplex_addRaw, evalZPolyComplex_mul, evalZPolyComplex_normalise]
-        change _ = 0 * _ + _; grind)
+        change _ = 0 * _ + _; rw [cc_zero_mul, cc_zero_add])
 
 theorem zPolyDivides_of_monic_qPolyDivides {a b : FmpzPoly} (hb : zPolyIsMonic b)
     (hdiv : qPolyDivides (zPolyToQ b) (zPolyToQ a)) : zPolyDivides b a := by
   have hbprim : zPolyIsPrimitive b := by
-    refine ⟨hb.1, hb.2.1, ?_, by rw [hb.2.2]; omega⟩
+    refine ⟨hb.1, hb.2.1, ?_, by rw [hb.2.2]; exact Int.zero_lt_one⟩
     have hd := zPolyContent_dvd_getD b (b.length - 1)
     rw [← zPolyLead_eq_getD hb.1 hb.2.1, hb.2.2] at hd
     have h1 := Int.ofNat_dvd_left.mp hd
@@ -975,7 +1044,7 @@ theorem zPolyIsMonic_mul {a b : FmpzPoly} (ha : zPolyIsMonic a) (hb : zPolyIsMon
 
 theorem zPolyIsMonic_xnMinusOne {n : Nat} (hn : 1 ≤ n) : zPolyIsMonic (zPolyXnMinusOne n) := by
   cases n with
-  | zero => omega
+  | zero => exact absurd hn (Nat.not_succ_le_zero 0)
   | succ k =>
     have hne : zPolyXnMinusOne (k + 1) ≠ [] := by simp [zPolyXnMinusOne]
     have hlast : (zPolyXnMinusOne (k + 1)).getD ((zPolyXnMinusOne (k + 1)).length - 1) 0 = 1 := by
@@ -996,23 +1065,12 @@ private theorem evalZPolyComplex_geomSum (d k : Nat) (z : CComplex) :
   induction k with
   | zero =>
     simp only [zPolyGeomSum, Nat.zero_mul]
-    change (0 : CComplex) * (z ^ d - 1) = 1 - 1; grind
+    change (0 : CComplex) * (z ^ d - 1) = 1 - 1; rw [cc_zero_mul, cc_sub_self]
   | succ m ih =>
     simp only [zPolyGeomSum, evalZPolyComplex_add, evalZPolyComplex_shift]
-    have hpow : z ^ ((m + 1) * d) = z ^ (m * d) * z ^ d := by
-      have h1 : (m + 1) * d = d + m * d := by rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
-      rw [h1]
-      have hadd : ∀ a b : Nat, z ^ (a + b) = z ^ a * z ^ b := by
-        intro a b; induction a with
-        | zero => rw [Nat.zero_add]; change z ^ b = 1 * z ^ b; grind
-        | succ t iht =>
-          rw [Nat.succ_add]; change z * z ^ (t + b) = (z * z ^ t) * z ^ b; rw [iht]; grind
-      rw [hadd]; grind
-    have h1c : evalZPolyComplex [1] z = 1 := evalZPolyComplex_one z
-    rw [hpow, h1c]
-    have h2 : (evalZPolyComplex (zPolyGeomSum d m) z + z ^ (m * d) * 1) * (z ^ d - 1) =
-        evalZPolyComplex (zPolyGeomSum d m) z * (z ^ d - 1) + z ^ (m * d) * (z ^ d - 1) := by grind
-    rw [h2, ih]; grind
+    rw [show [1] = zPolyOne from rfl, evalZPolyComplex_one, cc_mul_one, cc_add_mul, ih,
+      cc_mul_sub, cc_mul_one, ← cc_pow_add, ← Nat.succ_mul, cc_add_comm (z ^ (m * d) - 1),
+      cc_sub_add_sub]
 
 theorem zPolyDivides_xnMinusOne_of_dvd {d n : Nat} (hd : 1 ≤ d) (hdvd : d ∣ n) :
     zPolyDivides (zPolyXnMinusOne d) (zPolyXnMinusOne n) := by
@@ -1024,7 +1082,7 @@ theorem zPolyDivides_xnMinusOne_of_dvd {d n : Nat} (hd : 1 ≤ d) (hdvd : d ∣ 
     have hmul : zPolyNormalise (zPolyXnMinusOne (d * (m + 1))) =
         zPolyNormalise (zPolyMul (zPolyGeomSum d (m + 1)) (zPolyXnMinusOne d)) := by
       apply zPolyNormalise_eq_of_eval_complex; intro z
-      rw [evalZPolyComplex_mul, evalZPolyComplex_xnMinusOne (Nat.mul_pos hd (by omega)),
+      rw [evalZPolyComplex_mul, evalZPolyComplex_xnMinusOne (Nat.mul_pos hd (Nat.succ_pos m)),
         evalZPolyComplex_xnMinusOne hd, Nat.mul_comm d (m + 1)]
       exact (evalZPolyComplex_geomSum d (m + 1) z).symm
     simpa [zPolyMul, zPolyNormalise_idemp] using hmul
@@ -1032,34 +1090,47 @@ theorem zPolyDivides_xnMinusOne_of_dvd {d n : Nat} (hd : 1 ≤ d) (hdvd : d ∣ 
 private theorem qPolyDivides_one_of_monic {g : FmpqPoly} (hmon : qPolyIsMonic g)
     (hdvd : qPolyDivides g [1]) : g = [1] := by
   obtain ⟨q, hq⟩ := hdvd
-  have h1 : qPolyNormalise [1] = [1] := by unfold qPolyNormalise; decide
+  have h1 := qPolyNormalise_one
   rw [h1] at hq
   have hlen : g.length ≤ 1 := Classical.byContradiction fun hgt => by
+    have hg1 : 1 < g.length := Nat.lt_of_not_le hgt
     have hqne : qPolyNormalise q ≠ [] := fun h0 => by
       have := qPoly_normalise_eq_of_eval_complex (p := [1]) (q := []) fun z => by
         rw [hq, qPoly_eval_mul, ← evalQPolyComplex_normalise q, h0]
-        change 0 * _ = 0; grind
+        exact cc_zero_mul _
       rw [h1] at this; simp [qPolyNormalise] at this
     have hq_nz := qPolyIsNormal_last_ne_zero (qPolyNormalise_idemp_pub q).symm hqne
     have hg_nz := qPolyIsNormal_last_ne_zero hmon.1 hmon.2.1
-    have hqpos : 1 ≤ (qPolyNormalise q).length := by
-      cases h' : qPolyNormalise q with | nil => exact absurd h' hqne | cons _ _ => simp
+    have hqpos : 1 ≤ (qPolyNormalise q).length := list_len_pos hqne
     let top := (qPolyNormalise q).length + g.length - 2
+    have htop_add : top = (qPolyNormalise q).length - 1 + (g.length - 1) :=
+      nat_add_sub_two hqpos (Nat.le_of_lt hg1)
     have htop_eq : (qPolyMul (qPolyNormalise q) g).getD top 0 =
         (qPolyNormalise q).getD ((qPolyNormalise q).length - 1) 0 * g.getD (g.length - 1) 0 := by
       rw [qPolyMul, qPolyNormalise_getD_pub, qPolyMulRaw_getD_pub]
       rw [polyRatSum_single (fun i => (qPolyNormalise q).getD i 0 * g.getD (top - i) 0)
-        (idx := (qPolyNormalise q).length - 1) (by omega)]
-      · rw [show top - ((qPolyNormalise q).length - 1) = g.length - 1 by omega]
+        (idx := (qPolyNormalise q).length - 1)
+        (Nat.lt_succ_of_le (htop_add ▸ Nat.le_add_right _ _))]
+      · rw [htop_add, Nat.add_sub_cancel_left]
       · intro i hi hne
         by_cases hilt : i < (qPolyNormalise q).length - 1
-        · rw [list_getD_eq_zero_of_le (l := g) (by omega), Rat.mul_zero]
-        · rw [list_getD_eq_zero_of_le (l := qPolyNormalise q) (by omega), Rat.zero_mul]
+        · have hle_g : g.length ≤ top - i := by
+            have hsum : g.length + i ≤ top := by
+              rw [htop_add, Nat.add_comm g.length i,
+                ← Nat.add_sub_of_le (Nat.le_of_lt hg1), Nat.add_comm 1 (g.length - 1),
+                ← Nat.add_assoc, Nat.add_right_comm i (g.length - 1) 1]
+              exact Nat.add_le_add_right (Nat.succ_le_of_lt hilt) (g.length - 1)
+            exact Nat.le_sub_of_add_le hsum
+          rw [list_getD_eq_zero_of_le (l := g) hle_g, Rat.mul_zero]
+        · rw [list_getD_eq_zero_of_le (l := qPolyNormalise q)
+            (nat_le_of_le_pred_or_gt (Nat.le_of_not_lt hilt) hne), Rat.zero_mul]
     have hmul_eq : qPolyMul (qPolyNormalise q) g = [1] :=
       qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm h1.symm fun z => by
         rw [hq, qPoly_eval_mul, qPoly_eval_mul, evalQPolyComplex_normalise]
     rw [hmul_eq] at htop_eq
-    have h0 : ([1] : FmpqPoly).getD top 0 = 0 := list_getD_eq_zero_of_le (by simp; omega)
+    have htop1 : 1 ≤ top :=
+      htop_add ▸ Nat.le_trans (Nat.sub_pos_of_lt hg1) (Nat.le_add_left _ _)
+    have h0 : ([1] : FmpqPoly).getD top 0 = 0 := list_getD_eq_zero_of_le htop1
     rw [h0] at htop_eq
     rcases Rat.mul_eq_zero.mp htop_eq.symm with h | h
     · exact hq_nz h
@@ -1087,11 +1158,7 @@ private theorem qPolyCoprime_mul_divides {a b h : FmpqPoly}
     · exfalso
       have h0 := hcop [] ⟨[], by rw [ha0]; rfl⟩ ⟨[], by rw [hb0]; rfl⟩
       obtain ⟨q, hq⟩ := h0
-      have h1 : qPolyNormalise [1] = [1] := by unfold qPolyNormalise; decide
-      have h2 : qPolyMul q [] = [] :=
-        qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm rfl fun z => by
-          rw [qPoly_eval_mul]; change _ * 0 = 0; grind
-      rw [h1, h2] at hq; simp at hq
+      rw [qPolyNormalise_one, qPolyMul_nil_right] at hq; simp at hq
     · exact qPolyDivides_one_of_monic hmon (hcop res.1 hga hgb)
   rw [hg1] at hbez
   obtain ⟨q1, hq1⟩ := ha
@@ -1104,21 +1171,22 @@ private theorem qPolyCoprime_mul_divides {a b h : FmpqPoly}
       have e2 := congrArg (fun p => evalQPolyComplex p z) hq2
       have eb := congrArg (fun p => evalQPolyComplex p z) hbez
       simp only [evalQPolyComplex_normalise, qPoly_eval_add, qPoly_eval_mul] at e1 e2 eb ⊢
-      have hone : evalQPolyComplex [1] z = 1 := by change (1 : CComplex) + z * 0 = 1; grind
-      rw [hone] at eb
-      have hmul : evalQPolyComplex h z = evalQPolyComplex h z * 1 := by grind
-      rw [hmul, ← eb]
-      have hexp : evalQPolyComplex h z * (evalQPolyComplex res.2.1 z * evalQPolyComplex a z +
-          evalQPolyComplex res.2.2 z * evalQPolyComplex b z) =
-          evalQPolyComplex res.2.1 z * evalQPolyComplex h z * evalQPolyComplex a z +
-          evalQPolyComplex res.2.2 z * evalQPolyComplex h z * evalQPolyComplex b z := by grind
-      rw [hexp, show evalQPolyComplex res.2.1 z * evalQPolyComplex h z * evalQPolyComplex a z =
-          evalQPolyComplex res.2.1 z * (evalQPolyComplex q2 z * evalQPolyComplex b z) *
-            evalQPolyComplex a z by rw [e2],
-        show evalQPolyComplex res.2.2 z * evalQPolyComplex h z * evalQPolyComplex b z =
-          evalQPolyComplex res.2.2 z * (evalQPolyComplex q1 z * evalQPolyComplex a z) *
-            evalQPolyComplex b z by rw [e1]]
-      grind
+      rw [evalQPolyComplex_one] at eb
+      calc evalQPolyComplex h z
+          = evalQPolyComplex h z * (evalQPolyComplex res.2.1 z * evalQPolyComplex a z +
+              evalQPolyComplex res.2.2 z * evalQPolyComplex b z) := by rw [eb, cc_mul_one]
+        _ = evalQPolyComplex res.2.1 z * (evalQPolyComplex h z * evalQPolyComplex a z) +
+            evalQPolyComplex res.2.2 z * (evalQPolyComplex h z * evalQPolyComplex b z) := by
+              rw [cc_mul_add]; congr 1 <;> ac_rfl
+        _ = evalQPolyComplex res.2.1 z *
+              (evalQPolyComplex q2 z * evalQPolyComplex b z * evalQPolyComplex a z) +
+            evalQPolyComplex res.2.2 z *
+              (evalQPolyComplex q1 z * evalQPolyComplex a z * evalQPolyComplex b z) := by
+              rw [congrArg (· * evalQPolyComplex a z) e2, congrArg (· * evalQPolyComplex b z) e1]
+        _ = (evalQPolyComplex res.2.1 z * evalQPolyComplex q2 z +
+              evalQPolyComplex res.2.2 z * evalQPolyComplex q1 z) *
+            (evalQPolyComplex a z * evalQPolyComplex b z) := by
+              rw [cc_add_mul]; congr 1 <;> ac_rfl
   simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
 
 private theorem qPoly_xnMinusOne_squarefree {n : Nat} (hn : 1 ≤ n) {d : FmpqPoly}
@@ -1131,35 +1199,21 @@ private theorem qPoly_xnMinusOne_squarefree {n : Nat} (hn : 1 ≤ n) {d : FmpqPo
   rw [hf_norm] at hq
   have hderiv_f : qPolyDeriv f = List.replicate (n - 1) 0 ++ [(n : Rat)] := by
     cases n with
-    | zero => omega
+    | zero => exact absurd hn (Nat.not_succ_le_zero 0)
     | succ k =>
       have h1 : qPolyNormalise (qPolyDeriv f) =
-          qPolyNormalise (List.replicate k 0 ++ [(k + 1 : Rat)])
-          := by
+          qPolyNormalise (List.replicate k 0 ++ [(k + 1 : Rat)]) := by
         apply qPolyNormalise_eq_of_getD; intro i
         rw [qPolyDeriv_getD]
         have hf_get : f.getD (i + 1) 0 = if i = k then 1 else 0 := by
           dsimp only [f, zPolyToQ, zPolyXnMinusOne]
-          by_cases hi : i < k
-          · have hne : i ≠ k := by omega
-            simp only [hne, ↓reduceIte, List.map_cons, List.getD_cons_succ]
-            rw [list_getD_lt (by simp; omega), List.getElem_map,
-              List.getElem_append_left (by simp; omega), List.getElem_replicate]; rfl
-          · by_cases he : i = k
-            · subst he; simp only [↓reduceIte, List.map_cons, List.getD_cons_succ]
-              rw [list_getD_lt (by simp), List.getElem_map,
-                List.getElem_append_right (by simp)]; simp
-            · simp only [he, ↓reduceIte, List.map_cons, List.getD_cons_succ]
-              rw [list_getD_eq_zero_of_le (by simp; omega)]
-        rw [hf_get]
+          simp only [List.map_cons, List.map_append, List.map_replicate, List.map_nil,
+            List.getD_cons_succ, Rat.intCast_zero, Rat.intCast_one]
+          exact replicate_append_singleton_getD k (0 : Rat) 1 i
+        rw [hf_get, replicate_append_singleton_getD k (0 : Rat) (k + 1 : Rat) i]
         by_cases he : i = k
-        · subst he; simp only [↓reduceIte, Rat.mul_one]
-          rw [list_getD_lt (by simp), List.getElem_append_right (by simp)]; simp
+        · subst he; simp only [↓reduceIte, Rat.mul_one, Rat.natCast_add]; rfl
         · simp only [he, ↓reduceIte, Rat.mul_zero]
-          by_cases hi : i < k
-          · rw [list_getD_lt (by simp; omega), List.getElem_append_left (by simp; omega),
-              List.getElem_replicate]
-          · rw [list_getD_eq_zero_of_le (by simp; omega)]
       have hnorm_l : qPolyIsNormal (qPolyDeriv f) := by
         cases hf_c : f with | nil => rfl | cons _ _ => exact (qPolyNormalise_idemp_pub _).symm
       have hnorm_r : qPolyIsNormal (List.replicate k 0 ++ [(k + 1 : Rat)]) := by
@@ -1183,7 +1237,8 @@ private theorem qPoly_xnMinusOne_squarefree {n : Nat} (hn : 1 ≤ n) {d : FmpqPo
     rw [hf_norm, hq]
     exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm
       (qPolyNormalise_idemp_pub _).symm fun z => by
-        rw [qPoly_eval_mul, qPoly_eval_mul, qPoly_eval_mul, qPoly_eval_mul]; grind⟩
+        rw [qPoly_eval_mul, qPoly_eval_mul, qPoly_eval_mul, qPoly_eval_mul]
+        exact (cc_mul_assoc _ _ _).symm⟩
   have hd_df : qPolyDivides d (qPolyDeriv f) := by
     rw [hq, qPolyDeriv_mul, qPolyDeriv_mul]
     exact qPolyDivides_add
@@ -1192,12 +1247,13 @@ private theorem qPoly_xnMinusOne_squarefree {n : Nat} (hn : 1 ≤ n) {d : FmpqPo
         ⟨qPolyDeriv d, by unfold qPolyMul; rw [qPolyNormalise_idemp_pub]⟩
         ⟨qPolyDeriv d, qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm
           (qPolyNormalise_idemp_pub _).symm fun z => by
-            rw [evalQPolyComplex_normalise, qPoly_eval_mul, qPoly_eval_mul]; grind⟩))
+            rw [evalQPolyComplex_normalise, qPoly_eval_mul, qPoly_eval_mul]
+            exact cc_mul_comm _ _⟩))
   -- Explicit Bezout: `[0, 1/n] * qPolyDeriv f - f = [1]`
   have hbez : qPolySub (qPolyMul [0, 1 / (n : Rat)] (qPolyDeriv f)) f = [1] := by
     have hn_ne : (n : Rat) ≠ 0 := Rat.ne_of_gt (Rat.natCast_pos.mpr hn)
-    have hnorm1 : qPolyIsNormal [1] := by unfold qPolyIsNormal qPolyNormalise; decide
-    exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm hnorm1 fun z => by
+    exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm qPolyNormalise_one.symm fun z =>
+      by
       rw [qPoly_eval_sub, qPoly_eval_mul, hderiv_f]
       have hfC : evalQPolyComplex f z = z ^ n - 1 := by
         rw [← evalZPolyComplex_eq_evalQPolyComplex]; exact evalZPolyComplex_xnMinusOne hn z
@@ -1206,25 +1262,28 @@ private theorem qPoly_xnMinusOne_squarefree {n : Nat} (hn : 1 ≤ n) {d : FmpqPo
         have hrep : ∀ k : Nat, evalQPolyComplex (List.replicate k 0 ++ [(n : Rat)]) z =
             CComplex.ofRat (n : Rat) * z ^ k := by
           intro k; induction k with
-          | zero => change CComplex.ofRat (n : Rat) + z * 0 = CComplex.ofRat (n : Rat) * 1; grind
+          | zero =>
+            change CComplex.ofRat (n : Rat) + z * 0 = CComplex.ofRat (n : Rat) * 1
+            rw [cc_mul_zero, cc_add_zero, cc_mul_one]
           | succ t iht =>
             simp only [List.replicate_succ, List.cons_append]
             change (0 : CComplex) + z * evalQPolyComplex (List.replicate t 0 ++ [(n : Rat)]) z =
               CComplex.ofRat (n : Rat) * (z * z ^ t)
-            rw [iht]; grind
+            rw [iht, cc_zero_add]; ac_rfl
         exact hrep (n - 1)
       have hxC : evalQPolyComplex [0, 1 / (n : Rat)] z = CComplex.ofRat (1 / (n : Rat)) * z := by
-        change (0 : CComplex) + z * (CComplex.ofRat (1 / (n : Rat)) + z * 0) = _; grind
+        change (0 : CComplex) + z * (CComplex.ofRat (1 / (n : Rat)) + z * 0) = _
+        rw [cc_mul_zero, cc_add_zero, cc_zero_add, cc_mul_comm]
       have hinv : CComplex.ofRat (1 / (n : Rat)) * CComplex.ofRat (n : Rat) = 1 := by
-        rw [← CComplex.ofRat_mul_grind, Rat.div_mul_cancel hn_ne]; rfl
+        rw [← cc_ofRat_mul, Rat.div_mul_cancel hn_ne]; rfl
       have hzn : z * z ^ (n - 1) = z ^ n := by
-        cases n with | zero => omega | succ m => rfl
+        cases n with | zero => exact absurd hn (Nat.not_succ_le_zero 0) | succ m => rfl
       rw [hfC, hdfC, hxC]
       have hprod : (CComplex.ofRat (1 / (n : Rat)) * z) *
           (CComplex.ofRat (n : Rat) * z ^ (n - 1)) =
           (CComplex.ofRat (1 / (n : Rat)) * CComplex.ofRat (n : Rat)) * (z * z ^ (n - 1)) := by
-        grind
-      rw [hprod, hinv, hzn]; change 1 * z ^ n - (z ^ n - 1) = 1 + z * 0; grind
+        ac_rfl
+      rw [hprod, hinv, hzn, evalQPolyComplex_one, cc_one_mul, cc_sub_sub_self]
   rw [← hbez]
   exact qPolyDivides_sub (qPolyDivides_mul_left _ hd_df) hd_f
 
@@ -1234,7 +1293,9 @@ private theorem qPolyDivides_xnMinusOne_gcd : ∀ (s a b : Nat), a + b ≤ s →
       qPolyDivides d (zPolyToQ (zPolyXnMinusOne b)) →
       qPolyDivides d (zPolyToQ (zPolyXnMinusOne (Nat.gcd a b))) := by
   intro s; induction s with
-  | zero => intro a b h ha; omega
+  | zero =>
+    intro a b h ha
+    exact absurd (Nat.le_trans ha (Nat.le_trans (Nat.le_add_right a b) h)) (Nat.not_succ_le_zero 0)
   | succ t ih =>
     intro a b hab ha hb d hda hdb
     by_cases heq : a = b
@@ -1244,7 +1305,8 @@ private theorem qPolyDivides_xnMinusOne_gcd : ∀ (s a b : Nat), a + b ≤ s →
           qPolyDivides d (zPolyToQ (zPolyXnMinusOne y)) →
           qPolyDivides d (zPolyToQ (zPolyXnMinusOne (x - y))) := by
         intro x y hlt hy hdx hdy
-        have hx : 1 ≤ x := by omega
+        have hx : 1 ≤ x := Nat.le_trans hy (Nat.le_of_lt hlt)
+        have hxy : 1 ≤ x - y := Nat.sub_pos_of_lt hlt
         have hrel : zPolySub (zPolyXnMinusOne x)
             (zPolyMul (zPolyShift (x - y) [1]) (zPolyXnMinusOne y)) = zPolyXnMinusOne (x - y) := by
           have h1 := zPolyNormalise_eq_of_eval_complex
@@ -1254,19 +1316,11 @@ private theorem qPolyDivides_xnMinusOne_gcd : ∀ (s a b : Nat), a + b ≤ s →
               rw [evalZPolyComplex_sub, evalZPolyComplex_mul, evalZPolyComplex_shift,
                 show [1] = zPolyOne from rfl, evalZPolyComplex_one,
                 evalZPolyComplex_xnMinusOne hx, evalZPolyComplex_xnMinusOne hy,
-                evalZPolyComplex_xnMinusOne (by omega)]
+                evalZPolyComplex_xnMinusOne hxy]
               have hpow : z ^ (x - y) * z ^ y = z ^ x := by
-                have hadd : ∀ u v : Nat, z ^ u * z ^ v = z ^ (u + v) := by
-                  intro u v; induction u with
-                  | zero => rw [Nat.zero_add]; change 1 * z ^ v = _; grind
-                  | succ k ihk =>
-                    rw [Nat.succ_add]; change (z * z ^ k) * z ^ v = z * z ^ (k + v)
-                    rw [← ihk]; grind
-                rw [hadd, Nat.sub_add_cancel (by omega)]
-              have hexp : z ^ (x - y) * 1 * (z ^ y - 1) = z ^ (x - y) * z ^ y - z ^ (x - y) := by
-                grind
-              rw [hexp, hpow]; grind
-          rw [← (zPolyIsMonic_xnMinusOne (by omega)).1] at h1
+                rw [← cc_pow_add, Nat.sub_add_cancel (Nat.le_of_lt hlt)]
+              rw [cc_mul_one, cc_mul_sub, cc_mul_one, hpow, cc_sub_sub_sub]
+          rw [← (zPolyIsMonic_xnMinusOne hxy).1] at h1
           simpa [zPolySub, zPolyAdd, zPolyNormalise_idemp] using h1
         have hqsub := qPolyDivides_sub hdx
           (qPolyDivides_mul_left (zPolyToQ (zPolyShift (x - y) [1])) hdy)
@@ -1276,7 +1330,7 @@ private theorem qPolyDivides_xnMinusOne_gcd : ∀ (s a b : Nat), a + b ≤ s →
             (qPolyMul (zPolyToQ (zPolyShift (x - y) [1])) (zPolyToQ (zPolyXnMinusOne y))) =
             zPolyToQ (zPolyXnMinusOne (x - y)) := by
           have hnormR : qPolyIsNormal (zPolyToQ (zPolyXnMinusOne (x - y))) := by
-            unfold qPolyIsNormal; rw [zPolyToQ_normalise, ← (zPolyIsMonic_xnMinusOne (by omega)).1]
+            unfold qPolyIsNormal; rw [zPolyToQ_normalise, ← (zPolyIsMonic_xnMinusOne hxy).1]
           exact qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm hnormR fun z => by
             rw [qPoly_eval_sub, qPoly_eval_mul,
               ← evalZPolyComplex_eq_evalQPolyComplex, ← evalZPolyComplex_eq_evalQPolyComplex,
@@ -1292,11 +1346,18 @@ private theorem qPolyDivides_xnMinusOne_gcd : ∀ (s a b : Nat), a + b ≤ s →
             have h1 := Nat.dvd_add (Nat.gcd_dvd_left (x - y) y) (Nat.gcd_dvd_right (x - y) y)
             rwa [Nat.sub_add_cancel hle] at h1) (Nat.gcd_dvd_right (x - y) y)
       by_cases hlt : b < a
-      · rw [hgcd_sub a b (by omega)]
-        exact ih (a - b) b (by omega) (by omega) hb d (hstep a b hlt hb hda hdb) hdb
-      · have hlt' : a < b := by omega
-        rw [Nat.gcd_comm a b, hgcd_sub b a (by omega)]
-        exact ih (b - a) a (by omega) (by omega) ha d (hstep b a hlt' ha hdb hda) hda
+      · rw [hgcd_sub a b (Nat.le_of_lt hlt)]
+        have hle_t : a - b + b ≤ t := by
+          rw [Nat.sub_add_cancel (Nat.le_of_lt hlt)]
+          exact Nat.le_of_succ_le_succ (Nat.le_trans (Nat.add_le_add_left hb a) hab)
+        exact ih (a - b) b hle_t (Nat.sub_pos_of_lt hlt) hb d (hstep a b hlt hb hda hdb) hdb
+      · have hlt' : a < b := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) heq
+        rw [Nat.gcd_comm a b, hgcd_sub b a (Nat.le_of_lt hlt')]
+        have hle_t : b - a + a ≤ t := by
+          rw [Nat.sub_add_cancel (Nat.le_of_lt hlt')]
+          exact Nat.le_of_succ_le_succ
+            (Nat.le_trans (Nat.add_le_add_left ha b) (Nat.add_comm a b ▸ hab))
+        exact ih (b - a) a hle_t (Nat.sub_pos_of_lt hlt') ha d (hstep b a hlt' ha hdb hda) hda
 
 /-- Canonical cyclotomic polynomial `Φ_n(x) ∈ Z[x]` defined by strong recursion. -/
 @[expose] public def cyclotomicPhi (n : Nat) : FmpzPoly :=
@@ -1316,8 +1377,9 @@ private theorem divisorProdAux_congr {f g : Nat → FmpzPoly} {n k : Nat}
     simp only [zPolyDivisorProdAux]
     split
     · rename_i hdvd
-      rw [h (m + 1) (by omega) (by omega) hdvd, ih fun d h1 h2 h3 => h d h1 (by omega) h3]
-    · exact ih fun d h1 h2 h3 => h d h1 (by omega) h3
+      rw [h (m + 1) (Nat.succ_pos m) (Nat.le_refl _) hdvd,
+        ih fun d h1 h2 h3 => h d h1 (Nat.le_succ_of_le h2) h3]
+    · exact ih fun d h1 h2 h3 => h d h1 (Nat.le_succ_of_le h2) h3
 
 private theorem divisorProdAux_monic {f : Nat → FmpzPoly} {n k : Nat}
     (h : ∀ d, 1 ≤ d → d ≤ k → n % d = 0 → zPolyIsMonic (f d)) :
@@ -1328,23 +1390,24 @@ private theorem divisorProdAux_monic {f : Nat → FmpzPoly} {n k : Nat}
     simp only [zPolyDivisorProdAux]
     split
     · rename_i hdvd
-      exact zPolyIsMonic_mul (h (m + 1) (by omega) (by omega) hdvd)
-        (ih fun d h1 h2 h3 => h d h1 (by omega) h3)
-    · exact ih fun d h1 h2 h3 => h d h1 (by omega) h3
+      exact zPolyIsMonic_mul (h (m + 1) (Nat.succ_pos m) (Nat.le_refl _) hdvd)
+        (ih fun d h1 h2 h3 => h d h1 (Nat.le_succ_of_le h2) h3)
+    · exact ih fun d h1 h2 h3 => h d h1 (Nat.le_succ_of_le h2) h3
 
 private theorem divisorProdAux_dvd_of_mem {f : Nat → FmpzPoly} {n k d : Nat}
     (hd1 : 1 ≤ d) (hdk : d ≤ k) (hdvd : n % d = 0) :
     zPolyDivides (f d) (zPolyDivisorProdAux f n k) := by
   induction k with
-  | zero => omega
+  | zero => exact absurd (Nat.le_trans hd1 hdk) (Nat.not_succ_le_zero 0)
   | succ m ih =>
     simp only [zPolyDivisorProdAux]
     by_cases he : d = m + 1
     · subst he; simp only [hdvd, ↓reduceIte]
       rw [zPolyMul_comm]; exact zPolyDivides_mul_left _ (zPolyDivides_refl _)
-    · split
-      · exact zPolyDivides_mul_left _ (ih (by omega))
-      · exact ih (by omega)
+    · have hdm : d ≤ m := Nat.le_of_lt_succ (Nat.lt_of_le_of_ne hdk he)
+      split
+      · exact zPolyDivides_mul_left _ (ih hdm)
+      · exact ih hdm
 
 /-- Filtered product `∏_{1 ≤ d ≤ k, P d} f d` in `Z[x]`. -/
 private def zPolyFilterProd (f : Nat → FmpzPoly) (P : Nat → Bool) : Nat → FmpzPoly
@@ -1369,16 +1432,19 @@ private theorem zPolyFilterProd_congr {f g : Nat → FmpzPoly} {P Q : Nat → Bo
   | zero => rfl
   | succ m ih =>
     simp only [zPolyFilterProd]
-    rw [← hp (m + 1) (by omega) (by omega)]
+    rw [← hp (m + 1) (Nat.succ_pos m) (Nat.le_refl _)]
     cases hpm : P (m + 1) with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      exact ih (fun d h1 h2 => hp d h1 (by omega)) (fun d h1 h2 h3 => hf d h1 (by omega) h3)
+      exact ih (fun d h1 h2 => hp d h1 (Nat.le_succ_of_le h2))
+        (fun d h1 h2 h3 => hf d h1 (Nat.le_succ_of_le h2) h3)
     | true =>
       simp only [↓reduceIte]
-      rw [← zPolyMul_normalise_left (f (m + 1)), hf (m + 1) (by omega) (by omega) hpm,
+      rw [← zPolyMul_normalise_left (f (m + 1)),
+        hf (m + 1) (Nat.succ_pos m) (Nat.le_refl _) hpm,
         zPolyMul_normalise_left,
-        ih (fun d h1 h2 => hp d h1 (by omega)) (fun d h1 h2 h3 => hf d h1 (by omega) h3)]
+        ih (fun d h1 h2 => hp d h1 (Nat.le_succ_of_le h2))
+          (fun d h1 h2 h3 => hf d h1 (Nat.le_succ_of_le h2) h3)]
 
 private theorem zPolyFilterProd_split (f : Nat → FmpzPoly) (P Q : Nat → Bool) (k : Nat) :
     zPolyFilterProd f P k =
@@ -1392,8 +1458,7 @@ private theorem zPolyFilterProd_split (f : Nat → FmpzPoly) (P Q : Nat → Bool
       simp only [hpm, hqm, Bool.and_true, Bool.and_false,
         Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
     · rw [ih, zPolyMul_assoc]
-    · rw [ih, zPolyMul_comm (f (m + 1)), zPolyMul_assoc, zPolyMul_comm _ (f (m + 1)),
-        ← zPolyMul_assoc, zPolyMul_comm (zPolyFilterProd f (fun d => P d && Q d) m)]
+    · rw [ih]; ac_rfl
     · exact ih
     · exact ih
 
@@ -1402,13 +1467,14 @@ private theorem zPolyFilterProd_extend_zero (f : Nat → FmpzPoly) (P : Nat → 
     zPolyFilterProd f P b = zPolyFilterProd f P a := by
   induction b with
   | zero =>
-    have : a = 0 := by omega
+    have : a = 0 := Nat.eq_zero_of_le_zero hab
     subst this; rfl
   | succ m ih =>
     by_cases ham : a ≤ m
-    · simp only [zPolyFilterProd, hz (m + 1) (by omega) (by omega), Bool.false_eq_true, ↓reduceIte]
-      exact ih ham (fun d h1 h2 => hz d h1 (by omega))
-    · have : m + 1 = a := by omega
+    · simp only [zPolyFilterProd, hz (m + 1) (Nat.lt_succ_of_le ham) (Nat.le_refl _),
+        Bool.false_eq_true, ↓reduceIte]
+      exact ih ham (fun d h1 h2 => hz d h1 (Nat.le_succ_of_le h2))
+    · have : m + 1 = a := (Nat.le_antisymm hab (Nat.lt_of_not_le ham)).symm
       rw [this]
 
 private theorem zPolyFilterProd_inflate (f : Nat → FmpzPoly) (P : Nat → Bool) (k : Nat)
@@ -1419,7 +1485,7 @@ private theorem zPolyFilterProd_inflate (f : Nat → FmpzPoly) (P : Nat → Bool
     | zero =>
       simp only [zPolyFilterProd, zPolyInflate, zPolyOne]
       cases n with
-      | zero => omega
+      | zero => exact absurd hn (Nat.not_succ_le_zero 0)
       | succ m => cases m with
         | zero => rfl
         | succ g => rfl
@@ -1442,13 +1508,17 @@ private theorem zPolyFilterProd_mul_const_index (f : Nat → FmpzPoly) (P : Nat 
         zPolyFilterProd f (fun d => decide (d % p = 0) && P (d / p)) (p * k + r) =
           zPolyFilterProd f (fun d => decide (d % p = 0) && P (d / p)) (p * k) := by
       intro r hr
-      apply zPolyFilterProd_extend_zero _ _ (by omega)
+      apply zPolyFilterProd_extend_zero _ _ (Nat.le_add_right _ _)
       intro d hd1 hd2
       have hmod : d % p ≠ 0 := by
-        have h1 : d = p * k + (d - p * k) := by omega
-        rw [h1, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]; omega
+        have h1 : d = p * k + (d - p * k) := (Nat.add_sub_of_le (Nat.le_of_lt hd1)).symm
+        have hlt : d - p * k < p :=
+          Nat.lt_of_le_of_lt (Nat.sub_le_of_le_add (Nat.add_comm r (p * k) ▸ hd2)) hr
+        rw [h1, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
+        exact Nat.ne_of_gt (Nat.sub_pos_of_lt hd1)
       simp [hmod]
-    have hlast : p * k + p = (p * k + (p - 1)) + 1 := by omega
+    have hlast : p * k + p = (p * k + (p - 1)) + 1 := by
+      rw [Nat.add_assoc, Nat.sub_add_cancel hp]
     have hmod0 : ((p * k + (p - 1)) + 1) % p = 0 := by
       rw [← hlast, ← hstep]; exact Nat.mul_mod_right p (k + 1)
     have hdiv : ((p * k + (p - 1)) + 1) / p = k + 1 := by
@@ -1459,28 +1529,31 @@ private theorem zPolyFilterProd_mul_const_index (f : Nat → FmpzPoly) (P : Nat 
             (zPolyFilterProd f (fun d => decide (d % p = 0) && P (d / p)) (p * k))
         else zPolyFilterProd f (fun d => decide (d % p = 0) && P (d / p)) (p * k) := by
       rw [hlast]; rw [zPolyFilterProd]
-      rw [hgap (p - 1) (by omega), hmod0, hdiv, ← hlast, ← hstep]
+      rw [hgap (p - 1) (Nat.sub_lt hp Nat.zero_lt_one), hmod0, hdiv, ← hlast, ← hstep]
       simp only [decide_true, Bool.true_and]
     rw [hrhs, ← ih]; simp only [zPolyFilterProd]
+
+private theorem zPolyFilterProd_dvd_inter (f : Nat → FmpzPoly) {a b k : Nat}
+    (ha : 1 ≤ a) (hab : a ∣ b) (hak : a ≤ k) :
+    zPolyFilterProd f (fun d => decide (b % d = 0) && decide (a % d = 0)) k =
+      zPolyFilterProd f (fun d => decide (a % d = 0)) a := by
+  rw [zPolyFilterProd_extend_zero _ _ hak (fun d hd1 _ => by
+    have : a % d ≠ 0 := by rw [Nat.mod_eq_of_lt hd1]; exact Nat.ne_of_gt ha
+    simp [this])]
+  apply zPolyFilterProd_congr _ (fun _ _ _ _ => rfl)
+  intro d _ _
+  by_cases hda0 : a % d = 0
+  · have hdb0 : b % d = 0 :=
+      Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero hda0) hab)
+    simp [hda0, hdb0]
+  · simp [hda0]
 
 private theorem divisorProdAux_dvd_sub {f : Nat → FmpzPoly} {a b k : Nat}
     (ha : 1 ≤ a) (hab : a ∣ b) (hak : a ≤ k) :
     zPolyDivides (zPolyDivisorProdAux f a a) (zPolyDivisorProdAux f b k) := by
-  rw [zPolyDivisorProdAux_eq_filter, zPolyDivisorProdAux_eq_filter]
-  rw [zPolyFilterProd_split f (fun d => decide (b % d = 0)) (fun d => decide (a % d = 0)) k]
-  have heq : zPolyFilterProd f (fun d => decide (b % d = 0) && decide (a % d = 0)) k =
-      zPolyFilterProd f (fun d => decide (a % d = 0)) a := by
-    rw [zPolyFilterProd_extend_zero _ _ hak (fun d hd1 _ => by
-      have : a % d ≠ 0 := by rw [Nat.mod_eq_of_lt hd1]; omega
-      simp [this])]
-    apply zPolyFilterProd_congr _ (fun _ _ _ _ => rfl)
-    intro d hd1 hda
-    by_cases hda0 : a % d = 0
-    · have hdb0 : b % d = 0 :=
-        Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero hda0) hab)
-      simp [hda0, hdb0]
-    · simp [hda0]
-  rw [heq, zPolyMul_comm]
+  rw [zPolyDivisorProdAux_eq_filter, zPolyDivisorProdAux_eq_filter,
+    zPolyFilterProd_split f (fun d => decide (b % d = 0)) (fun d => decide (a % d = 0)) k,
+    zPolyFilterProd_dvd_inter f ha hab hak, zPolyMul_comm]
   exact zPolyDivides_mul_left _ (zPolyDivides_refl _)
 
 private theorem qPolyFilterProd_divides {f : Nat → FmpzPoly} {P : Nat → Bool} {h : FmpqPoly}
@@ -1495,20 +1568,20 @@ private theorem qPolyFilterProd_divides {f : Nat → FmpzPoly} {P : Nat → Bool
     simp only [zPolyFilterProd, zPolyOne, zPolyToQ, List.map_cons, List.map_nil]
     refine ⟨h, ?_⟩
     have := qPoly_normalise_eq_of_eval_complex (p := h) (q := qPolyMul h [1]) fun z => by
-      rw [evalQPolyComplex_mul]; change _ = _ * (1 + z * 0); grind
+      rw [evalQPolyComplex_mul, evalQPolyComplex_one]; exact (CComplex.cMul_one _).symm
     simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
   | succ m ih =>
     simp only [zPolyFilterProd]
     cases hpm : P (m + 1) with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      exact ih (fun d h1 h2 h3 => hdvd d h1 (by omega) h3)
-        (fun a b h1 h2 h3 h4 h5 => hcop a b h1 h2 (by omega) h4 h5)
+      exact ih (fun d h1 h2 h3 => hdvd d h1 (Nat.le_succ_of_le h2) h3)
+        (fun a b h1 h2 h3 h4 h5 => hcop a b h1 h2 (Nat.le_succ_of_le h3) h4 h5)
     | true =>
       simp only [↓reduceIte]
-      have h1 := hdvd (m + 1) (by omega) (by omega) hpm
-      have h2 := ih (fun d h1' h2' h3' => hdvd d h1' (by omega) h3')
-        (fun a b h1' h2' h3' h4' h5' => hcop a b h1' h2' (by omega) h4' h5')
+      have h1 := hdvd (m + 1) (Nat.succ_pos m) (Nat.le_refl _) hpm
+      have h2 := ih (fun d h1' h2' h3' => hdvd d h1' (Nat.le_succ_of_le h2') h3')
+        (fun a b h1' h2' h3' h4' h5' => hcop a b h1' h2' (Nat.le_succ_of_le h3') h4' h5')
       have hprod_cop : ∀ g, qPolyDivides g (zPolyToQ (f (m + 1))) →
           qPolyDivides g (zPolyToQ (zPolyFilterProd f P m)) → qPolyDivides g [1] := by
         intro g hg1 hg2
@@ -1524,42 +1597,23 @@ private theorem qPolyFilterProd_divides {f : Nat → FmpzPoly} {P : Nat → Bool
           cases hpr : P (r + 1) with
           | false =>
             simp only [hpr, Bool.false_eq_true, ↓reduceIte] at hgr
-            exact ihr (by omega) hgr
+            exact ihr (Nat.le_of_succ_le hrm) hgr
           | true =>
             simp only [hpr, ↓reduceIte] at hgr
-            -- `g | f(r+1) * rest` and `gcd(g, f(r+1)) = 1` (since `g | f(m+1)`) -> `g | rest`
             let res := qPolyXgcdRef (zPolyToQ (f (r + 1))) g
             have hsp := qPolyXgcdRef_spec (zPolyToQ (f (r + 1))) g
             dsimp only at hsp
             obtain ⟨⟨_, hmon, hga, hgb, _⟩, _, _, hbez⟩ := hsp
             have hgcd1 : res.1 = [1] := by
+              have hdiv1 := hcop (r + 1) (m + 1) (Nat.succ_pos r) (Nat.lt_succ_of_le hrm)
+                (Nat.le_refl _) hpr hpm res.1 hga (qPolyDivides_trans hgb hg1)
               rcases hmon with ⟨_, _, hres0⟩ | hm
               · exfalso
-                have h00 := hcop (r + 1) (m + 1) (by omega) (by omega) (by omega) hpr hpm
-                  res.1 hga (qPolyDivides_trans hgb hg1)
-                obtain ⟨q0, hq0⟩ := h00
-                rw [hres0] at hq0
-                have h1n : qPolyNormalise [1] = [1] := by unfold qPolyNormalise; decide
-                rw [h1n] at hq0
-                have hz : qPolyMul q0 [] = [] :=
-                  qPoly_eq_of_normal_eval (qPolyNormalise_idemp_pub _).symm rfl fun z => by
-                    rw [qPoly_eval_mul]; change _ * 0 = 0; grind
-                rw [hz] at hq0; simp at hq0
-              · exact qPolyDivides_one_of_monic hm (hcop (r + 1) (m + 1) (by omega) (by omega)
-                  (by omega) hpr hpm res.1 hga (qPolyDivides_trans hgb hg1))
+                obtain ⟨q0, hq0⟩ := hdiv1
+                rw [hres0, qPolyNormalise_one, qPolyMul_nil_right] at hq0; simp at hq0
+              · exact qPolyDivides_one_of_monic hm hdiv1
             rw [hgcd1] at hbez
-            -- `rest = rest * (s*f(r+1) + t*g) = s*(f(r+1)*rest) + (t*rest)*g`, both div by `g`!
-            have hmul_toQ : zPolyToQ (zPolyMul (f (r + 1)) (zPolyFilterProd f P r)) =
-                qPolyMul (zPolyToQ (f (r + 1))) (zPolyToQ (zPolyFilterProd f P r)) := by
-              have hnormL :
-                  qPolyIsNormal (zPolyToQ (zPolyMul (f (r + 1)) (zPolyFilterProd f P r))) := by
-                unfold qPolyIsNormal; rw [zPolyToQ_normalise]
-                unfold zPolyMul; rw [zPolyNormalise_idemp]
-              exact qPoly_eq_of_normal_eval hnormL (qPolyNormalise_idemp_pub _).symm fun z => by
-                rw [← evalZPolyComplex_eq_evalQPolyComplex, evalZPolyComplex_mul,
-                  qPoly_eval_mul, evalZPolyComplex_eq_evalQPolyComplex,
-                  evalZPolyComplex_eq_evalQPolyComplex]
-            rw [hmul_toQ] at hgr
+            rw [zPolyToQ_mul] at hgr
             have hg_rest : qPolyDivides g (zPolyToQ (zPolyFilterProd f P r)) := by
               obtain ⟨q', hq'⟩ := hgr
               refine ⟨qPolyAdd (qPolyMul res.2.1 q')
@@ -1572,34 +1626,27 @@ private theorem qPolyFilterProd_divides {f : Nat → FmpzPoly} {P : Nat → Bool
                   have eq' := congrArg (fun p => evalQPolyComplex p z) hq'
                   simp only [evalQPolyComplex_normalise, qPoly_eval_add,
                     qPoly_eval_mul] at eb eq' ⊢
-                  have h1c : evalQPolyComplex [1] z = 1 := by
-                    change (1 : CComplex) + z * 0 = 1; grind
-                  rw [h1c] at eb
-                  have hstep : evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z =
-                      evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z * 1 := by grind
-                  rw [hstep, ← eb]
-                  have hexp : evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z *
-                      (evalQPolyComplex res.2.1 z * evalQPolyComplex (zPolyToQ (f (r + 1))) z +
-                       evalQPolyComplex res.2.2 z * evalQPolyComplex g z) =
-                      evalQPolyComplex res.2.1 z *
-                        (evalQPolyComplex (zPolyToQ (f (r + 1))) z *
-                          evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z) +
-                      evalQPolyComplex res.2.2 z *
-                        evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z *
-                        evalQPolyComplex g z := by grind
-                  rw [hexp, eq']; grind
+                  rw [evalQPolyComplex_one] at eb
+                  calc evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z
+                      = evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z *
+                          (evalQPolyComplex res.2.1 z * evalQPolyComplex (zPolyToQ (f (r + 1))) z +
+                           evalQPolyComplex res.2.2 z * evalQPolyComplex g z) := by
+                             rw [eb, cc_mul_one]
+                    _ = evalQPolyComplex res.2.1 z *
+                          (evalQPolyComplex (zPolyToQ (f (r + 1))) z *
+                            evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z) +
+                        evalQPolyComplex res.2.2 z *
+                          evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z *
+                          evalQPolyComplex g z := by rw [cc_mul_add]; congr 1 <;> ac_rfl
+                    _ = (evalQPolyComplex res.2.1 z * evalQPolyComplex q' z +
+                          evalQPolyComplex res.2.2 z *
+                            evalQPolyComplex (zPolyToQ (zPolyFilterProd f P r)) z) *
+                        evalQPolyComplex g z := by
+                          rw [eq', cc_add_mul]; congr 1; exact (cc_mul_assoc _ _ _).symm
               simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
-            exact ihr (by omega) hg_rest
+            exact ihr (Nat.le_of_succ_le hrm) hg_rest
       have hcomb := qPolyCoprime_mul_divides h1 h2 hprod_cop
-      have hmul_toQ : zPolyToQ (zPolyMul (f (m + 1)) (zPolyFilterProd f P m)) =
-          qPolyMul (zPolyToQ (f (m + 1))) (zPolyToQ (zPolyFilterProd f P m)) := by
-        have hnormL : qPolyIsNormal (zPolyToQ (zPolyMul (f (m + 1)) (zPolyFilterProd f P m))) := by
-          unfold qPolyIsNormal; rw [zPolyToQ_normalise]; unfold zPolyMul; rw [zPolyNormalise_idemp]
-        exact qPoly_eq_of_normal_eval hnormL (qPolyNormalise_idemp_pub _).symm fun z => by
-          rw [← evalZPolyComplex_eq_evalQPolyComplex, evalZPolyComplex_mul,
-            qPoly_eval_mul, evalZPolyComplex_eq_evalQPolyComplex,
-            evalZPolyComplex_eq_evalQPolyComplex]
-      rwa [hmul_toQ]
+      rwa [zPolyToQ_mul]
 
 /-- **Cyclotomic Polynomial Family Existence (`cyclotomicPhi_props`):**
 For every `n ≥ 1`, `cyclotomicPhi n` is monic, `∏_{d | n} Φ_d(x) = x^n - 1`, and `Φ_a, Φ_n` are
@@ -1614,29 +1661,31 @@ public theorem cyclotomicPhi_props : ∀ n : Nat, 1 ≤ n →
   induction n using Nat.strongRecOn with
   | ind m ih =>
     intro hm
+    have hm_sub : m - 1 < m := Nat.sub_lt hm Nat.zero_lt_one
     let prodP :=
       zPolyDivisorProdAux (fun d => if d < m then cyclotomicPhi d else zPolyOne) m (m - 1)
     have hprod_eq : prodP = zPolyDivisorProdAux cyclotomicPhi m (m - 1) :=
-      divisorProdAux_congr fun d _ hd _ => by simp [show d < m by omega]
+      divisorProdAux_congr fun d _ hd _ => by simp [Nat.lt_of_le_of_lt hd hm_sub]
     have hprod_monic : zPolyIsMonic prodP := by
       rw [hprod_eq]
-      exact divisorProdAux_monic fun d hd1 hdm _ => (ih d (by omega) hd1).1
+      exact divisorProdAux_monic fun d hd1 hdm _ => (ih d (Nat.lt_of_le_of_lt hdm hm_sub) hd1).1
     have hprod_dvd_q : qPolyDivides (zPolyToQ prodP) (zPolyToQ (zPolyXnMinusOne m)) := by
       rw [hprod_eq, zPolyDivisorProdAux_eq_filter]
       apply qPolyFilterProd_divides (m - 1)
       · intro d hd1 hdm hmd
         have hdvd_nat : d ∣ m := Nat.dvd_of_mod_eq_zero (of_decide_eq_true hmd)
         have h1 : zPolyDivides (cyclotomicPhi d) (zPolyXnMinusOne d) := by
-          rw [← (ih d (by omega) hd1).2.1]
+          rw [← (ih d (Nat.lt_of_le_of_lt hdm hm_sub) hd1).2.1]
           exact divisorProdAux_dvd_of_mem hd1 (Nat.le_refl d) (Nat.mod_self d)
         exact qPolyDivides_of_zPolyDivides (zPolyDivides_trans h1
           (zPolyDivides_xnMinusOne_of_dvd hd1 hdvd_nat))
       · intro a b ha1 hab hbm _ _ g hga hgb
-        exact (ih b (by omega) (by omega)).2.2 a ha1 hab g hga hgb
+        exact (ih b (Nat.lt_of_le_of_lt hbm hm_sub)
+          (Nat.le_trans ha1 (Nat.le_of_lt hab))).2.2 a ha1 hab g hga hgb
     have hprod_dvd : zPolyDivides prodP (zPolyXnMinusOne m) :=
       zPolyDivides_of_monic_qPolyDivides hprod_monic hprod_dvd_q
     have hphi_eq : cyclotomicPhi m = (zPolyMonicDiv (zPolyXnMinusOne m) prodP).1 := by
-      unfold cyclotomicPhi; simp [show m ≠ 0 by omega]; rfl
+      unfold cyclotomicPhi; simp [Nat.ne_of_gt hm]; rfl
     have hdiv_sp := zPolyMonicDiv_spec (a := zPolyXnMinusOne m) hprod_monic
     obtain ⟨hqnorm, hrnorm, hrlt, hdeq⟩ := hdiv_sp
     have hr0 : (zPolyMonicDiv (zPolyXnMinusOne m) prodP).2 = [] := by
@@ -1650,7 +1699,10 @@ public theorem cyclotomicPhi_props : ∀ n : Nat, 1 ≤ n →
             (b := (zPolyMonicDiv (zPolyXnMinusOne m) prodP).2) fun z => by
               have he := congrArg (fun p => evalZPolyComplex p z) hdeq
               simp only [evalZPolyComplex_mul, evalZPolyComplex_add, evalZPolyComplex_sub] at he ⊢
-              grind
+              rw [cc_sub_mul, he,
+                cc_add_comm (evalZPolyComplex (zPolyMonicDiv (zPolyXnMinusOne m) prodP).1 z *
+                  evalZPolyComplex prodP z),
+                cc_add_sub_cancel_right]
           rw [← hrnorm] at this
           simpa [zPolyMul, zPolyNormalise_idemp] using this
         have hqsub_ne : zPolySub q' (zPolyMonicDiv (zPolyXnMinusOne m) prodP).1 ≠ [] := fun h0 => by
@@ -1659,13 +1711,14 @@ public theorem cyclotomicPhi_props : ∀ n : Nat, 1 ≤ n →
           zPolyIsNormal_normalise _
         have hml1 := (zPolyMul_lead_length hqsub_norm hprod_monic.1 hqsub_ne hprod_monic.2.1).1
         rw [hsub] at hml1
-        have h1 : 1 ≤ (zPolySub q' (zPolyMonicDiv (zPolyXnMinusOne m) prodP).1).length := by
-          cases h' : zPolySub q' (zPolyMonicDiv (zPolyXnMinusOne m) prodP).1 with
-          | nil => exact absurd h' hqsub_ne
-          | cons _ _ => simp
+        have h1 : 1 ≤ (zPolySub q' (zPolyMonicDiv (zPolyXnMinusOne m) prodP).1).length :=
+          list_len_pos hqsub_ne
         rcases hrlt with h0 | hlt
         · exact hrne h0
-        · omega
+        · have hge : prodP.length ≤ (zPolyMonicDiv (zPolyXnMinusOne m) prodP).2.length := by
+            rw [hml1]
+            exact Nat.le_sub_of_add_le (Nat.add_comm prodP.length 1 ▸ Nat.add_le_add_right h1 _)
+          exact Nat.not_lt_of_ge hge hlt
     rw [hr0, zPolyAdd_zero, ← (zPolyIsMonic_xnMinusOne hm).1] at hdeq
     unfold zPolyMul at hdeq; rw [zPolyNormalise_idemp] at hdeq
     change zPolyXnMinusOne m = zPolyMul (zPolyMonicDiv (zPolyXnMinusOne m) prodP).1 prodP at hdeq
@@ -1681,7 +1734,7 @@ public theorem cyclotomicPhi_props : ∀ n : Nat, 1 ≤ n →
     have hdp : zPolyDivisorProd cyclotomicPhi m = zPolyXnMinusOne m := by
       unfold zPolyDivisorProd
       cases hm_eq : m with
-      | zero => omega
+      | zero => rw [hm_eq] at hm; exact absurd hm (Nat.not_succ_le_zero 0)
       | succ k =>
         simp only [zPolyDivisorProdAux, Nat.mod_self, ↓reduceIte]
         have h1 : zPolyDivisorProdAux cyclotomicPhi (k + 1) k = prodP := by
@@ -1697,15 +1750,14 @@ public theorem cyclotomicPhi_props : ∀ n : Nat, 1 ≤ n →
         rw [← hdp]; exact divisorProdAux_dvd_of_mem hm (Nat.le_refl m) (Nat.mod_self m)))
     let g := Nat.gcd a m
     have hg1 : 1 ≤ g := Nat.gcd_pos_of_pos_left m ha1
-    have hgm : g ≤ m - 1 := by
-      have : g ≤ a := Nat.gcd_le_left m ha1
-      omega
+    have hga_le : g ≤ a := Nat.gcd_le_left m ha1
+    have hgm : g ≤ m - 1 := Nat.le_trans hga_le (Nat.le_sub_one_of_lt ham)
     have hd_xg : qPolyDivides d (zPolyToQ (zPolyXnMinusOne g)) :=
       qPolyDivides_xnMinusOne_gcd (a + m) a m (Nat.le_refl _) ha1 hm d hd_xa hd_xm
     have hd_prod : qPolyDivides d (zPolyToQ prodP) := by
       rw [hprod_eq]
       exact qPolyDivides_trans hd_xg (qPolyDivides_of_zPolyDivides (by
-        rw [← (ih g (by omega) hg1).2.1]
+        rw [← (ih g (Nat.lt_of_le_of_lt hga_le ham) hg1).2.1]
         exact divisorProdAux_dvd_sub hg1 (Nat.gcd_dvd_right a m) hgm))
     have hdd : qPolyDivides (qPolyMul d d) (zPolyToQ (zPolyXnMinusOne m)) := by
       obtain ⟨q1, hq1⟩ := hdm
@@ -1719,7 +1771,7 @@ public theorem cyclotomicPhi_props : ∀ n : Nat, 1 ≤ n →
           have e1 := congrArg (fun p => evalQPolyComplex p z) hq1
           have e2 := congrArg (fun p => evalQPolyComplex p z) hq2
           simp only [evalQPolyComplex_normalise, qPoly_eval_mul] at e1 e2 ⊢
-          rw [e1, e2]; grind
+          rw [e1, e2]; ac_rfl
       simpa [qPolyMul, qPolyNormalise_idemp_pub] using this
     exact qPoly_xnMinusOne_squarefree hm hdd
 
@@ -1727,14 +1779,14 @@ public theorem cyclotomicPhi_family : IsCyclotomicFamily cyclotomicPhi := by
   refine ⟨by unfold cyclotomicPhi; rfl, fun n => ?_, fun n hn => (cyclotomicPhi_props n hn).2.1⟩
   cases n with
   | zero => unfold cyclotomicPhi; rfl
-  | succ k => exact (cyclotomicPhi_props (k + 1) (by omega)).1.1
+  | succ k => exact (cyclotomicPhi_props (k + 1) (Nat.succ_pos k)).1.1
 
 public theorem cyclotomicPhi_one : cyclotomicPhi 1 = [-1, 1] := by
-  have h := (cyclotomicPhi_props 1 (by omega)).2.1
+  have h := (cyclotomicPhi_props 1 (Nat.le_refl 1)).2.1
   unfold zPolyDivisorProd zPolyDivisorProdAux at h
   dsimp only [zPolyDivisorProdAux] at h
   simp only [Nat.mod_self, ↓reduceIte] at h
-  rw [zPolyMul_one, ← (cyclotomicPhi_props 1 (by omega)).1.1] at h
+  rw [zPolyMul_one, ← (cyclotomicPhi_props 1 (Nat.le_refl 1)).1.1] at h
   simpa [zPolyXnMinusOne] using h
 
 private theorem alg_exists_euclid_divisor {n : Nat} (hn : 1 < n) :
@@ -1750,9 +1802,10 @@ private theorem alg_exists_euclid_divisor {n : Nat} (hn : 1 < n) :
         have hg := Nat.gcd_dvd_left p a
         by_cases hg1 : Nat.gcd p a = 1
         · exact hg1
-        · have hg0 : Nat.gcd p a ≠ 0 := fun h0 => by
-            have := Nat.eq_zero_of_gcd_eq_zero_left h0; omega
-          have hgp := hmin (Nat.gcd p a) (by omega) hg
+        · have hg0 : Nat.gcd p a ≠ 0 := fun h0 =>
+            Nat.not_lt_zero 1 (Nat.eq_zero_of_gcd_eq_zero_left h0 ▸ hp1)
+          have hgp := hmin (Nat.gcd p a)
+            (Nat.lt_of_le_of_ne (Nat.pos_of_ne_zero hg0) (Ne.symm hg1)) hg
           exact absurd (hgp ▸ Nat.gcd_dvd_right p a) hpa
       have h1 := Nat.gcd_mul_right p b a
       rw [hcop, Nat.one_mul] at h1
@@ -1764,10 +1817,10 @@ private theorem alg_exists_euclid_divisor {n : Nat} (hn : 1 < n) :
     intro hk
     by_cases hall : ∀ d, 1 < d → d < k → ¬ (d ∣ k)
     · refine ⟨k, hk, Nat.dvd_refl k, fun d hd1 hdk => ?_⟩
-      have hle : d ≤ k := Nat.le_of_dvd (by omega) hdk
+      have hle : d ≤ k := Nat.le_of_dvd (Nat.lt_trans Nat.zero_lt_one hk) hdk
       by_cases hlt : d < k
       · exact absurd hdk (hall d hd1 hlt)
-      · omega
+      · exact Nat.le_antisymm hle (Nat.le_of_not_lt hlt)
     · have hex : ∃ d, 1 < d ∧ d < k ∧ d ∣ k := by
         apply Classical.byContradiction; intro hno
         exact hall fun d hd1 hlt hdvd => hno ⟨d, hd1, hlt, hdvd⟩
@@ -1775,90 +1828,133 @@ private theorem alg_exists_euclid_divisor {n : Nat} (hn : 1 < n) :
       obtain ⟨p, hp1, hpd, hmin⟩ := ih d hdk hd1
       exact ⟨p, hp1, Nat.dvd_trans hpd hdvd, hmin⟩
 
+private theorem alg_dvd_of_dvd_prime_mul {p d m : Nat} (hp : 1 < p)
+    (hpr : ∀ a b : Nat, p ∣ a * b → p ∣ a ∨ p ∣ b) (hd_pm : d ∣ p * m) (hnp : ¬ (p ∣ d)) :
+    d ∣ m := by
+  have hp0 : 0 < p := Nat.lt_trans Nat.zero_lt_one hp
+  have hcop : Nat.gcd d p = 1 := by
+    by_cases h1 : Nat.gcd d p = 1
+    · exact h1
+    · exfalso
+      have hpos : 0 < Nat.gcd d p := Nat.gcd_pos_of_pos_right d hp0
+      have hgt1 : 1 < Nat.gcd d p := Nat.lt_of_le_of_ne hpos (Ne.symm h1)
+      obtain ⟨r, hr1, hrd, _⟩ := alg_exists_euclid_divisor (n := Nat.gcd d p) hgt1
+      have hrp : r ∣ p := Nat.dvd_trans hrd (Nat.gcd_dvd_right d p)
+      have hpr_self : p ∣ r := by
+        obtain ⟨s, hs⟩ := hrp
+        rcases hpr r s (by rw [← hs]; exact Nat.dvd_refl p) with h | h
+        · exact h
+        · have hsp : s ∣ p := by rw [hs]; exact Nat.dvd_mul_left _ _
+          have hseq : s = p := Nat.dvd_antisymm hsp h
+          rw [hseq] at hs
+          have hr_eq1 : r = 1 :=
+            Nat.eq_of_mul_eq_mul_right hp0 (by simpa [Nat.one_mul] using hs.symm : r * p = 1 * p)
+          exact absurd (hr_eq1 ▸ hr1) (Nat.lt_irrefl 1)
+      exact hnp (Nat.dvd_antisymm hpr_self hrp ▸ Nat.dvd_trans hrd (Nat.gcd_dvd_left d p))
+  have h1 := Nat.gcd_mul_right d m p
+  rw [hcop, Nat.one_mul] at h1
+  exact h1 ▸ Nat.dvd_gcd (Nat.dvd_mul_right d m) hd_pm
+
+private theorem nat_mul_mod_mul_zero_iff {p m q : Nat} (hp : 0 < p) :
+    p * m % (p * q) = 0 ↔ m % q = 0 := by
+  constructor
+  · intro h0
+    obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
+    exact Nat.mod_eq_zero_of_dvd ⟨t, Nat.eq_of_mul_eq_mul_left hp
+      (by rw [← Nat.mul_assoc]; exact ht)⟩
+  · intro h0
+    obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
+    exact Nat.mod_eq_zero_of_dvd ⟨t, by rw [ht, Nat.mul_assoc]⟩
+
+private theorem zPolyInflate_isNormal (p : FmpzPoly) {n : Nat} (hn : 1 ≤ n) :
+    zPolyIsNormal (zPolyInflate p n) := by
+  cases n with
+  | zero => exact absurd hn (Nat.not_succ_le_zero 0)
+  | succ m =>
+    cases m with
+    | zero => exact zPolyIsNormal_normalise _
+    | succ _ => exact zPolyIsNormal_normalise _
+
+private theorem zPolyInflate_isMonic {p : FmpzPoly} (hp : zPolyIsMonic p) {n : Nat}
+    (hn : 1 ≤ n) : zPolyIsMonic (zPolyInflate p n) := by
+  have hnorm := zPolyInflate_isNormal p hn
+  have hpos : 1 ≤ p.length := list_len_pos hp.2.1
+  let top := (p.length - 1) * n
+  have htop : (zPolyInflate p n).getD top 0 = 1 := by
+    rw [zPolyInflate_getD _ hn, Nat.mul_mod_left]
+    simp only [↓reduceIte]
+    rw [Nat.mul_div_cancel _ hn, ← zPolyLead_eq_getD hp.1 hp.2.1, hp.2.2]
+  have hne : zPolyInflate p n ≠ [] := fun h0 => by rw [h0] at htop; simp at htop
+  have hge : top + 1 ≤ (zPolyInflate p n).length := Classical.byContradiction fun hlt => by
+    rw [list_getD_eq_zero_of_le (Nat.le_of_lt_succ (Nat.lt_of_not_le hlt))] at htop
+    exact absurd htop (by decide)
+  have hle : (zPolyInflate p n).length ≤ top + 1 := Classical.byContradiction fun hgt => by
+    have hl := zPolyIsNormal_last_ne_zero hnorm hne
+    rw [zPolyInflate_getD _ hn] at hl
+    split at hl
+    · rename_i hmod
+      have hdiv_ge : p.length ≤ ((zPolyInflate p n).length - 1) / n := by
+        have hdm := Nat.div_add_mod ((zPolyInflate p n).length - 1) n
+        rw [hmod, Nat.add_zero] at hdm
+        have hqgt : p.length - 1 < ((zPolyInflate p n).length - 1) / n :=
+          Classical.byContradiction fun hqle => by
+            have h1 : n * (((zPolyInflate p n).length - 1) / n) ≤ n * (p.length - 1) :=
+              Nat.mul_le_mul_left n (Nat.le_of_not_lt hqle)
+            rw [hdm, Nat.mul_comm n] at h1
+            exact Nat.not_succ_le_self top
+              (Nat.le_trans (Nat.le_sub_one_of_lt (Nat.lt_of_not_le hgt)) h1)
+        exact Nat.sub_add_cancel hpos ▸ Nat.succ_le_of_lt hqgt
+      exact hl (list_getD_eq_zero_of_le hdiv_ge)
+    · exact hl rfl
+  have hlen_eq : (zPolyInflate p n).length = top + 1 := Nat.le_antisymm hle hge
+  exact ⟨hnorm, hne, by rw [zPolyLead_eq_getD hnorm hne, hlen_eq]; simpa using htop⟩
+
+private theorem zPolyDivisorProd_inflate_phi {p m : Nat} (hp : 1 ≤ p) (hm : 1 ≤ m) :
+    zPolyDivisorProd (fun d => zPolyInflate (cyclotomicPhi d) p) m =
+      zPolyXnMinusOne (p * m) := by
+  unfold zPolyDivisorProd
+  rw [zPolyDivisorProdAux_eq_filter, ← zPolyFilterProd_inflate _ _ _ hp,
+    ← zPolyDivisorProdAux_eq_filter]
+  change zPolyInflate (zPolyDivisorProd cyclotomicPhi m) p = _
+  rw [(cyclotomicPhi_props m hm).2.1, zPolyInflate_xnMinusOne hm hp, Nat.mul_comm]
+
 /-- For a prime `p` (`1 < p`, `∀ a b, p ∣ a*b → p ∣ a ∨ p ∣ b`) not dividing `k` (`1 ≤ k`),
 `Φ_{p*k}(x) * Φ_k(x) = Φ_k(x^p)`. -/
 public theorem cyclotomicPhi_mul_prime_not_dvd {p k : Nat} (hp : 1 < p)
     (hpr : ∀ a b : Nat, p ∣ a * b → p ∣ a ∨ p ∣ b) (hk : 1 ≤ k) (hndvd : ¬ (p ∣ k)) :
     zPolyMul (cyclotomicPhi (p * k)) (cyclotomicPhi k) = zPolyInflate (cyclotomicPhi k) p := by
+  have hp1 : 1 ≤ p := Nat.le_of_lt hp
+  have hp0 : 0 < p := Nat.lt_trans Nat.zero_lt_one hp
   induction k using Nat.strongRecOn with
   | ind m ih =>
-    have hprod_inf : zPolyDivisorProd (fun d => zPolyInflate (cyclotomicPhi d) p) m =
-        zPolyXnMinusOne (p * m) := by
-      unfold zPolyDivisorProd
-      rw [zPolyDivisorProdAux_eq_filter, ← zPolyFilterProd_inflate _ _ _ (by omega),
-        ← zPolyDivisorProdAux_eq_filter]
-      change zPolyInflate (zPolyDivisorProd cyclotomicPhi m) p = _
-      rw [(cyclotomicPhi_props m hk).2.1, zPolyInflate_xnMinusOne hk (by omega), Nat.mul_comm]
+    have hprod_inf := zPolyDivisorProd_inflate_phi hp1 hk
     have hprod_pm : zPolyDivisorProd cyclotomicPhi (p * m) =
         zPolyMul (zPolyDivisorProd cyclotomicPhi m)
           (zPolyDivisorProd (fun d => cyclotomicPhi (p * d)) m) := by
       unfold zPolyDivisorProd
       rw [zPolyDivisorProdAux_eq_filter, zPolyDivisorProdAux_eq_filter,
-        zPolyDivisorProdAux_eq_filter]
-      rw [zPolyFilterProd_split cyclotomicPhi (fun d => decide (p * m % d = 0))
-        (fun d => decide (m % d = 0)) (p * m)]
+        zPolyDivisorProdAux_eq_filter,
+        zPolyFilterProd_split cyclotomicPhi (fun d => decide (p * m % d = 0))
+          (fun d => decide (m % d = 0)) (p * m)]
       congr 1
-      · rw [zPolyFilterProd_extend_zero _ _ (Nat.le_mul_of_pos_left m (by omega))
-          (fun d hd1 _ => by
-            have : m % d ≠ 0 := by rw [Nat.mod_eq_of_lt hd1]; omega
-            simp [this])]
+      · exact zPolyFilterProd_dvd_inter cyclotomicPhi hk (Nat.dvd_mul_left m p)
+          (Nat.le_mul_of_pos_left m hp0)
+      · rw [zPolyFilterProd_mul_const_index cyclotomicPhi (fun d => decide (m % d = 0)) hp1]
         apply zPolyFilterProd_congr _ (fun _ _ _ _ => rfl)
-        intro d hd1 hdm
-        by_cases h1 : m % d = 0
-        · have h2 : p * m % d = 0 :=
-            Nat.mod_eq_zero_of_dvd
-              (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h1) (Nat.dvd_mul_left m p))
-          simp [h1, h2]
-        · simp [h1]
-      · rw [zPolyFilterProd_mul_const_index cyclotomicPhi (fun d => decide (m % d = 0)) (by omega)]
-        apply zPolyFilterProd_congr _ (fun _ _ _ _ => rfl)
-        intro d hd1 hdpm
+        intro d _ _
         by_cases hpd : d % p = 0
         · obtain ⟨q, rfl⟩ := Nat.dvd_of_mod_eq_zero hpd
-          have hdiv : p * q / p = q := Nat.mul_div_right q (by omega)
+          have hdiv : p * q / p = q := Nat.mul_div_right q hp0
           have hnd_m : m % (p * q) ≠ 0 := fun h0 =>
             hndvd (Nat.dvd_trans (Nat.dvd_mul_right p q) (Nat.dvd_of_mod_eq_zero h0))
-          have hiff : p * m % (p * q) = 0 ↔ m % q = 0 := by
-            constructor
-            · intro h0
-              obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
-              have : m = q * t := Nat.eq_of_mul_eq_mul_left (by omega : 0 < p) (by
-                rw [← Nat.mul_assoc]; exact ht)
-              exact Nat.mod_eq_zero_of_dvd ⟨t, this⟩
-            · intro h0
-              obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
-              exact Nat.mod_eq_zero_of_dvd ⟨t, by rw [ht, Nat.mul_assoc]⟩
+          have hiff := nat_mul_mod_mul_zero_iff (m := m) (q := q) hp0
           by_cases hmq : m % q = 0
           · simp [hpd, hdiv, hmq, hnd_m, hiff.mpr hmq]
           · simp [hpd, hdiv, hmq, hnd_m, mt hiff.mp hmq]
         · have hne : ¬ (p * m % d = 0 ∧ m % d ≠ 0) := by
             rintro ⟨hpm0, hnm0⟩
-            have hd_pm : d ∣ p * m := Nat.dvd_of_mod_eq_zero hpm0
-            have hcop : Nat.gcd d p = 1 := by
-              have hgd := Nat.gcd_dvd_right d p
-              by_cases h1 : Nat.gcd d p = 1
-              · exact h1
-              · exfalso
-                have hpos : 0 < Nat.gcd d p := Nat.gcd_pos_of_pos_right d (by omega)
-                obtain ⟨r, hr1, hrd, _⟩ := alg_exists_euclid_divisor (n := Nat.gcd d p) (by omega)
-                have hrp : r ∣ p := Nat.dvd_trans hrd hgd
-                have hpr_self : p ∣ r := by
-                  obtain ⟨s, hs⟩ := hrp
-                  rcases hpr r s (by rw [← hs]; exact Nat.dvd_refl p) with h | h
-                  · exact h
-                  · have hsp : s ∣ p := by rw [hs]; exact Nat.dvd_mul_left _ _
-                    have : s = p := Nat.dvd_antisymm hsp h
-                    rw [this] at hs; have : r = 1 :=
-                      Nat.eq_of_mul_eq_mul_right (by omega : 0 < p)
-                        (by simpa [Nat.one_mul] using hs.symm : r * p = 1 * p)
-                    omega
-                have hpeq : p = r := Nat.dvd_antisymm hpr_self hrp
-                have hpd' : p ∣ d := hpeq ▸ Nat.dvd_trans hrd (Nat.gcd_dvd_left d p)
-                exact hpd (Nat.mod_eq_zero_of_dvd hpd')
-            have h1 := Nat.gcd_mul_right d m p
-            rw [hcop, Nat.one_mul] at h1
-            have hdm : d ∣ m := h1 ▸ Nat.dvd_gcd (Nat.dvd_mul_right d m) hd_pm
-            exact hnm0 (Nat.mod_eq_zero_of_dvd hdm)
+            exact hnm0 (Nat.mod_eq_zero_of_dvd (alg_dvd_of_dvd_prime_mul hp hpr
+              (Nat.dvd_of_mod_eq_zero hpm0) (fun h => hpd (Nat.mod_eq_zero_of_dvd h))))
           simp only [hpd, decide_false, Bool.false_and]
           by_cases hpm0 : p * m % d = 0
           · by_cases hm0 : m % d = 0
@@ -1869,6 +1965,7 @@ public theorem cyclotomicPhi_mul_prime_not_dvd {p k : Nat} (hp : 1 < p)
         (zPolyDivisorProdAux (fun d => zPolyInflate (cyclotomicPhi d) p) m (m - 1)) =
         zPolyMul (zPolyInflate (cyclotomicPhi m) p)
           (zPolyDivisorProdAux (fun d => zPolyInflate (cyclotomicPhi d) p) m (m - 1)) := by
+      have hm_sub : m - 1 < m := Nat.sub_lt hk Nat.zero_lt_one
       have hproper : zPolyMul (zPolyDivisorProdAux cyclotomicPhi m (m - 1))
           (zPolyDivisorProdAux (fun d => cyclotomicPhi (p * d)) m (m - 1)) =
           zPolyDivisorProdAux (fun d => zPolyInflate (cyclotomicPhi d) p) m (m - 1) := by
@@ -1886,17 +1983,13 @@ public theorem cyclotomicPhi_mul_prime_not_dvd {p k : Nat} (hp : 1 < p)
           · rename_i hdvd
             have htd : t + 1 ∣ m := Nat.dvd_of_mod_eq_zero hdvd
             have hnd : ¬ (p ∣ t + 1) := fun h => hndvd (Nat.dvd_trans h htd)
-            have hstep := ih (t + 1) (by omega) (by omega) hnd
-            rw [← hstep, ← iht (by omega), zPolyMul_assoc,
-              ← zPolyMul_assoc (zPolyDivisorProdAux cyclotomicPhi m t),
-              zPolyMul_comm (zPolyDivisorProdAux cyclotomicPhi m t),
-              zPolyMul_assoc, ← zPolyMul_assoc, zPolyMul_comm (cyclotomicPhi (t + 1))]
-          · exact iht (by omega)
-      have hpm_eq := (cyclotomicPhi_props (p * m) (Nat.mul_pos (by omega) hk)).2.1
-      rw [hprod_pm] at hpm_eq
-      rw [← hprod_inf] at hpm_eq
+            have hstep := ih (t + 1) (Nat.lt_of_le_of_lt htm hm_sub) (Nat.succ_pos t) hnd
+            rw [← hstep, ← iht (Nat.le_of_succ_le htm)]; ac_rfl
+          · exact iht (Nat.le_of_succ_le htm)
+      have hpm_eq := (cyclotomicPhi_props (p * m) (Nat.mul_pos hp0 hk)).2.1
+      rw [hprod_pm, ← hprod_inf] at hpm_eq
       cases hm_eq : m with
-      | zero => omega
+      | zero => rw [hm_eq] at hk; exact absurd hk (Nat.not_succ_le_zero 0)
       | succ k' =>
         unfold zPolyDivisorProd at hpm_eq
         simp only [hm_eq, zPolyDivisorProdAux, Nat.mod_self, ↓reduceIte] at hpm_eq
@@ -1910,64 +2003,18 @@ public theorem cyclotomicPhi_mul_prime_not_dvd {p k : Nat} (hp : 1 < p)
             zPolyMul (zPolyMul (cyclotomicPhi (k' + 1))
               (zPolyDivisorProdAux cyclotomicPhi (k' + 1) k'))
               (zPolyMul (cyclotomicPhi (p * (k' + 1)))
-                (zPolyDivisorProdAux (fun d => cyclotomicPhi (p * d)) (k' + 1) k')) := by
-          rw [zPolyMul_comm (cyclotomicPhi (p * (k' + 1))), zPolyMul_assoc,
-            ← zPolyMul_assoc (cyclotomicPhi (p * (k' + 1))),
-            zPolyMul_comm (cyclotomicPhi (p * (k' + 1))), zPolyMul_assoc, ← zPolyMul_assoc]
+                (zPolyDivisorProdAux (fun d => cyclotomicPhi (p * d)) (k' + 1) k')) := by ac_rfl
         simp only [Nat.add_sub_cancel]
         rw [← hproper', hrearr', hpm_eq, hproper']
     have hnz : zPolyNormalise (zPolyDivisorProdAux (fun d => zPolyInflate (cyclotomicPhi d) p)
         m (m - 1)) ≠ [] := by
       have hmon : zPolyIsMonic (zPolyDivisorProdAux (fun d => zPolyInflate (cyclotomicPhi d) p)
-          m (m - 1)) := by
-        apply divisorProdAux_monic; intro d hd1 hdm _
-        have hm' := (cyclotomicPhi_props d hd1).1
-        have hinf_m : zPolyIsMonic (zPolyInflate (cyclotomicPhi d) p) := by
-          have hnorm : zPolyIsNormal (zPolyInflate (cyclotomicPhi d) p) := by
-            cases p with | zero => omega | succ p' => cases p' with
-              | zero => omega | succ _ => exact zPolyIsNormal_normalise _
-          have hdpos : 1 ≤ (cyclotomicPhi d).length := by
-            cases h' : cyclotomicPhi d with | nil => exact absurd h' hm'.2.1 | cons _ _ => simp
-          let top := ((cyclotomicPhi d).length - 1) * p
-          have htop : (zPolyInflate (cyclotomicPhi d) p).getD top 0 = 1 := by
-            rw [zPolyInflate_getD _ (by omega), Nat.mul_mod_left]
-            simp only [↓reduceIte]
-            rw [Nat.mul_div_cancel _ (by omega), ← zPolyLead_eq_getD hm'.1 hm'.2.1, hm'.2.2]
-          have hne : zPolyInflate (cyclotomicPhi d) p ≠ [] := fun h0 => by
-            rw [h0] at htop; simp at htop
-          have hge : top + 1 ≤ (zPolyInflate (cyclotomicPhi d) p).length :=
-            Classical.byContradiction fun hlt => by
-              rw [list_getD_eq_zero_of_le (by omega)] at htop
-              exact absurd htop (by decide)
-          have hle : (zPolyInflate (cyclotomicPhi d) p).length ≤ top + 1 :=
-            Classical.byContradiction fun hgt => by
-              have hl := zPolyIsNormal_last_ne_zero hnorm hne
-              rw [zPolyInflate_getD _ (by omega)] at hl
-              split at hl
-              · rename_i hmod
-                have hdiv_ge : (cyclotomicPhi d).length ≤
-                    ((zPolyInflate (cyclotomicPhi d) p).length - 1) / p := by
-                  have hdm := Nat.div_add_mod ((zPolyInflate (cyclotomicPhi d) p).length - 1) p
-                  rw [hmod, Nat.add_zero] at hdm
-                  have hqgt : (cyclotomicPhi d).length - 1 <
-                      ((zPolyInflate (cyclotomicPhi d) p).length - 1) / p :=
-                    Classical.byContradiction fun hqle => by
-                      have : p * (((zPolyInflate (cyclotomicPhi d) p).length - 1) / p) ≤
-                          p * ((cyclotomicPhi d).length - 1) :=
-                        Nat.mul_le_mul_left p (by omega)
-                      rw [hdm, Nat.mul_comm p] at this
-                      omega
-                  omega
-                exact hl (list_getD_eq_zero_of_le hdiv_ge)
-              · exact hl rfl
-          have hlen_eq : (zPolyInflate (cyclotomicPhi d) p).length = top + 1 := by omega
-          exact ⟨hnorm, hne, by rw [zPolyLead_eq_getD hnorm hne, hlen_eq]; simpa using htop⟩
-        exact hinf_m
+          m (m - 1)) :=
+        divisorProdAux_monic fun d hd1 _ _ =>
+          zPolyInflate_isMonic (cyclotomicPhi_props d hd1).1 hp1
       rw [← hmon.1]; exact hmon.2.1
     have hcan := zPolyMul_cancel_right hnz hmul_eq
-    have hnorm_r : zPolyIsNormal (zPolyInflate (cyclotomicPhi m) p) := by
-      cases p with | zero => omega | succ p' => cases p' with
-        | zero => omega | succ _ => exact zPolyIsNormal_normalise _
+    have hnorm_r := zPolyInflate_isNormal (cyclotomicPhi m) hp1
     unfold zPolyMul at hcan; rw [zPolyNormalise_idemp, ← hnorm_r] at hcan
     exact hcan
 
@@ -1975,17 +2022,16 @@ public theorem cyclotomicPhi_mul_prime_not_dvd {p k : Nat} (hp : 1 < p)
 public theorem cyclotomicPhi_mul_prime_dvd {p k : Nat} (hp : 1 < p)
     (hpr : ∀ a b : Nat, p ∣ a * b → p ∣ a ∨ p ∣ b) (hk : 1 ≤ k) (hdvd : p ∣ k) :
     cyclotomicPhi (p * k) = zPolyInflate (cyclotomicPhi k) p := by
+  have hp1 : 1 ≤ p := Nat.le_of_lt hp
+  have hp0 : 0 < p := Nat.lt_trans Nat.zero_lt_one hp
   induction k using Nat.strongRecOn with
   | ind m ih =>
     obtain ⟨m0, hm0⟩ := hdvd
-    have hm0pos : 1 ≤ m0 := by cases m0 with | zero => simp at hm0; omega | succ _ => omega
-    have hprod_inf : zPolyDivisorProd (fun d => zPolyInflate (cyclotomicPhi d) p) m =
-        zPolyXnMinusOne (p * m) := by
-      unfold zPolyDivisorProd
-      rw [zPolyDivisorProdAux_eq_filter, ← zPolyFilterProd_inflate _ _ _ (by omega),
-        ← zPolyDivisorProdAux_eq_filter]
-      change zPolyInflate (zPolyDivisorProd cyclotomicPhi m) p = _
-      rw [(cyclotomicPhi_props m hk).2.1, zPolyInflate_xnMinusOne hk (by omega), Nat.mul_comm]
+    have hm0pos : 1 ≤ m0 := by
+      cases m0 with
+      | zero => simp at hm0; rw [hm0] at hk; exact absurd hk (Nat.not_succ_le_zero 0)
+      | succ _ => exact Nat.succ_pos _
+    have hprod_inf := zPolyDivisorProd_inflate_phi hp1 hk
     -- Split `∏_{d | m} Φ_d(x^p)` into `d | m0` (giving `x^{p*m0} - 1 = x^m - 1 = ∏_{d|m} Φ_d`)
     -- and `d ∤ m0` (where `p | d`, matching `d' = p*d` dividing `p*m` with `d' ∤ m`)!
     have hsplit_lhs : zPolyDivisorProd (fun d => zPolyInflate (cyclotomicPhi d) p) m =
@@ -1996,24 +2042,11 @@ public theorem cyclotomicPhi_mul_prime_dvd {p k : Nat} (hp : 1 < p)
       rw [zPolyDivisorProdAux_eq_filter,
         zPolyFilterProd_split _ (fun d => decide (m % d = 0)) (fun d => decide (m0 % d = 0)) m]
       congr 1
-      rw [zPolyFilterProd_extend_zero _ _ (by rw [hm0]; exact Nat.le_mul_of_pos_left m0 (by omega))
-        (fun d hd1 _ => by
-          have : m0 % d ≠ 0 := by rw [Nat.mod_eq_of_lt hd1]; omega
-          simp [this])]
-      have hcon : zPolyFilterProd (fun d => zPolyInflate (cyclotomicPhi d) p)
-          (fun d => decide (m % d = 0) && decide (m0 % d = 0)) m0 =
-          zPolyFilterProd (fun d => zPolyInflate (cyclotomicPhi d) p)
-            (fun d => decide (m0 % d = 0)) m0 := by
-        apply zPolyFilterProd_congr _ (fun _ _ _ _ => rfl)
-        intro d _ _
-        by_cases h0 : m0 % d = 0
-        · have hm' : m % d = 0 := Nat.mod_eq_zero_of_dvd
-            (by rw [hm0]; exact Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h0) (Nat.dvd_mul_left m0 p))
-          simp [h0, hm']
-        · simp [h0]
-      rw [hcon, ← zPolyFilterProd_inflate _ _ _ (by omega), ← zPolyDivisorProdAux_eq_filter]
+      rw [zPolyFilterProd_dvd_inter _ hm0pos (hm0 ▸ Nat.dvd_mul_left m0 p)
+          (by rw [hm0]; exact Nat.le_mul_of_pos_left m0 hp0),
+        ← zPolyFilterProd_inflate _ _ _ hp1, ← zPolyDivisorProdAux_eq_filter]
       change zPolyInflate (zPolyDivisorProd cyclotomicPhi m0) p = _
-      rw [(cyclotomicPhi_props m0 hm0pos).2.1, zPolyInflate_xnMinusOne hm0pos (by omega),
+      rw [(cyclotomicPhi_props m0 hm0pos).2.1, zPolyInflate_xnMinusOne hm0pos hp1,
         Nat.mul_comm, ← hm0]
     have hsplit_rhs : zPolyDivisorProd cyclotomicPhi (p * m) =
         zPolyMul (zPolyXnMinusOne m)
@@ -2024,92 +2057,44 @@ public theorem cyclotomicPhi_mul_prime_dvd {p k : Nat} (hp : 1 < p)
         zPolyFilterProd_split cyclotomicPhi (fun d => decide (p * m % d = 0))
           (fun d => decide (m % d = 0)) (p * m)]
       congr 1
-      · rw [zPolyFilterProd_extend_zero _ _ (Nat.le_mul_of_pos_left m (by omega))
-          (fun d hd1 _ => by
-            have : m % d ≠ 0 := by rw [Nat.mod_eq_of_lt hd1]; omega
-            simp [this])]
-        have hcon : zPolyFilterProd cyclotomicPhi
-            (fun d => decide (p * m % d = 0) && decide (m % d = 0)) m =
-            zPolyFilterProd cyclotomicPhi (fun d => decide (m % d = 0)) m := by
-          apply zPolyFilterProd_congr _ (fun _ _ _ _ => rfl)
-          intro d _ _
-          by_cases h0 : m % d = 0
-          · have hpm' : p * m % d = 0 :=
-              Nat.mod_eq_zero_of_dvd
-                (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h0) (Nat.dvd_mul_left m p))
-            simp [h0, hpm']
-          · simp [h0]
-        rw [hcon, ← zPolyDivisorProdAux_eq_filter]
+      · rw [zPolyFilterProd_dvd_inter cyclotomicPhi hk (Nat.dvd_mul_left m p)
+            (Nat.le_mul_of_pos_left m hp0), ← zPolyDivisorProdAux_eq_filter]
         exact (cyclotomicPhi_props m hk).2.1
       · rw [zPolyFilterProd_mul_const_index cyclotomicPhi
-          (fun d => decide (m % d = 0) && !decide (m0 % d = 0)) (by omega)]
+          (fun d => decide (m % d = 0) && !decide (m0 % d = 0)) hp1]
         apply zPolyFilterProd_congr _ (fun _ _ _ _ => rfl)
-        intro d hd1 _
+        intro d _ _
         by_cases hpd : d % p = 0
         · obtain ⟨q, rfl⟩ := Nat.dvd_of_mod_eq_zero hpd
-          have hdiv : p * q / p = q := Nat.mul_div_right q (by omega)
-          have hiff1 : p * m % (p * q) = 0 ↔ m % q = 0 := by
-            constructor
-            · intro h0; obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
-              exact Nat.mod_eq_zero_of_dvd ⟨t, Nat.eq_of_mul_eq_mul_left (by omega : 0 < p)
-                (by rw [← Nat.mul_assoc]; exact ht)⟩
-            · intro h0; obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
-              exact Nat.mod_eq_zero_of_dvd ⟨t, by rw [ht, Nat.mul_assoc]⟩
-          have hiff2 : m % (p * q) = 0 ↔ m0 % q = 0 := by
-            rw [hm0]; constructor
-            · intro h0; obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
-              exact Nat.mod_eq_zero_of_dvd ⟨t, Nat.eq_of_mul_eq_mul_left (by omega : 0 < p)
-                (by rw [← Nat.mul_assoc]; exact ht)⟩
-            · intro h0; obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
-              exact Nat.mod_eq_zero_of_dvd ⟨t, by rw [ht, Nat.mul_assoc]⟩
+          have hdiv : p * q / p = q := Nat.mul_div_right q hp0
+          have hiff1 := nat_mul_mod_mul_zero_iff (m := m) (q := q) hp0
+          have hiff2 : m % (p * q) = 0 ↔ m0 % q = 0 := hm0 ▸ nat_mul_mod_mul_zero_iff hp0
           by_cases hmq : m % q = 0 <;> by_cases hm0q : m0 % q = 0 <;>
             simp [hpd, hdiv, hmq, hm0q, hiff1, hiff2]
         · have hne : ¬ (p * m % d = 0 ∧ m % d ≠ 0) := by
             rintro ⟨hpm0, hnm0⟩
-            have hd_pm : d ∣ p * m := Nat.dvd_of_mod_eq_zero hpm0
-            have hcop : Nat.gcd d p = 1 := by
-              by_cases h1 : Nat.gcd d p = 1
-              · exact h1
-              · exfalso
-                have hpos : 0 < Nat.gcd d p := Nat.gcd_pos_of_pos_right d (by omega)
-                obtain ⟨r, hr1, hrd, _⟩ := alg_exists_euclid_divisor (n := Nat.gcd d p) (by omega)
-                have hrp : r ∣ p := Nat.dvd_trans hrd (Nat.gcd_dvd_right d p)
-                have hpr_self : p ∣ r := by
-                  obtain ⟨s, hs⟩ := hrp
-                  rcases hpr r s (by rw [← hs]; exact Nat.dvd_refl p) with h | h
-                  · exact h
-                  · have hsp : s ∣ p := by rw [hs]; exact Nat.dvd_mul_left _ _
-                    have : s = p := Nat.dvd_antisymm hsp h
-                    rw [this] at hs
-                    have : r = 1 := Nat.eq_of_mul_eq_mul_right (by omega : 0 < p)
-                      (by simpa using hs.symm)
-                    omega
-                have hpeq : p = r := Nat.dvd_antisymm hpr_self hrp
-                exact hpd (Nat.mod_eq_zero_of_dvd (hpeq ▸ Nat.dvd_trans hrd (Nat.gcd_dvd_left d p)))
-            have h1 := Nat.gcd_mul_right d m p
-            rw [hcop, Nat.one_mul] at h1
-            exact hnm0 (Nat.mod_eq_zero_of_dvd (h1 ▸ Nat.dvd_gcd (Nat.dvd_mul_right d m) hd_pm))
+            exact hnm0 (Nat.mod_eq_zero_of_dvd (alg_dvd_of_dvd_prime_mul hp hpr
+              (Nat.dvd_of_mod_eq_zero hpm0) (fun h => hpd (Nat.mod_eq_zero_of_dvd h))))
           simp only [hpd, decide_false, Bool.false_and]
           by_cases hpm0 : p * m % d = 0
           · by_cases hm0' : m % d = 0
             · simp [hpm0, hm0']
             · exact absurd ⟨hpm0, hm0'⟩ hne
           · simp [hpm0]
-    have hEq := ((cyclotomicPhi_props (p * m) (Nat.mul_pos (by omega) hk)).2.1).trans hprod_inf.symm
+    have hEq := ((cyclotomicPhi_props (p * m) (Nat.mul_pos hp0 hk)).2.1).trans hprod_inf.symm
     rw [hsplit_rhs, hsplit_lhs] at hEq
     have hxm_ne : zPolyNormalise (zPolyXnMinusOne m) ≠ [] := by
       rw [← (zPolyIsMonic_xnMinusOne hk).1]; exact (zPolyIsMonic_xnMinusOne hk).2.1
     rw [zPolyMul_comm (zPolyXnMinusOne m), zPolyMul_comm (zPolyXnMinusOne m)] at hEq
     have hfilt_eq := zPolyMul_cancel_right hxm_ne hEq
     cases hm_c : m with
-    | zero => omega
+    | zero => rw [hm_c] at hk; exact absurd hk (Nat.not_succ_le_zero 0)
     | succ k' =>
       have hm0lt : m0 < k' + 1 := by
-        have : p * m0 = k' + 1 := by rw [← hm0, hm_c]
-        have : 2 * m0 ≤ p * m0 := Nat.mul_le_mul_right m0 (by omega)
-        omega
+        rw [← hm_c, hm0]
+        simpa [Nat.one_mul] using Nat.mul_lt_mul_of_pos_right hp hm0pos
       have hm0_not : m0 % (k' + 1) ≠ 0 := by
-        rw [Nat.mod_eq_of_lt hm0lt]; omega
+        rw [Nat.mod_eq_of_lt hm0lt]; exact Nat.ne_of_gt hm0pos
       simp only [hm_c, zPolyFilterProd, Nat.mod_self, decide_true, hm0_not, decide_false,
         Bool.not_false, Bool.and_true, ↓reduceIte] at hfilt_eq
       -- On proper divisors `d ≤ k'` with `d | m` and `d ∤ m0`, we have `p | d`, so IH applies!
@@ -2122,36 +2107,15 @@ public theorem cyclotomicPhi_mul_prime_dvd {p k : Nat} (hp : 1 < p)
         simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
           decide_eq_false_iff_not] at hcond
         have hd_m : d ∣ p * m0 := by rw [← hm0, hm_c]; exact Nat.dvd_of_mod_eq_zero hcond.1
-        have hpd : p ∣ d := Classical.byContradiction fun hnp => by
-          have hcop : Nat.gcd d p = 1 := by
-            by_cases h1 : Nat.gcd d p = 1
-            · exact h1
-            · exfalso
-              have hpos : 0 < Nat.gcd d p := Nat.gcd_pos_of_pos_right d (by omega)
-              obtain ⟨r, hr1, hrd, _⟩ := alg_exists_euclid_divisor (n := Nat.gcd d p) (by omega)
-              have hrp : r ∣ p := Nat.dvd_trans hrd (Nat.gcd_dvd_right d p)
-              have hpr_self : p ∣ r := by
-                obtain ⟨s, hs⟩ := hrp
-                rcases hpr r s (by rw [← hs]; exact Nat.dvd_refl p) with h | h
-                · exact h
-                · have hsp : s ∣ p := by rw [hs]; exact Nat.dvd_mul_left _ _
-                  have : s = p := Nat.dvd_antisymm hsp h
-                  rw [this] at hs
-                  have : r = 1 := Nat.eq_of_mul_eq_mul_right (by omega : 0 < p)
-                    (by simpa using hs.symm)
-                  omega
-              exact hnp (Nat.dvd_antisymm hpr_self hrp ▸ Nat.dvd_trans hrd (Nat.gcd_dvd_left d p))
-          have h1 := Nat.gcd_mul_right d m0 p
-          rw [hcop, Nat.one_mul] at h1
-          exact hcond.2 (Nat.mod_eq_zero_of_dvd (h1 ▸ Nat.dvd_gcd (Nat.dvd_mul_right d m0) hd_m))
-        rw [ih d (by omega) hd1 hpd]
+        have hpd : p ∣ d := Classical.byContradiction fun hnp =>
+          hcond.2 (Nat.mod_eq_zero_of_dvd (alg_dvd_of_dvd_prime_mul hp hpr hd_m hnp))
+        rw [ih d (hm_c ▸ Nat.lt_succ_of_le hdk) hd1 hpd]
       rw [hproper_eq] at hfilt_eq
       unfold zPolyMul at hfilt_eq; rw [zPolyNormalise_idemp, zPolyNormalise_idemp] at hfilt_eq
       change zPolyMul (cyclotomicPhi (p * (k' + 1))) _ =
         zPolyMul (zPolyInflate (cyclotomicPhi (k' + 1)) p) _ at hfilt_eq
       have hrest_ne : zPolyNormalise (zPolyFilterProd (fun d => zPolyInflate (cyclotomicPhi d) p)
           (fun d => decide ((k' + 1) % d = 0) && !decide (m0 % d = 0)) k') ≠ [] := by
-        -- product of monic polynomials is monic hence nonzero
         suffices ∀ r, zPolyIsMonic (zPolyFilterProd (fun d => zPolyInflate (cyclotomicPhi d) p)
             (fun d => decide ((k' + 1) % d = 0) && !decide (m0 % d = 0)) r) by
           rw [← (this k').1]; exact (this k').2.1
@@ -2160,60 +2124,13 @@ public theorem cyclotomicPhi_mul_prime_dvd {p k : Nat} (hp : 1 < p)
         | succ t iht =>
           simp only [zPolyFilterProd]
           split
-          · apply zPolyIsMonic_mul _ iht
-            have hm' := (cyclotomicPhi_props (t + 1) (by omega)).1
-            have hnorm : zPolyIsNormal (zPolyInflate (cyclotomicPhi (t + 1)) p) := by
-              cases p with | zero => omega | succ p' => cases p' with
-                | zero => omega | succ _ => exact zPolyIsNormal_normalise _
-            have hdpos : 1 ≤ (cyclotomicPhi (t + 1)).length := by
-              cases h' : cyclotomicPhi (t + 1) with
-              | nil => exact absurd h' hm'.2.1
-              | cons _ _ => simp
-            let top := ((cyclotomicPhi (t + 1)).length - 1) * p
-            have htop : (zPolyInflate (cyclotomicPhi (t + 1)) p).getD top 0 = 1 := by
-              rw [zPolyInflate_getD _ (by omega), Nat.mul_mod_left]
-              simp only [↓reduceIte]
-              rw [Nat.mul_div_cancel _ (by omega : 0 < p),
-                ← zPolyLead_eq_getD hm'.1 hm'.2.1, hm'.2.2]
-            have hne : zPolyInflate (cyclotomicPhi (t + 1)) p ≠ [] := fun h0 => by
-              rw [h0] at htop; simp at htop
-            have hge : top + 1 ≤ (zPolyInflate (cyclotomicPhi (t + 1)) p).length :=
-              Classical.byContradiction fun hlt => by
-                rw [list_getD_eq_zero_of_le (by omega)] at htop
-                exact absurd htop (by decide)
-            have hle : (zPolyInflate (cyclotomicPhi (t + 1)) p).length ≤ top + 1 :=
-              Classical.byContradiction fun hgt => by
-                have hl := zPolyIsNormal_last_ne_zero hnorm hne
-                rw [zPolyInflate_getD _ (by omega)] at hl
-                split at hl
-                · rename_i hmod
-                  have hdiv_ge : (cyclotomicPhi (t + 1)).length ≤
-                      ((zPolyInflate (cyclotomicPhi (t + 1)) p).length - 1) / p := by
-                    have hdm :=
-                      Nat.div_add_mod ((zPolyInflate (cyclotomicPhi (t + 1)) p).length - 1) p
-                    rw [hmod, Nat.add_zero] at hdm
-                    have hqgt : (cyclotomicPhi (t + 1)).length - 1 <
-                        ((zPolyInflate (cyclotomicPhi (t + 1)) p).length - 1) / p :=
-                      Classical.byContradiction fun hqle => by
-                        have : p * (((zPolyInflate (cyclotomicPhi (t + 1)) p).length - 1) / p) ≤
-                            p * ((cyclotomicPhi (t + 1)).length - 1) :=
-                          Nat.mul_le_mul_left p (by omega)
-                        rw [hdm, Nat.mul_comm p] at this
-                        omega
-                    omega
-                  exact hl (list_getD_eq_zero_of_le hdiv_ge)
-                · exact hl rfl
-            exact ⟨hnorm, hne, by
-              rw [zPolyLead_eq_getD hnorm hne,
-                show (zPolyInflate (cyclotomicPhi (t + 1)) p).length =
-                top + 1 by omega]; simpa using htop⟩
+          · exact zPolyIsMonic_mul
+              (zPolyInflate_isMonic (cyclotomicPhi_props (t + 1) (Nat.succ_pos t)).1 hp1) iht
           · exact iht
       have hcan := zPolyMul_cancel_right hrest_ne hfilt_eq
       have hnorm_l : zPolyIsNormal (cyclotomicPhi (p * (k' + 1))) :=
-        (cyclotomicPhi_props (p * (k' + 1)) (Nat.mul_pos (by omega) (by omega))).1.1
-      have hnorm_r : zPolyIsNormal (zPolyInflate (cyclotomicPhi (k' + 1)) p) := by
-        cases p with | zero => omega | succ p' => cases p' with
-          | zero => omega | succ _ => exact zPolyIsNormal_normalise _
+        (cyclotomicPhi_props (p * (k' + 1)) (Nat.mul_pos hp0 (Nat.succ_pos k'))).1.1
+      have hnorm_r := zPolyInflate_isNormal (cyclotomicPhi (k' + 1)) hp1
       rw [← hnorm_l, ← hnorm_r] at hcan; exact hcan
 
 public theorem zPolyInflate_comp (p : FmpzPoly) {a b : Nat} (ha : 1 ≤ a) (hb : 1 ≤ b) :
@@ -2222,27 +2139,15 @@ public theorem zPolyInflate_comp (p : FmpzPoly) {a b : Nat} (ha : 1 ≤ a) (hb :
     (b := zPolyInflate p (a * b)) fun z => by
       rw [evalZPolyComplex_inflate _ hb, evalZPolyComplex_inflate _ ha,
         evalZPolyComplex_inflate _ (Nat.mul_pos ha hb)]
-      have hpow : (z ^ b) ^ a = z ^ (a * b) := by
-        have hadd : ∀ u v : Nat, z ^ (u + v) = z ^ u * z ^ v := by
-          intro u v; induction u with
-          | zero => rw [Nat.zero_add]; change z ^ v = 1 * z ^ v; grind
-          | succ s ihs =>
-            rw [Nat.succ_add]; change z * z ^ (s + v) = (z * z ^ s) * z ^ v; rw [ihs]; grind
-        have hgo : ∀ k : Nat, (z ^ b) ^ k = z ^ (k * b) := by
-          intro k; induction k with
-          | zero => simp; rfl
-          | succ t iht =>
-            rw [show (t + 1) * b = b + t * b by rw [Nat.add_mul, Nat.one_mul, Nat.add_comm],
-              hadd]
-            change z ^ b * (z ^ b) ^ t = _; rw [iht]
-        exact hgo a
-      rw [hpow]
-  have hn1 : zPolyIsNormal (zPolyInflate (zPolyInflate p a) b) := by
-    cases b with | zero => omega | succ b' => cases b' with
-      | zero => exact zPolyIsNormal_normalise _ | succ _ => exact zPolyIsNormal_normalise _
-  have hn2 : zPolyIsNormal (zPolyInflate p (a * b)) := by
-    cases h : a * b with | zero => have := Nat.mul_pos ha hb; omega | succ c' => cases c' with
-      | zero => exact zPolyIsNormal_normalise _ | succ _ => exact zPolyIsNormal_normalise _
+      have hgo : ∀ k : Nat, (z ^ b) ^ k = z ^ (k * b) := by
+        intro k; induction k with
+        | zero => rw [Nat.zero_mul]; rfl
+        | succ t iht =>
+          rw [cc_pow_add (z ^ b) t 1, iht, Nat.succ_mul, cc_pow_add]
+          congr 1; exact CComplex.cMul_one _
+      rw [hgo a]
+  have hn1 := zPolyInflate_isNormal (zPolyInflate p a) hb
+  have hn2 := zPolyInflate_isNormal p (Nat.mul_pos ha hb)
   rw [← hn1, ← hn2] at h1; exact h1
 
 /-- For `1 ≤ rad`, `1 ≤ mult`, if every prime divisor of `mult` divides `rad`, then
@@ -2255,20 +2160,23 @@ public theorem cyclotomicPhi_mul_rad {rad mult : Nat} (hrad : 1 ≤ rad) (hmult 
     by_cases hm1 : m = 1
     · subst hm1; rw [Nat.mul_one]
       unfold zPolyInflate; exact (cyclotomicPhi_props rad hrad).1.1
-    · obtain ⟨p, hp1, hpm, hpr⟩ := alg_exists_euclid_divisor (n := m) (by omega)
+    · obtain ⟨p, hp1, hpm, hpr⟩ :=
+        alg_exists_euclid_divisor (n := m) (Nat.lt_of_le_of_ne hmult (Ne.symm hm1))
       obtain ⟨m', rfl⟩ := hpm
-      have hm'pos : 1 ≤ m' := by cases m' with | zero => simp at hmult | succ _ => omega
+      have hm'pos : 1 ≤ m' := by
+        cases m' with
+        | zero => simp at hmult
+        | succ _ => exact Nat.succ_pos _
       have hprad : p ∣ rad := hsupp p hp1 hpr (Nat.dvd_mul_right p m')
       have hpm'_rad : p ∣ rad * m' := Nat.dvd_trans hprad (Nat.dvd_mul_right rad m')
       have hlt : m' < p * m' := by
-        have h1 : 1 * m' < p * m' := Nat.mul_lt_mul_of_pos_right hp1 hm'pos
-        omega
+        simpa [Nat.one_mul] using Nat.mul_lt_mul_of_pos_right hp1 hm'pos
       have heq : rad * (p * m') = p * (rad * m') := by
         rw [← Nat.mul_assoc, Nat.mul_comm rad p, Nat.mul_assoc]
       rw [heq, cyclotomicPhi_mul_prime_dvd hp1 hpr (Nat.mul_pos hrad hm'pos) hpm'_rad,
         ih m' hlt hm'pos (fun q hq1 hqpr hqm' =>
           hsupp q hq1 hqpr (Nat.dvd_trans hqm' (Nat.dvd_mul_left m' p))),
-        zPolyInflate_comp _ hm'pos (by omega), Nat.mul_comm m' p]
+        zPolyInflate_comp _ hm'pos (Nat.le_of_lt hp1), Nat.mul_comm m' p]
 
 public theorem cyclotomicPhi_length_le {n : Nat} (hn : 1 ≤ n) :
     (cyclotomicPhi n).length ≤ n + 1 := by
@@ -2285,10 +2193,13 @@ public theorem cyclotomicPhi_length_le {n : Nat} (hn : 1 ≤ n) :
   have hml := zPolyMul_lead_length (zPolyIsNormal_normalise q) hphi.1 hqne hphi.2.1
   rw [← hq] at hml
   have hxn_len : (zPolyXnMinusOne n).length = n + 1 := by
-    cases n with | zero => omega | succ k => simp [zPolyXnMinusOne]
-  have hqpos : 1 ≤ (zPolyNormalise q).length := by
-    cases h' : zPolyNormalise q with | nil => exact absurd h' hqne | cons _ _ => simp
-  omega
+    cases n with
+    | zero => exact absurd hn (Nat.not_succ_le_zero 0)
+    | succ k => simp [zPolyXnMinusOne]
+  have hqpos : 1 ≤ (zPolyNormalise q).length := list_len_pos hqne
+  have hle : (cyclotomicPhi n).length ≤ (zPolyNormalise q).length + (cyclotomicPhi n).length - 1 :=
+    Nat.le_sub_of_add_le (Nat.add_comm _ 1 ▸ Nat.add_le_add_right hqpos _)
+  rwa [← hml.1, hxn_len] at hle
 
 /-! ## `#assert_std3` Verification Guards -/
 

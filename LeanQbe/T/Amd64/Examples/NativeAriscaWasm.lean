@@ -6,32 +6,24 @@ module
 
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Native.AriscaWasmShipped
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Amd64.BitblastAriscaNativeCert
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Chunks
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Lit
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check0
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check1
+import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+import LeanQbe.T.Native.RealizeCommonElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbe.T.Native.RealizeCommonElab
 meta import LeanQbe.T.Amd64.BitblastAriscaNativeCert
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Chunks
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Lit
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check0
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check1
 
 /-!
 # Closed x86-64 Realization of `shippedAriscaWasmUnit` (`NativeAriscaWasm`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
 - `shippedAriscaImg`: kernel-validated `Nat`-literal image of `shippedAriscaX64Code`
-  (`425` functions: `310` C++20 Wasm guest + `115` host, `151` sharded slices).
+  (`425` functions: `310` C++20 Wasm guest + `115` host, single-file chunk-local sharded checks).
 - `shippedAriscaRealX64 : Realization byteSem shippedAriscaWasmUnit`: closed host-free
   realization for `["bv_solve_bytes_arisca_native"]`, checked for `abiClean` and
   `noBareRelLabelProg`.
@@ -43,192 +35,552 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 
-open LeanQbe.T LeanQbe.T.Native
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm
 open LeanQbe.T.Examples.Native.AriscaWasm
 open LeanQbe.T.Examples.Native.AriscaWasmShipped
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
 open LeanQbe.T.Amd64.BitblastAriscaNativeCert
+open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
 
-private theorem allCerts_eq :
-    GuestAll.allCerts = certsG0 ++ certsG1 ++ certsG2 ++ certsG3 := by
-  simp only [GuestAll.allCerts, certsG0, certsG1, certsG2, certsG3, List.append_assoc]
+section LocalImgCheck
 
-public theorem shippedAriscaCode_eq_flatten :
-    shippedAriscaX64Code =
-      [ ds0, ds1, ds2, ds3, ds4, ds5, ds6, ds7, ds8, ds9, ds10, ds11, ds12, ds13, ds14, ds15, ds16
-      , ds17, ds18, ds19, ds20, ds21, ds22, ds23, ds24, ds25, ds26, ds27, ds28, ds29, ds30, ds31
-      , ds32, ds33, ds34, ds35, ds36, ds37, ds38, ds39, ds40, ds41, ds42, ds43, ds44, ds45, ds46
-      , ds47, ds48, ds49, ds50, ds51, ds52, ds53, ds54, ds55, ds56, ds57, ds58, ds59, ds60, ds61
-      , ds62, ds63, ds64, ds65, ds66, ds67, ds68, ds69, ds70, ds71, ds72, ds73, ds74, ds75, ds76
-      , ds77, ds78, ds79, ds80, ds81, ds82, ds83, ds84, ds85, ds86, ds87, ds88, ds89, ds90, ds91
-      , ds92, ds93, ds94, ds95, ds96, ds97, ds98, ds99, ds100, ds101, ds102, ds103, ds104, ds105
-      , ds106, ds107, ds108, ds109, ds110, ds111, ds112, ds113, ds114, ds115, ds116, ds117, ds118
-      , ds119, ds120, ds121, ds122, ds123, ds124, ds125, ds126, ds127, ds128, ds129, ds130, ds131
-      , ds132, ds133, ds134, ds135, ds136, ds137, ds138, ds139, ds140, ds141, ds142, ds143, ds144
-      , ds145, ds146, ds147, ds148, ds149, ds150 ].flatten := by
-  change (GuestAll.allCerts.map GuestO0Core.GuestFnCert.code).flatten ++
-      (chunksCode (SegChunks.allChunks [CertH0.segPre]) ++
-        (CertH0Mp.f_mp.code ++
-          chunksCode (SegChunks.allChunks [CertH0.segPost, CertH1.seg, CertH2.seg,
-            CertH3.seg]))) = _
-  rw [allCerts_eq, List.map_append, List.map_append, List.map_append,
-    List.flatten_append, List.flatten_append, List.flatten_append,
-    codeG0_eq_flatten, codeG1_eq_flatten, codeG2_eq_flatten, codeG3_eq_flatten,
-    hostCode_eq_flatten]
-  rw [← List.flatten_append, ← List.flatten_append, ← List.flatten_append,
-    ← List.flatten_append]
+open LeanQbe.T.Amd64.AsmV2.ImageCheck
+
+/-! ## Chunk-Local `DirChunkOk` Validator (keeps >1 MiB `Nat`-literal RSS `< 2 GiB`) -/
+
+private def checkDirsLocal (rc : RelaxChoices) (t : LabelTree)
+    (nLabels chunk pcBase : Nat) :
+    List _root_.Directive → List Nat → Nat → Nat → Nat → List (String × Nat) →
+    Option (Nat × Nat × Nat × List (String × Nat))
+  | [], _, pc, brIdx, li, acc => some (pc, brIdx, li, acc)
+  | .label l :: rest, hints, pc, brIdx, li, acc =>
+    match t.get? li with
+    | some e =>
+      if e.off = pc ∧ e.rank ≤ nLabels ∧ (t.get? e.rank).map (·.sorted) = some li then
+        checkDirsLocal rc t nLabels chunk pcBase rest hints pc brIdx (li + 1) ((l, li) :: acc)
+      else none
+    | none => none
+  | .byteArray a :: rest, hints, pc, brIdx, li, acc =>
+    if sliceOk chunk (pc - pcBase) a.data.toList then
+      checkDirsLocal rc t nLabels chunk pcBase rest hints (pc + a.data.toList.length) brIdx li acc
+    else none
+  | .word w e :: rest, hints, pc, brIdx, li, acc =>
+    match evalWordBytesX64 w e with
+    | some bs =>
+      if sliceOk chunk (pc - pcBase) bs then
+        checkDirsLocal rc t nLabels chunk pcBase rest hints (pc + bs.length) brIdx li acc
+      else none
+    | none => none
+  | .instr _ :: _, [], _, _, _, _ => none
+  | .instr ins :: rest, h :: hints, pc, brIdx, li, acc =>
+    match instrTarget ins with
+    | some sym =>
+      match (if h ≤ nLabels then t.get? h else none) with
+      | some e =>
+        match encodeDirectiveAt rc (fun _ => some e.off) pc brIdx (.instr ins) with
+        | .ok (bs, brIdx') =>
+          if sliceOk chunk (pc - pcBase) bs then
+            checkDirsLocal rc t nLabels chunk pcBase rest hints
+              (pc + bs.length) brIdx' li ((sym, h) :: acc)
+          else none
+        | .error _ => none
+      | none => none
+    | none =>
+      match encodeDirectiveAt rc (hintLookup t nLabels h) pc brIdx (.instr ins) with
+      | .ok (bs, brIdx') =>
+        if sliceOk chunk (pc - pcBase) bs then
+          checkDirsLocal rc t nLabels chunk pcBase rest hints (pc + bs.length) brIdx' li acc
+        else none
+      | .error _ => none
+
+private theorem mod_mul_div_eq (q b m : Nat) (hb : 0 < b) :
+    (q % (b * m)) / b = (q / b) % m := by
+  by_cases hm : m = 0
+  · subst hm; simp
+  · have hbm : 0 < b * m := Nat.mul_pos hb (Nat.pos_of_ne_zero hm)
+    have hlt : (q % (b * m)) / b < m :=
+      (Nat.div_lt_iff_lt_mul hb).mpr (by rw [Nat.mul_comm m b]; exact Nat.mod_lt q hbm)
+    have hq : q = b * (m * (q / (b * m))) + q % (b * m) := by
+      have h := (Nat.div_add_mod q (b * m)).symm
+      rw [Nat.mul_assoc] at h
+      exact h
+    have hdiv : q / b = m * (q / (b * m)) + (q % (b * m)) / b := by
+      have h1 := congrArg (· / b) hq
+      rw [Nat.mul_add_div hb] at h1
+      exact h1
+    rw [hdiv, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
+
+private theorem natSlice_natSlice (n pcBase pcEnd pc len : Nat)
+    (h1 : pcBase ≤ pc) (h2 : pc + len ≤ pcEnd) :
+    natSlice (natSlice n pcBase (pcEnd - pcBase)) (pc - pcBase) len = natSlice n pc len := by
+  simp only [natSlice, Nat.shiftRight_eq_div_pow]
+  have hab : 8 * pcBase + 8 * (pc - pcBase) = 8 * pc := by
+    rw [← Nat.mul_add, Nat.add_sub_of_le h1]
+  have hsub : (pc - pcBase) + len ≤ pcEnd - pcBase := by
+    rw [← Nat.sub_add_comm h1]
+    exact Nat.sub_le_sub_right h2 pcBase
+  have hmul : 8 * (pc - pcBase) + 8 * len ≤ 8 * (pcEnd - pcBase) := by
+    rw [← Nat.mul_add]
+    exact Nat.mul_le_mul_left 8 hsub
+  have hd : 8 * (pcEnd - pcBase) =
+      8 * (pc - pcBase) + (8 * len + (8 * (pcEnd - pcBase) - (8 * (pc - pcBase) + 8 * len))) := by
+    rw [← Nat.add_assoc, Nat.add_sub_of_le hmul]
+  have hpowd : 2 ^ (8 * (pcEnd - pcBase)) =
+      2 ^ (8 * (pc - pcBase)) *
+        (2 ^ (8 * len) * 2 ^ (8 * (pcEnd - pcBase) - (8 * (pc - pcBase) + 8 * len))) := by
+    rw [congrArg (2 ^ ·) hd, Nat.pow_add, Nat.pow_add]
+  have hbpos : 0 < 2 ^ (8 * (pc - pcBase)) := Nat.pow_pos (by decide)
+  rw [hpowd, mod_mul_div_eq _ _ _ hbpos, Nat.mod_mul_right_mod,
+    Nat.div_div_eq_div_mul, ← Nat.pow_add, hab]
+
+private theorem sliceOk_local_eq {n chunk pcBase pcEnd pc : Nat} {bs : List UInt8}
+    (h1 : pcBase ≤ pc) (h2 : pc + bs.length ≤ pcEnd)
+    (hchunk : natSlice n pcBase (pcEnd - pcBase) = chunk) :
+    sliceOk chunk (pc - pcBase) bs = sliceOk n pc bs := by
+  simp only [sliceOk, ← hchunk, natSlice_natSlice n pcBase pcEnd pc bs.length h1 h2]
+
+private theorem checkDirsLocal_pc_le {rc t nLabels chunk pcBase}
+    {ds : List _root_.Directive} {hints : List Nat}
+    {pc brIdx li : Nat} {acc : List (String × Nat)}
+    {pcEnd brEnd liEnd : Nat} {accEnd : List (String × Nat)}
+    (h : checkDirsLocal rc t nLabels chunk pcBase ds hints pc brIdx li acc =
+      some (pcEnd, brEnd, liEnd, accEnd)) : pc ≤ pcEnd := by
+  induction ds generalizing hints pc brIdx li acc with
+  | nil =>
+    simp only [checkDirsLocal, Option.some.injEq, Prod.mk.injEq] at h
+    exact h.1 ▸ Nat.le_refl _
+  | cons d rest ih =>
+    cases d with
+    | label l =>
+      simp only [checkDirsLocal] at h
+      cases ht : t.get? li with
+      | none => rw [ht] at h; cases h
+      | some e =>
+        rw [ht] at h; dsimp only at h
+        split at h
+        · exact ih h
+        · cases h
+    | byteArray a =>
+      simp only [checkDirsLocal] at h
+      split at h
+      · exact Nat.le_trans (Nat.le_add_right _ _) (ih h)
+      · cases h
+    | word w e =>
+      simp only [checkDirsLocal] at h
+      cases hw : evalWordBytesX64 w e with
+      | none => rw [hw] at h; cases h
+      | some bs =>
+        rw [hw] at h; dsimp only at h
+        split at h
+        · exact Nat.le_trans (Nat.le_add_right _ _) (ih h)
+        · cases h
+    | instr ins =>
+      cases hints with
+      | nil => simp only [checkDirsLocal] at h; cases h
+      | cons hd tl =>
+        simp only [checkDirsLocal] at h
+        cases hit : instrTarget ins with
+        | some sym =>
+          rw [hit] at h; dsimp only at h
+          cases hg : (if hd ≤ nLabels then t.get? hd else none) with
+          | none => rw [hg] at h; cases h
+          | some e =>
+            rw [hg] at h; dsimp only at h
+            cases henc : encodeDirectiveAt rc (fun _ => some e.off) pc brIdx (.instr ins) with
+            | error _ => rw [henc] at h; cases h
+            | ok p =>
+              rw [henc] at h; dsimp only at h
+              split at h
+              · exact Nat.le_trans (Nat.le_add_right _ _) (ih h)
+              · cases h
+        | none =>
+          rw [hit] at h; dsimp only at h
+          cases henc : encodeDirectiveAt rc (hintLookup t nLabels hd) pc brIdx (.instr ins) with
+          | error _ => rw [henc] at h; cases h
+          | ok p =>
+            rw [henc] at h; dsimp only at h
+            split at h
+            · exact Nat.le_trans (Nat.le_add_right _ _) (ih h)
+            · cases h
+
+private theorem checkDirs_eq_of_local {rc t nLabels n chunk pcBase}
+    {ds : List _root_.Directive} {hints : List Nat}
+    {pc brIdx li : Nat} {acc : List (String × Nat)}
+    {pcEnd brEnd liEnd : Nat} {accEnd : List (String × Nat)}
+    (hge : pcBase ≤ pc)
+    (hchunk : natSlice n pcBase (pcEnd - pcBase) = chunk)
+    (hloc : checkDirsLocal rc t nLabels chunk pcBase ds hints pc brIdx li acc =
+      some (pcEnd, brEnd, liEnd, accEnd)) :
+    checkDirs rc t nLabels n ds hints pc brIdx li acc =
+      some (pcEnd, brEnd, liEnd, accEnd) := by
+  induction ds generalizing hints pc brIdx li acc with
+  | nil => simpa [checkDirs, checkDirsLocal] using hloc
+  | cons d rest ih =>
+    cases d with
+    | label l =>
+      simp only [checkDirsLocal] at hloc
+      simp only [checkDirs]
+      cases ht : t.get? li with
+      | none => rw [ht] at hloc; cases hloc
+      | some e =>
+        rw [ht] at hloc; dsimp only at hloc ⊢
+        split at hloc
+        · rename_i hc; simp only [hc]; exact ih hge hloc
+        · cases hloc
+    | byteArray a =>
+      simp only [checkDirsLocal] at hloc
+      simp only [checkDirs]
+      split at hloc
+      · rename_i hsl
+        have hle := checkDirsLocal_pc_le hloc
+        have hsl' : sliceOk n pc a.data.toList = true := by
+          rw [← sliceOk_local_eq hge hle hchunk]; exact hsl
+        rw [hsl']; exact ih (Nat.le_trans hge (Nat.le_add_right _ _)) hloc
+      · cases hloc
+    | word w e =>
+      simp only [checkDirsLocal] at hloc
+      simp only [checkDirs]
+      cases hw : evalWordBytesX64 w e with
+      | none => rw [hw] at hloc; cases hloc
+      | some bs =>
+        rw [hw] at hloc; dsimp only at hloc ⊢
+        split at hloc
+        · rename_i hsl
+          have hle := checkDirsLocal_pc_le hloc
+          have hsl' : sliceOk n pc bs = true := by
+            rw [← sliceOk_local_eq hge hle hchunk]; exact hsl
+          rw [hsl']; exact ih (Nat.le_trans hge (Nat.le_add_right _ _)) hloc
+        · cases hloc
+    | instr ins =>
+      cases hints with
+      | nil => simp only [checkDirsLocal] at hloc; cases hloc
+      | cons hd tl =>
+        simp only [checkDirsLocal] at hloc
+        simp only [checkDirs]
+        cases hit : instrTarget ins with
+        | some sym =>
+          rw [hit] at hloc; dsimp only at hloc ⊢
+          cases hg : (if hd ≤ nLabels then t.get? hd else none) with
+          | none => rw [hg] at hloc; cases hloc
+          | some e =>
+            rw [hg] at hloc; dsimp only at hloc ⊢
+            cases henc : encodeDirectiveAt rc (fun _ => some e.off) pc brIdx (.instr ins) with
+            | error _ => rw [henc] at hloc; cases hloc
+            | ok p =>
+              rw [henc] at hloc; dsimp only at hloc ⊢
+              split at hloc
+              · rename_i hsl
+                have hle := checkDirsLocal_pc_le hloc
+                have hsl' : sliceOk n pc p.1 = true := by
+                  rw [← sliceOk_local_eq hge hle hchunk]; exact hsl
+                rw [hsl']; exact ih (Nat.le_trans hge (Nat.le_add_right _ _)) hloc
+              · cases hloc
+        | none =>
+          rw [hit] at hloc; dsimp only at hloc ⊢
+          cases henc : encodeDirectiveAt rc (hintLookup t nLabels hd) pc brIdx (.instr ins) with
+          | error _ => rw [henc] at hloc; cases hloc
+          | ok p =>
+            rw [henc] at hloc; dsimp only at hloc ⊢
+            split at hloc
+            · rename_i hsl
+              have hle := checkDirsLocal_pc_le hloc
+              have hsl' : sliceOk n pc p.1 = true := by
+                rw [← sliceOk_local_eq hge hle hchunk]; exact hsl
+              rw [hsl']; exact ih (Nat.le_trans hge (Nat.le_add_right _ _)) hloc
+            · cases hloc
+
+private theorem dirChunkOk_of_local {rc t nLabels n chunk ds hints pc0 pc1 br0 br1 li0 li1 syms}
+    (hchunk : natSlice n pc0 (pc1 - pc0) = chunk)
+    (hlen : hints.length = instrCount ds)
+    (hloc : checkDirsLocal rc t nLabels chunk pc0 ds hints pc0 br0 li0 [] =
+      some (pc1, br1, li1, ImageWitness.expectedOf t syms)) :
+    DirChunkOk rc t nLabels n ds hints pc0 pc1 br0 br1 li0 li1 syms :=
+  ⟨hlen, checkDirs_eq_of_local (Nat.le_refl pc0) hchunk hloc⟩
+
+/-! ## Structural Flattening Helpers for Guest + Host Composition -/
+
+private theorem guestCodes_eq_of_certs_eq {cs₁ cs₂ : List GuestFnCert} {p : _root_.Program}
+    (hcs : cs₁ = cs₂) (hp : (cs₂.map GuestFnCert.code).flatten = p) :
+    (cs₁.map GuestFnCert.code).flatten = p :=
+  hcs ▸ hp
+
+private theorem guestCodes_nil_eq_flatten :
+    (([] : List GuestFnCert).map GuestFnCert.code).flatten =
+      ([] : List _root_.Program).flatten :=
   rfl
 
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_chain_image shippedAriscaImg := shippedAriscaX64Code
-  from
-    [ ds0, ds1, ds2, ds3, ds4, ds5, ds6, ds7, ds8, ds9, ds10, ds11, ds12, ds13, ds14, ds15, ds16
-    , ds17, ds18, ds19, ds20, ds21, ds22, ds23, ds24, ds25, ds26, ds27, ds28, ds29, ds30, ds31
-    , ds32, ds33, ds34, ds35, ds36, ds37, ds38, ds39, ds40, ds41, ds42, ds43, ds44, ds45, ds46
-    , ds47, ds48, ds49, ds50, ds51, ds52, ds53, ds54, ds55, ds56, ds57, ds58, ds59, ds60, ds61
-    , ds62, ds63, ds64, ds65, ds66, ds67, ds68, ds69, ds70, ds71, ds72, ds73, ds74, ds75, ds76
-    , ds77, ds78, ds79, ds80, ds81, ds82, ds83, ds84, ds85, ds86, ds87, ds88, ds89, ds90, ds91
-    , ds92, ds93, ds94, ds95, ds96, ds97, ds98, ds99, ds100, ds101, ds102, ds103, ds104, ds105
-    , ds106, ds107, ds108, ds109, ds110, ds111, ds112, ds113, ds114, ds115, ds116, ds117, ds118
-    , ds119, ds120, ds121, ds122, ds123, ds124, ds125, ds126, ds127, ds128, ds129, ds130, ds131
-    , ds132, ds133, ds134, ds135, ds136, ds137, ds138, ds139, ds140, ds141, ds142, ds143, ds144
-    , ds145, ds146, ds147, ds148, ds149, ds150 ]
-  with
-    [ chk0, chk1, chk2, chk3, chk4, chk5, chk6, chk7, chk8, chk9, chk10, chk11, chk12, chk13
-    , chk14, chk15, chk16, chk17, chk18, chk19, chk20, chk21, chk22, chk23, chk24, chk25, chk26
-    , chk27, chk28, chk29, chk30, chk31, chk32, chk33, chk34, chk35, chk36, chk37, chk38, chk39
-    , chk40, chk41, chk42, chk43, chk44, chk45, chk46, chk47, chk48, chk49, chk50, chk51, chk52
-    , chk53, chk54, chk55, chk56, chk57, chk58, chk59, chk60, chk61, chk62, chk63, chk64, chk65
-    , chk66, chk67, chk68, chk69, chk70, chk71, chk72, chk73, chk74, chk75, chk76, chk77, chk78
-    , chk79, chk80, chk81, chk82, chk83, chk84, chk85, chk86, chk87, chk88, chk89, chk90, chk91
-    , chk92, chk93, chk94, chk95, chk96, chk97, chk98, chk99, chk100, chk101, chk102, chk103
-    , chk104, chk105, chk106, chk107, chk108, chk109, chk110, chk111, chk112, chk113, chk114
-    , chk115, chk116, chk117, chk118, chk119, chk120, chk121, chk122, chk123, chk124, chk125
-    , chk126, chk127, chk128, chk129, chk130, chk131, chk132, chk133, chk134, chk135, chk136
-    , chk137, chk138, chk139, chk140, chk141, chk142, chk143, chk144, chk145, chk146, chk147
-    , chk148, chk149, chk150 ]
-  using shippedAriscaMeta
-  (sorted := shippedAriscaMetaSorted)
-  proof shippedAriscaCode_eq_flatten
+private theorem guestCodes_append_cons_flatten {g rest : List GuestFnCert}
+    {ds : _root_.Program} {tail : List _root_.Program}
+    (hg : (g.map GuestFnCert.code).flatten = ds)
+    (hrest : (rest.map GuestFnCert.code).flatten = tail.flatten) :
+    ((g ++ rest).map GuestFnCert.code).flatten = (ds :: tail).flatten := by
+  rw [List.map_append, List.flatten_append, hg, hrest, List.flatten_cons]
 
-private theorem abiClean_cons_flatten {ds : _root_.Program} {rest : List _root_.Program}
-    (h1 : abiClean ds = true) (h2 : abiClean rest.flatten = true) :
-    abiClean (ds :: rest).flatten = true := by
-  rw [List.flatten_cons, abiClean_append, h1, h2]; rfl
+private theorem flatten_combine2 {p1 p2 : _root_.Program}
+    {l1 l2 flatL : List _root_.Program}
+    (h1 : p1 = l1.flatten) (h2 : p2 = l2.flatten)
+    (hl : l1 ++ l2 = flatL) :
+    p1 ++ p2 = flatL.flatten := by
+  rw [h1, h2, ← List.flatten_append, hl]
 
-private theorem abiClean_cons4_flatten {d0 d1 d2 d3 : _root_.Program}
-    {rest : List _root_.Program}
-    (h0 : abiClean d0 = true) (h1 : abiClean d1 = true)
-    (h2 : abiClean d2 = true) (h3 : abiClean d3 = true)
-    (hr : abiClean rest.flatten = true) :
-    abiClean (d0 :: d1 :: d2 :: d3 :: rest).flatten = true := by
-  simp only [List.flatten_cons, abiClean_append, h0, h1, h2, h3, hr]; rfl
+private noncomputable def hds0 : _root_.Program :=
+  chunksCode (CertH0.segA.chunks ++ CertH0.segB.chunks)
 
-private theorem noBareRel_cons_flatten {ds : _root_.Program} {rest : List _root_.Program}
-    (h1 : noBareRelLabelProg ds = true) (h2 : noBareRelLabelProg rest.flatten = true) :
-    noBareRelLabelProg (ds :: rest).flatten = true := by
-  rw [List.flatten_cons, noBareRelLabelProg_append, h1, h2]; rfl
+private noncomputable def hds1 : _root_.Program :=
+  chunksCode CertH0.segCPre.chunks ++ CertH0Mp.f_mp.code ++ chunksCode CertH0.segCPost.chunks
 
-private theorem noBareRel_cons4_flatten {d0 d1 d2 d3 : _root_.Program}
-    {rest : List _root_.Program}
-    (h0 : noBareRelLabelProg d0 = true) (h1 : noBareRelLabelProg d1 = true)
-    (h2 : noBareRelLabelProg d2 = true) (h3 : noBareRelLabelProg d3 = true)
-    (hr : noBareRelLabelProg rest.flatten = true) :
-    noBareRelLabelProg (d0 :: d1 :: d2 :: d3 :: rest).flatten = true := by
-  simp only [List.flatten_cons, noBareRelLabelProg_append, h0, h1, h2, h3, hr]; rfl
+private noncomputable def hds2 : _root_.Program :=
+  chunksCode CertH0.segD.chunks
 
-public theorem shippedArisca_abiClean : abiClean shippedAriscaX64Code = true := by
-  rw [shippedAriscaCode_eq_flatten]
-  refine abiClean_cons4_flatten abiClean_ds0 abiClean_ds1 abiClean_ds2 abiClean_ds3 ?_
-  refine abiClean_cons4_flatten abiClean_ds4 abiClean_ds5 abiClean_ds6 abiClean_ds7 ?_
-  refine abiClean_cons4_flatten abiClean_ds8 abiClean_ds9 abiClean_ds10 abiClean_ds11 ?_
-  refine abiClean_cons4_flatten abiClean_ds12 abiClean_ds13 abiClean_ds14 abiClean_ds15 ?_
-  refine abiClean_cons4_flatten abiClean_ds16 abiClean_ds17 abiClean_ds18 abiClean_ds19 ?_
-  refine abiClean_cons4_flatten abiClean_ds20 abiClean_ds21 abiClean_ds22 abiClean_ds23 ?_
-  refine abiClean_cons4_flatten abiClean_ds24 abiClean_ds25 abiClean_ds26 abiClean_ds27 ?_
-  refine abiClean_cons4_flatten abiClean_ds28 abiClean_ds29 abiClean_ds30 abiClean_ds31 ?_
-  refine abiClean_cons4_flatten abiClean_ds32 abiClean_ds33 abiClean_ds34 abiClean_ds35 ?_
-  refine abiClean_cons4_flatten abiClean_ds36 abiClean_ds37 abiClean_ds38 abiClean_ds39 ?_
-  refine abiClean_cons4_flatten abiClean_ds40 abiClean_ds41 abiClean_ds42 abiClean_ds43 ?_
-  refine abiClean_cons4_flatten abiClean_ds44 abiClean_ds45 abiClean_ds46 abiClean_ds47 ?_
-  refine abiClean_cons4_flatten abiClean_ds48 abiClean_ds49 abiClean_ds50 abiClean_ds51 ?_
-  refine abiClean_cons4_flatten abiClean_ds52 abiClean_ds53 abiClean_ds54 abiClean_ds55 ?_
-  refine abiClean_cons4_flatten abiClean_ds56 abiClean_ds57 abiClean_ds58 abiClean_ds59 ?_
-  refine abiClean_cons4_flatten abiClean_ds60 abiClean_ds61 abiClean_ds62 abiClean_ds63 ?_
-  refine abiClean_cons4_flatten abiClean_ds64 abiClean_ds65 abiClean_ds66 abiClean_ds67 ?_
-  refine abiClean_cons4_flatten abiClean_ds68 abiClean_ds69 abiClean_ds70 abiClean_ds71 ?_
-  refine abiClean_cons4_flatten abiClean_ds72 abiClean_ds73 abiClean_ds74 abiClean_ds75 ?_
-  refine abiClean_cons4_flatten abiClean_ds76 abiClean_ds77 abiClean_ds78 abiClean_ds79 ?_
-  refine abiClean_cons4_flatten abiClean_ds80 abiClean_ds81 abiClean_ds82 abiClean_ds83 ?_
-  refine abiClean_cons4_flatten abiClean_ds84 abiClean_ds85 abiClean_ds86 abiClean_ds87 ?_
-  refine abiClean_cons4_flatten abiClean_ds88 abiClean_ds89 abiClean_ds90 abiClean_ds91 ?_
-  refine abiClean_cons4_flatten abiClean_ds92 abiClean_ds93 abiClean_ds94 abiClean_ds95 ?_
-  refine abiClean_cons4_flatten abiClean_ds96 abiClean_ds97 abiClean_ds98 abiClean_ds99 ?_
-  refine abiClean_cons4_flatten abiClean_ds100 abiClean_ds101 abiClean_ds102 abiClean_ds103 ?_
-  refine abiClean_cons4_flatten abiClean_ds104 abiClean_ds105 abiClean_ds106 abiClean_ds107 ?_
-  refine abiClean_cons4_flatten abiClean_ds108 abiClean_ds109 abiClean_ds110 abiClean_ds111 ?_
-  refine abiClean_cons4_flatten abiClean_ds112 abiClean_ds113 abiClean_ds114 abiClean_ds115 ?_
-  refine abiClean_cons4_flatten abiClean_ds116 abiClean_ds117 abiClean_ds118 abiClean_ds119 ?_
-  refine abiClean_cons4_flatten abiClean_ds120 abiClean_ds121 abiClean_ds122 abiClean_ds123 ?_
-  refine abiClean_cons4_flatten abiClean_ds124 abiClean_ds125 abiClean_ds126 abiClean_ds127 ?_
-  refine abiClean_cons4_flatten abiClean_ds128 abiClean_ds129 abiClean_ds130 abiClean_ds131 ?_
-  refine abiClean_cons4_flatten abiClean_ds132 abiClean_ds133 abiClean_ds134 abiClean_ds135 ?_
-  refine abiClean_cons4_flatten abiClean_ds136 abiClean_ds137 abiClean_ds138 abiClean_ds139 ?_
-  refine abiClean_cons4_flatten abiClean_ds140 abiClean_ds141 abiClean_ds142 abiClean_ds143 ?_
-  refine abiClean_cons4_flatten abiClean_ds144 abiClean_ds145 abiClean_ds146 abiClean_ds147 ?_
-  refine abiClean_cons_flatten abiClean_ds148 ?_
-  refine abiClean_cons_flatten abiClean_ds149 ?_
-  refine abiClean_cons_flatten abiClean_ds150 ?_
-  exact abiClean_nil
+private noncomputable def hds3 : _root_.Program :=
+  chunksCode (CertH0.segE.chunks ++ CertH1.segA.chunks ++ CertH1.segB.chunks)
+
+private noncomputable def hds4 : _root_.Program :=
+  chunksCode (CertH2.segA.chunks ++ CertH2.segB.chunks ++ CertH2.segC.chunks)
+
+private noncomputable def hds5 : _root_.Program :=
+  chunksCode (CertH2.segD.chunks ++ CertH2.segE.chunks)
+
+private noncomputable def hds6 : _root_.Program :=
+  chunksCode (CertH2.segF.chunks ++ CertH3.sArt.chunks ++ CertH3.sNat.chunks)
+
+private theorem hostCode_eq_flatten :
+    baHostPreCert.code ++ (CertH0Mp.f_mp.code ++ baHostPostCert.code) =
+      [hds0, hds1, hds2, hds3, hds4, hds5, hds6].flatten := by
+  change chunksCode (SegChunks.allChunks [CertH0.segPre]) ++
+      (CertH0Mp.f_mp.code ++
+        chunksCode (SegChunks.allChunks [CertH0.segPost, CertH1.seg, CertH2.seg, CertH3.seg])) = _
+  dsimp only [SegChunks.allChunks, CertH0.segPre, CertH0.segPost, CertH1.seg, CertH2.seg,
+    CertH3.seg, SegChunks.ofList, hds0, hds1, hds2, hds3, hds4, hds5, hds6,
+    List.flatten_cons, List.flatten_nil]
+  simp only [SegChunks.chunksCode_append, List.append_nil, List.append_assoc]
+
+/-! ## Single-File Sharded Image Realization (`shippedAriscaImg`) -/
+
+public section
+
+meta section
+
+open Lean Elab Command Meta
+open LeanQbe.T.Native.RealizeCommonElab LeanQbe.T.AsmV2.ImageCheckElabCore
+
+private def guestBinSizes : Array Nat := #[
+  4, 4, 6, 5, 1, 3, 2, 2, 2, 1, 2, 2, 2, 2, 1, 1, 3, 1, 2, 2, 1, 1, 2, 2, 2, 3, 4, 1, 2, 1, 1, 5,
+  1, 1, 2, 3, 4, 1, 3, 1, 3, 4, 2, 5, 3, 2, 2, 3, 2, 3, 1, 2, 2, 2, 2, 1, 3, 2, 2, 2, 1, 2, 3, 1,
+  3, 2, 1, 2, 1, 1, 2, 3, 2, 2, 1, 2, 3, 2, 1, 3, 4, 3, 3, 2, 3, 1, 2, 4, 1, 2, 3, 2, 4, 2, 2, 2,
+  1, 1, 1, 1, 3, 4, 2, 1, 2, 4, 2, 1, 1, 1, 2, 2, 2, 4, 2, 1, 3, 2, 2, 1, 1, 2, 1, 2, 2, 1, 3, 3,
+  2, 2, 1, 1, 1, 2, 2, 2, 1, 1, 7, 2, 1, 1, 6, 2
+]
+
+private def emitGuestShards (shardNs : Name) (dirTy progTy : Lean.Expr) :
+    MetaM EmittedShards := do
+  let gCertTy := mkConst ``GuestFnCert
+  let allCertsC := mkConst ``GuestAll.allCerts
+  let some certEs ← withCurrHeartbeats <| tryPeelList allCertsC
+    | throwError "NativeAriscaWasm: failed to peel GuestAll.allCerts"
+  let mut groups : Array (Array Lean.Expr) := Array.mkEmpty guestBinSizes.size
+  let mut pos : Nat := 0
+  for sz in guestBinSizes do
+    groups := groups.push (certEs.extract pos (pos + sz))
+    pos := pos + sz
+  unless pos == certEs.size do
+    throwError "NativeAriscaWasm: guest bin count mismatch {pos} != {certEs.size}"
+  let mut dsNames : Array Name := Array.mkEmpty groups.size
+  let mut dsConsts : Array Lean.Expr := Array.mkEmpty groups.size
+  let mut groupLists : Array Lean.Expr := Array.mkEmpty groups.size
+  for j in [:groups.size] do
+    let gListE := mkListExpr gCertTy groups[j]!.toList
+    groupLists := groupLists.push gListE
+    let mapped := mkApp4 (mkConst ``List.map [.zero, .zero]) gCertTy progTy
+      (mkConst ``GuestFnCert.code) gListE
+    let dsVal := mkApp2 (mkConst ``List.flatten [.zero]) dirTy mapped
+    let dsNm := shardNs ++ Name.mkSimple s!"gds{j}"
+    withCurrHeartbeats <| addDef dsNm progTy dsVal false (expose := false)
+    dsNames := dsNames.push dsNm
+    dsConsts := dsConsts.push (mkConst dsNm)
+  let chunksListE := mkListExpr progTy dsConsts.toList
+  let mut restCertsE := mkApp (mkConst ``List.nil [.zero]) gCertTy
+  let mut tailDsE := mkApp (mkConst ``List.nil [.zero]) progTy
+  let mut flatPf := mkConst ``guestCodes_nil_eq_flatten
+  for revIdx in [:groups.size] do
+    let j := groups.size - 1 - revIdx
+    let gListE := groupLists[j]!
+    let dsC := dsConsts[j]!
+    let hg := mkEqRefl progTy dsC
+    flatPf := mkApp6 (mkConst ``guestCodes_append_cons_flatten)
+      gListE restCertsE dsC tailDsE hg flatPf
+    restCertsE := groups[j]!.foldr
+      (fun c acc => mkApp3 (mkConst ``List.cons [.zero]) gCertTy c acc) restCertsE
+    tailDsE := mkApp3 (mkConst ``List.cons [.zero]) progTy dsC tailDsE
+  let listCertTy := mkListTy gCertTy
+  let certsEqNm := shardNs ++ `guest_certs_eq
+  withCurrHeartbeats <| addDecl (.thmDecl {
+    name := certsEqNm, levelParams := [],
+    type := mkApp3 (mkConst ``Eq [.succ .zero]) listCertTy allCertsC restCertsE,
+    value := mkApp2 (mkConst ``Eq.refl [.succ .zero]) listCertTy allCertsC })
+  let flatE := mkApp2 (mkConst ``List.flatten [.zero]) dirTy chunksListE
+  let fullPf := mkApp5 (mkConst ``guestCodes_eq_of_certs_eq)
+    allCertsC restCertsE flatE (mkConst certsEqNm) flatPf
+  let codeEqFlatNm := shardNs ++ `guest_code_eq_flatten
+  let guestCodeC := mkConst ``GuestAll.guestX64Code
+  let flatEqTy := mkApp3 (mkConst ``Eq [.succ .zero]) progTy guestCodeC flatE
+  withCurrHeartbeats <| addThm codeEqFlatNm fullPf (some flatEqTy)
+  return { dsNames, dsConsts, chunksListE, codeEqFlatNm }
+
+private def emitCheckShardLocalDirect (chkNm : Name) (rcE progE : Lean.Expr)
+    (encNm imgNm metaNm : Name) (rawVal : Nat)
+    (range : (Nat × Nat × Nat) × (Nat × Nat × Nat)) : MetaM Unit := do
+  let ((pc0, br0, li0), (pc1, br1, li1)) := range
+  let (labelsC, nLabelsC, textC) :=
+    (mkConst (metaNm ++ `labels), mkConst (metaNm ++ `nLabels), mkConst (imgNm ++ `textNat))
+  let (chunkC, hintsC, symsC) :=
+    (lit rawVal, mkConst (encNm ++ `hints), mkConst (encNm ++ `syms))
+  let natTy := mkConst ``Nat
+  let pairTy := mkPairTy (mkConst ``String) natTy
+  let chunkLhs := mkApp3 (mkConst ``natSlice) textC (lit pc0) (lit (pc1 - pc0))
+  let chunkPf := mkEqRefl natTy chunkLhs
+  let lenPf := mkEqRefl natTy (mkApp (mkConst ``List.length [.zero]) natTy |>.app hintsC)
+  let dirsLhs := mkAppN (mkConst ``checkDirsLocal)
+    #[rcE, labelsC, nLabelsC, chunkC, lit pc0, progE, hintsC, lit pc0, lit br0, lit li0,
+      mkListNil pairTy]
+  let dirsTy := mkOptionTy (mkPairTy natTy (mkPairTy natTy (mkPairTy natTy (mkListTy pairTy))))
+  let dirsPf := mkEqRefl dirsTy dirsLhs
+  let ty := mkAppN (mkConst ``DirChunkOk)
+    #[rcE, labelsC, nLabelsC, textC, progE, hintsC, lit pc0, lit pc1, lit br0, lit br1,
+      lit li0, lit li1, symsC]
+  let val := mkAppN (mkConst ``dirChunkOk_of_local)
+    #[rcE, labelsC, nLabelsC, textC, chunkC, progE, hintsC, lit pc0, lit pc1, lit br0, lit br1,
+      lit li0, lit li1, symsC, chunkPf, lenPf, dirsPf]
+  addThm chkNm val (some ty)
+
+private def emitX64ImgLitNoncompFromAcc (imgNm metaNm : Name) (acc totalLen : Nat)
+    (exportsE : Lean.Expr) : MetaM Unit := do
+  let natTy := mkConst ``Nat
+  let pairTy := mkPairTy (mkConst ``String) natTy
+  let entriesTy := mkListTy pairTy
+  let textNm := imgNm ++ `textNat
+  let lenNm := imgNm ++ `len
+  let entriesNm := imgNm ++ `entries
+  let validNm := imgNm ++ `valid
+  addDef textNm natTy (lit acc) false
+  addDef lenNm natTy (lit totalLen) true
+  addDef entriesNm entriesTy (mkConst (metaNm ++ `entries)) true
+  addDef imgNm (mkConst ``CodeImage)
+    (mkApp3 (mkConst ``CodeImage.ofNat) (mkConst ``NativeArch.x86_64)
+      (mkConst textNm) (mkConst entriesNm)) false
+  addEqTrue validNm
+    (mkApp4 (mkConst ``CodeImage.checkValidNat) (mkConst textNm) (mkConst lenNm)
+      (mkConst entriesNm) exportsE)
+  let shiftLhs ← mkAppM ``HShiftRight.hShiftRight
+    #[mkConst textNm, ← mkAppM ``HMul.hMul #[lit 8, mkConst lenNm]]
+  addEqThm (imgNm ++ `shift_ok) natTy shiftLhs (lit 1)
+  let specPf := mkAppN (mkConst ``CodeImage.checkValidNat_spec)
+    #[mkConst ``NativeArch.x86_64, mkConst textNm, mkConst lenNm, mkConst entriesNm,
+      exportsE, mkConst validNm]
+  let hmaxPf ← mkAppM ``And.left #[← mkAppM ``And.right #[← mkAppM ``And.right #[specPf]]]
+  let h40lt64 ← mkAppOptM ``Nat.lt_add_of_pos_right
+    #[some (lit 24), some (lit 40), some (mkApp (mkConst ``Nat.zero_lt_succ) (lit 23))]
+  let hpow ← mkAppM ``Nat.pow_lt_pow_right #[mkApp (mkConst ``Nat.lt_succ_self) (lit 1), h40lt64]
+  addThm (imgNm ++ `len_lt) (← mkAppM ``Nat.lt_trans #[hmaxPf, hpow])
+
+run_cmd do
+  let ns ← getCurrNamespace
+  let imgNm := ns ++ `shippedAriscaImg
+  let shardNs := imgNm ++ `shards
+  let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
+  let dirTy := mkConst ``_root_.Directive
+  let progTy := mkConst ``_root_.Program
+  let (progE, exportsE, hostCodeE) ← liftTermElabM do
+    let progE ← elabChecked (← `(shippedAriscaX64Code)) progTy
+    let exportsE ← elabChecked (← `(["bv_solve_bytes_arisca_native"])) (mkListTy (mkConst ``String))
+    let hostCodeE ← elabChecked
+      (← `(baHostPreCert.code ++ (CertH0Mp.f_mp.code ++ baHostPostCert.code))) progTy
+    return (progE, exportsE, hostCodeE)
+  let gShards ← liftTermElabM <| emitGuestShards shardNs dirTy progTy
+  let hNames : Array Name := #[``hds0, ``hds1, ``hds2, ``hds3, ``hds4, ``hds5, ``hds6]
+  let hConsts : Array Lean.Expr := hNames.map mkConst
+  let hListE := mkListExpr progTy hConsts.toList
+  let dsConsts := gShards.dsConsts ++ hConsts
+  let dsNames := gShards.dsNames ++ hNames
+  let chunksListE := mkListExpr progTy dsConsts.toList
+  let codeEqFlatNm := shardNs ++ `code_eq_flatten
+  liftTermElabM <| withCurrHeartbeats do
+    let listProgTy := mkListTy progTy
+    let hlPf := mkEqRefl listProgTy chunksListE
+    let pf := mkAppN (mkConst ``flatten_combine2)
+      #[mkConst ``GuestAll.guestX64Code, hostCodeE,
+        gShards.chunksListE, hListE, chunksListE,
+        mkConst gShards.codeEqFlatNm, mkConst ``hostCode_eq_flatten, hlPf]
+    let flatE := mkApp2 (mkConst ``List.flatten [.zero]) dirTy chunksListE
+    let flatEqTy := mkApp3 (mkConst ``Eq [.succ .zero]) progTy progE flatE
+    addThm codeEqFlatNm pf (some flatEqTy)
+  let allShards : EmittedShards := { dsNames, dsConsts, chunksListE, codeEqFlatNm }
+  let numShards := dsConsts.size
+  let mut shardItems : Array (Array X64SketchItem) := Array.mkEmpty numShards
+  let mut sketches : Array (Nat × Nat × Array (String × Nat)) := Array.mkEmpty numShards
+  for j in [:numShards] do
+    let (items, byteLen, brEnd) ← liftTermElabM <|
+      withCurrHeartbeats <| sketchProgram rcE dsConsts[j]!
+    let lbls := items.filterMap fun it => if it.kind == 0 then some (it.name, it.pc) else none
+    shardItems := shardItems.push items
+    sketches := sketches.push (byteLen, brEnd, lbls)
+  let metaNm := shardNs ++ `meta
+  let (labels, idxOf, starts) ← liftTermElabM <| withCurrHeartbeats <|
+    emitX64ImgMetaFromSketches metaNm sketches exportsE (sortSlices := 1) (emitSorted := false)
+      (exposeMeta := false) (emitStarts := false)
+  let sortedNm := shardNs ++ `sorted
+  let nSort := 12
+  let mut sortConsts : Array Lean.Expr := Array.mkEmpty nSort
+  for j in [:nSort] do
+    let sNm := shardNs ++ Name.mkSimple s!"sort{j}"
+    liftTermElabM <| withCurrHeartbeats <| emitX64SortedShard sNm metaNm j nSort
+    sortConsts := sortConsts.push (mkConst sNm)
+  liftTermElabM <| withCurrHeartbeats <| emitX64ChainSorted sortedNm metaNm sortConsts
+  let totalLen := starts[numShards]!.1
+  let mut acc := 1 <<< (8 * totalLen)
+  let mut encNms : Array Name := Array.mkEmpty numShards
+  let mut rawVals : Array Nat := Array.mkEmpty numShards
+  for j in [:numShards] do
+    let encNm := shardNs ++ Name.mkSimple s!"enc{j}"
+    let range := (starts[j]!, starts[j + 1]!)
+    let rawVal ← liftTermElabM <| withCurrHeartbeats <|
+      emitX64EncodeShardFromItems encNm rcE shardItems[j]! labels idxOf range j
+    acc := acc + (rawVal <<< (8 * range.1.1))
+    encNms := encNms.push encNm
+    rawVals := rawVals.push rawVal
+  liftTermElabM <| withCurrHeartbeats <|
+    emitX64ImgLitNoncompFromAcc imgNm metaNm acc totalLen exportsE
+  let mut chkConsts : Array Lean.Expr := Array.mkEmpty numShards
+  for j in [:numShards] do
+    let chkNm := shardNs ++ Name.mkSimple s!"chk{j}"
+    liftTermElabM <| withCurrHeartbeats <|
+      emitCheckShardLocalDirect chkNm rcE dsConsts[j]! encNms[j]! imgNm metaNm rawVals[j]!
+        (starts[j]!, starts[j + 1]!)
+    chkConsts := chkConsts.push (mkConst chkNm)
+  liftTermElabM <| withCurrHeartbeats <|
+    emitX64ChainImageWithStarts imgNm metaNm rcE progE chunksListE chkConsts
+      (mkConst codeEqFlatNm) starts (sortedPf? := some (mkConst sortedNm))
+  discard <| liftTermElabM <| emitShardedBoolPred shardNs "abiClean" dirTy progTy progE
+    ``LeanQbe.T.Amd64.Native.abiClean ``LeanQbe.T.Amd64.Native.abiClean_flatten allShards
+  discard <| liftTermElabM <| emitShardedBoolPred shardNs "noBareRel" dirTy progTy progE
+    ``LeanQbe.T.Amd64.Native.noBareRelLabelProg
+    ``LeanQbe.T.Amd64.Native.noBareRelLabelProg_flatten allShards
+
+end
+
+end
+
+end LocalImgCheck
+
+public theorem shippedArisca_abiClean : abiClean shippedAriscaX64Code = true :=
+  shippedAriscaImg.shards.abiClean_prog
 
 public theorem shippedArisca_noBareRelLabel :
     ∀ base : Int64, base.toUInt64.toNat + shippedAriscaImg.text.size < 2 ^ 64 →
       noBareRelLabelProg (shippedAriscaImg.hostOf base).prog = true := by
   intro base _
-  change noBareRelLabelProg shippedAriscaX64Code = true
-  rw [shippedAriscaCode_eq_flatten]
-  refine noBareRel_cons4_flatten noBareRel_ds0 noBareRel_ds1 noBareRel_ds2 noBareRel_ds3 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds4 noBareRel_ds5 noBareRel_ds6 noBareRel_ds7 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds8 noBareRel_ds9 noBareRel_ds10 noBareRel_ds11 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds12 noBareRel_ds13 noBareRel_ds14 noBareRel_ds15 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds16 noBareRel_ds17 noBareRel_ds18 noBareRel_ds19 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds20 noBareRel_ds21 noBareRel_ds22 noBareRel_ds23 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds24 noBareRel_ds25 noBareRel_ds26 noBareRel_ds27 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds28 noBareRel_ds29 noBareRel_ds30 noBareRel_ds31 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds32 noBareRel_ds33 noBareRel_ds34 noBareRel_ds35 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds36 noBareRel_ds37 noBareRel_ds38 noBareRel_ds39 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds40 noBareRel_ds41 noBareRel_ds42 noBareRel_ds43 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds44 noBareRel_ds45 noBareRel_ds46 noBareRel_ds47 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds48 noBareRel_ds49 noBareRel_ds50 noBareRel_ds51 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds52 noBareRel_ds53 noBareRel_ds54 noBareRel_ds55 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds56 noBareRel_ds57 noBareRel_ds58 noBareRel_ds59 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds60 noBareRel_ds61 noBareRel_ds62 noBareRel_ds63 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds64 noBareRel_ds65 noBareRel_ds66 noBareRel_ds67 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds68 noBareRel_ds69 noBareRel_ds70 noBareRel_ds71 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds72 noBareRel_ds73 noBareRel_ds74 noBareRel_ds75 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds76 noBareRel_ds77 noBareRel_ds78 noBareRel_ds79 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds80 noBareRel_ds81 noBareRel_ds82 noBareRel_ds83 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds84 noBareRel_ds85 noBareRel_ds86 noBareRel_ds87 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds88 noBareRel_ds89 noBareRel_ds90 noBareRel_ds91 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds92 noBareRel_ds93 noBareRel_ds94 noBareRel_ds95 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds96 noBareRel_ds97 noBareRel_ds98 noBareRel_ds99 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds100 noBareRel_ds101 noBareRel_ds102 noBareRel_ds103 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds104 noBareRel_ds105 noBareRel_ds106 noBareRel_ds107 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds108 noBareRel_ds109 noBareRel_ds110 noBareRel_ds111 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds112 noBareRel_ds113 noBareRel_ds114 noBareRel_ds115 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds116 noBareRel_ds117 noBareRel_ds118 noBareRel_ds119 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds120 noBareRel_ds121 noBareRel_ds122 noBareRel_ds123 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds124 noBareRel_ds125 noBareRel_ds126 noBareRel_ds127 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds128 noBareRel_ds129 noBareRel_ds130 noBareRel_ds131 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds132 noBareRel_ds133 noBareRel_ds134 noBareRel_ds135 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds136 noBareRel_ds137 noBareRel_ds138 noBareRel_ds139 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds140 noBareRel_ds141 noBareRel_ds142 noBareRel_ds143 ?_
-  refine noBareRel_cons4_flatten noBareRel_ds144 noBareRel_ds145 noBareRel_ds146 noBareRel_ds147 ?_
-  refine noBareRel_cons_flatten noBareRel_ds148 ?_
-  refine noBareRel_cons_flatten noBareRel_ds149 ?_
-  refine noBareRel_cons_flatten noBareRel_ds150 ?_
-  exact rfl
+  exact shippedAriscaImg.shards.noBareRel_prog
 
 public theorem shippedAriscaImg_ok : ImageOk shippedAriscaImg ["bv_solve_bytes_arisca_native"] :=
   ImageOk.of_checkValidNat shippedAriscaImg.valid

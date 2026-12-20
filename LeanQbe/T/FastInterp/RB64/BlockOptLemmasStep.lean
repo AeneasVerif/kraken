@@ -445,7 +445,8 @@ private theorem stepSym_pure2_ok {f0 : List UInt64} {sp roBase : UInt64} {m0 : M
             evalSym, ← hm.pures_size]
         have hlt : p.size < (p.push v0).size := by simp
         have hget : ((p.push v0).push v1).getD p.size 0 = (p.push v0).getD p.size 0 := by
-          have hlt2 : p.size < ((p.push v0).push v1).size := by simp; omega
+          have hlt2 : p.size < ((p.push v0).push v1).size := by
+            rw [Array.size_push, Array.size_push]; exact Nat.lt_succ_of_lt (Nat.lt_succ_self _)
           simp only [Array.getD, hlt, hlt2, ↓reduceDIte]
           exact Array.getElem_push_lt hlt
         rw [hget, array_getD_push_self]
@@ -468,9 +469,10 @@ private theorem stepSym_pure2_ok {f0 : List UInt64} {sp roBase : UInt64} {m0 : M
       by_cases h0 : d0.toNat = r
       · subst h0
         rw [array_setIfInBounds_getD_self st.env d0.toNat _ (SymVal.imm 0) (hm.env_size ▸ hd0)]
-        dsimp only [SymVal.idsOk]; omega
+        exact Nat.lt_succ_of_lt (Nat.lt_succ_self _)
       · rw [array_setIfInBounds_getD_ne st.env d0.toNat r _ (SymVal.imm 0) h0]
-        exact SymVal.idsOk_mono (Nat.le_refl _) (Nat.le_refl _) (by omega) _ (hm.ids_ok r hr)
+        exact SymVal.idsOk_mono (Nat.le_refl _) (Nat.le_refl _)
+          (Nat.le_succ_of_le (Nat.le_succ _)) _ (hm.ids_ok r hr)
 
 private theorem u64_and_mask32_idem (x : UInt64) :
     (x &&& mask32) &&& 0xffffffff = x &&& mask32 := by
@@ -479,6 +481,15 @@ private theorem u64_and_mask32_idem (x : UInt64) :
 private theorem evalSrazw_and_mask32 (a b : UInt64) :
     evalSrazw a b &&& 0xffffffff = evalSrazw a b :=
   u64_and_mask32_idem _
+
+private theorem div_lt_pow_of_lt_pow64 {x k m sh : Nat} (hx : x < 2 ^ 64) (hkm : k + m = 64)
+    (hsh : k ≤ sh) : x / 2 ^ sh < 2 ^ m := by
+  have hpos : 0 < 2 ^ k := Nat.pow_pos (by decide)
+  have h1 : x / 2 ^ sh ≤ x / 2 ^ k :=
+    Nat.div_le_div_left (Nat.pow_le_pow_right (by decide) hsh) hpos
+  have h2 : x < 2 ^ m * 2 ^ k := by rw [← Nat.pow_add, Nat.add_comm, hkm]; exact hx
+  exact Nat.lt_of_le_of_lt h1 (Nat.lt_of_not_ge fun hge =>
+    Nat.not_lt_of_ge ((Nat.le_div_iff_mul_le hpos).mp hge) h2)
 
 private theorem srli_bytesMask_idem (x : UInt64) (amt : UInt8) :
     (x >>> (amt &&& 63).toUInt64) &&& bytesMask (srliWidthBytes amt) =
@@ -509,31 +520,15 @@ private theorem srli_bytesMask_idem (x : UInt64) (amt : UInt8) :
     x >>> sh.toUInt64
   by_cases h56 : 56 ≤ sh
   · simp only [h56, ↓reduceIte]
-    have h56n : 56 ≤ sh.toNat := h56
-    have hd : x.toNat / 2 ^ sh.toNat < 2 ^ 8 := by
-      have hle : 2 ^ 56 ≤ 2 ^ sh.toNat := Nat.pow_le_pow_right (by decide) h56n
-      have h1 : x.toNat / 2 ^ sh.toNat ≤ x.toNat / 2 ^ 56 := Nat.div_le_div_left hle (by decide)
-      omega
-    exact mask_of_lt 8 0xff (by decide) hd
+    exact mask_of_lt 8 0xff (by decide) (div_lt_pow_of_lt_pow64 hx_lt rfl h56)
   · simp only [h56, ↓reduceIte]
     by_cases h48 : 48 ≤ sh
     · simp only [h48, ↓reduceIte]
-      have h48n : 48 ≤ sh.toNat := h48
-      have hd : x.toNat / 2 ^ sh.toNat < 2 ^ 16 := by
-        have hle : 2 ^ 48 ≤ 2 ^ sh.toNat := Nat.pow_le_pow_right (by decide) h48n
-        have h1 : x.toNat / 2 ^ sh.toNat ≤ x.toNat / 2 ^ 48 := Nat.div_le_div_left hle (by decide)
-        omega
-      exact mask_of_lt 16 0xffff (by decide) hd
+      exact mask_of_lt 16 0xffff (by decide) (div_lt_pow_of_lt_pow64 hx_lt rfl h48)
     · simp only [h48, ↓reduceIte]
       by_cases h32 : 32 ≤ sh
       · simp only [h32, ↓reduceIte]
-        have h32n : 32 ≤ sh.toNat := h32
-        have hd : x.toNat / 2 ^ sh.toNat < 2 ^ 32 := by
-          have hle : 2 ^ 32 ≤ 2 ^ sh.toNat := Nat.pow_le_pow_right (by decide) h32n
-          have h1 : x.toNat / 2 ^ sh.toNat ≤ x.toNat / 2 ^ 32 :=
-            Nat.div_le_div_left hle (by decide)
-          omega
-        exact mask_of_lt 32 0xffffffff (by decide) hd
+        exact mask_of_lt 32 0xffffffff (by decide) (div_lt_pow_of_lt_pow64 hx_lt rfl h32)
       · simp only [h32, ↓reduceIte]
         exact sym_u64_and_mask64 _
 
@@ -994,21 +989,77 @@ theorem stepSym_spec {fns : Array FnInfo} {fn : FnInfo} {ins : Instr} {st st' : 
     exact stepSymAmode_spec hwf hlen hm
   | fbr _ => cases hstep
 
+private theorem symState_set1_env_size (st : SymState) (dst : Slot) (v : SymVal) :
+    (st.set1 dst v).env.size = st.env.size := Array.size_setIfInBounds
+private theorem symState_doLoad_env_size (st : SymState) (b : Nat) (dst : Slot) (a : SymVal) :
+    (st.doLoad b dst a).env.size = st.env.size := Array.size_setIfInBounds
+private theorem symState_doDiv_env_size (st : SymState) (k : DivKind) (dst : Slot) (a b : SymVal) :
+    (st.doDiv k dst a b).env.size = st.env.size := Array.size_setIfInBounds
+private theorem symState_doPure1_env_size (st : SymState) (dst : Slot) (ev : SymEvent) :
+    (st.doPure1 dst ev).env.size = st.env.size := Array.size_setIfInBounds
+private theorem symState_doPure1W_env_size (st : SymState) (w : Nat) (dst : Slot) (ev : SymEvent) :
+    (st.doPure1W w dst ev).env.size = st.env.size := Array.size_setIfInBounds
+private theorem symState_doPure2_env_size (st : SymState) (d0 d1 : Slot) (ev : SymEvent) :
+    (st.doPure2 d0 d1 ev).env.size = st.env.size :=
+  Array.size_setIfInBounds.trans Array.size_setIfInBounds
+
+private theorem opt_none_ne_some {α : Type} {x : α} (h : (none : Option α) = some x) : False := by
+  cases h
+
+private theorem stepSymBranch_core_elim {c : CoreOp} {f : UInt32 → UInt32} {st st' : SymState}
+    {cond : SymCond} {trueRaw : Nat} {P : Prop}
+    (h : stepSymBranch (.core (c.remapTgt f)) st = some (st', cond, trueRaw))
+    (hBeqz : ∀ a tgt, c = .beqz a tgt → st' = st →
+      cond = (mkCondOfNonZero (st.get a)).neg → trueRaw = (f tgt).toNat → P)
+    (hBnez : ∀ a tgt, c = .bnez a tgt → st' = st →
+      cond = mkCondOfNonZero (st.get a) → trueRaw = (f tgt).toNat → P)
+    (hBeq : ∀ a b tgt, c = .beq a b tgt → st' = st →
+      cond = mkEq (st.get a) (st.get b) → trueRaw = (f tgt).toNat → P)
+    (hBne : ∀ a b tgt, c = .bne a b tgt → st' = st →
+      cond = mkNe (st.get a) (st.get b) → trueRaw = (f tgt).toNat → P)
+    (hBltu : ∀ a b tgt, c = .bltu a b tgt → st' = st →
+      cond = mkUlt (st.get a) (st.get b) → trueRaw = (f tgt).toNat → P)
+    (hBgeu : ∀ a b tgt, c = .bgeu a b tgt → st' = st →
+      cond = mkUge (st.get a) (st.get b) → trueRaw = (f tgt).toNat → P) : P := by
+  cases c with
+  | beqz a tgt => cases h; exact hBeqz a tgt rfl rfl rfl rfl
+  | bnez a tgt => cases h; exact hBnez a tgt rfl rfl rfl rfl
+  | beq a b tgt => cases h; exact hBeq a b tgt rfl rfl rfl rfl
+  | bne a b tgt => cases h; exact hBne a b tgt rfl rfl rfl rfl
+  | bltu a b tgt => cases h; exact hBltu a b tgt rfl rfl rfl rfl
+  | bgeu a b tgt => cases h; exact hBgeu a b tgt rfl rfl rfl rfl
+  | _ => exact (opt_none_ne_some h).elim
+
+private theorem coreOp_remapTgt_id (c : CoreOp) : c.remapTgt id = c := by cases c <;> rfl
+private theorem fbrOp_remapTgt_id (f : FbrOp) : f.remapTgt id = f := by cases f <;> rfl
+
 /-- Every `stepSym` transition only appends to `st.events`. -/
 theorem stepSym_events_prefix {ins : Instr} {st st' : SymState}
     (hstep : stepSym ins st = some st') :
     ∃ suf, st'.events.toList = st.events.toList ++ suf := by
   cases ins with
   | core c =>
-    cases c <;> dsimp only [stepSym, stepSymCore] at hstep <;>
-      (try split at hstep) <;> (try split at hstep) <;> cases hstep
-    all_goals try dsimp only [SymState.set1, SymState.doPure1, SymState.doPure1W]
-    all_goals first
-      | exact ⟨[], (List.append_nil _).symm⟩
-      | exact ⟨_, Array.toList_push ..⟩
+    cases c with
+    | ori _ _ imm =>
+      dsimp only [stepSym, stepSymCore] at hstep
+      by_cases hz : (imm == 0) = true <;>
+        simp only [hz, ↓reduceIte, Bool.false_eq_true] at hstep <;> cases hstep
+      · exact ⟨[], (List.append_nil _).symm⟩
+      · exact ⟨_, Array.toList_push ..⟩
+    | xori _ _ imm =>
+      dsimp only [stepSym, stepSymCore] at hstep
+      by_cases hz : (imm == 0) = true
+      · simp only [hz, ↓reduceIte] at hstep; cases hstep; exact ⟨[], (List.append_nil _).symm⟩
+      · simp only [hz, Bool.false_eq_true, ↓reduceIte] at hstep
+        by_cases hm64 : (imm == 0xffffffffffffffff) = true <;>
+          simp only [hm64, ↓reduceIte, Bool.false_eq_true] at hstep <;> cases hstep <;>
+          exact ⟨_, Array.toList_push ..⟩
+    | _ =>
+      dsimp only [stepSym, stepSymCore] at hstep
+      cases hstep <;> first | exact ⟨[], (List.append_nil _).symm⟩ | exact ⟨_, Array.toList_push ..⟩
   | opt o =>
     dsimp only [stepSym] at hstep; cases hstep
-    cases o <;> dsimp only [stepSymOpt, SymState.set1, SymState.doPure1, SymState.doPure1W]
+    cases o <;> dsimp only [stepSymOpt]
     all_goals first
       | exact ⟨[], (List.append_nil _).symm⟩
       | exact ⟨_, Array.toList_push ..⟩
@@ -1022,17 +1073,43 @@ theorem stepSym_env_size {ins : Instr} {st st' : SymState}
     (hstep : stepSym ins st = some st') : st'.env.size = st.env.size := by
   cases ins with
   | core c =>
-    cases c <;> dsimp only [stepSym, stepSymCore] at hstep <;>
-      (try split at hstep) <;> (try split at hstep) <;> cases hstep
-    all_goals simp [SymState.set1, SymState.doLoad, SymState.doStore,
-      SymState.doDiv, SymState.doPure1, SymState.doPure1W, SymState.doPure2]
+    cases c with
+    | ori _ _ imm =>
+      dsimp only [stepSym, stepSymCore] at hstep
+      by_cases hz : (imm == 0) = true <;>
+        simp only [hz, ↓reduceIte, Bool.false_eq_true] at hstep <;> cases hstep
+      · exact symState_set1_env_size ..
+      · exact symState_doPure1_env_size ..
+    | xori _ _ imm =>
+      dsimp only [stepSym, stepSymCore] at hstep
+      by_cases hz : (imm == 0) = true
+      · simp only [hz, ↓reduceIte] at hstep; cases hstep; exact symState_set1_env_size ..
+      · simp only [hz, Bool.false_eq_true, ↓reduceIte] at hstep
+        by_cases hm64 : (imm == 0xffffffffffffffff) = true <;>
+          simp only [hm64, ↓reduceIte, Bool.false_eq_true] at hstep <;> cases hstep <;>
+          exact symState_doPure1_env_size ..
+    | _ =>
+      dsimp only [stepSym, stepSymCore] at hstep
+      cases hstep <;> first
+        | rfl
+        | exact symState_set1_env_size ..
+        | exact symState_doLoad_env_size ..
+        | exact symState_doDiv_env_size ..
+        | exact symState_doPure1_env_size ..
+        | exact symState_doPure1W_env_size ..
+        | exact symState_doPure2_env_size ..
+        | exact (symState_set1_env_size ..).trans (symState_doPure1_env_size ..)
   | opt o =>
     dsimp only [stepSym] at hstep; cases hstep
-    cases o <;> dsimp only [stepSymOpt] <;>
-      simp [SymState.set1, SymState.doPure1, SymState.doPure1W]
+    cases o <;> dsimp only [stepSymOpt]
+    all_goals first
+      | exact symState_set1_env_size ..
+      | exact symState_doPure1_env_size ..
+      | exact symState_doPure1W_env_size ..
+      | exact (symState_set1_env_size ..).trans (symState_doPure1_env_size ..)
   | amode a =>
     dsimp only [stepSym] at hstep; cases hstep
-    cases a <;> dsimp only [stepSymAmode] <;> simp [SymState.doLoad, SymState.doStore]
+    cases a <;> first | exact symState_doLoad_env_size .. | rfl
   | fbr _ => cases hstep
 
 /-- Every `stepSymBranch` transition preserves `st.env.size`. -/
@@ -1040,7 +1117,11 @@ theorem stepSymBranch_env_size {ins : Instr} {st st' : SymState} {c : SymCond} {
     (hbr : stepSymBranch ins st = some (st', c, t)) : st'.env.size = st.env.size := by
   cases ins with
   | core i =>
-    cases i <;> dsimp only [stepSymBranch] at hbr <;> cases hbr <;> rfl
+    rw [← coreOp_remapTgt_id i] at hbr
+    exact stepSymBranch_core_elim hbr
+      (fun _ _ _ hs _ _ => by rw [hs]) (fun _ _ _ hs _ _ => by rw [hs])
+      (fun _ _ _ _ hs _ _ => by rw [hs]) (fun _ _ _ _ hs _ _ => by rw [hs])
+      (fun _ _ _ _ hs _ _ => by rw [hs]) (fun _ _ _ _ hs _ _ => by rw [hs])
   | opt _ | amode _ => cases hbr
   | fbr i =>
     cases i with
@@ -1051,7 +1132,7 @@ theorem stepSymBranch_env_size {ins : Instr} {st st' : SymState} {c : SymCond} {
     | jtst _ _ _ | jntst _ _ _ | jsgt8 _ _ | jslt8 _ _ | jvgt _ _ _ | jvge _ _ _ =>
       cases hbr; rfl
     | incjlt _ _ _ =>
-      cases hbr; simp [SymState.set1]
+      cases hbr; exact symState_set1_env_size ..
 
 /-- Every `stepSymBranch` transition only appends to `st.events`. -/
 theorem stepSymBranch_events_prefix {ins : Instr} {st st' : SymState} {c : SymCond} {t : Nat}
@@ -1059,18 +1140,23 @@ theorem stepSymBranch_events_prefix {ins : Instr} {st st' : SymState} {c : SymCo
     ∃ suf, st'.events.toList = st.events.toList ++ suf := by
   cases ins with
   | core i =>
-    cases i <;> dsimp only [stepSymBranch] at hbr <;> cases hbr <;> exact ⟨[], by simp⟩
+    rw [← coreOp_remapTgt_id i] at hbr
+    exact stepSymBranch_core_elim hbr
+      (fun _ _ _ hs _ _ => hs ▸ ⟨[], (List.append_nil _).symm⟩)
+      (fun _ _ _ hs _ _ => hs ▸ ⟨[], (List.append_nil _).symm⟩)
+      (fun _ _ _ _ hs _ _ => hs ▸ ⟨[], (List.append_nil _).symm⟩)
+      (fun _ _ _ _ hs _ _ => hs ▸ ⟨[], (List.append_nil _).symm⟩)
+      (fun _ _ _ _ hs _ _ => hs ▸ ⟨[], (List.append_nil _).symm⟩)
+      (fun _ _ _ _ hs _ _ => hs ▸ ⟨[], (List.append_nil _).symm⟩)
   | opt _ | amode _ => cases hbr
   | fbr i =>
     cases i with
-    | jeqi a imm tgt | jnei a imm tgt =>
+    | jeqi _ imm _ | jnei _ imm _ =>
       dsimp only [stepSymBranch] at hbr
       by_cases hz : (imm == 0) = true <;> simp only [hz, ↓reduceIte, Bool.false_eq_true] at hbr <;>
-        cases hbr <;> exact ⟨[], by simp⟩
-    | jtst _ _ _ | jntst _ _ _ | jsgt8 _ _ | jslt8 _ _ =>
-      cases hbr; exact ⟨[], by simp⟩
-    | incjlt _ _ _ =>
-      cases hbr; exact ⟨[], by simp [SymState.set1]⟩
+        cases hbr <;> exact ⟨[], (List.append_nil _).symm⟩
+    | jtst _ _ _ | jntst _ _ _ | jsgt8 _ _ | jslt8 _ _ | incjlt _ _ _ =>
+      cases hbr; exact ⟨[], (List.append_nil _).symm⟩
     | jvgt _ _ _ | jvge _ _ _ =>
       cases hbr; exact ⟨_, Array.toList_push ..⟩
 
@@ -1111,19 +1197,116 @@ theorem rebaseSlice0_getElem? (oldEntry len : Nat) (slice : Array Instr) (k : Na
       simp only [h0, Bool.false_eq_true, ↓reduceIte]
       cases ins <;> rfl
 
+private def rebaseMapTgt (oldEntry len : Nat) (tgt : UInt32) : UInt32 :=
+  if oldEntry == 0 then tgt
+  else if oldEntry ≤ tgt.toNat && tgt.toNat - oldEntry < len then
+    UInt32.ofNat (tgt.toNat - oldEntry)
+  else tgt
+
+private theorem rebaseInstr0_eq_remap (oldEntry len : Nat) (ins : Instr) :
+    rebaseInstr0 oldEntry len ins =
+      match ins with
+      | .core c => .core (c.remapTgt (rebaseMapTgt oldEntry len))
+      | .opt o => .opt o
+      | .amode a => .amode a
+      | .fbr f => .fbr (f.remapTgt (rebaseMapTgt oldEntry len)) := by
+  unfold rebaseInstr0 rebaseMapTgt
+  by_cases h0 : (oldEntry == 0) = true
+  · simp only [h0, ↓reduceIte]
+    cases ins with
+    | core c => exact congrArg Instr.core (coreOp_remapTgt_id c).symm
+    | opt _ | amode _ => rfl
+    | fbr f => exact congrArg Instr.fbr (fbrOp_remapTgt_id f).symm
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte]
+
+private def coreOpHasTgt : CoreOp → Bool
+  | .jmp _ | .beqz _ _ | .bnez _ _ | .beq _ _ _ | .bne _ _ _ | .bltu _ _ _ | .bgeu _ _ _ => true
+  | _ => false
+
+private theorem coreOp_remapTgt_eq_self {f : UInt32 → UInt32} {c : CoreOp}
+    (h : coreOpHasTgt c = false) : c.remapTgt f = c := by
+  cases c <;> first | rfl | cases h
+
+private theorem coreOp_remapTgt_hasTgt (f : UInt32 → UInt32) (c : CoreOp) :
+    coreOpHasTgt (c.remapTgt f) = coreOpHasTgt c := by
+  cases c <;> rfl
+
+private theorem coreOp_eq_of_remapTgt_noTgt {f : UInt32 → UInt32} {c k : CoreOp}
+    (hk : coreOpHasTgt k = false) (h : c.remapTgt f = k) : c = k := by
+  have hc : coreOpHasTgt c = false := by rw [← coreOp_remapTgt_hasTgt f c, h, hk]
+  rw [← coreOp_remapTgt_eq_self (f := f) hc, h]
+
+private theorem rebaseInstr0_eq_core_noTgt {oldEntry len : Nat} {insG : Instr} {k : CoreOp}
+    (hk : coreOpHasTgt k = false) (h : rebaseInstr0 oldEntry len insG = .core k) :
+    insG = .core k := by
+  rw [rebaseInstr0_eq_remap] at h
+  cases insG with
+  | core c => exact congrArg Instr.core (coreOp_eq_of_remapTgt_noTgt hk (Instr.core.inj h))
+  | opt _ | amode _ | fbr _ => cases h
+
+private def coreOpJmpTgt? : CoreOp → Option UInt32
+  | .jmp t => some t
+  | _ => none
+
+private theorem coreOp_remapTgt_jmpTgt? (f : UInt32 → UInt32) (c : CoreOp) :
+    coreOpJmpTgt? (c.remapTgt f) = (coreOpJmpTgt? c).map f := by
+  cases c <;> rfl
+
+private theorem coreOp_eq_jmp_of_jmpTgt? {c : CoreOp} {t : UInt32}
+    (h : coreOpJmpTgt? c = some t) : c = .jmp t := by
+  let P : Prop := c = .jmp t; change P
+  cases c with
+  | jmp tgt => exact congrArg CoreOp.jmp (Option.some.inj h)
+  | _ => exact (opt_none_ne_some h).elim
+
+private theorem coreOp_remapTgt_jmp {f : UInt32 → UInt32} {c : CoreOp} {tgt0 : UInt32}
+    (h : c.remapTgt f = .jmp tgt0) : ∃ tgtG, c = .jmp tgtG ∧ f tgtG = tgt0 := by
+  have hq : (coreOpJmpTgt? c).map f = some tgt0 := by
+    rw [← coreOp_remapTgt_jmpTgt?, h]; rfl
+  cases hcj : coreOpJmpTgt? c with
+  | none => rw [hcj] at hq; cases hq
+  | some tgtG =>
+    rw [hcj] at hq
+    exact ⟨tgtG, coreOp_eq_jmp_of_jmpTgt? hcj, Option.some.inj hq⟩
+
+private theorem coreOpHasTgt_false_of_stepSymCore {c : CoreOp} {st st' : SymState}
+    (h : stepSymCore c st = some st') : coreOpHasTgt c = false := by
+  cases c <;> first | rfl | cases h
+
 theorem rebaseInstr0_eq_of_stepSym {oldEntry len : Nat} {insG : Instr} {st st' : SymState}
     (hstep : stepSym (rebaseInstr0 oldEntry len insG) st = some st') :
     rebaseInstr0 oldEntry len insG = insG := by
-  unfold rebaseInstr0 at hstep ⊢
-  by_cases h0 : (oldEntry == 0) = true
-  · simp [h0]
-  · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-    cases insG with
-    | core c =>
-      cases c <;> try rfl
-      all_goals dsimp only [CoreOp.remapTgt, stepSym, stepSymCore] at hstep; cases hstep
-    | opt _ | amode _ => rfl
-    | fbr _ => dsimp only [stepSym] at hstep; cases hstep
+  rw [rebaseInstr0_eq_remap] at hstep ⊢
+  cases insG with
+  | core c =>
+    have hc : coreOpHasTgt c = false := by
+      rw [← coreOp_remapTgt_hasTgt (rebaseMapTgt oldEntry len) c]
+      exact coreOpHasTgt_false_of_stepSymCore hstep
+    exact congrArg Instr.core (coreOp_remapTgt_eq_self hc)
+  | opt _ | amode _ => rfl
+  | fbr _ => cases hstep
+
+private theorem tgt_rebase_eq {fn : FnInfo} {tgtG tgt0 : UInt32}
+    (hrng : tgtInRange fn tgtG = true)
+    (heq : rebaseMapTgt fn.entry.toNat fn.codeLen.toNat tgtG = tgt0) :
+    tgtG.toNat = fn.entry.toNat + tgt0.toNat := by
+  unfold tgtInRange FastInterp.tgtInRange at hrng
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hrng
+  have hlt32 : fn.codeLen.toNat < 2 ^ 32 := UInt32.toNat_lt fn.codeLen
+  unfold rebaseMapTgt at heq
+  by_cases h0 : (fn.entry.toNat == 0) = true
+  · have ho0 : fn.entry.toNat = 0 := beq_iff_eq.mp h0
+    simp only [h0, ↓reduceIte] at heq; subst heq
+    rw [ho0, Nat.zero_add]
+  · have hsub_lt : tgtG.toNat - fn.entry.toNat < fn.codeLen.toNat :=
+      Nat.sub_lt_left_of_lt_add hrng.1 hrng.2
+    have hcond : (fn.entry.toNat ≤ tgtG.toNat &&
+        tgtG.toNat - fn.entry.toNat < fn.codeLen.toNat) = true := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hrng.1, hsub_lt⟩
+    simp only [h0, Bool.false_eq_true, ↓reduceIte, hcond] at heq
+    subst heq
+    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans hsub_lt hlt32),
+        Nat.add_sub_of_le hrng.1]
 
 theorem rebaseInstr0_jmp_iff {oldEntry len : Nat} {fn : FnInfo} {fns : Array FnInfo}
     {insG : Instr} {tgt0 : UInt32}
@@ -1131,128 +1314,96 @@ theorem rebaseInstr0_jmp_iff {oldEntry len : Nat} {fn : FnInfo} {fns : Array FnI
     (hwf : insG.wf fns fn = true)
     (h : rebaseInstr0 oldEntry len insG = .core (.jmp tgt0)) :
     ∃ tgtG, insG = .core (.jmp tgtG) ∧ tgtG.toNat = oldEntry + tgt0.toNat := by
-  have hlt32 : len < 2 ^ 32 := hlen ▸ UInt32.toNat_lt fn.codeLen
+  subst hent hlen
+  rw [rebaseInstr0_eq_remap] at h
   cases insG with
   | core c =>
-    cases c with
-    | jmp tgtG =>
-      dsimp only [Instr.wf, CoreOp.wf, tgtInRange, FastInterp.tgtInRange] at hwf
-      simp only [Bool.and_eq_true, decide_eq_true_eq, hent, hlen] at hwf
-      unfold rebaseInstr0 at h
-      by_cases h0 : (oldEntry == 0) = true
-      · have ho0 : oldEntry = 0 := beq_iff_eq.mp h0
-        simp only [h0, ↓reduceIte, Instr.core.injEq, CoreOp.jmp.injEq] at h
-        subst h; exact ⟨tgtG, rfl, by omega⟩
-      · simp only [h0, Bool.false_eq_true, ↓reduceIte] at h
-        dsimp only [CoreOp.remapTgt] at h
-        cases h
-        have hcond : (oldEntry ≤ tgtG.toNat && tgtG.toNat - oldEntry < len) = true := by
-          simp only [Bool.and_eq_true, decide_eq_true_eq]; omega
-        simp only [hcond, ↓reduceIte]
-        refine ⟨tgtG, rfl, ?_⟩
-        rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
-    | _ =>
-      unfold rebaseInstr0 at h
-      by_cases h0 : (oldEntry == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at h
-         try dsimp only [CoreOp.remapTgt] at h
-         cases h)
-  | opt _ | amode _ | fbr _ =>
-    unfold rebaseInstr0 at h
-    by_cases h0 : (oldEntry == 0) = true <;> simp [h0] at h
+    obtain ⟨tgtG, rfl, hmap⟩ := coreOp_remapTgt_jmp (Instr.core.inj h)
+    exact ⟨tgtG, rfl, tgt_rebase_eq hwf hmap⟩
+  | opt _ | amode _ | fbr _ => cases h
 
 theorem rebaseInstr0_bcall_eq {oldEntry len : Nat} {insG : Instr}
     {fnIdx : UInt32} {ab rb : Slot}
     (h : rebaseInstr0 oldEntry len insG = .core (.bcall fnIdx ab rb)) :
-    insG = .core (.bcall fnIdx ab rb) := by
-  cases insG with
-  | core c =>
-    cases c <;> unfold rebaseInstr0 at h <;>
-      (by_cases h0 : (oldEntry == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at h
-         try dsimp only [CoreOp.remapTgt] at h
-         cases h; try rfl))
-  | opt _ | amode _ | fbr _ =>
-    unfold rebaseInstr0 at h
-    by_cases h0 : (oldEntry == 0) = true <;> simp [h0] at h
+    insG = .core (.bcall fnIdx ab rb) :=
+  rebaseInstr0_eq_core_noTgt rfl h
 
 theorem rebaseInstr0_bcallt_eq {oldEntry len : Nat} {insG : Instr}
     {ti : UInt32} {ix ab rb : Slot} {ar rc : UInt16}
     (h : rebaseInstr0 oldEntry len insG = .core (.bcallt ti ix ab rb ar rc)) :
-    insG = .core (.bcallt ti ix ab rb ar rc) := by
-  cases insG with
-  | core c =>
-    cases c <;> unfold rebaseInstr0 at h <;>
-      (by_cases h0 : (oldEntry == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at h
-         try dsimp only [CoreOp.remapTgt] at h
-         cases h; try rfl))
-  | opt _ | amode _ | fbr _ =>
-    unfold rebaseInstr0 at h
-    by_cases h0 : (oldEntry == 0) = true <;> simp [h0] at h
+    insG = .core (.bcallt ti ix ab rb ar rc) :=
+  rebaseInstr0_eq_core_noTgt rfl h
 
 theorem rebaseInstr0_bcalli_eq {oldEntry len : Nat} {insG : Instr}
     {ptr ab rb : Slot} {ar rc : UInt16}
     (h : rebaseInstr0 oldEntry len insG = .core (.bcalli ptr ab rb ar rc)) :
-    insG = .core (.bcalli ptr ab rb ar rc) := by
-  cases insG with
-  | core c =>
-    cases c <;> unfold rebaseInstr0 at h <;>
-      (by_cases h0 : (oldEntry == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at h
-         try dsimp only [CoreOp.remapTgt] at h
-         cases h; try rfl))
-  | opt _ | amode _ | fbr _ =>
-    unfold rebaseInstr0 at h
-    by_cases h0 : (oldEntry == 0) = true <;> simp [h0] at h
+    insG = .core (.bcalli ptr ab rb ar rc) :=
+  rebaseInstr0_eq_core_noTgt rfl h
 
 theorem rebaseInstr0_bret_eq {oldEntry len : Nat} {insG : Instr} {rb : Slot}
     (h : rebaseInstr0 oldEntry len insG = .core (.bret rb)) :
-    insG = .core (.bret rb) := by
-  cases insG with
-  | core c =>
-    cases c <;> unfold rebaseInstr0 at h <;>
-      (by_cases h0 : (oldEntry == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at h
-         try dsimp only [CoreOp.remapTgt] at h
-         cases h; try rfl))
-  | opt _ | amode _ | fbr _ =>
-    unfold rebaseInstr0 at h
-    by_cases h0 : (oldEntry == 0) = true <;> simp [h0] at h
+    insG = .core (.bret rb) :=
+  rebaseInstr0_eq_core_noTgt rfl h
 
 theorem rebaseInstr0_trap_eq {oldEntry len : Nat} {insG : Instr}
     (h : rebaseInstr0 oldEntry len insG = .core .trap) :
-    insG = .core .trap := by
-  cases insG with
-  | core c =>
-    cases c <;> unfold rebaseInstr0 at h <;>
-      (by_cases h0 : (oldEntry == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at h
-         try dsimp only [CoreOp.remapTgt] at h
-         cases h; try rfl))
-  | opt _ | amode _ | fbr _ =>
-    unfold rebaseInstr0 at h
-    by_cases h0 : (oldEntry == 0) = true <;> simp [h0] at h
+    insG = .core .trap :=
+  rebaseInstr0_eq_core_noTgt rfl h
 
-private theorem tgt_rebase_eq {fn : FnInfo} {tgtG tgt0 : UInt32}
-    (hrng : tgtInRange fn tgtG = true)
-    (heq : (if (fn.entry.toNat == 0) = true then tgtG
-            else if (fn.entry.toNat ≤ tgtG.toNat &&
-                tgtG.toNat - fn.entry.toNat < fn.codeLen.toNat) = true
-              then UInt32.ofNat (tgtG.toNat - fn.entry.toNat) else tgtG) = tgt0) :
-    tgtG.toNat = fn.entry.toNat + tgt0.toNat := by
-  unfold tgtInRange FastInterp.tgtInRange at hrng
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hrng
-  have hlt32 : fn.codeLen.toNat < 2 ^ 32 := UInt32.toNat_lt fn.codeLen
-  by_cases h0 : (fn.entry.toNat == 0) = true
-  · have ho0 : fn.entry.toNat = 0 := beq_iff_eq.mp h0
-    simp only [h0, ↓reduceIte] at heq; subst heq; omega
-  · have hcond : (fn.entry.toNat ≤ tgtG.toNat &&
-        tgtG.toNat - fn.entry.toNat < fn.codeLen.toNat) = true := by
-      simp only [Bool.and_eq_true, decide_eq_true_eq]; omega
-    simp only [h0, Bool.false_eq_true, ↓reduceIte, hcond] at heq
-    subst heq
-    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
+private theorem stepSymBranch_jv_ok {fn : FnInfo} {sp roBase : UInt64}
+    {st : SymState} {f0 : List UInt64} {m0 : Mem 64} {s : AVM.State} {l d p : Array UInt64}
+    {b i : Slot} {tgtG : UInt32} {trueRaw : Nat}
+    (hb : b.toNat < s.frame.length) (hi : i.toNat < s.frame.length)
+    (ht : tgtG.toNat = fn.entry.toNat + trueRaw)
+    (hm : SymMatch f0 sp roBase m0 st s.frame s.mem l d p)
+    (condFn : SymVal → SymCond) (pred : UInt64 → Bool)
+    (hpred : ∀ v, v &&& 0xff = v →
+      evalSymCond f0 sp (l.push v) d p (condFn (.loadRes st.numLoads 1)) = pred v) :
+    let st' : SymState :=
+      { st with
+        events := st.events.push (.load 1 (mkAdd (st.get b) (st.get i)))
+        numLoads := st.numLoads + 1 }
+    let concrete : AVM.StepResult :=
+      match AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + AVM.frameGet s.frame i) 0xff with
+      | none => .trap
+      | some v => .next { s with pc := if pred v then tgtG.toNat else s.pc + 1 }
+    match replayEvents f0 sp roBase m0 #[] #[] #[] st'.events.toList with
+    | none => concrete = .trap
+    | some (m1, l1, d1, p1) =>
+      ∃ f1,
+        concrete = .next { s with
+          pc := if evalSymCond f0 sp l1 d1 p1 (condFn (.loadRes st.numLoads 1)) then
+                  fn.entry.toNat + trueRaw else s.pc + 1
+          frame := f1, mem := m1 } ∧
+        SymMatch f0 sp roBase m0 st' f1 m1 l1 d1 p1 := by
+  dsimp only
+  rw [replayEvents_push hm.replay_ok]
+  dsimp only [replayOneEvent]
+  rw [evalSym_mkAdd, ← hm.frameGet_eq hb, ← hm.frameGet_eq hi]
+  have hbm1 : bytesMask 1 = 0xff := rfl
+  rw [hbm1]
+  cases hld : AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + AVM.frameGet s.frame i) 0xff with
+  | none => rfl
+  | some v =>
+    refine ⟨s.frame, ?_, ?_⟩
+    · simp only [hpred v (memLoad_mask_idem hld), ← ht]
+    · exact {
+        env_size := hm.env_size
+        loads_size := by simp [hm.loads_size]
+        divs_size := hm.divs_size
+        pures_size := hm.pures_size
+        replay_ok := by
+          rw [replayEvents_push hm.replay_ok]
+          dsimp only [replayOneEvent]
+          rw [evalSym_mkAdd, ← hm.frameGet_eq hb, ← hm.frameGet_eq hi, hbm1, hld]
+        slot_eq := fun r hr => by
+          rw [evalSym_push_load (by
+            rw [hm.loads_size, hm.divs_size, hm.pures_size]
+            exact hm.ids_ok r (hm.env_size ▸ hr))]
+          exact hm.slot_eq r hr
+        ids_ok := fun r hr =>
+          SymVal.idsOk_mono (Nat.le_succ _) (Nat.le_refl _) (Nat.le_refl _) _ (hm.ids_ok r hr)
+      }
 
 /-- Unified forward + backward + trap soundness for all 15 conditional branches
 (rebased `0`-based `ins0` matched against global `insG`). -/
@@ -1275,313 +1426,139 @@ theorem stepSymBranch_spec {fns : Array FnInfo} {fn : FnInfo} {insG : Instr}
                             fn.entry.toNat + trueRaw else s.pc + 1
             frame := f1, mem := m1 } ∧
         SymMatch f0 sp roBase m0 st' f1 m1 l1 d1 p1 := by
-  have hmapTgt : ∀ tgtG : UInt32, tgtInRange fn tgtG = true →
-      tgtG.toNat = fn.entry.toNat +
-        (if (fn.entry.toNat == 0) = true then tgtG
-         else if (fn.entry.toNat ≤ tgtG.toNat &&
-             tgtG.toNat - fn.entry.toNat < fn.codeLen.toNat) = true
-           then UInt32.ofNat (tgtG.toNat - fn.entry.toNat) else tgtG).toNat :=
-    fun tgtG hr => tgt_rebase_eq hr rfl
+  rw [rebaseInstr0_eq_remap] at hbr
   cases insG with
-  | opt _ | amode _ =>
-    unfold rebaseInstr0 at hbr
-    by_cases h0 : (fn.entry.toNat == 0) = true <;>
-      (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr
-       dsimp only [stepSymBranch] at hbr; cases hbr)
+  | opt _ | amode _ => cases hbr
   | core c =>
-    cases c with
-    | beqz a tgtG =>
+    refine stepSymBranch_core_elim hbr
+      (fun a tgtG hc hs hcd ht0 => ?_) (fun a tgtG hc hs hcd ht0 => ?_)
+      (fun a b tgtG hc hs hcd ht0 => ?_) (fun a b tgtG hc hs hcd ht0 => ?_)
+      (fun a b tgtG hc hs hcd ht0 => ?_) (fun a b tgtG hc hs hcd ht0 => ?_)
+    · subst hc hs hcd ht0
       dsimp only [Instr.wf, CoreOp.wf] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [CoreOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execCore]
-        rw [evalSymCond_neg, evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
-        cases hEq : (AVM.frameGet s.frame a == 0) <;> simp [bne, hEq]
-    | bnez a tgtG =>
+      have ht := tgt_rebase_eq hwf.2 rfl
+      rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execCore]
+      rw [evalSymCond_neg, evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+      cases hEq : (AVM.frameGet s.frame a == 0) <;> simp [bne, hEq]
+    · subst hc hs hcd ht0
       dsimp only [Instr.wf, CoreOp.wf] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [CoreOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execCore]
-        rw [evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
-    | beq a b tgtG =>
+      have ht := tgt_rebase_eq hwf.2 rfl
+      rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execCore]
+      rw [evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+    · subst hc hs hcd ht0
       dsimp only [Instr.wf, CoreOp.wf] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [CoreOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execCore]
-        rw [evalSymCond_mkEq, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
-            ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
-    | bne a b tgtG =>
+      have ht := tgt_rebase_eq hwf.2 rfl
+      rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execCore]
+      rw [evalSymCond_mkEq, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
+          ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
+    · subst hc hs hcd ht0
       dsimp only [Instr.wf, CoreOp.wf] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [CoreOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execCore]
-        rw [evalSymCond_mkNe, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
-            ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
-    | bltu a b tgtG =>
+      have ht := tgt_rebase_eq hwf.2 rfl
+      rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execCore]
+      rw [evalSymCond_mkNe, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
+          ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
+    · subst hc hs hcd ht0
       dsimp only [Instr.wf, CoreOp.wf] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [CoreOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execCore]
-        rw [evalSymCond_mkUlt, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
-            ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
-    | bgeu a b tgtG =>
+      have ht := tgt_rebase_eq hwf.2 rfl
+      rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execCore]
+      rw [evalSymCond_mkUlt, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
+          ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
+    · subst hc hs hcd ht0
       dsimp only [Instr.wf, CoreOp.wf] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [CoreOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execCore]
-        rw [evalSymCond_mkUge, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
-            ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
-    | _ =>
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr
-         dsimp only [CoreOp.remapTgt, stepSymBranch] at hbr; cases hbr)
+      have ht := tgt_rebase_eq hwf.2 rfl
+      rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execCore]
+      rw [evalSymCond_mkUge, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
+          ← hm.frameGet_eq (hlen ▸ hwf.1.2), ← ht]
   | fbr f =>
     cases f with
     | jeqi a imm tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr)
-      all_goals
-        by_cases himm : (imm == 0) = true
-        · have hi0 : imm = 0 := beq_iff_eq.mp himm
-          simp only [himm, ↓reduceIte] at hbr; cases hbr
-          rw [hm.replay_ok]
-          refine ⟨s.frame, ?_, hm⟩
-          dsimp only [execIns, execFbr]
-          rw [evalSymCond_neg, evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1),
-              ← ht, hi0]
-          cases hEq : (AVM.frameGet s.frame a == 0) <;> simp [bne, hEq]
-        · simp only [himm, Bool.false_eq_true, ↓reduceIte] at hbr; cases hbr
-          rw [hm.replay_ok]
-          refine ⟨s.frame, ?_, hm⟩
-          dsimp only [execIns, execFbr]
-          rw [evalSymCond_mkEq, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+      have ht := tgt_rebase_eq hwf.2 rfl
+      dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr
+      by_cases himm : (imm == 0) = true
+      · have hi0 : imm = 0 := beq_iff_eq.mp himm
+        simp only [himm, ↓reduceIte] at hbr; cases hbr
+        rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+        rw [evalSymCond_neg, evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1),
+            ← ht, hi0]
+        cases hEq : (AVM.frameGet s.frame a == 0) <;> simp [bne, hEq]
+      · simp only [himm, Bool.false_eq_true, ↓reduceIte] at hbr; cases hbr
+        rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+        rw [evalSymCond_mkEq, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
     | jnei a imm tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr)
-      all_goals
-        by_cases himm : (imm == 0) = true
-        · have hi0 : imm = 0 := beq_iff_eq.mp himm
-          simp only [himm, ↓reduceIte] at hbr; cases hbr
-          rw [hm.replay_ok]
-          refine ⟨s.frame, ?_, hm⟩
-          dsimp only [execIns, execFbr]
-          rw [evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht, hi0]
-        · simp only [himm, Bool.false_eq_true, ↓reduceIte] at hbr; cases hbr
-          rw [hm.replay_ok]
-          refine ⟨s.frame, ?_, hm⟩
-          dsimp only [execIns, execFbr]
-          rw [evalSymCond_mkNe, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+      have ht := tgt_rebase_eq hwf.2 rfl
+      dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr
+      by_cases himm : (imm == 0) = true
+      · have hi0 : imm = 0 := beq_iff_eq.mp himm
+        simp only [himm, ↓reduceIte] at hbr; cases hbr
+        rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+        rw [evalSymCond_mkCondOfNonZero, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht, hi0]
+      · simp only [himm, Bool.false_eq_true, ↓reduceIte] at hbr; cases hbr
+        rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+        rw [evalSymCond_mkNe, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
     | jtst a imm tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execFbr]
-        rw [evalSymCond_mkNe, evalSym_mkAndI, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+      have ht := tgt_rebase_eq hwf.2 rfl
+      cases hbr; rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+      rw [evalSymCond_mkNe, evalSym_mkAndI, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
     | jntst a imm tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execFbr]
-        rw [evalSymCond_mkEq, evalSym_mkAndI, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+      have ht := tgt_rebase_eq hwf.2 rfl
+      cases hbr; rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+      rw [evalSymCond_mkEq, evalSym_mkAndI, evalSym, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
     | jsgt8 a tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execFbr]
-        rw [evalSymCond, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+      have ht := tgt_rebase_eq hwf.2 rfl
+      cases hbr; rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+      rw [evalSymCond, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
     | jslt8 a tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [hm.replay_ok]
-        refine ⟨s.frame, ?_, hm⟩
-        dsimp only [execIns, execFbr]
-        rw [evalSymCond, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
+      have ht := tgt_rebase_eq hwf.2 rfl
+      cases hbr; rw [hm.replay_ok]; refine ⟨s.frame, ?_, hm⟩; dsimp only [execIns, execFbr]
+      rw [evalSymCond, ← hm.frameGet_eq (hlen ▸ hwf.1), ← ht]
     | jvgt b i tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [replayEvents_push hm.replay_ok]
-        dsimp only [replayOneEvent, execIns, execFbr]
-        rw [evalSym_mkAdd, ← hm.frameGet_eq (hlen ▸ hwf.1.1), ← hm.frameGet_eq (hlen ▸ hwf.1.2)]
-        have hbm1 : bytesMask 1 = 0xff := rfl
-        rw [hbm1]
-        cases hld : AVM.memLoad s.mem 1 false
-            (AVM.frameGet s.frame b + AVM.frameGet s.frame i) 0xff with
-        | none => rfl
-        | some v =>
-          have hvm := memLoad_mask_idem hld
-          have hget : (l.push v).getD st.numLoads 0 = v := by
-            rw [← hm.loads_size]; exact array_getD_push_self l v 0
-          refine ⟨s.frame, ?_, ?_⟩
-          · dsimp only [evalSymCond, evalSym]
-            congr 2
-            simp only [hget, hbm1, hvm, ← ht]
-          · exact {
-              env_size := hm.env_size
-              loads_size := by simp [hm.loads_size]
-              divs_size := hm.divs_size
-              pures_size := hm.pures_size
-              replay_ok := by
-                rw [replayEvents_push hm.replay_ok]
-                dsimp only [replayOneEvent]
-                rw [evalSym_mkAdd, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
-                    ← hm.frameGet_eq (hlen ▸ hwf.1.2), hbm1, hld]
-              slot_eq := fun r hr => by
-                rw [evalSym_push_load (by
-                  rw [hm.loads_size, hm.divs_size, hm.pures_size]
-                  exact hm.ids_ok r (hm.env_size ▸ hr))]
-                exact hm.slot_eq r hr
-              ids_ok := fun r hr =>
-                SymVal.idsOk_mono (Nat.le_succ _) (Nat.le_refl _) (Nat.le_refl _) _ (hm.ids_ok r hr)
-            }
+      cases hbr
+      refine stepSymBranch_jv_ok (hlen ▸ hwf.1.1) (hlen ▸ hwf.1.2) (tgt_rebase_eq hwf.2 rfl) hm
+        .sgt8 isSgt8 fun v hvm => ?_
+      dsimp only [evalSymCond, evalSym]
+      rw [← hm.loads_size, array_getD_push_self, show bytesMask 1 = 0xff from rfl, hvm]
     | jvge b i tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        rw [replayEvents_push hm.replay_ok]
-        dsimp only [replayOneEvent, execIns, execFbr]
-        rw [evalSym_mkAdd, ← hm.frameGet_eq (hlen ▸ hwf.1.1), ← hm.frameGet_eq (hlen ▸ hwf.1.2)]
-        have hbm1 : bytesMask 1 = 0xff := rfl
-        rw [hbm1]
-        cases hld : AVM.memLoad s.mem 1 false
-            (AVM.frameGet s.frame b + AVM.frameGet s.frame i) 0xff with
-        | none => rfl
-        | some v =>
-          have hvm := memLoad_mask_idem hld
-          have hget : (l.push v).getD st.numLoads 0 = v := by
-            rw [← hm.loads_size]; exact array_getD_push_self l v 0
-          refine ⟨s.frame, ?_, ?_⟩
-          · dsimp only [evalSymCond, evalSym]
-            congr 2
-            simp only [hget, hbm1, hvm, ← ht]
-          · exact {
-              env_size := hm.env_size
-              loads_size := by simp [hm.loads_size]
-              divs_size := hm.divs_size
-              pures_size := hm.pures_size
-              replay_ok := by
-                rw [replayEvents_push hm.replay_ok]
-                dsimp only [replayOneEvent]
-                rw [evalSym_mkAdd, ← hm.frameGet_eq (hlen ▸ hwf.1.1),
-                    ← hm.frameGet_eq (hlen ▸ hwf.1.2), hbm1, hld]
-              slot_eq := fun r hr => by
-                rw [evalSym_push_load (by
-                  rw [hm.loads_size, hm.divs_size, hm.pures_size]
-                  exact hm.ids_ok r (hm.env_size ▸ hr))]
-                exact hm.slot_eq r hr
-              ids_ok := fun r hr =>
-                SymVal.idsOk_mono (Nat.le_succ _) (Nat.le_refl _) (Nat.le_refl _) _ (hm.ids_ok r hr)
-            }
+      cases hbr
+      refine stepSymBranch_jv_ok (hlen ▸ hwf.1.1) (hlen ▸ hwf.1.2) (tgt_rebase_eq hwf.2 rfl) hm
+        .sge8 isSge8 fun v hvm => ?_
+      dsimp only [evalSymCond, evalSym]
+      rw [← hm.loads_size, array_getD_push_self, show bytesMask 1 = 0xff from rfl, hvm]
     | incjlt i lim tgtG =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-      have ht := hmapTgt tgtG hwf.2
-      unfold rebaseInstr0 at hbr
-      by_cases h0 : (fn.entry.toNat == 0) = true <;>
-        (simp only [h0, ↓reduceIte, Bool.false_eq_true] at hbr ht
-         dsimp only [FbrOp.remapTgt, stepSymBranch] at hbr; cases hbr)
-      all_goals
-        have hvi : AVM.frameGet s.frame i + 1 =
-            evalSym f0 sp l d p (mkAdd (st.get i) (.imm 1)) := by
-          rw [evalSym_mkAdd, evalSym, hm.frameGet_eq (hlen ▸ hwf.1.1)]
-        have hm' := stepSym_set1_ok hm (hlen ▸ hwf.1.1) hvi
-          (idsOk_mkAdd (hm.get_idsOk (hlen ▸ hwf.1.1)) trivial)
-        have hvlim : AVM.frameGet (AVM.frameSet s.frame i (AVM.frameGet s.frame i + 1)) lim =
-            evalSym f0 sp l d p ((st.set1 i (mkAdd (st.get i) (.imm 1))).get lim) :=
-          hm'.frameGet_eq (by rw [frameSet_length, hlen]; exact hwf.1.2)
-        dsimp only [SymState.set1]
-        rw [hm.replay_ok]
-        refine ⟨AVM.frameSet s.frame i (AVM.frameGet s.frame i + 1), ?_, hm'⟩
-        dsimp only [execIns, execFbr]
-        congr 2
-        have hc : evalSymCond f0 sp l d p
-            (mkUlt (mkAdd (st.get i) (.imm 1)) ((st.set1 i (mkAdd (st.get i) (.imm 1))).get lim)) =
-          decide (AVM.frameGet s.frame i + 1 <
-            AVM.frameGet (AVM.frameSet s.frame i (AVM.frameGet s.frame i + 1)) lim) := by
-          rw [evalSymCond_mkUlt, ← hvi, ← hvlim]
-        dsimp only [SymState.set1] at hc
-        simp only [hc, ← ht, decide_eq_true_eq]
+      have ht := tgt_rebase_eq hwf.2 rfl
+      cases hbr
+      have hvi : AVM.frameGet s.frame i + 1 =
+          evalSym f0 sp l d p (mkAdd (st.get i) (.imm 1)) := by
+        rw [evalSym_mkAdd, evalSym, hm.frameGet_eq (hlen ▸ hwf.1.1)]
+      have hm' := stepSym_set1_ok hm (hlen ▸ hwf.1.1) hvi
+        (idsOk_mkAdd (hm.get_idsOk (hlen ▸ hwf.1.1)) trivial)
+      have hvlim : AVM.frameGet (AVM.frameSet s.frame i (AVM.frameGet s.frame i + 1)) lim =
+          evalSym f0 sp l d p ((st.set1 i (mkAdd (st.get i) (.imm 1))).get lim) :=
+        hm'.frameGet_eq (by rw [frameSet_length, hlen]; exact hwf.1.2)
+      dsimp only [SymState.set1]; rw [hm.replay_ok]
+      refine ⟨AVM.frameSet s.frame i (AVM.frameGet s.frame i + 1), ?_, hm'⟩
+      dsimp only [execIns, execFbr]; congr 2
+      have hc : evalSymCond f0 sp l d p
+          (mkUlt (mkAdd (st.get i) (.imm 1)) ((st.set1 i (mkAdd (st.get i) (.imm 1))).get lim)) =
+        decide (AVM.frameGet s.frame i + 1 <
+          AVM.frameGet (AVM.frameSet s.frame i (AVM.frameGet s.frame i + 1)) lim) := by
+        rw [evalSymCond_mkUlt, ← hvi, ← hvlim]
+      dsimp only [SymState.set1] at hc
+      simp only [hc, ← ht, decide_eq_true_eq]
 
 /-! ## 5. Block-Runner Soundness (`runSymSrcAux_sound`, `runSymDstAux_sound`, `chaseToSync`) -/
 
@@ -1670,7 +1647,7 @@ private theorem code_get_of_rebase {P : Prog} {fn : FnInfo} {k : Nat} {ins0 : In
     rcases Nat.lt_or_ge k fn.codeLen.toNat with h | h
     · exact h
     · have hnone : (extractSlice P.code fn)[k]? = none :=
-        Array.getElem?_eq_none (by rw [extractSlice_size]; omega)
+        Array.getElem?_eq_none (by rw [extractSlice_size]; exact h)
       simp [hnone] at hget
   have hex : (extractSlice P.code fn)[k]? = some ((extractSlice P.code fn).getD k .trap) := by
     have hlt : k < (extractSlice P.code fn).size := by rw [extractSlice_size]; exact hk
@@ -1689,6 +1666,159 @@ private theorem code_get_of_rebase {P : Prog} {fn : FnInfo} {k : Nat} {ins0 : In
   rw [← heq] at hcode hget
   exact ⟨insG, hk, hcode, hwg, hget.symm⟩
 
+private theorem runSymBranch_case {sz cur : Nat} {ins : Instr} {st : SymState} {exit : SymExit}
+    {P : Prop}
+    (h : (match stepSymBranch ins st with
+      | some (st', cond, trueRaw) =>
+        if cur + 1 < sz then some (.branch cur st' cond trueRaw (cur + 1)) else none
+      | none => none) = some exit)
+    (k : ∀ st1 cond trueRaw, stepSymBranch ins st = some (st1, cond, trueRaw) →
+      cur + 1 < sz → exit = .branch cur st1 cond trueRaw (cur + 1) → P) : P := by
+  cases hbr : stepSymBranch ins st with
+  | none => rw [hbr] at h; exact (opt_none_ne_some h).elim
+  | some br =>
+    rcases br with ⟨st1, cond, trueRaw⟩
+    rw [hbr] at h
+    by_cases hlt : cur + 1 < sz
+    · simp only [hlt, ↓reduceIte, Option.some.injEq] at h
+      exact k st1 cond trueRaw hbr hlt h.symm
+    · simp only [hlt, ↓reduceIte] at h; exact (opt_none_ne_some h).elim
+
+private theorem runSym_none_elim {sz cur : Nat} {st : SymState} {ins : Instr} {exit : SymExit}
+    {onJmp : UInt32 → Option SymExit} {P : Prop}
+    (h : (match ins with
+      | .core (.jmp tgt) => onJmp tgt
+      | .core (.bcall fnIdx argBase retBase) => some (.call cur st fnIdx argBase retBase)
+      | .core (.bcallt tblIdx idxSlot argBase retBase arity retCount) =>
+        some (.callTable cur st tblIdx idxSlot argBase retBase arity retCount)
+      | .core (.bcalli ptrSlot argBase retBase arity retCount) =>
+        some (.callInd cur st ptrSlot argBase retBase arity retCount)
+      | .core (.bret resBase) => some (.ret cur st resBase)
+      | .core .trap => some .trap
+      | _ =>
+        match stepSymBranch ins st with
+        | some (st', cond, trueRaw) =>
+          if cur + 1 < sz then some (.branch cur st' cond trueRaw (cur + 1)) else none
+        | none => none) = some exit)
+    (hJmp : ∀ tgt, ins = .core (.jmp tgt) → onJmp tgt = some exit → P)
+    (hCall : ∀ fnIdx ab rb, ins = .core (.bcall fnIdx ab rb) →
+      exit = .call cur st fnIdx ab rb → P)
+    (hCallT : ∀ ti ix ab rb ar rc, ins = .core (.bcallt ti ix ab rb ar rc) →
+      exit = .callTable cur st ti ix ab rb ar rc → P)
+    (hCallI : ∀ ptr ab rb ar rc, ins = .core (.bcalli ptr ab rb ar rc) →
+      exit = .callInd cur st ptr ab rb ar rc → P)
+    (hRet : ∀ rb, ins = .core (.bret rb) → exit = .ret cur st rb → P)
+    (hTrap : ins = .core .trap → exit = .trap → P)
+    (hBr : ∀ st1 cond trueRaw, stepSymBranch ins st = some (st1, cond, trueRaw) →
+      cur + 1 < sz → exit = .branch cur st1 cond trueRaw (cur + 1) → P) : P := by
+  cases ins with
+  | opt _ | amode _ => exact (opt_none_ne_some h).elim
+  | fbr _ => exact runSymBranch_case h hBr
+  | core c =>
+    cases c with
+    | jmp tgt => exact hJmp tgt rfl h
+    | bcall fnIdx ab rb => exact hCall fnIdx ab rb rfl (Option.some.inj h).symm
+    | bcallt ti ix ab rb ar rc => exact hCallT ti ix ab rb ar rc rfl (Option.some.inj h).symm
+    | bcalli ptr ab rb ar rc => exact hCallI ptr ab rb ar rc rfl (Option.some.inj h).symm
+    | bret rb => exact hRet rb rfl (Option.some.inj h).symm
+    | trap => exact hTrap rfl (Option.some.inj h).symm
+    | beqz _ _ | bnez _ _ | beq _ _ _ | bne _ _ _ | bltu _ _ _ | bgeu _ _ _ =>
+      exact runSymBranch_case h hBr
+    | _ => exact (opt_none_ne_some h).elim
+
+private abbrev SrcSteppedOutcome (P : Prog) (fn : FnInfo) (f0 : List UInt64) (sp : UInt64)
+    (m0 : Mem 64) (s : AVM.State) (remFuel : Nat) : SymExit → Prop
+  | .syncPt kEnd stEnd =>
+    ∃ steps sE lE dE pE, steps ≤ remFuel ∧ runSteps P steps s = some sE ∧
+      sE.pc = fn.entry.toNat + kEnd ∧ sE.retCount = s.retCount ∧ sE.stk = s.stk ∧
+      SymMatch f0 sp P.roBase m0 stEnd sE.frame sE.mem lE dE pE
+  | .branch _ stEnd cond trueRaw falseRaw =>
+    ∃ steps sE lE dE pE, 0 < steps ∧ steps ≤ remFuel ∧ runSteps P steps s = some sE ∧
+      sE.pc = fn.entry.toNat +
+        (if evalSymCond f0 sp lE dE pE cond then trueRaw else falseRaw) ∧
+      sE.retCount = s.retCount ∧ sE.stk = s.stk ∧
+      SymMatch f0 sp P.roBase m0 stEnd sE.frame sE.mem lE dE pE
+  | .call callOff stEnd fnIdx ab rb =>
+    ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
+      sA.pc = fn.entry.toNat + callOff ∧
+      P.code[sA.pc]? = some (.core (.bcall fnIdx ab rb)) ∧
+      sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
+      SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
+  | .callTable callOff stEnd ti ix ab rb ar rc =>
+    ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
+      sA.pc = fn.entry.toNat + callOff ∧
+      P.code[sA.pc]? = some (.core (.bcallt ti ix ab rb ar rc)) ∧
+      sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
+      SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
+  | .callInd callOff stEnd ptr ab rb ar rc =>
+    ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
+      sA.pc = fn.entry.toNat + callOff ∧
+      P.code[sA.pc]? = some (.core (.bcalli ptr ab rb ar rc)) ∧
+      sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
+      SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
+  | .ret retOff stEnd rb =>
+    ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
+      sA.pc = fn.entry.toNat + retOff ∧
+      P.code[sA.pc]? = some (.core (.bret rb)) ∧
+      sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
+      SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
+  | .trap => False
+
+private theorem runSymSrcAux_lift_step {P : Prog} {fn : FnInfo} {f0 : List UInt64} {sp : UInt64}
+    {m0 : Mem 64} {stepped : Bool} {exit : SymExit} {s s1 : AVM.State} {remFuel : Nat}
+    (hrf : remFuel = (remFuel - 1) + 1) (hst1 : step P s = .next s1)
+    (hrc : s1.retCount = s.retCount) (hstk : s1.stk = s.stk)
+    (ih : SrcSteppedOutcome P fn f0 sp m0 s1 (remFuel - 1) exit) :
+    (stepped = true → SrcSteppedOutcome P fn f0 sp m0 s remFuel exit) ∧
+    (stepped = false → SrcRunOutcome P fn f0 sp m0 s remFuel exit) := by
+  have lift : ∀ {n : Nat} {sEnd : AVM.State},
+      runSteps P n s1 = some sEnd → runSteps P (n + 1) s = some sEnd := fun hn => by
+    rw [Nat.add_comm]; exact runSteps_add (runSteps_one hst1) hn
+  cases exit with
+  | syncPt kEnd stEnd =>
+    rcases ih with ⟨stN, sE, lE, dE, pE, hleN, hrN, hpcE, hrcE, hstkE, hmE⟩
+    have hle' : stN + 1 ≤ remFuel := hrf ▸ Nat.add_le_add_right hleN 1
+    exact ⟨fun _ => ⟨stN + 1, sE, lE, dE, pE, hle', lift hrN, hpcE, hrcE.trans hrc,
+             hstkE.trans hstk, hmE⟩,
+           fun _ => .syncPt (stN + 1) (Nat.zero_lt_succ _) hle' sE lE dE pE
+             (lift hrN) hpcE (hrcE.trans hrc) (hstkE.trans hstk) hmE⟩
+  | branch brOff stEnd cond trueRaw falseRaw =>
+    rcases ih with ⟨stN, sE, lE, dE, pE, _, hleN, hrN, hpcE, hrcE, hstkE, hmE⟩
+    have hle' : stN + 1 ≤ remFuel := hrf ▸ Nat.add_le_add_right hleN 1
+    exact ⟨fun _ => ⟨stN + 1, sE, lE, dE, pE, Nat.zero_lt_succ _, hle', lift hrN, hpcE,
+             hrcE.trans hrc, hstkE.trans hstk, hmE⟩,
+           fun _ => .branch (stN + 1) (Nat.zero_lt_succ _) hle' sE lE dE pE
+             (lift hrN) hpcE (hrcE.trans hrc) (hstkE.trans hstk) hmE⟩
+  | call callOff stEnd fnIdx ab rb =>
+    rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
+    have hlt' : pf + 1 < remFuel := hrf ▸ Nat.add_lt_add_right hltP 1
+    exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, hlt', lift hrP, hpcA, hcdA,
+             hrcA.trans hrc, hstkA.trans hstk, hmA⟩,
+           fun _ => .call (pf + 1) hlt' sA lA dA pA
+             (lift hrP) hpcA hcdA (hrcA.trans hrc) (hstkA.trans hstk) hmA⟩
+  | callTable callOff stEnd ti ix ab rb ar rc =>
+    rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
+    have hlt' : pf + 1 < remFuel := hrf ▸ Nat.add_lt_add_right hltP 1
+    exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, hlt', lift hrP, hpcA, hcdA,
+             hrcA.trans hrc, hstkA.trans hstk, hmA⟩,
+           fun _ => .callTable (pf + 1) hlt' sA lA dA pA
+             (lift hrP) hpcA hcdA (hrcA.trans hrc) (hstkA.trans hstk) hmA⟩
+  | callInd callOff stEnd ptr ab rb ar rc =>
+    rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
+    have hlt' : pf + 1 < remFuel := hrf ▸ Nat.add_lt_add_right hltP 1
+    exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, hlt', lift hrP, hpcA, hcdA,
+             hrcA.trans hrc, hstkA.trans hstk, hmA⟩,
+           fun _ => .callInd (pf + 1) hlt' sA lA dA pA
+             (lift hrP) hpcA hcdA (hrcA.trans hrc) (hstkA.trans hstk) hmA⟩
+  | ret retOff stEnd rb =>
+    rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
+    have hlt' : pf + 1 < remFuel := hrf ▸ Nat.add_lt_add_right hltP 1
+    exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, hlt', lift hrP, hpcA, hcdA,
+             hrcA.trans hrc, hstkA.trans hstk, hmA⟩,
+           fun _ => .ret (pf + 1) hlt' sA lA dA pA
+             (lift hrP) hpcA hcdA (hrcA.trans hrc) (hstkA.trans hstk) hmA⟩
+  | trap => exact ⟨fun _ => ih, fun _ => ih.elim⟩
+
 private theorem runSymSrcAux_sound_aux {P : Prog} {fn : FnInfo}
     {sync : Array (Option Nat)} {f0 : List UInt64} {sp : UInt64} {m0 : Mem 64}
     (hfit : fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size)
@@ -1703,43 +1833,7 @@ private theorem runSymSrcAux_sound_aux {P : Prog} {fn : FnInfo}
         P.evalSp pc (s.stk.map (·.pc)) = sp) →
       SymMatch f0 sp P.roBase m0 st s.frame s.mem l d p →
       run P remFuel s = .done res m' →
-      (stepped = true →
-        match exit with
-        | .syncPt kEnd stEnd =>
-          ∃ steps s1 l1 d1 p1, steps ≤ remFuel ∧ runSteps P steps s = some s1 ∧
-            s1.pc = fn.entry.toNat + kEnd ∧ s1.retCount = s.retCount ∧ s1.stk = s.stk ∧
-            SymMatch f0 sp P.roBase m0 stEnd s1.frame s1.mem l1 d1 p1
-        | .branch _ stEnd cond trueRaw falseRaw =>
-          ∃ steps s1 l1 d1 p1, 0 < steps ∧ steps ≤ remFuel ∧ runSteps P steps s = some s1 ∧
-            s1.pc = fn.entry.toNat +
-              (if evalSymCond f0 sp l1 d1 p1 cond then trueRaw else falseRaw) ∧
-            s1.retCount = s.retCount ∧ s1.stk = s.stk ∧
-            SymMatch f0 sp P.roBase m0 stEnd s1.frame s1.mem l1 d1 p1
-        | .call callOff stEnd fnIdx ab rb =>
-          ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
-            sA.pc = fn.entry.toNat + callOff ∧
-            P.code[sA.pc]? = some (.core (.bcall fnIdx ab rb)) ∧
-            sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
-            SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
-        | .callTable callOff stEnd ti ix ab rb ar rc =>
-          ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
-            sA.pc = fn.entry.toNat + callOff ∧
-            P.code[sA.pc]? = some (.core (.bcallt ti ix ab rb ar rc)) ∧
-            sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
-            SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
-        | .callInd callOff stEnd ptr ab rb ar rc =>
-          ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
-            sA.pc = fn.entry.toNat + callOff ∧
-            P.code[sA.pc]? = some (.core (.bcalli ptr ab rb ar rc)) ∧
-            sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
-            SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
-        | .ret retOff stEnd rb =>
-          ∃ pref sA lA dA pA, pref < remFuel ∧ runSteps P pref s = some sA ∧
-            sA.pc = fn.entry.toNat + retOff ∧
-            P.code[sA.pc]? = some (.core (.bret rb)) ∧
-            sA.retCount = s.retCount ∧ sA.stk = s.stk ∧
-            SymMatch f0 sp P.roBase m0 stEnd sA.frame sA.mem lA dA pA
-        | .trap => False) ∧
+      (stepped = true → SrcSteppedOutcome P fn f0 sp m0 s remFuel exit) ∧
       (stepped = false → SrcRunOutcome P fn f0 sp m0 s remFuel exit)
   | 0, _, _, _, _, _, _, _, _, _, _, _, hrun, _, _, _, _, _ => by cases hrun
   | fuel + 1, cur, stepped, st, exit, s, l, d, p, remFuel, res, m',
@@ -1749,10 +1843,8 @@ private theorem runSymSrcAux_sound_aux {P : Prog} {fn : FnInfo}
     · simp only [hstop, ↓reduceIte, Option.some.injEq] at hrun
       subst hrun
       simp only [Bool.and_eq_true] at hstop
-      constructor
-      · intro _
-        exact ⟨0, s, l, d, p, Nat.zero_le _, rfl, hpc, rfl, rfl, hm⟩
-      · intro hf; rw [hf] at hstop; cases hstop.1
+      exact ⟨fun _ => ⟨0, s, l, d, p, Nat.zero_le _, rfl, hpc, rfl, rfl, hm⟩,
+             fun hf => by rw [hf] at hstop; cases hstop.1⟩
     · simp only [hstop, Bool.false_eq_true, ↓reduceIte] at hrun
       cases hget : (rebaseSlice0 fn.entry.toNat fn.codeLen.toNat
           (extractSlice P.code fn))[cur]? with
@@ -1761,9 +1853,11 @@ private theorem runSymSrcAux_sound_aux {P : Prog} {fn : FnInfo}
         rw [hget] at hrun; dsimp only at hrun
         obtain ⟨insG, hcur_lt, hcg, hwg, hins0⟩ := code_get_of_rebase hfit hwfR hget
         have hstep_eq : step P s = execIns P.fns insG s P.callTables sp P.roBase := by
-          dsimp only [step]; rw [hpc, hcg, hsp (fn.entry.toNat + cur) (by omega) (by omega)]
+          dsimp only [step]
+          rw [hpc, hcg, hsp (fn.entry.toNat + cur) (Nat.le_add_right _ _)
+            (Nat.add_lt_add_left hcur_lt _)]
         have hposFuel : 0 < remFuel := run_succ_of_done hdone
-        have hrf : remFuel = (remFuel - 1) + 1 := by omega
+        have hrf : remFuel = (remFuel - 1) + 1 := (Nat.sub_add_cancel hposFuel).symm
         cases hss : stepSym ins0 st with
         | some st1 =>
           rw [hss] at hrun; dsimp only at hrun
@@ -1786,219 +1880,82 @@ private theorem runSymSrcAux_sound_aux {P : Prog} {fn : FnInfo}
               have hst1 : step P s = .next s1 := by rw [hstep_eq]; exact hex1
               have hdone1 : run P (remFuel - 1) s1 = .done res m' := by
                 rw [hrf, run, hst1] at hdone; exact hdone
-              have hlen1 : s1.frame.length = fn.numSlots.toNat := by
-                have h1 := hm1.env_size
-                have h0 := hm.env_size
-                have hs : st1.env.size = st.env.size := stepSym_env_size hss
-                dsimp only [s1]; omega
+              have hlen1 : s1.frame.length = fn.numSlots.toNat :=
+                hm1.env_size.symm.trans ((stepSym_env_size hss).trans (hm.env_size.trans hlen))
+              have hpc1 : s1.pc = fn.entry.toNat + (cur + 1) :=
+                (congrArg (· + 1) hpc).trans (Nat.add_assoc _ _ _)
               have ih := (runSymSrcAux_sound_aux hfit hwfR fuel (cur + 1) true st1 exit s1 l1 d1 p1
-                (remFuel - 1) res m' hrun (by dsimp only [s1]; omega) hlen1 hsp hm1 hdone1).1 rfl
-              have lift : ∀ {n : Nat} {sEnd : AVM.State},
-                  runSteps P n s1 = some sEnd → runSteps P (n + 1) s = some sEnd := by
-                intro n sEnd hn
-                rw [show n + 1 = 1 + n by omega]
-                exact runSteps_add (runSteps_one hst1) hn
-              cases exit with
-              | syncPt kEnd stEnd =>
-                rcases ih with ⟨stN, sE, lE, dE, pE, hleN, hrN, hpcE, hrcE, hstkE, hmE⟩
-                exact ⟨fun _ => ⟨stN + 1, sE, lE, dE, pE, by omega,
-                         lift hrN, hpcE, hrcE, hstkE, hmE⟩,
-                       fun _ => .syncPt (stN + 1) (Nat.zero_lt_succ _) (by omega) sE lE dE pE
-                         (lift hrN) hpcE hrcE hstkE hmE⟩
-              | branch brOff stEnd cond trueRaw falseRaw =>
-                rcases ih with ⟨stN, sE, lE, dE, pE, _, hleN, hrN, hpcE, hrcE, hstkE, hmE⟩
-                exact ⟨fun _ => ⟨stN + 1, sE, lE, dE, pE, Nat.zero_lt_succ _, by omega,
-                         lift hrN, hpcE, hrcE, hstkE, hmE⟩,
-                       fun _ => .branch (stN + 1) (Nat.zero_lt_succ _) (by omega) sE lE dE pE
-                         (lift hrN) hpcE hrcE hstkE hmE⟩
-              | call callOff stEnd fnIdx ab rb =>
-                rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                         lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                       fun _ => .call (pf + 1) (by omega) sA lA dA pA
-                         (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-              | callTable callOff stEnd ti ix ab rb ar rc =>
-                rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                         lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                       fun _ => .callTable (pf + 1) (by omega) sA lA dA pA
-                         (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-              | callInd callOff stEnd ptr ab rb ar rc =>
-                rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                         lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                       fun _ => .callInd (pf + 1) (by omega) sA lA dA pA
-                         (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-              | ret retOff stEnd rb =>
-                rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                         lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                       fun _ => .ret (pf + 1) (by omega) sA lA dA pA
-                         (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-              | trap => exact ⟨fun _ => ih, fun _ => ih.elim⟩
+                (remFuel - 1) res m' hrun hpc1 hlen1 hsp hm1 hdone1).1 rfl
+              exact runSymSrcAux_lift_step hrf hst1 rfl rfl ih
           · simp only [hnext, ↓reduceIte] at hrun; cases hrun
         | none =>
           rw [hss] at hrun; dsimp only at hrun
-          cases hins0C : ins0 with
-          | core c =>
-            cases c with
-            | jmp tgt0 =>
-              rw [hins0C] at hrun
-              by_cases htlt : tgt0.toNat <
-                  (rebaseSlice0 fn.entry.toNat fn.codeLen.toNat (extractSlice P.code fn)).size
-              · simp only [htlt, ↓reduceIte] at hrun
-                obtain ⟨tgtG, hinsG_eq, htgt_eq⟩ :=
-                  rebaseInstr0_jmp_iff rfl rfl hwg (hins0.symm.trans hins0C)
-                let s1 : AVM.State := { s with pc := tgtG.toNat }
-                have hst1 : step P s = .next s1 := by
-                  rw [hstep_eq, hinsG_eq]; rfl
-                have hdone1 : run P (remFuel - 1) s1 = .done res m' := by
-                  rw [hrf, run, hst1] at hdone; exact hdone
-                have ih := (runSymSrcAux_sound_aux hfit hwfR fuel tgt0.toNat true st exit s1 l d p
-                  (remFuel - 1) res m' hrun htgt_eq hlen hsp hm hdone1).1 rfl
-                have lift : ∀ {n : Nat} {sEnd : AVM.State},
-                    runSteps P n s1 = some sEnd → runSteps P (n + 1) s = some sEnd := by
-                  intro n sEnd hn
-                  rw [show n + 1 = 1 + n by omega]
-                  exact runSteps_add (runSteps_one hst1) hn
-                cases exit with
-                | syncPt kEnd stEnd =>
-                  rcases ih with ⟨stN, sE, lE, dE, pE, hleN, hrN, hpcE, hrcE, hstkE, hmE⟩
-                  exact ⟨fun _ => ⟨stN + 1, sE, lE, dE, pE, by omega,
-                           lift hrN, hpcE, hrcE, hstkE, hmE⟩,
-                         fun _ => .syncPt (stN + 1) (Nat.zero_lt_succ _) (by omega) sE lE dE pE
-                           (lift hrN) hpcE hrcE hstkE hmE⟩
-                | branch brOff stEnd cond trueRaw falseRaw =>
-                  rcases ih with ⟨stN, sE, lE, dE, pE, _, hleN, hrN, hpcE, hrcE, hstkE, hmE⟩
-                  exact ⟨fun _ => ⟨stN + 1, sE, lE, dE, pE, Nat.zero_lt_succ _, by omega,
-                           lift hrN, hpcE, hrcE, hstkE, hmE⟩,
-                         fun _ => .branch (stN + 1) (Nat.zero_lt_succ _) (by omega) sE lE dE pE
-                           (lift hrN) hpcE hrcE hstkE hmE⟩
-                | call callOff stEnd fnIdx ab rb =>
-                  rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                  exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                           lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                         fun _ => .call (pf + 1) (by omega) sA lA dA pA
-                           (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-                | callTable callOff stEnd ti ix ab rb ar rc =>
-                  rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                  exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                           lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                         fun _ => .callTable (pf + 1) (by omega) sA lA dA pA
-                           (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-                | callInd callOff stEnd ptr ab rb ar rc =>
-                  rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                  exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                           lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                         fun _ => .callInd (pf + 1) (by omega) sA lA dA pA
-                           (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-                | ret retOff stEnd rb =>
-                  rcases ih with ⟨pf, sA, lA, dA, pA, hltP, hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩
-                  exact ⟨fun _ => ⟨pf + 1, sA, lA, dA, pA, by omega,
-                           lift hrP, hpcA, hcdA, hrcA, hstkA, hmA⟩,
-                         fun _ => .ret (pf + 1) (by omega) sA lA dA pA
-                           (lift hrP) hpcA hcdA hrcA hstkA hmA⟩
-                | trap => exact ⟨fun _ => ih, fun _ => ih.elim⟩
-              · simp only [htlt, ↓reduceIte] at hrun; cases hrun
-            | bcall fnIdx ab rb =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P.code[s.pc]? = some (.core (.bcall fnIdx ab rb)) := by
-                rw [hpc, hcg, rebaseInstr0_bcall_eq (hins0.symm.trans hins0C)]
-              exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
-                     fun _ => .call 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
-            | bcallt ti ix ab rb ar rc =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P.code[s.pc]? = some (.core (.bcallt ti ix ab rb ar rc)) := by
-                rw [hpc, hcg, rebaseInstr0_bcallt_eq (hins0.symm.trans hins0C)]
-              exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
-                     fun _ => .callTable 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
-            | bcalli ptr ab rb ar rc =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P.code[s.pc]? = some (.core (.bcalli ptr ab rb ar rc)) := by
-                rw [hpc, hcg, rebaseInstr0_bcalli_eq (hins0.symm.trans hins0C)]
-              exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
-                     fun _ => .callInd 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
-            | bret rb =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P.code[s.pc]? = some (.core (.bret rb)) := by
-                rw [hpc, hcg, rebaseInstr0_bret_eq (hins0.symm.trans hins0C)]
-              exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
-                     fun _ => .ret 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
-            | trap =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have htrap : execIns P.fns insG s P.callTables sp P.roBase = .trap := by
-                rw [rebaseInstr0_trap_eq (hins0.symm.trans hins0C)]; rfl
-              rw [hrf, run, hstep_eq, htrap] at hdone; cases hdone
-            | _ =>
-              rw [hins0C] at hrun
-              cases hbr : stepSymBranch (.core _) st with
-              | none => rw [hbr] at hrun; cases hrun
-              | some brTup =>
-                rcases brTup with ⟨st1, cond, trueRaw⟩
-                rw [hbr] at hrun
-                by_cases hnext : cur + 1 <
-              (rebaseSlice0 fn.entry.toNat fn.codeLen.toNat (extractSlice P.code fn)).size
-                · simp only [hnext, ↓reduceIte, Option.some.injEq] at hrun; subst hrun
-                  have hbr' : stepSymBranch (rebaseInstr0 fn.entry.toNat fn.codeLen.toNat insG) st =
-                      some (st1, cond, trueRaw) := by rw [← hins0, hins0C]; exact hbr
-                  have hspec := stepSymBranch_spec (callTables := P.callTables) hbr' hwg hlen hm
-                  cases hrep : replayEvents f0 sp P.roBase m0 #[] #[] #[] st1.events.toList with
-                  | none =>
-                    rw [hrep] at hspec; rw [hrf, run, hstep_eq, hspec] at hdone; cases hdone
-                  | some tup =>
-                    rcases tup with ⟨m1, l1, d1, p1⟩
-                    rw [hrep] at hspec; rcases hspec with ⟨f1, hex1, hm1⟩
-                    let s1 : AVM.State :=
-                      { s with
-                        pc := if evalSymCond f0 sp l1 d1 p1 cond then
-                            fn.entry.toNat + trueRaw else s.pc + 1
-                        frame := f1, mem := m1 }
-                    have hst1 : step P s = .next s1 := by rw [hstep_eq]; exact hex1
-                    have hpc1 : s1.pc = fn.entry.toNat +
-                        (if evalSymCond f0 sp l1 d1 p1 cond then trueRaw else cur + 1) := by
-                      dsimp only [s1]
-                      cases evalSymCond f0 sp l1 d1 p1 cond <;> simp [hpc, Nat.add_assoc]
-                    exact ⟨fun _ => ⟨1, s1, l1, d1, p1, Nat.zero_lt_one, hposFuel,
-                             runSteps_one hst1, hpc1, rfl, rfl, hm1⟩,
-                           fun _ => .branch 1 Nat.zero_lt_one hposFuel s1 l1 d1 p1
-                             (runSteps_one hst1) hpc1 rfl rfl hm1⟩
-                · simp only [hnext, ↓reduceIte] at hrun; cases hrun
-          | opt _ | amode _ =>
-            rw [hins0C] at hss; simp [stepSym] at hss
-          | fbr f =>
-            rw [hins0C] at hrun
-            cases hbr : stepSymBranch (.fbr f) st with
-            | none => rw [hbr] at hrun; cases hrun
-            | some brTup =>
-              rcases brTup with ⟨st1, cond, trueRaw⟩
-              rw [hbr] at hrun
-              by_cases hnext : cur + 1 <
-                  (rebaseSlice0 fn.entry.toNat fn.codeLen.toNat (extractSlice P.code fn)).size
-              · simp only [hnext, ↓reduceIte, Option.some.injEq] at hrun; subst hrun
-                have hbr' : stepSymBranch (rebaseInstr0 fn.entry.toNat fn.codeLen.toNat insG) st =
-                    some (st1, cond, trueRaw) := by rw [← hins0, hins0C]; exact hbr
-                have hspec := stepSymBranch_spec (callTables := P.callTables) hbr' hwg hlen hm
-                cases hrep : replayEvents f0 sp P.roBase m0 #[] #[] #[] st1.events.toList with
-                | none =>
-                  rw [hrep] at hspec; rw [hrf, run, hstep_eq, hspec] at hdone; cases hdone
-                | some tup =>
-                  rcases tup with ⟨m1, l1, d1, p1⟩
-                  rw [hrep] at hspec; rcases hspec with ⟨f1, hex1, hm1⟩
-                  let s1 : AVM.State :=
-                    { s with
-                      pc := if evalSymCond f0 sp l1 d1 p1 cond then
-                            fn.entry.toNat + trueRaw else s.pc + 1
-                      frame := f1, mem := m1 }
-                  have hst1 : step P s = .next s1 := by rw [hstep_eq]; exact hex1
-                  have hpc1 : s1.pc = fn.entry.toNat +
-                      (if evalSymCond f0 sp l1 d1 p1 cond then trueRaw else cur + 1) := by
-                    dsimp only [s1]
-                    cases evalSymCond f0 sp l1 d1 p1 cond <;> simp [hpc, Nat.add_assoc]
-                  exact ⟨fun _ => ⟨1, s1, l1, d1, p1, Nat.zero_lt_one, hposFuel,
-                           runSteps_one hst1, hpc1, rfl, rfl, hm1⟩,
-                         fun _ => .branch 1 Nat.zero_lt_one hposFuel s1 l1 d1 p1
-                           (runSteps_one hst1) hpc1 rfl rfl hm1⟩
-              · simp only [hnext, ↓reduceIte] at hrun; cases hrun
+          refine runSym_none_elim hrun
+            (fun tgt0 hins0C hJ => ?_) (fun fnIdx ab rb hins0C hex => ?_)
+            (fun ti ix ab rb ar rc hins0C hex => ?_) (fun ptr ab rb ar rc hins0C hex => ?_)
+            (fun rb hins0C hex => ?_) (fun hins0C hex => ?_)
+            (fun st1 cond trueRaw hbr _ hex => ?_)
+          · by_cases ht : tgt0.toNat <
+                (rebaseSlice0 fn.entry.toNat fn.codeLen.toNat (extractSlice P.code fn)).size
+            · simp only [ht, ↓reduceIte] at hJ
+              obtain ⟨tgtG, hinsG_eq, htgt_eq⟩ :=
+                rebaseInstr0_jmp_iff rfl rfl hwg (hins0.symm.trans hins0C)
+              let s1 : AVM.State := { s with pc := tgtG.toNat }
+              have hst1 : step P s = .next s1 := by rw [hstep_eq, hinsG_eq]; rfl
+              have hdone1 : run P (remFuel - 1) s1 = .done res m' := by
+                rw [hrf, run, hst1] at hdone; exact hdone
+              have ih := (runSymSrcAux_sound_aux hfit hwfR fuel tgt0.toNat true st exit s1 l d p
+                (remFuel - 1) res m' hJ htgt_eq hlen hsp hm hdone1).1 rfl
+              exact runSymSrcAux_lift_step hrf hst1 rfl rfl ih
+            · simp only [ht, ↓reduceIte] at hJ; cases hJ
+          · subst hex
+            have hcg' : P.code[s.pc]? = some (.core (.bcall fnIdx ab rb)) := by
+              rw [hpc, hcg, rebaseInstr0_bcall_eq (hins0.symm.trans hins0C)]
+            exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
+                   fun _ => .call 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
+          · subst hex
+            have hcg' : P.code[s.pc]? = some (.core (.bcallt ti ix ab rb ar rc)) := by
+              rw [hpc, hcg, rebaseInstr0_bcallt_eq (hins0.symm.trans hins0C)]
+            exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
+                   fun _ => .callTable 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
+          · subst hex
+            have hcg' : P.code[s.pc]? = some (.core (.bcalli ptr ab rb ar rc)) := by
+              rw [hpc, hcg, rebaseInstr0_bcalli_eq (hins0.symm.trans hins0C)]
+            exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
+                   fun _ => .callInd 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
+          · subst hex
+            have hcg' : P.code[s.pc]? = some (.core (.bret rb)) := by
+              rw [hpc, hcg, rebaseInstr0_bret_eq (hins0.symm.trans hins0C)]
+            exact ⟨fun _ => ⟨0, s, l, d, p, hposFuel, rfl, hpc, hcg', rfl, rfl, hm⟩,
+                   fun _ => .ret 0 hposFuel s l d p rfl hpc hcg' rfl rfl hm⟩
+          · subst hex
+            have htrap : execIns P.fns insG s P.callTables sp P.roBase = .trap := by
+              rw [rebaseInstr0_trap_eq (hins0.symm.trans hins0C)]; rfl
+            rw [hrf, run, hstep_eq, htrap] at hdone; cases hdone
+          · subst hex
+            have hbr' : stepSymBranch (rebaseInstr0 fn.entry.toNat fn.codeLen.toNat insG) st =
+                some (st1, cond, trueRaw) := by rw [← hins0]; exact hbr
+            have hspec := stepSymBranch_spec (callTables := P.callTables) hbr' hwg hlen hm
+            cases hrep : replayEvents f0 sp P.roBase m0 #[] #[] #[] st1.events.toList with
+            | none =>
+              rw [hrep] at hspec; rw [hrf, run, hstep_eq, hspec] at hdone; cases hdone
+            | some tup =>
+              rcases tup with ⟨m1, l1, d1, p1⟩
+              rw [hrep] at hspec; rcases hspec with ⟨f1, hex1, hm1⟩
+              let s1 : AVM.State :=
+                { s with
+                  pc := if evalSymCond f0 sp l1 d1 p1 cond then
+                      fn.entry.toNat + trueRaw else s.pc + 1
+                  frame := f1, mem := m1 }
+              have hst1 : step P s = .next s1 := by rw [hstep_eq]; exact hex1
+              have hpc1 : s1.pc = fn.entry.toNat +
+                  (if evalSymCond f0 sp l1 d1 p1 cond then trueRaw else cur + 1) := by
+                dsimp only [s1]
+                cases evalSymCond f0 sp l1 d1 p1 cond <;> simp [hpc, Nat.add_assoc]
+              exact ⟨fun _ => ⟨1, s1, l1, d1, p1, Nat.zero_lt_one, hposFuel,
+                       runSteps_one hst1, hpc1, rfl, rfl, hm1⟩,
+                     fun _ => .branch 1 Nat.zero_lt_one hposFuel s1 l1 d1 p1
+                       (runSteps_one hst1) hpc1 rfl rfl hm1⟩
 
 /-- Top-level soundness of `runSymSrcAux` starting from a sync point (`stepped = false`). -/
 theorem runSymSrcAux_sound {P : Prog} {fn : FnInfo} {sync : Array (Option Nat)}
@@ -2034,7 +1991,8 @@ theorem runSymDstAux_events_prefix {dst : Array Instr} {dstLeaders : Array Bool}
   | fuel + 1, cur, stepped, st, exit, h => by
     unfold runSymDstAux at h
     by_cases hstop : (stepped && dstLeaders.getD cur false) = true
-    · simp only [hstop, ↓reduceIte, Option.some.injEq] at h; subst h; exact ⟨[], by simp⟩
+    · simp only [hstop, ↓reduceIte, Option.some.injEq] at h; subst h
+      exact ⟨[], (List.append_nil _).symm⟩
     · simp only [hstop, Bool.false_eq_true, ↓reduceIte] at h
       cases hget : dst[cur]? with
       | none => rw [hget] at h; cases h
@@ -2056,37 +2014,18 @@ theorem runSymDstAux_events_prefix {dst : Array Instr} {dstLeaders : Array Bool}
           · simp only [hnext, ↓reduceIte] at h; cases h
         | none =>
           rw [hss] at h; dsimp only at h
-          cases ins with
-          | core c =>
-            cases c with
-            | jmp tgt =>
+          exact runSym_none_elim h
+            (fun tgt _ hJ => by
               by_cases ht : tgt.toNat < dst.size
-              · simp only [ht, ↓reduceIte, Option.some.injEq] at h; subst h; exact ⟨[], by simp⟩
-              · simp only [ht, ↓reduceIte] at h; cases h
-            | bcall _ _ _ | bcallt _ _ _ _ _ _ | bcalli _ _ _ _ _ | bret _ =>
-              simp only [Option.some.injEq] at h; subst h; exact ⟨[], by simp⟩
-            | trap => simp only [Option.some.injEq] at h; subst h; trivial
-            | _ =>
-              cases hbr : stepSymBranch (.core _) st with
-              | none => rw [hbr] at h; cases h
-              | some brTup =>
-                rcases brTup with ⟨st1, cond, trueRaw⟩
-                rw [hbr] at h
-                by_cases hnext : cur + 1 < dst.size
-                · simp only [hnext, ↓reduceIte, Option.some.injEq] at h; subst h
-                  exact stepSymBranch_events_prefix hbr
-                · simp only [hnext, ↓reduceIte] at h; cases h
-          | opt _ | amode _ => simp [stepSym] at hss
-          | fbr f =>
-            cases hbr : stepSymBranch (.fbr f) st with
-            | none => rw [hbr] at h; cases h
-            | some brTup =>
-              rcases brTup with ⟨st1, cond, trueRaw⟩
-              rw [hbr] at h
-              by_cases hnext : cur + 1 < dst.size
-              · simp only [hnext, ↓reduceIte, Option.some.injEq] at h; subst h
-                exact stepSymBranch_events_prefix hbr
-              · simp only [hnext, ↓reduceIte] at h; cases h
+              · simp only [ht, ↓reduceIte, Option.some.injEq] at hJ; subst hJ
+                exact ⟨[], (List.append_nil _).symm⟩
+              · simp only [ht, ↓reduceIte] at hJ; cases hJ)
+            (fun _ _ _ _ hex => by subst hex; exact ⟨[], (List.append_nil _).symm⟩)
+            (fun _ _ _ _ _ _ _ hex => by subst hex; exact ⟨[], (List.append_nil _).symm⟩)
+            (fun _ _ _ _ _ _ hex => by subst hex; exact ⟨[], (List.append_nil _).symm⟩)
+            (fun _ _ hex => by subst hex; exact ⟨[], (List.append_nil _).symm⟩)
+            (fun _ hex => by subst hex; trivial)
+            (fun _ _ _ hbr _ hex => by subst hex; exact stepSymBranch_events_prefix hbr)
 
 /-- Target-side execution witness returned by `runSymDstAux_sound`. -/
 inductive DstRunOutcome (P' : Prog) (fn' : FnInfo) (f0' : List UInt64) (sp : UInt64) (m0 : Mem 64)
@@ -2191,7 +2130,9 @@ private theorem runSymDstAux_sound_aux {P' : Prog} {fn' : FnInfo}
         rw [hget] at hrun; dsimp only at hrun
         obtain ⟨insG, hcur_lt, hcg, hwg, hins0⟩ := code_get_of_rebase hfit hwfR hget
         have hstep_eq : step P' s' = execIns P'.fns insG s' P'.callTables sp P'.roBase := by
-          dsimp only [step]; rw [hpc, hcg, hsp (fn'.entry.toNat + cur) (by omega) (by omega)]
+          dsimp only [step]
+          rw [hpc, hcg, hsp (fn'.entry.toNat + cur) (Nat.le_add_right _ _)
+            (Nat.add_lt_add_left hcur_lt _)]
         cases hss : stepSym ins0 st with
         | some st1 =>
           rw [hss] at hrun; dsimp only at hrun
@@ -2218,18 +2159,15 @@ private theorem runSymDstAux_sound_aux {P' : Prog} {fn' : FnInfo}
             rcases hspec with ⟨f1, hex1, hm1⟩
             let s1' : AVM.State := { s' with pc := s'.pc + 1, frame := f1, mem := m1 }
             have hst1 : step P' s' = .next s1' := by rw [hstep_eq]; exact hex1
-            have hlen1 : s1'.frame.length = fn'.numSlots.toNat := by
-              have h1 := hm1.env_size
-              have h0 := hm.env_size
-              have hs : st1.env.size = st.env.size := stepSym_env_size hss
-              dsimp only [s1']; omega
+            have hlen1 : s1'.frame.length = fn'.numSlots.toNat :=
+              hm1.env_size.symm.trans ((stepSym_env_size hss).trans (hm.env_size.trans hlen))
+            have hpc1 : s1'.pc = fn'.entry.toNat + (cur + 1) :=
+              (congrArg (· + 1) hpc).trans (Nat.add_assoc _ _ _)
             have ih := runSymDstAux_sound_aux hfit hwfR fuel (cur + 1) true st1 exit s1' l1 d1 p1
-              endRes hrun (by dsimp only [s1']; omega) hlen1 hsp hm1 hrepEnd
+              endRes hrun hpc1 hlen1 hsp hm1 hrepEnd
             have lift : ∀ {n : Nat} {sE : AVM.State},
-                runSteps P' n s1' = some sE → runSteps P' (n + 1) s' = some sE := by
-              intro n sE hn
-              rw [show n + 1 = 1 + n by omega]
-              exact runSteps_add (runSteps_one hst1) hn
+                runSteps P' n s1' = some sE → runSteps P' (n + 1) s' = some sE := fun hn => by
+              rw [Nat.add_comm]; exact runSteps_add (runSteps_one hst1) hn
             cases ih with
             | syncPt n sE lE dE pE hrN hpcE hrcE hstkE hmE =>
               exact .syncPt (n + 1) sE lE dE pE (lift hrN) hpcE hrcE hstkE hmE
@@ -2246,101 +2184,55 @@ private theorem runSymDstAux_sound_aux {P' : Prog} {fn' : FnInfo}
           · simp only [hnext, ↓reduceIte] at hrun; cases hrun
         | none =>
           rw [hss] at hrun; dsimp only at hrun
-          cases hins0C : ins0 with
-          | core c =>
-            cases c with
-            | jmp tgt0 =>
-              rw [hins0C] at hrun
-              by_cases htlt : tgt0.toNat <
-                  (rebaseSlice0 fn'.entry.toNat fn'.codeLen.toNat (extractSlice P'.code fn')).size
-              · simp only [htlt, ↓reduceIte, Option.some.injEq] at hrun; subst hrun
-                obtain ⟨tgtG, hinsG_eq, htgt_eq⟩ :=
-                  rebaseInstr0_jmp_iff rfl rfl hwg (hins0.symm.trans hins0C)
-                let s1' : AVM.State := { s' with pc := tgtG.toNat }
-                have hst1 : step P' s' = .next s1' := by rw [hstep_eq, hinsG_eq]; rfl
-                exact .syncPt 1 s1' l d p (runSteps_one hst1) htgt_eq rfl rfl hm
-              · simp only [htlt, ↓reduceIte] at hrun; cases hrun
-            | bcall fnIdx ab rb =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P'.code[s'.pc]? = some (.core (.bcall fnIdx ab rb)) := by
-                rw [hpc, hcg, rebaseInstr0_bcall_eq (hins0.symm.trans hins0C)]
-              exact .call 0 s' l d p rfl hpc hcg' rfl rfl hm
-            | bcallt ti ix ab rb ar rc =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P'.code[s'.pc]? = some (.core (.bcallt ti ix ab rb ar rc)) := by
-                rw [hpc, hcg, rebaseInstr0_bcallt_eq (hins0.symm.trans hins0C)]
-              exact .callTable 0 s' l d p rfl hpc hcg' rfl rfl hm
-            | bcalli ptr ab rb ar rc =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P'.code[s'.pc]? = some (.core (.bcalli ptr ab rb ar rc)) := by
-                rw [hpc, hcg, rebaseInstr0_bcalli_eq (hins0.symm.trans hins0C)]
-              exact .callInd 0 s' l d p rfl hpc hcg' rfl rfl hm
-            | bret rb =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              have hcg' : P'.code[s'.pc]? = some (.core (.bret rb)) := by
-                rw [hpc, hcg, rebaseInstr0_bret_eq (hins0.symm.trans hins0C)]
-              exact .ret 0 s' l d p rfl hpc hcg' rfl rfl hm
-            | trap =>
-              rw [hins0C] at hrun; simp only [Option.some.injEq] at hrun; subst hrun
-              exact hrepEnd.elim
-            | _ =>
-              rw [hins0C] at hrun
-              cases hbr : stepSymBranch (.core _) st with
-              | none => rw [hbr] at hrun; cases hrun
-              | some brTup =>
-                rcases brTup with ⟨st1, cond, trueRaw⟩
-                rw [hbr] at hrun
-                by_cases hnext : cur + 1 <
-              (rebaseSlice0 fn'.entry.toNat fn'.codeLen.toNat (extractSlice P'.code fn')).size
-                · simp only [hnext, ↓reduceIte, Option.some.injEq] at hrun; subst hrun
-                  have hbr' : stepSymBranch
-                      (rebaseInstr0 fn'.entry.toNat fn'.codeLen.toNat insG) st =
-                      some (st1, cond, trueRaw) := by rw [← hins0, hins0C]; exact hbr
-                  have hspec := stepSymBranch_spec (callTables := P'.callTables) hbr' hwg hlen hm
-                  rcases endRes with ⟨m1, l1, d1, p1⟩
-                  rw [hrepEnd] at hspec; rcases hspec with ⟨f1, hex1, hm1⟩
-                  let s1' : AVM.State :=
-                    { s' with
-                      pc := if evalSymCond f0' sp l1 d1 p1 cond then
-                          fn'.entry.toNat + trueRaw else s'.pc + 1
-                      frame := f1, mem := m1 }
-                  have hst1 : step P' s' = .next s1' := by rw [hstep_eq]; exact hex1
-                  have hpc1 : s1'.pc = fn'.entry.toNat +
-                      (if evalSymCond f0' sp l1 d1 p1 cond then trueRaw else cur + 1) := by
-                    dsimp only [s1']
-                    cases evalSymCond f0' sp l1 d1 p1 cond <;> simp [hpc, Nat.add_assoc]
-                  exact .branch 1 s1' l1 d1 p1 (runSteps_one hst1) hpc1 rfl rfl hm1
-                · simp only [hnext, ↓reduceIte] at hrun; cases hrun
-          | opt _ | amode _ =>
-            rw [hins0C] at hss; simp [stepSym] at hss
-          | fbr f =>
-            rw [hins0C] at hrun
-            cases hbr : stepSymBranch (.fbr f) st with
-            | none => rw [hbr] at hrun; cases hrun
-            | some brTup =>
-              rcases brTup with ⟨st1, cond, trueRaw⟩
-              rw [hbr] at hrun
-              by_cases hnext : cur + 1 <
-                  (rebaseSlice0 fn'.entry.toNat fn'.codeLen.toNat (extractSlice P'.code fn')).size
-              · simp only [hnext, ↓reduceIte, Option.some.injEq] at hrun; subst hrun
-                have hbr' : stepSymBranch
-                      (rebaseInstr0 fn'.entry.toNat fn'.codeLen.toNat insG) st =
-                    some (st1, cond, trueRaw) := by rw [← hins0, hins0C]; exact hbr
-                have hspec := stepSymBranch_spec (callTables := P'.callTables) hbr' hwg hlen hm
-                rcases endRes with ⟨m1, l1, d1, p1⟩
-                rw [hrepEnd] at hspec; rcases hspec with ⟨f1, hex1, hm1⟩
-                let s1' : AVM.State :=
-                  { s' with
-                    pc := if evalSymCond f0' sp l1 d1 p1 cond then
-                          fn'.entry.toNat + trueRaw else s'.pc + 1
-                    frame := f1, mem := m1 }
-                have hst1 : step P' s' = .next s1' := by rw [hstep_eq]; exact hex1
-                have hpc1 : s1'.pc = fn'.entry.toNat +
-                    (if evalSymCond f0' sp l1 d1 p1 cond then trueRaw else cur + 1) := by
-                  dsimp only [s1']
-                  cases evalSymCond f0' sp l1 d1 p1 cond <;> simp [hpc, Nat.add_assoc]
-                exact .branch 1 s1' l1 d1 p1 (runSteps_one hst1) hpc1 rfl rfl hm1
-              · simp only [hnext, ↓reduceIte] at hrun; cases hrun
+          refine runSym_none_elim hrun
+            (fun tgt0 hins0C hJ => ?_) (fun fnIdx ab rb hins0C hex => ?_)
+            (fun ti ix ab rb ar rc hins0C hex => ?_) (fun ptr ab rb ar rc hins0C hex => ?_)
+            (fun rb hins0C hex => ?_) (fun _ hex => ?_)
+            (fun st1 cond trueRaw hbr _ hex => ?_)
+          · by_cases ht : tgt0.toNat <
+                (rebaseSlice0 fn'.entry.toNat fn'.codeLen.toNat (extractSlice P'.code fn')).size
+            · simp only [ht, ↓reduceIte, Option.some.injEq] at hJ; subst hJ
+              obtain ⟨tgtG, hinsG_eq, htgt_eq⟩ :=
+                rebaseInstr0_jmp_iff rfl rfl hwg (hins0.symm.trans hins0C)
+              let s1' : AVM.State := { s' with pc := tgtG.toNat }
+              have hst1 : step P' s' = .next s1' := by rw [hstep_eq, hinsG_eq]; rfl
+              exact .syncPt 1 s1' l d p (runSteps_one hst1) htgt_eq rfl rfl hm
+            · simp only [ht, ↓reduceIte] at hJ; cases hJ
+          · subst hex
+            have hcg' : P'.code[s'.pc]? = some (.core (.bcall fnIdx ab rb)) := by
+              rw [hpc, hcg, rebaseInstr0_bcall_eq (hins0.symm.trans hins0C)]
+            exact .call 0 s' l d p rfl hpc hcg' rfl rfl hm
+          · subst hex
+            have hcg' : P'.code[s'.pc]? = some (.core (.bcallt ti ix ab rb ar rc)) := by
+              rw [hpc, hcg, rebaseInstr0_bcallt_eq (hins0.symm.trans hins0C)]
+            exact .callTable 0 s' l d p rfl hpc hcg' rfl rfl hm
+          · subst hex
+            have hcg' : P'.code[s'.pc]? = some (.core (.bcalli ptr ab rb ar rc)) := by
+              rw [hpc, hcg, rebaseInstr0_bcalli_eq (hins0.symm.trans hins0C)]
+            exact .callInd 0 s' l d p rfl hpc hcg' rfl rfl hm
+          · subst hex
+            have hcg' : P'.code[s'.pc]? = some (.core (.bret rb)) := by
+              rw [hpc, hcg, rebaseInstr0_bret_eq (hins0.symm.trans hins0C)]
+            exact .ret 0 s' l d p rfl hpc hcg' rfl rfl hm
+          · subst hex; exact hrepEnd.elim
+          · subst hex
+            have hbr' : stepSymBranch
+                (rebaseInstr0 fn'.entry.toNat fn'.codeLen.toNat insG) st =
+                some (st1, cond, trueRaw) := by rw [← hins0]; exact hbr
+            have hspec := stepSymBranch_spec (callTables := P'.callTables) hbr' hwg hlen hm
+            rcases endRes with ⟨m1, l1, d1, p1⟩
+            rw [hrepEnd] at hspec; rcases hspec with ⟨f1, hex1, hm1⟩
+            let s1' : AVM.State :=
+              { s' with
+                pc := if evalSymCond f0' sp l1 d1 p1 cond then
+                    fn'.entry.toNat + trueRaw else s'.pc + 1
+                frame := f1, mem := m1 }
+            have hst1 : step P' s' = .next s1' := by rw [hstep_eq]; exact hex1
+            have hpc1 : s1'.pc = fn'.entry.toNat +
+                (if evalSymCond f0' sp l1 d1 p1 cond then trueRaw else cur + 1) := by
+              dsimp only [s1']
+              cases evalSymCond f0' sp l1 d1 p1 cond <;> simp [hpc, Nat.add_assoc]
+            exact .branch 1 s1' l1 d1 p1 (runSteps_one hst1) hpc1 rfl rfl hm1
 
 /-- Top-level soundness of `runSymDstAux` starting from `(s', j)`. -/
 theorem runSymDstAux_sound {P' : Prog} {fn' : FnInfo} {dstLeaders : Array Bool}
@@ -2366,6 +2258,27 @@ theorem runSymDstAux_sound {P' : Prog} {fn' : FnInfo} {dstLeaders : Array Bool}
     hlen ▸ SymMatch.init hlt16
   exact runSymDstAux_sound_aux hfit hwfR fuel cur false (SymState.init fn'.numSlots.toNat)
     exit s' #[] #[] #[] endRes hrun hpc hlen hsp hm0 (by cases exit <;> exact hrepEnd)
+
+private theorem chaseToSync_jmp_elim {src : Array Instr} {sync : Array (Option Nat)}
+    {dstTgt fuel kEnd : Nat} {opt : Option Instr} {P : Prop}
+    (h : (match opt with
+      | some (.core (.jmp tgt)) =>
+        if tgt.toNat < src.size then chaseToSync src sync dstTgt fuel tgt.toNat else none
+      | _ => none) = some kEnd)
+    (k : ∀ tgt, opt = some (.core (.jmp tgt)) → tgt.toNat < src.size →
+      chaseToSync src sync dstTgt fuel tgt.toNat = some kEnd → P) : P := by
+  cases opt with
+  | none => exact (opt_none_ne_some h).elim
+  | some ins =>
+    cases ins with
+    | opt _ | amode _ | fbr _ => exact (opt_none_ne_some h).elim
+    | core c =>
+      cases c with
+      | jmp tgt =>
+        by_cases ht : tgt.toNat < src.size
+        · simp only [ht, ↓reduceIte] at h; exact k tgt rfl ht h
+        · simp only [ht, ↓reduceIte] at h; exact (opt_none_ne_some h).elim
+      | _ => exact (opt_none_ne_some h).elim
 
 /-- Soundness of `chaseToSync`: executes `hops` unconditional `.jmp` steps in `P` without modifying
 `frame`, `mem`, `retCount`, or `stk`, landing on `kEnd` with `sync[kEnd] = some dstTgt`. -/
@@ -2394,36 +2307,21 @@ theorem chaseToSync_sound {P : Prog} {fn : FnInfo} {sync : Array (Option Nat)} {
       refine ⟨beq_iff_eq.mp hs, 0, Nat.zero_le _, ?_⟩
       simp [runSteps, ← hpc]
     · simp only [hs, Bool.false_eq_true, ↓reduceIte] at hch
-      cases hget : (rebaseSlice0 fn.entry.toNat fn.codeLen.toNat
-          (extractSlice P.code fn))[cur]? with
-      | none => rw [hget] at hch; cases hch
-      | some ins0 =>
-        rw [hget] at hch
-        cases ins0 with
-        | core c =>
-          cases c with
-          | jmp tgt0 =>
-            by_cases ht : tgt0.toNat <
-                (rebaseSlice0 fn.entry.toNat fn.codeLen.toNat (extractSlice P.code fn)).size
-            · simp only [ht, ↓reduceIte] at hch
-              obtain ⟨insG, _, hcg, hwg, hins0⟩ := code_get_of_rebase hfit hwfR hget
-              obtain ⟨tgtG, hinsG_eq, htgt_eq⟩ := rebaseInstr0_jmp_iff rfl rfl hwg hins0.symm
-              have hposFuel : 0 < remFuel := run_succ_of_done hdone
-              have hrf : remFuel = (remFuel - 1) + 1 := by omega
-              let s1 : AVM.State := { s with pc := tgtG.toNat }
-              have hst1 : step P s = .next s1 := by
-                dsimp only [step]; rw [hpc, hcg, hinsG_eq]; rfl
-              have hdone1 : run P (remFuel - 1) s1 = .done res m' := by
-                rw [hrf, run, hst1] at hdone; exact hdone
-              obtain ⟨hsync, hops, hle, hrun1⟩ :=
-                chaseToSync_sound hfit hwfR fuel tgt0.toNat kEnd
-                  (remFuel - 1) s1 res m' hch htgt_eq hdone1
-              refine ⟨hsync, hops + 1, by omega, ?_⟩
-              rw [show hops + 1 = 1 + hops by omega]
-              have h := runSteps_add (runSteps_one hst1) hrun1
-              simpa [s1] using h
-            · simp only [ht, ↓reduceIte] at hch; cases hch
-          | _ => cases hch
-        | opt _ | amode _ | fbr _ => cases hch
+      refine chaseToSync_jmp_elim hch fun tgt0 hget _ hch1 => ?_
+      obtain ⟨insG, _, hcg, hwg, hins0⟩ := code_get_of_rebase hfit hwfR hget
+      obtain ⟨tgtG, hinsG_eq, htgt_eq⟩ := rebaseInstr0_jmp_iff rfl rfl hwg hins0.symm
+      have hposFuel : 0 < remFuel := run_succ_of_done hdone
+      have hrf : remFuel = (remFuel - 1) + 1 := (Nat.sub_add_cancel hposFuel).symm
+      let s1 : AVM.State := { s with pc := tgtG.toNat }
+      have hst1 : step P s = .next s1 := by
+        dsimp only [step]; rw [hpc, hcg, hinsG_eq]; rfl
+      have hdone1 : run P (remFuel - 1) s1 = .done res m' := by
+        rw [hrf, run, hst1] at hdone; exact hdone
+      obtain ⟨hsync, hops, hle, hrun1⟩ :=
+        chaseToSync_sound hfit hwfR fuel tgt0.toNat kEnd (remFuel - 1) s1 res m' hch1 htgt_eq hdone1
+      refine ⟨hsync, hops + 1, hrf ▸ Nat.add_le_add_right hle 1, ?_⟩
+      rw [Nat.add_comm]
+      have h := runSteps_add (runSteps_one hst1) hrun1
+      simpa [s1] using h
 
 end LeanQbe.T.FastInterp.RB64

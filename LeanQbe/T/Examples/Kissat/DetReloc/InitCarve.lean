@@ -154,17 +154,111 @@ theorem delta_data_eq_delta_hdr {ρ₁ ρ₂ : Placement}
     (h1 : ρ₁.base 2 = ρ₁.base 1 + 3456#64) (h2 : ρ₂.base 2 = ρ₂.base 1 + 3456#64) :
     ρ₁.delta ρ₂ 2 = ρ₁.delta ρ₂ 1 ∧
       ρ₂.base 1 + 2304#64 = (ρ₁.base 1 + 2304#64) + ρ₁.delta ρ₂ 2 := by
-  simp only [Placement.delta, h1, h2]
-  constructor <;> bv_omega
+  have hd : ρ₁.delta ρ₂ 2 = ρ₁.delta ρ₂ 1 := by
+    simp only [Placement.delta, h1, h2]
+    exact LeanQbe.T.DetGrind.bv64_sub_cancel_delta
+  refine ⟨hd, ?_⟩
+  rw [hd, Placement.delta]
+  exact (LeanQbe.T.DetGrind.bv64_shift_add (ρ₁.base 1) (ρ₂.base 1) 2304#64).symm
+
+private theorem wordsToBytes_singleton (w : BitVec 64) :
+    wordsToBytes [w] = Int.toBytes 8 w.toInt := List.append_nil _
+private theorem wordsToBytes_append (a b : List (BitVec 64)) :
+    wordsToBytes (a ++ b) = wordsToBytes a ++ wordsToBytes b := List.flatMap_append
+theorem fullHdrWords_length (hd : FullHdr) : (fullHdrWords hd).length = 144 := by
+  simp only [fullHdrWords, List.length_append]; rfl
+theorem fullHdrWords_relocate (hd : FullHdr) (δ_in δ_data : BitVec 64) :
+    fullHdrWords (relocateFullHdr hd δ_in δ_data) =
+      (fullHdrWords hd).mapIdx (fun j w => relocateFullHdrWord j w δ_in δ_data) := by
+  t_kernel_rfl
+
+theorem fullHdrToBytes_eq_wordsToBytes (hd : FullHdr) :
+    hd.toBytes = wordsToBytes (fullHdrWords hd) := by
+  conv => lhs; simp only [FullHdr.toBytes, KissatDimacs.toBytes, ← wordsToBytes_singleton,
+    ← wordsToBytes_append]
+  t_kernel_rfl
+
+private theorem fullHdr_eq_of_words {h₁ h₂ : FullHdr} (h : fullHdrWords h₁ = fullHdrWords h₂) :
+    h₁ = h₂ :=
+  FullHdr.toBytes_inj (by rw [fullHdrToBytes_eq_wordsToBytes, fullHdrToBytes_eq_wordsToBytes, h])
+
+private theorem relocateFullHdrWord_eq {j : Nat} {w δi δd : BitVec 64} :
+    (fullM6HdrDesc.slotKind (288 + j) = .ptrSlack 0 8 → relocateFullHdrWord j w δi δd = w + δi) ∧
+    (fullM6HdrDesc.slotKind (288 + j) = .ptr 2 false → relocateFullHdrWord j w δi δd = w + δd) ∧
+    (fullM6HdrDesc.slotKind (288 + j) = .scal → relocateFullHdrWord j w δi δd = w) :=
+  ⟨fun h => by unfold relocateFullHdrWord; rw [h]; rfl,
+   fun h => by unfold relocateFullHdrWord; rw [h]; rfl,
+   fun h => by unfold relocateFullHdrWord; rw [h]⟩
+
+private theorem foldl_ptrCells_find? (qs : List Nat) (t : Trie CellKind) (k : Nat) :
+    (qs.foldl (fun acc q => acc.insert (288 + q) (.ptr 2 false)) t).find? k =
+      if qs.any (fun q => 288 + q == k) then some (.ptr 2 false) else t.find? k := by
+  induction qs generalizing t with
+  | nil => rfl
+  | cons q qs ih =>
+    simp only [List.foldl_cons, List.any_cons]
+    rw [ih]
+    by_cases h1 : qs.any (fun q' => 288 + q' == k) = true
+    · simp only [h1, Bool.or_true, ↓reduceIte]
+    · simp only [Bool.not_eq_true] at h1
+      simp only [h1, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      by_cases hq : 288 + q = k
+      · subst hq; simp only [beq_self_eq_true, ↓reduceIte, Trie.find?_insert_self]
+      · simp only [beq_false_of_ne hq, Bool.false_eq_true, ↓reduceIte]
+        exact Trie.find?_insert_ne t (.ptr 2 false) (Ne.symm hq)
+
+private theorem fullHdr_slotKind_cases (j : Nat) (hj : j < 144) :
+    (j = 2 ∧ fullM6HdrDesc.slotKind (288 + j) = .ptrSlack 0 8) ∨
+    (j ≠ 2 ∧ fullM6HdrDesc.slotKind (288 + j) = .ptr 2 false) ∨
+    (fullM6HdrDesc.slotKind (288 + j) = .scal) := by
+  unfold fullM6HdrDesc StructDesc.slotKind
+  have hbd : 8 * (288 + j) + 8 ≤ 3456 := Nat.mul_le_mul_left 8 (Nat.add_le_add_left hj 288)
+  simp only [hbd, ↓reduceIte]
+  cases h : fullM6HdrPtrCells.find? (288 + j) with
+  | none => exact Or.inr (Or.inr rfl)
+  | some ck =>
+    have hmem : ∀ q ∈ fullHdrDataPtrQs, q ≠ 2 := by decide
+    unfold fullM6HdrPtrCells at h
+    rw [foldl_ptrCells_find?] at h
+    by_cases hany : fullHdrDataPtrQs.any (fun q => 288 + q == 288 + j) = true
+    · rw [ite_eq_left hany] at h; cases h
+      obtain ⟨q, hq_mem, hq_eq⟩ := List.any_eq_true.mp hany
+      obtain rfl : q = j := Nat.add_left_cancel (beq_iff_eq.mp hq_eq)
+      exact Or.inr (Or.inl ⟨hmem q hq_mem, rfl⟩)
+    · rw [ite_eq_right hany] at h
+      by_cases hj2 : j = 2
+      · subst hj2
+        rw [Trie.find?_insert_self] at h; cases h
+        exact Or.inl ⟨rfl, rfl⟩
+      · have hne : 288 + j ≠ 290 := fun heq => hj2 (Nat.add_left_cancel heq)
+        rw [Trie.find?_insert_ne Trie.empty (i := 290) (j := 288 + j)
+          (CellKind.ptrSlack 0 8) hne, Trie.find?_empty] at h
+        cases h
 
 theorem relocateFullHdr_zero (hd : FullHdr) : relocateFullHdr hd 0#64 0#64 = hd := by
-  unfold relocateFullHdr
-  simp only [BitVec.add_zero]
+  apply fullHdr_eq_of_words; rw [fullHdrWords_relocate]
+  refine List.ext_getElem (List.length_mapIdx ..) fun j _ hj2 => ?_
+  rw [List.getElem_mapIdx]
+  rcases fullHdr_slotKind_cases j (fullHdrWords_length hd ▸ hj2) with ⟨_, h⟩ | ⟨_, h⟩ | h
+  · rw [relocateFullHdrWord_eq.1 h, BitVec.add_zero]
+  · rw [relocateFullHdrWord_eq.2.1 h, BitVec.add_zero]
+  · rw [relocateFullHdrWord_eq.2.2 h]
 
 theorem relocateFullHdr_add (hd : FullHdr) (δi₁ δd₁ δi₂ δd₂ : BitVec 64) :
     relocateFullHdr (relocateFullHdr hd δi₁ δd₁) δi₂ δd₂ =
       relocateFullHdr hd (δi₁ + δi₂) (δd₁ + δd₂) := by
-  simp only [relocateFullHdr, BitVec.add_assoc]
+  apply fullHdr_eq_of_words
+  rw [fullHdrWords_relocate, fullHdrWords_relocate, fullHdrWords_relocate]
+  refine List.ext_getElem (by simp only [List.length_mapIdx]) fun j _ hj2 => ?_
+  simp only [List.getElem_mapIdx]
+  have hj : j < 144 := by rw [List.length_mapIdx, fullHdrWords_length] at hj2; exact hj2
+  rcases fullHdr_slotKind_cases j hj with ⟨_, h⟩ | ⟨_, h⟩ | h
+  · rw [relocateFullHdrWord_eq.1 h, relocateFullHdrWord_eq.1 h,
+      relocateFullHdrWord_eq.1 h, BitVec.add_assoc]
+  · rw [relocateFullHdrWord_eq.2.1 h, relocateFullHdrWord_eq.2.1 h,
+      relocateFullHdrWord_eq.2.1 h, BitVec.add_assoc]
+  · rw [relocateFullHdrWord_eq.2.2 h, relocateFullHdrWord_eq.2.2 h,
+      relocateFullHdrWord_eq.2.2 h]
 
 /-- Pure carve relocation commutativity for `kissat_init_ptrs`: shifting `hdr_addr` by `δ_data`
 shifts all `36` newly carved `R_DATA` pointers by `δ_data` while preserving `d.cur + δ_in`, the
@@ -187,24 +281,31 @@ theorem initArenasUpd_relocate (hd : FullHdr) (hdr_addr δ_in δ_data : BitVec 6
     fun x y => LeanQbe.T.DetGrind.bv_add_right_comm x δ_data y
   dsimp only [initArenasUpd]
   rw [initPtrsUpd_relocate]
+  generalize initPtrsUpd hd hdr_addr mx = hd1
   simp only [relocateFullHdr, hsh]
 
 /-! ## 3. Byte-Level Decomposition of `FullHdr.toBytes` -/
 
-theorem fullHdrWords_length (hd : FullHdr) : (fullHdrWords hd).length = 144 := by
-  simp only [fullHdrWords, List.length_append]
-  rfl
+private theorem div8_lt {i n : Nat} (h : i < 8 * n) : i / 8 < n :=
+  Nat.div_lt_of_lt_mul (Nat.mul_comm 8 n ▸ h)
 
-theorem fullHdrWords_relocate (hd : FullHdr) (δ_in δ_data : BitVec 64) :
-    fullHdrWords (relocateFullHdr hd δ_in δ_data) =
-      (fullHdrWords hd).mapIdx (fun j w => relocateFullHdrWord j w δ_in δ_data) := by
-  t_kernel_rfl
+private theorem mul8_add_lt {j i n : Nat} (hj : j < n) (hi : i < 8) : 8 * j + i < 8 * n :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi (8 * j)) (Nat.mul_le_mul_left 8 hj)
 
-theorem fullHdrToBytes_eq_wordsToBytes (hd : FullHdr) :
-    hd.toBytes = wordsToBytes (fullHdrWords hd) := by
-  simp only [FullHdr.toBytes, KissatDimacs.toBytes, fullHdrWords, fullHdrWords0, fullHdrWords1,
-    fullHdrWords2, fullHdrWords3, wordsToBytes, List.flatMap_append, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil, List.append_assoc]
+private theorem mul8_add_div8 (j : Nat) {i : Nat} (hi : i < 8) : (8 * j + i) / 8 = j := by
+  rw [Nat.mul_add_div (by decide), Nat.div_eq_of_lt hi, Nat.add_zero]
+
+private theorem mul8_add_mod8 (j : Nat) {i : Nat} (hi : i < 8) : (8 * j + i) % 8 = i := by
+  rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hi]
+
+private theorem slot288_eq (j : Nat) : 8 * (288 + j) = 2304 + 8 * j := by
+  rw [Nat.mul_add]
+
+private theorem slot288_div_mod (i : Nat) : 8 * (288 + i / 8) + i % 8 = 2304 + i := by
+  rw [Nat.mul_add, Nat.add_assoc, Nat.div_add_mod]
+
+private theorem add2304_div8 (i : Nat) : (2304 + i) / 8 = 288 + i / 8 :=
+  Nat.mul_add_div (by decide : 0 < 8) 288 i
 
 private theorem wordsToBytes_length (ws : List (BitVec 64)) :
     (wordsToBytes ws).length = 8 * ws.length := by
@@ -213,99 +314,70 @@ private theorem wordsToBytes_length (ws : List (BitVec 64)) :
   | cons w ws ih =>
     simp only [wordsToBytes, List.flatMap_cons, List.length_append, Int.toBytes_length,
       List.length_cons] at ih ⊢
-    omega
+    rw [ih, Nat.mul_add, Nat.mul_one, Nat.add_comm]
+
+private theorem wordsToBytes_fullHdr_length (hd : FullHdr) :
+    (wordsToBytes (fullHdrWords hd)).length = 1152 := by
+  rw [wordsToBytes_length, fullHdrWords_length]
+
+private theorem fullHdrToBytes_length (hd : FullHdr) : hd.toBytes.length = 1152 := by
+  rw [fullHdrToBytes_eq_wordsToBytes, wordsToBytes_fullHdr_length]
 
 private theorem wordsToBytes_getElem (ws : List (BitVec 64)) (i : Nat) (hi : i < 8 * ws.length) :
     (wordsToBytes ws)[i]'(by rw [wordsToBytes_length]; exact hi) =
-      (Int.toBytes 8 (ws[i / 8]'(by omega)).toInt)[i % 8]'(by rw [Int.toBytes_length]; omega) := by
+      (Int.toBytes 8 (ws[i / 8]'(div8_lt hi)).toInt)[i % 8]'(by
+        rw [Int.toBytes_length]; exact Nat.mod_lt i (by decide)) := by
   induction ws generalizing i with
-  | nil => simp at hi
+  | nil => cases hi
   | cons w ws ih =>
     simp only [wordsToBytes, List.flatMap_cons]
     by_cases hlt : i < 8
     · rw [List.getElem_append_left (by rw [Int.toBytes_length]; exact hlt)]
-      have hdiv : i / 8 = 0 := Nat.div_eq_of_lt hlt
-      have hmod : i % 8 = i := Nat.mod_eq_of_lt hlt
-      simp only [hdiv, hmod, List.getElem_cons_zero]
-    · rw [List.getElem_append_right (by rw [Int.toBytes_length]; omega)]
+      simp only [Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt, List.getElem_cons_zero]
+    · have hge : 8 ≤ i := Nat.le_of_not_lt hlt
+      rw [List.getElem_append_right (by rw [Int.toBytes_length]; exact hge)]
       simp only [Int.toBytes_length]
-      have hsub : i - 8 < 8 * ws.length := by simp only [List.length_cons] at hi; omega
-      have hrec := ih (i - 8) hsub
-      have hdiv : i / 8 = (i - 8) / 8 + 1 := by omega
-      have hmod : (i - 8) % 8 = i % 8 := by omega
+      have hhi' : i < 8 + 8 * ws.length := by
+        rw [List.length_cons, Nat.mul_add, Nat.mul_one, Nat.add_comm] at hi; exact hi
+      have hrec := ih (i - 8) (Nat.sub_lt_left_of_lt_add hge hhi')
+      have hdiv : i / 8 = (i - 8) / 8 + 1 := Nat.div_eq_sub_div (by decide) hge
+      have hmod : (i - 8) % 8 = i % 8 := (Nat.mod_eq_sub_mod hge).symm
       simp only [hdiv, hmod, List.getElem_cons_succ] at hrec ⊢
       exact hrec
 
-private theorem wordsToBytes_getElem? (ws : List (BitVec 64)) (i : Nat) (hi : i < 8 * ws.length) :
-    (wordsToBytes ws)[i]? =
-      some ((Int.toBytes 8 (ws[i / 8]'(by omega)).toInt)[i % 8]'(by
-        rw [Int.toBytes_length]; omega)) := by
-  rw [List.getElem?_eq_getElem (by rw [wordsToBytes_length]; exact hi)]
-  exact congrArg some (wordsToBytes_getElem ws i hi)
-
-private theorem fullHdr_slotKind_cases (j : Nat) (hj : j < 144) :
-    (j = 2 ∧ fullM6HdrDesc.slotKind (288 + j) = .ptrSlack 0 8) ∨
-    (j ≠ 2 ∧ fullM6HdrDesc.slotKind (288 + j) = .ptr 2 false) ∨
-    (fullM6HdrDesc.slotKind (288 + j) = .scal) := by
+private theorem fullHdr_slotKind_lt288 {q : Nat} (hq : q < 288) :
+    fullM6HdrDesc.slotKind q = .scal := by
   unfold fullM6HdrDesc StructDesc.slotKind
-  have hbd : 8 * (288 + j) + 8 ≤ 3456 := by omega
-  simp only [hbd, ↓reduceIte]
-  cases h : fullM6HdrPtrCells.find? (288 + j) with
-  | none => exact Or.inr (Or.inr rfl)
-  | some ck =>
-    have hmem : ∀ q ∈ fullHdrDataPtrQs, q ≠ 2 := by decide
-    have hfind : ∀ (qs : List Nat) (t : Trie CellKind) (k : Nat),
-        (qs.foldl (fun acc q => acc.insert (288 + q) (.ptr 2 false)) t).find? k =
-          if qs.any (fun q => 288 + q == k) then some (.ptr 2 false) else t.find? k := by
-      intro qs
-      induction qs with
-      | nil => intro t k; rfl
-      | cons q qs ih =>
-        intro t k
-        simp only [List.foldl_cons, List.any_cons]
-        rw [ih]
-        by_cases h1 : qs.any (fun q' => 288 + q' == k) = true
-        · simp [h1]
-        · simp only [Bool.not_eq_true] at h1
-          simp only [h1, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-          by_cases hq : 288 + q = k
-          · subst hq; simp [Trie.find?_insert_self]
-          · have hbeq : (288 + q == k) = false := beq_false_of_ne hq
-            simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
-            exact Trie.find?_insert_ne t (.ptr 2 false) (Ne.symm hq)
-    unfold fullM6HdrPtrCells at h
-    rw [hfind] at h
-    split at h
-    · next hany =>
-      cases h
-      obtain ⟨q, hq_mem, hq_eq⟩ := List.any_eq_true.mp hany
-      simp only [beq_iff_eq] at hq_eq
-      have hjq : j = q := by omega
-      subst hjq
-      exact Or.inr (Or.inl ⟨hmem j hq_mem, rfl⟩)
-    · by_cases hj2 : j = 2
-      · subst hj2
-        rw [Trie.find?_insert_self] at h; cases h
-        exact Or.inl ⟨rfl, rfl⟩
-      · rw [Trie.find?_insert_ne Trie.empty (i := 290) (j := 288 + j)
-          (CellKind.ptrSlack 0 8) (by omega)] at h
-        simp [Trie.find?_empty] at h
+  have hlt : 8 * q + 8 ≤ 3456 := Nat.le_trans (Nat.mul_le_mul_left 8 hq) (by decide)
+  simp only [hlt, ↓reduceIte]
+  have hany : fullHdrDataPtrQs.any (fun x => 288 + x == q) = false := by
+    rw [List.any_eq_false]
+    intro x _ hbeq
+    exact Nat.ne_of_gt (Nat.lt_of_lt_of_le hq (Nat.le_add_right 288 x)) (beq_iff_eq.mp hbeq)
+  have hne290 : q ≠ 290 := Nat.ne_of_lt (Nat.lt_trans hq (by decide))
+  have hnone : fullM6HdrPtrCells.find? q = none := by
+    unfold fullM6HdrPtrCells
+    rw [foldl_ptrCells_find?, hany, ite_eq_right Bool.false_ne_true,
+      Trie.find?_insert_ne Trie.empty (i := 290) (j := q) (CellKind.ptrSlack 0 8) hne290,
+      Trie.find?_empty]
+  rw [hnone]; rfl
+
+private theorem fullHdr_at_get?_in (hd : FullHdr) (hp : BitVec 64) {i : Nat} (hi : i < 1152) :
+    (hd.At hp)[hp + BitVec.ofNat 64 i]? =
+      some ((wordsToBytes (fullHdrWords hd))[i]'(wordsToBytes_fullHdr_length hd ▸ hi)) := by
+  change (hd.toBytes.At hp).get? (hp + BitVec.ofNat 64 i) = _
+  rw [get?_At_idx hd.toBytes hp i (Nat.lt_trans hi (by decide))
+      (fullHdrToBytes_length hd ▸ (by decide : 1152 ≤ 2 ^ 64)),
+    fullHdrToBytes_eq_wordsToBytes,
+    List.getElem?_eq_getElem (wordsToBytes_fullHdr_length hd ▸ hi)]
 
 private theorem fullHdr_union_get?_in {hd : FullHdr} {hp : BitVec 64} {r : Mem 64}
     (hdj : (hd.At hp).inter r = ∅) {i : Nat} (hi : i < 1152) :
     ((hd.At hp).union r).get? (hp + BitVec.ofNat 64 i) =
-      some ((wordsToBytes (fullHdrWords hd))[i]'(by
-        rw [wordsToBytes_length, fullHdrWords_length]; omega)) := by
+      some ((wordsToBytes (fullHdrWords hd))[i]'(wordsToBytes_fullHdr_length hd ▸ hi)) := by
   rw [union_comm_of_disjoint _ _ hdj]
   change (r.union (hd.At hp))[hp + BitVec.ofNat 64 i]? = _
-  have hga : (hd.At hp)[hp + BitVec.ofNat 64 i]? =
-      some ((wordsToBytes (fullHdrWords hd))[i]'(by
-        rw [wordsToBytes_length, fullHdrWords_length]; omega)) := by
-    change (hd.toBytes.At hp).get? (hp + BitVec.ofNat 64 i) = _
-    rw [get?_At_idx hd.toBytes hp i (by omega)
-      (by rw [fullHdrToBytes_eq_wordsToBytes, wordsToBytes_length, fullHdrWords_length]; omega),
-      fullHdrToBytes_eq_wordsToBytes,
-      List.getElem?_eq_getElem (by rw [wordsToBytes_length, fullHdrWords_length]; omega)]
+  have hga := fullHdr_at_get?_in hd hp hi
   have hnot : hp + BitVec.ofNat 64 i ∉ r := by
     intro hmr
     have hbot := eq_empty_iff_forall_not_mem.mp hdj (hp + BitVec.ofNat 64 i)
@@ -323,23 +395,33 @@ private theorem fullHdr_loadVal_slot {hd : FullHdr} {hp : BitVec 64} {r : Mem 64
         ((fullHdrWords hd)[j]'(by rw [fullHdrWords_length]; exact hj)).toInt) := by
     rw [loadBytes_eq_some_iff]
     refine ⟨Int.toBytes_length _ _, fun i hi => ?_⟩
-    have haddr : hp + BitVec.ofNat 64 (8 * j) + BitVec.ofNat 64 i =
-        hp + BitVec.ofNat 64 (8 * j + i) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [haddr, ← hu, fullHdr_union_get?_in hdj (by omega)]
-    rw [wordsToBytes_getElem (fullHdrWords hd) (8 * j + i) (by rw [fullHdrWords_length]; omega)]
-    have hdiv : (8 * j + i) / 8 = j := by omega
-    have hmod : (8 * j + i) % 8 = i := by omega
-    simp only [hdiv, hmod]
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, ← hu, fullHdr_union_get?_in hdj (mul8_add_lt hj hi),
+      wordsToBytes_getElem (fullHdrWords hd) (8 * j + i)
+        (by rw [fullHdrWords_length]; exact mul8_add_lt hj hi)]
+    simp only [mul8_add_div8 j hi, mul8_add_mod8 j hi]
     rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; exact hi)]
   have hlv := loadVal_i64_of_loadBytes hbs
-  rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl _] at hlv
-  exact hlv
+  rwa [BitVec.ofInt_ofBytes_toBytes 64 8 rfl _] at hlv
 
 private theorem fullHdr_at_addr_mem_iff {hd : FullHdr} {hp p : BitVec 64} :
-    p ∈ hd.At hp ↔ ∃ i < 1152, p = hp + BitVec.ofNat 64 i := by
-  change p ∈ hd.toBytes.At hp ↔ _
-  rw [mem_At_iff, fullHdrToBytes_eq_wordsToBytes, wordsToBytes_length, fullHdrWords_length]
+    p ∈ hd.At hp ↔ ∃ i < 1152, p = hp + BitVec.ofNat 64 i :=
+  (mem_At_iff hd.toBytes hp p).trans (by rw [fullHdrToBytes_length])
+
+private theorem fullHdr_inter_empty {hd hd' : FullHdr} {hp : BitVec 64} {r : Mem 64}
+    (hdj : (hd.At hp).inter r = ∅) : (hd'.At hp).inter r = ∅ := by
+  rw [eq_empty_iff_forall_not_mem]; intro p; rw [inter_eq, mem_inter_iff]; rintro ⟨h1, h2⟩
+  have hbot := eq_empty_iff_forall_not_mem.mp hdj p; rw [inter_eq, mem_inter_iff] at hbot
+  exact hbot ⟨fullHdr_at_addr_mem_iff.mpr (fullHdr_at_addr_mem_iff.mp h1), h2⟩
+
+private theorem fullHdr_union_get?_out {hd hd' : FullHdr} {hp : BitVec 64} {r m : Mem 64}
+    (hu : (hd.At hp).union r = m) {p : BitVec 64} (hnot : p ∉ hd'.At hp) :
+    ((hd'.At hp).union r).get? p = m.get? p := by
+  have hnot1 : p ∉ hd.At hp := fun h =>
+    hnot (fullHdr_at_addr_mem_iff.mpr (fullHdr_at_addr_mem_iff.mp h))
+  rw [← hu]
+  change ((hd'.At hp).union r)[p]? = ((hd.At hp).union r)[p]?
+  rw [union_eq, getElem?_union, union_eq, getElem?_union,
+    Std.ExtHashMap.getElem?_eq_none hnot, Std.ExtHashMap.getElem?_eq_none hnot1]
 
 public theorem toBytes8_ofBytes_ofInt {bs : List UInt8} (hlen : bs.length = 8) :
     Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes bs)).toInt = bs := by
@@ -354,12 +436,62 @@ public theorem toBytes8_ofBytes_ofInt {bs : List UInt8} (hlen : bs.length = 8) :
       rw [BitVec.toNat_ofInt]
       exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
     rw [hx]
-    cases (BitVec.ofInt 64 (Int.ofBytes bs)).msb <;> omega
+    cases (BitVec.ofInt 64 (Int.ofBytes bs)).msb
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      exact Int.emod_emod (Int.ofBytes bs) (2 ^ 64)
+    · simp only [↓reduceIte]
+      have h64 : ((2 ^ 64 : Nat) : Int) = (2 ^ (8 * 8) : Int) := by decide
+      have h64' : (2 ^ 64 : Int) = (2 ^ (8 * 8) : Int) := by decide
+      rw [h64, h64', Int.sub_emod_right, Int.emod_emod]
   rw [h1, ← hlen, Int.toBytes_ofBytes_all]
 
 private theorem fullHdr_addr_eq (base : BitVec 64) (i : Nat) :
     (base + 2304#64) + BitVec.ofNat 64 i = base + BitVec.ofNat 64 (2304 + i) := by
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
+private theorem kissat_struct_eq1 {r : RegionId} (hr : r < kissatRelocCfg.numRegions)
+    {sd : StructDesc} (hsd : kissatRelocCfg.struct? r = some sd) :
+    r = 1 ∧ sd = fullM6HdrDesc := by
+  change r < 3 at hr
+  match r, hr, hsd with
+  | 0, _, hsd => cases hsd
+  | 1, _, hsd => exact ⟨rfl, (Option.some.inj hsd).symm⟩
+  | 2, _, hsd => cases hsd
+  | n + 3, hr, _ => exact absurd hr (Nat.not_lt_of_le (Nat.le_add_left 3 n))
+
+private theorem not_hdr_band {r off : Nat} (h : ¬(r = 1 ∧ 2304 ≤ off ∧ off < 3456)) :
+    r ≠ 1 ∨ off < 2304 ∨ 3456 ≤ off := by
+  by_cases hr : r = 1
+  · by_cases hlo : 2304 ≤ off
+    · exact .inr (.inr (Nat.le_of_not_lt fun hhi => h ⟨hr, hlo, hhi⟩))
+    · exact .inr (.inl (Nat.lt_of_not_ge hlo))
+  · exact .inl hr
+
+private theorem extract_ptr_byte {ρ₁ ρ₂ : Placement} {m₂ : Mem 64} {hd₁ : FullHdr}
+    {i : Nat} (hi : i < 1152) {bs₂ : List UInt8}
+    (hbs₂ : m₂.loadBytes (ρ₂.base 1 + BitVec.ofNat 64 (8 * (288 + i / 8))) 8 = some bs₂)
+    (hvrel : BitVec.ofInt 64 (Int.ofBytes bs₂) =
+      relocateFullHdrWord (i / 8)
+        ((fullHdrWords hd₁)[i / 8]'(by rw [fullHdrWords_length]; exact div8_lt hi))
+        (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) :
+    let hd₂ := relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
+    m₂.get? ((ρ₂.base 1 + 2304#64) + BitVec.ofNat 64 i) =
+      some ((wordsToBytes (fullHdrWords hd₂))[i]'(wordsToBytes_fullHdr_length hd₂ ▸ hi)) := by
+  intro hd₂
+  have hj : i / 8 < 144 := div8_lt hi
+  have hrem : i % 8 < 8 := Nat.mod_lt i (by decide)
+  obtain ⟨hbs2_len, hbs2_get⟩ := loadBytes_eq_some_iff.mp hbs₂
+  have hbi := hbs2_get (i % 8) hrem
+  have haddr_eq : ρ₂.base 1 + BitVec.ofNat 64 (8 * (288 + i / 8)) + BitVec.ofNat 64 (i % 8) =
+      (ρ₂.base 1 + 2304#64) + BitVec.ofNat 64 i := by
+    rw [fullHdr_addr_eq (ρ₂.base 1) i, BitVec.add_assoc, ← BitVec.ofNat_add, slot288_div_mod]
+  rw [haddr_eq] at hbi
+  have hword_rel : (fullHdrWords hd₂)[i / 8]'(by rw [fullHdrWords_length]; exact hj) =
+      BitVec.ofInt 64 (Int.ofBytes bs₂) := by
+    rw [hvrel]; simp only [hd₂, fullHdrWords_relocate, List.getElem_mapIdx]
+  rw [hbi, (toBytes8_ofBytes_ofInt hbs2_len).symm,
+    wordsToBytes_getElem (fullHdrWords hd₂) i (by rw [fullHdrWords_length]; exact hi),
+    hword_rel, List.getElem?_eq_getElem (by rw [Int.toBytes_length]; exact hrem)]
 
 /-! ## 4. `MemRel` FullHdr Extraction & Replacement (`memRel_fullHdr_{extract,replace}`) -/
 
@@ -387,97 +519,53 @@ theorem memRel_fullHdr_extract {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissat
     intro j hj
     rw [loadBytes_isSome_iff]
     intro k hk
-    have heq2 : ρ₂.base 1 + BitVec.ofNat 64 (8 * (288 + j)) + BitVec.ofNat 64 k =
-        ρ₂.base 1 + BitVec.ofNat 64 (2304 + (8 * j + k)) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
-    rw [heq2]
-    refine (hm.mappedEq 1 hr1 (2304 + (8 * j + k)) (by omega)).mp ?_
-    rw [← fullHdr_addr_eq (ρ₁.base 1) (8 * j + k), ← hu1,
-      fullHdr_union_get?_in hdj1 (by omega)]
+    have hlt := mul8_add_lt hj hk
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, slot288_eq, Nat.add_assoc]
+    refine (hm.mappedEq 1 hr1 (2304 + (8 * j + k))
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt 2304) hsz1)).mp ?_
+    rw [← fullHdr_addr_eq (ρ₁.base 1) (8 * j + k), ← hu1, fullHdr_union_get?_in hdj1 hlt]
     rfl
   have hbyte2 : ∀ (i : Nat) (hi : i < 1152),
       m₂.get? (hp₂ + BitVec.ofNat 64 i) =
-        some ((wordsToBytes (fullHdrWords hd₂))[i]'(by
-          rw [wordsToBytes_length, fullHdrWords_length]; omega)) := by
+        some ((wordsToBytes (fullHdrWords hd₂))[i]'(wordsToBytes_fullHdr_length hd₂ ▸ hi)) := by
     intro i hi
-    have hj : i / 8 < 144 := by omega
-    have hrem : i % 8 < 8 := Nat.mod_lt i (by decide)
-    have haddr1 : hp₁ + BitVec.ofNat 64 i = ρ₁.base 1 + BitVec.ofNat 64 (2304 + i) :=
-      fullHdr_addr_eq (ρ₁.base 1) i
-    have haddr2 : hp₂ + BitVec.ofNat 64 i = ρ₂.base 1 + BitVec.ofNat 64 (2304 + i) :=
-      fullHdr_addr_eq (ρ₂.base 1) i
-    have hword_rel :
-        (fullHdrWords hd₂)[i / 8]'(by rw [fullHdrWords_length]; exact hj) =
-          relocateFullHdrWord (i / 8)
-            ((fullHdrWords hd₁)[i / 8]'(by rw [fullHdrWords_length]; exact hj))
-            (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) := by
-      simp only [hd₂, fullHdrWords_relocate, List.getElem_mapIdx]
-    have hget1_i : m₁.get? (ρ₁.base 1 + BitVec.ofNat 64 (2304 + i)) =
-        some ((wordsToBytes (fullHdrWords hd₁))[i]'(by
-          rw [wordsToBytes_length, fullHdrWords_length]; omega)) := by
-      rw [← haddr1, ← hu1]; exact fullHdr_union_get?_in hdj1 hi
+    have hj : i / 8 < 144 := div8_lt hi
     rcases fullHdr_slotKind_cases (i / 8) hj with ⟨_, hsk⟩ | ⟨_, hsk⟩ | hsk
-    · have hq_ne : fullM6HdrDesc.slotKind (288 + i / 8) ≠ .scal := by rw [hsk]; intro h; cases h
-      have hl1 := fullHdr_loadVal_slot hu1 hdj1 hj
-      rw [fullHdr_addr_eq (ρ₁.base 1) (8 * (i / 8)),
-        show 2304 + 8 * (i / 8) = 8 * (288 + i / 8) by omega] at hl1
+    · have hl1 := fullHdr_loadVal_slot hu1 hdj1 hj
+      rw [fullHdr_addr_eq (ρ₁.base 1) (8 * (i / 8)), ← slot288_eq] at hl1
       rcases Option.isSome_iff_exists.mp (h2_slot_some (i / 8) hj) with ⟨bs₂, hbs₂⟩
-      let v₂ := BitVec.ofInt 64 (Int.ofBytes bs₂)
-      have hl2 : loadVal m₂ i64 (ρ₂.base 1 + BitVec.ofNat 64 (8 * (288 + i / 8))) = some v₂ :=
-        loadVal_i64_of_loadBytes hbs₂
-      have hvrel := hm.ptrSlots 1 hr1 fullM6HdrDesc hsd1 (288 + i / 8) hq_ne _ v₂ hl1 hl2
-      rw [hsk] at hvrel
-      dsimp only [RKind.ofCellKind, ValRel] at hvrel
-      rcases hvrel with ⟨_, _, off, _, _, hv1_eq, hv2_eq⟩
-      have hv2_shift : v₂ = ((fullHdrWords hd₁)[i / 8]'(by rw [fullHdrWords_length]; exact hj)) +
-          ρ₁.delta ρ₂ 0 := by
-        rw [hv1_eq, hv2_eq]; simp only [Placement.delta]; bv_omega
-      obtain ⟨hbs2_len, hbs2_get⟩ := loadBytes_eq_some_iff.mp hbs₂
-      have hbi := hbs2_get (i % 8) hrem
-      have haddr_eq : ρ₂.base 1 + BitVec.ofNat 64 (8 * (288 + i / 8)) + BitVec.ofNat 64 (i % 8) =
-          hp₂ + BitVec.ofNat 64 i := by
-        rw [haddr2, BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
-      rw [haddr_eq] at hbi
-      have hbs2_eq : bs₂ = Int.toBytes 8 v₂.toInt := (toBytes8_ofBytes_ofInt hbs2_len).symm
-      rw [hbi, hbs2_eq,
-        wordsToBytes_getElem (fullHdrWords hd₂) i (by rw [fullHdrWords_length]; omega)]
-      simp only [hword_rel, relocateFullHdrWord, hsk, ← hv2_shift]
-      rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; exact hrem)]
-    · have hq_ne : fullM6HdrDesc.slotKind (288 + i / 8) ≠ .scal := by rw [hsk]; intro h; cases h
-      have hl1 := fullHdr_loadVal_slot hu1 hdj1 hj
-      rw [fullHdr_addr_eq (ρ₁.base 1) (8 * (i / 8)),
-        show 2304 + 8 * (i / 8) = 8 * (288 + i / 8) by omega] at hl1
+      have hvrel := hm.ptrSlots 1 hr1 fullM6HdrDesc hsd1 (288 + i / 8)
+        (by rw [hsk]; intro h; cases h) _ _ hl1 (loadVal_i64_of_loadBytes hbs₂)
+      rw [hsk] at hvrel; rcases hvrel with ⟨_, _, off, _, _, hv1_eq, hv2_eq⟩
+      refine extract_ptr_byte hi hbs₂ ?_
+      rw [relocateFullHdrWord_eq.1 hsk, hv1_eq, hv2_eq, Placement.delta]
+      exact (LeanQbe.T.DetGrind.bv64_shift_add _ _ _).symm
+    · have hl1 := fullHdr_loadVal_slot hu1 hdj1 hj
+      rw [fullHdr_addr_eq (ρ₁.base 1) (8 * (i / 8)), ← slot288_eq] at hl1
       rcases Option.isSome_iff_exists.mp (h2_slot_some (i / 8) hj) with ⟨bs₂, hbs₂⟩
-      let v₂ := BitVec.ofInt 64 (Int.ofBytes bs₂)
-      have hl2 : loadVal m₂ i64 (ρ₂.base 1 + BitVec.ofNat 64 (8 * (288 + i / 8))) = some v₂ :=
-        loadVal_i64_of_loadBytes hbs₂
-      have hvrel := hm.ptrSlots 1 hr1 fullM6HdrDesc hsd1 (288 + i / 8) hq_ne _ v₂ hl1 hl2
+      have hvrel := hm.ptrSlots 1 hr1 fullM6HdrDesc hsd1 (288 + i / 8)
+        (by rw [hsk]; intro h; cases h) _ _ hl1 (loadVal_i64_of_loadBytes hbs₂)
       rw [hsk] at hvrel
-      dsimp only [RKind.ofCellKind, ValRel] at hvrel
-      have hv2_shift : v₂ = ((fullHdrWords hd₁)[i / 8]'(by rw [fullHdrWords_length]; exact hj)) +
-          ρ₁.delta ρ₂ 2 := hvrel.2
-      obtain ⟨hbs2_len, hbs2_get⟩ := loadBytes_eq_some_iff.mp hbs₂
-      have hbi := hbs2_get (i % 8) hrem
-      have haddr_eq : ρ₂.base 1 + BitVec.ofNat 64 (8 * (288 + i / 8)) + BitVec.ofNat 64 (i % 8) =
-          hp₂ + BitVec.ofNat 64 i := by
-        rw [haddr2, BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
-      rw [haddr_eq] at hbi
-      have hbs2_eq : bs₂ = Int.toBytes 8 v₂.toInt := (toBytes8_ofBytes_ofInt hbs2_len).symm
-      rw [hbi, hbs2_eq,
-        wordsToBytes_getElem (fullHdrWords hd₂) i (by rw [fullHdrWords_length]; omega)]
-      simp only [hword_rel, relocateFullHdrWord, hsk, ← hv2_shift]
-      rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; exact hrem)]
+      exact extract_ptr_byte hi hbs₂ (by rw [relocateFullHdrWord_eq.2.1 hsk]; exact hvrel.2)
     · have hsb : kissatRelocCfg.isScalarByte 1 (2304 + i) = true := by
         unfold RelocCfg.isScalarByte StructDesc.isScalarByte StructDesc.isScalarSlot
         rw [hsd1]; dsimp only
-        have hlt : 2304 + i < fullM6HdrDesc.size := by dsimp [fullM6HdrDesc]; omega
-        have hq : (2304 + i) / 8 = 288 + i / 8 := by omega
-        simp only [hlt, ↓reduceIte, hq, hsk]; rfl
-      rw [haddr2, ← hm.scalarBytes 1 hr1 (2304 + i) (by omega) hsb, hget1_i]
+        simp only [show 2304 + i < fullM6HdrDesc.size from Nat.add_lt_add_left hi 2304,
+          ↓reduceIte, add2304_div8, hsk]; rfl
+      have hget1_i : m₁.get? (ρ₁.base 1 + BitVec.ofNat 64 (2304 + i)) =
+          some ((wordsToBytes (fullHdrWords hd₁))[i]'(wordsToBytes_fullHdr_length hd₁ ▸ hi)) := by
+        rw [← fullHdr_addr_eq (ρ₁.base 1) i, ← hu1]; exact fullHdr_union_get?_in hdj1 hi
+      rw [fullHdr_addr_eq (ρ₂.base 1) i,
+        ← hm.scalarBytes 1 hr1 (2304 + i) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi 2304) hsz1)
+          hsb, hget1_i]
       apply congrArg some
-      rw [wordsToBytes_getElem (fullHdrWords hd₁) i (by rw [fullHdrWords_length]; omega),
-          wordsToBytes_getElem (fullHdrWords hd₂) i (by rw [fullHdrWords_length]; omega)]
-      simp only [hword_rel, relocateFullHdrWord, hsk]
+      rw [wordsToBytes_getElem (fullHdrWords hd₁) i (by rw [fullHdrWords_length]; exact hi),
+          wordsToBytes_getElem (fullHdrWords hd₂) i (by rw [fullHdrWords_length]; exact hi)]
+      have hw : (fullHdrWords hd₂)[i / 8]'(by rw [fullHdrWords_length]; exact hj) =
+          (fullHdrWords hd₁)[i / 8]'(by rw [fullHdrWords_length]; exact hj) := by
+        simp only [hd₂, fullHdrWords_relocate, List.getElem_mapIdx]
+        exact relocateFullHdrWord_eq.2.2 hsk
+      rw [hw]
   have hcur : ValRel kissatRelocCfg ρ₁ ρ₂ (.ptr 0 (.bnd 0 8)) i64 hd₁.d.cur
       (hd₁.d.cur + ρ₁.delta ρ₂ 0) := by
     have hl1 := fullHdr_loadVal_slot hu1 hdj1 (j := 2) (by decide)
@@ -487,15 +575,15 @@ theorem memRel_fullHdr_extract {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissat
           some (Int.toBytes 8 hd₂.d.cur.toInt) := by
         rw [loadBytes_eq_some_iff]
         refine ⟨Int.toBytes_length _ _, fun k hk => ?_⟩
+        have h16k : 16 + k < 1152 := Nat.lt_trans (Nat.add_lt_add_left hk 16) (by decide)
         have heq : ρ₂.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 k =
             hp₂ + BitVec.ofNat 64 (16 + k) := by
           rw [fullHdr_addr_eq (ρ₂.base 1) (16 + k), BitVec.add_assoc, ← BitVec.ofNat_add]
-          congr 2; omega
-        rw [heq, hbyte2 (16 + k) (by omega),
-          wordsToBytes_getElem (fullHdrWords hd₂) (16 + k) (by rw [fullHdrWords_length]; omega)]
-        have hdiv : (16 + k) / 8 = 2 := by omega
-        have hmod : (16 + k) % 8 = k := by omega
-        simp only [hdiv, hmod]
+          exact congrArg (ρ₂.base 1 + BitVec.ofNat 64 ·) (Nat.add_assoc 2304 16 k)
+        rw [heq, hbyte2 (16 + k) h16k,
+          wordsToBytes_getElem (fullHdrWords hd₂) (16 + k)
+            (by rw [fullHdrWords_length]; exact h16k)]
+        simp only [mul8_add_div8 2 hk, mul8_add_mod8 2 hk]
         rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; exact hk)]; rfl
       have hlv := loadVal_i64_of_loadBytes hbs
       rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl _] at hlv
@@ -506,38 +594,56 @@ theorem memRel_fullHdr_extract {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissat
     rw [hsk290] at hv; exact hv
   let r₂ : Mem 64 := m₂.filter fun k _ => decide (k ∉ hd₂.At hp₂)
   refine ⟨hcur, r₂, sep_iff.mpr ⟨hd₂.At hp₂, r₂, ?_, ?_, rfl, rfl⟩⟩
-  · apply Std.ExtHashMap.ext_getElem?
-    intro p
-    rw [union_eq, getElem?_union]
+  · apply Std.ExtHashMap.ext_getElem?; intro p; rw [union_eq, getElem?_union]
     by_cases hp_in : p ∈ hd₂.At hp₂
-    · rw [fullHdr_at_addr_mem_iff] at hp_in
-      rcases hp_in with ⟨i, hi, rfl⟩
-      have hga : (hd₂.At hp₂)[hp₂ + BitVec.ofNat 64 i]? =
-          some ((wordsToBytes (fullHdrWords hd₂))[i]'(by
-            rw [wordsToBytes_length, fullHdrWords_length]; omega)) := by
-        change (hd₂.toBytes.At hp₂).get? (hp₂ + BitVec.ofNat 64 i) = _
-        rw [get?_At_idx hd₂.toBytes hp₂ i (by omega)
-          (by rw [fullHdrToBytes_eq_wordsToBytes, wordsToBytes_length, fullHdrWords_length]; omega),
-          fullHdrToBytes_eq_wordsToBytes,
-          List.getElem?_eq_getElem (by rw [wordsToBytes_length, fullHdrWords_length]; omega)]
-      have hnot_r2 : hp₂ + BitVec.ofNat 64 i ∉ r₂ := by
-        intro hmem
+    · rcases fullHdr_at_addr_mem_iff.mp hp_in with ⟨i, hi, rfl⟩
+      have hnot_r2 : hp₂ + BitVec.ofNat 64 i ∉ r₂ := fun hmem => by
         simp only [r₂, Std.ExtHashMap.mem_filter, Std.ExtHashMap.getKey_eq,
           decide_eq_true_eq] at hmem
         exact hmem.2 (fullHdr_at_addr_mem_iff.mpr ⟨i, hi, rfl⟩)
-      rw [hga, Std.ExtHashMap.getElem?_eq_none hnot_r2, Option.none_or]
+      rw [fullHdr_at_get?_in hd₂ hp₂ hi, Std.ExtHashMap.getElem?_eq_none hnot_r2, Option.none_or]
       exact (hbyte2 i hi).symm
     · rw [Std.ExtHashMap.getElem?_eq_none hp_in, Option.or_none]
-      dsimp only [r₂]
-      rw [Std.ExtHashMap.getElem?_filter]
+      dsimp only [r₂]; rw [Std.ExtHashMap.getElem?_filter]
       simp only [Std.ExtHashMap.getKey_eq, hp_in, not_false_eq_true, decide_true]
       cases m₂[p]? <;> rfl
-  · rw [eq_empty_iff_forall_not_mem]
-    intro p
-    rw [inter_eq, mem_inter_iff]
-    rintro ⟨h1p, h2p⟩
+  · rw [eq_empty_iff_forall_not_mem]; intro p; rw [inter_eq, mem_inter_iff]; rintro ⟨h1p, h2p⟩
     simp only [r₂, Std.ExtHashMap.mem_filter, Std.ExtHashMap.getKey_eq, decide_eq_true_eq] at h2p
     exact h2p.2 h1p
+
+private theorem fullHdr_dom_replace {ρ : Placement} {hd hd' : FullHdr} {r m : Mem 64}
+    (hsz : 3456 ≤ ρ.size 1) (hu : (hd.At (ρ.base 1 + 2304#64)).union r = m)
+    (hdom : ∀ p, (m.get? p).isSome → inDom kissatRelocCfg ρ p) :
+    ∀ p, (((hd'.At (ρ.base 1 + 2304#64)).union r).get? p).isSome →
+      inDom kissatRelocCfg ρ p := by
+  intro p hp
+  by_cases h1 : p ∈ hd'.At (ρ.base 1 + 2304#64)
+  · rcases fullHdr_at_addr_mem_iff.mp h1 with ⟨i, hi, rfl⟩
+    rw [fullHdr_addr_eq (ρ.base 1) i]
+    exact ⟨1, by decide, 2304 + i, Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi 2304) hsz, rfl⟩
+  · rw [fullHdr_union_get?_out hu h1] at hp; exact hdom p hp
+
+private theorem fullHdr_not_in_other {ρ : Placement} (hV : ValidPlacement kissatRelocCfg ρ)
+    (hd : FullHdr) {r : RegionId} (hr : r < kissatRelocCfg.numRegions)
+    {off : Nat} (hoff : off < ρ.size r) (hcond : r ≠ 1 ∨ off < 2304 ∨ 3456 ≤ off) :
+    ρ.base r + BitVec.ofNat 64 off ∉ hd.At (ρ.base 1 + 2304#64) := by
+  intro hmem
+  rcases fullHdr_at_addr_mem_iff.mp hmem with ⟨i, hi, heq⟩
+  rw [fullHdr_addr_eq (ρ.base 1) i] at heq
+  have hr1 : 1 < kissatRelocCfg.numRegions := by decide
+  have hszr1 : 3456 ≤ ρ.size 1 := hV.structSize 1 hr1 fullM6HdrDesc rfl
+  have hi_sz : 2304 + i < ρ.size 1 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi 2304) hszr1
+  by_cases hreq : r = 1
+  · subst hreq
+    have ho := hV.add_ofNat_inj hr1
+      (Nat.le_trans (Nat.le_of_lt hoff) (Nat.le_add_right _ _))
+      (Nat.le_trans (Nat.le_of_lt hi_sz) (Nat.le_add_right _ _)) heq
+    rcases hcond with hne | hlt | hge
+    · exact hne rfl
+    · exact Nat.not_lt.mpr (Nat.le_add_right 2304 i) (ho ▸ hlt)
+    · exact Nat.not_le.mpr (Nat.add_lt_add_left hi 2304) (ho ▸ hge)
+  · exact hV.disjoint r hr 1 hr1 hreq (ρ.base r + BitVec.ofNat 64 off)
+      ⟨off, hoff, rfl⟩ ⟨2304 + i, hi_sz, heq⟩
 
 /-- Replacing `hd₁ → hd₁'` at `ρ₁.base 1 + 2304#64` and `hd₂ → relocateFullHdr hd₁' δ₀ δ₂` at
 `ρ₂.base 1 + 2304#64` (preserving the disjoint frames `r₁, r₂`) preserves
@@ -562,155 +668,69 @@ theorem memRel_fullHdr_replace {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissat
   have hsd1 : kissatRelocCfg.struct? 1 = some fullM6HdrDesc := rfl
   have hsz1 : 3456 ≤ ρ₁.size 1 := hvp.valid₁.structSize 1 hr1 fullM6HdrDesc hsd1
   have hsz2 : 3456 ≤ ρ₂.size 1 := hvp.valid₂.structSize 1 hr1 fullM6HdrDesc hsd1
-  have hdj1' : (hd₁'.At hp₁).inter r₁ = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]
-    intro p; rw [inter_eq, mem_inter_iff]; rintro ⟨h1, h2⟩
-    have h1' : p ∈ hd₁.At hp₁ := fullHdr_at_addr_mem_iff.mpr (fullHdr_at_addr_mem_iff.mp h1)
-    have hbot := eq_empty_iff_forall_not_mem.mp hdj1 p
-    rw [inter_eq, mem_inter_iff] at hbot; exact hbot ⟨h1', h2⟩
-  have hdj2' : (hd₂'.At hp₂).inter r₂ = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]
-    intro p; rw [inter_eq, mem_inter_iff]; rintro ⟨h1, h2⟩
-    have h1' : p ∈ hd₂.At hp₂ := fullHdr_at_addr_mem_iff.mpr (fullHdr_at_addr_mem_iff.mp h1)
-    have hbot := eq_empty_iff_forall_not_mem.mp hdj2 p
-    rw [inter_eq, mem_inter_iff] at hbot; exact hbot ⟨h1', h2⟩
-  have hout1 : ∀ p, p ∉ hd₁'.At hp₁ → ((hd₁'.At hp₁).union r₁).get? p = m₁.get? p := by
-    intro p hnot
-    have hnot1 : p ∉ hd₁.At hp₁ := fun h =>
-      hnot (fullHdr_at_addr_mem_iff.mpr (fullHdr_at_addr_mem_iff.mp h))
-    rw [← hu1]
-    change ((hd₁'.At hp₁).union r₁)[p]? = ((hd₁.At hp₁).union r₁)[p]?
-    rw [union_eq, getElem?_union, union_eq, getElem?_union,
-      Std.ExtHashMap.getElem?_eq_none hnot, Std.ExtHashMap.getElem?_eq_none hnot1]
-  have hout2 : ∀ p, p ∉ hd₂'.At hp₂ → ((hd₂'.At hp₂).union r₂).get? p = m₂.get? p := by
-    intro p hnot
-    have hnot2 : p ∉ hd₂.At hp₂ := fun h =>
-      hnot (fullHdr_at_addr_mem_iff.mpr (fullHdr_at_addr_mem_iff.mp h))
-    rw [← hu2]
-    change ((hd₂'.At hp₂).union r₂)[p]? = ((hd₂.At hp₂).union r₂)[p]?
-    rw [union_eq, getElem?_union, union_eq, getElem?_union,
-      Std.ExtHashMap.getElem?_eq_none hnot, Std.ExtHashMap.getElem?_eq_none hnot2]
-  have hnot_in_other : ∀ (ρ : Placement) (hV : ValidPlacement kissatRelocCfg ρ)
-      (hd : FullHdr) (r : RegionId) (hr : r < kissatRelocCfg.numRegions)
-      (off : Nat) (hoff : off < ρ.size r),
-      (r ≠ 1 ∨ off < 2304 ∨ 3456 ≤ off) →
-      ρ.base r + BitVec.ofNat 64 off ∉ hd.At (ρ.base 1 + 2304#64) := by
-    intro ρ hV hd r hr off hoff hcond hmem
-    rw [fullHdr_at_addr_mem_iff] at hmem
-    rcases hmem with ⟨i, hi, heq⟩
-    rw [fullHdr_addr_eq (ρ.base 1) i] at heq
-    have hszr1 : 3456 ≤ ρ.size 1 := hV.structSize 1 hr1 fullM6HdrDesc hsd1
-    by_cases hreq : r = 1
-    · subst hreq
-      have ho := hV.add_ofNat_inj hr1 (by omega) (by omega) heq
-      rcases hcond with hne | hlt | hge
-      · exact hne rfl
-      · omega
-      · omega
-    · exact hV.disjoint r hr 1 hr1 hreq (ρ.base r + BitVec.ofNat 64 off)
-        ⟨off, hoff, rfl⟩ ⟨2304 + i, by omega, heq⟩
+  have hdj1' : (hd₁'.At hp₁).inter r₁ = ∅ := fullHdr_inter_empty hdj1
+  have hdj2' : (hd₂'.At hp₂).inter r₂ = ∅ := fullHdr_inter_empty hdj2
   refine
-    { dom₁ := fun p hp => by
-        by_cases h1 : p ∈ hd₁'.At hp₁
-        · rw [fullHdr_at_addr_mem_iff] at h1
-          rcases h1 with ⟨i, hi, rfl⟩
-          rw [fullHdr_addr_eq (ρ₁.base 1) i]
-          exact ⟨1, hr1, 2304 + i, by omega, rfl⟩
-        · rw [hout1 p h1] at hp; exact hm.dom₁ p hp
-      dom₂ := fun p hp => by
-        by_cases h2 : p ∈ hd₂'.At hp₂
-        · rw [fullHdr_at_addr_mem_iff] at h2
-          rcases h2 with ⟨i, hi, rfl⟩
-          rw [fullHdr_addr_eq (ρ₂.base 1) i]
-          exact ⟨1, hr1, 2304 + i, by omega, rfl⟩
-        · rw [hout2 p h2] at hp; exact hm.dom₂ p hp
+    { dom₁ := fullHdr_dom_replace hsz1 hu1 hm.dom₁
+      dom₂ := fullHdr_dom_replace hsz2 hu2 hm.dom₂
       mappedEq := fun r hr off hoff => by
         by_cases hband : r = 1 ∧ 2304 ≤ off ∧ off < 3456
         · rcases hband with ⟨rfl, hlo, hhi⟩
+          have hi : off - 2304 < 1152 := Nat.sub_lt_left_of_lt_add hlo hhi
           have h1 : ρ₁.base 1 + BitVec.ofNat 64 off = hp₁ + BitVec.ofNat 64 (off - 2304) := by
-            rw [fullHdr_addr_eq (ρ₁.base 1) (off - 2304), show 2304 + (off - 2304) = off by omega]
+            rw [fullHdr_addr_eq (ρ₁.base 1), Nat.add_sub_cancel' hlo]
           have h2 : ρ₂.base 1 + BitVec.ofNat 64 off = hp₂ + BitVec.ofNat 64 (off - 2304) := by
-            rw [fullHdr_addr_eq (ρ₂.base 1) (off - 2304), show 2304 + (off - 2304) = off by omega]
-          rw [h1, h2, fullHdr_union_get?_in hdj1' (by omega),
-            fullHdr_union_get?_in hdj2' (by omega)]
+            rw [fullHdr_addr_eq (ρ₂.base 1), Nat.add_sub_cancel' hlo]
+          rw [h1, h2, fullHdr_union_get?_in hdj1' hi, fullHdr_union_get?_in hdj2' hi]
           simp only [Option.isSome_some]
-        · have hcond : r ≠ 1 ∨ off < 2304 ∨ 3456 ≤ off := by omega
-          rw [hout1 _ (hnot_in_other ρ₁ hvp.valid₁ hd₁' r hr off hoff hcond),
-              hout2 _ (hnot_in_other ρ₂ hvp.valid₂ hd₂' r hr off
+        · have hcond := not_hdr_band hband
+          rw [fullHdr_union_get?_out hu1 (fullHdr_not_in_other hvp.valid₁ hd₁' hr hoff hcond),
+              fullHdr_union_get?_out hu2 (fullHdr_not_in_other hvp.valid₂ hd₂' hr
                 (hvp.sameSize r hr ▸ hoff) hcond)]
           exact hm.mappedEq r hr off hoff
       scalarBytes := fun r hr off hoff hsc => by
         by_cases hband : r = 1 ∧ 2304 ≤ off ∧ off < 3456
         · rcases hband with ⟨rfl, hlo, hhi⟩
           let i := off - 2304
-          have hi : i < 1152 := by omega
+          have hi : i < 1152 := Nat.sub_lt_left_of_lt_add hlo hhi
           have h1 : ρ₁.base 1 + BitVec.ofNat 64 off = hp₁ + BitVec.ofNat 64 i := by
-            rw [fullHdr_addr_eq (ρ₁.base 1) i, show 2304 + i = off by omega]
+            rw [fullHdr_addr_eq (ρ₁.base 1) i, Nat.add_sub_cancel' hlo]
           have h2 : ρ₂.base 1 + BitVec.ofNat 64 off = hp₂ + BitVec.ofNat 64 i := by
-            rw [fullHdr_addr_eq (ρ₂.base 1) i, show 2304 + i = off by omega]
+            rw [fullHdr_addr_eq (ρ₂.base 1) i, Nat.add_sub_cancel' hlo]
           rw [h1, h2, fullHdr_union_get?_in hdj1' hi, fullHdr_union_get?_in hdj2' hi]
           apply congrArg some
-          rw [wordsToBytes_getElem (fullHdrWords hd₁') i (by rw [fullHdrWords_length]; omega),
-              wordsToBytes_getElem (fullHdrWords hd₂') i (by rw [fullHdrWords_length]; omega)]
+          rw [wordsToBytes_getElem (fullHdrWords hd₁') i (by rw [fullHdrWords_length]; exact hi),
+              wordsToBytes_getElem (fullHdrWords hd₂') i (by rw [fullHdrWords_length]; exact hi)]
           have hsk : fullM6HdrDesc.slotKind (288 + i / 8) = .scal := by
             unfold RelocCfg.isScalarByte StructDesc.isScalarByte StructDesc.isScalarSlot at hsc
             rw [hsd1] at hsc; dsimp only at hsc
-            have hlt : off < fullM6HdrDesc.size := by dsimp [fullM6HdrDesc]; omega
-            have hq : off / 8 = 288 + i / 8 := by omega
-            simp only [hlt, ↓reduceIte, hq, beq_iff_eq] at hsc
+            have hq : off / 8 = 288 + i / 8 := by rw [← add2304_div8, Nat.add_sub_cancel' hlo]
+            simp only [show off < fullM6HdrDesc.size from hhi, ↓reduceIte, hq, beq_iff_eq] at hsc
             exact hsc
-          have hw : (fullHdrWords hd₂')[i / 8]'(by rw [fullHdrWords_length]; omega) =
-              (fullHdrWords hd₁')[i / 8]'(by rw [fullHdrWords_length]; omega) := by
-            simp only [hd₂', fullHdrWords_relocate, List.getElem_mapIdx, relocateFullHdrWord, hsk]
-          simp only [hw]
-        · have hcond : r ≠ 1 ∨ off < 2304 ∨ 3456 ≤ off := by omega
-          rw [hout1 _ (hnot_in_other ρ₁ hvp.valid₁ hd₁' r hr off hoff hcond),
-              hout2 _ (hnot_in_other ρ₂ hvp.valid₂ hd₂' r hr off
+          have hw : (fullHdrWords hd₂')[i / 8]'(by rw [fullHdrWords_length]; exact div8_lt hi) =
+              (fullHdrWords hd₁')[i / 8]'(by rw [fullHdrWords_length]; exact div8_lt hi) := by
+            simp only [hd₂', fullHdrWords_relocate, List.getElem_mapIdx]
+            exact relocateFullHdrWord_eq.2.2 hsk
+          rw [hw]
+        · have hcond := not_hdr_band hband
+          rw [fullHdr_union_get?_out hu1 (fullHdr_not_in_other hvp.valid₁ hd₁' hr hoff hcond),
+              fullHdr_union_get?_out hu2 (fullHdr_not_in_other hvp.valid₂ hd₂' hr
                 (hvp.sameSize r hr ▸ hoff) hcond)]
           exact hm.scalarBytes r hr off hoff hsc
       ptrSlots := fun r hr sd hsd q hq v₁ v₂ hl1 hl2 => by
-        dsimp only [kissatRelocCfg, RelocCfg.numRegions, List.length_cons, List.length_nil] at hr
-        have hreq : r = 1 := by
-          match r with
-          | 0 => cases hsd
-          | 1 => rfl
-          | 2 => cases hsd
-          | n + 3 => omega
-        subst hreq
-        rw [hsd1, Option.some.injEq] at hsd; subst hsd
+        obtain ⟨rfl, rfl⟩ := kissat_struct_eq1 hr hsd
         have hq_bd := StructDesc.slotKind_ne_scal_bounds hq
         by_cases hq288 : q < 288
-        · have hsc : fullM6HdrDesc.slotKind q = .scal := by
-            unfold fullM6HdrDesc StructDesc.slotKind
-            have hlt : 8 * q + 8 ≤ 3456 := by omega
-            simp only [hlt, ↓reduceIte]
-            have hnone : fullM6HdrPtrCells.find? q = none := by
-              have hfind : ∀ (qs : List Nat) (t : Trie CellKind) (k : Nat),
-                  k < 288 →
-                  (qs.foldl (fun acc x => acc.insert (288 + x) (.ptr 2 false)) t).find? k =
-                    t.find? k := by
-                intro qs
-                induction qs with
-                | nil => intros; rfl
-                | cons x xs ih =>
-                  intro t k hk
-                  simp only [List.foldl_cons]
-                  rw [ih _ k hk, Trie.find?_insert_ne t (.ptr 2 false) (by omega)]
-              unfold fullM6HdrPtrCells
-              rw [hfind _ _ q hq288,
-                Trie.find?_insert_ne Trie.empty (i := 290) (j := q)
-                  (CellKind.ptrSlack 0 8) (by omega),
-                Trie.find?_empty]
-            rw [hnone]; rfl
-          exact absurd hsc hq
-        · obtain ⟨j, rfl⟩ : ∃ j, q = 288 + j := ⟨q - 288, by omega⟩
-          have hj : j < 144 := by dsimp [fullM6HdrDesc] at hq_bd; omega
+        · exact absurd (fullHdr_slotKind_lt288 hq288) hq
+        · have hge : 288 ≤ q := Nat.le_of_not_lt hq288
+          obtain ⟨j, rfl⟩ : ∃ j, q = 288 + j := ⟨q - 288, (Nat.add_sub_cancel' hge).symm⟩
+          have hq432 : 288 + j < 432 := Nat.lt_of_mul_lt_mul_left (a := 8)
+            (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 8)) hq_bd)
+          have hj : j < 144 := Nat.add_lt_add_iff_left.mp hq432
           have h1s := fullHdr_loadVal_slot (r := r₁) rfl hdj1' hj
           have h2s := fullHdr_loadVal_slot (r := r₂) rfl hdj2' hj
-          rw [fullHdr_addr_eq (ρ₁.base 1) (8 * j),
-            show 2304 + 8 * j = 8 * (288 + j) by omega] at h1s
-          rw [fullHdr_addr_eq (ρ₂.base 1) (8 * j),
-            show 2304 + 8 * j = 8 * (288 + j) by omega] at h2s
+          rw [fullHdr_addr_eq (ρ₁.base 1) (8 * j), ← slot288_eq] at h1s
+          rw [fullHdr_addr_eq (ρ₂.base 1) (8 * j), ← slot288_eq] at h2s
           rw [h1s, Option.some.injEq] at hl1; subst hl1
           rw [h2s, Option.some.injEq] at hl2; subst hl2
           rcases fullHdr_slotKind_cases j hj with ⟨rfl, hsk⟩ | ⟨_, hsk⟩ | hsk
@@ -718,24 +738,82 @@ theorem memRel_fullHdr_replace {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissat
           · rw [hsk]
             dsimp only [RKind.ofCellKind, ValRel]
             refine ⟨by decide, ?_⟩
-            simp only [hd₂', fullHdrWords_relocate, List.getElem_mapIdx, relocateFullHdrWord, hsk]
+            simp only [hd₂', fullHdrWords_relocate, List.getElem_mapIdx]
+            exact relocateFullHdrWord_eq.2.1 hsk
           · exact absurd hsk hq
       fieldRanges₁ := fun r hr sd hsd fr hfr => by
-        dsimp only [kissatRelocCfg, RelocCfg.numRegions, List.length_cons, List.length_nil] at hr
-        match r with
-        | 0 => cases hsd
-        | 1 => rw [hsd1, Option.some.injEq] at hsd; subst hsd; cases hfr
-        | 2 => cases hsd
-        | n + 3 => omega
+        obtain ⟨rfl, rfl⟩ := kissat_struct_eq1 hr hsd; cases hfr
       fieldRanges₂ := fun r hr sd hsd fr hfr => by
-        dsimp only [kissatRelocCfg, RelocCfg.numRegions, List.length_cons, List.length_nil] at hr
-        match r with
-        | 0 => cases hsd
-        | 1 => rw [hsd1, Option.some.injEq] at hsd; subst hsd; cases hfr
-        | 2 => cases hsd
-        | n + 3 => omega }
+        obtain ⟨rfl, rfl⟩ := kissat_struct_eq1 hr hsd; cases hfr }
 
 /-! ## 5. `kissat_init_ptrs` & `kissat_init_arenas` Carve Relocation & `CalleeBoundaryReloc` -/
+
+private theorem valRel_kHdr_eq {ρ₁ ρ₂ : Placement} {v₁ v₂ : BitVec 64}
+    (h : ValRel kissatRelocCfg ρ₁ ρ₂ kHdr i64 v₁ v₂) :
+    v₁ = ρ₁.base 1 + 2304#64 ∧ v₂ = ρ₂.base 1 + 2304#64 := by
+  dsimp only [kHdr, ValRel] at h
+  rcases h with ⟨_, o, hlo, hhi, _, _, rfl, rfl⟩
+  obtain rfl : o = 2304 := Nat.le_antisymm hhi hlo
+  exact ⟨rfl, rfl⟩
+
+private theorem fullHdr_carve_reloc_core {Γ : Env} {M : Module} [ModuleNoStackAlloc M]
+    (hM : ModuleOk Γ M) (hext : M.externs = [])
+    {nm : String} {as : List Ty} {body : Func as []}
+    (hfn : (⟨nm, as, [], body⟩ : Fn) ∈ M.fns)
+    {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+    (hcarve₁ : ρ₁.base 2 = ρ₁.base 1 + 3456#64)
+    (hcarve₂ : ρ₂.base 2 = ρ₂.base 1 + 3456#64)
+    {xs₁ xs₂ : Tup Val as} {m₁ m₂ : Mem 64}
+    (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
+    {hd₁ : FullHdr} {R₁ : Mem 64 → Prop}
+    (h1 : (Eq (hd₁.At (ρ₁.base 1 + 2304#64)) ⋆ R₁) m₁)
+    (upd : FullHdr → BitVec 64 → FullHdr)
+    (hcur_upd : (upd hd₁ (ρ₁.base 1 + 2304#64)).d.cur = hd₁.d.cur)
+    (hrel_upd : upd (relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2))
+        ((ρ₁.base 1 + 2304#64) + ρ₁.delta ρ₂ 2) =
+      relocateFullHdr (upd hd₁ (ρ₁.base 1 + 2304#64)) (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2))
+    (hspec₁ : ∀ rf₁ : Mem 64, (Eq (hd₁.At (ρ₁.base 1 + 2304#64)) ⋆ Eq rf₁) m₁ →
+      Γ nm as [] xs₁ m₁
+        (fun _ m' => (Eq ((upd hd₁ (ρ₁.base 1 + 2304#64)).At (ρ₁.base 1 + 2304#64)) ⋆
+          Eq rf₁) m') (fun _ _ _ _ => False))
+    (hspec₂ : ∀ rf₂ : Mem 64,
+      (Eq ((relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)).At (ρ₂.base 1 + 2304#64)) ⋆
+        Eq rf₂) m₂ →
+      Γ nm as [] xs₂ m₂
+        (fun _ m' =>
+          (Eq ((upd (relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2))
+            (ρ₂.base 1 + 2304#64)).At (ρ₂.base 1 + 2304#64)) ⋆ Eq rf₂) m')
+        (fun _ _ _ _ => False)) :
+    ∀ fuel₁ r₁ m₁',
+      interpFn M fuel₁ ⟨nm, as, [], body⟩ xs₁ m₁ = .ok r₁ m₁' →
+      ∃ fuel₂ r₂ m₂',
+        interpFn M fuel₂ ⟨nm, as, [], body⟩ xs₂ m₂ = .ok r₂ m₂' ∧
+        TupValRel kissatRelocCfg ρ₁ ρ₂ [] [] r₁ r₂ ∧
+        MemRel kissatRelocCfg ρ₁ ρ₂ m₁' m₂' := by
+  let fn : Fn := ⟨nm, as, [], body⟩
+  obtain ⟨_, hstep_hdr⟩ := delta_data_eq_delta_hdr hcarve₁ hcarve₂
+  obtain ⟨hcur, r₂, h2_sep⟩ := memRel_fullHdr_extract hvp hm h1
+  rw [sep_iff] at h1 h2_sep
+  obtain ⟨_, rf₁, hu1, hdj1, rfl, _⟩ := h1
+  obtain ⟨_, rf₂, hu2, hdj2, rfl, rfl⟩ := h2_sep
+  have hs1 := hspec₁ rf₁ (sep_iff.mpr ⟨_, rf₁, hu1, hdj1, rfl, rfl⟩)
+  have hs2 := hspec₂ r₂ (sep_iff.mpr ⟨_, r₂, hu2, hdj2, rfl, rfl⟩)
+  obtain ⟨hpost1, _, _⟩ := detOutcome_spec hM hext hfn hs1
+  obtain ⟨hpost2, f2_s, hrun2_s⟩ := detOutcome_spec hM hext hfn hs2
+  intro fuel₁ ⟨⟩ m₁' hrun1
+  have hm1_eq : m₁' = (detOutcome M fn xs₁ m₁).2 :=
+    (Prod.mk.inj (detOutcome_eq_of_interpFn hrun1)).2.symm
+  rw [← hm1_eq] at hpost1
+  rw [sep_iff] at hpost1 hpost2
+  obtain ⟨_, rf₁', hu1', _, rfl, hrf1_eq⟩ := hpost1; subst hrf1_eq
+  obtain ⟨_, rf₂', hu2', _, rfl, hrf2_eq⟩ := hpost2; subst hrf2_eq
+  refine ⟨f2_s, (), _, hrun2_s, trivial, ?_⟩
+  have hupd : upd (relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) (ρ₂.base 1 + 2304#64) =
+      relocateFullHdr (upd hd₁ (ρ₁.base 1 + 2304#64)) (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) := by
+    rw [hstep_hdr]; exact hrel_upd
+  rw [← hu1', ← hu2', hupd]
+  exact memRel_fullHdr_replace (hd₁' := upd hd₁ (ρ₁.base 1 + 2304#64))
+    hvp hm hu1 hdj1 hu2 hdj2 (hcur_upd.symm ▸ hcur)
 
 /-- Direct carve relocation lemma for `kissat_init_ptrs(hp, hdr_addr, max_v)` (ZERO `Kissat.Proof.*`
 imports, parameterized over any `ModuleOk Γ M` whose `Γ` satisfies `kissatInitPtrsSpec`). -/
@@ -760,56 +838,17 @@ theorem kissat_init_ptrs_carve_reloc {Γ : Env} {M : Module}
         interpFn M fuel₂ ⟨"kissat_init_ptrs", [i64, i64, i64], [], body⟩ xs₂ m₂ = .ok r₂ m₂' ∧
         TupValRel kissatRelocCfg ρ₁ ρ₂ [] [] r₁ r₂ ∧
         MemRel kissatRelocCfg ρ₁ ρ₂ m₁' m₂' := by
-  let fn : Fn := ⟨"kissat_init_ptrs", [i64, i64, i64], [], body⟩
   rcases xs₁ with ⟨hp₁, hdr₁, mv₁, ⟨⟩⟩
   rcases xs₂ with ⟨hp₂, hdr₂, mv₂, ⟨⟩⟩
   rcases hargs with ⟨hhp, hhdr, hmv, _⟩
-  dsimp only [kHdr, kScal, ValRel] at hhp hhdr hmv
-  rcases hhp with ⟨_, o1, ho1_lo, ho1_hi, _, _, rfl, rfl⟩
-  rcases hhdr with ⟨_, o2, ho2_lo, ho2_hi, _, _, rfl, rfl⟩
+  obtain ⟨rfl, rfl⟩ := valRel_kHdr_eq hhp
+  obtain ⟨rfl, rfl⟩ := valRel_kHdr_eq hhdr
   rcases hmv with ⟨rfl, _⟩
-  have ho1 : o1 = 2304 := by omega
-  have ho2 : o2 = 2304 := by omega
-  subst ho1; subst ho2
-  obtain ⟨_, hstep_hdr⟩ := delta_data_eq_delta_hdr hcarve₁ hcarve₂
-  obtain ⟨hcur, r₂, h2_sep⟩ := memRel_fullHdr_extract hvp hm h1
-  rw [sep_iff] at h1 h2_sep
-  obtain ⟨_, rf₁, hu1, hdj1, rfl, _⟩ := h1
-  obtain ⟨_, rf₂, hu2, hdj2, rfl, rfl⟩ := h2_sep
-  let hd₂ := relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
-  have hspec1 : Γ "kissat_init_ptrs" [i64, i64, i64] []
-      (ρ₁.base 1 + 2304#64, ρ₁.base 1 + 2304#64, mv₁, ()) m₁
-      (fun _ m' => (Eq ((initPtrsUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat).At
-        (ρ₁.base 1 + 2304#64)) ⋆ Eq rf₁) m') (fun _ _ _ _ => False) :=
-    hSpec _ m₁ _ _ ⟨hd₁, Eq rf₁, hmx, sep_iff.mpr ⟨_, rf₁, hu1, hdj1, rfl, rfl⟩,
-      fun _ hm' => hm'⟩
-  have hspec2 : Γ "kissat_init_ptrs" [i64, i64, i64] []
-      (ρ₂.base 1 + 2304#64, ρ₂.base 1 + 2304#64, mv₁, ()) m₂
-      (fun _ m' => (Eq ((initPtrsUpd hd₂ (ρ₂.base 1 + 2304#64) mv₁.toNat).At
-        (ρ₂.base 1 + 2304#64)) ⋆ Eq r₂) m') (fun _ _ _ _ => False) :=
-    hSpec _ m₂ _ _ ⟨hd₂, Eq r₂, hmx, sep_iff.mpr ⟨_, r₂, hu2, hdj2, rfl, rfl⟩,
-      fun _ hm' => hm'⟩
-  obtain ⟨hpost1, f1_s, hrun1_s⟩ := detOutcome_spec hM hext hfn hspec1
-  obtain ⟨hpost2, f2_s, hrun2_s⟩ := detOutcome_spec hM hext hfn hspec2
-  intro fuel₁ ⟨⟩ m₁' hrun1
-  have hm1_eq : m₁' = (detOutcome M fn
-      (ρ₁.base 1 + 2304#64, ρ₁.base 1 + 2304#64, mv₁, ()) m₁).2 := by
-    have e1 := detOutcome_eq_of_interpFn hrun1
-    exact (Prod.mk.inj e1).2.symm
-  rw [← hm1_eq] at hpost1
-  rw [sep_iff] at hpost1 hpost2
-  obtain ⟨_, rf₁', hu1', _, rfl, hrf1_eq⟩ := hpost1; subst hrf1_eq
-  obtain ⟨_, rf₂', hu2', _, rfl, hrf2_eq⟩ := hpost2; subst hrf2_eq
-  refine ⟨f2_s, (), _, hrun2_s, trivial, ?_⟩
-  have hcur' : (initPtrsUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat).d.cur = hd₁.d.cur := rfl
-  have hupd : initPtrsUpd hd₂ (ρ₂.base 1 + 2304#64) mv₁.toNat =
-      relocateFullHdr (initPtrsUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat)
-        (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) := by
-    rw [hstep_hdr]
-    exact initPtrsUpd_relocate hd₁ (ρ₁.base 1 + 2304#64) (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) mv₁.toNat
-  rw [← hu1', ← hu2', hupd]
-  exact memRel_fullHdr_replace (hd₁' := initPtrsUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat)
-    hvp hm hu1 hdj1 hu2 hdj2 (hcur'.symm ▸ hcur)
+  exact fullHdr_carve_reloc_core hM hext hfn hvp hcarve₁ hcarve₂ hm h1
+    (fun hd p => initPtrsUpd hd p mv₁.toNat) rfl
+    (initPtrsUpd_relocate hd₁ (ρ₁.base 1 + 2304#64) (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) mv₁.toNat)
+    (fun rf₁ hrf => hSpec _ m₁ _ _ ⟨hd₁, Eq rf₁, hmx, hrf, fun _ hm' => hm'⟩)
+    (fun rf₂ hrf => hSpec _ m₂ _ _ ⟨_, Eq rf₂, hmx, hrf, fun _ hm' => hm'⟩)
 
 /-- Package `kissat_init_ptrs` directly as a `CalleeBoundaryReloc` entry for
 `Fn.relocCheckEntry_sound` (any `ModuleOk Γ M` whose `"kissat_init_ptrs"` spec matches
@@ -830,14 +869,7 @@ theorem kissat_init_ptrs_calleeBoundary {Γ : Env} {M : Module}
     fun xs m Q X hS => (hSpec xs m Q X).mpr hS
   refine calleeBoundary_of_fn hM.nodup hfn fun xs₁ xs₂ m₁ m₂ Q₁ hΓ hargs hm => ?_
   obtain ⟨hd₁, R₁, hmx, h1, _⟩ := (hSpec xs₁ m₁ Q₁ _).mp hΓ
-  have hhp1 : xs₁.1 = ρ₁.base 1 + 2304#64 := by
-    rcases xs₁ with ⟨hp₁, _, _, ⟨⟩⟩; rcases xs₂ with ⟨hp₂, _, _, ⟨⟩⟩
-    rcases hargs with ⟨hhp, _⟩
-    dsimp only [kHdr, ValRel] at hhp
-    rcases hhp with ⟨_, o1, ho1_lo, ho1_hi, _, _, rfl, _⟩
-    have : o1 = 2304 := by omega
-    subst this; rfl
-  rw [hhp1] at h1
+  rw [(valRel_kHdr_eq hargs.1).1] at h1
   exact kissat_init_ptrs_carve_reloc hM hext hhas hfn hvp hcarve₁ hcarve₂ hargs hm hmx h1
 
 /-- Direct carve relocation lemma for `kissat_init_arenas(hp, hdr_addr, max_v, avail_dyn)`
@@ -868,60 +900,21 @@ theorem kissat_init_arenas_carve_reloc {Γ : Env} {M : Module}
           .ok r₂ m₂' ∧
         TupValRel kissatRelocCfg ρ₁ ρ₂ [] [] r₁ r₂ ∧
         MemRel kissatRelocCfg ρ₁ ρ₂ m₁' m₂' := by
-  let fn : Fn := ⟨"kissat_init_arenas", [i64, i64, i64, i64], [], body⟩
   rcases xs₁ with ⟨hp₁, hdr₁, mv₁, ad₁, ⟨⟩⟩
   rcases xs₂ with ⟨hp₂, hdr₂, mv₂, ad₂, ⟨⟩⟩
   rcases hargs with ⟨hhp, hhdr, hmv, had, _⟩
-  dsimp only [kHdr, kScal, ValRel] at hhp hhdr hmv had
-  rcases hhp with ⟨_, o1, ho1_lo, ho1_hi, _, _, rfl, rfl⟩
-  rcases hhdr with ⟨_, o2, ho2_lo, ho2_hi, _, _, rfl, rfl⟩
+  obtain ⟨rfl, rfl⟩ := valRel_kHdr_eq hhp
+  obtain ⟨rfl, rfl⟩ := valRel_kHdr_eq hhdr
   rcases hmv with ⟨rfl, _⟩
   rcases had with ⟨rfl, _⟩
-  have ho1 : o1 = 2304 := by omega
-  have ho2 : o2 = 2304 := by omega
-  subst ho1; subst ho2
-  obtain ⟨_, hstep_hdr⟩ := delta_data_eq_delta_hdr hcarve₁ hcarve₂
-  obtain ⟨hcur, r₂, h2_sep⟩ := memRel_fullHdr_extract hvp hm h1
-  rw [sep_iff] at h1 h2_sep
-  obtain ⟨_, rf₁, hu1, hdj1, rfl, _⟩ := h1
-  obtain ⟨_, rf₂, hu2, hdj2, rfl, rfl⟩ := h2_sep
-  let hd₂ := relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
-  have hspec1 : Γ "kissat_init_arenas" [i64, i64, i64, i64] []
-      (ρ₁.base 1 + 2304#64, ρ₁.base 1 + 2304#64, mv₁, ad₁, ()) m₁
-      (fun _ m' => (Eq ((initArenasUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat ad₁.toNat).At
-        (ρ₁.base 1 + 2304#64)) ⋆ Eq rf₁) m') (fun _ _ _ _ => False) :=
-    hSpec _ m₁ _ _ ⟨hd₁, Eq rf₁, hmx, hdel, hext_cap,
-      sep_iff.mpr ⟨_, rf₁, hu1, hdj1, rfl, rfl⟩, fun _ hm' => hm'⟩
-  have hspec2 : Γ "kissat_init_arenas" [i64, i64, i64, i64] []
-      (ρ₂.base 1 + 2304#64, ρ₂.base 1 + 2304#64, mv₁, ad₁, ()) m₂
-      (fun _ m' => (Eq ((initArenasUpd hd₂ (ρ₂.base 1 + 2304#64) mv₁.toNat ad₁.toNat).At
-        (ρ₂.base 1 + 2304#64)) ⋆ Eq r₂) m') (fun _ _ _ _ => False) :=
-    hSpec _ m₂ _ _ ⟨hd₂, Eq r₂, hmx, hdel, hext_cap,
-      sep_iff.mpr ⟨_, r₂, hu2, hdj2, rfl, rfl⟩, fun _ hm' => hm'⟩
-  obtain ⟨hpost1, f1_s, hrun1_s⟩ := detOutcome_spec hM hext hfn hspec1
-  obtain ⟨hpost2, f2_s, hrun2_s⟩ := detOutcome_spec hM hext hfn hspec2
-  intro fuel₁ ⟨⟩ m₁' hrun1
-  have hm1_eq : m₁' = (detOutcome M fn
-      (ρ₁.base 1 + 2304#64, ρ₁.base 1 + 2304#64, mv₁, ad₁, ()) m₁).2 := by
-    have e1 := detOutcome_eq_of_interpFn hrun1
-    exact (Prod.mk.inj e1).2.symm
-  rw [← hm1_eq] at hpost1
-  rw [sep_iff] at hpost1 hpost2
-  obtain ⟨_, rf₁', hu1', _, rfl, hrf1_eq⟩ := hpost1; subst hrf1_eq
-  obtain ⟨_, rf₂', hu2', _, rfl, hrf2_eq⟩ := hpost2; subst hrf2_eq
-  refine ⟨f2_s, (), _, hrun2_s, trivial, ?_⟩
-  have hcur' : (initArenasUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat ad₁.toNat).d.cur =
-      hd₁.d.cur := rfl
-  have hupd : initArenasUpd hd₂ (ρ₂.base 1 + 2304#64) mv₁.toNat ad₁.toNat =
-      relocateFullHdr (initArenasUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat ad₁.toNat)
-        (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) := by
-    rw [hstep_hdr]
-    exact initArenasUpd_relocate hd₁ (ρ₁.base 1 + 2304#64)
-      (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) mv₁.toNat ad₁.toNat
-  rw [← hu1', ← hu2', hupd]
-  exact memRel_fullHdr_replace
-    (hd₁' := initArenasUpd hd₁ (ρ₁.base 1 + 2304#64) mv₁.toNat ad₁.toNat)
-    hvp hm hu1 hdj1 hu2 hdj2 (hcur'.symm ▸ hcur)
+  exact fullHdr_carve_reloc_core hM hext hfn hvp hcarve₁ hcarve₂ hm h1
+    (fun hd p => initArenasUpd hd p mv₁.toNat ad₁.toNat) rfl
+    (initArenasUpd_relocate hd₁ (ρ₁.base 1 + 2304#64) (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
+      mv₁.toNat ad₁.toNat)
+    (fun rf₁ hrf => hSpec _ m₁ _ _ ⟨hd₁, Eq rf₁, hmx, hdel, hext_cap, hrf, fun _ hm' => hm'⟩)
+    (fun rf₂ hrf => hSpec _ m₂ _ _
+      ⟨relocateFullHdr hd₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2), Eq rf₂, hmx, hdel, hext_cap, hrf,
+        fun _ hm' => hm'⟩)
 
 /-- Package `kissat_init_arenas` directly as a `CalleeBoundaryReloc` entry for
 `Fn.relocCheckEntry_sound`. -/
@@ -943,14 +936,7 @@ theorem kissat_init_arenas_calleeBoundary {Γ : Env} {M : Module}
     fun xs m Q X hS => (hSpec xs m Q X).mpr hS
   refine calleeBoundary_of_fn hM.nodup hfn fun xs₁ xs₂ m₁ m₂ Q₁ hΓ hargs hm => ?_
   obtain ⟨hd₁, R₁, hmx, hdel, hext_cap, h1, _⟩ := (hSpec xs₁ m₁ Q₁ _).mp hΓ
-  have hhp1 : xs₁.1 = ρ₁.base 1 + 2304#64 := by
-    rcases xs₁ with ⟨hp₁, _, _, _, ⟨⟩⟩; rcases xs₂ with ⟨hp₂, _, _, _, ⟨⟩⟩
-    rcases hargs with ⟨hhp, _⟩
-    dsimp only [kHdr, ValRel] at hhp
-    rcases hhp with ⟨_, o1, ho1_lo, ho1_hi, _, _, rfl, _⟩
-    have : o1 = 2304 := by omega
-    subst this; rfl
-  rw [hhp1] at h1
+  rw [(valRel_kHdr_eq hargs.1).1] at h1
   exact kissat_init_arenas_carve_reloc hM hext hhas hfn hvp hcarve₁ hcarve₂
     hargs hm hmx hdel hext_cap h1
 
