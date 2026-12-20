@@ -1550,6 +1550,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormSound
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormSoundBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaHStr2Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaHStr2Bounds
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaHStr2Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveCrWf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveDepth
