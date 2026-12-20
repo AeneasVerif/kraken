@@ -207,8 +207,9 @@ abbrev sfTcMemSafeCompiledEnv (Ψ : CodeSpecEnv) : Env :=
   envOr (sfTcTotalTermCompiledEnv Ψ) sfTcMemSafeInvalidOpEnv
 
 /-- **Closed Zero-Mock `102 + 614`-Unique-Fn TypeChecker Environment (`sfTcMemSafeFullEnv Ψ`)**:
-executes ALL `102` cyclic `lkTcFullRecMod` functions over unshadowed
-`sfTcMemSafeCompiledEnv Ψ`. -/
+mirrors `sfTcTotalTermFullEnv`'s disjoint `Env.override` (`0` shadowing / `0` mocks, proved via
+`sfFullCompiledTcEnv_disjoint_fullRec`), executing ALL `102` cyclic `lkTcFullRecMod` functions
+over unshadowed `sfTcMemSafeCompiledEnv Ψ`. -/
 abbrev sfTcMemSafeFullEnv (Ψ : CodeSpecEnv) : Env :=
   Env.override (lkTcFullRecMod.fns.map Fn.name)
     (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv (sfTcMemSafeCompiledEnv Ψ))
@@ -584,10 +585,11 @@ theorem sfTcMemSafeLower_compiled_of_boundary (cfg : SfTcMemSafeCfg) (Ψ : CodeS
     expr := sfMsExprOps_compiled_of_boundary cfg Ψ hAcc hMaxLimb
     env := tcMsEnvOps_envSub (sfTcMemSafeCompiled_of_totalTerm Ψ) (sfMsEnvOps_compiled cfg Ψ) }
 
-/-- **Closed `725`-Fn `Func.wp` Total Memory-Safety Induction Theorem
-(`lkTcFullMemSafe_closed_of_boundary`)**: fires `lkTcFullMemSafe_ind` inside the closed `725`-fn
-`sfTcMemSafeClosedEnv` (`0` mocks, `0` externs, `0` exits) parameterized ONLY by the single
-exact `limbLenNat = lkMaxMpzLimbs` edge `hMaxLimb`! -/
+/-- **Closed `Func.wp` Total Memory-Safety Induction Theorem
+(`lkTcFullMemSafe_closed_of_boundary`)**: fires `lkTcFullMemSafe_ind` over closed zero-mock
+`sfTcMemSafeCompiledEnv Ψ` (whose recursive `Env.ofModuleRec lkTcFullRecMod ...` embeds
+unshadowed into `725`-fn `sfTcMemSafeClosedEnv ro Ψ` via `sfTcMemSafeRec_envSub_closed`),
+parameterized ONLY by the single exact `limbLenNat = lkMaxMpzLimbs` edge `hMaxLimb`! -/
 theorem lkTcFullMemSafe_closed_of_boundary (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
     (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelErrZeroOk cfg Ψ)
     (hMaxLimb : SfReduceNatBinopMaxLimbOk cfg Ψ (sfTcMemSafeCompiledEnv Ψ)) :

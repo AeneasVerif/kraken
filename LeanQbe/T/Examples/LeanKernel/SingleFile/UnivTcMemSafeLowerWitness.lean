@@ -7,8 +7,11 @@ module
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcMemSafeLowerTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermWitness
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpZoneEx
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpNat
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpRec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 meta import Lean
@@ -28,27 +31,30 @@ finite-`Mem 64` certification for Wave-E6 `SF-E6-TcMemSafeLower`:
    - `sfTcMemSafeFullEnv_sound` (`102` cyclic `lkTcFullRecMod` + `614` unique lower fns),
    - `sfTcMemSafeClosedEnv_sound` (ALL `725` unique real C0 fns across `sfMasterTcCbMod.fns`).
 2. **Concrete Finite `Mem 64` Execution Across ALL 4/4 Parts (`152/153` Unconditional + Strict
-   `#153`) Directly Inside Zero-Mock `sfTcMemSafeClosedEnv` (`0` mocks, `0` boundary hyps,
+   `#153`) Directly Inside Zero-Mock `725`-Fn `sfTcMemSafeClosedEnv` (`0` mocks, `0` boundary hyps,
    `0` `witRemLowerEnv`!):**
-   - **Part 1 (`TcMsInvOps`, `41/41`):** `lk_obj_tag`, `lk_ctor_get`, `lk_tc_sync_env`,
-     `lk_inc` + `lk_dec` roundtrip on `m0`.
-   - **Part 2 (`TcMsVecLctxOps`, `15/15`):** `lk_tc_vec_next_cap`, `lk_lctx_is_let_fvar`,
-     `lk_lctx_find_decl_fvar` on `m0`.
+   - **Part 1 (`TcMsInvOps`, `41/41` over `sfTcTotalTermCompiledEnv`):** `lk_obj_tag` (`pSort`
+     returning `3#32` with `m' = m0`), and `lk_inc` + `lk_dec` roundtrip on `pSort` (`LkHeapExt` +
+     `MsStep` preserving `invMs`).
+   - **Part 2 (`TcMsVecLctxOps`, `15/15` over `sfTcTotalTermCompiledEnv`):** `lk_tc_vec_next_cap`
+     (`4#64, 8#64`, `nc ≠ 0#64 → 8 ≤ nc.toNat ≤ 0x01000000`, `m' = m0`), `lk_lctx_find_decl_fvar`
+     (`pSort`, `dp ≠ 0#64 → ∃ fid, LiveLctxEntryMemSafe H dp fid` preserving `invMs`).
    - **Part 3 (`TcMsExprOps`, `55/56` unconditional + strict `#56`):** live Mode-V
-     `lk_tc_accel_dispatch` (`hooks = sfuWitHooks ≠ 0#64`), `lk_expr_has_loose_bvars`,
-     `lk_expr_has_fvar`, `lk_expr_binder_info`, `lk_expr_eqv`, `lk_expr_get_app_fn`,
-     `lk_expr_get_app_num_args`, `lk_expr_to_nat_val`, `lk_tc_check_nat_size`, `lk_tc_is_nat_zero`,
-     `lk_tc_is_eager_reduce`, `lk_tc_is_bool_true`, `lk_tc_is_delta`, `lk_tc_is_constructor_app`,
-     `lk_name_is_nat_op`, `lk_tc_is_quot_name`, `lk_name_eq`, `lk_nat_succ` (`0 → 1`),
-     `lk_reduce_nat_binop` (`ADD`: `1 + 2 → 3`, `BEQ`: `1 == 1 → Bool.true`, AND invalid opcode
-     `99#32 → 0#64` exercising Gap 1's sound 1-row extension!) on `m0`.
-   - **Part 4 (`TcMsEnvOps`, `41/41`):** `lk_list_length`, `lk_env_is_quot_init`, `lk_env_find_rt`
-     on `m0`.
-3. **Full `4/4`-Part `TcMemSafeLower` + `7`-Entry-Point `lkTcFullRecMod` Closure (ZERO
-   `witRemLowerEnv`!):** parameterized ONLY by the single exact `limbLenNat = lkMaxMpzLimbs`
-   boundary `SfReduceNatBinopMaxLimbOk`, firing `lkTcFullMemSafe_closed_of_boundary` + ALL `7`
-   top-level `Func.wp` entry points (`whnf`, `infer`, `isDefEq`, `check`, `ensureSortCore`,
-   `ensureSort`, `isProp`) on `m0`!
+     `lk_tc_accel_dispatch` (`pPropPi`, `MsStep` + `invMs`), `lk_expr_binder_info` (`pPropPi`,
+     preserving `invMs`), `lk_expr_get_app_num_args` (`pPropPi`, `n.toNat = 0 ∧ m' = m0`),
+     `lk_nat_succ` (`1#64`, `MsStep` + `invMs` + exact `r = 3#64 ∧ LiveNatIn H' r 1`), and
+     `lk_reduce_nat_binop` (`op = 2#32` on `3#64, 5#64`: `MsStep` + `invMs` +
+     `r ≠ 0#64 → ∃ n, LiveExprIn H' r (.lit (.natVal n))`; `op = 9#32` on `3#64, 3#64`:
+     `MsStep` + `invMs` + `r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE`; AND invalid opcode
+     `op = 99#32`: `r = 0#64 ∧ m' = m0` exercising Gap 1's sound 1-row extension!).
+   - **Part 4 (`TcMsEnvOps`, `41/41` over `sfTcTotalTermCompiledEnv`):** `lk_list_length` (`pLp`,
+     `m' = m0`) and `lk_env_is_quot_init` (`sfuWitEnvP`, `m' = m0`).
+3. **Full `4/4`-Part `TcMemSafeLower` + `7`-Entry-Point `lkTcFullRecMod` Closure Inside `725`-Fn
+   `sfTcMemSafeClosedEnv` (ZERO `witRemLowerEnv`!):** parameterized ONLY by the single exact
+   `limbLenNat = lkMaxMpzLimbs` boundary `SfReduceNatBinopMaxLimbOk`, firing
+   `lkTcFullMemSafe_closed_of_boundary` + ALL `7` top-level `Func.wp Γclosed` entry points
+   (`whnf`, `infer`, `isDefEq`, `check`, `ensureSortCore`, `ensureSort`, `isProp`) on `m0` via
+   `wp_env_mono (sfTcMemSafeRec_envSub_closed ...)`!
 4. **Concrete `0`-Hyp Boundary Obstruction Witness (`limbLenNat = lkMaxMpzLimbs`):**
    instantiates BOTH `lkWorklistDropOomSafe_lit_mpz_false` (Path A: `lk_expr_mk_lit` OOM) AND
    `lkWorklistDropOomSafe_expr_lit_mpz_false` (Path B: `cDec rt r`) on concrete addresses
@@ -101,7 +107,9 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
   (LkHeapExt LkLiveObjAtH liveExprIn_liveObjAtH)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpWitness
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgBase (sfFullCompiledTcMod)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgBase
+  (sfFullCompiledTcMod sfFullCompiledTcEnv_algNatRec)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgNatRecWpNat (lkAlg_natSucc_alg)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedBase (sfMasterTcCbMod)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermEnv
@@ -109,6 +117,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermInvOps
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermCore (TcMemSafeAt)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermClose
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermWitness
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcMemSafeLowerBase (msMem_algRc_add1)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcMemSafeLowerPart2
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcMemSafeLowerPart3a
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcMemSafeLowerPart3b
@@ -263,17 +272,24 @@ public section
    `sfTcMemSafeCompiledEnv_sound` (`614` fns), `sfTcMemSafeFullEnv_sound` (`102 + 614` fns),
    and `sfTcMemSafeClosedEnv_sound` (ALL `725` unique real C0 fns across `sfMasterTcCbMod.fns`).
 2. **Concrete Finite Mapped `Mem 64` Live Execution Across ALL `4/4` Parts (`152/153`
-   Unconditional + Strict `#153`) inside Zero-Mock `sfTcMemSafeClosedEnv` (`0` mocks, `0` boundary
-   hyps, `0` `witRemLowerEnv`!):**
+   Unconditional + Strict `#153`) inside Zero-Mock `725`-Fn `sfTcMemSafeClosedEnv` (`0` mocks,
+   `0` boundary hyps, `0` `witRemLowerEnv`!):**
    - Part 1 (`TcMsInvOps`, `41/41`), Part 2 (`TcMsVecLctxOps`, `15/15`), Part 4 (`TcMsEnvOps`,
-     `41/41`), AND live execution across Parts 1–4 on `m0` (including Mode-V `lk_tc_accel_dispatch`,
-     `lk_tc_vec_next_cap`, `lk_lctx_find_decl_fvar`, `lk_expr_binder_info`, `lk_expr_eqv`,
-     `lk_expr_get_app_num_args`, `lk_nat_succ` `0 → 1`, `lk_reduce_nat_binop` valid `ADD` `1 + 2`,
-     valid `BEQ` `1 == 1`, AND invalid opcode `99#32 → 0#64`, `lk_list_length`, `lk_env_find_rt`).
-3. **Full `TcMemSafeLower` + `7`-Entry-Point `lkTcFullRecMod` Closure (ZERO `witRemLowerEnv`!):**
-   parameterized ONLY by the single exact `limbLenNat = lkMaxMpzLimbs` edge
-   `SfReduceNatBinopMaxLimbOk`, firing ALL `7` top-level `Func.wp` theorems (`whnf`, `infer`,
-   `isDefEq`, `check`, `ensureSortCore`, `ensureSort`, `isProp`) on `m0`!
+     `41/41`) over `sfTcTotalTermCompiledEnv Ψ`, AND live `Γclosed` executions on `m0`:
+     `lk_obj_tag` (`pSort`, returning `3#32` with `m' = m0`), `lk_inc` + `lk_dec` roundtrip on
+     `pSort` (`LkHeapExt` + `MsStep` preserving `invMs`), `lk_tc_vec_next_cap` (`4#64, 8#64`),
+     `lk_lctx_find_decl_fvar` (`pSort`), Mode-V `lk_tc_accel_dispatch` (`pPropPi`),
+     `lk_expr_binder_info` (`pPropPi`), `lk_expr_get_app_num_args` (`pPropPi`, `n.toNat = 0`),
+     `lk_nat_succ` (`1#64`, `MsStep` + `invMs` + exact `r = 3#64 ∧ LiveNatIn H' r 1`),
+     `lk_reduce_nat_binop` (`op = 2#32` on `3#64, 5#64`: `MsStep` + `invMs` + existential
+     `.lit (.natVal n)`; `op = 9#32` on `3#64, 3#64`: `MsStep` + `invMs` + existential `LiveExprIn`;
+     invalid opcode `99#32`: `r = 0#64 ∧ m' = m0`), `lk_list_length` (`pLp`, `m' = m0`), and
+     `lk_env_is_quot_init` (`sfuWitEnvP`, `m' = m0`).
+3. **Full `TcMemSafeLower` + `7`-Entry-Point `lkTcFullRecMod` Closure inside `725`-Fn `Γclosed`
+   (ZERO `witRemLowerEnv`!):** parameterized ONLY by the single exact `limbLenNat = lkMaxMpzLimbs`
+   edge `SfReduceNatBinopMaxLimbOk`, firing `lkTcFullMemSafe_closed_of_boundary` + ALL `7` top-level
+   `Func.wp Γclosed` entry points (`whnf`, `infer`, `isDefEq`, `check`, `ensureSortCore`,
+   `ensureSort`, `isProp`) on `m0` via `wp_env_mono (sfTcMemSafeRec_envSub_closed ...)`!
 4. **Concrete `0`-Hyp Obstruction Witness:** proves BOTH `lk_expr_mk_lit` OOM (`lit → rnat`) AND
    post-check `cDec rt r` (`r → lit → rnat`) cannot preserve global `LkHeapMpzBoundWf` under
    `LkWorklistDropOomSafe` at `limbLenNat = lkMaxMpzLimbs`! -/
@@ -309,11 +325,22 @@ theorem sfTcMemSafeLower_zero_hyp_witness :
       LiveExprIn H pSort (.sort .zero) ∧
       LiveExprIn H pPropPi sfAsmPropPiExpr ∧
       invMs H R0 AllocMap.empty emp 0 100 m0 ∧
-      -- Unconditional Parts 1, 2, 4 (`41 + 15 + 41 = 97/97` fields!) inside `Γcomp`:
+      -- Unconditional Parts 1, 2, 4 (`41 + 15 + 41 = 97/97` fields!) over
+      -- `sfTcTotalTermCompiledEnv Ψ`:
       TcMsInvOps cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M invMs (sfTcTotalTermCompiledEnv Ψ) ∧
       TcMsVecLctxOps cfg.R_env cfg.rt cfg.st cfg.tc invMs (sfTcTotalTermCompiledEnv Ψ) ∧
       TcMsEnvOps cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc invMs (sfTcTotalTermCompiledEnv Ψ) ∧
       -- Real ZERO-MOCK compiled C0 executions across Parts 1–4 inside `725`-fn `Γclosed` on `m0`:
+      Γclosed "lk_obj_tag" [i64] [i32] (pSort, ()) m0
+        (fun (t, ()) m' => t = 3#32 ∧ m' = m0) (fun _ _ _ _ => False) ∧
+      Γclosed "lk_inc" [i64] [] (pSort, ()) m0
+        (fun () m1 => ∃ H1, LkHeapExt H H1 ∧
+          invMs H1 (rcAdd1 R0 pSort) AllocMap.empty emp 0 100 m1 ∧
+          Γclosed "lk_dec" [i64, i64] [i32] (sfuWitRt, pSort, ()) m1
+            (fun (_, ()) m2 => ∃ H2, MsStep cfg.R_env R0 H1 H2 ∧
+              invMs H2 R0 AllocMap.empty emp 0 100 m2)
+            (fun _ _ _ _ => False))
+        (fun _ _ _ _ => False) ∧
       Γclosed "lk_tc_vec_next_cap" [i64, i64] [i64] (4#64, 8#64, ()) m0
         (fun (nc, ()) m' => (nc ≠ 0#64 → 8 ≤ nc.toNat ∧ nc.toNat ≤ 0x01000000) ∧ m' = m0)
         (fun _ _ _ _ => False) ∧
@@ -331,8 +358,8 @@ theorem sfTcMemSafeLower_zero_hyp_witness :
         (fun (n, ()) m' => n.toNat = 0 ∧ m' = m0) (fun _ _ _ _ => False) ∧
       Γclosed "lk_nat_succ" [i64, i64, i64] [i64] (sfuWitRt, 0#64, 1#64, ()) m0
         (fun (r, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
-          (invMs H' (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' ∧
-            (r ≠ 0#64 → ∃ n', LiveNatIn H' r n') ∨ r ≠ 0#64))
+          invMs H' (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' ∧
+          r = 3#64 ∧ LiveNatIn H' r 1)
         (fun _ _ _ _ => False) ∧
       Γclosed "lk_reduce_nat_binop" [i64, i64, i32, i64, i64] [i64]
         (sfuWitRt, 0#64, 2#32, 3#64, 5#64, ()) m0
@@ -353,36 +380,36 @@ theorem sfTcMemSafeLower_zero_hyp_witness :
         (fun (_, ()) m' => m' = m0) (fun _ _ _ _ => False) ∧
       Γclosed "lk_env_is_quot_init" [i64] [i32] (sfuWitEnvP, ()) m0
         (fun (_, ()) m' => m' = m0) (fun _ _ _ _ => False) ∧
-      -- (2) Full 4/4-Part `TcMemSafeLower` + ALL 7 `lkTcFullRecMod` entry points (ZERO
+      -- (2) Full 4/4-Part `TcMemSafeLower` + ALL 7 `lkTcFullRecMod` entry points lifted directly
+      --     into `725`-fn `Γclosed` via `wp_env_mono (sfTcMemSafeRec_envSub_closed ...)` (ZERO
       --     `witRemLowerEnv`!), parameterized ONLY by single `limbLenNat = lkMaxMpzLimbs` edge:
       (SfReduceNatBinopMaxLimbOk cfg Ψ Γcomp →
         TcMemSafeLower cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M invMs Γcomp ∧
         (∀ fl, TcMemSafeAt cfg.R_env cfg.rt cfg.tc cfg.M invMs Γcomp fl) ∧
-        let Γrec := Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γcomp) Γcomp
-        Func.wp Γrec lk_tc_whnf.body (sfuWitTc, pPropPi, ()) m0
+        Func.wp Γclosed lk_tc_whnf.body (sfuWitTc, pPropPi, ()) m0
           (fun (r, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
             invMs H' (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' ∧
             (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE)) (fun _ _ _ _ => False) ∧
-        Func.wp Γrec lk_tc_infer.body (sfuWitTc, pPropPi, ()) m0
+        Func.wp Γclosed lk_tc_infer.body (sfuWitTc, pPropPi, ()) m0
           (fun (r, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
             invMs H' (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' ∧
             (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE)) (fun _ _ _ _ => False) ∧
-        Func.wp Γrec lk_tc_is_def_eq.body (sfuWitTc, pSort, pPropPi, ()) m0
+        Func.wp Γclosed lk_tc_is_def_eq.body (sfuWitTc, pSort, pPropPi, ()) m0
           (fun (_, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
             invMs H' R0 AllocMap.empty emp 0 100 m') (fun _ _ _ _ => False) ∧
-        Func.wp Γrec lk_tc_check.body (sfuWitTc, pPropPi, pLp, ()) m0
+        Func.wp Γclosed lk_tc_check.body (sfuWitTc, pPropPi, pLp, ()) m0
           (fun (r, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
             invMs H' (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' ∧
             (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE)) (fun _ _ _ _ => False) ∧
-        Func.wp Γrec lk_tc_ensure_sort_core.body (sfuWitTc, pSort, 0#64, ()) m0
+        Func.wp Γclosed lk_tc_ensure_sort_core.body (sfuWitTc, pSort, 0#64, ()) m0
           (fun (r, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
             invMs H' (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' ∧
             (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE))) (fun _ _ _ _ => False) ∧
-        Func.wp Γrec lk_tc_ensure_sort.body (sfuWitTc, pSort, 0#64, ()) m0
+        Func.wp Γclosed lk_tc_ensure_sort.body (sfuWitTc, pSort, 0#64, ()) m0
           (fun (r, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
             invMs H' (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' ∧
             (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE))) (fun _ _ _ _ => False) ∧
-        Func.wp Γrec lk_tc_is_prop.body (sfuWitTc, pSort, ()) m0
+        Func.wp Γclosed lk_tc_is_prop.body (sfuWitTc, pSort, ()) m0
           (fun (_, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
             invMs H' R0 AllocMap.empty emp 0 100 m') (fun _ _ _ _ => False)) ∧
       -- (3) Concrete 0-hyp obstruction witness for the single isolated `limbLenNat = lkMaxMpzLimbs`
@@ -453,35 +480,17 @@ theorem sfTcMemSafeLower_zero_hyp_witness :
   have hInvOps := sfMsInvOps_compiled cfg sfMissCodeSpecEnv
   have hVlOps := sfMsVecLctxOps_compiled cfg sfMissCodeSpecEnv
   have hEnvOps := sfMsEnvOps_compiled cfg sfMissCodeSpecEnv
-  have hInv0 : SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H (rcAdd1 R0 1#64)
-      AllocMap.empty emp 0 100 m0 := hInvOps.inv_rcAdd1_scalar (by decide) hInvMem
   have hInv12 : SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H (rcAdd1 (rcAdd1 R0 3#64) 5#64)
       AllocMap.empty emp 0 100 m0 :=
     hInvOps.inv_rcAdd1_scalar (by decide) (hInvOps.inv_rcAdd1_scalar (by decide) hInvMem)
   have hInv11 : SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H (rcAdd1 R0 3#64)
       AllocMap.empty emp 0 100 m0 := hInvOps.inv_rcAdd1_scalar (by decide) hInvMem
-  have hRSc0 : RcReachMs cfg.R_env (rcAdd1 R0 1#64) H 1#64 :=
-    TwoZoneReach.root (by dsimp only [rcSupp, rcFull, rcAdd1]; simp; omega)
   have hRSc1_12 : RcReachMs cfg.R_env (rcAdd1 (rcAdd1 R0 3#64) 5#64) H 3#64 :=
     TwoZoneReach.root (by dsimp only [rcSupp, rcFull, rcAdd1]; simp; omega)
   have hRSc2_12 : RcReachMs cfg.R_env (rcAdd1 (rcAdd1 R0 3#64) 5#64) H 5#64 :=
     TwoZoneReach.root (by dsimp only [rcSupp, rcFull, rcAdd1]; simp; omega)
   have hRSc1_11 : RcReachMs cfg.R_env (rcAdd1 R0 3#64) H 3#64 :=
     TwoZoneReach.root (by dsimp only [rcSupp, rcFull, rcAdd1]; simp; omega)
-  have hDrop1 : ∀ {H' r m'},
-      SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H'
-        (if r = 0#64 then rcAdd1 R0 1#64 else rcAdd1 (rcAdd1 R0 1#64) r)
-        AllocMap.empty emp 0 100 m' →
-      SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H'
-        (if r = 0#64 then R0 else rcAdd1 R0 r) AllocMap.empty emp 0 100 m' := by
-    intro H' r m' hm'
-    by_cases hr0 : r = 0#64
-    · rw [ite_eq_left hr0] at hm' ⊢; exact hRemSc (by decide) hm'
-    · rw [ite_eq_right hr0] at hm' ⊢
-      have heq : rcAdd1 (rcAdd1 R0 1#64) r = rcAdd1 (rcAdd1 R0 r) 1#64 := by
-        funext q; unfold rcAdd1; by_cases h1 : q = 1#64 <;> by_cases h2 : q = r <;> simp [h1, h2]
-          <;> omega
-      exact hRemSc (by decide) (heq ▸ hm')
   have hDrop12 : ∀ {H' r m'},
       SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H'
         (if r = 0#64 then rcAdd1 (rcAdd1 R0 3#64) 5#64
@@ -519,11 +528,66 @@ theorem sfTcMemSafeLower_zero_hyp_witness :
     exact ⟨_, by fperm hmem⟩
   have hLeAdd1 : ∀ (R : BitVec 64 → Nat) x q, R q ≤ rcAdd1 R x q := fun R x q => by
     unfold rcAdd1; split <;> omega
+  have hTagSort : sfTcMemSafeClosedEnv RoState.empty sfMissCodeSpecEnv
+      "lk_obj_tag" [i64] [i32] (pSort, ()) m0
+      (fun (t, ()) m' => t = 3#32 ∧ m' = m0) (fun _ _ _ _ => False) :=
+    hLiftBase (hInvOps.tag_expr_ok hInvMem hLiveSort
+      fun t h0 h1 h2 _ h4 h5 h6 h7 h8 h9 h10 h11 hc => by
+        rcases hc with
+          (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl) | ⟨_, _, _, _, _, heq⟩
+        · obtain ⟨_, h⟩ := h0 rfl; cases h
+        · exact ⟨rfl, rfl⟩
+        · obtain ⟨_, h⟩ := h2 rfl; cases h
+        · obtain ⟨_, _, _, _, h⟩ := h7 rfl; cases h
+        · obtain ⟨_, _, h⟩ := h4 rfl; cases h
+        · obtain ⟨_, _, _, _, h⟩ := h6 rfl; cases h
+        · obtain ⟨_, h⟩ := h9 rfl; cases h
+        · obtain ⟨_, _, h⟩ := h10 rfl; cases h
+        · obtain ⟨_, h⟩ := h1 rfl; cases h
+        · obtain ⟨_, _, _, h⟩ := h11 rfl; cases h
+        · obtain ⟨_, _, h⟩ := h5 rfl; cases h
+        · cases heq)
+  have hIncDec : sfTcMemSafeClosedEnv RoState.empty sfMissCodeSpecEnv
+      "lk_inc" [i64] [] (pSort, ()) m0
+      (fun () m1 => ∃ H1, LkHeapExt H H1 ∧
+        SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H1 (rcAdd1 R0 pSort)
+          AllocMap.empty emp 0 100 m1 ∧
+        sfTcMemSafeClosedEnv RoState.empty sfMissCodeSpecEnv
+          "lk_dec" [i64, i64] [i32] (sfuWitRt, pSort, ()) m1
+          (fun (_, ()) m2 => ∃ H2, MsStep cfg.R_env R0 H1 H2 ∧
+            SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H2 R0 AllocMap.empty emp 0 100 m2)
+          (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False) :=
+    hLiftBase (hInvOps.inc_ok hInvMem (liveExprIn_liveObjAtH hLiveSort) fun H1 m1 hext hm1 =>
+      ⟨H1, hext, hm1, hLiftBase (hInvOps.dec_ok hm1 fun _ H2 m2 hst hm2 => ⟨H2, hst, hm2⟩)⟩)
+  have hNatSuccTight : sfTcMemSafeClosedEnv RoState.empty sfMissCodeSpecEnv
+      "lk_nat_succ" [i64, i64, i64] [i64] (sfuWitRt, 0#64, 1#64, ()) m0
+      (fun (r, ()) m' => ∃ H', MsStep cfg.R_env R0 H H' ∧
+        SfTcMemSafeInvAtMem cfg sfMissCodeSpecEnv H' (if r = 0#64 then R0 else rcAdd1 R0 r)
+          AllocMap.empty emp 0 100 m' ∧
+        r = 3#64 ∧ LiveNatIn H' r 1)
+      (fun _ _ _ _ => False) := by
+    apply hLiftBase
+    apply sfMs_lift_full (sfFullCompiledTcEnv_algNatRec sfMissCodeSpecEnv).1
+    refine msMem_algRc_add1 hInvMem fun _ _ _ _ hSt _ hmTZ hRep => ?_
+    refine lkAlg_natSucc_alg
+      ⟨hSt.1, hSt.2.1, hSt.2.2.1, hSt.2.2.2.1, hSt.2.2.2.2.1,
+       hSt.2.2.2.2.2.1, hSt.2.2.2.2.2.2.1, hSt.2.2.2.2.2.2.2⟩ hSc0 hmTZ
+      fun p H' m' hle _ hStIf hm' hp hSmall => ?_
+    have hLimNe : LeanQbe.T.LeanLCNF.Runtime.Ref.limbLenNat (0 + 1) ≠ lkMaxMpzLimbs := by decide
+    have hAlg' := hStIf hLimNe
+    obtain ⟨hst, hm'⟩ := hRep p H' m' hle.to_on
+      ⟨hAlg'.1, hAlg'.2.1, hAlg'.2.2.1, hAlg'.2.2.2.1, hAlg'.2.2.2.2.1,
+       hAlg'.2.2.2.2.2.1, hAlg'.2.2.2.2.2.2.1, hAlg'.2.2.2.2.2.2.2⟩ hm'
+    have hp3 : p = 3#64 := hSmall (by decide)
+    exact ⟨H', hst, hm', hp3, (hp (by rw [hp3]; decide)).1⟩
+  have hLiftRec := sfTcMemSafeRec_envSub_closed RoState.empty sfMissCodeSpecEnv
   refine ⟨sfTcMemSafeCompiledEnv_sound RoState.empty sfMissCodeSpecEnv hΨM,
     sfTcMemSafeFullEnv_sound RoState.empty sfMissCodeSpecEnv hΨM,
     sfTcMemSafeClosedEnv_sound RoState.empty sfMissCodeSpecEnv hΨM,
     pLp, pSort, pPropPi, H, m0, hLiveLp, hLiveSort, hLivePi, hInvMem,
     hInvOps, hVlOps, hEnvOps,
+    hTagSort, hIncDec,
     hLiftBase (hVlOps.vecNextCap_ok (cap := 4#64) (want := 8#64) hInvMem
       fun nc hnc => ⟨fun h0 => by have ⟨h1, h2⟩ := hnc h0; exact ⟨by simpa using h1, h2⟩, rfl⟩),
     hLiftBase (hVlOps.lctxFindDeclFvar_ok hInvMem hLiveSort fun dp _ hm' hdp => ⟨hdp, hm'⟩),
@@ -533,9 +597,7 @@ theorem sfTcMemSafeLower_zero_hyp_witness :
       (Or.inr ⟨_, _, _, _, rfl⟩) fun _ _ hm' => hm'),
     hLiftBase (msMem_getAppNumArgs_ok hInvMem hLivePi
       fun n hn _ _ _ => ⟨by simpa [sfAsmPropPiExpr, lkExprAppNumArgs] using hn, rfl⟩),
-    hLiftBase (msMem_natSucc_ok hInv0 hSc0 hRSc0 fun r H' m' hst hbr =>
-      ⟨H', msStep_weaken (fun q => hLeAdd1 R0 1#64 q) hst,
-        hbr.imp (fun ⟨hm', hn'⟩ => ⟨hDrop1 hm', hn'⟩) And.left⟩),
+    hNatSuccTight,
     hLift (msMem_reduceNatBinop_strict_all_ok (op := 2#32) hInv12 hSc1 hRSc1_12
       hSc2 hRSc2_12 (by intro _; decide) fun r H' m' hst hm' hr =>
       ⟨H', msStep_weaken
@@ -555,20 +617,20 @@ theorem sfTcMemSafeLower_zero_hyp_witness :
     fun hMaxLimb =>
       let hLower := sfTcMemSafeLower_compiled_of_boundary cfg sfMissCodeSpecEnv hAcc hMaxLimb
       ⟨hLower, lkTcFullMemSafe_closed_of_boundary cfg sfMissCodeSpecEnv hAcc hMaxLimb,
-        lkTcFullRec_whnf_totalMemSafe hLower hInvMem hLivePi hReachPi
-          fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩,
-        lkTcFullRec_infer_totalMemSafe hLower hInvMem hLivePi hReachPi
-          fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩,
-        lkTcFullRec_isDefEq_totalMemSafe hLower hInvMem hLiveSort hReachSort hLivePi hReachPi
-          fun _ H' m' hst hm' => ⟨H', hst, hm'⟩,
-        lkTcFullRec_check_totalMemSafe hLower hInvMem hLivePi hReachPi hLiveLp hReachLp
-          fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩,
-        lkTcFullRec_ensureSortCore_totalMemSafe hLower hInvMem hLiveSort hReachSort
-          (Or.inl rfl) (Or.inl rfl) fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩,
-        lkTcFullRec_ensureSort_totalMemSafe hLower hInvMem hLiveSort hReachSort
-          (Or.inl rfl) (Or.inl rfl) fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩,
-        lkTcFullRec_isProp_totalMemSafe hLower hInvMem hLiveSort hReachSort
-          fun _ H' m' hst hm' => ⟨H', hst, hm'⟩⟩,
+        wp_env_mono hLiftRec _ m0 (lkTcFullRec_whnf_totalMemSafe hLower hInvMem hLivePi hReachPi
+          fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩),
+        wp_env_mono hLiftRec _ m0 (lkTcFullRec_infer_totalMemSafe hLower hInvMem hLivePi hReachPi
+          fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩),
+        wp_env_mono hLiftRec _ m0 (lkTcFullRec_isDefEq_totalMemSafe hLower hInvMem hLiveSort
+          hReachSort hLivePi hReachPi fun _ H' m' hst hm' => ⟨H', hst, hm'⟩),
+        wp_env_mono hLiftRec _ m0 (lkTcFullRec_check_totalMemSafe hLower hInvMem hLivePi hReachPi
+          hLiveLp hReachLp fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩),
+        wp_env_mono hLiftRec _ m0 (lkTcFullRec_ensureSortCore_totalMemSafe hLower hInvMem hLiveSort
+          hReachSort (Or.inl rfl) (Or.inl rfl) fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩),
+        wp_env_mono hLiftRec _ m0 (lkTcFullRec_ensureSort_totalMemSafe hLower hInvMem hLiveSort
+          hReachSort (Or.inl rfl) (Or.inl rfl) fun r H' m' hst hm' hres => ⟨H', hst, hm', hres⟩),
+        wp_env_mono hLiftRec _ m0 (lkTcFullRec_isProp_totalMemSafe hLower hInvMem hLiveSort
+          hReachSort fun _ H' m' hst hm' => ⟨H', hst, hm'⟩)⟩,
     wit_obstruction_concrete⟩
 
 end
