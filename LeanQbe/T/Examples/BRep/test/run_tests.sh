@@ -226,6 +226,16 @@ make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" lib
 ar t "$BUILD_DIR/libbrep_freeform_certified.a"
 make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" strict_test
 
+echo "=== 2r. Emitting & running Stage V3 verified NativeBRepVKernelCurvedSsi x86-64 suite (8 exports / 30 fns, zero brep_exact_core.c) ==="
+VKSSI_S="$BUILD_DIR/verified_brep_vkssi_x64.S"
+VKSSI_O="$BUILD_DIR/verified_brep_vkssi_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelCurvedSsiAsm.lean --out "$VKSSI_S" --stats)
+gcc -c "$VKSSI_S" -o "$VKSSI_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_DCEL2D -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_curved_ssi_e2e_test.c" "$VKSSI_O" "$DCEL_O" \
+  -o "$BUILD_DIR/verified_vkernel_curved_ssi_e2e_test"
+"$BUILD_DIR/verified_vkernel_curved_ssi_e2e_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
