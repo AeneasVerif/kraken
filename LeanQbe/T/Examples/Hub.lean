@@ -1553,6 +1553,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvIndQuotStep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvIndQuotTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvIndSound
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvIndWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndGen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndNat
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndNatBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatPosWit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Arena
