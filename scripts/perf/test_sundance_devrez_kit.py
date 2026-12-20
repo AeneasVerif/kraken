@@ -46,6 +46,14 @@ import stage_c0_8suite_static as stg8  # noqa: E402
 import stage_sundance_static as stg_sun  # noqa: E402
 
 
+def _has_aarch64_cc() -> bool:
+    try:
+        ac.find_cc("aarch64")
+        return True
+    except FileNotFoundError:
+        return False
+
+
 def build_lia1_cutsat_cpcp_pair() -> tuple[bytes, bytes]:
     """Build a valid CPCP v1 (`0x0087`, `flags=1`) `LIA1` Cutsat cert (`2*x <= 1 /\\ 1 <= 2*x`)."""
     prob = fca.ProbSpec(
@@ -608,8 +616,9 @@ class TestSundanceDevRezKit(unittest.TestCase):
         run_sh = ROOT / "bench/sundance/run_devrez.sh"
         with tempfile.TemporaryDirectory() as td:
             tdir = pathlib.Path(td)
-            # 1) Compile real minimal static ELF64 binaries for BOTH x86_64 and aarch64 and test --verify-bins-only.
-            for arch in ("x86_64", "aarch64"):
+            # 1) Compile real minimal static ELF64 binaries for x86_64 (and aarch64 if cross-CC present) and test --verify-bins-only.
+            arches = ("x86_64", "aarch64") if _has_aarch64_cc() else ("x86_64",)
+            for arch in arches:
                 adir = tdir / f"bins_{arch}"
                 adir.mkdir()
                 cc = ac.find_cc(arch)
@@ -704,7 +713,18 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             # Prepare minimal valid aarch64 bundle dir.
             arm_bundle = tdir / "arm_bundle"
             (arm_bundle / "bin").mkdir(parents=True)
-            shutil.copy2(tdir / "bins_aarch64/remote_sundance_runner", arm_bundle / "bin/remote_sundance_runner")
+            arm_runner_src = tdir / "bins_aarch64/remote_sundance_runner"
+            arm_runner_dst = arm_bundle / "bin/remote_sundance_runner"
+            if arm_runner_src.is_file():
+                shutil.copy2(arm_runner_src, arm_runner_dst)
+            else:
+                import struct as _struct
+                ehdr = (
+                    b"\x7fELF\x02\x01\x01" + bytes(9)
+                    + _struct.pack("<HHIQQQIHHHHHH", 2, 0xB7, 1, 0, 0, 0, 0, 64, 56, 0, 64, 0, 0)
+                )
+                arm_runner_dst.write_bytes(ehdr)
+                arm_runner_dst.chmod(0o755)
             (arm_bundle / "instances.tsv").write_text("#id\ttheory\tkind\trel\tsha\texp\tcert\n", encoding="utf-8")
             (arm_bundle / "lanes.tsv").write_text("#lane\tkind\tsol\tchk\talt\n", encoding="utf-8")
 
@@ -778,7 +798,8 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             wdir = pathlib.Path(td)
             staged = stg8.stage_fixtures(ROOT, ["SundanceCheck"], wdir)
             self.assertEqual(len(staged), 4)
-            for arch in ("x86_64", "aarch64"):
+            arches = ("x86_64", "aarch64") if _has_aarch64_cc() else ("x86_64",)
+            for arch in arches:
                 specs = prof._build_clang_suite_objs(ROOT, arch, ["SundanceCheck"], wdir, jobs=4)
                 rep = ac.census_files(specs["SundanceCheck"]["objs"], arch=arch)
                 self.assertIn("cpc_check_sundance_core_bytes", rep.functions)
@@ -791,7 +812,8 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             wdir = pathlib.Path(td)
             _inc_dir, c_srcs = prof.extract_checkcore_ext_c0(ROOT, wdir / "checkcore_ext_c0")
             self.assertEqual(len(c_srcs), 4)
-            for arch in ("x86_64", "aarch64"):
+            arches = ("x86_64", "aarch64") if _has_aarch64_cc() else ("x86_64",)
+            for arch in arches:
                 specs = prof._build_clang_suite_objs(ROOT, arch, [prof.CHECKCORE_EXT_SUITE], wdir, jobs=4)
                 rep = ac.census_files(specs[prof.CHECKCORE_EXT_SUITE]["objs"], arch=arch)
                 for sym in (
@@ -1215,12 +1237,14 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             bv_shim_o = wdir / "bv_shim.o"
             subprocess.run(
                 [cc_bin, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
                  "-Wno-unused-command-line-argument", "-DSUNDANCE_CHECKER_CHECKCORE=1",
                  "-c", str(bench_cli_c), "-o", str(bench_cli_o)],
                 check=True,
             )
             subprocess.run(
                 [cc_bin, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
                  "-Wno-unused-command-line-argument",
                  "-c", str(bv_shim_c), "-o", str(bv_shim_o)],
                 check=True,
@@ -1436,6 +1460,8 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 stg_sun.stage_external_solvers("aarch64", tdir / "b_mismatch", ext_x64, ref_libs_dir=libs_x64)
 
             # 2) Hermetic aarch64 dynamic ELF + static ELF -> static stub + ref/ verified for aarch64
+            if not _has_aarch64_cc():
+                return
             ext_arm = tdir / "solvers_arm"
             libs_arm = tdir / "libs_arm"
             ext_arm.mkdir()
@@ -1482,7 +1508,8 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
         with tempfile.TemporaryDirectory(prefix="sun_ref_real_") as td:
             tdir = pathlib.Path(td)
             staged_bundles: dict[str, pathlib.Path] = {}
-            for arch in ("x86_64", "aarch64"):
+            arches = ("x86_64", "aarch64") if _has_aarch64_cc() else ("x86_64",)
+            for arch in arches:
                 bdir = tdir / f"bundle_{arch}"
                 bins, extra = stg_sun.stage_external_solvers(arch, bdir, ref_root, work_dir=tdir / f"w_{arch}")
                 self.assertEqual(extra, expected_extra)

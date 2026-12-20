@@ -5,8 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnHelpers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
@@ -28,7 +26,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 open Std Std.ExtHashMap
 open Int.Internal.Linear (Context)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.LeanLCNF.Runtime.Ref
-open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.Examples.GrindCheckers.Common
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 
@@ -67,48 +65,159 @@ private theorem div_wp_load_addr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     {b a : BitVec 64} {n : Nat} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
     {k : Val i64 → Expr Val Cont rs} (hm : (array64 b xs ⋆ R) m)
     (haddr : a = b + BitVec.ofNat 64 (8 * n)) (hn : n < xs.length)
-    (hcont : wp Γ Q X (k (xs.getD n 0#64)) m) : wp Γ Q X (.load i64 (.var a) k) m := by
-  rw [array64_isArray.split_mul_at b a xs n haddr hn] at hm
-  have hcell : (bytes a (Int.toBytes 8 (xs[n]'hn).toInt) ⋆ (array64 b (xs.take n) ⋆
-      array64 (b + BitVec.ofNat 64 (8 * n + 8)) (xs.drop (n + 1)) ⋆ R)) m := by
-    change (cell64 a (xs[n]'hn) ⋆ _ ⋆ _) m at hm; unfold cell64 at hm; unfold bytes; fperm hm
-  exact FC.C0Stepper.wp_load_of Γ Q X i64 (.var a) k m (xs[n]'hn)
-    (FC.C0Stepper.loadVal_toBytes_bv_of_bytes hcell FC.C0Stepper.ty_bytes_le_u64_8)
-    (by rwa [← getD0_eq_getElem xs n hn])
+    (hcont : wp Γ Q X (k (xs.getD n 0#64)) m) : wp Γ Q X (.load i64 (.var a) k) m :=
+  wp_load_array64 haddr hn hm (getD0_eq_getElem xs n hn ▸ hcont)
 private theorem div_wp_load_elem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {b a : BitVec 64} {n : Nat} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
     {k : Val i64 → Expr Val Cont rs} (hm : (array64 b xs ⋆ R) m)
     (haddr : a = b + BitVec.ofNat 64 (8 * n)) (hn : n < xs.length)
     (hcont : wp Γ Q X (k (xs[n]'hn)) m) : wp Γ Q X (.load i64 (.var a) k) m :=
-  div_wp_load_addr hm haddr hn (by rwa [getD0_eq_getElem xs n hn])
+  wp_load_array64 haddr hn hm hcont
 private theorem div_wp_store_addr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {b a : BitVec 64} {n : Nat} {v : Arg Val i64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
     {k : Expr Val Cont rs} (hm : (array64 b xs ⋆ R) m)
     (haddr : a = b + BitVec.ofNat 64 (8 * n)) (hn : n < xs.length)
     (hcont : ∀ m' : Mem 64, (array64 b (xs.set n v.val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v (.var a) k) m := by
-  have hsp := array64_isArray.split_mul_at b a xs n haddr hn
-  have hsr := array64_isArray.split_replace_mul_at b a xs v.val n haddr hn
-  rw [hsp] at hm
-  have hcell : (bytes a (Int.toBytes 8 (xs[n]'hn).toInt) ⋆ (array64 b (xs.take n) ⋆
-      array64 (b + BitVec.ofNat 64 (8 * n + 8)) (xs.drop (n + 1)) ⋆ R)) m := by
-    change (cell64 a (xs[n]'hn) ⋆ _ ⋆ _) m at hm; unfold cell64 at hm; unfold bytes; fperm hm
-  refine FC.C0Stepper.wp_store_i64_sep Γ Q X v (.var a) k m
-    (Int.toBytes 8 (xs[n]'hn).toInt) _ hcell (Int.toBytes_length 8 _) fun hst => ?_
-  apply hcont; rw [hsr]; change (cell64 a v.val ⋆ _ ⋆ _) _
-  unfold cell64; unfold bytes at hst; fperm hst
+    wp Γ Q X (.store v (.var a) k) m :=
+  wp_store_array64 haddr hn hm hcont
 private theorem div_wp_store_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {b : BitVec 64} (n : Nat) {v : Arg Val i64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
     {k : Expr Val Cont rs} (hm : (array64 b xs ⋆ R) m) (hn : n < xs.length)
     (hcont : ∀ m' : Mem 64, (array64 b (xs.set n v.val) ⋆ R) m' → wp Γ Q X k m') :
     wp Γ Q X (.store v (.var (b + BitVec.ofNat 64 n * 8#64)) k) m :=
-  div_wp_store_addr hm (Common.addr_mul8_imm b n) hn hcont
+  wp_store_array64 (Common.addr_mul8_imm b n) hn hm hcont
 private theorem div_wp_load_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {b : BitVec 64} (n : Nat) {xs : List (BitVec 64)} {R : Mem 64 → Prop}
     {k : Val i64 → Expr Val Cont rs} (hm : (array64 b xs ⋆ R) m) (hn : n < xs.length)
     (hcont : wp Γ Q X (k (xs.getD n 0#64)) m) :
     wp Γ Q X (.load i64 (.var (b + BitVec.ofNat 64 n * 8#64)) k) m :=
   div_wp_load_addr hm (Common.addr_mul8_imm b n) hn hcont
+
+private theorem wp_step_add_v {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hk : ∀ r, r = a.val + b.val → wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (a, b, ())) k) m := wp_step_add_i64 (hk _ rfl)
+private theorem wp_step_mul_v {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hk : ∀ r, r = a.val * b.val → wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (a, b, ())) k) m := wp_step_mul_i64 (hk _ rfl)
+
+private theorem p_divmod {A1 A2 B1 B2 Q1 R1 R : Mem 64 → Prop} {m} :
+    ((A1 ⋆ A2) ⋆ (B1 ⋆ B2) ⋆ Q1 ⋆ R1 ⋆ R) m ↔ (A2 ⋆ B2 ⋆ Q1 ⋆ R1 ⋆ (A1 ⋆ B1 ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_copy {A1 A2 B R : Mem 64 → Prop} {m} :
+    ((A1 ⋆ A2) ⋆ B ⋆ R) m ↔ (A2 ⋆ B ⋆ (A1 ⋆ R)) m := ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_copy_s2s {A B1 B2 R : Mem 64 → Prop} {m} :
+    (A ⋆ (B1 ⋆ B2) ⋆ R) m ↔ (A ⋆ B2 ⋆ (B1 ⋆ R)) m := ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_vs_div {A O T0 T1 D R : Mem 64 → Prop} {m} :
+    (A ⋆ O ⋆ T0 ⋆ T1 ⋆ D ⋆ R) m ↔ (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_vs_t1 {A D T0 T1 O R : Mem 64 → Prop} {m} (h : (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m) :
+    (T1 ⋆ (A ⋆ D ⋆ T0 ⋆ O ⋆ R)) m := by fperm h
+private theorem p_vs_t0 {A D T0 T1 O R : Mem 64 → Prop} {m} (h : (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m) :
+    (T0 ⋆ (A ⋆ D ⋆ T1 ⋆ O ⋆ R)) m := by fperm h
+private theorem p_vs_os {A D T0 T1 O R : Mem 64 → Prop} {m} (h : (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m) :
+    (O ⋆ (T0 ⋆ (A ⋆ D ⋆ T1 ⋆ R))) m := by fperm h
+private theorem p_vs_os_in {A D T0 T1 O R : Mem 64 → Prop} {m}
+    (h : (O ⋆ (T0 ⋆ (A ⋆ D ⋆ T1 ⋆ R))) m) : (O ⋆ T0 ⋆ (A ⋆ D ⋆ T1 ⋆ R)) m := by fperm h
+private theorem p_vs_os_out {A D T0 T1 O R : Mem 64 → Prop} {m}
+    (h : (O ⋆ T0 ⋆ (A ⋆ D ⋆ T1 ⋆ R)) m) : (A ⋆ O ⋆ T0 ⋆ T1 ⋆ D ⋆ R) m := by fperm h
+private theorem p_vs_a {A D T0 T1 O R : Mem 64 → Prop} {m} (h : (A ⋆ D ⋆ T0 ⋆ T1 ⋆ (O ⋆ R)) m) :
+    (A ⋆ (D ⋆ T0 ⋆ T1 ⋆ O ⋆ R)) m := by fperm h
+private theorem p_vl_sl {A O G T0 T1 D R : Mem 64 → Prop} {m} :
+    ((A ⋆ O ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ R) m ↔ (A ⋆ O ⋆ T0 ⋆ T1 ⋆ D ⋆ (G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_k2_sd {S G T0 T1 D T3 R : Mem 64 → Prop} {m} :
+    ((S ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m ↔ (S ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_k2_sd0 {S T0 T1 D T3 G R : Mem 64 → Prop} {m}
+    (h : (S ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R) m) : (S ⋆ (T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by fperm h
+private theorem p_k2_div {S T0 T1 D T3 G R : Mem 64 → Prop} {m} :
+    (S ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R) m ↔ (S ⋆ D ⋆ T1 ⋆ T3 ⋆ (T0 ⋆ G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_k2_div_out {S G T0 T1 D T3 R : Mem 64 → Prop} {m}
+    (h : (S ⋆ D ⋆ T1 ⋆ T3 ⋆ (T0 ⋆ G ⋆ R)) m) : ((S ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m := by fperm h
+private theorem p_k2_cp {H1 H2 T0 T1 D T3 G R : Mem 64 → Prop} {m} :
+    ((H1 ⋆ H2) ⋆ (T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m ↔ (H2 ⋆ T1 ⋆ (H1 ⋆ T0 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_k2_oc {O G T0 T1 D T3 R : Mem 64 → Prop} {m} :
+    ((O ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m ↔ (O ⋆ T0 ⋆ (T1 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_k2_hdr_oc {H1 H2 T0 T1 D T3 G R : Mem 64 → Prop} {m}
+    (h : (H2 ⋆ T1 ⋆ (H1 ⋆ T0 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) :
+    ((H1 ⋆ H2) ⋆ G ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m := by fperm h
+private theorem p_cd_in {C G T0 T1 D R : Mem 64 → Prop} {m} :
+    ((C ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ R) m ↔ (C ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_cd_cs0 {C D T0 T1 G R : Mem 64 → Prop} {m}
+    (h : (C ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m) : (C ⋆ (D ⋆ T0 ⋆ T1 ⋆ G ⋆ R)) m := by fperm h
+private theorem p_cd_join {C D T0 T1 G R : Mem 64 → Prop} {m} :
+    (C ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m ↔ (C ⋆ D ⋆ T0 ⋆ T1 ⋆ G ⋆ R) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_cd_t0 {C D T0 T1 G R : Mem 64 → Prop} {m} (h : (C ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m) :
+    (T0 ⋆ (C ⋆ D ⋆ T1 ⋆ G ⋆ R)) m := by fperm h
+private theorem p_cd_t1 {C D T0 T1 G R : Mem 64 → Prop} {m} (h : (C ⋆ D ⋆ T0 ⋆ T1 ⋆ (G ⋆ R)) m) :
+    (T1 ⋆ (C ⋆ D ⋆ T0 ⋆ G ⋆ R)) m := by fperm h
+private theorem p_cd_re {C G T0 T1 D R : Mem 64 → Prop} {m} (h : (C ⋆ D ⋆ T0 ⋆ T1 ⋆ G ⋆ R) m) :
+    ((C ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ R) m := by fperm h
+private theorem p_6_1 {A B C D E F R : Mem 64 → Prop} {m} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ R) m ↔ (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_6_2 {A B C D E F R : Mem 64 → Prop} {m} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ R) m ↔ (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_6_5 {A B C D E F R : Mem 64 → Prop} {m}
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ R) m) : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ F ⋆ R)) m := by fperm h
+private theorem p_d_oc {O G M T0 T1 D T3 R : Mem 64 → Prop} {m} :
+    ((O ⋆ G) ⋆ (M ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R)) m ↔ (O ⋆ T0 ⋆ T1 ⋆ (M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_d_oc_re {O G M T0 T1 D T3 R : Mem 64 → Prop} {m}
+    (h : (O ⋆ T0 ⋆ T1 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R) m) :
+    (M ⋆ (O ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m := by fperm h
+private theorem p_d_oc0 {O T0 T1 M D T3 G R : Mem 64 → Prop} {m} :
+    (O ⋆ T0 ⋆ T1 ⋆ (M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m ↔ (O ⋆ T0 ⋆ (T1 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_d_oc0_out {O T0 T1 M D T3 G R : Mem 64 → Prop} {m}
+    (h : (O ⋆ T0 ⋆ (T1 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) :
+    (O ⋆ T0 ⋆ T1 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R) m := by fperm h
+private theorem p_d_add1 {O T0 T1 M D T3 G R : Mem 64 → Prop} {m} :
+    (O ⋆ T0 ⋆ T1 ⋆ (M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m ↔ (T0 ⋆ T1 ⋆ (O ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_d_add1_fail {O G T0 T1 M D T3 R : Mem 64 → Prop} {m}
+    (h : (T0 ⋆ T1 ⋆ (O ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) :
+    (M ⋆ (O ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m := by fperm h
+private theorem p_d_add1_oc {O T0 T1 M D T3 G R : Mem 64 → Prop} {m}
+    (h : (T0 ⋆ T1 ⋆ (O ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) : (O ⋆ (T1 ⋆ (T0 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R))) m := by
+  fperm h
+private theorem p_d_add1_cp {O T0 T1 M D T3 G R : Mem 64 → Prop} {m}
+    (h : (O ⋆ (T1 ⋆ (T0 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R))) m) : (O ⋆ T1 ⋆ (T0 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m := by
+  fperm h
+private theorem p_d_add1_out {O T0 T1 M D T3 G R : Mem 64 → Prop} {m}
+    (h : (O ⋆ T1 ⋆ (T0 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) :
+    (O ⋆ T0 ⋆ T1 ⋆ M ⋆ D ⋆ T3 ⋆ G ⋆ R) m := by fperm h
+private theorem p_d_k1 {O G M T0 T1 D T3 R : Mem 64 → Prop} {m} :
+    ((O ⋆ G) ⋆ (M ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R)) m ↔ (O ⋆ T0 ⋆ (M ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_d_k1_out {O G M T0 T1 D T3 R : Mem 64 → Prop} {m}
+    (h : (O ⋆ T0 ⋆ (M ⋆ T1 ⋆ D ⋆ T3 ⋆ G ⋆ R)) m) :
+    (M ⋆ (O ⋆ G) ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m := by fperm h
+private theorem p_d_k2 {M F T0 T1 D T3 R : Mem 64 → Prop} {m} :
+    (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m ↔ (F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ (M ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_d_vl {M F T0 T1 D T3 R : Mem 64 → Prop} {m} :
+    (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ R) m ↔ (F ⋆ T0 ⋆ T1 ⋆ D ⋆ (M ⋆ T3 ⋆ R)) m :=
+  ⟨fun h => by fperm h, fun h => by fperm h⟩
+private theorem p_wp_rejoin {M F T0 T1 D T3 C T4 T5 R : Mem 64 → Prop} {m}
+    (h : (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ (C ⋆ (T4 ⋆ T5 ⋆ R))) m) :
+    (T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ R)) m := by fperm h
+private theorem p_wp_rejoin_out {C M F T R : Mem 64 → Prop} {m}
+    (h : (T ⋆ (C ⋆ M ⋆ F ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ T ⋆ R) m := by fperm h
+private theorem p_wp_rd_in {M C F T0 T1 D T3 T4 T5 R : Mem 64 → Prop} {m}
+    (h : (M ⋆ (C ⋆ F ⋆ (T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ T4 ⋆ T5) ⋆ R)) m) :
+    (C ⋆ M ⋆ D ⋆ (F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T4 ⋆ T5 ⋆ R))) m := by fperm h
+private theorem p_wp_rd_out {C M D F T0 T1 T3 T45 : Mem 64 → Prop} {m}
+    (h : (C ⋆ M ⋆ D ⋆ (F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ T45)) m) :
+    (M ⋆ F ⋆ T0 ⋆ T1 ⋆ D ⋆ T3 ⋆ (C ⋆ T45)) m := by fperm h
 
 /-! ## 1. Expression Abbreviations, Config Record & Pure / Frame / Call Helpers -/
 
@@ -147,22 +256,27 @@ public theorem wp_eSlotV {Γ : Env} {Q : Post [i64]} {X : XPost} {facts baseBv s
     (h : wp Γ Q X (k (facts + baseBv * 8#64 + 1#64 * 8#64 + (2#64 + v) * ssBv * 8#64)) m) :
     wp Γ Q X (eSlotV facts baseBv ssBv v k) m := h
 
-private theorem wp_eSlotC {Γ : Env} {Q : Post [i64]} {X : XPost} {facts baseBv ssBv : BitVec 64}
+private theorem wp_eSlotC_v {Γ : Env} {Q : Post [i64]} {X : XPost} {facts baseBv ssBv : BitVec 64}
     {k : BitVec 64 → Expr Val Cont [i64]} {m : Mem 64}
-    (h : wp Γ Q X (k (facts + baseBv * 8#64 + 1#64 * 8#64 + ssBv * 8#64)) m) :
-    wp Γ Q X (eSlotC facts baseBv ssBv k) m := h
+    (h : ∀ p, p = facts + baseBv * 8#64 + 1#64 * 8#64 + ssBv * 8#64 → wp Γ Q X (k p) m) :
+    wp Γ Q X (eSlotC facts baseBv ssBv k) m := h _ rfl
 
-private theorem wp_eSlotC_tup {Γ : Env} {Q : Post [i64]} {X : XPost} {facts baseBv ssBv : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64}
-    (h : wp Γ Q X (k (facts + baseBv * 8#64 + 1#64 * 8#64 + ssBv * 8#64, ())) m) :
+private theorem wp_eSlotC_tup_v {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {facts baseBv ssBv : BitVec 64} {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64}
+    (h : ∀ p, p = facts + baseBv * 8#64 + 1#64 * 8#64 + ssBv * 8#64 → wp Γ Q X (k (p, ())) m) :
     wp Γ Q X (eSlotD facts baseBv fun p4 =>
       Expr.let_ (opMul (.var ssBv) (.imm 8)) fun p5 =>
-      Expr.let_ (opAdd (.var p4) (.var p5.fst)) fun oc => k oc) m := h
+      Expr.let_ (opAdd (.var p4) (.var p5.fst)) fun oc => k oc) m := h _ rfl
 
 public theorem wp_eSlotD {Γ : Env} {Q : Post [i64]} {X : XPost} {facts baseBv : BitVec 64}
     {k : BitVec 64 → Expr Val Cont [i64]} {m : Mem 64}
     (h : wp Γ Q X (k (facts + baseBv * 8#64 + 1#64 * 8#64)) m) :
     wp Γ Q X (eSlotD facts baseBv k) m := h
+
+private theorem wp_eSlotD_v {Γ : Env} {Q : Post [i64]} {X : XPost} {facts baseBv : BitVec 64}
+    {k : BitVec 64 → Expr Val Cont [i64]} {m : Mem 64}
+    (h : ∀ p, p = facts + baseBv * 8#64 + 1#64 * 8#64 → wp Γ Q X (k p) m) :
+    wp Γ Q X (eSlotD facts baseBv k) m := h _ rfl
 
 private noncomputable abbrev eTmp3 (tmp tsBv : BitVec 64) (k : BitVec 64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
@@ -173,7 +287,7 @@ public noncomputable abbrev eStoreAt (p : BitVec 64) (i v : Arg Val i64) (k : Ex
     Expr Val Cont [i64] :=
   Expr.let_ (opMul i (.imm 8)) fun a => Expr.let_ (opAdd (.var p) (.var a.fst)) fun b =>
   Expr.store (t := i64) v (.var b.fst) k
-private noncomputable abbrev eWriteOcCq (ocPtr tmp0 cq cneg o0 : BitVec 64)
+private noncomputable def eWriteOcCq (ocPtr tmp0 cq cneg o0 : BitVec 64)
     (exitExpr : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun _ => Blocks.cons (fun pNg => Expr.store (t := i64) (.var pNg.fst) (.var o0) <|
@@ -241,7 +355,7 @@ public theorem wp_join_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
     (P : Mem 64 → Prop) (hbody : ∀ m', P m' → wp Γ Q X (body ()) m')
     (hentry : ∀ J : Tup Cont [[]], (∀ m', P m' → J.fst () m') → wp Γ Q X (entry J) m) :
     wp Γ Q X (Expr.group (fun _ => Blocks.cons body Blocks.nil) entry) m :=
-  wp_join_tup body entry (fun _ m' => P m') (fun ⟨⟩ m' h => hbody m' h)
+  gc_wp_join_tup body entry (fun _ m' => P m') (fun ⟨⟩ m' h => hbody m' h)
     (fun J hJ => hentry J (fun m' h => hJ () m' h))
 public theorem wp_loop_tup {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (body : Tup Cont [ts] → Tup Val ts → Expr Val Cont rs)
@@ -826,16 +940,16 @@ public theorem bn_divmod_slots_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have ha2 : 2 ≤ aSl.length := div_le_of_add_le haLen
   have hb2 : 2 ≤ bSl.length := div_le_of_add_le hbLen
   apply wp_call_of_spec; apply hDivMod
-  dsimp only [bnDivModSpec, vals, Tup.map]; simp only [arg_val_var]
+  dsimp only [bnDivModSpec, vals, Tup.map, Arg.val]
   refine ⟨aSl.drop 2, bSl.drop 2, qXs, rXs,
     array64 aPtr (aSl.take 2) ⋆ array64 bPtr (bSl.take 2) ⋆ R,
     hanPos, hbnPos, (List.length_drop ..).symm ▸ div_add_le_sub haLen,
     (List.length_drop ..).symm ▸ div_add_le_sub hbLen, hqLen, hrLen, hbMsb, by
       rw [sbnSlot_split2 aPtr aSl ha2, sbnSlot_split2 bPtr bSl hb2] at hm
-      rw [h16]; fperm hm, fun qXs' rXs' m' hq' hr' hqV hrV hm' =>
+      rw [h16]; exact p_divmod.1 hm, fun qXs' rXs' m' hq' hr' hqV hrV hm' =>
       hK qXs' rXs' m' hq' hr' hqV hrV
         (by rw [sbnSlot_split2 aPtr aSl ha2, sbnSlot_split2 bPtr bSl hb2]
-            rw [h16] at hm'; fperm hm')⟩
+            rw [h16] at hm'; exact p_divmod.2 hm')⟩
 public theorem bn_copy_into_slot_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCopy : Γ.Has "bn_copy" bnCopySpec) {dstPtr srcPtr ng ln : BitVec 64}
     {body srcXs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -848,11 +962,11 @@ public theorem bn_copy_into_slot_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (.var (dstPtr + (2 : BitVec 64) * (8 : BitVec 64)), .var srcPtr, .var ln, ()) k) m := by
   have h16 : (2 : BitVec 64) * (8 : BitVec 64) = 16#64 := rfl
   apply wp_call_of_spec; apply hCopy
-  dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
+  dsimp only [bnCopySpec, vals, Tup.map, Arg.val]
   refine ⟨body, srcXs, array64 dstPtr [ng, ln] ⋆ R, hdLen, hsLen, by
-      rw [← sbnSlot_join2 dstPtr ng ln body] at hm; rw [h16]; fperm hm,
+      rw [← sbnSlot_join2 dstPtr ng ln body] at hm; rw [h16]; exact p_copy.1 hm,
     fun m' hm' => hK m' (by
-      rw [← sbnSlot_join2 dstPtr ng ln _]; rw [h16] at hm'; fperm hm')⟩
+      rw [← sbnSlot_join2 dstPtr ng ln _]; rw [h16] at hm'; exact p_copy.2 hm')⟩
 public theorem bn_copy_slot_to_slot_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCopy : Γ.Has "bn_copy" bnCopySpec) {dstPtr srcPtr ng ln : BitVec 64}
     {body srcSl : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -867,10 +981,10 @@ public theorem bn_copy_slot_to_slot_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have h16 : (2 : BitVec 64) * (8 : BitVec 64) = 16#64 := rfl
   have hs2 : 2 ≤ srcSl.length := div_le_of_add_le hsLen
   refine bn_copy_into_slot_wp hCopy hdLen ((List.length_drop ..).symm ▸ div_add_le_sub hsLen) (by
-      rw [sbnSlot_split2 srcPtr srcSl hs2] at hm; rw [h16]; fperm hm :
+      rw [sbnSlot_split2 srcPtr srcSl hs2] at hm; rw [h16]; exact p_copy_s2s.1 hm :
       (array64 dstPtr (ng :: ln :: body) ⋆ array64 (srcPtr + (2 : BitVec 64) * (8 : BitVec 64))
         (srcSl.drop 2) ⋆ (array64 srcPtr (srcSl.take 2) ⋆ R)) m) fun m' hm' => hK m' (by
-    rw [sbnSlot_split2 srcPtr srcSl hs2]; rw [h16] at hm'; fperm hm')
+    rw [sbnSlot_split2 srcPtr srcSl hs2]; rw [h16] at hm'; exact p_copy_s2s.2 hm')
 
 /-! ## 2. `lia_ceildiv_bn` Helpers & `lia_ceildiv_bn_wp` -/
 
@@ -891,17 +1005,17 @@ private theorem lia_ceildiv_bn_write_oc_cq {Γ : Env} {Q : Post [i64]} {X : XPos
     wp Γ Q X (eWriteOcCq ocPtr tmp0 cq cneg o0 exitExpr) m := by
   rw [ho0]; unfold eWriteOcCq
   have hoc2 : 2 ≤ ocSl.length := div_le_of_add_le hocL
-  refine wp_join_tup _ _ (fun p m1 => m1 = m ∧ p.1 = if cq = 0#64 then 0#64 else cneg) ?_ ?_
+  refine gc_wp_join_tup _ _ (fun p m1 => m1 = m ∧ p.1 = if cq = 0#64 then 0#64 else cneg) ?_ ?_
   · rintro ⟨ng, ⟨⟩⟩ m1 ⟨rfl, hng⟩; change ng = _ at hng
-    refine div_wp_store_imm 0 (by fperm hm : (array64 ocPtr ocSl ⋆ (array64 tmp0 t0 ⋆ R)) m1)
-      (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) hoc2) fun m1 hm1 => ?_
+    refine div_wp_store_imm 0 (sep2_1 hm) (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) hoc2)
+      fun m1 hm1 => ?_
     refine wp_eStore_imm 1 hm1
       ((List.length_set ..).symm ▸ Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) hoc2) fun m2 hm2 => ?_
     change (array64 ocPtr ((ocSl.set 0 ng).set 1 cq) ⋆ (array64 tmp0 t0 ⋆ R)) m2 at hm2
     rw [list_set01_eq ocSl ng cq hoc2] at hm2; clear hm1 hm
     have hmlD : maxLimbs ≤ (ocSl.drop 2).length := (List.length_drop ..).symm ▸ div_add_le_sub hocL
     refine bn_copy_into_slot_wp (dstPtr := ocPtr) (ng := ng) (body := ocSl.drop 2) hCopy
-      (Nat.le_trans hcqLe hmlD) ht0L (by fperm hm2) fun m3 hm3 => ?_
+      (Nat.le_trans hcqLe hmlD) ht0L (sep2_1_back hm2) fun m3 hm3 => ?_
     have hng01 : ng = 0#64 ∨ ng = 1#64 := by
       by_cases h : cq = 0#64
       · exact Or.inl (by rw [hng]; simp only [h, ↓reduceIte])
@@ -925,6 +1039,31 @@ private theorem lia_ceildiv_bn_write_oc_cq {Γ : Env} {Q : Post [i64]} {X : XPos
         change cq = 0#64 at h0; dsimp only; rw [h0]; rfl⟩)
       (fun hne => hJng (cneg, ()) m ⟨rfl, by
         change cq ≠ 0#64 at hne; dsimp only; simp only [hne, ↓reduceIte]⟩)
+
+private noncomputable def eBnVStep (asP osP tmp0 tmp1 dSlot dnBv v : BitVec 64) (Jv : Cont [i64]) :
+    Expr Val Cont [i64] :=
+  eIdx asP 1#64 fun anA => Expr.load i64 (.var anA) fun an =>
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+    Expr.let_ (opAdd (.var v) (.imm 1)) fun pv1 => Expr.jump Jv (.var pv1.fst, ())) Blocks.nil)
+    fun Jif =>
+    Expr.let_ (opCmp .eq (.var an) (.imm 0)) fun pAn0 => Expr.jnz (.var pAn0.fst)
+      (eStoreAt osP (.imm 0) (.imm 0) <| eStoreAt osP (.imm 1) (.imm 0) <| Expr.jump Jif.fst ())
+      (eIdx asP 2#64 fun a2 => eIdx dSlot 2#64 fun d2 =>
+      Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
+        (.var a2, .var an, .var d2, .var dnBv, .var tmp0, .var tmp1, ()) fun _ =>
+      Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
+        (.var tmp1, .var dnBv, ()) fun rRem => eJnzNe0 rRem.fst <|
+      Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
+        (.var tmp0, .var an, ()) fun qn => eIdx osP 0#64 fun o0 =>
+      Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pNg =>
+        Expr.store (t := i64) (.var pNg.fst) (.var o0) <|
+        eStoreAt osP (.imm 1) (.var qn.fst) <| eIdx osP 2#64 fun o2 =>
+        Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+          (.var o2, .var tmp0, .var qn.fst, ()) fun _ => Expr.jump Jif.fst ()) Blocks.nil)
+        fun Jng => Expr.let_ (opCmp .eq (.var qn.fst) (.imm 0)) fun pQn0 =>
+        Expr.jnz (.var pQn0.fst) (Expr.jump Jng.fst (.imm 0, ()))
+          (eIdx asP 0#64 fun a0 => Expr.load i64 (.var a0) fun aNeg =>
+           Expr.jump Jng.fst (.var aNeg, ())))
 
 private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hTrim : Γ.Has "bn_trim" bnTrimSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -950,34 +1089,11 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
       decodeSbnAt aSl 0 = Int.ofNat dVal * decodeSbnAt oSl' 0 →
       (array64 asP aSl ⋆ array64 osP oSl' ⋆ array64 tmp0 t0' ⋆ array64 tmp1 t1' ⋆
         array64 dSlot dXs ⋆ R) mJ → Jv (v + 1#64, ()) mJ) :
-    wp Γ Q X
-      (eIdx asP 1#64 fun anA => Expr.load i64 (.var anA) fun an =>
-      Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-        Expr.let_ (opAdd (.var v) (.imm 1)) fun pv1 => Expr.jump Jv (.var pv1.fst, ()))
-        Blocks.nil) fun Jif =>
-        Expr.let_ (opCmp .eq (.var an) (.imm 0)) fun pAn0 => Expr.jnz (.var pAn0.fst)
-          (eStoreAt osP (.imm 0) (.imm 0) <| eStoreAt osP (.imm 1) (.imm 0) <|
-            Expr.jump Jif.fst ())
-          (eIdx asP 2#64 fun a2 => eIdx dSlot 2#64 fun d2 =>
-          Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-            (.var a2, .var an, .var d2, .var dnBv, .var tmp0, .var tmp1, ()) fun _ =>
-          Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-            (.var tmp1, .var dnBv, ()) fun rRem => eJnzNe0 rRem.fst <|
-          Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-            (.var tmp0, .var an, ()) fun qn => eIdx osP 0#64 fun o0 =>
-          Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pNg =>
-            Expr.store (t := i64) (.var pNg.fst) (.var o0) <|
-            eStoreAt osP (.imm 1) (.var qn.fst) <| eIdx osP 2#64 fun o2 =>
-            Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-              (.var o2, .var tmp0, .var qn.fst, ()) fun _ => Expr.jump Jif.fst ()) Blocks.nil)
-            fun Jng => Expr.let_ (opCmp .eq (.var qn.fst) (.imm 0)) fun pQn0 =>
-            Expr.jnz (.var pQn0.fst) (Expr.jump Jng.fst (.imm 0, ()))
-              (eIdx asP 0#64 fun a0 => Expr.load i64 (.var a0) fun aNeg =>
-               Expr.jump Jng.fst (.var aNeg, ())))) mV := by
+    wp Γ Q X (eBnVStep asP osP tmp0 tmp1 dSlot dnBv v Jv) mV := by
+  dsimp only [eBnVStep]
   have ha2 : 2 ≤ aSl.length := haSlL.symm ▸ div_ss_ge2 c
   have ho2 : 2 ≤ oSl.length := hoSlL.symm ▸ div_ss_ge2 c
-  refine wp_eIdx_ld 1 (by fperm hmSl : (array64 asP aSl ⋆ _) mV)
-    (Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) ha2) ?_
+  refine wp_eIdx_ld 1 (sep5_1 hmSl) (Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) ha2) ?_
   refine wp_join_unit _ _ (fun mJ => ∃ oSl' t0' t1' : List (BitVec 64),
     oSl'.length = c.ss ∧ t0'.length = c.tstr ∧ t1'.length = c.tstr ∧ sbnSlotWf oSl' 0 c.maxLimbs ∧
     decodeSbnAt aSl 0 = Int.ofNat dVal * decodeSbnAt oSl' 0 ∧
@@ -988,8 +1104,8 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro Jif hJif
     refine wp_eq_imm_jnz (fun han0Bv => ?_) (fun hanNe => ?_)
     · have han0 : (aSl.getD 1 0#64).toNat = 0 := by rw [han0Bv]; rfl
-      refine wp_eStore_imm 0 (by fperm hmSl : (array64 osP oSl ⋆ _) mV)
-        (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) ho2) fun m1 hm1 => ?_
+      refine wp_eStore_imm 0 (sep5_2 hmSl) (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) ho2)
+        fun m1 hm1 => ?_
       refine wp_eStore_imm 1 hm1
         ((List.length_set ..).symm ▸ Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) ho2) fun m2 hm2 => ?_
       change (array64 osP ((oSl.set 0 0#64).set 1 0#64) ⋆ _) m2 at hm2
@@ -998,8 +1114,8 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
       exact hJif m2 ⟨(oSl.set 0 0#64).set 1 0#64, t0V, t1V,
         (List.length_set ..).trans ((List.length_set ..).trans hoSlL), ht0VL, ht1VL, hoWf,
         by rw [sbnSlot_zero_dec aSl c.maxLimbs haSlWf han0, hoDec, Int.mul_zero],
-        by clear hm1 hmSl; fperm hm2⟩
-    · have hanPos : 0 < (aSl.getD 1 0#64).toNat := bv64_toNat_pos_of_ne hanNe
+        sep5_1_back (sep5_2 (sep5_1_back hm2))⟩
+    · have hanPos : 0 < (aSl.getD 1 0#64).toNat := bv64_pos_of_ne0 hanNe
       rcases decodeSbnAt_eq_of_wf aSl c.maxLimbs haSlWf with ⟨hneg01, hanLe, _, _, _, haDec⟩
       have haNeg01 : aSl.getD 0 0#64 = 0#64 ∨ aSl.getD 0 0#64 = 1#64 :=
         hneg01.imp BitVec.eq_of_toNat_eq BitVec.eq_of_toNat_eq
@@ -1013,29 +1129,25 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
         (hdL.symm ▸ Nat.le_trans
           (Nat.add_comm c.maxLimbs 2 ▸ Nat.add_le_add_left hdnLe 2) c.hmlTstr)
         (ht0VL.symm ▸ hanTstr) (ht1VL.symm ▸ hdnTstr)
-        hdMsb (by fperm hmSl) fun t0' t1' m1 ht0' ht1' hqV hrV hm1 => ?_
+        hdMsb (p_vs_div.1 hmSl) fun t0' t1' m1 ht0' ht1' hqV hrV hm1 => ?_
       rw [hdVal] at hqV hrV; clear hmSl
       have ht0'L : t0'.length = c.tstr := ht0'.trans ht0VL
       have ht1'L : t1'.length = c.tstr := ht1'.trans ht1VL
-      apply bn_trim_wp hTrim (xs := t1')
-        (R := array64 asP aSl ⋆ array64 dSlot dXs ⋆ array64 tmp0 t0' ⋆
-          array64 osP oSl ⋆ R) (ht1'L.symm ▸ hdnTstr) (by fperm hm1)
-      refine wp_ne_imm_jnz (fun _ => hFail t0' t1' m1 ht0'L ht1'L (by fperm hm1))
+      apply bn_trim_wp hTrim (xs := t1') (ht1'L.symm ▸ hdnTstr) (p_vs_t1 hm1)
+      refine wp_ne_imm_jnz (fun _ => hFail t0' t1' m1 ht0'L ht1'L (p_vs_div.2 hm1))
         (fun hrem0Bv => ?_)
       have hrem0 := mod_eq0_of_trim0 t1' dnBv.toNat aMag dVal (Nat.le_trans hdnLe c.hml64)
         (ht1'L.symm ▸ hdnTstr) hrV hrem0Bv
-      apply bn_trim_wp hTrim (xs := t0')
-        (R := array64 asP aSl ⋆ array64 dSlot dXs ⋆ array64 tmp1 t1' ⋆
-          array64 osP oSl ⋆ R) (ht0'L.symm ▸ hanTstr) (by fperm hm1)
+      apply bn_trim_wp hTrim (xs := t0') (ht0'L.symm ▸ hanTstr) (p_vs_t0 hm1)
       let qnN := trimLenLoop t0' anBv.toNat
       rcases bn_trim_div_props t0' anBv.toNat aMag dVal (Nat.le_trans hanMl c.hml64)
         (ht0'L.symm ▸ hanTstr) hqV with ⟨hqnLe, hqnBv, hqnTrim, hqTake⟩
       have hqnMl : qnN ≤ c.maxLimbs := Nat.le_trans hqnLe hanMl
       have hqnT0 : qnN ≤ t0'.length := ht0'L.symm ▸ Nat.le_trans hqnMl (div_ml_le_tstr c)
-      refine wp_join_tup _ _ (fun p m2 => m2 = m1 ∧
+      refine gc_wp_join_tup _ _ (fun p m2 => m2 = m1 ∧
         p.1 = if qnN = 0 then 0#64 else aSl.getD 0 0#64) ?_ ?_
       · rintro ⟨ng, ⟨⟩⟩ m2 ⟨rfl, hng⟩; change ng = _ at hng
-        refine div_wp_store_imm 0 (by fperm hm1 : (array64 osP oSl ⋆ _) m2)
+        refine div_wp_store_imm 0 (p_vs_os hm1)
           (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) ho2) fun m2 hm2 => ?_
         refine wp_eStore_imm 1 hm2
           ((List.length_set ..).symm ▸ Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) ho2) fun m3 hm3 => ?_
@@ -1044,10 +1156,9 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hmlOD : c.maxLimbs ≤ (oSl.drop 2).length :=
           (List.length_drop ..).symm ▸
             div_add_le_sub (hoSlL.symm ▸ c.hss.symm ▸ Nat.add_comm c.maxLimbs 2 ▸ Nat.le_refl _)
-        refine bn_copy_into_slot_wp (ng := ng) (body := oSl.drop 2) (srcXs := t0')
-          (R := array64 asP aSl ⋆ array64 dSlot dXs ⋆ array64 tmp1 t1' ⋆ R) hCopy
+        refine bn_copy_into_slot_wp (ng := ng) (body := oSl.drop 2) (srcXs := t0') hCopy
           (hqnBv.symm ▸ Nat.le_trans hqnMl hmlOD) (hqnBv.symm ▸ hqnT0)
-          (by fperm hm3) fun m4 hm4 => ?_
+          (p_vs_os_in hm3) fun m4 hm4 => ?_
         rw [hqnBv] at hm4
         have hng01 : ng = 0#64 ∨ ng = 1#64 := by
           by_cases h0 : qnN = 0
@@ -1071,14 +1182,13 @@ private theorem lia_ceildiv_bn_v_step {Γ : Env} {Q : Post [i64]} {X : XPost}
           ht0'L, ht1'L, ho'Wf,
           by rw [haDec', hng, ho'Dec]
              exact sbn_exact_div_trimmed (aSl.getD 0 0#64) aMag dVal qnN haNeg01 hqnTrim hrem0,
-          (by fperm hm4)⟩
+          p_vs_os_out hm4⟩
       · intro Jng hJng
         refine wp_eq_imm_jnz (fun hq0Bv => ?_) (fun hqNeBv => ?_)
         · have hq0 := trimLenLoop_eq0_of_bv t0' anBv.toNat (Nat.le_trans hanMl c.hml64) hq0Bv
           exact hJng (0#64, ()) m1 ⟨rfl, by dsimp only [qnN]; simp only [hq0, ↓reduceIte]⟩
         · have hne : qnN ≠ 0 := fun h0 => hqNeBv (by dsimp only [qnN] at h0; rw [h0]; rfl)
-          refine wp_eIdx_ld 0 (by fperm hm1 : (array64 asP aSl ⋆ _) m1)
-            (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) ha2) ?_
+          refine wp_eIdx_ld 0 (p_vs_a hm1) (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) ha2) ?_
           exact hJng (aSl.getD 0 0#64, ()) m1 ⟨rfl, by simp only [hne, ↓reduceIte]⟩
 
 private theorem lia_ceildiv_bn_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1113,30 +1223,8 @@ private theorem lia_ceildiv_bn_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       (Expr.group (sig := [[i64]]) (fun Jv => Blocks.cons (fun pv =>
         Expr.let_ (opCmp .ult (.var pv.fst) (.var nVarsBv)) fun pLt => Expr.jnz (.var pLt.fst)
           (eSlotV facts sbaseBv ssBv pv.fst fun asPtr =>
-          eSlotV facts dbaseBv ssBv pv.fst fun osPtr =>
-          eIdx asPtr 1#64 fun anA => Expr.load i64 (.var anA) fun an =>
-          Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-            Expr.let_ (opAdd (.var pv.fst) (.imm 1)) fun pv1 => Expr.jump Jv.fst (.var pv1.fst, ()))
-            Blocks.nil) fun Jif =>
-            Expr.let_ (opCmp .eq (.var an) (.imm 0)) fun pAn0 => Expr.jnz (.var pAn0.fst)
-              (eStoreAt osPtr (.imm 0) (.imm 0) <| eStoreAt osPtr (.imm 1) (.imm 0) <|
-                Expr.jump Jif.fst ())
-              (eIdx asPtr 2#64 fun a2 => eIdx dSlot 2#64 fun d2 =>
-              Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-                (.var a2, .var an, .var d2, .var dnBv, .var tmp0, .var tmp1, ()) fun _ =>
-              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-                (.var tmp1, .var dnBv, ()) fun rRem => eJnzNe0 rRem.fst <|
-              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-                (.var tmp0, .var an, ()) fun qn => eIdx osPtr 0#64 fun o0 =>
-              Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pNg =>
-                Expr.store (t := i64) (.var pNg.fst) (.var o0) <|
-                eStoreAt osPtr (.imm 1) (.var qn.fst) <| eIdx osPtr 2#64 fun o2 =>
-                Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-                  (.var o2, .var tmp0, .var qn.fst, ()) fun _ => Expr.jump Jif.fst ()) Blocks.nil)
-                fun Jng => Expr.let_ (opCmp .eq (.var qn.fst) (.imm 0)) fun pQn0 =>
-                Expr.jnz (.var pQn0.fst) (Expr.jump Jng.fst (.imm 0, ()))
-                  (eIdx asPtr 0#64 fun a0 => Expr.load i64 (.var a0) fun aNeg =>
-                   Expr.jump Jng.fst (.var aNeg, ()))))
+           eSlotV facts dbaseBv ssBv pv.fst fun osPtr =>
+           eBnVStep asPtr osPtr tmp0 tmp1 dSlot dnBv pv.fst Jv.fst)
           exitExpr) Blocks.nil) fun Jv => Expr.jump Jv.fst (.imm 0, ())) m0 := by
   have hsBnd := mul_step_le (k := c.fstr) hsrcLt
   have hdBnd : c.nFacts * c.fstr + c.fstr ≤ fs0.length :=
@@ -1177,15 +1265,15 @@ private theorem lia_ceildiv_bn_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       (addr_slot_v facts sbaseBv ssBv v _ c.ss hsbBv hssBv hsb40 c.hssLe hv4096)
       (addr_slot_v facts dbaseBv ssBv v _ c.ss hdbBv hssBv hdb40 c.hssLe hv4096)
     have hmSl : (array64 asPtr aSl ⋆ array64 osPtr oSl ⋆ array64 tmp0 t0V ⋆
-        array64 tmp1 t1V ⋆ array64 dSlot dXs ⋆ Gf ⋆ R) mV := by
-      rw [hOut] at hmV; fperm hmV
+        array64 tmp1 t1V ⋆ array64 dSlot dXs ⋆ (Gf ⋆ R)) mV := by
+      rw [hOut] at hmV; exact p_vl_sl.1 hmV
     clear hmV
     apply wp_eSlotV; apply wp_eSlotV
     refine lia_ceildiv_bn_v_step hTrim hCopy hDivMod c
       (asP := asPtr) (osP := osPtr) (R := Gf ⋆ R) (v := v) (Jv := Jv.fst)
-      haSlL hoSlL ht0VL ht1VL hdL hdnBv hdnPos hdnLe hdMsb hdVal haSlWf (by fperm hmSl)
+      haSlL hoSlL ht0VL ht1VL hdL hdnBv hdnPos hdnLe hdMsb hdVal haSlWf hmSl
       (fun t0' t1' m' ht0' ht1' hm' => hFail fsV t0' t1' m' hfsVL ht0' ht1'
-        (by rw [hOut]; fperm hm'))
+        (by rw [hOut]; exact p_vl_sl.2 hm'))
       (fun oSl' t0' t1' mJ ho'L ht0' ht1' ho'Wf hdec' hmJ => ?_)
     let fs' := fsV.take oOff ++ oSl' ++ fsV.drop (oOff + c.ss)
     have hv1 : (v + 1#64).toNat = v.toNat + 1 :=
@@ -1194,7 +1282,7 @@ private theorem lia_ceildiv_bn_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_add_right _ _)
     refine hJv (v + 1#64, ()) mJ ⟨fs', t0', t1', hv1.symm ▸ hvLt,
       (list_splice_length fsV oSl' oOff c.ss hoOffBnd ho'L).trans hfsVL, ht0', ht1',
-      by dsimp only [fs']; rw [← hIn oSl' ho'L]; fperm hmJ, fun k hk => by
+      by dsimp only [fs']; rw [← hIn oSl' ho'L]; exact p_vl_sl.2 hmJ, fun k hk => by
         rw [list_splice_getD_lt fsV oSl' oOff c.ss k hoOffBnd (Nat.lt_trans hk hnfLtO)]
         exact hLtV k hk,
       fun u hu => ?_⟩ (Nat.sub_lt_sub_left hvLt (hv1.symm ▸ Nat.lt_succ_self _))
@@ -1218,6 +1306,27 @@ private theorem lia_ceildiv_bn_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro Jv hJv
     exact hJv (0#64, ()) m0 ⟨fs0, t0, t1, Nat.zero_le _, rfl, ht0L, ht1L, hm0,
       fun _ _ => rfl, fun _ hu => absurd hu (Nat.not_lt_zero _)⟩
+
+private noncomputable def eBnKind2 (facts tmp tmp1 dSlot tsBv ocPtr sbaseBv dbaseBv dnBv
+    cneg cq cr : BitVec 64) (exitExpr : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  eJnzNe0 cr <| eSlotD facts sbaseBv fun sdiv =>
+  eIdx sdiv 1#64 fun sdnA => Expr.load i64 (.var sdnA) fun sdn =>
+  eIdx sdiv 0#64 fun sd0A => Expr.load i64 (.var sd0A) fun sd0 =>
+  Expr.let_ (opCmp .ne (.var sd0) (.imm 0)) fun pSd0 => Expr.jnz (.var pSd0.fst) eDivRet0
+  (eJnz0 sdn <| eIdx sdiv 2#64 fun sd2 => eIdx dSlot 2#64 fun d2 =>
+   eTmp3 tmp tsBv fun tmp3 =>
+   Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
+     (.var sd2, .var sdn, .var d2, .var dnBv, .var tmp1, .var tmp3, ()) fun _ =>
+   eTmp3 tmp tsBv fun tmp3' =>
+   Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim" (.var tmp3', .var dnBv, ()) fun rRem =>
+   eJnzNe0 rRem.fst <|
+   Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim" (.var tmp1, .var sdn, ()) fun ndn =>
+   eJnz0 ndn.fst <| eStoreAt facts (.var dbaseBv) (.imm 2) <|
+   eSlotD facts dbaseBv fun odiv => eStoreAt odiv (.imm 0) (.imm 0) <|
+   eStoreAt odiv (.imm 1) (.var ndn.fst) <|
+   eIdx odiv 2#64 fun od2 => Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+     (.var od2, .var tmp1, .var ndn.fst, ()) fun _ =>
+   eIdx ocPtr 0#64 fun o0 => eWriteOcCq ocPtr tmp cq cneg o0 exitExpr)
 
 private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hTrim : Γ.Has "bn_trim" bnTrimSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -1263,24 +1372,8 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
         Int.ofNat dVal * decodeSbnAt fsE (c.nFacts * c.fstr + 1 + (2 + u) * c.ss)) →
       wp Γ Q X exitExpr mE) :
     wp Γ Q X
-      (eJnzNe0 cr <| eSlotD facts sbaseBv fun sdiv =>
-       eIdx sdiv 1#64 fun sdnA => Expr.load i64 (.var sdnA) fun sdn =>
-       eIdx sdiv 0#64 fun sd0A => Expr.load i64 (.var sd0A) fun sd0 =>
-       Expr.let_ (opCmp .ne (.var sd0) (.imm 0)) fun pSd0 => Expr.jnz (.var pSd0.fst) eDivRet0
-       (eJnz0 sdn <| eIdx sdiv 2#64 fun sd2 => eIdx dSlot 2#64 fun d2 =>
-        eTmp3 tmp tsBv fun tmp3 =>
-        Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-          (.var sd2, .var sdn, .var d2, .var dnBv, .var tmp1, .var tmp3, ()) fun _ =>
-        eTmp3 tmp tsBv fun tmp3' =>
-        Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim" (.var tmp3', .var dnBv, ()) fun rRem =>
-        eJnzNe0 rRem.fst <|
-        Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim" (.var tmp1, .var sdn, ()) fun ndn =>
-        eJnz0 ndn.fst <| eStoreAt facts (.var dbaseBv) (.imm 2) <|
-        eSlotD facts dbaseBv fun odiv => eStoreAt odiv (.imm 0) (.imm 0) <|
-        eStoreAt odiv (.imm 1) (.var ndn.fst) <|
-        eIdx odiv 2#64 fun od2 => Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-          (.var od2, .var tmp1, .var ndn.fst, ()) fun _ =>
-        eIdx ocPtr 0#64 fun o0 => eWriteOcCq ocPtr tmp cq cneg o0 exitExpr)) m0 := by
+      (eBnKind2 facts tmp tmp1 dSlot tsBv ocPtr sbaseBv dbaseBv dnBv cneg cq cr exitExpr) m0 := by
+  dsimp only [eBnKind2]
   let tmp3P := tmp + (3#64 * tsBv) * 8#64
   have hsBnd := mul_step_le (k := c.fstr) hsrcLt
   have hdBnd : c.nFacts * c.fstr + c.fstr ≤ fsV.length :=
@@ -1296,22 +1389,21 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
   obtain ⟨Gsd, hSdOut, _⟩ := bn_slice1_ex facts sdivPtr fsV sdOff c.ss
     (Nat.le_trans hsdOffLe hnfFsL) (addr_slot_d facts sbaseBv _ hsbBv hsb40)
   have hmSd : (array64 sdivPtr sdSl ⋆ array64 tmp t0 ⋆ array64 tmp1 t1 ⋆ array64 dSlot dXs ⋆
-      array64 tmp3P t3 ⋆ Gsd ⋆ R) m0 := by rw [hSdOut] at hm0; fperm hm0
+      array64 tmp3P t3 ⋆ Gsd ⋆ R) m0 := by rw [hSdOut] at hm0; exact p_k2_sd.1 hm0
   have fail0 : Q (0#64, ()) m0 := hFail fsV t0 t1 t3 m0 hfsVL ht0L ht1L ht3L hm0
   have hsd2 : 2 ≤ sdSl.length := hsdL.symm ▸ div_ss_ge2 c
   clear hm0
-  dsimp only [sdivPtr] at hmSd hSdOut
   refine wp_ne_imm_jnz (fun _ => fail0) (fun hcrZ => ?_)
   have hcr0 : cMag % dVal = 0 := hcrIff.mp hcrZ
-  apply wp_eSlotD
-  generalize facts + sbaseBv * 8#64 + 1#64 * 8#64 = sdP at hmSd hSdOut ⊢
-  have hmSd0 : (array64 sdP sdSl ⋆ (array64 tmp t0 ⋆ array64 tmp1 t1 ⋆ array64 dSlot dXs ⋆
-      array64 tmp3P t3 ⋆ Gsd ⋆ R)) m0 := by fperm hmSd
+  refine wp_eSlotD_v fun sdP hsdP => ?_
+  have hsdP' : sdP = sdivPtr := hsdP
+  rw [← hsdP'] at hmSd hSdOut
+  have hmSd0 := p_k2_sd0 hmSd
   refine wp_eIdx_ld 1 hmSd0 (Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) hsd2) ?_
   refine wp_eIdx_ld 0 hmSd0 (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) hsd2) ?_
   refine wp_ne_imm_jnz (fun _ => fail0) (fun hsdNeg0 => ?_)
   refine wp_eq_imm_jnz (fun _ => fail0) (fun hsd1Ne => ?_)
-  have hsdnPos : 0 < (sdSl.getD 1 0#64).toNat := bv64_toNat_pos_of_ne hsd1Ne
+  have hsdnPos : 0 < (sdSl.getD 1 0#64).toNat := bv64_pos_of_ne0 hsd1Ne
   rcases decodeSbnAt_eq_of_wf sdSl c.maxLimbs hsdWf with ⟨_, hsdnLe, _, _, _, hsdDec0⟩
   let sdnBv := sdSl.getD 1 0#64; let sdMag := limbsVal ((sdSl.drop 2).take sdnBv.toNat)
   have hsdnMl : sdnBv.toNat ≤ c.maxLimbs := hsdnLe
@@ -1326,21 +1418,19 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hsdL.symm ▸ c.hss.symm ▸ Nat.add_comm c.maxLimbs 2 ▸ Nat.add_le_add_left hsdnMl 2)
     (hdL.symm ▸ Nat.le_trans (Nat.add_comm c.maxLimbs 2 ▸ Nat.add_le_add_left hdnLe 2) c.hmlTstr)
     (ht1L.symm ▸ hsdnTstr) (ht3L.symm ▸ hdnTstr)
-    hdMsb (by fperm hmSd) fun t1' t3' m1 ht1' ht3' hqV hrV hm1 => ?_
+    hdMsb (p_k2_div.1 hmSd) fun t1' t3' m1 ht1' ht3' hqV hrV hm1 => ?_
   rw [hdVal] at hqV hrV
   have ht1'L : t1'.length = c.tstr := ht1'.trans ht1L
   have ht3'L : t3'.length = c.tstr := ht3'.trans ht3L
   have hRest1 : (array64 facts fsV ⋆ array64 tmp t0 ⋆ array64 tmp1 t1' ⋆ array64 dSlot dXs ⋆
-      array64 tmp3P t3' ⋆ R) m1 := by rw [hSdOut]; fperm hm1
+      array64 tmp3P t3' ⋆ R) m1 := by rw [hSdOut]; exact p_k2_div_out hm1
   clear hmSd hm1
-  apply bn_trim_wp hTrim (xs := t3') (R := array64 facts fsV ⋆ array64 tmp t0 ⋆ array64 tmp1 t1' ⋆
-      array64 dSlot dXs ⋆ R) (ht3'L.symm ▸ hdnTstr) (by fperm hRest1)
+  apply bn_trim_wp hTrim (xs := t3') (ht3'L.symm ▸ hdnTstr) (sep5_5 hRest1)
   refine wp_ne_imm_jnz (fun _ => hFail fsV t0 t1' t3' m1 hfsVL ht0L ht1'L ht3'L hRest1)
     (fun hsdRem0Bv => ?_)
   have hsdRem0 := mod_eq0_of_trim0 t3' dnBv.toNat sdMag dVal (Nat.le_trans hdnLe c.hml64)
     (ht3'L.symm ▸ hdnTstr) hrV hsdRem0Bv
-  apply bn_trim_wp hTrim (xs := t1') (R := array64 facts fsV ⋆ array64 tmp t0 ⋆ array64 dSlot dXs ⋆
-      array64 tmp3P t3' ⋆ R) (ht1'L.symm ▸ hsdnTstr) (by fperm hRest1)
+  apply bn_trim_wp hTrim (xs := t1') (ht1'L.symm ▸ hsdnTstr) (sep5_3 hRest1)
   let ndnN := trimLenLoop t1' sdnBv.toNat
   rcases bn_trim_div_props t1' sdnBv.toNat sdMag dVal (Nat.le_trans hsdnMl c.hml64)
     (ht1'L.symm ▸ hsdnTstr) hqV with ⟨hndnLe, hndnBv, hndnTrim, hndnTake⟩
@@ -1352,10 +1442,10 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
   obtain ⟨Ghdr, hHdrOut, hHdrIn⟩ := bn_slice1_ex facts pDst fsV (c.nFacts * c.fstr) (1 + c.ss)
     h1ssBnd (Common.addr_mul8 facts dbaseBv (c.nFacts * c.fstr) hdbBv)
   have hmHdr : (array64 pDst hdrSl ⋆ array64 tmp t0 ⋆ array64 tmp1 t1' ⋆ array64 dSlot dXs ⋆
-      array64 tmp3P t3' ⋆ Ghdr ⋆ R) m1 := by rw [hHdrOut] at hRest1; fperm hRest1
+      array64 tmp3P t3' ⋆ Ghdr ⋆ R) m1 := by rw [hHdrOut] at hRest1; exact p_k2_sd.1 hRest1
   clear hRest1
   refine wp_eq_imm_jnz (fun _ => hFail fsV t0 t1' t3' m1 hfsVL ht0L ht1'L ht3'L
-      (by rw [hHdrOut]; fperm hmHdr)) (fun hndnNe => ?_)
+      (by rw [hHdrOut]; exact p_k2_sd.2 hmHdr)) (fun hndnNe => ?_)
   have hndnPos : 0 < ndnN :=
     Nat.pos_of_ne_zero fun h0 => hndnNe (by dsimp only [ndnN] at h0; rw [h0]; rfl)
   have hqPos : 0 < sdMag / dVal := limbLenNat_pos_iff.mp (hndnTrim.symm ▸ hndnPos)
@@ -1364,7 +1454,7 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hhdr0 : 0 < hdrSl.length := Nat.lt_of_lt_of_le (d_true rfl : 0 < 3) hhdrGe3
   have hhdr1 : 1 < hdrSl.length := Nat.lt_of_lt_of_le (d_true rfl : 1 < 3) hhdrGe3
   have hhdr2 : 2 < hdrSl.length := Nat.lt_of_lt_of_le (d_true rfl : 2 < 3) hhdrGe3
-  refine div_wp_store_addr (by fperm hmHdr : (array64 pDst hdrSl ⋆ _) m1)
+  refine div_wp_store_addr (p_k2_sd0 hmHdr)
     (by change pDst = pDst + BitVec.ofNat 64 (8 * 0); simp) hhdr0 fun m2 hm2 => ?_
   apply wp_eSlotD
   refine div_wp_store_addr hm2 (by
@@ -1387,12 +1477,12 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [List.length_drop, hhdrL, c.hss, Nat.add_comm c.maxLimbs 2, ← Nat.add_assoc,
       Nat.add_sub_cancel_left]
   apply wp_call_of_spec; apply hCopy
-  dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
+  dsimp only [bnCopySpec, vals, Tup.map, Arg.val]
   refine ⟨hdrSl.drop 3, t1', array64 pDst [2#64, 0#64, BitVec.ofNat 64 ndnN] ⋆ array64 tmp t0 ⋆
       array64 dSlot dXs ⋆ array64 tmp3P t3' ⋆ Ghdr ⋆ R,
     hhdrDropL.symm ▸ hndnBv.symm ▸ hndnMl, hndnBv.symm ▸ hndnT1,
-    by rw [hsplit3] at hm4; dsimp only [lift2, Arg.val]; rw [h24]; clear hmHdr hm2 hm3; fperm hm4,
-    fun m5 hm5 => ?_⟩
+    by rw [hsplit3] at hm4; dsimp only [lift2, Arg.val]; rw [h24]; clear hmHdr hm2 hm3
+       exact p_k2_cp.1 hm4, fun m5 hm5 => ?_⟩
   clear hmHdr hm2 hm3 hm4; dsimp only [lift2, Arg.val] at hm5; rw [hndnBv, h24] at hm5
   let body' := t1'.take ndnN ++ (hdrSl.drop 3).drop ndnN
   let odiv' := 0#64 :: BitVec.ofNat 64 ndnN :: body'
@@ -1434,8 +1524,8 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     have h : (array64 facts fs1 ⋆ array64 tmp t0 ⋆ array64 tmp1 t1' ⋆ array64 dSlot dXs ⋆
         array64 tmp3P t3' ⋆ R) m5 := by
       dsimp only [fs1]; rw [← hHdrIn (2#64 :: odiv') hconsL, hsplit3 body']
-      fperm hm5
-    rw [hOcOut] at h; clear hm5; fperm h
+      exact p_k2_hdr_oc hm5
+    rw [hOcOut] at h; clear hm5; exact p_k2_oc.1 h
   clear hm5
   refine lia_ceildiv_bn_write_oc_cq hCopy rfl c.hml64 hcqLe
     (hocSlL.symm ▸ c.hss.symm ▸ Nat.add_comm c.maxLimbs 2 ▸ Nat.le_refl _)
@@ -1448,7 +1538,7 @@ private theorem lia_ceildiv_bn_kind2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     ⟨hEL, hELt, hEK, hEWf, hEDiv, hEOc, hEV⟩
   rw [hfs1DivDec] at hEDiv; rw [ho'Dec, ht0Val] at hEOc
   refine hDone fsE t0 t1' t3' m6 hEL ht0L ht1'L ht3'L
-    (by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L']; fperm hm6) hELt hEK hEWf
+    (by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L']; exact p_k2_oc.2 hm6) hELt hEK hEWf
     (by rw [hEDiv]; exact Int.ofNat_lt.mpr hqPos) ?_ ?_ hEV
   · rw [hsdVal, hEDiv]
     have hdm : dVal * (sdMag / dVal) = sdMag := by
@@ -1499,11 +1589,9 @@ private theorem lia_ceildiv_bn_const_div {Γ : Env} {Q : Post [i64]} {X : XPost}
              (eIdx cs 2#64 fun c2 => eIdx dSlot 2#64 fun d2 =>
               Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
                 (.var c2, .var cn, .var d2, .var dnBv, .var tmp, .var tmp1P, ()) fun _ =>
-              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-                (.var tmp, .var cn, ()) fun cq =>
-              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-                (.var tmp1P, .var dnBv, ()) fun cr =>
-              Expr.jump Jcn.fst (.var cq.fst, .var cr.fst, ()))
+              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim" (.var tmp, .var cn, ()) fun cq =>
+              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim" (.var tmp1P, .var dnBv, ())
+                fun cr => Expr.jump Jcn.fst (.var cq.fst, .var cr.fst, ()))
              (Expr.jump Jcn.fst (.imm 0, .imm 0, ()))) mV := by
   have hsBnd := mul_step_le (k := c.fstr) hsrcLt
   have hdBnd : c.nFacts * c.fstr + c.fstr ≤ fsV.length :=
@@ -1536,24 +1624,22 @@ private theorem lia_ceildiv_bn_const_div {Γ : Env} {Q : Post [i64]} {X : XPost}
   obtain ⟨Gcs, hCsOut, _⟩ := bn_slice1_ex facts csPtr fsV csOff c.ss (Nat.le_trans hcsOffLe hnfFsL)
     (addr_slot_c facts sbaseBv ssBv _ c.ss hsbBv hssBv hsb40 c.hssLe)
   have hmCs : (array64 csPtr csSl ⋆ array64 dSlot dXs ⋆ array64 tmp t0V ⋆ array64 tmp1P t1V ⋆
-      (Gcs ⋆ R)) mV := by rw [hCsOut] at hmV; fperm hmV
+      (Gcs ⋆ R)) mV := by rw [hCsOut] at hmV; exact p_cd_in.1 hmV
   have hcs2 : 2 ≤ csSl.length := hcsSlL.symm ▸ div_ss_ge2 c
   clear hmV
-  dsimp only [csPtr] at hmCs hCsOut; dsimp only [ocPtr] at hocPtr
-  apply wp_eSlotC; apply wp_eSlotC_tup
-  generalize facts + sbaseBv * 8#64 + 1#64 * 8#64 + ssBv * 8#64 = csP at hmCs hCsOut ⊢
-  generalize facts + dbaseBv * 8#64 + 1#64 * 8#64 + ssBv * 8#64 = ocP at hocPtr ⊢
-  have hmCs0 : (array64 csP csSl ⋆ (array64 dSlot dXs ⋆ array64 tmp t0V ⋆ array64 tmp1P t1V ⋆
-      Gcs ⋆ R)) mV := by fperm hmCs
+  refine wp_eSlotC_v fun csP hcsP => wp_eSlotC_tup_v fun ocP hocP => ?_
+  have hcsP' : csP = csPtr := hcsP; have hocP' : ocP = ocPtr := hocP
+  rw [← hcsP'] at hmCs hCsOut; rw [← hocP'] at hocPtr
+  have hmCs0 := p_cd_cs0 hmCs
   refine wp_eIdx_ld 0 hmCs0 (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) hcs2) ?_
   refine wp_eIdx_ld 1 hmCs0 (Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) hcs2) ?_
-  refine wp_join_tup _ _ (fun p mC => ∃ t0C t1C : List (BitVec 64), t0C.length = c.tstr ∧
+  refine gc_wp_join_tup _ _ (fun p mC => ∃ t0C t1C : List (BitVec 64), t0C.length = c.tstr ∧
     t1C.length = c.tstr ∧ p.1.toNat ≤ c.maxLimbs ∧ limbsVal (t0C.take p.1.toNat) = cMag / dVal ∧
     limbLenNat (cMag / dVal) = p.1.toNat ∧ (p.2.1 = 0#64 ↔ cMag % dVal = 0) ∧ (array64 csP csSl ⋆
       array64 dSlot dXs ⋆ array64 tmp t0C ⋆ array64 tmp1P t1C ⋆ Gcs ⋆ R) mC) ?_ ?_
   · rintro ⟨cq, cr, ⟨⟩⟩ mC ⟨t0C, t1C, ht0CL, ht1CL, hcqLe, ht0Val, hqTrim, hcrIff, hmC⟩
     have hmCRe : (array64 facts fsV ⋆ array64 tmp t0C ⋆ array64 tmp1P t1C ⋆
-        array64 dSlot dXs ⋆ R) mC := by rw [hCsOut]; fperm hmC
+        array64 dSlot dXs ⋆ R) mC := by rw [hCsOut]; exact p_cd_re hmC
     clear hmC hmCs
     exact hDone ocP cnegBv cq cr t0C t1C mC cMag hocPtr hcNeg01 hcsDec' ht0CL ht1CL hcqLe ht0Val
       hqTrim hcrIff hmCRe
@@ -1571,10 +1657,8 @@ private theorem lia_ceildiv_bn_const_div {Γ : Env} {Q : Post [i64]} {X : XPost}
       rw [hdVal] at hqV hrV
       have ht0'L : t0'.length = c.tstr := ht0'.trans ht0VL
       have ht1'L : t1'.length = c.tstr := ht1'.trans ht1VL
-      clear hmCs; apply bn_trim_wp hTrim (xs := t0') (R := array64 csP csSl ⋆ array64 dSlot dXs ⋆
-          array64 tmp1P t1' ⋆ Gcs ⋆ R) (ht0'L.symm ▸ hcnTstr) (by fperm hm1)
-      apply bn_trim_wp hTrim (xs := t1') (R := array64 csP csSl ⋆ array64 dSlot dXs ⋆
-          array64 tmp t0' ⋆ Gcs ⋆ R) (ht1'L.symm ▸ hdnTstr) (by fperm hm1)
+      clear hmCs; apply bn_trim_wp hTrim (xs := t0') (ht0'L.symm ▸ hcnTstr) (p_cd_t0 hm1)
+      apply bn_trim_wp hTrim (xs := t1') (ht1'L.symm ▸ hdnTstr) (p_cd_t1 hm1)
       rcases bn_trim_div_props t0' cnBv.toNat cMag dVal (Nat.le_trans hcnMl c.hml64)
         (ht0'L.symm ▸ hcnTstr) hqV with ⟨hcqLe, hcqBv, hqTrim, hqTake⟩
       have hcrIff : BitVec.ofNat 64 (trimLenLoop t1' dnBv.toNat) = 0#64 ↔ cMag % dVal = 0 :=
@@ -1585,14 +1669,45 @@ private theorem lia_ceildiv_bn_const_div {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hcqBv' : (BitVec.ofNat 64 (trimLenLoop t0' (csSl.getD 1 0#64).toNat)).toNat =
           trimLenLoop t0' cnBv.toNat := hcqBv
       exact hJcn (_, _, ()) m1 ⟨t0', t1', ht0'L, ht1'L,
-        by simp only [arg_val_var]; rw [hcqBv']; exact Nat.le_trans hcqLe hcnMl,
-        by simp only [arg_val_var]; rw [hcqBv']; exact hqTake,
-        by simp only [arg_val_var]; rw [hcqBv']; exact hqTrim, hcrIff, (by fperm hm1)⟩
+        by dsimp only [Arg.val]; rw [hcqBv']; exact Nat.le_trans hcqLe hcnMl,
+        by dsimp only [Arg.val]; rw [hcqBv']; exact hqTake,
+        by dsimp only [Arg.val]; rw [hcqBv']; exact hqTrim, hcrIff, p_cd_join.1 hm1⟩
     · have hcn0 : cnBv.toNat = 0 := Nat.eq_zero_of_le_zero hcnLe0
       have hcMag0 : cMag = 0 := by dsimp only [cMag]; rw [hcn0]; rfl
       exact hJcn (0#64, 0#64, ()) mV ⟨t0V, t1V, ht0VL, ht1VL, Nat.zero_le _,
         by rw [hcMag0, Nat.zero_div]; rfl, by rw [hcMag0, Nat.zero_div]; rfl,
-        by simp only [hcMag0, Nat.zero_mod], (by fperm hmCs)⟩
+        by simp only [hcMag0, Nat.zero_mod], p_cd_join.1 hmCs⟩
+
+private theorem ceildiv_bn_rule_holds (c : DivCfg) (fs0 fsE : List (BitVec 64))
+    (srcId dVal : Nat) (hdPos : 0 < dVal)
+    (hK : (fsE.getD (c.nFacts * c.fstr) 0#64).toNat = (fs0.getD (srcId * c.fstr) 0#64).toNat)
+    (hV : ∀ u, u < c.nVars → decodeSbnAt fs0 (srcId * c.fstr + 1 + (2 + u) * c.ss) =
+      Int.ofNat dVal * decodeSbnAt fsE (c.nFacts * c.fstr + 1 + (2 + u) * c.ss))
+    (hBody :
+      ((fs0.getD (srcId * c.fstr) 0#64).toNat = 0 ∧
+        decodeSbnAt fsE (c.nFacts * c.fstr + 1 + c.ss) =
+          ceilDivInt (decodeSbnAt fs0 (srcId * c.fstr + 1 + c.ss)) (Int.ofNat dVal)) ∨
+      ((fs0.getD (srcId * c.fstr) 0#64).toNat = 1 ∧
+        decodeSbnAt fs0 (srcId * c.fstr + 1 + c.ss) =
+          Int.ofNat dVal * decodeSbnAt fsE (c.nFacts * c.fstr + 1 + c.ss)) ∨
+      ((fs0.getD (srcId * c.fstr) 0#64).toNat = 2 ∧
+        decodeSbnAt fs0 (srcId * c.fstr + 1 + c.ss) =
+          Int.ofNat dVal * decodeSbnAt fsE (c.nFacts * c.fstr + 1 + c.ss) ∧
+        decodeSbnAt fs0 (srcId * c.fstr + 1) =
+          Int.ofNat dVal * decodeSbnAt fsE (c.nFacts * c.fstr + 1) ∧
+        0 < decodeSbnAt fsE (c.nFacts * c.fstr + 1))) :
+    ∀ ctx, (decodeBnFact fs0 c.nVars c.ss c.fstr srcId).holds ctx →
+      (decodeBnFact fsE c.nVars c.ss c.fstr c.nFacts).holds ctx := fun ctx hsrc =>
+  (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr c.cap
+    c.astr).ceildiv_rule_holds ctx fs0 fsE srcId c.nFacts (Int.ofNat dVal)
+    (Int.ofNat_lt.mpr hdPos) hsrc hK
+    (fun v hv => by
+      have hv' : v < c.nVars := hv
+      dsimp only [GrindScalarCoeff.bigNum, decodeBnFact]
+      rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
+        List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv']
+      exact hV v hv')
+    hBody
 
 private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hTrim : Γ.Has "bn_trim" bnTrimSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -1656,29 +1771,25 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
              eStoreAt facts (.var d1.fst) (.imm 0) <|
            Expr.let_ (opAdd (.var dbaseBv) (.imm 2)) fun d2 =>
              eStoreAt facts (.var d2.fst) (.imm 0) <|
-           Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-             Expr.jump Jend.fst ()) Blocks.nil)
-             fun Jinner =>
+           Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Jend.fst ())
+             Blocks.nil) fun Jinner =>
              Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
                eIdx ocP 0#64 fun o0 => eWriteOcCq ocP tmp cq cnegBv o0 (Expr.jump Jinner.fst ()))
                Blocks.nil) fun Jscf =>
-               Expr.let_ (opCmp .eq (.var cnegBv) (.imm 0)) fun pC0 =>
-               Expr.jnz (.var pC0.fst)
-                 (Expr.let_ (opCmp .ne (.var cr) (.imm 0)) fun pCr =>
-                  Expr.jnz (.var pCr.fst)
-                    (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_add_one"
-                      (.var tmp, .var cq, .var tmp1P, ()) fun q1 =>
-                     Expr.let_ (opCmp .ugt (.var q1.fst) (.var maxLimbsBv)) fun pOv =>
-                     Expr.jnz (.var pOv.fst) eDivRet0
-                       (eStoreAt ocP (.imm 0) (.imm 0) <| eStoreAt ocP (.imm 1) (.var q1.fst) <|
-                        eIdx ocP 2#64 fun o2 => Expr.call (as := [i64, i64, i64]) (bs :=
-                          []) "bn_copy"
-                          (.var o2, .var tmp1P, .var q1.fst, ()) fun _ => Expr.jump Jinner.fst ()))
-                    (Expr.jump Jscf.fst ()))
+               Expr.let_ (opCmp .eq (.var cnegBv) (.imm 0)) fun pC0 => Expr.jnz (.var pC0.fst)
+                 (Expr.let_ (opCmp .ne (.var cr) (.imm 0)) fun pCr => Expr.jnz (.var pCr.fst)
+                   (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_add_one"
+                     (.var tmp, .var cq, .var tmp1P, ()) fun q1 =>
+                    Expr.let_ (opCmp .ugt (.var q1.fst) (.var maxLimbsBv)) fun pOv =>
+                    Expr.jnz (.var pOv.fst) eDivRet0
+                      (eStoreAt ocP (.imm 0) (.imm 0) <| eStoreAt ocP (.imm 1) (.var q1.fst) <|
+                       eIdx ocP 2#64 fun o2 => Expr.call (as := [i64, i64, i64]) (bs := [])
+                         "bn_copy" (.var o2, .var tmp1P, .var q1.fst, ()) fun _ =>
+                         Expr.jump Jinner.fst ()))
+                   (Expr.jump Jscf.fst ()))
                  (Expr.jump Jscf.fst ()))
-          (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-            Expr.jump Jend.fst ()) Blocks.nil)
-            fun Jend1 =>
+          (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Jend.fst ())
+            Blocks.nil) fun Jend1 =>
             Expr.let_ (opCmp .eq (.var skind) (.imm 1)) fun pSk1 => Expr.jnz (.var pSk1.fst)
               (eJnzNe0 cr <| eStoreAt facts (.var dbaseBv) (.imm 1) <|
                Expr.let_ (opAdd (.var dbaseBv) (.imm 1)) fun d1 =>
@@ -1686,28 +1797,8 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                Expr.let_ (opAdd (.var dbaseBv) (.imm 2)) fun d2 =>
                  eStoreAt facts (.var d2.fst) (.imm 0) <|
                eIdx ocP 0#64 fun o0 => eWriteOcCq ocP tmp cq cnegBv o0 (Expr.jump Jend1.fst ()))
-              (eJnzNe0 cr <| eSlotD facts sbaseBv fun sdiv =>
-               eIdx sdiv 1#64 fun sdnA => Expr.load i64 (.var sdnA) fun sdn =>
-               eIdx sdiv 0#64 fun sd0A => Expr.load i64 (.var sd0A) fun sd0 =>
-               Expr.let_ (opCmp .ne (.var sd0) (.imm 0)) fun pSd0 =>
-                 Expr.jnz (.var pSd0.fst) eDivRet0
-               (eJnz0 sdn <| eIdx sdiv 2#64 fun sd2 => eIdx dSlot 2#64 fun d2 =>
-                eTmp3 tmp tsBv fun tmp3 =>
-                Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-                  (.var sd2, .var sdn, .var d2, .var dnBv, .var tmp1P, .var tmp3, ()) fun _ =>
-                eTmp3 tmp tsBv fun tmp3' =>
-                Expr.call (as := [i64, i64]) (bs :=
-                  [i64]) "bn_trim" (.var tmp3', .var dnBv, ()) fun rRem =>
-                eJnzNe0 rRem.fst <|
-                Expr.call (as := [i64, i64]) (bs :=
-                  [i64]) "bn_trim" (.var tmp1P, .var sdn, ()) fun ndn =>
-                eJnz0 ndn.fst <| eStoreAt facts (.var dbaseBv) (.imm 2) <|
-                eSlotD facts dbaseBv fun odiv => eStoreAt odiv (.imm 0) (.imm 0) <|
-                eStoreAt odiv (.imm 1) (.var ndn.fst) <|
-                eIdx odiv 2#64 fun od2 => Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-                  (.var od2, .var tmp1P, .var ndn.fst, ()) fun _ =>
-                eIdx ocP 0#64 fun o0 => eWriteOcCq ocP tmp cq cnegBv o0 (Expr.jump Jend1.fst
-                  ()))))) mC := by
+              (eBnKind2 facts tmp tmp1P dSlot tsBv ocP sbaseBv dbaseBv dnBv cnegBv cq cr
+                (Expr.jump Jend1.fst ())))) mC := by
   let tmp3P := tmp + (3#64 * tsBv) * 8#64
   have hdIntPos : (0 : Int) < Int.ofNat dVal := Int.ofNat_lt.mpr hdMagPos
   have hdbBnd : c.nFacts * c.fstr + c.fstr ≤ fs0.length :=
@@ -1730,8 +1821,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
       (decodeBnFact fsE c.nVars c.ss c.fstr c.nFacts).holds ctx
   refine wp_join_unit _ _ PostEnd ?_ ?_
   · rintro mE ⟨fsE, t0E, t1E, t3E, hfsEL, ht0EL, ht1EL, ht3EL, hmE, hELt, hEWf, hESnd⟩
-    refine div_wp_store_imm 1 (by fperm hmE : (array64 mPtr ms2 ⋆ _) mE) (hms2L.symm ▸ d_true rfl)
-      fun mF hmF => ?_
+    refine div_wp_store_imm 1 (p_6_1.1 hmE) (hms2L.symm ▸ d_true rfl) fun mF hmF => ?_
     change (array64 mPtr (ms2.set 1 (nfBv + 1#64)) ⋆ _) mF at hmF
     rw [hnfBv] at hmF
     rcases bn_meta_finish_set1 ms0 ms2 hms0L hms2L
@@ -1740,13 +1830,12 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
       ⟨hms3L', hSame, hSp, hNf, hOff3⟩
     rcases bnFact_pres_of_lt_dst c fs0 fsE hfsEL (div_le_of_add_le hdbBnd) hELt hfWfAll with
       ⟨hPresDec, hPresWf⟩
-    refine hOk _ fsE t0E t1E t3E mF hms3L' hfsEL ht0EL ht1EL ht3EL (by clear hmE; fperm hmF)
+    refine hOk _ fsE t0E t1E t3E mF hms3L' hfsEL ht0EL ht1EL ht3EL (p_6_1.2 hmF)
       hSame hSp hNf hOff3 hPresDec (fun i hi => by
         by_cases hlt : i < c.nFacts; · exact hPresWf i hlt
         · rw [Nat.le_antisymm (Nat.lt_succ_iff.mp hi) (Nat.le_of_not_lt hlt)]; exact hEWf) hESnd
   · intro Jend hJend; refine wp_eq_imm_jnz (fun hsk0 => ?_) (fun hskNe0 => ?_)
-    · refine wp_eStore3_hdr (by fperm hmCRe : (array64 facts fsV ⋆ _) mC) hdbBv hdb64 hdb2LtV
-        fun m5 hm5 => ?_
+    · refine wp_eStore3_hdr (p_6_2.1 hmCRe) hdbBv hdb64 hdb2LtV fun m5 hm5 => ?_
       let fs3 := ((fsV.set (c.nFacts * c.fstr) 0#64).set (c.nFacts * c.fstr + 1) 0#64).set
         (c.nFacts * c.fstr + 2) 0#64
       change (array64 facts fs3 ⋆ _) m5 at hm5
@@ -1758,7 +1847,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hocSlL : ocSl.length = c.ss := div_take_drop_len hocBnd3
       have hmOc : (array64 ocP ocSl ⋆ array64 tmp t0C ⋆ array64 tmp1P t1C ⋆ (array64 mPtr ms2 ⋆
           array64 dSlot dXs ⋆ array64 tmp3P t3 ⋆ Goc ⋆ R)) m5 := by
-        rw [hOcOut] at hm5; clear hmCRe; fperm hm5
+        rw [hOcOut] at hm5; exact p_d_oc.1 hm5
       clear hm5 hmCRe
       let P0 : Mem 64 → Prop := fun mE => ∃ ocSl' t1' : List (BitVec 64), ocSl'.length = c.ss ∧
         t1'.length = c.tstr ∧ sbnSlotWf ocSl' 0 c.maxLimbs ∧
@@ -1771,36 +1860,24 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
         rcases ceildiv_splice_gen c fs0 fs3 ocSl' 0#64 srcId dVal h3L (h3L.symm ▸ hdbBnd) h3Lt h3K
           h3Div h3V ho'L ho'Wf with ⟨hEL, hELt, hEK, hEWf, _, hEOc, hEV⟩
         refine hJend m6 ⟨fsE, t0C, t1', t3, hEL, ht0CL, ht1', ht3L,
-          by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L]; fperm hm6, hELt, hEWf,
-          fun ctx hsrc => (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr c.cap
-            c.astr).ceildiv_rule_holds ctx fs0 fsE srcId c.nFacts (Int.ofNat dVal) hdIntPos hsrc
-            (by rw [hskEq] at hsk0; unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                rw [hEK, hsk0]; rfl)
-            (fun v hv => by
-              have hv' : v < c.nVars := hv
-              unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-              fsimp [coeffRangeSimp, hv']
-              exact hEV v hv')
-            (Or.inl ⟨by rw [hskEq] at hsk0; unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                        rw [hsk0]; rfl,
-              by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                 rw [hEOc, ho'Dec, hcsDec']⟩)⟩
+          by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L]; exact p_d_oc_re hm6, hELt, hEWf,
+          ceildiv_bn_rule_holds c fs0 fsE srcId dVal hdMagPos
+            (by rw [hskEq] at hsk0; rw [hEK, hsk0]; rfl) hEV
+            (Or.inl ⟨by rw [hskEq] at hsk0; rw [hsk0]; rfl, by rw [hEOc, ho'Dec, hcsDec']⟩)⟩
       · intro Jinner hJinner
         refine wp_join_unit _ _ (fun mS => mS = m5 ∧ (cnegBv = 1#64 ∨ cMag % dVal = 0)) ?_ ?_
         · rintro mS ⟨rfl, hElse⟩
           refine lia_ceildiv_bn_write_oc_cq hCopy (ocSl := ocSl) (t0 := t0C)
-            (R := array64 tmp1P t1C ⋆ array64 mPtr ms2 ⋆ array64 dSlot dXs ⋆
-              array64 tmp3P t3 ⋆ Goc ⋆ R)
             rfl c.hml64 hcqLe (hocSlL.symm ▸ c.hss.symm ▸ Nat.add_comm c.maxLimbs 2 ▸ Nat.le_refl _)
             (ht0CL.symm ▸ Nat.le_trans hcqLe (div_ml_le_tstr c))
-            hcNeg01 (by rw [ht0Val]; exact hqTrim) (by fperm hmOc)
+            hcNeg01 (by rw [ht0Val]; exact hqTrim) (p_d_oc0.1 hmOc)
             fun ocSl' m6 ho'L hw hd hm6 => ?_
           rw [ht0Val] at hd
           exact hJinner m6 ⟨ocSl', t1C, ho'L.trans hocSlL, ht1CL, hw,
             (by rw [hd]
                 exact sbn_ceil_div_int_else cnegBv cMag dVal cq.toNat
                   hdMagPos hcNeg01 hqTrim hElse),
-            (by fperm hm6)⟩
+            p_d_oc0_out hm6⟩
         · intro Jscf hJscf
           refine wp_eq_imm_jnz (fun hc0 => ?_)
             (fun hcNe => hJscf m5 ⟨rfl, Or.inl (bv64_eq1 hcNeg01 hcNe)⟩)
@@ -1813,11 +1890,11 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
             Nat.le_trans hcq1
               (Nat.le_trans (Nat.add_le_add_left (d_true rfl : 1 ≤ 2) c.maxLimbs) c.hmlTstr)
           apply wp_call_of_spec; apply hAddOne
-          dsimp only [bnAddOneSpec, vals, Tup.map]; simp only [arg_val_var]
+          dsimp only [bnAddOneSpec, vals, Tup.map, Arg.val]
           refine ⟨t0C, t1C, array64 ocP ocSl ⋆ array64 mPtr ms2 ⋆ array64 dSlot dXs ⋆
               array64 tmp3P t3 ⋆ Goc ⋆ R, ht0CL.symm ▸ hcqTstr, ht1CL.symm ▸ hcq1Tstr,
             Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.le_trans hcqLe c.hml64) 1) (d_true rfl),
-            (by fperm hmOc), ?_⟩
+            p_d_add1.1 hmOc, ?_⟩
           intro t1' m6 ht1' htnLe hsumVal hm6
           let tn := limbLenNat (limbsVal (t0C.take cq.toNat) + 1)
           have ht1'L : t1'.length = c.tstr := ht1'.trans ht1CL
@@ -1826,12 +1903,12 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt
               (Nat.lt_of_le_of_lt (ht1'L ▸ htnLeT1) (Nat.lt_of_le_of_lt c.htstrLe (d_true rfl)))]
           clear hmOc
-          unfold opCmp
-          fguard_ok (hFail fs3 t0C t1' t3 m6 h3L ht0CL ht1'L ht3L
-              (by rw [hOcOut]; fperm hm6)) => htnLeBv
-          have htnMl : tn ≤ c.maxLimbs := by rwa [htnBv, hmlBv] at htnLeBv
+          refine wp_jnz_ugt (fun _ => hFail fs3 t0C t1' t3 m6 h3L ht0CL ht1'L ht3L
+              (by rw [hOcOut]; exact p_d_add1_fail hm6)) fun htnLeBv => ?_
+          have htnMl : tn ≤ c.maxLimbs := by
+            dsimp only [Arg.val] at htnLeBv; rwa [htnBv, hmlBv] at htnLeBv
           have hoc2 : 2 ≤ ocSl.length := hocSlL.symm ▸ div_ss_ge2 c
-          refine wp_eStore_imm 0 (by fperm hm6 : (array64 ocP ocSl ⋆ _) m6)
+          refine wp_eStore_imm 0 (p_d_add1_oc hm6)
             (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) hoc2) fun m7 hm7 => ?_
           refine wp_eStore_imm 1 hm7
             ((List.length_set ..).symm ▸ Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) hoc2)
@@ -1840,11 +1917,9 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
           rw [list_set01_eq ocSl 0#64 (BitVec.ofNat 64 tn) hoc2] at hm8; clear hm7 hm6
           have hocDropL : (ocSl.drop 2).length = c.maxLimbs := by
             rw [List.length_drop, hocSlL, c.hss, Nat.add_sub_cancel]
-          refine bn_copy_into_slot_wp (ng := 0#64) (body := ocSl.drop 2) (srcXs := t1')
-            (R := array64 tmp t0C ⋆ array64 mPtr ms2 ⋆ array64 dSlot dXs ⋆
-              array64 tmp3P t3 ⋆ Goc ⋆ R)
-            hCopy (hocDropL.symm ▸ htnBv.symm ▸ htnMl) (htnBv.symm ▸ htnLeT1)
-            (by fperm hm8) fun m9 hm9 => ?_
+          refine bn_copy_into_slot_wp (ng := 0#64) (body := ocSl.drop 2) (srcXs := t1') hCopy
+            (hocDropL.symm ▸ htnBv.symm ▸ htnMl) (htnBv.symm ▸ htnLeT1)
+            (p_d_add1_cp hm8) fun m9 hm9 => ?_
           rw [htnBv] at hm9
           rcases sbnSlotWf_of_trimmed_copy 0#64 t1' (ocSl.drop 2) c.maxLimbs tn c.hml64
             htnMl htnLeT1
@@ -1854,7 +1929,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
             div_len_cons2_app htnLeT1
               (c.hss.symm ▸ Nat.add_comm c.maxLimbs 2 ▸ Nat.add_le_add_left htnMl 2)
               (hocDropL.trans (by rw [c.hss, Nat.add_sub_cancel])),
-            ht1'L, ho'Wf, ?_, (by fperm hm9)⟩
+            ht1'L, ho'Wf, ?_, p_d_add1_out hm9⟩
           rw [ho'Dec, hsumVal, hc0]; simp only [↓reduceIte]
           change Int.ofNat (limbsVal (t0C.take cq.toNat) + 1) = _
           rw [ht0Val]; exact sbn_ceil_div_int_add1 cMag dVal hdMagPos hremNe
@@ -1862,8 +1937,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
       intro Jend1 hJend1; refine wp_eq_imm_jnz (fun hsk1 => ?_) (fun hskNe1 => ?_)
       · refine wp_ne_imm_jnz (fun _ => hFail fsV t0C t1C t3 mC hfsVL ht0CL ht1CL ht3L hmCRe)
           (fun hcr0 => ?_)
-        refine wp_eStore3_hdr (by fperm hmCRe : (array64 facts fsV ⋆ _) mC) hdbBv hdb64 hdb2LtV
-          fun m5 hm5 => ?_
+        refine wp_eStore3_hdr (p_6_2.1 hmCRe) hdbBv hdb64 hdb2LtV fun m5 hm5 => ?_
         let fs3 := ((fsV.set (c.nFacts * c.fstr) 1#64).set (c.nFacts * c.fstr + 1) 0#64).set
           (c.nFacts * c.fstr + 2) 0#64
         change (array64 facts fs3 ⋆ _) m5 at hm5
@@ -1875,7 +1949,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hocSlL : ocSl.length = c.ss := div_take_drop_len hocBnd3
         have hmOc : (array64 ocP ocSl ⋆ array64 tmp t0C ⋆ (array64 mPtr ms2 ⋆
             array64 tmp1P t1C ⋆ array64 dSlot dXs ⋆ array64 tmp3P t3 ⋆ Goc ⋆ R)) m5 := by
-          rw [hOcOut] at hm5; clear hmCRe; fperm hm5
+          rw [hOcOut] at hm5; exact p_d_k1.1 hm5
         clear hm5 hmCRe
         refine lia_ceildiv_bn_write_oc_cq hCopy rfl c.hml64 hcqLe
           (hocSlL.symm ▸ c.hss.symm ▸ Nat.add_comm c.maxLimbs 2 ▸ Nat.le_refl _)
@@ -1887,37 +1961,19 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
           h3Div h3V ho'L' ho'Wf with ⟨hEL, hELt, hEK, hEWf, _, hEOc, hEV⟩
         rw [ho'Dec, ht0Val] at hEOc
         refine hJend1 m6 ⟨fsE, t0C, t1C, t3, hEL, ht0CL, ht1CL, ht3L,
-          by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L']; fperm hm6, hELt, hEWf,
-          fun ctx hsrc => (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr c.cap
-            c.astr).ceildiv_rule_holds ctx fs0 fsE srcId c.nFacts (Int.ofNat dVal) hdIntPos hsrc
-            (by rw [hskEq] at hsk1; unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                rw [hEK, hsk1]; rfl)
-            (fun v hv => by
-              have hv' : v < c.nVars := hv
-              unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-              fsimp [coeffRangeSimp, hv']
-              exact hEV v hv')
-            (Or.inr (Or.inl ⟨by rw [hskEq] at hsk1; unfold GrindScalarCoeff.bigNum decodeBnFact
-                                dsimp only; rw [hsk1]; rfl,
-              by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hcsDec', hEOc]
+          by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L']; exact p_d_k1_out hm6, hELt, hEWf,
+          ceildiv_bn_rule_holds c fs0 fsE srcId dVal hdMagPos
+            (by rw [hskEq] at hsk1; rw [hEK, hsk1]; rfl) hEV
+            (Or.inr (Or.inl ⟨by rw [hskEq] at hsk1; rw [hsk1]; rfl,
+              by rw [hcsDec', hEOc]
                  exact sbn_exact_div_trimmed cnegBv cMag dVal cq.toNat hcNeg01 hqTrim
                    (hcrIff.mp hcr0)⟩))⟩
       · have hsk2 : (fs0.getD (srcId * c.fstr) 0#64).toNat = 2 := by
           rw [← hskEq]
           have hne0 : skind.toNat ≠ 0 := fun h => hskNe0 (BitVec.eq_of_toNat_eq h)
           have hne1 : skind.toNat ≠ 1 := fun h => hskNe1 (BitVec.eq_of_toNat_eq h)
-          cases hsk : skind.toNat with
-          | zero => exact absurd hsk hne0
-          | succ m =>
-            cases m with
-            | zero => exact absurd hsk hne1
-            | succ k =>
-              cases k with
-              | zero => rfl
-              | succ j =>
-                rw [hsk] at hskLe
-                exact absurd hskLe (Nat.not_le_of_gt
-                  (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ j))))
+          exact Nat.le_antisymm hskLe
+            (Nat.succ_le_of_lt (Nat.lt_of_le_of_ne (Nat.pos_of_ne_zero hne0) (Ne.symm hne1)))
         refine lia_ceildiv_bn_kind2 hTrim hCopy hDivMod c
           (facts := facts) (tmp := tmp) (tmp1 := tmp1P) (dSlot := dSlot) (tsBv := tsBv)
           (ocPtr := ocP) (sbaseBv := sbaseBv) (dbaseBv := dbaseBv) (dnBv := dnBv)
@@ -1925,215 +1981,14 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
           (t0 := t0C) (t1 := t1C) (dXs := dXs) (t3 := t3)
           (R := array64 mPtr ms2 ⋆ R) hsbBv hdbBv hocPtr hsrcLt hnfLt hfs0L
           hfsVL ht0CL ht1CL hdL ht3L hdnPos hdnLe hdMsb hdVal hcqLe hcNeg01 ht0Val
-          hqTrim hcrIff hLtV (hfWfAll srcId hsrcLt) hDoneV (by fperm hmCRe)
+          hqTrim hcrIff hLtV (hfWfAll srcId hsrcLt) hDoneV (p_d_k2.1 hmCRe)
           (fun fs' t0' t1' t3' m' hfl h0 h1 h3 hm' => hFail fs' t0' t1' t3' m' hfl h0
-            h1 h3 ((by fperm hm')))
+            h1 h3 (p_d_k2.2 hm'))
           fun fsE t0E t1E t3E mE hEL ht0E ht1E ht3E hmE hELt hEK hEWf hDivPos hDivEq hConstEq hEV =>
-            hJend1 mE ⟨fsE, t0E, t1E, t3E, hEL, ht0E, ht1E, ht3E, (by fperm hmE),
-              hELt, hEWf,
-              fun ctx hsrc => (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr
-                c.cap c.astr).ceildiv_rule_holds ctx fs0 fsE srcId c.nFacts (Int.ofNat dVal)
-                hdIntPos hsrc
-                (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hEK, hsk2]; rfl)
-                (fun v hv => by
-                  have hv' : v < c.nVars := hv
-                  unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                  fsimp [coeffRangeSimp, hv']
-                  exact hEV v hv')
-                (Or.inr (Or.inr ⟨by unfold GrindScalarCoeff.bigNum decodeBnFact; exact hsk2,
-                  by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-                     rw [hcsDec']; exact hConstEq,
-                  by unfold GrindScalarCoeff.bigNum decodeBnFact; exact hDivEq,
-                  by unfold GrindScalarCoeff.bigNum decodeBnFact; exact hDivPos⟩))⟩
-
-private theorem lia_ceildiv_bn_after_kind {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hTrim : Γ.Has "bn_trim" bnTrimSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec)
-    (hAddOne : Γ.Has "bn_add_one" bnAddOneSpec) (hDivMod : Γ.Has "bn_divmod" bnDivModSpec)
-    (c : DivCfg)
-    {mPtr facts tmp tmp1P dSlot tsBv nVarsBv nfBv maxLimbsBv ssBv sbaseBv dbaseBv dnBv skind :
-      BitVec 64}
-    {ms0 ms2 fs0 t0 t1 dXs t3 : List (BitVec 64)} {R : Mem 64 → Prop} {m2 : Mem 64}
-    {srcId dVal : Nat}
-    (hnvBv : nVarsBv.toNat = c.nVars) (hnfBv : nfBv = ms0.getD 1 0#64)
-    (hnfEq : (ms0.getD 1 0#64).toNat = c.nFacts) (hmlBv : maxLimbsBv.toNat = c.maxLimbs)
-    (hssBv : ssBv.toNat = c.ss) (hsbBv : sbaseBv.toNat = srcId * c.fstr)
-    (hdbBv : dbaseBv.toNat = c.nFacts * c.fstr)
-    (hskEq : skind = fs0.getD (srcId * c.fstr) 0#64) (hskLe : skind.toNat ≤ 2)
-    (hsrcLt : srcId < c.nFacts) (hnfLt : c.nFacts < c.maxFacts)
-    (hms0L : ms0.length = 16) (hms2L : ms2.length = 16)
-    (hms2Pres : ∀ k, k < 16 → k ≠ 10 → ms2.getD k 0#64 = ms0.getD k 0#64)
-    (hfs0L : fs0.length = c.maxFacts * c.fstr)
-    (ht0L : t0.length = c.tstr) (ht1L : t1.length = c.tstr)
-    (hdL : dXs.length = c.tstr) (ht3L : t3.length = c.tstr)
-    (hdnBv : dnBv = dXs.getD 1 0#64) (hdnPos : 0 < dnBv.toNat) (hdnLe : dnBv.toNat ≤ c.maxLimbs)
-    (hdMsb : (dXs.drop 2)[dnBv.toNat - 1]! ≠ 0#64)
-    (hdVal : limbsVal ((dXs.drop 2).take dnBv.toNat) = dVal) (hdMagPos : 0 < dVal)
-    (hfWfAll : ∀ i, i < c.nFacts → bnFactSlotsWf fs0 c.nVars c.maxLimbs c.ss c.fstr i)
-    (hm2 : (array64 mPtr ms2 ⋆ array64 facts fs0 ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
-      array64 dSlot dXs ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ R) m2)
-    (hFail : ∀ (fs' t0' t1' t3' : List (BitVec 64)) (m' : Mem 64),
-      fs'.length = fs0.length → t0'.length = c.tstr → t1'.length = c.tstr → t3'.length = c.tstr →
-      (array64 mPtr ms2 ⋆ array64 facts fs' ⋆ array64 tmp t0' ⋆ array64 tmp1P t1' ⋆
-        array64 dSlot dXs ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3' ⋆ R) m' → Q (0#64, ()) m')
-    (hOk : ∀ (ms3 fsE t0E t1E t3E : List (BitVec 64)) (mF : Mem 64),
-      ms3.length = 16 → fsE.length = fs0.length →
-      t0E.length = c.tstr → t1E.length = c.tstr → t3E.length = c.tstr →
-      (array64 mPtr ms3 ⋆ array64 facts fsE ⋆ array64 tmp t0E ⋆ array64 tmp1P t1E ⋆
-        array64 dSlot dXs ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3E ⋆ R) mF →
-      BnMetaSameCfg ms0 ms3 → ms3.getD 3 0#64 = ms0.getD 3 0#64 →
-      (ms3.getD 1 0#64).toNat = (ms0.getD 1 0#64).toNat + 1 →
-      ms3.getD 10 0#64 = ms2.getD 10 0#64 →
-      (∀ i, i < c.nFacts → decodeBnFact fsE c.nVars c.ss c.fstr i =
-        decodeBnFact fs0 c.nVars c.ss c.fstr i) →
-      (∀ i, i < c.nFacts + 1 → bnFactSlotsWf fsE c.nVars c.maxLimbs c.ss c.fstr i) →
-      (∀ ctx, (decodeBnFact fs0 c.nVars c.ss c.fstr srcId).holds ctx →
-        (decodeBnFact fsE c.nVars c.ss c.fstr c.nFacts).holds ctx) → Q (1#64, ()) mF) :
-    wp Γ Q X
-      (Expr.group (sig := [[i64]]) (fun Jv => Blocks.cons (fun pv =>
-        Expr.let_ (opCmp .ult (.var pv.fst) (.var nVarsBv)) fun pLt => Expr.jnz (.var pLt.fst)
-          (eSlotV facts sbaseBv ssBv pv.fst fun asPtr =>
-          eSlotV facts dbaseBv ssBv pv.fst fun osPtr =>
-          eIdx asPtr 1#64 fun anA => Expr.load i64 (.var anA) fun an =>
-          Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-            Expr.let_ (opAdd (.var pv.fst) (.imm 1)) fun pv1 => Expr.jump Jv.fst (.var pv1.fst, ()))
-            Blocks.nil) fun Jif =>
-            Expr.let_ (opCmp .eq (.var an) (.imm 0)) fun pAn0 => Expr.jnz (.var pAn0.fst)
-              (eStoreAt osPtr (.imm 0) (.imm 0) <| eStoreAt osPtr (.imm 1) (.imm 0) <|
-                Expr.jump Jif.fst ())
-              (eIdx asPtr 2#64 fun a2 => eIdx dSlot 2#64 fun d2 =>
-              Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-                (.var a2, .var an, .var d2, .var dnBv, .var tmp, .var tmp1P, ()) fun _ =>
-              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-                (.var tmp1P, .var dnBv, ()) fun rRem => eJnzNe0 rRem.fst <|
-              Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
-                (.var tmp, .var an, ()) fun qn => eIdx osPtr 0#64 fun o0 =>
-              Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pNg =>
-                Expr.store (t := i64) (.var pNg.fst) (.var o0) <|
-                eStoreAt osPtr (.imm 1) (.var qn.fst) <| eIdx osPtr 2#64 fun o2 =>
-                Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-                  (.var o2, .var tmp, .var qn.fst, ()) fun _ => Expr.jump Jif.fst ()) Blocks.nil)
-                fun Jng => Expr.let_ (opCmp .eq (.var qn.fst) (.imm 0)) fun pQn0 =>
-                Expr.jnz (.var pQn0.fst) (Expr.jump Jng.fst (.imm 0, ()))
-                  (eIdx asPtr 0#64 fun a0 => Expr.load i64 (.var a0) fun aNeg =>
-                   Expr.jump Jng.fst (.var aNeg, ()))))
-          (eSlotC facts sbaseBv ssBv fun cs =>
-           eSlotD facts dbaseBv fun p4 =>
-           Expr.let_ (opMul (.var ssBv) (.imm 8)) fun p5 =>
-           Expr.let_ (opAdd (.var p4) (.var p5.fst)) fun oc =>
-           eIdx cs 0#64 fun c0A => Expr.load i64 (.var c0A) fun cneg =>
-           eIdx cs 1#64 fun c1A => Expr.load i64 (.var c1A) fun cn =>
-           Expr.group (sig := [[i64, i64]]) (fun _ => Blocks.cons (fun pCqCr =>
-             Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-               eIdx mPtr 1#64 fun m1 => Expr.let_ (opAdd (.var nfBv) (.imm 1)) fun nf1 =>
-               Expr.store (t := i64) (.var nf1.fst) (.var m1) (Expr.ret (.imm (t := i64) 1, ())))
-               Blocks.nil) fun Jend =>
-               Expr.let_ (opCmp .eq (.var skind) (.imm 0)) fun pSk0 => Expr.jnz (.var pSk0.fst)
-                 (eStoreAt facts (.var dbaseBv) (.imm 0) <|
-                  Expr.let_ (opAdd (.var dbaseBv) (.imm 1)) fun d1 =>
-                    eStoreAt facts (.var d1.fst) (.imm 0) <|
-                  Expr.let_ (opAdd (.var dbaseBv) (.imm 2)) fun d2 =>
-                    eStoreAt facts (.var d2.fst) (.imm 0) <|
-                  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                    Expr.jump Jend.fst ()) Blocks.nil)
-                    fun Jinner =>
-                    Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                      eIdx oc.fst 0#64 fun o0 => eWriteOcCq oc.fst tmp pCqCr.fst cneg o0
-                        (Expr.jump Jinner.fst ()))
-                      Blocks.nil) fun Jscf =>
-                      Expr.let_ (opCmp .eq (.var cneg) (.imm 0)) fun pC0 =>
-                      Expr.jnz (.var pC0.fst)
-                        (Expr.let_ (opCmp .ne (.var pCqCr.snd.fst) (.imm 0)) fun pCr =>
-                         Expr.jnz (.var pCr.fst)
-                           (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_add_one"
-                             (.var tmp, .var pCqCr.fst, .var tmp1P, ()) fun q1 =>
-                            Expr.let_ (opCmp .ugt (.var q1.fst) (.var maxLimbsBv)) fun pOv =>
-                            Expr.jnz (.var pOv.fst) eDivRet0
-                              (eStoreAt oc.fst (.imm 0) (.imm 0) <|
-                                eStoreAt oc.fst (.imm 1) (.var q1.fst) <|
-                               eIdx oc.fst 2#64 fun o2 => Expr.call (as := [i64, i64, i64]) (bs :=
-                                 []) "bn_copy"
-                                 (.var o2, .var tmp1P, .var q1.fst, ()) fun _ =>
-                                   Expr.jump Jinner.fst ()))
-                           (Expr.jump Jscf.fst ()))
-                        (Expr.jump Jscf.fst ()))
-                 (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                   Expr.jump Jend.fst ()) Blocks.nil)
-                   fun Jend1 =>
-                   Expr.let_ (opCmp .eq (.var skind) (.imm 1)) fun pSk1 => Expr.jnz (.var pSk1.fst)
-                     (eJnzNe0 pCqCr.snd.fst <| eStoreAt facts (.var dbaseBv) (.imm 1) <|
-                      Expr.let_ (opAdd (.var dbaseBv) (.imm 1)) fun d1 =>
-                        eStoreAt facts (.var d1.fst) (.imm 0) <|
-                      Expr.let_ (opAdd (.var dbaseBv) (.imm 2)) fun d2 =>
-                        eStoreAt facts (.var d2.fst) (.imm 0) <|
-                      eIdx oc.fst 0#64 fun o0 => eWriteOcCq oc.fst tmp pCqCr.fst cneg o0
-                        (Expr.jump Jend1.fst ()))
-                     (eJnzNe0 pCqCr.snd.fst <| eSlotD facts sbaseBv fun sdiv =>
-                      eIdx sdiv 1#64 fun sdnA => Expr.load i64 (.var sdnA) fun sdn =>
-                      eIdx sdiv 0#64 fun sd0A => Expr.load i64 (.var sd0A) fun sd0 =>
-                      Expr.let_ (opCmp .ne (.var sd0) (.imm 0)) fun pSd0 =>
-                        Expr.jnz (.var pSd0.fst) eDivRet0
-                      (eJnz0 sdn <| eIdx sdiv 2#64 fun sd2 => eIdx dSlot 2#64 fun d2 =>
-                       eTmp3 tmp tsBv fun tmp3 =>
-                       Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-                         (.var sd2, .var sdn, .var d2, .var dnBv, .var tmp1P, .var tmp3,
-                           ()) fun _ =>
-                       eTmp3 tmp tsBv fun tmp3' =>
-                       Expr.call (as := [i64, i64]) (bs :=
-                         [i64]) "bn_trim" (.var tmp3', .var dnBv, ()) fun rRem =>
-                       eJnzNe0 rRem.fst <|
-                       Expr.call (as := [i64, i64]) (bs :=
-                         [i64]) "bn_trim" (.var tmp1P, .var sdn, ()) fun ndn =>
-                       eJnz0 ndn.fst <| eStoreAt facts (.var dbaseBv) (.imm 2) <|
-                       eSlotD facts dbaseBv fun odiv => eStoreAt odiv (.imm 0) (.imm 0) <|
-                       eStoreAt odiv (.imm 1) (.var ndn.fst) <|
-                       eIdx odiv 2#64 fun od2 => Expr.call (as := [i64, i64, i64]) (bs :=
-                         []) "bn_copy"
-                         (.var od2, .var tmp1P, .var ndn.fst, ()) fun _ =>
-                       eIdx oc.fst 0#64 fun o0 => eWriteOcCq oc.fst tmp pCqCr.fst cneg o0
-                         (Expr.jump Jend1.fst ())))))
-             Blocks.nil) fun Jcn =>
-             Expr.let_ (opCmp .ugt (.var cn) (.imm 0)) fun pGt => Expr.jnz (.var pGt.fst)
-               (eIdx cs 2#64 fun c2 => eIdx dSlot 2#64 fun d2 =>
-                Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
-                  (.var c2, .var cn, .var d2, .var dnBv, .var tmp, .var tmp1P, ()) fun _ =>
-                Expr.call (as := [i64, i64]) (bs :=
-                  [i64]) "bn_trim" (.var tmp, .var cn, ()) fun cq =>
-                Expr.call (as := [i64, i64]) (bs :=
-                  [i64]) "bn_trim" (.var tmp1P, .var dnBv, ()) fun cr =>
-                Expr.jump Jcn.fst (.var cq.fst, .var cr.fst, ()))
-               (Expr.jump Jcn.fst (.imm 0, .imm 0, ())))) Blocks.nil)
-        fun Jv => Expr.jump Jv.fst (.imm 0, ())) m2 := by
-  refine lia_ceildiv_bn_v_loop hTrim hCopy hDivMod c
-    (facts := facts) (tmp0 := tmp) (tmp1 := tmp1P) (dSlot := dSlot)
-    (nVarsBv := nVarsBv) (ssBv := ssBv) (sbaseBv := sbaseBv) (dbaseBv := dbaseBv)
-    (t0 := t0) (t1 := t1) (dXs := dXs) (dnBv := dnBv) (dVal := dVal)
-    (R := array64 mPtr ms2 ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ R)
-    hnvBv hssBv hsbBv hdbBv hsrcLt hnfLt hfs0L ht0L ht1L hdL hdnBv hdnPos hdnLe hdMsb hdVal
-    (hfWfAll srcId hsrcLt) (by fperm hm2)
-    (fun fs' t0' t1' m' hfl h0 h1 hm' =>
-      hFail fs' t0' t1' t3 m' hfl h0 h1 ht3L ((by fperm hm'))) ?_
-  intro fsV t0V t1V mV hfsVL ht0VL ht1VL hmV hLtV hDoneV
-  clear hm2
-  refine lia_ceildiv_bn_const_div hTrim hDivMod c
-    (facts := facts) (tmp := tmp) (tmp1P := tmp1P) (dSlot := dSlot)
-    (ssBv := ssBv) (sbaseBv := sbaseBv) (dbaseBv := dbaseBv) (dnBv := dnBv)
-    (fs0 := fs0) (fsV := fsV) (t0V := t0V) (t1V := t1V) (dXs := dXs)
-    (R := array64 mPtr ms2 ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ R)
-    hssBv hsbBv hdbBv hsrcLt hnfLt hfs0L hfsVL ht0VL ht1VL hdL hdnPos hdnLe hdMsb hdVal
-    hLtV (hfWfAll srcId hsrcLt) hmV ?_
-  intro ocP cnegBv cq cr t0C t1C mC cMag hocPtr hcNeg01 hcsDec' ht0CL ht1CL hcqLe ht0Val
-    hqTrim hcrIff hmCRe
-  clear hmV
-  refine lia_ceildiv_bn_dispatch hTrim hCopy hAddOne hDivMod c
-    (mPtr := mPtr) (facts := facts) (tmp := tmp) (tmp1P := tmp1P) (dSlot := dSlot)
-    (tsBv := tsBv) (ocP := ocP) (nfBv := nfBv) (maxLimbsBv := maxLimbsBv)
-    (sbaseBv := sbaseBv) (dbaseBv := dbaseBv) (dnBv := dnBv)
-    (skind := skind) (cnegBv := cnegBv) (cq := cq) (cr := cr)
-    (ms0 := ms0) (ms2 := ms2) (fs0 := fs0) (fsV := fsV) (t0C := t0C) (t1C := t1C) (dXs := dXs)
-    (t3 := t3) (R := R)
-    hnfBv hnfEq hmlBv hsbBv hdbBv hocPtr hskEq hskLe hsrcLt hnfLt hms0L hms2L hms2Pres
-    hfs0L hfsVL ht0CL ht1CL hdL ht3L hdnPos hdnLe hdMsb hdVal hdMagPos hcqLe hcNeg01 ht0Val
-    hqTrim hcrIff hcsDec' hLtV hfWfAll hDoneV ((by fperm hmCRe)) hFail hOk
+            hJend1 mE ⟨fsE, t0E, t1E, t3E, hEL, ht0E, ht1E, ht3E, p_d_k2.2 hmE, hELt, hEWf,
+              ceildiv_bn_rule_holds c fs0 fsE srcId dVal hdMagPos
+                (by rw [hEK, hsk2]; rfl) hEV
+                (Or.inr (Or.inr ⟨hsk2, hcsDec'.symm ▸ hConstEq, hDivEq, hDivPos⟩))⟩
 
 private theorem div_wp_ld_meta8 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {b : BitVec 64} {ms : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -2156,6 +2011,155 @@ private theorem div_wp_ld_meta8 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
   wp_eIdx_ld 6 hm (hml.symm ▸ d_true rfl) <| wp_eIdx_ld 7 hm (hml.symm ▸ d_true rfl) <|
   wp_eIdx_ld 8 hm (hml.symm ▸ d_true rfl) <| wp_eIdx_ld 10 hm (hml.symm ▸ d_true rfl) hk
 
+private theorem wp_ceildiv_hdr1 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {cert cwords mPtr facts tmp : BitVec 64} {cs ms fs ts : List (BitVec 64)}
+    {R : Mem 64 → Prop} (c : DivCfg)
+    {k : Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Val i64 →
+      Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Expr Val Cont [i64]}
+    (hcw : cwords.toNat = cs.length) (hcsLt : cs.length < 2 ^ 58) (hmsL : ms.length = 16)
+    (hcnf : c.nFacts = (ms.getD 1 0#64).toNat) (hcmf : c.maxFacts = (ms.getD 2 0#64).toNat)
+    (hm : (array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆ array64 tmp ts ⋆ R) m)
+    (hFail : ∀ (ms' : List (BitVec 64)) (m' : Mem 64), ms'.length = 16 →
+      (array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs ⋆ array64 tmp ts ⋆ R) m' →
+      Q (0#64, ()) m')
+    (hk : ∀ (srcIdBv : BitVec 64) (m1 : Mem 64),
+      let ms1 := ms.set 10 (ms.getD 10 0#64 + 1#64)
+      let tsBv := ms.getD 8 0#64 + 2#64
+      c.nFacts < c.maxFacts → (ms.getD 10 0#64).toNat < cs.length →
+      srcIdBv.toNat < c.nFacts →
+      (∀ j, j < 16 → j ≠ 10 → ms1.getD j 0#64 = ms.getD j 0#64) →
+      (ms1.getD 10 0#64).toNat = (ms.getD 10 0#64).toNat + 1 →
+      (array64 mPtr ms1 ⋆ (array64 cert cs ⋆ array64 facts fs ⋆ array64 tmp ts ⋆ R)) m1 →
+      wp Γ Q X (k (ms.getD 0 0#64) (ms.getD 1 0#64) (ms.getD 5 0#64) (ms.getD 6 0#64)
+        (ms.getD 7 0#64) srcIdBv (tsBv, ()) (tmp + tsBv * 8#64, ())
+        (tmp + (2#64 * tsBv) * 8#64, ())) m1) :
+    wp Γ Q X
+      (eIdx mPtr 0#64 fun p0 => Expr.load i64 (.var p0) fun v0 =>
+       eIdx mPtr 1#64 fun p1 => Expr.load i64 (.var p1) fun v1 =>
+       eIdx mPtr 2#64 fun p2 => Expr.load i64 (.var p2) fun v2 =>
+       eIdx mPtr 5#64 fun p5 => Expr.load i64 (.var p5) fun v5 =>
+       eIdx mPtr 6#64 fun p6 => Expr.load i64 (.var p6) fun v6 =>
+       eIdx mPtr 7#64 fun p7 => Expr.load i64 (.var p7) fun v7 =>
+       eIdx mPtr 8#64 fun p8 => Expr.load i64 (.var p8) fun v8 =>
+       eIdx mPtr 10#64 fun p10 => Expr.load i64 (.var p10) fun v10 =>
+       Expr.let_ (opCmp .uge (.var v1) (.var v2)) fun c0 => Expr.jnz (.var c0.1) eDivRet0 <|
+       Expr.let_ (opCmp .uge (.var v10) (.var cwords)) fun c1 => Expr.jnz (.var c1.1) eDivRet0 <|
+       Expr.let_ (opMul (.var v10) (.imm 8)) fun pa =>
+       Expr.let_ (opAdd (.var cert) (.var pa.1)) fun pb => Expr.load i64 (.var pb.1) fun srcId =>
+       Expr.let_ (opMul (.imm 10) (.imm 8)) fun pm0 =>
+       Expr.let_ (opAdd (.var mPtr) (.var pm0.1)) fun pm1 =>
+       Expr.let_ (opAdd (.var v10) (.imm 1)) fun po1 =>
+       Expr.store (t := i64) (.var po1.1) (.var pm1.1)
+         (Expr.let_ (opCmp .uge (.var srcId) (.var v1)) fun c2 => Expr.jnz (.var c2.1) eDivRet0 <|
+          Expr.let_ (opAdd (.var v8) (.imm 2)) fun pTs =>
+          Expr.let_ (opMul (.var pTs.1) (.imm 8)) fun pt1a =>
+          Expr.let_ (opAdd (.var tmp) (.var pt1a.1)) fun pTmp1 =>
+          Expr.let_ (opMul (.imm 2) (.var pTs.1)) fun pd0 =>
+          Expr.let_ (opMul (.var pd0.1) (.imm 8)) fun pd1 =>
+          Expr.let_ (opAdd (.var tmp) (.var pd1.1)) fun pDSlot =>
+          k v0 v1 v5 v6 v7 srcId pTs pTmp1 pDSlot)) m := by
+  have hF0 := hFail ms m hmsL hm
+  have hmM := sep4_2 hm; have hmC := sep4_1 hm
+  refine div_wp_ld_meta8 hmM hmsL (wp_jnz_uge (fun _ => hF0) fun hnfLt0 =>
+    wp_jnz_uge (fun _ => hF0) fun hoffLt0 => ?_)
+  have hnfLt : c.nFacts < c.maxFacts := hcnf.symm ▸ hcmf.symm ▸ hnfLt0
+  have hoffLt : (ms.getD 10 0#64).toNat < cs.length := hcw ▸ hoffLt0
+  refine wp_mul_add (div_wp_load_elem hmC (Common.addr_mul8_var cert (ms.getD 10 0#64)) hoffLt
+    (wp_mul_add (wp_step_add_i64 (div_wp_store_imm 10 hmM (hmsL.symm ▸ d_true rfl)
+      fun m1 hm1 => ?_))))
+  refine wp_jnz_uge (fun _ => hFail _ m1 ((List.length_set ..).trans hmsL) (sep4_2_back hm1))
+    fun hsrcLt0 => wp_step_add_i64 (wp_mul_add (wp_step_mul_i64 (wp_mul_add ?_)))
+  have hoff1Lt64 : (ms.getD 10 0#64).toNat + 1 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hoffLt) hcsLt) (d_true rfl)
+  rcases meta_set10_props ms 1 (d_true rfl) hmsL hoff1Lt64 with ⟨hms1Pres, hms1Off⟩
+  exact hk (cs[(ms.getD 10 0#64).toNat]'hoffLt) m1 hnfLt hoffLt (hcnf.symm ▸ hsrcLt0)
+    hms1Pres hms1Off hm1
+
+private theorem wp_ceildiv_hdr2 {Γ : Env} {Q : Post [i64]} {X : XPost} {m1 : Mem 64}
+    (hRead : Γ.Has "sbn_read" sbnReadSpec) (c : DivCfg)
+    {cert cwords mPtr facts tmp tmp1P dSlot tsBv nfBv mlBv fstrBv srcIdBv : BitVec 64}
+    {cs ms ms1 fs t0 t1 t2 t3 : List (BitVec 64)} {T45 : Mem 64 → Prop}
+    {k : Val i64 → Tup Val [i64] → Tup Val [i64] → Val i64 → Expr Val Cont [i64]}
+    (hcw : cwords.toNat = cs.length) (hcsLt : cs.length < 2 ^ 58)
+    (hms1L : ms1.length = 16) (hoffLt : (ms.getD 10 0#64).toNat < cs.length)
+    (hms1Pres : ∀ j, j < 16 → j ≠ 10 → ms1.getD j 0#64 = ms.getD j 0#64)
+    (hms1Off : (ms1.getD 10 0#64).toNat = (ms.getD 10 0#64).toNat + 1)
+    (hcnf : c.nFacts = nfBv.toNat) (hcml : c.maxLimbs = mlBv.toNat)
+    (hcfstr : c.fstr = fstrBv.toNat) (hnfLt : c.nFacts < c.maxFacts)
+    (hsrcLt : srcIdBv.toNat < c.nFacts) (hfsLC : fs.length = c.maxFacts * c.fstr)
+    (ht2L : t2.length = c.tstr)
+    (hm1 : (array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 dSlot t2 ⋆
+      (array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
+        array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ T45)) m1)
+    (hFail : ∀ (ms2 dXs : List (BitVec 64)) (m2 : Mem 64),
+      ms2.length = 16 → dXs.length = c.tstr →
+      (array64 mPtr ms2 ⋆ array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
+        array64 dSlot dXs ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆
+        (array64 cert cs ⋆ T45)) m2 → Q (0#64, ()) m2)
+    (hk : ∀ (ms2 dXs : List (BitVec 64)) (m2 : Mem 64) (sbaseBv dbaseBv : BitVec 64),
+      ms2.length = 16 → dXs.length = c.tstr →
+      (∀ j, j < 16 → j ≠ 10 → ms2.getD j 0#64 = ms.getD j 0#64) →
+      (ms.getD 10 0#64).toNat + 1 < (ms2.getD 10 0#64).toNat →
+      (ms2.getD 10 0#64).toNat ≤ cs.length →
+      0 < (dXs.getD 1 0#64).toNat → (dXs.getD 1 0#64).toNat ≤ c.maxLimbs →
+      (dXs.drop 2)[(dXs.getD 1 0#64).toNat - 1]! ≠ 0#64 →
+      0 < limbsVal ((dXs.drop 2).take (dXs.getD 1 0#64).toNat) →
+      sbaseBv.toNat = srcIdBv.toNat * c.fstr → dbaseBv.toNat = c.nFacts * c.fstr →
+      (fs.getD (srcIdBv.toNat * c.fstr) 0#64).toNat ≤ 2 →
+      (array64 mPtr ms2 ⋆ array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
+        array64 dSlot dXs ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆
+        (array64 cert cs ⋆ T45)) m2 →
+      wp Γ Q X (k (dXs.getD 1 0#64) (sbaseBv, ()) (dbaseBv, ())
+        (fs.getD (srcIdBv.toNat * c.fstr) 0#64)) m2) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_read"
+        (.var cert, .var cwords, .var mPtr, .var dSlot, .var mlBv, ()) fun r1 =>
+       eJnz0 r1.1 <| eIdx dSlot 1#64 fun d1 => Expr.load i64 (.var d1) fun dn =>
+       eIdx dSlot 0#64 fun d0 => Expr.load i64 (.var d0) fun dNeg =>
+       eJnzNe0 dNeg <| eJnz0 dn <|
+       Expr.let_ (opMul (.var srcIdBv) (.var fstrBv)) fun pSb =>
+       Expr.let_ (opMul (.var nfBv) (.var fstrBv)) fun pDb =>
+       Expr.let_ (opMul (.var pSb.1) (.imm 8)) fun pa =>
+       Expr.let_ (opAdd (.var facts) (.var pa.1)) fun pb => Expr.load i64 (.var pb.1) fun skind =>
+       Expr.let_ (opCmp .ugt (.var skind) (.imm 2)) fun c3 => Expr.jnz (.var c3.1) eDivRet0
+         (k dn pSb pDb skind)) m1 := by
+  apply wp_call_of_spec; apply hRead
+  dsimp only [sbnReadSpec, vals, Tup.map, Arg.val]
+  refine ⟨cs, ms1, t2, array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
+      array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ T45, hcw, hcsLt, hms1L, hms1Off.symm ▸ hoffLt,
+    hcml.symm ▸ c.hml1, hcml.symm ▸ c.hml64, hcml.symm ▸ ht2L.symm ▸ c.hmlTstr,
+    ht2L.symm ▸ Nat.lt_of_le_of_lt c.htstrLe (d_true rfl), hm1, ?_⟩
+  intro r1 ms2 dXs m2 hr1 hms2L hdL hm2 hRdOk
+  have hm2Re := p_wp_rd_out hm2
+  have hdLC : dXs.length = c.tstr := hdL.trans ht2L
+  have fail2 := hFail ms2 dXs m2 hms2L hdLC hm2Re
+  have hd2 : 2 ≤ dXs.length := hdLC.symm ▸ div_tstr_ge2 c
+  clear hm2
+  refine wp_jnz_eq (fun _ => fail2) fun hr1Ne =>
+    wp_eIdx_ld 1 (p_6_5 hm2Re) (Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) hd2)
+    (wp_eIdx_ld 0 (p_6_5 hm2Re) (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) hd2)
+    (wp_jnz_ne (fun _ => fail2) fun _ => wp_jnz_eq (fun _ => fail2) fun hd1Ne =>
+    wp_step_mul_v fun sbaseBv hsbaseV => wp_step_mul_v fun dbaseBv hdbaseV => ?_))
+  rcases hRdOk (bv64_eq1 hr1 hr1Ne) with ⟨hms2P1, hoff2Gt, hoff2Le, hdWf⟩
+  rw [← hcml] at hdWf
+  have hms2Pres : ∀ j, j < 16 → j ≠ 10 → ms2.getD j 0#64 = ms.getD j 0#64 :=
+    fun j hj h10 => (hms2P1 j hj h10).trans (hms1Pres j hj h10)
+  have hdnPos : 0 < (dXs.getD 1 0#64).toNat := bv64_pos_of_ne0 hd1Ne
+  rcases decodeSbnAt_eq_of_wf dXs c.maxLimbs hdWf with ⟨_, hdnLe, _, _, _, _⟩
+  rcases sbnSlot_msb_nz dXs c.maxLimbs hdWf hdnPos with ⟨hdMsb, hdMagPos, _⟩
+  rcases bn_fact_base_bounds srcIdBv fstrBv c fs.length hcfstr.symm
+    (Nat.lt_trans hsrcLt hnfLt) hfsLC with ⟨hsbBv0, _, hsbBnd⟩
+  rcases bn_fact_base_bounds nfBv fstrBv c fs.length hcfstr.symm
+    (hcnf ▸ hnfLt) hfsLC with ⟨hdbBv0, _, _⟩
+  have hsbBv : sbaseBv.toNat = srcIdBv.toNat * c.fstr := hsbaseV ▸ hsbBv0
+  have hdbBv : dbaseBv.toNat = c.nFacts * c.fstr := hdbaseV ▸ (hcnf ▸ hdbBv0)
+  have hsrcLtFs : srcIdBv.toNat * c.fstr < fs.length := div_lt_of_add_le hsbBnd (div_fstr_pos c)
+  refine wp_mul_add (div_wp_load_addr (p_6_2.1 hm2Re)
+    (Common.addr_mul8 facts sbaseBv (srcIdBv.toNat * c.fstr) hsbBv) hsrcLtFs
+    (wp_ugt_imm_jnz (fun _ => fail2) fun hskLe => ?_))
+  exact hk ms2 dXs m2 sbaseBv dbaseBv hms2L hdLC hms2Pres (hms1Off ▸ hoff2Gt) hoff2Le
+    hdnPos hdnLe hdMsb hdMagPos hsbBv hdbBv hskLe hm2Re
+
 /-- WP soundness of `lia_ceildiv_bn(cert, cwords, meta, facts, tmp)`. -/
 public theorem lia_ceildiv_bn_wp (Γ : Env)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -2166,136 +2170,93 @@ public theorem lia_ceildiv_bn_wp (Γ : Env)
     ⟨cs, ms, fs, ts, R, hcw, hcsLt, hCfg, hnfLe, hoffLe, hfsL, htsL, hfWfAll, hm, hQ⟩
   have hmsL : ms.length = 16 := hCfg.1
   obtain ⟨c, hcnv, hcnf, hcmf, hcml, hcss, hcfstr, hccap, _⟩ := exists_divCfg ms hCfg
-  let off0 := (ms.getD 10 0#64).toNat
   have hFail0 : ∀ (ms' fs' ts' : List (BitVec 64)) (m' : Mem 64),
       ms'.length = 16 → fs'.length = fs.length → ts'.length = ts.length →
       (array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆ array64 tmp ts' ⋆ R) m' →
       Q (0#64, ()) m' := fun ms' fs' ts' m' hml hfl htl hm' =>
     hQ 0#64 ms' fs' ts' m' (Or.inl rfl) hml hfl htl hm' (fun h => absurd h (d_true rfl))
-  have hmM : (array64 mPtr ms ⋆ (array64 cert cs ⋆ array64 facts fs ⋆ array64 tmp ts ⋆ R)) m :=
-    by fperm hm
-  have hmC : (array64 cert cs ⋆ (array64 mPtr ms ⋆ array64 facts fs ⋆ array64 tmp ts ⋆ R)) m :=
-    by fperm hm
-  unfold Func.wp lia_ceildiv_bn_body
-  refine div_wp_ld_meta8 hmM hmsL ?_
-  fguard_ok (hFail0 ms fs ts m hmsL rfl rfl hm) => hnfLt0
-  fguard_ok (hFail0 ms fs ts m hmsL rfl rfl hm) => hoffLt0
-  have hnfLt : c.nFacts < c.maxFacts := hcnf.symm ▸ hcmf.symm ▸ hnfLt0
-  have hoffLt : off0 < cs.length := hcw ▸ hoffLt0
-  fsteps_straight
-  refine div_wp_load_elem hmC (Common.addr_mul8_var cert (ms.getD 10 0#64)) hoffLt ?_
-  let srcIdBv := cs[off0]'hoffLt; let srcId := srcIdBv.toNat
-  fsteps_straight
-  refine div_wp_store_imm 10 hmM (hmsL.symm ▸ d_true rfl) fun m1 hm1 => ?_
-  let ms1 := ms.set 10 (ms.getD 10 0#64 + 1#64)
-  change (array64 mPtr ms1 ⋆ _) m1 at hm1
-  have hms1L : ms1.length = 16 := (List.length_set ..).trans hmsL
-  fguard_ok (hFail0 ms1 fs ts m1 hms1L rfl rfl (by clear hm hmM hmC; fperm hm1)) => hsrcLt0
-  have hsrcLt : srcId < c.nFacts := hcnf.symm ▸ hsrcLt0
-  have hoff1Lt64 : off0 + 1 < 2 ^ 64 :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hoffLt) hcsLt) (d_true rfl)
-  rcases meta_set10_props ms 1 (d_true rfl) hmsL hoff1Lt64 with ⟨hms1Pres, hms1Off⟩
-  let capBv := ms.getD 8 0#64
+  dsimp only [Func.wp, lia_ceildiv_bn_body]
+  refine wp_ceildiv_hdr1 c hcw hcsLt hmsL hcnf hcmf hm
+    (fun ms' m' hml hm' => hFail0 ms' fs ts m' hml rfl rfl hm')
+    fun srcIdBv m1 hnfLt hoffLt hsrcLt hms1Pres hms1Off hm1 => ?_
+  clear hm
+  let srcId := srcIdBv.toNat; let capBv := ms.getD 8 0#64; let tsBv := capBv + 2#64
+  let tmp1P := tmp + tsBv * 8#64; let dSlot := tmp + (2#64 * tsBv) * 8#64
   have htsL6 : ts.length = 6 * (c.cap + 2) := hccap.symm ▸ htsL
   obtain ⟨t0, t1, t2, t3, t4, t5, ht0L, ht1L, ht2L, ht3L, ht4L, ht5L, hTmpSp⟩ :=
     bn_tmp_split6_ptrs tmp capBv ts c.cap hccap.symm c.hcapLe htsL6
-  let tmp1P := tmp + (capBv + 2#64) * 8#64
-  let dSlot0 := tmp + (2#64 * (capBv + 2#64)) * 8#64
-  let tmp3P := tmp + (3#64 * (capBv + 2#64)) * 8#64
-  let T45 : Mem 64 → Prop := array64 (tmp + (4#64 * (capBv + 2#64)) * 8#64) t4 ⋆
-    array64 (tmp + (5#64 * (capBv + 2#64)) * 8#64) t5 ⋆ R
+  have ht0LC : t0.length = c.tstr := ht0L.trans c.htstr.symm
+  have ht1LC : t1.length = c.tstr := ht1L.trans c.htstr.symm
+  have ht2LC : t2.length = c.tstr := ht2L.trans c.htstr.symm
+  have ht3LC : t3.length = c.tstr := ht3L.trans c.htstr.symm
+  let T45 : Mem 64 → Prop := array64 (tmp + (4#64 * tsBv) * 8#64) t4 ⋆
+    array64 (tmp + (5#64 * tsBv) * 8#64) t5 ⋆ R
   have hRejoin : ∀ (ms' fs' t0' t1' d' t3' : List (BitVec 64)) (m' : Mem 64),
       t0'.length = c.tstr → t1'.length = c.tstr → d'.length = c.tstr → t3'.length = c.tstr →
       (array64 mPtr ms' ⋆ array64 facts fs' ⋆ array64 tmp t0' ⋆ array64 tmp1P t1' ⋆
-        array64 dSlot0 d' ⋆ array64 (tmp + (3#64 * (capBv + 2#64)) * 8#64) t3' ⋆
+        array64 dSlot d' ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3' ⋆
         (array64 cert cs ⋆ T45)) m' →
       ∃ ts' : List (BitVec 64), ts'.length = ts.length ∧
         (array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆ array64 tmp ts' ⋆ R) m' :=
     fun ms' fs' t0' t1' d' t3' m' h0 h1 h2 h3 hm' => by
-      dsimp only [T45, tmp1P, dSlot0] at hm'
       obtain ⟨ts', hts', hm''⟩ := bn_tmp_rejoin6_ptrs tmp capBv t0' t1' d' t3' t4 t5 c.cap ts.length
         (m := m') hccap.symm c.hcapLe htsL6 (h0.trans c.htstr) (h1.trans c.htstr)
         (h2.trans c.htstr) (h3.trans c.htstr) ht4L ht5L
-        (F := array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆ R) (by fperm hm')
-      exact ⟨ts', hts', by clear hm'; fperm hm''⟩
+        (F := array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆ R) (p_wp_rejoin hm')
+      exact ⟨ts', hts', p_wp_rejoin_out hm''⟩
   have hFailT : ∀ (ms' fs' t0' t1' d' t3' : List (BitVec 64)) (m' : Mem 64),
       ms'.length = 16 → fs'.length = fs.length → t0'.length = c.tstr → t1'.length = c.tstr →
       d'.length = c.tstr → t3'.length = c.tstr →
       (array64 mPtr ms' ⋆ array64 facts fs' ⋆ array64 tmp t0' ⋆ array64 tmp1P t1' ⋆
-        array64 dSlot0 d' ⋆ array64 (tmp + (3#64 * (capBv + 2#64)) * 8#64) t3' ⋆
+        array64 dSlot d' ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3' ⋆
         (array64 cert cs ⋆ T45)) m' → Q (0#64, ()) m' :=
     fun ms' fs' t0' t1' d' t3' m' hml hfl h0 h1 h2 h3 hm' => by
       obtain ⟨ts', hts', hm''⟩ := hRejoin ms' fs' t0' t1' d' t3' m' h0 h1 h2 h3 hm'
       exact hFail0 ms' fs' ts' m' hml hfl hts' hm''
-  fsteps_straight
-  dsimp only [dSlot0] at hRejoin hFailT
-  generalize tmp + (2#64 * (capBv + 2#64)) * 8#64 = dSlot at hTmpSp hRejoin hFailT ⊢
-  apply wp_call_of_spec; apply hRead
-  dsimp only [sbnReadSpec, vals, Tup.map]; simp only [arg_val_var]
-  refine ⟨cs, ms1, t2, array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆ array64 tmp3P t3 ⋆
-      T45, hcw, hcsLt, hms1L, hms1Off.symm ▸ hoffLt, hcml.symm ▸ c.hml1, hcml.symm ▸ c.hml64,
-    hcml.symm ▸ ht2L.symm ▸ c.htstr ▸ c.hmlTstr,
-    ht2L.symm ▸ c.htstr ▸ Nat.lt_of_le_of_lt c.htstrLe (d_true rfl),
-    by rw [hTmpSp] at hm1; dsimp only [T45]; clear hm hmM hmC; fperm hm1, ?_⟩
-  clear hm hmM hmC hm1; intro r1 ms2 dXs m2 hr1 hms2L hdL hm2 hRdOk
-  have hm2Re : (array64 mPtr ms2 ⋆ array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
-      array64 dSlot dXs ⋆ array64 (tmp + (3#64 * (capBv + 2#64)) * 8#64) t3 ⋆
-      (array64 cert cs ⋆ T45)) m2 := by
-    dsimp only [tmp3P, T45] at hm2 ⊢; fperm hm2
-  have ht0LC : t0.length = c.tstr := ht0L.trans c.htstr.symm
-  have ht1LC : t1.length = c.tstr := ht1L.trans c.htstr.symm
-  have hdLC : dXs.length = c.tstr := hdL.trans (ht2L.trans c.htstr.symm)
-  have ht3LC : t3.length = c.tstr := ht3L.trans c.htstr.symm
-  have fail2 := hFailT ms2 fs t0 t1 dXs t3 m2 hms2L rfl ht0LC ht1LC hdLC ht3LC hm2Re
-  have hd2 : 2 ≤ dXs.length := hdLC.symm ▸ div_tstr_ge2 c
-  clear hm2
-  fguard_ok fail2 => hr1Ne
-  have hm2D : (array64 dSlot dXs ⋆ (array64 mPtr ms2 ⋆ array64 facts fs ⋆ array64 tmp t0 ⋆
-      array64 tmp1P t1 ⋆ array64 (tmp + (3#64 * (capBv + 2#64)) * 8#64) t3 ⋆
-      (array64 cert cs ⋆ T45))) m2 := by fperm hm2Re
-  fsteps_straight; refine div_wp_load_imm 1 hm2D (Nat.lt_of_lt_of_le (d_true rfl : 1 < 2) hd2) ?_
-  fsteps_straight; refine div_wp_load_imm 0 hm2D (Nat.lt_of_lt_of_le (d_true rfl : 0 < 2) hd2) ?_
-  fguard_ok fail2 => hd0Z
-  fguard_ok fail2 => hd1Ne
-  clear hm2D
-  rcases hRdOk (bv64_eq1 hr1 hr1Ne) with ⟨hms2P1, hoff2Gt, hoff2Le, hdWf⟩
-  rw [← hcml] at hdWf
-  have hms2Pres : ∀ k, k < 16 → k ≠ 10 → ms2.getD k 0#64 = ms.getD k 0#64 :=
-    fun k hk h10 => (hms2P1 k hk h10).trans (hms1Pres k hk h10)
-  have hdnPos : 0 < (dXs.getD 1 0#64).toNat := bv64_toNat_pos_of_ne hd1Ne
-  rcases decodeSbnAt_eq_of_wf dXs c.maxLimbs hdWf with ⟨_, hdnLe, _, _, _, _⟩
-  rcases sbnSlot_msb_nz dXs c.maxLimbs hdWf hdnPos with ⟨hdMsb, hdMagPos, _⟩
-  let dnBv := dXs.getD 1 0#64; let dVal := limbsVal ((dXs.drop 2).take dnBv.toNat)
   have hfsLC : fs.length = c.maxFacts * c.fstr := by rw [hfsL, ← hcmf, ← hcfstr]
-  rcases bn_fact_base_bounds srcIdBv (ms.getD 7 0#64) c fs.length hcfstr.symm
-    (Nat.lt_trans hsrcLt hnfLt) hfsLC with ⟨hsbBv, hsbLt, hsbBnd⟩
-  rcases bn_fact_base_bounds (ms.getD 1 0#64) (ms.getD 7 0#64) c fs.length hcfstr.symm
-    (hcnf ▸ hnfLt) hfsLC with ⟨hdbBv, hdbLt, hdbBnd⟩
-  rw [← hcnf] at hdbBv hdbLt hdbBnd
-  fsteps_straight
-  generalize hsbase : srcIdBv * ms.getD 7 0#64 = sbaseBv at hsbBv ⊢
-  generalize hdbase : ms.getD 1 0#64 * ms.getD 7 0#64 = dbaseBv at hdbBv ⊢
-  have hsrcLtFs : srcId * c.fstr < fs.length := div_lt_of_add_le hsbBnd (div_fstr_pos c)
-  refine wp_load_array64_at (p := facts) (idxBv := sbaseBv) (xs := fs) (idx := srcId * c.fstr)
-    (R := array64 mPtr ms2 ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
-      array64 dSlot dXs ⋆ array64 (tmp + (3#64 * (capBv + 2#64)) * 8#64) t3 ⋆
-      (array64 cert cs ⋆ T45))
-    hsbBv hsrcLtFs hsbLt (by fperm hm2Re) ?_
-  refine wp_ugt_imm_jnz (fun _ => fail2) (fun hskLe => ?_)
-  change (fs.getD (srcId * c.fstr) 0#64).toNat ≤ 2 at hskLe
+  have hm1Rd : (array64 cert cs ⋆ array64 mPtr (ms.set 10 (ms.getD 10 0#64 + 1#64)) ⋆
+      array64 dSlot t2 ⋆ (array64 facts fs ⋆ array64 tmp t0 ⋆ array64 tmp1P t1 ⋆
+        array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ T45)) m1 := by
+    rw [hTmpSp] at hm1; exact p_wp_rd_in hm1
+  clear hm1
+  refine wp_ceildiv_hdr2 hRead c hcw hcsLt ((List.length_set ..).trans hmsL) hoffLt hms1Pres
+    hms1Off hcnf hcml hcfstr hnfLt hsrcLt hfsLC ht2LC hm1Rd
+    (fun ms2 dXs m2 hms2L hdLC hm2Re => hFailT ms2 fs t0 t1 dXs t3 m2 hms2L rfl ht0LC ht1LC
+      hdLC ht3LC hm2Re)
+    fun ms2 dXs m2 sbaseBv dbaseBv hms2L hdLC hms2Pres hoff2Gt hoff2Le hdnPos hdnLe hdMsb hdMagPos
+      hsbBv hdbBv hskLe hm2Re => ?_
+  let dnBv := dXs.getD 1 0#64; let dVal := limbsVal ((dXs.drop 2).take dnBv.toNat)
   have hfWfAllC : ∀ i, i < c.nFacts → bnFactSlotsWf fs c.nVars c.maxLimbs c.ss c.fstr i := by
     rw [hcnv, hcnf, hcml, hcss, hcfstr]; exact hfWfAll
-  refine lia_ceildiv_bn_after_kind hTrim hCopy hAddOne hDivMod c
+  refine lia_ceildiv_bn_v_loop hTrim hCopy hDivMod c
+    (facts := facts) (tmp0 := tmp) (tmp1 := tmp1P) (dSlot := dSlot)
+    (nVarsBv := ms.getD 0 0#64) (ssBv := ms.getD 6 0#64) (sbaseBv := sbaseBv) (dbaseBv := dbaseBv)
+    (t0 := t0) (t1 := t1) (dXs := dXs) (dnBv := dnBv) (dVal := dVal)
+    (R := array64 mPtr ms2 ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ (array64 cert cs ⋆ T45))
+    hcnv.symm hcss.symm hsbBv hdbBv hsrcLt hnfLt hfsLC ht0LC ht1LC hdLC rfl hdnPos hdnLe hdMsb rfl
+    (hfWfAllC srcId hsrcLt) (p_d_vl.1 hm2Re)
+    (fun fs' t0' t1' m' hfl h0 h1 hm' =>
+      hFailT ms2 fs' t0' t1' dXs t3 m' hms2L hfl h0 h1 hdLC ht3LC (p_d_vl.2 hm')) ?_
+  intro fsV t0V t1V mV hfsVL ht0VL ht1VL hmV hLtV hDoneV; clear hm2Re
+  refine lia_ceildiv_bn_const_div hTrim hDivMod c
+    (facts := facts) (tmp := tmp) (tmp1P := tmp1P) (dSlot := dSlot)
+    (ssBv := ms.getD 6 0#64) (sbaseBv := sbaseBv) (dbaseBv := dbaseBv) (dnBv := dnBv)
+    (fs0 := fs) (fsV := fsV) (t0V := t0V) (t1V := t1V) (dXs := dXs)
+    (R := array64 mPtr ms2 ⋆ array64 (tmp + (3#64 * tsBv) * 8#64) t3 ⋆ (array64 cert cs ⋆ T45))
+    hcss.symm hsbBv hdbBv hsrcLt hnfLt hfsLC hfsVL ht0VL ht1VL hdLC hdnPos hdnLe hdMsb rfl
+    hLtV (hfWfAllC srcId hsrcLt) hmV ?_
+  intro ocP cnegBv cq cr t0C t1C mC cMag hocPtr hcNeg01 hcsDec' ht0CL ht1CL hcqLe ht0Val
+    hqTrim hcrIff hmCRe; clear hmV
+  refine lia_ceildiv_bn_dispatch hTrim hCopy hAddOne hDivMod c
     (mPtr := mPtr) (facts := facts) (tmp := tmp) (tmp1P := tmp1P) (dSlot := dSlot)
-    (tsBv := capBv + 2#64) (nVarsBv := ms.getD 0 0#64) (nfBv := ms.getD 1 0#64)
-    (maxLimbsBv := ms.getD 5 0#64) (ssBv := ms.getD 6 0#64)
+    (tsBv := tsBv) (ocP := ocP) (nfBv := ms.getD 1 0#64) (maxLimbsBv := ms.getD 5 0#64)
     (sbaseBv := sbaseBv) (dbaseBv := dbaseBv) (dnBv := dnBv)
-    (skind := fs.getD (srcId * c.fstr) 0#64)
-    (ms0 := ms) (ms2 := ms2) (fs0 := fs) (t0 := t0) (t1 := t1) (dXs := dXs) (t3 := t3)
-    (R := array64 cert cs ⋆ T45)
-    hcnv.symm rfl hcnf.symm hcml.symm hcss.symm hsbBv hdbBv rfl hskLe hsrcLt hnfLt
-    hmsL hms2L hms2Pres hfsLC ht0LC ht1LC hdLC ht3LC rfl hdnPos hdnLe hdMsb rfl hdMagPos
-    hfWfAllC hm2Re
+    (skind := fs.getD (srcId * c.fstr) 0#64) (cnegBv := cnegBv) (cq := cq) (cr := cr)
+    (ms0 := ms) (ms2 := ms2) (fs0 := fs) (fsV := fsV) (t0C := t0C) (t1C := t1C) (dXs := dXs)
+    (t3 := t3) (R := array64 cert cs ⋆ T45)
+    rfl hcnf.symm hcml.symm hsbBv hdbBv hocPtr rfl hskLe hsrcLt hnfLt hmsL hms2L hms2Pres
+    hfsLC hfsVL ht0CL ht1CL hdLC ht3LC hdnPos hdnLe hdMsb rfl hdMagPos hcqLe hcNeg01 ht0Val
+    hqTrim hcrIff hcsDec' hLtV hfWfAllC hDoneV (p_d_vl.2 hmCRe)
     (fun fs' t0' t1' t3' m' hfl h0 h1 h3 hm' =>
       hFailT ms2 fs' t0' t1' dXs t3' m' hms2L hfl h0 h1 hdLC h3 hm')
     (fun ms3 fsE t0E t1E t3E mF hms3L hfsEL ht0EL ht1EL ht3EL hmF hSame hSp hNf hOff3
@@ -2303,9 +2264,7 @@ public theorem lia_ceildiv_bn_wp (Γ : Env)
       rcases hRejoin ms3 fsE t0E t1E dXs t3E mF ht0EL ht1EL hdLC ht3EL hmF with ⟨ts', hts', hmF'⟩
       refine hQ 1#64 ms3 fsE ts' mF (Or.inr rfl) hms3L hfsEL hts' hmF'
         fun _ => ⟨hSame, hSp, hNf, hcnf ▸ hcmf ▸ hnfLt,
-          by rw [hOff3]; dsimp only [ms1] at hoff2Gt; rw [hms1Off] at hoff2Gt
-             exact Nat.le_of_lt (Nat.lt_of_succ_lt hoff2Gt),
-          hOff3.symm ▸ hoff2Le,
+          hOff3.symm ▸ Nat.le_of_lt (Nat.lt_of_succ_lt hoff2Gt), hOff3.symm ▸ hoff2Le,
           by rw [← hcnv, ← hcnf, ← hcss, ← hcfstr]; exact hPresDec,
           by rw [← hcnv, ← hcnf, ← hcml, ← hcss, ← hcfstr]; exact hPresWf,
           by rw [← hcnv, ← hcnf, ← hcss, ← hcfstr]; exact fun ctx hAll =>

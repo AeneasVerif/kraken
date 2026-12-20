@@ -97,11 +97,41 @@ def detectMultiBackEdgeLoopHeaders (p : List Directive)
   PrintAlignCommon.detectMultiBackEdgeLoopHeaders
     labelOf? jmpTarget? isInsn isCall isUncondTerm p minBackEdges
 
+private def isTablePadNop : Directive → Bool
+  | .instr (.regular _ _ (.nop 3)) => true
+  | _ => false
+
+private def isRelJmp : Directive → Bool
+  | .instr (.regular _ _ (.jmp (.rel _))) => true
+  | _ => false
+
+private def tagTableJmpsAux (acc : Array (Directive × Bool)) (prev : Directive) :
+    List Directive → List (Directive × Bool)
+  | [] => (acc.push (prev, false)).toList
+  | dNext :: rest =>
+    tagTableJmpsAux (acc.push (prev, isTablePadNop dNext && isRelJmp prev)) dNext rest
+
+private def tagTableJmps : List Directive → List (Directive × Bool)
+  | [] => []
+  | d :: rest => tagTableJmpsAux #[] d rest
+
+/-- Print a single directive in GNU/LLVM AT&T syntax, emitting `.nops <n>` for multi-byte NOPs
+(`n > 1`) because GNU `as` parses `nop <n>` as an 8-byte memory-operand `nopl 0x<n>`. -/
+def printATTDir : Directive → String
+  | .instr (.regular _ _ (.nop n)) => if n ≤ 1 then "nop" else s!".nops {n}"
+  | d => ATT.directive d
+
+private def printTaggedATTDir : Directive × Bool → String
+  | (.instr (.regular aw _ (.jmp t)), true) => s!"jmp.d32 {ATT.target aw t}"
+  | (d, _) => printATTDir d
+
 /-- Print `p` in AT&T syntax, optionally inserting `innerAlignDir?` before zero-fallthrough
 small-innermost loop-header labels (and top-level tiny call-free scan loops `<= tinyFallMaxInsns`
 even on fallthrough), `alignDir?` before other zero-fallthrough backward-branch loop-header
 labels (plus innermost nested call-free scan loops `<= nestedScanMaxInsns` and multi-backedge
-`>= multiBackEdgeMin` headers), and `entryAlign?` before non-local function-entry labels. -/
+`>= multiBackEdgeMin` headers), and `entryAlign?` before non-local function-entry labels.
+Call-table trampoline slots `[jmp rel, nop 3]` are emitted as `jmp.d32` + `.nops 3` so GNU `as`
+and `clang` preserve the exact 8-byte slot stride. -/
 def toATTWithAlign (alignDir? : Option String) (p : List Directive)
     (entryAlign? : Option String := none)
     (innerAlignDir? : Option String := none)
@@ -109,8 +139,12 @@ def toATTWithAlign (alignDir? : Option String) (p : List Directive)
     (nestedScanMaxInsns : Nat := 0)
     (multiBackEdgeMin : Nat := 0)
     (fallAlignDir? : Option String := none) : String :=
-  PrintAlignCommon.printWithInnerAlign labelOf? jmpTarget? isInsn isCall isUncondTerm
-    Kraken.X64.toATT ATT.directive alignDir? p entryAlign? innerAlignDir?
+  let tagged := tagTableJmps p
+  let printPlain (xs : List (Directive × Bool)) : String :=
+    String.intercalate "\n" (xs.map printTaggedATTDir)
+  PrintAlignCommon.printWithInnerAlign (fun x => labelOf? x.1) (fun x => jmpTarget? x.1)
+    (fun x => isInsn x.1) (fun x => isCall x.1) (fun x => isUncondTerm x.1)
+    printPlain printTaggedATTDir alignDir? tagged entryAlign? innerAlignDir?
     PrintAlignCommon.defaultSmallLoopMaxInsns true tinyFallMaxInsns
     nestedScanMaxInsns multiBackEdgeMin fallAlignDir?
 

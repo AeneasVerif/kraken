@@ -7,35 +7,29 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkHelpers
 import LeanQbe.T.Examples.Kissat.Src.Minimize
-import LeanQbe.T.Logic.FrameCalcExt.SubExpr
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
+import LeanQbe.T.Logic.FrameCalc.HeadRules
+import LeanQbe.T.Logic.FrameCalcExt.SubExprSyntax
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Factored Sub-Expression WP Proofs for `kissat_shrink_block` (`Proofs.Minimize.ShrinkBlkLoops`)
 
-Proves `shrink_after_wp`, `shrink_cl_check_wp`, `shrink_cl_bin_wp`, `shrink_cl_loop_wp`, and
-`shrink_jreason_after_wp` using FrameCalc (`sym => fsteps`, `fsteps_nogrp`).
+Proves `shrink_after_wp`, `shrink_cl_bin_wp`, `shrink_cl_loop_wp`, and
+`shrink_jreason_after_wp` via `FC.Head`, `ControlComb`, and `MemLemmas`.
 (`0` `Proof.*` imports, `0` `public section`.)
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
-open LeanQbe.T.Examples.Kissat.Proofs.Lib
-
-open Std Std.Internal.Sat
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open Std Std.Internal.Sat Std.ExtHashMap
+open LeanQbe.T FC.Head LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
-open LeanQbe.T.Examples.Kissat.Proofs.Common
-open LeanQbe.T.FC.Ext LeanQbe.T.Examples.Kissat.Src.Minimize
+open LeanQbe.T.Examples.Kissat.Src.Minimize
 
 c0_subexpr! shrinkReasonSub from kissat_shrink_block_body at
   [to_group, body 0, to_jnz, jnzF, to_group, entry, to_group, body 0, to_jnz, jnzF,
@@ -48,93 +42,428 @@ c0_subexpr! shrinkClLoopSub from shrinkReasonSub at
   [to_jnz, jnzF, to_group, entry, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
    to_group, body 0]
 
-/-! ## 1. BitVec / C0 Helpers -/
+/-! ## 1. Pure `Nat`, `BitVec`, Separation & `FC.Head` Micro-Kit -/
 
-private theorem bv8_and8_eq0_c0 {a : BitVec 8}
-    (h : ((a.setWidth 32 &&& (8#8).setWidth 32) == (0#8).setWidth 32) = true) :
-    (a &&& 8#8) = 0#8 := by
-  revert a h; decide
+private theorem sb_z64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
-private theorem bv8_and8_ne0_c0 {a : BitVec 8}
-    (h : ((a.setWidth 32 &&& (8#8).setWidth 32) == (0#8).setWidth 32) = false) :
-    (a &&& 8#8) ≠ 0#8 := by
-  revert a h; decide
+private theorem sb_z64_eq (x : BitVec 32) : BitVec.ofNat 64 x.toNat = x.setWidth 64 :=
+  BitVec.eq_of_toNat_eq <| by
+    rw [BitVec.toNat_ofNat, sb_z64_toNat, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
-private theorem bv8_and247_c0' (a : BitVec 8) :
-    BitVec.truncate 8 (a.setWidth 32 &&& (BitVec.truncate 8 (247 : BitVec 32)).setWidth 32) =
-      a &&& 0xF7#8 := by
+private theorem sb_shr1 (x : BitVec 32) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+
+private theorem sb_addr4_64 (b : BitVec 64) {x : BitVec 64} {i : Nat} (hi : x.toNat = i) :
+    b + x * 4#64 = b + BitVec.ofNat 64 (i32.bytes * i) := by
+  subst hi; congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
+    Nat.mul_comm]; rfl
+
+private theorem sb_addr1_32 (b : BitVec 64) {x : BitVec 32} {i : Nat} (hi : x.toNat = i) :
+    b + x.setWidth 64 = b + BitVec.ofNat 64 (i8.bytes * i) := by
+  subst hi; congr 1; rw [← sb_z64_eq]; exact congrArg (BitVec.ofNat 64) (Nat.one_mul _).symm
+
+private theorem sb_add1_64 {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 64) :
+    (x + 1#64).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx hn)]
+
+private theorem sb_add1_32 {x : BitVec 32} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 32) :
+    (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx hn)]
+
+private theorem sb_sub1_64 {x : BitVec 64} (hx : 0 < x.toNat) : (x - 1#64).toNat = x.toNat - 1 :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr hx)
+
+private theorem sb_ar_idx {rsn j : BitVec 32} :
+    (rsn.setWidth 64 + 3#64 + j.setWidth 64).toNat = rsn.toNat + 3 + j.toNat := by
+  have h1 : rsn.toNat + 3 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add_right rsn.isLt 3) (by decide)
+  have h2 : (rsn.setWidth 64 + 3#64).toNat = rsn.toNat + 3 := by
+    rw [BitVec.toNat_add, sb_z64_toNat, show (3#64 : BitVec 64).toNat = 3 from rfl,
+      Nat.mod_eq_of_lt h1]
+  have h3 : rsn.toNat + 3 + j.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add (Nat.add_lt_add_right rsn.isLt 3) j.isLt) (by decide)
+  rw [BitVec.toNat_add, h2, sb_z64_toNat, Nat.mod_eq_of_lt h3]
+
+private theorem sb_and8_eq0 (a : BitVec 8) :
+    ((a.setWidth 32 &&& (BitVec.setWidth 8 8#32).setWidth 32) ==
+      (BitVec.setWidth 8 0#32).setWidth 32) = true ↔ (a &&& 8#8) = 0#8 := by
   revert a; decide
 
-private theorem bv8_or8_c0' (a : BitVec 8) :
-    BitVec.truncate 8 (a.setWidth 32 ||| (BitVec.truncate 8 (8 : BitVec 32)).setWidth 32) =
-      a ||| 8#8 := by
+private theorem sb_and2_eq0 (a : BitVec 8) :
+    ((a.setWidth 32 &&& (BitVec.setWidth 8 2#32).setWidth 32) ==
+      (BitVec.setWidth 8 0#32).setWidth 32) = true ↔ (a &&& 2#8) = 0#8 := by
   revert a; decide
 
-private theorem bv8_and247_sw (a : BitVec 8) :
-    BitVec.setWidth 8 (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 247#32)) =
-      a &&& 0xF7#8 := by
+private theorem sb_and247 (a : BitVec 8) :
+    (a.setWidth 32 &&& (BitVec.setWidth 8 247#32).setWidth 32).setWidth 8 = a &&& 0xF7#8 := by
   revert a; decide
 
-private theorem sb_mrk_clear8_eq {mrk : List (BitVec 8)} {sstk : List (BitVec 32)}
-    {i4 i : Nat} (h4 : i4 = i) (hi4 : i4 < sstk.length) (hi : i < sstk.length)
-    (hmrk : ((sstk[i4]'hi4).setWidth 64).toNat < mrk.length) :
-    mrk.set ((sstk[i4]'hi4).setWidth 64).toNat
-      (BitVec.setWidth 8
-        (BitVec.setWidth 32 (mrk[((sstk[i4]'hi4).setWidth 64).toNat]'hmrk) &&&
-         BitVec.setWidth 32 (BitVec.setWidth 8 247#32))) =
-    mrk.set (sstk[i]'hi).toNat (mrk[(sstk[i]'hi).toNat]?.getD 0#8 &&& 0xF7#8) := by
-  subst h4
-  have hidx : ((sstk[i4]'hi4).setWidth 64).toNat = (sstk[i4]'hi).toNat :=
-    Common.bv32_setWidth64_toNat _
-  rw [bv8_and247_sw]
-  refine Lib.KissatBvKit.list_set_congr_eq hidx ?_
-  have hmrk' : (sstk[i4]'hi).toNat < mrk.length := hidx ▸ hmrk
-  rw [List.getElem?_eq_getElem hmrk', Option.getD_some]
-  congr 1
+private theorem sb_or8 (a : BitVec 8) :
+    (a.setWidth 32 ||| (BitVec.setWidth 8 8#32).setWidth 32).setWidth 8 = a ||| 8#8 := by
+  revert a; decide
 
-private theorem minDfsHdr_mark (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).mark = h.mark := by cases h; rfl
-private theorem minDfsHdr_level (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).level = h.level := by cases h; rfl
-private theorem minDfsHdr_reason (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).reason = h.reason := by cases h; rfl
-private theorem minDfsHdr_trail (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).trail = h.trail := by cases h; rfl
-private theorem minDfsHdr_sstk (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).shrink_stk = h.shrink_stk := by cases h; rfl
-private theorem minDfsHdr_arena (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).arena = h.arena := by cases h; rfl
-private theorem minDfsHdr_wsort (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).wsort = h.wsort := by cases h; rfl
-private theorem minDfsHdr_mclr (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).min_clr = h.min_clr := by cases h; rfl
-private theorem minDfsHdr_tmp (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).tmp_lits = h.tmp_lits := by cases h; rfl
-private theorem minDfsHdr_cv (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).cur_vars = h.cur_vars := by cases h; rfl
-private theorem minDfsHdr_cl (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).cur_level = h.cur_level := by cases h; rfl
-private theorem minDfsHdr_te (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).trail_end = h.trail_end := by cases h; rfl
-private theorem minDfsHdr_al (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).arena_len = h.arena_len := by cases h; rfl
-private theorem minDfsHdr_ws2 (h : FullHdr) (a b c : BitVec 64) :
-    (minDfsHdrUpd h a b c).work_stk2 = h.work_stk2 := by cases h; rfl
+private theorem sb_getD {α : Type} {xs : List α} {i : Nat} {d : α} (hi : i < xs.length) :
+    xs[i]'hi = xs[i]?.getD d := by rw [List.getElem?_eq_getElem hi, Option.getD_some]
+
+private theorem sb_cv_lt32 {cv mv : Nat} (hcv : cv ≤ mv) (hmv : mv < 2 ^ 31) : cv < 2 ^ 32 :=
+  Nat.lt_trans (Nat.lt_of_le_of_lt hcv hmv) (by decide)
+
+private theorem sb_lt64 {a b : Nat} (ha : a ≤ b) (hb : b < 2 ^ 31) : a < 2 ^ 64 :=
+  Nat.lt_trans (Nat.lt_of_le_of_lt ha hb) (by decide)
+
+private def SbMem10 (h : FullHdr) (hp : BitVec 64)
+    (tmp : List (BitVec 32)) (mrk : List (BitVec 8))
+    (lvl rsns trl sstk ar wsort mclr : List (BitVec 32))
+    (mcl mcf ticks : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  (Eq ((minDfsHdrUpd h mcl mcf ticks).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
+   array (t := i8) h.mark mrk ⋆ array (t := i32) h.level lvl ⋆
+   array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
+   array (t := i32) h.shrink_stk sstk ⋆ array (t := i32) h.arena ar ⋆
+   array (t := i32) h.wsort wsort ⋆ array (t := i32) h.min_clr mclr ⋆ R) m
+
+private def SbMem11 (h : FullHdr) (hp : BitVec 64)
+    (tmp : List (BitVec 32)) (mrk : List (BitVec 8))
+    (lvl rsns trl sstk ws2 ar wsort mclr : List (BitVec 32))
+    (mcl mcf ticks : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  (Eq ((minDfsHdrUpd h mcl mcf ticks).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
+   array (t := i8) h.mark mrk ⋆ array (t := i32) h.level lvl ⋆
+   array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
+   array (t := i32) h.shrink_stk sstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
+   array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort ⋆
+   array (t := i32) h.min_clr mclr ⋆ R) m
+
+private def ShrinkClPost (h : FullHdr) (hp : BitVec 64) (vals mrk mrk0 : List (BitVec 8))
+    (tmp mclr lvl rsns sstk ws2 wsort ar trl : List (BitVec 32))
+    (blvl uip rsn : BitVec 32) (beg end_b keepLen t_uip : Nat) (is_bin : Bool) (j_n : Nat)
+    (R : Mem 64 → Prop) (xs : Tup Val [i64, i64, .bool]) (m : Mem 64) : Prop :=
+  ∃ mrk1 mclr1 sstk1 wsort1 mcl1 mcf1 ticks1,
+    ShrinkClInv h vals mrk mrk0 tmp mclr lvl rsns sstk wsort ar trl blvl uip rsn beg end_b
+      keepLen t_uip is_bin xs.1.toNat xs.2.1.toNat j_n xs.2.2.1 mrk1 mclr1 sstk1 wsort1 mcl1
+      mcf1 ∧
+    SbMem11 h hp tmp mrk1 lvl rsns trl sstk1 ws2 ar wsort1 mclr1 mcl1 mcf1 ticks1 R m
 
 private theorem minDfsHdr_trailInv {F_cur} {h : FullHdr} {vals} {lvl rsns trl ar}
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar) (a b c : BitVec 64) :
     MinTrailInv F_cur (minDfsHdrUpd h a b c) vals lvl rsns trl ar :=
-  { arena := by rw [minDfsHdr_cv, minDfsHdr_al]; exact htr.arena
-    cur_level_le := by rw [minDfsHdr_cl, minDfsHdr_te]; exact htr.cur_level_le
-    trail_lits_lt := by rw [minDfsHdr_te, minDfsHdr_cv]; exact htr.trail_lits_lt
-    trail_vars_nodup := by rw [minDfsHdr_te]; exact htr.trail_vars_nodup
-    vals_neg_iff := by rw [minDfsHdr_cv]; exact htr.vals_neg_iff
-    trail_vals_true := by rw [minDfsHdr_te]; exact htr.trail_vals_true
-    vals_pos_on_trail := by rw [minDfsHdr_cv, minDfsHdr_te]; exact htr.vals_pos_on_trail
-    vals_lvl_le := by rw [minDfsHdr_cv, minDfsHdr_cl]; exact htr.vals_lvl_le
-    vals_level0_sound := by rw [minDfsHdr_cv]; exact htr.vals_level0_sound
-    reason_inv_below := by
-      rw [minDfsHdr_te, minDfsHdr_cl, minDfsHdr_cv, minDfsHdr_al]; exact htr.reason_inv_below }
+  ⟨htr.arena, htr.cur_level_le, htr.trail_lits_lt, htr.trail_vars_nodup, htr.vals_neg_iff,
+   htr.trail_vals_true, htr.vals_pos_on_trail, htr.vals_lvl_le, htr.vals_level0_sound,
+   htr.reason_inv_below⟩
+
+private theorem sep_rot {A B C : Mem 64 → Prop} : ((A ⋆ B) ⋆ C) = ((A ⋆ C) ⋆ B) := by
+  rw [sep_assoc, sep_comm B C, ← sep_assoc]
+
+private theorem sep_pack_mm {H T M L Rs Tr S A Ws Mc R : Mem 64 → Prop} :
+    ((((((((((H ⋆ T) ⋆ M) ⋆ L) ⋆ Rs) ⋆ Tr) ⋆ S) ⋆ A) ⋆ Ws) ⋆ Mc) ⋆ R) =
+    (((H ⋆ M) ⋆ Mc) ⋆ (((((((T ⋆ L) ⋆ Rs) ⋆ Tr) ⋆ S) ⋆ A) ⋆ Ws) ⋆ R)) := by
+  rw [sep_rot (A := H) (B := T) (C := M), sep_assoc (H ⋆ M) T L, sep_assoc (H ⋆ M) (T ⋆ L) Rs,
+    sep_assoc (H ⋆ M) _ Tr, sep_assoc (H ⋆ M) _ S, sep_assoc (H ⋆ M) _ A,
+    sep_assoc (H ⋆ M) _ Ws, sep_rot (A := H ⋆ M) (C := Mc), sep_assoc ((H ⋆ M) ⋆ Mc)]
+
+private theorem sb10_to_mm {h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m}
+    (hm : SbMem10 h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m) :
+    let h' := minDfsHdrUpd h mcl mcf ticks
+    (Eq (h'.At hp) ⋆ array (t := i8) h'.mark mrk ⋆ array (t := i32) h'.min_clr mclr ⋆
+      ((((((array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl) ⋆
+        array (t := i32) h.reason rsns) ⋆ array (t := i32) h.trail trl) ⋆
+        array (t := i32) h.shrink_stk sstk) ⋆ array (t := i32) h.arena ar) ⋆
+        array (t := i32) h.wsort wsort ⋆ R)) m := by
+  unfold SbMem10 at hm; rwa [sep_pack_mm] at hm
+
+private theorem sb10_of_mm {h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m}
+    (hm : (Eq ((minDfsHdrUpd h mcl mcf ticks).At hp) ⋆ array (t := i8) h.mark mrk ⋆
+      array (t := i32) h.min_clr mclr ⋆
+      ((((((array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl) ⋆
+        array (t := i32) h.reason rsns) ⋆ array (t := i32) h.trail trl) ⋆
+        array (t := i32) h.shrink_stk sstk) ⋆ array (t := i32) h.arena ar) ⋆
+        array (t := i32) h.wsort wsort ⋆ R)) m) :
+    SbMem10 h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m := by
+  unfold SbMem10; rwa [sep_pack_mm]
+
+private theorem sep_pack_sl {H T M L Rs Tr S W2 A Ws Mc R : Mem 64 → Prop} :
+    (((((((((((H ⋆ T) ⋆ M) ⋆ L) ⋆ Rs) ⋆ Tr) ⋆ S) ⋆ W2) ⋆ A) ⋆ Ws) ⋆ Mc) ⋆ R) =
+    ((((((((H ⋆ Rs) ⋆ M) ⋆ L) ⋆ A) ⋆ Ws) ⋆ W2) ⋆ Mc) ⋆ ((T ⋆ (Tr ⋆ S)) ⋆ R)) := by
+  rw [sep_rot (A := H) (B := T) (C := M), sep_rot (A := H ⋆ M) (B := T) (C := L),
+    sep_rot (A := (H ⋆ M) ⋆ L) (B := T) (C := Rs), sep_rot (A := H ⋆ M) (B := L) (C := Rs),
+    sep_rot (A := H) (B := M) (C := Rs), sep_assoc (((H ⋆ Rs) ⋆ M) ⋆ L) T Tr,
+    sep_assoc (((H ⋆ Rs) ⋆ M) ⋆ L) (T ⋆ Tr) S, sep_assoc T Tr S,
+    sep_rot (A := ((H ⋆ Rs) ⋆ M) ⋆ L) (B := T ⋆ (Tr ⋆ S)) (C := W2),
+    sep_rot (A := (((H ⋆ Rs) ⋆ M) ⋆ L) ⋆ W2) (B := T ⋆ (Tr ⋆ S)) (C := A),
+    sep_rot (A := ((((H ⋆ Rs) ⋆ M) ⋆ L) ⋆ W2) ⋆ A) (B := T ⋆ (Tr ⋆ S)) (C := Ws),
+    sep_rot (A := (((((H ⋆ Rs) ⋆ M) ⋆ L) ⋆ W2) ⋆ A) ⋆ Ws) (B := T ⋆ (Tr ⋆ S)) (C := Mc),
+    sep_rot (A := ((H ⋆ Rs) ⋆ M) ⋆ L) (B := W2) (C := A),
+    sep_rot (A := (((H ⋆ Rs) ⋆ M) ⋆ L) ⋆ A) (B := W2) (C := Ws),
+    sep_assoc (((((((H ⋆ Rs) ⋆ M) ⋆ L) ⋆ A) ⋆ Ws) ⋆ W2) ⋆ Mc)]
+
+private theorem sb11_to_sl {h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m}
+    (hm : SbMem11 h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m) :
+    let h' := minDfsHdrUpd h mcl mcf ticks
+    (Eq (h'.At hp) ⋆ array (t := i32) h'.reason rsns ⋆ array (t := i8) h'.mark mrk ⋆
+      array (t := i32) h'.level lvl ⋆ array (t := i32) h'.arena ar ⋆
+      array (t := i32) h'.wsort wsort ⋆ array (t := i32) h'.work_stk2 ws2 ⋆
+      array (t := i32) h'.min_clr mclr ⋆
+      ((array (t := i32) h.tmp_lits tmp ⋆
+        (array (t := i32) h.trail trl ⋆ array (t := i32) h.shrink_stk sstk)) ⋆ R)) m := by
+  unfold SbMem11 at hm; rwa [sep_pack_sl] at hm
+
+private theorem sb11_of_sl {h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m}
+    (hm : (Eq ((minDfsHdrUpd h mcl mcf ticks).At hp) ⋆ array (t := i32) h.reason rsns ⋆
+      array (t := i8) h.mark mrk ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort ⋆
+      array (t := i32) h.work_stk2 ws2 ⋆ array (t := i32) h.min_clr mclr ⋆
+      ((array (t := i32) h.tmp_lits tmp ⋆
+        (array (t := i32) h.trail trl ⋆ array (t := i32) h.shrink_stk sstk)) ⋆ R)) m) :
+    SbMem11 h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m := by
+  unfold SbMem11; rwa [sep_pack_sl]
+
+private theorem sb_ld_l {P Q : Mem 64 → Prop} {t : Ty} {a : BitVec 64} {v : Val t} {m : Mem 64}
+    (h : (P ⋆ Q) m) (hl : ∀ {m1}, P m1 → loadVal m1 t a = some v) : loadVal m t a = some v :=
+  let ⟨_, hp, hm⟩ := sep_extract_eq2 h; loadVal_frame hm (hl hp)
+
+private theorem sb_ld_l4 {A B C D E : Mem 64 → Prop} {t : Ty} {a : BitVec 64} {v : Val t}
+    {m : Mem 64} (h : ((((A ⋆ B) ⋆ C) ⋆ D) ⋆ E) m)
+    (hl : ∀ {m1}, A m1 → loadVal m1 t a = some v) : loadVal m t a = some v :=
+  sb_ld_l h fun h => sb_ld_l h fun h => sb_ld_l h fun h => sb_ld_l h hl
+
+private theorem sb_ld_arr {P : Mem 64 → Prop} {t : Ty} {a : BitVec 64} {xs : List (Val t)}
+    {i : Nat} {m : Mem 64} (hb : t.bytes ≤ 2 ^ 64) (hi : i < xs.length) (h : (P ⋆ array a xs) m) :
+    loadVal m t (a + BitVec.ofNat 64 (t.bytes * i)) = some (xs[i]'hi) :=
+  loadVal_array hb hi (sep_comm P _ ▸ h)
+
+private theorem sb_st_l {P P' Q : Mem 64 → Prop} {t : Ty} {a : BitVec 64} {v : Val t} {m : Mem 64}
+    (h : (P ⋆ Q) m) (hs : ∀ {m1}, P m1 → storeOk m1 t a ∧ P' (storeMem m1 t a v)) :
+    storeOk m t a ∧ (P' ⋆ Q) (storeMem m t a v) :=
+  let ⟨_, hp, hm⟩ := sep_extract_eq2 h; let ⟨hok, hp'⟩ := hs hp
+  ⟨storeOk_frame hm hok, sep_eq_subst hp' (storeMem_frame hm hok v)⟩
+
+private theorem sb_st_l4 {A A' B C D E : Mem 64 → Prop} {t : Ty} {a : BitVec 64} {v : Val t}
+    {m : Mem 64} (h : ((((A ⋆ B) ⋆ C) ⋆ D) ⋆ E) m)
+    (hs : ∀ {m1}, A m1 → storeOk m1 t a ∧ A' (storeMem m1 t a v)) :
+    storeOk m t a ∧ ((((A' ⋆ B) ⋆ C) ⋆ D) ⋆ E) (storeMem m t a v) :=
+  sb_st_l h fun h => sb_st_l h fun h => sb_st_l h fun h => sb_st_l h hs
+
+private theorem sb_st_arr {P : Mem 64 → Prop} {t : Ty} {a : BitVec 64} {xs : List (Val t)}
+    {i : Nat} {m : Mem 64} (v : Val t) (hb : t.bytes ≤ 2 ^ 64) (hi : i < xs.length)
+    (h : (P ⋆ array a xs) m) :
+    storeOk m t (a + BitVec.ofNat 64 (t.bytes * i)) ∧
+    (P ⋆ array a (xs.set i v)) (storeMem m t (a + BitVec.ofNat 64 (t.bytes * i)) v) :=
+  let ⟨h1, h2⟩ := store_array v hb hi (sep_comm P _ ▸ h); ⟨h1, sep_comm _ P ▸ h2⟩
+
+private theorem sb10_ld_sstk {h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (hi : i < sstk.length)
+    (hm : SbMem10 h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m) :
+    loadVal m i32 (h.shrink_stk + BitVec.ofNat 64 (i32.bytes * i)) = some (sstk[i]'hi) :=
+  sb_ld_l4 hm fun h => sb_ld_arr (by decide) hi h
+
+private theorem sb10_ld_mrk {h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (hi : i < mrk.length)
+    (hm : SbMem10 h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m) :
+    loadVal m i8 (h.mark + BitVec.ofNat 64 (i8.bytes * i)) = some (mrk[i]'hi) :=
+  sb_ld_l4 hm fun h => sb_ld_l4 h fun h => sb_ld_arr (by decide) hi h
+
+private theorem sb10_st_mrk {h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (v : BitVec 8) (hi : i < mrk.length)
+    (hm : SbMem10 h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m) :
+    storeOk m i8 (h.mark + BitVec.ofNat 64 (i8.bytes * i)) ∧
+    SbMem10 h hp tmp (mrk.set i v) lvl rsns trl sstk ar wsort mclr mcl mcf ticks R
+      (storeMem m i8 (h.mark + BitVec.ofNat 64 (i8.bytes * i)) v) :=
+  sb_st_l4 hm fun h => sb_st_l4 h fun h => sb_st_arr v (by decide) hi h
+
+private theorem sb10_st_tmp {h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (v : BitVec 32) (hi : i < tmp.length)
+    (hm : SbMem10 h hp tmp mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R m) :
+    storeOk m i32 (h.tmp_lits + BitVec.ofNat 64 (i32.bytes * i)) ∧
+    SbMem10 h hp (tmp.set i v) mrk lvl rsns trl sstk ar wsort mclr mcl mcf ticks R
+      (storeMem m i32 (h.tmp_lits + BitVec.ofNat 64 (i32.bytes * i)) v) :=
+  sb_st_l4 hm fun h => sb_st_l4 h fun h => sb_st_l h fun h => sb_st_arr v (by decide) hi h
+
+private theorem sb11_ld_ar {h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (hi : i < ar.length)
+    (hm : SbMem11 h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m) :
+    loadVal m i32 (h.arena + BitVec.ofNat 64 (i32.bytes * i)) = some (ar[i]'hi) :=
+  sb_ld_l hm fun h => sb_ld_l h fun h => sb_ld_l h fun h => sb_ld_arr (by decide) hi h
+
+private theorem sb11_ld_lvl {h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (hi : i < lvl.length)
+    (hm : SbMem11 h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m) :
+    loadVal m i32 (h.level + BitVec.ofNat 64 (i32.bytes * i)) = some (lvl[i]'hi) :=
+  sb_ld_l4 hm fun h => sb_ld_l4 h fun h => sb_ld_arr (by decide) hi h
+
+private theorem sb11_ld_mrk {h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (hi : i < mrk.length)
+    (hm : SbMem11 h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m) :
+    loadVal m i8 (h.mark + BitVec.ofNat 64 (i8.bytes * i)) = some (mrk[i]'hi) :=
+  sb_ld_l4 hm fun h => sb_ld_l4 h fun h => sb_ld_l h fun h => sb_ld_arr (by decide) hi h
+
+private theorem sb11_st_mrk {h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (v : BitVec 8) (hi : i < mrk.length)
+    (hm : SbMem11 h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m) :
+    storeOk m i8 (h.mark + BitVec.ofNat 64 (i8.bytes * i)) ∧
+    SbMem11 h hp tmp (mrk.set i v) lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R
+      (storeMem m i8 (h.mark + BitVec.ofNat 64 (i8.bytes * i)) v) :=
+  sb_st_l4 hm fun h => sb_st_l4 h fun h => sb_st_l h fun h => sb_st_arr v (by decide) hi h
+
+private theorem sb11_st_sstk {h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m}
+    {i : Nat} (v : BitVec 32) (hi : i < sstk.length)
+    (hm : SbMem11 h hp tmp mrk lvl rsns trl sstk ws2 ar wsort mclr mcl mcf ticks R m) :
+    storeOk m i32 (h.shrink_stk + BitVec.ofNat 64 (i32.bytes * i)) ∧
+    SbMem11 h hp tmp mrk lvl rsns trl (sstk.set i v) ws2 ar wsort mclr mcl mcf ticks R
+      (storeMem m i32 (h.shrink_stk + BitVec.ofNat 64 (i32.bytes * i)) v) :=
+  sb_st_l4 hm fun h => sb_st_l h fun h => sb_st_arr v (by decide) hi h
+
+section HeadComb
+variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+
+private theorem sb_wp_ld32_64 {base idx : BitVec 64} {i : Nat} {v : BitVec 32}
+    {k : Val i32 → Expr Val Cont rs}
+    (hl : loadVal m i32 (base + BitVec.ofNat 64 (i32.bytes * i)) = some v)
+    (hi : idx.toNat = i) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.var idx, .imm 4, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var base, .var p1.1, ())) fun p2 =>
+      .load i32 (.var p2.1) k) m :=
+  head_wp_mul rfl rfl <| head_wp_add rfl rfl <| head_wp_load (sb_addr4_64 base hi) hl hk
+
+private theorem sb_wp_ld32_32 {base : BitVec 64} {idx : BitVec 32} {i : Nat} {v : BitVec 32}
+    {k : Val i32 → Expr Val Cont rs}
+    (hl : loadVal m i32 (base + BitVec.ofNat 64 (i32.bytes * i)) = some v)
+    (hi : idx.toNat = i) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var idx, ())) fun p1 =>
+      .let_ (Op.mk (.mul i64) (.var p1.1, .imm 4, ())) fun p2 =>
+      .let_ (Op.mk (.add i64) (.var base, .var p2.1, ())) fun p3 =>
+      .load i32 (.var p3.1) k) m :=
+  head_wp_zext rfl (by decide) <| sb_wp_ld32_64 hl (by rw [sb_z64_toNat]; exact hi) hk
+
+private theorem sb_wp_st32_64 {base idx : BitVec 64} {val : Arg Val i32} {i : Nat} {vv : BitVec 32}
+    {P : Mem 64 → Prop} {k : Expr Val Cont rs}
+    (hs : storeOk m i32 (base + BitVec.ofNat 64 (i32.bytes * i)) ∧
+      P (storeMem m i32 (base + BitVec.ofNat 64 (i32.bytes * i)) vv))
+    (hi : idx.toNat = i) (hv : val.val = vv) (hk : ∀ m', P m' → wp Γ Q X k m') :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.var idx, .imm 4, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var base, .var p1.1, ())) fun p2 =>
+      .store (t := i32) val (.var p2.1) k) m :=
+  head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    ⟨sb_addr4_64 base hi ▸ hs.1, hk _ (hv ▸ sb_addr4_64 base hi ▸ hs.2)⟩
+
+private theorem sb_wp_ld8_32 {base : BitVec 64} {idx : BitVec 32} {i : Nat} {v : BitVec 8}
+    {k : Val i8 → Expr Val Cont rs}
+    (hl : loadVal m i8 (base + BitVec.ofNat 64 (i8.bytes * i)) = some v)
+    (hi : idx.toNat = i) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var idx, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var base, .var p1.1, ())) fun p2 =>
+      .load i8 (.var p2.1) k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_add rfl rfl <| head_wp_load (sb_addr1_32 base hi) hl hk
+
+private theorem sb_wp_st8_or8 {base : BitVec 64} {idx : BitVec 32} {i : Nat} {cur : BitVec 8}
+    {P : Mem 64 → Prop} {k : Expr Val Cont rs}
+    (hs : storeOk m i8 (base + BitVec.ofNat 64 (i8.bytes * i)) ∧
+      P (storeMem m i8 (base + BitVec.ofNat 64 (i8.bytes * i)) (cur ||| 8#8)))
+    (hi : idx.toNat = i) (hk : ∀ m', P m' → wp Γ Q X k m') :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var idx, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var base, .var p1.1, ())) fun p2 =>
+      .let_ (Op.mk (.trunc 32 8) (.imm 8, ())) fun p3 =>
+      .let_ (Op.mk (.zext 8 32) (.var cur, ())) fun p4 =>
+      .let_ (Op.mk (.zext 8 32) (.var p3.1, ())) fun p5 =>
+      .let_ (Op.mk (.or i32) (.var p4.1, .var p5.1, ())) fun p6 =>
+      .let_ (Op.mk (.trunc 32 8) (.var p6.1, ())) fun p7 =>
+      .store (t := i8) (.var p7.1) (.var p2.1) k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_add rfl rfl <| head_wp_trunc rfl (by decide) <|
+    head_wp_zext rfl (by decide) <| head_wp_zext rfl (by decide) <| head_wp_or rfl rfl <|
+    head_wp_trunc rfl (by decide) <|
+    ⟨sb_addr1_32 base hi ▸ hs.1, hk _ (sb_or8 cur ▸ sb_addr1_32 base hi ▸ hs.2)⟩
+
+private theorem sb_jnz_ult {n : Nat} {a b : Arg Val (.bits n)} {e₁ e₂ : Expr Val Cont rs}
+    (hT : a.val.toNat < b.val.toNat → wp Γ Q X e₁ m)
+    (hF : b.val.toNat ≤ a.val.toNat → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ult (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.1) e₁ e₂) m :=
+  head_wp_cmp_ult rfl rfl <| head_wp_jnz rfl (fun ht => hT (of_decide_eq_true ht))
+    (fun hf => hF (Nat.le_of_not_lt (of_decide_eq_false hf)))
+
+private theorem sb_jnz_ugt {n : Nat} {a b : Arg Val (.bits n)} {e₁ e₂ : Expr Val Cont rs}
+    (hT : b.val.toNat < a.val.toNat → wp Γ Q X e₁ m)
+    (hF : a.val.toNat ≤ b.val.toNat → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ugt (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.1) e₁ e₂) m :=
+  head_wp_cmp_ugt rfl rfl <| head_wp_jnz rfl (fun ht => hT (of_decide_eq_true ht))
+    (fun hf => hF (Nat.le_of_not_lt (of_decide_eq_false hf)))
+
+private theorem sb_jnz_eq {n : Nat} {a b : Arg Val (.bits n)} {e₁ e₂ : Expr Val Cont rs}
+    (hT : a.val = b.val → wp Γ Q X e₁ m) (hF : a.val ≠ b.val → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .eq (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.1) e₁ e₂) m :=
+  head_wp_cmp_eq rfl rfl <| head_wp_jnz rfl (fun ht => hT (beq_iff_eq.mp ht))
+    (fun hf => hF (beq_eq_false_iff_ne.mp hf))
+
+private theorem sb_jnz_ne {n : Nat} {a b : Arg Val (.bits n)} {e₁ e₂ : Expr Val Cont rs}
+    (hT : a.val ≠ b.val → wp Γ Q X e₁ m) (hF : a.val = b.val → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ne (.bits n) .bool rfl) (a, b, ())) fun c =>
+      .jnz (.var c.1) e₁ e₂) m :=
+  head_wp_cmp_ne rfl rfl <| head_wp_jnz rfl (fun ht => hT (bne_iff_ne.mp ht))
+    (fun hf => hF (bne_eq_false_iff_eq.mp hf))
+
+private theorem sb_jnz_and8_eq0 {a : BitVec 8} {e₁ e₂ : Expr Val Cont rs}
+    (hT : (a &&& 8#8) = 0#8 → wp Γ Q X e₁ m) (hF : (a &&& 8#8) ≠ 0#8 → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.trunc 32 8) (.imm 8, ())) fun p1 =>
+      .let_ (Op.mk (.zext 8 32) (.var a, ())) fun p2 =>
+      .let_ (Op.mk (.zext 8 32) (.var p1.1, ())) fun p3 =>
+      .let_ (Op.mk (.and i32) (.var p2.1, .var p3.1, ())) fun p4 =>
+      .let_ (Op.mk (.trunc 32 8) (.imm 0, ())) fun p5 =>
+      .let_ (Op.mk (.zext 8 32) (.var p5.1, ())) fun p6 =>
+      .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var p4.1, .var p6.1, ())) fun p7 =>
+      .jnz (.var p7.1) e₁ e₂) m :=
+  head_wp_trunc rfl (by decide) <| head_wp_zext rfl (by decide) <| head_wp_zext rfl (by decide) <|
+    head_wp_and rfl rfl <| head_wp_trunc rfl (by decide) <| head_wp_zext rfl (by decide) <|
+    head_wp_cmp_eq rfl rfl <| head_wp_jnz rfl
+      (fun ht => hT ((sb_and8_eq0 a).mp ht))
+      (fun hf => hF fun h0 => Bool.false_ne_true (hf.symm.trans ((sb_and8_eq0 a).mpr h0)))
+
+private theorem sb_jnz_and2_eq0 {a : BitVec 8} {e₁ e₂ : Expr Val Cont rs}
+    (hT : (a &&& 2#8) = 0#8 → wp Γ Q X e₁ m) (hF : (a &&& 2#8) ≠ 0#8 → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.trunc 32 8) (.imm 2, ())) fun p1 =>
+      .let_ (Op.mk (.zext 8 32) (.var a, ())) fun p2 =>
+      .let_ (Op.mk (.zext 8 32) (.var p1.1, ())) fun p3 =>
+      .let_ (Op.mk (.and i32) (.var p2.1, .var p3.1, ())) fun p4 =>
+      .let_ (Op.mk (.trunc 32 8) (.imm 0, ())) fun p5 =>
+      .let_ (Op.mk (.zext 8 32) (.var p5.1, ())) fun p6 =>
+      .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var p4.1, .var p6.1, ())) fun p7 =>
+      .jnz (.var p7.1) e₁ e₂) m :=
+  head_wp_trunc rfl (by decide) <| head_wp_zext rfl (by decide) <| head_wp_zext rfl (by decide) <|
+    head_wp_and rfl rfl <| head_wp_trunc rfl (by decide) <| head_wp_zext rfl (by decide) <|
+    head_wp_cmp_eq rfl rfl <| head_wp_jnz rfl
+      (fun ht => hT ((sb_and2_eq0 a).mp ht))
+      (fun hf => hF fun h0 => Bool.false_ne_true (hf.symm.trans ((sb_and2_eq0 a).mpr h0)))
+
+private theorem sb_pass_join3 {J : Cont [i64, i64, .bool]}
+    {entry : Tup Cont [[i64, i64, .bool]] → Expr Val Cont rs}
+    (he : ∀ Js : Cont [i64, i64, .bool], (∀ xs m', J xs m' → Js xs m') →
+      wp Γ Q X (entry (Js, ())) m) :
+    wp Γ Q X (.group (sig := [[i64, i64, .bool]])
+      (fun _ => .cons (fun p => .jump J (.var p.1, .var p.2.1, .var p.2.2.1, ())) .nil)
+      entry) m :=
+  wp_join_group J (fun _ p _ h => by
+    rcases p with ⟨a, b, c, ⟨⟩⟩; rw [Blocks.get_here]; exact h) he
+
+private theorem sb_pass_join1_of3 {J : Cont [i64, i64, .bool]} {op sl : BitVec 64}
+    {entry : Tup Cont [[.bool]] → Expr Val Cont rs}
+    (he : ∀ Js : Cont [.bool], (∀ p m', J (op, sl, p.1, ()) m' → Js p m') →
+      wp Γ Q X (entry (Js, ())) m) :
+    wp Γ Q X (.group (sig := [[.bool]])
+      (fun _ => .cons (fun p => .jump J (.var op, .var sl, .var p.1, ())) .nil)
+      entry) m :=
+  wp_join_group (fun p m' => J (op, sl, p.1, ()) m')
+    (fun _ p _ h => by rcases p with ⟨b, ⟨⟩⟩; rw [Blocks.get_here]; exact h) he
+
+private theorem sb_pass_join1 {J : Cont [.bool]}
+    {entry : Tup Cont [[.bool]] → Expr Val Cont rs}
+    (he : ∀ Js : Cont [.bool], (∀ p m', J p m' → Js p m') → wp Γ Q X (entry (Js, ())) m) :
+    wp Γ Q X (.group (sig := [[.bool]])
+      (fun _ => .cons (fun p => .jump J (.var p.1, ())) .nil) entry) m :=
+  wp_join_group J (fun _ p _ h => by rcases p with ⟨b, ⟨⟩⟩; rw [Blocks.get_here]; exact h) he
+
+end HeadComb
 
 /-! ## 2. Factored Tail Expr & WP Proof (`if (failed || uip == 0xFFFFFFFFu) ...`) -/
 
@@ -213,6 +542,21 @@ public noncomputable abbrev shrinkAfterExpr {V : Ty → Type} {C : List Ty → T
           (.var uip, .imm (4294967295 : BitVec 32), ())) fun cmpu =>
        .jnz (.var cmpu.fst) (.jump Jt.fst ()) succBody)
 
+private theorem sb_wp_bit8_clear {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} {sv : BitVec 32} {i : Nat} {cur : BitVec 8}
+    {P : Mem 64 → Prop} {k : Expr Val Cont rs}
+    (hl : loadVal m i8 (base + BitVec.ofNat 64 (i8.bytes * i)) = some cur)
+    (hs : storeOk m i8 (base + BitVec.ofNat 64 (i8.bytes * i)) ∧
+      P (storeMem m i8 (base + BitVec.ofNat 64 (i8.bytes * i)) (cur &&& 0xF7#8)))
+    (hi : sv.toNat = i) (hk : ∀ m', P m' → wp Γ Q X k m') :
+    wp Γ Q X (shrinkBit8ClearExpr base sv k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_add rfl rfl <|
+    head_wp_zext rfl (by decide) <| head_wp_add rfl rfl <|
+    head_wp_load (sb_addr1_32 base hi) hl <| head_wp_trunc rfl (by decide) <|
+    head_wp_zext rfl (by decide) <| head_wp_zext rfl (by decide) <| head_wp_and rfl rfl <|
+    head_wp_trunc rfl (by decide) <|
+    ⟨sb_addr1_32 base hi ▸ hs.1, hk _ (sb_and247 cur ▸ sb_addr1_32 base hi ▸ hs.2)⟩
+
 private theorem shrink_after_fail_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {hp : Val i64} {vals mrk mrk1 : List (BitVec 8)}
     {tmp mclr mclr1 lvl rsns ws2 sstk sstk1 wsort wsort1 ar trl : List (BitVec 32)}
@@ -220,10 +564,7 @@ private theorem shrink_after_fail_wp {Γ : Env} {F_cur : List (List Nat)} {h : F
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [.bool]} {X : XPost}
     (hbds : MinBaseBounds h mrk mclr lvl rsns ws2 wsort ar trl vals)
     (hsstk_len : h.max_vars.toNat ≤ sstk.length)
-    (htmp_len0 : h.max_vars.toNat ≤ tmp.length)
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
-    (_hbeg_end : beg.toNat < end_b.toNat) (_hend_kl : end_b.toNat ≤ keepLen)
-    (_hkl_cv : keepLen ≤ h.cur_vars.toNat)
     (hblk_lvl : ∀ k, beg.toNat ≤ k → k < end_b.toNat →
       (lvl[(tmp[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = blvl.toNat)
     (hkeep : ∀ k < keepLen, tmp[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
@@ -233,22 +574,13 @@ private theorem shrink_after_fail_wp {Γ : Env} {F_cur : List (List Nat)} {h : F
     (hsl_bv : slen_bv.toNat = slen)
     (hb : ShrinkBaseInv h vals mrk mrk1 tmp mclr mclr1 lvl rsns sstk sstk1 wsort wsort1 ar trl
       mcl1 mcf1 slen keepLen)
-    (hm : (Eq ((minDfsHdrUpd h mcl1 mcf1 ticks1).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
-      array (t := i8) h.mark mrk1 ⋆ array (t := i32) h.level lvl ⋆
-      array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-      array (t := i32) h.shrink_stk sstk1 ⋆ array (t := i32) h.arena ar ⋆
-      array (t := i32) h.wsort wsort1 ⋆ array (t := i32) h.min_clr mclr1 ⋆ R) m)
+    (hm : SbMem10 h hp tmp mrk1 lvl rsns trl sstk1 ar wsort1 mclr1 mcl1 mcf1 ticks1 R m)
     (hQ : ∀ (ok : Bool) (mrk' : List (BitVec 8))
       (tmp' mclr' sstk' wsort' : List (BitVec 32))
       (mcl' mcf' ticks' : BitVec 64) (m' : Mem 64),
-      let h' := minDfsHdrUpd h mcl' mcf' ticks'
       ShrinkBlkPost F_cur h keepLen beg end_b blvl ok
         vals mrk mrk' tmp tmp' mclr mclr' lvl rsns sstk sstk' wsort wsort' ar trl mcl' mcf' →
-      (Eq (h'.At hp) ⋆ array (t := i32) h.tmp_lits tmp' ⋆ array (t := i8) h.mark mrk' ⋆
-       array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-       array (t := i32) h.trail trl ⋆ array (t := i32) h.shrink_stk sstk' ⋆
-       array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort' ⋆
-       array (t := i32) h.min_clr mclr' ⋆ R) m' →
+      SbMem10 h hp tmp' mrk' lvl rsns trl sstk' ar wsort' mclr' mcl' mcf' ticks' R m' →
       Q (ok, ()) m') :
     wp Γ Q X
       (.group (sig := [[i64]]) (fun Ls => .cons (fun i =>
@@ -262,72 +594,67 @@ private theorem shrink_after_fail_wp {Γ : Env} {F_cur : List (List Nat)} {h : F
               .jump Ls.fst (.var i1.fst, ())))
           (.ret (.imm false, ()))) .nil)
         (fun Ls => .jump Ls.fst (.imm 0, ()))) m := by
-  have hcv := hbds.cv_le
-  have hmv31 := hbds.mv_lt
-  have _ := htmp_len0
-  refine wp_loop_group (ts := [i64]) (fun n (i_bv, ()) m_i =>
-      n = slen - i_bv.toNat ∧ i_bv.toNat ≤ slen ∧
-      ∃ mrk_i, ShrinkBaseInv h vals mrk mrk_i tmp mclr mclr1 lvl rsns sstk sstk1 wsort wsort1 ar trl
+  refine wp_while_state1 (fun st : BitVec 64 × List (BitVec 8) => st.1)
+    (fun st => slen - st.1.toNat)
+    (fun st m_i => st.1.toNat ≤ slen ∧
+      ShrinkBaseInv h vals mrk st.2 tmp mclr mclr1 lvl rsns sstk sstk1 wsort wsort1 ar trl
         mcl1 mcf1 slen keepLen ∧
-        (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
-          ∃ j, i_bv.toNat ≤ j ∧ j < slen ∧ (sstk1[j]?.getD 0#32).toNat = w) ∧
-        (Eq ((minDfsHdrUpd h mcl1 mcf1 ticks1).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
-         array (t := i8) h.mark mrk_i ⋆ array (t := i32) h.level lvl ⋆
-         array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-         array (t := i32) h.shrink_stk sstk1 ⋆ array (t := i32) h.arena ar ⋆
-         array (t := i32) h.wsort wsort1 ⋆ array (t := i32) h.min_clr mclr1 ⋆ R) m_i) ?_ ?_
-  · rintro L n_i ⟨i_bv, ⟨⟩⟩ m_i hL ⟨rfl, hi_le, mrk_i, hb_i, hrem_i, hm_i⟩
-    rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hi_lt : i_bv.toNat < slen := by
-            have : i_bv.toNat < slen_bv.toNat := by assumption
-            omega
-          have hsi_len : i_bv.toNat < sstk1.length := by
-            have := hb_i.slen_le; rw [hb_i.sstk_len]; exact lt_of_lt_of_le (by omega)
-              (le_trans hcv hsstk_len)
-          obtain ⟨hsv_lt, hsv_arr, hb2, _, hrem2⟩ :=
-            shrink_clear_step hbds htr hsstk_len hb_i hi_lt hrem_i
-          let sv := sstk1[i_bv.toNat]'hsi_len
-          have hi1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 := by
-            have := hb_i.slen_le; exact Common.bv64_add1_toNat (by omega)
-          have h4 : (i_bv * 4#64).toNat / 4 = i_bv.toNat := by
-            have := hb_i.slen_le; exact Common.bv64_mul4_div4_mul (by omega)
-          have h4_bd : (i_bv * 4#64).toNat / 4 < sstk1.length := by rw [h4]; exact hsi_len
-          have hmrk_bd : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat <
-              mrk_i.length := by simp only [Common.bv32_setWidth64_toNat, h4]; exact hsv_arr
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine hL (slen - (i_bv + 1#64).toNat) (i_bv + 1#64, ()) _ (by rw [hi1]; omega)
-                ⟨rfl, by rw [hi1]; omega, _, hb2, by rw [hi1]; exact hrem2, ?_⟩
-              rw [← sb_mrk_clear8_eq h4 h4_bd hsi_len hmrk_bd]; framecalc
-      · ftactic =>
-          have hi_eq : i_bv.toNat = slen := by
-            have : ¬ (i_bv.toNat < slen_bv.toNat) := by assumption
-            omega
-          subst hi_eq
-          have hno8_f : ∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8 := fun w hw => by
-            by_cases hnz : (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8
-            · exact hnz
-            · obtain ⟨j, hj1, hj2, _⟩ := hrem_i w hw hnz; omega
-          refine hQ false mrk_i tmp mclr1 sstk1 wsort1 mcl1 mcf1 ticks1 m_i
-            ⟨rfl, hb_i.mrk_len, hb_i.mclr_len, hb_i.sstk_len, hb_i.wsort_len, hb_i.mcl_le,
-              hb_i.min_inv, hb_i.mrk_above, hno8_f, hb_i.mono2, (fun _ => rfl),
-              (fun _ _ _ => rfl), (fun _ _ => rfl), (fun k hk1 hk2 _ => hblk_lvl k hk1 hk2),
-              (fun hnd _ => hnd), (fun hE => hE),
-              (fun k hk hne => ⟨(hkeep k hk hne).1, (hkeep k hk hne).2.1,
-                hb_i.mono2 _ (by have := (hkeep k hk hne).1; omega) (hkeep k hk hne).2.2⟩)⟩
-            hm_i
-  · intro L hL
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine hL slen (0#64, ()) m ⟨by simp, Nat.zero_le _, mrk1, hb,
-          fun w hw h8 => by
-            obtain ⟨j, hj, hje⟩ := hb.bit8_sstk w hw h8; exact ⟨j, Nat.zero_le _, hj, hje⟩,
-          hm⟩
+      (∀ w < h.cur_vars.toNat, (st.2[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
+        ∃ j, st.1.toNat ≤ j ∧ j < slen ∧ (sstk1[j]?.getD 0#32).toNat = w) ∧
+      SbMem10 h hp tmp st.2 lvl rsns trl sstk1 ar wsort1 mclr1 mcl1 mcf1 ticks1 R m_i)
+    (fun _ hL => head_wp_jump rfl rfl <| hL (0#64, mrk1) m ⟨Nat.zero_le _, hb,
+      fun w hw h8 => let ⟨j, hj, hje⟩ := hb.bit8_sstk w hw h8; ⟨j, Nat.zero_le _, hj, hje⟩, hm⟩)
+    ?_
+  rintro L ⟨i_bv, mrk_i⟩ m_i ⟨hi_le, hb_i, hrem_i, hm_i⟩ ih
+  rw [Blocks.get_here]
+  refine sb_jnz_ult (fun hi_lt' => ?_) (fun hi_ge => ?_)
+  · have hi_lt : i_bv.toNat < slen := hsl_bv ▸ hi_lt'
+    have hsi_len : i_bv.toNat < sstk1.length := hb_i.sstk_len.symm ▸
+      Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hi_lt hb_i.slen_le) (Nat.le_trans hbds.cv_le hsstk_len)
+    obtain ⟨_, hsv_arr, hb2, _, hrem2⟩ := shrink_clear_step hbds htr hsstk_len hb_i hi_lt hrem_i
+    have hi1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 :=
+      sb_add1_64 hi_lt (sb_lt64 (Nat.le_trans hb_i.slen_le hbds.cv_le) hbds.mv_lt)
+    refine sb_wp_ld32_64 (sb10_ld_sstk hsi_len hm_i) rfl <|
+      sb_wp_bit8_clear (sb10_ld_mrk hsv_arr hm_i)
+        (sb10_st_mrk _ hsv_arr hm_i) rfl fun m1 hm1 =>
+      head_wp_add rfl rfl <| head_wp_jump rfl rfl <|
+      ih (i_bv + 1#64, _) m1 (hi1 ▸ Nat.sub_lt_sub_left hi_lt (Nat.lt_succ_self _))
+        ⟨hi1 ▸ hi_lt, by rw [sb_getD hsv_arr]; exact hb2,
+         hi1 ▸ by rw [sb_getD hsv_arr]; exact hrem2, hm1⟩
+  · have hi_eq : i_bv.toNat = slen := Nat.le_antisymm hi_le (hsl_bv ▸ hi_ge)
+    have hno8_f : ∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8 := fun w hw =>
+      Classical.byContradiction fun hnz =>
+        let ⟨_, hj1, hj2, _⟩ := hrem_i w hw hnz; Nat.not_lt_of_ge (hi_eq ▸ hj1) hj2
+    exact head_wp_ret rfl <| hQ false mrk_i tmp mclr1 sstk1 wsort1 mcl1 mcf1 ticks1 m_i
+      ⟨rfl, hb_i.mrk_len, hb_i.mclr_len, hb_i.sstk_len, hb_i.wsort_len, hb_i.mcl_le,
+        hb_i.min_inv, hb_i.mrk_above, hno8_f, hb_i.mono2, fun _ => rfl, fun _ _ _ => rfl,
+        fun _ _ => rfl, fun k hk1 hk2 _ => hblk_lvl k hk1 hk2, fun hnd _ => hnd, id,
+        fun k hk hne => ⟨(hkeep k hk hne).1, (hkeep k hk hne).2.1,
+          hb_i.mono2 _ (Nat.div_lt_of_lt_mul (hkeep k hk hne).1) (hkeep k hk hne).2.2⟩⟩ hm_i
+
+private def ShrinkSuccMarkInv (h : FullHdr) (hp : BitVec 64) (mrk1 : List (BitVec 8))
+    (tmp_f mclr lvl rsns trl sstk1 ar wsort1 : List (BitVec 32)) (ticks1 : BitVec 64)
+    (slen : Nat) (R : Mem 64 → Prop)
+    (st : BitVec 64 × List (BitVec 8) × List (BitVec 32) × BitVec 64 × BitVec 64)
+    (m_i : Mem 64) : Prop :=
+  let i_bv := st.1; let mrk_i := st.2.1; let mclr_i := st.2.2.1
+  let mcl_i := st.2.2.2.1; let mcf_i := st.2.2.2.2
+  i_bv.toNat ≤ slen ∧ mrk_i.length = mrk1.length ∧ mclr_i.length = mclr.length ∧
+  mcl_i.toNat ≤ h.max_vars.toNat ∧
+  (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 0xF1#8) = 0#8) ∧
+  (mcf_i = 0#64 → ∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 6#8) ≠ 0#8 →
+    ∃ k < mcl_i.toNat, (mclr_i[k]?.getD 0#32).toNat = w) ∧
+  (∀ w, h.cur_vars.toNat ≤ w → mrk_i[w]? = mrk1[w]?) ∧
+  (∀ w < h.cur_vars.toNat,
+    (mrk1[w]?.getD 0#8 &&& 2#8) ≠ 0#8 → (mrk_i[w]?.getD 0#8 &&& 2#8) ≠ 0#8) ∧
+  (∀ k < i_bv.toNat, (mrk_i[(sstk1[k]?.getD 0#32).toNat]?.getD 0#8 &&& 2#8) ≠ 0#8) ∧
+  (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
+    ∃ j, i_bv.toNat ≤ j ∧ j < slen ∧ (sstk1[j]?.getD 0#32).toNat = w) ∧
+  (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 2#8) ≠ 0#8 →
+    (mrk1[w]?.getD 0#8 &&& 2#8) ≠ 0#8 ∨ (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8) ∧
+  (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
+    (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8) ∧
+  SbMem10 h hp tmp_f mrk_i lvl rsns trl sstk1 ar wsort1 mclr_i mcl_i mcf_i ticks1 R m_i
 
 private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {hp : Val i64} {vals mrk mrk1 : List (BitVec 8)}
@@ -364,22 +691,13 @@ private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {
     (htf_tail : ∀ k, keepLen ≤ k → tmp_f[k]? = tmp[k]?)
     (htf_beg : tmp_f[beg.toNat]? = some (uip ^^^ 1#32))
     (htf_rest : ∀ k, beg.toNat < k → k < end_b.toNat → tmp_f[k]? = some 0xFFFFFFFF#32)
-    (hm : (Eq ((minDfsHdrUpd h mcl1 mcf1 ticks1).At hp) ⋆ array (t := i32) h.tmp_lits tmp_f ⋆
-      array (t := i8) h.mark mrk1 ⋆ array (t := i32) h.level lvl ⋆
-      array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-      array (t := i32) h.shrink_stk sstk1 ⋆ array (t := i32) h.arena ar ⋆
-      array (t := i32) h.wsort wsort1 ⋆ array (t := i32) h.min_clr mclr1 ⋆ R) m)
+    (hm : SbMem10 h hp tmp_f mrk1 lvl rsns trl sstk1 ar wsort1 mclr1 mcl1 mcf1 ticks1 R m)
     (hQ : ∀ (ok : Bool) (mrk' : List (BitVec 8))
       (tmp' mclr' sstk' wsort' : List (BitVec 32))
       (mcl' mcf' ticks' : BitVec 64) (m' : Mem 64),
-      let h' := minDfsHdrUpd h mcl' mcf' ticks'
       ShrinkBlkPost F_cur h keepLen beg end_b blvl ok
         vals mrk mrk' tmp tmp' mclr mclr' lvl rsns sstk sstk' wsort wsort' ar trl mcl' mcf' →
-      (Eq (h'.At hp) ⋆ array (t := i32) h.tmp_lits tmp' ⋆ array (t := i8) h.mark mrk' ⋆
-       array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-       array (t := i32) h.trail trl ⋆ array (t := i32) h.shrink_stk sstk' ⋆
-       array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort' ⋆
-       array (t := i32) h.min_clr mclr' ⋆ R) m' →
+      SbMem10 h hp tmp' mrk' lvl rsns trl sstk' ar wsort' mclr' mcl' mcf' ticks' R m' →
       Q (ok, ()) m') :
     wp Γ Q X
       (.group (sig := [[i64]]) (fun Li => .cons (fun i =>
@@ -396,133 +714,74 @@ private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {
               .jump Li.fst (.var i1.fst, ())))
           (.ret (.imm true, ()))) .nil)
         (fun Li => .jump Li.fst (.imm 0, ()))) m := by
-  have hcv := hbds.cv_le
-  have hmv31 := hbds.mv_lt
-  have hcv32 : h.cur_vars.toNat < 2 ^ 32 := by omega
-  have hmrk1_cv : h.cur_vars.toNat ≤ mrk1.length := by
-    rw [hb.mrk_len]; exact le_trans hcv hbds.mrk_len
-  have hmclr_cv : h.cur_vars.toNat ≤ mclr.length := le_trans hcv hbds.mclr_len
-  have hsstk1_cv : h.cur_vars.toNat ≤ sstk1.length := by
-    rw [hb.sstk_len]; exact le_trans hcv hsstk_len
-  refine wp_loop_group (ts := [i64]) (fun n (i_bv, ()) m_i =>
-      n = slen - i_bv.toNat ∧ i_bv.toNat ≤ slen ∧
-      ∃ (mrk_i : List (BitVec 8)) (mclr_i : List (BitVec 32)) (mcl_i mcf_i : BitVec 64),
-        mrk_i.length = mrk1.length ∧ mclr_i.length = mclr.length ∧
-        mcl_i.toNat ≤ h.max_vars.toNat ∧
-        (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 0xF1#8) = 0#8) ∧
-        (mcf_i = 0#64 → ∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 6#8) ≠ 0#8 →
-          ∃ k < mcl_i.toNat, (mclr_i[k]?.getD 0#32).toNat = w) ∧
-        (∀ w, h.cur_vars.toNat ≤ w → mrk_i[w]? = mrk1[w]?) ∧
-        (∀ w < h.cur_vars.toNat,
-          (mrk1[w]?.getD 0#8 &&& 2#8) ≠ 0#8 → (mrk_i[w]?.getD 0#8 &&& 2#8) ≠ 0#8) ∧
-        (∀ k < i_bv.toNat, (mrk_i[(sstk1[k]?.getD 0#32).toNat]?.getD 0#8 &&& 2#8) ≠ 0#8) ∧
-        (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
-          ∃ j, i_bv.toNat ≤ j ∧ j < slen ∧ (sstk1[j]?.getD 0#32).toNat = w) ∧
-        (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 2#8) ≠ 0#8 →
-          (mrk1[w]?.getD 0#8 &&& 2#8) ≠ 0#8 ∨ (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8) ∧
-        (∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
-          (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8) ∧
-        (Eq ((minDfsHdrUpd h mcl_i mcf_i ticks1).At hp) ⋆ array (t := i32) h.tmp_lits tmp_f ⋆
-         array (t := i8) h.mark mrk_i ⋆ array (t := i32) h.level lvl ⋆
-         array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-         array (t := i32) h.shrink_stk sstk1 ⋆ array (t := i32) h.arena ar ⋆
-         array (t := i32) h.wsort wsort1 ⋆ array (t := i32) h.min_clr mclr_i ⋆ R) m_i) ?_ ?_
-  · rintro Li n_i ⟨i_bv, ⟨⟩⟩ m_i hLi ⟨rfl, hi_le, mrk_i, mclr_i, mcl_i, mcf_i, hmrki, hmclri,
-        hmcli, hdom_i, hcov_i, hm_ab, hm2_i, hdone_2, hrem8, hnew2, h8orig, hm_i⟩
-    rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hi_lt : i_bv.toNat < slen := by
-            have : i_bv.toNat < slen_bv.toNat := by assumption
-            omega
-          have hsi_len : i_bv.toNat < sstk1.length := by
-            have := hb.slen_le; exact lt_of_lt_of_le (by omega) hsstk1_cv
-          let sv := sstk1[i_bv.toNat]'hsi_len
-          have hstep_all := shrink_succ_mark_step hcv32 hcv hmrk1_cv hmclr_cv hsstk1_cv
-            hb.slen_le hb.sstk_lt hstk1 hi_lt hmrki hmclri hmcli hdom_i hcov_i hm_ab hm2_i
-            hdone_2 hrem8 hnew2 h8orig (ticks1 := ticks1)
-          obtain ⟨hsv_lt, hsv_arr, _, _, _, hmf_len, hcf_len, hml_le, hdomf, hcovf, hfab, hm2f,
-            hdone2f, hrem8f, hnew2f, h8of⟩ := hstep_all
-          have h4_s : (i_bv * 4#64).toNat / 4 = i_bv.toNat := by
-            have := hb.slen_le; exact Common.bv64_mul4_div4_mul (by omega)
-          have h4_bd : (i_bv * 4#64).toNat / 4 < sstk1.length := by rw [h4_s]; exact hsi_len
-          have hmrk_bd : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat <
-              mrk_i.length := by simp only [Common.bv32_setWidth64_toNat, h4_s]; exact hsv_arr
-          let mrk_mid := mrk_i.set sv.toNat (mrk_i[sv.toNat]?.getD 0#8 &&& 0xF7#8)
-          let h_mid := minDfsHdrUpd h mcl_i mcf_i ticks1
-          have hsv_eq : sstk1[(i_bv * 4#64).toNat / 4]'h4_bd = sv := by
-            dsimp only [sv]; simp only [h4_s]
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMm
-              refine ⟨h_mid, mrk_mid, mclr_i,
-                array (t := i32) h.tmp_lits tmp_f ⋆ array (t := i32) h.level lvl ⋆
-                  array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-                  array (t := i32) h.shrink_stk sstk1 ⋆ array (t := i32) h.arena ar ⋆
-                  array (t := i32) h.wsort wsort1 ⋆ R,
-                hcv32, by dsimp only [mrk_mid]; rw [List.length_set, hmrki]; exact hmrk1_cv,
-                by rw [hmclri]; exact hmclr_cv, ?_, fun m_fin hm_fin => ?_⟩
-              · dsimp only [mrk_mid, sv]
-                rw [← sb_mrk_clear8_eq h4_s h4_bd hsi_len hmrk_bd, minDfsHdr_mark, minDfsHdr_mclr]
-                framecalc
-              · have h_fin_eq := minDfsHdrUpd_minMarkHdr h mcf_i ticks1 mcl_i mrk_mid sv.toNat 2#8
-                have hhi1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 := by
-                  have := hb.slen_le; exact Common.bv64_add1_toNat (by omega)
-                have hsv_eq2 : (sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).toNat = sv.toNat :=
-                  congrArg BitVec.toNat hsv_eq
-                rw [hsv_eq2] at hm_fin
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    refine hLi (slen - (i_bv + 1#64).toNat) (i_bv + 1#64, ()) m_fin
-                      (by rw [hhi1]; omega)
-                      ⟨rfl, by rw [hhi1]; omega,
-                        minMarkMrk h_mid mrk_mid sv.toNat 2#8,
-                        minMarkMclr h_mid mrk_mid mclr_i sv.toNat 2#8,
-                        (minMarkHdr h_mid mrk_mid sv.toNat 2#8).min_clr_len,
-                        (minMarkHdr h_mid mrk_mid sv.toNat 2#8).min_clr_full,
-                        hmf_len, hcf_len, hml_le, hdomf, hcovf, hfab, hm2f,
-                        by rw [hhi1]; exact hdone2f, by rw [hhi1]; exact hrem8f, hnew2f, h8of, ?_⟩
-                    rw [← h_fin_eq]
-                    rw [minDfsHdr_mark, minDfsHdr_mclr] at hm_fin
-                    framecalc
-      · ftactic =>
-          have hi_eq : i_bv.toNat = slen := by
-            have : ¬ (i_bv.toNat < slen_bv.toNat) := by assumption
-            omega
-          subst hi_eq
-          have hno8_f : ∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8 := fun w hw => by
-            by_cases hnz : (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8
-            · exact hnz
-            · obtain ⟨j, hj1, hj2, _⟩ := hrem8 w hw hnz; omega
-          have h8_to_2 : ∀ w < h.cur_vars.toNat, (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
-              (mrk_i[w]?.getD 0#8 &&& 2#8) ≠ 0#8 := fun w hw h8 => by
-            obtain ⟨j, hj, hjeq⟩ := hb.bit8_sstk w hw h8
-            rw [← hjeq]; exact hdone_2 j hj
-          obtain ⟨hmin_f, hEnt_f, hlvl_f, hkeep_f⟩ := shrink_blk_success_finish hbds
-            htmp_len0 htr hbeg_end hend_kl hkl_cv hkeep hb htf_len hdom_i hcov_i hm2_i h8_to_2
-            hnew2 huip_te huip_eq huip_8 huip_lvl hres1 hblk1 htf_out htf_beg htf_rest
-          exact hQ true mrk_i tmp_f mclr_i sstk1 wsort1 mcl_i mcf_i ticks1 m_i
-            ⟨htf_len, hmrki.trans hb.mrk_len, hmclri, hb.sstk_len, hb.wsort_len,
-              hmcli, hmin_f, fun w hw => (hm_ab w hw).trans (hb.mrk_above w hw), hno8_f,
-              fun w hw h2 => hm2_i w hw (hb.mono2 w hw h2), (fun hf' => by cases hf'),
-              htf_out, htf_tail, hlvl_f,
-              fun hnd hout => shrink_tmp_nodup (by omega) (by rw [htf_len]; omega)
-                huip_lvl htf_out htf_beg htf_rest hnd hout,
-              hEnt_f, hkeep_f⟩
-            hm_i
-  · intro Li hLi
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine hLi slen (0#64, ()) m ⟨by simp, Nat.zero_le _, mrk1, mclr1, mcl1, mcf1, rfl,
-          hb.mclr_len, hb.mcl_le, hb.min_inv.mrk_dom, hb.min_inv.clr_cov, fun _ _ => rfl,
-          fun _ _ h => h, fun k hk => by simp at hk,
-          fun w hw h8 => by
-            obtain ⟨j, hj, hjeq⟩ := hb.bit8_sstk w hw h8; exact ⟨j, Nat.zero_le _, hj, hjeq⟩,
-          fun _ _ h => Or.inl h, fun _ _ h => h, hm⟩
+  have hcv32 : h.cur_vars.toNat < 2 ^ 32 := sb_cv_lt32 hbds.cv_le hbds.mv_lt
+  have hmrk1_cv : h.cur_vars.toNat ≤ mrk1.length :=
+    hb.mrk_len.symm ▸ Nat.le_trans hbds.cv_le hbds.mrk_len
+  have hmclr_cv : h.cur_vars.toNat ≤ mclr.length := Nat.le_trans hbds.cv_le hbds.mclr_len
+  have hsstk1_cv : h.cur_vars.toNat ≤ sstk1.length :=
+    hb.sstk_len.symm ▸ Nat.le_trans hbds.cv_le hsstk_len
+  let St := BitVec 64 × List (BitVec 8) × List (BitVec 32) × BitVec 64 × BitVec 64
+  refine wp_while_state1 (fun st : St => st.1) (fun st => slen - st.1.toNat)
+    (ShrinkSuccMarkInv h hp mrk1 tmp_f mclr lvl rsns trl sstk1 ar wsort1 ticks1 slen R)
+    (fun _ hLi => head_wp_jump rfl rfl <| hLi (0#64, mrk1, mclr1, mcl1, mcf1) m
+      ⟨Nat.zero_le _, rfl, hb.mclr_len, hb.mcl_le, hb.min_inv.mrk_dom, hb.min_inv.clr_cov,
+        fun _ _ => rfl, fun _ _ h => h, fun _ hk => absurd hk (Nat.not_lt_zero _),
+        fun w hw h8 => let ⟨j, hj, hje⟩ := hb.bit8_sstk w hw h8; ⟨j, Nat.zero_le _, hj, hje⟩,
+        fun _ _ h => Or.inl h, fun _ _ h => h, hm⟩) ?_
+  rintro Li ⟨i_bv, mrk_i, mclr_i, mcl_i, mcf_i⟩ m_i ⟨hi_le, hmrki, hmclri, hmcli, hdom_i,
+    hcov_i, hm_ab, hm2_i, hdone_2, hrem8, hnew2, h8orig, hm_i⟩ ih
+  rw [Blocks.get_here]
+  refine sb_jnz_ult (fun hi_lt' => ?_) (fun hi_ge => ?_)
+  · have hi_lt : i_bv.toNat < slen := hsl_bv ▸ hi_lt'
+    have hsi_len : i_bv.toNat < sstk1.length :=
+      Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hi_lt hb.slen_le) hsstk1_cv
+    let sv := sstk1[i_bv.toNat]'hsi_len
+    obtain ⟨_, hsv_arr, _, _, _, hmf_len, hcf_len, hml_le, hdomf, hcovf, hfab, hm2f, hdone2f,
+      hrem8f, hnew2f, h8of⟩ :=
+      shrink_succ_mark_step hcv32 hbds.cv_le hmrk1_cv hmclr_cv hsstk1_cv hb.slen_le hb.sstk_lt
+        hstk1 hi_lt hmrki hmclri hmcli hdom_i hcov_i hm_ab hm2_i hdone_2 hrem8 hnew2 h8orig
+        (ticks1 := ticks1)
+    let h_mid := minDfsHdrUpd h mcl_i mcf_i ticks1
+    let mrk_mid := mrk_i.set sv.toNat (mrk_i[sv.toNat]?.getD 0#8 &&& 0xF7#8)
+    have hhi1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 :=
+      sb_add1_64 hi_lt (sb_lt64 (Nat.le_trans hb.slen_le hbds.cv_le) hbds.mv_lt)
+    refine sb_wp_ld32_64 (sb10_ld_sstk hsi_len hm_i) rfl <|
+      sb_wp_bit8_clear (sb10_ld_mrk hsv_arr hm_i)
+        (sb10_st_mrk _ hsv_arr hm_i) rfl fun m1 hm1 =>
+      head_wp_trunc rfl (by decide) <| head_wp_call rfl <| hMm _ _ _ _ ?_
+    have hm1' : SbMem10 h hp tmp_f mrk_mid lvl rsns trl sstk1 ar wsort1 mclr_i mcl_i mcf_i
+        ticks1 R m1 := by dsimp only [mrk_mid]; rw [← sb_getD hsv_arr]; exact hm1
+    refine ⟨h_mid, mrk_mid, mclr_i, _, hcv32,
+      by dsimp only [mrk_mid]; rw [List.length_set, hmrki]; exact hmrk1_cv,
+      hmclri.symm ▸ hmclr_cv, sb10_to_mm hm1', fun m_fin hm_fin =>
+      head_wp_add rfl rfl <| head_wp_jump rfl rfl <| ih (i_bv + 1#64,
+        minMarkMrk h_mid mrk_mid sv.toNat 2#8, minMarkMclr h_mid mrk_mid mclr_i sv.toNat 2#8,
+        (minMarkHdr h_mid mrk_mid sv.toNat 2#8).min_clr_len,
+        (minMarkHdr h_mid mrk_mid sv.toNat 2#8).min_clr_full) m_fin
+        (hhi1 ▸ Nat.sub_lt_sub_left hi_lt (Nat.lt_succ_self _))
+        ⟨hhi1 ▸ hi_lt, hmf_len, hcf_len, hml_le, hdomf, hcovf, hfab, hm2f,
+          hhi1 ▸ hdone2f, hhi1 ▸ hrem8f, hnew2f, h8of, ?_⟩⟩
+    have h_fin_eq := minDfsHdrUpd_minMarkHdr h mcf_i ticks1 mcl_i mrk_mid sv.toNat 2#8
+    exact sb10_of_mm (h_fin_eq ▸ hm_fin)
+  · have hi_eq : i_bv.toNat = slen := Nat.le_antisymm hi_le (hsl_bv ▸ hi_ge)
+    have hno8_f : ∀ w < h.cur_vars.toNat, (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8 := fun w hw =>
+      Classical.byContradiction fun hnz =>
+        let ⟨_, hj1, hj2, _⟩ := hrem8 w hw hnz; Nat.not_lt_of_ge (hi_eq ▸ hj1) hj2
+    have h8_to_2 : ∀ w < h.cur_vars.toNat, (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
+        (mrk_i[w]?.getD 0#8 &&& 2#8) ≠ 0#8 := fun w hw h8 =>
+      let ⟨j, hj, hjeq⟩ := hb.bit8_sstk w hw h8; hjeq ▸ hdone_2 j (hi_eq ▸ hj)
+    obtain ⟨hmin_f, hEnt_f, hlvl_f, hkeep_f⟩ := shrink_blk_success_finish hbds htmp_len0 htr
+      hbeg_end hend_kl hkl_cv hkeep hb htf_len hdom_i hcov_i hm2_i h8_to_2 hnew2 huip_te huip_eq
+      huip_8 huip_lvl hres1 hblk1 htf_out htf_beg htf_rest
+    have hkl_tmp : keepLen ≤ tmp.length := Nat.le_trans hkl_cv (Nat.le_trans hbds.cv_le htmp_len0)
+    exact head_wp_ret rfl <| hQ true mrk_i tmp_f mclr_i sstk1 wsort1 mcl_i mcf_i ticks1 m_i
+      ⟨htf_len, hmrki.trans hb.mrk_len, hmclri, hb.sstk_len, hb.wsort_len, hmcli, hmin_f,
+        fun w hw => (hm_ab w hw).trans (hb.mrk_above w hw), hno8_f,
+        fun w hw h2 => hm2_i w hw (hb.mono2 w hw h2), fun hf' => Bool.noConfusion hf',
+        htf_out, htf_tail, hlvl_f,
+        fun hnd hout => shrink_tmp_nodup hkl_tmp (htf_len.symm ▸ hkl_tmp) huip_lvl htf_out
+          htf_beg htf_rest hnd hout,
+        hEnt_f, hkeep_f⟩ hm_i
 
 public theorem shrink_after_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr} {hp : Val i64}
     {vals mrk mrk1 : List (BitVec 8)}
@@ -575,94 +834,80 @@ public theorem shrink_after_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr
       Q (ok, ()) m') :
     wp Γ Q X (shrinkAfterExpr hp h.tmp_lits h.mark h.shrink_stk beg end_b slen_bv failed uip)
       m := by
-  have hcv := hbds.cv_le
-  have hmv31 := hbds.mv_lt
+  have hend_tmp : end_b.toNat ≤ tmp.length :=
+    Nat.le_trans hend_kl (Nat.le_trans hkl_cv (Nat.le_trans hbds.cv_le htmp_len0))
   dsimp only [shrinkAfterExpr]
-  refine wp_join_group (ts := []) (fun _ m_fail => m_fail = m) ?_ ?_
-  · rintro _ ⟨⟩ m_f hm_f; subst m_f; rw [Blocks.get_here]
-    exact shrink_after_fail_wp hbds hsstk_len htmp_len0 htr hbeg_end hend_kl hkl_cv hblk_lvl hkeep
-      hsl_bv hb hm hQ
-  · rintro Jt hJt
-    sym =>
-      fsteps_nogrp
-      · ftactic => rfl
-      · ftactic =>
-          have hf : failed = false := by assumption
-          have huip_ne : uip ≠ 0xFFFFFFFF#32 := (hok hf).2.1
-          obtain ⟨hstk1, _, huip_te, huip_eq, huip_8, huip_lvl, hblk1, hres1⟩ := hok hf
-          refine wp_loop_group (ts := [i64]) (fun n (k_bv, ()) m_k =>
-              n = end_b.toNat - k_bv.toNat ∧ beg.toNat ≤ k_bv.toNat ∧ k_bv.toNat ≤ end_b.toNat ∧
-              ∃ tmp_k, tmp_k.length = tmp.length ∧
-                (∀ j < keepLen, (j < beg.toNat ∨ k_bv.toNat ≤ j) → tmp_k[j]? = tmp[j]?) ∧
-                (∀ j, keepLen ≤ j → tmp_k[j]? = tmp[j]?) ∧
-                (∀ j, beg.toNat ≤ j → j < k_bv.toNat → tmp_k[j]? = some 0xFFFFFFFF#32) ∧
-                (Eq ((minDfsHdrUpd h mcl1 mcf1 ticks1).At hp) ⋆
-                 array (t := i32) h.tmp_lits tmp_k ⋆ array (t := i8) h.mark mrk1 ⋆
-                 array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-                 array (t := i32) h.trail trl ⋆ array (t := i32) h.shrink_stk sstk1 ⋆
-                 array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort1 ⋆
-                 array (t := i32) h.min_clr mclr1 ⋆ R) m_k) ?_ ?_
-          · rintro Lk n_k ⟨k_bv, ⟨⟩⟩ m_k hLk
-              ⟨rfl, hk_beg, hk_end, tmp_k, htk_len, htk_out, htk_tail, htk_ff, hm_k⟩
-            rw [Blocks.get_here]
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hkl : k_bv.toNat < end_b.toNat := by assumption
-                  obtain ⟨hk_arr, htk2_len, htk2_ff⟩ := shrink_succ_tmp_step htk_len hkl
-                    (by omega) htk_ff
-                  have hk1 : (k_bv + 1#64).toNat = k_bv.toNat + 1 :=
-                    Common.bv64_add1_toNat (by omega)
-                  refine hLk (end_b.toNat - (k_bv + 1#64).toNat) (k_bv + 1#64, ()) _
-                    (by rw [hk1]; omega) ⟨rfl, by rw [hk1]; omega, by rw [hk1]; omega, _,
-                      htk2_len, fun j hj hjb => by
-                        rw [List.getElem?_set_ne (by rw [hk1] at hjb; omega)]
-                        exact htk_out j hj
-                          (hjb.elim Or.inl fun h' => Or.inr (by rw [hk1] at h'; omega)),
-                      fun j hj => by rw [List.getElem?_set_ne (by omega)]; exact htk_tail j hj,
-                      by rw [hk1]; exact htk2_ff, ?_⟩
-                  have h4 : (k_bv * 4#64).toNat / 4 = k_bv.toNat :=
-                    Common.bv64_mul4_div4_mul (by omega)
-                  rw [← h4]; framecalc
-              · ftactic =>
-                  have hk_eq : k_bv.toNat = end_b.toNat := by
-                    have : ¬ (k_bv.toNat < end_b.toNat) := by assumption
-                    omega
-                  have hbeg_arr : beg.toNat < tmp_k.length := by rw [htk_len]; omega
-                  let tmp_f := tmp_k.set beg.toNat (uip ^^^ 1#32)
-                  have htf_len : tmp_f.length = tmp.length := by simp [tmp_f, htk_len]
-                  have htf_out : ∀ k < keepLen, (k < beg.toNat ∨ end_b.toNat ≤ k) →
-                      tmp_f[k]? = tmp[k]? := fun k hk hkb => by
-                    dsimp only [tmp_f]; rw [List.getElem?_set_ne (by omega)]
-                    exact htk_out k hk (hkb.imp id fun h' => by omega)
-                  have htf_tail : ∀ k, keepLen ≤ k → tmp_f[k]? = tmp[k]? := fun k hk => by
-                    dsimp only [tmp_f]; rw [List.getElem?_set_ne (by omega)]
-                    exact htk_tail k hk
-                  have htf_beg : tmp_f[beg.toNat]? = some (uip ^^^ 1#32) :=
-                    List.getElem?_set_self hbeg_arr
-                  have htf_rest : ∀ k, beg.toNat < k → k < end_b.toNat →
-                      tmp_f[k]? = some 0xFFFFFFFF#32 := fun k hk1 hk2 => by
-                    dsimp only [tmp_f]; rw [List.getElem?_set_ne (by omega)]
-                    exact htk_ff k (by omega) (by omega)
-                  have hb4 : (beg * 4#64).toNat / 4 = beg.toNat :=
-                    Common.bv64_mul4_div4_mul (by omega)
-                  refine shrink_after_succ_mark_wp (ticks1 := ticks1) hMm hbds hsstk_len htmp_len0
-                    htr hbeg_end hend_kl hkl_cv hkeep hsl_bv hb hstk1 huip_te huip_eq huip_8
-                    huip_lvl hblk1 hres1 htf_len htf_out htf_tail htf_beg htf_rest ?_ hQ
-                  dsimp only [tmp_f]; rw [← hb4]; framecalc
-          · intro Lk hLk
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                exact hLk (end_b.toNat - beg.toNat) (beg, ()) m ⟨rfl, le_refl _, le_of_lt hbeg_end,
-                  tmp, rfl, fun _ _ _ => rfl, fun _ _ => rfl, fun _ h1 h2 => by omega, hm⟩
+  refine wp_join0 (fun m_fail => m_fail = m)
+    (fun _ m_f hm_f => by
+      subst hm_f; rw [Blocks.get_here]
+      exact shrink_after_fail_wp hbds hsstk_len htr hblk_lvl hkeep hsl_bv hb hm hQ) ?_
+  intro Jt hJt
+  refine head_wp_jnz rfl (fun _ => head_wp_jump rfl rfl (hJt m rfl)) fun hf =>
+    sb_jnz_eq (fun _ => head_wp_jump rfl rfl (hJt m rfl)) fun _ => ?_
+  obtain ⟨hstk1, _, huip_te, huip_eq, huip_8, huip_lvl, hblk1, hres1⟩ := hok hf
+  refine wp_while_state1 (fun st : BitVec 64 × List (BitVec 32) => st.1)
+    (fun st => end_b.toNat - st.1.toNat)
+    (fun st m_k => beg.toNat ≤ st.1.toNat ∧ st.1.toNat ≤ end_b.toNat ∧
+      st.2.length = tmp.length ∧
+      (∀ j < keepLen, (j < beg.toNat ∨ st.1.toNat ≤ j) → st.2[j]? = tmp[j]?) ∧
+      (∀ j, keepLen ≤ j → st.2[j]? = tmp[j]?) ∧
+      (∀ j, beg.toNat ≤ j → j < st.1.toNat → st.2[j]? = some 0xFFFFFFFF#32) ∧
+      SbMem10 h hp st.2 mrk1 lvl rsns trl sstk1 ar wsort1 mclr1 mcl1 mcf1 ticks1 R m_k)
+    (fun _ hLk => head_wp_jump rfl rfl <| hLk (beg, tmp) m
+      ⟨Nat.le_refl _, Nat.le_of_lt hbeg_end, rfl, fun _ _ _ => rfl, fun _ _ => rfl,
+        fun _ h1 h2 => absurd h2 (Nat.not_lt_of_ge h1), hm⟩) ?_
+  rintro Lk ⟨k_bv, tmp_k⟩ m_k ⟨hk_beg, hk_end, htk_len, htk_out, htk_tail, htk_ff, hm_k⟩ ih
+  rw [Blocks.get_here]
+  refine sb_jnz_ult (fun hkl => ?_) (fun hge => ?_)
+  · obtain ⟨hk_arr, htk2_len, htk2_ff⟩ := shrink_succ_tmp_step htk_len hkl hend_tmp htk_ff
+    have hk1 : (k_bv + 1#64).toNat = k_bv.toNat + 1 :=
+      sb_add1_64 hkl (sb_lt64 (Nat.le_trans hend_kl (Nat.le_trans hkl_cv hbds.cv_le)) hbds.mv_lt)
+    refine sb_wp_st32_64 (sb10_st_tmp 0xFFFFFFFF#32 hk_arr hm_k) rfl rfl fun m1 hm1 =>
+      head_wp_add rfl rfl <| head_wp_jump rfl rfl <|
+      ih (k_bv + 1#64, _) m1 (hk1 ▸ Nat.sub_lt_sub_left hkl (Nat.lt_succ_self _))
+        ⟨hk1 ▸ Nat.le_trans hk_beg (Nat.le_succ _), hk1 ▸ hkl, htk2_len,
+          fun j hj hjb => by
+            rw [hk1] at hjb
+            have hne : k_bv.toNat ≠ j := hjb.elim
+              (fun h1 => Nat.ne_of_gt (Nat.lt_of_lt_of_le h1 hk_beg))
+              (fun h1 => Nat.ne_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) h1))
+            dsimp only [Arg.val]; rw [List.getElem?_set_ne hne]
+            exact htk_out j hj (hjb.imp id fun h' => Nat.le_trans (Nat.le_succ _) h'),
+          fun j hj => by
+            dsimp only [Arg.val]
+            have hne : k_bv.toNat ≠ j :=
+              Nat.ne_of_lt (Nat.lt_of_lt_of_le hkl (Nat.le_trans hend_kl hj))
+            rw [List.getElem?_set_ne hne]
+            exact htk_tail j hj,
+          hk1 ▸ htk2_ff, hm1⟩
+  · have hk_eq : k_bv.toNat = end_b.toNat := Nat.le_antisymm hk_end hge
+    have hbeg_arr : beg.toNat < tmp_k.length := htk_len.symm ▸ Nat.lt_of_lt_of_le hbeg_end hend_tmp
+    let tmp_f := tmp_k.set beg.toNat (uip ^^^ 1#32)
+    have htf_len : tmp_f.length = tmp.length := by rw [List.length_set, htk_len]
+    have htf_out : ∀ k < keepLen, (k < beg.toNat ∨ end_b.toNat ≤ k) → tmp_f[k]? = tmp[k]? :=
+      fun k hk hkb => by
+        have hne : beg.toNat ≠ k := hkb.elim Nat.ne_of_gt
+          (fun h1 => Nat.ne_of_lt (Nat.lt_of_lt_of_le hbeg_end h1))
+        dsimp only [tmp_f]; rw [List.getElem?_set_ne hne]
+        exact htk_out k hk (hk_eq.symm ▸ hkb)
+    have htf_tail : ∀ k, keepLen ≤ k → tmp_f[k]? = tmp[k]? := fun k hk => by
+      dsimp only [tmp_f]
+      rw [List.getElem?_set_ne
+        (Nat.ne_of_lt (Nat.lt_of_lt_of_le hbeg_end (Nat.le_trans hend_kl hk)))]
+      exact htk_tail k hk
+    have htf_beg : tmp_f[beg.toNat]? = some (uip ^^^ 1#32) := List.getElem?_set_self hbeg_arr
+    have htf_rest : ∀ k, beg.toNat < k → k < end_b.toNat → tmp_f[k]? = some 0xFFFFFFFF#32 :=
+      fun k hk1 hk2 => by
+        dsimp only [tmp_f]; rw [List.getElem?_set_ne (Nat.ne_of_lt hk1)]
+        exact htk_ff k (Nat.le_of_lt hk1) (hk_eq.symm ▸ hk2)
+    refine head_wp_mul rfl rfl <| head_wp_add rfl rfl <| head_wp_xor rfl rfl ?_
+    have hst := sb10_st_tmp (uip ^^^ 1#32) hbeg_arr hm_k
+    exact ⟨sb_addr4_64 h.tmp_lits (x := beg) rfl ▸ hst.1,
+      shrink_after_succ_mark_wp (ticks1 := ticks1) hMm hbds hsstk_len htmp_len0 htr hbeg_end
+        hend_kl hkl_cv hkeep hsl_bv hb hstk1 huip_te huip_eq huip_8 huip_lvl hblk1 hres1 htf_len
+        htf_out htf_tail htf_beg htf_rest (sb_addr4_64 h.tmp_lits (x := beg) rfl ▸ hst.2) hQ⟩
 
 /-! ## 3. Factored Reason-Literal Check, Binary Branch & Non-Binary Loop -/
-
-private theorem bv8_or8_sw2 (a : BitVec 8) :
-    BitVec.setWidth 8 (BitVec.setWidth 32 a ||| BitVec.setWidth 32 (BitVec.setWidth 8 8#32)) =
-      a ||| 8#8 := by
-  revert a; decide
 
 private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr} {hp : Val i64}
     {vals mrk mrk0 mrk_c : List (BitVec 8)}
@@ -692,376 +937,130 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
       mrk_c mclr_c sstk_c wsort_c mcl_c mcf_c)
     (h8_c : ShrinkAll8 h.cur_vars.toNat blvl vals trl lvl rsns ar h.cur_level.toNat
       h.trail_end.toNat h.arena_len.toNat mrk_c (t_uip - 1) t_uip)
-    (hm_c : (Eq ((minDfsHdrUpd h mcl_c mcf_c ticks_c).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
-      array (t := i8) h.mark mrk_c ⋆ array (t := i32) h.level lvl ⋆
-      array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-      array (t := i32) h.shrink_stk sstk_c ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-      array (t := i32) h.arena ar ⋆
-      array (t := i32) h.wsort wsort_c ⋆ array (t := i32) h.min_clr mclr_c ⋆ R) m_c)
-    (hJ1 : ∀ op_1 sl_1 f_1 m_1,
-      (∃ mrk_1 mclr_1 sstk_1 wsort_1 mcl_1 mcf_1 ticks_1,
-        ShrinkClInv h vals mrk mrk0 tmp mclr lvl rsns sstk wsort ar trl
-          blvl uip rsn beg.toNat end_b.toNat keepLen t_uip is_bin op_1.toNat sl_1.toNat
-            (j_n + 1) f_1
-          mrk_1 mclr_1 sstk_1 wsort_1 mcl_1 mcf_1 ∧
-        (Eq ((minDfsHdrUpd h mcl_1 mcf_1 ticks_1).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
-         array (t := i8) h.mark mrk_1 ⋆ array (t := i32) h.level lvl ⋆
-         array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-         array (t := i32) h.shrink_stk sstk_1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-         array (t := i32) h.arena ar ⋆
-         array (t := i32) h.wsort wsort_1 ⋆ array (t := i32) h.min_clr mclr_1 ⋆ R) m_1) →
-      J1 (op_1, sl_1, f_1, ()) m_1) :
+    (hm_c : SbMem11 h hp tmp mrk_c lvl rsns trl sstk_c ws2 ar wsort_c mclr_c mcl_c mcf_c
+      ticks_c R m_c)
+    (hJ1 : ∀ xs m_1, ShrinkClPost h hp vals mrk mrk0 tmp mclr lvl rsns sstk ws2 wsort ar trl
+      blvl uip rsn beg.toNat end_b.toNat keepLen t_uip is_bin (j_n + 1) R xs m_1 → J1 xs m_1) :
     wp Γ Q X (shrinkClCheckSub hp blvl h.mark h.level h.shrink_stk h.cur_vars
       op_c sl_c false uip ot (ot >>> 1) (J1, ())) m_c := by
-  have hcv := hbds.cv_le
-  have hmv31 := hbds.mv_lt
-  have hov_nat : (ot >>> 1).toNat = ot.toNat / 2 := Common.bv32_shr1_toNat ot
+  have hov_nat : (ot >>> 1).toNat = ot.toNat / 2 := sb_shr1 ot
   have hne_lt : ot.toNat < 2 * h.cur_vars.toNat := hot_eq ▸ hq_lt2v
-  have hov_lt : (ot >>> 1).toNat < h.cur_vars.toNat := by rw [hov_nat]; omega
-  have hov_64 : ((ot >>> 1).setWidth 64).toNat = ot.toNat / 2 := by
-    rw [Common.bv32_setWidth64_toNat, hov_nat]
+  have hov_lt : (ot >>> 1).toNat < h.cur_vars.toNat := hov_nat ▸ Nat.div_lt_of_lt_mul hne_lt
   have hlvl_bd : (ot >>> 1).toNat < lvl.length :=
-    lt_of_lt_of_le hov_lt (le_trans hcv hbds.lvl_len)
-  have hmrk_bd : (ot >>> 1).toNat < mrk_c.length := by
-    rw [hinv_c.base.mrk_len]; exact lt_of_lt_of_le hov_lt (le_trans hcv hbds.mrk_len)
-  have hl4_idx : ((ot >>> 1).setWidth 64 * 4#64).toNat / 4 = (ot >>> 1).toNat := by
-    rw [Common.bv64_mul4_div4_mul (by rw [Common.bv32_setWidth64_toNat]; omega),
-      Common.bv32_setWidth64_toNat]
-  have hl4_bd : ((ot >>> 1).setWidth 64 * 4#64).toNat / 4 < lvl.length := by
-    rw [hl4_idx]; exact hlvl_bd
-  have hm64_bd : ((ot >>> 1).setWidth 64).toNat < mrk_c.length := by
-    rw [Common.bv32_setWidth64_toNat]; exact hmrk_bd
+    Nat.lt_of_lt_of_le hov_lt (Nat.le_trans hbds.cv_le hbds.lvl_len)
+  have hmrk_bd : (ot >>> 1).toNat < mrk_c.length := hinv_c.base.mrk_len.symm ▸
+    Nat.lt_of_lt_of_le hov_lt (Nat.le_trans hbds.cv_le hbds.mrk_len)
   dsimp only [shrinkClCheckSub]
-  have hJ1w : Unit → _ := fun () => hJ1
-  clear hJ1
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hne_u : ot ≠ uip := by assumption
-        refine wp_join_group (ts := [i64, i64, .bool])
-          (fun (op_p, sl_p, f_p, ()) m_p =>
-            ∃ mrk_p mclr_p sstk_p wsort_p mcl_p mcf_p ticks_p,
-              ShrinkClInv h vals mrk mrk0 tmp mclr lvl rsns sstk wsort ar trl
-                blvl uip rsn beg.toNat end_b.toNat keepLen t_uip is_bin
-                op_p.toNat sl_p.toNat (j_n + 1) f_p mrk_p mclr_p sstk_p wsort_p
-                mcl_p mcf_p ∧
-              (Eq ((minDfsHdrUpd h mcl_p mcf_p ticks_p).At hp) ⋆
-               array (t := i32) h.tmp_lits tmp ⋆ array (t := i8) h.mark mrk_p ⋆
-               array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-               array (t := i32) h.trail trl ⋆
-               array (t := i32) h.shrink_stk sstk_p ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-               array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort_p ⋆
-               array (t := i32) h.min_clr mclr_p ⋆ R) m_p) ?_ ?_
-        · rintro _ ⟨op_p, sl_p, f_p, ⟨⟩⟩ m_p h_in
-          rw [Blocks.get_here]
-          exact hJ1w () op_p sl_p f_p m_p h_in
-        · intro Jp hJp
-          have hJpw : Unit → _ := fun () => hJp
-          clear hJp
-          have hmov_eq : mrk_c[((ot >>> 1).setWidth 64).toNat]'hm64_bd =
-              mrk_c[(ot >>> 1).toNat]'hmrk_bd := by congr 1
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have h8_ov : (mrk_c[(ot >>> 1).toNat]?.getD 0#8 &&& 8#8) = 0#8 := by
-                  rw [List.getElem?_eq_getElem hmrk_bd, Option.getD_some]
-                  exact bv8_and8_eq0_sw (by assumption)
-                have hlov_pos : 0 < (lvl[ot.toNat / 2]?.getD 0#32).toNat := by
-                  have hc_pos : (0 : BitVec 32).toNat < (lvl[(ot >>> 1).toNat]'hlvl_bd).toNat := by
-                    assumption
-                  rw [← hov_nat, List.getElem?_eq_getElem hlvl_bd, Option.getD_some]
-                  exact hc_pos
-                refine wp_join_group (ts := [i64, i64, .bool])
-                  (fun (op_2, sl_2, f_2, ()) m_2 =>
-                    ∃ mrk_2 mclr_2 sstk_2 wsort_2 mcl_2 mcf_2 ticks_2,
-                      ShrinkClInv h vals mrk mrk0 tmp mclr lvl rsns sstk wsort ar trl
-                        blvl uip rsn beg.toNat end_b.toNat keepLen t_uip is_bin
-                        op_2.toNat sl_2.toNat (j_n + 1) f_2 mrk_2 mclr_2 sstk_2 wsort_2
-                        mcl_2 mcf_2 ∧
-                      (Eq ((minDfsHdrUpd h mcl_2 mcf_2 ticks_2).At hp) ⋆
-                       array (t := i32) h.tmp_lits tmp ⋆ array (t := i8) h.mark mrk_2 ⋆
-                       array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-                       array (t := i32) h.trail trl ⋆
-                       array (t := i32) h.shrink_stk sstk_2 ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-                       array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort_2 ⋆
-                       array (t := i32) h.min_clr mclr_2 ⋆ R) m_2) ?_ ?_
-                · rintro _ ⟨op_2, sl_2, f_2, ⟨⟩⟩ m_2 h_in
-                  rw [Blocks.get_here]
-                  exact hJpw () (op_2, sl_2, f_2, ()) m_2 h_in
-                · intro J2 hJ2
-                  have hJ2w : Unit → _ := fun () => hJ2
-                  clear hJ2
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hq_not_uip := hq_src.resolve_left (by
-                          rw [← hot_eq]; exact fun heq => hne_u (BitVec.eq_of_toNat_eq heq))
-                        obtain ⟨m_s, hm_s, hmeq_s, _⟩ := hq_not_uip.resolve_left (fun h0 => by
-                          rw [← hot_eq] at h0; omega)
-                        have hlt_b : (lvl[ot.toNat / 2]?.getD 0#32).toNat < blvl.toNat := by
-                          have hc_lt : (lvl[(ot >>> 1).toNat]'hlvl_bd).toNat < blvl.toNat := by
-                            assumption
-                          rw [← hov_nat, List.getElem?_eq_getElem hlvl_bd, Option.getD_some]
-                          exact hc_lt
-                        have hov_lvl_lt : (lvl[(ot >>> 1).toNat]?.getD 0#32).toNat <
-                            h.cur_level.toNat := by
-                          rw [hov_nat]; exact lt_trans hlt_b hblvl_lt
-                        have hval_ot : vals[ot.toNat]?.getD 0#8 = 0xFF#8 :=
-                          (htr.vals_neg_iff ot.toNat hne_lt).mpr (by
-                            rw [hot_eq, ← hmeq_s]
-                            exact htr.trail_vals_true m_s (lt_trans hm_s ht_te))
-                        have hno8_ov := shrinkOkInv_lvl_lt_no8 (ov := (ot >>> 1).toNat)
-                          (fun w hw h8 => (h8_c w hw h8).1)
-                          (by rw [hov_nat]; exact hlt_b)
-                        let h_c := minDfsHdrUpd h mcl_c mcf_c ticks_c
-                        have hbds_c : MinBaseBounds h_c mrk_c mclr_c lvl rsns ws2
-                            wsort_c ar trl vals :=
-                          ⟨hbds.mv_lt, hbds.cv_le, hbds.alen_lt, hbds.trl_end_le,
-                            hinv_c.base.mcl_le,
-                            by rw [hinv_c.base.mrk_len]; exact hbds.mrk_len,
-                            by rw [hinv_c.base.mclr_len]; exact hbds.mclr_len,
-                            hbds.lvl_len, hbds.rsns_len,
-                            hbds.ws2_len,
-                            by rw [hinv_c.base.wsort_len]; exact hbds.wsort_len,
-                            hbds.ar_len, hbds.trl_len, hbds.vals_len⟩
-                        refine wp_join_group (ts := [.bool]) (fun (fb, ()) m_fb =>
-                          ∃ mrk2 mclr2 sstk2 wsort2 mcl2 mcf2 ticks2,
-                            ShrinkClInv h vals mrk mrk0 tmp mclr lvl rsns sstk wsort
-                              ar trl blvl uip rsn beg.toNat end_b.toNat keepLen t_uip
-                              is_bin op_c.toNat sl_c.toNat (j_n + 1) fb mrk2 mclr2 sstk2
-                              wsort2 mcl2 mcf2 ∧
-                            (Eq ((minDfsHdrUpd h mcl2 mcf2 ticks2).At hp) ⋆
-                             array (t := i32) h.tmp_lits tmp ⋆
-                             array (t := i8) h.mark mrk2 ⋆
-                             array (t := i32) h.level lvl ⋆
-                             array (t := i32) h.reason rsns ⋆
-                             array (t := i32) h.trail trl ⋆
-                             array (t := i32) h.shrink_stk sstk2 ⋆
-                             array (t := i32) h.work_stk2 ws2 ⋆
-                             array (t := i32) h.arena ar ⋆
-                             array (t := i32) h.wsort wsort2 ⋆
-                             array (t := i32) h.min_clr mclr2 ⋆ R) m_fb) ?_ ?_
-                        · rintro _ ⟨fb, ⟨⟩⟩ m_fb h_fb
-                          rw [Blocks.get_here]
-                          exact hJ2w () (op_c, sl_c, fb, ()) m_fb h_fb
-                        · intro J2a hJ2a
-                          have hJ2aw : Unit → _ := fun () => hJ2a
-                          clear hJ2a
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                refine wp_join_group (ts := [.bool]) (fun (fb, ()) m_fb =>
-                                  ∃ mrk2 mclr2 sstk2 wsort2 mcl2 mcf2 ticks2,
-                                    ShrinkClInv h vals mrk mrk0 tmp mclr lvl rsns sstk wsort
-                                      ar trl blvl uip rsn beg.toNat end_b.toNat keepLen t_uip
-                                      is_bin op_c.toNat sl_c.toNat (j_n + 1) fb mrk2 mclr2 sstk2
-                                      wsort2 mcl2 mcf2 ∧
-                                    (Eq ((minDfsHdrUpd h mcl2 mcf2 ticks2).At hp) ⋆
-                                     array (t := i32) h.tmp_lits tmp ⋆
-                                     array (t := i8) h.mark mrk2 ⋆
-                                     array (t := i32) h.level lvl ⋆
-                                     array (t := i32) h.reason rsns ⋆
-                                     array (t := i32) h.trail trl ⋆
-                                     array (t := i32) h.shrink_stk sstk2 ⋆
-                                     array (t := i32) h.work_stk2 ws2 ⋆
-                                     array (t := i32) h.arena ar ⋆
-                                     array (t := i32) h.wsort wsort2 ⋆
-                                     array (t := i32) h.min_clr mclr2 ⋆ R) m_fb) ?_ ?_
-                                · rintro _ ⟨fb, ⟨⟩⟩ m_fb h_fb
-                                  rw [Blocks.get_here]
-                                  exact hJ2aw () (fb, ()) m_fb h_fb
-                                · intro J2b hJ2b
-                                  have hJ2bw : Unit → _ := fun () => hJ2b
-                                  clear hJ2b
-                                  apply wp_call_of_spec
-                                  dsimp only [LeanQbe.T.vals, Arg.val]
-                                  apply hSL
-                                  refine ⟨F_cur, h_c, vals, mrk_c, mclr_c, lvl, rsns, ws2,
-                                    wsort_c, ar, trl, activeTmpLits tmp keepLen,
-                                    array (t := i32) h.tmp_lits tmp ⋆
-                                      array (t := i32) h.trail trl ⋆
-                                      array (t := i32) h.shrink_stk sstk_c ⋆ R,
-                                    Common.bv32_shr1_toNat ot,
-                                    ⟨hbds_c, minDfsHdr_trailInv htr _ _ _,
-                                      by rw [minDfsHdr_cv, minDfsHdr_cl, minDfsHdr_te,
-                                          minDfsHdr_al]; exact hinv_c.base.min_inv,
-                                      by rw [minDfsHdr_cv]; exact hne_lt, hval_ot,
-                                      by rw [minDfsHdr_cl]; exact hov_lvl_lt,
-                                      by rw [minDfsHdr_cv]; exact hno8_ov⟩,
-                                    hlov_pos,
-                                    by
-                                      rw [minDfsHdr_mark, minDfsHdr_level, minDfsHdr_reason,
-                                        minDfsHdr_ws2, minDfsHdr_arena, minDfsHdr_wsort,
-                                        minDfsHdr_mclr]
-                                      framecalc,
-                                    fun ok_l mrk2 mclr2 wsort2 mcl2 mcf2 ticks2 m2
-                                      hpost2 hgot2 hm2 => ?_⟩
-                                  rw [minDfsHdrUpd_compose] at hm2
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have hot_t : ok_l = true := by assumption
-                                        exact hJ2bw () (false, ()) m2
-                                          ⟨mrk2, mclr2, sstk_c, wsort2, mcl2, mcf2, ticks2,
-                                            shrink_cl_step_lower_ok htr ht_te hblk_lt hinv_c hot_eq
-                                              ⟨m_s, hm_s, hot_eq ▸ hmeq_s⟩
-                                              hpost2.mrk_len hpost2.mclr_len hpost2.wsort_len
-                                              hpost2.mcl_le hpost2.mrk_hi_pres hpost2.bit2_mono
-                                              hpost2.bit8_pres hpost2.min_inv (hgot2 hot_t),
-                                            by
-                                              rw [minDfsHdr_mark, minDfsHdr_level,
-                                                minDfsHdr_reason, minDfsHdr_ws2, minDfsHdr_arena,
-                                                minDfsHdr_wsort, minDfsHdr_mclr] at hm2
-                                              framecalc⟩
-                                    · ftactic =>
-                                        exact hJ2bw () (true, ()) m2
-                                          ⟨mrk2, mclr2, sstk_c, wsort2, mcl2, mcf2, ticks2,
-                                            shrink_cl_step_fail hinv_c hpost2.mrk_len
-                                              hpost2.mclr_len hpost2.wsort_len hpost2.mcl_le
-                                              hpost2.mrk_hi_pres hpost2.bit2_mono hpost2.bit8_pres
-                                              hpost2.min_inv,
-                                            by
-                                              rw [minDfsHdr_mark, minDfsHdr_level,
-                                                minDfsHdr_reason, minDfsHdr_ws2, minDfsHdr_arena,
-                                                minDfsHdr_wsort, minDfsHdr_mclr] at hm2
-                                              framecalc⟩
-                            · ftactic =>
-                                have h2nz : (mrk_c[(ot >>> 1).toNat]?.getD 0#8 &&& 2#8) ≠ 0#8 := by
-                                  rw [List.getElem?_eq_getElem hmrk_bd, Option.getD_some]
-                                  exact bv8_and2_ne0_sw (by assumption)
-                                exact hJ2aw () (false, ()) m_c
-                                  ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
-                                    shrink_cl_step_lower_ok htr ht_te hblk_lt hinv_c hot_eq
-                                      ⟨m_s, hm_s, hot_eq ▸ hmeq_s⟩
-                                      rfl rfl rfl hinv_c.base.mcl_le (fun _ _ => rfl)
-                                      (fun _ _ h2 => h2) (fun _ _ => rfl)
-                                      hinv_c.base.min_inv h2nz,
-                                    hm_c⟩
-                    · ftactic =>
-                        refine wp_join_group (ts := [i64, i64, .bool])
-                          (fun (op_e, sl_e, f_e, ()) m_e =>
-                            ∃ mrk_e mclr_e sstk_e wsort_e mcl_e mcf_e ticks_e,
-                              ShrinkClInv h vals mrk mrk0 tmp mclr lvl rsns sstk wsort
-                                ar trl blvl uip rsn beg.toNat end_b.toNat keepLen t_uip
-                                is_bin op_e.toNat sl_e.toNat (j_n + 1) f_e mrk_e mclr_e
-                                sstk_e wsort_e mcl_e mcf_e ∧
-                              (Eq ((minDfsHdrUpd h mcl_e mcf_e ticks_e).At hp) ⋆
-                               array (t := i32) h.tmp_lits tmp ⋆
-                               array (t := i8) h.mark mrk_e ⋆
-                               array (t := i32) h.level lvl ⋆
-                               array (t := i32) h.reason rsns ⋆
-                               array (t := i32) h.trail trl ⋆
-                               array (t := i32) h.shrink_stk sstk_e ⋆
-                               array (t := i32) h.work_stk2 ws2 ⋆
-                               array (t := i32) h.arena ar ⋆
-                               array (t := i32) h.wsort wsort_e ⋆
-                               array (t := i32) h.min_clr mclr_e ⋆ R) m_e) ?_ ?_
-                        · rintro _ ⟨op_e, sl_e, f_e, ⟨⟩⟩ m_e h_e
-                          rw [Blocks.get_here]
-                          exact hJ2w () (op_e, sl_e, f_e, ()) m_e h_e
-                        · intro J2e hJ2e
-                          have hJ2ew : Unit → _ := fun () => hJ2e
-                          clear hJ2e
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have heq_b : (lvl[ot.toNat / 2]?.getD 0#32).toNat =
-                                    blvl.toNat := by
-                                  have hcmp : lvl[(ot >>> 1).toNat]'hlvl_bd = blvl := by
-                                    assumption
-                                  rw [← hov_nat, List.getElem?_eq_getElem hlvl_bd,
-                                    Option.getD_some]
-                                  exact congrArg BitVec.toNat hcmp
-                                have hcv_sl : sl_c.toNat < h.cur_vars.toNat := by assumption
-                                have hsl4 : (sl_c * 4#64).toNat / 4 = sl_c.toNat :=
-                                  Common.bv64_mul4_div4_mul (by omega)
-                                have hsl_bd : (sl_c * 4#64).toNat / 4 < sstk_c.length := by
-                                  rw [hsl4, hinv_c.base.sstk_len]
-                                  exact lt_of_lt_of_le hcv_sl (le_trans hcv hsstk_len)
-                                let mrk_p := mrk_c.set (ot >>> 1).toNat
-                                  (mrk_c[(ot >>> 1).toNat]?.getD 0#8 ||| 8#8)
-                                have hq_not_uip := hq_src.resolve_left (by
-                                  rw [← hot_eq]
-                                  exact fun heq => hne_u (BitVec.eq_of_toNat_eq heq))
-                                obtain ⟨m0, hm0, hmeq, _⟩ := hq_not_uip.resolve_left (fun h0 => by
-                                  rw [← hot_eq] at h0; omega)
-                                have hopl_c := (hinv_c.ok rfl).2.2.2.2.2.1
-                                have := hinv_c.base.slen_le
-                                have hop1' : (op_c + 1#64).toNat = op_c.toNat + 1 := by
-                                  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega)]
-                                have hsl1' : (sl_c + 1#64).toNat = sl_c.toNat + 1 := by
-                                  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega)]
-                                have hget_mp : mrk_c[(ot >>> 1).toNat]'hmrk_bd =
-                                    mrk_c[(ot >>> 1).toNat]?.getD 0#8 := by
-                                  rw [List.getElem?_eq_getElem hmrk_bd, Option.getD_some]
-                                have hm_set_eq :
-                                    mrk_c.set ((ot >>> 1).setWidth 64).toNat
-                                      (BitVec.setWidth 8
-                                        (BitVec.setWidth 32
-                                          (mrk_c[((ot >>> 1).setWidth 64).toNat]'hm64_bd) |||
-                                          BitVec.setWidth 32 (BitVec.setWidth 8 8#32))) =
-                                    mrk_p := by
-                                  refine Lib.KissatBvKit.list_set_congr_eq
-                                    (Common.bv32_setWidth64_toNat
-                                    _) ?_
-                                  rw [hmov_eq, bv8_or8_sw2, hget_mp]
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    refine hJ2ew () (op_c + 1#64, sl_c + 1#64, false, ()) _
-                                      ⟨mrk_p, mclr_c, sstk_c.set sl_c.toNat (ot >>> 1), wsort_c,
-                                        mcl_c, mcf_c, ticks_c, ?_, ?_⟩
-                                    · rw [hop1', hsl1']
-                                      exact shrink_cl_step_push hbds htr hsstk_len ht_te hblk_lt
-                                        hinv_c hot_eq (hot_eq ▸ hq_lt2v)
-                                        ⟨m0, hm0, hot_eq ▸ hmeq⟩ heq_b hcv_sl
-                                    · rw [← hm_set_eq, ← hsl4]; framecalc
-                            · ftactic =>
-                                exact hJ2ew () (op_c, sl_c, true, ()) m_c
-                                  ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
-                                    ⟨hinv_c.base, hinv_c.mono2_prev, fun hf => by cases hf⟩, hm_c⟩
-                            · ftactic =>
-                                exact hJ2ew () (op_c, sl_c, true, ()) m_c
-                                  ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
-                                    ⟨hinv_c.base, hinv_c.mono2_prev, fun hf => by cases hf⟩, hm_c⟩
-            · ftactic =>
-                have h8nz : (mrk_c[ot.toNat / 2]?.getD 0#8 &&& 8#8) ≠ 0#8 := by
-                  rw [← hov_nat, List.getElem?_eq_getElem hmrk_bd, Option.getD_some]
-                  exact bv8_and8_ne0_sw (by assumption)
-                have hlov_pos : 0 < (lvl[ot.toNat / 2]?.getD 0#32).toNat := by
-                  have hc_pos : (0 : BitVec 32).toNat < (lvl[(ot >>> 1).toNat]'hlvl_bd).toNat := by
-                    assumption
-                  rw [← hov_nat, List.getElem?_eq_getElem hlvl_bd, Option.getD_some]
-                  exact hc_pos
-                have hq_not_uip := hq_src.resolve_left (by
-                  rw [← hot_eq]; exact fun heq => hne_u (BitVec.eq_of_toNat_eq heq))
-                obtain ⟨m_s, hm_s, hmeq_s, _⟩ := hq_not_uip.resolve_left (fun h0 => by
-                  rw [← hot_eq] at h0; omega)
-                refine hJpw () (op_c, sl_c, false, ()) m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c,
-                  mcl_c, mcf_c, ticks_c, shrink_cl_step_skip htr ht_te hinv_c hot_eq
-                    (Or.inr (Or.inr ⟨m_s, hm_s, hot_eq ▸ hmeq_s, Or.inr h8nz⟩)) hueq, hm_c⟩
-            · ftactic =>
-                have hl0 : (lvl[ot.toNat / 2]?.getD 0#32).toNat = 0 := by
-                  have hng : ¬ ((0 : BitVec 32).toNat < (lvl[(ot >>> 1).toNat]'hlvl_bd).toNat) := by
-                    assumption
-                  rw [← hov_nat, List.getElem?_eq_getElem hlvl_bd, Option.getD_some]
-                  exact Nat.eq_zero_of_not_pos hng
-                obtain h0_ff | ⟨m_s, hm_s, hmeq_s, _⟩ := hq_src.resolve_left (by
-                  rw [← hot_eq]; exact fun heq => hne_u (BitVec.eq_of_toNat_eq heq))
-                · refine hJpw () (op_c, sl_c, false, ()) m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c,
-                    mcl_c, mcf_c, ticks_c, shrink_cl_step_skip htr ht_te hinv_c hot_eq
-                      (Or.inr (Or.inl (by rw [hot_eq]; exact h0_ff))) hueq, hm_c⟩
-                · refine hJpw () (op_c, sl_c, false, ()) m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c,
-                    mcl_c, mcf_c, ticks_c, shrink_cl_step_skip htr ht_te hinv_c hot_eq
-                      (Or.inr (Or.inr ⟨m_s, hm_s, hot_eq ▸ hmeq_s, Or.inl hl0⟩)) hueq, hm_c⟩
-    · ftactic =>
-        have heq_u : ot.toNat = uip.toNat := by
-          have he : ot = uip := by assumption
-          exact congrArg BitVec.toNat he
-        exact hJ1w () op_c sl_c false m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
-          shrink_cl_step_skip htr ht_te hinv_c hot_eq (Or.inl heq_u) hueq, hm_c⟩
+  refine sb_jnz_ne (fun hne_u => ?_) (fun heq_u => head_wp_jump rfl rfl <|
+    hJ1 (op_c, sl_c, false, ()) m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+      shrink_cl_step_skip htr ht_te hinv_c hot_eq (Or.inl (congrArg BitVec.toNat heq_u)) hueq,
+      hm_c⟩)
+  refine head_wp_zext rfl (by decide) <| sb_jnz_ult (fun _ => ?_) (fun hge =>
+    absurd hov_lt (Nat.not_lt_of_ge (sb_z64_toNat _ ▸ hge)))
+  refine sb_wp_ld32_32 (sb11_ld_lvl hlvl_bd hm_c) rfl <|
+    sb_wp_ld8_32 (sb11_ld_mrk hmrk_bd hm_c) rfl <|
+    sb_pass_join3 fun Jp hJp => sb_jnz_ugt (fun hlov_pos' => ?_) (fun hlov_le0 => ?_)
+  · have hlov_pos : 0 < (lvl[ot.toNat / 2]?.getD 0#32).toNat := by
+      rw [← hov_nat, ← sb_getD hlvl_bd]; exact hlov_pos'
+    have hq_not_uip :=
+      hq_src.resolve_left fun heq => hne_u (BitVec.eq_of_toNat_eq (hot_eq.trans heq))
+    obtain ⟨m_s, hm_s, hmeq_s, _⟩ := hq_not_uip.resolve_left fun h0 =>
+      Nat.ne_of_gt hlov_pos (hot_eq ▸ h0.1)
+    refine sb_jnz_and8_eq0 (fun _ => ?_) (fun h8nz' => head_wp_jump rfl rfl <|
+      hJp _ _ <| hJ1 (op_c, sl_c, false, ()) m_c
+        ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+          shrink_cl_step_skip htr ht_te hinv_c hot_eq
+            (Or.inr (Or.inr ⟨m_s, hm_s, hot_eq ▸ hmeq_s,
+              Or.inr (by rw [← hov_nat, ← sb_getD hmrk_bd]; exact h8nz')⟩)) hueq, hm_c⟩)
+    refine sb_pass_join3 fun J2 hJ2 => sb_jnz_ult (fun hlt_b' => ?_) (fun _ => ?_)
+    · have hlt_b : (lvl[ot.toNat / 2]?.getD 0#32).toNat < blvl.toNat := by
+        rw [← hov_nat, ← sb_getD hlvl_bd]; exact hlt_b'
+      have hov_lvl_lt : (lvl[(ot >>> 1).toNat]?.getD 0#32).toNat < h.cur_level.toNat :=
+        hov_nat ▸ Nat.lt_trans hlt_b hblvl_lt
+      have hval_ot : vals[ot.toNat]?.getD 0#8 = 0xFF#8 :=
+        (htr.vals_neg_iff ot.toNat hne_lt).mpr
+          (hot_eq.symm ▸ hmeq_s ▸ htr.trail_vals_true m_s (Nat.lt_trans hm_s ht_te))
+      have hno8_ov := shrinkOkInv_lvl_lt_no8 (ov := (ot >>> 1).toNat)
+        (fun w hw h8 => (h8_c w hw h8).1) (hov_nat ▸ hlt_b)
+      let h_c := minDfsHdrUpd h mcl_c mcf_c ticks_c
+      have hbds_c : MinBaseBounds h_c mrk_c mclr_c lvl rsns ws2 wsort_c ar trl vals :=
+        ⟨hbds.mv_lt, hbds.cv_le, hbds.alen_lt, hbds.trl_end_le, hinv_c.base.mcl_le,
+          hinv_c.base.mrk_len.symm ▸ hbds.mrk_len, hinv_c.base.mclr_len.symm ▸ hbds.mclr_len,
+          hbds.lvl_len, hbds.rsns_len, hbds.ws2_len,
+          hinv_c.base.wsort_len.symm ▸ hbds.wsort_len, hbds.ar_len, hbds.trl_len, hbds.vals_len⟩
+      refine sb_pass_join1_of3 fun J2a hJ2a => sb_jnz_and2_eq0 (fun _ => ?_) (fun h2nz' => ?_)
+      · refine sb_pass_join1 fun J2b hJ2b => head_wp_call rfl <| hSL _ _ _ _
+          ⟨F_cur, h_c, vals, mrk_c, mclr_c, lvl, rsns, ws2, wsort_c, ar, trl,
+            activeTmpLits tmp keepLen, _, hov_nat,
+            ⟨hbds_c, minDfsHdr_trailInv htr _ _ _, hinv_c.base.min_inv, hne_lt, hval_ot,
+              hov_lvl_lt, hno8_ov⟩,
+            hlov_pos, sb11_to_sl hm_c,
+            fun ok_l mrk2 mclr2 wsort2 mcl2 mcf2 ticks2 m2 hpost2 hgot2 hm2 => ?_⟩
+        rw [minDfsHdrUpd_compose] at hm2
+        have hm2' : SbMem11 h hp tmp mrk2 lvl rsns trl sstk_c ws2 ar wsort2 mclr2 mcl2 mcf2
+            ticks2 R m2 := sb11_of_sl hm2
+        refine head_wp_jnz rfl (fun hot_t => head_wp_jump rfl rfl <| hJ2b _ _ <| hJ2a _ _ <|
+          hJ2 _ _ <| hJp _ _ <| hJ1 (op_c, sl_c, false, ()) m2
+            ⟨mrk2, mclr2, sstk_c, wsort2, mcl2, mcf2, ticks2,
+              shrink_cl_step_lower_ok htr ht_te hblk_lt hinv_c hot_eq ⟨m_s, hm_s, hot_eq ▸ hmeq_s⟩
+                hpost2.mrk_len hpost2.mclr_len hpost2.wsort_len hpost2.mcl_le hpost2.mrk_hi_pres
+                hpost2.bit2_mono hpost2.bit8_pres hpost2.min_inv (hgot2 hot_t), hm2'⟩)
+          (fun _ => head_wp_jump rfl rfl <| hJ2b _ _ <| hJ2a _ _ <| hJ2 _ _ <| hJp _ _ <|
+            hJ1 (op_c, sl_c, true, ()) m2
+              ⟨mrk2, mclr2, sstk_c, wsort2, mcl2, mcf2, ticks2,
+                shrink_cl_step_fail hinv_c hpost2.mrk_len hpost2.mclr_len hpost2.wsort_len
+                  hpost2.mcl_le hpost2.mrk_hi_pres hpost2.bit2_mono hpost2.bit8_pres
+                  hpost2.min_inv, hm2'⟩)
+      · exact head_wp_jump rfl rfl <| hJ2a _ _ <| hJ2 _ _ <| hJp _ _ <|
+          hJ1 (op_c, sl_c, false, ()) m_c
+            ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+              shrink_cl_step_lower_ok htr ht_te hblk_lt hinv_c hot_eq ⟨m_s, hm_s, hot_eq ▸ hmeq_s⟩
+                rfl rfl rfl hinv_c.base.mcl_le (fun _ _ => rfl) (fun _ _ h2 => h2) (fun _ _ => rfl)
+                hinv_c.base.min_inv (by rw [← sb_getD hmrk_bd]; exact h2nz'), hm_c⟩
+    · refine sb_pass_join3 fun J2e hJ2e => sb_jnz_eq (fun heq_b' => ?_)
+        (fun _ => head_wp_jump rfl rfl <| hJ2e _ _ <| hJ2 _ _ <| hJp _ _ <|
+          hJ1 (op_c, sl_c, true, ()) m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+            ⟨hinv_c.base, hinv_c.mono2_prev, fun hf => Bool.noConfusion hf⟩, hm_c⟩)
+      refine sb_jnz_ult (fun hcv_sl => ?_)
+        (fun _ => head_wp_jump rfl rfl <| hJ2e _ _ <| hJ2 _ _ <| hJp _ _ <|
+          hJ1 (op_c, sl_c, true, ()) m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+            ⟨hinv_c.base, hinv_c.mono2_prev, fun hf => Bool.noConfusion hf⟩, hm_c⟩)
+      have heq_b : (lvl[ot.toNat / 2]?.getD 0#32).toNat = blvl.toNat := by
+        rw [← hov_nat, ← sb_getD hlvl_bd]; exact congrArg BitVec.toNat heq_b'
+      have hsl_bd : sl_c.toNat < sstk_c.length := hinv_c.base.sstk_len.symm ▸
+        Nat.lt_of_lt_of_le hcv_sl (Nat.le_trans hbds.cv_le hsstk_len)
+      have hop_lt : op_c.toNat + 1 < 2 ^ 64 := by
+        have h1 := (hinv_c.ok rfl).2.2.2.2.2.1
+        have h2 := Nat.le_trans (Nat.sub_le end_b.toNat beg.toNat) hend_le
+        have h3 := Nat.le_trans h1 (Nat.add_le_add h2 hinv_c.base.slen_le)
+        have h4 := Nat.le_trans h3 (Nat.add_le_add hbds.cv_le hbds.cv_le)
+        exact Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_le_of_lt h4
+          (Nat.add_lt_add hbds.mv_lt hbds.mv_lt))) (by decide)
+      have hop1' : (op_c + 1#64).toNat = op_c.toNat + 1 :=
+        sb_add1_64 (Nat.lt_succ_self _) hop_lt
+      have hsl1' : (sl_c + 1#64).toNat = sl_c.toNat + 1 :=
+        sb_add1_64 hcv_sl (sb_lt64 hbds.cv_le hbds.mv_lt)
+      refine sb_wp_st8_or8 (sb11_st_mrk _ hmrk_bd hm_c) rfl fun m1 hm1 =>
+        sb_wp_st32_64 (sb11_st_sstk (ot >>> 1) hsl_bd hm1) rfl rfl fun m2 hm2 =>
+        head_wp_add rfl rfl <| head_wp_add rfl rfl <| head_wp_jump rfl rfl <|
+        hJ2e _ _ <| hJ2 _ _ <| hJp _ _ <| hJ1 (op_c + 1#64, sl_c + 1#64, false, ()) m2
+          ⟨mrk_c.set (ot >>> 1).toNat (mrk_c[(ot >>> 1).toNat]'hmrk_bd ||| 8#8), mclr_c,
+            sstk_c.set sl_c.toNat (ot >>> 1), wsort_c, mcl_c, mcf_c, ticks_c, ?_, hm2⟩
+      rw [hop1', hsl1', sb_getD hmrk_bd]
+      exact shrink_cl_step_push hbds htr hsstk_len ht_te hblk_lt hinv_c hot_eq hne_lt
+        ⟨m_s, hm_s, hot_eq ▸ hmeq_s⟩ heq_b hcv_sl
+  · have hl0 : (lvl[ot.toNat / 2]?.getD 0#32).toNat = 0 := by
+      rw [← hov_nat, ← sb_getD hlvl_bd]; exact Nat.eq_zero_of_le_zero hlov_le0
+    obtain h0_ff | ⟨m_s, hm_s, hmeq_s, _⟩ :=
+      hq_src.resolve_left fun heq => hne_u (BitVec.eq_of_toNat_eq (hot_eq.trans heq))
+    · exact head_wp_jump rfl rfl <| hJp _ _ <| hJ1 (op_c, sl_c, false, ()) m_c
+        ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+          shrink_cl_step_skip htr ht_te hinv_c hot_eq (Or.inr (Or.inl (hot_eq.symm ▸ h0_ff))) hueq,
+          hm_c⟩
+    · exact head_wp_jump rfl rfl <| hJp _ _ <| hJ1 (op_c, sl_c, false, ()) m_c
+        ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+          shrink_cl_step_skip htr ht_te hinv_c hot_eq
+            (Or.inr (Or.inr ⟨m_s, hm_s, hot_eq ▸ hmeq_s, Or.inl hl0⟩)) hueq, hm_c⟩
 
 public theorem shrink_cl_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr} {hp : Val i64}
     {vals mrk mrk_i : List (BitVec 8)}
@@ -1115,34 +1114,16 @@ public theorem shrink_cl_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHd
     wp Γ Q X (shrinkClBinSub hp blvl h.mark h.level h.shrink_stk h.cur_vars
       open_i slen_i false uip rsn (Jr, ())) m_i := by
   dsimp only [shrinkClBinSub]
-  obtain ⟨hq_lt2v, hq_src⟩ := hq_inv 0 (by omega)
+  obtain ⟨hq_lt2v, hq_src⟩ := hq_inv 0 Nat.zero_lt_one
   have hinv_0 : ShrinkClInv h vals mrk mrk_i tmp mclr lvl rsns sstk wsort ar trl
       blvl uip rsn beg.toNat end_b.toNat keepLen t_uip true open_i.toNat slen_i.toNat 0 false
       mrk_i mclr_i sstk_i wsort_i mcl_i mcf_i :=
     ⟨hb_i, fun _ _ h' => h', fun _ => ⟨hblk_i, hstk_i, h8_a, hcnt_a, hop2, hopl,
-      fun _ hk' => by simp at hk'⟩⟩
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_join_group (ts := [i64, i64, .bool])
-        (fun (op_1, sl_1, f_1, ()) m_1 =>
-          ∃ mrk_1 mclr_1 sstk_1 wsort_1 mcl_1 mcf_1 ticks_1,
-            ShrinkClInv h vals mrk mrk_i tmp mclr lvl rsns sstk wsort ar trl
-              blvl uip rsn beg.toNat end_b.toNat keepLen t_uip true op_1.toNat sl_1.toNat 1 f_1
-              mrk_1 mclr_1 sstk_1 wsort_1 mcl_1 mcf_1 ∧
-            (Eq ((minDfsHdrUpd h mcl_1 mcf_1 ticks_1).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
-             array (t := i8) h.mark mrk_1 ⋆ array (t := i32) h.level lvl ⋆
-             array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-             array (t := i32) h.shrink_stk sstk_1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-             array (t := i32) h.arena ar ⋆
-             array (t := i32) h.wsort wsort_1 ⋆ array (t := i32) h.min_clr mclr_1 ⋆ R) m_1) ?_ ?_
-      · rintro _ ⟨op_1, sl_1, f_1, ⟨⟩⟩ m_1 h_in
-        rw [Blocks.get_here]
-        exact hJr op_1 sl_1 f_1 m_1 h_in
-      · intro J1 hJ1
-        exact shrink_cl_check_wp hSL hbds hsstk_len htr hblvl_lt ht_te hend_le hueq hblk_lt
-          (by dsimp only [shrinkRsnLit]; simp) hq_lt2v hq_src hinv_0 h8_a hm_i
-          (fun op_1 sl_1 f_1 m_1 h_in => hJ1 (op_1, sl_1, f_1, ()) m_1 h_in)
+      fun _ hk' => absurd hk' (Nat.not_lt_zero _)⟩⟩
+  refine head_wp_and rfl rfl <| head_wp_lshr_imm rfl (by decide) <| sb_pass_join3 fun J1 hJ1 =>
+    shrink_cl_check_wp hSL hbds hsstk_len htr hblvl_lt ht_te hend_le hueq hblk_lt rfl hq_lt2v
+      hq_src hinv_0 h8_a hm_i fun xs m_1 h_in => hJ1 xs m_1 (by
+        rcases xs with ⟨op_1, sl_1, f_1, ⟨⟩⟩; exact hJr op_1 sl_1 f_1 m_1 h_in)
 
 public theorem shrink_cl_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr} {hp : Val i64}
     {vals mrk mrk_i : List (BitVec 8)}
@@ -1198,113 +1179,51 @@ public theorem shrink_cl_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
     wp Γ Q X (shrinkClLoopSub hp blvl h.mark h.level h.shrink_stk h.arena h.cur_vars
       open_i slen_i false uip rsn (Jr, ()) csz_h) m_hdr := by
   dsimp only [shrinkClLoopSub]
-  refine wp_loop_group (ts := [i64, i64, .bool, i32])
-    (fun nc (op_c, sl_c, f_c, j_c, ()) m_c =>
-      ∃ mrk_c mclr_c sstk_c wsort_c mcl_c mcf_c ticks_c,
-        nc = csz_h.toNat - j_c.toNat ∧ j_c.toNat ≤ csz_h.toNat ∧
-        ShrinkClInv h vals mrk mrk_i tmp mclr lvl rsns sstk wsort ar trl
-          blvl uip rsn beg.toNat end_b.toNat keepLen t_uip false op_c.toNat sl_c.toNat j_c.toNat
-          f_c mrk_c mclr_c sstk_c wsort_c mcl_c mcf_c ∧
-        (Eq ((minDfsHdrUpd h mcl_c mcf_c ticks_c).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
-         array (t := i8) h.mark mrk_c ⋆ array (t := i32) h.level lvl ⋆
-         array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-         array (t := i32) h.shrink_stk sstk_c ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-         array (t := i32) h.arena ar ⋆
-         array (t := i32) h.wsort wsort_c ⋆ array (t := i32) h.min_clr mclr_c ⋆ R) m_c) ?_ ?_
-  · rintro Lc nc ⟨op_c, sl_c, f_c, j_c, ⟨⟩⟩ m_c hLc
-      ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c, rfl, hj_le, hinv_c, hm_c⟩
-    rw [Blocks.get_here]
-    have hJrw : Unit → _ := fun () => hJr
-    clear hJr
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hft : f_c = true := by assumption
-          subst hft
-          exact hJrw () op_c sl_c true m_c
-            ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
-              ⟨hinv_c.base, hinv_c.mono2_prev, fun h' => by cases h'⟩, hm_c⟩
-      · ftactic =>
-          have hj_lt : j_c.toNat < csz_h.toNat := by assumption
-          have hf_false : f_c = false := by assumption
-          subst hf_false
-          have hcsz_e : j_c.toNat < arenaClauseSize ar rsn.toNat := by omega
-          obtain ⟨hq_lt2v, hq_src⟩ := hq_inv j_c.toNat hcsz_e
-          have h4 : ((rsn.setWidth 64 + 3#64 + j_c.setWidth 64) * 4#64).toNat / 4 =
-              rsn.toNat + 3 + j_c.toNat := by
-            have := hbds.alen_lt
-            have h3_64 : (3#64 : BitVec 64).toNat = 3 := rfl
-            have ha1 : (rsn.setWidth 64 + 3#64).toNat = rsn.toNat + 3 := by
-              have := rsn.isLt
-              rw [Common.bv64_add_toNat (by rw [Common.bv32_setWidth64_toNat, h3_64]; omega),
-                Common.bv32_setWidth64_toNat, h3_64]
-            have ha2 : (rsn.setWidth 64 + 3#64 + j_c.setWidth 64).toNat =
-                rsn.toNat + 3 + j_c.toNat := by
-              rw [Common.bv64_add_toNat (by rw [ha1, Common.bv32_setWidth64_toNat]; omega),
-                ha1, Common.bv32_setWidth64_toNat]
-            rw [Common.bv64_mul4_div4_mul (by rw [ha2]; omega), ha2]
-          have h4_bd : ((rsn.setWidth 64 + 3#64 + j_c.setWidth 64) * 4#64).toNat / 4 <
-              ar.length := by
-            rw [h4]; have := hbds.ar_len; omega
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              let ot := ar[((rsn.setWidth 64 + 3#64 + j_c.setWidth 64) * 4#64).toNat / 4]'h4_bd
-              have har_bd' : rsn.toNat + 3 + j_c.toNat < ar.length := by
-                have := hbds.ar_len; omega
-              have hot_eq : ot.toNat = shrinkRsnLit ar rsn false j_c.toNat := by
-                dsimp only [ot, shrinkRsnLit]
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                have hget :
-                    ar[((rsn.setWidth 64 + 3#64 + j_c.setWidth 64) * 4#64).toNat / 4]'h4_bd =
-                      ar[rsn.toNat + 3 + j_c.toNat]'har_bd' := by congr 1
-                rw [hget, List.getElem?_eq_getElem har_bd', Option.getD_some]
-              refine wp_join_group (ts := [i64, i64, .bool])
-                (fun (op_1, sl_1, f_1, ()) m_1 =>
-                  ∃ mrk_1 mclr_1 sstk_1 wsort_1 mcl_1 mcf_1 ticks_1,
-                    ShrinkClInv h vals mrk mrk_i tmp mclr lvl rsns sstk wsort ar trl
-                      blvl uip rsn beg.toNat end_b.toNat keepLen t_uip false
-                      op_1.toNat sl_1.toNat (j_c.toNat + 1) f_1 mrk_1 mclr_1 sstk_1
-                      wsort_1 mcl_1 mcf_1 ∧
-                    (Eq ((minDfsHdrUpd h mcl_1 mcf_1 ticks_1).At hp) ⋆
-                     array (t := i32) h.tmp_lits tmp ⋆ array (t := i8) h.mark mrk_1 ⋆
-                     array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-                     array (t := i32) h.trail trl ⋆
-                     array (t := i32) h.shrink_stk sstk_1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-                     array (t := i32) h.arena ar ⋆
-                     array (t := i32) h.wsort wsort_1 ⋆
-                     array (t := i32) h.min_clr mclr_1 ⋆ R) m_1) ?_ ?_
-              · rintro _ ⟨op_1, sl_1, f_1, ⟨⟩⟩ m_1
-                  ⟨mrk_1, mclr_1, sstk_1, wsort_1, mcl_1, mcf_1, ticks_1, hinv_1, hm_1⟩
-                rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    have hj1 : (j_c + 1#32).toNat = j_c.toNat + 1 := by
-                      have := hbds.alen_lt; exact min_bv32_add1_toNat (by omega)
-                    exact hLc (csz_h.toNat - (j_c + 1#32).toNat)
-                      (op_1, sl_1, f_1, j_c + 1#32, ()) m_1 (by rw [hj1]; omega)
-                      ⟨mrk_1, mclr_1, sstk_1, wsort_1, mcl_1, mcf_1, ticks_1, rfl,
-                        by rw [hj1]; omega, by rw [hj1]; exact hinv_1, hm_1⟩
-              · intro J1 hJ1
-                exact shrink_cl_check_wp hSL hbds hsstk_len htr hblvl_lt ht_te hend_le
-                  hueq hblk_lt hot_eq hq_lt2v hq_src hinv_c (hinv_c.ok rfl).2.2.1 hm_c
-                  (fun op_1 sl_1 f_1 m_1 h_in => hJ1 (op_1, sl_1, f_1, ()) m_1 h_in)
-      · ftactic =>
-          have hj_eq : j_c.toNat = arenaClauseSize ar rsn.toNat := by
-            have : ¬ (j_c.toNat < csz_h.toNat) := by assumption
-            omega
-          rw [hj_eq] at hinv_c
-          exact hJrw () op_c sl_c f_c m_c
-            ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c, hinv_c, hm_c⟩
-  · intro Lc hLc
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        exact hLc csz_h.toNat (open_i, slen_i, false, 0#32, ()) m_hdr
-          ⟨mrk_i, mclr_i, sstk_i, wsort_i, mcl_i, mcf_i, ticks_h, by simp, Nat.zero_le _,
-            ⟨hb_i, fun _ _ h' => h', fun _ => ⟨hblk_i, hstk_i, h8_a, hcnt_a, hop2, hopl,
-              fun _ hk' => by simp at hk'⟩⟩, hm_hdr⟩
+  let St := BitVec 64 × BitVec 64 × Bool × BitVec 32
+  refine wp_while_state (ts := [i64, i64, .bool, i32]) (α := St)
+    (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
+    (fun st => csz_h.toNat - st.2.2.2.toNat)
+    (fun st m_c => st.2.2.2.toNat ≤ csz_h.toNat ∧
+      ShrinkClPost h hp vals mrk mrk_i tmp mclr lvl rsns sstk ws2 wsort ar trl blvl uip rsn
+        beg.toNat end_b.toNat keepLen t_uip false st.2.2.2.toNat R (st.1, st.2.1, st.2.2.1, ()) m_c)
+    (fun _ hLc => head_wp_jump rfl rfl <| hLc (open_i, slen_i, false, 0#32) m_hdr
+      ⟨Nat.zero_le _, mrk_i, mclr_i, sstk_i, wsort_i, mcl_i, mcf_i, ticks_h,
+        ⟨hb_i, fun _ _ h' => h', fun _ => ⟨hblk_i, hstk_i, h8_a, hcnt_a, hop2, hopl,
+          fun _ hk' => absurd hk' (Nat.not_lt_zero _)⟩⟩, hm_hdr⟩) ?_
+  rintro Lc ⟨op_c, sl_c, f_c, j_c⟩ m_c
+    ⟨hj_le, mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c, hinv_c, hm_c⟩ ih
+  rw [Blocks.get_here]
+  refine sb_jnz_ult (fun hj_lt => ?_) (fun hj_ge => head_wp_jump rfl rfl <|
+    hJr op_c sl_c f_c m_c ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+      (Nat.le_antisymm hj_le hj_ge).trans hcsz_eq ▸ hinv_c, hm_c⟩)
+  refine head_wp_jnz rfl (fun hft => by
+    subst hft
+    exact head_wp_jump rfl rfl <| hJr op_c sl_c true m_c
+      ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,
+        ⟨hinv_c.base, hinv_c.mono2_prev, fun h' => Bool.noConfusion h'⟩, hm_c⟩) fun hf => ?_
+  subst hf
+  have hcsz_e : j_c.toNat < arenaClauseSize ar rsn.toNat := hcsz_eq ▸ hj_lt
+  obtain ⟨hq_lt2v, hq_src⟩ := hq_inv j_c.toNat hcsz_e
+  have har_bd : rsn.toNat + 3 + j_c.toNat < ar.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left hcsz_e _) (Nat.le_trans hbig hbds.ar_len)
+  have hj1 : (j_c + 1#32).toNat = j_c.toNat + 1 :=
+    sb_add1_32 hcsz_e (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ _) hbig) hbds.alen_lt)
+  refine head_wp_zext rfl (by decide) <| head_wp_add rfl rfl <| head_wp_zext rfl (by decide) <|
+    head_wp_add rfl rfl <| sb_wp_ld32_64 (sb11_ld_ar har_bd hm_c) sb_ar_idx <|
+    head_wp_lshr_imm rfl rfl ?_
+  refine wp_join_group (ts := [i64, i64, .bool])
+    (ShrinkClPost h hp vals mrk mrk_i tmp mclr lvl rsns sstk ws2 wsort ar trl blvl uip rsn
+      beg.toNat end_b.toNat keepLen t_uip false (j_c.toNat + 1) R)
+    (fun _ p m_1 h_in => by
+      rcases p with ⟨op_1, sl_1, f_1, ⟨⟩⟩; rw [Blocks.get_here]
+      exact head_wp_add rfl rfl <| head_wp_jump rfl rfl <| ih (op_1, sl_1, f_1, j_c + 1#32) m_1
+        (hj1 ▸ Nat.sub_lt_sub_left hj_lt (Nat.lt_succ_self _)) ⟨hj1 ▸ hj_lt, hj1 ▸ h_in⟩) ?_
+  intro J1 hJ1
+  have hot_eq :
+      (ar[rsn.toNat + 3 + j_c.toNat]'har_bd).toNat = shrinkRsnLit ar rsn false j_c.toNat :=
+    congrArg BitVec.toNat (sb_getD har_bd)
+  exact shrink_cl_check_wp hSL hbds hsstk_len htr hblvl_lt ht_te hend_le hueq hblk_lt hot_eq
+    hq_lt2v hq_src hinv_c (hinv_c.ok rfl).2.2.1 hm_c hJ1
 
 public theorem shrink_jreason_after_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {hp : Val i64} {vals mrk mrk_i mrk_c : List (BitVec 8)}
@@ -1358,34 +1277,29 @@ public theorem shrink_jreason_after_wp {Γ : Env} {F_cur : List (List Nat)} {h :
           (.let_ (Op.mk (.sub i64) (.var op_c, .imm 1, ())) fun op1 =>
            .jump Jo.fst (.var op1.fst, ()))) m_c := by
   refine wp_join_group (ts := [i64])
-    (fun (op_d, ()) m_d => m_d = m_c ∧
+    (fun p m_d => m_d = m_c ∧
       (f_c = false → ShrinkStk8 mrk_c sstk_c sl_c.toNat ∧
-        1 ≤ op_d.toNat ∧ op_d.toNat ≤ (end_b.toNat - beg.toNat) + sl_c.toNat ∧
+        1 ≤ p.1.toNat ∧ p.1.toNat ≤ (end_b.toNat - beg.toNat) + sl_c.toNat ∧
         ShrinkBlk8 tmp mrk_c beg.toNat end_b.toNat ∧
         ShrinkAll8 h.cur_vars.toNat blvl vals trl lvl rsns ar h.cur_level.toNat
           h.trail_end.toNat h.arena_len.toNat mrk_c t1_v.toNat h.trail_end.toNat ∧
-        trailCount8 trl mrk_c (min (t1_v.toNat + 1) h.trail_end.toNat) ≤ op_d.toNat)) ?_ ?_
-  · rintro _ ⟨op_d, ⟨⟩⟩ m_d ⟨hm_d, hok_d⟩; subst m_d; rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · tactic => omega
-      · ftactic =>
-          exact ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c, hinv.base, hok_d, hm_c⟩
-  · intro Jo hJo
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hft : f_c = true := by assumption
-          exact ⟨rfl, fun hf => by cases (hft.symm.trans hf)⟩
-      · ftactic =>
-          have hfc : f_c = false := by assumption
-          obtain ⟨hblk_c, hstk_c, h8_c, hcnt_c, hop2_c, hopl_c, hcov_c⟩ := hinv.ok hfc
-          have hop1 : (op_c - 1).toNat = op_c.toNat - 1 :=
-            Common.bv64_sub1_toNat (by omega)
-          obtain ⟨h8_aft, hcnt_aft⟩ := shrink_cl_after_step hbds.ar_len htr hte ht_pos' hueq hulvl
-            hblvl_lt hrsn_ne hrsn_eq his_bin hcov_c h8_c hcnt_c
-          exact ⟨rfl, fun _ =>
-            ⟨hstk_c, by rw [hop1]; omega, by rw [hop1]; omega, hblk_c,
-              by rw [htm1]; exact h8_aft, by rw [htm1, hop1]; exact hcnt_aft⟩⟩
+        trailCount8 trl mrk_c (min (t1_v.toNat + 1) h.trail_end.toNat) ≤ p.1.toNat))
+    (fun _ p m_d hp_d => by
+      rcases p with ⟨op_d, ⟨⟩⟩; rcases hp_d with ⟨hm_d, hok_d⟩; subst m_d; rw [Blocks.get_here]
+      exact head_wp_jump rfl rfl <| hL (op_d, sl_c, f_c, uip_a, t1_v, ()) m_c
+        (htm1 ▸ Nat.sub_lt ht_pos' Nat.zero_lt_one)
+        ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c, hinv.base, hok_d, hm_c⟩) ?_
+  intro Jo hJo
+  refine head_wp_jnz rfl (fun hft => head_wp_jump rfl rfl <|
+    hJo (op_c, ()) m_c ⟨rfl, fun hf => Bool.noConfusion (hft.symm.trans hf)⟩) fun hfc => ?_
+  obtain ⟨hblk_c, hstk_c, h8_c, hcnt_c, hop2_c, hopl_c, hcov_c⟩ := hinv.ok hfc
+  have hop1 : (op_c - 1#64).toNat = op_c.toNat - 1 :=
+    sb_sub1_64 (Nat.lt_of_lt_of_le (by decide : 0 < 2) hop2_c)
+  obtain ⟨h8_aft, hcnt_aft⟩ := shrink_cl_after_step hbds.ar_len htr hte ht_pos' hueq hulvl
+    hblvl_lt hrsn_ne hrsn_eq his_bin hcov_c h8_c hcnt_c
+  exact head_wp_sub rfl rfl <| head_wp_jump rfl rfl <|
+    hJo (op_c - 1#64, ()) m_c ⟨rfl, fun _ =>
+      ⟨hstk_c, hop1 ▸ Nat.le_sub_of_add_le hop2_c, hop1 ▸ Nat.le_trans (Nat.sub_le _ 1) hopl_c,
+        hblk_c, htm1 ▸ h8_aft, htm1 ▸ hop1 ▸ hcnt_aft⟩⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Minimize

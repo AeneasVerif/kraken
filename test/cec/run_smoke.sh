@@ -129,14 +129,17 @@ gen_case booth_net_bug_8         --circuit booth_net_bug  --width 8  --art-cut
 gen_case booth_net_bug_8_lie     --circuit booth_net_bug  --width 8  --force-art-cut
 
 echo "== 3. compile C++20 harness & native ARiSCA solver under clang++ -fsanitize=address,undefined =="
-CXX_FLAGS="-std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DTQBE_NATIVE_MEM"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
+CLANGXX_EXTRA="$(leanqbe_clangxx_extra_flags clang++ | tr '\n' ' ')"
+CXX_FLAGS="$CLANGXX_EXTRA -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DTQBE_NATIVE_MEM"
 RT_INC="$ROOT/LeanQbe/T/Runtime"
 AR_SRC="$ROOT/LeanQbe/T/Examples/Arisca/WasmGuestFull/src"
 
 timeout 120 clang++ $CXX_FLAGS -I"$RT_INC" -I"$OUT" -c "$OUT/cec_linked.cpp" -o "$OUT/cec_linked.o"
 AR_OBJS=()
-for mod in circuit poly art_emit reduce; do
-  timeout 60 clang++ -std=c++20 -O2 -fsanitize=address,undefined -DARISCA_FREESTANDING=1 \
+for mod in circuit poly art_emit reduce solve_driver; do
+  timeout 60 clang++ $CLANGXX_EXTRA -std=c++20 -O2 -fsanitize=address,undefined -DARISCA_FREESTANDING=1 \
     -Werror=unsafe-buffer-usage -I"$AR_SRC" -c "$AR_SRC/${mod}.cpp" -o "$OUT/ar_${mod}.o"
   AR_OBJS+=("$OUT/ar_${mod}.o")
 done

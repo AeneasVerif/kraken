@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Flint.Spec.CaFull
 public import LeanQbe.T.Examples.Flint.Proofs.CaMath
-import Init.Omega
 
 /-!
 # Complex Vieta & Multivariate Leading-Term Algebra (`Flint/Proofs/CaFieldVietaMath.lean`)
@@ -20,6 +19,355 @@ namespace LeanQbe.T.Examples.Flint.Proofs
 
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
+
+/-! ## 0. Private Pure-Kernel `CComplex`, `Nat`, & `List` Micro-Kit -/
+
+private theorem cc_add_zero (a : CComplex) : a + (0, 0) = a := CComplex.cAdd_zero a
+private theorem cc_zero_add (a : CComplex) : (0, 0) + a = a := CComplex.zero_cAdd a
+private theorem cc_mul_zero (a : CComplex) : a * (0, 0) = (0, 0) := CComplex.cMul_zero a
+private theorem cc_zero_mul (a : CComplex) : (0, 0) * a = (0, 0) := CComplex.zero_cMul a
+private theorem cc_mul_one (a : CComplex) : a * (1, 0) = a := CComplex.cMul_one a
+private theorem cc_one_mul (a : CComplex) : (1, 0) * a = a := CComplex.one_cMul a
+private theorem cc_add_comm (a b : CComplex) : a + b = b + a := CComplex.cAdd_comm a b
+private theorem cc_add_assoc (a b c : CComplex) : a + b + c = a + (b + c) :=
+  CComplex.cAdd_assoc a b c
+private theorem cc_mul_comm (a b : CComplex) : a * b = b * a := CComplex.cMul_comm a b
+private theorem cc_mul_assoc (a b c : CComplex) : a * b * c = a * (b * c) :=
+  CComplex.cMul_assoc a b c
+private theorem cc_mul_add (a b c : CComplex) : a * (b + c) = a * b + a * c :=
+  CComplex.cMul_cAdd a b c
+private theorem cc_add_mul (a b c : CComplex) : (a + b) * c = a * c + b * c :=
+  CComplex.cAdd_cMul a b c
+private theorem cc_mul_sub (a b c : CComplex) : a * (b - c) = a * b - a * c :=
+  CComplex.cMul_cSub a b c
+private theorem cc_sub_mul (a b c : CComplex) : (a - b) * c = a * c - b * c :=
+  CComplex.cSub_cMul a b c
+private theorem cc_sub_eq (a b : CComplex) : a - b = a + -b := CComplex.cSub_eq_cAdd_cNeg a b
+private theorem cc_add_neg (a : CComplex) : a + -a = (0, 0) := CComplex.cAdd_cNeg a
+private theorem cc_neg_zero : -((0, 0) : CComplex) = (0, 0) :=
+  CComplex.ext CReal.neg_zero CReal.neg_zero
+private theorem cc_neg_add (a b : CComplex) : -(a + b) = -a + -b :=
+  CComplex.ext (CReal.neg_add a.1 b.1) (CReal.neg_add a.2 b.2)
+private theorem cc_sub_zero (a : CComplex) : a - (0, 0) = a := by
+  rw [cc_sub_eq, cc_neg_zero, cc_add_zero]
+private theorem cc_sub_self (a : CComplex) : a - a = (0, 0) := by
+  rw [cc_sub_eq, cc_add_neg]
+private theorem cc_add_sub_cancel (a b : CComplex) : a + b - b = a := by
+  rw [cc_sub_eq, cc_add_assoc, cc_add_neg, cc_add_zero]
+private theorem cc_sub_add_cancel (a b : CComplex) : a - b + b = a := by
+  rw [cc_sub_eq, cc_add_assoc, cc_add_comm (-b), cc_add_neg, cc_add_zero]
+private theorem cc_zero_sub_of_add_zero {a b : CComplex} (h : (0, 0) = a + b) : a = (0, 0) - b := by
+  have h1 := congrArg (· + -b) h
+  rw [cc_zero_add, cc_add_assoc, cc_add_neg, cc_add_zero] at h1
+  exact h1.symm.trans (by rw [cc_sub_eq, cc_zero_add])
+private theorem cc_eq_of_sub_eq_zero {a b : CComplex} (h : a - b = (0, 0)) : a = b := by
+  have h1 := congrArg (· + b) h
+  rw [cc_sub_add_cancel, cc_zero_add] at h1
+  exact h1
+private theorem cc_mul_left_comm (a b c : CComplex) : a * (b * c) = b * (a * c) := by
+  rw [← cc_mul_assoc, cc_mul_comm a b, cc_mul_assoc]
+private theorem cc_mul_mul_mul_comm (a b c d : CComplex) :
+    (a * b) * (c * d) = (a * c) * (b * d) := by
+  rw [cc_mul_assoc, cc_mul_left_comm b c d, ← cc_mul_assoc]
+private theorem cc_mul4_swap (a b c d : CComplex) : a * b * (c * d) = c * a * (b * d) := by
+  rw [cc_mul_mul_mul_comm, cc_mul_comm a c]
+private theorem cc_mul_swap_tail (a b c : CComplex) : a * (b * c) = a * c * b := by
+  rw [cc_mul_comm b c, ← cc_mul_assoc]
+private theorem cc_sub_add_sub (a b c d : CComplex) : (a - b) + (c - d) = (a + c) - (b + d) := by
+  rw [cc_sub_eq, cc_sub_eq, cc_sub_eq, cc_neg_add, cc_add_assoc, cc_add_comm (-b),
+    cc_add_assoc, cc_add_comm (-d), ← cc_add_assoc]
+private theorem cc_divLin_step (c0 r z h qz : CComplex) :
+    c0 + z * ((z - r) * qz + h) = (z - r) * (h + z * qz) + (c0 + r * h) := by
+  have hz : z * h = (z - r) * h + r * h := by rw [← cc_add_mul, cc_sub_add_cancel]
+  rw [cc_mul_add, cc_mul_add, cc_mul_left_comm z (z - r) qz, hz,
+    cc_add_comm c0, cc_add_assoc ((z - r) * (z * qz)), cc_add_assoc ((z - r) * h),
+    ← cc_add_assoc ((z - r) * (z * qz)), cc_add_comm ((z - r) * (z * qz)), cc_add_comm (r * h)]
+private theorem cc_cAdd_zero_mul_one (x : CComplex) :
+    CComplex.cAdd (0, 0) (CComplex.cMul x (1, 0)) = x := by
+  rw [zero_cAdd_pair, cMul_one_pair]
+
+private theorem evalQPolyC_cons_eq (c : Rat) (cs : FmpqPoly) (z : CComplex) :
+    evalQPolyC (c :: cs) z = CComplex.ofRat c + z * evalQPolyC cs z := rfl
+private theorem caComplexPow_zero_eq (z : CComplex) : caComplexPow z 0 = (1, 0) := rfl
+private theorem caComplexPow_succ_eq (z : CComplex) (n : Nat) :
+    caComplexPow z (n + 1) = caComplexPow z n * z := rfl
+private theorem cSum_zero_eq (f : Nat → CComplex) : cSum f 0 = (0, 0) := rfl
+private theorem cSum_succ_eq (f : Nat → CComplex) (n : Nat) :
+    cSum f (n + 1) = cSum f n + f n := rfl
+private theorem prodLinCoeff_zero_zero (y : Nat → CComplex) : prodLinCoeff y 0 0 = (1, 0) := rfl
+private theorem prodLinCoeff_zero_succ (y : Nat → CComplex) (d : Nat) :
+    prodLinCoeff y 0 (d + 1) = (0, 0) := rfl
+private theorem prodLinCoeff_succ_zero (y : Nat → CComplex) (k : Nat) :
+    prodLinCoeff y (k + 1) 0 = (1, 0) := rfl
+private theorem prodLinCoeff_succ_succ (y : Nat → CComplex) (k d : Nat) :
+    prodLinCoeff y (k + 1) (d + 1) = prodLinCoeff y k (d + 1) - y k * prodLinCoeff y k d := rfl
+private theorem mpolyExpCmp_cons_cons (a : Nat) (as : List Nat) (b : Nat) (bs : List Nat) :
+    mpolyExpCmp (a :: as) (b :: bs) =
+      if a < b then .lt else if b < a then .gt else mpolyExpCmp as bs := rfl
+private theorem evalMonomialCAux_nil_eq (v : Nat → CComplex) (i : Nat) :
+    evalMonomialCAux v i [] = (1, 0) := rfl
+private theorem evalMonomialCAux_cons_mul (v : Nat → CComplex) (i e : Nat) (es : List Nat) :
+    evalMonomialCAux v i (e :: es) = caComplexPow (v i) e * evalMonomialCAux v (i + 1) es := rfl
+private theorem polyLastD_cons2 {α : Type} (a b : α) (bs : List α) (d : α) :
+    polyLastD (a :: b :: bs) d = polyLastD (b :: bs) d := rfl
+
+private theorem caComplexPow_one (k : Nat) : caComplexPow (1, 0) k = (1, 0) := by
+  induction k with
+  | zero => rfl
+  | succ k ih => rw [caComplexPow_succ_eq, ih, cc_mul_one]
+private theorem caComplexPow_zero_succ (k : Nat) : caComplexPow (0, 0) (k + 1) = (0, 0) :=
+  CComplex.cMul_zero _
+private theorem caComplexPow_add_mul (z : CComplex) (m n : Nat) :
+    caComplexPow z (m + n) = caComplexPow z m * caComplexPow z n := caComplexPow_add z m n
+private theorem caComplexPow_mul_base' (z w : CComplex) (n : Nat) :
+    caComplexPow (z * w) n = caComplexPow z n * caComplexPow w n := caComplexPow_mul_base z w n
+
+private theorem cSum_shift (f : Nat → CComplex) (k : Nat) :
+    cSum f (k + 1) = f 0 + cSum (fun j => f (j + 1)) k := by
+  induction k with
+  | zero => rw [cSum_succ_eq, cSum_zero_eq, cSum_zero_eq, cc_zero_add, cc_add_zero]
+  | succ t ih => rw [cSum_succ_eq, ih, cSum_succ_eq, cc_add_assoc]
+private theorem cSum_sub (f1 f2 : Nat → CComplex) (m : Nat) :
+    cSum (fun i => f1 i - f2 i) m = cSum f1 m - cSum f2 m := by
+  induction m with
+  | zero => exact (cc_sub_self (0, 0)).symm
+  | succ m ih => rw [cSum_succ_eq, cSum_succ_eq, cSum_succ_eq, ih, cc_sub_add_sub]
+private theorem cSum_cut_zero (f : Nat → CComplex) (c M : Nat)
+    (h0 : ∀ j, c ≤ j → j < M → f j = (0, 0)) :
+    ∀ m, c ≤ m → m ≤ M → cSum f m = cSum f c := by
+  intro m; induction m with
+  | zero => intro hm _; exact congrArg (cSum f) (Nat.eq_zero_of_le_zero hm).symm
+  | succ m' ih =>
+    intro hm hmM
+    by_cases hEq : m' + 1 = c
+    · rw [hEq]
+    · have hm' : c ≤ m' := Nat.le_of_lt_succ (Nat.lt_of_le_of_ne hm (Ne.symm hEq))
+      have hm'M : m' < M := Nat.lt_of_succ_le hmM
+      rw [cSum_succ_eq, ih hm' (Nat.le_of_lt hm'M), h0 m' hm' hm'M, cc_add_zero]
+
+private theorem foldl_cAdd_shift {α : Type} (f : α → CComplex) (xs : List α) :
+    ∀ init : CComplex,
+      xs.foldl (fun acc a => CComplex.cAdd acc (f a)) init =
+      CComplex.cAdd init (xs.foldl (fun acc a => CComplex.cAdd acc (f a)) (0, 0)) := by
+  induction xs with
+  | nil => intro init; exact (cAdd_zero_pair init).symm
+  | cons a rest ih =>
+    intro init
+    rw [List.foldl_cons, List.foldl_cons, ih, ih (CComplex.cAdd (0, 0) (f a)),
+      zero_cAdd_pair, CComplex.cAdd_assoc]
+private theorem foldl_cAdd_cons {α : Type} (f : α → CComplex) (a : α) (xs : List α) :
+    (a :: xs).foldl (fun acc x => CComplex.cAdd acc (f x)) (0, 0) =
+    CComplex.cAdd (f a) (xs.foldl (fun acc x => CComplex.cAdd acc (f x)) (0, 0)) := by
+  rw [List.foldl_cons, zero_cAdd_pair]
+  exact foldl_cAdd_shift f xs (f a)
+
+private theorem foldl_max_succ_aux {α : Type} (f : α → Nat) (xs : List α) :
+    ∀ acc : Nat,
+      acc ≤ xs.foldl (fun a x => max a (f x + 1)) acc ∧
+      ∀ x ∈ xs, f x < xs.foldl (fun a x => max a (f x + 1)) acc := by
+  induction xs with
+  | nil => intro acc; exact ⟨Nat.le_refl _, fun _ h => nomatch h⟩
+  | cons u us ih =>
+    intro acc
+    rw [List.foldl_cons]
+    obtain ⟨hle, hmem⟩ := ih (max acc (f u + 1))
+    refine ⟨Nat.le_trans (Nat.le_max_left _ _) hle, fun t ht => ?_⟩
+    rcases List.mem_cons.mp ht with rfl | hm
+    · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_trans (Nat.le_max_right _ _) hle)
+    · exact hmem t hm
+private theorem foldl_max_succ_lt {α : Type} (f : α → Nat) (xs : List α) :
+    ∀ x ∈ xs, f x < xs.foldl (fun a x => max a (f x + 1)) 0 :=
+  (foldl_max_succ_aux f xs 0).2
+
+private theorem foldl_nat_add_shift (es : List Nat) :
+    ∀ acc : Nat, es.foldl (· + ·) acc = acc + es.foldl (· + ·) 0 := by
+  induction es with
+  | nil => intro acc; exact (Nat.add_zero acc).symm
+  | cons e rest ih =>
+    intro acc
+    rw [List.foldl_cons, List.foldl_cons, Nat.zero_add, ih (acc + e), ih e, Nat.add_assoc]
+private theorem list_getD_le_foldl_add (e : List Nat) :
+    ∀ idx : Nat, idx < e.length → e.getD idx 0 ≤ e.foldl (· + ·) 0 := by
+  induction e with
+  | nil => intro _ hi; exact absurd hi (Nat.not_lt_zero _)
+  | cons a as ih =>
+    intro idx hi
+    rw [List.foldl_cons, Nat.zero_add, foldl_nat_add_shift as a]
+    cases idx with
+    | zero => exact Nat.le_add_right a _
+    | succ idx' =>
+      exact Nat.le_trans (ih idx' (Nat.lt_of_succ_lt_succ hi)) (Nat.le_add_left _ a)
+private theorem list_getD_pair_le_foldl_add (xs : List Nat) :
+    ∀ i j : Nat, i < xs.length → j < xs.length → i ≠ j →
+      xs.getD i 0 + xs.getD j 0 ≤ xs.foldl (· + ·) 0 := by
+  induction xs with
+  | nil => intro _ _ hi _ _; exact absurd hi (Nat.not_lt_zero _)
+  | cons a as ih =>
+    intro i j hi hj hne
+    rw [List.foldl_cons, Nat.zero_add, foldl_nat_add_shift as a]
+    cases i with
+    | zero =>
+      cases j with
+      | zero => exact absurd rfl hne
+      | succ j' =>
+        exact Nat.add_le_add_left (list_getD_le_foldl_add as j' (Nat.lt_of_succ_lt_succ hj)) a
+    | succ i' =>
+      cases j with
+      | zero =>
+        rw [Nat.add_comm]
+        exact Nat.add_le_add_left (list_getD_le_foldl_add as i' (Nat.lt_of_succ_lt_succ hi)) a
+      | succ j' =>
+        exact Nat.le_trans
+          (ih i' j' (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hj)
+            (fun h => hne (congrArg Nat.succ h)))
+          (Nat.le_add_left _ a)
+
+private theorem getD_map_range {α : Type} (f : Nat → α) (n i : Nat) (d : α) (hi : i < n) :
+    ((List.range n).map f).getD i d = f i := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+    List.getElem?_range hi, Option.map_some, Option.getD_some]
+private theorem length_map_range {α : Type} (f : Nat → α) (n : Nat) :
+    ((List.range n).map f).length = n := by
+  rw [List.length_map, List.length_range]
+private theorem nat_sub_eq_succ {i k : Nat} (h : i + 1 ≤ k) : k - i = (k - (i + 1)) + 1 :=
+  (Nat.succ_sub_succ k i).symm.trans (Nat.sub_add_comm (m := 1) h)
+private theorem ite_true_of {P : Prop} [Decidable P] {α : Type} {a b : α} (h : P) :
+    (if P then a else b) = a := by
+  split
+  · rfl
+  · exact absurd h ‹_›
+private theorem int_eq_of_cComplex_ofRat {a b : Int}
+    (h : CComplex.ofRat (a : Rat) = CComplex.ofRat (b : Rat)) : a = b := by
+  have h1 : (a : Rat) = (b : Rat) := CReal.ofRat_inj.mp (congrArg Prod.fst h)
+  have h2 := congrArg Rat.num h1
+  rwa [Rat.num_intCast, Rat.num_intCast] at h2
+
+private theorem evalMonomialCAux_split_idx (w : Nat → CComplex) (idx : Nat) (x : CComplex)
+    (es : List Nat) :
+    ∀ i : Nat,
+      evalMonomialCAux (fun j => if j = idx then x else w j) i es =
+      evalMonomialCAux (fun j => if j = idx then (1, 0) else w j) i es *
+        (if i ≤ idx ∧ idx < i + es.length
+         then caComplexPow x (es.getD (idx - i) 0) else (1, 0)) := by
+  induction es with
+  | nil =>
+    intro i
+    rw [evalMonomialCAux_nil_eq, evalMonomialCAux_nil_eq, List.length_nil, Nat.add_zero]
+    have hnot : ¬(i ≤ idx ∧ idx < i) := fun ⟨h1, h2⟩ => Nat.not_lt_of_ge h1 h2
+    simp only [hnot, ↓reduceIte]; exact (cc_mul_one _).symm
+  | cons e0 rest ih =>
+    intro i
+    rw [evalMonomialCAux_cons_mul, evalMonomialCAux_cons_mul, List.length_cons, ih (i + 1)]
+    by_cases hie : i = idx
+    · subst hie
+      have hc1 : i ≤ i ∧ i < i + (rest.length + 1) :=
+        ⟨Nat.le_refl _, Nat.lt_add_of_pos_right (Nat.succ_pos _)⟩
+      have hc2 : ¬(i + 1 ≤ i ∧ i < i + 1 + rest.length) :=
+        fun ⟨h1, _⟩ => Nat.not_lt_of_ge h1 (Nat.lt_succ_self i)
+      simp only [hc1, hc2, and_self, ↓reduceIte, Nat.sub_self, List.getD_cons_zero,
+        caComplexPow_one]
+      rw [cc_mul_one, cc_one_mul, cc_mul_comm]
+    · simp only [hie, ↓reduceIte]
+      by_cases hlt' : i + 1 ≤ idx ∧ idx < i + 1 + rest.length
+      · have hc1 : i ≤ idx ∧ idx < i + (rest.length + 1) :=
+          ⟨Nat.le_of_succ_le hlt'.1,
+            by have h := hlt'.2; rwa [Nat.add_assoc, Nat.add_comm 1] at h⟩
+        have hsub : idx - i = (idx - (i + 1)) + 1 := nat_sub_eq_succ hlt'.1
+        simp only [hlt', hc1, hsub, List.getD_cons_succ, and_self, ↓reduceIte]
+        exact (cc_mul_assoc _ _ _).symm
+      · have hc1 : ¬(i ≤ idx ∧ idx < i + (rest.length + 1)) := fun ⟨h1, h2⟩ =>
+          hlt' ⟨Nat.lt_of_le_of_ne h1 hie, by rwa [Nat.add_assoc, Nat.add_comm 1]⟩
+        simp only [hlt', hc1, ↓reduceIte]
+        exact (cc_mul_assoc _ _ _).symm
+
+private theorem evalMonomialCAux_single_zero (k : Nat) (x : CComplex) (es : List Nat) :
+    ∀ i : Nat,
+      evalMonomialCAux (fun l => if l = k then x else (0, 0)) i es =
+      (if ∀ j, j < es.length → i + j ≠ k → es.getD j 0 = 0 then (1, 0) else (0, 0)) *
+        (if i ≤ k ∧ k < i + es.length
+         then caComplexPow x (es.getD (k - i) 0) else (1, 0)) := by
+  induction es with
+  | nil =>
+    intro i
+    rw [evalMonomialCAux_nil_eq, List.length_nil, Nat.add_zero]
+    have h2 : ¬(i ≤ k ∧ k < i) := fun ⟨h1, h2⟩ => Nat.not_lt_of_ge h1 h2
+    have h1 : ∀ j, j < 0 → i + j ≠ k → [].getD j 0 = 0 :=
+      fun _ h => absurd h (Nat.not_lt_zero _)
+    simp only [h2, ↓reduceIte]
+    rw [ite_true_of h1]; exact (cc_mul_one _).symm
+  | cons e0 rest ih =>
+    intro i
+    rw [evalMonomialCAux_cons_mul, List.length_cons, ih (i + 1)]
+    by_cases hik : i = k
+    · subst hik
+      have hc1 : i ≤ i ∧ i < i + (rest.length + 1) :=
+        ⟨Nat.le_refl _, Nat.lt_add_of_pos_right (Nat.succ_pos _)⟩
+      have hc2 : ¬(i + 1 ≤ i ∧ i < i + 1 + rest.length) :=
+        fun ⟨h1, _⟩ => Nat.not_lt_of_ge h1 (Nat.lt_succ_self i)
+      simp only [hc1, hc2, and_self, ↓reduceIte, Nat.sub_self, List.getD_cons_zero]
+      have hiff : (∀ j, j < rest.length + 1 → i + j ≠ i → (e0 :: rest).getD j 0 = 0) ↔
+          (∀ j, j < rest.length → i + 1 + j ≠ i → rest.getD j 0 = 0) := by
+        constructor
+        · intro h j hj _
+          exact h (j + 1) (Nat.succ_lt_succ hj)
+            (Nat.ne_of_gt (Nat.lt_add_of_pos_right (Nat.succ_pos j)))
+        · intro h j hj hne
+          cases j with
+          | zero => exact absurd (Nat.add_zero i) hne
+          | succ j' =>
+            exact h j' (Nat.lt_of_succ_lt_succ hj) (by rwa [Nat.add_assoc, Nat.add_comm 1])
+      simp only [hiff, cc_mul_one]; exact cc_mul_comm _ _
+    · simp only [hik, ↓reduceIte]
+      cases e0 with
+      | zero =>
+        rw [caComplexPow_zero_eq]
+        have hiff : (∀ j, j < rest.length + 1 → i + j ≠ k → (0 :: rest).getD j 0 = 0) ↔
+            (∀ j, j < rest.length → i + 1 + j ≠ k → rest.getD j 0 = 0) := by
+          constructor
+          · intro h j hj hne
+            exact h (j + 1) (Nat.succ_lt_succ hj)
+              (by rwa [Nat.add_assoc, Nat.add_comm 1] at hne)
+          · intro h j hj hne
+            cases j with
+            | zero => rfl
+            | succ j' =>
+              exact h j' (Nat.lt_of_succ_lt_succ hj) (by rwa [Nat.add_assoc, Nat.add_comm 1])
+        by_cases hlt' : i + 1 ≤ k ∧ k < i + 1 + rest.length
+        · have hc1 : i ≤ k ∧ k < i + (rest.length + 1) :=
+            ⟨Nat.le_of_succ_le hlt'.1,
+              by have h := hlt'.2; rwa [Nat.add_assoc, Nat.add_comm 1] at h⟩
+          have hsub : k - i = (k - (i + 1)) + 1 := nat_sub_eq_succ hlt'.1
+          simp only [hlt', hc1, hsub, List.getD_cons_succ, and_self, ↓reduceIte, hiff]
+          exact cc_one_mul _
+        · have hc1 : ¬(i ≤ k ∧ k < i + (rest.length + 1)) := fun ⟨h1, h2⟩ =>
+            hlt' ⟨Nat.lt_of_le_of_ne h1 hik, by rwa [Nat.add_assoc, Nat.add_comm 1]⟩
+          simp only [hlt', hc1, ↓reduceIte, hiff]
+          exact cc_one_mul _
+      | succ e0' =>
+        have hnot :
+          ¬(∀ j, j < rest.length + 1 → i + j ≠ k → ((e0' + 1) :: rest).getD j 0 = 0) := by
+          intro h; have := h 0 (Nat.succ_pos _) (by rwa [Nat.add_zero]); cases this
+        simp only [caComplexPow_zero_succ, hnot, ↓reduceIte, cc_zero_mul]
+
+private theorem exp_eq_unitK_aux (n k : Nat) (hk : k < n) (e : List Nat) (he : e.length = n)
+    (hsum : e.foldl (· + ·) 0 ≤ k + 1) (hek : e.getD k 0 = k + 1) :
+    e = (List.range n).map (fun i => if i = k then k + 1 else 0) := by
+  apply List.ext_getElem (he.trans (length_map_range _ n).symm)
+  intro i hi1 hi2
+  have hgi : e[i]'hi1 = e.getD i 0 := by
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1, Option.getD_some]
+  have hgu : ((List.range n).map (fun i => if i = k then k + 1 else 0))[i]'hi2 =
+      ((List.range n).map (fun i => if i = k then k + 1 else 0)).getD i 0 := by
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2, Option.getD_some]
+  rw [hgi, hgu, getD_map_range _ n i 0 (he ▸ hi1)]
+  by_cases hik : i = k
+  · subst hik; simp only [↓reduceIte]; exact hek
+  · simp only [hik, ↓reduceIte]
+    have hp := list_getD_pair_le_foldl_add e i k hi1 (he ▸ hk) hik
+    rw [hek] at hp
+    have hle : e.getD i 0 + (k + 1) ≤ 0 + (k + 1) := by
+      rw [Nat.zero_add]; exact Nat.le_trans hp hsum
+    exact Nat.eq_zero_of_le_zero (Nat.le_of_add_le_add_right hle)
 
 public section
 
@@ -35,7 +383,9 @@ theorem evalCPolyV_ofQPoly (P : FmpqPoly) (z : CComplex) :
   induction P with
   | nil => rfl
   | cons c cs ih =>
-    simp only [List.map_cons, evalCPolyV, evalQPolyC, ih]; rfl
+    rw [List.map_cons, evalQPolyC_cons_eq]
+    change CComplex.ofRat c + z * evalCPolyV (cs.map CComplex.ofRat) z = _
+    rw [ih]
 
 /-- Synthetic division of `cs` by `(X - r)`. -/
 def divLinC : List CComplex → CComplex → List CComplex
@@ -45,64 +395,76 @@ def divLinC : List CComplex → CComplex → List CComplex
     let q := divLinC (c1 :: cs) r
     (c1 + r * q.headD (0, 0)) :: q
 
+end
+
+private theorem evalCPolyV_nil_eq (z : CComplex) : evalCPolyV [] z = (0, 0) := rfl
+private theorem evalCPolyV_cons_eq (c : CComplex) (cs : List CComplex) (z : CComplex) :
+    evalCPolyV (c :: cs) z = c + z * evalCPolyV cs z := rfl
+private theorem divLinC_nil_eq (r : CComplex) : divLinC [] r = [] := rfl
+private theorem divLinC_single_eq (c r : CComplex) : divLinC [c] r = [] := rfl
+private theorem divLinC_cons2_eq (c0 c1 : CComplex) (cs : List CComplex) (r : CComplex) :
+    divLinC (c0 :: c1 :: cs) r =
+      (c1 + r * (divLinC (c1 :: cs) r).headD (0, 0)) :: divLinC (c1 :: cs) r := rfl
+
+public section
+
 theorem divLinC_length (cs : List CComplex) (r : CComplex) :
     (divLinC cs r).length = cs.length - 1 := by
-  match cs with
-  | [] => rfl
-  | [_] => rfl
-  | _ :: c1 :: rest =>
-    simp only [divLinC, List.length_cons]
-    have ih := divLinC_length (c1 :: rest) r
-    simp only [List.length_cons] at ih ⊢; omega
+  induction cs with
+  | nil => rfl
+  | cons c0 tail ih =>
+    cases tail with
+    | nil => rfl
+    | cons c1 rest =>
+      rw [divLinC_cons2_eq, List.length_cons, ih, List.length_cons, List.length_cons,
+        Nat.add_sub_cancel, List.length_cons, Nat.add_sub_cancel]
 
 theorem divLinC_last (cs : List CComplex) (r : CComplex) (h : 2 ≤ cs.length) :
     (divLinC cs r).getD (cs.length - 2) (0, 0) = cs.getD (cs.length - 1) (0, 0) := by
-  match cs with
-  | [_, c1] =>
-    simp only [divLinC, List.length_cons, List.length_nil, List.headD_nil]
-    change c1 + r * 0 = c1; grind
-  | c0 :: c1 :: c2 :: rest =>
-    have ih := divLinC_last (c1 :: c2 :: rest) r (by simp)
-    have h1 : (c1 :: c2 :: rest).length - 2 = rest.length := by simp
-    have h2 : (c1 :: c2 :: rest).length - 1 = rest.length + 1 := by simp
-    rw [h1, h2] at ih
-    have h3 : (divLinC (c0 :: c1 :: c2 :: rest) r).getD ((c0 :: c1 :: c2 :: rest).length - 2)
-      (0, 0) =
-        (divLinC (c1 :: c2 :: rest) r).getD rest.length (0, 0) := by
-      simp only [divLinC, List.length_cons]
-      rw [show rest.length + 1 + 1 + 1 - 2 = rest.length + 1 by omega]
-      rfl
-    have h4 : (c0 :: c1 :: c2 :: rest).getD ((c0 :: c1 :: c2 :: rest).length - 1) (0, 0) =
-        (c1 :: c2 :: rest).getD (rest.length + 1) (0, 0) := by
-      simp only [List.length_cons]
-      rw [show rest.length + 1 + 1 + 1 - 1 = rest.length + 2 by omega]
-      rfl
-    rw [h3, h4]; exact ih
+  induction cs with
+  | nil => exact absurd h (by decide)
+  | cons c0 tail ih =>
+    cases tail with
+    | nil => rw [List.length_singleton] at h; exact absurd h (by decide)
+    | cons c1 tail2 =>
+      cases tail2 with
+      | nil =>
+        rw [divLinC_cons2_eq, divLinC_single_eq, List.headD_nil, cc_mul_zero, cc_add_zero]; rfl
+      | cons c2 rest =>
+        have hih := ih (Nat.le_add_left 2 rest.length)
+        simp only [List.length_cons] at hih ⊢
+        rw [Nat.add_sub_cancel rest.length 2, Nat.add_sub_cancel (rest.length + 1) 1] at hih
+        rw [Nat.add_sub_cancel (rest.length + 1) 2,
+          Nat.add_sub_cancel (rest.length + 2) 1, divLinC_cons2_eq]
+        exact hih
 
 theorem divLinC_head_rem (cs : List CComplex) (r : CComplex) :
     ∀ (c0 : CComplex),
       evalCPolyV (c0 :: cs) r = c0 + r * (divLinC (c0 :: cs) r).headD (0, 0) := by
   induction cs with
-  | nil =>
-    intro c0; simp only [evalCPolyV, divLinC, List.headD_nil]
+  | nil => intro c0; rfl
   | cons c1 rest ih =>
     intro c0
-    have h := ih c1
-    simp only [evalCPolyV, divLinC, List.headD_cons] at h ⊢
-    rw [h]
+    rw [evalCPolyV_cons_eq, ih c1, divLinC_cons2_eq, List.headD_cons]
 
 theorem divLinC_eval (cs : List CComplex) (r z : CComplex) :
     evalCPolyV cs z = (z - r) * evalCPolyV (divLinC cs r) z + evalCPolyV cs r := by
-  match cs with
-  | [] => simp only [evalCPolyV, divLinC]; change (0 : CComplex) = (z - r) * 0 + 0; grind
-  | [c0] =>
-    simp only [evalCPolyV, divLinC]
-    change c0 + z * 0 = (z - r) * 0 + (c0 + r * 0); grind
-  | c0 :: c1 :: rest =>
-    have ih := divLinC_eval (c1 :: rest) r z
-    have hhd := divLinC_head_rem rest r c1
-    simp only [evalCPolyV, divLinC] at ih hhd ⊢
-    rw [ih, hhd]; grind
+  induction cs with
+  | nil =>
+    rw [evalCPolyV_nil_eq, divLinC_nil_eq, evalCPolyV_nil_eq, evalCPolyV_nil_eq,
+      cc_mul_zero, cc_add_zero]
+  | cons c0 tail ih =>
+    cases tail with
+    | nil =>
+      rw [evalCPolyV_cons_eq, evalCPolyV_nil_eq, divLinC_single_eq, evalCPolyV_nil_eq,
+        evalCPolyV_cons_eq, evalCPolyV_nil_eq, cc_mul_zero, cc_mul_zero, cc_mul_zero,
+        cc_add_zero]
+      exact (cc_zero_add c0).symm
+    | cons c1 rest =>
+      have hhd := divLinC_head_rem rest r c1
+      rw [evalCPolyV_cons_eq c0 (c1 :: rest) z, ih, evalCPolyV_cons_eq c0 (c1 :: rest) r, hhd,
+        divLinC_cons2_eq, evalCPolyV_cons_eq]
+      exact cc_divLin_step c0 r z _ _
 
 /-- Reconstruct `cs` from `q = divLinC cs r` when `evalCPolyV cs r = 0`:
 `cs[i] = q[i - 1] - r * q[i]` (with out-of-range = 0). -/
@@ -111,67 +473,67 @@ theorem divLinC_coeff (cs : List CComplex) (r : CComplex) (h0 : evalCPolyV cs r 
       cs.getD i (0, 0) =
         (if i = 0 then (0, 0) else (divLinC cs r).getD (i - 1) (0, 0)) -
         r * (divLinC cs r).getD i (0, 0) := by
-  match cs with
-  | [] => intro _ hi; exact absurd hi (Nat.not_lt_zero _)
-  | [c0] =>
-    intro i hi
-    have hi0 : i = 0 := by simp at hi; omega
-    subst hi0
-    simp only [evalCPolyV] at h0
-    simp only [divLinC, List.getD_cons_zero, List.getD_nil, ↓reduceIte]
-    change c0 + r * 0 = 0 at h0; change c0 = 0 - r * 0; grind
-  | c0 :: c1 :: rest =>
-    intro i hi
-    cases i with
-    | zero =>
-      have hhd := divLinC_head_rem (c1 :: rest) r c0
-      rw [h0] at hhd
-      simp only [divLinC, List.getD_cons_zero, ↓reduceIte] at hhd ⊢
-      change (0 : CComplex) = c0 + r * (c1 + r * (divLinC (c1 :: rest) r).headD 0) at hhd
-      change c0 = 0 - r * (c1 + r * (divLinC (c1 :: rest) r).headD 0); grind
-    | succ i' =>
-      cases i' with
+  cases cs with
+  | nil => intro _ hi; exact absurd hi (Nat.not_lt_zero _)
+  | cons c0 tail =>
+    cases tail with
+    | nil =>
+      intro i hi
+      have hi0 : i = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ hi)
+      subst hi0
+      rw [evalCPolyV_cons_eq, evalCPolyV_nil_eq, cc_mul_zero, cc_add_zero] at h0
+      rw [divLinC_single_eq, List.getD_cons_zero, List.getD_nil, ite_true_of rfl,
+        cc_mul_zero, cc_sub_zero]
+      exact h0
+    | cons c1 rest =>
+      intro i hi
+      cases i with
       | zero =>
-        simp only [divLinC, List.getD_cons_succ, List.getD_cons_zero, Nat.add_sub_cancel]
-        have hne : ¬((1 : Nat) = 0) := by omega
-        simp only [hne, ↓reduceIte]
-        cases hq : divLinC (c1 :: rest) r with
-        | nil =>
-          simp only [List.headD_nil, List.getD_nil]
-          change c1 = c1 + r * 0 - r * 0; grind
-        | cons q0 qs =>
-          simp only [List.headD_cons, List.getD_cons_zero]
-          change c1 = c1 + r * q0 - r * q0; grind
-      | succ i'' =>
-        have hlt : i'' + 1 < (c1 :: rest).length := by simp at hi ⊢; omega
-        have hrec := divLinC_coeff_tail (c1 :: rest) r (i'' + 1) (by omega) hlt
-        have hne : ¬(i'' + 1 + 1 = 0) := by omega
-        simp only [divLinC, List.getD_cons_succ, Nat.add_sub_cancel, hne, ↓reduceIte] at hrec ⊢
-        exact hrec
+        have hhd := divLinC_head_rem (c1 :: rest) r c0
+        rw [h0, divLinC_cons2_eq, List.headD_cons] at hhd
+        rw [divLinC_cons2_eq, List.getD_cons_zero, List.getD_cons_zero, ite_true_of rfl]
+        exact cc_zero_sub_of_add_zero hhd
+      | succ i' =>
+        cases i' with
+        | zero =>
+          rw [divLinC_cons2_eq, List.getD_cons_succ, List.getD_cons_zero, List.getD_cons_succ,
+            Nat.add_sub_cancel]
+          simp only [Nat.succ_ne_zero, ↓reduceIte, List.getD_cons_zero]
+          cases divLinC (c1 :: rest) r with
+          | nil => exact (cc_add_sub_cancel _ _).symm
+          | cons q0 qs => exact (cc_add_sub_cancel _ _).symm
+        | succ i'' =>
+          have hrec := divLinC_coeff_tail (c1 :: rest) r (i'' + 1)
+            (Nat.succ_le_succ (Nat.zero_le _)) (Nat.lt_of_succ_lt_succ hi)
+          rw [divLinC_cons2_eq, List.getD_cons_succ, List.getD_cons_succ]
+          simp only [Nat.succ_ne_zero, ↓reduceIte, Nat.add_sub_cancel, List.getD_cons_succ]
+          exact hrec
 where
   divLinC_coeff_tail : ∀ (xs : List CComplex) (r : CComplex) (k : Nat),
       1 ≤ k → k < xs.length →
-      xs.getD k (0, 0) = (divLinC xs r).getD (k - 1) (0, 0) - r * (divLinC xs r).getD k (0, 0)
-    | [], _, _, _, hk => absurd hk (Nat.not_lt_zero _)
-    | [_], _, k, h1, hk => by simp at hk; omega
-    | _ :: c1 :: rest, r, k, h1, hk => by
-      cases k with
-      | zero => omega
-      | succ k' =>
-        cases k' with
-        | zero =>
-          simp only [divLinC, List.getD_cons_succ, List.getD_cons_zero, Nat.add_sub_cancel]
-          cases divLinC (c1 :: rest) r with
-          | nil =>
-            simp only [List.headD_nil, List.getD_nil]; change c1 = c1 + r * 0 - r * 0; grind
-          | cons q0 qs =>
-            simp only [List.headD_cons, List.getD_cons_zero]; change c1 = c1 + r * q0 - r * q0
-            grind
-        | succ k'' =>
-          have hlt : k'' + 1 < (c1 :: rest).length := by simp at hk ⊢; omega
-          have ih := divLinC_coeff_tail (c1 :: rest) r (k'' + 1) (by omega) hlt
-          simp only [divLinC, List.getD_cons_succ, Nat.add_sub_cancel] at ih ⊢
-          exact ih
+      xs.getD k (0, 0) = (divLinC xs r).getD (k - 1) (0, 0) - r * (divLinC xs r).getD k (0, 0) := by
+    intro xs r
+    induction xs with
+    | nil => intro _ _ hk; exact absurd hk (Nat.not_lt_zero _)
+    | cons c0 tail ih =>
+      cases tail with
+      | nil => intro _ h1 hk; exact absurd hk (Nat.not_lt_of_ge h1)
+      | cons c1 rest =>
+        intro k h1 hk
+        cases k with
+        | zero => exact absurd h1 (Nat.not_succ_le_zero 0)
+        | succ k' =>
+          cases k' with
+          | zero =>
+            rw [divLinC_cons2_eq, List.getD_cons_succ, List.getD_cons_zero, List.getD_cons_succ]
+            cases divLinC (c1 :: rest) r with
+            | nil => exact (cc_add_sub_cancel _ _).symm
+            | cons q0 qs => exact (cc_add_sub_cancel _ _).symm
+          | succ k'' =>
+            have hih := ih (k'' + 1) (Nat.succ_le_succ (Nat.zero_le _)) (Nat.lt_of_succ_lt_succ hk)
+            rw [divLinC_cons2_eq, List.getD_cons_succ, List.getD_cons_succ, Nat.add_sub_cancel,
+              List.getD_cons_succ]
+            exact hih
 
 /-- A complex polynomial of length `≤ n` vanishing at `n` consecutive integers `s, s+1, ..., s+n-1`
 has all coefficients equal to `0`. -/
@@ -181,48 +543,45 @@ theorem evalCPolyV_zero_of_consec :
       ∀ i, i < cs.length → cs.getD i (0, 0) = (0, 0) := by
   intro n
   induction n with
-  | zero => intro _ cs hle _ i hi; omega
+  | zero => intro _ cs hle _ i hi; exact absurd (Nat.lt_of_lt_of_le hi hle) (Nat.not_lt_zero _)
   | succ n ih =>
     intro s cs hle hall
     have h0 : evalCPolyV cs (CComplex.ofRat (s : Rat)) = (0, 0) := by
-      simpa using hall 0 (Nat.succ_pos n)
+      have h := hall 0 (Nat.succ_pos n)
+      rwa [Nat.add_zero] at h
     have hq0 : ∀ i, i < (divLinC cs (CComplex.ofRat (s : Rat))).length →
         (divLinC cs (CComplex.ofRat (s : Rat))).getD i (0, 0) = (0, 0) := by
-      apply ih (s + 1) _ (by rw [divLinC_length]; omega)
+      apply ih (s + 1) _ (by rw [divLinC_length]; exact Nat.sub_le_of_le_add hle)
       intro k hk
-      have hk1 := hall (k + 1) (by omega)
+      have hk1 := hall (k + 1) (Nat.succ_lt_succ hk)
       have hev := divLinC_eval cs (CComplex.ofRat (s : Rat))
         (CComplex.ofRat ((s + (k + 1) : Nat) : Rat))
-      rw [h0, hk1] at hev
-      have hmul : (CComplex.ofRat ((s + (k + 1) : Nat) : Rat) - CComplex.ofRat (s : Rat)) *
-          evalCPolyV (divLinC cs (CComplex.ofRat (s : Rat)))
-            (CComplex.ofRat ((s + (k + 1) : Nat) : Rat)) = (0, 0) := by
-        have h0' : ∀ x : CComplex, x + (0, 0) = x := fun x => by change x + 0 = x; grind
-        rw [h0'] at hev; exact hev.symm
+      rw [h0, hk1, cc_add_zero] at hev
       have hne : CComplex.ofRat ((s + (k + 1) : Nat) : Rat) - CComplex.ofRat (s : Rat) ≠ (0, 0) :=
         by
         intro heq
-        have h1 : CComplex.ofRat ((s + (k + 1) : Nat) : Rat) = CComplex.ofRat (s : Rat) := by
-          have := congrArg (· + CComplex.ofRat (s : Rat)) heq; grind
+        have h1 : CComplex.ofRat ((s + (k + 1) : Nat) : Rat) = CComplex.ofRat (s : Rat) :=
+          cc_eq_of_sub_eq_zero heq
         have h2 : ((s + (k + 1) : Nat) : Rat) = (s : Rat) :=
           CReal.ofRat_inj.mp (congrArg Prod.fst h1)
         have h3 : s + (k + 1) = s := by
           have := congrArg Rat.num h2
-          simp only [Rat.num_natCast] at this; omega
-        omega
-      rcases CComplex.cMul_eq_zero_iff.mp hmul with hz | hz
+          rw [Rat.num_natCast, Rat.num_natCast] at this
+          exact Int.ofNat.inj this
+        exact Nat.succ_ne_zero k (Nat.add_left_cancel (h3.trans (Nat.add_zero s).symm))
+      rcases CComplex.cMul_eq_zero_iff.mp hev.symm with hz | hz
       · exact absurd hz hne
-      · rwa [show s + 1 + k = s + (k + 1) by omega]
+      · rwa [show s + 1 + k = s + (k + 1) by rw [Nat.add_assoc, Nat.add_comm 1 k]]
     intro i hi
     rw [divLinC_coeff cs (CComplex.ofRat (s : Rat)) h0 i hi]
     have hq_all : ∀ j, (divLinC cs (CComplex.ofRat (s : Rat))).getD j (0, 0) = (0, 0) := fun j => by
       by_cases hj : j < (divLinC cs (CComplex.ofRat (s : Rat))).length
       · exact hq0 j hj
-      · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
-    rw [hq_all i]
+      · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.not_lt.mp hj)]; rfl
+    rw [hq_all i, cc_mul_zero, cc_sub_zero]
     by_cases hi0 : i = 0
-    · simp only [hi0, ↓reduceIte]; change (0 : CComplex) - _ * 0 = 0; grind
-    · simp only [hi0, ↓reduceIte, hq_all (i - 1)]; change (0 : CComplex) - _ * 0 = 0; grind
+    · simp only [hi0, ↓reduceIte]
+    · simp only [hi0, ↓reduceIte, hq_all (i - 1)]
 
 theorem evalCPolyV_eq_zero_of_forall (cs : List CComplex)
     (hall : ∀ z : CComplex, evalCPolyV cs z = (0, 0)) :
@@ -234,23 +593,11 @@ theorem evalCPolyV_eq_cSum (cs : List CComplex) (z : CComplex) :
   induction cs with
   | nil => rfl
   | cons c rest ih =>
-    simp only [evalCPolyV, List.length_cons, ih]
-    have hshift : ∀ (f : Nat → CComplex) (k : Nat),
-        cSum f (k + 1) = f 0 + cSum (fun j => f (j + 1)) k := fun f k => by
-      induction k with
-      | zero => simp only [cSum]; change (0 : CComplex) + f 0 = f 0 + 0; grind
-      | succ t iht =>
-        change cSum f (t + 1) + f (t + 1) = f 0 + (cSum (fun j => f (j + 1)) t + f (t + 1))
-        rw [iht]; grind
-    rw [hshift, List.getD_cons_zero]
-    have hpow0 : caComplexPow z 0 = (1, 0) := rfl
-    rw [hpow0, cSum_mul_left]
-    have hcon : cSum (fun j => z * (rest.getD j (0, 0) * caComplexPow z j)) rest.length =
-        cSum (fun j => (c :: rest).getD (j + 1) (0, 0) * caComplexPow z (j + 1)) rest.length := by
-      apply cSum_congr; intro j _
-      simp only [List.getD_cons_succ, caComplexPow]
-      change z * (rest.getD j 0 * caComplexPow z j) = rest.getD j 0 * (caComplexPow z j * z); grind
-    rw [hcon]; change c + _ = c * 1 + _; grind
+    rw [evalCPolyV_cons_eq, List.length_cons, ih, cSum_shift, List.getD_cons_zero,
+      caComplexPow_zero_eq, cSum_mul_left, cc_mul_one]
+    congr 1
+    apply cSum_congr; intro j _
+    rw [List.getD_cons_succ, caComplexPow_succ_eq, cc_mul_comm z, cc_mul_assoc]
 
 /-- **Complex Vieta Theorem**: for any monic complex polynomial `cs` of degree `n` (`cs.length = n +
 1`,
@@ -266,40 +613,37 @@ theorem vieta_prodLinCoeffC :
   induction n with
   | zero =>
     intro rs cs _ _ hmon _ _ d hd
-    have hd0 : d = 0 := by omega
-    subst hd0; simpa [prodLinCoeff] using hmon
+    have hd0 : d = 0 := Nat.eq_zero_of_le_zero hd
+    subst hd0; exact hmon
   | succ n ih =>
     intro rs cs hrs hcs hmon hroots hdist d hd
     have hrn : evalCPolyV cs (rs.getD n (0, 0)) = (0, 0) := hroots n (Nat.lt_succ_self n)
     let q := divLinC cs (rs.getD n (0, 0))
-    have hqLen : q.length = n + 1 := by simp only [q, divLinC_length, hcs]; omega
+    have hqLen : q.length = n + 1 := by
+      rw [divLinC_length, hcs, Nat.add_sub_cancel]
     have hqMon : q.getD n (0, 0) = (1, 0) := by
-      have h := divLinC_last cs (rs.getD n (0, 0)) (by omega)
-      simp only [hcs] at h; simpa [q] using h.trans hmon
+      have h := divLinC_last cs (rs.getD n (0, 0)) (hcs ▸ Nat.le_add_left 2 n)
+      rw [hcs, Nat.add_sub_cancel n 2, Nat.add_sub_cancel (n + 1) 1] at h
+      exact h.trans hmon
     have hqRoots : ∀ i, i < n → evalCPolyV q (rs.getD i (0, 0)) = (0, 0) := by
       intro i hi
       have hev := divLinC_eval cs (rs.getD n (0, 0)) (rs.getD i (0, 0))
-      rw [hroots i (by omega), hrn] at hev
-      have hmul : (rs.getD i (0, 0) - rs.getD n (0, 0)) * evalCPolyV q (rs.getD i (0, 0)) =
-        (0, 0) := by
-        have h0' : ∀ x : CComplex, x + (0, 0) = x := fun x => by change x + 0 = x; grind
-        rw [h0'] at hev; exact hev.symm
-      have hne : rs.getD i (0, 0) - rs.getD n (0, 0) ≠ (0, 0) := by
-        intro heq
-        apply hdist i n hi (Nat.lt_succ_self n)
-        have := congrArg (· + rs.getD n (0, 0)) heq; grind
-      rcases CComplex.cMul_eq_zero_iff.mp hmul with hz | hz
+      rw [hroots i (Nat.lt_succ_of_lt hi), hrn, cc_add_zero] at hev
+      have hne : rs.getD i (0, 0) - rs.getD n (0, 0) ≠ (0, 0) := fun heq =>
+        hdist i n hi (Nat.lt_succ_self n) (cc_eq_of_sub_eq_zero heq)
+      rcases CComplex.cMul_eq_zero_iff.mp hev.symm with hz | hz
       · exact absurd hz hne
       · exact hz
     have htakeGetD : ∀ i, i < n → (rs.take n).getD i (0, 0) = rs.getD i (0, 0) := fun i hi => by
       simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hi]
     have hqEq : ∀ d', d' ≤ n → q.getD (n - d') (0, 0) =
         prodLinCoeff (fun i => (rs.take n).getD i (0, 0)) n d' :=
-      ih (rs.take n) q (by rw [List.length_take, hrs]; omega) hqLen hqMon
+      ih (rs.take n) q (by rw [List.length_take, hrs]; exact Nat.min_eq_left (Nat.le_succ n))
+        hqLen hqMon
         (fun i hi => by rw [htakeGetD i hi]; exact hqRoots i hi)
         (fun i j hij hj => by
           rw [htakeGetD i (Nat.lt_trans hij hj), htakeGetD j hj]
-          exact hdist i j hij (by omega))
+          exact hdist i j hij (Nat.lt_succ_of_lt hj))
     have hprodTake : ∀ k d', k ≤ n →
         prodLinCoeff (fun i => (rs.take n).getD i (0, 0)) k d' =
         prodLinCoeff (fun i => rs.getD i (0, 0)) k d' := by
@@ -311,31 +655,33 @@ theorem vieta_prodLinCoeffC :
         cases d' with
         | zero => rfl
         | succ d'' =>
-          simp only [prodLinCoeff]
-          rw [ihk (d'' + 1) (by omega), ihk d'' (by omega), htakeGetD k' (Nat.lt_of_succ_le hk)]
-    have hcoeff := divLinC_coeff cs (rs.getD n (0, 0)) hrn (n + 1 - d) (by omega)
+          rw [prodLinCoeff_succ_succ, prodLinCoeff_succ_succ,
+            ihk (d'' + 1) (Nat.le_of_succ_le hk), ihk d'' (Nat.le_of_succ_le hk),
+            htakeGetD k' (Nat.lt_of_succ_le hk)]
+    have hcoeff := divLinC_coeff cs (rs.getD n (0, 0)) hrn (n + 1 - d)
+      (hcs ▸ Nat.lt_succ_of_le (Nat.sub_le (n + 1) d))
     cases d with
     | zero =>
-      simp only [Nat.sub_zero, prodLinCoeff]; exact hmon
+      rw [Nat.sub_zero, prodLinCoeff_succ_zero]; exact hmon
     | succ d' =>
-      simp only [prodLinCoeff]
-      have h1 : n + 1 - (d' + 1) = n - d' := by omega
+      rw [prodLinCoeff_succ_succ]
+      have h1 : n + 1 - (d' + 1) = n - d' := Nat.succ_sub_succ n d'
       rw [h1] at hcoeff ⊢
       rw [hcoeff]
+      have hd' : d' ≤ n := Nat.le_of_succ_le_succ hd
       by_cases hdn : d' = n
       · subst hdn
-        simp only [Nat.sub_self, ↓reduceIte]
+        rw [Nat.sub_self, ite_true_of rfl]
         have hq0 := hqEq d' (Nat.le_refl d')
         rw [Nat.sub_self, hprodTake d' d' (Nat.le_refl d')] at hq0
         have hgt :=
           prodLinCoeff_eq_zero_of_gt (fun i => rs.getD i (0, 0)) d' (d' + 1) (Nat.lt_succ_self d')
         rw [hq0, hgt]
-      · have hne0 : n - d' ≠ 0 := by omega
-        simp only [hne0, ↓reduceIte]
-        have hsub : n - d' - 1 = n - (d' + 1) := by omega
-        rw [hsub]
-        have hq1 := hqEq (d' + 1) (by omega)
-        have hq2 := hqEq d' (by omega)
+      · have hdlt : d' < n := Nat.lt_of_le_of_ne hd' hdn
+        have hne0 : n - d' ≠ 0 := Nat.sub_ne_zero_of_lt hdlt
+        simp only [hne0, ↓reduceIte, Nat.sub_sub]
+        have hq1 := hqEq (d' + 1) hdlt
+        have hq2 := hqEq d' hd'
         rw [hprodTake n (d' + 1) (Nat.le_refl n)] at hq1
         rw [hprodTake n d' (Nat.le_refl n)] at hq2
         rw [hq1, hq2]
@@ -348,19 +694,16 @@ theorem prodLinCoeff_scale (c : CComplex) (y : Nat → CComplex) :
   induction k with
   | zero =>
     intro d; cases d with
-    | zero => simp only [prodLinCoeff, caComplexPow]; change (1 : CComplex) = 1 * 1; grind
-    | succ d' => simp only [prodLinCoeff]; change (0 : CComplex) = _ * 0; grind
+    | zero => exact (cc_mul_one _).symm
+    | succ d' => exact (cc_mul_zero _).symm
   | succ k' ih =>
     intro d; cases d with
-    | zero => simp only [prodLinCoeff, caComplexPow]; change (1 : CComplex) = 1 * 1; grind
+    | zero => exact (cc_mul_one _).symm
     | succ d' =>
-      simp only [prodLinCoeff, caComplexPow]
-      rw [ih (d' + 1), ih d']
-      change (caComplexPow c (d' + 1) * prodLinCoeff y k' (d' + 1) -
-        c * y k' * (caComplexPow c d' * prodLinCoeff y k' d')) =
-        caComplexPow c d' * c * (prodLinCoeff y k' (d' + 1) - y k' * prodLinCoeff y k' d')
-      have hcp : caComplexPow c (d' + 1) = caComplexPow c d' * c := rfl
-      rw [hcp]; grind
+      rw [prodLinCoeff_succ_succ, prodLinCoeff_succ_succ, ih (d' + 1), ih d',
+        caComplexPow_succ_eq, cc_mul_sub]
+      congr 1
+      exact cc_mul4_swap c (y k') (caComplexPow c d') (prodLinCoeff y k' d')
 
 /-- Complex scaled Vieta corollary matching `ca_field_build_ideal_vieta` verbatim. -/
 theorem prodLinCoeff_eq_scaled_vietaC (P : FmpqPoly) (rs : List CComplex) (D : Int)
@@ -377,7 +720,7 @@ theorem prodLinCoeff_eq_scaled_vietaC (P : FmpqPoly) (rs : List CComplex) (D : I
     simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hi,
       Option.map_some, Option.getD_some]
   have hv := vieta_prodLinCoeffC rs.length rs (P.map CComplex.ofRat) rfl
-    (by simp [hlen])
+    (by rw [List.length_map, hlen])
     (by
       have hld : P.getD rs.length 0 = 1 := by
         have hq := hmon.2.2
@@ -390,92 +733,103 @@ theorem prodLinCoeff_eq_scaled_vietaC (P : FmpqPoly) (rs : List CComplex) (D : I
             cases as with
             | nil => rfl
             | cons b bs =>
-              simp only [polyLastD] at ih ⊢
-              rw [ih]; simp only [List.length_cons, Nat.add_sub_cancel]; rfl
+              rw [polyLastD_cons2, ih, List.length_cons, Nat.add_sub_cancel]; rfl
         rw [hlast, hlen, Nat.add_sub_cancel] at hq; exact hq
-      rw [hmapGetD rs.length (by omega), hld]; rfl)
+      rw [hmapGetD rs.length (hlen ▸ Nat.lt_succ_self rs.length), hld]; rfl)
     (fun i hi => by rw [evalCPolyV_ofQPoly]; exact hroots i hi) hdist d hd
   have hpow : caComplexPow (CComplex.ofRat (D : Rat)) d = CComplex.ofRat ((D ^ d : Int) : Rat) := by
     clear hv hd
     induction d with
     | zero =>
-      simp only [caComplexPow, Int.pow_zero, Rat.intCast_one]
+      rw [caComplexPow_zero_eq, Int.pow_zero, Rat.intCast_one]
       exact CComplex.ext CReal.ofRat_one.symm rfl
     | succ d' ih =>
-      simp only [caComplexPow, Int.pow_succ, Rat.intCast_mul]
-      change caComplexPow (CComplex.ofRat (D : Rat)) d' * CComplex.ofRat (D : Rat) =
-        CComplex.ofRat (((D ^ d' : Int) : Rat) * (D : Rat))
-      rw [ih]; exact (CComplex.ofRat_mul ((D ^ d' : Int) : Rat) (D : Rat)).symm
+      rw [caComplexPow_succ_eq, Int.pow_succ, Rat.intCast_mul, ih]
+      exact (CComplex.ofRat_mul ((D ^ d' : Int) : Rat) (D : Rat)).symm
   rw [show y = fun i => CComplex.ofRat (D : Rat) * rs.getD i (0, 0) from rfl,
-      prodLinCoeff_scale, hpow, ← hv, hmapGetD (rs.length - d) (by omega)]
+      prodLinCoeff_scale, hpow, ← hv,
+      hmapGetD (rs.length - d) (hlen ▸ Nat.lt_succ_of_le (Nat.sub_le rs.length d))]
   exact CComplex.ofRat_mul ((D ^ d : Int) : Rat) (P.getD (rs.length - d) 0)
 
 /-! ## 2. Multivariate Evaluation Identity & Vieta Generator Monicity -/
 
 theorem mpolyExpCmp_trans : ∀ {a b c : MpolyExp},
-    mpolyExpCmp a b = .gt → mpolyExpCmp b c = .gt → mpolyExpCmp a c = .gt
-  | [], [], _, h1, _ => by cases h1
-  | [], _ :: _, _, h1, _ => by cases h1
-  | _ :: _, [], [], _, h2 => by cases h2
-  | _ :: _, [], _ :: _, _, h2 => by cases h2
-  | _ :: _, _ :: _, [], _, _ => rfl
-  | a :: as, b :: bs, c :: cs, h1, h2 => by
-    simp only [mpolyExpCmp] at h1 h2 ⊢
-    by_cases hab : a < b
-    · simp only [hab, ↓reduceIte] at h1; cases h1
-    · simp only [hab, ↓reduceIte] at h1
-      by_cases hbc : b < c
-      · simp only [hbc, ↓reduceIte] at h2; cases h2
-      · simp only [hbc, ↓reduceIte] at h2
-        by_cases hba : b < a
-        · have hca : c < a := by omega
-          have hac : ¬(a < c) := by omega
-          simp only [hac, hca, ↓reduceIte]
-        · simp only [hba, ↓reduceIte] at h1
-          have habEq : a = b := by omega
-          subst habEq
-          by_cases hcb : c < a
-          · have hac : ¬(a < c) := by omega
-            simp only [hac, hcb, ↓reduceIte]
-          · simp only [hcb, ↓reduceIte] at h2
-            have hac : ¬(a < c) := by omega
-            simp only [hac, hcb, ↓reduceIte]
-            exact mpolyExpCmp_trans h1 h2
+    mpolyExpCmp a b = .gt → mpolyExpCmp b c = .gt → mpolyExpCmp a c = .gt := by
+  intro a
+  induction a with
+  | nil => intro b _ h1 _; cases b <;> cases h1
+  | cons a as ih =>
+    intro b c h1 h2
+    cases b with
+    | nil => cases c <;> cases h2
+    | cons b bs =>
+      cases c with
+      | nil => rfl
+      | cons c cs =>
+        rw [mpolyExpCmp_cons_cons] at h1 h2 ⊢
+        by_cases hab : a < b
+        · simp only [hab, ↓reduceIte] at h1; cases h1
+        · simp only [hab, ↓reduceIte] at h1
+          by_cases hbc : b < c
+          · simp only [hbc, ↓reduceIte] at h2; cases h2
+          · simp only [hbc, ↓reduceIte] at h2
+            by_cases hba : b < a
+            · have hca : c < a := Nat.lt_of_le_of_lt (Nat.le_of_not_lt hbc) hba
+              have hac : ¬(a < c) := Nat.not_lt_of_ge (Nat.le_of_lt hca)
+              simp only [hac, hca, ↓reduceIte]
+            · simp only [hba, ↓reduceIte] at h1
+              have habEq : a = b :=
+                Nat.le_antisymm (Nat.le_of_not_lt hba) (Nat.le_of_not_lt hab)
+              subst habEq
+              by_cases hcb : c < a
+              · have hac : ¬(a < c) := Nat.not_lt_of_ge (Nat.le_of_lt hcb)
+                simp only [hac, hcb, ↓reduceIte]
+              · simp only [hcb, ↓reduceIte] at h2
+                simp only [hbc, hcb, ↓reduceIte]
+                exact ih h1 h2
 
-theorem mpolyExpCmp_irrefl : ∀ (a : MpolyExp), mpolyExpCmp a a ≠ .gt
-  | [] => by simp [mpolyExpCmp]
-  | a :: as => by
-    simp only [mpolyExpCmp, Nat.lt_irrefl, ↓reduceIte]
-    exact mpolyExpCmp_irrefl as
+theorem mpolyExpCmp_irrefl : ∀ (a : MpolyExp), mpolyExpCmp a a ≠ .gt := by
+  intro a
+  induction a with
+  | nil => intro h; cases h
+  | cons a as ih =>
+    rw [mpolyExpCmp_cons_cons]
+    simp only [Nat.lt_irrefl, ↓reduceIte]
+    exact ih
 
 theorem mpolyTermsSorted_head_gtC : ∀ {t : MpolyTerm} {rest : List MpolyTerm},
-    mpolyTermsSorted (t :: rest) → ∀ u ∈ rest, mpolyExpCmp t.exp u.exp = .gt
-  | _, [], _, _, hu => by cases hu
-  | t, u0 :: rest, ⟨hgt, hs⟩, u, hu => by
+    mpolyTermsSorted (t :: rest) → ∀ u ∈ rest, mpolyExpCmp t.exp u.exp = .gt := by
+  intro t rest
+  induction rest generalizing t with
+  | nil => intro _ _ hu; cases hu
+  | cons u0 rest ih =>
+    intro hs u hu
     rcases List.mem_cons.mp hu with rfl | hmem
-    · exact hgt
-    · exact mpolyExpCmp_trans hgt (mpolyTermsSorted_head_gtC hs u hmem)
+    · exact hs.1
+    · exact mpolyExpCmp_trans hs.1 (ih hs.2 u hmem)
 
 theorem mpolyTermsSorted_filter (f : MpolyTerm → Bool) :
-    ∀ {ts : List MpolyTerm}, mpolyTermsSorted ts → mpolyTermsSorted (ts.filter f)
-  | [], _ => trivial
-  | t :: rest, hs => by
+    ∀ {ts : List MpolyTerm}, mpolyTermsSorted ts → mpolyTermsSorted (ts.filter f) := by
+  intro ts
+  induction ts with
+  | nil => intro _; trivial
+  | cons t rest ih =>
+    intro hs
     have hst : mpolyTermsSorted rest := by
       cases rest with
       | nil => trivial
       | cons _ _ => exact hs.2
-    have ih := mpolyTermsSorted_filter f hst
-    simp only [List.filter_cons]
-    cases hf : f t with
-    | false => exact ih
+    have hih := ih hst
+    rw [List.filter_cons]
+    cases f t with
+    | false => exact hih
     | true =>
       cases hrf : rest.filter f with
       | nil => trivial
       | cons u us =>
-        rw [hrf] at ih
-        refine ⟨mpolyTermsSorted_head_gtC hs u ?_, ih⟩
-        have hmem : u ∈ rest.filter f := by rw [hrf]; exact List.mem_cons_self
-        exact (List.mem_filter.mp hmem).1
+        rw [hrf] at hih
+        refine ⟨mpolyTermsSorted_head_gtC hs u ?_, hih⟩
+        exact (List.mem_filter.mp (hrf ▸ List.mem_cons_self)).1
 
 theorem evalMpolyCTerms_append (ts1 ts2 : List MpolyTerm) (v : Nat → CComplex) :
     (ts1 ++ ts2).foldl
@@ -486,37 +840,13 @@ theorem evalMpolyCTerms_append (ts1 ts2 : List MpolyTerm) (v : Nat → CComplex)
         (evalMonomialCAux v 0 t.exp))) (0, 0))
       (ts2.foldl (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
         (evalMonomialCAux v 0 t.exp))) (0, 0)) := by
-  have hshift : ∀ (ts : List MpolyTerm) (init : CComplex),
-      ts.foldl (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
-        (evalMonomialCAux v 0 t.exp))) init =
-      CComplex.cAdd init (ts.foldl (fun acc t => CComplex.cAdd acc (CComplex.cMul
-        (CComplex.ofRat (t.coeff : Rat)) (evalMonomialCAux v 0 t.exp))) (0, 0)) := by
-    intro ts
-    induction ts with
-    | nil => intro init; change init = init + 0; grind
-    | cons t rest ih =>
-      intro init
-      simp only [List.foldl_cons]
-      rw [ih, ih (CComplex.cAdd (0, 0) _)]
-      change (init + _) + _ = init + ((0 + _) + _); grind
-  rw [List.foldl_append, hshift]
+  rw [List.foldl_append, foldl_cAdd_shift]
 
 theorem evalMpolyC_cons (nv : Nat) (t : MpolyTerm) (ts : List MpolyTerm) (v : Nat → CComplex) :
     evalMpolyC ⟨nv, t :: ts⟩ v =
       CComplex.cAdd (CComplex.cMul (CComplex.ofRat (t.coeff : Rat)) (evalMonomialCAux v 0 t.exp))
-        (evalMpolyC ⟨nv, ts⟩ v) := by
-  have h := evalMpolyCTerms_append [t] ts v
-  simp only [List.singleton_append, List.foldl_cons, List.foldl_nil] at h
-  change (t :: ts).foldl (fun acc t => CComplex.cAdd acc (CComplex.cMul
-    (CComplex.ofRat (t.coeff : Rat)) (evalMonomialCAux v 0 t.exp))) (0, 0) =
-    CComplex.cAdd (CComplex.cMul (CComplex.ofRat (t.coeff : Rat)) (evalMonomialCAux v 0 t.exp))
-      (ts.foldl (fun acc t => CComplex.cAdd acc (CComplex.cMul
-        (CComplex.ofRat (t.coeff : Rat)) (evalMonomialCAux v 0 t.exp))) (0, 0))
-  simp only [List.foldl_cons]
-  rw [h]
-  have hz : ∀ a b : CComplex, CComplex.cAdd (CComplex.cAdd (0, 0) a) b = CComplex.cAdd a b :=
-    fun a b => by change (0 + a) + b = a + b; grind
-  exact hz _ _
+        (evalMpolyC ⟨nv, ts⟩ v) :=
+  foldl_cAdd_cons _ t ts
 
 theorem evalMonomialCAux_cons (v : Nat → CComplex) (i : Nat) (e0 : Nat) (es : List Nat) :
     evalMonomialCAux v i (e0 :: es) =
@@ -524,54 +854,24 @@ theorem evalMonomialCAux_cons (v : Nat → CComplex) (i : Nat) (e0 : Nat) (es : 
 
 theorem evalMonomialCAux_shift (v : Nat → CComplex) :
     ∀ (i : Nat) (es : List Nat),
-      evalMonomialCAux v (i + 1) es = evalMonomialCAux (fun j => v (j + 1)) i es
-  | _, [] => rfl
-  | i, e :: es => by
-    simp only [evalMonomialCAux]
-    rw [evalMonomialCAux_shift v (i + 1) es]
+      evalMonomialCAux v (i + 1) es = evalMonomialCAux (fun j => v (j + 1)) i es := by
+  intro i es
+  induction es generalizing i with
+  | nil => rfl
+  | cons e es ih =>
+    rw [evalMonomialCAux_cons, evalMonomialCAux_cons, ih (i + 1)]
 
 theorem evalMonomialCAux_scale (t : CComplex) (w : Nat → CComplex) :
     ∀ (i : Nat) (es : List Nat),
       evalMonomialCAux (fun j => t * w j) i es =
         caComplexPow t (es.foldl (· + ·) 0) * evalMonomialCAux w i es := by
-  have hpow_mul : ∀ (a b : CComplex) (k : Nat),
-      caComplexPow (a * b) k = caComplexPow a k * caComplexPow b k := by
-    intro a b k
-    induction k with
-    | zero => simp only [caComplexPow]; change (1 : CComplex) = 1 * 1; grind
-    | succ k' ih =>
-      simp only [caComplexPow]
-      change caComplexPow (a * b) k' * (a * b) = (caComplexPow a k' * a) * (caComplexPow b k' * b)
-      rw [ih]; grind
-  have hpow_add : ∀ (a : CComplex) (m n : Nat),
-      caComplexPow a (m + n) = caComplexPow a m * caComplexPow a n := by
-    intro a m n
-    induction n with
-    | zero => simp only [Nat.add_zero, caComplexPow]; change caComplexPow a m = _ * 1; grind
-    | succ n' ih =>
-      rw [← Nat.add_assoc]; simp only [caComplexPow]
-      change caComplexPow a (m + n') * a = caComplexPow a m * (caComplexPow a n' * a)
-      rw [ih]; grind
-  have hfold_add : ∀ (es : List Nat) (acc : Nat),
-      es.foldl (· + ·) acc = acc + es.foldl (· + ·) 0 := by
-    intro es
-    induction es with
-    | nil => intro acc; simp
-    | cons e rest ih =>
-      intro acc; simp only [List.foldl_cons, Nat.zero_add]
-      rw [ih (acc + e), ih e]; omega
   intro i es
   induction es generalizing i with
-  | nil =>
-    simp only [evalMonomialCAux, List.foldl_nil, caComplexPow]; change (1 : CComplex) = 1 * 1; grind
+  | nil => exact (cc_mul_one _).symm
   | cons e rest ih =>
-    simp only [evalMonomialCAux, List.foldl_cons, Nat.zero_add]
-    rw [hfold_add rest e, hpow_mul, hpow_add, ih (i + 1)]
-    change (caComplexPow t e * caComplexPow (w i) e) *
-      (caComplexPow t (rest.foldl (· + ·) 0) * evalMonomialCAux w (i + 1) rest) =
-      (caComplexPow t e * caComplexPow t (rest.foldl (· + ·) 0)) *
-      (caComplexPow (w i) e * evalMonomialCAux w (i + 1) rest)
-    grind
+    rw [evalMonomialCAux_cons_mul, evalMonomialCAux_cons_mul, List.foldl_cons, Nat.zero_add,
+      foldl_nat_add_shift rest e, caComplexPow_mul_base', caComplexPow_add_mul, ih (i + 1)]
+    exact cc_mul_mul_mul_comm _ _ _ _
 
 theorem evalMpolyC_group_key (nv : Nat) (ts : List MpolyTerm) (key : MpolyTerm → Nat)
     (v : Nat → CComplex) (x : CComplex) (w : MpolyTerm → CComplex) (M : Nat)
@@ -583,7 +883,7 @@ theorem evalMpolyC_group_key (nv : Nat) (ts : List MpolyTerm) (key : MpolyTerm �
       evalCPolyV ((List.range M).map (fun d =>
         (ts.filter (fun t => key t == d)).foldl (fun acc t => CComplex.cAdd acc (w t)) (0, 0))) x :=
           by
-  rw [evalCPolyV_eq_cSum, List.length_map, List.length_range]
+  rw [evalCPolyV_eq_cSum, length_map_range]
   have hcSum_eq :
       cSum (fun i => ((List.range M).map (fun d =>
           (ts.filter (fun t => key t == d)).foldl (fun acc t => CComplex.cAdd acc (w t))
@@ -594,60 +894,70 @@ theorem evalMpolyC_group_key (nv : Nat) (ts : List MpolyTerm) (key : MpolyTerm �
           (ts.filter (fun t => key t == d)).foldl (fun acc t => CComplex.cAdd acc (w t)) (0, 0) *
           caComplexPow x d) M := by
     apply cSum_congr; intro d hd
-    have hget : ((List.range M).map (fun d =>
-        (ts.filter (fun t => key t == d)).foldl (fun acc t => CComplex.cAdd acc (w t))
-          (0, 0))).getD d (0, 0) =
-        (ts.filter (fun t => key t == d)).foldl (fun acc t => CComplex.cAdd acc (w t)) (0, 0) := by
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
-        List.getElem?_range hd, Option.map_some, Option.getD_some]
-    rw [hget]
+    rw [getD_map_range _ M d (0, 0) hd]
   rw [hcSum_eq]; clear hcSum_eq
   induction ts with
   | nil =>
-    have hcon : cSum (fun d => ([].filter (fun t => key t == d)).foldl
-        (fun acc t => CComplex.cAdd acc (w t)) (0, 0) * caComplexPow x d) M = (0, 0) := by
-      clear hBnd hFactor; induction M with
-      | zero => rfl
-      | succ m ihm =>
-        simp only [cSum, List.filter_nil, List.foldl_nil] at ihm ⊢
-        rw [ihm]; change (0 : CComplex) + 0 * _ = 0; grind
-    rw [hcon]; rfl
+    have h0 : cSum (fun d => ([].filter (fun t => key t == d)).foldl
+        (fun acc t => CComplex.cAdd acc (w t)) (0, 0) * caComplexPow x d) M =
+        cSum (fun _ => (0 : CComplex)) M := by
+      apply cSum_congr; intro d _
+      exact cc_zero_mul _
+    rw [h0, cSum_zero M]; rfl
   | cons t rest ih =>
     rw [evalMpolyC_cons, hFactor t List.mem_cons_self,
         ih (fun u hu => hBnd u (List.mem_cons_of_mem _ hu))
            (fun u hu => hFactor u (List.mem_cons_of_mem _ hu))]
-    have hfold_cons : ∀ (l : List MpolyTerm) (u : MpolyTerm),
-        (u :: l).foldl (fun acc a => CComplex.cAdd acc (w a)) (0, 0) =
-        w u + l.foldl (fun acc a => CComplex.cAdd acc (w a)) (0, 0) := by
-      intro l u
-      have hsh : ∀ (xs : List MpolyTerm) (init : CComplex),
-          xs.foldl (fun acc a => CComplex.cAdd acc (w a)) init =
-          init + xs.foldl (fun acc a => CComplex.cAdd acc (w a)) (0, 0) := by
-        intro xs; induction xs with
-        | nil => intro init; change init = init + 0; grind
-        | cons a as iha =>
-          intro init; simp only [List.foldl_cons]
-          rw [iha, iha (CComplex.cAdd (0, 0) (w a))]
-          change (init + w a) + _ = init + ((0 + w a) + _); grind
-      simp only [List.foldl_cons]
-      rw [hsh]; change (0 + w u) + _ = w u + _; grind
     have hsingle := cSum_single (fun d => if key t == d then w t * caComplexPow x d else (0, 0))
       (idx := key t) (hBnd t List.mem_cons_self)
       (fun j _ hne => by
         have hbf : (key t == j) = false := beq_false_of_ne (Ne.symm hne)
         simp only [hbf, Bool.false_eq_true, ↓reduceIte]; rfl)
     simp only [beq_self_eq_true, ↓reduceIte] at hsingle
-    have hadd : ∀ a b : CComplex, CComplex.cAdd a b = a + b := fun _ _ => rfl
-    rw [hadd, ← hsingle, ← cSum_add]
+    change w t * caComplexPow x (key t) + _ = _
+    rw [← hsingle, ← cSum_add]
     apply cSum_congr; intro d _
-    simp only [List.filter_cons]
+    rw [List.filter_cons]
     cases hkd : (key t == d) with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      change (0 : CComplex) + _ = _; grind
+      exact cc_zero_add _
     | true =>
-      simp only [↓reduceIte, hfold_cons]
-      change w t * caComplexPow x d + _ * caComplexPow x d = (w t + _) * caComplexPow x d; grind
+      simp only [↓reduceIte]
+      rw [foldl_cAdd_cons w t]
+      exact (CComplex.cAdd_cMul _ _ _).symm
+
+end
+
+private theorem mpolyTermsSorted_map_tail (d nv' : Nat) (ts : List MpolyTerm) :
+    mpolyTermsSorted ts →
+    (∀ t ∈ ts, t.exp.headD 0 = d ∧ t.exp.length = nv' + 1) →
+    mpolyTermsSorted (ts.map (fun t => ⟨t.coeff, t.exp.tail⟩)) := by
+  induction ts with
+  | nil => intro _ _; trivial
+  | cons a rest ih =>
+    intro hs hall
+    cases rest with
+    | nil => trivial
+    | cons b bs =>
+      refine ⟨?_, ih hs.2 (fun t ht => hall t (List.mem_cons_of_mem _ ht))⟩
+      obtain ⟨ha0, hal⟩ := hall a List.mem_cons_self
+      obtain ⟨hb0, hbl⟩ := hall b (List.mem_cons_of_mem _ List.mem_cons_self)
+      cases hae : a.exp with
+      | nil => rw [hae] at hal; cases hal
+      | cons a0 as =>
+        cases hbe : b.exp with
+        | nil => rw [hbe] at hbl; cases hbl
+        | cons b0 bs' =>
+          rw [hae] at ha0; rw [hbe] at hb0
+          have hgt := hs.1; rw [hae, hbe, mpolyExpCmp_cons_cons] at hgt
+          simp only [List.headD_cons] at ha0 hb0
+          rw [ha0, hb0] at hgt
+          simp only [Nat.lt_irrefl, ↓reduceIte] at hgt
+          show mpolyExpCmp a.exp.tail b.exp.tail = .gt
+          rw [hae, hbe]; exact hgt
+
+public section
 
 /-- **Multivariate Polynomial Identity Theorem**: a canonical `FmpzMpoly` vanishing on all
 `v : Nat → CComplex` has `terms = []`. -/
@@ -665,49 +975,26 @@ theorem mpoly_eval_zero_imp_nil :
         cases rest with
         | nil => rfl
         | cons t2 _ =>
-          have h1 : t.exp = [] := List.eq_nil_of_length_eq_zero (by
-            have := (hcan.1 t (by rw [hts]; exact List.mem_cons_self)).2; omega)
-          have h2 : t2.exp = [] := List.eq_nil_of_length_eq_zero (by
-            have :=
-              (hcan.1 t2 (by rw [hts]; exact List.mem_cons_of_mem _ List.mem_cons_self)).2; omega)
+          have h1 : t.exp = [] := List.eq_nil_of_length_eq_zero
+            ((hcan.1 t (hts ▸ List.mem_cons_self)).2.trans hnv)
+          have h2 : t2.exp = [] := List.eq_nil_of_length_eq_zero
+            ((hcan.1 t2 (hts ▸ List.mem_cons_of_mem _ List.mem_cons_self)).2.trans hnv)
           have hgt := hcan.2; rw [hts] at hgt
-          simp only [mpolyTermsSorted, h1, h2] at hgt; cases hgt.1
+          have hcmp := hgt.1; rw [h1, h2] at hcmp; cases hcmp
       subst hrest
       have h0 := hall (fun _ => (0, 0))
-      have he : t.exp = [] := List.eq_nil_of_length_eq_zero (by
-        have := (hcan.1 t (by rw [hts]; exact List.mem_cons_self)).2; omega)
+      have he : t.exp = [] := List.eq_nil_of_length_eq_zero
+        ((hcan.1 t (hts ▸ List.mem_cons_self)).2.trans hnv)
       unfold evalMpolyC at h0
-      rw [hts] at h0
-      simp only [List.foldl_cons, List.foldl_nil, he, evalMonomialCAux] at h0
-      have hc0 : t.coeff = 0 := by
-        have h1 : CComplex.ofRat (t.coeff : Rat) = (0, 0) := by
-          have hz : ∀ x : CComplex, CComplex.cAdd (0, 0) (CComplex.cMul x (1, 0)) = x := fun x => by
-            change (0 : CComplex) + x * 1 = x; grind
-          change CComplex.cAdd (0, 0) (CComplex.cMul (CComplex.ofRat (t.coeff : Rat)) (1, 0)) =
-            (0, 0) at h0
-          rwa [hz] at h0
-        have h2 : CReal.ofRat (t.coeff : Rat) = CReal.ofRat 0 := by
-          rw [CReal.ofRat_zero]; exact congrArg Prod.fst h1
-        have h3 : (t.coeff : Rat) = 0 := CReal.ofRat_inj.mp h2
-        have := congrArg Rat.num h3; simpa using this
-      exact absurd hc0 (hcan.1 t (by rw [hts]; exact List.mem_cons_self)).1
+      rw [hts, List.foldl_cons, List.foldl_nil, he, evalMonomialCAux_nil_eq,
+        cc_cAdd_zero_mul_one] at h0
+      exact absurd (int_eq_of_cComplex_ofRat (b := 0) h0)
+        (hcan.1 t (hts ▸ List.mem_cons_self)).1
   | succ nv' ih =>
     intro P hnv hcan hall
     let M := P.terms.foldl (fun acc t => max acc (t.exp.headD 0 + 1)) 0
-    have hM : ∀ t ∈ P.terms, t.exp.headD 0 < M := by
-      have haux : ∀ (ts : List MpolyTerm) (acc : Nat),
-          acc ≤ ts.foldl (fun a t => max a (t.exp.headD 0 + 1)) acc ∧
-          ∀ t ∈ ts, t.exp.headD 0 < ts.foldl (fun a t => max a (t.exp.headD 0 + 1)) acc := by
-        intro ts; induction ts with
-        | nil => intro acc; exact ⟨Nat.le_refl _, fun _ h => by cases h⟩
-        | cons u us ihu =>
-          intro acc; simp only [List.foldl_cons]
-          obtain ⟨hle, hmem⟩ := ihu (max acc (u.exp.headD 0 + 1))
-          refine ⟨Nat.le_trans (Nat.le_max_left _ _) hle, fun t ht => ?_⟩
-          rcases List.mem_cons.mp ht with rfl | hm
-          · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_trans (Nat.le_max_right _ _) hle)
-          · exact hmem t hm
-      exact (haux P.terms 0).2
+    have hM : ∀ t ∈ P.terms, t.exp.headD 0 < M :=
+      foldl_max_succ_lt (fun t => t.exp.headD 0) P.terms
     have hslice_nil : ∀ d, d < M → (P.terms.filter (fun t => t.exp.headD 0 == d)) = [] := by
       intro d hd
       let Pd : FmpzMpoly := ⟨nv', (P.terms.filter (fun t => t.exp.headD 0 == d)).map
@@ -715,37 +1002,13 @@ theorem mpoly_eval_zero_imp_nil :
       have hPd_can : mpolyIsCanonical Pd := by
         refine ⟨fun u hu => ?_, ?_⟩
         · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hu
-          have htp := (List.mem_filter.mp ht).1
-          obtain ⟨hc, hl⟩ := hcan.1 t htp
-          exact ⟨hc, by simp [Pd, hl, hnv]⟩
-        · have hf := mpolyTermsSorted_filter (fun t => t.exp.headD 0 == d) hcan.2
-          have hmap : ∀ (ts : List MpolyTerm), mpolyTermsSorted ts →
-              (∀ t ∈ ts, t.exp.headD 0 = d ∧ t.exp.length = nv' + 1) →
-              mpolyTermsSorted (ts.map (fun t => ⟨t.coeff, t.exp.tail⟩)) := by
-            intro ts; induction ts with
-            | nil => intro _ _; trivial
-            | cons a rest ihr =>
-              intro hs hall'
-              cases rest with
-              | nil => trivial
-              | cons b bs =>
-                refine ⟨?_, ihr hs.2 (fun t ht => hall' t (List.mem_cons_of_mem _ ht))⟩
-                obtain ⟨ha0, hal⟩ := hall' a List.mem_cons_self
-                obtain ⟨hb0, hbl⟩ := hall' b (List.mem_cons_of_mem _ List.mem_cons_self)
-                cases hae : a.exp with
-                | nil => rw [hae] at hal; simp at hal
-                | cons a0 as =>
-                  cases hbe : b.exp with
-                  | nil => rw [hbe] at hbl; simp at hbl
-                  | cons b0 bs' =>
-                    rw [hae] at ha0; rw [hbe] at hb0
-                    simp only [List.headD_cons] at ha0 hb0
-                    have hgt := hs.1; rw [hae, hbe] at hgt
-                    simp only [mpolyExpCmp, ha0, hb0, Nat.lt_irrefl, ↓reduceIte] at hgt
-                    simpa [hae, hbe] using hgt
-          exact hmap _ hf (fun t ht =>
-            ⟨beq_iff_eq.mp (List.mem_filter.mp ht).2, by
-                rw [(hcan.1 t (List.mem_filter.mp ht).1).2, hnv]⟩)
+          obtain ⟨hc, hl⟩ := hcan.1 t (List.mem_filter.mp ht).1
+          exact ⟨hc, by rw [List.length_tail, hl, hnv, Nat.add_sub_cancel]⟩
+        · exact mpolyTermsSorted_map_tail d nv' _
+            (mpolyTermsSorted_filter (fun t => t.exp.headD 0 == d) hcan.2)
+            (fun t ht =>
+              ⟨beq_iff_eq.mp (List.mem_filter.mp ht).2,
+                (hcan.1 t (List.mem_filter.mp ht).1).2.trans hnv⟩)
       have hPd_zero : ∀ w : Nat → CComplex, evalMpolyC Pd w = (0, 0) := by
         intro w
         have hpoly0 : ∀ x : CComplex, evalCPolyV ((List.range M).map (fun d' =>
@@ -758,39 +1021,28 @@ theorem mpoly_eval_zero_imp_nil :
             (fun t =>
               CComplex.cMul (CComplex.ofRat (t.coeff : Rat)) (evalMonomialCAux w 0 t.exp.tail))
             M hM (fun t ht => by
-              have hl : t.exp.length = nv' + 1 := by rw [(hcan.1 t ht).2, hnv]
+              have hl : t.exp.length = nv' + 1 := (hcan.1 t ht).2.trans hnv
               cases he : t.exp with
-              | nil => rw [he] at hl; simp at hl
+              | nil => rw [he] at hl; cases hl
               | cons e0 es =>
-                simp only [List.headD_cons, List.tail_cons, evalMonomialCAux_cons,
+                rw [List.headD_cons, List.tail_cons, evalMonomialCAux_cons,
                   evalMonomialCAux_shift]
-                have hv0 : v 0 = x := rfl
-                have hvs : (fun j => v (j + 1)) = w := by funext j; rfl
-                rw [hv0, hvs]
-                change CComplex.ofRat (t.coeff : Rat) *
-                  (caComplexPow x e0 * evalMonomialCAux w 0 es) =
-                  CComplex.ofRat (t.coeff : Rat) * evalMonomialCAux w 0 es * caComplexPow x e0
-                grind)
+                have hvs : (fun j => v (j + 1)) = w := rfl
+                rw [hvs]
+                exact cc_mul_swap_tail _ _ _)
           rw [← hgrp]; exact hall v
-        have hd0 := evalCPolyV_eq_zero_of_forall _ hpoly0 d (by simp [hd])
-        have hget : ((List.range M).map (fun d' =>
-            (P.terms.filter (fun t => t.exp.headD 0 == d')).foldl
-              (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
-                (evalMonomialCAux w 0 t.exp.tail))) (0, 0))).getD d (0, 0) =
-            evalMpolyC Pd w := by
-          simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
-            List.getElem?_range hd, Option.map_some, Option.getD_some]
-          unfold evalMpolyC Pd; simp only [List.foldl_map]; rfl
-        rwa [hget] at hd0
+        have hd0 := evalCPolyV_eq_zero_of_forall _ hpoly0 d (by rw [length_map_range]; exact hd)
+        rw [getD_map_range _ M d (0, 0) hd] at hd0
+        unfold evalMpolyC Pd; rw [List.foldl_map]; exact hd0
       have hnil := ih Pd rfl hPd_can hPd_zero
-      simpa [Pd] using hnil
+      exact List.map_eq_nil_iff.mp hnil
     cases hts : P.terms with
     | nil => rfl
     | cons t rest =>
-      have htM := hM t (by rw [hts]; exact List.mem_cons_self)
+      have htM := hM t (hts ▸ List.mem_cons_self)
       have hfil := hslice_nil (t.exp.headD 0) htM
       have hmem : t ∈ P.terms.filter (fun u => u.exp.headD 0 == t.exp.headD 0) :=
-        List.mem_filter.mpr ⟨by rw [hts]; exact List.mem_cons_self, beq_self_eq_true _⟩
+        List.mem_filter.mpr ⟨hts ▸ List.mem_cons_self, beq_self_eq_true _⟩
       rw [hfil] at hmem; cases hmem
 
 theorem completeHomogEval_scale (t : CComplex) (w : Nat → CComplex) (n : Nat) :
@@ -800,34 +1052,37 @@ theorem completeHomogEval_scale (t : CComplex) (w : Nat → CComplex) (n : Nat) 
   induction m with
   | zero =>
     intro j; cases j with
-    | zero => simp only [completeHomogEval, caComplexPow]; change (1 : CComplex) = 1 * 1; grind
-    | succ j' => simp only [completeHomogEval]; change (0 : CComplex) = _ * 0; grind
+    | zero => simp only [completeHomogEval]; exact (cc_mul_one _).symm
+    | succ j' => simp only [completeHomogEval]; exact (cc_mul_zero _).symm
   | succ m' ihm =>
     intro j
     induction j with
-    | zero => simp only [completeHomogEval, caComplexPow]; change (1 : CComplex) = 1 * 1; grind
+    | zero => simp only [completeHomogEval]; exact (cc_mul_one _).symm
     | succ j' ihj =>
-      simp only [completeHomogEval, ihm (j' + 1), ihj, caComplexPow]
-      change caComplexPow t j' * t * completeHomogEval w n m' (j' + 1) +
-        t * w (n - 1 - m') * (caComplexPow t j' * completeHomogEval w n (m' + 1) j') =
-        caComplexPow t j' * t * (completeHomogEval w n m' (j' + 1) +
-          w (n - 1 - m') * completeHomogEval w n (m' + 1) j')
-      grind
+      simp only [completeHomogEval]
+      rw [ihm (j' + 1), ihj, caComplexPow_succ_eq, cc_mul_add]
+      congr 1
+      exact cc_mul4_swap t (w (n - 1 - m')) (caComplexPow t j') (completeHomogEval w n (m' + 1) j')
 
 theorem completeHomogEval_indep_lt (v1 v2 : Nat → CComplex) (n : Nat) :
     ∀ m j, m ≤ n → (∀ i, n - m ≤ i → i < n → v1 i = v2 i) →
       completeHomogEval v1 n m j = completeHomogEval v2 n m j := by
   intro m
   induction m with
-  | zero => intro j _ _; cases j <;> simp [completeHomogEval]
+  | zero => intro j _ _; cases j <;> simp only [completeHomogEval]
   | succ m' ihm =>
     intro j hm h
     induction j with
-    | zero => simp [completeHomogEval]
+    | zero => simp only [completeHomogEval]
     | succ j' ihj =>
       simp only [completeHomogEval]
-      rw [ihm (j' + 1) (by omega) (fun i h1 h2 => h i (by omega) h2), ihj,
-          h (n - 1 - m') (by omega) (by omega)]
+      have hsub : n - 1 - m' = n - (m' + 1) := by rw [Nat.sub_sub, Nat.add_comm 1 m']
+      have hnPos : 0 < n := Nat.lt_of_lt_of_le (Nat.succ_pos m') hm
+      rw [ihm (j' + 1) (Nat.le_of_succ_le hm)
+            (fun i h1 h2 => h i (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_succ m') n) h1) h2),
+          ihj,
+          h (n - 1 - m') (Nat.le_of_eq hsub.symm)
+            (hsub.symm ▸ Nat.sub_lt hnPos (Nat.succ_pos m'))]
 
 theorem completeHomogEval_single (x : CComplex) (n k : Nat) (hk : k < n) :
     ∀ m j, m ≤ n - k →
@@ -837,48 +1092,153 @@ theorem completeHomogEval_single (x : CComplex) (n k : Nat) (hk : k < n) :
   induction m with
   | zero =>
     intro j _
-    have hne : ¬(0 = n - k) := by omega
-    simp only [hne, ↓reduceIte]; cases j <;> simp [completeHomogEval]
+    have hne : ¬(0 = n - k) := Nat.ne_of_lt (Nat.sub_pos_of_lt hk)
+    simp only [hne, ↓reduceIte]
+    cases j <;> simp only [completeHomogEval, Nat.succ_ne_zero, ↓reduceIte]
   | succ m' ihm =>
     intro j hm
     induction j with
     | zero =>
-      simp only [completeHomogEval, caComplexPow, ↓reduceIte]; split <;> rfl
+      simp only [completeHomogEval, ↓reduceIte]; split <;> rfl
     | succ j' ihj =>
       simp only [completeHomogEval]
-      have hlt : ¬(m' = n - k) := by omega
-      have h1 := ihm (j' + 1) (by omega)
+      have hlt : ¬(m' = n - k) := Nat.ne_of_lt hm
+      have h1 := ihm (j' + 1) (Nat.le_of_succ_le hm)
       simp only [hlt, ↓reduceIte, Nat.succ_ne_zero] at h1
       rw [h1, ihj]
       by_cases htop : m' + 1 = n - k
-      · have hidx : n - 1 - m' = k := by omega
-        simp only [htop, hidx, ↓reduceIte, caComplexPow]
-        change (0 : CComplex) + x * caComplexPow x j' = caComplexPow x j' * x; grind
-      · have hidx : ¬(n - 1 - m' = k) := by omega
+      · have hidx : n - 1 - m' = k := by
+          rw [Nat.sub_sub, Nat.add_comm 1 m', htop, Nat.sub_sub_self (Nat.le_of_lt hk)]
+        simp only [htop, hidx, ↓reduceIte]
+        rw [caComplexPow_succ_eq, cc_zero_add, cc_mul_comm]
+      · have hidx : ¬(n - 1 - m' = k) := by
+          intro heq
+          apply htop
+          rw [Nat.sub_sub, Nat.add_comm 1 m'] at heq
+          have hle : m' + 1 ≤ n := Nat.le_trans hm (Nat.sub_le n k)
+          have hadd : n = k + (m' + 1) := by rw [← heq, Nat.sub_add_cancel hle]
+          rw [hadd, Nat.add_sub_cancel_left]
         simp only [htop, hidx, ↓reduceIte, Nat.succ_ne_zero]
-        change (0 : CComplex) + 0 * _ = 0; grind
+        rw [cc_zero_mul, cc_add_zero]
 
 
-theorem cComplex_sub_self_zero (a : CComplex) : a - a = (0, 0) := by
-  change a - a = 0; grind
+theorem cComplex_sub_self_zero (a : CComplex) : a - a = (0, 0) :=
+  cc_sub_self a
 
-theorem cComplex_eq_of_sub_zero {a b : CComplex} (h : a - b = (0, 0)) : a = b := by
-  change a - b = 0 at h; grind
+theorem cComplex_eq_of_sub_zero {a b : CComplex} (h : a - b = (0, 0)) : a = b :=
+  cc_eq_of_sub_eq_zero h
 
 theorem evalCPolyV_sub_range (lhsC rhsC : List CComplex) (M : Nat) (z : CComplex)
     (hL : lhsC.length = M) (hR : rhsC.length = M) :
     evalCPolyV ((List.range M).map (fun j => lhsC.getD j (0, 0) - rhsC.getD j (0, 0))) z =
       evalCPolyV lhsC z - evalCPolyV rhsC z := by
-  rw [evalCPolyV_eq_cSum, evalCPolyV_eq_cSum, evalCPolyV_eq_cSum, List.length_map,
-      List.length_range, hL, hR]
-  have hlin : ∀ (f1 f2 : Nat → CComplex) (m : Nat),
-      cSum (fun i => f1 i - f2 i) m = cSum f1 m - cSum f2 m := by
-    intro f1 f2 m; induction m with
-    | zero => simp only [cSum]; change (0 : CComplex) = 0 - 0; grind
-    | succ m' ihm => simp only [cSum, ihm]; grind
-  rw [← hlin]; apply cSum_congr; intro j hj
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hj,
-    Option.map_some, Option.getD_some]; grind
+  rw [evalCPolyV_eq_cSum, evalCPolyV_eq_cSum, evalCPolyV_eq_cSum, length_map_range, hL, hR]
+  rw [← cSum_sub]; apply cSum_congr; intro j hj
+  rw [getD_map_range _ M j (0, 0) hj]
+  exact cc_sub_mul _ _ _
+
+end
+
+private theorem evalCPolyV_coeff_eq_of_eval_eq (lhsC rhsC : List CComplex) (M : Nat)
+    (hL : lhsC.length = M) (hR : rhsC.length = M)
+    (heq : ∀ z : CComplex, evalCPolyV lhsC z = evalCPolyV rhsC z)
+    (d : Nat) (hd : d < M) : lhsC.getD d (0, 0) = rhsC.getD d (0, 0) := by
+  let diffC := (List.range M).map (fun j => lhsC.getD j (0, 0) - rhsC.getD j (0, 0))
+  have hdiff0 : ∀ z, evalCPolyV diffC z = (0, 0) := fun z => by
+    rw [evalCPolyV_sub_range lhsC rhsC M z hL hR, heq z]; exact cc_sub_self _
+  have hd0 := evalCPolyV_eq_zero_of_forall diffC hdiff0 d (by rw [length_map_range]; exact hd)
+  rw [getD_map_range _ M d (0, 0) hd] at hd0
+  exact cc_eq_of_sub_eq_zero hd0
+
+private theorem evalCPolyV_const_zero_tail (lhsC : List CComplex) (M : Nat) (hL : lhsC.length = M)
+    (hconst : ∀ x, evalCPolyV lhsC x = evalCPolyV lhsC (0, 0))
+    (d : Nat) (hdM : d < M) (hdNe : d ≠ 0) : lhsC.getD d (0, 0) = (0, 0) := by
+  let rhsC := (List.range M).map (fun j => if j = 0 then lhsC.getD 0 (0, 0) else (0, 0))
+  have hMpos : 0 < M := Nat.lt_of_le_of_lt (Nat.zero_le _) hdM
+  have h0 : evalCPolyV lhsC (0, 0) = lhsC.getD 0 (0, 0) := by
+    cases lhsC with
+    | nil => rfl
+    | cons c0 cs => rw [evalCPolyV_cons_eq, List.getD_cons_zero, cc_zero_mul, cc_add_zero]
+  have heq : ∀ x, evalCPolyV lhsC x = evalCPolyV rhsC x := fun x => by
+    rw [hconst x, h0, evalCPolyV_eq_cSum, length_map_range]
+    rw [cSum_single _ (idx := 0) hMpos (fun j hj hne => by
+      rw [getD_map_range _ M j (0, 0) hj]; simp only [hne, ↓reduceIte]; exact cc_zero_mul _)]
+    rw [getD_map_range _ M 0 (0, 0) hMpos, ite_true_of rfl, caComplexPow_zero_eq, cc_mul_one]
+  have hget := evalCPolyV_coeff_eq_of_eval_eq lhsC rhsC M hL (length_map_range _ M) heq d hdM
+  rw [hget, getD_map_range _ M d (0, 0) hdM]; simp only [hdNe, ↓reduceIte]
+
+private theorem evalMpolyC_foldl_mul_right (n idx d : Nat) (hidx : idx < n) (w : Nat → CComplex)
+    (ts : List MpolyTerm) :
+    (∀ t ∈ ts, t.exp.getD idx 0 = d ∧ t.exp.length = n) →
+    evalMpolyC ⟨n, ts⟩ w =
+      ts.foldl (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
+        (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp))) (0, 0) *
+      caComplexPow (w idx) d := by
+  induction ts with
+  | nil => intro _; exact (cc_zero_mul _).symm
+  | cons a as ih =>
+    intro ha
+    rw [evalMpolyC_cons, ih (fun t ht => ha t (List.mem_cons_of_mem _ ht))]
+    obtain ⟨had, hal⟩ := ha a List.mem_cons_self
+    have hwa : (fun l => if l = idx then w idx else w l) = w := by
+      funext l; by_cases h : l = idx
+      · rw [ite_true_of h, h]
+      · simp only [h, ↓reduceIte]
+    have hsp := evalMonomialCAux_split_idx w idx (w idx) a.exp 0
+    have hc0 : 0 ≤ idx ∧ idx < 0 + a.exp.length :=
+      ⟨Nat.zero_le _, by rw [Nat.zero_add, hal]; exact hidx⟩
+    simp only [hc0, and_self, ↓reduceIte, Nat.sub_zero, hwa, had] at hsp
+    rw [hsp, foldl_cAdd_cons (fun t => CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
+      (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp)) a as]
+    rw [cComplex_cAdd_eq, cComplex_cAdd_eq, cComplex_cMul_eq, cComplex_cMul_eq,
+      ← cc_mul_assoc, ← cc_add_mul]
+
+private theorem mpolyExpCmp_not_gt_of_le_at (k : Nat) (a : List Nat) :
+    ∀ (b : List Nat) (i : Nat), a.length = b.length →
+      (∀ j, j < a.length → i + j < k → a.getD j 0 = 0 ∧ b.getD j 0 = 0) →
+      (i ≤ k → k < i + a.length → a.getD (k - i) 0 ≤ b.getD (k - i) 0 ∧
+        (a.getD (k - i) 0 = b.getD (k - i) 0 → a = b)) →
+      (k < i → False) → mpolyExpCmp a b ≠ .gt := by
+  induction a with
+  | nil =>
+    intro b _ hlen _ _ _
+    cases b with
+    | nil => intro h; cases h
+    | cons _ _ => cases hlen
+  | cons a0 as ih =>
+    intro b i hlen hlt hge hkn
+    cases b with
+    | nil => cases hlen
+    | cons b0 bs =>
+      by_cases hik : i < k
+      · obtain ⟨ha0, hb0⟩ := hlt 0 (Nat.succ_pos _) (by rwa [Nat.add_zero])
+        rw [List.getD_cons_zero] at ha0 hb0
+        rw [mpolyExpCmp_cons_cons, ha0, hb0]
+        simp only [Nat.lt_irrefl, ↓reduceIte]
+        exact ih bs (i + 1) (Nat.succ.inj hlen)
+          (fun j hj hlt' => hlt (j + 1) (Nat.succ_lt_succ hj)
+            (by rwa [Nat.add_assoc, Nat.add_comm 1] at hlt'))
+          (fun _ h2 => by
+            have hsub : k - i = (k - (i + 1)) + 1 := nat_sub_eq_succ hik
+            obtain ⟨hle, heq⟩ := hge (Nat.le_of_lt hik)
+              (by rwa [Nat.add_assoc, Nat.add_comm 1] at h2)
+            rw [hsub, List.getD_cons_succ, List.getD_cons_succ] at hle heq
+            exact ⟨hle, fun h => by cases heq h; rfl⟩)
+          (fun h => Nat.not_lt_of_ge hik h)
+      · have hieq : i = k :=
+          Nat.le_antisymm (Nat.le_of_not_lt hkn) (Nat.le_of_not_lt hik)
+        subst hieq
+        obtain ⟨hle, heq⟩ := hge (Nat.le_refl _) (Nat.lt_add_of_pos_right (Nat.succ_pos _))
+        rw [Nat.sub_self, List.getD_cons_zero, List.getD_cons_zero] at hle heq
+        rw [mpolyExpCmp_cons_cons]
+        by_cases hlt' : a0 < b0
+        · simp only [hlt', ↓reduceIte]; intro h; cases h
+        · have hab : a0 = b0 := Nat.le_antisymm hle (Nat.le_of_not_lt hlt')
+          cases heq hab
+          simp only [Nat.lt_irrefl, ↓reduceIte]
+          exact mpolyExpCmp_irrefl as
+
+public section
 
 theorem mpoly_vieta_deg_le (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
     (hnv : g.nvars = n) (hcan : mpolyIsCanonical g)
@@ -887,30 +1247,15 @@ theorem mpoly_vieta_deg_le (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
     ∀ u ∈ g.terms, u.exp.foldl (· + ·) 0 ≤ k + 1 := by
   intro u hu
   let M := max (k + 2) (g.terms.foldl (fun a t => max a (t.exp.foldl (· + ·) 0 + 1)) 0)
-  have hM : ∀ t ∈ g.terms, t.exp.foldl (· + ·) 0 < M := by
-    have haux : ∀ (ts : List MpolyTerm) (acc : Nat),
-        acc ≤ ts.foldl (fun a t => max a (t.exp.foldl (· + ·) 0 + 1)) acc ∧
-        ∀ t ∈ ts,
-          t.exp.foldl (· + ·) 0 < ts.foldl (fun a t => max a (t.exp.foldl (· + ·) 0 + 1)) acc := by
-      intro ts; induction ts with
-      | nil => intro acc; exact ⟨Nat.le_refl _, fun _ h => by cases h⟩
-      | cons a as iha =>
-        intro acc; simp only [List.foldl_cons]
-        obtain ⟨hle, hmem⟩ := iha (max acc (a.exp.foldl (· + ·) 0 + 1))
-        refine ⟨Nat.le_trans (Nat.le_max_left _ _) hle, fun t ht => ?_⟩
-        rcases List.mem_cons.mp ht with rfl | hm
-        · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_trans (Nat.le_max_right _ _) hle)
-        · exact hmem t hm
-    intro t ht
-    exact Nat.lt_of_lt_of_le ((haux g.terms 0).2 t ht) (Nat.le_max_right _ _)
+  have hM : ∀ t ∈ g.terms, t.exp.foldl (· + ·) 0 < M := fun t ht =>
+    Nat.lt_of_lt_of_le (foldl_max_succ_lt (fun t => t.exp.foldl (· + ·) 0) g.terms t ht)
+      (Nat.le_max_right _ _)
   by_cases hgt : k + 1 < u.exp.foldl (· + ·) 0
   · exfalso
     let d := u.exp.foldl (· + ·) 0
     let Pd : FmpzMpoly := ⟨n, g.terms.filter (fun t => t.exp.foldl (· + ·) 0 == d)⟩
     have hPd_can : mpolyIsCanonical Pd :=
-      ⟨fun t ht => by
-        have h1 := hcan.1 t (List.mem_filter.mp ht).1
-        exact ⟨h1.1, by simp [Pd, h1.2, hnv]⟩,
+      ⟨fun t ht => let h1 := hcan.1 t (List.mem_filter.mp ht).1; ⟨h1.1, h1.2.trans hnv⟩,
        mpolyTermsSorted_filter _ hcan.2⟩
     have hPd_zero : ∀ w : Nat → CComplex, evalMpolyC Pd w = (0, 0) := by
       intro w
@@ -920,67 +1265,32 @@ theorem mpoly_vieta_deg_le (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
         (g.terms.filter (fun t => t.exp.foldl (· + ·) 0 == j)).foldl
           (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
             (evalMonomialCAux w 0 t.exp))) (0, 0))
-      let diffC : List CComplex := (List.range M).map (fun j =>
-        lhsC.getD j (0, 0) - rhsC.getD j (0, 0))
-      have hdiff0 : ∀ z : CComplex, evalCPolyV diffC z = (0, 0) := by
-        intro z
+      have heq : ∀ z : CComplex, evalCPolyV lhsC z = evalCPolyV rhsC z := fun z => by
         have hL := evalMpolyC_group_key g.nvars g.terms (fun t => t.exp.foldl (· + ·) 0)
           (fun i => z * w i) z
           (fun t => CComplex.cMul (CComplex.ofRat (t.coeff : Rat)) (evalMonomialCAux w 0 t.exp))
-          M hM (fun t _ => by
-            rw [evalMonomialCAux_scale]
-            change CComplex.ofRat (t.coeff : Rat) *
-              (caComplexPow z (t.exp.foldl (· + ·) 0) * evalMonomialCAux w 0 t.exp) =
-              CComplex.ofRat (t.coeff : Rat) * evalMonomialCAux w 0 t.exp *
-                caComplexPow z (t.exp.foldl (· + ·) 0); grind)
-        have hR : cSum (fun j => q (n - (k + 1) + j) *
-            completeHomogEval (fun i => z * w i) n (n - k) j) (k + 2) = evalCPolyV rhsC z := by
-          rw [evalCPolyV_eq_cSum, List.length_map, List.length_range]
-          have hMge : k + 2 ≤ M := Nat.le_max_left _ _
-          have hcut : ∀ (m : Nat), k + 2 ≤ m → m ≤ M →
-              cSum (fun j => rhsC.getD j (0, 0) * caComplexPow z j) m =
-              cSum (fun j => rhsC.getD j (0, 0) * caComplexPow z j) (k + 2) := by
-            intro m hm hmM; induction m with
-            | zero => omega
-            | succ m' ihm =>
-              by_cases hEq : m' + 1 = k + 2
-              · rw [hEq]
-              · simp only [cSum, ihm (by omega) (by omega)]
-                have hnot : ¬(m' < k + 2) := by omega
-                have h0 : rhsC.getD m' (0, 0) = (0, 0) := by
-                  simp only [rhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-                    List.getElem?_range (by omega : m' < M), Option.map_some, Option.getD_some,
-                    hnot, ↓reduceIte]
-                rw [h0]; change _ + 0 * _ = _; grind
-          rw [hcut M hMge (Nat.le_refl M)]
-          apply cSum_congr; intro j hj
-          have hjM : j < M := Nat.lt_of_lt_of_le hj hMge
-          have hget : rhsC.getD j (0, 0) =
-              q (n - (k + 1) + j) * completeHomogEval w n (n - k) j := by
-            simp only [rhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-              List.getElem?_range hjM, Option.map_some, Option.getD_some, hj, ↓reduceIte]
-          rw [hget, completeHomogEval_scale]; grind
-        rw [evalCPolyV_sub_range lhsC rhsC M z (by simp [lhsC]) (by simp [rhsC]),
-            ← hL, ← hR, heval (fun i => z * w i)]
-        exact cComplex_sub_self_zero _
+          M hM (fun t _ => by rw [evalMonomialCAux_scale]; exact cc_mul_swap_tail _ _ _)
+        rw [← hL, heval (fun i => z * w i), evalCPolyV_eq_cSum, length_map_range]
+        have hMge : k + 2 ≤ M := Nat.le_max_left _ _
+        rw [cSum_cut_zero _ (k + 2) M (fun j hj hjM => by
+          have hnot : ¬(j < k + 2) := Nat.not_lt_of_ge hj
+          rw [getD_map_range _ M j (0, 0) hjM]; simp only [hnot, ↓reduceIte]; exact cc_zero_mul _)
+          M hMge (Nat.le_refl M)]
+        apply cSum_congr; intro j hj
+        rw [getD_map_range _ M j (0, 0) (Nat.lt_of_lt_of_le hj hMge), ite_true_of hj,
+          completeHomogEval_scale]
+        exact cc_mul_swap_tail _ _ _
       have hdM : d < M := hM u hu
-      have hd0 := evalCPolyV_eq_zero_of_forall diffC hdiff0 d (by simp [diffC, hdM])
-      have hgetD : diffC.getD d (0, 0) = lhsC.getD d (0, 0) - rhsC.getD d (0, 0) := by
-        simp only [diffC, List.getD_eq_getElem?_getD, List.getElem?_map,
-          List.getElem?_range hdM, Option.map_some, Option.getD_some]
-      have hgetR : rhsC.getD d (0, 0) = (0, 0) := by
-        have hnot : ¬(d < k + 2) := by omega
-        simp only [rhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-          List.getElem?_range hdM, Option.map_some, Option.getD_some, hnot, ↓reduceIte]
-      have hgetL : lhsC.getD d (0, 0) = evalMpolyC Pd w := by
-        simp only [lhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-          List.getElem?_range hdM, Option.map_some, Option.getD_some]; rfl
-      rw [hgetD, hgetR, hgetL] at hd0
-      exact cComplex_eq_of_sub_zero hd0
+      have hget := evalCPolyV_coeff_eq_of_eval_eq lhsC rhsC M
+        (length_map_range _ M) (length_map_range _ M) heq d hdM
+      have hnot : ¬(d < k + 2) := Nat.not_lt_of_ge hgt
+      rw [getD_map_range _ M d (0, 0) hdM, getD_map_range _ M d (0, 0) hdM] at hget
+      simp only [hnot, ↓reduceIte] at hget
+      exact hget
     have hnil := mpoly_eval_zero_imp_nil n Pd rfl hPd_can hPd_zero
     have hmem : u ∈ Pd.terms := List.mem_filter.mpr ⟨hu, beq_self_eq_true _⟩
     rw [hnil] at hmem; cases hmem
-  · omega
+  · exact Nat.le_of_not_lt hgt
 
 theorem mpoly_vieta_lt_zero (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
     (hk : k < n) (hnv : g.nvars = n) (hcan : mpolyIsCanonical g)
@@ -992,64 +1302,11 @@ theorem mpoly_vieta_lt_zero (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
   · exfalso
     let d := u.exp.getD idx 0
     let M := g.terms.foldl (fun a t => max a (t.exp.getD idx 0 + 1)) 0
-    have hM : ∀ t ∈ g.terms, t.exp.getD idx 0 < M := by
-      have haux : ∀ (ts : List MpolyTerm) (acc : Nat),
-          acc ≤ ts.foldl (fun a t => max a (t.exp.getD idx 0 + 1)) acc ∧
-          ∀ t ∈ ts, t.exp.getD idx 0 < ts.foldl (fun a t => max a (t.exp.getD idx 0 + 1)) acc := by
-        intro ts; induction ts with
-        | nil => intro acc; exact ⟨Nat.le_refl _, fun _ h => by cases h⟩
-        | cons a as iha =>
-          intro acc; simp only [List.foldl_cons]
-          obtain ⟨hle, hmem⟩ := iha (max acc (a.exp.getD idx 0 + 1))
-          refine ⟨Nat.le_trans (Nat.le_max_left _ _) hle, fun t ht => ?_⟩
-          rcases List.mem_cons.mp ht with rfl | hm
-          · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_trans (Nat.le_max_right _ _) hle)
-          · exact hmem t hm
-      exact (haux g.terms 0).2
-    have hsplitMon : ∀ (w : Nat → CComplex) (x : CComplex) (e : List Nat), e.length = n →
-        evalMonomialCAux (fun j => if j = idx then x else w j) 0 e =
-          evalMonomialCAux (fun j => if j = idx then (1, 0) else w j) 0 e *
-            caComplexPow x (e.getD idx 0) := by
-      intro w x e he
-      have hgen : ∀ (i : Nat) (es : List Nat),
-          evalMonomialCAux (fun j => if j = idx then x else w j) i es =
-          evalMonomialCAux (fun j => if j = idx then (1, 0) else w j) i es *
-            (if i ≤ idx ∧ idx < i +
-              es.length then caComplexPow x (es.getD (idx - i) 0) else (1, 0)) := by
-        intro i es
-        induction es generalizing i with
-        | nil =>
-          simp only [evalMonomialCAux, List.length_nil, Nat.add_zero]
-          have hnot : ¬(i ≤ idx ∧ idx < i) := by omega
-          simp only [hnot, ↓reduceIte]; change (1 : CComplex) = 1 * 1; grind
-        | cons e0 rest ih =>
-          simp only [evalMonomialCAux, List.length_cons]
-          rw [ih (i + 1)]
-          by_cases hie : i = idx
-          · subst hie
-            have hc1 : i ≤ i ∧ i < i + (rest.length + 1) := ⟨Nat.le_refl _, by omega⟩
-            have hc2 : ¬(i + 1 ≤ i ∧ i < i + 1 + rest.length) := by omega
-            simp only [↓reduceIte, hc1, hc2, Nat.sub_self, List.getD_cons_zero]
-            have h1pow : caComplexPow (1, 0) e0 = (1, 0) := by
-              induction e0 with
-              | zero => rfl
-              | succ e' ihe => simp only [caComplexPow, ihe]; change (1 : CComplex) * 1 = 1; grind
-            rw [h1pow]; grind
-          · simp only [hie, ↓reduceIte]
-            by_cases hlt' : i + 1 ≤ idx ∧ idx < i + 1 + rest.length
-            · have hc1 : i ≤ idx ∧ idx < i + (rest.length + 1) := by omega
-              have hsub : idx - i = (idx - (i + 1)) + 1 := by omega
-              simp only [hlt', hc1, hsub, List.getD_cons_succ, and_self, ↓reduceIte]; grind
-            · have hc1 : ¬(i ≤ idx ∧ idx < i + (rest.length + 1)) := by omega
-              simp only [hlt', hc1, ↓reduceIte]; grind
-      have h0 := hgen 0 e
-      have hc0 : 0 ≤ idx ∧ idx < 0 + e.length := by omega
-      simp only [hc0, Nat.sub_zero] at h0; exact h0
+    have hM : ∀ t ∈ g.terms, t.exp.getD idx 0 < M :=
+      foldl_max_succ_lt (fun t => t.exp.getD idx 0) g.terms
     let Pd : FmpzMpoly := ⟨n, g.terms.filter (fun t => t.exp.getD idx 0 == d)⟩
     have hPd_can : mpolyIsCanonical Pd :=
-      ⟨fun t ht => by
-        have h1 := hcan.1 t (List.mem_filter.mp ht).1
-        exact ⟨h1.1, by simp [Pd, h1.2, hnv]⟩,
+      ⟨fun t ht => let h1 := hcan.1 t (List.mem_filter.mp ht).1; ⟨h1.1, h1.2.trans hnv⟩,
        mpolyTermsSorted_filter _ hcan.2⟩
     have hPd_zero : ∀ w : Nat → CComplex, evalMpolyC Pd w = (0, 0) := by
       intro w
@@ -1057,8 +1314,7 @@ theorem mpoly_vieta_lt_zero (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
         (g.terms.filter (fun t => t.exp.getD idx 0 == j)).foldl
           (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
             (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp))) (0, 0))
-      have hconst : ∀ x : CComplex, evalCPolyV lhsC x = evalCPolyV lhsC (0, 0) := by
-        intro x
+      have hconst : ∀ x : CComplex, evalCPolyV lhsC x = evalCPolyV lhsC (0, 0) := fun x => by
         have hL : ∀ y : CComplex,
           evalMpolyC g (fun l => if l = idx then y else w l) = evalCPolyV lhsC y :=
           fun y => evalMpolyC_group_key g.nvars g.terms (fun t => t.exp.getD idx 0)
@@ -1066,112 +1322,32 @@ theorem mpoly_vieta_lt_zero (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
             (fun t => CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
               (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp))
             M hM (fun t ht => by
-              rw [hsplitMon w y t.exp (by rw [(hcan.1 t ht).2, hnv])]
-              change CComplex.ofRat (t.coeff : Rat) * (_ * _) = CComplex.ofRat (t.coeff : Rat) * _ *
-                _; grind)
+              have hsp := evalMonomialCAux_split_idx w idx y t.exp 0
+              have hc0 : 0 ≤ idx ∧ idx < 0 + t.exp.length :=
+                ⟨Nat.zero_le _, by
+                  rw [Nat.zero_add, (hcan.1 t ht).2, hnv]; exact Nat.lt_trans hidx hk⟩
+              simp only [hc0, and_self, ↓reduceIte, Nat.sub_zero] at hsp
+              rw [hsp]; exact (CComplex.cMul_assoc _ _ _).symm)
         rw [← hL x, ← hL (0, 0), heval, heval]
         apply cSum_congr; intro j _
         rw [completeHomogEval_indep_lt (fun l => if l = idx then x else w l)
-              (fun l => if l = idx then (0, 0) else w l) n (n - k) j (by omega)
+              (fun l => if l = idx then (0, 0) else w l) n (n - k) j (Nat.sub_le n k)
               (fun l h1 _ => by
-                have hne : ¬(l = idx) := by omega
+                rw [Nat.sub_sub_self (Nat.le_of_lt hk)] at h1
+                have hne : ¬(l = idx) := Nat.ne_of_gt (Nat.lt_of_lt_of_le hidx h1)
                 simp only [hne, ↓reduceIte])]
-      let diffC : List CComplex := (List.range M).map (fun j =>
-        if j = 0 then (0, 0) else lhsC.getD j (0, 0))
-      have hdiff0 : ∀ x : CComplex, evalCPolyV diffC x = (0, 0) := by
-        intro x
-        have h0 : evalCPolyV lhsC (0, 0) = lhsC.getD 0 (0, 0) := by
-          cases hL : lhsC with
-          | nil => rfl
-          | cons c0 cs => simp only [evalCPolyV, List.getD_cons_zero]; change c0 + 0 * _ = c0; grind
-        have hMpos : 0 < M := Nat.lt_of_le_of_lt (Nat.zero_le _) (hM u hu)
-        let rhsC : List CComplex :=
-          (List.range M).map (fun j => if j = 0 then lhsC.getD 0 (0, 0) else (0, 0))
-        have hdiffEq : diffC =
-          (List.range M).map (fun j => lhsC.getD j (0, 0) - rhsC.getD j (0, 0)) := by
-          apply List.ext_getElem (by simp [diffC])
-          intro j hj1 hj2
-          have hjM : j < M := by simp [diffC] at hj1; exact hj1
-          simp only [diffC, rhsC, List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
-            List.getElem?_map, List.getElem?_range hjM, Option.map_some, Option.getD_some]
-          by_cases hj0 : j = 0
-          · subst hj0; simp only [↓reduceIte]; exact (cComplex_sub_self_zero _).symm
-          · simp only [hj0, ↓reduceIte]; change _ = _ - 0; grind
-        have hR : evalCPolyV rhsC x = lhsC.getD 0 (0, 0) := by
-          rw [evalCPolyV_eq_cSum, List.length_map, List.length_range]
-          rw [cSum_single _ (idx := 0) hMpos (fun j hj hne => by
-            have hj0 : ¬(j = 0) := hne
-            have hget : rhsC.getD j (0, 0) = (0, 0) := by
-              simp only [rhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-                List.getElem?_range hj, Option.map_some, Option.getD_some, hj0, ↓reduceIte]
-            rw [hget]; change (0 : CComplex) * _ = 0; grind)]
-          have hget0 : rhsC.getD 0 (0, 0) = lhsC.getD 0 (0, 0) := by
-            simp only [rhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-              List.getElem?_range hMpos, Option.map_some, Option.getD_some, ↓reduceIte]
-          rw [hget0]; change _ * 1 = _; grind
-        rw [hdiffEq, evalCPolyV_sub_range lhsC rhsC M x (by simp [lhsC]) (by simp [rhsC]),
-            hconst x, h0, hR]
-        exact cComplex_sub_self_zero _
       have hdM : d < M := hM u hu
-      have hd0 := evalCPolyV_eq_zero_of_forall diffC hdiff0 d (by simp [diffC, hdM])
-      have hdNe : ¬(d = 0) := by omega
-      have hgetD : diffC.getD d (0, 0) = lhsC.getD d (0, 0) := by
-        simp only [diffC, List.getD_eq_getElem?_getD, List.getElem?_map,
-          List.getElem?_range hdM, Option.map_some, Option.getD_some, hdNe, ↓reduceIte]
-      rw [hgetD] at hd0
-      have hmul : evalMpolyC Pd w = lhsC.getD d (0, 0) * caComplexPow (w idx) d := by
-        have hgetL : lhsC.getD d (0, 0) = (g.terms.filter (fun t => t.exp.getD idx 0 == d)).foldl
-            (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
-              (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp))) (0, 0) := by
-          simp only [lhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-            List.getElem?_range hdM, Option.map_some, Option.getD_some]
-        rw [hgetL]
-        have hfold_mul : ∀ (ts : List MpolyTerm),
-            (∀ t ∈ ts, t.exp.getD idx 0 = d ∧ t.exp.length = n) →
-            evalMpolyC ⟨n, ts⟩ w =
-            ts.foldl (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
-              (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp))) (0, 0) *
-              caComplexPow (w idx) d := by
-          intro ts; induction ts with
-          | nil => intro _; change (0 : CComplex) = 0 * _; grind
-          | cons a as iha =>
-            intro ha
-            rw [evalMpolyC_cons, iha (fun t ht => ha t (List.mem_cons_of_mem _ ht))]
-            obtain ⟨had, hal⟩ := ha a List.mem_cons_self
-            have hwa : (fun l => if l = idx then w idx else w l) = w := by
-              funext l; by_cases h : l = idx <;> simp [h]
-            have hsp := hsplitMon w (w idx) a.exp hal
-            rw [hwa, had] at hsp
-            have hsh : ∀ (xs : List MpolyTerm) (init : CComplex),
-                xs.foldl
-                  (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
-                  (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp))) init =
-                init +
-                  xs.foldl
-                    (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
-                  (evalMonomialCAux (fun l => if l = idx then (1, 0) else w l) 0 t.exp))) (0, 0) :=
-                    by
-              intro xs; induction xs with
-              | nil => intro init; change init = init + 0; grind
-              | cons b bs ihb =>
-                intro init; simp only [List.foldl_cons]
-                rw [ihb, ihb (CComplex.cAdd (0, 0) _)]
-                change (init + _) + _ = init + ((0 + _) + _); grind
-            simp only [List.foldl_cons]
-            rw [hsp, hsh as (CComplex.cAdd (0, 0) _)]
-            have hring : ∀ (c1 c2 c3 c4 : CComplex),
-                CComplex.cAdd (CComplex.cMul c1 (c2 * c3)) (c4 * c3) =
-                (CComplex.cAdd (0, 0) (CComplex.cMul c1 c2) + c4) * c3 := fun c1 c2 c3 c4 => by
-              change c1 * (c2 * c3) + c4 * c3 = ((0 + c1 * c2) + c4) * c3; grind
-            exact hring _ _ _ _
-        exact hfold_mul _ (fun t ht =>
-          ⟨beq_iff_eq.mp (List.mem_filter.mp ht).2, by
-              rw [(hcan.1 t (List.mem_filter.mp ht).1).2, hnv]⟩)
-      rw [hmul, hd0]; change (0 : CComplex) * _ = 0; grind
+      have hd0 := evalCPolyV_const_zero_tail lhsC M (length_map_range _ M) hconst d hdM
+        (Nat.ne_of_gt hpos)
+      rw [getD_map_range _ M d (0, 0) hdM] at hd0
+      rw [evalMpolyC_foldl_mul_right n idx d (Nat.lt_trans hidx hk) w _ (fun t ht =>
+        ⟨beq_iff_eq.mp (List.mem_filter.mp ht).2,
+          (hcan.1 t (List.mem_filter.mp ht).1).2.trans hnv⟩), hd0]
+      exact cc_zero_mul _
     have hnil := mpoly_eval_zero_imp_nil n Pd rfl hPd_can hPd_zero
     have hmem : u ∈ Pd.terms := List.mem_filter.mpr ⟨hu, beq_self_eq_true _⟩
     rw [hnil] at hmem; cases hmem
-  · omega
+  · exact Nat.eq_zero_of_le_zero (Nat.le_of_not_lt hpos)
 
 /-- **Vieta Generator Monicity Theorem**: any canonical `g : FmpzMpoly` with `g.nvars = n`
 whose complex evaluation equals `∑_{j=0}^{k+1} q_{n-k-1+j} h_j(v_k, ..., v_{n-1})` (with `q n = 1`)
@@ -1184,242 +1360,44 @@ theorem mpoly_vieta_lead_one (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
   have hdegLe := mpoly_vieta_deg_le g q n k hnv hcan heval
   have hltZero := mpoly_vieta_lt_zero g q n k hk hnv hcan heval
   let unitK : MpolyExp := (List.range n).map (fun i => if i = k then k + 1 else 0)
-  have hunitK_len : unitK.length = n := by simp [unitK]
-  have hunitK_get : ∀ i, i < n → unitK.getD i 0 = if i = k then k + 1 else 0 := fun i hi => by
-    simp [unitK, List.getD_eq_getElem?_getD, List.getElem?_range hi]
-  have hexp_ge_sum : ∀ (e : List Nat) (idx : Nat),
-    idx < e.length → e.getD idx 0 ≤ e.foldl (· + ·) 0 := by
-    have hfold : ∀ (e : List Nat) (acc : Nat), e.foldl (· + ·) acc = acc + e.foldl (· + ·) 0 := by
-      intro e; induction e with
-      | nil => intro acc; simp
-      | cons a as iha =>
-        intro acc; simp only [List.foldl_cons, Nat.zero_add]; rw [iha (acc + a), iha a]; omega
-    intro e; induction e with
-    | nil => intro idx hi; simp at hi
-    | cons a as iha =>
-      intro idx hi
-      simp only [List.foldl_cons, Nat.zero_add, hfold as a]
-      cases idx with
-      | zero => simp only [List.getD_cons_zero]; omega
-      | succ idx' =>
-        simp only [List.getD_cons_succ]
-        have := iha idx' (by simp at hi; omega); omega
-  have hexp_eq_unitK : ∀ (e : List Nat), e.length = n → e.foldl (· + ·) 0 ≤ k + 1 →
-      e.getD k 0 = k + 1 → e = unitK := by
-    intro e he hsum hek
-    have hfold : ∀ (xs : List Nat) (acc : Nat), xs.foldl (· + ·) acc = acc + xs.foldl (· + ·) 0 :=
-      by
-      intro xs; induction xs with
-      | nil => intro acc; simp
-      | cons a as iha =>
-        intro acc; simp only [List.foldl_cons, Nat.zero_add]; rw [iha (acc + a), iha a]; omega
-    have hpair : ∀ (xs : List Nat) (i j : Nat), i < xs.length → j < xs.length → i ≠ j →
-        xs.getD i 0 + xs.getD j 0 ≤ xs.foldl (· + ·) 0 := by
-      intro xs; induction xs with
-      | nil => intro i _ hi; simp at hi
-      | cons a as iha =>
-        intro i j hi hj hne
-        simp only [List.foldl_cons, Nat.zero_add, hfold as a]
-        cases i with
-        | zero =>
-          cases j with
-          | zero => exact absurd rfl hne
-          | succ j' =>
-            simp only [List.getD_cons_zero, List.getD_cons_succ]
-            have := hexp_ge_sum as j' (by simp at hj; omega); omega
-        | succ i' =>
-          cases j with
-          | zero =>
-            simp only [List.getD_cons_zero, List.getD_cons_succ]
-            have := hexp_ge_sum as i' (by simp at hi; omega); omega
-          | succ j' =>
-            simp only [List.getD_cons_succ]
-            have := iha i' j' (by simp at hi; omega) (by simp at hj; omega) (by omega); omega
-    apply List.ext_getElem (by omega)
-    intro i hi1 hi2
-    have hgi : e[i]'hi1 = e.getD i 0 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1]
-    have hgu : unitK[i]'hi2 = unitK.getD i 0 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2]
-    rw [hgi, hgu, hunitK_get i (by omega)]
-    by_cases hik : i = k
-    · subst hik; simp only [↓reduceIte]; exact hek
-    · simp only [hik, ↓reduceIte]
-      have hp := hpair e i k (by omega) (by omega) hik
-      omega
-  have heval_v0 : ∀ (x : CComplex),
-      evalMpolyC g (fun i => if i = k then x else (0, 0)) =
-      evalCPolyV ((List.range (k + 2)).map (fun j => q (n - (k + 1) + j))) x := by
-    intro x
-    rw [heval, evalCPolyV_eq_cSum, List.length_map, List.length_range]
-    apply cSum_congr; intro j hj
-    rw [completeHomogEval_single x n k hk (n - k) j (Nat.le_refl _)]
-    simp only [↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_map,
-      List.getElem?_range hj, Option.map_some, Option.getD_some]
-  have hmon_v0 : ∀ (x : CComplex) (e : List Nat), e.length = n →
-      evalMonomialCAux (fun i => if i = k then x else (0, 0)) 0 e =
-        (if ∀ j, j < n → j ≠ k → e.getD j 0 = 0 then (1, 0) else (0, 0)) *
-          caComplexPow x (e.getD k 0) := by
-    intro x e he
-    have hgen : ∀ (i : Nat) (es : List Nat),
-        evalMonomialCAux (fun l => if l = k then x else (0, 0)) i es =
-        (if ∀ j, j < es.length → i + j ≠ k → es.getD j 0 = 0 then (1, 0) else (0, 0)) *
-          (if i ≤ k ∧ k < i + es.length then caComplexPow x (es.getD (k - i) 0) else (1, 0)) := by
-      intro i es
-      induction es generalizing i with
-      | nil =>
-        simp only [evalMonomialCAux, List.length_nil, Nat.add_zero]
-        have h2 : ¬(i ≤ k ∧ k < i) := by omega
-        simp only [h2, ↓reduceIte]
-        have h1 : ∀ j, j < 0 → i + j ≠ k → [].getD j 0 = 0 := fun _ h =>
-          absurd h (Nat.not_lt_zero _)
-        split
-        · change (1 : CComplex) = 1 * 1; grind
-        · exact absurd h1 ‹_›
-      | cons e0 rest ih =>
-        simp only [evalMonomialCAux, List.length_cons]
-        rw [ih (i + 1)]
-        by_cases hik : i = k
-        · subst hik
-          have hc1 : i ≤ i ∧ i < i + (rest.length + 1) := ⟨Nat.le_refl _, by omega⟩
-          have hc2 : ¬(i + 1 ≤ i ∧ i < i + 1 + rest.length) := by omega
-          simp only [↓reduceIte, hc1, hc2, Nat.sub_self, List.getD_cons_zero]
-          have hiff : (∀ j, j < rest.length + 1 → i + j ≠ i → (e0 :: rest).getD j 0 = 0) ↔
-              (∀ j, j < rest.length → i + 1 + j ≠ i → rest.getD j 0 = 0) := by
-            constructor
-            · intro h j hj hne; exact h (j + 1) (by omega) (by omega)
-            · intro h j hj hne
-              cases j with
-              | zero => exact absurd rfl hne
-              | succ j' => exact h j' (by omega) (by omega)
-          split
-          · split
-            · change caComplexPow x e0 * (1 * 1) = 1 * caComplexPow x e0; grind
-            · exact absurd (hiff.mpr ‹_›) ‹_›
-          · split
-            · exact absurd (hiff.mp ‹_›) ‹_›
-            · change caComplexPow x e0 * (0 * 1) = 0 * caComplexPow x e0; grind
-        · simp only [hik, ↓reduceIte]
-          cases e0 with
-          | zero =>
-            simp only [caComplexPow]
-            have hiff : (∀ j, j < rest.length + 1 → i + j ≠ k → (0 :: rest).getD j 0 = 0) ↔
-                (∀ j, j < rest.length → i + 1 + j ≠ k → rest.getD j 0 = 0) := by
-              constructor
-              · intro h j hj hne; exact h (j + 1) (by omega) (by omega)
-              · intro h j hj hne
-                cases j with
-                | zero => rfl
-                | succ j' => exact h j' (by omega) (by omega)
-            by_cases hlt' : i + 1 ≤ k ∧ k < i + 1 + rest.length
-            · have hc1 : i ≤ k ∧ k < i + (rest.length + 1) := by omega
-              have hsub : k - i = (k - (i + 1)) + 1 := by omega
-              simp only [hlt', hc1, hsub, List.getD_cons_succ, and_self, ↓reduceIte]
-              split
-              · split
-                · change (1 : CComplex) * (1 * _) = 1 * _; grind
-                · exact absurd (hiff.mpr ‹_›) ‹_›
-              · split
-                · exact absurd (hiff.mp ‹_›) ‹_›
-                · change (1 : CComplex) * (0 * _) = 0 * _; grind
-            · have hc1 : ¬(i ≤ k ∧ k < i + (rest.length + 1)) := by omega
-              simp only [hlt', hc1, ↓reduceIte]
-              split
-              · split
-                · change (1 : CComplex) * (1 * 1) = 1 * 1; grind
-                · exact absurd (hiff.mpr ‹_›) ‹_›
-              · split
-                · exact absurd (hiff.mp ‹_›) ‹_›
-                · change (1 : CComplex) * (0 * 1) = 0 * 1; grind
-          | succ e0' =>
-            have h0pow : caComplexPow (0, 0) (e0' + 1) = (0, 0) := by
-              simp only [caComplexPow]; change CComplex.cMul _ (0, 0) = (0, 0)
-              have hmul0 : ∀ z : CComplex, CComplex.cMul z (0, 0) = (0, 0) := fun z => by
-                change z * 0 = 0; grind
-              exact hmul0 _
-            have hnot :
-              ¬(∀ j, j < rest.length + 1 → i + j ≠ k → ((e0' + 1) :: rest).getD j 0 = 0) := by
-              intro h; have := h 0 (Nat.succ_pos _) (by omega); simp at this
-            rw [h0pow]
-            have h0L : CComplex.cMul (0, 0)
-              ((if ∀ j, j < rest.length → i + 1 + j ≠ k → rest.getD j 0 = 0
-                then (1, 0) else (0, 0)) *
-                if i + 1 ≤ k ∧ k < i + 1 +
-                  rest.length then caComplexPow x (rest.getD (k - (i + 1)) 0) else (1, 0)) =
-                (0, 0) := by change (0 : CComplex) * _ = 0; grind
-            rw [h0L]; split
-            · rename_i hgood; exact absurd hgood hnot
-            · change (0 : CComplex) = 0 * _; grind
-    have h0 := hgen 0 e
-    rw [he, Nat.zero_add, Nat.sub_zero] at h0
-    have hc0 : 0 ≤ k ∧ k < n := ⟨Nat.zero_le _, hk⟩
-    have hif1 : (if 0 ≤ k ∧ k < n then caComplexPow x (e.getD k 0) else (1, 0)) =
-        caComplexPow x (e.getD k 0) := by
-      split
-      · rfl
-      · exact absurd hc0 ‹_›
-    rw [hif1] at h0; rw [h0]
-    split
-    · rename_i h1; split
-      · rfl
-      · rename_i h2; exfalso; apply h2; intro j hj hne; exact h1 j hj (by omega)
-    · rename_i h1; split
-      · rename_i h2; exfalso; apply h1; intro j hj hne; exact h2 j hj (by omega)
-      · rfl
-  have hekLt : ∀ t ∈ g.terms, t.exp.getD k 0 < k + 2 := fun t ht => by
-    have h1 := hexp_ge_sum t.exp k (by rw [(hcan.1 t ht).2, hnv]; exact hk)
-    have h2 := hdegLe t ht; omega
+  have hekLt : ∀ t ∈ g.terms, t.exp.getD k 0 < k + 2 := fun t ht =>
+    Nat.lt_succ_of_le (Nat.le_trans
+      (list_getD_le_foldl_add t.exp k (((hcan.1 t ht).2.trans hnv).symm ▸ hk))
+      (hdegLe t ht))
   let lhsC : List CComplex := (List.range (k + 2)).map (fun d =>
     (g.terms.filter (fun t => t.exp.getD k 0 == d)).foldl
       (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
         (if ∀ j, j < n → j ≠ k → t.exp.getD j 0 = 0 then (1, 0) else (0, 0)))) (0, 0))
   let rhsC : List CComplex := (List.range (k + 2)).map (fun j => q (n - (k + 1) + j))
-  let diffC : List CComplex :=
-    (List.range (k + 2)).map (fun j => lhsC.getD j (0, 0) - rhsC.getD j (0, 0))
-  have hdiff0 : ∀ x : CComplex, evalCPolyV diffC x = (0, 0) := by
-    intro x
+  have heq : ∀ x : CComplex, evalCPolyV lhsC x = evalCPolyV rhsC x := fun x => by
     have hL := evalMpolyC_group_key g.nvars g.terms (fun t => t.exp.getD k 0)
       (fun i => if i = k then x else (0, 0)) x
       (fun t => CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
         (if ∀ j, j < n → j ≠ k → t.exp.getD j 0 = 0 then (1, 0) else (0, 0)))
       (k + 2) hekLt (fun t ht => by
-        rw [hmon_v0 x t.exp (by rw [(hcan.1 t ht).2, hnv])]
-        change CComplex.ofRat (t.coeff : Rat) * (_ * _) = CComplex.ofRat (t.coeff : Rat) * _ *
-          _; grind)
-    rw [evalCPolyV_sub_range lhsC rhsC (k + 2) x (by simp [lhsC]) (by simp [rhsC]),
-        ← hL, heval_v0 x]
-    exact cComplex_sub_self_zero _
-  have htop0 := evalCPolyV_eq_zero_of_forall diffC hdiff0 (k + 1) (by simp [diffC])
-  have hgetD : diffC.getD (k + 1) (0, 0) = lhsC.getD (k + 1) (0, 0) - rhsC.getD (k + 1) (0, 0) := by
-    simp only [diffC, List.getD_eq_getElem?_getD, List.getElem?_map,
-      List.getElem?_range (Nat.lt_succ_self (k + 1)), Option.map_some, Option.getD_some]
-  have hgetR : rhsC.getD (k + 1) (0, 0) = (1, 0) := by
-    simp only [rhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-      List.getElem?_range (Nat.lt_succ_self (k + 1)), Option.map_some, Option.getD_some]
-    rw [show n - (k + 1) + (k + 1) = n by omega, hqn]
-  have hgetL : lhsC.getD (k + 1) (0, 0) = (1, 0) := by
-    rw [hgetD, hgetR] at htop0
-    exact cComplex_eq_of_sub_zero htop0
+        have h0 := evalMonomialCAux_single_zero k x t.exp 0
+        have hc0 : 0 ≤ k ∧ k < n := ⟨Nat.zero_le _, hk⟩
+        simp only [(hcan.1 t ht).2.trans hnv, Nat.zero_add, Nat.sub_zero, hc0, and_self,
+          ↓reduceIte] at h0
+        rw [h0]; exact (CComplex.cMul_assoc _ _ _).symm)
+    rw [← hL, heval, evalCPolyV_eq_cSum, length_map_range]
+    apply cSum_congr; intro j hj
+    rw [completeHomogEval_single x n k hk (n - k) j (Nat.le_refl _), ite_true_of rfl,
+      getD_map_range _ (k + 2) j (0, 0) hj]
+  have hgetL := evalCPolyV_coeff_eq_of_eval_eq lhsC rhsC (k + 2)
+    (length_map_range _ (k + 2)) (length_map_range _ (k + 2)) heq (k + 1) (Nat.lt_succ_self _)
+  rw [getD_map_range _ (k + 2) (k + 1) (0, 0) (Nat.lt_succ_self _),
+    getD_map_range _ (k + 2) (k + 1) (0, 0) (Nat.lt_succ_self _),
+    Nat.sub_add_cancel hk, hqn] at hgetL
   have hfil_mem : ∀ u ∈ g.terms.filter (fun t => t.exp.getD k 0 == k + 1), u.exp = unitK :=
-    fun u hu => by
-    have hup := (List.mem_filter.mp hu).1
-    exact hexp_eq_unitK u.exp (by rw [(hcan.1 u hup).2, hnv]) (hdegLe u hup)
+    fun u hu =>
+    let hup := (List.mem_filter.mp hu).1
+    exp_eq_unitK_aux n k hk u.exp ((hcan.1 u hup).2.trans hnv) (hdegLe u hup)
       (beq_iff_eq.mp (List.mem_filter.mp hu).2)
-  have hLval : lhsC.getD (k + 1) (0, 0) =
-      (g.terms.filter (fun t => t.exp.getD k 0 == k + 1)).foldl
-        (fun acc t => CComplex.cAdd acc (CComplex.cMul (CComplex.ofRat (t.coeff : Rat))
-          (if ∀ j, j < n → j ≠ k → t.exp.getD j 0 = 0 then (1, 0) else (0, 0)))) (0, 0) := by
-    simp only [lhsC, List.getD_eq_getElem?_getD, List.getElem?_map,
-      List.getElem?_range (Nat.lt_succ_self (k + 1)), Option.map_some, Option.getD_some]
-  have hfil_nonnil : g.terms.filter (fun t => t.exp.getD k 0 == k + 1) ≠ [] := by
-    intro hnil
-    rw [hLval, hnil] at hgetL
-    have h1 : CReal.ofRat 0 = CReal.ofRat 1 := by
-      rw [CReal.ofRat_zero, CReal.ofRat_one]; exact congrArg Prod.fst hgetL
-    have h2 : (0 : Rat) = 1 := CReal.ofRat_inj.mp h1
-    exact absurd h2 (by decide)
   cases hfil : g.terms.filter (fun t => t.exp.getD k 0 == k + 1) with
-  | nil => exact absurd hfil hfil_nonnil
+  | nil =>
+    rw [hfil, List.foldl_nil] at hgetL
+    exact absurd (int_eq_of_cComplex_ofRat (a := 0) (b := 1) hgetL) (by decide)
   | cons tTop restTop =>
     have hrestNil : restTop = [] := by
       cases restTop with
@@ -1427,93 +1405,44 @@ theorem mpoly_vieta_lead_one (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
       | cons t2 _ =>
         have hs := mpolyTermsSorted_filter (fun t => t.exp.getD k 0 == k + 1) hcan.2
         rw [hfil] at hs
-        have h1 := hfil_mem tTop (by rw [hfil]; exact List.mem_cons_self)
-        have h2 := hfil_mem t2 (by rw [hfil]; exact List.mem_cons_of_mem _ List.mem_cons_self)
-        simp only [mpolyTermsSorted, h1, h2] at hs
-        exact absurd hs.1 (mpolyExpCmp_irrefl unitK)
+        have h1 := hfil_mem tTop (hfil ▸ List.mem_cons_self)
+        have h2 := hfil_mem t2 (hfil ▸ List.mem_cons_of_mem _ List.mem_cons_self)
+        have hcmp := hs.1; rw [h1, h2] at hcmp
+        exact absurd hcmp (mpolyExpCmp_irrefl unitK)
     subst hrestNil
-    have htTop_exp : tTop.exp = unitK := hfil_mem tTop (by rw [hfil]; exact List.mem_cons_self)
+    have htTop_exp : tTop.exp = unitK := hfil_mem tTop (hfil ▸ List.mem_cons_self)
     have htTop_coeff : tTop.coeff = 1 := by
-      rw [hLval, hfil] at hgetL
-      simp only [List.foldl_cons, List.foldl_nil] at hgetL
+      rw [hfil, List.foldl_cons, List.foldl_nil] at hgetL
       have hall0 : ∀ j, j < n → j ≠ k → tTop.exp.getD j 0 = 0 := fun j hj hne => by
-        rw [htTop_exp, hunitK_get j hj]; simp only [hne, ↓reduceIte]
-      split at hgetL
-      · have hL1 : CComplex.ofRat (tTop.coeff : Rat) = (1, 0) := by
-          have hz : ∀ x : CComplex, CComplex.cAdd (0, 0) (CComplex.cMul x (1, 0)) = x := fun x => by
-            change (0 : CComplex) + x * 1 = x; grind
-          rwa [hz] at hgetL
-        have h1 : CReal.ofRat (tTop.coeff : Rat) = CReal.ofRat 1 := by
-          rw [CReal.ofRat_one]; exact congrArg Prod.fst hL1
-        have h2 : (tTop.coeff : Rat) = 1 := CReal.ofRat_inj.mp h1
-        have := congrArg Rat.num h2; simpa using this
-      · exact absurd hall0 ‹_›
-    have htTop_mem : tTop ∈ g.terms :=
-      (List.mem_filter.mp (by rw [hfil]; exact List.mem_cons_self)).1
+        rw [htTop_exp, getD_map_range _ n j 0 hj]; simp only [hne, ↓reduceIte]
+      rw [ite_true_of hall0, cc_cAdd_zero_mul_one] at hgetL
+      exact int_eq_of_cComplex_ofRat (b := 1) hgetL
+    have htTop_mem : tTop ∈ g.terms := (List.mem_filter.mp (hfil ▸ List.mem_cons_self)).1
     intro t hd
     cases hts : g.terms with
     | nil => rw [hts] at htTop_mem; cases htTop_mem
     | cons t0 rest =>
-      rw [hts] at hd; simp only [List.head?_cons, Option.some.injEq] at hd; subst hd
+      rw [hts, List.head?_cons] at hd; cases hd
       rw [hts] at htTop_mem
       rcases List.mem_cons.mp htTop_mem with rfl | hmem
       · exact htTop_coeff
       · exfalso
-        have hgt := mpolyTermsSorted_head_gtC (by rw [← hts]; exact hcan.2) tTop hmem
+        have hgt := mpolyTermsSorted_head_gtC (hts ▸ hcan.2) tTop hmem
         rw [htTop_exp] at hgt
-        have hcmp : ∀ (a b : List Nat) (i : Nat), a.length = b.length →
-            (∀ j, j < a.length → i + j < k → a.getD j 0 = 0 ∧ b.getD j 0 = 0) →
-            (i ≤ k → k < i + a.length → a.getD (k - i) 0 ≤ b.getD (k - i) 0 ∧
-              (a.getD (k - i) 0 = b.getD (k - i) 0 → a = b)) →
-            (k < i → False) → mpolyExpCmp a b ≠ .gt := by
-          intro a; induction a with
-          | nil => intro b _ hlen _ _ _; cases b with | nil => simp [mpolyExpCmp] | cons _ _ =>
-                                           simp at hlen
-          | cons a0 as iha =>
-            intro b i hlen hlt hge hkn
-            cases b with
-            | nil => simp at hlen
-            | cons b0 bs =>
-              by_cases hik : i < k
-              · obtain ⟨ha0, hb0⟩ := hlt 0 (Nat.succ_pos _) (by omega)
-                simp only [List.getD_cons_zero] at ha0 hb0
-                simp only [mpolyExpCmp, ha0, hb0, Nat.lt_irrefl, ↓reduceIte]
-                exact iha bs (i + 1) (by simp at hlen; omega)
-                  (fun j hj hlt' => hlt (j + 1) (by simp at hj ⊢; omega) (by omega))
-                  (fun h1 h2 => by
-                    have hsub : k - i = (k - (i + 1)) + 1 := by omega
-                    obtain ⟨hle, heq⟩ := hge (by omega) (by simp at h2 ⊢; omega)
-                    rw [hsub] at hle heq
-                    simp only [List.getD_cons_succ] at hle heq
-                    exact ⟨hle, fun h => by have := heq h; cases this; rfl⟩)
-                  (by omega)
-              · have hieq : i = k := by
-                  by_cases hki : k < i
-                  · exact absurd hki hkn
-                  · omega
-                subst hieq
-                obtain ⟨hle, heq⟩ := hge (Nat.le_refl _) (by simp)
-                simp only [Nat.sub_self, List.getD_cons_zero] at hle heq
-                simp only [mpolyExpCmp]
-                by_cases hlt' : a0 < b0
-                · simp [hlt']
-                · have hab : a0 = b0 := by omega
-                  have hfull := heq hab
-                  cases hfull
-                  simp only [Nat.lt_irrefl, ↓reduceIte]
-                  exact mpolyExpCmp_irrefl as
-        have ht0_mem : t0 ∈ g.terms := by rw [hts]; exact List.mem_cons_self
-        exact hcmp t0.exp unitK 0 (by rw [(hcan.1 t0 ht0_mem).2, hnv, hunitK_len])
-          (fun j hj hjk => ⟨hltZero t0 ht0_mem j (by omega), by
-            rw [hunitK_get j (by rw [(hcan.1 t0 ht0_mem).2, hnv] at hj; omega)]
-            have hne : ¬(j = k) := by omega
-            simp only [hne, ↓reduceIte]⟩)
+        have ht0_mem : t ∈ g.terms := hts ▸ List.mem_cons_self
+        have ht0_len : t.exp.length = n := (hcan.1 t ht0_mem).2.trans hnv
+        exact mpolyExpCmp_not_gt_of_le_at k t.exp unitK 0
+          (ht0_len.trans (length_map_range _ n).symm)
+          (fun j hj hjk => by
+            rw [Nat.zero_add] at hjk
+            have hne : j ≠ k := Nat.ne_of_lt hjk
+            exact ⟨hltZero t ht0_mem j hjk, by
+              rw [getD_map_range _ n j 0 (ht0_len ▸ hj)]; simp only [hne, ↓reduceIte]⟩)
           (fun _ _ => by
-            rw [Nat.sub_zero, hunitK_get k hk]
-            simp only [↓reduceIte]
-            refine ⟨by have := hekLt t0 ht0_mem; omega, fun heq =>
-              hexp_eq_unitK t0.exp (by rw [(hcan.1 t0 ht0_mem).2, hnv]) (hdegLe t0 ht0_mem) heq⟩)
-          (by omega) hgt
+            rw [Nat.sub_zero, getD_map_range _ n k 0 hk, ite_true_of rfl]
+            exact ⟨Nat.le_of_lt_succ (hekLt t ht0_mem),
+              fun heq => exp_eq_unitK_aux n k hk t.exp ht0_len (hdegLe t ht0_mem) heq⟩)
+          (Nat.not_lt_zero k) hgt
 
 
 end

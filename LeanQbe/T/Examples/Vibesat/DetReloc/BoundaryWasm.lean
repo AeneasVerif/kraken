@@ -67,7 +67,71 @@ open LeanQbe.T.Examples.Vibesat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Proofs.Search
 open LeanQbe.T.Examples.Vibesat.Proofs.Full
 
-/-! ## 0. Partition, Early Exit (`fuel = 0` / `wlen < 3456`) & `runEnv` Helpers -/
+/-! ## 0. Nat/BitVec Helpers, Partition, Early Exit & `runEnv` Helpers -/
+
+private theorem bv64_eq_base_add_sub {b p : BitVec 64} (hlo : b.toNat ≤ p.toNat) :
+    p = b + BitVec.ofNat 64 (p.toNat - b.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) p.isLt),
+    Nat.add_sub_of_le hlo, Nat.mod_eq_of_lt p.isLt]
+
+private theorem bv64_toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 64) :
+    (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem bv64_toNat_add_ofNat {b : BitVec 64} {n : Nat} (h : b.toNat + n < 2 ^ 64) :
+    (b + BitVec.ofNat 64 n).toNat = b.toNat + n := by
+  rw [BitVec.toNat_add, bv64_toNat_ofNat_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h),
+    Nat.mod_eq_of_lt h]
+
+private theorem sub_add_le_of_le_add {b p n s : Nat}
+    (hlo : b ≤ p) (hhi : p + n ≤ b + s) : p - b + n ≤ s :=
+  Nat.le_of_add_le_add_left (a := b) (by rw [← Nat.add_assoc, Nat.add_sub_of_le hlo]; exact hhi)
+
+private theorem base_add_ofNat_delta (ρ₁ ρ₂ : Placement) (r off : Nat) :
+    (ρ₁.base r + BitVec.ofNat 64 off) + ρ₁.delta ρ₂ r = ρ₂.base r + BitVec.ofNat 64 off := by
+  rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
+    Placement.base_add_delta]
+
+private theorem fits_region_lt {c : RelocCfg} {ρ : Placement} (hV : ValidPlacement c ρ)
+    (r : Nat) (hr : r < c.numRegions) : (ρ.base r).toNat + ρ.size r < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hV.fits r hr)
+
+private theorem reloc_range_in_region {ρ₁ ρ₂ : Placement} {r n : Nat} {p : BitVec 64}
+    (hfit₂ : (ρ₂.base r).toNat + ρ₂.size r < 2 ^ 64) (hsz : ρ₁.size r = ρ₂.size r)
+    (hlo : (ρ₁.base r).toNat ≤ p.toNat) (hhi : p.toNat + n ≤ (ρ₁.base r).toNat + ρ₁.size r) :
+    (ρ₂.base r).toNat ≤ (p + ρ₁.delta ρ₂ r).toNat ∧
+    (p + ρ₁.delta ρ₂ r).toNat + n ≤ (ρ₂.base r).toNat + ρ₂.size r := by
+  let off := p.toNat - (ρ₁.base r).toNat
+  have hoff : off + n ≤ ρ₂.size r := hsz ▸ sub_add_le_of_le_add hlo hhi
+  have hsh : p + ρ₁.delta ρ₂ r = ρ₂.base r + BitVec.ofNat 64 off := by
+    rw [bv64_eq_base_add_sub hlo, base_add_ofNat_delta]
+  have hnat : (p + ρ₁.delta ρ₂ r).toNat = (ρ₂.base r).toNat + off := by
+    rw [hsh]
+    exact bv64_toNat_add_ofNat (Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.le_trans (Nat.le_add_right _ _) hoff) _) hfit₂)
+  rw [hnat]
+  exact ⟨Nat.le_add_right _ _, by rw [Nat.add_assoc]; exact Nat.add_le_add_left hoff _⟩
+
+private theorem vibesatWasmBytes_le_vmBase {wlen : Nat} (h : 1048576 ≤ wlen) :
+    vibesatWasmBytes wlen ≤ vibesatVmBaseOff wlen := by
+  have hvm := (vibesatVmBaseOff_bounds h).2.1
+  have h63 : 63 ≤ wlen / 4 := Nat.le_trans (by decide) (Nat.div_le_div_right h)
+  have hq : wlen / 4 ≤ wlen - 63 := Nat.le_sub_of_add_le <|
+    Nat.le_trans (Nat.add_le_add_left h63 _) <|
+    Nat.le_trans (Nat.le_of_eq (Nat.two_mul _).symm) <|
+    Nat.le_trans (Nat.mul_le_mul_right _ (by decide : 2 ≤ 4)) (Nat.mul_div_le wlen 4)
+  have h524 : 524288 ≤ wlen - 63 :=
+    Nat.le_sub_of_add_le (Nat.le_trans (by decide : 524288 + 63 ≤ 1048576) h)
+  have hle : max 524288 (((wlen / 4) / 65536) * 65536) ≤ wlen - 63 :=
+    Nat.max_le.mpr ⟨h524, Nat.le_trans (Nat.div_mul_le_self _ _) hq⟩
+  exact Nat.le_trans (Nat.min_le_right _ _) (Nat.le_trans hle hvm)
+
+private theorem vibesatWasmMemOff_add_bytes_le_vmBase {wlen : Nat} (h : 1048576 ≤ wlen) :
+    vibesatWasmMemOff wlen + vibesatWasmBytes wlen ≤ vibesatVmBaseOff wlen :=
+  Nat.le_trans (Nat.add_le_add_right (Nat.div_mul_le_self _ 16) _)
+    (Nat.le_of_eq (Nat.sub_add_cancel (vibesatWasmBytes_le_vmBase h)))
 
 private theorem mem_filter_iff_vb {m : Mem 64} {pred : BitVec 64 → Bool} {a : BitVec 64} :
     a ∈ (m.filter fun k _ => pred k) ↔ a ∈ m ∧ pred a = true := by
@@ -134,21 +198,17 @@ private theorem sep_filter_inDom012B {ρ : Placement} (hV : ValidPlacement vibes
       (by rw [inter_eq, mem_inter_iff]; exact ⟨ha.1, (mem_filter_iff_vb.mp ha.2).1⟩)
   exact sep_iff.mpr ⟨mp, mr.filter fun p _ => inDom012B ρ p, hm_eq.symm, hdj', hmp, ⟨mr, hmr, rfl⟩⟩
 
-private theorem dom_bytes_0 {ρ : Placement} (hV : ValidPlacement vibesatRelocCfg ρ)
+private theorem dom_bytes_0 {ρ : Placement}
     {p : BitVec 64} {bs : List UInt8}
     (hlo : (ρ.base 0).toNat ≤ p.toNat) (hhi : p.toNat + bs.length ≤ (ρ.base 0).toNat + ρ.size 0)
     {mp : Mem 64} (hmp : bytes p bs mp) : ∀ a ∈ mp, inDom kissatRelocCfg ρ a := by
   intro a ha; subst hmp; rw [mem_At_iff] at ha; rcases ha with ⟨i, hi, rfl⟩
-  have hfit := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hV.fits 0 (by decide))
-  have hplt := p.isLt; have hblt := (ρ.base 0).isLt
-  refine ⟨0, by decide, p.toNat - (ρ.base 0).toNat + i, by omega, ?_⟩
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
+  refine ⟨0, by decide, p.toNat - (ρ.base 0).toNat + i,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi _) (sub_add_le_of_le_add hlo hhi), ?_⟩
+  exact (congrArg (· + BitVec.ofNat 64 i) (bv64_eq_base_add_sub hlo)).trans
+    (LeanQbe.T.DetGrind.bv64_add_ofNat_assoc _ _ _)
 
-private theorem dom_bytes_region012 {ρ : Placement} (hV : ValidPlacement vibesatRelocCfg ρ)
+private theorem dom_bytes_region012 {ρ : Placement}
     {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {avail : Nat}
     (hlo : (ρ.base 0).toNat ≤ cnf_ptr.toNat)
     (hhi : cnf_ptr.toNat + cnfBytes.length ≤ (ρ.base 0).toNat + ρ.size 0)
@@ -160,13 +220,15 @@ private theorem dom_bytes_region012 {ρ : Placement} (hV : ValidPlacement vibesa
   rcases sep_iff.mp hmp with ⟨mc, mw, hu, _, hmc, ⟨ws, hwl, rfl⟩⟩
   rw [← hu, union_eq, mem_union_iff] at ha
   rcases ha with ha_c | ha_w
-  · exact dom_bytes_0 hV hlo hhi hmc a ha_c
+  · exact dom_bytes_0 hlo hhi hmc a ha_c
   · rw [mem_At_iff] at ha_w
     rcases ha_w with ⟨i, hi, rfl⟩
     by_cases hi1 : i < 3456
-    · exact ⟨1, by decide, i, by omega, rfl⟩
-    · refine ⟨2, by decide, i - 3456, by omega, ?_⟩
-      rw [hcarve, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (i - 3456) = i by omega]
+    · exact ⟨1, by decide, i, hsz1.symm ▸ hi1, rfl⟩
+    · have hge : 3456 ≤ i := Nat.le_of_not_lt hi1
+      refine ⟨2, by decide, i - 3456,
+        Nat.sub_lt_left_of_lt_add hge (Nat.lt_of_lt_of_le (hwl ▸ hi) hav), ?_⟩
+      rw [hcarve, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, Nat.add_sub_of_le hge]
 
 private theorem vibesat_totalRegionSize_v {carve : Bool} (inPtr workPtr : BitVec 64)
     {inLen wlen : Nat} (hsh : VibesatCarveShape carve wlen) :
@@ -177,14 +239,16 @@ private theorem vibesat_totalRegionSize_v {carve : Bool} (inPtr workPtr : BitVec
   cases carve
   · simp only [Bool.false_eq_true, ↓reduceIte]
     change inLen + (3456 + ((wlen - 3456) + (0 + (24 + 0)))) = inLen + wlen + 24
-    have := hsh.1; omega
+    rw [Nat.add_zero, ← Nat.add_assoc 3456, Nat.add_sub_of_le hsh.1, ← Nat.add_assoc]
   · simp only [↓reduceIte]
     have hs := hsh.2 rfl
     have hvm := vibesatVmBaseOff_bounds hs.1
     change inLen + (3456 + ((vibesatWasmMemOff wlen - 3456) +
       ((vibesatVmBaseOff wlen - vibesatWasmMemOff wlen) + ((wlen - vibesatVmBaseOff wlen) + 0)))) =
       inLen + wlen
-    omega
+    rw [Nat.add_zero, ← Nat.add_assoc 3456, Nat.add_sub_of_le hs.2.1,
+      ← Nat.add_assoc (vibesatWasmMemOff wlen), Nat.add_sub_of_le hs.2.2,
+      Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right _ _) hvm.2.2.1)]
 
 private theorem relocMidFit_vibesat_to_kissat {ρ : Placement}
     (hfit : RelocMidFit vibesatRelocCfg ρ) : RelocMidFit kissatRelocCfg ρ := by
@@ -192,7 +256,7 @@ private theorem relocMidFit_vibesat_to_kissat {ρ : Placement}
     have hk : List.range kissatRelocCfg.numRegions = [0, 1, 2] := rfl
     have hv : List.range vibesatRelocCfg.numRegions = [0, 1, 2, 3, 4] := rfl
     simp only [totalRegionSize, hk, hv, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-    omega
+    exact Nat.add_le_add_left (Nat.add_le_add_left (Nat.add_le_add_left (Nat.zero_le _) _) _) _
   have hAk : 2 ^ kissatRelocCfg.maxAlignLog2 = 64 := by decide
   have hAv : 2 ^ vibesatRelocCfg.maxAlignLog2 = 64 := by decide
   have hNk : kissatRelocCfg.numRegions = 3 := rfl
@@ -201,13 +265,15 @@ private theorem relocMidFit_vibesat_to_kissat {ρ : Placement}
   rw [hAk, hNk]; rw [hAv, hNv] at hfit
   have hk_le : (2 ^ 64 - totalRegionSize vibesatRelocCfg ρ - relocSlack - 1) / 64 ≤
       (2 ^ 64 - totalRegionSize kissatRelocCfg ρ - relocSlack - 1) / 64 :=
-    Nat.div_le_div_right (by omega)
+    Nat.div_le_div_right
+      (Nat.sub_le_sub_right (Nat.sub_le_sub_right (Nat.sub_le_sub_left hT _) _) _)
   have ht_div : totalRegionSize kissatRelocCfg ρ / 64 ≤ totalRegionSize vibesatRelocCfg ρ / 64 :=
     Nat.div_le_div_right hT
   have hprod : (4 * 3 * 3 + 3 * 3) * (2 * (totalRegionSize kissatRelocCfg ρ / 64 + 2)) ≤
       (4 * 5 * 5 + 3 * 5) * (2 * (totalRegionSize vibesatRelocCfg ρ / 64 + 2)) :=
     Nat.mul_le_mul (by decide) (Nat.mul_le_mul_left 2 (Nat.add_le_add_right ht_div 2))
-  exact ⟨by omega, by omega⟩
+  exact ⟨Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add_right hT _) _) hfit.1,
+    Nat.lt_of_le_of_lt hprod (Nat.lt_of_lt_of_le hfit.2 hk_le)⟩
 
 public theorem fnVibesatSolveBytes_mem {topoMod : Module} :
     fnVibesatSolveBytes ∈ (vibesatLinkedMod topoMod).fns := by
@@ -263,12 +329,12 @@ private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule w
     have hee := ofTable_extract
       (tbl := [⟨"vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64], earlyExitSpec, true⟩])
       (e := ⟨"vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64], earlyExitSpec, true⟩)
-      List.mem_cons_self (by decide) rfl (by unfold earlyExitSpec; xfree)
+      List.mem_cons_self (by decide) rfl (fun (_, _, _, _, _, ()) _ _ _ _ h => h)
       (Or.inl ⟨⟨hnm', has, hrs⟩, hc⟩)
     rcases xs with ⟨c, cl, w, wl, fl, ⟨⟩⟩
     rcases hee with ⟨hcond, hQ⟩
     rw [show fnVibesatSolveBytes.body = vibesat_solve_bytes_body from rfl]
-    unfold Func.wp vibesat_solve_bytes_body
+    dsimp only [Func.wp, vibesat_solve_bytes_body]
     fguard_ok hQ => hfl_ne
     have hwl_lt : w.toNat % 8 = 0 ∧ wl.toNat < 3456 :=
       hcond.resolve_left (fun hf => hfl_ne hf)
@@ -276,7 +342,7 @@ private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule w
     fguard_ok hQ => hge3456
     have hpad0 : (8#64 - (w &&& 7#64) &&& 7#64) = 0#64 := bv64_mod8_0 hwl_lt.1
     rw [hpad0, BitVec.zero_add, show (3456#64 : BitVec 64).toNat = 3456 from rfl] at hge3456
-    exact absurd hge3456 (by omega)
+    exact False.elim (Nat.not_lt.mpr hge3456 hwl_lt.2)
   · exact nomatch hfalse.2
 
 private theorem vibesatTailOpsDet :
@@ -383,46 +449,12 @@ private theorem bnd_vibesat_solve_bytes_wasm_chk :
       vibesatSolveBytesWasmSig = true := by
   t_kernel_rfl
 
-private theorem vibesat_fnRelocLockstep {topoMod : Module} {guestTbl : SigTable}
-    {guestHints : Sym → BlockHints}
-    (hnd_k : kissatModule.namesNodup)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
-    {fn : Fn} (hfn : fn ∈ (vibesatLinkedMod topoMod).fns) {sig : RelocSig}
-    (hsig : vibesatHostPhaseTbl.lookup fn.name = some sig) :
-    FnRelocLockstep vibesatRelocCfg (vibesatLinkedMod topoMod) fn sig := by
-  have hcal := vibesat_calleeRelocChecked hnd_k hnd hg_tbl_dom hg_disj_tbl hGuestChk
-  have hnd_full := vibesatLinkedMod_namesNodup hnd
-  have hsig_full : vibesatFullSigs guestTbl fn.name = some sig := by
-    simp only [vibesatFullSigs, hsig, Option.some_or]
-  obtain ⟨hints, hchk⟩ :=
-    hcal fn.name fn.as fn.rs fn.body sig (lookupFn_of_mem hnd_full hfn) hsig_full
-  exact Fn.relocCheck_lockstep hcal hchk
-
-private theorem vibesat_boundary_callee {wm : WModule} (hv : validateModule wm = true)
-    (haux : wm.auxBytes = 0)
-    {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
-    (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
-    {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement vibesatRelocCfg ρ₁)
-    (hV₂ : ValidPlacement vibesatRelocCfg ρ₂)
-    (hsz : ∀ r < vibesatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit vibesatRelocCfg ρ₁)
+private theorem vibesat_boundary_callee {topoMod : Module} {guestTbl : SigTable}
+    {ρ₁ ρ₂ : Placement} (hnd_full : (vibesatLinkedMod topoMod).namesNodup)
+    (hcal : CalleeRelocChecked vibesatRelocCfg (vibesatFullSigs guestTbl)
+      (vibesatLinkedMod topoMod))
+    (hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod))
+    (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂) (hfit : RelocMidFit vibesatRelocCfg ρ₁)
     {fn : Fn} (hfn : fn ∈ (vibesatLinkedMod topoMod).fns) {sig : RelocSig}
     (hsig : vibesatHostPhaseTbl.lookup fn.name = some sig)
     (htr_arg : sig.argKinds.all RKind.isTransitive = true)
@@ -436,17 +468,18 @@ private theorem vibesat_boundary_callee {wm : WModule} (hv : validateModule wm =
         ∃ Q, vibesatDetEnv topoMod ρ fn.name fn.as fn.rs xs m Q (fun _ _ _ _ => False)) :
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod) (fun g => if g == fn.name then some sig else none) := by
-  have hnd_full := vibesatLinkedMod_namesNodup hnd
   refine calleeBoundary_of_fn hnd_full hfn fun xs₁ xs₂ m₁ m₂ Q₁ hΓ hargs hm fuel₁ r₁ m₁' h1 => ?_
-  have hlock := vibesat_fnRelocLockstep full_moduleOk.nodup hnd hg_tbl_dom hg_disj_tbl
-    hGuestChk hfn hsig
+  have hsig_full : vibesatFullSigs guestTbl fn.name = some sig := by
+    simp only [vibesatFullSigs, hsig, Option.some_or]
+  obtain ⟨_, hchk⟩ :=
+    hcal fn.name fn.as fn.rs fn.body sig (lookupFn_of_mem hnd_full hfn) hsig_full
+  have hlock := Fn.relocCheck_lockstep hcal hchk
   obtain ⟨r₂, m₂', h2, _, _, hret, hm'⟩ :=
-    Fn.detOutcome_reloc_any_valid hlock hV₁ hV₂ hsz hfit vibesatRelocCfg_fieldRangesScalar
-      htr_arg htr_ret hargs hm h1
+    Fn.detOutcome_reloc_any_valid hlock hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
+      vibesatRelocCfg_fieldRangesScalar htr_arg htr_ret hargs hm h1
       (fun ρ xs m hV hsz' ha' hm' => by
         obtain ⟨Q, hQ⟩ := hmove xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' ha' hm'
-        have hOk := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ
-        exact hOk.interpFn_not_ub rfl hfn hQ fuel₁)
+        exact (hDetOk ρ).interpFn_not_ub rfl hfn hQ fuel₁)
   exact ⟨fuel₁, r₂, m₂', h2, hret, hm'⟩
 
 private theorem kHdr_eq_v {ρ₁ ρ₂ : Placement} {x₁ x₂ : BitVec 64}
@@ -454,7 +487,7 @@ private theorem kHdr_eq_v {ρ₁ ρ₂ : Placement} {x₁ x₂ : BitVec 64}
     x₁ = ρ₁.base 1 + 2304#64 ∧ x₂ = ρ₂.base 1 + 2304#64 := by
   dsimp only [kHdr, ValRel] at h
   rcases h with ⟨_, o, hlo, hhi, _, _, rfl, rfl⟩
-  have ho : o = 2304 := by omega
+  have ho : o = 2304 := Nat.le_antisymm hhi hlo
   subst ho; exact ⟨rfl, rfl⟩
 
 private theorem kInPtr_rel_v {ρ₁ ρ₂ : Placement}
@@ -468,28 +501,25 @@ private theorem kInPtr_rel_v {ρ₁ ρ₂ : Placement}
   dsimp only [kInPtr, ValRel, PtrBndRel] at hc he
   rcases hc with ⟨_, _, o1, _, ho1, rfl, rfl⟩
   rcases he with ⟨_, _, o2, _, ho2, rfl, he2⟩
-  have hf₁ := hV₁.fits 0 (by decide)
-  have hf₂ := hV₂.fits 0 (by decide)
-  have hb0₁ : (ρ₁.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₁.base 0).toNat + o1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  have hb0₂ : (ρ₁.base 0 + BitVec.ofNat 64 o2).toNat = (ρ₁.base 0).toNat + o2 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
+  have hf₁ := fits_region_lt hV₁ 0 (by decide)
+  have hf₂ := fits_region_lt hV₂ 0 (by decide)
+  have hb0₁ : (ρ₁.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₁.base 0).toNat + o1 :=
+    bv64_toNat_add_ofNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left ho1 _) hf₁)
+  have hb0₂ : (ρ₁.base 0 + BitVec.ofNat 64 o2).toNat = (ρ₁.base 0).toNat + o2 :=
+    bv64_toNat_add_ofNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left ho2 _) hf₁)
   have he_nat := congrArg BitVec.toNat he_eq
-  rw [hb0₂, BitVec.toNat_add, hb0₁, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at he_nat
-  have hle : o1 + len ≤ ρ₁.size 0 := by omega
-  have ho2_eq : o2 = o1 + len := by omega
-  have hshift : ρ₂.base 0 + BitVec.ofNat 64 o1 =
-      (ρ₁.base 0 + BitVec.ofNat 64 o1) + ρ₁.delta ρ₂ 0 := by
-    rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 o1), ← BitVec.add_assoc,
-      Placement.base_add_delta]
-  have h2_nat : (ρ₂.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₂.base 0).toNat + o1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  refine ⟨⟨by omega, by omega⟩, hshift, ?_, by omega⟩
-  rw [he2, ho2_eq, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
+  rw [hb0₂, bv64_toNat_add_ofNat hfit₁, hb0₁] at he_nat
+  have ho2_eq : o2 = o1 + len := Nat.add_left_cancel (he_nat.trans (Nat.add_assoc _ _ _))
+  have hle : o1 + len ≤ ρ₁.size 0 := ho2_eq ▸ ho2
+  have hshift := (base_add_ofNat_delta ρ₁ ρ₂ 0 o1).symm
+  have h2_nat : (ρ₂.base 0 + BitVec.ofNat 64 o1).toNat = (ρ₂.base 0).toNat + o1 :=
+    bv64_toNat_add_ofNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left (hsz0 ▸ ho1) _) hf₂)
+  refine ⟨⟨hb0₁ ▸ Nat.le_add_right _ _,
+    by rw [hb0₁, Nat.add_assoc]; exact Nat.add_le_add_left hle _⟩,
+    hshift, ?_, ?_⟩
+  · rw [he2, ho2_eq, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
+  · rw [h2_nat, Nat.add_assoc]
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (hsz0 ▸ hle) _) hf₂
 
 private theorem sep_eq_subst_v {P Q : Mem 64 → Prop} {r m : Mem 64}
     (h1 : (P ⋆ Eq r) m) (h2 : Q r) : (P ⋆ Q) m :=
@@ -508,22 +538,9 @@ private theorem strip_arr_tag_v {ρ₁ ρ₂ : Placement}
   subst ht
   have hin : InRData ρ₁ (a.ptr h) (a.elemTy.bytes * xs.length) := by
     rw [hxlen, Nat.mul_comm]; exact ha_in
-  have hr2 := hvp.valid₁.fits 2 (by decide)
-  have hlo := hin.1; have hhi := hin.2
-  have hplt := (a.ptr h).isLt; have hb2lt := (ρ₁.base 2).isLt
-  obtain ⟨off, hoff, hp_eq⟩ :
-      ∃ off, off + a.elemTy.bytes * xs.length ≤ ρ₁.size 2 ∧
-        a.ptr h = ρ₁.base 2 + BitVec.ofNat 64 off :=
-    ⟨(a.ptr h).toNat - (ρ₁.base 2).toNat, by omega, by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-      omega⟩
-  have hbytes : ∀ m, array (t := a.elemTy) (a.ptr h) xs m ↔
-      bytes (a.ptr h) (bytesOf xs) m := fun m => by
-    have hfit : a.elemTy.bytes * xs.length ≤ 2 ^ 64 := by omega
-    exact ⟨fun hx => (@array_eq_bytesOf a.elemTy (a.ptr h) xs hfit m hx).symm,
-      fun hx => hx ▸ @array_bytes a.elemTy (a.ptr h) xs hfit⟩
+  have hfit : a.elemTy.bytes * xs.length ≤ 2 ^ 64 := Nat.le_of_lt <|
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ _) hin.2)
+      (fits_region_lt hvp.valid₁ 2 (by decide))
   let h' := relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
   have hptr_eq : a.ptr h' = a.ptr h + ρ₁.delta ρ₂ 2 :=
     ArrayFieldTag.ptr_relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) a
@@ -531,24 +548,10 @@ private theorem strip_arr_tag_v {ρ₁ ρ₂ : Placement}
     rw [bytesOf_length]; exact hin
   obtain ⟨rf1, rf2, hrem, hm2, hmrel⟩ :=
     memRel_vibesat_bytes_rdata_strip hvp hm hin_bs
-      (sep_mono (fun _ hx => (hbytes _).mp hx) h1)
-  have hbytes2 : ∀ m, bytes (a.ptr h') (bytesOf xs) m ↔
-      array (t := a.elemTy) (a.ptr h') xs m := fun m => by
-    have hs2 := hvp.sameSize 2 (by decide)
-    have hfit2 := hvp.valid₂.fits 2 (by decide)
-    have hfit' : a.elemTy.bytes * xs.length ≤ 2 ^ 64 := by
-      have ha1 := hin.1; have ha2 := hin.2
-      change (ρ₁.base 2).toNat ≤ (a.ptr h).toNat at ha1
-      change (a.ptr h).toNat + a.elemTy.bytes * xs.length ≤ (ρ₁.base 2).toNat + ρ₁.size 2 at ha2
-      have hnat' : (a.ptr h').toNat = (ρ₂.base 2).toNat + off := by
-        rw [hptr_eq, hp_eq, BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off),
-          ← BitVec.add_assoc, Placement.base_add_delta, BitVec.toNat_add, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      omega
-    exact ⟨fun hx => hx ▸ @array_bytes a.elemTy (a.ptr h') xs hfit',
-      fun hx => (@array_eq_bytesOf a.elemTy (a.ptr h') xs hfit' m hx).symm⟩
+      (sep_mono (fun _ hx => (@array_eq_bytesOf a.elemTy (a.ptr h) xs hfit _ hx).symm) h1)
   rw [← hptr_eq] at hm2
-  exact ⟨rf1, rf2, hrem, sep_mono (fun _ hx => (hbytes2 _).mp hx) hm2, hmrel⟩
+  exact ⟨rf1, rf2, hrem,
+    sep_mono (fun _ hx => hx ▸ @array_bytes a.elemTy (a.ptr h') xs hfit) hm2, hmrel⟩
 
 private theorem cal_vibesat_lift_kissat40 {topoMod : Module}
     (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
@@ -574,7 +577,7 @@ private theorem cal_vibesat_lift_kissat40 {topoMod : Module}
   have hfn_k : fn ∈ kissatModule.fns := kissat40Fns_sub_kissat hfn
   have hcal_k := cal_tbl_solveBytes (validPlacement_vibesat_to_kissat hvp.valid₁)
     (validPlacement_vibesat_to_kissat hvp.valid₂)
-    (fun r hr => hvp.sameSize r (by change r < 3 at hr; change r < 5; omega))
+    (fun r hr => hvp.sameSize r (Nat.lt_trans hr (by decide)))
     hfit_k hcarve₁ hcarve₂
   refine calleeBoundary_of_fn hnd_full hfn_v fun xs₁ xs₂ m₁ m₂ Q₁ hΓ hargs hm fuel₁ r₁ m₁' h1 => ?_
   obtain ⟨hargs', Q₀, hdet₀⟩ := hargs_k xs₁ xs₂ hargs m₁ Q₁ hΓ
@@ -618,24 +621,55 @@ private theorem cal_vibesat_lift_kissat40 {topoMod : Module}
   · have hm1'_eq : m₁' = (detOutcome kissatModule fn xs₁ m1_0).2.union m1_34 := by cases heq1; rfl
     rw [hm1'_eq]; exact memRel_vibesat_unproject hvp hm hm'_k
 
-private theorem fnMem_internal11_v : Kissat.Src.Internal.fns[11] ∈ kissat40Fns := by
-  unfold kissat40Fns; simp [List.getElem_mem]
+private theorem mem_kissat40_extend_prefix {f : Fn}
+    (h : f ∈ Kissat.Src.Float64.fns ++ Kissat.Src.Dimacs.fns ++ Kissat.Src.Limits.fns ++
+      Kissat.Src.Arena.fns ++ Kissat.Src.Watch.fns ++ Kissat.Src.Heap.fns ++
+      Kissat.Src.Backtrack.fns ++ Kissat.Src.Clause.fns ++ Kissat.Src.Tiers.fns ++
+      Kissat.Src.Bump.fns ++ Kissat.Src.Internal.fns ++ Kissat.Src.PropSearch.fns ++
+      Kissat.Src.Parse.fns ++ Kissat.Src.Collect.fns ++ Kissat.Src.Compact.fns ++
+      Kissat.Src.Reduce.fns ++ Kissat.Src.Deduce.fns ++ Kissat.Src.Minimize.fns ++
+      Kissat.Src.Learn.fns ++ Kissat.Src.Analyze.fns ++ Kissat.Src.Decide.fns ++
+      Kissat.Src.Restart.fns ++ Kissat.Src.Extend.fns) : f ∈ kissat40Fns := by
+  dsimp only [kissat40Fns]
+  iterate 17 apply List.mem_append_left
+  exact h
+
+private theorem mem_kissat40_parse_prefix {f : Fn}
+    (h : f ∈ Kissat.Src.Float64.fns ++ Kissat.Src.Dimacs.fns ++ Kissat.Src.Limits.fns ++
+      Kissat.Src.Arena.fns ++ Kissat.Src.Watch.fns ++ Kissat.Src.Heap.fns ++
+      Kissat.Src.Backtrack.fns ++ Kissat.Src.Clause.fns ++ Kissat.Src.Tiers.fns ++
+      Kissat.Src.Bump.fns ++ Kissat.Src.Internal.fns ++ Kissat.Src.PropSearch.fns ++
+      Kissat.Src.Parse.fns) : f ∈ kissat40Fns := by
+  apply mem_kissat40_extend_prefix
+  iterate 10 apply List.mem_append_left
+  exact h
+
+private theorem fnMem_internal11_v : Kissat.Src.Internal.fns[11] ∈ kissat40Fns :=
+  mem_kissat40_parse_prefix <| List.mem_append_left _ <| List.mem_append_left _ <|
+    List.mem_append_right _ (List.getElem_mem (by decide))
 
 private theorem fnMem_parse4_v {topoMod : Module} :
     Kissat.Src.Parse.fns[4] ∈ (vibesatLinkedMod topoMod).fns :=
-  kissat40Fns_sub_vibesat (by unfold kissat40Fns; simp [List.getElem_mem])
+  kissat40Fns_sub_vibesat <| mem_kissat40_parse_prefix <|
+    List.mem_append_right _ (List.getElem_mem (by decide))
 
 private theorem fnMem_extend4_v {topoMod : Module} :
     Kissat.Src.Extend.fns[4] ∈ (vibesatLinkedMod topoMod).fns :=
-  kissat40Fns_sub_vibesat (by unfold kissat40Fns; simp [List.getElem_mem])
+  kissat40Fns_sub_vibesat <| mem_kissat40_extend_prefix <|
+    List.mem_append_right _ (List.getElem_mem (by decide))
 
 private theorem fnMem_dimacs7_v {topoMod : Module} :
     Kissat.Src.Dimacs.fns[7] ∈ (vibesatLinkedMod topoMod).fns :=
-  kissat40Fns_sub_vibesat (by unfold kissat40Fns; simp [List.getElem_mem])
+  kissat40Fns_sub_vibesat <| mem_kissat40_parse_prefix <| by
+    iterate 11 apply List.mem_append_left
+    exact List.mem_append_right _ (List.getElem_mem (by decide))
 
 private theorem detNewSpecs_nodup_vb (ρ₁ : Placement) :
     ((detNewSpecs ρ₁).map SpecEntry.name).Nodup := by
   change overridden12Names.Nodup; decide
+
+private theorem detNewSpecs_len (ρ : Placement) : (detNewSpecs ρ).length = 12 := rfl
+private theorem vibesatDetSpecs_len (ρ : Placement) : (vibesatDetSpecs ρ).length = 5 := rfl
 
 private theorem cal_vibesat_init_workspace {topoMod : Module}
     (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
@@ -659,15 +693,14 @@ private theorem cal_vibesat_init_workspace {topoMod : Module}
         (c₁, ce₁, w₁, wl₁, fl₁, ()) m₁ Q₁ (fun _ _ _ _ => False) :=
       (Env.override_pos (by decide : "kissat_init_workspace" ∈ vibesatKissat7Names)).mp hΓ
     have hsp := ofTable_extract
-      (e := ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64],
-        detInitWorkspaceSpec ρ₁, true⟩)
-      (by simp [detNewSpecs]) (detNewSpecs_nodup_vb ρ₁) rfl
-      (by unfold detInitWorkspaceSpec; xfree) hdet
+      (e := (detNewSpecs ρ₁)[9]'(by rw [detNewSpecs_len]; decide))
+      (List.getElem_mem (by rw [detNewSpecs_len]; decide)) (detNewSpecs_nodup_vb ρ₁) rfl
+      (fun (_, _, _, _, _, ()) _ _ _ _ h => h) hdet
     rcases hsp with ⟨cbs, R, hcw, hav_rd, hce_eq, hcfit, hwfit, hm1, _⟩
     have hwork_eq : w₁ = ρ₁.base 1 := by
       dsimp only [kWork, ValRel] at hw
       rcases hw with ⟨_, o, hlo, hhi, _, _, rfl, _⟩
-      have : o = 0 := by omega
+      have : o = 0 := Nat.le_antisymm hhi hlo
       subst this; exact BitVec.add_zero _
     subst hwork_eq
     obtain ⟨hin, _, _, _⟩ := kInPtr_rel_v hvp.valid₁ hvp.valid₂
@@ -677,51 +710,38 @@ private theorem cal_vibesat_init_workspace {topoMod : Module}
       simp only [totalRegionSize, hr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
         hsz1]
     have hwl_k : ValRel kissatRelocCfg ρ₁ ρ₂ (.scal (.baseCap 1 0)) i64 wl₁ wl₂ := by
-      dsimp only [ValRel, ScalRel] at hwl ⊢
       rcases hwl with ⟨rfl, hsc⟩
-      exact ⟨rfl, by
-        simp only [hk_tot]
-        exact ⟨by decide, hsc.2.1, Nat.le_trans hav_rd (by omega), hsc.2.2.2.1, hsc.2.2.2.2⟩⟩
+      refine ⟨rfl, by decide, hsc.2.1, ?_, hsc.2.2.2.1, hsc.2.2.2.2⟩
+      rw [hk_tot]
+      exact Nat.le_trans hav_rd (by rw [Nat.add_zero]; exact Nat.le_add_left _ _)
     refine ⟨⟨⟨by decide, hc.2⟩, ⟨by decide, hce.2⟩, ⟨by decide, hw.2⟩, hwl_k, hfl, trivial⟩,
       fun _ _ => True, detEnv_has_init_workspace ρ₁ _ _ _ _
         ⟨cbs, fun x => ∃ mr, R mr ∧ x = mr.filter fun p _ => inDom012B ρ₁ p,
          hcw, hav_rd, hce_eq, hcfit, hwfit, ?_, fun _ _ _ => trivial,
          fun _ _ _ _ _ _ _ _ _ _ => trivial⟩⟩
     exact sep_filter_inDom012B hvp.valid₁ (fun _ hm' a ha =>
-      dom_bytes_region012 hvp.valid₁ hin.1 hin.2 hsz1 hcarve₁ hav_rd hm' a ha)
+      dom_bytes_region012 hin.1 hin.2 hsz1 hcarve₁ hav_rd hm' a ha)
       (by fperm hm1)
   · rintro ⟨r₁, ⟨⟩⟩ ⟨r₂, ⟨⟩⟩ ⟨hr, _⟩
     exact ⟨⟨Nat.lt_of_lt_of_le hr.1 (by decide), hr.2⟩, trivial⟩
 
-private theorem cal_vibesat_parse_dimacs_body {wm : WModule} {topoMod : Module} {wf : WFunc}
-    {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
+private theorem cal_vibesat_parse_dimacs_body {topoMod : Module} {guestTbl : SigTable}
+    {ρ₁ ρ₂ : Placement} (hnd_full : (vibesatLinkedMod topoMod).namesNodup)
+    (hcal : CalleeRelocChecked vibesatRelocCfg (vibesatFullSigs guestTbl)
+      (vibesatLinkedMod topoMod))
+    (hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod))
     (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂) (hfit : RelocMidFit vibesatRelocCfg ρ₁) :
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod)
       (fun g => if g == "kissat_parse_dimacs_body" then some (mkSig [kHdr, kInPtr] [kScal])
         else none) := by
-  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
+  refine vibesat_boundary_callee hnd_full hcal hDetOk hvp hfit
     (fnMem_parse4_v (topoMod := topoMod)) (sig := mkSig [kHdr, kInPtr] [kScal])
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
-    (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64], detParseDimacsBodySpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup_vb ρ₁) rfl
-    (by unfold detParseDimacsBodySpec; xfree)
+    (e := (detNewSpecs ρ₁)[2]'(by rw [detNewSpecs_len]; decide))
+    (List.getElem_mem (by rw [detNewSpecs_len]; decide)) (detNewSpecs_nodup_vb ρ₁) rfl
+    (fun (_, _, ()) _ _ _ _ h => h)
     ((Env.override_pos (f := "kissat_parse_dimacs_body") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ce₁, ⟨⟩⟩; rcases xs with ⟨hp, ce, ⟨⟩⟩
   rcases hargs with ⟨hhp, hce, _⟩
@@ -730,22 +750,12 @@ private theorem cal_vibesat_parse_dimacs_body {wm : WModule} {topoMod : Module} 
   have hvp' : ValidPair vibesatRelocCfg ρ₁ ρ := ⟨hvp.valid₁, hV, hsz'⟩
   have hs0 := hsz' 0 (by decide)
   have hcp_rel : ValRel vibesatRelocCfg ρ₁ ρ kInPtr i64 cp₁ (cp₁ + ρ₁.delta ρ 0) := by
-    have hfit0 := hvp.valid₁.fits 0 (by decide)
-    have hcplt := cp₁.isLt; have hb0lt := (ρ₁.base 0).isLt
-    have hcnf1 := hInCnf.1; have hcnf2 := hInCnf.2
-    obtain ⟨off, hoff, hcp_eq⟩ :
-        ∃ off, off + cbs.length ≤ ρ₁.size 0 ∧ cp₁ = ρ₁.base 0 + BitVec.ofNat 64 off :=
-      ⟨cp₁.toNat - (ρ₁.base 0).toNat, by omega, by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-        omega⟩
-    have hsh :
-        ρ.base 0 + BitVec.ofNat 64 off = (ρ₁.base 0 + BitVec.ofNat 64 off) + ρ₁.delta ρ 0 := by
-      rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off), ← BitVec.add_assoc,
-        Placement.base_add_delta]
-    refine ⟨Nat.zero_lt_succ _, by decide, off, Nat.zero_le _, by omega, hcp_eq, ?_⟩
-    rw [← hcp_eq] at hsh; exact hsh.symm
+    let off := cp₁.toNat - (ρ₁.base 0).toNat
+    have hoff : off ≤ ρ₁.size 0 :=
+      Nat.le_trans (Nat.le_add_right _ _) (sub_add_le_of_le_add hInCnf.1 hInCnf.2)
+    have hcp_eq : cp₁ = ρ₁.base 0 + BitVec.ofNat 64 off := bv64_eq_base_add_sub hInCnf.1
+    refine ⟨Nat.zero_lt_succ _, by decide, off, Nat.zero_le _, hoff, hcp_eq, ?_⟩
+    rw [hcp_eq, base_add_ofNat_delta]
   obtain ⟨_, _, hce_eq, hc_fit2⟩ :=
     kInPtr_rel_v hvp.valid₁ hV hs0 hcp_rel hce hpre.cend_eq hpre.cnf_fit
   have hm1' : (bytes cp₁ cbs ⋆ (ParseM6Mem (ρ₁.base 1 + 2304#64) h ext vs ⋆ R)) m₁ := by fperm hm1
@@ -786,26 +796,8 @@ private theorem cal_vibesat_parse_dimacs_body {wm : WModule} {topoMod : Module} 
       values_zero := hpre.values_zero
       wvec_zero := hpre.wvec_zero
       sparse := parseSparseInv_relocate h δ₀ δ₂ hpre.sparse }
-  have hInCnf' : InRIn ρ (cp₁ + δ₀) cbs.length := by
-    have hfit0_1 := hvp.valid₁.fits 0 (by decide)
-    have hfit0_2 := hV.fits 0 (by decide)
-    have hcplt := cp₁.isLt; have hb0lt := (ρ₁.base 0).isLt
-    have hc1 := hInCnf.1; have hc2 := hInCnf.2
-    obtain ⟨off, hoff, hcp_eq⟩ : ∃ off, off + cbs.length ≤ ρ₁.size 0 ∧
-        cp₁ = ρ₁.base 0 + BitVec.ofNat 64 off :=
-      ⟨cp₁.toNat - (ρ₁.base 0).toNat, by omega, by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-        omega⟩
-    have hsh : ρ.base 0 + BitVec.ofNat 64 off = cp₁ + δ₀ := by
-      rw [hcp_eq, BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off),
-        ← BitVec.add_assoc, Placement.base_add_delta]
-    rw [← hsh]
-    have hnat : (ρ.base 0 + BitVec.ofNat 64 off).toNat = (ρ.base 0).toNat + off := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-    exact ⟨by omega, by omega⟩
+  have hInCnf' : InRIn ρ (cp₁ + δ₀) cbs.length :=
+    reloc_range_in_region (fits_region_lt hV 0 (by decide)) hs0 hInCnf.1 hInCnf.2
   exact ⟨fun _ _ => True, vibesatDetEnv_has_kissat7 (by decide) (detEnv_has_parse_dimacs_body ρ)
     _ _ _ _ ⟨cp₁ + δ₀, cbs, i0, h', ext, vs, Eq rf2b, hInCnf',
       fun a => DataArrInRData.relocate (validPair_vibesat_to_kissat hvp') (hAll a),
@@ -821,29 +813,17 @@ private theorem wasmMemInv_mono {b : Bool} {vmCtx memBase memLen memCap : BitVec
   · dsimp only [WasmMemInv] at h ⊢; simp only [↓reduceIte] at h ⊢
     exact ⟨h.1, sep_mono_r hle h.2⟩
 
-private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf : WFunc}
-    {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
+private theorem cal_vibesat_preprocess_m6 {topoMod : Module} {guestTbl : SigTable}
+    {ρ₁ ρ₂ : Placement} (hnd_full : (vibesatLinkedMod topoMod).namesNodup)
+    (hcal : CalleeRelocChecked vibesatRelocCfg (vibesatFullSigs guestTbl)
+      (vibesatLinkedMod topoMod))
+    (hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod))
     (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂) (hfit : RelocMidFit vibesatRelocCfg ρ₁) :
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod)
       (fun g => if g == "vibesat_preprocess_m6" then some (mkSig [kHdr, kOptVmCtx] [kScal])
         else none) := by
-  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
+  refine vibesat_boundary_callee hnd_full hcal hDetOk hvp hfit
     (fnVibesatPreprocess_mem (topoMod := topoMod)) (sig := mkSig [kHdr, kOptVmCtx] [kScal])
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   rcases xs₁ with ⟨hp₁, vm₁, ⟨⟩⟩; rcases xs with ⟨hp, vm, ⟨⟩⟩
@@ -852,9 +832,9 @@ private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf 
     (Env.override_pos (by decide : "vibesat_preprocess_m6" ∈ _)).mp
       ((Env.override_neg (by decide : "vibesat_preprocess_m6" ∉ vibesatKissat7Names)).mp hΓ)
   have hdet := ofTable_extract
-    (e := ⟨"vibesat_preprocess_m6", [i64, i64], [i64], detVibesatPreprocessSpec ρ₁, true⟩)
-    (by unfold vibesatDetSpecs; simp) (vibesatDetSpecs_nodup ρ₁) rfl
-    (by unfold detVibesatPreprocessSpec; xfree) h1
+    (e := (vibesatDetSpecs ρ₁)[1]'(by rw [vibesatDetSpecs_len]; decide))
+    (List.getElem_mem (by rw [vibesatDetSpecs_len]; decide)) (vibesatDetSpecs_nodup ρ₁) rfl
+    (fun (_, _, ()) _ _ _ _ h => h) h1
   rcases hargs with ⟨hhp, hvm, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq_v hhp
   rcases hdet with ⟨F0, h, ext, vs, memBase₁, memLen, memCap, R, hAll, hSwp, hmb, hm6, hb, hl,
@@ -884,28 +864,16 @@ private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf 
      wasmMemInv_mono (fun _ hx => Eq.subst hx hm2') hwm2,
      fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩⟩
 
-private theorem cal_vibesat_search_m6 {wm : WModule} {topoMod : Module} {wf : WFunc}
-    {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
+private theorem cal_vibesat_search_m6 {topoMod : Module} {guestTbl : SigTable}
+    {ρ₁ ρ₂ : Placement} (hnd_full : (vibesatLinkedMod topoMod).namesNodup)
+    (hcal : CalleeRelocChecked vibesatRelocCfg (vibesatFullSigs guestTbl)
+      (vibesatLinkedMod topoMod))
+    (hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod))
     (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂) (hfit : RelocMidFit vibesatRelocCfg ρ₁) :
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod)
       (fun g => if g == "vibesat_search_m6" then some (hdrScalSig 1 1) else none) := by
-  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
+  refine vibesat_boundary_callee hnd_full hcal hDetOk hvp hfit
     (fnVibesatSearch_mem (topoMod := topoMod)) (sig := hdrScalSig 1 1)
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
@@ -914,9 +882,9 @@ private theorem cal_vibesat_search_m6 {wm : WModule} {topoMod : Module} {wf : WF
     (Env.override_pos (by decide : "vibesat_search_m6" ∈ _)).mp
       ((Env.override_neg (by decide : "vibesat_search_m6" ∉ vibesatKissat7Names)).mp hΓ)
   have hdet := ofTable_extract
-    (e := ⟨"vibesat_search_m6", [i64], [i64], detSearchSpec ρ₁, true⟩)
-    (by unfold vibesatDetSpecs; simp) (vibesatDetSpecs_nodup ρ₁) rfl
-    (by unfold detSearchSpec; xfree) h1
+    (e := (vibesatDetSpecs ρ₁)[2]'(by rw [vibesatDetSpecs_len]; decide))
+    (List.getElem_mem (by rw [vibesatDetSpecs_len]; decide)) (vibesatDetSpecs_nodup ρ₁) rfl
+    (fun (_, ()) _ _ _ _ h => h) h1
   rcases hargs with ⟨hhp, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq_v hhp
   rcases hdet with ⟨F0, h, ext, vs, R, hAll, hSwp, hm6, hb, hl, hsp, hcl, hm1, _⟩
@@ -934,34 +902,22 @@ private theorem cal_vibesat_search_m6 {wm : WModule} {topoMod : Module} {wf : WF
       searchSparseInv_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hsp, hcl, hm2,
       fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩⟩
 
-private theorem cal_vibesat_extend {wm : WModule} {topoMod : Module} {wf : WFunc}
-    {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
+private theorem cal_vibesat_extend {topoMod : Module} {guestTbl : SigTable}
+    {ρ₁ ρ₂ : Placement} (hnd_full : (vibesatLinkedMod topoMod).namesNodup)
+    (hcal : CalleeRelocChecked vibesatRelocCfg (vibesatFullSigs guestTbl)
+      (vibesatLinkedMod topoMod))
+    (hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod))
     (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂) (hfit : RelocMidFit vibesatRelocCfg ρ₁) :
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod)
       (fun g => if g == "kissat_extend" then some (hdrScalSig 1 0) else none) := by
-  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
+  refine vibesat_boundary_callee hnd_full hcal hDetOk hvp hfit
     (fnMem_extend4_v (topoMod := topoMod)) (sig := hdrScalSig 1 0)
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
-    (e := ⟨"kissat_extend", [i64], [], detExtendSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup_vb ρ₁) rfl
-    (by unfold detExtendSpec; xfree)
+    (e := (detNewSpecs ρ₁)[5]'(by rw [detNewSpecs_len]; decide))
+    (List.getElem_mem (by rw [detNewSpecs_len]; decide)) (detNewSpecs_nodup_vb ρ₁) rfl
+    (fun (_, ()) _ _ _ _ h => h)
     ((Env.override_pos (f := "kissat_extend") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
   rcases hargs with ⟨hhp, _⟩
@@ -998,29 +954,17 @@ private theorem cal_vibesat_extend {wm : WModule} {topoMod : Module} {wf : WFunc
       extendStackOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hok,
       hm_out, fun _ _ _ _ => trivial⟩⟩
 
-private theorem cal_vibesat_check_model {wm : WModule} {topoMod : Module} {wf : WFunc}
-    {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
+private theorem cal_vibesat_check_model {topoMod : Module} {guestTbl : SigTable}
+    {ρ₁ ρ₂ : Placement} (hnd_full : (vibesatLinkedMod topoMod).namesNodup)
+    (hcal : CalleeRelocChecked vibesatRelocCfg (vibesatFullSigs guestTbl)
+      (vibesatLinkedMod topoMod))
+    (hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod))
     (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂) (hfit : RelocMidFit vibesatRelocCfg ρ₁) :
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod)
       (fun g => if g == "kissat_check_model" then
         some (mkSig [kInPtr, kInPtr, kHdr, kDataPtr, kScal] [kScal]) else none) := by
-  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
+  refine vibesat_boundary_callee hnd_full hcal hDetOk hvp hfit
     (fnMem_dimacs7_v (topoMod := topoMod))
     (sig := mkSig [kInPtr, kInPtr, kHdr, kDataPtr, kScal] [kScal])
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
@@ -1030,10 +974,9 @@ private theorem cal_vibesat_check_model {wm : WModule} {topoMod : Module} {wf : 
     (Env.override_pos (by decide : "kissat_check_model" ∈ _)).mp
       ((Env.override_neg (by decide : "kissat_check_model" ∉ vibesatKissat7Names)).mp hΓ)
   have hdet := ofTable_extract
-    (e := ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64],
-      detVibesatCheckModelSpec ρ₁, true⟩)
-    (by unfold vibesatDetSpecs; simp) (vibesatDetSpecs_nodup ρ₁) rfl
-    (by unfold detVibesatCheckModelSpec; xfree) h1
+    (e := (vibesatDetSpecs ρ₁)[0]'(by rw [vibesatDetSpecs_len]; decide))
+    (List.getElem_mem (by rw [vibesatDetSpecs_len]; decide)) (vibesatDetSpecs_nodup ρ₁) rfl
+    (fun (_, _, _, _, _, ()) _ _ _ _ h => h) h1
   rcases hargs with ⟨hc, he, hd, hv_r, ⟨rfl, _⟩, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq_v hd
   rcases hdet with ⟨dm, cbs, vbs, R, hInV, he_eq, hc_fit, hmv_le, hv_le, hm1, _⟩
@@ -1050,27 +993,9 @@ private theorem cal_vibesat_check_model {wm : WModule} {topoMod : Module} {wf : 
   obtain ⟨_, _, _, hr2, hm2_1, hrel1⟩ := memRel_vibesat_dimacs_strip hvp' hrel0 (d₁ := dm) hr1
   obtain ⟨_, s2, _, hm2_2, _⟩ := memRel_vibesat_bytes_rdata_strip hvp' hrel1 hInV hr2
   rw [← hv_sh] at hm2_2
-  have hInV' : InRData ρ v vbs.length := by
-    have hfit2_1 := hvp.valid₁.fits 2 (by decide)
-    have hfit2_2 := hV.fits 2 (by decide)
-    have hvlt := v₁.isLt; have hb1 := (ρ₁.base 2).isLt
-    have hiv1 := hInV.1; have hiv2 := hInV.2
-    change (ρ₁.base 2).toNat ≤ v₁.toNat at hiv1
-    change v₁.toNat + vbs.length ≤ (ρ₁.base 2).toNat + ρ₁.size 2 at hiv2
-    obtain ⟨off, hoff, hp_eq⟩ : ∃ off, off + vbs.length ≤ ρ₁.size 2 ∧
-        v₁ = ρ₁.base 2 + BitVec.ofNat 64 off :=
-      ⟨v₁.toNat - (ρ₁.base 2).toNat, by omega, by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-        omega⟩
-    rw [hv_sh, hp_eq, BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 off),
-      ← BitVec.add_assoc, Placement.base_add_delta]
-    have hsz2 := hsz' 2 (by decide)
-    have hnat : (ρ.base 2 + BitVec.ofNat 64 off).toNat = (ρ.base 2).toNat + off := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-    exact ⟨by omega, by omega⟩
+  have hInV' : InRData ρ v vbs.length :=
+    hv_sh ▸ reloc_range_in_region (fits_region_lt hV 2 (by decide))
+      (hsz' 2 (by decide)) hInV.1 hInV.2
   have hm_out : (bytes c cbs ⋆ Eq ({ dm with cur := dm.cur + ρ₁.delta ρ 0 }.At
       (ρ.base 1 + 2304#64)) ⋆ bytes v vbs ⋆ Eq s2) m := by
     fperm (sep_eq_subst_v hm2_0 (sep_eq_subst_v hm2_1 hm2_2))
@@ -1086,54 +1011,36 @@ private theorem cal_cons_vb {c : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} 
   have heq : SigTable.lookup ((name, sig) :: rest) =
       (fun g => (if g == name then some sig else none).or (SigTable.lookup rest g)) := by
     funext g
-    dsimp only [SigTable.lookup]
     by_cases h : name = g
-    · subst h; simp
-    · have h1 : (name == g) = false := beq_false_of_ne h
-      have h2 : (g == name) = false := beq_false_of_ne (Ne.symm h)
-      rw [h1, h2]
+    · subst h; simp only [SigTable.lookup, beq_self_eq_true, ↓reduceIte, Option.some_or]
+    · simp only [SigTable.lookup, beq_false_of_ne h, beq_false_of_ne (Ne.symm h),
+        Bool.false_eq_true, ↓reduceIte, Option.none_or]
       rcases rest with _ | ⟨⟨nm, sig'⟩, _⟩
       · rfl
       · by_cases h' : nm = g
-        · subst h'; simp [List.lookup]
-        · have h3 : (nm == g) = false := beq_false_of_ne h'
-          have h4 : (g == nm) = false := beq_false_of_ne (Ne.symm h')
-          simp [List.lookup, h3, h4]
+        · subst h'; simp only [List.lookup, beq_self_eq_true, ↓reduceIte]
+        · simp only [List.lookup, beq_false_of_ne h', beq_false_of_ne (Ne.symm h'),
+            Bool.false_eq_true, ↓reduceIte]
   rw [heq]; exact hhead.union htail
 
-private theorem cal_tbl_vibesat_wasm {wm : WModule} {topoMod : Module} {wf : WFunc}
-    {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    (hg_tbl_dom : ∀ g, (guestTbl.lookup g).isSome = true → g ∈ topoMod.fns.map Fn.name)
-    (hg_disj_tbl : ∀ g, (guestTbl.lookup g).isSome = true →
-      g ∉ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∧
-      (g = "vibesat_wasm_xorgauss" → guestTbl.lookup g = some wasmExtRelocSig))
-    (hGuestChk : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
+private theorem cal_tbl_vibesat_wasm {topoMod : Module} {guestTbl : SigTable}
+    {ρ₁ ρ₂ : Placement} (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
+    (hcal : CalleeRelocChecked vibesatRelocCfg (vibesatFullSigs guestTbl)
+      (vibesatLinkedMod topoMod))
+    (hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod))
     (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂) (hfit : RelocMidFit vibesatRelocCfg ρ₁)
     (hsz1 : ρ₁.size 1 = 3456)
     (hcarve₁ : ρ₁.base 2 = ρ₁.base 1 + 3456#64) (hcarve₂ : ρ₂.base 2 = ρ₂.base 1 + 3456#64) :
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod) (SigTable.lookup tblVibesatWasm) := by
+  have hnd_full := vibesatLinkedMod_namesNodup hnd
   have hnil : CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod) (SigTable.lookup ([] : SigTable)) := CalleeBoundaryReloc.empty
-  let c6 := cal_cons_vb (cal_vibesat_check_model hv haux hsub hacyc hext hexits hwf hnm hmem hty
-    hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) hnil
-  let c5 := cal_cons_vb (cal_vibesat_extend hv haux hsub hacyc hext hexits hwf hnm hmem hty
-    hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c6
-  let c4 := cal_cons_vb (cal_vibesat_search_m6 hv haux hsub hacyc hext hexits hwf hnm hmem hty
-    hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c5
-  let c3 := cal_cons_vb (cal_vibesat_preprocess_m6 hv haux hsub hacyc hext hexits hwf hnm hmem hty
-    hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c4
-  let c2 := cal_cons_vb (cal_vibesat_parse_dimacs_body hv haux hsub hacyc hext hexits hwf hnm hmem
-    hty hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c3
+  let c6 := cal_cons_vb (cal_vibesat_check_model hnd_full hcal hDetOk hvp hfit) hnil
+  let c5 := cal_cons_vb (cal_vibesat_extend hnd_full hcal hDetOk hvp hfit) c6
+  let c4 := cal_cons_vb (cal_vibesat_search_m6 hnd_full hcal hDetOk hvp hfit) c5
+  let c3 := cal_cons_vb (cal_vibesat_preprocess_m6 hnd_full hcal hDetOk hvp hfit) c4
+  let c2 := cal_cons_vb (cal_vibesat_parse_dimacs_body hnd_full hcal hDetOk hvp hfit) c3
   exact cal_cons_vb (cal_vibesat_init_workspace hnd hvp (relocMidFit_vibesat_to_kissat hfit)
     hsz1 hcarve₁ hcarve₂) c2
 
@@ -1176,12 +1083,20 @@ private theorem wasmMemInv_recombine_region {carve : Bool} {inPtr workPtr memLen
     let gap1 := off_v - (off_w + wbytes)
     let vm := workPtr + BitVec.ofNat 64 off_v
     let tailRem := wlen - (off_v + 24)
-    have hwb_le_v : wbytes ≤ off_v := by dsimp only [wbytes, vibesatWasmBytes]; omega
-    have hwo_le : off_w + wbytes ≤ off_v := by dsimp only [off_w, vibesatWasmMemOff]; omega
-    have hwb_lt : wbytes < 2 ^ 64 := by omega
-    have hwb_toNat : (BitVec.ofNat 64 wbytes).toNat = wbytes := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwb_lt]
-    have hsum : off_w + (wbytes + (gap1 + (24 + tailRem))) = wlen := by omega
+    have hwo_le : off_w + wbytes ≤ off_v := vibesatWasmMemOff_add_bytes_le_vmBase hs.1
+    have hv_le_w : off_v + 24 ≤ wlen :=
+      Nat.le_trans (Nat.add_le_add_left (by decide : 24 ≤ 32) _) hvm.2.2.1
+    have hwb_toNat : (BitVec.ofNat 64 wbytes).toNat = wbytes :=
+      bv64_toNat_ofNat_lt (Nat.lt_of_le_of_lt hwb_b.2 (by decide))
+    have hsum : off_w + (wbytes + (gap1 + (24 + tailRem))) = wlen := by
+      rw [← Nat.add_assoc, ← Nat.add_assoc, Nat.add_sub_of_le hwo_le,
+        ← Nat.add_assoc, Nat.add_sub_of_le hv_le_w]
+    have hwlen_le : wlen ≤ 2 ^ 64 :=
+      Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit_w)
+    have hsum_le : off_w + (wbytes + (gap1 + (24 + tailRem))) ≤ 2 ^ 64 := hsum.symm ▸ hwlen_le
+    have h3_le := Nat.le_trans (Nat.le_add_left _ _) hsum_le
+    have h2_le := Nat.le_trans (Nat.le_add_left _ _) h3_le
+    have h1_le := Nat.le_trans (Nat.le_add_left _ _) h2_le
     have hm_cells' : ((cell64 vm b2 ⋆ cell64 (vm + 8#64) memLen' ⋆
           cell64 (vm + 16#64) (BitVec.ofNat 64 wbytes)) ⋆
         (region b2 wbytes ⋆ bytes inPtr cnfBytes ⋆ region workPtr off_w ⋆
@@ -1196,31 +1111,15 @@ private theorem wasmMemInv_recombine_region {carve : Bool} {inPtr workPtr memLen
         (region b2 wbytes ⋆ bytes inPtr cnfBytes ⋆ region workPtr off_w ⋆
           region b3 gap1 ⋆ region (vm + 24#64) tailRem)) m :=
       sep_mono (fun _ h => cells3_to_region24 h) hm_cells'
-    have h1 := region_split (a := vm) (n1 := 24) (n2 := tailRem) (by
-      have hvm_nat : vm.toNat = workPtr.toNat + off_v := by
-        dsimp only [vm, off_v]
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      omega)
-    have h2 := region_split (a := b3) (n1 := gap1) (n2 := 24 + tailRem) (by
-      have hb3_nat : b3.toNat = workPtr.toNat + off_w + wbytes := by
-        dsimp only [b3, b2, off_w, wbytes]
-        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, BitVec.toNat_add, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-        omega
-      omega)
-    have h3 := region_split (a := b2) (n1 := wbytes) (n2 := gap1 + (24 + tailRem)) (by
-      have hb2_nat : b2.toNat = workPtr.toNat + off_w := by
-        dsimp only [b2, off_w]
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      omega)
+    have h1 := region_split (a := vm) (n1 := 24) (n2 := tailRem) h1_le
+    have h2 := region_split (a := b3) (n1 := gap1) (n2 := 24 + tailRem) h2_le
+    have h3 := region_split (a := b2) (n1 := wbytes) (n2 := gap1 + (24 + tailRem)) h3_le
     have h4 := region_split (a := workPtr) (n1 := off_w)
-      (n2 := wbytes + (gap1 + (24 + tailRem))) (by omega)
+      (n2 := wbytes + (gap1 + (24 + tailRem))) hsum_le
     have hvm_eq : b3 + BitVec.ofNat 64 gap1 = vm := by
       dsimp only [b3, b2, vm, gap1]
       rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
-        show off_w + (wbytes + (off_v - (off_w + wbytes))) = off_v by omega]
+        ← Nat.add_assoc, Nat.add_sub_of_le hwo_le]
     have ht : (bytes inPtr cnfBytes ⋆
         (region workPtr off_w ⋆ (region b2 wbytes ⋆
           (region b3 gap1 ⋆ (region vm 24 ⋆ region (vm + 24#64) tailRem))))) m := fperm!% hm_r24
@@ -1233,6 +1132,76 @@ private theorem wasmMemInv_recombine_region {carve : Bool} {inPtr workPtr memLen
       change (bytes workPtr wOut ⋆ bytes inPtr cnfBytes) m at hm
       rw [sep_comm]; exact hm
     exact ⟨wOut, hwlen, hm'⟩
+
+private theorem vibesat_solve_bytes_wasm_detEnv_spec {topoMod : Module} {carve : Bool}
+    {inPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat} {m : Mem 64}
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wlen)
+    (hdj : DisjointBytes inPtr cnfBytes.length workPtr wlen)
+    (hsh : VibesatCarveShape carve wlen)
+    (hm_inv : if carve then
+      WasmMemInv true (workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen))
+        (workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen))
+        (BitVec.ofNat 64 (vibesatWasmBytes wlen)) (BitVec.ofNat 64 (vibesatWasmBytes wlen))
+        (fun hm => (solveBytesMem inPtr workPtr cnfBytes (vibesatWasmMemOff wlen) ⋆
+          (region (workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen) +
+            BitVec.ofNat 64 (vibesatWasmBytes wlen))
+            (vibesatVmBaseOff wlen - (vibesatWasmMemOff wlen + vibesatWasmBytes wlen)) ⋆
+          region ((workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen)) + 24#64)
+            (wlen - (vibesatVmBaseOff wlen + 24)))) hm) m
+    else
+      WasmMemInv false 0#64 0#64 0#64 0#64
+        (fun hm => (solveBytesMem inPtr workPtr cnfBytes wlen ⋆ emp) hm) m) :
+    let ρ := vibesatPlacementOfBuffers carve inPtr workPtr cnfBytes.length wlen
+    let ka := if carve then vibesatWasmMemOff wlen else wlen
+    let vm := if carve then ρ.base 4 else 0#64
+    vibesatDetEnv topoMod ρ "vibesat_solve_bytes_wasm" [i64, i64, i64, i64, i64, i64] [i64]
+      (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, vm, ()) m
+      (fun rs m' =>
+        (rs.1 = 10#64 → ∃ vp mv_w : BitVec 64,
+          loadVal m' i64 (workPtr + 2368#64) = some vp ∧
+          loadVal m' i64 (workPtr + 2304#64) = some mv_w ∧
+          3456 ≤ (vp - workPtr).toNat ∧
+          (vp - workPtr).toNat + 2 * mv_w.toNat ≤ ka) ∧
+        ∃ wOut : List UInt8, wOut.length = wlen ∧ (bytes inPtr cnfBytes ⋆ bytes workPtr wOut) m')
+      (fun _ _ _ _ => False) := by
+  have hV := vibesatPlacementOfBuffers_valid hbuf hdj hsh
+  cases carve
+  · exact vibesatDetEnv_has_solve_bytes_wasm topoMod _ _ _ _ _
+      ⟨cnfBytes, wlen, 0#64, 0#64, 0#64, emp, hV, ⟨Nat.le_refl _, Nat.le_refl _⟩, rfl,
+        (Nat.add_sub_of_le hsh.1).symm, rfl, Or.inl rfl,
+        ⟨rfl, rfl, hbuf.in_fit, hbuf.work_fit⟩, hm_inv,
+        fun _ _ _ _ _ h10 hm' => ⟨h10,
+          wasmMemInv_recombine_region (carve := false) (memLen' := 0#64) hbuf.work_fit hsh hm'⟩⟩
+  · have hs := hsh.2 rfl
+    have hvm := vibesatVmBaseOff_bounds hs.1
+    have hwo_le := vibesatWasmMemOff_add_bytes_le_vmBase hs.1
+    have hka_le : vibesatWasmMemOff wlen ≤ wlen :=
+      Nat.le_trans hs.2.2 (Nat.le_trans (Nat.le_add_right _ _) hvm.2.2.1)
+    have hmem_cap : (BitVec.ofNat 64 (vibesatWasmBytes wlen)).toNat ≤
+        vibesatVmBaseOff wlen - vibesatWasmMemOff wlen := by
+      rw [bv64_toNat_ofNat_lt (Nat.lt_of_le_of_lt (vibesatWasmBytes_bounds wlen).2 (by decide))]
+      exact Nat.le_sub_of_add_le (Nat.add_comm _ _ ▸ hwo_le)
+    have hb_vm : (workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen) != 0#64) = true :=
+      bne_iff_ne.mpr (hV.nonnull 4 (by decide))
+    exact vibesatDetEnv_has_solve_bytes_wasm topoMod _ _ _ _ _
+      ⟨cnfBytes, vibesatWasmMemOff wlen,
+        workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen),
+        BitVec.ofNat 64 (vibesatWasmBytes wlen),
+        BitVec.ofNat 64 (vibesatWasmBytes wlen),
+        region (workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen) +
+          BitVec.ofNat 64 (vibesatWasmBytes wlen))
+          (vibesatVmBaseOff wlen - (vibesatWasmMemOff wlen + vibesatWasmBytes wlen)) ⋆
+        region ((workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen)) + 24#64)
+          (wlen - (vibesatVmBaseOff wlen + 24)),
+        hV, ⟨Nat.le_refl _, Nat.le_refl _⟩, rfl, (Nat.add_sub_of_le hs.2.1).symm, rfl,
+        Or.inr ⟨rfl, rfl, hmem_cap⟩,
+        ⟨rfl, rfl, hbuf.in_fit, Nat.lt_of_le_of_lt (Nat.add_le_add_left hka_le _) hbuf.work_fit⟩,
+        by simp only [WasmMemInv, vibesatPlacementOfBuffers, ↓reduceIte] at hm_inv ⊢
+           rw [hb_vm]; exact hm_inv,
+        fun _ memLen' _ _ _ h10 hm' => ⟨h10,
+          wasmMemInv_recombine_region (carve := true) (memLen' := memLen') hbuf.work_fit hsh
+            (by simp only [WasmMemInv, vibesatPlacementOfBuffers, ↓reduceIte] at hm' ⊢
+                rw [hb_vm] at hm'; exact hm')⟩⟩
 
 public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Module}
     {wf : WFunc} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
@@ -1310,127 +1279,23 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
   have hsz := vibesatPlacementOfBuffers_sameSize carve inPtr₁ workPtr₁ inPtr₂ workPtr₂
     cnfBytes.length wlen
   have hfit := vibesatPlacementOfBuffers_relocMidFit hbuf₁ hsh
-  have hcarve₁ : ρ₁.base 2 = ρ₁.base 1 + 3456#64 := rfl
-  have hcarve₂ : ρ₂.base 2 = ρ₂.base 1 + 3456#64 := rfl
-  have hcal := cal_tbl_vibesat_wasm hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hg_tbl_dom hg_disj_tbl hGuestChk ⟨hV₁, hV₂, hsz⟩ hfit rfl hcarve₁ hcarve₂
+  have hcal_chk := vibesat_calleeRelocChecked full_moduleOk.nodup hnd hg_tbl_dom hg_disj_tbl
+    hGuestChk
+  have hDetOk : ∀ ρ, ModuleOk (vibesatDetEnv topoMod ρ) (vibesatLinkedMod topoMod) :=
+    vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hcal := cal_tbl_vibesat_wasm hnd hcal_chk hDetOk ⟨hV₁, hV₂, hsz⟩ hfit rfl rfl rfl
   have hka_le : ka ≤ wlen := by
     cases hcarve : carve <;> simp only [ka, hcarve, Bool.false_eq_true, ↓reduceIte]
     · exact Nat.le_refl _
     · have hs := hsh.2 hcarve
-      have hvm := vibesatVmBaseOff_bounds hs.1
-      omega
-  have hka_sz : ka = 3456 + ρ₁.size 2 := by
-    cases hcarve : carve <;> simp only [ka, ρ₁, vibesatPlacementOfBuffers, hcarve,
-      Bool.false_eq_true, ↓reduceIte]
-    · have := hsh.1; omega
-    · have := (hsh.2 hcarve).2.1; omega
-  have hka_sz₂ : ka = 3456 + ρ₂.size 2 := by
-    rw [← hsz 2 (by decide)]; exact hka_sz
-  have mk_spec : ∀ (inPtr workPtr : BitVec 64)
-      (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wlen)
-      (hdj : DisjointBytes inPtr cnfBytes.length workPtr wlen)
-      {m : Mem 64}
-      (hm_inv : if carve then
-        WasmMemInv true (workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen))
-          (workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen))
-          (BitVec.ofNat 64 (vibesatWasmBytes wlen)) (BitVec.ofNat 64 (vibesatWasmBytes wlen))
-          (fun hm => (solveBytesMem inPtr workPtr cnfBytes (vibesatWasmMemOff wlen) ⋆
-            (region (workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen) +
-              BitVec.ofNat 64 (vibesatWasmBytes wlen))
-              (vibesatVmBaseOff wlen - (vibesatWasmMemOff wlen + vibesatWasmBytes wlen)) ⋆
-            region ((workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen)) + 24#64)
-              (wlen - (vibesatVmBaseOff wlen + 24)))) hm) m
-      else
-        WasmMemInv false 0#64 0#64 0#64 0#64
-          (fun hm => (solveBytesMem inPtr workPtr cnfBytes wlen ⋆ emp) hm) m),
-      let ρ := vibesatPlacementOfBuffers carve inPtr workPtr cnfBytes.length wlen
-      let vm := if carve then ρ.base 4 else 0#64
-      vibesatDetEnv topoMod ρ "vibesat_solve_bytes_wasm" [i64, i64, i64, i64, i64, i64] [i64]
-        (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, vm, ()) m
-        (fun rs m' =>
-          (rs.1 = 10#64 → ∃ vp mv_w : BitVec 64,
-            loadVal m' i64 (workPtr + 2368#64) = some vp ∧
-            loadVal m' i64 (workPtr + 2304#64) = some mv_w ∧
-            3456 ≤ (vp - workPtr).toNat ∧
-            (vp - workPtr).toNat + 2 * mv_w.toNat ≤ ka) ∧
-          ∃ wOut : List UInt8, wOut.length = wlen ∧ (bytes inPtr cnfBytes ⋆ bytes workPtr wOut) m')
-        (fun _ _ _ _ => False) := by
-    intro inPtr workPtr hbuf hdj m hm_inv ρ vm
-    have hV := vibesatPlacementOfBuffers_valid hbuf hdj hsh
-    have hInCnf : InRIn ρ inPtr cnfBytes.length := ⟨Nat.le_refl _, by
-      change inPtr.toNat + cnfBytes.length ≤ inPtr.toNat + cnfBytes.length; omega⟩
-    have hka_sz_ρ : ka = 3456 + ρ.size 2 := by
-      cases hcarve : carve <;> simp only [ka, ρ, vibesatPlacementOfBuffers, hcarve,
-        Bool.false_eq_true, ↓reduceIte]
-      · have := hsh.1; omega
-      · have := (hsh.2 hcarve).2.1; omega
-    have hPre : SolveBytesPre inPtr (BitVec.ofNat 64 cnfBytes.length) workPtr (BitVec.ofNat 64 ka)
-        cnfBytes ka :=
-      ⟨rfl, rfl, hbuf.in_fit, by have := hbuf.work_fit; omega⟩
-    cases hcarve : carve
-    · simp only [hcarve, Bool.false_eq_true, ↓reduceIte] at hm_inv ka vm ⊢
-      have hvm0 : vm = 0#64 := by simp [vm, hcarve]
-      have hka_w : ka = wlen := by simp [ka, hcarve]
-      have hPre' : SolveBytesPre inPtr (BitVec.ofNat 64 cnfBytes.length) workPtr
-          (BitVec.ofNat 64 wlen) cnfBytes wlen := by
-        simpa [hka_w] using hPre
-      rw [hvm0, hka_w]
-      exact vibesatDetEnv_has_solve_bytes_wasm topoMod ρ _ _ _ _
-        ⟨cnfBytes, wlen, 0#64, 0#64, 0#64, emp, hV, hInCnf, rfl,
-          by simp [ρ, hcarve, vibesatPlacementOfBuffers]; have := hsh.1; omega, rfl,
-          Or.inl rfl, hPre', hm_inv, fun r memLen' m' _ _ h10 hm' =>
-          ⟨fun hr => by simpa [hka_w] using h10 hr,
-            wasmMemInv_recombine_region (carve := false) (memLen' := 0#64) hbuf.work_fit
-              (hcarve ▸ hsh)
-              (by dsimp only [WasmMemInv] at hm' ⊢
-                  simp only [Bool.false_eq_true, ↓reduceIte] at hm' ⊢; exact hm')⟩⟩
-    · simp only [hcarve, ↓reduceIte] at hm_inv ka vm ⊢
-      have hs := hsh.2 hcarve
-      have hvm := vibesatVmBaseOff_bounds hs.1
-      have hwb_b := vibesatWasmBytes_bounds wlen
-      have hvm4 : vm = workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen) := by
-        simp [vm, hcarve, ρ, vibesatPlacementOfBuffers]
-      have hka_o : ka = vibesatWasmMemOff wlen := by simp [ka, hcarve]
-      have hPre' : SolveBytesPre inPtr (BitVec.ofNat 64 cnfBytes.length) workPtr
-          (BitVec.ofNat 64 (vibesatWasmMemOff wlen)) cnfBytes (vibesatWasmMemOff wlen) := by
-        simpa [hka_o] using hPre
-      have hwb_le_v : vibesatWasmBytes wlen ≤ vibesatVmBaseOff wlen := by
-        dsimp only [vibesatWasmBytes]; omega
-      have hwo_le : vibesatWasmMemOff wlen + vibesatWasmBytes wlen ≤ vibesatVmBaseOff wlen := by
-        dsimp only [vibesatWasmMemOff]; omega
-      have hmem_cap : (BitVec.ofNat 64 (vibesatWasmBytes wlen)).toNat ≤ ρ.size 3 := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        simp only [ρ, vibesatPlacementOfBuffers, hcarve, ↓reduceIte]
-        omega
-      have hmem_b3 : ρ.base 3 = workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen) := by
-        simp [ρ, hcarve, vibesatPlacementOfBuffers]
-      have hmem_b4 : ρ.base 4 = workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen) := by
-        simp [ρ, hcarve, vibesatPlacementOfBuffers]
-      have hb_vm : (workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen) != 0#64) = true :=
-        bne_iff_ne.mpr (hmem_b4 ▸ hV.nonnull 4 (by decide))
-      rw [hvm4, hka_o]
-      exact vibesatDetEnv_has_solve_bytes_wasm topoMod ρ _ _ _ _
-        ⟨cnfBytes, vibesatWasmMemOff wlen,
-          workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen),
-          BitVec.ofNat 64 (vibesatWasmBytes wlen),
-          BitVec.ofNat 64 (vibesatWasmBytes wlen),
-          region (workPtr + BitVec.ofNat 64 (vibesatWasmMemOff wlen) +
-            BitVec.ofNat 64 (vibesatWasmBytes wlen))
-            (vibesatVmBaseOff wlen - (vibesatWasmMemOff wlen + vibesatWasmBytes wlen)) ⋆
-          region ((workPtr + BitVec.ofNat 64 (vibesatVmBaseOff wlen)) + 24#64)
-            (wlen - (vibesatVmBaseOff wlen + 24)),
-          hV, hInCnf, rfl, hka_o.symm.trans hka_sz_ρ, rfl,
-          Or.inr ⟨hmem_b4.symm, hmem_b3.symm, hmem_cap⟩, hPre',
-          by dsimp only [WasmMemInv] at hm_inv ⊢; rw [hb_vm]; exact hm_inv,
-          fun r memLen' m' _ _ h10 hm' =>
-            ⟨fun hr => by simpa [hka_o] using h10 hr,
-              wasmMemInv_recombine_region (carve := true) hbuf.work_fit (hcarve ▸ hsh)
-                (by dsimp only [WasmMemInv] at hm' ⊢; rw [hb_vm] at hm'; exact hm')⟩⟩
-  have hwp₁ := mk_spec inPtr₁ workPtr₁ hbuf₁ hdj₁ hm₁_inv
-  have hwp₂ := mk_spec inPtr₂ workPtr₂ hbuf₂ hdj₂ hm₂_inv
-  have hDetOk₁ := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₁
-  have hDetOk₂ := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₂
+      exact Nat.le_trans hs.2.2 (Nat.le_trans (Nat.le_add_right _ _)
+        (vibesatVmBaseOff_bounds hs.1).2.2.1)
+  have hwp₁ := vibesat_solve_bytes_wasm_detEnv_spec (topoMod := topoMod) (fuel := fuel)
+    hbuf₁ hdj₁ hsh hm₁_inv
+  have hwp₂ := vibesat_solve_bytes_wasm_detEnv_spec (topoMod := topoMod) (fuel := fuel)
+    hbuf₂ hdj₂ hsh hm₂_inv
+  have hDetOk₁ := hDetOk ρ₁
+  have hDetOk₂ := hDetOk ρ₂
   have hops_g : topoMod.opsDet = true := by
     rw [Module.opsDet, List.all_eq_true]
     intro fn hfn
@@ -1446,20 +1311,26 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
   obtain ⟨⟨_, wOut₂, hw2_len, hm2_out⟩, _, _⟩ :=
     detOutcome_spec hDetOk₂ rfl (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hwp₂
   have hrc : ScalRel vibesatRelocCfg ρ₁ ρ₂ (.regCap 0 0) i64 (BitVec.ofNat 64 cnfBytes.length) := by
-    have hf1 := hbuf₁.in_fit
-    have hclen_nat : (BitVec.ofNat 64 cnfBytes.length).toNat = cnfBytes.length := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hclen_nat : (BitVec.ofNat 64 cnfBytes.length).toNat = cnfBytes.length :=
+      bv64_toNat_ofNat_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hbuf₁.in_fit)
     exact ⟨by decide, Nat.zero_le _, by rw [hclen_nat]; exact Nat.le_refl _⟩
   have hbc : ScalRel vibesatRelocCfg ρ₁ ρ₂ (.baseCap 1 0) i64 (BitVec.ofNat 64 ka) := by
-    have hwf1 := hbuf₁.workHeadroom; have hwf2 := hbuf₂.workHeadroom
-    have hka_nat : (BitVec.ofNat 64 ka).toNat = ka := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hka_nat : (BitVec.ofNat 64 ka).toNat = ka :=
+      bv64_toNat_ofNat_lt (Nat.lt_of_le_of_lt (Nat.le_trans hka_le (Nat.le_add_left _ _))
+        hbuf₁.work_fit)
     have hle_tot : ka ≤ totalRegionSize vibesatRelocCfg ρ₁ := by
-      have hsum := vibesat_totalRegionSize_v (inLen := cnfBytes.length) inPtr₁ workPtr₁ hsh
-      rw [hsum]; cases carve <;> simp <;> omega
+      rw [vibesat_totalRegionSize_v (inLen := cnfBytes.length) inPtr₁ workPtr₁ hsh]
+      cases carve <;> simp only [Bool.false_eq_true, ↓reduceIte]
+      · exact Nat.le_trans hka_le (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _))
+      · exact Nat.le_trans hka_le (Nat.le_add_left _ _)
+    have h1le : 1 ≤ 2 ^ 40 := by decide
     exact ⟨by decide, Nat.zero_le _, by rw [hka_nat]; exact hle_tot,
-      by rw [hka_nat]; change workPtr₁.toNat + ka + 1 < 2 ^ 64; omega,
-      by rw [hka_nat]; change workPtr₂.toNat + ka + 1 < 2 ^ 64; omega⟩
+      by rw [hka_nat]
+         exact Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add_left hka_le _) h1le)
+           hbuf₁.workHeadroom,
+      by rw [hka_nat]
+         exact Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add_left hka_le _) h1le)
+           hbuf₂.workHeadroom⟩
   have hc0₁ : ValRel vibesatRelocCfg ρ₁ ρ₂ kInBase i64 inPtr₁ inPtr₂ :=
     ⟨by decide, 0, Nat.le_refl _, Nat.le_refl _, Nat.dvd_refl _, Nat.zero_le _,
       (BitVec.add_zero _).symm, (BitVec.add_zero _).symm⟩
@@ -1490,10 +1361,12 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
   refine ⟨hr_eq, hreloc.2, wOut₁, wOut₂, hw1_len, hw2_len, hm1_out, hm2_out, hsc, ?_⟩
   intro h10
   obtain ⟨vp, mv_w, hlv_vp, hlv_mv, hge, hhi⟩ := hvp10 h10
-  have hw3456 := hsh.1
-  have hfit1_w : wOut₁.length ≤ 2 ^ 64 := by have := hbuf₁.work_fit; omega
-  obtain ⟨vp', hlv_vp', hvp_rd⟩ := readU64LE_eq_loadVal (off := 2368) hfit1_w hm1_w (by omega)
-  obtain ⟨mv', hlv_mv', hmv_rd⟩ := readU64LE_eq_loadVal (off := 2304) hfit1_w hm1_w (by omega)
+  have hfit1_w : wOut₁.length ≤ 2 ^ 64 :=
+    hw1_len ▸ Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hbuf₁.work_fit)
+  obtain ⟨vp', hlv_vp', hvp_rd⟩ := readU64LE_eq_loadVal (off := 2368) hfit1_w hm1_w
+    (hw1_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hsh.1)
+  obtain ⟨mv', hlv_mv', hmv_rd⟩ := readU64LE_eq_loadVal (off := 2304) hfit1_w hm1_w
+    (hw1_len ▸ Nat.le_trans (by decide : 2304 + 8 ≤ 3456) hsh.1)
   rw [hlv_vp, Option.some.injEq] at hlv_vp'; subst hlv_vp'
   rw [hlv_mv, Option.some.injEq] at hlv_mv'; subst hlv_mv'
   rw [← hvp_rd] at hge hhi; rw [← hmv_rd] at hhi
