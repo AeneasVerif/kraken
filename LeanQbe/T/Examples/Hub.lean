@@ -1545,6 +1545,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp9
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatPosWit
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Arena
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7ArenaCps
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7ArenaDrivers
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
