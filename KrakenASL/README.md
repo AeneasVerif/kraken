@@ -26,10 +26,10 @@ assumptions about the environment (little-endian data, no checked pointer arithm
 implementation choices the spec constrains only by an assertion, ...) are tabulated in
 "The environment, clause by clause" there.
 
-In scope are 133 instruction classes: the integer data-processing instructions, the branches, and
+In scope are 135 instruction classes: the integer data-processing instructions, the branches, and
 the single-register loads and stores with an immediate offset (all widths and the unscaled forms),
-the same loads and stores with a register offset, `LDR`/`LDRSW` from a label, `PRFM`, and the
-general-register pairs (`LDP`, `STP`, `LDPSW`).
+the same loads and stores with a register offset, `LDR`/`LDRSW` from a label, `PRFM`, the
+general-register pairs (`LDP`, `STP`, `LDPSW`), and the barriers `DMB` and `ISB`.
 [`RATCHET.md`](RATCHET.md) has the table. No instruction is
 listed as imprecise. Excluded are branches and `ADR`/`ADRP` whose target is in a form Kraken's
 parser never produces, which assemblers read differently (finding 16), and the loads and stores

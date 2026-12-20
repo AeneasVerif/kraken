@@ -122,6 +122,9 @@ instance : ToString CondCode where toString
   | .o => "o" | .no => "no" | .c => "b" | .nc => "ae" | .z => "e" | .nz => "ne" | .be => "be" | .a => "a"
   | .s => "s" | .ns => "ns" | .p => "p" | .np => "np" | .l => "l" | .ge => "ge" | .le => "le" | .g => "g"
 
+instance : ToString ZfCond where toString
+  | .e => "e" | .ne => "ne"
+
 instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => v.toImmStr
@@ -192,6 +195,9 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .bsf dst src => s!"bsf {dst}, {src.toStr addr_w}"
   | .bsr dst src => s!"bsr {dst}, {src.toStr addr_w}"
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
+  | .bt a b => s!"bt {a.toStr addr_w}, {b.toStr addr_w}"
+  | .bts dst src => s!"bts {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .btr dst src => s!"btr {dst.toStr addr_w}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"
   | .xchg dst src => s!"xchg {dst.toStr addr_w}, {src}"
   | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm.toImmStr}"
@@ -202,6 +208,9 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
   | .jrcxz l => match addr_w with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
+  | .loop cond l =>
+    let pfx := match addr_w with | .W16 => "addr16 " | .W32 => "addr32 " | _ => ""
+    s!"{pfx}loop{cond.elim "" toString} {l}"
   | .jmp tgt => s!"jmp {tgt.toStr addr_w}"
   | .call tgt => s!"call {tgt.toStr addr_w}"
   | .ret => "ret"

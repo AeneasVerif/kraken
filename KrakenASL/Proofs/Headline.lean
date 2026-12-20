@@ -5,6 +5,7 @@ public import KrakenASL.Proofs.AddSubExt
 public import KrakenASL.Proofs.AddSubImm
 public import KrakenASL.Proofs.AddSubShift
 public import KrakenASL.Proofs.Adr
+public import KrakenASL.Proofs.Barriers
 public import KrakenASL.Proofs.Bitfield
 public import KrakenASL.Proofs.Branch
 public import KrakenASL.Proofs.Carry
@@ -116,9 +117,9 @@ theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
   case LDP => exact Proofs.LdStPair.ldp_encode_iff _ _ _ _ val
   case STP => exact Proofs.LdStPair.stp_encode_iff _ _ _ _ val
   case LDPSW => exact Proofs.LdStPair.ldpsw_encode_iff _ _ _ val
-  all_goals simp only [encode, encodeRegN, encodePrfm, encodePair, Instr.inScope, Instr.inScopeRegN,
-    Instr.inScopePrfm, Instr.inScopePair, Instr.isEncodable, Instr.isEncodableRegN,
-    Instr.isEncodablePrfm, Instr.isEncodablePair]
+  all_goals simp only [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier, Instr.inScope,
+    Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier, Instr.isEncodable,
+    Instr.isEncodableRegN, Instr.isEncodablePrfm, Instr.isEncodablePair, Instr.isEncodableBarrier]
   all_goals (try split) <;> simp_all
 
 theorem encode_eq_nil_of_not_inScope (i : Instr) (h : i.inScope = false) (val : ConstExpr → Int64) :
@@ -249,8 +250,10 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case LDP => exact (Proofs.LdStPair.ldp_matchesASL _ _ _ _ hs h).toMatchesASL
     case STP => exact (Proofs.LdStPair.stp_matchesASL _ _ _ _ hs h).toMatchesASL
     case LDPSW => exact (Proofs.LdStPair.ldpsw_matchesASL _ _ _ hs h).toMatchesASL
+    case DMB => exact (Proofs.Barriers.dmb_matchesASL _).toMatchesASL
+    case ISB => exact Proofs.Barriers.isb_matchesASL.toMatchesASL
     all_goals
-      exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+      exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 
 /-- What is in scope has an encoding, and nothing else does. -/
 theorem scope_encoded : ScopeEncoded := encode_ne_nil_iff
@@ -686,7 +689,7 @@ theorem ldp_justified [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
   · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
       Proofs.LdStPair.ldp_completes w d1 d2 base c ix p,
       Proofs.LdStPair.ldp_undef w d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
-  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 
 theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W64, .LDPSW d1 d2 a⟩ = true)
@@ -699,7 +702,7 @@ theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
   · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
       Proofs.LdStPair.ldpsw_completes d1 d2 base c ix p,
       Proofs.LdStPair.ldpsw_undef d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
-  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 
 theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .STP s1 s2 a⟩ = true) (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true)
@@ -711,7 +714,7 @@ theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
   · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
       Proofs.LdStPair.stp_completes w s1 s2 base c ix p,
       Proofs.LdStPair.stp_undef w s1 s2 base c ix p e hu he _ (pairUndefSt _ _)⟩
-  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 
 /-- For each instruction of `Instr.unpredictable` the encoder encodes, Kraken completes from a
 state where the spec, with an allowed choice, raises Undefined Instruction. The encoder encodes
@@ -736,7 +739,7 @@ theorem unpredictable_justified : UnpredictableJustified := by
   case STP => exact stp_justified _ _ _ _ hu hs p e he hp
   case LDPSW => exact ldpsw_justified _ _ _ hu hs p e he hp
   all_goals first
-    | (simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair] at hs; done)
+    | (simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier] at hs; done)
     | (simp [Instr.unpredictable] at hu; done)
 
 /-- So no soundness theorem holds for them at a user-space placement: Kraken runs on to `p.upper`,

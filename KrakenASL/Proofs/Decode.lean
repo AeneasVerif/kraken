@@ -1288,6 +1288,27 @@ def prfmRegOk (hi : BitVec 2) : Bool :=
 theorem prfm_reg_ok (op : PrefetchOp) : prfmRegOk ((prfopField op).extractLsb' 3 2) = true := by
   rcases prfHi_ne op with h | h | h <;> rw [h] <;> decide +kernel
 
+/-! ### Barriers -/
+
+theorem dmb_fixed (crm : BitVec 4) : barrierWord crm 0b101 &&& 0xfffff0ff#32 = 0xd50330bf#32 := by
+  ext i hi
+  simp only [barrierWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+theorem isb_fixed : barrierWord 0b1111 0b110 &&& 0xfffff0ff#32 = 0xd50330df#32 := by decide
+
+theorem instr_dmb_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xfffff0ff#32 &&& (enc.value ^^^ 0xd50330bf#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_dmb).map (·.name)) = true := by
+  decide +kernel
+
+theorem instr_isb_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xfffff0ff#32 &&& (enc.value ^^^ 0xd50330df#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_isb).map (·.name)) = true := by
+  decide +kernel
+
 /-- Every encoding in the XML matching a load or store (register offset) word of `cls` is one of
 `cls`'s, given its table check. -/
 theorem regN_unique {cls : Cls} {size opc : BitVec 2} (ht : regNOk cls size opc = true)
@@ -1790,7 +1811,13 @@ theorem decode_unique : DecodeUnique := by
           exact unique_of (ldStPair_fixed ..) (stp_post_index_encodings_ok _) enc henc hm
         · obtain ⟨_, rfl⟩ := ldStPairEnc_mem he
           exact unique_of (ldStPair_fixed ..) ldpsw_post_index_encodings_ok enc henc hm
-        · simp at he
+        · unfold encodeBarrier at he
+          split at he
+          · simp only [List.mem_singleton] at he; subst he
+            exact unique_of (dmb_fixed ..) instr_dmb_encodings_ok enc henc hm
+          · simp only [List.mem_singleton] at he; subst he
+            exact unique_of isb_fixed instr_isb_encodings_ok enc henc hm
+          · simp at he
 
 /-- Every class the encoder emits is listed in `encoderClasses` (and so, by `prepare.py`'s check, in
 `roots.txt`). -/
@@ -1958,6 +1985,10 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
     · unfold encodePair at he
       split at he
       all_goals try (obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]; done)
-      simp at he
+      unfold encodeBarrier at he
+      split at he
+      · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+      · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+      · simp at he
 
 end KrakenASL

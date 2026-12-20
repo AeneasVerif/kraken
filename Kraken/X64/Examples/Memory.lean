@@ -231,6 +231,40 @@ theorem loadOpenPremises_correct [WellFormedLayout loadOpenPremises] (v : UInt64
   tactic =>
   exact .done _ ⟨rfl, rfl⟩
 
+def xchgSlot : Program := ⸨prog|
+  xchgq %rax, -8(%rsp)⸩
+
+theorem xchgSlot_correct [WellFormedLayout xchgSlot] (v : UInt64) (R : DataMem → Prop) :
+    FragmentSpec xchgSlot
+      (fun s => s.dmem =⋆ Eq (v.At (s.regs.rsp.toBitVec - 8#64)) ⋆ R)
+      (fun s s' => s'.regs.rax = v ∧
+        s'.dmem =⋆
+          Eq ((Int.toBytes 8 s.regs.rax.toBitVec.toInt).At (s.regs.rsp.toBitVec - 8#64)) ⋆ R) := by
+  intro s h_mem
+  kprologue xchgSlot with s
+  have h_addr : rsp.toBitVec + BitVec.ofInt 64 (-8) = rsp.toBitVec - 8#64 := by grind
+  rw [← h_addr] at h_mem
+  have h_mem1 := Mem.storeInt_sep (rsp.toBitVec + BitVec.ofInt 64 (-8)) 8 v.toBytes R mem
+    ⟨h_mem, UInt64.toBytes_length _⟩ rax.toBitVec.toInt
+  sym =>
+  kstep
+  case h_mem =>
+    tactic =>
+      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
+      exact h_mem
+  case h_len => exact UInt64.toBytes_length _
+  kstep
+  tactic =>
+  refine .done _ ⟨rfl, ?_, ?_⟩
+  · exact UInt64.eq_of_toBitVec_eq (BitVec.ofInt_ofBytes_toBytes 64 8 rfl v.toBitVec)
+  · simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+      BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
+    rw [← h_addr]
+    exact h_mem1
+
 def dynamicBufferSlice : Program := ⸨prog|
   movq $42, %rcx
   movq %rcx, (%rdi, %r9, 8)
