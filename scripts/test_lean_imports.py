@@ -587,5 +587,47 @@ class TestBareRepoReadFileGuard(unittest.TestCase):
         self.assertEqual(errs, [], f"unexpected bare CWD-relative reads in LeanQbe/: {errs}")
 
 
+class TestScanCacheAllowlistKeying(unittest.TestCase):
+    """R3 P1-2: scan cache must path-key LCNF_EXT_TCB_FILES / LCNF_SNAP_RESTORE_FILES."""
+
+    def test_evil_scan_cache_r3_lcnf_tcb_copy_detected(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="r3_scancache_test_") as td:
+            tdir = Path(td)
+            cache_home = tdir / "xdg_cache"
+            repo_sim = tdir / "repo"
+            (repo_sim / "scripts").mkdir(parents=True)
+            (repo_sim / "LeanQbe").mkdir(parents=True)
+            tcb_src = (REPO_ROOT / "scripts" / "AuditAxiomsIR.lean").read_text(encoding="utf-8")
+            (repo_sim / "scripts" / "AuditAxiomsIR.lean").write_text(tcb_src, encoding="utf-8")
+            git_ok(repo_sim, "init", "-q")
+            git_ok(repo_sim, "add", "scripts/AuditAxiomsIR.lean")
+            env_patch = {"XDG_CACHE_HOME": str(cache_home)}
+            with mock.patch.dict(os.environ, env_patch, clear=False):
+                os.environ.pop("LEANQBE_NO_SCAN_CACHE", None)
+                n1, hits1 = li.scan_forbidden_tokens_with_count(repo_sim)
+                self.assertEqual(n1, 1)
+                self.assertEqual(hits1, [])
+                # Copy identical blob to a non-allowlisted path with warm cache.
+                (repo_sim / "LeanQbe" / "EvilCopy.lean").write_text(tcb_src, encoding="utf-8")
+                git_ok(repo_sim, "add", "LeanQbe/EvilCopy.lean")
+                n2, hits2 = li.scan_forbidden_tokens_with_count(repo_sim)
+                self.assertEqual(n2, 2)
+                self.assertGreater(len(hits2), 0, "warm scan cache bypassed banned token scan!")
+                with mock.patch.dict(os.environ, {"LEANQBE_NO_SCAN_CACHE": "1"}):
+                    n3, hits3 = li.scan_forbidden_tokens_with_count(repo_sim)
+                self.assertEqual((n2, hits2), (n3, hits3))
+
+    def test_scan_cache_version_hashes_lcnf_allowlists(self) -> None:
+        v0 = li._scan_cache_version()
+        with mock.patch.object(li, "LCNF_EXT_TCB_FILES", li.LCNF_EXT_TCB_FILES | {"X.lean"}):
+            self.assertNotEqual(li._scan_cache_version(), v0)
+        with mock.patch.object(li, "LCNF_EXT_TCB_TOKENS", li.LCNF_EXT_TCB_TOKENS | {"xTok"}):
+            self.assertNotEqual(li._scan_cache_version(), v0)
+        with mock.patch.object(
+            li, "LCNF_SNAP_RESTORE_FILES", li.LCNF_SNAP_RESTORE_FILES | {"Y.lean"}
+        ):
+            self.assertNotEqual(li._scan_cache_version(), v0)
+
+
 if __name__ == "__main__":
     unittest.main()

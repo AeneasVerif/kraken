@@ -135,7 +135,7 @@ done
 collect_scripts_core_modules() {
   # Schedule known slowest core test files first to minimize parallel tail latency,
   # then remaining top-level `scripts/test_*.py` files in descending byte-size order.
-  local -a priority=(test_check_pack64_vm test_l2_train_tools test_infra_speedup test_preflight_guards test_lean_lexer)
+  local -a priority=(test_check_pack64_vm test_l2_train_tools test_infra_speedup test_preflight_guards test_lean_lexer test_audit_axioms_lean438 test_audit_axioms_r6)
   local -a rest=()
   local f mod p skip
   for p in "${priority[@]}"; do
@@ -205,7 +205,7 @@ if [ "$VERBOSE" -eq 1 ]; then
 fi
 
 run_unittest_dir() {
-  local sec="$1"
+  local sec="${PY_TEST_TIMEOUT:-$1}"
   local dir="$2"
   local pat="$3"
   timeout "$sec" env PYTHONDONTWRITEBYTECODE=1 \
@@ -214,7 +214,7 @@ run_unittest_dir() {
 }
 
 run_unittest_file() {
-  local sec="$1"
+  local sec="${PY_TEST_TIMEOUT:-$1}"
   local mod="$2"
   timeout "$sec" env PYTHONDONTWRITEBYTECODE=1 \
     python3 "${PY_FLAGS[@]}" -c '

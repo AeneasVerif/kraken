@@ -487,19 +487,25 @@ def resolve_warm_main_wt() -> Path:
 
 
 def audit_axioms_cache_key(root: Path) -> str | None:
-    """Compute 16-char SHA-256 key over `lean-toolchain` + `AuditAxioms{,IR}` + `Std3GuardElab`."""
+    """Compute 16-char SHA-256 key over `lean-toolchain`, `AuditAxioms*`, and `Std3Guard*`."""
     tc, src = root / "lean-toolchain", resolve_script(root, "AuditAxioms.lean")
     if not (tc.is_file() and src.is_file()):
         return None
     h = hashlib.sha256()
     h.update(tc.read_bytes())
     h.update(src.read_bytes())
-    ir_src = src.parent / "AuditAxiomsIR.lean"
-    if ir_src.is_file():
-        h.update(ir_src.read_bytes())
-    std3_src = root / "LeanQbe" / "T" / "Native" / "Std3GuardElab.lean"
-    if std3_src.is_file():
-        h.update(std3_src.read_bytes())
+    for extra in (
+        src.parent / "AuditAxiomsIR.lean",
+        src.parent / "AuditAxiomsC.lean",
+        src.parent / "AuditAxiomsCEmit.lean",
+        src.parent / "AuditAxiomsCInit.lean",
+        root / "LeanQbe" / "T" / "Native" / "Std3GuardElab.lean",
+        root / "LeanQbe" / "T" / "Native" / "Std3GuardC.lean",
+        root / "LeanQbe" / "T" / "Native" / "Std3GuardCEmit.lean",
+        root / "LeanQbe" / "T" / "Native" / "Std3GuardCInit.lean",
+    ):
+        if extra.is_file():
+            h.update(extra.read_bytes())
     return h.hexdigest()[:16]
 
 

@@ -176,12 +176,19 @@ M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
     ).split()
 )
 M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
-    f"LeanQbe/T/Logic/FrameCalc/{m}.lean"
-    for m in (
-        "AC C0Stepper C0StepperCore FastProp FastPropBv Frame HeadCore HeadExpr "
-        "HeadLet Heap KStep Match Registry Repack Rules Session Std/Addr Std/Array "
-        "Std/Bytes Std/C0 Std/List Std/Store Steps Tactic"
-    ).split()
+    {
+        "LeanQbe/T/Native/Std3GuardC.lean",
+        "LeanQbe/T/Native/Std3GuardCEmit.lean",
+        "LeanQbe/T/Native/Std3GuardCInit.lean",
+        *(
+            f"LeanQbe/T/Logic/FrameCalc/{m}.lean"
+            for m in (
+                "AC C0Stepper C0StepperCore FastProp FastPropBv Frame HeadCore HeadExpr "
+                "HeadLet Heap KStep Match Registry Repack Rules Session Std/Addr Std/Array "
+                "Std/Bytes Std/C0 Std/List Std/Store Steps Tactic"
+            ).split()
+        ),
+    }
 )
 M3_EXACT_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
     "LeanQbe/T/FlatLemmas.lean": frozenset({"Lean.Elab.Tactic.Basic"}),
@@ -231,7 +238,8 @@ J1_TIER0_TOP_FILES: frozenset[str] = frozenset(
         "JasminRISCV.lean PlvRISCV.lean "
         "Main.lean MainArm64.lean Att2Intel.lean Bedrock2C.lean "
         "KrakenRunnerX64.lean KrakenRunnerAArch64.lean KrakenRunnerRISCV.lean "
-        "scripts/AuditAxioms.lean scripts/AuditAxiomsIR.lean"
+        "scripts/AuditAxioms.lean scripts/AuditAxiomsIR.lean "
+        "scripts/AuditAxiomsC.lean scripts/AuditAxiomsCEmit.lean scripts/AuditAxiomsCInit.lean"
     ).split()
 )
 J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES: tuple[str, ...] = tuple(

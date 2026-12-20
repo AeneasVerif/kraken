@@ -516,6 +516,9 @@ public import LeanQbe.T.Native.RoSpec
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.StackAbi
 public import LeanQbe.T.Native.Std3Guard
+public import LeanQbe.T.Native.Std3GuardC
+public import LeanQbe.T.Native.Std3GuardCEmit
+public import LeanQbe.T.Native.Std3GuardCInit
 public import LeanQbe.T.Native.Std3GuardElab
 public import LeanQbe.T.Native.Std3GuardSyntax
 public import LeanQbe.T.Native.VerifiedImage

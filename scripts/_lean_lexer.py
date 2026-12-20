@@ -1805,11 +1805,29 @@ BANNED_TOKEN_CORE_WORDS_S = (
     r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
     r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|skipKernelTC|addDeclCore"
     r"|addDeclWithoutChecking|setImplementedBy"
+    r"|addSimpleGroundDecl|simpleGroundDeclExt|SimpleGroundArg|rawReference"
+    r"|saveImpureDeclCore|saveImpureDecl|saveBaseDeclCore|saveMonoDeclCore"
+    r"|impureExt|closedTermCacheExt|impureSigExt|declOrderExt|setDecl"
+    r"|markMeta|setDeclMeta|metaExt|declMetaExt|cacheClosedTermName"
+    r"|recordFinalImpureDecl|saveImpure|cacheSpec|setDeclPublic"
+    r"|postponedCompileDeclsExt|resumeCompilation|builtinPassManager|passManagerExt"
+    r"|addFunctionSummary|functionSummariesExt|setDeclTransparent"
+    r"|baseTransparentDeclsExt|monoTransparentDeclsExt|impureTransparentDeclsExt"
+    r"|markNoConfusion|noConfusionExt|markSparseCasesOn|sparseCasesOnExt|sparseCasesOnInfoExt"
 )
 REPO_P03_CORE_WORDS_S = (
     r"sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
     r"|evalDecideCore|elabDecideConfig|elabAxiom|skipKernelTC|addDeclCore"
     r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy"
+    r"|addSimpleGroundDecl|simpleGroundDeclExt|SimpleGroundArg|rawReference"
+    r"|saveImpureDeclCore|saveImpureDecl|saveBaseDeclCore|saveMonoDeclCore"
+    r"|impureExt|closedTermCacheExt|impureSigExt|declOrderExt|setDecl"
+    r"|markMeta|setDeclMeta|metaExt|declMetaExt|cacheClosedTermName"
+    r"|recordFinalImpureDecl|saveImpure|cacheSpec|setDeclPublic"
+    r"|postponedCompileDeclsExt|resumeCompilation|builtinPassManager|passManagerExt"
+    r"|addFunctionSummary|functionSummariesExt|setDeclTransparent"
+    r"|baseTransparentDeclsExt|monoTransparentDeclsExt|impureTransparentDeclsExt"
+    r"|markNoConfusion|noConfusionExt|markSparseCasesOn|sparseCasesOnExt|sparseCasesOnInfoExt"
 )
 NATIVE_CFG_PRE_RE_S = (
     r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig"
@@ -1817,7 +1835,17 @@ NATIVE_CFG_PRE_RE_S = (
     r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
     r"|externAttr|implementedByAttr|Attribute|ScopedEnvExtension"
     r"|SimpleScopedEnvExtension|MapDeclarationExtension|PersistentEnvExtension"
-    r"|declMapExt|KVMap|Options|setBool)\b|«decide»"
+    r"|EnvExtension|toEnvExtension|declMapExt|KVMap|Options|setBool"
+    r"|addSimpleGroundDecl|simpleGroundDeclExt|SimpleGroundArg|rawReference"
+    r"|saveImpureDeclCore|saveImpureDecl|saveBaseDeclCore|saveMonoDeclCore"
+    r"|impureExt|closedTermCacheExt|impureSigExt|declOrderExt|setDecl"
+    r"|markMeta|setDeclMeta|metaExt|declMetaExt|cacheClosedTermName"
+    r"|recordFinalImpureDecl|saveImpure|cacheSpec|setDeclPublic"
+    r"|postponedCompileDeclsExt|resumeCompilation|builtinPassManager|passManagerExt"
+    r"|addFunctionSummary|functionSummariesExt|setDeclTransparent"
+    r"|baseTransparentDeclsExt|monoTransparentDeclsExt|impureTransparentDeclsExt"
+    r"|markNoConfusion|noConfusionExt|markSparseCasesOn|sparseCasesOnExt|sparseCasesOnInfoExt"
+    r"|getLocalImpureDecl|Decl|IR|baseExt|monoExt)\b|«decide»"
 )
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
@@ -1832,7 +1860,10 @@ PROG_OVERRIDE_RE_S = (
     r"|\b(?:Simple)?ScopedEnvExtension\s*\.\s*(?:addLocalEntry|addLocal|addScopedEntry|addEntry|addCore|modifyState|setState)\b"
     r"|\bMapDeclarationExtension\s*\.\s*insert\b"
     r"|\bPersistentEnvExtension\s*\.\s*(?:addEntry|setState|modifyState)\b"
-    r"|\b(?:Lean\s*\.\s*)?IR\s*\.\s*(?:addDecl|declMapExt)\b|\bdeclMapExt\b"
+    r"|\b(?:Lean\s*\.\s*)?IR\s*\.\s*(?:addDecl|declMapExt|compile|toIR)\b|\bdeclMapExt\b"
+    r"|\bDecl\s*\.\s*save\b|\bgetLocalImpureDecl\?(?![A-Za-z0-9_'])"
+    r"|\b(?:LCNF\s*\.\s*)?(?:baseExt|monoExt)\s*\.\s*(?:addEntry|modifyState|setState)\b"
+    r"|\b(?:to)?EnvExtension\s*\.\s*(?:modifyState|setState)\b"
     r"|\bKVMap\s*\.\s*(?:setBool|insert|set)\b|\bOptions\s*\.\s*setBool\b"
     r"|\.\s*setBool(?=\s+(?!\s|`(?:pp|trace)\.))")
 ATTR_OVERRIDE_PRE_RE = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
@@ -1889,7 +1920,18 @@ LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lea
 BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
     "examples/wordloop/WordLoopExec.lean": frozenset({"native_decide"}),
     "LeanQbeTest/T/Std3GuardTest.lean": frozenset(
-        {"setImplementedBy", "externAttr.setParam", "nativeEqTrue"}
+        {
+            "setImplementedBy",
+            "externAttr.setParam",
+            "nativeEqTrue",
+            "addSimpleGroundDecl",
+            "rawReference",
+            "saveImpureDeclCore",
+            "impureExt",
+            "markNoConfusion",
+            "noConfusionExt",
+            "markSparseCasesOn",
+        }
     ),
     "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean": frozenset(
         {"CSimp.add", "externAttr.setParam"}
@@ -1897,6 +1939,10 @@ BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
     "attest/Test/AttestTest.lean": frozenset(
         {"setImplementedBy", "CSimp.add", "skipKernelTC"}
     ),
+    "LeanQbe/T/AsmV2/ImageCheckElabCore.lean": frozenset({"setDeclMeta"}),
+    "LeanQbe/T/LeanLCNF/BasicElab.lean": frozenset({"getLocalImpureDecl?"}),
+    "LeanQbe/T/LeanLCNF/C0ExternElab.lean": frozenset({"getLocalImpureDecl?"}),
+    "LeanQbe/T/LeanLCNF/Splice.lean": frozenset({"markMeta", "setDeclMeta"}),
     "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean": frozenset({"addDeclCore"}),
     "tier1/Bench/GrindCheckers/Common/MetaBench.lean": frozenset({"addDeclCore"}),
     "tier1/Examples/PolyDenote/bench/Bench.lean": frozenset({"addDeclCore"}),
@@ -1907,7 +1953,81 @@ SKIP_KERNEL_TC_READONLY_FILES: frozenset[str] = frozenset(
         "attest/LeanQbeAttest.lean",
     }
 )
+DECL_MAP_EXT_READONLY_FILES: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/Native/Std3GuardElab.lean",
+        "LeanQbe/T/Native/Std3GuardCInit.lean",
+        "scripts/AuditAxiomsIR.lean",
+        "scripts/AuditAxiomsCInit.lean",
+        "tier1/Bao1xNetlist/JitCecCore.lean",
+    }
+)
+LCNF_EXT_TCB_FILES: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/Native/Std3GuardElab.lean",
+        "LeanQbe/T/Native/Std3GuardCInit.lean",
+        "scripts/AuditAxioms.lean",
+        "scripts/AuditAxiomsIR.lean",
+        "scripts/AuditAxiomsC.lean",
+        "scripts/AuditAxiomsCInit.lean",
+    }
+)
+LCNF_JIT_CEC_AUDIT_FILES: frozenset[str] = frozenset(
+    {
+        "tier1/Bao1xNetlist/JitCecCore.lean",
+    }
+)
+LCNF_JIT_CEC_AUDIT_TOKENS: frozenset[str] = frozenset(
+    {
+        "builtinPassManager",
+        "closedTermCacheExt",
+        "declMetaExt",
+        "functionSummariesExt",
+        "impureExt",
+        "impureSigExt",
+        "metaExt",
+    }
+)
+LCNF_EXT_TCB_TOKENS: frozenset[str] = frozenset(
+    {
+        "impureExt",
+        "closedTermCacheExt",
+        "impureSigExt",
+        "declOrderExt",
+        "metaExt",
+        "declMetaExt",
+        "passManagerExt",
+        "builtinPassManager",
+        "postponedCompileDeclsExt",
+        "functionSummariesExt",
+        "noConfusionExt",
+        "sparseCasesOnExt",
+        "sparseCasesOnInfoExt",
+        "IR.toIR",
+        "SimpleGroundArg",
+        "rawReference",
+        "toEnvExtension.setState",
+        "toEnvExtension.modifyState",
+        "EnvExtension.setState",
+        "EnvExtension.modifyState",
+    }
+)
+LCNF_SNAP_RESTORE_FILES: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/Examples/Quartz/Elab/PackageElab.lean",
+        "LeanQbe/T/Examples/Quartz/Elab/StructElab.lean",
+        "LeanQbe/T/Frontend/C0/BlobElab.lean",
+        "LeanQbe/T/Frontend/C0/ConstTableElab.lean",
+    }
+)
+_LCNF_BM_MUT_RE = re.compile(
+    r"^(?:LCNF\s*\.\s*)?(?:baseExt|monoExt)\s*\.\s*(?:addEntry|modifyState|setState)$"
+)
+_LCNF_SNAP_SET_RE = re.compile(r"^LCNF\s*\.\s*(?:baseExt|monoExt)\s*\.\s*setState$")
 _READONLY_GET_RE = re.compile(r"\.get(?![A-Za-z0-9_'])")
+_READONLY_DECL_MAP_RE = re.compile(
+    r"\s*\.\s*(?:getModule(?:IR)?Entries|getState)(?![A-Za-z0-9_'])"
+)
 _SAFE_ADD_DECL_CORE_CALL_RE = re.compile(
     r"\.addDeclCore\s+\d+\s+\d+\s+[A-Za-z_][A-Za-z0-9_']*\s+none(?=\s*(?:\)|with\b))"
 )
@@ -2027,6 +2147,33 @@ def is_allowed_banned_match(
         and _READONLY_GET_RE.match(text, m.end()) is not None
     ):
         return True
+    if (
+        norm in DECL_MAP_EXT_READONLY_FILES
+        and tok.endswith("declMapExt")
+        and _READONLY_DECL_MAP_RE.match(text, m.end()) is not None
+    ):
+        return True
+    tok_compact = tok.replace(" ", "")
+    if norm in LCNF_EXT_TCB_FILES and (
+        tok_compact in LCNF_EXT_TCB_TOKENS or _LCNF_BM_MUT_RE.match(tok) is not None
+    ):
+        return True
+    if norm in LCNF_JIT_CEC_AUDIT_FILES and (
+        tok_compact in LCNF_JIT_CEC_AUDIT_TOKENS
+        or (
+            tok_compact == "toEnvExtension.setState"
+            and text[: m.start()].rstrip().endswith("auxDeclCacheExt.")
+        )
+    ):
+        return True
+    if norm in LCNF_SNAP_RESTORE_FILES and (
+        _LCNF_SNAP_SET_RE.match(tok) is not None
+        or (
+            tok_compact == "toEnvExtension.setState"
+            and text[: m.start()].rstrip().endswith("auxDeclCacheExt.")
+        )
+    ):
+        return True
     use_quoted_sa = (
         norm in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
         if allow_quoted_sorry_ax is None
@@ -2050,6 +2197,10 @@ def is_allowed_banned_line(rel_path: str, line: str) -> bool:
         and norm not in DYNAMIC_SET_BOOL_TEST_ALLOWLIST
         and norm not in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
         and norm not in SKIP_KERNEL_TC_READONLY_FILES
+        and norm not in DECL_MAP_EXT_READONLY_FILES
+        and norm not in LCNF_EXT_TCB_FILES
+        and norm not in LCNF_JIT_CEC_AUDIT_FILES
+        and norm not in LCNF_SNAP_RESTORE_FILES
     ):
         return False
     if AXIOM_DECL_RE.search(line):

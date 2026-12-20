@@ -375,11 +375,12 @@ step_4d_leankernel_fidelity() {
 }
 
 step_3d_native_static() {
+  local ns_timeout="${NATIVE_STATIC_TIMEOUT_SEC:-240}"
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    timeout "${NATIVE_STATIC_TIMEOUT_SEC:-240}" bash "$ROOT/native/check.sh" --static-only
+    NATIVE_STATIC_TIMEOUT_SEC="$ns_timeout" timeout "$ns_timeout" bash "$ROOT/native/check.sh" --static-only
     return $?
   fi
-  timeout "${NATIVE_STATIC_TIMEOUT_SEC:-240}" python3 -B - "$ROOT" <<'PY'
+  timeout "$ns_timeout" python3 -B - "$ROOT" "$ns_timeout" <<'PY'
 import hashlib
 import json
 import os
@@ -389,6 +390,7 @@ import subprocess
 import sys
 
 root = Path(sys.argv[1]).resolve()
+ns_timeout = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else "240"
 sys.path.insert(0, str(root / "scripts"))
 from _lean_lexer import (  # noqa: E402
     ATTR_OVERRIDE_PRE_RE as attr_override_pre_re,
@@ -442,8 +444,11 @@ def is_targeted(rel: str) -> bool:
 
 
 def run_full_static() -> int:
+    env = dict(os.environ)
+    env["NATIVE_STATIC_TIMEOUT_SEC"] = ns_timeout
     return subprocess.run(
-        ["timeout", os.environ.get("NATIVE_STATIC_TIMEOUT_SEC", "240"), "bash", str(native_check), "--static-only"],
+        ["timeout", ns_timeout, "bash", str(native_check), "--static-only"],
+        env=env,
         check=False,
     ).returncode
 

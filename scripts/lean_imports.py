@@ -48,6 +48,13 @@ try:
         PROG_OVERRIDE_RE_S,
         PROOF_SHARD_PREFIXES,
         SEC_OPEN_RE,
+        DECL_MAP_EXT_READONLY_FILES,
+        DYNAMIC_SET_BOOL_TEST_ALLOWLIST,
+        LCNF_EXT_TCB_FILES,
+        LCNF_EXT_TCB_TOKENS,
+        LCNF_JIT_CEC_AUDIT_FILES,
+        LCNF_JIT_CEC_AUDIT_TOKENS,
+        LCNF_SNAP_RESTORE_FILES,
         SKIP_KERNEL_TC_READONLY_FILES,
         SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
         THM_DECL_RE,
@@ -137,6 +144,13 @@ except ImportError:
         PROG_OVERRIDE_RE_S,
         PROOF_SHARD_PREFIXES,
         SEC_OPEN_RE,
+        DECL_MAP_EXT_READONLY_FILES,
+        DYNAMIC_SET_BOOL_TEST_ALLOWLIST,
+        LCNF_EXT_TCB_FILES,
+        LCNF_EXT_TCB_TOKENS,
+        LCNF_JIT_CEC_AUDIT_FILES,
+        LCNF_JIT_CEC_AUDIT_TOKENS,
+        LCNF_SNAP_RESTORE_FILES,
         SKIP_KERNEL_TC_READONLY_FILES,
         SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
         THM_DECL_RE,
@@ -619,6 +633,9 @@ def is_standalone_non_lake_path(rel: Path | str) -> bool:
     if p.parts[0] == "scripts" and p.as_posix() not in (
         "scripts/AuditAxioms.lean",
         "scripts/AuditAxiomsIR.lean",
+        "scripts/AuditAxiomsC.lean",
+        "scripts/AuditAxiomsCEmit.lean",
+        "scripts/AuditAxiomsCInit.lean",
     ):
         return True
     return False
@@ -1196,6 +1213,20 @@ def _scan_cache_version() -> str:
         h.update(f"sorryax:{rel}\0".encode("utf-8"))
     for rel in sorted(SKIP_KERNEL_TC_READONLY_FILES):
         h.update(f"skiptc_ro:{rel}\0".encode("utf-8"))
+    for rel in sorted(DECL_MAP_EXT_READONLY_FILES):
+        h.update(f"declmap_ro:{rel}\0".encode("utf-8"))
+    for rel in sorted(DYNAMIC_SET_BOOL_TEST_ALLOWLIST):
+        h.update(f"setbool:{rel}\0".encode("utf-8"))
+    for rel in sorted(LCNF_EXT_TCB_FILES):
+        h.update(f"lcnf_tcb_f:{rel}\0".encode("utf-8"))
+    for tok in sorted(LCNF_EXT_TCB_TOKENS):
+        h.update(f"lcnf_tcb_t:{tok}\0".encode("utf-8"))
+    for rel in sorted(LCNF_JIT_CEC_AUDIT_FILES):
+        h.update(f"lcnf_jit_f:{rel}\0".encode("utf-8"))
+    for tok in sorted(LCNF_JIT_CEC_AUDIT_TOKENS):
+        h.update(f"lcnf_jit_t:{tok}\0".encode("utf-8"))
+    for rel in sorted(LCNF_SNAP_RESTORE_FILES):
+        h.update(f"lcnf_snap:{rel}\0".encode("utf-8"))
     for rel, toks in sorted(BANNED_TOKEN_ALLOWLIST.items()):
         h.update(f"tok:{rel}:{','.join(sorted(toks))}\0".encode("utf-8"))
     return h.hexdigest()[:16]
@@ -1339,12 +1370,18 @@ def scan_forbidden_tokens_with_count(
         for rel_str in sorted_rels:
             sha = blob_by_rel.get(rel_str)
             if sha is not None and rel_str not in dirty_or_untracked:
+                rel_n = rel_str.lstrip("./")
                 is_allowlisted = (
-                    rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
-                    or rel_str.lstrip("./") in EXTERN_C_INLINE_FFI_ALLOWLIST
-                    or rel_str.lstrip("./") in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
-                    or rel_str.lstrip("./") in SKIP_KERNEL_TC_READONLY_FILES
-                    or rel_str.lstrip("./") in BANNED_TOKEN_ALLOWLIST
+                    rel_n in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+                    or rel_n in EXTERN_C_INLINE_FFI_ALLOWLIST
+                    or rel_n in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+                    or rel_n in SKIP_KERNEL_TC_READONLY_FILES
+                    or rel_n in DECL_MAP_EXT_READONLY_FILES
+                    or rel_n in DYNAMIC_SET_BOOL_TEST_ALLOWLIST
+                    or rel_n in LCNF_EXT_TCB_FILES
+                    or rel_n in LCNF_JIT_CEC_AUDIT_FILES
+                    or rel_n in LCNF_SNAP_RESTORE_FILES
+                    or rel_n in BANNED_TOKEN_ALLOWLIST
                 )
                 ckey = f"{sha}:{rel_str}" if is_allowlisted else sha
                 if ckey in clean_keys and os.path.isfile(os.path.join(root_str, rel_str)):
