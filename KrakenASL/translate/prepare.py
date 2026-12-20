@@ -130,9 +130,33 @@ def unpack(paths):
     return isa, sysreg, features
 
 
+def check_inside(path, root):
+    """Exit unless `path` resolves inside `root`.
+
+    A copied worktree can carry a `.cache` whose entries are symlinks into
+    another worktree; building from those would silently use the other
+    worktree's lowerer, or modify its clone."""
+    if not (path.exists() or path.is_symlink()):
+        return
+    real, top = path.resolve(), root.resolve()
+    if real != top and top not in real.parents:
+        sys.exit(f"{path} resolves to {real}, outside {top}.\n"
+                 f"It probably belongs to another worktree; remove it and rerun.")
+
+
+def check_sources(link, herd):
+    """Exit unless everything the tools are built from is in this worktree."""
+    check_inside(CACHE, KRAKEN_ASL)
+    for p in (herd, CACHE / "_build", CACHE / "dune-workspace"):
+        check_inside(p, CACHE)
+    check_inside(link, HERE / "ocaml")
+
+
 def tools():
     """Build aslref and our tools from the pinned herdtools7; return their paths."""
     herd = CACHE / "herdtools7"
+    link = CACHE / "ocaml"
+    check_sources(link, herd)
     if not herd.exists():
         # `$KRAKEN_HERDTOOLS` may name a local clone to copy from.
         run("git", "clone", "-q", os.environ.get("KRAKEN_HERDTOOLS", HERDTOOLS_URL), herd)
@@ -140,9 +164,9 @@ def tools():
         run("git", "fetch", "-q", "origin", cwd=herd)
         run("git", "checkout", "-q", HERDTOOLS_COMMIT, cwd=herd)
     (CACHE / "dune-workspace").write_text("(lang dune 3.0)\n")
-    link = CACHE / "ocaml"
-    if not link.exists():
+    if not link.exists() and not link.is_symlink():
         link.symlink_to(HERE / "ocaml")
+    check_inside(link, HERE / "ocaml")
     run("dune", "build", "./herdtools7/asllib/aslref.exe", "./ocaml/slicer.exe", "./ocaml/lower.exe", cwd=CACHE)
     build = CACHE / "_build" / "default"
     return herd, build / "herdtools7/asllib/aslref.exe", build / "ocaml/slicer.exe", build / "ocaml/lower.exe"
