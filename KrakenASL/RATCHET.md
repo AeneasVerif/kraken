@@ -52,7 +52,10 @@ has been looked at.
 
 Hardware column, for every class in scope (`translate/hw-diff.py`, `translate/README.md`): under
 QEMU, all 135 classes, seeds 1-3 x 800 tests (at least 5 per class), conditional branches both taken and
-not, `ADRP` on and off its own page: no disagreement. On a real processor: not yet run.
+not, `ADRP` on and off its own page: no disagreement. On real processors (hardware session 1,
+2026-12-20: Cortex-A520, Cortex-A720 and Cortex-X4 in a Steam Frame, and an Apple M3 under Lima;
+`translate/hw-session.sh`, 10 tests per class): no disagreement (`hwresults/`, `ASL_FINDINGS.md`
+finding 21).
 
 ## Current state
 

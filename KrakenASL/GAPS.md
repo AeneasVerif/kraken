@@ -13,7 +13,8 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
   applies depends on the configuration (EL0 under a VHE host kernel uses `TCR_EL2`; AArch32 at EL3
   or EL1 changes it again). Linux 7.4-rc4 turns top-byte-ignore on for EL0, for instruction and
   data addresses alike (`TCR_EL1.TBI0` set, `TBID0` clear, `arch/arm64/mm/proc.S:539`), and meets
-  the clause with 55. Kraken does not model top-byte-ignore (`ASL_FINDINGS.md`, finding 18;
+  the clause with 55; hardware session 1 observed both on four core types (`ASL_FINDINGS.md`,
+  finding 21). Kraken does not model top-byte-ignore (`ASL_FINDINGS.md`, finding 18;
   Kraken issue #399):
   - **Branches: the condition `Low`.** With top-byte-ignore on, the spec continues a branch at the
     target with its top byte replaced by the sign extension of bit 55, while Kraken's `BR`, `BLR`
@@ -173,7 +174,8 @@ or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does). Kraken 
 or store through a misaligned SP. Soundness holds without the assumption (and requires that fault,
 since on a system with `SA0` set a Kraken that carried on would be unsound). Where SP is misaligned
 and `SA0` is clear, Kraken rejects what the processor runs: incomplete, not wrong. QEMU user mode
-does not check SP alignment, so only real hardware can test Kraken's fault.
+does not check SP alignment, so only real hardware can test Kraken's fault; hardware session 1
+did (SIGBUS on every misaligned-SP test, four core types: `SA0` set; `ASL_FINDINGS.md`, finding 21).
 
 `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`
 and `NoBrbe` are required of every state with the same configuration (`St.fixed`: the features,

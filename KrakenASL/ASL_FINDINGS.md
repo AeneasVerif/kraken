@@ -15,7 +15,7 @@ reproduced, so this file names spec functions, types and values and does not quo
 
 Status key: **spec** = a defect or omission in Arm's release; **tool** = in herdtools7 or GNU
 binutils; **note** = not a defect, but it shapes how KrakenASL models the spec; **kraken** = about
-Kraken's AArch64 syntax, printer or semantics.
+Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real processors.
 
 ## Summary
 
@@ -41,6 +41,7 @@ Kraken's AArch64 syntax, printer or semantics.
 | 18 | Top-byte-ignore: Kraken's `BR`, `BLR`, `RET` keep a tagged target's tag in the PC; accesses through tagged data pointers fault | kraken | Yes: indirect branches; loads and stores | Open: `Low st.pc` in `SoundFor` and `CompleteFor`; data: `Rel.memLow` and a model failure (`KrakenAddrCheck`) (GAP-2). Kraken issue #399 |
 | 19 | Kraken's AArch64 fuzzer cannot see the writeback overlap or configuration-dependent faults | kraken | Yes: the shapes of finding 8; faults through a misaligned SP | Nothing in the theorems; Kraken issue: to be filed (draft) |
 | 20 | Processor configuration Kraken builds in without saying so: no alignment faults, little-endian data, no MTE tag-check faults, no shadow stack, no checked pointer arithmetic; always a fault on a misaligned SP; no read-only memory | kraken | Yes: every load and store; `BL`, `BLR`, `RET` | `Inv` clauses (GAP-8, 9, 11, 12, 13); `StackOK`; read-only memory is a gap (GAP-13). Kraken issue: to be filed |
+| 21 | Hardware session 1: the CONSTRAINED UNPREDICTABLE shapes Kraken gives one meaning (#396) are Undefined Instruction on real cores (`LDP` equal destinations on all four core types; writeback overlap on two) | hw | Yes: the shapes of finding 8 | Confirms the exclusion (`Instr.excluded`, `unpredictable_justified`); #399, SA0 and straddling pairs observed as modelled. `hwresults/` |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
 
@@ -383,6 +384,36 @@ cannot represent read-only memory, so it proves that a store to a read-only page
 processor faults; that is a gap of the theorems (GAP-13), not an assumption. Kraken issue: to be
 filed.
 
+## 21. Hardware session 1 (2026-12-20) (hw)
+
+The checked-in hardware tests (`hwtests/`, `translate/hw-session.sh`) ran on a Steam Frame
+(SteamOS, kernel 7.2.0; Cortex-A520, Cortex-A720 and Cortex-X4, one CPU each) and on an M3 MacBook
+Air under Lima (Debian 13 guest, kernel 6.12; `MIDR_EL1` `0x610f0000` in the VM). Reports, machines
+and how to judge again: `hwresults/`. Both reports pass.
+
+- Random instructions (`main`): 1350 of 1350 agree with both Kraken and the spec on all four core
+  types.
+- Tagged data and branches (finding 18, #399): confirmed on every core. Loads and stores through
+  a tagged base complete as for the untagged address while Kraken faults; `BR`, `BLR`, `RET` to a
+  tagged address land at the untagged address, as the spec does with top-byte-ignore on, while
+  Kraken's PC keeps the tag.
+- Misaligned SP: SIGBUS in 108 of 108 tests on every core. Linux sets `SCTLR_EL1.SA0`: evidence for
+  `StackOK` and for Kraken's fault (finding 20).
+- Pairs straddling into an unmapped 64 KiB chunk: SIGSEGV in 72 of 72 at the first unmapped byte;
+  no faulting `STP` wrote its mapped half, and no pre- or post-indexed form wrote back its base.
+- The CONSTRAINED UNPREDICTABLE shapes of finding 8 (#396), per core:
+
+| Shape | Cortex-A520 | Cortex-A720 | Cortex-X4 | Apple M3 | QEMU (earlier) |
+|---|---|---|---|---|---|
+| `LDP`/`LDPSW` equal destinations | SIGILL | SIGILL | SIGILL | SIGILL | Kraken's meaning |
+| Load (and load pair) with writeback, base = a destination | SIGILL | Kraken's meaning | Kraken's meaning | SIGILL | differs from Kraken |
+| Store (and store pair) with writeback, base = a source | SIGILL | Kraken's meaning | Kraken's meaning | SIGILL | Kraken's meaning |
+
+So Kraken's single meaning is contradicted by real processors for `LDP` with equal destinations on
+every core tested and for the writeback shapes on two of four: the behaviour of
+`unpredictable_justified`'s witness (an Undefined Instruction exception) is what real cores do, and
+excluding these shapes (`Instr.excluded`) is necessary, not merely cautious.
+
 ## Kraken candidates found by reading
 
 These are about Kraken's AArch64 semantics, not Arm's spec. Where one has since been settled, the
@@ -392,7 +423,7 @@ row says how.
 |---|---|---|
 | Load or store with writeback where base = transfer register | CONSTRAINED UNPREDICTABLE (finding 8) | Parser rejects; AST expresses it with one deterministic meaning. Settled: in `Instr.excluded`, proved necessary by `unpredictable_justified`; Kraken issue #396 |
 | `ldp` with equal destinations | CONSTRAINED UNPREDICTABLE | Same |
-| Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register. Confirmed by reading: finding 18; the theorems ask for a `Low` next PC (GAP-2) |
+| Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register. Confirmed by reading: finding 18; observed on hardware: finding 21; the theorems ask for a `Low` next PC (GAP-2) |
 | Access through SP not 16-byte aligned | Faults only if `SCTLR_ELx.SA0` is set (EL0) | Always faults. Settled: completeness assumes `StackOK` |
 | Unaligned data access | Faults if alignment is enforced (`SCTLR_ELx.A`) | Never faults. Settled: assumed off (`Inv.noAlignCheck`, GAP-9) |
 | Load or store wider than a byte | Big-endian if `SCTLR_ELx.E0E` is set (EL0) | Always little-endian. Settled: assumed off (`Inv.littleEndian`, GAP-11) |
