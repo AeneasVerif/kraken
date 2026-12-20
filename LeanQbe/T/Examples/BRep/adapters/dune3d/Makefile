@@ -32,8 +32,19 @@ STRICT_VERIFIED_OBJS := \
 	$(X64_OBJ_DIR)/verified_brep_poly_bool_total_x64.o \
 	$(X64_OBJ_DIR)/verified_brep_dcel2d_x64.o \
 	$(X64_OBJ_DIR)/verified_brep_vkernel_poly_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_vkernel_alg_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
 	$(X64_OBJ_DIR)/verified_brep_step_export_x64.o \
 	$(X64_OBJ_DIR)/verified_brep_step_verify_x64.o
+
+STRICT_HEADERS := \
+	verified_brep/vkernel_strict_host.hpp \
+	verified_brep/vkernel_strict_v5c_host.hpp \
+	$(RUNTIME_DIR)/brep_vkernel_poly_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_alg_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_hlr_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_fillet_proto.h
 
 STRICT_CXXFLAGS := -std=c++20 -O3 -Wall -Wextra -Werror -DBREP_STRICT_VERIFIED_ONLY -I$(RUNTIME_DIR) -I. $(EXTRA_CXXFLAGS)
 
@@ -69,20 +80,20 @@ endif
 
 all: $(BUILD_DIR)/dune3d_verified_bench
 
-$(BUILD_DIR)/strict_vkernel_standalone_test: verified_brep/strict_vkernel_standalone_test.cpp verified_brep/vkernel_strict_host.hpp $(RUNTIME_DIR)/brep_vkernel_poly_proto.h $(STRICT_VERIFIED_OBJS)
+$(BUILD_DIR)/strict_vkernel_standalone_test: verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_HEADERS) $(STRICT_VERIFIED_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(STRICT_CXXFLAGS) -o $@ verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_VERIFIED_OBJS) $(LDFLAGS)
 
 strict_test: $(BUILD_DIR)/strict_vkernel_standalone_test
-	bash $(SCRIPTS_DIR)/check_strict_verified_only.sh --allow-no-slvs2 $(BUILD_DIR)/strict_vkernel_standalone_test
+	bash $(SCRIPTS_DIR)/check_strict_verified_only.sh --expect-v5c --allow-no-slvs2 $(BUILD_DIR)/strict_vkernel_standalone_test
 	$(BUILD_DIR)/strict_vkernel_standalone_test
 
-$(BUILD_DIR)/strict_vkernel_standalone_test_asan: verified_brep/strict_vkernel_standalone_test.cpp verified_brep/vkernel_strict_host.hpp $(RUNTIME_DIR)/brep_vkernel_poly_proto.h $(STRICT_VERIFIED_OBJS)
+$(BUILD_DIR)/strict_vkernel_standalone_test_asan: verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_HEADERS) $(STRICT_VERIFIED_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined,leak -DBREP_STRICT_VERIFIED_ONLY -I$(RUNTIME_DIR) -I. -o $@ verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_VERIFIED_OBJS) $(LDFLAGS)
 
 strict_test_asan: $(BUILD_DIR)/strict_vkernel_standalone_test_asan
-	bash $(SCRIPTS_DIR)/check_strict_verified_only.sh --allow-no-slvs2 $(BUILD_DIR)/strict_vkernel_standalone_test_asan
+	bash $(SCRIPTS_DIR)/check_strict_verified_only.sh --expect-v5c --allow-no-slvs2 $(BUILD_DIR)/strict_vkernel_standalone_test_asan
 	$(BUILD_DIR)/strict_vkernel_standalone_test_asan
 
 $(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h $(RUNTIME_DIR)/brep_bsp3d_proto.h $(RUNTIME_DIR)/brep_bsp3d_fastpath.inc $(RUNTIME_DIR)/brep_poly_bool_total_proto.h $(RUNTIME_DIR)/brep_poly_bool_total_live.inc $(RUNTIME_DIR)/brep_analytic_total_proto.h $(RUNTIME_DIR)/brep_analytic_total_live.inc $(RUNTIME_DIR)/brep_quadric_csg_prod_proto.h $(RUNTIME_DIR)/brep_quadric_csg_prod_live.inc $(RUNTIME_DIR)/brep_step_v2_proto.h $(RUNTIME_DIR)/brep_step_v2_live.inc

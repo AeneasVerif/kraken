@@ -206,9 +206,6 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   -o "$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
 "$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
 
-echo "=== 2o. Running Stage V1b Strict Verified-Only Dune 3D Host Suite + Binary Audit (0 OCCT, 0 unverified C11 B-Rep) ==="
-make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" strict_test
-
 echo "=== 2p. Emitting & running Stage V5b verified NativeBRepVKernelFillet x86-64 E2E + AP214 STEP suite (12 exports / 24 fns, 0 unverified C11) ==="
 VKF_S="$BUILD_DIR/verified_brep_vkernel_fillet_x64.S"
 VKF_O="$BUILD_DIR/verified_brep_vkernel_fillet_x64.o"
@@ -223,6 +220,11 @@ if command -v freecadcmd >/dev/null 2>&1; then
   PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
     "$BUILD_DIR/v5b_fillet_step/manifest.json"
 fi
+
+echo "=== 2q. Running Stage V5c Strict Verified-Only Dune 3D Host Suite + Binary Audit + Optional Freeform Plugin Archive ==="
+make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" libbrep_freeform_certified.a
+ar t "$BUILD_DIR/libbrep_freeform_certified.a"
+make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" strict_test
 
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \

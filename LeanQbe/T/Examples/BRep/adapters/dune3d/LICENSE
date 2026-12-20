@@ -28,6 +28,7 @@ and https://www.apache.org/licenses/LICENSE-2.0 for the full Apache-2.0 text):
 - `verified_brep/dune3d_verified_doc_test.cpp`
 - `verified_brep/dune3d_verified_doc_test_freeform.inc`
 - `verified_brep/vkernel_strict_host.hpp`
+- `verified_brep/vkernel_strict_v5c_host.hpp`
 - `verified_brep/solid_model_vkernel_strict.hpp`
 - `verified_brep/solid_model_vkernel_strict.cpp`
 - `verified_brep/strict_vkernel_standalone_test.cpp`
