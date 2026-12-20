@@ -125,7 +125,12 @@ layout, a field or a family silently. In this release only `SCTLRType` is in the
 `SCTLR_EL1`, `SCTLR_EL2` and `SCTLR_EL3`, except that `SCTLR_EL3` has no `E0E` or `SA0`. Both are read
 only through `SCTLR_ELx`, and `sctlr_elx_inv` (`Proofs/Family.lean`) proves that under `Inv` it
 reads `SCTLR_EL1` or `SCTLR_EL2`: EL0's stage 1 translation regime is never EL3. So the EL1 layout
-is the right one for every field the slice reads through a family type.
+is the right one for every field the slice reads through a family type. In Arm's XML `SCTLR_EL2`'s
+`E0E` and `SA0` are fields only when `EffectiveHCR_EL2_E2H()` is 1 (and `nAA`, like `SCTLR_EL1`'s,
+only with FEAT_LSE2); the bundled `SCTLR_EL2_Type` declares them unconditionally at the positions
+above, with the condition as a comment. The condition does not matter here: EL0's regime is EL2
+only when `ELIsInHost(EL0)`, which requires `EffectiveHCR_EL2_E2H()` and `HCR_EL2.TGE` both 1, and
+the spec reads `nAA` only with FEAT_LSE2.
 
 ## 4. Implementation parameters used but undeclared (spec)
 
