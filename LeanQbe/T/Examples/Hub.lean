@@ -1716,6 +1716,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBuilder
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueInd
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueProofGate
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapFinalBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapFinalTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapFinalWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapPrepWitness
