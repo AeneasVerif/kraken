@@ -725,3 +725,53 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepV
 LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelHlrUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr.brepVKernelHlrImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr.brepVKernelHlrImg_ok
+# Stage V5b: Dual-Arch Verified Pure-GPR Exact Analytic Constant-Radius Rolling-Ball Fillet &
+# Spherical-Corner Rounding Producer (NativeBRepVKernelFillet, 24 pure-GPR fns / 12 exports,
+# Amd64 27,037 B + Arm64 17,976 B, 0 relocations). All 43 headlines below (15 Math + 24 WP +
+# SegCert/Mod_ok/Unit + Amd64 brepVkFilletImg_ok) are verified audit_axioms --strict-std3 bad=0
+# (0 unsafe, <= std3); Arm64.NativeBRepVKernelFillet.brepVkFilletImg_ok (sharded Arm64 ImageCheck,
+# matching VKernelPoly/VKernelAlg), both {Amd64,Arm64}.NativeBRepVKernelFillet.brepVkFilletReal,
+# and all Proofs/ public declarations carry passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_normSq_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_planePlaneCyl_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_planeCylTorus_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_3planeSphere_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_sdf_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_plane_cyl_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_cyl_torus_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_3plane_sphere_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_rounded_box_watertight_and_euler
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_fbox1_watertight_and_euler
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_fbox4_watertight_and_euler
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_minkDilate_box_iff_nearest
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_minkDilate_box_boundary_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_rounded_box_sdf_sign_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_rounded_box_set3_minkowski_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_box_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_plane_cyl_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_cyl_torus_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_3plane_sphere_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_cyl_g1_cert_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_torus_g1_cert_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_sphere_g1_cert_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_eval_rounded_box_sdf_sign_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_shell_watertight_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_write_he_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_write_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_surfs_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_planes_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_blends_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_produce_rounded_box_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox1_geom_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox1_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_surfs_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_planes_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_blends_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_produce_filleted_box_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelFilletSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelFilletMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelFilletUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelFillet LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelFillet.brepVkFilletImg_ok
