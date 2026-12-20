@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.RodataLemmas
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -234,8 +235,13 @@ private theorem listByteSize_append (xs ys : List RodataItem) :
     RodataItem.listByteSize (xs ++ ys) =
       RodataItem.listByteSize xs + RodataItem.listByteSize ys := by
   induction xs with
-  | nil => simp [RodataItem.listByteSize]
-  | cons x xs ih => simp [RodataItem.listByteSize, ih, Nat.add_assoc]
+  | nil =>
+    change RodataItem.listByteSize ys = 0 + RodataItem.listByteSize ys
+    exact (Nat.zero_add _).symm
+  | cons x xs ih =>
+    change x.byteSize + RodataItem.listByteSize (xs ++ ys) =
+      (x.byteSize + RodataItem.listByteSize xs) + RodataItem.listByteSize ys
+    rw [ih, Nat.add_assoc]
 
 /-- Each entry in `mkNativeBinRodataDefs` contributes exactly `40` bytes
 (`lkSfNativeBinEntryStride`). -/
@@ -259,7 +265,11 @@ theorem mkNativeBinRodataDefs_tableByteSize (entries : List NativeBinTableEntry)
         , .fnPtr e.fnSym
         , .bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 e.maxWorkCap)).toArray)
         , .bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 e.outLen)).toArray) ] = 40 := by
-      rfl
+      change 8 +
+          ((ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 e.triggerName.utf8ByteSize)).toArray).size +
+          (8 + ((ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 e.maxWorkCap)).toArray).size +
+          ((ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 e.outLen)).toArray).size + 0)))) = 40
+      simp [u64ToLeBytes, ByteArray.size]
     rw [h1]; omega
 
 /-! ## 2. C++0 ABI Header (`lk_sf_native_bin.hpp`) & Parametric `lk_sf_native_bin_cb` -/
