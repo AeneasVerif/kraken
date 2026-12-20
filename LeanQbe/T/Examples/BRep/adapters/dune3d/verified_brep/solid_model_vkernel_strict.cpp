@@ -152,7 +152,7 @@ bool pack_island_prof_loops(const std::vector<PolyLoop2D> &loops, size_t outer_i
 
 bool snap_quat_exact(const glm::dquat &q, int64_t &bw, int64_t &bx, int64_t &by, int64_t &bz, double max_ang_rad, std::string &err) {
     double best_ang = 1e30; bool found = false;
-    for (int sc = 1; sc <= 64; sc++) {
+    for (int sc = 1; sc <= (int)BREP_XFORM_QUAT_BOUND; sc++) {
         int64_t iw = (int64_t)std::llround(q.w * sc), ix = (int64_t)std::llround(q.x * sc);
         int64_t iy = (int64_t)std::llround(q.y * sc), iz = (int64_t)std::llround(q.z * sc);
         if ((iw | ix | iy | iz) == 0) continue;
@@ -321,7 +321,9 @@ bool extract_replicate_source(const Document &doc, GroupReplicate &group, Strict
     for (const auto *sg : group.get_source_groups_sorted(doc)) {
         const auto *sgs = dynamic_cast<const IGroupSolidModel *>(sg);
         const auto *sv = sgs ? dynamic_cast<const SolidModelStrictVerified *>(sgs->get_solid_model()) : nullptr;
-        if (!sv || sv->m_has_fillet || !sv->m_has_shell || !sv->m_shell.valid()) continue;
+        if (sv && sv->m_has_fillet)
+            return vkstrict::fail(err, "curved analytic filleted solid in replicate range unsupported in Stage V5c");
+        if (!sv || !sv->m_has_shell || !sv->m_shell.valid()) continue;
         if (!has) { acc = sv->m_shell; has = true; }
         else { StrictShell nxt; if (!vkstrict::boolean_op(acc, sv->m_shell, op_to_bsp3d(sgs->get_operation()), nxt, err)) return false; acc = std::move(nxt); }
     }
@@ -886,8 +888,10 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupP
         else if (group.m_offset == GroupArray::Offset::ONE) { k_start = 1; off_ok = true; }
         else if (std::isfinite(group.m_offset_angle)) {
             double ko = group.m_offset_angle / group.m_delta_angle;
-            int64_t kor = (int64_t)std::llround(ko);
-            if (std::abs(ko - (double)kor) < 1e-6) { k_start = kor; off_ok = true; }
+            if (std::isfinite(ko) && std::abs(ko) < 1e9) {
+                int64_t kor = (int64_t)std::llround(ko);
+                if (std::abs(ko - (double)kor) < 1e-6) { k_start = kor; off_ok = true; }
+            }
         }
         if (off_ok && n_cand >= 3ULL && n_cand <= BREP_VKALG_MAX_CYC_N && std::abs(n_real - (double)n_cand) < 1e-5) {
             vkstrict::CyclotomicTrig ctrig{};
@@ -1120,16 +1124,14 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
             int r1[3] = {r2[1]*r0[2] - r2[2]*r0[1], r2[2]*r0[0] - r2[0]*r0[2], r2[0]*r0[1] - r2[1]*r0[0]};
             for (int c = 0; c < 3; c++) { perm_w2c[0][c] = r0[c]; perm_w2c[1][c] = r1[c]; perm_w2c[2][c] = r2[c]; }
         }
-    } else if (sel_pairs.size() == 4u || sel_pairs.size() == 8u) {
+    } else if (sel_pairs.size() == 8u) {
+        /* Exact 8-edge topology: 4 face-ring edges of `d_top` + 4 lateral edges perpendicular to `d_top`
+         * (none incident to opposite face `opp = d_top ^ 1`) -> BREP_VKFILLET_MODE_FILLET4TOP (18F). */
         int d_top = -1;
         for (int cand = 0; cand < 6; cand++) {
+            int opp = cand ^ 1;
             bool ok = true;
-            if (sel_pairs.size() == 4u) {
-                for (auto [a, b] : sel_pairs) if (a != cand && b != cand) { ok = false; break; }
-            } else {
-                int opp = cand ^ 1;
-                for (auto [a, b] : sel_pairs) if (a == opp || b == opp) { ok = false; break; }
-            }
+            for (auto [a, b] : sel_pairs) if (a == opp || b == opp) { ok = false; break; }
             if (ok) { d_top = cand; break; }
         }
         if (d_top >= 0) {
@@ -1145,16 +1147,29 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
             std::memcpy(perm_w2c, kTopPerm[d_top], sizeof(perm_w2c));
         }
     } else if (sel_pairs.size() == 12u) {
+        /* Inward all-12-edge box fillet: require 2*r < min_dim and inset core box by r_grid so
+         * `produce_rounded_box` (core (+) B_r^2) preserves the exact outer box [wmin, wmax]! */
+        for (int k = 0; k < 3; k++) {
+            if (2LL * r_grid >= wmax[k] - wmin[k])
+                return err_msg(group.m_local_operation_messages,
+                               "12-edge GroupFillet requires 2*r < min box dimension");
+        }
         mode = BREP_VKFILLET_MODE_ROUNDED;
     }
 
     if (mode > BREP_VKFILLET_MODE_FILLET4TOP)
         return err_msg(group.m_local_operation_messages,
-                       "GroupFillet in Stage V5c covers 1-edge, 4-top-edge (or 8 top+side), and 12-edge rounded box topologies; selected "
+                       "GroupFillet in Stage V5c covers 1-edge, 8-edge (face ring + 4 side edges), and 12-edge (inward all-edge) box topologies; selected "
                            + std::to_string(sel_pairs.size()) + " edges unsupported");
 
+    int64_t fmin[3] = {wmin[0], wmin[1], wmin[2]};
+    int64_t fmax[3] = {wmax[0], wmax[1], wmax[2]};
+    if (mode == BREP_VKFILLET_MODE_ROUNDED) {
+        for (int k = 0; k < 3; k++) { fmin[k] += r_grid; fmax[k] -= r_grid; }
+    }
+
     vkstrict::StrictFilletShell fsh;
-    if (!vkstrict::produce_filleted_box_world(wmin, wmax, r_grid, mode, (int64_t)tsd, perm_w2c, fsh, err))
+    if (!vkstrict::produce_filleted_box_world(fmin, fmax, r_grid, mode, (int64_t)tsd, perm_w2c, fsh, err))
         return err_msg(group.m_local_operation_messages, err);
 
     auto mod = std::make_shared<SolidModelStrictVerified>();

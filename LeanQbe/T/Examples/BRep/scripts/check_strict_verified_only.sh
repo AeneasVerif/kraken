@@ -55,6 +55,10 @@ while [ $# -gt 0 ]; do
         echo "Error: --expect-min-verified-syms requires an integer argument" >&2
         exit 2
       fi
+      if ! printf '%s' "$2" | grep -Eq '^[0-9]+$'; then
+        echo "Error: --expect-min-verified-syms must be a non-negative integer (got '$2')" >&2
+        exit 2
+      fi
       MIN_VERIFIED="$2"
       shift 2
       ;;
@@ -169,7 +173,7 @@ fi
 #    (`libbrep_freeform_certified.a`), legacy SolidModelVerified, and static OCCT C++ APIs.
 #    Exclude ONLY verified strict assembly image base labels `^brep_[a-z0-9_]+_img_base$`
 #    (while still rejecting `brep_bezier_cert_img_base` from `libbrep_freeform_certified.a`).
-FORBIDDEN_BREP_REGEX='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|brep_exact_core|^leanqbe_brep_bezier_|^brep_bezier_cert_img_base$'
+FORBIDDEN_BREP_REGEX='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|brep_exact_core|^leanqbe_brep_(bezier|helix|lathe)_|^brep_bezier_cert_img_base$'
 FORBIDDEN_STATIC_OCCT_REGEX='(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|gp_Pnt|gp_Vec|HLRBRep_)'
 
 BAD_BREP="$(printf '%s\n' "$SYM_NAMES" | grep -Ev '^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|vkernel_poly|vkernel_alg|vkernel_hlr|vkernel_fillet|step_export|step_verify)_img_base$' | grep -E "$FORBIDDEN_BREP_REGEX" || true)"
@@ -226,7 +230,7 @@ if [ "${#MISSING_FAMILIES[@]}" -gt 0 ]; then
   echo "FAIL: missing required verified symbol family(ies) in $BIN: ${MISSING_FAMILIES[*]}" >&2
 fi
 
-VERIFIED_BREP_SYMS="$(printf '%s\n' "$DEF_TEXT_SYMS" | grep -c '^leanqbe_brep_' || true)"
+VERIFIED_BREP_SYMS="$(printf '%s\n' "$DEF_TEXT_SYMS" | grep -Ev '^leanqbe_brep_(bezier|helix|lathe)_' | grep -c '^leanqbe_brep_' || true)"
 VERIFIED_SLVS2_SYMS="$(printf '%s\n' "$DEF_TEXT_SYMS" | grep -c '^leanqbe_slvs2_' || true)"
 VERIFIED_TOTAL=$((VERIFIED_BREP_SYMS + VERIFIED_SLVS2_SYMS))
 

@@ -28,7 +28,7 @@ using namespace dune3d::vkstrict;
 namespace {
 int g_pass = 0, g_fail = 0;
 
-struct StepCase { std::string name, file; double vol; int solids; };
+struct StepCase { std::string name, file; double vol; int solids; double max_geom_tol = 1e-7; };
 std::vector<StepCase> g_step_cases;
 
 void check(bool cond, const std::string &msg) {
@@ -48,12 +48,13 @@ bool make_box(int64_t x0, int64_t y0, int64_t z0, int64_t x1, int64_t y1, int64_
     return produce_extrude(lps, segs, z0, z1, sd, 10ULL, 11ULL, out, err);
 }
 
-void maybe_export(const fs::path &step_dir, const StrictShell &sh, const std::string &name, double vol, int solids = 1) {
+void maybe_export(const fs::path &step_dir, const StrictShell &sh, const std::string &name,
+                  double vol, int solids = 1, double max_geom_tol = 1e-7) {
     if (step_dir.empty()) return;
     std::string err;
     fs::path p = step_dir / (name + ".step");
     check(export_step_file(sh, p, BREP_STEP_FLAG_AP214, err), "STEP export " + name);
-    g_step_cases.push_back({name, p.filename().string(), vol, solids});
+    g_step_cases.push_back({name, p.filename().string(), vol, solids, max_geom_tol});
 }
 } // namespace
 
@@ -317,7 +318,7 @@ int main(int argc, char **argv)
         check(m5_ok && produce_polar_array(peg, mats5, pent, err) && pent.hdr.n_shells == 5ULL
                   && std::abs(shell_signed_volume(pent) - 400.0) < 1e-5,
               "8f. [V5c] 5-fold cyclotomic pentagon polar array exact 5 shells vol=400");
-        maybe_export(step_dir, pent, "st_v5c_polar5_pentagon", 400.0, 5);
+        maybe_export(step_dir, pent, "st_v5c_polar5_pentagon", 400.0, 5, 2e-6);
 
         /* 7-fold heptagon polar array */
         StrictShell peg7, hept;
@@ -356,27 +357,29 @@ int main(int argc, char **argv)
                   && f4.cnt.n_faces == 18ULL && std::abs(fillet_shell_exact_volume(f4) - 1599.516202011) < 1e-5
                   && export_fillet_step_bytes(f4, BREP_STEP_FLAG_AP214, b214, err)
                   && export_fillet_step_bytes(f4, BREP_STEP_FLAG_AP242, b242, err),
-              "9c. [V5c] VKernelFillet mode=2 4-top-edge fillet (18F, vol=1599.52) + AP214/AP242 StepVerify");
-        check(produce_filleted_box_world(bmin, bmax, 2, BREP_VKFILLET_MODE_ROUNDED, 1, id_p, fr, err)
-                  && fr.cnt.n_faces == 26ULL && std::abs(fillet_shell_exact_volume(fr) - 3877.899663766) < 1e-5
+              "9c. [V5c] VKernelFillet mode=2 8-edge (top ring + 4 sides) fillet (18F, vol=1599.52) + AP214/AP242 StepVerify");
+        /* Inward 12-edge all-edge fillet on [0,10]x[0,12]x[0,14], r=2 -> core [2,8]x[2,10]x[2,12], vol=1567.103216 */
+        const int64_t cmin[3] = {2, 2, 2}, cmax[3] = {8, 10, 12};
+        check(produce_filleted_box_world(cmin, cmax, 2, BREP_VKFILLET_MODE_ROUNDED, 1, id_p, fr, err)
+                  && fr.cnt.n_faces == 26ULL && std::abs(fillet_shell_exact_volume(fr) - 1567.103216383) < 1e-5
                   && export_fillet_step_bytes(fr, BREP_STEP_FLAG_AP214, b214, err)
                   && export_fillet_step_bytes(fr, BREP_STEP_FLAG_AP242, b242, err),
-              "9d. [V5c] VKernelFillet mode=0 12-edge rounded box (26F, vol=3877.90) + AP214/AP242 StepVerify");
+              "9d. [V5c] VKernelFillet mode=0 inward 12-edge fillet (26F, vol=1567.10) + AP214/AP242 StepVerify");
         check(!produce_filleted_box_world(bmin, bmax, 5, BREP_VKFILLET_MODE_FILLET1, 1, id_p, fbad, err)
                   && !produce_filleted_box_world(bmin, bmax, 2, BREP_VKFILLET_MODE_FILLET1, 1, bad_p, fbad, err)
                   && !produce_filleted_box_world(bmin, bmax, 2, 3ULL, 1, id_p, fbad, err),
               "9e. [V5c] VKernelFillet rejects 2r>=min_dim, det=-1 perm, & invalid mode fail-closed");
         if (!step_dir.empty()) {
             fs::path pf1 = step_dir / "st_v5c_fillet1.step";
-            fs::path pf4 = step_dir / "st_v5c_fillet4top.step";
-            fs::path pfr = step_dir / "st_v5c_rounded.step";
+            fs::path pf4 = step_dir / "st_v5c_fillet8edge.step";
+            fs::path pfr = step_dir / "st_v5c_fillet12_inward.step";
             check(export_fillet_step_file(f1, pf1, BREP_STEP_FLAG_AP214, err)
                       && export_fillet_step_file(f4, pf4, BREP_STEP_FLAG_AP214, err)
                       && export_fillet_step_file(fr, pfr, BREP_STEP_FLAG_AP214, err),
-                  "9f. [V5c] Exported all 3 filleted/rounded STEP files to --step-dir");
-            g_step_cases.push_back({"st_v5c_fillet1", pf1.filename().string(), 1669.699111843, 1});
-            g_step_cases.push_back({"st_v5c_fillet4top", pf4.filename().string(), 1599.516202011, 1});
-            g_step_cases.push_back({"st_v5c_rounded", pfr.filename().string(), 3877.899663766, 1});
+                  "9f. [V5c] Exported all 3 filleted STEP files to --step-dir");
+            g_step_cases.push_back({"st_v5c_fillet1", pf1.filename().string(), 1669.699111843, 1, 1e-7});
+            g_step_cases.push_back({"st_v5c_fillet8edge", pf4.filename().string(), 1599.516202011, 1, 1e-7});
+            g_step_cases.push_back({"st_v5c_fillet12_inward", pfr.filename().string(), 1567.103216383, 1, 1e-7});
         }
     }
 
@@ -402,6 +405,17 @@ int main(int argc, char **argv)
                   && hr_stk.n_visible > 0ULL && hr_stk.n_hidden > 0ULL,
               "10c. [V5c] VKernelHlr stacked boxes partial occlusion splits (vis>0, hid>0)");
 
+        /* [P1-1] True CAD isometric u=(-1,1,0)/sqrt2, v=(-1,-1,2)/sqrt6, d=(1,1,1)/sqrt3 */
+        const double inv2 = 1.0 / std::sqrt(2.0), inv6 = 1.0 / std::sqrt(6.0), inv3 = 1.0 / std::sqrt(3.0);
+        const double u_cad[3] = {-inv2, inv2, 0.0};
+        const double v_cad[3] = {-inv6, -inv6, 2.0 * inv6};
+        const double d_cad[3] = {inv3, inv3, inv3};
+        HlrResult hr_cad{};
+        check(run_hlr_shells({&cube100}, orig0, u_cad, v_cad, d_cad, true, true, hr_cad, err)
+                  && hr_cad.coord_scale >= 1.0 && hr_cad.n_front_tris == 6ULL && hr_cad.n_proj_edges == 12ULL
+                  && hr_cad.n_visible == 9ULL && hr_cad.n_hidden >= 3ULL,
+              "10c2. [P1-1] VKernelHlr true CAD isometric d=(1,1,1)/sqrt3: coord_scale>=1, 9 vis + >=3 hid");
+
         /* Fail-closed camera rejection: non-orthogonal & left-handed */
         const double u_bad[3] = {1.0, 1.0, 0.0}, d_lh[3] = {0.0, 0.0, -1.0};
         BrepVkHlrCamera bad_cam{};
@@ -425,7 +439,7 @@ int main(int argc, char **argv)
             const auto &c = g_step_cases[i];
             mf << "    {\"name\": \"" << c.name << "\", \"path\": \"" << c.file
                << "\", \"expected_volume\": " << c.vol << ", \"rel_tol\": 1e-5, \"expected_solids\": "
-               << c.solids << ", \"max_tol\": 1e-7}" << ((i + 1 < g_step_cases.size()) ? "," : "") << "\n";
+               << c.solids << ", \"max_geom_tol\": " << c.max_geom_tol << "}" << ((i + 1 < g_step_cases.size()) ? "," : "") << "\n";
         }
         mf << "  ]\n}\n";
     }

@@ -64,6 +64,7 @@ struct StepCase {
     double rel_tol = 1e-5;
     int expected_solids = 1;
     int expected_faces = 0;
+    double max_geom_tol = 1e-7;
 };
 std::vector<StepCase> g_manifest;
 
@@ -96,10 +97,11 @@ void update_doc(Document &doc)
     doc.update_pending();
 }
 
-void record_step(const std::string &name, const fs::path &p, double vol, double tol = 1e-5, int solids = 1, int faces = 0)
+void record_step(const std::string &name, const fs::path &p, double vol, double tol = 1e-5,
+                 int solids = 1, int faces = 0, double max_geom_tol = 1e-7)
 {
     check(fs::exists(p) && fs::file_size(p) > 300, name + " STEP emitted (" + p.filename().string() + ")");
-    g_manifest.push_back({name, p.filename().string(), vol, tol, solids, faces});
+    g_manifest.push_back({name, p.filename().string(), vol, tol, solids, faces, max_geom_tol});
 }
 
 void add_poly(Document &doc, const UUID &grp, const UUID &wp, const std::vector<glm::dvec2> &pts)
@@ -138,7 +140,7 @@ void write_manifest(const fs::path &out_dir)
             << "\", \"expected_volume\": " << e.expected_volume
             << ", \"rel_tol\": " << e.rel_tol << ", \"expected_solids\": " << e.expected_solids;
         if (e.expected_faces > 0) out << ", \"expected_faces\": " << e.expected_faces;
-        out << ", \"max_tol\": 1e-7}" << ((i + 1 < g_manifest.size()) ? "," : "") << "\n";
+        out << ", \"max_geom_tol\": " << e.max_geom_tol << "}" << ((i + 1 < g_manifest.size()) ? "," : "") << "\n";
     }
     out << "  ]\n}\n";
 }
@@ -560,12 +562,25 @@ int main(int argc, char **argv)
         add_rect(doc, sk1, xy, 0, 0, 10, 10);
         auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk1);
         ex.m_wrkpl = xy; ex.m_source_group = sk1; ex.m_dvec = {0, 0, 10};
-        /* Unsupported 2-edge fillet & oversized radius fillet (2r >= min_dim) MUST fail closed! */
+        /* Unsupported 2-edge, 4-top-edge-only (P0-2), oversized 1-edge & 12-edge (P0-1) fillets MUST fail closed! */
+        update_doc(doc);
+        const SolidModel *box10 = ex.get_solid_model();
         auto &fil_2e = doc.insert_group<GroupFillet>(UUID::random(), ex.m_uuid);
         fil_2e.m_radius = 1.0; fil_2e.m_edges = {0, 1};
-        auto &fil_big = doc.insert_group<GroupFillet>(UUID::random(), fil_2e.m_uuid);
+        auto &fil_4e = doc.insert_group<GroupFillet>(UUID::random(), fil_2e.m_uuid);
+        fil_4e.m_radius = 1.0;
+        if (box10) {
+            fil_4e.m_edges = {
+                find_edge(*box10, {0, 0, 10}, {10, 0, 10}), find_edge(*box10, {10, 0, 10}, {10, 10, 10}),
+                find_edge(*box10, {10, 10, 10}, {0, 10, 10}), find_edge(*box10, {0, 10, 10}, {0, 0, 10})
+            };
+        }
+        auto &fil_big = doc.insert_group<GroupFillet>(UUID::random(), fil_4e.m_uuid);
         fil_big.m_radius = 5.0; fil_big.m_edges = {0};
-        auto &pip = doc.insert_group<GroupPipe>(UUID::random(), fil_big.m_uuid);
+        auto &fil_12big = doc.insert_group<GroupFillet>(UUID::random(), fil_big.m_uuid);
+        fil_12big.m_radius = 5.0;
+        if (box10) for (const auto &[eid, _] : box10->m_edges) fil_12big.m_edges.insert(eid);
+        auto &pip = doc.insert_group<GroupPipe>(UUID::random(), fil_12big.m_uuid);
         pip.m_wrkpl = xy; pip.m_source_group = sk1;
         auto &lof = doc.insert_group<GroupLoft>(UUID::random(), pip.m_uuid);
         lof.m_sources.push_back({xy, sk1}); lof.m_sources.push_back({xy, sk1});
@@ -588,9 +603,11 @@ int main(int argc, char **argv)
         update_doc(doc);
 
         check(fil_2e.get_solid_model() == nullptr && !fil_2e.m_local_operation_messages.empty()
+                  && fil_4e.get_solid_model() == nullptr && !fil_4e.m_local_operation_messages.empty()
                   && fil_big.get_solid_model() == nullptr && !fil_big.m_local_operation_messages.empty()
+                  && fil_12big.get_solid_model() == nullptr && !fil_12big.m_local_operation_messages.empty()
                   && fil_nb.get_solid_model() == nullptr && !fil_nb.m_local_operation_messages.empty(),
-              "S7a. GroupFillet fails closed on 2-edge, oversized-radius, & non-box topologies");
+              "S7a. [P0-1/P0-2] GroupFillet fails closed on 2-edge, 4-edge-only, oversized 1/12-edge, & non-box");
         check(pip.get_solid_model() == nullptr && !pip.m_sweep_messages.empty(),
               "S7b. GroupPipe fails closed with explicit Stage V5c diagnostic");
         check(lof.get_solid_model() == nullptr && !lof.m_loft_messages.empty(),
@@ -647,7 +664,7 @@ int main(int argc, char **argv)
             }
         }
 
-        /* S9b: 4-top-edge box fillet (r=2 -> 18 faces, vol = 1599.52) */
+        /* S9b: [P0-2] 8-edge box fillet (4 top ring + 4 vertical side edges, r=2 -> 18 faces, vol = 1599.52) */
         {
             Document doc; GroupExtrude *ex = nullptr; make_box_doc(doc, ex);
             const SolidModel *base = ex->get_solid_model();
@@ -655,43 +672,68 @@ int main(int argc, char **argv)
             unsigned int e1 = base ? find_edge(*base, {10, 0, 14}, {10, 12, 14}) : UINT32_MAX;
             unsigned int e2 = base ? find_edge(*base, {10, 12, 14}, {0, 12, 14}) : UINT32_MAX;
             unsigned int e3 = base ? find_edge(*base, {0, 12, 14}, {0, 0, 14}) : UINT32_MAX;
+            unsigned int s0 = base ? find_edge(*base, {0, 0, 0}, {0, 0, 14}) : UINT32_MAX;
+            unsigned int s1 = base ? find_edge(*base, {10, 0, 0}, {10, 0, 14}) : UINT32_MAX;
+            unsigned int s2 = base ? find_edge(*base, {10, 12, 0}, {10, 12, 14}) : UINT32_MAX;
+            unsigned int s3 = base ? find_edge(*base, {0, 12, 0}, {0, 12, 14}) : UINT32_MAX;
             auto &fil = doc.insert_group<GroupFillet>(UUID::random(), ex->m_uuid);
-            fil.m_name = "Fillet4Top"; fil.m_radius = 2.0; fil.m_edges = {e0, e1, e2, e3};
+            fil.m_name = "Fillet8Edge"; fil.m_radius = 2.0; fil.m_edges = {e0, e1, e2, e3, s0, s1, s2, s3};
             update_doc(doc);
             const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(fil.get_solid_model());
             if (!sv) dump_group_msgs(fil);
-            const double exp_v4 = 12.0 * (120.0 - (4.0 - M_PI) * 4.0) + 2.0 * 6.0 * 8.0
+            const double exp_v8 = 12.0 * (120.0 - (4.0 - M_PI) * 4.0) + 2.0 * 6.0 * 8.0
                                 + (M_PI / 2.0) * 4.0 * 14.0 + (2.0 / 3.0) * M_PI * 8.0; /* 1599.5162... */
             check(sv && sv->has_valid_solid() && sv->m_has_fillet && sv->m_stats.n_faces == 18u
-                      && sv->m_stats.n_tris > 0u && std::abs(sv->m_stats.volume - exp_v4) < 1e-4,
-                  "S9b. GroupFillet 4-top-edge box fillet (r=2): 18F, exact vol=1599.52");
+                      && sv->m_stats.n_tris > 0u && std::abs(sv->m_stats.volume - exp_v8) < 1e-4,
+                  "S9b. [P0-2] GroupFillet 8-edge (4 top + 4 side, r=2): 18F, exact vol=1599.52");
             if (sv && sv->has_valid_solid()) {
-                fs::path sp = out_dir / "v5c_s9b_fillet4top_box.step";
+                fs::path sp = out_dir / "v5c_s9b_fillet8edge_box.step";
                 sv->export_step(sp);
-                record_step("v5c_s9b_fillet4top_box", sp, exp_v4, 1e-5, 1, 18);
+                record_step("v5c_s9b_fillet8edge_box", sp, exp_v8, 1e-5, 1, 18);
             }
         }
 
-        /* S9c: 12-edge rounded box A (+) B_2^2 (r=2 -> 26 faces, vol = 3877.90) */
+        /* S9c: [P0-1] 12-edge inward all-edge fillet on [0,10]x[0,12]x[0,14] (r=2 -> 26F, bbox=[0,10]x[0,12]x[0,14], vol=1567.10) */
         {
             Document doc; GroupExtrude *ex = nullptr; make_box_doc(doc, ex);
             const SolidModel *base = ex->get_solid_model();
             auto &fil = doc.insert_group<GroupFillet>(UUID::random(), ex->m_uuid);
-            fil.m_name = "RoundedBox12"; fil.m_radius = 2.0;
+            fil.m_name = "Fillet12Inward"; fil.m_radius = 2.0;
             if (base) for (const auto &[eid, _] : base->m_edges) fil.m_edges.insert(eid);
             update_doc(doc);
             const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(fil.get_solid_model());
             if (!sv) dump_group_msgs(fil);
-            const double exp_vr = 1680.0 + 4.0 * (120.0 + 168.0 + 140.0)
-                                + M_PI * 4.0 * 36.0 + (4.0 / 3.0) * M_PI * 8.0; /* 3877.8997... */
-            check(sv && sv->has_valid_solid() && sv->m_has_fillet && sv->m_stats.n_faces == 26u
-                      && sv->m_stats.n_tris > 0u && std::abs(sv->m_stats.volume - exp_vr) < 1e-4,
-                  "S9c. GroupFillet 12-edge rounded box A(+)B_2^2 (r=2): 26F, exact vol=3877.90");
-            if (sv && sv->has_valid_solid()) {
-                fs::path sp = out_dir / "v5c_s9c_rounded_box.step";
-                sv->export_step(sp);
-                record_step("v5c_s9c_rounded_box", sp, exp_vr, 1e-5, 1, 26);
+            const double exp_v12 = 6.0 * 8.0 * 10.0 + 4.0 * (48.0 + 80.0 + 60.0)
+                                 + M_PI * 4.0 * 24.0 + (4.0 / 3.0) * M_PI * 8.0; /* 1567.103216... */
+            bool bbox_exact = false;
+            if (sv && sv->m_has_fillet && !sv->m_fillet_acc.verts.empty()) {
+                int64_t mnx = INT64_MAX, mxx = INT64_MIN, mny = INT64_MAX, mxy = INT64_MIN, mnz = INT64_MAX, mxz = INT64_MIN;
+                for (const auto &v : sv->m_fillet_acc.verts) {
+                    mnx = std::min(mnx, v.x); mxx = std::max(mxx, v.x);
+                    mny = std::min(mny, v.y); mxy = std::max(mxy, v.y);
+                    mnz = std::min(mnz, v.z); mxz = std::max(mxz, v.z);
+                }
+                int64_t sd = sv->m_fillet_acc.scale_den;
+                bbox_exact = (mnx == 0 && mxx == 10 * sd && mny == 0 && mxy == 12 * sd && mnz == 0 && mxz == 14 * sd);
             }
+            check(sv && sv->has_valid_solid() && sv->m_has_fillet && sv->m_stats.n_faces == 26u
+                      && sv->m_stats.n_tris > 0u && bbox_exact && sv->m_stats.volume < 1680.0
+                      && std::abs(sv->m_stats.volume - exp_v12) < 1e-4,
+                  "S9c. [P0-1] GroupFillet 12-edge inward fillet (r=2): 26F, bbox=[0,10]x[0,12]x[0,14], vol=1567.10");
+            if (sv && sv->has_valid_solid()) {
+                fs::path sp = out_dir / "v5c_s9c_fillet12_inward.step";
+                sv->export_step(sp);
+                record_step("v5c_s9c_fillet12_inward", sp, exp_v12, 1e-5, 1, 26);
+            }
+
+            /* S9d: [P1-2] Sources::RANGE replicate spanning a filleted solid MUST fail closed (never silently skip!) */
+            auto &la_rng = doc.insert_group<GroupLinearArray>(UUID::random(), fil.m_uuid);
+            la_rng.m_name = "RangeOverFillet"; la_rng.m_sources = GroupReplicate::Sources::RANGE;
+            la_rng.m_source_group_start = ex->m_uuid; la_rng.m_source_group = fil.m_uuid;
+            la_rng.m_count = 2; la_rng.m_dvec = {20, 0, 0};
+            update_doc(doc);
+            check(la_rng.get_solid_model() == nullptr && !la_rng.m_array_messages.empty(),
+                  "S9d. [P1-2] GroupLinearArray Sources::RANGE fails closed on StrictFilletShell (never silently skips)");
         }
     }
 
@@ -743,9 +785,10 @@ int main(int argc, char **argv)
         check(svg_txt.find("<svg") != std::string::npos && svg_txt.find("id=\"visible\"") != std::string::npos
                   && svg_txt.find("id=\"hidden\"") != std::string::npos && svg_txt.find("<line") != std::string::npos,
               "S10b. SolidModel::export_projections SVG valid from live VKernelHlr");
-        check(dxf_txt.find("AC1009") != std::string::npos && dxf_txt.find("VISIBLE") != std::string::npos
+        check(dxf_txt.find("AC1009") != std::string::npos && dxf_txt.find("LTYPE") != std::string::npos
+                  && dxf_txt.find("DASHED") != std::string::npos && dxf_txt.find("VISIBLE") != std::string::npos
                   && dxf_txt.find("HIDDEN") != std::string::npos && dxf_txt.find("LINE") != std::string::npos,
-              "S10c. SolidModel::export_projections DXF valid from live VKernelHlr");
+              "S10c. SolidModel::export_projections DXF valid (incl. LTYPE DASHED) from live VKernelHlr");
 
         /* Multi-body stacked boxes +Z projection (occluding front plate vs back box) */
         vkstrict::HlrResult hr_stk{};
@@ -757,13 +800,28 @@ int main(int argc, char **argv)
         fs::path svg_s = out_dir / "v5c_s10d_stacked.svg";
         SolidModel::export_projections(svg_s, {ex_f.get_solid_model(), ex_b.get_solid_model()}, {0, 0, 0}, id_q);
         check(fs::exists(svg_s) && fs::file_size(svg_s) > 300, "S10e. Stacked boxes SVG exported cleanly");
+
+        /* S10f: [P1-1] True CAD isometric u=(-1,1,0)/sqrt2, v=(-1,-1,2)/sqrt6, d=(1,1,1)/sqrt3 */
+        const glm::dmat3 cad_iso_m(glm::normalize(glm::dvec3(-1.0, 1.0, 0.0)),
+                                   glm::normalize(glm::dvec3(-1.0, -1.0, 2.0)),
+                                   glm::normalize(glm::dvec3(1.0, 1.0, 1.0)));
+        const glm::dquat cad_iso_q = glm::normalize(glm::quat_cast(cad_iso_m));
+        vkstrict::HlrResult hr_cad{};
+        check(SolidModelStrictVerified::project_models_hlr({ex_c.get_solid_model()}, {0, 0, 0}, cad_iso_q, hr_cad, herr)
+                  && hr_cad.coord_scale >= 1.0 && hr_cad.n_front_tris == 6ULL && hr_cad.n_proj_edges == 12ULL
+                  && hr_cad.n_visible == 9ULL && hr_cad.n_hidden >= 3ULL,
+              "S10f. [P1-1] True CAD isometric d=(1,1,1)/sqrt3 snaps cleanly (coord_scale>=1, 9 vis + >=3 hid)");
+        fs::path svg_cad = out_dir / "v5c_s10f_cad_iso.svg";
+        SolidModel::export_projections(svg_cad, {ex_c.get_solid_model()}, {0, 0, 0}, cad_iso_q);
+        check(fs::exists(svg_cad) && fs::file_size(svg_cad) > 300, "S10g. [P1-1] True CAD isometric SVG exported");
     }
 
-    /* === S11: Stage V5c Live Verified GroupPolarArray (Q(cos 2pi/n) Cyclotomic Frames: n=5 & n=6) === */
-    std::cout << "\n=== S11: Stage V5c Verified GroupPolarArray (VKernelAlg n=5 Pentagon & n=6 Hexagon) ===\n";
+    /* === S11: Stage V5c Live Verified GroupPolarArray (VKernelAlg n=5, n=6 XY & n=7 YZ) === */
+    std::cout << "\n=== S11: Stage V5c Verified GroupPolarArray (VKernelAlg n=5, n=6 XY & n=7 YZ) ===\n";
     {
         Document doc;
         UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID yz = doc.get_reference_group().get_workplane_yz_uuid();
         UUID sk5 = doc.get_groups_sorted().back()->m_uuid;
         add_rect(doc, sk5, xy, 10, -2, 14, 2); /* 4x4x5 = 80 */
         auto &ex5 = doc.insert_group<GroupExtrude>(UUID::random(), sk5);
@@ -783,6 +841,17 @@ int main(int argc, char **argv)
         pa6.m_sources = GroupReplicate::Sources::SINGLE; pa6.m_center = {0, 0};
         pa6.m_offset = GroupArray::Offset::ONE; pa6.m_count = 5; pa6.m_delta_angle = 60.0;
 
+        /* [P1-3] Non-Z (YZ workplane, axis=+X) cyclotomic n=7 regular heptagon polar array */
+        auto &sk7 = doc.insert_group<GroupSketch>(UUID::random(), pa6.m_uuid);
+        sk7.m_body.emplace(); sk7.m_body->m_name = "HeptYZPolarBody";
+        add_rect(doc, sk7.m_uuid, yz, 12, -1, 15, 1); /* 3x2x4 = 24 */
+        auto &ex7 = doc.insert_group<GroupExtrude>(UUID::random(), sk7.m_uuid);
+        ex7.m_wrkpl = yz; ex7.m_source_group = sk7.m_uuid; ex7.m_dvec = {4, 0, 0};
+        auto &pa7 = doc.insert_group<GroupPolarArray>(UUID::random(), ex7.m_uuid);
+        pa7.m_name = "HeptagonYZPolar7"; pa7.m_active_wrkpl = yz; pa7.m_source_group = ex7.m_uuid;
+        pa7.m_sources = GroupReplicate::Sources::SINGLE; pa7.m_center = {0, 0};
+        pa7.m_offset = GroupArray::Offset::ONE; pa7.m_count = 6; pa7.m_delta_angle = 360.0 / 7.0;
+
         update_doc(doc);
         const auto *sv5 = dynamic_cast<const SolidModelStrictVerified *>(pa5.get_solid_model());
         if (!sv5) dump_group_msgs(pa5);
@@ -792,7 +861,7 @@ int main(int argc, char **argv)
         if (sv5 && sv5->has_valid_solid()) {
             fs::path sp5 = out_dir / "v5c_s11a_polar5_pentagon.step";
             sv5->export_step(sp5);
-            record_step("v5c_s11a_polar5_pentagon", sp5, 400.0, 1e-4, 5);
+            record_step("v5c_s11a_polar5_pentagon", sp5, 400.0, 1e-4, 5, 0, 2e-6);
         }
 
         const auto *sv6 = dynamic_cast<const SolidModelStrictVerified *>(pa6.get_solid_model());
@@ -803,7 +872,18 @@ int main(int argc, char **argv)
         if (sv6 && sv6->has_valid_solid()) {
             fs::path sp6 = out_dir / "v5c_s11b_polar6_hexagon.step";
             sv6->export_step(sp6);
-            record_step("v5c_s11b_polar6_hexagon", sp6, 480.0, 1e-4, 6);
+            record_step("v5c_s11b_polar6_hexagon", sp6, 480.0, 1e-4, 6, 0, 2e-6);
+        }
+
+        const auto *sv7 = dynamic_cast<const SolidModelStrictVerified *>(pa7.get_solid_model());
+        if (!sv7) dump_group_msgs(pa7);
+        check(sv7 && sv7->has_valid_solid() && sv7->m_stats.n_shells == 7u
+                  && std::abs(sv7->m_stats.volume - 168.0) < 1e-4,
+              "S11c. [P1-3] GroupPolarArray n=7 YZ-workplane heptagon (sc<=128): 7 shells, vol=168");
+        if (sv7 && sv7->has_valid_solid()) {
+            fs::path sp7 = out_dir / "v5c_s11c_polar7_yz_hept.step";
+            sv7->export_step(sp7);
+            record_step("v5c_s11c_polar7_yz_hept", sp7, 168.0, 1e-4, 7, 0, 2e-6);
         }
     }
 

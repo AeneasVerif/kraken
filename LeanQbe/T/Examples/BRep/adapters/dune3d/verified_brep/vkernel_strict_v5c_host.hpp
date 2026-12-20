@@ -488,9 +488,12 @@ struct HlrResult {
 };
 
 /* Snap right-handed orthonormal camera basis (u, v, d) to an exact SO(3) integer frame
- * verified by `leanqbe_brep_vkhlr_check_camera` (fails closed if non-orthogonal/left-handed!). */
+ * verified by `leanqbe_brep_vkhlr_check_camera` (fails closed if non-orthogonal/left-handed!).
+ * Searches integer quaternions up to `BREP_XFORM_QUAT_BOUND` (128) while preferring small `s`
+ * (and favoring `s <= preferred_max_s` so scene projection stays within `2^18` without collapse). */
 inline bool snap_hlr_camera(const double u_in[3], const double v_in[3], const double d_in[3],
-                            BrepVkHlrCamera &out_cam, std::string &err) {
+                            BrepVkHlrCamera &out_cam, std::string &err,
+                            int64_t preferred_max_s = BREP_VKHLR_COORD_BOUND) {
     auto dot3 = [](const double a[3], const double b[3]) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; };
     for (int k = 0; k < 3; k++)
         if (!std::isfinite(u_in[k]) || !std::isfinite(v_in[k]) || !std::isfinite(d_in[k]))
@@ -547,11 +550,18 @@ inline bool snap_hlr_camera(const double u_in[3], const double v_in[3], const do
     if (!(ql > 1e-12)) return fail(err, "degenerate HLR camera quaternion");
     qw /= ql; qx /= ql; qy /= ql; qz /= ql;
 
+    auto tier_of = [preferred_max_s](int64_t s, double ang) -> int {
+        if (s <= preferred_max_s && ang <= 2e-3) return 0;
+        if (s <= preferred_max_s && ang <= 1e-2) return 1;
+        if (ang <= 2e-3) return 2;
+        return 3;
+    };
     bool found = false;
     BrepVkHlrCamera best_cam{};
+    int best_tier = 99;
     int64_t best_s = INT64_MAX;
     double best_ang = 1e30;
-    for (int sc = 1; sc <= 28; sc++) {
+    for (int sc = 1; sc <= (int)BREP_XFORM_QUAT_BOUND; sc++) {
         int64_t iw = (int64_t)std::llround(qw * sc), ix = (int64_t)std::llround(qx * sc);
         int64_t iy = (int64_t)std::llround(qy * sc), iz = (int64_t)std::llround(qz * sc);
         if ((iw | ix | iy | iz) == 0) continue;
@@ -577,11 +587,12 @@ inline bool snap_hlr_camera(const double u_in[3], const double v_in[3], const do
         BrepVkHlrCamera cand{0, 0, 0, ux, uy, uz, vx, vy, vz, dx, dy, dz, s, 0, 0, 0};
         count_x64();
         if (leanqbe_brep_vkhlr_check_camera(&cand) != BREP_VKHLR_OK) continue;
-        bool better = !found
-            || (ang <= 2e-3 && (best_ang > 2e-3 || s < best_s || (s == best_s && ang < best_ang)))
-            || (best_ang > 2e-3 && ang < best_ang);
-        if (better) { found = true; best_cam = cand; best_s = s; best_ang = ang; }
-        if (best_ang < 1e-9 && best_s <= 16) break;
+        int t = tier_of(s, ang);
+        bool better = !found || (t < best_tier)
+            || (t == best_tier && ((t == 0 || t == 2) ? (s < best_s || (s == best_s && ang < best_ang))
+                                                      : (ang < best_ang - 1e-12 || (std::abs(ang - best_ang) <= 1e-12 && s < best_s))));
+        if (better) { found = true; best_cam = cand; best_tier = t; best_s = s; best_ang = ang; }
+        if (best_tier == 0 && best_ang < 1e-9 && best_s <= 16) break;
     }
     if (!found) return fail(err, "HLR camera quaternion cannot be snapped to verified SO(3) integer frame");
     out_cam = best_cam;
@@ -642,7 +653,7 @@ inline bool run_hlr_scene(const BrepVkHlrCamera &cam, const std::vector<BrepVkHl
 inline bool append_shell_to_hlr_scene(const StrictShell &sh, const double origin_mm[3], double coord_scale,
                                       uint64_t &next_face_id, std::vector<BrepVkHlrTri3> &tris,
                                       std::vector<BrepVkHlrPolyEdge> &edges, std::string &err) {
-    if (!sh.valid()) return fail(err, "invalid shell in HLR scene");
+    if (!check_shell_wf(sh)) return fail(err, "shell failed check_shell_wf in HLR scene");
     static constexpr int kU[6] = {0, 1, 2, 0, 1, 2}, kV[6] = {1, 0, 0, 2, 2, 1};
     auto clamp_normal = [&](int64_t &a, int64_t &b, int64_t &c) -> bool {
         uint64_t g = gcd_u64(gcd_u64(uabs_i64(a), uabs_i64(b)), uabs_i64(c));
@@ -726,6 +737,8 @@ inline bool append_shell_to_hlr_scene(const StrictShell &sh, const double origin
         uint64_t tw = sh.hes[h].twin;
         if (h < tw) {
             size_t v0 = (size_t)sh.hes[h].v0, v1 = (size_t)sh.hes[h].v1;
+            if (qx[v0] == qx[v1] && qy[v0] == qy[v1] && qz[v0] == qz[v1])
+                return fail(err, "HLR quantization collapsed a non-degenerate shell edge");
             size_t fl = (size_t)sh.loops[sh.hes[h].loop_id].face_id;
             size_t fr = (size_t)sh.loops[sh.hes[tw].loop_id].face_id;
             edges.push_back({qx[v0], qy[v0], qz[v0], qx[v1], qy[v1], qz[v1],
@@ -739,10 +752,9 @@ inline bool run_hlr_shells(const std::vector<const StrictShell *> &shells, const
                            const double u[3], const double v[3], const double d[3],
                            bool include_creases, bool include_hidden, HlrResult &out, std::string &err) {
     if (shells.empty()) return fail(err, "no shells provided to HLR");
-    BrepVkHlrCamera cam{};
-    if (!snap_hlr_camera(u, v, d, cam, err)) return false;
 
-    double max_rel = 1.0;
+    double bmin[3] = {1e30, 1e30, 1e30}, bmax[3] = {-1e30, -1e30, -1e30};
+    double min_edge_len = 1e30;
     int64_t common_sd = shells[0]->hdr.scale_den;
     bool all_exact_grid = (common_sd >= 1);
     for (int k = 0; k < 3; k++)
@@ -753,26 +765,85 @@ inline bool run_hlr_shells(const std::vector<const StrictShell *> &shells, const
         for (uint64_t i = 0; i < sh->hdr.n_verts; i++) {
             if (sh->verts[i].w != 1LL) all_exact_grid = false;
             double vx, vy, vz; vert_to_double(*sh, i, vx, vy, vz);
-            max_rel = std::max({max_rel, std::abs(vx - origin_mm[0]), std::abs(vy - origin_mm[1]), std::abs(vz - origin_mm[2])});
+            bmin[0] = std::min(bmin[0], vx); bmax[0] = std::max(bmax[0], vx);
+            bmin[1] = std::min(bmin[1], vy); bmax[1] = std::max(bmax[1], vy);
+            bmin[2] = std::min(bmin[2], vz); bmax[2] = std::max(bmax[2], vz);
+        }
+        for (uint64_t h = 0; h < sh->hdr.n_hes; h++) {
+            if (h < sh->hes[h].twin) {
+                double x0, y0, z0, x1, y1, z1;
+                vert_to_double(*sh, sh->hes[h].v0, x0, y0, z0);
+                vert_to_double(*sh, sh->hes[h].v1, x1, y1, z1);
+                double el = std::sqrt((x1-x0)*(x1-x0) + (y1-y0)*(y1-y0) + (z1-z0)*(z1-z0));
+                if (el > 1e-12) min_edge_len = std::min(min_edge_len, el);
+            }
         }
     }
-    const double max_scale = 200000.0 / std::max(1.0, 3.0 * max_rel * (double)cam.s);
+
+    /* Center quantization around scene midpoint when needed to halve 3D radius and maximize
+     * coordinate resolution while preserving exact output shift relative to `origin_mm`. */
+    double center_mm[3] = {origin_mm[0], origin_mm[1], origin_mm[2]};
+    auto calc_max_norm = [&](const double ref[3]) {
+        double mn = 1e-6;
+        for (const StrictShell *sh : shells) {
+            for (uint64_t i = 0; i < sh->hdr.n_verts; i++) {
+                double vx, vy, vz; vert_to_double(*sh, i, vx, vy, vz);
+                double dx = vx - ref[0], dy = vy - ref[1], dz = vz - ref[2];
+                mn = std::max(mn, std::sqrt(dx*dx + dy*dy + dz*dz));
+            }
+        }
+        return mn;
+    };
+    double mid_mm[3] = {std::round(0.5 * (bmin[0] + bmax[0])),
+                        std::round(0.5 * (bmin[1] + bmax[1])),
+                        std::round(0.5 * (bmin[2] + bmax[2]))};
+    double max_norm_orig = calc_max_norm(origin_mm);
+    double max_norm_mid  = calc_max_norm(mid_mm);
+    double max_norm = max_norm_orig;
+    if (max_norm_mid < max_norm_orig) {
+        center_mm[0] = mid_mm[0]; center_mm[1] = mid_mm[1]; center_mm[2] = mid_mm[2];
+        max_norm = max_norm_mid;
+    }
+
+    int64_t pref_max_s = (int64_t)std::clamp(std::floor(240000.0 / std::max(1.0, max_norm)),
+                                             1.0, (double)BREP_VKHLR_COORD_BOUND);
+    BrepVkHlrCamera cam{};
+    if (!snap_hlr_camera(u, v, d, cam, err, pref_max_s)) return false;
+
+    const double max_scale = 250000.0 / std::max(1.0, max_norm * (double)cam.s);
+    if (!(max_scale >= 1.0)) {
+        if (max_scale < 1e-3 || (min_edge_len < 1e29 && min_edge_len * max_scale < 2.0))
+            return fail(err, "HLR camera scale forces degenerate coord_scale < 1.0 (would collapse geometry)");
+    }
     double coord_scale = 1.0;
-    if (all_exact_grid && (double)common_sd <= max_scale && max_rel * (double)common_sd <= 200000.0) {
+    if (all_exact_grid && (double)common_sd <= max_scale && max_norm * (double)common_sd <= 250000.0) {
         coord_scale = (double)common_sd;
+    } else if (max_scale >= 100.0) {
+        coord_scale = 100.0;
+    } else if (max_scale >= 10.0) {
+        coord_scale = 10.0;
+    } else if (max_scale >= 1.0) {
+        coord_scale = std::floor(max_scale);
     } else {
-        coord_scale = std::min(max_scale, 100.0);
-        if (coord_scale >= 100.0) coord_scale = 100.0;
-        else if (coord_scale >= 10.0) coord_scale = 10.0;
-        else if (coord_scale >= 1.0) coord_scale = std::floor(coord_scale);
+        coord_scale = max_scale;
     }
 
     std::vector<BrepVkHlrTri3> tris;
     std::vector<BrepVkHlrPolyEdge> edges;
     uint64_t next_fid = 0ULL;
     for (const StrictShell *sh : shells)
-        if (!append_shell_to_hlr_scene(*sh, origin_mm, coord_scale, next_fid, tris, edges, err)) return false;
-    return run_hlr_scene(cam, tris, edges, coord_scale, include_creases, include_hidden, out, err);
+        if (!append_shell_to_hlr_scene(*sh, center_mm, coord_scale, next_fid, tris, edges, err)) return false;
+    if (!run_hlr_scene(cam, tris, edges, coord_scale, include_creases, include_hidden, out, err)) return false;
+
+    /* Shift 2D projection coordinates back from internal `center_mm` to requested `origin_mm`. */
+    const double dcx = center_mm[0] - origin_mm[0], dcy = center_mm[1] - origin_mm[1], dcz = center_mm[2] - origin_mm[2];
+    if (std::abs(dcx) + std::abs(dcy) + std::abs(dcz) > 1e-12) {
+        const double inv_cs = 1.0 / (double)cam.s;
+        const double du = ((double)cam.ux * dcx + (double)cam.uy * dcy + (double)cam.uz * dcz) * inv_cs;
+        const double dv = ((double)cam.vx * dcx + (double)cam.vy * dcy + (double)cam.vz * dcz) * inv_cs;
+        for (auto &seg : out.segs) { seg.x0 += du; seg.y0 += dv; seg.x1 += du; seg.y1 += dv; }
+    }
+    return true;
 }
 
 inline bool export_hlr_svg(const HlrResult &res, const std::filesystem::path &path, std::string &err) {
@@ -813,7 +884,12 @@ inline bool export_hlr_dxf(const HlrResult &res, const std::filesystem::path &pa
     std::ostringstream oss; oss.imbue(std::locale::classic());
     oss << std::setprecision(10);
     oss << "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n"
-        << "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n2\n"
+        << "0\nSECTION\n2\nTABLES\n"
+        << "0\nTABLE\n2\nLTYPE\n70\n2\n"
+        << "0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n"
+        << "0\nLTYPE\n2\nDASHED\n70\n0\n3\nDashed __ __ __\n72\n65\n73\n2\n40\n3.75\n49\n2.5\n49\n-1.25\n"
+        << "0\nENDTAB\n"
+        << "0\nTABLE\n2\nLAYER\n70\n2\n"
         << "0\nLAYER\n2\nVISIBLE\n70\n0\n62\n7\n6\nCONTINUOUS\n"
         << "0\nLAYER\n2\nHIDDEN\n70\n0\n62\n8\n6\nDASHED\n"
         << "0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n";
