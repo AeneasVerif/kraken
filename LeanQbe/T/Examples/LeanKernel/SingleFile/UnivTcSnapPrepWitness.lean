@@ -53,15 +53,16 @@ stacks (`#67 + #69 + #71 + #72 + #73 + #75 + #77 + #78`) + `#79 GEnvInd` on `VEn
    `myId.{u}`), live `WFStd3CastB7` + `SfMetaIndWfMetaBundleB` + `CrMetaBaseWfB` +
    `StrengthenLcUninhWfB` + ALL `#72` contracts + `#67` `725`-fn Mode-V + `#75` `CtxWf` + `#78`
    `PolyInst` + live positive derivations.
-3. **`lkenvKissat10` / `envKissat10` / `budKissat10` (`#71 + #73`, LIVE `ocKissat6 ≠ False`):**
-   Literal `SfTcSnapHeadroom7Ind5` across ALL 10/10 `bs_kissat` declarations, Track B `.structEta`
-   `SfTcSnapMeta5` from `CrMetaStructEtaWf` (`¬ NoMultiFieldStruct lkenvKissat10`, LIVE `hasEta`),
-   live `kissat_unsat_ok` typing, and `Sort 0..8` consistency (`¬ ∃ t, HasTypeCastB ... False`).
+3. **`lkenvKissat10` / `envKissat10` / `budKissat10` (`#71+#73+#77`, LIVE `ocKissat6 ≠ False`):**
+   Literal `WFStd3CastB7` + `TrEnvCastB7` across ALL 10/10 `bs_kissat` declarations, Track B
+   `.structEta` `SfTcSnapMeta5` from `CrMetaStructEtaWf` (`¬ NoMultiFieldStruct lkenvKissat10`,
+   LIVE `hasEta`), live `kissat_unsat_ok` typing, and `Sort 0..8` consistency.
 4. **Live Compiled `#67 + #71 + #75 + #77 + #78 + #79` Real Mapped `Mem 64` Certificates:**
    - `#67`: live `lk_tc_accel_dispatch` in `sfMasterTcCbMod`,
    - `#71`: live `lk_sf_ind_whnf` in `sfIndCbFullMod`,
-   - `#75` (Slot 1 discharged): `EnvSub` into closed `725`-fn `sfMasterTcCbClosedEnv` + `34/34`
-     targets in `lkSfFullMod`,
+   - `#75` (Slot 1 discharged): `34/34` targets in `lkSfFullMod`
+     (`∀ f ∈ sfMasterAll34TargetFns, f ∈ lkSfFullMod.fns`; `EnvSub` is discharged in Part (1) via
+     `sfTcSnap_slots12_discharged`),
    - `#77` (`LoopCastB7` target): `SfStreamSoundCastB7Ext` + `SfBytesSoundCastB7Ext` on
      `sfStreamDefP0` and `bs_kissat`,
    - `#78` (Slot 2 discharged): polymorphic `instantiateLParamsPure` + refutation of legacy
@@ -956,10 +957,11 @@ at finite `Sort 0..8` (`<= std3`, `0` `OmegaInaccessible`, `0` unguarded-`Γ` `�
    `.structEta` `SfTcSnapMeta5` from `CrMetaStructEtaWf` (`¬ NoMultiFieldStruct`, LIVE `hasEta`)
    + live `kissat_unsat_ok` typing + `Sort 0..8` logical consistency.
 4. **Live Compiled `#67 + #71 + #75 + #77 + #78 + #79` Certificates:**
-   Live `lk_tc_accel_dispatch` (`#67`), `lk_sf_ind_whnf` (`#71`), `EnvSub` + `34/34` targets
-   (`#75`), `SfStreamSoundCastB7Ext` + `SfBytesSoundCastB7Ext` on `sfStreamDefP0` & `bs_kissat`
-   (`#77`), polymorphic `instantiateLParamsPure` + refutation of legacy `SfStrictPolyInstBridge`
-   (`#78`), and `GEnvIndState H8 budChain8 envChain` + `QuotInitialized envChain` (`#79`)! -/
+   Live `lk_tc_accel_dispatch` (`#67`), `lk_sf_ind_whnf` (`#71`), `34/34` targets in `lkSfFullMod`
+   (`#75`; `EnvSub` is in Part (1) via `sfTcSnap_slots12_discharged`), `SfStreamSoundCastB7Ext` +
+   `SfBytesSoundCastB7Ext` on `sfStreamDefP0` & `bs_kissat` (`#77`), polymorphic
+   `instantiateLParamsPure` + refutation of legacy `SfStrictPolyInstBridge` (`#78`), and
+   `GEnvIndState H8 budChain8 envChain` + `QuotInitialized envChain` (`#79`)! -/
 theorem nv_tcSnap8_merged_all8_zero_hyp :
     -- (1) `VEnv.empty` literal `SfTcSnap8MergedBundle` + Slots 1 & 2 discharged + `#77` `Mem 64`
     (SfTcSnap8MergedBundle (budSub := VBudget.empty) (fun _ _ => dDefault boundedHierarchy8)

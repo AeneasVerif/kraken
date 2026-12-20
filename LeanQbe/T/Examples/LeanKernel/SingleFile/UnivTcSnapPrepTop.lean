@@ -21,28 +21,33 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E6 Minimal 1-Slot (`GEnvModel`-Only) Capstone Plugged Directly into `#77 LoopCastB7`
+# Wave-E6 Pre-Convergence Adapter Plugged Directly into `#77 LoopCastB7`
 (`SingleFile/UnivTcSnapPrepTop`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
-`100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`) capstone module snapping ALL
-EIGHT merged Wave-E6 `hTc` stacks (`#67 + #69 + #71 + #72 + #73 + #75 + #77 + #78`) straight into
-merged `#77 LoopCastB7` (`UnivLoopCastB7Base` + `UnivLoopCastB7Arena`):
+`100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`) pre-convergence adapter module
+pairing ALL EIGHT merged Wave-E6 `hTc` stacks (`#67 + #69 + #71 + #72 + #73 + #75 + #77 + #78`)
+with merged `#77 LoopCastB7` (`UnivLoopCastB7Base` + `UnivLoopCastB7Arena`):
 
 1. **Legacy Slots 1 & 2 Unconditionally Discharged (`sfTcSnap_slots12_discharged`):**
    - **Slot 1 (`TcBridgeCtxWf`)** is discharged by `#75` (`SfStrictCtxWfAll47Discharged`),
    - **Slot 2 (`PolyInst`)** is discharged by `#78` (`SfStrictWhnfPolyDischarged` +
      `SfStrictPolyInstPinBridge` + `sfPolyInstMasterEnv_sound`; legacy unpinned
      `SfStrictPolyInstBridge` is refuted via `obstruct_legacy_sfStrictPolyInstBridge_false`!).
-2. **Minimal 1-Slot Residual Interface (`SfTcSnapRemainingSlot` — `GEnvModel`-ONLY!):**
-   Isolates the SINGLE remaining obligation: inductive `GEnvModel` (`GEnvInv`) + `CastB7`
-   step-preservation (`SfMetaInd7GEnvExtraInv GEnvInv` + `DeclAddOutcomeCastB7`).
-3. **Unified Headroom-7 Declaration-Step Soundness Capstone
+2. **Pre-Convergence Step Adapter Interface (`SfTcSnapRemainingSlot`):**
+   Packages the two inputs needed by the `#77 LoopCastB7` step adapter:
+   - `provider`: compiled per-declaration `SfAddDeclStepProviderCastB` (carried explicitly until
+     final convergence wires `SfTcSnap8MergedBundle` directly into `provider`), and
+   - `step_castB7_pres`: inductive `GEnvInv` + `CastB7` step-preservation lifting
+     `DeclAddOutcomeCastB` to `DeclAddOutcomeCastB7` and `SfMetaInd7GEnvExtraInv GEnvInv`.
+3. **Unified Headroom-7 Declaration-Step Soundness Adapter
    (`sfTcSnap_step7_of_merged8_and_1slot`):**
-   Snaps `SfTcSnap8MergedBundle` (ALL 8 merged stacks) + `SfTcSnapRemainingSlot` (`GEnvModel` only)
-   into compiled `lkSfCheckDeclHooksSpec`, advancing merged `#77`'s `SfDeclLoopInvExt
+   Pairs `SfTcSnap8MergedBundle` (exposing its `#75` `ctxWf47` and `#78` `polyWhnf` + `polyPin`
+   witnesses) with `SfTcSnapRemainingSlot` (`provider` + `step_castB7_pres`) on compiled
+   `lkSfCheckDeclHooksSpec`, advancing merged `#77`'s `SfDeclLoopInvExt
    (SfMetaInd7GEnvExtraInv GEnvInv)` + `DeclAddOutcomeCastB7` + `Sort 0..8` consistency!
-4. **Direct Plug-In Capstones into Merged `#77 LoopCastB7` (`UnivLoopCastB7Arena`):**
+4. **Direct Plug-In Adapters into Merged `#77 LoopCastB7` (`UnivLoopCastB7Arena`):**
+   Take ONLY `SfTcSnapRemainingSlot` per step (`0` dead hypotheses!):
    - **`sfTcSnap_loopStep7_of_merged8_and_1slot`**: produces verbatim
      `UnivLoopCastB7Base.SfLoopStepSoundCastB7Step CanonAxOk (SfMetaInd7GEnvExtraInv GEnvInv)`,
    - **`sfTcSnap_arena_plain_castB7_of_merged8_and_1slot`**: plugs straight into
@@ -148,15 +153,14 @@ theorem sfTcSnap_slots12_discharged {budSub bud env oc lkenv v okV Msem ro cfg �
   let hP := B.to_polyInst_master_unlock hΨM
   ⟨B.ctxWf47, hP.2.1, hP.2.2.1, hP.1, B.meta5.to_deltaMetaWf, B.meta5.to_trProjCastBCohWf⟩
 
-/-! ## 2. Minimal 1-Slot Residual Interface (`SfTcSnapRemainingSlot` — `GEnvModel`-Only!) -/
+/-! ## 2. Pre-Convergence Step Adapter Interface (`SfTcSnapRemainingSlot`) -/
 
-/-- **Single Remaining Slot (`SfTcSnapRemainingSlot` — `GEnvModel`-ONLY!):**
-With Slot 1 (`TcBridgeCtxWf`) discharged by `#75` and Slot 2 (`PolyInst`) discharged by `#78`,
-ONLY ONE residual slot remains before full end-to-end `LoopCastB7` arena closure:
-- `gEnv_now`: current-state `GEnvInv` (e.g. `#77`'s `SfGEnvModelExtraInv`),
-- `provider`: compiled per-declaration `SfAddDeclStepProviderCastB`,
-- `step_castB7_pres`: inductive preservation of `DeclAddOutcomeCastB7` and
-  `SfMetaInd7GEnvExtraInv GEnvInv` across a checked declaration step! -/
+/-- **Pre-Convergence Step Adapter Interface (`SfTcSnapRemainingSlot`):**
+Packages the two inputs consumed by the `#77 LoopCastB7` pre-convergence adapter:
+- `provider`: compiled per-declaration `SfAddDeclStepProviderCastB` (carried explicitly until final
+  convergence wires `SfTcSnap8MergedBundle` directly into `provider`),
+- `step_castB7_pres`: inductive preservation lifting `DeclAddOutcomeCastB` to
+  `DeclAddOutcomeCastB7` and `SfMetaInd7GEnvExtraInv GEnvInv` across a checked declaration step! -/
 structure SfTcSnapRemainingSlot
     (GEnvInv : VBudget → VBudget → (VName → Nat → Nat → Nat → Nat → Nat → Prop) →
       LkEnv → Spec.VEnv → Prop)
@@ -167,7 +171,6 @@ structure SfTcSnapRemainingSlot
     (budSub bud : VBudget) (env : Spec.VEnv)
     (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
     (decl : LkDecl) : Prop where
-  gEnv_now : GEnvInv budSub bud oc lkenv env
   provider :
     SfAddDeclStepProviderCastB Γext Ψr ro rt pool envPtr StInitMem ScratchPad ScratchOwn decl
   step_castB7_pres : ∀ {budSub8 bud8 budSub8' bud8' lkenv' env' oc'},
@@ -179,14 +182,82 @@ structure SfTcSnapRemainingSlot
       DeclAddOutcomeCastB7 budSub bud lkenv env oc decl budSub7' bud7' lkenv' env' oc' ∧
       SfMetaInd7GEnvExtraInv GEnvInv budSub7' bud7' oc' lkenv' env'
 
-/-! ## 3. Unified Headroom-7 Declaration-Step Soundness Capstone (`8 Stacks + 1 Slot`) -/
+private theorem sfTcSnap_step7_core
+    {GEnvInv : VBudget → VBudget → (VName → Nat → Nat → Nat → Nat → Nat → Prop) →
+      LkEnv → Spec.VEnv → Prop}
+    {Γext : Env} {Ψr : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψr ro)) {ro : RoState}
+    (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψr ro) (Ψr ro))
+    {S_mal : Spec [i64, i64] [i64]} {S_free : Spec [i64, i64] []}
+    {S_stInit : Spec [i64, i64, i64, i64] [i32]} {S_stDest : Spec [i64] []}
+    {ScratchPad ScratchOwn : BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {StInitMem : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
+    {rt pool st envPtr declPtr hooks : BitVec 64}
+    {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
+    {lkenv : LkEnv} {env : Spec.VEnv} {H0 : LkHeapMap}
+    {Roots : BitVec 64 → Prop} {RoFrame F0 : Mem 64 → Prop}
+    {kept : List (BitVec 64 × BitVec 64)}
+    {decl : LkDecl} {m : Mem 64} {Q : Post [i32]}
+    (R : SfTcSnapRemainingSlot GEnvInv Γext Ψr ro rt pool envPtr StInitMem ScratchPad ScratchOwn
+      budSub bud env oc lkenv decl)
+    (hMh : SfMHeapFrameOk rt S_mal S_free ScratchPad ScratchOwn)
+    (hTcSt : SfTcStateFrameOk rt S_stInit S_stDest StInitMem ScratchOwn)
+    (hInv7 : SfDeclLoopInvExt (SfMetaInd7GEnvExtraInv GEnvInv) rt envPtr budSub bud oc
+      lkenv env H0 m)
+    (hMem : (SfLiveEnvCore (lkConcreteHeapDen rt) H0 envPtr lkenv ⋆
+      StInitMem st rt pool envPtr ⋆ RoFrame ⋆ F0) m)
+    (hOwn0 : SfScratchOwned ScratchOwn kept m)
+    (hSup : SfSupportedDecl decl)
+    (hPol : SfPhase1DeclPolicy env lkenv decl)
+    (hDecl : LiveDeclIn H0 declPtr decl)
+    (hRootDecl : Roots declPtr)
+    (hPre : lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullEntrySpec Γext Ψr ro)
+      (rt, pool, st, declPtr, 1#32, hooks, ()) m Q (fun _ _ _ _ => False)) :
+    lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullBodySpec Γext Ψr ro)
+      (rt, pool, st, declPtr, 1#32, hooks, ()) m
+      (fun (rc, ()) m' =>
+        Q (rc, ()) m' ∧
+        (rc = 0#32 →
+          ∃ (budSub7' bud7' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+            (lkenv' : LkEnv) (env' : Spec.VEnv) (H' : LkHeapMap) (F' : Mem 64 → Prop),
+            SfDeclLoopInvExt (SfMetaInd7GEnvExtraInv GEnvInv) rt envPtr budSub7' bud7' oc'
+              lkenv' env' H' m' ∧
+            (SfLiveEnvCore (lkConcreteHeapDen rt) H' envPtr lkenv' ⋆
+             StInitMem st rt pool envPtr ⋆ RoFrame ⋆ F') m' ∧
+            SfScratchOwned ScratchOwn kept m' ∧
+            LkHeapLeOn (HeapReach H0 Roots) H0 H' ∧
+            env.LE env' ∧
+            DeclAddOutcomeCastB7 budSub bud lkenv env oc decl budSub7' bud7' lkenv' env' oc' ∧
+            (env'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
+              ¬ ∃ t, HasTypeCastB InBound8 bud7' env' oc' 0 (fun _ => 0) [] t
+                (.const stdFalseName []))))
+      (fun _ _ _ _ => False) := by
+  obtain ⟨budSub8, bud8, hSubLE, hBudLE, hInv8⟩ := sfDeclLoopInvExt_to_castB8 hInv7
+  have hStep8 := lkSfCheckDeclHooksSpec_castB_sound_bounded hΨm hcs hMh hTcSt
+    R.provider hInv8 hMem hOwn0 hSup hPol hDecl hRootDecl hPre
+  refine lkCps_mono
+    (lkSfCheckDeclHooksSpec_mono hMh.mal_mono hMh.free_mono (lkAddDeclFullBodySpec_mono Γext Ψr ro))
+    hStep8 ?_
+  rintro ⟨rc, ⟨⟩⟩ m' ⟨hq, hok⟩
+  refine ⟨hq, fun hrc => ?_⟩
+  obtain ⟨budSub8', bud8', oc', lkenv', env', H', F', hInv8', hMem', hOwn', hLeH, hLeEnv, hOut8⟩ :=
+    hok hrc
+  obtain ⟨budSub7', bud7', hOut7, hExtra7'⟩ :=
+    R.step_castB7_pres hSubLE hBudLE hInv7.1 hInv7.2.2.2.2.2.2 hOut8
+  have hInv7' : SfDeclLoopInvExt (SfMetaInd7GEnvExtraInv GEnvInv) rt envPtr budSub7' bud7' oc'
+      lkenv' env' H' m' :=
+    ⟨hOut7.1, hOut7.2.1, hOut7.2.2.1, Spec.VEnv.le_trans hInv7.2.2.2.1 hOut7.2.2.2.1,
+     hInv8'.2.2.2.2.1, hInv8'.2.2.2.2.2, hExtra7'⟩
+  exact ⟨budSub7', bud7', oc', lkenv', env', H', F', hInv7', hMem', hOwn', hLeH, hLeEnv, hOut7,
+    fun hF => sfDeclLoopInvExt_consistent_bounded7 hInv7' hF⟩
 
-/-- **Wave-E6 Unified Headroom-7 Declaration-Step Soundness Capstone
+/-! ## 3. Unified Headroom-7 Declaration-Step Soundness Adapter -/
+
+/-- **Wave-E6 Unified Headroom-7 Declaration-Step Soundness Adapter
 (`sfTcSnap_step7_of_merged8_and_1slot`):**
 
-Snaps **`SfTcSnap8MergedBundle`** (ALL EIGHT merged Wave-E6 stacks `#67 + #69 + #71 + #72 + #73 +
-#75 + #77 + #78`) + **`SfTcSnapRemainingSlot`** (**1-slot `GEnvModel`-only!**) directly into
-compiled `lkSfCheckDeclHooksSpec`, advancing merged `#77`'s
+Pairs **`SfTcSnap8MergedBundle`** (exposing its `#75` `ctxWf47` and `#78` `polyWhnf` + `polyPin`
+witnesses) with **`SfTcSnapRemainingSlot`** (`provider : SfAddDeclStepProviderCastB` +
+`step_castB7_pres`) on compiled `lkSfCheckDeclHooksSpec`, advancing merged `#77`'s
 `SfDeclLoopInvExt (SfMetaInd7GEnvExtraInv GEnvInv)` + `DeclAddOutcomeCastB7` + `Sort 0..8`
 logical consistency (`wfStd3CastB7_consistent`)! -/
 theorem sfTcSnap_step7_of_merged8_and_1slot
@@ -244,31 +315,15 @@ theorem sfTcSnap_step7_of_merged8_and_1slot
       (fun _ _ _ _ => False) ∧
     SfStrictCtxWfAll47Discharged cfg Ψ ∧
     SfStrictWhnfPolyDischarged cfg Ψ ∧
-    SfStrictPolyInstPinBridge cfg Ψ := by
-  obtain ⟨budSub8, bud8, hSubLE, hBudLE, hInv8⟩ := sfDeclLoopInvExt_to_castB8 hInv7
-  have hStep8 := lkSfCheckDeclHooksSpec_castB_sound_bounded hΨm hcs hMh hTcSt
-    R.provider hInv8 hMem hOwn0 hSup hPol hDecl hRootDecl hPre
-  refine ⟨?_, B.ctxWf47, B.polyWhnf, B.polyPin⟩
-  refine lkCps_mono
-    (lkSfCheckDeclHooksSpec_mono hMh.mal_mono hMh.free_mono (lkAddDeclFullBodySpec_mono Γext Ψr ro))
-    hStep8 ?_
-  rintro ⟨rc, ⟨⟩⟩ m' ⟨hq, hok⟩
-  refine ⟨hq, fun hrc => ?_⟩
-  obtain ⟨budSub8', bud8', oc', lkenv', env', H', F', hInv8', hMem', hOwn', hLeH, hLeEnv, hOut8⟩ :=
-    hok hrc
-  obtain ⟨budSub7', bud7', hOut7, hExtra7'⟩ :=
-    R.step_castB7_pres hSubLE hBudLE hInv7.1 hInv7.2.2.2.2.2.2 hOut8
-  have hInv7' : SfDeclLoopInvExt (SfMetaInd7GEnvExtraInv GEnvInv) rt envPtr budSub7' bud7' oc'
-      lkenv' env' H' m' :=
-    ⟨hOut7.1, hOut7.2.1, hOut7.2.2.1, Spec.VEnv.le_trans hInv7.2.2.2.1 hOut7.2.2.2.1,
-     hInv8'.2.2.2.2.1, hInv8'.2.2.2.2.2, hExtra7'⟩
-  exact ⟨budSub7', bud7', oc', lkenv', env', H', F', hInv7', hMem', hOwn', hLeH, hLeEnv, hOut7,
-    fun hF => sfDeclLoopInvExt_consistent_bounded7 hInv7' hF⟩
+    SfStrictPolyInstPinBridge cfg Ψ :=
+  ⟨sfTcSnap_step7_core hΨm hcs R hMh hTcSt hInv7 hMem hOwn0 hSup hPol hDecl hRootDecl hPre,
+   B.ctxWf47, B.polyWhnf, B.polyPin⟩
 
-/-! ## 4. Direct Plug-In Capstones into Merged `#77 LoopCastB7` (`UnivLoopCastB7Arena`) -/
+/-! ## 4. Direct Plug-In Adapters into Merged `#77 LoopCastB7` (`UnivLoopCastB7Arena`) -/
 
-/-- **Direct `#77 LoopCastB7` Step Plug-In (`sfTcSnap_loopStep7_of_merged8_and_1slot`):**
-packages `sfTcSnap_step7_of_merged8_and_1slot` into verbatim
+/-- **Direct `#77 LoopCastB7` Step Adapter (`sfTcSnap_loopStep7_of_merged8_and_1slot`):**
+adapts `SfTcSnapRemainingSlot` (`provider : SfAddDeclStepProviderCastB` + `step_castB7_pres`,
+`0` dead hypotheses!) directly into verbatim
 `UnivLoopCastB7Base.SfLoopStepSoundCastB7Step CanonAxOk (SfMetaInd7GEnvExtraInv GEnvInv)`! -/
 theorem sfTcSnap_loopStep7_of_merged8_and_1slot {CanonAxOk : LkAxiomVal → Prop}
     {GEnvInv : VBudget → VBudget → (VName → Nat → Nat → Nat → Nat → Nat → Prop) →
@@ -290,12 +345,8 @@ theorem sfTcSnap_loopStep7_of_merged8_and_1slot {CanonAxOk : LkAxiomVal → Prop
       EnvFreshAligned lkenv env →
       SfMetaInd7GEnvExtraInv GEnvInv budSub bud oc lkenv env →
       SfSupportedDecl d →
-      ∃ (v : Nat → Nat) (okV : List LkName → Prop)
-        (Msem : VName → List Nat → boundedHierarchy8.Val)
-        (cfg : SfUnifiedTcCfg InBound8 bud env oc lkenv v okV) (Ψ : CodeSpecEnv),
-        SfTcSnap8MergedBundle (budSub := budSub) Msem ro cfg Ψ ∧
-        SfTcSnapRemainingSlot GEnvInv Γext Ψr ro rt pool envPtr StInitMem ScratchPad ScratchOwn
-          budSub bud env oc lkenv d) :
+      SfTcSnapRemainingSlot GEnvInv Γext Ψr ro rt pool envPtr StInitMem ScratchPad ScratchOwn
+        budSub bud env oc lkenv d) :
     SfLoopStepSoundCastB7Step CanonAxOk (SfMetaInd7GEnvExtraInv GEnvInv) StInitMem KeepFrame
       (SfScratchOwned ScratchOwn kept)
       (lkSfCheckDeclHooksSpec ro S_mal S_free (lkAddDeclFullEntrySpec Γext Ψr ro))
@@ -303,15 +354,15 @@ theorem sfTcSnap_loopStep7_of_merged8_and_1slot {CanonAxOk : LkAxiomVal → Prop
       rt pool st envPtr declsPtr hooks := by
   intro idx p ps d ds budSub bud oc lkenv env H F_used m Q
     hInv7 hSup hPolOn hLiveArr hOwn hMem hPre
-  obtain ⟨v, okV, Msem, cfg, Ψ, hB, hR⟩ :=
+  have hR :=
     hStepPack budSub bud oc lkenv env d hInv7.1 hInv7.2.1 hInv7.2.2.1 hInv7.2.2.2.2.2.2 hSup
   have hMemRearr : (SfLiveEnvCore (lkConcreteHeapDen rt) H envPtr lkenv ⋆
       StInitMem st rt pool envPtr ⋆
       (SfDeclsArrayMem declsPtr idx (p :: ps) ⋆ KeepFrame) ⋆ F_used) m := by
     fperm hMem
-  have hCap := (sfTcSnap_step7_of_merged8_and_1slot hΨm hcs hB hR hMh hTcSt hInv7
+  have hCap := sfTcSnap_step7_core hΨm hcs hR hMh hTcSt hInv7
     (Roots := fun q => q ∈ (p :: ps)) hMemRearr hOwn hSup (sfDeclPolicyOn_to_phase1 hPolOn)
-    (sfDeclsLiveIn_head hLiveArr) List.mem_cons_self hPre).1
+    (sfDeclsLiveIn_head hLiveArr) List.mem_cons_self hPre
   refine lkCps_mono
     (lkSfCheckDeclHooksSpec_mono hMh.mal_mono hMh.free_mono (lkAddDeclFullBodySpec_mono Γext Ψr ro))
     hCap ?_
@@ -382,12 +433,8 @@ theorem sfTcSnap_arena_plain_castB7_of_merged8_and_1slot
       EnvFreshAligned lkenv env →
       SfMetaInd7GEnvExtraInv GEnvInv budSub bud oc lkenv env →
       SfSupportedDecl d →
-      ∃ (v : Nat → Nat) (okV : List LkName → Prop)
-        (Msem : VName → List Nat → boundedHierarchy8.Val)
-        (cfg : SfUnifiedTcCfg InBound8 bud env oc lkenv v okV) (Ψ : CodeSpecEnv),
-        SfTcSnap8MergedBundle (budSub := budSub) Msem ro cfg Ψ ∧
-        SfTcSnapRemainingSlot GEnvInv Γext Ψr ro slabPtr 0#64 envRaw sfTcStateInitMem
-          sfScratchPad (sfScratchOwn slabPtr) budSub bud env oc lkenv d)
+      SfTcSnapRemainingSlot GEnvInv Γext Ψr ro slabPtr 0#64 envRaw sfTcStateInitMem
+        sfScratchPad (sfScratchOwn slabPtr) budSub bud env oc lkenv d)
     (hEnvInit : ∀ st envRaw, envRaw ≠ 0#64 → EnvInv st envRaw LkDecodeEnvData.empty)
     (hTcInit : ∀ (st : DecodeSt) (stRaw envRaw nm : BitVec 64),
       stRaw ≠ 0#64 → envRaw ≠ 0#64 →
@@ -512,12 +559,8 @@ theorem sfTcSnap_arena_modeV_withNb_castB7_of_merged8_and_1slot
       EnvFreshAligned lkenv env →
       SfMetaInd7GEnvExtraInv GEnvInv budSub bud oc lkenv env →
       SfSupportedDecl d →
-      ∃ (v : Nat → Nat) (okV : List LkName → Prop)
-        (Msem : VName → List Nat → boundedHierarchy8.Val)
-        (cfg : SfUnifiedTcCfg InBound8 bud env oc lkenv v okV) (Ψ : CodeSpecEnv),
-        SfTcSnap8MergedBundle (budSub := budSub) Msem ro cfg Ψ ∧
-        SfTcSnapRemainingSlot GEnvInv Γext Ψr ro slabPtr 0#64 envRaw sfTcStateInitMem
-          sfScratchPad (sfScratchOwn slabPtr) budSub bud env oc lkenv d) :
+      SfTcSnapRemainingSlot GEnvInv Γext Ψr ro slabPtr 0#64 envRaw sfTcStateInitMem
+        sfScratchPad (sfScratchOwn slabPtr) budSub bud env oc lkenv d) :
     Func.wpRoInd ro (sfCanonΓWithNb L1Mod L2PlainMod L2Mod semL2Plain semL2 bins ro)
       (sfAdCodeSpec (sfCanonΓplain L1Mod L2PlainMod semL2Plain)
         (sfCanonΓWithNb L1Mod L2PlainMod L2Mod semL2Plain semL2 bins) ro)

@@ -506,7 +506,7 @@ structure SfTcSnap8MergedBundle {budSub bud env oc lkenv v okV}
   polyPin : SfStrictPolyInstPinBridge cfg Ψ
 
 /-- **Track A Direct Constructor (`sfTcSnap8MergedBundle_of_noEta`):**
-snaps ALL EIGHT stacks (`#71+#77`, `#69+#72`, `#67`, auto-discharging `#75` `ctxWf47` and `#78`
+snaps ALL EIGHT stacks (`#71+#77`, `#69+#72`, `#67`, `#75` `hCtxWf47`, auto-discharging `#78`
 `polyWhnf` + `polyPin` with `0` extra hypotheses!) into `SfTcSnap8MergedBundle`! -/
 theorem sfTcSnap8MergedBundle_of_noEta {budSub bud env lkenv v okV Msem ro}
     {cfg : SfUnifiedTcCfg InBound8 bud env (fun _ _ _ _ _ _ => False) lkenv v okV}
@@ -586,15 +586,14 @@ theorem SfTcSnap8MergedBundle.to_polyInst_master_unlock
   ⟨sfPolyInstCompiledEnv_sub_master ro Ψ hΨM, B.polyWhnf, B.polyPin,
    sfPolyInstMasterEnv_sound ro Ψ hΨM⟩
 
-/-- Direct `#69 + #72` Track-A runtime unlock on `SfTcSnap8MergedBundle`: at ANY compiled
+/-- Direct `#69 + #72` Track-A runtime unlock on `SfTcSnapNoEtaMeta5`: at ANY compiled
 `SfAssemblyInvH` state, discharges `CtxWfCastB`, `BetaOneSoundCastBWf`, AND compiled
 `TcLowerDeepInvH` (from beta-safe deep)! -/
-theorem SfTcSnap8MergedBundle.to_noEta_whnf_and_deep_unlock
-    {budSub bud env lkenv v okV Msem ro cfg Ψ}
-    (_B : SfTcSnap8MergedBundle (budSub := budSub) (bud := bud) (env := env)
-      (oc := fun _ _ _ _ _ _ => False) (lkenv := lkenv) (v := v) (okV := okV) Msem ro cfg Ψ)
+theorem SfTcSnapNoEtaMeta5.to_whnf_and_deep_unlock
+    {budSub bud env lkenv v okV Msem}
     (hA : SfTcSnapNoEtaMeta5 budSub bud env lkenv v Msem)
-    (Γalg : Env)
+    (cfg : SfUnifiedTcCfg InBound8 bud env (fun _ _ _ _ _ _ => False) lkenv v okV)
+    (Ψ : CodeSpecEnv) (Γalg : Env)
     (hBS : TcLowerDeepBetaSafeInvH SfAssemblyFrame InBound8 bud env (fun _ _ _ _ _ _ => False)
       lkenv v okV cfg.base.rt cfg.base.pool cfg.base.st cfg.base.tc (SfAssemblyInvH cfg Ψ)
       (sfAssemblyExtEnv Ψ Γalg)) :
@@ -614,13 +613,13 @@ theorem SfTcSnap8MergedBundle.to_noEta_whnf_and_deep_unlock
      let hR := sfAssembly_whnfRecCicRulesCastBWf_at_invH hm hA.whnfWf hA.betaOneWf
      ⟨hR.1, hR.2.1⟩⟩
 
-/-- Direct `#72` `TcLowerDefEqInvH` lowering bridge on `SfTcSnap8MergedBundle` given
+/-- Direct `#72` `TcLowerDefEqInvH` lowering bridge on `SfTcSnapNoEtaMeta5` given
 `TcDefEqStructCastBMetaFullWf` (zero unguarded-`Γ` `→ False`!)! -/
-theorem SfTcSnap8MergedBundle.to_noEta_defEq_lower
-    {budSub bud env lkenv v okV Msem ro cfg Ψ}
-    (_B : SfTcSnap8MergedBundle (budSub := budSub) (bud := bud) (env := env)
-      (oc := fun _ _ _ _ _ _ => False) (lkenv := lkenv) (v := v) (okV := okV) Msem ro cfg Ψ)
+theorem SfTcSnapNoEtaMeta5.to_defEq_lower
+    {budSub bud env lkenv v okV Msem}
     (hA : SfTcSnapNoEtaMeta5 budSub bud env lkenv v Msem)
+    (cfg : SfUnifiedTcCfg InBound8 bud env (fun _ _ _ _ _ _ => False) lkenv v okV)
+    (Ψ : CodeSpecEnv)
     (hFull : TcDefEqStructCastBMetaFullWf InBound8 bud env (fun _ _ _ _ _ _ => False) lkenv v)
     (Γalg : Env)
     (hcic : TcLowerCicInvH SfAssemblyFrame InBound8 bud env (fun _ _ _ _ _ _ => False)
@@ -634,11 +633,9 @@ theorem SfTcSnap8MergedBundle.to_noEta_defEq_lower
   sfAssembly_tcLowerDefEqInvH_noEta_wf_of_compiled cfg Ψ Γalg hFull hA.deltaMeta hcic haS haD
     hA.bundleB.hnoEta
 
-/-- Direct `#71` compiled Phase-1 headroom-7 inductive bridge from `SfTcSnap8MergedBundle`! -/
-theorem SfTcSnap8MergedBundle.to_indPhase1CompiledBridge7
-    {budSub bud env oc lkenv v okV Msem ro cfg Ψ}
-    (_B : SfTcSnap8MergedBundle (budSub := budSub) (bud := bud) (env := env) (oc := oc)
-      (lkenv := lkenv) (v := v) (okV := okV) Msem ro cfg Ψ)
+/-- Direct `#71` compiled Phase-1 headroom-7 inductive bridge (no redundant bundle receiver). -/
+theorem sfTcSnap_indPhase1CompiledBridge7
+    {budSub env lkenv ro}
     {Γext Γalg : Env} {Ψr : RoState → CodeSpecEnv} {den : Env.InductiveCicBridge.LkHeapDen}
     {NestedStateFor : BitVec 64 → Mem 64 → Prop}
     {OwnedDeclFor : BitVec 64 → BitVec 64 → Mem 64 → Prop}
@@ -785,9 +782,9 @@ end
 #assert_std3 SfTcSnap8MergedBundle.to_consistent_bounded
 #assert_std3 SfTcSnap8MergedBundle.to_modeV_at_with_ctxWf
 #assert_std3 SfTcSnap8MergedBundle.to_polyInst_master_unlock
-#assert_std3 SfTcSnap8MergedBundle.to_noEta_whnf_and_deep_unlock
-#assert_std3 SfTcSnap8MergedBundle.to_noEta_defEq_lower
-#assert_std3 SfTcSnap8MergedBundle.to_indPhase1CompiledBridge7
+#assert_std3 SfTcSnapNoEtaMeta5.to_whnf_and_deep_unlock
+#assert_std3 SfTcSnapNoEtaMeta5.to_defEq_lower
+#assert_std3 sfTcSnap_indPhase1CompiledBridge7
 #assert_std3 SfTcSnap8MergedBundle.to_induct_half_of_core_sound
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapPrepBase
