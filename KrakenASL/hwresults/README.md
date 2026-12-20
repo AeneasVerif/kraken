@@ -24,6 +24,10 @@ test data whose tagged-branch spec predictions use top-byte-ignore on (`witnessT
 
 Both reports: **PASS**. Summary in `ASL_FINDINGS.md`, "Hardware session 1 (2026-12-20)".
 
+Session 1 predates `NOP` in scope: its data has no `NOP` tests (135 classes, main 1350). The
+checked-in data has since been re-exported with `NOP` (136 classes), so `judge` refuses these
+tarballs at the current commit (the data differs); judge them at `7c3dd48bb`.
+
 ## Judging again
 
 With the result tarball (kept by its owner) at a commit whose `hwtests/` data is identical:
