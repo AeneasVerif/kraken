@@ -682,3 +682,46 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtFinWp LeanQbe.T.Examples.BRep.Proof
 LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelPolyMod_checkAcyclic
 LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelPoly_allFns_wf
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.brepVKernelPolyImg_ok
+# Stage V5a: Dual-Arch Verified Pure-GPR Exact 2D Analytical HLR, Silhouette, & Occlusion Producer
+# (NativeBRepVKernelHlr, 17 pure-GPR fns / 17 exports, Amd64 12,355 B + Arm64 8,368 B,
+# 0 relocations). All 37 headlines below (15 Math + 17 WP + SegCert/Mod_ok/Unit + dual-arch
+# *Img_ok) are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3); all public
+# declarations across Proofs/ and {Amd64,Arm64}/ including both brepVKernelHlrReal carry
+# passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_camera_ortho_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_camera_cross_uv
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_projectTri_area2_eq_normal_dot
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_cyl_silh_exact_grazing
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_sphere_silh_exact_grazing
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_cone_silh_disc_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_ray_hits_tri_front_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_ray_hits_tri_occludes_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_ray_hits_tri_front_complete
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_visible_no_front_occluder
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_visible_implies_hlrVisible2D
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_splitLt_iff_creal
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_split_order_monotone
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_interiorWitness_strict_between
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_splitsCoverUnit_of_ratEquiv
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_cmp_mul_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_sign_lin2_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_check_camera_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_classify_face_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_project_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_project_edge_seg_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_cyl_silh_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_sphere_silh_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_cone_silh_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_seg_cross_param_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_sort_splits_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_split_edge_by_occluders_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_ray_hits_tri_front_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_classify_segment_vis_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_project_front_tris_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_poly_silh_edges_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_run_hlr_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelHlrSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelHlrMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelHlrUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr.brepVKernelHlrImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr.brepVKernelHlrImg_ok

@@ -190,6 +190,22 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
   -o "$BUILD_DIR/verified_vkernel_alg_e2e_test" -lm
 "$BUILD_DIR/verified_vkernel_alg_e2e_test"
 
+echo "=== 2n. Emitting & running Stage V5a verified NativeBRepVKernelHlr x86-64 suite (17 exports / 17 fns, zero brep_exact_core.c) ==="
+VKHLR_S="$BUILD_DIR/verified_brep_vkernel_hlr_x64.S"
+VKHLR_O="$BUILD_DIR/verified_brep_vkernel_hlr_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelHlrAsm.lean --out "$VKHLR_S" --stats)
+gcc -c "$VKHLR_S" -o "$VKHLR_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_VKERNEL_HLR \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_hlr_e2e_test.c" "$VKHLR_O" \
+  -o "$BUILD_DIR/verified_vkernel_hlr_e2e_test"
+"$BUILD_DIR/verified_vkernel_hlr_e2e_test"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WEAK_UNLINKED \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_hlr_e2e_test.c" \
+  -o "$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
+"$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
