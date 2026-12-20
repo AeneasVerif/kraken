@@ -589,6 +589,78 @@ public theorem brep_vk_check_shell_surfs_wp (Γ : Env) :
 
 /-! ## 3. `9c`: `brep_vk_check_shell_fl_wp` -/
 
+private theorem wf_foldl_take_succ {α : Type} (f : α → Nat) (xs : List α) {i : Nat}
+    (hi : i < xs.length) :
+    (xs.take (i + 1)).foldl (fun acc x => acc + f x) 0 =
+      (xs.take i).foldl (fun acc x => acc + f x) 0 + f (xs[i]'hi) := by
+  rw [List.take_succ_eq_append_getElem hi, List.foldl_append]; rfl
+
+private theorem wf_foldl_take_le {α : Type} (f : α → Nat) (xs : List α) (n : Nat) :
+    (xs.take n).foldl (fun acc x => acc + f x) 0 ≤ xs.foldl (fun acc x => acc + f x) 0 := by
+  have h0 :
+      (xs.drop n).foldl (fun acc x => acc + f x)
+        ((xs.take n).foldl (fun acc x => acc + f x) 0) =
+      xs.foldl (fun acc x => acc + f x) 0 := by
+    rw [← List.foldl_append, List.take_append_drop]
+  rw [← h0]
+  generalize (xs.take n).foldl (fun acc x => acc + f x) 0 = init
+  induction xs.drop n generalizing init with
+  | nil => exact Nat.le_refl _
+  | cons y ys ih =>
+    simp only [List.foldl_cons]
+    exact Nat.le_trans (Nat.le_add_right init (f y)) (ih (init + f y))
+
+private theorem wf_fail_sub_bv {P : Prop} {n c : Nat} {s : BitVec 64}
+    (hn : n < 2 ^ 64) (hc : c < 2 ^ 64) (hle : s.toNat ≤ n)
+    (hlt : (2 ^ 64 - s.toNat + n) % 2 ^ 64 < c % 2 ^ 64)
+    (hOk : P → c ≤ n - s.toNat) : ¬ P := fun h => by
+  rw [Nat.mod_eq_of_lt hc] at hlt
+  have hsub : (2 ^ 64 - s.toNat + n) % 2 ^ 64 = n - s.toNat := by
+    have h1 : 2 ^ 64 - s.toNat + n = 2 ^ 64 + (n - s.toNat) := by omega
+    rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+  rw [hsub] at hlt; have := hOk h; omega
+
+private theorem wf_le_sub_bv {n c : Nat} {s : BitVec 64}
+    (hn : n < 2 ^ 64) (hc : c < 2 ^ 64) (hle : s.toNat ≤ n)
+    (h : ¬ (2 ^ 64 - s.toNat + n) % 2 ^ 64 < c % 2 ^ 64) : s.toNat + c ≤ n := by
+  rw [Nat.mod_eq_of_lt hc] at h
+  have hsub : (2 ^ 64 - s.toNat + n) % 2 ^ 64 = n - s.toNat := by
+    have h1 : 2 ^ 64 - s.toNat + n = 2 ^ 64 + (n - s.toNat) := by omega
+    rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+  rw [hsub] at h; omega
+
+private theorem wf_add_bv_toNat {s : BitVec 64} {c : Nat} (hc : c < 2 ^ 64)
+    (hsum : s.toNat + c < 2 ^ 64) :
+    (s + BitVec.ofNat 64 c).toNat = s.toNat + c := by
+  rw [BitVec.toNat_add, vkPoly_bv64_ofNat_toNat hc, Nat.mod_eq_of_lt hsum]
+
+private theorem wf_cmp_jnz {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} {m : Mem 64}
+    {op : CmpOp} {a b : BitVec 64} {t e : Expr Val Cont rs}
+    (ht : liftCmp (fun {_n} => op.evalBits) op.evalBool i64 a b = true → wp Γ Q X t m)
+    (he : liftCmp (fun {_n} => op.evalBits) op.evalBool i64 a b = false → wp Γ Q X e m) :
+    wp Γ Q X (Expr.let_ (Op.mk (OpCode.cmp op i64) (Arg.var a, Arg.imm b, ()))
+      (fun c => Expr.jnz (Arg.var c.fst) t e)) m := ⟨ht, he⟩
+
+private theorem wf_cmp_vv_jnz {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} {m : Mem 64}
+    {op : CmpOp} {a b : BitVec 64} {t e : Expr Val Cont rs}
+    (ht : liftCmp (fun {_n} => op.evalBits) op.evalBool i64 a b = true → wp Γ Q X t m)
+    (he : liftCmp (fun {_n} => op.evalBits) op.evalBool i64 a b = false → wp Γ Q X e m) :
+    wp Γ Q X (Expr.let_ (Op.mk (OpCode.cmp op i64) (Arg.var a, Arg.var b, ()))
+      (fun c => Expr.jnz (Arg.var c.fst) t e)) m := ⟨ht, he⟩
+
+private theorem wf_ld_next_step {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} {m : Mem 64}
+    {hPtr curH : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
+    (h : loadVal m i64 (hPtr + BitVec.ofNat 64 (48 * curH.toNat) + 24#64) = some v)
+    (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X
+      (Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var curH, Arg.imm 48#64, ())) fun p1 =>
+        Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hPtr, Arg.var p1.fst, ())) fun p2 =>
+          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p2.fst, Arg.imm 24#64, ())) fun p3 =>
+            Expr.load i64 (Arg.var p3.fst) k) m := by
+  dsimp only [wp, Op.wp, OpCode.wp, lift2, vals, Arg.val]
+  rw [vkPoly_bv64_mul_stride hPtr curH 48 (by decide)]
+  exact ⟨v, h, hk⟩
+
 public theorem brep_vk_check_shell_fl_wp (Γ : Env) :
     ∀ xs m Q X, brepVkCheckShellFlSpec xs m Q X →
       Func.wp Γ brep_vk_check_shell_fl.body xs m Q X := by
@@ -612,17 +684,21 @@ public theorem brep_vk_check_shell_fl_wp (Γ : Env) :
   fsteps_nogrp; ftactic => apply vkPoly_wp_load64 lbl
   fsteps_nogrp; ftactic => apply vkPoly_wp_load64 lbh
   ftactic =>
+  clear lh1 lh2 lh3 lh4 lbf lbl lbh
   floop_inv
-    (inv := fun (i, ()) ml => m = ml ∧ i.toNat ≤ sh.hdr.nFaces ∧
+    (inv := fun (sumL, i, ()) ml => m = ml ∧ i.toNat ≤ sh.hdr.nFaces ∧
+      sumL.toNat ≤ sh.hdr.nLoops ∧
+      sumL.toNat = (sh.faces.take i.toNat).foldl (fun acc fc => acc + fc.nLoops) 0 ∧
       ∀ f (hf : f < sh.faces.length), f < i.toNat →
         let fc := sh.faces[f]'hf
         fc.surfId < sh.hdr.nSurfs ∧ 1 ≤ fc.nLoops ∧ fc.firstLoop ≤ sh.hdr.nLoops ∧
         fc.nLoops ≤ sh.hdr.nLoops - fc.firstLoop ∧ fc.topoTag < 2 ^ 64 ∧
         (sh.loops.getD fc.firstLoop default).isHole = 0 ∧
         ∀ k, k < fc.nLoops → (sh.loops.getD (fc.firstLoop + k) default).faceId = f)
-    (μ := fun (i, ()) => sh.hdr.nFaces - i.toNat)
-  · fjump; exact ⟨rfl, Nat.zero_le _, fun _ _ hf => False.elim (Nat.not_lt_zero _ hf)⟩
-  rename_i ihF hiLeF hFPrev
+    (μ := fun (_, i, ()) => sh.hdr.nFaces - i.toNat)
+  · fjump; exact ⟨rfl, Nat.zero_le _, Nat.zero_le _, rfl,
+      fun _ _ hf => False.elim (Nat.not_lt_zero _ hf)⟩
+  rename_i ihF hiLeF hSumLLe hSumLEq hFPrev
   sym =>
   fsteps_nogrp
   · ftactic =>
@@ -641,11 +717,20 @@ public theorem brep_vk_check_shell_fl_wp (Γ : Env) :
       · ftactic =>
           exact hF (wf_fail_sub hnl64 flp64 nlc64 (wf_le_nlt flp64 hnl64 (by assumption))
             (by assumption) fun h => (h.1 i.toNat hiFL).2.2.2.1)
+      · ftactic =>
+          exact hF (wf_fail_sub_bv hnl64 nlc64 hSumLLe (by assumption) fun hFl => by
+            have hTakeLe := wf_foldl_take_le (fun fc : VkPolyFaceModel => fc.nLoops)
+              sh.faces (i.toNat + 1)
+            rw [wf_foldl_take_succ (fun fc : VkPolyFaceModel => fc.nLoops) sh.faces hiFL,
+                ← hSumLEq] at hTakeLe
+            have hSumEq : vkPolySumFaceLoops sh.faces = sh.hdr.nLoops := hFl.2.1
+            unfold vkPolySumFaceLoops at hSumEq; omega)
       ftactic =>
       have hSidLt := wf_lt_nle sid64 hns64 (by assumption)
       have hNlcPos := wf_ne0 nlc64 (by assumption)
       have hFlpLe := wf_le_nlt flp64 hnl64 (by assumption)
       have hNlcLe := wf_le_sub hnl64 flp64 nlc64 hFlpLe (by assumption)
+      have hSumLNextLe := wf_le_sub_bv hnl64 nlc64 hSumLLe (by assumption)
       have ⟨_, _, _, ish64, _, _, _, lish⟩ := hLRo (sh.faces[i.toNat]'hiFL).firstLoop (by omega)
       apply wf_ld_nat (by decide) flp64 lish
       sym =>
@@ -681,20 +766,46 @@ public theorem brep_vk_check_shell_fl_wp (Γ : Env) :
       · ftactic => exact wf_inc_dec hiLt hnf64
       ftactic =>
       have hkEq := wf_eq_idx_end nlc64 hkLe (by assumption)
-      exact ⟨rfl, wf_inc_le hiLt hnf64, wf_step_fin hiFL (hFLen ▸ hnf64) hFPrev
-        ⟨hSidLt, hNlcPos, hFlpLe, hNlcLe, tag64, hFirstOuter, fun r hr => hFkPrev r (hkEq ▸ hr)⟩⟩
+      have hAddSumL := wf_add_bv_toNat (s := sumL) nlc64 (by omega)
+      have hIncI := vkPoly_bv64_add1_toNat (x := i) (by omega)
+      exact ⟨rfl, wf_inc_le hiLt hnf64, by rw [hAddSumL]; exact hSumLNextLe,
+        by rw [hAddSumL, hIncI, wf_foldl_take_succ (fun fc : VkPolyFaceModel => fc.nLoops)
+             sh.faces hiFL, ← hSumLEq],
+        wf_step_fin hiFL (hFLen ▸ hnf64) hFPrev
+          ⟨hSidLt, hNlcPos, hFlpLe, hNlcLe, tag64, hFirstOuter, fun r hr => hFkPrev r (hkEq ▸ hr)⟩⟩
+  · ftactic =>
+      have hiEqF := wf_eq_idx_end hnf64 hiLeF (by assumption)
+      have hSumFTot : sumL.toNat = vkPolySumFaceLoops sh.faces := by
+        unfold vkPolySumFaceLoops
+        rw [hSumLEq, hiEqF, ← hFLen, List.take_length]
+      apply hF; intro hFl
+      have hNe : sumL ≠ BitVec.ofNat 64 sh.hdr.nLoops := by assumption
+      exact hNe (BitVec.eq_of_toNat_eq (by
+        rw [vkPoly_bv64_ofNat_toNat hnl64, hSumFTot]; exact hFl.2.1))
   ftactic =>
   have hiEqF := wf_eq_idx_end hnf64 hiLeF (by assumption)
+  have hSumFTot : sumL.toNat = vkPolySumFaceLoops sh.faces := by
+    unfold vkPolySumFaceLoops
+    rw [hSumLEq, hiEqF, ← hFLen, List.take_length]
+  have hSumFOk : vkPolySumFaceLoops sh.faces = sh.hdr.nLoops := by
+    have hEq : sumL = BitVec.ofNat 64 sh.hdr.nLoops := by assumption
+    have ht := congrArg BitVec.toNat hEq
+    rwa [vkPoly_bv64_ofNat_toNat hnl64, hSumFTot] at ht
+  clear fPtr hFRo hns64 hSumFTot ihF hiLeF hSumLLe hSumLEq
   floop_inv
-    (inv := fun (i, ()) ml => m = ml ∧ i.toNat ≤ sh.hdr.nLoops ∧
+    (inv := fun (i, sumH, ()) ml => m = ml ∧ i.toNat ≤ sh.hdr.nLoops ∧
+      sumH.toNat ≤ sh.hdr.nHes ∧
+      sumH.toNat = (sh.loops.take i.toNat).foldl (fun acc lp => acc + lp.nHes) 0 ∧
       ∀ l (hl : l < sh.loops.length), l < i.toNat →
         let lp := sh.loops[l]'hl
         lp.faceId < sh.hdr.nFaces ∧ 2 ≤ lp.nHes ∧ lp.firstHe ≤ sh.hdr.nHes ∧
         lp.nHes ≤ sh.hdr.nHes - lp.firstHe ∧ lp.isHole ≤ 1 ∧
-        ∀ k, k < lp.nHes → (sh.hes.getD (lp.firstHe + k) default).loopId = l)
-    (μ := fun (i, ()) => sh.hdr.nLoops - i.toNat)
-  · fjump; exact ⟨rfl, Nat.zero_le _, fun _ _ hl => False.elim (Nat.not_lt_zero _ hl)⟩
-  rename_i ihL hiLeL hLPrev
+        (∀ k, k < lp.nHes → (sh.hes.getD (lp.firstHe + k) default).loopId = l) ∧
+        VkPolyLoopSingleCycle sh.hes sh.hdr.nHes lp.firstHe lp.nHes)
+    (μ := fun (i, _, ()) => sh.hdr.nLoops - i.toNat)
+  · fjump; exact ⟨rfl, Nat.zero_le _, Nat.zero_le _, rfl,
+      fun _ _ hl => False.elim (Nat.not_lt_zero _ hl)⟩
+  rename_i ihL hiLeL hSumHLe hSumHEq hLPrev
   sym =>
   fsteps_nogrp
   · ftactic =>
@@ -707,17 +818,27 @@ public theorem brep_vk_check_shell_fl_wp (Γ : Env) :
       fsteps_nogrp; ftactic => apply wf_ld (by decide) lnhc
       fsteps_nogrp; ftactic => apply wf_ld (by decide) lish
       fsteps_nogrp
-      · ftactic => exact hF (wf_fail_ge fid64 hnf64 (by assumption) fun h => (h.2 i.toNat hiLL).1)
       · ftactic =>
-          exact hF (wf_fail_lt nhc64 (by decide) (by assumption) fun h => (h.2 i.toNat hiLL).2.1)
+          exact hF (wf_fail_ge fid64 hnf64 (by assumption) fun h => (h.2.2.1 i.toNat hiLL).1)
       · ftactic =>
-          exact hF (wf_fail_gt fhe64 hnh64 (by assumption) fun h => (h.2 i.toNat hiLL).2.2.1)
+          exact hF (wf_fail_lt nhc64 (by decide) (by assumption)
+            fun h => (h.2.2.1 i.toNat hiLL).2.1)
+      · ftactic =>
+          exact hF (wf_fail_gt fhe64 hnh64 (by assumption) fun h => (h.2.2.1 i.toNat hiLL).2.2.1)
       · ftactic =>
           exact hF (wf_fail_sub hnh64 fhe64 nhc64 (wf_le_nlt fhe64 hnh64 (by assumption))
-            (by assumption) fun h => (h.2 i.toNat hiLL).2.2.2.1)
+            (by assumption) fun h => (h.2.2.1 i.toNat hiLL).2.2.2.1)
       · ftactic =>
           exact hF (wf_fail_gt ish64 (by decide) (by assumption) fun h =>
-            (h.2 i.toNat hiLL).2.2.2.2.1)
+            (h.2.2.1 i.toNat hiLL).2.2.2.2.1)
+      · ftactic =>
+          exact hF (wf_fail_sub_bv hnh64 nhc64 hSumHLe (by assumption) fun hFl => by
+            have hTakeLe := wf_foldl_take_le (fun lp : VkPolyLoopModel => lp.nHes)
+              sh.loops (i.toNat + 1)
+            rw [wf_foldl_take_succ (fun lp : VkPolyLoopModel => lp.nHes) sh.loops hiLL,
+                ← hSumHEq] at hTakeLe
+            have hSumEq : vkPolySumLoopHes sh.loops = sh.hdr.nHes := hFl.2.2.2
+            unfold vkPolySumLoopHes at hSumEq; omega)
       ftactic =>
       have hFidLt := wf_lt_nle fid64 hnf64 (by assumption)
       have hNhcGe2 : 2 ≤ (sh.loops[i.toNat]'hiLL).nHes :=
@@ -726,6 +847,7 @@ public theorem brep_vk_check_shell_fl_wp (Γ : Env) :
       have hNhcLe := wf_le_sub hnh64 fhe64 nhc64 hFheLe (by assumption)
       have hIshLe1 : (sh.loops[i.toNat]'hiLL).isHole ≤ 1 :=
         wf_le_nlt ish64 (by decide) (by assumption)
+      have hSumHNextLe := wf_le_sub_bv hnh64 nhc64 hSumHLe (by assumption)
       floop_inv
         (inv := fun (k, ()) ml => m = ml ∧ k.toNat ≤ (sh.loops[i.toNat]'hiLL).nHes ∧
           ∀ r, r < k.toNat →
@@ -744,18 +866,140 @@ public theorem brep_vk_check_shell_fl_wp (Γ : Env) :
           fsteps_nogrp
           · ftactic =>
               exact hF (wf_fail_getD_idx sh.hes (by omega) (·.loopId) hlid64 (by assumption)
-                fun h => (h.2 i.toNat hiLL).2.2.2.2.2 k.toNat hkLt)
+                fun h => (h.2.2.1 i.toNat hiLL).2.2.2.2.2.1 k.toNat hkLt)
           · ftactic => exact wf_inc_dec hkLt nhc64
           ftactic => exact ⟨rfl, wf_inc_le hkLt nhc64, wf_step_nat hkLt nhc64 hLkPrev
             (wf_getD_eq_idx sh.hes (by omega) (·.loopId) hlid64 (by assumption))⟩
-      · ftactic => exact wf_inc_dec hiLt hnl64
       ftactic =>
       have hkEq := wf_eq_idx_end nhc64 hkLe (by assumption)
-      exact ⟨rfl, wf_inc_le hiLt hnl64, wf_step_fin hiLL (hLLen ▸ hnl64) hLPrev
-        ⟨hFidLt, hNhcGe2, hFheLe, hNhcLe, hIshLe1, fun r hr => hLkPrev r (hkEq ▸ hr)⟩⟩
+      floop_inv
+        (inv := fun (k, curH, ()) ml => m = ml ∧ k.toNat ≤ (sh.loops[i.toNat]'hiLL).nHes ∧
+          curH.toNat = vkPolyHeWalk sh.hes (sh.loops[i.toNat]'hiLL).firstHe k.toNat ∧
+          curH.toNat < sh.hdr.nHes ∧
+          ∀ r, r < k.toNat →
+            let cur := vkPolyHeWalk sh.hes (sh.loops[i.toNat]'hiLL).firstHe r
+            (0 < r → cur ≠ (sh.loops[i.toNat]'hiLL).firstHe) ∧
+            (sh.hes.getD cur default).next < sh.hdr.nHes)
+        (μ := fun (k, _, ()) => (sh.loops[i.toNat]'hiLL).nHes - k.toNat)
+      · fjump
+        have hFheTN : (BitVec.ofNat 64 (sh.loops[i.toNat]'hiLL).firstHe).toNat =
+            (sh.loops[i.toNat]'hiLL).firstHe := vkPoly_bv64_ofNat_toNat fhe64
+        exact ⟨rfl, Nat.zero_le _, hFheTN, by rw [hFheTN]; omega,
+          fun _ hr => False.elim (Nat.not_lt_zero _ hr)⟩
+      rename_i ihLc hkLeC hCurEq hCurLt hLcPrev
+      sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hkLtC := wf_lt_idx nhc64 (by assumption)
+          intro Js ⟨hJs, _⟩
+          suffices hCont : (0 < k.toNat →
+              vkPolyHeWalk sh.hes (sh.loops[i.toNat]'hiLL).firstHe k.toNat ≠
+                (sh.loops[i.toNat]'hiLL).firstHe) → Js.1 () m by
+            apply wf_cmp_jnz
+            · intro hcKPos
+              have hkPos : 0 < k.toNat := by
+                have h1 : (0#64 : BitVec 64).toNat < k.toNat := by
+                  simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using hcKPos
+                simpa using h1
+              apply wf_cmp_vv_jnz
+              · intro hcEqF
+                have hEqF : curH = BitVec.ofNat 64 (sh.loops[i.toNat]'hiLL).firstHe := by
+                  simpa [liftCmp, CmpOp.evalBits] using hcEqF
+                apply hF; intro hFl
+                have hSc := (hFl.2.2.1 i.toNat hiLL).2.2.2.2.2.2.1 k.toNat hkLtC
+                have hEqN : curH.toNat = (sh.loops[i.toNat]'hiLL).firstHe := by
+                  have ht := congrArg BitVec.toNat hEqF
+                  rwa [vkPoly_bv64_ofNat_toNat fhe64] at ht
+                exact hSc.1 hkPos (hCurEq.symm.trans hEqN)
+              · intro hcNeF
+                have hNeF : curH ≠ BitVec.ofNat 64 (sh.loops[i.toNat]'hiLL).firstHe := by
+                  simpa [liftCmp, CmpOp.evalBits] using hcNeF
+                apply hCont; intro _ hEqW
+                exact hNeF (BitVec.eq_of_toNat_eq (by
+                  rw [vkPoly_bv64_ofNat_toNat fhe64, hCurEq, hEqW]))
+            · intro hcK0
+              have hk0 : k.toNat = 0 := by
+                have h1 : ¬ (0#64 : BitVec 64).toNat < k.toNat := by
+                  simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using hcK0
+                have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
+                omega
+              apply hCont; intro hkPos _; omega
+          intro hNoPrem
+          apply hJs; dsimp only
+          have hCurHL : curH.toNat < sh.hes.length := by omega
+          have ⟨_, _, _, nx64, _, _, _, _, _, lnx, _, _⟩ := hHRo curH.toNat hCurHL
+          apply wf_ld_next_step lnx
+          apply wf_cmp_vv_jnz
+          · intro hcGe
+            have hGe : sh.hdr.nHes ≤ (sh.hes[curH.toNat]'hCurHL).next := by
+              have h1 : (BitVec.ofNat 64 sh.hdr.nHes).toNat ≤
+                  (BitVec.ofNat 64 (sh.hes[curH.toNat]'hCurHL).next).toNat := by
+                simpa [liftCmp, CmpOp.evalBits, BitVec.ule] using hcGe
+              rw [vkPoly_bv64_ofNat_toNat nx64, vkPoly_bv64_ofNat_toNat hnh64] at h1; omega
+            apply hF; intro hFl
+            have hSc := ((hFl.2.2.1 i.toNat hiLL).2.2.2.2.2.2.1 k.toNat hkLtC).2
+            rw [← hCurEq, vkPoly_getD_eq sh.hes hCurHL] at hSc; omega
+          · intro hcLt
+            have hNxLt : (sh.hes[curH.toNat]'hCurHL).next < sh.hdr.nHes := by
+              have h1 : ¬ (BitVec.ofNat 64 sh.hdr.nHes).toNat ≤
+                  (BitVec.ofNat 64 (sh.hes[curH.toNat]'hCurHL).next).toNat := by
+                simpa [liftCmp, CmpOp.evalBits, BitVec.ule] using hcLt
+              rw [vkPoly_bv64_ofNat_toNat nx64, vkPoly_bv64_ofNat_toNat hnh64] at h1; omega
+            have hNxTN : (BitVec.ofNat 64 (sh.hes[curH.toNat]'hCurHL).next).toNat =
+                (sh.hes[curH.toNat]'hCurHL).next := vkPoly_bv64_ofNat_toNat nx64
+            have hIncK := vkPoly_bv64_add1_toNat (x := k) (by omega)
+            have hWalkNext : vkPolyHeWalk sh.hes (sh.loops[i.toNat]'hiLL).firstHe (k + 1).toNat =
+                (sh.hes[curH.toNat]'hCurHL).next := by
+              rw [hIncK]; simp only [vkPolyHeWalk, ← hCurEq, vkPoly_getD_eq sh.hes hCurHL]
+            dsimp only [wp, Op.wp, OpCode.wp, lift2, vals, Arg.val]
+            exact ihLc (k + 1, BitVec.ofNat 64 (sh.hes[curH.toNat]'hCurHL).next, ()) m
+              (wf_inc_dec hkLtC nhc64)
+              ⟨rfl, wf_inc_le hkLtC nhc64, by rw [hNxTN, hWalkNext], by rw [hNxTN]; exact hNxLt,
+                wf_step_nat hkLtC nhc64 hLcPrev
+                  ⟨hNoPrem, by rw [← hCurEq, vkPoly_getD_eq sh.hes hCurHL]; exact hNxLt⟩⟩
+      · ftactic =>
+          have hkEqC := wf_eq_idx_end nhc64 hkLeC (by assumption)
+          apply hF; intro hFl
+          have hEnd := (hFl.2.2.1 i.toNat hiLL).2.2.2.2.2.2.2
+          have hNe : curH ≠ BitVec.ofNat 64 (sh.loops[i.toNat]'hiLL).firstHe := by assumption
+          exact hNe (BitVec.eq_of_toNat_eq (by
+            rw [vkPoly_bv64_ofNat_toNat fhe64, hCurEq, hkEqC]; exact hEnd))
+      · ftactic => exact wf_inc_dec hiLt hnl64
+      ftactic =>
+      have hkEqC := wf_eq_idx_end nhc64 hkLeC (by assumption)
+      have hEndOk : vkPolyHeWalk sh.hes (sh.loops[i.toNat]'hiLL).firstHe
+          (sh.loops[i.toNat]'hiLL).nHes = (sh.loops[i.toNat]'hiLL).firstHe := by
+        have hEq : curH = BitVec.ofNat 64 (sh.loops[i.toNat]'hiLL).firstHe := by assumption
+        have ht := congrArg BitVec.toNat hEq
+        rw [vkPoly_bv64_ofNat_toNat fhe64, hCurEq, hkEqC] at ht; exact ht
+      have hAddSumH := wf_add_bv_toNat (s := sumH) nhc64 (by omega)
+      have hIncI := vkPoly_bv64_add1_toNat (x := i) (by omega)
+      exact ⟨rfl, wf_inc_le hiLt hnl64, by rw [hAddSumH]; exact hSumHNextLe,
+        by rw [hAddSumH, hIncI, wf_foldl_take_succ (fun lp : VkPolyLoopModel => lp.nHes)
+             sh.loops hiLL, ← hSumHEq],
+        wf_step_fin hiLL (hLLen ▸ hnl64) hLPrev
+          ⟨hFidLt, hNhcGe2, hFheLe, hNhcLe, hIshLe1, fun r hr => hLkPrev r (hkEq ▸ hr),
+           ⟨fun r hr => hLcPrev r (hkEqC ▸ hr), hEndOk⟩⟩⟩
+  · ftactic =>
+      have hiEqL := wf_eq_idx_end hnl64 hiLeL (by assumption)
+      have hSumHTot : sumH.toNat = vkPolySumLoopHes sh.loops := by
+        unfold vkPolySumLoopHes
+        rw [hSumHEq, hiEqL, ← hLLen, List.take_length]
+      apply hF; intro hFl
+      have hNe : sumH ≠ BitVec.ofNat 64 sh.hdr.nHes := by assumption
+      exact hNe (BitVec.eq_of_toNat_eq (by
+        rw [vkPoly_bv64_ofNat_toNat hnh64, hSumHTot]; exact hFl.2.2.2))
   ftactic =>
   have hiEqL := wf_eq_idx_end hnl64 hiLeL (by assumption)
-  exact hOk ⟨fun f hf => hFPrev f hf (by omega), fun l hl => hLPrev l hl (by omega)⟩
+  have hSumHTot : sumH.toNat = vkPolySumLoopHes sh.loops := by
+    unfold vkPolySumLoopHes
+    rw [hSumHEq, hiEqL, ← hLLen, List.take_length]
+  have hSumHOk : vkPolySumLoopHes sh.loops = sh.hdr.nHes := by
+    have hEq : sumH = BitVec.ofNat 64 sh.hdr.nHes := by assumption
+    have ht := congrArg BitVec.toNat hEq
+    rwa [vkPoly_bv64_ofNat_toNat hnh64, hSumHTot] at ht
+  exact hOk ⟨fun f hf => hFPrev f hf (by omega), hSumFOk,
+             fun l hl => hLPrev l hl (by omega), hSumHOk⟩
 
 /-! ## 4. `9d`: `brep_vk_check_shell_he_wp` -/
 
@@ -913,13 +1157,13 @@ private theorem wf_combine_parts {sh : VkPolyShellModel} {caps : VkPolyCaps} :
      sh.hdr.nFaces ≤ caps.fCap ∧ sh.hdr.nLoops ≤ caps.lCap ∧ sh.hdr.nHes ≤ caps.heCap) := by
   constructor
   · rintro ⟨⟨a1, a2, a3, a4, a5, b1, b2, c1, b3, b4, c2, b5, b6, c3, b7, b8, c4, b9, b10, c5,
-      d1, d2, e1, e2, f1, hv⟩, hs, ⟨hf, hl⟩, hh⟩
+      d1, d2, e1, e2, f1, hv⟩, hs, ⟨hf, hsf, hl, hsl⟩, hh⟩
     exact ⟨⟨a1, a2, a3, a4, a5, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
-      d1, d2, e1, e2, f1, hv, hs, hf, hl, hh⟩, c1, c2, c3, c4, c5⟩
+      d1, d2, e1, e2, f1, hv, hs, hf, hl, hh, hsf, hsl⟩, c1, c2, c3, c4, c5⟩
   · rintro ⟨⟨a1, a2, a3, a4, a5, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
-      d1, d2, e1, e2, f1, hv, hs, hf, hl, hh⟩, c1, c2, c3, c4, c5⟩
+      d1, d2, e1, e2, f1, hv, hs, hf, hl, hh, hsf, hsl⟩, c1, c2, c3, c4, c5⟩
     exact ⟨⟨a1, a2, a3, a4, a5, b1, b2, c1, b3, b4, c2, b5, b6, c3, b7, b8, c4, b9, b10, c5,
-      d1, d2, e1, e2, f1, hv⟩, hs, ⟨hf, hl⟩, hh⟩
+      d1, d2, e1, e2, f1, hv⟩, hs, ⟨hf, hsf, hl, hsl⟩, hh⟩
 
 public theorem brep_vk_check_shell_wf_wp (Γ : Env)
     (hHv : Γ.Has "brep_vk_check_shell_hv" brepVkCheckShellHvSpec)

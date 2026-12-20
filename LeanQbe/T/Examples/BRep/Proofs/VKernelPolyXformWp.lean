@@ -532,7 +532,7 @@ public theorem brep_vk_to_xform_in_wp (Γ : Env)
     have hiHL : i.toNat < sh.hes.length := by omega
     have ⟨v064, v164, tw64, nx64, pv64, lid64, lv0, lv1, ltw, lnx, lpv, llid⟩ :=
       hHRo3 i.toNat hiHL
-    have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 i.toNat hiHL
+    have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 i.toNat hiHL
     have hTwLt : (sh.hes[i.toNat]'hiHL).twin < sh.hdr.nHes := hHeWf.2.2.2.2.1
     have hLidLt : (sh.hes[i.toNat]'hiHL).loopId < sh.loops.length := by
       have := hHeWf.2.2.2.1; omega

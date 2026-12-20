@@ -558,7 +558,7 @@ public theorem brep_vk_shell_signed_vol6_wp (Γ : Env)
   unfold vkPolyMaxHes at hnhMax
   have hFaceWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hLoopWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   rcases hRoM with ⟨vPtr, _, fPtr, lPtr, hPtr, hHdrRo, _, _, _, _, _,
     lvP, _, _, _, lfP, _, llP, _, lhP, _, _, _, _, _, _, hVRo, _, hFRo, hLRo, hHRo⟩
   rcases hHdrRo with ⟨_, _, _, _, _, _, _, _, _, _, lnf, _, _, _, _, _⟩
@@ -1447,7 +1447,7 @@ public theorem brep_vk_face_side_mask_wp (Γ : Env) :
   have hnvLen := hShWf.1; have hnlLen := hShWf.2.2.2.1; have hnhLen := hShWf.2.2.2.2.1
   have hFaceWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hLoopWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hnlMax : sh.hdr.nLoops ≤ 65536 := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hnhMax : sh.hdr.nHes ≤ vkPolyMaxHes := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   unfold vkPolyMaxHes at hnhMax

@@ -196,14 +196,38 @@ structure VkPolyShellModel where
   hes   : List VkPolyHeModel
   deriving DecidableEq, Repr, Inhabited
 
+/-- Exact sum of `nLoops` across a face list (`∑ f.nLoops`). -/
+def vkPolySumFaceLoops (fs : List VkPolyFaceModel) : Nat :=
+  fs.foldl (fun acc fc => acc + fc.nLoops) 0
+
+/-- Exact sum of `nHes` across a loop list (`∑ lp.nHes`). -/
+def vkPolySumLoopHes (ls : List VkPolyLoopModel) : Nat :=
+  ls.foldl (fun acc lp => acc + lp.nHes) 0
+
+/-- Follow `he.next` `k` steps starting from half-edge `h`. -/
+def vkPolyHeWalk (hes : List VkPolyHeModel) (h : Nat) : Nat → Nat
+  | 0 => h
+  | k + 1 => (hes.getD (vkPolyHeWalk hes h k) default).next
+
+/-- Single-cycle property for a loop starting at `fhe` of length `nhc`: every intermediate step
+`0 < k < nhc` does not prematurely return to `fhe`, every `next` stays `< nHes`, and the walk
+closes at `fhe` after exactly `nhc` steps. -/
+def VkPolyLoopSingleCycle (hes : List VkPolyHeModel) (nHes fhe nhc : Nat) : Prop :=
+  (∀ k, k < nhc →
+    let cur := vkPolyHeWalk hes fhe k
+    (0 < k → cur ≠ fhe) ∧ (hes.getD cur default).next < nHes) ∧
+  vkPolyHeWalk hes fhe nhc = fhe
+
 /-- Closed 2-manifold watertightness & bounds predicate for `VkPolyShellModel`:
 * Non-empty bounded counts matching all 5 array lengths; `1 ≤ scaleDen ≤ 2^18`,
   `1 ≤ nShells ≤ nFaces`.
 * Every vertex satisfies `VkPolyVertModel.Wf` (`w > 0`, bounded homogeneous coordinates).
 * Every surface satisfies `VkPolySurfModel.Wf`.
 * Every face references a valid surface and a non-empty contiguous loop slice owned by that face,
-  whose first loop is an outer loop (`isHole = 0`).
-* Every loop references a valid face and a contiguous half-edge slice (`nHes ≥ 2`) owned by it.
+  whose first loop is an outer loop (`isHole = 0`), with `∑ faces[f].nLoops = nLoops`.
+* Every loop references a valid face, a contiguous half-edge slice (`nHes ≥ 2`) owned by it, and
+  forms a single simple `next`-cycle of exact length `nHes` (`VkPolyLoopSingleCycle`), with
+  `∑ loops[l].nHes = nHes`.
 * Every half-edge satisfies strict closed 2-manifold topology:
   - distinct valid endpoints `v0 ≠ v1`, valid `loopId`,
   - `twin` is a fixed-point-free involution reversing endpoints (`twin[twin[i]] = i`,
@@ -243,7 +267,8 @@ def VkPolyShellWf (sh : VkPolyShellModel) : Prop :=
     lp.firstHe ≤ sh.hdr.nHes ∧
     lp.nHes ≤ sh.hdr.nHes - lp.firstHe ∧
     lp.isHole ≤ 1 ∧
-    ∀ k, k < lp.nHes → (sh.hes.getD (lp.firstHe + k) default).loopId = l) ∧
+    (∀ k, k < lp.nHes → (sh.hes.getD (lp.firstHe + k) default).loopId = l) ∧
+    VkPolyLoopSingleCycle sh.hes sh.hdr.nHes lp.firstHe lp.nHes) ∧
   (∀ (h : Nat) (hh : h < sh.hes.length),
     let he := sh.hes[h]'hh
     he.v0 < sh.hdr.nVerts ∧ he.v1 < sh.hdr.nVerts ∧ he.v0 ≠ he.v1 ∧
@@ -255,7 +280,9 @@ def VkPolyShellWf (sh : VkPolyShellModel) : Prop :=
     let nx := sh.hes.getD he.next default
     let pv := sh.hes.getD he.prev default
     tw.twin = h ∧ tw.v0 = he.v1 ∧ tw.v1 = he.v0 ∧
-    nx.prev = h ∧ pv.next = h ∧ nx.v0 = he.v1 ∧ nx.loopId = he.loopId)
+    nx.prev = h ∧ pv.next = h ∧ nx.v0 = he.v1 ∧ nx.loopId = he.loopId) ∧
+  vkPolySumFaceLoops sh.faces = sh.hdr.nLoops ∧
+  vkPolySumLoopHes sh.loops = sh.hdr.nHes
 
 /-- Planar integer-grid shell predicate (`VkPolyShellWf`, `nShells = 1`, all faces planar,
 all vertices integer-grid `w = 1, |x,y,z| ≤ 2^18`). -/

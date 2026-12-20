@@ -373,6 +373,20 @@ BREP_VKPOLY_STATIC_ASSERT(sizeof(VkPolyPbtIn) == 64, "VkPolyPbtIn must be 64 byt
 #define BREP_VKPOLY_WEAK_ATTR __attribute__((weak))
 #endif
 
+/*
+ * Direct-call preconditions on the 5 low-level pure-GPR primitives below (all higher-level
+ * entrypoints validate bounds & WF fail-closed themselves before invoking them):
+ *  - leanqbe_brep_vk_orient2d: caller enforces |au,av,bu,bv,cu,cv| <= VKPOLY_COORD_BOUND (2^18)
+ *    so 2D cross products stay strictly within i64 without wraparound.
+ *  - leanqbe_brep_vk_shell_signed_vol6: caller passes a VkPolyShell validated by
+ *    leanqbe_brep_vk_check_shell_wf with integer-grid vertices (w == 1, |x,y,z| <= 2^18).
+ *  - leanqbe_brep_vk_bsp_eval_face_side: caller passes a well-formed Bsp3D tree (n_nodes >= 1,
+ *    valid child indices, bounded planes) and bounded non-degenerate query q.
+ *  - leanqbe_brep_vk_cramer_triple: caller enforces valid indices i,j,l and half-space bounds
+ *    |a,b,c| <= VKPOLY_HSPACE_NORM_BOUND (2^16), |d| <= VKPOLY_HSPACE_D_BOUND (2^32).
+ *  - leanqbe_brep_vk_check_pt_in_hspaces: caller enforces 1 <= k <= VKPOLY_MAX_HSPACES,
+ *    bounded planes (|a,b,c| <= 2^16, |d| <= 2^32), and a valid Cramer point (den > 0).
+ */
 #if defined(BREP_LINK_VERIFIED_X64_VKERNEL_POLY) || \
     (defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__)))
 extern uint64_t leanqbe_brep_vk_gcd_u64(

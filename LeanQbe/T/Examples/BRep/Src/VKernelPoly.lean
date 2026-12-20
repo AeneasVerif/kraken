@@ -18,7 +18,7 @@ meta import LeanQbe.T.Examples.BRep.Src.HeaderElab
 100% pure-GPR (dual-arch `Amd64` + `Arm64` `byteSem` ready!), zero `malloc`, zero externs,
 zero exits, zero floats, zero recursion, zero rodata, zero stack allocas, `<= 6` GPR args/fn
 Extended C0 module closing ALL remaining polyhedral C11 glue gaps for Zero-OCCT,
-Zero-Unverified-BRep-Code builds (`27` pure-GPR functions):
+Zero-Unverified-BRep-Code builds (`48` pure-GPR functions: `20` public API exports + `28` helpers):
 1. Pure-GPR exact arithmetic (`brep_vk_gcd_u64`, `brep_vk_umul64_hi`, `brep_vk_mul128_hi`,
    `brep_vk_mul_u64_i64_hi`, `brep_vk_hom_pt_eq`, `brep_vk_orient2d`, `brep_vk_proj_uv`,
    `brep_vk_pair_twins`).
@@ -454,16 +454,19 @@ u64 brep_vk_check_shell_surfs(const VkPolyShellHdr *hdr, const VkPolyShellBufs *
   return BREP_OK;
 }
 
-/* 9c. Helper: shell face-loop & loop-halfedge ownership validator. */
+/* 9c. Helper: shell face-loop, loop-halfedge ownership, count-sum, & single-cycle validator. */
 u64 brep_vk_check_shell_fl(const VkPolyShellHdr *hdr, const VkPolyShellBufs *bufs) {
   u64 ns = hdr->n_surfs; u64 nf = hdr->n_faces; u64 nl = hdr->n_loops; u64 nh = hdr->n_hes;
   const VkPolyFace *faces = bufs->faces;
   const VkPolyLoop *loops = bufs->loops;
   const VkPolyHe *hes = bufs->hes;
+  u64 sum_l = 0ULL;
   u64 i = 0ULL;
   while (i < nf) {
     u64 sid = faces[i].surf_id; u64 flp = faces[i].first_loop; u64 nlc = faces[i].n_loops;
     if (sid >= ns || nlc == 0ULL || flp > nl || nlc > nl - flp) return BREP_ERR_CERT_FAIL;
+    if (nlc > nl - sum_l) return BREP_ERR_CERT_FAIL;
+    sum_l = sum_l + nlc;
     if (loops[flp].is_hole != 0ULL) return BREP_ERR_CERT_FAIL;
     u64 k = 0ULL;
     while (k < nlc) {
@@ -472,6 +475,8 @@ u64 brep_vk_check_shell_fl(const VkPolyShellHdr *hdr, const VkPolyShellBufs *buf
     }
     i = i + 1ULL;
   }
+  if (sum_l != nl) return BREP_ERR_CERT_FAIL;
+  u64 sum_h = 0ULL;
   i = 0ULL;
   while (i < nl) {
     u64 fid = loops[i].face_id; u64 fhe = loops[i].first_he;
@@ -479,13 +484,26 @@ u64 brep_vk_check_shell_fl(const VkPolyShellHdr *hdr, const VkPolyShellBufs *buf
     if (fid >= nf || nhc < 2ULL || fhe > nh || nhc > nh - fhe || ish > 1ULL) {
       return BREP_ERR_CERT_FAIL;
     }
+    if (nhc > nh - sum_h) return BREP_ERR_CERT_FAIL;
+    sum_h = sum_h + nhc;
     u64 k = 0ULL;
     while (k < nhc) {
       if (hes[fhe + k].loop_id != i) return BREP_ERR_CERT_FAIL;
       k = k + 1ULL;
     }
+    u64 cur_h = fhe;
+    k = 0ULL;
+    while (k < nhc) {
+      if (k > 0ULL && cur_h == fhe) return BREP_ERR_CERT_FAIL;
+      u64 nx = hes[cur_h].next;
+      if (nx >= nh) return BREP_ERR_CERT_FAIL;
+      cur_h = nx;
+      k = k + 1ULL;
+    }
+    if (cur_h != fhe) return BREP_ERR_CERT_FAIL;
     i = i + 1ULL;
   }
+  if (sum_h != nh) return BREP_ERR_CERT_FAIL;
   return BREP_OK;
 }
 
@@ -1777,9 +1795,11 @@ u64 brep_vk_step_pack_hl(const VkPolyShellHdr *hdr, const VkPolyShellBufs *bufs,
   u64 nl = hdr->n_loops; u64 nh = hdr->n_hes;
   u64 he_cur = 0ULL; u64 l = 0ULL;
   while (l < nl) {
-    u64 hs_start = he_cur; u64 hc = bufs->loops[l].n_hes; u64 cur_h = bufs->loops[l].first_he;
+    u64 hs_start = he_cur; u64 hc = bufs->loops[l].n_hes;
+    u64 fhe = bufs->loops[l].first_he; u64 cur_h = fhe;
     u64 k = 0ULL;
     while (k < hc) {
+      if (k > 0ULL && cur_h == fhe) return BREP_ERR_CERT_FAIL;
       if (bufs->hes[cur_h].loop_id != l) return BREP_ERR_CERT_FAIL;
       u32 sn = 0u; if (cur_h < bufs->hes[cur_h].twin) sn = 1u;
       sbufs->hes[he_cur].geom_edge_id = (u32)sbufs->he_edge_map[cur_h];
@@ -1787,7 +1807,7 @@ u64 brep_vk_step_pack_hl(const VkPolyShellHdr *hdr, const VkPolyShellBufs *bufs,
       sbufs->hes[he_cur].pad = 0u;
       he_cur = he_cur + 1ULL; cur_h = bufs->hes[cur_h].next; k = k + 1ULL;
     }
-    if (cur_h != bufs->loops[l].first_he) return BREP_ERR_CERT_FAIL;
+    if (cur_h != fhe) return BREP_ERR_CERT_FAIL;
     u32 iso = 1u; if (bufs->loops[l].is_hole != 0ULL) iso = 0u;
     sbufs->loops[l].he_start = (u32)hs_start; sbufs->loops[l].he_cnt = (u32)hc;
     sbufs->loops[l].is_outer = iso; sbufs->loops[l].face_id = (u32)bufs->loops[l].face_id;

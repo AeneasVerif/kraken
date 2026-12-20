@@ -398,14 +398,14 @@ private theorem st_sum_loop_hes_le {sh : VkPolyShellModel} (hWf : VkPolyShellWf 
     stSumLoopHes sh.loops n ≤
       (sh.hes.filter (fun h => decide (h.loopId < n))).length := by
   rcases hWf with ⟨_, _, _, hLLen, hHLen, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hLAll, _⟩
+    hLAll, _, _, _⟩
   induction n with
   | zero => simp [stSumLoopHes]
   | succ l ih =>
     have hl : l < sh.loops.length := by omega
     rw [st_sum_loop_hes_succ sh.loops hl, ← st_filter_lt_succ sh.hes l]
     have hIH := ih (by omega)
-    have ⟨_, _, hFst, hCnt, _, hOwn⟩ := hLAll l hl
+    have ⟨_, _, hFst, hCnt, _, hOwn, _⟩ := hLAll l hl
     let sub := (sh.hes.drop (sh.loops[l]'hl).firstHe).take (sh.loops[l]'hl).nHes
     have hSubLen : sub.length = (sh.loops[l]'hl).nHes := by
       simp only [sub, List.length_take, List.length_drop]; omega
@@ -1119,7 +1119,7 @@ public theorem brep_vk_step_pack_ve_wp (Γ : Env)
     hvC, heC, hhC, hlC, hfC, hmC, hvL0, hhL0, hlL0, hmL0, hStat, hmSt0,
     lvP, leP, lmP, hShStat⟩ := st_ve_unpack hm0 hRoR
   rcases hWf with ⟨hVLen, hSLen, hFLen, hLLen, hHLen, hNvGe1, hNvMax, _, _, _, _, _, _, hNhGe1,
-    hNhMax, hSdGe1, hSdMax, _, _, _, hVAll, _, _, _, hHAll⟩
+    hNhMax, hSdGe1, hSdMax, _, _, _, hVAll, _, _, _, hHAll, _, _⟩
   unfold vkPolyMaxCount at hNvMax
   unfold vkPolyMaxHes at hNhMax
   unfold vkPolyCoordBound at hSdMax
@@ -1753,7 +1753,7 @@ public theorem brep_vk_step_pack_hl_wp (Γ : Env) :
     hStat, hmSt0, lhP, llP, lmP, hLdMap, hShStat⟩ := st_hl_unpack hm0 hRoR
   have hWfSave := hWf
   rcases hWf with ⟨_, _, hFLen, hLLen, hHLen, _, _, _, _, _, hNfMax, hNlGe1, hNlMax, hNhGe1,
-    hNhMax, _, _, _, _, _, _, _, _, hLAll, hHAll⟩
+    hNhMax, _, _, _, _, _, _, _, _, hLAll, hHAll, _, _⟩
   unfold vkPolyMaxCount at hNfMax hNlMax
   unfold vkPolyMaxHes at hNhMax
   rcases hShStat with ⟨_, _, _, slPtr, shPtr, hHdrRo, _, _, _, _, _,
@@ -1797,7 +1797,7 @@ public theorem brep_vk_step_pack_hl_wp (Γ : Env) :
     have hlLt : l.toNat < sh.hdr.nLoops := by
       have := vkPoly_ult_true hcLLt; rw [vkPoly_bv64_ofNat_toNat (by omega)] at this; exact this
     have ⟨_, _, _, _, lfid, lfh, lhc, lish⟩ := hSLRo l.toNat (by omega)
-    have ⟨hLpFid, hLpGe2, hLpFst, hLpCnt, hLpHole, _⟩ := hLAll l.toNat (by omega)
+    have ⟨hLpFid, hLpGe2, hLpFst, hLpCnt, hLpHole, _, _⟩ := hLAll l.toNat (by omega)
     let hcN := (sh.loops[l.toNat]'(by omega)).nHes
     let fstH := (sh.loops[l.toNat]'(by omega)).firstHe
     have hFstLt : fstH < sh.hes.length := by dsimp only [fstH]; omega
@@ -1849,6 +1849,15 @@ public theorem brep_vk_step_pack_hl_wp (Γ : Env) :
       have ⟨_, _, _, _, _, _, _, _, ltw, lnx, _, llid⟩ := hSHRo curH.toNat (by omega)
       have ⟨_, _, _, _, _, _, hNxLt, _, _, _, _, _, _, _, _, hNxV0, _⟩ :=
         hHAll curH.toNat (by omega)
+      intro Jpre ⟨hJpre, _⟩
+      suffices hPreOk : Jpre.1 () mlK by
+        apply st_wp_cmp_jnz
+        · intro _
+          apply st_wp_cmp_vv_jnz
+          · intro _; exact hPackFail hWsK lWsL mlK hhLK hlLL hmK
+          · intro _; exact hPreOk
+        · intro _; exact hPreOk
+      apply hJpre; dsimp only
       have hHB := st_mul_stride shPtr curH 48
       apply st_add_vi; dsimp only; apply vkPoly_wp_load64 (vkPoly_load_eq hmK lshP)
       apply st_mul_vi; dsimp only; apply st_add_vv; dsimp only; apply st_add_vi; dsimp only
@@ -1979,13 +1988,10 @@ public theorem brep_vk_step_pack_hl_wp (Γ : Env) :
             rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega),
               Option.getD_some] at hL,
         by fperm hmK4⟩
-    -- Inner loop finished: check `cur_h != first_he`, compute `iso`, store `sbufs->loops[l]`
+    -- Inner loop finished: check `cur_h != fhe`, compute `iso`, store `sbufs->loops[l]`
     intro hcKGe; dsimp only [Arg.val] at hcKGe
     have hkEq : k.toNat = hcN := by
       have := vkPoly_ult_false hcKGe; rw [vkPoly_bv64_ofNat_toNat (by omega)] at this; omega
-    apply st_add_vi; dsimp only; apply vkPoly_wp_load64 (vkPoly_load_eq hmK lslP)
-    apply st_mul_vi; dsimp only; apply st_add_vv; dsimp only; apply st_add_vi; dsimp only
-    apply vkPoly_wp_load64 (vkPoly_load_eq hmK (by rw [hLB]; exact lfh))
     apply st_wp_cmp_vv_jnz
     · intro _; exact hPackFail hWsK lWsL mlK hhLK hlLL hmK
     intro hcCurEqFst

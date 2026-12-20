@@ -16,8 +16,9 @@ public import LeanQbe.T.Examples.BRep.Ref.VKernelPoly
 # Arch-Free `Spec.XFree` Separation-Logic Contracts for Stage V1a Canonical Polyhedral VKernel
   (`BRep/Spec/VKernelPoly.lean`)
 
-Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `27` pure-GPR dual-arch
-(`Amd64` + `Arm64`) functions in `BRep/Src/VKernelPoly.lean`:
+Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `48` pure-GPR dual-arch
+(`Amd64` + `Arm64`) functions (`20` public API exports + `28` internal helpers) in
+`BRep/Src/VKernelPoly.lean`:
 * Exact pure-GPR 64-bit / 128-bit arithmetic (`gcd_u64`, `umul64_hi`, `mul128_hi`,
   `mul_u64_i64_hi`, `hom_pt_eq`, `orient2d`, `proj_uv`, `pair_twins`).
 * Canonical arena-backed `VkPolyShell` validator & direct verified converters (`check_shell_wf`,
@@ -688,7 +689,7 @@ public structure VkPolyCaps where
     (∀ i, i < 16 * npl → ∃ w, loadVal m i64 (plPtr + BitVec.ofNat 64 (8 * i)) = some w) ∧
     (∀ i, i < 8 * nPolys → ∃ w, loadVal m i64 (poPtr + BitVec.ofNat 64 (8 * i)) = some w)
 
-/-! ## 3. Exit-Insensitive (`Spec.XFree`) Contracts for All `27` Functions -/
+/-! ## 3. Exit-Insensitive (`Spec.XFree`) Contracts for All `48` Functions -/
 
 /-- 1. `brep_vk_gcd_u64(a, b) -> gcd(a, b)`. -/
 @[expose] public def brepVkGcdU64Spec : Spec [i64, i64] [i64] :=
@@ -769,7 +770,8 @@ public structure VkPolyCaps where
 @[expose] public def VkPolyShellSurfsWf (sh : VkPolyShellModel) : Prop :=
   ∀ (i : Nat) (hi : i < sh.surfs.length), (sh.surfs[i]'hi).Wf sh.hdr.nShells
 
-/-- Sub-predicate 9c: all faces and loops well-formed and mutually owned. -/
+/-- Sub-predicate 9c: all faces and loops well-formed, mutually owned, exact count sums, and
+each loop is a single simple `next`-cycle of exact length `nHes`. -/
 @[expose] public def VkPolyShellFlWf (sh : VkPolyShellModel) : Prop :=
   (∀ (f : Nat) (hf : f < sh.faces.length),
     let fc := sh.faces[f]'hf
@@ -777,11 +779,14 @@ public structure VkPolyCaps where
     fc.nLoops ≤ sh.hdr.nLoops - fc.firstLoop ∧ fc.topoTag < 2 ^ 64 ∧
     (sh.loops.getD fc.firstLoop default).isHole = 0 ∧
     ∀ k, k < fc.nLoops → (sh.loops.getD (fc.firstLoop + k) default).faceId = f) ∧
+  vkPolySumFaceLoops sh.faces = sh.hdr.nLoops ∧
   (∀ (l : Nat) (hl : l < sh.loops.length),
     let lp := sh.loops[l]'hl
     lp.faceId < sh.hdr.nFaces ∧ 2 ≤ lp.nHes ∧ lp.firstHe ≤ sh.hdr.nHes ∧
     lp.nHes ≤ sh.hdr.nHes - lp.firstHe ∧ lp.isHole ≤ 1 ∧
-    ∀ k, k < lp.nHes → (sh.hes.getD (lp.firstHe + k) default).loopId = l)
+    (∀ k, k < lp.nHes → (sh.hes.getD (lp.firstHe + k) default).loopId = l) ∧
+    VkPolyLoopSingleCycle sh.hes sh.hdr.nHes lp.firstHe lp.nHes) ∧
+  vkPolySumLoopHes sh.loops = sh.hdr.nHes
 
 /-- Sub-predicate 9d: all half-edges satisfy closed 2-manifold topology. -/
 @[expose] public def VkPolyShellHeWf (sh : VkPolyShellModel) : Prop :=

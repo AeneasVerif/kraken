@@ -573,7 +573,7 @@ LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.A
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd.brepQuadricCsgProdImg_ok
 # Stage V1a: Canonical Arena-Backed Polyhedral VKernel & All 4 Verified Polyhedral Glue Kernels
 # (NativeBRepVKernelPoly, 48 pure-GPR fns / 20 public API exports, sharded dual-arch Strategy-A:
-#  Amd64 30,357 B + Arm64 24,244 B, 0 relocations). All 31 headlines below (6 Math + 22 WP +
+#  Amd64 30,567 B + Arm64 24,404 B, 0 relocations). All 31 headlines below (6 Math + 22 WP +
 #  Mod_checkAcyclic/allFns_wf + Amd64 *Img_ok) are verified audit_axioms --strict-std3 bad=0
 #  (0 unsafe, <= std3); all public declarations across Proofs/ and {Amd64,Arm64}/ including
 #  brepVKernelPoly{SegCert,Mod_ok,Unit}, Arm64.*Img_ok, and both brepVKernelPolyReal carry

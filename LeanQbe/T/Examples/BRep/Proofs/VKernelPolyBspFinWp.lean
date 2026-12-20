@@ -1118,7 +1118,7 @@ public theorem brep_vk_bsp_verify_faces_wp (Γ : Env)
   have hnhMax : sh.hdr.nHes ≤ 2097152 := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hFaceWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hLoopWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hHeWf := hShWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   obtain ⟨fp, sn, ss, sl, ep, el, ev, eo, tmpWs0, epWs0, elWs0, evWs0,
     hp56, hs56, hep56, hel56, hTmpL0, hEpL0, hElL0, hEvL0, hmF0⟩ := bf_vf_unpack hm0
   let w12 := [fp, BitVec.ofNat 64 pCap, sn, ss, sl, BitVec.ofNat 64 sCap,

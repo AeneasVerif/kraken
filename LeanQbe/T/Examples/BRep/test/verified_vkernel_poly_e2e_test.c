@@ -730,6 +730,113 @@ static void test_suite5_adversarial(void) {
     CHECK(leanqbe_brep_vk_pack_step_export_v2(&bad.hdr, &bad.bufs, &sb_small, 0ULL, &d_dum) ==
           BREP_ERR_CAPACITY);
 
+    /* 5e. R2 [P1-1] regression: 2-disjoint-4-cycle loop (loop 0 has n_hes=8, first_he=0,
+     * two disjoint cycles 0->1->2->3->0 and 4->5->6->7->4 both tagged loop_id=0, while ALL
+     * other closed 2-manifold & sum invariants hold) MUST fail-closed (BREP_ERR_CERT_FAIL=6)
+     * in BOTH leanqbe_brep_vk_check_shell_wf AND leanqbe_brep_vk_pack_step_export_v2! */
+    {
+        static VkShellArena bA, bB, cyc2;
+        make_box_shell(0, 10, 0, 10, 0, 10, &bA);
+        make_box_shell(20, 30, 0, 10, 0, 10, &bB);
+        shell_arena_init(&cyc2);
+        /* Build half-edge index maps:
+         *  bA hes 0..3 -> 0..3,  bA hes 4..23 -> 8..27
+         *  bB hes 0..3 -> 4..7,  bB hes 4..23 -> 28..47 */
+        uint64_t mapA[24], mapB[24];
+        for (uint64_t h = 0; h < 24ULL; h++) {
+            mapA[h] = (h < 4ULL) ? h : (h + 4ULL);
+            mapB[h] = (h < 4ULL) ? (h + 4ULL) : (h + 24ULL);
+        }
+        for (uint64_t v = 0; v < 8ULL; v++) {
+            cyc2.verts[v] = bA.verts[v];
+            cyc2.verts[8ULL + v] = bB.verts[v];
+        }
+        for (uint64_t s = 0; s < 6ULL; s++) {
+            cyc2.surfs[s] = bA.surfs[s];
+            cyc2.surfs[6ULL + s] = bB.surfs[s];
+        }
+        /* Face 0 owns loop 0 (8 hes = two disjoint 4-cycles); faces 1..5 from bA, 6..10 from bB */
+        cyc2.faces[0] = bA.faces[0];
+        cyc2.faces[0].first_loop = 0ULL;
+        cyc2.faces[0].n_loops = 1ULL;
+        for (uint64_t f = 1ULL; f < 6ULL; f++) {
+            cyc2.faces[f] = bA.faces[f];
+            cyc2.faces[f].first_loop = f;
+            cyc2.faces[f].n_loops = 1ULL;
+        }
+        for (uint64_t f = 1ULL; f < 6ULL; f++) {
+            cyc2.faces[5ULL + f] = bB.faces[f];
+            cyc2.faces[5ULL + f].surf_id = 6ULL + bB.faces[f].surf_id;
+            cyc2.faces[5ULL + f].first_loop = 5ULL + f;
+            cyc2.faces[5ULL + f].n_loops = 1ULL;
+        }
+        /* Loop 0: first_he=0, n_hes=8 (cycles 0->1->2->3->0 & 4->5->6->7->4) */
+        cyc2.loops[0].face_id = 0ULL;
+        cyc2.loops[0].first_he = 0ULL;
+        cyc2.loops[0].n_hes = 8ULL;
+        cyc2.loops[0].is_hole = 0ULL;
+        for (uint64_t l = 1ULL; l < 6ULL; l++) {
+            cyc2.loops[l].face_id = l;
+            cyc2.loops[l].first_he = mapA[bA.loops[l].first_he];
+            cyc2.loops[l].n_hes = 4ULL;
+            cyc2.loops[l].is_hole = 0ULL;
+        }
+        for (uint64_t l = 1ULL; l < 6ULL; l++) {
+            cyc2.loops[5ULL + l].face_id = 5ULL + l;
+            cyc2.loops[5ULL + l].first_he = mapB[bB.loops[l].first_he];
+            cyc2.loops[5ULL + l].n_hes = 4ULL;
+            cyc2.loops[5ULL + l].is_hole = 0ULL;
+        }
+        for (uint64_t h = 0; h < 24ULL; h++) {
+            uint64_t dst = mapA[h];
+            cyc2.hes[dst].v0 = bA.hes[h].v0;
+            cyc2.hes[dst].v1 = bA.hes[h].v1;
+            cyc2.hes[dst].twin = mapA[bA.hes[h].twin];
+            cyc2.hes[dst].next = mapA[bA.hes[h].next];
+            cyc2.hes[dst].prev = mapA[bA.hes[h].prev];
+            cyc2.hes[dst].loop_id = bA.hes[h].loop_id;
+        }
+        for (uint64_t h = 0; h < 24ULL; h++) {
+            uint64_t dst = mapB[h];
+            cyc2.hes[dst].v0 = 8ULL + bB.hes[h].v0;
+            cyc2.hes[dst].v1 = 8ULL + bB.hes[h].v1;
+            cyc2.hes[dst].twin = mapB[bB.hes[h].twin];
+            cyc2.hes[dst].next = mapB[bB.hes[h].next];
+            cyc2.hes[dst].prev = mapB[bB.hes[h].prev];
+            cyc2.hes[dst].loop_id = (bB.hes[h].loop_id == 0ULL) ? 0ULL : (5ULL + bB.hes[h].loop_id);
+        }
+        cyc2.hdr.n_verts = 16ULL;
+        cyc2.hdr.n_surfs = 12ULL;
+        cyc2.hdr.n_faces = 11ULL;
+        cyc2.hdr.n_loops = 11ULL;
+        cyc2.hdr.n_hes = 48ULL;
+        cyc2.hdr.scale_den = 1LL;
+        cyc2.hdr.n_shells = 1ULL;
+        cyc2.hdr.flags = 0ULL;
+
+        /* Verify our test fixture genuinely has two disjoint 4-cycles in loop 0 */
+        CHECK(cyc2.loops[0].first_he == 0ULL && cyc2.loops[0].n_hes == 8ULL);
+        CHECK(cyc2.hes[0].loop_id == 0ULL && cyc2.hes[4].loop_id == 0ULL);
+        uint64_t c4 = cyc2.hes[cyc2.hes[cyc2.hes[cyc2.hes[0].next].next].next].next;
+        CHECK(c4 == 0ULL);
+
+        CHECK(leanqbe_brep_vk_check_shell_wf(&cyc2.hdr, &cyc2.bufs) == BREP_ERR_CERT_FAIL);
+
+        static BrepStepVert sv[64];
+        static BrepStepEdge se[64];
+        static BrepStepHe   sh_arr[128];
+        static BrepStepLoop sl[64];
+        static BrepStepFace sf[64];
+        static uint64_t     sm[128];
+        VkPolyStepPackBufs sb_ok = {
+            sv, 64ULL, se, 64ULL, sh_arr, 128ULL, sl, 64ULL, sf, 64ULL, sm, 128ULL
+        };
+        BrepStepDesc d_cyc2;
+        memset(&d_cyc2, 0, sizeof(d_cyc2));
+        CHECK(leanqbe_brep_vk_pack_step_export_v2(&cyc2.hdr, &cyc2.bufs, &sb_ok, 0ULL, &d_cyc2) ==
+              BREP_ERR_CERT_FAIL);
+    }
+
     /* Pure-GPR 128-bit Hacker's Delight arithmetic exactness edge cases */
     CHECK(leanqbe_brep_vk_mul128_hi(-1LL, 1LL) == -1LL);
     CHECK(leanqbe_brep_vk_mul128_hi(-1LL, -1LL) == 0LL);

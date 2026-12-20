@@ -935,13 +935,13 @@ private theorem sf_face_topo_bounds {sh : VkPolyShellModel} {slPtr shPtr : BitVe
       ∀ (hFheL : fheN < sh.hes.length),
         (sh.hes[fheN]'hFheL).v0 < sh.hdr.nVerts ∧ (sh.hes[fheN]'hFheL).v0 < vCap := by
   rcases hWf with ⟨_, _, hFLen, hLLen, hHLen, _, hNvMax, _, _, _, hNfMax, _, hNlMax, _, hNhMax,
-    _, _, _, _, _, _, _, hFAll, hLAll, hHAll⟩
+    _, _, _, _, _, _, _, hFAll, hLAll, hHAll, _, _⟩
   unfold vkPolyMaxCount at hNvMax hNfMax hNlMax; unfold vkPolyMaxHes at hNhMax
   have ⟨_, hNlpGe1, hFlpLe, hNlpLe, _, _, _⟩ := hFAll f hfL
   have hFlpLt : (sh.faces[f]'hfL).firstLoop < sh.hdr.nLoops := by omega
   refine ⟨hFlpLt, by omega, by omega, by omega, hNlpGe1, hFlpLe, hNlpLe,
     by rw [sf_mul_stride, vkPoly_bv64_ofNat_toNat (by omega)]; rfl, fun hFlpL => ?_⟩
-  have ⟨_, hLpGe2, hLpFst, hLpCnt, _, _⟩ := hLAll _ hFlpL
+  have ⟨_, hLpGe2, hLpFst, hLpCnt, _, _, _⟩ := hLAll _ hFlpL
   have hFheLt : (sh.loops[(sh.faces[f]'hfL).firstLoop]'hFlpL).firstHe < sh.hdr.nHes := by
     omega
   refine ⟨hFheLt, by omega,
@@ -993,7 +993,7 @@ public theorem brep_vk_step_pack_faces_wp (Γ : Env)
     hVEq0, hHEq0, hLEq0, hStat, hmSt0, lvP, lfP, hLdV, hShStat⟩ := sf_faces_unpack hm0 hRoR
   have hWfSave := hWf
   rcases hWf with ⟨hVLen, hSLen, hFLen, hLLen, hHLen, _, hNvMax, _, hNsMax, hNfGe1, hNfMax,
-    _, hNlMax, _, hNhMax, _, _, hNshGe1, hNshLeNf, _, _, hSAll, hFAll, hLAll, hHAll⟩
+    _, hNlMax, _, hNhMax, _, _, hNshGe1, hNshLeNf, _, _, hSAll, hFAll, hLAll, hHAll, _, _⟩
   unfold vkPolyMaxCount at hNvMax hNsMax hNfMax hNlMax
   unfold vkPolyMaxHes at hNhMax
   rcases hShStat with ⟨_, ssPtr, sfPtr, slPtr, shPtr, hHdrRo, _, _, _, _, _,

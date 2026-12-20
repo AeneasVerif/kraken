@@ -417,8 +417,8 @@ public theorem vkPoly_check_shell_wf_sound {sh : VkPolyShellModel} (hwf : VkPoly
       he.next < sh.hes.length ∧ he.prev < sh.hes.length ∧
       nx.prev = h ∧ pv.next = h ∧ nx.v0 = he.v1 ∧ nx.loopId = he.loopId) := by
   unfold VkPolyShellWf at hwf
-  obtain ⟨_, _, _, _, hHL, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hVerts, _, _, _, hHes⟩ :=
-    hwf
+  obtain ⟨_, _, _, _, hHL, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    hVerts, _, _, _, hHes, _, _⟩ := hwf
   refine ⟨?_, ?_, ?_⟩
   · intro i hi; exact (hVerts i hi).2.2.2.2.2.2.1
   · apply vkPoly_even_of_fpf_involution sh.hes.length (fun i => (sh.hes.getD i default).twin)
@@ -438,6 +438,11 @@ public theorem vkPoly_check_shell_wf_sound {sh : VkPolyShellModel} (hwf : VkPoly
 
 /-! ## 3. Direct `ProfileProd` Conversion Watertightness (`vkPoly_from_profile_prod_watertight`) -/
 
+/-- Follow `he.next` `k` steps starting from half-edge `h` in a `ProfileProd` half-edge array. -/
+public def vkPolyProfHeWalk (hes : List VkPolyProfHeModel) (h : Nat) : Nat → Nat
+  | 0 => h
+  | k + 1 => (hes.getD (vkPolyProfHeWalk hes h k) default).next
+
 /-- Well-formed `ProfileProd` extrude output bundle predicate (certified by `ProfileProd`). -/
 public def VkPolyProfExtrudeValid (loops : List VkPolyProfLoopModel) (m : Nat)
     (verts : List VkPolyVertModel) (surfs : List VkPolyProfSurfModel)
@@ -445,13 +450,21 @@ public def VkPolyProfExtrudeValid (loops : List VkPolyProfLoopModel) (m : Nat)
   1 ≤ loops.length ∧ loops.length ≤ vkPolyMaxCount ∧
   2 ≤ m ∧ m ≤ 32760 ∧ 2 * loops.length + m ≤ vkPolyMaxCount ∧
   verts.length = 2 * m ∧ surfs.length = 2 + m ∧ faces.length = 2 + m ∧ hes.length = 6 * m ∧
+  loops.foldl (fun acc lp => acc + lp.segCount) 0 = m ∧
   (loops.getD 0 default).isHole = 0 ∧
   (∀ l, l < loops.length →
     let lp := loops.getD l default
     2 ≤ lp.segCount ∧ lp.segStart + lp.segCount ≤ m ∧ lp.isHole ≤ 1 ∧
-    ∀ k, k < lp.segCount →
+    (∀ k, k < lp.segCount →
       (hes.getD (lp.segStart + k) default).loop = l ∧
-      (hes.getD (m + lp.segStart + k) default).loop = l) ∧
+      (hes.getD (m + lp.segStart + k) default).loop = l ∧
+      (0 < k → vkPolyProfHeWalk hes lp.segStart k ≠ lp.segStart) ∧
+      (0 < k → vkPolyProfHeWalk hes (m + lp.segStart) k ≠ m + lp.segStart)) ∧
+    vkPolyProfHeWalk hes lp.segStart lp.segCount = lp.segStart ∧
+    vkPolyProfHeWalk hes (m + lp.segStart) lp.segCount = m + lp.segStart) ∧
+  (∀ s, s < m →
+    (∀ k, 0 < k → k < 4 → vkPolyProfHeWalk hes (2 * m + 4 * s) k ≠ 2 * m + 4 * s) ∧
+    vkPolyProfHeWalk hes (2 * m + 4 * s) 4 = 2 * m + 4 * s) ∧
   (∀ (i : Nat) (hi : i < verts.length), (verts[i]'hi).Wf) ∧
   (∀ (i : Nat) (hi : i < surfs.length),
     let s := surfs[i]'hi
@@ -481,6 +494,33 @@ public def VkPolyProfExtrudeValid (loops : List VkPolyProfLoopModel) (m : Nat)
     tw.twin = h ∧ tw.v0 = he.v1 ∧ tw.v1 = he.v0 ∧
     nx.prev = h ∧ pv.next = h ∧ nx.v0 = he.v1)
 
+private theorem vk_foldl_add_shift {α : Type} (f : α → Nat) (xs : List α) (a : Nat) :
+    xs.foldl (fun acc x => acc + f x) a = a + xs.foldl (fun acc x => acc + f x) 0 := by
+  induction xs generalizing a with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.foldl_cons, Nat.zero_add]
+    rw [ih (a + f x), ih (f x), Nat.add_assoc]
+
+private theorem vk_foldl_add_const {α : Type} (c : Nat) (xs : List α) :
+    xs.foldl (fun acc _ => acc + c) 0 = xs.length * c := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.foldl_cons, Nat.zero_add, List.length_cons]
+    rw [vk_foldl_add_shift (fun _ => c) xs c, ih, Nat.succ_mul]
+    omega
+
+private theorem vk_foldl_add_congr {α : Type} (f g : α → Nat) (xs : List α) (a : Nat)
+    (h : ∀ x ∈ xs, f x = g x) :
+    xs.foldl (fun acc x => acc + f x) a = xs.foldl (fun acc x => acc + g x) a := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons]
+    rw [h x (by simp)]
+    exact ih (a + g x) (fun y hy => h y (by simp [hy]))
+
 /-- **Theorem 2 (`vkPoly_from_profile_prod_watertight`)**: BY CONSTRUCTION, converting a valid
 `ProfileProd` extrude output via `vkPolyOfProfExtrude` produces a closed 2-manifold
 `VkPolyShellWf` watertight shell! -/
@@ -489,8 +529,8 @@ public theorem vkPoly_from_profile_prod_watertight {loops : List VkPolyProfLoopM
     {faces : List VkPolyProfFaceModel} {hes : List VkPolyProfHeModel}
     (hValid : VkPolyProfExtrudeValid loops m verts surfs faces hes) :
     VkPolyShellWf (vkPolyOfProfExtrude loops m verts surfs faces hes) := by
-  rcases hValid with ⟨hLPos, hLMax, hM2, hMMax, hNLMax, hVL, hSL, hFL, hHL,
-    hL0Hole, hLoops, hVerts, hSurfs, hFaces, hHes⟩
+  rcases hValid with ⟨hLPos, hLMax, hM2, hMMax, hNLMax, hVL, hSL, hFL, hHL, hSegSum,
+    hL0Hole, hLoops, hSideCyc, hVerts, hSurfs, hFaces, hHes⟩
   unfold VkPolyShellWf vkPolyOfProfExtrude
   dsimp only
   have hLoopsLen :
@@ -546,6 +586,49 @@ public theorem vkPoly_from_profile_prod_watertight {loops : List VkPolyProfLoopM
     intro h hh
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; exact hh),
         Option.getD_some, List.getElem_map, List.getElem_range]
+  have hWalkEq : ∀ fhe k, fhe < 6 * m →
+      vkPolyHeWalk ((List.range (6 * m)).map fun h =>
+        let ph := hes.getD h default
+        let lid :=
+          if h < m then ph.loop
+          else if h < 2 * m then loops.length + ph.loop
+          else 2 * loops.length + (h - 2 * m) / 4
+        VkPolyHeModel.mk ph.v0 ph.v1 ph.twin ph.next ph.prev lid) fhe k =
+        vkPolyProfHeWalk hes fhe k ∧
+      vkPolyProfHeWalk hes fhe k < 6 * m := by
+    intro fhe k hfhe
+    induction k with
+    | zero => exact ⟨rfl, hfhe⟩
+    | succ k ih =>
+      rcases ih with ⟨hEq, hLt⟩
+      simp only [vkPolyHeWalk, vkPolyProfHeWalk, hEq]
+      rw [hGetHe _ hLt]
+      have hhh : vkPolyProfHeWalk hes fhe k < hes.length := by omega
+      have hGetRaw : hes.getD (vkPolyProfHeWalk hes fhe k) default =
+          hes[vkPolyProfHeWalk hes fhe k]'hhh := by
+        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hhh, Option.getD_some]
+      have hNxLt := (hHes _ hhh).2.2.2.2.2.1
+      rw [← hGetRaw] at hNxLt
+      exact ⟨rfl, hNxLt⟩
+  have hMkSingleCycle : ∀ fhe nhc, fhe < 6 * m →
+      (∀ k, 0 < k → k < nhc → vkPolyProfHeWalk hes fhe k ≠ fhe) →
+      vkPolyProfHeWalk hes fhe nhc = fhe →
+      VkPolyLoopSingleCycle ((List.range (6 * m)).map fun h =>
+        let ph := hes.getD h default
+        let lid :=
+          if h < m then ph.loop
+          else if h < 2 * m then loops.length + ph.loop
+          else 2 * loops.length + (h - 2 * m) / 4
+        VkPolyHeModel.mk ph.v0 ph.v1 ph.twin ph.next ph.prev lid) (6 * m) fhe nhc := by
+    intro fhe nhc hfhe hNe hEnd
+    refine ⟨fun k hk => ?_, ?_⟩
+    · have ⟨hW, hWLt⟩ := hWalkEq fhe k hfhe
+      have ⟨hW1, hW1Lt⟩ := hWalkEq fhe (k + 1) hfhe
+      dsimp only
+      refine ⟨fun hk0 => by rw [hW]; exact hNe k hk0 hk, ?_⟩
+      change vkPolyHeWalk _ fhe (k + 1) < 6 * m
+      rw [hW1]; exact hW1Lt
+    · rw [(hWalkEq fhe nhc hfhe).1, hEnd]
   refine ⟨hVL, by simp [hSL], by simp, hLoopsLen, by simp,
     by omega, by unfold vkPolyMaxCount; omega,
     by omega, by unfold vkPolyMaxCount; omega,
@@ -553,7 +636,7 @@ public theorem vkPoly_from_profile_prod_watertight {loops : List VkPolyProfLoopM
     by omega, hNLMax,
     by omega, by unfold vkPolyMaxHes; omega,
     by omega, by unfold vkPolyCoordBound; omega,
-    by omega, by omega, by omega, hVerts, ?_, ?_, ?_, ?_⟩
+    by omega, by omega, by omega, hVerts, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i hi
     simp only [List.getElem_map]
     have hiS : i < surfs.length := by simp at hi; exact hi
@@ -604,24 +687,31 @@ public theorem vkPoly_from_profile_prod_watertight {loops : List VkPolyProfLoopM
     by_cases h1 : l < loops.length
     · simp only [h1, ↓reduceIte]
       have hlp := hLoops l h1; dsimp only at hlp
-      refine ⟨by omega, hlp.1, by omega, by omega, hlp.2.2.1, fun k hk => ?_⟩
-      rw [hGetHe ((loops.getD l default).segStart + k) (by omega)]
-      simp only [show (loops.getD l default).segStart + k < m by omega, ↓reduceIte,
-        (hlp.2.2.2 k hk).1]
+      refine ⟨by omega, hlp.1, by omega, by omega, hlp.2.2.1, fun k hk => ?_, ?_⟩
+      · rw [hGetHe ((loops.getD l default).segStart + k) (by omega)]
+        simp only [show (loops.getD l default).segStart + k < m by omega, ↓reduceIte,
+          (hlp.2.2.2.1 k hk).1]
+      · exact hMkSingleCycle (loops.getD l default).segStart (loops.getD l default).segCount
+          (by omega) (fun k hk0 hk => (hlp.2.2.2.1 k hk).2.2.1 hk0) hlp.2.2.2.2.1
     · by_cases h2 : l < 2 * loops.length
       · simp only [h1, h2, ↓reduceIte]
         have hlp := hLoops (l - loops.length) (by omega); dsimp only at hlp
-        refine ⟨by omega, hlp.1, by omega, by omega, hlp.2.2.1, fun k hk => ?_⟩
-        rw [hGetHe (m + (loops.getD (l - loops.length) default).segStart + k) (by omega)]
-        have hge : ¬ m + (loops.getD (l - loops.length) default).segStart + k < m := by omega
-        have hlt : m + (loops.getD (l - loops.length) default).segStart + k < 2 * m := by omega
-        simp only [hge, hlt, ↓reduceIte, (hlp.2.2.2 k hk).2]; omega
+        refine ⟨by omega, hlp.1, by omega, by omega, hlp.2.2.1, fun k hk => ?_, ?_⟩
+        · rw [hGetHe (m + (loops.getD (l - loops.length) default).segStart + k) (by omega)]
+          have hge : ¬ m + (loops.getD (l - loops.length) default).segStart + k < m := by omega
+          have hlt : m + (loops.getD (l - loops.length) default).segStart + k < 2 * m := by omega
+          simp only [hge, hlt, ↓reduceIte, (hlp.2.2.2.1 k hk).2.1]; omega
+        · exact hMkSingleCycle (m + (loops.getD (l - loops.length) default).segStart)
+            (loops.getD (l - loops.length) default).segCount
+            (by omega) (fun k hk0 hk => (hlp.2.2.2.1 k hk).2.2.2 hk0) hlp.2.2.2.2.2
       · simp only [h1, h2, ↓reduceIte]
-        refine ⟨by omega, by omega, by omega, by omega, by omega, fun k hk => ?_⟩
-        rw [hGetHe (2 * m + 4 * (l - 2 * loops.length) + k) (by omega)]
-        have hge1 : ¬ 2 * m + 4 * (l - 2 * loops.length) + k < m := by omega
-        have hge2 : ¬ 2 * m + 4 * (l - 2 * loops.length) + k < 2 * m := by omega
-        simp only [hge1, hge2, ↓reduceIte]; omega
+        have hsc := hSideCyc (l - 2 * loops.length) (by omega)
+        refine ⟨by omega, by omega, by omega, by omega, by omega, fun k hk => ?_, ?_⟩
+        · rw [hGetHe (2 * m + 4 * (l - 2 * loops.length) + k) (by omega)]
+          have hge1 : ¬ 2 * m + 4 * (l - 2 * loops.length) + k < m := by omega
+          have hge2 : ¬ 2 * m + 4 * (l - 2 * loops.length) + k < 2 * m := by omega
+          simp only [hge1, hge2, ↓reduceIte]; omega
+        · exact hMkSingleCycle (2 * m + 4 * (l - 2 * loops.length)) 4 (by omega) hsc.1 hsc.2
   · intro h hh
     simp only [List.length_map, List.length_range] at hh
     simp only [List.getElem_map, List.getElem_range]
@@ -650,6 +740,28 @@ public theorem vkPoly_from_profile_prod_watertight {loops : List VkPolyProfLoopM
         · have ⟨hnxGe, hqEq⟩ := hSide (by omega)
           simp only [h1, h2, show ¬ (hes[h]'hhh).next < m by omega,
             show ¬ (hes[h]'hhh).next < 2 * m by omega, ↓reduceIte, hqEq]
+  · unfold vkPolySumFaceLoops
+    have hRange : List.range (2 + m) = 0 :: 1 :: (List.range m).map (· + 2) := by
+      have h1 : ∀ k, List.range (k + 2) = 0 :: 1 :: (List.range k).map (· + 2) := by
+        intro k; induction k with
+        | zero => rfl
+        | succ k ih =>
+          rw [List.range_succ, ih, List.range_succ, List.map_append]; simp
+      rw [show 2 + m = m + 2 by omega, h1 m]
+    rw [hRange, List.map_cons, List.map_cons, List.map_map]
+    simp only [List.foldl_cons, Nat.zero_add, ↓reduceIte,
+      show (1 : Nat) ≠ 0 by omega, List.foldl_map]
+    rw [vk_foldl_add_shift _ _ (loops.length + loops.length)]
+    rw [vk_foldl_add_congr (g := fun _ => 1) (h := fun x _ => by simp)]
+    rw [vk_foldl_add_const 1 (List.range m), List.length_range]; omega
+  · unfold vkPolySumLoopHes
+    rw [List.foldl_append, List.foldl_append, List.foldl_map,
+        vk_foldl_add_shift (fun lp : VkPolyLoopModel => lp.nHes), List.foldl_map,
+        vk_foldl_add_shift (fun lp : VkPolyLoopModel => lp.nHes), List.foldl_map]
+    dsimp only
+    rw [hSegSum, vk_foldl_add_shift (fun _ => 4), vk_foldl_add_const 4 (List.range m),
+        List.length_range]
+    omega
 
 /-! ## 4. Exact 2D Eberly Bridging & Ear-Clipping Area Conservation -/
 
@@ -1351,16 +1463,21 @@ public theorem vkPoly_materialize_hspaces_sound_set3 {planes : List Plane3D}
 
 /-! ## 7. End-to-End Compositional Stage V1 Soundness -/
 
-/-- **Theorem 6 (`vkPoly_v1_pipeline_compositional_sound_set3`)**: arch-independent end-to-end
-Stage V1 compositional soundness theorem uniting `ProfileProd`, `XformProd`, `MinkowskiProd` +
-`materialize_hspaces`, `shell_to_bsp` + `PolyBoolTotal`, `StepExport v2`, and `StepVerify`:
-* `ProfileProd` extrude -> `VKernelPoly` produces a closed 2-manifold `VkPolyShellWf` shell;
-* `VKernelPoly.bridge_and_earclip_face` emits strictly positive triangles conserving exact area;
-* `MinkowskiProd` erosion/chamfer + `VKernelPoly.materialize_hspaces` yields a watertight
-  `VkPolyShellWf` shell whose every vertex lies in exact `CReal³` `VkPolyInHspacePoly` on its
-  3 non-singular Cramer planes;
-* `VKernelPoly.shell_to_bsp` + `PolyBoolTotal` (`bspApplyOp`) preserves exact Requicha `SetEq3`
-  for `UNION` / `INTER` / `DIFF`! -/
+/-- **Theorem 6 (`vkPoly_v1_pipeline_compositional_sound_set3`)**: arch-independent Stage V1a
+compositional soundness theorem uniting the four formally linked polyhedral glue stages
+(`ProfileProd` extrude conversion, `bridge_and_earclip_face`, `materialize_hspaces`, and
+`shell_to_bsp` + `PolyBoolTotal` `bspApplyOp`):
+* `ProfileProd` extrude -> `vkPolyOfProfExtrude` produces a closed 2-manifold `VkPolyShellWf`
+  shell;
+* `VKernelPoly.bridge_and_earclip_face` (`VkPolyEarClipOk`) emits strictly positive triangles
+  conserving exact signed area (`vkPolyTrisArea2 = vkPolyLoopsTotalArea2`);
+* `VKernelPoly.materialize_hspaces` (`VkPolyMatHspacesOk`) yields a watertight `VkPolyShellWf`
+  shell whose every vertex lies in exact `CReal³` `VkPolyInHspacePoly hPlanes`;
+* `VKernelPoly.shell_to_bsp` (`VkPolyShellBspOk`) + `PolyBoolTotal` (`bspApplyOp`) certifies
+  `6 * Vol > 0` and `evalInf = 0` on both operands and preserves exact Requicha `SetEq3` for
+  `UNION` / `INTER` / `DIFF`.
+(`XformProd`, `MinkowskiProd`, `StepExport v2`, and `StepVerify` carry their own standalone
+soundness theorems in their respective `*Math.lean` / `*Wp.lean` modules.) -/
 public theorem vkPoly_v1_pipeline_compositional_sound_set3
     {pLoops : List VkPolyProfLoopModel} {mSegs : Nat}
     {pVerts : List VkPolyVertModel} {pSurfs : List VkPolyProfSurfModel}
@@ -1404,6 +1521,7 @@ public theorem vkPoly_v1_pipeline_compositional_sound_set3
 #assert_std3 vkPoly_i128_add_carry_exact
 #assert_std3 vkPoly_i128_neg_exact
 #assert_std3 vkPoly_check_shell_wf_sound
+#assert_std3 vkPolyProfHeWalk
 #assert_std3 VkPolyProfExtrudeValid
 #assert_std3 vkPoly_from_profile_prod_watertight
 #assert_std3 vkPoly_orient2d_bounds
