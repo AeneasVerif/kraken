@@ -149,6 +149,11 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspBuildWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspFinWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspWp
@@ -236,6 +241,7 @@ public import LeanQbe.T.Examples.BRep.Ref.Tier0
 public import LeanQbe.T.Examples.BRep.Ref.TopoName
 public import LeanQbe.T.Examples.BRep.Ref.UvArrange
 public import LeanQbe.T.Examples.BRep.Ref.VKernelAlg
+public import LeanQbe.T.Examples.BRep.Ref.VKernelHlr
 public import LeanQbe.T.Examples.BRep.Ref.VKernelPoly
 public import LeanQbe.T.Examples.BRep.Spec.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Spec.BezierCert
@@ -263,6 +269,7 @@ public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
 public import LeanQbe.T.Examples.BRep.Spec.VKernelAlg
+public import LeanQbe.T.Examples.BRep.Spec.VKernelHlr
 public import LeanQbe.T.Examples.BRep.Spec.VKernelPoly
 public import LeanQbe.T.Examples.BRep.Spec.XformProd
 public import LeanQbe.T.Examples.BRep.Src.AnalyticTotal
@@ -300,6 +307,7 @@ public import LeanQbe.T.Examples.BRep.Src.TopoName
 public import LeanQbe.T.Examples.BRep.Src.UvArrange
 public import LeanQbe.T.Examples.BRep.Src.VKernelAlg
 public import LeanQbe.T.Examples.BRep.Src.VKernelAlgHeader
+public import LeanQbe.T.Examples.BRep.Src.VKernelHlr
 public import LeanQbe.T.Examples.BRep.Src.VKernelPoly
 public import LeanQbe.T.Examples.BRep.Src.XformProd
 
