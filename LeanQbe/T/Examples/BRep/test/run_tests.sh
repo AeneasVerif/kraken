@@ -206,6 +206,9 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   -o "$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
 "$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
 
+echo "=== 2o. Running Stage V1b Strict Verified-Only Dune 3D Host Suite + Binary Audit (0 OCCT, 0 unverified C11 B-Rep) ==="
+make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" strict_test
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all

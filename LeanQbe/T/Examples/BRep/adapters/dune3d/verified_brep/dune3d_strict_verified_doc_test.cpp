@@ -1,0 +1,615 @@
+/*
+ * Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+ * Released under Apache-2.0 license as described in the file LICENSE
+ * (see adapters/dune3d/LICENSE for per-file license boundaries).
+ *
+ * Stage V1b Real Dune 3D Document E2E Verification Suite (`dune3d_strict_verified_doc_test.cpp`):
+ * Compiled under `-DBREP_STRICT_VERIFIED_ONLY` with ZERO OpenCASCADE and ZERO
+ * unverified C11 B-Rep producer code linked!
+ */
+#include "document/constraint/all_constraints.hpp"
+#include "document/document.hpp"
+#include "document/entity/entity_arc2d.hpp"
+#include "document/entity/entity_circle2d.hpp"
+#include "document/entity/entity_line2d.hpp"
+#include "document/entity/entity_line3d.hpp"
+#include "document/entity/entity_workplane.hpp"
+#include "document/group/group_chamfer.hpp"
+#include "document/group/group_extrude.hpp"
+#include "document/group/group_fillet.hpp"
+#include "document/group/group_lathe.hpp"
+#include "document/group/group_linear_array.hpp"
+#include "document/group/group_loft.hpp"
+#include "document/group/group_mirror_hv.hpp"
+#include "document/group/group_pipe.hpp"
+#include "document/group/group_polar_array.hpp"
+#include "document/group/group_reference.hpp"
+#include "document/group/group_revolve.hpp"
+#include "document/group/group_sketch.hpp"
+#include "document/group/group_solid_model_operation.hpp"
+#include "document/solid_model/solid_model.hpp"
+#include "document/solid_model/verified_brep/solid_model_vkernel_strict.hpp"
+#include "import_step/import.hpp"
+#include "logger/logger.hpp"
+#include "nlohmann/json.hpp"
+#include "preferences/preferences.hpp"
+#include "solvespace/src/verified_slvs2/slvs2_solve_cert.hpp"
+#include "system/system.hpp"
+#include "util/step_exporter.hpp"
+#include "util/util.hpp"
+#include <glibmm.h>
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <clocale>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <locale>
+#include <string>
+#include <vector>
+
+using namespace dune3d;
+namespace fs = std::filesystem;
+
+namespace {
+int g_pass = 0, g_fail = 0;
+
+struct StepCase {
+    std::string name;
+    std::string filename;
+    double expected_volume = 0.0;
+    double rel_tol = 1e-5;
+    int expected_solids = 1;
+};
+std::vector<StepCase> g_manifest;
+
+void check(bool cond, const std::string &msg)
+{
+    if (cond) {
+        g_pass++;
+        std::cout << "  [PASS] " << msg << "\n";
+    } else {
+        g_fail++;
+        std::cerr << "  [FAIL] " << msg << "\n";
+    }
+}
+
+void dump_group_msgs(const Group &g)
+{
+    for (const auto &m : g.get_messages())
+        std::cerr << "    [MSG " << g.m_name << "] " << m.message << "\n";
+}
+
+void update_doc(Document &doc)
+{
+    doc.set_group_generate_pending(doc.get_reference_group().m_uuid);
+    doc.update_pending();
+}
+
+void record_step(const std::string &name, const fs::path &p, double vol, double tol = 1e-5, int solids = 1)
+{
+    check(fs::exists(p) && fs::file_size(p) > 300, name + " STEP emitted (" + p.filename().string() + ")");
+    g_manifest.push_back({name, p.filename().string(), vol, tol, solids});
+}
+
+void add_poly(Document &doc, const UUID &grp, const UUID &wp, const std::vector<glm::dvec2> &pts)
+{
+    for (size_t i = 0; i < pts.size(); i++) {
+        auto &l = doc.add_entity<EntityLine2D>(UUID::random());
+        l.m_group = grp; l.m_wrkpl = wp; l.m_p1 = pts[i]; l.m_p2 = pts[(i + 1) % pts.size()];
+    }
+}
+
+void add_rect(Document &doc, const UUID &grp, const UUID &wp, double x0, double y0, double x1, double y1)
+{
+    add_poly(doc, grp, wp, {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}});
+}
+
+unsigned int find_edge(const SolidModel &m, glm::dvec3 a, glm::dvec3 b, double tol = 1e-3)
+{
+    for (const auto &[eid, poly] : m.m_edges) {
+        if (poly.size() < 2) continue;
+        if ((glm::length(poly.front() - a) < tol && glm::length(poly.back() - b) < tol)
+            || (glm::length(poly.front() - b) < tol && glm::length(poly.back() - a) < tol))
+            return eid;
+    }
+    return UINT32_MAX;
+}
+
+void write_manifest(const fs::path &out_dir)
+{
+    fs::path mp = out_dir / "manifest.json";
+    std::ofstream out(mp, std::ios::trunc);
+    out.imbue(std::locale::classic());
+    out << "{\n  \"cases\": [\n" << std::setprecision(10);
+    for (size_t i = 0; i < g_manifest.size(); i++) {
+        const auto &e = g_manifest[i];
+        out << "    {\"name\": \"" << e.name << "\", \"path\": \"" << e.filename
+            << "\", \"expected_volume\": " << e.expected_volume
+            << ", \"rel_tol\": " << e.rel_tol << ", \"expected_solids\": " << e.expected_solids
+            << ", \"max_tol\": 1e-7}" << ((i + 1 < g_manifest.size()) ? "," : "") << "\n";
+    }
+    out << "  ]\n}\n";
+}
+} // namespace
+
+const Preferences &Preferences::get()
+{
+    static Preferences prefs;
+    return prefs;
+}
+
+int main(int argc, char **argv)
+{
+    Glib::init();
+    fs::path out_dir = "/tmp/brep_v1b/doc_test_out";
+    fs::path oss_dir;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        if (a == "--oss-dir" && i + 1 < argc) oss_dir = argv[++i];
+        else if (a[0] != '-') out_dir = a;
+    }
+    fs::create_directories(out_dir);
+    Logger::get().set_log_handler([](const Logger::Item &) {});
+    SolidModelStrictVerified::reset_total_verified_x64_calls();
+
+    /* === S1: SLVS2 Krawczyk Sketch Certification + GroupSketch DCEL2D/Earclip Preview === */
+    std::cout << "\n=== S1: Live SLVS2 Krawczyk Sketch Certification & DCEL2D/Earclip Preview ===\n";
+    {
+        slvs2_solve_cert_reset_stats();
+        slvs2_solve_cert_set_strict_mode(1);
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
+        auto &sk = dynamic_cast<GroupSketch &>(doc.get_group(sk_uu));
+        sk.m_active_wrkpl = xy;
+
+        auto &l1 = doc.add_entity<EntityLine2D>(UUID::random());
+        l1.m_group = sk_uu; l1.m_wrkpl = xy; l1.m_p1 = {0, 0}; l1.m_p2 = {12, 0.5};
+        auto &l2 = doc.add_entity<EntityLine2D>(UUID::random());
+        l2.m_group = sk_uu; l2.m_wrkpl = xy; l2.m_p1 = {12, 0.5}; l2.m_p2 = {11.5, 9};
+        auto &l3 = doc.add_entity<EntityLine2D>(UUID::random());
+        l3.m_group = sk_uu; l3.m_wrkpl = xy; l3.m_p1 = {11.5, 9}; l3.m_p2 = {0.2, 0.1};
+        auto add_coinc = [&](EntityAndPoint a, EntityAndPoint b) {
+            auto &c = doc.add_constraint<ConstraintPointsCoincident>(UUID::random());
+            c.m_group = sk_uu; c.m_wrkpl = xy; c.m_entity1 = a; c.m_entity2 = b;
+        };
+        add_coinc({l1.m_uuid, 1}, {xy, 1}); add_coinc({l1.m_uuid, 2}, {l2.m_uuid, 1});
+        add_coinc({l2.m_uuid, 2}, {l3.m_uuid, 1}); add_coinc({l3.m_uuid, 2}, {l1.m_uuid, 1});
+        auto &ch = doc.add_constraint<ConstraintHorizontal>(UUID::random());
+        ch.m_group = sk_uu; ch.m_wrkpl = xy; ch.m_entity1 = {l1.m_uuid, 1}; ch.m_entity2 = {l1.m_uuid, 2};
+        auto &cv = doc.add_constraint<ConstraintVertical>(UUID::random());
+        cv.m_group = sk_uu; cv.m_wrkpl = xy; cv.m_entity1 = {l2.m_uuid, 1}; cv.m_entity2 = {l2.m_uuid, 2};
+        auto &d1 = doc.add_constraint<ConstraintPointDistance>(UUID::random());
+        d1.m_group = sk_uu; d1.m_wrkpl = xy; d1.m_entity1 = {l1.m_uuid, 1}; d1.m_entity2 = {l1.m_uuid, 2}; d1.m_distance = 12.0;
+        auto &d2 = doc.add_constraint<ConstraintPointDistance>(UUID::random());
+        d2.m_group = sk_uu; d2.m_wrkpl = xy; d2.m_entity1 = {l2.m_uuid, 1}; d2.m_entity2 = {l2.m_uuid, 2}; d2.m_distance = 9.0;
+
+        System::SolveResultWithDof sr{};
+        {
+            System sys(doc, sk_uu);
+            sr = sys.solve();
+            sys.update_document();
+        }
+        Slvs2SolveCertResult last{}; slvs2_solve_cert_get_last_result(&last);
+        check(sr.result == SolveResult::OKAY && sr.dof == 0 && last.status == SLVS1_OK_KRAWCZYK
+                  && std::abs(glm::length(l3.m_p1 - l3.m_p2) - 15.0) < 1e-6,
+              "S1a. SLVS2 Krawczyk certified 9-12-15 triangle (STRICT=1, OK_KRAWCZYK)");
+
+        face::Faces prev_faces; uint64_t n_lp = 0; std::string perr;
+        check(SolidModelStrictVerified::preview_sketch_faces(doc, sk, prev_faces, n_lp, perr)
+                  && n_lp == 1ULL && !prev_faces.empty() && prev_faces[0].triangle_indices.size() == 1,
+              "S1b. GroupSketch verified DCEL2D + earclip preview (1 triangle)");
+
+        auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk_uu);
+        ex.m_name = "TriExtrude"; ex.m_wrkpl = xy; ex.m_source_group = sk_uu; ex.m_dvec = {0, 0, 10};
+        update_doc(doc);
+        const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(ex.get_solid_model());
+        if (!sv) dump_group_msgs(ex);
+        check(sv && sv->has_valid_solid() && std::abs(sv->m_stats.volume - 540.0) < 1e-5,
+              "S1c. SLVS2-solved triangle extruded strictly -> vol=540");
+        if (sv && sv->has_valid_solid()) {
+            fs::path sp = out_dir / "v1b_s1_slvs2_tri.step";
+            sv->export_step(sp);
+            record_step("v1b_s1_slvs2_tri", sp, 540.0);
+        }
+        slvs2_solve_cert_set_strict_mode(-1);
+    }
+
+    /* === S2: Multi-Loop Holed Plate + Sequential Blind Pocket DIFF + .d3ddoc Round-Trip === */
+    std::cout << "\n=== S2: GroupExtrude Holed Plate + Pocket DIFF + OFFSET_SYMMETRIC + .d3ddoc Reload ===\n";
+    {
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        add_rect(doc, sk1, xy, 0, 0, 20, 20);
+        add_rect(doc, sk1, xy, 6, 6, 14, 14); /* square through-hole: area = 400 - 64 = 336 */
+
+        auto &ex1 = doc.insert_group<GroupExtrude>(UUID::random(), sk1);
+        ex1.m_name = "HoledPlate"; ex1.m_wrkpl = xy; ex1.m_source_group = sk1; ex1.m_dvec = {0, 0, 10};
+
+        /* Subtract a blind pocket [1,5]x[1,5]x[5,10] (vol=80 -> remaining 3280) */
+        auto &sk2 = doc.insert_group<GroupSketch>(UUID::random(), ex1.m_uuid);
+        auto &wp_top = doc.add_entity<EntityWorkplane>(UUID::random());
+        wp_top.m_group = sk2.m_uuid; wp_top.m_origin = {0, 0, 10};
+        wp_top.m_normal = glm::quat_identity<double, glm::defaultp>();
+        sk2.m_active_wrkpl = wp_top.m_uuid;
+        add_rect(doc, sk2.m_uuid, wp_top.m_uuid, 1, 1, 5, 5);
+
+        auto &ex2 = doc.insert_group<GroupExtrude>(UUID::random(), sk2.m_uuid);
+        ex2.m_name = "BlindPocket"; ex2.m_wrkpl = wp_top.m_uuid; ex2.m_source_group = sk2.m_uuid;
+        ex2.m_dvec = {0, 0, -5}; ex2.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        /* OFFSET_SYMMETRIC on a separate body */
+        auto &sk3 = doc.insert_group<GroupSketch>(UUID::random(), ex2.m_uuid);
+        sk3.m_body.emplace(); sk3.m_body->m_name = "SymBody";
+        add_rect(doc, sk3.m_uuid, xy, 0, 0, 6, 4);
+        auto &ex3 = doc.insert_group<GroupExtrude>(UUID::random(), sk3.m_uuid);
+        ex3.m_name = "SymExtrude"; ex3.m_wrkpl = xy; ex3.m_source_group = sk3.m_uuid;
+        ex3.m_dvec = {0, 0, 5}; ex3.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+
+        update_doc(doc);
+        const auto *sv1 = dynamic_cast<const SolidModelStrictVerified *>(ex1.get_solid_model());
+        if (!sv1) dump_group_msgs(ex1);
+        check(sv1 && sv1->has_valid_solid() && std::abs(sv1->m_stats.volume - 3360.0) < 1e-6 && sv1->m_stats.n_tris > 0,
+              "S2a. Multi-loop holed plate extrude exact vol=3360");
+
+        const auto *sv2 = dynamic_cast<const SolidModelStrictVerified *>(ex2.get_solid_model());
+        if (!sv2) dump_group_msgs(ex2);
+        check(sv2 && sv2->has_valid_solid() && std::abs(sv2->m_stats.volume - 3280.0) < 1e-6,
+              "S2b. Holed plate - blind pocket on z=10 workplane exact vol=3280");
+        if (sv2 && sv2->has_valid_solid()) {
+            fs::path sp2 = out_dir / "v1b_s2_holed_pocket.step";
+            sv2->export_step(sp2);
+            record_step("v1b_s2_holed_pocket", sp2, 3280.0);
+
+            fs::path sp2_242 = out_dir / "v1b_s2_holed_pocket_ap242.step";
+            sv2->export_step_ap242(sp2_242);
+            record_step("v1b_s2_holed_pocket_ap242", sp2_242, 3280.0);
+        }
+
+        const auto *sv3 = dynamic_cast<const SolidModelStrictVerified *>(ex3.get_solid_model());
+        if (!sv3) dump_group_msgs(ex3);
+        check(sv3 && sv3->has_valid_solid() && std::abs(sv3->m_stats.volume - 240.0) < 1e-6,
+              "S2c. OFFSET_SYMMETRIC extrude exact vol=240");
+
+        /* Real .d3ddoc save & reload round-trip */
+        fs::path doc_p = out_dir / "v1b_s2.d3ddoc";
+        save_json_to_file(doc_p, doc.serialize());
+        Document reloaded = Document::new_from_file(doc_p);
+        const SolidModelStrictVerified *rsv2 = nullptr;
+        for (const Group *g : reloaded.get_groups_sorted())
+            if (g->m_name == "BlindPocket")
+                rsv2 = dynamic_cast<const SolidModelStrictVerified *>(dynamic_cast<const IGroupSolidModel *>(g)->get_solid_model());
+        check(rsv2 && rsv2->has_valid_solid() && std::abs(rsv2->m_stats.volume - 3280.0) < 1e-6,
+              "S2d. Saved & reloaded .d3ddoc builds strictly verified exact vol=3280");
+    }
+
+    /* === S3: GroupLathe (360-deg washer) + GroupRevolve (90-deg partial) === */
+    std::cout << "\n=== S3: GroupLathe (360) & GroupRevolve (Partial) ===\n";
+    {
+        Document doc;
+        UUID xz = doc.get_reference_group().get_workplane_zx_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        /* In ZX workplane: u=+Z, v=+X -> rectangle r in [10,20], z in [0,5] */
+        add_rect(doc, sk1, xz, 0, 10, 5, 20);
+        auto &ax = doc.add_entity<EntityLine3D>(UUID::random());
+        ax.m_group = sk1; ax.m_p1 = {0, 0, 0}; ax.m_p2 = {0, 0, 10};
+
+        auto &la = doc.insert_group<GroupLathe>(UUID::random(), sk1);
+        la.m_name = "Lathe360"; la.m_wrkpl = xz; la.m_source_group = sk1; la.m_origin = {ax.m_uuid, 1}; la.m_normal = ax.m_uuid;
+
+        auto &sk2 = doc.insert_group<GroupSketch>(UUID::random(), la.m_uuid);
+        sk2.m_body.emplace(); sk2.m_body->m_name = "RevBody";
+        add_rect(doc, sk2.m_uuid, xz, 0, 10, 5, 20);
+        auto &rev = doc.insert_group<GroupRevolve>(UUID::random(), sk2.m_uuid);
+        rev.m_name = "Rev90"; rev.m_wrkpl = xz; rev.m_source_group = sk2.m_uuid; rev.m_origin = {ax.m_uuid, 1}; rev.m_normal = ax.m_uuid;
+        rev.m_angle = 90.0;
+
+        update_doc(doc);
+        const auto *svl = dynamic_cast<const SolidModelStrictVerified *>(la.get_solid_model());
+        if (!svl) dump_group_msgs(la);
+        check(svl && svl->has_valid_solid() && std::abs(svl->m_stats.volume - 3000.0) < 1e-4,
+              "S3a. GroupLathe 360-deg polygonal washer exact vol=3000");
+        if (svl && svl->has_valid_solid()) {
+            fs::path spl = out_dir / "v1b_s3a_lathe360.step";
+            svl->export_step(spl);
+            record_step("v1b_s3a_lathe360", spl, 3000.0);
+        }
+
+        const auto *svr = dynamic_cast<const SolidModelStrictVerified *>(rev.get_solid_model());
+        if (!svr) dump_group_msgs(rev);
+        check(svr && svr->has_valid_solid() && std::abs(svr->m_stats.volume - 750.0) < 1e-4,
+              "S3b. GroupRevolve 90-deg partial exact vol=750");
+        if (svr && svr->has_valid_solid()) {
+            fs::path spr = out_dir / "v1b_s3b_revolve90.step";
+            svr->export_step(spr);
+            record_step("v1b_s3b_revolve90", spr, 750.0);
+        }
+    }
+
+    /* === S4: GroupMirrorHV (det = -1) + GroupLinearArray + GroupPolarArray === */
+    std::cout << "\n=== S4: GroupMirrorHV (det=-1) + GroupLinearArray + GroupPolarArray ===\n";
+    {
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        add_rect(doc, sk1, xy, 4, 2, 10, 7); /* 6x5x8 = 240 */
+        auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk1);
+        ex.m_wrkpl = xy; ex.m_source_group = sk1; ex.m_dvec = {0, 0, 8};
+
+        auto &mir = doc.insert_group<GroupMirrorHorizontal>(UUID::random(), ex.m_uuid);
+        mir.m_name = "MirrorH"; mir.m_active_wrkpl = xy; mir.m_source_group = ex.m_uuid;
+        mir.m_sources = GroupReplicate::Sources::SINGLE; mir.m_include_source = false;
+
+        /* Linear array (3 copies on fresh body) */
+        auto &sk_la = doc.insert_group<GroupSketch>(UUID::random(), mir.m_uuid);
+        sk_la.m_body.emplace(); sk_la.m_body->m_name = "LinArrBody";
+        add_rect(doc, sk_la.m_uuid, xy, 0, 0, 4, 4);
+        auto &ex_la = doc.insert_group<GroupExtrude>(UUID::random(), sk_la.m_uuid);
+        ex_la.m_wrkpl = xy; ex_la.m_source_group = sk_la.m_uuid; ex_la.m_dvec = {0, 0, 5}; /* vol=80 */
+        auto &la = doc.insert_group<GroupLinearArray>(UUID::random(), ex_la.m_uuid);
+        la.m_name = "LinArr"; la.m_source_group = ex_la.m_uuid; la.m_sources = GroupReplicate::Sources::SINGLE;
+        la.m_count = 3; la.m_offset = GroupArray::Offset::ONE; la.m_dvec = {10, 0, 0};
+
+        /* Polar array (3x90 deg + source = 4x around origin on fresh body) */
+        auto &sk_pa = doc.insert_group<GroupSketch>(UUID::random(), la.m_uuid);
+        sk_pa.m_body.emplace(); sk_pa.m_body->m_name = "PolArrBody";
+        add_rect(doc, sk_pa.m_uuid, xy, 10, -2, 14, 2); /* 4x4x5 = 80 */
+        auto &ex_pa = doc.insert_group<GroupExtrude>(UUID::random(), sk_pa.m_uuid);
+        ex_pa.m_wrkpl = xy; ex_pa.m_source_group = sk_pa.m_uuid; ex_pa.m_dvec = {0, 0, 5};
+        auto &pa = doc.insert_group<GroupPolarArray>(UUID::random(), ex_pa.m_uuid);
+        pa.m_name = "PolArr"; pa.m_active_wrkpl = xy; pa.m_source_group = ex_pa.m_uuid;
+        pa.m_sources = GroupReplicate::Sources::SINGLE; pa.m_center = {0, 0};
+        pa.m_offset = GroupArray::Offset::ONE; pa.m_count = 3; pa.m_delta_angle = 90.0;
+
+        update_doc(doc);
+        const auto *svm = dynamic_cast<const SolidModelStrictVerified *>(mir.get_solid_model());
+        if (!svm) dump_group_msgs(mir);
+        check(svm && svm->has_valid_solid() && svm->m_stats.n_shells == 2 && std::abs(svm->m_stats.volume - 480.0) < 1e-6,
+              "S4a. GroupMirrorHorizontal (det=-1) + original exact vol=480 (2 shells)");
+        if (svm && svm->has_valid_solid()) {
+            fs::path spm = out_dir / "v1b_s4a_mirror.step";
+            svm->export_step(spm);
+            record_step("v1b_s4a_mirror", spm, 480.0, 1e-5, 2);
+        }
+
+        const auto *svla = dynamic_cast<const SolidModelStrictVerified *>(la.get_solid_model());
+        if (!svla) dump_group_msgs(la);
+        check(svla && svla->has_valid_solid() && std::abs(svla->m_stats.volume - 320.0) < 1e-6,
+              "S4b. GroupLinearArray (Offset::ONE, count=3 + source = 4x) exact vol=320");
+        if (svla && svla->has_valid_solid()) {
+            fs::path spla = out_dir / "v1b_s4b_linarray.step";
+            svla->export_step(spla);
+            record_step("v1b_s4b_linarray", spla, 320.0, 1e-5, 4);
+        }
+
+        const auto *svpa = dynamic_cast<const SolidModelStrictVerified *>(pa.get_solid_model());
+        if (!svpa) dump_group_msgs(pa);
+        check(svpa && svpa->has_valid_solid() && std::abs(svpa->m_stats.volume - 320.0) < 1e-6,
+              "S4c. GroupPolarArray (3x90 deg + source = 4x) exact vol=320");
+        if (svpa && svpa->has_valid_solid()) {
+            fs::path sppa = out_dir / "v1b_s4c_polarray.step";
+            svpa->export_step(sppa);
+            record_step("v1b_s4c_polarray", sppa, 320.0, 1e-5, 4);
+        }
+    }
+
+    /* === S5: GroupChamfer (4 top edges, setback=3 -> vol=7676) === */
+    std::cout << "\n=== S5: GroupChamfer (MinkowskiProd -> materialize_hspaces) ===\n";
+    {
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        add_rect(doc, sk1, xy, 0, 0, 20, 20);
+        auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk1);
+        ex.m_wrkpl = xy; ex.m_source_group = sk1; ex.m_dvec = {0, 0, 20};
+        update_doc(doc);
+        const SolidModel *base = ex.get_solid_model();
+        check(base != nullptr, "S5a. Cube [0,20]^3 built");
+
+        if (base) {
+            auto &ch = doc.insert_group<GroupChamfer>(UUID::random(), ex.m_uuid);
+            ch.m_name = "Chamfer4"; ch.m_radius = 3.0;
+            unsigned int e0 = find_edge(*base, {0, 0, 20}, {20, 0, 20});
+            unsigned int e1 = find_edge(*base, {20, 0, 20}, {20, 20, 20});
+            unsigned int e2 = find_edge(*base, {20, 20, 20}, {0, 20, 20});
+            unsigned int e3 = find_edge(*base, {0, 20, 20}, {0, 0, 20});
+            check(e0 != UINT32_MAX && e1 != UINT32_MAX && e2 != UINT32_MAX && e3 != UINT32_MAX,
+                  "S5b. Located all 4 top edges of [0,20]^3");
+            ch.m_edges = {e0, e1, e2, e3};
+            update_doc(doc);
+            const auto *svch = dynamic_cast<const SolidModelStrictVerified *>(ch.get_solid_model());
+            if (!svch) dump_group_msgs(ch);
+            check(svch && svch->has_valid_solid() && std::abs(svch->m_stats.volume - 7676.0) < 1e-6,
+                  "S5c. GroupChamfer 4 top edges (r=3) exact vol=7676");
+            if (svch && svch->has_valid_solid()) {
+                fs::path spc = out_dir / "v1b_s5_chamfer4.step";
+                svch->export_step(spc);
+                record_step("v1b_s5_chamfer4", spc, 7676.0);
+            }
+
+            /* P1-3 regression: fractional chamfer r=1.5 on integer cube [0,20]^3 (1 edge: vol = 8000 - 0.5*1.5^2*20 = 7977.5) */
+            auto &sk_f = doc.insert_group<GroupSketch>(UUID::random(), ch.m_uuid);
+            sk_f.m_body.emplace(); sk_f.m_body->m_name = "FracChamferBody";
+            add_rect(doc, sk_f.m_uuid, xy, 0, 0, 20, 20);
+            auto &ex_f = doc.insert_group<GroupExtrude>(UUID::random(), sk_f.m_uuid);
+            ex_f.m_wrkpl = xy; ex_f.m_source_group = sk_f.m_uuid; ex_f.m_dvec = {0, 0, 20};
+            update_doc(doc);
+            if (const SolidModel *bf = ex_f.get_solid_model()) {
+                unsigned int ef0 = find_edge(*bf, {0, 0, 20}, {20, 0, 20});
+                auto &ch_f = doc.insert_group<GroupChamfer>(UUID::random(), ex_f.m_uuid);
+                ch_f.m_radius = 1.5; ch_f.m_edges = {ef0};
+                update_doc(doc);
+                const auto *svf = dynamic_cast<const SolidModelStrictVerified *>(ch_f.get_solid_model());
+                check(svf && svf->has_valid_solid() && std::abs(svf->m_stats.volume - 7977.5) < 1e-6,
+                      "S5d. [P1-3] Fractional chamfer r=1.5 on integer cube exact vol=7977.5");
+                if (svf && svf->has_valid_solid()) {
+                    fs::path spf = out_dir / "v1b_s5d_frac_chamfer.step";
+                    svf->export_step(spf);
+                    record_step("v1b_s5d_frac_chamfer", spf, 7977.5);
+                }
+                /* P1-3 negative check: chamfering a beveled 45-deg edge (normal (0,-1,1), ||n||=sqrt(2)) MUST fail closed! */
+                if (svf) {
+                    unsigned int e_bev = find_edge(*svf, {0, 1.5, 20}, {20, 1.5, 20});
+                    if (e_bev != UINT32_MAX) {
+                        auto &ch_bad = doc.insert_group<GroupChamfer>(UUID::random(), ch_f.m_uuid);
+                        ch_bad.m_radius = 0.5; ch_bad.m_edges = {e_bev};
+                        update_doc(doc);
+                        check(ch_bad.get_solid_model() == nullptr && !ch_bad.m_local_operation_messages.empty(),
+                              "S5e. [P1-3] Non-unit/irrational face normal chamfer fails closed cleanly");
+                    }
+                }
+            }
+        }
+    }
+
+    /* === S6: GroupSolidModelOperation (UNION / INTER / DIFF + Multi-Body STEPExporter + STL + Locale) === */
+    std::cout << "\n=== S6: GroupSolidModelOperation (UNION/INTER/DIFF) & STEPExporter ===\n";
+    {
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        add_rect(doc, sk1, xy, 0, 0, 10, 10);
+        auto &exA = doc.insert_group<GroupExtrude>(UUID::random(), sk1);
+        exA.m_wrkpl = xy; exA.m_source_group = sk1; exA.m_dvec = {0, 0, 10};
+
+        auto &sk2 = doc.insert_group<GroupSketch>(UUID::random(), exA.m_uuid);
+        sk2.m_body.emplace(); sk2.m_body->m_name = "ToolBody";
+        add_rect(doc, sk2.m_uuid, xy, 5, 5, 15, 15);
+        auto &exB = doc.insert_group<GroupExtrude>(UUID::random(), sk2.m_uuid);
+        exB.m_wrkpl = xy; exB.m_source_group = sk2.m_uuid; exB.m_dvec = {0, 0, 10};
+
+        auto &bop_u = doc.insert_group<GroupSolidModelOperation>(UUID::random(), exB.m_uuid);
+        bop_u.m_body.emplace(); bop_u.m_body->m_name = "union";
+        bop_u.m_source_group_argument = exA.m_uuid; bop_u.m_source_group_tool = exB.m_uuid;
+        bop_u.m_operation = IGroupSolidModel::Operation::UNION;
+
+        auto &bop_i = doc.insert_group<GroupSolidModelOperation>(UUID::random(), bop_u.m_uuid);
+        bop_i.m_body.emplace(); bop_i.m_body->m_name = "inter";
+        bop_i.m_source_group_argument = exA.m_uuid; bop_i.m_source_group_tool = exB.m_uuid;
+        bop_i.m_operation = IGroupSolidModel::Operation::INTERSECTION;
+
+        auto &bop_d = doc.insert_group<GroupSolidModelOperation>(UUID::random(), bop_i.m_uuid);
+        bop_d.m_body.emplace(); bop_d.m_body->m_name = "diff";
+        bop_d.m_source_group_argument = exA.m_uuid; bop_d.m_source_group_tool = exB.m_uuid;
+        bop_d.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        update_doc(doc);
+
+        auto check_bop = [&](GroupSolidModelOperation &bop, const std::string &nm, double exp_v) {
+            const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(bop.get_solid_model());
+            if (!sv) dump_group_msgs(bop);
+            check(sv && sv->has_valid_solid() && std::abs(sv->m_stats.volume - exp_v) < 1e-6,
+                  "S6. GroupSolidModelOperation " + nm + " exact vol=" + std::to_string(exp_v));
+            if (sv && sv->has_valid_solid()) {
+                fs::path sp = out_dir / ("v1b_s6_" + nm + ".step");
+                sv->export_step(sp);
+                record_step("v1b_s6_" + nm, sp, exp_v);
+            }
+            return sv;
+        };
+        const auto *sv_u = check_bop(bop_u, "union", 1750.0);
+        check_bop(bop_i, "inter", 250.0);
+        check_bop(bop_d, "diff", 750.0);
+
+        /* Multi-body STEPExporter::write on 2 disjoint bodies + STL export + de_DE.utf8 locale immunity */
+        auto &sk_c = doc.insert_group<GroupSketch>(UUID::random(), bop_d.m_uuid);
+        sk_c.m_body.emplace(); sk_c.m_body->m_name = "DisjointBodyC";
+        add_rect(doc, sk_c.m_uuid, xy, 25, 0, 35, 10);
+        auto &exC = doc.insert_group<GroupExtrude>(UUID::random(), sk_c.m_uuid);
+        exC.m_wrkpl = xy; exC.m_source_group = sk_c.m_uuid; exC.m_dvec = {0, 0, 10};
+        update_doc(doc);
+
+        const char *old_loc = std::setlocale(LC_NUMERIC, nullptr);
+        std::string saved_loc = old_loc ? old_loc : "C";
+        (void)std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+        if (exA.get_solid_model() && exC.get_solid_model()) {
+            fs::path sp_assy = out_dir / "v1b_s6_multibody_assy.step";
+            STEPExporter exporter("StrictVerifiedAssy");
+            exA.get_solid_model()->add_to_step_exporter(exporter, "BodyA");
+            exC.get_solid_model()->add_to_step_exporter(exporter, "BodyC");
+            exporter.write(sp_assy);
+            record_step("v1b_s6_multibody_assy", sp_assy, 2000.0, 1e-5, 2);
+        }
+        if (sv_u) {
+            fs::path stl_p = out_dir / "v1b_s6_union.stl";
+            sv_u->export_stl(stl_p);
+            check(fs::exists(stl_p) && fs::file_size(stl_p) > 84, "S6d. STL export from verified earclip mesh succeeded");
+        }
+        (void)std::setlocale(LC_NUMERIC, saved_loc.c_str());
+    }
+
+    /* === S7: Honest Fail-Closed Checks for Unsupported Stage V1b Features === */
+    std::cout << "\n=== S7: Fail-Closed Checks (GroupFillet, GroupPipe, GroupLoft, Curved Extrude, HLR, STEPImport) ===\n";
+    {
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        add_rect(doc, sk1, xy, 0, 0, 10, 10);
+        auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk1);
+        ex.m_wrkpl = xy; ex.m_source_group = sk1; ex.m_dvec = {0, 0, 10};
+        auto &fil = doc.insert_group<GroupFillet>(UUID::random(), ex.m_uuid);
+        fil.m_radius = 1.0; fil.m_edges.insert(0);
+        auto &pip = doc.insert_group<GroupPipe>(UUID::random(), fil.m_uuid);
+        pip.m_wrkpl = xy; pip.m_source_group = sk1;
+        auto &lof = doc.insert_group<GroupLoft>(UUID::random(), pip.m_uuid);
+        lof.m_sources.push_back({xy, sk1}); lof.m_sources.push_back({xy, sk1});
+
+        auto &sk_c = doc.insert_group<GroupSketch>(UUID::random(), lof.m_uuid);
+        sk_c.m_body.emplace(); sk_c.m_body->m_name = "CurvedBody";
+        auto &ci = doc.add_entity<EntityCircle2D>(UUID::random());
+        ci.m_group = sk_c.m_uuid; ci.m_wrkpl = xy; ci.m_center = {0, 0}; ci.m_radius = 5.0;
+        auto &ex_c = doc.insert_group<GroupExtrude>(UUID::random(), sk_c.m_uuid);
+        ex_c.m_wrkpl = xy; ex_c.m_source_group = sk_c.m_uuid; ex_c.m_dvec = {0, 0, 10};
+        update_doc(doc);
+
+        check(fil.get_solid_model() == nullptr && !fil.m_local_operation_messages.empty(),
+              "S7a. GroupFillet fails closed with explicit Stage V1b diagnostic");
+        check(pip.get_solid_model() == nullptr && !pip.m_sweep_messages.empty(),
+              "S7b. GroupPipe fails closed with explicit Stage V1b diagnostic");
+        check(lof.get_solid_model() == nullptr && !lof.m_loft_messages.empty(),
+              "S7c. GroupLoft fails closed with explicit Stage V1b diagnostic");
+        check(ex_c.get_solid_model() == nullptr && !ex_c.m_sweep_messages.empty(),
+              "S7d. Curved EntityCircle2D extrude fails closed with explicit Stage V1b diagnostic");
+
+        bool hlr_threw = false;
+        try { SolidModel::export_projections(out_dir / "nope.svg", {ex.get_solid_model()}, {0, 0, 0}, glm::quat_identity<double, glm::defaultp>()); }
+        catch (const std::exception &) { hlr_threw = true; }
+        check(hlr_threw, "S7e. SolidModel::export_projections fails closed cleanly");
+        check(STEPImporter::import_shapes(out_dir / "nope.step") == nullptr,
+              "S7f. STEPImporter::import_shapes fails closed cleanly");
+    }
+
+    /* === S8: Optional Real-World OSS `.d3ddoc` Corpus Load + SLVS2 + Fail-Closed Sanity === */
+    if (!oss_dir.empty() && fs::is_directory(oss_dir)) {
+        std::cout << "\n=== S8: Real-World OSS .d3ddoc Corpus Check (" << oss_dir << ") ===\n";
+        int loaded = 0;
+        for (const auto &entry : fs::directory_iterator(oss_dir)) {
+            if (entry.path().extension() != ".d3ddoc") continue;
+            try {
+                Document d = Document::new_from_file(entry.path());
+                loaded++;
+                int n_built = 0;
+                for (const Group *g : d.get_groups_sorted()) {
+                    if (const auto *ig = dynamic_cast<const IGroupSolidModel *>(g))
+                        if (ig->get_solid_model() && ig->get_solid_model()->has_valid_solid()) n_built++;
+                }
+                std::cout << "    [OSS] " << entry.path().filename().string()
+                          << ": groups=" << d.get_groups_sorted().size() << " strict_solids_built=" << n_built << "\n";
+            } catch (const std::exception &e) {
+                std::cerr << "    [OSS ERR] " << entry.path().filename().string() << ": " << e.what() << "\n";
+                g_fail++;
+            }
+        }
+        check(loaded > 0, "S8. Loaded " + std::to_string(loaded) + " real OSS .d3ddoc files cleanly (0 crashes)");
+    }
+
+    write_manifest(out_dir);
+    std::cout << "\n=== STRICT VERIFIED-ONLY DUNE 3D SUMMARY: " << g_pass << " / " << (g_pass + g_fail)
+              << " PASS (total verified x64 calls = " << SolidModelStrictVerified::total_verified_x64_calls() << ") ===\n";
+    return (g_fail == 0) ? 0 : 1;
+}
