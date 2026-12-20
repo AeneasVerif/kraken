@@ -209,6 +209,18 @@ def matchMask (x : Bits) (mask : String) : Bool :=
   digits.length == x.w &&
     (digits.zipIdx.all fun (c, i) => c == 'x' || x.v.getLsbD i == (c == '1'))
 
+/-- A write of `x` to a register declared `n` bits wide: an error unless `x` has width `n`
+(which the type-checker excludes). -/
+def toReg (n : Nat) (x : Bits) : m (BitVec n) :=
+  if x.w = n then pure (x.v.setWidth n) else fail s!"a {x.w}-bit value written to a {n}-bit register"
+
+/-- `x`, which is `n` bits wide, as a `BitVec n`: a register's initial value. The generated code
+proves `h`, so a width mismatch fails the build instead of truncating. -/
+def toBV (n : Nat) (x : Bits) (h : x.w = n) : BitVec n := h ▸ x.v
+
+@[simp] theorem toBV_mk (n : Nat) (v : BitVec n) (h : (⟨n, v⟩ : Bits).w = n) :
+    toBV n ⟨n, v⟩ h = v := rfl
+
 end Bits
 
 /-! ## Arrays -/

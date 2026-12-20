@@ -1117,7 +1117,7 @@ def hwKindMain (kind : String) (seed n : Nat) : IO UInt32 := do
       let s1 := runSpec t.e σ true base
       let extra ← if kind == "missp" then do
           -- the spec with `SA0` clear: the access must complete there
-          let σ' := { σ with «_SCTLR_EL1» := Asl.Bits.lit 64 0 }
+          let σ' := { σ with «_SCTLR_EL1» := 0#64 }
           let c0 := runSpec t.e σ' false base
           let c1 := runSpec t.e σ' true base
           match c0, c1 with

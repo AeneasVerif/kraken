@@ -236,7 +236,12 @@ table in "The environment, clause by clause" at the top of this file lists them)
 Several clauses are stated with the spec's own functions, as what they compute depends on the
 configuration in ways (the translation regime of EL0, the extensions implemented) that a list of
 register bits would have to restate. Each is required of every state with the same configuration
-(`St.fixed`, below), so it is about the configuration, not the rest of the state. -/
+(`St.fixed`, below), so it is about the configuration, not the rest of the state.
+
+The widths of the system registers are fixed by the type `St`: each register Arm declares `n` bits
+wide (`SCR_EL3`, `HCRX_EL2`, `SCTLR_EL1`, `TCR_EL1`, ...) is a field of type `BitVec n`. The
+theorems therefore quantify only over states where each such register has its declared width, and
+the clauses constrain only the values of register bits (`KrakenASL/TRUST.md`, "Typed registers"). -/
 
 /-- What no instruction in scope changes: the processor's configuration, which the clauses of `Inv`
 read, so that a step keeps them. The control registers are those that the spec reads to decide

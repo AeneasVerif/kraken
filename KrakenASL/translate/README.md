@@ -48,6 +48,14 @@ The release is the one the Arm ARM DDI 0487 N.a (14 Dec 2026) documents.
    `KrakenASL/Asl/Runtime.lean` and `Env.lean` (trusted). Bitvectors carry their width at run time.
    An `impdef` function with a result becomes an oracle, a field of the state; a recursive group
    gets fuel. Anything the lowering does not handle stops it.
+   - **Typed registers** (`typed_reg`): a state global whose name starts with `_` (a register) is a
+     field of type `BitVec n` when declared as bits of a literal width `n`, so no state has it at
+     another width; reads give `⟨n, field⟩`, writes check the width (`Asl.Bits.toReg`), initial
+     values prove it (`Asl.Bits.toBV … (by decide)`). The exceptions are listed in `untyped_regs`
+     with a reason each (`_PC`, `_SP_EL0`, `_R`, `_Z`); any other register that cannot be typed
+     stops the lowering. `typed_globals` names the non-register globals typed the same way. The
+     number typed is pinned (`typed_count`): if a new release or slice changes it, the lowering
+     stops, and the count, and `KrakenASL/TRUST.md` ("Typed registers"), must be updated.
 
 ## Checking the lowering against `aslref`
 

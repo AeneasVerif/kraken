@@ -303,13 +303,13 @@ EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux), an atomicity gr
 no fault for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`), and every other state
 at `aslref`'s initial value. `TCR_EL1` is `tcr`, by default zero (top-byte-ignore off). -/
 def witnessCU (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) : St :=
+    (tcr : BitVec 64 := 0) : St :=
   { St.init with
     «_R» := fun i => if h : 0 ≤ i ∧ i < 31 then
         bits64 (s.regs.getXReg (xregOfNat i.toNat (by omega))).toBitVec else St.init.«_R» i,
     «_SP_EL0» := bits64 s.regs.SP.toBitVec,
     «_PC» := bits64 pc.toBitVec,
-    «_SCTLR_EL1» := bits64 0x10,
+    «_SCTLR_EL1» := 0x10#64,
     «_TCR_EL1» := tcr,
     PSTATE := { St.init.PSTATE with
       N := bit s.status.n, Z := bit s.status.z, C := bit s.status.c, V := bit s.status.v },
@@ -351,22 +351,20 @@ theorem witness_addrTop (cu : Unpredictable → Constraint) (s : MachineData) (p
   simp [AddrTop, EffectiveTBI, S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
     ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
     HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.recFuel, Asl.assert,
-    Asl.Bits.eq, Asl.Bits.lit, hf, ht1, St.init]
-  rw [ht1]; split <;> simp [St.init, Asl.Bits.lit] <;> rfl
+    Asl.Bits.eq, Asl.Bits.lit, hf, ht1]
 
 /-- The witness has no shadow stack: `GCSCRE0_EL1` is zero. -/
 theorem witness_noGcs (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     NoGcs (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, -, -, -, hg, -⟩ := h
   simp [GCSPCREnabled, GCSPCRSelected, GCSCRE0_EL1, hg, St.init, Asl.Bits.eq, Asl.Bits.lit]
-  intro h; rw [hg] at h; simp [St.init, Asl.Bits.lit] at h
 
 /-- The witness does not enforce data alignment: EL0's regime is EL1's, and `SCTLR_EL1.A` is clear. -/
 theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     NoAlignCheck (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
@@ -381,7 +379,7 @@ theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineDat
 
 /-- The witness's data is little-endian: EL0's regime is EL1's, and `SCTLR_EL1.E0E` is clear. -/
 theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     LittleEndian (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
@@ -395,11 +393,11 @@ theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineDat
     ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL, IsFeatureImplemented,
     SecureOnlyImplementation, Asl.recFuel, Asl.assert, Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, hnrw',
     ELIsInHost, ELIsInHost_rec]
-  rw [hs1]; simp [bits64]
+  rw [hs1]; simp
 
 /-- The witness has no checked pointer arithmetic: FEAT_CPA2 is not implemented. -/
 theorem witness_noPointerCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     NoPointerCheck (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
@@ -408,7 +406,7 @@ theorem witness_noPointerCheck (cu : Unpredictable → Constraint) (s : MachineD
 
 /-- The witness has no tag-check faults: EL0's regime is EL1's, and `SCTLR_EL1.TCF0` is zero. -/
 theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     NoTagCheckFaults (witnessCU cu s pc tcr) := by
   intro σ' h read
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
@@ -423,7 +421,7 @@ theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData)
 
 /-- The witness does not profile: FEAT_SPE is not implemented. -/
 theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     NoSpe (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
@@ -433,7 +431,7 @@ theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc 
 /-- The witness does not record branches: only EL0 and EL1 are implemented, and `BRBCR_EL1.E0BRE`
 is clear. -/
 theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     NoBrbe (witnessCU cu s pc tcr) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
@@ -442,13 +440,12 @@ theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc
     ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL, HaveAArch64, IsFeatureImplemented,
     SecureOnlyImplementation, EL2Enabled, EL2Enabled_rec, Asl.recFuel, Asl.assert, Asl.Bits.eq,
     Asl.Bits.lit, BRBFCR_EL1, BRBCR_EL1, hf, hb1, hbf, St.init]
-  intro _; rw [hb1]; first | rfl | simp [St.init, Asl.Bits.lit]
 
 /-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
 theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : Asl.Bits := Asl.Bits.lit 64 0) :
+    (tcr : BitVec 64 := 0) :
     StackAlignChecked (witnessCU cu s pc tcr) := by
-  refine ⟨bits64 0x10, ?_, by decide⟩
+  refine ⟨⟨64, 0x10#64⟩, ?_, by decide⟩
   simp [SCTLR_ELx, «S1TranslationRegime-1», S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32,
     ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
     HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
@@ -457,7 +454,7 @@ theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc 
 /-- The witness, with any `TCR_EL1` for which `AddrTopOK` holds, meets every hypothesis, for any
 implementation choices that do not make a misaligned access split into bytes fault. -/
 theorem witnessCU_ok' (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
-    (tcr : Asl.Bits) (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4)
+    (tcr : BitVec 64) (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4)
     (htcr : AddrTopOK (witnessCU cu s p.lower tcr)) (hlow : MemLow s.dmem) :
     CompleteSetting s p (witnessCU cu s p.lower tcr) := by
   refine ⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,
@@ -481,7 +478,7 @@ sets, with `TBID0` clear) and off for addresses whose bit 55 is set (`TBI1` and 
 Linux sets `TBI1` for the kernel half under `CONFIG_ARM64_MTE` or `CONFIG_KASAN_SW_TAGS`
 (`arch/arm64/mm/proc.S`); `SatisfiableTBI` is about user addresses only, which those bits do not
 affect. -/
-def tbiTCR : Asl.Bits := bits64 0x2000000000
+def tbiTCR : BitVec 64 := 0x2000000000
 
 /-- With `tbiTCR`, the witness's `AddrTop` is 55 for an address whose bit 55 is clear
 (top-byte-ignore on), and 63 otherwise. -/
@@ -495,8 +492,8 @@ theorem witness_tbi (cu : Unpredictable → Constraint) (s : MachineData) (pc : 
   simp [AddrTop, EffectiveTBI, S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
     ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
     HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.recFuel, Asl.assert,
-    Asl.Bits.eq, Asl.Bits.lit, hf, ht1, St.init]
-  rw [ht1]; split <;> simp only [tbiTCR, bits64] <;> simp [hf]
+    Asl.Bits.eq, Asl.Bits.lit, hf, ht1]
+  split <;> simp only [tbiTCR] <;> simp
   all_goals
     rename_i hb
     rcases Nat.mod_two_eq_zero_or_one (av.toNat >>> 55) with h | h <;>

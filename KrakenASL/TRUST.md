@@ -19,7 +19,7 @@ translated from Arm's files. Everything else is either generated from Arm's file
 
 | File | What | Why it is believed |
 | --- | --- | --- |
-| `Asl/Runtime.lean` | ASL's values and operations | follows the ASL reference and `aslref`; differential test |
+| `Asl/Runtime.lean` | ASL's values and operations, and `Bits.toReg`/`Bits.toBV` for typed registers (below) | follows the ASL reference and `aslref`; differential test |
 | `Asl/Env.lean` | the spec's monad; Kraken's memory in place of the spec's | differential test |
 | `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory: `AArch64_MemSingle` on Kraken's flat byte map; exception entry, `AArch64_TakeException`; the MPAM label of an access); there is no fetch (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful for addresses whose top 9 bits are zero (`Low`), the only ones in `dmem` by `Rel.memLow`; an access through any other address is a model failure (`KrakenAddrCheck`), which again can only make the theorems claim less (`GAPS.md`, GAP-2) | reviewed; differential test |
 | `translate/extra-roots.txt` | spec functions the replacements call (slice roots that are not classes) | a missing one fails `aslref`'s type-check |
@@ -86,6 +86,42 @@ the handler's scope on trust: `arm_run_noEoi` (`Proofs/Step.lean`) proves that w
 of a class throws the exception with reason `Retired`, `step` has exactly the outcome of the step
 without the handler (`stepNoEoi`). Every family's proof goes through it (or through `arm_bad_of`,
 for a fault, which `Proofs/NoRetired.lean` shows is never this exception), except `NOP`'s.
+
+**Typed registers.** ASL's bitvectors are `Asl.Bits`, a width and a value, so a state field of
+type `Asl.Bits` can hold a value of any width, though `aslref`'s type-checker rules out every
+width but the declared one. The translator gives some fields their declared width in the type
+instead (`typed_reg` in `translate/ocaml/lower.ml`): every register (a state global whose name
+starts with `_`) declared as bits of a literal width `n` is a field of type `BitVec n`, except the
+four of `untyped_regs`, each listed there with its reason; any other register that cannot be typed
+stops the lowering, and the number typed is pinned (`typed_count`, 56), so a release or slice that
+changes the set fails CI. `PMU_EVENT_BRB_FILTRATE` and `SPESamplePreviousBranchAddress`,
+literal-width scalars that are not registers, are typed the same way (`typed_globals`). Two
+runtime functions of `Asl/Runtime.lean` are trusted for this. A read gives `⟨n, field⟩`; a write
+goes through `Asl.Bits.toReg n`, a model failure on a value of another width (which the
+type-checker excludes, and which can only make the theorems claim less); an initial value goes
+through `Asl.Bits.toBV n x h`, whose proof `h : x.w = n` the generated code discharges by
+`decide`, so a width mismatch fails the build.
+
+The state then has three kinds of field:
+
+- **Typed** (56: 54 registers and the two globals above): their widths are in the type. The
+  theorems quantify only over states where each has its declared width, which every state the
+  spec can reach does.
+- **Widths pinned by `Rel` and `Inv`:** `_PC`, `_SP_EL0`, the GPRs `_R` and the flags
+  `PSTATE.N/Z/C/V` (`Rel`), and `PSTATE.EL/nRW/IL/SS` (`Inv`). The instructions in scope write the
+  first four; keeping them `Asl.Bits` keeps `Rel` and the proofs about them unchanged.
+- **Untyped, unconstrained:** `BTypeNext` (2 bits; the branches in scope write it, and typing it
+  would put a width check in every branch proof), the other `PSTATE` fields, `_Z` (SVE, width
+  `MAX_VL`), the array `SPESampleAddress`, and the oracle results of type `Asl.Bits`. (The
+  remaining state globals, `BTypeCompatible`, `Branchtypetaken`, `InGuardedPage`, `DBGEN`,
+  `SPIDEN`, `RLPIDEN`, `RTPIDEN`, `SPESampleAddressValid`, `SPESampleInFlight`, `SPESampleOpAttr`
+  and `SPESamplePreviousBranchAddressValid`, are not bits.)
+
+This is sound for the instructions in scope. Typing excludes only states the spec cannot be in, so
+no real state is lost. An untyped field may hold a value of a width the spec never gives it: the
+theorems then quantify over more states than are real, and hold for every value of these fields,
+of any width, so the extra states only add cases the proofs cover. The witnesses of `Satisfiable`
+and `SatisfiableTBI` give every field its declared width.
 
 **Encoder.** The theorems are about the words `encode` gives. A wrong word that still behaves as
 Kraken says the instruction does would pass every proof, so the encoder is also compared with real

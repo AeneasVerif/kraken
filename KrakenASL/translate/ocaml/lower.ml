@@ -280,6 +280,64 @@ let is_state_global c x =
   | Some { keyword = GDK_Var | GDK_Config; _ } -> true
   | _ -> false
 
+(** Typed registers: a register of the register file (a state global whose
+    name starts with `_`) declared as a bitvector of a literal width [n] is a
+    field of type `BitVec n`, so that no state has it at another width. A read
+    gives the `Asl.Bits` of width [n]; a write checks the width
+    (`Asl.Bits.toReg`, a model failure otherwise, which the type-checker
+    excludes); the initial value's width is proved (`Asl.Bits.toBV`).
+
+    Every register is typed except those of [untyped_regs], each with its
+    reason; any other register that cannot be typed (a width that is not a
+    literal, or not bits) stops the lowering. [typed_globals] are the other
+    state globals typed the same way. [typed_count] pins how many are typed,
+    so that a new release or slice that changes the set is noticed. *)
+let untyped_regs =
+  [
+    ("_PC", "Rel pins its width; its write also sets krakenBranched");
+    ("_SP_EL0", "Rel pins its width (Kraken's SP)");
+    ("_R", "array of the GPRs; Rel pins the width of X0..X30");
+    ("_Z", "SVE array of width MAX_VL; no instruction in scope uses it");
+  ]
+
+let typed_globals =
+  SSet.of_list [ "PMU_EVENT_BRB_FILTRATE"; "SPESamplePreviousBranchAddress" ]
+
+let typed_count = 56
+
+let decl_width env (g : global_decl) =
+  match g.ty with
+  | Some t -> (
+      match (resolve env t).desc with
+      | T_Bits ({ desc = E_Literal (L_Int z); _ }, _) -> Some (Z.to_int z)
+      | _ -> None)
+  | None -> None
+
+let typed_reg env x =
+  match SMap.find_opt x env.globals with
+  | Some ({ keyword = GDK_Var | GDK_Config; _ } as g)
+    when String.length x > 1 && x.[0] = '_' ->
+      if List.mem_assoc x untyped_regs then None
+      else (
+        match decl_width env g with
+        | Some n -> Some n
+        | None ->
+            die
+              "register %s is not bits of a literal width: type it, or add \
+               it to untyped_regs with a reason"
+              x)
+  | Some ({ keyword = GDK_Var | GDK_Config; _ } as g)
+    when SSet.mem x typed_globals -> (
+      match decl_width env g with
+      | Some n -> Some n
+      | None -> die "typed global %s is not bits of a literal width" x)
+  | _ -> None
+
+let read_global env x =
+  match typed_reg env x with
+  | Some n -> Printf.sprintf "(⟨%d, (← getThe St).%s⟩ : Asl.Bits)" n (id x)
+  | None -> "(← getThe St)." ^ id x
+
 let has_bind s =
   let n = String.length s in
   let rec go i = i + 1 < n && ((s.[i] = '(' && s.[i + 1] = '\xe2') || go (i + 1)) in
@@ -497,7 +555,7 @@ and expr c (e : expr) : string =
   | E_Literal l -> literal c e l
   | E_Var x ->
       if SSet.mem x c.locals then local x
-      else if is_state_global c x then "(← getThe St)." ^ id x
+      else if is_state_global c x then read_global c.env x
       else if SMap.mem x c.env.globals then id x
       else die "%s: unknown variable %s" (pos_str e) x
   | E_ATC (e', ty) -> (
@@ -615,8 +673,13 @@ let rec assign c b ind (le : lexpr) (v : string) =
            (Asl/Step.lean). In the slice only `BranchTo` writes it. *)
         emit b ind
           (Printf.sprintf "modifyThe St (fun s => { s with «_PC» := %s, krakenBranched := true })" v)
-      else if is_state_global c x then
-        emit b ind (Printf.sprintf "modifyThe St (fun s => { s with %s := %s })" (id x) v)
+      else if is_state_global c x then (
+        match typed_reg c.env x with
+        | Some n ->
+            let t = fresh c "reg" in
+            emit b ind (Printf.sprintf "let %s ← Asl.Bits.toReg %d %s" t n v);
+            emit b ind (Printf.sprintf "modifyThe St (fun s => { s with %s := %s })" (id x) t)
+        | None -> emit b ind (Printf.sprintf "modifyThe St (fun s => { s with %s := %s })" (id x) v))
       else die "%s: assignment to %s" (pos_str le) x
   | LE_Slice (inner, ss) ->
       let cur = read_lexpr c inner in
@@ -719,7 +782,7 @@ and read_lexpr c (le : lexpr) =
   match le.desc with
   | LE_Var x ->
       if SSet.mem x c.locals then local x
-      else if is_state_global c x then "(← getThe St)." ^ id x
+      else if is_state_global c x then read_global c.env x
       else die "%s: read of %s" (pos_str le) x
   | LE_SetField (inner, f) -> (
       let cur = read_lexpr c inner in
@@ -1034,13 +1097,34 @@ let emit ?(classes = []) env (ast : t) =
   out "  deriving Inhabited\n\n";
   (* The state. *)
   out "structure St where\n";
+  let typed = ref 0 in
   SMap.iter
     (fun _ (g : global_decl) ->
       match (g.keyword, g.ty) with
-      | (GDK_Var | GDK_Config), Some t -> out "  %s : %s\n" (id g.name) (lty env t)
+      | (GDK_Var | GDK_Config), Some t -> (
+          match typed_reg env g.name with
+          | Some n ->
+              incr typed;
+              out "  %s : BitVec %d\n" (id g.name) n
+          | None -> out "  %s : %s\n" (id g.name) (lty env t))
       | (GDK_Var | GDK_Config), None -> die "global %s without a type" g.name
       | _ -> ())
     env.globals;
+  let is_state x =
+    match SMap.find_opt x env.globals with
+    | Some { keyword = GDK_Var | GDK_Config; _ } -> true
+    | _ -> false
+  in
+  List.iter
+    (fun (x, _) ->
+      if not (is_state x) then die "untyped register %s is not in the slice" x)
+    untyped_regs;
+  SSet.iter
+    (fun x -> if not (is_state x) then die "typed global %s is not in the slice" x)
+    typed_globals;
+  if !typed <> typed_count then
+    die "%d typed registers and globals, expected %d (typed_count)" !typed
+      typed_count;
   SSet.iter
     (fun n ->
       let f = SMap.find n env.funcs in
@@ -1069,6 +1153,11 @@ let emit ?(classes = []) env (ast : t) =
                 let v = expr c0 e in
                 if has_bind v then base_value c0 t else v
             | None -> base_value c0 t
+          in
+          let v =
+            match typed_reg env g.name with
+            | Some n -> Printf.sprintf "(Asl.Bits.toBV %d %s (by decide))" n v
+            | None -> v
           in
           out "  %s := %s\n" (id g.name) v
       | _ -> ())
