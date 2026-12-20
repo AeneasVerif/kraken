@@ -83,6 +83,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormBool
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormBoolId
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveCrWf
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveStepCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaIndPreserveWitness
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaHStr2Base
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaHStr2Bounds
@@ -162,12 +163,17 @@ private theorem ctxWfCastB_vFalseH {bud : VBudget} {env : Spec.VEnv} :
 /-- **Zero-Hypothesis Concrete `hStr2` & `CrMetaBaseWfB` Witness 1 (`VEnv.empty`, `Sort 0..8`):**
 discharges `CrMetaBaseWfB` with **ZERO `hStr2` residual**, discharges `.letE`-inclusive
 `StrengthenLcUninhWfB` across all 10 non-`.proj` constructors, discharges
-`ctx_strengthen_hasTypeCastB_to_13_wf`, AND runs live `.letE` binder-dropping + `Sort 8` ceiling
-strengthening across uninhabited `vFalseH := ∀ P : Prop, P`! -/
+`SfMetaIndWfMetaBundleB` directly via `sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB` +
+`crMetaBaseWfB_of_gEnvModel`, discharges `ctx_strengthen_hasTypeCastB_to_13_wf`, AND runs live
+`.letE` binder-dropping + `Sort 8` ceiling strengthening across uninhabited
+`vFalseH := ∀ P : Prop, P`! -/
 theorem wit_hStr2_empty_bounded8_zero_hyp :
     CrMetaBaseWfB InBound8 VBudget.empty Spec.VEnv.empty (fun _ => 1) ∧
     StrengthenLcUninhWfB InBound8 VBudget.empty Spec.VEnv.empty ({ constants := [] } : LkEnv)
       (fun _ => 1) ∧
+    SfMetaIndWfMetaBundleB InBound8 VBudget.empty VBudget.empty Spec.VEnv.empty
+      ({ constants := [] } : LkEnv) (fun _ => 1) boundedHierarchy8
+      (fun _ _ => dDefault boundedHierarchy8) ∧
     (∀ {U k n Γ Γ' e0 T0},
       CtxWfCastB InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
         U (fun _ => 1) Γ →
@@ -195,12 +201,29 @@ theorem wit_hStr2_empty_bounded8_zero_hyp :
   have hM : ∀ U, ∃ M, GEnvModel hH VBudget.empty Spec.VEnv.empty U (fun _ => 1) M := fun U =>
     ⟨_, gEnvModel_empty hH VBudget.empty U (fun _ => 1)⟩
   have hSyn := defEqsSynInvB_empty InBound8 VBudget.empty
+  have hCrBAll : ∀ v0, (∀ i, 1 ≤ v0 i) → CrMetaBaseWfB InBound8 VBudget.empty Spec.VEnv.empty v0 :=
+    fun v0 hvPos0 =>
+      crMetaBaseWfB_of_gEnvModel hH hcl hvPos0
+        (fun U => ⟨_, gEnvModel_empty hH VBudget.empty U v0⟩) hSyn
+        (fun _ ⟨_, _, _, _, hc⟩ => by cases hc)
+        (fun _ ⟨_, _, _, _, hc⟩ => by cases hc)
+        (fun _ hQ => by have h := hQ.1; cases h)
+        (fun _ _ hc => by cases hc)
   have hCrB : CrMetaBaseWfB InBound8 VBudget.empty Spec.VEnv.empty (fun _ => 1) :=
-    crMetaBaseWfB_of_gEnvModel hH hcl (fun _ => Nat.le_refl 1) hM hSyn
-      (fun _ ⟨_, _, _, _, hc⟩ => by cases hc)
-      (fun _ ⟨_, _, _, _, hc⟩ => by cases hc)
-      (fun _ hQ => by have h := hQ.1; cases h)
-      (fun _ _ hc => by cases hc)
+    hCrBAll (fun _ => 1) (fun _ => Nat.le_refl 1)
+  have hBundleB : SfMetaIndWfMetaBundleB InBound8 VBudget.empty VBudget.empty Spec.VEnv.empty
+      ({ constants := [] } : LkEnv) (fun _ => 1) boundedHierarchy8
+      (fun _ _ => dDefault boundedHierarchy8) :=
+    sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB
+      (sfMetaIndState_empty boundedHierarchy8 inBoundWf_le8 rfl (fun _ _ h => h))
+      (fun _ => Nat.le_refl 1)
+      (fun U => ⟨_, gEnvModel_empty boundedHierarchy8 VBudget.empty U (fun _ => 1)⟩) hSyn
+      (fun _ _ _ _ h => by simp [LkEnv.find?] at h)
+      (fun _ _ _ h => by simp [LkEnv.find?] at h)
+      (fun _ _ h => by simp [LkEnv.find?] at h)
+      (fun h => by simp [LkEnv.find?] at h)
+      (fun {_ df} hAll hSome => hAll df (by simp [VInductDecl.allDefEqs, hSome]))
+      hCrBAll
   have hUninh : StrengthenLcUninhWfB InBound8 VBudget.empty Spec.VEnv.empty
       ({ constants := [] } : LkEnv) (fun _ => 1) :=
     fun hwf hnp hlc htr hT =>
@@ -259,7 +282,7 @@ theorem wit_hStr2_empty_bounded8_zero_hyp :
   have hLam7_13 : Spec.VEnv.empty.HasType 0 [] (.lam (.sort l7) (.sort l7))
       (.forallE (.sort l7) (.sort (.succ l7))) :=
     hCast13 .nil hWfF (CtxLift.zero (Δ := [vFalseH]) rfl) hLam7Ext
-  exact ⟨hCrB, hUninh, @hCast13, ⟨⟨e0', T0, hTrB0, hTrS0, hT0⟩, hLam7_13⟩⟩
+  exact ⟨hCrB, hUninh, hBundleB, @hCast13, ⟨⟨e0', T0, hTrB0, hTrS0, hT0⟩, hLam7_13⟩⟩
 
 /-! ## 2. Witness 2 (`0` Hypotheses, `Sort 0..8`): `envMyIdOnly` (`budMyIdOnly`) -/
 
@@ -503,6 +526,8 @@ theorem wit_hStr2_sharpness_and_kissat_zero_hyp :
 theorem wit_hStr2_regimeB_unbounded (H : SemHierarchy (fun _ => True)) :
     CrMetaBaseWfB (fun _ => True) VBudget.top envBoolId (fun _ => 1) ∧
     StrengthenLcUninhWfB (fun _ => True) VBudget.top envBoolId lkenvBoolId (fun _ => 1) ∧
+    SfMetaIndWfMetaBundleB (fun _ => True) VBudget.top VBudget.top Spec.VEnv.empty
+      ({ constants := [] } : LkEnv) (fun _ => 1) H (fun _ _ => dDefault H) ∧
     (∀ {U k n Γ Γ' e0 T0},
       CtxWf13 envBoolId U Γ → CtxWf13 envBoolId U Γ' → CtxLift k n Γ Γ' →
       envBoolId.HasType U Γ' (e0.liftN n k) (T0.liftN n k) →
@@ -521,6 +546,26 @@ theorem wit_hStr2_regimeB_unbounded (H : SemHierarchy (fun _ => True)) :
   have hSyn := defEqsSynInvB_boolId H (bud := VBudget.top) trivial trivial trivial trivial
     (fun _ _ => trivial) (fun _ _ => trivial) (fun _ _ => trivial)
     (fun _ _ => ⟨trivial, trivial⟩) (fun _ _ => ⟨trivial, trivial⟩)
+  have hBundleTop : SfMetaIndWfMetaBundleB (fun _ => True) VBudget.top VBudget.top Spec.VEnv.empty
+      ({ constants := [] } : LkEnv) (fun _ => 1) H (fun _ _ => dDefault H) :=
+    sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB
+      (sfMetaIndState_empty_top H)
+      (fun _ => Nat.le_refl 1)
+      (fun U => ⟨_, gEnvModel_empty H VBudget.top U (fun _ => 1)⟩)
+      (defEqsSynInvB_empty (fun _ => True) VBudget.top)
+      (fun _ _ _ _ h => by simp [LkEnv.find?] at h)
+      (fun _ _ _ h => by simp [LkEnv.find?] at h)
+      (fun _ _ h => by simp [LkEnv.find?] at h)
+      (fun h => by simp [LkEnv.find?] at h)
+      (fun {_ df} hAll hSome => hAll df (by simp [VInductDecl.allDefEqs, hSome]))
+      (fun v0 hvPos0 =>
+        crMetaBaseWfB_of_gEnvModel H vEnv_empty_closed_h hvPos0
+          (fun U => ⟨_, gEnvModel_empty H VBudget.top U v0⟩)
+          (defEqsSynInvB_empty (fun _ => True) VBudget.top)
+          (fun _ ⟨_, _, _, _, hc⟩ => by cases hc)
+          (fun _ ⟨_, _, _, _, hc⟩ => by cases hc)
+          (fun _ hQ => by have h := hQ.1; cases h)
+          (fun _ _ hc => by cases hc))
   refine ⟨crMetaBaseWfB_of_gEnvModel H hcl (fun _ => Nat.le_refl 1) hM hSyn
       (fun {U _ _ _ _ _ _ _} hwf hInd hPi hI =>
         pi_ind_disj_boolId H (fun _ _ => Nat.le_refl 1) (hMU U) hSyn hwf hInd hPi hI)
@@ -532,6 +577,7 @@ theorem wit_hStr2_regimeB_unbounded (H : SemHierarchy (fun _ => True)) :
     fun hwf hnp hlc htr hT =>
       strengthenLcUninhWf_trExprSB_noProj_of_gEnvModel H hcl (fun _ => Nat.le_refl 1) hM hSyn
         hwf hnp hlc htr hT,
+    hBundleTop,
     fun {U _ _ _ _ _ _} hwf hwf' hl h =>
       ctx_strengthen_env_hasType_unbounded_of_gEnvModel H hcl (fun _ _ => Nat.le_refl 1)
         (hMU U) hSyn hwf hwf' hl h,

@@ -43,10 +43,10 @@ zero-residual bounded CR core `CrMetaBaseWfB`:
      `ctx_strengthen.2` (`HasTypeB → env.HasType` on `CtxWfB`),
    - **`crMetaBaseWfB_of_gEnvModel`**: constructs `CrMetaBaseWfB` with **ZERO `hStr2` residual**
      directly at finite `Sort 0..8` (`boundedHierarchy8`, `<= std3`, `0` `OmegaInaccessible`!),
-   - Full downstream projections (`to_castBTypeTo13Wf`, `to_piDomTransferWf`, `to_betaOneWf`,
-     `to_succArgWf`, `to_whnfRecSpineWf`, `to_strengthenLcUninhWf_noLetProj`), plus
-     `StrengthenLcUninhWfB` (ALL 10 non-`.proj` constructors including `.letE`!) and
-     **`sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB`** (`0` `hStr2` residual!).
+   - Full downstream projections (`to_castBTypeTo13Wf`, `to_piDomTransferWf`,
+     `ctxWfCastB_to_ctxWf13`, `pi_sort_disj_of_dEnvModel`, `to_betaOneWf`, `to_succArgWf`,
+     `to_whnfRecSpineWf`), plus `StrengthenLcUninhWfB` (ALL 10 non-`.proj` constructors including
+     `.letE`!) and **`sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB`** (`0` `hStr2` residual!).
 -/
 
 set_option autoImplicit false
@@ -751,6 +751,7 @@ structure SfMetaIndWfMetaBundleB (InBound : Nat → Prop) (budSub bud : VBudget)
   hSpineWf : WhnfRecSpineMetaCastBWf InBound bud env (fun _ _ _ _ _ _ => False) lkenv v
   hBetaOneWf : BetaOneSoundCastBWf InBound bud env (fun _ _ _ _ _ _ => False) v
   hSuccArgWf : ∀ {U v0 Γ a A},
+    (∀ i, 1 ≤ v0 i) →
     CtxWfCastB InBound bud env (fun _ _ _ _ _ _ => False) U v0 Γ →
     HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v0 Γ (.app vNatSucc a) A →
     HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v0 Γ a (.const vNameNat [])
@@ -758,8 +759,8 @@ structure SfMetaIndWfMetaBundleB (InBound : Nat → Prop) (budSub bud : VBudget)
   hUninhWfB : StrengthenLcUninhWfB InBound bud env lkenv v
 
 /-- **Zero-Residual Master Discharge of `SfMetaIndWfMetaBundleB`** directly from `SfMetaIndState`
-+ `CrMetaBaseWfB` + `GEnvModel` + `DefEqsSynInvB` (ZERO `hStr2` residual, works at finite
-`Sort 0..8` `boundedHierarchy8`!). -/
++ `CrMetaBaseWfB` + `GEnvModel` + `DefEqsSynInvB` (ZERO `hStr2` residual, composes directly with
+`crMetaBaseWfB_of_gEnvModel` at finite `Sort 0..8` `boundedHierarchy8`!). -/
 theorem sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB
     {InBound Hsem budSub bud env lkenv Msem v}
     (S : SfMetaIndState InBound Hsem budSub bud env (fun _ _ _ _ _ _ => False) lkenv Msem)
@@ -775,7 +776,7 @@ theorem sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB
       ∃ it, decl.types = [it] ∧ it.name = lkNameToVName ivVal.toConstantVal.name)
     (hNoEtaEnv : ∀ {decl : VInductDecl} {df : VDefEq},
       (∀ d ∈ decl.allDefEqs, env.defeqs d) → decl.structEtaDefEq? = some df → False)
-    (hCrB : ∀ v0, CrMetaBaseWfB InBound bud env v0) :
+    (hCrB : ∀ v0, (∀ i, 1 ≤ v0 i) → CrMetaBaseWfB InBound bud env v0) :
     SfMetaIndWfMetaBundleB InBound budSub bud env lkenv v Hsem Msem where
   hIB := S.hIB
   htrEnv := S.to_trEnvCastB
@@ -800,12 +801,12 @@ theorem sfMetaIndState_to_wfMetaBundleB_of_crMetaBaseWfB
   hKLink := hKLink
   hNoEtaEnv := hNoEtaEnv
   hDModel := S.hDModel
-  hSpineWf := (hCrB v).to_whnfRecSpineWf Hsem S.hCl S.hApp S.hConst S.hLam S.hDModel
+  hSpineWf := (hCrB v hvPos).to_whnfRecSpineWf Hsem S.hCl S.hApp S.hConst S.hLam S.hDModel
     S.hRecWf.to_lkEnvRecWf hNZI
-  hBetaOneWf := (hCrB v).to_betaOneWf S.hCl S.hApp S.hLam
-  hSuccArgWf := fun {_ v0 _ _ _} hWf h =>
-    (hCrB v0).to_succArgWf S.hCl S.hApp S.hConst S.hLit.1 hWf h
-  h13Wf := (hCrB v).to_castBTypeTo13Wf
+  hBetaOneWf := (hCrB v hvPos).to_betaOneWf S.hCl S.hApp S.hLam
+  hSuccArgWf := fun {_ v0 _ _ _} hv0 hWf h =>
+    (hCrB v0 hv0).to_succArgWf S.hCl S.hApp S.hConst S.hLit.1 hWf h
+  h13Wf := (hCrB v hvPos).to_castBTypeTo13Wf
   hUninhWfB := fun hwf hnp hlc htr hT =>
     strengthenLcUninhWf_trExprSB_noProj_of_gEnvModel Hsem S.hCl hvPos hMG hSyn hwf hnp hlc htr hT
 

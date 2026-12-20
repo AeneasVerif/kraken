@@ -38,7 +38,7 @@ Avenue B (semantic `GEnvModel` at arbitrary `SemHierarchy InBound`, instantiated
      `ctx_strengthen_hasTypeB_same_type_of_sort`: full `HasTypeB`/`HasTypeCastB` → 13-rule
      `env.HasType` strengthening on `CtxWfB`/`CtxWfCastB` across arbitrary `CtxLift k n Γ Γ'`
      (ZERO `hT0` hypothesis, EVEN across uninhabited `A` like `False`, EVEN at `Sort 8`!).
-3. **Full `Sort 0..8`-Bounded `TrExprSB` (INCLUDING `.letE`!) & `StrengthenLcUninhWf`:**
+3. **Full `Sort 0..8`-Bounded `TrExprSB` (INCLUDING `.letE`!) & `StrengthenLcUninhWfB`:**
    - `TrExprSB` (mirror of `TrExprS` with `HasTypeB InBound bud env` on `.letE`, matching 100% of
      `WFStd3CastB7` and `bs_kissat`), `TrExprSB.to_trExprS`, `trExprS_noLetProj_to_trExprSB`,
      `trExprS_to_trExprSB_unbounded`,
@@ -1024,8 +1024,8 @@ theorem trExprSB_drop_pushLam_noProj_wf {InBound : Nat → Prop} (H : SemHierarc
   exact hMain htr hnp [] rfl (fun _ h => nomatch h) (by simp [lkExprLC] at hlc; omega)
     hWfB0 hWfB1 hTB
 
-/-- **Full Finite-`InBound` `StrengthenLcUninhWf` Discharge across ALL 10 Non-`.proj` Constructors
-(INCLUDING `.letE`!)** from `GEnvModel` + `DefEqsSynInvB` (ZERO `hStr2` residual!). -/
+/-- **Full Finite-`InBound` `StrengthenLcUninhWfB` (`TrExprSB`) Discharge across ALL 10 Non-`.proj`
+Constructors (INCLUDING `.letE`!)** from `GEnvModel` + `DefEqsSynInvB` (ZERO `hStr2` residual!). -/
 theorem strengthenLcUninhWf_trExprSB_noProj_of_gEnvModel {InBound : Nat → Prop}
     (H : SemHierarchy InBound) {bud : VBudget} {env : Spec.VEnv} {lkenv : LkEnv} {v : Nat → Nat}
     (hcl : env.Closed) (hvPosAll : ∀ i, 1 ≤ v i)
