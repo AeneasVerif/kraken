@@ -39,7 +39,7 @@ style non-recursive structures):
    - `obstruct_etaStructRule_unguarded_false`: upstream unguarded
      `WhnfRecCicRulesCastBLinked.eta_struct_rule` is **PROVABLY `False`** on the exact same
      ill-formed context;
-   - `ctxWf_rejects_structEta_illformed_ctx`: `CtxWfCastB` and `CtxWf13` reject that context.
+   - `structEta_illformed_ctx_gap`: `CtxWfCastB` and `CtxWf13` reject that context.
 4. **Full 11-Constructor `TrExprS` Head Context Conversion INCLUDING `.proj`!**
    - `trProj_ctxConv_prefix_noWf`, `trExprS_ctxConv_head_all`, and `trExprS_ctxConv_head_wf` —
      completely dropping `NoMultiFieldStruct` and `lkExprNoProj`!

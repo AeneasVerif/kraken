@@ -17,33 +17,38 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `#assert_std3` on 100% of public declarations, `0` `sorry`) Deliverable-2 discharge of
-`TcDefEqStructCastBMetaCoreWf` (`8/8` fields + `TcCastMeta`), `TcDefEqStructCastBMetaWf` (`11/11`
-fields), `WhnfRecCicRulesCastBLinkedWf.eta_struct_rule` WITH **`hasEta = true`** (ZERO
-`hasEta = false`, ZERO `NoMultiFieldStruct`, ZERO `NoZeroIndexOneCtor`, ZERO `hKLink`, ZERO
-`hNoEtaEnv`!), plus `SfUnifiedCicMetaNoStrLit` and `SfMetaStructEtaWfMetaBundle`:
+`TcDefEqStructCastBMetaCoreWf` (`8/8` fields + `TcCastMeta`) and
+`eta_struct_rule_nonRec1Field_wf` WITH **`hasEta = true`** (ZERO `hasEta = false`, ZERO
+`NoMultiFieldStruct`, ZERO `NoZeroIndexOneCtor`, ZERO `hKLink`, ZERO `hNoEtaEnv`!), plus the
+`TcDefEqStructCastBMetaWf` (`11/11` fields) and `SfUnifiedCicMetaNoStrLit` structures and
+`SfMetaStructEtaWfMetaBundle`:
 
-1. **Unconditional `0`-CR Struct-Eta Laws (`hasEta = true`, `0` `CtxWf`!):**
-   - `hasEta_ctor_arity_bound_of_dStructDepth0`: verbatim `hasEta_ctor_arity_bound` via `DepthModel`
-     `H.rawPi` domain-uniqueness + `DStructDepth0`;
-   - `unit_like_struct_sound_of_nonUnit_nat`: verbatim `unit_like_struct_sound` for `String` /
-     `ByteArray` via `nat_not_unitLike_of_dEnvModel_oc`;
-   - `unit_like_struct_sound_general_of_structEta`: general positive `IsUnitLikeCastB` proof for
-     ANY 0-param 1-field non-rec `Sort 1` struct whose field IS `IsUnitLikeCastB`;
-   - `ctor_field_tele_of_nonRec1Field`: verbatim `ctor_field_tele` for 0-param 1-field non-rec
-     `Sort 1` structs (`String`, `ByteArray`, etc.).
-2. **Full `8/8` `TcDefEqStructCastBMetaCoreWf` & `11/11` `TcDefEqStructCastBMetaWf` (`hasEta`!):**
-   - Discharges `struct_eta_defeq`, `struct_eta_proj_typed`, `tr_expr_coh` (full 11-ctor
-     `IsDefEqCastB` coherence incl. `.proj` via `tcDeltaCastMetaWf_of_nonRec1Field.proj_congr`!),
-     `tr_ctxConv_head` (full 11-ctor incl. `.proj`), `strengthen_lc`, and `pi_spine_bound` (live
-     `oc ≠ False` via `DOneCtorProjSem`!).
-3. **LIVE Positive `eta_struct_rule_nonRec1Field_wf` & `eta_trProj_bridge_nonRec1Field_top`:**
+1. **Struct-Eta Laws (`hasEta = true`):**
+   - `unit_like_struct_sound_of_nonUnit_nat`: `0`-CR, `0`-`CtxWf` verbatim `unit_like_struct_sound`
+     for `String` / `ByteArray` via `nat_not_unitLike_of_dEnvModel_oc`;
+   - `unit_like_struct_sound_general_of_structEta`: `0`-CR, `0`-`CtxWf` general positive
+     `IsUnitLikeCastB` proof for ANY 0-param 1-field non-rec `Sort 1` struct whose field IS
+     `IsUnitLikeCastB`;
+   - `ctor_field_tele_of_nonRec1Field`: `0`-CR, `0`-`CtxWf` verbatim `ctor_field_tele` for 0-param
+     1-field non-rec `Sort 1` structs (`String`, `ByteArray`, etc.);
+   - `hasEta_ctor_arity_bound_of_dStructDepth0`: `hasEta_ctor_arity_bound` via `DepthModel`
+     `H.rawPi` domain-uniqueness + `DStructDepth0` (takes `PiDomTransferCastBWf` + `CtxWfCastB`).
+2. **Full `8/8` `TcDefEqStructCastBMetaCoreWf` Discharge & `11/11` `TcDefEqStructCastBMetaWf`:**
+   - Discharges `TcDefEqStructCastBMetaCoreWf` (`tcDefEqStructCastBMetaCoreWf_of_nonRec1Field`:
+     `struct_eta_defeq`, `struct_eta_proj_typed`, `hasEta_ctor_arity_bound`,
+     `unit_like_struct_sound`, `ctor_field_tele`, `tr_expr_coh` via 10-ctor `.letE`-free
+     `trExprS_defeq_coh_noLet_wf` incl. `.proj` via `TcDeltaCastMetaWf.proj_congr`, plus
+     `castMeta`), and defines the `11/11` structure `TcDefEqStructCastBMetaWf` extending it with
+     `tr_ctxConv_head`, `strengthen_lc`, and `pi_spine_bound`.
+3. **LIVE Positive `eta_struct_rule_nonRec1Field_wf`:**
    - Directly proves `e' ≡ C (mkStructProj ... e' 0) : I` + `TrExprS ... (.proj I 0 eE)` +
-     `TrProjCohB` (at `VBudget.top`) / `TrProjCastBCohWf` (at ANY `InBound`, incl. `Sort 0..8`!)!
+     `TrProjCastBCohWf` compatibility (at ANY `InBound`, incl. `Sort 0..8`!).
 4. **`SfUnifiedCicMetaNoStrLit` & `SfMetaStructEtaWfMetaBundle`:**
    - General-`oc` replacement of `SfMetaIndWfMetaBundle` dropping ALL 6 legacy restrictions
      (`oc = False`, `NoMultiFieldStruct`, `NoZeroIndexOneCtor`, `hnoEta`, `hNoEtaEnv`, `hKLink`),
-     projecting directly to `TcDeltaCastMetaWf`, `TcEnvProjCastBMetaWf`,
-     `TcDefEqStructCastBMetaCoreWf`, `TcDefEqStructCastBMetaWf`, and `eta_struct_rule`!
+     with exported projections `to_deltaMetaWf` (`TcDeltaCastMetaWf`), `to_envProjMetaWf`
+     (`TcEnvProjCastBMetaWf`), `to_structMetaCoreWf` (`TcDefEqStructCastBMetaCoreWf`),
+     `to_trProjCastBCohWf` (`TrProjCastBCohWf`), and `to_pi_spine_bound` (`PiSpineBoundCastB`)!
 -/
 
 set_option autoImplicit false

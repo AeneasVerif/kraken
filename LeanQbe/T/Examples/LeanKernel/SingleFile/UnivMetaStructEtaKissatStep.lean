@@ -29,8 +29,8 @@ closing ALL **10/10 declarations** of `bs_kissat` / `bs_kissat_cic` at the exact
      **`DStructDepth0 H M' I`** for arbitrary 0-param 1-field non-recursive `Sort 1` structs
      (`String`, `ByteArray`, etc.).
 2. **Parametric 4-Index `Prop` K-Target `NativeBinWp` (Declaration 7):**
-   - `vNativeBinWpDecl`, `vNativeBinWpDecl_synthClosed`, `vNativeBinWpDecl_wf`,
-     `vNativeBinWpDecl_inductWFB`, `vNativeBinWpDecl_respectsStdHooks`, `vNativeBinWpDecl_allInv`
+   - `vNativeBinWpDecl`, `vNativeBinWpDecl_synthClosed`, `vNativeBinWpDecl_wfb`,
+     `vNativeBinWpDecl_respectsStdHooks`, `vNativeBinWpDecl_allInv`
      — 100% parametric in `(eSym, eB0, eB1, eWork)` (`0` unfolding of `trNatLit`!).
 3. **Parametric `evalNativeBinRc`, `bvSolveRc`, & `kissat_unsat_ok` (Declarations 8..10):**
    - O(1) `trNatLit` typing (`trNatLit_hasTypeB`, `trNatLit_hasType13`, `trNatLit_hasConst_false`),

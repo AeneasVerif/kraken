@@ -33,7 +33,8 @@ containing 1-field non-recursive structures (`String`, `ByteArray`, etc.) — **
 2. **Unconditional `DepthModel` Non-Collapse & `const_proj_instL` (`0` CR, `0` `NoMultiField`!):**
    - `trProjCastB_instL_of_dStructDepth0`: discharges verbatim `TcEnvProjCastBMeta.const_proj_instL`
      (`TrProjCastBInstLSafe`) directly from `DEnvModel` + `DOneCtorProjSem` + `DStructDepth0`!
-3. **`TrProjCastBCohWf`, `tr_defeq_castB_wf`, & `TcDeltaCastMetaWf` (`0` `NoMultiFieldStruct`!):**
+3. **`TrProjCastBCohWf`, `trExprCastB_castB_coherent_wf`, & `TcDeltaCastMetaWf` (`0`
+   `NoMultiFieldStruct`!):**
    - Discharges `TrProjCastBCohWf`, full 11-ctor `trExprCastB_castB_coherent_wf` (incl. `.proj`!),
      and 3/3 `TcDeltaCastMetaWf` (live `proj_congr` on `String`/`ByteArray` with `0` 13→19 gap!)!
 4. **`TcEnvProjCastBMetaWf` (`5/5` Fields, `hasProjections = true`, `0` `NoMultiFieldStruct`!):**
@@ -878,7 +879,7 @@ theorem trProjCastB_instL_of_dStructDepth0 {InBound : Nat → Prop} (H : SemHier
   obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl
   exact vLevel_wf_inst_sp hwf l0 (hwfLs l0 hl0)
 
-/-! ## 3. `TrProjCastBCohWf`, `tr_defeq_castB_wf`, & `TcDeltaCastMetaWf` (`0` `NoMultiField`!) -/
+/-! ## 3. `TrProjCastBCohWf`, `trExprCastB_castB_coherent_wf`, & `TcDeltaCastMetaWf` -/
 
 /-- `CtxWfCastB`-guarded `.proj` coherence contract (`TrProjCastBCohWf`) for 19-rule
 `TrProjCastB` (ZERO `NoMultiFieldStruct`, ZERO unguarded-`Γ` smuggling!). -/

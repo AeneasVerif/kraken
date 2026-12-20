@@ -1125,18 +1125,19 @@ theorem lkenvKissat10_meta_cert :
 Witness (`<= std3`, `0` `OmegaInaccessible`, `0` `NoMultiFieldStruct`, `0` `hasEta = false`!):**
 
 Certifies ALL 10/10 declarations (`False`, `Nat`, `String`, `UInt64`, `ByteArray`, `Eq.{u}`,
-4-index `NativeBinWp`, `evalNativeBinRc`, `bvSolveRc`, `kissat_unsat_ok`) on `envKissat10` /
-`lkenvKissat10` with LIVE `hasProjections = true` and `hasEta = true` on BOTH `String` &
-`ByteArray`:
+4-index `NativeBinWp`, `evalNativeBinRc` with pure-CIC body `20` matching `bs_kissat_cic`,
+`bvSolveRc`, `kissat_unsat_ok`) on `envKissat10` / `lkenvKissat10` with LIVE `hasProjections = true`
+and `hasEta = true` on BOTH `String` & `ByteArray`:
 - **(1)** `WFStd3CastB7` + verbatim `WFStd3CastB InBound8` + `TrEnvCastB` + `StructProjEtaEnvOk` +
   `AllFieldStructsNonRec1Field` + `AllEtaStructsNonRec1Field` + `¬ NoMultiFieldStruct`,
 - **(2)** `∃ M10`, `DEnvModel boundedHierarchy8` + `DOneCtorProjSem` + `DStructDepth0` (`String`,
-  `ByteArray`) + `Nat` separation (`0 ≠ succ 0`) + `wfStd3CastB7_consistent` + live
-  `pi_spine_bound_of_dEnvModel_oc` on `String`, `ByteArray`, and `NativeBinWp`,
+  `ByteArray`) + `wfStd3CastB7_consistent` + live `pi_spine_bound_of_dEnvModel_oc` on `String`,
+  `ByteArray`, and `NativeBinWp`,
 - **(3)** Live `0`-hyp `structEta` & `projRed` equalities on `String` (`eSymK`) AND `ByteArray`
   (`eB0K` at `kissatUnsatProgNat`) + live `kissat_unsat_ok` theorem typing,
-- **(4)** Full `CrMetaStructEtaWf → SfMetaStructEtaWfMetaBundle ∧ TcDeltaCastMetaWf ∧
-  TcEnvProjCastBMetaWf ∧ TcDefEqStructCastBMetaCoreWf ∧ TrProjCastBCohWf`,
+- **(4)** Full `CrMetaStructEtaWf → SfMetaStructEtaWfMetaBundle` (including `hNatSep` for `Nat`
+  separation `0 ≠ succ 0`) `∧ TcDeltaCastMetaWf ∧ TcEnvProjCastBMetaWf ∧
+  TcDefEqStructCastBMetaCoreWf ∧ TrProjCastBCohWf`,
 - **(5)** Both concrete `envKissat10` unguarded-`Γ` obstructions (`¬ TcDefEqStructCastBMetaCore`,
   `¬ WhnfRecCicRulesCastBLinked`). -/
 theorem nv_structEta_bs_kissat_full10_zero_hyp :
