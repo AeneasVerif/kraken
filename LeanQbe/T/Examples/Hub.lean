@@ -1651,6 +1651,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepSim
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpArena
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictExpr
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictExprBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictLevel
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileModeVWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
