@@ -1736,6 +1736,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgWhnf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfBind
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfDefEq
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnf
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnfBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnfRules
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
