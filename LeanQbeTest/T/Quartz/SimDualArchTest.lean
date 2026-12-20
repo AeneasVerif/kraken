@@ -167,16 +167,25 @@ theorem quartzSim_dualArch_concrete_4cycle :
 via `AxiomAudit.checkAllowedAxioms` and `#assert_std3`-verify all arch-free dual theorems.) -/
 
 run_meta do
-  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-    [ ``quartzSimRealX64
-    , ``quartzSimRealArm64
-    , ``quartzSimDualCert
-    , ``quartzSimArchClaimCert
-    , ``quartzSim_dualArch_spec
-    , ``quartzSim_dualArch_obs_eq
-    , ``quartzSim_dualArch_total
-    , ``quartzSim_dualArch_concrete_4cycle
-    ]
+  let env ← Lean.getEnv
+  for nm in
+      [ ``quartzSimRealX64
+      , ``quartzSimRealArm64
+      , ``quartzSimDualCert
+      , ``quartzSimArchClaimCert
+      , ``quartzSim_dualArch_spec
+      , ``quartzSim_dualArch_obs_eq
+      , ``quartzSim_dualArch_total
+      , ``quartzSim_dualArch_concrete_4cycle
+      ] do
+    let axs := (← Lean.collectAxiomsCore nm).axioms
+    let badAx := axs.filter fun a =>
+      !LeanQbeTest.T.Common.AxiomAudit.allowedStdAxioms.contains a
+    if !badAx.isEmpty then
+      throwError "Declaration {nm} depends on disallowed axioms: {badAx.toList}"
+    let some ci := env.find? nm | throwError "Missing {nm}"
+    if ci.isUnsafe then
+      throwError "{nm} is unsafe"
 
 #assert_std3 canaryStimulus_dom
 #assert_std3 canaryStimulus_canon16

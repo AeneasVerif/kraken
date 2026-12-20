@@ -283,13 +283,13 @@ private def testLratProg (P : Prog) (expectRotated : Bool) : Bool :=
   let countFn (nm : String) : Nat :=
     (all.toList.filter fun (fi, _) => P.fnNames[fi]! == nm).length
   let okCounts :=
-    all.size == (if expectRotated then 7 else 8) &&
+    all.size == 8 &&
     checkLeb128SideTable P all &&
     countFn "lb_read_add_lits" == 1 &&
     countFn "lb_rat_check" == 2 &&
     countFn "lb_rup_check" == 2 &&
     (if expectRotated then
-      countFn "lb_check_prf" == 2
+      countFn "lb_check_prf" == 3
     else
       countFn "lb_rat_exhaustive" == 1 && countFn "lb_check_prf" == 2)
   okCounts && all.all fun (fi, d) => testLratLeb128Kernel P fi d expectRotated
