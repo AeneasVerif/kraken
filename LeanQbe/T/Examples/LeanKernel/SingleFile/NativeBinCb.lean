@@ -259,7 +259,7 @@ theorem mkNativeBinRodataDefs_tableByteSize (entries : List NativeBinTableEntry)
         , .fnPtr e.fnSym
         , .bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 e.maxWorkCap)).toArray)
         , .bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 e.outLen)).toArray) ] = 40 := by
-      simp [RodataItem.listByteSize, RodataItem.byteSize, u64ToLeBytes, ByteArray.size]
+      rfl
     rw [h1]; omega
 
 /-! ## 2. C++0 ABI Header (`lk_sf_native_bin.hpp`) & Parametric `lk_sf_native_bin_cb` -/
