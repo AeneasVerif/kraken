@@ -13,31 +13,20 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Arm64.BenchAbi
 import LeanQbe.T.Examples.Cec.LinkedPlanBridge
-import LeanQbe.T.Arm64.Examples.NativeCec.Chunks
-import LeanQbe.T.Arm64.Examples.NativeCec.Meta
-public import LeanQbe.T.Arm64.Examples.NativeCec.Lit
-import LeanQbe.T.Arm64.Examples.NativeCec.Check0
-import LeanQbe.T.Arm64.Examples.NativeCec.Check1
-import LeanQbe.T.Arm64.Examples.NativeCec.Check2
-import LeanQbe.T.Arm64.Examples.NativeCec.Check3
+import LeanQbe.T.Native.RealizeCommonElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Chunks
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Meta
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Lit
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Check0
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Check1
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Check2
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Check3
+meta import LeanQbe.T.Native.RealizeCommonElab
+meta import LeanQbe.T.Examples.Cec.Build.Arm64.Linked
 
 /-!
 # Closed AArch64 Realization of Combinational CEC (`LeanQbe.T.Arm64.Examples.NativeCec`)
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`:
 - `cecImg`: kernel-validated `ImageLit` of `Cec.Build.Arm64.Linked.cecCert.code`
-  (`520` functions, assembled from coalesced `ImageCheck` shards over `54` slices).
+  (`520` functions, single-file chunk-aligned sharded `ImageCheck`).
 - `cecRealArm64 : Realization byteSem cecUnit`: closed host-free realization for
   `["cec_check_bytes"]`, checked for `abiClean` (`x18`/`d8–d15`/raw-data cleanliness).
 - Closed operational `ByteSteps` (`byteSem`) `Returns` and `NativeProc.Returns` witnesses for
@@ -60,72 +49,46 @@ open LeanQbe.T.Examples.Native.CecProc
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
 
-open LeanQbe.T.Arm64.AsmV2.ImageCheck in
-arm64_chain_image cecImg := Linked.cecCert.code
-  from
-       [ ds0, ds1, ds2, ds3, ds4, ds5, ds6, ds7, ds8, ds9, ds10, ds11, ds12, ds13, ds14, ds15
-       , ds16, ds17, ds18, ds19, ds20, ds21, ds22, ds23, ds24, ds25, ds26, ds27, ds28, ds29
-       , ds30, ds31, ds32, ds33, ds34, ds35, ds36, ds37, ds38, ds39, ds40, ds41, ds42, ds43
-       , ds44, ds45, ds46, ds47, ds48, ds49, ds50, ds51, ds52, ds53 ]
-  with
-       [ wk0, wk1, wk2, wk3, wk4, wk5, wk6, wk7, wk8, wk9, wk10, wk11, wk12, wk13, wk14, wk15
-       , wk16, wk17, wk18, wk19, wk20, wk21, wk22, wk23, wk24, wk25, wk26, wk27, wk28, wk29
-       , wk30, wk31, wk32, wk33, wk34, wk35, wk36, wk37, wk38, wk39, wk40, wk41, wk42, wk43
-       , wk44, wk45, wk46, wk47, wk48, wk49, wk50, wk51, wk52, wk53 ]
-  unique cecCode_unique
-  proof cecCode_eq_flatten
+public section
 
-private theorem clean4 {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 : _root_.Program}
-    {rest : List _root_.Program} (h0 : p d0 = true) (h1 : p d1 = true)
-    (h2 : p d2 = true) (h3 : p d3 = true) (hr : p rest.flatten = true) :
-    p (d0 :: d1 :: d2 :: d3 :: rest).flatten = true := by
-  simp only [List.flatten_cons, happ, h0, h1, h2, h3, hr]; rfl
+meta section
 
-private theorem clean2 {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 : _root_.Program}
-    (hnil : p [] = true) (h0 : p d0 = true) (h1 : p d1 = true) :
-    p [d0, d1].flatten = true := by
-  simp only [List.flatten_cons, List.flatten_nil, happ, h0, h1, hnil]; rfl
+open Lean Elab Command Meta
+open LeanQbe.T.Native.RealizeCommonElab LeanQbe.T.AsmV2.ImageCheckElabCore
 
-public theorem cec_abiClean : abiClean Linked.cecCert.code = true := by
-  rw [cecCode_eq_flatten]
-  exact clean4 abiClean_append abiClean_ds0 abiClean_ds1 abiClean_ds2 abiClean_ds3
-    (clean4 abiClean_append abiClean_ds4 abiClean_ds5 abiClean_ds6 abiClean_ds7
-    (clean4 abiClean_append abiClean_ds8 abiClean_ds9 abiClean_ds10 abiClean_ds11
-    (clean4 abiClean_append abiClean_ds12 abiClean_ds13 abiClean_ds14 abiClean_ds15
-    (clean4 abiClean_append abiClean_ds16 abiClean_ds17 abiClean_ds18 abiClean_ds19
-    (clean4 abiClean_append abiClean_ds20 abiClean_ds21 abiClean_ds22 abiClean_ds23
-    (clean4 abiClean_append abiClean_ds24 abiClean_ds25 abiClean_ds26 abiClean_ds27
-    (clean4 abiClean_append abiClean_ds28 abiClean_ds29 abiClean_ds30 abiClean_ds31
-    (clean4 abiClean_append abiClean_ds32 abiClean_ds33 abiClean_ds34 abiClean_ds35
-    (clean4 abiClean_append abiClean_ds36 abiClean_ds37 abiClean_ds38 abiClean_ds39
-    (clean4 abiClean_append abiClean_ds40 abiClean_ds41 abiClean_ds42 abiClean_ds43
-    (clean4 abiClean_append abiClean_ds44 abiClean_ds45 abiClean_ds46 abiClean_ds47
-    (clean4 abiClean_append abiClean_ds48 abiClean_ds49 abiClean_ds50 abiClean_ds51
-    (clean2 abiClean_append abiClean_nil abiClean_ds52 abiClean_ds53)))))))))))))
+run_cmd do
+  let ns ← getCurrNamespace
+  let imgNm := ns ++ `cecImg
+  let shardNs := imgNm ++ `shards
+  let dirTy := mkConst ``_root_.Directive
+  let progTy := mkConst ``_root_.Program
+  let (progE, plan) ← liftTermElabM do
+    let progE ← elabChecked (← `(LeanQbe.T.LinkedCert.code Linked.cecCert)) progTy
+    let plan ← planProgShards progE (some 54) defaultAutoShardDirThreshold
+    return (progE, plan)
+  let shards ← liftTermElabM <| emitProgShards shardNs dirTy progTy progE plan
+  liftTermElabM do
+    let uPf ← elabUncheckedTerm
+      (← `(LeanQbe.T.Native.RealizeCommonElab.linkedCert_code_labelsUnique Linked.cecCert))
+    emitArm64ShardedImageDirect imgNm shardNs shards.chunksListE shards.dsConsts
+      #["cec_check_bytes"] uPf (mkConst shards.codeEqFlatNm)
+  discard <| liftTermElabM <| emitShardedBoolPred shardNs "abiClean" dirTy progTy progE
+    ``LeanQbe.T.Arm64.Native.abiClean ``LeanQbe.T.Arm64.Native.abiClean_flatten shards
+  discard <| liftTermElabM <| emitShardedBoolPred shardNs "noLitAddr" dirTy progTy progE
+    ``LeanQbe.T.Arm64.Native.noLitAddrProg ``LeanQbe.T.Arm64.Native.noLitAddrProg_flatten shards
+
+end
+
+end
+
+public theorem cec_abiClean : abiClean Linked.cecCert.code = true :=
+  cecImg.shards.abiClean_prog
 
 public theorem cec_noLitAddr :
     ∀ base : Int64, base.toUInt64.toNat + cecImg.image.text.size < 2 ^ 64 →
       noLitAddrProg (imageHostOf cecImg.core base).prog = true := by
   intro base _
-  rw [imageHostOf_prog, noLitAddrProg_append, cecCode_eq_flatten]
-  simp only [Bool.and_eq_true]
-  refine ⟨?_, noLitAddrProg_poolTail cecImg⟩
-  exact clean4 noLitAddrProg_append noLitAddr_ds0 noLitAddr_ds1 noLitAddr_ds2 noLitAddr_ds3
-    (clean4 noLitAddrProg_append noLitAddr_ds4 noLitAddr_ds5 noLitAddr_ds6 noLitAddr_ds7
-    (clean4 noLitAddrProg_append noLitAddr_ds8 noLitAddr_ds9 noLitAddr_ds10 noLitAddr_ds11
-    (clean4 noLitAddrProg_append noLitAddr_ds12 noLitAddr_ds13 noLitAddr_ds14 noLitAddr_ds15
-    (clean4 noLitAddrProg_append noLitAddr_ds16 noLitAddr_ds17 noLitAddr_ds18 noLitAddr_ds19
-    (clean4 noLitAddrProg_append noLitAddr_ds20 noLitAddr_ds21 noLitAddr_ds22 noLitAddr_ds23
-    (clean4 noLitAddrProg_append noLitAddr_ds24 noLitAddr_ds25 noLitAddr_ds26 noLitAddr_ds27
-    (clean4 noLitAddrProg_append noLitAddr_ds28 noLitAddr_ds29 noLitAddr_ds30 noLitAddr_ds31
-    (clean4 noLitAddrProg_append noLitAddr_ds32 noLitAddr_ds33 noLitAddr_ds34 noLitAddr_ds35
-    (clean4 noLitAddrProg_append noLitAddr_ds36 noLitAddr_ds37 noLitAddr_ds38 noLitAddr_ds39
-    (clean4 noLitAddrProg_append noLitAddr_ds40 noLitAddr_ds41 noLitAddr_ds42 noLitAddr_ds43
-    (clean4 noLitAddrProg_append noLitAddr_ds44 noLitAddr_ds45 noLitAddr_ds46 noLitAddr_ds47
-    (clean4 noLitAddrProg_append noLitAddr_ds48 noLitAddr_ds49 noLitAddr_ds50 noLitAddr_ds51
-    (clean2 noLitAddrProg_append rfl noLitAddr_ds52 noLitAddr_ds53)))))))))))))
+  exact noLitAddrProg_imageHostOf cecImg.core cecImg.shards.noLitAddr_prog base
 
 public theorem cecImg_ok : ImageOk cecImg.image ["cec_check_bytes"] :=
   ImageOk.of_checkValidNat (checkImageCore_validNat cecImg.core)
