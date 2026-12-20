@@ -688,11 +688,16 @@ extern \"C\" u64 wp_fnref_stack_dispatch(u64 bias, u64 x) {
 }
 "
 
+private def Cells64Aux : (k : Nat) → BitVec 64 → BitVec 64 →
+    Tup (fun _ => BitVec 64) (List.replicate k ()) → Mem 64 → Prop
+  | 0, p, v, () => cell64 p v
+  | k + 1, p, v, (v', vs) => cell64 p v ⋆ Cells64Aux k (p + 8#64) v' vs
+termination_by structural k => k
+
 private def Cells64 : (k : Nat) → BitVec 64 →
     Tup (fun _ => BitVec 64) (List.replicate k ()) → Mem 64 → Prop
   | 0, p, () => bytes p []
-  | 1, p, (v, ()) => cell64 p v
-  | k + 2, p, (v, vs) => cell64 p v ⋆ Cells64 (k + 1) (p + 8#64) vs
+  | k + 1, p, (v, vs) => Cells64Aux k p v vs
 
 private theorem bytes_to_cells64 :
     ∀ (k : Nat) {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64},
@@ -749,7 +754,7 @@ private theorem zero_cells64_to_zero_bytes (p : BitVec 64) {R : Mem 64 → Prop}
       (bytes (p + 8#64) (List.replicate 8 0) ⋆
         (bytes (p + 8#64 + 8#64) (List.replicate 8 0) ⋆
           bytes (p + 8#64 + 8#64 + 8#64) (List.replicate 8 0))))) m := by
-    simpa only [Cells64, cell64, bytes, hz8] using hm
+    simpa only [Cells64, Cells64Aux, cell64, bytes, hz8] using hm
   have h16 : List.replicate 8 (0 : UInt8) ++ List.replicate 8 (0 : UInt8) =
       List.replicate 16 (0 : UInt8) := rfl
   have h24 : List.replicate 8 (0 : UInt8) ++ List.replicate 16 (0 : UInt8) =
@@ -802,7 +807,7 @@ theorem wp_scoped_zeroize_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   intro p bs _ hlen _hdisjRo m1 hm1 done hdone
   obtain ⟨⟨k0, k1, k2, k3, ⟨⟩⟩, hmCells⟩ := bytes_to_cells64 4 (by decide) hlen hm1
   clear hm1
-  dsimp only [Cells64] at hmCells
+  dsimp only [Cells64, Cells64Aux] at hmCells
   sym =>
     fsteps
     · tactic =>
@@ -810,7 +815,8 @@ theorem wp_scoped_zeroize_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
         rename_i mOut hmOut
         have hzero : (Eq m ⋆ bytes p (List.replicate 32 0)) mOut :=
           zero_cells64_to_zero_bytes p (by
-            dsimp only [Cells64]; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
+            dsimp only [Cells64, Cells64Aux]
+            simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
             fperm hmOut)
         refine reclaim_memOnly_frame hzero (by decide) ?_
         intro m' hm'
@@ -828,7 +834,8 @@ theorem wp_scoped_zeroize_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
         rename_i mOut hmOut
         have hzero : (Eq m ⋆ bytes p (List.replicate 32 0)) mOut :=
           zero_cells64_to_zero_bytes p (by
-            dsimp only [Cells64]; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
+            dsimp only [Cells64, Cells64Aux]
+            simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
             fperm hmOut)
         refine reclaim_memOnly_frame hzero (by decide) ?_
         intro m' hm'
@@ -853,13 +860,13 @@ theorem wp_ref_capture_lambda_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   intro p bs _ hlen _hdisjRo m1 hm1 done hdone
   obtain ⟨⟨a0, ⟨⟩⟩, hmCell⟩ := bytes_to_cells64 1 (by decide) hlen hm1
   clear hm1
-  dsimp only [Cells64] at hmCell
+  dsimp only [Cells64, Cells64Aux] at hmCell
   sym =>
     fsteps
     tactic =>
       rename_i mOut hmOut
       refine reclaim_cells64 1 (init + x + 5#64, ()) (H' := Eq m) (m_out := mOut) (by decide)
-        (by dsimp only [Cells64]; fperm hmOut) ?_
+        (by dsimp only [Cells64, Cells64Aux]; fperm hmOut) ?_
       intro m' hm'
       subst hm'
       dsimp only [wpRoInd, vals, Arg.val]
@@ -895,7 +902,7 @@ theorem wp_fnref_stack_dispatch_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv
   intro p bs _ hlen _hdisjRo m1 hm1 done hdone
   obtain ⟨⟨c0, ⟨⟩⟩, hmCell⟩ := bytes_to_cells64 1 (by decide) hlen hm1
   clear hm1
-  dsimp only [Cells64] at hmCell
+  dsimp only [Cells64, Cells64Aux] at hmCell
   sym =>
     fsteps
     fcall_ind hΨ
@@ -906,7 +913,7 @@ theorem wp_fnref_stack_dispatch_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv
           fsteps
           tactic =>
             refine reclaim_cells64 1 (bias, ()) (H' := Eq m) (m_out := mCall) (by decide)
-              (by dsimp only [Cells64]; fperm hmCall) ?_
+              (by dsimp only [Cells64, Cells64Aux]; fperm hmCall) ?_
             intro m' hm'
             subst hm'
             dsimp only [wpRoInd, vals, Arg.val]
