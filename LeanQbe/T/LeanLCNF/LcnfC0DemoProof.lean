@@ -264,7 +264,7 @@ def demoNatStrEnv : Env :=
 
 /-- Combined linked environment (`rtC0CoreEnv` on runtime, `demoNatStrEnv` on `demoNatStrProgMod`).
 -/
-def demoNatStrLinkedEnv : Env :=
+@[expose] def demoNatStrLinkedEnv : Env :=
   linkRtC0Env demoNatStrEnv
 
 private theorem demoNatStrSpecEntries_nodup :
