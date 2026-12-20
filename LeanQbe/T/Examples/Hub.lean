@@ -1816,6 +1816,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillDfsOps
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillHasBVar
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillSnap
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcRemExtKillWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapKissatFinalBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapKissatFinalTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapKissatFinalWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapPrepBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapPrepTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcSnapPrepWitness
