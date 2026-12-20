@@ -856,7 +856,7 @@ discharged unconditionally inside `lkSfModeVCb_total_safe`! -/
     (rt blk rsl ev roH pm cw cs pins np pExec : BitVec 64)
     (pes : List PinEntryTuple) (mvM : UnivModeVBlob) : Prop :=
   ∀ (wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64)
-    (werr0 uc pi cpi : BitVec 32)
+    (uc pi cpi : BitVec 32)
     (kind t1 : BitVec 32) (pN iN sL fu pf u8 u9 u10 u11 u12 : BitVec 64)
     (tr : RoWpTrigVal) (mObj : Mem 64)
     (envData : LkDecodeEnvData) (st : DecodeSt) (roots hBag : Bag)
@@ -872,7 +872,7 @@ discharged unconditionally inside `lkSfModeVCb_total_safe`! -/
     hBag = mvTc.bag → sfSafeMvTcInv st blk mvEnv mvTc →
     (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
      TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-       fuel0 werr0 uc pi cpi cenv cver ⋆
+       fuel0 0#32 uc pi cpi cenv cver ⋆
      envData.mem st envP ⋆
      mvTc.mem st blk rt 0#64 mvEnv ⋆
      lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
@@ -919,7 +919,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
       [lk_sf_mk_cs_app3, lk_sf_mk_expected_cs_type, lk_sf_mode_v_check_proof]).Has
       "lk_sf_mode_v_check_proof" S_chkPrf)
     {rt wctx e envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
-    {werr0 uc pi cpi : BitVec 32}
+    {uc pi cpi : BitVec 32}
     {blk rsl ev roH pm cw cs pins np pExec : BitVec 64}
     {pes : List PinEntryTuple} {mvM : UnivModeVBlob}
     {envData : LkDecodeEnvData} {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop}
@@ -933,7 +933,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
     (hm : (lkDecodeModel.inv rt st
              (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
            TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-             fuel0 werr0 uc pi cpi cenv cver ⋆
+             fuel0 0#32 uc pi cpi cenv cver ⋆
            (if envP = 0#64 then emp else envData.mem st envP) ⋆
            lkDecodeModeVBlkBodyInv sfSafeMvTcInv rt blk rsl ev roH pm cw cs pins np pExec pes mvM
              st hBag ⋆ F) m)
@@ -975,7 +975,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
       (by simpa [bagAdd_empty_left] using hm')
   by_cases h0 : rt = 0#64 ∨ wctx = 0#64 ∨ blk + 296#64 = 0#64 ∨ e = 0#64
   · rw [ite_eq_left h0]
-    exact hRetZero werr0 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
+    exact hRetZero 0#32 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
       (fun h => ⟨hEnvSafe h, rfl⟩) (by rwa [bagAdd_empty_left])
   rw [ite_eq_right h0]
   have ⟨hrt0, h01⟩ := not_or.mp h0; have ⟨hw0, h02⟩ := not_or.mp h01
@@ -988,7 +988,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
     obtain ⟨R0, hm0E⟩ := hEnv0M
     refine ⟨0#64, 0#64, R0, hm0E, ?_⟩
     rw [ite_eq_left (Or.inl rfl)]
-    exact hRetZero werr0 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
+    exact hRetZero 0#32 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
       (fun h => absurd henv0 h) (by rwa [bagAdd_empty_left])
   have hEnvS0 := hEnvSafe henv0
   rw [ite_eq_right henv0, ite_eq_right henv0] at hm
@@ -998,7 +998,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
     obtain ⟨mE0, mO0, huE0, hdE0, hE0, hO0⟩ := sep_iff.mp (by fperm hm :
       (envData.mem st envP ⋆
         (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-          fuel0 werr0 uc pi cpi cenv cver ⋆
+          fuel0 0#32 uc pi cpi cenv cver ⋆
          lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
          lkDecodeModeVBlkBodyInv sfSafeMvTcInv rt blk rsl ev roH pm cw cs pins np pExec pes mvM
            st hBag ⋆ F)) m)
@@ -1014,7 +1014,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
       st hBag ⋆
       (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-         fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ F)) m)
+         fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ F)) m)
   rcases hInv with ⟨hnp1, hnpLe, hpins0, hpesL, hDen0, mvTc, mvEnv, hBagEq0, hMvSafe0, hmBlk⟩
   obtain ⟨mTc0, mMid0, huM, hdM, hTcM0, hMidRest0⟩ := sep_iff.mp (by fperm hmBlk :
     (mvTc.mem st blk rt 0#64 mvEnv ⋆
@@ -1024,7 +1024,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
     sep_iff.mp hMidRest0
   have hmUnp : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
       TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-        fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
+        fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
       mvTc.mem st blk rt 0#64 mvEnv ⋆ lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
       lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
       lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
@@ -1038,7 +1038,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
     by framecalc using hmUnp, ?_⟩
   by_cases hmBad : blk = 0#64 ∨ blk + 216#64 = 0#64 ∨ blk + 248#64 = 0#64 ∨ pExec = 0#64 ∨ pm = 0#64
   · rw [ite_eq_left hmBad]
-    exact hRetZero werr0 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
+    exact hRetZero 0#32 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
       (fun _ => ⟨hEnvS0, rfl⟩)
       (by rw [ite_eq_right henv0, ite_eq_right henv0, bagAdd_empty_left]; exact hm)
   rw [ite_eq_right hmBad]
@@ -1050,7 +1050,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
       envD'.bag = envData.bag → sfSafeEnvInv st envP envD' →
       (lkDecodeModel.inv rt st (bagAdd envD'.bag (bagAdd hBag roots)) ⋆
         TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-          fuel0 werr0 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆
+          fuel0 0#32 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆
         mvTc.mem st blk rt 0#64 mvEnv ⋆ lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
         lkSfWpTriggerMem (blk + 248#64) t0' t1 t2' t3' t4' t5' t6' ⋆
         lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
@@ -1061,7 +1061,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
         (mvTc.mem st blk rt 0#64 mvEnv ⋆ univPinArrayMem pins pes ⋆
          lkDecodeModel.inv rt st (bagAdd envD'.bag (bagAdd hBag roots)) ⋆
          TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-           fuel0 werr0 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆ F)) mX :=
+           fuel0 0#32 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆ F)) mX :=
       sep_mono (P := lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
         lkSfWpTriggerMem (blk + 248#64) t0' t1 t2' t3' t4' t5' t6' ⋆
         lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
@@ -1072,20 +1072,20 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
         pes mvM st hBag ⋆
         (lkDecodeModel.inv rt st (bagAdd envD'.bag (bagAdd hBag roots)) ⋆
          TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-           fuel0 werr0 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆ F)) mX :=
+           fuel0 0#32 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆ F)) mX :=
       sep_mono (P := mvTc.mem st blk rt 0#64 mvEnv ⋆
         lkDecodeModeVBlkBodyMidMem blk rsl ev roH pm cw cs pins np pExec ⋆
         univPinArrayMem pins pes)
         (fun _ h => ⟨hnp1, hnpLe, hpins0, hpesL, hDen0, mvTc, mvEnv, hBagEq0, hMvSafe0, h⟩)
         (by framecalc using hMidX)
-    exact hRetZero werr0 envD' st bagEmpty hBag mX (LkDecodePreservesOn.refl _ _ _)
+    exact hRetZero 0#32 envD' st bagEmpty hBag mX (LkDecodePreservesOn.refl _ _ _)
       (fun _ => ⟨hES', hbg'⟩)
       (by rw [ite_eq_right henv0, ite_eq_right henv0, bagAdd_empty_left]; framecalc using hBodyX)
   -- Split `lkDecodeModel.inv` ONCE so Gates 1 & 3 share the exact `mObj`!
   obtain ⟨w, mObj, hRo, _, _, _, hmSp, hRepack⟩ := lkDecodeInv_split_mObj (by fperm hmUnp :
     (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
       (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-        fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
+        fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
        mvTc.mem st blk rt 0#64 mvEnv ⋆ lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
        lkSfWpTriggerMem (blk + 248#64) t0 t1 t2 t3 t4 t5 t6 ⋆
        lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
@@ -1118,7 +1118,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
        lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
        Eq mObj ⋆
        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-         fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
+         fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
        mvTc.mem st blk rt 0#64 mvEnv ⋆ lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
        lkSfWpTriggerMem (blk + 248#64) kind' t1 pN iN sL fu pf ⋆
        lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
@@ -1126,14 +1126,14 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
        univPinArrayMem pins pes ⋆ F) mX →
       (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-         fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
+         fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
        mvTc.mem st blk rt 0#64 mvEnv ⋆ lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
        lkSfWpTriggerMem (blk + 248#64) kind' t1 pN iN sL fu pf ⋆
        lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
          roH pm cw cs pExec u8 u9 u10 u11 u12 ⋆
        univPinArrayMem pins pes ⋆ F) mX := fun regs' mX hmX => by
     have h := hRepack regs' (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-        fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
+        fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆
       mvTc.mem st blk rt 0#64 mvEnv ⋆ lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
       lkSfWpTriggerMem (blk + 248#64) kind' t1 pN iN sL fu pf ⋆
       lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
@@ -1192,7 +1192,7 @@ theorem lkSfModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain sem
   rw [ite_eq_right hpo]
   -- Isolated proof-check boundary: `lk_sf_mode_v_check_proof` (`SfModeVCheckProofSafe`)!
   dsimp only [lkCps, lkSfModeVExecSpec]
-  refine hPrfSafe wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver werr0 uc pi cpi
+  refine hPrfSafe wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver uc pi cpi
     kind' t1 pN iN sL fu pf u8 u9 u10 u11 u12 tr mObj envData1 st roots hBag mvTc mvEnv F m3 _
     hrt0 hw0 henv0 hblk0 hpEx0 hpm0 hk23 hroNz hRo hpRo hiRo hpfRo hpfDep hEnvS1 hDen0 hBagEq0
     hMvSafe0 (by rw [hbg1]; framecalc using hm3)
@@ -1353,7 +1353,7 @@ theorem lkSfModeVCb_satisfies_accelCbTotalSafe {L1Mod L2PlainMod L2Mod : Module}
     SfModeVAccelCbTotalSafe Ψ rt pCb (blk + 296#64)
       (lkDecodeModeVBlkBodyInv sfSafeMvTcInv rt blk rsl ev roH pm cw cs pins np pExec pes mvM)
       (SfModeVRootsIn rsl ev roH pm cw cs pes) := by
-  intro wctx e envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver werr0 uc pi cpi envData
+  intro wctx e envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver uc pi cpi envData
     st roots hBag F_cb m Q _ _ _ _ hMvRoots hE _ hEnvSafe hm hOut
   exact hΨ _ m Q _ (lkSfModeVCb_total_safe deps ro hL1Le hndRt hCpM hChkPrf hExecAddr hMvMeta
     hMvRoots (fun _ _ _ _ _ => hE) hEnvSafe hm hPrfSafe hOut)
@@ -1839,7 +1839,7 @@ theorem lkTcAccelDispatch_modeV_total_safe {Ψ : CodeSpecEnv}
     intro m2b hm2b
     -- Call `hCbSafe` with `inHook = 1#32` held read-only inside `F_cb`!
     refine hCbSafe hh0 hcb0 hwp0 hih0 (hCbCtxNz hh0 hcb0 hwp0 hih0)
-      raw e envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel0 cenv cver 0#32 0#32 1#32 1#32
+      raw e envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel0 cenv cver 0#32 1#32 1#32
       envData st1 roots hBag
       (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆
        region (raw + 96#64) (cap - 96) ⋆ cell64 tc stPtr ⋆ cell64 stPtr rt ⋆

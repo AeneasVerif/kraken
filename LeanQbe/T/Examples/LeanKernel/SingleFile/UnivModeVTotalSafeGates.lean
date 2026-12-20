@@ -2432,7 +2432,7 @@ held with `inHook = 1#32` inside `F_cb` throughout the callback!), inhabited by 
     (HookBodyInv : DecodeSt → Bag → Mem 64 → Prop) (RootsOk : Bag → Prop) : Prop :=
   ∀ (wctx e envP : BitVec 64)
     (wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64)
-    (werr0 uc pi cpi : BitVec 32)
+    (uc pi cpi : BitVec 32)
     (envData : LkDecodeEnvData)
     (st : DecodeSt) (roots hBag : Bag) (F_cb : Mem 64 → Prop) (m : Mem 64)
     (Q : Post [i64]),
@@ -2444,7 +2444,7 @@ held with `inHook = 1#32` inside `F_cb` throughout the callback!), inhabited by 
     (lkDecodeModel.inv rt st
         (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
       TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-        fuel0 werr0 uc pi cpi cenv cver ⋆
+        fuel0 0#32 uc pi cpi cenv cver ⋆
       (if envP = 0#64 then emp else envData.mem st envP) ⋆
       HookBodyInv st hBag ⋆ F_cb) m →
     (∀ (rawR : BitVec 64) (werr' : BitVec 32) (envData' : LkDecodeEnvData)

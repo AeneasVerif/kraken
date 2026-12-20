@@ -54,7 +54,7 @@ Wave-E5 (`hSafe-B`) foundation:
    - Zero-mock lifters (`sfCanonΓL1_has_finish_mpz_limbs`, `sfCanonΓL1_has_nat_from_sized_bytes`,
      `sfCanonΓL1_has_corevm_exec_cb`) directly into `sfCanonΓL1 lkSfRtLiveMod ro`, plus
      `lkDecodeInv_as_roNat` and `lkDecodeInv_nat_from_sized_bytes` over `lkDecodeModel.inv`
-     (consumed by `lkSfCoreVmExecCb_total_safe` in `UnivModeVTotalSafeAll`)!
+     (consumed by `lkSfCoreVmExecCb_total_safe` in `UnivModeVTotalSafeCoreVm`)!
 -/
 
 set_option autoImplicit false

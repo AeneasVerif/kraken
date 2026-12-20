@@ -1587,7 +1587,7 @@ private theorem mvCb_sfPropOom_wctx {wctx envP wcE wcC wcL dcE dcC dcL fuel0 cen
     (rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64)
     (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (rsl ev roH pm cw cs : BitVec 64) : Prop :=
   ∀ (wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64)
-    (werr0 uc pi cpi : BitVec 32)
+    (uc pi cpi : BitVec 32)
     (idx : Nat) (hidx : idx < bins.length) (b0N b1N proofE t7 : BitVec 64)
     (b0 b1 : ByteArray) (workCap n0 n1 : Nat) (proofExpr : LkExpr)
     (envData : LkDecodeEnvData) (st : DecodeSt) (roots hBag : Bag)
@@ -1605,7 +1605,7 @@ private theorem mvCb_sfPropOom_wctx {wctx envP wcE wcC wcL dcE dcC dcL fuel0 cen
     hBag = mvTc.bag → sfSafeMvTcInv st blk mvEnv mvTc → shW.length = bins.length →
     (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
      TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-       fuel0 werr0 uc pi cpi cenv cver ⋆
+       fuel0 0#32 uc pi cpi cenv cver ⋆
      envData.mem st envP ⋆
      mvTc.mem st blk rt 0#64 mvEnv ⋆
      lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
@@ -1658,7 +1658,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
       Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) →
       ∃ rc : UInt64, NativeBinAlignedSlabIndep bin b0 b1 workCap rc)
     {rt wctx e cbCtx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
-    {werr0 uc pi cpi : BitVec 32}
+    {uc pi cpi : BitVec 32}
     {blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
     {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
     {envData : LkDecodeEnvData} {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop}
@@ -1671,7 +1671,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     (hm : (lkDecodeModel.inv rt st
              (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
            TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-             fuel0 werr0 uc pi cpi cenv cver ⋆
+             fuel0 0#32 uc pi cpi cenv cver ⋆
            (if envP = 0#64 then emp else envData.mem st envP) ⋆
            SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
              pes mvM rsl ev roH pm cw cs st hBag ⋆ F) m)
@@ -1717,7 +1717,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
       (by simpa [bagAdd_empty_left] using hm')
   by_cases h0 : rt = 0#64 ∨ wctx = 0#64 ∨ cbCtx = 0#64 ∨ e = 0#64
   · rw [ite_eq_left h0]
-    exact hRetZero werr0 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
+    exact hRetZero 0#32 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
       (fun h => ⟨hEnvSafe h, rfl⟩) (by rwa [bagAdd_empty_left])
   rw [ite_eq_right h0]
   have ⟨hrt0, h01⟩ := not_or.mp h0; have ⟨hw0, h02⟩ := not_or.mp h01
@@ -1730,7 +1730,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     obtain ⟨R0, hm0E⟩ := hEnv0M
     refine ⟨0#64, 0#64, R0, hm0E, ?_⟩
     rw [ite_eq_left (Or.inl rfl)]
-    exact hRetZero werr0 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
+    exact hRetZero 0#32 envData st bagEmpty hBag m (LkDecodePreservesOn.refl _ _ _)
       (fun h => absurd henv0 h) (by rwa [bagAdd_empty_left])
   have hEnvS0 := hEnvSafe henv0
   rw [ite_eq_right henv0, ite_eq_right henv0] at hm
@@ -1740,7 +1740,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     obtain ⟨mE0, mO0, huE0, hdE0, hE0, hO0⟩ := sep_iff.mp (by fperm hm :
       (envData.mem st envP ⋆
         (TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-          fuel0 werr0 uc pi cpi cenv cver ⋆
+          fuel0 0#32 uc pi cpi cenv cver ⋆
          lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
          SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
            pes mvM rsl ev roH pm cw cs st hBag ⋆ F)) m)
@@ -1756,7 +1756,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
       pes mvM rsl ev roH pm cw cs st hBag ⋆
       (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
        TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-         fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ F)) m)
+         fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ F)) m)
   rcases hInv with ⟨hblk0, hpins0, hnp1, hnpLe, hpesL, htbl0, hbins1, hbinsLe,
     htr0, hsh0, hsba0, hzba0, hu640, hTblRo, hDen0, ⟨headE0, hHead0, hHeadGnd0⟩,
     mvTc, mvEnv, mrd, fl, rsv, trW, shW, hBagEq0, hMvSafe0, htrL, hshL, hmCtx⟩
@@ -1771,7 +1771,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
       show (1024 : Nat) % 2 ^ 64 = 1024 from rfl, Nat.mod_eq_of_lt hlt64]; omega
   have hmUnp : (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
       TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-        fuel0 werr0 uc pi cpi cenv cver ⋆
+        fuel0 0#32 uc pi cpi cenv cver ⋆
       envData.mem st envP ⋆ mvTc.mem st blk rt 0#64 mvEnv ⋆
       lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
         sbaH zbaH u64H mrd fl rsv ⋆
@@ -1797,7 +1797,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
       trW'.length = 8 → envD'.bag = envData.bag → sfSafeEnvInv st envP envD' →
       (lkDecodeModel.inv rt st (bagAdd envD'.bag (bagAdd hBag roots)) ⋆
         TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-          fuel0 werr0 uc pi cpi cenv cver ⋆
+          fuel0 0#32 uc pi cpi cenv cver ⋆
         envD'.mem st envP ⋆ mvTc.mem st blk rt 0#64 mvEnv ⋆
         lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
           sbaH zbaH u64H mrd fl rsv ⋆
@@ -1807,7 +1807,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
         pes mvM rsl ev roH pm cw cs st hBag ⋆
         (lkDecodeModel.inv rt st (bagAdd envD'.bag (bagAdd hBag roots)) ⋆
          TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-           fuel0 werr0 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆ F)) mX :=
+           fuel0 0#32 uc pi cpi cenv cver ⋆ envD'.mem st envP ⋆ F)) mX :=
       sep_mono (P := mvTc.mem st blk rt 0#64 mvEnv ⋆
         lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
           sbaH zbaH u64H mrd fl rsv ⋆
@@ -1816,7 +1816,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
           hzba0, hu640, hTblRo, hDen0, ⟨headE0, hHead0, hHeadGnd0⟩,
           mvTc, mvEnv, mrd, fl, rsv, trW', shW, hBagEq0, hMvSafe0, htrL', hshL, h⟩)
         (by framecalc using hmX)
-    exact hRetZero werr0 envD' st bagEmpty hBag mX (LkDecodePreservesOn.refl _ _ _)
+    exact hRetZero 0#32 envD' st bagEmpty hBag mX (LkDecodePreservesOn.refl _ _ _)
       (fun _ => ⟨hES', hbg'⟩)
       (by rw [ite_eq_right henv0, ite_eq_right henv0, bagAdd_empty_left]; framecalc using hPack)
   -- Gate 4: discharge REAL `lk_sf_nb_recognize_trigger` over `lkDecodeModel.inv`!
@@ -1837,7 +1837,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
       (array64 singH shW ⋆
         (lkDecodeModel.inv rt st (bagAdd envData.bag (bagAdd hBag roots)) ⋆
          TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-           fuel0 werr0 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ mvTc.mem st blk rt 0#64 mvEnv ⋆
+           fuel0 0#32 uc pi cpi cenv cver ⋆ envData.mem st envP ⋆ mvTc.mem st blk rt 0#64 mvEnv ⋆
          lkSfNativeBinCtxMem cbCtx blk pins np tbl (BitVec.ofNat 64 bins.length) trBuf singH
            sbaH zbaH u64H mrd fl rsv ⋆
          array64 trBuf [BitVec.ofNat 64 idx, b0N, b1N, BitVec.ofNat 64 b0.size,
@@ -1877,7 +1877,7 @@ theorem lkSfNativeBinCb_total_safe {L1Mod L2PlainMod L2Mod : Module} {semL2Plain
     exact hPackCur _ envData1 m3 rfl hbg1 hEnvS1 (by rw [hbg1]; framecalc using hm3)
   rw [ite_eq_right hpo]
   -- Isolated proof-check boundary: `lk_sf_nb_check_proof` (`SfNativeBinCheckProofSafe`)!
-  refine hPrfSafe wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver werr0 uc pi cpi
+  refine hPrfSafe wctx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver uc pi cpi
     idx hidx b0N b1N aHwpP t7 b0 b1 workCap n0 n1 aHwpE envData1 st roots hBag
     mvTc mvEnv mrd fl rsv shW F m3 _ hrt0 hw0 hc0 henv0 hfit hwLe hb0Den hb1Den hEnc0 hEnc1
     haHwpDen hPrfDep hEnvS1 hDen0 hBagEq0 hMvSafe0 hshL (by rw [hbg1]; framecalc using hm3)
@@ -2066,7 +2066,7 @@ theorem lkSfNativeBinCb_kissat_total_safe {L1Mod L2PlainMod L2Mod : Module}
       (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
       "lk_sf_nb_check_proof" S_chkPrf)
     {rt wctx e cbCtx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
-    {werr0 uc pi cpi : BitVec 32}
+    {uc pi cpi : BitVec 32}
     {blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
     {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
     {envData : LkDecodeEnvData} {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop}
@@ -2079,7 +2079,7 @@ theorem lkSfNativeBinCb_kissat_total_safe {L1Mod L2PlainMod L2Mod : Module}
     (hm : (lkDecodeModel.inv rt st
              (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
            TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-             fuel0 werr0 uc pi cpi cenv cver ⋆
+             fuel0 0#32 uc pi cpi cenv cver ⋆
            (if envP = 0#64 then emp else envData.mem st envP) ⋆
            SfNativeBinCtxInv ro [bvSolveVerifiedBin] rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
              u64H pes mvM rsl ev roH pm cw cs st hBag ⋆ F) m)
@@ -2126,7 +2126,7 @@ theorem lkSfNativeBinCb_multi5_total_safe {L1Mod L2PlainMod L2Mod : Module}
       (sfCanonΓplain L1Mod L2PlainMod semL2Plain ro) nbPreCbGates).Has
       "lk_sf_nb_check_proof" S_chkPrf)
     {rt wctx e cbCtx envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver : BitVec 64}
-    {werr0 uc pi cpi : BitVec 32}
+    {uc pi cpi : BitVec 32}
     {blk pins np tbl trBuf singH sbaH zbaH u64H : BitVec 64}
     {pes : List PinEntryTuple} {mvM : UnivModeVBlob} {rsl ev roH pm cw cs : BitVec 64}
     {envData : LkDecodeEnvData} {st : DecodeSt} {roots hBag : Bag} {F : Mem 64 → Prop}
@@ -2139,7 +2139,7 @@ theorem lkSfNativeBinCb_multi5_total_safe {L1Mod L2PlainMod L2Mod : Module}
     (hm : (lkDecodeModel.inv rt st
              (bagAdd (if envP = 0#64 then bagEmpty else envData.bag) (bagAdd hBag roots)) ⋆
            TypeChecker.LiveAccelWp.lkWhnfCtxMem wctx envP wcE wcC wcL dcE dcC dcL
-             fuel0 werr0 uc pi cpi cenv cver ⋆
+             fuel0 0#32 uc pi cpi cenv cver ⋆
            (if envP = 0#64 then emp else envData.mem st envP) ⋆
            SfNativeBinCtxInv ro multi5VerifiedBins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH
              u64H pes mvM rsl ev roH pm cw cs st hBag ⋆ F) m)
@@ -2198,7 +2198,7 @@ theorem lkSfNativeBinCb_satisfies_accelCbTotalSafe {L1Mod L2PlainMod L2Mod : Mod
       (SfNativeBinCtxInv ro bins rt cbCtx blk pins np tbl trBuf singH sbaH zbaH u64H
         pes mvM rsl ev roH pm cw cs)
       (fun roots => SfModeVRootsIn rsl ev roH pm cw cs pes roots ∧ 0 < roots u64H) := by
-  intro wctx e envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver werr0 uc pi cpi envData
+  intro wctx e envP wcE wcC wcL dcE dcC dcL fuel0 cenv cver uc pi cpi envData
     st roots hBag F_cb m Q _ _ _ _ ⟨hMvRoots, hu64Root⟩ hE _ hEnvSafe hm hOut
   refine hΨ _ m Q _ (lkSfNativeBinCb_total_safe deps ro bins hL1Le hndRt hCpM hChkPrf
     hSlabIndep hMvRoots hu64Root (fun _ _ _ _ _ => hE) hEnvSafe hm hPrfSafe
