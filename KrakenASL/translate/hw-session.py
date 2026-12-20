@@ -618,7 +618,11 @@ class Judge:
             self.stats[H.KNOWN_TAGGED] += 1
 
     def tagbr(self, t, res):
-        cat_ok, cat_bad = "known #399 (tagged branch)", "#399 CHANGED (tagged branch)"
+        # The spec side is predicted from the witness with top-byte-ignore on for user addresses
+        # (`witnessTbi`, Linux's configuration), so it lands at the untagged address as the
+        # processor does: Kraken (which keeps the tag in the PC) is the side that differs.
+        cat_ok = "known #399 (tagged branch: Kraken differs, spec agrees with hardware)"
+        cat_bad = "#399 CHANGED (tagged branch)"
         if res is None:
             return self.bad("harness", f"{t['name']}: no dump")
         why = []
@@ -640,9 +644,14 @@ class Judge:
         spc = ("faults" if sd is None else "PC keeps the tag" if int(sd["pc"], 16) == tagged
                else "PC untagged" if int(sd["pc"], 16) == land else f"PC {sd['pc']}")
         self.notes["tagbr spec"][spc] += 1
+        # The spec (top-byte-ignore on) must complete and agree with the processor.
+        sbad = ([f"spec does not complete ({spc})"] if sd is None and hw is not None
+                else H.check("Spec", sd, hw))
+        if sbad:
+            self.bad("SPEC!=HW", f"(tagged branch) {t['name']} {t['cls']}: " + "; ".join(sbad[:4]))
         if why:
             self.bad(cat_bad, f"{t['name']} {t['cls']}: " + "; ".join(why[:4]))
-        else:
+        elif not sbad:
             self.stats[cat_ok] += 1
 
     def missp(self, t, res):
@@ -756,6 +765,14 @@ def judge(tarpath):
                      f"(results: commit {meta['commit']}); check out that commit")
         head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True,
                               text=True).stdout.strip()
+        # Another checkout (e.g. a descendant with corrected predictions) is accepted as long as
+        # its test data and generator inputs are the results' (checked above and below); the
+        # predictions are always recomputed here.
+        rel = ("" if meta["commit"] == head else
+               f"; judged at {head}, " + ("a descendant" if subprocess.run(
+                   ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", meta["commit"], head],
+                   capture_output=True).returncode == 0 else "not a descendant")
+               + " of it, with identical hwtests data; predictions recomputed at that checkout")
         say("regenerating the tests and predictions (lake) ...")
         _, gen = generate()
         for k in KIND_NAMES:
@@ -772,8 +789,7 @@ def judge(tarpath):
                   f"- machine: {meta['machine']}, kernel {meta['kernel']}; toolchain "
                   f"{meta['toolchain']}; build failures {meta['build_failures']}",
                   f"- commit {meta['commit']}" + (" (dirty)" if meta["dirty"] else "")
-                  + ("" if meta["commit"] == head else f"; this checkout is at {head}")
-                  + "; data sha256 match this checkout and the generator",
+                  + rel + "; data sha256 match this checkout and the generator",
                   f"- core types: {meta['core_note']}",
                   f"- tests: " + ", ".join(f"{k} {v}" for k, v in meta["counts"].items()), ""]
         failed = False

@@ -140,7 +140,7 @@ models' predictions here. The kinds of test:
 |---|---|---|
 | `main` | 10 per class, random (`kraken_asl_diff hw`) | the processor agrees with both models |
 | `tagdata` | loads/stores, tagged base (#399) | completes as for the untagged address; Kraken faults (`known #399 (tagged data)`) |
-| `tagbr` | `BR`/`BLR`/`RET` to a tagged address (#399) | lands at the untagged address; Kraken's PC keeps the tag, so the theorems are silent (`known #399 (tagged branch)`) |
+| `tagbr` | `BR`/`BLR`/`RET` to a tagged address (#399) | lands at the untagged address, as the spec does with top-byte-ignore on (`witnessTbi`); Kraken's PC keeps the tag, so the theorems are silent (`known #399 (tagged branch: Kraken differs, spec agrees with hardware)`); the spec disagreeing is `SPEC!=HW` |
 | `missp` | loads/stores/pairs through a misaligned SP | the processor faults (`SCTLR_EL1.SA0` set), as Kraken and the spec do; completing is `SA0 CLEAR?` |
 | `straddle` | pairs with one element in an unmapped 64 KiB chunk (both edges, X and SP base) | every side faults; completing fails. The fault address, whether a faulting `STP` wrote its mapped half and whether the base was written back are recorded |
 | `unpred` | the CONSTRAINED UNPREDICTABLE shapes of `Instr.unpredictable` (#396) | recorded only, per shape, next to Kraken's one meaning; never fails |

@@ -621,6 +621,11 @@ def runSpec (e : Enc) (σ : St) (allOnes : Bool) (base : BitVec 64 := memBase) :
   | .ok (.error (_, _)) => .fault "other exception"
   | .error m => .specFail m
 
+/-- The witness with top-byte-ignore on for user addresses (`tbiTCR`), as Linux runs user space:
+the state of `witness_tbi_ok`. The tagged hardware tests (`hwtag`, `hwkind tagbr`) predict the
+spec's outcome from it. -/
+def witnessTbi (s : MachineData) (pc : Int64) : St := witnessCU witnessOracle s pc tbiTCR
+
 /-- The components both runs of a side agree on. -/
 def determined : Result → Result → Option (List (String × Option String))
   | .ok a, .ok b => some (a.zipWith (fun (n, x) (_, y) => (n, if x == y then some x else none)) b)
@@ -944,8 +949,9 @@ def asmLine (pc : Int64) (i : Instr) : String :=
 
 - `tagbr`: `BR`, `BLR`, `RET` through a register whose top byte is `hwTag`, the rest a landing
   address. With top-byte-ignore on, the processor branches to the untagged address; Kraken's PC
-  keeps the tag (not `Low`: the theorems are silent). `target` is the untagged address and
-  `tagReg` the register.
+  keeps the tag (not `Low`: the theorems are silent). The spec's outcome is from `witnessTbi`
+  (top-byte-ignore on, as Linux), so it lands at the untagged address too. `target` is the
+  untagged address and `tagReg` the register.
 - `missp`: loads and stores (and pairs) with SP as the base and SP not a multiple of 16, the access
   otherwise within the data memory. `specSa0Clear` is the spec's outcome from the witness with
   `SCTLR_EL1.SA0` clear (the witness sets it); the test is redrawn unless the access completes
@@ -1096,7 +1102,8 @@ def hwKindMain (kind : String) (seed n : Nat) : IO UInt32 := do
       g := g'
       let some (t, base, target, extra) := v? | continue
       let p : Std.Rco Int64 := ⟨t.pc, t.pc + 4⟩
-      let σ := witness t.s t.pc
+      -- (tagged branches: the spec under Linux's configuration, top-byte-ignore on)
+      let σ := if kind == "tagbr" then witnessTbi t.s t.pc else witness t.s t.pc
       let s0 := runSpec t.e σ false base
       let s1 := runSpec t.e σ true base
       let extra ← if kind == "missp" then do
@@ -1151,7 +1158,7 @@ public def main (args : List String) : IO UInt32 := do
         let u1 := runKraken t.i t.s p true
         let v := (t.s.regs.getXReg x).toBitVec ||| BitVec.ofNat 64 (hwTag * 2 ^ 56)
         let t := { t with s := { t.s with regs := t.s.regs.setXReg x v } }
-        let σ := witness t.s t.pc
+        let σ := witnessTbi t.s t.pc
         IO.println (hwJson t (runKraken t.i t.s p false) (runKraken t.i t.s p true)
           (runSpec t.e σ false) (runSpec t.e σ true)
           s!",\"tag\":{hwTag},\"tagReg\":{x.num},\"untagged\":[{jsonComps u0},{jsonComps u1}]")
