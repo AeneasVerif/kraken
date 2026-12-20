@@ -140,3 +140,4 @@ instr_udiv
 instr_umaddl
 instr_umsubl
 instr_umulh
+instr_hint

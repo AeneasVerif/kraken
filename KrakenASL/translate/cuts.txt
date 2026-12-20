@@ -13,3 +13,26 @@ AArch64_TakeExceptionInDebugState  # external debug
 AArch32_Abort                      # AArch32 state
 AArch32_Undefined                  # AArch32 state
 AArch32_TakeUndefInstrException    # AArch32 state
+ImpDefBits                         # implementation-defined bits: reached only by hints other than NOP
+Hint_Yield                         # HINT: operations other than NOP (instr_hint is in scope for NOP's word)
+Hint_DGH                           # HINT: operations other than NOP
+Hint_WFE                           # HINT: operations other than NOP
+Hint_WFI                           # HINT: operations other than NOP
+Hint_CLRBHB                        # HINT: operations other than NOP
+Hint_StoreShared                   # HINT: operations other than NOP
+Hint_SharedUpdate                  # HINT: operations other than NOP
+Hint_StoreConcurrentPriority       # HINT: operations other than NOP
+SendEvent                          # HINT: operations other than NOP
+SendEventLocal                     # HINT: operations other than NOP
+AArch64_ESBOperation               # HINT: operations other than NOP
+AArch64_dESBOperation              # HINT: operations other than NOP
+AArch64_vESBOperation              # HINT: operations other than NOP
+CheckPSBTrap                       # HINT: operations other than NOP
+CheckTSBTrap                       # HINT: operations other than NOP
+ProfilingSynchronizationBarrier    # HINT: operations other than NOP
+TraceSynchronizationBarrier        # HINT: operations other than NOP
+GCSSynchronizationBarrier          # HINT: operations other than NOP
+ConsumptionOfSpeculativeDataBarrier  # HINT: operations other than NOP
+SynchronizeErrors                  # HINT: operations other than NOP
+TakeUnmaskedSErrorExceptions       # HINT: operations other than NOP
+AArch64_ChkFeat                    # HINT: operations other than NOP

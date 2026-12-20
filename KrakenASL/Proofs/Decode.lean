@@ -5,8 +5,11 @@ public import KrakenASL.Statement
 /-! # `decode_covered`: the encoder's words decode to the encoder's classes
 
 `decode_unique_of_ne_nop`: for every instruction but `NOP`, every encoding in the XML whose fixed
-bits the word has is one of the encoding's class's (the fixed bits alone, without Arm's exclusions).
-`decode_covered`, the headline, follows, as a match has the fixed bits; `NOP` has no encoding yet. -/
+bits the word has is one of the encoding's class's (the fixed bits alone, without Arm's exclusions:
+those matter only for `NOP`). `decode_covered`, the headline, follows: for those instructions from
+the above, as a match has the fixed bits; for `NOP`, by evaluation over `Encoding.all`, where the
+generic `HINT` matches too (also an encoding of `NOP`), and the extended hint `HINTE` is ruled out by
+its exclusion. -/
 
 @[expose] public section
 
@@ -1824,13 +1827,32 @@ theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop := by
             exact unique_of (dmb_fixed ..) instr_dmb_encodings_ok enc henc hm
           · simp only [List.mem_singleton] at he; subst he
             exact unique_of isb_fixed instr_isb_encodings_ok enc henc hm
+          · exact absurd rfl (hne _)
           · simp at he
+
+/-- Every encoding in the XML that matches `NOP`'s word is `NOP`'s or the generic hint's: the other
+encodings whose fixed bits the word has are ruled out by their exclusions (the extended hints). -/
+theorem nop_covered : Encoding.all.all (fun enc => !enc.matches nopWord ||
+    enc.name ∈ (Cls.encodings .instr_nop).map (·.name) ||
+    enc.name ∈ (Cls.encodings .instr_hint).map (·.name)) = true := by
+  decide +kernel
 
 theorem decode_covered : DecodeCovered := by
   intro i val e he enc henc hm
   by_cases hn : ∃ w, i = ⟨w, .NOP⟩
   · obtain ⟨w, rfl⟩ := hn
-    simp [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier] at he
+    have h := List.all_eq_true.mp nop_covered enc henc
+    simp only [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier, List.mem_cons,
+      List.mem_singleton, List.not_mem_nil, or_false] at he
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+    have hw : e.word = nopWord := by rcases he with rfl | rfl <;> rfl
+    rw [hw] at hm
+    rcases h with (h | h) | h
+    · rw [h] at hm; cases hm
+    · exact ⟨⟨.instr_nop, nopWord⟩, by simp [encode, encodeRegN, encodePrfm, encodePair,
+        encodeBarrier], hw.symm, of_decide_eq_true h⟩
+    · exact ⟨⟨.instr_hint, nopWord⟩, by simp [encode, encodeRegN, encodePrfm, encodePair,
+        encodeBarrier], hw.symm, of_decide_eq_true h⟩
   · exact ⟨e, he, rfl, decode_unique_of_ne_nop i val e he (fun w h => hn ⟨w, h⟩) enc henc
       (fixed_of_matches hm)⟩
 
@@ -2004,6 +2026,8 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
       split at he
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
+      · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at he
+        rcases he with rfl | rfl <;> simp [encoderClasses, Cls.name]
       · simp at he
 
 end KrakenASL

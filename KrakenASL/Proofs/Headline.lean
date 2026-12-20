@@ -252,6 +252,7 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case LDPSW => exact (Proofs.LdStPair.ldpsw_matchesASL _ _ _ hs h).toMatchesASL
     case DMB => exact (Proofs.Barriers.dmb_matchesASL _).toMatchesASL
     case ISB => exact Proofs.Barriers.isb_matchesASL.toMatchesASL
+    case NOP => exact (Proofs.Barriers.nop_matchesASL _).toMatchesASL
     all_goals
       exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 

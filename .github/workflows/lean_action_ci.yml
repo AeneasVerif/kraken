@@ -99,6 +99,9 @@ jobs:
             opam exec -- python3 KrakenASL/translate/difftest.py --seed "$seed" --per-class 5
             opam exec -- python3 KrakenASL/translate/difftest.py --seed "$seed" --per-class 5 --step
           done
+          # NOP's word under both classes Arm's XML gives it (instr_nop and the generic instr_hint).
+          opam exec -- python3 KrakenASL/translate/difftest.py --per-class 5 --word d503201f
+          opam exec -- python3 KrakenASL/translate/difftest.py --per-class 5 --word d503201f --step
       # The encoder is trusted: compare its words with real assemblers, on Kraken's own printed text.
       - name: Encoder against GNU as and clang
         run: |

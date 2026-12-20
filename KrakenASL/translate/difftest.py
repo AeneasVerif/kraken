@@ -103,10 +103,9 @@ def rand64(rng):
     return rng.getrandbits(64)
 
 
-def make_test(rng, tid, fname, encs):
+def make_test(rng, tid, fname, encs, word=None):
     # A word of the class: an encoding's fixed bits, and none of its exclusions (Arm's constraints
     # on fields, under which the word is not the class's, and `step` rejects it).
-    word = None
     while word is None:
         mask, val, ex = rng.choice(encs)
         w = (rng.getrandbits(32) & ~mask) | val
@@ -271,6 +270,9 @@ def main():
     ap.add_argument("--jobs", type=int, default=16)
     ap.add_argument("--only", default="", help="regex on function names")
     ap.add_argument("--show", type=int, default=10, help="disagreements to print")
+    ap.add_argument("--word", type=lambda x: int(x, 16), default=None,
+                    help="test only this word (hex), in each selected class whose fixed bits it has "
+                         "(e.g. NOP's d503201f under instr_nop and instr_hint)")
     ap.add_argument("--step", action="store_true",
                     help="run the Lean side through KrakenASL.step (the trusted step glue); the "
                          "aslref side adds the PC advance of a non-branching instruction")
@@ -280,8 +282,12 @@ def main():
     tests = []
     for f in fnames:
         encs = encodings(f)
+        if args.word is not None and not any(args.word & m == v and all(args.word & a != b
+                                                                        for a, b in ex)
+                                             for m, v, ex in encs):
+            continue
         for k in range(args.per_class):
-            tests.append(make_test(rng, f"t{len(tests)}", f, encs))
+            tests.append(make_test(rng, f"t{len(tests)}", f, encs, args.word))
     for t in tests:
         t["step"] = args.step
     impls = oracle_impls(SLICE.read_text())

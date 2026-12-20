@@ -543,28 +543,36 @@ def ldStPairEnc (bytes : Nat) (cls : Cls) (opc : BitVec 2) (idx : BitVec 3) (l :
     [⟨cls, ldStPairWord opc idx l (BitVec.ofInt 7 (off.toInt / bytes)) rt2 (regField base) rt⟩]
   else []
 
+/-- `NOP`: the hint `1101010100 0 00 011 0010 0000 000 11111`. -/
+def nopWord : BitVec 32 := 0xd503201f#32
+
 /-- The barriers in the encoder's scope (part of `Instr.inScope`): `DMB` with every option, and
-`ISB`. Kraken models them as no-ops pending its memory model (Kraken issue #353); that is sound here
-because the theorems are about one instruction run by a single agent (`GAPS.md`, GAP-14), where
-the order in which other observers see accesses, and the refetch of instructions, are invisible. -/
+`ISB`; and `NOP`. Kraken models the barriers as no-ops pending its memory model (Kraken issue #353);
+that is sound here because the theorems are about one instruction run by a single agent (`GAPS.md`,
+GAP-14), where the order in which other observers see accesses, and the refetch of instructions,
+are invisible. -/
 def _root_.Instr.inScopeBarrier (i : Instr) : Bool :=
   match i with
-  | ⟨_, .DMB _⟩ | ⟨_, .ISB⟩ => true
+  | ⟨_, .DMB _⟩ | ⟨_, .ISB⟩ | ⟨_, .NOP⟩ => true
   | _ => false
 
-/-- An assembler accepts every barrier in scope (part of `Instr.isEncodable`): they have no
-constants. -/
+/-- An assembler accepts every barrier in scope, and `NOP` (part of `Instr.isEncodable`): they have
+no constants. -/
 def _root_.Instr.isEncodableBarrier (i : Instr) : Bool :=
   match i with
-  | ⟨_, .DMB _⟩ | ⟨_, .ISB⟩ => true
+  | ⟨_, .DMB _⟩ | ⟨_, .ISB⟩ | ⟨_, .NOP⟩ => true
   | _ => false
 
 /-- The encodings of a barrier: `DMB` with its option in `CRm`, and `ISB` with `CRm` 1111 (`SY`,
-the only option an assembler writes as plain `isb`). -/
+the only option an assembler writes as plain `isb`). `NOP` has one word under two classes: Arm's
+XML gives the word both to `NOP` and to the generic hint `HINT #0`, whose encoding leaves the hint
+number free (the encoding index resolves the generic row to the specific one). Both are encodings
+here, so the theorems cover the word whichever class decodes it (`DecodeCovered`). -/
 def encodeBarrier (i : Instr) : List Enc :=
   match i with
   | ⟨_, .DMB op⟩ => [⟨.instr_dmb, barrierWord (barrierField op) 0b101⟩]
   | ⟨_, .ISB⟩ => [⟨.instr_isb, barrierWord 0b1111 0b110⟩]
+  | ⟨_, .NOP⟩ => [⟨.instr_nop, nopWord⟩, ⟨.instr_hint, nopWord⟩]
   | _ => []
 
 /-- The load and store pairs in the encoder's scope (part of `Instr.inScope`): `LDP`, `STP` and
@@ -583,7 +591,7 @@ def _root_.Instr.isEncodablePair (i : Instr) (val : ConstExpr → Int64) : Bool 
   | ⟨_, .LDPSW _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits 4 (val c)
   | i => i.isEncodableBarrier
 
-/-- The encodings of a load or store pair; otherwise those of a barrier (`encodeBarrier`). -/
+/-- The encodings of a load or store pair; otherwise those of a barrier or `NOP` (`encodeBarrier`). -/
 def encodePair (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   match i with
   | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
@@ -746,7 +754,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ =>
     offsetFits 19 (branchOffset val (.label l))
   -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, LDP, STP and
-  -- LDPSW, DMB and ISB:
+  -- LDPSW, DMB, ISB and NOP:
   | i => i.isEncodableRegN val
 
 /-- The encodings of a byte, halfword or sign-extending load or store (register offset), otherwise
@@ -980,7 +988,7 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   | ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldr_lit_gen (litOpc w) (zrField dst) val l
   | ⟨_, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldrsw_lit 2 (zrField dst) val l
   -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, LDP, STP and
-  -- LDPSW, DMB and ISB:
+  -- LDPSW, DMB, ISB and NOP:
   | i => encodeRegN i val
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -1025,6 +1033,6 @@ def encoderClasses : List String :=
     "instr_ldpsw_iclass_signed_offset", "instr_ldp_gen_iclass_pre_index",
     "instr_stp_gen_iclass_pre_index", "instr_ldpsw_iclass_pre_index",
     "instr_ldp_gen_iclass_post_index", "instr_stp_gen_iclass_post_index",
-    "instr_ldpsw_iclass_post_index", "instr_dmb", "instr_isb"]
+    "instr_ldpsw_iclass_post_index", "instr_dmb", "instr_isb", "instr_nop", "instr_hint"]
 
 end KrakenASL

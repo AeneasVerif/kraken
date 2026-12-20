@@ -2,7 +2,7 @@ module
 
 public import KrakenASL.Proofs.Prfm
 
-/-! # DMB and ISB: no-ops, for Kraken and for the spec
+/-! # DMB, ISB and NOP: no-ops, for Kraken and for the spec
 
 Kraken models the barriers as no-ops pending its memory model (Kraken issue #353): `DMB` orders a
 thread's memory accesses as other observers see them, and `ISB` refetches the instructions that
@@ -15,7 +15,14 @@ The spec agrees. Its `DMB` decodes the accesses it orders from `CRm` and calls
 `InstructionSynchronizationBarrier`, which does nothing, then records a branch record if the
 implementation chooses to (FEAT_BRBE); with branch records not enabled at EL0 (`Inv.noBrbe`) that
 does nothing either (`isb_all`). So each instruction agrees with Kraken's from every related state
-(`barrier_matches`). -/
+(`barrier_matches`).
+
+`NOP`'s word is an instance of two classes, `NOP` and the generic hint `HINT` (`encodeBarrier`).
+Both end by `ExecuteAsNOP`, an end of the instruction with reason `Retired`, before touching the
+state (`nop_run`, `hint_nop_run`); `step` takes that as normal completion and advances the PC
+(`KrakenASL/Step.lean`), so from every state the step falls through with nothing else changed
+(`arm_nop`, `arm_hint_nop`). This is the one place a proof depends on that handler: without it
+both would fault. -/
 
 @[expose] public section
 
@@ -122,6 +129,69 @@ theorem isb_matches [Kraken.Labels] (p : Std.Rco Int64) (e : Enc)
   subst he
   exact noop_matches _ p _ (kraken_isb · p) isb_match (fun _ σ h _ => isb_all σ h)
 
+/-! ## NOP -/
+
+/-- The end of an instruction with reason `Retired`. -/
+def retired : Exn := .EndOfInstructionException ⟨.EndOfInstructionReason_Retired⟩
+
+theorem nop_run (σ : St) : (Cls.run .instr_nop ⟨32, nopWord⟩).run σ = .exc (retired, σ) := by
+  rfl
+
+theorem hint_nop_run (σ : St) : (Cls.run .instr_hint ⟨32, nopWord⟩).run σ = .exc (retired, σ) := by
+  rfl
+
+/-- A class that ends the instruction with reason `Retired` from every state, before changing it,
+makes the step fall through. -/
+theorem arm_retired (e : Enc) (σ : St) (hm : e.cls.encodings.any (·.matches e.word) = true)
+    (h : ∀ σ', (e.cls.run ⟨32, e.word⟩).run σ' = .exc (retired, σ')) :
+    Arm.run e σ = .ok ((), Branch.fallPost σ) := by
+  simp only [Arm.run, step, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind',
+    modifyThe_run, if_true]
+  show ((Asl.tryCatchExn _ completeRetired).run _).bind _ = _
+  rw [tryCatchExn_run, h]
+  rfl
+
+theorem nop_match : (Cls.encodings .instr_nop).any (·.matches nopWord) = true := by decide
+
+theorem hint_nop_match : (Cls.encodings .instr_hint).any (·.matches nopWord) = true := by decide
+
+theorem arm_nop (σ : St) : Arm.run ⟨.instr_nop, nopWord⟩ σ = .ok ((), Branch.fallPost σ) :=
+  arm_retired _ σ nop_match nop_run
+
+theorem arm_hint_nop (σ : St) : Arm.run ⟨.instr_hint, nopWord⟩ σ = .ok ((), Branch.fallPost σ) :=
+  arm_retired _ σ hint_nop_match hint_nop_run
+
+theorem kraken_nop [Kraken.Labels] (w : RegWidth) (s : MachineData) (p : Std.Rco Int64)
+    (post : MachineState → Prop) :
+    (KrakenASL.Kraken.run ⟨w, .NOP⟩ s p).All post ↔ post ⟨s, p.upper⟩ := by
+  simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp, exec_all]
+  exact Iff.rfl
+
+/-- An instruction Kraken runs as a no-op agrees with an encoding whose step falls through from
+every state. -/
+theorem fall_matches [Kraken.Labels] (i : Instr) (p : Std.Rco Int64) (e : Enc)
+    (hkr : ∀ s (post : MachineState → Prop),
+      (KrakenASL.Kraken.run i s p).All post ↔ post ⟨s, p.upper⟩)
+    (harm : ∀ σ, Arm.run e σ = .ok ((), Branch.fallPost σ)) :
+    SoundForAnyPC i e p ∧ CompleteForAnyPC i e p := by
+  refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
+  · rw [hkr] at hk
+    obtain ⟨hi, hf, hr⟩ := Branch.fall_ok s p σ hs.inv hs.rel hs.len
+    rw [harm]
+    exact ⟨hi, hf, _, hr, hk⟩
+  · rw [hkr]
+    rw [harm] at ha
+    exact ha _ (Branch.fall_ok s p σ hs.inv hs.rel hs.len).2.2
+
+theorem nop_matches [Kraken.Labels] (w : RegWidth) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .NOP⟩ (·.interp! p)) :
+    SoundForAnyPC ⟨w, .NOP⟩ e p ∧ CompleteForAnyPC ⟨w, .NOP⟩ e p := by
+  simp only [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier, List.mem_cons,
+    List.mem_singleton, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl
+  · exact fall_matches _ p _ (kraken_nop w · p) arm_nop
+  · exact fall_matches _ p _ (kraken_nop w · p) arm_hint_nop
+
 /-! ## For the headline -/
 
 theorem dmb_matchesASL (op : BarrierOp) : MatchesASLAnyPC ⟨.W64, .DMB op⟩ :=
@@ -129,5 +199,8 @@ theorem dmb_matchesASL (op : BarrierOp) : MatchesASLAnyPC ⟨.W64, .DMB op⟩ :=
 
 theorem isb_matchesASL : MatchesASLAnyPC ⟨.W64, .ISB⟩ :=
   ⟨fun _ p e he => (isb_matches p e he).1, fun _ _ p e he => (isb_matches p e he).2⟩
+
+theorem nop_matchesASL (w : RegWidth) : MatchesASLAnyPC ⟨w, .NOP⟩ :=
+  ⟨fun _ p e he => (nop_matches w p e he).1, fun _ _ p e he => (nop_matches w p e he).2⟩
 
 end KrakenASL.Proofs.Barriers

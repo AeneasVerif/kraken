@@ -225,11 +225,17 @@ def prefetchOps : Array PrefetchOp := #[.pldl1keep, .pldl1strm, .pldl2keep, .pld
 def barrierOps : Array BarrierOp := #[.sy, .st, .ld, .ish, .ishst, .ishld, .nsh, .nshst, .nshld,
   .osh, .oshst, .oshld]
 
+/-- The classes a test is of: those of `encoderClasses`, but the generic hint, whose one word in
+scope is `NOP`'s (`encodeBarrier`). A test of an instruction is of its first encoding, so a word is
+tested once (on hardware, and against assemblers); the main mode also runs the spec on the other
+encodings. -/
+def testClasses : List String := encoderClasses.filter (· != "instr_hint")
+
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Each case `k` is one class of
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 135
+  let k ← rnd 136
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -551,6 +557,7 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     -- DMB with any option.
     return ⟨.W64, .DMB (barrierOps.getD (← rnd barrierOps.size) .sy)⟩
   | 134 => return ⟨.W64, .ISB⟩
+  | 135 => return ⟨w, .NOP⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -934,10 +941,12 @@ def hwTagReg? (t : Test) : Option XReg :=
 assemblers (`ASL_FINDINGS.md`, finding 16): the checker reports it apart and does not fail on it. -/
 def asmLine (pc : Int64) (i : Instr) : String :=
   let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
+  -- `NOP` has one word under two classes (`encodeBarrier`): it is checked once, as its first.
   let (word, cls) := match encode i (·.interp! p) with
-    | [e] => (s!"{e.word.toNat}", jsonStr e.cls.name)
     | [] => ("null", "null")
-    | _ => ("\"many\"", "null")
+    | e :: es =>
+      if es.all (·.word == e.word) then (s!"{e.word.toNat}", jsonStr e.cls.name)
+      else ("\"many\"", "null")
   let text := Kraken.AArch64.Print.instr i
   "{" ++ s!"\"pc\":{pc.toBitVec.toNat},\"asm\":{jsonStr text}," ++
     s!"\"word\":{word},\"cls\":{cls},\"excluded\":{i.excluded}" ++ "}"
@@ -1169,7 +1178,7 @@ public def main (args : List String) : IO UInt32 := do
   if asm then
     -- Each random instruction as Kraken prints it, with the encoder's word (or none). First, the
     -- encoder's classes, so the checker can tell that each was compared.
-    IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
+    IO.println ("{\"classes\":[" ++ ",".intercalate (testClasses.map jsonStr) ++ "]}")
     for _ in [0:count] do
       let (v, g') := (do
         let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
@@ -1206,11 +1215,11 @@ public def main (args : List String) : IO UInt32 := do
   let mut bad := 0
   let mut counts : Std.HashMap String Nat := {}
   if hw then
-    IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
+    IO.println ("{\"classes\":[" ++ ",".intercalate (testClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 135 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 136 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 135) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 136) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1
@@ -1223,17 +1232,22 @@ public def main (args : List String) : IO UInt32 := do
     if hw then
       IO.println (hwJson t k0 k1 s0 s1)
       continue
-    let name := t.e.cls.name
-    let (tag, msg) := match compare k0 k1 s0 s1 with
-      | .agree => ("agree", "")
-      | .unsound w => ("UNSOUND", w)
-      | .incomplete w => (if imprecise t.i then "imprecise" else "INCOMPLETE", w)
-      | .specFail w => ("SPECFAIL", w)
-    counts := counts.insert tag (counts.getD tag 0 + 1)
-    if tag ∈ ["UNSOUND", "INCOMPLETE", "SPECFAIL"] then
-      bad := bad + 1
-      if bad ≤ 10 then
-        IO.println s!"{tag} {name} word=0x{String.ofList (Nat.toDigits 16 t.e.word.toNat)}: {msg}"
+    -- A test is of the encoder's first encoding; the others of the same instruction (only `NOP`'s
+    -- word, under the generic hint too) are compared from the same states as well.
+    let runs := (t.e, s0, s1) :: ((encode t.i (·.interp! p)).drop 1).map fun e =>
+      (e, runSpec e σ false, runSpec e σ true)
+    for (e, s0, s1) in runs do
+      let name := e.cls.name
+      let (tag, msg) := match compare k0 k1 s0 s1 with
+        | .agree => ("agree", "")
+        | .unsound w => ("UNSOUND", w)
+        | .incomplete w => (if imprecise t.i then "imprecise" else "INCOMPLETE", w)
+        | .specFail w => ("SPECFAIL", w)
+      counts := counts.insert tag (counts.getD tag 0 + 1)
+      if tag ∈ ["UNSOUND", "INCOMPLETE", "SPECFAIL"] then
+        bad := bad + 1
+        if bad ≤ 10 then
+          IO.println s!"{tag} {name} word=0x{String.ofList (Nat.toDigits 16 e.word.toNat)}: {msg}"
   unless hw do
     IO.println s!"tests {n}; {counts.toList}"
   return if bad == 0 then 0 else 1

@@ -8,9 +8,10 @@ reproduced, so this file names spec functions, types and values and does not quo
   `AARCHMRS_A_profile-2026-12_na` (SHA-256 in `translate/prepare.py`), documented by the Arm ARM
   DDI 0487 N.a.
 - Tools: herdtools7 at commit `ec1267466` (`aslref` 1.0-EAC3, `bundler.py`).
-- "The slice" is what the 138 instruction classes of `translate/roots.txt` reach: the 135 classes
-  in the encoder's scope (`encoderClasses`, `RATCHET.md`) and `instr_nop`,
-  `instr_dsb_iclass_memory_barrier` and `instr_prfm_lit`, which are not yet in scope. "Outside the slice" findings come from type-checking the whole
+- "The slice" is what the 139 instruction classes of `translate/roots.txt` reach: the 137 classes
+  the encoder emits (`encoderClasses`, `RATCHET.md`: the 136 in scope and the generic hint
+  `instr_hint`, under which `NOP`'s word is also proved), and `instr_dsb_iclass_memory_barrier` and
+  `instr_prfm_lit`, which are not yet in scope. "Outside the slice" findings come from type-checking the whole
   release and have not been investigated further.
 
 Status key: **spec** = a defect or omission in Arm's release; **tool** = in herdtools7 or GNU
