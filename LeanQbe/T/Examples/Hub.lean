@@ -1554,6 +1554,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecObs
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecObsSort8
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaWhnfRecWitnessPrelude
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictDispatch
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictUnfold
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictUnfoldCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAnyFuel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepAnyFuelInv
