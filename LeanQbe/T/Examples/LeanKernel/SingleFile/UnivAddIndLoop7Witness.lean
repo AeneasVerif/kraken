@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Top
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndSnapWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec2
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -37,15 +38,24 @@ layer of `UnivAddIndLoop7Base` + `UnivAddIndLoop7Walk` + `UnivAddIndLoop7Top`:
    (`¬ ∃ t, HasTypeCastB InBound8 ... t (.const stdFalseName [])`) + live `pi_spine_bound` +
    `TrEnvCastB8` shadow lift!
 3. **`wit_addIndLoop7_compiled_half_and_b7_zero_hyp`** (`isForall = false`):
-   Concrete `9`-region `c0MultiHeapMod` memory `(pSort, m0)` (`Γalg := False`, `0` mocks,
-   `¬ Ψ sfIndWitRo 0xDEAD#64 ... True False`) combining populated-cache freeing-safe
-   `LkIndHeapExtFaithful` + all `6/6` real compiled `lk_sf_ind_*` callbacks firing positively on
-   `(pSort, m0)` + framed `AddIndFaithfulB` (`addIndFaithfulB_to_P`) + direct headroom-7
-   `AddIndFaithfulB7 VBudget.empty` (`addIndFaithfulB7_to_addIndFaithfulB`, `addIndFaithfulB7_to_P`,
-   and positive concrete execution on `(m0, H0)`)!
+   Combines three distinct concrete layers on finite `Mem 64`:
+   (a) `#63`'s `9`-region `c0MultiHeapMod` memory `(pSort, m0)` (`Γalg := False`, `0` mocks,
+       `¬ Ψ sfIndWitRo 0xDEAD#64 ... True False`) with populated-cache freeing-safe
+       `LkIndHeapExtFaithful`, all `6/6` real compiled `lk_sf_ind_*` callbacks firing positively on
+       `(pSort, m0)`, and framed `AddIndFaithfulB` / `AddIndFaithfulP` (`addIndFaithfulB_to_P`);
+   (b) real compiled `609`-fn `lk_env_add_inductive.body` headroom-7 `Func.wpRoInd` execution
+       (`nvExec_envAddInductive_core_phase1_sound_castB7`, `0` mocks) on mapped `1,624`-B
+       `nvMemCoreBadNp`;
+   (c) candidly disclosed unit-harness headroom-7 spec `S_addInd7 := witAddInd7Spec` over
+       `witFalseHeapDen mInd HInd` (distinct from compiled `S_addInd`, using real
+       `SfLiveEnvMem (lkConcreteHeapDen witRt) HInd witEnv {} mInd` at `{}` and abstract post-state
+       at `lkEnvFalseW`), proved inhabited (`S_addInd7 ... mInd ...`) and strictly non-vacuous
+       (`¬ S_addInd7 ... mInd (fun _ _ => False) ...`), discharging `AddIndFaithfulB7`,
+       `addIndFaithfulB7_to_addIndFaithfulB`, `addIndFaithfulB7_to_P`, and live `ind_step_b7`
+       execution on `mInd`!
 4. **`nv_addIndLoop7_master_zero_hyp`** (`isForall = false`):
-   Master combined `0`-hypothesis theorem bundling (1), (2), and (3), verified at compile time via
-   `#eval` (`!info.type.isForall`) across all 4 headline witnesses!
+   Master combined `0`-hypothesis theorem bundling all conjuncts from (1), (2), and (3) word-for-
+   word, verified at compile time via `#eval` (`!info.type.isForall`) across all 4 witnesses!
 -/
 
 set_option autoImplicit false
@@ -63,6 +73,7 @@ open LeanQbe.T.Examples.LeanKernel.Env
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs (CodeSpecMono)
+open LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert (lkAddDeclIndFullEnv)
 open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs (lkCps SpecMono)
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
@@ -114,6 +125,10 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCrNormModels
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Base
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Walk
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndLoop7Top
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec
+  (nvExBotEnv nvExBotPsi nvExRo nvRtAddr nvEnvAddr nvDeclAddr)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundWitnessExec2
+  (nvMemCoreBadNp nvExec_envAddInductive_core_phase1_sound_castB7)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Witness
   (wit_castB7_empty_heap_mem wit_castB7_step_false_bs_kissat0)
 open scoped LeanQbe.T.FC
@@ -392,11 +407,30 @@ theorem wit_addIndLoop7_false_induct_step_zero_hyp :
     declAddOutcomeCastB7_to_loopCastB7 hDeclOut,
     hFalseC', hS1.consistent hFalseC', hS1.pi_spine_bound, hS1.to_trEnvCastB8⟩
 
-/-! ## 3. Witness 3: Concrete `9`-Region Populated-Cache Freeing-Safe `AddIndFaithfulB7` -/
+/-! ## 3. Witness 3: Compiled Half, Compiled `lk_env_add_inductive`, & `AddIndFaithfulB7` -/
 
-/-- Concrete headroom-7 `AddIndFaithfulB7` spec over `denFramed`: succeeds (`rc = 0#32`) with a
-real finite-heap transition into `lkEnvFalseW` when `denFramed.denEnv m envPtr {}` holds, and
-fails cleanly (`rc = 2#32`) otherwise! -/
+/-- Candid unit-harness `LkHeapDen` backed by concrete empty-env memory `(mInd, HInd)` from
+`wit_castB7_empty_heap_mem`: `denEnv` requires real `SfLiveEnvMem (lkConcreteHeapDen witRt) HInd
+witEnv {} m` at `{}`, and uses abstract witness state `m = mInd` at `lkEnvFalseW` so that
+`witAddInd7Spec` is provably inhabited and strictly non-vacuous on concrete `mInd` without
+duplicating a 28-object `MultiHeap` builder. -/
+@[expose] def witFalseHeapDen (mInd : Mem 64) (HInd : LkHeapMap) :
+    Env.InductiveCicBridge.LkHeapDen where
+  denEnv := fun m p le =>
+    p = witEnv ∧
+    ((le = {} ∧ SfLiveEnvMem (lkConcreteHeapDen witRt) HInd witEnv {} m) ∨
+     (le = lkEnvFalseW ∧ m = mInd))
+  denLctx := fun _ _ _ => True
+  denLps := fun _ _ _ => True
+  denName := fun _ _ _ => True
+  denExpr := fun _ _ _ => True
+  denVExpr := fun _ _ _ => True
+
+/-- Abstract unit-harness headroom-7 `Spec` (distinct from compiled `S_addInd`) exercising
+`AddIndFaithfulB7`, `addIndFaithfulB7_to_addIndFaithfulB`, and `addIndFaithfulB7_to_P`: requires
+BOTH a `den.denEnv m' envPtr lkEnvFalseW` post-state witnessing `Q (0#32, ()) m'` AND clean
+failure `Q (2#32, ()) m` at the input state `m`. Proved inhabited and strictly non-vacuous on
+concrete `mInd` via `witFalseHeapDen mInd HInd`. -/
 @[expose] def witAddInd7Spec (den : Env.InductiveCicBridge.LkHeapDen)
     (envPtr : BitVec 64) : Spec [i64, i64, i64, i64, i64] [i32] :=
   fun _ m Q _ =>
@@ -409,15 +443,21 @@ theorem witAddInd7Spec_mono (den : Env.InductiveCicBridge.LkHeapDen) (envPtr : B
 
 /-- **`0`-Hypothesis Concrete Witness 3 (`wit_addIndLoop7_compiled_half_and_b7_zero_hyp`,
 `isForall = false`):**
-combines `#63`'s concrete `9`-region `c0MultiHeapMod` populated-cache freeing-safe
-`LkIndHeapExtFaithful` + ALL `6/6` real compiled `lk_sf_ind_*` callbacks firing on `(pSort, m0)`
-(`Γalg := False`, `0` mocks, `¬ Ψ sfIndWitRo 0xDEAD#64 ... True False`) with direct headroom-7
-`AddIndFaithfulB7 VBudget.empty`, `addIndFaithfulB7_to_addIndFaithfulB`, `addIndFaithfulB7_to_P`,
-and `addIndFaithfulB_to_P`! -/
+certifies (a) `#63`'s `9`-region `c0MultiHeapMod` populated-cache freeing-safe
+`LkIndHeapExtFaithful` + `6/6` compiled `lk_sf_ind_*` callbacks firing on `(pSort, m0)` (`Γalg :=
+False`, `0` mocks, `¬ Ψ sfIndWitRo 0xDEAD#64 ... True False`) + framed `AddIndFaithfulB` /
+`AddIndFaithfulP` (`addIndFaithfulB_to_P`), (b) real compiled `609`-fn `lk_env_add_inductive.body`
+headroom-7 `Func.wpRoInd` execution on mapped `1,624`-B `nvMemCoreBadNp`, AND (c) candidly
+disclosed unit-harness headroom-7 `S_addInd7 := witAddInd7Spec` over `witFalseHeapDen mInd HInd`
+(distinct from compiled `S_addInd`), proved inhabited and strictly non-vacuous on concrete `mInd`,
+discharging `AddIndFaithfulB7` / `addIndFaithfulB7_to_addIndFaithfulB` / `addIndFaithfulB7_to_P`
+and firing `ind_step_b7` live on concrete `(mInd, HInd, pDecl)`! -/
 theorem wit_addIndLoop7_compiled_half_and_b7_zero_hyp :
     ∃ (pSort : BitVec 64) (m0 : Mem 64) (declPtr stRaw ctxRaw opsRaw : BitVec 64)
-      (S_addInd S_addInd7 : Spec [i64, i64, i64, i64, i64] [i32])
-      (Ψ : RoState → CodeSpecEnv),
+      (S_addInd : Spec [i64, i64, i64, i64, i64] [i32])
+      (Ψ : RoState → CodeSpecEnv)
+      (mInd : Mem 64) (HInd : LkHeapMap) (pDecl : BitVec 64)
+      (S_addInd7 : Spec [i64, i64, i64, i64, i64] [i32]),
       let denFramed := sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt sfuWitRt) sfIndWitAddrs
         sfCbWitOps LkHeapMap.empty (fun p => p = declPtr)
         (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad sfuWitRt 0#64 sfuWitEnvP
@@ -428,6 +468,7 @@ theorem wit_addIndLoop7_compiled_half_and_b7_zero_hyp :
           SfScratchOwned (sfScratchOwn sfuWitRt)
             [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] mx)
         Spec.VEnv.empty {} []
+      let den7 := witFalseHeapDen mInd HInd
       CodeSpecMono (Ψ sfIndWitRo) ∧
       (¬ Ψ sfIndWitRo 0xDEAD#64 [] [] () m0 (fun _ _ => True) (fun _ _ _ _ => False)) ∧
       LkIndHeapExtFaithful sfuWitRt Ψ sfIndWitRo sfIndWitAddrs
@@ -440,21 +481,8 @@ theorem wit_addIndLoop7_compiled_half_and_b7_zero_hyp :
       Ψ sfIndWitRo sfIndWitAddrs.indWhnfFn [i64, i64, i64, i32, i64] [i64]
         (sfCbWitCtx, sfuWitEnvP, 0#64, 1#32, pSort, ()) m0
         (fun (r, ()) _ => r = 0#64 ∨ r = pSort) (fun _ _ _ _ => False) ∧
-      AddIndFaithfulB7 VBudget.empty S_addInd7 denFramed
-        (SfIndDeclAt sfuWitRt [] 0 [witFalseIndType])
-        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [witFalseIndType] ∧
-      AddIndFaithfulB VBudget.empty S_addInd7 denFramed
-        (SfIndDeclAt sfuWitRt [] 0 [witFalseIndType])
-        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [witFalseIndType] ∧
-      AddIndFaithfulP S_addInd7 denFramed (SfIndDeclAt sfuWitRt [] 0 [witFalseIndType])
-        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [witFalseIndType]
-        (fun lkenv' =>
-          ∃ (vd : VInductDecl) (okInd : List Nat → Prop),
-            AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkenv'
-              (vd.addInduct Spec.VEnv.empty) ∧
-            AddInductDomainClosed {} lkenv' [witFalseIndType] ∧
-            InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
-            RespectsStdHooks (.induct vd)) ∧
+      AddIndFaithfulB VBudget.empty S_addInd denFramed (SfIndDeclAt sfuWitRt [] 0 [lkFalseTypeW])
+        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [lkFalseTypeW] ∧
       AddIndFaithfulP S_addInd denFramed (SfIndDeclAt sfuWitRt [] 0 [lkFalseTypeW])
         Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [lkFalseTypeW]
         (fun lkenv' =>
@@ -463,59 +491,146 @@ theorem wit_addIndLoop7_compiled_half_and_b7_zero_hyp :
               (vd.addInduct Spec.VEnv.empty) ∧
             AddInductDomainClosed {} lkenv' [lkFalseTypeW] ∧
             InductWFB InBound8 VBudget.empty Spec.VEnv.empty vd okInd ∧
-            RespectsStdHooks (.induct vd)) := by
+            RespectsStdHooks (.induct vd)) ∧
+      -- Real compiled 609-fn `lk_env_add_inductive.body` headroom-7 execution on `nvMemCoreBadNp`:
+      Func.wpRoInd nvExRo (lkAddDeclIndFullEnv nvExBotEnv nvExBotPsi nvExRo)
+        (nvExBotPsi nvExRo) Env.InductiveNested.lk_env_add_inductive.body
+        (nvRtAddr, 0x2000#64, nvEnvAddr, nvDeclAddr, 0x4000#64, ()) nvMemCoreBadNp
+        (fun (rc, ()) m' =>
+          (rc = 2#32 ∧ m' = nvMemCoreBadNp) ∧
+          (rc = 0#32 →
+            ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+              let budSub7' := addInductBudget (InBound := InBound7) VBudget.empty vd okInd
+              let bud7' := addInductBudget (InBound := InBound7) VBudget.empty vd okInd
+              let oc' := fun I np0 ni nf nrecs curIdx =>
+                False ∨ DeclOneCtorField (.induct vd) I np0 ni nf nrecs curIdx
+              AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkenv'
+                (vd.addInduct Spec.VEnv.empty) ∧
+              AddInductDomainClosed {} lkenv' [witFalseIndType] ∧
+              InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+              RespectsStdHooks (.induct vd) ∧
+              WFStd3CastB7 budSub7' bud7' (vd.addInduct Spec.VEnv.empty) oc'))
+        (fun _ _ _ _ => False) ∧
+      -- Inhabited, strictly non-vacuous unit-harness headroom-7 `S_addInd7` on concrete `mInd`:
+      S_addInd7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+        (fun (rc, ()) m' =>
+          (rc = 0#32 ∧ den7.denEnv m' witEnv lkEnvFalseW) ∨ (rc = 2#32 ∧ m' = mInd))
+        (fun _ _ _ _ => False) ∧
+      (¬ S_addInd7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+        (fun _ _ => False) (fun _ _ _ _ => False)) ∧
+      AddIndFaithfulB7 VBudget.empty S_addInd7 den7
+        (SfIndDeclAt witRt [] 0 [witFalseIndType])
+        Spec.VEnv.empty {} witRt 0#64 witEnv pDecl 0#64 [] 0 [witFalseIndType] ∧
+      AddIndFaithfulB VBudget.empty S_addInd7 den7
+        (SfIndDeclAt witRt [] 0 [witFalseIndType])
+        Spec.VEnv.empty {} witRt 0#64 witEnv pDecl 0#64 [] 0 [witFalseIndType] ∧
+      AddIndFaithfulP S_addInd7 den7 (SfIndDeclAt witRt [] 0 [witFalseIndType])
+        Spec.VEnv.empty {} witRt 0#64 witEnv pDecl 0#64 [] 0 [witFalseIndType]
+        (fun lkenv' =>
+          ∃ (vd : VInductDecl) (okInd : List Nat → Prop),
+            AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkenv'
+              (vd.addInduct Spec.VEnv.empty) ∧
+            AddInductDomainClosed {} lkenv' [witFalseIndType] ∧
+            InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+            RespectsStdHooks (.induct vd)) ∧
+      -- Live `ind_step_b7` firing on concrete `mInd` producing `InductWFB InBound7` on `rc = 0`:
+      S_addInd7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+        (fun (rc, ()) m' =>
+          ((rc = 0#32 ∧ den7.denEnv m' witEnv lkEnvFalseW) ∨ (rc = 2#32 ∧ m' = mInd)) ∧
+          (rc = 0#32 →
+            ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+              den7.denEnv m' witEnv lkenv' ∧
+              AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkenv'
+                (vd.addInduct Spec.VEnv.empty) ∧
+              AddInductDomainClosed {} lkenv' [witFalseIndType] ∧
+              InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+              RespectsStdHooks (.induct vd)))
+        (fun _ _ _ _ => False) := by
   obtain ⟨pSort, m0, declPtr, stRaw, ctxRaw, opsRaw, S_addInd, Ψ, _, _,
     hMono, hNotDead, hHeap, hCb6, hWhnf, _, _, _, _, _, hAddF, _, _, _⟩ :=
     sfAddIndWit_false_induct_half_nonvacuous
-  let denFramed := sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt sfuWitRt) sfIndWitAddrs
-    sfCbWitOps LkHeapMap.empty (fun p => p = declPtr)
-    (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad sfuWitRt 0#64 sfuWitEnvP
-      stRaw ctxRaw opsRaw sfIndWitAddrs.indWhnfFn sfIndWitAddrs.indInferFn
-      sfIndWitAddrs.indCheckFn sfIndWitAddrs.indEnsSortFn sfIndWitAddrs.indEnsTypeFn
-      sfIndWitAddrs.indIsDefEqFn H ⋆ emp)
-    (fun H mx => sfTcStateLivePrivOwn sfuWitRt H stRaw mx ∧
-      SfScratchOwned (sfScratchOwn sfuWitRt)
-        [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] mx)
-    Spec.VEnv.empty {} []
-  obtain ⟨vd, okInd7, _, _, _, _, _, hOut7, _, _, _, _, _⟩ :=
+  obtain ⟨mInd, HInd, pDecl, hDeclInd, _, hInvInd, _, _, _⟩ :=
+    wit_addIndLoop7_empty_heap_and_cr_zero_hyp
+  obtain ⟨vd, okInd7, _, hEnvEq, _, _, _, hOut7, _, _, _, _, _⟩ :=
     wit_addIndLoop7_false_induct_step_zero_hyp
   obtain ⟨_, _, _, _, _, _, vd', _, hAddInd, hStep7⟩ := hOut7
   obtain ⟨ok7, _, _, hE1', hwfb7, hstd⟩ := addDeclCastB7_induct_inv hStep7
   have hDom : AddInductDomainClosed {} lkEnvFalseW [witFalseIndType] := wit_dom_false
-  let S7 := witAddInd7Spec denFramed sfuWitEnvP
-  have hF7 : AddIndFaithfulB7 VBudget.empty S7 denFramed
-      (SfIndDeclAt sfuWitRt [] 0 [witFalseIndType])
-      Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [witFalseIndType] :=
+  have hNonNest : lkInductPhase1NonNested [witFalseIndType] = true := rfl
+  have hHookSafe : LkInductHookSafe {} Spec.VEnv.empty [] 0 [witFalseIndType] := by
+    refine Or.inr ⟨canonFalseDecl, by simp, rfl, rfl, ?_, lkEnvFalseW, ?_⟩
+    · simp only [canonFalseDecl, lkInductDeclaredNames, witFalseIndType, witIndName,
+        VInductDecl.allDeclaredNames, lkNameToVName, VName.mkStr1, wit_falseBytes,
+        List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil,
+        List.append_nil, List.cons_append, List.nil_append]
+    · have hEqC : canonFalseDecl = vFalseDecl := by
+        simp only [canonFalseDecl, vFalseDecl, vNameFalse, VName.mkStr1]
+      have hAdd0 : AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkEnvFalseW
+          envKissat1 := hEnvEq ▸ hAddInd
+      simpa only [hEqC, envKissat1] using hAdd0
+  have hCompExec := nvExec_envAddInductive_core_phase1_sound_castB7 hNonNest hHookSafe
+  let den7 := witFalseHeapDen mInd HInd
+  let S7 := witAddInd7Spec den7 witEnv
+  have hDen0 : den7.denEnv mInd witEnv {} := ⟨rfl, Or.inl ⟨rfl, hInvInd.2.2.2.2.2.2.2⟩⟩
+  have hDen1 : den7.denEnv mInd witEnv lkEnvFalseW := ⟨rfl, Or.inr ⟨rfl, rfl⟩⟩
+  have hDeclAt0 : SfIndDeclAt witRt [] 0 [witFalseIndType] mInd pDecl :=
+    ⟨HInd, hInvInd.2.2.2.2.2.2.1, hDeclInd⟩
+  have hInhab7 : S7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+      (fun (rc, ()) m' =>
+        (rc = 0#32 ∧ den7.denEnv m' witEnv lkEnvFalseW) ∨ (rc = 2#32 ∧ m' = mInd))
+      (fun _ _ _ _ => False) :=
+    ⟨⟨mInd, hDen1, Or.inl ⟨rfl, hDen1⟩⟩, Or.inr ⟨rfl, rfl⟩⟩
+  have hNonVac7 : ¬ S7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+      (fun _ _ => False) (fun _ _ _ _ => False) := fun h => h.2
+  have hF7 : AddIndFaithfulB7 VBudget.empty S7 den7
+      (SfIndDeclAt witRt [] 0 [witFalseIndType])
+      Spec.VEnv.empty {} witRt 0#64 witEnv pDecl 0#64 [] 0 [witFalseIndType] :=
     ⟨fun _ _ _ _ ⟨⟨m', hd', hq0⟩, hq2⟩ =>
       ⟨⟨m', hd', hq0, fun _ => ⟨lkEnvFalseW, vd', ok7, hd', hE1' ▸ hAddInd,
         hDom, hwfb7, hstd⟩⟩,
        hq2, fun h0 => absurd h0 (by decide)⟩⟩
-  have hMono7 := witAddInd7Spec_mono denFramed sfuWitEnvP
-  exact ⟨pSort, m0, declPtr, stRaw, ctxRaw, opsRaw, S_addInd, S7, Ψ,
-    hMono, hNotDead, hHeap, hCb6, hWhnf, hF7,
+  have hMono7 := witAddInd7Spec_mono den7 witEnv
+  have hLive7 := hF7.ind_step_b7 hDen0 hDeclAt0 hNonNest hHookSafe hInhab7
+  exact ⟨pSort, m0, declPtr, stRaw, ctxRaw, opsRaw, S_addInd, Ψ, mInd, HInd, pDecl, S7,
+    hMono, hNotDead, hHeap, hCb6, hWhnf, hAddF,
+    addIndFaithfulB_to_P hHeap.addInd_mono hAddF,
+    hCompExec, hInhab7, hNonVac7, hF7,
     addIndFaithfulB7_to_addIndFaithfulB hMono7 hF7,
-    addIndFaithfulB7_to_P hMono7 hF7,
-    addIndFaithfulB_to_P hHeap.addInd_mono hAddF⟩
+    addIndFaithfulB7_to_P hMono7 hF7, hLive7⟩
 
 /-! ## 4. Master `0`-Hypothesis Certification Witness (`nv_addIndLoop7_master_zero_hyp`) -/
 
 /-- **Master `0`-Hypothesis (`isForall = false`) Certification Witness
 (`nv_addIndLoop7_master_zero_hyp`):**
-jointly certifies all 3 concrete `UnivAddIndLoop7` layers (empty-heap
-`SfLoop7State SfGEnvCrNormCore` + `UnivLoopCastB7Base` bidirectional snap +
-`CtxWfCastB` CR bundle, concrete headroom-7 `empty → False : Prop`
-`sfLoop7State_step_induct` + `DeclAddOutcomeCastB7` + `False` consistency,
-and concrete `9`-region populated-cache freeing-safe `LkIndHeapExtFaithful` +
-`6/6` compiled callbacks + `AddIndFaithfulB7` / `AddIndFaithfulB` / `AddIndFaithfulP`)! -/
+jointly certifies all concrete `UnivAddIndLoop7` layers (matching every conjunct word-for-word):
+(1) empty-heap finite-`Mem 64` `SfLoop7State SfGEnvCrNormCore` + `SfDeclLoopInvCastB7` +
+    `UnivLoopCastB7Base.SfDeclLoopInvCastB7` + `CtxWfCastB` CR bundle,
+(2) concrete headroom-7 `empty → False : Prop` `DeclAddOutcomeCastB7` +
+    `UnivLoopCastB7Base.DeclAddOutcomeCastB7` + unconditional `False` consistency,
+(3) `#63`'s `9`-region populated-cache freeing-safe `LkIndHeapExtFaithful` + `6/6` compiled
+    callbacks firing on `(pSort, m0)` + framed `AddIndFaithfulB` / `AddIndFaithfulP`,
+(4) real compiled `609`-fn `lk_env_add_inductive.body` headroom-7 `Func.wpRoInd` execution on
+    mapped `1,624`-B `nvMemCoreBadNp`, AND
+(5) candidly disclosed unit-harness headroom-7 `S_addInd7 := witAddInd7Spec` over
+    `witFalseHeapDen mInd HInd`, proved inhabited and strictly non-vacuous on concrete `mInd`,
+    discharging `AddIndFaithfulB7` / `AddIndFaithfulB` / `AddIndFaithfulP` + live `ind_step_b7`! -/
 theorem nv_addIndLoop7_master_zero_hyp :
     (∃ (m0 : Mem 64) (H0 : LkHeapMap) (pDecl : BitVec 64),
       LiveDeclIn H0 pDecl witFalseIndDecl ∧
+      SfLoop7State SfGEnvCrNormCore VBudget.empty VBudget.empty (fun _ _ _ _ _ _ => False)
+        {} Spec.VEnv.empty (fun _ _ => dDefault boundedHierarchy8) ∧
       SfDeclLoopInvCastB7 SfGEnvCrNormCore witRt witEnv VBudget.empty VBudget.empty
         (fun _ _ _ _ _ _ => False) {} Spec.VEnv.empty H0 m0 ∧
       UnivLoopCastB7Base.SfDeclLoopInvCastB7
         (fun bs b oc le e => SfGEnvCrNormCore bs b e oc le)
         witRt witEnv VBudget.empty VBudget.empty
-        (fun _ _ _ _ _ _ => False) {} Spec.VEnv.empty H0 m0) ∧
+        (fun _ _ _ _ _ _ => False) {} Spec.VEnv.empty H0 m0 ∧
+      (CastBTypeTo13Wf InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+        (fun _ => 1) ∧
+       PiDomTransferCastBWf InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+        (fun _ => 1) ∧
+       BetaOneSoundCastBWf InBound8 VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False)
+        (fun _ => 1))) ∧
     (∃ (vd : VInductDecl) (okInd7 : List Nat → Prop),
       let bud1 := addInductBudget (InBound := InBound7) VBudget.empty vd okInd7
       let env1 := vd.addInduct Spec.VEnv.empty
@@ -528,9 +643,22 @@ theorem nv_addIndLoop7_master_zero_hyp :
       UnivLoopCastB7Base.DeclAddOutcomeCastB7 VBudget.empty VBudget.empty {} Spec.VEnv.empty
         (fun _ _ _ _ _ _ => False) witFalseIndDecl bud1 bud1 lkEnvFalseW env1 oc1 ∧
       ¬ ∃ t, HasTypeCastB InBound8 bud1 env1 oc1 0 (fun _ => 0) [] t (.const stdFalseName [])) ∧
-    (∃ (pSort : BitVec 64) (m0 : Mem 64) (declPtr : BitVec 64)
+    (∃ (pSort : BitVec 64) (m0 : Mem 64) (declPtr stRaw ctxRaw opsRaw : BitVec 64)
       (S_addInd : Spec [i64, i64, i64, i64, i64] [i32])
-      (Ψ : RoState → CodeSpecEnv),
+      (Ψ : RoState → CodeSpecEnv)
+      (mInd : Mem 64) (HInd : LkHeapMap) (pDecl : BitVec 64)
+      (S_addInd7 : Spec [i64, i64, i64, i64, i64] [i32]),
+      let denFramed := sfOpsLkHeapDenFramedH (lkConcreteHeapDenExt sfuWitRt) sfIndWitAddrs
+        sfCbWitOps LkHeapMap.empty (fun p => p = declPtr)
+        (fun H => SfIndScratchFrameH sfTcStateLiveMemH sfScratchPad sfuWitRt 0#64 sfuWitEnvP
+          stRaw ctxRaw opsRaw sfIndWitAddrs.indWhnfFn sfIndWitAddrs.indInferFn
+          sfIndWitAddrs.indCheckFn sfIndWitAddrs.indEnsSortFn sfIndWitAddrs.indEnsTypeFn
+          sfIndWitAddrs.indIsDefEqFn H ⋆ emp)
+        (fun H mx => sfTcStateLivePrivOwn sfuWitRt H stRaw mx ∧
+          SfScratchOwned (sfScratchOwn sfuWitRt)
+            [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] mx)
+        Spec.VEnv.empty {} []
+      let den7 := witFalseHeapDen mInd HInd
       CodeSpecMono (Ψ sfIndWitRo) ∧
       (¬ Ψ sfIndWitRo 0xDEAD#64 [] [] () m0 (fun _ _ => True) (fun _ _ _ _ => False)) ∧
       LkIndHeapExtFaithful sfuWitRt Ψ sfIndWitRo sfIndWitAddrs
@@ -542,17 +670,76 @@ theorem nv_addIndLoop7_master_zero_hyp :
         sfIndWitAddrs.indEnsSortFn sfIndWitAddrs.indEnsTypeFn sfIndWitAddrs.indIsDefEqFn ∧
       Ψ sfIndWitRo sfIndWitAddrs.indWhnfFn [i64, i64, i64, i32, i64] [i64]
         (sfCbWitCtx, sfuWitEnvP, 0#64, 1#32, pSort, ()) m0
-        (fun (r, ()) _ => r = 0#64 ∨ r = pSort) (fun _ _ _ _ => False)) := by
-  obtain ⟨m0, H0, pDecl, hD, _, hInv, hLoopB7, _, _⟩ := wit_addIndLoop7_empty_heap_and_cr_zero_hyp
+        (fun (r, ()) _ => r = 0#64 ∨ r = pSort) (fun _ _ _ _ => False) ∧
+      AddIndFaithfulB VBudget.empty S_addInd denFramed (SfIndDeclAt sfuWitRt [] 0 [lkFalseTypeW])
+        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [lkFalseTypeW] ∧
+      AddIndFaithfulP S_addInd denFramed (SfIndDeclAt sfuWitRt [] 0 [lkFalseTypeW])
+        Spec.VEnv.empty {} sfuWitRt 0#64 sfuWitEnvP declPtr opsRaw [] 0 [lkFalseTypeW]
+        (fun lkenv' =>
+          ∃ (vd : VInductDecl) (okInd : List Nat → Prop),
+            AddInduct {} Spec.VEnv.empty [] 0 [lkFalseTypeW] false lkenv'
+              (vd.addInduct Spec.VEnv.empty) ∧
+            AddInductDomainClosed {} lkenv' [lkFalseTypeW] ∧
+            InductWFB InBound8 VBudget.empty Spec.VEnv.empty vd okInd ∧
+            RespectsStdHooks (.induct vd)) ∧
+      Func.wpRoInd nvExRo (lkAddDeclIndFullEnv nvExBotEnv nvExBotPsi nvExRo)
+        (nvExBotPsi nvExRo) Env.InductiveNested.lk_env_add_inductive.body
+        (nvRtAddr, 0x2000#64, nvEnvAddr, nvDeclAddr, 0x4000#64, ()) nvMemCoreBadNp
+        (fun (rc, ()) m' =>
+          (rc = 2#32 ∧ m' = nvMemCoreBadNp) ∧
+          (rc = 0#32 →
+            ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+              let budSub7' := addInductBudget (InBound := InBound7) VBudget.empty vd okInd
+              let bud7' := addInductBudget (InBound := InBound7) VBudget.empty vd okInd
+              let oc' := fun I np0 ni nf nrecs curIdx =>
+                False ∨ DeclOneCtorField (.induct vd) I np0 ni nf nrecs curIdx
+              AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkenv'
+                (vd.addInduct Spec.VEnv.empty) ∧
+              AddInductDomainClosed {} lkenv' [witFalseIndType] ∧
+              InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+              RespectsStdHooks (.induct vd) ∧
+              WFStd3CastB7 budSub7' bud7' (vd.addInduct Spec.VEnv.empty) oc'))
+        (fun _ _ _ _ => False) ∧
+      S_addInd7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+        (fun (rc, ()) m' =>
+          (rc = 0#32 ∧ den7.denEnv m' witEnv lkEnvFalseW) ∨ (rc = 2#32 ∧ m' = mInd))
+        (fun _ _ _ _ => False) ∧
+      (¬ S_addInd7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+        (fun _ _ => False) (fun _ _ _ _ => False)) ∧
+      AddIndFaithfulB7 VBudget.empty S_addInd7 den7
+        (SfIndDeclAt witRt [] 0 [witFalseIndType])
+        Spec.VEnv.empty {} witRt 0#64 witEnv pDecl 0#64 [] 0 [witFalseIndType] ∧
+      AddIndFaithfulB VBudget.empty S_addInd7 den7
+        (SfIndDeclAt witRt [] 0 [witFalseIndType])
+        Spec.VEnv.empty {} witRt 0#64 witEnv pDecl 0#64 [] 0 [witFalseIndType] ∧
+      AddIndFaithfulP S_addInd7 den7 (SfIndDeclAt witRt [] 0 [witFalseIndType])
+        Spec.VEnv.empty {} witRt 0#64 witEnv pDecl 0#64 [] 0 [witFalseIndType]
+        (fun lkenv' =>
+          ∃ (vd : VInductDecl) (okInd : List Nat → Prop),
+            AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkenv'
+              (vd.addInduct Spec.VEnv.empty) ∧
+            AddInductDomainClosed {} lkenv' [witFalseIndType] ∧
+            InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+            RespectsStdHooks (.induct vd)) ∧
+      S_addInd7 (witRt, 0#64, witEnv, pDecl, 0#64, ()) mInd
+        (fun (rc, ()) m' =>
+          ((rc = 0#32 ∧ den7.denEnv m' witEnv lkEnvFalseW) ∨ (rc = 2#32 ∧ m' = mInd)) ∧
+          (rc = 0#32 →
+            ∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+              den7.denEnv m' witEnv lkenv' ∧
+              AddInduct {} Spec.VEnv.empty [] 0 [witFalseIndType] false lkenv'
+                (vd.addInduct Spec.VEnv.empty) ∧
+              AddInductDomainClosed {} lkenv' [witFalseIndType] ∧
+              InductWFB InBound7 VBudget.empty Spec.VEnv.empty vd okInd ∧
+              RespectsStdHooks (.induct vd)))
+        (fun _ _ _ _ => False)) := by
+  obtain ⟨m0, H0, pDecl, hD, hS0, hInv, hLoopB7, _, hCr⟩ :=
+    wit_addIndLoop7_empty_heap_and_cr_zero_hyp
   obtain ⟨vd, okInd7, _, _, _, _, _, hOut, hOutB7, _, hCons, _, _⟩ :=
     wit_addIndLoop7_false_induct_step_zero_hyp
-  obtain ⟨pSort, m0', declPtr, _, _, _, S_addInd, _, Ψ,
-    hMono, hNotDead, hHeap, hCb6, hWhnf, _, _, _, _⟩ :=
-    wit_addIndLoop7_compiled_half_and_b7_zero_hyp
-  exact ⟨⟨m0, H0, pDecl, hD, hInv, hLoopB7⟩,
+  exact ⟨⟨m0, H0, pDecl, hD, hS0, hInv, hLoopB7, hCr⟩,
     ⟨vd, okInd7, hOut, hOutB7, hCons⟩,
-    ⟨pSort, m0', declPtr, S_addInd, Ψ,
-      hMono, hNotDead, hHeap, hCb6, hWhnf⟩⟩
+    wit_addIndLoop7_compiled_half_and_b7_zero_hyp⟩
 
 end
 
@@ -572,6 +759,7 @@ end
 
 #assert_std3 wit_addIndLoop7_empty_heap_and_cr_zero_hyp
 #assert_std3 wit_addIndLoop7_false_induct_step_zero_hyp
+#assert_std3 witFalseHeapDen
 #assert_std3 witAddInd7Spec
 #assert_std3 witAddInd7Spec_mono
 #assert_std3 wit_addIndLoop7_compiled_half_and_b7_zero_hyp
