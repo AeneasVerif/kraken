@@ -77,6 +77,10 @@ jobs:
       # KrakenASL/.cache/, which is not committed; generates KrakenASL/Generated/.
       - name: Translate Arm's ASL
         run: opam exec -- python3 KrakenASL/translate/prepare.py
+      # Every field read or written through a register-family type, and its position in each
+      # member register, against the pinned report (ASL_FINDINGS.md, finding 3).
+      - name: Register-family fields
+        run: opam exec -- python3 KrakenASL/translate/famcheck.py
       - uses: leanprover/lean-action@v1
         with:
           build-args: "KrakenASL kraken_asl_run kraken_asl_diff"
@@ -92,6 +96,14 @@ jobs:
           # Exactly ten results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
           test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 10
           test "$(wc -l < /tmp/axioms.txt)" = 10
+      # The theorem that the register-family mismatches in famcheck-expected.txt are never selected.
+      - name: Register-family theorem axioms
+        run: |
+          printf 'import KrakenASL.Proofs.Family\n#print axioms KrakenASL.Proofs.sctlr_elx_inv\n' \
+            > /tmp/famaxioms.lean
+          lake env lean /tmp/famaxioms.lean | tee /tmp/famaxioms.txt
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/famaxioms.txt)" = 1
+          test "$(wc -l < /tmp/famaxioms.txt)" = 1
       # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
       - name: Translation against aslref (class functions, then through the step glue)
         run: |

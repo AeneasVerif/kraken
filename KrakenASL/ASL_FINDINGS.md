@@ -24,7 +24,7 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 |---|---|---|---|---|
 | 1 | The SCA-granule size the spec allows (16 to 4096 bytes) fails its own type conversion above 64 | spec | Yes: every general-purpose load and store on a processor with FEAT_LSE2 | `Inv.scaGranule`: granule ≤ 64 |
 | 2 | Three functions used but declared nowhere | spec | Yes | `translate/asl/interface.asl` |
-| 3 | Eight register-family types undefined | spec | Yes (`SCTLRType` decides SP alignment checks) | EL1 layout, trusted |
+| 3 | Eight register-family types undefined | spec | Yes (`SCTLRType` decides SP alignment checks) | EL1 layout, trusted; fields checked (`famcheck.py`) |
 | 4 | Implementation parameters used but undeclared | spec | Yes (`NUM_PMU_COUNTERS`, `AMCG1IDR_COUNTER_MASK`) | `config` values |
 | 5 | Features tested but missing from `Features.json` | spec | No | Added at bundling |
 | 6 | A register type declared twice | spec | Yes (type only) | One copy dropped |
@@ -110,8 +110,22 @@ the release defines none of them:
 **Handling (trusted).** Each is given the layout of its EL1 register (EL2 for the stage 2 type);
 `MAIRType` is a plain 64-bit value. Where the registers of a family differ in layout, a field read
 through the family type uses the EL1 positions. This matters to Kraken: `CheckSPAlignment` reads
-`SCTLR_ELx().SA0` and `.SA` through `SCTLRType`. The proofs must rely only on fields at the same
-position across the family; that has not yet been checked field by field.
+`SCTLR_ELx().SA0` and `.SA` through `SCTLRType`.
+
+**Check.** `translate/famcheck.py` (run in CI after `prepare.py`) checks this over the whole spec
+slice and `replacements.asl`, not only what the proofs read. Its OCaml pass
+(`translate/ocaml/famcheck.ml`) lists every field read or written through a value of a family type,
+from aslref's parsed and type-checked ASTs, and compares the field's bit positions in every member
+register's own type in the bundled `registers.asl` (the members are the registers the family's
+accessors read and write). It stops on any form it does not handle, and on a family value made
+outside its accessors, stored in a global, field or tuple, or converted to another type with
+fields. The report is pinned in `translate/famcheck-expected.txt`, so a new release cannot change a
+layout, a field or a family silently. In this release only `SCTLRType` is in the slice; its fields
+`E0E`, `EE`, `SA`, `SA0` and `nAA` are read (none written), all at the same position in
+`SCTLR_EL1`, `SCTLR_EL2` and `SCTLR_EL3`, except that `SCTLR_EL3` has no `E0E` or `SA0`. Both are read
+only through `SCTLR_ELx`, and `sctlr_elx_inv` (`Proofs/Family.lean`) proves that under `Inv` it
+reads `SCTLR_EL1` or `SCTLR_EL2`: EL0's stage 1 translation regime is never EL3. So the EL1 layout
+is the right one for every field the slice reads through a family type.
 
 ## 4. Implementation parameters used but undeclared (spec)
 

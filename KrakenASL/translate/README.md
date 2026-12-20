@@ -77,7 +77,10 @@ NZCV, PC and memory. `ARBITRARY` takes `aslref`'s choices on both sides.
 
 - `asl/interface.asl`: what the release uses but never declares: `IsFeatureImplemented` (the feature
   parameter), two decode markers, eight register-family types (each given its EL1 layout; trusted),
-  and implementation parameters as ASL `config` values.
+  and implementation parameters as ASL `config` values. After `prepare.py`, `famcheck.py`
+  (`ocaml/famcheck.ml`) checks every field accessed through a family type against each member
+  register's layout and compares the report with `famcheck-expected.txt` (`ASL_FINDINGS.md`,
+  finding 3); `--update` rewrites the pinned report.
 - `asl/replacements.asl`: exception entry (ends in a fault), Kraken's flat data memory in place of
   the spec's translated single-copy access, and the memory-partitioning label (any value).
 

@@ -33,9 +33,11 @@ end;
 // `ESR_EL`, ...), but the machine-readable release defines none of them.
 // Each is given the layout of its EL1 (or, for stage 2, EL2) register.
 // TRUSTED: where the registers of a family differ in layout, a field read
-// through the family type uses the EL1 layout. Recorded in TRUST.md; for
-// Kraken's user-mode scope only fields whose position is the same across
-// the family may be relied on, which the proofs must check.
+// through the family type uses the EL1 layout. Recorded in TRUST.md.
+// translate/famcheck.py (CI) checks every field read or written through a
+// family type in the slice against each member register's layout, pinned
+// in translate/famcheck-expected.txt; the only differences are proved
+// never selected under Inv (Proofs/Family.lean; ASL_FINDINGS.md, finding 3).
 type SCTLRType of SCTLR_EL1_Type;
 type ESRType of ESR_EL1_Type;
 type MAIRType of bits(64);

@@ -1,0 +1,39 @@
+# The expected report of famcheck.py (ASL_FINDINGS.md, finding 3): every
+# field accessed through a register-family type in the slice and
+# replacements.asl, with its position in each member register's type.
+# Lines starting with `#` are not compared.
+#
+# Mismatches, each proved never selected under `Inv`:
+# - SCTLRType.E0E, SCTLRType.SA0: absent from SCTLR_EL3. Both are read
+#   only through SCTLR_ELx, which under Inv reads SCTLR_EL1 or SCTLR_EL2
+#   (KrakenASL.Proofs.sctlr_elx_inv, from s1TranslationRegime_inv in
+#   KrakenASL/Proofs/Family.lean).
+family ESRType: not in the slice
+family MAIRType: not in the slice
+family PMBSRType: not in the slice
+family S1PIRType: not in the slice
+family S1PORType: not in the slice
+family S2PIRType: not in the slice
+family SCTLRType of SCTLR_EL1_Type: members SCTLR_EL1 SCTLR_EL2 SCTLR_EL3; 1 conversion(s) in its accessors
+  field E0E [24] (reads 1, writes 0)
+    SCTLR_EL1 [24] same
+    SCTLR_EL2 [24] same
+    SCTLR_EL3 absent MISMATCH SCTLRType.E0E
+  field EE [25] (reads 1, writes 0)
+    SCTLR_EL1 [25] same
+    SCTLR_EL2 [25] same
+    SCTLR_EL3 [25] same
+  field SA [3] (reads 1, writes 0)
+    SCTLR_EL1 [3] same
+    SCTLR_EL2 [3] same
+    SCTLR_EL3 [3] same
+  field SA0 [4] (reads 1, writes 0)
+    SCTLR_EL1 [4] same
+    SCTLR_EL2 [4] same
+    SCTLR_EL3 absent MISMATCH SCTLRType.SA0
+  field nAA [6] (reads 1, writes 0)
+    SCTLR_EL1 [6] same
+    SCTLR_EL2 [6] same
+    SCTLR_EL3 [6] same
+family TRBSRType: not in the slice
+mismatches: 2
