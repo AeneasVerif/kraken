@@ -1292,10 +1292,11 @@ def callerEffectiveGates (policy : InlinePolicy) (siteCounts : List (Sym × Nat)
         1
       (false, b, 0, totRaw)
 
-/-- Filter `cands` for caller `fn` using `policy`, module-wide `siteCounts`, and the 3-level
-precedence lattice (call-site `InlineHint` > callee `FnInlineAttr` > `policy` heuristic). -/
+/-- Filter `cands` for caller `fn` using `policy`, module-wide `siteCounts` / `loopCounts`, and
+the 3-level precedence lattice (call-site `InlineHint` > callee `FnInlineAttr` > `policy`
+heuristic). -/
 def selectCandsForCallerWithSites (policy : InlinePolicy) (siteCounts : List (Sym × Nat))
-    (cands : List Fn) (fn : Fn) : List Fn :=
+    (cands : List Fn) (fn : Fn) (loopCounts : List (Sym × Nat) := []) : List Fn :=
   let siteHints := fnCallSiteHints fn
   let hasExplicitSiteHints := siteHints.any fun (_, h) => h != .auto
   if policy.maxCallerSize == 0 && policy.maxCallerCalls == 0 && policy.costModel?.isNone &&
@@ -1314,7 +1315,8 @@ def selectCandsForCallerWithSites (policy : InlinePolicy) (siteCounts : List (Sy
       (let hs := activeHints.filter fun (nm, _) => nm == c.name
        !hs.isEmpty &&
        (hs.any (fun (_, h) => h == .inline) ||
-         inlineCandidateBaseOkPolicy policy (lookupCallSite siteCounts c.name) 0 c))
+         inlineCandidateBaseOkPolicy policy (lookupCallSite siteCounts c.name)
+           (lookupCallSite loopCounts c.name) c))
     let callerCalls :=
       exprCallSites [] (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as))
     let g := callerEffectiveGates policy siteCounts callerCalls remCands fn
@@ -1348,7 +1350,7 @@ def inlineFnsPolicy (policy : InlinePolicy) (siteCounts loopCounts : List (Sym �
     (extSigs : List SigEntry) (exits : List Sym)
     (seenSigs : List SigEntry) (cands : List Fn) (fns : List Fn) : List Fn :=
   List.casesOn fns [] fun fn rest =>
-    let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
+    let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn loopCounts
     let fn' := fn.inline candsFn
     let allowed := seenSigs ++ extSigs
     let sites := lookupCallSite siteCounts fn'.name
