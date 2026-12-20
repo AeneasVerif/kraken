@@ -383,7 +383,7 @@ BREP_VKPOLY_STATIC_ASSERT(sizeof(VkPolyPbtIn) == 64, "VkPolyPbtIn must be 64 byt
  *  - leanqbe_brep_vk_bsp_eval_face_side: caller passes a well-formed Bsp3D tree (n_nodes >= 1,
  *    valid child indices, bounded planes) and bounded non-degenerate query q.
  *  - leanqbe_brep_vk_cramer_triple: caller enforces valid indices i,j,l and half-space bounds
- *    |a,b,c| <= VKPOLY_HSPACE_NORM_BOUND (2^16), |d| <= VKPOLY_HSPACE_D_BOUND (2^32).
+ *    |a,b,c| <= VKPOLY_HSPACE_N_BOUND (2^16), |d| <= VKPOLY_HSPACE_D_BOUND (2^32).
  *  - leanqbe_brep_vk_check_pt_in_hspaces: caller enforces 1 <= k <= VKPOLY_MAX_HSPACES,
  *    bounded planes (|a,b,c| <= 2^16, |d| <= 2^32), and a valid Cramer point (den > 0).
  */
