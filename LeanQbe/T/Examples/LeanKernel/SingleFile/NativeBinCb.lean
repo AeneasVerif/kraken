@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.RodataLemmas
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Frontend.C0.Cpp.Lower
