@@ -1442,6 +1442,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeS
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeStructLeaf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclLeafTotalSafeStructWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclOwned
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreEntry7Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreEntry7Nested
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreEntry7Stages
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreEntry7Top
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreEntry7Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundCb
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddIndCoreSoundRun
