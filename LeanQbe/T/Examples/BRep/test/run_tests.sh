@@ -164,6 +164,16 @@ QCSG_O="$BUILD_DIR/verified_brep_quadric_csg_prod_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitQuadricCsgProdAsm.lean --out "$QCSG_S" --stats)
 gcc -c "$QCSG_S" -o "$QCSG_O"
 
+echo "=== 2l. Emitting & running Stage V2 verified NativeBRepVKernelAlg x86-64 suite (24 exports / 51 fns, zero brep_exact_core.c) ==="
+VKALG_S="$BUILD_DIR/verified_brep_vkernel_alg_x64.S"
+VKALG_O="$BUILD_DIR/verified_brep_vkernel_alg_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelAlgAsm.lean --out "$VKALG_S" --stats)
+gcc -c "$VKALG_S" -o "$VKALG_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_alg_e2e_test.c" "$VKALG_O" \
+  -o "$BUILD_DIR/verified_vkernel_alg_e2e_test" -lm
+"$BUILD_DIR/verified_vkernel_alg_e2e_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
