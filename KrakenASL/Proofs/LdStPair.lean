@@ -2001,7 +2001,7 @@ theorem ldp_matchesASL (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
       rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
     exact ⟨fun _ p e he => (ldp_matches w d1 d2 base c ix p e key.1 key.2 he).1,
       fun _ _ p e he => (ldp_matches w d1 d2 base c ix p e key.1 key.2 he).2⟩
-  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 
 theorem ldpsw_matchesASL (d1 d2 : RegOrZr .W64) (a : AddrExpr)
     (hs : Instr.inScope ⟨.W64, .LDPSW d1 d2 a⟩ = true) (hx : Instr.excluded ⟨.W64, .LDPSW d1 d2 a⟩ = false) :
@@ -2011,7 +2011,7 @@ theorem ldpsw_matchesASL (d1 d2 : RegOrZr .W64) (a : AddrExpr)
       rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
     exact ⟨fun _ p e he => (ldpsw_matches d1 d2 base c ix p e key.1 key.2 he).1,
       fun _ _ p e he => (ldpsw_matches d1 d2 base c ix p e key.1 key.2 he).2⟩
-  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 
 theorem stp_matchesASL (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
     (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true) (hx : Instr.excluded ⟨w, .STP s1 s2 a⟩ = false) :
@@ -2021,7 +2021,7 @@ theorem stp_matchesASL (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
       rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
     exact ⟨fun _ p e he => (stp_matches w s1 s2 base c ix p e key he).1,
       fun _ _ p e he => (stp_matches w s1 s2 base c ix p e key he).2⟩
-  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
 
 theorem ldp_encode_iff (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr) (val : ConstExpr → Int64) :
     encode ⟨w, .LDP d1 d2 a⟩ val ≠ [] ↔

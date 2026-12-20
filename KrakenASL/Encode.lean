@@ -505,6 +505,20 @@ def prfopField : PrefetchOp → BitVec 5
   | .pstl1keep => 16 | .pstl1strm => 17 | .pstl2keep => 18 | .pstl2strm => 19
   | .pstl3keep => 20 | .pstl3strm => 21
 
+/-- `DMB`, `DSB`, `ISB`: `1101010100 0 00 011 0011 CRm op2 11111` (`op2` is 100 for `DSB`, 101 for
+`DMB`, 110 for `ISB`). -/
+def barrierWord (crm : BitVec 4) (op2 : BitVec 3) : BitVec 32 :=
+  0b11010101000000110011#20 ++ crm ++ op2 ++ 0b11111#5
+
+/-- The `CRm` field of a `DMB` or `DSB` option: the shareability domain in the top two bits (outer
+00, non 01, inner 10, full system 11) and the accesses in the bottom two (loads 01, stores 10, all
+11). -/
+def barrierField : BarrierOp → BitVec 4
+  | .oshld => 1 | .oshst => 2 | .osh => 3
+  | .nshld => 5 | .nshst => 6 | .nsh => 7
+  | .ishld => 9 | .ishst => 10 | .ish => 11
+  | .ld => 13 | .st => 14 | .sy => 15
+
 /-- Load or store pair, general registers: `opc 101 0 idx L imm7 Rt2 Rn Rt` (`idx` is 001 for
 post-index, 010 for signed offset, 011 for pre-index; `L` is 1 for a load). -/
 def ldStPairWord (opc : BitVec 2) (idx : BitVec 3) (l : BitVec 1) (imm7 : BitVec 7) (rt2 rn rt : BitVec 5) :
@@ -528,22 +542,47 @@ def ldStPairEnc (bytes : Nat) (cls : Cls) (opc : BitVec 2) (idx : BitVec 3) (l :
     [⟨cls, ldStPairWord opc idx l (BitVec.ofInt 7 (off.toInt / bytes)) rt2 (regField base) rt⟩]
   else []
 
+/-- The barriers in the encoder's scope (part of `Instr.inScope`): `DMB` with every option, and
+`ISB`. Kraken models them as no-ops pending its memory model (Kraken issue #353); that is sound here
+because the theorems are about one instruction run by a single agent (`GAPS.md`, GAP-14), where
+the order in which other observers see accesses, and the refetch of instructions, are invisible. -/
+def _root_.Instr.inScopeBarrier (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .DMB _⟩ | ⟨_, .ISB⟩ => true
+  | _ => false
+
+/-- An assembler accepts every barrier in scope (part of `Instr.isEncodable`): they have no
+constants. -/
+def _root_.Instr.isEncodableBarrier (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .DMB _⟩ | ⟨_, .ISB⟩ => true
+  | _ => false
+
+/-- The encodings of a barrier: `DMB` with its option in `CRm`, and `ISB` with `CRm` 1111 (`SY`,
+the only option an assembler writes as plain `isb`). -/
+def encodeBarrier (i : Instr) : List Enc :=
+  match i with
+  | ⟨_, .DMB op⟩ => [⟨.instr_dmb, barrierWord (barrierField op) 0b101⟩]
+  | ⟨_, .ISB⟩ => [⟨.instr_isb, barrierWord 0b1111 0b110⟩]
+  | _ => []
+
 /-- The load and store pairs in the encoder's scope (part of `Instr.inScope`): `LDP`, `STP` and
-`LDPSW` with an immediate offset, signed offset, pre-index or post-index. -/
+`LDPSW` with an immediate offset, signed offset, pre-index or post-index; otherwise the barriers
+(`Instr.inScopeBarrier`). -/
 def _root_.Instr.inScopePair (i : Instr) : Bool :=
   match i with
   | ⟨_, .LDP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .STP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .LDPSW _ _ ⟨_, .imm _⟩⟩ => true
-  | _ => false
+  | i => i.inScopeBarrier
 
 /-- An assembler accepts the offset of a load or store pair (part of `Instr.isEncodable`): a
-multiple of the size, `-64` to `63` times it. -/
+multiple of the size, `-64` to `63` times it; otherwise as `Instr.isEncodableBarrier`. -/
 def _root_.Instr.isEncodablePair (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨w, .LDP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ | ⟨w, .STP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits (w : MemWidth).bytes (val c)
   | ⟨_, .LDPSW _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits 4 (val c)
-  | _ => false
+  | i => i.isEncodableBarrier
 
-/-- The encodings of a load or store pair. -/
+/-- The encodings of a load or store pair; otherwise those of a barrier (`encodeBarrier`). -/
 def encodePair (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   match i with
   | ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, none⟩⟩⟩ =>
@@ -570,7 +609,7 @@ def encodePair (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       base (val c)
   | ⟨_, .LDPSW d1 d2 ⟨base, .imm ⟨c, some .Post⟩⟩⟩ =>
     ldStPairEnc 4 .instr_ldpsw_iclass_post_index 1 1 1 (zrField d1) (zrField d2) base (val c)
-  | _ => []
+  | i => encodeBarrier i
 
 /-- The prefetches in the encoder's scope (part of `Instr.inScope`): `PRFM` with an unsigned
 offset or a register offset; otherwise the pairs (`Instr.inScopePair`). -/
@@ -654,8 +693,8 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm _⟩)⟩ => true
   | ⟨_, .LDR _ (.lit (.addr _))⟩ | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => true
   -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset (`.reg`), PRFM with an
-  -- unsigned or register offset, and LDP, STP and LDPSW with an immediate offset (`.imm`), in
-  -- helpers so that case splits over this match stay small:
+  -- unsigned or register offset, LDP, STP and LDPSW with an immediate offset (`.imm`), and DMB and
+  -- ISB, in helpers so that case splits over this match stay small:
   | i => i.inScopeRegN
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
@@ -705,8 +744,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   | ⟨_, .LDRSW _ (.addr ⟨_, .imm ⟨c, ix⟩⟩)⟩ => ldStImmFits .W32 ix (val c)
   | ⟨_, .LDR _ (.lit (.addr ⟨l⟩))⟩ | ⟨_, .LDRSW _ (.lit (.addr ⟨l⟩))⟩ =>
     offsetFits 19 (branchOffset val (.label l))
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, and LDP, STP
-  -- and LDPSW:
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, LDP, STP and
+  -- LDPSW, DMB and ISB:
   | i => i.isEncodableRegN val
 
 /-- The encodings of a byte, halfword or sign-extending load or store (register offset), otherwise
@@ -939,8 +978,8 @@ def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
       .instr_ldrsw_imm_iclass_post_index 2 (zrField dst) base ix (val c)
   | ⟨w, .LDR dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldr_lit_gen (litOpc w) (zrField dst) val l
   | ⟨_, .LDRSW dst (.lit (.addr ⟨l⟩))⟩ => litEnc .instr_ldrsw_lit 2 (zrField dst) val l
-  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, and LDP, STP
-  -- and LDPSW:
+  -- LDRB, STRB, LDRH, STRH, LDRSB, LDRSH and LDRSW with a register offset, PRFM, LDP, STP and
+  -- LDPSW, DMB and ISB:
   | i => encodeRegN i val
 
 /-- The instruction classes the encoder emits. `roots.txt` must contain each (the slice is cut at its
@@ -985,6 +1024,6 @@ def encoderClasses : List String :=
     "instr_ldpsw_iclass_signed_offset", "instr_ldp_gen_iclass_pre_index",
     "instr_stp_gen_iclass_pre_index", "instr_ldpsw_iclass_pre_index",
     "instr_ldp_gen_iclass_post_index", "instr_stp_gen_iclass_post_index",
-    "instr_ldpsw_iclass_post_index"]
+    "instr_ldpsw_iclass_post_index", "instr_dmb", "instr_isb"]
 
 end KrakenASL

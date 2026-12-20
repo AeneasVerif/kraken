@@ -218,11 +218,15 @@ def prefetchOps : Array PrefetchOp := #[.pldl1keep, .pldl1strm, .pldl2keep, .pld
   .pldl3strm, .plil1keep, .plil1strm, .plil2keep, .plil2strm, .plil3keep, .plil3strm, .pstl1keep,
   .pstl1strm, .pstl2keep, .pstl2strm, .pstl3keep, .pstl3strm]
 
+/-- Every barrier option Kraken has (`DMB`, `DSB`). -/
+def barrierOps : Array BarrierOp := #[.sy, .st, .ld, .ish, .ishst, .ishld, .nsh, .nshst, .nshld,
+  .osh, .oshst, .oshld]
+
 /-- A random instruction in scope, at `pc`. Grows with `Instr.inScope`. Each case `k` is one class of
 `encoderClasses`; `cls?` forces it (the hardware mode cycles through them so that each runs). -/
 def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
   let w := if ← rndBool then RegWidth.W64 else .W32
-  let k ← rnd 133
+  let k ← rnd 135
   let k := cls?.getD k
   match k with
   | 57 => return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.ext (← rndExtReg w))⟩
@@ -540,6 +544,10 @@ def rndInstr (pc : Int64) (cls? : Option Nat := none) : R Instr := do
     | 0 => return ⟨w, .LDP r1 r2 a⟩
     | 1 => return ⟨w, .STP r1 r2 a⟩
     | _ => return ⟨.W64, .LDPSW (RegOrZr.low r1.base .W64) (RegOrZr.low r2.base .W64) a⟩
+  | 133 =>
+    -- DMB with any option.
+    return ⟨.W64, .DMB (barrierOps.getD (← rnd barrierOps.size) .sy)⟩
+  | 134 => return ⟨.W64, .ISB⟩
   | 20 | 21 | 22 =>
     let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
     let sh := if ← rndBool then ImmShift.S12 else .S0
@@ -1002,9 +1010,9 @@ public def main (args : List String) : IO UInt32 := do
   if hw then
     IO.println ("{\"classes\":[" ++ ",".intercalate (encoderClasses.map jsonStr) ++ "]}")
   while n < count do
-    -- The hardware tests cycle through the 133 cases of `rndInstr`, one class each, so that every
+    -- The hardware tests cycle through the 135 cases of `rndInstr`, one class each, so that every
     -- class runs; a case retries until it has an encoding.
-    let (t?, g') := (if hw then rndHwTest (n % 133) else rndTest).run g
+    let (t?, g') := (if hw then rndHwTest (n % 135) else rndTest).run g
     g := g'
     let some t := t? | continue
     n := n + 1

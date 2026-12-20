@@ -37,10 +37,13 @@ instr_csel
 instr_csinc
 instr_csinv
 instr_csneg
+instr_dmb
+instr_dsb_iclass_memory_barrier
 instr_eon
 instr_eor_log_imm
 instr_eor_log_shift
 instr_extr
+instr_isb
 instr_ldp_gen_iclass_post_index
 instr_ldp_gen_iclass_pre_index
 instr_ldp_gen_iclass_signed_offset

@@ -202,7 +202,7 @@ theorem prfm_matchesASL (op : PrefetchOp) (a : AddrExpr) (hs : Instr.inScope ⟨
   · exact ⟨fun _ p e he => (prfm_imm_matches op base c p e he).1,
       fun _ _ p e he => (prfm_imm_matches op base c p e he).2⟩
   · exact absurd hs
-      (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+      (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
   · exact ⟨fun _ p e he => (prfm_reg_matches op base er p e he).1,
       fun _ _ p e he => (prfm_reg_matches op base er p e he).2⟩
 
@@ -214,7 +214,7 @@ theorem prfm_encode_iff (op : PrefetchOp) (a : AddrExpr) (val : ConstExpr → In
       Instr.isEncodable, Instr.isEncodableRegN, Instr.isEncodablePrfm, ldStUoffEnc, Bool.true_and]
     split <;> simp_all
   · exact iff_of_false (fun h => h rfl)
-      (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair])
+      (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
   · simp only [encode, encodeRegN, encodePrfm, Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm,
       Instr.isEncodable, Instr.isEncodableRegN, Instr.isEncodablePrfm, ldStRegEnc, Bool.true_and]
     split <;> simp_all
