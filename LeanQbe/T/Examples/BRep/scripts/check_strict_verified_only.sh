@@ -3,17 +3,20 @@
 # Released under Apache-2.0 license as described in the file LICENSE.
 #
 # Automated CI binary enforcement audit for Stage V1b `-DBREP_STRICT_VERIFIED_ONLY`
-# binaries (Dune 3D GUI, strict `.d3ddoc` E2E test binary, standalone strict tests).
+# ELF executables and shared objects (Dune 3D GUI, strict `.d3ddoc` E2E test
+# binary, and standalone strict host tests).
 #
 # Fails closed (non-zero exit) if:
-#   1. ANY OpenCASCADE library (`libTK*`, `libocct*`) appears in `ldd` or `readelf -d`.
-#   2. ANY unverified C11 B-Rep producer/core symbol (`brep_boolean_exec`,
-#      `brep_cert_check`, `brep_point_in_solid`, `brep_export_step_ap214`,
-#      `brep_profiles_*`, `brep_minkowski_*`, `brep_freeform_*`, `brep_hlr_*`,
-#      `brep_make_box_*`, `brep_shell_finalize`, `brep_exact_core`, `c11_xform_*`,
-#      `c11_minkp_*`, or `SolidModelVerified::`) appears in the binary symbol table.
-#   3. ANY required kernel-verified `leanqbe_brep_*` (or `leanqbe_slvs2_*`) family
-#      is absent from the binary's defined text symbols.
+#   1. Target is not an unstripped ELF EXEC/DYN image (rejects `.a` archives,
+#      `.o` relocatables, or stripped binaries lacking `.symtab`).
+#   2. ANY OpenCASCADE dynamic library (`libTK*`, `libocct*`) appears in `ldd`
+#      or `readelf -d`.
+#   3. ANY unverified C11 B-Rep symbol (`^brep_` except `^brep_[a-z0-9_]+_img_base$`,
+#      `^c11_`, any substring `SolidModelVerified`, or static OpenCASCADE C++
+#      symbols `TopoDS_*`, `BRepAlgo*`, `BRepPrim*`, `BRepBuilderAPI*`, etc.)
+#      appears anywhere in `.symtab`.
+#   4. ANY required kernel-verified `leanqbe_brep_*` (or `leanqbe_slvs2_*`) family
+#      is absent from defined text symbols (`T`, `t`, `W`; never weak-undef `w`).
 set -euo pipefail
 
 usage() {
@@ -80,16 +83,23 @@ if [ -z "$MIN_VERIFIED" ]; then
   fi
 fi
 
-for tool in ldd readelf nm; do
+for tool in ldd readelf nm awk grep; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Error: required audit tool '$tool' not found in PATH" >&2
     exit 2
   fi
 done
 
+# 1. Require a linked ELF EXEC or DYN image (reject `.a` archives, `.o`, non-ELF).
+ELF_HDR="$(readelf -h "$BIN" 2>/dev/null || true)"
+if ! printf '%s\n' "$ELF_HDR" | grep -Eq '^[[:space:]]*Type:[[:space:]]*(EXEC|DYN)[[:space:]]'; then
+  echo "FAIL: $BIN is not an ELF EXEC/DYN image (rejecting archives/objects/non-ELF)" >&2
+  exit 1
+fi
+
 FAIL=0
 
-# 1. Check dynamic library dependencies via both ldd and readelf -d.
+# 2. Check dynamic library dependencies via both ldd and readelf -d.
 LDD_OCCT="$( (ldd "$BIN" 2>/dev/null || true) | grep -Ei '(libTK|libocct)' || true )"
 ELF_OCCT="$( (readelf -d "$BIN" 2>/dev/null || true) | grep -E '\(NEEDED\)' | grep -Ei '(libTK|libocct)' || true )"
 
@@ -102,38 +112,62 @@ if [ -n "$ELF_OCCT" ]; then
 fi
 
 if [ "$OCCT_COUNT" -ne 0 ]; then
-  echo "FAIL: OpenCASCADE libraries detected in $BIN:" >&2
+  echo "FAIL: OpenCASCADE dynamic libraries detected in $BIN:" >&2
   [ -n "$LDD_OCCT" ] && printf '  [ldd] %s\n' "$LDD_OCCT" >&2
   [ -n "$ELF_OCCT" ] && printf '  [elf] %s\n' "$ELF_OCCT" >&2
   FAIL=1
 fi
 
-# 2. Extract symbol table (full nm -C; fall back to dynamic if stripped).
-NM_ALL="$(nm -C "$BIN" 2>/dev/null || nm -D -C "$BIN" 2>/dev/null || true)"
+# 3. Require non-empty full `.symtab` via `nm -C` (no `nm -D` fallback; stripped binaries fail closed).
+NM_ALL="$(nm -C "$BIN" 2>/dev/null || true)"
 if [ -z "$NM_ALL" ]; then
-  echo "FAIL: unable to read symbol table from $BIN via nm" >&2
+  echo "FAIL: missing or empty .symtab in $BIN (stripped binaries cannot be audited)" >&2
   exit 1
 fi
 
-# Strip addresses and type letters -> extract raw symbol names on column 3+
-# Format of `nm -C`: `<addr> <type> <name>` or `                 U <name>`
-SYM_NAMES="$(printf '%s\n' "$NM_ALL" | awk '{ if (NF >= 3) { $1=""; $2=""; sub(/^  */, ""); print } else if (NF == 2) { print $2 } }')"
-DEF_TEXT_SYMS="$(printf '%s\n' "$NM_ALL" | awk 'NF >= 3 && ($2 == "T" || $2 == "t" || $2 == "W" || $2 == "w") { $1=""; $2=""; sub(/^  */, ""); print }')"
+# Strictly parse nm rows:
+#   - Defined symbols: `<hex_addr> <type> <name...>`
+#   - Undefined symbols: `<type U/w/v> <name...>`
+SYM_NAMES="$(printf '%s\n' "$NM_ALL" | awk '
+  $1 ~ /^[0-9a-fA-F]+$/ && NF >= 3 { $1=""; $2=""; sub(/^  */, ""); print; next }
+  ($1 == "U" || $1 == "w" || $1 == "v") && NF >= 2 { $1=""; sub(/^  */, ""); print; next }
+')"
+# Defined text symbols ONLY (T, t, W — NEVER undefined weak "w"!).
+DEF_TEXT_SYMS="$(printf '%s\n' "$NM_ALL" | awk '
+  $1 ~ /^[0-9a-fA-F]+$/ && ($2 == "T" || $2 == "t" || $2 == "W") && NF >= 3 {
+    $1=""; $2=""; sub(/^  */, ""); print
+  }
+')"
 
-# 3. Forbid ANY unverified C11 B-Rep producer/core symbol anywhere in the binary
-# (exclude local verified `.S` base labels `brep_*_img_base` emitted by Emit*Asm.lean).
-FORBIDDEN_REGEX='^(brep_boolean_exec|brep_cert_check|brep_point_in_solid|brep_export_step_ap214|brep_export_step_ap242|brep_export_step|brep_export_mesh|brep_make_box_|brep_make_extrude_|brep_make_cyl_|brep_make_sphere_|brep_make_torus_|brep_make_cone_|brep_make_revolve_profile_|brep_make_linear_array_|brep_make_polar_array_|brep_make_mirror_plane_|brep_shell_finalize|brep_shell_free|brep_shell_transform_|brep_ctx_init|brep_witness_init|brep_profiles_|brep_prof_seg_|brep_prof_loop_|brep_minkowski_|brep_chamfer_edges|brep_fillet_edges|brep_freeform_|brep_pipe_sweep_|brep_loft_profiles_|brep_hlr_|brep_exact_core|c11_xform_|c11_minkp_|dune3d::SolidModelVerified::)'
+if [ -z "$SYM_NAMES" ] || [ -z "$DEF_TEXT_SYMS" ]; then
+  echo "FAIL: parsed zero symbols from $BIN" >&2
+  exit 1
+fi
 
-BAD_SYMS="$(printf '%s\n' "$SYM_NAMES" | grep -Ev '^brep_[a-z0-9_]+_img_base$' | grep -E "$FORBIDDEN_REGEX" || true)"
+# 4. Blanket ban on unverified C11 B-Rep symbols, legacy SolidModelVerified, and static OCCT C++ APIs.
+#    Exclude ONLY verified assembly image base labels `^brep_[a-z0-9_]+_img_base$`.
+FORBIDDEN_BREP_REGEX='^(brep_|c11_)|SolidModelVerified'
+FORBIDDEN_STATIC_OCCT_REGEX='(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|gp_Pnt|gp_Vec|HLRBRep_)'
+
+BAD_BREP="$(printf '%s\n' "$SYM_NAMES" | grep -Ev '^brep_[a-z0-9_]+_img_base$' | grep -E "$FORBIDDEN_BREP_REGEX" || true)"
+BAD_OCCT="$(printf '%s\n' "$SYM_NAMES" | grep -E "$FORBIDDEN_STATIC_OCCT_REGEX" || true)"
+
 UNVERIFIED_COUNT=0
-if [ -n "$BAD_SYMS" ]; then
-  UNVERIFIED_COUNT="$(printf '%s\n' "$BAD_SYMS" | wc -l)"
-  echo "FAIL: forbidden unverified C11 B-Rep symbol(s) detected in $BIN ($UNVERIFIED_COUNT):" >&2
-  printf '%s\n' "$BAD_SYMS" | head -n 30 | sed 's/^/  /' >&2
+if [ -n "$BAD_BREP" ]; then
+  UNVERIFIED_COUNT=$((UNVERIFIED_COUNT + $(printf '%s\n' "$BAD_BREP" | wc -l)))
+  echo "FAIL: forbidden unverified C11 B-Rep symbol(s) detected in $BIN:" >&2
+  printf '%s\n' "$BAD_BREP" | head -n 30 | sed 's/^/  /' >&2
+  FAIL=1
+fi
+if [ -n "$BAD_OCCT" ]; then
+  OCCT_STATIC_COUNT="$(printf '%s\n' "$BAD_OCCT" | wc -l)"
+  OCCT_COUNT=$((OCCT_COUNT + OCCT_STATIC_COUNT))
+  echo "FAIL: static OpenCASCADE symbol(s) detected in $BIN ($OCCT_STATIC_COUNT):" >&2
+  printf '%s\n' "$BAD_OCCT" | head -n 30 | sed 's/^/  /' >&2
   FAIL=1
 fi
 
-# 4. Require every Stage V1b verified kernel symbol family in defined text symbols.
+# 5. Require every Stage V1b verified kernel symbol family in defined text symbols.
 REQUIRED_FAMILIES=(
   "leanqbe_brep_vk_"
   "leanqbe_brep_prof_"

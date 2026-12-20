@@ -3,7 +3,7 @@
  * Released under Apache-2.0 license as described in the file LICENSE
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
- * Stage V1b Thin Geometry-Free Host Adapter (`vkernel_strict_host.hpp`):
+ * Stage V1b Thin Strict Verified-Only Host Adapter (`vkernel_strict_host.hpp`):
  * Drives ONLY kernel-verified SysV x86-64 machine-code objects (ZERO OCCT,
  * ZERO unverified C11 B-Rep producer code): arena growth on BREP_ERR_CAPACITY,
  * exact ABI descriptor packing, UI-only earclip marshaling, & atomic STEP I/O.
@@ -29,6 +29,9 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -45,6 +48,7 @@ extern uint64_t leanqbe_brep_dcel2d_check_euler_components(const StrictDcel2DEul
 namespace dune3d::vkstrict {
 
 inline std::atomic<uint64_t> g_strict_x64_calls{0};
+inline std::atomic<uint64_t> g_tmp_seq{0};
 inline void count_x64(uint64_t n = 1ULL) { g_strict_x64_calls.fetch_add(n, std::memory_order_relaxed); }
 inline uint64_t total_x64_calls() { return g_strict_x64_calls.load(std::memory_order_relaxed); }
 inline void reset_x64_calls() { g_strict_x64_calls.store(0ULL, std::memory_order_relaxed); }
@@ -59,6 +63,25 @@ inline uint64_t lcm_u64_capped(uint64_t a, uint64_t b, uint64_t cap) {
 inline void gcd_reduce4(int64_t &a, int64_t &b, int64_t &c, int64_t &d) {
     uint64_t g = gcd_u64(gcd_u64(uabs_i64(a), uabs_i64(b)), gcd_u64(uabs_i64(c), uabs_i64(d)));
     if (g > 1ULL) { a /= (int64_t)g; b /= (int64_t)g; c /= (int64_t)g; d /= (int64_t)g; }
+}
+inline bool checked_round_i64(double v, int64_t sd, int64_t bound, int64_t &out, std::string &err) {
+    if (!std::isfinite(v) || sd < 1 || bound < 0) return fail(err, "non-finite value or invalid scale");
+    double sv = v * (double)sd;
+    if (!std::isfinite(sv) || std::abs(sv) > (double)bound) return fail(err, "scaled coordinate exceeds exact integer bound");
+    int64_t rv = (int64_t)std::llround(sv);
+    if (uabs_i64(rv) > (uint64_t)bound) return fail(err, "rounded coordinate exceeds exact integer bound");
+    out = rv;
+    return true;
+}
+inline std::filesystem::path make_unique_tmp_path(const std::filesystem::path &base) {
+    uint64_t seq = g_tmp_seq.fetch_add(1ULL, std::memory_order_relaxed);
+    uint64_t pid = 0ULL;
+#if !defined(_WIN32)
+    pid = (uint64_t)::getpid();
+#endif
+    std::filesystem::path tmp = base;
+    tmp += ".strict_tmp." + std::to_string(pid) + "." + std::to_string(seq);
+    return tmp;
 }
 
 struct StrictShell {
@@ -210,14 +233,24 @@ inline bool produce_extrude(const std::vector<BrepProfLoop> &loops, const std::v
     return fail(err, "from_profile_prod capacity exhausted");
 }
 
-inline bool compute_exact_face_plane(const std::vector<VkPolyVert> &verts, const std::vector<uint64_t> &fvs,
+/* Exact plane synthesis for flat revolved faces: validates ALL loops + orients outward via full outer loop signed area (reflex-corner safe!). */
+inline bool compute_exact_face_plane(const std::vector<VkPolyVert> &verts,
+                                     const std::vector<uint64_t> &fvs_outer,
+                                     const std::vector<uint64_t> &fvs_all,
                                      int64_t &pa, int64_t &pb, int64_t &pc, int64_t &pd) {
-    if (fvs.size() < 3) return false;
-    const VkPolyVert &v0 = verts[fvs[0]];
+    if (fvs_outer.size() < 3) return false;
+    for (uint64_t vi : fvs_all) {
+        if (vi >= verts.size()) return false;
+        const VkPolyVert &v = verts[vi];
+        if (v.w < 1LL || v.w > (int64_t)VKPOLY_HOM_BOUND || uabs_i64(v.x) > VKPOLY_HOM_BOUND
+            || uabs_i64(v.y) > VKPOLY_HOM_BOUND || uabs_i64(v.z) > VKPOLY_HOM_BOUND) return false;
+    }
     auto abs128 = [](__int128 x) { return x < 0 ? (unsigned __int128)(-(x + 1)) + 1 : (unsigned __int128)x; };
     auto gcd128 = [](unsigned __int128 a, unsigned __int128 b) { while (b) { auto r = a % b; a = b; b = r; } return a; };
-    for (size_t i = 1; i + 1 < fvs.size(); i++) {
-        const VkPolyVert &v1 = verts[fvs[i]], &v2 = verts[fvs[i + 1]];
+    const VkPolyVert &v0 = verts[fvs_outer[0]];
+    bool found = false;
+    for (size_t i = 1; i + 1 < fvs_outer.size() && !found; i++) {
+        const VkPolyVert &v1 = verts[fvs_outer[i]], &v2 = verts[fvs_outer[i + 1]];
         __int128 e1x = (__int128)v1.x * v0.w - (__int128)v0.x * v1.w, e1y = (__int128)v1.y * v0.w - (__int128)v0.y * v1.w, e1z = (__int128)v1.z * v0.w - (__int128)v0.z * v1.w;
         __int128 e2x = (__int128)v2.x * v0.w - (__int128)v0.x * v2.w, e2y = (__int128)v2.y * v0.w - (__int128)v0.y * v2.w, e2z = (__int128)v2.z * v0.w - (__int128)v0.z * v2.w;
         __int128 nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
@@ -227,11 +260,31 @@ inline bool compute_exact_face_plane(const std::vector<VkPolyVert> &verts, const
         if (g > 1) { a /= (__int128)g; b /= (__int128)g; c /= (__int128)g; d /= (__int128)g; }
         if (abs128(a) > VKPOLY_COORD_BOUND || abs128(b) > VKPOLY_COORD_BOUND || abs128(c) > VKPOLY_COORD_BOUND || abs128(d) > VKPOLY_PLANE_D_BOUND) return false;
         pa = (int64_t)a; pb = (int64_t)b; pc = (int64_t)c; pd = (int64_t)d;
-        for (uint64_t vi : fvs)
-            if ((__int128)pa * verts[vi].x + (__int128)pb * verts[vi].y + (__int128)pc * verts[vi].z + (__int128)pd * verts[vi].w != 0) return false;
-        return true;
+        found = true;
     }
-    return false;
+    if (!found) return false;
+    for (uint64_t vi : fvs_all)
+        if ((__int128)pa * verts[vi].x + (__int128)pb * verts[vi].y + (__int128)pc * verts[vi].z + (__int128)pd * verts[vi].w != 0) return false;
+
+    /* Orient outward using exact full-loop signed area on right-handed dominant projection (immune to reflex first corner!). */
+    uint64_t proj = dominant_proj_for_normal(pa, pb, pc);
+    uint64_t w_lcm = 1ULL;
+    for (uint64_t vi : fvs_outer) {
+        w_lcm = lcm_u64_capped(w_lcm, (uint64_t)verts[vi].w, VKPOLY_HOM_BOUND);
+        if (!w_lcm) return false;
+    }
+    __int128 area2 = 0;
+    const size_t n = fvs_outer.size();
+    for (size_t i = 0; i < n; i++) {
+        const VkPolyVert &va = verts[fvs_outer[i]], &vb = verts[fvs_outer[(i + 1) % n]];
+        int64_t ua = 0, s_a = 0, ub = 0, s_b = 0;
+        proj_uv_i64(va, proj, ua, s_a); proj_uv_i64(vb, proj, ub, s_b);
+        __int128 ma = (__int128)(w_lcm / (uint64_t)va.w), mb = (__int128)(w_lcm / (uint64_t)vb.w);
+        area2 += ((__int128)ua * ma) * ((__int128)s_b * mb) - ((__int128)ub * mb) * ((__int128)s_a * ma);
+    }
+    if (area2 == 0) return false;
+    if (area2 < 0) { pa = -pa; pb = -pb; pc = -pc; pd = -pd; }
+    return true;
 }
 
 /* 2. Verified Revolve/Lathe: NativeBRepProfileProd -> planar-faceted VkPolyShell -> check_shell_wf. */
@@ -249,18 +302,21 @@ inline bool produce_revolve_planar(const std::vector<BrepProfLoop> &loops, const
     if (leanqbe_brep_prof_produce_revolve(&inp, &rev, &pb, &pc) != BREP_OK
         || leanqbe_brep_prof_check_shell_watertight(ph.data(), pc.n_hes, pc.n_verts, pc.n_faces) != BREP_OK)
         return fail(err, "ProfileProd produce_revolve failed");
+    if (!rev.full_360 && pc.n_faces < 2ULL) return fail(err, "partial revolve missing cap faces");
     const uint64_t nl_tot = (rev.full_360 ? 0ULL : 2ULL * loops.size()) + (pc.n_faces - (rev.full_360 ? 0ULL : 2ULL));
     out.reserve_caps((size_t)pc.n_verts, (size_t)pc.n_faces, (size_t)pc.n_faces, (size_t)nl_tot, (size_t)pc.n_hes);
     for (uint64_t i = 0; i < pc.n_verts; i++) {
         int64_t x = pv[i].x, y = pv[i].y, z = pv[i].z, w = pv[i].w;
+        if (w < 1LL) return fail(err, "non-positive revolved vertex weight");
         gcd_reduce4(x, y, z, w); out.verts[i] = {x, y, z, w};
     }
     std::vector<uint64_t> old2new(pc.n_hes, UINT64_MAX), new2old; new2old.reserve((size_t)pc.n_hes);
     uint64_t lp_cur = 0;
     for (uint64_t f = 0; f < pc.n_faces; f++) {
         out.faces[f] = {f, lp_cur, pf[f].n_loops, pf[f].origin_tag};
-        std::vector<uint64_t> fvs_outer;
+        std::vector<uint64_t> fvs_outer, fvs_all;
         for (uint64_t li = 0; li < pf[f].n_loops; li++) {
+            if (lp_cur >= out.loops.size()) return fail(err, "revolve loop buffer capacity exceeded");
             uint64_t st_he = UINT64_MAX;
             for (uint64_t h = 0; h < pc.n_hes; h++) if (ph[h].face == f && ph[h].loop == li) { st_he = h; break; }
             if (st_he == UINT64_MAX) return fail(err, "revolve face missing loop HE");
@@ -269,12 +325,14 @@ inline bool produce_revolve_planar(const std::vector<BrepProfLoop> &loops, const
                 if (old2new[cur] != UINT64_MAX || cnt > pc.n_hes) return fail(err, "revolve non-simple loop");
                 old2new[cur] = new2old.size(); new2old.push_back(cur);
                 if (li == 0) fvs_outer.push_back(ph[cur].v0);
+                fvs_all.push_back(ph[cur].v0);
                 cur = ph[cur].next; cnt++;
             } while (cur != st_he);
             out.loops[lp_cur++] = {f, he0, cnt, (li > 0 && !rev.full_360 && f < 2) ? loops[li].is_hole : 0ULL};
         }
         int64_t pa = 0, pb_p = 0, pc_p = 0, pd = 0;
-        if (!compute_exact_face_plane(out.verts, fvs_outer, pa, pb_p, pc_p, pd)) return fail(err, "revolve face plane overflow");
+        if (!compute_exact_face_plane(out.verts, fvs_outer, fvs_all, pa, pb_p, pc_p, pd))
+            return fail(err, "revolve face plane synthesis/incidence failed");
         out.surfs[f] = {VKPOLY_SURF_PLANE, pa, pb_p, pc_p, pd, 1LL, 0ULL, pf[f].origin_tag};
     }
     if (new2old.size() != (size_t)pc.n_hes || lp_cur != nl_tot) return fail(err, "revolve packing mismatch");
@@ -322,9 +380,37 @@ inline bool rescale_shell_to_w1(const StrictShell &in, int64_t target_sd, Strict
     return check_shell_wf(out) ? true : fail(err, "rescaled shell failed check_shell_wf");
 }
 
+/* Harmonize scale_den on a shell (preserving homogeneous w >= 1 when needed for multi-shell merge). */
+inline bool rescale_shell_sd_hom(const StrictShell &in, int64_t target_sd, StrictShell &out, std::string &err) {
+    if (in.hdr.scale_den == target_sd) { out = in; return true; }
+    if (!in.valid() || target_sd < 1 || target_sd > (int64_t)VKPOLY_COORD_BOUND || (target_sd % in.hdr.scale_den) != 0)
+        return fail(err, "invalid scale_den for multi-shell merge");
+    out = in; const int64_t k_sd = target_sd / in.hdr.scale_den;
+    for (uint64_t i = 0; i < out.hdr.n_verts; i++) {
+        uint64_t g = gcd_u64((uint64_t)k_sd, (uint64_t)out.verts[i].w);
+        int64_t mul = k_sd / (int64_t)g, nw = out.verts[i].w / (int64_t)g;
+        __int128 nx = (__int128)out.verts[i].x * mul, ny = (__int128)out.verts[i].y * mul, nz = (__int128)out.verts[i].z * mul;
+        if (nx < -(int64_t)VKPOLY_HOM_BOUND || nx > (int64_t)VKPOLY_HOM_BOUND || ny < -(int64_t)VKPOLY_HOM_BOUND
+            || ny > (int64_t)VKPOLY_HOM_BOUND || nz < -(int64_t)VKPOLY_HOM_BOUND || nz > (int64_t)VKPOLY_HOM_BOUND)
+            return fail(err, "merged homogeneous vertex exceeds 2^30 bound");
+        out.verts[i] = {(int64_t)nx, (int64_t)ny, (int64_t)nz, nw};
+    }
+    for (uint64_t s = 0; s < out.hdr.n_surfs; s++) {
+        if (out.surfs[s].kind != VKPOLY_SURF_PLANE) continue;
+        __int128 pd = (__int128)out.surfs[s].p3 * k_sd;
+        if (pd < -(int64_t)VKPOLY_PLANE_D_BOUND || pd > (int64_t)VKPOLY_PLANE_D_BOUND) return fail(err, "merged plane offset exceeds 2^38");
+        int64_t a = out.surfs[s].p0, b = out.surfs[s].p1, c = out.surfs[s].p2, d = (int64_t)pd;
+        gcd_reduce4(a, b, c, d);
+        out.surfs[s].p0 = a; out.surfs[s].p1 = b; out.surfs[s].p2 = c; out.surfs[s].p3 = d;
+    }
+    out.hdr.scale_den = target_sd;
+    return check_shell_wf(out) ? true : fail(err, "merged shell failed check_shell_wf");
+}
+
 /* 3. Shared Verified XformProd Runner (rigid xform, det=-1 mirror, linear & polar arrays). */
 template <typename ProducerFn>
 inline bool run_xform_op(const StrictShell &src_in, uint64_t n_copies, ProducerFn &&prod, StrictShell &out, std::string &err) {
+    if (n_copies == 0ULL || n_copies > BREP_XFORM_MAX_COPIES) return fail(err, "xform copy count outside [1, 4096]");
     int64_t sd = compute_w1_scale_den(src_in); StrictShell src;
     if (!sd || !rescale_shell_to_w1(src_in, sd, src, err)) return false;
     std::vector<BrepXformVert>  xvi(src.hdr.n_verts), xvo(src.hdr.n_verts * n_copies);
@@ -349,7 +435,14 @@ inline bool apply_xform_mat(const StrictShell &src, const BrepXformMat3 &mat, St
     return run_xform_op(src, 1ULL, [&](const BrepXformShellIn *in, BrepXformShellOut *xo, int64_t) { return leanqbe_brep_xform_produce_shell(in, &mat, 0ULL, xo); }, out, err);
 }
 inline bool produce_linear_array(const StrictShell &src, int64_t dx, int64_t dy, int64_t dz, uint64_t n_copies, StrictShell &out, std::string &err) {
-    return run_xform_op(src, n_copies, [&](const BrepXformShellIn *in, BrepXformShellOut *xo, int64_t sd) { int64_t m = sd / src.hdr.scale_den; return leanqbe_brep_xform_produce_linear_array(in, dx * m, dy * m, dz * m, n_copies, xo); }, out, err);
+    return run_xform_op(src, n_copies, [&](const BrepXformShellIn *in, BrepXformShellOut *xo, int64_t sd) -> uint64_t {
+        int64_t m = sd / src.hdr.scale_den;
+        __int128 sx = (__int128)dx * m, sy = (__int128)dy * m, sz = (__int128)dz * m;
+        if (sx < -BREP_XFORM_COORD_BOUND || sx > BREP_XFORM_COORD_BOUND || sy < -BREP_XFORM_COORD_BOUND
+            || sy > BREP_XFORM_COORD_BOUND || sz < -BREP_XFORM_COORD_BOUND || sz > BREP_XFORM_COORD_BOUND)
+            return BREP_ERR_CERT_FAIL;
+        return leanqbe_brep_xform_produce_linear_array(in, (int64_t)sx, (int64_t)sy, (int64_t)sz, n_copies, xo);
+    }, out, err);
 }
 inline bool produce_polar_array(const StrictShell &src, const std::vector<BrepXformMat3> &mats, StrictShell &out, std::string &err) {
     if (mats.empty()) return fail(err, "empty polar matrices");
@@ -366,7 +459,10 @@ inline bool materialize_hspaces(const std::vector<BrepMinkPlane> &planes, int64_
         VkPolyMatWork mw{fv.data(), fvcap, aux.data(), fvcap, {}, {}};
         VkPolyShellBufs ob = out.bufs(); count_x64();
         uint64_t rc = leanqbe_brep_vk_materialize_hspaces(planes.data(), planes.size(), &mw, &ob, &out.hdr);
-        if (rc == BREP_OK) { out.hdr.scale_den = sd; out.shrink_to_hdr(); return check_shell_wf(out); }
+        if (rc == BREP_OK) {
+            out.hdr.scale_den = sd; out.shrink_to_hdr();
+            return check_shell_wf(out) ? true : fail(err, "materialized shell failed check_shell_wf");
+        }
         if (rc != BREP_ERR_CAPACITY) return fail(err, "materialize_hspaces failed (rc=" + std::to_string(rc) + ")");
     }
     return fail(err, "materialize_hspaces capacity exhausted");
@@ -543,15 +639,47 @@ inline bool extract_shell_component(const StrictShell &src, uint64_t comp_id, St
     return check_shell_wf(out) ? true : fail(err, "component failed check_shell_wf");
 }
 
-inline bool shells_aabb_disjoint(const StrictShell &a, const StrictShell &b) {
-    int64_t alo[3] = {INT64_MAX, INT64_MAX, INT64_MAX}, ahi[3] = {INT64_MIN, INT64_MIN, INT64_MIN};
-    int64_t blo[3] = {INT64_MAX, INT64_MAX, INT64_MAX}, bhi[3] = {INT64_MIN, INT64_MIN, INT64_MIN};
-    for (const auto &v : a.verts) { alo[0] = std::min(alo[0], v.x); ahi[0] = std::max(ahi[0], v.x); alo[1] = std::min(alo[1], v.y); ahi[1] = std::max(ahi[1], v.y); alo[2] = std::min(alo[2], v.z); ahi[2] = std::max(ahi[2], v.z); }
-    for (const auto &v : b.verts) { blo[0] = std::min(blo[0], v.x); bhi[0] = std::max(bhi[0], v.x); blo[1] = std::min(blo[1], v.y); bhi[1] = std::max(bhi[1], v.y); blo[2] = std::min(blo[2], v.z); bhi[2] = std::max(bhi[2], v.z); }
-    return ahi[0] < blo[0] || bhi[0] < alo[0] || ahi[1] < blo[1] || bhi[1] < alo[1] || ahi[2] < blo[2] || bhi[2] < alo[2];
+inline bool split_shell_components(const StrictShell &sh, std::vector<StrictShell> &out, std::string &err) {
+    if (sh.hdr.n_shells <= 1ULL) { out.push_back(sh); return true; }
+    for (uint64_t c = 0; c < sh.hdr.n_shells; c++) {
+        StrictShell comp;
+        if (!extract_shell_component(sh, c, comp, err)) return false;
+        out.push_back(std::move(comp));
+    }
+    return true;
 }
 
-inline bool merge_disjoint_shells(const StrictShell &a, const StrictShell &b, StrictShell &out, std::string &err) {
+/* Exact rational __int128 AABB disjointness test (valid across arbitrary w >= 1 & differing scale_den!). */
+inline bool shells_aabb_disjoint(const StrictShell &a, const StrictShell &b) {
+    struct Rat { int64_t num; int64_t den; };
+    auto r_lt = [](Rat x, Rat y) { return (__int128)x.num * y.den < (__int128)y.num * x.den; };
+    auto get_box = [&](const StrictShell &sh, Rat lo[3], Rat hi[3]) {
+        for (int k = 0; k < 3; k++) {
+            const int64_t v0[3] = {sh.verts[0].x, sh.verts[0].y, sh.verts[0].z};
+            int64_t d0 = sh.verts[0].w * sh.hdr.scale_den;
+            lo[k] = hi[k] = {v0[k], d0};
+        }
+        for (size_t i = 1; i < sh.verts.size(); i++) {
+            const int64_t vc[3] = {sh.verts[i].x, sh.verts[i].y, sh.verts[i].z};
+            int64_t di = sh.verts[i].w * sh.hdr.scale_den;
+            for (int k = 0; k < 3; k++) {
+                Rat r{vc[k], di};
+                if (r_lt(r, lo[k])) lo[k] = r;
+                if (r_lt(hi[k], r)) hi[k] = r;
+            }
+        }
+    };
+    Rat alo[3], ahi[3], blo[3], bhi[3];
+    get_box(a, alo, ahi); get_box(b, blo, bhi);
+    for (int k = 0; k < 3; k++) if (r_lt(ahi[k], blo[k]) || r_lt(bhi[k], alo[k])) return true;
+    return false;
+}
+
+inline bool merge_disjoint_shells(const StrictShell &a_in, const StrictShell &b_in, StrictShell &out, std::string &err) {
+    uint64_t tsd = lcm_u64_capped((uint64_t)a_in.hdr.scale_den, (uint64_t)b_in.hdr.scale_den, VKPOLY_COORD_BOUND);
+    if (!tsd) return fail(err, "disjoint merge scale_den LCM exceeds 2^18");
+    StrictShell a, b;
+    if (!rescale_shell_sd_hom(a_in, (int64_t)tsd, a, err) || !rescale_shell_sd_hom(b_in, (int64_t)tsd, b, err)) return false;
     out = a;
     if (out.hdr.n_shells == 1ULL) for (auto &s : out.surfs) s.tag0 = 0ULL;
     const uint64_t vo = a.hdr.n_verts, so = a.hdr.n_surfs, fo = a.hdr.n_faces, lo = a.hdr.n_loops, ho = a.hdr.n_hes, sho = a.hdr.n_shells;
@@ -560,17 +688,28 @@ inline bool merge_disjoint_shells(const StrictShell &a, const StrictShell &b, St
     for (auto f : b.faces) { f.surf_id += so; f.first_loop += lo; out.faces.push_back(f); }
     for (auto l : b.loops) { l.face_id += fo; l.first_he += ho; out.loops.push_back(l); }
     for (auto h : b.hes) { h.v0 += vo; h.v1 += vo; h.twin += ho; h.next += ho; h.prev += ho; h.loop_id += lo; out.hes.push_back(h); }
-    out.hdr = {out.verts.size(), out.surfs.size(), out.faces.size(), out.loops.size(), out.hes.size(), a.hdr.scale_den, sho + b.hdr.n_shells, 1ULL};
+    out.hdr = {out.verts.size(), out.surfs.size(), out.faces.size(), out.loops.size(), out.hes.size(), (int64_t)tsd, sho + b.hdr.n_shells, 1ULL};
     return check_shell_wf(out) ? true : fail(err, "merged disjoint shell failed check_shell_wf");
 }
 
-inline bool boolean_op_single_grid(const StrictShell &shA, const StrictShell &shB, uint64_t op, StrictShell &out, std::string &err) {
-    if (op == BREP_BSP3D_OP_UNION && shells_aabb_disjoint(shA, shB)) return merge_disjoint_shells(shA, shB, out, err);
-    if (op == BREP_BSP3D_OP_DIFF && shells_aabb_disjoint(shA, shB)) { out = shA; return true; }
-    if (op == BREP_BSP3D_OP_INTER && shells_aabb_disjoint(shA, shB)) return fail(err, "Boolean intersection is empty");
+enum class BoolStatus { Ok, Empty, Error };
+
+inline bool harmonize_pair_w1(const StrictShell &a_in, const StrictShell &b_in, StrictShell &shA, StrictShell &shB, std::string &err) {
+    int64_t sdA = compute_w1_scale_den(a_in), sdB = compute_w1_scale_den(b_in);
+    uint64_t csd = (sdA && sdB) ? lcm_u64_capped((uint64_t)sdA, (uint64_t)sdB, VKPOLY_COORD_BOUND) : 0ULL;
+    if (!csd) return fail(err, "Boolean operand grid LCM exceeds 2^18");
+    return rescale_shell_to_w1(a_in, (int64_t)csd, shA, err) && rescale_shell_to_w1(b_in, (int64_t)csd, shB, err);
+}
+
+inline BoolStatus boolean_op_single_grid(const StrictShell &shA, const StrictShell &shB, uint64_t op, StrictShell &out, std::string &err) {
+    if (shells_aabb_disjoint(shA, shB)) {
+        if (op == BREP_BSP3D_OP_UNION) return merge_disjoint_shells(shA, shB, out, err) ? BoolStatus::Ok : BoolStatus::Error;
+        if (op == BREP_BSP3D_OP_DIFF)  { out = shA; return BoolStatus::Ok; }
+        err = "Boolean intersection is empty"; return BoolStatus::Empty;
+    }
     const uint64_t csd = (uint64_t)shA.hdr.scale_den;
     std::vector<BrepBsp3DNode> bspA, bspB;
-    if (!shell_to_bsp(shA, bspA, err) || !shell_to_bsp(shB, bspB, err)) return false;
+    if (!shell_to_bsp(shA, bspA, err) || !shell_to_bsp(shB, bspB, err)) return BoolStatus::Error;
 
     size_t lcap = 262144, vcap = 4096, ecap = 512, wcap = 1024, ocap = 1024;
     for (int att = 0; att < 6; att++, lcap *= 2, vcap *= 2, ecap *= 2, wcap *= 2, ocap *= 2) {
@@ -586,7 +725,7 @@ inline bool boolean_op_single_grid(const StrictShell &shA, const StrictShell &sh
         count_x64(2ULL);
         if (leanqbe_brep_pbt_check_bsp_wf(pbtA.data(), pbtA.size(), all_pl.data(), all_pl.size()) != BREP_OK
             || leanqbe_brep_pbt_check_bsp_wf(pbtB.data(), pbtB.size(), all_pl.data(), all_pl.size()) != BREP_OK)
-            return fail(err, "PolyBoolTotal check_bsp_wf failed");
+            { err = "PolyBoolTotal check_bsp_wf failed"; return BoolStatus::Error; }
         BrepPbtBspView viewA{pbtA.data(), pbtA.size(), all_pl.data(), all_pl.size(), work.data(), wcap};
         BrepPbtBspView viewB{pbtB.data(), pbtB.size(), all_pl.data(), all_pl.size(), work.data(), wcap};
         BrepPbtPolyBuf obuf{opolys.data(), ocap, 0ULL, 0ULL};
@@ -594,8 +733,8 @@ inline bool boolean_op_single_grid(const StrictShell &shA, const StrictShell &sh
         for (const auto &fa : facesA) { count_x64(); frc = leanqbe_brep_pbt_filter_poly_in_bsp(&ctx, &viewB, &fa, op, &obuf); if (frc != BREP_OK) break; }
         if (frc == BREP_OK) for (const auto &fb : facesB) { count_x64(); frc = leanqbe_brep_pbt_filter_poly_in_bsp(&ctx, &viewA, &fb, op, &obuf); if (frc != BREP_OK) break; }
         if (frc == BREP_ERR_CAPACITY) continue;
-        if (frc != BREP_OK) return fail(err, "PolyBoolTotal filter failed (rc=" + std::to_string(frc) + ")");
-        if (!obuf.count) return fail(err, "Boolean produced empty solid");
+        if (frc != BREP_OK) { err = "PolyBoolTotal filter failed (rc=" + std::to_string(frc) + ")"; return BoolStatus::Error; }
+        if (!obuf.count) { err = "Boolean produced empty solid"; return BoolStatus::Empty; }
 
         VkPolyPbtIn pin{arena.limbs, arena.len, ctx.verts, ctx.v_len, all_pl.data(), all_pl.size(), obuf.polys, obuf.count};
         size_t sv = std::max<size_t>((size_t)ctx.v_len + 64, 512), sf = std::max<size_t>((size_t)obuf.count + 32, 256);
@@ -607,58 +746,85 @@ inline bool boolean_op_single_grid(const StrictShell &shA, const StrictShell &sh
             VkPolyMatWork mw{fv.data(), fvc, aux.data(), fvc, {}, {}}; VkPolyShellBufs sb = out.bufs();
             count_x64(); prc = leanqbe_brep_vk_pbt_polys_to_shell(&pin, &mw, &sb, &out.hdr);
             if (prc == BREP_OK) break;
-            if (prc != BREP_ERR_CAPACITY) return fail(err, "pbt_polys_to_shell failed (rc=" + std::to_string(prc) + ")");
+            if (prc != BREP_ERR_CAPACITY) { err = "pbt_polys_to_shell failed (rc=" + std::to_string(prc) + ")"; return BoolStatus::Error; }
         }
-        if (prc != BREP_OK) return fail(err, "pbt_polys_to_shell capacity exhausted");
+        if (prc != BREP_OK) { err = "pbt_polys_to_shell capacity exhausted"; return BoolStatus::Error; }
         out.hdr.scale_den = (int64_t)csd; out.shrink_to_hdr();
         std::vector<BrepPbtCellHe> ches(out.hdr.n_hes);
         for (uint64_t h = 0; h < out.hdr.n_hes; h++)
             ches[h] = {out.loops[out.hes[h].loop_id].face_id, out.hes[h].v0, out.hes[h].v1, out.hes[h].twin, out.hes[h].next, out.hes[h].prev, 0ULL, 0ULL};
         std::vector<uint64_t> fsh(out.hdr.n_faces, 0ULL), q(out.hdr.n_faces + 8, 0ULL); uint64_t nsh = 0ULL;
         count_x64();
-        if (leanqbe_brep_pbt_extract_cellular_shells(ches.data(), ches.size(), out.hdr.n_faces, fsh.data(), q.data(), &nsh) == BREP_OK && nsh >= 1ULL) {
-            out.hdr.n_shells = nsh; out.hdr.flags = (nsh > 1ULL) ? 1ULL : 0ULL;
-            if (nsh > 1ULL) for (uint64_t f = 0; f < out.hdr.n_faces; f++) out.surfs[out.faces[f].surf_id].tag0 = fsh[f];
-        }
-        return check_shell_wf(out) ? true : fail(err, "Boolean output failed check_shell_wf");
+        if (leanqbe_brep_pbt_extract_cellular_shells(ches.data(), ches.size(), out.hdr.n_faces, fsh.data(), q.data(), &nsh) != BREP_OK || nsh == 0ULL)
+            { err = "PolyBoolTotal extract_cellular_shells failed"; return BoolStatus::Error; }
+        out.hdr.n_shells = nsh; out.hdr.flags = (nsh > 1ULL) ? 1ULL : 0ULL;
+        if (nsh > 1ULL) for (uint64_t f = 0; f < out.hdr.n_faces; f++) out.surfs[out.faces[f].surf_id].tag0 = fsh[f];
+        if (!check_shell_wf(out)) { err = "Boolean output failed check_shell_wf"; return BoolStatus::Error; }
+        return BoolStatus::Ok;
     }
-    return fail(err, "PolyBoolTotal arena exhausted");
+    err = "PolyBoolTotal arena exhausted"; return BoolStatus::Error;
 }
 
 inline bool boolean_op(const StrictShell &a_in, const StrictShell &b_in, uint64_t op, StrictShell &out, std::string &err) {
-    int64_t sdA = compute_w1_scale_den(a_in), sdB = compute_w1_scale_den(b_in);
-    uint64_t csd = (sdA && sdB) ? lcm_u64_capped((uint64_t)sdA, (uint64_t)sdB, VKPOLY_COORD_BOUND) : 0ULL;
-    if (!csd) return fail(err, "Boolean operand grid LCM exceeds 2^18");
-    StrictShell shA, shB;
-    if (!rescale_shell_to_w1(a_in, (int64_t)csd, shA, err) || !rescale_shell_to_w1(b_in, (int64_t)csd, shB, err)) return false;
-    if (op == BREP_BSP3D_OP_UNION && shells_aabb_disjoint(shA, shB)) return merge_disjoint_shells(shA, shB, out, err);
-    if (shA.hdr.n_shells == 1ULL && shB.hdr.n_shells == 1ULL) return boolean_op_single_grid(shA, shB, op, out, err);
-    if (shA.hdr.n_shells == 1ULL && shB.hdr.n_shells > 1ULL && op != BREP_BSP3D_OP_INTER) {
-        std::vector<StrictShell> comps = {shA};
-        for (uint64_t c = 0; c < shB.hdr.n_shells; c++) {
-            StrictShell bc; if (!extract_shell_component(shB, c, bc, err)) return false;
-            if (op == BREP_BSP3D_OP_UNION) {
-                bool merged = false;
-                for (auto &ac : comps) {
-                    if (!shells_aabb_disjoint(ac, bc)) { StrictShell nxt; if (!boolean_op_single_grid(ac, bc, op, nxt, err)) return false; ac = std::move(nxt); merged = true; break; }
-                }
-                if (!merged) comps.push_back(std::move(bc));
-            } else {
-                std::vector<StrictShell> next_comps;
-                for (auto &ac : comps) {
-                    if (shells_aabb_disjoint(ac, bc)) { next_comps.push_back(std::move(ac)); continue; }
-                    StrictShell nxt; std::string derr;
-                    if (boolean_op_single_grid(ac, bc, op, nxt, derr)) next_comps.push_back(std::move(nxt));
-                }
-                comps = std::move(next_comps);
-            }
-        }
-        if (comps.empty()) return fail(err, "Boolean produced empty solid");
-        out = std::move(comps[0]);
-        for (size_t i = 1; i < comps.size(); i++) { StrictShell nxt; if (!merge_disjoint_shells(out, comps[i], nxt, err)) return false; out = std::move(nxt); }
-        return true;
+    if (!a_in.valid() || !b_in.valid()) return fail(err, "invalid Boolean operand");
+    if (op == BREP_BSP3D_OP_UNION && shells_aabb_disjoint(a_in, b_in)) return merge_disjoint_shells(a_in, b_in, out, err);
+    if (a_in.hdr.n_shells == 1ULL && b_in.hdr.n_shells == 1ULL) {
+        StrictShell shA, shB;
+        if (!harmonize_pair_w1(a_in, b_in, shA, shB, err)) return false;
+        return boolean_op_single_grid(shA, shB, op, out, err) == BoolStatus::Ok;
     }
-    return fail(err, "multi-shell Boolean layout unsupported in Stage V1b");
+    std::vector<StrictShell> compsA, compsB;
+    if (!split_shell_components(a_in, compsA, err) || !split_shell_components(b_in, compsB, err)) return false;
+    std::vector<StrictShell> result;
+    if (op == BREP_BSP3D_OP_UNION) {
+        result = std::move(compsA);
+        for (auto &bc : compsB) {
+            StrictShell cur = std::move(bc);
+            std::vector<StrictShell> next_r;
+            for (auto &ac : result) {
+                if (shells_aabb_disjoint(ac, cur)) { next_r.push_back(std::move(ac)); continue; }
+                StrictShell hA, hB, merged;
+                if (!harmonize_pair_w1(ac, cur, hA, hB, err)) return false;
+                if (boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_UNION, merged, err) != BoolStatus::Ok) return false;
+                if (merged.hdr.n_shells == 1ULL) cur = std::move(merged);
+                else next_r.push_back(std::move(ac));
+            }
+            next_r.push_back(std::move(cur));
+            result = std::move(next_r);
+        }
+    } else if (op == BREP_BSP3D_OP_DIFF) {
+        result = std::move(compsA);
+        for (const auto &bc : compsB) {
+            std::vector<StrictShell> next_r;
+            for (auto &ac : result) {
+                if (shells_aabb_disjoint(ac, bc)) { next_r.push_back(std::move(ac)); continue; }
+                StrictShell hA, hB, nxt; std::string derr;
+                if (!harmonize_pair_w1(ac, bc, hA, hB, err)) return false;
+                BoolStatus st = boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_DIFF, nxt, derr);
+                if (st == BoolStatus::Error) return fail(err, derr);
+                if (st == BoolStatus::Ok && !split_shell_components(nxt, next_r, err)) return false;
+            }
+            result = std::move(next_r);
+        }
+    } else {
+        for (const auto &ac : compsA)
+            for (const auto &bc : compsB) {
+                if (shells_aabb_disjoint(ac, bc)) continue;
+                StrictShell hA, hB, nxt; std::string derr;
+                if (!harmonize_pair_w1(ac, bc, hA, hB, err)) return false;
+                BoolStatus st = boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_INTER, nxt, derr);
+                if (st == BoolStatus::Error) return fail(err, derr);
+                if (st == BoolStatus::Ok && !split_shell_components(nxt, result, err)) return false;
+            }
+    }
+    if (result.empty()) return fail(err, "Boolean produced empty solid");
+    out = std::move(result[0]);
+    for (size_t i = 1; i < result.size(); i++) {
+        StrictShell nxt;
+        if (!merge_disjoint_shells(out, result[i], nxt, err)) return false;
+        out = std::move(nxt);
+    }
+    return true;
 }
 
 /* 6. Verified STEP v2 Export + StepVerify --strict + Atomic File I/O. */
@@ -693,11 +859,11 @@ inline bool export_step_bytes(const StrictShell &sh, uint64_t step_flags, std::v
 }
 
 inline bool write_bytes_atomic(const std::filesystem::path &path, const uint8_t *data, size_t len, std::string &err) {
-    std::filesystem::path tmp = path; tmp += ".strict_tmp";
+    std::filesystem::path tmp = make_unique_tmp_path(path);
     { std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-      if (!out) return fail(err, "cannot open temp file for STEP write");
+      if (!out) return fail(err, "cannot open temp file for atomic write");
       out.write(reinterpret_cast<const char *>(data), (std::streamsize)len); out.flush();
-      if (!out.good()) { out.close(); std::error_code ec; std::filesystem::remove(tmp, ec); return fail(err, "STEP write error"); } }
+      if (!out.good()) { out.close(); std::error_code ec; std::filesystem::remove(tmp, ec); return fail(err, "atomic write error"); } }
     std::error_code ec; std::filesystem::rename(tmp, path, ec);
     if (ec) { std::filesystem::remove(tmp, ec); return fail(err, "atomic rename failed"); }
     return true;

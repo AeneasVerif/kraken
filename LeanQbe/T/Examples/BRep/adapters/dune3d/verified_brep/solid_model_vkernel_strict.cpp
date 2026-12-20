@@ -56,6 +56,8 @@ using vkstrict::StrictShell;
 inline std::shared_ptr<const SolidModel> err_msg(std::list<GroupStatusMessage> &m, const std::string &e) {
     m.emplace_back(GroupStatusMessage::Status::ERR, e); return nullptr;
 }
+inline bool finite_v3(const glm::dvec3 &v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+inline bool finite_v2(const glm::dvec2 &v) { return std::isfinite(v.x) && std::isfinite(v.y); }
 inline uint64_t op_to_bsp3d(IGroupSolidModel::Operation op) {
     return (op == IGroupSolidModel::Operation::INTERSECTION) ? BREP_BSP3D_OP_INTER
          : (op == IGroupSolidModel::Operation::DIFFERENCE)   ? BREP_BSP3D_OP_DIFF : BREP_BSP3D_OP_UNION;
@@ -64,6 +66,12 @@ inline uint64_t uuid_tag64(const UUID &uu) {
     const auto *p = uu.get_bytes(); uint64_t h = 14695981039346656037ULL;
     for (size_t i = 0; i < UUID::size; i++) { h ^= p[i]; h *= 1099511628211ULL; }
     return h ? h : 1ULL;
+}
+inline uint64_t exact_isqrt_u64(uint64_t n) {
+    uint64_t r = (uint64_t)std::sqrt((double)n);
+    while ((r + 1ULL) * (r + 1ULL) <= n) r++;
+    while (r * r > n) r--;
+    return r;
 }
 
 struct PolyLoop2D { std::vector<glm::dvec2> pts; std::vector<uint64_t> ents; int depth = 0, parent = -1; };
@@ -91,6 +99,7 @@ bool extract_poly_loops(const paths::Paths &paths, MapFn &&map_pt, std::vector<P
             if (!edge.entity.of_type(Entity::Type::LINE_2D))
                 return vkstrict::fail(err, "Stage V1b strict polyhedral mode supports LINE_2D contours only (planned Stage V3/V4)");
             glm::dvec2 p = map_pt(paths::Paths::get_pt(edge.entity, node.get_pt_for_edge(edge), edge.transform_fn));
+            if (!finite_v2(p)) return vkstrict::fail(err, "non-finite 2D sketch point");
             if (lp.pts.empty() || glm::length(p - lp.pts.back()) > 1e-7) { lp.pts.push_back(p); lp.ents.push_back(uuid_tag64(edge.entity.m_uuid)); }
         }
         if (lp.pts.size() >= 2 && glm::length(lp.pts.front() - lp.pts.back()) <= 1e-7) { lp.pts.pop_back(); lp.ents.pop_back(); }
@@ -115,25 +124,52 @@ bool extract_poly_loops(const paths::Paths &paths, MapFn &&map_pt, std::vector<P
     return true;
 }
 
-void pack_island_prof_loops(const std::vector<PolyLoop2D> &loops, size_t outer_idx, int64_t sd, bool clamp_x_nonneg,
-                            std::vector<BrepProfLoop> &plps, std::vector<BrepProfSeg> &psegs) {
-    auto add_lp = [&](const PolyLoop2D &lp, bool hole, uint64_t lid) {
+bool pack_island_prof_loops(const std::vector<PolyLoop2D> &loops, size_t outer_idx, int64_t sd, bool clamp_x_nonneg,
+                            std::vector<BrepProfLoop> &plps, std::vector<BrepProfSeg> &psegs, std::string &err) {
+    auto add_lp = [&](const PolyLoop2D &lp, bool hole, uint64_t lid) -> bool {
         uint64_t st = psegs.size(); size_t n = lp.pts.size();
         for (size_t k = 0; k < n; k++) {
             size_t a = hole ? (n - 1 - k) : k, b = hole ? ((n - 2 - k + n) % n) : ((k + 1) % n);
-            int64_t x0 = (int64_t)std::llround(lp.pts[a].x * sd), x1 = (int64_t)std::llround(lp.pts[b].x * sd);
+            int64_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            if (!vkstrict::checked_round_i64(lp.pts[a].x, sd, VKPOLY_COORD_BOUND, x0, err)
+                || !vkstrict::checked_round_i64(lp.pts[a].y, sd, VKPOLY_COORD_BOUND, y0, err)
+                || !vkstrict::checked_round_i64(lp.pts[b].x, sd, VKPOLY_COORD_BOUND, x1, err)
+                || !vkstrict::checked_round_i64(lp.pts[b].y, sd, VKPOLY_COORD_BOUND, y1, err)) return false;
             if (clamp_x_nonneg) { x0 = std::max<int64_t>(0, x0); x1 = std::max<int64_t>(0, x1); }
-            psegs.push_back({BREP_PPROD_SEG_LINE, x0, (int64_t)std::llround(lp.pts[a].y * sd), x1, (int64_t)std::llround(lp.pts[b].y * sd), 0, 0, lp.ents[a]});
+            psegs.push_back({BREP_PPROD_SEG_LINE, x0, y0, x1, y1, 0, 0, lp.ents[hole ? b : a]});
         }
         plps.push_back({st, n, hole ? 1ULL : 0ULL, lid});
+        return true;
     };
-    add_lp(loops[outer_idx], false, outer_idx);
+    if (!add_lp(loops[outer_idx], false, outer_idx)) return false;
     for (size_t h = 0; h < loops.size(); h++)
-        if ((loops[h].depth % 2) == 1 && loops[h].parent == (int)outer_idx) add_lp(loops[h], true, h);
+        if ((loops[h].depth % 2) == 1 && loops[h].parent == (int)outer_idx)
+            if (!add_lp(loops[h], true, h)) return false;
+    return true;
+}
+
+bool snap_quat_exact(const glm::dquat &q, int64_t &bw, int64_t &bx, int64_t &by, int64_t &bz, double max_ang_rad, std::string &err) {
+    double best_ang = 1e30; bool found = false;
+    for (int sc = 1; sc <= 64; sc++) {
+        int64_t iw = (int64_t)std::llround(q.w * sc), ix = (int64_t)std::llround(q.x * sc);
+        int64_t iy = (int64_t)std::llround(q.y * sc), iz = (int64_t)std::llround(q.z * sc);
+        if ((iw | ix | iy | iz) == 0) continue;
+        vkstrict::gcd_reduce4(iw, ix, iy, iz);
+        if (std::max({vkstrict::uabs_i64(iw), vkstrict::uabs_i64(ix), vkstrict::uabs_i64(iy), vkstrict::uabs_i64(iz)}) > (uint64_t)BREP_XFORM_QUAT_BOUND) continue;
+        double nrm = std::sqrt((double)iw * iw + (double)ix * ix + (double)iy * iy + (double)iz * iz);
+        double dot = std::clamp(std::abs((q.w * iw + q.x * ix + q.y * iy + q.z * iz) / nrm), 0.0, 1.0);
+        double ang = 2.0 * std::acos(dot);
+        if (ang < best_ang - 1e-12) { best_ang = ang; bw = iw; bx = ix; by = iy; bz = iz; found = true; }
+        if (best_ang < 1e-9) break;
+    }
+    if (!found || best_ang > max_ang_rad)
+        return vkstrict::fail(err, "tilted frame/rotation cannot be snapped within 1e-3 rad rational quaternion tolerance");
+    return true;
 }
 
 bool build_frame_xform_mat(const glm::dvec3 &wu, const glm::dvec3 &wv, const glm::dvec3 &wn,
                            const glm::dvec3 &origin, int64_t sd, BrepXformMat3 &mat, bool &is_id, std::string &err) {
+    if (!finite_v3(wu) || !finite_v3(wv) || !finite_v3(wn) || !finite_v3(origin)) return vkstrict::fail(err, "non-finite workplane frame");
     is_id = false; glm::dvec3 cols[3] = {wu, wv, wn}; int perm[3][3] = {}; bool is_perm = true;
     for (int c = 0; c < 3; c++) {
         int nz = 0;
@@ -144,7 +180,10 @@ bool build_frame_xform_mat(const glm::dvec3 &wu, const glm::dvec3 &wv, const glm
         }
         if (nz != 1) is_perm = false;
     }
-    int64_t ox = (int64_t)std::llround(origin.x * sd), oy = (int64_t)std::llround(origin.y * sd), oz = (int64_t)std::llround(origin.z * sd);
+    int64_t ox = 0, oy = 0, oz = 0;
+    if (!vkstrict::checked_round_i64(origin.x, sd, BREP_XFORM_COORD_BOUND, ox, err)
+        || !vkstrict::checked_round_i64(origin.y, sd, BREP_XFORM_COORD_BOUND, oy, err)
+        || !vkstrict::checked_round_i64(origin.z, sd, BREP_XFORM_COORD_BOUND, oz, err)) return false;
     if (is_perm) {
         int det = perm[0][0] * (perm[1][1] * perm[2][2] - perm[1][2] * perm[2][1])
                 - perm[0][1] * (perm[1][0] * perm[2][2] - perm[1][2] * perm[2][0])
@@ -156,17 +195,26 @@ bool build_frame_xform_mat(const glm::dvec3 &wu, const glm::dvec3 &wv, const glm
         }
     }
     glm::dmat3 dm(wu, wv, wn); if (glm::determinant(dm) < 0.0) return vkstrict::fail(err, "left-handed workplane");
-    glm::dquat q = glm::normalize(glm::quat_cast(dm)); vkstrict::count_x64();
-    if (leanqbe_brep_xform_make_cayley_quat((int64_t)std::llround(q.w * 32.0), (int64_t)std::llround(q.x * 32.0),
-                                            (int64_t)std::llround(q.y * 32.0), (int64_t)std::llround(q.z * 32.0), &mat) != BREP_OK)
-        return vkstrict::fail(err, "XformProd make_cayley_quat failed");
-    mat.tx = ox * mat.s; mat.ty = oy * mat.s; mat.tz = oz * mat.s; int64_t ds = 0; vkstrict::count_x64();
+    int64_t qw = 1, qx = 0, qy = 0, qz = 0;
+    if (!snap_quat_exact(glm::normalize(glm::quat_cast(dm)), qw, qx, qy, qz, 1e-3, err)) return false;
+    vkstrict::count_x64();
+    if (leanqbe_brep_xform_make_cayley_quat(qw, qx, qy, qz, &mat) != BREP_OK) return vkstrict::fail(err, "XformProd make_cayley_quat failed");
+    __int128 tx = (__int128)ox * mat.s, ty = (__int128)oy * mat.s, tz = (__int128)oz * mat.s;
+    if (tx < -BREP_XFORM_COORD_BOUND || tx > BREP_XFORM_COORD_BOUND || ty < -BREP_XFORM_COORD_BOUND
+        || ty > BREP_XFORM_COORD_BOUND || tz < -BREP_XFORM_COORD_BOUND || tz > BREP_XFORM_COORD_BOUND)
+        return vkstrict::fail(err, "tilted frame translation exceeds 2^18 bound");
+    mat.tx = (int64_t)tx; mat.ty = (int64_t)ty; mat.tz = (int64_t)tz;
+    int64_t ds = 0; vkstrict::count_x64();
     return (leanqbe_brep_xform_check_ortho_mat(&mat, &ds) == BREP_OK && ds == 1) ? true : vkstrict::fail(err, "frame ortho check failed");
 }
 
 bool build_polar_rot_mat(const glm::dvec3 &ax, const glm::dvec3 &ctr, double deg_in, int64_t sd, BrepXformMat3 &mat, std::string &err) {
+    if (!finite_v3(ax) || !finite_v3(ctr) || !std::isfinite(deg_in)) return vkstrict::fail(err, "non-finite polar rotation inputs");
     double deg = std::fmod(deg_in, 360.0); if (deg > 180.0) deg -= 360.0; if (deg <= -180.0) deg += 360.0;
-    int64_t cx = (int64_t)std::llround(ctr.x * sd), cy = (int64_t)std::llround(ctr.y * sd), cz = (int64_t)std::llround(ctr.z * sd);
+    int64_t cx = 0, cy = 0, cz = 0;
+    if (!vkstrict::checked_round_i64(ctr.x, sd, BREP_XFORM_COORD_BOUND, cx, err)
+        || !vkstrict::checked_round_i64(ctr.y, sd, BREP_XFORM_COORD_BOUND, cy, err)
+        || !vkstrict::checked_round_i64(ctr.z, sd, BREP_XFORM_COORD_BOUND, cz, err)) return false;
     if (std::abs(ax.x) < 1e-9 && std::abs(ax.y) < 1e-9 && std::abs(std::abs(ax.z) - 1.0) < 1e-9) {
         double eff = (ax.z > 0.0) ? deg : -deg;
         if (std::abs(std::abs(eff) - 180.0) > 1e-5) {
@@ -179,20 +227,18 @@ bool build_polar_rot_mat(const glm::dvec3 &ax, const glm::dvec3 &ctr, double deg
             if (leanqbe_brep_xform_make_cayley_rot_z(bp, bq, cx, cy, cz, &mat) == BREP_OK) return true;
         }
     }
-    double half = deg * M_PI / 360.0, qw = std::cos(half), sw = std::sin(half);
-    double qx = ax.x * sw, qy = ax.y * sw, qz = ax.z * sw; int64_t iw = 0, ix = 0, iy = 0, iz = 0; bool ok = false;
-    for (double sc : {1.0, 1.4142135623730951, 2.0, 16.0, 32.0}) {
-        double rw = std::round(qw * sc), rx = std::round(qx * sc), ry = std::round(qy * sc), rz = std::round(qz * sc);
-        if ((sc <= 2.1 && std::abs(qw * sc - rw) + std::abs(qx * sc - rx) + std::abs(qy * sc - ry) + std::abs(qz * sc - rz) < 1e-6) || sc >= 16.0) {
-            iw = (int64_t)rw; ix = (int64_t)rx; iy = (int64_t)ry; iz = (int64_t)rz;
-            if ((iw | ix | iy | iz) != 0) { ok = true; break; }
-        }
-    }
+    double half = deg * M_PI / 360.0, sw = std::sin(half);
+    int64_t iw = 1, ix = 0, iy = 0, iz = 0;
+    if (!snap_quat_exact(glm::dquat(std::cos(half), ax.x * sw, ax.y * sw, ax.z * sw), iw, ix, iy, iz, 1e-3, err)) return false;
     vkstrict::count_x64();
-    if (!ok || leanqbe_brep_xform_make_cayley_quat(iw, ix, iy, iz, &mat) != BREP_OK) return vkstrict::fail(err, "make_cayley_quat failed");
-    mat.tx = mat.s * cx - (mat.m[0] * cx + mat.m[1] * cy + mat.m[2] * cz);
-    mat.ty = mat.s * cy - (mat.m[3] * cx + mat.m[4] * cy + mat.m[5] * cz);
-    mat.tz = mat.s * cz - (mat.m[6] * cx + mat.m[7] * cy + mat.m[8] * cz);
+    if (leanqbe_brep_xform_make_cayley_quat(iw, ix, iy, iz, &mat) != BREP_OK) return vkstrict::fail(err, "make_cayley_quat failed");
+    __int128 tx = (__int128)mat.s * cx - ((__int128)mat.m[0] * cx + (__int128)mat.m[1] * cy + (__int128)mat.m[2] * cz);
+    __int128 ty = (__int128)mat.s * cy - ((__int128)mat.m[3] * cx + (__int128)mat.m[4] * cy + (__int128)mat.m[5] * cz);
+    __int128 tz = (__int128)mat.s * cz - ((__int128)mat.m[6] * cx + (__int128)mat.m[7] * cy + (__int128)mat.m[8] * cz);
+    if (tx < -BREP_XFORM_COORD_BOUND || tx > BREP_XFORM_COORD_BOUND || ty < -BREP_XFORM_COORD_BOUND
+        || ty > BREP_XFORM_COORD_BOUND || tz < -BREP_XFORM_COORD_BOUND || tz > BREP_XFORM_COORD_BOUND)
+        return vkstrict::fail(err, "polar translation exceeds 2^18 bound");
+    mat.tx = (int64_t)tx; mat.ty = (int64_t)ty; mat.tz = (int64_t)tz;
     int64_t ds = 0; vkstrict::count_x64();
     return (leanqbe_brep_xform_check_ortho_mat(&mat, &ds) == BREP_OK && ds == 1) ? true : vkstrict::fail(err, "polar ortho check failed");
 }
@@ -344,18 +390,22 @@ void SolidModelStrictVerified::finish(const Document &doc, const Group &group, u
 }
 
 void SolidModelStrictVerified::export_stl(const std::filesystem::path &path) const {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) throw std::runtime_error("export_stl: cannot open output STL");
-    char hdr[80] = "SolidModelStrictVerified - 100% Verified-Only B-Rep Kernel (Dune3D)";
-    out.write(hdr, 80); uint32_t total = 0; for (const auto &f : m_faces) total += (uint32_t)f.triangle_indices.size();
-    out.write(reinterpret_cast<const char *>(&total), 4); uint16_t attr = 0;
+    if (!has_valid_solid() || m_faces.empty()) throw std::runtime_error("export_stl: no valid solid");
+    uint32_t total = 0; for (const auto &f : m_faces) total += (uint32_t)f.triangle_indices.size();
+    std::vector<uint8_t> buf(84u + (size_t)total * 50u, 0u);
+    const char *hdr = "SolidModelStrictVerified - 100% Verified-Only B-Rep Kernel (Dune3D)";
+    std::memcpy(buf.data(), hdr, std::strlen(hdr));
+    std::memcpy(buf.data() + 80, &total, 4);
+    size_t off = 84;
     for (const auto &f : m_faces)
         for (const auto &[i0, i1, i2] : f.triangle_indices) {
             float rec[12] = {f.normals[i0].x, f.normals[i0].y, f.normals[i0].z, f.vertices[i0].x, f.vertices[i0].y, f.vertices[i0].z,
                              f.vertices[i1].x, f.vertices[i1].y, f.vertices[i1].z, f.vertices[i2].x, f.vertices[i2].y, f.vertices[i2].z};
-            out.write(reinterpret_cast<const char *>(rec), 48); out.write(reinterpret_cast<const char *>(&attr), 2);
+            std::memcpy(buf.data() + off, rec, 48); off += 50;
         }
-    if (!out.good()) throw std::runtime_error("export_stl: write error");
+    std::string err;
+    if (!vkstrict::write_bytes_atomic(path, buf.data(), buf.size(), err))
+        throw std::runtime_error("export_stl: " + err);
 }
 
 void SolidModelStrictVerified::export_step(const std::filesystem::path &path) const {
@@ -387,15 +437,20 @@ bool SolidModelStrictVerified::preview_sketch_faces(const Document &doc, const G
     for (size_t i = 0; i < loops.size(); i++) {
         if ((loops[i].depth % 2) != 0) continue;
         std::vector<VkPolyPt2> pts2; std::vector<VkPolyLoop2> lps2; std::vector<glm::dvec2> raw;
-        auto push_lp = [&](const PolyLoop2D &lp, bool rev) {
+        auto push_lp = [&](const PolyLoop2D &lp, bool rev) -> bool {
             lps2.push_back({pts2.size(), lp.pts.size()});
             for (size_t k = 0; k < lp.pts.size(); k++) {
                 const auto &p = lp.pts[rev ? (lp.pts.size() - 1 - k) : k];
-                pts2.push_back({(int64_t)std::llround(p.x * sd), (int64_t)std::llround(p.y * sd)}); raw.push_back(p);
+                int64_t u = 0, v = 0;
+                if (!vkstrict::checked_round_i64(p.x, sd, VKPOLY_COORD_BOUND, u, err)
+                    || !vkstrict::checked_round_i64(p.y, sd, VKPOLY_COORD_BOUND, v, err)) return false;
+                pts2.push_back({u, v}); raw.push_back(p);
             }
+            return true;
         };
-        push_lp(loops[i], false);
-        for (size_t h = 0; h < loops.size(); h++) if ((loops[h].depth % 2) == 1 && loops[h].parent == (int)i) push_lp(loops[h], true);
+        if (!push_lp(loops[i], false)) return false;
+        for (size_t h = 0; h < loops.size(); h++)
+            if ((loops[h].depth % 2) == 1 && loops[h].parent == (int)i) if (!push_lp(loops[h], true)) return false;
         std::vector<VkPolyTri2> tris; int64_t a2 = 0;
         if (!vkstrict::earclip_face_2d(pts2, lps2, tris, a2)) return false;
         face::Face df; df.color = face::Color(0.55, 0.72, 0.85);
@@ -421,8 +476,8 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupE
     glm::dvec3 offset{0, 0, 0}, dvec = group.m_dvec;
     if (group.m_mode == GroupExtrude::Mode::OFFSET_SYMMETRIC) { offset = -group.m_dvec; dvec = group.m_dvec * 2.0; }
     else if (group.m_mode == GroupExtrude::Mode::OFFSET) { offset = group.m_dvec * group.m_offset_mul; dvec = group.m_dvec * (1.0 - group.m_offset_mul); }
-    if (!std::isfinite(dvec.x) || !std::isfinite(dvec.y) || !std::isfinite(dvec.z) || glm::length(dvec) < 1e-6)
-        return err_msg(group.m_sweep_messages, "degenerate extrusion vector");
+    if (!finite_v3(offset) || !finite_v3(dvec) || glm::length(dvec) < 1e-6)
+        return err_msg(group.m_sweep_messages, "degenerate or non-finite extrusion vector");
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_wrkpl);
     const glm::dvec3 wu = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(1, 0, 0)));
     const glm::dvec3 wv = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(0, 1, 0)));
@@ -439,17 +494,18 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupE
         return err_msg(group.m_sweep_messages, err);
     std::vector<double> vals = {z0_d, z1_d, wrkpl.m_origin.x, wrkpl.m_origin.y, wrkpl.m_origin.z};
     for (const auto &lp : loops) for (const auto &p : lp.pts) { vals.push_back(p.x); vals.push_back(p.y); }
-    int64_t sd = vkstrict::choose_scale_den(vals, err); if (!sd) return err_msg(group.m_sweep_messages, err);
+    int64_t sd = vkstrict::choose_scale_den(vals, err), z0 = 0, z1 = 0;
+    if (!sd || !vkstrict::checked_round_i64(z0_d, sd, VKPOLY_COORD_BOUND, z0, err)
+        || !vkstrict::checked_round_i64(z1_d, sd, VKPOLY_COORD_BOUND, z1, err)) return err_msg(group.m_sweep_messages, err);
     BrepXformMat3 fmat{}; bool frame_id = false;
     if (!build_frame_xform_mat(wu, wv, wn, wrkpl.m_origin, sd, fmat, frame_id, err)) return err_msg(group.m_sweep_messages, err);
 
     StrictShell feat; bool has_feat = false;
-    const int64_t z0 = (int64_t)std::llround(z0_d * sd), z1 = (int64_t)std::llround(z1_d * sd);
     const uint64_t bot_tag = uuid_tag64(group.m_uuid) ^ 0xB070ULL, top_tag = uuid_tag64(group.m_uuid) ^ 0x7090ULL;
     for (size_t i = 0; i < loops.size(); i++) {
         if ((loops[i].depth % 2) != 0) continue;
         std::vector<BrepProfLoop> plps; std::vector<BrepProfSeg> psegs;
-        pack_island_prof_loops(loops, i, sd, false, plps, psegs);
+        if (!pack_island_prof_loops(loops, i, sd, false, plps, psegs, err)) return err_msg(group.m_sweep_messages, err);
         StrictShell loc, wld;
         if (!vkstrict::produce_extrude(plps, psegs, z0, z1, sd, bot_tag, top_tag, loc, err)) return err_msg(group.m_sweep_messages, err);
         if (frame_id) wld = std::move(loc);
@@ -466,13 +522,14 @@ static std::shared_ptr<const SolidModel> create_circular_sweep_strict(
         const Document &doc, GroupCircularSweep &group, double start_deg, double sweep_deg, bool full_360) {
     group.m_sweep_messages.clear();
     auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
+    if (!std::isfinite(start_deg) || !std::isfinite(sweep_deg)) return err_msg(group.m_sweep_messages, "non-finite revolve angle");
     if (!full_360 && std::abs(sweep_deg) < 1e-6) return err_msg(group.m_sweep_messages, "zero revolve angle");
     if (!full_360 && std::abs(sweep_deg) >= 360.0 - 1e-5) { full_360 = true; sweep_deg = 360.0; }
     const glm::dvec3 axis_origin = doc.get_point(group.m_origin); auto odir = group.get_direction(doc);
-    if (!odir || glm::length(*odir) < 1e-9) return err_msg(group.m_sweep_messages, "no revolve axis");
+    if (!finite_v3(axis_origin) || !odir || !finite_v3(*odir) || glm::length(*odir) < 1e-9) return err_msg(group.m_sweep_messages, "invalid revolve axis");
     glm::dvec3 axis_dir = glm::normalize(*odir);
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_wrkpl); const glm::dvec3 wn = glm::normalize(wrkpl.get_normal_vector());
-    if (std::abs(glm::dot(axis_dir, wn)) > 1e-6 || std::abs(glm::dot(axis_origin - wrkpl.m_origin, wn)) > 1e-5)
+    if (!finite_v3(wrkpl.m_origin) || !finite_v3(wn) || std::abs(glm::dot(axis_dir, wn)) > 1e-6 || std::abs(glm::dot(axis_origin - wrkpl.m_origin, wn)) > 1e-5)
         return err_msg(group.m_sweep_messages, "revolve axis not in sketch workplane");
     auto paths = paths::Paths::from_document(doc, group.m_wrkpl, group.m_source_group);
     if (paths.paths.empty()) return err_msg(group.m_sweep_messages, "empty revolve sketch");
@@ -510,13 +567,21 @@ static std::shared_ptr<const SolidModel> create_circular_sweep_strict(
     for (size_t i = 0; i < loops.size(); i++) {
         if ((loops[i].depth % 2) != 0) continue;
         std::vector<BrepProfLoop> plps; std::vector<BrepProfSeg> psegs;
-        pack_island_prof_loops(loops, i, sd, true, plps, psegs);
+        if (!pack_island_prof_loops(loops, i, sd, true, plps, psegs, err)) return err_msg(group.m_sweep_messages, err);
         StrictShell loc, wld;
         if (!vkstrict::produce_revolve_planar(plps, psegs, rpar, sd, loc, err)) return err_msg(group.m_sweep_messages, err);
         if (frame_id) wld = std::move(loc);
         else {
             int64_t eff_sd = vkstrict::compute_w1_scale_den(loc); BrepXformMat3 fm = fmat;
-            if (eff_sd > sd) { int64_t m = eff_sd / sd; fm.tx *= m; fm.ty *= m; fm.tz *= m; }
+            if (!eff_sd) return err_msg(group.m_sweep_messages, "revolve world transform scale overflow");
+            if (eff_sd > sd) {
+                int64_t m = eff_sd / sd;
+                __int128 tx = (__int128)fm.tx * m, ty = (__int128)fm.ty * m, tz = (__int128)fm.tz * m;
+                if (tx < -BREP_XFORM_COORD_BOUND || tx > BREP_XFORM_COORD_BOUND || ty < -BREP_XFORM_COORD_BOUND
+                    || ty > BREP_XFORM_COORD_BOUND || tz < -BREP_XFORM_COORD_BOUND || tz > BREP_XFORM_COORD_BOUND)
+                    return err_msg(group.m_sweep_messages, "revolve translation exceeds 2^18 bound");
+                fm.tx = (int64_t)tx; fm.ty = (int64_t)ty; fm.tz = (int64_t)tz;
+            }
             if (!vkstrict::apply_xform_mat(loc, fm, wld, err)) return err_msg(group.m_sweep_messages, err);
         }
         if (!has_feat) { feat = std::move(wld); has_feat = true; }
@@ -526,9 +591,7 @@ static std::shared_ptr<const SolidModel> create_circular_sweep_strict(
     return mod ? mod : err_msg(group.m_sweep_messages, err);
 }
 
-std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupLathe &group) {
-    return create_circular_sweep_strict(doc, group, 0.0, 360.0, true);
-}
+std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupLathe &group) { return create_circular_sweep_strict(doc, group, 0.0, 360.0, true); }
 std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupRevolve &group) {
     double s = 0.0, sw = group.m_angle;
     if (group.m_mode == GroupRevolve::Mode::OFFSET || group.m_mode == GroupRevolve::Mode::OFFSET_SYMMETRIC)
@@ -540,17 +603,33 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupL
     group.m_array_messages.clear();
     auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
     std::string err; StrictShell src, feat;
-    if (!group.m_count || !extract_replicate_source(doc, group, src, err))
-        return err_msg(group.m_array_messages, group.m_count ? err : "zero linear array count");
+    if (!group.m_count || group.m_count > BREP_XFORM_MAX_COPIES || !extract_replicate_source(doc, group, src, err))
+        return err_msg(group.m_array_messages, (!group.m_count || group.m_count > BREP_XFORM_MAX_COPIES) ? "invalid linear array count" : err);
     const glm::dvec3 off0 = group.get_shift3(doc, 0), step = group.m_count > 1u ? (group.get_shift3(doc, 1) - off0) : glm::dvec3(0.0);
-    int64_t sd = src.hdr.scale_den;
+    if (!finite_v3(off0) || !finite_v3(step)) return err_msg(group.m_array_messages, "non-finite linear array shift");
+    int64_t req_sd = vkstrict::choose_scale_den({off0.x, off0.y, off0.z, step.x, step.y, step.z}, err);
+    int64_t src_sd = vkstrict::compute_w1_scale_den(src);
+    uint64_t eff_sd = (req_sd && src_sd) ? vkstrict::lcm_u64_capped((uint64_t)src_sd, (uint64_t)req_sd, VKPOLY_COORD_BOUND) : 0ULL;
+    if (!eff_sd) return err_msg(group.m_array_messages, err.empty() ? "linear array grid denominator overflow" : err);
+    StrictShell norm_src;
+    if (!vkstrict::rescale_shell_to_w1(src, (int64_t)eff_sd, norm_src, err)) return err_msg(group.m_array_messages, err);
+    src = std::move(norm_src);
     if (glm::length(off0) > 1e-12) {
-        BrepXformMat3 sm{{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, (int64_t)std::llround(off0.x * sd), (int64_t)std::llround(off0.y * sd), (int64_t)std::llround(off0.z * sd), 1, 0, 0};
+        int64_t ox = 0, oy = 0, oz = 0;
+        if (!vkstrict::checked_round_i64(off0.x, (int64_t)eff_sd, BREP_XFORM_COORD_BOUND, ox, err)
+            || !vkstrict::checked_round_i64(off0.y, (int64_t)eff_sd, BREP_XFORM_COORD_BOUND, oy, err)
+            || !vkstrict::checked_round_i64(off0.z, (int64_t)eff_sd, BREP_XFORM_COORD_BOUND, oz, err))
+            return err_msg(group.m_array_messages, err);
+        BrepXformMat3 sm{{1, 0, 0, 0, 1, 0, 0, 0, 1}, 1, ox, oy, oz, 1, 0, 0};
         StrictShell sh; if (!vkstrict::apply_xform_mat(src, sm, sh, err)) return err_msg(group.m_array_messages, err);
-        src = std::move(sh); sd = src.hdr.scale_den;
+        src = std::move(sh);
     }
-    if (!vkstrict::produce_linear_array(src, (int64_t)std::llround(step.x * sd), (int64_t)std::llround(step.y * sd), (int64_t)std::llround(step.z * sd), group.m_count, feat, err))
+    int64_t dx = 0, dy = 0, dz = 0;
+    if (!vkstrict::checked_round_i64(step.x, src.hdr.scale_den, BREP_XFORM_COORD_BOUND, dx, err)
+        || !vkstrict::checked_round_i64(step.y, src.hdr.scale_den, BREP_XFORM_COORD_BOUND, dy, err)
+        || !vkstrict::checked_round_i64(step.z, src.hdr.scale_den, BREP_XFORM_COORD_BOUND, dz, err))
         return err_msg(group.m_array_messages, err);
+    if (!vkstrict::produce_linear_array(src, dx, dy, dz, group.m_count, feat, err)) return err_msg(group.m_array_messages, err);
     auto mod = finalize_strict_model(doc, group, group.get_operation(), std::move(feat), t0, calls0, err);
     return mod ? mod : err_msg(group.m_array_messages, err);
 }
@@ -559,8 +638,9 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupP
     group.m_array_messages.clear();
     auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
     std::string err; StrictShell src, feat;
-    if (!group.m_active_wrkpl || !group.m_count || !extract_replicate_source(doc, group, src, err))
-        return err_msg(group.m_array_messages, (!group.m_active_wrkpl || !group.m_count) ? "polar array requires workplane and count > 0" : err);
+    if (!group.m_active_wrkpl || !group.m_count || group.m_count > BREP_XFORM_MAX_COPIES || !extract_replicate_source(doc, group, src, err))
+        return err_msg(group.m_array_messages, (!group.m_active_wrkpl || !group.m_count || group.m_count > BREP_XFORM_MAX_COPIES) ? "invalid polar array inputs" : err);
+    if (!finite_v2(group.m_center)) return err_msg(group.m_array_messages, "non-finite polar center");
     int64_t eff_sd = vkstrict::compute_w1_scale_den(src);
     if (!eff_sd) return err_msg(group.m_array_messages, "polar source denominator overflow");
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
@@ -582,13 +662,16 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupM
     int64_t eff_sd = vkstrict::compute_w1_scale_den(src); if (!eff_sd) return err_msg(group.m_array_messages, "mirror denominator overflow");
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
     glm::dvec3 vn = glm::rotate(wrkpl.m_normal, group.get_n_vector());
+    if (!finite_v3(vn) || !finite_v3(wrkpl.m_origin)) return err_msg(group.m_array_messages, "non-finite mirror plane");
     double ma = std::max({std::abs(vn.x), std::abs(vn.y), std::abs(vn.z)}); if (ma < 1e-9) return err_msg(group.m_array_messages, "degenerate mirror normal");
     vn /= ma; int64_t nx = 0, ny = 0, nz = 0;
     for (int64_t m : {1LL, 2LL, 4LL, 8LL, 16LL}) {
         double rx = std::round(vn.x * m), ry = std::round(vn.y * m), rz = std::round(vn.z * m);
         if (std::abs(vn.x * m - rx) + std::abs(vn.y * m - ry) + std::abs(vn.z * m - rz) < 1e-5 || m == 16LL) { nx = (int64_t)rx; ny = (int64_t)ry; nz = (int64_t)rz; break; }
     }
-    int64_t d = (int64_t)std::llround(((double)nx * wrkpl.m_origin.x + (double)ny * wrkpl.m_origin.y + (double)nz * wrkpl.m_origin.z) * eff_sd);
+    int64_t d = 0;
+    double ndot = (double)nx * wrkpl.m_origin.x + (double)ny * wrkpl.m_origin.y + (double)nz * wrkpl.m_origin.z;
+    if (!vkstrict::checked_round_i64(ndot, eff_sd, BREP_XFORM_COORD_BOUND, d, err)) return err_msg(group.m_array_messages, err);
     BrepXformMat3 mm{}; vkstrict::count_x64();
     if (leanqbe_brep_xform_make_mirror_plane(nx, ny, nz, d, &mm) != BREP_OK || !vkstrict::apply_xform_mat(src, mm, mir, err))
         return err_msg(group.m_array_messages, err.empty() ? "make_mirror_plane failed" : err);
@@ -602,21 +685,47 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupC
     group.m_local_operation_messages.clear();
     auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
     const auto *last = dynamic_cast<const SolidModelStrictVerified *>(SolidModel::get_last_solid_model(doc, group));
-    if (group.m_edges.empty() || group.m_radius <= 1e-6 || !last || !last->has_valid_solid())
+    const double r1_d = group.m_radius, r2_d = group.m_radius2.value_or(r1_d);
+    if (group.m_edges.empty() || !std::isfinite(r1_d) || !std::isfinite(r2_d) || r1_d <= 1e-6 || r2_d <= 1e-6 || !last || !last->has_valid_solid())
         return err_msg(group.m_local_operation_messages, "invalid chamfer inputs or missing predecessor");
-    const int64_t sd = last->m_shell_acc.hdr.scale_den; const double r2_d = group.m_radius2.value_or(group.m_radius);
-    if (r2_d <= 1e-6) return err_msg(group.m_local_operation_messages, "non-positive chamfer radius2");
-    int64_t r1 = std::max<int64_t>(1, (int64_t)std::llround(group.m_radius * sd)), r2 = std::max<int64_t>(1, (int64_t)std::llround(r2_d * sd));
-    uint64_t rg = vkstrict::gcd_u64((uint64_t)r1, (uint64_t)r2);
-    int64_t s1 = r2 / (int64_t)rg, s2 = r1 / (int64_t)rg, setback = s1 * r1;
+    std::string err;
+    int64_t r_sd = vkstrict::choose_scale_den({r1_d, r2_d}, err), src_sd = vkstrict::compute_w1_scale_den(last->m_shell_acc);
+    uint64_t tsd = (r_sd && src_sd) ? vkstrict::lcm_u64_capped((uint64_t)src_sd, (uint64_t)r_sd, VKPOLY_COORD_BOUND) : 0ULL;
+    if (!tsd) return err_msg(group.m_local_operation_messages, err.empty() ? "chamfer grid denominator overflow" : err);
+    StrictShell norm_src;
+    if (!vkstrict::rescale_shell_to_w1(last->m_shell_acc, (int64_t)tsd, norm_src, err))
+        return err_msg(group.m_local_operation_messages, err);
+    int64_t r1 = 0, r2 = 0;
+    if (!vkstrict::checked_round_i64(r1_d, (int64_t)tsd, VKPOLY_COORD_BOUND, r1, err)
+        || !vkstrict::checked_round_i64(r2_d, (int64_t)tsd, VKPOLY_COORD_BOUND, r2, err) || r1 < 1 || r2 < 1)
+        return err_msg(group.m_local_operation_messages, err.empty() ? "chamfer radius rounds below grid resolution" : err);
+    if (std::abs((double)r1 / (double)tsd - r1_d) > 1e-3 || std::abs((double)r2 / (double)tsd - r2_d) > 1e-3)
+        return err_msg(group.m_local_operation_messages, "fractional chamfer radius quantization exceeds 1e-3 mm");
+
+    std::vector<BrepMinkPlane> base;
+    if (!vkstrict::shell_extract_convex_hspaces(norm_src, base, err)) return err_msg(group.m_local_operation_messages, err);
     std::vector<vkstrict::ChamferEdgeSpec> specs;
     for (unsigned int eid : group.m_edges) {
         auto it = last->m_edge_faces.find(eid);
-        if (it == last->m_edge_faces.end()) return err_msg(group.m_local_operation_messages, "selected edge not found");
-        specs.push_back({it->second.first, it->second.second, s1, s2, setback});
+        if (it == last->m_edge_faces.end() || it->second.first >= base.size() || it->second.second >= base.size())
+            return err_msg(group.m_local_operation_messages, "selected edge not found");
+        const BrepMinkPlane &p1 = base[it->second.first], &p2 = base[it->second.second];
+        uint64_t n1sq = (uint64_t)(p1.a * p1.a + p1.b * p1.b + p1.c * p1.c);
+        uint64_t n2sq = (uint64_t)(p2.a * p2.a + p2.b * p2.b + p2.c * p2.c);
+        uint64_t l1 = exact_isqrt_u64(n1sq), l2 = exact_isqrt_u64(n2sq);
+        if (!l1 || !l2 || l1 * l1 != n1sq || l2 * l2 != n2sq)
+            return err_msg(group.m_local_operation_messages, "non-unit/irrational face normal chamfer unsupported in Stage V1b");
+        __int128 s1_w = (__int128)r2 * l2, s2_w = (__int128)r1 * l1;
+        if (s1_w > INT64_MAX || s2_w > INT64_MAX) return err_msg(group.m_local_operation_messages, "chamfer weight overflow");
+        uint64_t rg = vkstrict::gcd_u64((uint64_t)s1_w, (uint64_t)s2_w);
+        int64_t s1 = (int64_t)((uint64_t)s1_w / rg), s2 = (int64_t)((uint64_t)s2_w / rg);
+        __int128 sb = (__int128)s1 * r1 * l1;
+        if (s1 > BREP_MINKP_COORD_BOUND || s2 > BREP_MINKP_COORD_BOUND || sb < 1 || sb > BREP_MINKP_PLANE_D_BOUND)
+            return err_msg(group.m_local_operation_messages, "chamfer setback exceeds exact integer bound");
+        specs.push_back({it->second.first, it->second.second, s1, s2, (int64_t)sb});
     }
-    std::string err; StrictShell out_sh;
-    if (!vkstrict::produce_chamfer_convex(last->m_shell_acc, specs, out_sh, err)) return err_msg(group.m_local_operation_messages, err);
+    StrictShell out_sh;
+    if (!vkstrict::produce_chamfer_convex(norm_src, specs, out_sh, err)) return err_msg(group.m_local_operation_messages, err);
     StrictShell cp = out_sh;
     return make_finished_model(doc, group, std::move(cp), std::move(out_sh), t0, calls0);
 }
@@ -696,7 +805,7 @@ void STEPExporter::write(const std::filesystem::path &path) const {
     std::ostringstream oss; oss.imbue(std::locale::classic());
     std::vector<uint8_t> hdr(2048); vkstrict::count_x64();
     uint64_t hlen = leanqbe_brep_step_emit_header(hdr.data(), hdr.size(), 0ULL);
-    if (hlen == BREP_STEP_OVF) throw std::runtime_error("STEPExporter::write: header emit failed");
+    if (hlen == BREP_STEP_OVF || hlen > hdr.size()) throw std::runtime_error("STEPExporter::write: header emit failed");
     oss.write(reinterpret_cast<const char *>(hdr.data()), (std::streamsize)hlen);
     for (const auto &ln : body_lines) oss << ln << "\n";
     uint32_t absr = id_off + 1u, sdr = id_off + 2u;
@@ -704,7 +813,9 @@ void STEPExporter::write(const std::filesystem::path &path) const {
     for (uint32_t sid : solid_ids) oss << ",#" << sid;
     oss << "),#13);\n#" << sdr << "=SHAPE_DEFINITION_REPRESENTATION(#8,#" << absr << ");\n";
     uint8_t ftr[64]{}; vkstrict::count_x64();
-    oss.write(reinterpret_cast<const char *>(ftr), (std::streamsize)leanqbe_brep_step_emit_footer(ftr, sizeof(ftr), 0ULL));
+    uint64_t flen = leanqbe_brep_step_emit_footer(ftr, sizeof(ftr), 0ULL);
+    if (flen == BREP_STEP_OVF || flen > sizeof(ftr)) throw std::runtime_error("STEPExporter::write: footer emit failed");
+    oss.write(reinterpret_cast<const char *>(ftr), (std::streamsize)flen);
     const std::string merged = oss.str(); size_t scap = std::max<size_t>((size_t)sdr + 1024u, 16384u);
     std::vector<BrepStepVSlot> slots(scap); std::memset(slots.data(), 0, slots.size() * sizeof(BrepStepVSlot));
     BrepStepVerifyDesc vd{reinterpret_cast<const uint8_t *>(merged.data()), merged.size(), slots.data(), scap, BREP_STEPV_FLAG_STRICT, 999ULL};

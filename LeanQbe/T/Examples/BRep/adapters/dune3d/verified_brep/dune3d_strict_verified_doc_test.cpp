@@ -431,6 +431,39 @@ int main(int argc, char **argv)
                 svch->export_step(spc);
                 record_step("v1b_s5_chamfer4", spc, 7676.0);
             }
+
+            /* P1-3 regression: fractional chamfer r=1.5 on integer cube [0,20]^3 (1 edge: vol = 8000 - 0.5*1.5^2*20 = 7977.5) */
+            auto &sk_f = doc.insert_group<GroupSketch>(UUID::random(), ch.m_uuid);
+            sk_f.m_body.emplace(); sk_f.m_body->m_name = "FracChamferBody";
+            add_rect(doc, sk_f.m_uuid, xy, 0, 0, 20, 20);
+            auto &ex_f = doc.insert_group<GroupExtrude>(UUID::random(), sk_f.m_uuid);
+            ex_f.m_wrkpl = xy; ex_f.m_source_group = sk_f.m_uuid; ex_f.m_dvec = {0, 0, 20};
+            update_doc(doc);
+            if (const SolidModel *bf = ex_f.get_solid_model()) {
+                unsigned int ef0 = find_edge(*bf, {0, 0, 20}, {20, 0, 20});
+                auto &ch_f = doc.insert_group<GroupChamfer>(UUID::random(), ex_f.m_uuid);
+                ch_f.m_radius = 1.5; ch_f.m_edges = {ef0};
+                update_doc(doc);
+                const auto *svf = dynamic_cast<const SolidModelStrictVerified *>(ch_f.get_solid_model());
+                check(svf && svf->has_valid_solid() && std::abs(svf->m_stats.volume - 7977.5) < 1e-6,
+                      "S5d. [P1-3] Fractional chamfer r=1.5 on integer cube exact vol=7977.5");
+                if (svf && svf->has_valid_solid()) {
+                    fs::path spf = out_dir / "v1b_s5d_frac_chamfer.step";
+                    svf->export_step(spf);
+                    record_step("v1b_s5d_frac_chamfer", spf, 7977.5);
+                }
+                /* P1-3 negative check: chamfering a beveled 45-deg edge (normal (0,-1,1), ||n||=sqrt(2)) MUST fail closed! */
+                if (svf) {
+                    unsigned int e_bev = find_edge(*svf, {0, 1.5, 20}, {20, 1.5, 20});
+                    if (e_bev != UINT32_MAX) {
+                        auto &ch_bad = doc.insert_group<GroupChamfer>(UUID::random(), ch_f.m_uuid);
+                        ch_bad.m_radius = 0.5; ch_bad.m_edges = {e_bev};
+                        update_doc(doc);
+                        check(ch_bad.get_solid_model() == nullptr && !ch_bad.m_local_operation_messages.empty(),
+                              "S5e. [P1-3] Non-unit/irrational face normal chamfer fails closed cleanly");
+                    }
+                }
+            }
         }
     }
 
