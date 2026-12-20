@@ -3,9 +3,11 @@
  * Released under Apache-2.0 license as described in the file LICENSE
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
- * Stage V1b Strict Verified-Only Dune 3D SolidModel Backend (`-DBREP_STRICT_VERIFIED_ONLY`):
- * Drives ALL supported polyhedral CAD operations exclusively through LeanQbe's
- * 10 kernel-verified SysV x86-64 machine-code objects (ZERO OCCT, ZERO unverified B-Rep).
+ * Stage V1b/V5c Strict Verified-Only Dune 3D SolidModel Backend (`-DBREP_STRICT_VERIFIED_ONLY`):
+ * Drives ALL supported CAD operations (polyhedral B-Rep, 2D analytical HLR,
+ * analytic box fillets/rounding, and cyclotomic Q(cos 2pi/n) polar arrays)
+ * exclusively through LeanQbe's 13 kernel-verified SysV x86-64 machine-code
+ * objects (ZERO OCCT, ZERO unverified C11 B-Rep).
  */
 #include "solid_model_vkernel_strict.hpp"
 
@@ -150,7 +152,7 @@ bool pack_island_prof_loops(const std::vector<PolyLoop2D> &loops, size_t outer_i
 
 bool snap_quat_exact(const glm::dquat &q, int64_t &bw, int64_t &bx, int64_t &by, int64_t &bz, double max_ang_rad, std::string &err) {
     double best_ang = 1e30; bool found = false;
-    for (int sc = 1; sc <= 64; sc++) {
+    for (int sc = 1; sc <= (int)BREP_XFORM_QUAT_BOUND; sc++) {
         int64_t iw = (int64_t)std::llround(q.w * sc), ix = (int64_t)std::llround(q.x * sc);
         int64_t iy = (int64_t)std::llround(q.y * sc), iz = (int64_t)std::llround(q.z * sc);
         if ((iw | ix | iy | iz) == 0) continue;
@@ -223,8 +225,10 @@ bool build_polar_rot_mat(const glm::dvec3 &ax, const glm::dvec3 &ctr, double deg
                 int64_t p = (int64_t)std::llround(t * q); if (std::abs(p) > BREP_XFORM_CAYLEY_BOUND) continue;
                 double e = std::abs(t - (double)p / q); if (e < be) { be = e; bp = p; bq = q; } if (e < 1e-9) break;
             }
-            vkstrict::count_x64();
-            if (leanqbe_brep_xform_make_cayley_rot_z(bp, bq, cx, cy, cz, &mat) == BREP_OK) return true;
+            if (be < 1e30 && 2.0 * std::abs(std::atan(t) - std::atan((double)bp / (double)bq)) <= 1e-3) {
+                vkstrict::count_x64();
+                if (leanqbe_brep_xform_make_cayley_rot_z(bp, bq, cx, cy, cz, &mat) == BREP_OK) return true;
+            }
         }
     }
     double half = deg * M_PI / 360.0, sw = std::sin(half);
@@ -241,6 +245,36 @@ bool build_polar_rot_mat(const glm::dvec3 &ax, const glm::dvec3 &ctr, double deg
     mat.tx = (int64_t)tx; mat.ty = (int64_t)ty; mat.tz = (int64_t)tz;
     int64_t ds = 0; vkstrict::count_x64();
     return (leanqbe_brep_xform_check_ortho_mat(&mat, &ds) == BREP_OK && ds == 1) ? true : vkstrict::fail(err, "polar ortho check failed");
+}
+
+/* Build verified XformProd rotation matrix from verified VKernelAlg (cos, sin) pair (ZERO std::cos/sin/tan!). */
+bool build_polar_rot_mat_from_cs(const glm::dvec3 &ax, const glm::dvec3 &ctr, double c_in, double s_in,
+                                 int64_t sd, BrepXformMat3 &mat, std::string &err) {
+    if (!finite_v3(ax) || !finite_v3(ctr) || !std::isfinite(c_in) || !std::isfinite(s_in))
+        return vkstrict::fail(err, "non-finite cyclotomic polar rotation inputs");
+    int64_t cx = 0, cy = 0, cz = 0;
+    if (!vkstrict::checked_round_i64(ctr.x, sd, BREP_XFORM_COORD_BOUND, cx, err)
+        || !vkstrict::checked_round_i64(ctr.y, sd, BREP_XFORM_COORD_BOUND, cy, err)
+        || !vkstrict::checked_round_i64(ctr.z, sd, BREP_XFORM_COORD_BOUND, cz, err)) return false;
+    if (std::abs(ax.x) < 1e-9 && std::abs(ax.y) < 1e-9 && std::abs(std::abs(ax.z) - 1.0) < 1e-9) {
+        double s_eff = (ax.z > 0.0) ? s_in : -s_in;
+        return vkstrict::build_cayley_rot_z_from_cs(c_in, s_eff, cx, cy, cz, mat, err);
+    }
+    double cw = std::sqrt(std::max(0.0, 0.5 * (1.0 + c_in)));
+    double sw = std::copysign(std::sqrt(std::max(0.0, 0.5 * (1.0 - c_in))), s_in);
+    int64_t iw = 1, ix = 0, iy = 0, iz = 0;
+    if (!snap_quat_exact(glm::dquat(cw, ax.x * sw, ax.y * sw, ax.z * sw), iw, ix, iy, iz, 1e-3, err)) return false;
+    vkstrict::count_x64();
+    if (leanqbe_brep_xform_make_cayley_quat(iw, ix, iy, iz, &mat) != BREP_OK) return vkstrict::fail(err, "make_cayley_quat failed");
+    __int128 tx = (__int128)mat.s * cx - ((__int128)mat.m[0] * cx + (__int128)mat.m[1] * cy + (__int128)mat.m[2] * cz);
+    __int128 ty = (__int128)mat.s * cy - ((__int128)mat.m[3] * cx + (__int128)mat.m[4] * cy + (__int128)mat.m[5] * cz);
+    __int128 tz = (__int128)mat.s * cz - ((__int128)mat.m[6] * cx + (__int128)mat.m[7] * cy + (__int128)mat.m[8] * cz);
+    if (tx < -BREP_XFORM_COORD_BOUND || tx > BREP_XFORM_COORD_BOUND || ty < -BREP_XFORM_COORD_BOUND
+        || ty > BREP_XFORM_COORD_BOUND || tz < -BREP_XFORM_COORD_BOUND || tz > BREP_XFORM_COORD_BOUND)
+        return vkstrict::fail(err, "cyclotomic polar translation exceeds 2^18 bound");
+    mat.tx = (int64_t)tx; mat.ty = (int64_t)ty; mat.tz = (int64_t)tz;
+    int64_t ds = 0; vkstrict::count_x64();
+    return (leanqbe_brep_xform_check_ortho_mat(&mat, &ds) == BREP_OK && ds == 1) ? true : vkstrict::fail(err, "cyclotomic polar ortho check failed");
 }
 
 std::shared_ptr<SolidModelStrictVerified> make_finished_model(
@@ -262,6 +296,10 @@ std::shared_ptr<SolidModelStrictVerified> finalize_strict_model(
     if (const SolidModel *last = SolidModel::get_last_solid_model(doc, group)) {
         const auto *lsv = dynamic_cast<const SolidModelStrictVerified *>(last);
         if (!lsv || !lsv->has_valid_solid()) { err = "predecessor solid invalid"; return nullptr; }
+        if (lsv->m_has_fillet || !lsv->m_has_acc || !lsv->m_shell_acc.valid()) {
+            err = "curved analytic filleted solid cannot feed polyhedral Boolean (planned Stage V3/V4)";
+            return nullptr;
+        }
         if (!vkstrict::boolean_op(lsv->m_shell_acc, feat, op_to_bsp3d(op), acc, err)) return nullptr;
     } else acc = feat;
     return make_finished_model(doc, group, std::move(feat), std::move(acc), t0, calls0);
@@ -274,6 +312,8 @@ bool extract_replicate_source(const Document &doc, GroupReplicate &group, Strict
         if (group.m_sources == GroupReplicate::Sources::SINGLE) group.m_operation = sg->get_operation();
         const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(sg->get_solid_model());
         if (!sv || !sv->has_valid_solid()) return vkstrict::fail(err, "source solid is empty");
+        if (sv->m_has_fillet || !sv->m_has_acc || !sv->m_shell_acc.valid())
+            return vkstrict::fail(err, "curved analytic filleted solid replicate unsupported in Stage V5c");
         out = (group.m_sources == GroupReplicate::Sources::SINGLE && sv->m_has_shell && sv->m_shell.valid()) ? sv->m_shell : sv->m_shell_acc;
         return true;
     }
@@ -281,6 +321,8 @@ bool extract_replicate_source(const Document &doc, GroupReplicate &group, Strict
     for (const auto *sg : group.get_source_groups_sorted(doc)) {
         const auto *sgs = dynamic_cast<const IGroupSolidModel *>(sg);
         const auto *sv = sgs ? dynamic_cast<const SolidModelStrictVerified *>(sgs->get_solid_model()) : nullptr;
+        if (sv && sv->m_has_fillet)
+            return vkstrict::fail(err, "curved analytic filleted solid in replicate range unsupported in Stage V5c");
         if (!sv || !sv->m_has_shell || !sv->m_shell.valid()) continue;
         if (!has) { acc = sv->m_shell; has = true; }
         else { StrictShell nxt; if (!vkstrict::boolean_op(acc, sv->m_shell, op_to_bsp3d(sgs->get_operation()), nxt, err)) return false; acc = std::move(nxt); }
@@ -378,10 +420,192 @@ void SolidModelStrictVerified::build_display_mesh_and_edges() {
     m_stats.n_tris = total_tris; m_stats.n_edges = eid; m_stats.scale_den = sh.hdr.scale_den;
 }
 
+void SolidModelStrictVerified::build_fillet_display_mesh_and_edges() {
+    m_faces.clear(); m_edges.clear(); m_edge_faces.clear();
+    const vkstrict::StrictFilletShell &fsh = m_fillet_acc;
+    if (!fsh.valid()) return;
+    const face::Color fc(m_color.r, m_color.g, m_color.b);
+    const double inv = 1.0 / (double)fsh.scale_den;
+    uint32_t total_tris = 0;
+
+    auto vert_pt = [&](uint64_t vi) -> glm::dvec3 {
+        return {(double)fsh.verts[(size_t)vi].x * inv, (double)fsh.verts[(size_t)vi].y * inv, (double)fsh.verts[(size_t)vi].z * inv};
+    };
+    auto arc_frame = [&](const BrepVkFilletHe &he, glm::dvec3 &ctr, double &R, glm::dvec3 &e0, glm::dvec3 &e1) -> bool {
+        const BrepVkFilletHe &tw = fsh.hes[(size_t)he.twin];
+        const BrepVkFilletSurf &s0 = fsh.surfs[(size_t)fsh.faces[(size_t)he.face].surf_id];
+        const BrepVkFilletSurf &s1 = fsh.surfs[(size_t)fsh.faces[(size_t)tw.face].surf_id];
+        glm::dvec3 p0 = vert_pt(he.v0), p1 = vert_pt(he.v1);
+        if (s0.kind == BREP_VKFILLET_SURF_SPHERE) {
+            ctr = {(double)s0.ox * inv, (double)s0.oy * inv, (double)s0.oz * inv}; R = (double)s0.r_maj * inv;
+        } else if (s1.kind == BREP_VKFILLET_SURF_SPHERE) {
+            ctr = {(double)s1.ox * inv, (double)s1.oy * inv, (double)s1.oz * inv}; R = (double)s1.r_maj * inv;
+        } else {
+            const BrepVkFilletSurf &cs = (s0.kind == BREP_VKFILLET_SURF_CYLINDER) ? s0 : s1;
+            glm::dvec3 co{(double)cs.ox * inv, (double)cs.oy * inv, (double)cs.oz * inv};
+            glm::dvec3 ca = glm::normalize(glm::dvec3{(double)cs.ax, (double)cs.ay, (double)cs.az});
+            ctr = co + glm::dot(p0 - co, ca) * ca;
+            R = (double)cs.r_maj * inv;
+        }
+        glm::dvec3 r0 = p0 - ctr, r1 = p1 - ctr;
+        if (glm::length(r0) < 1e-12 || glm::length(r1) < 1e-12) return false;
+        e0 = glm::normalize(r0); e1 = glm::normalize(r1);
+        return true;
+    };
+    auto push_tri = [&](face::Face &df, const glm::dvec3 &a, const glm::dvec3 &b, const glm::dvec3 &c,
+                        const glm::dvec3 &na, const glm::dvec3 &nb, const glm::dvec3 &nc) {
+        size_t base = df.vertices.size();
+        df.vertices.emplace_back((float)a.x, (float)a.y, (float)a.z);
+        df.vertices.emplace_back((float)b.x, (float)b.y, (float)b.z);
+        df.vertices.emplace_back((float)c.x, (float)c.y, (float)c.z);
+        df.normals.emplace_back((float)na.x, (float)na.y, (float)na.z);
+        df.normals.emplace_back((float)nb.x, (float)nb.y, (float)nb.z);
+        df.normals.emplace_back((float)nc.x, (float)nc.y, (float)nc.z);
+        df.triangle_indices.emplace_back(base, base + 1, base + 2);
+        total_tris++;
+    };
+
+    static constexpr int kArcSegs = 8;
+    static constexpr int kSphSegs = 6;
+    static constexpr int kU[6] = {0, 1, 2, 0, 1, 2}, kV[6] = {1, 0, 0, 2, 2, 1};
+
+    for (uint64_t fi = 0; fi < fsh.cnt.n_faces; fi++) {
+        const BrepVkFilletFace &f = fsh.faces[(size_t)fi];
+        const BrepVkFilletSurf &s = fsh.surfs[(size_t)f.surf_id];
+        face::Face df; df.color = fc;
+        if (s.kind == BREP_VKFILLET_SURF_PLANE) {
+            glm::dvec3 n = glm::normalize(glm::dvec3{(double)s.ax, (double)s.ay, (double)s.az});
+            std::vector<glm::dvec3> poly;
+            uint64_t cur = f.first_he;
+            for (uint64_t k = 0; k < f.n_hes; k++, cur = fsh.hes[(size_t)cur].next) {
+                const BrepVkFilletHe &he = fsh.hes[(size_t)cur];
+                poly.push_back(vert_pt(he.v0));
+                if (he.flags == BREP_VKFILLET_HE_ARC) {
+                    glm::dvec3 ctr, e0, e1; double R = 0.0;
+                    if (arc_frame(he, ctr, R, e0, e1)) {
+                        for (int j = 1; j < kArcSegs; j++) {
+                            double ang = (M_PI * 0.5) * (double)j / (double)kArcSegs;
+                            poly.push_back(ctr + R * (std::cos(ang) * e0 + std::sin(ang) * e1));
+                        }
+                    }
+                }
+            }
+            uint64_t proj = vkstrict::dominant_proj_for_normal(s.ax, s.ay, s.az);
+            double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
+            std::vector<std::pair<double, double>> uv(poly.size());
+            for (size_t i = 0; i < poly.size(); i++) {
+                double c[3] = {poly[i].x, poly[i].y, poly[i].z};
+                double u = c[kU[proj]], v = c[kV[proj]]; uv[i] = {u, v};
+                umin = std::min(umin, u); umax = std::max(umax, u); vmin = std::min(vmin, v); vmax = std::max(vmax, v);
+            }
+            double sc = 65536.0 / std::max({umax - umin, vmax - vmin, 1e-9}), uc = 0.5 * (umin + umax), vc = 0.5 * (vmin + vmax);
+            std::vector<VkPolyPt2> pts2(poly.size());
+            for (size_t i = 0; i < poly.size(); i++)
+                pts2[i] = {(int64_t)std::llround((uv[i].first - uc) * sc), (int64_t)std::llround((uv[i].second - vc) * sc)};
+            std::vector<VkPolyLoop2> lps2 = {{0ULL, poly.size()}};
+            std::vector<VkPolyTri2> tris; int64_t a2 = 0;
+            if (!vkstrict::earclip_face_2d(pts2, lps2, tris, a2) && poly.size() >= 3)
+                for (size_t k = 1; k + 1 < poly.size(); k++) tris.push_back({0ULL, k, k + 1});
+            for (const auto &t : tris) {
+                glm::dvec3 a = poly[(size_t)t.i0], b = poly[(size_t)t.i1], c = poly[(size_t)t.i2];
+                if (glm::dot(glm::cross(b - a, c - a), n) < 0.0) std::swap(b, c);
+                push_tri(df, a, b, c, n, n, n);
+            }
+        } else if (s.kind == BREP_VKFILLET_SURF_CYLINDER) {
+            uint64_t h_arc0 = UINT64_MAX, cur = f.first_he;
+            for (uint64_t k = 0; k < f.n_hes; k++, cur = fsh.hes[(size_t)cur].next) {
+                if (fsh.hes[(size_t)cur].flags == BREP_VKFILLET_HE_ARC) { h_arc0 = cur; break; }
+            }
+            if (h_arc0 != UINT64_MAX) {
+                const BrepVkFilletHe &he0 = fsh.hes[(size_t)h_arc0];
+                const BrepVkFilletHe &he2 = fsh.hes[(size_t)fsh.hes[(size_t)he0.next].next];
+                glm::dvec3 c0, e0a, e0b, c1, e1a, e1b; double R0 = 0.0, R1 = 0.0;
+                if (arc_frame(he0, c0, R0, e0a, e0b) && arc_frame(he2, c1, R1, e1a, e1b)) {
+                    /* he2 runs opposite along arc: match he0(0)->he2(end) and he0(end)->he2(0). */
+                    std::vector<glm::dvec3> pA(kArcSegs + 1), pB(kArcSegs + 1), nA(kArcSegs + 1);
+                    for (int j = 0; j <= kArcSegs; j++) {
+                        double ang = (M_PI * 0.5) * (double)j / (double)kArcSegs;
+                        glm::dvec3 dir = glm::normalize(std::cos(ang) * e0a + std::sin(ang) * e0b);
+                        pA[(size_t)j] = c0 + R0 * dir;
+                        pB[(size_t)j] = c1 + R1 * dir;
+                        nA[(size_t)j] = dir;
+                    }
+                    for (int j = 0; j < kArcSegs; j++) {
+                        glm::dvec3 a = pA[(size_t)j], b = pA[(size_t)(j + 1)], c = pB[(size_t)(j + 1)], d = pB[(size_t)j];
+                        glm::dvec3 na = nA[(size_t)j], nb = nA[(size_t)(j + 1)];
+                        if (glm::dot(glm::cross(b - a, c - a), na) >= 0.0) {
+                            push_tri(df, a, b, c, na, nb, nb);
+                            push_tri(df, a, c, d, na, nb, na);
+                        } else {
+                            push_tri(df, a, c, b, na, nb, nb);
+                            push_tri(df, a, d, c, na, na, nb);
+                        }
+                    }
+                }
+            }
+        } else if (s.kind == BREP_VKFILLET_SURF_SPHERE) {
+            glm::dvec3 ctr{(double)s.ox * inv, (double)s.oy * inv, (double)s.oz * inv};
+            double R = (double)s.r_maj * inv;
+            uint64_t h0 = f.first_he, h1 = fsh.hes[(size_t)h0].next, h2 = fsh.hes[(size_t)h1].next;
+            glm::dvec3 eA = glm::normalize(vert_pt(fsh.hes[(size_t)h0].v0) - ctr);
+            glm::dvec3 eB = glm::normalize(vert_pt(fsh.hes[(size_t)h1].v0) - ctr);
+            glm::dvec3 eC = glm::normalize(vert_pt(fsh.hes[(size_t)h2].v0) - ctr);
+            auto sp_n = [&](int i, int j) {
+                int k = kSphSegs - i - j;
+                return glm::normalize((double)k * eA + (double)i * eB + (double)j * eC);
+            };
+            auto emit_sp = [&](const glm::dvec3 &na, const glm::dvec3 &nb, const glm::dvec3 &nc) {
+                glm::dvec3 a = ctr + R * na, b = ctr + R * nb, c = ctr + R * nc;
+                if (glm::dot(glm::cross(b - a, c - a), na + nb + nc) < 0.0)
+                    push_tri(df, a, c, b, na, nc, nb);
+                else
+                    push_tri(df, a, b, c, na, nb, nc);
+            };
+            for (int i = 0; i < kSphSegs; i++) {
+                for (int j = 0; j < kSphSegs - i; j++) {
+                    emit_sp(sp_n(i, j), sp_n(i + 1, j), sp_n(i, j + 1));
+                    if (i + j + 2 <= kSphSegs)
+                        emit_sp(sp_n(i + 1, j), sp_n(i + 1, j + 1), sp_n(i, j + 1));
+                }
+            }
+        }
+        m_faces.push_back(std::move(df));
+    }
+
+    std::vector<bool> edge_seen((size_t)fsh.cnt.n_edges, false);
+    for (uint64_t h = 0; h < fsh.cnt.n_hes; h++) {
+        const BrepVkFilletHe &he = fsh.hes[(size_t)h];
+        uint64_t e = he.edge_id;
+        if (e >= fsh.cnt.n_edges || edge_seen[(size_t)e]) continue;
+        edge_seen[(size_t)e] = true;
+        std::vector<glm::dvec3> pts;
+        if (he.flags == BREP_VKFILLET_HE_ARC) {
+            glm::dvec3 ctr, e0, e1; double R = 0.0;
+            if (arc_frame(he, ctr, R, e0, e1)) {
+                for (int j = 0; j <= kArcSegs; j++) {
+                    double ang = (M_PI * 0.5) * (double)j / (double)kArcSegs;
+                    pts.push_back(ctr + R * (std::cos(ang) * e0 + std::sin(ang) * e1));
+                }
+            }
+        }
+        if (pts.size() < 2) pts = {vert_pt(he.v0), vert_pt(he.v1)};
+        m_edges.emplace((unsigned int)e, std::move(pts));
+        m_edge_faces.emplace((unsigned int)e, std::make_pair(he.face, fsh.hes[(size_t)he.twin].face));
+    }
+
+    m_stats.volume = vkstrict::fillet_shell_exact_volume(fsh);
+    m_stats.n_faces = (uint32_t)fsh.cnt.n_faces;
+    m_stats.n_shells = 1u;
+    m_stats.n_tris = total_tris;
+    m_stats.n_edges = (uint32_t)fsh.cnt.n_edges;
+    m_stats.scale_den = fsh.scale_den;
+}
+
 void SolidModelStrictVerified::finish(const Document &doc, const Group &group, uint64_t calls_before) {
     auto body = group.find_body(doc).body;
     m_color = body.m_color ? *body.m_color : Preferences::get().canvas.appearance.get_color(ColorP::SOLID_MODEL);
-    build_display_mesh_and_edges();
+    if (m_has_fillet) build_fillet_display_mesh_and_edges();
+    else build_display_mesh_and_edges();
     m_stats.verified_x64_calls = vkstrict::total_x64_calls() - calls_before;
     std::ostringstream oss; oss.imbue(std::locale::classic());
     oss << "STRICT-VERIFIED-ONLY (0-OCCT · 0-UNVERIFIED-BREP · " << m_stats.verified_x64_calls << " x64)";
@@ -410,13 +634,17 @@ void SolidModelStrictVerified::export_stl(const std::filesystem::path &path) con
 
 void SolidModelStrictVerified::export_step(const std::filesystem::path &path) const {
     std::string err;
-    if (!has_valid_solid() || !vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP214, err))
-        throw std::runtime_error("SolidModelStrictVerified::export_step: " + err);
+    bool ok = has_valid_solid() && (m_has_fillet
+        ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP214, err)
+        : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP214, err));
+    if (!ok) throw std::runtime_error("SolidModelStrictVerified::export_step: " + err);
 }
 void SolidModelStrictVerified::export_step_ap242(const std::filesystem::path &path) const {
     std::string err;
-    if (!has_valid_solid() || !vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP242, err))
-        throw std::runtime_error("SolidModelStrictVerified::export_step_ap242: " + err);
+    bool ok = has_valid_solid() && (m_has_fillet
+        ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP242, err)
+        : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP242, err));
+    if (!ok) throw std::runtime_error("SolidModelStrictVerified::export_step_ap242: " + err);
 }
 void SolidModelStrictVerified::add_to_step_exporter(STEPExporter &exporter, const char *name) const {
     if (has_valid_solid()) exporter.add_model(name, *this, m_color);
@@ -646,8 +874,48 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupP
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
     const glm::dvec3 wn = glm::normalize(wrkpl.get_normal_vector()), ctr = wrkpl.transform(group.m_center);
     std::vector<BrepXformMat3> mats(group.m_count);
-    for (unsigned int k = 0; k < group.m_count; k++)
-        if (!build_polar_rot_mat(wn, ctr, group.get_angle(k), eff_sd, mats[k], err)) return err_msg(group.m_array_messages, err);
+
+    /* Stage V5c: For n-fold cyclotomic symmetry (3 <= n <= 32, e.g. 5-fold pentagon, 6-fold hex,
+     * 7-fold heptagon), compute exact isolating (cos(2pi/n), sin(2pi/n)) brackets via live verified
+     * NativeBRepVKernelAlg (`cyclotomic_cos_minpoly` + `algreal_refine`) instead of std::cos/sin! */
+    bool used_cyclo = false;
+    if (std::isfinite(group.m_delta_angle) && std::abs(group.m_delta_angle) > 1e-9) {
+        double n_real = 360.0 / std::abs(group.m_delta_angle);
+        uint64_t n_cand = (uint64_t)std::llround(n_real);
+        int64_t k_start = 0;
+        bool off_ok = false;
+        if (group.m_offset == GroupArray::Offset::ZERO) { k_start = 0; off_ok = true; }
+        else if (group.m_offset == GroupArray::Offset::ONE) { k_start = 1; off_ok = true; }
+        else if (std::isfinite(group.m_offset_angle)) {
+            double ko = group.m_offset_angle / group.m_delta_angle;
+            if (std::isfinite(ko) && std::abs(ko) < 1e9) {
+                int64_t kor = (int64_t)std::llround(ko);
+                if (std::abs(ko - (double)kor) < 1e-6) { k_start = kor; off_ok = true; }
+            }
+        }
+        if (off_ok && n_cand >= 3ULL && n_cand <= BREP_VKALG_MAX_CYC_N && std::abs(n_real - (double)n_cand) < 1e-5) {
+            vkstrict::CyclotomicTrig ctrig{};
+            if (!vkstrict::compute_cyclotomic_trig(n_cand, ctrig, err)) return err_msg(group.m_array_messages, err);
+            const double c1 = ctrig.cos_val;
+            const double s1 = (group.m_delta_angle >= 0.0) ? ctrig.sin_val : -ctrig.sin_val;
+            for (unsigned int k = 0; k < group.m_count; k++) {
+                int64_t raw_step = k_start + (int64_t)k;
+                int64_t step = ((raw_step % (int64_t)n_cand) + (int64_t)n_cand) % (int64_t)n_cand;
+                double ck = 1.0, sk = 0.0;
+                for (int64_t s_it = 0; s_it < step; s_it++) {
+                    double nc = ck * c1 - sk * s1, ns = sk * c1 + ck * s1;
+                    ck = nc; sk = ns;
+                }
+                if (!build_polar_rot_mat_from_cs(wn, ctr, ck, sk, eff_sd, mats[k], err))
+                    return err_msg(group.m_array_messages, err);
+            }
+            used_cyclo = true;
+        }
+    }
+    if (!used_cyclo) {
+        for (unsigned int k = 0; k < group.m_count; k++)
+            if (!build_polar_rot_mat(wn, ctr, group.get_angle(k), eff_sd, mats[k], err)) return err_msg(group.m_array_messages, err);
+    }
     if (!vkstrict::produce_polar_array(src, mats, feat, err)) return err_msg(group.m_array_messages, err);
     auto mod = finalize_strict_model(doc, group, group.get_operation(), std::move(feat), t0, calls0, err);
     return mod ? mod : err_msg(group.m_array_messages, err);
@@ -688,6 +956,8 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupC
     const double r1_d = group.m_radius, r2_d = group.m_radius2.value_or(r1_d);
     if (group.m_edges.empty() || !std::isfinite(r1_d) || !std::isfinite(r2_d) || r1_d <= 1e-6 || r2_d <= 1e-6 || !last || !last->has_valid_solid())
         return err_msg(group.m_local_operation_messages, "invalid chamfer inputs or missing predecessor");
+    if (last->m_has_fillet || !last->m_has_acc || !last->m_shell_acc.valid())
+        return err_msg(group.m_local_operation_messages, "chamfer on curved filleted solid unsupported in Stage V5c");
     std::string err;
     int64_t r_sd = vkstrict::choose_scale_den({r1_d, r2_d}, err), src_sd = vkstrict::compute_w1_scale_den(last->m_shell_acc);
     uint64_t tsd = (r_sd && src_sd) ? vkstrict::lcm_u64_capped((uint64_t)src_sd, (uint64_t)r_sd, VKPOLY_COORD_BOUND) : 0ULL;
@@ -742,6 +1012,8 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupS
     const auto *tool = gt ? dynamic_cast<const SolidModelStrictVerified *>(gt->get_solid_model()) : nullptr;
     if (!arg || !arg->has_valid_solid() || !tool || !tool->has_valid_solid())
         return err_msg(group.m_solid_model_messages, "argument or tool has no solid");
+    if (arg->m_has_fillet || tool->m_has_fillet || !arg->m_has_acc || !tool->m_has_acc)
+        return err_msg(group.m_solid_model_messages, "Boolean on curved filleted solid unsupported in Stage V5c (planned Stage V3/V4)");
     std::string err; StrictShell res;
     if (!vkstrict::boolean_op(arg->m_shell_acc, tool->m_shell_acc, op_to_bsp3d(group.m_operation), res, err))
         return err_msg(group.m_solid_model_messages, err);
@@ -759,17 +1031,198 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupS
     return nullptr;
 }
 
-std::shared_ptr<const SolidModel> SolidModel::create(const Document &, GroupFillet &g) {
-    g.m_local_operation_messages.clear(); return err_msg(g.m_local_operation_messages, "GroupFillet unsupported in Stage V1b strict verified-only mode (planned Stage V5b)");
+std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupFillet &group) {
+    group.m_local_operation_messages.clear();
+    auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
+    const auto *last = dynamic_cast<const SolidModelStrictVerified *>(SolidModel::get_last_solid_model(doc, group));
+    const double r_d = group.m_radius;
+    if (group.m_edges.empty() || !std::isfinite(r_d) || r_d <= 1e-6 || !last || !last->has_valid_solid())
+        return err_msg(group.m_local_operation_messages, "invalid fillet inputs or missing predecessor");
+    if (last->m_has_fillet || !last->m_has_acc || !last->m_shell_acc.valid())
+        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5c requires an unfilleted single axis-aligned box solid");
+    const StrictShell &raw = last->m_shell_acc;
+    if (raw.hdr.n_shells != 1ULL || raw.hdr.n_faces != 6ULL || raw.hdr.n_verts != 8ULL || raw.hdr.n_hes != 24ULL)
+        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5c covers single axis-aligned box solids only (non-box topology fails closed)");
+
+    std::string err;
+    int64_t r_sd = vkstrict::choose_scale_den({r_d}, err), src_sd = vkstrict::compute_w1_scale_den(raw);
+    uint64_t tsd = (r_sd && src_sd) ? vkstrict::lcm_u64_capped((uint64_t)src_sd, (uint64_t)r_sd, VKPOLY_COORD_BOUND) : 0ULL;
+    if (!tsd) return err_msg(group.m_local_operation_messages, err.empty() ? "fillet grid denominator overflow" : err);
+    StrictShell norm_src;
+    if (!vkstrict::rescale_shell_to_w1(raw, (int64_t)tsd, norm_src, err))
+        return err_msg(group.m_local_operation_messages, err);
+    int64_t r_grid = 0;
+    if (!vkstrict::checked_round_i64(r_d, (int64_t)tsd, BREP_VKFILLET_COORD_BOUND_I, r_grid, err) || r_grid < 1LL)
+        return err_msg(group.m_local_operation_messages, err.empty() ? "fillet radius outside exact integer bound" : err);
+    if (std::abs((double)r_grid / (double)tsd - r_d) > 1e-3)
+        return err_msg(group.m_local_operation_messages, "fractional fillet radius quantization exceeds 1e-3 mm");
+
+    /* Verify exact axis-aligned box normals & 8 corners. */
+    int face_dir[6] = {-1, -1, -1, -1, -1, -1};
+    unsigned int dir_mask = 0u;
+    for (uint64_t f = 0; f < 6ULL; f++) {
+        const VkPolySurf &sf = norm_src.surfs[(size_t)norm_src.faces[(size_t)f].surf_id];
+        if (sf.kind != VKPOLY_SURF_PLANE)
+            return err_msg(group.m_local_operation_messages, "non-planar face unsupported in Stage V5c GroupFillet");
+        int64_t a = sf.p0, b = sf.p1, c = sf.p2, d = sf.p3;
+        if (sf.orient < 0LL) { a = -a; b = -b; c = -c; d = -d; }
+        vkstrict::gcd_reduce4(a, b, c, d);
+        int di = -1;
+        if (a == -1 && b == 0 && c == 0) di = 0;
+        else if (a == 1 && b == 0 && c == 0) di = 1;
+        else if (a == 0 && b == -1 && c == 0) di = 2;
+        else if (a == 0 && b == 1 && c == 0) di = 3;
+        else if (a == 0 && b == 0 && c == -1) di = 4;
+        else if (a == 0 && b == 0 && c == 1) di = 5;
+        if (di < 0 || (dir_mask & (1u << di)))
+            return err_msg(group.m_local_operation_messages, "non-axis-aligned or slanted box unsupported in Stage V5c GroupFillet");
+        dir_mask |= (1u << di);
+        face_dir[f] = di;
+    }
+    if (dir_mask != 0x3Fu)
+        return err_msg(group.m_local_operation_messages, "incomplete axis-aligned box face set");
+
+    int64_t wmin[3] = {norm_src.verts[0].x, norm_src.verts[0].y, norm_src.verts[0].z};
+    int64_t wmax[3] = {wmin[0], wmin[1], wmin[2]};
+    for (uint64_t i = 1; i < 8ULL; i++) {
+        wmin[0] = std::min(wmin[0], norm_src.verts[(size_t)i].x); wmax[0] = std::max(wmax[0], norm_src.verts[(size_t)i].x);
+        wmin[1] = std::min(wmin[1], norm_src.verts[(size_t)i].y); wmax[1] = std::max(wmax[1], norm_src.verts[(size_t)i].y);
+        wmin[2] = std::min(wmin[2], norm_src.verts[(size_t)i].z); wmax[2] = std::max(wmax[2], norm_src.verts[(size_t)i].z);
+    }
+    for (uint64_t i = 0; i < 8ULL; i++) {
+        const VkPolyVert &v = norm_src.verts[(size_t)i];
+        if ((v.x != wmin[0] && v.x != wmax[0]) || (v.y != wmin[1] && v.y != wmax[1]) || (v.z != wmin[2] && v.z != wmax[2]))
+            return err_msg(group.m_local_operation_messages, "non-rectangular box vertices unsupported in Stage V5c GroupFillet");
+    }
+
+    /* Map selected Dune 3D edges -> unordered orthogonal face-direction pairs. */
+    std::vector<std::pair<int, int>> sel_pairs;
+    for (unsigned int eid : group.m_edges) {
+        auto it = last->m_edge_faces.find(eid);
+        if (it == last->m_edge_faces.end() || it->second.first >= 6ULL || it->second.second >= 6ULL)
+            return err_msg(group.m_local_operation_messages, "selected fillet edge not found on box");
+        int d1 = face_dir[it->second.first], d2 = face_dir[it->second.second];
+        if ((d1 / 2) == (d2 / 2))
+            return err_msg(group.m_local_operation_messages, "non-orthogonal fillet edge");
+        if (d1 > d2) std::swap(d1, d2);
+        if (std::find(sel_pairs.begin(), sel_pairs.end(), std::make_pair(d1, d2)) == sel_pairs.end())
+            sel_pairs.emplace_back(d1, d2);
+    }
+
+    static constexpr int kDirVec[6][3] = {{-1,0,0}, {1,0,0}, {0,-1,0}, {0,1,0}, {0,0,-1}, {0,0,1}};
+    int perm_w2c[3][3] = {{1,0,0}, {0,1,0}, {0,0,1}};
+    uint64_t mode = 99ULL;
+
+    if (sel_pairs.size() == 1u) {
+        mode = BREP_VKFILLET_MODE_FILLET1;
+        int d1 = sel_pairs[0].first, d2 = sel_pairs[0].second;
+        /* Canonical mode=1 edge is (+X=1, +Z=5); map d1->+X, d2->+Z with det=+1. */
+        if (d1 == 1 && d2 == 5) {
+            /* already identity */
+        } else {
+            const int *r0 = kDirVec[d1], *r2 = kDirVec[d2];
+            int r1[3] = {r2[1]*r0[2] - r2[2]*r0[1], r2[2]*r0[0] - r2[0]*r0[2], r2[0]*r0[1] - r2[1]*r0[0]};
+            for (int c = 0; c < 3; c++) { perm_w2c[0][c] = r0[c]; perm_w2c[1][c] = r1[c]; perm_w2c[2][c] = r2[c]; }
+        }
+    } else if (sel_pairs.size() == 8u) {
+        /* Exact 8-edge topology: 4 face-ring edges of `d_top` + 4 lateral edges perpendicular to `d_top`
+         * (none incident to opposite face `opp = d_top ^ 1`) -> BREP_VKFILLET_MODE_FILLET4TOP (18F). */
+        int d_top = -1;
+        for (int cand = 0; cand < 6; cand++) {
+            int opp = cand ^ 1;
+            bool ok = true;
+            for (auto [a, b] : sel_pairs) if (a == opp || b == opp) { ok = false; break; }
+            if (ok) { d_top = cand; break; }
+        }
+        if (d_top >= 0) {
+            mode = BREP_VKFILLET_MODE_FILLET4TOP;
+            static constexpr int kTopPerm[6][3][3] = {
+                {{0,0,1}, {0,1,0}, {-1,0,0}},  /* -X -> +Z */
+                {{0,0,-1}, {0,1,0}, {1,0,0}},  /* +X -> +Z */
+                {{1,0,0}, {0,0,1}, {0,-1,0}},  /* -Y -> +Z */
+                {{1,0,0}, {0,0,-1}, {0,1,0}},  /* +Y -> +Z */
+                {{1,0,0}, {0,-1,0}, {0,0,-1}}, /* -Z -> +Z */
+                {{1,0,0}, {0,1,0}, {0,0,1}},   /* +Z -> +Z (identity) */
+            };
+            std::memcpy(perm_w2c, kTopPerm[d_top], sizeof(perm_w2c));
+        }
+    } else if (sel_pairs.size() == 12u) {
+        /* Inward all-12-edge box fillet: require 2*r < min_dim and inset core box by r_grid so
+         * `produce_rounded_box` (core (+) B_r^2) preserves the exact outer box [wmin, wmax]! */
+        for (int k = 0; k < 3; k++) {
+            if (2LL * r_grid >= wmax[k] - wmin[k])
+                return err_msg(group.m_local_operation_messages,
+                               "12-edge GroupFillet requires 2*r < min box dimension");
+        }
+        mode = BREP_VKFILLET_MODE_ROUNDED;
+    }
+
+    if (mode > BREP_VKFILLET_MODE_FILLET4TOP)
+        return err_msg(group.m_local_operation_messages,
+                       "GroupFillet in Stage V5c covers 1-edge, 8-edge (face ring + 4 side edges), and 12-edge (inward all-edge) box topologies; selected "
+                           + std::to_string(sel_pairs.size()) + " edges unsupported");
+
+    int64_t fmin[3] = {wmin[0], wmin[1], wmin[2]};
+    int64_t fmax[3] = {wmax[0], wmax[1], wmax[2]};
+    if (mode == BREP_VKFILLET_MODE_ROUNDED) {
+        for (int k = 0; k < 3; k++) { fmin[k] += r_grid; fmax[k] -= r_grid; }
+    }
+
+    vkstrict::StrictFilletShell fsh;
+    if (!vkstrict::produce_filleted_box_world(fmin, fmax, r_grid, mode, (int64_t)tsd, perm_w2c, fsh, err))
+        return err_msg(group.m_local_operation_messages, err);
+
+    auto mod = std::make_shared<SolidModelStrictVerified>();
+    mod->m_fillet_acc = std::move(fsh);
+    mod->m_has_fillet = mod->m_stats.wf_ok = mod->m_stats.dcel2d_ok = true;
+    mod->m_stats.elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    mod->finish(doc, group, calls0);
+    return mod;
 }
 std::shared_ptr<const SolidModel> SolidModel::create(const Document &, GroupPipe &g) {
-    g.m_sweep_messages.clear(); return err_msg(g.m_sweep_messages, "GroupPipe unsupported in Stage V1b strict verified-only mode (planned Stage V5b)");
+    g.m_sweep_messages.clear(); return err_msg(g.m_sweep_messages, "GroupPipe unsupported in Stage V5c strict verified-only mode (requires optional freeform/sweep kernel)");
 }
 std::shared_ptr<const SolidModel> SolidModel::create(const Document &, GroupLoft &g) {
-    g.m_loft_messages.clear(); return err_msg(g.m_loft_messages, "GroupLoft unsupported in Stage V1b strict verified-only mode (planned Stage V5b)");
+    g.m_loft_messages.clear(); return err_msg(g.m_loft_messages, "GroupLoft unsupported in Stage V5c strict verified-only mode (requires optional freeform/loft kernel)");
 }
-void SolidModel::export_projections(const std::filesystem::path &, std::vector<const SolidModel *>, const glm::dvec3 &, const glm::dquat &) {
-    throw std::runtime_error("SolidModel::export_projections (2D HLR) unsupported in Stage V1b strict verified-only mode");
+
+bool SolidModelStrictVerified::project_models_hlr(std::vector<const SolidModel *> models, const glm::dvec3 &origin,
+                                                  const glm::dquat &normal, vkstrict::HlrResult &out, std::string &err) {
+    if (!finite_v3(origin) || !std::isfinite(normal.w) || !std::isfinite(normal.x)
+        || !std::isfinite(normal.y) || !std::isfinite(normal.z))
+        return vkstrict::fail(err, "non-finite HLR projection origin or camera quaternion");
+    double qlen = glm::length(normal);
+    if (!(qlen > 1e-9)) return vkstrict::fail(err, "zero HLR camera quaternion");
+    glm::dquat q = normal / qlen;
+    glm::dvec3 wu = glm::rotate(q, glm::dvec3(1.0, 0.0, 0.0));
+    glm::dvec3 wv = glm::rotate(q, glm::dvec3(0.0, 1.0, 0.0));
+    glm::dvec3 wd = glm::rotate(q, glm::dvec3(0.0, 0.0, 1.0));
+    std::vector<const StrictShell *> shells;
+    shells.reserve(models.size());
+    for (const SolidModel *m : models) {
+        const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(m);
+        if (!sv || !sv->has_valid_solid()) continue;
+        if (sv->m_has_fillet || !sv->m_has_acc || !sv->m_shell_acc.valid())
+            return vkstrict::fail(err, "HLR projection on curved filleted solid requires Stage V3/V4 curved silhouette integration");
+        shells.push_back(&sv->m_shell_acc);
+    }
+    if (shells.empty()) return vkstrict::fail(err, "no valid strict polyhedral solids to project");
+    const double o_arr[3] = {origin.x, origin.y, origin.z};
+    const double u_arr[3] = {wu.x, wu.y, wu.z};
+    const double v_arr[3] = {wv.x, wv.y, wv.z};
+    const double d_arr[3] = {wd.x, wd.y, wd.z};
+    return vkstrict::run_hlr_shells(shells, o_arr, u_arr, v_arr, d_arr, true, true, out, err);
+}
+
+void SolidModel::export_projections(const std::filesystem::path &path, std::vector<const SolidModel *> models,
+                                    const glm::dvec3 &origin, const glm::dquat &normal) {
+    vkstrict::HlrResult res; std::string err;
+    if (!SolidModelStrictVerified::project_models_hlr(std::move(models), origin, normal, res, err))
+        throw std::runtime_error("SolidModel::export_projections: " + err);
+    std::string ext = path.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    bool ok = (ext == ".dxf") ? vkstrict::export_hlr_dxf(res, path, err) : vkstrict::export_hlr_svg(res, path, err);
+    if (!ok) throw std::runtime_error("SolidModel::export_projections: " + err);
 }
 
 struct STEPExporter::Impl { std::string assy_name; struct Entry { std::string name; const SolidModel *model; Color color; }; std::vector<Entry> entries; };
@@ -784,7 +1237,10 @@ void STEPExporter::write(const std::filesystem::path &path) const {
     for (const auto &ent : m_impl->entries) {
         const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(ent.model);
         std::vector<uint8_t> bytes; std::string err;
-        if (!sv || !vkstrict::export_step_bytes(sv->m_shell_acc, BREP_STEP_FLAG_AP214, bytes, err)) throw std::runtime_error("STEPExporter::write: " + err);
+        bool ok = sv && sv->has_valid_solid() && (sv->m_has_fillet
+            ? vkstrict::export_fillet_step_bytes(sv->m_fillet_acc, BREP_STEP_FLAG_AP214, bytes, err)
+            : vkstrict::export_step_bytes(sv->m_shell_acc, BREP_STEP_FLAG_AP214, bytes, err));
+        if (!ok) throw std::runtime_error("STEPExporter::write: " + err);
         std::istringstream in(std::string(bytes.begin(), bytes.end()));
         uint32_t max_id = 0; bool in_data = false; std::string line;
         while (std::getline(in, line)) {

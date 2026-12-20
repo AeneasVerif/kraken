@@ -2,7 +2,7 @@
 # Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 # Released under Apache-2.0 license as described in the file LICENSE.
 #
-# Automated CI binary enforcement audit for Stage V1b `-DBREP_STRICT_VERIFIED_ONLY`
+# Automated CI binary enforcement audit for Stage V1b/V5c `-DBREP_STRICT_VERIFIED_ONLY`
 # ELF executables and shared objects (Dune 3D GUI, strict `.d3ddoc` E2E test
 # binary, and standalone strict host tests).
 #
@@ -11,18 +11,22 @@
 #      `.o` relocatables, or stripped binaries lacking `.symtab`).
 #   2. ANY OpenCASCADE dynamic library (`libTK*`, `libocct*`) appears in `ldd`
 #      or `readelf -d`.
-#   3. ANY unverified C11 B-Rep symbol (`^brep_` except `^brep_[a-z0-9_]+_img_base$`,
-#      `^c11_`, any substring `SolidModelVerified`, or static OpenCASCADE C++
-#      symbols `TopoDS_*`, `BRepAlgo*`, `BRepPrim*`, `BRepBuilderAPI*`, etc.)
-#      appears anywhere in `.symtab`.
+#   3. ANY unverified C11 B-Rep symbol (`^brep_` except verified strict image
+#      base labels `^brep_[a-z0-9_]+_img_base$` excluding `brep_bezier_cert_img_base`,
+#      `^c11_`, any substring `SolidModelVerified`, `brep_freeform_`, `brep_hlr_`,
+#      `brep_minkowski_`, `brep_exact_core`, `leanqbe_brep_bezier_`, or static
+#      OpenCASCADE C++ symbols `TopoDS_*`, `BRepAlgo*`, `BRepPrim*`,
+#      `BRepBuilderAPI*`, etc.) appears anywhere in `.symtab`.
 #   4. ANY required kernel-verified `leanqbe_brep_*` (or `leanqbe_slvs2_*`) family
-#      is absent from defined text symbols (`T`, `t`, `W`; never weak-undef `w`).
+#      is absent from defined text symbols (`T`, `t`, `W`; never weak-undef `w`),
+#      including Stage V5c families `leanqbe_brep_vkalg_*`, `leanqbe_brep_vkhlr_*`,
+#      and `leanqbe_brep_vkfillet_*` (175 verified symbols with SLVS2, 169 without).
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
 Usage:
-  check_strict_verified_only.sh <binary_path> [--expect-min-verified-syms N] [--allow-no-slvs2]
+  check_strict_verified_only.sh <binary_path> [--expect-v5c|--v1b-only] [--expect-min-verified-syms N] [--allow-no-slvs2]
 EOF
 }
 
@@ -34,12 +38,25 @@ fi
 BIN=""
 MIN_VERIFIED=""
 REQUIRE_SLVS2=1
+REQUIRE_V5C=1
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --expect-v5c)
+      REQUIRE_V5C=1
+      shift
+      ;;
+    --v1b-only)
+      REQUIRE_V5C=0
+      shift
+      ;;
     --expect-min-verified-syms)
       if [ $# -lt 2 ]; then
         echo "Error: --expect-min-verified-syms requires an integer argument" >&2
+        exit 2
+      fi
+      if ! printf '%s' "$2" | grep -Eq '^[0-9]+$'; then
+        echo "Error: --expect-min-verified-syms must be a non-negative integer (got '$2')" >&2
         exit 2
       fi
       MIN_VERIFIED="$2"
@@ -76,10 +93,18 @@ if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
 fi
 
 if [ -z "$MIN_VERIFIED" ]; then
-  if [ "$REQUIRE_SLVS2" -eq 1 ]; then
-    MIN_VERIFIED=50
+  if [ "$REQUIRE_V5C" -eq 1 ]; then
+    if [ "$REQUIRE_SLVS2" -eq 1 ]; then
+      MIN_VERIFIED=175
+    else
+      MIN_VERIFIED=169
+    fi
   else
-    MIN_VERIFIED=40
+    if [ "$REQUIRE_SLVS2" -eq 1 ]; then
+      MIN_VERIFIED=122
+    else
+      MIN_VERIFIED=116
+    fi
   fi
 fi
 
@@ -144,18 +169,20 @@ if [ -z "$SYM_NAMES" ] || [ -z "$DEF_TEXT_SYMS" ]; then
   exit 1
 fi
 
-# 4. Blanket ban on unverified C11 B-Rep symbols, legacy SolidModelVerified, and static OCCT C++ APIs.
-#    Exclude ONLY verified assembly image base labels `^brep_[a-z0-9_]+_img_base$`.
-FORBIDDEN_BREP_REGEX='^(brep_|c11_)|SolidModelVerified'
+# 4. Blanket ban on unverified C11 B-Rep symbols, optional freeform certified plugin
+#    (`libbrep_freeform_certified.a`), legacy SolidModelVerified, and static OCCT C++ APIs.
+#    Exclude ONLY verified strict assembly image base labels `^brep_[a-z0-9_]+_img_base$`
+#    (while still rejecting `brep_bezier_cert_img_base` from `libbrep_freeform_certified.a`).
+FORBIDDEN_BREP_REGEX='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|brep_exact_core|^leanqbe_brep_(bezier|helix|lathe)_|^brep_bezier_cert_img_base$'
 FORBIDDEN_STATIC_OCCT_REGEX='(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|gp_Pnt|gp_Vec|HLRBRep_)'
 
-BAD_BREP="$(printf '%s\n' "$SYM_NAMES" | grep -Ev '^brep_[a-z0-9_]+_img_base$' | grep -E "$FORBIDDEN_BREP_REGEX" || true)"
+BAD_BREP="$(printf '%s\n' "$SYM_NAMES" | grep -Ev '^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|vkernel_poly|vkernel_alg|vkernel_hlr|vkernel_fillet|step_export|step_verify)_img_base$' | grep -E "$FORBIDDEN_BREP_REGEX" || true)"
 BAD_OCCT="$(printf '%s\n' "$SYM_NAMES" | grep -E "$FORBIDDEN_STATIC_OCCT_REGEX" || true)"
 
 UNVERIFIED_COUNT=0
 if [ -n "$BAD_BREP" ]; then
   UNVERIFIED_COUNT=$((UNVERIFIED_COUNT + $(printf '%s\n' "$BAD_BREP" | wc -l)))
-  echo "FAIL: forbidden unverified C11 B-Rep symbol(s) detected in $BIN:" >&2
+  echo "FAIL: forbidden unverified C11 B-Rep or freeform plugin symbol(s) detected in $BIN:" >&2
   printf '%s\n' "$BAD_BREP" | head -n 30 | sed 's/^/  /' >&2
   FAIL=1
 fi
@@ -167,7 +194,7 @@ if [ -n "$BAD_OCCT" ]; then
   FAIL=1
 fi
 
-# 5. Require every Stage V1b verified kernel symbol family in defined text symbols.
+# 5. Require every Stage V1b (+ Stage V5c) verified kernel symbol family in defined text symbols.
 REQUIRED_FAMILIES=(
   "leanqbe_brep_vk_"
   "leanqbe_brep_prof_"
@@ -179,6 +206,13 @@ REQUIRED_FAMILIES=(
   "leanqbe_brep_step_"
   "leanqbe_brep_stepv_"
 )
+if [ "$REQUIRE_V5C" -eq 1 ]; then
+  REQUIRED_FAMILIES+=(
+    "leanqbe_brep_vkalg_"
+    "leanqbe_brep_vkhlr_"
+    "leanqbe_brep_vkfillet_"
+  )
+fi
 if [ "$REQUIRE_SLVS2" -eq 1 ]; then
   REQUIRED_FAMILIES+=("leanqbe_slvs2_")
 fi
@@ -196,7 +230,7 @@ if [ "${#MISSING_FAMILIES[@]}" -gt 0 ]; then
   echo "FAIL: missing required verified symbol family(ies) in $BIN: ${MISSING_FAMILIES[*]}" >&2
 fi
 
-VERIFIED_BREP_SYMS="$(printf '%s\n' "$DEF_TEXT_SYMS" | grep -c '^leanqbe_brep_' || true)"
+VERIFIED_BREP_SYMS="$(printf '%s\n' "$DEF_TEXT_SYMS" | grep -Ev '^leanqbe_brep_(bezier|helix|lathe)_' | grep -c '^leanqbe_brep_' || true)"
 VERIFIED_SLVS2_SYMS="$(printf '%s\n' "$DEF_TEXT_SYMS" | grep -c '^leanqbe_slvs2_' || true)"
 VERIFIED_TOTAL=$((VERIFIED_BREP_SYMS + VERIFIED_SLVS2_SYMS))
 

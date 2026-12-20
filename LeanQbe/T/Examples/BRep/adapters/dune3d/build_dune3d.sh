@@ -121,6 +121,9 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
     verified_brep_poly_bool_total_x64.o
     verified_brep_dcel2d_x64.o
     verified_brep_vkernel_poly_x64.o
+    verified_brep_vkernel_alg_x64.o
+    verified_brep_vkernel_hlr_x64.o
+    verified_brep_vkernel_fillet_x64.o
     verified_brep_step_export_x64.o
     verified_brep_step_verify_x64.o
     verified_slvs2_krawczyk_x64.o
@@ -133,7 +136,7 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
         exit 1
       fi
     done
-    echo "=== Using all 10 pre-emitted Stage V1b strict verified x86-64 objects from $OBJ_SRC ==="
+    echo "=== Using all 13 pre-emitted Stage V5c strict verified x86-64 objects from $OBJ_SRC ==="
   else
     OBJ_SRC="$BUILD_DIR/verified_x64_obj_strict"
     mkdir -p "$OBJ_SRC"
@@ -145,7 +148,7 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
         gcc -c "$OBJ_SRC/${base}.S" -o "$OBJ_SRC/${base}.o"
       fi
     }
-    echo "=== Emitting all 10 Stage V1b strict verified SysV x86-64 objects ==="
+    echo "=== Emitting all 13 Stage V5c strict verified SysV x86-64 objects ==="
     emit_if_missing verified_brep_profile_prod_x64 scripts/EmitProfileProdAsm.lean
     emit_if_missing verified_brep_xform_prod_x64 scripts/EmitXformProdAsm.lean
     emit_if_missing verified_brep_minkowski_prod_x64 scripts/EmitMinkowskiProdAsm.lean
@@ -153,10 +156,13 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
     emit_if_missing verified_brep_poly_bool_total_x64 scripts/EmitPolyBoolTotalAsm.lean
     emit_if_missing verified_brep_dcel2d_x64 scripts/EmitBRepCertsAsm.lean --target dcel2d_cert
     emit_if_missing verified_brep_vkernel_poly_x64 scripts/EmitVKernelPolyAsm.lean
+    emit_if_missing verified_brep_vkernel_alg_x64 scripts/EmitVKernelAlgAsm.lean
+    emit_if_missing verified_brep_vkernel_hlr_x64 scripts/EmitVKernelHlrAsm.lean
+    emit_if_missing verified_brep_vkernel_fillet_x64 scripts/EmitVKernelFilletAsm.lean
     emit_if_missing verified_brep_step_export_x64 scripts/EmitStepVerifyAsm.lean --target step_export
     emit_if_missing verified_brep_step_verify_x64 scripts/EmitStepVerifyAsm.lean --target step_verify
     emit_if_missing verified_slvs2_krawczyk_x64 scripts/EmitSlvs2Asm.lean
-    echo "=== All 10 strict verified x86-64 objects ready in $OBJ_SRC ==="
+    echo "=== All 13 strict verified x86-64 objects ready in $OBJ_SRC ==="
   fi
 else
   if [ -n "${X64_OBJ_DIR:-}" ]; then
@@ -258,10 +264,13 @@ fi
 # --- 5. Stage verified_brep bridge and verified x86-64 objects ---
 DEST_VB="$STAGE_DIR/src/document/solid_model/verified_brep"
 if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
-  echo "=== Staging Stage V1b STRICT-VERIFIED-ONLY headers + adapter + 10 verified x86-64 objects (0 unverified C11 files!) ==="
+  echo "=== Staging Stage V5c STRICT-VERIFIED-ONLY headers + adapter + 13 verified x86-64 objects (0 unverified C11 files!) ==="
   rm -rf "$DEST_VB"
   mkdir -p "$DEST_VB"
   cp "$BREP_ROOT/runtime/brep_vkernel_poly_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_alg_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_hlr_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_fillet_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_profile_prod_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_xform_prod_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_minkowski_prod_proto.h" "$DEST_VB/"
@@ -269,6 +278,7 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$BREP_ROOT/runtime/brep_poly_bool_total_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_step_v2_proto.h" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5c_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.cpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/dune3d_strict_verified_doc_test.cpp" "$DEST_VB/"
@@ -376,12 +386,12 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   echo "=== Building strict verified-only dune3d and dune3d_strict_verified_doc_test (-j $JOBS) ==="
   ninja -C "$MESON_BUILD" -j "$JOBS" dune3d dune3d_strict_verified_doc_test
 
-  echo "=== Auditing strict binaries via scripts/check_strict_verified_only.sh ==="
-  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" "$MESON_BUILD/dune3d"
-  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" "$MESON_BUILD/dune3d_strict_verified_doc_test"
+  echo "=== Auditing strict binaries via scripts/check_strict_verified_only.sh --expect-v5c ==="
+  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5c "$MESON_BUILD/dune3d"
+  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5c "$MESON_BUILD/dune3d_strict_verified_doc_test"
 
   echo ""
-  echo "=== STAGE V1b STRICT VERIFIED-ONLY BUILD & AUDIT COMPLETE ==="
+  echo "=== STAGE V5c STRICT VERIFIED-ONLY BUILD & AUDIT COMPLETE ==="
   echo "  Interactive GUI:         $MESON_BUILD/dune3d"
   echo "  Strict .d3ddoc E2E test: $MESON_BUILD/dune3d_strict_verified_doc_test"
 else

@@ -3,10 +3,11 @@
  * Released under Apache-2.0 license as described in the file LICENSE
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
- * Standalone Stage V1b Strict Verified-Only Host Test Suite (`make strict_test`):
- * Tests `vkernel_strict_host.hpp` directly under `-Wall -Wextra -Werror` and
- * ASan+UBSan+LSan linked EXCLUSIVELY against the 9 verified B-Rep SysV x86-64
- * `.o` images (ZERO OpenCASCADE, ZERO `brep_exact_core.c`, ZERO GTK4/Dune 3D!).
+ * Standalone Stage V1b/V5c Strict Verified-Only Host Test Suite (`make strict_test`):
+ * Tests `vkernel_strict_host.hpp` + `vkernel_strict_v5c_host.hpp` directly under
+ * `-Wall -Wextra -Werror` and ASan+UBSan+LSan linked EXCLUSIVELY against the 12
+ * verified B-Rep SysV x86-64 `.o` images (ZERO OpenCASCADE, ZERO `brep_exact_core.c`,
+ * ZERO `brep_hlr.c`, ZERO `brep_minkowski.c`, ZERO `brep_freeform.c`, ZERO GTK4/Dune 3D!).
  */
 #include "verified_brep/vkernel_strict_host.hpp"
 
@@ -27,7 +28,7 @@ using namespace dune3d::vkstrict;
 namespace {
 int g_pass = 0, g_fail = 0;
 
-struct StepCase { std::string name, file; double vol; int solids; };
+struct StepCase { std::string name, file; double vol; int solids; double max_geom_tol = 1e-7; };
 std::vector<StepCase> g_step_cases;
 
 void check(bool cond, const std::string &msg) {
@@ -47,12 +48,13 @@ bool make_box(int64_t x0, int64_t y0, int64_t z0, int64_t x1, int64_t y1, int64_
     return produce_extrude(lps, segs, z0, z1, sd, 10ULL, 11ULL, out, err);
 }
 
-void maybe_export(const fs::path &step_dir, const StrictShell &sh, const std::string &name, double vol, int solids = 1) {
+void maybe_export(const fs::path &step_dir, const StrictShell &sh, const std::string &name,
+                  double vol, int solids = 1, double max_geom_tol = 1e-7) {
     if (step_dir.empty()) return;
     std::string err;
     fs::path p = step_dir / (name + ".step");
     check(export_step_file(sh, p, BREP_STEP_FLAG_AP214, err), "STEP export " + name);
-    g_step_cases.push_back({name, p.filename().string(), vol, solids});
+    g_step_cases.push_back({name, p.filename().string(), vol, solids, max_geom_tol});
 }
 } // namespace
 
@@ -286,6 +288,149 @@ int main(int argc, char **argv)
               "7c. [P1-2] checked_round_i64 rejects out-of-range double");
     }
 
+    /* 8. Stage V5c: NativeBRepVKernelAlg Cyclotomic Q(cos 2pi/n) Polar Arrays (n=5, 6, 7) */
+    {
+        CyclotomicTrig t5{}, t6{}, t7{}, tbad{};
+        check(compute_cyclotomic_trig(5ULL, t5, err) && t5.minpoly_deg == 2ULL
+                  && std::abs(t5.cos_val - (std::sqrt(5.0) - 1.0) * 0.25) < 1e-8
+                  && (t5.cos_hi - t5.cos_lo) <= 1e-8 && t5.sin_val > 0.95,
+              "8a. [V5c] VKernelAlg n=5 cyclotomic_cos_minpoly + algreal_refine exact");
+        check(compute_cyclotomic_trig(6ULL, t6, err) && t6.minpoly_deg == 1ULL
+                  && std::abs(t6.cos_val - 0.5) < 1e-9,
+              "8b. [V5c] VKernelAlg n=6 cyclotomic exact cos=1/2");
+        check(compute_cyclotomic_trig(7ULL, t7, err) && t7.minpoly_deg == 3ULL
+                  && (t7.cos_hi - t7.cos_lo) <= 1e-8,
+              "8c. [V5c] VKernelAlg n=7 cyclotomic degree-3 refined bracket");
+        check(!compute_cyclotomic_trig(2ULL, tbad, err) && !compute_cyclotomic_trig(33ULL, tbad, err),
+              "8d. [V5c] VKernelAlg rejects out-of-range n=2 and n=33 fail-closed");
+
+        /* Build regular 5-fold pentagon polar array via VKernelAlg + XformProd (ZERO std::cos/sin!) */
+        StrictShell peg, pent;
+        check(make_box(10, -2, 0, 14, 2, 5, 1, peg, err), "8e. [V5c] Prepared polar peg 4x4x5 (vol=80)");
+        std::vector<BrepXformMat3> mats5(5);
+        double ck = 1.0, sk = 0.0;
+        bool m5_ok = true;
+        for (int k = 0; k < 5; k++) {
+            m5_ok = m5_ok && build_cayley_rot_z_from_cs(ck, sk, 0, 0, 0, mats5[(size_t)k], err);
+            double nc = ck * t5.cos_val - sk * t5.sin_val, ns = sk * t5.cos_val + ck * t5.sin_val;
+            ck = nc; sk = ns;
+        }
+        check(m5_ok && produce_polar_array(peg, mats5, pent, err) && pent.hdr.n_shells == 5ULL
+                  && std::abs(shell_signed_volume(pent) - 400.0) < 1e-5,
+              "8f. [V5c] 5-fold cyclotomic pentagon polar array exact 5 shells vol=400");
+        maybe_export(step_dir, pent, "st_v5c_polar5_pentagon", 400.0, 5, 2e-6);
+
+        /* 7-fold heptagon polar array */
+        StrictShell peg7, hept;
+        check(make_box(12, -1, 0, 15, 1, 4, 1, peg7, err), "8g. [V5c] Prepared 7-fold peg (vol=24)");
+        std::vector<BrepXformMat3> mats7(7);
+        ck = 1.0; sk = 0.0;
+        bool m7_ok = true;
+        for (int k = 0; k < 7; k++) {
+            m7_ok = m7_ok && build_cayley_rot_z_from_cs(ck, sk, 0, 0, 0, mats7[(size_t)k], err);
+            double nc = ck * t7.cos_val - sk * t7.sin_val, ns = sk * t7.cos_val + ck * t7.sin_val;
+            ck = nc; sk = ns;
+        }
+        check(m7_ok && produce_polar_array(peg7, mats7, hept, err) && hept.hdr.n_shells == 7ULL
+                  && std::abs(shell_signed_volume(hept) - 168.0) < 1e-4,
+              "8h. [V5c] 7-fold cyclotomic heptagon polar array exact 7 shells vol=168");
+    }
+
+    /* 9. Stage V5c: NativeBRepVKernelFillet Analytic Box Fillets & Rounding + AP214/AP242 STEP */
+    {
+        const int64_t bmin[3] = {0, 0, 0}, bmax[3] = {10, 12, 14};
+        const int id_p[3][3] = {{1,0,0},{0,1,0},{0,0,1}};
+        const int rot_p[3][3] = {{-1,0,0},{0,-1,0},{0,0,1}}; /* -X/+Z -> +X/+Z, det=+1 */
+        const int bad_p[3][3] = {{-1,0,0},{0,1,0},{0,0,1}};  /* det=-1 fail closed */
+
+        StrictFilletShell f1, f1_rot, f4, fr, fbad;
+        std::vector<uint8_t> b214, b242;
+        check(produce_filleted_box_world(bmin, bmax, 2, BREP_VKFILLET_MODE_FILLET1, 1, id_p, f1, err)
+                  && f1.cnt.n_faces == 7ULL && std::abs(fillet_shell_exact_volume(f1) - 1669.699111843) < 1e-5
+                  && export_fillet_step_bytes(f1, BREP_STEP_FLAG_AP214, b214, err)
+                  && export_fillet_step_bytes(f1, BREP_STEP_FLAG_AP242, b242, err),
+              "9a. [V5c] VKernelFillet mode=1 1-edge box fillet (7F, vol=1669.70) + AP214/AP242 StepVerify");
+        check(produce_filleted_box_world(bmin, bmax, 2, BREP_VKFILLET_MODE_FILLET1, 1, rot_p, f1_rot, err)
+                  && f1_rot.cnt.n_faces == 7ULL && export_fillet_step_bytes(f1_rot, BREP_STEP_FLAG_AP214, b214, err),
+              "9b. [V5c] VKernelFillet mode=1 rotated -X/+Z edge (det=+1 perm) watertight + StepVerify");
+        check(produce_filleted_box_world(bmin, bmax, 2, BREP_VKFILLET_MODE_FILLET4TOP, 1, id_p, f4, err)
+                  && f4.cnt.n_faces == 18ULL && std::abs(fillet_shell_exact_volume(f4) - 1599.516202011) < 1e-5
+                  && export_fillet_step_bytes(f4, BREP_STEP_FLAG_AP214, b214, err)
+                  && export_fillet_step_bytes(f4, BREP_STEP_FLAG_AP242, b242, err),
+              "9c. [V5c] VKernelFillet mode=2 8-edge (top ring + 4 sides) fillet (18F, vol=1599.52) + AP214/AP242 StepVerify");
+        /* Inward 12-edge all-edge fillet on [0,10]x[0,12]x[0,14], r=2 -> core [2,8]x[2,10]x[2,12], vol=1567.103216 */
+        const int64_t cmin[3] = {2, 2, 2}, cmax[3] = {8, 10, 12};
+        check(produce_filleted_box_world(cmin, cmax, 2, BREP_VKFILLET_MODE_ROUNDED, 1, id_p, fr, err)
+                  && fr.cnt.n_faces == 26ULL && std::abs(fillet_shell_exact_volume(fr) - 1567.103216383) < 1e-5
+                  && export_fillet_step_bytes(fr, BREP_STEP_FLAG_AP214, b214, err)
+                  && export_fillet_step_bytes(fr, BREP_STEP_FLAG_AP242, b242, err),
+              "9d. [V5c] VKernelFillet mode=0 inward 12-edge fillet (26F, vol=1567.10) + AP214/AP242 StepVerify");
+        check(!produce_filleted_box_world(bmin, bmax, 5, BREP_VKFILLET_MODE_FILLET1, 1, id_p, fbad, err)
+                  && !produce_filleted_box_world(bmin, bmax, 2, BREP_VKFILLET_MODE_FILLET1, 1, bad_p, fbad, err)
+                  && !produce_filleted_box_world(bmin, bmax, 2, 3ULL, 1, id_p, fbad, err),
+              "9e. [V5c] VKernelFillet rejects 2r>=min_dim, det=-1 perm, & invalid mode fail-closed");
+        if (!step_dir.empty()) {
+            fs::path pf1 = step_dir / "st_v5c_fillet1.step";
+            fs::path pf4 = step_dir / "st_v5c_fillet8edge.step";
+            fs::path pfr = step_dir / "st_v5c_fillet12_inward.step";
+            check(export_fillet_step_file(f1, pf1, BREP_STEP_FLAG_AP214, err)
+                      && export_fillet_step_file(f4, pf4, BREP_STEP_FLAG_AP214, err)
+                      && export_fillet_step_file(fr, pfr, BREP_STEP_FLAG_AP214, err),
+                  "9f. [V5c] Exported all 3 filleted STEP files to --step-dir");
+            g_step_cases.push_back({"st_v5c_fillet1", pf1.filename().string(), 1669.699111843, 1, 1e-7});
+            g_step_cases.push_back({"st_v5c_fillet8edge", pf4.filename().string(), 1599.516202011, 1, 1e-7});
+            g_step_cases.push_back({"st_v5c_fillet12_inward", pfr.filename().string(), 1567.103216383, 1, 1e-7});
+        }
+    }
+
+    /* 10. Stage V5c: NativeBRepVKernelHlr 2D Analytical HLR & SVG/DXF Export */
+    {
+        StrictShell cube100, front_b, back_b;
+        check(make_box(0, 0, 0, 100, 100, 100, 1, cube100, err)
+                  && make_box(50, -20, 10, 150, 20, 20, 1, front_b, err)
+                  && make_box(0, -10, 0, 100, 10, 5, 1, back_b, err),
+              "10a. [V5c] Prepared HLR cube & stacked occluder boxes");
+        const double orig0[3] = {0.0, 0.0, 0.0};
+        const double u7[3] = {6.0/7.0, -3.0/7.0, -2.0/7.0};
+        const double v7[3] = {2.0/7.0,  6.0/7.0, -3.0/7.0};
+        const double d7[3] = {3.0/7.0,  2.0/7.0,  6.0/7.0};
+        HlrResult hr_iso{}, hr_stk{};
+        check(run_hlr_shells({&cube100}, orig0, u7, v7, d7, true, true, hr_iso, err)
+                  && hr_iso.cam.s == 7LL && hr_iso.n_front_tris == 6ULL && hr_iso.n_proj_edges == 12ULL
+                  && hr_iso.n_visible == 9ULL && hr_iso.n_hidden >= 3ULL,
+              "10b. [V5c] VKernelHlr isometric s=7 cube: 6 front tris, 12 edges, 9 vis + >=3 hidden");
+
+        const double ux[3] = {1.0, 0.0, 0.0}, vy[3] = {0.0, 1.0, 0.0}, dz[3] = {0.0, 0.0, 1.0};
+        check(run_hlr_shells({&front_b, &back_b}, orig0, ux, vy, dz, true, true, hr_stk, err)
+                  && hr_stk.n_visible > 0ULL && hr_stk.n_hidden > 0ULL,
+              "10c. [V5c] VKernelHlr stacked boxes partial occlusion splits (vis>0, hid>0)");
+
+        /* [P1-1] True CAD isometric u=(-1,1,0)/sqrt2, v=(-1,-1,2)/sqrt6, d=(1,1,1)/sqrt3 */
+        const double inv2 = 1.0 / std::sqrt(2.0), inv6 = 1.0 / std::sqrt(6.0), inv3 = 1.0 / std::sqrt(3.0);
+        const double u_cad[3] = {-inv2, inv2, 0.0};
+        const double v_cad[3] = {-inv6, -inv6, 2.0 * inv6};
+        const double d_cad[3] = {inv3, inv3, inv3};
+        HlrResult hr_cad{};
+        check(run_hlr_shells({&cube100}, orig0, u_cad, v_cad, d_cad, true, true, hr_cad, err)
+                  && hr_cad.coord_scale >= 1.0 && hr_cad.n_front_tris == 6ULL && hr_cad.n_proj_edges == 12ULL
+                  && hr_cad.n_visible == 9ULL && hr_cad.n_hidden >= 3ULL,
+              "10c2. [P1-1] VKernelHlr true CAD isometric d=(1,1,1)/sqrt3: coord_scale>=1, 9 vis + >=3 hid");
+
+        /* Fail-closed camera rejection: non-orthogonal & left-handed */
+        const double u_bad[3] = {1.0, 1.0, 0.0}, d_lh[3] = {0.0, 0.0, -1.0};
+        BrepVkHlrCamera bad_cam{};
+        check(!snap_hlr_camera(u_bad, vy, dz, bad_cam, err) && !snap_hlr_camera(ux, vy, d_lh, bad_cam, err),
+              "10d. [V5c] VKernelHlr rejects non-orthogonal & left-handed camera frames fail-closed");
+
+        if (!step_dir.empty()) {
+            fs::path svg_p = step_dir / "st_v5c_iso_cube.svg";
+            fs::path dxf_p = step_dir / "st_v5c_iso_cube.dxf";
+            check(export_hlr_svg(hr_iso, svg_p, err) && export_hlr_dxf(hr_iso, dxf_p, err)
+                      && fs::file_size(svg_p) > 200 && fs::file_size(dxf_p) > 200,
+                  "10e. [V5c] VKernelHlr SVG + DXF export valid");
+        }
+    }
+
     if (!step_dir.empty()) {
         fs::path mp = step_dir / "manifest.json";
         std::ofstream mf(mp, std::ios::trunc);
@@ -294,7 +439,7 @@ int main(int argc, char **argv)
             const auto &c = g_step_cases[i];
             mf << "    {\"name\": \"" << c.name << "\", \"path\": \"" << c.file
                << "\", \"expected_volume\": " << c.vol << ", \"rel_tol\": 1e-5, \"expected_solids\": "
-               << c.solids << ", \"max_tol\": 1e-7}" << ((i + 1 < g_step_cases.size()) ? "," : "") << "\n";
+               << c.solids << ", \"max_geom_tol\": " << c.max_geom_tol << "}" << ((i + 1 < g_step_cases.size()) ? "," : "") << "\n";
         }
         mf << "  ]\n}\n";
     }

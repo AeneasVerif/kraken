@@ -3,10 +3,12 @@
  * Released under Apache-2.0 license as described in the file LICENSE
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
- * Stage V1b Thin Strict Verified-Only Host Adapter (`vkernel_strict_host.hpp`):
+ * Stage V1b/V5c Thin Strict Verified-Only Host Adapter (`vkernel_strict_host.hpp`):
  * Drives ONLY kernel-verified SysV x86-64 machine-code objects (ZERO OCCT,
  * ZERO unverified C11 B-Rep producer code): arena growth on BREP_ERR_CAPACITY,
- * exact ABI descriptor packing, UI-only earclip marshaling, & atomic STEP I/O.
+ * exact ABI descriptor packing, UI-only earclip marshaling, verified 2D HLR,
+ * verified analytic box fillets/rounding, verified cyclotomic Q(cos 2pi/n)
+ * polar frames, & atomic STEP/SVG/DXF I/O.
  */
 #pragma once
 
@@ -16,17 +18,27 @@
 #define BREP_LINK_VERIFIED_X64_BSP3D           1
 #define BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL 1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_POLY    1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_ALG     1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_HLR     1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET  1
 #define BREP_LINK_VERIFIED_X64_STEP_V2         1
 
 #include "brep_vkernel_poly_proto.h"
+#include "brep_vkernel_alg_proto.h"
+#include "brep_vkernel_hlr_proto.h"
+#include "brep_vkernel_fillet_proto.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <vector>
 #if !defined(_WIN32)
@@ -873,3 +885,5 @@ inline bool export_step_file(const StrictShell &sh, const std::filesystem::path 
     return export_step_bytes(sh, step_flags, bytes, err) && write_bytes_atomic(path, bytes.data(), bytes.size(), err);
 }
 } // namespace dune3d::vkstrict
+
+#include "vkernel_strict_v5c_host.hpp"
