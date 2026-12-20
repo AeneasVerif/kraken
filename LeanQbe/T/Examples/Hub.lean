@@ -1768,6 +1768,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpH
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpInst
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcEnvBridgeBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcEnvBridgeKissatPol
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcEnvBridgeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcEnvBridgeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpCic
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDeep
