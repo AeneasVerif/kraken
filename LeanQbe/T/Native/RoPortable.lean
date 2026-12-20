@@ -381,7 +381,7 @@ private theorem rodataMem_of_checkRoDefsInImg (img : RoCodeImage) (baseAddr : In
   | [], cursor, _, _ =>
     ⟨Eq ((img.rodataList.drop cursor).At
       (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))), by
-      simp [rodataMem, emp_sep]⟩
+      rw [show rodataMem (img.roStateAt baseAddr).addr [] = emp from rfl, emp_sep]⟩
   | d :: ds, cursor, hcurLe, hchk => by
     unfold checkRoDefsInImg at hchk
     cases hoff : img.roEntry? d.name with
@@ -804,7 +804,8 @@ private theorem rodataMemAt_of_checkRoDefsInImgAt (img : RoCodeImage) (baseAddr 
   | [], cursor, _, _ =>
     ⟨Eq (((img.roListAtWith baseAddr (fun _ => none)).drop cursor).At
       (baseAddr.toBitVec + BitVec.ofNat 64 (img.rodataOff + cursor))), by
-      simp [rodataMemAt, emp_sep]⟩
+      let ro := img.roStateAtWith baseAddr (fun _ => none)
+      rw [show rodataMemAt ro.addr ro.codeAddr [] = emp from rfl, emp_sep]⟩
   | d :: ds, cursor, hcurLe, hchk => by
     unfold checkRoDefsInImgAt at hchk
     cases hoff : img.roEntry? d.name with
