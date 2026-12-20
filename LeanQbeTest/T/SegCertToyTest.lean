@@ -112,7 +112,7 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
     rintro ⟨x, y, ⟨⟩⟩ m Q X h
     dsimp only [Func.wp, Src2.fnToyAddInc, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
       Arg.val, vals, toyEnv, toySpec, toyAddIncVal, i64] at h ⊢
-    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    simp only at h ⊢
     exact ⟨fun (t, _) m₁ => t = toyIncVal x ∧ m₁ = m, X, ⟨rfl, rfl⟩,
       by rintro ⟨_, ⟨⟩⟩ _ ⟨rfl, rfl⟩; exact h, fun _ _ _ _ hx => hx⟩
   · rcases hsplit with ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -122,7 +122,7 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
     rintro ⟨x, y, ⟨⟩⟩ m Q X h
     dsimp only [Func.wp, Src2.fnToyMix2, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
       Arg.val, vals, toyEnv, toySpec, toyMix2Val, i64] at h ⊢
-    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    simp only at h ⊢
     refine ⟨fun (a, _) m₁ => a = toyHelper1Val x ∧ m₁ = m, X, ⟨rfl, rfl⟩, ?_,
       fun _ _ _ _ hx => hx⟩
     rintro ⟨a, ⟨⟩⟩ m₁ ⟨rfl, rfl⟩
@@ -135,7 +135,7 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
     rintro ⟨x, ⟨⟩⟩ m Q X h
     dsimp only [Func.wp, Src3.fnToyStep3, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
       Arg.val, vals, toyEnv, toySpec, toyStep3Val, i64] at h ⊢
-    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    simp only at h ⊢
     refine ⟨fun (a, _) m₁ => a = toyAddIncVal x 10#64 ∧ m₁ = m, X, ⟨rfl, rfl⟩, ?_,
       fun _ _ _ _ hx => hx⟩
     rintro ⟨a, ⟨⟩⟩ m₁ ⟨rfl, rfl⟩
@@ -148,7 +148,7 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
     rintro ⟨x, y, ⟨⟩⟩ m Q X h
     dsimp only [Func.wp, Src3.fnToyMain, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
       Arg.val, vals, toyEnv, toySpec, toyMainVal, i64] at h ⊢
-    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    simp only at h ⊢
     refine ⟨fun (a, _) m₁ => a = toyMix2Val x y ∧ m₁ = m, X, ⟨rfl, rfl⟩, ?_,
       fun _ _ _ _ hx => hx⟩
     rintro ⟨a, ⟨⟩⟩ m₁ ⟨rfl, rfl⟩
