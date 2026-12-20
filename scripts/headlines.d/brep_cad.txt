@@ -572,7 +572,7 @@ LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.b
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd.brepQuadricCsgProdImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd.brepQuadricCsgProdImg_ok
 # Stage V2: Unified Arena-Backed Verified Exact Algebraic Number & Polynomial Runtime Engine
-# (NativeBRepVKernelAlg, 51 pure-GPR fns / 24 exports, Amd64 33,796 B + Arm64 26,532 B,
+# (NativeBRepVKernelAlg, 51 pure-GPR fns / 24 exports, Amd64 34,985 B + Arm64 27,400 B,
 # 0 relocations, 0 malloc, 0 floats). All 65 headlines below (10 Math + all 51 WP +
 # SegCert/Mod_ok/Unit + Amd64.brepVKernelAlgImg_ok) are verified audit_axioms --strict-std3
 # bad=0 (0 unsafe, <= std3). Note: vkAlg_squarefree_same_roots, vkAlg_sturm_sign_variation_sound,
@@ -635,7 +635,7 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfWp LeanQbe.T.Examples.BRep.Proofs
 LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_check_fiber_side_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_cert_curve_fibers_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_cert_curve_in_halfspace_wp
-LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_check_alg_curves_disjoint_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertDisjWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_check_alg_curves_disjoint_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_build_cyclo_raw_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bisect_sqrt_bound_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloTopWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_cyclo_bracket_frame_wp

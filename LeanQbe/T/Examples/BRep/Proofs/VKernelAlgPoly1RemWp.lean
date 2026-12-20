@@ -751,6 +751,122 @@ private theorem vk_pr_j_true_prep {bPtr : BitVec 64} {st stO stJ st1 : VkAlgAren
     (vkAlgNumInArena_extends hWfO hWf1 (vkAlgArenaExtends_trans hExtJ hExt1) hT5In).1,
     (vkAlgNumInArena_extends hWf hWf1 hExt01 (hPbIn _ (List.getElem_mem hBIdx))).1⟩
 
+private theorem vk_pr_copy_out_tail_wp {Γ : Env}
+    (hCopy : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
+    {arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr oldOutLen outPad rlen : BitVec 64}
+    {outCap aLen bLen : Nat} {st stO : VkAlgArenaState} {lcB : VkAlgNumModel}
+    {remO : List VkAlgNumModel} {R : Mem 64 → Prop} {mR mlO : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hRm : R mR) (hOutCapLe : outCap ≤ vkAlgMaxPoly1Len)
+    (hALenLe : aLen ≤ vkAlgMaxPoly1Len) (hBLeA : bLen ≤ aLen)
+    (hRLe : rlen.toNat ≤ aLen) (hRLtB : rlen.toNat < bLen)
+    (hWfO : stO.Wf) (hExtO : st.Extends stO) (hRemOLen : remO.length = aLen)
+    (hRemOIn : ∀ n ∈ remO, VkAlgNumInArena stO n)
+    (hRemONorm : rlen.toNat < aLen → 0 < rlen.toNat →
+      ∀ hlt : rlen.toNat - 1 < remO.length, 0 < (remO[rlen.toNat - 1]'hlt).len)
+    (hmO : VkPrOuterHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr outCap oldOutLen outPad
+      stO lcB remO mR mlO)
+    (hQ : ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
+      vkAlgStatusOk rc → st'.Wf → st.Extends st' →
+      (rc = 1#64 → ∃ outCs, outCs.length < bLen ∧
+        (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
+         VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
+         VkAlgWordSlots numsPtr (4 * 33) ⋆ R) m') →
+      (rc ≠ 1#64 →
+        (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
+         VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆
+         VkAlgWordSlots numsPtr (4 * 33) ⋆ R) m') → Q (rc, ()) m') :
+    wp Γ Q X
+      (Expr.load i64 (Arg.var (outPtr + 16#64)) fun ld =>
+       Expr.let_ (op2 (OpCode.cmp .ugt i64 .bool rfl) (Arg.var rlen) (Arg.var ld)) fun p =>
+       Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 5, ()))
+         (Expr.group (sig := [[i64]])
+           (fun Js =>
+             Blocks.cons
+               (fun (p : Tup Val [i64]) =>
+                 Expr.let_ (op2 (OpCode.cmp .ult i64 .bool rfl) (Arg.var p.fst) (Arg.var rlen))
+                   fun p_1 =>
+                 Expr.jnz (Arg.var p_1.fst)
+                   (Expr.load i64 (Arg.var outPtr) fun ld =>
+                     Expr.let_ (op2 (OpCode.mul i64) (Arg.var p.fst) (Arg.imm 32)) fun p_2 =>
+                     Expr.let_ (op2 (OpCode.add i64) (Arg.var ld) (Arg.var p_2.fst)) fun p_3 =>
+                     Expr.let_ (op2 (OpCode.mul i64) (Arg.var p.fst) (Arg.imm 32)) fun p_4 =>
+                     Expr.let_ (op2 (OpCode.add i64) (Arg.var numsPtr) (Arg.var p_4.fst)) fun p_5 =>
+                     Expr.call (as := [i64, i64]) (bs := [i64]) "brep_vkalg_copy_num"
+                       (Arg.var p_3.fst, Arg.var p_5.fst, ()) fun _ =>
+                     Expr.let_ (op2 (OpCode.add i64) (Arg.var p.fst) (Arg.imm 1)) fun p =>
+                     Expr.jump Js.fst (Arg.var p.fst, ()))
+                   (Expr.let_ (op2 (OpCode.add i64) (Arg.var outPtr) (Arg.imm 8)) fun p =>
+                    Expr.store (t := i64) (Arg.var rlen) (Arg.var p.fst)
+                      (Expr.ret (Arg.imm 1, ()))))
+               Blocks.nil)
+           fun Js => Expr.jump Js.fst (Arg.imm 0, ()))) mlO := by
+  have hMaxP : vkAlgMaxPoly1Len = 33 := rfl
+  obtain ⟨hLdOCapO, h12⟩ := vk_pr_outer_to_close12 hmO
+  have h12Hide : VkAlgHide _ := ⟨h12⟩; clear h12; apply vkAlg_wp_load64 hLdOCapO
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+    exact hQ 5#64 stO mlO vkAlg_statusOk_5 hWfO hExtO (fun h => absurd h (by decide))
+      (fun _ => vk_pr_outer_err hRm hOutCapLe (by omega) hmO)
+  ftactic =>
+    have hRLeOut : rlen.toNat ≤ outCap := by
+      have hM := Nat.mod_eq_of_lt (a := outCap) (b := 2 ^ 64) (by omega); omega
+    floop_inv
+      (inv := fun (i, ()) mlC => i.toNat ≤ rlen.toNat ∧
+        ∃ done : List VkAlgNumModel, done.length = i.toNat ∧
+          (∀ j (hj : j < done.length) (hjr : j < remO.length),
+            (done[j]'hj).len = (remO[j]'hjr).len) ∧
+          (∀ n ∈ done, VkAlgNumInArena stO n) ∧
+          (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr stO 12 ⋆
+           array64 outPtr [outCPtr, oldOutLen, BitVec.ofNat 64 outCap, outPad] ⋆
+           VkAlgNumArrayAt outCPtr done ⋆
+           VkAlgWordSlots (outCPtr + BitVec.ofNat 64 (32 * done.length))
+             (4 * (outCap - done.length)) ⋆ VkAlgNumArrayAt numsPtr remO ⋆
+           VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * remO.length))
+             (4 * (33 - remO.length)) ⋆ Eq mR) mlC)
+      (μ := fun (i, ()) => rlen.toNat - i.toNat)
+    · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, fun _ h => by simp at h,
+        fperm% (vk_pr_nil_buf outCPtr outCap (fperm% h12Hide.val))⟩
+    rename_i mlC ihC2 hILe2 done hDoneLen hDoneLens hDoneIn hmC
+    have hmCHide : VkAlgHide _ := ⟨hmC⟩; clear hmC
+  fsteps_nogrp
+  · ftactic =>
+      have hILt : i.toNat < rlen.toNat := by omega
+      have hI1 := vk_pr_add1 (x := i) (by omega)
+      have hLdOC : loadVal mlC i64 outPtr = some outCPtr := by
+        simpa using loadVal_array64 (i := 0) (by simp)
+          (fperm% hmCHide.val : (array64 outPtr _ ⋆ _) mlC)
+      let ri := remO[i.toNat]'(by omega); apply vkAlg_wp_load64 hLdOC
+    fsteps_nogrp; ftactic =>
+      have hSp := vkAlg_p1rem_split_slot (by omega)
+        (fperm% hmCHide.val : (VkAlgWordSlots _ (4 * (outCap - done.length)) ⋆ _) mlC)
+      rw [vkAlg_bv64_mul32, ← hDoneLen]
+      apply wp_call_of_spec; apply hCopy; dsimp only [vals, Arg.val, brepVkAlgCopyNumSpec]
+      refine ⟨ri, _, fperm% hSp, fun mF hmF => by
+        rw [vkAlg_bv64_mul32]
+        exact (vkAlgNumArrayAt_to_ro (by omega) (fperm% hmF :
+          (VkAlgNumArrayAt numsPtr remO ⋆ _) mF)).2 i.toNat (by omega), ?_⟩
+      intro m2 hm2
+    fsteps_nogrp
+    · ftactic => rw [hI1]; omega
+    · ftactic =>
+      obtain ⟨hL', hIn', hArr'⟩ := vk_pr_copy_snoc hDoneLen hI1 hDoneIn
+        (hRemOIn ri (List.getElem_mem (by omega))) (fperm% hm2)
+      exact ⟨by rw [hI1]; omega, done ++ [{ ri with pad := 0 }], hL',
+        vk_pr_done_lens_snoc hDoneLen (by omega) hDoneLens, hIn',
+        by rw [List.length_append, List.length_singleton]; exact fperm% hArr'⟩
+  ftactic =>
+    obtain ⟨okLen, hmFin⟩ := vk_pr_trim_finish (al2 := rlen) hRm hOutCapLe (by omega) (by omega)
+      hDoneIn (fun hp => by
+        rw [hDoneLens (rlen.toNat - 1) (by omega) (by omega)]
+        exact hRemONorm (by omega) (by omega) (by omega))
+      (fperm% (vkAlg_p1rem_to_words (by omega) (fperm% hmCHide.val)))
+    apply vkAlg_wp_store64 okLen
+    exact hQ 1#64 stO _ vkAlg_statusOk_1 hWfO hExtO
+      (fun _ => ⟨done.take rlen.toNat, by simp [List.length_take]; omega, fperm% hmFin⟩)
+      (fun h => absurd rfl h)
+
 /-! ## 2. Function 11: `brep_vkalg_poly1_pseudo_rem_wp` -/
 
 public theorem brep_vkalg_poly1_pseudo_rem_wp (Γ : Env)
@@ -1138,70 +1254,8 @@ public theorem brep_vkalg_poly1_pseudo_rem_wp (Γ : Env)
   ftactic =>
     have hRLtB : rlen.toNat < pb.coeffs.length := by
       have hM := Nat.mod_eq_of_lt (a := pb.coeffs.length) (b := 2 ^ 64) (by omega); omega
-    obtain ⟨hLdOCapO, h12⟩ := vk_pr_outer_to_close12 hmOHide.val
-    have h12Hide : VkAlgHide _ := ⟨h12⟩; clear h12; apply vkAlg_wp_load64 hLdOCapO
-  fsteps_nogrp
-  · ftactic =>
-    exact hQ 5#64 stO mlO vkAlg_statusOk_5 hWfO hExtO (fun h => absurd h (by decide))
-      (fun _ => vk_pr_outer_err hRm hOutCapLe (by omega) hmOHide.val)
-  ftactic =>
-    have hRLeOut : rlen.toNat ≤ outCap := by
-      have hM := Nat.mod_eq_of_lt (a := outCap) (b := 2 ^ 64) (by omega); omega
-    clear hmOHide
-    floop_inv
-      (inv := fun (i, ()) mlC => i.toNat ≤ rlen.toNat ∧
-        ∃ done : List VkAlgNumModel, done.length = i.toNat ∧
-          (∀ j (hj : j < done.length) (hjr : j < remO.length),
-            (done[j]'hj).len = (remO[j]'hjr).len) ∧
-          (∀ n ∈ done, VkAlgNumInArena stO n) ∧
-          (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr stO 12 ⋆
-           array64 outPtr [outCPtr, oldOutLen, BitVec.ofNat 64 outCap, outPad] ⋆
-           VkAlgNumArrayAt outCPtr done ⋆
-           VkAlgWordSlots (outCPtr + BitVec.ofNat 64 (32 * done.length))
-             (4 * (outCap - done.length)) ⋆ VkAlgNumArrayAt numsPtr remO ⋆
-           VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * remO.length))
-             (4 * (33 - remO.length)) ⋆ Eq mR) mlC)
-      (μ := fun (i, ()) => rlen.toNat - i.toNat)
-    · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, fun _ h => by simp at h,
-        fperm% (vk_pr_nil_buf outCPtr outCap (fperm% h12Hide.val))⟩
-    rename_i mlC ihC2 hILe2 done hDoneLen hDoneLens hDoneIn hmC
-    have hmCHide : VkAlgHide _ := ⟨hmC⟩; clear hmC
-  fsteps_nogrp
-  · ftactic =>
-      have hILt : i.toNat < rlen.toNat := by omega
-      have hI1 := vk_pr_add1 (x := i) (by omega)
-      have hLdOC : loadVal mlC i64 outPtr = some outCPtr := by
-        simpa using loadVal_array64 (i := 0) (by simp)
-          (fperm% hmCHide.val : (array64 outPtr _ ⋆ _) mlC)
-      let ri := remO[i.toNat]'(by omega); apply vkAlg_wp_load64 hLdOC
-    fsteps_nogrp; ftactic =>
-      have hSp := vkAlg_p1rem_split_slot (by omega)
-        (fperm% hmCHide.val : (VkAlgWordSlots _ (4 * (outCap - done.length)) ⋆ _) mlC)
-      rw [vkAlg_bv64_mul32, ← hDoneLen]
-      apply wp_call_of_spec; apply hCopy; dsimp only [vals, Arg.val, brepVkAlgCopyNumSpec]
-      refine ⟨ri, _, fperm% hSp, fun mF hmF => by
-        rw [vkAlg_bv64_mul32]
-        exact (vkAlgNumArrayAt_to_ro (by omega) (fperm% hmF :
-          (VkAlgNumArrayAt numsPtr remO ⋆ _) mF)).2 i.toNat (by omega), ?_⟩
-      intro m2 hm2
-    fsteps_nogrp
-    · ftactic => rw [hI1]; omega
-    · ftactic =>
-      obtain ⟨hL', hIn', hArr'⟩ := vk_pr_copy_snoc hDoneLen hI1 hDoneIn
-        (hRemOIn ri (List.getElem_mem (by omega))) (fperm% hm2)
-      exact ⟨by rw [hI1]; omega, done ++ [{ ri with pad := 0 }], hL',
-        vk_pr_done_lens_snoc hDoneLen (by omega) hDoneLens, hIn',
-        by rw [List.length_append, List.length_singleton]; exact fperm% hArr'⟩
-  ftactic =>
-    obtain ⟨okLen, hmFin⟩ := vk_pr_trim_finish (al2 := rlen) hRm hOutCapLe (by omega) (by omega)
-      hDoneIn (fun hp => by
-        rw [hDoneLens (rlen.toNat - 1) (by omega) (by omega)]
-        exact hRemONorm (by omega) (by omega) (by omega))
-      (fperm% (vkAlg_p1rem_to_words (by omega) (fperm% hmCHide.val)))
-    apply vkAlg_wp_store64 okLen
-    exact hQ 1#64 stO _ vkAlg_statusOk_1 hWfO hExtO
-      (fun _ => ⟨done.take rlen.toNat, by simp [List.length_take]; omega, fperm% hmFin⟩)
-      (fun h => absurd rfl h)
+    exact vk_pr_copy_out_tail_wp hCopy hRm hOutCapLe (by omega) hBLeA hRLe hRLtB hWfO hExtO
+      hRemOLen hRemOIn hRemONorm hmOHide.val hQ
 
 #assert_std3 vkAlg_p1rem_split_slot
 #assert_std3 vkAlg_p1rem_join_slot

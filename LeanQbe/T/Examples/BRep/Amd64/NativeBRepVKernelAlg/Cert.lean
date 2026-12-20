@@ -30,28 +30,28 @@ open LeanQbe.T.Examples.BRep.Src.VKernelAlg
 open LeanQbe.T.Examples.BRep.Build.VKernelAlg
 
 @[expose] public noncomputable def g0 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert00, cert01, cert02]
+  [cert00, cert01, cert02, cert03]
 
 @[expose] public noncomputable def g1 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert03, cert04, cert05, cert06]
+  [cert04, cert05, cert06, cert07]
 
 @[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert07, cert08, cert09, cert10]
+  [cert08, cert09, cert10, cert11]
 
 @[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert11, cert12, cert13, cert14]
+  [cert12, cert13, cert14, cert15, cert16]
 
 @[expose] public noncomputable def g4 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert15, cert16, cert17, cert18]
+  [cert17, cert18, cert19, cert20]
 
 @[expose] public noncomputable def g5 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert19, cert20, cert21, cert22, cert23]
+  [cert21, cert22, cert23, cert24, cert25]
 
 @[expose] public noncomputable def g6 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert24, cert25, cert26, cert27]
+  [cert26, cert27, cert28]
 
 @[expose] public noncomputable def g7 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert28, cert29, cert30, cert31]
+  [cert29, cert30, cert31]
 
 @[expose] public noncomputable def brepVKernelAlgX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=

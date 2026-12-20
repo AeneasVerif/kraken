@@ -13,20 +13,44 @@ public import LeanQbe.T.Examples.BRep.Ref.VKernelAlg
 # Arch-Free `Spec.XFree` Separation-Logic Contracts for Stage V2 `NativeBRepVKernelAlg`
   (`BRep/Spec/VKernelAlg.lean`)
 
-Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `47` (`24` exported + `23`
+Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `51` (`24` exported + `27`
 internal) pure-GPR dual-arch (`Amd64` + `Arm64`) functions in `BRep/Src/VKernelAlg.lean`:
-- Layer 1 (`VkBigInt` & `VkDyadicBall`): exact value contracts for `copy_num`, `copy_rat`,
-  `bi_cmp_mag`, `bi_cmp`, `mag_add`, `mag_sub`, `bi_add_sub`, `bi_mul`, `bi_gcd_u64`,
-  `bi_divrem_mag`, `bi_div_exact`, `bi_gcd`, and certified dyadic-ball filter `ball_eval_poly1`.
-- Layer 2 (`VkPoly1`, Sturm, & `VkAlgReal`): `rat_cmp`, `poly1_eval_rat_sgn`, `poly1_deriv`,
-  `poly1_prim_part`, `poly1_pseudo_rem`, `poly1_div_exact`, `poly1_gcd_prs`, `poly1_squarefree`,
-  `poly1_sturm_count`, `bisect_rat_step`, `algreal_refine`, `algreal_cmp`.
-- Layer 3 (`VkPoly2`, Bareiss Sylvester Resultant, & Curve Certification): `poly2_lc_v`,
-  `poly2_deriv_uv`, `poly2_eval_u_rat`, `mat_det_bareiss`, `newton_interp`, `poly2_resultant_v`,
-  `poly2_v_squarefree`, `poly2_disc_v`, `check_fiber_side`, `cert_curve_in_halfspace`,
-  `check_alg_curves_disjoint`.
-- Layer 4 (Exact Cyclotomic `Q(cos 2pi/n)`): `build_cyclo_raw`, `bisect_sqrt_bound`,
-  `cyclotomic_cos_minpoly`.
+- Layer 1 (`VkBigInt` & `VkDyadicBall`, `19` fns: `8` exported + `11` internal): `copy_num`,
+  `copy_rat`, `bi_cmp_mag`, `bi_cmp`, `mag_add`, `mag_sub`, `bi_add_sub`, `bi_mul`, `bi_gcd_u64`,
+  `divrem_shl1`, `divrem_sub_trim`, `divrem_core_loop`, `bi_divrem_mag`, `bi_div_exact`, `bi_gcd`,
+  `ball_norm_k`, `ball_add_m`, `ball_add_r`, `ball_add_e`, `ball_eval_poly1`.
+- Layer 2 (`VkPoly1`, Sturm, & `VkAlgReal`, `12` fns: `8` exported + `4` internal): `rat_cmp`,
+  `poly1_eval_rat_sgn`, `poly1_deriv`, `poly1_prim_part`, `poly1_pseudo_rem`, `poly1_div_exact`,
+  `poly1_gcd_prs`, `poly1_squarefree`, `poly1_sturm_count`, `bisect_rat_step`, `algreal_refine`,
+  `algreal_cmp`.
+- Layer 3 (`VkPoly2`, Bareiss Sylvester Resultant, & Curve Certification, `15` fns: `7` exported +
+  `8` internal): `poly2_lc_v`, `poly2_deriv_uv`, `poly2_eval_u_rat`, `mat_det_bareiss`,
+  `newton_interp`, `poly2_resultant_v`, `poly2_vsf_sample`, `poly2_vsf_interp`,
+  `poly2_vsf_ucontent`, `poly2_v_squarefree`, `poly2_disc_v`, `check_fiber_side`,
+  `cert_curve_fibers`, `cert_curve_in_halfspace`, `check_alg_curves_disjoint`.
+- Layer 4 (Exact Cyclotomic `Q(cos 2pi/n)`, `4` fns: `1` exported + `3` internal):
+  `build_cyclo_raw`, `bisect_sqrt_bound`, `cyclo_bracket_frame`, `cyclotomic_cos_minpoly`.
+
+## Two-Tier Verification Architecture (Trust Boundary)
+1. **End-to-End `byteSem` Functional & Mathematical Value Contracts (`10` exported + `13` internal
+   = `23` fns)**: Layer 1 (`copy_num`, `copy_rat`, `bi_cmp_mag`, `bi_cmp`, `mag_add`, `mag_sub`,
+   `bi_add_sub`, `bi_mul`, `bi_gcd_u64`, `divrem_shl1`, `divrem_sub_trim`, `divrem_core_loop`,
+   `bi_divrem_mag`, `bi_div_exact`, `bi_gcd`, `ball_norm_k`, `ball_add_m`, `ball_add_r`,
+   `ball_add_e`, `ball_eval_poly1`) plus Layer 2 `rat_cmp`, `poly1_eval_rat_sgn`, and `poly1_deriv`
+   carry full machine-checked input/output mathematical value equalities (and `CReal` ball sign
+   soundness) directly through `ModuleOk` -> `Realization byteSem`. Note: Layer 1 `bi_*` pointer
+   arguments require non-NULL caller pointers (validated by separation-logic ownership).
+2. **`byteSem` Memory-Safety, Normalization, Arena-Extension, & Bounds Contracts Paired with Pure
+   `Ref`-Level `CReal` Theorems (`14` exported + `14` internal = `28` fns)**: higher-level PRS /
+   Sturm / `VkAlgReal` / `VkPoly2` / Bareiss resultant / curve certification / cyclotomic
+   entrypoints (`poly1_prim_part`, `poly1_pseudo_rem`, `poly1_div_exact`, `poly1_gcd_prs`,
+   `poly1_squarefree`, `poly1_sturm_count`, `bisect_rat_step`, `algreal_refine`, `algreal_cmp`,
+   `poly2_*`, `mat_det_bareiss`, `newton_interp`, `check_fiber_side`, `cert_curve_fibers`,
+   `cert_curve_in_halfspace`, `check_alg_curves_disjoint`, `build_cyclo_raw`,
+   `bisect_sqrt_bound`, `cyclo_bracket_frame`, `cyclotomic_cos_minpoly`) prove crash-free
+   fail-closed `byteSem` execution, normalized output structure, monotonic arena extension, and
+   capacity/NULL/degree guards in `VKernelAlg*Wp.lean`, paired with pure mathematical soundness
+   theorems over `CReal` in `Proofs/VKernelAlgMath{Base,}.lean`.
 
 Strictly `[P-Spec]`-clean (`0` proofs/theorems, `0` `Proof.*` imports, `0` cross-subsystem
 `Spec` imports, `0` blanket `public section`, `100%` explicit `@[expose] public def`).
@@ -1466,7 +1490,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
             VkAlgScratchAt scrPtr ⋆ R) m') →
          Q (rc, ()) m')
 
-/-! ## 6. Complete `SpecTable` & Canonical `Env` for `brepVKernelAlgMod` (`47` Functions) -/
+/-! ## 6. Complete `SpecTable` & Canonical `Env` for `brepVKernelAlgMod` (`51` Functions) -/
 
 @[expose] public def brepVKernelAlgSpecs : List SpecEntry :=
   [ ⟨"brep_vkalg_copy_num", [i64, i64], [i64], brepVkAlgCopyNumSpec, false⟩

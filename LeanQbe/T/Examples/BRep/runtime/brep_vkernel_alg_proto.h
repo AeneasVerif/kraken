@@ -30,6 +30,16 @@
  *  22. leanqbe_brep_vkalg_cert_curve_in_halfspace
  *  23. leanqbe_brep_vkalg_check_alg_curves_disjoint
  *  24. leanqbe_brep_vkalg_cyclotomic_cos_minpoly
+ *
+ * Caller Preconditions:
+ * - Layer 1 `bi_*` entrypoints (`bi_cmp_mag`, `bi_cmp`, `bi_add_sub`, `bi_mul`, `bi_div_exact`,
+ *   `bi_gcd`) require valid non-NULL pointers (validated by separation-logic ownership in
+ *   `BRep/Spec/VKernelAlg.lean`; they do not perform runtime NULL checks). All higher-layer
+ *   entrypoints (`ball_eval_poly1`, `poly1_*`, `algreal_*`, `poly2_*`, `cert_curve_in_halfspace`,
+ *   `check_alg_curves_disjoint`, `cyclotomic_cos_minpoly`) check NULL pointers fail-closed and
+ *   return `BREP_ERR_DEGENERATE = 3`.
+ * - Output buffers must not alias input buffers; arena/scratch capacities must meet the
+ *   `BREP_VKALG_SCR_*_MIN` minimums below.
  */
 #ifndef LEANQBE_BREP_VKERNEL_ALG_PROTO_H
 #define LEANQBE_BREP_VKERNEL_ALG_PROTO_H

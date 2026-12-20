@@ -287,6 +287,21 @@ static void test_poly1_sturm_and_algreal(TestEnv *e) {
     CHECK(cmp == -1LL);
     CHECK(leanqbe_brep_vkalg_algreal_cmp(&e->arena, &a_s3, &a_s2, &cmp, &e->scr) == BREP_OK);
     CHECK(cmp == 1LL);
+    /* Reducible equal VkAlgReal: sqrt(2) from (x^2-2)(x^2-3) = x^4 - 5x^2 + 6 on [1, 3/2]
+     * vs sqrt(2) from x^2 - 2 on [7/5, 3/2], and vs sqrt(3) on [3/2, 2]! */
+    BrepVkAlgNum b5[33];
+    int64_t red_cs[5] = { 6LL, 0LL, -5LL, 0LL, 1LL };
+    BrepVkAlgReal a_red_s2 = { make_poly1(&e->arena, b5, 33, red_cs, 5),
+                               push_rat(&e->arena, 1LL, 1LL), push_rat(&e->arena, 3LL, 2LL) };
+    BrepVkAlgReal a_red_s3 = { a_red_s2.poly,
+                               push_rat(&e->arena, 3LL, 2LL), push_rat(&e->arena, 2LL, 1LL) };
+    CHECK(leanqbe_brep_vkalg_algreal_cmp(&e->arena, &a_red_s2, &a_s2b, &cmp, &e->scr) == BREP_OK);
+    CHECK(cmp == 0LL);
+    CHECK(leanqbe_brep_vkalg_algreal_cmp(&e->arena, &a_red_s2, &a_red_s3, &cmp, &e->scr)
+          == BREP_OK);
+    CHECK(cmp == -1LL);
+    CHECK(leanqbe_brep_vkalg_algreal_cmp(&e->arena, &a_red_s3, &a_s3, &cmp, &e->scr) == BREP_OK);
+    CHECK(cmp == 0LL);
     /* Refine sqrt(2) by 32 steps and check tight precision < 10^-9 */
     CHECK(leanqbe_brep_vkalg_algreal_refine(&e->arena, &a_s2, 32ULL, &e->scr) == BREP_OK);
     double lo_d = rat_to_double(&e->arena, &a_s2.lo);
@@ -453,6 +468,111 @@ static void test_bivariate_and_exploits(TestEnv *e) {
     CHECK(leanqbe_brep_vkalg_check_alg_curves_disjoint(&e->arena, &Fsteep, &Gflat, &rng_st,
                                                        &disj, &e->scr) == BREP_OK);
     CHECK(disj == 0ULL); /* CAUGHT exact irrational tangency at u = sqrt(2)/2! */
+
+    /* P0-1 REGRESSIONS: Vertical-line u-content stripping exploits!
+     *   (2u - 1)(v - 1)^2 = (-1 + 2u) + (2 - 4u)v + (-1 + 2u)v^2
+     *   (2u - 1)(v - 2)^2 = (-4 + 8u) + (4 - 8u)v + (-1 + 2u)v^2
+     *   v - 2 = -2 + v */
+    env_reset(e);
+    int64_t vert_sq1[6] = { -1, 2,   2, -4,   -1, 2 };
+    int64_t vert_sq2[6] = { -4, 8,   4, -8,   -1, 2 };
+    int64_t line_v2[2]  = { -2,  1 };
+    BrepVkAlgPoly2 Fvs1 = make_poly2(&e->arena, fbuf, 2, 3, vert_sq1);
+    BrepVkAlgPoly2 Gvs2 = make_poly2(&e->arena, gbuf, 2, 3, vert_sq2);
+    BrepVkAlgPoly2 Gv2  = make_poly2(&e->arena, gfar_buf, 1, 2, line_v2);
+    BrepVkAlgRatRange rng_u01 = { push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 1LL, 1LL) };
+    CHECK(leanqbe_brep_vkalg_check_alg_curves_disjoint(&e->arena, &Fvs1, &Gv2, &rng_u01,
+                                                       &disj, &e->scr) == BREP_OK);
+    CHECK(disj == 0ULL); /* (2u-1)(v-1)^2 vs v-2 share (1/2, 2)! */
+    CHECK(leanqbe_brep_vkalg_check_alg_curves_disjoint(&e->arena, &Gv2, &Fvs1, &rng_u01,
+                                                       &disj, &e->scr) == BREP_OK);
+    CHECK(disj == 0ULL); /* Symmetric order! */
+    CHECK(leanqbe_brep_vkalg_check_alg_curves_disjoint(&e->arena, &Fvs1, &Gvs2, &rng_u01,
+                                                       &disj, &e->scr) == BREP_OK);
+    CHECK(disj == 0ULL); /* (2u-1)(v-1)^2 vs (2u-1)(v-2)^2 share vertical line u = 1/2! */
+    BrepVkAlgCurveSeg seg_vs1 = {
+        Fvs1, push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 1LL, 1LL)
+    };
+    BrepVkAlgLinHalf lin_vge0 = { push_i64(&e->arena, 0), push_i64(&e->arena, 1),
+                                  push_i64(&e->arena, 0) };
+    CHECK(leanqbe_brep_vkalg_cert_curve_in_halfspace(&e->arena, &seg_vs1, &lin_vge0, &cert,
+                                                     &e->scr) == BREP_OK);
+    CHECK(cert == 0ULL); /* Vertical line u = 1/2 violates v >= 0! */
+
+    /* Shared curve Res_v == 0 must return disj == 0! */
+    env_reset(e);
+    int64_t circ_s[9] = { -1, 0, 1,   0, 0, 0,   1, 0, 0 };
+    BrepVkAlgPoly2 Fsh = make_poly2(&e->arena, fbuf, 3, 3, circ_s);
+    BrepVkAlgPoly2 Gsh = make_poly2(&e->arena, gbuf, 3, 3, circ_s);
+    BrepVkAlgRatRange rng_sh = { push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 1LL, 1LL) };
+    CHECK(leanqbe_brep_vkalg_check_alg_curves_disjoint(&e->arena, &Fsh, &Gsh, &rng_sh,
+                                                       &disj, &e->scr) == BREP_OK);
+    CHECK(disj == 0ULL);
+
+    /* Endpoint poles 10*u*v - 1 = 0 & 10*(u-1)*v - 1 = 0 on [0, 1] vs v >= 0 -> REJECTED! */
+    env_reset(e);
+    int64_t ep_lo[4] = { -1, 0,    0, 10 };
+    int64_t ep_hi[4] = { -1, 0,  -10, 10 };
+    BrepVkAlgLinHalf lin_ep = { push_i64(&e->arena, 0), push_i64(&e->arena, 1),
+                                push_i64(&e->arena, 0) };
+    BrepVkAlgCurveSeg seg_ep0 = {
+        make_poly2(&e->arena, fbuf, 2, 2, ep_lo),
+        push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 1LL, 1LL)
+    };
+    BrepVkAlgCurveSeg seg_ep1 = {
+        make_poly2(&e->arena, gbuf, 2, 2, ep_hi),
+        push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 1LL, 1LL)
+    };
+    CHECK(leanqbe_brep_vkalg_cert_curve_in_halfspace(&e->arena, &seg_ep0, &lin_ep, &cert,
+                                                     &e->scr) == BREP_OK);
+    CHECK(cert == 0ULL);
+    CHECK(leanqbe_brep_vkalg_cert_curve_in_halfspace(&e->arena, &seg_ep1, &lin_ep, &cert,
+                                                     &e->scr) == BREP_OK);
+    CHECK(cert == 0ULL);
+
+    /* Interior tangency 4v - (2u - 1)^2 = (-1 + 4u - 4u^2) + 4v = 0 on [0, 1] vs v >= 0 -> 0! */
+    int64_t tang_g[6] = { -1, 4, -4,   4, 0, 0 };
+    BrepVkAlgCurveSeg seg_tang = {
+        make_poly2(&e->arena, fbuf, 3, 2, tang_g),
+        push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 1LL, 1LL)
+    };
+    CHECK(leanqbe_brep_vkalg_cert_curve_in_halfspace(&e->arena, &seg_tang, &lin_ep, &cert,
+                                                     &e->scr) == BREP_OK);
+    CHECK(cert == 0ULL);
+
+    /* P0-2 REGRESSIONS: Hidden forbidden ovals, folds, & spanning+oval products inside (u0, u1)! */
+    /* (a) Forbidden oval 4(u-3)^2 + 4(v+5)^2 - 1 = (135 - 24u + 4u^2) + 40v + 4v^2 on [0, 4] */
+    env_reset(e);
+    int64_t oval_g[9] = { 135, -24, 4,   40, 0, 0,   4, 0, 0 };
+    BrepVkAlgLinHalf lin_ov = { push_i64(&e->arena, 0), push_i64(&e->arena, 1),
+                                push_i64(&e->arena, 0) };
+    BrepVkAlgCurveSeg seg_oval = {
+        make_poly2(&e->arena, fbuf, 3, 3, oval_g),
+        push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 4LL, 1LL)
+    };
+    CHECK(leanqbe_brep_vkalg_cert_curve_in_halfspace(&e->arena, &seg_oval, &lin_ov, &cert,
+                                                     &e->scr) == BREP_OK);
+    CHECK(cert == 0ULL); /* CAUGHT by Disc_v(fsf) Sturm check on (0, 4)! */
+
+    /* (b) Forbidden cubic fold v^3 - 3v - 4(u-3)^2 - 1 = 0 on [0, 4] vs v >= 0 */
+    int64_t fold_g[12] = { -37, 24, -4,   -3, 0, 0,   0, 0, 0,   1, 0, 0 };
+    BrepVkAlgCurveSeg seg_fold = {
+        make_poly2(&e->arena, fbuf, 3, 4, fold_g),
+        push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 4LL, 1LL)
+    };
+    CHECK(leanqbe_brep_vkalg_cert_curve_in_halfspace(&e->arena, &seg_fold, &lin_ov, &cert,
+                                                     &e->scr) == BREP_OK);
+    CHECK(cert == 0ULL); /* CAUGHT by Disc_v(fsf) Sturm check on (0, 4)! */
+
+    /* (c) Spanning + oval product (v - 1)*(4(u-3)^2 + 4(v+5)^2 - 1) = 0 on [0, 4] vs v >= 0 */
+    int64_t spov_g[12] = { -135, 24, -4,   95, -24, 4,   36, 0, 0,   4, 0, 0 };
+    BrepVkAlgCurveSeg seg_spov = {
+        make_poly2(&e->arena, fbuf, 3, 4, spov_g),
+        push_rat(&e->arena, 0LL, 1LL), push_rat(&e->arena, 4LL, 1LL)
+    };
+    CHECK(leanqbe_brep_vkalg_cert_curve_in_halfspace(&e->arena, &seg_spov, &lin_ov, &cert,
+                                                     &e->scr) == BREP_OK);
+    CHECK(cert == 0ULL); /* CAUGHT by Disc_v(fsf) Sturm check on (0, 4)! */
 }
 
 /* ============================================================================
@@ -493,6 +613,28 @@ static void test_cyclotomic_polar(TestEnv *e) {
         double shi = rat_to_double(&e->arena, &fr.sin_hi);
         CHECK(clo <= c_ref + 1e-12 && c_ref <= chi + 1e-12 && (chi - clo) <= 1e-4);
         CHECK(slo <= s_ref + 1e-12 && s_ref <= shi + 1e-12 && (shi - slo) <= 1e-3);
+        /* Conjugate-exclusion check: exact unique root in [2*cos_lo, 2*cos_hi] & all other
+         * primitive conjugates cos(2pi*k/n) (2 <= k <= n/2, gcd(k, n) == 1) strictly < cos_lo! */
+        BrepVkAlgRat two_lo, two_hi;
+        CHECK(leanqbe_brep_vkalg_bi_add_sub(&e->arena, &fr.cos_lo.num, &fr.cos_lo.num, 0ULL,
+                                            &two_lo.num) == BREP_OK);
+        two_lo.den = fr.cos_lo.den;
+        CHECK(leanqbe_brep_vkalg_bi_add_sub(&e->arena, &fr.cos_hi.num, &fr.cos_hi.num, 0ULL,
+                                            &two_hi.num) == BREP_OK);
+        two_hi.den = fr.cos_hi.den;
+        int64_t s_lo = 99LL;
+        uint64_t rcnt = 99ULL;
+        CHECK(leanqbe_brep_vkalg_poly1_eval_rat_sgn(&e->arena, &fr.psi_2cos, &two_lo, &s_lo)
+              == BREP_OK);
+        CHECK(leanqbe_brep_vkalg_poly1_sturm_count(&e->arena, &fr.psi_2cos, &two_lo, &two_hi,
+                                                   &rcnt, &e->scr) == BREP_OK);
+        CHECK((s_lo == 0LL ? rcnt + 1ULL : rcnt) == 1ULL);
+        for (uint64_t k = 2ULL; k * 2ULL <= n; k++) {
+            if (leanqbe_brep_vkalg_bi_gcd_u64(k, n) == 1ULL) {
+                double conj = cos(2.0 * 3.14159265358979323846 * (double)k / (double)n);
+                CHECK(conj < clo - 1e-9);
+            }
+        }
         /* Spot-check exact minimal polynomials for 5-gon, 7-gon, 8-gon, 12-gon */
         if (n == 5ULL) {
             CHECK(num_eq_i64(&e->arena, &fr.psi_2cos.c[0], -1LL));

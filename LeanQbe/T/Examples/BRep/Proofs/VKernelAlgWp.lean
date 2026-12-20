@@ -25,6 +25,7 @@ import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfSampleWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfCoreWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertCoreWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertDisjWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloTopWp
@@ -284,9 +285,10 @@ public theorem brepVKernelAlgSegCert :
            brep_vkalg_cert_curve_fibers_wp Γ hAddSub hMul hEvalU hFiberSide⟩,
          ⟨⟨rfl, rfl, rfl⟩,
            brep_vkalg_cert_curve_in_halfspace_wp Γ hCopyNum hAddSub hMul hRatCmp hEvalRat
-             hSturm hLcV hResV hVsf hCertFibers⟩,
+             hSturm hLcV hDerivUv hResV hVsf hCertFibers⟩,
          ⟨⟨rfl, rfl, rfl⟩,
-           brep_vkalg_check_alg_curves_disjoint_wp Γ hRatCmp hEvalRat hSturm hResV hVsf⟩,
+           brep_vkalg_check_alg_curves_disjoint_wp Γ hCopyNum hRatCmp hEvalRat hPrimPart
+             hGcdPrs hSturm hResV hVsf⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_vkalg_build_cyclo_raw_wp Γ hCopyNum hAddSub⟩,
          ⟨⟨rfl, rfl, rfl⟩,
            brep_vkalg_bisect_sqrt_bound_wp Γ hCopyNum hCopyRat hCmp hAddSub hMul⟩,

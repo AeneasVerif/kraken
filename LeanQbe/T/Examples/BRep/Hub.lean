@@ -130,6 +130,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfSampleWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBufHelpers
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertDisjWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloMinpolyWp

@@ -37,9 +37,10 @@ seg_cert! cert26 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice26
   (hints := live) (ext := ext26) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
+set_option maxRecDepth 2048 in
 seg_cert! cert27 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice27
   (hints := live) (ext := ext27) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true)
+  (pruneExt := true) (staged := true)
 
 set_option maxRecDepth 2048 in
 seg_cert! cert28 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice28

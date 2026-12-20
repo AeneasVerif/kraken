@@ -48,9 +48,7 @@ open LeanQbe.T.Examples.BRep.Src
 brep_c0! brepVKernelAlg "
 #include \"brep_vkalg_types.h\"
 
-/* ============================================================================
- * Layer 1: Exact Multi-Limb VkBigInt & Certified Dyadic Ball (Arb Fast-Path)
- * ============================================================================ */
+/* === Layer 1: Exact Multi-Limb VkBigInt & Certified Dyadic Ball (Arb Fast-Path) === */
 
 /* 0a. Internal helper: copy 4-word BrepVkAlgNum descriptor. */
 u64 brep_vkalg_copy_num(BrepVkAlgNum *dst, const BrepVkAlgNum *src) {
@@ -2064,9 +2062,8 @@ u64 brep_vkalg_cert_curve_in_halfspace(BrepVkAlgArena *arena, const BrepVkAlgCur
   if ((u64)arena == 0ULL || (u64)seg == 0ULL || (u64)lin == 0ULL ||
       (u64)cert_out == 0ULL || (u64)scr == 0ULL) return BREP_ERR_DEGENERATE;
   if (scr->poly_cap < BREP_VKALG_SCR_NUMS_MIN || scr->polys_cap < BREP_VKALG_SCR_POLYS_MIN ||
-      scr->bivs_cap < BREP_VKALG_SCR_BIVS_MIN || scr->rats_cap < BREP_VKALG_SCR_RATS_MIN) {
+      scr->bivs_cap < BREP_VKALG_SCR_BIVS_MIN || scr->rats_cap < BREP_VKALG_SCR_RATS_MIN)
     return BREP_ERR_CAPACITY;
-  }
   *cert_out = 0ULL;
   i64 u_cmp = 0LL;
   u64 rc = brep_vkalg_rat_cmp(arena, &seg->u0, &seg->u1, &u_cmp);
@@ -2081,35 +2078,33 @@ u64 brep_vkalg_cert_curve_in_halfspace(BrepVkAlgArena *arena, const BrepVkAlgCur
   if (fsf->len_v < 2ULL) return BREP_OK;
   BrepVkAlgPoly1 *lcv = &scr->polys[22];
   lcv->c = &scr->poly_nums[2687]; lcv->cap = BREP_VKALG_MAX_POLY1_LEN; lcv->len = 0ULL;
-  rc = brep_vkalg_poly2_lc_v(fsf, lcv);
-  if (rc != BREP_OK) return rc;
-  if (lcv->len == 0ULL) return BREP_OK;
   i64 s_lc0 = 0LL;
-  rc = brep_vkalg_poly1_eval_rat_sgn(arena, lcv, &seg->u0, &s_lc0);
-  if (rc != BREP_OK) return rc;
-  if (s_lc0 == 0LL) return BREP_OK;
   u64 pole_cnt = 0ULL;
-  rc = brep_vkalg_poly1_sturm_count(arena, lcv, &seg->u0, &seg->u1, &pole_cnt, scr);
-  if (rc != BREP_OK) return rc;
-  if (pole_cnt > 0ULL) return BREP_OK;
+  u64 lci = 0ULL;
+  while (lci < 2ULL) {
+    const BrepVkAlgPoly2 *lcp = (lci == 0ULL) ? &seg->curve : fsf;
+    rc = brep_vkalg_poly2_lc_v(lcp, lcv); if (rc != BREP_OK) return rc;
+    if (lcv->len == 0ULL) return BREP_OK;
+    s_lc0 = 0LL;
+    rc = brep_vkalg_poly1_eval_rat_sgn(arena, lcv, &seg->u0, &s_lc0); if (rc != BREP_OK) return rc;
+    if (s_lc0 == 0LL) return BREP_OK;
+    pole_cnt = 0ULL;
+    rc = brep_vkalg_poly1_sturm_count(arena, lcv, &seg->u0, &seg->u1, &pole_cnt, scr);
+    if (rc != BREP_OK) return rc;
+    if (pole_cnt > 0ULL) return BREP_OK;
+    lci = lci + 1ULL;
+  }
   BrepVkAlgNum *t = arena->tmp;
   if (lin->b.len == 0ULL) {
-    rc = brep_vkalg_bi_mul(arena, &lin->a, &seg->u0.num, &t[12]);
-    if (rc != BREP_OK) return rc;
-    rc = brep_vkalg_bi_mul(arena, &lin->c, &seg->u0.den, &t[13]);
-    if (rc != BREP_OK) return rc;
-    rc = brep_vkalg_bi_add_sub(arena, &t[12], &t[13], 0ULL, &t[14]);
-    if (rc != BREP_OK) return rc;
+    rc = brep_vkalg_bi_mul(arena, &lin->a, &seg->u0.num, &t[12]); if (rc != BREP_OK) return rc;
+    rc = brep_vkalg_bi_mul(arena, &lin->c, &seg->u0.den, &t[13]); if (rc != BREP_OK) return rc;
+    rc = brep_vkalg_bi_add_sub(arena, &t[12], &t[13], 0ULL, &t[14]); if (rc != BREP_OK) return rc;
     if (t[14].len > 0ULL && t[14].neg == 1ULL) return BREP_OK;
-    rc = brep_vkalg_bi_mul(arena, &lin->a, &seg->u1.num, &t[12]);
-    if (rc != BREP_OK) return rc;
-    rc = brep_vkalg_bi_mul(arena, &lin->c, &seg->u1.den, &t[13]);
-    if (rc != BREP_OK) return rc;
-    rc = brep_vkalg_bi_add_sub(arena, &t[12], &t[13], 0ULL, &t[14]);
-    if (rc != BREP_OK) return rc;
+    rc = brep_vkalg_bi_mul(arena, &lin->a, &seg->u1.num, &t[12]); if (rc != BREP_OK) return rc;
+    rc = brep_vkalg_bi_mul(arena, &lin->c, &seg->u1.den, &t[13]); if (rc != BREP_OK) return rc;
+    rc = brep_vkalg_bi_add_sub(arena, &t[12], &t[13], 0ULL, &t[14]); if (rc != BREP_OK) return rc;
     if (t[14].len > 0ULL && t[14].neg == 1ULL) return BREP_OK;
-    *cert_out = 1ULL;
-    return BREP_OK;
+    *cert_out = 1ULL; return BREP_OK;
   }
   BrepVkAlgPoly2 *lin_p = &scr->bivs[6];
   lin_p->c = &scr->poly_nums[2217]; lin_p->len_u = 2ULL; lin_p->len_v = 2ULL;
@@ -2120,12 +2115,10 @@ u64 brep_vkalg_cert_curve_in_halfspace(BrepVkAlgArena *arena, const BrepVkAlgCur
   brep_vkalg_copy_num(&lin_p->c[2], &lin->b);
   lin_p->c[3].off = z0; lin_p->c[3].len = 0ULL; lin_p->c[3].neg = 0ULL; lin_p->c[3].pad = 0ULL;
   if (lin->a.len == 0ULL) {
-    lin_p->len_u = 1ULL; lin_p->stride_u = 1ULL;
-    brep_vkalg_copy_num(&lin_p->c[1], &lin->b);
+    lin_p->len_u = 1ULL; lin_p->stride_u = 1ULL; brep_vkalg_copy_num(&lin_p->c[1], &lin->b);
   }
   BrepVkAlgPoly1 *r_res = &scr->polys[22];
-  rc = brep_vkalg_poly2_resultant_v(arena, fsf, lin_p, r_res, scr);
-  if (rc != BREP_OK) return rc;
+  rc = brep_vkalg_poly2_resultant_v(arena, fsf, lin_p, r_res, scr); if (rc != BREP_OK) return rc;
   if (r_res->len == 0ULL) return BREP_OK;
   u64 r_cnt = 0ULL;
   rc = brep_vkalg_poly1_sturm_count(arena, r_res, &seg->u0, &seg->u1, &r_cnt, scr);
@@ -2135,6 +2128,22 @@ u64 brep_vkalg_cert_curve_in_halfspace(BrepVkAlgArena *arena, const BrepVkAlgCur
   if (rc != BREP_OK) return rc;
   if (s_ru1 == 0LL && r_cnt > 0ULL) r_cnt = r_cnt - 1ULL;
   if (r_cnt > 0ULL) return BREP_OK;
+  if (fsf->len_v >= 3ULL) {
+    BrepVkAlgPoly2 *dfv = &scr->bivs[6];
+    dfv->c = &scr->poly_nums[2217]; dfv->len_u = 0ULL; dfv->len_v = 0ULL;
+    dfv->stride_u = BREP_VKALG_MAX_BIV_LEN;
+    rc = brep_vkalg_poly2_deriv_uv(arena, fsf, 1ULL, dfv); if (rc != BREP_OK) return rc;
+    rc = brep_vkalg_poly2_resultant_v(arena, fsf, dfv, r_res, scr); if (rc != BREP_OK) return rc;
+    if (r_res->len == 0ULL) return BREP_OK;
+    r_cnt = 0ULL;
+    rc = brep_vkalg_poly1_sturm_count(arena, r_res, &seg->u0, &seg->u1, &r_cnt, scr);
+    if (rc != BREP_OK) return rc;
+    s_ru1 = 0LL;
+    rc = brep_vkalg_poly1_eval_rat_sgn(arena, r_res, &seg->u1, &s_ru1);
+    if (rc != BREP_OK) return rc;
+    if (s_ru1 == 0LL && r_cnt > 0ULL) r_cnt = r_cnt - 1ULL;
+    if (r_cnt > 0ULL) return BREP_OK;
+  }
   return brep_vkalg_cert_curve_fibers(arena, fsf, seg, lin, cert_out, scr);
 }
 
@@ -2143,9 +2152,8 @@ u64 brep_vkalg_check_alg_curves_disjoint(BrepVkAlgArena *arena, const BrepVkAlgP
                                          const BrepVkAlgPoly2 *g, const BrepVkAlgRatRange *range_u,
                                          u64 *disjoint_out, BrepVkAlgScratch *scr) {
   if ((u64)arena == 0ULL || (u64)f == 0ULL || (u64)g == 0ULL ||
-      (u64)range_u == 0ULL || (u64)disjoint_out == 0ULL || (u64)scr == 0ULL) {
+      (u64)range_u == 0ULL || (u64)disjoint_out == 0ULL || (u64)scr == 0ULL)
     return BREP_ERR_DEGENERATE;
-  }
   if (scr->poly_cap < BREP_VKALG_SCR_NUMS_MIN || scr->polys_cap < BREP_VKALG_SCR_POLYS_MIN ||
       scr->bivs_cap < BREP_VKALG_SCR_BIVS_MIN) return BREP_ERR_CAPACITY;
   *disjoint_out = 0ULL;
@@ -2153,26 +2161,63 @@ u64 brep_vkalg_check_alg_curves_disjoint(BrepVkAlgArena *arena, const BrepVkAlgP
   u64 rc = brep_vkalg_rat_cmp(arena, &range_u->u_lo, &range_u->u_hi, &u_cmp);
   if (rc != BREP_OK) return rc;
   if (u_cmp >= 0LL) return BREP_ERR_DEGENERATE;
-  BrepVkAlgPoly2 *fsf = &scr->bivs[5];
-  BrepVkAlgPoly2 *gsf = &scr->bivs[6];
+  BrepVkAlgPoly2 *fsf = &scr->bivs[5]; BrepVkAlgPoly2 *gsf = &scr->bivs[6];
   fsf->c = &scr->poly_nums[2048]; fsf->len_u = 0ULL; fsf->len_v = 0ULL;
   fsf->stride_u = BREP_VKALG_MAX_BIV_LEN;
   gsf->c = &scr->poly_nums[2217]; gsf->len_u = 0ULL; gsf->len_v = 0ULL;
   gsf->stride_u = BREP_VKALG_MAX_BIV_LEN;
-  rc = brep_vkalg_poly2_v_squarefree(arena, f, fsf, scr);
-  if (rc != BREP_OK) return rc;
-  rc = brep_vkalg_poly2_v_squarefree(arena, g, gsf, scr);
-  if (rc != BREP_OK) return rc;
+  rc = brep_vkalg_poly2_v_squarefree(arena, f, fsf, scr); if (rc != BREP_OK) return rc;
+  rc = brep_vkalg_poly2_v_squarefree(arena, g, gsf, scr); if (rc != BREP_OK) return rc;
   if (fsf->len_v < 2ULL || gsf->len_v < 2ULL) return BREP_OK;
+  BrepVkAlgPoly1 *pv = &scr->polys[19]; BrepVkAlgPoly1 *sfv = &scr->polys[20];
+  BrepVkAlgPoly1 *ucont = &scr->polys[21];
+  pv->c = &scr->poly_nums[2588];    pv->cap = BREP_VKALG_MAX_POLY1_LEN;    pv->len = 0ULL;
+  sfv->c = &scr->poly_nums[2621];   sfv->cap = BREP_VKALG_MAX_POLY1_LEN;   sfv->len = 0ULL;
+  ucont->c = &scr->poly_nums[2654]; ucont->cap = BREP_VKALG_MAX_POLY1_LEN; ucont->len = 0ULL;
+  u64 cnt = 0ULL; i64 s_hi = 0LL; u64 side = 0ULL;
+  while (side < 2ULL) {
+    const BrepVkAlgPoly2 *cur = (side == 0ULL) ? f : g;
+    ucont->len = 0ULL; u64 j = 0ULL;
+    while (j < cur->len_v) {
+      u64 rl = cur->len_u;
+      while (rl > 0ULL && cur->c[j * cur->stride_u + rl - 1ULL].len == 0ULL) rl = rl - 1ULL;
+      if (rl > 0ULL) {
+        u64 k = 0ULL;
+        while (k < rl) {
+          brep_vkalg_copy_num(&pv->c[k], &cur->c[j * cur->stride_u + k]); k = k + 1ULL;
+        }
+        pv->len = rl;
+        if (ucont->len == 0ULL) {
+          rc = brep_vkalg_poly1_prim_part(arena, pv, ucont); if (rc != BREP_OK) return rc;
+        } else {
+          rc = brep_vkalg_poly1_gcd_prs(arena, ucont, pv, sfv, scr); if (rc != BREP_OK) return rc;
+          k = 0ULL;
+          while (k < sfv->len) { brep_vkalg_copy_num(&ucont->c[k], &sfv->c[k]); k = k + 1ULL; }
+          ucont->len = sfv->len;
+        }
+      }
+      j = j + 1ULL;
+    }
+    if (ucont->len > 1ULL) {
+      cnt = 0ULL;
+      rc = brep_vkalg_poly1_sturm_count(arena, ucont, &range_u->u_lo, &range_u->u_hi, &cnt, scr);
+      if (rc != BREP_OK) return rc;
+      s_hi = 0LL;
+      rc = brep_vkalg_poly1_eval_rat_sgn(arena, ucont, &range_u->u_hi, &s_hi);
+      if (rc != BREP_OK) return rc;
+      if (s_hi == 0LL && cnt > 0ULL) cnt = cnt - 1ULL;
+      if (cnt > 0ULL) return BREP_OK;
+    }
+    side = side + 1ULL;
+  }
   BrepVkAlgPoly1 *r_res = &scr->polys[22];
   r_res->c = &scr->poly_nums[2687]; r_res->cap = BREP_VKALG_MAX_POLY1_LEN; r_res->len = 0ULL;
-  rc = brep_vkalg_poly2_resultant_v(arena, fsf, gsf, r_res, scr);
-  if (rc != BREP_OK) return rc;
+  rc = brep_vkalg_poly2_resultant_v(arena, fsf, gsf, r_res, scr); if (rc != BREP_OK) return rc;
   if (r_res->len == 0ULL) return BREP_OK;
-  u64 cnt = 0ULL;
+  cnt = 0ULL;
   rc = brep_vkalg_poly1_sturm_count(arena, r_res, &range_u->u_lo, &range_u->u_hi, &cnt, scr);
   if (rc != BREP_OK) return rc;
-  i64 s_hi = 0LL;
+  s_hi = 0LL;
   rc = brep_vkalg_poly1_eval_rat_sgn(arena, r_res, &range_u->u_hi, &s_hi);
   if (rc != BREP_OK) return rc;
   if (s_hi == 0LL && cnt > 0ULL) cnt = cnt - 1ULL;
@@ -2180,9 +2225,7 @@ u64 brep_vkalg_check_alg_curves_disjoint(BrepVkAlgArena *arena, const BrepVkAlgP
   return BREP_OK;
 }
 
-/* ============================================================================
- * Layer 4: Exact Cyclotomic Q(cos 2pi/n) Minimal Polynomial & Polar Frame
- * ============================================================================ */
+/* === Layer 4: Exact Cyclotomic Q(cos 2pi/n) Minimal Polynomial & Polar Frame === */
 
 /* 24a. Internal helper: build raw monic Chebyshev cyclotomic polynomial F_d(x) for 3 <= d <= 32. */
 u64 brep_vkalg_build_cyclo_raw(BrepVkAlgArena *arena, u64 d, BrepVkAlgPoly1 *out_f,
