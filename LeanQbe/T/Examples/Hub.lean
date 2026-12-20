@@ -1672,6 +1672,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictExprBas
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictLevel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBaseWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBuilders
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueProofGate
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileDeclLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileModeVWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcBase
