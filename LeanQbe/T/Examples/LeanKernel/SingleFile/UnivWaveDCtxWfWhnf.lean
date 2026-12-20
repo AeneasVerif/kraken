@@ -29,7 +29,7 @@ to `CtxWfCastB`-guarded `WhnfRecCicRulesCastBWf` / `BetaOneSoundCastBWf` (**ZERO
 1. **Master Pure-CIC Constructors:**
    - `tcCastMeta_of_sfMetaIndCore` (uniform across BOTH `SfMetaIndState` and `SfMetaIndState7`).
    - `whnfRecCicRulesCastBLinkedWf_of_wfStd3CastB` &
-     `whnfRecCicRulesCastBLinkedWf_of_wfStd3CastB7` (at exact `bud`, ZERO budget widening!).
+     `whnfRecCicRulesCastBLinkedWf_of_sfMetaIndState7` (at exact `bud`, ZERO budget widening!).
    - `whnfRecCicRulesCastBWf_of_sfMetaIndState` (`SfMetaIndState` + `CrMetaBaseWf` →
      `WhnfRecCicRulesCastBWf` ∧ `BetaOneSoundCastBWf`).
    - `whnfRecCicRulesCastBWf_of_sfMetaIndState7` (`SfMetaIndState7` + `CrMetaBaseWf` →
@@ -45,8 +45,7 @@ to `CtxWfCastB`-guarded `WhnfRecCicRulesCastBWf` / `BetaOneSoundCastBWf` (**ZERO
      + `BetaOneSoundCastBWf` + `hInvWf` → **VERBATIM `UnivTcFullCicCic2.TcLowerDeepInvH`**!
    - `sfAssembly_tcLowerDeepInvH_of_betaSafe_and_betaOneWf`: specializes directly to
      `SfAssemblyInvH` (auto-discharging `hInvWf` via `sfAssemblyInvH_ctxWfCastB`!).
-   - `whnfRecCicRulesCastBWf_at_invH` & `whnfRecCicRulesCastB_of_wf_of_allCtxWf`: runtime rule
-     dispatch under `hInvWf` and exact bridge characterization.
+   - `sfAssembly_whnfRecCicRulesCastBWf_at_invH`: runtime rule dispatch under `SfAssemblyInvH`.
 -/
 
 set_option autoImplicit false
@@ -313,7 +312,7 @@ theorem whnfRecCicRulesCastBLinkedWf_of_wfStd3CastB {InBound budSub bud env oc l
   induct_iota_sound := induct_iota_sound_wf_of_wf htr.wf_cast.closed hmE happ hConst
     (@htr.wf_cast.curIdx_lt) hRecWf hSpine
 
-/-- **Regime A Headroom-7 Master Constructor (`whnfRecCicRulesCastBLinkedWf_of_wfStd3CastB7`):**
+/-- **Regime A Headroom-7 Master Constructor (`whnfRecCicRulesCastBLinkedWf_of_sfMetaIndState7`):**
 discharges ALL 16 fields of `WhnfRecCicRulesCastBLinkedWf` at the EXACT budget `bud` of a
 `SfMetaIndState7` (using `wfStd3CastB7_to_wfStd3CastB8` internally without widening `bud`!). -/
 theorem whnfRecCicRulesCastBLinkedWf_of_sfMetaIndState7 {budSub bud env lkenv Msem v}
@@ -607,40 +606,6 @@ theorem sfAssembly_tcLowerDeepInvH_of_betaSafe_and_betaOneWf
       (sfAssemblyExtEnv Ψ Γalg) :=
   tcLowerDeepInvH_of_betaSafe_and_betaOneWf hmE sfAssemblyInvH_ctxWfCastB hBS hbetaWf
 
-/-- Exact characterization: `WhnfRecCicRulesCastBWf` yields unguarded `WhnfRecCicRulesCastB` iff
-every context in scope is `CtxWfCastB` (`allCtxWf`). -/
-theorem whnfRecCicRulesCastB_of_wf_of_allCtxWf {InBound bud env oc lkenv v}
-    (hrWf : WhnfRecCicRulesCastBWf InBound bud env oc lkenv v)
-    (hAllWf : ∀ {lps : List LkName} {Δ : VLCtx},
-      CtxWfCastB InBound bud env oc lps.length v Δ.toVCtx) :
-    WhnfRecCicRulesCastB InBound bud env oc lkenv v where
-  natOps :=
-    { nat_succ := fun h => hrWf.natOps.nat_succ hAllWf h
-      nat_binop := fun hop h => hrWf.natOps.nat_binop hAllWf hop h
-      nat_pred := fun hop h => hrWf.natOps.nat_pred hAllWf hop h }
-  rec_idx_lt := hrWf.rec_idx_lt
-  rec_lparams_len_lt := hrWf.rec_lparams_len_lt
-  rec_us_len_eq := fun hf hus hT => hrWf.rec_us_len_eq hAllWf hf hus hT
-  rec_rule_rhs_reduced := hrWf.rec_rule_rhs_reduced
-  rec_rule_rhs_lc := hrWf.rec_rule_rhs_lc
-  rec_rule_rhs_noProj := hrWf.rec_rule_rhs_noProj
-  rec_major_sort_bound := fun hf hus hmaj hT hEq hTr hSt hLv =>
-    hrWf.rec_major_sort_bound hAllWf hf hus hmaj hT hEq hTr hSt hLv
-  proj_red_sound := fun hP hIn hT hus hCur hf hInd hIdx =>
-    hrWf.proj_red_sound hAllWf hP hIn hT hus hCur hf hInd hIdx
-  quot_lift_red_sound := fun hq hT hMaj => hrWf.quot_lift_red_sound hAllWf hq hT hMaj
-  quot_ind_red_sound := fun hq hT hMaj => hrWf.quot_ind_red_sound hAllWf hq hT hMaj
-  rec_k_target := hrWf.rec_k_target
-  k_target_rule := fun hf hnp hdefs hk =>
-    let ⟨c, hct, hprop⟩ := hrWf.k_target_rule hf hnp hdefs hk
-    ⟨c, hct, fun hus hBw hT => hprop hAllWf hus hBw hT⟩
-  ind_has_eta := hrWf.ind_has_eta
-  eta_struct_rule := fun hf hdefs heta =>
-    let ⟨c, cv, h1, h2, h3, h4, h5, hprop⟩ := hrWf.eta_struct_rule hf hdefs heta
-    ⟨c, cv, h1, h2, h3, h4, h5, fun hus hcoh htr hT => hprop hAllWf hus hcoh htr hT⟩
-  induct_iota_sound := fun hfr hfi hrm husl hus hmaj hnf hT hEq =>
-    hrWf.induct_iota_sound hAllWf hfr hfi hrm husl hus hmaj hnf hT hEq
-
 /-- Runtime dispatch theorem: at ANY compiled TypeChecker state satisfying `SfAssemblyInvH`,
 every `CtxWfCastB`-guarded rule of `WhnfRecCicRulesCastBWf` AND `BetaOneSoundCastBWf` is
 immediately unlocked for `(lps, Δ)` via `sfAssemblyInvH_ctxWfCastB`! -/
@@ -698,7 +663,6 @@ end
 #assert_std3 whnf_core_app_castB_wf_wp
 #assert_std3 tcLowerDeepInvH_of_betaSafe_and_betaOneWf
 #assert_std3 sfAssembly_tcLowerDeepInvH_of_betaSafe_and_betaOneWf
-#assert_std3 whnfRecCicRulesCastB_of_wf_of_allCtxWf
 #assert_std3 sfAssembly_whnfRecCicRulesCastBWf_at_invH
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnf

@@ -34,7 +34,7 @@ pure-CIC helpers upgrading Wave-D (`SF-D4b`) WHNF reduction rules from unguarded
    - `NatOpsDefEqSoundCastBWf`, `WhnfRecCicRulesCastBWf`, `WhnfRecCicRulesCastBLinkedWf`:
      EVERY context-dependent reduction rule fires ONLY when `CtxWfCastB ... lps.length v Δ.toVCtx`
      holds!
-   - `whnfRecCicRulesCastBWf_of_linkedWf`, `WhnfRecCicRulesCastB.toWf`,
+   - `whnfRecCicRulesCastBWf_of_linkedWf`, `whnfRecCicRulesCastBWf_of_unwf`,
      `whnfRecCicRulesCastBWf_empty`.
 3. **`CtxWfCastB`-Guarded Peeling, Multi-Step β, & Pure-CIC ι-Core:**
    - `isDefEqCastB_peel_foralls_of_piDomWf`, `isDefEqCastB_peel_foralls_lt_of_piDomWf`,
