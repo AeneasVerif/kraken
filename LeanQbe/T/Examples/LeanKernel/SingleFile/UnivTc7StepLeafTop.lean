@@ -27,7 +27,7 @@ Architecture-free (`0` ISA imports `#eval` guard, `framecalc.check true`, `autoI
 `ExtraInv := sfUnivTc7ExtraInv` (`SfMetaInd7GEnvExtraInv` with `GEnvIndState boundedHierarchy8`):
 
 1. **Universal Mode-V Non-Inductive Wiring (`SfUnivModeVNonIndWiring`):**
-   - Arbitrary-file counterpart of `MR 104`'s `SfKissat10ModeVNonIndWiring` (Track 3
+   - Arbitrary-file counterpart of `MR 103`'s `SfKissat10ModeVNonIndWiring` (Track 3
      `SF-E6-ModeVNonIndWire` interface),
    - `sfUnivModeV_withNb_allClosed_and_tcOps_of_gEnvIndState`: certifies `CrMetaBaseWfB`,
      `SfCtxWfTcMetaBundleB`, `SfStrictModeVAllClosedBundle` (`MR 67`), `732`-fn
@@ -41,8 +41,7 @@ Architecture-free (`0` ISA imports `#eval` guard, `framecalc.check true`, `autoI
    `SfUnivIndLoops8Wiring`):**
    - Connects directly to `SfIndCoreEntry7Bundle` (`sfUnivIndBridgeStd_of_entry7Bundle`) AND to
      `SfNestedInner7` + `SfIndNonLoopStages6` + `SfIndLoopOkObligs8`
-     (`sfUnivIndBridgeStd_of_nestedAndLoops8`), plus `SfNestedInner7TailBundle` via
-     `sfNestedInner7_compiled`.
+     (`sfUnivIndBridgeStd_of_nestedAndLoops8`).
 3. **Headline Universal Builders (`sfLoopStepSoundCastB7Step_univ_of_indAndWire`,
    `sfLoopStepSoundCastB7Step_univ_weaken_of_indAndWire`,
    `sfLoopStepSoundCastB7Step_univ_of_nestedLoops8_and_wire`):**
@@ -448,8 +447,8 @@ theorem sfUnivIndBridgeStd_of_entry7Bundle
 /-- **`.inductDecl` Wiring via `SfNestedInner7` + `SfIndNonLoopStages6` + `SfIndLoopOkObligs8`
 (`SfUnivIndLoops8Wiring`):**
 parameterized directly over the exact interfaces being closed by `nested-tail-close`
-(`SfNestedInner7` / `sfNestedInner7_compiled`) and `ind-loops-sem-early`/`late`
-(`SfIndNonLoopStages6` + `SfIndLoopOkObligs8` via `sfIndCoreStagesInner7_of_loops8`)! -/
+(`SfNestedInner7`) and `ind-loops-sem-early`/`late` (`SfIndNonLoopStages6` +
+`SfIndLoopOkObligs8` via `sfIndCoreStagesInner7_of_loops8`)! -/
 structure SfUnivIndLoops8Wiring
     (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState) (rt pool envPtr : BitVec 64) :
     Prop where

@@ -114,11 +114,10 @@ private theorem sep_mem_of_left_u {P Q : Mem 64 → Prop} {m : Mem 64} {q : BitV
 
 private theorem foralls_eq_imp_body_eq :
     ∀ (xs : List VExpr) (body : VExpr),
-      (∀ A B, body ≠ .forallE A B) →
       ∀ (ys : List VExpr) (l : VLevel),
         VExpr.foralls xs body = VExpr.foralls ys (.sort l) →
         ∃ (zs : List VExpr), body = VExpr.foralls zs (.sort l) := by
-  intro xs body hnb
+  intro xs body
   induction xs with
   | nil => intro ys l h; exact ⟨ys, h⟩
   | cons x xs ih =>
@@ -143,7 +142,7 @@ private theorem foralls_body_ne_indTypeExpr (xs : List VExpr) (body : VExpr)
     VExpr.foralls xs body ≠ decl.indTypeExpr (decl.types[d]'hd) := by
   intro heq
   unfold VInductDecl.indTypeExpr at heq
-  obtain ⟨zs, hbz⟩ := foralls_eq_imp_body_eq xs body hnf _ _ heq
+  obtain ⟨zs, hbz⟩ := foralls_eq_imp_body_eq xs body _ _ heq
   exact foralls_ne_sort_of_ne_forallE_sort body hns hnf zs _ hbz
 
 private theorem lkNatName_fst_eq_nat {fnm : LkName}

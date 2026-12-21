@@ -61,9 +61,10 @@ real `1,398`-fn Kissat x86-64 `RoCodeImage` (`Amd64.Native.byteSemRoRel`):
    interfaces) to deliver BOTH universal `∀ bs mv : List UInt8` `Amd64.Native.byteSemRoRel`
    soundness AND zero-policy concrete `#[bs_kissat, mv_kissat]` soundness on `kissat1398Img`.
 4. **Standalone `0`-Hyp (`isForall = false`) X64 Capstone (`univTc7_x64_zero_hyp`):**
-   unites `exists_lkSfNbX64Built_kissat1398_zero_hyp`, `univTc7X64EmitLeaf_uncond`,
-   `nv_univTc7StepLeaf_zero_hyp`, `sfUnivTc7ExtraInv_empty`, and canonical Pass-2 `WithNb` X64
-   wiring in one `<= std3` `0`-Arm64 module.
+   unites `exists_lkSfNbX64Built_univ_zero_hyp`, `univTc7X64EmitLeaf_uncond`,
+   `wit_univTc7_live_loop_false_zero_hyp` (non-vacuous 1-decl `[pDecl]` live loop execution on
+   real mapped `Mem 64` advancing `sfUnivTc7ExtraInv`), `sfUnivTc7ExtraInv_empty`, and canonical
+   Pass-2 `WithNb` X64 wiring in one `<= std3` `0`-Arm64 module.
 -/
 
 set_option autoImplicit false
@@ -653,8 +654,10 @@ theorem kraken_x64_leankernel_univ_sound_of_indAndWire
 /-- **Standalone `0`-Hypothesis (`isForall = false`, compile-time `#eval`-verified!) X64 +
 Universal `Tc7StepLeaf` Coexistence Capstone (`univTc7_x64_zero_hyp`, `<= std3`):**
 unites `exists_lkSfNbX64Built_univ_zero_hyp`, `univTc7X64EmitLeaf_uncond`,
-`nv_univTc7StepLeaf_zero_hyp`, `sfUnivTc7ExtraInv_empty`, and canonical Pass-2 `WithNb` X64
-wiring in ONE `<= std3` `0`-Arm64 module! -/
+`wit_univTc7_live_loop_false_zero_hyp` (non-vacuous 1-decl `[pDecl]` / `[witFalseIndDecl]` live
+loop execution on mapped `Mem 64` advancing `sfUnivTc7ExtraInv` and `SfStreamSoundCastB8`),
+`sfUnivTc7ExtraInv_empty`, and canonical Pass-2 `WithNb` X64 wiring in ONE `<= std3` `0`-Arm64
+module! -/
 theorem univTc7_x64_zero_hyp :
     (∃ img : RoCodeImage,
       Kissat1398RoBuilt img ∧
@@ -663,16 +666,19 @@ theorem univTc7_x64_zero_hyp :
     LkSfX64EmitLeaf ∧
     sfUnivTc7ExtraInv VBudget.empty VBudget.empty (fun _ _ _ _ _ _ => False) {}
       LeanQbe.T.Examples.LeanKernel.Spec.VEnv.empty ∧
-    (∃ (m0 : Mem 64) (S_bot : Spec [i64, i64, i64, i64, i32, i64] [i32]),
-      SpecMono S_bot ∧
-      SfLoopStepSoundCastB7Step LkAxiomIsCanonStd3 sfUnivTc7ExtraInv
-        (fun _ _ _ _ => emp) emp (fun _ => True) S_bot S_bot
+    (∃ (m0 : Mem 64) (pDecl : BitVec 64)
+      (S_step : Spec [i64, i64, i64, i64, i32, i64] [i32]),
+      SpecMono S_step ∧
+      SfLoopStepSoundPrefixGuided LkAxiomIsCanonStd3
+        [UnivAddIndTotalSafeWitnessBase.witFalseIndDecl] witUnivTc7FalsePrefixInv
+        (fun _ _ _ _ => emp) emp (fun _ => True) S_step S_step
         UnivAddIndTotalSafeWitnessBase.witRt 0#64 0#64
         UnivAddIndTotalSafeWitnessBase.witEnv UnivAddIndTotalSafeWitnessBase.witSt 0#64 ∧
-      lkSfDeclLoopSpec S_bot UnivAddIndTotalSafeWitnessBase.witRt 0#64 0#64
-        UnivAddIndTotalSafeWitnessBase.witSt 0#64 0 [] m0
+      lkSfDeclLoopSpec S_step UnivAddIndTotalSafeWitnessBase.witRt 0#64 0#64
+        UnivAddIndTotalSafeWitnessBase.witSt 0#64 0 [pDecl] m0
         (fun (rc, ()) _ =>
-          rc = 0#32 ∧ SfStreamSoundCastB7Ext sfUnivTc7ExtraInv ∧ SfStreamSoundCastB8)) ∧
+          rc = 0#32 ∧ SfStreamSoundCastB7Ext (witUnivTc7FalsePrefixInv 1) ∧
+          SfStreamSoundCastB7Ext sfUnivTc7ExtraInv ∧ SfStreamSoundCastB8)) ∧
     Sf5StageCanonOk lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule lkSfTcX64BudgetMod.toModule
       uΓplain (uΓwithNb [bvSolveVerifiedBin])
       (sfCoreVmCodeSpec uΓplain)
@@ -682,7 +688,7 @@ theorem univTc7_x64_zero_hyp :
       (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀) := by
   obtain ⟨img, hK, hbuilt, hRel, _, _⟩ := exists_lkSfNbX64Built_univ_zero_hyp
   exact ⟨⟨img, hK, hbuilt, hRel⟩, univTc7X64EmitLeaf_uncond, sfUnivTc7ExtraInv_empty,
-    nv_univTc7StepLeaf_zero_hyp.2.2.1, sfCanonΓWithNb_ok u_canonDeps [bvSolveVerifiedBin]⟩
+    wit_univTc7_live_loop_false_zero_hyp, sfCanonΓWithNb_ok u_canonDeps [bvSolveVerifiedBin]⟩
 
 /-! ## 5. Compile-Time `isForall = false`, `checkAllowedAxioms`, & Direct `#assert_std3` Guards -/
 
