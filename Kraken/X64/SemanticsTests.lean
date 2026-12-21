@@ -282,3 +282,64 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard accessChecks (runAvx (w := .W128)
     (.vcvtsi2sd .W32 (.xmm .mm0) (.xmm .mm1) (.mem { base := none, idx := none, disp := .int64 0x1010 }))) ==
   some ([(0x1010, 0x1014)], [])
+
+/-! `vbroadcastsd` reads 8 unaligned bytes (`m64`), while 512-bit packed ops read 64 bytes. -/
+
+#guard accessChecks (runAvx (w := .W256)
+    (.vbroadcastsd (.ymm .mm0) at0x1010)) ==
+  some ([(0x1010, 0x1018)], [])
+#guard accessChecks (runAvx (w := .W512)
+    (.vbroadcastsd (.zmm .mm0) at0x1010)) ==
+  some ([(0x1010, 0x1018)], [])
+#guard accessChecks (runAvx (w := .W512)
+    (.vmovupd (.avx (.zmm .mm0)) (.mem { base := none, idx := none, disp := .int64 0x1000 }))) ==
+  some ([(0x1000, 0x1040)], [])
+
+private def runAvxState {w} (st : MachineData) (op : AvxOperation w) : Option MachineData :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  match op.interp ⟨0, 1⟩ st (fun s => .done ⟨s, 1⟩) with
+  | .done ⟨s', _⟩ => some s'
+  | _ => none
+
+/-! 512-bit `vaddpd`, `vfmadd231pd`, `vbroadcastsd`, and `vunpck{l,h}pd` lane behavior with
+    distinct per-lane values across all four 128-bit blocks. -/
+
+private def pdLane (n : Nat) : BitVec 64 :=
+  (Float.ofNat n).toBitVec
+
+private def zA512 : BitVec 512 := BitVec.ofLanes 512 64 fun i => pdLane (i + 1)
+private def zB512 : BitVec 512 := BitVec.ofLanes 512 64 fun i => pdLane (10 * (i + 1))
+private def zC512 : BitVec 512 := BitVec.ofLanes 512 64 fun i => pdLane (100 * (i + 1))
+
+private def pdState512 : MachineData :=
+  { zmms := (({} : RegZmms).set (.zmm .mm0) zA512).set (.zmm .mm1) zB512 |>.set (.zmm .mm2) zC512 }
+
+#guard (runAvxState pdState512 (w := .W512)
+    (.vaddpd (.avx (.zmm .mm3)) (.avx (.zmm .mm0)) (.avx (.zmm .mm1)))).map
+    (·.zmms.get (.zmm .mm3)) ==
+  some (BitVec.ofLanes 512 64 fun i => pdLane ((i + 1) + 10 * (i + 1)))
+
+#guard (runAvxState pdState512 (w := .W512)
+    (.vfmadd231pd (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.avx (.zmm .mm2)))).map
+    (·.zmms.get (.zmm .mm0)) ==
+  some (BitVec.ofLanes 512 64 fun i => pdLane (10 * (i + 1) * (100 * (i + 1)) + (i + 1)))
+
+#guard (runAvxState pdState512 (w := .W512)
+    (.vbroadcastsd (.zmm .mm4) (.avx (.xmm .mm2)))).map
+    (·.zmms.get (.zmm .mm4)) ==
+  some (BitVec.ofLanes 512 64 fun _ => pdLane 100)
+
+#guard (runAvxState pdState512 (w := .W512)
+    (.vunpcklpd (.avx (.zmm .mm5)) (.avx (.zmm .mm0)) (.avx (.zmm .mm1)))).map
+    (·.zmms.get (.zmm .mm5)) ==
+  some (BitVec.ofLanes 512 64 fun i =>
+    let blk := i / 2
+    if i % 2 == 0 then pdLane (2 * blk + 1) else pdLane (10 * (2 * blk + 1)))
+
+#guard (runAvxState pdState512 (w := .W512)
+    (.vunpckhpd (.avx (.zmm .mm6)) (.avx (.zmm .mm0)) (.avx (.zmm .mm1)))).map
+    (·.zmms.get (.zmm .mm6)) ==
+  some (BitVec.ofLanes 512 64 fun i =>
+    let blk := i / 2
+    if i % 2 == 0 then pdLane (2 * blk + 2) else pdLane (10 * (2 * blk + 2)))

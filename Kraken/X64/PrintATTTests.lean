@@ -119,6 +119,11 @@ def corpus : List String := [
   "vsqrtsd (%rax), %xmm1, %xmm0", "vfmadd231sd %xmm2, %xmm1, %xmm0",
   "vucomisd (%rax), %xmm0", "vcvtsi2sdl (%rax), %xmm1, %xmm0",
   "vcvtsi2sdq %rcx, %xmm1, %xmm2", "vcvttsd2sil %xmm0, %eax", "vcvttsd2siq (%rax), %rbx",
+  "vmovupd (%rsp), %ymm0", "vmovupd %zmm1, 64(%rsp)",
+  "vaddpd %ymm2, %ymm1, %ymm0", "vsubpd (%rax), %zmm1, %zmm0",
+  "vmulpd %xmm2, %xmm1, %xmm0", "vfmadd231pd 32(%rsp), %ymm1, %ymm0",
+  "vbroadcastsd (%rax), %ymm3", "vbroadcastsd %xmm1, %zmm4",
+  "vunpcklpd %ymm2, %ymm1, %ymm5", "vunpckhpd (%rax), %xmm1, %xmm6",
   -- data words: a label, a difference of labels, a literal
   ".short sym", "a:\nb:\n  .short b - a", ".short 7",
   ".long sym", "a:\nb:\n  .long b-a", ".long -1",
