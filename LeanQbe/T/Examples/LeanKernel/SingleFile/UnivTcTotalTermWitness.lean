@@ -315,7 +315,8 @@ theorem sfTcTotalTerm_zero_hyp_witness :
           envVer := 0#64, hooks := sfuWitHooks, defSafety := 0#32, natMax := 1024#64, M := 2 ^ 64
           R_env := rcUnit pLp, lkenv := lkEnvEmpty
           tc8Ne := by decide, rtNe := by decide, envPNe := by decide, natMaxLt := by decide
-          mGe := Nat.le_refl _, recArityLt := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h }
+          mGe := Or.inr (Nat.le_refl _)
+          recArityLt := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h }
       let R0 := rcAdd1 (rcUnit pPropPi) pSort
       let invMs := SfTcMemSafeInvAtMem cfg Ψ
       LiveLpsIn H pLp [.str .anonymous [117]] ∧
@@ -389,7 +390,8 @@ theorem sfTcTotalTerm_zero_hyp_witness :
       envVer := 0#64, hooks := sfuWitHooks, defSafety := 0#32, natMax := 1024#64, M := 2 ^ 64
       R_env := rcUnit pLp, lkenv := lkEnvEmpty
       tc8Ne := by decide, rtNe := by decide, envPNe := by decide, natMaxLt := by decide
-      mGe := Nat.le_refl _, recArityLt := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h }
+      mGe := Or.inr (Nat.le_refl _)
+      recArityLt := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h }
   let R0 := rcAdd1 (rcUnit pPropPi) pSort
   let cfgU : SfUnifiedTcCfg (fun k => k ≤ 8) Spec.Model.VBudget.top Spec.VEnv.empty
       (fun _ _ _ _ _ _ => False) lkEnvEmpty (fun _ => 0) (fun _ => True) :=
