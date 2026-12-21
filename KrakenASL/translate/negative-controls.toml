@@ -179,6 +179,19 @@ edits = [
 module = "KrakenASL.Proofs.Mem"
 expect = "KrakenASL/Proofs/Mem.lean"
 
+[[control]]
+name = "hcxEl2"
+clause = "Inv.hcxEl2"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = """
+    σ.oracle_IsFeatureImplemented .FEAT_HCX = true →
+    σ.oracle_IsFeatureImplemented .FEAT_AA64EL2 = true""", replace = """
+    σ.oracle_IsFeatureImplemented .FEAT_HCX = true → True""" },
+]
+module = "KrakenASL.Proofs.Dsb"
+expect = "KrakenASL/Proofs/Dsb.lean"
+decl = "hcrx_ok"
+
 # --- Trusted components ------------------------------------------------------------------------
 
 [[control]]

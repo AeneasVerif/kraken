@@ -1309,6 +1309,20 @@ theorem dmb_fixed (crm : BitVec 4) : barrierWord crm 0b101 &&& 0xfffff0ff#32 = 0
 
 theorem isb_fixed : barrierWord 0b1111 0b110 &&& 0xfffff0ff#32 = 0xd50330df#32 := by decide
 
+theorem dsb_fixed (crm : BitVec 4) : barrierWord crm 0b100 &&& 0xfffff0ff#32 = 0xd503309f#32 := by
+  ext i hi
+  simp only [barrierWord, BitVec.getElem_and, BitVec.getElem_append]
+  have : i < 32 := hi
+  rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
+    first | omega | simp
+
+/-- The XML gives `DSB`'s fixed bits (`CRm` free) to `DSB` alone: `SSBB` and `PSSBB` (`CRm` 0000
+and 0100, which no option of Kraken's gives) are aliases within the same encoding. -/
+theorem instr_dsb_encodings_ok : Encoding.all.all (fun enc =>
+    enc.mask &&& 0xfffff0ff#32 &&& (enc.value ^^^ 0xd503309f#32) != 0 ||
+      enc.name ∈ (Cls.encodings .instr_dsb_iclass_memory_barrier).map (·.name)) = true := by
+  decide +kernel
+
 theorem instr_dmb_encodings_ok : Encoding.all.all (fun enc =>
     enc.mask &&& 0xfffff0ff#32 &&& (enc.value ^^^ 0xd50330bf#32) != 0 ||
       enc.name ∈ (Cls.encodings .instr_dmb).map (·.name)) = true := by
@@ -1826,6 +1840,8 @@ theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop := by
           · simp only [List.mem_singleton] at he; subst he
             exact unique_of (dmb_fixed ..) instr_dmb_encodings_ok enc henc hm
           · simp only [List.mem_singleton] at he; subst he
+            exact unique_of (dsb_fixed ..) instr_dsb_encodings_ok enc henc hm
+          · simp only [List.mem_singleton] at he; subst he
             exact unique_of isb_fixed instr_isb_encodings_ok enc henc hm
           · exact absurd rfl (hne _)
           · simp at he
@@ -2024,6 +2040,7 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
       all_goals try (obtain ⟨_, rfl⟩ := ldStPairEnc_mem he; simp [encoderClasses, Cls.name]; done)
       unfold encodeBarrier at he
       split at he
+      · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
       · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at he

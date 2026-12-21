@@ -51,11 +51,11 @@ exceptions do not change. The harness still exits 1 on any disagreement, so CI f
 has been looked at.
 
 Hardware column, for every class in scope (`translate/hw-diff.py`, `translate/README.md`): under
-QEMU, all 136 classes, seeds 1-3 x 800 tests (at least 5 per class), conditional branches both taken and
+QEMU, all 137 classes, seeds 1-3 x 800 tests (at least 5 per class), conditional branches both taken and
 not, `ADRP` on and off its own page: no disagreement. On real processors (hardware session 1,
 2026-12-20: Cortex-A520, Cortex-A720 and Cortex-X4 in a Steam Frame, and an Apple M3 under Lima;
-`translate/hw-session.sh`, 10 tests per class): no disagreement (`hwresults/`, `ASL_FINDINGS.md`
-finding 21).
+`translate/hw-session.sh`, 10 tests per class; the session predates `NOP` and `DSB` in scope):
+no disagreement (`hwresults/`, `ASL_FINDINGS.md` finding 21).
 
 ## Negative controls
 
@@ -81,7 +81,7 @@ a weaker statement may still be true, with a different proof.
 
 ## Current state
 
-`inScope` (136 instruction classes; every operand form listed is proved sound and complete):
+`inScope` (137 instruction classes; every operand form listed is proved sound and complete):
 
 | Family | Kraken operations | Notes |
 |---|---|---|
@@ -109,7 +109,7 @@ a weaker statement may still be true, with a different proof.
 | Prefetch | `PRFM` with `.imm` (no writeback) and `.reg`, every operation | offsets `0` to `32760`, multiples of 8; index as `LDR` (register offset, 8 bytes); a hint: the spec's `Prefetch` has no effect, reads no memory and checks no alignment, and Kraken goes on to the next instruction |
 | Load, literal | `LDR`, `LDRSW` from a label (`Literal.addr`) | a label a multiple of 4 from the instruction, within `±1 MiB`; Kraken and the spec load from the label's address |
 | Load and store pair | `LDP`, `STP`, `LDPSW` with `.imm`, signed offset, pre- and post-indexed | offsets `-64 * size` to `63 * size`, multiples of the size; `SP` as base; a writeback base that is also a transfer register, and a load pair with equal destinations, are excluded (below) |
-| Barriers and hints | `DMB` (every option), `ISB`, `NOP` | no-ops in Kraken pending its memory model (Kraken issue #353), sound for one instruction run by a single agent (GAP-14); the spec's barriers have no effect, and `ISB`'s branch record is off at EL0 (`Inv.noBrbe`); `NOP` ends by an end of the instruction with reason `Retired`, which `step` takes as completion (`TRUST.md`), and its word is proved under both classes Arm's XML matches to it, `NOP` and the generic hint `HINT` (`DecodeCovered`); `DSB` pending a statement change (its spec reads `SCR_EL3`/`HCRX_EL2` bits whose width `Inv` does not fix) |
+| Barriers and hints | `DMB` and `DSB` (every option), `ISB`, `NOP` | no-ops in Kraken pending its memory model (Kraken issue #353), sound for one instruction run by a single agent (GAP-14); the spec's barriers have no effect, and `ISB`'s branch record is off at EL0 (`Inv.noBrbe`); `DSB`'s `CRm` is never 0000 or 0100 (`SSBB`, `PSSBB`), and its nXS qualifier (FEAT_XS) reads `HCRX_EL2` after asking whether EL2 uses AArch32, which needs EL2 implemented when FEAT_HCX is (`Inv.hcxEl2`, a rule of Arm's feature model); `NOP` ends by an end of the instruction with reason `Retired`, which `step` takes as completion (`TRUST.md`), and its word is proved under both classes Arm's XML matches to it, `NOP` and the generic hint `HINT` (`DecodeCovered`) |
 
 Both register widths throughout, where Kraken has them. `imprecise`: empty. `excluded`: branch and
 address targets not in `ConstExpr.parserForm` (below), and the loads and stores the spec leaves
@@ -118,8 +118,8 @@ register, and a load pair with two equal destinations; Kraken issue #396). For e
 the encoder encodes,
 `unpredictable_justified` proves Kraken unsound (it completes where an allowed choice makes the spec
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
-Not yet in scope: `DSB`, `PRFM` with writeback (Kraken's parser rejects it; the spec has
-no such form), and everything Kraken has no syntax for (`PRFM` from a label, `PRFUM`). Kraken's
+Outside Kraken's syntax, and so out of scope: `PRFM` with writeback (Kraken's parser rejects it,
+and the spec has no such form), `PRFM` from a label and `PRFUM` (Kraken has no such operation). Kraken's
 `ldr x, =imm` (`Literal.pool`, which `LDRSW` takes too) is not one instruction (the assembler
 places the constant in a pool) and stays out of scope, for `LDR` and `LDRSW` alike.
 

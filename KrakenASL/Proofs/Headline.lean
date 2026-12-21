@@ -12,6 +12,7 @@ public import KrakenASL.Proofs.Carry
 public import KrakenASL.Proofs.CondCmp
 public import KrakenASL.Proofs.CondSel
 public import KrakenASL.Proofs.Decode
+public import KrakenASL.Proofs.Dsb
 public import KrakenASL.Proofs.Logic
 public import KrakenASL.Proofs.LdrStrIdx
 public import KrakenASL.Proofs.LdStPair
@@ -251,6 +252,7 @@ theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i :
     case STP => exact (Proofs.LdStPair.stp_matchesASL _ _ _ _ hs h).toMatchesASL
     case LDPSW => exact (Proofs.LdStPair.ldpsw_matchesASL _ _ _ hs h).toMatchesASL
     case DMB => exact (Proofs.Barriers.dmb_matchesASL _).toMatchesASL
+    case DSB => exact (Proofs.Dsb.dsb_matchesASL _).toMatchesASL
     case ISB => exact Proofs.Barriers.isb_matchesASL.toMatchesASL
     case NOP => exact (Proofs.Barriers.nop_matchesASL _).toMatchesASL
     all_goals
