@@ -1861,6 +1861,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictExprBas
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictLevel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolyInstStrictWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivProofGateCoreSafeBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivProofGateCoreSafeCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivProofGateCoreSafeExprEq
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivProofGateCoreSafeMData
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivProofGateCoreSafeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBaseWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeAddIndGlueBuilders
