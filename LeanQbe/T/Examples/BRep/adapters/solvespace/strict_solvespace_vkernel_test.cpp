@@ -737,6 +737,48 @@ void test_8_r2_adversarial_regressions() {
     };
     check(!build_analytic_extrude_2d({0,0,0}, {1,0,0}, {0,1,0}, {0,0,1}, 0, 5, {sq, bad_hole}, 0, 0, 0xFF808080u, lh_bad, err),
           "P1-5: build_analytic_extrude_2d rejects hole outside outer loop via earclip_face_2d");
+
+    /* [P0-A] Opposing top+bottom blind pockets: concentric & offset colliding MUST fail closed,
+     * while non-overlapping opposing blind pockets MUST succeed cleanly in FreeCAD 1.1.3! */
+    StrictAnalyticSolid box_p0a, c_top8, c_bot12, c_off_t, c_off_b, c_ok_t, c_ok_b;
+    StrictAnalyticSolid after_top8, coll_conc, after_off_t, coll_off, after_ok_t, ok_both;
+    ok = build_analytic_box(0, 0, 0, 40, 30, 20, 0xFF80A0C0u, box_p0a, err)
+      && build_analytic_cylinder({20, 15, 8},  {0, 0, 1}, 5.0, 12.0, 0xFF80A0C0u, c_top8,  err)
+      && build_analytic_cylinder({20, 15, 0},  {0, 0, 1}, 5.0, 12.0, 0xFF80A0C0u, c_bot12, err)
+      && try_analytic_extrude_cyl_boolean(box_p0a, c_top8, BREP_BSP3D_OP_DIFF, after_top8, err);
+    check(ok && !try_analytic_extrude_cyl_boolean(after_top8, c_bot12, BREP_BSP3D_OP_DIFF, coll_conc, err),
+          "R3 P0-A1: Concentric colliding opposing blind pockets z=[8,20] & z=[0,12] fail closed");
+
+    ok = build_analytic_cylinder({20, 15, 6}, {0, 0, 1}, 6.0, 14.0, 0xFF80A0C0u, c_off_t, err)
+      && build_analytic_cylinder({22, 15, 0}, {0, 0, 1}, 5.0, 14.0, 0xFF80A0C0u, c_off_b, err)
+      && try_analytic_extrude_cyl_boolean(box_p0a, c_off_t, BREP_BSP3D_OP_DIFF, after_off_t, err);
+    check(ok && !try_analytic_extrude_cyl_boolean(after_off_t, c_off_b, BREP_BSP3D_OP_DIFF, coll_off, err),
+          "R3 P0-A2: Offset colliding opposing blind pockets (20,15,r=6,z=[6,20]) & (22,15,r=5,z=[0,14]) fail closed");
+
+    ok = build_analytic_cylinder({20, 15, 12}, {0, 0, 1}, 5.0, 8.0, 0xFF80A0C0u, c_ok_t, err)
+      && build_analytic_cylinder({20, 15, 0},  {0, 0, 1}, 5.0, 8.0, 0xFF80A0C0u, c_ok_b, err)
+      && try_analytic_extrude_cyl_boolean(box_p0a, c_ok_t, BREP_BSP3D_OP_DIFF, after_ok_t, err)
+      && try_analytic_extrude_cyl_boolean(after_ok_t, c_ok_b, BREP_BSP3D_OP_DIFF, ok_both, err);
+    double exp_non_ov = 40.0 * 30.0 * 20.0 - 2.0 * kPi * 25.0 * 8.0;
+    check(ok && std::fabs(ok_both.exact_volume - exp_non_ov) / exp_non_ov < 1e-9,
+          "R3 P0-A3: Non-overlapping opposing blind pockets z=[12,20] & z=[0,8] succeed (vol="
+          + std::to_string(ok_both.exact_volume) + ")");
+    if (ok && export_analytic_step_v3_file(ok_both,
+            std::filesystem::path(g_step_dir) / "r3_p0a_opposing_pockets.step",
+            BREP_STEPV3_FLAG_AP242 | BREP_STEPV3_FLAG_SCALE6, err)) {
+        record_step("r3_p0a_opposing_pockets", "r3_p0a_opposing_pockets.step",
+                    exp_non_ov, 1e-5, 1, 1, static_cast<int>(ok_both.faces.size()), 1e-5);
+    }
+
+    /* [P2-A] Non-finite arc center or non-positive arc radius fails closed BEFORE s6_i64 clamping! */
+    AnalyticLoop2D bad_arc;
+    double qnan = std::numeric_limits<double>::quiet_NaN();
+    bad_arc.segs = {
+        {true, 5, 0, -5, 0, qnan, 0, 5.0, true, 0},
+        {true, -5, 0, 5, 0, 0, 0, 5.0, true, 0}
+    };
+    check(!build_analytic_extrude_2d({0,0,0}, {1,0,0}, {0,1,0}, {0,0,1}, 0, 5, {bad_arc}, 0, 0, 0xFF808080u, lh_bad, err),
+          "R3 P2-A: build_analytic_extrude_2d rejects NaN arc center fail-closed");
 }
 
 } // namespace

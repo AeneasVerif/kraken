@@ -1008,6 +1008,109 @@ void test_r2_regressions_strict() {
               && ex->verifiedStatus == "FAIL_CLOSED (FORCE_TO_MESH_UNSUPPORTED)",
               "P1-2: forceToMesh=true fails closed explicitly (" + ex->verifiedStatus + ")");
     }
+
+    /* [R3 P0-B] Flush poly boss enclosing a hole OR edge-crossing a hole MUST fail closed! */
+    {
+        auto make_plate_with_hole = [](double hx, double hy, double hr) -> std::shared_ptr<CagStrictShell> {
+            auto plate = std::make_shared<CagStrictShell>();
+            plate->kind = CagStrictShell::Kind::ANALYTIC;
+            std::string err;
+            slvs_vkstrict::AnalyticLoop2D outer, hole;
+            outer.is_hole = false;
+            outer.segs = {
+                {false, 0, 0, 40, 0, 0, 0, 0, true, 0}, {false, 40, 0, 40, 30, 0, 0, 0, true, 0},
+                {false, 40, 30, 0, 30, 0, 0, 0, true, 0}, {false, 0, 30, 0, 0, 0, 0, 0, true, 0}
+            };
+            hole.is_hole = true;
+            double px[4] = {hx + hr, hx, hx - hr, hx};
+            double py[4] = {hy, hy - hr, hy, hy + hr};
+            for (int k = 0; k < 4; k++) {
+                int kn = (k + 1) & 3;
+                hole.segs.push_back({true, px[k], py[k], px[kn], py[kn], hx, hy, hr, false, 0u});
+            }
+            slvs_vkstrict::build_analytic_extrude_2d({0,0,0}, {1,0,0}, {0,1,0}, {0,0,1}, 0.0, 20.0,
+                                                     {outer, hole}, 0, 0, 0xFF80A0C0u, plate->analytic, err);
+            return plate;
+        };
+        auto make_poly_boss = [](int64_t x0, int64_t y0, int64_t x1, int64_t y1) -> std::shared_ptr<CagStrictShell> {
+            auto boss = std::make_shared<CagStrictShell>();
+            boss->kind = CagStrictShell::Kind::POLY;
+            std::string err;
+            std::vector<BrepProfSeg> bsegs = {
+                {BREP_PPROD_SEG_LINE, x0, y0, x1, y0, 0, 0, 1}, {BREP_PPROD_SEG_LINE, x1, y0, x1, y1, 0, 0, 2},
+                {BREP_PPROD_SEG_LINE, x1, y1, x0, y1, 0, 0, 3}, {BREP_PPROD_SEG_LINE, x0, y1, x0, y0, 0, 0, 4}
+            };
+            slvs_vkstrict::produce_poly_extrude({{0, 4, 0, 0}}, bsegs, 20, 30, 1, 1, 2, boss->poly, err);
+            return boss;
+        };
+        auto p_enc = make_plate_with_hole(20.0, 15.0, 3.0);
+        auto b_enc = make_poly_boss(10, 5, 30, 25);
+        std::string st_enc;
+        auto r_enc = CagStrictBoolean(*p_enc, *b_enc, Group::CombineAs::UNION, &st_enc);
+        check(!r_enc, "R3 P0-B1: Flush poly boss [10,30]x[5,25] enclosing hole (20,15,r=3) fails closed (" + st_enc + ")");
+
+        auto p_crs = make_plate_with_hole(15.0, 10.0, 2.0);
+        auto b_crs = make_poly_boss(10, 10, 30, 20);
+        std::string st_crs;
+        auto r_crs = CagStrictBoolean(*p_crs, *b_crs, Group::CombineAs::UNION, &st_crs);
+        check(!r_crs, "R3 P0-B2: Flush poly boss [10,30]x[10,20] edge-crossing hole (15,10,r=2) fails closed (" + st_crs + ")");
+    }
+
+    /* [R3 P1-A] TWO_SIDED even-count ROTATE with |step_th| > pi (n_fold=19, k_mult=10 & k_mult=11):
+     * verifies negative cos(param_th) sign in BOTH cyclotomic & algebraic half-angle fallback! */
+    {
+        auto test_rot19 = [](int k_mult, const char *label, const char *step_tag) {
+            SS.NewFile(); SS.AfterNewFile();
+            hGroup g_s = SS.GW.activeGroup;
+            Group *sg = SK.GetGroup(g_s);
+            add_constrained_rect(g_s, sg->activeWorkplane, {0,0,0}, {1,0,0}, {0,1,0}, 12, -1, 4, 2, sg->predef.origin, false);
+            hGroup g_ex = add_extrude_group(g_s, sg->activeWorkplane, Group::CombineAs::UNION, {0,0,5}, "p1a-lug", RGBi(110,170,210));
+            Group gr = {};
+            gr.visible = true; gr.color = RGBi(110,170,210); gr.scale = 1.0;
+            gr.type = Group::Type::ROTATE; gr.opA = g_ex;
+            gr.subtype = Group::Subtype::TWO_SIDED;
+            gr.valA = 2.0; /* ap in {-1, +1} -> rotations +/- param_th! */
+            gr.predef.origin = sg->predef.origin;
+            gr.predef.entityB = SK.GetEntity(sg->activeWorkplane)->normal;
+            gr.meshCombine = Group::CombineAs::UNION; gr.name = label; gr.order = SK.group.n;
+            hGroup h_gr = SK.group.AddAndAssignId(&gr);
+            SS.GW.activeGroup = h_gr;
+            SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+            /* step_th = 2*param_th = k_mult*(2*pi/19) => param_th = k_mult*pi/19 in (pi/2, pi) -> cos(param_th) < 0! */
+            double param_th = static_cast<double>(k_mult) * PI / 19.0;
+            SK.GetParam(SK.GetGroup(h_gr)->h.param(3))->val = param_th;
+            SS.MarkGroupDirty(h_gr);
+            SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+            Group *rg = SK.GetGroup(h_gr);
+            rg->GenerateDisplayItems();
+            /* Both copies (+/-param_th with cos < 0) MUST have centroid x < 0 (mean x = 14*cos(param_th) < 0)! */
+            double sx = 0.0, sy_pos = 0.0, sy_neg = 0.0;
+            int n_tot_t = 0, n_pos = 0, n_neg = 0;
+            for (const STriangle &t : rg->displayMesh.l) {
+                double cx = (t.a.x + t.b.x + t.c.x) / 3.0;
+                double cy = (t.a.y + t.b.y + t.c.y) / 3.0;
+                sx += cx; n_tot_t++;
+                if (cy > 0.0) { sy_pos += cy; n_pos++; }
+                else          { sy_neg += cy; n_neg++; }
+            }
+            double mean_x = (n_tot_t > 0) ? (sx / n_tot_t) : 0.0;
+            double exp_x = 14.0 * std::cos(param_th); /* negative! */
+            double exp_v = 2.0 * (4.0 * 2.0 * 5.0);
+            double got_v = rg->runningStrictBrep ? rg->runningStrictBrep->volume() : 0.0;
+            check(is_verified(rg) && n_pos > 0 && n_neg > 0 && mean_x < -0.5
+                  && std::fabs(mean_x - exp_x) < 0.25 && std::fabs(got_v - exp_v) / exp_v < 1e-3,
+                  std::string("R3 P1-A: ") + label + " mean_x=" + std::to_string(mean_x)
+                  + " (expected " + std::to_string(exp_x) + " < 0, vol=" + std::to_string(got_v) + ")");
+            if (step_tag) {
+                StepFileWriter sfw = {};
+                std::string sp = g_step_dir + "/" + step_tag + ".step";
+                sfw.ExportSurfacesTo(Platform::Path::From(sp));
+                if (verify_step_on_disk(sp)) record_step(step_tag, std::string(step_tag) + ".step", exp_v, 1e-3, 1e-4);
+            }
+        };
+        test_rot19(10, "rot19-k10-94.7deg", "e2e_r3_p1a_rot19_k10");
+        test_rot19(11, "rot19-k11-104.2deg-fallback", "e2e_r3_p1a_rot19_k11");
+    }
 }
 
 } // namespace

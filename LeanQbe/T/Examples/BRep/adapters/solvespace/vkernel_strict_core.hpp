@@ -1607,11 +1607,20 @@ inline bool poly_boolean_op(const StrictPolyShell &a_in, const StrictPolyShell &
                     if (merged.hdr.n_shells == 1ULL) {
                         cur = std::move(merged);
                     } else {
-                        /* Multi-shell merged result (e.g. cavity): split into components, keep outer as cur. */
+                        /* P2-B: Multi-shell merged result (e.g. cavity): split into components and pick
+                         * the positive-volume outer shell as cur rather than assuming mcomps[0]! */
                         std::vector<StrictPolyShell> mcomps;
                         if (!split_shell_components(merged, mcomps, err) || mcomps.empty()) return false;
-                        cur = std::move(mcomps[0]);
-                        for (size_t mi = 1; mi < mcomps.size(); mi++) next_r.push_back(std::move(mcomps[mi]));
+                        size_t outer_idx = 0;
+                        double best_vol = -1e300;
+                        for (size_t mi = 0; mi < mcomps.size(); mi++) {
+                            double mv = poly_shell_signed_volume(mcomps[mi]);
+                            if (mv > best_vol) { best_vol = mv; outer_idx = mi; }
+                        }
+                        cur = std::move(mcomps[outer_idx]);
+                        for (size_t mi = 0; mi < mcomps.size(); mi++) {
+                            if (mi != outer_idx) next_r.push_back(std::move(mcomps[mi]));
+                        }
                     }
                 } else {
                     next_r.push_back(std::move(ac));

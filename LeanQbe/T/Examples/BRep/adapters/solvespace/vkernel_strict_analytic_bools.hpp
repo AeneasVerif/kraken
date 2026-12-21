@@ -580,6 +580,23 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
         && !check_disjoint_from(host.meta.occupied_top, /*skip_first_outer=*/false)) return false;
     if ((is_through || blind_bot || boss_bot)
         && !check_disjoint_from(host.meta.occupied_bot, /*skip_first_outer=*/false)) return false;
+    /* P0-A: Reject opposing blind pockets whose 3D cylinders collide (2D overlap AND z-interval overlap)! */
+    if (blind_top) {
+        for (const auto &pk : host.meta.pockets_bot) {
+            if (cz0 <= pk.z1 + 1e-4 && hz1 >= pk.z0 - 1e-4
+                && !check_disjoint_from({pk.loop}, /*skip_first_outer=*/false)) {
+                return false;
+            }
+        }
+    }
+    if (blind_bot) {
+        for (const auto &pk : host.meta.pockets_top) {
+            if (hz0 <= pk.z1 + 1e-4 && cz1 >= pk.z0 - 1e-4
+                && !check_disjoint_from({pk.loop}, /*skip_first_outer=*/false)) {
+                return false;
+            }
+        }
+    }
 
     auto make_circle_loop = [&](bool is_hole) -> AnalyticLoop2D {
         AnalyticLoop2D clp;
@@ -769,13 +786,20 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
         if (!out.finalize_twins(err)) return false;
         double cyl_vol = kPi * r * r * std::fabs(z_end - z_cap);
         out.exact_volume = is_pocket ? (host.exact_volume - cyl_vol) : (host.exact_volume + cyl_vol);
-        /* P0-1: preserve host extrude frame, set has_3d_features=true, and record occupied cap loop
-         * SEPARATELY from profile_loops! */
+        /* P0-1 / P0-A: preserve host extrude frame, set has_3d_features=true, and record occupied cap loop
+         * & pocket z-interval SEPARATELY from profile_loops! */
         out.meta = host.meta;
         out.meta.kind = AnalyticPrimKind::EXTRUDE_2D;
         out.meta.has_3d_features = true;
-        if (cap_fid == 1u) out.meta.occupied_top.push_back(make_circle_loop(/*is_hole=*/true));
-        else               out.meta.occupied_bot.push_back(make_circle_loop(/*is_hole=*/true));
+        AnalyticLoop2D occ_lp = make_circle_loop(/*is_hole=*/true);
+        double pz0 = std::min(z_cap, z_end), pz1 = std::max(z_cap, z_end);
+        if (cap_fid == 1u) {
+            out.meta.occupied_top.push_back(occ_lp);
+            if (is_pocket) out.meta.pockets_top.push_back({occ_lp, pz0, pz1});
+        } else {
+            out.meta.occupied_bot.push_back(occ_lp);
+            if (is_pocket) out.meta.pockets_bot.push_back({occ_lp, pz0, pz1});
+        }
         out.recompute_bbox();
         return validate_analytic_solid_x64(out, BREP_STEPV3_FLAG_AP214 | BREP_STEPV3_FLAG_SCALE6, err);
     }

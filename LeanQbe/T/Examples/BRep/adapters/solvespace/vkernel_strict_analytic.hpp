@@ -100,6 +100,11 @@ enum class AnalyticPrimKind : uint32_t {
     EXTRUDE_2D
 };
 
+struct PocketOcc {
+    AnalyticLoop2D loop;
+    double         z0 = 0.0, z1 = 0.0;
+};
+
 struct AnalyticPrimMeta {
     AnalyticPrimKind            kind = AnalyticPrimKind::GENERAL;
     Vec3d                       orig{}, u_ax{1,0,0}, v_ax{0,1,0}, w_ax{0,0,1};
@@ -107,10 +112,12 @@ struct AnalyticPrimMeta {
     double                      z0 = 0.0, z1 = 0.0;
     double                      bmin[3] = {0,0,0}, bmax[3] = {0,0,0};
     std::vector<AnalyticLoop2D> profile_loops;
-    /* Track 3D cap features separately from 2D through-profile loops (P0-1)! */
+    /* Track 3D cap features & pocket z-intervals separately from 2D through-profile loops (P0-1, P0-A)! */
     bool                        has_3d_features = false;
     std::vector<AnalyticLoop2D> occupied_top;
     std::vector<AnalyticLoop2D> occupied_bot;
+    std::vector<PocketOcc>      pockets_top;
+    std::vector<PocketOcc>      pockets_bot;
     uint32_t                    top_entity = 0u, bot_entity = 0u;
 };
 
@@ -784,6 +791,145 @@ inline std::vector<AnalyticSeg2D> split_large_arcs(const std::vector<AnalyticSeg
     return out;
 }
 
+/* Exact 2D segment/arc distance and verified earclip_face_2d cap validation helpers (P0-B, P1-5, P2-A). */
+inline double pt_seg_dist_2d(double px, double py, double ax, double ay, double bx, double by) {
+    double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    double t = (l2 > 1e-18) ? std::clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0.0, 1.0) : 0.0;
+    return std::hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+inline double seg_seg_dist_2d(double ax, double ay, double bx, double by,
+                              double cx, double cy, double dx, double dy) {
+    auto cr = [](double ux, double uy, double vx, double vy) { return ux * vy - uy * vx; };
+    double o1 = cr(bx - ax, by - ay, cx - ax, cy - ay);
+    double o2 = cr(bx - ax, by - ay, dx - ax, dy - ay);
+    double o3 = cr(dx - cx, dy - cy, ax - cx, ay - cy);
+    double o4 = cr(dx - cx, dy - cy, bx - cx, by - cy);
+    if (o1 * o2 < 0.0 && o3 * o4 < 0.0) return 0.0;
+    return std::min({pt_seg_dist_2d(ax, ay, cx, cy, dx, dy),
+                     pt_seg_dist_2d(bx, by, cx, cy, dx, dy),
+                     pt_seg_dist_2d(cx, cy, ax, ay, bx, by),
+                     pt_seg_dist_2d(dx, dy, ax, ay, bx, by)});
+}
+
+inline double seg_arc_dist_2d(double ax, double ay, double bx, double by, const AnalyticSeg2D &s) {
+    double a0 = std::atan2(s.y0 - s.cy, s.x0 - s.cx);
+    double a1 = std::atan2(s.y1 - s.cy, s.x1 - s.cx);
+    double da = a1 - a0;
+    if (s.ccw) { while (da <= 1e-12) da += 2.0 * kPi; }
+    else       { while (da >= -1e-12) da -= 2.0 * kPi; }
+    auto ang_on_arc = [&](double ang) -> bool {
+        double d = s.ccw ? (ang - a0) : (a0 - ang);
+        while (d < 0.0) d += 2.0 * kPi;
+        while (d >= 2.0 * kPi) d -= 2.0 * kPi;
+        double span = std::fabs(da);
+        return (d <= span + 1e-9) || (2.0 * kPi - d <= 1e-9);
+    };
+    double ux = bx - ax, uy = by - ay, fx = ax - s.cx, fy = ay - s.cy;
+    double qa = ux * ux + uy * uy;
+    if (qa > 1e-18) {
+        double qb = 2.0 * (fx * ux + fy * uy);
+        double qc = fx * fx + fy * fy - s.radius * s.radius;
+        double disc = qb * qb - 4.0 * qa * qc;
+        if (disc >= -1e-12) {
+            double sq = std::sqrt(std::max(0.0, disc));
+            double ts[2] = {(-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa)};
+            for (double t : ts) {
+                if (t >= -1e-9 && t <= 1.0 + 1e-9) {
+                    double tc = std::clamp(t, 0.0, 1.0);
+                    double px = ax + tc * ux, py = ay + tc * uy;
+                    if (ang_on_arc(std::atan2(py - s.cy, px - s.cx))) return 0.0;
+                }
+            }
+        }
+    }
+    double best = std::min(pt_seg_dist_2d(s.x0, s.y0, ax, ay, bx, by),
+                           pt_seg_dist_2d(s.x1, s.y1, ax, ay, bx, by));
+    auto check_pt = [&](double px, double py) {
+        double d = std::hypot(px - s.cx, py - s.cy);
+        if (d > 1e-12 && ang_on_arc(std::atan2(py - s.cy, px - s.cx))) {
+            best = std::min(best, std::fabs(d - s.radius));
+        }
+    };
+    check_pt(ax, ay);
+    check_pt(bx, by);
+    if (qa > 1e-18) {
+        double tq = std::clamp(((s.cx - ax) * ux + (s.cy - ay) * uy) / qa, 0.0, 1.0);
+        check_pt(ax + tq * ux, ay + tq * uy);
+    }
+    return best;
+}
+
+inline double seg_to_analytic_seg_dist_2d(double ax, double ay, double bx, double by,
+                                          const AnalyticSeg2D &s) {
+    return s.is_arc ? seg_arc_dist_2d(ax, ay, bx, by, s)
+                    : seg_seg_dist_2d(ax, ay, bx, by, s.x0, s.y0, s.x1, s.y1);
+}
+
+inline bool validate_analytic_cap_loops(const std::vector<AnalyticLoop2D> &raw_loops, std::string &err) {
+    if (raw_loops.empty()) return fail(err, "empty cap loop list");
+    std::vector<std::pair<double, double>> cap_uv;
+    std::vector<VkPolyLoop2> cap_lps;
+    double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
+    for (size_t li = 0; li < raw_loops.size(); li++) {
+        AnalyticLoop2D lp = raw_loops[li];
+        if (lp.segs.size() < 2) return fail(err, "cap loop has < 2 segments");
+        for (const auto &s : lp.segs) {
+            if (!std::isfinite(s.x0) || !std::isfinite(s.y0) || !std::isfinite(s.x1) || !std::isfinite(s.y1)) {
+                return fail(err, "non-finite 2D segment in analytic cap");
+            }
+            if (s.is_arc && (!std::isfinite(s.cx) || !std::isfinite(s.cy)
+                             || !std::isfinite(s.radius) || !(s.radius > 1e-9))) {
+                return fail(err, "non-finite or non-positive arc radius in analytic cap");
+            }
+        }
+        double area = compute_analytic_loop_signed_area(lp);
+        bool want_ccw = (li == 0);
+        if ((want_ccw && area < 0.0) || (!want_ccw && area > 0.0)) {
+            std::reverse(lp.segs.begin(), lp.segs.end());
+            for (auto &s : lp.segs) { std::swap(s.x0, s.x1); std::swap(s.y0, s.y1); s.ccw = !s.ccw; }
+        }
+        size_t st = cap_uv.size();
+        for (const auto &s : lp.segs) {
+            if (!s.is_arc) {
+                cap_uv.push_back({s.x0, s.y0});
+            } else {
+                double a0 = std::atan2(s.y0 - s.cy, s.x0 - s.cx);
+                double a1 = std::atan2(s.y1 - s.cy, s.x1 - s.cx);
+                double da = a1 - a0;
+                if (s.ccw) { while (da <= 1e-12) da += 2.0 * kPi; }
+                else       { while (da >= -1e-12) da -= 2.0 * kPi; }
+                constexpr int kArcDiv = 4;
+                for (int k = 0; k < kArcDiv; k++) {
+                    double th = a0 + da * (static_cast<double>(k) / kArcDiv);
+                    double px = (k == 0) ? s.x0 : (s.cx + s.radius * std::cos(th));
+                    double py = (k == 0) ? s.y0 : (s.cy + s.radius * std::sin(th));
+                    cap_uv.push_back({px, py});
+                }
+            }
+        }
+        if (cap_uv.size() - st < 3) return fail(err, "degenerate cap loop in analytic extrude");
+        cap_lps.push_back({st, cap_uv.size() - st});
+    }
+    for (const auto &p : cap_uv) {
+        umin = std::min(umin, p.first); umax = std::max(umax, p.first);
+        vmin = std::min(vmin, p.second); vmax = std::max(vmax, p.second);
+    }
+    double sc = 131072.0 / std::max({umax - umin, vmax - vmin, 1e-9});
+    double uc = 0.5 * (umin + umax), vc = 0.5 * (vmin + vmax);
+    std::vector<VkPolyPt2> pts2(cap_uv.size());
+    for (size_t i = 0; i < cap_uv.size(); i++) {
+        pts2[i] = {static_cast<int64_t>(std::llround((cap_uv[i].first - uc) * sc)),
+                   static_cast<int64_t>(std::llround((cap_uv[i].second - vc) * sc))};
+    }
+    std::vector<VkPolyTri2> cap_tris;
+    int64_t cap_a2 = 0;
+    if (!earclip_face_2d(pts2, cap_lps, cap_tris, cap_a2) || cap_a2 <= 0) {
+        return fail(err, "analytic cap failed verified earclip_face_2d (self-intersecting or invalid hole)");
+    }
+    return true;
+}
+
 inline bool build_analytic_extrude_2d(const Vec3d &orig, const Vec3d &u_ax, const Vec3d &v_ax,
                                       const Vec3d &n_ax, double z0_in, double z1_in,
                                       const std::vector<AnalyticLoop2D> &raw_loops,
@@ -827,6 +973,16 @@ inline bool build_analytic_extrude_2d(const Vec3d &orig, const Vec3d &u_ax, cons
     double total_area = 0.0;
 
     for (size_t li = 0; li < raw_loops.size(); li++) {
+        /* P2-A: validate ALL segment endpoints & arc center/radius BEFORE split_large_arcs or s6_i64! */
+        for (const auto &s : raw_loops[li].segs) {
+            if (!std::isfinite(s.x0) || !std::isfinite(s.y0) || !std::isfinite(s.x1) || !std::isfinite(s.y1)) {
+                return fail(err, "non-finite 2D segment in analytic extrude");
+            }
+            if (s.is_arc && (!std::isfinite(s.cx) || !std::isfinite(s.cy)
+                             || !std::isfinite(s.radius) || !(s.radius > 1e-9))) {
+                return fail(err, "non-finite or non-positive arc radius in analytic extrude");
+            }
+        }
         AnalyticLoop2D lp = raw_loops[li];
         lp.segs = split_large_arcs(lp.segs);
         if (lp.segs.size() < 2) return fail(err, "analytic loop has < 2 segments after split");
@@ -879,53 +1035,7 @@ inline bool build_analytic_extrude_2d(const Vec3d &orig, const Vec3d &u_ax, cons
     if (total_area <= 1e-9) return fail(err, "non-positive net profile area in analytic extrude");
 
     /* Validate planar cap topology (no self-intersections, valid nested holes) via verified earclip_face_2d (P1-5)! */
-    {
-        std::vector<std::pair<double, double>> cap_uv;
-        std::vector<VkPolyLoop2> cap_lps;
-        double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
-        for (const auto &lp : norm_loops) {
-            size_t st = cap_uv.size();
-            for (const auto &s : lp.segs) {
-                if (!std::isfinite(s.x0) || !std::isfinite(s.y0) || !std::isfinite(s.x1) || !std::isfinite(s.y1)) {
-                    return fail(err, "non-finite 2D segment in analytic extrude");
-                }
-                if (!s.is_arc) {
-                    cap_uv.push_back({s.x0, s.y0});
-                } else {
-                    double a0 = std::atan2(s.y0 - s.cy, s.x0 - s.cx);
-                    double a1 = std::atan2(s.y1 - s.cy, s.x1 - s.cx);
-                    double da = a1 - a0;
-                    if (s.ccw) { while (da <= 1e-12) da += 2.0 * kPi; }
-                    else       { while (da >= -1e-12) da -= 2.0 * kPi; }
-                    constexpr int kArcDiv = 4;
-                    for (int k = 0; k < kArcDiv; k++) {
-                        double th = a0 + da * (static_cast<double>(k) / kArcDiv);
-                        double px = (k == 0) ? s.x0 : (s.cx + s.radius * std::cos(th));
-                        double py = (k == 0) ? s.y0 : (s.cy + s.radius * std::sin(th));
-                        cap_uv.push_back({px, py});
-                    }
-                }
-            }
-            if (cap_uv.size() - st < 3) return fail(err, "degenerate cap loop in analytic extrude");
-            cap_lps.push_back({st, cap_uv.size() - st});
-        }
-        for (const auto &p : cap_uv) {
-            umin = std::min(umin, p.first); umax = std::max(umax, p.first);
-            vmin = std::min(vmin, p.second); vmax = std::max(vmax, p.second);
-        }
-        double sc = 131072.0 / std::max({umax - umin, vmax - vmin, 1e-9});
-        double uc = 0.5 * (umin + umax), vc = 0.5 * (vmin + vmax);
-        std::vector<VkPolyPt2> pts2(cap_uv.size());
-        for (size_t i = 0; i < cap_uv.size(); i++) {
-            pts2[i] = {static_cast<int64_t>(std::llround((cap_uv[i].first - uc) * sc)),
-                       static_cast<int64_t>(std::llround((cap_uv[i].second - vc) * sc))};
-        }
-        std::vector<VkPolyTri2> cap_tris;
-        int64_t cap_a2 = 0;
-        if (!earclip_face_2d(pts2, cap_lps, cap_tris, cap_a2) || cap_a2 <= 0) {
-            return fail(err, "analytic extrude cap failed verified earclip_face_2d (self-intersecting or invalid hole)");
-        }
-    }
+    if (!validate_analytic_cap_loops(norm_loops, err)) return false;
 
     /* Bottom cap (-n) and Top cap (+n), both supporting arbitrary inner hole loops! */
     out.add_face_loops(BREP_STEPV3_SURF_PLANE, 1u,

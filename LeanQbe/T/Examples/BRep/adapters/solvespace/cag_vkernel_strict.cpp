@@ -507,37 +507,89 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
         }
         return inside;
     };
-    auto seg_dist_pt = [](const AnalyticSeg2D &s, double px, double py) -> double {
-        if (!s.is_arc) {
-            double dx = s.x1 - s.x0, dy = s.y1 - s.y0, l2 = dx * dx + dy * dy;
-            double t = (l2 > 1e-18) ? std::clamp(((px - s.x0)*dx + (py - s.y0)*dy) / l2, 0.0, 1.0) : 0.0;
-            return std::hypot(px - (s.x0 + t * dx), py - (s.y0 + t * dy));
+    auto pt_in_poly_2d = [&](double px, double py) -> bool {
+        bool inside = false;
+        for (size_t i = 0; i < bpts.size(); i++) {
+            size_t j = (i + 1) % bpts.size();
+            double ax = bpts[i].first, ay = bpts[i].second;
+            double bx = bpts[j].first, by = bpts[j].second;
+            if (((ay > py) != (by > py)) && (px < (bx - ax) * (py - ay) / (by - ay) + ax)) {
+                inside = !inside;
+            }
         }
-        return std::fabs(std::hypot(px - s.cx, py - s.cy) - s.radius);
+        return inside;
     };
     const auto &occ_cap = on_top ? host.meta.occupied_top : host.meta.occupied_bot;
+    /* P0-B (1): Every boss vertex MUST lie strictly inside host outer loop & outside all holes/cap features. */
     for (size_t i = 0; i < bpts.size(); i++) {
-        size_t j = (i + 1) % bpts.size();
-        double test_pts[2][2] = {
-            {bpts[i].first, bpts[i].second},
-            {0.5 * (bpts[i].first + bpts[j].first), 0.5 * (bpts[i].second + bpts[j].second)}
-        };
-        for (int tp = 0; tp < 2; tp++) {
-            double tx = test_pts[tp][0], ty = test_pts[tp][1];
-            if (!pt_in_analytic_loop(host.meta.profile_loops[0], tx, ty)) return false;
-            for (size_t li = 0; li < host.meta.profile_loops.size(); li++) {
-                if (li > 0 && pt_in_analytic_loop(host.meta.profile_loops[li], tx, ty)) return false;
-                for (const auto &s : host.meta.profile_loops[li].segs) {
-                    if (seg_dist_pt(s, tx, ty) <= 1e-3) return false;
-                }
-            }
-            for (const auto &olp : occ_cap) {
-                if (pt_in_analytic_loop(olp, tx, ty)) return false;
-                for (const auto &s : olp.segs) {
-                    if (seg_dist_pt(s, tx, ty) <= 1e-3) return false;
+        double tx = bpts[i].first, ty = bpts[i].second;
+        if (!pt_in_analytic_loop(host.meta.profile_loops[0], tx, ty)) return false;
+        for (size_t li = 1; li < host.meta.profile_loops.size(); li++) {
+            if (pt_in_analytic_loop(host.meta.profile_loops[li], tx, ty)) return false;
+        }
+        for (const auto &olp : occ_cap) {
+            if (pt_in_analytic_loop(olp, tx, ty)) return false;
+        }
+    }
+    /* P0-B (2): NO vertex or arc sample of any existing hole or cap feature may lie inside the boss
+     * (blocks bosses that enclose a smaller hole/pocket/boss!). */
+    auto loop_strictly_outside_boss = [&](const AnalyticLoop2D &lp) -> bool {
+        for (const auto &s : lp.segs) {
+            if (pt_in_poly_2d(s.x0, s.y0)) return false;
+            if (s.is_arc) {
+                double a0 = std::atan2(s.y0 - s.cy, s.x0 - s.cx);
+                double a1 = std::atan2(s.y1 - s.cy, s.x1 - s.cx);
+                double da = a1 - a0;
+                if (s.ccw) { while (da <= 1e-12) da += 2.0 * kPi; }
+                else       { while (da >= -1e-12) da -= 2.0 * kPi; }
+                for (int k = 1; k <= 3; k++) {
+                    double th = a0 + da * (static_cast<double>(k) / 4.0);
+                    if (pt_in_poly_2d(s.cx + s.radius * std::cos(th), s.cy + s.radius * std::sin(th))) {
+                        return false;
+                    }
                 }
             }
         }
+        return true;
+    };
+    for (size_t li = 1; li < host.meta.profile_loops.size(); li++) {
+        if (!loop_strictly_outside_boss(host.meta.profile_loops[li])) return false;
+    }
+    for (const auto &olp : occ_cap) {
+        if (!loop_strictly_outside_boss(olp)) return false;
+    }
+    /* P0-B (3): Exact 2D edge-to-segment and edge-to-arc distance > 1e-3 against ALL profile loops
+     * (including concave outer loop li==0!) and ALL cap features (blocks edge-crossing bosses!). */
+    for (size_t i = 0; i < bpts.size(); i++) {
+        size_t j = (i + 1) % bpts.size();
+        double ax = bpts[i].first, ay = bpts[i].second;
+        double bx = bpts[j].first, by = bpts[j].second;
+        for (const auto &plp : host.meta.profile_loops) {
+            for (const auto &s : plp.segs) {
+                if (seg_to_analytic_seg_dist_2d(ax, ay, bx, by, s) <= 1e-3) return false;
+            }
+        }
+        for (const auto &olp : occ_cap) {
+            for (const auto &s : olp.segs) {
+                if (seg_to_analytic_seg_dist_2d(ax, ay, bx, by, s) <= 1e-3) return false;
+            }
+        }
+    }
+    /* P0-B (4): Validate complete resulting cap topology via verified earclip_face_2d! */
+    const size_t nb = bpts.size();
+    AnalyticLoop2D occ_lp;
+    occ_lp.is_hole = true;
+    for (size_t k = 0; k < nb; k++) {
+        size_t kn = (k + 1) % nb;
+        occ_lp.segs.push_back({false, bpts[k].first, bpts[k].second,
+                               bpts[kn].first, bpts[kn].second, 0, 0, 0, false, 0u});
+    }
+    {
+        std::vector<AnalyticLoop2D> cap_check = host.meta.profile_loops;
+        cap_check.insert(cap_check.end(), occ_cap.begin(), occ_cap.end());
+        cap_check.push_back(occ_lp);
+        std::string cap_err;
+        if (!validate_analytic_cap_loops(cap_check, cap_err)) return false;
     }
     /* Check all boss points lie inside host bbox (and not outside host outer contour). */
     auto to_3d = [&](double x2, double y2, double zz) -> Vec3d {
@@ -547,7 +599,6 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
     out.has_vkab_grid = false;
     out.meta.kind = AnalyticPrimKind::GENERAL;
     uint32_t cap_fid = on_top ? 1u : 0u;
-    const size_t nb = bpts.size();
     std::vector<uint32_t> vc(nb), ve(nb), ec(nb), ee(nb), ev(nb);
     for (size_t k = 0; k < nb; k++) {
         vc[k] = out.add_vert(to_3d(bpts[k].first, bpts[k].second, z_cap));
@@ -611,13 +662,6 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
     out.meta = host.meta;
     out.meta.kind = AnalyticPrimKind::EXTRUDE_2D;
     out.meta.has_3d_features = true;
-    AnalyticLoop2D occ_lp;
-    occ_lp.is_hole = true;
-    for (size_t k = 0; k < nb; k++) {
-        size_t kn = (k + 1) % nb;
-        occ_lp.segs.push_back({false, bpts[k].first, bpts[k].second,
-                               bpts[kn].first, bpts[kn].second, 0, 0, 0, false, 0u});
-    }
     if (on_top) out.meta.occupied_top.push_back(std::move(occ_lp));
     else        out.meta.occupied_bot.push_back(std::move(occ_lp));
     out.recompute_bbox();
@@ -1406,11 +1450,15 @@ std::shared_ptr<CagStrictShell> CagStrictStepRepeat(
                     c_half = nc / rn; s_half = ns / rn;
                 }
             } else {
-                /* Algebraic half-angle from verified (c_step, s_step) for |step_th| <= pi:
-                 * cos(param_th) = +sqrt((1 + c_step)/2), sin(param_th) = sign(param_th)*sqrt((1 - c_step)/2). */
+                /* P1-A: Exact algebraic half-angle from verified (c_step, s_step) for ANY param_th
+                 * (pure arithmetic modulo 2*pi into (-pi, pi], ZERO std::cos/sin/tan!). */
+                double p_red = std::fmod(param_th, 2.0 * kPi);
+                if (p_red > kPi)   p_red -= 2.0 * kPi;
+                if (p_red <= -kPi) p_red += 2.0 * kPi;
                 c_half = std::sqrt(std::max(0.0, 0.5 * (1.0 + c_step)));
                 s_half = std::sqrt(std::max(0.0, 0.5 * (1.0 - c_step)));
-                if (param_th < 0.0) s_half = -s_half;
+                if (std::fabs(p_red) > 0.5 * kPi) c_half = -c_half;
+                if (p_red < 0.0)                  s_half = -s_half;
             }
         }
         auto eval_ap_cs = [&](int ap, double &ck, double &sk) {
