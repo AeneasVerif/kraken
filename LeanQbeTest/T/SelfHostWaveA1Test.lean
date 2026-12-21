@@ -247,9 +247,14 @@ private def runCmdChecked (cmd : String) (args : Array String)
   return out.stdout
 
 private def pickHostCC : IO String := do
-  for cc in ["clang", "gcc", "cc"] do
-    let r ← IO.Process.output { cmd := cc, args := #["--version"] }
-    if r.exitCode == 0 then return cc
+  for cc in ["/usr/bin/clang", "gcc", "cc", "clang"] do
+    try
+      let r ← IO.Process.output
+        { cmd := cc
+          args := #["-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-fsyntax-only", "/dev/null"] }
+      if r.exitCode == 0 then return cc
+    catch _ => pure ()
   throw (IO.userError "SelfHostWaveA1Test: no working host C compiler (clang/gcc/cc)")
 
 private def cByteArrayInit (cname : String) (ba : ByteArray) : String :=
@@ -460,7 +465,7 @@ private def textSectionBytes (objPath : System.FilePath) : IO Nat := do
   let env ← getEnv
   let perTarget : List (String × List Name × Nat × Nat) :=
     [ ("Dimacs.parseDimacs",   [``LeanQbe.T.Examples.Dimacs.parseDimacs], 20, 0)
-    , ("Std.LRAT.check",       [``Std.Tactic.BVDecide.LRAT.check],        70, 2)
+    , ("Std.LRAT.check",       [``Std.Tactic.BVDecide.LRAT.check],        60, 0)
     , ("Aiger19.parseAiger19", [``LeanQbe.T.Examples.Cec.Seq.parseAiger19], 20, 0)
     , ("Cec.cecCheckWith",     [``LeanQbe.T.Examples.Cec.Model.cecCheckWith], 85, 3)
     , ("Rega.lowerFlatFn",     [``LeanQbe.T.Rega.lowerFlatFn],           900, 60)

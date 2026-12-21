@@ -622,7 +622,7 @@ structure SfTcMemSafeCfg where
   rtNe : rt ≠ 0#64
   envPNe : envP ≠ 0#64
   natMaxLt : natMax.toNat < (lkMaxMpzLimbs - 1) * 8
-  mGe : 2 ^ 64 ≤ M
+  mGe : M = 0 ∨ 2 ^ 64 ≤ M
   recArityLt : ∀ nm rv, lkenv.find? nm = some (.recInfo rv) →
     rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64
 
