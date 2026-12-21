@@ -47,7 +47,9 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .div d | .idiv d | .xchg d _ => d.usedLabels
   | .cmovcc _ _ m | .adcx _ m | .adox _ m | .mulx _ _ m
   | .tzcnt _ m | .lzcnt _ m | .bsf _ m | .bsr _ m | .popcnt _ m
-  | .shlx _ m _ | .shrx _ m _ | .sarx _ m _ => m.usedLabels
+  | .shlx _ m _ | .shrx _ m _ | .sarx _ m _
+  | .andn _ _ m | .bextr _ m _ | .blsi _ m | .blsmsk _ m | .blsr _ m
+  | .bzhi _ m _ | .pdep _ _ m | .pext _ _ m => m.usedLabels
   | .rorx _ m i => m.usedLabels ++ i.usedLabels
   | .imul d m o => (d.elim [] RegOrMem.usedLabels) ++ m.usedLabels ++ o.usedLabels
   | .lea _ a | .prefetch _ a => a.usedLabels

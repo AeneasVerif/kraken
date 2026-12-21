@@ -839,6 +839,61 @@ set_option maxHeartbeats 1000000
     let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
     let v := a.sshiftRight count
     next (s.setReg dst v))
+  | .andn dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    let v := ~~~(s.regs.get src1) &&& b
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with
+      status := { status with cf := false, zf := v == 0, sf := v.msb, of := false } }))
+  | .bextr dst src ctrl =>
+    src.interp s p (fun a s =>
+    let c := s.regs.get ctrl
+    let start := (c.take 8).toNat
+    let len := (c.extractLsb' 8 8).toNat
+    let v := (a.extractLsb' start len).setWidth w.bits
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with status := { status with cf := false, zf := v == 0, of := false } }))
+  | .blsi dst src =>
+    src.interp s p (fun a s =>
+    let v := (-a) &&& a
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with
+      status := { status with cf := a != 0, zf := v == 0, sf := v.msb, of := false } }))
+  | .blsmsk dst src =>
+    src.interp s p (fun a s =>
+    let v := (a - 1) ^^^ a
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with
+      status := { status with cf := a == 0, zf := false, sf := v.msb, of := false } }))
+  | .blsr dst src =>
+    src.interp s p (fun a s =>
+    let v := (a - 1) &&& a
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with
+      status := { status with cf := a == 0, zf := v == 0, sf := v.msb, of := false } }))
+  | .bzhi dst src idx =>
+    src.interp s p (fun a s =>
+    let n := ((s.regs.get idx).take 8).toNat
+    let v := if n < w.bits then a &&& ((1#w.bits <<< n) - 1) else a
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with
+      status := { status with cf := n >= w.bits, zf := v == 0, sf := v.msb, of := false } }))
+  | .pdep dst src mask =>
+    mask.interp s p (fun mask s =>
+    let a := s.regs.get src
+    let (v, _) := Fin.foldl w.bits (fun (acc, k) m =>
+      if mask.getLsbD m.val then
+        (if a.getLsbD k then acc ||| (1#w.bits <<< m.val) else acc, k + 1)
+      else (acc, k)) (0#w.bits, 0)
+    next (s.setReg dst v))
+  | .pext dst src mask =>
+    mask.interp s p (fun mask s =>
+    let a := s.regs.get src
+    let (v, _) := Fin.foldl w.bits (fun (acc, k) m =>
+      if mask.getLsbD m.val then
+        (if a.getLsbD m.val then acc ||| (1#w.bits <<< k) else acc, k + 1)
+      else (acc, k)) (0#w.bits, 0)
+    next (s.setReg dst v))
   | .jcc cc l =>
     if cc.interp s.status
     then jmp (label! l) s

@@ -251,6 +251,14 @@ inductive Operation (w : Width)
   | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | andn (_ : Reg w) (src1 : Reg w) (src2 : RegOrMem w)
+  | bextr (_ : Reg w) (src : RegOrMem w) (ctrl : Reg w)
+  | blsi (_ : Reg w) (src : RegOrMem w)
+  | blsmsk (_ : Reg w) (src : RegOrMem w)
+  | blsr (_ : Reg w) (src : RegOrMem w)
+  | bzhi (_ : Reg w) (src : RegOrMem w) (idx : Reg w)
+  | pdep (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
+  | pext (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
   -- Flag control
   | cld
   | std
