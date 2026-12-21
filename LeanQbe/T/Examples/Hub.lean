@@ -1622,6 +1622,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Late
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7RecRules
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Top
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10Bucket1Plug
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepModeV
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepWitness
@@ -1757,7 +1758,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheck
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheckBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdBuild
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdCfg
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdPrep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecInit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissat
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissatFail
@@ -1782,6 +1785,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKis
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatPhases
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepLockstep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMem
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMulti6
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepOp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepSimple
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll

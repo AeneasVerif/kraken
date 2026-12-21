@@ -1,14 +1,19 @@
 # Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 # Released under Apache 2.0 license as described in the file LICENSE.
 #
-# Usage: make DUNE3D_DIR=/path/to/dune3d [X64_OBJ=/tmp/.../verified_brep_pure_gpr_full_x64.o]
+# Usage:
+#   make DUNE3D_DIR=/path/to/dune3d [X64_OBJ=/tmp/.../verified_brep_pure_gpr_full_x64.o]
+#   make strict_test X64_OBJ_DIR=/tmp/.../x64_objs [BUILD_DIR=/tmp/...]
+#   make strict_test_asan X64_OBJ_DIR=/tmp/.../x64_objs [BUILD_DIR=/tmp/...]
 
 CC := gcc
 CXX := g++
 BREP_ROOT := ../..
 RUNTIME_DIR := $(BREP_ROOT)/runtime
 TEST_DIR := $(BREP_ROOT)/test
+SCRIPTS_DIR := $(BREP_ROOT)/scripts
 BUILD_DIR ?= /tmp/leanqbe_brep_build
+X64_OBJ_DIR ?= $(BUILD_DIR)
 X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
 BEZIER_X64_OBJ ?= $(BUILD_DIR)/verified_brep_bezier_cert_x64.o
 STEP_EXPORT_X64_OBJ ?= $(BUILD_DIR)/verified_brep_step_export_x64.o
@@ -19,8 +24,35 @@ EXTRA_CFLAGS ?=
 EXTRA_CXXFLAGS ?=
 EXTRA_LDFLAGS ?=
 
+STRICT_VERIFIED_OBJS := \
+	$(X64_OBJ_DIR)/verified_brep_profile_prod_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_xform_prod_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_minkowski_prod_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_bsp3d_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_poly_bool_total_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_dcel2d_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_vkernel_poly_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_vkernel_alg_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_step_export_x64.o \
+	$(X64_OBJ_DIR)/verified_brep_step_verify_x64.o
+
+STRICT_HEADERS := \
+	verified_brep/vkernel_strict_host.hpp \
+	verified_brep/vkernel_strict_v5c_host.hpp \
+	$(RUNTIME_DIR)/brep_vkernel_poly_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_alg_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_hlr_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_fillet_proto.h
+
+STRICT_CXXFLAGS := -std=c++20 -O3 -Wall -Wextra -Werror -DBREP_STRICT_VERIFIED_ONLY -I$(RUNTIME_DIR) -I. $(EXTRA_CXXFLAGS)
+
+# Only require DUNE3D_DIR for legacy benchmark targets that include upstream Dune 3D headers.
+ifeq ($(filter strict_test strict_test_asan clean,$(MAKECMDGOALS)),)
 ifeq ($(strip $(DUNE3D_DIR)),)
-$(error DUNE3D_DIR must point to a local Dune 3D checkout containing src/)
+$(error DUNE3D_DIR must point to a local Dune 3D checkout containing src/ (or run 'make strict_test'))
+endif
 endif
 
 CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I$(RUNTIME_DIR) $(EXTRA_CFLAGS)
@@ -44,7 +76,25 @@ else
 LINK_OBJS :=
 endif
 
+.PHONY: all strict_test strict_test_asan clean
+
 all: $(BUILD_DIR)/dune3d_verified_bench
+
+$(BUILD_DIR)/strict_vkernel_standalone_test: verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_HEADERS) $(STRICT_VERIFIED_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(STRICT_CXXFLAGS) -o $@ verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_VERIFIED_OBJS) $(LDFLAGS)
+
+strict_test: $(BUILD_DIR)/strict_vkernel_standalone_test
+	bash $(SCRIPTS_DIR)/check_strict_verified_only.sh --expect-v5c --allow-no-slvs2 $(BUILD_DIR)/strict_vkernel_standalone_test
+	$(BUILD_DIR)/strict_vkernel_standalone_test
+
+$(BUILD_DIR)/strict_vkernel_standalone_test_asan: verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_HEADERS) $(STRICT_VERIFIED_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined,leak -DBREP_STRICT_VERIFIED_ONLY -I$(RUNTIME_DIR) -I. -o $@ verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_VERIFIED_OBJS) $(LDFLAGS)
+
+strict_test_asan: $(BUILD_DIR)/strict_vkernel_standalone_test_asan
+	bash $(SCRIPTS_DIR)/check_strict_verified_only.sh --expect-v5c --allow-no-slvs2 $(BUILD_DIR)/strict_vkernel_standalone_test_asan
+	$(BUILD_DIR)/strict_vkernel_standalone_test_asan
 
 $(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h $(RUNTIME_DIR)/brep_bsp3d_proto.h $(RUNTIME_DIR)/brep_bsp3d_fastpath.inc $(RUNTIME_DIR)/brep_poly_bool_total_proto.h $(RUNTIME_DIR)/brep_poly_bool_total_live.inc $(RUNTIME_DIR)/brep_analytic_total_proto.h $(RUNTIME_DIR)/brep_analytic_total_live.inc $(RUNTIME_DIR)/brep_quadric_csg_prod_proto.h $(RUNTIME_DIR)/brep_quadric_csg_prod_live.inc $(RUNTIME_DIR)/brep_step_v2_proto.h $(RUNTIME_DIR)/brep_step_v2_live.inc
 	@mkdir -p $(BUILD_DIR)
@@ -75,4 +125,4 @@ $(BUILD_DIR)/dune3d_verified_bench: $(TEST_DIR)/dune3d_verified_bench.cpp $(BUIL
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS) -lm
 
 clean:
-	rm -f $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(BUILD_DIR)/brep_minkowski_d3d.o $(BUILD_DIR)/brep_hlr_d3d.o $(BUILD_DIR)/brep_freeform_d3d.o $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/dune3d_verified_bench
+	rm -f $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(BUILD_DIR)/brep_minkowski_d3d.o $(BUILD_DIR)/brep_hlr_d3d.o $(BUILD_DIR)/brep_freeform_d3d.o $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/dune3d_verified_bench $(BUILD_DIR)/strict_vkernel_standalone_test $(BUILD_DIR)/strict_vkernel_standalone_test_asan
