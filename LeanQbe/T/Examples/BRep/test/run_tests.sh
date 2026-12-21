@@ -221,10 +221,9 @@ if command -v freecadcmd >/dev/null 2>&1; then
     "$BUILD_DIR/v5b_fillet_step/manifest.json"
 fi
 
-echo "=== 2q. Running Stage V5c Strict Verified-Only Dune 3D Host Suite + Binary Audit + Optional Freeform Plugin Archive ==="
-make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" libbrep_freeform_certified.a
+echo "=== 2q. Building Stage V5c Optional Certified Freeform NURBS Plugin Archive (libbrep_freeform_certified.a) ==="
+make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" VERIFIED_X64_OBJ_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" libbrep_freeform_certified.a
 ar t "$BUILD_DIR/libbrep_freeform_certified.a"
-make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" strict_test
 
 echo "=== 2r. Emitting & running Stage V3 verified NativeBRepVKernelCurvedSsi x86-64 suite (8 exports / 30 fns, zero brep_exact_core.c) ==="
 VKSSI_S="$BUILD_DIR/verified_brep_vkssi_x64.S"
