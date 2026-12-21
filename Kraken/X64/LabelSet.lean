@@ -6,7 +6,7 @@ public import Kraken.X64.Syntax
 
 def ConstExpr.usedLabels : ConstExpr → List Label
   | .label l => [l]
-  | .int64 _ | .before_current_instruction | .after_current_instruction => []
+  | .int64 _ | .after_current_instruction => []
   | .add a b | .sub a b => a.usedLabels ++ b.usedLabels
 
 def AddrExpr.usedLabels (a : AddrExpr) : List Label := a.disp.usedLabels
@@ -38,7 +38,7 @@ def RelRegOrMem.usedLabels : RelRegOrMem → List Label
 
 def Operation.usedLabels {w} : Operation w → List Label
   | .mov d o | .add d o | .adc d o | .sub d o | .sbb d o | .and d o | .or d o | .xor d o
-  | .cmp d o | .test d o | .btc d o => d.usedLabels ++ o.usedLabels
+  | .cmp d o | .test d o | .bt d o | .bts d o | .btr d o | .btc d o => d.usedLabels ++ o.usedLabels
   | .movsx d m | .movzx d m => d.usedLabels ++ m.usedLabels
   | .push o => o.usedLabels
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d
@@ -51,9 +51,9 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .lea _ a | .prefetch _ a => a.usedLabels
   | .shl d c | .shr d c | .sar d c | .rol d c | .ror d c | .rcl d c | .rcr d c
   | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
-  | .jcc _ l | .jrcxz l => [l]
+  | .jcc _ l | .jrcxz l | .loop _ l => [l]
   | .jmp t | .call t => t.usedLabels
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop _ | .nopalign _ _ => []
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop => []
 
 def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .movups d m | .vmovups d m | .movaps d m | .vmovaps d m | .vmovdqa d m | .subps d m | .addps d m | .movdqu d m
@@ -82,7 +82,7 @@ def Instr.usedLabels : Instr → List Label
 def Directive.usedLabels : Directive → List Label
   | .instr i => i.usedLabels
   | .word _ e => e.usedLabels
-  | .label _ | .byteArray _ => []
+  | .label _ | .byteArray _ | .align _ _ | .nop _ | .nops _ => []
 
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
 

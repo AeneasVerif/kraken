@@ -3,6 +3,19 @@
 See [GUIDELINES.md](GUIDELINES.md) for coding, semantics design, proof, testing,
 and PR standards.
 
+## Submitting a pull request
+
+Submitting pull requests is only allowed for collaborators. If you would like to
+contribute, please reach out to us on the [Kraken
+channel](https://leanprover.zulipchat.com/#narrow/channel/666579-Kraken) over at the Lean
+Zulip, mentioning:
+- what feature you would like to contribute
+- a link to the issue(s) that your pull request fixes
+- why your contribution will bring more value than just prompting an agent to
+  fix the request -- what have you to bring that we can't do already with a
+  simple prompt?
+- your github username to be added.
+
 ## Pull request reviews
 
 - You can request a reviewer on your PR or ping someone in a PR comment to ask for a review
@@ -58,8 +71,9 @@ Use of automated tooling to generate code or text must be disclosed fully and sp
 describe the workflow used and which parts of the change it produced (briefly if possible).
 Generated prose must be explicitly marked, so no reader has to guess whether text is human or machine.
 
-- In **GitHub text** (PR descriptions, review/issue comments),
-  wrap generated text in a `<details>` block:
+- We expect any new issue, pull request, or comment, to start with a human
+  summary (i.e., the text you can stand behind), followed by AI-generated text wrapped in
+  a `<details>` block:
 
       <details>
       <summary>generated explanation</summary>
@@ -77,4 +91,8 @@ Be especially wary of machine-generated abstractions and definition factoring.
 Prefer to check in a more pedestrian, concrete approach first,
 and introduce the abstraction only once the right interface is clear to humans.
 
-For informative context, see [Chromium AI Coding Policy](https://chromium.googlesource.com/chromium/src/+/main/agents/ai_policy.md), [Contributing to mathlib](https://leanprover-community.github.io/contribute/index.html), [Kaashoek & Zeldovich xv6-AI § 9](https://arxiv.org/abs/2609.04043)
+For informative context, see [Chromium AI Coding
+Policy](https://chromium.googlesource.com/chromium/src/+/main/agents/ai_policy.md),
+[Contributing to
+mathlib](https://leanprover-community.github.io/contribute/index.html),
+[Kaashoek & Zeldovich xv6-AI § 9](https://arxiv.org/abs/2609.04043)

@@ -15,8 +15,8 @@ namespace Examples.X64.RipRelative
 
 def ripRelativeData : Program := ⸨prog|
 start:
-  nop 5
-  nop 3
+  .nops 5
+  .nops 3
 end:
   movl size(%rip), %eax
   jmp done

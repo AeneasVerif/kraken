@@ -638,7 +638,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  btb $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq %rax, (%rsp)
   rorx $7, %rax, %rbx
@@ -657,7 +662,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  bt $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq (%rsp), %rax
   rorx $7, %rax, %rbx
@@ -962,7 +972,53 @@ info: ⸨prog|
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| jrcxz ❰lbl❱; jecxz ❰lbl❱; jcxz ❰lbl❱ ⸩
+
+-- Test: `loop*`/`loope*`/`loopne*` and 32-bit/16-bit address-size forms
+/--
+info: ⸨prog|
+  loop l
+  loope l
+  loopne l
+  loopl l
+  loopel l
+  loopnel l
+  loopw l
+  loopew l
+  loopnew l⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| loop l; loope l; loopne l; loopl l; loopel l; loopnel l; loopw l; loopew l; loopnew l ⸩
+
+/--
+info: ⸨prog|
+  loop ❰lbl❱
+  loopl ❰lbl❱
+  loopel ❰lbl❱
+  loopnel ❰lbl❱
+  loopw ❰lbl❱
+  loopew ❰lbl❱
+  loopnew ❰lbl❱⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| loop ❰lbl❱; loopl ❰lbl❱; loopel ❰lbl❱; loopnel ❰lbl❱; loopw ❰lbl❱; loopew ❰lbl❱; loopnew ❰lbl❱ ⸩
 end
+
+#guard ⸨instr| loopq l ⸩ = ⸨instr| loop l ⸩
+#guard ⸨instr| loopz l ⸩ = ⸨instr| loope l ⸩
+#guard ⸨instr| loopnz l ⸩ = ⸨instr| loopne l ⸩
+#guard ⸨instr| loopzq l ⸩ = ⸨instr| loope l ⸩
+#guard ⸨instr| loopnzq l ⸩ = ⸨instr| loopne l ⸩
+#guard ⸨instr| loopzl l ⸩ = ⸨instr| loopel l ⸩
+#guard ⸨instr| loopnzl l ⸩ = ⸨instr| loopnel l ⸩
+#guard ⸨instr| loopzw l ⸩ = ⸨instr| loopew l ⸩
+#guard ⸨instr| loopnzw l ⸩ = ⸨instr| loopnew l ⸩
+#guard ⸨instr| addr32 loop l ⸩ = ⸨instr| loopl l ⸩
+#guard ⸨instr| addr32 loope l ⸩ = ⸨instr| loopel l ⸩
+#guard ⸨instr| addr32 loopne l ⸩ = ⸨instr| loopnel l ⸩
+
+/-- error: cannot combine addr32 with 'l' suffix -/
+#guard_msgs in
+#check ⸨prog| addr32 loopl l ⸩
 
 section string_instructions
 
@@ -1388,5 +1444,109 @@ info: ⸨prog|
 ⸩
 
 end unpack
+
+section nop_and_align
+
+#guard ⸨prog|
+    nop
+    nop 5
+    nop (%rax)
+    nopl (%rax)
+    nopw 0(%rax, %rax, 1)
+    nop %eax
+    nopq %rax
+    .align 16
+    .align 16, 0x90
+    .nop
+    .nop 4
+    .nops 5
+    .nops 0
+  ⸩ = [
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .align 16 none,
+    .align 16 (some 0x90),
+    .nop none,
+    .nop (some 4),
+    .nops 5,
+    .nops 0
+  ]
+
+#guard ⸨instr| nop ⸩ = Instr.regular .W64 .W64 .nop
+#guard ⸨instr| nopl (%rax) ⸩ = Instr.regular .W64 .W64 .nop
+#guard ⸨dir| .align 16 ⸩ = .align 16 none
+#guard ⸨dir| .align 16, 0x90 ⸩ = .align 16 (some 0x90)
+#guard ⸨dir| .nop ⸩ = .nop none
+#guard ⸨dir| .nop 4 ⸩ = .nop (some 4)
+#guard ⸨dir| .nops 5 ⸩ = .nops 5
+
+/--
+info: ⸨prog|
+  nop
+  nop
+  .align 16
+  .align 16, 144
+  .nop
+  .nop 4
+  .nops 5
+  .align_lbl:
+  .nop_lbl:
+  .nops_lbl:
+  ret⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  nop
+  nopl 0(%rax, %rax, 1)
+  .align 16
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+.align_lbl:
+.nop_lbl:
+.nops_lbl:
+  ret
+⸩
+
+run_meta do
+  assert! ← [⸨prog|
+    nop
+    .align 16
+    .align 16, 0x90
+    .nop
+    .nop 4
+    .nops 5
+    .nops 0
+  ⸩].allM agreesWithCombinatorParser
+
+local elab "elabX64Nop% " s:str : term => elabX64 s.getString
+
+/-- error: <input>:1:5: unexpected element; expected ';' or numeral -/
+#guard_msgs in
+#check elabX64Nop% ".nop foo"
+
+/-- error: <input>:1:5: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabX64Nop% ".nops"
+
+/-- error: <input>:1:6: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabX64Nop% ".align"
+
+/-- error: <input>:1:4: unexpected end of input -/
+#guard_msgs in
+#check elabX64Nop% "nopw"
+
+/-- error: <input>:1:4: unexpected element; expected ';' -/
+#guard_msgs in
+#check elabX64Nop% "nop $1"
+
+end nop_and_align
 
 end Tests
