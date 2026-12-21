@@ -4,6 +4,25 @@ Validation of Kraken's x64 semantics against Intel's machine-readable SDM spec
 ([intel/SDM](https://github.com/intel/SDM), pinned in `tool/get-sdm.sh`). Optional: Kraken builds
 without it.
 
+> [!IMPORTANT]
+> **A bug finder, and an exception to Kraken's usual rigor.** Almost all of KrakenSDM was written by
+> an AI assistant and has not been reviewed line by line by a person, which Kraken otherwise requires
+> of its code. Nothing in Kraken depends on it, and its being here is not a precedent for
+> unreviewed code elsewhere in Kraken. Its purpose is to find disagreements between Kraken's
+> semantics, Intel's spec and hardware; its findings are listed in `GAPS.md`, with the upstream
+> issues they led to.
+>
+> What that means for trusting it: Lean's kernel checks every proof, and `lake comparator` checks
+> the headline against `KrakenSDMChallenge.lean` (below), so the proofs need no review. What they
+> prove is only as good as the parts that are trusted and machine-written: the statement
+> (`Statement.lean`), the encoder (`Encode.lean`, `Encodable.lean`), the environment and the
+> translator (`TRUST.md`), and the scope (`Instr.inScope`; the theorem says nothing outside it). A
+> passing run means "no disagreement found" for the instructions in scope, not that Kraken's x64
+> semantics are correct.
+>
+> It runs nightly in CI, not on every push; a failure opens an issue and does not block Kraken's
+> pull requests.
+
 - `Statement.lean`: what is proved, in one file. Read with `TRUST.md` (what is hand-written rather
   than translated), `GAPS.md` (assumptions standing in for things Kraken does not model) and
   `RATCHET.md` (completeness, and disagreement with hardware).
@@ -115,7 +134,9 @@ python3 KrakenSDM/translate/generate.py --check         # generated files are cu
 (cd KrakenSDM/translate && python3 -m unittest test_lowering test_translate)
 ```
 
-CI runs all of these, with these seeds, after the build (`.github/workflows/kraken_sdm.yml`).
+CI runs all of these, with these seeds, after the build (`.github/workflows/kraken_sdm.yml`): nightly
+on main and on demand, and on pull requests that change KrakenSDM. A failing nightly run opens or
+updates one issue labelled `kraken-sdm-nightly`, and the next passing run closes it.
 CI also runs `python3 tool/check-limits.py`, which checks that no hand-written file or
 `lakefile.toml` raises Lean's resource limits (`maxHeartbeats`, `maxRecDepth`,
 `synthInstance.maxHeartbeats`), and that no proof unfolds the large matches (`FormName.run`,

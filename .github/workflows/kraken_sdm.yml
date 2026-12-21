@@ -1,12 +1,25 @@
 name: KrakenSDM
 
 # Validation of Kraken's x64 semantics against Intel's executable spec (`KrakenSDM/README.md`).
-# Fixed seeds, so a run is reproducible.
+# Fixed seeds, so a run is reproducible. A bug finder, not part of Kraken's checked core: it runs
+# nightly on main (and on demand), not on every push, and on pull requests only when they change
+# KrakenSDM itself. A failing nightly run opens (or updates) one issue labelled `kraken-sdm-nightly`;
+# the next passing run closes it.
 
 on:
-  push:
-  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "KrakenSDM/**"
+      - "KrakenSDMChallenge.lean"
+      - "comparator.json"
+      - "tool/**"
+      - ".github/workflows/kraken_sdm.yml"
+
+permissions:
+  contents: read
 
 jobs:
   kraken-sdm:
@@ -45,3 +58,49 @@ jobs:
         run: python3 tool/check-encodings.py --source fuzz 1 2000
       - name: The generator is deterministic
         run: python3 KrakenSDM/translate/generate.py --check
+
+  # Nightly only: report a failure in one issue, and close it when a later run passes.
+  report:
+    name: Report the nightly result
+    needs: kraken-sdm
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: kraken-sdm-nightly
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the issue on failure, close it on success
+        env:
+          RESULT: ${{ needs.kraken-sdm.result }}
+        run: |
+          open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Passing again at ${GITHUB_SHA::9}: $RUN_URL"
+            fi
+            exit 0
+          fi
+          # A cancelled or skipped run says nothing about KrakenSDM.
+          [ "$RESULT" = failure ] || exit 0
+          last=$(gh run list --workflow kraken_sdm.yml --branch main --event schedule --status success \
+                   --limit 1 --json headSha --jq '.[0].headSha // empty')
+          if [ -n "$last" ]; then
+            since="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${last::9}...${GITHUB_SHA::9}"
+          else
+            since="(no passing nightly run recorded)"
+          fi
+          body=$(printf '%s\n\n%s\n\n%s\n' \
+            "KrakenSDM's nightly run failed on main at ${GITHUB_SHA::9}: $RUN_URL" \
+            "Commits since the last passing nightly run: $since" \
+            "See KrakenSDM/CONTRIBUTING.md for how to bring KrakenSDM up to date.")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh label create "$LABEL" --color B60205 --description "KrakenSDM nightly run failed" 2>/dev/null || true
+            gh issue create --title "KrakenSDM nightly run failing" --label "$LABEL" --body "$body"
+          fi
