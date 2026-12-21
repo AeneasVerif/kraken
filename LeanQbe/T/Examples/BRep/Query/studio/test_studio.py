@@ -1595,6 +1595,166 @@ class StudioV03AllModesAndFreeCADTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, f"FreeCAD STEP check failed:\n{proc.stdout}\n{proc.stderr}")
 
 
+class TestStrictVerifiedStudio(unittest.TestCase):
+    """End-to-end strict `-DBREP_STRICT_VERIFIED_ONLY` CAD Studio tests (zero brep_exact_core.c)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not (
+            os.environ.get("VERIFIED_X64_OBJ_DIR", "").strip()
+            or os.environ.get("PYBREP_VERIFIED_X64_OBJ_DIR", "").strip()
+            or os.environ.get("PYBREP_STRICT_SO", "").strip()
+        ):
+            raise unittest.SkipTest(
+                "Set VERIFIED_X64_OBJ_DIR (or PYBREP_STRICT_SO) to run strict Studio E2E tests"
+            )
+        cls.srv = studio_server.create_server(
+            host="127.0.0.1", port=0, quiet=True, strict_verified_only=True
+        )
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if hasattr(cls, "srv") and cls.srv is not None:
+            cls.srv.shutdown()
+            cls.srv.server_close()
+        if hasattr(cls, "thread") and cls.thread is not None:
+            cls.thread.join(timeout=5.0)
+
+    def test_strict_health_models_mesh_and_fail_closed_freeform(self) -> None:
+        st, _, body = _http_get(self.srv.bound_port, "/api/health")
+        self.assertEqual(st, 200)
+        health = json.loads(body.decode("utf-8"))
+        self.assertTrue(health["strict_verified_only"])
+        self.assertTrue(health["backend"]["strict_verified_only"])
+        self.assertEqual(health["backend"]["unverified_brep_syms"], 0)
+        self.assertEqual(health["backend"]["occt_libs"], 0)
+        self.assertGreaterEqual(health["backend"]["verified_total_syms"], 245)
+
+        st_m, _, body_m = _http_get(self.srv.bound_port, "/api/models")
+        self.assertEqual(st_m, 200)
+        models = json.loads(body_m.decode("utf-8"))["models"]
+        ids = {m["id"] for m in models}
+        self.assertIn("strict_csg_bracket", ids)
+        self.assertIn("strict_filleted_block", ids)
+        self.assertIn("strict_steinmetz", ids)
+        self.assertIn("strict_sphere_in_box_void", ids)
+
+        for mid in ("strict_csg_bracket", "strict_filleted_block", "strict_chamfered_cube", "strict_steinmetz"):
+            st_vr, _, b_vr = _http_get(self.srv.bound_port, f"/api/valid_range?model={mid}")
+            self.assertEqual(st_vr, 200)
+            self.assertTrue(json.loads(b_vr.decode("utf-8"))["strict_verified_only"])
+            st_ms, _, b_ms = _http_get(self.srv.bound_port, f"/api/mesh?model={mid}&segs=8")
+            self.assertEqual(st_ms, 200)
+            ms = json.loads(b_ms.decode("utf-8"))
+            self.assertTrue(ms["valid"], ms)
+            self.assertGreater(ms["mesh"]["n_tris"], 0)
+            self.assertTrue(ms["invariants"]["watertight"])
+
+        # Unsupported legacy/freeform authoring & KKT endpoints fail closed with HTTP 422
+        for route in ("/api/author/eval", "/api/author/sketch", "/api/kkt/optimize"):
+            st_rej, _, b_rej = _http_post_json(self.srv.bound_port, route, {})
+            self.assertEqual(st_rej, 422, f"Expected fail-closed 422 for {route}")
+            rej = json.loads(b_rej.decode("utf-8"))
+            self.assertTrue(rej["strict_verified_only"])
+            self.assertIn("STRICT_VERIFIED_ONLY", rej["error"])
+
+    def test_strict_step_export_locales_and_freecad(self) -> None:
+        verify_script = STUDIO_DIR.parent.parent / "test" / "verify_minkowski_freecad.py"
+        if not (os.path.isfile("/usr/bin/freecadcmd") and verify_script.is_file()):
+            self.skipTest("freecadcmd or verify_minkowski_freecad.py unavailable")
+
+        with tempfile.TemporaryDirectory(prefix="studio_strict_step_") as td:
+            td_p = Path(td)
+            cases: list[dict[str, Any]] = []
+            # 1. Export via live strict Studio server (current LC_ALL=C)
+            specs = [
+                ("strict_csg_bracket", "ap214", 40 * 20 * 6 + 10 * 12 * 6 - 6 * 6 * 6, 1, 1),
+                ("strict_filleted_block", "ap242", (10 - 2) * (12 * 14 - (4 - math.pi) * 4) + 2 * 8 * 10 + (math.pi / 2) * 4 * (12 + 14 - 8) + (2 / 3) * math.pi * 8, 1, 1),
+                ("strict_chamfered_cube", "ap214", 7676.0, 1, 1),
+                ("strict_steinmetz", "ap242", (16.0 / 3.0) * 4096.0, 1, 1),
+                ("strict_sphere_in_box_void", "ap214", 8000.0 - (4.0 / 3.0) * math.pi * 125.0, 1, 2),
+                ("strict_torus_sphere_diff", "ap214", (4.0 / 3.0) * math.pi * 8000.0 - 2.0 * math.pi * (3549.0 * math.asin(12.0 / 13.0) - 1260.0), 1, 1),
+            ]
+            for mid, schema, exp_vol, exp_sol, exp_shl in specs:
+                st, hdrs, raw = _http_get(
+                    self.srv.bound_port, f"/api/export.step?model={mid}&schema={schema}"
+                )
+                self.assertEqual(st, 200, f"{mid} export failed: {raw[:200]!r}")
+                self.assertEqual(hdrs.get("x-watertight-verified"), "true")
+                self.assertEqual(hdrs.get("x-step-verified-x64"), "true")
+                fp = td_p / f"c_{mid}_{schema}.step"
+                fp.write_bytes(raw)
+                cases.append(
+                    {
+                        "name": f"c_{mid}",
+                        "path": str(fp),
+                        "expected_volume": exp_vol,
+                        "rel_tol": 1e-4,
+                        "expected_solids": exp_sol,
+                        "expected_shells": exp_shl,
+                    }
+                )
+
+            # 2. Subprocess check under LC_ALL=de_DE.utf8 via --strict-verified-only backend
+            de_step = td_p / "de_strict_filleted_block.step"
+            de_code = (
+                "import sys\n"
+                f"sys.path.insert(0, {str(STUDIO_DIR)!r})\n"
+                "import server\n"
+                "be = server.RealStudioBackend(strict_verified_only=True)\n"
+                "sol, _ = be.build_model('strict_filleted_block', '2')\n"
+                "raw, rep = sol.export_step_bytes(schema='ap242')\n"
+                "sol.close()\n"
+                "assert rep.ok and rep.step_verified_x64 and b'1,E' not in raw\n"
+                f"open({str(de_step)!r}, 'wb').write(raw)\n"
+            )
+            env_de = dict(os.environ)
+            env_de["PYTHONDONTWRITEBYTECODE"] = "1"
+            env_de["BREP_STRICT_VERIFIED_ONLY"] = "1"
+            env_de["LC_ALL"] = "de_DE.utf8"
+            p_de = subprocess.run(
+                [sys.executable, "-B", "-c", de_code],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env_de,
+            )
+            self.assertEqual(p_de.returncode, 0, f"de_DE.utf8 Studio export failed:\n{p_de.stderr}")
+            cases.append(
+                {
+                    "name": "de_strict_filleted_block",
+                    "path": str(de_step),
+                    "expected_volume": specs[1][2],
+                    "rel_tol": 1e-4,
+                    "expected_solids": 1,
+                    "expected_shells": 1,
+                }
+            )
+
+            manifest = td_p / "manifest.json"
+            manifest.write_text(json.dumps({"cases": cases}, indent=2), encoding="utf-8")
+            fc_env = dict(os.environ)
+            fc_env["PYTHONDONTWRITEBYTECODE"] = "1"
+            fc_env.pop("LD_PRELOAD", None)
+            fc_env.pop("ASAN_OPTIONS", None)
+            fc_env.pop("UBSAN_OPTIONS", None)
+            fc_proc = subprocess.run(
+                [sys.executable, "-B", str(verify_script), str(manifest)],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=fc_env,
+            )
+            self.assertEqual(
+                fc_proc.returncode,
+                0,
+                f"FreeCAD 1.1.3 strict Studio STEP check failed:\n{fc_proc.stdout}\n{fc_proc.stderr}",
+            )
+            self.assertIn(f"{len(cases)}/{len(cases)} STEP models passed", fc_proc.stdout)
+
+
 def main() -> int:
     if REAL_BACKEND_AVAILABLE and V02_BACKEND_AVAILABLE:
         mode = "REAL v0.3 (../python/{demos,demos_v02,slvs2_solve,owen_decomp,drag_kkt,workplane_mates,validmap2d}.py)"

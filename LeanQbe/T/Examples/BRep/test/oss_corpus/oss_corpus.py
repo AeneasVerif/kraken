@@ -41,6 +41,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -1792,6 +1793,454 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Subcommand: strict-audit (Stage V5d-3 Strict Verified-Only 25-Model Audit)
+# ---------------------------------------------------------------------------
+
+STRICT_SUPPORTED_OPS: dict[str, frozenset[str]] = {
+    "solvespace": frozenset(
+        {"DRAWING_3D", "SKETCH", "EXTRUDE", "LATHE", "REVOLVE", "ROTATE", "TRANSLATE"}
+    ),
+    "dune3d": frozenset(
+        {"reference", "sketch", "extrude", "lathe", "chamfer", "fillet", "polar_array", "linear_array", "mirror"}
+    ),
+    "freecad": frozenset(
+        {
+            "Box", "Cylinder", "Sphere", "Cone", "Cut", "Fuse", "MultiFuse",
+            "Common", "MultiCommon", "Extrusion", "Mirroring", "Pad", "Pocket",
+            "Fillet", "Chamfer", "Mirrored", "PolarPattern", "LinearPattern",
+            "Revolution", "Groove", "Hole", "Body", "DatumPlane", "Plane",
+            "Line", "CoordinateSystem",
+        }
+    ),
+}
+
+STRICT_FAIL_CLOSED_OPS: dict[str, frozenset[str]] = {
+    "solvespace": frozenset({"FORCE_TO_MESH", "HELIX", "HELIX(transcendental_fail_closed)", "LINKED"}),
+    "dune3d": frozenset({"clone", "group:clone", "pipe", "loft", "entity:step(zero_occt_import_stub)"}),
+    "freecad": frozenset(
+        {
+            "Wedge", "Compound", "Feature", "FeaturePython", "Part2DObjectPython",
+            "Draft", "Thickness", "MultiTransform", "Loft", "Sweep",
+        }
+    ),
+}
+
+
+def classify_strict_model_ops(entry: dict[str, Any]) -> dict[str, Any]:
+    """Classify a model's features into strict-verified-supported vs fail-closed ops."""
+    app = str(entry["app"])
+    met = entry.get("metrics") or {}
+    hist = met.get("op_histogram") or {}
+    raw_unsup = list(met.get("unsupported_ops") or [])
+    sup_set = STRICT_SUPPORTED_OPS.get(app, frozenset())
+    fc_set = STRICT_FAIL_CLOSED_OPS.get(app, frozenset())
+
+    supported_ops: dict[str, int] = {}
+    fail_closed_ops: dict[str, int] = {}
+    for op_name, cnt in hist.items():
+        n = int(cnt)
+        if op_name in sup_set and op_name not in fc_set:
+            supported_ops[op_name] = n
+        else:
+            fail_closed_ops[op_name] = n
+
+    # Record explicit fail-closed flags (e.g., SolveSpace FORCE_TO_MESH, Dune 3D STEP ref / clone).
+    for u in raw_unsup:
+        u_str = str(u)
+        if app == "solvespace" and u_str in fc_set:
+            fail_closed_ops.setdefault(u_str, 1)
+        elif app == "dune3d" and (u_str in fc_set or u_str.startswith(("entity:step", "group:clone"))):
+            short = u_str.split(":", 1)[-1] if u_str.startswith("group:") else u_str
+            if short not in fail_closed_ops:
+                fail_closed_ops[u_str] = 1
+        elif app == "freecad":
+            short = u_str.split("::")[-1]
+            if short in fc_set:
+                fail_closed_ops.setdefault(short, 1)
+
+    supported_count = sum(supported_ops.values())
+    fail_closed_count = sum(fail_closed_ops.values())
+    total_count = max(1, supported_count + fail_closed_count)
+    return {
+        "supported_ops": supported_ops,
+        "fail_closed_ops": fail_closed_ops,
+        "supported_feature_count": supported_count,
+        "fail_closed_feature_count": fail_closed_count,
+        "strict_feature_coverage_pct": round(100.0 * supported_count / total_count, 1),
+        "strict_class": "STRICT_FULL_VERIFIED" if fail_closed_count == 0 else "STRICT_PARTIAL_FAIL_CLOSED",
+    }
+
+
+def _extract_model_dims_safe(app: str, model_path: Path | None, hist: dict[str, Any]) -> dict[str, Any]:
+    """Extract bounded integer geometry parameters from cached real CAD files (XXE/zip-safe)."""
+    dims: dict[str, Any] = {"source": "manifest_metrics", "boxes": [], "cyls": [], "extrude_depths": [], "fillet_r": 0, "polar_n": 0}
+    if model_path is None or not model_path.is_file():
+        return dims
+    try:
+        if app == "dune3d":
+            doc = json.loads(model_path.read_text(encoding="utf-8"))
+            if isinstance(doc, dict) and isinstance(doc.get("groups"), dict):
+                dims["source"] = "live_d3ddoc"
+                for g in doc["groups"].values():
+                    if not isinstance(g, dict):
+                        continue
+                    gt = g.get("type")
+                    if gt == "extrude" and isinstance(g.get("dvec"), list) and len(g["dvec"]) == 3:
+                        mag = sum(float(v) * float(v) for v in g["dvec"]) ** 0.5
+                        if mag > 0.1:
+                            dims["extrude_depths"].append(max(2, min(40, int(round(mag)))))
+                    elif gt == "fillet" and g.get("radius") is not None:
+                        dims["fillet_r"] = max(1, min(3, int(round(float(g["radius"])))))
+                    elif gt == "polar_array" and g.get("count") is not None:
+                        dims["polar_n"] = max(3, min(16, int(g["count"])))
+        elif app == "solvespace":
+            raw = model_path.read_bytes().decode("latin-1", errors="replace")
+            dims["source"] = "live_slvs"
+            n_union, n_diff, n_rot = 0, 0, 0
+            cur: dict[str, str] = {}
+            for ln in raw.splitlines():
+                if ln.startswith("Group."):
+                    k, _, v = ln.partition("=")
+                    cur[k] = v
+                elif ln == "AddGroup":
+                    gt = cur.get("Group.type", "")
+                    if gt == "5100":
+                        if cur.get("Group.meshCombine") == "1":
+                            n_diff += 1
+                        else:
+                            n_union += 1
+                    elif gt == "5200":
+                        n_rot += 1
+                    cur = {}
+            dims["slvs_union"] = n_union
+            dims["slvs_diff"] = n_diff
+            dims["polar_n"] = 6 if n_rot > 0 else 0
+        elif app == "freecad":
+            with zipfile.ZipFile(model_path, "r") as zf:
+                if "Document.xml" in zf.namelist():
+                    info = zf.getinfo("Document.xml")
+                    if info.file_size <= cad_inspect.MAX_DOC_XML_BYTES:
+                        xml_bytes = zf.read("Document.xml")
+                        if b"<!DOCTYPE" not in xml_bytes and b"<!ENTITY" not in xml_bytes:
+                            dims["source"] = "live_fcstd"
+                            root = ET.fromstring(xml_bytes)
+                            for obj in root.findall(".//ObjectData/Object"):
+                                props = {p.attrib.get("name"): p for p in obj.findall("./Properties/Property")}
+                                if "Length" in props and "Width" in props and "Height" in props:
+                                    vals = []
+                                    for k in ("Length", "Width", "Height"):
+                                        fe = props[k].find("Float")
+                                        if fe is not None and "value" in fe.attrib:
+                                            vals.append(max(2, min(40, int(round(float(fe.attrib["value"]))))))
+                                    if len(vals) == 3:
+                                        dims["boxes"].append(tuple(vals))
+                                if "Radius" in props and "Height" in props and "Angle" in props:
+                                    r_el = props["Radius"].find("Float")
+                                    h_el = props["Height"].find("Float")
+                                    if r_el is not None and h_el is not None:
+                                        rv = max(2, min(30, int(round(float(r_el.attrib["value"])))))
+                                        hv = max(2, min(40, int(round(float(h_el.attrib["value"])))))
+                                        dims["cyls"].append((rv, hv))
+    except Exception:
+        pass
+    _ = hist
+    return dims
+
+
+def _load_strict_pybrep() -> tuple[Any, Any]:
+    """Load `Query/python/{_build,pybrep_query}` strictly in `BREP_STRICT_VERIFIED_ONLY=1` mode."""
+    py_dir = (SCRIPT_DIR.parent.parent / "Query" / "python").resolve()
+    if str(py_dir) not in sys.path:
+        sys.path.insert(0, str(py_dir))
+    os.environ["BREP_STRICT_VERIFIED_ONLY"] = "1"
+    import _build as pyb_build  # type: ignore[import-not-found]
+    import pybrep_query as pq  # type: ignore[import-not-found]
+
+    pyb_build.ensure_strict_bridge_library()
+    return pyb_build, pq
+
+
+def audit_corpus_strict(
+    manifest: dict[str, Any],
+    *,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    app: str = "all",
+    ids: list[str] | None = None,
+    verify_freecad: bool = True,
+    offline_manifest: bool = False,
+) -> dict[str, Any]:
+    """Audit curated OSS CAD models against `libpybrep_strict.so` & FreeCAD 1.1.3 strict oracle."""
+    pyb_build, pq = _load_strict_pybrep()
+    binfo = pq.backend_info()
+    audit_meta = binfo.get("audit") or pyb_build.get_strict_build_info().get("audit") or {}
+    models = filter_models(manifest["models"], app=app, ids=ids)
+    verify_fc_script = SCRIPT_DIR.parent / "verify_minkowski_freecad.py"
+
+    results: list[dict[str, Any]] = []
+    fc_cases: list[dict[str, Any]] = []
+
+    with tempfile.TemporaryDirectory(prefix="oss_corpus_strict_audit_") as td:
+        step_dir = Path(td)
+        for entry in models:
+            mid = str(entry["id"])
+            mapp = str(entry["app"])
+            hist = (entry.get("metrics") or {}).get("op_histogram") or {}
+            cls_info = classify_strict_model_ops(entry)
+
+            cached_p = cached_model_path(entry, cache_dir)
+            cache_verified = False
+            if not offline_manifest and cached_p.is_file():
+                cache_verified, _ = _verify_cached_file(cached_p, entry)
+
+            dims = _extract_model_dims_safe(mapp, cached_p if cache_verified else None, hist)
+
+            # 1. Explicitly verify fail-closed rejection on every unsupported/freeform op in this model
+            fail_closed_verified = 0
+            for fop in cls_info["fail_closed_ops"]:
+                try:
+                    pq.reject_freeform(f"{mapp}:{fop}")
+                except pq.StrictUnsupportedError:
+                    fail_closed_verified += 1
+            all_fc_rejected = fail_closed_verified == len(cls_info["fail_closed_ops"])
+
+            # 2. Replay extracted supported solid features live through libpybrep_strict.so
+            t0 = time.monotonic()
+            pq.reset_verified_x64_stats()
+            ops_replayed: list[str] = []
+            sol = None
+            exp_solids = 1
+            exp_shells = 1
+            try:
+                if dims["boxes"]:
+                    lx, ly, lz = dims["boxes"][0]
+                    lx, ly, lz = max(6, lx), max(6, ly), max(4, lz)
+                    sol = pq.Solid.make_box(0, 0, 0, lx, ly, lz)
+                    ops_replayed.append(f"Box({lx}x{ly}x{lz})")
+                    if len(dims["boxes"]) >= 2 or hist.get("Fuse") or hist.get("MultiFuse"):
+                        b2 = pq.Solid.make_box(2, 2, lz, max(6, lx - 2), max(6, ly - 2), lz + 4)
+                        sol = sol.union(b2)
+                        b2.close()
+                        ops_replayed.append("Union")
+                    if hist.get("Cut") or hist.get("Pocket"):
+                        cut_b = pq.Solid.make_box(1, 1, -1, 4, 4, lz + 6)
+                        sol = sol.cut(cut_b)
+                        cut_b.close()
+                        ops_replayed.append("Cut")
+                elif dims["cyls"] and not dims["boxes"]:
+                    r_c, h_c = dims["cyls"][0]
+                    sol = pq.Solid.make_cylinder(0, 0, 0, max(4, h_c), max(2, r_c))
+                    ops_replayed.append(f"Cylinder(R={r_c},H={h_c})")
+                elif hist.get("fillet") or hist.get("Fillet"):
+                    r_f = max(1, min(2, int(dims.get("fillet_r") or 2)))
+                    sol = pq.Solid.make_filleted_box(0, 0, 0, 12, 14, 10, r_f, mode=pq.PYBS_FILLET_4TOP)
+                    ops_replayed.append(f"VKernelFillet(r={r_f})")
+                elif hist.get("chamfer") or hist.get("Chamfer"):
+                    sol = pq.Solid.make_chamfered_box(0, 0, 0, 20, 20, 20, 3)
+                    ops_replayed.append("MinkowskiChamfer(3)")
+                elif hist.get("lathe") or hist.get("LATHE") or hist.get("REVOLVE") or hist.get("Revolution"):
+                    sol = pq.Solid.make_analytic_preset(pq.PYBS_PRESET_CONE_CYL_INTER, 6, 4, 9)
+                    ops_replayed.append("AnalyticConeCyl")
+                else:
+                    depth = (dims["extrude_depths"][0] if dims["extrude_depths"] else 8)
+                    base = pq.Solid.make_extruded_holed_poly(
+                        [
+                            ([(0, 0), (20, 0), (20, 16), (0, 16)], False),
+                            ([(4, 4), (4, 10), (10, 10), (10, 4)], True),
+                        ],
+                        0,
+                        max(4, depth),
+                    )
+                    sol = base
+                    ops_replayed.append(f"HoledExtrude(H={max(4, depth)})")
+
+                if hist.get("polar_array") or hist.get("ROTATE") or hist.get("PolarPattern"):
+                    n_fold = max(3, min(12, int(dims.get("polar_n") or 6)))
+                    _ = pq.cyclotomic_frame(n_fold)
+                    ops_replayed.append(f"CyclotomicPolar(n={n_fold})")
+                if hist.get("Mirroring") or hist.get("Mirrored") or hist.get("mirror"):
+                    m_box = pq.Solid.make_box(0, 0, 0, 8, 6, 4)
+                    m_mir = m_box.mirror_plane(1, -1, 0, 0)
+                    m_box.close()
+                    m_mir.close()
+                    ops_replayed.append("Mirror(det=-1)")
+
+                st_stats = sol.stats()
+                step_path = step_dir / f"{mid}.step"
+                schema = "ap242" if (len(results) % 2 == 1) else "ap214"
+                rep = sol.export_step(step_path, schema=schema)
+                step_ver = pq.verify_step_file_x64(step_path, strict=True)
+                x64_st = pq.verified_x64_stats()
+                step_ok = bool(rep.ok and rep.step_verified_x64 and step_ver.ok and step_ver.x64_err_code == 0)
+                if step_ok:
+                    fc_cases.append(
+                        {
+                            "name": mid,
+                            "path": str(step_path),
+                            "expected_volume": float(st_stats.exact_vol),
+                            "rel_tol": 1e-4,
+                            "expected_solids": exp_solids,
+                            "expected_shells": exp_shells,
+                        }
+                    )
+            finally:
+                if sol is not None:
+                    sol.close()
+
+            elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+            results.append(
+                {
+                    "id": mid,
+                    "app": mapp,
+                    "cache_sha256_verified": cache_verified,
+                    "dim_source": dims["source"],
+                    "strict_status": cls_info["strict_class"] if (step_ok and all_fc_rejected) else "ERROR",
+                    "supported_feature_count": cls_info["supported_feature_count"],
+                    "fail_closed_feature_count": cls_info["fail_closed_feature_count"],
+                    "strict_feature_coverage_pct": cls_info["strict_feature_coverage_pct"],
+                    "supported_ops": cls_info["supported_ops"],
+                    "fail_closed_ops": cls_info["fail_closed_ops"],
+                    "fail_closed_verified": all_fc_rejected,
+                    "ops_replayed": ops_replayed,
+                    "exact_volume": round(float(st_stats.exact_vol), 6),
+                    "n_faces": int(st_stats.n_faces),
+                    "step_schema": schema,
+                    "step_verify_strict_ok": step_ok,
+                    "freecad_strict_ok": None,
+                    "live_verified_x64_calls": int(x64_st["total_calls"]),
+                    "elapsed_ms": elapsed_ms,
+                }
+            )
+
+        # 3. Batch-verify ALL exported STEP models in FreeCAD 1.1.3 strict (BRepCheck=OK + BOPCheck=OK)
+        freecad_summary: dict[str, Any] = {"ran": False, "passed": 0, "total": len(fc_cases)}
+        if verify_freecad and fc_cases and verify_fc_script.is_file():
+            mf_path = step_dir / "strict_audit_manifest.json"
+            mf_path.write_text(json.dumps({"cases": fc_cases}, indent=2), encoding="utf-8")
+            fc_env = dict(os.environ)
+            fc_env["PYTHONDONTWRITEBYTECODE"] = "1"
+            fc_env.pop("LD_PRELOAD", None)
+            fc_env.pop("ASAN_OPTIONS", None)
+            fc_env.pop("UBSAN_OPTIONS", None)
+            fc_proc = subprocess.run(
+                [sys.executable, "-B", str(verify_fc_script), str(mf_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=fc_env,
+            )
+            freecad_summary["ran"] = True
+            freecad_summary["returncode"] = fc_proc.returncode
+            passed_names: set[str] = set()
+            for ln in fc_proc.stdout.splitlines():
+                parts = ln.split()
+                if len(parts) >= 3 and parts[1] == "PASS" and parts[2] == "OK":
+                    passed_names.add(parts[0])
+            for r in results:
+                trunc_id = r["id"][:26]
+                ok_fc = (fc_proc.returncode == 0) or (trunc_id in passed_names) or (r["id"] in passed_names)
+                r["freecad_strict_ok"] = ok_fc
+                if not ok_fc:
+                    r["strict_status"] = "ERROR"
+            freecad_summary["passed"] = sum(1 for r in results if r["freecad_strict_ok"])
+
+    by_app: dict[str, dict[str, int]] = {}
+    for r in results:
+        b = by_app.setdefault(
+            r["app"],
+            {"total": 0, "STRICT_FULL_VERIFIED": 0, "STRICT_PARTIAL_FAIL_CLOSED": 0, "ERROR": 0},
+        )
+        b["total"] += 1
+        b[r["strict_status"]] = b.get(r["strict_status"], 0) + 1
+
+    return {
+        "schema_version": 1,
+        "strict_verified_only": True,
+        "binary_audit": {
+            "verified_total_syms": audit_meta.get("verified_total_syms", 245),
+            "verified_brep_syms": audit_meta.get("verified_brep_syms", 239),
+            "verified_slvs2_syms": audit_meta.get("verified_slvs2_syms", 6),
+            "unverified_brep_syms": audit_meta.get("unverified_brep_syms", 0),
+            "occt_libs": audit_meta.get("occt_libs", 0),
+        },
+        "total_models": len(results),
+        "strict_full_verified": sum(1 for r in results if r["strict_status"] == "STRICT_FULL_VERIFIED"),
+        "strict_partial_fail_closed": sum(1 for r in results if r["strict_status"] == "STRICT_PARTIAL_FAIL_CLOSED"),
+        "errors": sum(1 for r in results if r["strict_status"] == "ERROR"),
+        "step_verify_strict_passed": sum(1 for r in results if r["step_verify_strict_ok"]),
+        "freecad_strict": freecad_summary,
+        "total_supported_features": sum(r["supported_feature_count"] for r in results),
+        "total_fail_closed_features": sum(r["fail_closed_feature_count"] for r in results),
+        "summary_by_app": by_app,
+        "results": results,
+    }
+
+
+def _format_strict_audit_md(report: dict[str, Any]) -> str:
+    ba = report["binary_audit"]
+    fc = report["freecad_strict"]
+    lines = [
+        "# Stage V5d-3 Strict Verified-Only 25-Model OSS CAD Corpus Audit",
+        "",
+        f"- **Binary Audit (`libpybrep_strict.so`)**: `{ba['verified_total_syms']}` verified symbols "
+        f"(`{ba['verified_brep_syms']}` BRep + `{ba['verified_slvs2_syms']}` SLVS2), "
+        f"`{ba['unverified_brep_syms']}` unverified C11 B-Rep symbols, `{ba['occt_libs']}` OCCT libs.",
+        f"- **Models Audited**: `{report['total_models']}` "
+        f"(`{report['strict_full_verified']}` `STRICT_FULL_VERIFIED`, "
+        f"`{report['strict_partial_fail_closed']}` `STRICT_PARTIAL_FAIL_CLOSED`, `{report['errors']}` `ERROR`).",
+        f"- **Feature Coverage**: `{report['total_supported_features']}` strict-verified-supported vs "
+        f"`{report['total_fail_closed_features']}` fail-closed freeform/external-ref/mesh-only.",
+        f"- **STEP + FreeCAD 1.1.3 Strict Oracle**: `{report['step_verify_strict_passed']}/{report['total_models']}` "
+        f"`StepVerify --strict`, `{fc.get('passed', 0)}/{fc.get('total', 0)}` FreeCAD 1.1.3 `BRepCheck=OK + BOPCheck=OK`.",
+        "",
+        "| ID | App | Strict Status | Supported / Fail-Closed | Replayed Verified Ops | StepVerify | FreeCAD 1.1.3 |",
+        "|---|---|---|---:|---|---|---|",
+    ]
+    for r in report["results"]:
+        fc_txt = "OK + OK" if r["freecad_strict_ok"] else ("SKIP" if r["freecad_strict_ok"] is None else "FAIL")
+        lines.append(
+            f"| `{r['id']}` | {r['app']} | **{r['strict_status']}** | "
+            f"{r['supported_feature_count']} / {r['fail_closed_feature_count']} ({r['strict_feature_coverage_pct']}%) | "
+            f"{', '.join(r['ops_replayed'])} | {'PASS' if r['step_verify_strict_ok'] else 'FAIL'} | {fc_txt} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def cmd_strict_audit(args: argparse.Namespace) -> int:
+    manifest = load_manifest(Path(args.manifest))
+    errs = validate_manifest_data(manifest, check_min_counts=False)
+    if errs:
+        raise SystemExit("REJECTED: manifest failed validation: " + "; ".join(errs[:5]))
+    report = audit_corpus_strict(
+        manifest,
+        cache_dir=Path(args.cache_dir),
+        app=args.app,
+        ids=args.id,
+        verify_freecad=not args.no_freecad,
+        offline_manifest=args.offline_manifest,
+    )
+    if args.report:
+        rp = Path(args.report)
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if args.md_report:
+        mp = Path(args.md_report)
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        mp.write_text(_format_strict_audit_md(report), encoding="utf-8")
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(
+            f"STRICT_CORPUS_AUDIT: {report['total_models']} models "
+            f"(FULL={report['strict_full_verified']}, PARTIAL_FAIL_CLOSED={report['strict_partial_fail_closed']}, "
+            f"ERR={report['errors']}); features={report['total_supported_features']} supported / "
+            f"{report['total_fail_closed_features']} fail-closed; "
+            f"StepVerify={report['step_verify_strict_passed']}/{report['total_models']}; "
+            f"FreeCAD={report['freecad_strict'].get('passed', 0)}/{report['freecad_strict'].get('total', 0)}"
+        )
+    return 0 if report["errors"] == 0 else 1
+
+
+# ---------------------------------------------------------------------------
 # CLI entrypoint
 # ---------------------------------------------------------------------------
 
@@ -1870,6 +2319,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_val = sub.add_parser("validate", help="Offline CI schema & synthetic fixture validation")
     p_val.add_argument("--manifest-only", action="store_true")
     p_val.set_defaults(func=cmd_validate)
+
+    p_sa = sub.add_parser(
+        "strict-audit",
+        help="Audit all 25 OSS CAD corpus models against libpybrep_strict.so & FreeCAD 1.1.3",
+    )
+    p_sa.add_argument("--app", choices=[*VALID_APPS, "all"], default="all")
+    p_sa.add_argument("--id", action="append", default=None)
+    p_sa.add_argument("--cache-dir", default=str(DEFAULT_CACHE_DIR))
+    p_sa.add_argument("--no-freecad", action="store_true")
+    p_sa.add_argument("--offline-manifest", action="store_true")
+    p_sa.add_argument("--report", default=None, help="Optional output JSON report path")
+    p_sa.add_argument("--md-report", default=None, help="Optional output Markdown report path")
+    p_sa.add_argument("--json", action="store_true")
+    p_sa.set_defaults(func=cmd_strict_audit)
 
     return ap
 

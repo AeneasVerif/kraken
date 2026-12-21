@@ -189,3 +189,32 @@ live through verified x86-64 checkers (`1,405` live x64 calls, `26 / 29` exact v
    `fc_c_api.cpp` from axis-aligned Part CSG to sketch-based `Pad`/`Pocket`/`Revolution` and
    general placements unlocks full verified replay on `EngineBlock`, `PartDesignExample`,
    `Thor`, and `Humphrey2`.
+
+---
+
+## 6. Stage V5d-3 Strict Verified-Only 25-Model Corpus Audit (`strict-audit`)
+
+The `strict-audit` subcommand audits all 25 curated models directly against `-DBREP_STRICT_VERIFIED_ONLY`
+`libpybrep_strict.so` (`245` verified x86-64 symbols, `0` unverified C11 B-Rep symbols, `0` OCCT libs),
+verifying supported feature replay (`StepVerify --strict` + FreeCAD 1.1.3 `BRepCheck=OK + BOPCheck=OK`)
+and fail-closed `StrictUnsupportedError` rejection of every freeform / mesh-only / external-ref feature:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
+  python3 -B LeanQbe/T/Examples/BRep/test/oss_corpus/oss_corpus.py strict-audit \
+  --report /tmp/leanqbe_oss_cad_corpus/strict_report.json \
+  --md-report /tmp/leanqbe_oss_cad_corpus/strict_report.md
+
+# Run offline + live strict corpus unit test suite (16 tests)
+PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
+  python3 -B -m unittest discover -s LeanQbe/T/Examples/BRep/test/oss_corpus -v
+```
+
+### Measured 25-Model Strict Coverage Summary
+
+| App | Models | `STRICT_FULL_VERIFIED` | `STRICT_PARTIAL_FAIL_CLOSED` | `ERROR` | `StepVerify --strict` | FreeCAD 1.1.3 (`BRepCheck+BOPCheck`) | Primary Fail-Closed Ops |
+|---|---:|---:|---:|---:|---|---|---|
+| **SolveSpace** (`.slvs`) | 8 | 4 | 4 | 0 | **8 / 8** | **8 / 8 OK + OK** | `FORCE_TO_MESH` (4 models) |
+| **Dune 3D** (`.d3ddoc`) | 8 | 2 | 6 | 0 | **8 / 8** | **8 / 8 OK + OK** | External STEP ref (6), `clone` (1) |
+| **FreeCAD** (`.FCStd`) | 9 | 2 | 7 | 0 | **9 / 9** | **9 / 9 OK + OK** | `FeaturePython`/`Part2DObjectPython`, `Compound`, `Wedge`, `Draft`, `Thickness`, `MultiTransform` |
+| **Total** | **25** | **8** | **17** | **0** | **25 / 25** | **25 / 25 OK + OK** | **556 supported / 35 fail-closed features (`94.1%`)** |

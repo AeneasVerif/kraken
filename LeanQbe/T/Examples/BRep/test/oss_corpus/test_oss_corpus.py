@@ -615,5 +615,46 @@ class TestSecurityHardening(unittest.TestCase):
                 )
 
 
+class TestStrictVerifiedCorpusAudit(unittest.TestCase):
+    """Tests for Stage V5d-3 strict-verified 25-model OSS CAD corpus audit."""
+
+    def test_classify_strict_model_ops_all_25_offline(self) -> None:
+        manifest = oss_corpus.load_manifest()
+        self.assertEqual(len(manifest["models"]), 25)
+        full_cnt = 0
+        partial_cnt = 0
+        for entry in manifest["models"]:
+            c = oss_corpus.classify_strict_model_ops(entry)
+            self.assertGreater(c["supported_feature_count"], 0, entry["id"])
+            self.assertIn(c["strict_class"], ("STRICT_FULL_VERIFIED", "STRICT_PARTIAL_FAIL_CLOSED"))
+            if c["strict_class"] == "STRICT_FULL_VERIFIED":
+                full_cnt += 1
+            else:
+                partial_cnt += 1
+        self.assertEqual(full_cnt + partial_cnt, 25)
+        self.assertGreaterEqual(full_cnt, 6)
+        self.assertGreaterEqual(partial_cnt, 10)
+
+    def test_strict_audit_live_25_models_and_freecad(self) -> None:
+        import os
+
+        if not (
+            os.environ.get("VERIFIED_X64_OBJ_DIR", "").strip()
+            or os.environ.get("PYBREP_VERIFIED_X64_OBJ_DIR", "").strip()
+            or os.environ.get("PYBREP_STRICT_SO", "").strip()
+        ):
+            self.skipTest("Set VERIFIED_X64_OBJ_DIR to run live strict 25-model corpus audit")
+        manifest = oss_corpus.load_manifest()
+        report = oss_corpus.audit_corpus_strict(manifest, verify_freecad=True)
+        self.assertEqual(report["total_models"], 25)
+        self.assertEqual(report["errors"], 0)
+        self.assertEqual(report["binary_audit"]["unverified_brep_syms"], 0)
+        self.assertEqual(report["binary_audit"]["occt_libs"], 0)
+        self.assertGreaterEqual(report["binary_audit"]["verified_total_syms"], 245)
+        self.assertEqual(report["step_verify_strict_passed"], 25)
+        if report["freecad_strict"]["ran"]:
+            self.assertEqual(report["freecad_strict"]["passed"], 25)
+
+
 if __name__ == "__main__":
     unittest.main()

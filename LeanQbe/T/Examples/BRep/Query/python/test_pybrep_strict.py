@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 LeanQbe Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Dedicated Strict Verified-Only (`-DBREP_STRICT_VERIFIED_ONLY`) test suite for `pybrep_query`.
+
+Verifies:
+  1. `libpybrep_strict.so` builds cleanly against the 18 verified x86-64 objects (`libvbrep_full.a`)
+     and passes `nm`/ELF audit (`0` unverified `^brep_`, `0` `^c11_`, `0` OCCT, `245` verified syms).
+  2. `BREP_STRICT_VERIFIED_ONLY=1` routes all supported operations exclusively through
+     `libpybrep_strict.so` (never loading `libpybrep_bridge_*.so` / `brep_exact_core.c`) and fails
+     closed with `StrictUnsupportedError` on unverified/freeform operations.
+  3. All 18 verified x86-64 families execute live on silicon (`> 0` calls in every family).
+  4. AP214 & AP242 STEP exports pass `StepVerify --strict` AND FreeCAD 1.1.3 strict
+     (`BRepCheck=OK + BOPCheck=OK` + exact volume) under BOTH `LC_ALL=C` and `LC_ALL=de_DE.utf8`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PYTHON_DIR = Path(__file__).resolve().parent
+BREP_DIR = PYTHON_DIR.parent.parent
+VERIFY_FREECAD_STRICT = BREP_DIR / "test" / "verify_minkowski_freecad.py"
+
+if str(PYTHON_DIR) not in sys.path:
+    sys.path.insert(0, str(PYTHON_DIR))
+
+os.environ["BREP_STRICT_VERIFIED_ONLY"] = "1"
+
+import _build  # noqa: E402
+import _strict_backend as sb  # noqa: E402
+import pybrep_query as pq  # noqa: E402
+import slvs2_solve  # noqa: E402
+
+
+def _find_freecadcmd() -> str | None:
+    cand = os.environ.get("FREECADCMD", "").strip()
+    if cand and os.path.isfile(cand):
+        return cand
+    found = shutil.which("freecadcmd")
+    if found:
+        return found
+    if os.path.isfile("/usr/bin/freecadcmd"):
+        return "/usr/bin/freecadcmd"
+    return None
+
+
+def _run_freecad_strict(manifest_path: Path) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("LD_PRELOAD", None)
+    env.pop("ASAN_OPTIONS", None)
+    env.pop("UBSAN_OPTIONS", None)
+    return subprocess.run(
+        [sys.executable, "-B", str(VERIFY_FREECAD_STRICT), str(manifest_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+class TestStrictVerifiedPyBrep(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        os.environ["BREP_STRICT_VERIFIED_ONLY"] = "1"
+        cls.so_path = _build.ensure_strict_bridge_library()
+
+    def test_01_binary_audit_and_backend_info(self) -> None:
+        audit = _build.audit_strict_library(self.so_path, require_slvs2=True)
+        self.assertTrue(audit["ok"])
+        self.assertEqual(audit["occt_libs"], 0)
+        self.assertEqual(audit["unverified_brep_syms"], 0)
+        self.assertEqual(audit["missing_families"], [])
+        self.assertGreaterEqual(audit["verified_brep_syms"], 239)
+        self.assertEqual(audit["verified_slvs2_syms"], 6)
+        self.assertGreaterEqual(audit["verified_total_syms"], 245)
+
+        info = pq.backend_info()
+        self.assertTrue(info["strict_verified_only"])
+        self.assertFalse(info["brep_core"])
+        self.assertEqual(info["unverified_brep_syms"], 0)
+        self.assertEqual(info["occt_libs"], 0)
+        self.assertIsNone(pq._LIB, "Legacy libpybrep_bridge.so must never load in strict mode")
+
+    def test_02_fail_closed_on_freeform_and_legacy_ops(self) -> None:
+        with self.assertRaises(pq.StrictUnsupportedError):
+            pq.reject_freeform("nurbs_loft")
+        with self.assertRaises(pq.StrictUnsupportedError):
+            pq.reject_freeform("bspline_pipe")
+        with self.assertRaises(pq.StrictUnsupportedError):
+            pq.flint_buchberger_elim(2, [[(1, (1, 0))]])
+        with self.assertRaises(pq.StrictUnsupportedError):
+            pq.solve_2d([pq.line_eq(1, 0, -1), pq.line_eq(0, 1, -2)])
+        with self.assertRaises(pq.StrictUnsupportedError):
+            pq.Solid.make_cone(0, 0, 0, 5, 3, 1)
+        self.assertIsNone(pq._LIB)
+
+    def test_03_all_18_verified_families_live(self) -> None:
+        pq.reset_verified_x64_stats()
+
+        # 1-7. ProfileProd + Dcel2D + VKernelPoly + XformProd + MinkowskiProd + Bsp3D + PolyBoolTotal
+        box_a = pq.Workplane("XY").box(10, 10, 10, centered=False).val()
+        box_b = pq.Solid.make_box(5, 5, 0, 15, 15, 10)
+        u_sol = box_a.union(box_b)
+        i_sol = box_a.intersect(box_b)
+        d_sol = box_a.cut(box_b)
+        self.assertAlmostEqual(u_sol.stats().exact_vol, 1750.0, places=5)
+        self.assertAlmostEqual(i_sol.stats().exact_vol, 250.0, places=5)
+        self.assertAlmostEqual(d_sol.stats().exact_vol, 750.0, places=5)
+        self.assertTrue(u_sol.contains_point(2, 2, 5))
+        self.assertFalse(d_sol.contains_point(7, 7, 5))
+        self.assertTrue(u_sol.check_watertight())
+
+        # Multi-hole extruded polygon
+        holed = pq.Solid.make_extruded_holed_poly(
+            [
+                ([(0, 0), (10, 0), (10, 10), (0, 10)], False),
+                ([(3, 3), (3, 7), (7, 7), (7, 3)], True),
+            ],
+            0,
+            10,
+        )
+        self.assertAlmostEqual(holed.stats().exact_vol, 840.0, places=5)
+        self.assertTrue(holed.contains_point(1, 1, 5))
+        self.assertFalse(holed.contains_point(5, 5, 5))
+
+        # Exact transforms: translate, Cayley Z-rotation (3-4-5), mirror (det=-1), linear array
+        tr = box_a.translate((3, 4, 5))
+        self.assertAlmostEqual(tr.stats().exact_vol, 1000.0, places=5)
+        rot = box_a.rotate_z_cayley(1, 2, 0, 0, 0)
+        self.assertAlmostEqual(rot.stats().exact_vol, 1000.0, places=5)
+        mir = box_a.mirror_plane(1, -1, 0, 0)
+        self.assertAlmostEqual(mir.stats().exact_vol, 1000.0, places=5)
+        arr = box_a.linear_array(15, 0, 0, 3)
+        self.assertEqual(arr.stats().n_sheets, 3)
+        self.assertAlmostEqual(arr.stats().exact_vol, 3000.0, places=5)
+
+        # Minkowski chamfer & erosion
+        cham = pq.Solid.make_chamfered_box(0, 0, 0, 20, 20, 20, 3)
+        self.assertAlmostEqual(cham.stats().exact_vol, 7676.0, places=5)
+        erod = pq.Solid.make_eroded_box(0, 0, 0, 20, 20, 20, 2)
+        self.assertAlmostEqual(erod.stats().exact_vol, 4096.0, places=5)
+
+        # 8. VKernelAlg: cyclotomic Q(cos 2pi/n) polar frames & Sturm root isolation
+        for n_fold in (3, 5, 7, 8, 12):
+            fr = pq.cyclotomic_frame(n_fold)
+            self.assertAlmostEqual(fr["cos_val"], math.cos(2.0 * math.pi / n_fold), places=6)
+            self.assertAlmostEqual(fr["sin_val"], math.sin(2.0 * math.pi / n_fold), places=6)
+        self.assertEqual(pq.sturm_count_i64([-2, 0, 1], (1, 1), (2, 1)), 1)
+
+        # 9-12. VKernelCurvedSsi + QuadricCsgProd + AnalyticTotal + VKernelAnalyticBool
+        ssi = pq.vkssi_project_cyl_pair(16, 16)
+        self.assertGreater(ssi["deg_u"] + ssi["deg_v"], 0)
+        pinch = pq.vkab_check_pinch_and_escalation(2)
+        self.assertGreater(pinch["escalation_mask"], 0)
+        self.assertEqual(pinch["n_twins"], 4)
+
+        sph = pq.Solid.make_sphere(0, 0, 0, 8)
+        self.assertAlmostEqual(sph.stats().exact_vol, (4.0 / 3.0) * math.pi * 512.0, places=3)
+        self.assertTrue(sph.contains_point(0, 0, 0))
+        self.assertFalse(sph.contains_point(10, 0, 0))
+
+        cyl = pq.Solid.make_cylinder(0, 0, 0, 10, 5)
+        self.assertAlmostEqual(cyl.stats().exact_vol, math.pi * 25.0 * 10.0, places=3)
+
+        stein = pq.Solid.make_analytic_preset(pq.PYBS_PRESET_STEINMETZ, 16)
+        self.assertAlmostEqual(stein.stats().exact_vol, (16.0 / 3.0) * 4096.0, places=3)
+        void_box = pq.Solid.make_analytic_preset(pq.PYBS_PRESET_SPHERE_IN_BOX_VOID, 10, 5)
+        self.assertEqual(void_box.stats().n_sheets, 2)
+        self.assertFalse(void_box.contains_point(0, 0, 0))
+        self.assertTrue(void_box.contains_point(8, 0, 0))
+
+        # 13. VKernelFillet (all 3 modes)
+        f_rnd = pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_ROUNDED)
+        self.assertEqual(f_rnd.stats().n_faces, 26)
+        self.assertTrue(f_rnd.contains_point(5, 6, 7))
+        f_1 = pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_1EDGE)
+        self.assertEqual(f_1.stats().n_faces, 7)
+        f_4 = pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_4TOP)
+        self.assertEqual(f_4.stats().n_faces, 18)
+
+        # 14. VKernelHlr (exact 2D analytical HLR — right-handed isometric s=3 camera + left-handed reject)
+        hlr = u_sol.run_hlr((0, 0, 0, -2, 1, 2, 1, -2, 2, 2, 2, 1, 3))
+        self.assertGreater(hlr["n_segs"], 0)
+        self.assertGreater(hlr["n_visible"], 0)
+        with self.assertRaises(RuntimeError):
+            u_sol.run_hlr((0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, -1, 1))
+
+        # 15-17. StepExport + StepExportV3 + StepVerify --strict
+        b_poly, rep_poly = u_sol.export_step_bytes(schema="ap214")
+        self.assertTrue(rep_poly.ok and rep_poly.step_verified_x64 and rep_poly.x64_err_code == 0)
+        self.assertIn(b"AUTOMOTIVE_DESIGN", b_poly)
+        b_v3, rep_v3 = void_box.export_step_bytes(schema="ap242")
+        self.assertTrue(rep_v3.ok and rep_v3.step_verified_x64 and rep_v3.x64_err_code == 0)
+        self.assertIn(b"BREP_WITH_VOIDS", b_v3)
+        self.assertIn(b"AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF", b_v3)
+
+        # 18. Slvs2Krawczyk live certification + ball trig
+        eb = slvs2_solve.slvs2_expected_bytes(0, 2, 2, 8, 2, 0)
+        sb_bytes = slvs2_solve.slvs2_scratch_bytes(0, 2, 2, 8)
+        self.assertGreater(eb, 0)
+        self.assertGreater(sb_bytes, 0)
+        s_ball, c_ball = slvs2_solve.slvs2_ball_sin_cos(0.5)
+        self.assertAlmostEqual(s_ball[3], math.sin(0.5), places=12)
+        self.assertAlmostEqual(c_ball[3], math.cos(0.5), places=12)
+        self.assertAlmostEqual(slvs2_solve.slvs2_ball_asin(0.5)[3], math.asin(0.5), places=12)
+        self.assertAlmostEqual(slvs2_solve.slvs2_ball_acos(0.5)[3], math.acos(0.5), places=12)
+        # Live Krawczyk solve_near through libpybrep_strict.so!
+        x_v = slvs2_solve.dag_var(0)
+        y_v = slvs2_solve.dag_var(1)
+        dag = slvs2_solve.DagSystem(
+            nvars=2,
+            eqs=[
+                slvs2_solve.dag_sq(x_v) + slvs2_solve.dag_sq(y_v) - slvs2_solve.dag_const(25),
+                x_v - slvs2_solve.dag_const(3),
+            ],
+        )
+        near = slvs2_solve.the_solve_near(dag, [3.05, 3.95])
+        self.assertTrue(near.krawczyk_certified)
+        self.assertAlmostEqual(near.values[0], 3.0, places=9)
+        self.assertAlmostEqual(near.values[1], 4.0, places=9)
+
+        # Confirm EVERY SINGLE ONE of the 18 verified x86-64 families executed live!
+        stats = pq.verified_x64_stats()
+        self.assertTrue(stats["strict_verified_only"])
+        self.assertGreater(stats["total_calls"], 0)
+        for fam, cnt in stats["per_family"].items():
+            self.assertGreater(cnt, 0, f"Verified family '{fam}' had 0 live calls!")
+        self.assertIsNone(pq._LIB)
+
+    def test_04_locale_c_and_de_de_freecad_strict_step(self) -> None:
+        fc = _find_freecadcmd()
+        if fc is None or not VERIFY_FREECAD_STRICT.is_file():
+            self.skipTest("freecadcmd or verify_minkowski_freecad.py unavailable")
+
+        with tempfile.TemporaryDirectory(prefix="pybrep_strict_locale_") as td:
+            td_p = Path(td)
+            cases: list[dict[str, object]] = []
+            for loc_tag, lc_val in (("c", "C"), ("de", "de_DE.utf8")):
+                sub_dir = td_p / loc_tag
+                sub_dir.mkdir(parents=True, exist_ok=True)
+                script = (
+                    "import json, math, os, sys\n"
+                    f"sys.path.insert(0, {str(PYTHON_DIR)!r})\n"
+                    "import pybrep_query as pq\n"
+                    "out_dir = sys.argv[1]\n"
+                    "tag = sys.argv[2]\n"
+                    "solids = [\n"
+                    "  ('poly_union_ap214', pq.Solid.make_box(0,0,0,10,10,10).union(pq.Solid.make_box(5,5,0,15,15,10)), 'ap214', 1750.0, 1, 1),\n"
+                    "  ('poly_holed_ap242', pq.Solid.make_extruded_holed_poly([([(0,0),(10,0),(10,10),(0,10)],False),([(3,3),(3,7),(7,7),(7,3)],True)],0,10), 'ap242', 840.0, 1, 1),\n"
+                    "  ('chamfer4_ap214', pq.Solid.make_chamfered_box(0,0,0,20,20,20,3), 'ap214', 7676.0, 1, 1),\n"
+                    "  ('fillet_rounded_ap214', pq.Solid.make_filleted_box(0,0,0,10,12,14,2,mode=pq.PYBS_FILLET_ROUNDED), 'ap214', 10*12*14+4*(120+168+140)+4*math.pi*36+(32/3)*math.pi, 1, 1),\n"
+                    "  ('fillet_4top_ap242', pq.Solid.make_filleted_box(0,0,0,12,14,10,2,mode=pq.PYBS_FILLET_4TOP), 'ap242', (10-2)*(12*14-(4-math.pi)*4)+2*(12-4)*(14-4)+(math.pi/2)*4*(12+14-8)+(2/3)*math.pi*8, 1, 1),\n"
+                    "  ('steinmetz_ap242', pq.Solid.make_analytic_preset(pq.PYBS_PRESET_STEINMETZ, 16), 'ap242', (16.0/3.0)*4096.0, 1, 1),\n"
+                    "  ('void_box_ap214', pq.Solid.make_analytic_preset(pq.PYBS_PRESET_SPHERE_IN_BOX_VOID, 10, 5), 'ap214', 8000.0-(4.0/3.0)*math.pi*125.0, 1, 2),\n"
+                    "  ('hollow_sph_ap242', pq.Solid.make_analytic_preset(pq.PYBS_PRESET_HOLLOW_SPHERE_VOID, 10, 5), 'ap242', (4.0/3.0)*math.pi*(1000.0-125.0), 1, 2),\n"
+                    "  ('torus_sph_ap214', pq.Solid.make_analytic_preset(pq.PYBS_PRESET_TORUS_SPHERE_DIFF), 'ap214', (4.0/3.0)*math.pi*8000.0-2.0*math.pi*(3549.0*math.asin(12.0/13.0)-1260.0), 1, 1),\n"
+                    "  ('cone_cyl_ap214', pq.Solid.make_analytic_preset(pq.PYBS_PRESET_CONE_CYL_INTER, 6, 4, 9), 'ap214', math.pi*36.0*4.0+(math.pi*5.0/3.0)*(36.0+6.0+1.0), 1, 1),\n"
+                    "  ('oblique_ell_ap242', pq.Solid.make_analytic_preset(pq.PYBS_PRESET_OBLIQUE_ELLIPSE), 'ap242', math.pi*4.8*4.8*10.0, 1, 1),\n"
+                    "]\n"
+                    "rows = []\n"
+                    "for nm, sol, sch, ev, es, esh in solids:\n"
+                    "  fp = os.path.join(out_dir, f'{tag}_{nm}.step')\n"
+                    "  rep = sol.export_step(fp, schema=sch)\n"
+                    "  assert rep.ok and rep.step_verified_x64 and rep.x64_err_code == 0, (nm, rep)\n"
+                    "  ver = pq.verify_step_file_x64(fp, strict=True)\n"
+                    "  assert ver.ok and ver.x64_err_code == 0, (nm, ver)\n"
+                    "  raw = open(fp, 'rb').read()\n"
+                    "  import re\n"
+                    "  assert b'1,E' not in raw and not re.search(rb'\\(\\s*-?\\d+,\\d+\\s*,', raw), f'Locale comma leak in {fp}'\n"
+                    "  sol.close()\n"
+                    "  rows.append({'name': f'{tag}_{nm}', 'path': fp, 'expected_volume': ev, 'rel_tol': 1e-4, 'expected_solids': es, 'expected_shells': esh})\n"
+                    "print(json.dumps(rows))\n"
+                )
+                env = dict(os.environ)
+                env["PYTHONDONTWRITEBYTECODE"] = "1"
+                env["BREP_STRICT_VERIFIED_ONLY"] = "1"
+                env["LC_ALL"] = lc_val
+                proc = subprocess.run(
+                    [sys.executable, "-B", "-c", script, str(sub_dir), loc_tag],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=env,
+                )
+                self.assertEqual(
+                    proc.returncode,
+                    0,
+                    f"Strict STEP export failed under LC_ALL={lc_val}:\n{proc.stdout}\n{proc.stderr}",
+                )
+                cases.extend(json.loads(proc.stdout.strip().splitlines()[-1]))
+
+            manifest = td_p / "manifest.json"
+            manifest.write_text(json.dumps({"cases": cases}, indent=2), encoding="utf-8")
+            fc_proc = _run_freecad_strict(manifest)
+            self.assertEqual(
+                fc_proc.returncode,
+                0,
+                f"FreeCAD 1.1.3 strict BRepCheck+BOPCheck failed:\n{fc_proc.stdout}\n{fc_proc.stderr}",
+            )
+            self.assertIn(f"{len(cases)}/{len(cases)} STEP models passed", fc_proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
