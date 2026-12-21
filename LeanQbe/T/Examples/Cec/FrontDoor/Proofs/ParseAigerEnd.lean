@@ -15,6 +15,8 @@ import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # WP Soundness Proofs for AIGER Outputs & AND Gates (`Cec/FrontDoor/Proofs/ParseAigerEnd.lean`)
@@ -54,7 +56,7 @@ private theorem nat_sub_eq_succ {a b : Nat} (h : a < b) : b - a = (b - (a + 1)) 
 private theorem fd_ands_j_le {m i l a j : Nat} (hSum : m = i + l + a) (hj : j < a) :
     i + l + 1 + j ≤ m := by omega
 
-private theorem fd_parse_outs_core (Γ : Env)
+public theorem fd_parse_outs_core (Γ : Env)
     (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec)
     (cx : BitVec 64) (isImpl : BitVec 32) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
     (s : FdCtxState) (bufPtr bufLen pos0 : BitVec 64) (vO vM : BitVec 32)
@@ -570,7 +572,7 @@ private theorem wp_load_work_ptr (Γ : Env) {Q : Post [.bool]} {X : XPost}
     fsteps_nogrp
     ftactic => exact hk
 
-private theorem fd_emit_ands_gold (Γ : Env)
+public theorem fd_emit_ands_gold (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
     (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
     (cx : BitVec 64) (isImpl : BitVec 32) (hIs : isImpl = 0#32)
@@ -895,7 +897,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                           fsteps_nogrp
                                           ftactic => rw [fdCtxMem_eq_At]; fperm
 
-private theorem fd_emit_ands_impl (Γ : Env)
+public theorem fd_emit_ands_impl (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
     (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec)
     (cx : BitVec 64) (isImpl : BitVec 32) (hIs : isImpl ≠ 0#32)
@@ -1439,5 +1441,9 @@ public theorem fd_emit_ands_wp (Γ : Env)
     (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
     ∀ xs m Q X, fdEmitAndsSpec xs m Q X → Func.wp Γ fd_emit_ands_body xs m Q X :=
   fd_emit_ands_wp_of (fun h => h) FdInitOk fdInitOk_to_base Γ hWr32 hPvar hRG hRI
+
+#assert_std3 fd_parse_outs_core
+#assert_std3 fd_emit_ands_gold
+#assert_std3 fd_emit_ands_impl
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Full
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 meta import LeanQbe.T.Examples.Kissat.Proofs.Full

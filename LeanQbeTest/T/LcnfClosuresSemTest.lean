@@ -480,7 +480,7 @@ private theorem papExactResEnv_ok : PResOkHo papExactResEnv papExactMod := by
         | some fn, some vs =>
           PRApply papExactMod (modCloTab papExactMod) papExactResEnv fn vs _ _ _ _ _
         | _, _ => False
-      rw [hf3, hev3]; dsimp only; rw [PRApply.eq_1]; dsimp only
+      rw [hf3, hev3]; dsimp only; rw [PRApply.eq_def]; dsimp only
       refine ⟨add2Decl, List.mem_cons_self, rfl, rfl, rfl, ⟨0, hlu⟩, by decide, hrcr,
         ⟨rfl, ⟨(fun h => by cases h), (fun h => by cases h)⟩, rfl,
           ⟨(fun h => by cases h), (fun h => by cases h)⟩, trivial⟩,

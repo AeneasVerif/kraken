@@ -222,8 +222,12 @@ private theorem check_cecHybFiMod_smoke (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     let out := detOutcome cecHybDummyFiMod cec_hyb_check_fi
       (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64)
-    CecHybFiBase0Post bs1 bs2 n out.1.1 out.2 :=
-  (cec_hyb_check_fi_base0_detOutcome dummyGuestPkg dummy_disj_k dummy_disj_cec
+    CecHybFiBase0Post bs1 bs2 n out.1.1 out.2 := by
+  haveI : ModuleNoStackAlloc dummyGuestPkg.topoMod :=
+    ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun _ hf => check_cecHybClosedMod_smoke.wf_mem (List.mem_append_left _ hf))
+      (by t_kernel_rfl))
+  exact (cec_hyb_check_fi_base0_detOutcome dummyGuestPkg dummy_disj_k dummy_disj_cec
     dummyGuestPkg_fresh bs1 bs2 n hfit).1
 
 

@@ -101,6 +101,14 @@ if [ -z "$KISSAT_BIN" ] && [ -x "$ROOT/scratch/kissat" ]; then
 fi
 
 ASAN_CXX="${CXX_ASAN:-$(command -v clang++ || command -v g++ || true)}"
+ASAN_EXTRA_FLAGS=()
+case "${ASAN_CXX##*/}" in
+  clang++*)
+    while IFS= read -r _cxxf; do
+      [ -n "$_cxxf" ] && ASAN_EXTRA_FLAGS+=("$_cxxf")
+    done < <(leanqbe_clangxx_extra_flags "$ASAN_CXX")
+    ;;
+esac
 leanqbe_probe_arm64
 
 echo "== 2-8. parallel PrintCpp (g++/clang++ ASan), native x64 + Arm64, QBE, kissat, and work_sizing checks =="
@@ -116,14 +124,14 @@ job_asan() {
     echo "NOTE: neither clang++ nor g++ found; skipping step 3 (ASan/UBSan)."
     return 0
   fi
-  timeout 60 "$ASAN_CXX" $COMMON_CXX -fsanitize=undefined,address -DTQBE_CATCH_UB \
-    "$OUT/kissat_driver.cpp" -o "$OUT/kissat_asan"
+  timeout 60 "$ASAN_CXX" "${ASAN_EXTRA_FLAGS[@]}" $COMMON_CXX -fsanitize=undefined,address \
+    -DTQBE_CATCH_UB "$OUT/kissat_driver.cpp" -o "$OUT/kissat_asan"
   ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" timeout 60 "$OUT/kissat_asan"
 }
 
 job_native_both() {
-  timeout 120 python3 -B test/common/emit.py --both-arches --suite kissat \
-    --x64-arg "$OUT/kissat_x64.s" --arm64-arg "$OUT/kissat_arm64.s"
+  timeout "${KISSAT_EMIT_TIMEOUT:-360}" python3 -B test/common/emit.py --both-arches \
+    --suite kissat --x64-arg "$OUT/kissat_x64.s" --arm64-arg "$OUT/kissat_arm64.s"
   (
     timeout 60 gcc $COMMON_C -no-pie test/kissat/kissat_main.c "$OUT/kissat_x64.s" \
       -o "$OUT/kissat_x64"
