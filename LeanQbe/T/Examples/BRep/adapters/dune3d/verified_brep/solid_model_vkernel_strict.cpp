@@ -93,14 +93,14 @@ bool extract_poly_loops(const paths::Paths &paths, MapFn &&map_pt, std::vector<P
         if (path.size() < 3) {
             for (const auto &[n, e] : path)
                 if (e.entity.of_type(Entity::Type::CIRCLE_2D, Entity::Type::ARC_2D, Entity::Type::BEZIER_2D))
-                    return vkstrict::fail(err, "Stage V1b strict polyhedral mode does not yet support curved circle/arc/bezier contours (planned Stage V3/V4)");
+                    return vkstrict::fail(err, "Stage V5d polyhedral preview supports LINE_2D contours only");
             continue;
         }
         PolyLoop2D lp;
         for (size_t i = 0; i < path.size(); i++) {
             const auto &[node, edge] = path.at(i);
             if (!edge.entity.of_type(Entity::Type::LINE_2D))
-                return vkstrict::fail(err, "Stage V1b strict polyhedral mode supports LINE_2D contours only (planned Stage V3/V4)");
+                return vkstrict::fail(err, "Stage V5d polyhedral preview supports LINE_2D contours only");
             glm::dvec2 p = map_pt(paths::Paths::get_pt(edge.entity, node.get_pt_for_edge(edge), edge.transform_fn));
             if (!finite_v2(p)) return vkstrict::fail(err, "non-finite 2D sketch point");
             if (lp.pts.empty() || glm::length(p - lp.pts.back()) > 1e-7) { lp.pts.push_back(p); lp.ents.push_back(uuid_tag64(edge.entity.m_uuid)); }
@@ -307,7 +307,13 @@ std::shared_ptr<SolidModelStrictVerified> finalize_strict_model(
             return nullptr;
         }
         if (!vkstrict::boolean_op(lsv->m_shell_acc, feat, op_to_bsp3d(op), acc, err)) return nullptr;
-    } else acc = feat;
+    } else {
+        if (op == IGroupSolidModel::Operation::DIFFERENCE || op == IGroupSolidModel::Operation::INTERSECTION) {
+            err = "DIFFERENCE/INTERSECTION feature has no valid predecessor solid (earlier base feature missing or failed closed)";
+            return nullptr;
+        }
+        acc = feat;
+    }
     return make_finished_model(doc, group, std::move(feat), std::move(acc), t0, calls0);
 }
 
@@ -723,7 +729,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupE
     const glm::dvec3 wu = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(1, 0, 0)));
     const glm::dvec3 wv = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(0, 1, 0)));
     const glm::dvec3 wn = glm::normalize(wrkpl.get_normal_vector());
-    if (std::abs(glm::dot(glm::normalize(dvec), wn)) < 1.0 - 1e-6) return err_msg(group.m_sweep_messages, "oblique extrusion unsupported in Stage V1b");
+    if (std::abs(glm::dot(glm::normalize(dvec), wn)) < 1.0 - 1e-6) return err_msg(group.m_sweep_messages, "oblique extrusion unsupported in Stage V5d");
     auto paths = paths::Paths::from_document(doc, group.m_wrkpl, group.m_source_group);
     if (paths.paths.empty()) return err_msg(group.m_sweep_messages, "no closed sketch paths");
     const double off_u = glm::dot(offset, wu), off_v = glm::dot(offset, wv), off_z = glm::dot(offset, wn), dz = glm::dot(dvec, wn);
@@ -933,7 +939,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupC
         uint64_t n2sq = (uint64_t)(p2.a * p2.a + p2.b * p2.b + p2.c * p2.c);
         uint64_t l1 = exact_isqrt_u64(n1sq), l2 = exact_isqrt_u64(n2sq);
         if (!l1 || !l2 || l1 * l1 != n1sq || l2 * l2 != n2sq)
-            return err_msg(group.m_local_operation_messages, "non-unit/irrational face normal chamfer unsupported in Stage V1b");
+            return err_msg(group.m_local_operation_messages, "non-unit/irrational face normal chamfer unsupported in Stage V5d");
         __int128 s1_w = (__int128)r2 * l2, s2_w = (__int128)r1 * l1;
         if (s1_w > INT64_MAX || s2_w > INT64_MAX) return err_msg(group.m_local_operation_messages, "chamfer weight overflow");
         uint64_t rg = vkstrict::gcd_u64((uint64_t)s1_w, (uint64_t)s2_w);
@@ -978,7 +984,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupS
     for (const auto &[uu, en] : doc.m_entities)
         if (en->m_group == group.m_uuid)
             if (const auto *st = dynamic_cast<const EntitySTEP *>(en.get()); st && st->m_include_in_solid_model)
-                { Logger::log_warning(group.m_name + ": STEP inclusion unsupported in Stage V1b strict mode", Logger::Domain::IMPORT); break; }
+                { Logger::log_warning(group.m_name + ": STEP inclusion unsupported in Stage V5d strict mode", Logger::Domain::IMPORT); break; }
     face::Faces preview; uint64_t n_loops = 0; std::string err;
     (void)SolidModelStrictVerified::preview_sketch_faces(doc, group, preview, n_loops, err);
     return nullptr;
@@ -995,7 +1001,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
         return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5d requires an unfilleted single axis-aligned box solid");
     const StrictShell &raw = last->m_shell_acc;
     if (raw.hdr.n_shells != 1ULL || raw.hdr.n_faces != 6ULL || raw.hdr.n_verts != 8ULL || raw.hdr.n_hes != 24ULL)
-        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5c covers single axis-aligned box solids only (non-box topology fails closed)");
+        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5d covers single axis-aligned box solids only (non-box topology fails closed)");
 
     std::string err;
     int64_t r_sd = vkstrict::choose_scale_den({r_d}, err), src_sd = vkstrict::compute_w1_scale_den(raw);
@@ -1016,7 +1022,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
     for (uint64_t f = 0; f < 6ULL; f++) {
         const VkPolySurf &sf = norm_src.surfs[(size_t)norm_src.faces[(size_t)f].surf_id];
         if (sf.kind != VKPOLY_SURF_PLANE)
-            return err_msg(group.m_local_operation_messages, "non-planar face unsupported in Stage V5c GroupFillet");
+            return err_msg(group.m_local_operation_messages, "non-planar face unsupported in Stage V5d GroupFillet");
         int64_t a = sf.p0, b = sf.p1, c = sf.p2, d = sf.p3;
         if (sf.orient < 0LL) { a = -a; b = -b; c = -c; d = -d; }
         vkstrict::gcd_reduce4(a, b, c, d);
@@ -1028,7 +1034,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
         else if (a == 0 && b == 0 && c == -1) di = 4;
         else if (a == 0 && b == 0 && c == 1) di = 5;
         if (di < 0 || (dir_mask & (1u << di)))
-            return err_msg(group.m_local_operation_messages, "non-axis-aligned or slanted box unsupported in Stage V5c GroupFillet");
+            return err_msg(group.m_local_operation_messages, "non-axis-aligned or slanted box unsupported in Stage V5d GroupFillet");
         dir_mask |= (1u << di);
         face_dir[f] = di;
     }
@@ -1045,7 +1051,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
     for (uint64_t i = 0; i < 8ULL; i++) {
         const VkPolyVert &v = norm_src.verts[(size_t)i];
         if ((v.x != wmin[0] && v.x != wmax[0]) || (v.y != wmin[1] && v.y != wmax[1]) || (v.z != wmin[2] && v.z != wmax[2]))
-            return err_msg(group.m_local_operation_messages, "non-rectangular box vertices unsupported in Stage V5c GroupFillet");
+            return err_msg(group.m_local_operation_messages, "non-rectangular box vertices unsupported in Stage V5d GroupFillet");
     }
 
     /* Map selected Dune 3D edges -> unordered orthogonal face-direction pairs. */
@@ -1112,7 +1118,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
 
     if (mode > BREP_VKFILLET_MODE_FILLET4TOP)
         return err_msg(group.m_local_operation_messages,
-                       "GroupFillet in Stage V5c covers 1-edge, 8-edge (face ring + 4 side edges), and 12-edge (inward all-edge) box topologies; selected "
+                       "GroupFillet in Stage V5d covers 1-edge, 8-edge (face ring + 4 side edges), and 12-edge (inward all-edge) box topologies; selected "
                            + std::to_string(sel_pairs.size()) + " edges unsupported");
 
     int64_t fmin[3] = {wmin[0], wmin[1], wmin[2]};
@@ -1133,10 +1139,10 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
     return mod;
 }
 std::shared_ptr<const SolidModel> SolidModel::create(const Document &, GroupPipe &g) {
-    g.m_sweep_messages.clear(); return err_msg(g.m_sweep_messages, "GroupPipe unsupported in Stage V5c strict verified-only mode (requires optional freeform/sweep kernel)");
+    g.m_sweep_messages.clear(); return err_msg(g.m_sweep_messages, "GroupPipe unsupported in Stage V5d strict verified-only mode (requires optional freeform/sweep kernel)");
 }
 std::shared_ptr<const SolidModel> SolidModel::create(const Document &, GroupLoft &g) {
-    g.m_loft_messages.clear(); return err_msg(g.m_loft_messages, "GroupLoft unsupported in Stage V5c strict verified-only mode (requires optional freeform/loft kernel)");
+    g.m_loft_messages.clear(); return err_msg(g.m_loft_messages, "GroupLoft unsupported in Stage V5d strict verified-only mode (requires optional freeform/loft kernel)");
 }
 
 bool SolidModelStrictVerified::project_models_hlr(std::vector<const SolidModel *> models, const glm::dvec3 &origin,
@@ -1248,8 +1254,8 @@ void STEPExporter::write(const std::filesystem::path &path) const {
 
 namespace STEPImporter {
 Result::~Result() = default;
-Result import(const std::filesystem::path &f) { Logger::log_warning("STEP import unsupported in Stage V1b strict mode: " + path_to_string(f), Logger::Domain::IMPORT); return {}; }
-std::shared_ptr<const Shapes> import_shapes(const std::filesystem::path &f) { Logger::log_warning("STEP import unsupported in Stage V1b strict mode: " + path_to_string(f), Logger::Domain::IMPORT); return nullptr; }
+Result import(const std::filesystem::path &f) { Logger::log_warning("STEP import unsupported in Stage V5d strict mode: " + path_to_string(f), Logger::Domain::IMPORT); return {}; }
+std::shared_ptr<const Shapes> import_shapes(const std::filesystem::path &f) { Logger::log_warning("STEP import unsupported in Stage V5d strict mode: " + path_to_string(f), Logger::Domain::IMPORT); return nullptr; }
 } // namespace STEPImporter
 
 } // namespace dune3d

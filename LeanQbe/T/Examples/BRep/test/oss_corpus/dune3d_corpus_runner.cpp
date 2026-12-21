@@ -309,6 +309,7 @@ int main(int argc, char **argv)
         report["n_solid_groups"] = n_solid_groups;
         report["n_solid_built"] = n_solid_built;
         report["n_solid_failed"] = n_solid_failed;
+        report["complete_model"] = (n_solid_groups > 0 && n_solid_failed == 0 && n_solid_built == n_solid_groups);
         report["n_solve_fail"] = n_solve_fail;
         report["total_verified_x64_calls"] = ActiveSolidModel::total_verified_x64_calls();
         report["slvs2"] = {

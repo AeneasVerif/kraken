@@ -577,7 +577,7 @@ int main(int argc, char **argv)
                   && produce_analytic_extrude({c8}, o0, nz_u2, nx_v2, ny_w2, -15.0, 15.0, cy, err)
                   && analytic_boolean_op(cx, cy, BREP_VKAB_OP_INTER, stein, err)
                   && std::abs(stein.exact_volume - exp_stein) < 1e-3,
-              "13e. [V5d] Steinmetz orthogonal Cyl ∩ Cyl (ELLIPSE SSI + run_analytic_bool)");
+              "13e. [V5d] Steinmetz orthogonal Cyl(8) ∩ Cyl(8) (R=8 B-spline+PCURVE SSI + run_analytic_bool)");
         maybe_export_analytic(step_dir, stein, "st_v5d_steinmetz", exp_stein, 1, 1, 1e-6);
 
         StrictAnalyticSolid cx16, cy16, stein16;
@@ -621,15 +621,147 @@ int main(int argc, char **argv)
               "13h. [V5d] Hollow Box([-10,10]^3) - Sphere(5) BREP_WITH_VOIDS (WR5 .F.)");
         maybe_export_analytic(step_dir, hollow, "st_v5d_brep_with_voids", exp_hol, 1, 2, 1e-6);
 
-        /* External Tangent Spheres CAD Escalation + Requicha regularization */
-        StrictAnalyticSolid sp_l, sp_r, sp_u, sp_i_bad;
+        /* External Tangent Spheres CAD Escalation + Requicha regularization [P1-4] */
+        StrictAnalyticSolid sp_l, sp_r, sp_d, sp_u_bad, sp_i_bad;
         const double ol[3] = {-5, 0, 0}, or_[3] = {5, 0, 0};
         check(produce_analytic_revolve(semi5, ol, ux, vy, wz, 360.0, true, sp_l, err)
                   && produce_analytic_revolve(semi5, or_, ux, vy, wz, 360.0, true, sp_r, err)
                   && !analytic_boolean_op(sp_l, sp_r, BREP_VKAB_OP_INTER, sp_i_bad, err)
-                  && analytic_boolean_op(sp_l, sp_r, BREP_VKAB_OP_UNION, sp_u, err)
-                  && sp_u.solids.size() == 2u,
-              "13i. [V5d] External tangent spheres CAD escalation (INTER empty regularized, UNION 2 solids)");
+                  && analytic_boolean_op(sp_l, sp_r, BREP_VKAB_OP_DIFF, sp_d, err)
+                  && !analytic_boolean_op(sp_l, sp_r, BREP_VKAB_OP_UNION, sp_u_bad, err),
+              "13i. [V5d/P1-4] External tangent spheres CAD escalation (INTER empty, DIFF OK, UNION fails closed for 0-dim contact)");
+        maybe_export_analytic(step_dir, sp_d, "st_v5d_tangent_diff", (4.0 / 3.0) * kPiV5d * 125.0, 1, 1, 1e-6);
+    }
+
+    /* 14. Stage V5d R2 Adversarial Regressions (P0-1..P0-5, P1-1..P1-3) */
+    {
+        const double o0[3] = {0, 0, 0}, ux[3] = {1, 0, 0}, vy[3] = {0, 1, 0}, wz[3] = {0, 0, 1};
+        StrictAnalyticSolid dummy;
+
+        /* P0-1: Protruding cylinder/torus/bar & non-convex outer solids MUST fail closed! */
+        StrictShell thin_box_sh, flat_box_sh, bar_sh;
+        StrictAnalyticSolid thin_box, flat_box, bar_an, cyl_pro, tor_pro, hpipe, inner_c;
+        AnalyticLoop2D c10{true, false, 0, 0, 10, {}}, c4h{true, true, 0, 0, 4, {}}, c2{true, false, 0, 0, 2, {}};
+        AnalyticLoop2D tor10{true, false, 10.0, 0.0, 4.0, {}}, tor15{true, false, 15.0, 0.0, 4.0, {}};
+        check(make_box(-15, -5, -10, 15, 5, 10, 1, thin_box_sh, err)
+                  && promote_box_shell_to_analytic(thin_box_sh, thin_box, err)
+                  && produce_analytic_extrude({c10}, o0, ux, vy, wz, -5.0, 5.0, cyl_pro, err)
+                  && !analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_DIFF, dummy, err)
+                  && !analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_UNION, dummy, err)
+                  && !analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_INTER, dummy, err),
+              "14a. [P0-1] Box[-15,15]x[-5,5]x[-10,10] vs protruding Cyl(R=10) fails closed on DIFF/UNION/INTER");
+        check(make_box(-20, -20, -2, 20, 20, 2, 1, flat_box_sh, err)
+                  && promote_box_shell_to_analytic(flat_box_sh, flat_box, err)
+                  && produce_analytic_revolve(tor10, o0, ux, vy, wz, 360.0, true, tor_pro, err)
+                  && !analytic_boolean_op(flat_box, tor_pro, BREP_VKAB_OP_DIFF, dummy, err)
+                  && !analytic_boolean_op(flat_box, tor_pro, BREP_VKAB_OP_UNION, dummy, err)
+                  && !analytic_boolean_op(flat_box, tor_pro, BREP_VKAB_OP_INTER, dummy, err),
+              "14b. [P0-1] FlatBox vs protruding Torus(R=10,r=4) fails closed on DIFF/UNION/INTER");
+        StrictAnalyticSolid tor15_an;
+        check(make_box(-2, -2, -10, 2, 2, 10, 1, bar_sh, err)
+                  && promote_box_shell_to_analytic(bar_sh, bar_an, err)
+                  && produce_analytic_revolve(tor15, o0, ux, vy, wz, 360.0, true, tor15_an, err)
+                  && !analytic_boolean_op(tor15_an, bar_an, BREP_VKAB_OP_DIFF, dummy, err)
+                  && !analytic_boolean_op(tor15_an, bar_an, BREP_VKAB_OP_UNION, dummy, err)
+                  && !analytic_boolean_op(tor15_an, bar_an, BREP_VKAB_OP_INTER, dummy, err),
+              "14c. [P0-1] Non-convex Torus vs bar in hole fails closed on DIFF/UNION/INTER");
+        check(produce_analytic_extrude({c10, c4h}, o0, ux, vy, wz, 0.0, 15.0, hpipe, err)
+                  && produce_analytic_extrude({c2}, o0, ux, vy, wz, 2.0, 10.0, inner_c, err)
+                  && !analytic_boolean_op(hpipe, inner_c, BREP_VKAB_OP_DIFF, dummy, err)
+                  && !analytic_boolean_op(hpipe, inner_c, BREP_VKAB_OP_UNION, dummy, err)
+                  && !analytic_boolean_op(hpipe, inner_c, BREP_VKAB_OP_INTER, dummy, err),
+              "14d. [P0-1] Non-convex HollowCyl vs inner Cyl in bore fails closed on DIFF/UNION/INTER");
+
+        /* P0-2: 4-segment hollow Cyl+Cone sleeve MUST NOT misclassify as CYLINDER or CONE! */
+        AnalyticLoop2D slv1{}, slv2{};
+        slv1.segs = {{false, 2,0, 10,0, 0,0,0,true}, {false, 10,0, 10,20, 0,0,0,true},
+                     {false, 10,20, 5,20, 0,0,0,true}, {false, 5,20, 2,0, 0,0,0,true}};
+        slv2.segs = {{false, 4,0, 10,0, 0,0,0,true}, {false, 10,0, 6,20, 0,0,0,true},
+                     {false, 6,20, 4,20, 0,0,0,true}, {false, 4,20, 4,0, 0,0,0,true}};
+        StrictAnalyticSolid s_slv1, s_slv2;
+        check(produce_analytic_revolve(slv1, o0, ux, vy, wz, 360.0, true, s_slv1, err)
+                  && s_slv1.prim_kind == AnalyticPrimKind::REVOLVE_2D
+                  && produce_analytic_revolve(slv2, o0, ux, vy, wz, 360.0, true, s_slv2, err)
+                  && s_slv2.prim_kind == AnalyticPrimKind::REVOLVE_2D
+                  && !analytic_boolean_op(s_slv1, inner_c, BREP_VKAB_OP_DIFF, dummy, err),
+              "14e. [P0-2] 4-seg hollow Cyl+Cone sleeves tagged REVOLVE_2D (never CYLINDER/CONE)");
+        maybe_export_analytic(step_dir, s_slv1, "st_v5d_p02_hollow_sleeve", s_slv1.exact_volume, 1, 1, 1e-5);
+
+        /* P0-3: Partial non-quadrantal 60-deg revolve (washer + torus) with exact Pythagorean end-cap <= 1e-6! */
+        AnalyticLoop2D wash_lp{};
+        wash_lp.segs = {{false, 10,0, 20,0, 0,0,0,true}, {false, 20,0, 20,5, 0,0,0,true},
+                        {false, 20,5, 10,5, 0,0,0,true}, {false, 10,5, 10,0, 0,0,0,true}};
+        StrictAnalyticSolid rev60, tor60;
+        check(produce_analytic_revolve(wash_lp, o0, ux, vy, wz, 60.0, false, rev60, err)
+                  && produce_analytic_revolve(tor15, o0, ux, vy, wz, 60.0, false, tor60, err),
+              "14f. [P0-3] Partial 60-deg washer & torus revolve snap exact Pythagorean end-cap (<= 1e-6 mm)");
+        maybe_export_analytic(step_dir, rev60, "st_v5d_p03_washer60", rev60.exact_volume, 1, 1, 1e-6);
+        maybe_export_analytic(step_dir, tor60, "st_v5d_p03_torus60", tor60.exact_volume, 1, 1, 1e-6);
+
+        /* P0-4: Tilted-frame (fr.s = 5) Steinmetz R=8 & Viviani R=10, x0=4, r=2! */
+        const double u5[3] = {0.6, 0.8, 0.0}, v5[3] = {-0.8, 0.6, 0.0};
+        const double neg_u5[3] = {-0.6, -0.8, 0.0};
+        StrictAnalyticSolid tc1, tc2, t_stein, tsph10, tcoff, t_viv;
+        AnalyticLoop2D c8{true, false, 0, 0, 8, {}}, c2_off{true, false, 4.0, 0.0, 2.0, {}};
+        AnalyticLoop2D semi10{};
+        semi10.segs = {{true, 0, -10, 0, 10, 0, 0, 10, true}, {false, 0, 10, 0, -10, 0,0,0,true}};
+        /* Cyl1 axis = u5 (frame: v5, wz, u5); Cyl2 axis = v5 (frame: wz, u5, v5 -> wait: wz x u5 = v5!) */
+        check(produce_analytic_extrude({c8}, o0, v5, wz, u5, -15.0, 15.0, tc1, err)
+                  && produce_analytic_extrude({c8}, o0, wz, u5, v5, -15.0, 15.0, tc2, err)
+                  && analytic_boolean_op(tc1, tc2, BREP_VKAB_OP_INTER, t_stein, err)
+                  && std::abs(t_stein.exact_volume - (16.0 / 3.0) * 512.0) < 1e-2,
+              "14g. [P0-4] Tilted-frame (fr.s=5) Steinmetz Cyl(8) ∩ Cyl(8) with verified <= 8e-8 mm PCURVEs");
+        maybe_export_analytic(step_dir, t_stein, "st_v5d_p04_tilted_steinmetz", (16.0 / 3.0) * 512.0, 1, 1, 1e-6);
+        (void)neg_u5;
+        check(produce_analytic_revolve(semi10, o0, ux, vy, wz, 360.0, true, tsph10, err)
+                  && produce_analytic_extrude({c2_off}, o0, u5, v5, wz, -15.0, 15.0, tcoff, err)
+                  && analytic_boolean_op(tsph10, tcoff, BREP_VKAB_OP_DIFF, t_viv, err)
+                  && t_viv.faces.size() == 4u && t_viv.pcurves.size() == 240u,
+              "14h. [P0-4] Tilted-frame (fr.s=5) Viviani Sphere(10) - Cyl(x0=4, r=2) with verified <= 8e-8 mm PCURVEs");
+        maybe_export_analytic(step_dir, t_viv, "st_v5d_p04_tilted_viviani", t_viv.exact_volume, 1, 1, 1e-6, 1e-4, BREP_STEP_FLAG_AP242);
+
+        /* P0-5 & P1-3: Figure-8 self-intersecting contours & collapsed zero-length segments MUST fail closed! */
+        AnalyticLoop2D fig8_ex{}, fig8_rev{}, zero_ex{}, zero_rev{};
+        fig8_ex.segs = {{false, 0,0, 10,10, 0,0,0,true}, {false, 10,10, 10,0, 0,0,0,true},
+                        {false, 10,0, 0,10, 0,0,0,true}, {false, 0,10, 0,0, 0,0,0,true}};
+        fig8_rev.segs = {{false, 5,0, 15,10, 0,0,0,true}, {false, 15,10, 15,0, 0,0,0,true},
+                         {false, 15,0, 5,10, 0,0,0,true}, {false, 5,10, 5,0, 0,0,0,true}};
+        zero_ex.segs = {{false, 0,0, 10,0, 0,0,0,true}, {false, 10,0, 10,0, 0,0,0,true},
+                        {false, 10,0, 10,10, 0,0,0,true}, {false, 10,10, 0,0, 0,0,0,true}};
+        zero_rev.segs = {{false, 5,0, 10,0, 0,0,0,true}, {false, 10,0, 10,0, 0,0,0,true},
+                         {false, 10,0, 10,5, 0,0,0,true}, {false, 10,5, 5,5, 0,0,0,true}, {false, 5,5, 5,0, 0,0,0,true}};
+        AnalyticLoop2D cross_hole{true, true, 10.0, 0.0, 5.0, {}};
+        check(!produce_analytic_extrude({fig8_ex}, o0, ux, vy, wz, 0, 5, dummy, err)
+                  && !produce_analytic_revolve(fig8_rev, o0, ux, vy, wz, 360.0, true, dummy, err)
+                  && !produce_analytic_extrude({c10, cross_hole}, o0, ux, vy, wz, 0, 5, dummy, err)
+                  && !produce_analytic_extrude({zero_ex}, o0, ux, vy, wz, 0, 5, dummy, err)
+                  && !produce_analytic_revolve(zero_rev, o0, ux, vy, wz, 360.0, true, dummy, err),
+              "14i. [P0-5/P1-3] Figure-8 extrude/revolve, crossing hole, & collapsed zero-len segments fail closed");
+
+        /* P1-1: Disjoint thin disks z=[0,2] vs z=[5,7] succeed UNION & DIFF via exact perpendicular bbox! */
+        StrictAnalyticSolid d1, d2, du, dd;
+        check(produce_analytic_extrude({c10}, o0, ux, vy, wz, 0.0, 2.0, d1, err)
+                  && produce_analytic_extrude({c10}, o0, ux, vy, wz, 5.0, 7.0, d2, err)
+                  && analytic_aabb_disjoint(d1, d2)
+                  && analytic_boolean_op(d1, d2, BREP_VKAB_OP_UNION, du, err) && du.solids.size() == 2u
+                  && analytic_boolean_op(d1, d2, BREP_VKAB_OP_DIFF, dd, err) && dd.solids.size() == 1u,
+              "14j. [P1-1] Disjoint thin disks z=[0,2] vs z=[5,7] exact perpendicular bbox UNION & DIFF");
+        maybe_export_analytic(step_dir, du, "st_v5d_p11_disjoint_disks", 400.0 * kPiV5d, 2, 2, 1e-6);
+
+        /* P1-2: Mixed coord_scale (Cyl gd=1 DIFF Sphere gd=10) rescales CSG slab z_lo/z_hi cleanly! */
+        StrictAnalyticSolid cyl_g1, sph_g10, mix_cav;
+        const double os_mid[3] = {0, 0, 10.5};
+        AnalyticLoop2D semi25{};
+        semi25.segs = {{true, 0, -2.5, 0, 2.5, 0, 0, 2.5, true}, {false, 0, 2.5, 0, -2.5, 0,0,0,true}};
+        const double exp_mc = kPiV5d * 100.0 * 20.0 - (4.0 / 3.0) * kPiV5d * 2.5 * 2.5 * 2.5;
+        check(produce_analytic_extrude({c10}, o0, ux, vy, wz, 0.0, 20.0, cyl_g1, err)
+                  && produce_analytic_revolve(semi25, os_mid, ux, vy, wz, 360.0, true, sph_g10, err)
+                  && cyl_g1.coord_scale != sph_g10.coord_scale
+                  && analytic_boolean_op(cyl_g1, sph_g10, BREP_VKAB_OP_DIFF, mix_cav, err)
+                  && mix_cav.shells.size() == 2u && mix_cav.shells[1].is_void == 1u
+                  && std::abs(mix_cav.exact_volume - exp_mc) < 1e-3,
+              "14k. [P1-2] Mixed coord_scale Cyl(gd=1) DIFF Sphere(gd=10) BREP_WITH_VOIDS rescales slab z_lo/z_hi");
+        maybe_export_analytic(step_dir, mix_cav, "st_v5d_p12_mixed_scale_cavity", exp_mc, 1, 2, 1e-6);
     }
 
     if (!step_dir.empty()) {

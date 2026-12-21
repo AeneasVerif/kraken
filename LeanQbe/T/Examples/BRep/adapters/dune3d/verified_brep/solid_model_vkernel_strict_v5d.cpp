@@ -196,6 +196,36 @@ bool extract_analytic_loops_2d(const paths::Paths &paths, MapFn &&map_pt, bool m
     }
     if (out.empty()) return vkstrict::fail(err, "no valid closed analytic contour loops");
 
+    /* [P0-5] Verify pairwise non-intersection across ALL extracted loops (including multi-island sketches)
+     * and self-simplicity of every loop BEFORE Even-Odd nesting and downstream solid emission! */
+    {
+        struct PrimRec { size_t li, si, n; bool is_c; vkstrict::AnalyticSeg2D s; };
+        std::vector<PrimRec> ps;
+        for (size_t li = 0; li < out.size(); li++) {
+            const auto &lp = out[li].lp;
+            if (lp.is_circle) {
+                vkstrict::AnalyticSeg2D cs{true, lp.cx + lp.r, lp.cy, lp.cx + lp.r, lp.cy, lp.cx, lp.cy, lp.r, true};
+                ps.push_back({li, 0, 1, true, cs});
+            } else {
+                for (size_t si = 0; si < lp.segs.size(); si++)
+                    ps.push_back({li, si, lp.segs.size(), false, lp.segs[si]});
+            }
+        }
+        for (size_t i = 0; i < ps.size(); i++) {
+            for (size_t j = i + 1; j < ps.size(); j++) {
+                bool same = (ps[i].li == ps[j].li);
+                bool adj = same && !ps[i].is_c && !ps[j].is_c
+                    && ((ps[i].si + 1) % ps[i].n == ps[j].si || (ps[j].si + 1) % ps[j].n == ps[i].si);
+                bool bad = (!ps[i].s.is_arc && !ps[j].s.is_arc) ? vkstrict::geom2d::seg_line_line_bad(ps[i].s, ps[j].s, adj)
+                         : (!ps[i].s.is_arc &&  ps[j].s.is_arc) ? vkstrict::geom2d::seg_line_arc_bad(ps[i].s, ps[j].s, ps[j].is_c, adj)
+                         : ( ps[i].s.is_arc && !ps[j].s.is_arc) ? vkstrict::geom2d::seg_line_arc_bad(ps[j].s, ps[i].s, ps[i].is_c, adj)
+                         : vkstrict::geom2d::seg_arc_arc_bad(ps[i].s, ps[i].is_c, ps[j].s, ps[j].is_c, adj);
+                if (bad) return vkstrict::fail(err, same ? "self-intersecting 2D sketch contour rejected fail-closed"
+                                                         : "intersecting 2D sketch loops rejected fail-closed");
+            }
+        }
+    }
+
     for (size_t i = 0; i < out.size(); i++) {
         glm::dvec2 sp = sample_pt_of_loop(out[i]);
         for (size_t j = 0; j < out.size(); j++)
@@ -564,6 +594,10 @@ std::shared_ptr<SolidModelStrictVerified> finalize_strict_analytic_model(
         }
         if (!vkstrict::analytic_boolean_op(*pred_ptr, feat, op_to_vkab(op), acc, err)) return nullptr;
     } else {
+        if (op == IGroupSolidModel::Operation::DIFFERENCE || op == IGroupSolidModel::Operation::INTERSECTION) {
+            err = "DIFFERENCE/INTERSECTION feature has no valid predecessor solid (earlier base feature missing or failed closed)";
+            return nullptr;
+        }
         acc = feat;
     }
     return make_finished_analytic_model(doc, group, std::move(feat), std::move(acc), t0, calls0);

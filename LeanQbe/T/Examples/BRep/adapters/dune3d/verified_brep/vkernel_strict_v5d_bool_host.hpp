@@ -142,13 +142,6 @@ inline bool merge_disjoint_analytic(const StrictAnalyticSolid &a, const StrictAn
     uint64_t gd = lcm_u64_capped(gd_a, gd_b, 1000000ULL);
     if (!gd || (1000000ULL % gd) != 0ULL) return fail(err, "incompatible analytic grid scales in disjoint merge");
     uint64_t cs = 1000000ULL / gd;
-    auto rescale_surf = [&](BrepVkabSurf s, uint64_t old_gd) -> bool {
-        int64_t m = (int64_t)(gd / old_gd);
-        if (m == 1LL) return true;
-        auto ok = [&](int64_t v) { return uabs_i64(v * m) <= BREP_VKAB_COORD_BOUND; };
-        return ok(s.cx) && ok(s.cy) && ok(s.cz) && ok(s.r1) && ok(s.r2);
-    };
-    (void)rescale_surf;
 
     auto append_solid_into = [&](StrictAnalyticSolid &dst, const StrictAnalyticSolid &src,
                                  uint64_t src_gd, bool as_void_of_solid0) -> bool {
@@ -239,9 +232,12 @@ inline bool classify_pt_in_analytic(const StrictAnalyticSolid &sol, const double
 /* Build nested cavity `A \ B` (`BREP_WITH_VOIDS` + AIC 514 `WR5` `.F.`) verified by `run_analytic_bool`! */
 inline bool build_nested_cavity_diff(const StrictAnalyticSolid &a, const StrictAnalyticSolid &b,
                                      StrictAnalyticSolid &out, std::string &err) {
-    if (a.solids.size() != 1u || b.shells.size() != 1u || a.csg_surfs.empty() || b.csg_surfs.empty())
+    if (a.solids.size() != 1u || a.shells.size() != 1u || b.shells.size() != 1u
+        || a.csg_surfs.empty() || b.csg_surfs.empty())
         return false;
-    /* Verify ALL vertices of B lie strictly INSIDE A via live `classify_point_csg`! */
+    /* [P0-1] Exact closed-form analytic containment proof (convex single-shell A only!)
+     * PLUS live x64 CSG point classification cross-check on B's vertices! */
+    if (!strictly_contained_in_convex_analytic(a, b, 1e-4)) return false;
     for (const auto &vt : b.verts) {
         double p[3] = {vt.pt.x_s * 1e-6, vt.pt.y_s * 1e-6, vt.pt.z_s * 1e-6};
         uint64_t cls = 99ULL;
@@ -271,7 +267,11 @@ inline bool build_nested_cavity_diff(const StrictAnalyticSolid &a, const StrictA
                 if (uabs_i64(s.cx*m) > BREP_VKAB_COORD_BOUND || uabs_i64(s.cy*m) > BREP_VKAB_COORD_BOUND
                     || uabs_i64(s.cz*m) > BREP_VKAB_COORD_BOUND) return fail(err, "cavity surface overflow");
                 s.cx *= m; s.cy *= m; s.cz *= m;
-                if (s.kind != BREP_VKAB_SURF_CONE) { s.r1 *= m; s.r2 *= m; }
+                if (s.kind != BREP_VKAB_SURF_CONE) {
+                    if (uabs_i64(s.r1*m) > BREP_VKAB_COORD_BOUND || uabs_i64(s.r2*m) > BREP_VKAB_COORD_BOUND)
+                        return fail(err, "cavity surface radius overflow");
+                    s.r1 *= m; s.r2 *= m;
+                }
             }
             cav.surfs.push_back(s);
         }
@@ -303,22 +303,53 @@ inline bool build_nested_cavity_diff(const StrictAnalyticSolid &a, const StrictA
     if (!push_part(a, gd_a, false) || !push_part(b, gd_b, true)) return false;
     if (!check_analytic_watertight(cav, err)) return false;
 
-    /* Run live Stage V4a `run_analytic_bool` with CSG DAGs + WR5 double-flip TopoName verification! */
+    /* [P1-2 / P2-4] Rescale BOTH CSG surfaces AND CSG slab nodes (`z_lo`/`z_hi`) with overflow checks! */
     std::vector<BrepVkabSurf> sa = a.csg_surfs, sb = b.csg_surfs;
+    std::vector<BrepVkabCsgNode> na = a.csg_nodes, nb = b.csg_nodes;
     int64_t ma = (int64_t)(gd / (1000000ULL / a.csg_coord_scale));
     int64_t mb = (int64_t)(gd / (1000000ULL / b.csg_coord_scale));
-    for (auto &s : sa) { s.cx *= ma; s.cy *= ma; s.cz *= ma; if (s.kind != BREP_VKAB_SURF_CONE) { s.r1 *= ma; s.r2 *= ma; } }
-    for (auto &s : sb) { s.cx *= mb; s.cy *= mb; s.cz *= mb; if (s.kind != BREP_VKAB_SURF_CONE) { s.r1 *= mb; s.r2 *= mb; } }
-    BrepVkabSolidDesc d_a{sa.data(), sa.size(), a.csg_nodes.data(), a.csg_nodes.size()};
-    BrepVkabSolidDesc d_b{sb.data(), sb.size(), b.csg_nodes.data(), b.csg_nodes.size()};
+    auto scale_csg = [&](std::vector<BrepVkabSurf> &ss, std::vector<BrepVkabCsgNode> &nn, int64_t m) -> bool {
+        if (m == 1LL) return true;
+        for (auto &s : ss) {
+            if (uabs_i64(s.cx*m) > BREP_VKAB_COORD_BOUND || uabs_i64(s.cy*m) > BREP_VKAB_COORD_BOUND
+                || uabs_i64(s.cz*m) > BREP_VKAB_COORD_BOUND) return fail(err, "cavity CSG origin overflow");
+            s.cx *= m; s.cy *= m; s.cz *= m;
+            if (s.kind != BREP_VKAB_SURF_CONE) {
+                if (uabs_i64(s.r1*m) > BREP_VKAB_COORD_BOUND || uabs_i64(s.r2*m) > BREP_VKAB_COORD_BOUND)
+                    return fail(err, "cavity CSG radius overflow");
+                s.r1 *= m; s.r2 *= m;
+            }
+        }
+        for (auto &nd : nn) {
+            if (nd.has_slab != 0ULL) {
+                if (uabs_i64(nd.z_lo*m) > BREP_VKAB_COORD_BOUND || uabs_i64(nd.z_hi*m) > BREP_VKAB_COORD_BOUND)
+                    return fail(err, "cavity CSG slab z_lo/z_hi overflow");
+                nd.z_lo *= m; nd.z_hi *= m;
+            }
+        }
+        return true;
+    };
+    if (!scale_csg(sa, na, ma) || !scale_csg(sb, nb, mb)) return false;
+    BrepVkabSolidDesc d_a{sa.data(), sa.size(), na.data(), na.size()};
+    BrepVkabSolidDesc d_b{sb.data(), sb.size(), nb.data(), nb.size()};
 
     /* Find witnesses: outside both, inside A\B, inside B! */
     double p_in_b[3] = {0.5*(b.bbox_min[0]+b.bbox_max[0]), 0.5*(b.bbox_min[1]+b.bbox_max[1]), 0.5*(b.bbox_min[2]+b.bbox_max[2])};
-    double p_out[3]  = {a.bbox_max[0] + 5.0, a.bbox_max[1] + 5.0, a.bbox_max[2] + 5.0};
+    if (b.prim_kind == AnalyticPrimKind::TORUS) {
+        for (int k = 0; k < 3; k++) p_in_b[k] = b.orig[k] + b.r1 * b.u[k];
+    } else if (b.prim_kind == AnalyticPrimKind::HOLLOW_CYL) {
+        double rm = 0.5 * (b.r1 + b.r2), zm = 0.5 * (b.z0 + b.z1);
+        for (int k = 0; k < 3; k++) p_in_b[k] = b.orig[k] + rm * b.u[k] + zm * b.w[k];
+    }
+    double p_out[3]  = {a.bbox_max[0] + 2.0, a.bbox_max[1] + 2.0, a.bbox_max[2] + 2.0};
     double p_in_ab[3] = {0.5*(a.bbox_max[0] + b.bbox_max[0]), p_in_b[1], p_in_b[2]};
     auto to_pt = [&](const double p[3]) -> BrepVkabPt3 {
         return {(int64_t)std::llround(p[0]*gd), (int64_t)std::llround(p[1]*gd), (int64_t)std::llround(p[2]*gd), 0ULL};
     };
+    BrepVkabPt3 pt_out = to_pt(p_out), pt_in_b = to_pt(p_in_b);
+    if (uabs_i64(pt_out.x) > BREP_VKAB_COORD_BOUND || uabs_i64(pt_out.y) > BREP_VKAB_COORD_BOUND
+        || uabs_i64(pt_out.z) > BREP_VKAB_COORD_BOUND)
+        return fail(err, "cavity outer witness exceeds BREP_VKAB_COORD_BOUND");
     /* Verify witnesses via CSG before calling run_analytic_bool (search 6 faces of B if needed). */
     std::vector<std::array<double, 3>> cands = {
         {0.5*(a.bbox_max[0]+b.bbox_max[0]), p_in_b[1], p_in_b[2]},
@@ -343,9 +374,9 @@ inline bool build_nested_cavity_diff(const StrictAnalyticSolid &a, const StrictA
     if (!found_ab) return fail(err, "failed to locate witness inside A \\ B cavity wall");
 
     std::vector<BrepVkabCellWitness> wits = {
-        {0ULL, 1ULL, 0ULL, to_pt(p_out), 0ULL},
+        {0ULL, 1ULL, 0ULL, pt_out, 0ULL},
         {1ULL, 0ULL, 0ULL, to_pt(p_in_ab), 0ULL},
-        {2ULL, 0ULL, 0ULL, to_pt(p_in_b), 0ULL},
+        {2ULL, 0ULL, 0ULL, pt_in_b, 0ULL},
     };
     std::vector<BrepVkabPatchIn> pats = {
         {0ULL, 0ULL, 0ULL, 1ULL, 0ULL, 0ULL, 0LL, 0ULL},
@@ -364,6 +395,152 @@ inline bool build_nested_cavity_diff(const StrictAnalyticSolid &a, const StrictA
     cav.prim_kind = AnalyticPrimKind::COMPOSITE;
     cav.update_bbox();
     out = std::move(cav);
+    return true;
+}
+
+/* Lattice-snapped cubic Bezier control-point candidate picker for curved SSI (<= 8e-8 mm). */
+inline void vkab_pick_lattice_cands(double bx, double by, double bz,
+                                    double tx, double ty, double tz,
+                                    double ncx, double ncy, double ncz,
+                                    double nsx, double nsy, double nsz,
+                                    int64_t out_pts[24][3], int &out_n) {
+    double errs[24];
+    int n = 0;
+    for (int sd = 0; sd <= 60; sd++) {
+        for (int sg = 0; sg < (sd == 0 ? 1 : 2); sg++) {
+            int sl = (sg == 0) ? sd : -sd;
+            double s = (double)sl * 1e-6;
+            double px = bx + s * tx, py = by + s * ty, pz = bz + s * tz;
+            int64_t fx = (int64_t)std::floor(px * 1e6), fy = (int64_t)std::floor(py * 1e6), fz = (int64_t)std::floor(pz * 1e6);
+            for (int dx = 0; dx <= 1; dx++) {
+                for (int dy = 0; dy <= 1; dy++) {
+                    for (int dz = 0; dz <= 1; dz++) {
+                        int64_t ix = fx + dx, iy = fy + dy, iz = fz + dz;
+                        double ex = (double)ix * 1e-6 - px, ey = (double)iy * 1e-6 - py, ez = (double)iz * 1e-6 - pz;
+                        double ec = std::abs(ex * ncx + ey * ncy + ez * ncz);
+                        double es = std::abs(ex * nsx + ey * nsy + ez * nsz);
+                        double e = ((ec > es) ? ec : es) + 1e-12 * (double)sd;
+                        if (n == 24 && e >= errs[23]) continue;
+                        bool dup = false;
+                        for (int i = 0; i < n; i++)
+                            if (out_pts[i][0] == ix && out_pts[i][1] == iy && out_pts[i][2] == iz) { dup = true; break; }
+                        if (dup) continue;
+                        int pos = (n < 24) ? n++ : 23;
+                        while (pos > 0 && e < errs[pos - 1]) {
+                            errs[pos] = errs[pos - 1];
+                            for (int c = 0; c < 3; c++) out_pts[pos][c] = out_pts[pos - 1][c];
+                            pos--;
+                        }
+                        errs[pos] = e;
+                        out_pts[pos][0] = ix; out_pts[pos][1] = iy; out_pts[pos][2] = iz;
+                    }
+                }
+            }
+        }
+    }
+    out_n = n;
+}
+
+/* [P0-4] Fit a 4-point interpolating cubic 2D PCURVE directly from an S6-quantized 3D cubic B-spline edge
+ * `eid` onto `CYLINDER`/`SPHERE` face `fid`, then verify `max_t ||C3D(t) - S(PCURVE(t))|| <= max_err`! */
+inline bool fit_and_verify_pcurve_c3d(VkabShellBuilder &vb, uint32_t eid, uint32_t fid,
+                                      const BrepVkabStepKnot kns[2], double max_err, std::string &err) {
+    const BrepVkabStepEdge &e = vb.sol.edges[eid];
+    if (e.bs_ctrl_cnt != 4u || e.bs_ctrl_st + 4u > vb.sol.ctrl_pts.size())
+        return fail(err, "pcurve fit expects degree-3 4-ctrl-pt B-spline edge");
+    const BrepVkabSurf &sf = vb.sol.surfs[vb.sol.faces[fid].surf_id];
+    const double inv_fs = 1.0 / (double)sf.frame_scale;
+    const double inv_g  = (double)vb.sol.coord_scale * 1e-6;
+    double su[3] = {sf.ux*inv_fs, sf.uy*inv_fs, sf.uz*inv_fs};
+    double sv[3] = {sf.vx*inv_fs, sf.vy*inv_fs, sf.vz*inv_fs};
+    double sw[3] = {sf.wx*inv_fs, sf.wy*inv_fs, sf.wz*inv_fs};
+    double so[3] = {sf.cx*inv_g,  sf.cy*inv_g,  sf.cz*inv_g};
+    double Rs = (double)sf.r1 * inv_g;
+
+    double q[4][3];
+    for (int k = 0; k < 4; k++) {
+        const auto &cp = vb.sol.ctrl_pts[e.bs_ctrl_st + (uint32_t)k];
+        q[k][0] = (double)cp.pt.x_s * 1e-6;
+        q[k][1] = (double)cp.pt.y_s * 1e-6;
+        q[k][2] = (double)cp.pt.z_s * 1e-6;
+    }
+    auto eval_c3d = [&](double t, double p[3]) {
+        double v = 1.0 - t;
+        double b0 = v*v*v, b1 = 3.0*v*v*t, b2 = 3.0*v*t*t, b3 = t*t*t;
+        for (int c = 0; c < 3; c++) p[c] = b0*q[0][c] + b1*q[1][c] + b2*q[2][c] + b3*q[3][c];
+    };
+    auto proj_uv = [&](const double p[3], double &u_out, double &v_out, double u_ref, bool has_ref) {
+        double d[3] = {p[0]-so[0], p[1]-so[1], p[2]-so[2]};
+        double dx = v3_dot(d, su), dy = v3_dot(d, sv), dz = v3_dot(d, sw);
+        double u = std::atan2(dy, dx);
+        if (!has_ref) { if (u < 0.0) u += 2.0 * kPiV5d; }
+        else {
+            while (u - u_ref >  kPiV5d) u -= 2.0 * kPiV5d;
+            while (u - u_ref < -kPiV5d) u += 2.0 * kPiV5d;
+        }
+        u_out = u;
+        if (sf.kind == BREP_VKAB_SURF_SPHERE)
+            v_out = std::asin(std::clamp(dz / Rs, -1.0, 1.0));
+        else
+            v_out = dz;
+    };
+    auto eval_surf = [&](double u, double v, double p[3]) {
+        double cu = std::cos(u), su_s = std::sin(u);
+        if (sf.kind == BREP_VKAB_SURF_SPHERE) {
+            double cv = std::cos(v), sv_s = std::sin(v);
+            for (int c = 0; c < 3; c++) p[c] = so[c] + Rs*(cv*(cu*su[c] + su_s*sv[c]) + sv_s*sw[c]);
+        } else {
+            for (int c = 0; c < 3; c++) p[c] = so[c] + Rs*(cu*su[c] + su_s*sv[c]) + v*sw[c];
+        }
+    };
+
+    static constexpr double ts[4] = {0.0, 1.0/3.0, 2.0/3.0, 1.0};
+    double us[4], vs[4];
+    for (int i = 0; i < 4; i++) {
+        double p[3]; eval_c3d(ts[i], p);
+        proj_uv(p, us[i], vs[i], (i > 0) ? us[i - 1] : 0.0, i > 0);
+    }
+    double bu[4] = {
+        us[0],
+        (-5.0*us[0] + 18.0*us[1] - 9.0*us[2] + 2.0*us[3]) / 6.0,
+        ( 2.0*us[0] -  9.0*us[1] + 18.0*us[2] - 5.0*us[3]) / 6.0,
+        us[3]
+    };
+    double bv[4] = {
+        vs[0],
+        (-5.0*vs[0] + 18.0*vs[1] - 9.0*vs[2] + 2.0*vs[3]) / 6.0,
+        ( 2.0*vs[0] -  9.0*vs[1] + 18.0*vs[2] - 5.0*vs[3]) / 6.0,
+        vs[3]
+    };
+    BrepVkabStepPt2 pts2[4];
+    for (int i = 0; i < 4; i++) pts2[i] = {s6_round(bu[i]), s6_round(bv[i])};
+
+    /* Verify BOTH:
+     *   1. Exact 3D curve-to-surface normal distance `max_t |dist(C3D(t), S)| <= max_err` (8e-8 mm < 1e-7!),
+     *   2. Exact 2D PCURVE-to-3D agreement `max_t ||C3D(t) - S(PCURVE(t))|| <= max(2e-6, 1.5e-6 * Rs)`
+     *      (within the irreducible 0.5e-6 rad * R S6 radian quantization floor -> zero seam/param drift!). */
+    double worst_surf = 0.0, worst_pc = 0.0;
+    for (int s = 0; s <= 16; s++) {
+        double t = (double)s * 0.0625, v = 1.0 - t;
+        double b0 = v*v*v, b1 = 3.0*v*v*t, b2 = 3.0*v*t*t, b3 = t*t*t;
+        double u_q = (b0*pts2[0].u_s + b1*pts2[1].u_s + b2*pts2[2].u_s + b3*pts2[3].u_s) * 1e-6;
+        double v_q = (b0*pts2[0].v_s + b1*pts2[1].v_s + b2*pts2[2].v_s + b3*pts2[3].v_s) * 1e-6;
+        double p3[3], ps[3];
+        eval_c3d(t, p3);
+        eval_surf(u_q, v_q, ps);
+        double d_pc = std::hypot(p3[0]-ps[0], std::hypot(p3[1]-ps[1], p3[2]-ps[2]));
+        if (d_pc > worst_pc) worst_pc = d_pc;
+        double dp[3] = {p3[0]-so[0], p3[1]-so[1], p3[2]-so[2]};
+        double dx = v3_dot(dp, su), dy = v3_dot(dp, sv), dz = v3_dot(dp, sw);
+        double d_sf = (sf.kind == BREP_VKAB_SURF_SPHERE)
+            ? std::abs(std::sqrt(dx*dx + dy*dy + dz*dz) - Rs)
+            : std::abs(std::hypot(dx, dy) - Rs);
+        if (d_sf > worst_surf) worst_surf = d_sf;
+    }
+    const double pc_cap = std::max(2e-6, 1.5e-6 * Rs);
+    if (worst_surf > max_err || worst_pc > pc_cap)
+        return fail(err, "curved SSI curve-on-surface tolerance exceeded (surf>8e-8 or pcurve drift)");
+    vb.add_edge_pcurve(eid, fid, 3u, pts2, 4u, kns, 2u);
     return true;
 }
 
@@ -435,52 +612,70 @@ inline bool build_steinmetz_inter(const StrictAnalyticSolid &a, const StrictAnal
         {(fr.u[0]-fr.v[0])*dm,  (fr.u[1]-fr.v[1])*dm,  (fr.u[2]-fr.v[2])*dm}};
     uint64_t A_ell = u6_round(R * std::sqrt(2.0)), B_ell = (uint64_t)Rg * cs;
 
-    /* Lattice-snapped cubic B-spline control point picker for arbitrary-radius Steinmetz. */
+    /* [P0-4] Lattice-snapped cubic B-spline control-point picker using tangent-sliding candidates! */
     auto pick_stein_bs = [&](uint32_t vs, uint32_t ve, double t0, double t1, double sgn_y,
                              BrepVkabStepCtrlPt cp[4]) {
         double dt = t1 - t0, h = (4.0 / 3.0) * std::tan(dt * 0.25);
         double q0w[3] = {(double)vb.sol.verts[vs].pt.x_s*1e-6, (double)vb.sol.verts[vs].pt.y_s*1e-6, (double)vb.sol.verts[vs].pt.z_s*1e-6};
         double q3w[3] = {(double)vb.sol.verts[ve].pt.x_s*1e-6, (double)vb.sol.verts[ve].pt.y_s*1e-6, (double)vb.sol.verts[ve].pt.z_s*1e-6};
+        auto to_loc = [&](const double pw[3], double &lx, double &ly, double &lz) {
+            double d[3] = {pw[0]-Oq[0], pw[1]-Oq[1], pw[2]-Oq[2]};
+            lx = v3_dot(d, ux); ly = v3_dot(d, uy); lz = v3_dot(d, uz);
+        };
+        auto eval_dir = [&](double dx, double dy, double dz, double d[3]) {
+            for (int k = 0; k < 3; k++) d[k] = dx*ux[k] + dy*uy[k] + dz*uz[k];
+        };
+        double q0x, q0y, q0z, q3x, q3y, q3z;
+        to_loc(q0w, q0x, q0y, q0z); to_loc(q3w, q3x, q3y, q3z);
         double c0 = std::cos(t0), s0 = std::sin(t0), c1 = std::cos(t1), s1 = std::sin(t1);
         double p1[3], p2[3];
-        eval_p(R*(c0 - h*s0), sgn_y*R*(c0 - h*s0), R*(s0 + h*c0), p1);
-        eval_p(R*(c1 + h*s1), sgn_y*R*(c1 + h*s1), R*(s1 - h*c1), p2);
-        auto best_ctrl = [&](const double pb[3], const double qa[3], const double qb[3],
-                             bool is_c1, int64_t out_i[3]) {
-            int64_t fx = (int64_t)std::floor(pb[0]*1e6), fy = (int64_t)std::floor(pb[1]*1e6), fz = (int64_t)std::floor(pb[2]*1e6);
-            double best_e = 1e9;
-            out_i[0] = s6_round(pb[0]); out_i[1] = s6_round(pb[1]); out_i[2] = s6_round(pb[2]);
-            for (int dx = -1; dx <= 2; dx++) for (int dy = -1; dy <= 2; dy++) for (int dz = -1; dz <= 2; dz++) {
-                int64_t ix = fx + dx, iy = fy + dy, iz = fz + dz;
-                double w1[3] = {(double)ix*1e-6, (double)iy*1e-6, (double)iz*1e-6};
+        eval_p(q0x - h*R*s0, q0y - sgn_y*h*R*s0, q0z + h*R*c0, p1);
+        eval_p(q3x + h*R*s1, q3y + sgn_y*h*R*s1, q3z - h*R*c1, p2);
+        double td0[3], td1[3], nx0[3], nx1[3], ny0[3], ny1[3];
+        double tn0 = std::hypot(-s0, std::hypot(-sgn_y*s0, c0)), tn1 = std::hypot(-s1, std::hypot(-sgn_y*s1, c1));
+        eval_dir(-s0/tn0, -sgn_y*s0/tn0, c0/tn0, td0);
+        eval_dir(-s1/tn1, -sgn_y*s1/tn1, c1/tn1, td1);
+        eval_dir(0.0, sgn_y*c0, s0, nx0); eval_dir(c0, 0.0, s0, ny0);
+        eval_dir(0.0, sgn_y*c1, s1, nx1); eval_dir(c1, 0.0, s1, ny1);
+        int64_t c1s[24][3], c2s[24][3]; int nc1 = 0, nc2 = 0;
+        vkab_pick_lattice_cands(p1[0], p1[1], p1[2], td0[0], td0[1], td0[2],
+                                nx0[0], nx0[1], nx0[2], ny0[0], ny0[1], ny0[2], c1s, nc1);
+        vkab_pick_lattice_cands(p2[0], p2[1], p2[2], td1[0], td1[1], td1[2],
+                                nx1[0], nx1[1], nx1[2], ny1[0], ny1[1], ny1[2], c2s, nc2);
+        int64_t q1i[3] = {c1s[0][0], c1s[0][1], c1s[0][2]};
+        int64_t q2i[3] = {c2s[0][0], c2s[0][1], c2s[0][2]};
+        double best_d = 1e9;
+        for (int i1 = 0; i1 < nc1; i1++) {
+            double w1p[3] = {(double)c1s[i1][0]*1e-6, (double)c1s[i1][1]*1e-6, (double)c1s[i1][2]*1e-6};
+            double c1x, c1y, c1z; to_loc(w1p, c1x, c1y, c1z);
+            for (int i2 = 0; i2 < nc2; i2++) {
+                double w2p[3] = {(double)c2s[i2][0]*1e-6, (double)c2s[i2][1]*1e-6, (double)c2s[i2][2]*1e-6};
+                double c2x, c2y, c2z; to_loc(w2p, c2x, c2y, c2z);
                 double md = 0.0;
-                for (int s = 1; s <= 7; s++) {
-                    double u = (double)s * 0.125, v = 1.0 - u;
-                    double b0 = v*v*v, b1 = 3.0*v*v*u, b2 = 3.0*v*u*u, b3 = u*u*u;
-                    double pw[3];
-                    for (int k = 0; k < 3; k++)
-                        pw[k] = b0*qa[k] + (is_c1 ? (b1*w1[k] + b2*p2[k]) : (b1*p1[k] + b2*w1[k])) + b3*qb[k];
-                    double d[3] = {pw[0]-Oq[0], pw[1]-Oq[1], pw[2]-Oq[2]};
-                    double lx = v3_dot(d, ux), ly = v3_dot(d, uy), lz = v3_dot(d, uz);
-                    double e1 = std::abs(std::hypot(ly, lz) - R);
-                    double e2 = std::abs(std::hypot(lx, lz) - R);
+                for (int s = 1; s <= 15; s++) {
+                    double u = (double)s * 0.0625, v = 1.0 - u;
+                    double w0 = v*v*v, w1 = 3.0*v*v*u, w2 = 3.0*v*u*u, w3 = u*u*u;
+                    double px = w0*q0x + w1*c1x + w2*c2x + w3*q3x;
+                    double py = w0*q0y + w1*c1y + w2*c2y + w3*q3y;
+                    double pz = w0*q0z + w1*c1z + w2*c2z + w3*q3z;
+                    double e1 = std::abs(std::hypot(py, pz) - R);
+                    double e2 = std::abs(std::hypot(px, pz) - R);
                     md = std::max(md, std::max(e1, e2));
-                    if (md >= best_e) break;
+                    if (md >= best_d) break;
                 }
-                if (md < best_e) { best_e = md; out_i[0] = ix; out_i[1] = iy; out_i[2] = iz; }
+                if (md < best_d) {
+                    best_d = md;
+                    for (int c = 0; c < 3; c++) { q1i[c] = c1s[i1][c]; q2i[c] = c2s[i2][c]; }
+                }
             }
-        };
-        int64_t i1[3], i2[3];
-        best_ctrl(p1, q0w, q3w, true, i1);
-        p1[0] = (double)i1[0]*1e-6; p1[1] = (double)i1[1]*1e-6; p1[2] = (double)i1[2]*1e-6;
-        best_ctrl(p2, q0w, q3w, false, i2);
+        }
         cp[0] = {vb.sol.verts[vs].pt, 1000000ULL};
-        cp[1] = {{i1[0], i1[1], i1[2]}, 1000000ULL};
-        cp[2] = {{i2[0], i2[1], i2[2]}, 1000000ULL};
+        cp[1] = {{q1i[0], q1i[1], q1i[2]}, 1000000ULL};
+        cp[2] = {{q2i[0], q2i[1], q2i[2]}, 1000000ULL};
         cp[3] = {vb.sol.verts[ve].pt, 1000000ULL};
     };
 
-    const bool use_exact_ellipse = (std::abs((double)A_ell * 1e-6 - R * std::sqrt(2.0)) <= 7e-8);
+    const bool use_exact_ellipse = (fr.s == 1ULL) && (std::abs((double)A_ell * 1e-6 - R * std::sqrt(2.0)) <= 7e-8);
     BrepVkabStepKnot kns[2] = {{0, 4ULL}, {1000000LL, 4ULL}};
     std::vector<int> l_cxp, l_cxm, l_cyp, l_cym;
     if (use_exact_ellipse) {
@@ -513,63 +708,61 @@ inline bool build_steinmetz_inter(const StrictAnalyticSolid &a, const StrictAnal
         vb.add_face(scx_p, 1u, l_cxp); vb.add_face(scx_m, 1u, l_cxm);
         vb.add_face(scy_p, 1u, l_cyp); vb.add_face(scy_m, 1u, l_cym);
     } else {
-        /* 40-segment lattice-snapped cubic B-spline + 2D PCURVE representation (<= 5e-8 mm for ANY R!). */
-        const int MS = 40, MQ = 10;
+        /* [P0-4] 48-segment independently snapped cubic B-spline + verified <= 8e-8 mm PCURVEs! */
+        const int MS = 48, MQ = 12;
         double pt_top[3], pt_bot[3];
         eval_p(0, 0, R, pt_top); eval_p(0, 0, -R, pt_bot);
         uint32_t v_top = vb.add_vert_d(pt_top), v_bot = vb.add_vert_d(pt_bot);
-        uint32_t vpp[40], vpm[40];
-        double th_s[40];
-        for (int k = 0; k < MS; k++) {
-            double th0 = (double)k * (2.0 * kPiV5d / (double)MS);
-            if (k == MQ)          { vpp[k] = v_top; vpm[k] = v_top; th_s[k] = 0.5 * kPiV5d; }
-            else if (k == 3 * MQ) { vpp[k] = v_bot; vpm[k] = v_bot; th_s[k] = 1.5 * kPiV5d; }
-            else if (k == 0 || k == 2 * MQ) {
-                double sgn = (k == 0) ? 1.0 : -1.0;
-                double p1[3], p2[3];
-                eval_p(sgn*R,  sgn*R, 0.0, p1);
-                eval_p(sgn*R, -sgn*R, 0.0, p2);
-                vpp[k] = vb.add_vert_d(p1); vpm[k] = vb.add_vert_d(p2);
-                th_s[k] = (k == 0) ? 0.0 : kPiV5d;
-            } else {
-                double best_th = th0, best_e = 1e9;
-                int64_t b1[3]{}, b2[3]{};
-                for (int s = -400; s <= 400; s++) {
+        auto cyl_err_q = [&](const int64_t q[3]) {
+            double d[3] = {(double)q[0]*1e-6-Oq[0], (double)q[1]*1e-6-Oq[1], (double)q[2]*1e-6-Oq[2]};
+            double lx = v3_dot(d, ux), ly = v3_dot(d, uy), lz = v3_dot(d, uz);
+            return std::max(std::abs(std::hypot(ly, lz) - R), std::abs(std::hypot(lx, lz) - R));
+        };
+        auto snap_one_vert = [&](double th0, double sgn_y, double &out_th, int64_t out_q[3]) {
+            double best_th = th0, best_e = 1e9;
+            for (int sd = 0; sd <= 400; sd++) {
+                for (int sg = 0; sg < (sd == 0 ? 1 : 2); sg++) {
+                    int s = (sg == 0) ? sd : -sd;
                     double th = th0 + (double)s * 1e-5;
                     double ct = std::cos(th), st = std::sin(th);
-                    double p1[3], p2[3];
-                    eval_p(R*ct,  R*ct, R*st, p1);
-                    eval_p(R*ct, -R*ct, R*st, p2);
-                    int64_t q1[3] = {s6_round(p1[0]), s6_round(p1[1]), s6_round(p1[2])};
-                    int64_t q2[3] = {s6_round(p2[0]), s6_round(p2[1]), s6_round(p2[2])};
-                    auto cyl_err = [&](const int64_t q[3]) {
-                        double d[3] = {(double)q[0]*1e-6-Oq[0], (double)q[1]*1e-6-Oq[1], (double)q[2]*1e-6-Oq[2]};
-                        double lx = v3_dot(d, ux), ly = v3_dot(d, uy), lz = v3_dot(d, uz);
-                        return std::max(std::abs(std::hypot(ly, lz) - R), std::abs(std::hypot(lx, lz) - R));
-                    };
-                    double em = std::max(cyl_err(q1), cyl_err(q2));
+                    double pw[3]; eval_p(R*ct, sgn_y*R*ct, R*st, pw);
+                    int64_t q[3] = {s6_round(pw[0]), s6_round(pw[1]), s6_round(pw[2])};
+                    double em = cyl_err_q(q);
                     if (em < best_e) {
                         best_e = em; best_th = th;
-                        for (int c = 0; c < 3; c++) { b1[c] = q1[c]; b2[c] = q2[c]; }
-                        if (em < 2e-8) break;
+                        for (int c = 0; c < 3; c++) out_q[c] = q[c];
+                        if (em < 2e-8) { out_th = best_th; return; }
                     }
                 }
-                th_s[k] = best_th;
+            }
+            out_th = best_th;
+        };
+        uint32_t vpp[48], vpm[48];
+        double th_pp[48], th_pm[48];
+        for (int k = 0; k < MS; k++) {
+            double th0 = (double)k * (2.0 * kPiV5d / (double)MS);
+            if (k == MQ)          { vpp[k] = v_top; vpm[k] = v_top; th_pp[k] = th_pm[k] = 0.5 * kPiV5d; }
+            else if (k == 3 * MQ) { vpp[k] = v_bot; vpm[k] = v_bot; th_pp[k] = th_pm[k] = 1.5 * kPiV5d; }
+            else {
+                int64_t b1[3]{}, b2[3]{};
+                snap_one_vert(th0,  1.0, th_pp[k], b1);
+                snap_one_vert(th0, -1.0, th_pm[k], b2);
                 vpp[k] = vb.add_vert_s6(b1[0], b1[1], b1[2]);
                 vpm[k] = vb.add_vert_s6(b2[0], b2[1], b2[2]);
             }
         }
-        uint32_t epp[40], epm[40];
+        uint32_t epp[48], epm[48];
         for (int k = 0; k < MS; k++) {
-            double t0 = th_s[k], t1 = (k + 1 < MS) ? th_s[k + 1] : (2.0 * kPiV5d);
+            double t0p = th_pp[k], t1p = (k + 1 < MS) ? th_pp[k + 1] : (th_pp[0] + 2.0 * kPiV5d);
+            double t0m = th_pm[k], t1m = (k + 1 < MS) ? th_pm[k + 1] : (th_pm[0] + 2.0 * kPiV5d);
             BrepVkabStepCtrlPt cp1[4], cp2[4];
-            pick_stein_bs(vpp[k], vpp[(k + 1) % MS], t0, t1,  1.0, cp1);
-            pick_stein_bs(vpm[k], vpm[(k + 1) % MS], t0, t1, -1.0, cp2);
+            pick_stein_bs(vpp[k], vpp[(k + 1) % MS], t0p, t1p,  1.0, cp1);
+            pick_stein_bs(vpm[k], vpm[(k + 1) % MS], t0m, t1m, -1.0, cp2);
             epp[k] = vb.add_edge_bspline(vpp[k], vpp[(k + 1) % MS], BREP_VKAB_CURVE_BSPLINE, 3u, cp1, 4u, kns, 2u);
             epm[k] = vb.add_edge_bspline(vpm[k], vpm[(k + 1) % MS], BREP_VKAB_CURVE_BSPLINE, 3u, cp2, 4u, kns, 2u);
         }
         l_cxp.resize(MS); l_cxm.resize(MS); l_cyp.resize(MS); l_cym.resize(MS);
-        const int MH = 20;
+        const int MH = 24;
         for (int i = 0; i < MH; i++) {
             l_cxp[i] =  (int)(epm[MQ + i] + 1);            l_cxp[MH + i] =  (int)(epp[(3*MQ + i) % MS] + 1);
             l_cxm[i] = -(int)(epm[(MQ - 1 - i + MS)%MS]+1); l_cxm[MH + i] = -(int)(epp[3*MQ - 1 - i] + 1);
@@ -578,34 +771,17 @@ inline bool build_steinmetz_inter(const StrictAnalyticSolid &a, const StrictAnal
         }
         uint32_t fid_cxp = vb.add_face(scx_p, 1u, l_cxp), fid_cxm = vb.add_face(scx_m, 1u, l_cxm);
         uint32_t fid_cyp = vb.add_face(scy_p, 1u, l_cyp), fid_cym = vb.add_face(scy_m, 1u, l_cym);
-        auto add_cyl_pc = [&](uint32_t eid, uint32_t fid, double u0, double u1,
-                              double v0, double v1, double dv0, double dv1, double dt) {
-            double du = (u1 - u0) / 3.0, a = dt / 3.0;
-            BrepVkabStepPt2 pts2[4] = {
-                {s6_round(u0),      s6_round(v0)},
-                {s6_round(u0 + du), s6_round(v0 + a*dv0)},
-                {s6_round(u1 - du), s6_round(v1 - a*dv1)},
-                {s6_round(u1),      s6_round(v1)},
-            };
-            vb.add_edge_pcurve(eid, fid, 3u, pts2, 4u, kns, 2u);
-        };
         for (int k = 0; k < MS; k++) {
-            double t0 = th_s[k], t1 = (k + 1 < MS) ? th_s[k + 1] : (2.0 * kPiV5d), dt = t1 - t0;
-            double c0 = std::cos(t0), s0 = std::sin(t0), c1 = std::cos(t1), s1 = std::sin(t1);
             bool right_half = (k < MQ || k >= 3 * MQ);
-            double tp0 = (k >= 3 * MQ) ? (t0 - 2.0*kPiV5d) : t0;
-            double tp1 = (k >= 3 * MQ) ? (t1 - 2.0*kPiV5d) : t1;
-            if (right_half) {
-                add_cyl_pc(epp[k], fid_cxp, tp0 + kPiV5d, tp1 + kPiV5d, R*c0, R*c1, -R*s0, -R*s1, dt);
-                add_cyl_pc(epp[k], fid_cyp, kPiV5d - tp0, kPiV5d - tp1, R*c0, R*c1, -R*s0, -R*s1, dt);
-                add_cyl_pc(epm[k], fid_cxm, kPiV5d - tp0, kPiV5d - tp1, R*c0, R*c1, -R*s0, -R*s1, dt);
-                add_cyl_pc(epm[k], fid_cyp, kPiV5d - tp0, kPiV5d - tp1,-R*c0,-R*c1,  R*s0,  R*s1, dt);
-            } else {
-                add_cyl_pc(epp[k], fid_cxm, t0,            t1,            R*c0, R*c1, -R*s0, -R*s1, dt);
-                add_cyl_pc(epp[k], fid_cym, 2.0*kPiV5d-t0, 2.0*kPiV5d-t1, R*c0, R*c1, -R*s0, -R*s1, dt);
-                add_cyl_pc(epm[k], fid_cxp, 2.0*kPiV5d-t0, 2.0*kPiV5d-t1, R*c0, R*c1, -R*s0, -R*s1, dt);
-                add_cyl_pc(epm[k], fid_cym, 2.0*kPiV5d-t0, 2.0*kPiV5d-t1,-R*c0,-R*c1,  R*s0,  R*s1, dt);
-            }
+            uint32_t epp_fa = right_half ? fid_cxp : fid_cxm;
+            uint32_t epp_fb = right_half ? fid_cyp : fid_cym;
+            uint32_t epm_fa = right_half ? fid_cxm : fid_cxp;
+            uint32_t epm_fb = right_half ? fid_cyp : fid_cym;
+            if (!fit_and_verify_pcurve_c3d(vb, epp[k], epp_fa, kns, 8e-8, err)
+                || !fit_and_verify_pcurve_c3d(vb, epp[k], epp_fb, kns, 8e-8, err)
+                || !fit_and_verify_pcurve_c3d(vb, epm[k], epm_fa, kns, 8e-8, err)
+                || !fit_and_verify_pcurve_c3d(vb, epm[k], epm_fb, kns, 8e-8, err))
+                return false;
         }
     }
     StrictAnalyticSolid res;
@@ -650,46 +826,6 @@ inline bool build_steinmetz_inter(const StrictAnalyticSolid &a, const StrictAnal
     return true;
 }
 
-/* Lattice-snapped Bezier control point candidate picker for quartic Viviani SSI (<= 1e-6 mm). */
-inline void vkab_pick_lattice_cands(double bx, double by, double bz,
-                                    double tx, double ty, double tz,
-                                    double ncx, double ncy, double ncz,
-                                    double nsx, double nsy, double nsz,
-                                    int64_t out_pts[24][3], int &out_n) {
-    double errs[24];
-    int n = 0;
-    for (int sl = -30; sl <= 30; sl++) {
-        double s = (double)sl * 1e-6;
-        double px = bx + s * tx, py = by + s * ty, pz = bz + s * tz;
-        int64_t fx = (int64_t)std::floor(px * 1e6), fy = (int64_t)std::floor(py * 1e6), fz = (int64_t)std::floor(pz * 1e6);
-        for (int dx = 0; dx <= 1; dx++) {
-            for (int dy = 0; dy <= 1; dy++) {
-                for (int dz = 0; dz <= 1; dz++) {
-                    int64_t ix = fx + dx, iy = fy + dy, iz = fz + dz;
-                    double ex = (double)ix * 1e-6 - px, ey = (double)iy * 1e-6 - py, ez = (double)iz * 1e-6 - pz;
-                    double ec = std::abs(ex * ncx + ey * ncy + ez * ncz);
-                    double es = std::abs(ex * nsx + ey * nsy + ez * nsz);
-                    double e = (ec > es) ? ec : es;
-                    if (n == 24 && e >= errs[23]) continue;
-                    bool dup = false;
-                    for (int i = 0; i < n; i++)
-                        if (out_pts[i][0] == ix && out_pts[i][1] == iy && out_pts[i][2] == iz) { dup = true; break; }
-                    if (dup) continue;
-                    int pos = (n < 24) ? n++ : 23;
-                    while (pos > 0 && e < errs[pos - 1]) {
-                        errs[pos] = errs[pos - 1];
-                        for (int c = 0; c < 3; c++) out_pts[pos][c] = out_pts[pos - 1][c];
-                        pos--;
-                    }
-                    errs[pos] = e;
-                    out_pts[pos][0] = ix; out_pts[pos][1] = iy; out_pts[pos][2] = iz;
-                }
-            }
-        }
-    }
-    out_n = n;
-}
-
 /* Exact Viviani / Quartic SSI Sphere(R) - Off-Center Cylinder(x0, r) with 120 cubic B-splines + 240 PCURVEs! */
 inline bool build_sphere_minus_offcenter_cyl(const StrictAnalyticSolid &sph, const StrictAnalyticSolid &cyl,
                                              StrictAnalyticSolid &out, std::string &err) {
@@ -724,8 +860,10 @@ inline bool build_sphere_minus_offcenter_cyl(const StrictAnalyticSolid &sph, con
     double Rq = (double)Rg * inv_g, rq = (double)rg * inv_g;
     double Oq[3] = {og[0]*inv_g, og[1]*inv_g, og[2]*inv_g};
     double Cq[3] = {cg[0]*inv_g, cg[1]*inv_g, cg[2]*inv_g};
-    double x0q = (Cq[0]-Oq[0])*ux[0] + (Cq[1]-Oq[1])*ux[1] + (Cq[2]-Oq[2])*ux[2];
-    if (!(x0q > rq + 1e-4 && x0q + rq < Rq - 1e-4)) return false;
+    double d_co[3] = {Cq[0]-Oq[0], Cq[1]-Oq[1], Cq[2]-Oq[2]};
+    double x0q = v3_dot(d_co, ux), y0q = v3_dot(d_co, uy);
+    if (std::abs(y0q) > 1e-7 || !(x0q > rq + 1e-4 && x0q + rq < Rq - 1e-4))
+        return fail(err, "off-center Viviani cylinder center drifted off exact snapped meridian plane");
 
     auto eval_w = [&](double lx, double ly, double lz, double p[3]) {
         for (int k = 0; k < 3; k++) p[k] = Oq[k] + lx*ux[k] + ly*uy[k] + lz*uw[k];
@@ -738,44 +876,61 @@ inline bool build_sphere_minus_offcenter_cyl(const StrictAnalyticSolid &sph, con
     vb.begin_solid();
     vb.begin_shell(0u);
 
+    /* [P0-4] Snap top and bottom Viviani intersection vertices INDEPENDENTLY on the 1e-6 world lattice! */
     const int M = 60, MH = 30;
     const int64_t U = 1000000LL;
     uint32_t vt[60], vb_arr[60];
-    double th_v[60];
-    for (int k = 0; k < M; k++) {
+    double th_vt[60], th_vb[60];
+    auto snap_viv_vert = [&](int k, double sgn_z, double &out_th, uint32_t &out_vid) -> bool {
         double th0 = (double)k * (2.0 * kPiV5d / (double)M);
         double best_th = th0, best_err = 1e9;
         int64_t bx = 0, by = 0, bz = 0;
         if (k == 0 || k == MH) {
             double lx = (k == 0) ? (x0q + rq) : (x0q - rq);
-            double lz = std::sqrt(Rq*Rq - lx*lx);
+            double lz = sgn_z * std::sqrt(Rq*Rq - lx*lx);
             double pw[3]; eval_w(lx, 0.0, lz, pw);
-            bx = s6_round(pw[0]); by = s6_round(pw[1]); bz = s6_round(pw[2]);
-            best_th = (k == 0) ? 0.0 : kPiV5d;
-        } else {
-            for (int s = -400; s <= 400; s++) {
-                double th = th0 + (double)s * 1e-5;
-                double lx = x0q + rq * std::cos(th), ly = rq * std::sin(th);
-                double lz = std::sqrt(Rq*Rq - lx*lx - ly*ly);
-                double pw[3]; eval_w(lx, ly, lz, pw);
-                int64_t ix = s6_round(pw[0]), iy = s6_round(pw[1]), iz = s6_round(pw[2]);
+            int64_t fx = s6_round(pw[0]), fy = s6_round(pw[1]), fz = s6_round(pw[2]);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+                int64_t ix = fx + dx, iy = fy + dy, iz = fz + dz;
                 double rx = (double)ix*1e-6 - Oq[0], ry = (double)iy*1e-6 - Oq[1], rz = (double)iz*1e-6 - Oq[2];
                 double rlx = rx*ux[0] + ry*ux[1] + rz*ux[2];
                 double rly = rx*uy[0] + ry*uy[1] + rz*uy[2];
                 double rlz = rx*uw[0] + ry*uw[1] + rz*uw[2];
                 double ec = std::abs(std::hypot(rlx - x0q, rly) - rq);
                 double es = std::abs(std::sqrt(rlx*rlx + rly*rly + rlz*rlz) - Rq);
-                double em = (ec > es) ? ec : es;
-                if (em < best_err) { best_err = em; best_th = th; bx = ix; by = iy; bz = iz; if (em < 2e-8) break; }
+                double em = std::max({ec, es, std::abs(rly)});
+                if (em < best_err) { best_err = em; bx = ix; by = iy; bz = iz; }
+            }
+            best_th = (k == 0) ? 0.0 : kPiV5d;
+        } else {
+            for (int sd = 0; sd <= 400 && best_err >= 2e-8; sd++) {
+                for (int sg = 0; sg < (sd == 0 ? 1 : 2); sg++) {
+                    int s = (sg == 0) ? sd : -sd;
+                    double th = th0 + (double)s * 1e-5;
+                    double lx = x0q + rq * std::cos(th), ly = rq * std::sin(th);
+                    double lz = sgn_z * std::sqrt(Rq*Rq - lx*lx - ly*ly);
+                    double pw[3]; eval_w(lx, ly, lz, pw);
+                    int64_t ix = s6_round(pw[0]), iy = s6_round(pw[1]), iz = s6_round(pw[2]);
+                    double rx = (double)ix*1e-6 - Oq[0], ry = (double)iy*1e-6 - Oq[1], rz = (double)iz*1e-6 - Oq[2];
+                    double rlx = rx*ux[0] + ry*ux[1] + rz*ux[2];
+                    double rly = rx*uy[0] + ry*uy[1] + rz*uy[2];
+                    double rlz = rx*uw[0] + ry*uw[1] + rz*uw[2];
+                    double ec = std::abs(std::hypot(rlx - x0q, rly) - rq);
+                    double es = std::abs(std::sqrt(rlx*rlx + rly*rly + rlz*rlz) - Rq);
+                    double em = (ec > es) ? ec : es;
+                    if (em < best_err) { best_err = em; best_th = th; bx = ix; by = iy; bz = iz; if (em < 2e-8) break; }
+                }
             }
         }
-        th_v[k] = best_th;
-        /* Reflect across z_local=0 plane around Oq: p_bot = p_top - 2*(dot(p_top - Oq, uw))*uw */
-        double pt_w[3] = {(double)bx*1e-6, (double)by*1e-6, (double)bz*1e-6};
-        double dz_w = (pt_w[0]-Oq[0])*uw[0] + (pt_w[1]-Oq[1])*uw[1] + (pt_w[2]-Oq[2])*uw[2];
-        double pb_w[3] = {pt_w[0] - 2.0*dz_w*uw[0], pt_w[1] - 2.0*dz_w*uw[1], pt_w[2] - 2.0*dz_w*uw[2]};
-        vt[k] = vb.add_vert_s6(bx, by, bz);
-        vb_arr[k] = vb.add_vert_d(pb_w);
+        if (best_err > 8e-8) return fail(err, "Viviani vertex exceeds 8e-8 mm world lattice tolerance");
+        out_th = best_th;
+        out_vid = vb.add_vert_s6(bx, by, bz);
+        return true;
+    };
+    for (int k = 0; k < M; k++) {
+        if (!snap_viv_vert(k,  1.0, th_vt[k], vt[k])
+            || !snap_viv_vert(k, -1.0, th_vb[k], vb_arr[k]))
+            return false;
     }
     double p_np[3], p_nx[3], p_sp[3];
     eval_w(0, 0, Rq, p_np); eval_w(-Rq, 0, 0, p_nx); eval_w(0, 0, -Rq, p_sp);
@@ -786,8 +941,9 @@ inline bool build_sphere_minus_offcenter_cyl(const StrictAnalyticSolid &sph, con
     uint32_t et[60], eb[60];
     for (int is_bot = 0; is_bot < 2; is_bot++) {
         double sgn_z = is_bot ? -1.0 : 1.0;
+        const double *th_arr = is_bot ? th_vb : th_vt;
         for (int k = 0; k < M; k++) {
-            double t0 = th_v[k], t1 = (k + 1 < M) ? th_v[k + 1] : (2.0 * kPiV5d);
+            double t0 = th_arr[k], t1 = (k + 1 < M) ? th_arr[k + 1] : (2.0 * kPiV5d);
             double dt = t1 - t0, alpha_xy = (4.0 / 3.0) * std::tan(dt / 4.0);
             uint32_t vs = is_bot ? vb_arr[k] : vt[k];
             uint32_t ve = is_bot ? vb_arr[(k + 1) % M] : vt[(k + 1) % M];
@@ -862,8 +1018,10 @@ inline bool build_sphere_minus_offcenter_cyl(const StrictAnalyticSolid &sph, con
         }
     }
 
-    double neg_uy[3] = {-uy[0], -uy[1], -uy[2]};
-    BrepVkabStepFrame fr_mer{{s6_round(Oq[0]), s6_round(Oq[1]), s6_round(Oq[2])}, vkab_dir_s6(neg_uy), vkab_dir_s6(ux)};
+    int64_t dm_v = std::max<int64_t>(1LL, 1000000LL / (int64_t)fr.s);
+    BrepVkabStepFrame fr_mer{{s6_round(Oq[0]), s6_round(Oq[1]), s6_round(Oq[2])},
+                             {-fr.v[0]*dm_v, -fr.v[1]*dm_v, -fr.v[2]*dm_v},
+                             { fr.u[0]*dm_v,  fr.u[1]*dm_v,  fr.u[2]*dm_v}};
     uint64_t R_s6 = (uint64_t)Rg * cs;
     uint32_t em_right = vb.add_edge_circle(vb_arr[0],  vt[0],      fr_mer, R_s6);
     uint32_t em_t1_np = vb.add_edge_circle(vt[MH],     v_np,       fr_mer, R_s6);
@@ -911,35 +1069,14 @@ inline bool build_sphere_minus_offcenter_cyl(const StrictAnalyticSolid &sph, con
     uint32_t f_cpos = vb.add_face(s_cpos, 0u, l_cp);
     uint32_t f_cneg = vb.add_face(s_cneg, 0u, l_cn);
 
-    BrepVkabStepPt2 pts2[4];
+    /* [P0-4] Fit exact interpolating 2D PCURVEs from S6-quantized 3D B-splines & verify <= 8e-8 mm! */
     for (int is_bot = 0; is_bot < 2; is_bot++) {
-        double sgn_z = is_bot ? -1.0 : 1.0;
         for (int k = 0; k < M; k++) {
             bool is_pos = (k < MH);
-            double t0 = th_v[k], t1 = (k + 1 < M) ? th_v[k + 1] : (2.0 * kPiV5d);
-            double alpha = (t1 - t0) / 3.0;
-            double x_0 = x0q + rq * std::cos(t0), y_0 = rq * std::sin(t0), z_0 = sgn_z * std::sqrt(Rq*Rq - x_0*x_0 - y_0*y_0);
-            double dx0 = -rq * std::sin(t0), dy0 = rq * std::cos(t0), dz0 = -(x_0*dx0 + y_0*dy0) / z_0;
-            double x_1 = x0q + rq * std::cos(t1), y_1 = rq * std::sin(t1), z_1 = sgn_z * std::sqrt(Rq*Rq - x_1*x_1 - y_1*y_1);
-            double dx1 = -rq * std::sin(t1), dy1 = rq * std::cos(t1), dz1 = -(x_1*dx1 + y_1*dy1) / z_1;
-            double u_off = is_pos ? (0.5 * kPiV5d) : (-0.5 * kPiV5d);
             uint32_t eid = is_bot ? eb[k] : et[k];
-            pts2[0] = {s6_round(t0 + u_off),         s6_round(z_0)};
-            pts2[1] = {s6_round(t0 + u_off + alpha), s6_round(z_0 + alpha*dz0)};
-            pts2[2] = {s6_round(t1 + u_off - alpha), s6_round(z_1 - alpha*dz1)};
-            pts2[3] = {s6_round(t1 + u_off),         s6_round(z_1)};
-            vb.add_edge_pcurve(eid, is_pos ? f_cpos : f_cneg, 3u, pts2, 4u, kns, 2u);
-
-            double phi0 = std::atan2(y_0, x_0) + u_off, phi1 = std::atan2(y_1, x_1) + u_off;
-            if (!is_pos) { if (phi0 < 0.0) phi0 += 2.0 * kPiV5d; if (phi1 < 0.0) phi1 += 2.0 * kPiV5d; }
-            double lat0 = std::asin(z_0 / Rq), lat1 = std::asin(z_1 / Rq);
-            double dphi0 = (x_0*dy0 - y_0*dx0) / (x_0*x_0 + y_0*y_0), dlat0 = dz0 / std::sqrt(Rq*Rq - z_0*z_0);
-            double dphi1 = (x_1*dy1 - y_1*dx1) / (x_1*x_1 + y_1*y_1), dlat1 = dz1 / std::sqrt(Rq*Rq - z_1*z_1);
-            pts2[0] = {s6_round(phi0),               s6_round(lat0)};
-            pts2[1] = {s6_round(phi0 + alpha*dphi0), s6_round(lat0 + alpha*dlat0)};
-            pts2[2] = {s6_round(phi1 - alpha*dphi1), s6_round(lat1 - alpha*dlat1)};
-            pts2[3] = {s6_round(phi1),               s6_round(lat1)};
-            vb.add_edge_pcurve(eid, is_pos ? f_spos : f_sneg, 3u, pts2, 4u, kns, 2u);
+            if (!fit_and_verify_pcurve_c3d(vb, eid, is_pos ? f_cpos : f_cneg, kns, 8e-8, err)
+                || !fit_and_verify_pcurve_c3d(vb, eid, is_pos ? f_spos : f_sneg, kns, 8e-8, err))
+                return false;
         }
     }
 
@@ -1299,7 +1436,9 @@ inline bool handle_tangent_spheres(const StrictAnalyticSolid &a, const StrictAna
     }
     if (op == BREP_VKAB_OP_INTER) return fail(err, "external tangent spheres intersection is empty");
     if (op == BREP_VKAB_OP_DIFF)  { out = a; return true; }
-    return merge_disjoint_analytic(a, b, out, err);
+    /* [P1-4] External tangent spheres UNION shares a 0-dim non-manifold contact point; fail closed
+     * so every exported STEP solid satisfies strict OCCT BRepCheck + BOPCheck! */
+    return fail(err, "external tangent spheres UNION shares a non-manifold 0-dim tangent contact point (Requicha regularized; unsupported for manifold STEP)");
 }
 
 /* Top-level Stage V5d Verified Curved Analytic Boolean Dispatcher (fail-closed outside exact subset!). */
@@ -1321,19 +1460,23 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
             return handle_tangent_spheres(a, b, op, out, err);
     }
 
-    /* 3. Strict Containment (`B` strictly inside `A`): `BREP_WITH_VOIDS` cavity on DIFF! */
+    /* 3. [P0-1] Strict Containment (`B` strictly inside convex single-shell `A`): `BREP_WITH_VOIDS` on DIFF! */
     if (op == BREP_VKAB_OP_DIFF) {
         std::string cerr_ign;
         if (build_nested_cavity_diff(a, b, out, cerr_ign)) return true;
     } else if (op == BREP_VKAB_OP_UNION || op == BREP_VKAB_OP_INTER) {
-        bool b_in_a = (!a.csg_surfs.empty());
-        for (const auto &vt : b.verts) {
-            if (!b_in_a) break;
-            double p[3] = {vt.pt.x_s*1e-6, vt.pt.y_s*1e-6, vt.pt.z_s*1e-6};
-            uint64_t cls = 99ULL; std::string ign;
-            if (!classify_pt_in_analytic(a, p, cls, ign) || cls != BREP_VKAB_CLASS_INSIDE) b_in_a = false;
-        }
-        if (b_in_a) { out = (op == BREP_VKAB_OP_UNION) ? a : b; return true; }
+        auto verified_in = [&](const StrictAnalyticSolid &outer, const StrictAnalyticSolid &inner) -> bool {
+            if (!strictly_contained_in_convex_analytic(outer, inner, 1e-4)) return false;
+            if (outer.csg_surfs.empty()) return false;
+            for (const auto &vt : inner.verts) {
+                double p[3] = {vt.pt.x_s*1e-6, vt.pt.y_s*1e-6, vt.pt.z_s*1e-6};
+                uint64_t cls = 99ULL; std::string ign;
+                if (!classify_pt_in_analytic(outer, p, cls, ign) || cls != BREP_VKAB_CLASS_INSIDE) return false;
+            }
+            return true;
+        };
+        if (verified_in(a, b)) { out = (op == BREP_VKAB_OP_UNION) ? a : b; return true; }
+        if (verified_in(b, a)) { out = (op == BREP_VKAB_OP_UNION) ? b : a; return true; }
     }
 
     /* 4. Box / Extruded Plate <-> Parallel-Axis Cylinder */

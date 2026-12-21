@@ -195,19 +195,54 @@ struct StrictAnalyticSolid {
             double p[3] = {vt.pt.x_s * 1e-6, vt.pt.y_s * 1e-6, vt.pt.z_s * 1e-6};
             for (int k = 0; k < 3; k++) { bbox_min[k] = std::min(bbox_min[k], p[k]); bbox_max[k] = std::max(bbox_max[k], p[k]); }
         }
-        /* Expand conservatively for curved edge midpoints (circle/ellipse/torus/sphere). */
+        /* [P1-1] Exact perpendicular circle/ellipse + B-spline convex-hull bounding box expansion! */
         for (const auto &e : edges) {
-            if (e.curve_kind == BREP_VKAB_CURVE_CIRCLE || e.curve_kind == BREP_VKAB_CURVE_ELLIPSE) {
+            if (e.curve_kind == BREP_VKAB_CURVE_CIRCLE) {
                 double c[3] = {e.frame.orig.x_s * 1e-6, e.frame.orig.y_s * 1e-6, e.frame.orig.z_s * 1e-6};
+                double ax_r[3] = {(double)e.frame.ax.x_s, (double)e.frame.ax.y_s, (double)e.frame.ax.z_s};
+                double ax[3];
                 double R = (double)e.param0_s * 1e-6;
+                bool ok_ax = v3_norm(ax_r, ax);
                 for (int k = 0; k < 3; k++) {
-                    bbox_min[k] = std::min(bbox_min[k], c[k] - R);
-                    bbox_max[k] = std::max(bbox_max[k], c[k] + R);
+                    double ext = ok_ax ? (R * std::sqrt(std::max(0.0, 1.0 - ax[k] * ax[k]))) : R;
+                    bbox_min[k] = std::min(bbox_min[k], c[k] - ext);
+                    bbox_max[k] = std::max(bbox_max[k], c[k] + ext);
+                }
+            } else if (e.curve_kind == BREP_VKAB_CURVE_ELLIPSE) {
+                double c[3] = {e.frame.orig.x_s * 1e-6, e.frame.orig.y_s * 1e-6, e.frame.orig.z_s * 1e-6};
+                double ax_r[3] = {(double)e.frame.ax.x_s, (double)e.frame.ax.y_s, (double)e.frame.ax.z_s};
+                double rf_r[3] = {(double)e.frame.ref_dir.x_s, (double)e.frame.ref_dir.y_s, (double)e.frame.ref_dir.z_s};
+                double ax[3], rx[3], ry[3];
+                double a = (double)e.param0_s * 1e-6, b = (double)e.param1_s * 1e-6;
+                bool ok = v3_norm(ax_r, ax);
+                if (ok) {
+                    double d = v3_dot(rf_r, ax);
+                    double rp[3] = {rf_r[0] - d*ax[0], rf_r[1] - d*ax[1], rf_r[2] - d*ax[2]};
+                    ok = v3_norm(rp, rx);
+                    if (ok) { v3_cross(ax, rx, ry); ok = v3_norm(ry, ry); }
+                }
+                for (int k = 0; k < 3; k++) {
+                    double ext = ok ? std::hypot(a * rx[k], b * ry[k]) : std::max(a, b);
+                    bbox_min[k] = std::min(bbox_min[k], c[k] - ext);
+                    bbox_max[k] = std::max(bbox_max[k], c[k] + ext);
+                }
+            } else if ((e.curve_kind == BREP_VKAB_CURVE_BSPLINE || e.curve_kind == BREP_VKAB_CURVE_RAT_BSPLINE)
+                       && e.bs_ctrl_st + e.bs_ctrl_cnt <= ctrl_pts.size()) {
+                for (uint32_t i = 0; i < e.bs_ctrl_cnt; i++) {
+                    const auto &cp = ctrl_pts[e.bs_ctrl_st + i];
+                    double p[3] = {cp.pt.x_s * 1e-6, cp.pt.y_s * 1e-6, cp.pt.z_s * 1e-6};
+                    for (int k = 0; k < 3; k++) { bbox_min[k] = std::min(bbox_min[k], p[k]); bbox_max[k] = std::max(bbox_max[k], p[k]); }
                 }
             }
         }
     }
 };
+
+} // namespace dune3d::vkstrict
+
+#include "vkernel_strict_v5d_geom_checks.hpp"
+
+namespace dune3d::vkstrict {
 
 inline bool check_analytic_watertight(const StrictAnalyticSolid &sol, std::string &err) {
     if (!sol.valid()) return fail(err, "empty analytic solid");
@@ -583,6 +618,8 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
                                      StrictAnalyticSolid &out, std::string &err) {
     if (in_loops.empty() || !(z1_in > z0_in + 1e-6))
         return fail(err, "invalid analytic extrude inputs");
+    /* [P0-5 / P1-3] Upfront exact 2D loop simplicity, inter-loop non-intersection, & earclip check! */
+    if (!validate_analytic_loops_2d(in_loops, true, err)) return false;
     VkabIntFrame fr{};
     if (!snap_vkab_frame(wu_in, wv_in, wn_in, fr, err)) return false;
     double wu[3], wv[3], wn[3]; fr.unit_d(wu, wv, wn);
@@ -753,6 +790,11 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
             }
             std::vector<uint32_t> vbs(n), vts(n), ebs(n), ets(n), evs(n);
             for (size_t i = 0; i < n; i++) {
+                size_t j = (i + 1) % n;
+                double slen = std::hypot(p_b[j][0]-p_b[i][0], std::hypot(p_b[j][1]-p_b[i][1], p_b[j][2]-p_b[i][2]));
+                if (slen <= 1e-5) return fail(err, "extrude contour segment collapsed to zero length after snapping");
+            }
+            for (size_t i = 0; i < n; i++) {
                 vbs[i] = vb.add_vert_d(p_b[i].data());
                 vts[i] = vb.add_vert_d(p_t[i].data());
                 evs[i] = vb.add_edge_line(vbs[i], vts[i]);
@@ -900,8 +942,19 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
         double ctr[3] = {cg[0]*inv_g, cg[1]*inv_g, cg[2]*inv_g};
 
         const int nu = full_360 ? 2 : ((sweep_deg <= 180.0 + 1e-6) ? 1 : 2);
-        const double sweep_rad = full_360 ? (2.0 * kPiV5d) : (sweep_deg * kPiV5d / 180.0);
+        const double raw_sweep_rad = full_360 ? (2.0 * kPiV5d) : (sweep_deg * kPiV5d / 180.0);
         const int n_st = full_360 ? nu : (nu + 1);
+
+        /* [P0-3] For partial torus revolve, snap exact Pythagorean end-cap plane FIRST so all
+         * end-cap vertices & meridian circle edges lie strictly on the snapped plane (<= 1e-6 mm)! */
+        VkabIntFrame f0{}, f1{};
+        double ce = 1.0, se = 0.0, sweep_rad = raw_sweep_rad;
+        if (!full_360) {
+            for (int k = 0; k < 3; k++) { f0.u[k] = fr.u[k]; f0.v[k] = fr.w[k]; f0.w[k] = -fr.v[k]; }
+            f0.s = fr.s;
+            if (!snap_revolve_endcap_frame(fr, raw_sweep_rad, 1e-3, f1, ce, se, sweep_rad, err))
+                return false;
+        }
 
         VkabShellBuilder vb(cs);
         vb.begin_solid();
@@ -912,8 +965,10 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
 
         std::vector<uint32_t> vo(n_st), vi(n_st), em_top(n_st), em_bot(n_st);
         for (int i = 0; i < n_st; i++) {
-            double th = sweep_rad * (double)i / (double)nu;
-            double c = std::cos(th), s = std::sin(th);
+            double c = 1.0, s = 0.0;
+            if (i == 0) { c = 1.0; s = 0.0; }
+            else if (!full_360 && i == nu) { c = ce; s = se; }
+            else { double th = sweep_rad * (double)i / (double)nu; c = std::cos(th); s = std::sin(th); }
             double er[3] = {c*rd[0]+s*td[0], c*rd[1]+s*td[1], c*rd[2]+s*td[2]};
             double et[3] = {-s*rd[0]+c*td[0], -s*rd[1]+c*td[1], -s*rd[2]+c*td[2]};
             double neg_et[3] = {-et[0], -et[1], -et[2]};
@@ -924,6 +979,16 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
                 pi_[k] = ctr[k] + (Rm - rm)*er[k];
             }
             vo[i] = vb.add_vert_d(po); vi[i] = vb.add_vert_d(pi_);
+            if (!full_360 && i == nu) {
+                double f1u[3], f1v[3], f1w[3]; f1.unit_d(f1u, f1v, f1w);
+                for (uint32_t vid : {vo[i], vi[i]}) {
+                    double vp[3] = {vb.sol.verts[vid].pt.x_s*1e-6 - ctr[0],
+                                    vb.sol.verts[vid].pt.y_s*1e-6 - ctr[1],
+                                    vb.sol.verts[vid].pt.z_s*1e-6 - ctr[2]};
+                    if (std::abs(v3_dot(vp, f1w)) > 1e-6)
+                        return fail(err, "partial torus end-cap vertex exceeds 1e-6 mm plane tolerance");
+                }
+            }
             BrepVkabStepFrame fm{{s6_round(mc[0]), s6_round(mc[1]), s6_round(mc[2])}, vkab_dir_s6(neg_et), vkab_dir_s6(er)};
             em_top[i] = vb.add_edge_circle(vo[i], vi[i], fm, (uint64_t)rm_g * cs);
             em_bot[i] = vb.add_edge_circle(vi[i], vo[i], fm, (uint64_t)rm_g * cs);
@@ -937,12 +1002,6 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
             vb.add_face(s_tor, 1u, {(int)(eu_i[i]+1), (int)(em_bot[j]+1), -(int)(eu_o[i]+1), -(int)(em_bot[i]+1)});
         }
         if (!full_360) {
-            double n0[3] = {-td[0], -td[1], -td[2]};
-            double ce = std::cos(sweep_rad), se = std::sin(sweep_rad);
-            double n1[3] = {-se*rd[0]+ce*td[0], -se*rd[1]+ce*td[1], -se*rd[2]+ce*td[2]};
-            double re[3] = {ce*rd[0]+se*td[0], ce*rd[1]+se*td[1], ce*rd[2]+se*td[2]};
-            VkabIntFrame f0{}, f1{};
-            if (!make_vkab_frame_from_w(n0, rd, f0, err) || !make_vkab_frame_from_w(n1, re, f1, err)) return false;
             uint32_t s_c0 = vb.add_surf(BREP_VKAB_SURF_PLANE, f0, cg[0], cg[1], cg[2]);
             uint32_t s_c1 = vb.add_surf(BREP_VKAB_SURF_PLANE, f1, cg[0], cg[1], cg[2]);
             vb.add_face(s_c0, 1u, { (int)(em_top[0]+1),  (int)(em_bot[0]+1)});
@@ -962,6 +1021,8 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
 
     /* Case B: General closed CCW (r, z) polygon + circular arc profile -> Cylinder / Cone / Sphere / Torus / Plane! */
     if (in_loop.segs.size() < 2) return fail(err, "revolve profile has < 2 segments");
+    /* [P0-5 / P1-3] Upfront exact 2D profile simplicity, non-degeneracy, & earclip check! */
+    if (!validate_analytic_loops_2d({in_loop}, true, err)) return false;
 
     /* Fast exact check: semicircle centered on axis -> exact 8-octant Sphere (when full_360)! */
     if (full_360 && in_loop.segs.size() == 2) {
@@ -1033,28 +1094,47 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     const double inv_g = 1.0 / (double)gd;
     auto snap_g = [&](double v) -> int64_t { return (int64_t)std::llround(v * (double)gd); };
 
-    /* Snap profile vertices (r, z) onto 1/gd grid consistently. */
+    /* Snap profile vertices (r, z) onto 1/gd grid consistently & reject collapsed segments [P1-3]. */
     const size_t n = segs.size();
     std::vector<int64_t> rg_v(n), zg_v(n);
     for (size_t i = 0; i < n; i++) {
         rg_v[i] = std::max<int64_t>(0, snap_g(segs[i].x0));
         zg_v[i] = snap_g(segs[i].y0);
     }
+    for (size_t i = 0; i < n; i++) {
+        size_t j = (i + 1) % n;
+        if (rg_v[i] == rg_v[j] && zg_v[i] == zg_v[j])
+            return fail(err, "revolve profile segment collapsed to zero length after quantization");
+    }
     int64_t ax_og[3] = {snap_g(orig_in[0]), snap_g(orig_in[1]), snap_g(orig_in[2])};
     double ax_o[3] = {ax_og[0]*inv_g, ax_og[1]*inv_g, ax_og[2]*inv_g};
-    auto pt_rz_q = [&](double r, double z, double th, double p[3]) {
-        double c = std::cos(th), s = std::sin(th);
+    auto pt_rz_cs = [&](double r, double z, double c, double s, double p[3]) {
         for (int k = 0; k < 3; k++) p[k] = ax_o[k] + r*(c*rd[k] + s*td[k]) + z*ad[k];
     };
     auto ax_pt_g = [&](int64_t zg, int64_t out_g[3]) {
-        double p[3]; pt_rz_q(0.0, (double)zg * inv_g, 0.0, p);
+        double p[3]; pt_rz_cs(0.0, (double)zg * inv_g, 1.0, 0.0, p);
         out_g[0] = snap_g(p[0]); out_g[1] = snap_g(p[1]); out_g[2] = snap_g(p[2]);
     };
 
     const int nu = full_360 ? 2 : ((sweep_deg <= 180.0 + 1e-6) ? 1 : 2);
-    const double sweep_rad = full_360 ? (2.0 * kPiV5d) : (sweep_deg * kPiV5d / 180.0);
+    const double raw_sweep_rad = full_360 ? (2.0 * kPiV5d) : (sweep_deg * kPiV5d / 180.0);
     const int n_st = full_360 ? nu : (nu + 1);
     BrepVkabStepVec3 ad_s6 = vkab_dir_s6(ad), rd_s6 = vkab_dir_s6(rd);
+
+    /* [P0-3] Snap exact Pythagorean end-cap plane BEFORE creating vertices! */
+    VkabIntFrame f0{}, f1{};
+    double ce = 1.0, se = 0.0, sweep_rad = raw_sweep_rad;
+    if (!full_360) {
+        for (int k = 0; k < 3; k++) { f0.u[k] = fr.u[k]; f0.v[k] = fr.w[k]; f0.w[k] = -fr.v[k]; }
+        f0.s = fr.s;
+        if (!snap_revolve_endcap_frame(fr, raw_sweep_rad, 1e-3, f1, ce, se, sweep_rad, err))
+            return false;
+    }
+    auto station_cs = [&](int a, double &c, double &s) {
+        if (a == 0) { c = 1.0; s = 0.0; }
+        else if (!full_360 && a == nu) { c = ce; s = se; }
+        else { double th = sweep_rad * (double)a / (double)nu; c = std::cos(th); s = std::sin(th); }
+    };
 
     VkabShellBuilder vb(cs);
     vb.begin_solid();
@@ -1066,13 +1146,13 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
         if (vgrid[i][a] != UINT32_MAX) return vgrid[i][a];
         double r = (double)rg_v[i] * inv_g, z = (double)zg_v[i] * inv_g;
         if (rg_v[i] == 0) {
-            double p[3]; pt_rz_q(0.0, z, 0.0, p);
+            double p[3]; pt_rz_cs(0.0, z, 1.0, 0.0, p);
             uint32_t va = vb.add_vert_d(p);
             for (int k = 0; k < n_st; k++) vgrid[i][k] = va;
             return va;
         }
-        double th = sweep_rad * (double)a / (double)nu;
-        double p[3]; pt_rz_q(r, z, th, p);
+        double c = 1.0, s = 0.0; station_cs(a, c, s);
+        double p[3]; pt_rz_cs(r, z, c, s, p);
         vgrid[i][a] = vb.add_vert_d(p);
         return vgrid[i][a];
     };
@@ -1093,7 +1173,7 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     std::vector<std::vector<uint32_t>> e_circ(n, std::vector<uint32_t>(nu, UINT32_MAX));
     for (size_t i = 0; i < n; i++) {
         if (rg_v[i] == 0) continue;
-        double c3[3]; pt_rz_q(0.0, (double)zg_v[i] * inv_g, 0.0, c3);
+        double c3[3]; pt_rz_cs(0.0, (double)zg_v[i] * inv_g, 1.0, 0.0, c3);
         BrepVkabStepFrame fc{{s6_round(c3[0]), s6_round(c3[1]), s6_round(c3[2])}, ad_s6, rd_s6};
         for (int a = 0; a < nu; a++) {
             int b = (a + 1) % n_st;
@@ -1117,14 +1197,13 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
             if (!segs[i].is_arc) {
                 e_prof[i][a] = vb.add_edge_line(get_v(i, a), get_v(j, a));
             } else {
-                double th = sweep_rad * (double)a / (double)nu;
-                double c = std::cos(th), s = std::sin(th);
+                double c = 1.0, s = 0.0; station_cs(a, c, s);
                 double er[3] = {c*rd[0]+s*td[0], c*rd[1]+s*td[1], c*rd[2]+s*td[2]};
                 double et[3] = {-s*rd[0]+c*td[0], -s*rd[1]+c*td[1], -s*rd[2]+c*td[2]};
                 double ax_c[3] = {segs[i].ccw ? -et[0] : et[0], segs[i].ccw ? -et[1] : et[1], segs[i].ccw ? -et[2] : et[2]};
                 int64_t arc_rc = snap_g(segs[i].cx), arc_zc = snap_g(segs[i].cy), arc_r = snap_g(segs[i].r);
                 if (arc_r < 1LL) return fail(err, "revolve arc radius quantized to 0");
-                double mc[3]; pt_rz_q((double)arc_rc * inv_g, (double)arc_zc * inv_g, th, mc);
+                double mc[3]; pt_rz_cs((double)arc_rc * inv_g, (double)arc_zc * inv_g, c, s, mc);
                 BrepVkabStepFrame fm{{s6_round(mc[0]), s6_round(mc[1]), s6_round(mc[2])}, vkab_dir_s6(ax_c), vkab_dir_s6(er)};
                 e_prof[i][a] = vb.add_edge_circle(get_v(i, a), get_v(j, a), fm, (uint64_t)arc_r * cs);
             }
@@ -1218,14 +1297,27 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
         }
     }
 
-    /* Partial revolve: emit exact planar start & end caps! */
+    /* Partial revolve: emit exact planar start & end caps (verified <= 1e-6 mm plane coincidence [P0-3])! */
     if (!full_360) {
-        double n0[3] = {-td[0], -td[1], -td[2]};
-        double ce = std::cos(sweep_rad), se = std::sin(sweep_rad);
-        double n1[3] = {-se*rd[0]+ce*td[0], -se*rd[1]+ce*td[1], -se*rd[2]+ce*td[2]};
-        double re[3] = {ce*rd[0]+se*td[0], ce*rd[1]+se*td[1], ce*rd[2]+se*td[2]};
-        VkabIntFrame f0{}, f1{};
-        if (!make_vkab_frame_from_w(n0, rd, f0, err) || !make_vkab_frame_from_w(n1, re, f1, err)) return false;
+        double f0u[3], f0v[3], f0w[3], f1u[3], f1v[3], f1w[3];
+        f0.unit_d(f0u, f0v, f0w); f1.unit_d(f1u, f1v, f1w);
+        for (size_t i = 0; i < n; i++) {
+            uint32_t v0 = vgrid[i][0], v1 = vgrid[i][nu];
+            if (v0 != UINT32_MAX) {
+                double d0[3] = {vb.sol.verts[v0].pt.x_s*1e-6 - ax_o[0],
+                                vb.sol.verts[v0].pt.y_s*1e-6 - ax_o[1],
+                                vb.sol.verts[v0].pt.z_s*1e-6 - ax_o[2]};
+                if (std::abs(v3_dot(d0, f0w)) > 1e-6)
+                    return fail(err, "partial revolve start-cap vertex exceeds 1e-6 mm plane tolerance");
+            }
+            if (v1 != UINT32_MAX) {
+                double d1[3] = {vb.sol.verts[v1].pt.x_s*1e-6 - ax_o[0],
+                                vb.sol.verts[v1].pt.y_s*1e-6 - ax_o[1],
+                                vb.sol.verts[v1].pt.z_s*1e-6 - ax_o[2]};
+                if (std::abs(v3_dot(d1, f1w)) > 1e-6)
+                    return fail(err, "partial revolve end-cap vertex exceeds 1e-6 mm plane tolerance");
+            }
+        }
         uint32_t s_c0 = vb.add_surf(BREP_VKAB_SURF_PLANE, f0, ax_og[0], ax_og[1], ax_og[2]);
         uint32_t s_c1 = vb.add_surf(BREP_VKAB_SURF_PLANE, f1, ax_og[0], ax_og[1], ax_og[2]);
         std::vector<int> l0, l1;
@@ -1263,16 +1355,27 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     vb.sol.exact_volume = std::abs(vol_acc) * 0.5 * sweep_rad;
     vb.sol.prim_kind = AnalyticPrimKind::REVOLVE_2D;
     for (int k = 0; k < 3; k++) { vb.sol.orig[k] = ax_o[k]; vb.sol.u[k] = rd[k]; vb.sol.v[k] = td[k]; vb.sol.w[k] = ad[k]; }
-    /* Detect pure full-360 cylinder or cone frustum for downstream analytic Booleans. */
-    if (full_360 && n == 4) {
+    /* [P0-2] Detect pure solid full-360 cylinder or cone frustum ONLY when ALL 3 preconditions hold:
+     *   1. Exactly 3 surfaces total (`vb.sol.surfs.size() == 3`),
+     *   2. Exactly 1 `on_axis` segment (`r0 == 0 && r1 == 0`, proving no inner bore!),
+     *   3. Every face on the cylinder/cone surface is outward-oriented (`orient == 1`). */
+    if (full_360 && n == 4 && vb.sol.surfs.size() == 3u) {
+        int n_axis = 0;
+        for (size_t i = 0; i < n; i++) if (on_axis[i]) n_axis++;
         int n_cyl = 0, n_cone = 0, n_pl = 0;
         for (const auto &su : vb.sol.surfs) {
             if (su.kind == BREP_VKAB_SURF_CYLINDER) n_cyl++;
             else if (su.kind == BREP_VKAB_SURF_CONE) n_cone++;
             else if (su.kind == BREP_VKAB_SURF_PLANE) n_pl++;
         }
-        if (n_cyl == 1 && n_pl == 2) {
-            for (const auto &su : vb.sol.surfs) if (su.kind == BREP_VKAB_SURF_CYLINDER) {
+        auto all_outward = [&](uint32_t sid) {
+            bool seen = false;
+            for (const auto &fc : vb.sol.faces)
+                if (fc.surf_id == sid) { seen = true; if (fc.orient != 1u) return false; }
+            return seen;
+        };
+        if (n_axis == 1 && n_cyl == 1 && n_pl == 2) {
+            for (const auto &su : vb.sol.surfs) if (su.kind == BREP_VKAB_SURF_CYLINDER && all_outward(su.surf_id)) {
                 vb.sol.prim_kind = AnalyticPrimKind::CYLINDER;
                 vb.sol.r1 = (double)su.r1 * inv_g;
                 int64_t zmn = *std::min_element(zg_v.begin(), zg_v.end());
@@ -1284,8 +1387,11 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
                 vb.sol.csg_nodes = {{BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, zmx - zmn, 0ULL, 0ULL}};
                 break;
             }
-        } else if (n_cone == 1 && n_pl == 2) {
-            vb.sol.prim_kind = AnalyticPrimKind::CONE;
+        } else if (n_axis == 1 && n_cone == 1 && n_pl == 2) {
+            for (const auto &su : vb.sol.surfs) if (su.kind == BREP_VKAB_SURF_CONE && all_outward(su.surf_id)) {
+                vb.sol.prim_kind = AnalyticPrimKind::CONE;
+                break;
+            }
         }
     }
     return vb.finalize(out, err);

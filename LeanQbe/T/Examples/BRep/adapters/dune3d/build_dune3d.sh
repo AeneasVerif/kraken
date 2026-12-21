@@ -289,6 +289,7 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$BREP_ROOT/runtime/brep_step_v2_proto.h" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5c_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_geom_checks.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_analytic_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_bool_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.hpp" "$DEST_VB/"

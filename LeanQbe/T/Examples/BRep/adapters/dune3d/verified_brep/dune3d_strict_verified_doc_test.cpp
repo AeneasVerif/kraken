@@ -627,6 +627,29 @@ int main(int argc, char **argv)
         check(ex_bz.get_solid_model() == nullptr && !ex_bz.m_sweep_messages.empty(),
               "S7d. Freeform EntityBezier2D spline extrude fails closed with explicit Stage V5d diagnostic");
 
+        /* [P1-5] Follow failed EntityBezier2D base with a DIFFERENCE cut on SAME body: MUST fail closed! */
+        auto &sk_cut = doc.insert_group<GroupSketch>(UUID::random(), ex_bz.m_uuid);
+        sk_cut.m_active_wrkpl = xy;
+        add_rect(doc, sk_cut.m_uuid, xy, 1, 1, 4, 4);
+        auto &ex_cut = doc.insert_group<GroupExtrude>(UUID::random(), sk_cut.m_uuid);
+        ex_cut.m_wrkpl = xy; ex_cut.m_source_group = sk_cut.m_uuid; ex_cut.m_dvec = {0, 0, 10};
+        ex_cut.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        /* [P0-5] Self-intersecting figure-8 sketch extrude MUST fail closed! */
+        auto &sk_f8 = doc.insert_group<GroupSketch>(UUID::random(), ex_cut.m_uuid);
+        sk_f8.m_body.emplace(); sk_f8.m_body->m_name = "Fig8Body";
+        add_poly(doc, sk_f8.m_uuid, xy, {{0, 0}, {10, 10}, {10, 0}, {0, 10}});
+        auto &c_f8 = doc.add_entity<EntityCircle2D>(UUID::random());
+        c_f8.m_group = sk_f8.m_uuid; c_f8.m_wrkpl = xy; c_f8.m_center = {20, 20}; c_f8.m_radius = 2.0;
+        auto &ex_f8 = doc.insert_group<GroupExtrude>(UUID::random(), sk_f8.m_uuid);
+        ex_f8.m_wrkpl = xy; ex_f8.m_source_group = sk_f8.m_uuid; ex_f8.m_dvec = {0, 0, 5};
+        update_doc(doc);
+
+        check(ex_cut.get_solid_model() == nullptr && !ex_cut.m_sweep_messages.empty(),
+              "S7d2. [P1-5] DIFFERENCE cut after failed base fails closed (no negative cut-tool promotion)");
+        check(ex_f8.get_solid_model() == nullptr && !ex_f8.m_sweep_messages.empty(),
+              "S7d3. [P0-5] Self-intersecting figure-8 contour extrude fails closed");
+
         bool hlr_threw = false;
         try { SolidModel::export_projections(out_dir / "nope.svg", {}, {0, 0, 0}, glm::dquat(0, 0, 0, 0)); }
         catch (const std::exception &) { hlr_threw = true; }
@@ -1044,7 +1067,7 @@ int main(int argc, char **argv)
         la_tor.m_name = "Torus360"; la_tor.m_wrkpl = xz; la_tor.m_source_group = sk_tor.m_uuid;
         la_tor.m_origin = {ax.m_uuid, 1}; la_tor.m_normal = ax.m_uuid;
 
-        /* S13e: Partial 90-deg Torus Elbow */
+        /* S13e: Partial 90-deg Torus Elbow + [P0-3] Partial 60-deg Washer Revolve */
         auto &sk_t90 = doc.insert_group<GroupSketch>(UUID::random(), la_tor.m_uuid);
         sk_t90.m_body.emplace(); sk_t90.m_body->m_name = "Torus90Body";
         auto &ct90 = doc.add_entity<EntityCircle2D>(UUID::random());
@@ -1052,6 +1075,13 @@ int main(int argc, char **argv)
         auto &rev_t90 = doc.insert_group<GroupRevolve>(UUID::random(), sk_t90.m_uuid);
         rev_t90.m_name = "Torus90"; rev_t90.m_wrkpl = xz; rev_t90.m_source_group = sk_t90.m_uuid;
         rev_t90.m_origin = {ax.m_uuid, 1}; rev_t90.m_normal = ax.m_uuid; rev_t90.m_angle = 90.0;
+
+        auto &sk_w60 = doc.insert_group<GroupSketch>(UUID::random(), rev_t90.m_uuid);
+        sk_w60.m_body.emplace(); sk_w60.m_body->m_name = "Washer60Body";
+        add_rect(doc, sk_w60.m_uuid, xz, 0, 10, 5, 20);
+        auto &rev_w60 = doc.insert_group<GroupRevolve>(UUID::random(), sk_w60.m_uuid);
+        rev_w60.m_name = "Washer60"; rev_w60.m_wrkpl = xz; rev_w60.m_source_group = sk_w60.m_uuid;
+        rev_w60.m_origin = {ax.m_uuid, 1}; rev_w60.m_normal = ax.m_uuid; rev_w60.m_angle = 60.0;
 
         update_doc(doc);
 
@@ -1074,6 +1104,17 @@ int main(int argc, char **argv)
         const double v_tor = 2.0 * M_PI * M_PI * 15.0 * 16.0;
         check_rev(la_tor,   "v5d_s13d_torus360",     v_tor, 4, 1e-6);
         check_rev(rev_t90,  "v5d_s13e_torus90",      0.25 * v_tor, 4, 1e-6);
+        const auto *sv_w60 = dynamic_cast<const SolidModelStrictVerified *>(rev_w60.get_solid_model());
+        if (!sv_w60) dump_group_msgs(rev_w60);
+        const double exp_w60 = (M_PI * 1500.0) / 6.0;
+        check(sv_w60 && sv_w60->has_valid_solid() && sv_w60->m_has_analytic_acc
+                  && std::abs(sv_w60->m_stats.volume - exp_w60) < 1.0,
+              "S13f. [P0-3] Partial 60-deg GroupRevolve snaps exact Pythagorean end-cap (<= 1e-6 mm)");
+        if (sv_w60 && sv_w60->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s13f_washer60.step";
+            sv_w60->export_step(sp);
+            record_step("v5d_s13f_washer60", sp, sv_w60->m_stats.volume, 1e-5, 1, 6, 1e-6);
+        }
     }
 
     /* === S14: Stage V5d Verified Curved Analytic Booleans (Box-Cyl, Coaxial, Steinmetz, Viviani, BREP_WITH_VOIDS) === */

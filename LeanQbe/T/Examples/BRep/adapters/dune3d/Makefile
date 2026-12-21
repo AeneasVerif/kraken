@@ -48,6 +48,7 @@ STRICT_VERIFIED_OBJS := \
 STRICT_HEADERS := \
 	verified_brep/vkernel_strict_host.hpp \
 	verified_brep/vkernel_strict_v5c_host.hpp \
+	verified_brep/vkernel_strict_v5d_geom_checks.hpp \
 	verified_brep/vkernel_strict_v5d_analytic_host.hpp \
 	verified_brep/vkernel_strict_v5d_bool_host.hpp \
 	$(RUNTIME_DIR)/brep_vkernel_poly_proto.h \
