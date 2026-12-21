@@ -1730,6 +1730,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictDispa
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictUnfold
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictUnfoldCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVNonIndWireBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVNonIndWireTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVNonIndWireWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCb
