@@ -33,19 +33,23 @@ assembly wiring real compiled **Stage 0 (`lk_ind_state_new`)**, **Stage 4
 mutating C0 loop stages (`Stages 2, 3, 7, 8, 9, 10, 11, 12` in `SfIndCoreRemLoops7`):
 
 1. **Stage 0 (`sfIndStage0_stateNew_compiled`)**: walks real compiled `lkIndStateNewSpec` on
-   `lkIndPreK 13` via `lkIndStateNew_init288_compiled`, `lkIndMkAsciiName_frame_pres`, and
-   `lkIndStateNewTail_pin_compiled`, unconditionally discharging `sfIndStateNewPinMem_pool_env`
-   (`pool`/`env` pin) on every non-null `self ≠ 0#64`!
-2. **Stage 4 (`sfIndStage4_initKTarget_inner_compiled`)**: walks `lkIndInitKTargetSpec` via
-   `#71`'s `sfInd_kTargetSpec_sound` (plus `MR 99`'s `sfIndStage4_initKTarget_compiled` on
-   `lkIndPreK 40`), discharging `cell (self + 124) 0#32 ∨ vd.IsKTarget`!
-3. **Stage 5 (`sfIndStage5_checkLargeElim_inner_compiled`)**: walks read-only
-   `lkIndCheckLargeElimSpec` (`m5 = m4` on every branch!) via `#71`'s `sfInd_largeElimSpec_sound`,
-   automatically plugging Stage 4's K-target disjunction into `hKTgt` to discharge
-   `hasLE ≠ 0#32 → vd.CanLargeElim` with ZERO extra Stage-5 frame hypotheses!
-4. **Stage 6 (`sfIndStage6_initElimLevel_inner_compiled`)**: walks `lkIndInitElimLevelSpec` on
+   `lkIndPreK 13` through empty-`MultiHeapInv` OOM short-circuit, `lkIndStateNew_init288_compiled`
+   (`288`-byte alloc/init + OOM `self = 0#64`), `lkIndMkAsciiName_frame_pres` (preserving
+   `sfIndStateNewPinMem` + OOM `pfx = 0#64`), and extracts Stage 0's `pool`/`env` pin via
+   `sfIndStateNewPinMem_pool_env`; caller-supplied `hMid` propagates `sfIndStateNewPinMem` across
+   `lk_ngen_init`/`lk_dec`/`lk_decl_induct_types`/`lkIndStateNewTypesLoop`/`lkIndStateNewTail`
+   (`StateNew.lkIndStateNewTail_pin_compiled` is provided as a standalone building block).
+2. **Stage 4 (`sfIndStage4_initKTarget_inner`)**: walks `lkIndInitKTargetSpec` via `#71`'s
+   `sfInd_kTargetSpec_sound`, discharging `cell (self + 124) 0#32 ∨ vd.IsKTarget` (paired with
+   `rem_loops`'s `LoopInv 4` carry wrapper).
+3. **Stage 5 (`sfIndStage5_largeElim_inner`)**: walks read-only `lkIndCheckLargeElimSpec`
+   (`m5 = m4` on every branch!) via `#71`'s `sfInd_largeElimSpec_sound`, automatically plugging
+   Stage 4's K-target disjunction into `hKTgt` to discharge `hasLE ≠ 0#32 → vd.CanLargeElim` with
+   ZERO Stage-5 transition hypothesis in `rem_loops`!
+4. **Stage 6 (`sfIndStage6_initElimLevel_inner`)**: walks `lkIndInitElimLevelSpec` on
    `lkIndPreK 34` (`lk_ind_mk_u_name`, `lk_name_append_index_after`) using Stage 5's
-   `CanLargeElim` + `lkIndPickElimNamePure_fresh` + `lkIndRecLParams_nodup`!
+   `CanLargeElim` + `lkIndPickElimNamePure_fresh` + `lkIndRecLParams_nodup` (paired with
+   `rem_loops`'s `LoopInv 6` carry wrapper).
 5. **Stage 13 (`sfCanonΓL1_empty_conj`, `sfIndStage13_cleanInductBlock_conj_compiled`)**:
    proves `sfCanonΓL1 lkSfRtLiveMod RoState.empty` is unconditionally conjunctive on EVERY function
    in `lkSfRtLiveMod` (`0` `t_kernel_rfl`, `<= std3`) and directly conjoins ANY caller
@@ -54,9 +58,9 @@ mutating C0 loop stages (`Stages 2, 3, 7, 8, 9, 10, 11, 12` in `SfIndCoreRemLoop
    `sfIndCoreStagesInner7_of_remLoops7`, `sfIndCoreEntryFaithful_of_remLoops7`,
    `addIndFaithfulB7_of_remLoops7`, and `sfIndPhase1CompiledBridge7_of_remLoops7` assemble MR 99's
    full `SfIndCoreStagesInner7` / `AddIndFaithfulB7` / `SfIndPhase1CompiledBridge7` on
-   `Γext := sfCanonΓL1 lkSfRtLiveMod RoState.empty` (for ARBITRARY `Ψ`, `ro`) from ONLY the
-   remaining mutating C0 loop stages (`Stages 2, 3, 7, 8, 9, 10, 11, 12`) plus their
-   data-invariant bridges! -/
+   `Γext := sfCanonΓL1 lkSfRtLiveMod RoState.empty` (for ARBITRARY `Ψ`, `ro`) from the remaining
+   mutating C0 loop stages (`Stages 2, 3, 7–12`), Stage-0 `hMid`, `LoopInv 4`/`LoopInv 6` carry
+   wrappers, and data-invariant bridges! -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -459,17 +463,17 @@ theorem lkIndStateNewTail_mono_s7 {Γc : Env} {rt st : BitVec 64} {Q1 Q2 : Post 
       exact ⟨fuel, hZMono fuel 0#64 _ _ m6 (fun my hq => hi (st, ()) my hq) hZ⟩
 
 /-- **Stage 0 Compiled `lk_ind_state_new` Walker (`sfIndStage0_stateNew_compiled`)**:
-walks real compiled `lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)` via
-`lkIndStateNew_init288_compiled` (allocating & initializing all `288` bytes of `LkIndState` and
-discharging OOM `self = 0#64`), `lkIndMkAsciiName_frame_pres` (preserving `sfIndStateNewPinMem`
-across `lk_ind_mk_ind_fresh_name` and discharging OOM `pfx = 0#64`), and
-`lkIndStateNewTail_pin_compiled` (walking `sz = 0` and `sz ≠ 0` paths + `3 × malloc` +
-`lkIndStateNewZeroLoop`), producing `sfIndStateNewPinMem` (hence Stage 0's `pool`/`env` pin via
-`sfIndStateNewPinMem_pool_env`) on EVERY non-null `self ≠ 0#64`!
+walks real compiled `lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)` through empty-`MultiHeapInv` OOM
+short-circuit (`self = 0#64`), `lkIndStateNew_init288_compiled` (allocating & initializing all
+`288` bytes of `LkIndState` and discharging OOM `self = 0#64`), `lkIndMkAsciiName_frame_pres`
+(preserving `sfIndStateNewPinMem` across `lk_ind_mk_ind_fresh_name` and discharging OOM
+`pfx = 0#64`), and extracts Stage 0's `pool`/`env` pin via `sfIndStateNewPinMem_pool_env` on
+every non-null `self ≠ 0#64`.
 
-The explicit continuation `hMid` connects the post-`lk_ind_mk_ind_fresh_name` state across
-`lk_ngen_init`, `lk_dec`, `lk_decl_induct_types`, and `lkIndStateNewTypesLoop` into
-`lkIndStateNewTail_pin_compiled` and any additional Stage-0 post-invariant `Post0`. -/
+The explicit continuation `hMid` propagates `sfIndStateNewPinMem` and `Post0` across
+`lk_ngen_init`, `lk_dec`, `lk_decl_induct_types`, `lkIndStateNewTypesLoop`, and
+`lkIndStateNewTail` (`StateNew.lkIndStateNewTail_pin_compiled` is provided separately as a
+standalone building block for the tail). -/
 theorem sfIndStage0_stateNew_compiled {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt pool envPtr decl' nnested opsPtr : BitVec 64} {H : LkHeapMap} {OpsEnv : Mem 64 → Prop}
     {kept : List (BitVec 64 × BitVec 64)} {m : Mem 64} {Q : Post ty1}
@@ -819,18 +823,19 @@ theorem sfIndStage13_cleanInductBlock_conj_compiled
 /-! ## 4. Reduced Remaining-Loops Bundle (`SfIndCoreRemLoops7`) & Reduction to MR 99 -/
 
 /-- **Reduced Remaining-Loops Bundle (`SfIndCoreRemLoops7`)**:
-honestly isolates ONLY the remaining mutating C0 loop stages (`Stages 2, 3, 7, 8, 9, 10, 11, 12`)
-plus the concrete data-invariant bridges connecting them to our already-discharged compiled
-**Stage 0 (`lk_ind_state_new`)**, **Stage 1 (`lk_ind_check_dup_lparams`)**, **Stage 4
-(`lk_ind_init_k_target`)**, **Stage 5 (`lk_ind_check_large_elim`)**, **Stage 6
-(`lk_ind_init_elim_level`)**, and **Stage 13 (`lk_env_update_clean_induct_block` in
-`sfCanonΓL1 lkSfRtLiveMod ro`)**!
+isolates the remaining mutating C0 loop stages (`Stages 2, 3, 7, 8, 9, 10, 11, 12`), the Stage-0
+`hMid` continuation propagating `sfIndStateNewPinMem` + `Post0` across `ngen`/`dec`/`typesLoop`/
+`Tail`, the `LoopInv 4`/`LoopInv 6` carry wrappers around `lkIndInitKTargetSpec`/
+`lkIndInitElimLevelSpec`, and the concrete data-invariant bridges connecting them to our compiled
+**Stage 0 (`sfIndStage0_stateNew_compiled`)**, **Stage 1 (`lk_ind_check_dup_lparams`)**, **Stage 4
+(`sfIndStage4_initKTarget_inner`)**, **Stage 5 (`sfIndStage5_largeElim_inner`)**, **Stage 6
+(`sfIndStage6_initElimLevel_inner`)**, and **Stage 13 (`lk_env_update_clean_induct_block` in
+`sfCanonΓL1 lkSfRtLiveMod RoState.empty`)**!
 
-Note: `SfIndCoreRemLoops7` has ZERO Stage-0 `pool`/`env` pin obligation, ZERO Stage-1 call
-obligation, ZERO Stage-4 K-target soundness proof obligation, ZERO Stage-5
-`lkIndCheckLargeElimSpec` transition obligation (`m5 = m4` read-only!), ZERO Stage-6
-`lkIndInitElimLevelSpec` soundness proof obligation, and ZERO Stage-13
-`lk_env_update_clean_induct_block` call obligation! -/
+Specifically, `sfIndCoreStagesInner7_of_remLoops7` automatically discharges Stage-0 `init288` +
+`mkIndFreshName` framing + OOM + `pool`/`env` extraction from `sfIndStateNewPinMem`, Stage-1 call
+wrapping, Stage-4 K-target soundness, Stage-5 completely (`m5 = m4` read-only, ZERO Stage-5
+transition hyp), Stage-6 elim-level soundness, and Stage-13 completely (`0` Stage-13 call hyp)! -/
 structure SfIndCoreRemLoops7 (budSub : VBudget)
     (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
     (den : Env.InductiveCicBridge.LkHeapDen) (DenIndDecl : Mem 64 → BitVec 64 → Prop)

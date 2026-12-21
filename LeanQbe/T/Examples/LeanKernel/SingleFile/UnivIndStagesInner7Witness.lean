@@ -32,8 +32,8 @@ non-vacuity witnesses exercising real compiled Stages `0`, `4`, `5`, `6`, `13`, 
 1. **Concrete Stage 0 (`wit_stage0_stateNew_zero_hyp`, `0` hyps, `isForall = false`)**:
    - Exercises real compiled `sfIndStage0_stateNew_compiled` on concrete `1,624`-byte mapped
      `nvMemCoreBadNp` (`LkLiveHeapExtCore nvRtAddr LkHeapMap.empty`, OOM `self = 0#64` on empty
-     `MultiHeapInv`), AND exercises `sfIndState288_to_pin` + `sfIndStateNewPinMem_pool_env` on
-     concrete `288`-byte mapped `nvMemInd288` (`0x30000#64`).
+     `MultiHeapInv`), AND constructs `sfIndStateNewPinMem` on concrete `288`-byte mapped
+     `nvMemInd288` (`0x30000#64`) and extracts `pool`/`env` via `sfIndStateNewPinMem_pool_env`.
 2. **Concrete Stage 4 (`wit_stage4_kTarget_true_zero_hyp`, `0` hyps, `isForall = false`)**:
    - Executes real compiled `sfIndStage4_initKTarget_inner` on concrete mapped `nvMemStage4True`
      (`k0 = 0#8`, `indSz = 1#64`, `st = 0x5000#64`) for `vTrueDecl` (`True : Prop`), proving
@@ -48,16 +48,18 @@ non-vacuity witnesses exercising real compiled Stages `0`, `4`, `5`, `6`, `13`, 
      RoState.empty) nvExBotPsi RoState.empty`, proving `rc = 0#32 → (∃ R, (cell64 (0x5000#64 +
      128#64) 1#64 ⋆ R) m') ∨ ...`.
 5. **Concrete Stage 13 (`wit_stage13_cleanInductBlock_zero_hyp`, `0` hyps, `isForall = false`)**:
-   - Executes **REAL COMPILED `lk_env_update_clean_induct_block`** directly inside BOTH
+   - Executes **REAL COMPILED `lk_env_update_clean_induct_block`** on the empty-block
+     (`addD = 0#64, addSz = 0#64`) early-return path directly inside BOTH
      `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` (`0` mocks, `0` `Env.override`) AND conjunctive
      `sfIndStage13_cleanInductBlock_conj_compiled` on `sfCanonΓL1 lkSfRtLiveMod RoState.empty` over
      the concrete finite `Mem 64` from `wit_stepSafe_delCap16_quotInitFalse_zero_hyp`!
 6. **Master `0`-Hypothesis Capstone (`wit_remLoops7_concrete`,
    `nv_indStagesInner7_zero_hyp_witness`, `isForall = false`)**:
    - Inhabits `SfIndCoreRemLoops7` concretely on `sfCanonΓL1 lkSfRtLiveMod RoState.empty` +
-     `nvMemCoreBadNp` and feeds it into `sfIndCoreStagesInner7_of_remLoops7`,
-     `sfIndCoreEntryFaithful_of_remLoops7`, and `addIndFaithfulB7_of_remLoops7` alongside all five
-     concrete stage witnesses! -/
+     `nvMemCoreBadNp` (discharging `rem_loops` via the Stage-0 OOM short-circuit on empty
+     `MultiHeapInv nvRtAddr [] AllocMap.empty` with `Post0 := fun _ _ => False`) and feeds it into
+     `sfIndCoreStagesInner7_of_remLoops7` and `sfIndCoreEntryFaithful_of_remLoops7` alongside all
+     five concrete stage witnesses! -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -601,7 +603,8 @@ theorem wit_stage6_elimLevel_false_zero_hyp :
   refine Eq.mpr ?_ hRes; congr 1
 
 /-- **Stage 13 `0`-Hyp Witness (`wit_stage13_cleanInductBlock_zero_hyp`, `isForall = false`)**:
-executes **REAL COMPILED `lk_env_update_clean_induct_block`** directly inside BOTH
+executes **REAL COMPILED `lk_env_update_clean_induct_block`** on the empty-block
+(`addD = 0#64, addSz = 0#64`) early-return path directly inside BOTH
 `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` AND conjunctive
 `sfIndStage13_cleanInductBlock_conj_compiled` on `sfCanonΓL1 lkSfRtLiveMod RoState.empty` over the
 concrete finite `Mem 64` from `wit_stepSafe_delCap16_quotInitFalse_zero_hyp`! -/
@@ -655,7 +658,9 @@ theorem wit_stage13_cleanInductBlock_zero_hyp :
 /-! ## 3. Concrete `SfIndCoreRemLoops7` Inhabitation & Master `0`-Hyp Capstone -/
 
 /-- Concrete `0`-hyp inhabitation of `SfIndCoreRemLoops7` on `sfCanonΓL1 lkSfRtLiveMod
-RoState.empty` over concrete `1,624`-byte mapped `nvMemCoreBadNp`! -/
+RoState.empty` over concrete `1,624`-byte mapped `nvMemCoreBadNp`: inhabits `rem_loops` via the
+Stage-0 OOM short-circuit on empty `MultiHeapInv nvRtAddr [] AllocMap.empty`
+(`Post0 := fun _ _ => False`)! -/
 theorem wit_remLoops7_concrete :
     SfIndCoreRemLoops7 VBudget.empty (sfCanonΓL1 lkSfRtLiveMod RoState.empty) nvExBotPsi
       nvExRo nvE7Den nvE7DenDecl (SfOwnedIndDecl nvE7Den nvRtAddr nvEnvAddr)
@@ -677,18 +682,22 @@ simultaneously witnesses:
 2. Stage 4 real compiled `sfIndStage4_initKTarget_inner` on `nvMemStage4True`,
 3. Stage 5 real compiled `sfIndStage5_largeElim_inner` on `nvMemLargeFalse`,
 4. Stage 6 real compiled `sfIndStage6_initElimLevel_inner` on `nvMemStage6Prop`,
-5. Stage 13 real compiled `lk_env_update_clean_induct_block` inside BOTH
-   `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` AND conjunctive `sfCanonΓL1 lkSfRtLiveMod
-   RoState.empty` (`sfIndStage13_cleanInductBlock_conj_compiled`),
+5. Stage 13 real compiled `lk_env_update_clean_induct_block` (empty-block `addD = 0#64,
+   addSz = 0#64` early-return path) inside BOTH `sfCanonΓL1 lkSfRtLiveMod witStepSafeRo` AND
+   conjunctive `sfCanonΓL1 lkSfRtLiveMod RoState.empty`
+   (`sfIndStage13_cleanInductBlock_conj_compiled`),
 6. Complete `SfIndCoreStagesInner7` & `SfIndCoreEntryFaithful InBound7` instantiation on
    `sfCanonΓL1 lkSfRtLiveMod RoState.empty` via `sfIndCoreStagesInner7_of_remLoops7` and
-   `sfIndCoreEntryFaithful_of_remLoops7`! -/
+   `sfIndCoreEntryFaithful_of_remLoops7` (inhabited via `wit_remLoops7_concrete`'s Stage-0 empty-
+   `MultiHeapInv` OOM short-circuit)! -/
 theorem nv_indStagesInner7_zero_hyp_witness :
-    (lkIndStateNewSpec (lkIndPreK 13 (sfCanonΓL1 lkSfRtLiveMod RoState.empty) nvExBotPsi
+    ((lkIndStateNewSpec (lkIndPreK 13 (sfCanonΓL1 lkSfRtLiveMod RoState.empty) nvExBotPsi
         RoState.empty)
       (nvRtAddr, 0x2000#64, nvEnvAddr, nvDeclAddr, 0#64, 0x4000#64, ()) nvMemCoreBadNp
       (fun (self, ()) _ => self = 0#64 ∧ (self ≠ 0#64 → True))
       (fun _ _ _ _ => False)) ∧
+     ((∀ p R, (cell64 (0x30000#64 + 8#64) p ⋆ R) nvMemInd288 → p = 0#64) ∧
+      (∀ e R, (cell64 (0x30000#64 + 16#64) e ⋆ R) nvMemInd288 → e = 0#64))) ∧
     (lkIndInitKTargetSpec (0x5000#64, ()) nvMemStage4True
       (fun (rc, ()) m' => rc = 0#32 ∧
         (rc = 0#32 →
@@ -716,22 +725,31 @@ theorem nv_indStagesInner7_zero_hyp_witness :
     (∃ (st : DecodeSt) (rest : Bag) (d : LkDecodeEnvData) (F : Mem 64 → Prop) (m : Mem 64),
       sfSafeEnvInv st witEnvRaw d ∧
       (lkDecodeModel.inv witRt st (bagAdd d.bag rest) ⋆ d.mem st witEnvRaw ⋆ F) m ∧
+      sfCanonΓL1 lkSfRtLiveMod witStepSafeRo "lk_env_update_clean_induct_block"
+        [i64, i64, i64, i64, i64] [i32] (witRt, 0#64, witEnvRaw, 0#64, 0#64, ()) m
+        (fun (rc, ()) m' => (rc = 0#32 ∨ rc = 1#32) ∧
+          ∃ d' : LkDecodeEnvData, d'.bag = d.bag ∧ sfSafeEnvInv st witEnvRaw d' ∧
+            (lkDecodeModel.inv witRt st (bagAdd d'.bag rest) ⋆ d'.mem st witEnvRaw ⋆ F) m')
+        (fun _ _ _ _ => False) ∧
       sfCanonΓL1 lkSfRtLiveMod RoState.empty "lk_env_update_clean_induct_block"
         [i64, i64, i64, i64, i64] [i32] (witRt, 0#64, witEnvRaw, 0#64, 0#64, ()) m
         (fun (rc, ()) m' => (rc = 0#32 ∨ rc = 1#32) ∧
           (∃ d' : LkDecodeEnvData, d'.bag = d.bag ∧ sfSafeEnvInv st witEnvRaw d' ∧
             (lkDecodeModel.inv witRt st (bagAdd d'.bag rest) ⋆ d'.mem st witEnvRaw ⋆ F) m'))
         (fun _ _ _ _ => False)) ∧
+    SfIndCoreStagesInner7 VBudget.empty (sfCanonΓL1 lkSfRtLiveMod RoState.empty)
+      nvExBotPsi nvExRo nvE7Den nvE7DenDecl (SfOwnedIndDecl nvE7Den nvRtAddr nvEnvAddr)
+      Spec.VEnv.empty {} nvRtAddr 0x2000#64 nvEnvAddr 0x4000#64 [] 0 [lkFalseTypeW] ∧
     SfIndCoreEntryFaithful InBound7 VBudget.empty (sfCanonΓL1 lkSfRtLiveMod RoState.empty)
       nvExBotPsi nvExRo nvE7Den nvE7DenDecl (SfOwnedIndDecl nvE7Den nvRtAddr nvEnvAddr)
       (SfIndStateOwned nvE7Den (SfOwnedIndDecl nvE7Den nvRtAddr nvEnvAddr) nvRtAddr nvEnvAddr)
       Spec.VEnv.empty {} nvRtAddr 0x2000#64 nvEnvAddr 0x4000#64 [] 0 [lkFalseTypeW] :=
-  ⟨wit_stage0_stateNew_zero_hyp.1,
+  ⟨wit_stage0_stateNew_zero_hyp,
    wit_stage4_kTarget_true_zero_hyp,
    wit_stage5_largeElim_false_zero_hyp,
    wit_stage6_elimLevel_false_zero_hyp,
-   let ⟨st, rest, d, F, m, hE, hm, _, hC⟩ := wit_stage13_cleanInductBlock_zero_hyp
-   ⟨st, rest, d, F, m, hE, hm, hC⟩,
+   wit_stage13_cleanInductBlock_zero_hyp,
+   sfIndCoreStagesInner7_of_remLoops7 wit_lkSfRtLiveMod_nodup wit_remLoops7_concrete,
    sfIndCoreEntryFaithful_of_remLoops7 wit_lkSfRtLiveMod_nodup wit_remLoops7_concrete⟩
 
 end
