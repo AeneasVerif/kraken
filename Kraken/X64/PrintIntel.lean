@@ -296,6 +296,10 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmulpd dst a b => s!"vmulpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vfmadd231pd dst a b => s!"vfmadd231pd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vbroadcastsd dst src => s!"vbroadcastsd {dst}, {src.toStr64 addr_w}"
+  | .vcvtps2pd dst src =>
+    match w, dst, src with
+    | .W128, dst, src => s!"vcvtps2pd {dst}, {src.toStr64 addr_w}"
+    | .W256, dst, src | .W512, dst, src => s!"vcvtps2pd {dst}, {src.toStr addr_w}"
   | .vunpcklpd dst a b => s!"vunpcklpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vunpckhpd dst a b => s!"vunpckhpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr

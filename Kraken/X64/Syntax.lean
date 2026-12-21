@@ -40,6 +40,9 @@ instance : ToString AvxWidth where
 namespace AvxWidth
 @[simp, reducible] def bits : AvxWidth → Nat | W128 => 128 | W256 => 256 | W512 => 512
 @[simp, reducible] def bytes : AvxWidth → Nat | W128 => 16 | W256 => 32 | W512 => 64
+/-- Source register width for half-width widening instructions (`vcvtps2pd`):
+`.W128` (`xmm/m64`), `.W256` (`xmm/m128`), `.W512` (`ymm/m256`). -/
+@[simp, reducible] def halfRegWidth : AvxWidth → AvxWidth | W128 => .W128 | W256 => .W128 | W512 => .W256
 abbrev bytesv (w : AvxWidth) {n} : BitVec n := BitVec.ofNat n w.bytes
 abbrev type (w : AvxWidth) : Type := BitVec w.bits
 instance {w : AvxWidth} : Coe Bool w.type where coe := fun b : Bool => BitVec.ofNat _ b.toNat
@@ -336,6 +339,7 @@ inductive AvxOperation (w : AvxWidth)
   | vmulpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vfmadd231pd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vbroadcastsd (_ : AvxReg w) (src : AvxRegOrMem .W128)
+  | vcvtps2pd (_ : AvxReg w) (src : AvxRegOrMem w.halfRegWidth)
   | vunpcklpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vunpckhpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr

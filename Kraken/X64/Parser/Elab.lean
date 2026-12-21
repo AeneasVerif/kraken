@@ -89,11 +89,15 @@ private def withOperandWidth {α : Type} (w? : Option Width) (body : X64ElabM α
   finally
     modify ({ · with operandWidth := saved })
 
-/-- Run `body` at the AVX operation width `w`, for the one operand of a mixed-width instruction. -/
-private def withAvxOperandWidth {α : Type} (w : AvxWidth) (body : X64ElabM α) : X64ElabM α := do
+/-- Run `body` at the AVX operation width expression `w`, for one operand of a mixed-width instruction. -/
+private def withAvxOperandWidthExpr {α : Type} (w : Expr) (body : X64ElabM α) : X64ElabM α := do
   let saved ← getOperandWidth
-  modify ({ · with operandWidth := toExpr w })
+  modify ({ · with operandWidth := w })
   try body finally modify ({ · with operandWidth := saved })
+
+/-- Run `body` at the AVX operation width `w`, for the one operand of a mixed-width instruction. -/
+private def withAvxOperandWidth {α : Type} (w : AvxWidth) (body : X64ElabM α) : X64ElabM α :=
+  withAvxOperandWidthExpr (toExpr w) body
 
 /-- Run `body` with its own operation width, initially `w?`, and return the width it determined. -/
 private def withOperandWidth' {α : Type} (w? : Option Width) (body : X64ElabM α) : X64ElabM (α × Expr) := do
@@ -999,6 +1003,16 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← withAvxOperandWidth .W128 (elabAvxRegOrMem src)
       let dst ← elabAvxReg dst
       mkAppWidth (mkConst ``AvxOperation.vbroadcastsd) #[dst, src]
+  | `(x64_instr| vcvtps2pd $src:x64_avx_operand, $dst:x64_avx_reg) =>
+    mkAvxInstr do
+      let dst ← elabAvxReg dst
+      let wExpr ← instantiateMVars (← getOperandWidth)
+      if wExpr.isMVar then throwError "could not infer operand width"
+      let srcW := match evalAvxWidth? wExpr with
+        | some w => toExpr w.halfRegWidth
+        | none => mkApp (mkConst ``AvxWidth.halfRegWidth) wExpr
+      let src ← withAvxOperandWidthExpr srcW (elabAvxRegOrMem src)
+      mkAppWidth (mkConst ``AvxOperation.vcvtps2pd) #[dst, src]
   | `(x64_instr| $op:x64_vcvtsi2sd_op $src2:x64_operand, $src1:x64_avx_reg, $dst:x64_avx_reg) =>
     let width? ← evalSuffixWidth? op
     mkAvxInstr (width? := some .W128) do

@@ -343,3 +343,17 @@ private def pdState512 : MachineData :=
   some (BitVec.ofLanes 512 64 fun i =>
     let blk := i / 2
     if i % 2 == 0 then pdLane (2 * blk + 2) else pdLane (10 * (2 * blk + 2)))
+
+/-! `vcvtps2pd` loads half the destination width unaligned (`m64`, `m128`, `m256`) and preserves
+    NaN sign/payload while quieting SNaN. -/
+
+#guard accessChecks (runAvx (w := .W128) (.vcvtps2pd (.xmm .mm0) at0x1010)) ==
+  some ([(0x1010, 0x1018)], [])
+#guard accessChecks (runAvx (w := .W256) (.vcvtps2pd (.ymm .mm0) at0x1010)) ==
+  some ([(0x1010, 0x1020)], [])
+#guard accessChecks (runAvx (w := .W512) (.vcvtps2pd (.zmm .mm0) at0x1010)) ==
+  some ([(0x1010, 0x1030)], [])
+#guard sseCvtPs2Pd 0x7f800001#32 == 0x7ff8000020000000#64
+#guard sseCvtPs2Pd 0xffc12345#32 == 0xfff82468a0000000#64
+#guard sseCvtPs2Pd 0x80000000#32 == 0x8000000000000000#64
+#guard sseCvtPs2Pd 0x00000001#32 == 0x36a0000000000000#64

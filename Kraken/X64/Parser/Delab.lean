@@ -1047,6 +1047,10 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
     let dst ← withNaryArg 1 delabAvxReg
     let src ← withNaryArg 2 (delabAvxRegOrMem aw)
     `(x64_instr| vbroadcastsd $src:x64_avx_operand, $dst:x64_avx_reg)
+  | AvxOperation.vcvtps2pd _ _ _ =>
+    let dst ← withNaryArg 1 delabAvxReg
+    let src ← withNaryArg 2 (delabAvxRegOrMem aw)
+    `(x64_instr| vcvtps2pd $src:x64_avx_operand, $dst:x64_avx_reg)
   | AvxOperation.vcvtsi2sd _ nExpr _ _ _ =>
     unless w? == some .W128 do failure
     let n? := evalWidth? nExpr
