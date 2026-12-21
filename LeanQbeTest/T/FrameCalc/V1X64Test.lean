@@ -31,7 +31,7 @@ theorem loadAvx_unaligned_sep (s : MachineData) (addr : BitVec 64) (w : AvxWidth
         (fun _ => ret (.ofInt w.bits (Int.ofBytes bs)) s) := by
   have hbw : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
   simp only [MachineData.loadAvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len hbw]
+    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len hbw]; rfl
 
 fc_budget 200 in
 theorem storeAvx_unaligned_sep (s : MachineData) (addr : BitVec 64) (w : AvxWidth)
@@ -42,7 +42,7 @@ theorem storeAvx_unaligned_sep (s : MachineData) (addr : BitVec 64) (w : AvxWidt
         (fun _ => ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }) := by
   have hbw : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
   simp only [MachineData.storeAvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len hbw]
+    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len hbw]; rfl
 
 /-! ## X64 goals -/
 
