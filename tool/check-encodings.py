@@ -79,18 +79,14 @@ def assemble(text: str, tmp: Path, pc: int, defs: str, numbers: bool = False) ->
 
 def gas_syntax(text: str) -> str:
     """`text` as GNU as wants it: an indirect `jmp` or `call` operand (a register or memory, so one
-    with a `%`) takes a `*`, which Kraken's printer leaves out (GAP-10); and Kraken's `nop n`, `n`
-    bytes of no-operation, is `.nops n`, as Kraken's Intel printer spells it, where its AT&T
-    printer's `nop n` is a `nopl` of absolute address `n` to GNU as (GAP-11). This script checks the
-    encoder, not the printer, so it rewrites both. An indirect operand without registers (an
+    with a `%`) takes a `*`, which Kraken's printer leaves out (GAP-10). This script checks the
+    encoder, not the printer, so it adds it. An indirect operand without registers (an
     absolute address) is a symbol `C{n}` here (`withSymbols`), where a direct target is a label
     `L{n}`."""
     m = re.fullmatch(r"(jmp|call) (.*%.*|C\d+)", text)
     if m:
         return f"{m.group(1)} *{m.group(2)}"
-    text = evex_vmovdqa(text)
-    m = re.fullmatch(r"nop (\d+)", text)
-    return f".nops {m.group(1)}" if m else text
+    return evex_vmovdqa(text)
 
 
 def evex_vmovdqa(text: str) -> str:

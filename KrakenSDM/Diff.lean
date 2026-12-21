@@ -126,6 +126,7 @@ partial def runEffects (h : UInt64) : Effects → Except String MachineState
   | .gp_unaligned a _ => .error s!"#GP unaligned {hex a}"
   | .nonmem_load _ a _ _ => .error s!"load outside memory {hex a}"
   | .nonmem_store _ a _ _ => .error s!"store outside memory {hex a}"
+  | .nonmem_rmw _ a _ _ _ => .error s!"read-modify-write outside memory {hex a}"
   | .divide_error => .error "#DE"
   | .unaligned_sp sp => .error s!"unaligned sp {hex sp}"
 
@@ -230,8 +231,7 @@ inductive Pos | plain | rip | branch
 /-- A constant in one of an instruction's slots, and the value it is to have. Values are chosen
 first, and labels placed afterwards to give them (`Slots.labels`), because a relative constant's
 value depends on where the instruction ends, and the length depends on the values. The bare
-`before_current_instruction` and `after_current_instruction` take the value placement gives them
-(`Slot.valueAt`). -/
+`after_current_instruction` takes the value placement gives it (`Slot.valueAt`). -/
 structure Slot where
   expr : ConstExpr
   value : Int64
@@ -245,8 +245,9 @@ abbrev Slots := Array Slot
 target is a label minus the end of the instruction (`relTo`), as Kraken's parser produces; so is a
 `rip`-relative displacement, most of the time, or a label plus a literal minus the end (the parser's
 `L+k(%rip)`). Elsewhere it is any of the shapes `ConstExpr` allows: a literal; a label, alone, plus
-or minus a literal; a difference of labels, alone or nested; a label minus either end of the
-instruction, or the end minus a label; or either end alone. -/
+or minus a literal; a difference of labels, alone or nested; a label minus the end of the
+instruction, or the end minus a label; or the end alone (Kraken has no constant for the start of
+the instruction since kraken#388). -/
 def rndConst (v : Int64) (pos : Pos := .plain) : StateT Slots R ConstExpr := do
   let n := (← get).size
   let (l, m) := (s!"L{n}", s!"M{n}")
@@ -257,7 +258,7 @@ def rndConst (v : Int64) (pos : Pos := .plain) : StateT Slots R ConstExpr := do
   let shape : Nat ← match pos with
     | .branch => pure 0
     | .rip => pure (#[0, 0, 0, 1, 4, 5, 11, 11].getD (← rnd 8) 0)
-    | .plain => pure (#[1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].getD (← rnd 13) 1)
+    | .plain => pure (#[1, 1, 1, 1, 2, 3, 4, 5, 7, 9, 10].getD (← rnd 11) 1)
   let e : ConstExpr := match shape with
     | 0 => relTo l
     | 1 => .int64 v
@@ -265,9 +266,7 @@ def rndConst (v : Int64) (pos : Pos := .plain) : StateT Slots R ConstExpr := do
     | 3 => .add (.label l) (.int64 k)
     | 4 => .sub (.label l) (.label m)
     | 5 => .sub (.add (.label l) (.int64 k)) (.sub (.label m) (.int64 j))
-    | 6 => .sub (.label l) .before_current_instruction
     | 7 => .sub .after_current_instruction (.label l)
-    | 8 => .before_current_instruction
     | 9 => .after_current_instruction
     | 10 => .sub (.label l) (.int64 k)
     | _ => .sub (.add (.label l) (.int64 k)) .after_current_instruction
@@ -277,7 +276,6 @@ def rndConst (v : Int64) (pos : Pos := .plain) : StateT Slots R ConstExpr := do
 /-- The value a slot has in an instruction at `p`. -/
 def Slot.valueAt (s : Slot) (p : Std.Rco Int64) : Int64 :=
   match s.expr with
-  | .before_current_instruction => p.lower
   | .after_current_instruction => p.upper
   | _ => s.value
 
@@ -299,7 +297,6 @@ def Slots.labels (sl : Slots) (p : Std.Rco Int64) : LabelMap :=
     | .sub (.label l) (.int64 k) => [(l, s.value + k)]
     | .sub (.add (.label l) (.int64 k)) .after_current_instruction => [(l, p.upper + s.value - k)]
     | .sub (.label l) .after_current_instruction => [(l, p.upper + s.value)]
-    | .sub (.label l) .before_current_instruction => [(l, p.lower + s.value)]
     | .sub .after_current_instruction (.label l) => [(l, p.upper - s.value)]
     | .sub (.label l) (.label m) => [(m, s.aux), (l, s.aux + s.value)]
     | .sub (.add (.label l) (.int64 k)) (.sub (.label m) (.int64 j)) =>
@@ -625,7 +622,7 @@ where
           | _ => pure (.mem (← rndAddr))
         let aw ← match t with | .mem m => rndAw (.mem m : RegOrMem .W64) | _ => pure .W64
         return .regular aw .W64 (if k == 3 then .call t else .jmp t)
-    | 6 => return .regular .W64 (← rndWidth) (.nop (1 + (← rnd 11)))
+    | 6 => return .regular .W64 (← rndWidth) .nop
     | 7 =>
       let w ← rndWidth
       let rep ← rndBool
@@ -1424,12 +1421,11 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | i => i
 
 /-- A constant in the assembler's syntax, fully parenthesized, with the two ends of the instruction
-as the labels `__b` and `__e` around it. Kraken's printers spell both ends `.`, which the
+as the labels `__b` and `__e` around it. Kraken's printers spell the end `.`, which the
 assembler reads as the start (GAP-8), and print nested differences without parentheses. -/
 def asExpr : ConstExpr → String
   | .label l => l
   | .int64 v => s!"({v})"
-  | .before_current_instruction => "__b"
   | .after_current_instruction => "__e"
   | .add a b => s!"({asExpr a}+{asExpr b})"
   | .sub a b => s!"({asExpr a}-{asExpr b})"

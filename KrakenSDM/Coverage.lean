@@ -86,19 +86,17 @@ def opCoverage : List (Name × Coverage) :=
    (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
    (`tzcnt, .proved), (`lzcnt, .proved), (`bsf, .proved), (`bsr, .proved), (`popcnt, .proved),
+   (`bt, .unmapped), (`bts, .unmapped), (`btr, .unmapped),
    (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
    -- `JECXZ_RELBRb_1` (`67 E3 cb`). `jcxz` (16-bit address size) has no 64-bit-mode encoding.
-   (`jrcxz, .proved),
+   (`jrcxz, .proved), (`loop, .unmapped),
    (`jmp, .proved), (`call, .proved), (`ret, .proved),
-   -- `nop`: interim spec `interim/NOP.xml` (intel/SDM#11), proved for 1 to 11 bytes. `nop 0` (no
-   -- bytes) and `nop n` for n ≥ 12 (several instructions) are not one instruction, and the encoder
-   -- does not accept them (GAP-11, GAP-13).
-   -- `nopalign` is the assembler's `.align a[, fill]`: the padding depends on the address and the
-   -- assembler, so it is a directive (GAP-13, kraken#300; GAP-15, kraken#303).
-   (`nop, .proved), (`nopalign, .directive),
+   -- `nop`: interim spec `interim/NOP.xml` (intel/SDM#11): the one-byte `90`. Sized NOPs
+   -- (`.nop n`, `.nops n`) and `.align` are directives since kraken#381, not instructions.
+   (`nop, .proved),
    -- `prefetch` (kraken#336): the spec's `PREFETCHh` forms are not translated yet.
    (`prefetch, .unmapped)]
 
@@ -208,7 +206,7 @@ def opProved : (w : Width) → Operation w → Bool
   | w, .btc dst (.regOrMem (.reg _)) | w, .btc dst (.imm _) => w != .W8 && dst.inScope
   -- A memory destination is out of scope: the exchange locks implicitly (GAP-3).
   | _, .xchg (.reg _) _ => true
-  | _, .nop _ => true
+  | _, .nop => true
   | _, .mov dst src => aluShape dst src
   | w, .movsx (.reg _) src | w, .movzx (.reg _) src => w != .W8 && src.inScope
   | w, .lea _ m => w != .W8 && m.inScope
@@ -420,9 +418,11 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `btc` at 16, 32 and 64 bits of a register or memory operand in scope, with a register or any
   constant the assembler takes (-128 to 255) as the bit offset; of memory also at a 32-bit address
   size (`67`), every operand `AddrExpr.inScope32` admits;
-- `xchg` between two registers at every width (a memory operand is out of scope: it locks, GAP-3);
-- `nop` of any length (one instruction of 1 to 11 bytes; no other length has an encoding), against
-  the interim spec `interim/NOP.xml`;
+- `xchg` between two registers at every width (a memory operand is out of scope: Kraken models it
+  as one atomic read-modify-write, kraken#368, but the spec's locked access is not connected yet,
+  GAP-3);
+- `nop` (`90`; sized NOPs are directives since kraken#381), against the interim spec
+  `interim/NOP.xml`;
 - `mov` at every width, in the shapes `aluShape` admits, with any constant as the immediate, and
   between the accumulator and an absolute address in its `moffs` encoding too (`A0`-`A3`); with a
   memory operand also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits

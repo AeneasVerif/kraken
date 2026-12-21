@@ -124,7 +124,7 @@ CI also runs `python3 tool/check-limits.py`, which checks that no hand-written f
 Both tests run on instructions from two independent generators: the differential test's own
 (`rndInstr`, `Diff.lean`), and Kraken's fuzzer (the `Gen` instances of `KrakenRunnerX64.lean`, fed
 in by `tool/fuzz-feed.lean`). A shape goes unchecked only if both miss it. The fuzzer draws every
-constructor with any operands, address sizes and constants, but no labels, `rip`, `jcc` or `nop`;
+constructor with any operands, address sizes and constants, but no labels, `rip` or `jcc`;
 the differential test's generator draws those, and only shapes it was written for.
 
 ## Running on hardware

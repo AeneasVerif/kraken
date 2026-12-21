@@ -124,15 +124,15 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.tzcnt _ src) | .regular .W64 _ (.lzcnt _ src) | .regular .W64 _ (.popcnt _ src)
   | .regular .W64 _ (.bsf _ src) | .regular .W64 _ (.bsr _ src) => src.inScope
   | .regular .W64 _ (.btc dst src) => dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)
-  -- `xchg` with a memory operand locks implicitly (`acquire_lock` in the spec's form), and the
-  -- environment does not model locked accesses (GAP-3): register destinations only, for now.
+  -- `xchg` with a memory operand locks implicitly (`acquire_lock` in the spec's form). Kraken models
+  -- it as one atomic read-modify-write (kraken#368), but the spec's locked access is not connected
+  -- to that yet (GAP-3): register destinations only, for now.
   | .regular .W64 _ (.xchg dst _) => !isMem dst
   | .regular .W64 _ (.push src) => match src with | .regOrMem s => s.inScope | .imm _ => true
   | .regular .W64 _ (.pop dst) => dst.inScope
   | .regular .W64 _ (.jmp t) | .regular .W64 _ (.call t) => t.inScope
   | .regular .W64 _ .ret => true
-  -- One instruction of 1 to 11 bytes (`nopRows`); other lengths are not one instruction.
-  | .regular .W64 _ (.nop n) => 1 ≤ n && n ≤ 11
+  | .regular .W64 _ .nop => true
   -- Kraken's generalized vector operations: only the lane widths (and shift counts) the encoder
   -- knows (`vprorRows`, ...); `padd` and `vpadd` at every lane width.
   | .avx .W64 _ (.padd _ dst src) => dst.inScope && src.inScope
@@ -448,7 +448,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W64 w (.push (.imm c)) => (w == .W64 || w == .W16) && immOk w (val c)
   | .regular .W64 _ (.jmp t) | .regular .W64 _ (.call t) => t.ok val
   | .regular .W64 _ .ret => true
-  | .regular .W64 _ (.nop _) => true
+  | .regular .W64 _ .nop => true
   | .regular .W64 _ (.movs _) | .regular .W64 _ (.stos _) => true
   -- At a 32-bit address size (`addr32`, prefix `67`): as at 64 bits.
   | .regular .W32 _ (.movs _) | .regular .W32 _ (.stos _) => true

@@ -175,8 +175,6 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
     (`67`); `rep` at a 32-bit one is tested only, and listed in `Instr.excluded` (GAP-14,
     kraken#252). `rep32_matches_ecx`
     (`Proofs/String.lean`) proves that case wherever `ECX` is nonzero, as a standalone theorem.
-  - `nopalign` (`.directive`): the assembler's `.align`, not an instruction; its padding depends on
-    the address and the assembler, so there is no SDM form to match (GAP-13, GAP-15).
   - The packed shifts `psll`, `psrl`, `vpsll`, `vpsrl` (`.proved`, kraken#350) at byte lanes, and
     `vpror` at byte and word lanes: no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped").
     Every other lane width is proved.
@@ -214,6 +212,6 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
 - The tests are only as good as their generators. The differential test and
   `tool/check-encodings.py` each run on two: their own (`rndInstr`, `Diff.lean`) and Kraken's
   fuzzer (`tool/fuzz-feed.lean`), which draws every constructor with any operands, address sizes and
-  constants but no labels, `rip`, `jcc` or `nop`. A shape is checked by neither only if both miss
+  constants but no labels, `rip` or `jcc`. A shape is checked by neither only if both miss
   it; "0 not covered" in `check-encodings` still means none of the generated instructions, not none
   of x86.

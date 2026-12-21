@@ -131,11 +131,22 @@ def btcMK (w : Width) (A : BitVec 64) (a : BitVec w.bits) (k : Nat) (s : Machine
       dmem := Mem.storeInt s.dmem A w.bytes (a ^^^ (BitVec.ofNat w.bits 1 <<< k)).toInt
       status := btcFl f (a.getLsbD k) s.status }, pc⟩
 
+/-- Kraken's bit index (`b.toNat % w.bits`) is the spec's floored remainder of the signed offset. -/
+theorem bitIdx_eq (w : Width) (b : BitVec w.bits) : b.toNat % w.bits = (b.toInt.fmod w.bits).toNat := by
+  have hd : (w.bits : Int) ∣ 2 ^ w.bits := by
+    cases w <;> decide
+  rw [Int.fmod_eq_emod_of_nonneg _ (by omega), ← Int.emod_emod_of_dvd _ hd, BitVec.toInt_emod_two_pow]
+  omega
+
+/-- Kraken's word offset (`b.toInt / w.bits`, Euclidean) is the floored quotient. -/
+theorem wordIdx_eq (w : Width) (b : Int) : b / (w.bits : Int) = b.fdiv w.bits :=
+  (Int.fdiv_eq_ediv_of_nonneg _ (by omega)).symm
+
 theorem interp_btc_rr [Labels] (w : Width) (d r : Reg64) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.btc (.reg (.low d w)) (.regOrMem (.reg (.low r w))))) st p).All post ↔
       ∀ f, post (btcRK w d (st.regs.get (.low d w)) ((st.regs.get (.low r w)).toNat % w.bits) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.bitTest, Operand.interp, RegOrMem.interp, MachineData.set,
     Kraken.Effects.All]
   rfl
 
@@ -143,7 +154,7 @@ theorem interp_btc_ri [Labels] (w : Width) (d : Reg64) (c : ConstExpr) (st : Mac
     {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.btc (.reg (.low d w)) (.imm c))) st p).All post ↔
       ∀ f, post (btcRK w d (st.regs.get (.low d w)) ((v.toBitVec.setWidth w.bits).toNat % w.bits) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.bitTest, Operand.interp, RegOrMem.interp, MachineData.set,
     Kraken.Effects.All, hv, BitVec.truncate_eq_setWidth]
   rfl
 
@@ -153,7 +164,7 @@ theorem interp_btc_mi [Labels] (aw w : Width) (m : AddrExpr) (c : ConstExpr) (st
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f, post (btcMK w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (BitVec.ofInt w.bits i)
         ((v.toBitVec.setWidth w.bits).toNat % w.bits) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.bitTest, Operand.interp, RegOrMem.interp, MachineData.load,
     MachineData.set, MachineData.store, Kraken.Effects.All, hv, BitVec.truncate_eq_setWidth]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
@@ -182,9 +193,9 @@ theorem interp_btc_mr [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (st : M
     simp only [btcAddr, BitVec.zeroExtend_eq_setWidth]
     congr 2
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_setWidth, hi]; omega
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.bitTest, Operand.interp, RegOrMem.interp, MachineData.load,
     MachineData.store, Kraken.Effects.All]
-  simp only [interp_addrA hd, memAddrA, ha]
+  simp only [interp_addrA hd, memAddrA, wordIdx_eq, bitIdx_eq, ha]
   rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt st.dmem ((((memAddr st.regs.get64 p.upper.toBitVec m dp).setWidth aw.bits) +
       BitVec.ofInt aw.bits ((st.regs.get (.low r w)).toInt.fdiv w.bits * w.bytes)).zeroExtend 64) w.bytes with

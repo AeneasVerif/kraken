@@ -38,8 +38,7 @@ were normalized.
 
 Instructions of constructors not mapped to the spec are counted, not run (`Source.allCtors`). The
 fuzzer draws no labels or `rip`-relative operands (`Gen ConstExpr`, `Gen RegOrRip`), so no `jcc`
-(its target is a label) and no relative constant other than a literal, and no `nop` lengths or
-`nopalign` (`Gen Nat := failure`); `rndInstr` draws all of these. -/
+(its target is a label) and no relative constant other than a literal; `rndInstr` draws these. -/
 
 open Lean Meta Kraken.Fuzzer KrakenSDM.Diff
 
@@ -99,7 +98,7 @@ def withSlots (literal : Bool) (i : Instr) : Instr × Slots :=
     else (i, ((literals i).eraseDups.map slot).toArray)
 
 /-- `n` instructions from Kraken's fuzzer, drawn from `seed` (`normalize`, `withSlots`); a draw
-that fails (a field the fuzzer never generates, such as a `nop` length) is redrawn. Also returns
+that fails (a field the fuzzer never generates) is redrawn. Also returns
 how many `normalize` changed. -/
 def fuzzInstrs (literal : Bool) (seed n : Nat) : MetaM (Array (Instr × Slots) × Nat) := do
   let mut g := mkStdGen seed

@@ -86,9 +86,6 @@ end
     (evexRow f v ps).places.all Place.noMem = ps.all Place.noMem := by
   simp only [evexRow, List.all_append, FormName.digits_noMem, Bool.true_and]
 
-@[simp] theorem Row.withPre_places (r : Row) (osz2 : Bool) (seg : Option SegPrefix) :
-    (r.withPre osz2 seg).places = r.places := rfl
-
 @[simp] theorem Place.noMem_ofOpReg {w} (r : Reg w) : (Place.ofOpReg r).noMem = true := by
   unfold Place.ofOpReg; rfl
 
@@ -128,7 +125,7 @@ macro_rules
     `(tactic| (intro r hr
                try simp (config := {decide := true}) [$ls,*] at hr
                repeat' (first | (subst hr) | (rcases hr with hr | hr))
-               all_goals simp only [row0, row64, row, formRow_places_noMem, Row.withPre_places, List.all_cons,
+               all_goals simp only [row0, row64, row, formRow_places_noMem, List.all_cons,
                  List.all_nil, Place.noMem_ofReg, Place.noMem_ofRm_reg, Place.noMem_ofOpReg, Bool.and_true,
                  Row.withRep_places, Place.noMem_reg, Place.noMem_rmReg, Place.noMem_opReg, Place.noMem_digit,
                  Place.noMem_imm, Place.noMem_rmBytes, Bool.and_self, vexRow_places_noMem,

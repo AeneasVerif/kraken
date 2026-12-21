@@ -1780,20 +1780,6 @@ theorem xchg_rows_ok (w : Width) (dst : Dst w) (src : Reg w) : ∀ r ∈ xchgRow
         · split at hr <;> simp only [List.mem_singleton] at hr <;> subst hr <;> rowOk
   · simp [xchgRows] at hr
 
-/-- Legacy prefixes added to a row keep it `Ok`, given a second `66` only with the first. -/
-theorem Row.Ok.withPre {r : Row} (h : r.Ok) (osz2 : Bool) (seg : Option SegPrefix)
-    (h2 : osz2 = true → r.base.osz = true) : (r.withPre osz2 seg).Ok :=
-  ⟨h.places, by obtain ⟨⟨b1, b2, b3⟩, b4⟩ := h.base; exact ⟨⟨b1, b2, b3⟩, b4⟩, h.baseModrm, h.opcode, h.plusR, h.osz, h.modrm, h.kind, h.size, h2, h.asz, h.rep, h.vex, h.evex⟩
-
-theorem nop_rows_ok (n : Nat) : ∀ r ∈ nopRows n, r.Ok := by
-  intro r hr
-  simp only [nopRows] at hr
-  split at hr
-  all_goals first
-    | exact absurd hr List.not_mem_nil
-    | (simp only [List.mem_singleton] at hr; subst hr; rowOk)
-    | (simp only [List.mem_singleton] at hr; subst hr; exact Row.Ok.withPre (by rowOk) _ _ (fun _ => rfl))
-
 theorem sseImm_rows_ok (rr mem : FormName) (val : Val) (aw : AvxWidth) (dst : AvxDst aw)
     (src : AvxRegOrMem aw) (c : ConstExpr)
     (hrr : rr = .PALIGNR_XMMdq_XMMdq_IMMb ∧ mem = .PALIGNR_XMMdq_MEMdq_IMMb ∨
@@ -1906,14 +1892,14 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case pop => exact pop_rows_ok _ _
   case jmp => exact branch_rows_ok _ false _
   case call => exact branch_rows_ok _ true _
-  case nop => exact nop_rows_ok _
+  case nop => intro r hr; rw [List.mem_singleton.mp hr]; rowOk
   case ret => intro r hr; rw [List.mem_singleton.mp hr]; exact ret_rows_ok
   case cld => intro r hr; rw [List.mem_singleton.mp hr]; exact cld_rows_ok
   case std => intro r hr; rw [List.mem_singleton.mp hr]; exact std_rows_ok
   case movs rep => exact string_rows_ok true rep w
   case stos rep => exact string_rows_ok false rep w
   case mulx | rorx | shlx | shrx | sarx => cases hi
-  case nopalign => intro r hr; cases hr
+  case bt | bts | btr | loop => intro r hr; cases hr
   case tzcnt => exact cnt_rows_ok .tzcnt (.inl rfl) _ _ _
   case lzcnt => exact cnt_rows_ok .lzcnt (.inr (.inl rfl)) _ _ _
   case popcnt => exact cnt_rows_ok .popcnt (.inr (.inr (.inl rfl))) _ _ _

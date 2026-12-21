@@ -69,8 +69,8 @@ def fitsSigned (bits : Nat) (v : Int) : Bool := -(2 ^ (bits - 1) : Int) ≤ v �
 `ConstExpr.interp!`, under which an unresolved label has the opaque value `unresolvedLabel`. -/
 abbrev Val := ConstExpr → Int64
 
-/-- A segment-override prefix. Only `CS` (`2E`), which the encoder emits only in a NOP, where it
-pads the instruction (in 64-bit mode the spec's decoder ignores it). -/
+/-- A segment-override prefix. Only `CS` (`2E`), which no row emits: it padded the 10- and 11-byte
+NOPs, which are directives since kraken#381 (in 64-bit mode the spec's decoder ignores it). -/
 inductive SegPrefix
   | cs
   deriving DecidableEq, Repr
@@ -127,9 +127,9 @@ structure Fields where
   /-- SIB byte and displacement. -/
   tail : List UInt8 := []
   imm : List UInt8 := []
-  /-- A second `66` prefix, with `osz` (the 11-byte NOP). -/
+  /-- A second `66` prefix, with `osz`; no row sets it (it served the 11-byte NOP, kraken#381). -/
   osz2 : Bool := false
-  /-- A segment-override prefix; only in a NOP (`nopRows`). -/
+  /-- A segment-override prefix; no row sets it (it served the long NOPs, kraken#381). -/
   seg : Option SegPrefix := none
   /-- An address-size prefix `67`: an instruction at a 32-bit address size (`Row.withAsz`, `rows32`). -/
   asz : Bool := false
@@ -149,7 +149,7 @@ def Fields.pre (f : Fields) : List UInt8 :=
   (if f.asz then [0x67] else []) ++ (if f.osz2 then [0x66] else []) ++ (if f.osz then [0x66] else []) ++
     (f.seg.map SegPrefix.byte).toList ++ (f.rep.map RepPrefix.byte).toList
 
-/-- Without `osz2`, `seg` and `asz`, the legacy prefixes are a `66` if `osz`: every row but a long NOP's. -/
+/-- Without `osz2`, `seg` and `asz`, the legacy prefixes are a `66` if `osz`. -/
 @[simp] theorem Fields.pre_plain (osz : Bool) (rexW : Bool) (rexR rexX rexB : Nat) (needRex noRex : Bool)
     (opcode : List UInt8) (modrm : Option (Nat × Nat × Nat)) (tail imm : List UInt8) :
     ({ osz, rexW, rexR, rexX, rexB, needRex, noRex, opcode, modrm, tail, imm } : Fields).pre =
@@ -413,8 +413,8 @@ inductive Place
   /-- Immediate or relative-displacement bytes, after everything else. -/
   | imm (bytes : List UInt8)
   /-- A memory operand in `ModRM.r/m` given by its `mod` and `r/m` fields and its SIB and
-  displacement bytes, for an operand the instruction never accesses (a multi-byte NOP's, whose
-  bytes only make the instruction as long as wanted). -/
+  displacement bytes, for an operand the instruction never accesses. No row uses it since the
+  multi-byte NOPs became directives (kraken#381). -/
   | rmBytes (mod rm : Nat) (tail : List UInt8)
   /-- A memory operand in `ModRM.r/m` of an EVEX form, whose 8-bit displacement is scaled by `n`
   (`memFieldsN`). -/
@@ -1684,32 +1684,6 @@ def branchRows (val : Val) (call : Bool) (t : RelRegOrMem) : List Row :=
   | .reg r => [row64 .W64 (if call then .CALL_NEAR_GPRv else .JMP_GPRv) [.ofRm (.reg r)]]
   | .mem m => [row64 .W64 (if call then .CALL_NEAR_MEMv else .JMP_MEMv) [.rmMem m]]
 
-/-- Row `r` with a second `66` prefix if `osz2` and segment override `seg`. -/
-def Row.withPre (r : Row) (osz2 : Bool) (seg : Option SegPrefix) : Row :=
-  { r with base := { r.base with osz2, seg } }
-
-/-- The row for `nop n`: one instruction of `n` bytes, for `n` from 1 to 11, the bytes the GNU
-assembler emits for `.nops n`. Up to 9 bytes these are the SDM's recommended NOP sequences
-(Vol. 2B 4-160): `90`, `66 90`, and `0F 1F /0` with the memory operand `[rax]`, `[rax + disp8]`,
-`[rax + rax*1 + disp8]`, `[rax + disp32]` or `[rax + rax*1 + disp32]` and a zero displacement, with
-`66` before the last two of these for 6 and 9 bytes; 10 and 11 bytes add `2E`, and then a second
-`66`, to the 9-byte one. Longer runs are several instructions (`nop` at the program level). -/
-def nopRows (n : Nat) : List Row :=
-  let mem (osz : Bool) (md rm : Nat) (tail : List UInt8) := formRow .NOP_MEMv_0F1F osz false [.rmBytes md rm tail]
-  match n with
-  | 1 => [row0 .NOP_90 []]
-  | 2 => [formRow .NOP_90 true false []]
-  | 3 => [mem false 0 0 []]
-  | 4 => [mem false 1 0 [0]]
-  | 5 => [mem false 1 4 [0, 0]]
-  | 6 => [mem true 1 4 [0, 0]]
-  | 7 => [mem false 2 0 [0, 0, 0, 0]]
-  | 8 => [mem false 2 4 [0, 0, 0, 0, 0]]
-  | 9 => [mem true 2 4 [0, 0, 0, 0, 0]]
-  | 10 => [(mem true 2 4 [0, 0, 0, 0, 0]).withPre false (some .cs)]
-  | 11 => [(mem true 2 4 [0, 0, 0, 0, 0]).withPre true (some .cs)]
-  | _ => []
-
 /-- The form of `movs` (`stos` if not `movs`) at width `w`, with `rep` if `rep`. Each form fixes its
 operand size; the word and doubleword forms are those valid only in 64-bit mode, which raise #UD
 under `REX.W`. -/
@@ -2233,7 +2207,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 _ (.jmp t) => branchRows val false t
   | .regular .W64 _ (.call t) => branchRows val true t
   | .regular .W64 _ .ret => [row64 .W64 .RET_NEAR []]
-  | .regular .W64 _ (.nop n) => nopRows n
+  | .regular .W64 _ .nop => [row0 .NOP_90 []]
   | .regular .W64 w (.movs rep) => stringRows true rep w
   | .regular .W64 w (.stos rep) => stringRows false rep w
   | .regular .W32 w (.movs rep) => (stringRows true rep w).map (·.withAsz true)

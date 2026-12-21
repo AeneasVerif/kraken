@@ -1453,7 +1453,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
         | exact cnt_proved .pop _ d src hw
         | exact cnt_proved .bsr _ d src hw
         | exact cnt_proved .bsf _ d src hw
-    case nop => exact ⟨nop_matches _ _, nop_placeable _ _⟩
+    case nop => exact ⟨nop_matches _, nop_placeable _⟩
     case shl => exact shift_all_proved .shl .shl .shl (fun _ => trivial) _ _ _
     case shr => exact shift_all_proved .shr .shr .shr (fun _ => trivial) _ _ _
     case sar => exact shift_all_proved .sar .sar .sar (fun _ => trivial) _ _ _

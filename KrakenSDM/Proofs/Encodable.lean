@@ -1375,21 +1375,13 @@ theorem bswap_encodable (w : Width) (d : Reg w) (val : Val) :
     simp only [rexInfo, List.foldlM, rexOk]
     cases d.needsRex <;> cases d.isHigh <;> rfl
 
-theorem flag_encodable (w : Width) (op : Operation w) (hop : op = .cld ∨ op = .std) (val : Val) :
+theorem flag_encodable (w : Width) (op : Operation w) (hop : op = .cld ∨ op = .std ∨ op = .nop) (val : Val) :
     (encodings (.regular .W64 w op) val).isEmpty =
       !((Instr.regular .W64 w op).inScope && (Instr.regular .W64 w op).isEncodable val) := by
-  rcases hop with rfl | rfl <;> rw [encodings_isEmpty] <;>
+  rcases hop with rfl | rfl | rfl <;> rw [encodings_isEmpty] <;>
     rw [show ∀ v, rows (.regular .W64 w _) v = [row0 _ []] from fun _ => rfl] <;>
     simp only [List.any_cons, List.any_nil, Bool.or_false] <;>
     rw [row0_encode_isSome _ _ _ (by simp)] <;> rfl
-
-theorem nop_encodable (w : Width) (n : Nat) (val : Val) :
-    (encodings (.regular .W64 w (.nop n)) val).isEmpty =
-      !((Instr.regular .W64 w (.nop n)).inScope && (Instr.regular .W64 w (.nop n)).isEncodable val) := by
-  rw [encodings_isEmpty, show rows (.regular .W64 w (.nop n)) val = nopRows n from rfl,
-    show (Instr.regular .W64 w (.nop n)).inScope = (1 ≤ n && n ≤ 11) from rfl]
-  rcases n with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
-  all_goals first | rfl | simp [nopRows]
 
 theorem mov_encodable (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
     (encodings (.regular .W64 w (.mov dst src)) val).isEmpty =
@@ -3143,8 +3135,8 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       simp only [List.any_cons, List.any_nil, Bool.or_false]
       rw [row64_encode_isSome _ _ _ _ (by simp)]; rfl
     case cld => exact flag_encodable _ _ (.inl rfl) _
-    case std => exact flag_encodable _ _ (.inr rfl) _
-    case nop => exact nop_encodable _ _ _
+    case std => exact flag_encodable _ _ (.inr (.inl rfl)) _
+    case nop => exact flag_encodable _ _ (.inr (.inr rfl)) _
     case movs rep | stos rep =>
       rw [encodings_isEmpty]
       cases rep <;> cases w <;> rfl
