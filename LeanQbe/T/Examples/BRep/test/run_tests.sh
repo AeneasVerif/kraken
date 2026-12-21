@@ -257,6 +257,31 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   -o "$BUILD_DIR/verified_step_export_v3_weaklink_test"
 "$BUILD_DIR/verified_step_export_v3_weaklink_test"
 
+echo "=== 2t. Emitting & running Stage V4a verified NativeBRepVKernelAnalyticBool x86-64 E2E + FreeCAD suite (18 exports / 26 fns, zero brep_exact_core.c) ==="
+VKAB_S="$BUILD_DIR/verified_brep_vkernel_analytic_bool_x64.S"
+VKAB_O="$BUILD_DIR/verified_brep_vkernel_analytic_bool_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelAnalyticBoolAsm.lean --out "$VKAB_S" --stats)
+gcc -c "$VKAB_S" -o "$VKAB_O"
+mkdir -p "$BUILD_DIR/v4a_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror \
+  -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_VKAB_X64 \
+  -DBREP_LINK_VERIFIED_STEP_V3_X64 -DBREP_LINK_VERIFIED_STEP_VERIFY_X64 \
+  -DBREP_LINK_VERIFIED_X64_VKERNEL_CURVED_SSI -DBREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD \
+  -DBREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_analytic_bool_e2e_test.c" \
+  "$VKALG_O" "$VKSSI_O" "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$STEPV3_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_vkernel_analytic_bool_e2e_test" -lm
+"$BUILD_DIR/verified_vkernel_analytic_bool_e2e_test" --step-dir "$BUILD_DIR/v4a_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/v4a_step/manifest.json"
+fi
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WEAK_UNLINKED \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_analytic_bool_e2e_test.c" \
+  -o "$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
+"$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
