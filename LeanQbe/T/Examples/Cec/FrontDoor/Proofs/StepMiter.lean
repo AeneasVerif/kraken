@@ -1144,6 +1144,9 @@ private theorem liftCmp_eq_i64 (a b : BitVec 64) :
 private theorem liftCmp_uge_i64 (a b : BitVec 64) :
     liftCmp (fun {_} => CmpOp.uge.evalBits) CmpOp.uge.evalBool i64 a b = decide (b ≤ a) := rfl
 
+private theorem liftCmp_ult_i64 (a b : BitVec 64) :
+    liftCmp (fun {_} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 a b = decide (a < b) := rfl
+
 private theorem lift2_add64 (a b : BitVec 64) :
     lift2 (fun {_} x1 x2 => x1 + x2) (fun x1 x2 => x1 ^^ x2) i64 a b = a + b := rfl
 
@@ -1537,13 +1540,289 @@ public theorem cec_build_aiger_step_miter_wp (Γ : Env)
           ⟨by cases sO; simp [BitVec.ofNat_toNat], hPosOLe, rfl⟩ hmO)
     hAnds hPo hLatch
 
+/-- Tail-trimmed pair-checker HOAS body (`cec_check_aiger_pair`): excludes the trailing
+`200`-byte `FdCtx` + alignment slack (`usable = (w_cap & ~7) - 200`) from `cec_check_bytes`'s
+workspace so `FdCtx`'s raw pointers are never passed into `cec_check_bytes`. -/
+private def fdCheckPairNoTailBodyOf (buildSym : Sym) : Func [i64, i64, i64] [i64] :=
+  fun _ _ p =>
+    Expr.let_ (op2 (.cmp .eq i64 .bool rfl) (Arg.var p.fst) (Arg.imm 0)) fun p1 =>
+      Expr.jnz (Arg.var p1.fst) (Expr.ret (Arg.imm 0, ()))
+        (Expr.let_ (op2 (.add i64) (Arg.var p.fst) (Arg.imm 48)) fun p2 =>
+          Expr.load i64 (Arg.var p2.fst) fun ld =>
+            Expr.let_ (op2 (.add i64) (Arg.var p.fst) (Arg.imm 56)) fun p3 =>
+              Expr.load i64 (Arg.var p3.fst) fun ld1 =>
+                Expr.call buildSym (as := [i64]) (bs := [i64]) (Arg.var p.fst, ()) fun p4 =>
+                  Expr.let_ (op2 (.cmp .eq i64 .bool rfl) (Arg.var p4.fst) (Arg.imm 0)) fun p5 =>
+                    Expr.jnz (Arg.var p5.fst) (Expr.ret (Arg.imm 0, ()))
+                      (Expr.let_ (op2 (.cmp .ult i64 .bool rfl) (Arg.var ld1) (Arg.imm 200))
+                        fun p6 =>
+                        Expr.jnz (Arg.var p6.fst) (Expr.ret (Arg.imm 0, ()))
+                          (Expr.let_ (op2 (.add i64) (Arg.var p4.fst) (Arg.imm 7)) fun p7 =>
+                            Expr.let_ (op2 (.and i64) (Arg.var p7.fst) (Arg.imm 0xFFFFFFFFFFFFFFF8))
+                              fun p8 =>
+                              Expr.let_ (op2 (.and i64) (Arg.var ld1) (Arg.imm 0xFFFFFFFFFFFFFFF8))
+                                fun p9 =>
+                                Expr.let_ (op2 (.sub i64) (Arg.var p9.fst) (Arg.imm 200)) fun p10 =>
+                                  Expr.let_ (op2 (.cmp .uge i64 .bool rfl) (Arg.var p8.fst)
+                                      (Arg.var p10.fst)) fun p11 =>
+                                    Expr.jnz (Arg.var p11.fst) (Expr.ret (Arg.imm 0, ()))
+                                      (Expr.let_ (op2 (.add i64) (Arg.var ld) (Arg.var p8.fst))
+                                        fun p12 =>
+                                        Expr.let_ (op2 (.sub i64) (Arg.var p10.fst)
+                                            (Arg.var p8.fst)) fun p13 =>
+                                          Expr.call "cec_check_bytes"
+                                            (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+                                            (Arg.var ld, Arg.var p4.fst, Arg.var p.snd.fst,
+                                             Arg.var p.snd.snd.fst, Arg.var p12.fst,
+                                             Arg.var p13.fst, ())
+                                            fun pr => Expr.ret (Arg.var pr.fst, ())))))
+
+private theorem align8Down_bv64_toNat (x : BitVec 64) :
+    (x &&& 0xFFFFFFFFFFFFFFF8#64).toNat = (x.toNat / 8) * 8 := by
+  rw [align8_bv64_mask]
+  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight]
+  have hDiv : x.toNat >>> 3 = x.toNat / 8 := Nat.shiftRight_eq_div_pow _ 3
+  have hMul : (x.toNat / 8) <<< 3 = (x.toNat / 8) * 8 := by
+    rw [Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 by decide]
+  rw [hDiv, hMul]
+  exact Nat.mod_eq_of_lt (by have := x.isLt; omega)
+
+private theorem cec_check_pair_noTail_wp_of (buildSym : Sym)
+    (okPost : CecPairDescState → List UInt8 → List UInt8 → List UInt8 →
+      BitVec 64 → List UInt8 → Prop)
+    (miterRel : List UInt8 → List UInt8 → List UInt8 → (CecMiter → Prop) → Prop)
+    (hExtract : ∀ {d aig0Bs aig1Bs rmapBs res workBs'},
+      okPost d aig0Bs aig1Bs rmapBs res workBs' →
+      ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
+        res.toNat ≤ workBs'.length ∧
+        g0.Wf ∧ g1.Wf ∧
+        parseRMap rmapBs g0.I g0.L g1.L = some rm ∧
+        buildStepMiterProb g0 g1 rm = some p ∧
+        workBs'.take res.toNat = encodeCecProbOf p ∧
+        ∀ (P : CecMiter → Prop), P p.toMiter → miterRel aig0Bs aig1Bs rmapBs P)
+    (Γ : Env)
+    (hBuild : Γ.Has buildSym (cecBuildStepMiterSpecOf okPost))
+    (hCheckBytes : Γ.Has "cec_check_bytes" cecCheckBytesSpec) :
+    ∀ xs m Q X, cecCheckPairSpecOf miterRel xs m Q X →
+      Func.wp Γ (fdCheckPairNoTailBodyOf buildSym) xs m Q X := by
+  rintro ⟨descPtr, hintsPtr, hintsLen, ⟨⟩⟩ m Q X
+    ⟨d, aig0Bs, aig1Bs, rmapBs, hintsBs, workBs, R,
+     hDescNz, hA0Len, hA1Len, hRmLen, hHintsLen, hWCapLen, hm, hQ⟩
+  dsimp only [Func.wp, fdCheckPairNoTailBodyOf, op2]
+  apply wp_let_cmp (hm := rfl); · rfl
+  rw [liftCmp_eq_i64, wp_jnz]; constructor
+  · intro hEq0
+    dsimp only [Arg.val] at hEq0
+    exact absurd (beq_iff_eq.mp hEq0) hDescNz
+  · intro _
+    have hmDesc : (cecPairDescMem descPtr d ⋆
+        (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
+          bytesMem d.rmap_ptr rmapBs ⋆ bytesMem hintsPtr hintsBs ⋆
+          bytesMem d.work_ptr workBs ⋆ R)) m := by fperm hm
+    rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
+    rw [wp_load]; refine ⟨d.work_ptr, load_desc_u64 6 (by decide) 48 rfl hmDesc, ?_⟩
+    rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
+    rw [wp_load]; refine ⟨d.work_cap, load_desc_u64 7 (by decide) 56 rfl hmDesc, ?_⟩
+    have hmBuild : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+        bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+        bytesMem d.work_ptr workBs ⋆ (bytesMem hintsPtr hintsBs ⋆ R)) m := by fperm hm
+    apply wp_call_of_spec; apply hBuild
+    dsimp only [vals, Arg.val]
+    refine ⟨d, aig0Bs, aig1Bs, rmapBs, workBs, (bytesMem hintsPtr hintsBs ⋆ R),
+      hDescNz, hA0Len, hA1Len, hRmLen, hWCapLen, hmBuild, ?_⟩
+    intro res workBs' m1 hWLen1 hBuildT hm1
+    apply wp_let_cmp (hm := rfl); · rfl
+    rw [liftCmp_eq_i64, wp_jnz]; constructor
+    · intro _
+      rw [wp_ret]
+      exact hQ fdReject64 workBs' m1 hWLen1 (Or.inr (Or.inr rfl))
+        (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
+        (by fperm hm1)
+    · intro hNe0
+      dsimp only [Arg.val] at hNe0
+      have hResNz : res ≠ 0#64 := fun h => by rw [h] at hNe0; simp at hNe0
+      obtain ⟨g0, g1, rm, p, hResLe, hWf0, hWf1, hRm, hProb, hTakeEnc, hLiftRel⟩ :=
+        hExtract (hBuildT hResNz)
+      have hRmWf := parseRMap_wf hRm
+      have hPWf := buildStepMiterProb_wf hWf0 hWf1 hRmWf hProb
+      have hProbLenEq : res.toNat = (encodeCecProbOf p).length := by
+        have := congrArg List.length hTakeEnc
+        simpa [List.length_take, Nat.min_eq_left hResLe] using this
+      have hResLt : res.toNat + 7 < 2 ^ 64 := by
+        have hBd := hPWf.orig_bd
+        have hOLe := hPWf.outs_le
+        unfold cecMaxNodes at hBd; unfold cecMaxOut at hOLe
+        have hPFields : p.orig.nodes.size = g0.A + g1.A ∧
+            p.outs = buildStepMiterOuts g0 g1 rm := by
+          unfold buildStepMiterProb at hProb
+          split at hProb
+          · simp only [Option.some.injEq] at hProb
+            subst hProb; simp [hWf0.ands_sz, hWf1.ands_sz]
+          · cases hProb
+        have hOutLen := buildStepMiterOuts_len g0 g1 rm hRmWf.entries_sz
+        have hOutIf : (if g0.O + fdNMapped rm = 0 then 1 else g0.O + fdNMapped rm) ≤
+            1048576 := by
+          rw [← hOutLen, ← hPFields.2]; exact hOLe
+        have hEncL := buildStepMiterProb_encode_eq hProb hWf0.ands_sz.symm
+          hWf1.ands_sz.symm hRmWf.entries_sz
+        rw [hProbLenEq, hEncL.1]; omega
+      apply wp_let_cmp (hm := rfl); · rfl
+      rw [liftCmp_ult_i64, wp_jnz]; constructor
+      · intro _
+        rw [wp_ret]
+        exact hQ fdReject64 workBs' m1 hWLen1 (Or.inr (Or.inr rfl))
+          (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
+          (by fperm hm1)
+      · intro hNotUlt
+        dsimp only [Arg.val] at hNotUlt
+        have hGe200 : 200 ≤ d.work_cap.toNat := by
+          have h : ¬ d.work_cap < 200#64 := of_decide_eq_false hNotUlt
+          exact Nat.le_of_not_lt fun hlt => h (BitVec.lt_def.mpr hlt)
+        rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
+        rw [wp_let_and_eq, lift2_and64]; dsimp only [Arg.val]
+        have hAl : (res + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64 =
+            BitVec.ofNat 64 (align8Nat res.toNat) := by
+          simpa [BitVec.ofNat_toNat] using align8_bv64 res.toNat hResLt
+        erw [hAl]
+        rw [wp_let_and_eq, lift2_and64]; dsimp only [Arg.val]
+        rw [wp_let_sub_eq, lift2_sub64]; dsimp only [Arg.val]
+        let usableBv : BitVec 64 := (d.work_cap &&& 0xFFFFFFFFFFFFFFF8#64) - 200#64
+        have hAlCapToNat : (d.work_cap &&& 0xFFFFFFFFFFFFFFF8#64).toNat =
+            (d.work_cap.toNat / 8) * 8 := align8Down_bv64_toNat d.work_cap
+        have hUsableToNat : usableBv.toNat = (d.work_cap.toNat / 8) * 8 - 200 := by
+          dsimp only [usableBv]
+          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+            rw [hAlCapToNat, show (200#64 : BitVec 64).toNat = 200 from rfl]; omega)),
+            hAlCapToNat, show (200#64 : BitVec 64).toNat = 200 from rfl]
+        have hUsableLeCap : usableBv.toNat ≤ d.work_cap.toNat := by omega
+        apply wp_let_cmp (hm := rfl); · rfl
+        rw [liftCmp_uge_i64, wp_jnz]; constructor
+        · intro _
+          rw [wp_ret]
+          exact hQ fdReject64 workBs' m1 hWLen1 (Or.inr (Or.inr rfl))
+            (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
+            (by fperm hm1)
+        · intro hNotUge
+          dsimp only [Arg.val] at hNotUge
+          have hNotLe : ¬ (usableBv ≤ BitVec.ofNat 64 (align8Nat res.toNat)) :=
+            of_decide_eq_false hNotUge
+          have hAlLtUsable : (BitVec.ofNat 64 (align8Nat res.toNat)).toNat < usableBv.toNat :=
+            Nat.lt_of_not_le (fun h => hNotLe (BitVec.le_def.mpr h))
+          have hAlNatLt64 : align8Nat res.toNat < 2 ^ 64 := by
+            have := align8Nat_le_add7 res.toNat; omega
+          have hAlNatLtUsable : align8Nat res.toNat < usableBv.toNat := by
+            simpa [Nat.mod_eq_of_lt hAlNatLt64] using hAlLtUsable
+          have hResLeAl : res.toNat ≤ align8Nat res.toNat := align8Nat_le res.toNat
+          have hUsableLeLen : usableBv.toNat ≤ workBs'.length := by omega
+          have hSplit0 := bytesMem_split d.work_ptr workBs' hUsableLeLen
+          let usableBs := workBs'.take usableBv.toNat
+          let tailBs := workBs'.drop usableBv.toNat
+          have hUsableBsLen : usableBs.length = usableBv.toNat := by
+            dsimp only [usableBs]; simp [hUsableLeLen]
+          have hAlLeUsableBs : align8Nat res.toNat ≤ usableBs.length := by omega
+          have hSplit1 := bytesMem_split d.work_ptr usableBs hAlLeUsableBs
+          have hSplit2 := bytesMem_split d.work_ptr (usableBs.take (align8Nat res.toNat))
+            (by simp only [List.length_take, Nat.min_eq_left hAlLeUsableBs]; exact hResLeAl)
+          let probBs := (usableBs.take (align8Nat res.toNat)).take res.toNat
+          let padBs := (usableBs.take (align8Nat res.toNat)).drop res.toNat
+          let scratchBs := usableBs.drop (align8Nat res.toNat)
+          have hProbEq : probBs = workBs'.take res.toNat := by
+            dsimp only [probBs, usableBs]
+            rw [List.take_take, Nat.min_eq_left hResLeAl, List.take_take,
+              Nat.min_eq_left (by omega)]
+          have hProbLen : probBs.length = res.toNat := by rw [hProbEq]; simp [hResLe]
+          have hPadLen : padBs.length = align8Nat res.toNat - res.toNat := by
+            dsimp only [padBs]; simp [hAlLeUsableBs]
+          have hScrLen : scratchBs.length =
+              (usableBv - BitVec.ofNat 64 (align8Nat res.toNat)).toNat := by
+            dsimp only [scratchBs]
+            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_of_lt hAlLtUsable))]
+            simp [hUsableBsLen, Nat.mod_eq_of_lt hAlNatLt64]
+          rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
+          rw [wp_let_sub_eq, lift2_sub64]; dsimp only [Arg.val]
+          have hmChk : (bytesMem d.work_ptr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
+              bytesMem (d.work_ptr + BitVec.ofNat 64 (align8Nat res.toNat)) scratchBs ⋆
+              (bytesMem (d.work_ptr + BitVec.ofNat 64 res.toNat) padBs ⋆
+                bytesMem (d.work_ptr + BitVec.ofNat 64 usableBv.toNat) tailBs ⋆
+                cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+                bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m1 := by
+            rw [hSplit0, hSplit1, hSplit2] at hm1; fperm hm1
+          apply wp_call_of_spec; apply hCheckBytes
+          dsimp only [vals, Arg.val]
+          refine ⟨probBs, hintsBs, scratchBs,
+            (bytesMem (d.work_ptr + BitVec.ofNat 64 res.toNat) padBs ⋆
+              bytesMem (d.work_ptr + BitVec.ofNat 64 usableBv.toNat) tailBs ⋆
+              cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+              bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R),
+            hProbLen, hHintsLen, hScrLen, hmChk, ?_⟩
+          intro resChk scratchBs' m2 hScrLen' hResChk hChkAcc hChkSat hm2
+          rw [wp_ret]; dsimp only [Arg.val]
+          let usableBs' := (probBs ++ padBs) ++ scratchBs'
+          let workBs'' := usableBs' ++ tailBs
+          have hUsableLen2 : usableBs'.length = usableBv.toNat := by
+            dsimp only [usableBs']
+            rw [List.length_append, List.length_append, hProbLen, hPadLen, hScrLen']
+            change res.toNat + (align8Nat res.toNat - res.toNat) +
+              (usableBv - BitVec.ofNat 64 (align8Nat res.toNat)).toNat = usableBv.toNat
+            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_of_lt hAlLtUsable)),
+              BitVec.toNat_ofNat, Nat.mod_eq_of_lt hAlNatLt64]
+            omega
+          have hWLen2 : workBs''.length = d.work_cap.toNat := by
+            dsimp only [workBs'', tailBs]
+            rw [List.length_append, hUsableLen2, List.length_drop, hWLen1]; omega
+          have hmJoin2 : (bytesMem d.work_ptr workBs'' ⋆
+              (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+                bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+                bytesMem hintsPtr hintsBs ⋆ R)) m2 := by
+            have hPP : (probBs ++ padBs).length = align8Nat res.toNat := by
+              rw [List.length_append, hProbLen, hPadLen]; omega
+            have hJ0 := bytesMem_join (a := d.work_ptr)
+              (p := d.work_ptr + BitVec.ofNat 64 usableBv.toNat)
+              (xs := usableBs') (ys := tailBs) (by rw [hUsableLen2])
+            have hJ := bytesMem_join (a := d.work_ptr)
+              (p := d.work_ptr + BitVec.ofNat 64 (align8Nat res.toNat))
+              (xs := probBs ++ padBs) (ys := scratchBs') (by rw [hPP])
+            have hJ1 := bytesMem_join (a := d.work_ptr)
+              (p := d.work_ptr + BitVec.ofNat 64 res.toNat) (xs := probBs) (ys := padBs)
+              (by rw [hProbLen])
+            have hmRe : (bytesMem d.work_ptr probBs ⋆
+                bytesMem (d.work_ptr + BitVec.ofNat 64 res.toNat) padBs ⋆
+                bytesMem (d.work_ptr + BitVec.ofNat 64 (align8Nat res.toNat)) scratchBs' ⋆
+                bytesMem (d.work_ptr + BitVec.ofNat 64 usableBv.toNat) tailBs ⋆
+                (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+                  bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+                  bytesMem hintsPtr hintsBs ⋆ R)) m2 := by fperm hm2
+            rw [hJ1] at hmRe
+            have hmMid : ((bytesMem d.work_ptr (probBs ++ padBs) ⋆
+                bytesMem (d.work_ptr + BitVec.ofNat 64 (align8Nat res.toNat)) scratchBs') ⋆
+                bytesMem (d.work_ptr + BitVec.ofNat 64 usableBv.toNat) tailBs ⋆
+                (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+                  bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+                  bytesMem hintsPtr hintsBs ⋆ R)) m2 := by fperm hmRe
+            rw [hJ] at hmMid
+            have hmMid2 : ((bytesMem d.work_ptr usableBs' ⋆
+                bytesMem (d.work_ptr + BitVec.ofNat 64 usableBv.toNat) tailBs) ⋆
+                (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+                  bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+                  bytesMem hintsPtr hintsBs ⋆ R)) m2 := by fperm hmMid
+            rw [hJ0] at hmMid2; exact hmMid2
+          refine hQ resChk workBs'' m2 hWLen2 hResChk ?_ ?_ (by fperm hmJoin2)
+          · intro hAcc
+            rcases hChkAcc hAcc with ⟨p', hPars', hMeq⟩
+            rw [hProbEq, hTakeEnc, parseCecProb_encodeCecProbOf hPWf, Option.some.injEq] at hPars'
+            subst hPars'; exact hLiftRel MiterEquiv hMeq
+          · intro hSat
+            rcases hChkSat hSat with ⟨p', hPars', hMne⟩
+            rw [hProbEq, hTakeEnc, parseCecProb_encodeCecProbOf hPWf, Option.some.injEq] at hPars'
+            subst hPars'; exact hLiftRel MiterNonEquiv hMne
+
 /-- FrameCalc V2 WP soundness for `cec_check_aiger_pair`. -/
 public theorem cec_check_aiger_pair_wp (Γ : Env)
     (hBuild : Γ.Has "cec_build_aiger_step_miter" cecBuildAigerStepMiterSpec)
     (hCheckBytes : Γ.Has "cec_check_bytes" cecCheckBytesSpec) :
     ∀ xs m Q X, cecCheckAigerPairSpec xs m Q X →
       Func.wp Γ cec_check_aiger_pair_body xs m Q X :=
-  cec_check_pair_wp_of "cec_build_aiger_step_miter" _ FdMiterRel
+  cec_check_pair_noTail_wp_of "cec_build_aiger_step_miter" _ FdMiterRel
     (fun ⟨g0, g1, rm, p, hLe, _, _, hP0, hP1, hRm, hProb, hTake⟩ =>
       ⟨g0, g1, rm, p, hLe, parseAigerSeq_wf hP0, parseAigerSeq_wf hP1, hRm, hProb, hTake,
         fun _ hP => ⟨g0, g1, rm, p, hP0, hP1, hRm, hProb, hP⟩⟩)

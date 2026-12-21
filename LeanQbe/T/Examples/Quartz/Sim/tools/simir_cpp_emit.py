@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import lru_cache
 import json
 from pathlib import Path
 import platform
@@ -1498,6 +1499,48 @@ def find_runtime_dir(explicit: str | Path | None = None) -> Path:
     )
 
 
+@lru_cache(maxsize=8)
+def _clangxx_stdlib_flags(cxx: str) -> tuple[str, ...]:
+    """Return extra flags needed for `cxx` to locate matching libstdc++ headers."""
+    probe = "#include <array>\nint main() { return 0; }\n"
+    res = subprocess.run(
+        [cxx, "-std=c++23", "-x", "c++", "-", "-fsyntax-only"],
+        input=probe,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode == 0:
+        return ()
+    for triple in ("x86_64-linux-gnu", "aarch64-linux-gnu"):
+        gcc_root = Path("/usr/lib/gcc") / triple
+        if not gcc_root.is_dir():
+            continue
+        vers = sorted(
+            (p.name for p in gcc_root.iterdir() if p.name.isdigit()),
+            key=int,
+            reverse=True,
+        )
+        for ver in vers:
+            if not (Path("/usr/include/c++") / ver / "array").is_file():
+                continue
+            cand = (
+                f"--gcc-install-dir={gcc_root / ver}",
+                "-Wno-unknown-warning-option",
+                "-Wno-gcc-install-dir-libstdcxx",
+            )
+            r2 = subprocess.run(
+                [cxx, *cand, "-std=c++23", "-x", "c++", "-", "-fsyntax-only"],
+                input=probe,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if r2.returncode == 0:
+                return cand
+    return ()
+
+
 def compile_cpp_bundle(
     bundle: CppBundle,
     out_dir: str | Path,
@@ -1532,6 +1575,7 @@ def compile_cpp_bundle(
 
     base_flags = [
         cxx,
+        *_clangxx_stdlib_flags(cxx),
         "-std=c++23",
         opt_level,
         "-fPIC",

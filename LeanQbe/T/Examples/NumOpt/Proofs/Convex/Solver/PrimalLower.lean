@@ -7,10 +7,11 @@ module
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
-import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+import LeanQbe.T.Logic.FrameCalc.HeadRules
+import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SubExprLemmas
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
@@ -39,11 +40,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_addr_idx bv64_addr_idx4
-  eq_of_le_of_not_ult list_lt lt_pow64_sub1_of_lt_dim nat_sub_succ_lt store_array64_f64
-  wp_jnz_split)
+  eq_of_le_of_not_ult list_lt lt_pow64_sub1_of_lt_dim nat_sub_succ_lt r_add_le r_le_add_r r_tr
+  store_array64_f64 wp_jnz_split)
 
 /-! ## 1. Pure Fit-Term & Block-Penalty Lower-Bound Helpers -/
 
@@ -69,7 +69,7 @@ private theorem primalFitRow_rump_lower_step {nnz : Nat} (hnnz1 : 1 ≤ nnz)
   obtain ⟨hcoeffF, _, hcaLe⟩ := hca hcaF
   rw [ivAbsMask, f64ValRat_fabs] at hrabsLe
   exact (primalResRowState_rump_lower hnnz1 hnnzMax hRow hrF haF hku h2ku hden hdenPos
-    (hcoeff hcoeffF) (heta hetaF) (by grind) hrabsLe).2
+    (hcoeff hcoeffF) (heta hetaF) (r_tr (Rat.add_le_add_right.mpr hcaLe) herrLe) hrabsLe).2
 
 private theorem primalFit_acc_lower_step {P : UnifiedProb} {β : RVec P.p} {i : Nat} (hi : i < P.n)
     {r2Old rAbsLo sq r2New : BitVec 64}
@@ -84,17 +84,17 @@ private theorem primalFit_acc_lower_step {P : UnifiedProb} {β : RVec P.p} {i : 
     f64ValRat r2New ≤ rangeSum 0 (i + 1) (fun k => ratSq (P.res β k)) := by
   obtain ⟨_, hsqF, haddLe⟩ := hadd hNewF
   obtain ⟨_, _, hsqLe⟩ := hsq hsqF
-  have h2 := hRow (by grind)
+  have h2 := hRow (Rat.le_of_lt hrAbsPos)
   have hsqLe' : f64ValRat sq ≤ ratSq (f64ValRat rAbsLo) := hsqLe
-  rw [rangeSum_step (Nat.zero_le i) hi]; grind
+  rw [rangeSum_step (Nat.zero_le i) hi]
+  exact r_tr haddLe (r_add_le hPrev (r_tr hsqLe' h2))
 
 private theorem primalFit_acc_skip_step {P : UnifiedProb} {β : RVec P.p} {i : Nat} (hi : i < P.n)
     {r2Old : BitVec 64}
     (hPrev : f64ValRat r2Old ≤ rangeSum 0 i (fun k => ratSq (P.res β k))) :
     f64ValRat r2Old ≤ rangeSum 0 (i + 1) (fun k => ratSq (P.res β k)) := by
   rw [rangeSum_step (Nat.zero_le i) hi]
-  have hnn := ratSq_nonneg (P.res β ⟨i, hi⟩)
-  grind
+  exact r_tr hPrev (r_le_add_r (ratSq_nonneg (P.res β ⟨i, hi⟩)))
 
 private theorem primalFit_acc_zero_step {P : UnifiedProb} {β : RVec P.p} {i : Nat} :
     f64ValRat 0#64 ≤ rangeSum 0 (i + 1) (fun k => ratSq (P.res β k)) := by
@@ -111,7 +111,8 @@ private theorem primalFit_lower_finish {P : UnifiedProb} {β : RVec P.p} {r2_lo 
   obtain ⟨_, _, hmulLe⟩ := hfitLo hfitF
   rw [rangeSum_full] at hr2Inv
   rw [f64ValRat_half] at hmulLe
-  unfold normSq; grind
+  unfold normSq
+  exact r_tr hmulLe (Rat.mul_le_mul_of_nonneg_left hr2Inv (rat_div_nonneg (by decide) (by decide)))
 
 private theorem primalFit_lower_zero {P : UnifiedProb} {β : RVec P.p} :
     f64ValRat 0#64 ≤ (1 / 2) * normSq (P.res β) := by
@@ -129,11 +130,13 @@ private theorem penCoord_l1_nonneg (P : UnifiedProb) (β : RVec P.p) (c : Fin P.
   have hn : 0 ≤ ratNegPart (β c) := by
     unfold ratNegPart
     by_cases h : β c ≤ 0
-    · simp only [h]; grind
+    · simp only [h, ↓reduceIte]
+      have h1 := Rat.add_le_add_right (c := -(β c)) |>.mpr h
+      rw [Rat.add_neg_cancel, Rat.zero_add] at h1; exact h1
     · simp only [h, ↓reduceIte]; exact Rat.le_refl
   have h1 := Rat.mul_nonneg (P.hlamPos c) hp
   have h2 := Rat.mul_nonneg (P.hlamNeg c) hn
-  grind
+  rw [← Rat.add_zero 0]; exact r_add_le h1 h2
 
 private theorem penCoord_rho_nonneg (P : UnifiedProb) (β : RVec P.p) (c : Fin P.p) :
     0 ≤ (P.rho c / 2) * ratSq (β c) :=
@@ -155,9 +158,10 @@ private theorem primalCoordL1_lower_pos {P : UnifiedProb} {β : RVec P.p} (c : F
   rw [hlpEq, hbEq] at hpLe
   rw [hbEq] at hbPos
   unfold ratPosPart ratNegPart
-  have h1 : 0 ≤ β c := by grind
-  have h2 : ¬(β c ≤ 0) := by grind
-  simp only [h1, h2, ↓reduceIte]; grind
+  have h1 : 0 ≤ β c := Rat.le_of_lt hbPos
+  have h2 : ¬(β c ≤ 0) := Rat.not_le.mpr hbPos
+  simp only [h1, h2, ↓reduceIte, Rat.mul_zero, Rat.add_zero]
+  exact r_tr haddLe (Rat.add_le_add_left.mpr hpLe)
 
 private theorem primalCoordL1_lower_neg {P : UnifiedProb} {β : RVec P.p} (c : Fin P.p)
     {lnBit bjBit prod reg0 reg1 : BitVec 64}
@@ -176,15 +180,16 @@ private theorem primalCoordL1_lower_neg {P : UnifiedProb} {β : RVec P.p} (c : F
   rw [f64ValRat_neg, hlnEq, hbEq] at hpLe
   rw [hbEq] at hbNeg
   unfold ratPosPart ratNegPart
-  have h1 : ¬(0 ≤ β c) := by grind
-  have h2 : β c ≤ 0 := by grind
-  simp only [h1, h2, ↓reduceIte]; grind
+  have h1 : ¬(0 ≤ β c) := Rat.not_le.mpr hbNeg
+  have h2 : β c ≤ 0 := Rat.le_of_lt hbNeg
+  simp only [h1, h2, ↓reduceIte, Rat.mul_zero, Rat.zero_add]
+  exact r_tr haddLe (Rat.add_le_add_left.mpr hpLe)
 
 private theorem primalCoordL1_lower_skip {P : UnifiedProb} {β : RVec P.p} (c : Fin P.p)
     {reg0 : BitVec 64} (_h0F : f64IsFinite reg0 = true) :
     f64ValRat reg0 ≤
       f64ValRat reg0 + (P.lamPos c * ratPosPart (β c) + P.lamNeg c * ratNegPart (β c)) := by
-  have hnn := penCoord_l1_nonneg P β c; grind
+  exact r_le_add_r (penCoord_l1_nonneg P β c)
 
 private theorem primalCoordRho_lower_pos {P : UnifiedProb} {β : RVec P.p} (c : Fin P.p)
     {rhoBit bjBit b2 rb2 halfRb2 reg1 reg2 : BitVec 64}
@@ -210,17 +215,18 @@ private theorem primalCoordRho_lower_pos {P : UnifiedProb} {β : RVec P.p} (c : 
   rw [hbEq] at hb2Le
   have h1 := Rat.mul_le_mul_of_nonneg_left hb2Le (P.hrho c)
   have hhalfNN : (0 : Rat) ≤ 1 / 2 := rat_div_nonneg (by decide) (by decide)
-  have h2 := Rat.mul_le_mul_of_nonneg_left (show f64ValRat rb2 ≤ P.rho c * (β c * β c) by grind)
-    hhalfNN
+  have h2 := Rat.mul_le_mul_of_nonneg_left (r_tr hrbLe h1) hhalfNN
   refine ⟨h1F, ?_⟩
-  unfold ratSq; grind
+  unfold ratSq
+  have hmul : (1 / 2 : Rat) * (P.rho c * (β c * β c)) = (P.rho c / 2) * (β c * β c) := by
+    rw [← Rat.mul_assoc, Rat.mul_comm (1 / 2) (P.rho c), Rat.div_def, Rat.div_def, Rat.one_mul]
+  exact r_tr haddLe (Rat.add_le_add_left.mpr (hmul ▸ r_tr hhalfLe h2))
 
 private theorem primalCoordRho_lower_skip {P : UnifiedProb} {β : RVec P.p} (c : Fin P.p)
     {reg1 : BitVec 64} (h1F : f64IsFinite reg1 = true) :
     f64IsFinite reg1 = true ∧
     f64ValRat reg1 ≤ f64ValRat reg1 + (P.rho c / 2) * ratSq (β c) := by
-  have hnn := penCoord_rho_nonneg P β c
-  exact ⟨h1F, by grind⟩
+  exact ⟨h1F, r_le_add_r (penCoord_rho_nonneg P β c)⟩
 
 private theorem primalL1_lower_acc_step {P : UnifiedProb} {β : RVec P.p} {g0 j : Nat}
     (hg0 : g0 ≤ j) (hj : j < P.p) {bjBit l1Old l1New : BitVec 64}
@@ -235,7 +241,7 @@ private theorem primalL1_lower_acc_step {P : UnifiedProb} {β : RVec P.p} {g0 j 
   obtain ⟨_, _, haddLe⟩ := hadd hNewF
   rw [f64ValRat_fabs, hbjV] at haddLe
   rw [rangeSum_step hg0 hj]
-  exact ⟨hNewF, by grind, by grind⟩
+  exact ⟨hNewF, Rat.le_of_lt hNewPos, r_tr haddLe (Rat.add_le_add_right.mpr hPrev)⟩
 
 private theorem primalL1_lower_skip_step {P : UnifiedProb} {β : RVec P.p} {g0 j : Nat}
     (hg0 : g0 ≤ j) (hj : j < P.p) {l1Old : BitVec 64}
@@ -244,8 +250,7 @@ private theorem primalL1_lower_skip_step {P : UnifiedProb} {β : RVec P.p} {g0 j
     f64IsFinite l1Old = true ∧ 0 ≤ f64ValRat l1Old ∧
     f64ValRat l1Old ≤ rangeSum g0 (j + 1) (fun c => (β c).abs) := by
   rw [rangeSum_step hg0 hj]
-  have hnn := rat_abs_nonneg (β ⟨j, hj⟩)
-  exact ⟨hPrev.1, hPrev.2.1, by grind⟩
+  exact ⟨hPrev.1, hPrev.2.1, r_tr hPrev.2.2 (r_le_add_r (rat_abs_nonneg (β ⟨j, hj⟩)))⟩
 
 private theorem primalL2_lower_acc_step {P : UnifiedProb} {β : RVec P.p} {g0 j : Nat}
     (hg0 : g0 ≤ j) (hj : j < P.p) {bjBit l2Old b2 l2New : BitVec 64}
@@ -263,7 +268,7 @@ private theorem primalL2_lower_acc_step {P : UnifiedProb} {β : RVec P.p} {g0 j 
   rw [hbjV] at hb2Le
   have hb2Le' : f64ValRat b2 ≤ ratSq (β ⟨j, hj⟩) := hb2Le
   rw [rangeSum_step hg0 hj]
-  exact ⟨hNewF, by grind, by grind⟩
+  exact ⟨hNewF, Rat.le_of_lt hNewPos, r_tr haddLe (r_add_le hPrev hb2Le')⟩
 
 private theorem primalL2_lower_skip_step {P : UnifiedProb} {β : RVec P.p} {g0 j : Nat}
     (hg0 : g0 ≤ j) (hj : j < P.p) {l2Old : BitVec 64}
@@ -272,8 +277,7 @@ private theorem primalL2_lower_skip_step {P : UnifiedProb} {β : RVec P.p} {g0 j
     f64IsFinite l2Old = true ∧ 0 ≤ f64ValRat l2Old ∧
     f64ValRat l2Old ≤ rangeSum g0 (j + 1) (fun c => ratSq (β c)) := by
   rw [rangeSum_step hg0 hj]
-  have hnn := ratSq_nonneg (β ⟨j, hj⟩)
-  exact ⟨hPrev.1, hPrev.2.1, by grind⟩
+  exact ⟨hPrev.1, hPrev.2.1, r_tr hPrev.2.2 (r_le_add_r (ratSq_nonneg (β ⟨j, hj⟩)))⟩
 
 private theorem primalLoop5a_lower_step {P : UnifiedProb} {β : RVec P.p} {g0 j : Nat}
     (hg0 : g0 ≤ j) (hj : j < P.p) {regStart regC reg1 reg2 : BitVec 64}
@@ -291,7 +295,8 @@ private theorem primalLoop5a_lower_step {P : UnifiedProb} {β : RVec P.p} {g0 j 
   have hpen : P.penCoord ⟨j, hj⟩ (β ⟨j, hj⟩) =
       P.lamPos ⟨j, hj⟩ * ratPosPart (β ⟨j, hj⟩) + P.lamNeg ⟨j, hj⟩ * ratNegPart (β ⟨j, hj⟩) +
       (P.rho ⟨j, hj⟩ / 2) * ratSq (β ⟨j, hj⟩) := rfl
-  rw [hpen]; grind
+  rw [hpen, ← Rat.add_assoc, ← Rat.add_assoc]
+  exact r_tr hle2 (Rat.add_le_add_right.mpr (r_tr hle1 (Rat.add_le_add_right.mpr hregC)))
 
 private theorem primalGroupBlock_lower_elitist {P : UnifiedProb} {β : RVec P.p} (gF : Fin P.effNg)
     {gwBit l1Lo l1Sq gwL1Sq halfGw regStart regMid regAfter : BitVec 64}
@@ -323,15 +328,18 @@ private theorem primalGroupBlock_lower_elitist {P : UnifiedProb} {β : RVec P.p}
   have hSqLe : f64ValRat l1Sq ≤ ratSq (rangeSum (P.g0 gF) (P.g1 gF) (fun c => (β c).abs)) := by
     have h1 := Rat.mul_le_mul_of_nonneg_left hl1Le hl1NN
     have h2 := Rat.mul_le_mul_of_nonneg_right hl1Le hS1nn
-    unfold ratSq; grind
+    unfold ratSq; exact r_tr hl1SqLe (r_tr h1 h2)
   rw [hgwEq] at hgwLe; rw [f64ValRat_half] at hhalfLe
   have h1 := Rat.mul_le_mul_of_nonneg_left hSqLe (P.hgWeight gF)
   have hhalfNN : (0 : Rat) ≤ 1 / 2 := rat_div_nonneg (by decide) (by decide)
-  have h2 := Rat.mul_le_mul_of_nonneg_left
-    (show f64ValRat gwL1Sq ≤
-      P.gWeight gF * ratSq (rangeSum (P.g0 gF) (P.g1 gF) (fun c => (β c).abs)) by grind)
-    hhalfNN
-  unfold UnifiedProb.blockPen; rw [hkind]; grind
+  have h2 := Rat.mul_le_mul_of_nonneg_left (r_tr hgwLe h1) hhalfNN
+  unfold UnifiedProb.blockPen; rw [hkind]
+  have hmul : (1 / 2 : Rat) * (P.gWeight gF * ratSq (rangeSum (P.g0 gF) (P.g1 gF)
+      (fun c => (β c).abs))) = (P.gWeight gF / 2) * ratSq (rangeSum (P.g0 gF) (P.g1 gF)
+      (fun c => (β c).abs)) := by
+    rw [← Rat.mul_assoc, Rat.mul_comm (1 / 2) (P.gWeight gF), Rat.div_def, Rat.div_def, Rat.one_mul]
+  rw [← Rat.add_assoc]
+  exact r_tr haddLe (r_add_le hBase (hmul ▸ r_tr hhalfLe h2))
 
 private theorem primalGroupBlock_lower_sgl {P : UnifiedProb} {β : RVec P.p} (gF : Fin P.effNg)
     {gwBit l2sqLo sqBit gwSq regStart regMid regAfter : BitVec 64}
@@ -353,10 +361,12 @@ private theorem primalGroupBlock_lower_sgl {P : UnifiedProb} {β : RVec P.p} (gF
   obtain ⟨_, hGwF, haddLe⟩ := hadd hAfterF
   obtain ⟨_, hSqF, hgwLe⟩ := hgw hGwF
   obtain ⟨_, _, hSqNN, hSqLe⟩ := hsq hSqF
-  have hsnLe : f64ValRat sqBit ≤ s_g := rat_le_of_ratSq_le_of_nonneg hSqNN hs0 (by grind)
+  have hsnLe : f64ValRat sqBit ≤ s_g :=
+    rat_le_of_ratSq_le_of_nonneg hSqNN hs0 (r_tr hSqLe (r_tr hl2Le hsSq))
   rw [hgwEq] at hgwLe
   have h1 := Rat.mul_le_mul_of_nonneg_left hsnLe (P.hgWeight gF)
-  unfold UnifiedProb.blockPen; rw [hkind]; grind
+  unfold UnifiedProb.blockPen; rw [hkind, ← Rat.add_assoc]
+  exact r_tr haddLe (r_add_le hBase (r_tr hgwLe h1))
 
 private theorem primalGroupBlock_lower_skip {P : UnifiedProb} {β : RVec P.p} (gF : Fin P.effNg)
     {regStart regMid : BitVec 64}
@@ -373,10 +383,10 @@ private theorem primalGroupBlock_lower_skip {P : UnifiedProb} {β : RVec P.p} (g
   | elitist =>
     have h1 := Rat.mul_nonneg (rat_div_nonneg (P.hgWeight gF) (by decide : (0 : Rat) < 2))
       (ratSq_nonneg (rangeSum (P.g0 gF) (P.g1 gF) (fun c => (β c).abs)))
-    grind
+    rw [← Rat.add_assoc]; exact r_tr hBase (r_le_add_r h1)
   | groupSgl =>
     have h1 := Rat.mul_nonneg (P.hgWeight gF) hs0
-    grind
+    rw [← Rat.add_assoc]; exact r_tr hBase (r_le_add_r h1)
 
 private theorem primalLoop5_lower_step {P : UnifiedProb} {β : RVec P.p} {g : Nat}
     (hg : g < P.effNg) {reg_lo regAfter : BitVec 64}
@@ -393,7 +403,7 @@ private theorem primalLoop5_lower_step {P : UnifiedProb} {β : RVec P.p} {g : Na
   have hPrev := hregInv sβ hsβ
   have hCur := hBlk (sβ ⟨g, hg⟩) (hsβ ⟨g, hg⟩).1 (hsβ ⟨g, hg⟩).2
   rw [finSum_prefix_step g hg (fun k => P.blockPen k β (sβ k))]
-  grind
+  exact r_tr hCur (Rat.add_le_add_right.mpr hPrev)
 
 private theorem primalFinal_lower_obj {P : UnifiedProb} {β : RVec P.p}
     {fit_lo reg_lo pLo : BitVec 64}
@@ -413,25 +423,55 @@ private theorem primalFinal_lower_obj {P : UnifiedProb} {β : RVec P.p}
       finSum (fun k : Fin P.effNg => P.blockPen k β (sβ k)) :=
     finSum_congr fun k => by simp [k.isLt]
   rw [hFull] at hRegLe
-  unfold UnifiedProb.unifiedObj; grind
+  unfold UnifiedProb.unifiedObj
+  exact r_tr haddLe (r_add_le hFitBd hRegLe)
 
-/-! ## 2. Structural Sub-ASTs (`c0_subexpr!`) & Sliced WP Phases -/
+/-! ## 2. Structural Sub-AST Slices (`c0_subexpr_slice!`) & Sliced WP Phases -/
 
-private c0_subexpr! plResSub from bwen_vsolv_primal_lower_body at
-  [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF]
+private c0_subexpr_slice! plHeadSlice from bwen_vsolv_primal_lower_body at [] cut
+  [kRes at [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF]]
 
-private c0_subexpr! plFitSub from plResSub at
-  [to_group, body 0, to_jnz, jnzF]
+private c0_subexpr_slice! plResSlice from bwen_vsolv_primal_lower_body at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF] cut
+  [kFit at [to_group, body 0, to_jnz, jnzF]]
 
-private c0_subexpr! plRegSub from plFitSub at
-  [to_group, body 0, to_group, body 0, to_jnz, jnzF]
+private c0_subexpr_slice! plFitSlice from bwen_vsolv_primal_lower_body at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF,
+   to_group, body 0, to_jnz, jnzF] cut
+  [kReg at [to_group, body 0, to_group, body 0, to_jnz, jnzF]]
 
-private c0_subexpr! plGrpInnerSub from plRegSub at
-  [to_jnz, jnzT, to_group, body 0, to_group, body 0, to_group, body 0, to_jnz, jnzT,
-   to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0]
+private c0_subexpr_slice! plRegSlice from bwen_vsolv_primal_lower_body at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF,
+   to_group, body 0, to_jnz, jnzF,
+   to_group, body 0, to_group, body 0, to_jnz, jnzF] cut
+  [kGrpIn at [to_jnz, jnzT, to_group, body 0, to_group, body 0, to_group, body 0, to_jnz, jnzT,
+    to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0]]
 
-private c0_subexpr! plGrpPenSub from plGrpInnerSub at
-  [to_group, body 0, to_jnz, jnzF]
+private c0_subexpr_slice! plGrpInnerSlice from bwen_vsolv_primal_lower_body at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF,
+   to_group, body 0, to_jnz, jnzF,
+   to_group, body 0, to_group, body 0, to_jnz, jnzF,
+   to_jnz, jnzT, to_group, body 0, to_group, body 0, to_group, body 0, to_jnz, jnzT,
+   to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0] cut
+  [kGrpPen at [to_group, body 0, to_jnz, jnzF]]
+
+private c0_subexpr_slice! plGrpPenSlice from bwen_vsolv_primal_lower_body at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF,
+   to_group, body 0, to_jnz, jnzF,
+   to_group, body 0, to_group, body 0, to_jnz, jnzF,
+   to_jnz, jnzT, to_group, body 0, to_group, body 0, to_group, body 0, to_jnz, jnzT,
+   to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0,
+   to_group, body 0, to_jnz, jnzF] cut []
+
+private theorem pl_decomp (probPtr betaPtr work2nPtr : BitVec 64) :
+    bwen_vsolv_primal_lower_body Val Cont (probPtr, betaPtr, work2nPtr, ()) =
+      plHeadSlice probPtr betaPtr work2nPtr fun n p aPtr =>
+        plResSlice probPtr betaPtr work2nPtr n p aPtr fun j3 nnz =>
+          plFitSlice work2nPtr n aPtr nnz fun r2Lo =>
+            plRegSlice probPtr j3 r2Lo fun Js5 regLo g g0 g1 kd gw =>
+              plGrpInnerSlice probPtr betaPtr regLo g0 g1 kd gw fun j5a regC l1Lo l2sqLo =>
+                plGrpPenSlice Js5 g kd gw j5a regC l1Lo l2sqLo :=
+  rfl
 
 private def PlMem (probPtr betaPtr work2nPtr aPtr : BitVec 64)
     (ps : BwenProbStruct) (pb : ProbBufs) (betaWs rWs aWs : List (BitVec 64))
@@ -477,6 +517,119 @@ private theorem plMem_grp_pos {probPtr betaPtr work2nPtr aPtr : BitVec 64}
       array64 betaPtr betaWs ⋆ array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R) m := by
   unfold PlMem at hm; simp only [hne, ↓reduceIte] at hm; exact hm
 
+private theorem sep_pl_0 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A0 ⋆ (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A0 ⋆ (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_1 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A1 ⋆ (A0 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A1 ⋆ (A0 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_2 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A2 ⋆ (A0 ⋆ A1 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A2 ⋆ (A0 ⋆ A1 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_3 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A3 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A3 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_4 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A4 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A4 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_5 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A5 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A5 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_6 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A6 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A6 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_7 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A7 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A7 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_9 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A9 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A9 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_10 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A10 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A10 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_10_back {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop}
+    {m : Mem 64} (h : (A10 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A11 ⋆ R)) m) :
+    (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m :=
+  (by fperm : (A10 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A11 ⋆ R)) =
+    (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) ▸ h
+
+private theorem sep_pl_11 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (A11 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (A11 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ R))) ▸ h
+
+private theorem sep_pl_11_back {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop}
+    {m : Mem 64} (h : (A11 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ R)) m) :
+    (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m :=
+  (by fperm : (A11 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ R)) =
+    (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) ▸ h
+
+private theorem sep_pl_g0 {A0 A1 A2 A3 A4 A5 A6 A7 G0 G1 G2 A9 A10 A11 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ (G0 ⋆ G1 ⋆ G2) ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (G0 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ G1 ⋆ G2 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ (G0 ⋆ G1 ⋆ G2) ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (G0 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ G1 ⋆ G2 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_g1 {A0 A1 A2 A3 A4 A5 A6 A7 G0 G1 G2 A9 A10 A11 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ (G0 ⋆ G1 ⋆ G2) ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (G1 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ G0 ⋆ G2 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ (G0 ⋆ G1 ⋆ G2) ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (G1 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ G0 ⋆ G2 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_g2 {A0 A1 A2 A3 A4 A5 A6 A7 G0 G1 G2 A9 A10 A11 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ (G0 ⋆ G1 ⋆ G2) ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    (G2 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ G0 ⋆ G1 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ (G0 ⋆ G1 ⋆ G2) ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    (G2 ⋆ (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ G0 ⋆ G1 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R))) ▸ h
+
+private theorem sep_pl_of_prob {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : ((A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ A9 ⋆ (A10 ⋆ A11) ⋆ R) m) :
+    (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m :=
+  (by fperm : ((A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ A9 ⋆ (A10 ⋆ A11) ⋆ R) =
+    (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R)) ▸ h
+
+private theorem sep_prob_of_pl {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) m) :
+    ((A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ A9 ⋆ (A10 ⋆ A11) ⋆ R) m :=
+  (by fperm : (A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ R) =
+    ((A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ A9 ⋆ (A10 ⋆ A11) ⋆ R)) ▸ h
+
 private theorem wp_pl_ld_prob {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -487,7 +640,7 @@ private theorem wp_pl_ld_prob {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
       ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] :
         List (BitVec 64))[i]'(list_lt 13 rfl hi) = v)
     (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨v, hv ▸ ha ▸ loadVal_array64 (list_lt 13 rfl hi) (fperm% [PlMem] hm), hk⟩
+  ⟨v, hv ▸ ha ▸ loadVal_array64 (list_lt 13 rfl hi) (sep_pl_0 hm), hk⟩
 
 private theorem wp_pl_ld_beta {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -497,7 +650,7 @@ private theorem wp_pl_ld_beta {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     (ha : a.val = betaPtr + j * 8#64) (hj : j.toNat < betaWs.length)
     (hk : wp Γ Q X (k (betaWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨betaWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx betaPtr j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx betaPtr j)) ▸ loadVal_array64 hj (sep_pl_9 hm), hk⟩
 
 private theorem wp_pl_ld_lo {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -507,7 +660,7 @@ private theorem wp_pl_ld_lo {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
     (ha : a.val = ps.pLo + j * 8#64) (hj : j.toNat < pb.loWs.length)
     (hk : wp Γ Q X (k (pb.loWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.loWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pLo j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx ps.pLo j)) ▸ loadVal_array64 hj (sep_pl_6 hm), hk⟩
 
 private theorem wp_pl_ld_hi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -517,7 +670,7 @@ private theorem wp_pl_ld_hi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
     (ha : a.val = ps.pHi + j * 8#64) (hj : j.toNat < pb.hiWs.length)
     (hk : wp Γ Q X (k (pb.hiWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.hiWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pHi j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx ps.pHi j)) ▸ loadVal_array64 hj (sep_pl_7 hm), hk⟩
 
 private theorem wp_pl_ld_y {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -527,7 +680,7 @@ private theorem wp_pl_ld_y {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {
     (ha : a.val = ps.pY + i * 8#64) (hi : i.toNat < pb.yWs.length)
     (hk : wp Γ Q X (k (pb.yWs[i.toNat]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.yWs[i.toNat]'hi,
-    (ha.trans (bv64_addr_idx ps.pY i)) ▸ loadVal_array64 hi (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx ps.pY i)) ▸ loadVal_array64 hi (sep_pl_2 hm), hk⟩
 
 private theorem wp_pl_ld_lp {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -537,7 +690,7 @@ private theorem wp_pl_ld_lp {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
     (ha : a.val = ps.pLamPos + j * 8#64) (hj : j.toNat < pb.lpWs.length)
     (hk : wp Γ Q X (k (pb.lpWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.lpWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pLamPos j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx ps.pLamPos j)) ▸ loadVal_array64 hj (sep_pl_3 hm), hk⟩
 
 private theorem wp_pl_ld_ln {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -547,7 +700,7 @@ private theorem wp_pl_ld_ln {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
     (ha : a.val = ps.pLamNeg + j * 8#64) (hj : j.toNat < pb.lnWs.length)
     (hk : wp Γ Q X (k (pb.lnWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.lnWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pLamNeg j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx ps.pLamNeg j)) ▸ loadVal_array64 hj (sep_pl_4 hm), hk⟩
 
 private theorem wp_pl_ld_rho {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -557,7 +710,7 @@ private theorem wp_pl_ld_rho {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     (ha : a.val = ps.pRho + j * 8#64) (hj : j.toNat < pb.rhoWs.length)
     (hk : wp Γ Q X (k (pb.rhoWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.rhoWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pRho j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx ps.pRho j)) ▸ loadVal_array64 hj (sep_pl_5 hm), hk⟩
 
 private theorem wp_pl_ld_x {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -569,7 +722,7 @@ private theorem wp_pl_ld_x {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {
     (hk : wp Γ Q X (k (pb.xWs[j.toNat * ps.n.toNat + kt.toNat]'hidx)) m) :
     wp Γ Q X (.load f64 a k) m :=
   ⟨pb.xWs[j.toNat * ps.n.toNat + kt.toNat]'hidx,
-    (ha.trans (bv64_addr_x_idx ps.pX j ps.n kt)) ▸ loadVal_array64 hidx (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_x_idx ps.pX j ps.n kt)) ▸ loadVal_array64 hidx (sep_pl_1 hm), hk⟩
 
 private theorem wp_pl_ld_r {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -579,7 +732,7 @@ private theorem wp_pl_ld_r {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {
     (ha : a.val = work2nPtr + i * 8#64) (hi : i.toNat < rWs.length)
     (hk : wp Γ Q X (k (rWs[i.toNat]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨rWs[i.toNat]'hi,
-    (ha.trans (bv64_addr_idx work2nPtr i)) ▸ loadVal_array64 hi (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx work2nPtr i)) ▸ loadVal_array64 hi (sep_pl_10 hm), hk⟩
 
 private theorem wp_pl_ld_a {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -589,7 +742,7 @@ private theorem wp_pl_ld_a {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {
     (ha : a.val = aPtr + i * 8#64) (hi : i.toNat < aWs.length)
     (hk : wp Γ Q X (k (aWs[i.toNat]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨aWs[i.toNat]'hi,
-    (ha.trans (bv64_addr_idx aPtr i)) ▸ loadVal_array64 hi (fperm% [PlMem] hm), hk⟩
+    (ha.trans (bv64_addr_idx aPtr i)) ▸ loadVal_array64 hi (sep_pl_11 hm), hk⟩
 
 private theorem wp_pl_st_r {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -601,8 +754,8 @@ private theorem wp_pl_st_r {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {
       wp Γ Q X cont m') :
     wp Γ Q X (.store (t := f64) v a cont) m :=
   let haddr := ha.trans (bv64_addr_idx work2nPtr i)
-  let ⟨hok, hst⟩ := store_array64_f64 (a := work2nPtr) v.val hi (fperm% [PlMem] hm)
-  ⟨haddr ▸ hok, hk _ (fperm% [PlMem] (haddr ▸ hst))⟩
+  let ⟨hok, hst⟩ := store_array64_f64 (a := work2nPtr) v.val hi (sep_pl_10 hm)
+  ⟨haddr ▸ hok, hk _ (sep_pl_10_back (haddr ▸ hst))⟩
 
 private theorem wp_pl_st_a {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -614,8 +767,8 @@ private theorem wp_pl_st_a {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {
       wp Γ Q X cont m') :
     wp Γ Q X (.store (t := f64) v a cont) m :=
   let haddr := ha.trans (bv64_addr_idx aPtr i)
-  let ⟨hok, hst⟩ := store_array64_f64 (a := aPtr) v.val hi (fperm% [PlMem] hm)
-  ⟨haddr ▸ hok, hk _ (fperm% [PlMem] (haddr ▸ hst))⟩
+  let ⟨hok, hst⟩ := store_array64_f64 (a := aPtr) v.val hi (sep_pl_11 hm)
+  ⟨haddr ▸ hok, hk _ (sep_pl_11_back (haddr ▸ hst))⟩
 
 private theorem wp_pl_ld_gPtr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -627,7 +780,7 @@ private theorem wp_pl_ld_gPtr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     (hk : wp Γ Q X (k (pb.gPtrWs[idx.toNat]'hi)) m) : wp Γ Q X (.load i32 a k) m :=
   ⟨pb.gPtrWs[idx.toNat]'hi,
     (ha.trans (bv64_addr_idx4 ps.pGroupPtr idx)) ▸
-      loadVal_array (t := i32) (by decide) hi (fperm% (plMem_grp_pos hm hne)), hk⟩
+      loadVal_array (t := i32) (by decide) hi (sep_pl_g0 (plMem_grp_pos hm hne)), hk⟩
 
 private theorem wp_pl_ld_gKind {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -639,7 +792,7 @@ private theorem wp_pl_ld_gKind {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPos
     (hk : wp Γ Q X (k (pb.gKindWs[g.toNat]'hg)) m) : wp Γ Q X (.load i32 a k) m :=
   ⟨pb.gKindWs[g.toNat]'hg,
     (ha.trans (bv64_addr_idx4 ps.pGroupKind g)) ▸
-      loadVal_array (t := i32) (by decide) hg (fperm% (plMem_grp_pos hm hne)), hk⟩
+      loadVal_array (t := i32) (by decide) hg (sep_pl_g1 (plMem_grp_pos hm hne)), hk⟩
 
 private theorem wp_pl_ld_gW {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -651,7 +804,7 @@ private theorem wp_pl_ld_gW {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
     (hk : wp Γ Q X (k (pb.gWws[g.toNat]'hg)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.gWws[g.toNat]'hg,
     (ha.trans (bv64_addr_idx ps.pGroupW g)) ▸
-      loadVal_array64 hg (fperm% (plMem_grp_pos hm hne)), hk⟩
+      loadVal_array64 hg (sep_pl_g2 (plMem_grp_pos hm hne)), hk⟩
 
 private theorem lt_pow64_of_le_dim {n : Nat} (h : n ≤ bwenMaxDim) : n < 2 ^ 64 :=
   Nat.lt_of_le_of_lt h (by decide)
@@ -685,8 +838,8 @@ private theorem pl_grp_pen_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
           f64ValRat xs.2.1 ≤ finSum (fun k : Fin P.effNg =>
             if k.val < xs.2.2.1.toNat then P.blockPen k β (sβ k) else 0)) →
       J5 xs m3) :
-    wp Γ Q X (plGrpPenSub (J5, ()) g kd gw j5a regC l1Lo l2sqLo) m3 := by
-  unfold plGrpPenSub
+    wp Γ Q X (plGrpPenSlice (J5, ()) g kd gw j5a regC l1Lo l2sqLo) m3 := by
+  unfold plGrpPenSlice
   let gF : Fin P.effNg := ⟨g.toNat, hgLt⟩
   have hEffLt64 : P.effNg < 2 ^ 64 := primal_effNg_lt64 P
   have ⟨hElIff, hSglIff, _⟩ := bwen_gkind_decode_cases hkdDec
@@ -829,8 +982,9 @@ private theorem pl_grp_inner_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
               P.blockPen k (fun j => f64ValRat (betaWs.getD j.val 0#64)) (sβ k)
             else 0)) →
       J5 xs m3) :
-    wp Γ Q X (plGrpInnerSub probPtr betaPtr (J5, ()) reg_lo g g0 g1 kd gw) m3 := by
-  unfold plGrpInnerSub
+    wp Γ Q X (plGrpInnerSlice probPtr betaPtr reg_lo g0 g1 kd gw
+      fun j5a regC l1Lo l2sqLo => plGrpPenSlice (J5, ()) g kd gw j5a regC l1Lo l2sqLo) m3 := by
+  unfold plGrpInnerSlice
   let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   rcases hVal with ⟨_, _, _, _, _, _, _, _, _, _, _,
     _, _, hlpL, hlnL, hrhoL, _, _, _, _, _, hC, _, _⟩
@@ -852,7 +1006,8 @@ private theorem pl_grp_inner_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     (fun J5a hJ5a => ?_) (fun J5a (j5a, regC, l1Lo, l2sqLo, ()) hinv5a ih5a => ?_)
   · fsteps_straight
     refine hJ5a (g0, reg_lo, 0#64, 0#64, ()) ⟨hg0Eq ▸ Nat.le_refl _,
-      hg0Eq ▸ Nat.le_of_lt hg01, hregLoF, by rw [hg0Eq, rangeSum_empty]; grind, ?_, ?_⟩
+      hg0Eq ▸ Nat.le_of_lt hg01, hregLoF,
+      by rw [hg0Eq, rangeSum_empty, Rat.add_zero]; exact Rat.le_refl, ?_, ?_⟩
     · exact ⟨f64IsFinite_zero, by rw [f64ValRat_zero]; exact Rat.le_refl,
         by rw [hg0Eq, rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl⟩
     · exact ⟨f64IsFinite_zero, by rw [f64ValRat_zero]; exact Rat.le_refl,
@@ -1106,8 +1261,8 @@ private theorem pl_grp_inner_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       have hj5aEq : j5a.toNat = P.g1 gF := eq_of_le_of_not_ult hg1Eq hj5aLe hGeB
       rw [hj5aEq] at hregC hl1C hl2C
       dsimp only
-      fsplit_wp (pl_grp_pen_wp hAddLo hMulLo hSqrtLo hQ_ninf hgLt hkdDec hgwV hregC hl1C hl2C
-        hregInv ih5)
+      exact pl_grp_pen_wp hAddLo hMulLo hSqrtLo hQ_ninf hgLt hkdDec hgwV hregC hl1C hl2C
+        hregInv ih5
 
 private theorem pl_reg_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr j3 r2_lo : BitVec 64}
@@ -1133,8 +1288,10 @@ private theorem pl_reg_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
           P.NormBounds (fun j => f64ValRat (betaWs.getD j.val 0#64)) sβ →
           f64ValRat pLo ≤ P.unifiedObj (fun j => f64ValRat (betaWs.getD j.val 0#64)) sβ) →
       Q (pLo, ()) m') :
-    wp Γ Q X (plRegSub probPtr betaPtr j3 r2_lo) m3 := by
-  unfold plRegSub
+    wp Γ Q X (plRegSlice probPtr j3 r2_lo fun Js5 regLo g g0 g1 kd gw =>
+      plGrpInnerSlice probPtr betaPtr regLo g0 g1 kd gw fun j5a regC l1Lo l2sqLo =>
+        plGrpPenSlice Js5 g kd gw j5a regC l1Lo l2sqLo) m3 := by
+  unfold plRegSlice
   let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   have hVal0 := hVal
   rcases hVal with ⟨_, hPp, hPng, _, _, _, _, _, _, _, _,
@@ -1206,8 +1363,8 @@ private theorem pl_reg_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                   (fun _ (gw, ()) ⟨_, hgwV⟩ => ?_) (fun Jgw hJgw => ?_)
                 · fsteps_straight
                   dsimp only at hgwV ⊢
-                  fsplit_wp (pl_grp_inner_wp hAddLo hMulLo hSqrtLo hVal0 hbetaL hBetaFin hm4
-                    hQ_ninf hgLt hg0Eq hg1Eq hkdDec hgwV hregLoF hregInv ih5)
+                  exact pl_grp_inner_wp hAddLo hMulLo hSqrtLo hVal0 hbetaL hBetaFin hm4
+                    hQ_ninf hgLt hg0Eq hg1Eq hkdDec hgwV hregLoF hregInv ih5
                 · fsteps_straight
                   refine wp_pl_ld_prob 2 ps.nGroups hm4 rfl (by decide) rfl ?_
                   fsteps_straight
@@ -1361,8 +1518,11 @@ private theorem pl_fit_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
           P.NormBounds (fun j => f64ValRat (betaWs.getD j.val 0#64)) sβ →
           f64ValRat pLo ≤ P.unifiedObj (fun j => f64ValRat (betaWs.getD j.val 0#64)) sβ) →
       Q (pLo, ()) m') :
-    wp Γ Q X (plFitSub probPtr betaPtr work2nPtr ps.n aPtr j3 nnz) m3 := by
-  unfold plFitSub
+    wp Γ Q X (plFitSlice work2nPtr ps.n aPtr nnz fun r2Lo =>
+      plRegSlice probPtr j3 r2Lo fun Js5 regLo g g0 g1 kd gw =>
+        plGrpInnerSlice probPtr betaPtr regLo g0 g1 kd gw fun j5a regC l1Lo l2sqLo =>
+          plGrpPenSlice Js5 g kd gw j5a regC l1Lo l2sqLo) m3 := by
+  unfold plFitSlice
   let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   have hPn : ps.n.toNat = P.n := hVal.1
   have hPnLt64 : P.n < 2 ^ 64 := lt_pow64_of_le_dim P.hn.2
@@ -1495,8 +1655,8 @@ private theorem pl_fit_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
         have hi4Eq : i4.toNat = P.n := eq_of_le_of_not_ult hPn hi4Le hGeB
         rw [hi4Eq] at hr2Inv
         dsimp only
-        fsplit_wp (pl_reg_wp hAddLo hMulLo hSqrtLo hVal hbetaL hrL3 haL3 hBetaFin hBoxFeas
-          hr2Inv hm4 hQ_ninf hRetFin)
+        exact pl_reg_wp hAddLo hMulLo hSqrtLo hVal hbetaL hrL3 haL3 hBetaFin hBoxFeas
+          hr2Inv hm4 hQ_ninf hRetFin
   · -- Entry: compute `coeff_hi`, `eta_term_hi` when `nnz > 0ULL`
     fsteps_straight
     refine wp_jnz_split (fun _ => ?_) (fun hZeroB => ?_)
@@ -1577,8 +1737,12 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
           P.NormBounds (fun j => f64ValRat (betaWs.getD j.val 0#64)) sβ →
           f64ValRat pLo ≤ P.unifiedObj (fun j => f64ValRat (betaWs.getD j.val 0#64)) sβ) →
       Q (pLo, ()) m') :
-    wp Γ Q X (plResSub probPtr betaPtr work2nPtr ps.n ps.p aPtr) ml := by
-  unfold plResSub
+    wp Γ Q X (plResSlice probPtr betaPtr work2nPtr ps.n ps.p aPtr fun j3 nnz =>
+      plFitSlice work2nPtr ps.n aPtr nnz fun r2Lo =>
+        plRegSlice probPtr j3 r2Lo fun Js5 regLo g g0 g1 kd gw =>
+          plGrpInnerSlice probPtr betaPtr regLo g0 g1 kd gw fun j5a regC l1Lo l2sqLo =>
+            plGrpPenSlice Js5 g kd gw j5a regC l1Lo l2sqLo) ml := by
+  unfold plResSlice
   let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   have hVal0 := hVal
   rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _,
@@ -1695,8 +1859,8 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       have hOutFull : PrimalResOuterInv P β P.p nnz.toNat rWs3 aWs3 := hj3Eq ▸ hOut3
       have hQ_ninf : Q (0xFFF0000000000000#64, ()) m3 := hRetNInf rWs3 aWs3 m3 hrL3 haL3 hm3
       dsimp only
-      fsplit_wp (pl_fit_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
-        hBetaFin hBoxFeas hOutFull hm3 hQ_ninf hRetFin)
+      exact pl_fit_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
+        hBetaFin hBoxFeas hOutFull hm3 hQ_ninf hRetFin
 
 /-- `bwen_vsolv_primal_lower` satisfies `bwenVsolvPrimalLowerSpec` with zero `sorry`. -/
 public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
@@ -1711,7 +1875,8 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
       Func.wp Γ bwen_vsolv_primal_lower_body xs m Q X := by
   rintro ⟨probPtr, betaPtr, work2nPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, betaWs, w2nWs, R, hm, hVal, hbetaL, hw2nL, hQ⟩
-  unfold Func.wp bwen_vsolv_primal_lower_body
+  refine func_wp_eq (pl_decomp probPtr betaPtr work2nPtr) ?_
+  unfold plHeadSlice
   let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   have hVal0 := hVal
   rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _,
@@ -1728,7 +1893,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
     unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
     rw [array64_split_at work2nPtr w2nWs P.n h2nLe,
       (addr_mul8 work2nPtr ps.n P.n hPn).symm] at hm
-    exact fperm% [PlMem] hm
+    exact sep_pl_of_prob hm
   clear hm
   fsteps_straight
   refine wp_pl_ld_prob 0 ps.n hmUnf0 (BitVec.add_zero probPtr).symm (by decide) rfl ?_
@@ -1748,7 +1913,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
       (fun h => by rw [f64IsFinite_ninf] at h; cases h)
     unfold ProbMem BwenProbMem BwenProbStruct.toWords
     rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-    exact fperm% [PlMem] hm'
+    exact sep_prob_of_pl hm'
   have hRetFin : ∀ (rWs aWs : List (BitVec 64)) (pLo : BitVec 64) (m' : Mem 64),
       rWs.length = P.n → aWs.length = P.n →
       PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m' →
@@ -1761,7 +1926,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
       (by rw [List.length_append, hrL, haL, Nat.two_mul]) ?_ (fun _ => hres)
     unfold ProbMem BwenProbMem BwenProbStruct.toWords
     rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-    exact fperm% [PlMem] hm'
+    exact sep_prob_of_pl hm'
   -- Loop 1: verify finiteness + box feasibility of `beta[0..p)`
   refine wp_loop_inv_same (ts := [i64])
     (fun (j, ()) => j.toNat ≤ P.p ∧
@@ -1880,8 +2045,8 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
             primalResOuterInv_of_init hrL haL (fun k => (hY k).2)
               (fun k => hinit k (by rw [hiEq]; exact k.isLt))
           dsimp only
-          fsplit_wp (pl_res_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
-            hBetaFin hBoxFeas hInitAll hml hRetNInf hRetFin)
+          exact pl_res_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
+            hBetaFin hBoxFeas hInitAll hml hRetNInf hRetFin
 
 #assert_std3 bwen_vsolv_primal_lower_wp
 

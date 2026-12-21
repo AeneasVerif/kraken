@@ -59,7 +59,7 @@ open Kraken
 #guard vibesat_card_refute.name == "vibesat_card_refute"
 #guard vibesat_card_refute.as == [i64]
 #guard vibesat_card_refute.rs == [i64]
-#guard vibesatHostFns.length == 474
+#guard vibesatHostFns.length == 438
 #guard vibesatHostModule.checkAcyclic == true
 #guard vibesatHostModule.fns.any (·.name == "vibesat_card_uf_find")
 #guard vibesatHostModule.fns.any (·.name == "vibesat_card_refute")

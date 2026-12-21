@@ -14,6 +14,8 @@ import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # WP Soundness Proofs for AIGER Parsing & Remapping (`Cec/FrontDoor/Proofs/ParseAiger.lean`)
@@ -720,7 +722,7 @@ private theorem fd_latch_sum_lt {M I L A idx : Nat}
     (hMax : M ≤ 0x03FFFFFE) (hEq : M = I + L + A) (hIdx : idx < L) :
     I + 1 + idx < 2 ^ 31 := by omega
 
-private theorem fd_parse_latches_core (Γ : Env)
+public theorem fd_parse_latches_core (Γ : Env)
     (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec)
     (cx : BitVec 64) (isImpl : BitVec 32) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
     (s : FdCtxState) (bufPtr bufLen pos0 : BitVec 64) (vI vL vM : BitVec 32)
@@ -1269,5 +1271,7 @@ public theorem fd_parse_latches_wp (Γ : Env)
     (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec) :
     ∀ xs m Q X, fdParseLatchesSpec xs m Q X → Func.wp Γ fd_parse_latches_body xs m Q X :=
   fd_parse_latches_wp_of (fun h => h) FdInitOk fdInitOk_to_base Γ hPch hPnum
+
+#assert_std3 fd_parse_latches_core
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

@@ -91,11 +91,11 @@ def sbRd32List (b : SizedBytes) : Nat → Nat → Array UInt32 → Option (Array
     | some (w, pos') => sbRd32List b k pos' (acc.push w)
     | none => none
 
-/-- Linear-time reversed-list `CEC2` gate parser directly over `SizedBytes` (used for tiny mutants).
--/
-def sbParseGatesRev (b : SizedBytes) (nPi total pos idx : Nat)
-    (accRev : List (UInt32 × UInt32)) : Option (Array (UInt32 × UInt32) × Nat) :=
-  if idx < total then
+/-- Structurally recursive helper for `sbParseGatesRev` (pure `Nat` recursion). -/
+def sbParseGatesRevAux (b : SizedBytes) (nPi pos idx : Nat)
+    (accRev : List (UInt32 × UInt32)) : Nat → Option (Array (UInt32 × UInt32) × Nat)
+  | 0 => some (Array.mk accRev.reverse, pos)
+  | rem + 1 =>
     match sbRd32LE b pos with
     | none => none
     | some (lhs, pos1) =>
@@ -104,12 +104,15 @@ def sbParseGatesRev (b : SizedBytes) (nPi total pos idx : Nat)
       | some (rhs, pos2) =>
         let nd := nPi + 1 + idx
         if (lhs >>> 1).toNat < nd && (rhs >>> 1).toNat < nd then
-          sbParseGatesRev b nPi total pos2 (idx + 1) ((lhs, rhs) :: accRev)
+          sbParseGatesRevAux b nPi pos2 (idx + 1) ((lhs, rhs) :: accRev) rem
         else
           none
-  else
-    some (Array.mk accRev.reverse, pos)
-termination_by total - idx
+
+/-- Linear-time reversed-list `CEC2` gate parser directly over `SizedBytes` (used for tiny mutants).
+-/
+def sbParseGatesRev (b : SizedBytes) (nPi total pos idx : Nat)
+    (accRev : List (UInt32 × UInt32)) : Option (Array (UInt32 × UInt32) × Nat) :=
+  sbParseGatesRevAux b nPi pos idx accRev (total - idx)
 
 /-- Linear-time `CEC2` output-pair parser directly over `SizedBytes`. -/
 def sbParseOutPairs (b : SizedBytes) (origLen : Nat) :
@@ -524,7 +527,10 @@ private theorem parseGates_sb_toList (b : SizedBytes) (nPi total pos idx : Nat)
       sbParseGatesRev b nPi total pos idx accRev := by
   unfold parseGates sbParseGatesRev
   by_cases hlt : idx < total
-  · simp only [hlt, ↓reduceIte, rd32LE_sb_toList]
+  · have hsub : total - idx = (total - (idx + 1)) + 1 := by omega
+    rw [hsub]
+    dsimp only [sbParseGatesRevAux]
+    simp only [hlt, ↓reduceIte, rd32LE_sb_toList]
     cases sbRd32LE b pos with
     | none => rfl
     | some p1 =>
@@ -539,7 +545,10 @@ private theorem parseGates_sb_toList (b : SizedBytes) (nPi total pos idx : Nat)
         · exact parseGates_sb_toList b nPi total pos2 (idx + 1) (acc.push (lhs, rhs))
             ((lhs, rhs) :: accRev) (by simp [hAcc])
         · rfl
-  · simp only [hlt, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, and_true]
+  · have hsub : total - idx = 0 := by omega
+    rw [hsub]
+    dsimp only [sbParseGatesRevAux]
+    simp only [hlt, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, and_true]
     cases acc with
     | mk l => exact congrArg Array.mk hAcc
 termination_by total - idx
