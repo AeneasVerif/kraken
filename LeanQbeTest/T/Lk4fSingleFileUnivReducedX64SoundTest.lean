@@ -27,13 +27,14 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 
 Strictly X64-isolated additive leaf theorem suite (`checkEnvNoArm`, `0` `public import`, `<= std3`,
 `#assert_std3` + `checkAllowedAxioms`, `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0`
-`maxHeartbeats`) for Wave-E Track `SF-E2a` (Round-2 remediation + `SF-D1b` + `SF-E2b` + `SF-E2c`):
+`maxHeartbeats`) for Wave-E Track `SF-E2a` (Round-3 populated-cache zone WPs + `SF-D1b` + `SF-E2b`
++ `SF-E2c`):
 
 Directly instantiates ALL canonical Pass-1/Pass-2 semantic environments (`sfCanonΓplain`,
 `sfNativeBinPlainΓ`, `sfCanonΓWithNb`), wires directly onto merged `SF-E2b`+`SF-E2c` total-safety
 step-indexed drivers (`sfUnivStepNativePostCastB`, `sfUnivStepStreamPolicyOk`,
-`sfUnivModeVArenaDomChecked`), freeing-safe `LkIndHeapExtFaithful`, general 12-ctor/8-ctor C0 WPs
-(`sfExprCheckStructuralGenSpec`, `sfEnvUpdateCleanSingleGenSpec`), AND `SF-D1b` universal slab
+`sfUnivModeVArenaDomChecked`), populated-cache `LkIndHeapZoneFaithful`, general 12-ctor/8-ctor C0
+WPs (`sfExprCheckStructuralGenSpec`, `sfEnvUpdateCleanSingleGenSpec`), AND `SF-D1b` universal slab
 independence:
 
 1. **`kraken_x64_leankernel_kissat_sound_reduced`** (`1,398`-fn Kissat x86-64 `RoCodeImage`):
@@ -41,15 +42,17 @@ independence:
    - **ZERO `hPre`, ZERO `filePtr ≠ 0`, ZERO policy/domain hyps on `#[bs_kissat, mv_kissat]`!**
    - Takes ONLY `(hTc, hSafe)` — single-step `SF-E1` + `SF-E2b` contracts!
 2. **`kraken_x64_leankernel_multibin_sound_reduced`** (`1,514`-fn 6-binary x86-64 `RoCodeImage`):
-   - Reduces `Multi6AlignedSlabIndepHyp` to **ONLY `CecFdPairTailRelocHyp`** via
-     `multi6_universal_alignedSlabIndep_of_fdPairHyp` (`5/6` binaries discharged unconditionally!),
+   - Takes `hpoly : Lk4fSingleFileMultiBinX64Emit.Multi6AlignedSlabIndepHyp` plus `(hTc, hSafe)`
+     (while `kraken_x64_leankernel_reduced_nonvacuity` additionally witnesses `SF-D1b`'s
+     unconditional `multi5_universal_alignedSlabIndep` for `5/6` binaries and
+     `multi6_universal_alignedSlabIndep_of_fdPairHyp` for `6/6` modulo `CecFdPairTailRelocHyp`),
    - **ZERO policy/domain hyps on concrete `#[bs_kissat, mv_kissat]`!**
 3. **`kraken_x64_leankernel_plain_sound_reduced`** (`lkSfX64Built img`):
    - Plain-mode universal soundness taking ONLY `(hTc, hSafe)` over non-vacuous
      `sfUnivStepNativePostCastB`!
 4. **`kraken_x64_leankernel_reduced_nonvacuity`** (**`0` hypotheses — `type.isForall == false`!**):
    - Standalone zero-assumption witness suite proving non-empty 3-decl (`axDecl` + non-`Sort 0/1`
-     `defnDecl` + `thmDecl`) `sfCheckDeclHooksInSpec`, freeing-safe `inductDecl` inhabitation,
+     `defnDecl` + `thmDecl`) `sfCheckDeclHooksInSpec`, populated-cache `inductDecl` inhabitation,
      real Pass-2 `sfCanonΓWithNb` Mode-V concrete execution, `SF-4a` dispatch + local `add_decl`,
      general compiled-C0 `SF-3a` compat, concrete Kissat/BVProg/Lkmv checks, and all 6 native
      solver non-vacuity witnesses!
@@ -455,8 +458,8 @@ theorem kraken_x64_leankernel_multibin_sound_reduced
 /-- **Reduced-Assumption Plain AMD64 Soundness Theorem
 (`kraken_x64_leankernel_plain_sound_reduced`, `<= std3`, real `Amd64.Native.byteSemRoRel`):**
 Plain-mode universal `∀ bs` soundness on `lkSfX64Built img` over non-vacuous step-indexed
-`sfUnivStepNativePostCastB`, null-file-safe `SF-E2b` total safety, freeing-safe
-`LkIndHeapExtFaithful`, and general C0 WPs — taking ONLY `(hTc, hSafe)`! -/
+`sfUnivStepNativePostCastB`, null-file-safe `SF-E2b` total safety, populated-cache
+`LkIndHeapZoneFaithful`, and general C0 WPs — taking ONLY `(hTc, hSafe)`! -/
 theorem kraken_x64_leankernel_plain_sound_reduced
     (img : RoCodeImage) (hbuilt : lkSfX64Built img)
     (hTc : ∀ ro0, RoConformsAt lkSfAdLayerMod ro0 → LkSfCodeAddrsNonNull ro0 →
@@ -600,6 +603,81 @@ theorem kraken_x64_leankernel_reduced_nonvacuity :
      ⟨_, lrat_nonvacuous_empty.1⟩, ⟨_, order_nonvacuous_unaligned1.1⟩⟩,
     multi5_universal_alignedSlabIndep,
     multi6_universal_alignedSlabIndep_of_fdPairHyp⟩
+
+/-! ## 5b. Downstream `LkSfX64EmitLeaf` Unfolding & Equality Verification (`0` `import all`) -/
+
+private theorem emitLeaf_lkSfNbRoExports_rfl :
+    Lk4fSingleFileNativeBinX64Emit.lkSfNbRoExports =
+      lkSfRoExports ++ ["lk_sf_native_bin_cb", "bv_solve_bytes_buf"] := rfl
+
+private theorem emitLeaf_bvSolveTableRoDefs_rfl :
+    Lk4fSingleFileNativeBinX64Emit.bvSolveTableRoDefs =
+      [ RodataDef.ofBytes "lk_sf_nb_trig_bv_solve"
+          "LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf".toUTF8
+          (align := 1) (isGlobal := false)
+      , { name := "lk_sf_native_bin_table", align := 8
+          items :=
+            [ .roPtr "lk_sf_nb_trig_bv_solve" 0
+            , .bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64
+                "LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf".utf8ByteSize)).toArray)
+            , .fnPtr "bv_solve_bytes_buf"
+            , .bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 262144)).toArray)
+            , .bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 0)).toArray) ]
+          isGlobal := true } ] := rfl
+
+private theorem emitLeaf_checkCodeOffsetsPos_rfl (img : RoCodeImage) (syms : List Sym) :
+    Lk4fSingleFileNativeBinX64Emit.checkCodeOffsetsPos img syms =
+      (decide (img.codeSize ≤ img.text.size) &&
+       syms.all fun s =>
+         match img.entry? s with
+         | some off => decide (0 < off ∧ off < img.codeSize)
+         | none => false) := rfl
+
+private theorem emitLeaf_lkSfNbAllX64Code_rfl :
+    Lk4fSingleFileNativeBinX64Emit.lkSfNbAllX64Code =
+      lkSfX64AllCode ++ Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Code ++
+        Lk4fSingleFileNativeBinX64Emit.bvSolveFlatCode := rfl
+
+private theorem emitLeaf_lkSfNbX64Code_unfold_and_direct :
+    Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Code =
+      Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Raw.1 ∧
+    compileModuleGenDirectAux Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Ctx
+      Lk4fSingleFileX64AdPlan.lkSfAdX64Targ.toIsa
+      Lk4fSingleFileX64AdPlan.lkSfAdX64Targ.frame.raBytes
+      Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Ext0 [] 0 lkSfNativeBinMod.fns
+      Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Hints =
+      .ok (Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Code,
+           Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Bounds) :=
+  ⟨rfl, Lk4fSingleFileNativeBinX64Emit.lkSfNbX64_direct_eq⟩
+
+private theorem emitLeaf_bvSolveFlatCode_unfold_and_cert :
+    Lk4fSingleFileNativeBinX64Emit.bvSolveFlatCode =
+      [ NativeCec.ds0, NativeCec.ds1, NativeCec.ds2, NativeCec.ds3, NativeCec.ds4, NativeCec.ds5
+      , NativeCec.ds6, NativeCec.ds7, NativeCec.ds8, NativeCec.ds9, NativeCec.ds10, NativeCec.ds11
+      , NativeCec.ds12, NativeCec.ds13, NativeCec.ds14, NativeCec.ds15, NativeCec.ds16
+      , NativeCec.ds17, NativeCec.ds18, NativeCec.ds19, NativeCec.ds20, NativeCec.ds21
+      , NativeCec.ds22, NativeCec.ds23, NativeCec.ds24, NativeCec.ds25, NativeCec.ds26
+      , NativeCec.ds27, NativeCec.ds28, NativeCec.ds29, NativeCec.ds30, NativeCec.ds31
+      , NativeCec.ds32, NativeCec.ds33, NativeCec.ds34, NativeCec.ds35, NativeCec.ds36
+      , NativeCec.ds37, NativeCec.ds38, NativeCec.ds39, NativeCec.ds40, NativeCec.ds41
+      , NativeCec.ds42, NativeCec.ds43, NativeCec.ds44, NativeCec.ds45, NativeCec.ds46
+      , NativeCec.ds47, NativeCec.ds48, NativeCec.ds49, NativeCec.ds50, NativeCec.ds51
+      , NativeBvSolve.ds52, NativeBvSolve.ds53 ].flatten ∧
+    Lk4fSingleFileNativeBinX64Emit.bvSolveFlatCode = NativeBvSolve.bvSolveNativeCert.code :=
+  ⟨rfl, Lk4fSingleFileNativeBinX64Emit.bvSolveFlatCode_eq_cert⟩
+
+private theorem emitLeaf_lkSfNbX64Built_rfl (img : RoCodeImage) :
+    Lk4fSingleFileNativeBinX64Emit.lkSfNbX64Built img =
+      (assembleX64RoCodeImage {} Lk4fSingleFileNativeBinX64Emit.lkSfNbRoExports
+          Lk4fSingleFileNativeBinX64Emit.lkSfNbAllX64Code
+          Lk4fSingleFileNativeBinX64Emit.bvSolveTableRoDefs = .ok img ∧
+       img.toCodeImage.checkValid Lk4fSingleFileNativeBinX64Emit.lkSfNbRoExports =
+          .ok img.toCodeImage ∧
+       img.nxValid Lk4fSingleFileNativeBinX64Emit.lkSfNbRoExports = true ∧
+       checkRoImgConformsAt img Lk4fSingleFileNativeBinX64Emit.bvSolveTableRoDefs = true ∧
+       checkSfCbOffsetsPos img = true ∧
+       Lk4fSingleFileNativeBinX64Emit.checkCodeOffsetsPos img
+          ["lk_sf_native_bin_cb", "bv_solve_bytes_buf"] = true) := rfl
 
 /-! ## 6. Strict `0`-Hyp (`isForall == false`) & `<= std3` Axiom Hygiene Verification -/
 

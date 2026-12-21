@@ -2327,6 +2327,9 @@ theorem sfZoneCore_quotMkNameExp_sc_step {rt spec : BitVec 64} {H0 : LkHeapMap} 
 
 end
 
+#assert_std3 TopoFresh
+#assert_std3 StRcOk
+#assert_std3 SfZoneFresh
 #assert_std3 tempDagRcWf_worklistDropOomSafe
 #assert_std3 sfZoneFresh_mono
 #assert_std3 sfZoneFresh_mono_ext
