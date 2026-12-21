@@ -1751,6 +1751,14 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVAccelStrictWitne
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVNonIndWireBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVNonIndWireTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVNonIndWireWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeGate2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeGate4
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeKissat
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeLifts
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeScc
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVRootedCbSafeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeAll
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivModeVTotalSafeCb
