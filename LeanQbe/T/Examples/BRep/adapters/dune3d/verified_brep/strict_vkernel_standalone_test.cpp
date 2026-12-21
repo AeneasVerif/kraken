@@ -762,6 +762,59 @@ int main(int argc, char **argv)
                   && std::abs(mix_cav.exact_volume - exp_mc) < 1e-3,
               "14k. [P1-2] Mixed coord_scale Cyl(gd=1) DIFF Sphere(gd=10) BREP_WITH_VOIDS rescales slab z_lo/z_hi");
         maybe_export_analytic(step_dir, mix_cav, "st_v5d_p12_mixed_scale_cavity", exp_mc, 1, 2, 1e-6);
+
+        /* [R3 P0] Interior SPHERE / TORUS bulge bounding-box regressions (Viviani, Coax Sphere-Cyl, Toroidal Bead)! */
+        {
+            StrictAnalyticSolid viv_s, viv_c, viv_r, coax_c8, coax_r, bead_r;
+            AnalyticLoop2D c8_lp{true, false, 0, 0, 8, {}};
+            check(produce_analytic_revolve(semi10, o0, ux, vy, wz, 360.0, true, viv_s, err)
+                      && produce_analytic_extrude({c2_off}, o0, ux, vy, wz, -15.0, 15.0, viv_c, err)
+                      && analytic_boolean_op(viv_s, viv_c, BREP_VKAB_OP_DIFF, viv_r, err)
+                      && viv_r.bbox_min[1] <= -9.999 && viv_r.bbox_max[1] >= 9.999,
+                  "14l. [R3 P0] Viviani bbox_y covers [-10, 10] (interior spherical bulge included)");
+
+            StrictShell vb1_sh, vb2_sh, cb_sh, bb_sh;
+            StrictAnalyticSolid vb1, vb2, cb, bb;
+            check(make_box(0, 3, 0, 5, 8, 5, 1, vb1_sh, err) && promote_box_shell_to_analytic(vb1_sh, vb1, err)
+                      && make_box(-12, -4, -12, 12, 4, 12, 1, vb2_sh, err) && promote_box_shell_to_analytic(vb2_sh, vb2, err)
+                      && !analytic_boolean_op(viv_r, vb1, BREP_VKAB_OP_UNION, dummy, err)
+                      && !analytic_boolean_op(viv_r, vb1, BREP_VKAB_OP_DIFF, dummy, err)
+                      && !analytic_boolean_op(vb2, viv_r, BREP_VKAB_OP_UNION, dummy, err)
+                      && !analytic_boolean_op(vb2, viv_r, BREP_VKAB_OP_INTER, dummy, err),
+                  "14m. [R3 P0] Viviani vs overlapping/slit boxes fails closed (no false disjointness/containment)");
+
+            check(produce_analytic_extrude({c8_lp}, o0, ux, vy, wz, -15.0, 15.0, coax_c8, err)
+                      && analytic_boolean_op(viv_s, coax_c8, BREP_VKAB_OP_DIFF, coax_r, err)
+                      && coax_r.bbox_min[1] <= -9.999 && coax_r.bbox_max[1] >= 9.999
+                      && make_box(0, 85, -20, 50, 120, 20, 10, cb_sh, err) && promote_box_shell_to_analytic(cb_sh, cb, err)
+                      && !analytic_boolean_op(coax_r, cb, BREP_VKAB_OP_UNION, dummy, err),
+                  "14n. [R3 P0] Coax Sphere(10)-Cyl(8) bbox_y covers [-10,10] & UNION Box[0..5,8.5..12,-2..2] fails closed");
+
+            /* Toroidal bead: revolved off-axis circular arc centered at (r=10, z=0), minor r=4 from (r=10,-4) to (r=10,+4) + closing line */
+            AnalyticLoop2D bead_lp{};
+            bead_lp.segs = {
+                {true,  10.0, -4.0, 10.0,  4.0, 10.0, 0.0, 4.0, true},
+                {false, 10.0,  4.0, 10.0, -4.0,  0.0, 0.0, 0.0, true}
+            };
+            check(produce_analytic_revolve(bead_lp, o0, ux, vy, wz, 360.0, true, bead_r, err)
+                      && bead_r.bbox_min[1] <= -13.999 && bead_r.bbox_max[1] >= 13.999
+                      && make_box(0, 135, -10, 20, 160, 10, 10, bb_sh, err) && promote_box_shell_to_analytic(bb_sh, bb, err)
+                      && !analytic_boolean_op(bead_r, bb, BREP_VKAB_OP_UNION, dummy, err),
+                  "14o. [R3 P0] Toroidal bead (R=10,r=4) bbox_y covers [-14,14] & UNION Box[0..2,13.5..16,-1..1] fails closed");
+        }
+
+        /* [R3 P1] Isolated axis pinch-point vertex in 360-deg revolve MUST fail closed! */
+        {
+            AnalyticLoop2D pinch_lp{};
+            pinch_lp.segs = {
+                {false, 0.0,  0.0, 10.0,  0.0, 0,0,0,true},
+                {false, 10.0, 0.0, 10.0, 20.0, 0,0,0,true},
+                {false, 10.0,20.0,  5.0, 20.0, 0,0,0,true},
+                {false, 5.0, 20.0,  0.0,  0.0, 0,0,0,true}
+            };
+            check(!produce_analytic_revolve(pinch_lp, o0, ux, vy, wz, 360.0, true, dummy, err),
+                  "14p. [R3 P1] Isolated axis pinch-point vertex {(0,0)->(10,0)->(10,20)->(5,20)->(0,0)} fails closed");
+        }
     }
 
     if (!step_dir.empty()) {

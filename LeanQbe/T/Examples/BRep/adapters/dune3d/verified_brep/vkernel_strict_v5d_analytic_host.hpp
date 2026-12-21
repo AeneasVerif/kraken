@@ -235,6 +235,30 @@ struct StrictAnalyticSolid {
                 }
             }
         }
+        /* [R3 P0] Expand conservatively for interior SPHERE / TORUS surface bulges perpendicular to edges! */
+        const double inv_g = (double)coord_scale * 1e-6;
+        for (const auto &f : faces) {
+            if (f.surf_id >= surfs.size()) continue;
+            const auto &sf = surfs[f.surf_id];
+            if (sf.kind == BREP_VKAB_SURF_SPHERE) {
+                double so[3] = {(double)sf.cx * inv_g, (double)sf.cy * inv_g, (double)sf.cz * inv_g};
+                double R1 = (double)sf.r1 * inv_g;
+                for (int k = 0; k < 3; k++) {
+                    bbox_min[k] = std::min(bbox_min[k], so[k] - R1);
+                    bbox_max[k] = std::max(bbox_max[k], so[k] + R1);
+                }
+            } else if (sf.kind == BREP_VKAB_SURF_TORUS) {
+                double so[3] = {(double)sf.cx * inv_g, (double)sf.cy * inv_g, (double)sf.cz * inv_g};
+                double R1 = (double)sf.r1 * inv_g, R2 = (double)sf.r2 * inv_g;
+                double inv_fs = (sf.frame_scale > 0ULL) ? (1.0 / (double)sf.frame_scale) : 1.0;
+                double sw[3] = {(double)sf.wx * inv_fs, (double)sf.wy * inv_fs, (double)sf.wz * inv_fs};
+                for (int k = 0; k < 3; k++) {
+                    double ext = R1 * std::sqrt(std::max(0.0, 1.0 - sw[k] * sw[k])) + R2;
+                    bbox_min[k] = std::min(bbox_min[k], so[k] - ext);
+                    bbox_max[k] = std::max(bbox_max[k], so[k] + ext);
+                }
+            }
+        }
     }
 };
 
@@ -1160,6 +1184,11 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     /* Check if any segment lies on axis (r0==0 && r1==0) — only needed for partial revolve caps! */
     std::vector<bool> on_axis(n, false);
     for (size_t i = 0; i < n; i++) on_axis[i] = (!segs[i].is_arc && rg_v[i] == 0 && rg_v[(i + 1) % n] == 0);
+    /* [R3 P1] Reject isolated axis pinch-point vertices (r == 0 not incident to an on_axis segment). */
+    for (size_t i = 0; i < n; i++) {
+        if (rg_v[i] == 0 && !on_axis[i] && !on_axis[(i + n - 1) % n])
+            return fail(err, "revolve profile has isolated axis pinch-point vertex (r=0 not on axis segment)");
+    }
 
     /* Identify full_360 horizontal disk segments (r0==0 || r1==0 with z0==z1): emit 1 disk PLANE! */
     std::vector<bool> is_disk360(n, false);
