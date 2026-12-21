@@ -11,7 +11,9 @@ Two statements of coverage, both in Kraken's terms:
 
 - `opCoverage`: every constructor of Kraken's `Operation` and `AvxOperation`, with how far
   `KrakenSDM` covers it. The build checks that the table lists exactly the constructors, in order,
-  so a constructor added to Kraken breaks the build until it is classified here.
+  so a constructor added to Kraken breaks the build until it is classified here. A label that
+  claims a proof needs a witness, an instruction of that constructor that is in scope, encodable
+  and in `Instr.proved` (`provedWitnesses`, `witnesses_ok`), so no label is vacuous.
 - `Instr.proved`: the instructions with a `MatchesSDM` and `Placeable` theorem, shape by shape.
   One theorem, `proved_matches` (`Proofs/Coverage.lean`), gives both for every such instruction.
   It is a proof detail: `proved_of_encodable` (`Proofs/Headline.lean`) shows it contains every
@@ -43,6 +45,19 @@ elab "check_coverage " t:ident " for " i:ident : command => do
   unless names == ctors do
     throwError "{tN} lists {names}, but {iN} has constructors {ctors}"
 
+/-- `check_witnesses t "why"` fails with the message `why`, naming them, unless the list of
+constructor names `t` (`missingWitnesses`, `badWitnesses`) reduces to the empty list. -/
+elab "check_witnesses " t:ident msg:str : command => do
+  let tN ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo t
+  let names ← liftTermElabM do
+    let e ← Meta.reduce (mkConst tN) (skipTypes := false)
+    let some (_, es) := e.listLit? | throwError "{tN} does not reduce to a list literal"
+    es.mapM fun n => do
+      let some (.lit (.strVal s)) := n.find? (·.isStringLit) | throwError "an entry of {tN} is not a name"
+      return s
+  unless names.isEmpty do
+    throwError "{msg.getString}: {names}"
+
 @[expose] public section
 
 namespace KrakenSDM.Spec
@@ -54,7 +69,9 @@ inductive Coverage
   example a constructor's EVEX-only shapes before EVEX is encoded) do not count against it.
   The differential test fails if it places an instruction of a `.proved` constructor that
   `Instr.proved` does not cover (`OVERCLAIMED`); for instructions outside `Instr.excluded` this is
-  also a theorem, `proved_of_encodable`. -/
+  also a theorem, `proved_of_encodable`. The build checks that the label is not empty: some
+  instruction of the constructor in `provedWitnesses` is in scope, encodable and in
+  `Instr.proved` (`witnesses_ok`). -/
   | proved
   /-- Some, or none, of the encoder's instructions for this constructor are proved; all are
   encoded and run by the differential test. -/
@@ -589,5 +606,105 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.vpsrl n dst src c) | .avx .W32 _ (.vpsll n dst src c) =>
     shiftLane n && memInScope32 (vshiftMem? dst src c)
   | _ => false
+
+/-! ## Witnesses for the labels
+
+A `.proved` label in `opCoverage` or `avxCoverage` is a claim the build checks: the constructor has
+an instruction that the encoder accepts, that an assembler accepts, and that `Instr.proved` covers,
+so `proved_matches` gives it `MatchesSDM` and `Placeable`. Without this, a constructor with no
+encoder rows could be labelled `.proved` and the headline would hold for it vacuously. -/
+
+/-- The value of every constant in a witness: 0. -/
+def witnessVal : Val := fun _ => 0
+
+/-- One instruction of each constructor with a proof, at 64-bit address size: in scope, encodable
+with every constant 0 (`witnessVal`), and in `Instr.proved` (`witnesses_ok`). -/
+def provedWitnesses : List Instr :=
+  let a : Reg .W64 := .rax
+  let b : Reg .W64 := .rbx
+  let c : Reg .W64 := .rcx
+  let r : Operand .W64 := .reg .rbx
+  let m : AddrExpr := { base := some (.reg .rbx), idx := none }
+  let k : ConstExpr := .int64 1
+  let x0 : AvxRegOrMem .W128 := .avx (.xmm .mm0)
+  let x1 : AvxRegOrMem .W128 := .avx (.xmm .mm1)
+  let x2 : AvxRegOrMem .W128 := .avx (.xmm .mm2)
+  let q (op : Operation .W64) : Instr := .regular .W64 .W64 op
+  let v (op : AvxOperation .W128) : Instr := .avx .W64 .W128 op
+  [q (.mov (.reg a) r), q (.movsx (.reg a) (RegOrMem.reg (Reg.low .rbx .W8))),
+   q (.movzx (.reg a) (RegOrMem.reg (Reg.low .rbx .W8))), q (.push r), q (.pop (.reg a)),
+   .regular .W64 .W8 (.setcc .z (.reg (.low .rax .W8))), q (.cmovcc .z a (.reg b)),
+   q (.movs false), q (.stos false), q (.lea a m),
+   q (.add (.reg a) r), q (.adc (.reg a) r), q (.adcx a (.reg b)), q (.adox a (.reg b)),
+   q (.inc (.reg a)), q (.dec (.reg a)), q (.neg (.reg a)), q (.sub (.reg a) r), q (.sbb (.reg a) r),
+   q (.cmp (.reg a) r), q (.mul (.reg b)), q (.mulx a b (.reg c)), q (.imul1 (.reg b)),
+   q (.imul none (.reg a) r), q (.div (.reg b)), q (.idiv (.reg b)), q (.test (.reg a) r),
+   q (.and (.reg a) r), q (.not (.reg a)), q (.or (.reg a) r), q (.xor (.reg a) r),
+   q (.shl (.reg a) .cl), q (.shr (.reg a) .cl), q (.sar (.reg a) .cl), q (.shld (.reg a) b .cl),
+   q (.shrd (.reg a) b .cl), q (.rol (.reg a) .cl), q (.ror (.reg a) .cl), q (.rcl (.reg a) .cl),
+   q (.rcr (.reg a) .cl), q (.bswap a), q (.tzcnt a (.reg b)), q (.lzcnt a (.reg b)),
+   q (.bsf a (.reg b)), q (.bsr a (.reg b)), q (.popcnt a (.reg b)), q (.bt (.reg a) r),
+   q (.bts (.reg a) r), q (.btr (.reg a) r), q (.btc (.reg a) r), q (.xchg (.reg a) b),
+   q (.rorx a (.reg b) k), q (.shlx a (.reg b) c), q (.shrx a (.reg b) c), q (.sarx a (.reg b) c),
+   q .cld, q .std, q (.jcc .z "l"), q (.jrcxz "l"), q (.loop none "l"), q (.jmp (.rel k)),
+   q (.call (.rel k)), q .ret, q .nop,
+   v (.movups x0 x1), v (.vmovups x0 x1), v (.movaps x0 x1), v (.vmovaps x0 x1), v (.vmovdqa x0 x1),
+   v (.subps x0 x1), v (.addps x0 x1), v (.movdqu x0 x1), v (.movdqa x0 x1), v (.padd .W32 x0 x1),
+   v (.pshufb x0 x1), v (.pand x0 x1), v (.pandn x0 x1), v (.por x0 x1), v (.pxor x0 x1),
+   v (.psll .W32 x0 (.imm8 k)), v (.psrl .W32 x0 (.imm8 k)), v (.punpckl .W32 x0 x1),
+   v (.punpckh .W32 x0 x1), v (.pshufd x0 x1 k), v (.palignr x0 x1 k), v (.pblendw x0 x1 k),
+   v (.vmovdqu x0 x1), v (.vmovIn .W32 (.xmm .mm0) (.reg (.low .rax .W32))),
+   v (.vmovOut .W32 (.reg (.low .rax .W32)) (.xmm .mm0)), v (.vmovq (.xmm .mm0) (.xmm .mm1)),
+   v .vzeroupper, v (.sha256rnds2 x0 x1), v (.sha256msg1 x0 x1), v (.sha256msg2 x0 x1),
+   v (.vmovdqu32 x0 x1), v (.vmovdqa32 x0 x1), v (.vpadd .W32 x0 x1 x2), v (.vpror .W32 x0 x1 k),
+   v (.vpternlogd x0 x1 x2 k), v (.vpshufb x0 x1 x2), v (.vshufps x0 x1 x2 k),
+   v (.vpermi2 .W32 x0 x1 x2),
+   .avx .W64 .W512 (.vinserti64x4 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.avx (.ymm .mm2)) k),
+   v (.vpsll .W32 x0 x1 (.imm8 k)), v (.vpsrl .W32 x0 x1 (.imm8 k)),
+   v (.vpand x0 x1 x2), v (.vpandn x0 x1 x2), v (.vpor x0 x1 x2), v (.vpxor x0 x1 x2),
+   v (.vpunpckl .W32 x0 x1 x2), v (.vpunpckh .W32 x0 x1 x2),
+   .avx .W64 .W256 (.vperm2i128 (.avx (.ymm .mm0)) (.avx (.ymm .mm1)) (.avx (.ymm .mm2)) k)]
+
+/-- A witness is in scope, encodable and proved. -/
+def witnessOk (i : Instr) : Bool := i.inScope && i.isEncodable witnessVal && i.proved
+
+/-- The labels that claim a proof. -/
+def Coverage.claimsProof : Coverage → Bool
+  | .proved => true
+  | _ => false
+
+/-- Some witness is an `Operation` with constructor number `k`. -/
+def witnessedOp (k : Nat) : Bool :=
+  provedWitnesses.any fun | .regular _ _ op => op.ctorIdx == k | .avx .. => false
+
+/-- Some witness is an `AvxOperation` with constructor number `k`. -/
+def witnessedAvx (k : Nat) : Bool :=
+  provedWitnesses.any fun | .avx _ _ op => op.ctorIdx == k | .regular .. => false
+
+/-- The constructors whose label claims a proof but which have no witness. -/
+def missingWitnesses : List Name :=
+  ((List.range opCoverage.length).filterMap fun k => match opCoverage[k]? with
+    | some (n, c) => if c.claimsProof && !witnessedOp k then some n else none
+    | none => none) ++
+  ((List.range avxCoverage.length).filterMap fun k => match avxCoverage[k]? with
+    | some (n, c) => if c.claimsProof && !witnessedAvx k then some n else none
+    | none => none)
+
+/-- The constructors of the witnesses that are not in scope, encodable and proved. -/
+def badWitnesses : List Name :=
+  (provedWitnesses.filter (!witnessOk ·)).filterMap fun
+    | .regular _ _ op => (opCoverage[op.ctorIdx]?).map (·.1)
+    | .avx _ _ op => (avxCoverage[op.ctorIdx]?).map (·.1)
+
+check_witnesses missingWitnesses "labelled `.proved` in `opCoverage` or `avxCoverage`, but \
+  without a witness in `provedWitnesses`; add one, or label the constructor `.tested`"
+check_witnesses badWitnesses "a witness in `provedWitnesses` is not in scope, encodable and in \
+  `Instr.proved`; replace it, or label the constructor `.tested`"
+
+/-- Every label that claims a proof has a witness, and every witness is in scope, encodable and in
+`Instr.proved`, checked by the kernel. If this fails, `#eval provedWitnesses.filter (!witnessOk ·)`
+and `#eval missingWitnesses` name the culprits. -/
+theorem witnesses_ok : (provedWitnesses.all witnessOk && missingWitnesses.isEmpty) = true := by
+  decide +kernel
 
 end KrakenSDM.Spec

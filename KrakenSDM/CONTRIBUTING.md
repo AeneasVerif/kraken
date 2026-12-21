@@ -119,7 +119,10 @@ in this order, and keep the checks green after each step.
   remove the constructor's temporary `Instr.excluded` entry, if it had one. A shape that cannot be proved because Kraken is unsound there goes in `Instr.excluded`
   (`Statement.lean`), which needs a `GAPS.md` entry, a Kraken issue, and review by a person.
 - Set the constructor to `.proved` once that holds; the differential test also fails with
-  `OVERCLAIMED` otherwise. Remove it from `RATCHET.md`'s list of constructors not proved.
+  `OVERCLAIMED` otherwise. Add one of its proved instructions to `provedWitnesses`
+  (`Coverage.lean`): the build fails on a `.proved` label without a witness that is in scope,
+  encodable and in `Instr.proved` (`witnesses_ok`). Remove the constructor from `RATCHET.md`'s
+  list of constructors not proved.
 - If completeness fails because Kraken is less precise than the spec, add an `imprecise` entry with
   its reason and a Kraken issue, rather than weakening anything else (`RATCHET.md`).
 
