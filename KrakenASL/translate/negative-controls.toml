@@ -230,3 +230,21 @@ edits = [
 ]
 command = "python3 KrakenASL/translate/prepare.py --offline"
 fail_output = "implementation-defined with width parameters"
+
+[[control]]
+name = "recurselimit pin: Arm's limit changed"
+clause = "translate/check-recurselimit.py: Arm's limit on ELUsingAArch32 (ASL_FINDINGS.md, finding 22)"
+edits = []
+command = """sed -E '/func ELUsingAArch32\\(/,/recurselimit/s/recurselimit 1/recurselimit 2/' \
+  KrakenASL/.cache/bundled/shared_pseudocode.asl > shared2.asl &&
+  python3 KrakenASL/translate/check-recurselimit.py --pin --shared shared2.asl"""
+fail_output = "carries recurselimit 2, not 1"
+
+[[control]]
+name = "recurselimit pin: another limit"
+clause = "translate/check-recurselimit.py: no other recurselimit (ASL_FINDINGS.md, findings 9 and 22)"
+edits = [
+  { file = "KrakenASL/translate/asl/replacements.asl", find = "el : bits(2)) => MPAMinfo\n", replace = "el : bits(2)) => MPAMinfo recurselimit 4\n" },
+]
+command = "python3 KrakenASL/translate/check-recurselimit.py --pin"
+fail_output = "expected exactly one recurselimit"

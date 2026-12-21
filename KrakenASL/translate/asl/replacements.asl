@@ -131,3 +131,24 @@ func GenMPAMAtEL(acctype : AccessType, el : bits(2)) => MPAMinfo
 begin
     return ARBITRARY : MPAMinfo;
 end;
+
+// Arm's own ELUsingAArch32, unchanged but for its recursion limit, which
+// Arm declares as 1 (ASL_FINDINGS.md, finding 22). Under `recurselimit N`
+// at most N activations of the function may be live at once, the first
+// included (aslref, and the ASL reference's examples), so 1 forbids any
+// nested call. Yet the spec nests it: asking about EL0 or EL1 can ask about
+// EL2 (ELStateUsingAArch32K, through ELIsInHost, with FEAT_VHE), and asking
+// about EL0, EL1 or EL2 can ask about EL3 (through EffectiveSCR_EL3_RW and
+// EffectiveSCR_EL3_NS). Each nested call asks about a strictly higher
+// exception level, and the query about EL3 returns before nesting when
+// AArch64 is implemented, so at most 3 activations are ever live. Depth 3
+// needs AArch32 at EL0 to EL2, FEAT_VHE, FEAT_SEL2, FEAT_Secure, AArch64
+// at every level and SCR_EL3.{NS,RW,EEL2} all 1; depth 2 occurs on common
+// cores (AArch32 EL1 with VHE and the kernel at EL1; AArch32 EL0 with VHE).
+// `check-recurselimit.py` pins Arm's limit, so that this replacement is
+// dropped once Arm corrects it, and shows aslref failing at 2 here.
+readonly func ELUsingAArch32(el : bits(2)) => boolean
+                                     recurselimit 3
+begin
+    return ELStateUsingAArch32(el, IsSecureBelowEL3());
+end;

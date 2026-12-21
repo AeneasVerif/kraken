@@ -3,3 +3,4 @@
 AArch64_MemSingle    # Kraken's flat data memory: no translation or checks
 AArch64_TakeException  # exception delivery is outside Kraken: end in a fault
 GenMPAMAtEL          # memory-partitioning label: read only by AArch64_MemSingle
+ELUsingAArch32       # Arm's body; recurselimit 1 is too small (finding 22)

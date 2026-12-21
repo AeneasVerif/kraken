@@ -30,7 +30,7 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 | 6 | A register type declared twice | spec | Yes (type only) | One copy dropped |
 | 7 | Register fields the bundled types lack | spec or tool | No | None needed (outside the slice) |
 | 8 | Allowed CONSTRAINED UNPREDICTABLE outcomes are machine-readable only as call-site assertions | note | Yes (46 calls in the slice) | `Inv.devpage2`; the overlap shapes are in `Instr.excluded` (`unpredictable_justified`) |
-| 9 | Mutual recursion among eight exception-level functions | note | Yes | Fuel; running out is a model failure |
+| 9 | Mutual recursion among eight exception-level functions | note | Yes | Fuel; running out is a model failure. Arm's one recursion limit there: finding 22 |
 | 10 | Decode tables leave some UNDEFINED encodings to the instruction pseudocode | note | Yes | Decode = table, then decode pseudocode |
 | 11 | GNU objdump decodes 4 words the decode table leaves unallocated | tool | No | Recorded |
 | 12 | herdtools7 pipeline out of step with the 2026-12 release | tool | — | Worked around in `prepare.py` |
@@ -43,6 +43,7 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 | 19 | Kraken's AArch64 fuzzer cannot see the writeback overlap or configuration-dependent faults | kraken | Yes: the shapes of finding 8; faults through a misaligned SP | Nothing in the theorems; Kraken issue: to be filed (draft) |
 | 20 | Processor configuration Kraken builds in without saying so: no alignment faults, little-endian data, no MTE tag-check faults, no shadow stack, no checked pointer arithmetic; always a fault on a misaligned SP; no read-only memory | kraken | Yes: every load and store; `BL`, `BLR`, `RET` | `Inv` clauses (GAP-8, 9, 11, 12, 13); `StackOK`; read-only memory is a gap (GAP-13). Kraken issue: to be filed |
 | 21 | Hardware session 1: the CONSTRAINED UNPREDICTABLE shapes Kraken gives one meaning (#396) are Undefined Instruction on real cores (`LDP` equal destinations on all four core types; writeback overlap on two) | hw | Yes: the shapes of finding 8 | Confirms the exclusion (`Instr.excluded`, `unpredictable_justified`); #399, SA0 and straddling pairs observed as modelled. `hwresults/` |
+| 22 | `recurselimit 1` on `ELUsingAArch32` is too small: the spec nests it 3 deep, and 2 deep on common cores | spec | Yes: branches, loads and stores on AArch32-capable cores with VHE, which `Inv` allows; not the witness | Replaced with limit 3 (trusted), pinned (`check-recurselimit.py`); Arm report: to be reported. The reference's formal rule is off by one (tool; to be reported) |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
 
@@ -212,6 +213,9 @@ spec says so.
 
 **Handling.** Such a group is translated with fuel (`Asl.recFuel`, 16). Running out is a model
 failure, so the theorems must show the recursion ends.
+
+The spec does bound one member: `ELUsingAArch32` carries a `recurselimit`. The translator does not
+honour `recurselimit`; Arm's limit is too small, and we replace it (finding 22).
 
 ## 10. Decode tables and UNDEFINED encodings (note)
 
@@ -433,6 +437,63 @@ So Kraken's single meaning is contradicted by real processors for `LDP` with equ
 every core tested and for the writeback shapes on two of four: the behaviour of
 `unpredictable_justified`'s witness (an Undefined Instruction exception) is what real cores do, and
 excluding these shapes (`Instr.excluded`) is necessary, not merely cautious.
+
+## 22. `recurselimit 1` on `ELUsingAArch32` is too small (spec)
+
+Arm declares `ELUsingAArch32` with `recurselimit 1`, the only recursion limit in the slice.
+
+**What the limit means.** Under `recurselimit N`, at most N activations of the function may be
+live at once, the outermost included; only calls of that function count. `aslref` counts the
+pending calls of a function and fails with a recursion-limit error on the call that would make
+N + 1. The ASL reference's examples agree (its `factorial` example: 11 activations run under limit
+11 and fail under 10), as do herdtools7's own tests. So `recurselimit 1` forbids any nested
+activation.
+
+**The spec nests it.** Within the group of finding 9:
+- `ELUsingAArch32(el)` calls `ELStateUsingAArch32K`, which, with EL3 implemented, can call
+  `EffectiveSCR_EL3_RW` and so `EffectiveSCR_EL3_NS`, which asks `ELUsingAArch32(EL3)` (when
+  AArch32 EL1 is implemented and either AArch32 EL2 is not or Secure EL2 is enabled, and
+  FEAT_Secure).
+- For `el` EL0 or EL1, with EL2 and FEAT_VHE, it can call `ELIsInHost(EL0)`, which asks
+  `ELUsingAArch32(EL2)`, which can in turn reach `ELUsingAArch32(EL3)` as above.
+
+Each nested call asks about a strictly higher exception level, and the query about EL3 returns
+before nesting when AArch64 is implemented, so at most 3 activations are live. An exhaustive
+enumeration of the group (every feature combination `Features.json` allows, every value of the
+register bits it reads, every entry point) finds the maximum 3. Depth 3 needs AArch32 at EL0, EL1
+and EL2, FEAT_VHE, FEAT_SEL2, FEAT_Secure, AArch64 at every level, and `SCR_EL3.NS`, `RW` and
+`EEL2` all 1; `Features.json` allows it, and we know of no core that has it. Depth 2 is common:
+- a Cortex-A55-class core (AArch32 at every level; VHE, mandatory from Armv8.1 with AArch64 EL2)
+  running its kernel at EL1 (`HCR_EL2.{E2H,TGE}` not both 1: a guest, or a kernel booted at EL1).
+  There `aslref` stops in every branch and every load and store, through `AddrTop`,
+  `AlignmentEnforced` and the translation regime;
+- any core with AArch32 at EL0 and VHE (Cortex-A76 and Neoverse N1 class), in
+  `BranchRecordAllowed(EL0)`, which runs for every branch when FEAT_BRBE is implemented.
+
+So as published, the spec has a dynamic error on valid configurations of widely deployed cores.
+`Inv` does not exclude them; the witness (AArch64 only) never nests.
+
+**How it was found.** The differential test's wild configurations (random system registers and
+features, `translate/README.md`): in about 1.3% of branch tests, `aslref` stopped with a
+recursion-limit error where the Lean translation, which ignores the limit, ran. Those tests were
+first counted apart; they are now ordinary disagreements, and there are none.
+
+**Handling.** `translate/asl/replacements.asl` re-declares `ELUsingAArch32` with Arm's body and
+`recurselimit 3` (trusted: `TRUST.md`). `aslref`, in `prepare.py`'s type-check and in the
+differential test, runs the replacement. `translate/check-recurselimit.py`, run by `prepare.py`
+and in CI, fails unless Arm's declaration still carries limit 1 (so that the replacement is
+dropped when Arm corrects it) and no other `recurselimit` appears in the slice or in our ASL; it
+also runs `aslref` on the depth-3 configuration with our limit lowered to 2 (a recursion-limit
+error) and at 3 (runs). The translator does not yet honour `recurselimit`: it uses fuel 16
+(finding 9), which agrees with limit 3 because the depth never exceeds 3 (the enumeration above,
+not proved); step 2 (scoping) is under way. Arm report: to be reported.
+
+**A documentation defect (tool).** The ASL reference's formal rule for `check_recurse_limit`
+(herdtools7, `asllib/doc/asl.spec`) increments the count of pending calls and then accepts only a
+count below the limit: read literally, it allows N - 1 activations, so `recurselimit 1` would
+reject even the first call, and the reference's own `factorial` examples would fail. `aslref` and
+the examples agree with each other; only the formal rule is off by one. herdtools7 report: to be
+reported.
 
 ## Kraken candidates found by reading
 

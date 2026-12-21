@@ -23,7 +23,7 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | --- | --- | --- |
 | `Asl/Runtime.lean` | ASL's values and operations, and `Bits.toReg`/`Bits.toBV` for typed registers (below) | follows the ASL reference and `aslref`; differential test |
 | `Asl/Env.lean` | the spec's monad; Kraken's memory in place of the spec's | differential test |
-| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory: `AArch64_MemSingle` on Kraken's flat byte map; exception entry, `AArch64_TakeException`; the MPAM label of an access); there is no fetch (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful for addresses whose top 9 bits are zero (`Low`), the only ones in `dmem` by `Rel.memLow`; an access through any other address is a model failure (`KrakenAddrCheck`), which again can only make the theorems claim less (`GAPS.md`, GAP-2) | reviewed; differential test |
+| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory: `AArch64_MemSingle` on Kraken's flat byte map; exception entry, `AArch64_TakeException`; the MPAM label of an access; Arm's `ELUsingAArch32` with its recursion limit raised from 1 to 3, below); there is no fetch (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim less; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful for addresses whose top 9 bits are zero (`Low`), the only ones in `dmem` by `Rel.memLow`; an access through any other address is a model failure (`KrakenAddrCheck`), which again can only make the theorems claim less (`GAPS.md`, GAP-2) | reviewed; differential test |
 | `translate/asl/interface.asl` | what the release uses but does not declare (`ASL_FINDINGS.md`, findings 2 to 4): `IsFeatureImplemented` (an oracle), the decode markers `ReservedEncoding` and `See` (model failures), implementation parameters (`config`, fields of `C`), and the eight register-family types, each given one member register's layout | `aslref`'s type-check; for the families, CI checks every field the slice and the replacements read or write through a family against each member register's own layout (`translate/famcheck.py`, pinned in `translate/famcheck-expected.txt`); the only differences, `E0E` and `SA0` absent from `SCTLR_EL3`, are read through `SCTLR_ELx`, which under `Inv` never selects `SCTLR_EL3` (`sctlr_elx_inv`, `Proofs/Family.lean`) |
 | `translate/extra-roots.txt` | spec functions the replacements call (slice roots that are not classes) | a missing one fails `aslref`'s type-check |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
@@ -44,6 +44,19 @@ the replacement does not claim the translation fault Kraken takes, where the pro
 `KrakenAddrCheck` makes it a model failure, so the theorems are silent there (Kraken is
 imprecise), never wrong. Branches need no trust either: the statement's `Low` condition covers
 them (`GAPS.md`, GAP-2).
+
+**The recursion limit of `ELUsingAArch32`.** Arm declares it `recurselimit 1`, but the spec's own
+code nests it up to 3 deep, 2 deep on common cores (`ASL_FINDINGS.md`, finding 22), so `aslref`
+fails there on valid configurations. `translate/asl/replacements.asl` restates Arm's one-line body
+with limit 3. Why 3 is believed: each nested call asks about a strictly higher exception level and
+the query about EL3 returns before nesting, so no chain is longer; an exhaustive enumeration of
+the recursive group over every configuration `Features.json` allows finds 3; and
+`translate/check-recurselimit.py` (CI) shows `aslref` stopping on the depth-3 configuration at
+limit 2 and running at 3. The same script fails if Arm's limit changes (the replacement should then
+be dropped) or if any other `recurselimit` appears. The translator ignores `recurselimit` and
+bounds the group with fuel (`Asl.recFuel`, 16, finding 9), so the generated Lean is the same
+code as with Arm's declaration. The fuel agrees with limit 3 only because the nesting never
+exceeds 3 (the argument above; not proved in Lean).
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
 instruction: the class is the encoder's; the word is checked against the class's encodings (a

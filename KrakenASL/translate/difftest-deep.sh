@@ -50,14 +50,13 @@ import json, sys
 from pathlib import Path
 runs = [json.loads(p.read_text()) for p in sorted(Path(sys.argv[1]).glob("run-*[!v].json"))]
 tot = {k: sum(r.get(k, 0) for r in runs)
-       for k in ("tests", "agree", "disagree", "recurselimit")}
+       for k in ("tests", "agree", "disagree")}
 kinds = {}
 for r in runs:
     for k, v in r["outcomes"].items():
         kinds[k] = kinds.get(k, 0) + v
 print(f"total: {len(runs)} runs, {tot['tests']} tests, outcomes {kinds}, "
-      f"agree {tot['agree']}, disagree {tot['disagree']}, "
-      f"recursion limit (finding 9) {tot['recurselimit']}")
+      f"agree {tot['agree']}, disagree {tot['disagree']}")
 EOF
 if [ -n "$COV" ]; then
   python3 "$HERE/coverage.py" "$OUT"/run-*.cov.json --md "$OUT/coverage.md" | tail -1 |

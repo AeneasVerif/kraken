@@ -423,14 +423,7 @@ def main():
         if normalize(r) == normalize(l):
             stats["agree"] += 1
             continue
-        if "recursion limit reached" in err and l.split(" ")[1:2] != ["failure"]:
-            # A known difference (ASL_FINDINGS.md, finding 9): the spec bounds the recursion
-            # among the exception-level functions (`recurselimit 1` on `ELUsingAArch32`), which
-            # aslref enforces as a dynamic error; the translation ignores the bound and uses
-            # fuel. Counted apart, and listed with --show, but not a failure of the run.
-            stats["recurselimit"] = stats.get("recurselimit", 0) + 1
-        else:
-            stats["disagree"] += 1
+        stats["disagree"] += 1
         if shown < args.show:
             shown += 1
             print(f"DISAGREE {t['id']} {t['fname']} word={t['word']:08x}")
@@ -455,9 +448,7 @@ def main():
     for key, fs in sorted(why.items(), key=lambda kv: -len(kv[1])):
         print(f"aslref failure ({len(fs)} classes): {key[:150]}\n    e.g. {', '.join(sorted(fs)[:4])}")
     print(f"tests {len(tests)} ({len({t['fname'] for t in tests})} classes); outcomes {kinds}; "
-          f"agree {stats['agree']}, disagree {stats['disagree']}"
-          + (f", recursion limit (finding 9) {stats['recurselimit']}" if "recurselimit" in stats
-             else ""))
+          f"agree {stats['agree']}, disagree {stats['disagree']}")
     if args.json:
         Path(args.json).write_text(json.dumps({
             "seed": args.seed, "per_class": args.per_class, "step": args.step,

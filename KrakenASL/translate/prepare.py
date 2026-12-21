@@ -14,7 +14,8 @@ script produces is committed: everything lands in `KrakenASL/.cache/` and
    what our replacements call), leave out what we replace
    (`replaced.txt`, defined in `asl/replacements.asl`), stub what we cut
    (`cuts.txt`).
-5. Type-check the slice strictly with `aslref`.
+5. Type-check the slice strictly with `aslref`, and check its `recurselimit`s, which the
+   lowering ignores, against the pinned ones (`check-recurselimit.py --pin`).
 6. Lower it to Lean (`KrakenASL/Generated/Spec.lean`), and write each class's encodings
    from the instruction XML (`Generated/Encodings.lean`, by `encodings.py`).
 
@@ -253,6 +254,7 @@ def main():
         "--replaced", HERE / "replaced.txt", "--cuts", HERE / "cuts.txt",
         "--report", out / "slice-report.txt", *files, asl / "interface.asl")
     run(aslref, "--no-exec", "--version-eac1", out / "slice.asl", asl / "replacements.asl")
+    run(sys.executable, HERE / "check-recurselimit.py", "--pin", "--shared", files[-1])
     print((out / "slice-report.txt").read_text().split("impdef reached")[0].rstrip())
     print(f"slice type-checks: {out / 'slice.asl'}")
     gen = KRAKEN_ASL / "Generated"

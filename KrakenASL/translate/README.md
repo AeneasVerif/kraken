@@ -42,7 +42,8 @@ The release is the one the Arm ARM DDI 0487 N.a (14 Dec 2026) documents.
      reached, so a wrong cut makes a proof fail, never a theorem false. Not trusted. A cut `impdef`
      function loses `impdef`, so that it lowers to a model failure rather than to an oracle (a free
      input of the state, which a theorem would quantify over instead of having to avoid).
-5. **Type-check** the slice, `asl/interface.asl` and `asl/replacements.asl` strictly with `aslref`.
+5. **Type-check** the slice, `asl/interface.asl` and `asl/replacements.asl` strictly with `aslref`,
+   and pin the one `recurselimit` (`check-recurselimit.py --pin`, under "Our ASL").
 6. **Lower** to Lean (`ocaml/lower.ml`, **trusted**): type-checks again with asllib exactly as `aslref`
    does, then translates construct by construct into `KrakenASL/Generated/Spec.lean`, which runs on
    `KrakenASL/Asl/Runtime.lean` and `Env.lean` (trusted). Bitvectors carry their width at run time.
@@ -79,11 +80,11 @@ the slice asks about, so that the code of configurations `Inv` excludes (EL2 and
 VHE, alignment checks, big-endian data, MTE, GCS, profiling, ...) runs too. In 7 of 8 tests
 `EDSCR.STATUS` says the processor is running (with `EDSCR` zero, as in `St.init`, the spec's
 `Halted()` holds and skips profiling, pointer and branch-target checks). Both sides set the same
-values; `Diff/Run.lean` is a test-only executable, and nothing the proofs use changes. A test where
-`aslref` stops with "recursion limit reached" and the Lean side does not is counted apart: the
-translation does not honour the spec's `recurselimit` (`ASL_FINDINGS.md`, finding 9). It does not
-fail the run. `--json OUT.json` writes the outcome counts, and `--lean-bin PATH` runs a built
-`kraken_asl_run` instead of `lake exe` (for parallel runs).
+values; `Diff/Run.lean` is a test-only executable, and nothing the proofs use changes. Any
+difference fails the run, including a test where `aslref` stops at a `recurselimit` and the Lean
+side does not (the translation bounds recursion with fuel instead: see "Our ASL" below).
+`--json OUT.json` writes the outcome counts, and `--lean-bin PATH` runs a built `kraken_asl_run`
+instead of `lake exe` (for parallel runs).
 
 ### At depth, and function coverage
 
@@ -119,7 +120,13 @@ disagreements.
   register's layout and compares the report with `famcheck-expected.txt` (`ASL_FINDINGS.md`,
   finding 3); `--update` rewrites the pinned report.
 - `asl/replacements.asl`: exception entry (ends in a fault), Kraken's flat data memory in place of
-  the spec's translated single-copy access, and the memory-partitioning label (any value).
+  the spec's translated single-copy access, the memory-partitioning label (any value), and Arm's
+  `ELUsingAArch32` with its recursion limit raised from 1 to 3 (`ASL_FINDINGS.md`, finding 22).
+- `check-recurselimit.py`: the lowering ignores `recurselimit` (a recursive group gets fuel,
+  `Asl.recFuel`), so this fails unless Arm's `ELUsingAArch32` still carries limit 1 and the slice
+  and our ASL carry no limit but our replacement's (`--pin`, also run by `prepare.py`); then it
+  runs `aslref` on the deepest nesting with our limit lowered to 2 (a recursion-limit error) and
+  at 3 (runs), and on a depth-2 configuration at 1 and 2. CI runs it.
 
 ## Kraken against the spec, and against processors
 
