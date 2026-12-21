@@ -593,6 +593,17 @@ public theorem vkSsi_wp_call_right_angle_lt {Γ : Env} {rs : List Ty} {Q : Cont 
   dsimp only [vals, Arg.val, brepVkSsiRightAngleLtSpec]
   exact fun r hr _ => hk r hr
 
+public theorem vkSsi_wp_call_rat_lt {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {m : Mem 64} {a1 a2 a3 a4 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hRat : Γ.Has "brep_vkssi_rat_lt_i64" brepVkSsiRatLtI64Spec)
+    (hk : ∀ ret : BitVec 64, wp Γ Q X (k (ret, ())) m) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "brep_vkssi_rat_lt_i64"
+        (a1, a2, a3, a4, ()) k) m := by
+  apply wp_call_of_spec; apply hRat
+  dsimp only [vals, Arg.val, brepVkSsiRatLtI64Spec]
+  exact fun _ => hk _
+
 public theorem vkSsi_dcel_mul2_toNat {a : BitVec 64} (ha : a.toNat < vkSsiMaxArcs) :
     (a * (2 : BitVec 64)).toNat = 2 * a.toNat ∧
     (a * (2 : BitVec 64) + (1 : BitVec 64)).toNat = 2 * a.toNat + 1 := by
@@ -607,6 +618,7 @@ public theorem vkSsi_dcel_mul2_toNat {a : BitVec 64} (ha : a.toNat < vkSsiMaxArc
 
 /-- 20a. [Tier 2] `brep_vkssi_dcel_init_twins` twin half-edge & union-find init WP. -/
 public theorem brep_vkssi_dcel_init_twins_wp (Γ : Env)
+    (hRat : Γ.Has "brep_vkssi_rat_lt_i64" brepVkSsiRatLtI64Spec)
     (hUf : Γ.Has "brep_vkssi_uf_find" brepVkSsiUfFindSpec) :
     ∀ xs m Q X, brepVkSsiDcelInitTwinsSpec xs m Q X →
       Func.wp Γ brep_vkssi_dcel_init_twins.body xs m Q X := by
@@ -721,15 +733,17 @@ public theorem brep_vkssi_dcel_init_twins_wp (Γ : Env)
     apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
     · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
     intro hvloGe
-    have hvloV : vloBv.toNat < vCap := by
+    have hvloLt : vloBv.toNat < nvBv.toNat := by
       simp only [CmpOp.evalBits, Arg.val] at hvloGe
       have := of_decide_eq_false hvloGe; omega
+    have hvloV : vloBv.toNat < vCap := by omega
     apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
     · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
     intro hvhiGe
-    have hvhiV : vhiBv.toNat < vCap := by
+    have hvhiLt : vhiBv.toNat < nvBv.toNat := by
       simp only [CmpOp.evalBits, Arg.val] at hvhiGe
       have := of_decide_eq_false hvhiGe; omega
+    have hvhiV : vhiBv.toNat < vCap := by omega
     apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
     · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
     intro _
@@ -738,6 +752,18 @@ public theorem brep_vkssi_dcel_init_twins_wp (Γ : Env)
     apply vkSsi_wp_load_ro64 (recW := 16) (fld := 2) rfl rfl (by decide) ha hBndA hRoA hEqA
     intro _
     apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+    · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
+    intro _
+    apply vkSsi_wp_load_ro64 (recW := 8) (fld := 1) rfl rfl (by decide) hvloLt hBndV hRoV hEqA
+    intro _
+    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 1) rfl rfl (by decide) ha hBndA hRoA hEqA
+    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+    · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
+    intro _
+    apply vkSsi_wp_load_ro64 (recW := 8) (fld := 1) rfl rfl (by decide) hvhiLt hBndV hRoV hEqA
+    intro _
+    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 2) rfl rfl (by decide) ha hBndA hRoA hEqA
+    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
     · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
     intro _
     apply wp_join_group (ts := []) (P := fun () ml => ml = mlA)
@@ -877,6 +903,17 @@ public theorem brep_vkssi_dcel_init_twins_wp (Γ : Env)
       intro _
       apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
       · intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 2) rfl rfl (by decide) hvloLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 3) rfl rfl (by decide) hvloLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 2) rfl rfl (by decide) hvhiLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 3) rfl rfl (by decide) hvhiLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_call_rat_lt hRat; intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+        · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
+        intro _
         apply wp_join_group (ts := []) (P := fun () ml => ml = mlA)
         · rintro _ ⟨⟩ mlA rfl; apply vkSsi_wp_blk
           apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha hBndA hRoA hEqA
@@ -902,7 +939,27 @@ public theorem brep_vkssi_dcel_init_twins_wp (Γ : Env)
             · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
             · intro _; apply vkSsi_wp_jump; exact hJOr () mlA rfl
           · intro _; apply vkSsi_wp_jump; exact hJOr () mlA rfl
-      · intro _; apply vkSsi_wp_jump; exact hJlo () mlA rfl
+      · intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 2) rfl rfl (by decide) hvloLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 3) rfl rfl (by decide) hvhiLt hBndV hRoV hEqA
+        intro _; apply vkSsi_wp_mul64
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 2) rfl rfl (by decide) hvhiLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 3) rfl rfl (by decide) hvloLt hBndV hRoV hEqA
+        intro _; apply vkSsi_wp_mul64; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+        · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 4) rfl rfl (by decide) hvloLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 5) rfl rfl (by decide) hvhiLt hBndV hRoV hEqA
+        intro _; apply vkSsi_wp_mul64
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 4) rfl rfl (by decide) hvhiLt hBndV hRoV hEqA
+        intro _
+        apply vkSsi_wp_load_ro64 (recW := 8) (fld := 5) rfl rfl (by decide) hvloLt hBndV hRoV hEqA
+        intro _; apply vkSsi_wp_mul64; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+        · intro _; apply vkSsi_wp_ret1; exact hDone 3#64 mlA (Or.inr rfl) hInvA
+        intro _; apply vkSsi_wp_jump; exact hJlo () mlA rfl
   intro _; apply vkSsi_wp_ret1; exact hDone 1#64 mlA (Or.inl rfl) hInvA
 
 /-! ## 3. `brep_vkssi_dcel_build_twins_stars` WP Proof (fn 20b) -/

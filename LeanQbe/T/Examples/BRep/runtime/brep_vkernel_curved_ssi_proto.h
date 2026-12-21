@@ -18,6 +18,51 @@
  * Zero `malloc`, zero floats, zero trig/sqrt, zero `brep_exact_core.c` dependency.
  * Reuses Stage V2's `BrepVkAlgNum`/`BrepVkAlgArena`/`BrepVkAlgPoly2` and Phase 3b's
  * `BrepDcel2D*` ABI byte-for-byte (outputs pass directly into `NativeBRepDcel2D`!).
+ *
+ * Caller Preconditions (LP64 ABI, 8-byte natural alignment, non-aliasing buffers):
+ * - All pointers passed to any exported entrypoint must be 8-byte aligned (LP64 ABI) and
+ *   output/scratch buffers must NOT alias input buffers or each other. NULL pointers are checked
+ *   fail-closed (`BREP_ERR_DEGENERATE = 3`) on all pointer-taking exports.
+ * - `leanqbe_brep_vkssi_project_pair_to_chart`:
+ *   * `arena->limbs` has >= `arena->cap` `uint64_t` words, `arena->len <= arena->cap`, and
+ *     `arena->tmp` points to >= `16` writable `BrepVkAlgNum` slots.
+ *   * `out_poly->c` points to >= `169` (`13 * 13`) writable `BrepVkAlgNum` slots with
+ *     `out_poly->stride_u == 13` (`BREP_VKALG_MAX_BIV_LEN`).
+ *   * `scr->nums` has >= `scr->nums_cap` slots (`>= BREP_VKSSI_SCR_NUMS_MIN = 2048`), and
+ *     `scr->polys` has >= `scr->polys_cap` headers (`>= BREP_VKSSI_SCR_POLYS_MIN = 12`).
+ *   * `out_info->flags`: bit 0 = `IS_CURVED` (`bideg >= 2`), bit 1 = `NON_CONSTANT` (non-constant
+ *     polynomial; does NOT assert non-empty real locus before Stage-V2/V4 root isolation).
+ * - `leanqbe_brep_vkssi_eval_poly2_jet`:
+ *   * `arena->tmp` has >= `16` writable `BrepVkAlgNum` slots; `f->c` points to >= `f->len_v *
+ *     f->stride_u` normalized committed `BrepVkAlgNum` handles inside `arena->limbs` (`off + len
+ *     <= arena->len`, canonical top limb != 0 when `len > 0`).
+ *   * `pt`: `|u_num|, |v_num| <= 2^16`, `1 <= u_den, v_den <= 2^16` (checked fail-closed).
+ *   * When `fv_sgn != 0`, `(tan_x, tan_y)` is exact GCD-reduced `(tx > 0, |tx|, |ty| <= 2^20)`;
+ *     unreducible tangents exceeding `2^20` (or > 2 remaining 32-bit limbs after common zero-limb
+ *     stripping) fail closed with `BREP_ERR_CERT_FAIL = 6` (zero silent truncation).
+ *   * `curv_sgn` is sign-only `{-1, 0, +1}` of `d^2v/du^2`, NOT full curvature jet rank.
+ * - `leanqbe_brep_vkssi_decompose_monotone_arcs`:
+ *   * `out_arcs` has >= `arcs_cap` `BrepVkSsiArc` entries (`arcs_cap >= inp->n_samples`).
+ *   * `inp->events`, `inp->slabs`, `inp->samples` sized to `n_events`, `n_slabs`, `n_samples`.
+ * - `leanqbe_brep_vkssi_angle_lt` / `leanqbe_brep_vkssi_right_angle_lt`:
+ *   * Exact overflow-free comparison requires `|tx|, |ty|, |k| <= BREP_VKSSI_MAX_TAN (2^20)` and
+ *     `(tx, ty) != (0, 0)`. `right_angle_lt` additionally requires `tx >= 0` (`[-pi/2, +pi/2]`).
+ * - `leanqbe_brep_vkssi_arrange_uv_dcel`:
+ *   * `verts[0..n_verts-1]` (`2 <= n_verts <= 4096`) and `arcs[0..n_arcs-1]` (`2 <= n_arcs <= 8192`)
+ *     must be oriented left-to-right (`u(v_lo) < u(v_hi)` for `u_lo_idx < u_hi_idx`, or exact
+ *     vertical `u(v_lo) == u(v_hi)` and `v(v_lo) != v(v_hi)` for `u_lo_idx == u_hi_idx`), with
+ *     non-crossing slab fibers (distinct `v_mid` per slab) and outgoing tangent/curvature convention
+ *     at `v_lo` (`tan_x, tan_y, curv_k`) and `v_hi` (`tan_hi_x, tan_hi_y, curv_hi_k`).
+ *   * `orient == 0` permits multi-slab straight horizontal arcs; `orient != 0` requires single-slab
+ *     `u_hi_idx == u_lo_idx + 1`.
+ *   * `out`: `hes`/`stars` >= `he_cap >= 2*n_arcs`, `cycles` >= `cyc_cap`, `faces` >= `face_cap`.
+ *   * `scr`: `vert_deg`/`vert_off`/`uf_parent`/`comp_map` >= `vert_cap >= n_verts`, `he_cyc` >=
+ *     `he_cap >= 2*n_arcs`.
+ * - `leanqbe_brep_vkssi_dcel_bind_holes`:
+ *   * Requires Stages 1–3 (`build_twins_stars`, `sort_wire_stars`, `extract_cycles`) pre-populated
+ *     in `out`/`scr` with `n_he == 2 * n_arcs`, valid `out->eu->{n_verts, n_cycles, n_components}`,
+ *     and exact midpoint bounds `|arcs[a].v_mid_num| <= 2^16`, `1 <= arcs[a].v_mid_den <= 2^16`
+ *     with distinct `v_mid` across arcs spanning any shared slab (equal `v_mid` fails closed).
  */
 #ifndef LEANQBE_BREP_VKERNEL_CURVED_SSI_PROTO_H
 #define LEANQBE_BREP_VKERNEL_CURVED_SSI_PROTO_H
@@ -171,7 +216,7 @@ typedef struct {
     uint64_t curve_class;
     uint64_t deg_u;
     uint64_t deg_v;
-    uint64_t flags;
+    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
 } BrepVkSsiProjResult;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiProjResult) == 32,
                          "BrepVkSsiProjResult must be 32 bytes");
@@ -198,10 +243,10 @@ typedef struct {
     int64_t  fu_sgn;
     int64_t  fv_sgn;
     int64_t  mono_sgn;
-    int64_t  tan_x;
-    int64_t  tan_y;
-    int64_t  curv_sgn;
-    uint64_t flags;
+    int64_t  tan_x;    /* exact gcd-reduced +u tangent dx in [1, 2^20] (0 if fv_sgn == 0) */
+    int64_t  tan_y;    /* exact gcd-reduced +u tangent dy in [-2^20, 2^20] */
+    int64_t  curv_sgn; /* sign-only d^2v/du^2 in {-1, 0, +1} (not full curvature rank) */
+    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
 } BrepVkSsiJetOut;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiJetOut) == 64, "BrepVkSsiJetOut must be 64 bytes");
 
@@ -221,7 +266,7 @@ typedef struct {
     uint64_t branch_cnt;
     int64_t  lc_v_sgn;
     int64_t  disc_v_sgn;
-    uint64_t flags;
+    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
 } BrepVkSsiCritSlab;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiCritSlab) == 64, "BrepVkSsiCritSlab must be 64 bytes");
 
@@ -241,7 +286,7 @@ typedef struct {
     int64_t  tan_hi_x;
     int64_t  tan_hi_y;
     int64_t  curv_hi;
-    uint64_t flags;
+    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
 } BrepVkSsiBranchSample;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiBranchSample) == 128,
                          "BrepVkSsiBranchSample must be 128 bytes");
@@ -262,7 +307,7 @@ typedef struct {
     int64_t  curv_hi_k;
     int64_t  v_mid_num;
     uint64_t v_mid_den;
-    uint64_t flags;
+    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
 } BrepVkSsiArc;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiArc) == 128, "BrepVkSsiArc must be 128 bytes");
 
@@ -285,7 +330,7 @@ typedef struct {
     uint64_t u_den;
     int64_t  v_num;
     uint64_t v_den;
-    uint64_t flags;
+    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
     uint64_t pad;
 } BrepVkSsiVert2;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiVert2) == 64, "BrepVkSsiVert2 must be 64 bytes");

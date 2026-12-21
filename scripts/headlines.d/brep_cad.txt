@@ -776,7 +776,7 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.br
 LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelFilletUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelFillet LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelFillet.brepVkFilletImg_ok
 # Stage V3: Exact Curved Analytic SSI Curve & 2D Algebraic DCEL Trim Arrangement Producer
-# (NativeBRepVKernelCurvedSsi, 30 pure-GPR fns / 8 exports, Amd64 21,215 B + Arm64 16,484 B,
+# (NativeBRepVKernelCurvedSsi, 30 pure-GPR fns / 8 exports, Amd64 21,837 B + Arm64 16,924 B,
 #  0 relocations). All 44 headlines below (10 Math + 30 WP + SegCert/Mod_ok/Unit + Amd64
 #  *Img_ok) are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3); all public
 #  declarations across Proofs/ and {Amd64,Arm64}/ including Arm64.*Img_ok and both

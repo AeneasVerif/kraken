@@ -111,7 +111,7 @@ typedef struct {
   u64 curve_class; /* offset 0:  EMPTY/COINCIDENT/CONIC/QUARTIC/HIGHER_ALG */
   u64 deg_u;       /* offset 8:  exact trimmed u-degree (0 if empty/coincident) */
   u64 deg_v;       /* offset 16: exact trimmed v-degree (0 if empty/coincident) */
-  u64 flags;       /* offset 24: bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_EMPTY */
+  u64 flags;       /* offset 24: bit 0 = IS_CURVED, bit 1 = NON_CONSTANT (not real locus) */
 } BrepVkSsiProjResult;
 
 _Static_assert(sizeof(BrepVkSsiProjResult) == 32, \"BrepVkSsiProjResult must be 32 bytes\");
@@ -150,9 +150,9 @@ typedef struct {
   i64 fu_sgn;   /* offset 8:  exact sign of dF/du */
   i64 fv_sgn;   /* offset 16: exact sign of dF/dv */
   i64 mono_sgn; /* offset 24: exact monotonicity sign -fu_sgn * fv_sgn */
-  i64 tan_x;    /* offset 32: bounded +u tangent dx in [0, 2^20] */
-  i64 tan_y;    /* offset 40: bounded +u tangent dy in [-2^20, 2^20] */
-  i64 curv_sgn; /* offset 48: exact sign of d^2v/du^2 in {-1, 0, +1} */
+  i64 tan_x;    /* offset 32: exact gcd-reduced +u tangent dx in [1, 2^20] (0 if fv==0) */
+  i64 tan_y;    /* offset 40: exact gcd-reduced +u tangent dy in [-2^20, 2^20] */
+  i64 curv_sgn; /* offset 48: sign-only d^2v/du^2 in {-1, 0, +1} (not full curvature rank) */
   u64 flags;    /* offset 56: ON_CURVE | REGULAR_V */
 } BrepVkSsiJetOut;
 
@@ -223,7 +223,7 @@ typedef struct {
   u64 branch_rank; /* offset 24 */
   u64 v_lo_id;     /* offset 32 */
   u64 v_hi_id;     /* offset 40 */
-  i64 orient;      /* offset 48: exact monotonicity sign in {-1, 0, +1} */
+  i64 orient;      /* offset 48: monotonicity sign {-1,0,+1}; 0 allows multi-slab horiz */
   i64 tan_x;       /* offset 56: outgoing tangent dx at v_lo */
   i64 tan_y;       /* offset 64: outgoing tangent dy at v_lo */
   i64 curv_k;      /* offset 72: signed curvature jet at v_lo */

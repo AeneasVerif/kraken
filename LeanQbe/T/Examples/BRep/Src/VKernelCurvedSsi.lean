@@ -792,27 +792,41 @@ u64 brep_vkssi_eval_poly2_jet(BrepVkAlgArena *arena, const BrepVkAlgPoly2 *f,
     flags = flags | BREP_VKSSI_JET_REGULAR_V;
     u64 lx = t[2].len;
     u64 ly = t[1].len;
-    u64 mlen = (lx >= ly) ? lx : ly;
-    u64 vx = 0ULL;
+    u64 vx = 1ULL;
     u64 vy = 0ULL;
-    if (mlen == 1ULL) {
-      vx = arena->limbs[t[2].off];
-      vy = (ly == 1ULL) ? arena->limbs[t[1].off] : 0ULL;
-    } else {
-      u64 top = mlen - 1ULL;
-      u64 hx = (lx == mlen) ? arena->limbs[t[2].off + top] : 0ULL;
-      u64 lx0 = (lx >= top) ? arena->limbs[t[2].off + top - 1ULL] : 0ULL;
-      u64 hy = (ly == mlen) ? arena->limbs[t[1].off + top] : 0ULL;
-      u64 ly0 = (ly >= top) ? arena->limbs[t[1].off + top - 1ULL] : 0ULL;
-      vx = (hx << 32ULL) | lx0;
-      vy = (hy << 32ULL) | ly0;
+    if (ly != 0ULL) {
+      u64 *lim = arena->limbs;
+      u64 ox = t[2].off;
+      u64 oy = t[1].off;
+      u64 k0 = 0ULL;
+      while (k0 < lx && k0 < ly && lim[ox + k0] == 0ULL && lim[oy + k0] == 0ULL) {
+        k0 = k0 + 1ULL;
+      }
+      u64 rx = lx - k0;
+      u64 ry = ly - k0;
+      if ((rx - 1ULL) > 1ULL) return BREP_ERR_CERT_FAIL;
+      if ((ry - 1ULL) > 1ULL) return BREP_ERR_CERT_FAIL;
+      u64 bx = ox + k0;
+      u64 by_i = oy + k0;
+      u64 hx = (rx == 2ULL) ? lim[bx + 1ULL] : 0ULL;
+      u64 hy = (ry == 2ULL) ? lim[by_i + 1ULL] : 0ULL;
+      vx = (hx << 32ULL) | lim[bx];
+      vy = (hy << 32ULL) | lim[by_i];
+      if (vx == 0ULL) return BREP_ERR_CERT_FAIL;
+      if (vy == 0ULL) return BREP_ERR_CERT_FAIL;
+      u64 ga = vx;
+      u64 gb = vy;
+      while (gb != 0ULL) {
+        u64 gq = ga / gb;
+        u64 gr = ga - gq * gb;
+        ga = gb;
+        gb = gr;
+      }
+      vx = vx / ga;
+      vy = vy / ga;
+      if (vx > BREP_VKSSI_MAX_TAN) return BREP_ERR_CERT_FAIL;
+      if (vy > BREP_VKSSI_MAX_TAN) return BREP_ERR_CERT_FAIL;
     }
-    while (vx > BREP_VKSSI_MAX_TAN || vy > BREP_VKSSI_MAX_TAN) {
-      vx = vx >> 1ULL;
-      vy = vy >> 1ULL;
-    }
-    if (vx == 0ULL) vx = 1ULL;
-    if (ly > 0ULL && vy == 0ULL) vy = 1ULL;
     tx = (i64)vx;
     ty = (mono < 0LL) ? -(i64)vy : ((mono > 0LL) ? (i64)vy : 0LL);
   }
@@ -1036,7 +1050,14 @@ u64 brep_vkssi_dcel_init_twins(const BrepVkSsiVert2 *verts, u64 n_verts,
     if (vhi >= n_verts) return BREP_ERR_DEGENERATE;
     if (vlo == vhi) return BREP_ERR_DEGENERATE;
     if (arcs[a].u_lo_idx > arcs[a].u_hi_idx) return BREP_ERR_DEGENERATE;
+    if (verts[vlo].u_event_idx != arcs[a].u_lo_idx) return BREP_ERR_DEGENERATE;
+    if (verts[vhi].u_event_idx != arcs[a].u_hi_idx) return BREP_ERR_DEGENERATE;
     if (arcs[a].u_lo_idx < arcs[a].u_hi_idx) {
+      if (brep_vkssi_rat_lt_i64(verts[vlo].u_num, verts[vlo].u_den,
+                                verts[vhi].u_num, verts[vhi].u_den) != 1ULL) {
+        return BREP_ERR_DEGENERATE;
+      }
+      /* orient == 0 allows multi-slab straight horizontal arcs; others span 1 slab. */
       if (arcs[a].orient != 0LL && arcs[a].u_hi_idx != arcs[a].u_lo_idx + 1ULL) {
         return BREP_ERR_DEGENERATE;
       }
@@ -1045,6 +1066,13 @@ u64 brep_vkssi_dcel_init_twins(const BrepVkSsiVert2 *verts, u64 n_verts,
       if (((u64)arcs[a].v_mid_num + BREP_VKSSI_MAX_COORD) > BREP_VKSSI_COORD_SPAN) {
         return BREP_ERR_DEGENERATE;
       }
+    } else {
+      i64 lu = verts[vlo].u_num * (i64)verts[vhi].u_den;
+      i64 ru = verts[vhi].u_num * (i64)verts[vlo].u_den;
+      if (lu != ru) return BREP_ERR_DEGENERATE;
+      i64 lv = verts[vlo].v_num * (i64)verts[vhi].v_den;
+      i64 rv = verts[vhi].v_num * (i64)verts[vlo].v_den;
+      if (lv == rv) return BREP_ERR_DEGENERATE;
     }
     i64 tlx = arcs[a].tan_x; i64 tly = arcs[a].tan_y; i64 clo = arcs[a].curv_k;
     i64 thx = arcs[a].tan_hi_x; i64 thy = arcs[a].tan_hi_y; i64 chi = arcs[a].curv_hi_k;
@@ -1330,16 +1358,27 @@ u64 brep_vkssi_dcel_ray_climb_cw(const BrepVkSsiArc *arcs, u64 n_arcs, u64 c, u6
   }
   if (seed_a == n_arcs) return 0xFFFFFFFFFFFFFFFFULL;
   u64 slab = arcs[seed_a].u_lo_idx;
+  u64 cur_a = seed_a;
   i64 cur_vn = arcs[seed_a].v_mid_num;
   u64 cur_vd = arcs[seed_a].v_mid_den;
+  u64 min_a = seed_a;
+  i64 min_vn = cur_vn;
+  u64 min_vd = cur_vd;
   a = 0ULL;
   while (a < n_arcs) {
     if (arcs[a].u_lo_idx <= slab && slab < arcs[a].u_hi_idx &&
         (he_cyc[a * 2ULL] == c || he_cyc[a * 2ULL + 1ULL] == c)) {
       if (brep_vkssi_rat_lt_i64(cur_vn, cur_vd,
                                 arcs[a].v_mid_num, arcs[a].v_mid_den) == 1ULL) {
+        cur_a = a;
         cur_vn = arcs[a].v_mid_num;
         cur_vd = arcs[a].v_mid_den;
+      }
+      if (brep_vkssi_rat_lt_i64(arcs[a].v_mid_num, arcs[a].v_mid_den,
+                                min_vn, min_vd) == 1ULL) {
+        min_a = a;
+        min_vn = arcs[a].v_mid_num;
+        min_vd = arcs[a].v_mid_den;
       }
     }
     a = a + 1ULL;
@@ -1349,13 +1388,33 @@ u64 brep_vkssi_dcel_ray_climb_cw(const BrepVkSsiArc *arcs, u64 n_arcs, u64 c, u6
     u64 best_a = n_arcs;
     a = 0ULL;
     while (a < n_arcs) {
-      if (arcs[a].u_lo_idx <= slab && slab < arcs[a].u_hi_idx &&
-          brep_vkssi_rat_lt_i64(cur_vn, cur_vd,
-                                arcs[a].v_mid_num, arcs[a].v_mid_den) == 1ULL) {
-        if (best_a == n_arcs ||
+      if (arcs[a].u_lo_idx <= slab && slab < arcs[a].u_hi_idx) {
+        u64 gt_cur = brep_vkssi_rat_lt_i64(cur_vn, cur_vd,
+                                           arcs[a].v_mid_num, arcs[a].v_mid_den);
+        if (gt_cur == 1ULL) {
+          if (best_a == n_arcs) {
+            best_a = a;
+          } else if (brep_vkssi_rat_lt_i64(arcs[a].v_mid_num, arcs[a].v_mid_den,
+                                           arcs[best_a].v_mid_num,
+                                           arcs[best_a].v_mid_den) == 1ULL) {
+            best_a = a;
+          } else if (brep_vkssi_rat_lt_i64(arcs[best_a].v_mid_num, arcs[best_a].v_mid_den,
+                                           arcs[a].v_mid_num, arcs[a].v_mid_den) == 0ULL) {
+            return 0xFFFFFFFFFFFFFFFFULL;
+          }
+        } else {
+          if (a != cur_a &&
+              brep_vkssi_rat_lt_i64(arcs[a].v_mid_num, arcs[a].v_mid_den,
+                                    cur_vn, cur_vd) == 0ULL) {
+            return 0xFFFFFFFFFFFFFFFFULL;
+          }
+        }
+        if (a != min_a &&
             brep_vkssi_rat_lt_i64(arcs[a].v_mid_num, arcs[a].v_mid_den,
-                                  arcs[best_a].v_mid_num, arcs[best_a].v_mid_den) == 1ULL) {
-          best_a = a;
+                                  min_vn, min_vd) == 0ULL &&
+            brep_vkssi_rat_lt_i64(min_vn, min_vd,
+                                  arcs[a].v_mid_num, arcs[a].v_mid_den) == 0ULL) {
+          return 0xFFFFFFFFFFFFFFFFULL;
         }
       }
       a = a + 1ULL;
@@ -1364,6 +1423,7 @@ u64 brep_vkssi_dcel_ray_climb_cw(const BrepVkSsiArc *arcs, u64 n_arcs, u64 c, u6
     u64 c_up = he_cyc[best_a * 2ULL + 1ULL];
     if (c_up >= n_cyc) return 0xFFFFFFFFFFFFFFFFULL;
     if (cycles[c_up].orient == 1u) return (u64)cycles[c_up].face_id;
+    cur_a = best_a;
     cur_vn = arcs[best_a].v_mid_num;
     cur_vd = arcs[best_a].v_mid_den;
     a = 0ULL;
@@ -1372,6 +1432,7 @@ u64 brep_vkssi_dcel_ray_climb_cw(const BrepVkSsiArc *arcs, u64 n_arcs, u64 c, u6
           (he_cyc[a * 2ULL] == c_up || he_cyc[a * 2ULL + 1ULL] == c_up)) {
         if (brep_vkssi_rat_lt_i64(cur_vn, cur_vd,
                                   arcs[a].v_mid_num, arcs[a].v_mid_den) == 1ULL) {
+          cur_a = a;
           cur_vn = arcs[a].v_mid_num;
           cur_vd = arcs[a].v_mid_den;
         }

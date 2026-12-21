@@ -176,7 +176,7 @@ public theorem brepVKernelCurvedSsiSegCert :
          ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_angle_lt_wp Γ⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_right_angle_lt_wp Γ⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_uf_find_wp Γ⟩,
-         ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_dcel_init_twins_wp Γ hUf⟩,
+         ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_dcel_init_twins_wp Γ hRatLt hUf⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_dcel_build_twins_stars_wp Γ hInit hUf⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_dcel_sort_wire_stars_wp Γ hAng⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_vkssi_dcel_cycle_is_ccw_wp Γ hRAng⟩,

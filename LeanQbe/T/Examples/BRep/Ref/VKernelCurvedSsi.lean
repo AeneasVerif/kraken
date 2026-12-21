@@ -326,23 +326,6 @@ def VkSsiContBranchOn (u0 u1 : CReal) (v : CReal → CReal) : Prop :=
     ∀ y : CReal, (v a < y ∧ y < v b) ∨ (v b < y ∧ y < v a) →
       ∃ c : CReal, a < c ∧ c < b ∧ v c = y
 
-/-- Exact smooth critical-free slab predicate on `(u0, u1)`:
-1. `lc_v(F)(u) ≠ 0` (no vertical poles / blow-up to infinity),
-2. `Disc_v(F)(u) ≠ 0` (every root of `F(u, ·)` is simple: `∂F/∂v(u, v) ≠ 0`, no folds/cusps),
-3. Pairwise `Res_v(F, G)(u) ≠ 0` (no interior crossings with another curve `G`). -/
-def VkSsiSlabCritFree (f : VkAlgPoly2) (u0 u1 : CReal) : Prop :=
-  u0 < u1 ∧
-  (∀ u : CReal, u0 < u → u < u1 →
-    vkAlgEvalPoly1Real (vkAlgPoly2LcV f) u ≠ (0 : CReal)) ∧
-  (∀ u v : CReal, u0 < u → u < u1 →
-    vkAlgEvalPoly2Real f u v = (0 : CReal) →
-    vkAlgEvalPoly2Real (vkAlgPoly2DerivV f) u v ≠ (0 : CReal)) ∧
-  (∀ u : CReal, u0 < u → u < u1 →
-    ∀ v1 v2 : CReal,
-      vkAlgEvalPoly2Real f u v1 = (0 : CReal) →
-      vkAlgEvalPoly2Real f u v2 = (0 : CReal) →
-      v1 ≠ v2 → True)
-
 /-- Pairwise curve non-crossing predicate on open slab `(u0, u1)` (`Res_v(F, G)(u) ≠ 0`). -/
 def VkSsiSlabPairDisjoint (f g : VkAlgPoly2) (u0 u1 : CReal) : Prop :=
   ∀ u v : CReal, u0 < u → u < u1 →
@@ -370,7 +353,7 @@ def vkSsiSampleToArc (s : VkSsiBranchSampleModel) (uLoIdx uHiIdx : Nat) : VkSsiA
     curvHiK    := s.curvHi
     vMidNum    := s.vMidNum
     vMidDen    := s.vMidDen
-    flags      := s.flags }
+    flags      := s.flags ||| vkSsiArcActiveFlag }
 
 /-! ## 4. Exact 2D Algebraic DCEL Arrangement Producer & Vertical-Ray Hole Nesting Models -/
 
@@ -485,8 +468,71 @@ structure VkSsiArrangedDcel where
   op     : Nat
   deriving DecidableEq, Repr, Inhabited
 
-/-- Construction-level pre-certification invariants established step-by-step by
-`brep_vkssi_arrange_uv_dcel` (Steps 1–6). -/
+/-- Stage-2 single-vertex CCW star slice ordered strictly by `vkSsiAngleLt`. -/
+def VkSsiVertexStarOk (hes : List Dcel2DHeModel) (stars : List Dcel2DStarEntryModel)
+    (pos deg v : Nat) : Prop :=
+  0 < deg ∧ pos + deg ≤ stars.length ∧
+  ∀ (k : Nat), k < deg →
+    let st := stars.getD (pos + k) default
+    st.vertId = v ∧ st.starFirst = pos ∧ st.starDeg = deg ∧
+    dcel2dTangentBounded st.tx st.ty st.kappa ∧
+    st.heId < hes.length ∧
+    (hes.getD st.heId default).vFrom = v ∧
+    (0 < k →
+      let st0 := stars.getD pos default
+      let stPrev := stars.getD (pos + k - 1) default
+      st.heId ≠ st0.heId ∧
+        vkSsiAngleLt stPrev.tx stPrev.ty stPrev.kappa st.tx st.ty st.kappa) ∧
+    let nxtIdx := if k + 1 < deg then pos + k + 1 else pos
+    let nxtHe := (stars.getD nxtIdx default).heId
+    nxtHe < hes.length ∧
+    (hes.getD st.heId default).prev = (hes.getD nxtHe default).twin
+
+/-- Stage-2 vertex-star partition covering vertices `0 .. nVerts - 1` using `vkSsiAngleLt`. -/
+def VkSsiStarPartitionFrom (hes : List Dcel2DHeModel) (stars : List Dcel2DStarEntryModel)
+    (nVerts : Nat) : Nat → Nat → Nat → Prop
+  | 0, pos, v => pos = stars.length ∧ v = nVerts
+  | fuel + 1, pos, v =>
+    if hpos : pos < stars.length then
+      v < nVerts ∧
+      let deg := (stars[pos]'hpos).starDeg
+      VkSsiVertexStarOk hes stars pos deg v ∧
+      VkSsiStarPartitionFrom hes stars nVerts fuel (pos + deg) (v + 1)
+    else pos = stars.length ∧ v = nVerts
+
+/-- Stage-1/2 star-wired twin witness: records Stage-1 twin involution and Stage-2 cyclic star
+bijection `succ`/`succInv` with wiring `prev[e] = twin[succ[e]]` and `next[e] = succInv[twin[e]]`
+(without assuming `next[prev[e]] = e` or `prev[next[e]] = e`). -/
+def VkSsiStarWiredTwinsOk (hes : List Dcel2DHeModel) (nVerts nFaces : Nat) : Prop :=
+  0 < hes.length ∧ hes.length ≤ dcel2dMaxCount ∧ hes.length % 2 = 0 ∧
+  0 < nVerts ∧ nVerts ≤ dcel2dMaxCount ∧
+  0 < nFaces ∧ nFaces ≤ dcel2dMaxCount ∧
+  ∃ (succ succInv : Nat → Nat),
+    (∀ e < hes.length, succ e < hes.length) ∧
+    (∀ e < hes.length, succInv e < hes.length) ∧
+    (∀ e < hes.length, succInv (succ e) = e) ∧
+    (∀ e < hes.length, succ (succInv e) = e) ∧
+    ∀ (e : Nat) (he : e < hes.length),
+      let h := hes[e]'he
+      h.vFrom < nVerts ∧ h.vTo < nVerts ∧ h.vFrom ≠ h.vTo ∧ h.faceId < nFaces ∧
+      (h.flags &&& dcel2dHeActiveFlag) ≠ 0#32 ∧
+      ∃ (htw : h.twin < hes.length) (hnx : h.next < hes.length) (hpr : h.prev < hes.length),
+        let tw := hes[h.twin]'htw
+        let nx := hes[h.next]'hnx
+        let pr := hes[h.prev]'hpr
+        h.twin ≠ e ∧ tw.twin = e ∧ tw.vFrom = h.vTo ∧ tw.vTo = h.vFrom ∧
+        tw.curveId = h.curveId ∧
+        (tw.flags &&& 11#32) = (h.flags &&& 11#32) ∧
+        h.prev = (hes.getD (succ e) default).twin ∧
+        h.next = succInv h.twin ∧
+        h.next ≠ e ∧ h.prev ≠ e ∧
+        nx.vFrom = h.vTo ∧ nx.faceId = h.faceId ∧ pr.faceId = h.faceId
+
+/-- Stage-level witness for an arranged 2D algebraic DCEL: combines Stage-1/2 star-wired twins
+(`VkSsiStarWiredTwinsOk`, deriving `next`/`prev` inverses via
+`vkSsi_star_wiring_next_prev_bijection`) and `vkSsiAngleLt`-sorted vertex stars
+(`VkSsiStarPartitionFrom`, bridging to `Dcel2DCyclicOrderOk` via
+`vkSsiAngleLt_iff_dcel2dAngleLt`) with Stages 3–4 cycle/face/Euler invariants. -/
 def VkSsiConstructedOk (d : VkSsiArrangedDcel) : Prop :=
   d.op ≤ 2 ∧
   0 < d.eu.nVerts ∧ d.eu.nVerts ≤ dcel2dMaxCount ∧
@@ -499,9 +545,9 @@ def VkSsiConstructedOk (d : VkSsiArrangedDcel) : Prop :=
   d.faces.length = d.eu.nFaces ∧
   d.eu.nVerts + d.eu.nFaces = 1 + d.eu.nComponents + d.eu.nHe / 2 ∧
   d.eu.nCycles = (d.eu.nFaces - 1) + d.eu.nComponents ∧
-  Dcel2DTwinsOk d.hes d.eu.nVerts d.eu.nFaces ∧
+  VkSsiStarWiredTwinsOk d.hes d.eu.nVerts d.eu.nFaces ∧
   Dcel2DCyclesOk d.hes d.cycles d.eu.nFaces d.eu.nComponents ∧
-  Dcel2DCyclicOrderOk d.hes d.stars d.eu.nVerts ∧
+  VkSsiStarPartitionFrom d.hes d.stars d.eu.nVerts d.hes.length 0 0 ∧
   Dcel2DCoplanarMergeOk d.faces d.hes d.op ∧
   Dcel2DFaceCyclesOk d.cycles d.faces ∧
   dcel2dCountOrient d.cycles 1 = d.eu.nFaces - 1 ∧

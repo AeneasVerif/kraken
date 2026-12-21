@@ -46,17 +46,6 @@ open LeanQbe.T.Examples.BRep.Spec
 
 /-! ## 1. Helper Lemmas -/
 
-private theorem vkSsi_wp_call_rat_lt {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
-    {m : Mem 64} {a1 a2 a3 a4 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hRat : Γ.Has "brep_vkssi_rat_lt_i64" brepVkSsiRatLtI64Spec)
-    (hk : ∀ ret : BitVec 64, wp Γ Q X (k (ret, ())) m) :
-    wp Γ Q X
-      (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "brep_vkssi_rat_lt_i64"
-        (a1, a2, a3, a4, ()) k) m := by
-  apply wp_call_of_spec; apply hRat
-  dsimp only [vals, Arg.val, brepVkSsiRatLtI64Spec]
-  exact fun _ => hk _
-
 private theorem vkSsi_dcel2_ro_lift {base : BitVec 64} {n : Nat} {mR m : Mem 64}
     {F : Mem 64 → Prop} (hm : (Eq mR ⋆ F) m) (hRo : VkSsiRoWordsAt base n mR) :
     VkSsiRoWordsAt base n m :=
@@ -487,9 +476,10 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
     intro _
     apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) hsaLt hBndA hRoA hEqM
     intro _
-    -- Loop 2: max v_mid on cycle c in slab (a declared before cur_vn, cur_vd)
-    floop_inv (inv := fun (aBv2, curVn, curVd, ()) ml => ml = m ∧ aBv2.toNat ≤ naBv.toNat)
-      (μ := fun (aBv2, _, _, ()) => naBv.toNat - aBv2.toNat)
+    -- Loop 2: max/min v_mid on cycle c in slab (a, cur_a, cur_vn, cur_vd, min_a, min_vn, min_vd)
+    floop_inv (inv := fun (aBv2, curA2, curVn, curVd, minA2, minVn, minVd, ()) ml =>
+        ml = m ∧ aBv2.toNat ≤ naBv.toNat)
+      (μ := fun (aBv2, _, _, _, _, _, _, ()) => naBv.toNat - aBv2.toNat)
     · fjump; exact ⟨rfl, Nat.zero_le _⟩
     rename_i ih2 haLe2
     apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
@@ -501,10 +491,11 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
         vkSsi_dcel_mul2_toNat (by unfold vkSsiMaxArcs at *; omega : aBv2.toNat < vkSsiMaxArcs)
       have hHfH : (aBv2 * (2 : BitVec 64)).toNat < hCap := by omega
       have hHbH : (aBv2 * (2 : BitVec 64) + (1 : BitVec 64)).toNat < hCap := by omega
-      apply wp_join_group (ts := [i64, i64]) (P := fun _ ml => ml = m)
-      · rintro _ ⟨vn', vd', ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
+      apply wp_join_group (ts := [i64, i64, i64, i64, i64, i64]) (P := fun _ ml => ml = m)
+      · rintro _ ⟨ca', vn', vd', ma', mvn', mvd', ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
         apply vkSsi_wp_add64; apply vkSsi_wp_jump
-        exact ih2 (aBv2 + 1#64, vn', vd', ()) m (by dsimp only; omega) ⟨rfl, by dsimp only; omega⟩
+        exact ih2 (aBv2 + 1#64, ca', vn', vd', ma', mvn', mvd', ()) m
+          (by dsimp only; omega) ⟨rfl, by dsimp only; omega⟩
       · intro J2 hJ2
         apply vkSsi_wp_load_ro64 (recW := 16) (fld := 1) rfl rfl (by decide) ha hBndA hRoA hEqM
         intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
@@ -514,9 +505,24 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
           · intro _
             apply wp_join_group (ts := []) (P := fun () ml => ml = m)
             · rintro _ ⟨⟩ m rfl; apply vkSsi_wp_blk
-              apply wp_join_group (ts := [i64, i64]) (P := fun _ ml => ml = m)
-              · rintro _ ⟨_, _, ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
-                apply vkSsi_wp_jump; exact hJ2 _ m rfl
+              apply wp_join_group (ts := [i64, i64, i64]) (P := fun _ ml => ml = m)
+              · rintro _ ⟨_, _, _, ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
+                apply wp_join_group (ts := [i64, i64, i64]) (P := fun _ ml => ml = m)
+                · rintro _ ⟨_, _, _, ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
+                  apply vkSsi_wp_jump; exact hJ2 _ m rfl
+                · intro J2c hJ2c
+                  apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha hBndA
+                    hRoA hEqM; intro _
+                  apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha hBndA
+                    hRoA hEqM; intro _
+                  apply vkSsi_wp_call_rat_lt hRat; intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                  · intro _
+                    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha hBndA
+                      hRoA hEqM; intro _
+                    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha hBndA
+                      hRoA hEqM; intro _
+                    apply vkSsi_wp_jump; exact hJ2c _ m rfl
+                  · intro _; apply vkSsi_wp_jump; exact hJ2c _ m rfl
               · intro J2b hJ2b
                 apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha hBndA hRoA
                   hEqM; intro _
@@ -542,10 +548,11 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
               · intro _; apply vkSsi_wp_jump; exact hJ2 _ m rfl
           · intro _; apply vkSsi_wp_jump; exact hJ2 _ m rfl
         · intro _; apply vkSsi_wp_jump; exact hJ2 _ m rfl
-    -- Exit loop 2 -> Loop 3: step = 0 .. n_arcs - 1 (a, cur_vn, cur_vd, step)
+    -- Exit loop 2 -> Loop 3: step = 0 .. n_arcs - 1 (a, cur_a, cur_vn, cur_vd, step)
     intro _
-    floop_inv (inv := fun (aOut3, curVn3, curVd3, stBv, ()) ml => ml = m ∧ stBv.toNat ≤ naBv.toNat)
-      (μ := fun (_, _, _, stBv, ()) => naBv.toNat - stBv.toNat)
+    floop_inv (inv := fun (aOut3, curA3, curVn3, curVd3, stBv, ()) ml =>
+        ml = m ∧ stBv.toNat ≤ naBv.toNat)
+      (μ := fun (_, _, _, _, stBv, ()) => naBv.toNat - stBv.toNat)
     · fjump; exact ⟨rfl, Nat.zero_le _⟩
     rename_i ih3 hstLe
     apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
@@ -553,7 +560,7 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
       have hst : stBv.toNat < naBv.toNat := by
         simp only [CmpOp.evalBits, Arg.val] at hstLt; exact vkSsi_ult_true hstLt
       have hSt1 := vkSsi_bv64_add1_toNat (x := stBv) (by unfold vkSsiMaxArcs at *; omega)
-      -- Inner loop 3a: find best_a strictly above cur_v (a declared before best_a)
+      -- Inner loop 3a: find best_a strictly above cur_v & reject equal-v_mid overlaps
       floop_inv (inv := fun (aBv3, baBv, ()) ml =>
           ml = m ∧ baBv.toNat ≤ naBv.toNat ∧ aBv3.toNat ≤ naBv.toNat)
         (μ := fun (aBv3, _, ()) => naBv.toNat - aBv3.toNat)
@@ -580,33 +587,89 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
                 hEqM; intro _
               apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha hBndA hRoA
                 hEqM; intro _
-              apply vkSsi_wp_call_rat_lt hRat; intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-              · intro _
-                apply wp_join_group (ts := [i64])
-                  (P := fun (ba', ()) ml => ml = m ∧ ba'.toNat ≤ naBv.toNat)
-                · rintro _ ⟨ba', ⟨⟩⟩ m ⟨rfl, hba'Le⟩; apply vkSsi_wp_blk
-                  apply vkSsi_wp_jump; exact hJba (ba', ()) m ⟨rfl, hba'Le⟩
-                · intro Jset hJset
-                  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                  · intro _; apply vkSsi_wp_jump; exact hJset (aBv3, ()) m ⟨rfl, Nat.le_of_lt ha⟩
-                  intro hbaNe
-                  have hbaLt : baBv.toNat < naBv.toNat := by
-                    simp only [CmpOp.evalBits, Arg.val] at hbaNe
-                    have hne := of_decide_eq_false hbaNe
-                    have : baBv.toNat ≠ naBv.toNat := fun heq => hne (BitVec.eq_of_toNat_eq heq)
-                    omega
+              apply vkSsi_wp_call_rat_lt hRat; intro _
+              apply wp_join_group (ts := [i64])
+                (P := fun (ba', ()) ml => ml = m ∧ ba'.toNat ≤ naBv.toNat)
+              · rintro _ ⟨ba', ⟨⟩⟩ m ⟨rfl, hba'Le⟩; apply vkSsi_wp_blk
+                -- Equal-min_v guard: a != min_a && !lt(a, min) && !lt(min, a) -> ret sentinel
+                apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                · intro _
                   apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha hBndA
                     hRoA hEqM; intro _
                   apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha hBndA
                     hRoA hEqM; intro _
-                  apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) hbaLt hBndA
-                    hRoA hEqM; intro _
-                  apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) hbaLt hBndA
-                    hRoA hEqM; intro _
-                  apply vkSsi_wp_call_rat_lt hRat; intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                  · intro _; apply vkSsi_wp_jump; exact hJset (aBv3, ()) m ⟨rfl, Nat.le_of_lt ha⟩
-                  · intro _; apply vkSsi_wp_jump; exact hJset (baBv, ()) m ⟨rfl, hbaLe⟩
-              · intro _; apply vkSsi_wp_jump; exact hJba (baBv, ()) m ⟨rfl, hbaLe⟩
+                  apply vkSsi_wp_call_rat_lt hRat; intro _
+                  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                  · intro _
+                    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha
+                      hBndA hRoA hEqM; intro _
+                    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha
+                      hBndA hRoA hEqM; intro _
+                    apply vkSsi_wp_call_rat_lt hRat; intro _
+                    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                    · intro _; apply vkSsi_wp_ret1; exact hQ _
+                    · intro _; apply vkSsi_wp_jump; exact hJba (ba', ()) m ⟨rfl, hba'Le⟩
+                  · intro _; apply vkSsi_wp_jump; exact hJba (ba', ()) m ⟨rfl, hba'Le⟩
+                · intro _; apply vkSsi_wp_jump; exact hJba (ba', ()) m ⟨rfl, hba'Le⟩
+              · intro Jgt hJgt
+                apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                · intro _
+                  apply wp_join_group (ts := [i64])
+                    (P := fun (ba', ()) ml => ml = m ∧ ba'.toNat ≤ naBv.toNat)
+                  · rintro _ ⟨ba', ⟨⟩⟩ m ⟨rfl, hba'Le⟩; apply vkSsi_wp_blk
+                    apply vkSsi_wp_jump; exact hJgt (ba', ()) m ⟨rfl, hba'Le⟩
+                  · intro Jset1 hJset1
+                    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                    · intro _; apply vkSsi_wp_jump
+                      exact hJset1 (aBv3, ()) m ⟨rfl, Nat.le_of_lt ha⟩
+                    intro hbaNe
+                    have hbaLt : baBv.toNat < naBv.toNat := by
+                      simp only [CmpOp.evalBits, Arg.val] at hbaNe
+                      have hne := of_decide_eq_false hbaNe
+                      have : baBv.toNat ≠ naBv.toNat := fun heq => hne (BitVec.eq_of_toNat_eq heq)
+                      omega
+                    apply wp_join_group (ts := [i64])
+                      (P := fun (ba', ()) ml => ml = m ∧ ba'.toNat ≤ naBv.toNat)
+                    · rintro _ ⟨ba', ⟨⟩⟩ m ⟨rfl, hba'Le⟩; apply vkSsi_wp_blk
+                      apply vkSsi_wp_jump; exact hJset1 (ba', ()) m ⟨rfl, hba'Le⟩
+                    · intro Jset2 hJset2
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) hbaLt
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) hbaLt
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_call_rat_lt hRat; intro _
+                      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                      · intro _; apply vkSsi_wp_jump
+                        exact hJset2 (aBv3, ()) m ⟨rfl, Nat.le_of_lt ha⟩
+                      intro _
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) hbaLt
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) hbaLt
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha
+                        hBndA hRoA hEqM; intro _
+                      apply vkSsi_wp_call_rat_lt hRat; intro _
+                      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                      · intro _; apply vkSsi_wp_ret1; exact hQ _
+                      · intro _; apply vkSsi_wp_jump; exact hJset2 (baBv, ()) m ⟨rfl, hbaLe⟩
+                · intro _
+                  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                  · intro _
+                    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha hBndA
+                      hRoA hEqM; intro _
+                    apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) ha hBndA
+                      hRoA hEqM; intro _
+                    apply vkSsi_wp_call_rat_lt hRat; intro _
+                    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+                    · intro _; apply vkSsi_wp_ret1; exact hQ _
+                    · intro _; apply vkSsi_wp_jump; exact hJgt (baBv, ()) m ⟨rfl, hbaLe⟩
+                  · intro _; apply vkSsi_wp_jump; exact hJgt (baBv, ()) m ⟨rfl, hbaLe⟩
             · intro _; apply vkSsi_wp_jump; exact hJba (baBv, ()) m ⟨rfl, hbaLe⟩
           · intro _; apply vkSsi_wp_jump; exact hJba (baBv, ()) m ⟨rfl, hbaLe⟩
       -- Exit loop 3a: check best_a and cycles[c_up]
@@ -637,9 +700,9 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
       intro _
       apply vkSsi_wp_load_ro64 (recW := 16) (fld := 14) rfl rfl (by decide) hbaLt hBndA hRoA hEqM
       intro _
-      -- Inner loop 3b: climb to top of c_up (a declared before cur_vn, cur_vd)
-      floop_inv (inv := fun (aBv4, vn4, vd4, ()) ml => ml = m ∧ aBv4.toNat ≤ naBv.toNat)
-        (μ := fun (aBv4, _, _, ()) => naBv.toNat - aBv4.toNat)
+      -- Inner loop 3b: climb to top of c_up (a, cur_a, cur_vn, cur_vd)
+      floop_inv (inv := fun (aBv4, curA4, vn4, vd4, ()) ml => ml = m ∧ aBv4.toNat ≤ naBv.toNat)
+        (μ := fun (aBv4, _, _, _, ()) => naBv.toNat - aBv4.toNat)
       · fjump; exact ⟨rfl, Nat.zero_le _⟩
       rename_i ih3b haLe4
       apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
@@ -651,10 +714,10 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
           vkSsi_dcel_mul2_toNat (by unfold vkSsiMaxArcs at *; omega : aBv4.toNat < vkSsiMaxArcs)
         have hHfH : (aBv4 * (2 : BitVec 64)).toNat < hCap := by omega
         have hHbH : (aBv4 * (2 : BitVec 64) + (1 : BitVec 64)).toNat < hCap := by omega
-        apply wp_join_group (ts := [i64, i64]) (P := fun _ ml => ml = m)
-        · rintro _ ⟨vn', vd', ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
+        apply wp_join_group (ts := [i64, i64, i64]) (P := fun _ ml => ml = m)
+        · rintro _ ⟨ca', vn', vd', ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
           apply vkSsi_wp_add64; apply vkSsi_wp_jump
-          exact ih3b (aBv4 + 1#64, vn', vd', ()) m (by dsimp only; omega)
+          exact ih3b (aBv4 + 1#64, ca', vn', vd', ()) m (by dsimp only; omega)
             ⟨rfl, by dsimp only; omega⟩
         · intro J4 hJ4
           apply vkSsi_wp_load_ro64 (recW := 16) (fld := 1) rfl rfl (by decide) ha hBndA hRoA hEqM
@@ -665,8 +728,8 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
             · intro _
               apply wp_join_group (ts := []) (P := fun () ml => ml = m)
               · rintro _ ⟨⟩ m rfl; apply vkSsi_wp_blk
-                apply wp_join_group (ts := [i64, i64]) (P := fun _ ml => ml = m)
-                · rintro _ ⟨_, _, ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
+                apply wp_join_group (ts := [i64, i64, i64]) (P := fun _ ml => ml = m)
+                · rintro _ ⟨_, _, _, ⟨⟩⟩ m rfl; apply vkSsi_wp_blk
                   apply vkSsi_wp_jump; exact hJ4 _ m rfl
                 · intro J4b hJ4b
                   apply vkSsi_wp_load_ro64 (recW := 16) (fld := 13) rfl rfl (by decide) ha hBndA
@@ -695,7 +758,7 @@ public theorem brep_vkssi_dcel_ray_climb_cw_wp (Γ : Env)
             · intro _; apply vkSsi_wp_jump; exact hJ4 _ m rfl
           · intro _; apply vkSsi_wp_jump; exact hJ4 _ m rfl
       intro _; apply vkSsi_wp_add64; apply vkSsi_wp_jump
-      exact ih3 (aBv4, vn4, vd4, stBv + 1#64, ()) m (by dsimp only; omega)
+      exact ih3 (aBv4, curA4, vn4, vd4, stBv + 1#64, ()) m (by dsimp only; omega)
         ⟨rfl, by dsimp only; omega⟩
     intro _; apply vkSsi_wp_ret1; exact hQ _
   · intro J1ex hJ1ex

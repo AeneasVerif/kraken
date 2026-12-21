@@ -34,12 +34,14 @@ core Stage V3 theorems:
    analytic surface pairs, plus explicit corollaries for plane–sphere, plane–cylinder, plane–cone,
    cylinder–cylinder (Steinmetz), cylinder–sphere (Viviani), and sphere–torus.
 3. `vkSsi_monotone_arcs_smooth_and_disjoint`: on any critical-free open slab `(u0, u1)` where
-   `lc_v ≠ 0`, `Disc_v ≠ 0`, `Res_v(F, ∂F/∂u) ≠ 0`, and pairwise `Res_v(F, G) ≠ 0`, branches have
-   zero vertical poles, zero folds/cusps, constant monotonicity sign, and preserve strict vertical
-   ordering `v1(u) < v2(u)` across ALL `u ∈ (u0, u1)`.
-4. `vkSsi_arrange_uv_dcel_all_ok` (plus strict cyclic/right-angle order & star-wiring bijection):
-   proves that the constructed 2D algebraic DCEL satisfies `Dcel2DAllOk`, twin involution, exact
-   `next`/`prev` mutual bijection, and planar Euler–Poincaré `V - E + F = 1 + C` by construction.
+   `lc_v(F) ≠ 0`, `Disc_v(F) ≠ 0`, `Res_v(F, ∂F/∂u) ≠ 0`, and pairwise `Res_v(F, G) ≠ 0` for two
+   distinct curves `F, G`, branches of `F` have zero vertical poles/folds/cusps/extrema and
+   continuous branches `v1` of `F` and `v2` of `G` preserve strict vertical order `v1(u) < v2(u)`.
+4. `vkSsi_arrange_uv_dcel_all_ok` (composing `vkSsiAngleLt_iff_dcel2dAngleLt`, `vkSsiAngleLt_trans`,
+   and `vkSsi_star_wiring_next_prev_bijection`): bridges a stage-level `VkSsiConstructedOk` witness
+   (star-wired twins + `vkSsiAngleLt`-sorted vertex stars + Stage 3–4 cycle/face/Euler invariants)
+   into full `Dcel2DAllOk`, deriving `Dcel2DTwinsOk` (`next`/`prev` mutual inverses),
+   `Dcel2DCyclicOrderOk` (`dcel2dAngleLt` star order), `Dcel2DEulerOk`, and planar Euler–Poincaré.
 5. `vkSsi_vertical_ray_hole_nesting_exact`: exact branch-rank vertical-ray upward jump & parity
    correctly determines hole enclosure / point-in-loop membership with zero floating-point error.
 -/
@@ -672,9 +674,10 @@ On any critical-point-free open slab `(u0, u1)` where `lc_v(F) ≠ 0`, `Disc_v(F
 1. `lc_v(F)(u) ≠ 0` (zero vertical poles),
 2. `∂F/∂v(u, v) ≠ 0` at every point `(u, v)` on `F = 0` (zero folds/cusps/double roots),
 3. `∂F/∂u(u, v) ≠ 0` at every point `(u, v)` on `F = 0` (zero interior horizontal extrema),
-4. Distinct branches `v1, v2` separated at midpoint `uMid ∈ (u0, u1)` (`v1 uMid < v2 uMid`) whose
-   difference `v2 - v1` satisfies IVT on `(u0, u1)` remain **strictly ordered `v1 u < v2 u` across
-   ALL `u ∈ (u0, u1)`** (zero crossings!). -/
+4. For two distinct curves `f, g` with `Res_v(f, g)(u) ≠ 0`, continuous branches `v1` of `f` and
+   `v2` of `g` separated at midpoint `uMid ∈ (u0, u1)` (`v1 uMid < v2 uMid`) whose difference
+   `v2 - v1` satisfies IVT on `(u0, u1)` remain **strictly ordered `v1 u < v2 u` across ALL
+   `u ∈ (u0, u1)`** (zero crossings!). -/
 public theorem vkSsi_monotone_arcs_smooth_and_disjoint
     {f g : VkAlgPoly2} {dvf dvg : Nat} {u0 u1 uMid : CReal} {v1 v2 : CReal → CReal}
     (hdvf : 1 ≤ dvf) (hfLen : f.length ≤ dvf + 1) (hgLen : g.length ≤ dvg + 1)
@@ -984,14 +987,78 @@ public theorem vkSsi_star_wiring_next_prev_bijection {nHe : Nat}
   · dsimp only
     rw [hRight (twin h) (htwBnd h hh), htwInv h hh]
 
+private theorem vkSsi_starPartition_to_dcel2d (hes : List Dcel2DHeModel)
+    (stars : List Dcel2DStarEntryModel) (nVerts : Nat) :
+    ∀ fuel pos v,
+      VkSsiStarPartitionFrom hes stars nVerts fuel pos v →
+      Dcel2DStarPartitionFrom hes stars nVerts fuel pos v
+  | 0, _, _, h => h
+  | fuel + 1, pos, v, h => by
+    unfold VkSsiStarPartitionFrom at h
+    unfold Dcel2DStarPartitionFrom
+    split at h <;> rename_i hpos
+    · simp only [hpos, ↓reduceDIte]
+      rcases h with ⟨hv, hStar, hRest⟩
+      refine ⟨hv, ?_, vkSsi_starPartition_to_dcel2d hes stars nVerts fuel _ _ hRest⟩
+      rcases hStar with ⟨hdeg, hlen, hk⟩
+      refine ⟨hdeg, hlen, fun k hlt => ?_⟩
+      rcases hk k hlt with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+      refine ⟨h1, h2, h3, h4, h5, h6, fun hk0 => ?_, h8, h9⟩
+      rcases h7 hk0 with ⟨hne, hang⟩
+      exact ⟨hne, (vkSsiAngleLt_iff_dcel2dAngleLt _ _).mp hang⟩
+    · simp only [hpos, ↓reduceDIte]; exact h
+
+private theorem vkSsi_starWiredTwins_to_dcel2d {hes : List Dcel2DHeModel} {nVerts nFaces : Nat}
+    (h : VkSsiStarWiredTwinsOk hes nVerts nFaces) :
+    Dcel2DTwinsOk hes nVerts nFaces := by
+  rcases h with ⟨hHe0, hHem, hHeEv, hV0, hVm, hF0, hFm,
+    succ, succInv, hsuccB, hinvB, hLeft, hRight, hAll⟩
+  let twinFn : Nat → Nat := fun e => (hes.getD e default).twin
+  have htwBnd : ∀ e < hes.length, twinFn e < hes.length := by
+    intro e he
+    have hge : hes.getD e default = hes[e]'he := by simp [List.getD, he]
+    dsimp only [twinFn]; rw [hge]
+    exact (hAll e he).2.2.2.2.2.choose
+  have htwInv : ∀ e < hes.length, twinFn (twinFn e) = e := by
+    intro e he
+    have hge : hes.getD e default = hes[e]'he := by simp [List.getD, he]
+    obtain ⟨_, _, _, _, _, htw, _, _, _, hinv, _⟩ := hAll e he
+    have hge2 : hes.getD (hes[e]'he).twin default = hes[(hes[e]'he).twin]'htw := by
+      simp [List.getD, htw]
+    dsimp only [twinFn]; rw [hge, hge2]; exact hinv
+  obtain ⟨hNextPrev, hPrevNext⟩ :=
+    vkSsi_star_wiring_next_prev_bijection twinFn succ succInv htwInv hsuccB htwBnd hLeft hRight
+  refine ⟨hHe0, hHem, hHeEv, hV0, hVm, hF0, hFm, fun e he => ?_⟩
+  rcases hAll e he with
+    ⟨hvf, hvt, hneV, hfc, hact, htw, hnx, hpr,
+     hneT, hinvT, htwVf, htwVt, htwCid, htwFl, hPrEq, hNxEq, hneNx, hnePr, hnxVf, hnxF, hprF⟩
+  have hnxP : (hes[(hes[e]'he).next]'hnx).prev = e := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hNxPr, _⟩ := hAll (hes[e]'he).next hnx
+    have hEq := hPrevNext e he
+    dsimp only at hEq
+    have hget : hes.getD e default = hes[e]'he := by simp [List.getD, he]
+    rw [hNxPr]
+    change twinFn (succ (hes[e]'he).next) = e
+    rw [hNxEq, ← hget]; exact hEq
+  have hprN : (hes[(hes[e]'he).prev]'hpr).next = e := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hPrNx, _⟩ := hAll (hes[e]'he).prev hpr
+    have hEq := hNextPrev e he
+    dsimp only at hEq
+    have hget : hes.getD (hes[e]'he).prev default = hes[(hes[e]'he).prev]'hpr := by
+      simp [List.getD, hpr]
+    rw [hPrNx, ← hget]
+    change succInv (twinFn (hes[e]'he).prev) = e
+    rw [hPrEq]; exact hEq
+  exact ⟨hvf, hvt, hneV, hfc, hact, htw, hnx, hpr,
+    hneT, hinvT, htwVf, htwVt, htwCid, htwFl, hneNx, hnePr, hnxP, hprN, hnxVf, hnxF, hprF⟩
+
 /-- **Theorem 4 (`vkSsi_arrange_uv_dcel_all_ok`)**:
-By construction, any 2D algebraic DCEL `d : VkSsiArrangedDcel` built by `brep_vkssi_arrange_uv_dcel`
-(`VkSsiConstructedOk d`) satisfies:
-1. Full `Dcel2DAllOk d.eu d.hes d.cycles d.stars d.faces d.op`,
-2. Exact planar Euler–Poincaré `V - E + F = 1 + C` (`planarEulerHolds`),
-3. Exact planar cycle-count identity `nCycles = (F - 1) + C` (`planarCycleCountHolds`),
-4. Exact twin involution (`twin[twin[e]] = e`, `twin[e] ≠ e`, reversed endpoints) & exact
-   `next`/`prev` mutual bijection (`next[prev[e]] = e`, `prev[next[e]] = e`) on all half-edges! -/
+Compatibility & star-wiring bridge from a stage-level `VkSsiConstructedOk d` witness to full
+`Dcel2DAllOk`: genuinely derives `Dcel2DTwinsOk` (proving `next[prev[e]] = e` and
+`prev[next[e]] = e` via `vkSsi_star_wiring_next_prev_bijection`), `Dcel2DCyclicOrderOk` (bridging
+`vkSsiAngleLt`-sorted vertex stars to `dcel2dAngleLt` via `vkSsiAngleLt_iff_dcel2dAngleLt`),
+`Dcel2DEulerOk`, and planar Euler–Poincaré `V - E + F = 1 + C` while carrying Stage 3–4 cycle,
+face-cycle, and coplanar-merge invariants directly into `Dcel2DAllOk`. -/
 public theorem vkSsi_arrange_uv_dcel_all_ok (d : VkSsiArrangedDcel)
     (hc : VkSsiConstructedOk d) :
     Dcel2DAllOk d.eu d.hes d.cycles d.stars d.faces d.op ∧
@@ -1004,7 +1071,12 @@ public theorem vkSsi_arrange_uv_dcel_all_ok (d : VkSsiArrangedDcel)
         (d.hes[h.twin]'htw).vFrom = h.vTo ∧ (d.hes[h.twin]'htw).vTo = h.vFrom ∧
         (d.hes[h.next]'hnx).prev = e ∧ (d.hes[h.prev]'hpr).next = e) := by
   rcases hc with ⟨hop, hV0, hVm, hHe0, hHem, hHeEv, hF0, hFm, hC0, hCm, hHesL, hStL, hCycL,
-    hFacL, hEul, hCycCnt, hTwins, hCycles, hCyclic, hMerge, hFC, hCnt1, hCnt0⟩
+    hFacL, hEul, hCycCnt, hWired, hCycles, hStarPart, hMerge, hFC, hCnt1, hCnt0⟩
+  have hTwins : Dcel2DTwinsOk d.hes d.eu.nVerts d.eu.nFaces :=
+    vkSsi_starWiredTwins_to_dcel2d hWired
+  have hCyclic : Dcel2DCyclicOrderOk d.hes d.stars d.eu.nVerts :=
+    ⟨by omega, by omega, by omega, hV0, hVm,
+     vkSsi_starPartition_to_dcel2d d.hes d.stars d.eu.nVerts d.hes.length 0 0 hStarPart⟩
   have hEuOk : Dcel2DEulerOk d.eu d.cycles := by
     refine ⟨hV0, hVm, hHe0, hHem, hHeEv, hF0, hFm, hC0, hCm, hCycL, hEul, hCycCnt, ?_, hCnt1, hCnt0⟩
     intro c hc'

@@ -343,13 +343,54 @@ static void test_eval_poly2_jet(SsiEnv *e) {
     CHECK(jet.f_sgn == 0LL && jet.fu_sgn == 0LL && jet.fv_sgn == -1LL);
     CHECK(jet.mono_sgn == 0LL && jet.curv_sgn == 1LL);
 
-    /* Rational point (3/5, 4/5): dv/du = -3/4 => mono=-1, curv_sgn=-1, tan_x*3 + tan_y*4 == 0. */
+    /* Rational point (3/5, 4/5): dv/du = -3/4 => mono=-1, curv_sgn=-1, exact reduced (4, -3)! */
     BrepVkSsiPt2Rat p_q1 = { 3LL, 5ULL, 4LL, 5ULL };
     CHECK(leanqbe_brep_vkssi_eval_poly2_jet(&e->arena, &f, &p_q1, &jet) == BREP_OK);
     CHECK(jet.f_sgn == 0LL && jet.fu_sgn == 1LL && jet.fv_sgn == 1LL);
     CHECK(jet.mono_sgn == -1LL && jet.curv_sgn == -1LL);
-    CHECK(jet.tan_x > 0LL && jet.tan_y < 0LL);
+    CHECK(jet.tan_x == 4LL && jet.tan_y == -3LL);
     CHECK(jet.tan_x * 3LL + jet.tan_y * 4LL == 0LL);
+
+    /* [R2 P1-1a] Plane(z=0) x Torus(R=4, r=1) at (21/25, 72/25) -> exact reduced tangent (24, -7)! */
+    env_reset(e);
+    BrepVkSsiSurf pl0 = make_std_surf(40u, (uint32_t)BREP_VKSSI_SURF_PLANE, 0, 0, 0, 0, 0);
+    BrepVkSsiSurf tor = make_std_surf(41u, (uint32_t)BREP_VKSSI_SURF_TORUS, 0, 0, 0, 4, 1);
+    BrepVkSsiProjResult pinfo;
+    CHECK(leanqbe_brep_vkssi_project_pair_to_chart(
+        &e->arena, &pl0, &tor, &e->out_poly, &pinfo, &e->scr) == BREP_OK);
+    BrepVkSsiPt2Rat p_tor = { 21LL, 25ULL, 72LL, 25ULL };
+    CHECK(leanqbe_brep_vkssi_eval_poly2_jet(&e->arena, &e->out_poly, &p_tor, &jet) == BREP_OK);
+    CHECK(jet.f_sgn == 0LL && jet.fv_sgn != 0LL);
+    CHECK(jet.tan_x == 24LL && jet.tan_y == -7LL);
+    CHECK(7LL * jet.tan_x + 24LL * jet.tan_y == 0LL);
+
+    /* [R2 P1-1b] Transverse curves F1 = 2^21 v - 2^20 u - u^2 vs F2 = 2^21 v - (2^20+1) u + u^2:
+     * F1 reduces by gcd=2^20 to exact (2, 1); F2 is irreducible with dx=2^21 > 2^20 and MUST
+     * fail closed with BREP_ERR_CERT_FAIL instead of silently truncating & inverting angle_lt! */
+    env_reset(e);
+    BrepVkAlgNum c1[169], c2[169];
+    memset(c1, 0, sizeof(c1));
+    memset(c2, 0, sizeof(c2));
+    c1[1]  = push_i64(&e->arena, -(1LL << 20));
+    c1[2]  = push_i64(&e->arena, -1LL);
+    c1[13] = push_i64(&e->arena, (1LL << 21));
+    BrepVkAlgPoly2 f1 = { c1, 3ULL, 2ULL, BREP_VKALG_MAX_BIV_LEN };
+    c2[1]  = push_i64(&e->arena, -((1LL << 20) + 1LL));
+    c2[2]  = push_i64(&e->arena, 1LL);
+    c2[13] = push_i64(&e->arena, (1LL << 21));
+    BrepVkAlgPoly2 f2 = { c2, 3ULL, 2ULL, BREP_VKALG_MAX_BIV_LEN };
+    BrepVkSsiPt2Rat p_orig = { 0LL, 1ULL, 0LL, 1ULL };
+    CHECK(leanqbe_brep_vkssi_eval_poly2_jet(&e->arena, &f1, &p_orig, &jet) == BREP_OK);
+    CHECK(jet.f_sgn == 0LL && jet.tan_x == 2LL && jet.tan_y == 1LL);
+    CHECK(leanqbe_brep_vkssi_eval_poly2_jet(&e->arena, &f2, &p_orig, &jet) == BREP_ERR_CERT_FAIL);
+
+    /* Rebuild circle f on fresh arena for remaining fold/off-curve/fail-closed checks. */
+    env_reset(e);
+    memset(c, 0, sizeof(c));
+    c[0] = push_i64(&e->arena, -1LL);
+    c[2] = push_i64(&e->arena, 1LL);
+    c[26] = push_i64(&e->arena, 1LL);
+    f.c = c; f.len_u = 3ULL; f.len_v = 3ULL; f.stride_u = BREP_VKALG_MAX_BIV_LEN;
 
     /* Vertical fold (1, 0): fv == 0 => ON_CURVE only, NOT REGULAR_V! */
     BrepVkSsiPt2Rat p_fold = { 1LL, 1ULL, 0LL, 1ULL };
@@ -600,7 +641,76 @@ static void test_arrange_uv_dcel(void) {
     CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(dig_v, 2ULL, bad_tan, 2ULL, &out, &scr) ==
           BREP_ERR_DEGENERATE);
 
-    /* 6d. Fail-closed NULL & standalone bind_holes exploit tests. */
+    /* 6d. [R2 P1-2] Adversarial probes: REVERSED-ARC, ZERO-LENGTH-DIGON, EQUAL-VMID-OVERLAP! */
+    /* REVERSED-ARC 1: v_lo/v_hi swapped (u_event_idx mismatch & u(v_lo) > u(v_hi)). */
+    BrepVkSsiArc rev_a[2] = { dig_a[0], dig_a[1] };
+    rev_a[0].v_lo_id = 1ULL;
+    rev_a[0].v_hi_id = 0ULL;
+    CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(dig_v, 2ULL, rev_a, 2ULL, &out, &scr) ==
+          BREP_ERR_DEGENERATE);
+    /* REVERSED-ARC 2: u_event_idx matches arc, but vertex u coordinates decrease left-to-right! */
+    BrepVkSsiVert2 rev_v[2] = { mk_vert(0, 0, 2, 0), mk_vert(1, 1, -2, 0) };
+    CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(rev_v, 2ULL, dig_a, 2ULL, &out, &scr) ==
+          BREP_ERR_DEGENERATE);
+
+    /* ZERO-LENGTH-DIGON: two distinct vertex IDs at identical (u, v) coordinates (0, 0)! */
+    BrepVkSsiVert2 zdig_v[2] = { mk_vert(0, 0, 0, 0), mk_vert(1, 0, 0, 0) };
+    BrepVkSsiArc zdig_a[2] = {
+        mk_arc(1, 0, 0, 0, 1, 0,  0,  1, -1,  0, -1,  1, 0,
+               BREP_VKSSI_ARC_ACTIVE | BREP_VKSSI_ARC_CONIC),
+        mk_arc(2, 0, 0, 0, 1, 0,  0,  1,  1,  0, -1, -1, 0,
+               BREP_VKSSI_ARC_ACTIVE | BREP_VKSSI_ARC_CONIC)
+    };
+    CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(zdig_v, 2ULL, zdig_a, 2ULL, &out, &scr) ==
+          BREP_ERR_DEGENERATE);
+
+    /* EQUAL-VMID-OVERLAP 1: inner diamond hole top arc (slab 1, idx 6) shares v_mid == +4! */
+    BrepVkSsiArc eq_top_a[8];
+    memcpy(eq_top_a, sq_a, sizeof(sq_a));
+    eq_top_a[6].v_mid_num = 4LL;
+    CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(sq_v, 8ULL, eq_top_a, 8ULL, &out, &scr) ==
+          BREP_ERR_DEGENERATE);
+    /* EQUAL-VMID-OVERLAP 2: inner diamond hole bottom arc (slab 1, idx 4) shares v_mid == -4! */
+    BrepVkSsiArc eq_bot_a[8];
+    memcpy(eq_bot_a, sq_a, sizeof(sq_a));
+    eq_bot_a[4].v_mid_num = -4LL;
+    CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(sq_v, 8ULL, eq_bot_a, 8ULL, &out, &scr) ==
+          BREP_ERR_DEGENERATE);
+    /* EQUAL-VMID-OVERLAP 3: two arcs of digon share identical v_mid == 0! */
+    BrepVkSsiArc eq_dig_a[2] = { dig_a[0], dig_a[1] };
+    eq_dig_a[0].v_mid_num = 0LL;
+    eq_dig_a[1].v_mid_num = 0LL;
+    CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(dig_v, 2ULL, eq_dig_a, 2ULL, &out, &scr) ==
+          BREP_ERR_DEGENERATE);
+    /* EQUAL-VMID-OVERLAP 4: two distinct arcs strictly above inner hole tie best_a (v_mid==4)! */
+    BrepVkSsiVert2 sq2_v[10] = {
+        mk_vert(0, 0, -4, -4), mk_vert(1, 4,  4, -4),
+        mk_vert(2, 4,  4,  4), mk_vert(3, 0, -4,  4),
+        mk_vert(4, 1, -2,  0), mk_vert(5, 2,  0, -2),
+        mk_vert(6, 3,  2,  0), mk_vert(7, 2,  0,  2),
+        mk_vert(8, 0, -4,  2), mk_vert(9, 4,  4,  2)
+    };
+    BrepVkSsiArc sq2_a[10] = {
+        mk_arc(1, 0, 4, 0, 1, 0,  1,  0, 0, -1,  0, 0, -4, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(2, 4, 4, 1, 9, 0,  0,  1, 0,  0, -1, 0,  0, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(3, 4, 4, 9, 2, 0,  0,  1, 0,  0, -1, 0,  0, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(4, 0, 4, 3, 2, 0,  1,  0, 0, -1,  0, 0,  4, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(5, 0, 0, 0, 8, 0,  0,  1, 0,  0, -1, 0,  0, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(6, 0, 0, 8, 3, 0,  0,  1, 0,  0, -1, 0,  0, BREP_VKSSI_ARC_ACTIVE),
+        /* Inner chord 8->9 falsely claims v_mid == 4 (tying outer top arc 3->2 above diamond)! */
+        mk_arc(7, 0, 4, 8, 9, 0,  1,  0, 0, -1,  0, 0,  4, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(8, 1, 2, 4, 5, -1,  1, -1, 0, -1,  1, 0, -1, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(9, 2, 3, 5, 6,  1,  1,  1, 0, -1, -1, 0, -1, BREP_VKSSI_ARC_ACTIVE),
+        mk_arc(10, 1, 2, 4, 7, 1,  1,  1, 0, -1, -1, 0,  1, BREP_VKSSI_ARC_ACTIVE)
+    };
+    /* Note: add closing diamond arc 7->6 as 11th arc so graph is a valid 2-component DCEL! */
+    BrepVkSsiArc sq2_full[11];
+    memcpy(sq2_full, sq2_a, sizeof(sq2_a));
+    sq2_full[10] = mk_arc(11, 2, 3, 7, 6, -1,  1, -1, 0, -1,  1, 0,  1, BREP_VKSSI_ARC_ACTIVE);
+    CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(sq2_v, 10ULL, sq2_full, 11ULL, &out, &scr) ==
+          BREP_ERR_DEGENERATE);
+
+    /* 6e. Fail-closed NULL & standalone bind_holes exploit tests. */
     CHECK(leanqbe_brep_vkssi_arrange_uv_dcel(NULL, 2ULL, dig_a, 2ULL, &out, &scr) ==
           BREP_ERR_DEGENERATE);
     CHECK(leanqbe_brep_vkssi_dcel_bind_holes(NULL, 2ULL, 4ULL, 1ULL, &out, &scr) ==
