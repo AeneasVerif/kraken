@@ -340,22 +340,35 @@ theorem sfIndCoreStagesInner7_of_loops8 {budSub : VBudget}
       hS13, hFacts⟩
 
 /-- **Direct `SfIndCoreEntryFaithful` Assembly (`sfIndCoreEntryFaithful_of_loops8`)**:
-composes `sfIndCoreStagesInner7_of_loops8` with `sfIndCoreEntryFaithful_compiled`! -/
+composes `sfIndCoreStagesInner7_of_loops8` (from `SfIndNonLoopStages6` + `SfIndLoopOkObligs8`) with
+`sfIndCoreEntryFaithful_compiled`! -/
 theorem sfIndCoreEntryFaithful_of_loops8 {budSub : VBudget}
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState} (hΨm : CodeSpecMono (Ψ ro))
     {den : Env.InductiveCicBridge.LkHeapDen} {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {CorePres : BitVec 64 → BitVec 64 → Mem 64 → Prop}
     {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr opsPtr : BitVec 64}
     {lps : List LkName} {np : Nat} {tys : List LkInductiveType}
-    (hInner : SfIndCoreStagesInner7 budSub Γext Ψ ro den DenIndDecl CorePres env lkenv
-      rt pool envPtr opsPtr lps np tys) :
+    (hStateNew : ∀ {stWrap decl' : BitVec 64} {m : Mem 64} {Q : Post ty1},
+      den.denEnv m envPtr lkenv → DenIndDecl m decl' → CorePres stWrap decl' m →
+      lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)
+        (rt, pool, envPtr, decl', 0#64, opsPtr, ()) m Q (fun _ _ _ _ => False) →
+      lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)
+        (rt, pool, envPtr, decl', 0#64, opsPtr, ()) m
+        (fun (self, ()) m' => Q (self, ()) m' ∧
+          (self ≠ 0#64 →
+            ∃ StInv : Fin 14 → Mem 64 → Prop,
+              StInv 0 m' ∧
+              SfIndNonLoopStages6 budSub Γext Ψ ro den DenIndDecl CorePres env lkenv
+                rt pool envPtr opsPtr lps np tys stWrap decl' self StInv ∧
+              SfIndLoopOkObligs8 Γext Ψ ro rt self StInv))
+        (fun _ _ _ _ => False)) :
     SfIndCoreEntryFaithful InBound7 budSub Γext Ψ ro den DenIndDecl CorePres
       (SfIndStateOwned den CorePres rt envPtr) env lkenv rt pool envPtr opsPtr lps np tys :=
-  let _ := hΨm
-  sfIndCoreEntryFaithful_compiled hInner
+  sfIndCoreEntryFaithful_compiled (sfIndCoreStagesInner7_of_loops8 hΨm hStateNew)
 
 /-- **End-to-End `lk_env_add_inductive.body` Soundness via `SfIndLoopStages8`**:
-connects `SfNestedInner7` + `SfIndNonLoopStages6` + our 8 compiled loop stages directly into
+connects `SfNestedInner7` + `SfIndNonLoopStages6` + our 8 compiled loop stages
+(`SfIndLoopOkObligs8`, assembled via `sfIndCoreStagesInner7_of_loops8`) directly into
 `Func.wpRoInd ... lk_env_add_inductive.body` (`WFStd3CastB7`, `AddDeclCastB7`,
 `DeclAddOutcomeCastB`, `InductWFB InBound7`, `RespectsStdHooks`)! -/
 theorem lk_env_add_inductive_core_phase1_sound_castB7_of_loops8
@@ -371,8 +384,21 @@ theorem lk_env_add_inductive_core_phase1_sound_castB7_of_loops8
     (hNonNest : lkInductPhase1NonNested tys = true)
     (hHook : LkInductHookSafe lkenv env lps np tys)
     (hNested : SfNestedInner7 Γext Ψ ro den DenIndDecl rt pool envPtr declPtr opsPtr lkenv tys)
-    (hStages : SfIndCoreStagesInner7 budSub Γext Ψ ro den DenIndDecl
-      (SfOwnedIndDecl den rt envPtr) env lkenv rt pool envPtr opsPtr lps np tys)
+    (hStateNew : ∀ {stWrap decl' : BitVec 64} {m : Mem 64} {Q : Post ty1},
+      den.denEnv m envPtr lkenv → DenIndDecl m decl' →
+      SfOwnedIndDecl den rt envPtr stWrap decl' m →
+      lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)
+        (rt, pool, envPtr, decl', 0#64, opsPtr, ()) m Q (fun _ _ _ _ => False) →
+      lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)
+        (rt, pool, envPtr, decl', 0#64, opsPtr, ()) m
+        (fun (self, ()) m' => Q (self, ()) m' ∧
+          (self ≠ 0#64 →
+            ∃ StInv : Fin 14 → Mem 64 → Prop,
+              StInv 0 m' ∧
+              SfIndNonLoopStages6 budSub Γext Ψ ro den DenIndDecl (SfOwnedIndDecl den rt envPtr)
+                env lkenv rt pool envPtr opsPtr lps np tys stWrap decl' self StInv ∧
+              SfIndLoopOkObligs8 Γext Ψ ro rt self StInv))
+        (fun _ _ _ _ => False))
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv) (hDecl : DenIndDecl m declPtr)
     (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_inductive"
@@ -400,7 +426,7 @@ theorem lk_env_add_inductive_core_phase1_sound_castB7_of_loops8
               budSub8' bud8' lkenv' (vd.addInduct env) oc'))
       (fun _ _ _ _ => False) :=
   lk_env_add_inductive_core_phase1_sound_castB7_entry7 hΨm hcs hwf7 htr hal hNonNest hHook
-    ⟨hNested, hStages⟩ hDen hDecl hPre
+    ⟨hNested, sfIndCoreStagesInner7_of_loops8 (hΨm ro) hStateNew⟩ hDen hDecl hPre
 
 /-! ## 3. `bs_kissat` 6-Shape Catalog (`False`, `Nat`, `String`, `UInt64`, `ByteArray`, `Eq`) -/
 
@@ -501,10 +527,20 @@ theorem bsKissatIndShape_flags_exact :
 `bsKissatIndMeta` counts (`numParams`, `numIndices`, `numCtors`, `isK`, `largeElim`)! -/
 theorem bsKissatIndShape_canon_agree :
     (canonFalseDecl.numParams = (bsKissatIndMeta .indFalse).numParams.toNat ∧
-      canonFalseDecl.types.length = 1 ∧ canonFalseDecl.largeElim = true ∧
+      canonFalseDecl.types.length = 1 ∧
+      canonFalseDecl.types.map (fun it => it.indices.length) =
+        [(bsKissatIndMeta .indFalse).numIndices.toNat] ∧
+      canonFalseDecl.types.map (fun it => it.ctors.length) =
+        [(bsKissatIndMeta .indFalse).numCtors.toNat] ∧
+      canonFalseDecl.largeElim = true ∧
       canonFalseDecl.isK = false) ∧
     (canonEqDecl.numParams = (bsKissatIndMeta .indEq).numParams.toNat ∧
-      canonEqDecl.types.length = 1 ∧ canonEqDecl.largeElim = true ∧
+      canonEqDecl.types.length = 1 ∧
+      canonEqDecl.types.map (fun it => it.indices.length) =
+        [(bsKissatIndMeta .indEq).numIndices.toNat] ∧
+      canonEqDecl.types.map (fun it => it.ctors.length) =
+        [(bsKissatIndMeta .indEq).numCtors.toNat] ∧
+      canonEqDecl.largeElim = true ∧
       canonEqDecl.isK = true) := by
   decide
 

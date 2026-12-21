@@ -32,14 +32,17 @@ concrete real-`Mem 64` non-vacuity witness shard for `UnivIndStagesLoops7*`:
      genuinely executes `lkAddIndInitProjsEtaSpec` on `lkIndPreK 35`, unwrapping
      `"lean__add_inductive_fn__is_rec"` (`lkIsRecOuterLoop` → `lkIsRecCtorLoop` → `lkIsRecPiLoop`),
      writing `projP := 1#8, etaP := 1#8` and returning `(true, 0#32, ())`!
-2. **Concrete Real-`Mem 64` Stage-8 `baseFlags` Pin & Stage-9 Execution**:
-   - `nvMemStage8EqFlags`: pins `Eq` flags (`isU = 0, imp = 1, kt = 1, le = 1`, `recBit = 0`) →
-     exact `bf = 76#32` via `sfIndStage8_declareTypes_baseFlags_pin` on `lkIndPreK 30`!
-   - `nvMemStage9Zero`: executes `lkAddIndDeclareCtorsSpec (lkIndPreK 33)` via
-     `sfIndStage9_declareCtors_err_sound`!
+2. **Concrete Real-`Mem 64` Stage-8 `baseFlags` Pin & Stage-9 Zero-Iteration Executions**:
+   - `nvMemStage8EqFlags`: pins the actual stored `Eq` flag cells (`isU = 0, imp = 1, kt = 1,
+     le = 1`, `recBit = 0`) in `nvMemStage8EqFlags` to exact `bf = 76#32` (`=
+     bsKissatIndShape_baseFlags .indEq`) via `sfIndStage8_declareTypes_baseFlags_pin` on
+     `lkIndPreK 30` (zero-iteration `sz = 0#64` loop exit path)!
+   - `nvMemStage9Zero`: executes the `sz = 0#64` zero-iteration loop exit path of
+     `lkAddIndDeclareCtorsSpec (lkIndPreK 33)` via `sfIndStage9_declareCtors_err_sound`!
 3. **Non-Vacuous Concrete `SfIndLoopStages8` Bundle (`nvLoops8_concrete`)**:
    - Discharges all 8 compiled loop stages (`2`, `3`, `7`, `8`, `9`, `10`, `11`, `12`) via
-     `sfIndLoopStages8_compiled` on inhabited `StInv`!
+     `sfIndLoopStages8_compiled` with `StInv := fun _ _ => True` over `nvL7BotEnv` /
+     `nvL7BotPsi = ⊥`!
 4. **Compile-Time `#eval`-Verified `0`-Hyp (`isForall = false`) Headline Witness**:
    - `nv_indStagesLoops7_zero_hyp_witness` bundling all concrete real-`Mem 64` executions,
      `nvLoops8_concrete`, all 6 `bs_kissat` inductive shape verifications, and `nvL7MemInd288`!
@@ -611,12 +614,26 @@ theorem nvStage3_struct_concrete :
   exact sfIndStage3_initProjsEta_mono (S_isRec := S) cSpec_mono_w7 hErr
     fun ⟨_, _, ⟨⟩⟩ _ ⟨⟨h1, h2, h3⟩, h4⟩ => ⟨h1, h2, h4, h3⟩
 
-/-- **Concrete Real-`Mem 64` Stage-8 `Eq` `baseFlags` Pin (`bf = 76#32` on `lkIndPreK 30`)**! -/
+/-- **Concrete Real-`Mem 64` Stage-8 `Eq` `baseFlags` Pin (`sz = 0#64` on `lkIndPreK 30`)**:
+genuinely pins the stored `i32` flag cells (`st + 88/264/124/268#64`) of `nvMemStage8EqFlags`
+via `sfIndStage8_declareTypes_baseFlags_pin` and `sfLoopCell32_agree` so the exact packed
+`baseFlags` value read from `m'` (`nvMemStage8EqFlags`) equals `76#32`
+(`= bsKissatIndShape_baseFlags .indEq`), executing the `sz = 0#64` zero-iteration exit path! -/
 theorem nvStage8_eq_baseFlags_concrete :
     lkDeclIndTypesAfterFlags (lkIndPreK 30 nvL7BotEnv nvL7BotPsi nvL7Ro)
       nvL7RtAddr nvL7StAddr 1#64 0#32
-      (fun (ok, err, ()) m' => ok = true ∧ err = 0#32 ∧ m' = nvMemStage8EqFlags ∧
-        bsKissatIndShape_baseFlags .indEq = 76#32) nvMemStage8EqFlags := by
+      (fun (ok, err, ()) m' =>
+        ok = true ∧ err = 0#32 ∧ m' = nvMemStage8EqFlags ∧
+        ∀ (isU imp kt le : BitVec 32) (R1 R2 R3 R4 : Mem 64 → Prop),
+          (cell (t := i32) (nvL7StAddr + 88#64) isU ⋆ R1) m' →
+          (cell (t := i32) (nvL7StAddr + 264#64) imp ⋆ R2) m' →
+          (cell (t := i32) (nvL7StAddr + 124#64) kt ⋆ R3) m' →
+          (cell (t := i32) (nvL7StAddr + 268#64) le ⋆ R4) m' →
+          let bf : BitVec 32 :=
+            0#32 ||| ((isU &&& 1#32) <<< (1 : Nat)) ||| ((imp &&& 1#32) <<< (2 : Nat)) |||
+              ((kt &&& 1#32) <<< (3 : Nat)) ||| ((le &&& 1#32) <<< (6 : Nat))
+          bf = 76#32 ∧ bf = bsKissatIndShape_baseFlags .indEq)
+      nvMemStage8EqFlags := by
   have hSep := nvMemStage8EqFlags_sep
   have hDec1 : Env.InductiveWp5.cDec (lkIndPreK 30 nvL7BotEnv nvL7BotPsi nvL7Ro) nvL7RtAddr 1#64
       (fun m' => m' = nvMemStage8EqFlags) nvMemStage8EqFlags :=
@@ -637,8 +654,17 @@ theorem nvStage8_eq_baseFlags_concrete :
     (by fperm hSep) (by fperm hSep) (by fperm hSep) (by fperm hSep) hBase
     fun n hL => by
       cases n with
-      | zero => exact wp5_mGuard64_lift hL fun _ h1 =>
-          wp5_cDec_mono h1 fun _ ⟨hA, hB, hC⟩ => ⟨hA, hB, hC, by decide⟩
+      | zero =>
+        exact wp5_mGuard64_lift hL fun _ h1 =>
+          wp5_cDec_mono h1 fun _ ⟨hA, hB, hC⟩ => ⟨hA, hB, hC, by
+            subst hC
+            intro isU imp kt le R1 R2 R3 R4 hU hI hK hL'
+            have eU : isU = 0#32 := sfLoopCell32_agree hU (by fperm hSep)
+            have eI : imp = 1#32 := sfLoopCell32_agree hI (by fperm hSep)
+            have eK : kt = 1#32 := sfLoopCell32_agree hK (by fperm hSep)
+            have eL : le = 1#32 := sfLoopCell32_agree hL' (by fperm hSep)
+            subst eU; subst eI; subst eK; subst eL
+            exact ⟨by decide, by decide⟩⟩
       | succ _ =>
         rcases hL with ⟨sz, _, hm, hlt, _⟩
         have hEq : sz = 0#64 := sfLoopCell64_agree hm (by fperm hSep)
@@ -694,9 +720,11 @@ combines:
 1. Concrete real-`Mem 64` Stage-3 executions on `False` (`hp=0, he=0` frame update), error
    rejection (`hp=0, he=1` → `18#32 ≠ 0#32`), and `String`/`UInt64`/`ByteArray` structure
    (`hp=1, he=1` entering compiled `lean__add_inductive_fn__is_rec` at `lkIndPreK 35`),
-2. Concrete real-`Mem 64` Stage-8 `Eq` `baseFlags` pin (`bf = 76#32`) on `lkIndPreK 30` and
-   Stage-9 execution on `lkIndPreK 33`,
-3. Non-vacuous concrete 8-stage `SfIndLoopStages8` bundle across all 8 compiled loop stages,
+2. Concrete real-`Mem 64` Stage-8 `Eq` `baseFlags` cell pin (tying the stored `i32` flag cells
+   of `nvMemStage8EqFlags` to `bf = 76#32` on the `sz = 0#64` zero-iteration exit path of
+   `lkIndPreK 30`) and Stage-9 `sz = 0#64` zero-iteration exit execution on `lkIndPreK 33`,
+3. Non-vacuous concrete 8-stage `SfIndLoopStages8` bundle across all 8 compiled loop stages
+   with `StInv := fun _ _ => True` over `nvL7BotEnv` / `nvL7BotPsi = ⊥`,
 4. All 6 `bs_kissat` inductive shapes (`False`, `Nat`, `String`, `UInt64`, `ByteArray`, `Eq`)
    Stage-3 `lkProjsEtaStepOk`, Stage-8 exact `baseFlags`/`indValFlags`, and the `288`-byte
    `nvL7MemInd288` region! -/
@@ -736,8 +764,18 @@ theorem nv_indStagesLoops7_zero_hyp_witness :
       (fun _ _ _ _ => False) ∧
     lkDeclIndTypesAfterFlags (lkIndPreK 30 nvL7BotEnv nvL7BotPsi nvL7Ro)
       nvL7RtAddr nvL7StAddr 1#64 0#32
-      (fun (ok, err, ()) m' => ok = true ∧ err = 0#32 ∧ m' = nvMemStage8EqFlags ∧
-        bsKissatIndShape_baseFlags .indEq = 76#32) nvMemStage8EqFlags ∧
+      (fun (ok, err, ()) m' =>
+        ok = true ∧ err = 0#32 ∧ m' = nvMemStage8EqFlags ∧
+        ∀ (isU imp kt le : BitVec 32) (R1 R2 R3 R4 : Mem 64 → Prop),
+          (cell (t := i32) (nvL7StAddr + 88#64) isU ⋆ R1) m' →
+          (cell (t := i32) (nvL7StAddr + 264#64) imp ⋆ R2) m' →
+          (cell (t := i32) (nvL7StAddr + 124#64) kt ⋆ R3) m' →
+          (cell (t := i32) (nvL7StAddr + 268#64) le ⋆ R4) m' →
+          let bf : BitVec 32 :=
+            0#32 ||| ((isU &&& 1#32) <<< (1 : Nat)) ||| ((imp &&& 1#32) <<< (2 : Nat)) |||
+              ((kt &&& 1#32) <<< (3 : Nat)) ||| ((le &&& 1#32) <<< (6 : Nat))
+          bf = 76#32 ∧ bf = bsKissatIndShape_baseFlags .indEq)
+      nvMemStage8EqFlags ∧
     lkAddIndDeclareCtorsSpec (lkIndPreK 33 nvL7BotEnv nvL7BotPsi nvL7Ro)
       (nvL7RtAddr, nvL7StAddr, ()) nvMemStage9Zero
       (fun (ok, err, ()) m' =>
