@@ -338,6 +338,11 @@ def CPUID_BMI1 : M Bool := do return (← get).cpuidBmi1
 def CPUID_LZCNT : M Bool := do return (← get).cpuidLzcnt
 def Config.Feature_4G_Limit_Treated_As_Flat_Segment : M Bool := do return (← get).flat4G
 def Config.Feature_LAM_Moffs_Displacement : M Bool := do return (← get).lamMoffs
+/-- `Config::MODEP5`, read only by the decode checks of `LOOPE`/`LOOPNE` (`E1`/`E0`), which raise
+#UD when it is set. The spec does not publish it; it is XED's chip mode for the original Pentium
+(P5), on which an `F2`/`F3` prefix chooses between `LOOPE` and `LOOPNE`. No P5 processor has 64-bit
+mode (`Inv.longMode`), so it is false here (`TRUST.md`). -/
+def Config.MODEP5 : M Bool := do return false
 
 /-! CET (shadow stacks and indirect-branch tracking) is not modelled. The spec reaches its state
 only when `CR4.CET` is set (`CET::Is_Shadow_Stack_Enabled`, `Is_End_Branch_Enabled_And_Not_Suppressed`,

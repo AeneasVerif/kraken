@@ -636,6 +636,16 @@ where
         let _ ← rndConst (Int64.ofInt (← rndRel8)) .branch
         let aw := if (← rndBool) then Width.W32 else .W64
         return .regular aw .W64 (.jrcxz "L0")
+      if (← (rnd 2 : R Nat)) == 0 then
+        -- `loop`, `loope`, `loopne` (`E2`/`E1`/`E0 cb`), with a `67` at a 32-bit address size
+        -- (`loopl`): `rel8` only, like `jrcxz` (`placeLoop` chooses `rcx`).
+        let _ ← rndConst (Int64.ofInt (← rndRel8)) .branch
+        let aw := if (← rndBool) then Width.W32 else .W64
+        let c : Option ZfCond ← match ← (rnd 3 : R Nat) with
+          | 0 => pure none
+          | 1 => pure (some .e)
+          | _ => pure (some .ne)
+        return .regular aw .W64 (.loop c "L0")
       let _ ← rndConst (Int64.ofInt (← rndRel)) .branch
       return .regular .W64 .W64 (.jcc (← rndCond) "L0")
   /-- A `rel8` branch offset: in range (half of the time within 4 of either end), or out of it by
@@ -1001,6 +1011,24 @@ def placeJrcxz (i : Instr) (s : MachineData) : R MachineData := do
     | _ => pure (s.regs.get64 .rcx)
   return { s with regs := s.regs.set64 .rcx rcx }
 
+/-- Give `loop`/`loope`/`loopne` an `rcx` that often makes the decremented count zero, or zero in
+the low 32 bits only: one (taken at neither size), one in the low 32 bits with upper bits set
+(taken at a 64-bit address size only), zero (wraps to all ones), zero in the low 32 bits only
+(wraps in the low half at a 32-bit address size), nonzero only in the low 32 bits, or random. The
+random `RFLAGS` gives ZF both ways. -/
+def placeLoop (i : Instr) (s : MachineData) : R MachineData := do
+  let .regular _ _ (.loop _ _) := i | return s
+  let hi := BitVec.ofNat 64 ((1 + (← rnd (2 ^ 32 - 1))) * 2 ^ 32)
+  let lo := BitVec.ofNat 64 (1 + (← rnd (2 ^ 32 - 1)))
+  let rcx ← match ← (rnd 6 : R Nat) with
+    | 0 => pure 1
+    | 1 => pure (hi + 1)
+    | 2 => pure 0
+    | 3 => pure hi
+    | 4 => pure lo
+    | _ => pure (s.regs.get64 .rcx)
+  return { s with regs := s.regs.set64 .rcx rcx }
+
 /-- For `btc` into memory with a register bit offset (bit-string addressing, `Calculate_Bit_Offset`):
 most of the time, choose the offset so that the word it selects lies in the data memory. The
 offset may be negative or large: half of the time the base register is moved away by up to the
@@ -1110,7 +1138,7 @@ def placeShiftCount (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData
 
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
-  let s ← placeJrcxz i (← placeString i (← placeStack i (← rndState)))
+  let s ← placeLoop i (← placeJrcxz i (← placeString i (← placeStack i (← rndState))))
   let s ← placeMemory i val s
   let s ← placeShiftCount i val (pc + BitVec.ofNat 64 len) s
   let s ← placeBitOffset i val (pc + BitVec.ofNat 64 len) s

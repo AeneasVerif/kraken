@@ -14,7 +14,7 @@ STATE = frozenset(
     + ["RIP", "RFLAGS", "CR0", "CR3", "CR4", "IA32_EFER", "XCR0", "MXCSR", "CPL"]
     + ["CS", "DS", "SS", "ES", "FS", "GS", "Next_IP", "Branch_Taken", "Default_Error_Code", "SSP"]
     + ["Repeat_String_Operation"]
-    + ["Config::Feature_4G_Limit_Treated_As_Flat_Segment", "Config::Feature_LAM_Moffs_Displacement", "CPUID_LA57", "CPUID_LAM", "CPUID_APX_F", "CPUID_LASS", "CPUID_SHA", "CPUID_ADX", "CPUID_BMI2", "CPUID_BMI1", "CPUID_LZCNT"]
+    + ["Config::Feature_4G_Limit_Treated_As_Flat_Segment", "Config::Feature_LAM_Moffs_Displacement", "Config::MODEP5", "CPUID_LA57", "CPUID_LAM", "CPUID_APX_F", "CPUID_LASS", "CPUID_SHA", "CPUID_ADX", "CPUID_BMI2", "CPUID_BMI1", "CPUID_LZCNT"]
 )
 
 # Register files: read as `(← X i)`, written as `X_write i v`.

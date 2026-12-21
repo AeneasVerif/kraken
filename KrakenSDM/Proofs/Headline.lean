@@ -233,6 +233,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case btc => exact scope_of h
       case rorx | shlx | shrx | sarx => exact scope_of h
       case jrcxz => rfl
+      case loop => rfl
       all_goals exact absurd h Bool.false_ne_true
     all_goals first | exact absurd h Bool.false_ne_true | skip
     cases op
@@ -275,7 +276,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         case W8 => cases w' <;> exact (not_encodable rfl h).elim
         all_goals exact movx_of rfl h
       · exact (not_encodable rfl h).elim
-    case jcc | jrcxz | ret | cld | std | nop | movs | stos | shl | shr | sar | rol | ror | rcl | rcr => rfl
+    case jcc | jrcxz | loop | ret | cld | std | nop | movs | stos | shl | shr | sar | rol | ror | rcl | rcr => rfl
     case tzcnt | lzcnt | popcnt | bsr | bsf => exact width₃_of h
     case btc dst src =>
       rcases src with (s | m) | c

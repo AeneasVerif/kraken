@@ -673,6 +673,20 @@ theorem inScope_jrcxz32 (w : Width) (l : Label) : (Instr.regular .W32 w (.jrcxz 
 theorem isEncodable_jrcxz32 (w : Width) (l : Label) (val : Val) :
     (Instr.regular .W32 w (.jrcxz l)).isEncodable val = fitsSigned 8 (val (relTo l)).toInt := rfl
 
+theorem rows_loop (w : Width) (c : Option ZfCond) (l : Label) (val : Val) :
+    rows (.regular .W64 w (.loop c l)) val = jrcxzRows (loopForm c) (val (relTo l)) := rfl
+theorem inScope_loop (w : Width) (c : Option ZfCond) (l : Label) :
+    (Instr.regular .W64 w (.loop c l)).inScope = true := rfl
+theorem isEncodable_loop (w : Width) (c : Option ZfCond) (l : Label) (val : Val) :
+    (Instr.regular .W64 w (.loop c l)).isEncodable val = fitsSigned 8 (val (relTo l)).toInt := rfl
+theorem rows_loop32 (w : Width) (c : Option ZfCond) (l : Label) (val : Val) :
+    rows (.regular .W32 w (.loop c l)) val =
+      (jrcxzRows (loopForm c) (val (relTo l))).map (·.withAsz true) := rfl
+theorem inScope_loop32 (w : Width) (c : Option ZfCond) (l : Label) :
+    (Instr.regular .W32 w (.loop c l)).inScope = true := rfl
+theorem isEncodable_loop32 (w : Width) (c : Option ZfCond) (l : Label) (val : Val) :
+    (Instr.regular .W32 w (.loop c l)).isEncodable val = fitsSigned 8 (val (relTo l)).toInt := rfl
+
 theorem rows_test (w : Width) (a : RegOrMem w) (b : Operand w) (val : Val) :
     rows (.regular .W64 w (.test a b)) val = testRows val w a b := rfl
 theorem inScope_test (w : Width) (a : RegOrMem w) (b : Operand w) :
@@ -935,6 +949,19 @@ theorem jrcxz32_encodable (w : Width) (l : Label) (val : Val) :
     (encodings (.regular .W32 w (.jrcxz l)) val).isEmpty =
       !((Instr.regular .W32 w (.jrcxz l)).inScope && (Instr.regular .W32 w (.jrcxz l)).isEncodable val) := by
   rw [encodings_isEmpty, rows_jrcxz32, inScope_jrcxz32, isEncodable_jrcxz32, Bool.true_and,
+    List.any_map]
+  simp only [Function.comp_def, Row.encode_withAsz_isSome]
+  rw [jrcxzRows_any]
+
+theorem loop_encodable (w : Width) (c : Option ZfCond) (l : Label) (val : Val) :
+    (encodings (.regular .W64 w (.loop c l)) val).isEmpty =
+      !((Instr.regular .W64 w (.loop c l)).inScope && (Instr.regular .W64 w (.loop c l)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_loop, inScope_loop, isEncodable_loop, jrcxzRows_any, Bool.true_and]
+
+theorem loop32_encodable (w : Width) (c : Option ZfCond) (l : Label) (val : Val) :
+    (encodings (.regular .W32 w (.loop c l)) val).isEmpty =
+      !((Instr.regular .W32 w (.loop c l)).inScope && (Instr.regular .W32 w (.loop c l)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_loop32, inScope_loop32, isEncodable_loop32, Bool.true_and,
     List.any_map]
   simp only [Function.comp_def, Row.encode_withAsz_isSome]
   rw [jrcxzRows_any]
@@ -2933,6 +2960,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         rw [encodings_isEmpty]
         cases rep <;> cases w <;> rfl
       case jrcxz => exact jrcxz32_encodable _ _ _
+      case loop => exact loop32_encodable _ _ _ _
       case inc d =>
         exact encodings32_isEmpty _ (.regular .W64 w (.inc d)) d.mem? val rfl rfl rfl (inScope_of_memInScope32 d)
           (un_encodable .inc _ _ _ _ (fun _ => rfl) rfl rfl)
@@ -3112,6 +3140,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case rcr => exact shift_encodable .rcr _ _ _ _ _ (fun _ => rfl) rfl rfl
     case jcc => exact jcc_encodable _ _ _ _
     case jrcxz => exact jrcxz_encodable _ _ _
+    case loop => exact loop_encodable _ _ _ _
     case mov => exact mov_encodable _ _ _ _
     case movsx w' _ _ => exact movx_encodable true _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)
     case movzx w' _ _ => exact movx_encodable false _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)

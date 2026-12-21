@@ -89,7 +89,7 @@ def immOk (w : Width) (v : Int64) : Bool :=
   if w == .W64 then fitsSigned 32 v.toInt else -(2 ^ (w.bits - 1) : Int) ≤ v.toInt ∧ v.toInt < 2 ^ w.bits
 
 /-- The instructions the encoder handles: the spike instructions at 64-bit address size, with memory
-operands as above; and at a 32-bit one (`addr32`), `movs`, `stos` and `jecxz`, and the instructions whose
+operands as above; and at a 32-bit one (`addr32`), `movs`, `stos`, `jecxz` and `loop*`, and the instructions whose
 proofs cover it with a memory operand naming a register (`AddrExpr.inScope32`). These are encoded and run by the differential test; only those in
 `Instr.proved` (`Coverage.lean`) have theorems. -/
 def _root_.Instr.inScope : Instr → Bool
@@ -115,6 +115,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.rcl dst _) | .regular .W64 _ (.rcr dst _) => dst.inScope
   | .regular .W64 _ (.jcc _ _) => true
   | .regular .W64 _ (.jrcxz _) => true
+  | .regular .W64 _ (.loop _ _) => true
   | .regular .W64 _ (.mov dst src) => dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)
   | .regular .W64 _ (.movsx dst src) | .regular .W64 _ (.movzx dst src) => dst.inScope && src.inScope
   | .regular .W64 _ (.lea _ m) => m.inScope
@@ -167,11 +168,12 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W64 _ (.sha256msg1 dst src) | .avx .W64 _ (.sha256msg2 dst src) | .avx .W64 _ (.sha256rnds2 dst src) =>
     dst.inScope && src.inScope
   | .regular .W64 _ (.movs _) | .regular .W64 _ (.stos _) => true
-  -- At a 32-bit address size (`addr32`, prefix `67`): `movs` and `stos`, `jecxz`, and the
-  -- instructions below with a memory operand naming a register (`memInScope32`). (`jcxz`, at a
-  -- 16-bit address size, has no encoding in 64-bit mode.)
+  -- At a 32-bit address size (`addr32`, prefix `67`): `movs` and `stos`, `jecxz`, `loopl`, and the
+  -- instructions below with a memory operand naming a register (`memInScope32`). (`jcxz` and
+  -- `loopw`, at a 16-bit address size, have no encoding in 64-bit mode.)
   | .regular .W32 _ (.movs _) | .regular .W32 _ (.stos _) => true
   | .regular .W32 _ (.jrcxz _) => true
+  | .regular .W32 _ (.loop _ _) => true
   | .regular .W32 _ (.inc d) | .regular .W32 _ (.dec d) | .regular .W32 _ (.neg d)
   | .regular .W32 _ (.not d) => memInScope32 d.mem?
   | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)
@@ -407,6 +409,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W64 _ (.jcc _ l) => fitsSigned 32 (val (relTo l)).toInt
   -- `jrcxz` and `jecxz` have only a `rel8` form: an assembler rejects a target out of its range.
   | .regular .W64 _ (.jrcxz l) | .regular .W32 _ (.jrcxz l) => fitsSigned 8 (val (relTo l)).toInt
+  -- Likewise `loop`, `loope` and `loopne`.
+  | .regular .W64 _ (.loop _ l) | .regular .W32 _ (.loop _ l) => fitsSigned 8 (val (relTo l)).toInt
   -- Between the accumulator and an absolute address, any 64-bit address (`moffsOk`, `movabs`).
   | .regular .W64 w (.mov dst (.regOrMem src)) =>
     !(isMem dst && isMem src) && (dst.ok val && src.ok val &&

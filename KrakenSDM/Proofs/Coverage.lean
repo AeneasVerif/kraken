@@ -19,6 +19,7 @@ public import KrakenSDM.Proofs.Imul2
 public import KrakenSDM.Proofs.Div
 public import KrakenSDM.Proofs.Jcc
 public import KrakenSDM.Proofs.Jrcxz
+public import KrakenSDM.Proofs.Loop
 public import KrakenSDM.Proofs.Pop
 public import KrakenSDM.Proofs.Push
 public import KrakenSDM.Proofs.Setcc
@@ -1020,6 +1021,12 @@ theorem jrcxz_proved (a32 : Bool) (w : Width) (l : Label) :
     MatchesSDM (.regular (aW a32) w (.jrcxz l)) ∧ Placeable (.regular (aW a32) w (.jrcxz l)) :=
   ⟨jrcxz_matches a32 w l, jrcxz_placeable a32 w l⟩
 
+/-- `loop`, `loope` and `loopne` (address size 64) and `loopl` (address size 32, `67`) to any
+label. -/
+theorem loop_proved (a32 : Bool) (w : Width) (c : Option ZfCond) (l : Label) :
+    MatchesSDM (.regular (aW a32) w (.loop c l)) ∧ Placeable (.regular (aW a32) w (.loop c l)) :=
+  ⟨loop_matches a32 w c l, loop_placeable a32 w c l⟩
+
 /-- `vpsll n`/`vpsrl n`: VEX where it reaches (`ShiftVex.lean`), EVEX elsewhere (`ShiftEvex.lean`). -/
 theorem vsh_proved (left : Bool) (n : Width) (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w) (c : AvxShiftCount)
     (h : (shiftLane n && vshiftProved w dst src c) = true) :
@@ -1308,6 +1315,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case movs rep => cases rep; exact string32_proved true w; exact absurd h Bool.false_ne_true
       case stos rep => cases rep; exact string32_proved false w; exact absurd h Bool.false_ne_true
       case jrcxz l => exact jrcxz_proved true w l
+      case loop c l => exact loop_proved true w c l
       case inc => exact un32_proved .inc _ _
       case dec => exact un32_proved .dec _ _
       case neg => exact un32_proved .neg _ _
@@ -1424,6 +1432,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       exact imul_proved _ _ _ _ (fun e => by subst e; exact absurd h.1 (by decide)) h.2
     case jcc => exact ⟨jcc_matches _ _ _, jcc_placeable _ _ _⟩
     case jrcxz l => exact jrcxz_proved false w l
+    case loop c l => exact loop_proved false w c l
     case jmp => exact jmp_proved _ _
     case call => exact call_proved _ _
     case ret => exact ⟨ret_matches _, ret_placeable _⟩

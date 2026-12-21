@@ -39,7 +39,7 @@ SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xm
                "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BSF.xml", "BTC.xml", "XCHG.xml",
                "PAND.xml", "PANDN.xml", "POR.xml", "PXOR.xml",
                "PUNPCKLBW-PUNPCKLWD-PUNPCKLDQ-PUNPCKLQDQ.xml", "PUNPCKHBW-PUNPCKHWD-PUNPCKHDQ-PUNPCKHQDQ.xml",
-               "VPERM2I128.xml", "VPERMI2B.xml")
+               "VPERM2I128.xml", "VPERMI2B.xml", "LOOP-LOOPcc.xml")
 
 # Interim specs in the spec's format, hand-written from the SDM PDF for instructions the pinned spec
 # has no form for (https://github.com/intel/SDM/issues/11), in `KrakenSDM/interim`. Each is trusted

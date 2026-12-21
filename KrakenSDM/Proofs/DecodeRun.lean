@@ -1461,6 +1461,18 @@ theorem jrcxz_rows_ok32 (rel : Int64) : ∀ r ∈ (jrcxzRows .JECXZ_RELBRb_1 rel
   obtain ⟨r₀, h₀, rfl⟩ := List.mem_map.mp hr
   exact Row.Ok.okA_withAsz (jecxz_rows_ok rel r₀ h₀) true
 
+theorem loop_rows_ok (c : Option ZfCond) (rel : Int64) : ∀ r ∈ jrcxzRows (loopForm c) rel, r.Ok := by
+  intro r hr
+  simp only [jrcxzRows] at hr
+  split at hr <;> simp at hr; subst hr; rcases c with _ | _ | _ <;> rowOk
+
+/-- The rows of `loopl`: those of `loop` with a `67`. -/
+theorem loop_rows_ok32 (c : Option ZfCond) (rel : Int64) :
+    ∀ r ∈ (jrcxzRows (loopForm c) rel).map (·.withAsz true), r.OkA := by
+  intro r hr
+  obtain ⟨r₀, h₀, rfl⟩ := List.mem_map.mp hr
+  exact Row.Ok.okA_withAsz (loop_rows_ok c rel r₀ h₀) true
+
 theorem paddd_rows_ok (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) : ∀ r ∈ padddRows aw dst src, r.Ok := by
   intro r hr
   rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | m <;> simp only [padddRows] at hr
@@ -1899,7 +1911,8 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case movs rep => exact string_rows_ok true rep w
   case stos rep => exact string_rows_ok false rep w
   case mulx | rorx | shlx | shrx | sarx => cases hi
-  case bt | bts | btr | loop => intro r hr; cases hr
+  case loop => exact loop_rows_ok _ _
+  case bt | bts | btr => intro r hr; cases hr
   case tzcnt => exact cnt_rows_ok .tzcnt (.inl rfl) _ _ _
   case lzcnt => exact cnt_rows_ok .lzcnt (.inr (.inl rfl)) _ _ _
   case popcnt => exact cnt_rows_ok .popcnt (.inr (.inr (.inl rfl))) _ _ _
@@ -1977,6 +1990,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case movs rep => exact string_rows_ok32 true rep w
     case stos rep => exact string_rows_ok32 false rep w
     case jrcxz => exact jrcxz_rows_ok32 _
+    case loop => exact loop_rows_ok32 _ _
     case inc d => exact rows32_ok _ _ (rows_ok64_regular w (.inc d) val rfl)
     case dec d => exact rows32_ok _ _ (rows_ok64_regular w (.dec d) val rfl)
     case neg d => exact rows32_ok _ _ (rows_ok64_regular w (.neg d) val rfl)

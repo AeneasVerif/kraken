@@ -92,7 +92,11 @@ def opCoverage : List (Name × Coverage) :=
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
    -- `JECXZ_RELBRb_1` (`67 E3 cb`). `jcxz` (16-bit address size) has no 64-bit-mode encoding.
-   (`jrcxz, .proved), (`loop, .unmapped),
+   (`jrcxz, .proved),
+   -- `loop` (kraken#366): `LOOP_RELBRb` (`E2 cb`), `LOOPE_RELBRb_2` (`E1 cb`) and
+   -- `LOOPNE_RELBRb_2` (`E0 cb`), with a `67` at a 32-bit address size (`loopl`). `loopw` (16-bit
+   -- address size) has no 64-bit-mode encoding.
+   (`loop, .proved),
    (`jmp, .proved), (`call, .proved), (`ret, .proved),
    -- `nop`: interim spec `interim/NOP.xml` (intel/SDM#11): the one-byte `90`. Sized NOPs
    -- (`.nop n`, `.nops n`) and `.align` are directives since kraken#381, not instructions.
@@ -188,6 +192,7 @@ def opProved : (w : Width) → Operation w → Bool
   | w, .imul dst src1 src2 => w != .W8 && imulShape dst src1 src2
   | _, .jcc _ _ => true
   | _, .jrcxz _ => true
+  | _, .loop _ _ => true
   | _, .jmp (.rel _) => true
   | _, .call (.rel _) => true
   | _, .jmp (.reg _) => true
@@ -403,6 +408,8 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `jcc` to any label;
 - `jrcxz` to any label, and `jecxz` (a 32-bit address size, `67`); only a `rel8` form exists, so
   the encoder accepts only a label in its range;
+- `loop`, `loope` and `loopne` to any label, also at a 32-bit address size (`loopl`, `67`); likewise
+  `rel8` only;
 - `jmp` and `call` to a relative target (any constant), through a register, or through a memory operand in scope; through memory
   also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `ret`;
@@ -518,6 +525,7 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W64 w op => avxProved w op
   | .regular .W32 _ (.movs rep) | .regular .W32 _ (.stos rep) => !rep
   | .regular .W32 _ (.jrcxz _) => true
+  | .regular .W32 _ (.loop _ _) => true
   | .regular .W32 _ (.inc d) | .regular .W32 _ (.dec d) | .regular .W32 _ (.neg d)
   | .regular .W32 _ (.not d) => memInScope32 d.mem?
   | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)
