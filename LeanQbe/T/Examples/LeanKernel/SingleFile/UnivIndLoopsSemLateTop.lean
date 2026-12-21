@@ -21,26 +21,31 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`, `0`
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`)
-top-level assembly connecting our discharged late loop stages (`8`, `9`, `10`, `11`, `12`) into
-Stage 13 (`MR 107`'s `sfIndStage13_cleanInductBlock_conj_compiled`), `LkIndPhase1RunFacts InBound7`
-+ `SfIndStateOwned`, `MR 108`'s `SfIndLoopOkObligs8` / `SfIndCoreStagesInner7`, and all 6
-`bs_kissat` inductive shapes (`False`, `Nat`, `String`, `UInt64`, `ByteArray`, `Eq`):
+top-level parametric assembly connecting our late-stage loop-context harnesses (`SfIndStage8..12`
+for Stages `8`, `9`, `10`, `11`, `12`) into Stage 13 (`MR 107`'s
+`sfIndStage13_cleanInductBlock_conj_compiled`), `LkIndPhase1RunFacts InBound7` + `SfIndStateOwned`,
+`MR 108`'s `SfIndLoopOkObligs8` / `SfIndCoreStagesInner7`, and all 6 `bs_kissat` inductive shapes
+(`False`, `Nat`, `String`, `UInt64`, `ByteArray`, `Eq`):
 
-1. **Unified 5-Stage Late Loop Bundle (`SfIndLateLoopSem5`)**:
-   - `sfIndLateLoopSem5_to_ok5`: discharges `ok8_declareTypes`, `ok9_declareCtors`,
-     `ok10_mkRecInfos`, `ok11_declareRecs`, `ok12_checkRecs`.
+1. **Unified 5-Stage Parametric Late Loop Harness (`SfIndLateLoopSem5`)**:
+   - Bundles the parametric per-iteration / preamble-and-body loop-context harnesses
+     `SfIndStage{8..12}LoopCtx` over a shared invariant family `StInv : Fin 14 → Mem 64 → Prop`.
+   - `sfIndLateLoopSem5_to_ok5`: lifts `SfIndLateLoopSem5` to `ok8_declareTypes`,
+     `ok9_declareCtors`, `ok10_mkRecInfos`, `ok11_declareRecs`, `ok12_checkRecs`.
    - `sfIndLateLoopSem5_to_stages5`: upgrades all 5 stages via `MR 108` to full
      `LkIndLoopStageSpec` (with unconditional `ok = false → err ≠ 0#32`).
-   - `sfIndLoopOkObligs8_of_early3_late5`: plugs early Stages `2, 3, 7` + late Stages `8–12` into
-     `MR 108`'s `SfIndLoopOkObligs8` and `sfIndLoopStages8_compiled`.
-2. **Stage 12 → Stage 13 Compiled Clean-Block Bridge & Final Postcondition**:
-   - `LkIndStage12Post`, `LkIndStage13Post`: exact Stage-12/13 heap-denotation semantic states.
+   - `sfIndLoopOkObligs8_of_early3_late5`: plugs caller-supplied early Stages `2, 3, 7` +
+     `SfIndLateLoopSem5` into `MR 108`'s `SfIndLoopOkObligs8` and `sfIndLoopStages8_compiled`.
+2. **Stage 12 → Stage 13 Compiled Clean-Block Bridge & Conditional Final Postcondition**:
+   - `LkIndStage12Post`, `LkIndStage13Post`: Stage-12/13 heap-denotation semantic contracts.
    - `sfIndStage12_to_stage13_cleanCommit`: wires `LkIndStage12Post` directly into `MR 107`'s
      `sfIndStage13_cleanInductBlock_conj_compiled` on `sfCanonΓL1 lkSfRtLiveMod RoState.empty`.
-   - `sfIndStage13_to_phase1RunFacts_and_owned`: proves `StInv 13 → SfIndStateOwned ∧ ∃ lkenv' vd
-     okInd, den.denEnv m13 envPtr lkenv' ∧ CorePres stWrap decl' m13 ∧
-     LkIndPhase1RunFacts InBound7 ... ∧ canonical agreement`.
-   - `sfIndCoreStagesInner7_of_early_and_late5`: directly produces `SfIndCoreStagesInner7`!
+   - `sfIndStage13_to_phase1RunFacts_and_owned`: proves `LkIndStage13Post ... m13 →
+     SfIndStateOwned ∧ ∃ lkenv' vd okInd, den.denEnv m13 envPtr lkenv' ∧ CorePres stWrap decl' m13
+     ∧ LkIndPhase1RunFacts InBound7 ... ∧ canonical agreement`.
+   - `sfIndCoreStagesInner7_of_early_and_late5`: conditional assembly of `SfIndCoreStagesInner7`
+     from caller-supplied `hStateNew` (Stages 0–7 + `SfIndLateLoopSem5` +
+     `LkIndStage12Post`/`LkIndStage13Post`).
 3. **All 6 `bs_kissat` Inductive Shapes (`False`, `Nat`, `String`, `UInt64`, `ByteArray`, `Eq`)**:
    - `bsKissatVInductDecl`, `bsKissatVInductDecl_meta_exact`, `bsKissatVInductDecl_canon_agree`.
 -/
@@ -131,8 +136,9 @@ public section
 
 /-! ## 1. Unified 5-Stage Late Loop Bundle (`SfIndLateLoopSem5`) -/
 
-/-- Unified late-stage semantic bundle combining compiled loop contexts for Stages `8`, `9`, `10`,
-`11`, and `12` over a shared invariant family `StInv : Fin 14 → Mem 64 → Prop`. -/
+/-- Unified parametric late-stage loop-context harness combining per-iteration / preamble-and-body
+contexts `SfIndStage{8..12}LoopCtx` for Stages `8`, `9`, `10`, `11`, and `12` over a shared
+invariant family `StInv : Fin 14 → Mem 64 → Prop`. -/
 structure SfIndLateLoopSem5 (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
     (den : Env.InductiveCicBridge.LkHeapDen) (lkenv0 lkenv11 : LkEnv) (env : Spec.VEnv)
     (rt envPtr self : BitVec 64) (lps : List LkName) (np n0 n8 n9 n11 : Nat)
@@ -148,8 +154,8 @@ structure SfIndLateLoopSem5 (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : R
   ctx12 : SfIndStage12LoopCtx Γext Ψ ro den lkenv11 env rt envPtr self n11 tys vd
     (StInv 11) (StInv 12)
 
-/-- Discharges all 5 late `LkIndLoopOkSpec` obligations (`ok8`–`ok12`) directly from
-`SfIndLateLoopSem5`. -/
+/-- Lifts the parametric `SfIndLateLoopSem5` loop-context harness to all 5 late `LkIndLoopOkSpec`
+obligations (`ok8`–`ok12`). -/
 theorem sfIndLateLoopSem5_to_ok5 {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {den : Env.InductiveCicBridge.LkHeapDen} {lkenv0 lkenv11 : LkEnv} {env : Spec.VEnv}
     {rt envPtr self : BitVec 64} {lps : List LkName} {np n0 n8 n9 n11 : Nat}
@@ -379,11 +385,12 @@ theorem sfIndStage13_to_phase1RunFacts_and_owned {budSub : VBudget}
     ⟨cty', u, trExprS_mono_env (VEnv.le_refl _) hExt.2.2 hCtyTr, hCtyEq⟩,
     ⟨cv, hCvFind, hCv1, hCv2, hCv3, hCv4, hCv5, hCv6, hCv7, hCvTr cv hCvFind⟩⟩
 
-/-- **End-to-End `SfIndCoreStagesInner7` Assembly (`sfIndCoreStagesInner7_of_early_and_late5`)**:
-plugs Stages `0–7` (with Stage 12 ending in `LkIndStage12Post`) + our discharged late stages
-`SfIndLateLoopSem5` (Stages `8–12`) + `MR 107`'s compiled Stage 13
-(`sfIndStage12_to_stage13_cleanCommit`) + `sfIndStage13_to_phase1RunFacts_and_owned` directly into
-`MR 108`'s `sfIndCoreStagesInner7_of_loops8`! -/
+/-- **Conditional `SfIndCoreStagesInner7` Assembly (`sfIndCoreStagesInner7_of_early_and_late5`)**:
+conditionally assembles `SfIndCoreStagesInner7` via `MR 108`'s `sfIndCoreStagesInner7_of_loops8`
+given caller-supplied `hStateNew` providing Stages `0–7`, the parametric late-stage harness
+`SfIndLateLoopSem5` (Stages `8–12`), and Stage-12/13 contracts `LkIndStage12Post`/`LkIndStage13Post`
+(wiring `MR 107`'s `sfIndStage13_cleanInductBlock_conj_compiled` and
+`sfIndStage13_to_phase1RunFacts_and_owned`). -/
 theorem sfIndCoreStagesInner7_of_early_and_late5 {budSub : VBudget}
     (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     {Ψ : RoState → CodeSpecEnv} {ro : RoState} (hΨm : CodeSpecMono (Ψ ro))

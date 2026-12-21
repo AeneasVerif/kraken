@@ -28,18 +28,21 @@ Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`,
      `lkInductValFinishSpec` byte stores (`o + 56..62`) and `LkInductiveVal.Realizes`,
    - `sfIndStage8_bsKissat_flags_unpack`: exact 7-flag agreement across all 6 `bs_kissat` shapes
      (`False`, `Nat`, `String`, `UInt64`, `ByteArray`, `Eq`),
-   - `SfIndStage8LoopCtx`, `sfIndStage8_ctorNamesLoop_sem`, `sfIndStage8_typesLoop_sem`: walks
-     compiled `lkDeclIndTypesLoop` + `lkDeclIndCtorsLoop` + `lkDeclIndAfterCtors` using
-     `sfIndStage8_declareTypes_baseFlags_pin` and `sfInd_addConstTracked_sem_step` (`k = 30`),
+   - `SfIndStage8LoopCtx`, `sfIndStage8_ctorNamesLoop_sem`, `sfIndStage8_typesLoop_sem`:
+     parametric loop-context harness and inductive walkers over compiled `lkDeclIndTypesLoop` +
+     `lkDeclIndCtorsLoop` + `lkDeclIndAfterCtors`, wiring `sfIndStage8_declareTypes_baseFlags_pin`
+     (`Base.sfInd_addConstTracked_sem_step` is a standalone building block for instantiating
+     `SfIndStage8LoopCtx.iter_step`),
    - `sfIndStage8_declareTypes_ok_sem` (`LkIndLoopOkSpec`) and `sfIndStage8_declareTypes_stage_sem`
      (`LkIndLoopStageSpec` via `sfIndStage8_declareTypes_compiled`).
 2. **Stage 9 (`lkAddIndDeclareCtorsSpec` on `lkIndPreK 33`)**:
    - `lkExprPiArity`: pure leading-`∀` binder count of an `LkExpr`,
    - `sfIndStage9_arityLoop_sem`: walks compiled `lkDeclCtorsArityLoop`, proving exact `arity`
-     accumulation and `nfields = arity - np`,
+     accumulation (`arity = arity0 + BitVec.ofNat 64 (lkExprPiArity e)`),
    - `SfIndStage9LoopCtx`, `sfIndStage9_ctorsInnerLoop_sem`, `sfIndStage9_ctorsOuterLoop_sem`:
-     walks compiled `lkDeclCtorsOuterLoop` + `lkDeclCtorsInnerLoop` + `lkDeclCtorsAfterArity` via
-     `sfInd_addConstTracked_sem_step` (`k = 33`),
+     parametric loop-context harness and inductive walkers over compiled `lkDeclCtorsOuterLoop` +
+     `lkDeclCtorsInnerLoop` + `lkDeclCtorsAfterArity` (`Base.sfInd_addConstTracked_sem_step` is a
+     standalone building block for instantiating `SfIndStage9LoopCtx.inner_step`),
    - `sfIndStage9_declareCtors_ok_sem` (`LkIndLoopOkSpec`) and `sfIndStage9_declareCtors_stage_sem`
      (`LkIndLoopStageSpec` via `sfIndStage9_declareCtors_compiled`).
 -/
@@ -108,8 +111,8 @@ private theorem bv32_bit_and1_setWidth8 (v : BitVec 32) :
   rw [h1b, Bool.and_false]
 
 private theorem bv8_bit_and1 (v : BitVec 8) :
-    ∀ i, 1 ≤ i → i < 8 → (v &&& 1#8).getLsbD i = false := by
-  intro i h1 hi
+    ∀ i, 1 ≤ i → (v &&& 1#8).getLsbD i = false := by
+  intro i h1
   simp only [BitVec.getLsbD_and]
   have h1b : (1#8 : BitVec 8).getLsbD i = false := by
     rw [BitVec.getLsbD_ofNat]; simp [nat_testBit_one_of_pos h1]
@@ -224,9 +227,9 @@ theorem sfIndStage8_flags_unpack (rec : Bool) (isU imp kt le : BitVec 32) (hp he
     cases rec <;> simp
   · apply bv8_eq_of_bit0_mask _ (bv32_bit_and1_setWidth8 _) (bv32_bit_and1_setWidth8 _)
     cases rec <;> simp
-  · apply bv8_eq_of_bit0_mask _ (bv32_bit_and1_setWidth8 _) (bv8_bit_and1 _)
+  · apply bv8_eq_of_bit0_mask _ (bv32_bit_and1_setWidth8 _) (fun i h1 _ => bv8_bit_and1 _ i h1)
     cases rec <;> simp
-  · apply bv8_eq_of_bit0_mask _ (bv32_bit_and1_setWidth8 _) (bv8_bit_and1 _)
+  · apply bv8_eq_of_bit0_mask _ (bv32_bit_and1_setWidth8 _) (fun i h1 _ => bv8_bit_and1 _ i h1)
     cases rec <;> simp
   · apply bv8_eq_of_bit0_mask _ (bv32_bit_and1_setWidth8 _) (bv32_bit_and1_setWidth8 _)
     cases rec <;> simp

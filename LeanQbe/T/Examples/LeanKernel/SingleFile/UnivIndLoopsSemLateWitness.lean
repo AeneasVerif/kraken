@@ -22,29 +22,36 @@ Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`,
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`)
 concrete real-`Mem 64` & concrete `LkEnv` non-vacuity witness shard for `UnivIndLoopsSemLate*`:
 
-1. **Concrete Real-`Mem 64` Stage-8 Execution (`nvSL_stage8_concrete`)**:
-   - Runs `sfIndStage8_declareTypes_stage_sem` on real compiled `lkAddIndDeclareTypesSpec`
-     (`lkIndPreK 30`) over concrete `nvSLMemSt8Eq` (pinning `Eq`'s stored flag cells `isU = 0`,
-     `imp = 1`, `kt = 1`, `le = 1` to exact `76#32` and `rec = false`)!
-2. **Concrete Real-`Mem 64` Stage-9 Execution & Pi-Arity (`nvSL_stage9_concrete`)**:
-   - Runs `sfIndStage9_declareCtors_stage_sem` on real compiled `lkAddIndDeclareCtorsSpec`
-     (`lkIndPreK 33`) over concrete `nvSLMemSt9`, plus exact `lkExprPiArity` checks on `Nat.zero`,
-     `Nat.succ`, and `Eq.refl`!
+1. **Concrete Real-`Mem 64` Stage-8 0-Iteration Execution (`nvSL_stage8_concrete`)**:
+   - Runs `sfIndStage8_declareTypes_stage_sem` on `lkAddIndDeclareTypesSpec (lkIndPreK 30
+     nvSLBotEnv nvSLBotPsi nvSLRo)` with degenerate `nvSLDen` over concrete `nvSLMemSt8Eq`
+     (`indSz = 0#64` / `tys = []`, 0-iteration outer loop; pins `Eq`'s stored flag cells
+     `isU = 0, imp = 1, kt = 1, le = 1` to `76#32` and `rec = false`).
+2. **Concrete Real-`Mem 64` Stage-9 0-Iteration Execution & Pi-Arity (`nvSL_stage9_concrete`)**:
+   - Runs `sfIndStage9_declareCtors_stage_sem` on `lkAddIndDeclareCtorsSpec (lkIndPreK 33
+     nvSLBotEnv nvSLBotPsi nvSLRo)` with degenerate `nvSLDen` over concrete `nvSLMemSt9`
+     (`indSz = 0#64` / `tys = []`, 0-iteration outer loop), plus pure `lkExprPiArity` checks on
+     `Nat.zero`, `Nat.succ`, and `Eq.refl`.
 3. **Concrete Real-`Mem 64` Stage-10 Allocation-Frame Execution (`nvSL_stage10_concrete`)**:
-   - Runs `sfIndStage10_mkRecInfos_alloc_frame` + `sfIndStage10_initLoop_sem` on real compiled
-     `lkAddIndMkRecInfosSpec` over concrete `nvSLMemSt10`, updating `self + 152 := raw ≠ 0#64`
-     and `self + 160 := 0#64` while preserving the disjoint `pool = 0x2000#64` frame!
-4. **Concrete Real-`Mem 64` Stage-11 `mk_rec_rules` Execution (`nvSL_stage11_mkRecRules_zero`)**:
-   - Runs `sfIndStage11_mkRecRules_sem` on real compiled `"lean__add_inductive_fn__mk_rec_rules"`
-     (`lkIndPreK 38`) over concrete `nvSLMemSt11` (`hasLE = 0#32 → lk_list_nil → 1#64`)!
+   - Runs `sfIndStage10_mkRecInfos_alloc_frame` + `sfIndStage10_initLoop_sem` on
+     `lkAddIndMkRecInfosSpec nvSLStage10Env` over concrete `nvSLMemSt10` using synthetic stub
+     `nvSLStage10Env` (stubbing `c0_mheap_malloc`, ASCII name builders, and `lk_dec`) with
+     `indSz = 0#64` (`M = 0`, 0-iteration `Init`/`P1`/`P2` loops), updating `self + 152 := raw ≠
+     0#64` and `self + 160 := 0#64` while preserving the disjoint `pool = 0x2000#64` frame.
+4. **Concrete Real-`Mem 64` Stage-11 `mk_rec_rules` Fast-Path (`nvSL_stage11_mkRecRules_zero`)**:
+   - Runs `sfIndStage11_mkRecRules_sem` on `"lean__add_inductive_fn__mk_rec_rules"` (`lkIndPreK 38
+     nvSLBotEnv nvSLBotPsi nvSLRo`) over concrete `nvSLMemSt11` (`hasLE = 0#32 → lk_list_nil →
+     1#64`; no concrete `lkAddIndDeclRecsSpec` or `lkAddIndChkRecsSpec` executions in this shard).
 5. **Concrete `LkEnv` Incremental-Extension & Domain-Closure Chains (`nvSL_envFalse_domain`,
    `nvSL_envEq_domain`)**:
-   - Steps concrete `LkEnv.addConst` from `nvSLEmptyEnv` through Stage 8/9/11 for `False` and `Eq`,
-     proving `AddInductDomainClosed`, `LkEnvExtends`, `LkIndStage8Entry`, `LkIndStage9Entry`, and
-     canonical agreement (`canonFalseDecl`, `canonEqDecl`)!
+   - Steps pure `LkEnv.addConst` from `nvSLEmptyEnv` through Stage 8/9/11 for `False` and `Eq`
+     using placeholder `.sort .zero` types and `rules := []`, proving `AddInductDomainClosed`,
+     `LkEnvExtends`, `LkIndStage8Entry`, `LkIndStage9Entry`, and canonical agreement
+     (`canonFalseDecl`, `canonEqDecl`).
 6. **`0`-Hyp Headline Witness (`nv_indLoopsSemLate_zero_hyp_witness`, compile-time `isForall =
-   false` guard)** combining all concrete real-`Mem 64` executions, `LkEnv` chains, and all 6
-   `bs_kissat` shape canonical agreements!
+   false` guard)** combining the above 0-iteration Stage 8/9/10 and `mk_rec_rules` fast-path
+   executions, placeholder-type `False`/`Eq` `LkEnv` chains, and all 6 `bs_kissat` shape canonical
+   agreements.
 -/
 
 set_option autoImplicit false
@@ -357,10 +364,11 @@ private theorem nvSLMemSt10_sep :
 
 /-! ## 2. Concrete Real-`Mem 64` Executions of Stages 8, 9, 10, & 11 -/
 
-/-- **Concrete Real-`Mem 64` Stage-8 Execution (`nvSL_stage8_concrete`)**:
-runs `sfIndStage8_declareTypes_stage_sem` on real compiled `lkAddIndDeclareTypesSpec (lkIndPreK 30)`
-over `nvSLMemSt8Eq` (unwrapping `is_rec`, `lk_ind_all_names_list`, `baseFlags` pinning to `76#32`
-for `Eq`, and `lk_dec`), proving `ok = true ∧ err = 0#32 ∧ m' = nvSLMemSt8Eq`! -/
+/-- **Concrete Real-`Mem 64` Stage-8 0-Iteration Execution (`nvSL_stage8_concrete`)**:
+runs `sfIndStage8_declareTypes_stage_sem` on `lkAddIndDeclareTypesSpec (lkIndPreK 30 nvSLBotEnv
+nvSLBotPsi nvSLRo)` with degenerate `nvSLDen` over `nvSLMemSt8Eq` (`indSz = 0#64`, `tys = []`,
+0-iteration outer loop; unwrapping `is_rec`, `lk_ind_all_names_list`, `baseFlags` pinning to
+`76#32` for `Eq`, and `lk_dec`), proving `ok = true ∧ err = 0#32 ∧ m' = nvSLMemSt8Eq`. -/
 theorem nvSL_stage8_concrete :
     lkAddIndDeclareTypesSpec (lkIndPreK 30 nvSLBotEnv nvSLBotPsi nvSLRo)
       (nvSLRtAddr, nvSLStAddr, ()) nvSLMemSt8Eq
@@ -539,9 +547,10 @@ theorem nvSL_stage8_concrete :
   exact sfIndStage8_declareTypes_mono hStage
     fun ⟨ok, err, ⟨⟩⟩ m' ⟨⟨h1, h2, h3⟩, herr, _⟩ => ⟨h1, herr, fun _ => ⟨h2, h3⟩⟩
 
-/-- **Concrete Real-`Mem 64` Stage-9 Execution (`nvSL_stage9_concrete`)**:
-runs `sfIndStage9_declareCtors_stage_sem` on real compiled `lkAddIndDeclareCtorsSpec (lkIndPreK 33)`
-over `nvSLMemSt9` AND checks `lkExprPiArity` on `Nat.zero`, `Nat.succ`, and `Eq.refl`! -/
+/-- **Concrete Real-`Mem 64` Stage-9 0-Iteration Execution (`nvSL_stage9_concrete`)**:
+runs `sfIndStage9_declareCtors_stage_sem` on `lkAddIndDeclareCtorsSpec (lkIndPreK 33 nvSLBotEnv
+nvSLBotPsi nvSLRo)` with degenerate `nvSLDen` over `nvSLMemSt9` (`indSz = 0#64`, `tys = []`,
+0-iteration outer loop) AND checks pure `lkExprPiArity` on `Nat.zero`, `Nat.succ`, and `Eq.refl`. -/
 theorem nvSL_stage9_concrete :
     lkAddIndDeclareCtorsSpec (lkIndPreK 33 nvSLBotEnv nvSLBotPsi nvSLRo)
       (nvSLRtAddr, nvSLStAddr, ()) nvSLMemSt9
@@ -584,9 +593,11 @@ theorem nvSL_stage9_concrete :
     rfl, rfl, rfl⟩
 
 /-- **Concrete Real-`Mem 64` Stage-10 Allocation-Frame Execution (`nvSL_stage10_concrete`)**:
-genuinely executes `sfIndStage10_mkRecInfos_alloc_frame` + `sfIndStage10_initLoop_sem` on real
-compiled `lkAddIndMkRecInfosSpec` over concrete `nvSLMemSt10`, overwriting `self + 152#64 :=
-raw ≠ 0#64` and `self + 160#64 := 0#64` while preserving the disjoint `pool = 0x2000#64` cell! -/
+executes `sfIndStage10_mkRecInfos_alloc_frame` + `sfIndStage10_initLoop_sem` on
+`lkAddIndMkRecInfosSpec nvSLStage10Env` over concrete `nvSLMemSt10` under synthetic stub
+`nvSLStage10Env` (stubbing `c0_mheap_malloc`, ASCII name builders, and `lk_dec`) with
+`indSz = 0#64` (`M = 0`, 0-iteration `Init`/`P1`/`P2` loops), overwriting `self + 152#64 :=
+raw ≠ 0#64` and `self + 160#64 := 0#64` while preserving the disjoint `pool = 0x2000#64` cell. -/
 theorem nvSL_stage10_concrete :
     lkAddIndMkRecInfosSpec nvSLStage10Env (nvSLRtAddr, nvSLStAddr, ()) nvSLMemSt10
       (fun (ok, err, ()) m' =>
@@ -711,9 +722,10 @@ theorem nvSL_stage10_concrete :
         refine wp6_cDec_mono (hDecEq _ _ m1 d2) fun _ ⟨⟨h1, h2⟩, hm7⟩ => ?_
         subst hm7; exact ⟨h1, h2, raw, hr0, by fperm hP⟩
 
-/-- **Concrete Real-`Mem 64` Stage-11 `mk_rec_rules` Execution (`nvSL_stage11_mkRecRules_zero`)**:
-runs `sfIndStage11_mkRecRules_sem` on real compiled `"lean__add_inductive_fn__mk_rec_rules"`
-(`lkIndPreK 38`) over `nvSLMemSt11` (`hasLE = 0#32 → lk_list_nil → 1#64`)! -/
+/-- **Concrete Real-`Mem 64` Stage-11 `mk_rec_rules` Fast-Path (`nvSL_stage11_mkRecRules_zero`)**:
+runs `sfIndStage11_mkRecRules_sem` on `"lean__add_inductive_fn__mk_rec_rules"` (`lkIndPreK 38
+nvSLBotEnv nvSLBotPsi nvSLRo`) over `nvSLMemSt11` (`hasLE = 0#32 → lk_list_nil → 1#64`; no full
+`lkAddIndDeclRecsSpec` or `lkAddIndChkRecsSpec` concrete execution is included in this shard). -/
 theorem nvSL_stage11_mkRecRules_zero :
     lkIndPreK 38 nvSLBotEnv nvSLBotPsi nvSLRo "lean__add_inductive_fn__mk_rec_rules" ty6 tyExpE
       (nvSLRtAddr, nvSLStAddr, 0#64, 0#64, 0#64, 0#64, ()) nvSLMemSt11
@@ -776,8 +788,9 @@ theorem nvSL_stage11_mkRecRules_zero :
   , all := [.str .anonymous "False".toUTF8.toList], numParams := 0, numIndices := 0
   , numMotives := 1, numMinors := 0, rules := [], k := false, isUnsafe := false }
 
-/-- Concrete Stage 8 → Stage 11 `LkEnv` chain for `False`: proves `LkIndAddedDomain`,
-`AddInductDomainClosed`, `LkIndStage8Entry`, and exact `canonFalseDecl` agreement! -/
+/-- Concrete Stage 8 → Stage 11 `LkEnv` chain for `False` (using placeholder `.sort .zero` types
+and `rules := []`): proves `LkIndAddedDomain`, `AddInductDomainClosed`, `LkIndStage8Entry`, and
+exact `canonFalseDecl` agreement. -/
 theorem nvSL_envFalse_domain :
     ∃ lkenv8 lkenv11 : LkEnv,
       nvSLEmptyEnv.addConst (.inductInfo nvSLFalseIndVal) = some lkenv8 ∧
@@ -850,8 +863,9 @@ theorem nvSL_envFalse_domain :
   , all := [.str .anonymous "Eq".toUTF8.toList], numParams := 2, numIndices := 1
   , numMotives := 1, numMinors := 1, rules := [], k := true, isUnsafe := false }
 
-/-- Concrete Stage 8 → Stage 9 → Stage 11 `LkEnv` chain for `Eq`: proves `LkIndAddedDomain`,
-`AddInductDomainClosed`, `LkIndStage9Entry`, and `canonEqDecl` agreement! -/
+/-- Concrete Stage 8 → Stage 9 → Stage 11 `LkEnv` chain for `Eq` (using placeholder `.sort .zero`
+types and `rules := []`): proves `LkIndAddedDomain`, `AddInductDomainClosed`, `LkIndStage9Entry`,
+and `canonEqDecl` agreement. -/
 theorem nvSL_envEq_domain :
     ∃ lkenv8 lkenv9 lkenv11 : LkEnv,
       nvSLEmptyEnv.addConst (.inductInfo nvSLEqIndVal) = some lkenv8 ∧
@@ -914,9 +928,12 @@ theorem nvSL_envEq_domain :
 /-! ## 4. Non-Vacuous `0`-Hyp Headline Witness (`isForall = false`) -/
 
 /-- **Headline `0`-Hyp Real-`Mem 64` & `LkEnv` Witness (`nv_indLoopsSemLate_zero_hyp_witness`)**:
-unconditionally exhibits concrete real-`Mem 64` compiled executions of Stages `8`, `9`, `10`, and
-`11` (`mk_rec_rules`), concrete Stage 8–11 `LkEnv` incremental-extension domain-closure chains for
-`False` and `Eq`, AND Stage-8/11 flag & canonical-hook exactness across all 6 `bs_kissat` shapes! -/
+unconditionally combines the 0-iteration Stage-8/9 executions (`lkIndPreK 30/33`, `nvSLBotEnv`/
+`nvSLBotPsi`, degenerate `nvSLDen`, `indSz = 0#64` / `tys = []`), Stage-10 `M = 0` allocation-frame
+execution under synthetic stub `nvSLStage10Env`, Stage-11 `mk_rec_rules` `hasLE = 0#32` fast-path
+under `nvSLBotEnv`/`nvSLBotPsi` (no full Stage-11/12 concrete loops), placeholder-type (`.sort
+.zero`, `rules := []`) `False`/`Eq` `LkEnv` domain-closure chains, and canonical-hook exactness
+across all 6 `bs_kissat` shapes. -/
 theorem nv_indLoopsSemLate_zero_hyp_witness :
     lkAddIndDeclareTypesSpec (lkIndPreK 30 nvSLBotEnv nvSLBotPsi nvSLRo)
       (nvSLRtAddr, nvSLStAddr, ()) nvSLMemSt8Eq

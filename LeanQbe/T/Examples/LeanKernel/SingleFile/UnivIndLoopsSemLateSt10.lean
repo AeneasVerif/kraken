@@ -43,7 +43,9 @@ Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`,
      exact `vd.types.length` (`numMotives`).
    - `sfIndStage10_collectMinors_sem`: unwraps compiled
      `"lean__add_inductive_fn__collect_minor_premises"` at `lkIndPreK k` (`k ∈ {38, 39}`), proving
-     from `LkIndStage10RecLayout` that `msDst` grows by exact `vd.allCtors.length` (`numMinors`).
+     from `LkIndStage10RecLayout` that on `ok = true`, `∃ minorLists d' c' R', minorLists.length =
+     vd.types.length ∧ (lkIndObjVecMem msDst d' (sz0 + BitVec.ofNat 64
+     (minorLists.map List.length).sum) c' ⋆ R') m'`.
 -/
 
 set_option autoImplicit false
