@@ -578,11 +578,14 @@ theorem obstruct_cbBridge_mkDecls_extFrame_outErr
 
 /-- **Unconditional Constructive Closure Bundle for All 4 Non-Inductive Kissat10 Declarations
 (`idx ∈ {3, 7, 8, 9}`, `0` hypotheses, `0` open structures):**
-combines `MR 67` + `MR 82` + `MR 89` + `MR 105` + `MR 114` to discharge EVERY constructively
-provable semantic, level-bound, policy, `TcCastMeta` (LIVE `oc ≠ False`, bypassing
-`SfMetaIndState7`!), `CrMetaBaseWfB` (any positive `v0`), `GEnvModel`, `DEnvModel`, `hooks = 0`
-`SfStrictModeVAccelSound`, and `bvSolveVerifiedBin` obligation across `UInt64`,
-`evalNativeBinRc`, `bvSolveRc`, and `thm kissat_unsat_ok`! -/
+combines `MR 67` + `MR 82` + `MR 89` + `MR 105` + `MR 114` to discharge:
+(1) exact 4-index classification, `lkDeclLevelParams = []`, `lkDeclPinOn = false`,
+`Std3DeclPolicy`, `LkDeclLevelsBound InBound8`, `TcCastMeta InBound8` (LIVE `oc ≠ False`,
+bypassing `SfMetaIndState7`!), `TrEnvCastB7`, `EnvFreshAligned`, `CrMetaBaseWfB` (any positive
+`v0`), `GEnvModel`, and `DEnvModel` + `DOneCtorProjSem` across `UInt64`, `evalNativeBinRc`,
+`bvSolveRc`, and `thm kissat_unsat_ok`;
+(2) `evalNativeBinRc = 20` on `bvSolveVerifiedBin` (`kissatUnsatBA`, `kissatFuelBA`, `8192`);
+(3) `bvSolveVerifiedBin` `ModuleOk` + `nativeBinRcSpecCore` realization! -/
 theorem sfKissatNonInd_cb_modeV_constructive_bundle :
     (∀ (idx : Nat) (decl : LkDecl),
       (kissat10MkDecls 20 20)[idx]? = some decl →
@@ -637,12 +640,14 @@ theorem sfKissatNonInd_cb_modeV_constructive_bundle :
     fun U v0 hv0 => ⟨_, gEnvModel_kissatPrefix 20 idx hk U v0 (fun i _ => hv0 i)⟩,
     dEnvModel_kissatPrefix 20 idx hk⟩
 
-/-- **Direct `MR 90` + `MR 67` + `MR 105` Realization From `hL2` + `hL2Asm` Alone (ZERO
-`cbBridge_mkDecls`, ZERO `modeVAccel_at`, ZERO open structures!):**
-delivers `732`-fn `sfMasterTcIndCbClosedEnv ≤ sfCanonΓWithNb`, `4/4` `lk_sf_ad_*` realization on
-BOTH `sf3bAdCodeWithNb` and `sfModeVNonIndPsi`, `bvSolveVerifiedBin` `ModuleOk` +
-`nativeBinRcSpecCore`, `bvSolve_kissatUnsat_evalNativeBinRc_20 = 20#64`, AND `hooks = 0#64`
-`SfStrictModeVAccelSound` into `sfModeVNonIndPsi`! -/
+/-- **Direct `MR 90` + `MR 67` Realization From `hL2` + `hL2Asm` Alone (ZERO `cbBridge_mkDecls`,
+ZERO `modeVAccel_at`, ZERO open structures!):**
+delivers:
+(1) `732`-fn `Env.le (sfMasterTcIndCbClosedEnv ro Ψtc)` into
+`sfCanonΓWithNb ... [bvSolveVerifiedBin] ro`,
+(2) `4/4` `lk_sf_ad_*` realizations on BOTH `Ψnb := sf3bAdCodeWithNb ... [bvSolveVerifiedBin] ro`
+and `Ψall := sfModeVNonIndPsi ... ro`, AND
+(3) `hooks = 0#64` `CodeSpecLe sfBotCodeSpec Ψall ∧ SfStrictModeVAccelSound cfg sfBotCodeSpec`! -/
 theorem sfKissatNonInd_master4_ad_and_bvSolve_of_hL2
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2) (ro : RoState)
