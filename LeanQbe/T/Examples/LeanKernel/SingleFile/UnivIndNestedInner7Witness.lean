@@ -39,10 +39,14 @@ witness discharging ALL `3/3` fields of `MR 99`'s `SfNestedInner7` and closing
      `sfCanonΓL1_has_expr_check_structural_safe`).
 3. **Full `SfNestedInner7` & `LkIndPhase1NestedWrapFaithful` Closure on ALL `6` `bs_kissat`
    Inductives + `320`-B Split/Merge & Non-Nested Fast-Path Witnesses**:
-   - `ni7Inner7_concrete`: discharges ALL `3/3` fields of `SfNestedInner7` using
-     `lkIndPre8_struct_pres` + `lkExprCheckStructuralSafeSpec_pres`, `lkIndPre8_noNested_pres`,
-     `lkIndPre8_unwrap/enter_checkUnif`, and `lkIndNestedPre1_*`.
-   - `ni7_region320_roundtrip_witness`: exercises `sfRegion320_to_nestedState` on `nvMemNested320`.
+   - `ni7Inner7_concrete`: discharges ALL `3/3` fields of `SfNestedInner7` on `ni7MemCore` and
+     `ni7ExtEnv`: walks compiled `lkNestedStateNewSpec` on `lkIndNestedPreK 1` (via
+     `lkIndNestedPre1_unwrap/enter_nparams` + `lkIndNestedPre1_unwrap/enter_isScalar`, returning
+     `st = 0#64` on non-scalar `nparams = 2#64`), while discharging `precheck_leaves` via unmapped
+     `nvDeclAddr + 24#64` and `elim_run_nonempty` via absence of `cell64 st nvRtAddr` in
+     `ni7MemCore`.
+   - `ni7_region320_roundtrip_witness`: exercises `sfRegion320_to_nestedState` split followed by
+     genuine `sfNestedState320_to_region` re-merge on `nvMemNested320`.
    - `ni7_nonNested_fastPath_witness`: proves real compiled `lkReplaceIfNestedSpec` on
      `lkIndNestedPreK 8` and `ni7MemCore` exits `(true, false, 0#64, 0#32)` unchanged for
      scalar `7#64` (`lkBox 3#64`, `tag = 3#32 ≠ 5#32`), never touching the nested-aux branch.
@@ -615,9 +619,57 @@ theorem ni7Inner7_concrete (tys : List LkInductiveType) :
     rcases hSt with ⟨_, ⟨R0, hm0⟩, _⟩
     exact False.elim (ni7_memCore_no_cell64_rt hm0)
 
+private theorem reg24_to_3cell64_ni7 {p : BitVec 64} {m : Mem 64} (h : region p 24 m) :
+    ∃ a b c : BitVec 64, (cell64 p a ⋆ cell64 (p + 8#64) b ⋆ cell64 (p + 16#64) c) m := by
+  have h1 : (region p 8 ⋆ region (p + 8#64) 16) m := by
+    rw [← region_merge_eq (a := p) (n1 := 8) (n2 := 16) (n := 24) rfl (by decide)] at h
+    exact h
+  have h2 : (region p 8 ⋆ (region (p + 8#64) 8 ⋆ region (p + 16#64) 8)) m :=
+    sep_mono_r (fun mx hmx => by
+      rw [← region_merge_eq (a := p + 8#64) (n1 := 8) (n2 := 8) (n := 16) rfl (by decide)] at hmx
+      have ha : (p + 8#64) + 8#64 = p + 16#64 := by bv_omega
+      rwa [ha] at hmx) h1
+  obtain ⟨m1, m23, hu1, hd1, hm1, hm23⟩ := sep_iff.mp h2
+  obtain ⟨m2, m3, hu2, hd2, hm2, hm3⟩ := sep_iff.mp hm23
+  obtain ⟨a, ha⟩ := region_to_cell_bits (b := 8) hm1
+  obtain ⟨b, hb⟩ := region_to_cell_bits (b := 8) hm2
+  obtain ⟨c, hc⟩ := region_to_cell_bits (b := 8) hm3
+  have h3 : (cell64 p a ⋆ (cell64 (p + 8#64) b ⋆ cell64 (p + 16#64) c)) m :=
+    sep_iff.mpr ⟨m1, m23, hu1, hd1, ha, sep_iff.mpr ⟨m2, m3, hu2, hd2, hb, hc⟩⟩
+  exact ⟨a, b, c, by fperm h3⟩
+
+private theorem nested320_cell64_zero_ni7 {k : Nat} (hk : k + 8 ≤ 320) :
+    ∃ R, (cell64 (0x20000#64 + BitVec.ofNat 64 k) 0#64 ⋆ R) nvMemNested320 := by
+  have hlen : k + (8 + (320 - (k + 8))) = 320 := by omega
+  have hrep : List.replicate 320 (0 : UInt8) =
+      List.replicate k 0 ++ (List.replicate 8 0 ++ List.replicate (320 - (k + 8)) 0) := by
+    rw [← list_rep_add_ni7, ← list_rep_add_ni7, hlen]
+  have hEq : Eq ((List.replicate k (0 : UInt8) ++
+      (List.replicate 8 0 ++ List.replicate (320 - (k + 8)) 0)).At 0x20000#64) nvMemNested320 := by
+    dsimp only [nvMemNested320]; rw [hrep]
+  rw [eq_append_At 0x20000#64 (List.replicate k 0) _ (by simp; omega), List.length_replicate] at hEq
+  have h2 : (Eq ((List.replicate k 0).At 0x20000#64) ⋆
+      (Eq ((List.replicate 8 0).At (0x20000#64 + BitVec.ofNat 64 k)) ⋆
+       Eq ((List.replicate (320 - (k + 8)) 0).At
+         ((0x20000#64 + BitVec.ofNat 64 k) + BitVec.ofNat 64 8)))) nvMemNested320 :=
+    sep_mono_r (fun mx hmx => by
+      rwa [eq_append_At _ (List.replicate 8 0) _ (by simp; omega),
+        List.length_replicate] at hmx) hEq
+  have hcell : ∀ a : BitVec 64, cell64 a 0#64 ((List.replicate 8 0).At a) := fun a => by
+    have hB : bytes64 [0#64] = List.replicate 8 0 := by decide
+    rw [← hB]; exact cell64_at a 0#64
+  have h3 : (Eq ((List.replicate k 0).At 0x20000#64) ⋆
+      (cell64 (0x20000#64 + BitVec.ofNat 64 k) 0#64 ⋆
+       Eq ((List.replicate (320 - (k + 8)) 0).At
+         ((0x20000#64 + BitVec.ofNat 64 k) + BitVec.ofNat 64 8)))) nvMemNested320 :=
+    sep_mono_r (fun _ => sep_mono (fun _ h => h ▸ hcell _)) h2
+  exact ⟨Eq ((List.replicate k 0).At 0x20000#64) ⋆
+      Eq ((List.replicate (320 - (k + 8)) 0).At
+        ((0x20000#64 + BitVec.ofNat 64 k) + BitVec.ofNat 64 8)), by fperm h3⟩
+
 /-- Concrete `320`-byte mapped `Mem 64` round-trip witness exercising BOTH
-`sfRegion320_to_nestedState` (`UnivIndNestedInner7State`) and `sfNestedState320_to_region`
-(`MR 99`) on `nvMemNested320` (`0x20000#64`)! -/
+`sfRegion320_to_nestedState` (`UnivIndNestedInner7State`) and genuine re-merge via
+`sfNestedState320_to_region` (`MR 99`) on `nvMemNested320` (`0x20000#64`)! -/
 theorem ni7_region320_roundtrip_witness :
     (∃ (v0 v8 v16 v24 v32 v40 v72 v80 v96 v104 v112 v120 : BitVec 64) (v88 v92 : BitVec 32),
       (cell64 0x20000#64 v0 ⋆ cell64 (0x20000#64 + 8#64) v8 ⋆ cell64 (0x20000#64 + 16#64) v16 ⋆
@@ -631,8 +683,81 @@ theorem ni7_region320_roundtrip_witness :
        region (0x20000#64 + 176#64) 24 ⋆ region (0x20000#64 + 200#64) 24 ⋆
        region (0x20000#64 + 224#64) 24 ⋆ region (0x20000#64 + 248#64) 24 ⋆
        region (0x20000#64 + 272#64) 24 ⋆ region (0x20000#64 + 296#64) 24) nvMemNested320) ∧
-    region 0x20000#64 320 nvMemNested320 :=
-  ⟨sfRegion320_to_nestedState nvEntry7_state_regions_witness.1, nvEntry7_state_regions_witness.1⟩
+    region 0x20000#64 320 nvMemNested320 := by
+  have hSplit := sfRegion320_to_nestedState nvEntry7_state_regions_witness.1
+  refine ⟨hSplit, ?_⟩
+  rcases hSplit with ⟨v0, v8, v16, v24, v32, v40, v72, v80, v96, v104, v112, v120, v88, v92, hm⟩
+  have hm0 : ((((((((((cell64 0x20000#64 v0 ⋆ cell64 (0x20000#64 + 8#64) v8 ⋆
+      cell64 (0x20000#64 + 16#64) v16 ⋆ cell64 (0x20000#64 + 24#64) v24 ⋆
+      cell64 (0x20000#64 + 32#64) v32 ⋆ cell64 (0x20000#64 + 40#64) v40 ⋆
+      cell64 (0x20000#64 + 72#64) v72 ⋆ cell64 (0x20000#64 + 80#64) v80 ⋆
+      cell (t := i32) (0x20000#64 + 88#64) v88 ⋆ cell (t := i32) (0x20000#64 + 92#64) v92 ⋆
+      cell64 (0x20000#64 + 96#64) v96 ⋆ cell64 (0x20000#64 + 104#64) v104 ⋆
+      cell64 (0x20000#64 + 112#64) v112 ⋆ cell64 (0x20000#64 + 120#64) v120) ⋆
+      region (0x20000#64 + 296#64) 24) ⋆ region (0x20000#64 + 272#64) 24) ⋆
+      region (0x20000#64 + 248#64) 24) ⋆ region (0x20000#64 + 224#64) 24) ⋆
+      region (0x20000#64 + 200#64) 24) ⋆ region (0x20000#64 + 176#64) 24) ⋆
+      region (0x20000#64 + 152#64) 24) ⋆ region (0x20000#64 + 128#64) 24) ⋆
+      region (0x20000#64 + 48#64) 24) nvMemNested320 := by fperm hm
+  obtain ⟨mr0, m0, hu0, hd0, hmr0, hr0⟩ := sep_iff.mp hm0
+  obtain ⟨mr1, m1, hu1, hd1, hmr1, hr1⟩ := sep_iff.mp hmr0
+  obtain ⟨mr2, m2, hu2, hd2, hmr2, hr2⟩ := sep_iff.mp hmr1
+  obtain ⟨mr3, m3, hu3, hd3, hmr3, hr3⟩ := sep_iff.mp hmr2
+  obtain ⟨mr4, m4, hu4, hd4, hmr4, hr4⟩ := sep_iff.mp hmr3
+  obtain ⟨mr5, m5, hu5, hd5, hmr5, hr5⟩ := sep_iff.mp hmr4
+  obtain ⟨mr6, m6, hu6, hd6, hmr6, hr6⟩ := sep_iff.mp hmr5
+  obtain ⟨mr7, m7, hu7, hd7, hmr7, hr7⟩ := sep_iff.mp hmr6
+  obtain ⟨mH, m8, hu8, hd8, hmH, hr8⟩ := sep_iff.mp hmr7
+  obtain ⟨lcH, lcN, lcP, h0'⟩ := reg24_to_3cell64_ni7 hr0
+  obtain ⟨a1, b1, c1, h1'⟩ := reg24_to_3cell64_ni7 hr1
+  obtain ⟨a2, b2, c2, h2'⟩ := reg24_to_3cell64_ni7 hr2
+  obtain ⟨a3, b3, c3, h3'⟩ := reg24_to_3cell64_ni7 hr3
+  obtain ⟨a4, b4, c4, h4'⟩ := reg24_to_3cell64_ni7 hr4
+  obtain ⟨a5, b5, c5, h5'⟩ := reg24_to_3cell64_ni7 hr5
+  obtain ⟨a6, b6, c6, h6'⟩ := reg24_to_3cell64_ni7 hr6
+  obtain ⟨a7, b7, c7, h7'⟩ := reg24_to_3cell64_ni7 hr7
+  obtain ⟨a8, b8, c8, h8'⟩ := reg24_to_3cell64_ni7 hr8
+  have hmAll := sep_iff.mpr ⟨mr0, m0, hu0, hd0,
+    sep_iff.mpr ⟨mr1, m1, hu1, hd1, sep_iff.mpr ⟨mr2, m2, hu2, hd2,
+    sep_iff.mpr ⟨mr3, m3, hu3, hd3, sep_iff.mpr ⟨mr4, m4, hu4, hd4,
+    sep_iff.mpr ⟨mr5, m5, hu5, hd5, sep_iff.mpr ⟨mr6, m6, hu6, hd6,
+    sep_iff.mpr ⟨mr7, m7, hu7, hd7, sep_iff.mpr ⟨mH, m8, hu8, hd8, hmH, h8'⟩,
+    h7'⟩, h6'⟩, h5'⟩, h4'⟩, h3'⟩, h2'⟩, h1'⟩, h0'⟩
+  obtain ⟨_, hZ8⟩ := nested320_cell64_zero_ni7 (k := 8) (by decide)
+  obtain ⟨_, hZ64⟩ := nested320_cell64_zero_ni7 (k := 64) (by decide)
+  have hmV8 : (cell64 (0x20000#64 + 8#64) v8 ⋆ (cell64 0x20000#64 v0 ⋆
+      cell64 (0x20000#64 + 16#64) v16 ⋆ cell64 (0x20000#64 + 24#64) v24 ⋆
+      cell64 (0x20000#64 + 32#64) v32 ⋆ cell64 (0x20000#64 + 40#64) v40 ⋆
+      region (0x20000#64 + 48#64) 24 ⋆ cell64 (0x20000#64 + 72#64) v72 ⋆
+      cell64 (0x20000#64 + 80#64) v80 ⋆ cell (t := i32) (0x20000#64 + 88#64) v88 ⋆
+      cell (t := i32) (0x20000#64 + 92#64) v92 ⋆ cell64 (0x20000#64 + 96#64) v96 ⋆
+      cell64 (0x20000#64 + 104#64) v104 ⋆ cell64 (0x20000#64 + 112#64) v112 ⋆
+      cell64 (0x20000#64 + 120#64) v120 ⋆ region (0x20000#64 + 128#64) 24 ⋆
+      region (0x20000#64 + 152#64) 24 ⋆ region (0x20000#64 + 176#64) 24 ⋆
+      region (0x20000#64 + 200#64) 24 ⋆ region (0x20000#64 + 224#64) 24 ⋆
+      region (0x20000#64 + 248#64) 24 ⋆ region (0x20000#64 + 272#64) 24 ⋆
+      region (0x20000#64 + 296#64) 24)) nvMemNested320 := by fperm hm
+  have hv8 : v8 = 0#64 := sfCell64_agree hmV8 hZ8
+  have hlcP : lcP = 0#64 := by
+    have h0'' : (cell64 (0x20000#64 + 64#64) lcP ⋆ (cell64 (0x20000#64 + 48#64) lcH ⋆
+        cell64 ((0x20000#64 + 48#64) + 8#64) lcN)) m0 := by
+      have ha : (0x20000#64 + 48#64) + 16#64 = 0x20000#64 + 64#64 := by bv_omega
+      rw [ha] at h0'; fperm h0'
+    have hPair : (Eq mr0 ⋆ (cell64 (0x20000#64 + 64#64) lcP ⋆ (cell64 (0x20000#64 + 48#64) lcH ⋆
+        cell64 ((0x20000#64 + 48#64) + 8#64) lcN))) nvMemNested320 :=
+      sep_iff.mpr ⟨mr0, m0, hu0, hd0, rfl, h0''⟩
+    have hAllP : (cell64 (0x20000#64 + 64#64) lcP ⋆ (Eq mr0 ⋆ cell64 (0x20000#64 + 48#64) lcH ⋆
+        cell64 ((0x20000#64 + 48#64) + 8#64) lcN)) nvMemNested320 := by fperm hPair
+    exact sfCell64_agree hAllP hZ64
+  subst hv8; subst hlcP
+  exact sfNestedState320_to_region (v128 := (a1, b1, c1)) (v152 := (a2, b2, c2))
+    (v176 := (a3, b3, c3)) (v200 := (a4, b4, c4)) (v224 := (a5, b5, c5))
+    (v248 := (a6, b6, c6)) (v272 := (a7, b7, c7)) (v296 := (a8, b8, c8)) (by
+      dsimp only [lkNestedState320Mem, lkNestedStateHdr128Mem, lkNestedStateVecs192Mem,
+        TypeChecker.LocalCtxProofs.lkNameGenMem, TypeChecker.LocalCtxProofs.lkLocalCtxMem,
+        Env.InductiveProofs.lkIndObjVecMem]
+      have h40 : (0x20000#64 + 32#64) + 8#64 = 0x20000#64 + 40#64 := by bv_omega
+      rw [h40]; fperm hmAll)
 
 private theorem list_not_mem_ni7 {fs : List Fn} {nm : Sym}
     (h : (fs.any fun f => f.name == nm) = false) : nm ∉ fs.map Fn.name := by
@@ -708,9 +833,12 @@ simultaneously witnesses:
 2. Real `sfOpsDenEnvFramedH (lkConcreteHeapDenExt nvRtAddr)` realization on `1,744`-B `ni7MemCore`,
 3. **`LkIndPhase1NestedWrapFaithful`** closed via `lkIndPhase1NestedWrapFaithful_compiled` +
    `ni7Inner7_concrete` on **ALL `6` `bs_kissat` inductives** (`False`, `Nat`, `String`, `UInt64`,
-   `ByteArray`, `Eq`) with `ni7ExtEnv` (`MR 76`'s `lkExprCheckStructuralSafeSpec`)!
-4. Real `320`-B `sfRegion320_to_nestedState` split & `sfNestedState320_to_region` merge round-trip
-   on `nvMemNested320`, and
+   `ByteArray`, `Eq`) over `ni7ExtEnv` (`MR 76`'s `lkExprCheckStructuralSafeSpec`), exercising the
+   concrete `nparams = 2#64 → st = 0#64` path on `lkIndNestedPreK 1` while discharging
+   `precheck_leaves` via unmapped `nvDeclAddr + 24#64` and `elim_run_nonempty` via absence of
+   `cell64 st nvRtAddr` in `ni7MemCore`,
+4. Real `320`-B `sfRegion320_to_nestedState` split AND genuine `sfNestedState320_to_region` merge
+   round-trip on `nvMemNested320` (both conjuncts of `ni7_region320_roundtrip_witness`), and
 5. Real compiled `lkReplaceIfNestedSpec` non-nested fast-path exit `(true, false, 0#64, 0#32)` on
    `lkIndNestedPreK 8` and `ni7MemCore` (`ni7_nonNested_fastPath_witness`)! -/
 theorem ni7_indNestedInner7_zero_hyp_witness :
@@ -746,6 +874,18 @@ theorem ni7_indNestedInner7_zero_hyp_witness :
       ni7Den ni7DenDecl (SfNestedStateOwned ni7Den nvRtAddr nvEnvAddr)
       (SfOwnedIndDecl ni7Den nvRtAddr nvEnvAddr)
       nvRtAddr 0x2000#64 nvEnvAddr nvDeclAddr ni7OpsAddr {} [kissatEqType] ∧
+    (∃ (v0 v8 v16 v24 v32 v40 v72 v80 v96 v104 v112 v120 : BitVec 64) (v88 v92 : BitVec 32),
+      (cell64 0x20000#64 v0 ⋆ cell64 (0x20000#64 + 8#64) v8 ⋆ cell64 (0x20000#64 + 16#64) v16 ⋆
+       cell64 (0x20000#64 + 24#64) v24 ⋆ cell64 (0x20000#64 + 32#64) v32 ⋆
+       cell64 (0x20000#64 + 40#64) v40 ⋆ region (0x20000#64 + 48#64) 24 ⋆
+       cell64 (0x20000#64 + 72#64) v72 ⋆ cell64 (0x20000#64 + 80#64) v80 ⋆
+       cell (t := i32) (0x20000#64 + 88#64) v88 ⋆ cell (t := i32) (0x20000#64 + 92#64) v92 ⋆
+       cell64 (0x20000#64 + 96#64) v96 ⋆ cell64 (0x20000#64 + 104#64) v104 ⋆
+       cell64 (0x20000#64 + 112#64) v112 ⋆ cell64 (0x20000#64 + 120#64) v120 ⋆
+       region (0x20000#64 + 128#64) 24 ⋆ region (0x20000#64 + 152#64) 24 ⋆
+       region (0x20000#64 + 176#64) 24 ⋆ region (0x20000#64 + 200#64) 24 ⋆
+       region (0x20000#64 + 224#64) 24 ⋆ region (0x20000#64 + 248#64) 24 ⋆
+       region (0x20000#64 + 272#64) 24 ⋆ region (0x20000#64 + 296#64) 24) nvMemNested320) ∧
     region 0x20000#64 320 nvMemNested320 ∧
     Env.InductiveNestedWp2.lkReplaceIfNestedSpec (lkIndNestedPreK 8 ni7ExtEnv nvExBotPsi nvExRo)
       (nvRtAddr, 0x20000#64, 0#64, 0#64, 7#64, ()) ni7MemCore
@@ -760,6 +900,7 @@ theorem ni7_indNestedInner7_zero_hyp_witness :
    lkIndPhase1NestedWrapFaithful_compiled (ni7Inner7_concrete [kissatUInt64Type]),
    lkIndPhase1NestedWrapFaithful_compiled (ni7Inner7_concrete [kissatByteArrayType]),
    lkIndPhase1NestedWrapFaithful_compiled (ni7Inner7_concrete [kissatEqType]),
+   ni7_region320_roundtrip_witness.1,
    ni7_region320_roundtrip_witness.2,
    ni7_nonNested_fastPath_witness⟩
 

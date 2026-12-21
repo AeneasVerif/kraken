@@ -23,28 +23,33 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`, `0`
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`)
-direct compiled discharge of Field 3 (`elim_run_nonempty` non-nested fast path) and full `3/3`
-assembly of `MR 99`'s `SfNestedInner7`:
+standalone compiled non-nested/err-nz sub-walkers for Field 3 and `3/3` assembly of `MR 99`'s
+`SfNestedInner7` from `SfNestedInner7TailBundle`:
 
 1. **Exact Prefix Unwrap/Enter Lemmas on `lkIndNestedPreK 11..8`**:
    - `"lean__elim_nested_inductive_fn__get_params"`, `"replace_all_nested"`, `"replace_if_nested"`,
      and `"is_nested_inductive_app"`.
-2. **Direct Compiled Non-Nested Fast-Path & Error-Nonzero Walkers**:
+2. **Standalone Compiled Non-Nested Fast-Path & Error-Nonzero Sub-Walkers**:
    - `lkIsNestedInductiveAppSpec_nonNested_false`: walks real compiled `lkIsNestedInductiveAppSpec`,
      showing that whenever parameter-scan `mFindNestedInArg` never hits (`fnd = 0 ∨ fnd = 2`,
-     guaranteed on Phase-1 non-nested inductives `lkInductPhase1NonNested tys = true`), `hasI =
+     intended for Phase-1 non-nested inductives `lkInductPhase1NonNested tys = true`), `hasI =
      false` on every exit and `okI = false → errI ≠ 0#32`.
    - `lkReplaceIfNestedSpec_nonNested`: walks real compiled `lkReplaceIfNestedSpec` on
      `lkIndNestedPreK 8`, proving the auxiliary nested-inductive creation branch (`st + 184`) is
      dead code when `is_nested_inductive_app` never returns `hasI = true`.
    - `lkNestedGetParamsSpec_err_nz`: proves `okG = false → errG ≠ 0#32` unconditionally across ALL
      exits of real compiled `lkNestedGetParamsSpec`.
-3. **Full `3/3` `SfNestedInner7` Assembly (`sfNestedInner7_compiled`,
+3. **`3/3` `SfNestedInner7` Assembly (`sfNestedInner7_compiled`,
    `lkIndPhase1NestedWrapFaithful_compiled_inner7`)**:
-   - Composes `lkIndPre8_struct_pres`, `lkIndPre8_noNested_pres`,
-     `lkIndPre8_unwrap/enter_checkUnif`, `lkNestedStateNewSpec_walk_clean320`, and `elim_run_body`
-     to discharge ALL `3/3` fields of `SfNestedInner7` and close `LkIndPhase1NestedWrapFaithful`
-     via `lkIndPhase1NestedWrapFaithful_compiled`!
+   - Field 1 walks `lk_expr_check_structural` (`lkIndPre8_struct_pres`) and
+     `lk_ind_check_no_nested_aux` (`lkIndPre8_noNested_pres`) and unwraps/enters
+     `lean__check_uniform_ind_occs` (`lkIndPre8_unwrap/enter_checkUnif`), retaining `struct_ext`,
+     `noNest_base`, and `checkUnif_pres` in `SfNestedInner7TailBundle`.
+   - Field 2 walks `lk_nested_state_new` through clean `320`-B initialization
+     (`lkNestedStateNewSpec_walk_clean320`), retaining `stateNew_postPfx`.
+   - Field 3 provides the standalone non-nested/err-nz sub-walkers above while passing
+     `elim_run_body` through `SfNestedInner7TailBundle` (composed with `MR 99`'s
+     `lkIndPhase1NestedWrapFaithful_compiled`).
 -/
 
 set_option autoImplicit false
@@ -237,7 +242,7 @@ theorem lkIndNestedPre8_enter_isNestedApp {Γext : Env} {Ψ : RoState → CodeSp
 
 /-- **Direct Compiled `lkIsNestedInductiveAppSpec` Non-Nested Fast-Path Theorem**:
 walks ALL of real compiled `lkIsNestedInductiveAppSpec Γc`: whenever every parameter-scan search
-`mFindNestedInArg` on `args[0..iNparams-1]` returns either `0#64` (not found, guaranteed when
+`mFindNestedInArg` on `args[0..iNparams-1]` returns either `0#64` (not found, intended for
 `lkInductPhase1NonNested tys = true`) or `2#64` (OOM), `is_nested_inductive_app` NEVER returns
 `hasI = true` (only `(true, false, 0#64, 0#32)` or `(false, false, 0#64, 1#32)`)! -/
 theorem lkIsNestedInductiveAppSpec_nonNested_false {Γc : Env} {rt st e : BitVec 64}
@@ -626,16 +631,18 @@ theorem lkNestedGetParamsSpec_err_nz {Γc : Env} {rt st ty lctx outP : BitVec 64
   rcases hSpec with ⟨Qi, hci, hQi⟩
   exact ⟨Qi, hci, fun () m1 h1 => let ⟨fl, hL⟩ := hQi () m1 h1; ⟨fl, hLoop hL⟩⟩
 
-/-! ## 3. Full `3/3` `SfNestedInner7` Compiled Assembly (`sfNestedInner7_compiled`) -/
+/-! ## 3. `3/3` `SfNestedInner7` Assembly (`sfNestedInner7_compiled`) -/
 
-/-- Minimal honest residual leaf/tail contract for `sfNestedInner7_compiled`:
-after `UnivIndNestedInner7Base`, `UnivIndNestedInner7State`, `UnivIndNestedInner7New`, and
-`UnivIndNestedInner7Run` walk `lk_expr_check_structural` (`lkIndPre8_struct_pres`),
-`lk_ind_check_no_nested_aux` (`lkIndPre8_noNested_pres`), `lk_nested_state_new` through clean
-`320`-B struct initialization (`lkNestedStateNewSpec_walk_clean320`), and
-`is_nested_inductive_app` / `replace_if_nested` / `get_params`
-(`lkIsNestedInductiveAppSpec_nonNested_false`, `lkReplaceIfNestedSpec_nonNested`,
-`lkNestedGetParamsSpec_err_nz`), this bundle packages ONLY the remaining inner leaf obligations! -/
+/-- Residual leaf/tail contract for `sfNestedInner7_compiled`:
+- Field 1 (`precheck_leaves`): `lkIndPre8_struct_pres` walks `lk_expr_check_structural` (retaining
+  `struct_ext`), `lkIndPre8_noNested_pres` walks `lk_ind_check_no_nested_aux` (retaining
+  `noNest_base`), and `lkIndPre8_unwrap/enter_checkUnif` unwraps/enters
+  `lean__check_uniform_ind_occs` (retaining `checkUnif_pres`).
+- Field 2 (`state_new_body`): `lkNestedStateNewSpec_walk_clean320` walks `lk_nested_state_new`
+  through clean `320`-B struct initialization (retaining `den_eq`, `keep_pres`, `stateNew_postPfx`).
+- Field 3 (`elim_run_nonempty`): `elim_run_body` is passed through directly (with standalone
+  non-nested/err-nz sub-walkers `lkIsNestedInductiveAppSpec_nonNested_false`,
+  `lkReplaceIfNestedSpec_nonNested`, and `lkNestedGetParamsSpec_err_nz` proved above). -/
 structure SfNestedInner7TailBundle (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
     (den : Env.InductiveCicBridge.LkHeapDen) (DenIndDecl : Mem 64 → BitVec 64 → Prop)
     (addrs : LkTcCallbackAddrs) (H0 : LkHeapMap) (Roots : BitVec 64 → Prop)
@@ -797,9 +804,16 @@ structure SfNestedInner7TailBundle (Γext : Env) (Ψ : RoState → CodeSpecEnv) 
             ∀ nn R, (cell64 (st + 184#64) nn ⋆ R) m' → nn = 0#64))
         (fun _ _ _ _ => False)
 
-/-- **Full `3/3` `SfNestedInner7` Discharge (`sfNestedInner7_compiled`)**:
-discharges ALL `3/3` fields of `MR 99`'s `SfNestedInner7` directly on real compiled
-`lkIndPreK 8`, `lkIndNestedPreK 1`, and `lkIndNestedPreK 11`! -/
+/-- **`3/3` `SfNestedInner7` Assembly (`sfNestedInner7_compiled`)**:
+assembles all `3/3` fields of `MR 99`'s `SfNestedInner7` from `SfNestedInner7TailBundle`:
+- Field 1 (`precheck_leaves`): walks `lk_expr_check_structural` (`lkIndPre8_struct_pres`) and
+  `lk_ind_check_no_nested_aux` (`lkIndPre8_noNested_pres`) and unwraps/enters
+  `lean__check_uniform_ind_occs` (`lkIndPre8_unwrap/enter_checkUnif`), retaining `struct_ext`,
+  `noNest_base`, and `checkUnif_pres`;
+- Field 2 (`state_new_body`): walks `lk_nested_state_new` through clean `320`-B initialization
+  (`lkNestedStateNewSpec_walk_clean320`), retaining `stateNew_postPfx`;
+- Field 3 (`elim_run_nonempty`): passes `hB.elim_run_body` through directly (with standalone
+  non-nested/err-nz sub-walkers proved above). -/
 theorem sfNestedInner7_compiled {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {den : Env.InductiveCicBridge.LkHeapDen} {DenIndDecl : Mem 64 → BitVec 64 → Prop}
     {addrs : LkTcCallbackAddrs} {H0 : LkHeapMap} {Roots : BitVec 64 → Prop}
