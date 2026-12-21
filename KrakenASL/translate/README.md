@@ -251,8 +251,80 @@ tests the processor under that kernel, not under the host's OS; the VM's vCPUs c
 to performance or efficiency cores, and the `MIDR_EL1` the guest sees (recorded) may be what the
 hypervisor reports rather than the core's.
 
+### The `kvm` step: EL0 under other EL1 configurations
+
+The user-mode tests can only show what the processor does under Linux's EL1 configuration.
+`hw-session.sh kvm` runs further tests at EL0 inside a minimal virtual machine, under EL1
+configurations Linux never gives a process: exactly the ones the assumptions exclude. In each,
+the spec (`kraken_asl_diff hwcfg`, the witness with the configuration's `SCTLR_EL1` and
+`TCR_EL1`; test code in `Diff/`, nothing trusted) predicts an outcome that differs from Linux's,
+and Kraken keeps Linux's. If the processor agrees with the spec there, the assumption is shown
+on hardware to be needed, and Kraken's divergence there to be expected: negative controls for
+the assumptions.
+
+| kind | configuration | outside | the spec predicts | Kraken |
+|---|---|---|---|---|
+| `kvmcal` | Linux's: `A` 0, `SA0` 1, `E0E` 0, `TBI0` 1 | nothing (calibration) | as in user mode | agrees |
+| `kvmalign` | `SCTLR_EL1.A` set | `Inv.noAlignCheck` (GAP-9) | an alignment fault for a misaligned access | completes |
+| `kvmsa0` | `SCTLR_EL1.SA0` clear | `StackOK` (completeness; GAPS.md, stack alignment) | a misaligned-SP access completes | faults |
+| `kvme0e` | `SCTLR_EL1.E0E` set | `Inv.littleEndian` (GAP-11) | big-endian loads and stores | little-endian |
+| `kvmtbi` | `TCR_EL1.TBI0` clear | `Low`, `MemLow` (GAP-2, #399) | tagged data addresses fault (translation); a tagged branch keeps the tag and the fetch faults | the same, unlike `tagdata`/`tagbr` |
+
+`judge` compares, per test, the processor with the spec's prediction in that configuration
+(`HW == SPEC`, or `SPEC!=HW`, which fails). A fault is compared by class, from `ESR_EL1`:
+alignment, SP alignment, translation (or address size), permission, other. Where Kraken differs
+from the processor, the spec's prediction differs from its Linux one and Kraken matches the
+Linux one, it is `KRAKEN divergence: outside <clause>, expected`; Kraken faulting where the
+processor completes claims nothing; anything else is `KRAKEN!=HW` and fails. A configuration bit
+the processor does not implement (it reads back as Linux's, e.g. `E0E` without mixed-endian
+support) is reported, and those tests are judged against the Linux prediction. The calibration
+is the first 274 tests of `main` under Linux's configuration: it must match the spec and, when
+the same tarball holds user-mode results for the same core type (`all`), the user-mode outcomes
+exactly; otherwise `judge` refuses that core type's kvm results (`REFUSED: the calibration ...`),
+a guard against a fault in the mini-OS.
+
+The pieces, all in `translate/kvm/` and built on the target by the session:
+
+- `guest.S`: the guest, entered at EL1. It builds identity-mapped page tables (Normal write-back
+  memory) and turns the MMU on (with the MMU off every access is Device memory, and a misaligned
+  access faults whatever `A` says; the calibration would catch that), maps each test's 64 KiB
+  chunks at EL0 as the user-mode harness does (`hwharness.code_words`), sets `SCTLR_EL1` and
+  `TCR_EL1`, loads the registers, NZCV and SP, returns to EL0 at the word, and records the first
+  exception (the landing pad's `BRK` or a fault: `ESR_EL1`, `FAR_EL1`, `ELR_EL1`, registers, data
+  memory). It ends with PSCI `SYSTEM_OFF`. It is assembled without a linker (its code section is
+  the image), identically by GNU `as`, clang for ELF, and Apple's clang for Mach-O.
+- `vmm-kvm.c` (Linux, `/dev/kvm`) and `vmm-hvf.c` (macOS, Hypervisor.framework; ad-hoc signed
+  with the `com.apple.security.hypervisor` entitlement): one vCPU, one RAM region, no devices.
+  On Linux the monitor is pinned to one CPU of each core type in turn; macOS has no CPU
+  affinity, so it runs once as is and once with background QoS (`taskpolicy -b`, the efficiency
+  cores).
+- `kvm.py`: the protocol between them (layouts of the input and the output), the batch runner,
+  and the configurations; `qemu-vmm.py`: QEMU's system emulator standing in for a monitor, for
+  development and CI only.
+
+QEMU's TCG implements `A`, `E0E` and `TBI0`, and the guest passes the judge there (CI runs it);
+it does not check SP alignment, so `kvmsa0` completes under TCG whatever `SA0` says: only
+hardware tests `SA0`.
+
+```sh
+# Steam Frame (SteamOS; /dev/kvm readable and writable by the user), in the clone:
+bash KrakenASL/translate/hw-session.sh preflight      # also checks the kvm step's needs
+bash KrakenASL/translate/hw-session.sh all            # user-mode tests and the kvm step, one tarball
+
+# Apple silicon Mac, on macOS itself (not in the Lima VM), with the command line tools:
+git clone https://github.com/zrlk/kraken.git && cd kraken
+bash KrakenASL/translate/hw-session.sh preflight      # command line tools, codesign, kern.hv_support
+bash KrakenASL/translate/hw-session.sh kvm            # the kvm step only (user mode: in Lima, above)
+```
+
+On macOS the step needs only the command line tools (`xcode-select --install`): clang, codesign
+and the system's python3; the script runs under bash 3.2. The judge is the same command as above.
+
 `bash KrakenASL/translate/hw-session.sh selftest` runs `run` under `qemu-aarch64` with the cross
-tools, then `judge`: the whole pipeline without hardware (CI runs it, with `check`; about 30 s).
+tools, with synthetic kvm results (each the spec's prediction; with `KRAKEN_QEMU_SYSTEM` set to a
+`qemu-system-aarch64`, the guest under TCG instead), then `judge`, then checks that `judge`
+refuses kvm results whose calibration is wrong: the whole pipeline without hardware (CI runs it,
+with `check`; about 30 s).
 After the generator changes (`rndInstr`, `rndHwTest`, `memFix`, the `hwkind` modes), regenerate
 the data with `hw-session.sh export` (one command; `check` fails until then) and commit it apart
 from the code; results made with the old data must then be judged at the old commit.

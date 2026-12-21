@@ -39,6 +39,11 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
     run fails if that changes. An access starting at a `Low` address but reaching 2^55 meets an
     unmapped byte and takes a translation fault in Kraken and the model, as the processor faults
     beyond the user address range.
+  The hardware session's `kvm` step runs the tagged loads, stores and branches with
+  top-byte-ignore off (`TCR_EL1.TBI0` clear; kind `kvmtbi`): the spec's `AddrTop` is then 63, a
+  tagged data address is beyond the 48-bit range and faults (translation), and a tagged branch
+  completes with the tag in the PC, so the next fetch faults (GAP-1). With top-byte-ignore off,
+  Kraken (which faults on the data access and keeps the tag in the PC) matches the processor.
 - **GAP-3 Profiling and branch records.** `Inv.noSpe` (`NoSpe`), `Inv.noBrbe` (`NoBrbe`): SPE and
   BRBE may be implemented, but are not enabled at EL0: the spec's `StatisticalProfilingEnabled` and
   `BranchRecordAllowed` for EL0 are false. Their effects (records written to memory or system
@@ -77,8 +82,11 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
   `AlignmentEnforced` is false at EL0, i.e. the `A` bit of the system control register of EL0's
   translation regime is clear. With it set, a load or store whose address is not a multiple of its
   access size faults; Kraken never faults there, so Kraken would be unsound. Linux leaves `A` clear
-  for user processes (`INIT_SCTLR_EL1_MMU_ON`). Not tested: QEMU user mode and the differential test
-  run only with `A` clear.
+  for user processes (`INIT_SCTLR_EL1_MMU_ON`). QEMU user mode and the differential test run only
+  with `A` clear; the hardware session's `kvm` step runs loads and stores at EL0 with `A` set
+  (kind `kvmalign`, `translate/README.md`, "Running on hardware"), where the spec predicts an
+  alignment fault for each misaligned access and Kraken completes: a negative control for this
+  clause, on hardware.
 - **GAP-10 Memory type.** The replacement for `AArch64_MemSingle` treats all memory as Normal memory.
   A misaligned access to Device memory faults whatever `A` says, and Device accesses have other
   effects; Kraken's flat memory has neither. The theorems cover a process whose data memory is
@@ -89,7 +97,11 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
   translation regime is clear. Kraken's memory is little-endian; on a big-endian system it would be
   unsound for every load and store wider than a byte. Linux 7.4-rc4 leaves `E0E` clear
   (`INIT_SCTLR_EL1_MMU_ON`) and sets it nowhere outside KVM (its big-endian kernel support was
-  removed for 7.4, commit 134b0fbc5c24, but that concerns the kernel, not `E0E`).
+  removed for 7.4, commit 134b0fbc5c24, but that concerns the kernel, not `E0E`). The hardware
+  session's `kvm` step runs loads and stores at EL0 with `E0E` set (kind `kvme0e`), where the spec
+  predicts big-endian data and Kraken differs for every access wider than a byte; a processor
+  without mixed-endian support at EL0 (`ID_AA64MMFR0_EL1.BigEnd` and `BigEndEL0` zero) ignores
+  the bit, which the session detects and reports.
 - **GAP-12 Checked pointer arithmetic.** `Inv.noPointerCheck` (`NoPointerCheck`): the spec's
   `EffectiveCPTA` is 0 at EL0. With FEAT_CPA2 enabled, an address computation that changes an
   address's top byte gives a poisoned address (and writeback puts it in the base register), where
@@ -186,6 +198,9 @@ since on a system with `SA0` set a Kraken that carried on would be unsound). Whe
 and `SA0` is clear, Kraken rejects what the processor runs: incomplete, not wrong. QEMU user mode
 does not check SP alignment, so only real hardware can test Kraken's fault; hardware session 1
 did (SIGBUS on every misaligned-SP test, four core types: `SA0` set; `ASL_FINDINGS.md`, finding 21).
+The `kvm` step of the session runs misaligned-SP loads and stores at EL0 with `SA0` clear (kind
+`kvmsa0`): the spec predicts that they complete, and Kraken faults, the incompleteness above, on
+hardware.
 
 `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`
 and `NoBrbe` are required of every state with the same configuration (`St.fixed`: the features,
