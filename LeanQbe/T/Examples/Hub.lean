@@ -1608,6 +1608,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedInner7New
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedInner7Run
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedInner7State
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedInner7Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedTailCloseBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedTailCloseLevel
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedTailCloseRun
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedTailCloseState
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndNestedTailCloseWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesInner7Base
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesInner7CleanBlk
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesInner7CleanDeps
