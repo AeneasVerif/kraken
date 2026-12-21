@@ -40,6 +40,12 @@ int main(void) {
       uintptr_t wp = (uintptr_t)gw.ptr;
       uintptr_t pad = (wp & 7u) ? (8u - (wp & 7u)) : 0u;
       const uint64_t *hdr = (const uint64_t *)(gw.ptr + pad);
+      if (tc->work_len >= pad + 8ULL && hdr[0] == 0x4D36484452455831ULL) {
+        /* FullM6Hdr ("M6HDREX1"): FullHdr starts at word 288 (2304 bytes). */
+        assert(tc->work_len >= pad + 288ULL * 8ULL);
+        pad += 288ULL * 8ULL;
+        hdr += 288;
+      }
       uint64_t mv = hdr[0];
       uintptr_t vp = (uintptr_t)hdr[8];
       assert(vp >= (uintptr_t)(gw.ptr + pad + 200u));

@@ -29,8 +29,9 @@ Arch-isolated (`0` `Amd64`/`Arm64` imports, `<= std3`) end-to-end verification f
    `EvalFuelFree` (verifying `fuelAcc` resolves as `.thmInfo`), traverses the full closure
    (`type`, `value? (allowOpaque := true)`, inductive constructors, mutual blocks) of
    `evalFuelFree`, `runSafeLqb0`, and `fuelAcc`, asserting `0` axioms (`[]`) on `fuelAcc` /
-   `findFuel` / `decodeMod0` / `encodeMod0`, strictly quot-free `⊆ [propext, Classical.choice]`
-   (`<= std3`, `0` non-`Init` axiom/`Classical` refs) on `evalFuelFree` / `runSafeLqb0`, and `0`
+   `sizedBytesLen?` / `decodeMod0` / `encodeMod0`, quot-free `⊆ [propext, Classical.choice]`
+   (`<= std3`, `0` non-`Init` axiom/`Classical` refs) on `findFuelAux` / `findFuel` /
+   `evalFuelFree` / `runSafeLqb0` (Lean 4.38 `WellFounded.fixF` uses `Classical.choice`), and `0`
    `String`, `Array`, `ByteArray`, `Quot`, `NativeAbi`, `UInt*`, `BitVec`, `Float`, `Char`, or
    `sorryAx` constants!
 3. **Full 30-opcode ISA, `"LQBA"` (`0x4142514C`) magic, & 6-register ABI tests** (`progCopyXor` +
@@ -64,12 +65,6 @@ open LeanQbe.T.Examples.LeanKernel.Accel.Cert
 
 /-! ## 2. Offline `.olean.private` `EnvPinned` Purity & `0`-Axiom Audit -/
 
-meta section
-private instance : Lean.MonadEnv (ReaderT Lean.Environment Id) where
-  getEnv := read
-  modifyEnv _ := pure ()
-end
-
 #eval show Lean.CoreM Unit from do
   if (← Lean.searchPathRef.get).isEmpty then
     (Lean.findSysroot >>= Lean.initSearchPath : IO Unit)
@@ -82,28 +77,34 @@ end
   match checked.find? ``LeanQbe.T.Examples.LeanKernel.Accel.fuelAcc with
   | some (.thmInfo _) => pure ()
   | _ => throwError "Expected .thmInfo body for Accel.fuelAcc in .olean.private"
-  -- Strictly `0` kernel axioms (`[]`) on `fuelAcc`, `findFuel*`, & wire codec in `.olean.private`:
+  -- Strictly `0` kernel axioms (`[]`) on `fuelAcc` & wire codec in `.olean.private`:
   for nm in
     [ ``LeanQbe.T.Examples.LeanKernel.Accel.fuelAcc
-    , ``LeanQbe.T.Examples.LeanKernel.Accel.findFuelAux
-    , ``LeanQbe.T.Examples.LeanKernel.Accel.findFuel
     , ``LeanQbe.T.Examples.LeanKernel.Accel.sizedBytesLen?
     , ``LeanQbe.T.Examples.LeanKernel.Accel.decodeMod0
     , ``LeanQbe.T.Examples.LeanKernel.Accel.encodeMod0 ] do
-    let axs := (Lean.collectAxioms nm : ReaderT _ Id _).run privEnv |>.run
-    if !axs.isEmpty then
-      throwError "Expected 0 axioms ([]) in .olean.private for {nm}, got {axs.toList}"
-  -- Strictly quot-free (`⊆ [propext, Classical.choice]` via `Init`'s `Nat.bitwise` ONLY) on
-  -- `evalFuelFree` and `runSafeLqb0` in `.olean.private`:
+    let res ← Lean.withEnv privEnv (Lean.collectAxiomsCore nm)
+    if !res.unresolved.isEmpty then
+      throwError
+        "Unexpected unresolved constants in .olean.private for {nm}: {res.unresolved.toList}"
+    if !res.axioms.isEmpty then
+      throwError "Expected 0 axioms ([]) in .olean.private for {nm}, got {res.axioms.toList}"
+  -- Strictly quot-free (`⊆ [propext, Classical.choice]` via `Init`'s `WellFounded.fixF` /
+  -- `Nat.bitwise` ONLY) on `findFuel*`, `evalFuelFree`, and `runSafeLqb0` in `.olean.private`:
   let quotFree : List Lean.Name := [``propext, ``Classical.choice]
   for nm in
-    [ ``LeanQbe.T.Examples.LeanKernel.Accel.evalFuelFree
+    [ ``LeanQbe.T.Examples.LeanKernel.Accel.findFuelAux
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.findFuel
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.evalFuelFree
     , ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 ] do
-    let axs := (Lean.collectAxioms nm : ReaderT _ Id _).run privEnv |>.run
-    let extra := axs.filter (fun a => !quotFree.contains a)
+    let res ← Lean.withEnv privEnv (Lean.collectAxiomsCore nm)
+    if !res.unresolved.isEmpty then
+      throwError
+        "Unexpected unresolved constants in .olean.private for {nm}: {res.unresolved.toList}"
+    let extra := res.axioms.filter (fun a => !quotFree.contains a)
     if !extra.isEmpty then
       throwError
-        "Expected quot-free axioms ⊆ {quotFree} for {nm} in .olean.private, got {axs.toList}"
+        "Expected quot-free axioms ⊆ {quotFree} for {nm} in .olean.private, got {res.axioms.toList}"
   let roots : List Lean.Name :=
     [ ``LeanQbe.T.Examples.LeanKernel.Accel.evalFuelFree
     , ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0
