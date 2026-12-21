@@ -825,3 +825,42 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWp LeanQbe.T.Examples.BRep.Proofs
 LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedSsiMod_ok
 LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedSsiUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedSsi LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedSsi.brepVkSsiImg_ok
+# Stage V4b: Dual-Arch Verified Pure-GPR Canonical AP214 Ed.3 / AP242 STEP Exporter v3
+# (NativeBRepStepExportV3, 33 pure-GPR fns / 15 exports, Amd64 21,992 B + Arm64 22,836 B,
+# 0 relocations). All 33 headlines below (4 Math + 22 WP + SegCert/Mod_ok/Unit + Amd64 *Img_ok)
+# are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3); all public declarations
+# across Proofs/ and {Amd64,Arm64}/ including CReal pi/watertight bridges, Arm64.*Img_ok, and
+# both brepStepV3Real carry passing in-file #assert_std3 + #print axioms <= std3.
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_complex_entities_sorted
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_ids_unique_and_disjoint
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_wr5_void_shells_valid
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_bspline_valid_implies_relSpec
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_put_fixed_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_ax2_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_header_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_check_ax2_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_bspline_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_counts_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_edges_pcurves_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_faces_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_shells_solids_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_loops_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_twins_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_verts_pts_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_pcurves_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edge_bspline_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edge_rat_bspline_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edge_one_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edges_hes_loops_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_face_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_face_one_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_faces_shells_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_solids_absr_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_export_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Wp LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3SegCert
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Mod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Specs_sigs
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Mod_ok
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Unit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExportV3 LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExportV3.brepStepV3Img_ok

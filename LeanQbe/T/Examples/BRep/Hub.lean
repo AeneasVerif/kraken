@@ -4,6 +4,7 @@ public import LeanQbe.T.Examples.BRep.Build.ExactRat.Flat
 public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
 public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
+public import LeanQbe.T.Examples.BRep.Build.StepExportV3.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepVerify.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelAlg.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelCurvedSsi.Flat
@@ -102,6 +103,16 @@ public import LeanQbe.T.Examples.BRep.Proofs.StepExportEmit1Wp
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportEmit2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportMath
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportUnit
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3CoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit1Wp
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate1Wp
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate3Wp
+public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Wp
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportValidateWp
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportWp
 public import LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath
@@ -252,6 +263,7 @@ public import LeanQbe.T.Examples.BRep.Ref.QuadricCsgProd
 public import LeanQbe.T.Examples.BRep.Ref.QuadricSsi
 public import LeanQbe.T.Examples.BRep.Ref.Set3
 public import LeanQbe.T.Examples.BRep.Ref.ShellExport
+public import LeanQbe.T.Examples.BRep.Ref.StepExportV3
 public import LeanQbe.T.Examples.BRep.Ref.StepRelSpec
 public import LeanQbe.T.Examples.BRep.Ref.SuperpowersSet3
 public import LeanQbe.T.Examples.BRep.Ref.Tier0
@@ -283,6 +295,7 @@ public import LeanQbe.T.Examples.BRep.Spec.QuadricSsiCert
 public import LeanQbe.T.Examples.BRep.Spec.QuadricSurf
 public import LeanQbe.T.Examples.BRep.Spec.ShellExport
 public import LeanQbe.T.Examples.BRep.Spec.StepExport
+public import LeanQbe.T.Examples.BRep.Spec.StepExportV3
 public import LeanQbe.T.Examples.BRep.Spec.StepVerify
 public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
@@ -322,6 +335,7 @@ public import LeanQbe.T.Examples.BRep.Src.QuadricSurf
 public import LeanQbe.T.Examples.BRep.Src.RurNfpMod
 public import LeanQbe.T.Examples.BRep.Src.ShellExport
 public import LeanQbe.T.Examples.BRep.Src.StepExport
+public import LeanQbe.T.Examples.BRep.Src.StepExportV3
 public import LeanQbe.T.Examples.BRep.Src.StepVerify
 public import LeanQbe.T.Examples.BRep.Src.Tier0
 public import LeanQbe.T.Examples.BRep.Src.TopoName
