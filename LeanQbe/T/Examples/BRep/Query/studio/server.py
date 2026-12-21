@@ -479,18 +479,10 @@ class RealStudioBackend:
 
     def build_model(self, model_id: str, p: float | str | None = None) -> tuple[Any, dict[str, Any]]:
         if self.strict_verified_only:
-            prev = os.environ.get("BREP_STRICT_VERIFIED_ONLY")
-            os.environ["BREP_STRICT_VERIFIED_ONLY"] = "1"
             try:
-                try:
-                    return self._sb.build_strict_model_solid(model_id, p, self._pq.Solid)
-                except ValueError as exc:
-                    raise self.ParameterInvalidError(str(exc), str(p or "")) from exc
-            finally:
-                if prev is None:
-                    os.environ.pop("BREP_STRICT_VERIFIED_ONLY", None)
-                else:
-                    os.environ["BREP_STRICT_VERIFIED_ONLY"] = prev
+                return self._sb.build_strict_model_solid(model_id, p, self._pq.Solid)
+            except ValueError as exc:
+                raise self.ParameterInvalidError(str(exc), str(p or "")) from exc
         return self._demos.build_model(model_id, p)
 
 
@@ -793,6 +785,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             "/api/author/sketch/export.step",
             "/api/author/eval",
             "/api/author/eval/export.step",
+            "/api/drag/step",
             "/api/kkt/optimize",
             "/api/kkt/export.step",
         ) and getattr(self.server.backend, "strict_verified_only", False):

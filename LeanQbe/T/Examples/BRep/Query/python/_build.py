@@ -1413,6 +1413,8 @@ def ensure_strict_bridge_library(
         PYTHON_DIR / "pybrep_bridge_strict.c",
         PYTHON_DIR / "pybrep_bridge_strict_analytic.inc",
         PYTHON_DIR / "pybrep_bridge_strict_step.inc",
+        PYTHON_DIR / "pybrep_bridge_strict_poly.inc",
+        PYTHON_DIR / "pybrep_bridge_strict_mesh.inc",
         BREP_RUNTIME_DIR / "brep_vkernel_poly_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_alg_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_curved_ssi_proto.h",

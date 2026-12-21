@@ -131,11 +131,11 @@ static void fz_manifest_maybe_save(FzManifest *mf, int cat, int cap_cat, const c
         it->expected_shells = shells;
         FILE *fp = fopen(it->path, "wb");
         if (fp) {
-            if (fwrite(bytes, 1u, len, fp) == len && fclose(fp) == 0) {
+            int w_ok = (fwrite(bytes, 1u, len, fp) == len);
+            int c_ok = (fclose(fp) == 0);
+            if (w_ok && c_ok) {
                 mf->n_items++;
                 mf->cat_counts[cat]++;
-            } else {
-                fclose(fp);
             }
         }
     }
@@ -578,17 +578,24 @@ static int fz_poly_bool(FzArena *ar, const FzShell *shA_in, const FzShell *shB_i
 }
 
 static int fz_apply_xform(FzArena *ar, const FzShell *in, const BrepXformMat3 *mat, FzShell *out) {
+    int64_t sd = fz_shell_w1_sd(in);
+    if (!sd || !fz_rescale_to_w1(in, sd, &ar->sh_ha)) return 0;
+    const FzShell *src = &ar->sh_ha;
     VkPolyXformPackBufs xpb = { ar->xvi, 512ULL, ar->xpi, 512ULL, ar->xhi, 2048ULL };
     BrepXformShellIn xin; memset(&xin, 0, sizeof(xin));
-    if (leanqbe_brep_vk_to_xform_in(&in->hdr, &in->bufs, &xpb, &xin) != BREP_OK) return 0;
+    if (leanqbe_brep_vk_to_xform_in(&src->hdr, &src->bufs, &xpb, &xin) != BREP_OK) return 0;
     BrepXformShellOut xout; memset(&xout, 0, sizeof(xout));
     xout.verts = ar->xvo; xout.cap_verts = 1024ULL;
     xout.planes = ar->xpo; xout.cap_faces = 1024ULL;
     xout.hes = ar->xho; xout.cap_he = 4096ULL;
     if (leanqbe_brep_xform_produce_shell(&xin, mat, 0ULL, &xout) != BREP_OK) return 0;
     fz_shell_init(out);
-    if (leanqbe_brep_vk_from_xform_out(&xout, &in->hdr, &in->bufs, &out->bufs, &out->hdr) != BREP_OK) return 0;
-    out->hdr.scale_den = in->hdr.scale_den;
+    if (leanqbe_brep_vk_from_xform_out(&xout, &src->hdr, &src->bufs, &out->bufs, &out->hdr) != BREP_OK) return 0;
+    if (src->hdr.n_shells > 1ULL) {
+        for (uint64_t f = 0; f < src->hdr.n_faces; f++)
+            out->surfs[out->faces[f].surf_id].tag0 = src->surfs[src->faces[f].surf_id].tag0;
+    }
+    out->hdr.scale_den = src->hdr.scale_den;
     return leanqbe_brep_vk_check_shell_wf(&out->hdr, &out->bufs) == BREP_OK;
 }
 
@@ -762,6 +769,23 @@ static void fz_b_append_sphere(FzV3Bld *b, int64_t R_int, uint32_t is_void) {
     }
 }
 
+static void fz_fmt_real(double v, char *buf, size_t sz) {
+    if (fabs(v) < 1e-15) v = 0.0;
+    char tmp[64];
+    int n = snprintf(tmp, sizeof(tmp), "%.15f", v);
+    if (n <= 0) { snprintf(buf, sz, "0."); return; }
+    size_t len = (size_t)n;
+    if (len >= sizeof(tmp)) len = sizeof(tmp) - 1u;
+    size_t out = 0u;
+    for (size_t i = 0; i < len && out + 1u < sz; i++) {
+        char ch = tmp[i];
+        if (ch == ',') ch = '.';
+        if (ch == 'e') ch = 'E';
+        buf[out++] = ch;
+    }
+    buf[out] = '\0';
+}
+
 /* Locale-safe fillet AP214 STEP writer into ar->step_buf + StepVerify --strict */
 static size_t fz_export_fillet_step(FzArena *ar, const BrepVkFilletShellBufs *fb,
                                     const BrepVkFilletCounts *cnt, uint64_t *err_out) {
@@ -772,6 +796,7 @@ static size_t fz_export_fillet_step(FzArena *ar, const BrepVkFilletShellBufs *fb
     pos = (size_t)hl;
     uint32_t nid = 18u, vp[64]={0}, sf[64]={0}, ec[128]={0}, af[64]={0};
     uint64_t ev0[128]={0}, ev1[128]={0};
+    char s0[64], s1[64], s2[64], s3[64], s4[64], s5[64], s6[64], s7[64], s8[64], s9[64];
 #define FZ_APP(...) do { \
         int _n = snprintf(p + pos, cap - pos, __VA_ARGS__); \
         if (_n <= 0 || pos + (size_t)_n >= cap) return 0u; \
@@ -816,12 +841,14 @@ static size_t fz_export_fillet_step(FzArena *ar, const BrepVkFilletShellBufs *fb
             z[0]/=zn; z[1]/=zn; z[2]/=zn; x[0]/=xn; x[1]/=xn; x[2]/=xn;
         }
         uint32_t pid = nid++, zid = nid++, xid = nid++, pl = nid++;
+        fz_fmt_real(z[0], s0, sizeof(s0)); fz_fmt_real(z[1], s1, sizeof(s1)); fz_fmt_real(z[2], s2, sizeof(s2));
+        fz_fmt_real(x[0], s3, sizeof(s3)); fz_fmt_real(x[1], s4, sizeof(s4)); fz_fmt_real(x[2], s5, sizeof(s5));
         FZ_APP(
             "#%u=CARTESIAN_POINT('',(%" PRId64 ".,%" PRId64 ".,%" PRId64 ".));\n"
-            "#%u=DIRECTION('',(%.15f,%.15f,%.15f));\n"
-            "#%u=DIRECTION('',(%.15f,%.15f,%.15f));\n"
+            "#%u=DIRECTION('',(%s,%s,%s));\n"
+            "#%u=DIRECTION('',(%s,%s,%s));\n"
             "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);\n",
-            pid, s->ox, s->oy, s->oz, zid, z[0], z[1], z[2], xid, x[0], x[1], x[2], pl, pid, zid, xid);
+            pid, s->ox, s->oy, s->oz, zid, s0, s1, s2, xid, s3, s4, s5, pl, pid, zid, xid);
         sf[fi] = nid++;
         if (s->kind == BREP_VKFILLET_SURF_PLANE)
             FZ_APP("#%u=PLANE('',#%u);\n", sf[fi], pl);
@@ -843,21 +870,22 @@ static size_t fz_export_fillet_step(FzArena *ar, const BrepVkFilletShellBufs *fb
             double dl=sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]);
             d[0]/=dl; d[1]/=dl; d[2]/=dl;
             uint32_t lpt=nid++, ldir=nid++, lvec=nid++; crv=nid++;
+            fz_fmt_real(d[0], s0, sizeof(s0)); fz_fmt_real(d[1], s1, sizeof(s1)); fz_fmt_real(d[2], s2, sizeof(s2));
             FZ_APP(
                 "#%u=CARTESIAN_POINT('',(%" PRId64 ".,%" PRId64 ".,%" PRId64 ".));\n"
-                "#%u=DIRECTION('',(%.15f,%.15f,%.15f));\n"
+                "#%u=DIRECTION('',(%s,%s,%s));\n"
                 "#%u=VECTOR('',#%u,1.);\n#%u=LINE('',#%u,#%u);\n",
                 lpt, fb->verts[he->v0].x, fb->verts[he->v0].y, fb->verts[he->v0].z,
-                ldir, d[0], d[1], d[2], lvec, ldir, crv, lpt, lvec);
+                ldir, s0, s1, s2, lvec, ldir, crv, lpt, lvec);
         } else {
             const BrepVkFilletHe *tw = &fb->hes[he->twin];
-            const BrepVkFilletSurf *s0 = &fb->surfs[fb->faces[he->face].surf_id];
-            const BrepVkFilletSurf *s1 = &fb->surfs[fb->faces[tw->face].surf_id];
+            const BrepVkFilletSurf *sf0 = &fb->surfs[fb->faces[he->face].surf_id];
+            const BrepVkFilletSurf *sf1 = &fb->surfs[fb->faces[tw->face].surf_id];
             double c[3], R;
-            if (s0->kind == BREP_VKFILLET_SURF_SPHERE) { c[0]=(double)s0->ox; c[1]=(double)s0->oy; c[2]=(double)s0->oz; R=(double)s0->r_maj; }
-            else if (s1->kind == BREP_VKFILLET_SURF_SPHERE) { c[0]=(double)s1->ox; c[1]=(double)s1->oy; c[2]=(double)s1->oz; R=(double)s1->r_maj; }
+            if (sf0->kind == BREP_VKFILLET_SURF_SPHERE) { c[0]=(double)sf0->ox; c[1]=(double)sf0->oy; c[2]=(double)sf0->oz; R=(double)sf0->r_maj; }
+            else if (sf1->kind == BREP_VKFILLET_SURF_SPHERE) { c[0]=(double)sf1->ox; c[1]=(double)sf1->oy; c[2]=(double)sf1->oz; R=(double)sf1->r_maj; }
             else {
-                const BrepVkFilletSurf *cs = (s0->kind == BREP_VKFILLET_SURF_CYLINDER) ? s0 : s1;
+                const BrepVkFilletSurf *cs = (sf0->kind == BREP_VKFILLET_SURF_CYLINDER) ? sf0 : sf1;
                 double ca[3]={(double)cs->ax,(double)cs->ay,(double)cs->az};
                 double cl=sqrt(ca[0]*ca[0]+ca[1]*ca[1]+ca[2]*ca[2]); ca[0]/=cl; ca[1]/=cl; ca[2]/=cl;
                 double dp[3]={p0[0]-(double)cs->ox,p0[1]-(double)cs->oy,p0[2]-(double)cs->oz};
@@ -870,14 +898,18 @@ static size_t fz_export_fillet_step(FzArena *ar, const BrepVkFilletShellBufs *fb
             double nr[3]={xr[1]*yr[2]-xr[2]*yr[1], xr[2]*yr[0]-xr[0]*yr[2], xr[0]*yr[1]-xr[1]*yr[0]};
             double nl=sqrt(nr[0]*nr[0]+nr[1]*nr[1]+nr[2]*nr[2]); nr[0]/=nl; nr[1]/=nl; nr[2]/=nl;
             uint32_t cpt=nid++, cdir=nid++, cref=nid++, cpl=nid++; crv=nid++;
+            fz_fmt_real(c[0], s0, sizeof(s0));  fz_fmt_real(c[1], s1, sizeof(s1));  fz_fmt_real(c[2], s2, sizeof(s2));
+            fz_fmt_real(nr[0], s3, sizeof(s3)); fz_fmt_real(nr[1], s4, sizeof(s4)); fz_fmt_real(nr[2], s5, sizeof(s5));
+            fz_fmt_real(xr[0], s6, sizeof(s6)); fz_fmt_real(xr[1], s7, sizeof(s7)); fz_fmt_real(xr[2], s8, sizeof(s8));
+            fz_fmt_real(R, s9, sizeof(s9));
             FZ_APP(
-                "#%u=CARTESIAN_POINT('',(%.15f,%.15f,%.15f));\n"
-                "#%u=DIRECTION('',(%.15f,%.15f,%.15f));\n"
-                "#%u=DIRECTION('',(%.15f,%.15f,%.15f));\n"
+                "#%u=CARTESIAN_POINT('',(%s,%s,%s));\n"
+                "#%u=DIRECTION('',(%s,%s,%s));\n"
+                "#%u=DIRECTION('',(%s,%s,%s));\n"
                 "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);\n"
-                "#%u=CIRCLE('',#%u,%.15f);\n",
-                cpt, c[0], c[1], c[2], cdir, nr[0], nr[1], nr[2], cref, xr[0], xr[1], xr[2],
-                cpl, cpt, cdir, cref, crv, cpl, R);
+                "#%u=CIRCLE('',#%u,%s);\n",
+                cpt, s0, s1, s2, cdir, s3, s4, s5, cref, s6, s7, s8,
+                cpl, cpt, cdir, cref, crv, cpl, s9);
         }
         ec[e] = nid++;
         FZ_APP("#%u=EDGE_CURVE('',#%u,#%u,#%u,.T.);\n", ec[e], vp[ev0[e]], vp[ev1[e]], crv);
@@ -990,11 +1022,13 @@ static void fz_run_seed(uint64_t seed, FzArena *ar, FzStats *st, FzManifest *mf)
 
     FZ_CHECK(st, fabs(fz_shell_vol(&ar->sh_cur) - cur_vol) < 1e-3, seed, "step1 exact volume");
 
-    /* Step 2: Exact Transform (Cayley Z-rot, diagonal det=-1 mirror, or translation) */
+    /* Step 2: Exact Transform (Cayley Z-rot, diagonal det=-1 mirror) — kept LIVE into Step 3/4! */
+    int is_rotated = 0;
+    int64_t rot_mx = (ax0 + ax1) / 2, rot_my = (ay0 + ay1) / 2;
     if (init_mode == 0) {
-        static const int64_t cp[5] = { 0, 1, 1, 1, 2 };
-        static const int64_t cq[5] = { 1, 1, 2, 3, 3 };
-        int idx = (int)(fz_rng_next(&rng) % 5ULL);
+        static const int64_t cp[3] = { 1, 1, -1 };
+        static const int64_t cq[3] = { 2, 3,  2 };
+        int idx = (int)(fz_rng_next(&rng) % 3ULL);
         BrepXformMat3 mat; int64_t ds = 0;
         if (seed & 8ULL) {
             FZ_CHECK(st, leanqbe_brep_xform_make_mirror_plane(1, -1, 0, 0, &mat) == BREP_OK, seed, "mirror_mat");
@@ -1007,26 +1041,33 @@ static void fz_run_seed(uint64_t seed, FzArena *ar, FzStats *st, FzManifest *mf)
             int64_t tx0 = ay0, ty0 = ax0, tx1 = ay1, ty1 = ax1;
             ax0 = tx0; ay0 = ty0; ax1 = tx1; ay1 = ty1;
         } else {
-            FZ_CHECK(st, leanqbe_brep_xform_make_cayley_rot_z(cp[idx], cq[idx], 0, 0, 0, &mat) == BREP_OK, seed, "cayley_mat");
+            /* Rotate around box center so rotated non-axis-aligned shell stays centered at (rot_mx, rot_my)! */
+            FZ_CHECK(st, leanqbe_brep_xform_make_cayley_rot_z(cp[idx], cq[idx], rot_mx, rot_my, 0, &mat) == BREP_OK, seed, "cayley_mat");
             FZ_CHECK(st, leanqbe_brep_xform_check_ortho_mat(&mat, &ds) == BREP_OK && ds == 1LL, seed, "cayley_det");
             FZ_CHECK(st, fz_apply_xform(ar, &ar->sh_cur, &mat, &ar->sh_tmp), seed, "cayley_apply");
             FZ_CHECK(st, fabs(fz_shell_vol(&ar->sh_tmp) - cur_vol) < 1e-2, seed, "cayley vol invariant");
+            ar->sh_cur = ar->sh_tmp;
+            ar->sh_cur.bufs.verts = ar->sh_cur.verts; ar->sh_cur.bufs.surfs = ar->sh_cur.surfs;
+            ar->sh_cur.bufs.faces = ar->sh_cur.faces; ar->sh_cur.bufs.loops = ar->sh_cur.loops;
+            ar->sh_cur.bufs.hes   = ar->sh_cur.hes;
+            is_rotated = 1;
         }
         st->xform_ops++;
     }
 
-    /* Steps 3 & 4: Two chained randomized PolyBoolTotal CSG Booleans!
-     * For init_mode == 2 (holed plate), verify Bsp3D interior/hole probes + open-slot DIFF/INTER
-     * cutting cleanly across the interior hole so all output faces remain simply-connected! */
+    /* Steps 3 & 4: Two chained randomized PolyBoolTotal CSG Booleans (including rotated shells)! */
     int64_t bx0, by0, bz0 = az0, bx1, by1, bz1 = az1;
     uint64_t op1;
     if (init_mode == 2) {
-        /* Cut/intersect with a box spanning x in [0, 10], y in [0, 20] -> opens hole cleanly! */
         uint64_t hcnt = 0ULL;
         FZ_CHECK(st, fz_shell_to_bsp(ar, &ar->sh_cur, ar->bspA, 1024ULL, &hcnt), seed, "holed bsp");
         FZ_CHECK(st, leanqbe_brep_bsp3d_point_in_tree(ar->bspA, hcnt, 1, 1, az1 / 2) == BREP_BSP3D_IN, seed, "holed wall IN");
         bx0 = 0; by0 = 0; bx1 = 10; by1 = 20;
         op1 = (seed & 1ULL) ? BREP_BSP3D_OP_INTER : BREP_BSP3D_OP_DIFF;
+    } else if (is_rotated) {
+        /* Overlap strictly across the rotated box center (rot_mx, rot_my) for UNION/INTER/DIFF */
+        bx0 = rot_mx - 2; by0 = rot_my - 2; bx1 = rot_mx + 8; by1 = rot_my + 8;
+        op1 = seed % 3ULL;
     } else {
         bx0 = ax0 + fz_rng_range(&rng, 4, (ax1 - ax0) / 2 + 1);
         by0 = ay0 + fz_rng_range(&rng, 4, (ay1 - ay0) / 2 + 1);
@@ -1042,45 +1083,76 @@ static void fz_run_seed(uint64_t seed, FzArena *ar, FzStats *st, FzManifest *mf)
     FZ_CHECK(st, fz_poly_bool(ar, &ar->sh_cur, &ar->sh_op, op1, &ar->sh_tmp), seed, "bool1 exec");
     double v1 = fz_shell_vol(&ar->sh_tmp);
     FZ_CHECK(st, v1 > 0.0, seed, "bool1 positive vol");
-    if (init_mode == 0 || init_mode == 1) {
+    if ((init_mode == 0 || init_mode == 1) && !is_rotated) {
         double vA = (double)((ax1 - ax0) * (ay1 - ay0) * (az1 - az0));
         double vB = (double)((bx1 - bx0) * (by1 - by0) * (bz1 - bz0));
         double vI = (double)((ax1 - bx0) * (ay1 - by0) * (az1 - az0));
         double exp1 = (op1 == 0ULL) ? (vA + vB - vI) : (op1 == 1ULL ? vI : (vA - vI));
         FZ_CHECK(st, fabs(v1 - exp1) < 1e-3, seed, "bool1 analytical differential volume");
+    } else if (is_rotated) {
+        double vB = (double)((bx1 - bx0) * (by1 - by0) * (bz1 - bz0));
+        if (op1 == 0ULL) FZ_CHECK(st, v1 >= cur_vol - 1e-2 && v1 <= cur_vol + vB + 1e-2, seed, "rot union vol bounds");
+        if (op1 == 1ULL) FZ_CHECK(st, v1 <= cur_vol + 1e-2 && v1 <= vB + 1e-2, seed, "rot inter vol bounds");
+        if (op1 == 2ULL) FZ_CHECK(st, v1 < cur_vol + 1e-2, seed, "rot diff vol bounds");
     }
     st->bool_ops++; st->poly_steps++;
     size_t slen1 = fz_export_poly_step(ar, &ar->sh_tmp, (seed & 2ULL) ? BREP_STEP_FLAG_AP242 : BREP_STEP_FLAG_AP214, &serr);
     FZ_CHECK(st, slen1 > 100u && serr == 0ULL, seed, "bool1 step verify");
     st->step_v2_ok++;
 
-    /* Step 4: Chain a 2nd Boolean overlapping the Step 3 solid cleanly (no 1D corner pinches)! */
-    int64_t cx0 = (init_mode == 2 && op1 == BREP_BSP3D_OP_DIFF) ? 18 : ((op1 == 1ULL) ? bx0 : ax0);
-    int64_t cy0 = (op1 == 1ULL) ? by0 : ay0;
-    int64_t cx1 = cx0 + 2, cy1 = cy0 + 2;
-    int64_t cz1 = (init_mode == 3 && (seed & 4ULL)) ? (az1 - 6) : (az1 + 4);
-    if (init_mode == 3 && (seed & 4ULL)) {
-        if (op1 == BREP_BSP3D_OP_INTER) { cx0 = bx0 + 1; cy0 = by0 + 1; cx1 = cx0 + 3; cy1 = cy0 + 3; }
-        else { cx0 = 0; cy0 = 0; cx1 = 3; cy1 = 3; }
-    }
-    FZ_CHECK(st, fz_make_box(ar, cx0, cy0, az0, cx1, cy1, cz1, &ar->sh_op), seed, "bool2 operand C");
-    uint64_t op2 = (seed & 1ULL) ? BREP_BSP3D_OP_UNION : BREP_BSP3D_OP_DIFF;
-    if (init_mode == 3 && (seed & 4ULL)) op2 = BREP_BSP3D_OP_UNION; /* clean boss on chamfered block */
-    /* Copy sh_tmp -> sh_cur safely with re-bound internal pointers */
-    ar->sh_cur = ar->sh_tmp;
-    ar->sh_cur.bufs.verts = ar->sh_cur.verts; ar->sh_cur.bufs.surfs = ar->sh_cur.surfs;
-    ar->sh_cur.bufs.faces = ar->sh_cur.faces; ar->sh_cur.bufs.loops = ar->sh_cur.loops;
-    ar->sh_cur.bufs.hes   = ar->sh_cur.hes;
-    FZ_CHECK(st, fz_poly_bool(ar, &ar->sh_cur, &ar->sh_op, op2, &ar->sh_tmp), seed, "bool2 chained exec");
-    double v2 = fz_shell_vol(&ar->sh_tmp);
-    FZ_CHECK(st, v2 > 0.0, seed, "bool2 positive vol");
-    st->bool_ops++; st->poly_steps++;
-    size_t slen2 = fz_export_poly_step(ar, &ar->sh_tmp, (seed & 1ULL) ? BREP_STEP_FLAG_AP214 : BREP_STEP_FLAG_AP242, &serr);
-    FZ_CHECK(st, slen2 > 100u && serr == 0ULL, seed, "bool2 step verify");
-    st->step_v2_ok++;
-    if (ar->sh_tmp.hdr.n_shells == 1ULL) {
-        char nm[64]; snprintf(nm, sizeof(nm), "fz_csg_s%" PRIu64, seed);
-        fz_manifest_maybe_save(mf, 0, 12, nm, ar->step_buf, slen2, v2, 1e-4, 1, 1);
+    /* Step 4: Chain a 2nd Boolean (or exact det=-1 mirror/translate on rotated CSG result)! */
+    if (is_rotated) {
+        BrepXformMat3 m2; int64_t ds2 = 0;
+        if (seed & 16ULL) {
+            FZ_CHECK(st, leanqbe_brep_xform_make_mirror_plane(1, -1, 0, 0, &m2) == BREP_OK, seed, "rot step4 mirror mat");
+            FZ_CHECK(st, leanqbe_brep_xform_check_ortho_mat(&m2, &ds2) == BREP_OK && ds2 == -1LL, seed, "rot step4 mirror det");
+        } else {
+            m2 = (BrepXformMat3){ {1,0,0, 0,1,0, 0,0,1}, 1, 3, -2, 1, 1, 0, 0 };
+            FZ_CHECK(st, leanqbe_brep_xform_check_ortho_mat(&m2, &ds2) == BREP_OK && ds2 == 1LL, seed, "rot step4 trans det");
+        }
+        ar->sh_cur = ar->sh_tmp;
+        ar->sh_cur.bufs.verts = ar->sh_cur.verts; ar->sh_cur.bufs.surfs = ar->sh_cur.surfs;
+        ar->sh_cur.bufs.faces = ar->sh_cur.faces; ar->sh_cur.bufs.loops = ar->sh_cur.loops;
+        ar->sh_cur.bufs.hes   = ar->sh_cur.hes;
+        FZ_CHECK(st, fz_apply_xform(ar, &ar->sh_cur, &m2, &ar->sh_tmp), seed, "rot step4 xform exec");
+        double v2 = fz_shell_vol(&ar->sh_tmp);
+        FZ_CHECK(st, fabs(v2 - v1) < 1e-2, seed, "rot step4 vol invariant");
+        st->xform_ops++; st->poly_steps++;
+        size_t slen2 = fz_export_poly_step(ar, &ar->sh_tmp, (seed & 1ULL) ? BREP_STEP_FLAG_AP214 : BREP_STEP_FLAG_AP242, &serr);
+        FZ_CHECK(st, slen2 > 100u && serr == 0ULL, seed, "rot step4 step verify");
+        st->step_v2_ok++;
+        if (ar->sh_tmp.hdr.n_shells == 1ULL) {
+            char nm[64]; snprintf(nm, sizeof(nm), "fz_rot_s%" PRIu64, seed);
+            fz_manifest_maybe_save(mf, 0, 12, nm, ar->step_buf, slen2, v2, 1e-4, 1, 1);
+        }
+    } else {
+        int64_t cx0 = (init_mode == 2 && op1 == BREP_BSP3D_OP_DIFF) ? 18 : ((op1 == 1ULL) ? bx0 : ax0);
+        int64_t cy0 = (op1 == 1ULL) ? by0 : ay0;
+        int64_t cx1 = cx0 + 2, cy1 = cy0 + 2;
+        int64_t cz1 = (init_mode == 3 && (seed & 4ULL)) ? (az1 - 6) : (az1 + 4);
+        if (init_mode == 3 && (seed & 4ULL)) {
+            if (op1 == BREP_BSP3D_OP_INTER) { cx0 = bx0 + 1; cy0 = by0 + 1; cx1 = cx0 + 3; cy1 = cy0 + 3; }
+            else { cx0 = 0; cy0 = 0; cx1 = 3; cy1 = 3; }
+        }
+        FZ_CHECK(st, fz_make_box(ar, cx0, cy0, az0, cx1, cy1, cz1, &ar->sh_op), seed, "bool2 operand C");
+        uint64_t op2 = (seed & 1ULL) ? BREP_BSP3D_OP_UNION : BREP_BSP3D_OP_DIFF;
+        if (init_mode == 3 && (seed & 4ULL)) op2 = BREP_BSP3D_OP_UNION;
+        /* Copy sh_tmp -> sh_cur safely with re-bound internal pointers */
+        ar->sh_cur = ar->sh_tmp;
+        ar->sh_cur.bufs.verts = ar->sh_cur.verts; ar->sh_cur.bufs.surfs = ar->sh_cur.surfs;
+        ar->sh_cur.bufs.faces = ar->sh_cur.faces; ar->sh_cur.bufs.loops = ar->sh_cur.loops;
+        ar->sh_cur.bufs.hes   = ar->sh_cur.hes;
+        FZ_CHECK(st, fz_poly_bool(ar, &ar->sh_cur, &ar->sh_op, op2, &ar->sh_tmp), seed, "bool2 chained exec");
+        double v2 = fz_shell_vol(&ar->sh_tmp);
+        FZ_CHECK(st, v2 > 0.0, seed, "bool2 positive vol");
+        st->bool_ops++; st->poly_steps++;
+        size_t slen2 = fz_export_poly_step(ar, &ar->sh_tmp, (seed & 1ULL) ? BREP_STEP_FLAG_AP214 : BREP_STEP_FLAG_AP242, &serr);
+        FZ_CHECK(st, slen2 > 100u && serr == 0ULL, seed, "bool2 step verify");
+        st->step_v2_ok++;
+        if (ar->sh_tmp.hdr.n_shells == 1ULL) {
+            char nm[64]; snprintf(nm, sizeof(nm), "fz_csg_s%" PRIu64, seed);
+            fz_manifest_maybe_save(mf, 0, 12, nm, ar->step_buf, slen2, v2, 1e-4, 1, 1);
+        }
     }
 
     /* --- Phase B1: VKernelAlg (Cyclotomic + Sturm) & VKernelCurvedSsi --- */

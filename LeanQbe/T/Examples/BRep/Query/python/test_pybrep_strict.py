@@ -321,6 +321,132 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
             )
             self.assertIn(f"{len(cases)}/{len(cases)} STEP models passed", fc_proc.stdout)
 
+    def test_05_r2_adversarial_regressions_point_mesh_hlr_bounds(self) -> None:
+        import ctypes
+
+        def _mesh_signed_vol(mesh: pq.MeshData) -> float:
+            pos = mesh.positions
+            v6 = 0.0
+            for t in range(mesh.n_tris):
+                o = 9 * t
+                ax, ay, az = pos[o], pos[o + 1], pos[o + 2]
+                bx, by, bz = pos[o + 3], pos[o + 4], pos[o + 5]
+                cx, cy, cz = pos[o + 6], pos[o + 7], pos[o + 8]
+                v6 += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
+            return v6 / 6.0
+
+        # [P0-2 + P1-3] Exact inward & rational point classification across all 3 fillet modes + sphere
+        f_rnd = pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_ROUNDED)
+        self.assertEqual(f_rnd.classify_point(-1, 6, 7), 1)   # inside Box (+) B_2
+        self.assertEqual(f_rnd.classify_point(-2, 6, 7), 2)   # on -X boundary
+        self.assertEqual(f_rnd.classify_point(-3, 6, 7), 0)   # outside
+        self.assertEqual(f_rnd.classify_point("1/2", 6, 7), 1)
+        f_rnd.close()
+
+        f1 = pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_1EDGE)
+        self.assertEqual(f1.classify_point(-1, 6, 7), 0)      # outside -X
+        self.assertEqual(f1.classify_point(10, 6, 14), 0)     # cut-off +X/+Z corner is OUTSIDE!
+        self.assertEqual(f1.classify_point(0, 0, 0), 2)       # box corner is ON boundary
+        self.assertEqual(f1.classify_point("1/2", 6, 7), 1)   # rational interior point
+        self.assertEqual(f1.classify_point(8, 6, 14), 2)      # top tangency line ON boundary
+        f1.close()
+
+        f8 = pq.Solid.make_filleted_box(0, 0, 0, 12, 14, 10, 2, mode=pq.PYBS_FILLET_4TOP)
+        self.assertEqual(f8.classify_point(-1, 6, 5), 0)      # outside -X
+        self.assertEqual(f8.classify_point(12, 14, 10), 0)    # cut-off top corner OUTSIDE!
+        self.assertEqual(f8.classify_point(0, 0, 0), 0)       # cut-off vertical bottom corner OUTSIDE!
+        self.assertEqual(f8.classify_point(6, 7, 0), 2)       # flat bottom interior ON boundary
+        self.assertEqual(f8.classify_point("1/2", 7, 5), 1)   # rational interior point
+        f8.close()
+
+        sph = pq.Solid.make_sphere(0, 0, 0, 8)
+        self.assertTrue(sph.contains_point("1/2", 0, 0))
+        self.assertFalse(sph.contains_point("17/2", 0, 0))
+        self.assertEqual(sph.classify_point("8", 0, 0), 2)
+        sph.close()
+
+        # [P0-3] Mixed-w polyhedron mesh matches exact_vol to < 1e-6 & transforms compose cleanly!
+        rot_box = pq.Solid.make_box(0, 0, 0, 7, 7, 7).rotate_z_cayley(1, 2, 0, 0, 0)
+        b2 = pq.Solid.make_box(2, 2, 0, 9, 9, 7)
+        u_rot = rot_box.union(b2)
+        m_rot = u_rot.to_mesh()
+        self.assertTrue(m_rot.watertight_ok)
+        self.assertAlmostEqual(_mesh_signed_vol(m_rot), u_rot.stats().exact_vol, places=5)
+        self.assertAlmostEqual(u_rot.stats().exact_vol, 650.708333333, places=4)
+        u_rot_mir = u_rot.mirror_plane(1, -1, 0, 0)
+        self.assertAlmostEqual(u_rot_mir.stats().exact_vol, u_rot.stats().exact_vol, places=5)
+        u_rot_mir.close()
+        rot_box.close()
+        b2.close()
+        u_rot.close()
+
+        # [P0-3] Smooth curved analytic & fillet tessellation honors segs_per_quad & converges in volume!
+        curved_cases = [
+            pq.Solid.make_sphere(0, 0, 0, 8),
+            pq.Solid.make_cylinder(0, 0, 0, 10, 5),
+            pq.Solid.make_analytic_preset(pq.PYBS_PRESET_STEINMETZ, 16),
+            pq.Solid.make_analytic_preset(pq.PYBS_PRESET_SPHERE_IN_BOX_VOID, 10, 5),
+            pq.Solid.make_analytic_preset(pq.PYBS_PRESET_HOLLOW_SPHERE_VOID, 10, 5),
+            pq.Solid.make_analytic_preset(pq.PYBS_PRESET_TORUS_SPHERE_DIFF),
+            pq.Solid.make_analytic_preset(pq.PYBS_PRESET_CONE_CYL_INTER, 6, 4, 9),
+            pq.Solid.make_analytic_preset(pq.PYBS_PRESET_OBLIQUE_ELLIPSE),
+            pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_ROUNDED),
+            pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_1EDGE),
+            pq.Solid.make_filleted_box(0, 0, 0, 12, 14, 10, 2, mode=pq.PYBS_FILLET_4TOP),
+        ]
+        for sol in curved_cases:
+            try:
+                m_lo = sol.to_mesh(segs_per_quad=4)
+                m_hi = sol.to_mesh(segs_per_quad=12)
+                self.assertGreater(m_hi.n_tris, m_lo.n_tris)
+                ev = sol.stats().exact_vol
+                mv = _mesh_signed_vol(m_hi)
+                rel = abs(mv - ev) / max(1.0, abs(ev))
+                self.assertLess(rel, 0.02, f"Curved mesh volume diverged: mv={mv}, ev={ev}")
+            finally:
+                sol.close()
+
+        # [P2-3] BREP_WITH_VOIDS export_step reports n_closed_shells == 2
+        vb = pq.Solid.make_analytic_preset(pq.PYBS_PRESET_SPHERE_IN_BOX_VOID, 10, 5)
+        try:
+            _, rep_vb = vb.export_step_bytes(schema="ap214")
+            self.assertTrue(rep_vb.ok)
+            self.assertEqual(rep_vb.n_closed_shells, 2)
+        finally:
+            vb.close()
+
+        # [P0-4] Out-of-bounds loop_starts/loop_lens rejected fail-closed by pybs_make_extruded_holed_poly_i64
+        lib = sb.get_strict_lib()
+        xs = (ctypes.c_int64 * 4)(0, 10, 10, 0)
+        ys = (ctypes.c_int64 * 4)(0, 0, 10, 10)
+        bad_st = (ctypes.c_uint32 * 1)(2)
+        bad_ln = (ctypes.c_uint32 * 1)(4)  # 2 + 4 > n_pts=4!
+        is_h = (ctypes.c_uint32 * 1)(0)
+        self.assertIsNone(lib.pybs_make_extruded_holed_poly_i64(xs, ys, 4, bad_st, bad_ln, is_h, 1, 0, 10, 1))
+
+        # [P1-1] HLR on rotated w=5 shell preserves exact world projection scale & holed plate sees hole!
+        rot5 = pq.Solid.make_box(0, 0, 0, 7, 7, 7).rotate_z_cayley(1, 2, 0, 0, 0)
+        try:
+            hlr_r = rot5.run_hlr((0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1))
+            max_uv = max(max(abs(s["u0"]), abs(s["v0"]), abs(s["u1"]), abs(s["v1"])) for s in hlr_r["segs"])
+            self.assertLess(max_uv, 12.0, f"Rotated w=5 HLR leaked unscaled coords: max_uv={max_uv}")
+        finally:
+            rot5.close()
+
+        thin_holed = pq.Solid.make_extruded_holed_poly(
+            [
+                ([(0, 0), (10, 0), (10, 10), (0, 10)], False),
+                ([(2, 2), (2, 8), (8, 8), (8, 2)], True),
+            ],
+            0,
+            2,
+        )
+        try:
+            hlr_h = thin_holed.run_hlr((0, 0, 0, -2, 1, 2, 1, -2, 2, 2, 2, 1, 3))
+            self.assertGreater(hlr_h["n_visible"], 8)
+        finally:
+            thin_holed.close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

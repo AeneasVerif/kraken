@@ -202,6 +202,7 @@ def _bind_strict_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
     lib.pybs_make_extruded_holed_poly_i64.argtypes = [
         ctypes.POINTER(c_i64),
         ctypes.POINTER(c_i64),
+        c_u32,
         ctypes.POINTER(c_u32),
         ctypes.POINTER(c_u32),
         ctypes.POINTER(c_u32),
@@ -482,6 +483,35 @@ def run_hlr_on_ptr(
     return {"n_segs": int(n_segs.value), "n_visible": int(n_vis.value), "segs": segs}
 
 
+def strict_make_cyl_ptr(cx: Fraction, cy: Fraction, z0: Fraction, z1: Fraction, r: Fraction) -> int:
+    if any(v.denominator != 1 for v in (cx, cy, z0, z1, r)):
+        raise StrictUnsupportedError("Strict analytic cylinder requires integer parameters")
+    ptr = get_strict_lib().pybs_make_cyl_z_analytic(
+        cx.numerator, cy.numerator, z0.numerator, z1.numerator, r.numerator
+    )
+    if not ptr:
+        raise ValueError("Degenerate strict cylinder")
+    return int(ptr)
+
+
+def strict_make_sphere_ptr(cx: Fraction, cy: Fraction, cz: Fraction, r: Fraction) -> int:
+    if any(v.denominator != 1 for v in (cx, cy, cz, r)):
+        raise StrictUnsupportedError("Strict analytic sphere requires integer parameters")
+    ptr = get_strict_lib().pybs_make_sphere_analytic(
+        cx.numerator, cy.numerator, cz.numerator, r.numerator
+    )
+    if not ptr:
+        raise ValueError("Degenerate strict sphere")
+    return int(ptr)
+
+
+def strict_make_box_ptr(vals: Sequence[int]) -> int:
+    ptr = get_strict_lib().pybs_make_box_rat(*vals)
+    if not ptr:
+        raise ValueError("Degenerate strict box")
+    return int(ptr)
+
+
 def strict_make_extruded_holed_poly(
     loops: Sequence[tuple[Sequence[tuple[int, int]], bool]],
     z0: int,
@@ -504,6 +534,7 @@ def strict_make_extruded_holed_poly(
     ptr = get_strict_lib().pybs_make_extruded_holed_poly_i64(
         (ctypes.c_int64 * n_tot)(*xs),
         (ctypes.c_int64 * n_tot)(*ys),
+        n_tot,
         (ctypes.c_uint32 * n_lp)(*starts),
         (ctypes.c_uint32 * n_lp)(*lens),
         (ctypes.c_uint32 * n_lp)(*holes),
@@ -556,13 +587,22 @@ def strict_mesh_raw(ptr: int, segs_per_quad: int) -> tuple[list[float], list[flo
 
 
 def strict_export_step_raw(ptr: int, out_path: str, schema: str) -> dict[str, Any]:
+    lib = get_strict_lib()
     rep = _PybsStepOut()
-    get_strict_lib().pybs_export_step_ex(
+    lib.pybs_export_step_ex(
         ptr, out_path.encode("utf-8"), 1 if schema == "ap242" else 0, ctypes.byref(rep)
     )
+    n_shells = 0
+    if rep.ok:
+        st = _PybsShellStats()
+        if lib.pybs_shell_stats(ptr, ctypes.byref(st)):
+            n_shells = int(st.n_shells)
+        else:
+            n_shells = 1
     return {
         "ok": bool(rep.ok),
         "path": out_path,
+        "n_closed_shells": n_shells,
         "fail_reason": rep.fail_reason.decode("utf-8", errors="replace"),
         "step_verified_x64": bool(rep.x64_verified),
         "step_export_v2_used": bool(rep.ok and not rep.used_step_v3),
@@ -634,9 +674,9 @@ STRICT_STUDIO_MODELS: dict[str, dict[str, Any]] = {
     },
     "strict_filleted_block": {
         "id": "strict_filleted_block",
-        "name": "Strict Verified 4-Top-Edge Filleted Block",
+        "name": "Strict Verified 8-Edge Filleted Block",
         "category": "strict_v5d",
-        "description": "Exact analytic rolling-ball fillet (18 faces: planes + cylinders + corner spheres) via verified VKernelFillet.",
+        "description": "Exact analytic rolling-ball 8-edge fillet (4 vertical + 4 top edges + 4 top corner spheres, 18 faces, flat bottom) via verified VKernelFillet.",
         "param_name": "r",
         "param_label": "Fillet Radius",
         "param_unit": "mm",
@@ -791,10 +831,19 @@ def build_strict_model_solid(model_id: str, p: Any, solid_cls: type[Any]) -> tup
     meta = copy.deepcopy(STRICT_STUDIO_MODELS[model_id])
     if model_id == "strict_csg_bracket":
         px = _parse_strict_int(p, 10, 4, 20, "p")
-        plate = solid_cls.make_box(0, 0, 0, 40, 20, 6)
-        boss = solid_cls.make_box(26, 4, 6, 36, 16, 12)
-        pocket = solid_cls.make_box(px - 3, 7, -1, px + 3, 13, 14)
-        sol = plate.union(boss).cut(pocket)
+        plate = solid_cls(strict_make_box_ptr((0, 1, 0, 1, 0, 1, 40, 1, 20, 1, 6, 1)), _strict=True)
+        boss = solid_cls(strict_make_box_ptr((26, 1, 4, 1, 6, 1, 36, 1, 16, 1, 12, 1)), _strict=True)
+        pocket = solid_cls(strict_make_box_ptr((px - 3, 1, 7, 1, -1, 1, px + 3, 1, 13, 1, 14, 1)), _strict=True)
+        try:
+            u = plate.union(boss)
+            try:
+                sol = u.cut(pocket)
+            finally:
+                u.close()
+        finally:
+            plate.close()
+            boss.close()
+            pocket.close()
         meta.update({"p_exact": str(px), "p_float": float(px), "valid": True, "field_degree": 1})
         return sol, meta
     if model_id == "strict_filleted_block":

@@ -616,24 +616,89 @@ class TestSecurityHardening(unittest.TestCase):
 
 
 class TestStrictVerifiedCorpusAudit(unittest.TestCase):
-    """Tests for Stage V5d-3 strict-verified 25-model OSS CAD corpus audit."""
+    """Tests for Stage V5d-3 honest 25-model static triage + synthetic strict proxy audit."""
 
     def test_classify_strict_model_ops_all_25_offline(self) -> None:
+        # Honest op taxonomy must NOT classify restricted/unverified ops in STRICT_SUPPORTED_OPS.
+        for bad_op in ("SKETCH", "LATHE", "REVOLVE", "EXTRUDE"):
+            self.assertNotIn(bad_op, oss_corpus.STRICT_SUPPORTED_OPS["solvespace"])
+        for bad_op in ("sketch", "lathe", "fillet", "extrude"):
+            self.assertNotIn(bad_op, oss_corpus.STRICT_SUPPORTED_OPS["dune3d"])
+        for bad_op in ("Cone", "Revolution", "Groove", "Hole", "Pad", "Pocket", "Fillet"):
+            self.assertNotIn(bad_op, oss_corpus.STRICT_SUPPORTED_OPS["freecad"])
+
         manifest = oss_corpus.load_manifest()
         self.assertEqual(len(manifest["models"]), 25)
-        full_cnt = 0
-        partial_cnt = 0
+        counts = {"STATIC_DIRECT_ONLY": 0, "STATIC_SUBSET_RESTRICTED": 0, "STATIC_FAIL_CLOSED": 0}
+        by_id: dict[str, dict[str, object]] = {}
         for entry in manifest["models"]:
             c = oss_corpus.classify_strict_model_ops(entry)
-            self.assertGreater(c["supported_feature_count"], 0, entry["id"])
-            self.assertIn(c["strict_class"], ("STRICT_FULL_VERIFIED", "STRICT_PARTIAL_FAIL_CLOSED"))
-            if c["strict_class"] == "STRICT_FULL_VERIFIED":
-                full_cnt += 1
-            else:
-                partial_cnt += 1
-        self.assertEqual(full_cnt + partial_cnt, 25)
-        self.assertGreaterEqual(full_cnt, 6)
-        self.assertGreaterEqual(partial_cnt, 10)
+            by_id[entry["id"]] = c
+            self.assertIn(c["static_triage_class"], counts)
+            self.assertNotEqual(c["static_triage_class"], "STRICT_FULL_VERIFIED")
+            tot = c["direct_feature_count"] + c["subset_restricted_feature_count"] + c["fail_closed_feature_count"]
+            self.assertGreater(tot, 0, entry["id"])
+            counts[c["static_triage_class"]] += 1
+
+        # Static manifest triage never claims 100% direct verified on complex real-world models.
+        self.assertEqual(counts["STATIC_DIRECT_ONLY"], 0)
+        self.assertEqual(counts["STATIC_SUBSET_RESTRICTED"], 6)
+        self.assertEqual(counts["STATIC_FAIL_CLOSED"], 19)
+        self.assertEqual(by_id["slvs_tomsci_inky_statuspanel"]["static_triage_class"], "STATIC_SUBSET_RESTRICTED")
+        self.assertEqual(by_id["d3d_carrot_macro_lens_adapter"]["static_triage_class"], "STATIC_FAIL_CLOSED")
+        self.assertEqual(by_id["fc_freecad_partdesign_example"]["static_triage_class"], "STATIC_FAIL_CLOSED")
+
+    def test_freecad_strict_gate_per_case_never_global_returncode(self) -> None:
+        # Case A passed both StepVerify and FreeCAD; Case B failed StepVerify (omitted from fc_cases);
+        # Case C passed StepVerify but was NOT in FreeCAD passed_names.
+        fake_results = [
+            {
+                "id": "case_a",
+                "proxy_ok": True,
+                "step_verify_strict_ok": True,
+                "freecad_strict_ok": None,
+                "proxy_verification": {
+                    "step_verify_strict_ok": True,
+                    "freecad_strict_ok": None,
+                    "proxy_ok": True,
+                },
+            },
+            {
+                "id": "case_b_step_failed",
+                "proxy_ok": False,
+                "step_verify_strict_ok": False,
+                "freecad_strict_ok": None,
+                "proxy_verification": {
+                    "step_verify_strict_ok": False,
+                    "freecad_strict_ok": None,
+                    "proxy_ok": False,
+                },
+            },
+            {
+                "id": "case_c_fc_missing",
+                "proxy_ok": True,
+                "step_verify_strict_ok": True,
+                "freecad_strict_ok": None,
+                "proxy_verification": {
+                    "step_verify_strict_ok": True,
+                    "freecad_strict_ok": None,
+                    "proxy_ok": True,
+                },
+            },
+        ]
+        case_keys = {"case_a": "m00_case_a", "case_c_fc_missing": "m02_case_c_fc_missing"}
+        passed_names = oss_corpus._parse_freecad_passed_names(
+            "m00_case_a                 PASS   OK        1   1    6       100.0\n"
+            "m02_case_c_fc_missing      FAIL   ERR       0   0    0         NaN\n"
+        )
+        n_pass = oss_corpus._apply_freecad_strict_gate(fake_results, case_keys, passed_names)
+        self.assertEqual(n_pass, 1)
+        self.assertTrue(fake_results[0]["freecad_strict_ok"])
+        self.assertTrue(fake_results[0]["proxy_ok"])
+        self.assertFalse(fake_results[1]["freecad_strict_ok"])
+        self.assertFalse(fake_results[1]["proxy_ok"])
+        self.assertFalse(fake_results[2]["freecad_strict_ok"])
+        self.assertFalse(fake_results[2]["proxy_ok"])
 
     def test_strict_audit_live_25_models_and_freecad(self) -> None:
         import os
@@ -651,9 +716,21 @@ class TestStrictVerifiedCorpusAudit(unittest.TestCase):
         self.assertEqual(report["binary_audit"]["unverified_brep_syms"], 0)
         self.assertEqual(report["binary_audit"]["occt_libs"], 0)
         self.assertGreaterEqual(report["binary_audit"]["verified_total_syms"], 245)
-        self.assertEqual(report["step_verify_strict_passed"], 25)
-        if report["freecad_strict"]["ran"]:
-            self.assertEqual(report["freecad_strict"]["passed"], 25)
+        st = report["static_manifest_triage"]
+        self.assertEqual(st["static_direct_only"], 0)
+        self.assertEqual(st["static_subset_restricted"], 6)
+        self.assertEqual(st["static_fail_closed"], 19)
+        px = report["synthetic_feature_pattern_proxy"]
+        self.assertTrue(px["is_synthetic_proxy"])
+        self.assertEqual(px["proxy_passed"], 25)
+        self.assertEqual(px["step_verify_strict_passed"], 25)
+        if px["freecad_strict"]["ran"]:
+            self.assertEqual(px["freecad_strict"]["passed"], 25)
+            self.assertEqual(px["freecad_strict"]["total"], 25)
+        md = oss_corpus._format_strict_audit_md(report)
+        self.assertIn("Static Manifest Feature Triage", md)
+        self.assertIn("Synthetic Feature-Pattern Proxy", md)
+        self.assertNotIn("STRICT_FULL_VERIFIED", md)
 
 
 if __name__ == "__main__":

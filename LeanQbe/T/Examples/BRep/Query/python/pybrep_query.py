@@ -1873,10 +1873,7 @@ class Solid:
             *rat_to_i64_pair(z1),
         ]
         if is_strict_verified_only():
-            ptr = _sb.get_strict_lib().pybs_make_box_rat(*vals)
-            if not ptr:
-                raise ValueError(f"Degenerate box [{x0},{x1}] x [{y0},{y1}] x [{z0},{z1}]")
-            return cls(ptr, _strict=True)
+            return cls(_sb.strict_make_box_ptr(vals), _strict=True)
         lib = _get_lib()
         ptr = lib.pyb_make_box_rat(*vals)
         if not ptr:
@@ -1893,15 +1890,7 @@ class Solid:
         radius: NumberLike,
     ) -> "Solid":
         if is_strict_verified_only():
-            rcx, rcy, rz0, rz1, rr = as_rat(cx), as_rat(cy), as_rat(z0), as_rat(z1), as_rat(radius)
-            if any(v.denominator != 1 for v in (rcx, rcy, rz0, rz1, rr)):
-                raise StrictUnsupportedError("Strict analytic cylinder requires integer parameters")
-            ptr = _sb.get_strict_lib().pybs_make_cyl_z_analytic(
-                rcx.numerator, rcy.numerator, rz0.numerator, rz1.numerator, rr.numerator
-            )
-            if not ptr:
-                raise ValueError(f"Degenerate strict cylinder at ({cx},{cy}), z=[{z0},{z1}], r={radius}")
-            return cls(ptr, _strict=True)
+            return cls(_sb.strict_make_cyl_ptr(as_rat(cx), as_rat(cy), as_rat(z0), as_rat(z1), as_rat(radius)), _strict=True)
         lib = _get_lib()
         vals = [
             *rat_to_i64_pair(cx),
@@ -2015,15 +2004,7 @@ class Solid:
         radius: NumberLike,
     ) -> "Solid":
         if is_strict_verified_only():
-            rcx, rcy, rcz, rr = as_rat(cx), as_rat(cy), as_rat(cz), as_rat(radius)
-            if any(v.denominator != 1 for v in (rcx, rcy, rcz, rr)):
-                raise StrictUnsupportedError("Strict analytic sphere requires integer parameters")
-            ptr = _sb.get_strict_lib().pybs_make_sphere_analytic(
-                rcx.numerator, rcy.numerator, rcz.numerator, rr.numerator
-            )
-            if not ptr:
-                raise ValueError(f"Degenerate strict sphere at ({cx},{cy},{cz}), r={radius}")
-            return cls(ptr, _strict=True)
+            return cls(_sb.strict_make_sphere_ptr(as_rat(cx), as_rat(cy), as_rat(cz), as_rat(radius)), _strict=True)
         lib = _get_lib()
         vals = [
             *rat_to_i64_pair(cx),
@@ -2320,7 +2301,7 @@ class Solid:
             r = _sb.strict_export_step_raw(self._require_ptr(), out_path, norm_schema)
             return StepReport(
                 ok=r["ok"], path=out_path, n_cartesian_points=0, n_vertex_points=0, n_edge_curves=0,
-                n_oriented_edges=0, n_edge_loops=0, n_advanced_faces=0, n_closed_shells=1 if r["ok"] else 0,
+                n_oriented_edges=0, n_edge_loops=0, n_advanced_faces=0, n_closed_shells=r["n_closed_shells"],
                 n_degenerate_edges=0, n_naked_edges=0, n_broken_loops=0, n_collapsed_verts=0,
                 fail_reason=r["fail_reason"], step_verified_x64=r["step_verified_x64"],
                 step_export_v2_used=r["step_export_v2_used"], schema=norm_schema, x64_err_code=r["x64_err_code"],
@@ -2807,24 +2788,11 @@ def verify_step_file_x64(path: str | os.PathLike[str], *, strict: bool = True) -
     if is_strict_verified_only():
         r = _sb.verify_step_file_strict(in_path, strict=strict)
         return StepReport(
-            ok=r["ok"],
-            path=in_path,
-            n_cartesian_points=0,
-            n_vertex_points=0,
-            n_edge_curves=0,
-            n_oriented_edges=0,
-            n_edge_loops=0,
-            n_advanced_faces=0,
-            n_closed_shells=1 if r["ok"] else 0,
-            n_degenerate_edges=0,
-            n_naked_edges=0,
-            n_broken_loops=0,
-            n_collapsed_verts=0,
-            fail_reason=r["fail_reason"],
-            step_verified_x64=r["x64_verified"],
-            step_export_v2_used=False,
-            schema="strict" if strict else "compat",
-            x64_err_code=r["x64_err_code"],
+            ok=r["ok"], path=in_path, n_cartesian_points=0, n_vertex_points=0, n_edge_curves=0,
+            n_oriented_edges=0, n_edge_loops=0, n_advanced_faces=0, n_closed_shells=1 if r["ok"] else 0,
+            n_degenerate_edges=0, n_naked_edges=0, n_broken_loops=0, n_collapsed_verts=0,
+            fail_reason=r["fail_reason"], step_verified_x64=r["x64_verified"],
+            step_export_v2_used=False, schema="strict" if strict else "compat", x64_err_code=r["x64_err_code"],
         )
     lib = _get_lib()
     rep = _PybStepOut()

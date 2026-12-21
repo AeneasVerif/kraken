@@ -192,12 +192,27 @@ live through verified x86-64 checkers (`1,405` live x64 calls, `26 / 29` exact v
 
 ---
 
-## 6. Stage V5d-3 Strict Verified-Only 25-Model Corpus Audit (`strict-audit`)
+## 6. Stage V5d-3 Honest 25-Model Static Feature Triage & Synthetic Strict Proxy Checks (`strict-audit`)
 
-The `strict-audit` subcommand audits all 25 curated models directly against `-DBREP_STRICT_VERIFIED_ONLY`
-`libpybrep_strict.so` (`245` verified x86-64 symbols, `0` unverified C11 B-Rep symbols, `0` OCCT libs),
-verifying supported feature replay (`StepVerify --strict` + FreeCAD 1.1.3 `BRepCheck=OK + BOPCheck=OK`)
-and fail-closed `StrictUnsupportedError` rejection of every freeform / mesh-only / external-ref feature:
+The `strict-audit` subcommand separates two distinct checks against `-DBREP_STRICT_VERIFIED_ONLY`
+`libpybrep_strict.so` (`245` verified x86-64 symbols, `0` unverified C11 B-Rep symbols, `0` OCCT libs):
+
+1. **Part A — Static Manifest Feature Triage (`oss_cad_corpus.json`)**: Classifies every feature entry
+   across all 25 curated models into **Direct (`STRICT_SUPPORTED_OPS`)**, **Subset-Restricted
+   (`STRICT_SUBSET_RESTRICTED_OPS`)** — ops where `libpybrep_strict.so` supports only a restricted exact
+   subset (e.g., polygonal Z-extrude, polyhedral-only CSG Booleans, integer Z-cylinder, box-edge
+   chamfer/fillet, SLVS2 algebraic constraints, Cayley/cyclotomic frames) — and **Fail-Closed
+   (`STRICT_FAIL_CLOSED_OPS`)** (`LATHE`, `REVOLVE`, `Revolution`, `Groove`, `Hole`, `Cone`,
+   `FORCE_TO_MESH`, external STEP refs, `clone`, `Wedge`, `Compound`, `FeaturePython`,
+   `Part2DObjectPython`, `Draft`, `Thickness`, `MultiTransform`). Static JSON triage **never** claims
+   full verification of multi-thousand-entity real CAD files (e.g., `slvs_tomsci_inky_statuspanel`,
+   3,088 entities).
+2. **Part B — Synthetic Feature-Pattern Proxy Verification**: Exercises `libpybrep_strict.so` on
+   **synthetic feature-pattern proxy solids** (explicitly **not** live `.slvs`/`.d3ddoc`/`.FCStd` file
+   replay), verifying explicit `StrictUnsupportedError` fail-closed rejection on each model's
+   fail-closed ops, `StepVerify --strict`, and per-case gated FreeCAD 1.1.3 `BRepCheck=OK + BOPCheck=OK`.
+   For **real** strict `.slvs` and `.d3ddoc` file replays, run `oss_corpus.py run` via
+   `adapters/solvespace/` and `adapters/dune3d/` (see Section 4 above).
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
@@ -205,16 +220,25 @@ PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
   --report /tmp/leanqbe_oss_cad_corpus/strict_report.json \
   --md-report /tmp/leanqbe_oss_cad_corpus/strict_report.md
 
-# Run offline + live strict corpus unit test suite (16 tests)
+# Run offline + live strict corpus unit test suite (17 tests)
 PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
   python3 -B -m unittest discover -s LeanQbe/T/Examples/BRep/test/oss_corpus -v
 ```
 
-### Measured 25-Model Strict Coverage Summary
+### Part A — Static Manifest Feature Triage (`25` Models, `591` Feature Entries)
 
-| App | Models | `STRICT_FULL_VERIFIED` | `STRICT_PARTIAL_FAIL_CLOSED` | `ERROR` | `StepVerify --strict` | FreeCAD 1.1.3 (`BRepCheck+BOPCheck`) | Primary Fail-Closed Ops |
-|---|---:|---:|---:|---:|---|---|---|
-| **SolveSpace** (`.slvs`) | 8 | 4 | 4 | 0 | **8 / 8** | **8 / 8 OK + OK** | `FORCE_TO_MESH` (4 models) |
-| **Dune 3D** (`.d3ddoc`) | 8 | 2 | 6 | 0 | **8 / 8** | **8 / 8 OK + OK** | External STEP ref (6), `clone` (1) |
-| **FreeCAD** (`.FCStd`) | 9 | 2 | 7 | 0 | **9 / 9** | **9 / 9 OK + OK** | `FeaturePython`/`Part2DObjectPython`, `Compound`, `Wedge`, `Draft`, `Thickness`, `MultiTransform` |
-| **Total** | **25** | **8** | **17** | **0** | **25 / 25** | **25 / 25 OK + OK** | **556 supported / 35 fail-closed features (`94.1%`)** |
+| App | Models | `STATIC_DIRECT_ONLY` | `STATIC_SUBSET_RESTRICTED` | `STATIC_FAIL_CLOSED` | Feature Entries (Dir / Sub / FC) | Primary Fail-Closed Ops |
+|---|---:|---:|---:|---:|---:|---|
+| **SolveSpace** (`.slvs`) | 8 | 0 | 4 | 4 | 1 / 143 / 10 | `FORCE_TO_MESH` (4), `REVOLVE` (2), `LATHE` (1) |
+| **Dune 3D** (`.d3ddoc`) | 8 | 0 | 1 | 7 | 0 / 181 / 10 | External STEP ref (6), `lathe` (2), `clone` (1) |
+| **FreeCAD** (`.FCStd`) | 9 | 0 | 1 | 8 | 14 / 200 / 32 | `Revolution`/`Groove`/`Hole`, `FeaturePython`/`Part2DObjectPython`, `Compound`, `Wedge`, `Draft`, `Thickness`, `MultiTransform` |
+| **Total** | **25** | **0** | **6** | **19** | **15 / 524 / 52 (`2.5%` / `88.7%` / `8.8%`)** | Static JSON triage only — real file replays live in `adapters/{solvespace,dune3d}/` |
+
+### Part B — Synthetic Feature-Pattern Proxy Verification (`libpybrep_strict.so`)
+
+| App | Synthetic Proxies | Fail-Closed Reject Checks | `StepVerify --strict` | FreeCAD 1.1.3 (`BRepCheck+BOPCheck`, Per-Case Gated) |
+|---|---:|---|---|---|
+| **SolveSpace** patterns | 8 | **8 / 8** | **8 / 8** | **8 / 8 OK + OK** |
+| **Dune 3D** patterns | 8 | **8 / 8** | **8 / 8** | **8 / 8 OK + OK** |
+| **FreeCAD** patterns | 9 | **9 / 9** | **9 / 9** | **9 / 9 OK + OK** |
+| **Total** | **25** | **25 / 25** | **25 / 25** | **25 / 25 OK + OK** |

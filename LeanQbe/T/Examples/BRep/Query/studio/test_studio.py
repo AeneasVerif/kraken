@@ -1652,13 +1652,30 @@ class TestStrictVerifiedStudio(unittest.TestCase):
             self.assertGreater(ms["mesh"]["n_tris"], 0)
             self.assertTrue(ms["invariants"]["watertight"])
 
-        # Unsupported legacy/freeform authoring & KKT endpoints fail closed with HTTP 422
-        for route in ("/api/author/eval", "/api/author/sketch", "/api/kkt/optimize"):
+        # Unsupported legacy/freeform authoring, drag, & KKT endpoints fail closed with HTTP 422
+        # and NEVER load legacy libpybrep_bridge.so!
+        for route in ("/api/author/eval", "/api/author/sketch", "/api/drag/step", "/api/kkt/optimize"):
             st_rej, _, b_rej = _http_post_json(self.srv.bound_port, route, {})
             self.assertEqual(st_rej, 422, f"Expected fail-closed 422 for {route}")
             rej = json.loads(b_rej.decode("utf-8"))
             self.assertTrue(rej["strict_verified_only"])
             self.assertIn("STRICT_VERIFIED_ONLY", rej["error"])
+
+        # Confirm RealStudioBackend.build_model in strict mode does not mutate os.environ
+        # and never loads legacy pybrep_query._LIB
+        prev_env = os.environ.get("BREP_STRICT_VERIFIED_ONLY")
+        os.environ.pop("BREP_STRICT_VERIFIED_ONLY", None)
+        try:
+            sol_chk, _ = self.srv.backend.build_model("strict_csg_bracket", "10")
+            sol_chk.close()
+            self.assertNotIn("BREP_STRICT_VERIFIED_ONLY", os.environ)
+        finally:
+            if prev_env is not None:
+                os.environ["BREP_STRICT_VERIFIED_ONLY"] = prev_env
+        if str(PYTHON_DIR) not in sys.path:
+            sys.path.insert(0, str(PYTHON_DIR))
+        import pybrep_query as pq_chk  # type: ignore[import-not-found]
+        self.assertIsNone(pq_chk._LIB, "Strict Studio must never load legacy libpybrep_bridge.so")
 
     def test_strict_step_export_locales_and_freecad(self) -> None:
         verify_script = STUDIO_DIR.parent.parent / "test" / "verify_minkowski_freecad.py"
