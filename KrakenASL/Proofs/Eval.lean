@@ -145,7 +145,8 @@ theorem _root_.KrakenASL.Inv.of_fixed {σ σ' : St} (h : Inv σ) (hf : σ'.fixed
     fun σ'' h'' => h.noPointerCheck σ'' (h''.trans hf), fun σ'' h'' => h.noTagCheck σ'' (h''.trans hf),
     fun σ'' h'' => h.noSpe σ'' (h''.trans hf), fun σ'' h'' => h.noBrbe σ'' (h''.trans hf),
     by unfold ScaGranuleOK; rw [hidi]; exact h.scaGranule,
-    by unfold Devpage2OK; rw [hcu]; exact h.devpage2⟩
+    by unfold Devpage2OK; rw [hcu]; exact h.devpage2,
+    by unfold HcxEl2; rw [hfeat]; exact h.hcxEl2⟩
 
 /-! ## Soundness and completeness whatever the next PC
 

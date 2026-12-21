@@ -86,6 +86,10 @@ jobs:
       # finding 22).
       - name: Recursion limits
         run: opam exec -- python3 KrakenASL/translate/check-recurselimit.py
+      # The one rule of Arm's feature model the statement assumes (Inv.hcxEl2) is still in
+      # Features.json; the self-test shows the check fails without it.
+      - name: Feature rule
+        run: python3 KrakenASL/translate/featrule.py --self-test
       - uses: leanprover/lean-action@v1
         with:
           build-args: "KrakenASL kraken_asl_run kraken_asl_diff"

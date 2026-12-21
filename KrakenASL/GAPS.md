@@ -146,6 +146,16 @@ read on every load and store with FEAT_LSE2) is 16 to 64 bytes; 16 is the spec's
 (`Devpage2OK`): the answer for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`) is a
 fault or none, as the spec asserts; with Normal memory (GAP-10) it has no effect.
 
+**Implementation choices: one rule of Arm's feature model.** The translated spec leaves the set of
+features free and imposes none of the rules of Arm's feature model. `Inv.hcxEl2` (`HcxEl2`)
+assumes one: a processor that implements FEAT_AA64 and FEAT_HCX implements FEAT_AA64EL2, the
+constraint `(FEAT_AA64 && FEAT_HCX) ==> FEAT_AA64EL2` of FEAT_HCX in `Features.json`. `DSB` needs
+it: with FEAT_XS, at EL0, `IsHCRXEL2Enabled` asks `ELUsingAArch32(EL2)` once it has checked
+FEAT_HCX, before checking that EL2 exists, and that query asserts `HaveEL(EL2)`. Only this rule is
+assumed; the theorems hold for every other combination of features, including ones the model
+forbids. `translate/featrule.py` (run in CI) fails unless the bundled `Features.json` still has the
+constraint.
+
 **Excluded instructions.** `Instr.excluded`: a branch, `ADR` or `ADRP` whose target is not in a
 form Kraken's parser produces (`ConstExpr.parserForm`: a literal or a label, and for `ADRP` also
 `:pg_hi21:` of a label). Kraken reads any other target as an address; assemblers read label-free

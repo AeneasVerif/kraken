@@ -460,7 +460,8 @@ theorem witnessCU_ok' (cu : Unpredictable → Constraint) (hcu : cu .Unpredictab
   refine ⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,
     witness_noGcs cu s _ _, witness_noAlignCheck cu s _ _, witness_littleEndian cu s _ _,
     witness_noPointerCheck cu s _ _, witness_noTagCheck cu s _ _, witness_noSpe cu s _ _,
-    witness_noBrbe cu s _ _, ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu⟩,
+    witness_noBrbe cu s _ _, ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu,
+    fun _ h => by simp [witnessCU] at h⟩,
     ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hlow⟩, hp⟩, .inr (witness_stack cu s _ _)⟩
   intro r; cases r <;> rfl
 

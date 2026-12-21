@@ -104,6 +104,7 @@ each.
 | `noSpe`, `noBrbe` | B | profiling and branch records are not enabled at EL0 (GAP-3) | Linux 7.4-rc4 enables them for EL0 only while perf profiles the process (`arm_spe_event_to_pmscr`, `branch_type_to_brbcr`) |
 | `scaGranule` | C | the atomicity granule is 16 to 64 bytes (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 works around a defect in the spec (`ASL_FINDINGS.md`, finding 1) |
 | `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
+| `hcxEl2` | C | a processor with FEAT_HCX implements EL2 in AArch64 (GAPS.md, "Implementation choices") | a rule of Arm's feature model (`Features.json`) |
 
 ## What is and is not claimed
 
@@ -231,7 +232,7 @@ table in "The environment, clause by clause" at the top of this file lists them)
 - **(C) The processor's implementation choices take values the spec allows:** the translated spec
   leaves each implementation choice free (an `oracle_*` field of the state); these clauses restrict
   two of them to the values Arm's spec asserts, or, where the spec itself is defective, to the values
-  it can run with.
+  it can run with, and restrict the set of features implemented by a rule of Arm's feature model.
 
 Several clauses are stated with the spec's own functions, as what they compute depends on the
 configuration in ways (the translation regime of EL0, the extensions implemented) that a list of
@@ -248,7 +249,7 @@ read, so that a step keeps them. The control registers are those that the spec r
 `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`,
 `NoBrbe` and `StackAlignChecked` (`EDSCR` for whether the processor is halted in debug state; the
 profiling and branch-record controls for `NoSpe` and `NoBrbe`); the implementation choices are
-those `ScaGranuleOK` and `Devpage2OK` constrain. -/
+the features and those `ScaGranuleOK` and `Devpage2OK` constrain. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
   (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented,
     (σ._SCR, σ._SCR_EL3, σ._HCR_EL2, σ._HCRX_EL2), (σ._TCR_EL1, σ._TCR_EL2, σ._TCR_EL3),
@@ -378,6 +379,20 @@ def Devpage2OK (σ : St) : Prop :=
   σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_FAULT ∨
     σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_NONE
 
+/-- **A processor with FEAT_HCX implements EL2 in AArch64.** A rule of Arm's feature model, the
+constraint `(FEAT_AA64 && FEAT_HCX) ==> FEAT_AA64EL2` of FEAT_HCX in `Features.json` ("When
+FEAT_AA64 and FEAT_HCX are implemented, FEAT_AA64EL2 is implemented."). The spec leaves the set of
+features free (`oracle_IsFeatureImplemented`) and does not impose its feature model's rules. DSB
+needs this one: with FEAT_XS, DSB at EL0 computes its nXS qualifier through `IsHCRXEL2Enabled`,
+which, once it has checked FEAT_HCX, asks `ELUsingAArch32(EL2)` before checking that EL2 exists;
+that query asserts `HaveEL(EL2)` (`ELStateUsingAArch32K`). Only this rule of Arm's feature model is
+assumed; the theorems hold for every other combination of features, including ones the model
+forbids. -/
+def HcxEl2 (σ : St) : Prop :=
+  σ.oracle_IsFeatureImplemented .FEAT_AA64 = true →
+    σ.oracle_IsFeatureImplemented .FEAT_HCX = true →
+    σ.oracle_IsFeatureImplemented .FEAT_AA64EL2 = true
+
 structure Inv (σ : St) : Prop where
   -- (A) The kind of program.
   /-- User mode: EL0. -/
@@ -427,6 +442,9 @@ structure Inv (σ : St) : Prop where
   scaGranule : ScaGranuleOK σ
   /-- The answer for a misaligned access split into bytes is allowed (`Devpage2OK`). -/
   devpage2 : Devpage2OK σ
+  /-- A processor with FEAT_HCX implements EL2 in AArch64 (`HcxEl2`, a rule of Arm's feature
+  model). -/
+  hcxEl2 : HcxEl2 σ
 
 /-! ## Related states
 
