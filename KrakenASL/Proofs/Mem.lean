@@ -48,38 +48,40 @@ theorem pres_isb3 : Pres IsSecureBelowEL3 := by
 theorem pres_e2h : Pres EffectiveHCR_EL2_E2H := by
   have := pres_feat; have := pres_hcr; unfold EffectiveHCR_EL2_E2H; pres
 
-/-- The spec's mutually recursive configuration queries only read the state, at every fuel. -/
-theorem pres_grp (n : Nat) : Pres (EL2Enabled_rec n) ∧ (∀ e, Pres (ELUsingAArch32_rec n e)) ∧
-    (∀ e s, Pres (ELStateUsingAArch32_rec n e s)) ∧ (∀ e s, Pres (ELStateUsingAArch32K_rec n e s)) ∧
-    (∀ e, Pres (ELIsInHost_rec n e)) ∧ Pres (EffectiveSCR_EL3_RW_rec n) ∧
-    Pres (EffectiveSCR_EL3_NS_rec n) ∧ Pres (IsSecureEL2Enabled_rec n) := by
-  induction n with
-  | zero =>
-    simp only [EL2Enabled_rec, ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec,
-      ELIsInHost_rec, EffectiveSCR_EL3_RW_rec, EffectiveSCR_EL3_NS_rec, IsSecureEL2Enabled_rec]
-    exact ⟨Pres.lift_fail _, fun _ => Pres.lift_fail _, fun _ _ => Pres.lift_fail _,
-      fun _ _ => Pres.lift_fail _, fun _ => Pres.lift_fail _, Pres.lift_fail _, Pres.lift_fail _,
-      Pres.lift_fail _⟩
-  | succ n ih =>
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := ih
-    have := pres_feat; have := pres_haveEL; have := pres_haveA64; have := pres_haveA32
-    have := pres_scr; have := pres_scr3; have := pres_soi; have := pres_hcr; have := pres_isb3
-    have := pres_hss; have := pres_e2h
-    refine ⟨?_, fun e => ?_, fun e s => ?_, fun e s => ?_, fun e => ?_, ?_, ?_, ?_⟩
-    · simp only [EL2Enabled_rec]; pres
-    · simp only [ELUsingAArch32_rec]; pres
-    · simp only [ELStateUsingAArch32_rec]; pres
-    · simp only [ELStateUsingAArch32K_rec]; pres
-    · simp only [ELIsInHost_rec]; pres
-    · simp only [EffectiveSCR_EL3_RW_rec]; pres
-    · simp only [EffectiveSCR_EL3_NS_rec]; pres
-    · simp only [IsSecureEL2Enabled_rec]; pres
+/-- The spec's mutually recursive configuration queries other than `ELUsingAArch32` only read the
+state, given an `ELUsingAArch32` that does. -/
+theorem pres_with {lim : Bits → M Bool} (h : ∀ e, Pres (lim e)) :
+    Pres (IsSecureEL2Enabled_with lim) ∧ Pres (EL2Enabled_with lim) ∧
+    (∀ e, Pres (ELIsInHost_with lim e)) ∧ Pres (EffectiveSCR_EL3_NS_with lim) ∧
+    Pres (EffectiveSCR_EL3_RW_with lim) ∧ (∀ e s, Pres (ELStateUsingAArch32K_with lim e s)) ∧
+    (∀ e s, Pres (ELStateUsingAArch32_with lim e s)) := by
+  have := pres_feat; have := pres_haveEL; have := pres_haveA64; have := pres_haveA32
+  have := pres_scr; have := pres_scr3; have := pres_soi; have := pres_hcr; have := pres_isb3
+  have := pres_hss; have := pres_e2h
+  have h1 : Pres (IsSecureEL2Enabled_with lim) := by unfold IsSecureEL2Enabled_with; pres
+  have h2 : Pres (EL2Enabled_with lim) := by unfold EL2Enabled_with; pres
+  have h3 : ∀ e, Pres (ELIsInHost_with lim e) := by intro e; unfold ELIsInHost_with; pres
+  have h4 : Pres (EffectiveSCR_EL3_NS_with lim) := by unfold EffectiveSCR_EL3_NS_with; pres
+  have h5 : Pres (EffectiveSCR_EL3_RW_with lim) := by unfold EffectiveSCR_EL3_RW_with; pres
+  have h6 : ∀ e s, Pres (ELStateUsingAArch32K_with lim e s) := by
+    intro e s; unfold ELStateUsingAArch32K_with; pres
+  have h7 : ∀ e s, Pres (ELStateUsingAArch32_with lim e s) := by
+    intro e s; unfold ELStateUsingAArch32_with; pres
+  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+
+/-- `ELUsingAArch32` only reads the state, whatever room its `recurselimit` leaves. -/
+theorem pres_lim : ∀ (n : Nat) (e : Bits), Pres (ELUsingAArch32_rec n e)
+  | 0, _ => by rw [ELUsingAArch32_rec]; exact Pres.lift_fail _
+  | n + 1, _ => by
+    have := (pres_with (pres_lim n)).2.2.2.2.2.2
+    have := pres_isb3
+    rw [ELUsingAArch32_rec]; pres
 
 theorem pres_ssael (e : Bits) : Pres (SecurityStateAtEL e) := by
-  obtain ⟨h1, h2, -, -, -, -, h7, -⟩ := pres_grp Asl.recFuel
+  obtain ⟨-, h1, -, h7, -, -, -⟩ := pres_with (pres_lim 3)
   have := pres_feat; have := pres_haveEL; have := pres_soi; have := pres_scr; have := pres_scr3
   have : Pres EL2Enabled := h1
-  have : ∀ e, Pres (ELUsingAArch32 e) := h2
+  have : ∀ e, Pres (ELUsingAArch32 e) := pres_lim 3
   have : Pres EffectiveSCR_EL3_NS := h7
   have : Pres EffectiveSCR_EL3_NSE := by unfold EffectiveSCR_EL3_NSE; pres
   unfold SecurityStateAtEL; pres
@@ -113,8 +115,8 @@ theorem secState_run (σ : St) (h : Inv σ) :
 
 
 theorem pres_s1tr (e : Bits) : Pres (S1TranslationRegime e) := by
-  obtain ⟨-, h2, -, -, h5, -, -, -⟩ := pres_grp Asl.recFuel
-  have : ∀ e, Pres (ELUsingAArch32 e) := h2
+  obtain ⟨-, -, h5, -, -, -, -⟩ := pres_with (pres_lim 3)
+  have : ∀ e, Pres (ELUsingAArch32 e) := pres_lim 3
   have : ∀ e, Pres (ELIsInHost e) := h5
   have := pres_feat; have := pres_haveEL; have := pres_scr
   unfold S1TranslationRegime; pres

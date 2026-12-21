@@ -162,71 +162,88 @@ section
 variable (h64 : σ.oracle_IsFeatureImplemented .FEAT_AA64EL0 = true)
 include h64
 
-theorem k3_run (n : Nat) (sec : Bool)
+theorem k3_run (lim : Bits → M Bool) (sec : Bool)
     (h3 : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL3 ||
       σ.oracle_IsFeatureImplemented .FEAT_AA32EL3) = true) :
-    (ELStateUsingAArch32K_rec (n + 1) (Bits.lit 2 3) sec).run σ = .ok ((true, false), σ) := by
+    (ELStateUsingAArch32K_with lim (Bits.lit 2 3) sec).run σ = .ok ((true, false), σ) := by
   have h3r := haveEL3_run σ; rw [h3] at h3r
-  simp only [ELStateUsingAArch32K_rec, bind_run, h3r, Outcome.ok_bind', Asl.assert, ite_true,
+  simp only [ELStateUsingAArch32K_with, bind_run, h3r, Outcome.ok_bind', Asl.assert, ite_true,
     pure_run, haveA32_3_run, haveA64_run σ h64, ite_run]
   cases σ.oracle_IsFeatureImplemented .FEAT_AA32EL3 <;> simp (config := { decide := true }) [Bits.eq, Bits.lit]
 
 theorem u3_ok (n : Nat) (h3 : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL3 ||
       σ.oracle_IsFeatureImplemented .FEAT_AA32EL3) = true) :
-    Ok σ (ELUsingAArch32_rec (n + 3) (Bits.lit 2 3)) := by
+    Ok σ (ELUsingAArch32_rec (n + 1) (Bits.lit 2 3)) := by
   obtain ⟨b, hb⟩ := (isb3_ok σ).run
   refine ⟨false, trivial, ?_⟩
-  simp only [ELUsingAArch32_rec, ELStateUsingAArch32_rec, bind_run, hb, Outcome.ok_bind',
+  simp only [ELUsingAArch32_rec, ELStateUsingAArch32_with, bind_run, hb, Outcome.ok_bind',
     k3_run σ h64 _ _ h3, Asl.assert, ite_true, pure_run]
 
-theorem ns_ok (n : Nat) : Ok σ (EffectiveSCR_EL3_NS_rec (n + 4)) := by
-  have h3 := haveEL3_run σ; have hu := u3_ok σ h64 n
-  simp only [EffectiveSCR_EL3_NS_rec, HaveSecureState, SCR, SCR_EL3]
+section
+variable {lim : Bits → M Bool}
+
+theorem ns_ok (hu : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL3 ||
+      σ.oracle_IsFeatureImplemented .FEAT_AA32EL3) = true → Ok σ (lim (Bits.lit 2 3))) :
+    Ok σ (EffectiveSCR_EL3_NS_with lim) := by
+  have h3 := haveEL3_run σ
+  simp only [EffectiveSCR_EL3_NS_with, HaveSecureState, SCR, SCR_EL3]
   ok
 
-theorem rw_ok (n : Nat) : Ok σ (EffectiveSCR_EL3_RW_rec (n + 5)) := by
-  have := ns_ok σ h64 n; have := haveA64_run σ h64; have := haveA32_1_run σ
+theorem rw_ok (hu : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL3 ||
+      σ.oracle_IsFeatureImplemented .FEAT_AA32EL3) = true → Ok σ (lim (Bits.lit 2 3))) :
+    Ok σ (EffectiveSCR_EL3_RW_with lim) := by
+  have := ns_ok σ h64 hu; have := haveA64_run σ h64; have := haveA32_1_run σ
   have := haveA32_2_run σ
-  simp only [EffectiveSCR_EL3_RW_rec, SCR_EL3]
+  simp only [EffectiveSCR_EL3_RW_with, SCR_EL3]
   ok
 
-theorem k2_ok (n : Nat) (sec : Bool) (h2 : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL2 ||
+theorem k2_ok (sec : Bool)
+    (hu : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL3 ||
+      σ.oracle_IsFeatureImplemented .FEAT_AA32EL3) = true → Ok σ (lim (Bits.lit 2 3)))
+    (h2 : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL2 ||
       σ.oracle_IsFeatureImplemented .FEAT_AA32EL2) = true) :
-    OkP σ (fun r => r.1 = true) (ELStateUsingAArch32K_rec (n + 6) (Bits.lit 2 2) sec) := by
+    OkP σ (fun r => r.1 = true) (ELStateUsingAArch32K_with lim (Bits.lit 2 2) sec) := by
   have h2r := haveEL2_run σ; rw [h2] at h2r
-  have := rw_ok σ h64 n; have := haveA64_run σ h64; have := haveA32_2_run σ
+  have := rw_ok σ h64 hu; have := haveA64_run σ h64; have := haveA32_2_run σ
   have := haveEL3_run σ
-  simp only [ELStateUsingAArch32K_rec, SCR_EL3, HCR_EL2]
+  simp only [ELStateUsingAArch32K_with, SCR_EL3, HCR_EL2]
   ok
+
+theorem sel2_ok (hu : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL3 ||
+      σ.oracle_IsFeatureImplemented .FEAT_AA32EL3) = true → Ok σ (lim (Bits.lit 2 3))) :
+    Ok σ (IsSecureEL2Enabled_with lim) := by
+  have := haveEL3_run σ; have := haveEL2_run σ
+  have := soi_ok σ
+  simp only [IsSecureEL2Enabled_with, SCR_EL3]
+  ok
+
+theorem el2en_ok (hu : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL3 ||
+      σ.oracle_IsFeatureImplemented .FEAT_AA32EL3) = true → Ok σ (lim (Bits.lit 2 3))) :
+    Ok σ (EL2Enabled_with lim) := by
+  have := haveEL3_run σ; have := haveEL2_run σ
+  have := sel2_ok σ h64 hu
+  simp only [EL2Enabled_with, SCR, SCR_EL3]
+  ok
+
+end
 
 theorem u2_ok (n : Nat) (h2 : (σ.oracle_IsFeatureImplemented .FEAT_AA64EL2 ||
       σ.oracle_IsFeatureImplemented .FEAT_AA32EL2) = true) :
-    Ok σ (ELUsingAArch32_rec (n + 8) (Bits.lit 2 2)) := by
+    Ok σ (ELUsingAArch32_rec (n + 2) (Bits.lit 2 2)) := by
   obtain ⟨b, hb⟩ := (isb3_ok σ).run
-  obtain ⟨⟨k, a⟩, hk, ha⟩ := k2_ok σ h64 n b h2
+  obtain ⟨⟨k, a⟩, hk, ha⟩ := k2_ok σ h64 b (u3_ok σ h64 n) h2
   simp only at hk; subst hk
   refine ⟨a, trivial, ?_⟩
-  simp only [ELUsingAArch32_rec, ELStateUsingAArch32_rec, bind_run, hb, Outcome.ok_bind', ha,
+  rw [ELUsingAArch32_rec]
+  simp only [ELStateUsingAArch32_with, bind_run, hb, Outcome.ok_bind', ha,
     Asl.assert, ite_true, pure_run]
-
-theorem sel2_ok (n : Nat) : Ok σ (IsSecureEL2Enabled_rec (n + 4)) := by
-  have := haveEL3_run σ; have := haveEL2_run σ; have hu := u3_ok σ h64 n
-  have := soi_ok σ
-  simp only [IsSecureEL2Enabled_rec, SCR_EL3]
-  ok
-
-theorem el2en_ok (n : Nat) : Ok σ (EL2Enabled_rec (n + 5)) := by
-  have := haveEL3_run σ; have := haveEL2_run σ; have hu := u3_ok σ h64 (n + 1)
-  have := sel2_ok σ h64 n
-  simp only [EL2Enabled_rec, SCR, SCR_EL3]
-  ok
 
 theorem hcrx_ok (hhcx : HcxEl2 σ) (haa64 : σ.oracle_IsFeatureImplemented .FEAT_AA64 = true) :
     Ok σ IsHCRXEL2Enabled := by
-  have := haveEL3_run σ; have := el2en_ok σ h64 11
+  have := haveEL3_run σ; have := el2en_ok σ h64 (u3_ok σ h64 2)
   have hu : σ.oracle_IsFeatureImplemented .FEAT_HCX = true →
       Ok σ (ELUsingAArch32 (Bits.lit 2 2)) := fun hx =>
-    u2_ok σ h64 8 (by simp [hhcx haa64 hx])
+    u2_ok σ h64 1 (by simp [hhcx haa64 hx])
   simp only [IsHCRXEL2Enabled, SCR_EL3, EL2Enabled]
   ok
 

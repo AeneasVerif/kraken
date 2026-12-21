@@ -210,81 +210,40 @@ macro_rules
   | `(tactic| kb_leaf) =>
     `(tactic| with_reducible apply IsSecureBelowEL3_kbFree)
 
-/-- The fuel-recursive group at fuel `n`. -/
-def RecKb (n : Nat) : Prop :=
-  (∀ el, KbFree (ELUsingAArch32_rec n el)) ∧
-  (∀ el sec, KbFree (ELStateUsingAArch32_rec n el sec)) ∧
-  (∀ el sec, KbFree (ELStateUsingAArch32K_rec n el sec)) ∧
-  KbFree (EL2Enabled_rec n) ∧
-  (∀ el, KbFree (ELIsInHost_rec n el)) ∧
-  KbFree (EffectiveSCR_EL3_RW_rec n) ∧
-  KbFree (EffectiveSCR_EL3_NS_rec n) ∧
-  KbFree (IsSecureEL2Enabled_rec n)
+/-- The recursive group's members other than `ELUsingAArch32`, for any `ELUsingAArch32` they are
+given that is itself `KbFree`. -/
+theorem with_kbFree {lim : Bits → M Bool} (h : ∀ el, KbFree (lim el)) :
+    KbFree (IsSecureEL2Enabled_with lim) ∧ KbFree (EL2Enabled_with lim) ∧
+    (∀ el, KbFree (ELIsInHost_with lim el)) ∧ KbFree (EffectiveSCR_EL3_NS_with lim) ∧
+    KbFree (EffectiveSCR_EL3_RW_with lim) ∧
+    (∀ el sec, KbFree (ELStateUsingAArch32K_with lim el sec)) ∧
+    (∀ el sec, KbFree (ELStateUsingAArch32_with lim el sec)) := by
+  have h1 : KbFree (IsSecureEL2Enabled_with lim) := by unfold IsSecureEL2Enabled_with; kb_free
+  have h2 : KbFree (EL2Enabled_with lim) := by unfold EL2Enabled_with; kb_free
+  have h3 : ∀ el, KbFree (ELIsInHost_with lim el) := by
+    intro el; unfold ELIsInHost_with; kb_free
+  have h4 : KbFree (EffectiveSCR_EL3_NS_with lim) := by unfold EffectiveSCR_EL3_NS_with; kb_free
+  have h5 : KbFree (EffectiveSCR_EL3_RW_with lim) := by unfold EffectiveSCR_EL3_RW_with; kb_free
+  have h6 : ∀ el sec, KbFree (ELStateUsingAArch32K_with lim el sec) := by
+    intro el sec; unfold ELStateUsingAArch32K_with; kb_free
+  have h7 : ∀ el sec, KbFree (ELStateUsingAArch32_with lim el sec) := by
+    intro el sec; unfold ELStateUsingAArch32_with; kb_free
+  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
 
-theorem RecKb.zero : RecKb 0 := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
-    simp only [ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec,
-      EL2Enabled_rec, ELIsInHost_rec, EffectiveSCR_EL3_RW_rec, EffectiveSCR_EL3_NS_rec,
-      IsSecureEL2Enabled_rec] <;>
-    exact KbFree.lift_fail _
-
-theorem ELUsingAArch32_rec_succ {n : Nat} (h : RecKb n) :
-    ∀ el, KbFree (ELUsingAArch32_rec (n + 1) el) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  intro el; rw [ELUsingAArch32_rec]; kb_free
-
-theorem ELStateUsingAArch32_rec_succ {n : Nat} (h : RecKb n) :
-    ∀ el sec, KbFree (ELStateUsingAArch32_rec (n + 1) el sec) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  intro el sec; rw [ELStateUsingAArch32_rec]; kb_free
-
-theorem ELStateUsingAArch32K_rec_succ {n : Nat} (h : RecKb n) :
-    ∀ el sec, KbFree (ELStateUsingAArch32K_rec (n + 1) el sec) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  intro el sec; rw [ELStateUsingAArch32K_rec]; kb_free
-
-theorem EL2Enabled_rec_succ {n : Nat} (h : RecKb n) :
-    KbFree (EL2Enabled_rec (n + 1)) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  rw [EL2Enabled_rec]; kb_free
-
-theorem ELIsInHost_rec_succ {n : Nat} (h : RecKb n) :
-    ∀ el, KbFree (ELIsInHost_rec (n + 1) el) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  intro el; rw [ELIsInHost_rec]; kb_free
-
-theorem EffectiveSCR_EL3_RW_rec_succ {n : Nat} (h : RecKb n) :
-    KbFree (EffectiveSCR_EL3_RW_rec (n + 1)) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  rw [EffectiveSCR_EL3_RW_rec]; kb_free
-
-theorem EffectiveSCR_EL3_NS_rec_succ {n : Nat} (h : RecKb n) :
-    KbFree (EffectiveSCR_EL3_NS_rec (n + 1)) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  rw [EffectiveSCR_EL3_NS_rec]; kb_free
-
-theorem IsSecureEL2Enabled_rec_succ {n : Nat} (h : RecKb n) :
-    KbFree (IsSecureEL2Enabled_rec (n + 1)) := by
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := h
-  rw [IsSecureEL2Enabled_rec]; kb_free
-
-theorem rec_kbFree (n : Nat) : RecKb n := by
-  induction n with
-  | zero => exact RecKb.zero
-  | succ n ih =>
-    exact ⟨ELUsingAArch32_rec_succ ih, ELStateUsingAArch32_rec_succ ih,
-      ELStateUsingAArch32K_rec_succ ih, EL2Enabled_rec_succ ih, ELIsInHost_rec_succ ih,
-      EffectiveSCR_EL3_RW_rec_succ ih, EffectiveSCR_EL3_NS_rec_succ ih,
-      IsSecureEL2Enabled_rec_succ ih⟩
+theorem ELUsingAArch32_rec_kbFree : ∀ (n : Nat) (el : Bits), KbFree (ELUsingAArch32_rec n el)
+  | 0, _ => by rw [ELUsingAArch32_rec]; exact KbFree.lift_fail _
+  | n + 1, _ => by
+    have := (with_kbFree (ELUsingAArch32_rec_kbFree n)).2.2.2.2.2.2
+    rw [ELUsingAArch32_rec]; kb_free
 
 theorem ELUsingAArch32_kbFree (el : Bits) : KbFree (ELUsingAArch32 el) :=
-  (rec_kbFree _).1 el
+  ELUsingAArch32_rec_kbFree _ el
 macro_rules
   | `(tactic| kb_leaf) =>
     `(tactic| with_reducible apply ELUsingAArch32_kbFree)
 
 theorem ELIsInHost_kbFree (el : Bits) : KbFree (ELIsInHost el) :=
-  (rec_kbFree _).2.2.2.2.1 el
+  (with_kbFree (ELUsingAArch32_rec_kbFree _)).2.2.1 el
 macro_rules
   | `(tactic| kb_leaf) =>
     `(tactic| with_reducible apply ELIsInHost_kbFree)

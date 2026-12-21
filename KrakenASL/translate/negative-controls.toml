@@ -261,3 +261,82 @@ edits = [
 ]
 command = "python3 KrakenASL/translate/check-recurselimit.py --pin"
 fail_output = "expected exactly one recurselimit"
+
+# The lowering of `recurselimit` (translate/ocaml/lower.ml, TRUST.md "Recursion"): it stops on a
+# recursive group it cannot bound by one positive literal limit that every cycle passes through.
+# The lowering is run directly: `prepare.py` would stop earlier, at the recurselimit pin.
+
+[[control]]
+name = "recurselimit lowering: no limit"
+clause = "translate/ocaml/lower.ml: a recursive group needs a recurselimit"
+edits = [
+  { file = "KrakenASL/translate/asl/replacements.asl", find = "\n                                     recurselimit 3\n", replace = "\n" },
+]
+command = """(cd KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots KrakenASL/translate/roots.txt \
+  KrakenASL/.cache/out/slice.asl KrakenASL/translate/asl/replacements.asl"""
+fail_output = "recursion without a recurselimit"
+
+[[control]]
+name = "recurselimit lowering: limit not positive"
+clause = "translate/ocaml/lower.ml: a recurselimit is a positive literal"
+edits = [
+  { file = "KrakenASL/translate/asl/replacements.asl", find = "recurselimit 3", replace = "recurselimit 0" },
+]
+command = """(cd KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots KrakenASL/translate/roots.txt \
+  KrakenASL/.cache/out/slice.asl KrakenASL/translate/asl/replacements.asl"""
+fail_output = "recurselimit is not a positive literal"
+
+[[control]]
+name = "recurselimit lowering: a cycle avoids the limit"
+clause = "translate/ocaml/lower.ml: every cycle passes through the limited subprogram"
+edits = [
+  { file = "KrakenASL/translate/asl/replacements.asl", find = "\n                                     recurselimit 3\n", replace = "\n" },
+  { file = "KrakenASL/.cache/out/slice.asl", find = "readonly func IsSecureEL2Enabled() => boolean\n", replace = "readonly func IsSecureEL2Enabled() => boolean recurselimit 2\n" },
+]
+command = """(cd KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots KrakenASL/translate/roots.txt \
+  KrakenASL/.cache/out/slice.asl KrakenASL/translate/asl/replacements.asl"""
+fail_output = "recursion that avoids IsSecureEL2Enabled's recurselimit"
+
+[[control]]
+name = "recurselimit lowering: two limits"
+clause = "translate/ocaml/lower.ml: one recurselimit per recursive group"
+edits = [
+  { file = "KrakenASL/.cache/out/slice.asl", find = "readonly func IsSecureEL2Enabled() => boolean\n", replace = "readonly func IsSecureEL2Enabled() => boolean recurselimit 2\n" },
+]
+command = """(cd KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots KrakenASL/translate/roots.txt \
+  KrakenASL/.cache/out/slice.asl KrakenASL/translate/asl/replacements.asl"""
+fail_output = "several recurselimits in one recursive group"
+
+# The lowered limit is the one aslref applies: lowered to 2 (on both sides; the pin in prepare.py
+# is bypassed), the depth-3 configuration stops at the limit in both, and they agree. On demand:
+# it rebuilds the spec and kraken_asl_run.
+
+[[control]]
+name = "recurselimit 2: both sides stop at depth 3"
+clause = "translate/ocaml/lower.ml: recurselimit (difftest --config depth3)"
+edits = [
+  { file = "KrakenASL/translate/asl/replacements.asl", find = "recurselimit 3", replace = "recurselimit 2" },
+]
+command = """(cd KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  KrakenASL/.cache/_build/default/ocaml/lower.exe -o KrakenASL/Generated/Spec.lean --roots KrakenASL/translate/roots.txt \
+  KrakenASL/.cache/out/slice.asl KrakenASL/translate/asl/replacements.asl && \
+  lake build kraken_asl_run && \
+  python3 KrakenASL/translate/difftest.py --config depth3 --per-class 1 --expect-limit"""
+fail_output = "both sides stop at the recursion limit"
+
+[[control]]
+name = "recurselimit 1: both sides stop at depth 2"
+clause = "translate/ocaml/lower.ml: recurselimit (difftest --config depth2)"
+edits = [
+  { file = "KrakenASL/translate/asl/replacements.asl", find = "recurselimit 3", replace = "recurselimit 1" },
+]
+command = """(cd KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  KrakenASL/.cache/_build/default/ocaml/lower.exe -o KrakenASL/Generated/Spec.lean --roots KrakenASL/translate/roots.txt \
+  KrakenASL/.cache/out/slice.asl KrakenASL/translate/asl/replacements.asl && \
+  lake build kraken_asl_run && \
+  python3 KrakenASL/translate/difftest.py --config depth2 --per-class 1 --expect-limit"""
+fail_output = "both sides stop at the recursion limit"

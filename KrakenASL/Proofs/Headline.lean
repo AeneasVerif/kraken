@@ -351,8 +351,8 @@ theorem witness_addrTop (cu : Unpredictable → Constraint) (s : MachineData) (p
   obtain ⟨aw, av⟩ := a
   simp only at ha; subst ha
   simp [AddrTop, EffectiveTBI, S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
-    ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
-    HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.recFuel, Asl.assert,
+    ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
+    HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, hf, ht1]
 
 /-- The witness has no shadow stack: `GCSCRE0_EL1` is zero. -/
@@ -374,9 +374,9 @@ theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineDat
   have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
   have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
   simp [AlignmentEnforced, TranslationRegime, CurrentSecurityState, SecurityStateAtEL, ELUsingAArch32,
-    ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
-    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
-    Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_rec, SCTLR_EL1]
+    ELUsingAArch32_rec, ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL,
+    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.assert,
+    Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_with, SCTLR_EL1]
   rw [hs1]; rfl
 
 /-- The witness's data is little-endian: EL0's regime is EL1's, and `SCTLR_EL1.E0E` is clear. -/
@@ -391,10 +391,10 @@ theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineDat
   have hnrw' : σ'.PSTATE.nRW = ⟨1, 0⟩ := hnrw
   have hn : σ'.PSTATE.nRW.v.toNat = 0 := by rw [hnrw']; rfl
   simp [BigEndian, hn, UsingAArch32, HaveAArch32, HaveAArch64, SCTLR_ELx, «S1TranslationRegime-1»,
-    S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32, ELUsingAArch32_rec, ELStateUsingAArch32_rec,
-    ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL, IsFeatureImplemented,
-    SecureOnlyImplementation, Asl.recFuel, Asl.assert, Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, hnrw',
-    ELIsInHost, ELIsInHost_rec]
+    S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32, ELUsingAArch32_rec, ELStateUsingAArch32_with,
+    ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL, HaveAArch32EL, IsFeatureImplemented,
+    SecureOnlyImplementation, Asl.assert, Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, hnrw',
+    ELIsInHost, ELIsInHost_with]
   rw [hs1]; simp
 
 /-- The witness has no checked pointer arithmetic: FEAT_CPA2 is not implemented. -/
@@ -416,9 +416,9 @@ theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData)
   have hel' : σ'.PSTATE.EL = ⟨2, 0⟩ := hel
   have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel']; rfl
   simp [AArch64_EffectiveTCF, TranslationRegime, CurrentSecurityState, SecurityStateAtEL, ELUsingAArch32,
-    ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
-    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
-    Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_rec, SCTLR_EL1, Asl.Bits.slice]
+    ELUsingAArch32_rec, ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL,
+    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.assert,
+    Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_with, SCTLR_EL1, Asl.Bits.slice]
   rw [hs1]; rfl
 
 /-- The witness does not profile: FEAT_SPE is not implemented. -/
@@ -438,9 +438,9 @@ theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -, -, -, -, ⟨-, -, -, -, -, hb1, -, hbf⟩, -⟩ := h
-  simp [BranchRecordAllowed, ELUsingAArch32, ELUsingAArch32_rec, ELStateUsingAArch32_rec,
-    ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL, HaveAArch64, IsFeatureImplemented,
-    SecureOnlyImplementation, EL2Enabled, EL2Enabled_rec, Asl.recFuel, Asl.assert, Asl.Bits.eq,
+  simp [BranchRecordAllowed, ELUsingAArch32, ELUsingAArch32_rec, ELStateUsingAArch32_with,
+    ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL, HaveAArch32EL, HaveAArch64, IsFeatureImplemented,
+    SecureOnlyImplementation, EL2Enabled, EL2Enabled_with, Asl.assert, Asl.Bits.eq,
     Asl.Bits.lit, BRBFCR_EL1, BRBCR_EL1, hf, hb1, hbf, St.init]
 
 /-- The witness checks stack alignment: `SCTLR_EL1.SA0` is set. -/
@@ -449,8 +449,8 @@ theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc 
     StackAlignChecked (witnessCU cu s pc tcr) := by
   refine ⟨⟨64, 0x10#64⟩, ?_, by decide⟩
   simp [SCTLR_ELx, «S1TranslationRegime-1», S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32,
-    ELUsingAArch32_rec, ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL,
-    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.recFuel, Asl.assert,
+    ELUsingAArch32_rec, ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL,
+    HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, witnessCU, St.init, ELIsInHost]
 
 /-- The witness, with any `TCR_EL1` for which `AddrTopOK` holds, meets every hypothesis, for any
@@ -493,8 +493,8 @@ theorem witness_tbi (cu : Unpredictable → Constraint) (s : MachineData) (pc : 
   obtain ⟨aw, av⟩ := a
   simp only at ha; subst ha
   simp [AddrTop, EffectiveTBI, S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
-    ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
-    HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.recFuel, Asl.assert,
+    ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
+    HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, TCR_EL1, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, hf, ht1]
   split <;> simp only [tbiTCR] <;> simp
   all_goals

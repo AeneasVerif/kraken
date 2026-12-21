@@ -922,7 +922,7 @@ theorem endOfDecode_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witne
   have hv : σ.PSTATE.EL.v.toNat = 0 := by rw [hel]; rfl
   have hnv : σ.PSTATE.nRW.v.toNat = 0 := by rw [hn]; rfl
   simp [EndOfDecode, IsFeatureImplemented, hf, witnessFeat, Undefined, UsingAArch32, HaveAArch32,
-    HaveAArch64, AArch64_Undefined, EL2Enabled, EL2Enabled_rec, Asl.recFuel, HaveEL, IsSecureBelowEL3,
+    HaveAArch64, AArch64_Undefined, EL2Enabled, EL2Enabled_with, HaveEL, IsSecureBelowEL3,
     SecureOnlyImplementation, ExceptionSyndrome, AArch64_TakeException, ThisInstrAddr, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, hel, hv, hnv, hpc]
   simp [«Zeros-1», Asl.arbBits, Asl.arbEnum, Outcome.All, IsUndefined, Spec.throwExn]

@@ -310,131 +310,60 @@ theorem nr_IsSecureBelowEL3 : NR IsSecureBelowEL3 := by
   unfold IsSecureBelowEL3
   nr
 
-theorem nr_EL2Enabled_rec_zero : NR (EL2Enabled_rec 0) := by
-  simp -zeta only [EL2Enabled_rec]
+theorem nr_IsSecureEL2Enabled_with {lim : Asl.Bits → M Bool} (_hlim : ∀ b0, NR (lim b0)) :
+    NR (IsSecureEL2Enabled_with lim) := by
+  unfold IsSecureEL2Enabled_with
   nr
 
-theorem nr_EL2Enabled_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    NR (EL2Enabled_rec (fuel + 1)) := by
-  simp -zeta only [EL2Enabled_rec]
+theorem nr_EL2Enabled_with {lim : Asl.Bits → M Bool} (_hlim : ∀ b0, NR (lim b0)) :
+    NR (EL2Enabled_with lim) := by
+  unfold EL2Enabled_with
   nr
 
-theorem nr_ELUsingAArch32_rec_zero : ∀ a0, NR (ELUsingAArch32_rec 0 a0) := by
+theorem nr_ELIsInHost_with {lim : Asl.Bits → M Bool} (_hlim : ∀ b0, NR (lim b0)) :
+    ∀ a0, NR (ELIsInHost_with lim a0) := by
   intro a0
-  simp -zeta only [ELUsingAArch32_rec]
+  unfold ELIsInHost_with
   nr
 
-theorem nr_ELUsingAArch32_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    ∀ a0, NR (ELUsingAArch32_rec (fuel + 1) a0) := by
-  intro a0
-  simp -zeta only [ELUsingAArch32_rec]
+theorem nr_EffectiveSCR_EL3_NS_with {lim : Asl.Bits → M Bool} (_hlim : ∀ b0, NR (lim b0)) :
+    NR (EffectiveSCR_EL3_NS_with lim) := by
+  unfold EffectiveSCR_EL3_NS_with
   nr
 
-theorem nr_ELStateUsingAArch32_rec_zero : ∀ a0 a1, NR (ELStateUsingAArch32_rec 0 a0 a1) := by
+theorem nr_EffectiveSCR_EL3_RW_with {lim : Asl.Bits → M Bool} (_hlim : ∀ b0, NR (lim b0)) :
+    NR (EffectiveSCR_EL3_RW_with lim) := by
+  unfold EffectiveSCR_EL3_RW_with
+  nr
+
+theorem nr_ELStateUsingAArch32K_with {lim : Asl.Bits → M Bool} (_hlim : ∀ b0, NR (lim b0)) :
+    ∀ a0 a1, NR (ELStateUsingAArch32K_with lim a0 a1) := by
   intro a0 a1
-  simp -zeta only [ELStateUsingAArch32_rec]
+  unfold ELStateUsingAArch32K_with
   nr
 
-theorem nr_ELStateUsingAArch32_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    ∀ a0 a1, NR (ELStateUsingAArch32_rec (fuel + 1) a0 a1) := by
+theorem nr_ELStateUsingAArch32_with {lim : Asl.Bits → M Bool} (_hlim : ∀ b0, NR (lim b0)) :
+    ∀ a0 a1, NR (ELStateUsingAArch32_with lim a0 a1) := by
   intro a0 a1
-  simp -zeta only [ELStateUsingAArch32_rec]
+  unfold ELStateUsingAArch32_with
   nr
 
-theorem nr_ELStateUsingAArch32K_rec_zero : ∀ a0 a1, NR (ELStateUsingAArch32K_rec 0 a0 a1) := by
-  intro a0 a1
-  simp -zeta only [ELStateUsingAArch32K_rec]
-  nr
-
-theorem nr_ELStateUsingAArch32K_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    ∀ a0 a1, NR (ELStateUsingAArch32K_rec (fuel + 1) a0 a1) := by
-  intro a0 a1
-  simp -zeta only [ELStateUsingAArch32K_rec]
-  nr
-
-theorem nr_ELIsInHost_rec_zero : ∀ a0, NR (ELIsInHost_rec 0 a0) := by
-  intro a0
-  simp -zeta only [ELIsInHost_rec]
-  nr
-
-theorem nr_ELIsInHost_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    ∀ a0, NR (ELIsInHost_rec (fuel + 1) a0) := by
-  intro a0
-  simp -zeta only [ELIsInHost_rec]
-  nr
-
-theorem nr_EffectiveSCR_EL3_RW_rec_zero : NR (EffectiveSCR_EL3_RW_rec 0) := by
-  simp -zeta only [EffectiveSCR_EL3_RW_rec]
-  nr
-
-theorem nr_EffectiveSCR_EL3_RW_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    NR (EffectiveSCR_EL3_RW_rec (fuel + 1)) := by
-  simp -zeta only [EffectiveSCR_EL3_RW_rec]
-  nr
-
-theorem nr_EffectiveSCR_EL3_NS_rec_zero : NR (EffectiveSCR_EL3_NS_rec 0) := by
-  simp -zeta only [EffectiveSCR_EL3_NS_rec]
-  nr
-
-theorem nr_EffectiveSCR_EL3_NS_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    NR (EffectiveSCR_EL3_NS_rec (fuel + 1)) := by
-  simp -zeta only [EffectiveSCR_EL3_NS_rec]
-  nr
-
-theorem nr_IsSecureEL2Enabled_rec_zero : NR (IsSecureEL2Enabled_rec 0) := by
-  simp -zeta only [IsSecureEL2Enabled_rec]
-  nr
-
-theorem nr_IsSecureEL2Enabled_rec_succ (fuel : Nat) (_ih0 : NR (EL2Enabled_rec fuel)) (_ih1 : (∀ a0, NR (ELUsingAArch32_rec fuel a0))) (_ih2 : (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1))) (_ih3 : (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1))) (_ih4 : (∀ a0, NR (ELIsInHost_rec fuel a0))) (_ih5 : NR (EffectiveSCR_EL3_RW_rec fuel)) (_ih6 : NR (EffectiveSCR_EL3_NS_rec fuel)) (_ih7 : NR (IsSecureEL2Enabled_rec fuel)) :
-    NR (IsSecureEL2Enabled_rec (fuel + 1)) := by
-  simp -zeta only [IsSecureEL2Enabled_rec]
-  nr
-
-theorem nr_EL2Enabled_rec_group (fuel : Nat) :
-    NR (EL2Enabled_rec fuel) ∧
-    (∀ a0, NR (ELUsingAArch32_rec fuel a0)) ∧
-    (∀ a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1)) ∧
-    (∀ a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1)) ∧
-    (∀ a0, NR (ELIsInHost_rec fuel a0)) ∧
-    NR (EffectiveSCR_EL3_RW_rec fuel) ∧
-    NR (EffectiveSCR_EL3_NS_rec fuel) ∧
-    NR (IsSecureEL2Enabled_rec fuel) := by
-  induction fuel with
-  | zero => exact ⟨nr_EL2Enabled_rec_zero, nr_ELUsingAArch32_rec_zero, nr_ELStateUsingAArch32_rec_zero, nr_ELStateUsingAArch32K_rec_zero, nr_ELIsInHost_rec_zero, nr_EffectiveSCR_EL3_RW_rec_zero, nr_EffectiveSCR_EL3_NS_rec_zero, nr_IsSecureEL2Enabled_rec_zero⟩
-  | succ fuel ih =>
-    obtain ⟨ih0, ih1, ih2, ih3, ih4, ih5, ih6, ih7⟩ := ih
-    exact ⟨nr_EL2Enabled_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7,
-      nr_ELUsingAArch32_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7,
-      nr_ELStateUsingAArch32_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7,
-      nr_ELStateUsingAArch32K_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7,
-      nr_ELIsInHost_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7,
-      nr_EffectiveSCR_EL3_RW_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7,
-      nr_EffectiveSCR_EL3_NS_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7,
-      nr_IsSecureEL2Enabled_rec_succ fuel ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7⟩
-theorem nr_EL2Enabled_rec : ∀ fuel , NR (EL2Enabled_rec fuel) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).1
-theorem nr_ELUsingAArch32_rec : ∀ fuel a0, NR (ELUsingAArch32_rec fuel a0) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).2.1
-theorem nr_ELStateUsingAArch32_rec : ∀ fuel a0 a1, NR (ELStateUsingAArch32_rec fuel a0 a1) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).2.2.1
-theorem nr_ELStateUsingAArch32K_rec : ∀ fuel a0 a1, NR (ELStateUsingAArch32K_rec fuel a0 a1) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).2.2.2.1
-theorem nr_ELIsInHost_rec : ∀ fuel a0, NR (ELIsInHost_rec fuel a0) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).2.2.2.2.1
-theorem nr_EffectiveSCR_EL3_RW_rec : ∀ fuel , NR (EffectiveSCR_EL3_RW_rec fuel) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).2.2.2.2.2.1
-theorem nr_EffectiveSCR_EL3_NS_rec : ∀ fuel , NR (EffectiveSCR_EL3_NS_rec fuel) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).2.2.2.2.2.2.1
-theorem nr_IsSecureEL2Enabled_rec : ∀ fuel , NR (IsSecureEL2Enabled_rec fuel) :=
-  fun fuel => (nr_EL2Enabled_rec_group fuel).2.2.2.2.2.2.2
-
-theorem nr_EL2Enabled : NR EL2Enabled := by
-  unfold EL2Enabled
-  nr
+theorem nr_ELUsingAArch32_rec : ∀ (room : Nat) a0, NR (ELUsingAArch32_rec room a0)
+  | 0, a0 => by
+    simp -zeta only [ELUsingAArch32_rec]
+    nr
+  | room + 1, a0 => by
+    have _ih := nr_ELUsingAArch32_rec room
+    simp -zeta only [ELUsingAArch32_rec]
+    nr
 
 theorem nr_ELUsingAArch32 : ∀ a0, NR (ELUsingAArch32 a0) := by
   intro a0
   unfold ELUsingAArch32
+  nr
+
+theorem nr_EL2Enabled : NR EL2Enabled := by
+  unfold EL2Enabled
   nr
 
 theorem nr_EffectiveSCR_EL3_NS : NR EffectiveSCR_EL3_NS := by

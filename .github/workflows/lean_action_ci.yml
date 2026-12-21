@@ -113,6 +113,17 @@ jobs:
           lake env lean /tmp/famaxioms.lean | tee /tmp/famaxioms.txt
           test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/famaxioms.txt)" = 1
           test "$(wc -l < /tmp/famaxioms.txt)" = 1
+      # The theorems that ELUsingAArch32's recursion limit is never reached (ASL_FINDINGS.md,
+      # findings 9 and 22).
+      - name: Recursion-limit theorem axioms
+        run: |
+          printf 'import KrakenASL.Proofs.RecLimit\n' > /tmp/recaxioms.lean
+          for t in unroll_indep with_indep ELUsingAArch32_rec_ge; do
+            printf '#print axioms KrakenASL.Proofs.%s\n' "$t" >> /tmp/recaxioms.lean
+          done
+          lake env lean /tmp/recaxioms.lean | tee /tmp/recaxioms.txt
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/recaxioms.txt)" = 3
+          test "$(wc -l < /tmp/recaxioms.txt)" = 3
       # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
       - name: Translation against aslref (class functions, then through the step glue)
         run: |
@@ -123,6 +134,11 @@ jobs:
           # NOP's word under both classes Arm's XML gives it (instr_nop and the generic instr_hint).
           opam exec -- python3 KrakenASL/translate/difftest.py --per-class 5 --word d503201f
           opam exec -- python3 KrakenASL/translate/difftest.py --per-class 5 --word d503201f --step
+          # Fixed configurations that nest ELUsingAArch32 2 and 3 deep (its recurselimit is 3).
+          for config in depth2 depth3; do
+            opam exec -- python3 KrakenASL/translate/difftest.py --config "$config" --per-class 2
+            opam exec -- python3 KrakenASL/translate/difftest.py --config "$config" --per-class 2 --step
+          done
       # The encoder is trusted: compare its words with real assemblers, on Kraken's own printed text.
       - name: Encoder against GNU as and clang
         run: |

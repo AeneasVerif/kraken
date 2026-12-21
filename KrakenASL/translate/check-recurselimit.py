@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Pin the spec's recursion limits, and show in `aslref` why ours differs.
+"""Pin the spec's recursion limits, and show in `aslref` that ours is needed.
 
-The translation ignores `recurselimit` (it bounds recursion with fuel, `Asl.recFuel`), so every
-`recurselimit` the slice carries is checked here instead (ASL_FINDINGS.md, findings 9 and 22).
+The lowering honours `recurselimit` (`ocaml/lower.ml`, ASL_FINDINGS.md, findings 9 and 22), and
+`Proofs/RecLimit.lean` proves that our limit, 3, is never reached, so any larger limit gives the
+same model. This script guards what the proof cannot see: which limits the spec carries, and that
+3 is NEEDED (a smaller limit is reached in a configuration some processor has).
 
 1. The pin (also run by `prepare.py`; `--pin` runs only this):
    - Arm's declaration of `ELUsingAArch32` in the bundled shared pseudocode still carries
      `recurselimit 1`. When Arm changes it, this fails, and our replacement (with 3, in
      `asl/replacements.asl`) should be reconsidered and dropped.
    - The slice and our ASL carry exactly one `recurselimit`: our `ELUsingAArch32`'s, 3. A new one
-     fails, so that no limit is ignored unnoticed.
-2. `aslref` on the deepest nesting of `ELUsingAArch32` (finding 22: AArch32 at EL0 to EL2,
-   FEAT_VHE, FEAT_SEL2, FEAT_Secure, AArch64 at every level, SCR_EL3.{NS,RW,EEL2} = 1): with our
-   replacement's limit rewritten to 2, a recursion-limit error; as committed, 3, it runs. Also a
-   Cortex-A55-class configuration with the kernel at EL1 (depth 2): an error at 1, none at 2.
+     fails, so that it is reviewed (and `Proofs/RecLimit.lean` extended) before it is lowered.
+2. `aslref` on the deepest nesting of `ELUsingAArch32` (`depth3` in `difftest.py`'s
+   `RECURSION_CONFIGS`): with our replacement's limit rewritten to 2, a recursion-limit error; as
+   committed, 3, it runs. Also a Cortex-A55-class configuration with the kernel at EL1 (`depth2`):
+   an error at 1, none at 2. This is evidence about Arm's limit (1 is too small), not part of the
+   model's soundness. `difftest.py --config` runs the same configurations on both sides.
 
 Usage: KrakenASL/translate/check-recurselimit.py [--pin] [--shared FILE]
 Run `prepare.py` first.
@@ -58,8 +61,8 @@ def pin(shared):
     if ours != [OUR_LIMIT] or len(found) != 1 or found[0][0] != OURS[0]:
         where = ", ".join(f"{p.name}:{n}" for p, n in found) or "none"
         errors.append(f"expected exactly one recurselimit in the slice and our ASL, ours on "
-                      f"ELUsingAArch32 ({OUR_LIMIT}); found: {where}. The translation ignores "
-                      f"recurselimit (ASL_FINDINGS.md, finding 9).")
+                      f"ELUsingAArch32 ({OUR_LIMIT}); found: {where}. Proofs/RecLimit.lean "
+                      f"covers only that one (ASL_FINDINGS.md, finding 9).")
     return errors
 
 
@@ -71,23 +74,9 @@ begin
 end;
 """
 
-AA64 = ["FEAT_AA64EL0", "FEAT_AA64EL1", "FEAT_AA64EL2", "FEAT_AA64EL3"]
-SCR_NS, SCR_RW, SCR_EEL2 = 1 << 0, 1 << 10, 1 << 18
-HCR_RW = 1 << 31
-CONFIGS = {
-    "depth 3": (AA64 + ["FEAT_AA32EL0", "FEAT_AA32EL1", "FEAT_AA32EL2", "FEAT_VHE",
-                        "FEAT_Secure", "FEAT_SEL2"],
-                {"SCR_EL3": SCR_NS | SCR_RW | SCR_EEL2, "HCR_EL2": HCR_RW}),
-    # AArch32 at every level, VHE, EL2 and EL3; the kernel at EL1 (HCR_EL2.{E2H,TGE} not both 1).
-    "A55 class, kernel at EL1 (depth 2)": (
-        AA64 + ["FEAT_AA32EL0", "FEAT_AA32EL1", "FEAT_AA32EL2", "FEAT_AA32EL3", "FEAT_VHE",
-                "FEAT_Secure"],
-        {"SCR_EL3": SCR_NS | SCR_RW, "HCR_EL2": HCR_RW}),
-}
 # (configuration, limit, whether aslref must stop at the limit)
-CASES = [("depth 3", "2", True), ("depth 3", OUR_LIMIT, False),
-         ("A55 class, kernel at EL1 (depth 2)", "1", True),
-         ("A55 class, kernel at EL1 (depth 2)", "2", False)]
+CASES = [("depth3", "2", True), ("depth3", OUR_LIMIT, False),
+         ("depth2", "1", True), ("depth2", "2", False)]
 
 
 def with_aslref():
@@ -104,9 +93,9 @@ def with_aslref():
             text = committed.replace(f"recurselimit {OUR_LIMIT}", f"recurselimit {limit}")
             D.REPLACEMENTS = Path(tmp) / f"replacements-{limit}.asl"
             D.REPLACEMENTS.write_text(text)
-            feats, regs = CONFIGS[cfg]
+            feats, regs = D.RECURSION_CONFIGS[cfg]
             t = D.make_test(random.Random(1), "p", "KrakenProbeEL0", [(0, 0, [])], word=0)
-            t["feats"], t["sysregs"] = feats, list(regs.items())
+            t["feats"], t["sysregs"] = list(feats), list(regs.items())
             out, err, _ = D.run_aslref((t, impls, tmp, None))
             stopped = "failure" in out and "recursion limit reached" in err.lower()
             ok = out.split(" ")[1:2] == ["ok"]

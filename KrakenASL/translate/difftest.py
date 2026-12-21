@@ -14,6 +14,7 @@ translation reads oracles, which `St.init` sets to the same values), and `ARBITR
 `aslref`'s choices (`kraken_asl_run`).
 
 Usage: KrakenASL/translate/difftest.py [--seed S] [--per-class N] [--jobs J] [--only REGEX]
+       [--config depth2|depth3] [--step] ...
 Run `prepare.py` and `lake build kraken_asl_run` first.
 """
 
@@ -85,6 +86,34 @@ SYSREGS = [(r, 64) for r in [
     "SCTLR_EL1", "SCTLR_EL2", "SCTLR_EL3", "SMCR_EL1", "SMCR_EL2", "SMCR_EL3", "TCR_EL1",
     "TCR_EL2", "TCR_EL3", "ZCR_EL1", "ZCR_EL2", "ZCR_EL3"]] + [(r, 32) for r in [
     "DBGOSDLR", "DBGPRCR", "EDSCR", "HCR", "HCR2", "HSCTLR", "SCR", "SCTLR"]]
+
+
+# Fixed configurations that nest `ELUsingAArch32` (the one subprogram with a `recurselimit`)
+# deeply, for `--config` (ASL_FINDINGS.md, finding 22): each replaces every test's features and
+# system registers (but EDSCR). At EL0, `depth3` nests 3 activations (AArch32 at EL0 to EL2,
+# FEAT_VHE, FEAT_SEL2, FEAT_Secure, SCR_EL3.{NS,RW,EEL2} = 1); `depth2`, a Cortex-A55-class
+# processor with the kernel at EL1, nests 2. `check-recurselimit.py` runs them in `aslref` with
+# lower limits.
+_AA64 = ["FEAT_AA64EL0", "FEAT_AA64EL1", "FEAT_AA64EL2", "FEAT_AA64EL3"]
+_SCR_NS, _SCR_RW, _SCR_EEL2, _HCR_RW = 1 << 0, 1 << 10, 1 << 18, 1 << 31
+RECURSION_CONFIGS = {
+    "depth3": (_AA64 + ["FEAT_AA32EL0", "FEAT_AA32EL1", "FEAT_AA32EL2", "FEAT_VHE",
+                        "FEAT_Secure", "FEAT_SEL2"],
+               {"SCR_EL3": _SCR_NS | _SCR_RW | _SCR_EEL2, "HCR_EL2": _HCR_RW}),
+    # AArch32 at every level, VHE, EL2 and EL3; the kernel at EL1 (HCR_EL2.{E2H,TGE} not both 1).
+    "depth2": (_AA64 + ["FEAT_AA32EL0", "FEAT_AA32EL1", "FEAT_AA32EL2", "FEAT_AA32EL3",
+                        "FEAT_VHE", "FEAT_Secure"],
+               {"SCR_EL3": _SCR_NS | _SCR_RW, "HCR_EL2": _HCR_RW}),
+}
+LIMIT_FAILURE = ("recursion limit reached", "recursion_limit_in_")  # aslref's, the Lean side's
+
+
+def in_config(t, name):
+    """`t` in the fixed configuration `name` (RECURSION_CONFIGS)."""
+    feats, regs = RECURSION_CONFIGS[name]
+    t["feats"] = list(feats)
+    t["sysregs"] = [(r, v) for r, v in t["sysregs"] if r == "EDSCR"] + list(regs.items())
+    return t
 
 
 def slice_features(_cache=[]):
@@ -345,9 +374,10 @@ def coverage_setup(tmp, sample, impls):
     return {"table": table, "files": files, "static": static}
 
 
-def generate(seed, per_class, only="", word=None, step=False):
+def generate(seed, per_class, only="", word=None, step=False, config=None):
     """The tests for one run: `per_class` random tests of each class in `roots.txt` matching
-    `only` (or of `word`, in each class it belongs to)."""
+    `only` (or of `word`, in each class it belongs to), in the fixed configuration `config` if
+    given."""
     rng = random.Random(seed)
     fnames = [f for f in read_names(HERE / "roots.txt") if re.search(only, f)]
     tests = []
@@ -360,6 +390,8 @@ def generate(seed, per_class, only="", word=None, step=False):
             tests.append(make_test(rng, f"t{len(tests)}", f, encs, word))
     for t in tests:
         t["step"] = step
+        if config:
+            in_config(t, config)
     return tests
 
 
@@ -390,8 +422,15 @@ def main():
                     help="run this kraken_asl_run binary instead of `lake exe kraken_asl_run` "
                          "(for parallel runs, which must not each invoke lake)")
     ap.add_argument("--json", metavar="OUT.json", help="write the outcome counts here")
+    ap.add_argument("--config", choices=sorted(RECURSION_CONFIGS),
+                    help="run every test in this fixed configuration, which nests ELUsingAArch32 "
+                         "deeply (RECURSION_CONFIGS)")
+    ap.add_argument("--expect-limit", action="store_true",
+                    help="a negative control (negative-controls.toml): exit 1 with 'both sides "
+                         "stop at the recursion limit' if both sides agree on every test and some "
+                         "test fails at the recursion limit on both; exit 0 otherwise")
     args = ap.parse_args()
-    tests = generate(args.seed, args.per_class, args.only, args.word, args.step)
+    tests = generate(args.seed, args.per_class, args.only, args.word, args.step, args.config)
     impls = oracle_impls(SLICE.read_text())
     with tempfile.TemporaryDirectory() as tmp:
         cov = coverage_setup(tmp, tests[0], impls) if args.coverage and tests else None
@@ -455,6 +494,14 @@ def main():
             "tests": len(tests), "classes": len({t["fname"] for t in tests}),
             "outcomes": kinds, **stats,
             "aslref_failures": {k: sorted(v) for k, v in why.items()}}, indent=1) + "\n")
+    limited = sum(1 for t, (r, err) in zip(tests, ref)
+                  if LIMIT_FAILURE[0] in err.lower() and LIMIT_FAILURE[1] in lean_lines.get(t["id"], ""))
+    if args.config:
+        print(f"recursion-limit failures on both sides: {limited}")
+    if args.expect_limit:
+        if stats["disagree"] == 0 and limited:
+            sys.exit(f"both sides stop at the recursion limit ({limited} tests), and agree")
+        sys.exit(0)
     sys.exit(1 if stats["disagree"] else 0)
 
 

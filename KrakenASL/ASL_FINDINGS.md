@@ -211,11 +211,14 @@ Eight functions about exception levels call each other, with different arguments
 The recursion presumably terminates for every architecturally valid configuration, but nothing in the
 spec says so.
 
-**Handling.** Such a group is translated with fuel (`Asl.recFuel`, 16). Running out is a model
-failure, so the theorems must show the recursion ends.
-
-The spec does bound one member: `ELUsingAArch32` carries a `recurselimit`. The translator does not
-honour `recurselimit`; Arm's limit is too small, and we replace it (finding 22).
+**Handling.** The spec bounds one member: `ELUsingAArch32` carries a `recurselimit` (Arm's is too
+small, and we replace it: finding 22). The translator honours it as `aslref` does: it counts the
+live activations of `ELUsingAArch32` (`ELUsingAArch32_rec room`, a model failure with no room
+left), and the other members, which it checks call each other without a cycle, take that
+function as a parameter (`X_with lim`), so Lean accepts the group by structural recursion on the
+room, with no other bound. A recursive group without exactly one positive literal limit that
+every cycle passes through stops the lowering (`TRUST.md`, "Recursion"). `Proofs/RecLimit.lean`
+proves that the limit is never reached.
 
 ## 10. Decode tables and UNDEFINED encodings (note)
 
@@ -484,9 +487,13 @@ differential test, runs the replacement. `translate/check-recurselimit.py`, run 
 and in CI, fails unless Arm's declaration still carries limit 1 (so that the replacement is
 dropped when Arm corrects it) and no other `recurselimit` appears in the slice or in our ASL; it
 also runs `aslref` on the depth-3 configuration with our limit lowered to 2 (a recursion-limit
-error) and at 3 (runs). The translator does not yet honour `recurselimit`: it uses fuel 16
-(finding 9), which agrees with limit 3 because the depth never exceeds 3 (the enumeration above,
-not proved); step 2 (scoping) is under way. Arm report: to be reported.
+error) and at 3 (runs). The translator honours `recurselimit` (finding 9), and
+`Proofs/RecLimit.lean` proves that limit 3 is never reached: unrolled 3 times, the group does not
+depend on what stands in for a call with no room left, so any limit of at least 3 gives the same
+model. This replaces the enumeration above as the argument that 3 suffices; the `aslref` runs
+show that 3 is needed. The differential test runs the depth-2 and depth-3 configurations on both
+sides (`difftest.py --config`), and negative controls lower the limit on both sides and check that
+both stop. Arm report: to be reported.
 
 **A documentation defect (tool).** The ASL reference's formal rule for `check_recurse_limit`
 (herdtools7, `asllib/doc/asl.spec`) increments the count of pending calls and then accepts only a

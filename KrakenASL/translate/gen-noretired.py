@@ -6,8 +6,9 @@ that completeness relies on must be other exceptions: `NR` (no behaviour throws 
 the memory check and of the stack alignment fault, and of every function they call. This script
 walks the generated spec's call graph from those roots and writes one lemma per function, callees
 first (in the order of `Generated/Spec.lean`), each proved by unfolding the function and running
-the `nr` tactic; a fuel-recursive `mutual` group gets one lemma per member for fuel 0 and for
-fuel + 1 (from the members' lemmas at fuel), and an induction. The script only chooses the list
+the `nr` tactic. In a recursive group, the member with the `recurselimit` (`f_rec room`) gets a
+lemma by recursion on `room`, and each other member (`g_with lim`) a lemma that assumes `NR` of
+the `lim` it is given. The script only chooses the list
 and the shape: Lean proves every lemma. It fails if a root reaches `EndOfInstruction`.
 
     gen-noretired.py           rewrite the part after the marker line of Proofs/NoRetired.lean
@@ -140,49 +141,28 @@ def generate(spec, roots):
     out = []
     done_groups = set()
     for n in mfuns:
-        if n in group_of:
-            g = group_of[n]
-            if g in done_groups:
-                continue
-            done_groups.add(g)
-            members = [x for x in groups[g] if is_m(x)]
-            ext = set()
-            for x in members:
-                ext |= {c for c in callees(x) if c in seen and is_m(c) and c not in members and c != 'throwExn'}
-            conj = []
-            for x in members:
-                k = arity(x)
-                vs = [f'a{i}' for i in range(k - 1)]
-                app = ' '.join([x, 'fuel'] + vs)
-                conj.append(f'(∀ {" ".join(vs)}, NR ({app}))' if vs else f'NR ({app})')
-            gname = lname(members[0]) + '_group'
-            conjs = conj
-            extl = [lname(c) for c in sorted(ext)]
-            ihs = [f'ih{i}' for i in range(len(members))]
-            for x in members:
-                k = arity(x)
-                vs = [f'a{i}' for i in range(k - 1)]
-                q = f'∀ {" ".join(vs)}, ' if vs else ''
-                intro = f'  intro {" ".join(vs)}\n' if vs else ''
-                out.append(f'theorem {lname(x)}_zero : {q}NR ({" ".join([x, "0"] + vs)}) := by\n{intro}  simp -zeta only [{x}]\n  {nrt(extl)}\n')
-                hyps = ' '.join(f'(_{h} : {c})' for h, c in zip(ihs, conjs))
-                out.append(f'theorem {lname(x)}_succ (fuel : Nat) {hyps} :\n    {q}NR ({" ".join([x, "(fuel + 1)"] + vs)}) := by\n{intro}  simp -zeta only [{x}]\n  {nrt(ihs + extl)}\n')
-            out.append(f'theorem {gname} (fuel : Nat) :\n    ' + ' ∧\n    '.join(conj) + ' := by')
-            out.append('  induction fuel with')
-            out.append('  | zero => exact ⟨' + ', '.join(f'{lname(x)}_zero' for x in members) + '⟩')
-            out.append('  | succ fuel ih =>')
-            out.append('    obtain ⟨' + ', '.join(ihs) + '⟩ := ih')
-            out.append('    exact ⟨' + ',\n      '.join(f'{lname(x)}_succ fuel {" ".join(ihs)}' for x in members) + '⟩')
-            for i, x in enumerate(members):
-                k = arity(x)
-                sel = '.2' * i + ('.1' if i < len(members) - 1 else '')
-                vs = [f'a{j}' for j in range(k - 1)]
-                s = f'∀ fuel {" ".join(vs)}, NR ({" ".join([x, "fuel"] + vs)})'
-                out.append(f'theorem {lname(x)} : {s} :=\n  fun fuel => ({gname} fuel){sel}')
-            out.append('')
+        k = arity(n)
+        head = sig(n)
+        w = re.search(r'\((lim_\S+) : ([^()]*)\)', head)
+        if n.endswith('_with') and w:
+            # A member of a recursive group, given the member with the limit as `lim`.
+            la = w.group(2).count('→')
+            lq = ' '.join(f'b{i}' for i in range(la))
+            lapp = f'∀ {lq}, NR (lim {lq})' if la else 'NR lim'
+            vs = [f'a{i}' for i in range(k - 1)]
+            q = f'∀ {" ".join(vs)}, ' if vs else ''
+            intro = f'  intro {" ".join(vs)}\n' if vs else ''
+            out.append(f'theorem {lname(n)} {{lim : {w.group(2)}}} (_hlim : {lapp}) :\n    {q}NR ({" ".join([n, "lim"] + vs)}) := by\n{intro}  unfold {n}\n  nr\n')
+            continue
+        if n.endswith('_rec') and '(room : Nat)' in head:
+            # The member with the limit, by recursion on the room it has left.
+            vs = [f'a{i}' for i in range(k - 1)]
+            q = f'∀ (room : Nat) {" ".join(vs)}, '
+            out.append(f'theorem {lname(n)} : {q}NR ({" ".join([n, "room"] + vs)})\n'
+                       f'  | 0, {", ".join(vs)} => by\n    simp -zeta only [{n}]\n    nr\n'
+                       f'  | room + 1, {", ".join(vs)} => by\n    have _ih := {lname(n)} room\n    simp -zeta only [{n}]\n    nr\n')
             continue
         cs = {c for c in callees(n) if c in seen and is_m(c) and c != 'throwExn'}
-        k = arity(n)
         intro = f'  intro {" ".join(f"a{i}" for i in range(k))}\n' if k else ''
         out.append(f'theorem {lname(n)} : {stmt(n)} := by\n{intro}  unfold {n}\n  {nrt([lname(c) for c in cs])}\n')
 

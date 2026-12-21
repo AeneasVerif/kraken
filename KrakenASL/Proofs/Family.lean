@@ -45,8 +45,8 @@ theorem s1TranslationRegime_inv {σ σ' : St} {r : Bits} (h : Inv σ)
     rcases h32 : σ.oracle_IsFeatureImplemented .FEAT_AA32EL3 <;>
     rcases hvhe : σ.oracle_IsFeatureImplemented .FEAT_VHE <;>
     simp [«S1TranslationRegime-1», S1TranslationRegime, ELUsingAArch32, ELUsingAArch32_rec,
-      ELStateUsingAArch32_rec, ELStateUsingAArch32K_rec, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
-      HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, SCR, SCR_EL3, Asl.recFuel,
+      ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL, HaveAArch32EL,
+      HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, SCR, SCR_EL3,
       Asl.assert, Asl.Bits.eq, Asl.Bits.lit, hel, hv, h0, h64, h32, hvhe] at hr
   all_goals first
     | (obtain ⟨rfl, -⟩ := hr; first | (left; rfl) | (right; rfl))

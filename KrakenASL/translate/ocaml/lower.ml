@@ -241,7 +241,20 @@ type ctx = {
   mutable locals : SSet.t;  (** ASL locals in scope *)
   mutable ltypes : ty SMap.t;  (** their declared types *)
   mutable fresh : int;
-  recs : SSet.t;  (** the recursive group being defined (called with fuel) *)
+  group : group option;  (** the recursive group being defined, if any *)
+}
+
+(** A recursive group: subprograms that call each other. Exactly one member,
+    [lim], carries a [recurselimit]; every cycle passes through it (checked
+    in [emit]). *)
+and group = {
+  lim : string;  (** the member with the limit *)
+  lim_type : string;  (** its Lean type, as a function *)
+  members : SSet.t;  (** the others *)
+  lim_call : string;
+      (** the Lean term the body being lowered calls [lim] through: in
+          [lim]'s own body, [lim_rec room]; in another member's, its
+          parameter [lim_param lim] *)
 }
 
 (** The type of [e], from the type-checker's annotation. Expressions it
@@ -493,8 +506,11 @@ and call : 'a 't. ctx -> ('a, 't) t_annotated -> call -> string =
   | None ->
       if not (SMap.mem cl.name c.env.funcs) then
         die "%s: call to unknown subprogram %s" (pos_str e) cl.name;
-      if SSet.mem cl.name c.recs then bind (app true (id (cl.name ^ "_rec") ^ " fuel"))
-      else bind (app true (id cl.name))
+      match c.group with
+      | Some g when cl.name = g.lim -> bind (app true g.lim_call)
+      | Some g when SSet.mem cl.name g.members ->
+          bind (app true (id (cl.name ^ "_with") ^ " " ^ g.lim_call))
+      | _ -> bind (app true (id cl.name))
 
 and arbitrary c (e : expr) (ty : ty) =
   let t = resolve c.env ty in
@@ -998,62 +1014,100 @@ let emit_type env n (ty : ty) =
       out "  deriving Inhabited\n\n"
   | _ -> out "abbrev %s := %s\n\n" (id n) (lty env ty)
 
-(** [f] as a Lean definition. In a recursive group [recs] (the spec's
-    subprograms that call each other), each member [f] becomes [f_rec] with a
-    fuel argument that every call within the group decreases; running out of
-    fuel is a model failure, so a proof must show the recursion ends sooner.
-    [f] itself is [f_rec] with [Asl.recFuel]. *)
-let emit_func ?(recs = SSet.empty) env (f : func) =
-  let c = { env; locals = SSet.empty; ltypes = SMap.empty; fresh = 0; recs } in
+(** The binders of [f]'s parameters and arguments, and its result type. *)
+let signature env (f : func) =
+  let binders =
+    List.map (fun p -> Printf.sprintf "(%s : Int)" (local (fst p))) f.parameters
+    @ List.map (fun (a, t) -> Printf.sprintf "(%s : %s)" (local a) (lty env t)) f.args
+  in
+  let ret = match f.return_type with Some t -> lty env t | None -> "Unit" in
+  (binders, ret)
+
+(** The type of [f] as a function. *)
+let fun_type env (f : func) =
+  let _, ret = signature env f in
+  String.concat ""
+    (List.map (fun _ -> "Int → ") f.parameters
+    @ List.map (fun (_, t) -> lty env t ^ " → ") f.args)
+  ^ "M " ^ ret
+
+(** The parameter through which a group's other members call [lim]. *)
+let lim_param lim = id ("lim_" ^ lim)
+
+(** [f]'s [recurselimit], which must be a positive literal. *)
+let recurse_limit (f : func) =
+  match f.recurse_limit with
+  | Some { desc = E_Literal (L_Int z); _ } when Z.gt z Z.zero -> Z.to_int z
+  | Some _ -> die "%s: recurselimit is not a positive literal" f.name
+  | None -> die "%s: no recurselimit" f.name
+
+(** [f] as a Lean definition. In a recursive group [g] (the spec's
+    subprograms that call each other; ASL_FINDINGS.md, finding 9), the member
+    with the [recurselimit], [lim], becomes [lim_rec room]: [room] is how
+    many more activations of [lim] may start, so each activation takes one
+    and a call with none left is a model failure, as in [aslref]. Every other
+    member [f] becomes [f_with], which takes the current [lim_rec room] as a
+    parameter. The members other than [lim] call each other without a cycle
+    (checked in [emit]), so [lim_rec] is structurally recursive on [room]
+    and needs no other bound. *)
+let emit_func ?group env (f : func) =
+  let c = { env; locals = SSet.empty; ltypes = SMap.empty; fresh = 0; group } in
   let params = List.map fst f.parameters in
   let args = f.args in
   List.iter (fun p -> declare c p ASTUtils.integer) params;
   List.iter (fun (a, t) -> declare c a t) args;
-  let binders =
-    List.map (fun p -> Printf.sprintf "(%s : Int)" (local p)) params
-    @ List.map (fun (a, t) -> Printf.sprintf "(%s : %s)" (local a) (lty env t)) args
-  in
-  let ret = match f.return_type with Some t -> lty env t | None -> "Unit" in
+  let binders, ret = signature env f in
   let head = String.concat " " (id f.name :: binders) in
+  (* The body as a block, its statements at [indent]. *)
+  let lower_body indent body =
+    let b = { lines = [] } in
+    stmt c b indent body;
+    if b.lines = [] then emit b indent "pure ()";
+    b
+  in
   if SSet.mem f.name env.oracles then
     out "def %s : M %s := do\n  return (← getThe St).%s%s\n\n" head ret
       (id ("oracle_" ^ f.name))
       (String.concat "" (List.map (fun (a, _) -> " " ^ local a) args))
   else
-    match f.body with
-    | SB_Primitive _ -> ()
-    | SB_ASL body when SSet.is_empty recs ->
-        let b = { lines = [] } in
-        stmt c b 1 body;
-        if b.lines = [] then emit b 1 "pure ()";
+    match (f.body, group) with
+    | SB_Primitive _, _ -> ()
+    | SB_ASL body, None ->
+        (* An ordinary subprogram. *)
         out "def %s : M %s := do\n" head ret;
-        print_block b;
+        print_block (lower_body 1 body);
         out "\n"
-    | SB_ASL body ->
-        let b = { lines = [] } in
-        stmt c b 2 body;
-        if b.lines = [] then emit b 2 "pure ()";
+    | SB_ASL body, Some g when f.name = g.lim ->
+        (* The member with the limit: one activation per unit of [room]. *)
         out "def %s : M %s :=\n"
-          (String.concat " " ((id (f.name ^ "_rec") ^ " (fuel : Nat)") :: binders)) ret;
-        out "  match fuel with\n";
+          (String.concat " " ((id (f.name ^ "_rec") ^ " (room : Nat)") :: binders)) ret;
+        out "  match room with\n";
         out "  | 0 => StateT.lift (Asl.fail %s)\n" (lean_string ("recursion limit in " ^ f.name));
-        out "  | fuel + 1 => do\n";
-        print_block b;
+        out "  | room + 1 => do\n";
+        print_block (lower_body 2 body);
+        out "\n"
+    | SB_ASL body, Some g ->
+        (* Another member: not recursive; calls [lim] through its parameter. *)
+        out "def %s : M %s := do\n"
+          (String.concat " "
+             ((id (f.name ^ "_with") ^ Printf.sprintf " (%s : %s)" (lim_param g.lim) g.lim_type)
+             :: binders))
+          ret;
+        print_block (lower_body 1 body);
         out "\n"
 
-(** The entry point of a member of a recursive group. *)
-let emit_rec_entry env (f : func) =
-  let params = List.map fst f.parameters in
-  let binders =
-    List.map (fun p -> Printf.sprintf "(%s : Int)" (local p)) params
-    @ List.map (fun (a, t) -> Printf.sprintf "(%s : %s)" (local a) (lty env t)) f.args
+(** The entry point of a member of a recursive group. No activation of
+    [lim] is live when the group is entered from outside it, so [limit] of
+    them may start. *)
+let emit_rec_entry env ~lim ~limit (f : func) =
+  let binders, ret = signature env f in
+  let call =
+    if f.name = lim then Printf.sprintf "%s %d" (id (f.name ^ "_rec")) limit
+    else Printf.sprintf "%s (%s %d)" (id (f.name ^ "_with")) (id (lim ^ "_rec")) limit
   in
-  let ret = match f.return_type with Some t -> lty env t | None -> "Unit" in
   out "def %s : M %s :=\n  %s\n\n"
     (String.concat " " (id f.name :: binders)) ret
-    (String.concat " "
-       ((id (f.name ^ "_rec") ^ " Asl.recFuel")
-       :: List.map local (params @ List.map fst f.args)))
+    (String.concat " " (call :: List.map local (List.map fst f.parameters @ List.map fst f.args)))
 
 let emit ?(classes = []) env (ast : t) =
   out "module\n\npublic import KrakenASL.Asl.Env\n\n";
@@ -1140,7 +1194,7 @@ let emit ?(classes = []) env (ast : t) =
      base value; each oracle answers its result type's base value. The
      theorems quantify over all states; this one serves the aslref
      differential test, whose harness supplies the same oracle answers. *)
-  let c0 = { env; locals = SSet.empty; ltypes = SMap.empty; fresh = 0; recs = SSet.empty } in
+  let c0 = { env; locals = SSet.empty; ltypes = SMap.empty; fresh = 0; group = None } in
   out "/-- The state the spec starts in (`aslref`'s initial global values). -/\n";
   out "def St.init : St where\n";
   SMap.iter
@@ -1200,7 +1254,7 @@ let emit ?(classes = []) env (ast : t) =
         match (Hashtbl.find ftable n).desc with
         | D_Func f -> emit_func env f
         | D_GlobalStorage { name; ty; initial_value = Some e; _ } ->
-            let c = { env; locals = SSet.empty; ltypes = SMap.empty; fresh = 0; recs = SSet.empty } in
+            let c = { env; locals = SSet.empty; ltypes = SMap.empty; fresh = 0; group = None } in
             let t = match ty with Some t -> t | None -> ty_of c e in
             let v = expr c e in
             if has_bind v then die "constant %s needs computation: %s" name v;
@@ -1209,8 +1263,7 @@ let emit ?(classes = []) env (ast : t) =
       in
       match scc with
       | [ n ] when not (List.mem n (fdeps0 n)) -> emit_one n
-      | ns ->
-          let recs = SSet.of_list ns in
+      | ns -> (
           let fs =
             List.map
               (fun n ->
@@ -1219,10 +1272,35 @@ let emit ?(classes = []) env (ast : t) =
                 | _ -> die "recursive constant %s" n)
               ns
           in
-          out "mutual\n\n";
-          List.iter (emit_func ~recs env) fs;
-          out "end\n\n";
-          List.iter (emit_rec_entry env) fs)
+          match List.filter (fun (f : func) -> f.recurse_limit <> None) fs with
+          | [] -> die "recursion without a recurselimit: %s" (String.concat " " ns)
+          | _ :: _ :: _ as l ->
+              die "several recurselimits in one recursive group: %s"
+                (String.concat " " (List.map (fun (f : func) -> f.name) l))
+          | [ lf ] ->
+              let lim = lf.name and limit = recurse_limit lf in
+              let members = SSet.remove lim (SSet.of_list ns) in
+              (* Without [lim] the group must have no cycle: then every
+                 cycle passes through [lim], and its limit bounds them all.
+                 The members are emitted callees first. *)
+              let order =
+                List.map
+                  (function
+                    | [ n ] when not (List.mem n (fdeps0 n)) -> n
+                    | ms ->
+                        die "recursion that avoids %s's recurselimit: %s" lim
+                          (String.concat " " ms))
+                  (sccs (SSet.elements members) (fun n ->
+                       List.filter (fun m -> SSet.mem m members) (fdeps0 n)))
+              in
+              let find n = List.find (fun (f : func) -> f.name = n) fs in
+              let group lim_call = { lim; lim_type = fun_type env lf; members; lim_call } in
+              (* The other members, callees first, each taking [lim] as a parameter;
+                 then [lim], which passes itself with one less room; then the
+                 entry points. *)
+              List.iter (fun n -> emit_func ~group:(group (lim_param lim)) env (find n)) order;
+              emit_func ~group:(group (Printf.sprintf "(%s room)" (id (lim ^ "_rec")))) env lf;
+              List.iter (fun n -> emit_rec_entry env ~lim ~limit (find n)) (lim :: order)))
     (sccs names fdeps);
   (* The instruction classes: one constructor each, with its function. *)
   if classes <> [] then (

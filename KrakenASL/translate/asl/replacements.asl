@@ -146,7 +146,8 @@ end;
 // at every level and SCR_EL3.{NS,RW,EEL2} all 1; depth 2 occurs on common
 // cores (AArch32 EL1 with VHE and the kernel at EL1; AArch32 EL0 with VHE).
 // `check-recurselimit.py` pins Arm's limit, so that this replacement is
-// dropped once Arm corrects it, and shows aslref failing at 2 here.
+// dropped once Arm corrects it, and shows aslref failing at 2 here;
+// `Proofs/RecLimit.lean` proves that the lowered limit 3 is never reached.
 readonly func ELUsingAArch32(el : bits(2)) => boolean
                                      recurselimit 3
 begin

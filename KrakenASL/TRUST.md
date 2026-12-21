@@ -13,7 +13,8 @@ translated from Arm's files. Everything else is either generated from Arm's file
   slice's functions the test executes, with a triage of those it never does: `translate/README.md`).
   The translator (`translate/ocaml/lower.ml`) is trusted to preserve the
   meaning of what it lowers. An implementation-defined function with width parameters has no oracle; it
-  must be cut (only `ConstrainUnpredictableBits` is), and the lowering fails if one is not.
+  must be cut (only `ConstrainUnpredictableBits` is), and the lowering fails if one is not. A
+  recursive group is bounded by its `recurselimit`, as in `aslref` (below, "Recursion").
 - `Generated/Encodings.lean`: each class's encodings and every A64 encoding (`Encoding.all`), read
   from Arm's instruction XML by `translate/encodings.py`.
 
@@ -53,10 +54,28 @@ the query about EL3 returns before nesting, so no chain is longer; an exhaustive
 the recursive group over every configuration `Features.json` allows finds 3; and
 `translate/check-recurselimit.py` (CI) shows `aslref` stopping on the depth-3 configuration at
 limit 2 and running at 3. The same script fails if Arm's limit changes (the replacement should then
-be dropped) or if any other `recurselimit` appears. The translator ignores `recurselimit` and
-bounds the group with fuel (`Asl.recFuel`, 16, finding 9), so the generated Lean is the same
-code as with Arm's declaration. The fuel agrees with limit 3 only because the nesting never
-exceeds 3 (the argument above; not proved in Lean).
+be dropped) or if any other `recurselimit` appears.
+
+**Recursion.** The translator honours `recurselimit` as `aslref` does (finding 9). In a recursive
+group (subprograms that call each other), exactly one member may carry a `recurselimit`, a
+positive literal, and the group without that member must have no cycle; otherwise the lowering
+stops. So every cycle passes through the limited member, and its limit bounds the whole group.
+That member, `ELUsingAArch32`, becomes `ELUsingAArch32_rec room`: `room` is how many more
+activations may start, each activation takes one, and a call with none left is a model failure.
+The other members become non-recursive `X_with lim`, which call `ELUsingAArch32` through `lim`;
+each entry point `X` passes `ELUsingAArch32_rec 3`, since no activation is live when the group is
+entered from outside. Lean accepts this as structural recursion on `room`; there is no other
+bound.
+- *Trusted:* the translator's handling of `recurselimit`, checked by the differential test,
+  including fixed depth-2 and depth-3 configurations on both sides (`difftest.py --config`), and by
+  negative controls (each of the lowering's four refusals; the limit lowered to 2, or 1, makes both
+  sides stop at depth 3, or 2, and agree).
+- *Not trusted:* our choice of 3. `Proofs/RecLimit.lean` proves that `ELUsingAArch32` unrolled 3
+  times, and every other member given it, does not depend on what stands in for a call with no
+  room left: the limit is never reached, from any state, and any limit of at least 3 gives the same
+  model (`unroll_indep`, `with_indep`, `ELUsingAArch32_rec_ge`; CI checks their axioms).
+- *`aslref` evidence only:* that Arm's 1, and 2, are too small (they are reached on valid
+  configurations). That is a defect of Arm's spec, not a question of our soundness.
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
 instruction: the class is the encoder's; the word is checked against the class's encodings (a

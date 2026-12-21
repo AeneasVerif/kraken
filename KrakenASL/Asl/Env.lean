@@ -32,10 +32,6 @@ def tryCatchExn {σ ε α} (x : M σ ε α) (h : ε → M σ ε α) : M σ ε α
 ended by then is a model failure, so a proof must show it ends sooner. -/
 def loopFuel : Int := 64
 
-/-- The deepest recursion within a group of the spec's subprograms that call each other; running
-out is a model failure, so a proof must show the recursion ends sooner. -/
-def recFuel : Nat := 16
-
 /-- Kraken's data memory: bytes by address; a missing byte is not mapped. -/
 abbrev Mem := _root_.Mem 64
 
