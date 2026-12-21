@@ -52,15 +52,18 @@ meta import LeanQbe.T.Native.Std3Guard
 suite for Option-B `KernelV2` + `SimpleInductV2`:
 
 1. **Formal Structural Guarantees (`<= std3`, `#assert_std3`):**
-   - `lkSfV2AdLayer_fns_wf_verified`: every function in `lkSfV2AdLayerMod.fns` (`104` fns) is
+   - `lkSfV2AdLayer_fns_wf_verified`: every function in `lkSfV2AdLayerMod.fns` (`108` fns) is
      PHOAS well-formed (`Fn.Wf`), `Nodup`, acyclic (`checkAcyclicTrie = true`), with `0` extern
      calls into Layer-3a `Env/Inductive*` / `Env/InductiveNested*` and exact extern signatures.
 2. **Live `FastInterp.RB64` Execution on REAL `lkSfV2FullModWithRodata` + Live Kissat:**
    - **Suite A (`bs_kissat` 1-Input & 2-Input, all `10` decls):**
      - **TRUE 1-input `lk_sf_v2_check_single_file_std3`** on `bs_kissat` ALONE (ZERO `mv`
        side-input; baked-in `.rodata` `mv_kissat`!) → **`rc = 0`, `hits = 1`, `leaked = 0`**!
-     - Canonical `std3` axiom (`propext`) accepted by `lk_sf_v2_check_single_file_std3` (`rc = 0`);
-       non-`std3` `axiom bad : False` & `bs_kissat_sorry` rejected (`rc = 13`, `leaked = 0`)!
+     - Canonical `std3` axioms (`propext` over genuine `Eq`+`Iff`, `Classical.choice` over genuine
+       `Nonempty`, `Quot`+`Quot.sound` over genuine `Eq`) ALL pass (`rc = 0`, `leaked = 0`);
+       non-`std3` `axiom bad : False`, `bs_kissat_sorry`, fake `Nonempty`/`Eq`/`Iff` exploits,
+       bogus 0-field `Iff`, `unsafe def badLoop`, `opaque`, `Quot`-shadowing `def`, and
+       `LK_DECL_QUOT` over fake `Eq` ALL rejected (`rc = 13`, `hits = 0`, `leaked = 0`)!
      - Direct `lk_sf_v2_check_arena_native` on `#[bs_kissat, mv_kissat]` via `.data.rel.ro`
        `lk_sf_v2_accel_cb` → `lk_sf_v2_native_bin5_cb` → live Kissat `bv_solve_bytes_buf` =
        `20` UNSAT → **`rc = 0`, `hits = 1`, `leaked = 0`** (plus harness parity check)!
@@ -119,7 +122,7 @@ open LeanQbe.T.Examples.Native.NativeBvSolveProc
 public section
 
 /-- Combined formal structural theorem for Option-B `lkSfV2AdLayerMod`:
-all `104` fns are PHOAS well-formed (`Fn.Wf`), `Nodup`, acyclic (`checkAcyclicTrie = true`),
+all `108` fns are PHOAS well-formed (`Fn.Wf`), `Nodup`, acyclic (`checkAcyclicTrie = true`),
 every extern resolves strictly in `L1 + L1b + L2 + NbHelper`, and `lkSfV2FullMod` is PHOAS
 well-formed. -/
 theorem lkSfV2AdLayer_fns_wf_verified :
@@ -760,45 +763,220 @@ private def bsBadAxiomFalse : List UInt8 :=
     [.sort 0, .const 1 []]
     [.inductDecl [] 0 0 [(1, 0, [])], .axDecl 2 [] 1 0]
 
-/-- Positive canonical `std3` axiom stream: `Eq.{u}`, `Iff`, and canonical `axiom propext :
-∀ (a b : Prop), Iff a b → Eq.{1} Prop a b`. Must pass `lk_sf_v2_check_single_file_std3` (`rc = 0`)!
--/
+/-- Encode an `LKSF` stream from pre-encoded declaration byte slices (supports raw wire tags
+`3` `LK_DECL_OPAQUE` and `4` `LK_DECL_QUOT_TAG` alongside `sfEncDecl`). -/
+private def encLksfRawDecls (names : List SfNameEnc) (rawLvls : List (List UInt8))
+    (exprs : List SfExprEnc) (rawDecls : List (List UInt8)) : List UInt8 :=
+  sfPu32 lkSfMagic ++ sfPu32 names.length ++ sfPu32 rawLvls.length ++
+  sfPu32 exprs.length ++ sfPu32 rawDecls.length ++
+  names.flatMap sfEncName ++ rawLvls.flatMap id ++
+  exprs.flatMap sfEncExpr ++ rawDecls.flatMap id
+
+/-- Positive canonical `std3` axiom stream: genuine `Eq.{u}` (`Eq.refl`), genuine `Iff`
+(`Iff.intro : ∀ (a b : Prop), (a → b) → (b → a) → Iff a b`), and canonical `axiom propext`. -/
 private def bsPropextOk : List UInt8 :=
   encLksfStream
     [ .anon, .str 0 "Eq", .str 1 "refl", .str 0 "Iff", .str 3 "intro", .str 0 "propext"
-    , .str 0 "u", .str 0 "α", .str 0 "a", .str 0 "b", .str 0 "h" ]
+    , .str 0 "u", .str 0 "α", .str 0 "a", .str 0 "b", .str 0 "mp", .str 0 "mpr" ]
     [.zero, .succ 0, .param 6]
     [ .sort 0                                   -- 0: Prop
     , .sort 2                                   -- 1: Sort u
     , .bvar 0                                   -- 2: #0
     , .bvar 1                                   -- 3: #1
     , .bvar 2                                   -- 4: #2
-    , .forallE 9 3 0                            -- 5: ∀ (b : #1), Prop
-    , .forallE 8 2 5                            -- 6: ∀ (a : #0) (b : #1), Prop
-    , .forallE 7 1 6                            -- 7: ∀ (α : Sort u) (a b : α), Prop
-    , .const 1 [2]                              -- 8: Eq.{u}
-    , .app 8 3                                  -- 9: Eq.{u} #1
-    , .app 9 2                                  -- 10: Eq.{u} #1 #0
-    , .app 10 2                                 -- 11: Eq.{u} #1 #0 #0
-    , .forallE 8 2 11                           -- 12: ∀ (a : #0), Eq.{u} #1 a a
-    , .forallE 7 1 12                           -- 13: ∀ (α : Sort u) (a : α), Eq.{u} α a a
-    , .forallE 9 0 0                            -- 14: Prop → Prop
-    , .forallE 8 0 14                           -- 15: Prop → Prop → Prop
-    , .const 3 []                               -- 16: Iff
-    , .app 16 3                                 -- 17: Iff #1
-    , .app 17 2                                 -- 18: Iff #1 #0
-    , .forallE 9 0 18                           -- 19: ∀ (b : Prop), Iff #1 b
-    , .forallE 8 0 19                           -- 20: ∀ (a b : Prop), Iff a b
-    , .const 1 [1]                              -- 21: Eq.{1}
-    , .app 21 0                                 -- 22: Eq.{1} Prop
-    , .app 22 4                                 -- 23: Eq.{1} Prop #2
-    , .app 23 3                                 -- 24: Eq.{1} Prop #2 #1
-    , .forallE 10 18 24                         -- 25: Iff #1 #0 → Eq.{1} Prop #2 #1
-    , .forallE 9 0 25                           -- 26: ∀ (b : Prop), ...
-    , .forallE 8 0 26 ]                         -- 27: ∀ (a b : Prop), Iff a b → Eq.{1} Prop a b
+    , .bvar 3                                   -- 5: #3
+    , .forallE 9 3 0                            -- 6: ∀ (b : #1), Prop
+    , .forallE 8 2 6                            -- 7: ∀ (a : #0) (b : #1), Prop
+    , .forallE 7 1 7                            -- 8: ∀ (α : Sort u) (a b : α), Prop
+    , .const 1 [2]                              -- 9: Eq.{u}
+    , .app 9 3                                  -- 10: Eq.{u} #1
+    , .app 10 2                                 -- 11: Eq.{u} #1 #0
+    , .app 11 2                                 -- 12: Eq.{u} #1 #0 #0
+    , .forallE 8 2 12                           -- 13: ∀ (a : #0), Eq.{u} #1 a a
+    , .forallE 7 1 13                           -- 14: ∀ (α : Sort u) (a : α), Eq.{u} α a a
+    , .forallE 9 0 0                            -- 15: Prop → Prop
+    , .forallE 8 0 15                           -- 16: Prop → Prop → Prop
+    , .const 3 []                               -- 17: Iff
+    , .app 17 5                                 -- 18: Iff #3
+    , .app 18 4                                 -- 19: Iff #3 #2
+    , .forallE 11 3 5                           -- 20: #1 → #3 (b → a under a, b, mp)
+    , .forallE 11 20 19                         -- 21: (b → a) → Iff a b
+    , .forallE 10 3 3                           -- 22: #1 → #1 (a → b under a, b)
+    , .forallE 10 22 21                         -- 23: (a → b) → (b → a) → Iff a b
+    , .forallE 9 0 23                           -- 24: ∀ (b : Prop), ...
+    , .forallE 8 0 24                           -- 25: ∀ (a b : Prop), (a → b) → (b → a) → Iff a b
+    , .app 17 3                                 -- 26: Iff #1
+    , .app 26 2                                 -- 27: Iff #1 #0
+    , .const 1 [1]                              -- 28: Eq.{1}
+    , .app 28 0                                 -- 29: Eq.{1} Prop
+    , .app 29 4                                 -- 30: Eq.{1} Prop #2
+    , .app 30 3                                 -- 31: Eq.{1} Prop #2 #1
+    , .forallE 10 27 31                         -- 32: Iff #1 #0 → Eq.{1} Prop #2 #1
+    , .forallE 9 0 32                           -- 33: ∀ (b : Prop), ...
+    , .forallE 8 0 33 ]                         -- 34: ∀ (a b : Prop), Iff a b → Eq.{1} Prop a b
+    [ .inductDecl [6] 2 0 [(1, 8, [(2, 14)])]
+    , .inductDecl [] 2 0 [(3, 16, [(4, 25)])]
+    , .axDecl 5 [] 34 0 ]
+
+/-- Positive canonical `Classical.choice` stream: genuine `Nonempty.{u}` (`Nonempty.intro`) +
+canonical `axiom Classical.choice`. -/
+private def bsChoiceOk : List UInt8 :=
+  encLksfStream
+    [ .anon, .str 0 "Nonempty", .str 1 "intro", .str 0 "Classical", .str 3 "choice"
+    , .str 0 "u", .str 0 "α", .str 0 "a", .str 0 "h" ]
+    [.zero, .param 5]
+    [ .sort 0, .sort 1, .bvar 0, .bvar 1
+    , .forallE 6 1 0                            -- 4: Sort u → Prop
+    , .const 1 [1]                              -- 5: Nonempty.{u}
+    , .app 5 3                                  -- 6: Nonempty.{u} #1
+    , .forallE 7 2 6                            -- 7: ∀ (_ : #0), Nonempty.{u} #1
+    , .forallE 6 1 7                            -- 8: ∀ (α : Sort u) (_ : α), Nonempty.{u} α
+    , .app 5 2                                  -- 9: Nonempty.{u} #0
+    , .forallE 8 9 3                            -- 10: ∀ (_ : Nonempty.{u} #0), #1
+    , .forallE 6 1 10 ]                         -- 11: ∀ (α : Sort u), Nonempty.{u} α → α
+    [ .inductDecl [5] 1 0 [(1, 4, [(2, 8)])]
+    , .axDecl 4 [5] 11 0 ]
+
+/-- Positive canonical `Quot` + `Quot.sound` stream: genuine `Eq.{u}` + `LK_DECL_QUOT` +
+canonical `axiom Quot.sound`. -/
+private def bsQuotSoundOk : List UInt8 :=
+  encLksfRawDecls
+    [ .anon, .str 0 "Eq", .str 1 "refl", .str 0 "Quot", .str 3 "mk", .str 3 "sound"
+    , .str 0 "u", .str 0 "α", .str 0 "r", .str 0 "a", .str 0 "b", .str 0 "h" ]
+    [sfEncLevel .zero, sfEncLevel (.succ 0), sfEncLevel (.param 6), sfPu8 2 ++ sfPu32 1 ++ sfPu32 2]
+    [ .sort 0, .sort 2                          -- 0: Prop, 1: Sort u
+    , .bvar 0, .bvar 1, .bvar 2, .bvar 3, .bvar 4 -- 2..6: #0..#4
+    , .forallE 10 3 0                           -- 7: ∀ (b : #1), Prop
+    , .forallE 9 2 7                            -- 8: ∀ (a : #0) (b : #1), Prop
+    , .forallE 7 1 8                            -- 9: ∀ (α : Sort u) (a b : α), Prop
+    , .const 1 [2]                              -- 10: Eq.{u}
+    , .app 10 3, .app 11 2, .app 12 2           -- 11..13: Eq.{u} #1 #0 #0
+    , .forallE 9 2 13, .forallE 7 1 14          -- 14..15: Eq.refl type
+    , .const 3 [2], .const 4 [2]                -- 16: Quot.{u}, 17: Quot.mk.{u}
+    , .app 16 6, .app 18 5                      -- 18..19: Quot.{u} #4 #3
+    , .app 17 6, .app 20 5, .app 21 4           -- 20..22: Quot.mk.{u} #4 #3 #2
+    , .app 21 3                                 -- 23: Quot.mk.{u} #4 #3 #1
+    , .const 1 [3]                              -- 24: Eq.{max 1 u}
+    , .app 24 19, .app 25 22, .app 26 23        -- 25..27: Eq.{max 1 u} (Quot #4 #3) (mk #2) (mk #1)
+    , .app 4 3, .app 28 2                       -- 28..29: #2 #1 #0 (r a b)
+    , .forallE 11 29 27                         -- 30: h : r a b → Eq ...
+    , .forallE 10 4 30                          -- 31: b : α → ...
+    , .forallE 9 3 31                           -- 32: a : α → ...
+    , .forallE 8 8 32                           -- 33: r : (α → α → Prop) → ...
+    , .forallE 7 1 33 ]                         -- 34: Quot.sound type
+    [ sfEncDecl (.inductDecl [6] 2 0 [(1, 9, [(2, 15)])])
+    , sfPu8 4
+    , sfEncDecl (.axDecl 5 [6] 34 0) ]
+
+/-- Adversarial `P0-R2-1` exploit #1: `def Nonempty := ∀ p : Prop, p → p` + `axiom Classical.choice`
++ `theorem boom : False`. Must be rejected (`rc = 13, hits = 0, leaked = 0`)! -/
+private def bsFakeNonemptyChoiceFalse : List UInt8 :=
+  encLksfStream
+    [ .anon, .str 0 "False", .str 0 "Nonempty", .str 0 "Classical", .str 3 "choice"
+    , .str 0 "boom", .str 0 "u", .str 0 "α", .str 0 "p", .str 0 "hp", .str 0 "h" ]
+    [.zero, .param 6]
+    [ .sort 0, .sort 1, .bvar 0, .bvar 1        -- 0: Prop, 1: Sort u, 2: #0, 3: #1
+    , .forallE 7 1 0                            -- 4: Sort u → Prop
+    , .forallE 9 2 3                            -- 5: #0 → #1 (p → p)
+    , .forallE 8 0 5                            -- 6: ∀ (p : Prop), p → p
+    , .lam 7 1 6                                -- 7: fun (_ : Sort u) => ∀ p, p → p
+    , .const 2 [1]                              -- 8: Nonempty.{u}
+    , .app 8 2                                  -- 9: Nonempty.{u} #0
+    , .forallE 10 9 3                           -- 10: Nonempty.{u} #0 → #1
+    , .forallE 7 1 10                           -- 11: Classical.choice type
+    , .const 1 []                               -- 12: False
+    , .const 4 [0]                              -- 13: Classical.choice.{0}
+    , .app 13 12                                -- 14: Classical.choice.{0} False
+    , .lam 9 2 2, .lam 8 0 15                   -- 15..16: fun (p : Prop) (hp : p) => hp
+    , .app 14 16 ]                              -- 17: Classical.choice.{0} False (fun p hp => hp)
+    [ .inductDecl [] 0 0 [(1, 0, [])]
+    , .defnDecl 2 [6] 4 7 2 1 1
+    , .axDecl 4 [6] 11 0
+    , .thmDecl 5 [] 12 17 ]
+
+/-- Adversarial `P0-R2-1` exploit #2: `def Iff := ∀ p, p → p; def Eq := False` + `axiom propext`
++ `theorem boom : False`. Must be rejected (`rc = 13, hits = 0, leaked = 0`)! -/
+private def bsFakeEqIffPropextFalse : List UInt8 :=
+  encLksfStream
+    [ .anon, .str 0 "False", .str 0 "Iff", .str 0 "Eq", .str 0 "propext", .str 0 "boom"
+    , .str 0 "u", .str 0 "α", .str 0 "a", .str 0 "b", .str 0 "p", .str 0 "hp", .str 0 "h" ]
+    [.zero, .succ 0, .param 6]
+    [ .sort 0, .sort 2, .bvar 0, .bvar 1, .bvar 2 -- 0: Prop, 1: Sort u, 2..4: #0..#2
+    , .const 1 []                               -- 5: False
+    , .forallE 9 0 0, .forallE 8 0 6            -- 6..7: Prop → Prop → Prop
+    , .forallE 11 2 3, .forallE 10 0 8          -- 8..9: ∀ p : Prop, p → p
+    , .lam 9 0 9, .lam 8 0 10                   -- 10..11: fun _ _ => ∀ p, p → p
+    , .forallE 9 3 0, .forallE 8 2 12, .forallE 7 1 13 -- 12..14: Eq type
+    , .lam 9 3 5, .lam 8 2 15, .lam 7 1 16      -- 15..17: fun _ _ _ => False
+    , .const 2 [], .app 18 3, .app 19 2         -- 18..20: Iff #1 #0
+    , .const 3 [1], .app 21 0, .app 22 4, .app 23 3 -- 21..24: Eq.{1} Prop #2 #1
+    , .forallE 12 20 24, .forallE 9 0 25, .forallE 8 0 26 -- 25..27: propext type
+    , .const 4 [], .app 28 5, .app 29 5         -- 28..30: propext False False
+    , .lam 11 2 2, .lam 10 0 31, .app 30 32 ]   -- 31..33: propext False False (fun p hp => hp)
+    [ .inductDecl [] 0 0 [(1, 0, [])]
+    , .defnDecl 2 [] 7 11 2 1 1
+    , .defnDecl 3 [6] 14 17 2 1 1
+    , .axDecl 4 [] 27 0
+    , .thmDecl 5 [] 5 33 ]
+
+/-- Adversarial `P0-R2-1` exploit #3: canonical `Eq` + bogus 0-field `inductive Iff | intro : Iff`
++ `axiom propext`. Must be rejected (`rc = 13, hits = 0, leaked = 0`)! -/
+private def bsBogusIffPropext : List UInt8 :=
+  encLksfStream
+    [ .anon, .str 0 "Eq", .str 1 "refl", .str 0 "Iff", .str 3 "intro", .str 0 "propext"
+    , .str 0 "u", .str 0 "α", .str 0 "a", .str 0 "b", .str 0 "h" ]
+    [.zero, .succ 0, .param 6]
+    [ .sort 0, .sort 2, .bvar 0, .bvar 1, .bvar 2
+    , .forallE 9 3 0, .forallE 8 2 5, .forallE 7 1 6
+    , .const 1 [2], .app 8 3, .app 9 2, .app 10 2, .forallE 8 2 11, .forallE 7 1 12
+    , .forallE 9 0 0, .forallE 8 0 14
+    , .const 3 [], .app 16 3, .app 17 2, .forallE 9 0 18, .forallE 8 0 19
+    , .const 1 [1], .app 21 0, .app 22 4, .app 23 3
+    , .forallE 10 18 24, .forallE 9 0 25, .forallE 8 0 26 ]
     [ .inductDecl [6] 2 0 [(1, 7, [(2, 13)])]
     , .inductDecl [] 2 0 [(3, 15, [(4, 20)])]
     , .axDecl 5 [] 27 0 ]
+
+/-- Adversarial `P0-R2-2` exploit #4: `unsafe def badLoop : False := badLoop` (`safety = 0`).
+Must be rejected (`rc = 13, hits = 0, leaked = 0`)! -/
+private def bsUnsafeDefBadLoop : List UInt8 :=
+  encLksfStream
+    [.anon, .str 0 "False", .str 0 "badLoop"]
+    [.zero]
+    [.sort 0, .const 1 [], .const 2 []]
+    [.inductDecl [] 0 0 [(1, 0, [])], .defnDecl 2 [] 1 2 2 1 0]
+
+/-- Adversarial `P0-R2-2` exploit #5: raw `LK_DECL_OPAQUE` (`opaque bad : False`).
+Must be rejected (`rc = 13, hits = 0, leaked = 0`)! -/
+private def bsOpaqueBad : List UInt8 :=
+  encLksfRawDecls
+    [.anon, .str 0 "False", .str 0 "bad"]
+    [sfEncLevel .zero]
+    [.sort 0, .const 1 [], .const 2 []]
+    [ sfEncDecl (.inductDecl [] 0 0 [(1, 0, [])])
+    , sfPu8 3 ++ sfEncCval 2 [] 1 ++ sfPu32 2 ++ sfPu8 0 ]
+
+/-- Adversarial `P0-R2-2` exploit #6a: `def Quot : Prop := ∀ p : Prop, p → p` shadowing `Quot`.
+Must be rejected (`rc = 13, hits = 0, leaked = 0`)! -/
+private def bsShadowQuotDef : List UInt8 :=
+  encLksfStream
+    [.anon, .str 0 "Quot", .str 0 "p", .str 0 "hp"]
+    [.zero]
+    [.sort 0, .bvar 0, .bvar 1, .forallE 3 1 2, .forallE 2 0 3]
+    [.defnDecl 1 [] 0 4 2 1 1]
+
+/-- Adversarial `P0-R2-1`/`P0-R2-2` exploit #6b: `def Eq := False` + `LK_DECL_QUOT`.
+Must be rejected (`rc = 13, hits = 0, leaked = 0`)! -/
+private def bsFakeEqQuot : List UInt8 :=
+  encLksfRawDecls
+    [.anon, .str 0 "False", .str 0 "Eq", .str 0 "u", .str 0 "α", .str 0 "a", .str 0 "b"]
+    [sfEncLevel .zero, sfEncLevel (.param 3)]
+    [ .sort 0, .sort 1, .bvar 0, .bvar 1, .const 1 []
+    , .forallE 6 3 0, .forallE 5 2 5, .forallE 4 1 6
+    , .lam 6 3 4, .lam 5 2 8, .lam 4 1 9 ]
+    [ sfEncDecl (.inductDecl [] 0 0 [(1, 0, [])])
+    , sfEncDecl (.defnDecl 2 [3] 7 10 2 1 1)
+    , sfPu8 4 ]
 
 /-! ## 4. Live `FastInterp.RB64` Execution Suite (`#eval show IO Unit`) -/
 
@@ -1026,12 +1204,30 @@ private def probeMinBudget (prog : FastInterp.Prog) (baseSlab : Mem 64) (name : 
     bs_kissat true (some 0) 1 (some 1)
   runSingleFileStd3 prog baseSlab "canon_propext_1input_std3"
     bsPropextOk true (some 0) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "canon_choice_1input_std3"
+    bsChoiceOk true (some 0) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "canon_quot_sound_1input_std3"
+    bsQuotSoundOk true (some 0) 0 (some 0)
   runSingleFileStd3 prog baseSlab "bad_axiom_false_1input_std3"
     bsBadAxiomFalse false (some 13) 0 (some 0)
   runSingleFileStd3 prog baseSlab "bs_kissat_sorry_1input_std3"
     bs_kissat_sorry false (some 13) 0 (some 0)
   runSingleFileStd3 prog baseSlab "bs_kissat_evil_ba_1input_std3"
     bs_kissat_evil_ba_wrapper false none 0 (some 0)
+  runSingleFileStd3 prog baseSlab "exploit_fake_nonempty_choice_false"
+    bsFakeNonemptyChoiceFalse false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "exploit_fake_eq_iff_propext_false"
+    bsFakeEqIffPropextFalse false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "exploit_bogus_iff_propext"
+    bsBogusIffPropext false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "exploit_unsafe_def_bad_loop"
+    bsUnsafeDefBadLoop false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "exploit_opaque_bad"
+    bsOpaqueBad false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "exploit_shadow_quot_def"
+    bsShadowQuotDef false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "exploit_fake_eq_quot"
+    bsFakeEqQuot false (some 13) 0 (some 0)
   -- Suite A: DIRECT `lk_sf_v2_check_arena_native` on `#[bs_kissat, mv_kissat]` (live UNSAT 20!)
   runArenaV2 prog baseSlab "bs_kissat_direct_arena_unsat20"
     bs_kissat (some mv_kissat) true (some 0) 1 (some 1)

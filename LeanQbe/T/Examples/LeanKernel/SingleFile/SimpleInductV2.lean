@@ -958,7 +958,15 @@ extern \"C\" u32 lk_v2_ind_check_ctors(LkSimpleIndSt *st) {
         if (st->is_impred == 0u) {
           u32 geq = lk_level_is_geq(rt, st->pool, st->result_level, lk_ctor_get(ds, 0u));
           if (geq == LK_V2_RES_OOM) { lk_dec(rt, ds); rc = LK_V2_AD_OOM; break; }
-          if (geq == 0u) { lk_dec(rt, ds); rc = LK_V2_AD_OTHER; break; }
+          if (geq == 0u) {
+            u32 prop_ok = 0u;
+            if (st->has_large_elim == 0u && st->has_projs == 0u) {
+              u32 z0 = lk_level_normalizes_to_zero(rt, st->result_level);
+              if (z0 == LK_V2_RES_OOM) { lk_dec(rt, ds); rc = LK_V2_AD_OOM; break; }
+              prop_ok = z0;
+            }
+            if (prop_ok == 0u) { lk_dec(rt, ds); rc = LK_V2_AD_OTHER; break; }
+          }
         }
         lk_dec(rt, ds);
         rc = lk_v2_ind_check_positivity(st, dom);
