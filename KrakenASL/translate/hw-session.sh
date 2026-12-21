@@ -3,6 +3,8 @@
 #
 #   bash KrakenASL/translate/hw-session.sh preflight      # on the target: can it run?
 #   bash KrakenASL/translate/hw-session.sh run [--out F]  # on the target: build, run, package
+#   bash KrakenASL/translate/hw-session.sh kvm [--out F]  # on the target: the same, in a VM
+#   bash KrakenASL/translate/hw-session.sh all [--out F]  # on the target (Linux): run + kvm
 #   bash KrakenASL/translate/hw-session.sh judge F.tar.gz # here (needs lake): compare, report
 #   bash KrakenASL/translate/hw-session.sh selftest       # here: run under qemu-aarch64, judge
 #   bash KrakenASL/translate/hw-session.sh export         # here: regenerate KrakenASL/hwtests
@@ -10,7 +12,10 @@
 #
 # `run` needs no root and no network: it builds one static binary per checked-in test with the
 # machine's own assembler and linker, runs each on one CPU of every core type, and writes
-# results-<host>-<UTC time>.tar.gz in the current directory. The work is in hw-session.py.
+# results-<host>-<UTC time>.tar.gz in the current directory. `kvm` runs the kvm* tests at EL0 in
+# a minimal virtual machine (Linux: /dev/kvm; macOS on Apple silicon: Hypervisor.framework), with
+# a guest and a monitor it builds there (translate/kvm/). The work is in hw-session.py. This
+# script runs under macOS's bash 3.2 and BSD tools.
 
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -60,12 +65,67 @@ preflight() {
   echo "preflight: cannot run (see MISSING above)"; return 1
 }
 
+preflight_kvm() {
+  # As `preflight`, for the `kvm` step.
+  local ok=1 os arch
+  os="$(uname -s)"; arch="$(uname -m)"
+  echo "machine: $os $arch ($(uname -r)); kvm step"
+  if have python3; then echo "  ok      python3 ($(python3 --version 2>&1))"; else
+    echo "  MISSING python3 (required)"; ok=0; fi
+  if [ "$os" = Darwin ]; then
+    [ "$arch" = arm64 ] || { echo "  MISSING Apple silicon: this is $arch"; ok=0; }
+    if xcode-select -p >/dev/null 2>&1 && have clang; then
+      echo "  ok      command line tools ($(xcode-select -p))"
+    else echo "  MISSING Xcode command line tools (xcode-select --install)"; ok=0; fi
+    if have codesign; then echo "  ok      codesign"; else echo "  MISSING codesign"; ok=0; fi
+    if [ "$(sysctl -n kern.hv_support 2>/dev/null)" = 1 ]; then
+      echo "  ok      Hypervisor.framework (kern.hv_support = 1)"
+    else
+      echo "  MISSING hypervisor support (kern.hv_support is not 1: run on the Mac, not in a VM)"
+      ok=0
+    fi
+    if have taskpolicy; then echo "  ok      taskpolicy (a second run on the efficiency cores)"
+    else echo "  missing taskpolicy (optional)"; fi
+  elif [ "$os" = Linux ] && [ "$arch" = aarch64 ]; then
+    if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo "  ok      /dev/kvm (read and write)"
+    elif [ -e /dev/kvm ]; then
+      echo "  MISSING access to /dev/kvm ($(ls -l /dev/kvm 2>&1); join its group, e.g. kvm)"
+      ok=0
+    else echo "  MISSING /dev/kvm (no KVM in this kernel, or inside a VM)"; ok=0; fi
+    if have cc || have gcc || have clang; then echo "  ok      C compiler"; else
+      echo "  MISSING a C compiler (cc, gcc or clang)"; ok=0; fi
+    if have as || have clang; then echo "  ok      assembler (as or clang)"; else
+      echo "  MISSING an assembler (binutils as, or clang)"; ok=0; fi
+    if [ -r /sys/devices/system/cpu/cpu0/regs/identification/midr_el1 ]; then
+      echo "  ok      MIDR_EL1 in /sys (one run per core type)"
+    else echo "  missing MIDR_EL1 in /sys (optional: one run, unpinned)"; fi
+  else
+    echo "  MISSING AArch64 Linux with /dev/kvm, or macOS on Apple silicon: this is $os $arch"
+    ok=0
+  fi
+  if [ -r "$here/../hwtests/SHA256SUMS" ]; then echo "  ok      test data (KrakenASL/hwtests)"
+  else echo "  MISSING KrakenASL/hwtests/SHA256SUMS (git pull?)"; ok=0; fi
+  if [ $ok = 1 ]; then echo "preflight kvm: OK"; return 0; fi
+  echo "preflight kvm: cannot run (see MISSING above)"; return 1
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
-  preflight) preflight ;;
+  preflight)
+    if [ "$(uname -s)" = Darwin ]; then preflight_kvm; exit $?; fi
+    preflight; r=$?
+    if [ -e /dev/kvm ]; then echo; preflight_kvm || r=1; fi
+    exit $r ;;
   run)
     preflight >/dev/null || { preflight; exit 1; }
     exec python3 "$py" run "$@" ;;
+  kvm)
+    preflight_kvm >/dev/null || { preflight_kvm; exit 1; }
+    exec python3 "$py" kvm "$@" ;;
+  all)
+    preflight >/dev/null || { preflight; exit 1; }
+    preflight_kvm >/dev/null || { preflight_kvm; exit 1; }
+    exec python3 "$py" all "$@" ;;
   judge)
     [ $# -ge 1 ] || { echo "usage: $0 judge RESULTS.tar.gz" >&2; exit 2; }
     exec python3 "$py" judge "$@" ;;
@@ -75,6 +135,6 @@ case "$cmd" in
   export) exec python3 "$py" export ;;
   check) exec python3 "$py" export --check ;;
   *)
-    sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2 ;;
 esac

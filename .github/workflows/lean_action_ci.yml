@@ -72,7 +72,7 @@ jobs:
       - name: OCaml dependencies of herdtools7's asllib (pinned in KrakenASL/translate/prepare.py)
         run: opam install -y dune menhir zarith
       - name: Install AArch64 cross-assembler and QEMU
-        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user qemu-system-arm
       # Fetches Arm's release (SHA-256 checked) and herdtools7 at the pinned commit into
       # KrakenASL/.cache/, which is not committed; generates KrakenASL/Generated/.
       - name: Translate Arm's ASL
@@ -166,3 +166,10 @@ jobs:
         run: |
           bash KrakenASL/translate/hw-session.sh check
           bash KrakenASL/translate/hw-session.sh selftest
+      # The kvm step's guest, run under QEMU's system emulator (TCG) instead of a hypervisor, and
+      # judged: checks the guest and the configurations TCG implements (not SP alignment).
+      - name: The kvm step's guest under QEMU (TCG)
+        run: |
+          python3 KrakenASL/translate/hw-session.py kvm --out /tmp/kvm-tcg.tar.gz \
+            --vmm "python3 KrakenASL/translate/kvm/qemu-vmm.py qemu-system-aarch64"
+          python3 KrakenASL/translate/hw-session.py judge /tmp/kvm-tcg.tar.gz
