@@ -1609,6 +1609,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesInner7CleanR
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesInner7StateNew
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesInner7Top
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesInner7Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Callees
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Early
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Late
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7RecRules
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Top
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepModeV
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepWitness
