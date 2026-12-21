@@ -40,9 +40,9 @@ shard discharging `MR 107`'s `hMid` (the post-`lk_ind_mk_ind_fresh_name` tail of
 3. **Complete Stage-0 `hMid` Discharger & `StInv 0` Assembly (`sfIndStage0_midTail_compiled`,
    `sfIndStage0_stateNew_sem0_compiled`)**:
    - Wires `lk_ngen_init` + `lk_dec` + `lk_decl_induct_types` + `lkIndStateNewTypesLoop` +
-     `lkIndStateNewTail` into `MR 107`'s `sfIndStage0_stateNew_compiled` to produce concrete
-     `SfIndEarlySt0` pinning `pool`, `envPtr`, `opsPtr`, `lpsP`, `np`, `ind_types`, and zeroed
-     arrays!
+     `lkIndStateNewTail` into `MR 107`'s `sfIndStage0_stateNew_compiled` (given the post-`mk_state`
+     heap/denotation hook `hPostMk`) to produce concrete `SfIndEarlySt0` pinning `pool`, `envPtr`,
+     `opsPtr`, `lpsP`, `np`, `ind_types`, and zeroed arrays!
 -/
 
 set_option framecalc.check true
@@ -220,7 +220,6 @@ private theorem mWr8_step_s0 {a : BitVec 64} {old v : BitVec 8}
 
 private theorem cMalloc_pres_s0 {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {rt n : BitVec 64} {F : Mem 64 → Prop} {mx : Mem 64} {K : BitVec 64 → Mem 64 → Prop}
-    (_hpos : 0 < n.toNat)
     (hMH : ∃ regs live, (MultiHeapInv rt regs live ⋆ F) mx)
     (hc : Env.InductiveWp5.cMalloc (lkIndPreK 13 Γext Ψ ro) rt n K mx) :
     Env.InductiveWp5.cMalloc (lkIndPreK 13 Γext Ψ ro) rt n
@@ -495,27 +494,22 @@ theorem lkIndStateNewTail_sem0_compiled {Γext : Env} {Ψ : RoState → CodeSpec
     refine ⟨h1, fun _ => ⟨rfl, n0, p0, e0, MultiHeapInv rt regs0 live0 ⋆ R0, ?_⟩⟩
     rw [ite_eq_right (fun h => h hsz0)]; fperm hm0
   rw [ite_eq_right hsz0] at h1 ⊢
-  have hszPos : 0 < sz.toNat :=
-    match Nat.eq_zero_or_pos sz.toNat with
-    | Or.inl hz => absurd (BitVec.eq_of_toNat_eq hz) hsz0
-    | Or.inr hp => hp
   have hshlEq : (sz <<< (3 : Nat)).toNat = sz.toNat * 8 := by
     rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
-  have hshlPos : 0 < (sz <<< (3 : Nat)).toNat := by omega
   refine wp5_mRd64_pin (by fperm hm0) h1 fun h2 => ?_
   let FCore : Mem 64 → Prop :=
     cell64 (st + 176#64) sz ⋆ cell64 (st + 144#64) n0 ⋆
     cell64 (st + 272#64) p0 ⋆ cell64 (st + 280#64) e0 ⋆ P ⋆ R0
-  refine wp5_cCall_mono (cMalloc_pres_s0 (F := FCore) hshlPos
+  refine wp5_cCall_mono (cMalloc_pres_s0 (F := FCore)
       ⟨regs0, live0, by dsimp only [FCore]; fperm hm0⟩ h2)
     fun ⟨nraw, ⟨⟩⟩ m3 ⟨h3, ⟨regs1, live1, R1, hm3⟩, hnnN⟩ => ?_
   refine wp5_mRd64_pin (by dsimp only [FCore] at hm3; fperm hm3) h3 fun h4 => ?_
   by_cases hn0 : nraw = 0#64
-  · refine wp5_cCall_mono (cMalloc_pres_s0 (F := FCore ⋆ R1) hszPos
+  · refine wp5_cCall_mono (cMalloc_pres_s0 (F := FCore ⋆ R1)
         ⟨regs1, live1, by fperm hm3⟩ h4)
       fun ⟨praw, ⟨⟩⟩ m5 ⟨h5, ⟨regs2, live2, R2, hm5⟩, _⟩ => ?_
     refine wp5_mRd64_pin (by dsimp only [FCore] at hm5; fperm hm5) h5 fun h6 => ?_
-    refine wp5_cCall_mono (cMalloc_pres_s0 (F := FCore ⋆ R1 ⋆ R2) hszPos
+    refine wp5_cCall_mono (cMalloc_pres_s0 (F := FCore ⋆ R1 ⋆ R2)
         ⟨regs2, live2, by fperm hm5⟩ h6)
       fun ⟨eraw, ⟨⟩⟩ m7 ⟨h7, _, _⟩ => ?_
     refine wp5_mWr_lift h7 fun m8 h8 => wp5_mWr_lift h8 fun m9 h9 =>
@@ -524,12 +518,12 @@ theorem lkIndStateNewTail_sem0_compiled {Γext : Env} {Ψ : RoState → CodeSpec
     exact wp5_cCall_mono h10 fun ⟨⟩ m11 hq => ⟨hq, fun hne => absurd rfl hne⟩
   obtain ⟨regs1', live1', R1', hm3N⟩ := hnnN hn0
   refine wp5_cCall_mono (cMalloc_pres_s0 (F := region nraw (sz <<< (3 : Nat)).toNat ⋆ FCore ⋆ R1')
-      hszPos ⟨regs1', live1', by fperm hm3N⟩ h4)
+      ⟨regs1', live1', by fperm hm3N⟩ h4)
     fun ⟨praw, ⟨⟩⟩ m5 ⟨h5, ⟨regs2, live2, R2, hm5⟩, hnnP⟩ => ?_
   refine wp5_mRd64_pin (by dsimp only [FCore] at hm5; fperm hm5) h5 fun h6 => ?_
   by_cases hp0 : praw = 0#64
   · refine wp5_cCall_mono (cMalloc_pres_s0
-        (F := region nraw (sz <<< (3 : Nat)).toNat ⋆ FCore ⋆ R1' ⋆ R2) hszPos
+        (F := region nraw (sz <<< (3 : Nat)).toNat ⋆ FCore ⋆ R1' ⋆ R2)
         ⟨regs2, live2, by fperm hm5⟩ h6)
       fun ⟨eraw, ⟨⟩⟩ m7 ⟨h7, _, _⟩ => ?_
     refine wp5_mWr_lift h7 fun m8 h8 => wp5_mWr_lift h8 fun m9 h9 =>
@@ -539,7 +533,7 @@ theorem lkIndStateNewTail_sem0_compiled {Γext : Env} {Ψ : RoState → CodeSpec
   obtain ⟨regs2', live2', R2', hm5P⟩ := hnnP hp0
   refine wp5_cCall_mono (cMalloc_pres_s0
       (F := region praw sz.toNat ⋆ region nraw (sz <<< (3 : Nat)).toNat ⋆ FCore ⋆ R1' ⋆ R2')
-      hszPos ⟨regs2', live2', by fperm hm5P⟩ h6)
+      ⟨regs2', live2', by fperm hm5P⟩ h6)
     fun ⟨eraw, ⟨⟩⟩ m7 ⟨h7, _, hnnE⟩ => ?_
   by_cases he0 : eraw = 0#64
   · refine wp5_mWr_lift h7 fun m8 h8 => wp5_mWr_lift h8 fun m9 h9 =>
@@ -1290,8 +1284,9 @@ theorem sfIndStage0_midTail_compiled {Γext : Env} {Ψ : RoState → CodeSpecEnv
 
 /-- **Complete End-to-End Stage-0 `lk_ind_state_new` Sem-0 Theorem
 (`sfIndStage0_stateNew_sem0_compiled`)**: composes `MR 107`'s `sfIndStage0_stateNew_compiled` with
-`sfIndStage0_midTail_compiled` to discharge `lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)` into
-concrete `SfIndEarlySt0` (`self ≠ 0#64`)! -/
+`sfIndStage0_midTail_compiled` (given the post-`mk_state` heap/denotation hook `hPostMk`) to
+discharge `lkIndStateNewSpec (lkIndPreK 13 Γext Ψ ro)` into concrete `SfIndEarlySt0`
+(`self ≠ 0#64`)! -/
 theorem sfIndStage0_stateNew_sem0_compiled {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
     {den : LkHeapDen} {lkenv : LkEnv}
     {rt pool envPtr decl' nnested opsPtr : BitVec 64}

@@ -32,9 +32,9 @@ exercising Stage 0 and Early Loop Stages `2`, `3`, and `7`:
 3. **Concrete Stage-3 Real-`Mem 64` Compiled Execution (`nvSE_stage3_concrete`)**:
    executes REAL compiled `sfIndStage3_initProjsEta_frame_step0` +
    `sfIndStage3_initProjsEta_err_sound` on `lkIndPreK 35 nvSEBotEnv nvSEBotPsi nvSERo` (ZERO
-   stubs!) on `nvSEMemSt2False` (`indSz = 1#64`, `canonFalseDecl`, dirty bytes `proj[0] = 7#8`,
-   `eta[0] = 9#8`), mutating real `Mem 64` (`proj[0] : 7#8 → 0#8`, `eta[0] : 9#8 → 0#8`) directly
-   into `SfIndEarlySt3`!
+   stubs!) on `nvSEMemSt2False` (`indSz = 1#64`, `canonFalseDecl`, `hp = 0#8, he = 0#8` so the
+   `is_rec` branch is skipped, dirty bytes `proj[0] = 7#8`, `eta[0] = 9#8`), mutating real
+   `Mem 64` (`proj[0] : 7#8 → 0#8`, `eta[0] : 9#8 → 0#8`) directly into `SfIndEarlySt3`!
 4. **Concrete Stage-7 Real-`Mem 64` Witness & Compiled Sub-Loops (`nvSE_stage7_concrete`)**:
    instantiates `SfIndEarlySt7` for `canonFalseDecl` on `nvSEMemSt3False` (`ctors_wf`,
    `ctors_nodup`, `ctors_fresh`) AND executes `0`-iteration (`indSz = 0#64`, `axNames = 0#64`
@@ -963,7 +963,7 @@ theorem nv_indLoopsSemEarly_zero_hyp_witness :
      lkAddIndChkCtorsCtorLoop (lkIndPreK 32 nvSEBotEnv nvSEBotPsi nvSERo)
       nvSERtAddr nvSEStAddr 0#64 0#64 (fun _ _ => False) (fun m' => m' = nvSEMemSt3False)
       1 1#64 nvSEMemSt3False) ∧
-    (∀ s ∈ bsKissatIndShape_all,
+    (∀ s : BsKissatIndShape,
       let mt := bsKissatIndMeta s
       lkProjsEtaStepOk mt.hasProj mt.hasEta mt.numCtors mt.numIndices mt.isImpred mt.isRec =
         true) :=

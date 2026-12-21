@@ -542,12 +542,11 @@ theorem lk_env_add_inductive_core_phase1_sound_castB7_of_earlySem
 /-- All 6 canonical `bs_kissat` inductive shapes (`False`, `Nat`, `String`, `UInt64`, `ByteArray`,
 `Eq`) satisfy `lkProjsEtaStepOk` on their exact Stage-3 metadata! -/
 theorem sfIndEarly_bsKissat6_projsEta_agree :
-    ∀ s ∈ bsKissatIndShape_all,
+    ∀ s : BsKissatIndShape,
       let mt := bsKissatIndMeta s
       lkProjsEtaStepOk mt.hasProj mt.hasEta mt.numCtors mt.numIndices mt.isImpred mt.isRec =
-        true := by
-  intro s _
-  exact bsKissatIndShape_projsEta_ok s
+        true :=
+  bsKissatIndShape_projsEta_ok
 
 end
 
