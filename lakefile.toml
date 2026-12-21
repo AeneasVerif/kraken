@@ -415,6 +415,55 @@ globs = [
   "Kraken.ToBytes",
 ]
 
+# Arch-free floating-point specifications, inter-model lattices/connections, and WP tactics
+# (`Init` only; zero dependency on `hardware-float`).
+[[lean_lib]]
+name = "KrakenFloat"
+roots = []
+globs = [
+  "Kraken.Float.ExactFloat",
+  "Kraken.Float.ExactFloat.+",
+  "Kraken.Float.ExactNormalFloat",
+  "Kraken.Float.ExactNormalFloat.+",
+  "Kraken.Float.NondetFloatCore",
+  "Kraken.Float.NondetExactFloat",
+  "Kraken.Float.NondetExactNormalFloat",
+  "Kraken.Float.NondetExactBridge",
+  "Kraken.Float.NondetFloat",
+  "Kraken.Float.NondetFloat.+",
+  "Kraken.Float.NondetNormalFloat",
+  "Kraken.Float.NondetNormalFloat.+",
+  "Kraken.Float.NondetFlushFloat",
+  "Kraken.Float.NondetMaybeFlushFloat",
+  "Kraken.Float.NondetMaybeFlushFloat.+",
+  "Kraken.Float.FloatModelLattice",
+  "Kraken.Float.FloatModelConnections",
+  "Kraken.Float.NextFloat",
+  "Kraken.Float.WPTactic",
+  "Kraken.Float.WPTactic.+",
+  "Kraken.Float.ArchFloatCore",
+  "Kraken.Float.X64ParamFloat",
+  "Kraken.Float.X64DefaultFloat",
+  "Kraken.Float.AArch64ParamFloat",
+  "Kraken.Float.AArch64DefaultFloat",
+  "Kraken.Float.RV64GCParamFloat",
+  "Kraken.Float.RV64GCDefaultFloat",
+  "Kraken.Float.SpecEval",
+  "Kraken.Float.SpecEval.+",
+  "Kraken.Float.ArchFloatLattice",
+  "Kraken.Float.RNEPortaFloat",
+  "Kraken.Float.RNEPortaFloatLattice",
+  "Kraken.Float.RNEPortaFloatStandalone",
+  "Kraken.Float.RNEPortaFloatStandaloneEquiv",
+  "Kraken.Float.RNEPortaFloatStdlib",
+]
+
+# Verified floating-point example suites using `KrakenFloat`.
+[[lean_lib]]
+name = "KrakenFloatExamples"
+roots = []
+globs = ["Kraken.Float.Examples.+"]
+
 [[lean_lib]]
 name = "KrakenX64"
 roots = []
