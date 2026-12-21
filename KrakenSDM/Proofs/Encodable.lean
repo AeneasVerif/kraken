@@ -2804,28 +2804,42 @@ theorem cnt_encodable (op : CntOp) (w : Width) (d : Reg w) (src : RegOrMem w) (v
     cases op.f3 <;> simp only [ite_true, ite_false, Bool.false_eq_true, List.any_cons, List.any_nil,
       Bool.or_false, Row.encode_withRep_isSome, rr_rows_encodable, Bool.and_assoc]
 
+theorem rows_bt (op : BtOp) (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
+    rows (.regular .W64 w (op.op dst src)) val = btRows op val w dst src := by cases op <;> rfl
+
 theorem rows_btc (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
-    rows (.regular .W64 w (.btc dst src)) val = btcRows val w dst src := rfl
+    rows (.regular .W64 w (.btc dst src)) val = btRows .btc val w dst src := rfl
+
+theorem inScope_bt (op : BtOp) (w : Width) (dst : Dst w) (src : Operand w) :
+    (Instr.regular .W64 w (op.op dst src)).inScope =
+      (dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)) := by cases op <;> rfl
 
 theorem inScope_btc (w : Width) (dst : Dst w) (src : Operand w) :
     (Instr.regular .W64 w (.btc dst src)).inScope =
       (dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)) := rfl
 
-theorem btc_encodable (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
-    (encodings (.regular .W64 w (.btc dst src)) val).isEmpty =
-      !((Instr.regular .W64 w (.btc dst src)).inScope && (Instr.regular .W64 w (.btc dst src)).isEncodable val) := by
-  rw [encodings_isEmpty, rows_btc, inScope_btc]
+theorem isEncodable_bt (op : BtOp) (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
+    (Instr.regular .W64 w (op.op dst src)).isEncodable val = (match src with
+      | .regOrMem (.reg s) => w != .W8 && dst.ok val && rexOk w (s.needsRex || dst.needsRex) (s.isHigh || dst.isHigh)
+      | .regOrMem (.mem _) => false
+      | .imm c => w != .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh && imm8Ok val c) := by
+  cases op <;> rcases src with (s | m) | c <;> rfl
+
+theorem bt_encodable (op : BtOp) (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
+    (encodings (.regular .W64 w (op.op dst src)) val).isEmpty =
+      !((Instr.regular .W64 w (op.op dst src)).inScope && (Instr.regular .W64 w (op.op dst src)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_bt, inScope_bt, isEncodable_bt]
   rcases src with (s | m) | c
   · show _ = !((dst.inScope && (RegOrMem.reg s).inScope) &&
         (w != .W8 && dst.ok val && rexOk w (s.needsRex || dst.needsRex) (s.isHigh || dst.isHigh)))
     by_cases hb : w = .W8
-    · subst hb; simp [btcRows, show (Width.W8 == Width.W8) = true from rfl, bne]
+    · subst hb; simp [btRows, show (Width.W8 == Width.W8) = true from rfl, bne]
     · have hb' : (w == .W8) = false := by cases w <;> first | rfl | exact absurd rfl hb
-      simp only [btcRows, hb', ite_false, Bool.false_eq_true, bne, Bool.not_false, Bool.true_and,
+      simp only [btRows, hb', ite_false, Bool.false_eq_true, bne, Bool.not_false, Bool.true_and,
         RegOrMem.inScope, Bool.and_true, List.any_cons, List.any_nil, Bool.or_false, rr_rows_encodable,
         Bool.and_assoc]
   · show _ = !((dst.inScope && (RegOrMem.mem (w := w) m).inScope) && false)
-    simp [btcRows]
+    simp [btRows]
   · show _ = !((dst.inScope && true) &&
         (w != .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh && imm8Ok val c))
     have h2 : ∀ (f : FormName) (bs : List UInt8), ((row w f [.ofRm dst, .imm bs]).encode val false).isSome =
@@ -2835,15 +2849,20 @@ theorem btc_encodable (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
       simp only [rexOk]
       cases dst.inScope <;> cases dst.ok val <;> cases dst.isHigh <;> cases dst.needsRex <;> cases w <;> rfl
     by_cases hb : w = .W8
-    · subst hb; simp [btcRows, show (Width.W8 == Width.W8) = true from rfl, bne]
+    · subst hb; simp [btRows, show (Width.W8 == Width.W8) = true from rfl, bne]
     · have hb' : (w == .W8) = false := by cases w <;> first | rfl | exact absurd rfl hb
-      simp only [btcRows, hb', ite_false, Bool.false_eq_true, bne, Bool.not_false, Bool.true_and,
+      simp only [btRows, hb', ite_false, Bool.false_eq_true, bne, Bool.not_false, Bool.true_and,
         Bool.and_true, imm8Ok]
       generalize hc : val c = v
       by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256
       · simp only [hv, and_self, ite_true, decide_true, List.any_cons, List.any_nil, Bool.or_false, h2,
           Bool.and_true, Bool.and_assoc]
       · simp only [hv, ite_false, decide_false, List.any_nil, Bool.and_false]
+
+theorem btc_encodable (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
+    (encodings (.regular .W64 w (.btc dst src)) val).isEmpty =
+      !((Instr.regular .W64 w (.btc dst src)).inScope && (Instr.regular .W64 w (.btc dst src)).isEncodable val) :=
+  bt_encodable .btc w dst src val
 
 theorem rows_xchg (w : Width) (dst : Dst w) (src : Reg w) (val : Val) :
     rows (.regular .W64 w (.xchg dst src)) val = xchgRows w dst src := rfl
@@ -3086,6 +3105,15 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case bsf d src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.bsf d src)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (cnt_encodable .bsf _ _ _ _ _ (fun _ => rfl) rfl rfl)
+      case bt dst src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.bt dst src)) (memOf? dst src) val rfl rfl
+          (by rcases src with (s | m) | c <;> rfl) (inScope_of_memOf32 dst src) (bt_encodable .bt _ _ _ _)
+      case bts dst src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.bts dst src)) (memOf? dst src) val rfl rfl
+          (by rcases src with (s | m) | c <;> rfl) (inScope_of_memOf32 dst src) (bt_encodable .bts _ _ _ _)
+      case btr dst src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.btr dst src)) (memOf? dst src) val rfl rfl
+          (by rcases src with (s | m) | c <;> rfl) (inScope_of_memOf32 dst src) (bt_encodable .btr _ _ _ _)
       case btc dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.btc dst src)) (memOf? dst src) val rfl rfl
           (by rcases src with (s | m) | c <;> rfl) (inScope_of_memOf32 dst src) (btc_encodable _ _ _ _)
@@ -3153,6 +3181,9 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case popcnt => exact cnt_encodable .popcnt _ _ _ _ _ (fun _ => rfl) rfl rfl
     case bsr => exact cnt_encodable .bsr _ _ _ _ _ (fun _ => rfl) rfl rfl
     case bsf => exact cnt_encodable .bsf _ _ _ _ _ (fun _ => rfl) rfl rfl
+    case bt => exact bt_encodable .bt _ _ _ _
+    case bts => exact bt_encodable .bts _ _ _ _
+    case btr => exact bt_encodable .btr _ _ _ _
     case btc => exact btc_encodable _ _ _ _
     case xchg => exact xchg_encodable _ _ _ _
     case push => exact push_encodable _ _ _

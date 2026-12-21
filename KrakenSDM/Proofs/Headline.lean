@@ -230,7 +230,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case shl | shr | sar | rol | ror | rcl | rcr | shld | shrd => exact scope_of h
       case mulx => exact scope_of h
       case tzcnt _ src | lzcnt _ src | popcnt _ src | bsr _ src | bsf _ src => exact scope_of h
-      case btc => exact scope_of h
+      case bt | bts | btr | btc => exact scope_of h
       case rorx | shlx | shrx | sarx => exact scope_of h
       case jrcxz => rfl
       case loop => rfl
@@ -278,7 +278,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       · exact (not_encodable rfl h).elim
     case jcc | jrcxz | loop | ret | cld | std | nop | movs | stos | shl | shr | sar | rol | ror | rcl | rcr => rfl
     case tzcnt | lzcnt | popcnt | bsr | bsf => exact width₃_of h
-    case btc dst src =>
+    case bt dst src | bts dst src | btr dst src | btc dst src =>
       rcases src with (s | m) | c
       · show (w != .W8 && dst.inScope) = true
         have h : ((dst.inScope && (RegOrMem.reg s).inScope) &&

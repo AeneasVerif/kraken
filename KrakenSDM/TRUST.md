@@ -138,8 +138,8 @@ transcription notes.
   The reference gives its result type as `{0..size-1}`, one short of the count of an all-ones value
   (`size`); the model returns the count, which `POPCNT` then truncates to the operand size
   (`count[0 +: operand_size]`), so the bound does not matter there.
-- `Isa.Bits_Align_Down` (`Std::Bits::Align_Down`, called only by `Calculate_Bit_Offset`, `BTC` with
-  a memory operand and a register bit offset): not in the language reference, which has only
+- `Isa.Bits_Align_Down` (`Std::Bits::Align_Down`, called only by `Calculate_Bit_Offset`, `BT`,
+  `BTS`, `BTR` and `BTC` with a memory operand and a register bit offset): not in the language reference, which has only
   `Std::Integer::Align_Down`. Modelled as clearing the low bits to a multiple of `alignment`, a power
   of two (checked; the spec passes the operand size in bytes, 2, 4 or 8). That is the greatest
   multiple not above `x` both as an unsigned and, in two's complement, as a signed number, so the

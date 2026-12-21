@@ -1370,6 +1370,9 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case popcnt d src => exact cnt32_proved .pop _ d src
       case bsr d src => exact cnt32_proved .bsr _ d src
       case bsf d src => exact cnt32_proved .bsf _ d src
+      case bt => exact bt32_proved .bt _ _ _
+      case bts => exact bt32_proved .bts _ _ _
+      case btr => exact bt32_proved .btr _ _ _
       case btc => exact btc32_proved _ _ _
       case rorx => exact rorx32_proved _ _ _ _
       case shlx => exact shiftx32_proved .shlx _ _ _ _
@@ -1443,6 +1446,18 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       have h8 : (w != .W8) = true := by
         rcases src with (s | s) | c <;> first | exact absurd h Bool.false_ne_true | exact (Bool.and_eq_true_iff.mp h).1
       exact btc_proved _ dst src (fun e => by subst e; exact absurd h8 (by decide))
+    case bt dst src =>
+      have h8 : (w != .W8) = true := by
+        rcases src with (s | s) | c <;> first | exact absurd h Bool.false_ne_true | exact (Bool.and_eq_true_iff.mp h).1
+      exact bt_proved .bt _ dst src (fun e => by subst e; exact absurd h8 (by decide))
+    case bts dst src =>
+      have h8 : (w != .W8) = true := by
+        rcases src with (s | s) | c <;> first | exact absurd h Bool.false_ne_true | exact (Bool.and_eq_true_iff.mp h).1
+      exact bt_proved .bts _ dst src (fun e => by subst e; exact absurd h8 (by decide))
+    case btr dst src =>
+      have h8 : (w != .W8) = true := by
+        rcases src with (s | s) | c <;> first | exact absurd h Bool.false_ne_true | exact (Bool.and_eq_true_iff.mp h).1
+      exact bt_proved .btr _ dst src (fun e => by subst e; exact absurd h8 (by decide))
     case xchg dst src =>
       rcases dst with d | m
       · exact ⟨xchg_matches _ d src, xchg_placeable _ d src⟩

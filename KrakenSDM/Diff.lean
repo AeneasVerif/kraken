@@ -659,8 +659,8 @@ where
     | _ =>
       let d : Nat ← rnd 8
       pure (if (← rndBool) then 143 + (d : Int) else -144 - (d : Int))
-  /-- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`, `btc` and `xchg`; widths an assembler rejects are generated
-  too. `btc`'s register bit offset into memory is chosen by `placeBitOffset`. -/
+  /-- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`, `bt`, `bts`, `btr`, `btc` and `xchg`; widths an assembler
+  rejects are generated too. A bit test's register bit offset into memory is chosen by `placeBitOffset`. -/
   rndBits : StateT Slots R Instr := do
     let w ← rndWidth
     match ← (rnd 6 : R Nat) with
@@ -685,7 +685,12 @@ where
           | 1 => pure ((← rnd 128 : Nat) - 128)
           | _ => pure (← rnd 70 : Nat)
         pure (.imm (← rndConst (Int64.ofInt n)))
-      return .regular (← rndAwOf (memOf? dst src)) w (.btc dst src)
+      let op : Operation w := match ← (rnd 4 : R Nat) with
+        | 0 => .bt dst src
+        | 1 => .bts dst src
+        | 2 => .btr dst src
+        | _ => .btc dst src
+      return .regular (← rndAwOf (memOf? dst src)) w op
     | _ =>
       -- The accumulator often, on either side or both, for the `90+r` forms.
       let acc : Reg w := .low .rax w
@@ -897,6 +902,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .regular _ _ (.cmovcc _ _ (.mem m)) | .regular _ _ (.setcc _ (.mem m)) => some m
   | .regular _ _ (.tzcnt _ (.mem m)) | .regular _ _ (.lzcnt _ (.mem m)) | .regular _ _ (.popcnt _ (.mem m))
   | .regular _ _ (.bsf _ (.mem m)) | .regular _ _ (.bsr _ (.mem m)) | .regular _ _ (.btc (.mem m) _) | .regular _ _ (.xchg (.mem m) _) => some m
+  | .regular _ _ (.bt (.mem m) _) | .regular _ _ (.bts (.mem m) _) | .regular _ _ (.btr (.mem m) _) => some m
   | .regular _ _ (.push (.regOrMem (.mem m))) | .regular _ _ (.pop (.mem m))
   | .regular _ _ (.jmp (.mem m)) | .regular _ _ (.call (.mem m)) => some m
   | .regular _ _ op => match aluParts op with
@@ -1029,13 +1035,21 @@ def placeLoop (i : Instr) (s : MachineData) : R MachineData := do
     | _ => pure (s.regs.get64 .rcx)
   return { s with regs := s.regs.set64 .rcx rcx }
 
-/-- For `btc` into memory with a register bit offset (bit-string addressing, `Calculate_Bit_Offset`):
+/-- For `bt`, `bts`, `btr` and `btc` into memory with a register bit offset (bit-string addressing,
+`Calculate_Bit_Offset`):
 most of the time, choose the offset so that the word it selects lies in the data memory. The
 offset may be negative or large: half of the time the base register is moved away by up to the
 offset's range and the offset brings the address back. At a 32-bit address size the sums wrap
 at 32 bits on both sides. Otherwise the offset stays random, and both sides should fault alike. -/
+def bitOffsetMem? : Instr → Option (Width × Width × AddrExpr × Reg64)
+  | .regular aw w (.bt (.mem m) (.regOrMem (.reg (.low r _))))
+  | .regular aw w (.bts (.mem m) (.regOrMem (.reg (.low r _))))
+  | .regular aw w (.btr (.mem m) (.regOrMem (.reg (.low r _))))
+  | .regular aw w (.btc (.mem m) (.regOrMem (.reg (.low r _)))) => some (aw, w, m, r)
+  | _ => none
+
 def placeBitOffset (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : R MachineData := do
-  let .regular aw w (.btc (.mem m) (.regOrMem (.reg (.low r _)))) := i | return s
+  let some (aw, w, m, r) := bitOffsetMem? i | return s
   if (← rnd 8) == 0 then return s
   let some ea := eaOf aw val s upper m | return s
   let bytes := w.bytes
@@ -1434,6 +1448,12 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .regular aw w (.popcnt d s) => .regular aw w (.popcnt d (rm s))
   | .regular aw w (.bsf d s) => .regular aw w (.bsf d (rm s))
   | .regular aw w (.bsr d s) => .regular aw w (.bsr d (rm s))
+  | .regular aw w (.bt d s) =>
+    .regular aw w (.bt (rm d) (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
+  | .regular aw w (.bts d s) =>
+    .regular aw w (.bts (rm d) (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
+  | .regular aw w (.btr d s) =>
+    .regular aw w (.btr (rm d) (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
   | .regular aw w (.btc d s) =>
     .regular aw w (.btc (rm d) (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
   | .regular aw w (.xchg d s) => .regular aw w (.xchg (rm d) s)

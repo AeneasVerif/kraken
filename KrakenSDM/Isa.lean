@@ -271,7 +271,7 @@ def Count_Set_Bits (a : Bits) : Int := (List.range a.w).countP (a.v.getLsbD ·)
 `Std::Integer::Align_Down`): `x` with its low bits cleared to a multiple of `alignment`, which must
 be a power of two (checked). Then the greatest multiple not above `x` as an unsigned number, and,
 as two's complement, as a signed one, so the reading does not matter. Called only by
-`Calculate_Bit_Offset` (`BTC`), with the operand size in bytes. -/
+`Calculate_Bit_Offset` (`BT`, `BTS`, `BTR`, `BTC`), with the operand size in bytes. -/
 def Bits_Align_Down (x : Bits) (a : Int) : Bits :=
   checked (0 < a && a.toNat == 2 ^ a.toNat.log2) s!"Bits::Align_Down {a}"
     ⟨x.w, x.v &&& ~~~(BitVec.ofNat x.w (a.toNat - 1))⟩

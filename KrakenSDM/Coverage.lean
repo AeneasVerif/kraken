@@ -86,7 +86,7 @@ def opCoverage : List (Name × Coverage) :=
    (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
    (`tzcnt, .proved), (`lzcnt, .proved), (`bsf, .proved), (`bsr, .proved), (`popcnt, .proved),
-   (`bt, .unmapped), (`bts, .unmapped), (`btr, .unmapped),
+   (`bt, .proved), (`bts, .proved), (`btr, .proved),
    (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
@@ -208,6 +208,8 @@ def opProved : (w : Width) → Operation w → Bool
   | w, .tzcnt _ src | w, .lzcnt _ src | w, .popcnt _ src | w, .bsf _ src | w, .bsr _ src =>
     w != .W8 && src.inScope
   -- A memory bit offset has no encoding.
+  | w, .bt dst (.regOrMem (.reg _)) | w, .bt dst (.imm _) | w, .bts dst (.regOrMem (.reg _))
+  | w, .bts dst (.imm _) | w, .btr dst (.regOrMem (.reg _)) | w, .btr dst (.imm _)
   | w, .btc dst (.regOrMem (.reg _)) | w, .btc dst (.imm _) => w != .W8 && dst.inScope
   -- A memory destination is out of scope: the exchange locks implicitly (GAP-3).
   | _, .xchg (.reg _) _ => true
@@ -422,7 +424,7 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `tzcnt`, `lzcnt`, `popcnt`, `bsf` and `bsr` at 16, 32 and 64 bits from a register or memory operand in
   scope (`tzcnt` on a processor with BMI1, `lzcnt` with LZCNT, `Instr.features`); from memory also
   at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
-- `btc` at 16, 32 and 64 bits of a register or memory operand in scope, with a register or any
+- `bt`, `bts`, `btr` and `btc` at 16, 32 and 64 bits of a register or memory operand in scope, with a register or any
   constant the assembler takes (-128 to 255) as the bit offset; of memory also at a 32-bit address
   size (`67`), every operand `AddrExpr.inScope32` admits;
 - `xchg` between two registers at every width (a memory operand is out of scope: Kraken models it
@@ -558,6 +560,7 @@ def _root_.Instr.proved : Instr → Bool
   | .regular .W32 _ (.mulx _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
   | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.bt dst src) | .regular .W32 _ (.bts dst src) | .regular .W32 _ (.btr dst src)
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?

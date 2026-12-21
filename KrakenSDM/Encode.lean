@@ -1586,20 +1586,44 @@ def cntRows (op : CntOp) (w : Width) (d : Reg w) (src : RegOrMem w) : List Row :
   let r := row w (if isMem src then op.m else op.r) [.ofReg d, .ofRm src]
   [if op.f3 then r.withRep .f3 else r]
 
-/-- The row for `btc dst, src` at 16 bits or more: `0F BB /r` with the bit offset a register
-(`src`, in `ModRM.reg`), `0F BA /7 ib` with an immediate, which the assembler takes from -128 to
-255, as the byte it encodes (as for the shift counts, `shiftRows`). A memory bit offset has no
-encoding. -/
-def btcRows (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : List Row :=
+/-- The bit-test instructions `bt`, `bts`, `btr` and `btc`, which share their encodings' shape
+(`btRows`) and Kraken's semantics (`MachineData.bitTest`). -/
+inductive BtOp
+  | bt | bts | btr | btc
+  deriving DecidableEq, Repr
+
+/-- Kraken's operation for `op dst, src`. -/
+def BtOp.op {w} : BtOp → RegOrMem w → Operand w → Operation w
+  | .bt, d, s => .bt d s
+  | .bts, d, s => .bts d s
+  | .btr, d, s => .btr d s
+  | .btc, d, s => .btc d s
+
+/-- The forms of `op r/m, r` (`0F A3`, `0F AB`, `0F B3`, `0F BB` `/r`) and `op r/m, imm8`
+(`0F BA /4`, `/5`, `/6`, `/7` `ib`), of a register (`rr`, `ri`) or memory (`mr`, `mi`) operand. -/
+def BtOp.rr : BtOp → FormName
+  | .bt => .BT_GPRv_GPRv | .bts => .BTS_GPRv_GPRv | .btr => .BTR_GPRv_GPRv | .btc => .BTC_GPRv_GPRv
+def BtOp.mr : BtOp → FormName
+  | .bt => .BT_MEMv_GPRv | .bts => .BTS_MEMv_GPRv | .btr => .BTR_MEMv_GPRv | .btc => .BTC_MEMv_GPRv
+def BtOp.ri : BtOp → FormName
+  | .bt => .BT_GPRv_IMMb | .bts => .BTS_GPRv_IMMb | .btr => .BTR_GPRv_IMMb | .btc => .BTC_GPRv_IMMb
+def BtOp.mi : BtOp → FormName
+  | .bt => .BT_MEMv_IMMb | .bts => .BTS_MEMv_IMMb | .btr => .BTR_MEMv_IMMb | .btc => .BTC_MEMv_IMMb
+
+/-- The row for `op dst, src` (`bt`, `bts`, `btr`, `btc`) at 16 bits or more: `0F xx /r` with the
+bit offset a register (`src`, in `ModRM.reg`), `0F BA /n ib` with an immediate, which the assembler
+takes from -128 to 255, as the byte it encodes (as for the shift counts, `shiftRows`). A memory bit
+offset has no encoding. -/
+def btRows (op : BtOp) (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : List Row :=
   if w == .W8 then [] else
   let mem := isMem dst
   match src with
-  | .regOrMem (.reg s) => [row w (if mem then .BTC_MEMv_GPRv else .BTC_GPRv_GPRv) [.ofReg s, .ofRm dst]]
+  | .regOrMem (.reg s) => [row w (if mem then op.mr else op.rr) [.ofReg s, .ofRm dst]]
   | .regOrMem (.mem _) => []
   | .imm c =>
     let v := val c
     if -128 ≤ v.toInt ∧ v.toInt < 256 then
-      [row w (if mem then .BTC_MEMv_IMMb else .BTC_GPRv_IMMb) [.ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
+      [row w (if mem then op.mi else op.ri) [.ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
     else []
 
 /-- The accumulator `al`, `ax`, `eax` or `rax`. -/
@@ -2194,7 +2218,10 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.popcnt d src) => cntRows .popcnt w d src
   | .regular .W64 w (.bsf d src) => cntRows .bsf w d src
   | .regular .W64 w (.bsr d src) => cntRows .bsr w d src
-  | .regular .W64 w (.btc dst src) => btcRows val w dst src
+  | .regular .W64 w (.bt dst src) => btRows .bt val w dst src
+  | .regular .W64 w (.bts dst src) => btRows .bts val w dst src
+  | .regular .W64 w (.btr dst src) => btRows .btr val w dst src
+  | .regular .W64 w (.btc dst src) => btRows .btc val w dst src
   | .regular .W64 w (.xchg dst src) => xchgRows w dst src
   | .regular .W64 _ .cld => [row0 .CLD []]
   | .regular .W64 _ .std => [row0 .STD []]
@@ -2266,7 +2293,10 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.popcnt d src) => rows32 src.mem? (cntRows .popcnt w d src)
   | .regular .W32 w (.bsf d src) => rows32 src.mem? (cntRows .bsf w d src)
   | .regular .W32 w (.bsr d src) => rows32 src.mem? (cntRows .bsr w d src)
-  | .regular .W32 w (.btc dst src) => rows32 (memOf? dst src) (btcRows val w dst src)
+  | .regular .W32 w (.bt dst src) => rows32 (memOf? dst src) (btRows .bt val w dst src)
+  | .regular .W32 w (.bts dst src) => rows32 (memOf? dst src) (btRows .bts val w dst src)
+  | .regular .W32 w (.btr dst src) => rows32 (memOf? dst src) (btRows .btr val w dst src)
+  | .regular .W32 w (.btc dst src) => rows32 (memOf? dst src) (btRows .btc val w dst src)
   | .avx .W32 aw (.vmovdqu dst src) => rows32 (avxMem? dst src) (vmovdquRows aw dst src)
   | .regular .W32 w (.mulx hi lo src) => rows32 src.mem? (mulxRows w hi lo src)
   | .regular .W32 w (.shlx d src cnt) => rows32 src.mem? (shiftxRows .shlx w d src cnt)

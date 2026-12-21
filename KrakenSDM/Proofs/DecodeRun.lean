@@ -1766,11 +1766,12 @@ theorem cnt_rows_ok (op : CntOp) (hop : op = .tzcnt ∨ op = .lzcnt ∨ op = .po
       ite_true, ite_false, Bool.false_eq_true, List.mem_singleton, List.not_mem_nil] at hr
   all_goals first | exact absurd hr id | (subst hr; first | rowOk | (unfold row; rowOk))
 
-theorem btc_rows_ok (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : ∀ r ∈ btcRows val w dst src, r.Ok := by
+theorem bt_rows_ok (op : BtOp) (val : Val) (w : Width) (dst : Dst w) (src : Operand w) :
+    ∀ r ∈ btRows op val w dst src, r.Ok := by
   intro r hr
-  cases w <;> rcases dst with d | m <;> rcases src with (s | s) | c <;>
-    simp (config := {decide := true}) only [btcRows, isMem, ite_true, ite_false, Bool.false_eq_true,
-      List.mem_singleton, List.not_mem_nil] at hr
+  cases op <;> cases w <;> rcases dst with d | m <;> rcases src with (s | s) | c <;>
+    simp (config := {decide := true}) only [btRows, isMem, ite_true, ite_false, Bool.false_eq_true,
+      BtOp.rr, BtOp.mr, BtOp.ri, BtOp.mi, List.mem_singleton, List.not_mem_nil] at hr
   all_goals first | exact absurd hr id | (subst hr; rowOk) | skip
   all_goals
     split at hr
@@ -1912,13 +1913,15 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case stos rep => exact string_rows_ok false rep w
   case mulx | rorx | shlx | shrx | sarx => cases hi
   case loop => exact loop_rows_ok _ _
-  case bt | bts | btr => intro r hr; cases hr
+  case bt => exact bt_rows_ok .bt _ _ _ _
+  case bts => exact bt_rows_ok .bts _ _ _ _
+  case btr => exact bt_rows_ok .btr _ _ _ _
   case tzcnt => exact cnt_rows_ok .tzcnt (.inl rfl) _ _ _
   case lzcnt => exact cnt_rows_ok .lzcnt (.inr (.inl rfl)) _ _ _
   case popcnt => exact cnt_rows_ok .popcnt (.inr (.inr (.inl rfl))) _ _ _
   case bsr => exact cnt_rows_ok .bsr (.inr (.inr (.inr (.inl rfl)))) _ _ _
   case bsf => exact cnt_rows_ok .bsf (.inr (.inr (.inr (.inr rfl)))) _ _ _
-  case btc => exact btc_rows_ok _ _ _ _
+  case btc => exact bt_rows_ok .btc _ _ _ _
   case xchg => exact xchg_rows_ok _ _ _
   -- Not yet encoded (kraken#309): no rows.
   all_goals intro r hr; cases hr
@@ -2035,6 +2038,9 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case popcnt d src => exact rows32_ok _ _ (rows_ok64_regular w (.popcnt d src) val rfl)
     case bsr d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsr d src) val rfl)
     case bsf d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsf d src) val rfl)
+    case bt dst src => exact rows32_ok _ _ (rows_ok64_regular w (.bt dst src) val rfl)
+    case bts dst src => exact rows32_ok _ _ (rows_ok64_regular w (.bts dst src) val rfl)
+    case btr dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btr dst src) val rfl)
     case btc dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btc dst src) val rfl)
     case mulx | rorx | shlx | shrx | sarx => simp [Instr.legacy, Operation.vex] at hl
     all_goals intro r hr; cases hr

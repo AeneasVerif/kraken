@@ -124,6 +124,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.bswap _) | .regular .W64 _ .cld | .regular .W64 _ .std => true
   | .regular .W64 _ (.tzcnt _ src) | .regular .W64 _ (.lzcnt _ src) | .regular .W64 _ (.popcnt _ src)
   | .regular .W64 _ (.bsf _ src) | .regular .W64 _ (.bsr _ src) => src.inScope
+  | .regular .W64 _ (.bt dst src) | .regular .W64 _ (.bts dst src) | .regular .W64 _ (.btr dst src)
   | .regular .W64 _ (.btc dst src) => dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)
   -- `xchg` with a memory operand locks implicitly (`acquire_lock` in the spec's form). Kraken models
   -- it as one atomic read-modify-write (kraken#368), but the spec's locked access is not connected
@@ -208,6 +209,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.mulx _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
   | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.bt dst src) | .regular .W32 _ (.bts dst src) | .regular .W32 _ (.btr dst src)
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
@@ -436,13 +438,16 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W64 w (.setcc _ dst) => w == .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh
   | .regular .W64 w (.bswap dst) => (w == .W32 || w == .W64) && rexOk w dst.needsRex dst.isHigh
-  -- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr` (`cntRows`) and `btc` (`btcRows`) have no 8-bit form; `btc`
-  -- takes a register or an 8-bit immediate as its bit offset.
+  -- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr` (`cntRows`) and `bt`, `bts`, `btr`, `btc` (`btRows`) have
+  -- no 8-bit form; the bit tests take a register or an 8-bit immediate as their bit offset.
   | .regular .W64 w (.tzcnt dst src) | .regular .W64 w (.lzcnt dst src) | .regular .W64 w (.popcnt dst src)
   | .regular .W64 w (.bsf dst src) | .regular .W64 w (.bsr dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
+  | .regular .W64 w (.bt dst (.regOrMem (.reg s))) | .regular .W64 w (.bts dst (.regOrMem (.reg s)))
+  | .regular .W64 w (.btr dst (.regOrMem (.reg s)))
   | .regular .W64 w (.btc dst (.regOrMem (.reg s))) =>
     w != .W8 && dst.ok val && rexOk w (s.needsRex || dst.needsRex) (s.isHigh || dst.isHigh)
+  | .regular .W64 w (.bt dst (.imm c)) | .regular .W64 w (.bts dst (.imm c)) | .regular .W64 w (.btr dst (.imm c))
   | .regular .W64 w (.btc dst (.imm c)) =>
     w != .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh && imm8Ok val c
   -- `xchg` (`xchgRows`) at every width, with a register or memory destination.
@@ -479,8 +484,11 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W32 w (.tzcnt dst src) | .regular .W32 w (.lzcnt dst src) | .regular .W32 w (.popcnt dst src)
   | .regular .W32 w (.bsf dst src) | .regular .W32 w (.bsr dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
+  | .regular .W32 w (.bt dst (.regOrMem (.reg s))) | .regular .W32 w (.bts dst (.regOrMem (.reg s)))
+  | .regular .W32 w (.btr dst (.regOrMem (.reg s)))
   | .regular .W32 w (.btc dst (.regOrMem (.reg s))) =>
     w != .W8 && dst.ok val && rexOk w (s.needsRex || dst.needsRex) (s.isHigh || dst.isHigh)
+  | .regular .W32 w (.bt dst (.imm c)) | .regular .W32 w (.bts dst (.imm c)) | .regular .W32 w (.btr dst (.imm c))
   | .regular .W32 w (.btc dst (.imm c)) =>
     w != .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh && imm8Ok val c
   | .regular .W32 w (.xchg dst src) => dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
