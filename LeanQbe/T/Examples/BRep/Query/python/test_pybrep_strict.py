@@ -365,6 +365,45 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertEqual(sph.classify_point("8", 0, 0), 2)
         sph.close()
 
+        # [R3 P1-2] Exact integer & rational CSG point classification on CONE_CYL_INTER & OBLIQUE_ELLIPSE
+        cc = pq.Solid.make_analytic_preset(pq.PYBS_PRESET_CONE_CYL_INTER, 6, 4, 9)
+        try:
+            self.assertEqual(cc.classify_point(0, 0, 2), 1)       # cylinder interior
+            self.assertEqual(cc.classify_point(5, 0, 2), 1)       # cylinder interior near wall
+            self.assertEqual(cc.classify_point(6, 0, 2), 2)       # cylinder wall ON boundary
+            self.assertEqual(cc.classify_point(6, 0, 5), 0)       # outside tapered cone region (r(5)=5)
+            self.assertEqual(cc.classify_point("1/2", 0, 8), 1)   # rational interior inside cone (r(8)=2)
+            self.assertEqual(cc.classify_point(2, 0, 8), 2)       # cone frustum wall ON boundary
+            self.assertEqual(cc.classify_point("5/2", 0, 8), 0)   # rational outside cone frustum
+            self.assertEqual(cc.classify_point(0, 0, 9), 2)       # top disk ON boundary
+            self.assertEqual(cc.classify_point(0, 0, 0), 2)       # bottom disk ON boundary
+            self.assertEqual(cc.classify_point(0, 0, 11), 0)      # above cone apex (excludes upper nappe)
+        finally:
+            cc.close()
+
+        oe = pq.Solid.make_analytic_preset(pq.PYBS_PRESET_OBLIQUE_ELLIPSE)
+        try:
+            self.assertEqual(oe.classify_point(0, 0, 5), 1)       # interior
+            self.assertEqual(oe.classify_point(0, 0, 10), 2)      # oblique plane center ON boundary
+            self.assertEqual(oe.classify_point(4, 0, 11), 1)      # below oblique plane (Z(4)=11.167)
+            self.assertEqual(oe.classify_point(-4, 0, 9), 0)      # above oblique plane (Z(-4)=8.833)
+            self.assertEqual(oe.classify_point("1/2", 0, 10), 1)  # rational interior (Z(0.5)=10+7/48)
+            self.assertEqual(oe.classify_point("-1/2", 0, 10), 0) # rational outside (Z(-0.5)=10-7/48)
+            self.assertEqual(oe.classify_point("24/5", 0, "57/5"), 2)  # exact point on top ellipse (4.8,0,11.4)
+            self.assertEqual(oe.classify_point(5, 0, 5), 0)       # outside cylinder R=4.8
+            self.assertEqual(oe.classify_point(0, 0, 0), 2)       # bottom disk ON boundary
+            self.assertEqual(oe.classify_point(0, 0, "-1/2"), 0)  # below bottom disk
+        finally:
+            oe.close()
+
+        # [R3 P2-3] Upfront magnitude guard rejects extreme rational coords fail-closed without overflow
+        f_grd = pq.Solid.make_filleted_box(0, 0, 0, 10, 12, 14, 2, mode=pq.PYBS_FILLET_1EDGE)
+        try:
+            with self.assertRaises(RuntimeError):
+                f_grd.classify_point(10**12, 0, 0)
+        finally:
+            f_grd.close()
+
         # [P0-3] Mixed-w polyhedron mesh matches exact_vol to < 1e-6 & transforms compose cleanly!
         rot_box = pq.Solid.make_box(0, 0, 0, 7, 7, 7).rotate_z_cayley(1, 2, 0, 0, 0)
         b2 = pq.Solid.make_box(2, 2, 0, 9, 9, 7)
@@ -403,6 +442,25 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
                 mv = _mesh_signed_vol(m_hi)
                 rel = abs(mv - ev) / max(1.0, abs(ev))
                 self.assertLess(rel, 0.02, f"Curved mesh volume diverged: mv={mv}, ev={ev}")
+                # [R3 P2-3] Zero degenerate pole triangles & exact closed half-edge pairing (unmatched_he == 0)
+                he_counts: dict[tuple[tuple[int, int, int], tuple[int, int, int]], int] = {}
+                pos = m_lo.positions
+                for t in range(m_lo.n_tris):
+                    o = 9 * t
+                    a = (pos[o], pos[o + 1], pos[o + 2])
+                    b = (pos[o + 3], pos[o + 4], pos[o + 5])
+                    c = (pos[o + 6], pos[o + 7], pos[o + 8])
+                    ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+                    vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+                    area2 = ((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2) ** 0.5
+                    self.assertGreater(area2, 1e-12, f"Degenerate triangle {t} in curved mesh")
+                    qa = (round(a[0] * 1e6), round(a[1] * 1e6), round(a[2] * 1e6))
+                    qb = (round(b[0] * 1e6), round(b[1] * 1e6), round(b[2] * 1e6))
+                    qc = (round(c[0] * 1e6), round(c[1] * 1e6), round(c[2] * 1e6))
+                    for e0, e1 in ((qa, qb), (qb, qc), (qc, qa)):
+                        he_counts[(e0, e1)] = he_counts.get((e0, e1), 0) + 1
+                unmatched = sum(1 for (e0, e1), cnt in he_counts.items() if he_counts.get((e1, e0), 0) != cnt)
+                self.assertEqual(unmatched, 0, f"Curved mesh has {unmatched} unmatched half-edges")
             finally:
                 sol.close()
 

@@ -218,7 +218,7 @@ PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
 - **`nm` / ELF Binary Audit (`libpybrep_strict.so`):** **`245`** defined verified text symbols
   (`239` `leanqbe_brep_*` + `6` `leanqbe_slvs2_*` across all 18 families), **`0`** unverified
   `^brep_` symbols (excluding verified `*_img_base` labels), **`0`** `^c11_` symbols, **`0`** OCCT libs.
-- **Live Strict Suite (`test_pybrep_strict.py`):** **4/4 PASS** (`> 0` live silicon calls in every
+- **Live Strict Suite (`test_pybrep_strict.py`):** **5/5 PASS** (`> 0` live silicon calls in every
   one of the 18 verified families; legacy C11/freeform operations fail closed via `StrictUnsupportedError`
   without ever loading `libpybrep_bridge_*.so`).
 - **Locale-Safe STEP & FreeCAD 1.1.3 Oracle:** **22/22 PASS** (`11` AP214/AP242 exports under `LC_ALL=C` +
@@ -228,7 +228,7 @@ PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
   `BRepCheck=OK + BOPCheck=OK`).
 - **600-Seed Verified VKernel CSG Fuzzer (`test/verified_vkernel_csg_fuzzer.c`):** Links exclusively
   against `libvbrep.a` (`239` verified BRep symbols, `0` unverified `^brep_`, `0` OCCT):
-  - `-O3 -Wall -Wextra -Werror`: **600/600 seeds, `17,829` checks, `0` failures**, **32/32** dumped
+  - `-O3 -Wall -Wextra -Werror`: **600/600 seeds, `17,867` checks (`--step-dir`; `17,843` without), `0` failures**, **32/32** dumped
     stratified STEP models **100% PASS** in FreeCAD 1.1.3 (`BRepCheck=OK + BOPCheck=OK`).
   - `-fsanitize=address,undefined,leak` (`detect_leaks=1`): **600/600 seeds, `0` findings**.
   - `-fsanitize=thread` (`--threads 4`): **600/600 seeds across 4 threads, `0` data races**.

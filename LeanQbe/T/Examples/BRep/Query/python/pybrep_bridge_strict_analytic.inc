@@ -47,6 +47,7 @@ typedef struct {
     uint64_t           csg_n_nodes;
     uint32_t           preset_tag;
     int64_t            p0, p1, p2;
+    int64_t            csg_scale;
 } PybsAnalyticShell;
 
 static inline int64_t s_s6(double v) { return (int64_t)llround(v * 1000000.0); }
@@ -552,6 +553,15 @@ static int s_a_build_cone_cyl_inter(PybsAnalyticShell *a, int64_t R_cyl, int64_t
     s_a_add_face(a, sk, 1u, (uint64_t)R1, ang45, lco1, 4u);
     s_a_finish_twins(a);
 
+    a->csg_surfs[0] = s_asurf_mk(0u, BREP_VKAB_SURF_CYLINDER, 1ULL, 0, 0, 0,             1,0,0, 0, 1,0, 0,0, 1, R_cyl, 0);
+    a->csg_surfs[1] = s_asurf_mk(1u, BREP_VKAB_SURF_CONE,     1ULL, 0, 0, z_mid + R_cyl, 1,0,0, 0,-1,0, 0,0,-1, 1,     1);
+    a->csg_n_surfs = 2ULL;
+    a->csg_nodes[0] = (BrepVkabCsgNode){ BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, z_top,         0ULL, 0ULL };
+    a->csg_nodes[1] = (BrepVkabCsgNode){ BREP_VKAB_CSG_LEAF, 1ULL, 0ULL, 1ULL, 0LL, z_mid + R_cyl, 0ULL, 0ULL };
+    a->csg_nodes[2] = (BrepVkabCsgNode){ BREP_VKAB_CSG_INTER, 0ULL, 1ULL, 0ULL, 0LL, 0LL,          0ULL, 0ULL };
+    a->csg_n_nodes = 3ULL;
+    a->csg_scale = 1LL;
+
     a->exact_vol = kPi * (double)(R_cyl * R_cyl) * (double)z_mid
                  + (kPi * (double)dh / 3.0) * (double)(R_cyl*R_cyl + R_cyl*r_top + r_top*r_top);
     a->bbox[0] = -(double)R_cyl; a->bbox[1] = -(double)R_cyl; a->bbox[2] = 0.0;
@@ -597,6 +607,16 @@ static int s_a_build_oblique_ellipse(PybsAnalyticShell *a) {
         s_a_add_face(a, s_cyl, 1u, 0ULL, 0ULL, lw, 4u);
     }
     s_a_finish_twins(a);
+    /* Exact 5x-scaled integer CSG DAG: cylinder R=24/5 (slab [0,60]) ∩ oblique plane -7*X + 24*(Z-50) <= 0. */
+    a->csg_surfs[0] = s_asurf_mk(0u, BREP_VKAB_SURF_CYLINDER, 1ULL, 0, 0,  0,  1,0,0, 0, 1,0,  0,0, 1, 24, 0);
+    a->csg_surfs[1] = s_asurf_mk(1u, BREP_VKAB_SURF_PLANE,   25ULL, 0, 0, 50, 24,0,7, 0,25,0, -7,0,24,  0, 0);
+    a->csg_n_surfs = 2ULL;
+    a->csg_nodes[0] = (BrepVkabCsgNode){ BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, 60LL, 0ULL, 0ULL };
+    a->csg_nodes[1] = (BrepVkabCsgNode){ BREP_VKAB_CSG_LEAF, 1ULL, 0ULL, 0ULL, 0LL,  0LL, 0ULL, 0ULL };
+    a->csg_nodes[2] = (BrepVkabCsgNode){ BREP_VKAB_CSG_INTER, 0ULL, 1ULL, 0ULL, 0LL,  0LL, 0ULL, 0ULL };
+    a->csg_n_nodes = 3ULL;
+    a->csg_scale = 5LL;
+
     a->exact_vol = kPi * Re * Re * Z0;
     a->bbox[0] = -Re; a->bbox[1] = -Re; a->bbox[2] = 0.0;
     a->bbox[3] =  Re; a->bbox[4] =  Re; a->bbox[5] = Z0 + Ae;

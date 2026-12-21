@@ -1661,21 +1661,59 @@ class TestStrictVerifiedStudio(unittest.TestCase):
             self.assertTrue(rej["strict_verified_only"])
             self.assertIn("STRICT_VERIFIED_ONLY", rej["error"])
 
-        # Confirm RealStudioBackend.build_model in strict mode does not mutate os.environ
-        # and never loads legacy pybrep_query._LIB
-        prev_env = os.environ.get("BREP_STRICT_VERIFIED_ONLY")
-        os.environ.pop("BREP_STRICT_VERIFIED_ONLY", None)
-        try:
-            sol_chk, _ = self.srv.backend.build_model("strict_csg_bracket", "10")
-            sol_chk.close()
-            self.assertNotIn("BREP_STRICT_VERIFIED_ONLY", os.environ)
-        finally:
-            if prev_env is not None:
-                os.environ["BREP_STRICT_VERIFIED_ONLY"] = prev_env
-        if str(PYTHON_DIR) not in sys.path:
-            sys.path.insert(0, str(PYTHON_DIR))
-        import pybrep_query as pq_chk  # type: ignore[import-not-found]
-        self.assertIsNone(pq_chk._LIB, "Strict Studio must never load legacy libpybrep_bridge.so")
+        # Confirm in a fresh isolated subprocess (unaffected by earlier non-strict tests in this
+        # process) that strict Studio never mutates os.environ and never loads legacy pq._LIB,
+        # while serving /api/health, /api/mesh, build_model, and failing closed on /api/drag/step.
+        iso_code = (
+            "import json, os, sys, threading, urllib.error, urllib.request\n"
+            f"sys.path.insert(0, {str(STUDIO_DIR)!r})\n"
+            f"sys.path.insert(0, {str(PYTHON_DIR)!r})\n"
+            "import pybrep_query as pq\n"
+            "import server\n"
+            "assert 'BREP_STRICT_VERIFIED_ONLY' not in os.environ\n"
+            "assert pq._LIB is None\n"
+            "srv = server.create_server(host='127.0.0.1', port=0, quiet=True, strict_verified_only=True)\n"
+            "th = threading.Thread(target=srv.serve_forever, daemon=True)\n"
+            "th.start()\n"
+            "try:\n"
+            "    base = f'http://127.0.0.1:{srv.bound_port}'\n"
+            "    with urllib.request.urlopen(base + '/api/health') as r:\n"
+            "        h = json.loads(r.read().decode('utf-8'))\n"
+            "        assert r.status == 200 and h['strict_verified_only'] is True\n"
+            "    with urllib.request.urlopen(base + '/api/mesh?model=strict_csg_bracket&segs=6') as r:\n"
+            "        m = json.loads(r.read().decode('utf-8'))\n"
+            "        assert r.status == 200 and m['valid'] is True and m['mesh']['n_tris'] > 0\n"
+            "    sol, _ = srv.backend.build_model('strict_csg_bracket', '10')\n"
+            "    sol.close()\n"
+            "    req = urllib.request.Request(base + '/api/drag/step', data=b'{}',\n"
+            "                                 headers={'Content-Type': 'application/json'}, method='POST')\n"
+            "    try:\n"
+            "        urllib.request.urlopen(req)\n"
+            "        raise AssertionError('Expected HTTP 422 on /api/drag/step')\n"
+            "    except urllib.error.HTTPError as e:\n"
+            "        assert e.code == 422, f'Expected 422, got {e.code}'\n"
+            "    assert 'BREP_STRICT_VERIFIED_ONLY' not in os.environ\n"
+            "    assert pq._LIB is None, f'Legacy _LIB loaded: {pq._LIB!r}'\n"
+            "finally:\n"
+            "    srv.shutdown()\n"
+            "    srv.server_close()\n"
+            "    th.join(timeout=5.0)\n"
+        )
+        env_iso = dict(os.environ)
+        env_iso["PYTHONDONTWRITEBYTECODE"] = "1"
+        env_iso.pop("BREP_STRICT_VERIFIED_ONLY", None)
+        p_iso = subprocess.run(
+            [sys.executable, "-B", "-c", iso_code],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env_iso,
+        )
+        self.assertEqual(
+            p_iso.returncode,
+            0,
+            f"Strict subprocess isolation failed:\nSTDOUT:\n{p_iso.stdout}\nSTDERR:\n{p_iso.stderr}",
+        )
 
     def test_strict_step_export_locales_and_freecad(self) -> None:
         verify_script = STUDIO_DIR.parent.parent / "test" / "verify_minkowski_freecad.py"

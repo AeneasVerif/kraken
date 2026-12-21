@@ -33,6 +33,10 @@ static int32_t s_fillet_classify_rat(const PybsFilletShell *f,
         }
     }
 
+    /* Upfront magnitude guard + post-scale bound so __int128 squaring (d2 = dx^2+dy^2+dz^2) never overflows. */
+    if (s_uabs64(xn) > 1000000000ULL || s_uabs64(yn) > 1000000000ULL || s_uabs64(zn) > 1000000000ULL ||
+        xd > 1000000LL || yd > 1000000LL || zd > 1000000LL) return -1;
+
     /* General exact rational path using __int128 common denominator L = lcm(xd, yd, zd). */
     uint64_t L = s_lcm_capped((uint64_t)xd, (uint64_t)yd, 1073741824ULL);
     if (L) L = s_lcm_capped(L, (uint64_t)zd, 1073741824ULL);
@@ -42,6 +46,9 @@ static int32_t s_fillet_classify_rat(const PybsFilletShell *f,
     __int128 sx = (__int128)xn * (__int128)(L / (uint64_t)xd) * sd;
     __int128 sy = (__int128)yn * (__int128)(L / (uint64_t)yd) * sd;
     __int128 sz = (__int128)zn * (__int128)(L / (uint64_t)zd) * sd;
+    const __int128 kLim128 = (__int128)2000000000000000000LL;
+    if (sx < -kLim128 || sx > kLim128 || sy < -kLim128 || sy > kLim128 || sz < -kLim128 || sz > kLim128)
+        return -1;
     __int128 x0 = (__int128)b->x0 * (__int128)L, x1 = (__int128)b->x1 * (__int128)L;
     __int128 y0 = (__int128)b->y0 * (__int128)L, y1 = (__int128)b->y1 * (__int128)L;
     __int128 z0 = (__int128)b->z0 * (__int128)L, z1 = (__int128)b->z1 * (__int128)L;
@@ -93,13 +100,18 @@ static int32_t s_analytic_classify_rat(const PybsAnalyticShell *a,
                                        int64_t yn, int64_t yd,
                                        int64_t zn, int64_t zd) {
     if (!a || a->csg_n_nodes == 0ULL || xd <= 0LL || yd <= 0LL || zd <= 0LL) return -1;
-    uint64_t L = s_lcm_capped((uint64_t)xd, (uint64_t)yd, BREP_VKAB_COORD_BOUND);
-    if (L) L = s_lcm_capped(L, (uint64_t)zd, BREP_VKAB_COORD_BOUND);
+    int64_t cs = (a->csg_scale > 0LL) ? a->csg_scale : 1LL;
+    uint64_t gx = s_gcd_u64((uint64_t)cs, (uint64_t)xd);
+    uint64_t gy = s_gcd_u64((uint64_t)cs, (uint64_t)yd);
+    uint64_t gz = s_gcd_u64((uint64_t)cs, (uint64_t)zd);
+    uint64_t xd_r = (uint64_t)xd / gx, yd_r = (uint64_t)yd / gy, zd_r = (uint64_t)zd / gz;
+    uint64_t L = s_lcm_capped(xd_r, yd_r, BREP_VKAB_COORD_BOUND);
+    if (L) L = s_lcm_capped(L, zd_r, BREP_VKAB_COORD_BOUND);
     if (!L) return -1;
 
-    __int128 px128 = (__int128)xn * (__int128)(L / (uint64_t)xd);
-    __int128 py128 = (__int128)yn * (__int128)(L / (uint64_t)yd);
-    __int128 pz128 = (__int128)zn * (__int128)(L / (uint64_t)zd);
+    __int128 px128 = (__int128)xn * (__int128)((uint64_t)cs / gx) * (__int128)(L / xd_r);
+    __int128 py128 = (__int128)yn * (__int128)((uint64_t)cs / gy) * (__int128)(L / yd_r);
+    __int128 pz128 = (__int128)zn * (__int128)((uint64_t)cs / gz) * (__int128)(L / zd_r);
     if (px128 < -(int64_t)BREP_VKAB_COORD_BOUND || px128 > (int64_t)BREP_VKAB_COORD_BOUND ||
         py128 < -(int64_t)BREP_VKAB_COORD_BOUND || py128 > (int64_t)BREP_VKAB_COORD_BOUND ||
         pz128 < -(int64_t)BREP_VKAB_COORD_BOUND || pz128 > (int64_t)BREP_VKAB_COORD_BOUND) return -1;
@@ -413,8 +425,11 @@ static void s_tri_analytic_shell(PybsTriAcc *acc, const PybsAnalyticShell *a, ui
             for (uint32_t i = 0; i < np; i++) {
                 double ph0 = -0.5 * kPi + kPi * (double)i / (double)np;
                 double ph1 = -0.5 * kPi + kPi * (double)(i + 1u) / (double)np;
-                double r0 = R * cos(ph0), z0 = R * sin(ph0);
-                double r1 = R * cos(ph1), z1 = R * sin(ph1);
+                double r0 = (i == 0u) ? 0.0 : (R * cos(ph0));
+                double z0 = (i == 0u) ? -R  : (R * sin(ph0));
+                double r1 = (i + 1u == np) ? 0.0 : (R * cos(ph1));
+                double z1 = (i + 1u == np) ? R   : (R * sin(ph1));
+                int flip = (!is_cy) ? ((sgn > 0.0) ? 1 : 0) : ((sgn > 0.0) ? 0 : 1);
                 for (uint32_t j = 0; j < ns; j++) {
                     double u0 = -1.0 + 2.0 * (double)j / (double)ns;
                     double u1 = -1.0 + 2.0 * (double)(j + 1u) / (double)ns;
@@ -425,14 +440,21 @@ static void s_tri_analytic_shell(PybsTriAcc *acc, const PybsAnalyticShell *a, ui
                         q10[0]=u1*r0; q10[1]=sgn*r0; q10[2]=z0;
                         q11[0]=u1*r1; q11[1]=sgn*r1; q11[2]=z1;
                         q01[0]=u0*r1; q01[1]=sgn*r1; q01[2]=z1;
-                        s_tri_quad(acc, q00, q10, q11, q01, (uint32_t)face, (sgn > 0.0) ? 1 : 0);
                     } else {
                         /* x = sgn * r, y = u * r, z = z */
                         q00[0]=sgn*r0; q00[1]=u0*r0; q00[2]=z0;
                         q10[0]=sgn*r0; q10[1]=u1*r0; q10[2]=z0;
                         q11[0]=sgn*r1; q11[1]=u1*r1; q11[2]=z1;
                         q01[0]=sgn*r1; q01[1]=u0*r1; q01[2]=z1;
-                        s_tri_quad(acc, q00, q10, q11, q01, (uint32_t)face, (sgn > 0.0) ? 0 : 1);
+                    }
+                    if (i == 0u) {
+                        if (!flip) s_tri_push(acc, q00, q11, q01, (uint32_t)face);
+                        else       s_tri_push(acc, q00, q01, q11, (uint32_t)face);
+                    } else if (i + 1u == np) {
+                        if (!flip) s_tri_push(acc, q00, q10, q11, (uint32_t)face);
+                        else       s_tri_push(acc, q00, q11, q10, (uint32_t)face);
+                    } else {
+                        s_tri_quad(acc, q00, q10, q11, q01, (uint32_t)face, flip);
                     }
                 }
             }
@@ -463,14 +485,21 @@ static void s_tri_analytic_shell(PybsTriAcc *acc, const PybsAnalyticShell *a, ui
                 double th0 = lat_c + (0.5*kPi - lat_c)*(double)i/(double)nlat;
                 double th1 = lat_c + (0.5*kPi - lat_c)*(double)(i+1u)/(double)nlat;
                 if (is_bot) { th0 = -th0; th1 = -th1; }
-                double ct0=cos(th0), st0=sin(th0), ct1=cos(th1), st1=sin(th1);
+                double ct0 = cos(th0), st0 = sin(th0);
+                double ct1 = (i + 1u == nlat) ? 0.0 : cos(th1);
+                double st1 = (i + 1u == nlat) ? (is_bot ? -1.0 : 1.0) : sin(th1);
                 for (uint32_t j = 0; j < nlon; j++) {
                     double ph0=2.0*kPi*(double)j/(double)nlon, ph1=2.0*kPi*(double)(j+1u)/(double)nlon;
                     double p00[3]={20*ct0*cos(ph0),20*ct0*sin(ph0),20*st0};
                     double p10[3]={20*ct0*cos(ph1),20*ct0*sin(ph1),20*st0};
                     double p11[3]={20*ct1*cos(ph1),20*ct1*sin(ph1),20*st1};
                     double p01[3]={20*ct1*cos(ph0),20*ct1*sin(ph0),20*st1};
-                    s_tri_quad(acc, p00, p10, p11, p01, is_bot ? 4u : 0u, is_bot);
+                    if (i + 1u == nlat) {
+                        if (!is_bot) s_tri_push(acc, p00, p10, p11, 0u);
+                        else         s_tri_push(acc, p00, p11, p10, 4u);
+                    } else {
+                        s_tri_quad(acc, p00, p10, p11, p01, is_bot ? 4u : 0u, is_bot);
+                    }
                 }
             }
         }

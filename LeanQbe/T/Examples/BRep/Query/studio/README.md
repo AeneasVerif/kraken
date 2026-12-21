@@ -146,8 +146,8 @@ PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
 - **Strict Catalog (7 models):** `strict_csg_bracket`, `strict_filleted_block`, `strict_rounded_box`,
   `strict_chamfered_cube`, `strict_steinmetz`, `strict_sphere_in_box_void` (`BREP_WITH_VOIDS`),
   `strict_torus_sphere_diff`.
-- **Fail-Closed Enforcement:** Legacy/freeform `POST /api/author/*` and `POST /api/kkt/*` return
-  `HTTP 422` JSON with `strict_verified_only: true`.
+- **Fail-Closed Enforcement:** Legacy/freeform `POST /api/author/*`, `POST /api/drag/step`, and
+  `POST /api/kkt/*` return `HTTP 422` JSON with `strict_verified_only: true`.
 - **STEP Export + FreeCAD 1.1.3 Strict Oracle:** **7/7 PASS** (`6` under `LC_ALL=C` + `1` under
   `LC_ALL=de_DE.utf8`, both AP214 and AP242, `X-Step-Verified-X64: true`, FreeCAD 1.1.3
   `BRepCheck=OK + BOPCheck=OK` + exact volume verification).
