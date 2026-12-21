@@ -7,6 +7,7 @@ public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepExportV3.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepVerify.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelAlg.Flat
+public import LeanQbe.T.Examples.BRep.Build.VKernelAnalyticBool.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelCurvedSsi.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelFillet.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelPoly.Flat
@@ -162,6 +163,17 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCadWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolClassWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolFastWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolGradWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolJetWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolShellWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolUnit
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiBigIntWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp
@@ -200,6 +212,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWfWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyXformWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdMath
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdWp
@@ -270,6 +283,7 @@ public import LeanQbe.T.Examples.BRep.Ref.Tier0
 public import LeanQbe.T.Examples.BRep.Ref.TopoName
 public import LeanQbe.T.Examples.BRep.Ref.UvArrange
 public import LeanQbe.T.Examples.BRep.Ref.VKernelAlg
+public import LeanQbe.T.Examples.BRep.Ref.VKernelAnalyticBool
 public import LeanQbe.T.Examples.BRep.Ref.VKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Ref.VKernelFillet
 public import LeanQbe.T.Examples.BRep.Ref.VKernelHlr
@@ -301,6 +315,7 @@ public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
 public import LeanQbe.T.Examples.BRep.Spec.VKernelAlg
+public import LeanQbe.T.Examples.BRep.Spec.VKernelAnalyticBool
 public import LeanQbe.T.Examples.BRep.Spec.VKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Spec.VKernelFillet
 public import LeanQbe.T.Examples.BRep.Spec.VKernelHlr
@@ -342,6 +357,8 @@ public import LeanQbe.T.Examples.BRep.Src.TopoName
 public import LeanQbe.T.Examples.BRep.Src.UvArrange
 public import LeanQbe.T.Examples.BRep.Src.VKernelAlg
 public import LeanQbe.T.Examples.BRep.Src.VKernelAlgHeader
+public import LeanQbe.T.Examples.BRep.Src.VKernelAnalyticBool
+public import LeanQbe.T.Examples.BRep.Src.VKernelAnalyticBoolHeader
 public import LeanQbe.T.Examples.BRep.Src.VKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Src.VKernelCurvedSsiHeader
 public import LeanQbe.T.Examples.BRep.Src.VKernelFillet
